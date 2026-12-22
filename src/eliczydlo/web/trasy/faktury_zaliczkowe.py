@@ -57,18 +57,20 @@ def strona(request: Request) -> Response:
 def wykonanie(
     request: Request,
     token_operacji: str = Form(""),
-    zaliczka: str = Form(""),
+    zaliczka: list[str] = Form([]),
     data_wykonania: str = Form(""),
 ) -> Response:
-    """Przychód z zaliczki, która pokryła całe zamówienie (`faktury wykonanie-zaliczki`). Dzień wykonania
-    podaje użytkownik; zaliczkę częściową, rozliczoną albo już ujętą odrzuca usługa."""
-    if not zaliczka.strip().isdigit():
+    """Przychód z zaliczek, które razem pokryły całe zamówienie (`faktury wykonanie-zaliczki`). Zaznaczone
+    zaliczki idą do usługi jedną krotką, tak jak w CLI. Dzień wykonania podaje użytkownik; zaliczkę częściową,
+    rozliczoną albo już ujętą odrzuca usługa."""
+    if not zaliczka or not all(pole.strip().isdigit() for pole in zaliczka):
         raise HTTPException(status_code=400, detail="Wybierz fakturę zaliczkową.")
     try:
         dzien = date.fromisoformat(data_wykonania.strip())
     except ValueError as blad:
         raise HTTPException(status_code=400, detail="Podaj dzień wykonania zamówienia w formacie RRRR-MM-DD.") from blad
-    numer = int(zaliczka)
+    numery = tuple(int(pole) for pole in zaliczka)
+    klucz = ",".join(str(numer) for numer in numery)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -76,16 +78,17 @@ def wykonanie(
             wynik = polecenia.zaksieguj_wykonanie_zaliczki(
                 kon.cfg,
                 kon.conn,
-                numer,
+                numery,
                 data_wykonania=dzien,
-                kontekst=kon.kontekst(f"strona: wykonanie zamówienia z zaliczki (id {numer})"),
+                kontekst=kon.kontekst(f"strona: wykonanie zamówienia z zaliczek (id {klucz})"),
             )
+            nazwy = ", ".join(w.numer for w in wynik.zaliczki)
             return {
-                "tekst": f"Przychód z zaliczki {wynik.numer} zapisany w KPiR w dniu {dzien.isoformat()}: "
+                "tekst": f"Przychód z zaliczek {nazwy} zapisany w KPiR w dniu {dzien.isoformat()}: "
                 f"{wynik.netto} zł netto."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"zaliczka_wykonanie:{numer}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(kon.ust, f"zaliczka_wykonanie:{klucz}", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Wykonanie zamówienia", wynik, stan)
 
 
@@ -120,6 +123,8 @@ def wystaw(
     tp: str = Form(""),
     zalacznik_15: str = Form(""),
     usluga_budowlana: str = Form(""),
+    usluga_art19a_5pkt4: str = Form(""),
+    usluga_okresowa: str = Form(""),
     potwierdzam_9a: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju i potwierdzenia
@@ -145,6 +150,8 @@ def wystaw(
             "nabywca_adres_l2": nabywca_adres_l2,
             "tryb_vat": tryb_vat,
             "usluga_budowlana": usluga_budowlana == "tak",
+            "usluga_art19a_5pkt4": usluga_art19a_5pkt4 == "tak",
+            "usluga_okresowa": usluga_okresowa == "tak",
         }
         pozycje = [
             {
@@ -180,8 +187,8 @@ def wystaw(
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
             parametry["zaliczki"] = zaliczki
-            # Termin płatności dotyczy tylko spółki (rozrachunek z odbiorcą). Pusty nie idzie do zadania:
-            # u JDG usługa go nie czyta, a u spółki sama odmawia bez terminu.
+            # Termin płatności idzie tylko z ROZ. Pusty nie idzie do zadania: spółka i ROZ z art. 19a
+            # odmawiają bez terminu same, a ROZ bez art. 19a wychodzi bez terminu w XML.
             if termin.strip():
                 parametry["termin"] = termin.strip()
         try:

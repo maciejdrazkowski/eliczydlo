@@ -53,6 +53,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.uslugi.zakup_kwarantanna import wymagaj_xsd_zakupu
 
 #: Rodzaj księgi, o którym mówi CAŁY ten moduł. Pytanie idzie o
 #: `cfg.rodzaj_ksiegi`, nie o `cfg.forma_prawna` — czyli o odpowiedź
@@ -233,6 +234,8 @@ class WynikZaksiegowaniaZakupu:
     #: api-test) — wtedy `rejestr_vat_id` i `eksport` też puste, bo
     #: żadna mutacja się nie wydarzyła.
     wpis_id: int | None
+    #: Id zaksięgowanej faktury zakupu. Napis o środku trwałym odsyła nim do `srodek-trwaly przyjmij`.
+    faktura_zakupu_id: int
     rejestr_vat_id: int | None
     eksport: list[Path]
     #: Koszt w KPiR (kol. 12–15); zero dla środka powyżej progu.
@@ -670,7 +673,8 @@ def zaksieguj_zakup_i_eksportuj(
     # rozbieżności wykryć.
     wymagaj_ksiege_podatkowej(cfg)
     wiersz_faktury = conn.execute(
-        "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
     ).fetchone()
     if wiersz_faktury is not None:
         # Faktura spoza KSeF ma VAT importu, którego ten tor nie zna: jego zapis idzie przez
@@ -681,6 +685,7 @@ def zaksieguj_zakup_i_eksportuj(
                 "które zapisuje VAT importu w rejestrze. Ten tor nie zna tego VAT.",
                 kod="kpir.zakup_spoza_ksef_inna_droga",
             )
+        wymagaj_xsd_zakupu(conn, faktura_zakupu_id)
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
     # Wpis z miesiącem po zakończeniu odmawia, nawet gdy faktura jest sprzed zakończenia.
     wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
@@ -707,6 +712,7 @@ def zaksieguj_zakup_i_eksportuj(
             if ksiegowanie is None:
                 return WynikZaksiegowaniaZakupu(
                     wpis_id=None,
+                    faktura_zakupu_id=faktura_zakupu_id,
                     rejestr_vat_id=None,
                     eksport=[],
                     koszt_w_kpir=None,
@@ -750,6 +756,7 @@ def zaksieguj_zakup_i_eksportuj(
         )
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
+            faktura_zakupu_id=faktura_zakupu_id,
             rejestr_vat_id=rv_id,
             eksport=eksport,
             propozycja_reguly=propozycja,
@@ -1702,6 +1709,8 @@ def przyjmij_srodek_trwaly_i_eksportuj(
         # podaje zamiast niej napęd i emisję, także po przyjęciu.
         kpir_srodki_trwale.wymagaj_kategorii_samochodu(nazwa, wartosc_poczatkowa, data_przyjecia, data_przyjecia)
     if faktura_zakupu_id is not None:
+        # Środek z faktury KSeF w kwarantannie nie powstaje: od przyjęcia idą odpisy do KPiR.
+        wymagaj_xsd_zakupu(conn, faktura_zakupu_id)
         powiazany = conn.execute(
             "SELECT id FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
         ).fetchone()
@@ -1807,6 +1816,11 @@ def ustaw_wynagrodzenie_natura(
     with operacja(conn, kontekst):
         kpir_model.ustaw_wynagrodzenie_natura(conn, wpis_id, kwota_dec)
     return kwota_dec == 0
+
+
+def eksportuj_ksiege(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
+    """CSV księgi KPiR za `rok` (`kpir-{rok}.csv`): okno, strona i CLI dostają ten sam plik."""
+    return kpir_eksport.eksportuj_kpir(conn, rok, cfg.sciezka("eksport") / f"kpir-{rok}.csv")
 
 
 def eksportuj_srodki_trwale(cfg: Konfiguracja, conn: sqlite3.Connection) -> Path | None:

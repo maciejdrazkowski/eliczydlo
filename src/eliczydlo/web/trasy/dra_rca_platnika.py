@@ -110,6 +110,12 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
         "termin_30a_dni": rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, kon.teraz.date()),
         "stopa_chorobowa": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_CHOROBOWY_STOPA, kon.teraz.date()),
         "stopa_wypadkowa": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_WYPADKOWY_STOPA, kon.teraz.date()),
+        "stopa_100_chorobowa": rejestr_regul.procent_tekst(
+            rejestr_regul.ZASILEK_CHOROBOWY_STOPA_100, kon.teraz.date()
+        ),
+        "stopa_100_macierzynska": rejestr_regul.procent_tekst(
+            rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, kon.teraz.date()
+        ),
         "miesiecy_podstawy": rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, kon.teraz.date()),
     }
 

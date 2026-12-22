@@ -1596,7 +1596,8 @@ def _skladki_wspolnika(
     dobrowolne, więc odmowa z `wymagaj_wspolnika_bez_etatu_art_9_ust_1`."""
     podatki_wspolnik.okres_obejmujacy_miesiac(conn, poczatek)
     wymagaj_wspolnika_bez_etatu_art_9_ust_1(conn, poczatek)
-    if okres.chorobowa is None:
+    chorobowa = podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, poczatek)
+    if chorobowa is None:
         raise PodatkiError(
             f"Okres wspólnika od {okres.obowiazuje_od.isoformat()} nie ma odpowiedzi o dobrowolną chorobową "
             "(art. 11 ust. 2 u.s.u.s.). Program nie zgaduje, czy została zgłoszona: wpisz ją poleceniem "
@@ -1609,7 +1610,7 @@ def _skladki_wspolnika(
         podatki_wspolnik.KOD_TYTULU,
         podstawa,
         poczatek,
-        chorobowe_oplacana=okres.chorobowa,
+        chorobowe_oplacana=chorobowa,
     )
     return replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
 def _wymagaj_jednych_wakacji_w_roku(conn: sqlite3.Connection, wlasciciel: int, miesiac: str) -> None:

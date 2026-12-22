@@ -1540,6 +1540,27 @@ def test_dwie_umowy_jednej_osoby_na_liscie_przekraczaja_prog_odmawia(tmp_path, c
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] != "zatwierdzona"
 
 
+def test_zlecenie_obok_etatu_nie_wchodzi_do_progu_umow_o_prace(tmp_path, conn, kontekst):
+    """Ta sama osoba ma umowę o pracę (cały listopad, brutto 72000 zł) i zlecenie (cały listopad, brutto 100000 zł).
+    Podstawa PIT etatu ręcznie: 72000 − 13,71 % składek (9871,20) − 250 zł KUP = 61878,80 zł, czyli sam etat jest pod
+    progiem 120000 zł. Zlecenie idzie 12 % bez progu (art. 41 ust. 1), a jego podstawa to około 70 000 zł
+    (100000 − 11,26 % składek emerytalnej i rentowej − 20 % KUP). Suma obu podstaw przekracza 120000 zł, więc stara
+    kontrola, która liczyła wszystkie umowy, odmawiała. Etat sam tego progu nie przekracza: zatwierdzenie przechodzi."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    etat = _umowa(cfg, conn, kontekst)
+    zlecenie = _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia")
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=etat, brutto_tekst="72000",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=zlecenie, brutto_tekst="100000",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == "zatwierdzona"
+
+
 def test_dwie_umowy_jednej_osoby_ponizej_progu_zatwierdzaja_sie(tmp_path, conn, kontekst):
     """Kontrola dla tej samej osoby i dwóch umów (A do 15.11, B od 16.11), 15 dni każda, brutto 60000 zł: podstawa PIT
     każdej pozycji 60000 − 8226 (13,71 %) − 250 KUP = 51524 zł, razem 103048 zł, poniżej progu 120000 zł. Odmowa tu byłaby błędem."""

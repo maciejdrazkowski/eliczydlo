@@ -192,9 +192,9 @@ def _wstaw_fakture_zakupu(conn: sqlite3.Connection) -> int:
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
-            hash_sha256_ksef
+            hash_sha256_ksef, status_walidacji_xsd
         ) VALUES ('KSEF-ODB-1', 'FZ 1/2027', ?, 'Dostawca Serwerów sp. j.', ?,
-                  ?, ?, ?, ?, ?, ?, ?, 'PLN', 'zakup-odbior.xml', 'hash-odbior')
+                  ?, ?, ?, ?, ?, ?, ?, 'PLN', 'zakup-odbior.xml', 'hash-odbior', 'ok')
         """,
         (
             _NIP_DOSTAWCY,
@@ -1242,10 +1242,10 @@ def _wstaw_fakture_zakupu_cli(conn: sqlite3.Connection) -> int:
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
-            hash_sha256_ksef
+            hash_sha256_ksef, status_walidacji_xsd
         ) VALUES ('KSEF-ODB-CLI-1', 'FZ 1/CLI', ?, 'Dostawca Serwerów sp. j.', ?,
                   ?, ?, ?, ?, '12000.00', '2760.00', '14760.00', 'PLN',
-                  'zakup-odbior-cli.xml', 'hash-odbior-cli')
+                  'zakup-odbior-cli.xml', 'hash-odbior-cli', 'ok')
         """,
         (
             _NIP_DOSTAWCY_CLI,

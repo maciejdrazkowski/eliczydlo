@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil
@@ -183,3 +183,15 @@ def test_start_w_srodku_miesiaca_bierze_urzad_z_profilu_a_nie_z_configu(tmp_path
     )
 
     assert kod == "1435"
+
+
+def test_profil_na_pierwszy_dzien_a_bez_profilu_na_wytworzenie_odmawia_zamiast_configu(tmp_path, conn):
+    """Profil 1.01-31.01 (kod 1435) obejmuje pierwszy dzień okresu, ale wytworzenie 20.02 nie ma
+    żadnego profilu. Config (0202, z wykazu) jest źródłem zapasowym tylko wtedy, gdy profil nie
+    obejmuje żadnego z rozstrzygających dni, więc program odmawia i nie wysyła pliku z kodem configu.
+    Przed poprawką zwracało "0202"."""
+    _zapisz(conn, obowiazuje_od=_PIERWSZY, obowiazuje_do=_OSTATNI, kod_urzedu_skarbowego="1435")
+    cfg = _cfg(tmp_path, kod_urzedu="0202")
+
+    with pytest.raises(PodatkiError, match="Żaden profil podatkowy nie obejmuje dnia 2026-02-20"):
+        _kod_urzedu(cfg, conn)

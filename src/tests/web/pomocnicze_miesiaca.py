@@ -71,6 +71,7 @@ def zasiej_przychod(
     from unittest import mock
 
     from eliczydlo.core import zegar
+    from eliczydlo.uslugi import jpk as uslugi_jpk
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     if z_remanentem_poczatkowym:
@@ -105,6 +106,12 @@ def zasiej_przychod(
             data_spisu=date(int(okres[:4]), 12, 31),
             wartosc=Decimal("0"),
         )
+        # Firma czynna od przed rokiem, bez deklaracji JPK w programie: P_39 każdego miesiąca to nadwyżka
+        # wpisana przez usługę jako zero, a nie domyślne zero. Bez tego zamknięcie miesiąca odmawia przy VAT.
+        for miesiac in range(1, 13):
+            uslugi_jpk.ustaw_nadwyzke_otwarcia(
+                conn, f"{int(okres[:4])}-{miesiac:02d}", "0", kontekst=kontekst()
+            )
         # PIT-36L roczny liczy się dopiero z kompletnego roku: dwanaście miesięcy zamkniętych.
         # Zamknięcie odmawia miesiąca, który jeszcze trwa (`rozliczenie._miesiac_trwa`), a grudzień
         # roku testowego bywa bieżący na zegarze CI. Zamykamy więc przy zegarze programu z początku

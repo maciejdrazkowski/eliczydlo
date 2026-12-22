@@ -12,6 +12,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QGroupBox,
     QHBoxLayout,
@@ -100,6 +101,19 @@ class PanelWspolnika(QGroupBox):
         self._przycisk_popraw.setObjectName("wspolnik_popraw_przycisk")
         self._przycisk_usun = QPushButton("Usuń wybrany okres")
         self._przycisk_usun.setObjectName("wspolnik_usun_przycisk")
+
+        self._pole_chorobowa_od = QLineEdit()
+        self._pole_chorobowa_od.setObjectName("wspolnik_chorobowa_od")
+        self._pole_chorobowa_od.setPlaceholderText("dzień z wniosku do ZUS (RRRR-MM-DD, 1. dzień miesiąca)")
+        self._potwierdzenie_daty = QCheckBox(
+            "Potwierdzam, że to dzień z wniosku złożonego w ZUS (także przed dzisiejszą datą)"
+        )
+        self._potwierdzenie_daty.setObjectName("wspolnik_chorobowa_potwierdzenie_daty")
+        self._potwierdzenie_chorobowej = QCheckBox(
+            "Potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza"
+        )
+        self._potwierdzenie_chorobowej.setObjectName("wspolnik_chorobowa_potwierdzenie")
+
         self._pole_miesiac = QLineEdit()
         self._pole_miesiac.setObjectName("wspolnik_miesiac")
         self._pole_miesiac.setPlaceholderText("miesiąc składki (RRRR-MM)")
@@ -132,6 +146,10 @@ class PanelWspolnika(QGroupBox):
         uklad_chorobowej = QHBoxLayout()
         uklad_chorobowej.addWidget(QLabel("Dobrowolna chorobowa (art. 11 ust. 2):"))
         uklad_chorobowej.addWidget(self._wybor_chorobowej)
+        uklad_chorobowej.addWidget(QLabel("zmiana od:"))
+        uklad_chorobowej.addWidget(self._pole_chorobowa_od)
+        uklad_chorobowej.addWidget(self._potwierdzenie_daty)
+        uklad_chorobowej.addWidget(self._potwierdzenie_chorobowej)
         uklad_chorobowej.addWidget(self._przycisk_chorobowej)
         uklad_chorobowej.addStretch()
 
@@ -187,6 +205,9 @@ class PanelWspolnika(QGroupBox):
         """Stan jak tuż po zbudowaniu, też po przełączeniu podmiotu."""
         self._pole_wpis.clear()
         self._pole_wykreslenie.clear()
+        self._pole_chorobowa_od.clear()
+        self._potwierdzenie_daty.setChecked(False)
+        self._potwierdzenie_chorobowej.setChecked(False)
         self._pole_miesiac.clear()
         self._wybor_okresu.clear()
         self._pole_popraw_od.clear()
@@ -227,6 +248,9 @@ class PanelWspolnika(QGroupBox):
             _POL_CHOROBOWA,
             polecenia.ustaw_chorobowa_wspolnika,
             chorobowa_tekst=str(self._wybor_chorobowej.currentData()),
+            od_miesiaca_tekst=self._pole_chorobowa_od.text().strip() or None,
+            potwierdzam_korekte_dra=self._potwierdzenie_chorobowej.isChecked(),
+            potwierdzam_date_z_wniosku=self._potwierdzenie_daty.isChecked(),
             opis="Dobrowolna chorobowa wspólnika",
         )
 
@@ -290,7 +314,7 @@ class PanelWspolnika(QGroupBox):
         elif id_polecenia == _POL_TYTUL:
             self._komunikat.setText(f"Zapisano tytuł składek w okresie wspólnika nr {wynik}.")
         elif id_polecenia == _POL_CHOROBOWA:
-            self._komunikat.setText(f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {wynik}.")
+            self._komunikat.setText(str(wynik))
         elif id_polecenia == _POL_OKRES:
             self._komunikat.setText(f"Zapisano wpis wspólnika do KRS (okres nr {wynik}).")
             self._odswiez_okresy()

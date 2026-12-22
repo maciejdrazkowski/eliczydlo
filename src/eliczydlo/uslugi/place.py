@@ -45,6 +45,7 @@ from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.place import pit8ar as place_pit8ar
 from eliczydlo.place.kartoteka import StopaWypadkowa as StopaWypadkowa
 from eliczydlo.place.kartoteka import UmowaPlacowa as UmowaPlacowa
+from eliczydlo.place.kartoteka import ZnacznikNiepelnosprawnosci as ZnacznikNiepelnosprawnosci
 from eliczydlo.place.lista import ListaPlac as ListaPlac
 from eliczydlo.place.lista import PozycjaListy as PozycjaListy
 from eliczydlo.podatki import kody_tytulu
@@ -170,6 +171,29 @@ def _odejmij(a: tuple[date, date | None], b: tuple[date, date | None]) -> list[t
     if b[1] is not None and b[1] < koniec_a:
         wynik.append((b[1] + timedelta(days=1), a[1]))
     return wynik
+
+
+def _okresy_dra_z_listami(conn: sqlite3.Connection, przedzial: tuple[date, date | None]) -> list[str]:
+    """Okresy DRA płatnika, w których leżą listy nachodzące przedział. Plik DRA za `RRRR-MM` niesie listy
+    wypłacone w tym miesiącu, a ich należność jest zwykle z miesiąca poprzedniego. Sam miesiąc należności nie
+    jest więc okresem DRA: III.B p3 osoby leży w pliku miesiąca wypłaty, więc to jego trzeba odczytać."""
+    okresy_dra = {
+        z.okres
+        for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
+        if z.okres and z.status != STAN_ODRZUCONE and _OKRES_MIESIECZNY_DRA.fullmatch(z.okres)
+    }
+    wynik: set[str] = set()
+    for lista in lista_plac.lista_list(conn):
+        if lista.status != STATUS_ZATWIERDZONA:
+            continue
+        wyplata = lista.data_wyplaty.strftime("%Y-%m")
+        if wyplata not in okresy_dra:
+            continue
+        pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+        if _nachodzi(*przedzial, pierwszy, ostatni):
+            wynik.add(wyplata)
+    return sorted(wynik)
+
 
 
 def _zmienione_czesci(
@@ -665,7 +689,7 @@ def _sprawdz_wymiar_w_zlozonej_dra(
     """Uzupełnienie wymiaru NULL na 1/1 przechodzi, gdy każda złożona DRA za okres tej umowy wykazuje dla
     osoby III.B p3 1/1. Brak p3 tej osoby, inny wymiar albo brak złożonego pliku to odmowa: wymiar DRA
     zmienia się tylko korektą w ePłatniku, a program jej nie robi (korekta DRA jest poza zakresem)."""
-    for okres in _okresy_dra_nachodzace(conn, przedzial):
+    for okres in _okresy_dra_z_listami(conn, przedzial):
         wymiary = _wymiary_osoby_w_zlozonej_dra(cfg, conn, okres, pesel=pesel, kod=kod)
         wykazane = [w for w in wymiary if w is not None]
         if not wykazane or len(wykazane) != len(wymiary):
@@ -2082,14 +2106,15 @@ def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wypl
         return True
     if umowa.ppk_rezygnacja is None or umowa.rodzaj != "umowa_o_prace":
         return False
-    wznowienie = kartoteka.wznowienie_wplat_ppk(umowa.ppk_rezygnacja)
+    rezygnacja = umowa.ppk_rezygnacja
+    wznowienie = kartoteka.wznowienie_wplat_ppk(rezygnacja)
     if data_wyplaty < wznowienie:
         return False
     koniec_okna = wznowienie - timedelta(days=1)
 
     def ukonczyl_w_oknie(lata: int) -> bool:
         return obliczenia.wiek_na_dzien(urodzenie, koniec_okna) >= lata > obliczenia.wiek_na_dzien(
-            urodzenie, umowa.ppk_rezygnacja
+            urodzenie, rezygnacja
         )
 
     if ukonczyl_w_oknie(70):
@@ -2714,6 +2739,8 @@ def dodaj_pozycje_listy_plac(
                 stan_zatwierdzonych=stan,
                 # Punkt z karty zwolnienia liczony przy tej pozycji; PIT-11 bierze go z pozycji, nie z karty później.
                 rodzaj_152_154=umowa.zwolnienie_art21 if kwoty["zwolniony_152_154"] > 0 else None,
+                # Ryczałt 12 % ustalony przy liczeniu; kartoteka później go nie zmienia (migracja 0404).
+                ryczalt_zlecenia=wynik.ryczalt_zlecenia,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -2730,6 +2757,7 @@ def dodaj_pozycje_listy_plac(
                 "umowa_placowa_id": umowa_id,
                 **{pole: str(kwota) for pole, kwota in kwoty.items()},
                 "podstawa_zaliczki": podstawa,
+                "ryczalt_zlecenia": str(int(wynik.ryczalt_zlecenia)),
                 "data_rachunku": None if data_rachunku is None else data_rachunku.isoformat(),
                 "podstawa_etatu": None if podstawa_etatu is None else str(podstawa_etatu),
                 "godziny": None if godziny is None else str(godziny),
@@ -4666,15 +4694,16 @@ def _sprawdz_inna_robocza_tej_osoby(conn: sqlite3.Connection, lista: lista_plac.
 def _sprawdz_dwie_umowy_przez_prog(
     conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy], prog_skali: Decimal
 ) -> None:
-    """Dwie umowy jednej osoby na tej samej liście: każda pozycja liczy próg skali z dochodu ZATWIERDZONYCH
+    """Dwie umowy o pracę jednej osoby na tej samej liście: każda pozycja liczy próg skali z dochodu ZATWIERDZONYCH
     list, więc druga umowa nie widzi dochodu pierwszej. Gdy dopiero suma obu pozycji przekracza próg, obie mają
     złą zaliczkę, a zatwierdzenie jej nie przelicza. Gdy próg już był przekroczony albo nie jest przekroczony, błędu nie ma.
+    Zlecenie, dzieło i powołanie idą 12 % bez progu (art. 41 ust. 1), więc do sumy i do liczby umów nie wchodzą.
     Odmowa z drogą wyjścia: druga umowa idzie na następną listę po zatwierdzeniu pierwszej."""
     umowy: dict[int, set[int]] = {}
     podstawy: dict[int, Decimal] = {}
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
-        if umowa is None:
+        if umowa is None or umowa.rodzaj != "umowa_o_prace":
             continue
         umowy.setdefault(umowa.ubezpieczony_id, set()).add(umowa.id)
         podstawy[umowa.ubezpieczony_id] = podstawy.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.podstawa_pit
@@ -5146,6 +5175,13 @@ def _ujmij_pozna_wyplate(
             opis=f"{opis}: {tresc}",
             podstawa_prawna=PODSTAWA_POZNEJ_WYPLATY,
             dekret_id=dekret_id,
+            # Koszt ujęty w księgach w roku dekretu, a wypłacony w późniejszym okresie, to koszt lat ubiegłych (K_6).
+            # Rok ujęcia podaje się tylko wtedy, gdy jest wcześniejszy niż początek okresu (`podatki.cit`).
+            rok_ujecia_w_ksiegach=(
+                ostatni.year
+                if rodzaj == "koszt_podatkowy_spoza_ksiag" and ostatni.year < okres.data_od.year
+                else None
+            ),
         )
 
 
@@ -5482,6 +5518,13 @@ def _zapisz_odwrocenie_nkup(
             f"(DRA {okres}) zapłacone {data:%d.%m.%Y}"
         ),
         podstawa_prawna=PODSTAWA_ODWROCENIA_NKUP,
+        # Składki za miesiąc należności były ujęte w księgach w tym roku; zapłacone w późniejszym roku to koszt lat
+        # ubiegłych (K_6). Rok podaje się tylko wcześniejszy niż początek okresu, jak przy zwykłej korekcie.
+        rok_ujecia_w_ksiegach=(
+            int(listy[0].miesiac_naleznosci[:4])
+            if int(listy[0].miesiac_naleznosci[:4]) < okres_obrotowy.data_od.year
+            else None
+        ),
     )
     conn.execute(
         "INSERT INTO odwrocenie_nkup (roznica_id, nkup_roznica_id) VALUES (?, ?)",
@@ -5985,14 +6028,9 @@ def zbuduj_pit4r(
                 # na pozycji, więc późniejsza zmiana rezydencji nie przenosi tej kwoty do PIT-4R.
                 continue
             elif pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_REZYDENT:
-                if kartoteka.pozycja_idzie_ryczaltem(
-                    conn,
-                    ubezpieczony_id=umowa.ubezpieczony_id,
-                    rodzaj=umowa.rodzaj,
-                    miesiac_naleznosci=lista.miesiac_naleznosci,
-                    przychod=pozycja.brutto,
-                ):
-                    # Zlecenie z ryczałtem 12 % wykazuje się w PIT-8AR (art. 42 ust. 1a), nie w PIT-4R.
+                if pozycja.ryczalt_zlecenia:
+                    # Zlecenie z ryczałtem 12 % wykazuje się w PIT-8AR (art. 42 ust. 1a), nie w PIT-4R. Flaga jest
+                    # zapisana przy liczeniu, więc umowa o pracę dopisana później nie przenosi tej kwoty.
                     continue
                 zlecenia[miesiac] += pozycja.zaliczka
             else:
@@ -6556,9 +6594,9 @@ def zapisz_wniosek_pit11(
     czego wykazać), informacja za ten rok już wyszła albo wniosek za ten rok jest. Program
     nie sprawdza, czy pobór zaliczek rzeczywiście ustał w ciągu roku: to ocenia płatnik.
 
-    Odmowa też, gdy data wniosku jest z przyszłości (`dzisiaj`, domyślnie dziś) albo po końcu `rok`:
-    art. 39 ust. 2 dotyczy ustania poboru w ciągu roku, a informację za rok po jego końcu wydaje się
-    w terminach z art. 42g ust. 1."""
+    Odmowa też, gdy data wniosku jest z przyszłości (`dzisiaj`, domyślnie dziś). Wniosek z roku następnego po `rok`
+    jest przyjęty: 14 dni liczy się od jego daty. Terminy z art. 42g ust. 1 (koniec stycznia i lutego) pozostają osobno
+    w skrzynce, więc wcześniejszy z nich jest widoczny."""
     osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
     if osoba is None:
         raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
@@ -6584,14 +6622,6 @@ def zapisz_wniosek_pit11(
         raise NieprawidloweDaneError(
             f"Wniosek z {data_wniosku.strftime('%d.%m.%Y')} jest z przyszłości. Wpisz datę, w której podatnik go złożył.",
             kod="place.pit11_data",
-        )
-    if data_wniosku.year > rok:
-        raise NieprawidloweDaneError(
-            f"Wniosek z {data_wniosku.strftime('%d.%m.%Y')} przychodzi po końcu {rok} r. Termin 14 dni z art. 39 ust. 2 "
-            "ustawy o PIT dotyczy ustania poboru zaliczek w ciągu roku, więc nie wyznacza terminu za ten rok. "
-            f"Informację za {rok} r. wydaje się w terminach z art. 42g ust. 1: urzędowi do końca stycznia "
-            f"{rok + 1} r., podatnikowi do końca lutego {rok + 1} r.",
-            kod="place.pit11_po_roku",
         )
     with operacja(conn, kontekst), transakcja(conn):
         place_pit11.zapisz_wniosek(conn, rok, ubezpieczony_id, data_wniosku)
@@ -6684,20 +6714,13 @@ def _sciezka_wzgledem_katalogu_glownego(cfg: Konfiguracja, sciezka: Path) -> str
 
 
 def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, Decimal]:
-    """Przychód z ryczałtu 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT) z zatwierdzonych list za `rok`,
-    według miesiąca wypłaty. Pozycja idzie ryczałtem według tej samej reguły co przy liczeniu listy,
-    a próg bierze się z rejestru na dzień miesiąca należności, jak przy zapisie pozycji."""
+    """Przychód z ryczałtu 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT) z zatwierdzonych list za `rok`, według
+    miesiąca wypłaty. Pozycja idzie ryczałtem według flagi zapisanej przy liczeniu listy, a nie według bieżącej
+    kartoteki: późniejsza umowa o pracę nie przenosi wtedy pobranego podatku do PIT-4R."""
     sumy: dict[int, Decimal] = {}
-    for poz in place_pit8ar.pozycje_zatwierdzone_roku(conn, rok):
-        if kartoteka.pozycja_idzie_ryczaltem(
-            conn,
-            ubezpieczony_id=poz.ubezpieczony_id,
-            rodzaj=poz.rodzaj,
-            miesiac_naleznosci=poz.miesiac_naleznosci,
-            przychod=poz.brutto,
-        ):
-            miesiac = poz.data_wyplaty.month
-            sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto
+    for poz in place_pit8ar.pozycje_ryczaltu_zlecen_roku(conn, rok):
+        miesiac = poz.data_wyplaty.month
+        sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto
     return sumy
 
 
@@ -7114,9 +7137,15 @@ def zamknij_znacznik_niepelnosprawnosci(
 
 
 def usun_znacznik_niepelnosprawnosci(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, znacznik_id: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, znacznik_id: int, powod: str
 ) -> None:
-    """Usuwa błędny znacznik. Ze śladem w dzienniku: stopień, okno i podstawa trafiają do `dane_przed`."""
+    """Usuwa błędny znacznik. Ze śladem w dzienniku: stopień, okno i podstawa trafiają do `dane_przed`, a powód
+    do `dane_po`. Powód jest obowiązkowy, bo wskaźnik PFRON liczy się z wpisów w chwili wyliczenia, więc
+    zniknięcie wpisu bez wyjaśnienia zmieniłoby wynik."""
+    if not powod.strip():
+        raise NieprawidloweDaneError(
+            "Podaj powód usunięcia znacznika: program zapisuje go w dzienniku.", kod="place.znacznik"
+        )
     znacznik = _znacznik_do_zmiany(conn, znacznik_id)
     with operacja(conn, kontekst), transakcja(conn):
         kartoteka.usun_znacznik(conn, znacznik_id)
@@ -7132,6 +7161,7 @@ def usun_znacznik_niepelnosprawnosci(
                 "do": None if znacznik.do is None else znacznik.do.isoformat(),
                 "podstawa": znacznik.podstawa,
             },
+            dane_po={"powod": powod.strip()},
         )
 
 
@@ -7170,8 +7200,8 @@ def zestawienie_pfron(
     Osoby z orzeczeniem wyjęte z tych etatów podaje się osobno (`etaty_wylaczone_z_orzeczeniem`): wychodzą też
     z licznika niepełnosprawnych, więc bez tej liczby wpłaty nie ma jak policzyć."""
     pierwszy, ostatni = kartoteka.granice_miesiaca(okres)
-    zatrudnienie = kartoteka.etaty_w_okresie(conn, pierwszy, ostatni)
-    niepelnosprawni = kartoteka.etaty_niepelnosprawnych_w_okresie(conn, pierwszy, ostatni)
+    zatrudnienie = place_pfron.zaokraglij_etaty(kartoteka.etaty_w_okresie(conn, pierwszy, ostatni))
+    niepelnosprawni = place_pfron.zaokraglij_etaty(kartoteka.etaty_niepelnosprawnych_w_okresie(conn, pierwszy, ostatni))
     wylaczone = _etaty_wylaczone(okres, etaty_wylaczone, zatrudnienie, pierwszy)
     return place_pfron.oblicz(
         okres=okres,
@@ -7182,6 +7212,7 @@ def zestawienie_pfron(
         wylaczone_z_orzeczeniem=_etaty_wylaczone_z_orzeczeniem(
             okres, etaty_wylaczone_z_orzeczeniem, zatrudnienie, wylaczone, niepelnosprawni, pierwszy
         ),
+        niepelnosprawni_ze_stopniem=kartoteka.niepelnosprawni_ze_stopniem_w_okresie(conn, pierwszy, ostatni),
     )
 
 
@@ -7272,11 +7303,21 @@ def zestawienie_zfss(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> Ze
     Przeciętna to suma przeciętnych liczb etatów z 12 miesięcy podzielona przez 12 (§ 3 ust. 1 rozporządzenia
     MPiPS z 9.03.2009, Dz.U. 2009 nr 43 poz. 349). Miesiąc zakończony wchodzi z faktycznym stanem dni tego miesiąca,
     bieżący i przyszłe z planu: stanu etatów na dzień obliczeń. Brak obwieszczenia GUS dla roku poprzedniego to
-    wyjątek z rejestru, nie zero."""
+    wyjątek z rejestru, nie zero.
+
+    Osoby ze znacznikiem FEP (prace w szczególnych warunkach) mają odpis 50 % podstawy (art. 5 ust. 3 ustawy o ZFŚS),
+    a program nie rozdziela etatów na zwykłe i FEP, więc przy takim znaczniku w roku, w którym odpis powstaje, odmawia kwoty."""
     styczen = date(rok, 1, 1)
     etaty_1 = kartoteka.etaty_w_okresie(conn, styczen, styczen)
     obowiazkowy = place_zfss.obowiazek(etaty_1, dzien=styczen)
     dobrowolny = kartoteka.zfss_dobrowolny(conn)
+    # Bez obowiązku i bez wyboru funduszu odpisu nie ma (art. 3 ust. 1 ustawy o ZFŚS), więc FEP nie jest tu powodem odmowy.
+    if (obowiazkowy or dobrowolny) and kartoteka.fep_w_roku(conn, rok):
+        raise NieprawidloweDaneError(
+            f"Za {rok} są pracownicy ze znacznikiem FEP. Dla nich odpis to 50 % podstawy (art. 5 ust. 3 ustawy o ZFŚS), "
+            "a program nie rozdziela etatów na zwykłe i FEP, więc nie liczy odpisu. Wyliczenie trzeba zrobić z tym rozdziałem.",
+            kod="place.zfss_fep",
+        )
     if styczen > dzisiaj:
         odpis = place_zfss.bez_odpisu(
             rok,
@@ -7295,6 +7336,10 @@ def zestawienie_zfss(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> Ze
     przecietne = suma / 12
     planowana = date(rok, 12, 31) >= dzisiaj
     odpis = place_zfss.odpis(
-        rok=rok, etaty_przecietne=przecietne, obowiazkowy=obowiazkowy, dobrowolny=dobrowolny
+        rok=rok,
+        etaty_przecietne=przecietne,
+        etaty_na_1_stycznia=etaty_1,
+        obowiazkowy=obowiazkowy,
+        dobrowolny=dobrowolny,
     )
     return ZestawienieZfss(rok, etaty_1, przecietne, odpis, planowana=planowana)

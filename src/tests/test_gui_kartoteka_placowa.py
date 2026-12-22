@@ -34,6 +34,7 @@ from eliczydlo.gui.screens.kartoteka_placowa import (
     _StatusOsobyDialog,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.place import pfron as place_pfron
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -820,6 +821,23 @@ def test_zestawienie_pfron_bez_wylaczen_z_okna_pokazuje_brak_obowiazku(qtbot, wa
     qtbot.waitUntil(lambda: any("Brak obowiązku wpłaty" in k for k in komunikaty), timeout=5000)
 
 
+def test_opis_pfron_z_obowiazkiem_pokazuje_kwote_i_zastrzezenie():
+    """30 etatów, jedna osoba w stopniu znacznym: brakuje 0,8 etatu, 9317,01 x 40,65 % x 0,8 = 3029,89 zł, czyli 3030 zł.
+    Zestawienie w oknie pokazuje kwotę i zastrzeżenie o obniżeniach. Gałąź z obowiązkiem czyta pole `zastrzezenie`."""
+    wplata = place_pfron.oblicz(
+        okres="2026-12",
+        etaty_zatrudnienia=Decimal("30"),
+        etaty_niepelnosprawnych=Decimal("1"),
+        dzien=date(2026, 12, 1),
+        niepelnosprawni_ze_stopniem=1,
+    )
+
+    opis = modul_ekranu._opis_pfron(wplata)
+
+    assert opis.startswith("Wpłata za 2026-12: 3030 zł\n")
+    assert "\nZastrzeżenie: program liczy wskaźnik 6 %" in opis
+
+
 def _podstawa_w_oknie(monkeypatch, *, miesiac_od: str, kwota: str, miesiac_do: str = "") -> None:
     """Dialog „Podstawa z etatu” z wpisanymi polami i „Ok”: `exec` zastępuje klik, a `miesiac_od()`,
     `miesiac_do()` i `kwota()` zostają prawdziwe, więc test idzie przez to, co dialog faktycznie zbiera."""
@@ -1156,3 +1174,61 @@ def test_zfss_na_wniosek_z_okna_zapisuje_fundusz(qtbot, watek_z_umowa, monkeypat
 
     qtbot.waitUntil(lambda: fundusz() == [(1,)], timeout=5000)
     assert _wpisy_dziennika(sciezka_bazy, "zfss_dobrowolny_ustawiony") == 1
+
+
+def test_zamknij_i_usun_znacznik_z_okna(qtbot, watek_z_umowa, monkeypatch):
+    """Zamknięcie i usunięcie znacznika z okna idą przez te same usługi co CLI: wiersz dostaje datę końca,
+    a po usunięciu znika i dziennik niesie powód. Okna zastępują klik, `dane()` zostaje prawdziwe."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _znacznik_w_oknie(
+        monkeypatch,
+        pesel=PESEL_PRACOWNIKA,
+        stopien="umiarkowany",
+        od="2026-01-01",
+        do="",
+        podstawa="orzeczenie testowe",
+    )
+    ekran._znacznik()
+
+    def zapytaj(zapytanie: str) -> list[tuple[object, ...]]:
+        baza = db.polacz(sciezka_bazy)
+        try:
+            return baza.execute(zapytanie).fetchall()
+        finally:
+            baza.close()
+
+    qtbot.waitUntil(
+        lambda: zapytaj("SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(1,)],
+        timeout=5000,
+    )
+
+    def zamknij_w_oknie(self):
+        self._numer.setText("1")
+        self._do.setText("2026-09-30")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZnacznikZmianaDialog, "exec", zamknij_w_oknie)
+    ekran._zamknij_znacznik()
+    qtbot.waitUntil(
+        lambda: zapytaj("SELECT do FROM znacznik_niepelnosprawnosci") == [("2026-09-30",)],
+        timeout=5000,
+    )
+
+    def usun_w_oknie(self):
+        self._numer.setText("1")
+        self._powod.setText("wpisano z pomyłki")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZnacznikZmianaDialog, "exec", usun_w_oknie)
+    ekran._usun_znacznik()
+    qtbot.waitUntil(
+        lambda: zapytaj("SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(0,)],
+        timeout=5000,
+    )
+    [(powod,)] = zapytaj(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_usuniety'"
+    )
+    assert "wpisano z pomyłki" in str(powod)
