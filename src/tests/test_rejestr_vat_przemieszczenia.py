@@ -55,18 +55,26 @@ _TNS_VAT_UE = vat_xml.TNS_VAT_UE
 _WYTWORZONO = datetime(2027, 2, 5, 8, 0, 0)
 
 
-def _baza_z_profilem_vat(tmp_path, status_vat: str):
+def _baza_z_profilem_vat(tmp_path, status_vat: str, czestotliwosc_jpk: str = "miesieczna"):
     cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
     oznacz_podmiot(conn)
-    oznacz_profil_vat(conn, status_vat=status_vat)
+    oznacz_profil_vat(conn, status_vat=status_vat, czestotliwosc_jpk=czestotliwosc_jpk)
     return cfg, conn
 
 
 @pytest.fixture
 def cfg_i_baza(tmp_path):
     cfg, conn = _baza_z_profilem_vat(tmp_path, "czynny")
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def cfg_i_baza_kwartalny(tmp_path):
+    """Kwartalnik od 1.01.2026: jeden profil od początku, bo drugi, nakładający się, odmawia zapisu (trigger 0026)."""
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "czynny", czestotliwosc_jpk="kwartalna")
     yield cfg, conn
     conn.close()
 
@@ -1832,9 +1840,8 @@ def test_dowod_po_terminie_czerwca_wypada_ze_stawka_krajowa_i_wymaga_korekty(cfg
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
 
 
-def test_kwartalny_bez_dowodu_wchodzi_w_trzeci_kwartal_ze_stawka(cfg_i_baza):
-    cfg, conn = cfg_i_baza
-    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+def test_kwartalny_bez_dowodu_wchodzi_w_trzeci_kwartal_ze_stawka(cfg_i_baza_kwartalny):
+    cfg, conn = cfg_i_baza_kwartalny
     _wdt(cfg, conn)
     jpk = dane.zbierz(conn, "2027-04", z_nadwyzka=False)
     assert jpk.k_21 == Decimal("0")
@@ -1986,12 +1993,11 @@ def test_wew_miesieczny_wchodzi_raz_w_marcu_przed_kwartalnym(cfg_i_baza):
     ]
 
 
-def test_kwartalny_dowod_po_ewidencji_daje_korekte_w_uwadze_i_w_skrzynce(cfg_i_baza):
+def test_kwartalny_dowod_po_ewidencji_daje_korekte_w_uwadze_i_w_skrzynce(cfg_i_baza_kwartalny):
     """Kwartalnik. WDT 20 000,00 zł z 15.03.2027, obowiązek 15.04.2027. Ewidencja za kwiecień poszła 25.05.2027 bez
     dowodu. Dowód 10.06.2027 jest po tym terminie, a przed terminem deklaracji za II kwartał (25.07.2027), więc 0 %
     idzie korektą ewidencji za 2027-04 (art. 42 ust. 12a). Uwaga i pozycja skrzynki podają ją z kwotą 20000.00 zł."""
-    cfg, conn = cfg_i_baza
-    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    cfg, conn = cfg_i_baza_kwartalny
     _wdt(cfg, conn)
     _dowod(conn, data="2027-06-10")
 
@@ -2004,11 +2010,10 @@ def test_kwartalny_dowod_po_ewidencji_daje_korekte_w_uwadze_i_w_skrzynce(cfg_i_b
     assert "20000.00 zł" in pozycje[0].zdanie
 
 
-def test_korekta_ewidencji_znika_dopiero_po_zlozeniu_jpk_v7k_za_jej_miesiac(cfg_i_baza):
+def test_korekta_ewidencji_znika_dopiero_po_zlozeniu_jpk_v7k_za_jej_miesiac(cfg_i_baza_kwartalny):
     """Ta sama dostawa co wyżej, dowód 10.06.2027. Plik za maj złożony 20.06.2027 niesie ewidencję maja, więc korekta
     kwietnia zostaje w skrzynce. Znika po złożeniu JPK_V7K za kwiecień."""
-    cfg, conn = cfg_i_baza
-    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    cfg, conn = cfg_i_baza_kwartalny
     _wdt(cfg, conn)
     _dowod(conn, data="2027-06-10")
     assert len(_korekty_ewidencji_skrzynki(conn, date(2027, 6, 11))) == 1
@@ -2026,13 +2031,12 @@ def test_korekta_ewidencji_znika_dopiero_po_zlozeniu_jpk_v7k_za_jej_miesiac(cfg_
     assert _korekty_ewidencji_skrzynki(conn, date(2027, 6, 23)) == []
 
 
-def test_korekta_ewidencji_porownuje_zlozenie_z_dniem_wpisu_dowodu_nie_z_datą_otrzymania(cfg_i_baza):
+def test_korekta_ewidencji_porownuje_zlozenie_z_dniem_wpisu_dowodu_nie_z_datą_otrzymania(cfg_i_baza_kwartalny):
     """SB3: dowód z 27.02.2027, plik za styczeń wysłany 28.02, a dowód wpisany do programu 1.03.2027 (dziennik
     `rejestr_vat.przemieszczenie.dowod`). Plik z 28.02 jeszcze nie niesie 0 % dla tej dostawy, więc korekta zostaje.
     Znika dopiero po złożeniu po wpisie (2.03). W dzienniku chwila zapisu to 1.03.2027 10:00 czasu polskiego, czyli
     09:00 UTC; w teście ustawiam ją jawnie, bo zwykły zapis dziennika bierze zegar bazy."""
-    cfg, conn = cfg_i_baza
-    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    cfg, conn = cfg_i_baza_kwartalny
     _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
     _dowod(conn, data="2027-02-27")
     conn.execute(
@@ -2047,11 +2051,10 @@ def test_korekta_ewidencji_porownuje_zlozenie_z_dniem_wpisu_dowodu_nie_z_datą_o
     assert _korekty_ewidencji_skrzynki(conn, date(2027, 3, 3)) == []
 
 
-def test_korekta_ewidencji_wyslana_z_programu_w_dniu_wpisu_dowodu_liczy_sie_od_chwili(cfg_i_baza):
+def test_korekta_ewidencji_wyslana_z_programu_w_dniu_wpisu_dowodu_liczy_sie_od_chwili(cfg_i_baza_kwartalny):
     """Dowód wpisany 1.03.2027 o 09:00 UTC. Plik wysłany z programu tego dnia o 08:00 dowodu nie niesie, więc pozycja
     zostaje; plik z 10:00 już go niesie, więc pozycja znika."""
-    cfg, conn = cfg_i_baza
-    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    cfg, conn = cfg_i_baza_kwartalny
     _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
     _dowod(conn, data="2027-02-27")
     conn.execute(
@@ -2071,11 +2074,10 @@ def test_korekta_ewidencji_wyslana_z_programu_w_dniu_wpisu_dowodu_liczy_sie_od_c
         assert len(_korekty_ewidencji_skrzynki(conn, date(2027, 3, 2))) == zostaje
 
 
-def test_korekta_ewidencji_bez_wpisu_dowodu_w_dzienniku_zostaje(cfg_i_baza):
+def test_korekta_ewidencji_bez_wpisu_dowodu_w_dzienniku_zostaje(cfg_i_baza_kwartalny):
     """SB3: dowód jest w tabeli, ale nie ma wpisu dziennika, więc program nie wie, kiedy trafił do niego. Nie zgaduje:
     pozycja zostaje także po złożeniu 2.03.2027."""
-    cfg, conn = cfg_i_baza
-    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    cfg, conn = cfg_i_baza_kwartalny
     _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
     conn.execute(
         "INSERT INTO dowod_wywozu_przemieszczenia (przemieszczenie_id, data_otrzymania, dokument) "
@@ -2087,10 +2089,9 @@ def test_korekta_ewidencji_bez_wpisu_dowodu_w_dzienniku_zostaje(cfg_i_baza):
     assert len(_korekty_ewidencji_skrzynki(conn, date(2027, 3, 3))) == 1
 
 
-def test_kwartalny_dowod_przed_terminem_ewidencji_nie_daje_korekty(cfg_i_baza):
+def test_kwartalny_dowod_przed_terminem_ewidencji_nie_daje_korekty(cfg_i_baza_kwartalny):
     """Dowód 10.05.2027 jest przed terminem ewidencji za kwiecień (25.05.2027): 0 % wchodzi w kwietniu bez korekty."""
-    cfg, conn = cfg_i_baza
-    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    cfg, conn = cfg_i_baza_kwartalny
     _wdt(cfg, conn)
     _dowod(conn, data="2027-05-10")
 
@@ -2465,19 +2466,21 @@ def test_cli_dowod_i_stawka_przemieszczenia(repo, capsys):
         ("kwartalna", "2027-09", uslugi_jpk.generuj_v7k, "jpk_v7k_deklaracja"),
     ],
 )
-def test_jpk_bez_stawki_krajowej_nie_zapisuje_pliku_ani_wiersza(cfg_i_baza, czestotliwosc, okres, generuj, tabela):
-    cfg, conn = cfg_i_baza
-    oznacz_profil_vat(conn, czestotliwosc_jpk=czestotliwosc)
-    _wdt(cfg, conn, wartosc="10000,00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=_kontekst())
+def test_jpk_bez_stawki_krajowej_nie_zapisuje_pliku_ani_wiersza(tmp_path, czestotliwosc, okres, generuj, tabela):
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "czynny", czestotliwosc_jpk=czestotliwosc)
+    try:
+        _wdt(cfg, conn, wartosc="10000,00")
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=_kontekst())
 
-    with pytest.raises(VatJpkError) as blad:
-        generuj(cfg, conn, okres, kontekst=_kontekst())
+        with pytest.raises(VatJpkError) as blad:
+            generuj(cfg, conn, okres, kontekst=_kontekst())
 
-    assert blad.value.kod == "jpk.brak_stawki_krajowej"
-    assert "rejestr-vat przemieszczenie-stawka --numer WEW/2027/0001" in str(blad.value)
-    assert _liczba(conn, tabela) == 0
-    assert list(cfg.sciezka("biezace").rglob("JPK_V7*")) == []
+        assert blad.value.kod == "jpk.brak_stawki_krajowej"
+        assert "rejestr-vat przemieszczenie-stawka --numer WEW/2027/0001" in str(blad.value)
+        assert _liczba(conn, tabela) == 0
+        assert list(cfg.sciezka("biezace").rglob("JPK_V7*")) == []
+    finally:
+        conn.close()
 
 
 def test_wysylka_jpk_bez_stawki_krajowej_odmawia_przed_porownaniem_pliku(cfg_i_baza):
