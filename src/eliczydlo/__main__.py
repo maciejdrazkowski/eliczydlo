@@ -15134,15 +15134,9 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             dzielo_na_rzecz_pracodawcy=tak_nie(
                 args.dzielo_na_rzecz_pracodawcy, umowa.dzielo_na_rzecz_pracodawcy if ten_sam else None
             ),
-            # Kwota należności dotyczy tylko zlecenia i dzieła: przy innym rodzaju stara wartość nie przechodzi.
-            naleznosc_umowy_tekst=args.naleznosc if args.naleznosc is not None else (
-                None if umowa.naleznosc_umowy is None or rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo")
-                else str(umowa.naleznosc_umowy)
-            ),
-            naleznosc_nieokreslona=args.naleznosc_nieokreslona or (
-                umowa.naleznosc_nieokreslona and args.naleznosc is None
-                and rodzaj in ("umowa_zlecenia", "umowa_o_dzielo")
-            ),
+            # Brak kwoty i brak odpowiedzi zostawia zapisaną należność: podstawia ją usługa, tak samo w oknie i na stronie.
+            naleznosc_umowy_tekst=args.naleznosc,
+            naleznosc_nieokreslona=args.naleznosc_nieokreslona,
             wymiar_etatu=args.wymiar_etatu or (umowa.wymiar_etatu if ten_sam else None),
             dobrowolne_chorobowe=bool(
                 tak_nie(
@@ -22470,7 +22464,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_skoryguj.add_argument(
         "--naleznosc", default=None,
-        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00",
+        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00; "
+        "bez tej flagi zostaje zapisana kwota",
     )
     place_umowa_skoryguj.add_argument(
         "--naleznosc-nieokreslona", action="store_true",

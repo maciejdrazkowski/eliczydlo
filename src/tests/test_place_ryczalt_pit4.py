@@ -23,6 +23,7 @@ from lxml import etree
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
@@ -291,5 +292,37 @@ def test_zlecenie_bez_kwoty_naleznosci_odmawia_pozycji_zamiast_zgadywac_stawki(t
                 brutto_tekst="200,00", godziny_tekst="5",
             )
         assert blad.value.kod == "place.naleznosc"
+    finally:
+        conn.close()
+
+
+def test_korekta_bez_wartosci_zostawia_naleznosc_a_nieokreslona_dziala_przy_zapisanej_kwocie(tmp_path, kontekst):
+    # Uwagi 3 i 4: korekta bez kwoty zostawia zapisaną należność; odpowiedź „nieokreślona” czyści kwotę
+    # i działa przy zapisanej kwocie. CLI, okno i strona podają do usługi to samo, więc test sprawdza usługę.
+    cfg, conn, zlecenie, _ = _zlecenie_z_rata(tmp_path, kontekst, naleznosc_umowy_tekst="600,00")
+
+    def skoryguj(**kwargs) -> None:
+        uslugi_place.skoryguj_umowe_placowa(
+            cfg, conn, kontekst=kontekst, umowa_id=zlecenie, rodzaj="umowa_zlecenia",
+            obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
+            kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False, pit2_platnikow=1, wniosek_31c=False, **kwargs,
+        )
+
+    try:
+        skoryguj()
+        umowa = place_kartoteka.pobierz_umowe(conn, zlecenie)
+        assert umowa.naleznosc_umowy == Decimal("600")
+        assert umowa.naleznosc_nieokreslona is False
+
+        skoryguj(naleznosc_nieokreslona=True)
+        umowa = place_kartoteka.pobierz_umowe(conn, zlecenie)
+        assert umowa.naleznosc_umowy is None
+        assert umowa.naleznosc_nieokreslona is True
+
+        skoryguj(naleznosc_umowy_tekst="200,00")
+        umowa = place_kartoteka.pobierz_umowe(conn, zlecenie)
+        assert umowa.naleznosc_umowy == Decimal("200")
+        assert umowa.naleznosc_nieokreslona is False
     finally:
         conn.close()
