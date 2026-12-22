@@ -387,10 +387,11 @@ python -m eliczydlo bank propozycje cofnij --pozycja ID
     wpłata tylko dowiązana zostaje w ewidencji, odpięta od pozycji. Ten sam
     skutek daje przycisk „Cofnij decyzję” w oknie i na stronie Banku.
     Usunięcie wpłaty utworzonej odmawia, gdy wpłata ma dołączone potwierdzenie przelewu
-    (plik) albo gdy wchodzi do złożonego zeznania rocznego: składka zdrowotna do PIT-36L za
-    rok daty wpłaty, zaliczka PIT do PIT-36L, PIT-36 albo PIT-28 za rok okresu, zaliczka CIT
-    do CIT-8 za rok początku okresu obrotowego. Zamknięcie miesiąca KPiR nie blokuje, bo
-    wpłata jest zdarzeniem kasowym. Odmowa cofa też kasowanie decyzji: pozycja zostaje
+    (plik), gdy wchodzi do złożonego zeznania rocznego (składka zdrowotna: PIT-36L, PIT-28; składka społeczna
+    właściciela i zaliczka PIT: PIT-36L, PIT-36, PIT-28; zaliczka ryczałtu: PIT-28; zaliczka CIT: CIT-8), gdy ma wpis
+    KPiR kolumny 15 albo jest ratą okresu, którego inna rata ma taki wpis (`podatki.wplata_wpis_kpir`,
+    `podatki.wplata_rata_okresu_z_wpisem`), albo gdy jej dekret leży w zamkniętym miesiącu, czyli w spółce
+    (`podatki.wplata_okres_zamkniety`). Zamknięcie miesiąca KPiR nie blokuje, bo wpłata jest zdarzeniem kasowym. Odmowa cofa też kasowanie decyzji: pozycja zostaje
     rozstrzygnięta, a wpłata na miejscu. DRA i JPK nie blokują, bo wpłata nie wchodzi do
     tych deklaracji. Odpięcie wpłaty dowiązanej nie jest blokowane: wpłata zostaje z tą
     samą kwotą, okresem i datą. Skutek uboczny: pozycja wraca do nierozliczonych także w
