@@ -355,13 +355,16 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
                 f"Dopasowano automatycznie: {len(wynik.dopasowane_automatycznie)}. "
                 f"Do ręcznego rozstrzygnięcia: {len(wynik.do_przejrzenia)}."
             )
-            return {"tekst": f"{tekst} {przejrzenie}".strip()}
+            return {
+                "tekst": f"{tekst} {przejrzenie}".strip(),
+                "zostaje_na_ekranie": bool(wynik.do_przejrzenia),
+            }
 
         # Przebieg dopasowania idzie w jednej transakcji: odmowa cofa wszystko, więc ponowienie nie dubluje zapisu.
         wynik, stan = operacje.jednorazowo(
             kon.ust, "bank_dopasuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_wyniku(request, "Dopasowanie wyciągu", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Dopasowanie wyciągu", wynik, stan)
 
 
 @router.post("/bank/rozstrzygnij")

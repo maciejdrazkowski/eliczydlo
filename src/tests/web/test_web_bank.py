@@ -151,6 +151,45 @@ def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_ses
 _ADRES_BANKU = f"https://testserver/bank?okres={OKRES}"
 
 
+def _rachunek_pl0(baza_ksiegowa) -> None:
+    """Rachunek własny "PL0" w PLN: dopasowanie porównuje kwoty tylko w walucie rachunku."""
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL0', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    baza_ksiegowa.commit()
+
+
+@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
+def test_dopasowanie_z_pozycja_do_przejrzenia_zostaje_na_ekranie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pozycja bez propozycji idzie do ręcznego rozstrzygnięcia. Jej wykaz jest w odpowiedzi, a widok się nie
+    przeładowuje (`HX-Refresh` zgubiłby wykaz), tylko zostaje odsyłacz „Odśwież widok” do tego okresu."""
+    _rachunek_pl0(baza_ksiegowa)
+    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("77.00"), opis="nikt nie wie za co fala4")
+    odp = klient.post(
+        "/bank/dopasuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN},
+        headers={"HX-Current-URL": _ADRES_BANKU},
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Do ręcznego rozstrzygnięcia: 1." in odp.text
+    assert "nikt nie wie za co fala4" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+
+
+@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
+def test_dopasowanie_bez_pozycji_do_przejrzenia_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _rachunek_pl0(baza_ksiegowa)
+    _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/4")
+    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/4 dziekuje")
+    odp = klient.post("/bank/dopasuj", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert odp.status_code == 200, odp.text
+    assert "Dopasowano automatycznie: 1. Do ręcznego rozstrzygnięcia: 0." in tekst_strony(odp)
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
 @pokrywa_mutacje("zatwierdz_dopasowanie")
 def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
