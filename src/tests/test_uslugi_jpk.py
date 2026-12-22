@@ -1297,6 +1297,41 @@ def test_wysylka_nie_nadpisuje_istniejacego_upo(tmp_path, conn, kontekst, rodzaj
     assert plik.read_bytes() == b"<UPO>STARE</UPO>"
 
 
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_brak_kwoty_przychodu_odmawia_przed_wierszem_proby(tmp_path, conn, kontekst, rodzaj):
+    """C205#6: brak `[jpk] kwota_przychodu_<rok-2>` to odmowa przed InitUpload. Wiersz próby
+    nie może powstać: nic nie wyszło, a zostawiony wiersz po uzupełnieniu configu dawał
+    `jpk.nierozstrzygnieta_wysylka` i blokował miesiąc. Atrapa bramki zgłasza każde żądanie
+    jako błąd, więc żądania do bramki też nie ma."""
+    cfg = _cfg(tmp_path)
+    # Konfiguracja bez kwoty z roku N-2 (2024 w `_cfg`): program ma odmówić, nie zgadywać.
+    cfg_bez_kwoty = _cfg(tmp_path)
+    del cfg_bez_kwoty.dane_surowe["jpk"]["kwota_przychodu_2024"]
+    if rodzaj == "v7m":
+        _wstaw_deklaracje(conn, tmp_path, "2026-08")
+
+        def wyslij(client):
+            return uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg_bez_kwoty, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+            )
+    else:
+        _profil_v7k(conn, czestotliwosc="kwartalna")
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+
+        def wyslij(client):
+            return uslugi_jpk.wyslij_v7k_i_zapisz(
+                cfg_bez_kwoty, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(KonfiguracjaError) as info:
+            wyslij(client)
+
+    assert info.value.kod == "konfiguracja.kwota_przychodu_brak"
+    for tabela in ("proba_wysylki_jpk", "proba_wysylki_jpk_v7k"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0
+
+
 @pytest.mark.parametrize(
     ("kod", "zamknieta", "wiersz_odrzucenia"),
     [

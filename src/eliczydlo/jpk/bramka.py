@@ -170,6 +170,55 @@ def sprawdz_srodowisko(srodowisko: str) -> None:
         )
 
 
+def _przygotuj(
+    xml_bytes: bytes,
+    *,
+    cfg: Konfiguracja,
+    srodowisko: str,
+    tryb_autoryzacji: TrybAutoryzacji,
+    sciezka_xml: Path | None,
+    rok_skladania: int | None,
+) -> tuple[szyfrowanie.PaczkaZaszyfrowana, bytes]:
+    """Wszystko, co bramka może odmówić przed InitUpload, bez sieci: środowisko, tryb
+    autoryzacji, kwota przychodu i dane autoryzujące, szyfrowanie paczki, nazwa pliku
+    oraz treść InitUpload. Zwraca paczkę i treść InitUpload."""
+    sprawdz_srodowisko(srodowisko)
+    sprawdz_tryb_autoryzacji(cfg, tryb_autoryzacji)
+    rok = rok_skladania if rok_skladania is not None else date.today().year
+    dane_autoryzujace = metadane.dane_autoryzujace_z_konfiguracji(cfg, rok)
+    # Walidacja dokumentu autoryzującego PRZED utworzeniem sesji: odmowa
+    # kwoty, imienia czy daty po InitUpload zostawiłaby sesję bez wyniku.
+    dane_autoryzujace.xml()
+
+    nazwa_pliku = sciezka_xml.name if sciezka_xml is not None else "JPK_V7M.xml"
+    paczka = szyfrowanie.szyfruj_paczke(xml_bytes, srodowisko, nazwa_pliku)
+    init_upload = metadane.init_upload_z_paczki(xml_bytes, paczka, dane_autoryzujace)
+    return paczka, init_upload
+
+
+def sprawdz_przed_sesja(
+    xml_bytes: bytes,
+    *,
+    cfg: Konfiguracja,
+    srodowisko: str,
+    tryb_autoryzacji: TrybAutoryzacji = "dane_autoryzujace",
+    sciezka_xml: Path | None = None,
+    rok_skladania: int | None = None,
+) -> None:
+    """Odmowy bramki przed InitUpload, bez sieci. `uslugi.jpk` woła to PRZED wierszem
+    próby, bo odmowa nie jest nierozstrzygniętą wysyłką: po uzupełnieniu configu taki
+    wiersz blokowałby kolejne podejście. `wyslij` przechodzi przez tę samą `_przygotuj`,
+    więc reguła jest jedna; szyfrowanie jednej paczki powtarza się tanio."""
+    _przygotuj(
+        xml_bytes,
+        cfg=cfg,
+        srodowisko=srodowisko,
+        tryb_autoryzacji=tryb_autoryzacji,
+        sciezka_xml=sciezka_xml,
+        rok_skladania=rok_skladania,
+    )
+
+
 def wyslij(
     base_url: str,
     xml_bytes: bytes,
@@ -196,17 +245,14 @@ def wyslij(
     `rok_skladania` domyślnie rok bieżący; decyduje, z którego zeznania
     brana jest kwota autoryzująca (N-2). Parametry pollingu są tu dla
     testów; program biegnie na domyślnych."""
-    sprawdz_srodowisko(srodowisko)
-    sprawdz_tryb_autoryzacji(cfg, tryb_autoryzacji)
-    rok = rok_skladania if rok_skladania is not None else date.today().year
-    dane_autoryzujace = metadane.dane_autoryzujace_z_konfiguracji(cfg, rok)
-    # Walidacja dokumentu autoryzującego PRZED utworzeniem sesji: odmowa
-    # kwoty, imienia czy daty po InitUpload zostawiłaby sesję bez wyniku.
-    dane_autoryzujace.xml()
-
-    nazwa_pliku = sciezka_xml.name if sciezka_xml is not None else "JPK_V7M.xml"
-    paczka = szyfrowanie.szyfruj_paczke(xml_bytes, srodowisko, nazwa_pliku)
-    init_upload = metadane.init_upload_z_paczki(xml_bytes, paczka, dane_autoryzujace)
+    paczka, init_upload = _przygotuj(
+        xml_bytes,
+        cfg=cfg,
+        srodowisko=srodowisko,
+        tryb_autoryzacji=tryb_autoryzacji,
+        sciezka_xml=sciezka_xml,
+        rok_skladania=rok_skladania,
+    )
 
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
