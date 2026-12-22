@@ -93,11 +93,20 @@ def dzien_przychodu_faktury(
     )
 
 
+def budowlana_na_rzecz_podatnika(usluga_budowlana: bool, nabywca_rodzaj_id: str) -> bool:
+    """Czy usługa jest budowlana z art. 19a ust. 5 pkt 3 lit. a: budowlana i wykonana na rzecz podatnika
+    albo osoby prawnej (art. 106b ust. 1 pkt 1 ustawy o VAT). Nabywca z numerem (`nip`, `vat_ue`, `nr_id`) traktowany
+    jest jako podatnik albo osoba prawna. Nabywca `brak_id` jest poza tą regułą, więc obowiązek idzie z zasady
+    ogólnej z art. 19a ust. 1."""
+    return usluga_budowlana and nabywca_rodzaj_id != "brak_id"
+
+
 def data_obowiazku_vat(
     data_wykonania: date,
     data_wystawienia: date,
     *,
     usluga_budowlana: bool,
+    nabywca_rodzaj_id: str,
     data_zaplaty: date | None = None,
     wewnatrzwspolnotowa_dostawa: bool = False,
     usluga_art19a_5pkt4: bool = False,
@@ -114,7 +123,9 @@ def data_obowiazku_vat(
     WYSTAWIENIA faktury (art. 19a ust. 5 pkt 3 lit. a), ale nie później
     niż 30. dzień od wykonania usługi (art. 19a ust. 7 w zw. z art. 106i
     ust. 3 pkt 1). Dla pozostałych usług obowiązuje zasada ogólna z art.
-    19a ust. 1 — chwila wykonania.
+    19a ust. 1 — chwila wykonania. Regułę budowlaną wyłącza nabywca `brak_id`
+    (`budowlana_na_rzecz_podatnika`); `nabywca_rodzaj_id` jest wymagany, bo bez niego
+    nie wiadomo, czy regułę stosować.
 
     Zapłata otrzymana PRZED wykonaniem usługi (zaliczka, przedpłata,
     zadatek — art. 19a ust. 8) wyprzedza obie reguły w zakresie
@@ -139,7 +150,7 @@ def data_obowiazku_vat(
         return data_zaplaty
     if wewnatrzwspolnotowa_dostawa:
         return obowiazek_wdt(data_wykonania, data_wystawienia)
-    if not usluga_budowlana:
+    if not budowlana_na_rzecz_podatnika(usluga_budowlana, nabywca_rodzaj_id):
         return data_wykonania
     return min(
         data_wystawienia,
@@ -147,13 +158,15 @@ def data_obowiazku_vat(
     )
 
 
-def termin_wystawienia_faktury(data_sprzedazy: date, *, usluga_budowlana: bool) -> date:
+def termin_wystawienia_faktury(
+    data_sprzedazy: date, *, usluga_budowlana: bool, nabywca_rodzaj_id: str
+) -> date:
     """Ostatni dzień, w którym faktura może być wystawiona według art. 106i ust. 1 i 3
     ustawy o VAT: 15. dzień miesiąca następującego po miesiącu dostawy lub wykonania usługi.
     Usługa budowlana: 30 dni od dnia wykonania (ust. 3 pkt 1). Gdy ostatni dzień terminu
     przypada na sobotę albo dzień ustawowo wolny, termin przechodzi na następny dzień roboczy
     (art. 12 § 5 Ordynacji podatkowej; ustawa o VAT nie wyłącza tej zasady dla art. 106i)."""
-    if usluga_budowlana:
+    if budowlana_na_rzecz_podatnika(usluga_budowlana, nabywca_rodzaj_id):
         return przesun_na_dzien_roboczy(data_sprzedazy + _termin_faktury_budowlanej(data_sprzedazy))
     if data_sprzedazy.month == 12:
         return przesun_na_dzien_roboczy(date(data_sprzedazy.year + 1, 1, 15))

@@ -117,8 +117,14 @@ def dzien_obowiazku(data_dostawy: str, data_zaplaty: str | None) -> date:
     zapłata go wyprzedza (art. 19a ust. 1 i 8 ustawy o VAT). Od niego zależy miesiąc JPK i rok
     proporcji z art. 90. Wystawienie faktury nie przesuwa tego dnia (dotyczy tylko usług budowlanych)."""
     d_dostawy = _data("Data dostawy", data_dostawy)
+    # Nabywca dostawy z art. 17 ust. 1 pkt 5 to nasza firma, podatnik z NIP. Dostawa nie jest budowlana,
+    # więc rodzaj nabywcy nie zmienia wyniku; wartość jest tu wymagana przez `data_obowiazku_vat`.
     return data_obowiazku_vat(
-        d_dostawy, d_dostawy, usluga_budowlana=False, data_zaplaty=_data_zaplaty(data_zaplaty)
+        d_dostawy,
+        d_dostawy,
+        usluga_budowlana=False,
+        nabywca_rodzaj_id="nip",
+        data_zaplaty=_data_zaplaty(data_zaplaty),
     )
 
 

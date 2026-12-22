@@ -1118,6 +1118,7 @@ class KreatorFakturyDialog(QDialog):
                     data_sprzedazy,
                     data_wystawienia,
                     usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
+                    nabywca_rodzaj_id=self._combo_rodzaj_id.currentText(),
                     wdt=any(w.stawka_vat == "0 WDT" for w in self._zbierz_wiersze()),
                     usluga_art19a_5pkt4=self._checkbox_art19a_5pkt4.isChecked(),
                     termin_platnosci=self._termin_wybrany(),

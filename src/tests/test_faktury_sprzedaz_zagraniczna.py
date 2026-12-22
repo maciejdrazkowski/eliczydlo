@@ -196,18 +196,38 @@ def test_kurs_vat_opublikowany_w_dniu_obowiazku_to_odmowa():
 
 def test_dzien_kursu_vat_to_ostatni_dzien_roboczy_przed_obowiazkiem():
     # art. 31a ust. 1: 7.12.2026 to poniedziałek, dzień roboczy przed nim to piątek 4.12.
-    assert dzien_kursu_vat(date(2026, 12, 7), date(2026, 12, 7), usluga_budowlana=False) == date(2026, 12, 4)
+    assert dzien_kursu_vat(
+        date(2026, 12, 7), date(2026, 12, 7), usluga_budowlana=False, nabywca_rodzaj_id="vat_ue"
+    ) == date(2026, 12, 4)
     # Dostawa 1.12 (wtorek), faktura 10.12: obowiązek 1.12, kurs z poniedziałku 30.11.
-    assert dzien_kursu_vat(date(2026, 12, 1), date(2026, 12, 10), usluga_budowlana=False) == date(2026, 11, 30)
+    assert dzien_kursu_vat(
+        date(2026, 12, 1), date(2026, 12, 10), usluga_budowlana=False, nabywca_rodzaj_id="vat_ue"
+    ) == date(2026, 11, 30)
     # Usługa budowlana: obowiązek z wystawieniem faktury (art. 19a ust. 5 pkt 3 lit. a), 10.12 -> kurs 9.12.
-    assert dzien_kursu_vat(date(2026, 12, 1), date(2026, 12, 10), usluga_budowlana=True) == date(2026, 12, 9)
+    assert dzien_kursu_vat(
+        date(2026, 12, 1), date(2026, 12, 10), usluga_budowlana=True, nabywca_rodzaj_id="vat_ue"
+    ) == date(2026, 12, 9)
     # art. 31a ust. 2: faktura 3.12 wystawiona przed dostawą 10.12 -> kurs z dnia roboczego przed 3.12, czyli 2.12.
-    assert dzien_kursu_vat(date(2026, 12, 10), date(2026, 12, 3), usluga_budowlana=False) == date(2026, 12, 2)
+    assert dzien_kursu_vat(
+        date(2026, 12, 10), date(2026, 12, 3), usluga_budowlana=False, nabywca_rodzaj_id="vat_ue"
+    ) == date(2026, 12, 2)
+
+
+def test_kurs_vat_konsumenta_budowlanej_idzie_sprzed_dnia_wykonania():
+    # Remont dla osoby prywatnej (`brak_id`) wykonany 28.12.2026, faktura 5.01.2027. Konsument nie wchodzi w
+    # regułę budowlaną (art. 19a ust. 5 pkt 3 lit. a w zw. z art. 106b ust. 1), więc obowiązek to 28.12 (poniedziałek).
+    # Ręcznie: 24.12 i 25.12 to święta, 26.12 sobota, 27.12 niedziela, więc kurs z 23.12.2026 (środa).
+    # Bez poprawki reguła budowlana dawała obowiązek 5.01.2027 i kurs z 4.01.2027.
+    assert dzien_kursu_vat(
+        date(2026, 12, 28), date(2027, 1, 5), usluga_budowlana=True, nabywca_rodzaj_id="brak_id"
+    ) == date(2026, 12, 23)
 
 
 def test_dzien_kursu_pomija_swieta_ustawowe():
     # 6.01.2027 (Trzech Króli) to święto: dzień roboczy przed 7.01.2027 (czwartek) to wtorek 5.01.
-    assert dzien_kursu_vat(date(2027, 1, 7), date(2027, 1, 7), usluga_budowlana=False) == date(2027, 1, 5)
+    assert dzien_kursu_vat(
+        date(2027, 1, 7), date(2027, 1, 7), usluga_budowlana=False, nabywca_rodzaj_id="vat_ue"
+    ) == date(2027, 1, 5)
     assert dzien_kursu_pit(date(2027, 1, 7), date(2027, 1, 7)) == date(2027, 1, 5)
 
 
@@ -358,7 +378,9 @@ def test_numer_vat_ue_z_prefiksem_kraju_to_odmowa():
 def test_kurs_vat_z_dnia_sprzedazy_przy_pozniejszej_fakturze_to_odmowa():
     # Czynność bez WDT (np. usługa zwykła): sprzedaż 20.08, faktura 25.08, obowiązek 20.08
     # (art. 19a ust. 1), kurs z dnia roboczego przed 20.08, czyli 19.08. Tabela z 20.08 odrzucona.
-    assert dzien_kursu_vat(date(2026, 8, 20), date(2026, 8, 25), usluga_budowlana=False) == date(2026, 8, 19)
+    assert dzien_kursu_vat(
+        date(2026, 8, 20), date(2026, 8, 25), usluga_budowlana=False, nabywca_rodzaj_id="vat_ue"
+    ) == date(2026, 8, 19)
     z_dnia_sprzedazy = KursNbp(
         waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 20)
     )
@@ -386,7 +408,11 @@ def test_wdt_z_fakturą_po_dostawie_liczy_kurs_z_wystawienia_art_20():
     # powstaje z wystawieniem faktury, czyli 25.08. Kurs z dnia roboczego przed nim: 24.08.
     # Kurs z 19.08 (wczorajszy wg dostawy) jest odrzucony.
     assert dzien_kursu_vat(
-        date(2026, 8, 20), date(2026, 8, 25), usluga_budowlana=False, wdt=True
+        date(2026, 8, 20),
+        date(2026, 8, 25),
+        usluga_budowlana=False,
+        nabywca_rodzaj_id="vat_ue",
+        wdt=True,
     ) == date(2026, 8, 24)
     z_dnia_dostawy = KursNbp(
         waluta="EUR", kurs=Decimal("4.2500"), tabela="161/A/NBP/2026", data_publikacji=date(2026, 8, 19)
@@ -415,10 +441,18 @@ def test_wdt_obowiazek_do_15_dnia_nastepnego_miesiaca_nie_do_dostawy():
     # Gdyby liczono od dostawy, okres wyszedłby 2026-10. Faktura po 15.11 nie przesuwa
     # obowiązku na 15.11, bo obowiązek to min(wystawienie, 15. dzień następnego miesiąca).
     assert dzien_kursu_vat(
-        date(2026, 10, 29), date(2026, 11, 4), usluga_budowlana=False, wdt=True
+        date(2026, 10, 29),
+        date(2026, 11, 4),
+        usluga_budowlana=False,
+        nabywca_rodzaj_id="vat_ue",
+        wdt=True,
     ) == date(2026, 11, 3)
     assert dzien_kursu_vat(
-        date(2026, 10, 29), date(2026, 11, 20), usluga_budowlana=False, wdt=True
+        date(2026, 10, 29),
+        date(2026, 11, 20),
+        usluga_budowlana=False,
+        nabywca_rodzaj_id="vat_ue",
+        wdt=True,
     ) == date(2026, 11, 13)
 
 

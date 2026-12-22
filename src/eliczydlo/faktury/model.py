@@ -316,6 +316,7 @@ def dzien_powstania_kursu_vat(
     data_wystawienia: date,
     *,
     usluga_budowlana: bool,
+    nabywca_rodzaj_id: str,
     wdt: bool = False,
     usluga_art19a_5pkt4: bool = False,
     termin_platnosci: date | None = None,
@@ -332,6 +333,7 @@ def dzien_powstania_kursu_vat(
         data_sprzedazy,
         data_wystawienia,
         usluga_budowlana=usluga_budowlana,
+        nabywca_rodzaj_id=nabywca_rodzaj_id,
         wewnatrzwspolnotowa_dostawa=wdt,
         usluga_art19a_5pkt4=usluga_art19a_5pkt4,
         termin_platnosci=termin_platnosci,
@@ -344,6 +346,7 @@ def dzien_kursu_vat(
     data_wystawienia: date,
     *,
     usluga_budowlana: bool,
+    nabywca_rodzaj_id: str,
     wdt: bool = False,
     usluga_art19a_5pkt4: bool = False,
     termin_platnosci: date | None = None,
@@ -355,6 +358,7 @@ def dzien_kursu_vat(
             data_sprzedazy,
             data_wystawienia,
             usluga_budowlana=usluga_budowlana,
+            nabywca_rodzaj_id=nabywca_rodzaj_id,
             wdt=wdt,
             usluga_art19a_5pkt4=usluga_art19a_5pkt4,
             termin_platnosci=termin_platnosci,
@@ -941,7 +945,11 @@ class DaneFaktury:
         if self.usluga_art19a_5pkt4:
             termin = self.termin_platnosci
         else:
-            termin = termin_wystawienia_faktury(self.data_sprzedazy, usluga_budowlana=self.usluga_budowlana)
+            termin = termin_wystawienia_faktury(
+                self.data_sprzedazy,
+                usluga_budowlana=self.usluga_budowlana,
+                nabywca_rodzaj_id=self.nabywca.rodzaj_id,
+            )
         if termin is None or self.data_wystawienia <= termin:
             return ()
         return (
@@ -1071,6 +1079,7 @@ class DaneFaktury:
             self.data_sprzedazy,
             self.data_wystawienia,
             usluga_budowlana=self.usluga_budowlana,
+            nabywca_rodzaj_id=self.nabywca.rodzaj_id,
             wdt=wdt,
             usluga_art19a_5pkt4=self.usluga_art19a_5pkt4,
             termin_platnosci=self.termin_platnosci,

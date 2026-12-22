@@ -181,10 +181,13 @@ def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: st
     Reguła zakłada, że importu nie dotyczy usługa budowlana: art. 19a ust. 5 pkt 3
     lit. a (obowiązek z chwilą wystawienia faktury) wymagałby osobnego znacznika,
     którego program dziś nie ma. Taka faktura wymaga ręcznego sprawdzenia."""
+    # Nabywca importu to nasza firma, podatnik z NIP. Import nie jest budowlany, więc rodzaj nabywcy nie
+    # zmienia wyniku; wartość jest tu wymagana przez `data_obowiazku_vat`.
     return data_obowiazku_vat(
         _data_wykonania(data_wykonania),
         _data("Data wystawienia", data_wystawienia),
         usluga_budowlana=False,
+        nabywca_rodzaj_id="nip",
         data_zaplaty=_data("Data zapłaty", data_zaplaty),
     )
 

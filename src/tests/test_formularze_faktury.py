@@ -303,6 +303,7 @@ def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
         dane.data_sprzedazy,
         dane.data_wystawienia,
         usluga_budowlana=False,
+        nabywca_rodzaj_id=dane.nabywca.rodzaj_id,
         usluga_art19a_5pkt4=True,
         termin_platnosci=dane.termin_platnosci,
     ) == date(2026, 9, 25)
@@ -310,6 +311,7 @@ def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
         dane.data_sprzedazy,
         dane.data_wystawienia,
         usluga_budowlana=False,
+        nabywca_rodzaj_id=dane.nabywca.rodzaj_id,
     ) == date(2026, 9, 25)
 
 

@@ -483,6 +483,7 @@ async def pobierz_kurs_nbp(
     usluga_budowlana: str = Form("nie"),
     usluga_art19a_5pkt4: str = Form("nie"),
     usluga_okresowa: str = Form("nie"),
+    nabywca_rodzaj_id: str = Form(""),
     termin: str = Form(""),
     poz_id: list[str] = Form([]),
 ) -> Response:
@@ -539,10 +540,20 @@ async def pobierz_kurs_nbp(
     pola = await request.form()
     poz_stawka_vat = [str(pola.get(f"stawka_{i}", "")) for i in poz_id]
     if rodzaj == "vat":
+        # Kurs VAT zależy od rodzaju nabywcy (art. 106b ust. 1 w zw. z art. 19a ust. 5 pkt 3 lit. a): bez wyboru
+        # program nie wie, czy usługa budowlana dla tego nabywcy przesuwa dzień kursu.
+        if nabywca_rodzaj_id.strip() not in ETYKIETY_RODZAJOW_ID:
+            return fragment_zadania(
+                request,
+                None,
+                blad="Wybierz rodzaj identyfikatora nabywcy, od niego zależy dzień kursu VAT.",
+                status=400,
+            )
         dzien = dzien_powstania_kursu_vat(
             sprzedaz,
             wystawienie,
             usluga_budowlana=usluga_budowlana == "tak",
+            nabywca_rodzaj_id=nabywca_rodzaj_id.strip(),
             wdt="0 WDT" in poz_stawka_vat,
             usluga_art19a_5pkt4=usluga_art19a_5pkt4 == "tak",
             termin_platnosci=termin_dnia,

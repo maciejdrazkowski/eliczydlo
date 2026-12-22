@@ -304,8 +304,9 @@ def zasilanie_sprzedaz(
         # (art. 19a ust. 5 pkt 3 lit. a ustawy o VAT). Do brany
         # był zawsze dzień sprzedaży — przy przełomie miesiąca faktura
         # trafiała do JPK_V7M o miesiąc za wcześnie.
-        # Regułę budowlaną (okres z wystawienia) stosuje się tylko do faktur z art. 106b ust. 1: nabywca to NIP
-        # albo VAT UE. Konsument i nabywca bez statusu podatnika wpadają w zasadę ogólną z art. 19a ust. 1.
+        # Regułę budowlaną (okres z wystawienia) stosuje się tylko do faktur z art. 106b ust. 1: nabywca to
+        # podatnik albo osoba prawna (NIP, VAT UE, nr_id). Konsument (brak_id) wpada w zasadę ogólną z art. 19a ust. 1;
+        # o tym rozstrzyga `podatki.momenty.budowlana_na_rzecz_podatnika`.
         if faktura["data_wystawienia"] is None:
             raise VatJpkError(
                 f"Faktura {faktura['numer']} (id={faktura_sprzedazy_id}) nie ma "
@@ -350,7 +351,8 @@ def zasilanie_sprzedaz(
                 data_obowiazku_vat(
                     data_wykonania,
                     data_wystawienia,
-                    usluga_budowlana=bool(faktura["usluga_budowlana"]) and faktura["nabywca_rodzaj_id"] in ("nip", "vat_ue"),
+                    usluga_budowlana=bool(faktura["usluga_budowlana"]),
+                    nabywca_rodzaj_id=faktura["nabywca_rodzaj_id"],
                     wewnatrzwspolnotowa_dostawa=wdt,
                     usluga_art19a_5pkt4=bool(faktura["usluga_art19a_5pkt4"]),
                     termin_platnosci=(
@@ -558,8 +560,10 @@ class DniKursuVatZakupu:
 def dni_kursu_vat_zakupu(wystawienie: date, wykonanie: date, zaplata: date | None) -> DniKursuVatZakupu:
     """Liczy dni kursów zakupu z dat faktury. Zakup nie jest budowlany, więc obowiązek
     to wcześniejsza z dat wykonania i zapłaty (`data_obowiazku_vat`)."""
+    # Nabywca zakupu to nasza firma, podatnik z NIP. Zakup nie jest budowlany (`usluga_budowlana=False`),
+    # więc rodzaj nabywcy nie zmienia wyniku; wartość jest tu tylko wymagana przez `data_obowiazku_vat`.
     obowiazek = data_obowiazku_vat(
-        wykonanie, wystawienie, usluga_budowlana=False, data_zaplaty=zaplata
+        wykonanie, wystawienie, usluga_budowlana=False, nabywca_rodzaj_id="nip", data_zaplaty=zaplata
     )
     dzien_powstania = min(obowiazek, wystawienie)
     return DniKursuVatZakupu(

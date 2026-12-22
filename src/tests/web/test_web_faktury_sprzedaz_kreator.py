@@ -879,6 +879,7 @@ def test_kurs_vat_przy_wdt_szuka_dnia_wystawienia_a_nie_dostawy(klient, csrf_ses
         "data_wystawienia": "2026-11-05",
         "data_sprzedazy": "2026-10-30",
         "usluga_budowlana": "nie",
+        "nabywca_rodzaj_id": "vat_ue",
         "poz_id": ["a"],
         "stawka_a": "0 WDT",
     }
@@ -886,6 +887,24 @@ def test_kurs_vat_przy_wdt_szuka_dnia_wystawienia_a_nie_dostawy(klient, csrf_ses
     assert odp.status_code == 200, odp.text
     (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
     assert parametry == {"waluta": "EUR", "na_dzien": "2026-11-05"}
+
+
+@DWA_TORY
+def test_kurs_vat_bez_rodzaju_nabywcy_odmawia_bez_zlecenia(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Kurs VAT zależy od rodzaju nabywcy (budowlana na rzecz podatnika, art. 19a ust. 5 pkt 3 lit. a). Bez wyboru
+    trasa odmawia 400 i nie zleca pobrania kursu. Pobranie kursu KPiR tego pola nie wymaga."""
+    dane = {
+        "csrf": csrf_sesji,
+        "token_kurs_nbp": "token-kurs-nbp-0123456789",
+        "rodzaj": "vat",
+        "waluta": "EUR",
+        "data_wystawienia": "2026-11-05",
+        "data_sprzedazy": "2026-10-30",
+        "usluga_budowlana": "nie",
+    }
+    odp = klient.post("/faktury-sprzedaz/kurs-nbp", data=dane)
+    assert odp.status_code == 400, odp.text
+    assert wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan") == []
 
 
 @DWA_TORY
