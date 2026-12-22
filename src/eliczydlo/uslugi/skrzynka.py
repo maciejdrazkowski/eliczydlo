@@ -1164,18 +1164,24 @@ def _zaprzestanie_w_roku_pit11(rok: int, koniec: date) -> bool:
     return date(rok, 1, 1) <= koniec < date(rok + 1, 3, 1)
 
 
+def _termin_pit11_po_zaprzestaniu(data: date, koniec: date) -> bool:
+    """Czy ustawowy termin PIT-11 (`data`, przed przesunięciem) wypada w dniu zaprzestania albo po nim.
+
+    Liczy się data PO przesunięciu na dzień roboczy, bo to ona jest terminem: 31.01 w sobotę przesuwa się
+    na poniedziałek, więc zaprzestanie w niedzielę jest jeszcze przed nim, a surowa data by to przeoczyła."""
+    return _zaprzestanie_w_roku_pit11(data.year - 1, koniec) and (
+        terminarz_model.przesun_na_dzien_roboczy(data) >= koniec
+    )
+
+
 def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list[tuple[date, str]]:
     """Terminy PIT-11 (urząd i podatnik) za każdy rok z zatwierdzoną wypłatą. Bez wypłaty
-    w roku nie ma czego wykazać, więc nie ma terminu. Ustawowy termin po dniu zaprzestania
+    w roku nie ma czego wykazać, więc nie ma terminu. Termin, który wypada w dniu zaprzestania albo po nim,
     zastępuje `_terminy_pit_przy_zaprzestaniu`, bo przy zaprzestaniu obowiązek wypada dniem zaprzestania."""
     wynik = terminarz_model.pit11_roczny(sorted(_lata_wyplat_zatwierdzonych(conn)))
     if koniec is None:
         return wynik
-    return [
-        (data, opis)
-        for data, opis in wynik
-        if data <= koniec or not _zaprzestanie_w_roku_pit11(data.year - 1, koniec)
-    ]
+    return [(data, opis) for data, opis in wynik if not _termin_pit11_po_zaprzestaniu(data, koniec)]
 
 
 def _terminy_pit_przy_zaprzestaniu(conn: sqlite3.Connection, koniec: date) -> list[tuple[date, str]]:
@@ -1183,14 +1189,12 @@ def _terminy_pit_przy_zaprzestaniu(conn: sqlite3.Connection, koniec: date) -> li
 
     Art. 38 ust. 1b ustawy o PIT (PIT-4R) i art. 42g ust. 2 (PIT-11): gdy zaprzestanie wypada przed
     terminem, obowiązek wykonuje się najpóźniej w dniu zaprzestania. Dla PIT-11 wpis powstaje tylko,
-    gdy któryś z jego ustawowych terminów wypada po tym dniu."""
+    gdy któryś z jego ustawowych terminów (po przesunięciu) wypada w dniu zaprzestania albo po nim."""
     wynik: list[tuple[date, str]] = []
     for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
         if _zaprzestanie_w_roku_pit4r(rok, koniec):
             wynik.append(terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec))
-        if _zaprzestanie_w_roku_pit11(rok, koniec) and any(
-            data > koniec for data, _opis in terminarz_model.pit11_roczny([rok])
-        ):
+        if any(_termin_pit11_po_zaprzestaniu(data, koniec) for data, _opis in terminarz_model.pit11_roczny([rok])):
             wynik.append(
                 (
                     koniec,

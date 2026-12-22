@@ -697,21 +697,46 @@ def test_pit11_przy_zaprzestaniu_zastepuje_zwykly_termin_w_terminach(tmp_path, c
     assert [t.opis for t in pit11][0].startswith("PIT-11 za 2026 r. przy zaprzestaniu")
 
 
-def test_pit11_przy_zaprzestaniu_dotyczy_tylko_terminow_po_nim(conn: sqlite3.Connection, monkeypatch):
-    # Zaprzestanie 31.01.2027 kończy termin urzędu (31.01) i zostawia tylko termin podatnika (28.02):
-    # urząd dostaje swój ustawowy termin, podatnik dostaje dzień zaprzestania.
+def test_pit11_przy_zaprzestaniu_tnie_terminy_wedlug_przesunietej_daty(conn: sqlite3.Connection, monkeypatch):
+    # Wypłata za 2026. Ustawowe terminy: urząd 31.01.2027 (niedziela, przesunięty na 1.02.2027) i podatnik
+    # 28.02.2027 (niedziela, przesunięty na 1.03.2027). Zaprzestanie w piątek 29.01 kończy oba; we wtorek 2.02
+    # urząd jeszcze zdążył (1.02 przed zaprzestaniem) i zostaje, a podatnik dostaje dzień zaprzestania.
     monkeypatch.setattr(uslugi_skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2026})
     zwykle = uslugi_skrzynka._terminy_pit11(conn)
     assert [d for d, _ in zwykle] == [date(2027, 1, 31), date(2027, 2, 28)]
 
-    po_urzedzie = uslugi_skrzynka._terminy_pit11(conn, date(2027, 1, 31))
-    assert [d for d, _ in po_urzedzie] == [date(2027, 1, 31)]
-    przy_zaprzestaniu = uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, date(2027, 1, 31))
-    assert [d for d, opis in przy_zaprzestaniu if opis.startswith("PIT-11")] == [date(2027, 1, 31)]
+    def przy_pit11(koniec: date) -> list[date]:
+        return [
+            d
+            for d, opis in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
+            if opis.startswith("PIT-11 za 2026 r. przy zaprzestaniu")
+        ]
 
-    # Zaprzestanie po końcu lutego 2027 nie zmienia żadnego terminu PIT-11 za 2026.
+    assert uslugi_skrzynka._terminy_pit11(conn, date(2027, 1, 29)) == []
+    assert przy_pit11(date(2027, 1, 29)) == [date(2027, 1, 29)]
+
+    assert uslugi_skrzynka._terminy_pit11(conn, date(2027, 2, 2)) == [zwykle[0]]
+    assert przy_pit11(date(2027, 2, 2)) == [date(2027, 2, 2)]
+
+    # Zaprzestanie 1.03.2027 jest poza oknem PIT-11 za 2026: żadnego terminu nie rusza.
     assert uslugi_skrzynka._terminy_pit11(conn, date(2027, 3, 1)) == zwykle
-    assert not any(
-        d.year == 2027 and "przy zaprzestaniu" in opis
-        for d, opis in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, date(2027, 3, 1))
-    )
+    assert przy_pit11(date(2027, 3, 1)) == []
+
+
+def test_pit11_przy_zaprzestaniu_w_niedziele_nie_przepuszcza_terminu_przesunietego_na_poniedzialek(
+    conn: sqlite3.Connection, monkeypatch
+):
+    # Wypłata za 2025. Termin urzędu 31.01.2026 to sobota, więc przesuwa się na poniedziałek 2.02.2026. Zaprzestanie
+    # w niedzielę 1.02.2026 jest przed tym terminem: surowa data 31.01 byłaby przed zaprzestaniem, ale po
+    # przesunięciu termin wypada po nim, więc cały obowiązek kończy się w dniu zaprzestania.
+    monkeypatch.setattr(uslugi_skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2025})
+    koniec = date(2026, 2, 1)
+    assert [d for d, _ in uslugi_skrzynka._terminy_pit11(conn)] == [date(2026, 1, 31), date(2026, 2, 28)]
+
+    assert uslugi_skrzynka._terminy_pit11(conn, koniec) == []
+    przy = [
+        d
+        for d, opis in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
+        if opis.startswith("PIT-11 za 2025 r. przy zaprzestaniu")
+    ]
+    assert przy == [koniec]
