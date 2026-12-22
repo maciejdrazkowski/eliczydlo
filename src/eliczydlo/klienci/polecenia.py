@@ -1803,35 +1803,33 @@ def wystaw_fakture_z_planu(
     if data_sprzedazy_nadpisana is not None:
         pola["data_sprzedazy"] = data_sprzedazy_nadpisana.isoformat()
     if plan.szablon_id is not None:
-        # Plan cykliczny bierze odpowiedzi JST i GV z szablonu, gdy plan ich nie ma. Brak w obu miejscach to
-        # odmowa PRZED numerem, z miejscem, gdzie odpowiedź wpisać (szablon nie zgaduje, plan też nie).
+        # Plan cykliczny bierze odpowiedzi JST i GV z szablonu, gdy plan ich nie ma.
         pola = uslugi_kartoteka.znaczniki_planu(conn, plan.szablon_id, pola)
-        brak = [znacznik for znacznik in ("JST", "GV") if pola.get(znacznik.lower()) is None]
-        if brak:
-            raise BladFormularzaFakturyError(
-                "znaczniki JST i GV",
-                f"szablon cykliczny nr {plan.szablon_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, "
-                "a program tego nie zgaduje. Uzupełnij odpowiedzi w szablonie: `faktury cykliczne znaczniki "
-                f"--id {plan.szablon_id} --jst tak|nie --gv tak|nie` (dla „tak” podaj NIP i nazwę podmiotu: "
-                "--jst-nip, --jst-nazwa, --gv-nip, --gv-nazwa). W oknie: Szablony cykliczne, przycisk „Znaczniki JST i GV”. "
-                "Na stronie: szablon nr "
-                f"{plan.szablon_id}, „Znaczniki JST i GV”. Potem wystaw plan ponownie; plan nie zostaje zablokowany.",
-            )
-    else:
-        # Plan „podobna” nie ma szablonu, do którego dałoby się wrócić po odpowiedzi, więc brak JST albo GV w jego
+    brak = [znacznik for znacznik in ("JST", "GV") if pola.get(znacznik.lower()) is None]
+    if brak and plan.szablon_id is not None:
+        # Brak w obu miejscach to odmowa PRZED numerem, z miejscem, gdzie odpowiedź wpisać (szablon nie zgaduje).
+        raise BladFormularzaFakturyError(
+            "znaczniki JST i GV",
+            f"szablon cykliczny nr {plan.szablon_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, "
+            "a program tego nie zgaduje. Uzupełnij odpowiedzi w szablonie: `faktury cykliczne znaczniki "
+            f"--id {plan.szablon_id} --jst tak|nie --gv tak|nie` (dla „tak” podaj NIP i nazwę podmiotu: "
+            "--jst-nip, --jst-nazwa, --gv-nip, --gv-nazwa). W oknie: szablony cykliczne, przycisk „Znaczniki JST i GV…”. "
+            "Na stronie: szablon nr "
+            f"{plan.szablon_id}, „Znaczniki JST i GV”. Potem wystaw plan ponownie; plan nie zostaje zablokowany.",
+        )
+    if brak:
+        # Plan „podobna” nie ma szablonu, do którego dałoby się wrócić po odpowiedzi: brak JST albo GV w jego
         # nagłówku (plan sprzed zapisu tych odpowiedzi) to odmowa z drogą naprawy: odrzucić i przygotować ponownie.
-        brak = [znacznik for znacznik in ("JST", "GV") if pola.get(znacznik.lower()) is None]
-        if brak:
-            raise BladFormularzaFakturyError(
-                "znaczniki JST i GV",
-                f"plan „podobna” nr {plan_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, a program tego nie "
-                "zgaduje. Plan nie ma formularza, w którym dałoby się je uzupełnić, więc go odrzuć: "
-                f"`faktury plan odrzuc --id {plan_id}`, a potem przygotuj „podobną” ponownie z odpowiedziami na JST "
-                f"i GV: `faktury podobna --faktura {plan.numer_zrodlowy} --jst tak|nie --gv tak|nie` (przy „tak” "
-                "także --jst-nip i --jst-nazwa albo --gv-nip i --gv-nazwa). W oknie: Plany faktur, „Odrzuć plan”, "
-                "potem „Przygotuj plan podobnej” z odpowiedziami JST i GV. Na stronie: Plany faktur, odrzucenie planu, "
-                "potem formularz „Przygotuj plan” z odpowiedziami JST i GV. Plan nie zostaje zablokowany.",
-            )
+        raise BladFormularzaFakturyError(
+            "znaczniki JST i GV",
+            f"plan „podobna” nr {plan_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, a program tego nie "
+            "zgaduje. Plan nie ma formularza, w którym dałoby się je uzupełnić, więc go odrzuć: "
+            f"`faktury plan odrzuc --id {plan_id}`, a potem przygotuj „podobną” ponownie z odpowiedziami na JST "
+            f"i GV: `faktury podobna --faktura {plan.numer_zrodlowy} --jst tak|nie --gv tak|nie` (przy „tak” "
+            "także --jst-nip i --jst-nazwa albo --gv-nip i --gv-nazwa). W oknie: Plany faktur, „Odrzuć plan”, "
+            "potem „Przygotuj plan podobnej” z odpowiedziami JST i GV. Na stronie: Plany faktur, odrzucenie planu, "
+            "potem formularz „Przygotuj plan” z odpowiedziami JST i GV. Plan nie zostaje zablokowany.",
+        )
     termin = uslugi_kartoteka.termin_z_planu(plan, data_planu)
     try:
         kody_gtu = rv_model.kody_gtu(plan.gtu or "")
