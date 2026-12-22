@@ -1153,6 +1153,9 @@ def test_cli_koryguj_fv_art19a_bez_terminu_odmawia_a_z_terminem_przechodzi(jdg, 
     from eliczydlo.__main__ import main
     from eliczydlo.core import config as core_config
 
+    # Wystawienie FV sprawdza układ certyfikatu, a program nie wybiera źródła sekretów sam: fixture JDG go nie zapisuje.
+    with jdg.open("a", encoding="utf-8") as plik:
+        plik.write(f'\n[sekrety]\nzrodlo = "dpapi"\nkatalog = "{(jdg.parent / "sekrety-nieistniejace").as_posix()}"\n')
     cfg = core_config.wczytaj(sciezka_config=jdg)
     transport = httpx.MockTransport(_KSeF([_KSEF_FV1, _KSEF_FK1]))
     conn = db.polacz(jdg.parent / "dane" / "k.db")
