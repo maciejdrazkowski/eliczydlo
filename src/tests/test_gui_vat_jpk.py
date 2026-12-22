@@ -1162,3 +1162,48 @@ def test_blad_decyzji_o_zakupie_i_listy_zakupow_idzie_do_okna(qtbot, watek_z_pro
     ekran._blad(vat_modul._POL_ZAKUPY, blad_bazy)
 
     assert [a[1] for a in okna] == [odmowa, blad_bazy]
+
+
+def test_odrzucenie_okna_potwierdzenia_nie_zleca_wysylki_jpk(qtbot, watek_z_profilem, monkeypatch):
+    """Kliknięcie „Wyślij do e-bramki” z odrzuconym oknem potwierdzenia nie zleca wysyłki: zero zleceń
+    `vat_jpk_wyslij`, zero wierszy w `proba_wysylki_jpk` i `jpk_v7m_wysylka`, przycisk zostaje aktywny.
+    Dialog jest podmieniony na taki, który zwraca Rejected, bo prawdziwy potrzebuje pełnego planu deklaracji.
+    Test pilnuje strażnika `if dialog.exec() != Accepted: return` w `_wyslij`; bez niego zlecenie poszłoby do wątku."""
+    from types import SimpleNamespace
+
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    otwarte: list[str] = []
+
+    class _DialogOdrzucony:
+        DialogCode = QDialog.DialogCode
+
+        def __init__(self, okres, _dane, _srodowisko, **_k) -> None:
+            otwarte.append(okres)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+        def tryb_autoryzacji(self):
+            return "dane_autoryzujace"
+
+    monkeypatch.setattr(vat_modul, "PotwierdzenieWysylkiJPKDialog", _DialogOdrzucony)
+
+    cfg, watek = watek_z_profilem
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    assert ekran._kwartalna is False
+    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None)
+    ekran._przycisk_wyslij.setEnabled(True)
+
+    wolania: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wolania.append(a))
+
+    ekran._przycisk_wyslij.click()
+
+    assert otwarte == ["2026-10"]
+    assert [a for a in wolania if a[1] == vat_modul._POL_WYSLIJ] == []
+    assert ekran._przycisk_wyslij.isEnabled()
+    assert watek.conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk").fetchone()[0] == 0
+    assert watek.conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
