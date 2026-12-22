@@ -10014,6 +10014,76 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
+    """`bank mpp` — znacznik MPP zapłaty już dopasowanej do faktury zakupu. Ta sama usługa co okno i strona."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klienci_polecenia.ustaw_znacznik_mpp(
+            cfg,
+            conn,
+            args.pozycja,
+            zaplata_mpp=args.mpp,
+            kontekst=_kontekst(cfg, f"bank mpp --pozycja {args.pozycja}"),
+        )
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Pozycja {args.pozycja}: znacznik MPP {'tak' if args.mpp else 'nie'}.")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_roznica_pary(args: argparse.Namespace) -> int:
+    """`bank roznica-kursowa pary` — pary z automatu bez różnicy kursowej: ta sama lista, co okno i strona."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    pary = klienci_polecenia.pobierz_pary_bez_roznicy_kursowej(
+        cfg, conn, kontekst=_kontekst(cfg, "bank roznica-kursowa pary")
+    )
+    conn.close()
+    if not pary:
+        print("Brak par z automatu w walucie obcej bez różnicy kursowej.")
+        return 0
+    for p in pary:
+        print(
+            f"pozycja {p.pozycja_id}: {p.typ} {p.numer}, {p.data_waluty.isoformat()}, "
+            f"kwota {formatuj_kwote(p.kwota)} {p.waluta}"
+        )
+    print("Różnicę księguje: bank roznica-kursowa uzupelnij --pozycja N (--kurs KURS albo --kwota-waluty KWOTA)")
+    return 0
+
+
+def _polecenie_bank_roznica_uzupelnij(args: argparse.Namespace) -> int:
+    """`bank roznica-kursowa uzupelnij` — księguje różnicę dla pary z automatu. Ta sama usługa co okno i strona."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = klienci_polecenia.uzupelnij_roznice_kursowa(
+            cfg,
+            conn,
+            args.pozycja,
+            kurs_platnosci=args.kurs,
+            kwota_waluty=args.kwota_waluty,
+            kontekst=_kontekst(cfg, f"bank roznica-kursowa uzupelnij --pozycja {args.pozycja}"),
+        )
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Pozycja {args.pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony.")
+    _wypisz_eksport(wynik.eksport)
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_eksportuj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import bank as uslugi_bank
 
@@ -22181,6 +22251,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="data zlecenia przelewu (dzień z potwierdzenia banku); nie może być późniejsza niż data waluty",
     )
 
+    bank_mpp_parser = bank_sub.add_parser(
+        "mpp",
+        help="ustawia znacznik MPP przy zapłacie już dopasowanej do faktury zakupu (--tak albo --nie)",
+    )
+    bank_mpp_parser.add_argument("--pozycja", type=int, required=True, help="numer pozycji wyciągu")
+    bank_mpp_grupa = bank_mpp_parser.add_mutually_exclusive_group(required=True)
+    bank_mpp_grupa.add_argument(
+        "--tak", dest="mpp", action="store_const", const=True, help="zapłacono w mechanizmie podzielonej płatności"
+    )
+    bank_mpp_grupa.add_argument(
+        "--nie", dest="mpp", action="store_const", const=False, help="zapłacono zwykłym przelewem"
+    )
+
     bank_sub.add_parser(
         "bez-daty-zlecenia",
         help="wypisz zapłaty za faktury zakupu bez daty zlecenia przelewu, od której zależy ocena (datę ustawia `bank zlecenie`)",
@@ -22206,6 +22289,31 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="KWOTA",
         help="ile w walucie faktury pokrywa ta zapłata (program nie zgaduje); większa od tego, co zostało z faktury, to odmowa",
+    )
+
+    bank_roznica_sub.add_parser(
+        "pary",
+        help="pary z automatu w walucie obcej bez różnicy kursowej: id pozycji, faktura, kwota (do „uzupelnij”)",
+    )
+    bank_roznica_uzupelnij = bank_roznica_sub.add_parser(
+        "uzupelnij",
+        help="księguje różnicę kursową dla pary z automatu, która jej nie ma; powtórzenie odmawia",
+    )
+    bank_roznica_uzupelnij.add_argument(
+        "--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu z „bank roznica-kursowa pary”"
+    )
+    bank_roznica_uzupelnij.add_argument(
+        "--kurs",
+        default=None,
+        metavar="KURS",
+        help="kurs NBP z ostatniego dnia roboczego przed zapłatą; przy rachunku w walucie faktury",
+    )
+    bank_roznica_uzupelnij.add_argument(
+        "--kwota-waluty",
+        dest="kwota_waluty",
+        default=None,
+        metavar="KWOTA",
+        help="przy rachunku w złotych: ile w walucie faktury pokrywa przelew (bez wartości domyślnej)",
     )
 
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
@@ -26165,11 +26273,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_rozstrzygnij(args)
         if args.bank_polecenie == "zlecenie":
             return _polecenie_bank_zlecenie(args)
+        if args.bank_polecenie == "mpp":
+            return _polecenie_bank_mpp(args)
         if args.bank_polecenie == "bez-daty-zlecenia":
             return _polecenie_bank_bez_daty_zlecenia(args)
         if args.bank_polecenie == "roznica-kursowa":
             if args.roznica_kursowa_polecenie == "lista":
                 return _polecenie_bank_roznica_lista(args)
+            if args.roznica_kursowa_polecenie == "pary":
+                return _polecenie_bank_roznica_pary(args)
+            if args.roznica_kursowa_polecenie == "uzupelnij":
+                return _polecenie_bank_roznica_uzupelnij(args)
             return _polecenie_bank_roznica_popraw(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)

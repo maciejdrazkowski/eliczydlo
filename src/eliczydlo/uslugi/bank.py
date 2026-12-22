@@ -53,7 +53,12 @@ if TYPE_CHECKING:
     # Import tylko dla adnotacji. W czasie działania `bank.dopasowanie`
     # jest wciąż importowany leniwie wewnątrz funkcji (patrz
     # `dopasuj_i_eksportuj`) — ten warunek niczego w tym nie zmienia.
-    from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
+    from eliczydlo.bank.dopasowanie import (
+        ParaBezRoznicyKursowej,
+        PozycjaNierozliczona,
+        WierszDoPrzejrzenia,
+        ZaplataBezDatyZlecenia,
+    )
     from eliczydlo.bank.model import WyciagBankowy
 
 
@@ -258,12 +263,27 @@ def dopasuj_i_eksportuj(
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        raport = bank_dopasowanie.dopasuj_wszystkie(conn)
+        raport = bank_dopasowanie.dopasuj_wszystkie(conn, roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir")
         return WynikDopasowania(
             dopasowane_automatycznie=raport.dopasowane_automatycznie,
             do_przejrzenia=list(raport.do_przejrzenia),
             eksport=eksportuj_wyciagi(cfg, conn),
         )
+
+
+def _eksport_po_zmianie_pozycji(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int) -> list[Path]:
+    """Eksport po zapisie przypisania pozycji: wyciągi, a przy różnicy kursowej (art. 24c) też rok wpisu KPiR,
+    żeby `kpir-RRRR.csv` pokazywał to, co jest w bazie. Wspólne dla rozstrzygnięcia i uzupełnienia różnicy."""
+    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+
+    eksport = eksportuj_wyciagi(cfg, conn)
+    lata = {
+        int(r[0][:4])
+        for r in conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))
+    }
+    for rok in sorted(lata):
+        eksport += eksportuj_po_zmianie(cfg, conn, rok)
+    return eksport
 
 
 @dataclass(frozen=True)
@@ -297,7 +317,6 @@ def zatwierdz_dopasowanie(
     `wyciagi-{rok}.csv` (kolumny `faktura_*_id`/`pewnosc_dopasowania`
     są w eksporcie)."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
-    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
         bank_dopasowanie.zatwierdz_dopasowanie(
@@ -316,16 +335,7 @@ def zatwierdz_dopasowanie(
             if typ == "zakup"
             else ""
         )
-        eksport = eksportuj_wyciagi(cfg, conn)
-        # Różnica kursowa zapisana w tej transakcji dopisuje wpis do KPiR (art. 24c): rok tego wpisu przepisujemy
-        # jak każdą mutację księgi, żeby `kpir-RRRR.csv` pokazywał to, co jest w bazie.
-        lata = {
-            int(r[0][:4])
-            for r in conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))
-        }
-        for rok in sorted(lata):
-            eksport += eksportuj_po_zmianie(cfg, conn, rok)
-        return WynikRozstrzygniecia(eksport=eksport, uwagi=uwagi)
+        return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi=uwagi)
 
 
 def ustaw_date_zlecenia(
@@ -339,6 +349,55 @@ def ustaw_date_zlecenia(
     with operacja(conn, kontekst):
         bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=data_zlecenia)
         return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="")
+
+
+def ustaw_znacznik_mpp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp: bool, kontekst: Kontekst
+) -> WynikRozstrzygniecia:
+    """Uzupełnia znacznik MPP przy zapłacie już dopasowanej do faktury zakupu. Dopasowanie automatyczne zostawia go
+    pustym, gdy opis nie mówi o MPP, a rozstrzygnięcia nie da się powtórzyć. Ta sama funkcja w CLI (`bank mpp`),
+    oknie i na stronie. Zmienia `wyciag_pozycja`, więc jak każda mutacja tej tabeli kończy się regeneracją
+    `wyciagi-{rok}.csv`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.ustaw_znacznik_mpp(conn, pozycja_id, zaplata_mpp=zaplata_mpp)
+        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="")
+
+
+def pary_bez_roznicy_kursowej(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple["ParaBezRoznicyKursowej", ...]:
+    """Czysty ODCZYT dla okna, strony i `bank roznica-kursowa pary`. Na księgach rachunkowych różnicę liczy
+    domknięcie rozrachunków, więc lista jest pusta."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if cfg.rodzaj_ksiegi != "kpir":
+        return ()
+    return bank_dopasowanie.pary_bez_roznicy_kursowej(conn)
+
+
+def uzupelnij_roznice_kursowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    kurs_platnosci: Decimal | None,
+    kwota_waluty: Decimal | None,
+    kontekst: Kontekst,
+) -> WynikRozstrzygniecia:
+    """Księguje różnicę kursową dla pary z automatu, która jej nie ma (CLI `bank roznica-kursowa uzupelnij`,
+    okno i strona). Ta sama funkcja liczy różnicę co przy ręcznym rozstrzygnięciu, a druga próba odmawia."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if cfg.rodzaj_ksiegi != "kpir":
+        raise BankError(
+            "W księgach rachunkowych różnicę kursową liczy domknięcie rozrachunków, więc nie ma czego uzupełniać.",
+            kod="bank.roznica_w_ksiegach",
+        )
+    with operacja(conn, kontekst):
+        bank_dopasowanie.uzupelnij_roznice_kursowa(
+            conn, pozycja_id, kurs_platnosci=kurs_platnosci, kwota_waluty=kwota_waluty
+        )
+        return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="")
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
