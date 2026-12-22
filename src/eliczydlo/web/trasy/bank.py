@@ -26,11 +26,11 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
-from eliczydlo.bledy import KolejkaError
+from eliczydlo.bledy import BankError, KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import ekrany_gui, operacje
-from eliczydlo.web.akcje import uruchom
+from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import (
     LIMIT_MT940,
     Ekran,
@@ -39,7 +39,7 @@ from eliczydlo.web.ekrany import (
     otworz,
     strona_ekranu,
 )
-from eliczydlo.web.formaty import kwota
+from eliczydlo.web.formaty import kwota, opis_odmowy
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.okres_miesiaca import (
     Odsylacze,
@@ -477,14 +477,19 @@ def rozstrzygnij(
         raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
-        if wybor != "brak" and polecenia.rozstrzygniecie_wymaga_kursu_nbp(
-            kon.cfg,
-            kon.conn,
-            pozycja,
-            typ=wybor,
-            faktura_id=int(faktura_id),
-            kontekst=kon.kontekst(f"strona: kurs NBP pozycji wyciągu #{pozycja}"),
-        ):
+        try:
+            kurs_z_kolejki = wybor != "brak" and polecenia.rozstrzygniecie_wymaga_kursu_nbp(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                typ=wybor,
+                faktura_id=int(faktura_id),
+                kontekst=kon.kontekst(f"strona: kurs NBP pozycji wyciągu #{pozycja}"),
+            )
+        except BankError as blad:
+            # Odmowa sprawdzenia (np. nieznana faktura) jest zwykłą odmową tej trasy: bez zlecenia i bez zużycia tokenu.
+            return _odpowiedz_akcji(request, "Rozstrzygnięcie pozycji", {"blad": opis_odmowy(blad)}, "wykonano")
+        if kurs_z_kolejki:
             parametry: dict[str, Any] = {"pozycja_id": pozycja, "faktura_id": int(faktura_id), "typ": wybor}
             for nazwa, wartosc in (
                 ("kurs_platnosci", kurs.strip()),
@@ -667,9 +672,13 @@ def roznica_uzupelnij(
     pozycja = int(pozycja_id)
     potwierdz = potwierdz_srodek.strip() == "tak"
     with otworz(request, EKRAN) as kon:
-        if polecenia.uzupelnienie_wymaga_kursu_nbp(
-            kon.cfg, kon.conn, pozycja, kontekst=kon.kontekst(f"strona: kurs NBP pary pozycji wyciągu #{pozycja}")
-        ):
+        try:
+            kurs_z_kolejki = polecenia.uzupelnienie_wymaga_kursu_nbp(
+                kon.cfg, kon.conn, pozycja, kontekst=kon.kontekst(f"strona: kurs NBP pary pozycji wyciągu #{pozycja}")
+            )
+        except BankError as blad:
+            return odpowiedz_wyniku(request, "Różnica kursowa", {"blad": opis_odmowy(blad)}, "wykonano")
+        if kurs_z_kolejki:
             parametry: dict[str, Any] = {"pozycja_id": pozycja}
             if kurs.strip():
                 parametry["kurs_platnosci"] = kurs.strip()
@@ -690,8 +699,8 @@ def roznica_uzupelnij(
                 return fragment_zadania(request, None, blad=str(blad), status=status)
             return fragment_zadania(request, zadanie)
 
-    def wykonaj(kon: KontekstEkranu) -> str:
-        polecenia.uzupelnij_roznice_kursowa(
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        wynik = polecenia.uzupelnij_roznice_kursowa(
             kon.cfg,
             kon.conn,
             pozycja,
@@ -700,7 +709,11 @@ def roznica_uzupelnij(
             kontekst=kon.kontekst(f"strona: różnica kursowa pozycji wyciągu #{pozycja}"),
             potwierdz_srodek_trwaly=potwierdz,
         )
-        return f"Pozycja #{pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony."
+        linie = [f"Pozycja #{pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony."]
+        # Ostrzeżenie (kwota do doliczenia do ceny nabycia) idzie w tej odpowiedzi; `ostrzezenia` nie pozwala
+        # przeładować widoku, który by je zgubił.
+        linie.extend(f"OSTRZEŻENIE: {ostrzezenie}" for ostrzezenie in wynik.ostrzezenia)
+        return Wynik(linie=tuple(linie), ostrzezenia=bool(wynik.ostrzezenia))
 
     return uruchom(
         request,
