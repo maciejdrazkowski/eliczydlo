@@ -41,7 +41,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.zlozenia.model import klucz_rodzaju
-from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
+from eliczydlo.uslugi.okres_dzialalnosci import koniec_jdg, sprawdz_okres_w_zakresie_dzialalnosci
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus import kedu
 from eliczydlo.zus import kedu_platnika
@@ -182,6 +182,16 @@ def _okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> podatki
     siebie (art. 36a ust. 3 u.s.u.s.), a tytuł wspólnika trwa niezależnie (art. 8 ust. 6 pkt 4), więc jego składka zdrowotna idzie
     do DRA także wtedy."""
     return podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+
+
+def _koniec_w_miesiacu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
+    """Dzień końca działalności, gdy wypada w `okres`, inaczej `None`. W tym miesiącu okres ubezpieczenia zamknięty w dniu
+    końca nie jest dziurą w kartotece, więc składki liczą się za dni podlegania. Rozjazd dat końca to odmowa."""
+    try:
+        koniec = koniec_jdg(cfg, conn)
+    except KpirError as blad:
+        raise NieprawidloweDaneError(str(blad), kod="zus.koniec_dzialalnosci_rozjazd") from blad
+    return koniec if koniec is not None and koniec.strftime("%Y-%m") == okres else None
 
 
 def wakacje_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
@@ -626,7 +636,9 @@ def _zbuduj_dra(
     # czy pełne społeczne (pełny ZUS 05 10/05 12 z podstawą, preferencyjna
     # 05 70/05 72, Mały ZUS Plus 05 90/05 92). Brak okresu i 05 11
     # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
-    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        conn, okres, data_zakonczenia=_koniec_w_miesiacu(cfg, conn, okres)
+    )
     if tryb.budzet_suma != 0:
         # Wakacje składkowe: obok DRA są dwa imienne raporty RCA (z budżetu i ubezpieczonego, art. 47 ust. 2fa
         # ustawy o systemie ubezpieczeń społecznych). Tej funkcji nie wolno zbudować pliku bez nich, więc `dra_kedu`
@@ -1203,7 +1215,9 @@ def _platnik_jdg(
     imie, nazwisko, _ = _dane_podatnika(cfg)
     platnik = _platnik(conn)
     tozsamosc = _tozsamosc_platnika_jdg(cfg, platnik)
-    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        conn, okres, data_zakonczenia=_koniec_w_miesiacu(cfg, conn, okres)
+    )
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
     # Zdrowotna wspólnika idzie do DRA właściciela (`_zbuduj_dra`), a RCA płatnika jej nie niesie. Bez odmowy
     # plik miałby zaniżone IX.02 i składka zniknęłaby z płatności, więc program odmawia.
@@ -1850,10 +1864,12 @@ def _dane_platnika(
     return dane, uwaga_roczna
 
 
-def skladki_spoleczne_jdg_do_zaplaty(conn: sqlite3.Connection, okres: str) -> Decimal:
+def skladki_spoleczne_jdg_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Decimal:
     """Składki społeczne właściciela JDG za `okres` poza DRA: kwota z `tryb_skladek_w_miesiacu` bez częścią z budżetu,
     plus FP i FS (`suma_do_zaplaty`). To ta sama kwota, co składki właściciela w IX.02 DRA. Odmowa kartoteki wychodzi wyjątkiem."""
-    return podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres).suma_do_zaplaty
+    return podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        conn, okres, data_zakonczenia=_koniec_w_miesiacu(cfg, conn, okres)
+    ).suma_do_zaplaty
 
 
 def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:

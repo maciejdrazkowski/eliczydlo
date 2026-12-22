@@ -184,6 +184,33 @@ def _ostatnia_niedziela(rok: int, miesiac: int) -> date:
     return ostatni - timedelta(days=(ostatni.weekday() + 1) % 7)
 
 
+def _przesuniecie_polski(utc: datetime) -> timedelta:
+    """Przesunięcie czasu polskiego względem UTC w chwili `utc` (aware): +2 h latem, +1 h zimą."""
+    poczatek_lata = datetime.combine(_ostatnia_niedziela(utc.year, 3), time(1), tzinfo=UTC)
+    koniec_lata = datetime.combine(_ostatnia_niedziela(utc.year, 10), time(1), tzinfo=UTC)
+    return timedelta(hours=2 if poczatek_lata <= utc < koniec_lata else 1)
+
+
+def czas_w_polsce(znacznik: str) -> datetime:
+    """Czas ścienny w Polsce (bez strefy) dla chwili ze strefą, np. znacznika z dziennika
+    (`2026-08-04T14:00:00.000Z` to 16:00). Bez strefy w znaczniku to odmowa, jak w `dzien_w_polsce`."""
+    chwila = datetime.fromisoformat(znacznik)
+    if chwila.tzinfo is None:
+        raise ValueError(f"Chwila bez strefy czasowej: {znacznik!r}")
+    utc = chwila.astimezone(UTC)
+    return (utc + _przesuniecie_polski(utc)).replace(tzinfo=None)
+
+
+def poczatek_okresu_utc(okres: str) -> datetime:
+    """Chwila UTC, w której zaczyna się miesiąc `okres` (RRRR-MM) według czasu polskiego.
+
+    Północ 1. dnia miesiąca nigdy nie leży przy zmianie czasu (ta jest w niedzielę o 01:00 UTC),
+    więc przesunięcie bierze się z chwili sprzed północy w UTC, z tej samej reguły co `czas_w_polsce`."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    polnoc_jak_utc = datetime(rok, miesiac, 1, tzinfo=UTC)
+    return polnoc_jak_utc - _przesuniecie_polski(polnoc_jak_utc - timedelta(hours=1))
+
+
 def dzien_w_polsce(znacznik: str) -> date:
     """Dzień kalendarzowy w Polsce dla chwili zapisanej przez KSeF.
 
@@ -196,14 +223,7 @@ def dzien_w_polsce(znacznik: str) -> date:
     to odmowa, bo nie wiadomo, w jakim czasie ją zapisano (reguła 5)."""
     if len(znacznik) == 10:
         return date.fromisoformat(znacznik)
-    chwila = datetime.fromisoformat(znacznik)
-    if chwila.tzinfo is None:
-        raise ValueError(f"Chwila bez strefy czasowej: {znacznik!r}")
-    utc = chwila.astimezone(UTC)
-    poczatek_lata = datetime.combine(_ostatnia_niedziela(utc.year, 3), time(1), tzinfo=UTC)
-    koniec_lata = datetime.combine(_ostatnia_niedziela(utc.year, 10), time(1), tzinfo=UTC)
-    przesuniecie = timedelta(hours=2 if poczatek_lata <= utc < koniec_lata else 1)
-    return (utc + przesuniecie).date()
+    return czas_w_polsce(znacznik).date()
 
 
 def obowiazek_bez_faktury(data_dostawy: date) -> date:

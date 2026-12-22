@@ -376,7 +376,7 @@ def test_dra_wakacje_skladkowe_bez_pracownikow_daje_plik_z_dwoma_rca(tmp_path, m
         budzet_chorobowe=Decimal("138.47"),
         budzet_wypadkowe=Decimal("94.39"),
     )
-    monkeypatch.setattr(podatki_skladki_spoleczne, "tryb_skladek_w_miesiacu", lambda conn_, miesiac: budzet)
+    monkeypatch.setattr(podatki_skladki_spoleczne, "tryb_skladek_w_miesiacu", lambda conn_, miesiac, **_: budzet)
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
     assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
     assert wynik.sciezka.read_bytes() == wynik.xml
