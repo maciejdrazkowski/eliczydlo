@@ -5,6 +5,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zmiana wpłaty PIT na zaliczkę ryczałtu w oknie Podatki: odmowa programu wraca do ekranu, a przyciski wpłat wracają do życia po zmianie podmiotu. Wcześniej błąd trafiał do domyślnego okna i przycisk zostawał wyłączony do restartu.
+- Miesiąc IOSS w oknie i na stronie nie ma wartości domyślnej. Bez wybrania miesiąca program odmawia z komunikatem o miesiącu, a brak roku ma własny komunikat.
+- Zgłoszenie IOSS pyta o potwierdzenie z numerem IM i datą, zanim zapisze. Zgłoszenia nie da się w programie zmienić ani powtórzyć. Strona wymaga wpisania frazy `ZGŁOS IOSS <numer IM> OD <dzień>` w polu potwierdzenia.
+- Podatki lokalne: zaznaczenie „Korekta” znika po zmianie roku, rodzaju podatku, dokumentu albo podmiotu. Zmiana podatku lub dokumentu od razu odświeża stan decyzji.
+- e-Deklaracja: status numeru w toku pokazuje i zapamiętuje plik oraz okres tego numeru, a nie ostatnio wysłanego zeznania. Wcześniej po wysyłce innego zeznania status starego numeru odpytywał bramkę o zły dokument.
 - Ekran CIT w oknie (zakładka Zaliczka) pokazuje zaliczki CIT czekające na okres obrotowy, z tą samą listą co strona, i wskazuje ich okres z listy okresów tej wpłaty. Wskazanie idzie tą samą funkcją co strona i `podatki wplata uzupelnij-okres`. Program nie wybiera okresu sam. Zmiana podmiotu czyści listę. Usunięto z ekranu Podatki i ze strony `/podatki` pole okresu obrotowego przy zapisie wpłaty oraz przycisk „Wskaż okres”, które przy JDG były martwe, bo lista okresów dla JDG jest pusta.
 - Etykieta adresu usługodawcy na formularzu zakupu zagranicznego mówi, że bez adresu JPK odmawia wiersza przy imporcie usług, a przy dostawie z art. 17 adres idzie do faktury.
 - Szczegóły faktury zakupu pokazują „Nie”, a nie „Tak”, dla reguły bez środka trwałego. Wcześniej zaznaczenie zamieniało napis „nie” na prawdę, więc wiersz idzie do K_40/K_41 zamiast K_42/K_43.
