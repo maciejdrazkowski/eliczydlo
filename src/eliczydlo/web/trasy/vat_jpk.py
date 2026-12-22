@@ -10,8 +10,9 @@ WYSYŁKA: gdy VAT w okresie nie dotyczy firmy (profil zwolniony albo
 niezarejestrowany), wysyłka JPK jej nie dotyczy. Strona pokazuje to wprost,
 jednym tekstem z `podatki.profil.TEKST_VAT_NIE_DOTYCZY` (ten sam co okno), bez formularza;
 trasa wysyłki istnieje wyłącznie jako zlecenie do kolejki workera
-(`jpk_wyslij_v7m`, sieć nie wychodzi z procesu strony) i odmawia (409), dopóki
-status VAT nie jest „czynny”. Wysyłka jest NIEODWRACALNA: pisemne
+(`jpk_wyslij_v7m`, sieć nie wychodzi z procesu strony) i odmawia (409), gdy za
+wybrany okres metoda nie jest miesięczna albo VAT nie dotyczy okresu (dzisiejszy status
+VAT nie decyduje). Wysyłka jest NIEODWRACALNA: pisemne
 potwierdzenie `WYSLIJ JPK RRRR-MM` i jednorazowy token (`UNIQUE` w kolejce).
 Dopóki nie ma decyzji VAT-R, żaden test nie wysyła niczego; test sprawdza
 wyłącznie wiersz zlecenia w kolejce.
@@ -161,6 +162,10 @@ def _zakupy_przed_utrata(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
     ]
 
 
+#: Pola P_ zapisanego pliku JPK_V7M, które formularz wysyłki pokazuje: kwoty, na których podatnik płaci.
+_POLA_ZAPISANEGO_PLIKU = frozenset({"P_37", "P_38", "P_48", "P_51", "P_53", "P_62"})
+
+
 def _widok(
     kon: KontekstEkranu,
     okres: str | None,
@@ -173,6 +178,9 @@ def _widok(
 ) -> dict[str, Any]:
     kontekst = kon.kontekst("VAT i JPK: odczyt")
     status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kontekst)
+    # Zakupy idą za rok wybranego okresu, nie za rok z zegara ani z `?rok=`: korekta z art. 91 ust. 7d
+    # wchodzi w deklarację za okres, w którym nastąpiła zmiana, także gdy strona jest otwarta rok później.
+    rok_zakupow = int(okres[:4]) if okres else rok
     widok: dict[str, Any] = {
         "rok": str(rok),
         "okres": okres or "",
@@ -200,7 +208,7 @@ def _widok(
         "token_wysylki_v7k": operacje.nowy_token(),
         "token_pkpir": operacje.nowy_token(),
         "token_st": operacje.nowy_token(),
-        "zakupy_przed_utrata": _zakupy_przed_utrata(kon, rok),
+        "zakupy_przed_utrata": _zakupy_przed_utrata(kon, rok_zakupow),
         "prog_uzasadnienia_korekty": kwota(
             polecenia.pobierz_prog_uzasadnienia_korekty(kon.cfg, kon.conn, kontekst=kontekst)
         ),
@@ -275,6 +283,20 @@ def _widok(
         widok["ostatni_miesiac_kwartalu"] = int(okres[5:7]) % 3 == 0
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
         widok["fraza_wysylki_v7k"] = f"WYSLIJ JPK_V7K {okres}"
+        if stan == "miesieczna":
+            # Formularz V7M pokazuje plik, który pójdzie do urzędu: datę powstania i kwoty z zapisanego pliku.
+            zapisany, widok["odmowa_zapisu"] = odczyt_lub_odmowa(
+                lambda: polecenia.podglad_jpk_wygenerowanego(kon.cfg, kon.conn, okres, kontekst=kontekst)
+            )
+            if zapisany is not None:
+                widok["zapisany_plik"] = {
+                    "data_wytworzenia": dict(zapisany.naglowek).get("Data wytworzenia JPK", ""),
+                    "sumy": [
+                        (pole.kod, pole.wartosc)
+                        for pole in zapisany.deklaracja
+                        if pole.kod in _POLA_ZAPISANEGO_PLIKU
+                    ],
+                }
         if widok["wysylka_dotyczy"]:
             widok["srodowisko"] = srodowisko_wysylki_jpk(kon.cfg)
         if uzgodnienie:
@@ -805,7 +827,8 @@ def wyslij(
 ) -> Response:
     """Zlecenie wysyłki JPK_V7M do kolejki workera (sieć nie wychodzi ze strony).
 
-    Odmowa (409), dopóki firma nie jest czynnym podatnikiem VAT. Wysyłka
+    Odmowa (409), gdy za wybrany okres JPK_V7M nie jest właściwy (metoda inna niż miesięczna albo VAT
+    nie dotyczy tego okresu). Dzisiejszy status VAT nie decyduje: liczy się okres. Wysyłka
     jest nieodwracalna: pisemne potwierdzenie i jednorazowy token (przez
     `UNIQUE(token_operacji)` w kolejce). Środowisko KSeF bierze trasa z sesji
     w chwili zlecenia i zapisuje je w zadaniu."""
@@ -821,9 +844,6 @@ def wyslij(
         )
         if stan != "miesieczna":
             return fragment_zadania(request, None, blad=_blad_wysylki(stan), status=409)
-        status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kon.kontekst("VAT i JPK: status przed wysyłką"))
-        if status not in STATUSY_WYSYLKI:
-            return fragment_zadania(request, None, blad=NIE_DOTYCZY_WYSYLKI, status=409)
         sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK {napis}")
         try:
             zadanie = kolejka.zlec(
