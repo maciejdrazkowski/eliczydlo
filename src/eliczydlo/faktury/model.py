@@ -60,7 +60,7 @@ RodzajKorygowanej = Literal["VAT", "ZAL", "ROZ"]
 #: (poza "0", które w XML idzie jako "0 KR"). Marża i odwrotne obciążenie
 #: pozostają poza zakresem.
 #: `STAWKI_ZAGRANICZNE` (0 WDT, 0 EX, np I, np II) nie mają podatku w PLN,
-#: więc są jedynymi dopuszczonymi w fakturze w walucie obcej.
+#: więc są jedynymi dopuszczonymi w fakturze w walucie obcej (poza zwolnieniem SME, które ma `zw`).
 STAWKI_ZAGRANICZNE: tuple[str, ...] = ("0 WDT", "0 EX", "np I", "np II")
 STAWKI_DOPUSZCZONE = ("23", "8", "5", "0", "zw", *STAWKI_ZAGRANICZNE)
 #: Stawki, które niesie raport kasy RO (`rejestr_vat.raport_kasy`). Faktura do paragonu w trybie `vat` z inną
@@ -780,7 +780,7 @@ class DaneFaktury:
     #: `stan_przed=True`, potem wiersz po korekcie (patrz `faktury.fa3`).
     korekta: DaneKorekty | None = None
     #: Waluta faktury (`Fa/KodWaluty`). "PLN" to faktura krajowa bez kursu;
-    #: inna waluta wymaga `kurs` i pozycji z `STAWKI_ZAGRANICZNE`.
+    #: inna waluta wymaga `kurs` i pozycji z `STAWKI_ZAGRANICZNE` (przy zwolnieniu SME: `zw`).
     waluta: str = "PLN"
     #: Kurs NBP zatwierdzony dla faktury w walucie obcej (art. 31a ustawy o VAT):
     #: podstawa VAT i rejestru sprzedaży.
@@ -1106,12 +1106,17 @@ class DaneFaktury:
             )
         if self.korekta is not None:
             raise ValueError("Korekta faktury w walucie obcej nie jest jeszcze obsługiwana.")
-        if self.tryb_vat != "vat":
+        # Zwolnienie SME (art. 113b ust. 1) to nie zwolnienie z art. 113 i nie zależy od waluty: limit liczy się
+        # w euro kursem EBC (`uslugi.sme`), a zwolniona sprzedaż nie ma podatku do przeliczenia. Dla niego jedyną
+        # stawką w walucie obcej jest `zw`. Zwolnienie krajowe z art. 113 w walucie obcej nadal odmawia.
+        sme = self.zwolnienie_sme_kraj is not None
+        if self.tryb_vat != "vat" and not sme:
             raise ValueError("Faktura w walucie obcej wymaga trybu VAT, nie zwolnienia z art. 113.")
-        zle = sorted({p.stawka_vat for p in self.pozycje if p.stawka_vat not in STAWKI_ZAGRANICZNE})
+        dozwolone = ("zw",) if sme else STAWKI_ZAGRANICZNE
+        zle = sorted({p.stawka_vat for p in self.pozycje if p.stawka_vat not in dozwolone})
         if zle:
             raise ValueError(
-                f"Faktura w walucie obcej przyjmuje tylko stawki {list(STAWKI_ZAGRANICZNE)}, "
+                f"Faktura w walucie obcej przyjmuje tylko stawki {list(dozwolone)}, "
                 f"a podano {zle}. Stawki z podatkiem w walucie obcej nie są obsługiwane."
             )
         if any(p.zalacznik_15 for p in self.pozycje):

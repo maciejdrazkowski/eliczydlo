@@ -184,12 +184,42 @@ def _nabywca_sme(kraj: str) -> Podmiot:
     )
 
 
+# Ustawowe dni wolne od pracy w 2026 i 2027, w które NBP nie publikuje tabeli (soboty i niedziele omija cofanie). Daty ręcznie: Wielkanoc 2026 to 5.04, więc poniedziałek 6.04 i Boże Ciało (Wielkanoc+60)
+# 4.06; Wielkanoc 2027 to 28.03, więc poniedziałek 29.03 i Boże Ciało 27.05.
+_DNI_WOLNE_TESTOWE = frozenset(
+    {
+        date(2026, 1, 1), date(2026, 1, 6), date(2026, 4, 6), date(2026, 5, 1), date(2026, 5, 3),
+        date(2026, 6, 4), date(2026, 8, 15), date(2026, 11, 1), date(2026, 11, 11), date(2026, 12, 25),
+        date(2026, 12, 26),
+        date(2027, 1, 1), date(2027, 1, 6), date(2027, 3, 29), date(2027, 5, 1), date(2027, 5, 3),
+        date(2027, 5, 27), date(2027, 8, 15), date(2027, 11, 1), date(2027, 11, 11), date(2027, 12, 25),
+        date(2027, 12, 26),
+    }
+)
+
+
+def _ostatni_dzien_roboczy_przed(dzien: date) -> date:
+    """Ostatni dzień roboczy przed `dzien`, czyli data tabeli NBP dla kursu VAT (art. 31a ust. 1 i 2 ustawy o VAT).
+    Liczone ręcznie z kalendarza, nie funkcją programu:
+    - 1.03.2026 (niedziela) -> 27.02.2026 (piątek),
+    - 1.06.2026 (poniedziałek) -> 29.05.2026 (piątek),
+    - 10.05.2026 (niedziela) -> 8.05.2026 (piątek),
+    - 1.11.2026 (niedziela, święto) -> 30.10.2026 (piątek),
+    - 1.02.2027 (poniedziałek) -> 29.01.2027 (piątek),
+    - 10.12.2026 (czwartek) -> 9.12.2026 (środa),
+    - 1.07.2026 (środa) -> 30.06.2026 (wtorek)."""
+    kandydat = dzien - timedelta(days=1)
+    while kandydat.weekday() >= 5 or kandydat in _DNI_WOLNE_TESTOWE:
+        kandydat -= timedelta(days=1)
+    return kandydat
+
+
 def _faktura_sme(
     numer: str, *, dzien: date, netto: str, kraj: str = "DE", waluta: str = "PLN", nabywca_kraj: str | None = None
 ) -> DaneFaktury:
     """Faktura zwolniona SME. Program liczy jej wartość w euro kursem EBC roku sprzedaży.
-    Waluta inna niż PLN dostaje kurs NBP z dnia poprzedzającego sprzedaż (10.12.2026 to czwartek, więc
-    9.12.2026): bez niego `DaneFaktury` nie powstanie. Tego kursu SME nie używa.
+    Waluta inna niż PLN dostaje kurs NBP z ostatniego dnia roboczego przed sprzedażą (`_ostatni_dzien_roboczy_przed`),
+    bo kurs VAT i kurs KPiR muszą pochodzić z tego dnia. Kursu NBP SME nie używa.
     Nabywca jest z państwa SME (`kraj`), chyba że `nabywca_kraj` wskazuje inaczej: wtedy odmowa zwolnienia."""
     kursy: dict[str, KursNbp] = {}
     if waluta != "PLN":
@@ -197,7 +227,7 @@ def _faktura_sme(
             waluta=waluta,
             kurs=Decimal("0.4000"),
             tabela="239/A/NBP/2026",
-            data_publikacji=dzien - timedelta(days=1),
+            data_publikacji=_ostatni_dzien_roboczy_przed(dzien),
         )
         kursy = {"kurs": nbp, "kurs_pit": nbp}
     return DaneFaktury(
@@ -241,7 +271,8 @@ def test_obrot_uwzglednia_polski_i_eu_a_pomija_spoza_ue(cfg, conn):
     _zwolnienie(cfg, conn, od=date(2026, 1, 1))
     _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-01", netto="1000.00", kraj="DE")
     _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-03-02", netto="2000.00", kraj="PL")
-    _sprzedaz_ue(conn, numer="FV/2026/3", dzien="2026-03-03", netto="9000.00", kraj="US")
+    # Usługa dla nabywcy z USA (np I) to sprzedaż poza UE: nie ma zwolnienia SME, więc nie ma P_19C ani numeru VAT UE.
+    _sprzedaz_ue(conn, numer="FV/2026/3", dzien="2026-03-03", netto="9000.00", kraj="US", stawka="np I")
 
     assert uslugi_sme.suma_roku(conn, 2026) == Decimal("3000.00")
 
@@ -600,7 +631,7 @@ def test_faktura_sme_z_2025_odmawia_po_przekroczeniu_limitu_z_rejestru(cfg, conn
     _kurs_roku(cfg, conn, 2025)
     _sprzedaz_ue(conn, numer="FV/2025/1", dzien="2025-03-01", netto="99999.00", kraj="DE", waluta="EUR")
 
-    # Faktura SME jest w złotych (model nie przyjmuje SME w walucie obcej): 8,50 zł po kursie 4,2500 to 2,00 euro.
+    # Faktura SME jest w złotych: 8,50 zł po kursie 4,2500 to 2,00 euro.
     with pytest.raises(FakturyError) as blad:
         uslugi_sme.zastosuj_zwolnienie(
             conn, _faktura_sme("FV/2025/2", dzien=date(2025, 6, 10), netto="8.50"), "FV/2025/2"
@@ -1044,14 +1075,14 @@ def test_informacja_kwartalna_odmawia_przy_sprzedazy_bez_kursu_ebc(cfg, conn):
 def test_faktura_w_walucie_obcej_dla_nabywcy_spoza_ue_nie_blokuje_obrotu(cfg, conn):
     # Sprzedaż do kraju spoza UE nie wchodzi do obrotu SME, więc jej waluta nie ma znaczenia.
     _kurs_roku(cfg, conn, 2026)
-    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-06-01", netto="1000.00", kraj="CH", waluta="SEK")
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-06-01", netto="1000.00", kraj="CH", waluta="SEK", stawka="np I")
 
     assert uslugi_sme.suma_roku(conn, 2026) == Decimal("0.00")
 
 
 def test_faktura_sme_w_pln_odmawia_gdy_rok_ma_sek_bez_kursu_ebc(cfg, conn):
     # Sprzedaż w SEK bez kursu EBC (zwykła WDT) zjada znany limit roku: następna faktura SME dostaje odmowę
-    # z numerem i datą faktury w SEK, a nie numer. Faktura SME w walucie obcej model nie przyjmuje, więc jest w złotych.
+    # z numerem i datą faktury w SEK, a nie numer. Faktura SME tego testu jest w złotych, bo sprawdza odmowę z powodu kursu SEK.
     _zwolnienie(cfg, conn, od=date(2026, 1, 1))
     _kurs_roku(cfg, conn, 2026)
     _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-06-01", netto="1000.00", kraj="DE", waluta="SEK")
@@ -1378,8 +1409,8 @@ def test_storno_raportu_kasy_liczy_sie_w_dacie_raportu(cfg, conn):
     _raport_kasy(conn, dowod="RO/2026/1", data="2026-12-30", netto="500000.00", podatek="115000.00", brutto="615000.00")
     conn.execute(
         "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, podatek, "
-        "koryguje_dowod) VALUES ('2027-01', 'RO/2027/1', '2027-01-08', '23', '-615000.00', '-500000.00', "
-        "'-115000.00', 'RO/2026/1')"
+        "k_19, k_20, koryguje_dowod) VALUES ('2027-01', 'RO/2027/1', '2027-01-08', '23', '-615000.00', "
+        "'-500000.00', '-115000.00', '-500000.00', '-115000.00', 'RO/2026/1')"
     )
     conn.commit()
     _raport_kasy(conn, dowod="RO/2026/2", data="2026-12-30", netto="5000.00", podatek="1150.00", brutto="6150.00")
@@ -1394,8 +1425,8 @@ def test_storno_bez_raportu_odmawia(cfg, conn):
     _kurs_roku(cfg, conn, 2026)
     conn.execute(
         "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, podatek, "
-        "koryguje_dowod) VALUES ('2027-01', 'RO/2027/1', '2027-01-08', '23', '-615.00', '-500.00', '-115.00', "
-        "'RO/2026/99')"
+        "k_19, k_20, koryguje_dowod) VALUES ('2027-01', 'RO/2027/1', '2027-01-08', '23', '-615.00', '-500.00', "
+        "'-115.00', '-500.00', '-115.00', 'RO/2026/99')"
     )
     conn.commit()
 
