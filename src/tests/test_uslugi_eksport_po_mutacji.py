@@ -418,6 +418,47 @@ def test_zaksieguj_odpis_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_path, 
     assert plik in wynik.eksport
 
 
+def test_blad_eksportu_po_imporcie_mt940_zostaje_ostrzezeniem(cfg, conn, kontekst, monkeypatch):
+    """Eksport idzie po commicie importu. Jego błąd nie cofa importu i nie leci jako wyjątek: wyciąg jest już
+    w bazie, a adapter przy wyjątku kasuje kopię oryginału. Błąd wraca jako ostrzeżenie w udanym wyniku."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    def _brak_miejsca(cfg, conn):
+        raise OSError("brak miejsca na dysku")
+
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", _brak_miejsca)
+    zrodlo = REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta"
+
+    wynik = uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, zrodlo, kontekst=kontekst)
+
+    assert len(wynik.zaimportowane) == 20
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 20
+    assert wynik.eksport == []
+    assert "brak miejsca na dysku" in wynik.ostrzezenie_eksportu
+
+
+def test_blad_eksportu_po_imporcie_csv_zostaje_ostrzezeniem(cfg, conn, tmp_path, kontekst, monkeypatch):
+    """To samo dla wyciągu CSV: pozycje z pliku są w bazie, a błąd zapisu eksportu jest ostrzeżeniem."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+    from tests.test_bank_csv import CSV_DOMYSLNY
+
+    def _brak_miejsca(cfg, conn):
+        raise OSError("brak miejsca na dysku")
+
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", _brak_miejsca)
+    plik = tmp_path / "wyciag.csv"
+    plik.write_text(CSV_DOMYSLNY, encoding="utf-8")
+
+    wynik = uslugi_bank.importuj_csv_i_eksportuj(
+        cfg, conn, plik, kontekst=kontekst, rachunek_wlasny="PL61109010140000071219812874"
+    )
+
+    assert len(wynik.zaimportowane) == 2
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+    assert wynik.eksport == []
+    assert "brak miejsca na dysku" in wynik.ostrzezenie_eksportu
+
+
 def test_importuj_mt940_i_eksportuj_tworzy_plik_wyciagow(cfg, conn, tmp_path, kontekst):
     from eliczydlo.uslugi import bank as uslugi_bank
 

@@ -436,6 +436,7 @@ def dodaj_zagraniczna(
     towar_art17: str = Form(""),
     stawka_vat: str = Form(""),
     oswiadczenie_art17: str = Form(""),
+    potwierdzam_art_28b: str = Form(""),
 ) -> Response:
     """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
     co `kpir zaksieguj zakup-zagraniczny` i okno. Pola idą z formularza jako
@@ -450,7 +451,8 @@ def dodaj_zagraniczna(
         raise HTTPException(status_code=400, detail="Pole „obcy VAT do kosztów”: wybierz tak albo nie.")
     wystawiona = data_iso(data_wystawienia, "data wystawienia")
     wykonana = data_iso(data_wykonania, "data wykonania usługi")
-    zaplacona = data_iso(data_zaplaty, "data zapłaty")
+    # Pusta zapłata to zakup jeszcze niezapłacony: dostawa towaru art. 17 może jej nie mieć, a import usług odmawia w usłudze.
+    zaplacona = data_iso(data_zaplaty, "data zapłaty") if data_zaplaty.strip() else ""
     zwolniona_napis = usluga_zwolniona.strip()
     if zwolniona_napis not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Pole „usługa zwolniona u dostawcy”: wybierz tak albo nie.")
@@ -487,6 +489,7 @@ def dodaj_zagraniczna(
                 towar_art17=towar_art17.strip() == "tak",
                 stawka_vat=stawka_vat.strip() or None,
                 oswiadczenie_art17=oswiadczenie_art17.strip() == "tak" if towar_art17.strip() == "tak" else None,
+                potwierdzam_art_28b=potwierdzam_art_28b.strip() == "tak",
             )
             return {
                 "wynik": (

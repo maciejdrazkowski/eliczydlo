@@ -320,11 +320,13 @@ def _dane_zagraniczne(csrf: str, **zmiany: str) -> dict[str, str]:
         "waluta": "EUR",
         "kwota_netto": "180,00",
         "kwota_vat": "",
+        "stawka_vat": "23",
         "kurs_nbp": "4,3100",
         "tabela_nbp": "173/A/NBP/2026",
         "kurs_vat": "4,3100",
         "tabela_vat": "173/A/NBP/2026",
         "usluga_zwolniona": "",
+        "potwierdzam_art_28b": "tak",
         "vat_do_kosztow": "",
         "kolumna_kosztu": "15",
         "odliczenie": "pelne",
@@ -654,6 +656,7 @@ def _dane_przemieszczenia(csrf: str, **zmiany: str) -> dict[str, str]:
 @pokrywa_mutacje("zapisz_przemieszczenie")
 @JDG
 def test_przemieszczenie_wdt_20000_zl_daje_k21_i_wiersz_jpk(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    oznacz_profil_vat(baza_ksiegowa)
     odp = klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji))
 
     assert odp.status_code == 200, odp.text
@@ -664,6 +667,7 @@ def test_przemieszczenie_wdt_20000_zl_daje_k21_i_wiersz_jpk(klient, csrf_sesji, 
 @pokrywa_mutacje("zapisz_przemieszczenie")
 @JDG
 def test_przemieszczenie_wnt_bez_odliczenia_jest_odmowa_i_brak_zapisu(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    oznacz_profil_vat(baza_ksiegowa)
     dane = _dane_przemieszczenia(csrf_sesji, rodzaj="wnt", stawka="23", odliczenie="", wartosc="10000,00")
 
     odp = klient.post("/faktury-zakup/przemieszczenie", data=dane)
@@ -675,6 +679,7 @@ def test_przemieszczenie_wnt_bez_odliczenia_jest_odmowa_i_brak_zapisu(klient, cs
 @pokrywa_mutacje("zapisz_przemieszczenie")
 @JDG
 def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    oznacz_profil_vat(baza_ksiegowa)
     dane = _dane_przemieszczenia(
         csrf_sesji, rodzaj="wylaczenie", kraj="DE", nr_vat_ue="", wartosc="3000,00", punkt="6", data_powrotu="2027-05-20"
     )
@@ -691,7 +696,12 @@ def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji
 
 @pokrywa_mutacje("zapisz_call_off", "przejecie_call_off", "rozlicz_call_off")
 @JDG
-def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    oznacz_profil_vat(baza_ksiegowa)
+    # Rozliczenie z 11.01.2028 jest w przyszłości względem zegara maszyny, więc dzisiaj ustawiam na 1.06.2028.
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     dane = {
         **_podstawa(csrf_sesji, "token-call-off-dodaj-0123456789"),
         "nazwa_nabywcy": "Muster GmbH",
@@ -745,6 +755,7 @@ def _zapisz_call_off_na_stronie(klient, csrf_sesji, token: str):
 def test_call_off_powrot_zapisuje_zdarzenie_bez_wdt_i_odmawia_po_terminie(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot").status_code == 200
 
     # Powrót po terminie (11.01.2028 > 10.01.2028) to odmowa, a zdarzenie nie zostaje zapisane.
@@ -777,6 +788,7 @@ def test_call_off_powrot_zapisuje_zdarzenie_bez_wdt_i_odmawia_po_terminie(
 def test_call_off_ustanie_daje_wdt_dnia_zdarzenia_i_odrzuca_nieznany_powod(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-ustanie").status_code == 200
 
     nieznany = klient.post(
@@ -809,6 +821,7 @@ def test_call_off_ustanie_daje_wdt_dnia_zdarzenia_i_odrzuca_nieznany_powod(
 def test_call_off_powrot_czesciowy_zostawia_reszte_wysylki_otwarta(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot-czesc").status_code == 200
 
     # Częściowy powrót 4 000 zł z 15 000 zł: zapisuje się kwota z pola, bez WDT.
@@ -842,6 +855,7 @@ def test_call_off_powrot_czesciowy_zostawia_reszte_wysylki_otwarta(
 def test_call_off_ustanie_czesciowe_daje_wdt_tylko_za_czesc(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-ustanie-czesc").status_code == 200
 
     czesc = klient.post(
@@ -1166,6 +1180,29 @@ def test_kurs_vat_liczy_dzien_obowiazku_z_wykonania_i_zaplaty(
     assert odp.status_code == 200, odp.text
     zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
     assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-11-30"}
+
+
+def test_podsumowanie_pull_pokazuje_bledy_identyfikatorow_zbiorczych():
+    """C104#4. Strona pokazuje błąd sprawdzania identyfikatorów zbiorczych z pobrania z KSeF."""
+    from eliczydlo.web.podsumowania_zadan import podsumuj
+
+    wynik = {
+        "wynik": {
+            "srodowisko": "test",
+            "okno_od": "2026-08-01",
+            "okno_do": "2026-08-20",
+            "nowe": [],
+            "kwarantanna": [],
+            "juz_znane_pominiete": 0,
+            "bez_zmian": True,
+            "zbiorcze_bledy": ["KSeF odrzucił sprawdzenie: HTTP 403"],
+            "ostrzezenia_bezpieczenstwa": [],
+        }
+    }
+
+    linie = podsumuj("ksef_pull", wynik)
+
+    assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie: HTTP 403" in linie
 
 
 @pokrywa_mutacje("pobierz_kurs_nbp")

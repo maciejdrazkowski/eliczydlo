@@ -45,6 +45,11 @@ _POL_LISTA = "faktury_zaliczkowe_bez_przychodu"
 _POL_WYKONANIE = "faktury_zaliczkowe_wykonanie"
 #: Odmiana rodzaju w tytule potwierdzenia, np. „Potwierdź wysyłkę faktury zaliczkowej do KSeF”.
 _RODZAJ_DOKUMENTU = {"ZAL": "faktury zaliczkowej", "ROZ": "faktury rozliczeniowej"}
+_ILOSC_Z_GORY = "1"
+_JM_Z_GORY = "szt"
+#: Identyfikatory, które ten ekran zleca. Sygnał `wynik_gotowy` idzie do wszystkich ekranów, więc cudzy wynik
+#: nie wolno mu zdejmować z kolejki ani pokazywać jako swojego.
+_POLECENIA_EKRANU = (_POL_PODGLAD, _POL_WYSTAW, _POL_LISTA, _POL_WYKONANIE)
 
 
 class EkranFakturyZaliczkowej(QWidget):
@@ -72,11 +77,11 @@ class EkranFakturyZaliczkowej(QWidget):
         self._data_sprzedazy = QLineEdit()
         self._data_sprzedazy.setPlaceholderText("RRRR-MM-DD (puste = data wystawienia; ZAL: data otrzymania)")
         self._pozycja_nazwa = QLineEdit()
-        self._pozycja_ilosc = QLineEdit("1")
-        self._pozycja_jm = QLineEdit("szt")
+        self._pozycja_ilosc = QLineEdit(_ILOSC_Z_GORY)
+        self._pozycja_jm = QLineEdit(_JM_Z_GORY)
         self._pozycja_cena = QLineEdit()
-        self._pozycja_stawka = QLineEdit("23")
-        # Bez wartości z góry: tryb VAT decyduje o JPK, więc program nie wybiera go za użytkownika.
+        self._pozycja_stawka = QLineEdit()
+        # Bez wartości z góry: stawka i tryb VAT decydują o JPK, więc program nie wybiera ich za użytkownika.
         self._tryb_vat = QComboBox()
         self._tryb_vat.addItems(["", "zwolniony_113", "vat"])
         self._kwota_zaplaty = QLineEdit()
@@ -274,10 +279,12 @@ class EkranFakturyZaliczkowej(QWidget):
             return date.today().year
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia == _POL_PODGLAD and self._kontekst.przyjmij(id_polecenia):
-            self._pokaz_potwierdzenie(wynik)
+        if id_polecenia not in _POLECENIA_EKRANU:
             return
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_PODGLAD:
+            self._pokaz_potwierdzenie(wynik)
             return
         if id_polecenia == _POL_LISTA:
             self._pokaz_zaliczki(wynik)
@@ -287,14 +294,69 @@ class EkranFakturyZaliczkowej(QWidget):
             self._komunikat_wykonania.setText(f"Przychód z zaliczki {wynik.numer} zapisany w KPiR.")  # type: ignore[attr-defined]
             self._odswiez_zaliczki()
             return
+        self._pokaz_wystawienie(wynik)
         zastrzezenie = zastrzezenie_po_wysylce(wynik)
-        # Dokument jest już w KSeF: ponowne wysłanie dawałoby duplikat, więc przycisk zostaje wyłączony.
-        self._przycisk_wystaw.setEnabled(zastrzezenie is None)
         if zastrzezenie is None:
-            self._komunikat.setText("Dokument wystawiony.")
+            self._wyczysc_dane()
+            self._przycisk_wystaw.setEnabled(True)
             return
-        self._komunikat.setText("Dokument jest w KSeF, ale zapis nie jest pełny. Nie wystawiaj go ponownie.")
+        # Dokument jest już w KSeF: ponowne wysłanie dawałoby duplikat, więc przycisk zostaje wyłączony.
+        self._przycisk_wystaw.setEnabled(False)
+        self._komunikat.setText(
+            self._komunikat.text() + "\nDokument jest w KSeF, ale zapis nie jest pełny. Nie wystawiaj go ponownie."
+        )
         QMessageBox.warning(self, "Dokument w KSeF: zapis niedokończony", zastrzezenie)
+
+    def _pokaz_wystawienie(self, wynik: Any) -> None:
+        """Numer, status, numer KSeF i ostrzeżenia jak w kreatorze FV (`kreator_faktury._pokaz_sukces`)."""
+        wystawienie = wynik.wystawienie
+        self._komunikat.setText(
+            f"Wystawiono dokument {wystawienie.numer} — status: {wystawienie.status}.\n"
+            f"Numer KSeF: {wystawienie.nr_ksef or '(brak — tryb offline)'}"
+        )
+        ostrzezenia = [
+            *wystawienie.ostrzezenia_bialej_listy,
+            *wystawienie.ostrzezenia_vat_ue,
+            *wystawienie.ostrzezenia_bezpieczenstwa,
+            *wystawienie.ostrzezenia_limitu_vat,
+            *wystawienie.ostrzezenia_terminu,
+        ]
+        # Termin zapisu w KPiR pilnuje tylko wynik z wpisem KPiR; bez wpisu pole jest puste (`uslugi.faktury`).
+        ostrzezenie_zapisu = getattr(wynik, "ostrzezenie_zapisu", None)
+        if ostrzezenie_zapisu:
+            ostrzezenia.append(ostrzezenie_zapisu)
+        if ostrzezenia:
+            QMessageBox.warning(self, "Faktura wystawiona: ostrzeżenia", "\n\n".join(ostrzezenia))
+
+    def _wyczysc_dane(self) -> None:
+        """Po wystawieniu formularz jest pusty, więc kolejne kliknięcie nie wyśle tych samych danych jako nowej faktury."""
+        self._zlecenie = None
+        for pole in (
+            self._nip,
+            self._nazwa,
+            self._adres_l1,
+            self._adres_l2,
+            self._sprzedawca_l1,
+            self._sprzedawca_l2,
+            self._miejsce,
+            self._data_wystawienia,
+            self._data_sprzedazy,
+            self._pozycja_nazwa,
+            self._pozycja_cena,
+            self._pozycja_stawka,
+            self._kwota_zaplaty,
+            self._stawka_zaliczki,
+            self._data_otrzymania,
+            self._gtu,
+            self._termin,
+            self._zaliczki,
+        ):
+            pole.clear()
+        self._pozycja_ilosc.setText(_ILOSC_Z_GORY)
+        self._pozycja_jm.setText(_JM_Z_GORY)
+        self._tryb_vat.setCurrentIndex(0)
+        for pole_wyboru in (self._zalacznik_15, self._usluga_budowlana, self._tp):
+            pole_wyboru.setChecked(False)
 
     def _pokaz_potwierdzenie(self, wynik: object) -> None:
         """Okno z kwotami z usługi i środowiskiem. Anulowanie niczego nie zleca i oddaje przycisk."""

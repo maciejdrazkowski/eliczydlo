@@ -220,11 +220,31 @@ def test_dialog_umowy_przekazuje_odpowiedz_o_dziele_tak_nie_i_brak(qtbot):
     """Pole „Dzieło na rzecz własnego pracodawcy” idzie do usługi jako tak/nie, a brak wyboru jako None."""
     dialog = modul_ekranu._DodajUmoweDialog()
     qtbot.addWidget(dialog)
+    # `dane()` działa dopiero po wpisaniu PIT-2 i art. 31c (pusty wybór jest odmową przy OK, nie wartością domyślną).
+    dialog._pit2_platnikow.setCurrentIndex(dialog._pit2_platnikow.findData("1"))
+    dialog._wniosek_31c.setCurrentIndex(dialog._wniosek_31c.findData("nie"))
     assert dialog.dane()["dzielo_na_rzecz_pracodawcy"] is None
     dialog._dzielo_na_rzecz.setCurrentIndex(dialog._dzielo_na_rzecz.findData("tak"))
     assert dialog.dane()["dzielo_na_rzecz_pracodawcy"] is True
     dialog._dzielo_na_rzecz.setCurrentIndex(dialog._dzielo_na_rzecz.findData("nie"))
     assert dialog.dane()["dzielo_na_rzecz_pracodawcy"] is False
+
+
+def test_dialog_umowy_nie_przyjmuje_pustej_liczby_platnikow_ani_wniosku(qtbot, monkeypatch):
+    """Puste „— wybierz —” przy PIT-2 i art. 31c to odmowa przy OK z nazwą pola, a nie cicha jedynka/„nie”.
+    Bez poprawki dialog przechodzi do zapisu z wartością domyślną."""
+    from PySide6.QtWidgets import QMessageBox
+
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: ostrzezenia.append(a[2]))
+    dialog = modul_ekranu._DodajUmoweDialog()
+    qtbot.addWidget(dialog)
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert "PIT-2: liczba płatników" in ostrzezenia[0]
+    assert "wniosek o niepobieranie zaliczek (art. 31c)" in ostrzezenia[0]
 
 
 def test_dialog_stopy_ma_podpowiedz_zrodla_z_uslugi(qtbot):
@@ -434,6 +454,41 @@ def _zwolnienie_w_oknie(monkeypatch, *, rodzaj: str, data: str, rok_od: str = ""
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(modul_ekranu._ZwolnienieArt21Dialog, "exec", wypelnij_i_zatwierdz)
+
+
+def test_okno_zwolnienia_pokazuje_zapisany_stan_i_bez_wyboru_nie_kasuje(qtbot, monkeypatch):
+    """Umowa ma zapisane zwolnienie pkt 154 z 1.12.2026. Okno pokazuje ten rodzaj i datę (wynik: "emeryt_154",
+    "2026-12-01"). Bez wyboru pozycji „Ok” jest odmową, a kasowanie (rodzaj None) wymaga wyboru pozycji
+    „brak (kasuje zwolnienie)”, czyli indeksu 1."""
+    from datetime import date
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QMessageBox
+
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: ostrzezenia.append(args[2]))
+    umowa = SimpleNamespace(
+        imie="Anna",
+        nazwisko="Testowa",
+        zwolnienie_art21="emeryt_154",
+        zwolnienie_data=date(2026, 12, 1),
+        zwolnienie_rok_od=None,
+        zwolnienie_dzieci=None,
+    )
+    dialog = modul_ekranu._ZwolnienieArt21Dialog(umowa)
+    qtbot.addWidget(dialog)
+    assert dialog.dane()["rodzaj"] == "emeryt_154"
+    assert dialog.dane()["data_tekst"] == "2026-12-01"
+
+    dialog._rodzaj.setCurrentIndex(0)
+    dialog.accept()
+    assert len(ostrzezenia) == 1
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+    dialog._rodzaj.setCurrentIndex(1)
+    assert dialog.dane()["rodzaj"] is None
+    dialog.accept()
+    assert dialog.result() == QDialog.DialogCode.Accepted
 
 
 def test_znacznik_fep_z_okna_zapisuje_dzien_i_podstawe(qtbot, watek_z_umowa, monkeypatch):

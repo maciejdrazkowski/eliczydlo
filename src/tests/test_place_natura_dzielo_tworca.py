@@ -31,6 +31,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.place import lista as lista_plac
 from eliczydlo.place import obliczenia
 from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.podatki import rejestr_regul
@@ -258,6 +259,33 @@ def test_udzial_autorski_bez_kup_tworcy_odmowa(jdg, rejestr_2027):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _pozycja(cfg, conn, lista_id=lista, umowa_id=umowa, brutto="8000", autorskie_tekst="2000")
     assert blad.value.kod == "place.kup"
+
+
+def _ubezpieczony_umowy(conn, umowa_id: int) -> int:
+    return int(conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0])
+
+
+def test_limit_kup_roku_nie_liczy_stalego_kup_pracownika(jdg, rejestr_2027):
+    """Pracownik 8000 zł bez praw autorskich, zatwierdzona lista za marzec: stały KUP 250 zł (art. 22 ust. 2)
+    nie jest KUP z ust. 9 pkt 1–3, więc nie zajmuje rocznego limitu z ust. 9a. Obciążenie roku: 0,00 zł."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK)
+    lista = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-04-10")
+    wiersz = _pozycja_wiersz(conn, _pozycja(cfg, conn, lista_id=lista, umowa_id=umowa, brutto="8000"))
+    assert wiersz["kup"] == Decimal("250.00")
+    _zatwierdz(cfg, conn, lista, date(2027, 4, 10))
+    assert lista_plac.obciazenie_limitu_kup_roku(conn, _ubezpieczony_umowy(conn, umowa), rok=2027) == Decimal("0")
+
+
+def test_limit_kup_roku_liczy_tylko_kup_tworcy_pracownika(jdg, rejestr_2027):
+    """Pracownik 8000 zł, z tego 2000 zł z praw autorskich, zatwierdzona lista za marzec: w limicie jest KUP twórcy
+    862,90 (ręcznie, jak w teście KUP twórcy), a nie kolumna `kup` 1112,90 (862,90 + stały 250 zł)."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, kup="tworca")
+    lista = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-04-10")
+    _pozycja(cfg, conn, lista_id=lista, umowa_id=umowa, brutto="8000", autorskie_tekst="2000")
+    _zatwierdz(cfg, conn, lista, date(2027, 4, 10))
+    assert lista_plac.obciazenie_limitu_kup_roku(conn, _ubezpieczony_umowy(conn, umowa), rok=2027) == Decimal("862.90")
 
 
 def test_pit2_u_dwoch_platnikow_pomniejsza_o_polowe(jdg, rejestr_2027):

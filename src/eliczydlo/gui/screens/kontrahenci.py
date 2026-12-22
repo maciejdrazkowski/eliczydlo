@@ -105,6 +105,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.ksef.zbiorcze import WygenerowanyIdentyfikator
@@ -229,9 +230,10 @@ class _DodajKontrahentaDialog(QDialog):
 
 
 class EkranKontrahenci(QWidget):
-    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, stan: StanAplikacji, parent=None) -> None:
         super().__init__(parent)
         self._cfg = cfg
+        self._stan = stan
         self._watek = watek
         #: Powłoka okna — wiązana LENIWIE, przy pierwszym
         #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
@@ -281,6 +283,7 @@ class EkranKontrahenci(QWidget):
         pasek = QHBoxLayout()
         pasek.addWidget(self._pole_nip)
         pasek.addWidget(self._przycisk_sprawdz)
+        pasek.addWidget(self._przycisk_dodaj)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -653,6 +656,7 @@ class EkranKontrahenci(QWidget):
             _POL_IDENTYFIKATOR_ZBIORCZY,
             _POL_SPRAWDZ_GUS,
             _POL_SPRAWDZ_VIES,
+            _POL_DODAJ,
         ):
             self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
@@ -977,19 +981,19 @@ class EkranKontrahenci(QWidget):
                 self, "Za mało faktur", "Zaznacz co najmniej dwie faktury jednego dostawcy."
             )
             return
-        if len({p.faktura.sprzedawca_nip for p in pozycje}) != 1:
+        if len({p.sprzedawca_nip for p in pozycje}) != 1:
             QMessageBox.warning(
                 self,
                 "Różni dostawcy",
                 "Identyfikator zbiorczy wystawia jeden sprzedawca. Zaznacz faktury jednego dostawcy.",
             )
             return
-        srodowisko = self._cfg.ksef_srodowisko_domyslne
+        srodowisko = self._stan.ksef_srodowisko
         odpowiedz = QMessageBox.question(
             self,
             "Identyfikator zbiorczy KSeF",
             f"Wygenerować identyfikator zbiorczy dla {len(pozycje)} faktur dostawcy "
-            f"{pozycje[0].faktura.sprzedawca_nazwa} w KSeF ({srodowisko})?\n"
+            f"{pozycje[0].sprzedawca_nazwa} w KSeF ({srodowisko})?\n"
             "Wysyłka do KSeF jest nieodwracalna.",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
@@ -999,7 +1003,7 @@ class EkranKontrahenci(QWidget):
             self._watek,
             _POL_IDENTYFIKATOR_ZBIORCZY,
             potwierdzone_w_dialogu(self._watek, polecenia.wykonaj_ksef_identyfikator_zbiorczy),
-            faktury_zakupu_ids=tuple(p.faktura.faktura_zakupu_id for p in pozycje),
+            faktury_zakupu_ids=tuple(p.faktura_zakupu_id for p in pozycje),
             srodowisko=srodowisko,
             opis=f"Identyfikator zbiorczy KSeF dla {len(pozycje)} faktur ({srodowisko})",
         )

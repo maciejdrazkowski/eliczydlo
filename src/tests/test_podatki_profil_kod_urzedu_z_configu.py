@@ -165,3 +165,21 @@ def test_nazwa_odbiorcy_przelewu_chodzi_do_tego_samego_wykazu_co_odmowa(tmp_path
     )
 
     assert odbiorca == "URZĄD TESTOWY W TESTOWIE"
+
+
+def test_start_w_srodku_miesiaca_bierze_urzad_z_profilu_a_nie_z_configu(tmp_path, conn):
+    """JDG od 15.03.2026 z profilem od tego dnia (art. 18 Ordynacji podatkowej: urząd z dnia rozpoczęcia).
+    Marzec nie ma profilu od 1. do 14. dnia. Przed poprawką okres brał kod z configu, tu spoza wykazu,
+    więc odmawiał. Po poprawce pierwszy dzień okresu to 15.03 i wygrywa profil: kod 1435."""
+    _zapisz(conn, obowiazuje_od=date(2026, 3, 15), kod_urzedu_skarbowego="1435")
+    cfg = _cfg(tmp_path, kod_urzedu=_KOD_SPOZA_WYKAZU)
+
+    kod = profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=date(2026, 3, 1),
+        ostatni_dzien_okresu=date(2026, 3, 31),
+        data_wytworzenia=date(2026, 4, 20),
+    )
+
+    assert kod == "1435"

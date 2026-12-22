@@ -9,6 +9,7 @@ nieudanej broni `zapisz_probe`: po wycofaniu transakcji zostaje wpis
 
 from __future__ import annotations
 
+import json
 import smtplib
 import sqlite3
 from email.message import EmailMessage
@@ -17,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import (
+    BladProgramuError,
     FakturyError,
     KonfiguracjaError,
     NieprawidloweDaneError,
@@ -130,7 +132,7 @@ def _dodaj_fakture(
 
 def _wpisy_dziennika(conn: sqlite3.Connection) -> list[str]:
     return [
-        str(w["operacja"])
+        str(w[0])
         for w in conn.execute(
             "SELECT operacja FROM dziennik_zdarzen ORDER BY id"
         ).fetchall()
@@ -283,12 +285,12 @@ def test_brak_pliku_pdf_odmawia_przed_polaczeniem(
     assert _wpisy_dziennika(conn) == []
 
 
-def test_odrzuceni_odbiorcy_sa_bledem_i_w_dzienniku(
+def test_wszyscy_odrzuceni_sa_bledem_i_wpisem_nieudana(
     conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
 ) -> None:
     id_faktury = _dodaj_fakture(conn, tmp_path)
-    atrapa = AtrapaSMTP(odrzuceni={"zly@test.example": smtplib.SMTPException("550")})
-    with pytest.raises(FakturyError):
+    atrapa = AtrapaSMTP(odrzuceni={"zly@test.example": (550, b"5.1.1 user unknown")})
+    with pytest.raises(FakturyError) as blad:
         uslugi_mail.wyslij_fakture(
             cfg,
             conn,
@@ -297,7 +299,59 @@ def test_odrzuceni_odbiorcy_sa_bledem_i_w_dzienniku(
             kontekst=kontekst_testowy(),
             klient=atrapa,
         )
+    assert blad.value.kod == "faktury.email_odbiorcy_odrzuceni"
     assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.nieudana"]
+
+
+def test_czesciowe_odrzucenie_zapisuje_wysylke_do_przyjetych(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
+) -> None:
+    """Serwer przyjął jednego z dwóch odbiorców i odmówił drugiemu, jak `smtplib`. List doszedł
+    do przyjętego, więc wpis to wysyłka z obiema listami, a nie `.nieudana`. Powtórka dotyczy tylko odrzuconego."""
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    atrapa = AtrapaSMTP(odrzuceni={"zly@test.example": (550, b"5.1.1 user unknown")})
+    with pytest.raises(FakturyError) as blad:
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("dobry@test.example", "zly@test.example"),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    assert blad.value.kod == "faktury.email_odbiorcy_odrzuceni"
+    assert "List doszedł do: dobry@test.example" in str(blad.value)
+    assert len(atrapa.wyslane) == 1
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana"]
+    wiersz = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'faktura_email_wyslana'"
+    ).fetchone()
+    po = json.loads(wiersz[0])
+    assert po["odbiorcy"] == ["dobry@test.example"]
+    assert po["odrzuceni"] == ["zly@test.example"]
+
+
+def test_czesciowe_odrzucenie_podsumowania_zapisuje_wpis_przyjetych(
+    conn: sqlite3.Connection, cfg: Konfiguracja
+) -> None:
+    atrapa = AtrapaSMTP(odrzuceni={"zly@test.example": (550, b"5.1.1 user unknown")})
+    with pytest.raises(BladProgramuError) as blad:
+        uslugi_mail.wyslij_wiadomosc(
+            cfg,
+            conn,
+            temat="Podsumowanie",
+            tresc="W załączeniu podsumowanie.",
+            zalacznik_nazwa="podsumowanie.pdf",
+            zalacznik_bajty=b"%PDF-1.4 podsumowanie",
+            zalacznik_typ=("application", "pdf"),
+            odbiorcy=("dobry@test.example", "zly@test.example"),
+            kontekst=kontekst_testowy(),
+            rodzaj_wpisu="podsumowanie_email_wyslane",
+            klient=atrapa,
+        )
+    assert blad.value.kod == "mail.odbiorcy_odrzuceni"
+    assert len(atrapa.wyslane) == 1
+    assert _wpisy_dziennika(conn) == ["podsumowanie_email_wyslane"]
 
 
 def test_awaria_transportu_zostawia_wpis_nieudana(

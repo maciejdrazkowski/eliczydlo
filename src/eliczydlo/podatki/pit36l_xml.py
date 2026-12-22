@@ -67,6 +67,7 @@ from lxml import etree
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja, wplaty, zaliczki_sposob
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
 
@@ -182,15 +183,21 @@ def zaliczki_miesieczne(
     return tuple(wynik)
 
 
-def sposob_zaliczek_roku(conn: sqlite3.Connection, rok: int) -> str:
+def sposob_zaliczek_roku(
+    conn: sqlite3.Connection, rok: int, od_dzialalnosci: date | None = None
+) -> str:
     """Sposób wpłacania zaliczek za `rok`: miesięczne, kwartalne albo uproszczone.
 
     Zeznanie informuje o kwartalnym (art. 44 ust. 3i) i uproszczonym (ust. 6d) sposobie, więc
     potrzebuje jednego sposobu za cały rok. Miesiące liczą się od pierwszego wpisu KPiR, tak jak
-    w `zaliczki_miesieczne`, a rok bez wpisów nie ma zaliczek do zgłoszenia."""
+    w `zaliczki_miesieczne`, a rok bez wpisów nie ma zaliczek do zgłoszenia. Każdy miesiąc bierze
+    profil z dnia, który rozstrzyga formę (`dzien_profilu_w_okresie`), jak w deklaracji."""
+    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
+    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     sposoby = {
-        zaliczki_sposob.sposob_na_dzien(conn, date(rok, int(m[5:7]), 1)) for m in miesiace
+        zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(m, od))
+        for m in miesiace
     }
     if len(sposoby) > 1:
         raise PodatkiError(
