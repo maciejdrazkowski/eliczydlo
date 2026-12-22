@@ -50,6 +50,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.kwoty import formatuj_kwote
 
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import zaliczki_sposob
@@ -549,6 +550,17 @@ def _przychod_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     )
 
 
+def _przychod_do_progu_pit(conn: sqlite3.Connection, *, rok_limitu: int) -> Decimal:
+    """Przychód roku `rok_limitu - 1` do progu małego podatnika PIT (art. 5a pkt 20 ustawy o PIT): sprzedaż
+    wraz z należnym VAT. Czynny podatnik VAT ma ją w rejestrze sprzedaży i kasy; pozostali nie mają VAT do
+    dołożenia, więc liczy się przychód z KPiR. Status VAT ustala się na 1 stycznia `rok_limitu`, jak w
+    `podatki.maly_podatnik.klucz_limitu_vat`."""
+    profil = podatki_profil.obowiazujacy(conn, date(rok_limitu, 1, 1))
+    if profil.status_vat == "czynny":
+        return podatki_maly.obrot_sprzedazy_vat_roku(conn, rok_limitu - 1)
+    return _przychod_roku(conn, rok_limitu - 1)
+
+
 def wylicz_narastajaco(
     conn: sqlite3.Connection,
     miesiac_startowy: str,
@@ -705,7 +717,7 @@ def wylicz_narastajaco(
             conn,
             rok=rok_efektywny,
             rok_startu=rok_startu,
-            przychod_roku_poprzedniego=_przychod_roku(conn, rok_efektywny - 1),
+            przychod_roku_poprzedniego=_przychod_do_progu_pit(conn, rok_limitu=rok_efektywny),
         )
     roczna_uproszczona = Decimal("0")
     if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE and rok_startu is not None:

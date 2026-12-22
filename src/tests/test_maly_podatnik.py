@@ -262,3 +262,27 @@ def test_sama_sprzedaz_z_kasy_ponad_limit_odmawia_v7k(conn):
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
     assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
+
+
+def test_przychod_do_progu_pit_czynnego_vat_to_sprzedaz_z_vat(conn):
+    # Art. 5a pkt 20 ustawy o PIT: przychód ze sprzedaży wraz z należnym VAT. Czynny podatnik:
+    # netto 8 000 000 zł + VAT 1 840 000 zł = 9 840 000 zł. Sam KPiR dałby 0 zł (brak wpisów).
+    from eliczydlo.podatki import deklaracja as podatki_deklaracja
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_vat="czynny",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '9840000.00', "
+        "'8000000.00', '1840000.00', '8000000.00', '1840000.00')"
+    )
+    assert podatki_deklaracja._przychod_do_progu_pit(conn, rok_limitu=2027) == Decimal("9840000")
