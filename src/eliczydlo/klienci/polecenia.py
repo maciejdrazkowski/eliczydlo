@@ -6521,6 +6521,40 @@ def ustaw_date_dokumentu(
     )
 
 
+def pobierz_encje_do_powiazania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj_dokumentu: str,
+    encja_typ: str,
+    kontekst: Kontekst,
+) -> uslugi_dokumenty.ListaEncjiDoPowiazania:
+    """Lista encji do wyboru w oknie „Powiąż..." (odczyt, nic nie zapisuje). Pusta, gdy typ encji nie pasuje do
+    rodzaju dokumentu. Wynik niesie typ i rodzaj zapytania oraz informację o ucięciu do 500 pozycji. Wybór i zapis
+    robi `powiaz_dokument_z_encja`, a okno nie zgaduje id z listy."""
+    return uslugi_dokumenty.encje_do_powiazania(conn, rodzaj_dokumentu=rodzaj_dokumentu, encja_typ=encja_typ)
+
+
+def pobierz_encje_dla_dokumentu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    dokument_id: int,
+    *,
+    encja_typ: str,
+    kontekst: Kontekst,
+) -> uslugi_dokumenty.ListaEncjiDoPowiazania:
+    """Lista encji do wyboru dla dokumentu podanego po id (strona: `GET /dokumenty/encje`). Ta sama odpowiedź co
+    `pobierz_encje_do_powiazania`, z rodzajem dokumentu czytanym z rejestru. Odczyt, nic nie zapisuje."""
+    return uslugi_dokumenty.encje_dla_dokumentu(conn, dokument_id, encja_typ=encja_typ)
+
+
+def pobierz_dokumenty_powiazane(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_dokumenty.DokumentPowiazany, ...]:
+    """Wszystkie dokumenty już powiązane z encją, do listy „Powiązane” w oknie (odwiązanie przyciskiem). Odczyt."""
+    return uslugi_dokumenty.powiazane(conn)
+
+
 def powiaz_dokument_z_encja(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6552,6 +6586,14 @@ def powiaz_dokument_z_encja(
     uslugi_dokumenty.powiaz_z_encja(
         conn, dokument_id, encja_typ=encja_typ, encja_id=encja_id, kontekst=kontekst
     )
+
+
+def odwiaz_dokument_z_encja(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dokument_id: int, *, kontekst: Kontekst
+) -> None:
+    """Zdejmuje błędne powiązanie dokumentu (`dokumenty odwiaz`, przycisk w oknie, POST na stronie). Odmowa, gdy
+    zapis w księgach jest oparty na tym dokumencie, zanim cokolwiek zmieni."""
+    uslugi_dokumenty.odwiaz(conn, dokument_id, kontekst=kontekst)
 
 
 # --- Bank ---
@@ -6654,12 +6696,21 @@ def ustaw_date_zlecenia(
 
 
 def ustaw_znacznik_mpp(
-    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp: bool, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    zaplata_mpp: bool,
+    kontekst: Kontekst,
+    faktura_id: int | None = None,
 ) -> WynikRozstrzygniecia:
     """Znacznik MPP przy zapłacie już dopasowanej do faktury zakupu (np. z dopasowania automatycznego, które go nie
     ustawia). Okno, strona i `bank mpp` wołają tę samą usługę `uslugi.bank.ustaw_znacznik_mpp`; odpowiedź
-    `zaplata_mpp` przechodzi bez zgadywania, a opis z /VAT/ odmawia odpowiedzi „nie”."""
-    return uslugi_bank.ustaw_znacznik_mpp(cfg, conn, pozycja_id, zaplata_mpp=zaplata_mpp, kontekst=kontekst)
+    `zaplata_mpp` przechodzi bez zgadywania, a opis z /VAT/ odmawia odpowiedzi „nie”. Przy zapłacie rozdzielonej na
+    faktury `faktura_id` wskazuje przydział."""
+    return uslugi_bank.ustaw_znacznik_mpp(
+        cfg, conn, pozycja_id, zaplata_mpp=zaplata_mpp, kontekst=kontekst, faktura_id=faktura_id
+    )
 
 
 def pobierz_pary_bez_roznicy_kursowej(
@@ -6719,6 +6770,36 @@ def popraw_kwote_roznicy(
     return uslugi_bank.popraw_kwote_roznicy(cfg, conn, roznica_id, parsuj_kwote(kwota_waluty), kontekst=kontekst)
 
 
+def rozdziel_zaplate_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    przydzialy: list[tuple[int, str]],
+    kontekst: Kontekst,
+    zaplata_mpp: bool | None = None,
+) -> None:
+    """Rozdział wydatku z wyciągu na kilka faktur zakupu w złotych (`bank rozdziel-zakupu`, okno i strona). Kwoty idą
+    jako tekst, jak w `zatwierdz_dopasowanie`. `zaplata_mpp` to odpowiedź na przelew (`None` = brak odpowiedzi, bez
+    wartości domyślnej). Cienki wrapper na `uslugi.bank.rozdziel_zaplate_zakupu`; `cfg` nieużywane
+    (sygnatura jednolita z resztą wątku roboczego)."""
+    uslugi_bank.rozdziel_zaplate_zakupu(
+        conn,
+        pozycja_id,
+        przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
+        kontekst=kontekst,
+        zaplata_mpp=zaplata_mpp,
+    )
+
+
+def cofnij_rozdzial_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> None:
+    """Cofnięcie rozdziału wydatku na faktury zakupu (`bank cofnij-rozdzial-zakupu`, okno i strona). Cienki wrapper
+    na `uslugi.bank.cofnij_rozdzial_zakupu`; `cfg` nieużywane, jak wyżej."""
+    uslugi_bank.cofnij_rozdzial_zakupu(conn, pozycja_id, kontekst=kontekst)
+
+
 def oznacz_bez_dopasowania(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
 ) -> None:
@@ -6734,6 +6815,16 @@ def oznacz_bez_dopasowania(
     `wyciag_pozycja`), więc — inaczej niż `zatwierdz_dopasowanie` — nie
     ma czego zwrócić wołającemu."""
     uslugi_bank.oznacz_bez_dopasowania(conn, pozycja_id, kontekst=kontekst)
+
+
+def cofnij_brak_dopasowania(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> None:
+    """Cofnięcie rozstrzygnięcia „brak dopasowania”: pozycja wyciągu wraca do przejrzenia. Ta sama usługa co
+    `bank cofnij-brak`, okno i strona (`uslugi.bank.cofnij_brak_dopasowania`). `cfg` nieużywane (sygnatura jak przy
+    `oznacz_bez_dopasowania`). Nie regeneruje `wyciagi-{rok}.csv`, bo eksport nie zmienia się."""
+    del cfg
+    uslugi_bank.cofnij_brak_dopasowania(conn, pozycja_id, kontekst=kontekst)
 
 
 def cofnij_przypisanie(
@@ -8055,12 +8146,15 @@ def przychody_pit8ar(
 
 
 def zapisz_pit8ar(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, terminowosc: str | None = None
 ) -> uslugi_place.PlikPit8ar:
     """„Zapisz PIT-8AR”: XML za rok z wpisanych przychodów (XSD sprawdzony) i wydruk kontrolny.
     Ta sama usługa co CLI `place pit8ar zapisz`; plik nazwany SHA-256 leży w `biezace/<rok>/pit8ar/`.
-    Dzisiejsza data idzie do usługi tu, nie z formularza."""
-    return uslugi_place.zapisz_pit8ar(cfg, conn, kontekst=kontekst, rok=rok, dzisiaj=date.today())
+    Dzisiejsza data idzie do usługi tu, nie z formularza. `terminowosc` to odpowiedź `MM:tak,MM:nie`
+    o wpłacie w terminie, potrzebna tylko za miesiące bez zapisanej wpłaty zaliczki PIT-8AR."""
+    return uslugi_place.zapisz_pit8ar(
+        cfg, conn, kontekst=kontekst, rok=rok, dzisiaj=date.today(), terminowosc=terminowosc
+    )
 
 
 def lista_pit11(
@@ -9798,6 +9892,25 @@ def pobierz_dane_rozliczenia_rocznego(
     return uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, rok, dzis=date.today())
 
 
+def _data_zalacznika_rocznego(rok: int, data_dokumentu: str) -> str:
+    """Data dokumentu załącznika w zapisie RRRR-MM-DD, w roku panelu. Program jej nie zgaduje: człowiek podaje
+    datę, a inny rok odmawia, bo dokument wypadłby z listy, z której go dodano."""
+    try:
+        data = date.fromisoformat(data_dokumentu.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data załącznika „{data_dokumentu}” nie jest datą w zapisie RRRR-MM-DD.",
+            kod="dokumenty.data_zalacznika",
+        ) from None
+    if data.year != rok:
+        raise NieprawidloweDaneError(
+            f"Załącznik roczny {rok} musi mieć datę dokumentu w roku {rok}, a podano {data.isoformat()}. "
+            "Lista załączników roku pokazuje dokumenty po dacie, więc inny rok wypadłby z tego panelu.",
+            kod="dokumenty.data_zalacznika",
+        )
+    return data.isoformat()
+
+
 def zarejestruj_zalacznik_roczny(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -9811,24 +9924,14 @@ def zarejestruj_zalacznik_roczny(
 
     Bajty idą tą samą drogą co na stronie i w zdalnym oknie
     (`zarejestruj_zalacznik_roczny_z_bajtow`): plik trafia do
-    `20_BIEZACE/<rok>/zalaczniki-roczne/` i jest rejestrowany z `data_dokumentu`,
-    która musi wypadać w `rok`, więc panel „Załączniki roczne" go widzi. Plik
-    oryginalny w dowolnym katalogu nie jest wskazywany w rejestrze."""
+    `20_BIEZACE/<rok>/zalaczniki-roczne/`, więc oryginał w dowolnym
+    katalogu nie jest wskazywany w rejestrze. Panel pokazuje dokumenty roku
+    po `data_dokumentu` (`uslugi.dokumenty.zalaczniki_roku`), więc załącznik
+    dostaje datę podaną przez człowieka (okno pyta, strona ma pole), w roku `rok`."""
     plik = Path(sciezka)
     return zarejestruj_zalacznik_roczny_z_bajtow(
         cfg, conn, rok, plik.name, plik.read_bytes(), data_dokumentu, kontekst=kontekst
     )
-
-
-def _data_zalacznika_rocznego(data_dokumentu: str) -> date:
-    """Data dokumentu załącznika rocznego w postaci RRRR-MM-DD. Odmowa, a nie domyślna data."""
-    try:
-        return date.fromisoformat(data_dokumentu.strip())
-    except (ValueError, AttributeError):
-        raise ValueError(
-            f"Data dokumentu „{data_dokumentu}” nie ma postaci RRRR-MM-DD. Podaj datę dokumentu, "
-            "np. 2026-03-15."
-        ) from None
 
 
 #: Załączniki roczne wgrywane ze strony: dozwolone rozszerzenia i początek
@@ -10171,17 +10274,13 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
     """Strona i okno nie mają ścieżki na dysku serwera: adapter zapisuje bajty w
     `20_BIEZACE/{rok}/zalaczniki-roczne/` pod nazwą `{12 znaków SHA-256}-
     {nazwa}` (ta sama treść = ta sama ścieżka, inna treść nigdy nie
-    nadpisze cudzego pliku) i rejestruje je jako `inny` z `data_dokumentu`.
-    Data musi wypadać w `rok`, bo lista roku przypisuje dokument po dacie.
-    Gdy rejestracja odmówi (duplikat), plik zapisany tym wywołaniem jest
-    usuwany. Nazwa to sama nazwa pliku (bez katalogów), a rozszerzenie i
-    początek zawartości muszą zgadzać się z `_SYGNATURY_ZALACZNIKOW_ROCZNYCH`."""
-    data = _data_zalacznika_rocznego(data_dokumentu)
-    if data.year != rok:
-        raise ValueError(
-            f"Data dokumentu {data.isoformat()} nie wypada w roku {rok}: załącznik nie trafiłby "
-            f"na listę roku {rok}. Podaj datę z roku {rok}."
-        )
+    nadpisze cudzego pliku) i rejestruje plik z `data_dokumentu`, bo panel
+    „Załączniki roczne” wybiera dokumenty po dacie; data spoza `rok` to
+    odmowa przed zapisem na dysk. Gdy rejestracja odmówi (duplikat), plik
+    zapisany tym wywołaniem jest usuwany. Nazwa to sama nazwa pliku (bez
+    katalogów), a rozszerzenie i początek zawartości muszą zgadzać się z
+    `_SYGNATURY_ZALACZNIKOW_ROCZNYCH`."""
+    data = _data_zalacznika_rocznego(rok, data_dokumentu)
     czysta = Path(nazwa.replace("\\", "/")).name
     rozszerzenie = Path(czysta).suffix.lower()
     if not czysta or czysta in {".", ".."} or rozszerzenie not in _SYGNATURY_ZALACZNIKOW_ROCZNYCH:
@@ -10206,13 +10305,14 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
     if utworzono or sciezka.read_bytes() != zawartosc:
         uslugi_eksport.zapisz_wejscie_atomowo(sciezka, zawartosc)
     try:
+        # `rodzaj='inny'`: migracja `0019` dopuszcza pięć wartości i żadna z pozostałych nie opisuje zestawienia rocznego.
         return uslugi_dokumenty.zarejestruj_plik(
             conn,
             sciezka,
             rodzaj="inny",
             kontekst=kontekst,
             zrodlo="recznie",
-            data_dokumentu=data.isoformat(),
+            data_dokumentu=data,
         )
     except Exception:
         if utworzono:
@@ -10652,6 +10752,17 @@ def stornuj_dekret(
         opis=_wymagany(opis_storna, "opis storna"),
     )
     return storno_id
+
+
+def wycofaj_wiersz_vat_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dekret_id_tekst: str
+) -> int:
+    """Wycofuje wiersz rejestru VAT zakupu po stornie dekretu; ten sam zapis co `ksiegi dekret wycofaj-vat`, okno i strona.
+    Zwraca id usuniętego wiersza rejestru."""
+    wiersz_id, _eksport = uslugi_ksiegi_dokumenty.wycofaj_wiersz_vat_zakupu_i_eksportuj(
+        cfg, conn, kontekst=kontekst, dekret_id=_liczba_ksiegi(dekret_id_tekst, "dekret")
+    )
+    return wiersz_id
 
 
 def uzupelnij_dowod_dekretu(

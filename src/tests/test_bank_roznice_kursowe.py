@@ -645,6 +645,125 @@ def test_czesci_netto_narastajaco_zaokraglaja_sie_do_netto_pln_co_do_grosza(conn
     ]
 
 
+# --- automat a faktura w walucie obcej (R017#1) ---
+#
+# Dane: faktura sprzedaży 1 000,00 EUR, netto_pln_kpir 4 310,00 zł (kurs NBP 4,3100 z dnia wystawienia).
+# Wpływ 1 000,00 EUR na rachunek w euro, z numerem faktury w tytule. Kurs NBP z dnia przed wpływem 4,2500.
+# Ręcznie: wartość wpływu 1 000,00 × 4,2500 = 4 250,00 zł; część netto po kursie NBP 4 310,00 zł;
+# różnica 4 250,00 − 4 310,00 = −60,00 zł, czyli koszt 60,00 zł w miesiącu wpływu (art. 24c ust. 3 pkt 1).
+
+
+def _wplyw_eur_z_numerem_faktury(conn: sqlite3.Connection) -> tuple[int, int]:
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="1000.00", data="2026-10-12", rachunek="PL1", opis="FV/2026/1")
+    return faktura_id, pozycja_id
+
+
+def test_automat_nie_zapisuje_pary_z_faktura_w_walucie_bez_roznicy_kursowej(conn):
+    """Regresja: `dopasuj_wszystkie` zapisywał taką parę jako 'pewne' bez wiersza różnicy, więc 60,00 zł
+    kosztu nie trafiało do KPiR, a ręczne rozstrzygnięcie potem odmawiało. Teraz para idzie do przejrzenia
+    z prośbą o kurs i nic nie zapisuje."""
+    faktura_id, pozycja_id = _wplyw_eur_z_numerem_faktury(conn)
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == ()
+    assert [w.pozycja_id for w in raport.do_przejrzenia] == [pozycja_id]
+    kandydat = raport.do_przejrzenia[0].kandydat
+    assert (kandydat.faktura_id, kandydat.pewnosc) == (faktura_id, "niepewne")
+    assert "kurs" in kandydat.powod
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+
+def test_reczne_rozstrzygniecie_po_odmowie_automatu_liczy_koszt_60_w_kpir(conn):
+    faktura_id, pozycja_id = _wplyw_eur_z_numerem_faktury(conn)
+    dop.dopasuj_wszystkie(conn)
+
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kurs_platnosci=Decimal("4.2500")
+    )
+
+    assert _przypisanie(conn, pozycja_id) == (None, faktura_id)
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "4310.00", "4250.00", "4.2500")]
+    assert _kpir(conn) == [("2026-10", Decimal("0"), Decimal("60.00"), "dowod_wewnetrzny")]
+
+
+def test_spolka_automat_zapisuje_pare_z_faktura_w_walucie_bez_kursu(conn):
+    """Księgi handlowe: różnicę kursową liczy domknięcie rozrachunków, więc automat zapisuje parę jak dawniej."""
+    faktura_id, pozycja_id = _wplyw_eur_z_numerem_faktury(conn)
+
+    raport = dop.dopasuj_wszystkie(conn, roznica_w_kpir=False)
+
+    assert raport.dopasowane_automatycznie == (pozycja_id,)
+    assert _przypisanie(conn, pozycja_id) == (None, faktura_id)
+    assert _kpir(conn) == []
+
+
+# --- cofnięcie przypisania (R017#1 droga naprawy, C001#4) ---
+
+
+def _para_zapisana_przez_dawny_automat(conn: sqlite3.Connection, pozycja_id: int, faktura_id: int) -> None:
+    """Dane sprzed poprawki: dawny automat zapisywał samo FK i 'pewne' bez wiersza różnicy. Nowy automat
+    tak nie zapisuje, więc ta funkcja istnieje tylko po to, żeby odtworzyć dane historyczne do naprawy."""
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_id, pozycja_id),
+    )
+    conn.commit()
+
+
+def test_cofniecie_pary_z_dawnego_automatu_i_rozstrzygniecie_z_kursem(conn):
+    faktura_id, pozycja_id = _wplyw_eur_z_numerem_faktury(conn)
+    _para_zapisana_przez_dawny_automat(conn, pozycja_id, faktura_id)
+
+    dop.cofnij_przypisanie(conn, pozycja_id)
+
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert conn.execute("SELECT pewnosc_dopasowania FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == "niepewne"
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kurs_platnosci=Decimal("4.2500")
+    )
+
+    assert _kpir(conn) == [("2026-10", Decimal("0"), Decimal("60.00"), "dowod_wewnetrzny")]
+
+
+def test_cofniecie_zaplaty_z_roznica_stornuje_wpis_kpir(conn):
+    """Przypisanie z kursem 4,2500 wpisało koszt 60,00 zł w październiku. Cofnięcie dokłada w miesiącu
+    tego wpisu (art. 22 ust. 7c ustawy o PIT) wpis o kwocie −60,00 zł w kol. 15 i kasuje wiersz różnicy. Suma kosztu z obu wpisów: 60,00 − 60,00 = 0,00."""
+    faktura_id, pozycja_id = _wplyw_eur_z_numerem_faktury(conn)
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kurs_platnosci=Decimal("4.2500")
+    )
+
+    dop.cofnij_przypisanie(conn, pozycja_id)
+
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _roznice(conn) == []
+    assert _kpir(conn) == [
+        ("2026-10", Decimal("0"), Decimal("60.00"), "dowod_wewnetrzny"),
+        ("2026-10", Decimal("0"), Decimal("-60.00"), "dowod_wewnetrzny"),
+    ]
+    operacje = conn.execute(
+        "SELECT operacja FROM dziennik_zdarzen WHERE encja = 'wyciag_pozycja' AND encja_id = ? ORDER BY id",
+        (pozycja_id,),
+    ).fetchall()
+    assert operacje[-1][0] == "dopasowanie_platnosci_cofniete"
+
+
+def test_cofniecie_nieprzypisanej_pozycji_odmawia(conn):
+    _faktura_id, pozycja_id = _wplyw_eur_z_numerem_faktury(conn)
+
+    with pytest.raises(BankError) as blad:
+        dop.cofnij_przypisanie(conn, pozycja_id)
+
+    assert blad.value.kod == "bank.brak_przypisania"
+
+
 def test_zakup_reprezentacja_nie_daje_roznicy_w_kpir(conn):
     """Faktura 180,00 EUR, netto_pln 775,80 zł, reprezentacja: koszt w KPiR wynosi zero, więc różnicy nie ma.
     Bez tego wyjątku zapłata 783,00 zł dałaby koszt 783,00 - 775,80 = 7,20 zł w kol. 15."""

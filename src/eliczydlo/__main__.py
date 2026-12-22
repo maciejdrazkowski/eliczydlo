@@ -1515,6 +1515,27 @@ def _polecenie_ksiegi_dekret_storno(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_dekret_wycofaj_vat(args: argparse.Namespace) -> int:
+    """`ksiegi dekret wycofaj-vat` — usuwa wiersz rejestru VAT zakupu po stornie dekretu. Ta sama usługa co okno
+    i strona (`uslugi.ksiegi_dokumenty.wycofaj_wiersz_vat_zakupu_i_eksportuj`)."""
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+    cfg, conn = _otworz_baze(args)
+    wiersz_id, eksport = uslugi_ksiegi_dokumenty.wycofaj_wiersz_vat_zakupu_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"ksiegi dekret wycofaj-vat {args.dekret}"),
+        dekret_id=args.dekret,
+    )
+    print(
+        f"Wiersz rejestru VAT zakupu {wiersz_id} usunięty po stornie dekretu {args.dekret}. "
+        "Treść wiersza została zapisana w dzienniku."
+    )
+    _wypisz_eksport(eksport)
+    conn.close()
+    return 0
+
+
 def _polecenie_ksiegi_dekret_uzupelnij_dowod(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
@@ -8280,6 +8301,70 @@ def _polecenie_dokumenty_powiaz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_dokumenty_odwiaz(args: argparse.Namespace) -> int:
+    """`dokumenty odwiaz` — zdejmuje błędne powiązanie dokumentu. Odmawia, gdy zapis w księgach stoi na tym
+    dokumencie; wtedy odmowa podaje dosłowne polecenia storna (i wycofania VAT zakupu). Dziennik zapisuje wartości przed i po."""
+    from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_dokumenty.odwiaz(conn, args.id, kontekst=_kontekst(cfg, f"dokumenty odwiaz #{args.id}"))
+    except (ValueError, DokumentyError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+    print(f"Dokument #{args.id} odwiązany od encji.")
+    return 0
+
+
+def _polecenie_dokumenty_encje(args: argparse.Namespace) -> int:
+    """`dokumenty encje` — lista encji do wyboru dla dokumentu, ta sama co w oknie i na stronie. Podaje, ile
+    encji jest razem; gdy lista jest ucięta do 500 pozycji, mówi to wprost."""
+    from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+
+    _, conn = _otworz_baze(args)
+    try:
+        lista = uslugi_dokumenty.encje_dla_dokumentu(conn, args.id, encja_typ=args.encja_typ)
+    except (ValueError, DokumentyError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+    for encja in lista.pozycje:
+        kwota = "" if encja.kwota is None else str(encja.kwota)
+        print(f"{encja.encja_id}\t{encja.numer}\t{encja.kontrahent}\t{encja.data}\t{kwota}")
+    if lista.ucieta:
+        print(f"Pokazano {len(lista.pozycje)} z {lista.razem} encji tego rodzaju: lista jest ucięta.")
+    else:
+        print(f"Encji tego rodzaju razem: {lista.razem}.")
+    return 0
+
+
+def _polecenie_dokumenty_powiazane(args: argparse.Namespace) -> int:
+    """`dokumenty powiazane` — dokumenty już wskazujące na encję, z numerem encji do `dokumenty odwiaz`. Ta sama
+    lista co okno „Powiązane”."""
+    from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+
+    _, conn = _otworz_baze(args)
+    try:
+        powiazane = uslugi_dokumenty.powiazane(conn)
+    finally:
+        conn.close()
+
+    if not powiazane:
+        print("Nie ma dokumentów powiązanych z encjami.")
+        return 0
+    for d in powiazane:
+        print(
+            f"  #{d.dokument_id} {d.rodzaj} {d.numer or '(bez numeru)'} {d.data} "
+            f"-> {d.encja_typ} nr {d.encja_id} {d.encja_nazwa}".rstrip()
+        )
+    return 0
+
+
 def _polecenie_dokumenty_ustaw_date(args: argparse.Namespace) -> int:
     """`dokumenty ustaw-date` — poprawia/uzupełnia datę dokumentu
     leżącego bez księgowania. Droga, którą wskazuje `problem
@@ -10677,12 +10762,32 @@ def _polecenie_bank_cofnij_przypisanie(args: argparse.Namespace) -> int:
         pliki = uslugi_bank.cofnij_przypisanie(
             cfg, conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-przypisanie --pozycja {args.pozycja}")
         )
-    except (BankError, KpirError) as e:
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
     print(f"Pozycja {args.pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych.")
     _wypisz_eksport(pliki)
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_cofnij_brak(args: argparse.Namespace) -> int:
+    """Cofa rozstrzygnięcie „brak dopasowania” (`bank rozstrzygnij --brak-dopasowania`): pozycja wraca do przejrzenia.
+    Odmowa (pozycja bez takiego rozstrzygnięcia) to BŁĄD."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_bank.cofnij_brak_dopasowania(
+            conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-brak --pozycja {args.pozycja}")
+        )
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Pozycja {args.pozycja}: cofnięto rozstrzygnięcie „brak dopasowania”, pozycja wraca do przejrzenia.")
     conn.close()
     return 0
 
@@ -10773,6 +10878,59 @@ def _polecenie_bank_roznica_popraw(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_rozdziel_zakupu(args: argparse.Namespace) -> int:
+    """`bank rozdziel-zakupu --pozycja ID --przydzial FAKTURA:KWOTA ...` — rozdział JEDNEGO wydatku na faktury
+    zakupu (C001#9). Ta sama usługa co okno i strona; suma przydziałów musi być równa wydatkowi."""
+    from decimal import Decimal
+
+    from eliczydlo.bledy import BankError
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    przydzialy: list[tuple[int, Decimal]] = []
+    for napis in args.przydzial:
+        faktura, _, kwota = napis.partition(":")
+        if not faktura.strip().isdigit() or not kwota.strip():
+            print(f"ODMOWA: przydział „{napis}” ma postać FAKTURA:KWOTA, np. 12:1000,00.")
+            return 1
+        przydzialy.append((int(faktura), parsuj_kwote(kwota.strip())))
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_bank.rozdziel_zaplate_zakupu(
+            conn,
+            args.pozycja,
+            przydzialy=przydzialy,
+            kontekst=_kontekst(cfg, f"bank rozdziel-zakupu --pozycja {args.pozycja}"),
+            zaplata_mpp=None if args.mpp is None else args.mpp == "tak",
+        )
+    except BankError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Pozycja {args.pozycja}: zapisano rozdział na {len(przydzialy)} faktur zakupu.")
+    return 0
+
+
+def _polecenie_bank_cofnij_rozdzial_zakupu(args: argparse.Namespace) -> int:
+    """`bank cofnij-rozdzial-zakupu --pozycja ID` — cofa rozdział wydatku (C001#9), tak jak okno i strona."""
+    from eliczydlo.bledy import BankError
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_bank.cofnij_rozdzial_zakupu(
+            conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-rozdzial-zakupu --pozycja {args.pozycja}")
+        )
+    except BankError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Pozycja {args.pozycja}: cofnięto rozdział zapłaty zakupu.")
+    return 0
+
+
 def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     """Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     `bank dopasuj --help` mówił „niepewne zostają do ręcznego przejrzenia",
@@ -10845,6 +11003,7 @@ def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
             conn,
             args.pozycja,
             zaplata_mpp=args.mpp,
+            faktura_id=args.faktura_zakup,
             kontekst=_kontekst(cfg, f"bank mpp --pozycja {args.pozycja}"),
         )
     except (BankError, NieprawidloweDaneError) as e:
@@ -10876,7 +11035,7 @@ def _polecenie_bank_bez_znacznika_mpp(args: argparse.Namespace) -> int:
             f"faktura zakupu #{z.faktura_zakupu_id}"
         )
         print(f"  tytuł: {z.opis}")
-    print("Znacznik ustawia: bank mpp --pozycja N --tak albo --nie")
+    print("Znacznik ustawia: bank mpp --pozycja N --tak albo --nie (przy wydatku rozdzielonym dodaj --faktura-zakup ID)")
     return 0
 
 
@@ -17098,7 +17257,11 @@ def _polecenie_place_pit8ar_zbuduj(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         plik = polecenia.zapisz_pit8ar(
-            cfg, conn, kontekst=_kontekst(cfg, f"place pit8ar zbuduj {args.rok}"), rok=args.rok
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"place pit8ar zbuduj {args.rok}"),
+            rok=args.rok,
+            terminowosc=args.terminowo,
         )
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
@@ -17144,7 +17307,9 @@ def _polecenie_place_pit8ar_zapisz(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        plik = polecenia.zapisz_pit8ar(cfg, conn, kontekst=_kontekst(cfg, "place pit8ar zapisz"), rok=args.rok)
+        plik = polecenia.zapisz_pit8ar(
+            cfg, conn, kontekst=_kontekst(cfg, "place pit8ar zapisz"), rok=args.rok, terminowosc=args.terminowo
+        )
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -19776,6 +19941,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data-ksiegowania", required=True, metavar="YYYY-MM-DD"
     )
     ksiegi_dekret_storno.add_argument("--opis", required=True)
+
+    ksiegi_dekret_wycofaj_vat = ksiegi_dekret_sub.add_parser(
+        "wycofaj-vat",
+        help=(
+            "usuń wiersz rejestru VAT zakupu po stornie dekretu (ten sam numer dekretu co `storno`); "
+            "bez tego kroku storno nie zdejmuje blokady duplikatu"
+        ),
+    )
+    ksiegi_dekret_wycofaj_vat.add_argument("--dekret", type=int, required=True)
 
     ksiegi_dekret_uzupelnij_dowod = ksiegi_dekret_sub.add_parser(
         "uzupelnij-dowod",
@@ -23274,6 +23448,31 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="encja_id",
         help="id tej encji w jej własnej tabeli",
     )
+    dokumenty_odwiaz_parser = dokumenty_sub.add_parser(
+        "odwiaz",
+        help="zdejmij błędne powiązanie dokumentu z encją (odmowa, gdy zapis w księgach stoi na tym dokumencie)",
+    )
+    dokumenty_odwiaz_parser.add_argument(
+        "--id", type=int, required=True, help="numer dokumentu w rejestrze"
+    )
+    dokumenty_encje_parser = dokumenty_sub.add_parser(
+        "encje",
+        help="lista encji, które można wskazać dla dokumentu (najwyżej 500, z liczbą wszystkich)",
+    )
+    dokumenty_encje_parser.add_argument(
+        "--id", type=int, required=True, help="numer dokumentu w rejestrze"
+    )
+    dokumenty_encje_parser.add_argument(
+        "--encja-typ",
+        required=True,
+        dest="encja_typ",
+        choices=["faktura_sprzedazy", "faktura_zakupu", "wyciag_bankowy", "srodek_trwaly"],
+        help="rodzaj encji do wyboru",
+    )
+    dokumenty_sub.add_parser(
+        "powiazane",
+        help="dokumenty już powiązane z encjami, z ich numerami (do `odwiaz`)",
+    )
 
     # --- harmonogram ---
     harmonogram_parser = subparsers.add_parser(
@@ -23709,6 +23908,32 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    bank_rozdziel_zakupu_parser = bank_sub.add_parser(
+        "rozdziel-zakupu",
+        help="rozdziel JEDEN wydatek z wyciągu na kilka faktur zakupu (kwoty w zł, suma równa wydatkowi)",
+    )
+    bank_rozdziel_zakupu_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id wydatku z wyciągu")
+    bank_rozdziel_zakupu_parser.add_argument(
+        "--przydzial",
+        action="append",
+        required=True,
+        metavar="FAKTURA:KWOTA",
+        help="faktura zakupu i kwota z niej, np. 12:1000,00; powtórz opcję dla każdej faktury",
+    )
+    bank_rozdziel_zakupu_parser.add_argument(
+        "--mpp",
+        default=None,
+        choices=("tak", "nie"),
+        help=(
+            "czy zapłacono w mechanizmie podzielonej płatności: jedna odpowiedź na cały przelew, stosowana tylko do "
+            "faktur, które jej wymagają (P_18A = 1 powyżej progu albo P_18A nieodczytany); bez wartości domyślnej"
+        ),
+    )
+    bank_cofnij_rozdzial_parser = bank_sub.add_parser(
+        "cofnij-rozdzial-zakupu",
+        help="cofnij rozdział wydatku na faktury zakupu i oddaj pozycję do przejrzenia",
+    )
+    bank_cofnij_rozdzial_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id wydatku z wyciągu")
     bank_sub.add_parser(
         "dopasuj",
         help="zaproponuj dopasowanie płatności do faktur; niepewne zostają do ręcznego przejrzenia",
@@ -23820,6 +24045,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     bank_mpp_grupa.add_argument(
         "--nie", dest="mpp", action="store_const", const=False, help="zapłacono zwykłym przelewem"
     )
+    bank_mpp_parser.add_argument(
+        "--faktura-zakup",
+        dest="faktura_zakup",
+        type=int,
+        default=None,
+        metavar="ID",
+        help="faktura zakupu z wydatku rozdzielonego (`bank rozdziel-zakupu`): znacznik dotyczy jej przydziału",
+    )
 
     bank_sub.add_parser(
         "bez-znacznika-mpp",
@@ -23877,6 +24110,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="KWOTA",
         help="przy rachunku w złotych: ile w walucie faktury pokrywa przelew (bez wartości domyślnej)",
     )
+
+    bank_cofnij_brak_parser = bank_sub.add_parser(
+        "cofnij-brak",
+        help="cofnij rozstrzygnięcie „brak dopasowania”: pozycja wyciągu wraca do przejrzenia",
+    )
+    bank_cofnij_brak_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu")
 
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
@@ -26056,10 +26295,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_pit8ar_zbuduj.add_argument("--rok", type=int, required=True)
     place_pit8ar_zbuduj.add_argument("--plik", required=True, help="plik wynikowy XML")
+    place_pit8ar_zbuduj.add_argument("--terminowo", default=None, metavar="MM:tak,MM:nie", help="czy pobrany PIT-8AR za miesiąc wpłacono w terminie; wymagane za miesiące bez zapisanej wpłaty zaliczki PIT-8AR (art. 28 § 1 OP)")
     place_pit8ar_zapisz = place_pit8ar_sub.add_parser(
         "zapisz", help="zapisuje XML PIT-8AR za rok w katalogu programu i wypisuje wydruk kontrolny"
     )
     place_pit8ar_zapisz.add_argument("--rok", type=int, required=True)
+    place_pit8ar_zapisz.add_argument("--terminowo", default=None, metavar="MM:tak,MM:nie", help="czy pobrany PIT-8AR za miesiąc wpłacono w terminie; wymagane za miesiące bez zapisanej wpłaty zaliczki PIT-8AR (art. 28 § 1 OP)")
     place_pit8ar_pokaz = place_pit8ar_sub.add_parser(
         "pokaz", help="pokazuje wpisane przychody PIT-8AR za rok (wiersz, miesiąc, kwota)"
     )
@@ -27353,6 +27594,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_dekret_lista(args)
             if args.ksiegi_dekret_polecenie == "storno":
                 return _polecenie_ksiegi_dekret_storno(args)
+            if args.ksiegi_dekret_polecenie == "wycofaj-vat":
+                return _polecenie_ksiegi_dekret_wycofaj_vat(args)
             if args.ksiegi_dekret_polecenie == "uzupelnij-dowod":
                 return _polecenie_ksiegi_dekret_uzupelnij_dowod(args)
             if args.ksiegi_dekret_polecenie == "sprzedaz":
@@ -27697,6 +27940,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_dokumenty_ustaw_date(args)
         if getattr(args, "dokumenty_polecenie", None) == "powiaz":
             return _polecenie_dokumenty_powiaz(args)
+        if getattr(args, "dokumenty_polecenie", None) == "odwiaz":
+            return _polecenie_dokumenty_odwiaz(args)
+        if getattr(args, "dokumenty_polecenie", None) == "encje":
+            return _polecenie_dokumenty_encje(args)
+        if getattr(args, "dokumenty_polecenie", None) == "powiazane":
+            return _polecenie_dokumenty_powiazane(args)
 
     if args.polecenie == "harmonogram":
         if getattr(args, "harmonogram_polecenie", None) == "pokaz":
@@ -27983,8 +28232,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_import(args)
         if args.bank_polecenie == "dopasuj":
             return _polecenie_bank_dopasuj(args)
+        if args.bank_polecenie == "rozdziel-zakupu":
+            return _polecenie_bank_rozdziel_zakupu(args)
+        if args.bank_polecenie == "cofnij-rozdzial-zakupu":
+            return _polecenie_bank_cofnij_rozdzial_zakupu(args)
         if args.bank_polecenie == "rozstrzygnij":
             return _polecenie_bank_rozstrzygnij(args)
+        if args.bank_polecenie == "cofnij-brak":
+            return _polecenie_bank_cofnij_brak(args)
         if args.bank_polecenie == "rozdziel":
             return _polecenie_bank_rozdziel(args)
         if args.bank_polecenie == "cofnij-przypisanie":

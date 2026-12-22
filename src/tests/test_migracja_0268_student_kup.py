@@ -14,6 +14,7 @@ import sqlite3
 import pytest
 
 from eliczydlo.core import db
+from tests.conftest import oznacz_podmiot
 
 
 def _katalog_do_0267(tmp_path):
@@ -46,7 +47,11 @@ def _umowa(conn, osoba: int, **kolumny) -> int:
 
 
 def _dane_przed_0268(conn):
-    """Po jednym wierszu każdego rodzaju, student w środku i zakres składek jako wiersze dzieci."""
+    """Po jednym wierszu każdego rodzaju, student w środku i zakres składek jako wiersze dzieci.
+
+    Podmiot zapisany przed wierszami: wyzwalacz `trg_umowa_placowa_entity_id` nadaje każdej umowie niepusty
+    `entity_id`, więc gubienie tej kolumny przy przebudowie daje czerwony test."""
+    oznacz_podmiot(conn)
     pracownik = _osoba(conn, "Anna", "85122000011")
     student = _osoba(conn, "Ewa", "05261500014")
     zleceniobiorca = _osoba(conn, "Jan", "90010100015")
@@ -56,7 +61,7 @@ def _dane_przed_0268(conn):
     id_pracownika = _umowa(
         conn, pracownik, rodzaj="umowa_o_prace", obowiazuje_od="2026-01-01", wynagradzany=1,
         kod_tytulu="011000", kup="podstawowe", pit2=1, ppk="nie_uczestniczy", wymiar_etatu="1/2",
-        pit2_platnikow=2, wniosek_31c=1,
+        pit2_platnikow=2, wniosek_31c=1, ppk_rezygnacja="2026-01-15",
     )
     id_studenta = _umowa(
         conn, student, rodzaj="umowa_zlecenia", obowiazuje_od="2026-01-01", obowiazuje_do="2026-06-30",
@@ -116,6 +121,11 @@ def test_przebudowa_zachowuje_wszystkie_wiersze_i_kolumny(baza, tmp_path):
         "SELECT umowa_placowa_id, skladka FROM zakres_skladek_umowy ORDER BY 1, 2"
     ).fetchall()
     assert len(przed) == 5
+    # Kolumny, których INSERT ... SELECT mógłby zgubić, muszą mieć w danych wartości inne niż domyślne.
+    i_ppk_rezygnacja = kolumny.index("ppk_rezygnacja")
+    i_entity_id = kolumny.index("entity_id")
+    assert [w[i_ppk_rezygnacja] for w in przed].count("2026-01-15") == 1
+    assert all(w[i_entity_id] != "" for w in przed)
 
     assert db.migruj(baza, katalog=_katalog_przed(tmp_path, "0269")) == ["0268_student_bez_tytulu_kup_pomniejszenie"]
 

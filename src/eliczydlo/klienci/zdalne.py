@@ -185,6 +185,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_decyzje_propozycji_bankowe",
         "pobierz_do_zaplaty",
         "pobierz_dokumenty_lezace",
+        "pobierz_dokumenty_powiazane",
         "pobierz_dziennik",
         "wspolnicy_spolki",
         "zaliczki_wspolnikow",
@@ -248,6 +249,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_strone_historii",
         "pobierz_szkic_do_wznowienia",
         "pobierz_wiersze_kontrahentow",
+        "pobierz_encje_dla_dokumentu",
+        "pobierz_encje_do_powiazania",
         "pobierz_wiersze_ksiegi",
         "pobierz_zrodla_wyliczen",
         "pobierz_wiersze_rachunkow",
@@ -344,6 +347,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaksieguj_dekret",
     "zaksieguj_wykonanie_zaliczki",
     "stornuj_dekret",
+    "wycofaj_wiersz_vat_zakupu",
     "uzupelnij_dowod_dekretu",
     "wprowadz_bilans_otwarcia",
     "otworz_rozrachunek",
@@ -357,6 +361,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_znacznik_jpk_kr",
     "zamknij_konto",
     "cofnij_decyzje_propozycji_bankowa",
+    "rozdziel_zaplate_zakupu",
+    "cofnij_rozdzial_zakupu",
+    "cofnij_brak_dopasowania",
     "cofnij_pominiecie_faktury_zakupu",
     "cofnij_zwiazek_zakupu",
     "dezaktywuj_rachunek",
@@ -482,6 +489,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "potwierdz_monitoring",
     "potwierdz_pkd",
     "powiaz_dokument_z_encja",
+    "odwiaz_dokument_z_encja",
     "porzuc_plan",
     "przygotuj_plany_cykliczne",
     "zapisz_strate_cit8",
@@ -912,6 +920,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.
         "stornuj_dekret",
+        # Wycofanie wiersza VAT zakupu zdejmuje go z rejestru, z którego liczy się JPK, więc potwierdza się je przed zapisem.
+        "wycofaj_wiersz_vat_zakupu",
         # Uzupełnienie dowodu zatwierdzonego zapisu zmienia to, co JPK_KR_PD i księgi wykazują za rok, a ślad
         # zostaje w dzienniku bez możliwości cofnięcia, więc potwierdza się je przed zapisem.
         "uzupelnij_dowod_dekretu",

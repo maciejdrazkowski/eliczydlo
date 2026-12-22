@@ -77,18 +77,23 @@ daje im osobne, działające panele zamiast tylko je nazwać:
 
 Czwarta sekcja, poza okresem: rejestr umów i polis. Nie zależy od "Pokaż", bo umowa obowiązuje
 ponad miesiącami. Okno dodaje i zamyka umowę tymi samymi adapterami co `umowy dodaj` i `umowy zamknij`;
-zamknięcie idzie po numerze z listy, a skan jest opcjonalny."""
+zamknięcie idzie po numerze z listy, a skan jest opcjonalny.
+
+Piąta sekcja, też poza okresem: dokumenty już powiązane z encją („Powiązane”). Błędne wskazanie
+cofa się tu przyciskiem „Odwiąż…” po potwierdzeniu z numerem dokumentu i nazwą encji. To ta sama
+    usługa co CLI `dokumenty odwiaz` i strona; odmowa usługi pokazuje komunikat i odblokowuje ekran."""
 
 from __future__ import annotations
 
 from datetime import date
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
-    QDateEdit,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -99,20 +104,22 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.dokumenty.umowy import RODZAJE as RODZAJE_UMOW
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -123,7 +130,13 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
-from eliczydlo.uslugi.dokumenty import PorownanieDuplikatu
+from eliczydlo.uslugi.dokumenty import (
+    DokumentPowiazany,
+    EncjaDoPowiazania,
+    ListaEncjiDoPowiazania,
+    PorownanieDuplikatu,
+    sprawdz_okres_miesiaca,
+)
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 
 _POL_STAN = "dokumenty_stan"
@@ -131,6 +144,7 @@ _POL_LEZACE = "dokumenty_lezace"
 _POL_DUPLIKATY = "dokumenty_duplikaty"
 _POL_USTAW_DATE = "dokumenty_ustaw_date"
 _POL_POWIAZ = "dokumenty_powiaz"
+_POL_ENCJE = "dokumenty_encje_do_powiazania"
 _POL_POROWNAJ = "dokumenty_porownaj"
 _POL_OZNACZ_DUP = "dokumenty_oznacz_duplikat"
 _POL_OZNACZ_NIE_DUP = "dokumenty_oznacz_nie_duplikat"
@@ -138,11 +152,14 @@ _POL_TEKA = "dokumenty_teka"
 _POL_UMOWY = "dokumenty_umowy"
 _POL_UMOWA_DODAJ = "dokumenty_umowa_dodaj"
 _POL_UMOWA_ZAMKNIJ = "dokumenty_umowa_zamknij"
+_POL_POWIAZANE = "dokumenty_powiazane"
+_POL_ODWIAZ = "dokumenty_odwiaz"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
 _KOLUMNY_LEZACE = ("Stan", "Rodzaj", "Numer", "Kontrahent NIP", "Data dokumentu")
 _KOLUMNY_DUPLIKATY = ("Dokument A", "Dokument B", "Kontrahent / numer", "Powód")
 _KOLUMNY_UMOW = ("Id", "Rodzaj", "Nazwa", "Kontrahent", "Numer", "Wygasa", "Stan")
+_KOLUMNY_POWIAZANE = ("Id dokumentu", "Rodzaj", "Numer", "Data dokumentu", "Encja")
 _WYBORY_RODZAJU_UMOWY: tuple[tuple[str, str], ...] = tuple((rodzaj, rodzaj) for rodzaj in RODZAJE_UMOW)
 _WYBORY_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "tak"), ("nie", "nie"))
 _POLA_UMOWY = (
@@ -173,6 +190,13 @@ _TYPY_ENCJI: tuple[tuple[str, str], ...] = (
     ("wyciag_bankowy", "Wyciąg bankowy"),
     ("srodek_trwaly", "Środek trwały"),
 )
+#: Etykiety wszystkich czterech typów encji oraz dwóch, które wiąże tylko wpis: lista „Powiązane” pokazuje wszystkie.
+_ETYKIETY_ENCJI: dict[str, str] = {**dict(_TYPY_ENCJI), "wplata": "Wpłata", "umowa": "Umowa"}
+
+
+def _opis_encji(dokument: DokumentPowiazany) -> str:
+    opis = f"{_ETYKIETY_ENCJI.get(dokument.encja_typ, dokument.encja_typ)} nr {dokument.encja_id}"
+    return f"{opis} ({dokument.encja_nazwa})" if dokument.encja_nazwa else opis
 
 
 def _opis_dokumentu(dokument: Dokument) -> str:
@@ -192,22 +216,19 @@ def _stan_dokumentu_lezacego(dokument: Dokument) -> str:
 
 
 class _UstawDateDialog(QDialog):
-    """Data domyślna: obecna data dokumentu, gdy jest — inaczej dzisiaj.
-    `ustaw_date` samo odmawia dla dokumentu już zaksięgowanego i dla daty
-    (starej lub nowej) w miesiącu zamkniętym; ten dialog nie powtarza
-    tych warunków, tylko zbiera wartość i oddaje błąd domenowy w razie
-    odmowy — ten sam wzorzec co formularze remanentu."""
+    """Data dokumentu wybiera człowiek (reguła 5): pole startuje puste i nie podstawia dzisiejszej daty.
+    Dokument, który już ma datę, dostaje ją jako wartość początkową. `ustaw_date` samo odmawia dla
+    dokumentu już zaksięgowanego i dla daty (starej lub nowej) w miesiącu zamkniętym; ten dialog nie
+    powtarza tych warunków, tylko zbiera wartość i oddaje błąd domenowy w razie odmowy."""
 
     def __init__(self, dokument: Dokument, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Ustaw datę — {_opis_dokumentu(dokument)}")
-        poczatkowa = (
-            QDate.fromString(dokument.data_dokumentu, "yyyy-MM-dd")
-            if dokument.data_dokumentu
-            else QDate(date.today().year, date.today().month, date.today().day)
-        )
-        self._data = QDateEdit(poczatkowa if poczatkowa.isValid() else QDate.currentDate())
-        self._data.setCalendarPopup(True)
+        self._data = PoleDatyBezWartosciPoczatkowej()
+        if dokument.data_dokumentu:
+            poczatkowa = QDate.fromString(dokument.data_dokumentu, "yyyy-MM-dd")
+            if poczatkowa.isValid():
+                self._data.setDate(poczatkowa)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Data dokumentu:", self._data)
@@ -215,59 +236,157 @@ class _UstawDateDialog(QDialog):
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        przyciski.accepted.connect(self.accept)
+        przyciski.accepted.connect(self._zatwierdz)
         przyciski.rejected.connect(self.reject)
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_formularza)
         uklad.addWidget(przyciski)
 
-    def data_dokumentu(self) -> str:
-        return self._data.date().toString("yyyy-MM-dd")
+    def _zatwierdz(self) -> None:
+        if self._data.wartosc() is None:
+            QMessageBox.warning(
+                self, "Brak daty", "Wybierz datę dokumentu. Program nie podstawia dzisiejszej daty."
+            )
+            return
+        self.accept()
+
+    def data_dokumentu(self) -> str | None:
+        wartosc = self._data.wartosc()
+        return None if wartosc is None else wartosc.isoformat()
 
 
 class _PowiazDialog(QDialog):
-    """Okno akcji „Powiąż…" — dokument MA już datę,
-    ale nie jest zaksięgowany (`dokument_niepowiazany`). Cztery wartości
-    `encja_typ` w rozwijanej liście, w tej samej kolejności co CHECK
-    migracji 0026, plus id encji we WŁASNEJ tabeli — nie ma tu
-    walidacji istnienia tej encji (`uslugi.dokumenty.powiaz_z_encja` nie
-    sprawdza tego dziś ani po stronie usług, klucz obcy w schemacie też
-    go nie pilnuje — literówka w id kończy się cichym powiązaniem z
-    niewłaściwym wierszem, nie błędem; to jest luka odnotowana, nie
-    ukryta, nie naprawiana tutaj drugą walidacją w GUI, bo powtórzyłaby
-    regułę, której warstwa usług dziś nie ma)."""
+    """Okno akcji „Powiąż…" — dokument MA już datę, ale nie jest zaksięgowany
+    (`dokument_niepowiazany`).
 
-    def __init__(self, dokument: Dokument, parent=None) -> None:
+    Najpierw rodzaj encji (bez wartości z góry), potem jedna encja z listy: numer, kontrahent,
+    data i kwota z jej własnej tabeli. Id nie wpisuje się z ręki, więc literówka nie wiąże cicho
+    innego wiersza. Nic nie jest zaznaczone na start, a „Powiąż…” działa dopiero po zaznaczeniu.
+    Przed zapisem pytanie, bo tego powiązania w oknie nie cofa się. Listę ładuje okno przez
+    `zadaj_liste(encja_typ, rodzaj_dokumentu)`, a wynik wraca przez `ustaw_encje`."""
+
+    def __init__(
+        self, dokument: Dokument, zadaj_liste: Callable[[str, str], None], parent=None
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Powiąż — {_opis_dokumentu(dokument)}")
+        self._dokument = dokument
+        self._zadaj_liste = zadaj_liste
+        self._encje: tuple[EncjaDoPowiazania, ...] = ()
 
         self._typ = QComboBox()
+        self._typ.addItem("— wybierz rodzaj encji —", userData="")
         for wartosc, etykieta in _TYPY_ENCJI:
             self._typ.addItem(etykieta, userData=wartosc)
+        self._typ.currentIndexChanged.connect(self._zmieniono_typ)
 
-        self._id = QSpinBox()
-        self._id.setRange(1, 2_000_000_000)
+        self._stan = QLabel("Wybierz rodzaj encji, żeby zobaczyć listę.")
+        self._stan.setWordWrap(True)
 
-        uklad_formularza = QFormLayout()
-        uklad_formularza.addRow("Rodzaj encji:", self._typ)
-        uklad_formularza.addRow("Id encji:", self._id)
+        self._tabela = QTableWidget(0, 5)
+        self._tabela.setHorizontalHeaderLabels(["Id", "Numer", "Kontrahent", "Data", "Kwota (zł)"])
+        self._tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._tabela.itemSelectionChanged.connect(self._zmieniono_wybor)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        przyciski.accepted.connect(self.accept)
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Powiąż…")
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        przyciski.accepted.connect(self._potwierdz)
         przyciski.rejected.connect(self.reject)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Rodzaj encji:", self._typ)
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_formularza)
+        uklad.addWidget(self._stan)
+        uklad.addWidget(self._tabela)
         uklad.addWidget(przyciski)
 
     def encja_typ(self) -> str:
         return str(self._typ.currentData())
 
     def encja_id(self) -> int:
-        return self._id.value()
+        wybrana = self._wybrana()
+        assert wybrana is not None, "encja_id przy braku zaznaczenia: okno nie powinno się zamknąć z Powiąż…"
+        return wybrana.encja_id
+
+    def ustaw_encje(self, lista: ListaEncjiDoPowiazania) -> None:
+        """Wypełnia tabelę wynikiem odczytu. Zaznaczenia nie ustawia: wybór zawsze robi człowiek.
+
+        Wynik dla innego rodzaju encji albo innego rodzaju dokumentu (odpowiedź na zapytanie wysłane przed
+        zmianą wyboru) jest odrzucany, żeby lista nie pokazała encji starego rodzaju pod nowym wyborem."""
+        if lista.encja_typ != self.encja_typ() or lista.rodzaj_dokumentu != self._dokument.rodzaj:
+            return
+        self._encje = lista.pozycje
+        self._tabela.setRowCount(len(self._encje))
+        for wiersz, encja in enumerate(self._encje):
+            kwota = "" if encja.kwota is None else formatuj_kwote(encja.kwota)
+            for kolumna, tekst in enumerate((str(encja.encja_id), encja.numer, encja.kontrahent, encja.data, kwota)):
+                self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        self._tabela.clearSelection()
+        self._ok.setEnabled(False)
+        if not self._encje:
+            self._stan.setText(
+                "Brak encji tego rodzaju do wyboru. Rodzaj musi pasować do dokumentu, a encja musi istnieć."
+            )
+        elif lista.ucieta:
+            self._stan.setText(
+                f"Pokazano {len(self._encje)} z {lista.razem} encji tego rodzaju: lista jest ucięta. "
+                "Najnowsze pozycje są na górze."
+            )
+        else:
+            self._stan.setText(f"Wybierz encję z listy ({len(self._encje)}).")
+
+    def pokaz_blad_listy(self) -> None:
+        self._encje = ()
+        self._tabela.setRowCount(0)
+        self._ok.setEnabled(False)
+        self._stan.setText("Nie udało się wczytać listy encji. Zmień rodzaj, żeby spróbować ponownie.")
+
+    def _zmieniono_typ(self) -> None:
+        self._encje = ()
+        self._tabela.setRowCount(0)
+        self._ok.setEnabled(False)
+        typ = self.encja_typ()
+        if not typ:
+            self._stan.setText("Wybierz rodzaj encji, żeby zobaczyć listę.")
+            return
+        self._stan.setText("Ładowanie listy…")
+        self._zadaj_liste(typ, self._dokument.rodzaj)
+
+    def _zmieniono_wybor(self) -> None:
+        self._ok.setEnabled(self._wybrana() is not None)
+
+    def _wybrana(self) -> EncjaDoPowiazania | None:
+        wiersze = self._tabela.selectionModel().selectedRows()
+        if not wiersze or wiersze[0].row() >= len(self._encje):
+            return None
+        return self._encje[wiersze[0].row()]
+
+    def _potwierdz(self) -> None:
+        wybrana = self._wybrana()
+        if wybrana is None:
+            return
+        pytanie = QMessageBox(
+            QMessageBox.Icon.Question,
+            "Powiązać dokument?",
+            f"{_opis_dokumentu(self._dokument)} zostanie powiązany z encją "
+            f"{self.encja_typ()} #{wybrana.encja_id} ({wybrana.numer}, {wybrana.kontrahent}, "
+            f"{wybrana.data}). W tym oknie nie ma cofnięcia tego powiązania.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            self,
+        )
+        pytanie.setDefaultButton(QMessageBox.StandardButton.No)
+        if pytanie.exec() != QMessageBox.StandardButton.Yes:
+            return
+        self.accept()
 
 
 class _PotwierdzDuplikatDialog(QDialog):
@@ -275,11 +394,10 @@ class _PotwierdzDuplikatDialog(QDialog):
 : ostrzeżenie widoczne cały czas w treści okna — nie drugie,
     zagnieżdżone „czy na pewno" — przycisk nazwany czynnością, domyślny
     fokus na Anuluj. `uslugi.dokumenty.oznacz_duplikat` NIE kasuje ani
-    nie zmienia żadnego z dwóch wierszy `dokument`, ale rozstrzygnięcie
-    relacji jest TRWAŁE (ten sam przymiotnik, którym własny docstring
-    `oznacz_nie_duplikat` nazywa swoją stronę tej samej decyzji) i
-    wyklucza dokument z księgowania na stałe — program nie ma ekranu
-    cofającego to rozstrzygnięcie."""
+    nie zmienia żadnego z dwóch wierszy `dokument`. Werdykt zdejmuje z
+    bramki kroku 1 kopię, której para jest zaksięgowana, ale NIE wyklucza
+    jej z księgowania, a okno nie ma ekranu, który by go cofał (cofa go
+    dopiero `dokumenty nie-duplikat` z CLI, bo zapis nadpisuje werdykt)."""
 
     def __init__(
         self, dokument_a: Dokument, dokument_b: Dokument, parent: QWidget | None = None
@@ -288,10 +406,12 @@ class _PotwierdzDuplikatDialog(QDialog):
         self.setWindowTitle("Oznacz jako duplikat")
 
         ostrzezenie = QLabel(
-            "<b>Oznaczenie jako duplikat jest TRWAŁE.</b><br>"
-            f"{_opis_dokumentu(dokument_a)} i {_opis_dokumentu(dokument_b)} zostaną "
-            "zapisane jako to samo zdarzenie gospodarcze policzone dwa razy. "
-            "Program nie ma dziś funkcji cofającej to rozstrzygnięcie."
+            "<b>Oznaczenie jako duplikat zostaje zapisane w dzienniku.</b><br>"
+            f"{_opis_dokumentu(dokument_a)} i {_opis_dokumentu(dokument_b)} to to samo zdarzenie "
+            "gospodarcze policzone dwa razy. Dokumenty się nie zmieniają. Jeżeli jeden z nich jest już "
+            "w księdze, drugi, leżący bez księgowania, przestaje blokować zamknięcie miesiąca, ale program "
+            "nie blokuje jego zaksięgowania: nie księguj go drugi raz. Okno nie cofa tego rozstrzygnięcia; "
+            "zmienić je może tylko polecenie `dokumenty nie-duplikat`."
         )
         ostrzezenie.setWordWrap(True)
 
@@ -307,6 +427,55 @@ class _PotwierdzDuplikatDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(ostrzezenie)
+        uklad.addWidget(przyciski)
+
+
+#: Etykiety pól porównania duplikatu. Klucze to nazwy z `uslugi.dokumenty._POLA_POROWNANIA_DUPLIKATU`.
+_ETYKIETY_POL_DUPLIKATU: dict[str, str] = {
+    "rodzaj": "Rodzaj",
+    "numer_dokumentu": "Numer dokumentu",
+    "nr_ksef": "Numer KSeF",
+    "kontrahent_nip": "NIP kontrahenta",
+    "data_dokumentu": "Data dokumentu",
+    "kwota_brutto": "Kwota brutto (zł)",
+    "zrodlo": "Źródło",
+}
+
+
+def _tekst_pola(wartosc: str | None) -> str:
+    return "—" if wartosc is None or wartosc == "" else wartosc
+
+
+class _PorownanieDialog(QDialog):
+    """Wartości każdego pola obu dokumentów obok siebie. Najpierw pola różne, potem zgodne: właściciel
+    rozstrzyga po tym, czym dokumenty się różnią, a nie po samych identyfikatorach."""
+
+    def __init__(self, porownanie: PorownanieDuplikatu, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Porównanie dokumentów")
+        pola = (*porownanie.roznice, *porownanie.zgodne_pola)
+
+        self._tabela = QTableWidget(len(pola), 4)
+        self._tabela.setHorizontalHeaderLabels(
+            ["Pole", _opis_dokumentu(porownanie.dokument_a), _opis_dokumentu(porownanie.dokument_b), "Zgodne"]
+        )
+        zastosuj_wyglad_tabeli(self._tabela)
+        self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        for wiersz, pole in enumerate(pola):
+            wartosci = (
+                _ETYKIETY_POL_DUPLIKATU[pole],
+                _tekst_pola(getattr(porownanie.dokument_a, pole)),
+                _tekst_pola(getattr(porownanie.dokument_b, pole)),
+                "tak" if pole in porownanie.zgodne_pola else "nie",
+            )
+            for kolumna, tekst in enumerate(wartosci):
+                self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self._tabela)
         uklad.addWidget(przyciski)
 
 
@@ -339,6 +508,9 @@ class _DodajUmoweDialog(FormularzZapisu):
 
 
 class EkranDokumenty(QWidget):
+    #: Okno akcji "Powiąż", otwarte w czasie `exec()`; wynik listy encji wraca do niego przez `_wynik_gotowy`.
+    _dialog_powiazania: _PowiazDialog | None = None
+
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
         self._cfg = cfg
@@ -349,6 +521,7 @@ class EkranDokumenty(QWidget):
         self._stan: StanRozliczenia | None = None
         self._lezace: list[Dokument] = []
         self._duplikaty: list[tuple[Dokument, Dokument]] = []
+        self._powiazane: tuple[DokumentPowiazany, ...] = ()
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
         # gołego `QLabel` + `<h2>` — stopień/grubość/kolor mają brać się
@@ -464,6 +637,27 @@ class EkranDokumenty(QWidget):
         pasek_duplikaty.addStretch()
         karta_duplikaty.uklad.addLayout(pasek_duplikaty)
 
+        # --- dokumenty już powiązane z encją: tu zdejmuje się błędne powiązanie (poza okresem, jak rejestr umów) ---
+        self._tabela_powiazane = QTableWidget(0, len(_KOLUMNY_POWIAZANE))
+        self._tabela_powiazane.setHorizontalHeaderLabels(_KOLUMNY_POWIAZANE)
+        zastosuj_wyglad_tabeli(self._tabela_powiazane)
+        self._tabela_powiazane.selectionModel().selectionChanged.connect(
+            self._selekcja_powiazane_zmieniona
+        )
+        self._przycisk_odwiaz = QPushButton("Odwiąż…")
+        self._przycisk_odwiaz.setEnabled(False)
+        self._przycisk_odwiaz.clicked.connect(self._odwiaz)
+        self._etykieta_powiazane = QLabel()
+        self._etykieta_powiazane.setWordWrap(True)
+
+        karta_powiazane = Karta("Dokumenty powiązane z encjami (błędne wskazanie cofa się tutaj)")
+        karta_powiazane.dodaj(self._tabela_powiazane)
+        karta_powiazane.dodaj(self._etykieta_powiazane)
+        pasek_powiazane = QHBoxLayout()
+        pasek_powiazane.addWidget(self._przycisk_odwiaz)
+        pasek_powiazane.addStretch()
+        karta_powiazane.uklad.addLayout(pasek_powiazane)
+
         # --- rejestr umów i polis: poza okresem, czytany przy pierwszym pokazaniu ekranu ---
         self._umowy: tuple = ()
         self._umowy_wczytane = False
@@ -518,6 +712,7 @@ class EkranDokumenty(QWidget):
         uklad.addWidget(karta_bramka)
         uklad.addWidget(karta_lezace)
         uklad.addWidget(karta_duplikaty)
+        uklad.addWidget(karta_powiazane)
         uklad.addWidget(karta_umowy)
 
         # Rodzic jest `self` (żyje tak długo, jak ekran) — patrz pułapka
@@ -532,6 +727,7 @@ class EkranDokumenty(QWidget):
             _POL_DUPLIKATY,
             _POL_USTAW_DATE,
             _POL_POWIAZ,
+            _POL_ENCJE,
             _POL_POROWNAJ,
             _POL_OZNACZ_DUP,
             _POL_OZNACZ_NIE_DUP,
@@ -539,10 +735,12 @@ class EkranDokumenty(QWidget):
             _POL_UMOWY,
             _POL_UMOWA_DODAJ,
             _POL_UMOWA_ZAMKNIJ,
+            _POL_POWIAZANE,
+            _POL_ODWIAZ,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
-        self._karty_wynikow = (karta_bramka, karta_lezace, karta_duplikaty)
+        self._karty_wynikow = (karta_bramka, karta_lezace, karta_duplikaty, karta_powiazane)
         self._pokazano_wyniki(False)
 
     def _pokazano_wyniki(self, pokazano: bool) -> None:
@@ -563,6 +761,12 @@ class EkranDokumenty(QWidget):
         okres = self._okres()
         if okres is None:
             return
+        try:
+            sprawdz_okres_miesiaca(okres)
+        except NieprawidloweDaneError as blad:
+            # Zły zapis nie zakłada zasłony ani pustych wyników, które wyglądałyby jak brak nieprawidłowości.
+            pokaz_blad_domenowy(self, blad)
+            return
         self._pokazano_wyniki(True)
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -577,14 +781,18 @@ class EkranDokumenty(QWidget):
             polecenia.pobierz_nierozstrzygniete_duplikaty_okresu,
             okres,
         )
+        self._kontekst.wyslij(self._watek, _POL_POWIAZANE, polecenia.pobierz_dokumenty_powiazane)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._stan = None
         self._lezace = []
         self._duplikaty = []
+        self._powiazane = ()
         self._tabela_problemow.setRowCount(0)
         self._tabela_lezace.setRowCount(0)
         self._tabela_duplikaty.setRowCount(0)
+        self._tabela_powiazane.setRowCount(0)
+        self._etykieta_powiazane.setText("")
         self._tabela_umow.setRowCount(0)
         self._umowy = ()
         self._umowy_wczytane = False
@@ -618,12 +826,22 @@ class EkranDokumenty(QWidget):
         elif id_polecenia == _POL_DUPLIKATY:
             self._ustaw_zajety(False)
             self._pokaz_duplikaty(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ENCJE:
+            if self._dialog_powiazania is not None:
+                self._dialog_powiazania.ustaw_encje(wynik)  # type: ignore[arg-type]
         elif id_polecenia in (_POL_USTAW_DATE, _POL_POWIAZ):
             self._ustaw_zajety(False)
             self._pokaz()
         elif id_polecenia == _POL_POROWNAJ:
             self._ustaw_zajety(False)
             self._pokaz_porownanie(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_POWIAZANE:
+            self._ustaw_zajety(False)
+            self._pokaz_powiazane(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ODWIAZ:
+            # Po odwiązaniu lista i stan okresu czytają się od nowa: dokument wraca do leżących.
+            self._ustaw_zajety(False)
+            self._pokaz()
         elif id_polecenia in (_POL_OZNACZ_DUP, _POL_OZNACZ_NIE_DUP):
             self._ustaw_zajety(False)
             self._pokaz()
@@ -740,14 +958,27 @@ class EkranDokumenty(QWidget):
         self._selekcja_duplikaty_zmieniona()
 
     def _pokaz_porownanie(self, porownanie: PorownanieDuplikatu) -> None:
-        tresc = [
-            f"Dokument A: {_opis_dokumentu(porownanie.dokument_a)}",
-            f"Dokument B: {_opis_dokumentu(porownanie.dokument_b)}",
-            "",
-            "Zgodne pola: " + (", ".join(porownanie.zgodne_pola) or "brak"),
-            "Różne pola: " + (", ".join(porownanie.roznice) or "brak"),
-        ]
-        QMessageBox.information(self, "Porównanie dokumentów", "\n".join(tresc))
+        _PorownanieDialog(porownanie, parent=self).exec()
+
+    def _pokaz_powiazane(self, powiazane: tuple[DokumentPowiazany, ...]) -> None:
+        self._powiazane = powiazane
+        self._tabela_powiazane.setRowCount(len(powiazane))
+        for wiersz, dokument in enumerate(powiazane):
+            kolumny = (
+                str(dokument.dokument_id),
+                dokument.rodzaj,
+                dokument.numer,
+                dokument.data,
+                _opis_encji(dokument),
+            )
+            for kolumna, tekst in enumerate(kolumny):
+                self._tabela_powiazane.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        self._etykieta_powiazane.setText(
+            "Nie ma dokumentów powiązanych z encjami."
+            if not powiazane
+            else f"Powiązanych dokumentów: {len(powiazane)}. Odwiązany dokument wraca do leżących bez księgowania."
+        )
+        self._selekcja_powiazane_zmieniona()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
@@ -755,6 +986,12 @@ class EkranDokumenty(QWidget):
         # już opuścił) pokazywałby okno komunikatu opisujące podmiot,
         # który nie jest już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_ENCJE:
+            # Błąd listy żyje w oknie „Powiąż…”: nie zajmuje ekranu głównego i nie zostawia dialogu w „Ładowanie listy…”.
+            if self._dialog_powiazania is not None:
+                self._dialog_powiazania.pokaz_blad_listy()
+            pokaz_blad_domenowy(self, wyjatek)
             return
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
@@ -789,6 +1026,16 @@ class EkranDokumenty(QWidget):
         self._przycisk_ustaw_date.setEnabled(brak_daty)
         self._przycisk_powiaz.setEnabled(not brak_daty)
 
+    def _zaznaczony_powiazany(self) -> DokumentPowiazany | None:
+        indeksy = self._tabela_powiazane.selectionModel().selectedRows()
+        if not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        return self._powiazane[wiersz] if wiersz < len(self._powiazane) else None
+
+    def _selekcja_powiazane_zmieniona(self) -> None:
+        self._przycisk_odwiaz.setEnabled(self._zaznaczony_powiazany() is not None)
+
     def _selekcja_duplikaty_zmieniona(self) -> None:
         wybrana = self._zaznaczona_para_duplikatu() is not None
         self._przycisk_porownaj.setEnabled(wybrana)
@@ -811,9 +1058,11 @@ class EkranDokumenty(QWidget):
             self._przycisk_porownaj.setEnabled(False)
             self._przycisk_to_duplikat.setEnabled(False)
             self._przycisk_to_rozne.setEnabled(False)
+            self._przycisk_odwiaz.setEnabled(False)
         else:
             self._selekcja_lezace_zmieniona()
             self._selekcja_duplikaty_zmieniona()
+            self._selekcja_powiazane_zmieniona()
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)
@@ -831,22 +1080,40 @@ class EkranDokumenty(QWidget):
         dialog = _UstawDateDialog(dokument, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        data = dialog.data_dokumentu()
+        if data is None:
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_USTAW_DATE,
             polecenia.ustaw_date_dokumentu,
             dokument.id,
-            dialog.data_dokumentu(),
-            opis=f"Ustawienie daty dokumentu #{dokument.id} na {dialog.data_dokumentu()}.",
+            data,
+            opis=f"Ustawienie daty dokumentu #{dokument.id} na {data}.",
+        )
+
+    def _zadaj_encje_do_powiazania(self, encja_typ: str, rodzaj_dokumentu: str) -> None:
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ENCJE,
+            polecenia.pobierz_encje_do_powiazania,
+            rodzaj_dokumentu=rodzaj_dokumentu,
+            encja_typ=encja_typ,
+            opis=f"Lista encji typu {encja_typ} do powiązania.",
         )
 
     def _powiaz(self) -> None:
         dokument = self._zaznaczony_dokument_lezacy()
         if dokument is None:
             return
-        dialog = _PowiazDialog(dokument, parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        dialog = _PowiazDialog(dokument, zadaj_liste=self._zadaj_encje_do_powiazania, parent=self)
+        self._dialog_powiazania = dialog
+        try:
+            wybrano = dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            self._dialog_powiazania = None
+        if not wybrano:
             return
         encja_typ = dialog.encja_typ()
         encja_id = dialog.encja_id()
@@ -905,6 +1172,35 @@ class EkranDokumenty(QWidget):
             para[0].id,
             para[1].id,
             opis=f"Oznaczenie dokumentów #{para[0].id}/#{para[1].id} jako różnych.",
+        )
+
+    def _odwiaz(self) -> None:
+        dokument = self._zaznaczony_powiazany()
+        if dokument is None:
+            return
+        tresc = (
+            f"Dokument #{dokument.dokument_id}, numer {dokument.numer or 'bez numeru'}, zostanie odwiązany od "
+            f"encji {_opis_encji(dokument)}. Dokument wróci do leżących bez księgowania.\n\n"
+            "Program odmawia, gdy zapis w księgach stoi na tym dokumencie (jego czynny dekret, dokument źródłowy faktury "
+            "albo jedyny dokument encji) albo gdy dokument jest przypięty do wpłaty lub umowy. Skan dopięty do "
+            "zaksięgowanej faktury odpina się bez storna."
+        )
+        odpowiedz = QMessageBox.question(
+            self,
+            "Odwiązać dokument?",
+            tresc,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ODWIAZ,
+            polecenia.odwiaz_dokument_z_encja,
+            dokument.dokument_id,
+            opis=f"Odwiązanie dokumentu #{dokument.dokument_id} od {dokument.encja_typ} nr {dokument.encja_id}.",
         )
 
     def _teka(self) -> None:

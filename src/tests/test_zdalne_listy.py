@@ -85,6 +85,7 @@ ZAPISY_OKNA = frozenset(
         "pomin_fakture_zakupu",
         "potwierdz_monitoring",
         "powiaz_dokument_z_encja",
+        "odwiaz_dokument_z_encja",
         "przyjmij_srodek_trwaly",
         "odrzuc_numer_zajety",
         "rozstrzygnij_probe_ksef",

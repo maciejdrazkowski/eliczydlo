@@ -390,6 +390,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("httpx:ProxyError", "komunikat"),
     ("httpx:UnsupportedProtocol", "komunikat"),
     ("eliczydlo.bledy:BackupError", "atrybuty"),
+    ("eliczydlo.bledy:BankError", "atrybuty"),
     ("eliczydlo.bledy:BazaError", "atrybuty"),
     ("eliczydlo.bledy:BladFormularzaFakturyError", "atrybuty"),
     ("eliczydlo.bledy:DeklaracjeError", "atrybuty"),

@@ -3675,22 +3675,38 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     Dodatkowe zobowiązanie to 30 % podatku od pozycji z załącznika nr 15 (art. 108a ust. 7 ustawy o VAT,
     od płatności z 1.11.2019 r.). Program zna tylko podatek całej faktury, więc kwota jest najwyżej możliwa. Koszt wyłącza się według daty wystawienia faktury: dla faktur sprzed
     1.01.2027 r. dawny art. 22p ust. 1 pkt 3 PIT i art. 15d ust. 1 pkt 3 CIT. Program nie księguje
-    korekty kosztu sam, więc pozycja mówi, ile zmniejszyć i w którym miesiącu."""
+    korekty kosztu sam, więc pozycja mówi, ile zmniejszyć i w którym miesiącu.
+
+    Obejmuje zapłaty pojedyncze i przydziały rozdziału (`wyciag_pozycja_przypisanie_zakup`) z `zaplata_mpp = 0`.
+    Przydział liczy się z własną kwotą, nie z całego przelewu, a jego identyfikator to `pozycja-faktura`, żeby dwie
+    faktury z jednego przelewu miały różne pozycje."""
     pozycje: list[PozycjaSkrzynki] = []
     #: Suma płatności poza MPP już wziętych do kosztu, osobno dla każdej faktury.
     poza_mpp: dict[int, Decimal] = {}
     #: Faktury, dla których sankcja już wyszła: art. 108a ust. 7 liczy się raz od faktury, nie od płatności.
     sankcja_wydana: set[int] = set()
+    # Kwota przydziału w groszach zapisana jako tekst z kropką, bez zaokrągleń przez float.
     wiersze = conn.execute(
-        "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, "
-        "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, f.anulowano_data, p.rachunek_wlasny "
+        "SELECT CAST(p.id AS TEXT) AS klucz, p.id AS pozycja_id, p.data_waluty, p.kwota, f.numer_faktury, "
+        "f.data_wystawienia, f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, "
+        "f.anulowano_data, p.rachunek_wlasny "
         "FROM wyciag_pozycja AS p "
         "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
-        "WHERE p.zaplata_mpp = 0 ORDER BY p.id"
+        "WHERE p.zaplata_mpp = 0 "
+        "UNION ALL "
+        "SELECT p.id || '-' || a.faktura_zakupu_id, p.id, p.data_waluty, "
+        "(a.kwota_grosze / 100) || '.' || printf('%02d', a.kwota_grosze % 100), f.numer_faktury, "
+        "f.data_wystawienia, f.brutto, f.waluta, f.sciezka_xml, f.id, f.reprezentacja, f.anulowano_data, "
+        "p.rachunek_wlasny "
+        "FROM wyciag_pozycja_przypisanie_zakup AS a "
+        "JOIN wyciag_pozycja AS p ON p.id = a.pozycja_id "
+        "JOIN faktura_zakupu AS f ON f.id = a.faktura_zakupu_id "
+        "WHERE a.zaplata_mpp = 0 "
+        "ORDER BY pozycja_id, faktura_id"
     ).fetchall()
     for wiersz in wiersze:
         platnosc = date.fromisoformat(wiersz["data_waluty"])
-        numer = wiersz["numer_faktury"] or f"id {wiersz['id']}"
+        numer = wiersz["numer_faktury"] or f"id {wiersz['pozycja_id']}"
         try:
             podlega = obowiazek_mpp(conn, wiersz["faktura_id"], platnosc)
         except BankError as blad:
@@ -3699,7 +3715,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
             # Bez kursu program nie zna kwoty sankcji, więc pozycja mówi, co uzupełnić, zamiast milczeć.
             pozycje.append(
                 PozycjaSkrzynki(
-                    identyfikator=f"zaplata-poza-mpp-kurs:{wiersz['id']}",
+                    identyfikator=f"zaplata-poza-mpp-kurs:{wiersz['klucz']}",
                     kategoria="Do decyzji",
                     waga="Wysoki",
                     tytul=f"Zapłata poza MPP za fakturę {numer}: nie wiadomo, czy jest sankcja",
@@ -3738,7 +3754,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
             )
             pozycje.append(
                 PozycjaSkrzynki(
-                    identyfikator=f"zaplata-poza-mpp-sankcja:{wiersz['id']}",
+                    identyfikator=f"zaplata-poza-mpp-sankcja:{wiersz['klucz']}",
                     kategoria="Do decyzji",
                     waga="Wysoki",
                     tytul=f"Zapłata poza MPP za fakturę {numer}: ryzyko sankcji do {formatuj_kwote(sankcja)} zł",
@@ -3887,7 +3903,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
             )
             pozycje.append(
                 PozycjaSkrzynki(
-                    identyfikator=f"zaplata-poza-mpp-koszt:{wiersz['id']}",
+                    identyfikator=f"zaplata-poza-mpp-koszt:{wiersz['klucz']}",
                     kategoria="Do decyzji",
                     waga="Średni",
                     tytul=tytul_koszt,

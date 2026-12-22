@@ -316,7 +316,11 @@ def zatwierdz_dopasowanie(
     Mutuje `wyciag_pozycja` (FK + `pewnosc_dopasowania`), więc — jak
     każda mutacja tej tabeli w tym module — kończy się regeneracją
     `wyciagi-{rok}.csv` (kolumny `faktura_*_id`/`pewnosc_dopasowania`
-    są w eksporcie)."""
+    są w eksporcie).
+
+    Zwraca eksport oraz uwagi kontroli zakupu (art. 108g i 105a) dla faktury wskazanej przez człowieka.
+    Uwagi są puste, gdy wskazano fakturę sprzedaży albo nie ma czego pokazać. Okno, strona i CLI pokazują
+    je z tej usługi, bo kontrola nie może zależeć od klienta (reguła 4)."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
@@ -357,7 +361,9 @@ def _lata_roznicy_kursowej(conn: sqlite3.Connection, pozycja_id: int) -> list[in
 def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> list[Path]:
     """Cofa przypisanie pozycji wyciągu do faktury (`bank cofnij-przypisanie`, okno i strona): ta sama funkcja.
     Zmienia kolumny eksportowane do CSV (`faktura_*_id`, `pewnosc_dopasowania`), więc wyciągi się regenerują.
-    Storno różnicy kursowej zmienia KPiR, więc `kpir-RRRR.csv` roku płatności też."""
+    Storno różnicy kursowej idzie w miesiącu pierwotnego wpisu (art. 22 ust. 7c PIT), więc zmienia KPiR i
+    `kpir-RRRR.csv` roku płatności, a przy zamkniętym miesiącu cofnięcie odmawia.
+    Odmowy i zasady: `bank.dopasowanie.cofnij_przypisanie`."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
     from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
@@ -400,7 +406,13 @@ def ustaw_date_zlecenia(
 
 
 def ustaw_znacznik_mpp(
-    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp: bool, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    zaplata_mpp: bool,
+    kontekst: Kontekst,
+    faktura_id: int | None = None,
 ) -> WynikRozstrzygniecia:
     """Uzupełnia znacznik MPP przy zapłacie już dopasowanej do faktury zakupu. Dopasowanie automatyczne zostawia go
     pustym, gdy opis nie mówi o MPP, a rozstrzygnięcia nie da się powtórzyć. Ta sama funkcja w CLI (`bank mpp`),
@@ -409,7 +421,7 @@ def ustaw_znacznik_mpp(
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.ustaw_znacznik_mpp(conn, pozycja_id, zaplata_mpp=zaplata_mpp)
+        bank_dopasowanie.ustaw_znacznik_mpp(conn, pozycja_id, zaplata_mpp=zaplata_mpp, faktura_id=faktura_id)
         return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="", ostrzezenia=[])
 
 
@@ -462,6 +474,31 @@ def uzupelnij_roznice_kursowa(
         return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="", ostrzezenia=[])
 
 
+def rozdziel_zaplate_zakupu(
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    przydzialy: list[tuple[int, Decimal]],
+    kontekst: Kontekst,
+    zaplata_mpp: bool | None = None,
+) -> None:
+    """Rozdziela wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
+    Wiersz poleceń (`bank rozdziel-zakupu`), okno i strona wołają tę samą funkcję.
+    `zaplata_mpp` to odpowiedź na przelew dla faktur, które jej wymagają (patrz `bank.dopasowanie`)."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.rozdziel_zaplate_zakupu(conn, pozycja_id, przydzialy=przydzialy, zaplata_mpp=zaplata_mpp)
+
+
+def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
+    """Cofa rozdział wydatku na faktury zakupu i oddaje pozycję do przejrzenia (C001#9). Te same klienty co wyżej."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.cofnij_rozdzial_zakupu(conn, pozycja_id)
+
+
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
     """Rozstrzyga JEDNĄ niepewną pozycję jako „żaden kandydat nie
     pasuje" — druga z dwóch czynności rozstrzygnięcia (
@@ -476,6 +513,16 @@ def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, konteks
 
     with operacja(conn, kontekst):
         bank_dopasowanie.oznacz_bez_dopasowania(conn, pozycja_id)
+
+
+def cofnij_brak_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
+    """Cofa rozstrzygnięcie „brak dopasowania” (`bank cofnij-brak`, okno, strona): pozycja wraca do przejrzenia.
+    Nie zmienia `wyciag_pozycja`, więc nie regeneruje `wyciagi-{rok}.csv`. Zasady i odmowy:
+    `bank.dopasowanie.cofnij_brak_dopasowania`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.cofnij_brak_dopasowania(conn, pozycja_id)
 
 
 def wiersze_roznic_do_poprawy(conn: sqlite3.Connection) -> tuple["WierszDoPoprawy", ...]:
