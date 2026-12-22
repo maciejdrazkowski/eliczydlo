@@ -209,7 +209,7 @@ def test_lista_call_off_pokazuje_numer_zdarzenia_wysylki_zamknietej(
 
     qtbot.waitUntil(lambda: len(okna_listy()) == 1, timeout=5000)
     assert "Brak otwartych wysyłek call-off." in okna_listy()[0].tekst
-    assert f"zdarzenie {zdarzenie.id} (wysyłka {wysylka.id}): przejecie 2027-01-15" in okna[0].tekst
+    assert f"zdarzenie {zdarzenie.id} (wysyłka {wysylka.id}): przejecie 2027-01-15" in okna_listy()[0].tekst
 
 
 def test_wysylka_call_off_z_okna_zapisuje_adres_opis_i_ilosc(

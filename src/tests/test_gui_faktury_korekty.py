@@ -297,6 +297,22 @@ def test_wynik_nierozstrzygniety_korekty_zostawia_przycisk_wylaczony(
     assert ekran._przycisk_koryguj.isEnabled() is True
 
 
+def test_zmiana_podmiotu_w_trakcie_wysylki_zostawia_blokade_tylko_dla_tej_faktury(qtbot, watek_gotowy):
+    """Wynik zlecenia opuszczonego podmiotu nie wraca na ekran. Przycisk nie może czekać na niego bez końca,
+    ale faktura, której korekta mogła dojść do KSeF, zostaje zablokowana."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._numer.setText("FV/2026/2")
+    ekran._numer_w_locie = "FV/2026/2"
+    ekran._przycisk_koryguj.setEnabled(False)
+
+    ekran._podmiot_zmieniony("podmiot-drugi")
+
+    assert ekran._przycisk_koryguj.isEnabled() is False
+    ekran._numer.setText("FV/2026/3")
+    assert ekran._przycisk_koryguj.isEnabled() is True
+
+
 def test_wynik_obcego_polecenia_nie_zmienia_ekranu(qtbot, watek_gotowy):
     cfg, watek = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)

@@ -106,6 +106,12 @@ class EkranFakturyKorekty(QWidget):
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._komunikat.setText("")
+        # Wynik zlecenia opuszczonego podmiotu już tu nie wróci (`przyjmij` go odrzuca), więc nie wolno na niego czekać.
+        # Korekta mogła dojść do KSeF, dlatego blokada zostaje dla jej numeru, a nie dla całego ekranu.
+        if self._numer_w_locie is not None:
+            self._numer_z_zastrzezeniem = self._numer_w_locie
+            self._numer_w_locie = None
+        self._przycisk_koryguj.setEnabled(self._przycisk_wolny())
 
     def _koryguj(self) -> None:
         numer = self._numer.text().strip()
@@ -185,7 +191,8 @@ class EkranFakturyKorekty(QWidget):
         if isinstance(wyjatek, WynikNierozstrzygniety):
             # Zapis mógł dojść do KSeF: jak w kreatorze faktury przycisk stoi dla tej faktury, a komunikat mówi,
             # że nie wiadomo, czy korekta w KSeF jest.
-            self._numer_z_zastrzezeniem = numer
+            if numer is not None:
+                self._numer_z_zastrzezeniem = numer
             self._komunikat.setText(
                 "NIE WIADOMO, czy serwer przyjął korektę. Nie wysyłaj jej ponownie, dopóki nie sprawdzisz tego "
                 "w liście faktur sprzedaży."
