@@ -98,6 +98,22 @@ def test_odrzucone_nie_liczy_sie_jako_zlozenie(conn: sqlite3.Connection) -> None
     )
 
 
+def test_dra_za_rok_odmawia_zapisu(conn: sqlite3.Connection) -> None:
+    """Pomyłka `--kanal zus_dra --rodzaj "ZUS DRA" --okres 2026` nie wchodzi do rejestru: DRA składa się za
+    miesiąc, a wpis z okresem rocznym blokowałby każdą zmianę umowy i stopy z błędem o formacie okresu."""
+    with pytest.raises(NieprawidloweDaneError, match="składa się za miesiąc") as blad:
+        model.zapisz(
+            conn,
+            kanal="zus_dra",
+            rodzaj="ZUS DRA",
+            okres="2026",
+            zlozono="2027-01-20",
+            status="przyjete",
+        )
+    assert blad.value.kod == "zlozenia.zle_dane"
+    assert model.lista(conn, kanal="zus_dra") == ()
+
+
 def test_dokument_bezokresowy_nie_wymaga_okresu(conn: sqlite3.Connection) -> None:
     model.zapisz(
         conn,

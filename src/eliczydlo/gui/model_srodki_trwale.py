@@ -31,10 +31,20 @@ _NAGLOWKI: tuple[str, ...] = (
     "Odpis miesięczny",
     "Dotychczasowe odpisy",
     "Wartość netto",
+    "Zbycie",
 )
 
 _INDEKSY_KWOT = frozenset({3, 6, 7, 8})
 _INDEKS_STAWKA = 5
+
+
+def _zbycie(wiersz: WierszSrodkaTrwalego) -> str:
+    """Data zbycia i kod przyczyny (`PRZYCZYNY_ZBYCIA`), a pusta komórka dla składnika czynnego."""
+    if wiersz.data_zbycia is None:
+        return ""
+    if wiersz.przyczyna_zbycia is None:
+        return wiersz.data_zbycia
+    return f"{wiersz.data_zbycia} ({wiersz.przyczyna_zbycia})"
 
 
 class ModelSrodkiTrwale(QAbstractTableModel):
@@ -86,6 +96,7 @@ class ModelSrodkiTrwale(QAbstractTableModel):
             formatuj_kwote(wiersz.odpis_miesieczny),
             formatuj_kwote(wiersz.dotychczasowe_odpisy),
             formatuj_kwote(wiersz.wartosc_netto),
+            _zbycie(wiersz),
         )
         return mapowanie[kolumna]
 

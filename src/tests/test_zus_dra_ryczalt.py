@@ -130,3 +130,21 @@ def test_skladka_ryczaltu_w_dra_przy_braku_przychodu_jest_minimalna_podstawa_zer
     assert wynik.forma == "ryczalt"
     assert podstawa == Decimal("5537.18")
     assert wynik.skladka == Decimal("498.35")
+
+
+def test_kwiecien_ryczaltu_bez_rocznego_rozliczenia_nie_odmawia(tmp_path):
+    # Ryczałt nie ma rocznego rozliczenia w art. 81 ust. 2 (tylko art. 27, 30c, 30ca), więc
+    # `_roczne_rozliczenie_wlasciciela` zwraca None zamiast odmowy. Bez poprawki woła
+    # `rozliczenie_roczne_skladki` i pada na formie ryczałtu, a kwiecień traci całą DRA.
+    cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        roczna = uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", date(2026, 5, 10), "051000")
+    finally:
+        conn.close()
+    assert roczna is None
+    dane = _dane_dra(
+        okres="2026-04", forma="ryczalt", dochod_podstawy=Decimal("0"), przychod_roku=Decimal("10000"),
+        podstawa=Decimal("5537.18"), skladka=Decimal("498.35"), roczna=None,
+    )
+    xml = kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
+    assert etree.fromstring(xml).xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces={"k": kedu.PRZESTRZEN_NAZW}) == []

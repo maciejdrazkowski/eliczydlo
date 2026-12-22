@@ -6,7 +6,7 @@
 {% block tresc %}
 <section aria-labelledby="naglowek-podglad">
   <div class="karta-naglowek"><h2 id="naglowek-podglad">Podgląd partii plików FA(3)</h2></div>
-  <p class="przytlumiony">Podgląd czyta pliki i rejestr, niczego nie zapisuje. Duplikat to plik o numerze i NIP-ie nabywcy już obecnym w rejestrze — przy zatwierdzeniu zostaje pominięty. Zatwierdzenie wymaga ponownego wskazania TYCH SAMYCH plików i wpisania napisu potwierdzenia.</p>
+  <p class="przytlumiony">Podgląd czyta pliki i rejestr, niczego nie zapisuje. Duplikat to ten sam plik (numer, nabywca, data i treść) już obecny w rejestrze: przy zatwierdzeniu zostaje pominięty. Ten sam numer, nabywca i data z inną treścią odmawiają partii. Zatwierdzenie wymaga ponownego wskazania TYCH SAMYCH plików i wpisania napisu potwierdzenia.</p>
   {% if blad_podgladu %}{{ komunikat("blad", blad_podgladu) }}{% endif %}
   <form method="post" action="/import-historii/podglad" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -34,6 +34,7 @@
   <form method="post" action="/import-historii/zatwierdz" enctype="multipart/form-data" class="nieodwracalne">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zatwierdz }}">
+    {% for skrot in skroty_podgladu %}<input type="hidden" name="sha256" value="{{ skrot }}">{% endfor %}
     <label for="pliki-zatwierdz">Te same pliki co w podglądzie</label>
     <input type="file" id="pliki-zatwierdz" name="pliki" accept=".xml" multiple required>
     <label for="potwierdzenie-importu">Aby potwierdzić, wpisz: <code>{{ fraza }}</code></label>

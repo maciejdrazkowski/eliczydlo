@@ -14,8 +14,9 @@ worker → proxy na serwerze.
 from __future__ import annotations
 
 import json
+import re
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError
@@ -28,6 +29,10 @@ from eliczydlo.web.zaleznosci import baza_podmiotu, sesja_zalogowana, ustawienia
 
 router = APIRouter()
 
+#: Id ukrytego pola `token_operacji` formularza, który zleca zadanie (np. `tok-pull`). Stan zadania
+#: przyjmuje go w zapytaniu, więc tylko ten kształt trafia do odpowiedzi.
+_ID_TOKENU_FORMULARZA = re.compile(r"tok-[a-z-]{1,40}")
+
 
 def fragment_zadania(
     request: Request,
@@ -36,6 +41,7 @@ def fragment_zadania(
     blad: str = "",
     status: int = 200,
     nowy_token: tuple[str, str] | None = None,
+    odnow_token: str = "",
 ) -> Response:
     """Fragment HTMX stanu zadania kolejki (`_zadanie.html`): odpytuje sam
     siebie co 2 s do stanu końcowego. Wspólny dla wszystkich ekranów — trasa
@@ -43,7 +49,12 @@ def fragment_zadania(
     `GET /zadania/{token}` (dowolny rodzaj zadania).
 
     `nowy_token` (id pola, token) podmienia w formularzu pole tokenu operacji po zleceniu.
-    Bez tego po przyjęciu zadania ten sam token daje odmowę konfliktu przy poprawionych danych."""
+    Bez tego po przyjęciu zadania ten sam token daje odmowę konfliktu przy poprawionych danych.
+
+    `odnow_token` (id pola `token_operacji` formularza) dostaje nowy token przez `hx-swap-oob`
+    dopiero, gdy zadanie `zakonczone`: kolejne zlecenie jest wtedy nowym zadaniem. W toku formularz
+    trzyma token, więc ponowny klik trafia w to samo zadanie. Po `blad` token zostaje: kolejka każe
+    sprawdzić listę i odświeżyć stronę, zanim ponowi się operację."""
     widok = None
     if zadanie is not None:
         widok = {
@@ -55,6 +66,10 @@ def fragment_zadania(
             "wynik": "" if zadanie.wynik is None else json.dumps(zadanie.wynik, ensure_ascii=False, indent=2),
             "podsumowanie": podsumuj(zadanie.rodzaj, zadanie.wynik),
             "blad_zadania": (zadanie.wynik or {}).get("blad", "") if zadanie.stan == "blad" else "",
+            "odpytuj": f"?odnow={odnow_token}" if odnow_token and not zadanie.zakonczone else "",
+            "odnow": {"id": odnow_token, "token": operacje.nowy_token()}
+            if odnow_token and zadanie.stan == "zakonczone"
+            else None,
         }
     return SZABLONY.TemplateResponse(
         request,
@@ -93,11 +108,12 @@ def zlec_biala_liste(
 
 
 @router.get("/zadania/{token}")
-def stan_zadania(request: Request, token: str) -> Response:
+def stan_zadania(request: Request, token: str, odnow: str = Query("")) -> Response:
     ust = ustawienia(request)
     s = sesja_zalogowana(request)
     with baza_podmiotu(ust, s.entity_id) as (_cfg, conn):
         zadanie = kolejka.stan(conn, operacje.sprawdz_token(token))
     if zadanie is None:
         return fragment_zadania(request, None, blad="Nie ma takiego zadania.", status=404)
-    return fragment_zadania(request, zadanie)
+    odnow_token = odnow if _ID_TOKENU_FORMULARZA.fullmatch(odnow) else ""
+    return fragment_zadania(request, zadanie, odnow_token=odnow_token)

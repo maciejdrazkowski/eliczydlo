@@ -141,6 +141,17 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "token_profil_ustal": operacje.nowy_token(),
         "token_roznica": operacje.nowy_token(),
         "token_roznica_usun": operacje.nowy_token(),
+        "zaliczki_bez_okresu": [
+            {
+                "id": str(z.id),
+                "data": z.data_wplaty,
+                "okres": z.okres,
+                "kwota": z.kwota,
+                "okresy": [{"id": str(numer), "etykieta": opis} for numer, opis in z.okresy],
+                "token": operacje.nowy_token(),
+            }
+            for z in polecenia.zaliczki_cit_bez_okresu(kon.conn, kontekst=kontekst)
+        ],
         "wybory_statusu": list(polecenia.WYBORY_STATUSU_CIT.items()),
         "wybory_zaliczek": list(polecenia.WYBORY_ZALICZEK_CIT.items()),
         "wybory_rodzaju": list(polecenia.WYBORY_RODZAJU_ROZNICY_CIT.items()),
@@ -316,12 +327,17 @@ def dodaj_roznice(
     opis: str = Form(""),
     podstawa_prawna: str = Form(""),
     dra: str = Form(""),
+    charakter: str = Form(""),
+    rok_ujecia: str = Form(""),
 ) -> Response:
     """Korekta dochodu podatkowego, ta sama funkcja co CLI `cit roznica dodaj` i okno. Napisy idą wprost
     do adaptera. DRA przyjmuje tylko rodzaj `nkup` (składki płatnika); bez DRA nkup jest zwykłą
     korektą, a pozostałe rodzaje DRA odrzucają. Odmowa usługi wraca pod formularzem i nie zostawia wiersza."""
     if not okres_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    tekst_roku = rok_ujecia.strip()
+    if tekst_roku and not tekst_roku.isdigit():
+        raise HTTPException(status_code=400, detail="Rok ujęcia w księgach ma postać RRRR.")
     operacje.sprawdz_token(token_operacji)
     numer_dra = dra.strip()
     with otworz(request, EKRAN) as kon:
@@ -339,6 +355,8 @@ def dodaj_roznice(
                 podstawa_prawna=podstawa_prawna,
                 dra=numer_dra,
                 dzisiaj=date.today(),
+                charakter=charakter.strip() or None,
+                rok_ujecia_w_ksiegach=int(tekst_roku) if tekst_roku else None,
             )
             if rodzaj == "nkup" and numer_dra:
                 return {"tekst": f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA {numer_dra}."}
@@ -471,6 +489,40 @@ def dodaj_nkup_samochodu(
 
 
 _ODPOWIEDZI_TAK_NIE = ("tak", "nie")
+
+
+@router.post("/cit/zaliczka/okres")
+def ustal_okres_zaliczki(
+    request: Request,
+    id_wplaty: str = Form(""),
+    okres_obrotowy: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Wskazanie okresu obrotowego zaliczki CIT zapisanej przed podziałem okresów. Ta sama funkcja co
+    CLI `podatki wplata uzupelnij-okres`, a wpłaty tej spółki widać tylko na tym ekranie."""
+    if not id_wplaty.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator wpłaty.")
+    if not okres_obrotowy.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Wybierz numer okresu obrotowego.")
+    numer = int(id_wplaty)
+    okres = int(okres_obrotowy)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.ustal_okres_wplaty_cit(
+                kon.cfg,
+                kon.conn,
+                numer,
+                okres,
+                kontekst=kon.kontekst(f"strona CIT: okres zaliczki CIT wpłaty {numer} (okres {okres})"),
+            )
+            return {"tekst": f"Wskazano okres nr {okres} dla wpłaty #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"cit_zaliczka_okres:{numer}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _odpowiedz_zapisu(request, "Podatek CIT", wynik, stan)
 
 
 @router.post("/cit/stawka/potwierdz")
