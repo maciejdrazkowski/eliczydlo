@@ -1466,3 +1466,29 @@ def test_nkup_ujety_przed_czesciowa_wplata_w_terminie_zostaje(spolka_z_lista):
     assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
     assert "usunięty" not in wynik.komunikat
 
+
+def test_spolka_wplata_w_zamknietym_miesiacu_odmawia_bez_wiersza_i_dekretu(spolka_z_lista, monkeypatch):
+    """Miesiąc wpłaty zamknięty (w spółce to okres obrotowy): odmowa przed zapisem, 0 wierszy `wplata`,
+    0 nowych dekretów, więc Wn 225 / Ma 130 nie powstaje."""
+    cfg, conn = spolka_z_lista
+    monkeypatch.setattr(uslugi_podatki.zamkniecie_okresu, "czy_miesiac_zamkniety", lambda *_a, **_k: True)
+    dekrety_przed = _liczba(conn, "SELECT COUNT(*) FROM dekret")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    assert blad.value.kod == "place.zamkniety_miesiac"
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == dekrety_przed
+
+
+def test_jdg_wplata_w_terminie_przy_zamknietym_miesiacu_wpisu_zostaje_bez_kpir(jdg_z_pracownica):
+    """JDG: kol. 15 za 2026-11 (składki płatnika z listy) idzie w miesiącu należności. Ten miesiąc zamknięty, więc
+    wpłata w terminie 20.01.2027 (IX.02 = 4876,67) trafia do rejestru jako 1 wiersz `wplata`, bez wpisu KPiR,
+    a komunikat mówi, czego brakuje."""
+    cfg, conn = jdg_z_pracownica
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="4876,67")
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    assert wynik.kpir_wpis_id is None
+    assert "miesiąc 2026-11 jest zamknięty, wpis trzeba ująć ręcznie" in wynik.komunikat
