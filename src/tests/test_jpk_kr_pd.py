@@ -327,10 +327,11 @@ def _dodaj_dekrety_testowe(conn, kontekst) -> None:
     )
 
 
-def _potwierdz_wszystkie_zera(cfg, conn, okres_id) -> None:
-    """Potwierdza zera i zakres, tak jak robi to właściciel przed generowaniem.
+def _potwierdz_wszystkie_zera(cfg, conn, okres_id, *, niezerowe: tuple[str, ...] = ()) -> None:
+    """Potwierdza zera i zakres, tak jak robi to właściciel przed generowaniem. Pola z kwotą (`niezerowe`) pomija,
+    bo program przyjmuje potwierdzenie wyłącznie dla zera.
     Zakresy są tu jawnie, bo spółka testowa nie jest CIT estońskim ani Załącznikiem 3."""
-    zera = [pole for pole in kr_pd.POLA_RPD]
+    zera = [pole for pole in kr_pd.POLA_RPD if pole not in niezerowe]
     uslugi_jpk_kr_pd.potwierdz_zera(
         cfg, conn, okres_id, zera, kontekst=kontekst_testowy(_KONTEKST_TESTU)
     )
@@ -1809,7 +1810,7 @@ def test_odpowiedz_w_zamknietym_okresie_daje_k_1_i_k_6_i_wpis_w_dzienniku(spolka
     ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
     uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=przychod, charakter="trwaly")
     uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, rok_ujecia_w_ksiegach=2025)
-    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id, niezerowe=("K_1", "K_6"))
 
     wynik = uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA)
 
@@ -1887,7 +1888,7 @@ def test_koszt_nieujety_w_zamknietym_okresie_daje_k_8_i_jeden_wpis_w_dzienniku(s
     koszt = _wpis_sprzed_0336(conn, okres_id, "koszt_podatkowy_spoza_ksiag", "123.00")
     ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
     uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, nieujety_w_ksiegach=True)
-    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id, niezerowe=("K_8",))
 
     wynik = uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA)
 
