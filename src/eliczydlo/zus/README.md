@@ -63,6 +63,7 @@ zgłasza błąd z kodem `zus.zgloszenie_niezgodne_z_schematem`.
 
 Stopień niepełnosprawności i prawo do emerytury lub renty idą z historii statusu osoby do kodu tytułu (V p1 p2 i p3,
 `place.kartoteka.kod_tytulu_dla_osoby`), ze statusem z miesiąca, którego dotyczy pozycja, a nie z bieżącej karty. Adresy, kod wykonywanego zawodu i kod oddziału NFZ idą z karty osoby do bloków wymienionych wyżej.
+Końcówka kodu okresu właściciela (5. i 6. znak) wpisana przez człowieka musi być 00 albo zgadzać się ze statusem osoby. Inna odmawia kodem `zus.zgloszenie_koncowka_kodu` przed plikiem i wpisem, a komunikat podaje polecenie `place osoba status`. Kod umowy płacowej kończy się na 00, więc go to nie dotyczy.
 `opis_zgloszenia` (konsola, okno, strona) przy każdym ZUA i ZZA mówi tylko o drugim imieniu, którego
 kartoteka nie ma.
 
