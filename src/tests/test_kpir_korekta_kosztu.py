@@ -399,7 +399,8 @@ def test_korekta_bledu_ksiegowana_w_miesiacu_pierwotnym_zmniejsza_koszt(
     assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("-300.00")
     assert Decimal(wpis["kol10_pozostale_przychody"]) == ZERO
     assert kpir_model.suma_kosztow_do_dochodu(conn_uslugi, "2026-12") == Decimal("700.00")
-    assert "błędu rachunkowego" in wynik.opis_kosztu
+    # Opis wpisu (kol. 8) mówi, że to korekta błędu, a nie korekta z art. 22 ust. 7c.
+    assert "błędu rachunkowego" in wpis["kol8_opis"]
 
 
 def test_korekta_bledu_w_miesiacu_otrzymania_odmowa_z_miesiacem_pierwotnym(
