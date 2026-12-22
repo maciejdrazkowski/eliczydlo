@@ -309,7 +309,7 @@ przechodzą na kolejne miesiące bez zawieszenia, więc plan dalej sumuje się d
 
 Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w każdym roku stawka razy 2,0 od wartości
 pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości początkowej, odpisy są
-liniowe; zaksięgowany odpis, który różni się od planu, nie przelicza reszty planu; współczynnik 2,0 jest od 1.01.2026, więc przyjęcie, którego pierwszy odpis wypada w wcześniejszym roku, odmawia: kod `kpir.degresywna_brak_wspolczynnika`), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
+liniowe; zaksięgowany odpis, który różni się od planu, nie przelicza reszty planu; program nie ma sprawdzonej stawki degresywnej sprzed 2026: rejestr reguł wiąże współczynnik 2,0 z 1.01.2026, ale tej daty nie potwierdzono z historii przepisu. Przyjęcie, którego pierwszy odpis wypada przed 2026, odmawia (kod `kpir.degresywna_brak_wspolczynnika`), bo bez sprawdzonej stawki program nie zgaduje), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
 środków z odpisem jednorazowym w roku przyjęcia nie przekracza 50 000 euro przeliczonych kursem NBP
 z art. 22k ust. 12 (średni kurs z pierwszego dnia roboczego października roku poprzedniego, zaokrąglony
 do 1000 zł). Kurs program pobiera przy przyjęciu; bez kursu odmowa (`kpir.limit_euro_brak_kursu`),
