@@ -62,6 +62,7 @@
       </div>
       <figure class="bohater-zrzut">
         <img src="zrzuty/okno-01-pulpit.png" width="1180" height="820" alt="Okno programu eLiczydło: pulpit fikcyjnej firmy Jan Kowalski z siedmioma krokami rozliczenia miesiąca i najbliższymi terminami ustawowymi.">
+        <figcaption>Pulpit okna: kroki miesiąca i najbliższe terminy fikcyjnej firmy.</figcaption>
       </figure>
     </div>
   </header>
@@ -78,7 +79,7 @@
             <ul class="lista">
               <li>księga przychodów i rozchodów, remanenty, środki trwałe i wyposażenie, zamknięcie roku;</li>
               <li>PIT liniowy, na skali i ryczałt, składka zdrowotna, zaliczki, informacje od płatników (PIT-11) i zestawienie PIT-37, zeznania PIT-36, PIT-36L i PIT-28 w XML;</li>
-              <li>rejestr VAT sprzedaży i zakupu, JPK_V7M i JPK_V7K sprawdzane schematem XSD; wysyłka do bramki Ministerstwa Finansów działa na środowisku testowym i produkcyjnym (domyślnie testowym), a na produkcyjne składa deklarację i jest nieodwracalna; wysyłkę z programu ma tylko JDG, spółka dostaje odmowę;</li>
+              <li>rejestr VAT sprzedaży i zakupu, JPK_V7M i JPK_V7K sprawdzane schematem XSD; wysyłka do bramki Ministerstwa Finansów działa na środowisku testowym i produkcyjnym (domyślnie testowym); wysyłka na produkcyjne jest złożeniem deklaracji i nie da się jej cofnąć; wysyłkę z programu ma tylko JDG, spółka dostaje odmowę;</li>
               <li>faktury sprzedaży w FA(3), wysyłka do KSeF, faktury korygujące, pobieranie faktur zakupu;</li>
               <li>plik KEDU z deklaracją ZUS DRA.</li>
             </ul>
@@ -115,14 +116,14 @@
         <p class="wstep">Zrzuty pokazują fikcyjne firmy: jednoosobową działalność „Jan Kowalski” i „Ramka sp.&nbsp;z&nbsp;o.o.”, w środowisku testowym KSeF. Kliknięcie powiększa zrzut.</p>
 
         <h3 class="galeria-tytul" id="galeria-okno">Okno na Windows</h3>
-        <div class="galeria" aria-labelledby="galeria-okno">
+        <div class="galeria" role="group" aria-labelledby="galeria-okno">
           <figure>
             <a class="zrzut" href="zrzuty/okno-01-pulpit.png"><img src="zrzuty/okno-01-pulpit.png" width="1180" height="820" loading="lazy" alt="Pulpit okna z siedmioma krokami rozliczenia miesiąca, terminami ustawowymi i listą spraw wymagających uwagi."></a>
             <figcaption>Pulpit: siedem kroków rozliczenia miesiąca, najbliższe terminy i sprawy wymagające uwagi.</figcaption>
           </figure>
           <figure>
             <a class="zrzut" href="zrzuty/okno-02-skrzynka-pracy.png"><img src="zrzuty/okno-02-skrzynka-pracy.png" width="1180" height="820" loading="lazy" alt="Skrzynka pracy z terminami i sprawami do decyzji."></a>
-            <figcaption>Skrzynka pracy: terminy i sprawy do decyzji, przy większości pozycji prowadzi do ekranu, na którym ją załatwisz.</figcaption>
+            <figcaption>Skrzynka pracy zbiera terminy i sprawy do decyzji; większość pozycji prowadzi do ekranu, na którym je załatwisz.</figcaption>
           </figure>
           <figure>
             <a class="zrzut" href="zrzuty/okno-03-faktury-sprzedazy.png"><img src="zrzuty/okno-03-faktury-sprzedazy.png" width="1180" height="820" loading="lazy" alt="Lista faktur sprzedaży z kontrahentem, kwotą brutto, statusem wysyłki i numerem KSeF."></a>
@@ -134,7 +135,7 @@
           </figure>
           <figure>
             <a class="zrzut" href="zrzuty/okno-05-potwierdzenie-wysylki-ksef.png"><img src="zrzuty/okno-05-potwierdzenie-wysylki-ksef.png" width="620" height="279" loading="lazy" alt="Okno potwierdzenia wysyłki faktury do KSeF z kontrahentem, kwotą brutto i środowiskiem."></a>
-            <figcaption>Przed wysyłką do KSeF program pokazuje kontrahenta, kwotę brutto i środowisko.</figcaption>
+            <figcaption>Przed wysłaniem faktury sprzedaży do KSeF okno pokazuje kontrahenta, kwotę brutto i środowisko.</figcaption>
           </figure>
           <figure>
             <a class="zrzut" href="zrzuty/okno-06-faktury-zakupu.png"><img src="zrzuty/okno-06-faktury-zakupu.png" width="1180" height="820" loading="lazy" alt="Lista faktur zakupu z numerem KSeF i sprzedawcą, a pod nią reguły księgowania."></a>
@@ -163,10 +164,10 @@
         </div>
 
         <h3 class="galeria-tytul" id="galeria-zdalne">Okno z księgą na serwerze</h3>
-        <div class="galeria" aria-labelledby="galeria-zdalne">
+        <div class="galeria" role="group" aria-labelledby="galeria-zdalne">
           <figure>
-            <a class="zrzut" href="zrzuty/okno-zdalne-01-pulpit-z-kopia-z-serwera.png"><img src="zrzuty/okno-zdalne-01-pulpit-z-kopia-z-serwera.png" width="1180" height="820" loading="lazy" alt="Pulpit okna z pigułką pokazującą godzinę kopii księgi z serwera i przyciskiem odświeżenia kopii."></a>
-            <figcaption>Okno czyta kopię księgi z serwera; pigułka pokazuje, z kiedy jest kopia, a „Odśwież kopię” pobiera nową.</figcaption>
+            <a class="zrzut" href="zrzuty/okno-zdalne-01-pulpit-z-kopia-z-serwera.png"><img src="zrzuty/okno-zdalne-01-pulpit-z-kopia-z-serwera.png" width="1180" height="820" loading="lazy" alt="Pulpit okna z etykietą pokazującą godzinę kopii księgi z serwera i przyciskiem odświeżenia kopii."></a>
+            <figcaption>Okno czyta kopię księgi z serwera; etykieta u góry pokazuje, z kiedy jest kopia, a „Odśwież kopię” pobiera nową.</figcaption>
           </figure>
           <figure>
             <a class="zrzut" href="zrzuty/okno-zdalne-02-potwierdzenie-wysylki-jpk.png"><img src="zrzuty/okno-zdalne-02-potwierdzenie-wysylki-jpk.png" width="626" height="371" loading="lazy" alt="Okno potwierdzenia wysyłki JPK_V7M z okresem, kwotami podatku i środowiskiem."></a>
@@ -174,16 +175,16 @@
           </figure>
           <figure>
             <a class="zrzut" href="zrzuty/okno-zdalne-03-bez-polaczenia-tylko-do-odczytu.png"><img src="zrzuty/okno-zdalne-03-bez-polaczenia-tylko-do-odczytu.png" width="1180" height="820" loading="lazy" alt="Lista faktur sprzedaży w oknie bez połączenia z serwerem, z paskiem „Bez połączenia, tylko do odczytu”."></a>
-            <figcaption>Bez połączenia okno wstaje z ostatniej kopii i pracuje tylko do odczytu.</figcaption>
+            <figcaption>Bez połączenia okno uruchamia się z ostatniej kopii i pracuje tylko do odczytu.</figcaption>
           </figure>
           <figure>
             <a class="zrzut" href="zrzuty/okno-zdalne-05-nie-wiadomo-czy-dotarlo.png"><img src="zrzuty/okno-zdalne-05-nie-wiadomo-czy-dotarlo.png" width="940" height="426" loading="lazy" alt="Kreator faktury z komunikatem, że nie wiadomo, czy serwer wystawił fakturę, i przyciskiem sprawdzenia stanu polecenia."></a>
-            <figcaption>Gdy odpowiedź serwera nie wróciła, okno nie ponawia wystawienia faktury, tylko pyta serwer o stan polecenia.</figcaption>
+            <figcaption>Gdy odpowiedź serwera nie wróciła, okno nie ponawia wystawienia faktury, tylko daje przycisk „Sprawdź stan polecenia”, którym pytasz serwer o wynik.</figcaption>
           </figure>
         </div>
 
         <h3 class="galeria-tytul" id="galeria-strona">Strona w przeglądarce</h3>
-        <div class="galeria" aria-labelledby="galeria-strona">
+        <div class="galeria" role="group" aria-labelledby="galeria-strona">
           <figure>
             <a class="zrzut" href="zrzuty/strona-01-logowanie.png"><img src="zrzuty/strona-01-logowanie.png" width="1280" height="520" loading="lazy" alt="Ekran logowania strony z polem hasła."></a>
             <figcaption>Logowanie: hasło, a po nim drugi składnik (klucz dostępu albo kod z aplikacji).</figcaption>
@@ -241,7 +242,7 @@
               <svg viewBox="0 0 24 24"><path d="m4 7 5 5-5 5m8 2h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
             </div>
             <h3>Instalator Linux</h3>
-            <p>Skrypt uruchamiany bez roota: program trafia do katalogu domowego użytkownika, a okno, wiersz poleceń i skrót w menu. Instaluje dokładnie zatwierdzony commit, z paczki wydania albo z checkoutu. Wymaga Pythona 3.14, systemowego albo pobranego przez uv, i bibliotek Qt.</p>
+            <p>Skrypt uruchamiany bez roota: program trafia do katalogu domowego użytkownika i dostaje okno, wiersz poleceń oraz skrót w menu i na pulpicie. Program instaluje się z paczki wydania albo ze źródeł pobranych z GitHuba, dokładnie w tej wersji, którą wskażesz. Wymaga Pythona 3.14, systemowego albo pobranego przez uv, i bibliotek Qt.</p>
             <a class="dalej" href="https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/INSTALACJA-LINUX.md">Instrukcja instalacji na Linuksie</a>
           </article>
           <article class="karta karta-droga">
@@ -291,7 +292,7 @@ pip install --no-deps -e .</code></pre>
           </article>
           <article class="karta zasada">
             <h3>KSeF domyślnie w środowisku testowym</h3>
-            <p>Faktura wysłana do KSeF produkcyjnego jest nieodwołalna, dlatego domyślne środowisko to test, a przejście na produkcję jest osobnym, świadomym krokiem. W oknie i na stronie program przed wysyłką faktury pokazuje kontrahenta, kwotę i środowisko oraz żąda potwierdzenia. Polecenie <code>faktury wystaw</code> w wierszu poleceń wysyła od razu, a zmianę środowiska względem configu trzeba potwierdzić flagą <code>--potwierdzam-srodowisko</code>.</p>
+            <p>Faktura wysłana do KSeF produkcyjnego jest nieodwołalna, dlatego domyślne środowisko to test, a przejście na produkcję jest osobnym, świadomym krokiem. W oknie i na stronie wysyłka do KSeF wymaga potwierdzenia, a przed wysłaniem faktury sprzedaży z kreatora okno pokazuje kontrahenta, kwotę i środowisko. Polecenie <code>faktury wystaw</code> w wierszu poleceń wysyła od razu, a zmianę środowiska względem configu trzeba potwierdzić flagą <code>--potwierdzam-srodowisko</code>.</p>
           </article>
           <article class="karta zasada">
             <h3>Status to deklaracja, nie dowód</h3>

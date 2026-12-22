@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Otwarty program księgowy dla polskich małych firm.</strong><br>
   Faktury w KSeF, JPK_V7M, KPiR dla jednoosobowej działalności i pełna księgowość spółki z o.o.,<br>
-  w oknie na Windows albo w przeglądarce.
+  w oknie na Windows i Linuksie albo w przeglądarce.
 </p>
 
 <p align="center">
@@ -35,12 +35,12 @@
 <table>
 <tr><td width="28%" valign="top"><strong>Trzy formy prawne</strong></td><td>jednoosobowa działalność (KPiR, PIT liniowy, skala i ryczałt, ZUS DRA), spółka cywilna (KPiR i zaliczki PIT wspólników) oraz spółka z o.o. (księgi handlowe, CIT) w jednym kodzie</td></tr>
 <tr><td width="28%" valign="top"><strong>Urzędy</strong></td><td>faktury FA(3) w KSeF, miesięczny JPK_V7M i kwartalny JPK_V7K, JPK_PKPiR i JPK_ST sprawdzane schematem XSD przed wysyłką; JPK_EWP(4) ewidencji ryczałtu sprawdzany własnym schematem XSD przed zapisem pliku</td></tr>
-<tr><td width="28%" valign="top"><strong>Trzy wejścia, jedna logika</strong></td><td>okno na Windows (PySide6), strona w przeglądarce (FastAPI i HTMX) i wiersz poleceń wołają te same funkcje</td></tr>
+<tr><td width="28%" valign="top"><strong>Trzy wejścia, jedna logika</strong></td><td>okno na Windows i Linuksie (PySide6), strona w przeglądarce (FastAPI i HTMX) i wiersz poleceń wołają te same funkcje</td></tr>
 <tr><td width="28%" valign="top"><strong>Dane u Ciebie</strong></td><td>lokalna baza SQLite na własnym komputerze albo serwerze; z urzędami program łączy się na polecenie użytkownika; na serwerze administrator może włączyć pobieranie faktur z KSeF według harmonogramu (wzorcowy timer w `deploy/`: dni robocze o 7, 11, 15 i 19)</td></tr>
 <tr><td width="28%" valign="top"><strong>Bez zgadywania</strong></td><td>brak wymaganej wartości to zatrzymanie z komunikatem, a KSeF jest domyślnie w środowisku testowym</td></tr>
 </table>
 
-Program jest jednostanowiskowy. Okno na Windows może też pracować z księgą na własnym serwerze: czyta jej kopię tylko do odczytu, a każdy zapis wykonuje serwer.
+Program jest jednostanowiskowy. Okno na Windows i Linuksie może też pracować z księgą na własnym serwerze: czyta jej kopię tylko do odczytu, a każdy zapis wykonuje serwer.
 
 Dane w tym repozytorium (firmy, NIP, adresy, rachunki, numery faktur) są fikcyjne i służą tylko do testów oraz przykładów.
 
@@ -194,12 +194,12 @@ Zrzuty pokazują fikcyjne firmy (jednoosobową działalność „Jan Kowalski”
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="docs/zrzuty/okno-02-skrzynka-pracy.png"><img src="docs/zrzuty/okno-02-skrzynka-pracy.png" alt="Skrzynka pracy" width="400"></a><br><sub>Skrzynka pracy zbiera terminy i sprawy do decyzji, a przy większości pozycji prowadzi do ekranu, na którym ją załatwisz.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-02-skrzynka-pracy.png"><img src="docs/zrzuty/okno-02-skrzynka-pracy.png" alt="Skrzynka pracy" width="400"></a><br><sub>Skrzynka pracy zbiera terminy i sprawy do decyzji, a przy większości pozycji prowadzi do ekranu, na którym je załatwisz.</sub></td>
 <td width="50%" valign="top"><a href="docs/zrzuty/okno-03-faktury-sprzedazy.png"><img src="docs/zrzuty/okno-03-faktury-sprzedazy.png" alt="Faktury sprzedaży w oknie" width="400"></a><br><sub>Faktury sprzedaży z kontrahentem, kwotą brutto, statusem wysyłki i numerem KSeF.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/zrzuty/okno-04-kreator-faktury.png"><img src="docs/zrzuty/okno-04-kreator-faktury.png" alt="Kreator faktury" width="400"></a><br><sub>Kreator faktury w oknie: pozycje z ilością, jednostką, ceną netto, stawką VAT i znacznikiem załącznika 15.</sub></td>
-<td width="50%" valign="top"><a href="docs/zrzuty/okno-05-potwierdzenie-wysylki-ksef.png"><img src="docs/zrzuty/okno-05-potwierdzenie-wysylki-ksef.png" alt="Potwierdzenie wysyłki do KSeF" width="400"></a><br><sub>Przed wysyłką do KSeF program pokazuje kontrahenta, kwotę brutto i środowisko, bo wysłanej faktury nie da się wycofać.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-05-potwierdzenie-wysylki-ksef.png"><img src="docs/zrzuty/okno-05-potwierdzenie-wysylki-ksef.png" alt="Potwierdzenie wysyłki do KSeF" width="400"></a><br><sub>Przed wysłaniem faktury sprzedaży do KSeF okno pokazuje kontrahenta, kwotę brutto i środowisko, bo wysłanej faktury nie da się wycofać.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/zrzuty/okno-06-faktury-zakupu.png"><img src="docs/zrzuty/okno-06-faktury-zakupu.png" alt="Faktury zakupu" width="400"></a><br><sub>Faktury zakupu z numerem KSeF i sprzedawcą, a pod nimi reguły księgowania powtarzalnych zakupów.</sub></td>
@@ -266,7 +266,7 @@ Gotowe drogi instalacji:
 - **Windows:** instalator `.exe`, bez Pythona i bez uprawnień administratora: [`docs/INSTALACJA-WINDOWS.md`](docs/INSTALACJA-WINDOWS.md).
 - **Linux (Ubuntu, Kubuntu):** paczka `eliczydlo-<wersja>-linux.tar.gz` z wydania (bez git) albo skrypt `src/packaging/linux/instaluj.sh` ze źródeł, dla bieżącego użytkownika, bez roota, z Pythonem 3.14: [`docs/INSTALACJA-LINUX.md`](docs/INSTALACJA-LINUX.md).
 - **Własny serwer:** strona w przeglądarce na serwerze z Linuksem (systemd, Caddy, kopie zapasowe, pobieranie z KSeF według harmonogramu), od czystej maszyny do odinstalowania: [`docs/INSTALACJA-SERWERA.md`](docs/INSTALACJA-SERWERA.md). Potrzebny jest serwer z dostępem root, hosting współdzielony nie wystarczy. Instalacja konkretnego wydania idzie z tagu `v<wersja>` (`git checkout v<wersja>`), tak samo jak okno z tego wydania.
-- **Okno na Windows z księgą na serwerze:** obie drogi naraz. Serwer daje oknu dostęp przez ssh kluczem, który uruchamia wyłącznie `eliczydlo zdalnie` (punkt 10 instrukcji serwera), a okno dostaje w configu sekcję `[zdalny]` (sekcja „Praca z księgą na serwerze” instrukcji Windows). Okno czyta kopię księgi pobraną z serwera, każdy zapis zleca serwerowi, wysyłkę do urzędu dopiero po potwierdzeniu, a bez sieci pracuje tylko do odczytu.
+- **Okno na Windows i Linuksie z księgą na serwerze:** obie drogi naraz. Serwer daje oknu dostęp przez ssh kluczem, który uruchamia wyłącznie `eliczydlo zdalnie` (punkt 10 instrukcji serwera), a okno dostaje w configu sekcję `[zdalny]` (sekcja „Praca z księgą na serwerze” instrukcji Windows). Okno czyta kopię księgi pobraną z serwera, każdy zapis zleca serwerowi, wysyłkę do urzędu dopiero po potwierdzeniu, a bez sieci pracuje tylko do odczytu.
 
 Instrukcje sprawdza GitHub Actions na czystych maszynach (`instalator-windows.yml`, `instalator-linux.yml`, `serwer.yml`).
 
