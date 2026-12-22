@@ -21,7 +21,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, bez_nowego_tokenu, liczba_dziennika, tekst_widoczny, wiersze
 
 FIRMA = "/centrum/ustawienia-firmy"
 ZAPISZ = f"{FIRMA}/zapisz"
@@ -93,8 +93,21 @@ def test_zmiana_firmy_zostawia_slad_zwraca_tekst_i_nie_dotyka_config_toml(klient
     assert "firma.nazwa" in dane_po and "Nowa Nazwa" in dane_po
     #
     powtorka = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."})
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 1
+
+
+@pokrywa_mutacje("zapisz_ustawienia_firmy")
+def test_zapis_firmy_bez_przeladowania_daje_tekst_do_wklejenia_bez_nowego_tokenu(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    # Tekst do config.toml jest tylko w tej odpowiedzi, więc widok się nie przeładuje.
+    odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."}, token=TOKEN + "f")
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert 'nazwa = "Nowa Nazwa Sp. z o.o."' in html.unescape(odp.text)
+    bez_nowego_tokenu(odp.text)
 
 
 def test_obce_pola_formularza_nie_zmieniaja_niczego(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -251,8 +264,23 @@ def test_zmiana_srodowiska_z_potwierdzeniem_zapisuje_slad_i_wybor_sesji(klient, 
     assert f"<strong>{inne.upper()}</strong>" in klient.get("/ustawienia").text
     #: ten sam token = jeden skutek.
     powtorka = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}")
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 1
+
+
+@pokrywa_mutacje("zmien_srodowisko_ksef")
+def test_literowka_we_frazie_nie_zamyka_tokenu_zmiany_srodowiska(klient, konto, csrf_sesji, ustawienia, web_db):
+    """Literówka we frazie to odmowa przed zmianą środowiska: ten sam token wraca do poprawnej frazy
+    i zmiana przechodzi. Bez flagi odmowy token zostaje zamknięty i poprawka dostaje tę samą odmowę.
+    Po udanej zmianie odpowiedź niesie HX-Refresh, a formularz zostaje przy tym samym tokenie."""
+    domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
+    inne = "prod" if domyslne == "test" else "test"
+    zla = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}X")
+    assert "komunikat-blad" in zla.text and "Wpisz dokładnie" in zla.text
+    dobra = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}")
+    assert dobra.status_code == 200 and f"{domyslne.upper()} → {inne.upper()}" in dobra.text
+    assert dobra.headers.get("HX-Refresh") == "true"
+    assert _env_sesji(web_db, ustawienia) == inne
 
 
 def test_zla_fraza_nie_zmienia_srodowiska_ani_dziennika(klient, konto, csrf_sesji, ustawienia, web_db):
@@ -263,6 +291,19 @@ def test_zla_fraza_nie_zmienia_srodowiska_ani_dziennika(klient, konto, csrf_sesj
         assert "komunikat-blad" in odp.text and "Wpisz dokładnie" in odp.text
     assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 0
     assert _env_sesji(web_db, ustawienia) == domyslne
+
+
+def test_poprawiona_fraza_w_tym_samym_formularzu_zmienia_srodowisko(klient, konto, csrf_sesji, ustawienia, web_db):
+    # Zła fraza odmawia i zwalnia token, więc poprawna fraza wysłana tym samym formularzem ma się wykonać.
+    domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
+    inne = "prod" if domyslne == "test" else "test"
+    odmowa = _zmien(klient, csrf_sesji, inne, f"zmien na {inne}", token=TOKEN)
+    assert "Wpisz dokładnie" in odmowa.text
+    assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 0
+    odp = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}", token=TOKEN)
+    assert "komunikat-blad" not in odp.text
+    assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 1
+    assert _env_sesji(web_db, ustawienia) == inne
 
 
 def test_poprawiona_fraza_z_tym_samym_tokenem_zmienia_srodowisko(klient, konto, csrf_sesji, ustawienia, web_db):
@@ -277,7 +318,7 @@ def test_poprawiona_fraza_z_tym_samym_tokenem_zmienia_srodowisko(klient, konto, 
 
     dobra = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}", token=TOKEN + "p")
     assert f"{domyslne.upper()} → {inne.upper()}" in dobra.text
-    assert "nie została wykonana drugi raz" not in dobra.text
+    assert "nic nie zapisano drugi raz" not in dobra.text
     assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 1
     assert _env_sesji(web_db, ustawienia) == inne
 

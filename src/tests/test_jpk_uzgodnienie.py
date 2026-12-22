@@ -10,10 +10,14 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import uzgodnienie
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.rejestr_vat import nabycie
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, zapisz_xml_sme
 
 _OKRES = "2026-10"
@@ -64,6 +68,10 @@ def _wdt_w_eur(conn: sqlite3.Connection, *, kwota_kpir: str, netto_pln_kpir: str
     )
     conn.commit()
     rv.zasilanie_sprzedaz(conn, faktura_id)
+    # Dowód wywozu z 20.10 jest przed terminem deklaracji za październik (25.11): WDT wchodzi do JPK 0 % w tym miesiącu.
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura_id, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
+    )
     _zaksieguj_przychod_z_faktury(conn, faktura_id, kwota_kpir)
     return faktura_id
 
@@ -101,6 +109,32 @@ def test_zgodne_gdy_kpir_i_jpk_sie_pokrywaja(conn):
     assert raport.zgodne is True
     assert raport.roznica_niewyjasniona == Decimal("0")
     assert raport.wyjasnienia == ()
+
+
+def test_wnt_w_miesiacu_nie_blokuje_zgodnosci_uzgodnienia(conn):
+    """Ręcznie: w październiku 2026 jest faktura sprzedaży 1000,00 zł netto w KPiR i WNT 1000,00 zł netto (230,00 zł
+    VAT) w rejestrze nabycia. Ewidencja sprzedaży niesie WNT tylko jako nabycie (K_23/K_24), więc suma JPK to 1000,00 zł,
+    KPiR 1000,00 zł, różnica 0,00 zł i raport zgodny. Przed poprawką wiersz WNT szedł do niewyjaśnionych (zgodne False)."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),))
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+    conn.execute(
+        "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod, data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp, netto_pln, "
+        "stawka_vat, podatek_pln, prawo_do_odliczenia, vat_do_odliczenia_pln, srodek_trwaly) VALUES (?, 'WNT', 'DE', "
+        "'DE123456789', 'Dostawca Testowy GmbH', 'DE-FV/2026/9', '2026-10-10', '2026-10-10', 'PLN', '1000.00', NULL, "
+        "NULL, '1000.00', '23', '230.00', 'pelne', '230.00', 0)",
+        (_OKRES,),
+    )
+    conn.commit()
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert not raport.niewyjasnione
+    assert raport.zgodne is True
+    assert any("nabycie DE-FV/2026/9" in linia for linia in raport.wyjasnienia)
 
 
 def test_sprzedaz_sme_bez_kwot_k_wyjasniona_w_uzgodnieniu(conn, tmp_path):
@@ -201,6 +235,45 @@ def test_tekst_raportu_zawiera_okres_i_wynik(conn):
     assert "zero niewyjaśnionych rozbieżności" in tekst
 
 
+def test_faktura_wystawiona_przed_wykonaniem_wyjasniona_przesunieciem_okresu(conn):
+    """Faktura 1000,00 netto wystawiona 30.09, usługa wykonana 02.10. KPiR ma przychód we wrześniu (art. 14 ust. 1c
+    PIT: nie później niż wystawienie), rejestr VAT w październiku (art. 19a ust. 1 VAT: wykonanie).
+    Ręcznie: wrzesień KPiR 1000,00 − JPK 0,00 = 1000,00 wyjaśnione, niewyjaśniona 0,00; październik
+    JPK 1000,00 − KPiR 0,00 = −1000,00 wyjaśnione, niewyjaśniona 0,00. Przed poprawką oba miesiące zgłaszały
+    rozbieżność niewyjaśnioną: 1000,00 we wrześniu i −1000,00 w październiku."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/9", data="2026-09-30", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET data_sprzedazy = '2026-10-02' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00", miesiac="2026-09")
+
+    wrzesien = uzgodnienie.uzgodnij(conn, "2026-09")
+    pazdziernik = uzgodnienie.uzgodnij(conn, "2026-10")
+
+    assert wrzesien.suma_kpir_kol9 == Decimal("1000.00")
+    assert wrzesien.suma_jpk_netto_sprzedaz == Decimal("0")
+    assert wrzesien.roznica_niewyjasniona == Decimal("0")
+    assert any("przesunięcie okresu" in w and "KPiR za 2026-09" in w for w in wrzesien.wyjasnienia)
+    assert pazdziernik.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert pazdziernik.roznica_niewyjasniona == Decimal("0")
+    assert any("rejestr VAT za 2026-10" in w for w in pazdziernik.wyjasnienia)
+
+
+def test_uzgodnienie_odmawia_spolce_bez_kpir(conn, tmp_path):
+    """Spółka z o.o. nie prowadzi KPiR, więc uzgodnienie KPiR z JPK nie ma z czym zestawiać. Przed poprawką
+    `polecenia.uzgodnij_kpir_jpk` zwracało raport, a każda faktura spółki była zgłaszana jako BRAK wpisu KPiR.
+    Odmowa `KonfiguracjaError` pada przed odczytem rejestru (okno i strona idą tą funkcją). JDG przechodzi bez zmian."""
+    spolka = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={"firma": {"forma_prawna": "sp_zoo"}})
+    jdg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={"firma": {"forma_prawna": "jdg"}})
+
+    with pytest.raises(KonfiguracjaError):
+        polecenia.uzgodnij_kpir_jpk(spolka, conn, _OKRES, kontekst=None)
+
+    assert polecenia.uzgodnij_kpir_jpk(jdg, conn, _OKRES, kontekst=None).zgodne
+
+
 def _raport_kasy_23(conn: sqlite3.Connection, *, okres: str, dowod: str, data: str, brutto: str) -> None:
     """Raport kasy (RO) 23 %: netto i podatek liczone ręcznie z brutto (brutto / 1,23)."""
     netto, podatek = {"1230.00": ("1000.00", "230.00")}[brutto]
@@ -242,6 +315,26 @@ def test_raport_kasy_zgodny_z_przychodem_bez_faktury_w_kpir(conn):
     assert any("zgodny z raportami kasy" in linia for linia in raport.wyjasnienia)
 
 
+def test_faktura_do_paragonu_nie_liczy_sie_drugi_raz_obok_raportu_kasy(conn):
+    # Ręcznie: RO netto 1000,00 zł (brutto 1230,00 przy 23 %) i faktura do paragonu FV/2026/20 netto 100,00 zł.
+    # JPK ma sumę 1000,00 zł (sama RO), KPiR 1000,00 zł przychodu bez faktury: zgodne, a FP jest tylko wyjaśnieniem.
+    _raport_kasy_23(conn, okres=_OKRES, dowod="RO/2026/0001", data="2026-10-12", brutto="1230.00")
+    _przychod_bez_faktury(conn, miesiac=_OKRES, kwota="1000.00")
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/20", data="2026-10-14", pozycje=(("23", "100.00", "23.00"),)
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET faktura_do_paragonu = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is True
+    assert any("FV/2026/20" in linia for linia in raport.wyjasnienia)
+
+
 def test_raport_kasy_bez_wpisu_w_kpir_zostaje_niewyjasniony(conn):
     # Ręcznie: RO netto 1000,00 zł, KPiR 0 zł. JPK ma 1000,00 zł sprzedaży, KPiR 0 zł: różnica -1000,00 zł.
     _raport_kasy_23(conn, okres=_OKRES, dowod="RO/2026/0001", data="2026-10-12", brutto="1230.00")
@@ -279,6 +372,15 @@ def _faktura_w_rejestrze(
         conn.commit()
     if z_rejestrem:
         rv.zasilanie_sprzedaz(conn, faktura_id)
+    if eur and z_rejestrem:
+        # Dowód wywozu z 20. dnia miesiąca faktury jest przed terminem deklaracji za ten miesiąc: WDT 0 % w nim.
+        nabycie.zapisz_dowod(
+            conn,
+            faktura_sprzedazy_id=faktura_id,
+            rodzaj="WDT",
+            data_otrzymania=date.fromisoformat(data[:8] + "20"),
+            dokument=f"CMR {nr}/2026",
+        )
     conn.execute(
         "UPDATE faktura_sprzedazy SET seria = ?, numer = ? WHERE id = ?",
         (seria, f"{seria}/2026/{nr}", faktura_id),
@@ -371,3 +473,219 @@ def test_rozliczenie_zaliczki_w_eur_roznica_kursowa_bez_zaliczki(conn):
     assert any("różnica kursowa 30.00" in linia for linia in listopad.wyjasnienia)
     assert listopad.roznica_niewyjasniona == Decimal("0")
     assert listopad.zgodne is True
+
+
+def _faktura_kasowa(conn: sqlite3.Connection, *, nr: int) -> int:
+    """Faktura 23 % na metodzie kasowej, wystawiona 5.10.2026. Rejestr niesie całą fakturę z `kasowa = 1`
+    (migracja 0231), a JPK bierze z niej części z dni zapłaty przez `podatki.vat_kasowy`."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer=f"FV/2026/{nr}", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.execute("UPDATE rejestr_vat_sprzedaz SET kasowa = 1 WHERE faktura_sprzedazy_id = ?", (faktura_id,))
+    conn.commit()
+    return faktura_id
+
+
+def test_kasowa_bez_zaplaty_w_okresie_nie_wchodzi_do_jpk_a_kpir_wyjasniony(conn):
+    """Ręcznie: faktura 1000,00 zł netto wykonana w październiku, bez zapłaty. JPK za październik nie ma ani
+    grosza (VAT idzie z zapłaty, art. 21 ust. 1 ustawy o VAT), KPiR ma 1000,00 zł, różnica 1000,00 zł wyjaśniona
+    metodą kasową. Przed poprawką wiersz z `kasowa = 1` wchodził do sumy JPK: 1000,00 zł zamiast 0,00 zł."""
+    faktura_id = _faktura_kasowa(conn, nr=1)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("0.00")
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert any("metoda kasowa" in linia for linia in raport.wyjasnienia)
+    assert raport.zgodne is True
+
+
+def test_kasowa_zaplata_w_listopadzie_wyjasniona_przychodem_z_pazdziernika(conn):
+    """Ręcznie: faktura z października (1000,00 zł netto, 230,00 zł VAT) zapłacona 5.11.2026 w całości (1230,00 zł).
+    Listopad: JPK ma część z zapłaty 1000,00 zł netto, KPiR listopad 0,00 zł. Różnica -1000,00 zł wyjaśniona
+    przychodem w KPiR za październik. Przed poprawką listopad w JPK był 0,00 zł (rejestr czytany z jego okresu)."""
+    faktura_id = _faktura_kasowa(conn, nr=1)
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) VALUES (?, ?, ?)",
+        (faktura_id, "2026-11-05", "1230.00"),
+    )
+    conn.commit()
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+
+    listopad = uzgodnienie.uzgodnij(conn, "2026-11")
+    assert listopad.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert listopad.suma_kpir_kol9 == Decimal("0")
+    assert any("metoda kasowa" in linia for linia in listopad.wyjasnienia)
+    assert listopad.zgodne is True
+
+
+def test_faktura_do_paragonu_poza_suma_jpk_a_kpir_wyjasniony(conn):
+    """Ręcznie: faktura do paragonu 1000,00 zł netto (230,00 zł VAT) w październiku. Sprzedaż jest w raporcie kasy RO,
+    więc FP nie wchodzi do sum JPK (jak w deklaracji): JPK 0,00 zł, KPiR 1000,00 zł, różnica wyjaśniona jako FP.
+    Przed poprawką wiersz z typem FP szedł do sumy: 1000,00 zł zamiast 0,00 zł."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/3", data="2026-10-12", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET faktura_do_paragonu = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("0")
+    assert any("paragonu" in linia for linia in raport.wyjasnienia)
+    assert raport.zgodne is True
+
+
+def test_wdt_bez_dowodu_wykazane_w_pozniejszym_okresie_wyjasnione_w_obu_miesiacach(conn):
+    """Ręcznie: WDT 1000,00 zł netto z 15.09.2026, stawka krajowa 23 %, bez dowodu wywozu przed terminem. Wrzesień:
+    KPiR 1000,00 zł, JPK 0,00 zł (dostawa wykazana w późniejszym okresie), różnica wyjaśniona WDT. Listopad, gdzie
+    JPK ją wykazuje (K_19 1000,00 zł), KPiR 0,00 zł, różnica -1000,00 zł wyjaśniona przychodem z września.
+    Przed poprawką wrzesień dostawał 1000,00 zł z rejestru zamiast 0,00 zł."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/4", data="2026-09-15", pozycje=(("0 WDT", "1000.00", "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE', nabywca_rodzaj_id = 'vat_ue' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura_id, stawka_vat="23")
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00", miesiac="2026-09")
+
+    wrzesien = uzgodnienie.uzgodnij(conn, "2026-09")
+    assert wrzesien.suma_jpk_netto_sprzedaz == Decimal("0")
+    assert wrzesien.zgodne is True
+    assert any("WDT" in linia for linia in wrzesien.wyjasnienia)
+
+    listopad = uzgodnienie.uzgodnij(conn, "2026-11")
+    assert listopad.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert listopad.zgodne is True
+
+
+def test_dwa_znoszace_sie_braki_nie_daja_zgodnosci(conn):
+    """Ręcznie: faktura A za 1000,00 zł netto jest w rejestrze VAT za październik, a nie w KPiR. Faktura B za
+    1000,00 zł netto jest w KPiR, a nie w rejestrze VAT. Suma KPiR 1000,00 zł = suma JPK 1000,00 zł, więc różnica
+    sum wynosi 0,00 zł, ale obie pozycje są niewyjaśnione. Przed poprawką raport mówił „zgodne”."""
+    faktura_a = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_a)
+    faktura_b = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", data="2026-10-06", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    _zaksieguj_przychod_z_faktury(conn, faktura_b, "1000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is False
+    assert len(raport.niewyjasnione) == 2
+    assert any(f"faktura_sprzedazy_id={faktura_a}:" in linia and "BRAK odpowiadającego" in linia
+               for linia in raport.niewyjasnione)
+    assert any(f"faktura_sprzedazy_id={faktura_b} " in linia and "BRAK w rejestrze VAT" in linia
+               for linia in raport.niewyjasnione)
+
+
+def test_dwie_faktury_pln_z_inna_kwota_w_kpir_nie_znosza_sie_w_zgodnosc(conn):
+    """Ręcznie: faktura A za 1000,00 zł netto ma w KPiR 900,00 zł (−100,00 zł), faktura B za 1000,00 zł netto ma w KPiR
+    1100,00 zł (+100,00 zł). Suma KPiR 2000,00 zł = suma JPK 2000,00 zł, różnica sum 0,00 zł, ale obie kwoty są
+    niewyjaśnione. Przed poprawką raport mówił „zgodne”."""
+    faktura_a = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_a)
+    _zaksieguj_przychod_z_faktury(conn, faktura_a, "900.00")
+    faktura_b = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", data="2026-10-06", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_b)
+    _zaksieguj_przychod_z_faktury(conn, faktura_b, "1100.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("2000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("2000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is False
+    assert len(raport.niewyjasnione) == 2
+
+
+def test_faktura_w_rejestrze_bez_wpisu_kpir_zostaje_niewyjasniona(conn):
+    """Ręcznie: faktura za 1000,00 zł netto jest w rejestrze VAT za październik, a w KPiR nie ma jej wpisu. Suma JPK
+    1000,00 zł, suma KPiR 0,00 zł, różnica −1000,00 zł, niewyjaśniona w całości."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/3", data="2026-10-07", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("0")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == Decimal("-1000.00")
+    assert raport.zgodne is False
+    assert len(raport.niewyjasnione) == 1
+    assert "BRAK odpowiadającego wpisu KPIR" in raport.niewyjasnione[0]
+
+
+def _kasowa_10000(conn: sqlite3.Connection) -> int:
+    """Faktura 23 % na metodzie kasowej, wystawiona 5.10.2026: 10000,00 zł netto, 2300,00 zł VAT."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/7", data="2026-10-05", pozycje=(("23", "10000.00", "2300.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.execute("UPDATE rejestr_vat_sprzedaz SET kasowa = 1 WHERE faktura_sprzedazy_id = ?", (faktura_id,))
+    conn.commit()
+    return faktura_id
+
+
+def test_kasowa_kwota_kpir_inna_niz_faktura_zostaje_niewyjasniona(conn):
+    """Ręcznie: faktura kasowa 10000,00 zł netto wykonana w październiku, bez zapłaty, więc JPK za październik 0,00 zł.
+    KPiR ma 1000,00 zł. Metoda kasowa nie tłumaczy kwoty spoza faktury, więc 1000,00 zł zostaje niewyjaśnione.
+    Przed poprawką wiersz szedł jako „metoda kasowa — wyjaśnione”, zgodne True."""
+    faktura_id = _kasowa_10000(conn)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("0.00")
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == Decimal("1000.00")
+    assert len(raport.niewyjasnione) == 1
+    assert raport.zgodne is False
+
+
+def test_kasowa_zaplata_z_kpir_innej_kwoty_zostaje_niewyjasniona(conn):
+    """Ręcznie: faktura kasowa 10000,00 zł netto z października, zapłacona 5.11.2026 w całości (12300,00 zł brutto).
+    JPK listopad to 10000,00 zł. KPiR za październik ma 1000,00 zł, nie 10000,00 zł, więc przychód z października nie
+    tłumaczy listopadowego JPK: różnica -10000,00 zł zostaje niewyjaśniona. Przed poprawką listopad był zgodny."""
+    faktura_id = _kasowa_10000(conn)
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) VALUES (?, ?, ?)",
+        (faktura_id, "2026-11-05", "12300.00"),
+    )
+    conn.commit()
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00")
+
+    listopad = uzgodnienie.uzgodnij(conn, "2026-11")
+    assert listopad.suma_jpk_netto_sprzedaz == Decimal("10000.00")
+    assert listopad.roznica_niewyjasniona == Decimal("-10000.00")
+    assert listopad.zgodne is False
+
+
+def test_faktura_do_paragonu_z_kpir_innej_kwoty_zostaje_niewyjasniona(conn):
+    """Ręcznie: faktura do paragonu 1000,00 zł netto w październiku, w KPiR 500,00 zł. FP jest poza JPK, więc JPK 0,00 zł,
+    a różnica 500,00 zł zostaje niewyjaśniona: wyjaśnia FP tylko cały przychód z faktury. Przed poprawką zgodne True."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/8", data="2026-10-12", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET faktura_do_paragonu = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "500.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("0")
+    assert raport.roznica_niewyjasniona == Decimal("500.00")
+    assert raport.zgodne is False

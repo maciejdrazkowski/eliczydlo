@@ -480,10 +480,12 @@ def przelacznik_z_falszywym_wpisem(qtbot, tmp_path, dwa_podmioty, pomost_zadan):
 def test_odmowa_wyboru_z_naglowka_cofa_nip_i_kontekst_do_firmy_otwartej(
     qtbot, przelacznik_z_falszywym_wpisem
 ):
-    """Wybór pozycji w nagłówku podbija kontekst powłoki PRZED decyzją
-    przełącznika. Po odmowie lista w nagłówku i `entity_id` kontekstu mają
-    wrócić do firmy A, bo zlecenia idą z tym `entity_id` na bazę otwartą.
-    Bez cofnięcia okno pokazałoby NIP B nad księgami A."""
+    """Odmowa wyboru z nagłówka cofa listę do firmy A, a kontekst powłoki zostaje na A.
+
+    Wybór pozycji w nagłówku nie zmienia kontekstu przed decyzją przełącznika, więc
+    odmowa cofa tylko to, co lista pokazuje. Po odmowie lista w nagłówku i `entity_id`
+    kontekstu mają wskazywać firmę A, bo zlecenia idą z tym `entity_id` na bazę otwartą.
+    Bez cofnięcia lista pokazywałaby NIP B nad księgami A."""
     przelacznik = przelacznik_z_falszywym_wpisem
     okno = przelacznik.okno
     assert okno is not None
@@ -621,7 +623,8 @@ def test_przycisk_dodaj_podmiot_jest_czynny_i_pokazuje_procedure(
         qtbot.addWidget(ekran)
         assert ekran._przycisk_dodaj.isEnabled()
 
-        ekran.pokaz_procedure_dodania()
+        # Klik, a nie wywołanie slotu: bez podłączenia `clicked` przycisk byłby czynny i nic by nie robił.
+        ekran._przycisk_dodaj.click()
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -630,6 +633,20 @@ def test_przycisk_dodaj_podmiot_jest_czynny_i_pokazuje_procedure(
     okno = zapadka_okien_bledu.statyczne[0]
     assert "eliczydlo podmiot zaloz" in okno.tekst
     assert "--nip" in okno.tekst
+
+
+def test_zmiana_roku_w_pasku_zmienia_rok_liczenia_i_ustawien(qtbot, przelacznik_na_a):
+    """Selektor roku w pasku ma zmienić rok, z którego okno liczy, drukuje i eksportuje,
+    a nie tylko napis. Test wywołuje prawdziwy sygnał `valueChanged` przez `setValue`,
+    a nie `_rok_z_naglowka` wprost. Bez `wybor_roku.valueChanged.connect(self.rok_zmieniony)`
+    rok w stanie zostaje stary, a ten test pada.
+    """
+    okno = przelacznik_na_a.okno
+    assert okno is not None
+    okno._naglowek.wybor_roku.setValue(2031)
+
+    assert okno._stan.rok_podatkowy == 2031
+    assert okno._ekran_ustawienia._selektor_roku.value() == 2031
 
 
 def test_polecenie_z_procedury_podmiotu_przechodzi_parser_cli(monkeypatch):
@@ -703,3 +720,161 @@ def test_przelaczenie_w_locie_odmawia_zamiast_gubic_wynik_zapisu(qtbot, przelacz
     zwolnij.set()
     qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=5000)
     assert przelacznik.watek is stary_watek
+
+
+
+# --- ostrzeżenia i awarie widoczne w oknie, nie tylko zwracane z funkcji ---
+
+
+def test_uszkodzony_rejestr_pokazuje_ostrzezenie_w_pasku_naglowka(
+    qtbot, tmp_path, dwa_podmioty, pomost_zadan
+):
+    """Okno, które wstaje z uszkodzonym rejestrem, ma to powiedzieć w pasku statusu nagłówka.
+    Sam zwrot z `pozycje_podmiotow` nie wystarcza: bez wpisu na pasku właściciel widzi jedną
+    firmę bez słowa wyjaśnienia."""
+    from eliczydlo.gui.powloka import STAN_BLAD, STAN_ZAKONCZONO
+
+    a, _b, _rejestr = dwa_podmioty
+    cfg = core_config.wczytaj(sciezka_config=a.plik_config)
+    zepsuty = tmp_path / "zepsuty-okno.toml"
+    zepsuty.write_text("[[podmiot]\nto nie jest TOML", encoding="utf-8")
+    _pozycje, ostrzezenie = przelaczanie.pozycje_podmiotow(cfg, rejestr=zepsuty)
+    assert "rejestr" in ostrzezenie.lower()
+
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    przelacznik = PrzelacznikPodmiotu(cfg, watek, rejestr=zepsuty)
+    try:
+        przelacznik.zbuduj_okno()
+        okno = przelacznik.okno
+        assert okno is not None
+        # Pulpit wraca z wątku asynchronicznie i kończy się „Gotowe” (`status.gotowe`), a potem stopka przechodzi
+        # w „dane na dzień”. Czekamy na stopkę, żeby sprawdzić pasek PO odpowiedzi, a nie przed nią.
+        qtbot.waitUntil(lambda: okno._stopka.stan() == STAN_ZAKONCZONO, timeout=5000)
+        # `text()` zwraca napis przycięty do szerokości paska, a `pelny_tekst()` to ostrzeżenie w całości.
+        assert okno._naglowek.status.pelny_tekst() == ostrzezenie
+        assert okno._naglowek.status.stan() == STAN_BLAD
+    finally:
+        if przelacznik.okno is not None:
+            przelacznik.okno.close()
+            przelacznik.okno.deleteLater()
+        przelacznik.watek.zatrzymaj()
+        przelacznik.watek.wait()
+
+
+def test_baza_drugiej_firmy_nieotwieralna_daje_ekran_awaryjny_a_nie_brak_okna(
+    qtbot, dwa_podmioty, pomost_zadan, monkeypatch
+):
+    """Przejście na firmę B z plikiem bazy, którego nie da się otworzyć (nie jest SQLite).
+    Okno A jest już zamknięte, więc `_na_nieudane_przelaczenie` w `aplikacja` ma pokazać ekran
+    awaryjny, a `quitOnLastWindowClosed` ma wrócić do True. Bez tego program zostaje bez okna i bez
+    komunikatu."""
+    from PySide6.QtWidgets import QApplication
+
+    from eliczydlo.gui import aplikacja
+    from eliczydlo.gui.watek_zdalny import utworz_watek as oryginalny_utworz_watek
+
+    a, b, _rejestr = dwa_podmioty
+    cfg_b = core_config.wczytaj(sciezka_config=b.plik_config)
+    cfg_b.sciezka("baza_danych").write_bytes(b"to nie jest baza SQLite\n" * 64)
+    cfg = core_config.wczytaj(sciezka_config=a.plik_config)
+
+    def z_podgladem_zadan(cfg_, entity_id=None):
+        watek = oryginalny_utworz_watek(cfg_, entity_id)
+        pomost_zadan.sledz(watek)
+        return watek
+
+    monkeypatch.setattr(aplikacja, "utworz_watek", z_podgladem_zadan)
+    monkeypatch.setattr(przelaczanie, "utworz_watek", z_podgladem_zadan)
+    okna: list[object] = []
+    awaryjne: list[BaseException] = []
+    monkeypatch.setattr(aplikacja, "_pokaz_okno_glowne", okna.append)
+    monkeypatch.setattr(
+        aplikacja,
+        "_pokaz_ekran_awaryjny",
+        lambda wyjatek, _sciezka_log, _uchwyty: awaryjne.append(wyjatek),
+    )
+    uchwyty: dict[str, object] = {}
+    aplikacja._wystartuj(cfg, None, uchwyty)
+    qtbot.waitUntil(lambda: len(okna) == 1, timeout=10000)
+    przelacznik = uchwyty["przelacznik"]
+    assert isinstance(przelacznik, PrzelacznikPodmiotu)
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
+
+    try:
+        with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=10000):
+            przelacznik.przelacz(NIP_B)
+        qtbot.waitUntil(lambda: len(awaryjne) == 1, timeout=10000)
+        assert not isinstance(awaryjne[0], OknoError)
+        assert przelacznik.okno is None
+        assert QApplication.quitOnLastWindowClosed() is True
+    finally:
+        przelacznik.watek.zatrzymaj()
+        przelacznik.watek.wait()
+
+
+def test_wybor_firmy_z_listy_naglowka_przelacza_podmiot(qtbot, dwa_podmioty, przelacznik_na_a, pomost_zadan):
+    """Wybór firmy B z listy w nagłówku przełącza program: nowe okno pokazuje B.
+
+    Ręcznie: lista ma A na indeksie 0 i B na indeksie 1. Okno zleca własne odczyty startu,
+    więc czekamy na pustą kolejkę, tak jak `_przelacz_i_poczekaj`. Ścieżka idzie przez
+    `setCurrentIndex`, czyli przez to samo podłączenie, którym działa kliknięcie w nagłówku.
+    Przy poprawnym rejestrze nie ma odmowy, więc przychodzi `okno_zbudowane`."""
+    przelacznik = przelacznik_na_a
+    lista = przelacznik.okno._naglowek.wybor_podmiotu._lista
+    indeks_b = lista.findData(NIP_B)
+    assert indeks_b >= 0
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
+
+    with qtbot.waitSignal(przelacznik.okno_zbudowane, timeout=10000) as blok:
+        lista.setCurrentIndex(indeks_b)
+    nowe_okno = blok.args[0]
+    pomost_zadan.sledz(przelacznik.watek)
+
+    assert przelacznik.okno is nowe_okno
+    assert przelacznik.cfg.firma_nip == NIP_B
+    assert nowe_okno.kontekst_powloki.entity_id == NIP_B
+    assert nowe_okno._naglowek.wybor_podmiotu.entity_id() == NIP_B
+
+
+def test_wybor_z_naglowka_w_locie_odmawia_i_nie_gubi_wyniku_zapisu(qtbot, przelacznik_na_a, pomost_zadan):
+    """Wybór firmy B z listy w nagłówku, gdy zapis jest w toku: odmowa, okno i kontekst zostają na A,
+    a wynik zapisu wraca do wątku.
+
+    Zapis trwa, więc odmowa jest uczciwa. Rewizja kontekstu nie może się zmienić przy odmowie:
+    `przyjmij` odrzuca odpowiedź, jeśli jej rewizja różni się od bieżącej, więc podbita rewizja
+    gubiłaby wynik zlecenia w locie. Bez poprawki wybór podbijał kontekst na B i odmowa cofała go
+    na A, czyli rewizja rosła dwa razy."""
+    przelacznik = przelacznik_na_a
+    okno = przelacznik.okno
+    stary_watek = przelacznik.watek
+    lista = okno._naglowek.wybor_podmiotu._lista
+    zwolnij = threading.Event()
+    odmowy: list[BaseException] = []
+    przelacznik.przelaczenie_nieudane.connect(odmowy.append)
+
+    def _zapis(cfg, conn, kontekst):
+        zwolnij.wait(2)
+        return "zapisano"
+
+    qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=10000)
+    rewizja_przed = okno.kontekst_powloki.rewizja
+    with pomost_zadan.czekaj_na(qtbot, "zapis-w-locie", timeout=5000):
+        okno.kontekst_powloki.wyslij(stary_watek, "zapis-w-locie", _zapis, opis="test zapisu")
+        assert stary_watek.zadan_w_toku() == 1
+        lista.setCurrentIndex(lista.findData(NIP_B))
+        assert okno.kontekst_powloki.rewizja == rewizja_przed
+        zwolnij.set()
+
+    assert len(odmowy) == 1
+    assert isinstance(odmowy[0], OknoError)
+    assert "w tle" in str(odmowy[0])
+    assert przelacznik.okno is okno
+    assert przelacznik.watek is stary_watek
+    assert przelacznik.cfg.firma_nip == NIP_A
+    assert okno.kontekst_powloki.entity_id == NIP_A
+    assert okno.kontekst_powloki.rewizja == rewizja_przed
+    assert lista.itemData(lista.currentIndex()) == NIP_A
+    assert ("zapis-w-locie", "zapisano") in pomost_zadan.wyniki

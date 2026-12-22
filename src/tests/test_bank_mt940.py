@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bank import mt940
+from eliczydlo.bank import mt940, rachunki
 from eliczydlo.bledy import NieprawidloweDaneError
 from tests.conftest import REPO_ROOT
 
@@ -272,7 +272,7 @@ def test_dekodowanie_niepoprawnych_bajtow_dochodzi_do_bledu_struktury_a_nie_cich
     ],
 )
 def test_rachunek_wlasny_bez_dopiskow_banku(pole, rachunek):
-    assert mt940._rachunek_z_pola_25(pole) == rachunek
+    assert rachunki.rachunek_z_pola_25(pole) == rachunek
 
 
 def _wyciag(rachunek_wlasny: str, opis: str = "Zaplata FV/2026/1") -> str:

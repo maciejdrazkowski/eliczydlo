@@ -237,7 +237,7 @@ połączenia, tylko do odczytu: …”, „Kopia mogła się zestarzeć, odświe
 30 s, i przycisk „Odśwież kopię” (`odswiez_zadano` → `watek.odswiez_kopie()`). Ten sam stan dostaje
 stopka pulpitu (`EkranPulpit.ustaw_stan_kopii`, napis z `stan_kopii.opis_zrodla`: „Źródło: kopia
 ksiąg z serwera z 14:05, rok 2026.” zamiast „lokalna baza programu”). Po pobraniu kopii
-na prośbę użytkownika albo po odmowie „kopia nieaktualna” wątek emituje `kopia_odswiezona`.
+na prośbę użytkownika albo po odmowie „kopia nieaktualna” wątek emituje `kopia_odswiezona`. Okno przekazuje go ekranom jako `KontekstPowloki.kopia_odswiezona`: ekran z danymi z kopii nie czyści się: wybór, wpisane pola i operacja w toku zostają, a ekran czyta od nowa tylko to, co podał jako `na_odswiezenie_kopii`. Zmiana podmiotu czyści ekran jak dotąd.
 
 **Zapis.** Wątek wysyła z zapisem znacznik kopii, na której użytkownik zdecydował; serwer z
 nowszymi danymi odmawia (`kopia_nieaktualna`), a wątek pobiera nową kopię. Po udanym zapisie wątek
@@ -260,6 +260,12 @@ bez połączenia kończą się w wątku odmową z kodem `okno.brak_polaczenia` b
 mówi jeden komunikat, pasek kopii, a ekrany Centrum systemu z danymi serwera (Podmioty, Ustawienia
 firmy, Backup, Diagnostyka) pokazują zamiast okna błędu banner „Wymaga połączenia z serwerem”
 (`bez_polaczenia.BannerBezPolaczenia`), zdejmowany przy pierwszym udanym odczycie.
+
+**Skrzynka bez połączenia.** Skrzynka stoi na `ODCZYTY_SERWERA` tylko dlatego, że certyfikat KSeF leży w
+sekretach serwera. Gdy odczyt kończy się `okno.brak_polaczenia`, ekran nie pokazuje okna błędu ani stanu 5, tylko
+wywołuje `klienci.polecenia.pobierz_skrzynke_pracy_z_kopii` (`ODCZYTY_LOKALNE`): pozycje z kopii bez certyfikatu,
+a w pasie źródeł zdanie „Certyfikat KSeF nie został sprawdzony”. Po „Odśwież kopię” okno odświeża skrzynkę
+i znowu czyta serwer.
 
 **Wyjątki łącza** przechodzą do ekranów bez tłumaczenia, jak wyjątki domenowe w trybie lokalnym:
 `OknoError` z kodem `okno.brak_polaczenia` (nic nie zmieniono), `WynikNierozstrzygniety` (zapis wysłany, wyniku brak)

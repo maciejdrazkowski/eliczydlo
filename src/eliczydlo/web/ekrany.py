@@ -40,6 +40,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import ekrany_gui, trasy, uklad
+from eliczydlo.web.auth import sesje
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.ustawienia import UstawieniaWeb
@@ -213,7 +214,7 @@ class KontekstEkranu:
 
     @property
     def csrf(self) -> str:
-        return self.sesja.csrf
+        return sesje.csrf_formularza(self.sesja.csrf, self.sesja.entity_id)
 
     @property
     def rok_biezacy(self) -> int:

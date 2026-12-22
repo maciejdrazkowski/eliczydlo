@@ -6,6 +6,8 @@ Mutacje dowodzą skutkiem: wiersz w `wspolnik_spolki` albo `zaliczka_wspolnika` 
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -61,6 +63,61 @@ def test_post_popraw_zmienia_udzial_i_zapisuje_dziennik(klient, csrf_sesji, usta
     assert "Poprawiono wspólnika Anna Testowa: udział 1/3, liniowy." in odp.text
     assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki WHERE udzial_licznik = 1 AND udzial_mianownik = 3") == 1
     assert liczba_dziennika(ustawienia, "spolka.wspolnik.popraw") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_zly_format_miesiaca_pokazuje_komunikat_a_nie_500(klient, csrf_sesji):
+    """`01-2027` dawałoby rok `01-2` w składkach i błąd 500. Strona mamy pokazać odmowę o formacie miesiąca,
+    bez zaliczek i bez składek za ten napis."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+
+    odp = klient.get("/wspolnicy-spolki", params={"miesiac": "01-2027"})
+
+    assert odp.status_code == 200
+    assert "w formacie RRRR-MM, np. 2027-01." in odp.text
+    assert "Za 01-2027 nie ma zapisanych zaliczek" not in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_formularz_poprawki_zapisuje_wspolnika_pokazanego(klient, csrf_sesji, ustawienia):
+    """Dwóch wspólników o różnych danych. Formularz poprawki ma ukryte `wspolnik_id` tego, którego dane
+    strona pokazuje (`?wybrany=2`), a nie listy z pierwszym wspólnikiem. Zapis idzie do wspólnika 2, wspólnik 1 zostaje."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/3").status_code == 200
+    assert _dodaj(
+        klient, csrf_sesji, nazwa="Jan Testowy", udzial="2/3", forma="skala", token="token-wspolnik-2-0123456789abcdef"
+    ).status_code == 200
+
+    pokazany = klient.get("/wspolnicy-spolki", params={"wybrany": "2"})
+
+    assert pokazany.status_code == 200
+    assert re.findall(r'name="wspolnik_id" value="(\d+)"', pokazany.text) == ["2"]
+    assert 'id="popraw-wspolnik"' not in pokazany.text
+    assert "Wspólnik: <strong>Jan Testowy</strong>" in pokazany.text
+
+    odp = klient.post(
+        "/wspolnicy-spolki/popraw",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-popraw-2-0123456789abcdef",
+            "wspolnik_id": "2",
+            "udzial": "2/3",
+            "forma": "liniowy",
+            "obowiazuje_od": "2027-01-01",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Poprawiono wspólnika Jan Testowy: udział 2/3, liniowy." in odp.text
+    assert _liczba(
+        ustawienia,
+        "SELECT count(*) FROM wspolnik_spolki WHERE id = 2 AND udzial_licznik = 2 AND udzial_mianownik = 3 "
+        "AND forma_opodatkowania = 'liniowy'",
+    ) == 1
+    assert _liczba(
+        ustawienia,
+        "SELECT count(*) FROM wspolnik_spolki WHERE id = 1 AND udzial_licznik = 1 AND udzial_mianownik = 3 "
+        "AND forma_opodatkowania = 'liniowy'",
+    ) == 1
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
@@ -177,6 +234,51 @@ def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawi
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_policz_i_cofnij_zostaja_na_stronie_z_linkiem_do_miesiaca(klient, csrf_sesji, ustawienia):
+    """Wynik zostaje na stronie bez przeładowania (HX-Refresh gubi komunikat), z linkiem do ?miesiac= i z nowym
+    tokenem w formularzu, więc kolejne wysłanie nie wraca odpowiedzią poprzedniej operacji."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+    assert (
+        _dodaj(klient, csrf_sesji, nazwa="Jan Testowy", udzial="1/2", token="token-jan-0123456789abcdef").status_code
+        == 200
+    )
+    for wspolnik_id, token in (("1", "token-skladki-anna-0123456789abcdef"), ("2", "token-skladki-jan-0123456789abcdef")):
+        zero = klient.post(
+            "/wspolnicy-spolki/skladki",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": token,
+                "wspolnik_id": wspolnik_id,
+                "miesiac": "2027-01",
+                "spoleczne": "0",
+                "zdrowotna": "0",
+            },
+        )
+        assert zero.status_code == 200
+
+    odp = klient.post(
+        "/wspolnicy-spolki/policz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZMIANY, "miesiac": "2027-01"},
+    )
+    assert odp.status_code == 200
+    assert "HX-Refresh" not in odp.headers
+    assert "Policzono zaliczki wspólników za 2027-01: 2." in odp.text
+    assert 'href="/wspolnicy-spolki?miesiac=2027-01"' in odp.text
+    nowy = re.search(r'id="tok-wynik-wspolnicy-policz" name="token_operacji" value="([^"]+)" hx-swap-oob', odp.text)
+    assert nowy is not None and nowy.group(1) != TOKEN_ZMIANY
+
+    cofniete = klient.post(
+        "/wspolnicy-spolki/cofnij",
+        data={"csrf": csrf_sesji, "token_operacji": "token-cofnij-0123456789abcdef", "miesiac": "2027-01"},
+    )
+    assert cofniete.status_code == 200
+    assert "HX-Refresh" not in cofniete.headers
+    assert "Usunięto zaliczki wspólników za 2027-01: 2." in cofniete.text
+    assert 'href="/wspolnicy-spolki?miesiac=2027-01"' in cofniete.text
+    assert re.search(r'id="tok-wynik-wspolnicy-cofnij" name="token_operacji" value="([^"]+)" hx-swap-oob', cofniete.text)
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 @pokrywa_mutacje("zapisz_skladki_wspolnika_spolki")
 def test_post_zapisuje_skladki_wspolnika_i_pokazuje_odliczenie(klient, csrf_sesji, ustawienia):
     """Składki za styczeń: społeczne 1 000,00 zł i zdrowotna 400,00 zł. Zapis idzie do tabeli i do dziennika."""
@@ -205,17 +307,58 @@ def test_post_zapisuje_skladki_wspolnika_i_pokazuje_odliczenie(klient, csrf_sesj
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 def test_poprawka_pokazuje_dane_wybranego_wspolnika(klient, csrf_sesji, ustawienia):
-    # Wspólnik na skali: poprawka ma pokazać jego udział, datę i formę zamiast domyślnej wartości.
+    # Dwaj wspólnicy o różnym udziale, dacie i formie: poprawka z ?wybrany=2 ma pokazać dane drugiego,
+    # a nie pierwszego z listy. Wspólnik nr 1 to Anna (1/2, skala), nr 2 to Jan (1/3, liniowy, od 2027-02-01).
     assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2", forma="skala").status_code == 200
+    assert (
+        _dodaj(
+            klient,
+            csrf_sesji,
+            nazwa="Jan Testowy",
+            udzial="1/3",
+            forma="liniowy",
+            token="token-dodaj-jan-0123456789abcdef",
+            obowiazuje_od="2027-02-01",
+        ).status_code
+        == 200
+    )
 
-    odp = klient.get("/wspolnicy-spolki?wybrany=1")
+    odp = klient.get("/wspolnicy-spolki?wybrany=2")
 
     assert odp.status_code == 200
-    assert 'value="1/2"' in odp.text
-    assert 'value="2027-01-01"' in odp.text
-    assert '<option value="skala" selected>skala</option>' in odp.text
-    assert '<option value="" selected>wybierz formę</option>' in odp.text
-    assert "Anna Testowa, nr 1, od 2027-01-01, do bez końca" in odp.text
+    assert 'value="1/3"' in odp.text
+    assert 'value="2027-02-01"' in odp.text
+    assert '<option value="liniowy" selected>liniowy</option>' in odp.text
+    assert '<option value="2" selected>Jan Testowy, nr 2, od 2027-02-01, do bez końca</option>' in odp.text
+    assert '<option value="1" selected>' not in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_odmowa_zwalnia_token_i_poprawiony_udzial_wykonuje_sie_tym_samym_formularzem(klient, csrf_sesji, ustawienia):
+    # Udział 50 % odmawia bez zapisu i nie odświeża strony. Poprawka 1/2 wysłana tym samym tokenem ma się wykonać.
+    odmowa = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="50%")
+    assert "nie jest ułamkiem L/M" in odmowa.text
+    assert "HX-Refresh" not in odmowa.headers
+    assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki") == 0
+
+    odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2")
+    assert "Dopisano wspólnika Anna Testowa: udział 1/2, liniowy." in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_sukces_dopisania_odswieza_strone(klient, csrf_sesji, ustawienia):
+    odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2")
+    assert odp.status_code == 200
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_dopisanie_bez_wyboru_formy_odmawia_i_nie_zapisuje_liniowego(klient, csrf_sesji, ustawienia):
+    # Pusta forma (pozycja „wybierz formę”) nie dostaje po cichu „liniowy”: usługa odmawia, wiersza nie ma.
+    odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2", forma="")
+    assert "nieznana" in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki") == 0
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])

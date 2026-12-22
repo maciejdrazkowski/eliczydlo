@@ -62,9 +62,16 @@ class WierszFaktury:
     #: `uslugi.faktury.wiersze_roku_z_brakami`, czyli warstwa,
     #: której wolno sklejać oba obszary.
     braki_ksiegowania: str = ""
+    #: Kod waluty faktury (`faktura_sprzedazy.waluta`). `brutto` jest w tej walucie.
+    waluta: str = "PLN"
     #: Czy przy fakturze nie zapisano GTU albo TP (NULL: wystawiona przed migracją 0316). Okno i strona
     #: pytają o oznaczenia przy dokończeniu tylko wtedy, bez podsuwania wartości domyślnej.
     oznaczenia_brak: bool = False
+    #: Faktura w walucie bez kursu KPiR: usługa okresowa wystawiona przed końcem okresu. Okno i strona pokazują
+    #: uzupełnienie tylko wtedy; ta sama reguła co usługa `uslugi.kursy.uzupelnij_kurs_sprzedazy`.
+    potrzebuje_kursu: bool = False
+    #: Środowisko KSeF zapisane przy fakturze offline (`srodowisko_offline`, migracja 0277). None, gdy go nie ma.
+    srodowisko_offline: str | None = None
 
 
 def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:
@@ -88,7 +95,15 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             status_opis=_opis_statusu(w["status"]),
             nr_ksef=w["nr_ksef"],
             sciezka_pdf=w["sciezka_pdf"],
+            waluta=w["waluta"],
             oznaczenia_brak=w["gtu"] is None or w["tp"] is None,
+            potrzebuje_kursu=bool(
+                w["waluta"] != "PLN"
+                and w["kurs_pit_nbp"] is None
+                and w["usluga_okresowa"]
+                and w["status"] in ("wyslana", "przyjeta", "offline")
+            ),
+            srodowisko_offline=w["srodowisko_offline"],
         )
         for w in wiersze
     )

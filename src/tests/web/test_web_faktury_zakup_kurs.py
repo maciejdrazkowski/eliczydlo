@@ -147,3 +147,38 @@ def test_kurs_reczny_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(klient, csr
     assert odmowa.status_code == 400, odmowa.text
     assert poprawka.status_code == 200, poprawka.text
     assert wiersz(ustawienia, "SELECT kurs_nbp, netto_pln FROM faktura_zakupu WHERE id = 1") == ("4,31", "4310.00")
+
+
+def test_kurs_vat_bez_daty_zaplaty_i_bez_znacznika_to_400_i_nic_nie_zlecane(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Ta sama kontrola co przy zapisie faktury: pusta data bez „niezapłacona” to odmowa, bo dzień obowiązku VAT
+    # zależy od tej decyzji. Bez tej kontroli trasa liczyła pustą datę jak niezapłaconą i zlecała kurs.
+    dane = {**_dane_kursu_nbp(csrf_sesji), "cel": "vat", "data_zaplaty": ""}
+
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+
+    assert odp.status_code == 400, odp.text
+    assert "niezapłacona" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+def test_kurs_vat_z_data_zaplaty_i_znacznikiem_naraz_to_400_i_nic_nie_zlecane(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    dane = {**_dane_kursu_nbp(csrf_sesji), "cel": "vat", "niezaplacona": "tak"}
+
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+
+    assert odp.status_code == 400, odp.text
+    assert "nie oba naraz" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+def test_kurs_vat_niezaplaconej_zleca_kurs_z_dnia_wykonania(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Bez zapłaty obowiązek VAT przypada z wykonaniem usługi (art. 19a ust. 1): 30.07.2026, nie 5.08.2026.
+    dane = {**_dane_kursu_nbp(csrf_sesji), "cel": "vat", "data_zaplaty": "", "niezaplacona": "tak"}
+
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert json.loads(wiersz(ustawienia, "SELECT parametry FROM kolejka_zadan")[0]) == {
+        "waluta": "EUR",
+        "na_dzien": "2026-07-30",
+    }

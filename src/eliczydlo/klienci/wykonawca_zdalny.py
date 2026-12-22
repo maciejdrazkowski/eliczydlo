@@ -583,6 +583,17 @@ def _op_plik(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracj
         os.close(fd)
 
 
+def stan_polecenia(wpisy: list[dict[str, Any]]) -> str:
+    """Stan polecenia z jego wpisów w dzienniku: `brak`, `w_toku` (rezerwacja bez zakończenia)
+    albo `zakonczone`. Serwer i udawane łącze w testach liczą go tą funkcją."""
+    if not wpisy:
+        return "brak"
+    operacje = {w["operacja"] for w in wpisy}
+    if OPERACJA_REZERWACJI in operacje and OPERACJA_ZAKONCZENIA not in operacje:
+        return "w_toku"
+    return "zakonczone"
+
+
 def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracja) -> None:
     cfg = _cfg_podmiotu(cfg_glowny, zadanie)
     command_id = _command_id(zadanie)
@@ -599,14 +610,9 @@ def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracj
         dict(zip(("id", "ts", "operacja", "encja", "encja_id", "source", "reason"), tuple(w), strict=True))
         for w in wiersze
     ]
-    operacje = {w["operacja"] for w in wpisy}
-    if not wpisy:
-        stan = "brak"
-    elif OPERACJA_REZERWACJI in operacje and OPERACJA_ZAKONCZENIA not in operacje:
-        stan = "w_toku"
-    else:
-        stan = "zakonczone"
-    wyjscie.naglowek({"ok": True, "op": "stan", "command_id": command_id, "stan": stan, "wpisy": wpisy})
+    wyjscie.naglowek(
+        {"ok": True, "op": "stan", "command_id": command_id, "stan": stan_polecenia(wpisy), "wpisy": wpisy}
+    )
 
 
 def _zawiera_sciezke(wartosc: Any) -> bool:

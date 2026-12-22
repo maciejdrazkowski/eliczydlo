@@ -195,3 +195,41 @@ def test_drugi_wpis_tej_samej_faktury_odmawia_a_numer_dowodu_idzie_z_faktury(cfg
     assert [tuple(w) for w in conn.execute("SELECT kol4_nr_dowodu, zrodlo_id FROM kpir_wpis WHERE zrodlo_id IS NOT NULL")] == [
         ("FV/2026/1", faktura_id)
     ]
+
+
+def test_faktura_odrzucona_i_robocza_nie_wchodzi_do_przychodu(cfg, conn, kontekst):
+    """E088 #5. Faktura odrzucona przez KSeF nie istnieje w KSeF, a robocza nie została wysłana: obie odmawiają przed
+    zapisem, bo zastępcza faktura przyjdzie osobno. Faktura offline czekająca na numer KSeF księguje się jak dotychczas."""
+    odrzucona = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/7", status="odrzucona", nr_ksef=None, data="2026-08-05"
+    )
+    robocza = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/8", status="robocza", nr_ksef=None, data="2026-08-05")
+
+    def ksieguj(zrodlo_id: int) -> None:
+        uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rok=2026,
+            miesiac=OKRES,
+            data_zdarzenia=date(2026, 8, 5),
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Faktura sprzedaży",
+            kwota_netto=Decimal("1000.00"),
+            nip_pracodawcow=[],
+            zrodlo_id=zrodlo_id,
+        )
+
+    for zrodlo_id, kod in (
+        (odrzucona, "kpir.faktura_sprzedazy_odrzucona"),
+        (robocza, "kpir.faktura_sprzedazy_robocza"),
+    ):
+        with pytest.raises(KpirError) as blad:
+            ksieguj(zrodlo_id)
+        assert blad.value.kod == kod
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id IS NOT NULL").fetchone()[0] == 0
+
+    offline = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", status="offline", nr_ksef=None, data="2026-08-05")
+    ksieguj(offline)
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (offline,)).fetchone()[0] == 1

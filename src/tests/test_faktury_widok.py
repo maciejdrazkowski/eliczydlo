@@ -241,3 +241,39 @@ def test_szkic_bez_rodzaju_oss_to_pozycja_poza_oss(conn):
 
     (pozycja,) = szkic_do_wznowienia(conn, 2026).pozycje
     assert pozycja.oss is None
+
+
+def test_szkic_odtwarza_pola_naglowka_z_wartosciami_innymi_niz_domyslne(conn):
+    """Szkic z datą sprzedaży innym niż wystawienia, walutą EUR, nabywcą z UE, usługą budowlaną, pośrednikiem
+    i fakturą do paragonu. Wartości domyślne (data wystawienia, PLN, PL, nie) dałyby inny wynik, więc każde pole
+    musi wrócić z zapisu. Bez tego wznowiona faktura poszłaby do KSeF z treścią inną niż szkic."""
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="20000.00",
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET data_sprzedazy = ?, waluta = ?, nabywca_kod_kraju = ?, "
+        "nabywca_rodzaj_id = ?, usluga_budowlana = ?, vat_ue_posrednik = ?, faktura_do_paragonu = ? WHERE id = ?",
+        ("2026-08-18", "EUR", "DE", "vat_ue", 1, 1, 1, szkic.id),
+    )
+    conn.commit()
+
+    wznowienie = szkic_do_wznowienia(conn, 2026)
+
+    assert wznowienie is not None
+    assert (
+        wznowienie.data_wystawienia,
+        wznowienie.data_sprzedazy,
+        wznowienie.waluta,
+        wznowienie.nabywca_kod_kraju,
+        wznowienie.nabywca_rodzaj_id,
+        wznowienie.usluga_budowlana,
+        wznowienie.vat_ue_posrednik,
+        wznowienie.faktura_do_paragonu,
+    ) == ("2026-08-20", "2026-08-18", "EUR", "DE", "vat_ue", True, True, True)

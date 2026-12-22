@@ -16,7 +16,8 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog
+from PySide6.QtCore import QPoint
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QScrollArea
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -145,6 +146,45 @@ def test_pusty_dekret_nie_przechodzi_walidacji(qtbot, monkeypatch):
     assert "Data operacji" in ostrzezenia[0]
 
 
+def test_dekret_z_wieloma_pozycjami_miesci_przyciski_w_oknie_600_px(qtbot):
+    """Bilans otwarcia z 30 pozycjami (2 domyślne i 28 dodanych) w oknie 600 px wysokości: pozycje idą
+    w przewijanie, a OK i Anuluj zostają w oknie. Przed poprawką wiersze wypychały okno do wysokości
+    ich sumy, więc przyciski wychodziły poza ekran. Oczekiwanie z układu, bez zmierzonej wysokości."""
+    dialog = FormularzDekretu("Bilans otwarcia", ekran_modul._POLA_BILANS, z_opisem_pozycji=False)
+    qtbot.addWidget(dialog)
+    for _ in range(28):
+        dialog._dodaj_pozycje()
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    dialog.resize(700, 600)
+    qtbot.wait(50)
+    przyciski = dialog.findChild(QDialogButtonBox)
+    assert przyciski is not None
+    assert dialog.height() <= 600
+    assert przyciski.geometry().bottom() < dialog.height()
+
+
+def test_dekret_otwiera_sie_z_naglowkiem_i_pierwszymi_pozycjami_bez_resize(qtbot):
+    """„Nowy dekret” ma otworzyć się z widocznym obszarem przewijania, w którym mieszczą się pierwsze
+    pole nagłówka i dwie pierwsze pozycje. Bez własnego rozmiaru w konstruktorze przewijanie z polityką
+    `Ignored` dostaje wysokość 0 i cały formularz zwija się do przycisków. Test sam nie zmienia rozmiaru."""
+    dialog = FormularzDekretu("Nowy dekret", ekran_modul._POLA_DEKRET, z_opisem_pozycji=True)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    przewijanie = dialog.findChild(QScrollArea)
+    assert przewijanie is not None
+    obszar = przewijanie.viewport()
+    pierwsze_pole = dialog._widzety[ekran_modul._POLA_DEKRET[0].klucz]
+    for widzet in (pierwsze_pole, dialog._pozycje[0], dialog._pozycje[1]):
+        gora = widzet.mapTo(obszar, QPoint(0, 0)).y()
+        dol = widzet.mapTo(obszar, QPoint(0, widzet.height())).y()
+        assert gora >= 0 and dol <= obszar.height(), (
+            f"{type(widzet).__name__} poza widocznym obszarem: góra {gora}, dół {dol}, "
+            f"obszar {obszar.height()} px"
+        )
+
+
 # --- ekran: zapisy przez WatekBazy ---
 
 
@@ -212,6 +252,31 @@ def test_storno_zaznaczonego_dekretu_zapisuje_storno(qtbot, przygotuj, monkeypat
     qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
     assert komunikaty == ["Storno zapisane jako osobny dekret; kwoty dekretu zostały zdjęte z kont."]
     assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0] == dekrety_przed + 1
+
+
+def test_uzupelnij_dowod_zaznaczonego_dekretu_zapisuje_pola(qtbot, przygotuj, monkeypatch):
+    """Przycisk „Uzupełnij dowód…” jest aktywny przy zaznaczonym dekrecie i zapisuje numer, datę i typ przez
+    `polecenia.uzupelnij_dowod_dekretu`. Kwoty dekretu zostają bez zmian (tabela uzupełnień ma jeden wiersz)."""
+    cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, watek, ekran)
+    assert ekran._przycisk_dowod.isEnabled() is False  # nic nie zaznaczono
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_dowod.isEnabled()
+
+    kwoty_przed = _zapytaj(sciezka_bazy, "SELECT konto_numer, strona, kwota_grosze FROM zapis ORDER BY dekret_id, lp")
+    _formularz_zaakceptowany(
+        monkeypatch,
+        {"numer_dowodu": "FZ/77", "data_dowodu_tekst": f"{ROK}-06-30", "typ_dowodu": "zewnetrzny_obcy"},
+    )
+    komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
+    ekran.uzupelnij_dowod()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty == [ekran_modul._KOMUNIKATY_DZIENNIKA[ekran_modul._POL_DOWOD]]
+    assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret_uzupelnienie_dowodu")[0][0] == 1
+    assert _zapytaj(sciezka_bazy, "SELECT konto_numer, strona, kwota_grosze FROM zapis ORDER BY dekret_id, lp") == kwoty_przed
 
 
 def test_storno_z_okna_zdalnego_idzie_z_potwierdzeniem(qtbot, przygotuj, pomost_zadan, monkeypatch):

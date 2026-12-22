@@ -11,12 +11,12 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import KpirError, PodatkiError
 
-from eliczydlo.core import db, dziennik
+from eliczydlo.core import db, dziennik, zegar
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
@@ -57,6 +57,19 @@ KATEGORIE_SAMOCHODU = {
     "b": rejestr_regul.SAMOCHOD_LIMIT_KAT_B,
     "c": rejestr_regul.SAMOCHOD_LIMIT_KAT_C,
 }
+
+
+#: Symbole KŚT samochodów, przy których likwidacji program pyta o ubezpieczenie dobrowolne (art. 23 ust. 1 pkt 48
+#: ustawy o PIT, art. 16 ust. 1 pkt 50 ustawy o CIT): strata z utraty lub likwidacji samochodu nie jest kosztem,
+#: jeśli samochód nie był objęty ubezpieczeniem dobrowolnym. Obejmuje samochody osobowe, ciężarowe i specjalne oraz
+#: autobusy i samochody elektryczne (744, 745). Czy te dwa są „samochodami” w rozumieniu przepisu, rozstrzyga
+#: podatnik przez odpowiedź, a program o tym nie zgaduje.
+SYMBOLE_SAMOCHODOW_UBEZPIECZENIE = ("741", "742", "743", "744", "745")
+
+
+def samochod_wymaga_ubezpieczenia(kst: str) -> bool:
+    """Czy składnik o tym symbolu KŚT jest samochodem, którego likwidacja wymaga odpowiedzi o ubezpieczeniu."""
+    return kst_slownik.symbol_wykazu(kst).startswith(SYMBOLE_SAMOCHODOW_UBEZPIECZENIE)
 
 
 def klucz_limitu_kategorii(kategoria: str, data_przyjecia: date) -> str:
@@ -116,6 +129,44 @@ def _waliduj_dane_jpk_st(
         raise ValueError(f"Nieznany sposób nabycia {sposob_nabycia!r}. Dozwolone: {opis}.")
 
 
+def _placowka_opiekunczo_wychowawcza(kst: str) -> bool:
+    """KST 110 z Wykazu (2,5 %): budynki placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki
+    medycznej. Jedyny symbol 11x, który jest amortyzowany."""
+    return kst_slownik.symbol_wykazu(kst).startswith("110")
+
+
+def _wymaga_potwierdzenia_placowki(kst: str, rodzaj_skladnika: str | None) -> bool:
+    """KST 110 (nie WNiP) nie dostaje odpisu bez potwierdzenia placówki: sam symbol nie rozstrzyga, czy budynek
+    jest placówką. Ta jedna reguła stoi przy przyjęciu, uzupełnieniu i odpisie, żeby nie rozjechały się trzy miejsca."""
+    return rodzaj_skladnika != "wnip" and _placowka_opiekunczo_wychowawcza(kst)
+
+
+def _komunikat_brak_potwierdzenia_placowki(srodek_trwaly_id: int, kst: str) -> str:
+    return (
+        f"KŚT {kst} dotyczy budynków placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki "
+        "medycznej (Wykaz, 2,5 %). Odpisu nie liczy się, dopóki nie potwierdzisz, że składnik należy do takiej "
+        f"placówki. Potwierdź poleceniem `srodki-trwale uzupelnij --id {srodek_trwaly_id} --rok-eksportu RRRR "
+        "--potwierdzam-placowke`, w oknie „Uzupełnij kartotekę” albo na stronie środków trwałych, a potem "
+        "zaksieguj odpis."
+    )
+
+
+def kst_nieamortyzowany(kst: str) -> bool:
+    """Budynki i lokale mieszkalne (KST 11x poza 110, 122) nie podlegają amortyzacji (art. 22c pkt 2
+    ustawy o PIT). Program nie przyjmuje ich do ewidencji i nie liczy dla nich odpisu, nawet
+    przy jawnie podanej stawce. KST 110 jest amortyzowany (Wykaz, 2,5 %), tylko przy potwierdzeniu placówki."""
+    symbol = kst_slownik.symbol_wykazu(kst)
+    return symbol.startswith(("11", "122")) and not _placowka_opiekunczo_wychowawcza(kst)
+
+
+def _komunikat_nieamortyzowany(kst: str) -> str:
+    return (
+        f"KŚT {kst} to budynek albo lokal mieszkalny. Taki składnik nie podlega amortyzacji "
+        "(art. 22c pkt 2 ustawy o podatku dochodowym), więc nie przyjmuje się go do ewidencji "
+        "i nie liczy się dla niego odpisu. Koszt ujmij zgodnie z przepisami, a nie jako odpis."
+    )
+
+
 #: Rodzaje stawki podanej wprost przy przyjęciu (migracja 0318): `obnizona` to stawka niższa
 #: od Wykazu (art. 22i ust. 5), `indywidualna` to stawka art. 22j. Bez podania stawka jest
 #: z Wykazu albo, dla składnika sprzed migracji, oceniana po wartości.
@@ -133,9 +184,11 @@ def _sprawdz_rodzaj_stawki(
     podana: Decimal | None,
     rodzaj_skladnika: str | None,
     metoda: str,
+    samochod_osobowy: bool,
 ) -> None:
     """Odmawia rodzaju stawki, którego program nie może poprawnie zapisać: bez stawki podanej
-    wprost, przy WNiP albo przy odpisie jednorazowym. Obniżona musi być niższa od Wykazu,
+    wprost, przy WNiP albo przy odpisie jednorazowym. Obniżona musi być niższa od stawki Wykazu, do której
+    należy składnik (przy dwóch stawkach w symbolu: pozycji samochodu osobowego, a bez kategorii niższej z obu),
     bo inaczej nie jest obniżeniem z art. 22i ust. 5."""
     if rodzaj not in RODZAJE_STAWKI:
         raise ValueError(f"Nieznany rodzaj stawki {rodzaj!r}. Dozwolone: {', '.join(RODZAJE_STAWKI)}.")
@@ -146,7 +199,7 @@ def _sprawdz_rodzaj_stawki(
             kod="kpir.rodzaj_stawki_bez_stawki",
         )
     if rodzaj == "obnizona":
-        wykaz = kst_slownik.stawka_z_wykazu(kst, data_przyjecia)
+        wykaz = kst_slownik.stawka_obnizki_odniesienia(kst, data_przyjecia, samochod_osobowy)
         if not stawka < wykaz:
             raise KpirError(
                 f"Stawka obniżona ({stawka}) musi być niższa od stawki z Wykazu ({wykaz}) "
@@ -158,9 +211,10 @@ def _sprawdz_rodzaj_stawki(
 def _sprawdz_zgodnosc_z_korekta_vat(
     conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date, wartosc_poczatkowa: Decimal
 ) -> None:
-    """Oddanie zapisane przy zmianie przeznaczenia (`rejestr_vat_srodek_korekty`) musi zgadzać się z datą przyjęcia,
-    którą zapisuje ewidencja. Rozjazd zablokowałby każdy JPK, więc program odmawia przed zapisem środka. Wyrównanie
-    to `korekty-vat oddanie-popraw` (`uslugi.korekty_vat.popraw_oddanie_korekty`), przed zapisem środka."""
+    """Oddanie zapisane w `rejestr_vat_srodek_korekty` musi zgadzać się z datą przyjęcia, którą zapisuje ewidencja.
+    Rozjazd zablokowałby każdy JPK, więc program odmawia przed zapisem środka. Przy zmianie przeznaczenia wyrównanie
+    to `korekty-vat oddanie-popraw` (`uslugi.korekty_vat.popraw_oddanie_korekty`), a bez zmiany, gdy oddanie pochodzi
+    z danych środka, `korekty-vat dane-srodka` (`uslugi.korekty_vat.zapisz_dane_srodka`)."""
     zapisane = conn.execute(
         "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
@@ -174,7 +228,17 @@ def _sprawdz_zgodnosc_z_korekta_vat(
         "SELECT MIN(data_zmiany) FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()[0]
-    if wczesniejsza is not None and date.fromisoformat(wczesniejsza) < _poczatek_okresu_korekty(
+    if wczesniejsza is None:
+        raise KpirError(
+            f"Faktura #{faktura_zakupu_id} ma zapisane dane środka z oddaniem {rok}"
+            f"{'' if miesiac is None else f'-{miesiac:02d}'}, a środek ma przyjęcie {data_przyjecia.isoformat()}. "
+            "Nic nie zapisano. Najpierw popraw dane środka: "
+            f"`korekty-vat dane-srodka --faktura-zakup {faktura_zakupu_id} --rok-oddania {data_przyjecia.year}` "
+            f"(dla wartości do 15 000 zł także `--miesiac-oddania {data_przyjecia.month}`, dla wyższej "
+            "`--nieruchomosc tak|nie`), potem przyjmij środek.",
+            kod="kpir.srodek_kolidje_z_korekta_vat",
+        )
+    if date.fromisoformat(wczesniejsza) < _poczatek_okresu_korekty(
         conn, faktura_zakupu_id, data_przyjecia, wartosc_poczatkowa
     ):
         # Zmiana przed początkiem okresu korekty z przyjęcia: `oddanie-popraw` odmawia tak samo, więc polecenia nie
@@ -247,17 +311,37 @@ def _sprawdz_stawke_wykazu(
 
 
 def _sprawdz_potwierdzenie_niemieszkalny(kst: str, rodzaj_skladnika: str | None, potwierdzam: bool) -> None:
-    """Grupa 1 KŚT to budynki i lokale. Art. 22c pkt 2 wyłącza z amortyzacji budynki i lokale mieszkalne,
-    a symbol KŚT tego nie mówi (Wykaz zna budynki i lokale niemieszkalne, pozycje 10 i 121). Program
-    nie zgaduje, więc bez potwierdzenia odmawia."""
-    if rodzaj_skladnika == "wnip" or potwierdzam or _grupa(kst) != "1":
+    """Grupa 1 KST to budynki i lokale. Art. 22c pkt 2 wyłącza z amortyzacji budynki i lokale mieszkalne.
+    Symbole 11x i 122 mówią, że są mieszkalne, więc odmawia ich wcześniej `kst_nieamortyzowany`. Tutaj
+    trafiają pozostałe symbole grupy 1 (np. 10, 121), a symbol nie rozstrzyga o mieszkalności tego konkretnego
+    budynku, więc program nie zgaduje i bez potwierdzenia odmawia. KST 110 ma własne potwierdzenie."""
+    if rodzaj_skladnika == "wnip" or potwierdzam or _grupa(kst) != "1" or _placowka_opiekunczo_wychowawcza(kst):
         return
     raise KpirError(
         "Budynki i lokale amortyzuje się tylko wtedy, gdy nie są mieszkalne (art. 22c pkt 2 ustawy o PIT). "
-        "Symbol KŚT tego nie mówi: potwierdź, że składnik nie jest budynkiem ani lokalem mieszkalnym "
-        "(--potwierdzam-niemieszkalny).",
+        f"Symbol KST {kst!r} nie rozstrzyga, czy ten składnik jest mieszkalny: potwierdź, że nie jest budynkiem "
+        "ani lokalem mieszkalnym (--potwierdzam-niemieszkalny).",
         kod="kpir.budynek_bez_potwierdzenia",
     )
+
+
+def _sprawdz_potwierdzenie_placowki(kst: str, rodzaj_skladnika: str | None, potwierdzam: bool, stawka: Decimal) -> None:
+    """KST 110 (Wykaz, 2,5 %): budynek placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki
+    medycznej, z załącznika nr 1. Symbol tego nie mówi, więc program wymaga potwierdzenia i stawki 2,5 % podanej wprost."""
+    if not _wymaga_potwierdzenia_placowki(kst, rodzaj_skladnika):
+        return
+    if stawka != Decimal("0.025"):
+        raise KpirError(
+            f"KST {kst!r} to pozycja 110 Wykazu z roczną stawką 2,5 %. Podaj 2,5 % (w wierszu poleceń `--stawka 0.025`).",
+            kod="kpir.placowka_stawka",
+        )
+    if not potwierdzam:
+        raise KpirError(
+            "KST 110 dotyczy budynków placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki "
+            "medycznej z załącznika nr 1 do ustawy o PIT. Symbol tego nie mówi: potwierdź, że składnik jest "
+            "budynkiem takiej placówki (--potwierdzam-placowke).",
+            kod="kpir.placowka_bez_potwierdzenia",
+        )
 
 
 def przyjmij_srodek_trwaly(
@@ -281,11 +365,15 @@ def przyjmij_srodek_trwaly(
     rodzaj_stawki: str | None = None,
     kurs_euro: Decimal | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
 ) -> int:
     """Przyjmuje środek trwały albo WNiP do ewidencji.
 
-    `potwierdzam_niemieszkalny`: składnik z grupy 1 KŚT (budynki i lokale) przyjmuje się tylko,
+    `potwierdzam_niemieszkalny`: składnik z grupy 1 KST (budynki i lokale) przyjmuje się tylko,
     gdy podatnik potwierdzi, że nie jest to budynek ani lokal mieszkalny (art. 22c pkt 2).
+
+    `potwierdzam_placowke`: KST 110 (placówka opiekuńczo-wychowawcza) przyjmuje się ze stawką 2,5 % podaną
+    wprost, gdy podatnik potwierdzi, że budynek należy do placówki z załącznika nr 1.
 
     `kurs_euro`: średni kurs euro z art. 22k ust. 12 (dzień roboczy października roku
     poprzedzającego przyjęcie). Wymagany przy metodzie jednorazowej, bo od niego zależy
@@ -311,6 +399,8 @@ def przyjmij_srodek_trwaly(
     ale nigdy kosztem zmyślenia daty w deklaracji."""
     if wartosc_poczatkowa <= 0:
         raise ValueError("Wartość początkowa musi być dodatnia.")
+    if kst_nieamortyzowany(kst):
+        raise KpirError(_komunikat_nieamortyzowany(kst), kod="kpir.kst_nieamortyzowany")
     _waliduj_dane_jpk_st(rodzaj_skladnika, sposob_nabycia)
     if metoda not in METODY_AMORTYZACJI:
         raise ValueError(
@@ -335,8 +425,7 @@ def przyjmij_srodek_trwaly(
             f"{', '.join(KATEGORIE_SAMOCHODU)}."
         )
     elektryczny = kst_slownik.symbol_wykazu(kst).startswith(kst_slownik.SYMBOL_SAMOCHOD_ELEKTRYCZNY)
-    if elektryczny and kategoria_samochodu is None and stawka_amortyzacji_roczna != Decimal("0.14"):
-        # Stawka 14 % należy do trolejbusów i ciężarowych, więc tam pytania nie ma.
+    if elektryczny and kategoria_samochodu is None:
         raise KpirError(
             "KŚT 745 obejmuje także osobowe samochody elektryczne, a dla osobowego koszt odpisów ma limit "
             "(art. 23 ust. 1 pkt 4 ustawy o PIT, art. 16 ust. 1 pkt 4 ustawy o CIT). Podaj kategorię samochodu "
@@ -387,6 +476,7 @@ def przyjmij_srodek_trwaly(
     _sprawdz_metode(metoda, kst, samochod, uprawnienie_jednorazowe)
     _sprawdz_stawke_wykazu(kst, data_przyjecia, stawka_amortyzacji_roczna, stawka, metoda, uzywany, rodzaj_skladnika)
     _sprawdz_potwierdzenie_niemieszkalny(kst, rodzaj_skladnika, potwierdzam_niemieszkalny)
+    _sprawdz_potwierdzenie_placowki(kst, rodzaj_skladnika, potwierdzam_placowke, stawka)
     if metoda == "degresywna":
         _sprawdz_wspolczynnik_degresywny(data_przyjecia)
     if metoda == "jednorazowa":
@@ -402,6 +492,7 @@ def przyjmij_srodek_trwaly(
             stawka_amortyzacji_roczna,
             rodzaj_skladnika,
             metoda,
+            samochod,
         )
     if rodzaj_skladnika == "wnip":
         _sprawdz_okres_wnip(rodzaj_wnip, stawka, data_przyjecia)
@@ -418,8 +509,8 @@ def przyjmij_srodek_trwaly(
                 nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna,
                 rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia,
                 faktura_zakupu_id, metoda_amortyzacji, kategoria_samochodu, uzywany, rodzaj_wnip,
-                rodzaj_stawki
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                rodzaj_stawki, potwierdzenie_placowki
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 nazwa,
@@ -437,6 +528,7 @@ def przyjmij_srodek_trwaly(
                 int(uzywany),
                 rodzaj_wnip,
                 rodzaj_stawki,
+                1 if potwierdzam_placowke and _wymaga_potwierdzenia_placowki(kst, rodzaj_skladnika) else None,
             ),
         )
         srodek_id = db.wymagany_lastrowid(cur)
@@ -772,6 +864,7 @@ def uzupelnij_dane_jpk_st(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    potwierdzam_placowke: bool = False,
 ) -> None:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez
     `JPK_ST(1)` (środki przyjęte przed migracją 0022 mają je puste, bo ewidencja ich
@@ -783,6 +876,10 @@ def uzupelnij_dane_jpk_st(
     stoją już zaksięgowane odpisy, a ich cicha zmiana rozjechałaby
     księgę z ewidencją. Wydatki na nabycie nie są wartścią początkową: `0`
     znaczy „nic nie wydano” (darowizna), a brak wpisu wykaz odmawia.
+
+    `potwierdzam_placowke` zapisuje potwierdzenie placówki dla KST 110 (migracja 0351). Bez niego
+    odpis tego składnika jest odmową. Dla innego symbolu i dla WNiP program odmawia, bo potwierdzenie
+    nie ma tam znaczenia, a zapisany znacznik zmyliłby odczyt.
 
     Każda zmiana idzie do dziennika ze stanem PRZED i PO: uzupełnienie
     danych deklaracji po fakcie musi zostawiać ślad, kto i kiedy je
@@ -799,7 +896,7 @@ def uzupelnij_dane_jpk_st(
     if wydatki_nabycia is not None and wydatki_nabycia < 0:
         raise ValueError("Wydatki na nabycie nie mogą być ujemne.")
 
-    zmiany: dict[str, str | None] = {}
+    zmiany: dict[str, str | int | None] = {}
     if rodzaj_skladnika is not None:
         zmiany["rodzaj_skladnika"] = rodzaj_skladnika
     if data_nabycia is not None:
@@ -810,18 +907,30 @@ def uzupelnij_dane_jpk_st(
         zmiany["dokument_przyjecia"] = dokument_przyjecia
     if wydatki_nabycia is not None:
         zmiany["wydatki_nabycia"] = str(wydatki_nabycia)
+    if potwierdzam_placowke:
+        zmiany["potwierdzenie_placowki"] = 1
     if not zmiany:
         raise ValueError("Nie podano żadnej danej do uzupełnienia.")
 
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         przed = conn.execute(
-            "SELECT rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia, wydatki_nabycia "
+            "SELECT kst, stawka_amortyzacji_roczna, rodzaj_skladnika, data_nabycia, sposob_nabycia, "
+            "dokument_przyjecia, wydatki_nabycia, potwierdzenie_placowki "
             "FROM srodek_trwaly WHERE id = ?",
             (srodek_trwaly_id,),
         ).fetchone()
         if przed is None:
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
+        if potwierdzam_placowke:
+            if not _wymaga_potwierdzenia_placowki(przed["kst"], przed["rodzaj_skladnika"]):
+                raise KpirError(
+                    f"Potwierdzenie placówki dotyczy wyłącznie KŚT 110 (nie WNiP), a środek ma KŚT {przed['kst']!r}.",
+                    kod="kpir.placowka_nie_110",
+                )
+            _sprawdz_potwierdzenie_placowki(
+                przed["kst"], przed["rodzaj_skladnika"], True, Decimal(przed["stawka_amortyzacji_roczna"])
+            )
         if rodzaj_skladnika is not None and przed["rodzaj_skladnika"] not in (None, rodzaj_skladnika):
             # Od rodzaju zależy okres i zasady odpisów, a odpisy mogły już wejść do księgi.
             raise KpirError(
@@ -871,6 +980,13 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
         ).fetchone()
         if srodek is None:
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
+        if kst_nieamortyzowany(srodek["kst"]):
+            raise KpirError(_komunikat_nieamortyzowany(srodek["kst"]), kod="kpir.kst_nieamortyzowany")
+        if _wymaga_potwierdzenia_placowki(srodek["kst"], srodek["rodzaj_skladnika"]) and srodek["potwierdzenie_placowki"] is None:
+            raise KpirError(
+                _komunikat_brak_potwierdzenia_placowki(srodek_trwaly_id, srodek["kst"]),
+                kod="kpir.placowka_bez_potwierdzenia",
+            )
 
         pierwszy_dzien = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
         if podatki_profil.odpis_zawieszony(conn, pierwszy_dzien):
@@ -996,7 +1112,19 @@ def stornuj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str)
         pierwotny = conn.execute(
             "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (odpis["kpir_wpis_id"],)
         ).fetchone()
-        srodek = conn.execute("SELECT nazwa FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)).fetchone()
+        srodek = conn.execute(
+            "SELECT nazwa, data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
+        ).fetchone()
+        if srodek["data_zbycia"]:
+            # Koszt zbycia (wartość niezamortyzowana) został policzony z tym odpisem, a ewidencja nie cofa zbycia,
+            # więc storno zmieniłoby koszt bez śladu w zbyciu.
+            raise KpirError(
+                f"Składnik id={srodek_trwaly_id} jest zbyty ({srodek['data_zbycia']}), więc odpisu za {miesiac} "
+                "nie stornuje się: zbycie policzyło z nim wartość niezamortyzowaną (art. 23 ust. 1 pkt 1 ustawy "
+                "o PIT), a program nie cofa zbycia. Odpis zostaje w KPiR. Jeśli jest błędny, błąd poprawiasz "
+                "poza programem w rozliczeniu roku zbycia; zbycia programem nie zmieniasz.",
+                kod="kpir.storno_zbytego_skladnika",
+            )
         rok = int(miesiac[:4])
         kpir_model.wymagaj_remanent(conn, rok)
         kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
@@ -1243,6 +1371,7 @@ def zbadz_skladnik(
     przychod: Decimal = Decimal("0"),
     przychod_z_kpir_wpisu_id: int | None = None,
     powod_innego: str | None = None,
+    ubezpieczony_dobrowolnie: bool | None = None,
 ) -> WynikZbycia:
     """Zapisuje wyjście składnika majątku z firmy: zatrzymuje
     amortyzację, księguje skutki i wyłącza je z podstawy składki
@@ -1277,6 +1406,11 @@ def zbadz_skladnik(
     poz. 1299). Wpis faktury MUSI być z tego samego miesiąca co zbycie,
     inaczej wyłączenie trafiłoby do innego okresu niż przychód, który
     wyłącza.
+
+    LIKWIDACJA SAMOCHODU wymaga odpowiedzi `ubezpieczony_dobrowolnie` (art. 23 ust. 1 pkt 48 ustawy o PIT):
+    strata z utraty lub likwidacji samochodu nie jest kosztem, jeśli samochód nie był objęty ubezpieczeniem
+    dobrowolnym. Bez odpowiedzi odmowa, a przy `False` koszt wynosi 0 z ostrzeżeniem. Odpowiedź zapisuje się przy
+    zbyciu, bo to fakt o chwili zdarzenia.
 
     Przy `przychod_z_kpir_wpisu_id` wolno podać RÓWNIEŻ `przychod` — jako
     część wpisu przypadającą na ten składnik. Faktura bywa i za sprzedany
@@ -1382,6 +1516,15 @@ def zbadz_skladnik(
         )
         wartosc_niezamortyzowana = Decimal(srodek["wartosc_poczatkowa"]) - suma_odpisow
 
+        czy_samochod = samochod_wymaga_ubezpieczenia(srodek["kst"])
+        likwidacja_samochodu = czy_samochod and powod_innego == POWOD_LIKWIDACJA
+        if likwidacja_samochodu and ubezpieczony_dobrowolnie is None:
+            raise KpirError(
+                "Likwidacja samochodu: podaj, czy samochód był objęty ubezpieczeniem dobrowolnym. Strata z "
+                "likwidacji samochodu nie jest kosztem, jeśli nie był (art. 23 ust. 1 pkt 48 ustawy o PIT), więc "
+                "bez tej odpowiedzi program nie policzy kosztu. Zbycia nie da się cofnąć, więc nic nie zapisano.",
+                kod="kpir.zbycie_bez_ubezpieczenia",
+            )
         if przyczyna == "I" and powod_innego is None and wartosc_niezamortyzowana > 0:
             raise KpirError(
                 f"Składnik ma niezamortyzowane {wartosc_niezamortyzowana} zł. Przy likwidacji to koszt, chyba że "
@@ -1433,7 +1576,16 @@ def zbadz_skladnik(
             przychod_zbycia = przychod
 
         koszt_pominiety_powod: str | None = None
-        if przyczyna == PRZYCZYNA_ODPLATNE_ZBYCIE or powod_innego == POWOD_LIKWIDACJA:
+        if likwidacja_samochodu and ubezpieczony_dobrowolnie is False:
+            koszt = Decimal("0")
+            if wartosc_niezamortyzowana > 0:
+                koszt_pominiety_powod = (
+                    "Samochód nie był objęty ubezpieczeniem dobrowolnym, więc strata z likwidacji nie jest kosztem "
+                    "(art. 23 ust. 1 pkt 48 ustawy o PIT). "
+                    f"Wartość niezamortyzowana {wartosc_niezamortyzowana} zł została zapisana w ewidencji, ale nie "
+                    "trafiła do księgi."
+                )
+        elif przyczyna == PRZYCZYNA_ODPLATNE_ZBYCIE or powod_innego == POWOD_LIKWIDACJA:
             koszt = wartosc_niezamortyzowana
         else:
             koszt = Decimal("0")
@@ -1448,6 +1600,8 @@ def zbadz_skladnik(
                 "trafiła do księgi. Czy przy tej przyczynie jest kosztem, rozstrzyga właściciel."
             )
 
+        # Do podstawy składki wyjmuje się koszt tylko przy odpłatnym zbyciu; koszt likwidacji w niej zostaje.
+        koszt_wylaczany = koszt if przyczyna == PRZYCZYNA_ODPLATNE_ZBYCIE else Decimal("0")
         kwota_do_kol10 = przychod_zbycia if przychod_z_kpir_wpisu_id is None else Decimal("0")
         kpir_wpis_id: int | None = None
         if kwota_do_kol10 > 0 or koszt > 0:
@@ -1488,7 +1642,7 @@ def zbadz_skladnik(
 
         wylaczenie_id: int | None = None
         # Wyłączenie z podstawy składki dotyczy odpłatnego zbycia; koszt likwidacji w niej zostaje.
-        if przychod_zbycia > 0 or (koszt > 0 and przyczyna == PRZYCZYNA_ODPLATNE_ZBYCIE):
+        if przychod_zbycia > 0 or koszt_wylaczany > 0:
             cur_wyl = conn.execute(
                 """
                 INSERT INTO wylaczenie_ze_skladki (
@@ -1500,7 +1654,7 @@ def zbadz_skladnik(
                     data_zbycia.year,
                     miesiac,
                     str(przychod_zbycia),
-                    str(koszt),
+                    str(koszt_wylaczany),
                     "art. 81 ust. 2zd pkt 3 u.ś.o.z.",
                     f"Zbycie składnika majątku — {srodek['nazwa']} ({dokument})",
                     srodek_trwaly_id,
@@ -1552,7 +1706,7 @@ def zbadz_skladnik(
             """
             UPDATE srodek_trwaly SET
                 data_zbycia = ?, przyczyna_zbycia = ?, dokument_zbycia = ?,
-                kpir_wpis_zbycia_id = ?
+                kpir_wpis_zbycia_id = ?, ubezpieczony_przy_zbyciu = ?
             WHERE id = ?
             """,
             (
@@ -1560,6 +1714,7 @@ def zbadz_skladnik(
                 przyczyna,
                 dokument,
                 kpir_wpis_id,
+                None if ubezpieczony_dobrowolnie is None else int(ubezpieczony_dobrowolnie),
                 srodek_trwaly_id,
             ),
         )
@@ -1580,6 +1735,7 @@ def zbadz_skladnik(
                 "kpir_wpis_id": kpir_wpis_id,
                 "wylaczenie_id": wylaczenie_id,
                 "raty_niezaksiegowane_w_zamknietych": luki_w_zamknietych,
+                "ubezpieczony_dobrowolnie": ubezpieczony_dobrowolnie,
             },
         )
 
@@ -1620,14 +1776,28 @@ class WierszSrodkaTrwalego:
     #: podstawę zaksięgowanym już odpisom.
     data_zbycia: str | None = None
     przyczyna_zbycia: str | None = None
+    #: Kategoria samochodu osobowego (lit. a–c) albo `None`. Czyta ją `jest_samochod_osobowy`, bo
+    #: KŚT 745 jest samochodem osobowym tylko z kategorią.
+    kategoria_samochodu: str | None = None
+
+
+def _dzis() -> date:
+    return zegar.teraz().date()
 
 
 def _odpis_miesieczny_wiersza(conn: sqlite3.Connection, srodek_trwaly_id: int) -> Decimal:
-    """Odpis miesięczny pokazywany w ewidencji: pierwszy odpis planu, dla każdej metody. Przy metodzie
-    liniowej plan niesie zmiany stawki na rok (art. 22i ust. 9), więc rata z samej stawki bazowej
-    byłaby w ewidencji inna niż ta, którą księguje się w danym roku."""
+    """Odpis pokazywany w ewidencji: rata bieżącego miesiąca z planu, a gdy jej nie ma (plan jeszcze nie
+    wystartował albo już się skończył), pierwsza niezaksięgowana rata. Plan niesie zmiany stawki na rok
+    (art. 22i ust. 9) i zawieszenie, więc pierwsza rata planu nie jest tym, co księguje się w danym roku."""
     plan = plan_odpisow(conn, srodek_trwaly_id)
-    return plan[0].kwota if plan else Decimal("0")
+    biezacy = _dzis().strftime("%Y-%m")
+    for pozycja in plan:
+        if pozycja.miesiac == biezacy:
+            return pozycja.kwota
+    for pozycja in plan:
+        if not pozycja.zaksiegowany:
+            return pozycja.kwota
+    return Decimal("0")
 
 
 def wszystkie_srodki_trwale(conn: sqlite3.Connection) -> tuple[WierszSrodkaTrwalego, ...]:
@@ -1667,6 +1837,7 @@ def wszystkie_srodki_trwale(conn: sqlite3.Connection) -> tuple[WierszSrodkaTrwal
                 wartosc_netto=wartosc - dotychczasowe,
                 data_zbycia=w["data_zbycia"],
                 przyczyna_zbycia=w["przyczyna_zbycia"],
+                kategoria_samochodu=w["kategoria_samochodu"],
             )
         )
     return tuple(wynik)
@@ -1715,22 +1886,14 @@ class PozycjaPlanuOdpisow:
     kpir_wpis_id: int | None
 
 
-def _miesiace_planu(
-    conn: sqlite3.Connection, rok: int, miesiac: int, zaksiegowane: Iterable[str]
-) -> Iterator[str]:
-    """Kolejne miesiące, za które plan ma ratę: pomija te, za które odpis jest zakazany przez
-    zawieszenie (art. 22c pkt 5 ustawy o PIT), chyba że odpis już jest w księdze. Rata z pominiętego
-    miesiąca przechodzi na następny, więc suma planu nadal zrównuje się z wartością początkową
-    (art. 22h ust. 1 pkt 1). Zawieszenie bez końca nie daje nieskończonego planu: po
-    `MAKS_MIESIECY_PLANU` miesiącach kalendarzowych generator się kończy, a reszta rat wraca,
-    gdy zawieszenie dostanie koniec."""
-    zaksiegowane_zbior = set(zaksiegowane)
-    r, m = rok, miesiac
-    for _ in range(amortyzacja_stawki.MAKS_MIESIECY_PLANU):
-        miesiac_str = f"{r:04d}-{m:02d}"
-        if miesiac_str in zaksiegowane_zbior or not podatki_profil.odpis_zawieszony(conn, date(r, m, 1)):
-            yield miesiac_str
-        r, m = _nastepny_miesiac(r, m)
+def da_sie_zaksiegowac_odpis(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Czy odpis za `miesiac` ('YYYY-MM') da się jeszcze zaksięgować: rok ma remanent początkowy (jest prowadzony
+    w KPiR) i miesiąc jest otwarty. To te same warunki, na których `odpis` odmawia (`wymagaj_remanent`,
+    `wymagaj_miesiac_otwarty`). Rata, dla której warunek nie zachodzi, nie wróci do księgi. Koniec KPiR
+    (zakończenie, przekształcenie) tej funkcji nie zna: bierze go wołający przez `podatki.cit.koniec_kpir`."""
+    return kpir_model.czy_remanent_istnieje(conn, int(miesiac[:4]), "poczatkowy") and not kpir_model.czy_miesiac_zamkniety(
+        conn, miesiac
+    )
 
 
 def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[PozycjaPlanuOdpisow, ...]:
@@ -1767,6 +1930,17 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
     else:
         pierwszy = miesiac_pierwszego_odpisu(data_przyjecia)
     rok, miesiac_nr = int(pierwszy[:4]), int(pierwszy[5:7])
+
+    def pomin(miesiac_str: str) -> bool:
+        # Zawieszenie (art. 22c pkt 5 ustawy o PIT) wyręcza odpis z planu, chyba że odpis za ten miesiąc
+        # już jest w księdze. Pominięty miesiąc nie dostaje raty, więc rok stawki i wyrównanie grudniowe
+        # liczą się po miesiącach, w których odpis faktycznie wypada.
+        if miesiac_str in juz_zaksiegowane:
+            return False
+        return podatki_profil.odpis_zawieszony(
+            conn, date(int(miesiac_str[:4]), int(miesiac_str[5:7]), 1)
+        )
+
     # Stawki zmienione na rok (art. 22i ust. 9) wchodzą w plan tylko przy metodzie liniowej.
     rozklad = amortyzacja_stawki.rozklad_metody(
         metoda,
@@ -1776,13 +1950,11 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
         rok,
         miesiac_nr,
         rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
+        pomin=pomin,
     )
 
-    miesiace = _miesiace_planu(conn, rok, miesiac_nr, juz_zaksiegowane)
     pozycje: list[PozycjaPlanuOdpisow] = []
-    # Miesiąc z rozkładu niesie tylko kolejność kwot; właściwy miesiąc daje `_miesiace_planu`.
-    for miesiac_str, (_, kwota_planowana) in zip(miesiace, rozklad):
-
+    for miesiac_str, kwota_planowana in rozklad:
         wpis = juz_zaksiegowane.get(miesiac_str)
         if wpis is not None:
             pozycje.append(

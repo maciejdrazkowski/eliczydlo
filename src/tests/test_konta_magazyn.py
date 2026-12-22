@@ -49,7 +49,7 @@ def test_drugi_post_z_tym_samym_tokenem_dostaje_wynik_pierwszego(web):
     skutki = []
 
     def post() -> dict[str, object]:
-        stan = magazyn.zarezerwuj_token(web, TOKEN)
+        stan = magazyn.zarezerwuj_token(web, TOKEN, TOKEN)
         if stan.stan == "nowy":
             skutki.append("zaksiegowano")
             wynik: dict[str, object] = {"wpis_kpir": 17}
@@ -64,23 +64,80 @@ def test_drugi_post_z_tym_samym_tokenem_dostaje_wynik_pierwszego(web):
 
 
 def test_token_w_toku_nie_pozwala_wykonac_drugi_raz(web):
-    assert magazyn.zarezerwuj_token(web, TOKEN).stan == "nowy"
-    assert magazyn.zarezerwuj_token(web, TOKEN).stan == "w_toku"
+    assert magazyn.zarezerwuj_token(web, TOKEN, TOKEN).stan == "nowy"
+    assert magazyn.zarezerwuj_token(web, TOKEN, TOKEN).stan == "w_toku"
 
 
 def test_zakonczenie_bez_rezerwacji_albo_drugi_raz_to_odmowa(web):
     with pytest.raises(KontoError):
         magazyn.zakoncz_token(web, TOKEN, {"x": 1})
-    magazyn.zarezerwuj_token(web, TOKEN)
+    magazyn.zarezerwuj_token(web, TOKEN, TOKEN)
     magazyn.zakoncz_token(web, TOKEN, {"blad": "miesiąc zamknięty"})
     with pytest.raises(KontoError):
         magazyn.zakoncz_token(web, TOKEN, {"x": 2})
-    assert magazyn.zarezerwuj_token(web, TOKEN).wynik == {"blad": "miesiąc zamknięty"}
+    assert magazyn.zarezerwuj_token(web, TOKEN, TOKEN).wynik == {"blad": "miesiąc zamknięty"}
 
 
 def test_krotki_token_to_odmowa(web):
     with pytest.raises(KontoError):
-        magazyn.zarezerwuj_token(web, "krotki")
+        magazyn.zarezerwuj_token(web, "krotki", "krotki")
+
+
+RODZINA = f"operacja:{TOKEN}"
+SKROT_A = "a" * 64
+SKROT_B = "b" * 64
+
+
+def test_ten_sam_klucz_to_powtorka_a_inne_dane_to_nowy_zapis(web):
+    # Dane A zapisane, potem dane B z tym samym tokenem: B to nowy zapis, a A dalej daje swój wynik.
+    a, b = f"{RODZINA}:{SKROT_A}", f"{RODZINA}:{SKROT_B}"
+    assert magazyn.zarezerwuj_token(web, a, RODZINA).stan == "nowy"
+    magazyn.zakoncz_token(web, a, {"wpis": 1})
+    assert magazyn.zarezerwuj_token(web, b, RODZINA).stan == "nowy"
+    magazyn.zakoncz_token(web, b, {"wpis": 2})
+    assert magazyn.zarezerwuj_token(web, a, RODZINA).wynik == {"wpis": 1}
+    assert magazyn.zarezerwuj_token(web, b, RODZINA).wynik == {"wpis": 2}
+
+
+def test_niepewny_wynik_blokuje_inne_dane_z_tym_tokenem(web):
+    # Odmowa bez potwierdzenia, że nic nie zapisano (znacznik `niepewny`), blokuje zmienione dane.
+    # Te same dane nadal oddają swój wynik.
+    a, b = f"{RODZINA}:{SKROT_A}", f"{RODZINA}:{SKROT_B}"
+    assert magazyn.zarezerwuj_token(web, a, RODZINA).stan == "nowy"
+    magazyn.zakoncz_token(web, a, {"blad": "błąd programu", "niepewny": True})
+    assert magazyn.zarezerwuj_token(web, b, RODZINA).stan == "zablokowany"
+    assert magazyn.zarezerwuj_token(web, a, RODZINA).wynik == {"blad": "błąd programu", "niepewny": True}
+
+
+def test_proba_w_toku_blokuje_inne_dane_do_zakonczenia_pierwszej(web):
+    a, b = f"{RODZINA}:{SKROT_A}", f"{RODZINA}:{SKROT_B}"
+    assert magazyn.zarezerwuj_token(web, a, RODZINA).stan == "nowy"
+    assert magazyn.zarezerwuj_token(web, b, RODZINA).stan == "zablokowany"
+    magazyn.zakoncz_token(web, a, {"wpis": 1})
+    assert magazyn.zarezerwuj_token(web, b, RODZINA).stan == "nowy"
+
+
+def test_pewna_odmowa_nie_blokuje_poprawionych_danych(web):
+    a, b = f"{RODZINA}:{SKROT_A}", f"{RODZINA}:{SKROT_B}"
+    assert magazyn.zarezerwuj_token(web, a, RODZINA).stan == "nowy"
+    magazyn.zakoncz_token(web, a, {"blad": "Podaj stawkę."})
+    assert magazyn.zarezerwuj_token(web, b, RODZINA).stan == "nowy"
+
+
+def test_klucz_bez_skrotu_nalezy_do_tej_samej_rodziny(web):
+    # Dane bez skrótu (klucz = rodzina) też są członem rodziny: w toku blokuje nowe dane.
+    a = f"{RODZINA}:{SKROT_A}"
+    assert magazyn.zarezerwuj_token(web, a, RODZINA).stan == "nowy"
+    assert magazyn.zarezerwuj_token(web, RODZINA, RODZINA).stan == "zablokowany"
+
+
+def test_rodzina_nie_obejmuje_tokenu_tylko_z_dluzszym_poczatkiem(web):
+    # Rodzina to przedział `token:` a nie prefiks tekstu: token o jeden znak dłuższy (z `_` w środku, które
+    # w LIKE byłoby symbolem wieloznacznym) nie blokuje krótszego i odwrotnie.
+    krotki = "op:abc_defghijklmnop"
+    dluzszy = "op:abc_defghijklmnopq"
+    assert magazyn.zarezerwuj_token(web, f"{krotki}:{SKROT_A}", krotki).stan == "nowy"
+    assert magazyn.zarezerwuj_token(web, f"{dluzszy}:{SKROT_B}", dluzszy).stan == "nowy"
 
 
 def test_dziennik_logowan(web):
@@ -118,7 +175,7 @@ def test_migracja_schematu_1_do_biezacego(tmp_path):
         assert conn.execute("PRAGMA user_version").fetchone()[0] == magazyn.WERSJA_SCHEMATU
         wpis = magazyn.dziennik_logowan(conn)[0]
         assert (wpis.login, wpis.etap, wpis.klucz_adresu) == ("x", "haslo", "")
-        assert magazyn.zarezerwuj_token(conn, TOKEN).stan == "w_toku"
+        assert magazyn.zarezerwuj_token(conn, TOKEN, TOKEN).stan == "w_toku"
         tabele = {w[0] for w in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"kod_zapasowy", "link_rejestracji", "sesja"} <= tabele
     finally:
@@ -150,9 +207,12 @@ def test_swiezy_web_db_i_wal_zapisywalne_dla_grupy(tmp_path):
         os.umask(poprzednia)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="prawa POSIX: serwer, nie laptop")
 def test_otworz_nie_zmienia_praw_istniejacego_pliku(tmp_path):
+    # Ustawiam 0600 po pierwszym otwarciu, a drugie otwarcie ma to zostawić. Gdyby `otworz` robiło chmod
+    # na 0660 przy każdym wejściu, konto-zaloz (inny użytkownik) dostałoby PermissionError na cudzym pliku.
     sciezka = tmp_path / "web.db"
     magazyn.otworz(sciezka).close()
-    przed = sciezka.stat().st_mode
+    sciezka.chmod(0o600)
     magazyn.otworz(sciezka).close()
-    assert sciezka.stat().st_mode == przed
+    assert stat.S_IMODE(sciezka.stat().st_mode) == 0o600

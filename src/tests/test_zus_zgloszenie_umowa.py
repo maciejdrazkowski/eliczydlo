@@ -13,17 +13,24 @@ Kod tytułu z umowy: 011000 (01 10 00, pracownik). Osoba: PESEL testowy 90010100
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import oznacz_podmiot
 from tests.dane_zgloszenia import DANE_OSOBY
@@ -77,6 +84,24 @@ def _dane_osoby(cfg, conn, kontekst, pesel: str = PESEL_PRACOWNIK) -> None:
     uslugi_place.zapisz_dane_zgloszenia_osoby(cfg, conn, kontekst=kontekst, pesel_tekst=pesel, **DANE_OSOBY)
 
 
+def test_zapis_bez_pol_zostawia_zapisane_dane_a_jawnie_pusty_lokal_czysci_tylko_lokal(tmp_path, conn, kontekst):
+    # Zapis samego PESEL-u nie zmienia nic w kartotece; pusty `zameldowanie_lokal` czyści tylko ten jeden wpis.
+    cfg = _cfg(tmp_path)
+    _umowa(cfg, conn, kontekst, "2027-01-04")
+    _dane_osoby(cfg, conn, kontekst)
+    przed = uslugi_place.dane_zgloszenia_osoby_stan(conn, pesel_tekst=PESEL_PRACOWNIK)
+    uslugi_place.zapisz_dane_zgloszenia_osoby(cfg, conn, kontekst=kontekst, pesel_tekst=PESEL_PRACOWNIK)
+    assert uslugi_place.dane_zgloszenia_osoby_stan(conn, pesel_tekst=PESEL_PRACOWNIK) == przed
+    uslugi_place.zapisz_dane_zgloszenia_osoby(
+        cfg, conn, kontekst=kontekst, pesel_tekst=PESEL_PRACOWNIK, zameldowanie_lokal=""
+    )
+    po = uslugi_place.dane_zgloszenia_osoby_stan(conn, pesel_tekst=PESEL_PRACOWNIK)
+    assert po["zameldowanie_lokal"] == ""
+    assert {k: v for k, v in po.items() if k != "zameldowanie_lokal"} == {
+        k: v for k, v in przed.items() if k != "zameldowanie_lokal"
+    }
+
+
 def _zgloszenie_z_umowy(cfg, conn, kontekst, obowiazuje_od: str, dzis: date):
     umowa_id = _umowa(cfg, conn, kontekst, obowiazuje_od)
     _dane_osoby(cfg, conn, kontekst)
@@ -86,9 +111,6 @@ def _zgloszenie_z_umowy(cfg, conn, kontekst, obowiazuje_od: str, dzis: date):
         rodzaj="ZUA",
         umowa_id=umowa_id,
         kod_przyczyny="",
-        data_wpisu_tekst="",
-        organ="",
-        data_skladek_tekst="",
         dzis=dzis,
     )
     return umowa_id, wynik
@@ -101,7 +123,7 @@ def test_umowa_od_4_stycznia_daje_zua_z_terminem_11_stycznia(tmp_path, conn, kon
     assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "011000"
     assert wynik.data == date(2027, 1, 4)
     assert wynik.termin == date(2027, 1, 11) and not wynik.po_terminie
-    assert wynik.sciezka.name == f"ZUA-umowa-{umowa_id}-2027-01-04.xml"
+    assert wynik.sciezka.name == f"ZUA-umowa-{umowa_id}-2027-01-04-011000.xml"
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
     # Pracownik: I p1 zaznaczone, data powstania w VI p1 i VII p1, chorobowe obowiązkowe (VI p4), I p3 pusta.
@@ -124,8 +146,7 @@ def test_umowa_bez_nazwiska_rodowego_odmawia_z_nazwa_pola_i_bez_pliku(tmp_path, 
 
     with pytest.raises(NieprawidloweDaneError) as odmowa:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-            data_skladek_tekst="", dzis=date(2027, 1, 4), kontekst=kontekst,
+            cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4), kontekst=kontekst,
         )
 
     assert odmowa.value.kod == "zus.zgloszenie_brak_danych"
@@ -133,14 +154,18 @@ def test_umowa_bez_nazwiska_rodowego_odmawia_z_nazwa_pola_i_bez_pliku(tmp_path, 
     assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
 
 
-def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_przesuwa_sie_na_11_stycznia(tmp_path, conn, kontekst):
+def test_umowa_od_2_stycznia_termin_przesuniety_z_soboty_na_poniedzialek(tmp_path, conn, kontekst):
+    """Termin 2.01 + 7 dni = 9.01.2027 (sobota). Koniec terminu w sobotę przechodzi na dzień roboczy (art. 57 § 4 KPA,
+    art. 123 u.s.u.s.), więc to poniedziałek 11.01.2027. Zapis na 9.01 zostałby w rejestrze jako termin minął."""
     cfg = _cfg(tmp_path)
     assert date(2027, 1, 2).weekday() == 5 and date(2027, 1, 9).weekday() == 5
+    assert date(2027, 1, 11).weekday() == 0
 
     _umowa_id, wynik = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-02", dzis=date(2027, 1, 2))
 
     assert wynik.data == date(2027, 1, 2)
-    assert wynik.termin == date(2027, 1, 11) and wynik.termin.weekday() == 0 and not wynik.po_terminie
+    assert wynik.termin == date(2027, 1, 11)
+    assert not wynik.po_terminie
     _zxsd_ok(cfg, wynik.sciezka)
 
 
@@ -179,7 +204,7 @@ def test_kod_i_data_podane_zastepuja_kartoteke_wlasciciela(tmp_path, conn, konte
 
     assert wynik.kod_tytulu == "011000" and wynik.data == date(2027, 1, 4)
     assert wynik.termin == date(2027, 1, 11)
-    assert wynik.sciezka.name == "ZUA-wlasciciel-2027-01-04.xml"
+    assert wynik.sciezka.name == "ZUA-wlasciciel-2027-01-04-011000.xml"
     _zxsd_ok(cfg, wynik.sciezka)
 
 
@@ -205,8 +230,7 @@ def test_wlasciciel_z_dobrowolnym_chorobowym_niesie_wniosek_w_viii(tmp_path, con
     _dane_osoby(cfg, conn, kontekst, pesel="75031500005")
 
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2026, 7, 20), kontekst=kontekst,
+        cfg, conn, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", dzis=date(2026, 7, 20), kontekst=kontekst,
     )
 
     _zxsd_ok(cfg, wynik.sciezka)
@@ -270,7 +294,7 @@ def test_zwua_z_podanym_kodem_i_ostatnim_dniem_bez_kartoteki(tmp_path, conn):
 
     assert wynik.data == date(2027, 1, 1)
     assert wynik.termin == date(2027, 1, 7)
-    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01.xml"
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01-051000.xml"
     _zxsd_ok(cfg, wynik.sciezka)
 
 
@@ -299,8 +323,294 @@ def test_zwua_wlasciciela_bez_tytulu_idzie_za_zakonczony_okres(tmp_path, conn):
     assert wynik.kod_tytulu.replace(" ", "") == "051000"
     assert wynik.data == date(2027, 1, 1)
     assert wynik.termin == date(2027, 1, 7)
-    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01.xml"
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01-051000.xml"
     _zxsd_ok(cfg, wynik.sciezka)
+
+
+def _zlecenie_w_zbiegu(cfg, conn, kontekst) -> int:
+    """Zlecenie w zbiegu z etatem: zakres to sama zdrowotna (`zakres_skladek_dla`), więc zgłasza się ZZA, nie ZUA."""
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg, conn, kontekst=kontekst, imie="Anna", nazwisko="Testowa", pesel=PESEL_PRACOWNIK,
+        rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2027-01-04", obowiazuje_do_tekst=None,
+        wynagradzany=True, kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False, wymiar_etatu=None,
+        oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-04",
+    )
+    _dane_osoby(cfg, conn, kontekst)
+    return umowa_id
+
+
+def test_zwua_nie_wyrejestrowuje_przedluzonego_tytulu(tmp_path, conn):
+    """Zmiana podstawy: 05 10 do 31.03.2026 i 05 10 od 1.04.2026 (otwarty). To jeden tytuł, więc ZWUA nie ma:
+    zakończony okres jest przedłużony następnym z tym samym kodem i zakresem. Bez poprawki ZWUA szedło z 31.03.2026."""
+    cfg = _cfg(tmp_path)
+    podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
+    )
+    uid = conn.execute("SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel'").fetchone()[0]
+    for od, do in ((date(2026, 1, 1), date(2026, 3, 31)), (date(2026, 4, 1), None)):
+        podatki_ubezpieczenie.zapisz_okres(
+            conn, ubezpieczony_id=uid, kod_tytulu="05 10 00", obowiazuje_od=od, obowiazuje_do=do,
+            podstawa_zdrowotnej="dochod", zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe", "zdrowotne"),
+            podstawa_deklarowana=None,
+        )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2026, 6, 1))
+    assert blad.value.kod == "zus.zgloszenie_tytul_trwa"
+    assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_odrzucone_zgloszenie_nie_blokuje_poprawionego_pliku(tmp_path, conn, kontekst):
+    """ZUA odnotowane i odrzucone przez ZUS (status `odrzucone`). Poprawiona ulica zameldowania zmienia bajty pliku o tej
+    samej nazwie (rodzaj, klucz, data). Blokada nadpisania liczyła też odrzucone wpisy, więc zapis odmawia
+    `zus.zgloszenie_zlozone`, a rejestr nie pozwala usunąć wpisu. Bez poprawki ten test jest czerwony."""
+    cfg = _cfg(tmp_path)
+    umowa_id, pierwszy = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-04", dzis=date(2027, 1, 4))
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst,
+        kanal="inny",
+        rodzaj="ZUA",
+        zlozono="2027-01-05 10:00",
+        status="odrzucone",
+        plik_zlozony=pierwszy.sciezka,
+    )
+    conn.commit()
+    uslugi_place.zapisz_dane_zgloszenia_osoby(
+        cfg, conn, kontekst=kontekst, pesel_tekst=PESEL_PRACOWNIK, **{**DANE_OSOBY, "zameldowanie_ulica": "Inna"}
+    )
+
+    poprawiony = uslugi_zus.zgloszenie_zus(
+        cfg,
+        conn, kontekst=kontekst,
+        rodzaj="ZUA",
+        umowa_id=umowa_id,
+        kod_przyczyny="",
+        dzis=date(2027, 1, 4),
+    )
+
+    assert poprawiony.sha256 != pierwszy.sha256
+    assert poprawiony.sciezka.read_bytes() == poprawiony.xml
+    _zxsd_ok(cfg, poprawiony.sciezka)
+
+
+def _dwa_zakonczone_tytuly_wlasciciela(conn) -> tuple[int, int]:
+    """Dwa zakończone tytuły właściciela: 05 10 00 od 1.01.2026 do 31.12.2026 (starszy) i 05 70 00 od 1.01.2027 do
+    30.06.2027 (nowszy). Zwraca numery okresów w kolejności (starszy, nowszy)."""
+    podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
+    )
+    uid = conn.execute("SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel'").fetchone()[0]
+    for kod, od, do in (
+        ("05 10 00", date(2026, 1, 1), date(2026, 12, 31)),
+        ("05 70 00", date(2027, 1, 1), date(2027, 6, 30)),
+    ):
+        podatki_ubezpieczenie.zapisz_okres(
+            conn, ubezpieczony_id=uid, kod_tytulu=kod, obowiazuje_od=od, obowiazuje_do=do,
+            podstawa_zdrowotnej="dochod", zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+            podstawa_deklarowana="5652.00",
+        )
+    conn.commit()
+    okresy = podatki_ubezpieczenie.okresy_osoby(conn, uid)
+    return okresy[1].id, okresy[0].id
+
+
+def test_zwua_nowszy_zlozony_odmowa_wymienia_starszy_tytul(tmp_path, conn, kontekst):
+    """Najnowszy zakończony tytuł (05 70 do 30.06.2027) ma już złożone ZWUA. Odmowa wymienia starszy zakończony tytuł
+    bez złożonego ZWUA: kod 05 10 00, ostatni dzień 31.12.2026 i numer okresu, oraz mówi, jak go wskazać."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    starszy, _nowszy = _dwa_zakonczone_tytuly_wlasciciela(conn)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-07-05",
+        identyfikator="wlasciciel-2027-07-01-057000",
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10))
+
+    assert blad.value.kod == "zus.zgloszenie_zlozone"
+    komunikat = str(blad.value)
+    assert f"okres {starszy}: kod 05 10 00, ostatni dzień 2026-12-31" in komunikat
+    assert "zus wyrejestrowanie --przyczyna KOD --okres ID" in komunikat
+    assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_zwua_wskazany_starszy_okres_buduje_plik_z_jego_kodem_i_data(tmp_path, conn, kontekst):
+    """Ten sam stan co wyżej, ale okres wskazany numerem: plik ZWUA z kodem 051000 i dniem wyrejestrowania 1.01.2027.
+    Ręcznie: ostatni dzień 31.12.2026, wyrejestrowanie 1.01.2027, termin 7.01.2027 (art. 36 ust. 11 u.s.u.s.)."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    starszy, _nowszy = _dwa_zakonczone_tytuly_wlasciciela(conn)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-07-05",
+        identyfikator="wlasciciel-2027-07-01-057000",
+    )
+    conn.commit()
+
+    wynik = uslugi_zus.wyrejestrowanie_zwua(
+        cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10), okres_id=starszy,
+    )
+
+    assert wynik.kod_tytulu.replace(" ", "") == "051000"
+    assert wynik.data == date(2027, 1, 1)
+    assert wynik.termin == date(2027, 1, 7)
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01-051000.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_zwua_wskazany_okres_ze_zlozonym_zwua_odmawia(tmp_path, conn, kontekst):
+    """Wskazany numer okresu, którego ZWUA jest już złożone, dostaje odmowę tym samym kodem co sprawdzenie domyślne."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    _starszy, nowszy = _dwa_zakonczone_tytuly_wlasciciela(conn)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-07-05",
+        identyfikator="wlasciciel-2027-07-01-057000",
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.wyrejestrowanie_zwua(
+            cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10), okres_id=nowszy,
+        )
+    assert blad.value.kod == "zus.zgloszenie_zlozone"
+    assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_zwua_okres_spoza_kartoteki_wlasciciela_odmawia(tmp_path, conn):
+    cfg = _cfg(tmp_path, forma="jdg")
+    _dwa_zakonczone_tytuly_wlasciciela(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.wyrejestrowanie_zwua(
+            cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10), okres_id=999999,
+        )
+    assert blad.value.kod == "zus.zgloszenie_okres_obcy"
+
+
+def _zaleglosc_zua_umowy(cfg, conn, umowa_id: int, dzisiaj: date) -> list:
+    return [
+        p
+        for p in uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj).pozycje
+        if p.obowiazek == f"ZUS ZUA, umowa nr {umowa_id}"
+    ]
+
+
+def test_dwa_okresy_wlasciciela_zwua_zdejmuje_tylko_swoj(tmp_path, conn, kontekst):
+    """Właściciel ma dwa okresy: 05 10 od 1.01.2026 do 31.12.2026 i 05 70 od 1.01.2027, a działalność kończy się 30.09.2027
+    (`data_zakonczenia` z configu). ZWUA za pierwszy okres, odnotowany poza programem z identyfikatorem
+    `wlasciciel-2027-01-01-051000`, nie zdejmuje ZWUA za drugi: jego identyfikator to `wlasciciel-2027-10-01-057000`.
+    Ręcznie: wyrejestrowanie z 1.10.2027, termin 30.09 + 7 dni = 7.10.2027 (art. 36 ust. 11 u.s.u.s.)."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2027, 9, 30)
+    _wlasciciel_z_tytulem_zakonczonym_i_nowym(conn)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-01-07",
+        identyfikator="wlasciciel-2027-01-01-051000",
+    )
+
+    assert uslugi_zus.zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator="wlasciciel-2027-01-01-051000")
+    assert not uslugi_zus.zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator="wlasciciel-2027-10-01-057000")
+
+    wynik = uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 10, 1))
+
+    assert wynik.data == date(2027, 10, 1)
+    assert wynik.termin == date(2027, 10, 7)
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-10-01-057000.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_zua_zlozone_z_pliku_bez_kodu_w_nazwie_nie_wraca_jako_zalegle(tmp_path, conn, kontekst):
+    """Wydane wersje zapisywały `ZUA-umowa-<id>-2027-01-04.xml`, bez kodu tytułu, a dziennik niósł nazwę, kod i skrót.
+    Złożenie odnotowane tym plikiem dalej zdejmuje ZUA umowy 011000 z 4.01.2027, a nie zdejmuje 041100 z tej samej daty."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    assert len(_zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 1, 20))) == 1
+    stary = tmp_path / f"ZUA-umowa-{umowa_id}-2027-01-04.xml"
+    stary.write_bytes(b"<KEDU>zgloszenie z wydanej wersji</KEDU>")
+    with operacja(conn, kontekst), transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja="zgloszenie_zus_zapisane",
+            encja="zgloszenie_zus",
+            dane_po={
+                "rodzaj": "ZUA",
+                "plik": stary.name,
+                "sha256": hashlib.sha256(stary.read_bytes()).hexdigest(),
+                "kod_tytulu": "011000",
+                "data": "2027-01-04",
+                "termin": "2027-01-11",
+            },
+        )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-10", plik_zlozony=stary,
+    )
+
+    assert _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 1, 20)) == []
+    assert not uslugi_zus.zgloszenie_zlozone(
+        cfg, conn, rodzaj="ZUA", identyfikator=f"umowa-{umowa_id}-2027-01-04-041100"
+    )
+
+
+def test_korekta_daty_umowy_otwiera_zua_na_nowo(tmp_path, conn, kontekst):
+    """Umowa od 4.01.2027 odnotowana z identyfikatorem `umowa-<id>-2027-01-04-011000` nie ma zaległości. Korekta
+    daty na 1.02.2027 daje inny identyfikator, więc ZUA wraca na listę: 1.02 + 7 dni = 8.02.2027 (poniedziałek),
+    a dziś 10.02.2027 jest po terminie."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-10",
+        identyfikator=f"umowa-{umowa_id}-2027-01-04-011000",
+    )
+    assert _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 2, 10)) == []
+
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2027-02-01", obowiazuje_do_tekst=None, wynagradzany=True, kod_tytulu="011000",
+        kup="podstawowe", pit2=False, ppk="nie_uczestniczy", dobrowolne_chorobowe=False, wymiar_etatu="1/1",
+        pit2_platnikow=1, wniosek_31c=False,
+    )
+
+    assert [p.termin for p in _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 2, 10))] == [date(2027, 2, 8)]
+
+
+def test_zmiana_kodu_0110_na_0411_otwiera_zua_na_nowo(tmp_path, conn, kontekst):
+    """Pracownik (0110) od 4.01.2027 odnotowany z identyfikatorem `umowa-<id>-2027-01-04-011000`. Umowa zlecenia (0411)
+    od tej samej daty to inny kod przy tej samej dacie, więc to nowe zgłoszenie: `umowa-<id>-2027-01-04-041100`
+    nie jest odnotowany. Ręcznie: termin 4.01 + 7 dni = 11.01.2027, a dziś 20.01.2027 jest po terminie."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-10",
+        identyfikator=f"umowa-{umowa_id}-2027-01-04-011000",
+    )
+    assert _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 1, 20)) == []
+
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, rodzaj="umowa_zlecenia",
+        obowiazuje_od_tekst="2027-01-04", obowiazuje_do_tekst=None, wynagradzany=True, kod_tytulu="041100",
+        kup="procent20", pit2=False, ppk="nie_uczestniczy", dobrowolne_chorobowe=False,
+        pit2_platnikow=1, wniosek_31c=False,
+    )
+
+    assert [p.termin for p in _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 1, 20))] == [date(2027, 1, 11)]
+
+
+def test_instrukcja_dla_pliku_z_programu_niesie_identyfikator_i_plik(tmp_path, conn, kontekst):
+    """Plik z programu odnotowany samym identyfikatorem nie jest chroniony przed nadpisaniem: ochroną jest skrót pliku
+    zapisany w rejestrze (`_zapisz_zgloszenie`). Instrukcja po zapisie i instrukcja terminu mają więc `--identyfikator`
+    razem z `--plik-zlozony`; sam identyfikator zostaje dla zgłoszenia złożonego poza programem."""
+    cfg = _cfg(tmp_path)
+    umowa_id, wynik = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-04", dzis=date(2027, 1, 4))
+    ident = f"umowa-{umowa_id}-2027-01-04-011000"
+
+    assert wynik.identyfikator == ident
+    assert f"--identyfikator {ident} --zlozono <data> --plik-zlozony {wynik.sciezka}" in uslugi_zus.opis_zgloszenia(wynik)
+
+    opisy = [o for _data, o in uslugi_zus.terminy_zgloszen_zus(cfg, conn) if f"umowa nr {umowa_id} " in o]
+    assert len(opisy) == 1
+    assert f"--identyfikator {ident} --plik-zlozony <ścieżka z dane/eksport/> --zlozono <data>" in opisy[0]
 
 
 def _zlecenie_z_chorobowym(cfg, conn, kontekst, od: str = "2027-01-04") -> int:
@@ -321,8 +631,7 @@ def test_zlecenie_z_chorobowym_niesie_wniosek_w_viii_w_terminie(tmp_path, conn, 
     cfg = _cfg(tmp_path)
     umowa_id = _zlecenie_z_chorobowym(cfg, conn, kontekst)
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 1, 4), kontekst=kontekst,
+        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4), kontekst=kontekst,
     )
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
@@ -339,8 +648,7 @@ def test_zlecenie_z_chorobowym_po_terminie_liczy_od_dnia_zlozenia(tmp_path, conn
     cfg = _cfg(tmp_path)
     umowa_id = _zlecenie_z_chorobowym(cfg, conn, kontekst)
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 1, 20), kontekst=kontekst,
+        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 20), kontekst=kontekst,
     )
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
@@ -349,14 +657,14 @@ def test_zlecenie_z_chorobowym_po_terminie_liczy_od_dnia_zlozenia(tmp_path, conn
     assert wynik.po_terminie
 
 
-def test_zlecenie_z_chorobowym_daje_zza_bez_wniosku(tmp_path, conn, kontekst):
-    """ZZA tej samej osoby nie niesie wniosku o chorobowe: powstaje, I p1 zaznaczone i przechodzi XSD.
+def test_zlecenie_w_zbiegu_daje_zza_bez_wniosku(tmp_path, conn, kontekst):
+    """Zleceniobiorca w zbiegu z etatem ma tylko zdrowotną, więc zgłasza się ZZA. ZZA nie niesie wniosku o chorobowe:
+    I p1 zaznaczone i przechodzi XSD.
     Blok VIII to w ZZA adres zameldowania (w ZUA wniosek), a ZZA nie ma pola na datę wniosku."""
     cfg = _cfg(tmp_path)
-    umowa_id = _zlecenie_z_chorobowym(cfg, conn, kontekst)
+    umowa_id = _zlecenie_w_zbiegu(cfg, conn, kontekst)
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZZA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 1, 4), kontekst=kontekst,
+        cfg, conn, rodzaj="ZZA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4), kontekst=kontekst,
     )
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
@@ -372,12 +680,11 @@ def test_status_osoby_z_karty_idzie_do_kodu_tytulu(tmp_path, conn, kontekst):
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
     _dane_osoby(cfg, conn, kontekst)
     uid = place_kartoteka.pobierz_umowe(conn, umowa_id).ubezpieczony_id
-    place_kartoteka.ustaw_status_osoby(conn, uid, prawo="1", stopien="2")
+    place_kartoteka.ustaw_status_osoby(conn, uid, prawo="1", stopien="2", od_dnia=date(2026, 1, 1))
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 1, 4), kontekst=kontekst,
+        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4), kontekst=kontekst,
     )
 
     assert wynik.kod_tytulu == "011012"
@@ -454,8 +761,7 @@ def test_zza_niesie_kod_zawodu_nfz_i_adres_zameldowania_w_blokach_zza(tmp_path, 
     """ZZA: kod zawodu w V p2, kod NFZ w VI p2, adres zameldowania w VIII. Bez zamieszkania i korespondencji
     bloki IX i X nie wystepują."""
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
-    _dane_osoby(cfg, conn, kontekst)
+    umowa_id = _zlecenie_w_zbiegu(cfg, conn, kontekst)
     wynik = uslugi_zus.zgloszenie_do_ubezpieczen(cfg, conn, rodzaj="ZZA", umowa_id=umowa_id, dzis=date(2027, 1, 4))
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
@@ -466,22 +772,6 @@ def test_zza_niesie_kod_zawodu_nfz_i_adres_zameldowania_w_blokach_zza(tmp_path, 
     assert root.find("k:ZUSZZA/k:X", namespaces=NS) is None
 
 
-def test_zgloszenie_zus_odmawia_nieznanego_rodzaju_i_zpa(tmp_path, conn, kontekst):
-    cfg = _cfg(tmp_path)
-
-    with pytest.raises(NieprawidloweDaneError, match="RUD"):
-        uslugi_zus.zgloszenie_zus(
-            cfg, conn, kontekst=kontekst, rodzaj="RUD", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="",
-            organ="", data_skladek_tekst="", dzis=date(2027, 1, 4),
-        )
-    with pytest.raises(NieprawidloweDaneError, match="NIP-8") as blad:
-        uslugi_zus.zgloszenie_zus(
-            cfg, conn, kontekst=kontekst, rodzaj="ZPA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="2027-13-01",
-            organ="Sąd Rejonowy", data_skladek_tekst="2027-03-01", dzis=date(2027, 1, 4),
-        )
-    assert blad.value.kod == "zus.zgloszenie_zpa_krs"
-
-
 @pytest.mark.parametrize("forma", ["jdg", "sp_zoo"])
 def test_zpa_odmawia_w_kazdej_formie_przed_plikiem_i_wpisem(tmp_path, conn, kontekst, forma):
     """Spółka z KRS nie składa ZPA do ZUS (art. 43 ust. 5c u.s.u.s.): usługa odmawia w każdej formie, zanim powstanie
@@ -490,8 +780,7 @@ def test_zpa_odmawia_w_kazdej_formie_przed_plikiem_i_wpisem(tmp_path, conn, kont
 
     with pytest.raises(NieprawidloweDaneError, match="NIP-8") as blad:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, kontekst=kontekst, rodzaj="ZPA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="2027-03-01",
-            organ="Sąd Rejonowy", data_skladek_tekst="2027-03-01", dzis=date(2027, 1, 4),
+            cfg, conn, kontekst=kontekst, rodzaj="ZPA", umowa_id=None, kod_przyczyny="", dzis=date(2027, 1, 4),
         )
 
     assert blad.value.kod == "zus.zgloszenie_zpa_krs"
@@ -499,6 +788,47 @@ def test_zpa_odmawia_w_kazdej_formie_przed_plikiem_i_wpisem(tmp_path, conn, kont
     assert conn.execute(
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zgloszenie_zus_zapisane'"
     ).fetchone()[0] == 0
+
+
+def test_zgloszenie_zus_odmawia_rodzaju_spoza_listy(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    with pytest.raises(NieprawidloweDaneError, match="nie jest ani ZUA, ZZA, ani ZWUA") as blad:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, kontekst=kontekst, rodzaj="RUD", umowa_id=None, kod_przyczyny="", dzis=date(2027, 1, 4),
+        )
+
+    assert blad.value.kod == "zus.zgloszenie_dane"
+    assert not any(cfg.sciezka("eksport").glob("RUD-*"))
+
+
+def test_zua_zlecenia_w_zbiegu_odmawia_wskazaniem_zza(tmp_path, conn, kontekst):
+    """Zlecenie w zbiegu niesie tylko składkę zdrowotną: ZUA to błąd rodzaju. Plik i wpis w dzienniku nie powstają."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_w_zbiegu(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError, match="Złóż ZZA") as blad:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4), kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "zus.zgloszenie_dane"
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
+
+
+def test_zza_umowy_o_prace_odmawia_wskazaniem_zua(tmp_path, conn, kontekst):
+    """Pracownik z pełnymi składkami (umowa o pracę, kod 011000) zgłasza się ZUA, nie ZZA."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    _dane_osoby(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError, match="Złóż ZUA") as blad:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZZA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4), kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "zus.zgloszenie_dane"
+    assert not any(cfg.sciezka("eksport").glob("ZZA-*"))
 
 
 def test_zlecenie_z_chorobowym_od_17_grudnia_termin_przesuniety_za_swieta(tmp_path, conn, kontekst):
@@ -509,8 +839,7 @@ def test_zlecenie_z_chorobowym_od_17_grudnia_termin_przesuniety_za_swieta(tmp_pa
     cfg = _cfg(tmp_path)
     umowa_id = _zlecenie_z_chorobowym(cfg, conn, kontekst, od="2026-12-17")
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2026, 12, 28), kontekst=kontekst,
+        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2026, 12, 28), kontekst=kontekst,
     )
 
     assert wynik.termin == date(2026, 12, 28) and not wynik.po_terminie
@@ -518,3 +847,204 @@ def test_zlecenie_z_chorobowym_od_17_grudnia_termin_przesuniety_za_swieta(tmp_pa
     root = etree.fromstring(wynik.sciezka.read_bytes())
     assert root.findtext("k:ZUSZUA/k:VIII/k:p5", namespaces=NS) == "true"
     assert root.findtext("k:ZUSZUA/k:VIII/k:p6", namespaces=NS) == "2026-12-17"
+
+
+def test_zwua_po_zmianie_statusu_w_umowie_niesie_emeryture_a_zua_nie(tmp_path, conn, kontekst):
+    """Zlecenie od 1.01.2026 do 30.06.2027, a od 1.01.2027 prawo do emerytury. ZUA z początku tytułu niesie kod bez
+    emerytury (041100), a ZWUA z ostatniego dnia tytułu kod z emeryturą (041110): piąta cyfra to prawo do emerytury
+    obowiązujące w miesiącu, którego dotyczy pozycja (`kod_tytulu_dla_osoby`). Dwa różne miesiące, dwa różne kody."""
+    cfg = _cfg(tmp_path)
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg, conn, kontekst=kontekst, imie="Anna", nazwisko="Testowa", pesel=PESEL_PRACOWNIK,
+        rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2027-06-30",
+        wynagradzany=True, kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=True, wymiar_etatu=None,
+    )
+    _dane_osoby(cfg, conn, kontekst)
+    uid = place_kartoteka.pobierz_umowe(conn, umowa_id).ubezpieczony_id
+    place_kartoteka.ustaw_status_osoby(conn, uid, prawo="1", stopien="0", od_dnia=date(2027, 1, 1))
+    conn.commit()
+
+    zua = uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        data_skladek_tekst="", dzis=date(2026, 1, 5), kontekst=kontekst,
+    )
+    zwua = uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZWUA", umowa_id=umowa_id, kod_przyczyny="100", data_wpisu_tekst="", organ="",
+        data_skladek_tekst="", dzis=date(2027, 7, 7), kontekst=kontekst,
+    )
+
+    assert zua.kod_tytulu == "041100"
+    assert zwua.kod_tytulu == "041110"
+    assert zwua.data == date(2027, 7, 1)
+    _zxsd_ok(cfg, zua.sciezka)
+    _zxsd_ok(cfg, zwua.sciezka)
+    zua_xml = etree.fromstring(zua.sciezka.read_bytes())
+    assert zua_xml.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0411"
+    assert zua_xml.findtext("k:ZUSZUA/k:V/k:p1/k:p2", namespaces=NS) == "0"
+    zwua_xml = etree.fromstring(zwua.sciezka.read_bytes())
+    assert zwua_xml.findtext("k:ZUSZWUA/k:IV/k:p1/k:p1", namespaces=NS) == "0411"
+    assert zwua_xml.findtext("k:ZUSZWUA/k:IV/k:p1/k:p2", namespaces=NS) == "1"
+    assert zwua_xml.findtext("k:ZUSZWUA/k:IV/k:p1/k:p3", namespaces=NS) == "0"
+
+
+# --- Wspólnik jednoosobowej spółki z o.o. (05 43 00): ZUA przy tytule wspólnika, ZZA przy tytule jdg ---
+#
+# Ręcznie: okres wspólnika od 1.09.2026 (wtorek). Termin 7 dni to 8.09.2026 (wtorek, dzień roboczy). Plik z 3.09.2026
+# jest w terminie, więc wniosek o chorobowe (VIII p6) to 1.09.2026, czyli dzień powstania obowiązku (art. 14 ust. 1a).
+
+PESEL_WLASCICIELA = "75031500005"
+
+
+def _wspolnik_z_wlascicielem(
+    cfg, conn, kontekst, *, tytul: str | None, chorobowa: bool | None, etat: str | None = None,
+    jdg_do: date | None = None,
+) -> None:
+    """Właściciel z okresem JDG 05 10 00 od 14.07.2026 (`jdg_do` to koniec JDG, bez niego trwa). Bez okresu JDG
+    `zapisz_okres` wspólnika odmawia (`_ma_jdg`), więc zgłoszenie nie dochodzi do testowanego kodu."""
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA, rola="wlasciciel"
+    )
+    assert uid is not None
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=jdg_do,
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=None,
+        zakres_skladek=("zdrowotne",),
+    )
+    _dane_osoby(cfg, conn, kontekst, pesel=PESEL_WLASCICIELA)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek=tytul
+    )
+    if chorobowa is not None:
+        podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+    if etat is not None:
+        podatki_ubezpieczenie.zapisz_podstawe_etatu(
+            conn, ubezpieczony_id=uid, miesiac_od="2026-09", miesiac_do=None, kwota=Decimal(etat)
+        )
+    conn.commit()
+
+
+def test_wspolnik_zua_z_chorobowa_niesie_wniosek_w_viii(tmp_path, conn, kontekst):
+    """Odpowiedź „chorobowa tak” w okresie wspólnika idzie do ZUA jako wniosek o dobrowolne chorobowe. Bez poprawki
+    ZUA nie miało bloku VIII, a DRA liczyło składkę chorobową, której ZUS nie objął."""
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="wspolnik", chorobowa=True)
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+
+    assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "054300"
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.xml)
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p5", namespaces=NS) == "true"
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p6", namespaces=NS) == "2026-09-01"
+    # Chorobowe dobrowolne nie jest obowiązkowe, więc VI p4 pusta; emerytalne i rentowe są obowiązkowe.
+    assert root.findtext("k:ZUSZUA/k:VI/k:p4", namespaces=NS) is None
+    assert root.findtext("k:ZUSZUA/k:VI/k:p2", namespaces=NS) == "true"
+
+
+def test_wspolnik_zua_bez_chorobowa_nie_niesie_wniosku_w_viii(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="wspolnik", chorobowa=False)
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+
+    root = etree.fromstring(wynik.xml)
+    assert root.find("k:ZUSZUA/k:VIII", namespaces=NS) is None
+    assert root.findtext("k:ZUSZUA/k:VI/k:p2", namespaces=NS) == "true"
+
+
+def test_wspolnik_zua_bez_odpowiedzi_o_chorobowa_odmawia(tmp_path, conn, kontekst):
+    """Brak odpowiedzi o chorobową to odmowa tym samym kodem co składka DRA: program nie zgaduje, czy wniosek był."""
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="wspolnik", chorobowa=None)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    assert blad.value.kod == podatki_wspolnik.KOD_CHOROBOWA_NIEUSTALONA
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
+
+
+def test_wspolnik_z_tytulem_jdg_zgloszenie_to_zza(tmp_path, conn, kontekst):
+    """Tytuł jdg: składki społeczne płaci JDG, więc wspólnik zgłasza się tylko do zdrowotnego. Bez poprawki ZZA
+    było odmawiane, a ZUA szło z pustym blokiem VI."""
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="jdg", chorobowa=None)
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZZA", kod_przyczyny="", dzis=date(2026, 9, 3))
+
+    assert wynik.rodzaj == "ZZA" and wynik.kod_tytulu == "054300"
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.xml)
+    assert root.findtext("k:ZUSZZA/k:VI/k:p1", namespaces=NS) == "2026-09-01"
+    assert root.find("k:ZUSZUA", namespaces=NS) is None
+
+
+def test_wspolnik_z_tytulem_jdg_zua_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="jdg", chorobowa=None)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    assert blad.value.kod == "zus.zgloszenie_dane"
+    assert "ZZA" in str(blad.value)
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
+
+
+@pytest.mark.parametrize("tytul", ["jdg", "wspolnik"])
+def test_wspolnik_z_etatem_od_minimalnej_zua_odmawia_a_zza_idzie(tmp_path, conn, kontekst, tytul):
+    """Etat 5 000,00 zł ponad minimalne 4 806,00 zł: składki społeczne wspólnika są dobrowolne (art. 9 ust. 1 u.s.u.s.),
+    więc ZUA odmawia ze wskazówką na ZZA i nie zapisuje pliku. ZZA (sama zdrowotna) powstaje przy każdym tytule.
+    Przed poprawką ZZA przy tytule `wspolnik` odmawiało, a ZUA odmawiało też, więc przy tym tytule nie było żadnej
+    drogi zgłoszenia."""
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul=tytul, chorobowa=None, etat="5000.00")
+
+    with pytest.raises(NieprawidloweDaneError) as zua:
+        uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    assert zua.value.kod == podatki_wspolnik.KOD_WSPOLNIK_DOBROWOLNY
+    assert "ZZA" in str(zua.value)
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_zgloszenie").fetchone()[0] == 0
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZZA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    assert wynik.rodzaj == "ZZA" and wynik.kod_tytulu == "054300"
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.xml)
+    assert root.findtext("k:ZUSZZA/k:VI/k:p1", namespaces=NS) == "2026-09-01"
+    assert root.find("k:ZUSZUA", namespaces=NS) is None
+    assert [tuple(w) for w in conn.execute("SELECT rodzaj FROM wspolnik_zgloszenie")] == [("ZZA",)]
+
+
+def test_po_zakonczeniu_jdg_zua_bez_wyboru_tytulu_nie_odmawia(tmp_path, conn, kontekst):
+    """JDG zakończona 31.08.2026, wpis wspólnika 1.09.2026 bez wybranego tytułu. Po zakończeniu JDG tytuł nie
+    rozstrzyga (`po_zakonczeniu`), a składki społeczne są obowiązkowe (brak etatu), więc ZUA idzie bez wyboru.
+    Przed poprawką odmowa `podatki.wspolnik_tytul_nieustalony` nie miała wyjścia: tytuł ustawia się tylko od bieżącego miesiąca."""
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 8, 31)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul=None, chorobowa=False, jdg_do=date(2026, 8, 31))
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+
+    assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "054300"
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.xml)
+    assert root.findtext("k:ZUSZUA/k:VI/k:p2", namespaces=NS) == "true"
+
+
+def test_po_zakonczeniu_jdg_zza_bez_etatu_odmawia_ze_wskazaniem_zua(tmp_path, conn, kontekst):
+    """Po zakończeniu JDG bez etatu składki społeczne wspólnika są obowiązkowe, więc ZZA (sama zdrowotna) odmawia
+    i wskazuje ZUA. Bez wiersza `wspolnik_zgloszenie`."""
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 8, 31)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="jdg", chorobowa=None, jdg_do=date(2026, 8, 31))
+
+    with pytest.raises(NieprawidloweDaneError) as zza:
+        uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZZA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    assert zza.value.kod == "zus.zgloszenie_dane"
+    assert "ZUA" in str(zza.value)
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_zgloszenie").fetchone()[0] == 0

@@ -22,6 +22,7 @@ from datetime import date
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.web.formaty import kwota, kwota_lub_tekst
 from tests.conftest import zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -55,6 +56,9 @@ def test_widok_zamkniecia_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baz
             nazwa_urzedu="Urząd Skarbowy Testowy",
             adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
         )
+        # P_39 września czeka na nadwyżkę z sierpnia, a deklaracji za sierpień w programie nie ma:
+        # wpis zerem (jak `jpk nadwyzka-otwarcia --kwota 0`), bo program nie zgaduje.
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(baza_ksiegowa, OKRES, "0", kontekst=kontekst())
     pods = polecenia.pobierz_podsumowanie_zamkniecia(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     odp = klient.get(f"/zamkniecie?okres={OKRES}")
     assert odp.status_code == 200
@@ -96,7 +100,7 @@ def test_zamkniecie_miesiaca_kpir_zostawia_wiersz_i_zamkniecia_csv(klient, csrf_
     drugi = _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}")
     assert pierwszy.status_code == drugi.status_code == 200
     assert f"Miesiąc {OKRES} został zamknięty" in tekst_strony(pierwszy)
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     zamkniecia = wiersze(baza_ksiegowa, "SELECT okres, suma_kontrolna_kpir FROM zamkniecie_miesiaca")
     assert [z[0] for z in zamkniecia] == [OKRES] and "przychod=" in zamkniecia[0][1]
     eksport = (ustawienia.cfg.sciezka("eksport") / "zamkniecia.csv").read_text(encoding="utf-8")
