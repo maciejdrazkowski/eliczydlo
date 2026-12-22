@@ -15640,7 +15640,7 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        nowy_id = uslugi_place.dodaj_pozycje_listy_plac(
+        wynik = uslugi_place.dodaj_pozycje_listy_plac(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place lista pozycja"),
@@ -15662,7 +15662,9 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(f"Dodano pozycję nr {nowy_id} do listy nr {args.lista}.")
+    print(f"Dodano pozycję nr {wynik.id} do listy nr {args.lista}.")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
@@ -22742,36 +22744,37 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "dane",
         help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe, obywatelstwo, kody i adresy (blok IV)",
     )
-    place_osoba_dane.add_argument("--nazwisko-rodowe", required=True, metavar="NAZWISKO")
+    # Pole nie podane zostaje z kartoteki. Pusty tekst (np. `--lokal ""`) jawnie je czyści.
+    place_osoba_dane.add_argument("--nazwisko-rodowe", default=None, metavar="NAZWISKO")
     place_osoba_dane.add_argument(
-        "--obywatelstwo", required=True, metavar="OBYWATELSTWO", help="tekst do 22 znaków, np. POLSKIE"
+        "--obywatelstwo", default=None, metavar="OBYWATELSTWO", help="tekst do 22 znaków, np. POLSKIE"
     )
     place_osoba_dane.add_argument(
-        "--kod-zawodu", default="", metavar="KOD", help="6 cyfr, kod wykonywanego zawodu"
+        "--kod-zawodu", default=None, metavar="KOD", help="6 cyfr, kod wykonywanego zawodu"
     )
     place_osoba_dane.add_argument(
-        "--kod-oddzialu-nfz", default="", metavar="KOD", help="kod oddziału NFZ: 01R–16R, np. 07R"
+        "--kod-oddzialu-nfz", default=None, metavar="KOD", help="kod oddziału NFZ: 01R–16R, np. 07R"
     )
-    place_osoba_dane.add_argument("--zameldowanie-kod", default="", metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
-    place_osoba_dane.add_argument("--zameldowanie-miejscowosc", default="", metavar="TEKST", help="do 26 znaków")
-    place_osoba_dane.add_argument("--zameldowanie-gmina", default="", metavar="TEKST", help="do 26 znaków")
-    place_osoba_dane.add_argument("--zameldowanie-ulica", default="", metavar="TEKST", help="do 30 znaków, pusta, gdy miejscowość nie ma ulic")
-    place_osoba_dane.add_argument("--zameldowanie-dom", default="", metavar="TEKST", help="do 7 znaków")
-    place_osoba_dane.add_argument("--zameldowanie-lokal", default="", metavar="TEKST", help="do 7 znaków")
-    place_osoba_dane.add_argument("--zameldowanie-telefon", default="", metavar="TEKST", help="do 12 znaków: cyfry, spacje, + i -")
-    place_osoba_dane.add_argument("--zamieszkanie-kod", default="", metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
-    place_osoba_dane.add_argument("--zamieszkanie-miejscowosc", default="", metavar="TEKST", help="do 26 znaków")
-    place_osoba_dane.add_argument("--zamieszkanie-gmina", default="", metavar="TEKST", help="do 26 znaków")
-    place_osoba_dane.add_argument("--zamieszkanie-ulica", default="", metavar="TEKST", help="do 30 znaków")
-    place_osoba_dane.add_argument("--zamieszkanie-dom", default="", metavar="TEKST", help="do 7 znaków")
-    place_osoba_dane.add_argument("--zamieszkanie-lokal", default="", metavar="TEKST", help="do 7 znaków")
-    place_osoba_dane.add_argument("--zamieszkanie-telefon", default="", metavar="TEKST", help="do 12 znaków: cyfry, spacje, + i -")
-    place_osoba_dane.add_argument("--korespondencja-kod", default="", metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
-    place_osoba_dane.add_argument("--korespondencja-miejscowosc", default="", metavar="TEKST", help="do 26 znaków")
-    place_osoba_dane.add_argument("--korespondencja-ulica", default="", metavar="TEKST", help="do 30 znaków")
-    place_osoba_dane.add_argument("--korespondencja-dom", default="", metavar="TEKST", help="do 7 znaków")
-    place_osoba_dane.add_argument("--korespondencja-lokal", default="", metavar="TEKST", help="do 7 znaków")
-    place_osoba_dane.add_argument("--korespondencja-telefon", default="", metavar="TEKST", help="do 12 znaków: cyfry, spacje, + i -")
+    place_osoba_dane.add_argument("--zameldowanie-kod", default=None, metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
+    place_osoba_dane.add_argument("--zameldowanie-miejscowosc", default=None, metavar="TEKST", help="do 26 znaków")
+    place_osoba_dane.add_argument("--zameldowanie-gmina", default=None, metavar="TEKST", help="do 26 znaków")
+    place_osoba_dane.add_argument("--zameldowanie-ulica", default=None, metavar="TEKST", help="do 30 znaków, pusta, gdy miejscowość nie ma ulic")
+    place_osoba_dane.add_argument("--zameldowanie-dom", default=None, metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--zameldowanie-lokal", default=None, metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--zameldowanie-telefon", default=None, metavar="TEKST", help="do 12 znaków: cyfry, spacje, + i -")
+    place_osoba_dane.add_argument("--zamieszkanie-kod", default=None, metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
+    place_osoba_dane.add_argument("--zamieszkanie-miejscowosc", default=None, metavar="TEKST", help="do 26 znaków")
+    place_osoba_dane.add_argument("--zamieszkanie-gmina", default=None, metavar="TEKST", help="do 26 znaków")
+    place_osoba_dane.add_argument("--zamieszkanie-ulica", default=None, metavar="TEKST", help="do 30 znaków")
+    place_osoba_dane.add_argument("--zamieszkanie-dom", default=None, metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--zamieszkanie-lokal", default=None, metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--zamieszkanie-telefon", default=None, metavar="TEKST", help="do 12 znaków: cyfry, spacje, + i -")
+    place_osoba_dane.add_argument("--korespondencja-kod", default=None, metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
+    place_osoba_dane.add_argument("--korespondencja-miejscowosc", default=None, metavar="TEKST", help="do 26 znaków")
+    place_osoba_dane.add_argument("--korespondencja-ulica", default=None, metavar="TEKST", help="do 30 znaków")
+    place_osoba_dane.add_argument("--korespondencja-dom", default=None, metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--korespondencja-lokal", default=None, metavar="TEKST", help="do 7 znaków")
+    place_osoba_dane.add_argument("--korespondencja-telefon", default=None, metavar="TEKST", help="do 12 znaków: cyfry, spacje, + i -")
     place_znacznik_parser = place_sub.add_parser(
         "znacznik",
         help="znacznik niepełnosprawności pracownika z orzeczenia: wchodzi do wskaźnika zatrudnienia (art. 21 ust. 1 ustawy o rehabilitacji)",

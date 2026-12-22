@@ -778,7 +778,12 @@ def wylicz(
                 dochod_narastajaco_przed=dochod_narastajaco_przed - podstawa_przed,
                 stawka_zdrowotnej=stawki.stawka_zdrowotnej,
             )
-            zdrowotna = min(zdrowotna, max(ZERO, limit_m - zdrowotna_przed))
+            # Składka zdrowotna jest miesięczna: art. 83 obniża ją do limitu za cały miesiąc, więc pozycja dostaje to,
+            # co zostaje z min(pełna składka miesiąca, limit) po wcześniejszych pozycjach. Własne 9 % pozycji nie jest
+            # tu granicą: wcześniejsza pozycja mogła wziąć mniej, a reszta miesiąca należy się tej.
+            if zakres:
+                pelna_m = _grosz(max(ZERO, brutto_m - spoleczne_m) * stawki.stawka_zdrowotnej)
+                zdrowotna = max(ZERO, min(pelna_m, limit_m) - zdrowotna_przed)
         # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
         # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie
         # z art. 31b ust. 1 dotyczy zaliczek z art. 32 bez wyjątku, więc odejmuje się je także

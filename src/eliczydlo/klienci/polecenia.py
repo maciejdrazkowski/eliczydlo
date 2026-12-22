@@ -6197,38 +6197,50 @@ def zapisz_status_osoby(
     )
 
 
+def dane_zgloszenia_osoby_stan(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+) -> dict[str, str]:
+    """Zapisane dane do zgłoszenia osoby jako teksty do formularza: okno i strona wczytują je przed zmianą."""
+    return uslugi_place.dane_zgloszenia_osoby_stan(conn, pesel_tekst=pesel_tekst)
+
+
 def zapisz_dane_zgloszenia_osoby(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
     pesel_tekst: str,
-    nazwisko_rodowe: str,
-    obywatelstwo: str,
-    kod_zawodu: str,
-    kod_oddzialu_nfz: str,
-    zameldowanie_kod: str,
-    zameldowanie_miejscowosc: str,
-    zameldowanie_gmina: str,
-    zameldowanie_ulica: str,
-    zameldowanie_dom: str,
-    zameldowanie_lokal: str,
-    zameldowanie_telefon: str,
-    zamieszkanie_kod: str,
-    zamieszkanie_miejscowosc: str,
-    zamieszkanie_gmina: str,
-    zamieszkanie_ulica: str,
-    zamieszkanie_dom: str,
-    zamieszkanie_lokal: str,
-    zamieszkanie_telefon: str,
-    korespondencja_kod: str,
-    korespondencja_miejscowosc: str,
-    korespondencja_ulica: str,
-    korespondencja_dom: str,
-    korespondencja_lokal: str,
-    korespondencja_telefon: str,
+    nazwisko_rodowe: str | None = None,
+    obywatelstwo: str | None = None,
+    kod_zawodu: str | None = None,
+    kod_oddzialu_nfz: str | None = None,
+    zameldowanie_kod: str | None = None,
+    zameldowanie_miejscowosc: str | None = None,
+    zameldowanie_gmina: str | None = None,
+    zameldowanie_ulica: str | None = None,
+    zameldowanie_dom: str | None = None,
+    zameldowanie_lokal: str | None = None,
+    zameldowanie_telefon: str | None = None,
+    zamieszkanie_kod: str | None = None,
+    zamieszkanie_miejscowosc: str | None = None,
+    zamieszkanie_gmina: str | None = None,
+    zamieszkanie_ulica: str | None = None,
+    zamieszkanie_dom: str | None = None,
+    zamieszkanie_lokal: str | None = None,
+    zamieszkanie_telefon: str | None = None,
+    korespondencja_kod: str | None = None,
+    korespondencja_miejscowosc: str | None = None,
+    korespondencja_ulica: str | None = None,
+    korespondencja_dom: str | None = None,
+    korespondencja_lokal: str | None = None,
+    korespondencja_telefon: str | None = None,
 ) -> None:
-    """„Dane osoby do zgłoszenia”: dane do bloków ZUA i ZZA z karty osoby (blok IV, kody zawodu i NFZ, adresy)."""
+    """„Dane osoby do zgłoszenia”: dane do bloków ZUA i ZZA z karty osoby (blok IV, kody zawodu i NFZ, adresy).
+    Pominięte pole zostaje z kartoteki; formularz okna i strony podaje wszystkie pola wczytane z kartoteki."""
     uslugi_place.zapisz_dane_zgloszenia_osoby(
         cfg,
         conn,
@@ -6545,10 +6557,10 @@ def dodaj_pozycje_listy_plac(
     autorskie_tekst: str = "",
     dni_przepracowane_tekst: str | None = None,
     potwierdz_naleznosc_ppk: bool = False,
-) -> int:
+) -> uslugi_place.WynikPozycjiListy:
     """„Dodaj pozycję listy”: liczy kwoty usługi (bez arytmetyki w kliencie)
     i zapisuje je. Odmowy liczenia (umowa, ryczałt zlecenia, stopy, progi)
-    idą z komunikatem do wołającego."""
+    idą z komunikatem do wołającego; uwagi bez odmowy wracają w wyniku."""
     return uslugi_place.dodaj_pozycje_listy_plac(
         cfg,
         conn,

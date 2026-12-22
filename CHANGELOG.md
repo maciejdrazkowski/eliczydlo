@@ -29,6 +29,13 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Okno i serwer: wynik zapisu zwolnienia SME z państwami oraz podgląd JPK_KR_PD z zagranicznym kontrahentem są przesyłane przez łącze.
 - Płatności, krok 6 na ryczałcie: składka zdrowotna JDG pokazuje kwotę z ewidencji ryczałtu (art. 81 ust. 2f), a nie odmowę PIT-36L. Krok 6 staje się „Zakończone” po zapłaceniu zaliczki ryczałtu i składki, a zaliczka PIT wpisana za miesiąc na ryczałcie go nie zamyka.
 - Wznowienie planu faktury spółki, której dekretacja odmówiła w zamkniętym okresie, nie podpowiada już polecenia z `--termin`. Wynik mówi, że dokończenie odmówi także z terminem, a plan zostaje `wystawiana`.
+- Korekta umowy, w której zmienia się tylko data końca, nie jest już odrzucana przez złożoną DRA za miesiące, których ta zmiana nie dotyczy.
+- Uczestnik PPK, który po rezygnacji skończył 55 lat, a nie złożył wniosku, dostaje listę bez wpłat zamiast odmowy całej listy (art. 23 ust. 9 ustawy o PPK). Program pokazuje wtedy uwagę, że wniosek wpisuje się zmianą umowy na uczestnictwo.
+- Dane osoby do zgłoszenia ZUA i ZZA: zapis bez pola zostawia zapisaną wartość (CLI pomija nie podane pola, `--lokal ""` czyści jawnie). Okno i strona wczytują zapisane dane przed zmianą, więc pusty formularz nie kasuje adresów.
+- Stopa wypadkowa: właściciel JDG wchodzi do liczby ubezpieczonych tylko w miesiącach, w których podlega ubezpieczeniu wypadkowemu, i tylko raz (nie stałe +1 w każdym roku).
+- Lista: druga wypłata w miesiącu, gdy art. 83 obniża składkę zdrowotną za cały miesiąc, dostaje resztę miesiąca, a nie własne 9 %; składka miesięczna nie jest już za niska.
+- Lista: minimalne wynagrodzenie za część miesiąca pomniejsza się o dni choroby z listy (1/30 stawki za dzień, jak przy progu FP), a program porównuje z nim brutto bez wynagrodzenia chorobowego (§ 11 rozporządzenia z 29.05.1996).
+- Okno: kasowanie zwolnienia z art. 21 ust. 1 pkt 152–154 („brak”) nie wysyła już zapisanej daty, roku ani liczby dzieci, więc nie kończy się odmową usługi.
 - Miesiąc sprzed rozpoczęcia działalności nie przerywa już stanu miesiąca (kontrola, skrzynka, zamknięcie): krok 6 pokazuje „Oczekuje”, a wyliczenie płatności tego miesiąca odmawia z powodem zamiast wyjątku programu.
 - JPK: zamknięcie nierozstrzygniętej próby numerem referencyjnym zapisuje przyjętą wysyłkę w rejestrze złożeń. Kolejny plik za ten okres idzie jako korekta (CelZlozenia 2), a ponowna wysyłka tego samego pliku odmawia. Próba sprzed tej zmiany nie ma zapisanego skrótu pliku, więc wpis w rejestrze też go nie ma.
 - JPK: `jpk przenies-upo` przenosi testowe UPO z wysyłki V7K tak samo jak z V7M.

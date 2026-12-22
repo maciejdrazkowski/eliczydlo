@@ -119,7 +119,7 @@ def _pozycja(
         umowa_id=umowa_id,
         brutto_tekst=brutto,
         potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk,
-    )
+    ).id
 
 
 def _zatwierdz(cfg, conn, lista_id: int, dnia: date) -> None:
@@ -468,9 +468,9 @@ def test_rezygnacja_wraca_do_wplat_od_1_kwietnia_roku_cyklu(jdg, rejestr_2027):
     assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("90"), Decimal("120"))
 
 
-def test_rezygnacja_przed_1_kwietnia_bez_wplat_i_odmowa_55_lat_bez_wniosku(jdg, rejestr_2027):
-    """Marzec 2027 jest przed wznowieniem: bez wpłat, bez odmowy. Uczestnik, który kończy 55 lat w oknie,
-    wymaga wniosku (ust. 9), więc kwietniowa pozycja jest odrzucona z komunikatem."""
+def test_55_lat_w_oknie_bez_wniosku_lista_bez_wplat_bez_odmowy(jdg, rejestr_2027):
+    """Uczestnik, który kończy 55 lat w oknie, dostaje wpłaty tylko na wniosek (ust. 9). Bez wniosku, czyli bez
+    zmiany na uczestnictwo, kwietniowa pozycja nie niesie wpłat i nie jest odrzucana. Marzec jest przed wznowieniem."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     umowa = _umowa_z_rezygnacja(cfg, conn, pesel=PESEL_55_W_OKNIE)
@@ -478,9 +478,61 @@ def test_rezygnacja_przed_1_kwietnia_bez_wplat_i_odmowa_55_lat_bez_wniosku(jdg, 
     _pozycja(cfg, conn, lista_id=marzec, umowa_id=umowa, brutto="6000")
     assert _wplaty_ppk(conn, marzec, umowa) == (Decimal("0"), Decimal("0"))
     kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
-    assert blad.value.kod == "place.ppk"
+    wynik = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja"),
+        lista_id=kwiecien,
+        umowa_id=umowa,
+        brutto_tekst="6000",
+    )
+    assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("0"), Decimal("0"))
+    # Zero bez wniosku ma być widoczne: uwaga w wyniku podaje art. 23 ust. 9 i to, że wniosek wpisuje się zmianą umowy.
+    assert len(wynik.uwagi) == 1
+    assert "art. 23 ust. 9" in wynik.uwagi[0] and "ppk uczestniczy" in wynik.uwagi[0]
+
+
+def _zlozenie_dra(conn, okres: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('zus_dra', 'ZUS DRA', ?, '2027-04-10T10:00:00Z', 'wyslane', 'program')",
+        (okres,),
+    )
+
+
+def test_uczestnik_55_po_wniosku_wraca_do_wplat_mimo_zlozonej_dra(jdg, rejestr_2027):
+    """Wniosek z art. 23 ust. 9 wpisany zmianą umowy na uczestnictwo przechodzi mimo złożonej DRA za marzec,
+    bo wpłaty PPK nie wchodzą do DRA. Zatwierdzony marzec zostaje z zerem wpłat, bo wpłaty są zapisane
+    na jego pozycji. Kwiecień ręcznie: 1,5 % × 6000 = 90 zł wpłaty pracodawcy, 2 % × 6000 = 120 zł uczestnika."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa_z_rezygnacja(cfg, conn, pesel=PESEL_55_W_OKNIE)
+    marzec = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-03-29", numer="3/2027")
+    _pozycja(cfg, conn, lista_id=marzec, umowa_id=umowa, brutto="6000")
+    _zatwierdz(cfg, conn, marzec, date(2027, 3, 29))
+    _zlozenie_dra(conn, "2027-03")
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta"),
+        umowa_id=umowa,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+        pit2_platnikow=1,
+        wniosek_31c=False,
+    )
+    kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
+    _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
+    assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("90"), Decimal("120"))
+    assert _wplaty_ppk(conn, marzec, umowa) == (Decimal("0"), Decimal("0"))
 
 
 def test_uczestnik_70_lat_w_oknie_bez_wplat_w_kwietniu(jdg, rejestr_2027):

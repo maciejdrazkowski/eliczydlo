@@ -50,7 +50,7 @@ def test_fep_od_8000_zl_jest_120_zl_na_liscie_i_do_przepisania_do_dra(tmp_path, 
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
-    )
+    ).id
     assert _fep_pozycji(conn, pozycja_id) == "120.00"
 
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
@@ -135,7 +135,7 @@ def test_pracownik_bez_znacznika_nie_ma_fep_ani_na_liscie_ani_w_dra(tmp_path, co
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
-    )
+    ).id
     assert _fep_pozycji(conn, pozycja_id) == "0.00"
 
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
@@ -156,7 +156,7 @@ def test_znacznik_od_dnia_po_liscie_nie_liczy_fep_w_tym_miesiacu(tmp_path, conn,
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
-    )
+    ).id
     assert _fep_pozycji(conn, pozycja_id) == "0.00"
 
 
@@ -288,7 +288,7 @@ def _fep_listopad(cfg, conn, kontekst, umowa_id: int) -> str:
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
-    )
+    ).id
     return _fep_pozycji(conn, pozycja_id)
 
 
