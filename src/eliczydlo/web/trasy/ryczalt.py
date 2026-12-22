@@ -563,7 +563,9 @@ def post_pit28_xml_plik(
             )
             return {"plik": str(zeznanie.sciezka)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_pit28_xml_plik", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "ryczalt_pit28_xml_plik", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         if "plik" not in wynik:
             return _strona(
                 request,
