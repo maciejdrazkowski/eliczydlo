@@ -16,6 +16,7 @@ from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.klienci import polecenia
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from tests.conftest import kontekst_testowy
 from tests.test_ksef_ponowienie_ksiegowanie import (  # noqa: F401  (fixtury pytest)
@@ -130,7 +131,7 @@ def test_plan_po_nieudanej_wysylce_i_ponowieniu_daje_jedna_fakture(cfg, conn, wy
     assert w_trakcie.value.kod == "kartoteka.plan_w_trakcie"
 
     # Ponowienie wysyła ten sam XML i wskazuje plan do domknięcia.
-    ponowienie = faktury_wystaw.ponow_wysylke_zapisanej(cfg, conn, faktura_id)
+    ponowienie = uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst_testowy())
     assert ponowienie.plan_do_wznowienia == plan_id
     assert len(wysylki) == 2 and wysylki[1] == wysylki[0]
 

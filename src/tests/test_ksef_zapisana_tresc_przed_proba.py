@@ -13,6 +13,8 @@ from eliczydlo.core import dziennik
 from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.conftest import kontekst_testowy
 from tests.test_ksef_tresc_po_probie import (  # noqa: F401  (fixtury pytest)
     _biala_lista_bez_sieci,
     _proba_niedoszla,
@@ -41,7 +43,7 @@ def test_wpis_zbudowania_po_probie_nie_zmienia_wyslanej_tresci(cfg, conn, wysylk
     conn.execute("UPDATE dziennik_zdarzen SET ts = '2999-01-01T00:00:00.000Z' WHERE id = ?", (wpis,))
     conn.commit()
 
-    wynik = faktury_wystaw.ponow_wysylke_zapisanej(cfg, conn, faktura_id)
+    wynik = uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst_testowy())
 
     assert wynik.faktura_id == faktura_id
     assert len(wysylki) == 2
