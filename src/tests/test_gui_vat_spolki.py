@@ -23,7 +23,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
 
 
 @pytest.fixture
@@ -44,6 +44,9 @@ def _podmiot(tmp_path: Path, forma_prawna: str):
         data_rozpoczecia=date(2026, 1, 1),
         forma_prawna=forma_prawna,
     )
+    # Nowa firma ma `[dzialalnosc] status_vat = ""` (DO UZUPEŁNIENIA). Odczyt przed uzupełnieniem
+    # odmawia, więc test podaje status, jak właściciel po przyjęciu VAT-R.
+    uzupelnij_braki_konfiguracji(wynik.plik_config)
     return core_config.wczytaj(sciezka_config=wynik.plik_config), wynik.sciezka_bazy
 
 

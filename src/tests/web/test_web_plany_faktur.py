@@ -700,3 +700,107 @@ def test_szablon_bez_nazwy_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia,
     )
     assert odp.status_code == 400, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0
+
+
+def test_karta_planu_pokazuje_ostrzezenie_9a_przed_potwierdzeniem(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """C243#4: nabywca z listy pracodawców ma ostrzeżenie art. 9a na karcie planu, zanim człowiek wpisze frazę.
+    Bez ostrzeżenia w HTML nie ma go wcale. Ręcznie: plan na 3000,00 zł netto, nabywca 1111111111 na liście."""
+    monkeypatch.setattr(Konfiguracja, "nip_pracodawcow", property(lambda _self: [NIP_NABYWCY]))
+    _wstaw_plan(baza_ksiegowa)
+
+    html = klient.get("/faktury-sprzedaz/plany").text
+
+    assert 'id="ostrzezenie-9a-1"' in html
+    assert 'name="potwierdzam_9a"' in html
+
+
+# --- po zapisie formularz planu dostaje nowy token (C243#2) -------------------
+
+
+def _nowy_token(odpowiedz_html: str, id_pola: str) -> str:
+    """Token z pola odnowy, które odpowiedź wstawia przez hx-swap-oob."""
+    znacznik = f'id="{id_pola}" name="token_operacji" value="'
+    assert znacznik in odpowiedz_html and 'hx-swap-oob="true"' in odpowiedz_html, odpowiedz_html
+    return odpowiedz_html.split(znacznik, 1)[1].split('"', 1)[0]
+
+
+def test_dodanie_pozycji_daje_nowy_token_i_druga_pozycja_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po dodaniu pozycji formularz dostaje nowy token, więc druga pozycja z innymi danymi jest nowym zapisem.
+    Bez tego drugie dodanie dawało stary wynik pierwszego (`operacje.jednorazowo`)."""
+    pierwsza = klient.post(
+        "/faktury-sprzedaz/pozycje/dodaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p1",
+            "nazwa": "Hosting",
+            "jm": "mies",
+            "cena_netto": "50.00",
+            "stawka_vat": "23",
+            "zalacznik_15": "",
+        },
+    )
+    assert pierwsza.status_code == 200, pierwsza.text
+    nowy = _nowy_token(pierwsza.text, "tok-pozycja-dodaj")
+
+    druga = klient.post(
+        "/faktury-sprzedaz/pozycje/dodaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": nowy,
+            "nazwa": "Domena",
+            "jm": "rok",
+            "cena_netto": "120.00",
+            "stawka_vat": "23",
+            "zalacznik_15": "",
+        },
+    )
+    assert druga.status_code == 200, druga.text
+    assert liczba(ustawienia, "SELECT count(*) FROM pozycja_kartoteki") == 2
+
+
+def test_zmiana_ceny_daje_nowy_token_i_druga_zmiana_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po zmianie ceny formularz ceny dostaje nowy token (`tok-cena-<id>`). Ręcznie: cena 50,00 → 60,00 → 70,00 zł netto."""
+    identyfikator = _pozycja_na_stronie(klient, csrf_sesji, TOKEN + "c1")
+    pierwsza = klient.post(
+        f"/faktury-sprzedaz/pozycje/{identyfikator}/cena",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c2", "cena_netto": "60.00"},
+    )
+    assert pierwsza.status_code == 200, pierwsza.text
+    nowy = _nowy_token(pierwsza.text, f"tok-cena-{identyfikator}")
+
+    druga = klient.post(
+        f"/faktury-sprzedaz/pozycje/{identyfikator}/cena",
+        data={"csrf": csrf_sesji, "token_operacji": nowy, "cena_netto": "70.00"},
+    )
+    assert druga.status_code == 200, druga.text
+    assert wiersze(ustawienia, "SELECT cena_netto FROM pozycja_kartoteki WHERE id = ?", (identyfikator,)) == [("70.00",)]
+
+
+def test_dezaktywacja_i_aktywacja_pozycji_maja_kazda_swoj_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Dezaktywacja daje nowy token formularza stanu, więc jego ponowne użycie (aktywacja) jest nowym zapisem."""
+    identyfikator = _pozycja_na_stronie(klient, csrf_sesji, TOKEN + "s1")
+    pierwsza = klient.post(
+        f"/faktury-sprzedaz/pozycje/{identyfikator}/stan",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "s2", "aktywna": "0"},
+    )
+    assert pierwsza.status_code == 200, pierwsza.text
+    nowy = _nowy_token(pierwsza.text, f"tok-stan-{identyfikator}")
+
+    druga = klient.post(
+        f"/faktury-sprzedaz/pozycje/{identyfikator}/stan",
+        data={"csrf": csrf_sesji, "token_operacji": nowy, "aktywna": "1"},
+    )
+    assert druga.status_code == 200, druga.text
+    assert wiersze(ustawienia, "SELECT aktywna FROM pozycja_kartoteki WHERE id = ?", (identyfikator,)) == [(1,)]
+
+
+def test_szablon_daje_nowy_token_i_drugi_szablon_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    pierwszy = klient.post("/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, TOKEN + "sd"))
+    assert pierwszy.status_code == 200, pierwszy.text
+    nowy = _nowy_token(pierwszy.text, "tok-szablon-dodaj")
+
+    drugi = klient.post(
+        "/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, nowy, nazwa="Najem magazynu")
+    )
+    assert drugi.status_code == 200, drugi.text
+    assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 2

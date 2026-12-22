@@ -116,6 +116,9 @@ class KsiegaKonta:
     do: date
     saldo_poczatkowe: Decimal
     wiersze: tuple[WierszKsiegi, ...]
+    #: Czy zapisy idą z kontami podrzędnymi (`200.<NIP>`). Plik z analityką ma inną nazwę
+    #: i nagłówek niż plik bez niej, więc oba muszą to wiedzieć z samej księgi.
+    z_analityka: bool = False
 
     @property
     def saldo_koncowe(self) -> Decimal:
@@ -332,4 +335,5 @@ def ksiega_konta(
         do=koniec,
         saldo_poczatkowe=saldo,
         wiersze=tuple(wiersze),
+        z_analityka=z_analityka,
     )

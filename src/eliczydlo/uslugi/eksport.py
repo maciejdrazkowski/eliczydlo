@@ -15,12 +15,12 @@ obrotów i sald swoich okresów obrotowych obejmujących `rok`."""
 
 from __future__ import annotations
 
-import csv
 import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.pliki import pisarz_csv
 
 if TYPE_CHECKING:
     from eliczydlo.ksiegi.model import OkresObrotowy
@@ -156,7 +156,7 @@ def _eksportuj_dziennik_okresu(
     )
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerows(wiersze_naglowka(naglowek))
         writer.writerow(_POLA_DZIENNIKA)
         for dekret in ksiegi_dziennik.dekrety_okresu(conn, okres.id):
