@@ -966,6 +966,11 @@ def informacja_kwartalna(conn: sqlite3.Connection, *, rok: int, kwartal: int) ->
             "wpisz numer EX poleceniem `sme ustaw --ex PLxxxxEX --panstwa DE --od RRRR-MM-DD`."
         )
     od, koniec = granice_kwartalu(rok, kwartal)
+    if not any(p.od <= koniec and (p.do is None or p.do >= od) for p in zw.okresy):
+        raise NieprawidloweDaneError(
+            f"W {kwartal}. kwartale {rok} r. nie korzystano ze zwolnienia SME w żadnym państwie, więc informacji "
+            "kwartalnej za ten kwartał nie ma (art. 113b ust. 14 ustawy o VAT). CO ZROBIĆ: sprawdź okresy poleceniem `sme pokaz`."
+        )
     przekroczenie_roku = przekroczenie(conn, rok)
     if przekroczenie_roku is not None and od <= przekroczenie_roku.sprzedaz.dzien <= koniec:
         do = przekroczenie_roku.sprzedaz.dzien
@@ -1018,6 +1023,15 @@ def zastosuj_zwolnienie(conn: sqlite3.Connection, dane: DaneFaktury, numer: str)
             f"Państwo {kraj} nie jest na liście państw ze zwolnieniem SME ({', '.join(zw.panstwa) or 'brak czynnych'}). "
             "CO ZROBIĆ: dopisz je poleceniem `sme ustaw` z listą państw.",
             kod="sme.panstwo_spoza_listy",
+        )
+    # Zwolnienie w państwie SME dotyczy tylko sprzedaży, którą to państwo opodatkowuje (art. 113a ust. 1 pkt 1). Dla
+    # usługi i WDT to kraj nabywcy, więc nabywca z innego państwa, w tym z Polski, odmawia przed numerem faktury.
+    if dane.nabywca.kod_kraju != kraj:
+        raise FakturyError(
+            f"Zwolnienie SME w {kraj} dotyczy sprzedaży opodatkowanej w {kraj}, a nabywca jest z {dane.nabywca.kod_kraju}. "
+            f"Faktury ze zwolnieniem SME w {kraj} nie wystawi się dla nabywcy z innego państwa, w tym z Polski. "
+            "CO ZROBIĆ: wpisz kraj nabywcy zgodny z państwem SME albo wystaw fakturę bez zwolnienia SME.",
+            kod="sme.nabywca_spoza_panstwa",
         )
     dzien = dane.data_sprzedazy or dane.data_wystawienia
     if dzien < zw.od:

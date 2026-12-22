@@ -131,10 +131,23 @@ def _kurs_waluty(cfg, conn: sqlite3.Connection, waluta: str, kurs: str, dzien: d
     )
 
 
-def _faktura_sme(numer: str, *, dzien: date, netto: str, kraj: str = "DE", waluta: str = "PLN") -> DaneFaktury:
+def _nabywca_sme(kraj: str) -> Podmiot:
+    """Nabywca faktury SME: podatnik z numerem VAT UE z państwa SME (usługa i WDT są opodatkowane w kraju nabywcy),
+    albo krajowy nabywca dla `PL`. Numer VAT UE ma postać bez prefiksu kraju."""
+    if kraj == "PL":
+        return Podmiot(nip="1111111111", nazwa="Nabywca", adres_l1="ul. B 2", adres_l2="00-002 B")
+    return Podmiot(
+        nip="123456789", nazwa="Nabywca", adres_l1="ul. B 2", adres_l2="00-002 B", kod_kraju=kraj, rodzaj_id="vat_ue"
+    )
+
+
+def _faktura_sme(
+    numer: str, *, dzien: date, netto: str, kraj: str = "DE", waluta: str = "PLN", nabywca_kraj: str | None = None
+) -> DaneFaktury:
     """Faktura zwolniona SME. Program liczy jej wartość w euro kursem EBC roku sprzedaży.
     Waluta inna niż PLN dostaje kurs NBP z dnia poprzedzającego sprzedaż (10.12.2026 to czwartek, więc
-    9.12.2026): bez niego `DaneFaktury` nie powstanie. Tego kursu SME nie używa."""
+    9.12.2026): bez niego `DaneFaktury` nie powstanie. Tego kursu SME nie używa.
+    Nabywca jest z państwa SME (`kraj`), chyba że `nabywca_kraj` wskazuje inaczej: wtedy odmowa zwolnienia."""
     kursy: dict[str, KursNbp] = {}
     if waluta != "PLN":
         nbp = KursNbp(
@@ -150,7 +163,7 @@ def _faktura_sme(numer: str, *, dzien: date, netto: str, kraj: str = "DE", walut
         data_sprzedazy=dzien,
         miejsce_wystawienia="Testowo",
         sprzedawca=Podmiot(nip=NIP_TESTOWY, nazwa="Testowa firma", adres_l1="ul. A 1", adres_l2="00-001 A"),
-        nabywca=Podmiot(nip="1111111111", nazwa="Nabywca", adres_l1="ul. B 2", adres_l2="00-002 B"),
+        nabywca=_nabywca_sme(kraj if nabywca_kraj is None else nabywca_kraj),
         tryb_vat="zwolniony_113",
         waluta=waluta,
         **kursy,
@@ -1026,5 +1039,33 @@ def test_faktura_sme_w_pln_przechodzi_po_wpisaniu_kursu_ebc(cfg, conn):
         conn, _faktura_sme("FV/2026/2", dzien=date(2026, 12, 10), netto="5000.00"), "FV/2026/2"
     )
     assert wynik.zwolnienie_sme_ex == NUMER_EX
+
+
+def test_nabywca_z_polski_przy_zwolnieniu_sme_w_de_odmawia_przed_numerem(cfg, conn):
+    # Zwolnienie SME w DE dotyczy sprzedaży opodatkowanej w DE. Nabywca z Polski: sprzedaż jest w Polsce
+    # (art. 113a ust. 1 pkt 1 ustawy o VAT), więc faktura ze zwolnieniem DE nie dostaje numeru. Odmowa przed
+    # przeliczeniem, więc kwoty nie ma. Przed poprawką ta faktura dostała numer EX.
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/9", dzien=date(2026, 5, 1), netto="4250.00", nabywca_kraj="PL"), "FV/2026/9"
+        )
+    assert blad.value.kod == "sme.nabywca_spoza_panstwa"
+
+
+def test_informacja_za_kwartal_bez_korzystania_ze_zwolnienia_odmawia(cfg, conn):
+    # Rezygnacja z DE i CZ zgłoszona 10.05.2026 jest skuteczna od 1.07.2026 (art. 113b ust. 10), więc ostatni dzień
+    # zwolnienia to 30.06.2026. Kwartał II 2026 jeszcze korzystał ze zwolnienia (informacja bez sprzedaży, zera),
+    # kwartał III nie, więc informacji za niego nie ma. Przed poprawką program wypisywał plik z zerowymi obrotami.
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    uslugi_sme.rezygnuj_zwolnienie(
+        conn, panstwa=["DE", "CZ"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test")
+    )
+
+    assert uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2).obroty == ()
+    with pytest.raises(NieprawidloweDaneError, match="nie korzystano ze zwolnienia SME"):
+        uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=3)
 
 

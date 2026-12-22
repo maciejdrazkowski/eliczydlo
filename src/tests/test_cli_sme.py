@@ -70,6 +70,10 @@ def _wystaw_sme(repo: Path, kraj: str = "DE") -> int:
         "zwolniony_113",
         "--zwolnienie-sme",
         kraj,
+        "--nabywca-kraj",
+        kraj,
+        "--nabywca-rodzaj-id",
+        "vat_ue",
         "--tryb",
         "offline",
     )
@@ -94,6 +98,14 @@ def _zasil_sprzedaz_ue(repo: Path, netto: str) -> None:
             (netto, faktura_id),
         )
         conn.commit()
+    finally:
+        conn.close()
+
+
+def _liczba_faktur_sprzedazy(repo: Path) -> int:
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        return conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
     finally:
         conn.close()
 
@@ -175,6 +187,8 @@ def test_cli_faktura_sme_bez_numeru_ex_odmawia(repo, capsys):
     wydruk = capsys.readouterr().out
     assert "BŁĄD:" in wydruk and "sme ustaw" in wydruk
     assert "Wystawiono fakturę" not in wydruk
+    # Odmowa idzie przed zapisem faktury (tryb offline zapisuje ją od razu): w bazie nie ma żadnego wiersza.
+    assert _liczba_faktur_sprzedazy(repo) == 0
 
 
 def test_cli_faktura_sme_po_przekroczeniu_limitu_odmawia(repo, capsys):
@@ -193,3 +207,5 @@ def test_cli_faktura_sme_po_przekroczeniu_limitu_odmawia(repo, capsys):
     wydruk = capsys.readouterr().out
     assert "limit obrotu UE" in wydruk
     assert "Wystawiono fakturę" not in wydruk
+    # Zostaje tylko faktura z `_zasil_sprzedaz_ue`: odmowa nie dopisała wiersza ani nie zajęła numeru.
+    assert _liczba_faktur_sprzedazy(repo) == 1
