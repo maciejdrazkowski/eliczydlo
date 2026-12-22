@@ -292,11 +292,49 @@ def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy,
     assert len(wyslane) == 1
     pole, funkcja = wyslane[0]
     assert pole == ekran_modul._POL_ODLICZENIE_IMPORTU
+    assert funkcja.func is polecenia.ustaw_odliczenie_zakupu_zagranicznego
     assert funkcja.keywords == {
         "faktura_zakupu_id": 7,
         "odliczenie": "brak",
         "rodzaj_zmiany": None,
         "vat_zaksiegowany": None,
+    }
+
+
+def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """R058#3: rodzaj zmiany i kwota VAT z pól dialogu idą do tej samej funkcji co CLI. Import 180,00 EUR x 4,3100
+    = 775,80 zł, VAT 23 % = 178,43 zł (ręcznie). Poprawa błędu w innym miesiącu potrzebuje obu pól."""
+    cfg, watek, _sciezka = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    wiersz = SimpleNamespace(
+        id=7, zrodlo="poza_ksef", numer_faktury=_NUMER, pominieta=False,
+        status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
+    )
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
+
+    def _exec(self) -> QDialog.DialogCode:
+        self._odliczenie.setCurrentIndex(self._odliczenie.findData("pelne"))
+        self._rodzaj.setCurrentIndex(self._rodzaj.findData("poprawa_bledu"))
+        self._vat_zaksiegowany.setText("178,43")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef_modul.OdliczenieImportuDialog, "exec", _exec)
+    wyslane = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _watek, pole, funkcja, **_: wyslane.append((pole, funkcja)))
+
+    ekran._ustaw_odliczenie_importu()
+
+    assert len(wyslane) == 1
+    pole, funkcja = wyslane[0]
+    assert pole == ekran_modul._POL_ODLICZENIE_IMPORTU
+    assert funkcja.func is polecenia.ustaw_odliczenie_zakupu_zagranicznego
+    assert funkcja.keywords == {
+        "faktura_zakupu_id": 7,
+        "odliczenie": "pelne",
+        "rodzaj_zmiany": "poprawa_bledu",
+        "vat_zaksiegowany": "178,43",
     }
 
 
