@@ -443,13 +443,11 @@ def _najwczesniejszy_powrot(conn: sqlite3.Connection, poczatek_otwartego: date) 
 
 
 
-
-
 def _pola_zalezne_od_formy(
     poprzednia: str | None, nowa: str, wplaty: str, zaliczki: str | None
 ) -> tuple[str, str | None]:
     """Pola, których sens zależy od formy, przy zmianie formy dostają wartość pasującą do nowej formy. Ryczałt nie ma
-    zaliczek PIT (zaliczki dotyczą liniowego i skali), więc przy wejściu w ryczałt spób zaliczek przechodzi na `None`.
+    zaliczek PIT (zaliczki dotyczą liniowego i skali), więc przy wejściu w ryczałt sposób zaliczek przechodzi na `None`.
     Poza ryczałtem nie ma sposobu wpłat ryczałtu, więc przy wyjściu z ryczałtu wraca wartość domyślna `miesieczna`."""
     if poprzednia == nowa:
         return wplaty, zaliczki
@@ -988,6 +986,16 @@ def zlozony_okres_profilu(
     return zlozone_zeznanie_rocznego(conn, profil)
 
 
+def zlozony_v7k_profilu(conn: sqlite3.Connection, profil: ProfilPodatkowy) -> bool:
+    """Czy za okres profilu złożono JPK_V7K."""
+    koniec = None if profil.obowiazuje_do is None else f"{profil.obowiazuje_do:%Y-%m}"
+    return bool(
+        zlozenia_model.okresy_zlozone_warunkiem(
+            conn, zlozenia_model.WARUNEK_JPK_V7K, od=f"{profil.obowiazuje_od:%Y-%m}", do=koniec
+        )
+    )
+
+
 def ostrzezenia_przejscia_v7k(conn: sqlite3.Connection, *, dzien: date, podstawa: str | None) -> tuple[str, ...]:
     """Ostrzeżenie, gdy obowiązkowe przejście z kwartalnych na miesięczne wchodzi od `dzien`, a JPK_V7K za kwartał tego
     dnia już złożono. Art. 99 ust. 3c pkt 1 ustawy o VAT: rozliczenie miesięczne zaczyna się od pierwszego miesiąca
@@ -1124,9 +1132,13 @@ def _popraw_wiersz(
                 "Podstawa przejścia dotyczy tylko powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–5 "
                 "ustawy o VAT); ta korekta jej nie ma.", kod="podatki.profil"
             )
-        if powrot:
-            # Korekta nie może obejść reguły czterech kwartałów: to ten sam powrót co w `zaplanuj_zmiane`, a w miejscu
-            # jest tylko podstawa z argumentu.
+        if powrot and (
+            _poczatek_serii_kwartalnej(conn, przed.obowiazuje_od) < przed.obowiazuje_od
+            or zlozony_v7k_profilu(conn, przed)
+        ):
+            # Reguła czterech kwartałów (art. 99 ust. 4 ustawy o VAT) dotyczy podatnika, który rozliczał się kwartalnie:
+            # przed profilem jest profil kwartalny albo za jego okres złożono JPK_V7K. Bez tego kwartalne to pomyłka
+            # we wpisie, a nie powrót.
             _sprawdz_powrot_na_miesieczne(
                 conn,
                 poczatek_otwartego=przed.obowiazuje_od,
