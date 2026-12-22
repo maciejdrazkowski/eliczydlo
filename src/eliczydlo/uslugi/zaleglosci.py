@@ -351,15 +351,6 @@ class _PodatekZeznania:
     z_pliku: bool
 
 
-def _ma_malzonka_lub_platnika(conn: sqlite3.Connection, rok: int) -> bool:
-    """Czy program widzi za `rok` małżonka albo PIT-11 podatnika. Wtedy zaliczki poza podatnikiem istnieją, a plik
-    zapisany przed migracją 0483 ich sumy nie zawiera."""
-    if pit36_dane.wczytaj(conn, rok).malzonek is not None:
-        return True
-    skladnik = pit37.skladnik_skali(conn, rok)
-    return skladnik.podstawa != Decimal("0") or skladnik.zaliczki != Decimal("0")
-
-
 def _podzial_wplat_po_zeznaniu(
     wplaty_po: list[tuple[date, Decimal]], zaleglosc: Decimal, odsetki: Decimal
 ) -> tuple[Decimal, Decimal]:
@@ -395,18 +386,16 @@ def _podatek_z_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, f
     zlozony = zeznanie_plik.zobowiazanie_zlozonego(conn, rodzaj=rodzaj, rok=rok)
     if zlozony is not None:
         if zlozony.zaliczki_nie_przez_podatnika is None:
-            # Plik sprzed migracji 0483 nie zapisał tej sumy. Zero wolno przyjąć tylko, gdy program nie widzi małżonka
-            # ani PIT-11; inaczej należność liczyłaby się bez zaliczek, których nikt nie wpłacił.
-            if _ma_malzonka_lub_platnika(conn, rok):
-                raise PodatkiError(
-                    f"plik zeznania za {rok} zapisano przed sumą zaliczek płatników i małżonka, a program widzi "
-                    "małżonka albo PIT-11: złóż zeznanie ponownie z programu, żeby zapisać tę sumę",
-                    kod="podatki.zeznanie_bez_sumy_zaliczek",
-                )
-            zaliczki = Decimal("0")
-        else:
-            zaliczki = zlozony.zaliczki_nie_przez_podatnika
-        return _PodatekZeznania(podatek=zlozony.podatek, zaliczki_nie_przez_podatnika=zaliczki, z_pliku=True)
+            # Plik sprzed migracji 0483 nie zapisał sumy zaliczek płatników i małżonka. Program nie wie, czy ich nie ma, więc
+            # nie podaje należności: zero by ją zaniżyło, a zeznanie mogło mieć PIT-11.
+            raise PodatkiError(
+                f"plik zeznania za {rok} zapisano przed sumą zaliczek płatników i małżonka: program nie wie, czy "
+                "trzeba je odjąć, więc nie poda należności. Złóż zeznanie ponownie z programu, żeby zapisać tę sumę",
+                kod="podatki.zeznanie_bez_sumy_zaliczek",
+            )
+        return _PodatekZeznania(
+            podatek=zlozony.podatek, zaliczki_nie_przez_podatnika=zlozony.zaliczki_nie_przez_podatnika, z_pliku=True
+        )
     dane_zeznania = pit36_dane.wczytaj(conn, rok)
     ulgi = pit36_ulgi.wczytaj(conn, rok)
     skladnik = pit37.skladnik_skali(conn, rok)

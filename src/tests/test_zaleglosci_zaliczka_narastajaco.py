@@ -968,3 +968,19 @@ def test_podzial_wplaty_po_zeznaniu_proporcjonalnie_na_zaleglosc_i_odsetki(conn)
 
     pokryte, zostalo = uslugi_zaleglosci._podzial_wplat_po_zeznaniu([], Decimal("10000"), Decimal("1000"))
     assert (pokryte, zostalo) == (Decimal("0"), Decimal("10000"))
+
+
+def test_plik_zeznania_sprzed_migracji_0483_bez_sumy_zaliczek_idzie_do_nie_sprawdzono(tmp_path, conn):
+    # Uwaga 1. Plik zapisany przed migracją 0483 nie ma sumy zaliczek płatników i małżonka (NULL). Zaliczka 19 000 zł
+    # niezapłacona, plik z podatkiem 19 000 zł. Bez sumy program nie podaje należności: zero by ją zaniżyło. Odmowa idzie do
+    # nie_sprawdzono z powodem, a zaliczka zostaje na liście jako dopłata z zastrzeżeniem (uwaga 3), bez kwoty z zeznania.
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    _zeznanie_zlozone(conn, "19000", "2028-04-10")
+    conn.execute("UPDATE zeznanie_pit_plik SET zaliczki_nie_przez_podatnika = NULL")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    doplaty = [p for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"]
+    assert [(p.okres, p.brakuje) for p in doplaty] == [("2027-12", Decimal("19000"))]
+    assert "nieznany, więc program nie zna należności z zeznania" in doplaty[0].zdanie
+    assert any("przed sumą zaliczek" in n.powod for n in wynik.nie_sprawdzono)
