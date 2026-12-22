@@ -1978,3 +1978,57 @@ def test_pojazd_bez_rodzaju_to_odmowa_bez_wpisu(conn):
     assert blad.value.kod == "korekty.rodzaj_wiersza"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("data_zmiany", "oczekiwane"),
+    [
+        # 59. miesiąc od nabycia: zostaje 1 z 60 miesięcy. 23 000 × 50 % × 1 / 60 = 191,67 zł (art. 90b ust. 4).
+        (date(2025, 12, 15), {"2025-12": Decimal("191.67")}),
+        # 60. miesiąc: okres korekty już się skończył, zostaje 0 miesięcy, więc K_44 nie ma.
+        (date(2026, 1, 15), {}),
+        # 62. miesiąc: pozostało by -2. Ujemna kwota to błąd, więc K_44 nie ma w ogóle.
+        (date(2026, 3, 10), {}),
+    ],
+)
+def test_pojazd_powyzej_15000_granica_60_miesiecy_od_nabycia(conn, data_zmiany, oczekiwane):
+    # Nabycie 01.2021, netto 100 000 zł, VAT 23 000 zł, 50 %: wartość początkowa 111 500 zł, więc okres 60 miesięcy.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="100000.00", vat="23000.00", data="2021-01-20", przyjecie_ksef="2021-01-20"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=True,
+        kontekst=kontekst_testowy(),
+    )
+
+    _zmien(conn, faktura, data_zmiany=data_zmiany, prawo="pelne", podstawa_pelnego="ewidencja")
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == oczekiwane
+
+
+def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacu_nie_ma_korekty(conn):
+    # Pojazd do 15 000 zł (10 000 + 1 150 nieodliczone = 11 150 zł), nabycie 01.2021. Zmiana 15.01.2022 to 12. miesiąc
+    # od nabycia. Okno z art. 90b ust. 6 ma 12 miesięcy, czyli kończy się przed tym miesiącem: K_44 nie ma. Zmiana
+    # i tak zapisuje się w rejestrze. (W 11. miesiącu korekta jest: 939,17 zł, test wyżej.)
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="10000.00", vat="2300.00", data="2021-01-20", przyjecie_ksef="2021-01-20"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+
+    _zmien(conn, faktura, data_zmiany=date(2022, 1, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
