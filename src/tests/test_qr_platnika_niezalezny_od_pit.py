@@ -35,6 +35,7 @@ from eliczydlo.core import db
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
@@ -181,6 +182,8 @@ def test_odmowa_pit_nie_blokuje_qr_dra_ani_zaliczki_pit4(jdg, kontekst, monkeypa
     _profil(conn)
     _wlasciciel(conn, od=date(2026, 1, 1))
     _pracownica_zatwierdzona(cfg, conn, kontekst)
+    # Brak deklaracji za listopad w programie: P_39 grudnia wpisuje człowiek, tu zero (program nie zgaduje).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
 
     def odmowa(*_args, **_kwargs):
         raise PodatkiError("Brak stawek PIT na ten rok.", kod="podatki.brak_reguly")
@@ -304,13 +307,15 @@ def _odmowa_dane_zaliczki(cfg, conn) -> str:
     return str(oczekiwana.value)
 
 
-def test_krok4_pokazuje_odmowe_pit_jako_pozycje_z_powodem(jdg):
+def test_krok4_pokazuje_odmowe_pit_jako_pozycje_z_powodem(jdg, kontekst):
     """Wyliczenia JDG (krok 4) nie przerywają się na odmowie PIT: karty PIT i składki niosą
     powód przy kwocie „—”, VAT liczy się dalej, a suma jest nieznana, nie zerem."""
     cfg, conn = jdg
     _profil(conn)
     _wlasciciel(conn, od=date(2026, 7, 14))
     powod = _odmowa_dane_zaliczki(cfg, conn)
+    # Brak deklaracji za listopad w programie: P_39 grudnia wpisuje człowiek, tu zero (program nie zgaduje).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
 
     wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-12")
 
@@ -325,13 +330,15 @@ def test_krok4_pokazuje_odmowe_pit_jako_pozycje_z_powodem(jdg):
     assert wynik.razem_tekst == "—"
 
 
-def test_krok7_nie_przerywa_sie_i_niesie_powod_odmowy_pit(jdg):
+def test_krok7_nie_przerywa_sie_i_niesie_powod_odmowy_pit(jdg, kontekst):
     """Zamknięcie (krok 7) przy odmowie PIT zwraca podsumowanie: wiersz PIT i składki to
     „nazwa — powód” z myślnikiem, wiersz VAT zostaje bez powodu, a razem jest nieznane."""
     cfg, conn = jdg
     _profil(conn)
     _wlasciciel(conn, od=date(2026, 7, 14))
     powod = _odmowa_dane_zaliczki(cfg, conn)
+    # Brak deklaracji za listopad w programie: P_39 grudnia wpisuje człowiek, tu zero (program nie zgaduje).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
 
     podsumowanie = uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, "2026-12")
 

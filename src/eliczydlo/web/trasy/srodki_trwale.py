@@ -336,6 +336,7 @@ def przyjmij(
                         "uzywany": bool(uzywany),
                         "uprawnienie_jednorazowe": bool(potwierdzam_uprawnienie_jednorazowe),
                         "potwierdzam_niemieszkalny": bool(potwierdzam_niemieszkalny),
+                        "potwierdzam_placowke": bool(potwierdzam_placowke),
                         "rodzaj_skladnika": rodzaj_skladnika_wybor,
                         "rodzaj_wnip": rodzaj_wnip_wybor,
                     },

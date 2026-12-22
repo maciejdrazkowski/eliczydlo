@@ -206,16 +206,6 @@ def test_zdrowotna_odliczana_tylko_do_limitu_rocznego(conn, cfg):
     assert [z.zaliczka for z in wynik] == [Decimal("6631.00"), Decimal("9500.00")]
 
 
-@pytest.mark.parametrize("miesiac", ["2027-13", "2027-00"])
-def test_miesiac_poza_zakresem_01_12_odmawia_bez_bledu_z_kalendarza(conn, cfg, miesiac):
-    """Miesiąc 13 albo 00 ma być odmową `NieprawidloweDaneError`, a nie `ValueError` z `calendar.monthrange`.
-    Przed poprawką walidacja przepuszczała 2027-13 i błąd wylatywał z kalendarza."""
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac=miesiac)
-
-    assert blad.value.kod == "spolka.miesiac_zly_format"
-
-
 def test_brak_wpisu_skladek_za_miesiac_odmawia_przed_zapisem(conn, cfg):
     _przychod(conn, "2027-01", "20000.00")
     _dwoch_wspolnikow(cfg, conn, skladki_zero=False)
@@ -456,6 +446,21 @@ def test_miesiac_jeszcze_trwajacy_nie_dostaje_zaliczki(cfg, conn, monkeypatch):
     monkeypatch.setattr(uslugi_spolka, "_dzis", lambda: date(2027, 2, 1))
     wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
     assert [z.zaliczka for z in wynik] == [Decimal("1900.00"), Decimal("1900.00")]
+
+
+@pytest.mark.parametrize("miesiac", ["2027-13", "2027-00", "2027-1", "27-01", "2027/01"])
+def test_zly_miesiac_odmawia_z_kodem_zamiast_wyjatku_z_calendar(cfg, conn, miesiac):
+    """Miesiąc 13 i 00 nie może przejść do `calendar.monthrange`: program odmawia kodem `spolka.miesiac_zly_format`
+    przed zapisem, a ta sama odmowa idzie z liczenia i z zapisu składek."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac=miesiac)
+    assert blad.value.kod == "spolka.miesiac_zly_format"
+    with pytest.raises(NieprawidloweDaneError) as blad_skladek:
+        uslugi_spolka.zapisz_skladki_z_napisu(
+            cfg, conn, kontekst=kontekst_testowy("t"), wspolnik_id=1, miesiac=miesiac, spoleczne="0", zdrowotna="0"
+        )
+    assert blad_skladek.value.kod == "spolka.miesiac_zly_format"
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == 0
 
 
 def test_zdanie_zaliczki_mowi_ze_skladek_nie_odliczono(cfg, conn):
