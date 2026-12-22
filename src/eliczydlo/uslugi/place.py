@@ -4527,6 +4527,23 @@ def usun_pozycje_listy_plac(
         )
 
 
+#: Wpis dziennika, którym polecenie `place lista pozycja-rodzaj` wpisało rodzaj umowy pozycji. Tylko taki wpis
+#: pozwala ten rodzaj poprawić; rodzaju z chwili naliczenia wpisu nie ma i nie zmienia się.
+OPERACJA_RODZAJ_POZYCJI = "pozycja_listy_plac_rodzaj_umowy"
+
+
+def _wpisano_poleceniem(conn: sqlite3.Connection, pozycja_id: int, operacja_wpisu: str) -> bool:
+    """Czy pozycja ma wpis dziennika z poleceniem `operacja_wpisu`. Wartość z naliczenia takiego wpisu nie ma, więc
+    ten wpis odróżnia wartość wpisaną ręcznie (do poprawy ze śladem) od wartości z naliczenia (bez zmiany)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM dziennik_zdarzen WHERE encja = 'pozycja_listy_plac' AND encja_id = ? AND operacja = ? LIMIT 1",
+            (pozycja_id, operacja_wpisu),
+        ).fetchone()
+        is not None
+    )
+
+
 def ustaw_rodzaj_pozycji_listy_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4535,10 +4552,11 @@ def ustaw_rodzaj_pozycji_listy_plac(
     pozycja_id: int,
     rodzaj: str,
 ) -> None:
-    """Wpisuje rodzaj umowy pozycji, której go brakuje: pozycja sprzed migracji 0343, po której zmieniono rodzaj na
-    karcie (dziennik to pokazuje, więc migracja go nie uzupełnia). Kwot nie rusza, także na zatwierdzonej liście:
-    deklaracje czytają rodzaj z pozycji. Pozycja z rodzajem to odmowa, bo kwoty liczono na tym, który jest zapisany.
-    Zapis idzie do dziennika z dawnym i nowym stanem."""
+    """Wpisuje albo poprawia rodzaj umowy pozycji bez rodzaju (sprzed migracji 0343 albo rodzaju zmienionego na karcie
+    po naliczeniu). Poprawka działa tylko na rodzaju wpisanym tą usugą (wpis dziennika), rodzaju z naliczenia nie
+    rusza. Kwot nie rusza, także na zatwierdzonej liście: deklaracje czytają rodzaj z pozycji. Umowa o pracy nie idzie
+    na pozycję z ryczałtem 12 % ani 20 %: ryczałt jest w PIT-8AR, etat w PIT-4R i PIT-11. Zapis idzie do dziennika
+    z dawnym i nowym rodzajem."""
     if rodzaj not in kartoteka.RODZAJE_UMOWY:
         raise NieprawidloweDaneError(
             f"Rodzaj „{rodzaj}” nie jest znany. Dopuszczalne: " + ", ".join(kartoteka.RODZAJE_UMOWY) + ".",
@@ -4546,34 +4564,115 @@ def ustaw_rodzaj_pozycji_listy_plac(
         )
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
-            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.rodzaj_umowy, u.rodzaj, l.status "
+            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.rodzaj_umowy, u.rodzaj, l.status, "
+            "p.ryczalt_zlecenia, p.podstawa_zaliczki "
             "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
             "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id WHERE p.id = ?",
             (pozycja_id,),
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
-        lista_id, umowa_id, obecny, rodzaj_karty, status = wiersz
-        if obecny is not None:
+        lista_id, umowa_id, obecny, rodzaj_karty, status, ryczalt, podstawa = wiersz
+        if obecny is not None and not _wpisano_poleceniem(conn, pozycja_id, OPERACJA_RODZAJ_POZYCJI):
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja_id} ma już rodzaj umowy „{obecny}” zapisany przy naliczeniu. Ten rodzaj "
                 "nie zmienia się poleceniem.",
                 kod="place.rodzaj",
             )
-        if lista_plac.ustaw_rodzaj_umowy(conn, pozycja_id, rodzaj) != 1:
+        if rodzaj == obecny:
+            raise NieprawidloweDaneError(f"Pozycja nr {pozycja_id} ma już rodzaj „{rodzaj}”.", kod="place.rodzaj")
+        if rodzaj == "umowa_o_prace" and (ryczalt or podstawa == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA):
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} idzie ryczałtem (zlecenie 12 % albo nierezydent 20 %), a umowa o pracy idzie "
+                "etatem: PIT-4R i PIT-11 zamiast PIT-8AR. Na tę pozycję wpisz rodzaj zlecenia, dzieła albo powołania.",
+                kod="place.rodzaj",
+            )
+        if lista_plac.ustaw_rodzaj_umowy(conn, pozycja_id, rodzaj, obecny) != 1:
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja_id} zmieniła się w trakcie zapisu rodzaju. Sprawdź ją i spróbuj ponownie.",
                 kod="place.rodzaj",
             )
         dziennik.zapisz(
             conn,
-            operacja="pozycja_listy_plac_rodzaj_umowy",
+            operacja=OPERACJA_RODZAJ_POZYCJI,
             encja="pozycja_listy_plac",
             encja_id=pozycja_id,
-            dane_przed={"rodzaj_umowy": None},
+            dane_przed={"rodzaj_umowy": obecny},
             dane_po={
                 "rodzaj_umowy": rodzaj,
                 "rodzaj_na_karcie": rodzaj_karty,
+                "lista_plac_id": lista_id,
+                "umowa_placowa_id": umowa_id,
+                "status_listy": status,
+            },
+        )
+
+
+#: Wpis dziennika, którym polecenie `place lista pozycja-autorskie` wpisało brutto z praw autorskich pozycji.
+OPERACJA_AUTORSKIE_POZYCJI = "pozycja_listy_plac_autorskie"
+
+
+def ustaw_autorskie_pozycji_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    kwota_tekst: str,
+) -> None:
+    """Wpisuje brutto z praw autorskich pozycji, która ma KUP z tego tytułu, a kwoty nie ma (pozycja sprzed migracji
+    0343: kolumna `autorskie` ma zero). Kwoty nie wylicza z KUP: KUP 50 % nie daje się odwrócić bez limitu roku,
+    więc kwotę bierze się z dokumentów. Kwota większa od brutto pozycji to odmowa. Poprawka działa tylko na kwocie
+    wpisaną tą usługą (wpis dziennika). Na zatwierdzonej liście zmienia się tylko ta kwota, kwoty wynagrodzenia zostają,
+    a P_34 bierze tę kwotę. Zapis idzie do dziennika ze starą i nową kwotą."""
+    kwota = _kwota_grosze(kwota_tekst, "Brutto z praw autorskich")
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.autorskie, p.kup_autorski, p.brutto, p.rodzaj_umowy, "
+            "l.status FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id WHERE p.id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
+        lista_id, umowa_id, obecny, kup_autorski, brutto, rodzaj, status = wiersz
+        if rodzaj == "umowa_o_dzielo":
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} to dzieło. Dzieło z przeniesieniem praw autorskich idzie do wiersza 9, "
+                "którego program nie wykazuje, więc wpisana kwota nie odblokuje PIT-11.",
+                kod="place.autorskie",
+            )
+        if Decimal(kup_autorski) == 0:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} nie ma KUP z praw autorskich, więc nie ma kwoty do wpisania.",
+                kod="place.autorskie",
+            )
+        if Decimal(obecny) != 0 and not _wpisano_poleceniem(conn, pozycja_id, OPERACJA_AUTORSKIE_POZYCJI):
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} ma brutto z praw autorskich {obecny} zapisane przy naliczeniu. Ta kwota "
+                "nie zmienia się poleceniem.",
+                kod="place.autorskie",
+            )
+        if kwota > Decimal(brutto):
+            raise NieprawidloweDaneError(
+                f"Brutto z praw autorskich ({kwota} zł) jest większe od brutto pozycji nr {pozycja_id} ({brutto} zł).",
+                kod="place.autorskie",
+            )
+        nowa = str(kwota.quantize(Decimal("0.01")))
+        if lista_plac.ustaw_autorskie(conn, pozycja_id, nowa, obecny) != 1:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} zmieniła się w trakcie zapisu. Sprawdź ją i spróbuj ponownie.",
+                kod="place.autorskie",
+            )
+        dziennik.zapisz(
+            conn,
+            operacja=OPERACJA_AUTORSKIE_POZYCJI,
+            encja="pozycja_listy_plac",
+            encja_id=pozycja_id,
+            dane_przed={"autorskie": obecny},
+            dane_po={
+                "autorskie": nowa,
+                "kup_autorski": kup_autorski,
+                "brutto": brutto,
                 "lista_plac_id": lista_id,
                 "umowa_placowa_id": umowa_id,
                 "status_listy": status,
@@ -5335,8 +5434,9 @@ def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[in
     - przychód PPK z przekazania w miesiącu bez pozycji tej osoby na liście z wypłatą w tym miesiącu (`place.ppk`);
     - ekwiwalent sprzed poprawki bez miesięcznej podstawy na zatwierdzonej liście tej osoby (`place.ekwiwalent`);
     - pozycja bez rodzaju umowy (sprzed migracji 0343 albo rodzaj zmieniony na karcie po naliczeniu; program go
-      nie zgaduje) i dzieło z przeniesieniem praw autorskich, którego przychód idzie do wiersza 9 (art. 18 ustawy
-      o PIT), a program go nie wykazuje (`place.pit11`).
+      nie zgaduje), dzieło z prawami autorskimi, którego przychód idzie do wiersza 9 (art. 18 ustawy o PIT), a program
+      go nie wykazuje, i KUP z praw autorskich bez kwoty brutto z tych praw (pozycja sprzed migracji 0343, kolumna
+      `autorskie` ma zero; KUP nie daje się odwrócić na kwotę) (`place.pit11`).
     Miesiące PPK po `dzis` pomija: przekazanie jeszcze się nie odbyło."""
     blokady: dict[int, tuple[str, ZablokowanaPit11]] = {}
     granica = dzis.strftime("%Y-%m")
@@ -5370,17 +5470,24 @@ def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[in
         )
     bez_rodzaju: dict[int, list[place_pit11.PozycjaRoku]] = {}
     dziela: dict[int, list[place_pit11.PozycjaRoku]] = {}
+    bez_autorskich: dict[int, list[place_pit11.PozycjaRoku]] = {}
     for p in place_pit11.pozycje_zatwierdzone_roku(conn, rok):
         if p.rodzaj is None:
             bez_rodzaju.setdefault(p.ubezpieczony_id, []).append(p)
-        elif p.rodzaj == "umowa_o_dzielo" and p.autorskie:
+        elif p.rodzaj == "umowa_o_dzielo" and (p.autorskie or p.kup_autorski):
             dziela.setdefault(p.ubezpieczony_id, []).append(p)
+        elif p.kup_autorski and not p.autorskie:
+            bez_autorskich.setdefault(p.ubezpieczony_id, []).append(p)
     for pozycje in bez_rodzaju.values():
         _dodaj_blokade(
             blokady, _umowa_pit11(conn, pozycje[0].umowa_id), "place.pit11", _powod_bez_rodzaju(rok, pozycje)
         )
     for pozycje in dziela.values():
         _dodaj_blokade(blokady, _umowa_pit11(conn, pozycje[0].umowa_id), "place.pit11", _powod_dziela(rok, pozycje))
+    for pozycje in bez_autorskich.values():
+        _dodaj_blokade(
+            blokady, _umowa_pit11(conn, pozycje[0].umowa_id), "place.pit11", _powod_bez_autorskich(rok, pozycje)
+        )
     return blokady
 
 
@@ -7594,6 +7701,7 @@ def _informacja(
     bez_rodzaju: list[place_pit11.PozycjaRoku] = []
     bez_podzialu: list[place_pit11.PozycjaRoku] = []
     bez_wiersza_9: list[place_pit11.PozycjaRoku] = []
+    bez_autorskich: list[place_pit11.PozycjaRoku] = []
     autorski_przychod = Decimal(0)
     autorski_kup = Decimal(0)
     for p in pozycje:
@@ -7607,10 +7715,15 @@ def _informacja(
             # Wpis sprzed 0267, którego podziału nie wynika z kwot. Odmowa zbiorcza po pętli wymienia wszystkie.
             bez_podzialu.append(p)
             continue
-        if p.rodzaj == "umowa_o_dzielo" and p.autorskie:
+        if p.rodzaj == "umowa_o_dzielo" and (p.autorskie or p.kup_autorski):
             # Dzieło z przeniesieniem praw autorskich: przychód z art. 18 ustawy o PIT idzie do wiersza 9 schematu.
             # Program nie zna podziału zaliczki i KUP między wiersz 6 a wiersz 9, więc odmawia tej osoby, nie wpisuje do wiersza 6.
+            # KUP autorski bez brutto z tych praw (pozycja sprzed 0343) też wskazuje na prawa, więc odmowa idzie tą samą drogą.
             bez_wiersza_9.append(p)
+            continue
+        if p.kup_autorski and not p.autorskie:
+            # KUP 50 % bez brutto z praw autorskich: P_35 bez P_34 zaniżałby przychód, a kwoty nie wylicza się z KUP.
+            bez_autorskich.append(p)
             continue
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
             raise NieprawidloweDaneError(
@@ -7682,6 +7795,15 @@ def _informacja(
             f"{imie} {nazwisko}: PIT-11 za {rok} r. nie powstaje, bo dzieło z przeniesieniem praw autorskich idzie do "
             f"wiersza 9 (prawa z art. 18 ustawy o PIT), a program nie dzieli zaliczki ani KUP między wiersz 6 i wiersz 9: "
             f"{wykaz}. Program tego wiersza nie wykazuje, więc rozliczenie tej osoby trzeba przygotować ręcznie.",
+            kod="place.pit11",
+        )
+    if bez_autorskich:
+        wykaz = ", ".join(f"nr {p.pozycja_id} (lista za {p.miesiac_naleznosci})" for p in bez_autorskich)
+        polecenia = "; ".join(f"`place lista pozycja-autorskie --id {p.pozycja_id} --kwota K`" for p in bez_autorskich)
+        raise NieprawidloweDaneError(
+            f"{imie} {nazwisko}: PIT-11 za {rok} r. nie powstaje, bo pozycje {wykaz} mają KUP z praw autorskich bez "
+            "kwoty brutto z tych praw (pozycje sprzed migracji 0343). Program nie wylicza jej z KUP. Wpisz kwotę z "
+            f"dokumentów: {polecenia}, a potem wystaw PIT-11 ponownie.",
             kod="place.pit11",
         )
     # Zwolniony zasiłek macierzyński odejmuje się od wiersza 12, w którym zasiłek jest przychodem.
@@ -8366,6 +8488,16 @@ def _powod_bez_rodzaju(rok: int, pozycje: list[place_pit11.PozycjaRoku]) -> str:
         f"PIT-11 za {rok} r. dla tej osoby nie powstaje: pozycje {wykaz} nie mają rodzaju umowy (sprzed migracji 0343 "
         "albo rodzaj zmieniono na karcie po naliczeniu). Program go nie zgaduje. Wpisz rodzaj: "
         f"{polecenia}, a potem wystaw PIT-11 ponownie."
+    )
+
+
+def _powod_bez_autorskich(rok: int, pozycje: list[place_pit11.PozycjaRoku]) -> str:
+    wykaz = ", ".join(f"nr {p.pozycja_id} (lista za {p.miesiac_naleznosci})" for p in pozycje)
+    polecenia = "; ".join(f"`place lista pozycja-autorskie --id {p.pozycja_id} --kwota K`" for p in pozycje)
+    return (
+        f"PIT-11 za {rok} r. dla tej osoby nie powstaje: pozycje {wykaz} mają KUP z praw autorskich, a kwoty brutto "
+        "z tych praw nie ma w programie (pozycje sprzed migracji 0343). Program nie wylicza jej z KUP. Wpisz kwotę "
+        f"z dokumentów: {polecenia}, a potem wystaw PIT-11 ponownie."
     )
 
 

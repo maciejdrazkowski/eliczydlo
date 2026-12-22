@@ -704,12 +704,23 @@ def zasilek_w_zatwierdzonej_liscie(
     return None if w is None else int(w[0])
 
 
-def ustaw_rodzaj_umowy(conn: sqlite3.Connection, pozycja_id: int, rodzaj: str) -> int:
-    """Wpisuje rodzaj umowy pozycji, która go nie ma. Zwraca liczbę zmienionych wierszy: 0, gdy pozycja ma już rodzaj.
-    Kwot pozycji nie rusza; rodzaju z karty też nie kopiuje (to robi migracja 0343 tylko tam, gdzie dziennik na to pozwala)."""
+def ustaw_rodzaj_umowy(conn: sqlite3.Connection, pozycja_id: int, rodzaj: str, obecny: str | None) -> int:
+    """Zapisuje rodzaj umowy pozycji, o ile nadal ma rodzaj `obecny` (None: brak rodzaju). Zwraca liczbę zmienionych
+    wierszy: 0, gdy rodzaj zmienił się od odczytu. Kwot pozycji nie rusza; rodzaju z karty też nie kopiuje (to robi
+    migracja 0343 tylko tam, gdzie dziennik na to pozwala)."""
     kursor = conn.execute(
-        "UPDATE pozycja_listy_plac SET rodzaj_umowy = ? WHERE id = ? AND rodzaj_umowy IS NULL",
-        (rodzaj, pozycja_id),
+        "UPDATE pozycja_listy_plac SET rodzaj_umowy = ? WHERE id = ? AND rodzaj_umowy IS ?",
+        (rodzaj, pozycja_id, obecny),
+    )
+    return kursor.rowcount
+
+
+def ustaw_autorskie(conn: sqlite3.Connection, pozycja_id: int, nowa: str, obecny: str) -> int:
+    """Zapisuje brutto z praw autorskich pozycji, o ile nadal ma wartość `obecny`. Zwraca liczbę zmienionych wierszy.
+    Pozostałych kwot pozycji nie rusza."""
+    kursor = conn.execute(
+        "UPDATE pozycja_listy_plac SET autorskie = ? WHERE id = ? AND autorskie = ?",
+        (nowa, pozycja_id, obecny),
     )
     return kursor.rowcount
 
@@ -859,6 +870,19 @@ def podatek_nierezydentow_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[
         okres = str(data_wyplaty)[:7]
         sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(zaliczka)
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
+
+
+def lata_ryczaltu(conn: sqlite3.Connection) -> tuple[int, ...]:
+    """Lata wypłat ZATWIERDZONYCH list z ryczałtem (12 % zlecenia i dzieła, 20 % nierezydenta) z dodatnim podatkiem.
+    Bez filtra rodzaju: rok z takim ryczałtem ma roczny PIT-8AR także wtedy, gdy jego miesiąc ma pozycję bez rodzaju.
+    Kwoty tego miesiąca nie ma, ale obowiązek złożenia deklaracji jest."""
+    wiersze = conn.execute(
+        "SELECT DISTINCT substr(l.data_wyplaty, 1, 4) FROM pozycja_listy_plac AS p "
+        "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona' AND CAST(p.zaliczka AS REAL) > 0 "
+        f"AND ({SQL_RYCZALT_ZLECENIA} OR {SQL_RYCZALT_NIEREZYDENTA})"
+    ).fetchall()
+    return tuple(sorted(int(rok) for (rok,) in wiersze))
 
 
 def wplaty_ppk_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:

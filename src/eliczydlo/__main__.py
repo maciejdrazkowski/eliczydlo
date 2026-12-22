@@ -17231,6 +17231,27 @@ def _polecenie_place_lista_pozycja_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_pozycja_autorskie(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_autorskie_pozycji_listy_plac(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista pozycja-autorskie"),
+            pozycja_id=args.id,
+            kwota_tekst=args.kwota,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Pozycji nr {args.id} wpisano brutto z praw autorskich {args.kwota}.")
+    return 0
+
+
 def _polecenie_place_lista_pozycja_rodzaj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -25818,7 +25839,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_pozycja_usun.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
     place_lista_pozycja_rodzaj = place_lista_sub.add_parser(
         "pozycja-rodzaj",
-        help="wpisz rodzaj umowy pozycji sprzed migracji 0343, której dziennik nie pozwala uzupełnić z karty",
+        help="wpisz albo popraw rodzaj umowy pozycji bez rodzaju; rodzaju z chwili naliczenia to polecenie nie zmienia",
     )
     place_lista_pozycja_rodzaj.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
     place_lista_pozycja_rodzaj.add_argument(
@@ -25826,6 +25847,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=("umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"),
         help="rodzaj umowy z dokumentów z chwili naliczenia; kwot pozycji nie zmienia",
+    )
+    place_lista_pozycja_autorskie = place_lista_sub.add_parser(
+        "pozycja-autorskie",
+        help="wpisz brutto z praw autorskich pozycji z KUP twórcy bez tej kwoty (sprzed migracji 0343); z KUP nie wylicza",
+    )
+    place_lista_pozycja_autorskie.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
+    place_lista_pozycja_autorskie.add_argument(
+        "--kwota",
+        required=True,
+        help="brutto z praw autorskich z dokumentów, z groszami (np. 2000,00); nie może być większe od brutto pozycji",
     )
     place_lista_usun = place_lista_sub.add_parser(
         "usun", help="usuń roboczą listę razem z jej pozycjami (bez nieobecności)"
@@ -27715,6 +27746,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_nieobecnosc_usun(args)
             if args.place_lista_polecenie == "pozycja-usun":
                 return _polecenie_place_lista_pozycja_usun(args)
+            if args.place_lista_polecenie == "pozycja-autorskie":
+                return _polecenie_place_lista_pozycja_autorskie(args)
             if args.place_lista_polecenie == "pozycja-rodzaj":
                 return _polecenie_place_lista_pozycja_rodzaj(args)
             if args.place_lista_polecenie == "usun":
