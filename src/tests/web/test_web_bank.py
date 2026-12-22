@@ -6,7 +6,7 @@ POST z tym samym tokenem to jeden skutek, upload MT940 ma limit
 niczego na dysku.
 
 MUTACJA-DOWOD: w `web/trasy/bank.py` limit w
-`EKRAN.limity_wgrywania` podniesiony ponad `LIMIT_MT940` oraz usunięte
+`EKRAN.limity_wgrywania` podniesiony o ponad 136 KiB (200 KiB ponad limit minus narzut 64 KiB) oraz usunięte
 `rozszerzenia=ROZSZERZENIA_MT940` → czerwone
 `test_upload_za_duzego_pliku_to_413_i_nic_w_bazie` i
 `test_upload_obcego_rozszerzenia_to_415`; po cofnięciu zielone. Trzecia
@@ -408,10 +408,16 @@ def test_upload_pustego_pliku_to_400(klient, csrf_sesji):
 def test_upload_za_duzego_pliku_to_413_i_nic_w_bazie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     # Tuż ponad limit aplikacji (narzut multipart mieści się jeszcze w limicie treści):
     # odmawia `wczytaj_plik`. Wyraźnie ponad (plik + narzut): odcina middleware, zanim formularz zostanie rozebrany.
+    # Ten sam kod 413 wraca z dwóch miejsc, więc asercja sprawdza treść: middleware pisze „Treść żądania za duża.”,
+    # `wczytaj_plik` pisze „Plik większy niż …”. Bez tego podniesienie limitu o ponad 136 KiB nie czerwieni testu.
     tuz_ponad = b"A" * (LIMIT_MT940 + 1)
-    assert _wgraj(klient, csrf_sesji, "duzy.sta", tuz_ponad).status_code == 413
+    odp = _wgraj(klient, csrf_sesji, "duzy.sta", tuz_ponad)
+    assert odp.status_code == 413
+    assert "Plik większy niż" in odp.text
     wyraznie_ponad = b"A" * (LIMIT_MT940 + 200 * 1024)
-    assert _wgraj(klient, csrf_sesji, "duzy2.sta", wyraznie_ponad, token=TOKEN + "z").status_code == 413
+    odp = _wgraj(klient, csrf_sesji, "duzy2.sta", wyraznie_ponad, token=TOKEN + "z")
+    assert odp.status_code == 413
+    assert "Treść żądania za duża." in odp.text
     # Limit nie rusza poprawnych plików: dokładnie na granicy dochodzi do parsera (odmowa domeny, nie 413).
     na_granicy = _wgraj(klient, csrf_sesji, "granica.sta", b"A" * LIMIT_MT940, token=TOKEN + "g")
     assert na_granicy.status_code == 200
