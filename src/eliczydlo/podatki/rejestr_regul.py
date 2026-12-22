@@ -95,10 +95,10 @@ ZAKRES_WEZWANIA = "wezwania"
 ZAKRES_OBWIESZCZENIA = "obwieszczenia"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
-#: Reguła historyczna: kwota z przepisu sprzed kilku lat, z którego program czyta tylko jedną funkcję
-#: (art. 83 ust. 2b ustawy o świadczeniach: zaliczka PIT w brzmieniu z 31.12.2021). Poza stemplami
-#: miesiąca i roku. Inwentarz gotowości roku ją wymienia, ale nie liczy jako braku: przepis się nie
-#: zmienia, a brak wartości dla 2026 nie jest brakiem przepisu na 2026 (`StanKlucza.historyczna`).
+#: Reguła historyczna: kwota z przepisu, który przestał obowiązywać, a z którego program czyta tylko jedną funkcję
+#: (art. 83 ust. 2b ustawy o świadczeniach: zaliczka PIT w brzmieniu z 31.12.2021; ulga internetowa po 31.12.2027).
+#: Poza stemplami miesiąca i roku. Inwentarz gotowości roku ją wymienia, ale nie liczy jako braku: przepis się nie
+#: zmienia, a brak wartości po końcu jego okresu nie jest brakiem przepisu (`StanKlucza.historyczna`).
 ZAKRES_HISTORYCZNY = "historyczny"
 ZAKRES_CIT = "cit"
 #: Estoński CIT (ryczałt od dochodów spółek): osobny zakres, bo jego stawki nie wchodzą do stempla CIT.
@@ -2165,10 +2165,10 @@ REGULY: tuple[Regula, ...] = (
             "następujących latach. Ustawa z 2026 r. (Dz.U. 2026 poz. 1541) uchyla "
             "pkt 6a od 1.01.2027 (art. 1 pkt 1 lit. a, art. 4 ust. 1), ale art. 5 ust. 1 zachowuje "
             "prawo w zeznaniu za 2027 dla podatnika, który po raz pierwszy skorzystał w zeznaniu "
-            "za 2026. Okno zamknięte na 31.12.2027: na 2028 "
-            "program odmawia, nie liczy z 2027."
+            "za 2026. Okno zamknięte na 31.12.2027. Od 2028 r. ulga nie przysługuje: "
+            "`ulga_internetowa` zwraca 0 bez czytania tej reguły, więc klucz nie jest brakiem na 2028."
         ),
-        zakres=ZAKRES_ROCZNY,
+        zakres=ZAKRES_HISTORYCZNY,
         podstawy=(Podstawa("DU/1991/350", "art. 26 ust. 1 pkt 6a"),),
     ),
     Regula(
