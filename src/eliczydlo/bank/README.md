@@ -363,6 +363,12 @@ python -m eliczydlo bank propozycje decyzje [--okres RRRR-MM]
     Wypisuje rozstrzygnięte propozycje (zatwierdzone i odrzucone) z numerem pozycji
     potrzebnym do `propozycje cofnij`. Czysty odczyt, tak jak ekran Banku.
 
+python -m eliczydlo bank cofnij-przypisanie --pozycja ID
+    Cofa przypisanie pozycji wyciągu do faktury, także rozdział wpłaty: zdejmuje FK i przydziały, pozycja wraca do
+    nierozliczonych, a różnica kursowa z KPiR dostaje storno. Odmawia, gdy faktura ma inną zapłatę albo pozycja jest już
+    rozliczona w księgach (najpierw `ksiegi rozrachunki cofnij --rozliczenie N` i storno). Cofnięta para zostaje zapamiętana,
+    więc automat jej nie przypisze ponownie; ręczne zatwierdzenie tej samej pary działa dalej.
+
 python -m eliczydlo bank regula lista|dodaj|usun
     Reguły tytułów (`bank_regula`): fragment tytułu -> rodzaj propozycji.
 
