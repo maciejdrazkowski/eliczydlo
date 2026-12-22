@@ -161,7 +161,9 @@ automatu. Pozycja rozdzielona nie da się rozstrzygnąć ani przypisaniem, ani �
   albo bez waluty dostaje podpowiedź, co uzupełnić, a nie domyślne PLN;
 - faktura ma brutto <= 0 (`bank.rozdzial_brutto_niedodatnie`);
 - faktura jest już opłacona albo przydział przekracza resztę brutto (`bank.faktura_juz_oplacona`,
-  `bank.nadplata_faktury`). Reszta odejmuje też przydziały rozdziału.
+  `bank.nadplata_faktury`). Reszta odejmuje też przydziały rozdziału, gotówkę (`zaplata_bez_rachunku`) i ręczne zapłaty
+  kasowe (`vat_kasowy_zaplata_zakup`). Ta sama wpłata wpisana w obu ręcznych tabelach liczy się w reszcie dwa razy:
+  odczyt tego nie rozstrzyga, a blokady duplikatu przy zapisie jeszcze nie ma.
 
 `zaplata_mpp` to jedna odpowiedź na przelew. „Tak” zapisuje się przy każdej jego fakturze, także bez obowiązku MPP,
 bo przelew w MPP jest jeden. „Nie” zapisuje się tylko przy fakturach, które wymagają odpowiedzi: P_18A = 1 powyżej
@@ -171,6 +173,12 @@ gdy P_18A = 1 powyżej progu albo gdy faktura w walucie obcej nie ma kursu, wię
 przekroczony. Przy P_18A nieodczytanym, a także przy P_18A = 0, brak odpowiedzi zapisuje NULL w `zaplata_mpp`
 i nie odmawia: program nie orzeka, że zapłata była zwykła. Okno (pytanie po odmowie), strona (pole tak/nie bez
 wartości domyślnej) i `bank rozdziel-zakupu --mpp tak|nie` przekazują odpowiedź do tej samej usługi.
+
+Gdy `/VAT/` w opisie równa się sumie VAT wszystkich faktur rozdziału, przelew jest w MPP bez pytania: każda faktura
+dostaje znacznik 1, także bez odpowiedzi (brak odpowiedzi tu nie odmawia). Odpowiedź „nie” odmawia kodem
+`bank.mpp_sprzeczne` przed zapisem, tak samo przy `bank rozdziel-zakupu` i przy zmianie znacznika przydziału
+(`ustaw_znacznik_mpp`). Brak `/VAT/`, nieznany VAT którejkolwiek faktury albo faktura w walucie bez kursu zostawiają
+zachowanie opisane wyżej.
 
 `_wiersze_nierozliczone()` (współdzielony SELECT opisany wyżej) wyklucza
 pozycje z wpisem w `wyciag_pozycja_bez_dopasowania` — dlatego ponowne

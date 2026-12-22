@@ -13,11 +13,13 @@ import pytest
 
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
+from eliczydlo.bank import rozrachunki as bank_rozrachunki
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import prognoza_gotowki
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
@@ -492,3 +494,92 @@ def test_klient_przekazuje_odpowiedz_mpp_do_rozdzialu(conn, monkeypatch):
         None, conn, 7, przydzialy=[(3, "230,00")], kontekst=kontekst_testowy("bez odpowiedzi")
     )
     assert przekazane["zaplata_mpp"] is None
+
+
+def test_gotowka_domyka_fakture_zaplacona_przelewem_i_gotowka(conn):
+    # Faktura 1 230,00 zł: przelew 1 000,00 zł z wyciągu i gotówka 230,00 zł. Z samym przelewem zostaje 230,00 zł,
+    # a po gotówce nic: faktura znika z prognozy i z reszty.
+    faktura = _faktura_zakupu(conn, nr="MIX-1", brutto="1230.00")
+    pozycja = _wydatek(conn, kwota="-1000.00", data="2026-09-05")
+    dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(faktura, Decimal("1000.00"))])
+
+    assert bank_rozrachunki.reszta_zakupu_do_zaplaty(conn, faktura, Decimal("1230.00"), "PLN") == Decimal("230.00")
+    zakupy = prognoza_gotowki._zakupy_prognozy(conn, date(2026, 9, 10))
+    assert [(z.numer, z.brutto) for z in zakupy] == [("FZ/MIX-1", Decimal("230.00"))]
+
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura,
+        data=date(2026, 9, 6),
+        kwota_tekst="230,00",
+        kontekst=kontekst_testowy("gotowka domyka fakture"),
+    )
+
+    assert bank_rozrachunki.reszta_zakupu_do_zaplaty(conn, faktura, Decimal("1230.00"), "PLN") is None
+    assert not prognoza_gotowki._zakupy_prognozy(conn, date(2026, 9, 10))
+    assert uslugi_kontrahenci._zaplacono(conn, faktura) == Decimal("1230.00")
+
+
+def test_reczna_zaplata_kasowa_zmniejsza_reszte_tak_jak_w_jpk(conn):
+    # Zakup 1 230,00 zł na metodzie kasowej: ręczna zapłata 1 000,00 zł z vat_kasowy_zaplata_zakup i gotówka 230,00 zł.
+    # Reszta liczy obie tabele, tak jak `zaplaty_zakupu` w JPK, więc po obu zapłatach nic nie zostaje.
+    faktura = _faktura_zakupu(conn, nr="KAS-1", brutto="1230.00")
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2026-09-05', '1000.00')",
+        (faktura,),
+    )
+    conn.commit()
+    assert bank_rozrachunki.reszta_zakupu_do_zaplaty(conn, faktura, Decimal("1230.00"), "PLN") == Decimal("230.00")
+
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura,
+        data=date(2026, 9, 6),
+        kwota_tekst="230,00",
+        kontekst=kontekst_testowy("gotowka i kasowa"),
+    )
+
+    assert bank_rozrachunki.reszta_zakupu_do_zaplaty(conn, faktura, Decimal("1230.00"), "PLN") is None
+
+
+def test_wplata_z_wyciagu_rowna_recznej_zaplacie_kasowej_odmawia_wskazaniem_cofnij(conn):
+    # Faktura 4 000,00 zł, ręczna zapłata kasowa 4 000,00 zł z 5.01.2027 i ten sam przelew z wyciągu. Ręczna zapłata
+    # już zjadła resztę, więc bez wcześniejszego sprawdzenia duplikatu odmowa byłaby „już opłacona” bez wskazówki.
+    faktura = _faktura_zakupu(conn, nr="DUP-1", brutto="4000.00")
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-01-05', '4000.00')",
+        (faktura,),
+    )
+    conn.commit()
+    pozycja = _wydatek(conn, kwota="-4000.00", data="2027-01-05")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, pozycja, faktura_id=faktura, typ="zakup")
+
+    assert blad.value.kod == "bank.kasowa_reczna_ta_sama_wplata"
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] is None
+
+
+def test_przelew_z_vat_rownym_sumie_vat_faktur_rozdzialu_odmawia_nie_i_daje_1_bez_odpowiedzi(conn, tmp_path):
+    # Przelew 43 050,00 zł, /VAT/8050,00 = 4 600,00 + 3 450,00: jedna zapłata w MPP. Odpowiedź „nie” odmawia przed
+    # zapisem, a brak odpowiedzi daje znacznik 1 każdej fakturze.
+    f1 = _faktura_zakupu_p18a(conn, tmp_path, nr="SM-1", brutto="24600.00", vat="4600.00", p18a="1")
+    f2 = _faktura_zakupu_p18a(conn, tmp_path, nr="SM-2", brutto="18450.00", vat="3450.00", p18a="1")
+    pozycja = _wydatek(conn, kwota="-43050.00", data="2027-01-05", opis="PRZELEW /VAT/8050,00")
+    przydzialy = [(f1, Decimal("24600.00")), (f2, Decimal("18450.00"))]
+
+    with pytest.raises(BankError) as blad:
+        dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=przydzialy, zaplata_mpp=False)
+    assert blad.value.kod == "bank.mpp_sprzeczne"
+    assert _liczba_przydzialow(conn) == 0
+
+    dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=przydzialy)
+    assert _znaczniki(conn) == [(f1, 1), (f2, 1)]
+
+    # Odpowiedź „nie” przy przydziale już zapisanym też odmawia, a znacznik zostaje bez zmian.
+    with pytest.raises(BankError) as nie_po_zapisie:
+        dop.ustaw_znacznik_mpp(conn, pozycja, zaplata_mpp=False, faktura_id=f1)
+    assert nie_po_zapisie.value.kod == "bank.mpp_sprzeczne"
+    assert _znaczniki(conn) == [(f1, 1), (f2, 1)]

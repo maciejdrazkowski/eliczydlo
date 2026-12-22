@@ -1070,6 +1070,33 @@ def _ustal_zaplate_mpp(
     return 1 if odpowiedz else 0
 
 
+def _przelew_mpp_rozdzialu(
+    conn: sqlite3.Connection, pozycja: sqlite3.Row, faktury_ids: list[int], zaplata_mpp: bool | None
+) -> bool:
+    """Czy przelew rozdziału poszedł w MPP: `/VAT/` w opisie równa się sumie VAT wszystkich faktur rozdziału.
+    Taki przelew jest jedną zapłatą w MPP, więc każda faktura dostaje znacznik 1 jak przy odpowiedzi „tak”, a odpowiedź
+    „nie” odmawia kodem `bank.mpp_sprzeczne` przed zapisem. Brak `/VAT/`, nieznany VAT którejkolwiek faktury (waluta
+    bez kursu) zostawiają dotychczasowe zachowanie: wtedy wynik to `False`."""
+    kwota_z_opisu = kwota_vat_w_opisie(pozycja["opis"] or "")
+    if kwota_z_opisu is None:
+        return False
+    vat: list[Decimal] = []
+    for faktura_id in faktury_ids:
+        kwota_vat = vat_pln_zakupu_lub_none(conn, faktura_id)
+        if kwota_vat is None:
+            return False
+        vat.append(kwota_vat)
+    if sum(vat, Decimal("0")) != kwota_z_opisu:
+        return False
+    if zaplata_mpp is False:
+        raise BankError(
+            "Opis wyciągu niesie podpole /VAT/ równe sumie VAT faktur tego rozdziału, czyli zapłatę w MPP, "
+            "a odpowiedź mówi „nie”. Popraw odpowiedź albo sprawdź, które faktury pozycja pokrywa.",
+            kod="bank.mpp_sprzeczne",
+        )
+    return True
+
+
 def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int) -> bool:
     """Czy automat nie wie, czy zapłata poszła w MPP. Opis z /VAT/ to odpowiedź. Bez niej P_18A = 1
     albo P_18A nieodczytany (`obowiazek_mpp` = None, brak XML) to brak odpowiedzi: program nie zgaduje,
@@ -1179,7 +1206,7 @@ def _sprawdz_fakture_dopasowania(
 def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal | None:
     """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
     Sprzedaż liczy `rozrachunki.reszta_do_zaplaty` (z korektami). Zakup liczy `rozrachunki.reszta_zakupu_do_zaplaty`:
-    odejmuje wpłaty z pozycji wyciągu i przydziały rozdziału, bo obie drogi opłacają tę samą fakturę."""
+    odejmuje wpłaty z wyciągu, przydziały rozdziału, gotówkę i ręczne zapłaty kasowe, bo wszystkie opłacają tę samą fakturę."""
     if typ == "sprzedaz":
         from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
 
@@ -1228,6 +1255,13 @@ def zatwierdz_dopasowanie(
 
     with transakcja(conn):
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
+        # Ręczna zapłata tej samej wpłaty idzie przed resztą: ręczna zapłata już zmniejsza resztę, więc bez tej kolejności
+        # odmowa wyszłaby jako nadpłata albo „już opłacona” i zgubiłaby wskazówkę „cofnij”.
+        duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+            conn, typ, faktura_id, date.fromisoformat(pozycja["data_waluty"]), abs(_dec(pozycja["kwota"]))
+        )
+        if duplikat is not None:
+            raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
         _sprawdz_fakture_dopasowania(
             conn,
             typ,
@@ -1239,11 +1273,6 @@ def zatwierdz_dopasowanie(
         przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, typ, faktura_id, abs(_dec(pozycja["kwota"])))
         if przekroczenie is not None:
             raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")
-        duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
-            conn, typ, faktura_id, date.fromisoformat(pozycja["data_waluty"]), abs(_dec(pozycja["kwota"]))
-        )
-        if duplikat is not None:
-            raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
         kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
         if typ == "zakup":
             znacznik_mpp = _ustal_zaplate_mpp(conn, pozycja, faktura_id, zaplata_mpp)
@@ -1395,7 +1424,9 @@ def _ustaw_znacznik_przydzialu(
             f"Zapłata id={pozycja_id} nie ma przydziału dla faktury id={faktura_id}.",
             kod="bank.mpp_nie_przydzial",
         )
-    znacznik = _ustal_zaplate_mpp(conn, wiersz, faktura_id, zaplata_mpp)
+    znacznik = 1 if _przelew_mpp_rozdzialu(conn, wiersz, [p["faktura_zakupu_id"] for p in przydzialy], zaplata_mpp) else (
+        _ustal_zaplate_mpp(conn, wiersz, faktura_id, zaplata_mpp)
+    )
     conn.execute(
         "UPDATE wyciag_pozycja_przypisanie_zakup SET zaplata_mpp = ? WHERE pozycja_id = ? AND faktura_zakupu_id = ?",
         (znacznik, pozycja_id, faktura_id),
@@ -1415,7 +1446,8 @@ def ustaw_znacznik_mpp(
 ) -> None:
     """Uzupełnia znacznik MPP przy zapłacie już dopasowanej do faktury zakupu. Dopasowanie automatyczne zostawia
     NULL, gdy opis nie mówi o MPP, a zatwierdzenia nie da się powtórzyć. Te samą regułę co przy zatwierdzeniu
-    (`_ustal_zaplate_mpp`): opis z /VAT/ odmawia odpowiedzi „nie”.
+    (`_ustal_zaplate_mpp`): opis z /VAT/ odmawia odpowiedzi „nie”. Przelew rozdziału, którego /VAT/ to suma VAT
+    wszystkich jego faktur, odmawia tak samo jak przy `rozdziel_zaplate_zakupu` (`_przelew_mpp_rozdzialu`).
 
     Zapłata rozdzielona (przydziały `wyciag_pozycja_przypisanie_zakup`) ma wiele faktur, więc znacznik ustawia się
     przy wskazanej `faktura_id` i tylko na jej przydziale. Bez wskazania odmowa `bank.mpp_rozdzial_bez_faktury`."""
@@ -1507,7 +1539,9 @@ def rozdziel_zaplate_zakupu(
 
     `zaplata_mpp` to jedna odpowiedź na cały przelew. Stosuje się ją tylko do faktur, które jej wymagają
     (`_odpowiedz_mpp_dla_przydzialu`). Znacznik każdego przydziału ustala ta sama funkcja co przy pojedynczym
-    przypisaniu, z tą samą odmową `bank.mpp_brak_odpowiedzi`, gdy brakuje odpowiedzi."""
+    przypisaniu, z tą samą odmową `bank.mpp_brak_odpowiedzi`, gdy brakuje odpowiedzi. Gdy /VAT/ w opisie to suma VAT
+    wszystkich faktur rozdziału, przelew jest w MPP bez pytania: każda faktura dostaje 1 (także bez odpowiedzi), a "nie"
+    odmawia kodem `bank.mpp_sprzeczne` przed zapisem (`_przelew_mpp_rozdzialu`)."""
     if not przydzialy:
         raise BankError("Rozdział zapłaty wymaga przynajmniej jednej faktury.", kod="bank.rozdzial_pusty")
     identyfikatory = [faktura_id for faktura_id, _ in przydzialy]
@@ -1549,6 +1583,8 @@ def rozdziel_zaplate_zakupu(
                 kod="bank.rozdzial_suma",
             )
         data_wydatku = date.fromisoformat(pozycja["data_waluty"])
+        # Przelew, którego /VAT/ to suma VAT faktur rozdziału, jest w MPP: „nie” odmawia tu, przed zapisem.
+        mpp_calego = _przelew_mpp_rozdzialu(conn, pozycja, identyfikatory, zaplata_mpp)
         zapisane: list[dict[str, object]] = []
         for faktura_id, kwota_przydzialu in przydzialy:
             faktura = conn.execute("SELECT brutto, waluta FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
@@ -1563,17 +1599,17 @@ def rozdziel_zaplate_zakupu(
                     "taką fakturę przypisz pojedynczo.",
                     kod="bank.rozdzial_waluta_faktury",
                 )
-            # Wydatek z wyciągu jest ujemny, a `_sprawdz_fakture_dopasowania` pyta o kierunek kwoty z wyciągu.
-            _sprawdz_fakture_dopasowania(conn, "zakup", faktura_id, -kwota_przydzialu, pozycja_id, waluta_rachunku)
-            przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, "zakup", faktura_id, kwota_przydzialu)
-            if przekroczenie is not None:
-                raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")
             duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
                 conn, "zakup", faktura_id, data_wydatku, kwota_przydzialu
             )
             if duplikat is not None:
                 raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
-            odpowiedz = _odpowiedz_mpp_dla_przydzialu(conn, pozycja, faktura_id, zaplata_mpp)
+            # Wydatek z wyciągu jest ujemny, a `_sprawdz_fakture_dopasowania` pyta o kierunek kwoty z wyciągu.
+            _sprawdz_fakture_dopasowania(conn, "zakup", faktura_id, -kwota_przydzialu, pozycja_id, waluta_rachunku)
+            przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, "zakup", faktura_id, kwota_przydzialu)
+            if przekroczenie is not None:
+                raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")
+            odpowiedz = True if mpp_calego else _odpowiedz_mpp_dla_przydzialu(conn, pozycja, faktura_id, zaplata_mpp)
             znacznik_mpp = _ustal_zaplate_mpp(conn, pozycja, faktura_id, odpowiedz)
             conn.execute(
                 "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze, zaplata_mpp) "
