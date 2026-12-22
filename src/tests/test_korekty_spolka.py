@@ -23,6 +23,7 @@ from lxml import etree
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -286,6 +287,78 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
     xml = korekta.wystawienie.sciezka_xml.read_bytes()
     assert etree.fromstring(xml).findtext(".//f:RodzajFaktury", namespaces=_NS) == "KOR_ROZ"
     assert etree.fromstring(xml).findtext(".//f:NrKSeFFaKorygowanej", namespaces=_NS) == _KSEF_NUMERY[1]
+
+
+def test_korekta_roz_czesciowo_oplacony_odmawia_bez_wysylki(spolka, ksef) -> None:
+    """R093#5: ROZ 615,00 zł na rozrachunku 200.NIP z częściową wpłatą 300,00 zł. Korekta zamieniłaby rozrachunek na
+    nowy, a program wpłat nie przenosi, więc `ksiegi.korekta_rozliczona` odmawia przed numerem FK: bez szkicu, bez
+    dekretu i bez wysyłki (licznik żądań w mocku KSeF). Ręcznie: 615,00 − 300,00 = 315,00 zł pozostało."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "615.00")
+    zal_id = zal.wystawienie.faktura_id
+    roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+    wplata = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(
+            netto=Decimal("0"), vat=Decimal("0"), brutto=Decimal("300.00")
+        ),
+        data_operacji=_DATA_KOREKTY,
+        data_zaksiegowania=_DATA_KOREKTY,
+        opis="Częściowa wpłata na ROZ",
+        nip=_NIP_ODBIORCY,
+        dokument_id=None,
+    )
+    assert wplata.zapis_rozrachunkowy_id is not None
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=roz.rozrachunek_id,
+        zapis_id=wplata.zapis_rozrachunkowy_id,
+        kwota=Decimal("300.00"),
+    )
+    assert ksiegi_rozrachunki.rozrachunek(conn, roz.rozrachunek_id).pozostalo == Decimal("315.00")
+
+    faktury_przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    wysylki: list[httpx.Request] = []
+    odpowiedz = _KSeF(_KSEF_NUMERY)
+
+    def _licznik(request: httpx.Request) -> httpx.Response:
+        wysylki.append(request)
+        return odpowiedz(request)
+
+    with httpx.Client(transport=httpx.MockTransport(_licznik)) as licznik:
+        with pytest.raises(KsiegiError) as blad:
+            ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("korekta ROZ"),
+                numer_korygowanej=roz.wystawienie.numer,
+                nowe_netto={1: Decimal("900.00")},
+                przyczyna="zmniejszenie zamówienia",
+                typ_korekty=2,
+                data_wystawienia=_DATA_KOREKTY,
+                dzisiaj=_DATA_KOREKTY,
+                termin_platnosci=_TERMIN,
+                http=licznik,
+            )
+    assert blad.value.kod == "ksiegi.korekta_rozliczona"
+    assert numeracja.niedokonczony_szkic(conn, 2027, "FK") is None
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert wysylki == []
 
 
 def test_korekta_roz_bez_terminu_odmawia_przed_numerem(spolka, ksef) -> None:
