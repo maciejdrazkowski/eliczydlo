@@ -67,7 +67,7 @@ def test_nadplata_widzi_korekte_z_rodzajem_z_myslnikiem(conn):
     assert pozycja.okres == "2026-09"
     assert pozycja.pierwotna_zlozona == date(2026, 10, 25)
     assert pozycja.korekta_zlozona == date(2026, 11, 20)
-    # Brak deklaracji po korekcie w `jpk_v7m_deklaracja`: program nie zgaduje kwoty.
+    # Korekta odnotowana bez kwoty P_51: program nie zgaduje kwoty z deklaracji.
     assert pozycja.kwota is None
     assert pozycja.termin is None
 

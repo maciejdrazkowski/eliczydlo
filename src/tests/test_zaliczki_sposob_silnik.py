@@ -292,3 +292,28 @@ def test_sposob_zaliczek_w_miesiacu_startu_idzie_z_profilu_od_dnia_startu(conn):
     wynik = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-09", rok=2026, od_dzialalnosci=date(2026, 7, 14))
 
     assert wynik.zaliczka_biezaca == Decimal("5700")
+
+
+def test_zaliczka_biezaca_nie_jest_ujemna_gdy_wczesniej_zaplacono_wiecej(conn):
+    # Liniowy, styczeń: przychód 5000 zł, składka zdrowotna 432,54 zł. Podstawa 5000 − 432,54 = 4567,46 zł,
+    # zaliczka narastająco 4567,46 × 19 % = 867,82 → 868 zł (art. 44 ust. 3f ustawy o PIT).
+    # Luty, bez przychodu: składka zdrowotna wpłacona w lutym (4000 zł) zwiększa odliczenie do 4432,54 zł.
+    # Podstawa 5000 − 4432,54 = 567,46 zł, zaliczka narastająco 567,46 × 19 % = 107,82 → 108 zł.
+    # Zaliczka za luty to 108 − 868 = −760, czyli 0, a nie ujemna.
+    _profil(conn)
+    _remanent(conn)
+    _przychod(conn, "2026-01", "5000")
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2026, 1, 20),
+        okres="2026-01", kwota=Decimal("432.54"),
+    )
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2026, 2, 20),
+        okres="2026-02", kwota=Decimal("4000.00"),
+    )
+
+    styczen = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-01", rok=2026, od_dzialalnosci=date(2026, 1, 1))
+    luty = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-02", rok=2026, od_dzialalnosci=date(2026, 1, 1))
+
+    assert styczen.zaliczka_biezaca == Decimal("868")
+    assert luty.zaliczka_biezaca == Decimal("0")

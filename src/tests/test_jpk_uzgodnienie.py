@@ -632,7 +632,7 @@ def test_wdt_bez_dowodu_wykazane_w_pozniejszym_okresie_wyjasnione_w_obu_miesiaca
     )
     conn.commit()
     rv.zasilanie_sprzedaz(conn, faktura_id)
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura_id, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura_id, stawka_vat="23", cena="netto")
     _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00", miesiac="2026-09")
 
     wrzesien = uzgodnienie.uzgodnij(conn, "2026-09")
@@ -814,3 +814,52 @@ def test_korekta_eur_czesc_oss_liczona_ze_znakiem_wiersza(conn):
         wywoz=False,
     )
     assert uzgodnienie._oss_w_kpir(f) == Decimal("-430.00")
+
+
+def test_korekta_pln_netto_zero_przenoszaca_kwote_z_oss_zgadza_sie(conn):
+    # Ręcznie: FV 5.10 za 1000,00 zł netto krajowo (K_19) i 100,00 zł w procedurze OSS, KPiR 1100,00 zł.
+    # FK 6.10 przenosi 100,00 zł z OSS do krajowej: przed 1000,00 zł + 100,00 zł OSS, po 1100,00 zł krajowo.
+    # Netto korekty w złotych: -1000 - 100 + 1100 = 0, więc KPiR za nią nie ma wpisu. Rejestr: K_19 +100,00 zł
+    # (JPK) i oss_netto -100,00 zł. Zgodność: KPiR 1100,00 zł = JPK (1000,00 + 100,00) zł, bez różnicy.
+    # Przed poprawką `_oss_w_kpir` zerowało oss_netto (netto 0), więc 100,00 zł zostawało niewyjaśnione.
+    fv_id = _faktura_mieszana_oss(
+        conn, pozycje=(("23", "1000.00", "230.00"), ("np I", "100.00", "0.00"))
+    )
+    rv.zasilanie_sprzedaz(conn, fv_id)
+    _zaksieguj_przychod_z_faktury(conn, fv_id, "1100.00")
+
+    fk_id = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FK/2026/1",
+        data="2026-10-06",
+        pozycje=(
+            ("23", "1000.00", "230.00"),
+            ("np I", "100.00", "0.00"),
+            ("23", "1100.00", "253.00"),
+            ("np I", "0.00", "0.00"),
+        ),
+        seria="FK",
+        koryguje_fakture_id=fv_id,
+        typ_korekty=2,
+    )
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET stan_przed = 1 WHERE faktura_id = ? AND lp IN (1, 2)", (fk_id,)
+    )
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET oss_rodzaj = 'wsto', oss_stawka_panstwa = '19', "
+        "oss_zrodlo_stawki = 'test: DE 19 %' WHERE faktura_id = ? AND lp IN (2, 4)",
+        (fk_id,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, fk_id)
+    oss_fk = conn.execute(
+        "SELECT oss_netto FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (fk_id,)
+    ).fetchone()[0]
+    assert Decimal(oss_fk) == Decimal("-100.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("1100.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1100.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is True
+    assert any("korekta z netto zero" in linia for linia in raport.wyjasnienia)

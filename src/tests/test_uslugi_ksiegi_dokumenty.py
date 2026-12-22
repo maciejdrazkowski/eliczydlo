@@ -193,6 +193,17 @@ def _wstaw_fakture_sprzedazy(
     return faktura_id
 
 
+def _wstaw_rachunek_wyciagu_pln(conn: sqlite3.Connection) -> None:
+    """Rachunek z `_wstaw_pozycje_wyciagu` w kartotece, w złotych. Bez waluty rachunku program nie wie, w czym jest
+    kwota wyciągu, i odmawia przypisania oraz ruchu zaliczki."""
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+        "waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL61109010140000071219812874', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    conn.commit()
+
+
 def _wstaw_pozycje_wyciagu(
     conn: sqlite3.Connection, *, faktura_id: int, kwota: str = "1230.00"
 ) -> int:
@@ -3885,6 +3896,7 @@ def test_cofniecie_przypisania_odmawia_przy_czynnym_dekrecie_do_storna(
     Bez poprawki cofnięcie przechodziło przy czynnym dekrecie, a ponowne domknięcie księgowało drugi raz: saldo 2460,00 zł.
     """
     cfg, conn = spolka
+    _wstaw_rachunek_wyciagu_pln(conn)
     faktura_id = _wstaw_fakture_sprzedazy(conn)
     ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
         cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
@@ -4024,8 +4036,8 @@ def test_przydzial_zmieniony_po_zaksiegowaniu_odmawia_bez_nowego_dekretu(
 ) -> None:
     """Wpłata 1000,00 zł rozdzielona przydziałem 1000,00 zł na fakturę 1230,00 zł (brutto),
     więc na fakturze zostaje 230,00 zł. Pierwsze domknięcie księguje 1000,00 zł (dekret wpłaty), a rozrachunek ma
-    jeszcze 230,00 zł. Przydział zmieniony po zaksięgowaniu na 800,00 zł to już inna kwota niż ta, którą dekret
-    zdjął. Domknięcie odmawia w gałęzi „innej kwoty”: pozycja w `pominiete` z poleceniem storna tego dekretu, zero
+    jeszcze 230,00 zł. Po cofnięciu rozliczenia dekret zostaje czynny, a dług wraca na rozrachunek. Przydział zmieniony
+    wtedy na 800,00 zł to już inna kwota niż ta, którą dekret zdjął. Domknięcie odmawia w gałęzi „innej kwoty”: pozycja w `pominiete` z poleceniem storna tego dekretu, zero
     nowych dekretów, saldo konta 130 bez zmian. Pozycję wstawiam bez `faktura_sprzedazy_id`, bo rozdzielona
     wpłata ma przydział w `wyciag_pozycja_przypisanie`.
     """
@@ -4056,6 +4068,7 @@ def test_przydzial_zmieniony_po_zaksiegowaniu_odmawia_bez_nowego_dekretu(
     dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
     assert _saldo_konta_grosze(conn, "130") == 100000
 
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=pierwszy.domkniete[0].rozliczenie_id)
     conn.execute(
         "UPDATE wyciag_pozycja_przypisanie SET kwota_grosze = 80000 WHERE pozycja_id = ?", (pozycja_id,)
     )
@@ -4078,6 +4091,7 @@ def test_zaliczka_odmawia_pozycji_przypisanej_do_faktury(
     ani ruch zaliczki. Bez poprawki odmowa pada dopiero przy szukaniu korzenia zaliczki, innym kodem.
     """
     cfg, conn = spolka
+    _wstaw_rachunek_wyciagu_pln(conn)
     faktura_id = _wstaw_fakture_sprzedazy(conn)
     pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
     dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
@@ -4166,14 +4180,18 @@ def test_rozliczenie_pozniejszej_pozycji_nie_zamyka_faktury_na_dzien_kontrolny(
     pozycja_b = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id, kwota="730.00")
     conn.execute("UPDATE wyciag_pozycja SET data_waluty = '2027-03-01' WHERE id = ?", (pozycja_a,))
     conn.commit()
-    wplata = ksiegi_dekretacja.zadekretuj(
-        conn,
-        wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
-        kwoty=ksiegi_dekretacja.KwotyDokumentu(netto=Decimal("0.00"), vat=Decimal("0.00"), brutto=Decimal("1230.00")),
-        data_operacji=_ZAPLATA,
-        data_zaksiegowania=_ZAPLATA,
-        opis="Wpłata ręczna za FV/2027/1",
-        nip=_NIP_ODBIORCY,
+    # Jeden zapis rozlicza dany rozrachunek najwyżej raz (UNIQUE), więc każda wpłata ma własny dekret.
+    wplata_a, wplata_b = (
+        ksiegi_dekretacja.zadekretuj(
+            conn,
+            wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
+            kwoty=ksiegi_dekretacja.KwotyDokumentu(netto=Decimal("0.00"), vat=Decimal("0.00"), brutto=kwota),
+            data_operacji=_ZAPLATA,
+            data_zaksiegowania=_ZAPLATA,
+            opis=f"Wpłata {kwota} zł za FV/2027/1",
+            nip=_NIP_ODBIORCY,
+        )
+        for kwota in (Decimal("500.00"), Decimal("730.00"))
     )
     rozrachunek_id = conn.execute(
         """
@@ -4189,14 +4207,14 @@ def test_rozliczenie_pozniejszej_pozycji_nie_zamyka_faktury_na_dzien_kontrolny(
     ksiegi_rozrachunki.rozlicz(
         conn,
         rozrachunek_id=rozrachunek_id,
-        zapis_id=wplata.zapis_rozrachunkowy_id,
+        zapis_id=wplata_a.zapis_rozrachunkowy_id,
         kwota=Decimal("500.00"),
         wyciag_pozycja_id=pozycja_a,
     )
     ksiegi_rozrachunki.rozlicz(
         conn,
         rozrachunek_id=rozrachunek_id,
-        zapis_id=wplata.zapis_rozrachunkowy_id,
+        zapis_id=wplata_b.zapis_rozrachunkowy_id,
         kwota=Decimal("730.00"),
         wyciag_pozycja_id=pozycja_b,
     )

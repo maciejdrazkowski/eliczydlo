@@ -354,40 +354,6 @@ def zapisz(
         )
 
 
-def _sprawdz_granice_zmiany_metody(
-    *,
-    poprzedni_status: str,
-    nowy_status: str,
-    poprzednia: str,
-    nowa: str,
-    poprzednia_kasowa: bool | None,
-    nowa_kasowa: bool | None,
-    obowiazuje_od: date,
-) -> None:
-    """Zmiana metody JPK (miesięczna ↔ kwartalna) albo metody kasowej między dwoma profilami czynnymi
-    wchodzi tylko od pierwszego dnia kwartału. Art. 99 ust. 3 ustawy o VAT: przejście na
-    kwartalne składa się po zawiadomieniu do 25. dnia drugiego miesiąca kwartału, za
-    który złożona będzie pierwsza deklaracja kwartalna. Powrót na miesięczne od
-    pierwszego miesiąca kwartału wynika z art. 99 ust. 3c–3e i ust. 4. Start w środku
-    kwartału dałby miesiąc z dniami obu metod, więc zmianę odrzucamy przy zapisie.
-    Profil zwolniony albo niezarejestrowany nie ma metody, więc rejestracja w środku
-    kwartału przechodzi."""
-    if poprzedni_status != "czynny" or nowy_status != "czynny":
-        return
-    # Brak odpowiedzi (`None`) i „nie” to ta sama metoda zwykła: zmienia się dopiero „tak”.
-    zmiana_kasowej = bool(poprzednia_kasowa) != bool(nowa_kasowa)
-    if poprzednia == nowa and not zmiana_kasowej:
-        return
-    if obowiazuje_od.month not in (1, 4, 7, 10) or obowiazuje_od.day != 1:
-        co = f"metody JPK ({poprzednia} → {nowa})" if poprzednia != nowa else "metody kasowej"
-        raise NieprawidloweDaneError(
-            f"Zmiana {co} od {obowiazuje_od.isoformat()} "
-            "jest możliwa tylko od pierwszego dnia kwartału (1 stycznia, 1 kwietnia, "
-            "1 lipca albo 1 października), bo art. 99 ust. 3 ustawy o VAT zmienia metodę "
-            "od początku kwartału.", kod="podatki.profil"
-        )
-
-
 #: Gdzie poprawia się zapisany profil, w trzech klientach. Nowy profil nie może zacząć się w dniu początku otwartego.
 _JAK_POPRAWIC_PROFIL = (
     "poleceniem `podatki profil popraw` (w oknie „Popraw zaznaczony profil…”, na stronie „Popraw profil”)"
@@ -549,7 +515,7 @@ def _sprawdz_granice_sasiadow(
     `wykluczony_id` to profil, który jest korygowany, i nie jest sam sobie sąsiadem."""
     poprzedni = _profil_obejmujacy(conn, obowiazuje_od - timedelta(days=1), wykluczony_id)
     if poprzedni is not None:
-        _sprawdz_granice_zmiany_metody(
+        kartoteka_vat.sprawdz_granice_zmiany_metody(
             poprzedni_status=poprzedni.status_vat,
             nowy_status=status_vat,
             poprzednia=poprzedni.czestotliwosc_jpk,
@@ -572,7 +538,7 @@ def _sprawdz_granice_sasiadow(
     if wiersz is None:
         return
     nastepny = _z_wiersza(wiersz)
-    _sprawdz_granice_zmiany_metody(
+    kartoteka_vat.sprawdz_granice_zmiany_metody(
         poprzedni_status=status_vat,
         nowy_status=nastepny.status_vat,
         poprzednia=czestotliwosc_jpk,
@@ -838,7 +804,7 @@ def zaplanuj_zmiane_z_wynikiem(
             if powrot:
                 # Data w środku kwartału nie wchodzi z żadnej podstawy, więc odmowa o granicy kwartału idzie
                 # przed odmową o czterech kwartałach. Pozostałe zmiany sprawdza `_wstaw` z oboma sąsiadami.
-                _sprawdz_granice_zmiany_metody(
+                kartoteka_vat.sprawdz_granice_zmiany_metody(
                     poprzedni_status=otwarty["status_vat"],
                     nowy_status=status_vat,
                     poprzednia=otwarty["czestotliwosc_jpk"],
@@ -1538,10 +1504,19 @@ def etykieta_metody_kasowej(metoda: bool | None) -> str:
     return "tak" if metoda else "nie"
 
 
-def komunikat_metody_kasowej(metoda: bool | None) -> str | None:
-    """Zdanie odmowy dla `metoda_kasowa_w_dniach`; `None`, gdy metoda nie blokuje."""
+def komunikat_metody_kasowej(conn: sqlite3.Connection, metoda: bool | None) -> str | None:
+    """Zdanie odmowy dla `metoda_kasowa_w_dniach`; `None`, gdy metoda nie blokuje. Brak odpowiedzi z kartoteki
+    spółki wskazuje wpis `vat-spolki popraw` i ekran „VAT i JPK”, bo spółka nie ma profilu podatkowego."""
     if metoda is True:
         return TEKST_METODA_KASOWA_TAK
+    if metoda is None and kartoteka_vat.z_kartoteki_spolki(conn):
+        return (
+            "Nie wiadomo, czy podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT): "
+            "kartoteka statusu VAT spółki nie ma tej odpowiedzi. Wpisz ją poleceniem "
+            "`vat-spolki popraw --od <początek wpisu> --status-vat czynny --podstawa <podstawa> "
+            "--czestotliwosc-jpk miesieczna|kwartalna --metoda-kasowa tak|nie --powod <powód>` "
+            "albo na ekranie „VAT i JPK”."
+        )
     if metoda is None:
         return (
             "Nie wiadomo, czy podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT): "
@@ -1901,7 +1876,7 @@ def _deklaracja_kwartalna_bez_dnia_czynnego(
 
 def _zdarzenie_vat_w_zawieszeniu(
     conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
-) -> bool:
+) -> tuple[bool | None, str]:
     """Czy w okresie rozliczeniowym `okres` jest zdarzenie, które znosi zwolnienie
     z art. 99 ust. 7a ustawy o VAT (art. 99 ust. 7b): WNT z rejestru nabyć towarów UE
     (pkt 2), import usług z rejestru VAT albo dostawę towarów z art. 17 ust. 1 pkt 5, w której
@@ -1914,7 +1889,8 @@ def _zdarzenie_vat_w_zawieszeniu(
     w zawieszeniu wystawia się tylko jako korekta FK (`faktury.wystaw._sprawdz_sprzedaz_poza_zawieszeniem`),
     więc korekta FK w pełnym miesiącu zawieszenia też znosi zwolnienie. Zwykłe zakupy tu nie liczą się,
     bo ust. 7b nie wymienia odliczenia naliczonego. Korekty z `rejestr_vat_srodek_korekty` nie są ujęte,
-    bo ich okres wynika z daty oddania, a nie z kolumny okresu. Pkt 1 (zwrot) jest uchylony."""
+    bo ich okres wynika z daty oddania, a nie z kolumny okresu. Korekty art. 89a i 89b (zwrot ulgi, K_46 i K_47)
+    nie mają wiersza okresu, więc pyta się o nie dynamicznie (`korekty_vat.czy_korekty_zle_dlugi_w_okresie`). Pkt 1 (zwrot) jest uchylony."""
     pierwszy, ostatni = _miesiace_okresu_jpk(conn, okres, od_dzialalnosci)
     zapytania = (
         "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ?",
@@ -1933,17 +1909,29 @@ def _zdarzenie_vat_w_zawieszeniu(
         (pierwszy, ostatni) * len(zapytania),
     ).fetchone()
     if wiersz is not None:
-        return True
+        return True, ""
     # Zapłata przy metodzie kasowej nie ma wiersza w tych tabelach: podatek należny z zapłaty (albo z 180.
     # dnia) powstaje dopiero w `vat_kasowy.wiersze_okresu`, więc pytamy o niego miesiąc po miesiącu.
-    # Import w funkcji, bo `vat_kasowy` sam importuje ten moduł i na poziomie modułu powstałby cykl.
+    # Import w funkcji, bo `vat_kasowy` i `korekty_vat` sami importują ten moduł i na poziomie modułu powstałby cykl.
     from eliczydlo.podatki import vat_kasowy
+    from eliczydlo.uslugi import korekty_vat
 
     rok = int(pierwszy[:4])
+    nieustalone = ""
     for miesiac in range(int(pierwszy[5:7]), int(ostatni[5:7]) + 1):
-        if vat_kasowy.wiersze_okresu(conn, f"{rok:04d}-{miesiac:02d}"):
-            return True
-    return False
+        okres_miesiaca = f"{rok:04d}-{miesiac:02d}"
+        if vat_kasowy.wiersze_okresu(conn, okres_miesiaca):
+            return True, ""
+        try:
+            if korekty_vat.czy_korekty_zle_dlugi_w_okresie(conn, okres_miesiaca):
+                return True, ""
+        except NieprawidloweDaneError as blad:
+            # Odmowa z danych korekt (np. nieczytelny XML faktury) nie może zgubić JPK ani przewrócić listy: okres zostaje
+            # nierozstrzygnięty (`None`), a generator JPK odmawia z tym powodem.
+            nieustalone = nieustalone or str(blad)
+    if nieustalone:
+        return None, nieustalone
+    return False, ""
 
 
 def jpk_dotyczy_okresu(
@@ -1960,10 +1948,24 @@ def jpk_dotyczy_okresu(
     Okres objęty zawieszeniem w całości nie ma JPK (art. 99 ust. 7a ustawy o VAT),
     chyba że w okresie jest import usług (art. 99 ust. 7b pkt 3), wtedy JPK składany jest.
     Wołający NIE zamienia `None` na `False` (reguła twarda 5)."""
-    if _zawieszony_caly_okres_jpk(conn, okres, od_dzialalnosci) and not (
-        _zdarzenie_vat_w_zawieszeniu(conn, okres, od_dzialalnosci)
-    ):
-        return False
+    return jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, od_dzialalnosci)[0]
+
+
+def jpk_dotyczy_okresu_z_powodem(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    od_dzialalnosci: date,
+) -> tuple[bool | None, str]:
+    """Ten sam predykat co `jpk_dotyczy_okresu`, z powodem. Powód jest niepusty tylko przy `None` z zawieszenia, gdy
+    odmowy z danych korekt art. 89a i 89b nie da się rozstrzygnąć. Generator JPK odmawia z tym powodem; listy pokazują
+    okres jako nierozstrzygnięty i nie przepadają w całości."""
+    if _zawieszony_caly_okres_jpk(conn, okres, od_dzialalnosci):
+        zdarzenie, powod = _zdarzenie_vat_w_zawieszeniu(conn, okres, od_dzialalnosci)
+        if zdarzenie is None:
+            return None, powod
+        if zdarzenie is False:
+            return False, ""
     pierwszy, ostatni = dni_okresu(okres, od_dzialalnosci)
     wynik = czynny_w_okresie(
         cfg,
@@ -1973,8 +1975,8 @@ def jpk_dotyczy_okresu(
         od_dzialalnosci=od_dzialalnosci,
     )
     if wynik is False and _deklaracja_kwartalna_bez_dnia_czynnego(cfg, conn, okres, od_dzialalnosci):
-        return True
-    return wynik
+        return True, ""
+    return wynik, ""
 
 
 def jpk_kwartalny(
