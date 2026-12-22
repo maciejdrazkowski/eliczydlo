@@ -71,6 +71,7 @@ from eliczydlo.uslugi.vat_rr import (
     WynikCofnieciaZaplatyRR,
     WynikKorektyRR,
     WynikRR,
+    WynikRozliczeniaKorektyRR,
     WynikZaplatyRR,
 )
 
@@ -103,6 +104,7 @@ _POL_RR_WYSTAW = "faktury_zakupu_rr_wystaw"
 _POL_RR_ZAPLAC = "faktury_zakupu_rr_zaplac"
 _POL_RR_KOREKTA = "faktury_zakupu_rr_korekta"
 _POL_RR_COFNIJ_ZAPLATE = "faktury_zakupu_rr_cofnij_zaplate"
+_POL_RR_ROZLICZ_KOREKTE = "faktury_zakupu_rr_rozlicz_korekte"
 _POL_RR_LISTA = "faktury_zakupu_rr_lista"
 _POL_RR_ROLNICY = "faktury_zakupu_rr_rolnicy"
 _POL_RR_PDF = "faktury_zakupu_rr_pdf"
@@ -147,6 +149,9 @@ _POLECENIA_ZAJMUJACE = (
     _POL_RR_ZMIEN_ROLNIKA,
     _POL_RR_WYSTAW,
     _POL_RR_ZAPLAC,
+    _POL_RR_KOREKTA,
+    _POL_RR_COFNIJ_ZAPLATE,
+    _POL_RR_ROZLICZ_KOREKTE,
     _POL_RR_PDF,
 )
 
@@ -289,6 +294,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_rr_zaplac = QPushButton("Zapłać fakturę VAT RR")
         self._przycisk_rr_korekta = QPushButton("Korekta faktury VAT RR")
         self._przycisk_rr_cofnij_zaplate = QPushButton("Cofnij zapłatę VAT RR")
+        self._przycisk_rr_rozlicz_korekte = QPushButton("Rozlicz korektę VAT RR")
         # Import usług księguje się do KPiR (`uslugi.zakupy_zagraniczne`);
         # tor ksiąg handlowych nie ma jeszcze dekretu importu usług.
         self._przycisk_zagraniczny.setVisible(not self._ksiegi_handlowe)
@@ -337,6 +343,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_rr_zaplac)
         pasek.addWidget(self._przycisk_rr_korekta)
         pasek.addWidget(self._przycisk_rr_cofnij_zaplate)
+        pasek.addWidget(self._przycisk_rr_rozlicz_korekte)
         pasek.addWidget(self._przycisk_pomin)
         pasek.addWidget(self._przycisk_reprezentacja)
         pasek.addWidget(self._przycisk_cofnij_reprezentacje)
@@ -427,6 +434,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_rr_zaplac.clicked.connect(self._zaplac_rr)
         self._przycisk_rr_korekta.clicked.connect(self._korekta_rr)
         self._przycisk_rr_cofnij_zaplate.clicked.connect(self._cofnij_zaplate_rr)
+        self._przycisk_rr_rozlicz_korekte.clicked.connect(self._rozlicz_korekte_rr)
         self._przycisk_pomin.clicked.connect(self._przelacz_pominiecie)
         self._przycisk_reprezentacja.clicked.connect(lambda: self._zmien_reprezentacje(True))
         self._przycisk_cofnij_reprezentacje.clicked.connect(lambda: self._zmien_reprezentacje(False))
@@ -909,6 +917,13 @@ class EkranFakturyZakupu(QWidget):
             assert isinstance(wynik, WynikCofnieciaZaplatyRR)
             QMessageBox.information(self, "Zapłata cofnięta", f"Cofnięto zapłatę faktury VAT RR {wynik.numer}.")
             self.odswiez()
+        elif id_polecenia == _POL_RR_ROZLICZ_KOREKTE:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikRozliczeniaKorektyRR)
+            QMessageBox.information(
+                self, "Korekta rozliczona", f"Rozliczono korektę VAT RR {wynik.numer}: {wynik.powod}."
+            )
+            self.odswiez()
         elif id_polecenia == _POL_RR_PDF:
             self._ustaw_zajety(False)
             self._otworz_plik_rr(str(wynik))
@@ -1134,6 +1149,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_rr_korekta.setEnabled(wolny and rr_pierwotna is not None)
         self._przycisk_rr_cofnij_zaplate.setEnabled(
             wolny and rr_pierwotna is not None and rr_pierwotna.data_zaplaty is not None
+        )
+        self._przycisk_rr_rozlicz_korekte.setEnabled(
+            wolny and faktura_rr is not None and faktura_rr.do_rozliczenia
         )
         propozycja_wybrana = self._zaznaczona_propozycja() is not None
         self._przycisk_propozycja_zapisz.setEnabled(wolny and propozycja_wybrana)
@@ -1392,6 +1410,27 @@ class EkranFakturyZakupu(QWidget):
             _POL_RR_COFNIJ_ZAPLATE,
             polecenia.cofnij_zaplate_rr,
             opis="Cofnięcie zapłaty faktury VAT RR",
+            **dialog.parametry(),
+        )
+
+    def _rozlicz_korekte_rr(self) -> None:
+        """Zwrot albo dopłata różnicy zryczałtowanego zwrotu z zaznaczonej korekty po zapłacie: dialog zbiera dzień,
+        rachunek i tytuł albo dokument, a `polecenia.rozlicz_korekte_rr` zapisuje wiersz rejestru (ta sama usługa co CLI
+        `rr rozlicz-korekte`)."""
+        from eliczydlo.gui.dialogi_vat_rr import RozliczenieKorektyRRDialog
+
+        faktura = self._zaznaczony_rr()
+        if faktura is None or not faktura.do_rozliczenia:
+            return
+        dialog = RozliczenieKorektyRRDialog(faktura, parent=self)
+        if dialog.exec() != RozliczenieKorektyRRDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_ROZLICZ_KOREKTE,
+            polecenia.rozlicz_korekte_rr,
+            opis="Rozliczenie korekty VAT RR",
             **dialog.parametry(),
         )
 

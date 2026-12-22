@@ -1264,9 +1264,12 @@ def _rr_faktury(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
             "tytul_przelewu_podpowiedz": faktura.tytul_przelewu_podpowiedz,
             "rodzaj": faktura.rodzaj,
             "numer_korygowanej": faktura.numer_korygowanej,
+            "do_rozliczenia": faktura.do_rozliczenia,
+            "data_przeplywu": faktura.data_przeplywu,
             "token_zaplac": operacje.nowy_token(),
             "token_korekta": operacje.nowy_token(),
             "token_cofnij": operacje.nowy_token(),
+            "token_rozlicz": operacje.nowy_token(),
         }
         for faktura in faktury
     ]
@@ -1495,13 +1498,11 @@ def rr_korekta(
     cena: str = Form(""),
     oczywista_omylka: str = Form(""),
     przyczyna: str = Form(""),
-    data_przeplywu: str = Form(""),
 ) -> Response:
     """Faktura VAT RR KOREKTA do faktury pierwotnej. Wybór oczywistej omyłki jest wymagany, bo od niego zależy miesiąc
     w KPiR. Ta sama usługa co CLI `rr korekta`."""
     try:
         dzien = _data_formularza(data_korekty, "Dzień wystawienia korekty")
-        przeplyw = _data_formularza(data_przeplywu, "Dzień przepływu") if data_przeplywu.strip() else None
     except HTTPException as blad:
         return _odmowa_formularza(request, "Korekta faktury VAT RR", str(blad.detail))
     try:
@@ -1523,7 +1524,6 @@ def rr_korekta(
                 cena=cena,
                 oczywista_omylka=omylka,
                 przyczyna=przyczyna or None,
-                data_przeplywu=przeplyw,
             )
             return {
                 "wynik": (
@@ -1566,6 +1566,52 @@ def rr_cofnij_zaplate(request: Request, token_operacji: str = Form(""), faktura_
             kon.ust, "rr_cofnij_zaplate", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Cofnięcie zapłaty faktury VAT RR", wynik, stan)
+
+
+@router.post("/faktury-zakup/rr/rozlicz-korekte")
+def rr_rozlicz_korekte(
+    request: Request,
+    token_operacji: str = Form(""),
+    korekta_rr_id: str = Form(""),
+    data_przeplywu: str = Form(""),
+    rachunek: str = Form(""),
+    tytul_przelewu: str = Form(""),
+    dokument_zaplaty: str = Form(""),
+) -> Response:
+    """Zwrot albo dopłata różnicy zryczałtowanego zwrotu z korekty po zapłacie. Ta sama usługa co CLI `rr rozlicz-korekte`."""
+    try:
+        dzien = _data_formularza(data_przeplywu, "Dzień zwrotu albo dopłaty")
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Rozliczenie korekty VAT RR", str(blad.detail))
+    try:
+        numer_korekty = int(korekta_rr_id)
+    except ValueError:
+        return _odmowa_formularza(request, "Rozliczenie korekty VAT RR", "Podaj numer korekty VAT RR.")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Rozliczenie korekty VAT RR")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.rozlicz_korekte_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: rozliczenie korekty VAT RR id {numer_korekty}"),
+                korekta_id=numer_korekty,
+                data_przeplywu=dzien,
+                rachunek=rachunek or None,
+                tytul_przelewu=tytul_przelewu or None,
+                dokument_zaplaty=dokument_zaplaty or None,
+            )
+            skutek = (
+                f"odliczenie w okresie {wynik.okres_vat}."
+                if wynik.ma_prawo_odliczenia
+                else "bez odliczenia, koszt w KPiR."
+            )
+            return {"wynik": f"Rozliczono korektę VAT RR {wynik.numer} ({wynik.rodzaj}): {skutek}"}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "rr_rozlicz_korekte", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Rozliczenie korekty VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/{faktura_id}/zadekretuj")

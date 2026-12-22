@@ -340,7 +340,7 @@
       <tr>
         <td>{{ f.numer }}{% if f.rodzaj == "korekta" %} (KOREKTA do {{ f.numer_korygowanej }}){% endif %}</td><td>{{ f.data_wystawienia }}</td><td>{{ f.rolnik_nazwa }}</td>
         <td>{{ f.wartosc_netto }}</td><td>{{ f.kwota_zwrotu }}</td><td>{{ f.wartosc_brutto }}</td>
-        <td>{% if f.rodzaj == "korekta" %}korekta faktury {{ f.numer_korygowanej }}{% else %}{{ f.data_zaplaty or "nieopłacona" }}{% endif %}</td>
+        <td>{% if f.rodzaj == "korekta" %}korekta faktury {{ f.numer_korygowanej }}{% if f.do_rozliczenia %}, zwrot albo dopłata do rozliczenia{% elif f.data_przeplywu %}, rozliczona {{ f.data_przeplywu }}{% endif %}{% else %}{{ f.data_zaplaty or "nieopłacona" }}{% endif %}</td>
         <td>{% if f.ma_prawo_odliczenia is none %}—{% elif f.ma_prawo_odliczenia %}tak{% else %}nie: {{ f.powod_odliczenia }}{% endif %}</td>
         <td>
           <form method="post" action="/faktury-zakup/rr/pdf">
@@ -403,9 +403,31 @@
               </select>
               <label for="kor-{{ f.id }}-przyczyna">Przyczyna korekty (drukowana)</label>
               <input type="text" id="kor-{{ f.id }}-przyczyna" name="przyczyna">
-              <label for="kor-{{ f.id }}-przeplyw">Dzień zwrotu albo dopłaty (tylko przy fakturze zapłaconej z odliczeniem)</label>
-              <input type="date" id="kor-{{ f.id }}-przeplyw" name="data_przeplywu">
               <button type="submit">Wystaw korektę</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endif %}
+      {% if f.rodzaj == "korekta" and f.do_rozliczenia %}
+      <tr>
+        <td colspan="9">
+          <details class="sekcja">
+            <summary>Rozlicz korektę {{ f.numer }}</summary>
+            <form method="post" action="/faktury-zakup/rr/rozlicz-korekte" hx-post="/faktury-zakup/rr/rozlicz-korekte" hx-target="#wynik-rr-rozlicz">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_rozlicz }}">
+              <input type="hidden" name="korekta_rr_id" value="{{ f.id }}">
+              <label for="roz-{{ f.id }}-dzien">Dzień zwrotu przez rolnika albo dopłaty</label>
+              <input type="date" id="roz-{{ f.id }}-dzien" name="data_przeplywu" required>
+              <label for="roz-{{ f.id }}-rachunek">Rachunek rolnika, na który poszła dopłata (bez niego dopłata nie daje odliczenia)</label>
+              <input type="text" id="roz-{{ f.id }}-rachunek" name="rachunek">
+              <label for="roz-{{ f.id }}-tytul">Tytuł przelewu (numer i data korekty)</label>
+              <input type="text" id="roz-{{ f.id }}-tytul" name="tytul_przelewu">
+              <label for="roz-{{ f.id }}-dokument">Identyfikator dokumentu zwrotu albo dopłaty (z numerem i datą korekty)</label>
+              <input type="text" id="roz-{{ f.id }}-dokument" name="dokument_zaplaty">
+              <p class="przytlumiony">Do przepisania z wyciagu: {{ f.tytul_przelewu_podpowiedz }}. Zwrot przez rolnika zmniejsza odliczenie, a dopłata daje odliczenie tylko na jego rachunek (art. 116 ust. 6a–6c).</p>
+              <button type="submit">Rozlicz korektę</button>
             </form>
           </details>
         </td>
@@ -432,6 +454,7 @@
   </table>
   <div id="wynik-rr-zaplac" aria-live="polite"></div>
   <div id="wynik-rr-korekta" aria-live="polite"></div>
+  <div id="wynik-rr-rozlicz" aria-live="polite"></div>
   <div id="wynik-rr-cofnij-zaplate" aria-live="polite"></div>
   {% else %}
   <p class="pusty-stan">Brak faktur VAT RR w tym roku.</p>

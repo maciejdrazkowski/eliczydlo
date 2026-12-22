@@ -12854,7 +12854,6 @@ def skoryguj_fakture_rr(
     cena: str,
     oczywista_omylka: bool | None,
     przyczyna: str | None = None,
-    data_przeplywu: date | None = None,
 ) -> uslugi_vat_rr.WynikKorektyRR:
     """Faktura VAT RR KOREKTA do faktury pierwotnej: ta sama usługa co `rr korekta`, okno i strona."""
     return uslugi_vat_rr.skoryguj_fakture(
@@ -12867,7 +12866,31 @@ def skoryguj_fakture_rr(
         cena=cena,
         oczywista_omylka=oczywista_omylka,
         przyczyna=przyczyna,
+    )
+
+
+def rozlicz_korekte_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    korekta_id: int,
+    data_przeplywu: date,
+    rachunek: str | None,
+    tytul_przelewu: str | None,
+    dokument_zaplaty: str | None,
+) -> uslugi_vat_rr.WynikRozliczeniaKorektyRR:
+    """Zwrot albo dopłata różnicy zwrotu z korekty faktury zapłaconej z odliczeniem: ta sama usługa co
+    `rr rozlicz-korekte`, okno i strona."""
+    return uslugi_vat_rr.rozlicz_korekte(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        korekta_id=korekta_id,
         data_przeplywu=data_przeplywu,
+        rachunek=rachunek,
+        tytul_przelewu=tytul_przelewu,
+        dokument_zaplaty=dokument_zaplaty,
     )
 
 

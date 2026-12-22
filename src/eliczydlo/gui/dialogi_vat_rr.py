@@ -221,8 +221,8 @@ class ZaplataRRDialog(QDialog):
 
 class KorektaRRDialog(QDialog):
     """Faktura VAT RR KOREKTA do zaznaczonej faktury pierwotnej: dzień wystawienia korekty, nowa ilość i cena,
-    wybór oczywistej omyłki (wymagany, bo od niego zależy miesiąc w KPiR) i dzień przepływu, gdy faktura jest
-    zapłacona z odliczeniem. Nowe wartości i różnicę liczy usługa, nie dialog."""
+    wybór oczywistej omyłki (wymagany, bo od niego zależy miesiąc w KPiR). Zwrot albo dopłatę różnicy po zapłacie
+    rozlicza osobny dialog. Nowe wartości i różnicę liczy usługa, nie dialog."""
 
     def __init__(self, faktura: WierszRR, parent=None) -> None:
         super().__init__(parent)
@@ -239,8 +239,6 @@ class KorektaRRDialog(QDialog):
         self._omylka.addItem("nie: różnica w miesiącu otrzymania korekty", "nie")
         self._omylka.setCurrentIndex(-1)
         self._przyczyna = QLineEdit()
-        self._data_przeplywu = PoleDatyBezWartosciPoczatkowej()
-        self._data_przeplywu.setToolTip("Wypełnij tylko przy fakturze zapłaconej z odliczeniem: dzień zwrotu albo dopłaty różnicy.")
         formularz = QFormLayout()
         formularz.addRow("Faktura pierwotna:", self._numer)
         formularz.addRow("Dzień wystawienia korekty:", self._data_korekty)
@@ -248,7 +246,6 @@ class KorektaRRDialog(QDialog):
         formularz.addRow("Nowa cena jednostkowa netto:", self._cena)
         formularz.addRow("Oczywista omyłka:", self._omylka)
         formularz.addRow("Przyczyna korekty (drukowana):", self._przyczyna)
-        formularz.addRow("Dzień przepływu (przy odliczeniu):", self._data_przeplywu)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
@@ -280,7 +277,58 @@ class KorektaRRDialog(QDialog):
             "cena": self._cena.text(),
             "oczywista_omylka": None if self._omylka.currentIndex() < 0 else self._omylka.currentData() == "tak",
             "przyczyna": self._przyczyna.text() or None,
-            "data_przeplywu": self._data_przeplywu.wartosc() if self._data_przeplywu.wybrano() else None,
+        }
+
+
+class RozliczenieKorektyRRDialog(QDialog):
+    """Zwrot albo dopłata różnicy zryczałtowanego zwrotu z korekty faktury zapłaconej z odliczeniem. Dzień przepływu,
+    rachunek i tytuł albo dokument to dane, których program nie zgaduje. Liczy i decyduje usługa `rozlicz_korekte`."""
+
+    def __init__(self, korekta: WierszRR, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Rozliczenie korekty VAT RR")
+        self._korekta_id = korekta.id
+        self._numer_korekty = korekta.numer
+        self._data_przeplywu = PoleDatyBezWartosciPoczatkowej()
+        self._data_przeplywu.setToolTip("Dzień, w którym rolnik zwrócił zwrot albo nabywca dopłacił różnicę.")
+        self._rachunek = QLineEdit()
+        self._rachunek.setPlaceholderText("NRB rolnika, na który poszła dopłata (bez tego dopłata nie daje odliczenia)")
+        self._tytul = QLineEdit()
+        self._tytul.setPlaceholderText("tytuł przelewu z numerem i datą korekty")
+        self._dokument = QLineEdit()
+        self._dokument.setPlaceholderText("albo identyfikator dokumentu zwrotu lub dopłaty")
+        formularz = QFormLayout()
+        formularz.addRow("Korekta:", QLabel(f"{korekta.numer} z dnia {korekta.data_wystawienia}"))
+        formularz.addRow("Dzień zwrotu albo dopłaty:", self._data_przeplywu)
+        formularz.addRow("Rachunek rolnika (przy dopłacie):", self._rachunek)
+        formularz.addRow("Tytuł przelewu:", self._tytul)
+        formularz.addRow("Dokument zwrotu albo dopłaty:", self._dokument)
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        # Usługa odmawia bez dnia i bez dokumentu (tytuł albo identyfikator), więc OK czeka na te dwa.
+        self._ok.setEnabled(False)
+        self._data_przeplywu.dateChanged.connect(self._odswiez)
+        self._tytul.textChanged.connect(self._odswiez)
+        self._dokument.textChanged.connect(self._odswiez)
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def _odswiez(self, *_: object) -> None:
+        self._ok.setEnabled(
+            self._data_przeplywu.wybrano() and (bool(self._tytul.text().strip()) or bool(self._dokument.text().strip()))
+        )
+
+    def parametry(self) -> dict[str, object]:
+        """Argumenty `klienci.polecenia.rozlicz_korekte_rr` bez kontekstu."""
+        return {
+            "korekta_id": self._korekta_id,
+            "data_przeplywu": self._data_przeplywu.wartosc(),
+            "rachunek": self._rachunek.text() or None,
+            "tytul_przelewu": self._tytul.text() or None,
+            "dokument_zaplaty": self._dokument.text() or None,
         }
 
 
