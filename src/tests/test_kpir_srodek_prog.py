@@ -91,8 +91,8 @@ def _faktura(
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
-            netto, vat, brutto, waluta, sciezka_xml, zrodlo
-        ) VALUES (?, ?, ?, ?, '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'zakup.xml', ?)
+            netto, vat, brutto, waluta, sciezka_xml, zrodlo, status_walidacji_xsd
+        ) VALUES (?, ?, ?, ?, '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'zakup.xml', ?, 'ok')
         """,
         (
             nr,

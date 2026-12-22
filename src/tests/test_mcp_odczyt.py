@@ -130,9 +130,9 @@ def _dane_fikcyjne(conn: sqlite3.Connection, katalog: Path) -> None:
         "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, "
         "sprzedawca_nazwa, nabywca_nip, data_wystawienia, data_przyjecia_ksef, "
         "data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta, "
-        "sciezka_xml) VALUES ('KSEF-FIKCYJNY-1', 'ZK/1', ?, 'Fikcyjny Dostawca', ?, "
+        "sciezka_xml, status_walidacji_xsd) VALUES ('KSEF-FIKCYJNY-1', 'ZK/1', ?, 'Fikcyjny Dostawca', ?, "
         "'2026-03-05', '2026-03-05', '2026-03-05', '2026-03-05', '100.00', '23.00', "
-        "'123.00', 'PLN', ?)",
+        "'123.00', 'PLN', ?, 'ok')",
         (NIP_TESTOWY_SPOLKA, NIP_TESTOWY, str(katalog / "xml" / "ZK-1.xml")),
     )
     oznacz_profil_vat(conn, kod_urzedu_skarbowego="0202", nazwa_urzedu="Urząd Skarbowy w Bolesławcu")
