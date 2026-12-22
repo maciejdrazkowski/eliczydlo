@@ -189,7 +189,9 @@ def wakacje_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     właściciela (z budżetem i za siebie), więc idzie przez `dra_rca_kedu_platnika`, a nie przez deklarację właściciela."""
     if cfg.forma_prawna != "jdg":
         return False
-    return podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres).budzet_suma != 0
+    # Po zakończeniu działalności kartoteka może nie mieć okresu ubezpieczenia, a DRA za osoby dalej się składa.
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres, data_zakonczenia=cfg.data_zakonczenia)
+    return tryb.budzet_suma != 0
 
 
 def dra_kedu(
