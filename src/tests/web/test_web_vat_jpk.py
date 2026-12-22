@@ -1677,7 +1677,6 @@ def test_nadwyzka_otwarcia_ze_strony_zapisuje_wiersz_i_dziennik_a_zla_kwota_odma
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_nadwyzka_otwarcia_ustawiona'") == przed + 1
 
 
-@pokrywa_mutacje("ustaw_nadwyzke_otwarcia_jpk")
 def test_zakladki_miesiecy_po_post_prowadza_na_ekran_a_nie_na_post(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Po POST strona wraca pod adresem `/vat-jpk/nadwyzka-otwarcia`. Odsyłacz względny `?okres=` szedłby pod ten
     adres i dawał 405, więc zakładki miesięcy idą do `/vat-jpk?okres=`, jak na ekranie banku."""

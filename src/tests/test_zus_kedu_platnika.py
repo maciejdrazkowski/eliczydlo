@@ -2327,7 +2327,8 @@ def test_zasilek_ze_zlozonej_dra_nie_przechodzi_do_dra_pozniejszej_listy(tmp_pat
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
     ksiegi_osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     _zloz_dra(cfg, conn, kontekst, "2026-11", "2026-12-15", listopad.sha256)
-    assert conn.execute("SELECT kwota, dekret_id IS NOT NULL FROM wynagrodzenie_platnika_dra").fetchall() == [("3.45", 1)]
+    wiersze = conn.execute("SELECT kwota, dekret_id IS NOT NULL FROM wynagrodzenie_platnika_dra").fetchall()
+    assert [tuple(wiersz) for wiersz in wiersze] == [("3.45", 1)]
     tresc = listopad.sciezka.read_bytes()
 
     lista_b, pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)

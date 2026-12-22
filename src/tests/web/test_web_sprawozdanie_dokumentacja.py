@@ -60,7 +60,6 @@ def test_dokumentacja_polityki_dziala_gdy_sprawozdanie_odmawia(
     assert liczba_dziennika(ustawienia, "dokumentacja_polityki") == 1
 
 
-@pokrywa_mutacje("wydruk_dokumentacji_polityki")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_dokumentacja_nazywa_brakujace_punkty_art_10_i_mowi_ze_niekompletna(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
