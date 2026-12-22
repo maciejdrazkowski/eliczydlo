@@ -151,6 +151,9 @@ sprzedawca testowy (NIP 1122003017, self-signed certyfikat testowy) przez pełny
 Plan (`plan_faktury`) to przygotowana faktura, która czeka na zatwierdzenie. Przygotowuje go
 `faktury podobna` (wzorem istniejącej faktury) albo szablon cykliczny; zatwierdza
 `faktury wystaw-z-planu`, a okno i strona wołają ten sam adapter `klienci.polecenia.wystaw_fakture_z_planu`.
+Plan „podobnej” z usługą z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 nie niesie okresu rozliczeniowego: zatwierdzenie
+przyjmuje go jako `--okres-od` i `--okres-do` (koniec równy dacie sprzedaży, także po `--data-sprzedazy`), a bez okresu
+odmawia przed numerem i mówi, gdzie go podać.
 Z faktury w walucie obcej albo z pozycją OSS `faktury podobna` odmawia przy zapisie: kurs i stawka państwa
 konsumenta zależą od dnia nowej faktury, więc taką fakturę wystawia się zwykłym formularzem. `faktury podobna`
 pyta o JST i GV (`--jst tak|nie --gv tak|nie`, przy „tak” `--jst-nip`, `--jst-nazwa`, `--gv-nip`, `--gv-nazwa`) tak

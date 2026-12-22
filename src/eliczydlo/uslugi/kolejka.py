@@ -162,6 +162,9 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "tryb": "str?",
         "data_wystawienia_nadpisana": "data?",
         "data_sprzedazy_nadpisana": "data?",
+        # Okres rozliczeniowy usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4: plan „podobnej” go nie niesie.
+        "okres_od": "data?",
+        "okres_do": "data?",
     },
     "faktura_wznow_planu": {"plan_id": "int"},
     "faktura_zaliczkowa": {

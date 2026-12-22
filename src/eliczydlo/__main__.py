@@ -16171,6 +16171,8 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
     try:
         data_nadpisana = _data_z_argumentu("--data-wystawienia", args.data_wystawienia)
         data_sprzedazy_nadpisana = _data_z_argumentu("--data-sprzedazy", args.data_sprzedazy)
+        okres_od = _data_z_argumentu("--okres-od", args.okres_od)
+        okres_do = _data_z_argumentu("--okres-do", args.okres_do)
     except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -16196,6 +16198,8 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             offline_przypadek=args.awaria,
             data_wystawienia_nadpisana=data_nadpisana,
             data_sprzedazy_nadpisana=data_sprzedazy_nadpisana,
+            okres_od=okres_od,
+            okres_do=okres_do,
         )
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
@@ -23089,6 +23093,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="YYYY-MM-DD",
         help="data sprzedaży inna niż w planu (np. termin przy spóźnionym wystawieniu)",
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--okres-od", default=None, metavar="YYYY-MM-DD",
+        help=(
+            "początek okresu rozliczeniowego usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4; plan „podobnej” go nie niesie, "
+            "więc przy takiej usłudze podaj go tutaj"
+        ),
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--okres-do", default=None, metavar="YYYY-MM-DD",
+        help="koniec okresu rozliczeniowego; musi być równy dacie sprzedaży (`--data-sprzedazy`, a bez niej z planu)",
     )
     wystaw_z_planu_parser.add_argument(
         "--potwierdzam-przesuniecie-progu-oss",
