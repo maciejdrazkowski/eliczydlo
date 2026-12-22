@@ -892,15 +892,19 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_ANULUJ_WEWNETRZNY:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowano", str(wynik))
-        elif id_polecenia in (
-            _POL_ANULUJ_PRZEMIESZCZENIE,
-            _POL_DOWOD_PRZEMIESZCZENIA,
-            _POL_STAWKA_PRZEMIESZCZENIA,
-            _POL_ANULUJ_CALL_OFF,
-            _POL_ANULUJ_ZDARZENIE_CALL_OFF,
-        ):
+        elif id_polecenia in (_POL_ANULUJ_PRZEMIESZCZENIE, _POL_ANULUJ_CALL_OFF, _POL_ANULUJ_ZDARZENIE_CALL_OFF):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowanie", str(wynik))
+        elif id_polecenia == _POL_DOWOD_PRZEMIESZCZENIA:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self, "Dowód wywozu", f"Zapisano dowód wywozu do WDT z przemieszczenia {wynik}."
+            )
+        elif id_polecenia == _POL_STAWKA_PRZEMIESZCZENIA:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self, "Stawka krajowa", f"Zapisano stawkę krajową WDT z przemieszczenia {wynik}."
+            )
         elif id_polecenia == _POL_WYCOFAJ_DOSTAWE_ART17:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Wycofanie dostawy z art. 17", str(wynik))

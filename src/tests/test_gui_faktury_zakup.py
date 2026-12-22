@@ -763,3 +763,31 @@ def test_wycofanie_dostawy_zwalnia_ekran_i_odswieza_liste(qtbot, watek_gotowy, p
     assert ekran._zaslona.isHidden()
     assert komunikaty == [("Wycofanie dostawy z art. 17", tresc)]
     assert odswiezenia == [True]
+
+
+@pytest.mark.parametrize(
+    "id_polecenia, tytul",
+    [(ekran_modul._POL_DOWOD_PRZEMIESZCZENIA, "Dowód wywozu"), (ekran_modul._POL_STAWKA_PRZEMIESZCZENIA, "Stawka krajowa")],
+)
+def test_zapis_dowodu_i_stawki_przemieszczenia_nie_mowi_o_anulowaniu(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, id_polecenia, tytul
+):
+    """Zapis dowodu wywozu i stawki krajowej WDT z przemieszczenia pokazuje komunikat zapisu. Przed poprawką oba
+    szły pod tytułem „Anulowanie”."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    komunikaty: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda _rodzic, tytul_okna, tresc: komunikaty.append((tytul_okna, tresc))
+    )
+    ekran._ustaw_zajety(True)
+
+    with pomost_zadan.czekaj_na(qtbot, id_polecenia):
+        ekran._kontekst.wyslij(watek, id_polecenia, lambda: "WEW/2027/0001", opis="zapis testowy")
+
+    qtbot.waitUntil(lambda: ekran._zajety is False, timeout=5000)
+    assert [tytul_okna for tytul_okna, _ in komunikaty] == [tytul]
+    assert "anuluj" not in komunikaty[0][1].lower()
+    assert "WEW/2027/0001" in komunikaty[0][1]
