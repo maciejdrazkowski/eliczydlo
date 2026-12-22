@@ -730,10 +730,11 @@ def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -
 def _stornuj_dekret_wplaty(cfg: Konfiguracja, conn: sqlite3.Connection, wplata: wplaty.Wplata) -> None:
     """Storno czerwone dekretu zapłaty wpłaty; wołający robi to w tej samej transakcji co usunięcie
     wiersza. Storno dziedziczy datę operacji po dekrecie, więc zamknięty miesiąc dekretu zamyka
-    też storno: wtedy odmowa, a nie wyjątek z bazy."""
+    też storno: wtedy odmowa, a nie wyjątek z bazy. Dekret już stornowany (ręcznie, `ksiegi dekret
+    storno`) nie dostaje drugiego storna: księgi są już po korekcie, więc zostaje tylko wiersz wpłaty."""
     dekret_id = wplata.dekret_id
     wiersz = conn.execute(
-        "SELECT data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)
+        "SELECT data_zaksiegowania, status FROM dekret WHERE id = ?", (dekret_id,)
     ).fetchone() if dekret_id is not None else None
     if dekret_id is None or wiersz is None:
         raise NieprawidloweDaneError(
@@ -741,6 +742,8 @@ def _stornuj_dekret_wplaty(cfg: Konfiguracja, conn: sqlite3.Connection, wplata: 
             "wpłaty bez ustalenia, co z nim zrobić.",
             kod="podatki.wplata_dekret_brak",
         )
+    if wiersz[1] == "stornowany":
+        return
     data = date.fromisoformat(str(wiersz[0]))
     if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, data.strftime("%Y-%m")):
         raise NieprawidloweDaneError(

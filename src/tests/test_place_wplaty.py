@@ -974,6 +974,32 @@ def test_spolka_cofniecie_zaksiegowanej_wplaty_stornuje_dekret_i_zdejmuje_powiaz
     assert _saldo_konta_225(conn) == Decimal("0")
 
 
+def test_spolka_cofniecie_wplaty_stornowanej_recznie_nie_robi_drugiego_storna(spolka):
+    """G-F11-1/5, spółka: dekret zapłaty stornowany wcześniej ręcznie (`ksiegi dekret storno`). Cofnięcie
+    wpłaty nie robi drugiego storna (zdjęłoby z konta 225 kwotę, której tam nie ma), usuwa tylko wiersz.
+    Ręcznie: składki 3815,67 Wn 225, storno ręczne 3815,67 Ma 225, saldo 225 = 0 i to zostaje."""
+    cfg, conn = spolka
+    wynik = _zaplac(cfg, conn, data_tekst="2026-12-15", kwota_tekst=_SKLADKI_IX_02)
+    dekret_id = conn.execute(
+        "SELECT dekret_id FROM wplata WHERE id = ?", (wynik.wplata_id,)
+    ).fetchone()[0]
+    ksiegi_dziennik.stornuj_czerwonym(
+        conn,
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2026, 12, 15),
+        opis="storno ręczne",
+    )
+    assert _saldo_konta_225(conn) == Decimal("0")
+
+    uslugi_podatki.usun_wplate(
+        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+    )
+
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
+    assert _liczba(conn, f"SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id = {dekret_id}") == 1
+    assert _saldo_konta_225(conn) == Decimal("0")
+
+
 def test_spolka_cofniecie_w_zamknietym_okresie_odmawia_i_nic_nie_rusza(spolka, monkeypatch):
     """Miesiąc dekretu zamknięty: cofnięcie odmawia bez storna, wiersz wpłaty i dekret zostają."""
     cfg, conn = spolka
