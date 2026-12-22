@@ -85,7 +85,7 @@ def _czekaj(qtbot, ekran: EkranDeklaracjePlace) -> None:
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
 
 
-def test_okno_bez_roku_nie_wysyla_odczytu(qtbot, watek):
+def test_okno_bez_roku_nie_wysyla_odczytu(qtbot, watek, monkeypatch):
     cfg, kolejka, _ = watek
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
@@ -94,6 +94,17 @@ def test_okno_bez_roku_nie_wysyla_odczytu(qtbot, watek):
     assert ekran._tabela_pit11.rowCount() == 0
     assert ekran._werdykt_roku.text() == modul_ekranu._UWAGA_ROK
     assert ekran._przycisk_zapisz.isEnabled()
+
+    # Pusty i nieliczbowy rok: ani odczyt roku, ani zapis PIT-4R nie idą do kontekstu.
+    wyslano: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslano.append(k))
+    for napis in ("", "   ", "dwa", "2026x"):
+        ekran._pole_rok.setText(napis)
+        ekran._pokaz_rok()
+        ekran._zapisz_pit4r()
+        assert ekran._zajety is False
+        assert ekran._werdykt_roku.text() == modul_ekranu._UWAGA_ROK
+    assert wyslano == []
 
 
 def test_pokaz_rok_czyta_stan_i_pokazuje_brak_wyplat(qtbot, watek):
