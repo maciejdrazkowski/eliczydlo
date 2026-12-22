@@ -463,22 +463,37 @@ def test_korekta_odmawia_przed_numerem_gdy_okres_stornowanego_dekretu_zamkniety(
     assert numeracja.niedokonczony_szkic(conn, 2027, "FK") is None
 
 
+#: Rachunek własny, z którego idą pozycje wyciągu w tych testach (ten sam numer co rachunek VAT w teście dopłaty).
+#: Scena spółki zakłada tylko rachunek PL27, więc ten rachunek zakłada helper.
+_RACHUNEK_WYCIAGU = "PL61109010140000071219812874"
+
+
 def _wstaw_pozycje_wyciagu(
     conn, *, kwota: str, data: date, hash_pozycji: str, waluta: str | None = "PLN"
 ) -> int:
     """Pozycja wyciągu bez dopasowania. Zwrot albo dopłata zaliczki wiąże ją dopiero
-    `ksieguj_ruch_zaliczki_z_wyciagu`, więc bank nie ma tu nic do zrobienia. Waluta rachunku trafia do
-    kartoteki, bo zwrot i dopłata księgują złote; `None` to waluta nieznana."""
-    conn.execute(
-        "UPDATE rachunek_bankowy SET waluta = ? WHERE iban = 'PL61109010140000071219812874'", (waluta,)
-    )
+    `ksieguj_ruch_zaliczki_z_wyciagu`, więc bank nie ma tu nic do zrobienia. Zwrot i dopłata księgują złote,
+    a rachunek bez wpisu w kartotece ma walutę nieznaną (odmowa), więc helper zakłada rachunek z walutą
+    (albo ją ustawia). `None` to waluta nieznana: kartoteka nie przyjmuje PLN domyślnie."""
+    ma_rachunek = conn.execute(
+        "SELECT 1 FROM rachunek_bankowy WHERE iban = ?", (_RACHUNEK_WYCIAGU,)
+    ).fetchone()
+    if ma_rachunek is None:
+        conn.execute(
+            "INSERT INTO rachunek_bankowy "
+            "(wlasciciel_typ, wlasciciel_nazwa, iban, zrodlo, aktywny, domyslny, waluta) "
+            "VALUES ('wlasny', 'Testowa sp. z o.o.', ?, 'recznie', 1, 0, ?)",
+            (_RACHUNEK_WYCIAGU, waluta),
+        )
+    else:
+        conn.execute("UPDATE rachunek_bankowy SET waluta = ? WHERE iban = ?", (waluta, _RACHUNEK_WYCIAGU))
     cur = conn.execute(
         """
         INSERT INTO wyciag_pozycja (
             rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, hash_pozycji
-        ) VALUES ('PL61109010140000071219812874', ?, ?, 'Ruch zaliczki', 'wyciag.mt940', 'mt940', ?)
+        ) VALUES (?, ?, ?, 'Ruch zaliczki', 'wyciag.mt940', 'mt940', ?)
         """,
-        (data.isoformat(), kwota, hash_pozycji),
+        (_RACHUNEK_WYCIAGU, data.isoformat(), kwota, hash_pozycji),
     )
     conn.commit()
     return int(cur.lastrowid or 0)

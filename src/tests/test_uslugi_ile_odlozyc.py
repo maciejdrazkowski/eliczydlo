@@ -480,10 +480,10 @@ def test_zestawienie_miesiace_przyszle_nie_sa_wliczane(tmp_path, conn):
     kwoty tylko w marcu; uwaga mówi do kiedy liczono."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    # P_39 lutego i marca to nadwyżka z deklaracji złożonej poza programem; program jej nie zgaduje,
-    # więc wpisuje ją człowiek. Tu zero: nie było nadwyżki.
-    for okres in ("2026-02", "2026-03"):
-        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=kontekst_testowy("nadwyżka P_39"))
+    # Deklaracji za styczeń i luty w programie nie ma, więc P_39 lutego i marca wpisuje człowiek (zero), jak w
+    # `zaksieguj_marzec`. Bez tego zestawienie odmawia kwoty należnej.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-02", "0", kontekst=kontekst_testowy("nadwyżka lutego"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-03", "0", kontekst=kontekst_testowy("nadwyżka marca"))
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
 
@@ -1647,6 +1647,37 @@ def test_platnosci_po_koncu_marzec_bez_skladek_spolecznych_przy_pelnym_zus(tmp_p
     pozycje = _pozycje_marca(cfg, conn)
 
     assert [p.rodzaj for p in pozycje] == [wplaty.RODZAJ_VAT]
+
+
+def test_platnosci_za_miesiac_zakonczenia_licza_skladki_spoleczne_za_dni_podlegania(tmp_path, baza_bez_zbiegu):
+    """Koniec 15.02.2026 i okres 05 10 00 zamknięty tego dnia. Najniższa podstawa za 15 z 28 dni (art. 18 ust. 9 i 10
+    u.s.u.s.): 5 652,00 × 15 / 28 = 3 027,86 zł. Ręcznie: emerytalne 19,52 % = 591,04, rentowe 8 % = 242,23,
+    chorobowe 2,45 % = 74,18, wypadkowe 1,67 % = 50,57, FP i FS 2,45 % = 74,18, razem 1 032,20 zł."""
+    from eliczydlo.podatki import ubezpieczenie
+
+    conn = baza_bez_zbiegu
+    koniec = date(2026, 2, 15)
+    cfg = _cfg_z_koncem(tmp_path, koniec)
+    uid = ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_ZBIEGU_TYTULOW, rola="wlasciciel"
+    )
+    ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=koniec,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+    )
+    zapisz_profil(conn)
+    _ksiegi_sprzedaz_styczen(conn)
+
+    pozycje = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-02", dzisiaj=_DZISIAJ).pozycje
+
+    (spoleczne,) = [p for p in pozycje if p.rodzaj == wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA]
+    assert spoleczne.kwota == Decimal("1032.20")
 
 
 @pytest.mark.parametrize("koniec", [date(2026, 2, 28), date(2026, 2, 15)], ids=["koniec_miesiaca", "srodek_miesiaca"])

@@ -12,6 +12,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaDekretu
 from eliczydlo.web.formaty import WALUTA, kwota_do_przelewu, kwota_lub_tekst
@@ -114,6 +115,8 @@ def test_wyliczenia_jdg_pokazuja_zrodla_z_ksiegi(klient, csrf_sesji, ustawienia,
     # Krok 4 bez profilu VAT stoi (program nie zgaduje metody JPK), a zrodla sa tylko przy policzonych wyliczeniach.
     oznacz_profil_vat(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    # Brak deklaracji za 2026-08 w programie: P_39 za OKRES wpisuje człowiek (zero), bez tego krok 4 pokazuje odmowę.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(baza_ksiegowa, OKRES, "0", kontekst=kontekst())
     tekst = tekst_strony(klient.get(f"/wyliczenia?okres={OKRES}"))
     assert "Usługa testowa" in tekst
     assert "1 234,56" in tekst  # separator tysięcy U+202F (web.formaty.kwota)

@@ -132,7 +132,7 @@ def _oplac_wszystko(cfg: Konfiguracja,
         if cfg.forma_prawna == "jdg":
             # Składki społeczne właściciela JDG bez osób są za każdy miesiąc (art. 6 ust. 1 pkt 5 ustawy o SUS):
             # płacimy to, co program liczy jako należne (z FP i FS), rodzajem wpłaty składek właściciela.
-            naleznosc = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(conn, okres)
+            naleznosc = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
             if naleznosc > 0:
                 wplaty.zapisz(
                     conn,

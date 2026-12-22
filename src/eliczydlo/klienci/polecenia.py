@@ -12394,12 +12394,15 @@ def wydruk_kontrolny_vat_ue(wynik: uslugi_vat_ue.WynikInformacji) -> str:
 
 
 def _opis_pozycji_vat_ue(grupa: str, kraj: str, nr: str, flaga: int) -> str:
-    """Flaga ma znaczenie tylko przy WDT (1 zwykła, 2 pośrednik)."""
+    """Flaga ma znaczenie przy WDT (1 zwykła, 2 pośrednik) i przy call-off (2 to powrót towaru)."""
     if grupa == "WDT":
         return f"WDT {kraj} {nr} (flaga {flaga})"
     if grupa == "WNT":
         return f"WNT {kraj} {nr}"
     if grupa == "CO":
+        # Flaga 2 w grupie 4 to powrót towaru z magazynu (P_Cd = 2), a nie kolejna wysyłka.
+        if flaga == 2:
+            return f"Powrót z call-off (grupa 4) {kraj} {nr}"
         return f"Wysyłka call-off (grupa 4) {kraj} {nr}"
     return f"USL {kraj} {nr}"
 

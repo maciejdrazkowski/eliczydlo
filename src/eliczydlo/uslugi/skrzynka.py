@@ -1377,16 +1377,14 @@ def _terminy_pit8ar_roczne(conn: sqlite3.Connection, koniec: date | None) -> lis
     return terminarz_model.pit8ar_roczny(lata)
 
 
-def _terminy_pit_przy_zaprzestaniu(
-    conn: sqlite3.Connection, koniec: date
-) -> list[terminarz_model.TerminJednorazowy]:
+def _terminy_pit_przy_zaprzestaniu(conn: sqlite3.Connection, koniec: date) -> list[tuple[date, str, str]]:
     """PIT-4R, PIT-11 i PIT-8AR przy zaprzestaniu działalności: nieprzesuwalne, z dnia zaprzestania.
 
     Art. 38 ust. 1b ustawy o PIT (PIT-4R, a przez art. 42 ust. 1a także PIT-8AR) i art. 42g ust. 2 (PIT-11): gdy
     zaprzestanie wypada przed terminem, obowiązek wykonuje się najpóźniej w dniu zaprzestania. Dla PIT-11 wpis powstaje
     tylko, gdy któryś z jego ustawowych terminów (po przesunięciu) wypada w dniu zaprzestania albo po nim. Złożony
     dokument nie ma wpisu. Niezłożony zostaje także po dniu zaprzestania (`_terminy_zaprzestania_po_terminie`)."""
-    wynik: list[terminarz_model.TerminJednorazowy] = []
+    wynik: list[tuple[date, str, str]] = []
     for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
         if _zaprzestanie_w_roku_pit4r(rok, koniec) and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
             data, opis = terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec)
@@ -1633,15 +1631,15 @@ def _terminy_spolki(
             and _spolka_ryczalt(conn, o.data_do)
         }
     )
-    for rok in lata_ryczaltu:
-        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8E, str(rok)):
+    for rok_ryczaltu in lata_ryczaltu:
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8E, str(rok_ryczaltu)):
             continue
-        termin, opis = terminarz_model.cit8e_roczny([rok])[0]
+        termin, opis = terminarz_model.cit8e_roczny([rok_ryczaltu])[0]
         polecenie = (
-            f"python -m eliczydlo estonski cit8e --rok {rok} --imie <imię> --nazwisko <nazwisko> "
+            f"python -m eliczydlo estonski cit8e --rok {rok_ryczaltu} --imie <imię> --nazwisko <nazwisko> "
             "--data-wypelnienia RRRR-MM-DD"
         )
-        przesuwane.append((termin, f"{opis}\n{_zdanie_z_generatorem(polecenie)}", _polecenie_zlozenia("CIT-8E", str(rok))))
+        przesuwane.append((termin, f"{opis}\n{_zdanie_z_generatorem(polecenie)}", _polecenie_zlozenia("CIT-8E", str(rok_ryczaltu))))
 
     zdarzeniowe_przesuwane, zdarzeniowe_nieprzesuwane, braki_zdarzen = _terminy_zdarzen(
         uslugi_zdarzenia.odczytaj(conn), zakonczony
@@ -2104,7 +2102,7 @@ def terminy_podmiotu(
     koniec = cfg.data_zakonczenia
     jpk_kpir, _brak = _termin_jpk_kpir(cfg, conn, dzisiaj)
     jpk_za_rok, jpk_uwaga = jpk_kpir if jpk_kpir is not None else (None, "")
-    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
+    przesuwane, nieprzesuwane_roczne = terminarz_model.roczne_kpir(
         dzisiaj,
         jpk_za_rok=jpk_za_rok,
         forma_zeznania=_forma_zeznania(cfg, conn, dzisiaj),
@@ -2112,6 +2110,7 @@ def terminy_podmiotu(
         jpk_st=jpk_za_rok is None or _jpk_st_za_rok(jpk_za_rok),
         po_zakonczeniu=koniec,
     )
+    nieprzesuwane: list[terminarz_model.TerminJednorazowy] = [*nieprzesuwane_roczne]
     reguly_cykliczne: tuple[tuple[str, str], ...] = (
         terminarz_model.REGULA_DRA,
         *_reguly_jpk(cfg, conn, dzisiaj),
@@ -4755,8 +4754,28 @@ def _pozycja_utraty_w_roku(
 def _pozycja_nieustalona(
     rok: int, nieustalona: uslugi_zwolnienie_vat.NieustalonaUtrata
 ) -> PozycjaSkrzynki:
-    """Przekroczenie bez pokrycia w profilach: program nie wie, czy w dniu
-    przekroczenia firma była zwolniona, i nie zgaduje tego."""
+    """Przekroczenie bez pokrycia w profilach albo zbycie składnika fakturą z kilkoma pozycjami:
+    program nie wie, czy zwolnienie działało, i nie zgaduje tego."""
+    if nieustalona.powod is not None:
+        return PozycjaSkrzynki(
+            identyfikator=f"vat-limit:{rok}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=(
+                "Zbycie składnika fakturą z kilkoma pozycjami: nie wiadomo, czy zwolnienie z VAT działa "
+                f"w {rok} r."
+            ),
+            zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(),
+            termin=None,
+            termin_tekst="",
+            zrodlo="VAT",
+            cel_nawigacji="VAT i JPK",
+            naprawa=(
+                "Ustal, ile z wartości faktury z kilkoma pozycjami to sama sprzedaż składnika majątkowego, "
+                "i sprawdź, czy suma bez tej kwoty przekracza limit. Program kwoty składnika nie zna "
+                "i nie wyłącza jej z sumy, więc sam tego nie rozstrzygnie."
+            ),
+        )
     dzien = nieustalona.przekroczenie.data.isoformat()
     return PozycjaSkrzynki(
         identyfikator=f"vat-limit:{rok}",

@@ -1286,7 +1286,7 @@ def zaleglosci(
             if uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, conn, okres) is not None:
                 # Po końcu działalności nie ma składek właściciela, także przy otwartym okresie ubezpieczenia.
                 continue
-            nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(conn, okres)
+            nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
         except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError, KpirError) as blad:
             nazwa = uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA
             nie_sprawdzono.append(Nieustalone(okres, nazwa, f"{nazwa}: {blad}"))
@@ -1415,12 +1415,12 @@ def zaleglosci(
                 # P_51 kwartału czyta się w tym samym `try`: brak P_39 to pozycja „nie sprawdzono” z powodem,
                 # a nie wyjątek, który wywraca cały ekran zaległości.
                 try:
-                    kwartal = jpk_dane.zbierz_kwartal(
+                    dane_kwartalu = jpk_dane.zbierz_kwartal(
                         conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
                     )
                     # Odmowa obniżenia (P_51 nie zgadza się z zapisanym wpisem) dotyczy tylko tego okresu:
                     # wyjątek ma trafić do `nie_sprawdzono`, a nie zrywać całej listy zaległości.
-                    nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty)
+                    nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, dane_kwartalu.kwartal_dane.p_51_do_zaplaty)
                 except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
                     nie_sprawdzono.append(
                         Nieustalone(
