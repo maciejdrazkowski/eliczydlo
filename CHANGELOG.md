@@ -11,6 +11,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Okno i serwer: wynik zapisu zwolnienia SME z państwami oraz podgląd JPK_KR_PD z zagranicznym kontrahentem są przesyłane przez łącze.
 - Płatności, krok 6 na ryczałcie: składka zdrowotna JDG pokazuje kwotę z ewidencji ryczałtu (art. 81 ust. 2f), a nie odmowę PIT-36L. Krok 6 staje się „Zakończone” po zapłaceniu zaliczki ryczałtu i składki, a zaliczka PIT wpisana za miesiąc na ryczałcie go nie zamyka.
 - Wznowienie planu faktury spółki, której dekretacja odmówiła w zamkniętym okresie, nie podpowiada już polecenia z `--termin`. Wynik mówi, że dokończenie odmówi także z terminem, a plan zostaje `wystawiana`.
+- Korekta umowy, w której zmienia się tylko data końca, nie jest już odrzucana przez złożoną DRA za miesiące, których ta zmiana nie dotyczy.
+- Uczestnik PPK, który po rezygnacji skończył 55 lat, a nie złożył wniosku, dostaje listę bez wpłat zamiast odmowy całej listy (art. 23 ust. 9 ustawy o PPK).
 - Okno: kasowanie zwolnienia z art. 21 ust. 1 pkt 152–154 („brak”) nie wysyła już zapisanej daty, roku ani liczby dzieci, więc nie kończy się odmową usługi.
 - Miesiąc sprzed rozpoczęcia działalności nie przerywa już stanu miesiąca (kontrola, skrzynka, zamknięcie): krok 6 pokazuje „Oczekuje”, a wyliczenie płatności tego miesiąca odmawia z powodem zamiast wyjątku programu.
 
