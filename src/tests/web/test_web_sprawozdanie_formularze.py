@@ -56,6 +56,17 @@ def test_strona_pokazuje_formularze_i_progi(klient, konto, csrf_sesji, spolka_z_
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_wybor_okresu_wysyla_formularz_od_razu(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    # Zmiana okresu na liście ma od razu przeładować stronę z wybranym okresem (ui.js wysyła tylko formularze z
+    # data-auto), jak w oknie. Bez tego podpis i wydruk szły z okresem pokazanym wcześniej.
+    strona = klient.get("/sprawozdanie")
+    assert strona.status_code == 200
+    poczatek = strona.text.index('action="/sprawozdanie" data-auto>')
+    formularz = strona.text[poczatek : strona.text.index("</form>", poczatek)]
+    assert 'name="okres_id"' in formularz
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_zly_kurs_pokazuje_komunikat_a_nie_blad_strony(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
     strona = klient.get("/sprawozdanie", params={"kurs_eur": "cztery"})
     assert strona.status_code == 200
