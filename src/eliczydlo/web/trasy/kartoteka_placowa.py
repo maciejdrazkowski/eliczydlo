@@ -5,8 +5,8 @@ Odczyt: `polecenia.lista_umow_placowych`, `polecenia.stan_stop_wypadkowych` i `p
 Czynności jak w oknie: dodanie osoby z umową, korekta umowy, zakończenie umowy
 otwartej, dodanie stopy, zakończenie stopy i korekta stopy, podstawa z etatu (zapis i zamknięcie) i zgłoszenia ZUS w KEDU
 5.7 (ZUA, ZZA, ZWUA, ZPA). Strona niczego nie liczy; odmowy usługi (w tym odmowa zmiany okresu
-rozliczonego w DRA) wracają jako komunikat. PESEL przychodzi tylko w formularzu dodania, nigdy nie wraca
-w wyniku ani na stronę (tam wyłącznie zamaskowany).
+rozliczonego w DRA) wracają jako komunikat. PESEL przychodzi w formularzach w treści żądania, nigdy w adresie strony. Na stronie wraca zamaskowany,
+a pełny tylko w polu danych zgłoszenia po wczytaniu tej osoby.
 
 Wybór kodu tytułu i rodzaju idzie z zamkniętej listy: „brak" przy kodzie
 znaczy nieodpłatne powołanie (kod pusty), a zgodność kodu z rodzajem pilnuje
@@ -243,12 +243,23 @@ def _wiersze_znacznikow(znaczniki: list[ZnacznikNiepelnosprawnosci]) -> list[dic
 
 
 @router.get(EKRAN.sciezka)
-def kartoteka_placowa(
-    request: Request, skoryguj: str = "", skoryguj_stope: str = "", dane_pesel: str = ""
-) -> Response:
+def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str = "") -> Response:
     """Strona z kartoteką. `skoryguj` i `skoryguj_stope` (id z listy) wypełniają formularze korekty
-    obecnymi wartościami z serwera, tak jak okno po wyborze pozycji. `dane_pesel` wczytuje zapisane dane do
-    zgłoszenia tej osoby do formularza, żeby pusty formularz nie kasował adresów."""
+    obecnymi wartościami z serwera, tak jak okno po wyborze pozycji."""
+    return _strona_kartoteki(request, skoryguj=skoryguj, skoryguj_stope=skoryguj_stope)
+
+
+@router.post(f"{EKRAN.sciezka}/wczytaj-dane")
+def wczytaj_dane_osoby_strona(request: Request, dane_pesel: str = Form("")) -> Response:
+    """Zapisane dane osoby do formularza zgłoszenia. PESEL idzie w treści żądania, nie w adresie strony,
+    bo adres trafia do historii przeglądarki i do logów. Formularz wypełnia się tymi danymi, więc pusty
+    nie kasuje adresów zapisanych w kartotece."""
+    return _strona_kartoteki(request, dane_pesel=dane_pesel)
+
+
+def _strona_kartoteki(
+    request: Request, *, skoryguj: str = "", skoryguj_stope: str = "", dane_pesel: str = ""
+) -> Response:
     with otworz(request, EKRAN) as kon:
         umowy = polecenia.lista_umow_placowych(
             kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: umowy")
