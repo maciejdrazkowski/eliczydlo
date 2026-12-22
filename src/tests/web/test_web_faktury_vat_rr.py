@@ -442,3 +442,11 @@ def test_zle_tak_nie_przy_rolniku_rr_zwalnia_token(klient, csrf_sesji, ustawieni
     dobre = klient.post("/faktury-zakup/rr/rolnik", data={**dane, "wskazany_w_ksef": "nie"})
     assert dobre.status_code == 200
     assert liczba(ustawienia, "SELECT count(*) FROM rolnik_ryczaltowy") == 1
+
+
+def test_strona_zakupu_ma_pole_klasy_lub_jakosci_produktu_rr(klient, csrf_sesji, ustawienia):
+    # Art. 116 ust. 2 pkt 6 ustawy o VAT: klasa albo jakość produktu jest elementem faktury RR. Trasa wymaga pola,
+    # więc formularz strony musi je zbierać, inaczej każde wystawienie z przeglądarki odmawia jako puste.
+    _rolnik_2027(ustawienia)
+    tekst = klient.get("/faktury-zakup?rok=2027").text
+    assert 'name="klasa_jakosc"' in tekst
