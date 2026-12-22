@@ -71,6 +71,10 @@ def test_wpis_wspolnika_w_panelu_zapisuje_okres_i_zua_z_kodem_wspolnika(
         )
         # ZUA wspólnika wymaga też odpowiedzi o dobrowolną chorobową.
         conn.execute("UPDATE okres_wspolnika SET chorobowa = 0")
+        # Etat z fikstury (5000 zł od 2026-07) jest co najmniej minimalny, więc za 2027-03 składki wspólnika byłyby
+        # dobrowolne (art. 9 ust. 1 u.s.u.s.) i ZUA by nie powstało. Okno etatu kończy się przed wpisem wspólnika:
+        # bez podstawy z etatu składki są obowiązkowe (art. 6 ust. 1 pkt 5 u.s.u.s.).
+        conn.execute("UPDATE podstawa_etatu SET miesiac_do = '2026-12' WHERE miesiac_do IS NULL")
 
     kartoteka, zgloszenia = _zgloszenia_zus(qtbot, cfg, watek)
     qtbot.waitUntil(lambda: zgloszenia._wybor_osoby.findData("wspolnik") != -1, timeout=10000)

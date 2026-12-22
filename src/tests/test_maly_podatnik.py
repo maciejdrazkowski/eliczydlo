@@ -20,6 +20,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kursy import nbp
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import rejestr_regul
@@ -218,6 +219,66 @@ def test_cli_zapisuje_kurs_i_pokazuje_go_bez_sieci(tmp_path, monkeypatch, capsys
     assert "Kurs euro na rok 2027: 4,3770 (tabela 193/A/NBP/2026" in capsys.readouterr().out
 
 
+def _przychod_kontekst(opis: str):
+    return kontekst_testowy(f"przychód małego podatnika: {opis}")
+
+
+def _dziennik_przychodu(conn, rok: int) -> int:
+    return conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja_id = ?",
+        (podatki_maly.OPERACJA_PRZYCHOD_MALEGO, rok),
+    ).fetchone()[0]
+
+
+def test_uslugi_przychod_bez_kwoty_odmawia_i_nic_nie_zapisuje(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_maly.zapisz_przychod(conn, kontekst=_przychod_kontekst("brak kwoty"), rok=2025, kwota="  ")
+    assert blad.value.kod == "podatki.maly_podatnik_przychod_brak_kwoty"
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) is None
+    assert _dziennik_przychodu(conn, 2025) == 0
+
+
+def test_uslugi_przychod_z_tekstu_z_odstepami_i_przecinkiem_zapisuje_kwote_z_dziennikiem(conn):
+    # „1 234 567,50” to 1 234 567,50 zł: spacje tysięcy i przecinek dziesiętny, jak w formularzu.
+    zapisany = uslugi_maly.zapisz_przychod(
+        conn, kontekst=_przychod_kontekst("tekst z przecinkiem"), rok=2025, kwota="1 234 567,50"
+    )
+    assert zapisany == Decimal("1234567.50")
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) == Decimal("1234567.50")
+    assert _dziennik_przychodu(conn, 2025) == 1
+
+
+def test_uslugi_drugie_potwierdzenie_zastepuje_wiersz_a_dziennik_ma_obie_kwoty(conn):
+    uslugi_maly.zapisz_przychod(conn, kontekst=_przychod_kontekst("pierwsze"), rok=2025, kwota="1000000")
+    uslugi_maly.zapisz_przychod(conn, kontekst=_przychod_kontekst("drugie"), rok=2025, kwota="1200000")
+
+    assert conn.execute("SELECT count(*) FROM maly_podatnik_przychod").fetchone()[0] == 1
+    assert podatki_maly.przychod_potwierdzony(conn, 2025) == Decimal("1200000")
+    assert _dziennik_przychodu(conn, 2025) == 2
+
+
+def test_cli_zapisuje_przychod_i_odmawia_nieczytelnej_kwoty(tmp_path, capsys):
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import NIP_TESTOWY
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "jdg",
+        kontekst=kontekst_testowy("przychod malego: zalozenie podmiotu"),
+        nip=NIP_TESTOWY,
+        nazwa="Przychod malego",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="jdg",
+    )
+    plik = str(wynik.plik_config)
+
+    assert main(["--config", plik, "maly-podatnik", "przychod", "zapisz", "--rok", "2025", "--kwota", "5000000,00"]) == 0
+    assert "Przychód za 2025 r.: 5000000,00 zł" in capsys.readouterr().out
+
+    assert main(["--config", plik, "maly-podatnik", "przychod", "zapisz", "--rok", "2025", "--kwota", "sto"]) == 1
+    assert "BŁĄD" in capsys.readouterr().out
+
+
 def test_v7k_bez_ewidencji_za_rok_poprzedni_odmawia_przy_dzialalnosci_sprzed_roku(conn):
     """C076#9: działalność od 2025 r., rejestr za 2026 r. pusty. Obrót 0,00 zł bez wierszy to brak danych,
     nie zerowa sprzedaż, więc V7K za 2027 r. ma odmówić. Bez poprawki przechodził."""
@@ -240,6 +301,31 @@ def test_metoda_kasowa_bez_ewidencji_odmawia_przy_dzialalnosci_sprzed_roku(conn)
     with pytest.raises(PodatkiError) as blad:
         vat_kasowy.wymagaj_maly_podatnik_kasowa(conn, rok=2027)
     assert blad.value.kod == "podatki.maly_podatnik_brak_ewidencji"
+
+
+def test_przychod_roku_bez_profilu_na_koniec_roku_odmawia_z_powodem_w_kazdym_wywolaniu(conn):
+    # KPiR za 2026 (1000 zł netto w marcu), profil nie obejmuje 31.12.2026. Odczyt i zapis przychodu idą przez tę
+    # samą funkcję, więc obie odmowy niosą ten sam kod z powodem, a nie surowe `podatki.brak_profilu`.
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-03",
+        data_zdarzenia=date(2026, 3, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura 1",
+        kwota_netto=Decimal("1000"),
+        nip_pracodawcow=[],
+    )
+    with pytest.raises(PodatkiError) as odczyt:
+        podatki_maly.przychod_roku(conn, 2026)
+    assert odczyt.value.kod == "podatki.maly_podatnik_brak_profilu_roku"
+    assert "31.12.2026" in str(odczyt.value)
+    with pytest.raises(PodatkiError) as zapis:
+        podatki_maly.zapisz_przychod(conn, rok=2026, kwota=Decimal("1000"))
+    assert zapis.value.kod == "podatki.maly_podatnik_brak_profilu_roku"
 
 
 def test_v7k_spolka_na_ryczalcie_ma_limit_4_mln_euro(conn):
@@ -404,6 +490,109 @@ def test_sama_sprzedaz_z_kasy_ponad_limit_odmawia_v7k(conn):
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
     assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
+
+
+def test_przychod_do_progu_pit_czynnego_vat_to_sprzedaz_z_vat(conn):
+    # Art. 5a pkt 20 ustawy o PIT: przychód ze sprzedaży wraz z należnym VAT. Czynny podatnik:
+    # netto 8 000 000 zł + VAT 1 840 000 zł = 9 840 000 zł. Sam KPiR dałby 0 zł (brak wpisów).
+    from eliczydlo.podatki import deklaracja as podatki_deklaracja
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_vat="czynny",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '9840000.00', "
+        "'8000000.00', '1840000.00', '8000000.00', '1840000.00')"
+    )
+    assert podatki_deklaracja._przychod_roku_do_progu(conn, 2026) == Decimal("9840000")
+
+
+@pytest.mark.parametrize("tekst", ["-0", "-0,00"])
+def test_uslugi_przychod_minus_zero_zapisuje_zero_bez_znaku(conn, tekst):
+    # CR3: „-0” i „-0,00” dawały wpis z minusem, którego CHECK migracji nie przyjmuje (IntegrityError).
+    zapisany = uslugi_maly.zapisz_przychod(
+        conn, kontekst=_przychod_kontekst(f"zero ze znakiem {tekst}"), rok=2025, kwota=tekst
+    )
+    assert zapisany == 0
+    surowy = conn.execute("SELECT kwota FROM maly_podatnik_przychod WHERE rok = 2025").fetchone()[0]
+    assert not surowy.startswith("-")
+    assert _dziennik_przychodu(conn, 2025) == 1
+
+
+def test_przychod_zdaniem_bez_danych_mowi_co_wpisac(conn):
+    tekst = uslugi_maly.przychod_zdaniem(conn, rok=2025)
+    assert tekst.startswith("Nie ma przychodu za 2025 r.")
+    assert "maly-podatnik przychod zapisz --rok 2025 --kwota KWOTA" in tekst
+
+
+def test_przychod_zdaniem_z_wpisu_pokazuje_zrodlo_i_obie_wartosci(conn):
+    uslugi_maly.zapisz_przychod(conn, kontekst=_przychod_kontekst("odczyt z wpisu"), rok=2025, kwota="9000000")
+    assert uslugi_maly.przychod_zdaniem(conn, rok=2025) == (
+        "Przychód za 2025 r. do limitu małego podatnika: 9000000,00 zł, pochodzi z wpisu ręcznego "
+        "(potwierdzenia kwotą). Ewidencja: brak. Wpis ręczny: 9000000,00 zł. "
+        "Do limitu liczy się większa z nich."
+    )
+
+
+def test_przychod_zdaniem_z_ewidencji_pokazuje_ewidencje(conn):
+    # Czynny w VAT w 2026 r.: sprzedaż brutto z raportu kasy 9 840 000 zł, bez wpisu ręcznego.
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_vat="czynny",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '9840000.00', "
+        "'8000000.00', '1840000.00', '8000000.00', '1840000.00')"
+    )
+    assert uslugi_maly.przychod_zdaniem(conn, rok=2026) == (
+        "Przychód za 2026 r. do limitu małego podatnika: 9840000,00 zł, pochodzi z ewidencji "
+        "(KPiR, zamknięcie roku albo rejestr VAT). Ewidencja: 9840000,00 zł. Wpis ręczny: brak. "
+        "Do limitu liczy się większa z nich."
+    )
+
+
+def test_cli_pokaz_przychodu_pokazuje_zrodlo_i_zgadza_sie_z_usluga(tmp_path, capsys):
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import NIP_TESTOWY
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "jdg",
+        kontekst=kontekst_testowy("przychod malego: pokaz, zalozenie podmiotu"),
+        nip=NIP_TESTOWY,
+        nazwa="Przychod pokaz",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="jdg",
+    )
+    plik = str(wynik.plik_config)
+
+    assert main(["--config", plik, "maly-podatnik", "przychod", "pokaz", "--rok", "2025"]) == 0
+    assert capsys.readouterr().out.strip().startswith("Nie ma przychodu za 2025 r.")
+
+    assert main(["--config", plik, "maly-podatnik", "przychod", "zapisz", "--rok", "2025", "--kwota", "5000000,00"]) == 0
+    capsys.readouterr()
+    assert main(["--config", plik, "maly-podatnik", "przychod", "pokaz", "--rok", "2025"]) == 0
+    wyjscie = capsys.readouterr().out.strip()
+    assert "5000000,00 zł, pochodzi z wpisu ręcznego" in wyjscie
+    assert "Wpis ręczny: 5000000,00 zł." in wyjscie
 
 
 def test_faktura_do_paragonu_nie_liczy_sie_w_limicie_drugi_raz(conn):

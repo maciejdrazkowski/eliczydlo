@@ -62,7 +62,10 @@ def _przygotuj_pozycje_niepewna(repo: Path) -> tuple[int, int]:
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
         faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
-        pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wplata bez tytulu")
+        # Rachunek z kartoteki: bez jego waluty program nie wie, w czym jest kwota wyciągu, i odmawia przypisania.
+        pozycja_id = _dodaj_pozycje(
+            conn, rachunek_wlasny=_IBAN, kwota=Decimal("1230.00"), opis="wplata bez tytulu"
+        )
     finally:
         conn.close()
     return faktura_id, pozycja_id
@@ -216,14 +219,16 @@ def test_rozstrzygnij_wymaga_dokladnie_jednej_opcji(repo, capsys):
 def test_rozstrzygnij_zakup_z_mpp_bez_odpowiedzi_odmawia_a_z_odpowiedzia_zapisuje(repo, capsys, tmp_path):
     """Faktura zakupu z P_18A = 1 powyżej progu: bez `--mpp` program odmawia, nie zgaduje.
     Z `--mpp nie` zapisuje znacznik 0, który rodzi pozycję skrzynki (art. 108a ust. 7 VAT)."""
-    from tests.test_bank_zaplata_mpp import _platnosc, _zakup
+    from tests.test_bank_zaplata_mpp import _zakup
 
     assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
     cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
         faktura_id = _zakup(conn, tmp_path, numer="FZ-CLI", data="2027-01-04")
-        pozycja_id = _platnosc(conn, data="2027-01-05")
+        pozycja_id = _dodaj_pozycje(
+            conn, rachunek_wlasny=_IBAN, data_waluty="2027-01-05", kwota=Decimal("-24600.00"), opis="PRZELEW ZA FV"
+        )
     finally:
         conn.close()
     capsys.readouterr()
@@ -347,14 +352,16 @@ def test_cofnij_brak_wraca_do_przejrzenia_i_odmawia_drugi_raz(repo, capsys):
 def test_bez_daty_zlecenia_wypisuje_zaplate_a_ustaw_zlecenie_ja_zdejmuje(repo, capsys, tmp_path):
     """`bank bez-daty-zlecenia` wypisuje zapłatę za fakturę zakupu dopasowaną bez daty zlecenia. Po
     `bank zlecenie` lista jest pusta. Ten sam odczyt i ta sama usługa co okno i strona."""
-    from tests.test_bank_zaplata_mpp import _platnosc, _zakup
+    from tests.test_bank_zaplata_mpp import _zakup
 
     assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
     cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
         faktura_id = _zakup(conn, tmp_path, numer="FZ-BEZ", data="2027-01-04")
-        pozycja_id = _platnosc(conn, data="2027-01-05")
+        pozycja_id = _dodaj_pozycje(
+            conn, rachunek_wlasny=_IBAN, data_waluty="2027-01-05", kwota=Decimal("-24600.00"), opis="PRZELEW ZA FV"
+        )
     finally:
         conn.close()
     assert _uruchom(repo, "bank", "rozstrzygnij", "--pozycja", str(pozycja_id), "--faktura-zakup", str(faktura_id), "--mpp", "nie") == 0

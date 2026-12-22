@@ -364,6 +364,8 @@ def test_zmiana_adresu_na_stronie_zachowuje_malzonka(klient, csrf_sesji, baza_ks
     odp = klient.post("/podatki/pit36-dane", data=pola)
 
     assert odp.status_code == 200, odp.text
-    assert baza_ksiegowa.execute(
+    # Wiersz z połączenia to sqlite3.Row, a Row nie równa się krotce: porównujemy te same wartości po tuple.
+    wiersz = baza_ksiegowa.execute(
         "SELECT nr_domu, malzonek_identyfikator FROM zeznanie_pit36_dane WHERE rok = 2026"
-    ).fetchone() == ("7", "80010100109")
+    ).fetchone()
+    assert tuple(wiersz) == ("7", "80010100109")

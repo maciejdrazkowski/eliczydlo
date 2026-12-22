@@ -14,25 +14,35 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.place import lista as place_lista
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wplaty
+from eliczydlo.podatki import zeznanie_plik
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_nie_po_zakonczeniu
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import (
     PESEL_WLASCICIELA_TESTOWY,
+    kontekst_testowy,
+    oznacz_podmiot,
     oznacz_profil_vat,
     zasiej_koszt_kpir,
     zasiej_zbieg_tytulow,
     zasiej_zus_wlasciciela,
 )
+from tests.test_zus_kedu_platnika import _profil_liniowy, _stopa, _wlasciciel_jdg
 
 DZIS = date(2026, 10, 27)
 
@@ -473,10 +483,22 @@ def test_wyjatek_z_dane_zaliczki_to_nie_sprawdzono_z_typem_wyjatku(tmp_path, con
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
 
-    assert [n.okres for n in wynik.nie_sprawdzono] == ["2026-07", "2026-08", "2026-09"]
-    assert all("RuntimeError: brak stawek dla" in n.powod for n in wynik.nie_sprawdzono)
+    zaliczka = [n for n in wynik.nie_sprawdzono if n.obowiazek.startswith("Zaliczka PIT")]
+    assert [n.okres for n in zaliczka] == ["2026-07", "2026-08", "2026-09"]
+    assert all("RuntimeError: brak stawek dla" in n.powod for n in zaliczka)
+    # Składka zdrowotna nie zależy od zaliczki (art. 81 ust. 2c): za lipiec jest pozycja albo odmowa, nie cisza.
+    assert any(
+        z.obowiazek == uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA and z.okres == "2026-07" for z in wynik.pozycje
+    ) or any(
+        n.obowiazek == uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA and n.okres == "2026-07"
+        for n in wynik.nie_sprawdzono
+    )
     # Złożenia DRA i JPK są sprawdzane niezależnie od wyliczenia kwot.
-    assert all(z.czego_brak == "złożenie" for z in wynik.pozycje)
+    assert all(
+        z.czego_brak == "złożenie"
+        for z in wynik.pozycje
+        if z.obowiazek != uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA
+    )
     assert ("ZUS DRA", "2026-07") in _klucze(wynik, "złożenie")
 
 
@@ -1037,18 +1059,13 @@ def _kpir_1900_i_strata(conn: sqlite3.Connection) -> None:
 def _silnik_policzyl_zaliczke(wynik: uslugi_zaleglosci.Zaleglosci) -> None:
     """`zaleglosci` łapie wyjątek z silnika do `nie_sprawdzono`, więc test łańcucha
     musi wykluczyć, że zaliczka w ogóle nie została policzona."""
-    assert [
-        n for n in wynik.nie_sprawdzono if n.obowiazek == "składka zdrowotna i zaliczka PIT"
-    ] == []
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek.startswith("Zaliczka PIT")] == []
 
 
-def test_strata_po_dochodzie_zdejmuje_zaleglosc_bo_podatek_narastajaco_spada_do_zera(
-    tmp_path, conn
-):
+def test_strata_po_dochodzie_nie_zdejmuje_wymagalnej_zaliczki_sierpnia(tmp_path, conn):
     # VIII: zaliczka 1 900, termin za sierpień przesunięty na poniedziałek 21.09.
-    # IX: dochód narastająco −3 000, podatek i zaliczka 0. Zaległość to podatek należny od
-    # dochodu od początku roku (K2.20 planu, art. 44 ust. 15): 0, więc pozycji za VIII nie ma.
-    # Suma należnych 1 900 została w silniku miesięcznym, ale zaległości z niej nie liczymy.
+    # IX: dochód narastająco −3 000, podatek i zaliczka 0. Zaliczka za VIII minęła niezapłacona 21.09,
+    # więc jest wymagalna (art. 51 § 2 OP); strata w IX jej nie cofa. Zaległość 1 900 od 21.09.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
     _kpir_1900_i_strata(conn)
@@ -1061,7 +1078,9 @@ def test_strata_po_dochodzie_zdejmuje_zaleglosc_bo_podatek_narastajaco_spada_do_
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
     _silnik_policzyl_zaliczke(wynik)
-    assert _pozycje_zaliczki(wynik) == []
+    assert [(z.okres, z.brakuje, z.termin) for z in _pozycje_zaliczki(wynik)] == [
+        ("2026-08", Decimal("1900"), date(2026, 9, 21))
+    ]
 
 
 def test_wplata_po_terminie_zmniejsza_zaleglosc_przed_terminem_straty(tmp_path, conn):
@@ -1112,8 +1131,8 @@ def test_strata_w_srodku_roku_pod_progiem_nie_daje_zaleglosci_a_grudzien_tak(tmp
 
 def test_zaliczka_nazwa_zalezy_od_formy_opodatkowania(tmp_path, conn, monkeypatch):
     cfg = _cfg(tmp_path)
-    # Podatek narastająco z ostatniego miesiąca z minionym terminem (sierpień) niesie zaległość,
-    # więc tabela musi go mieć: brak wpisu to 0, a wtedy nie ma czego wpłacać.
+    # Podatek narastająco na termin sierpnia (2000 zł) przekracza próg, więc tabela musi go mieć:
+    # brak wpisu to 0, a wtedy nie ma czego wpłacać.
     _nalezne_narastajaco(monkeypatch, {"2026-07": "2000", "2026-08": "2000"})
 
     # Bez profilu program nie zgaduje formy.
@@ -1688,6 +1707,36 @@ def test_zawieszony_miesiac_bez_platnika_nie_pokazuje_zadnej_pozycji(tmp_path, c
     assert [z for z in wynik.pozycje if z.okres in zawieszone] == []
 
 
+def test_zawieszenie_nie_zdejmuje_dra_za_miesiac_z_okresem_wspolnika(tmp_path, conn, monkeypatch):
+    # JDG zawieszona w całości w grudniu 2026, bez płatnika, ale właściciel jest wspólnikiem w tym miesiącu. Art. 36a ust. 3
+    # u.s.u.s. zdejmuje DRA właściciela tylko bez tytułu wspólnika, więc złożenie DRA za 2026-12 (termin 20.01.2027, środa)
+    # zostaje. Okres wspólnika i płatnik są podstawione: test sprawdza połączenie tych dwóch warunków z zawieszeniem.
+    cfg = _cfg_od_startu(tmp_path, date(2026, 1, 1))
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2026-12-01", "2026-12-31", "wniosek testowy"),
+    )
+    monkeypatch.setattr(
+        uslugi_zaleglosci.uslugi_rozliczenie, "okres_wspolnika_w_miesiacu", lambda _conn, okres: okres == "2026-12"
+    )
+    monkeypatch.setattr(place_kartoteka, "czy_platnik_skladek", lambda _conn, _okres, **_: False)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 25))
+
+    assert [z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"] == ["2026-12"]
+
+
+def test_zeznanie_roczne_nie_powstaje_za_rok_po_roku_konca_dzialalnosci(tmp_path, conn):
+    # Działalność od 01.01.2026 do 31.05.2026, bez profilu (brak formy, więc zeznanie nie ma wzoru). Dzisiaj 01.06.2028.
+    # Zeznanie za 2026 (termin 30.04.2027) jest zaległe i zgłoszone jako `nie_sprawdzono`. Za 2027 zeznania nie ma: rok leży
+    # po roku końca. Wcześniej pętla zeznania idzieła do roku dzisiejszego, więc 2027 też się pojawiał.
+    cfg = _cfg_od_do(tmp_path, date(2026, 1, 1), date(2026, 5, 31))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 6, 1))
+
+    assert [n.okres for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie roczne"] == ["2026"]
+
+
 def _zaliczki_pit(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zaleglosc]:
     return [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
 
@@ -1704,6 +1753,8 @@ def test_zaliczka_kwartalna_zostaje_gdy_w_kwartale_jest_miesiac_poza_zawieszenie
         status_vat="niezarejestrowany",
         czestotliwosc_jpk="miesieczna",
         zaliczki_sposob="kwartalne",
+        # Nowy przedsiębiorca w roku startu (art. 22k ust. 11): bez tej odpowiedzi bramka kwartalnych odmawia.
+        wczesniejsza_dzialalnosc=False,
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
@@ -1814,6 +1865,775 @@ def test_jdg_bez_osob_zalega_skladki_spoleczne_wlasciciela_za_miesiac_bez_wplaty
     conn.close()
 
 
+def _profil_uproszczony(conn: sqlite3.Connection) -> None:
+    podatki_profil.zapisz(conn,
+        obowiazuje_od=date(2026, 7, 1),
+        status_vat="niezarejestrowany",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        zaliczki_sposob="uproszczone",
+    )
+
+
+def test_zaliczka_uproszczona_nie_ma_progu_1000_zl(tmp_path, conn, monkeypatch):
+    # Art. 44 ust. 15 ustawy o PIT: próg 1000 zł tylko dla zaliczek z ust. 3 i 3f–3h. Zaliczki
+    # uproszczone (ust. 6b–6j) płaci się co miesiąc bez progu. Lipiec: 800 zł, termin 20.08.2026,
+    # niewpłacone 800 zł, więc jest zaległość 800 zł.
+    cfg = _cfg(tmp_path)
+    _profil_uproszczony(conn)
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "800"})
+
+    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 8, 21)))
+
+    assert [(z.okres, z.brakuje, z.termin) for z in pozycje] == [
+        ("2026-07", Decimal("800"), date(2026, 8, 20))
+    ]
+    # Zdanie opisuje zaliczkę uproszczoną (art. 44 ust. 6b), a nie progową z ust. 15, i nie podaje progu 1 000 zł.
+    assert "art. 44 ust. 6b" in pozycje[0].zdanie
+    assert "1 000 zł" not in pozycje[0].zdanie
+    assert "podatek należny od dochodu" not in pozycje[0].zdanie
+    # Art. 44 ust. 6b: podstawa to 1/12 podatku obliczonego od dochodu z zeznania, nie 1/12 dochodu.
+    assert "1/12 podatku obliczonego od dochodu z wcześniejszego zeznania" in pozycje[0].zdanie
+    assert "1/12 dochodu" not in pozycje[0].zdanie
+
+
+def _zeznania_pit36(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zaleglosc]:
+    return [z for z in wynik.pozycje if z.obowiazek == "Zeznanie PIT-36"]
+
+
+def test_zeznanie_pit36_skala_za_2026_po_30_kwietnia_jest_zalegle_a_zlozenie_je_zdejmuje(tmp_path, conn):
+    # Forma skala: zeznanie za 2026 to PIT-36, termin 30.04.2027 (piątek, dzień roboczy).
+    # Bez złożenia to zaległość bez kwoty. Złożenie PIT-36 za 2026 ją zdejmuje.
+    cfg = _cfg(tmp_path)
+    _profil_skala_od_poczatku(conn)
+
+    pozycje = _zeznania_pit36(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1)))
+
+    assert [(z.okres, z.czego_brak, z.termin, z.brakuje) for z in pozycje] == [
+        ("2026", "złożenie", date(2027, 4, 30), None)
+    ]
+    assert "--rodzaj PIT-36 " in pozycje[0].naprawa
+
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36",
+        zlozono="2027-04-20 10:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+    )
+    assert _zeznania_pit36(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 1))) == []
+
+
+def test_zeznanie_pit36_po_zmianie_formy_na_skale_daje_zalegle_zeznanie_za_2027(tmp_path, conn):
+    # Liniowy w 2026 (PIT-36L za 2026), skala od 2027 (PIT-36 za 2027, termin 30.04.2028 to niedziela,
+    # 1.05 święto, więc 02.05.2028). Dzisiaj 15.05.2028: oba zeznania po terminie, każde z własnym wzorem.
+    cfg = _cfg(tmp_path)
+    wspolne = dict(
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        forma_opodatkowania="liniowy",
+        **wspolne,
+    )
+    podatki_profil.zapisz(
+        conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="skala", **wspolne
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 5, 15))
+
+    assert [(z.okres, z.termin) for z in _zeznania_pit36(wynik)] == [("2027", date(2028, 5, 2))]
+    assert [z.okres for z in _zeznania_pit36l(wynik)] == ["2026"]
+
+
+# --- Ryczałt: zaliczka i składka zdrowotna za okres z ewidencji (art. 21 ust. 1 i 1a ustawy o ryczałcie,
+# art. 81 ust. 2f ustawy o świadczeniach). Liczby policzone ręcznie: punkt 1 to 17 %, więc 1 000 zł przychodu
+# to 170 zł zaliczki bez odliczenia (nic nie wpłacono z składki zdrowotnej). Składka zdrowotna 2026 r. przy
+# przychodzie narastająco do 60 000 zł: 60 % × 9 228,64 zł × 9 % = 498,35 zł.
+
+DZIS_RYCZALT = date(2027, 1, 25)
+OB_ZALICZKA_RYCZALTU = terminarz_model.opis_formy("ryczalt").zaliczka
+OB_SKLADKA = uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA
+ZALICZKA_1000 = Decimal("170")
+SKLADKA_2026 = Decimal("498.35")
+
+
+def _profil_ryczaltu(conn: sqlite3.Connection, wplaty_ryczaltu: str) -> None:
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        wplaty_ryczaltu=wplaty_ryczaltu,
+    )
+
+
+def _ewidencja(cfg: Konfiguracja, conn: sqlite3.Connection, miesiace: range) -> None:
+    for m in miesiace:
+        uslugi_ryczalt.dodaj_przychod(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            data_uzyskania=date(2026, m, 15),
+            kwota=Decimal("1000"),
+            punkt="1",
+            numer_dowodu=f"FV/2026/{m:02d}",
+            data_wpisu=date(2026, m, 15),
+            dzisiaj=DZIS_RYCZALT,
+        )
+
+
+def _pary_ryczaltu(wynik: uslugi_zaleglosci.Zaleglosci, obowiazek: str) -> list[tuple[str, Decimal | None]]:
+    return [(z.okres, z.brakuje) for z in wynik.pozycje if z.obowiazek == obowiazek]
+
+
+def test_ryczalt_miesieczny_bez_wplat_daje_zaliczke_i_skladke_za_kazdy_miesiac(conn, tmp_path):
+    # Lipiec–grudzień 2026 po 1 000 zł przychodu, nic nie wpłacone. Termin 20. dnia miesiąca następnego,
+    # sprawdzany do wczoraj (24.01.2027), więc grudzień 2026 też jest zaległy.
+    _profil_ryczaltu(conn, "miesieczna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 13))
+    okresy = [f"2026-{m:02d}" for m in range(7, 13)]
+    for okres in okresy:
+        _dra(conn, okres)
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=DZIS_RYCZALT)
+
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == [(o, ZALICZKA_1000) for o in okresy]
+    assert _pary_ryczaltu(wynik, OB_SKLADKA) == [(o, SKLADKA_2026) for o in okresy]
+    assert [z.termin for z in wynik.pozycje if z.obowiazek == OB_ZALICZKA_RYCZALTU][0] == date(2026, 8, 20)
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek in (OB_ZALICZKA_RYCZALTU, OB_SKLADKA)] == []
+
+
+def test_ryczalt_kwartalny_bez_wplaty_daje_jedna_zaliczke_za_kwartal(conn, tmp_path):
+    # Lipiec, sierpień i wrzesień 2026 po 1 000 zł: 3 × 170 zł = 510 zł za III kwartał, jedna pozycja z terminem
+    # 20.10.2026. Lipiec i sierpień nie mają pozycji zaliczki (art. 21 ust. 1a), składka zostaje miesięczna.
+    _profil_ryczaltu(conn, "kwartalna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 10))
+    for m in range(7, 10):
+        _dra(conn, f"2026-{m:02d}")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2026, 10, 21))
+
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == [("2026-09", Decimal("510"))]
+    assert [z.termin for z in wynik.pozycje if z.obowiazek == OB_ZALICZKA_RYCZALTU] == [date(2026, 10, 20)]
+    assert _pary_ryczaltu(wynik, OB_SKLADKA) == [(f"2026-{m:02d}", SKLADKA_2026) for m in (7, 8, 9)]
+
+
+def test_ryczalt_kwartalny_oplacony_w_terminie_na_dowolny_miesiac_kwartalu_nie_daje_zaleglosci(conn, tmp_path):
+    # Wpłata 510 zł zapisana na sierpień: wpłata kwartalna wpada na dowolny miesiąc kwartału.
+    _profil_ryczaltu(conn, "kwartalna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 10))
+    for m in range(7, 10):
+        _dra(conn, f"2026-{m:02d}")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 10, 19),
+        okres="2026-08",
+        kwota=Decimal("510"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2026, 10, 21))
+
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == []
+    assert _pary_ryczaltu(wynik, OB_SKLADKA) == [(f"2026-{m:02d}", SKLADKA_2026) for m in (7, 8, 9)]
+
+
+def test_ryczalt_zaplacona_zaliczka_a_niezaplacona_skladka_daje_tylko_skladke(conn, tmp_path):
+    # Lipiec 2026: zaliczka 170 zł wpłacona w terminie, składka 498,35 zł nie. Termin obu 20.08.2026,
+    # dzisiaj 21.08.2026, więc składka jest zaległa o 1 dzień.
+    _profil_ryczaltu(conn, "miesieczna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 8))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 8, 19),
+        okres="2026-07",
+        kwota=ZALICZKA_1000,
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2026, 8, 21))
+
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == []
+    assert _pary_ryczaltu(wynik, OB_SKLADKA) == [("2026-07", SKLADKA_2026)]
+    skladka = next(z for z in wynik.pozycje if z.obowiazek == OB_SKLADKA)
+    assert skladka.termin == date(2026, 8, 20)
+    assert skladka.dni_po_terminie == 1
+
+
+def test_ryczalt_kwartalny_w_roku_po_starcie_bez_kursu_zostaje_nie_sprawdzono_z_powodem(conn, tmp_path):
+    # Działalność od 14.07.2026: kwartał I 2027 wymaga kursu euro z października 2026 (art. 21 ust. 1b),
+    # którego program nie zna. Zamiast zera zostaje odmowa, a jej powód podaje polecenie, którym kurs zapisuje się
+    # na rok (`maly-podatnik kurs zapisz`), bo lista zaległości nie przyjmuje `--kurs-euro`.
+    _profil_ryczaltu(conn, "kwartalna")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 4, 25))
+
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == []
+    odmowy = [n for n in wynik.nie_sprawdzono if n.obowiazek == OB_ZALICZKA_RYCZALTU]
+    assert [n.okres for n in odmowy] == ["2027-03"]
+    assert "maly-podatnik kurs zapisz --rok 2027" in odmowy[0].powod
+    assert "--kurs-euro" not in odmowy[0].powod
+
+
+# --- uwagi W62 (recenzja A): zaleganie po zeznaniu, zawieszenie, kurs, składka przy odmowie zaliczki ---
+
+
+def _cfg_od_startu(tmp_path, start: date) -> Konfiguracja:
+    return Konfiguracja(katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": start, "status_vat": "niezarejestrowany"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def _zeznanie_zlozone_z_podatkiem(conn: sqlite3.Connection, podatek: str, zlozono: str) -> None:
+    # Plik PIT-36L zapisuje program z podatkiem należnym (migracja 0305), a złożenie niesie skrót tego pliku.
+    zeznanie_plik.zapisz(
+        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256="c" * 64, zobowiazanie=Decimal(podatek)
+    )
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono=zlozono,
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2027",
+        sha256_pliku="c" * 64,
+    )
+
+
+def test_po_zlozeniu_zeznania_naleznosc_to_podatek_roczny_minus_wplaty(tmp_path, conn, monkeypatch):
+    # Art. 53a OP. Zaliczka za styczeń 2027: podatek narastająco 1 900 zł (dochód 10 000 zł × 19 %), termin 22.02.2027.
+    # Podatek roczny 950 zł z zapisanego pliku PIT-36L (bez wpłat). Zeznanie złożone 02.05.2028. Przed złożeniem zaliczka 1 900 zł.
+    # Po złożeniu: odsetki od zaliczki do 02.05.2028: 1 900 × 10,50 % × 435 / 365 = 237,76 zł, czyli 238 zł (pozycja odsetek).
+    # Należność: 950 zł z terminem 02.05.2028, bo 950 zł to podatek roczny minus wpłaty i dopłata.
+    _profile_vat_od_wrzesnia(conn)
+    _nalezne_narastajaco(monkeypatch, {"2027-01": "1900"})
+    cfg = _cfg(tmp_path)
+
+    przed = _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 8, 1)))
+    assert [(z.okres, z.brakuje) for z in przed] == [("2027-01", Decimal("1900"))]
+
+    _zeznanie_zlozone_z_podatkiem(conn, "950", "2028-05-02 10:00")
+    po = _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 6, 1)))
+    assert [(z.czego_brak, z.brakuje, z.termin) for z in po] == [
+        ("odsetki", Decimal("0"), date(2027, 2, 22)),
+        ("wpłata", Decimal("950"), date(2028, 5, 2)),
+    ]
+    assert po[0].odsetki == Decimal("238")
+    assert po[1].transze == ((date(2028, 5, 2), Decimal("950")),)
+
+
+def test_po_zlozeniu_zeznania_bez_podatku_rocznego_odsetki_od_zaliczki_zostaja(tmp_path, conn, monkeypatch):
+    # Dochód 10 000 zł w styczniu 2027, zaliczka 1 900 zł niezapłacona, dalej straty: podatek roczny 0 z pliku PIT-36L
+    # złożonego 02.05.2028. Należność to 0, więc pozycji do zapłaty nie ma, ale odsetki od zaliczki do dnia złożenia zostają
+    # (art. 53a § 1 OP): 1 900 × 10,50 % × 435 / 365 = 237,76 zł, czyli 238 zł. Wcześniej pozycja znikała razem z odsetkami.
+    _profile_vat_od_wrzesnia(conn)
+    _nalezne_narastajaco(monkeypatch, {"2027-01": "1900"})
+    cfg = _cfg(tmp_path)
+
+    przed = _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 8, 1)))
+    assert [(z.okres, z.brakuje) for z in przed] == [("2027-01", Decimal("1900"))]
+
+    _zeznanie_zlozone_z_podatkiem(conn, "0", "2028-05-02 10:00")
+    po = _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 6, 1)))
+    assert [(z.czego_brak, z.brakuje, z.odsetki) for z in po] == [("odsetki", Decimal("0"), Decimal("238"))]
+
+
+def test_zawieszony_koniec_kwartalu_nie_zdejmuje_zaliczki_kwartalnej(tmp_path, conn):
+    # Działalność od 14.07.2026, ryczałt z wpłatami kwartalnymi. Przychody 1 000 zł w lipcu i sierpniu, wrzesień zawieszony
+    # w całości (art. 36a u.s.u.s.). Zaliczka III kwartału: 170 + 170 + 0 = 340 zł (17 %), termin 20.10.2026.
+    # Zawieszenie zdejmuje za wrzesień DRA i składkę, nie zaliczkę kwartału (art. 21 ust. 1d zwalnia tylko za okres
+    # zawieszenia).
+    _profil_ryczaltu(conn, "kwartalna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 9))
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2026-09-01", "2026-09-30", "wniosek testowy"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2026, 10, 21))
+
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == [("2026-09", Decimal("340"))]
+    assert [z.termin for z in wynik.pozycje if z.obowiazek == OB_ZALICZKA_RYCZALTU] == [date(2026, 10, 20)]
+    assert [z for z in wynik.pozycje if z.okres == "2026-09" and z.obowiazek in ("ZUS DRA", OB_SKLADKA)] == []
+
+
+def test_ryczalt_kwartalny_po_starcie_liczy_sie_z_potwierdzonym_kursem(tmp_path, conn):
+    # Działalność od 14.07.2026. Przychody 1 000 zł miesięcznie w 2026 i w I kwartale 2027. Kurs euro na 2027 zapisany
+    # z dnia 01.10.2026 (4,3770 zł), limit 200 000 euro to 875 400 zł. Przychód 2026 (6 000 zł) mieści się w limicie.
+    # Zaliczka I kwartału 2027: 3 × 170 zł = 510 zł, termin 20.04.2027. Przed poprawką zostawało „nie sprawdzono”.
+    _profil_ryczaltu(conn, "kwartalna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 13))
+    for m in (1, 2, 3):
+        uslugi_ryczalt.dodaj_przychod(
+            _cfg(tmp_path),
+            conn,
+            kontekst=kontekst_testowy(),
+            data_uzyskania=date(2027, m, 15),
+            kwota=Decimal("1000"),
+            punkt="1",
+            numer_dowodu=f"FV/2027/{m:02d}",
+            data_wpisu=date(2027, m, 15),
+            dzisiaj=date(2027, 4, 25),
+        )
+    podatki_maly.zapisz_kurs(
+        conn, rok=2027, kurs=Decimal("4.3770"), tabela="193/A/NBP/2026", data_publikacji=date(2026, 10, 1)
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 4, 25))
+
+    assert [p for p in _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) if p[0] == "2027-03"] == [
+        ("2027-03", Decimal("510"))
+    ]
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek == OB_ZALICZKA_RYCZALTU and n.okres == "2027-03"] == []
+
+
+def test_odmowa_zaliczki_kwartalnej_nie_ukrywa_zaleglej_skladki(tmp_path, conn, monkeypatch):
+    # Działalność od 01.01.2027, liniowy, zaliczki kwartalne bez odpowiedzi o wcześniejszej działalności: zaliczka za
+    # styczeń jest odmową w `nie_sprawdzono`, a składka zdrowotna za styczeń liczy się osobno (art. 81 ust. 2c).
+    # Kwotę składki podstawiamy (300 zł): test sprawdza połączenie obu obowiązków, nie stawki. Termin DRA 22.02.2027
+    # (20.02 to sobota), dzisiaj 23.02.2027, więc styczeń jest zaległy.
+    cfg = _cfg_od_startu(tmp_path, date(2027, 1, 1))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_vat="niezarejestrowany",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        zaliczki_sposob="kwartalne",
+    )
+    monkeypatch.setattr(
+        uslugi_zaleglosci.podatki_deklaracja,
+        "skladka_za_miesiac_wg_profilu",
+        lambda conn, miesiac, **_: SimpleNamespace(skladka=Decimal("300")),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 2, 23))
+
+    assert [n.okres for n in wynik.nie_sprawdzono if n.obowiazek.startswith("Zaliczka PIT")] == ["2027-01"]
+    assert [(z.okres, z.brakuje) for z in wynik.pozycje if z.obowiazek == uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA
+            and z.okres == "2027-01"] == [("2027-01", Decimal("300"))]
+
+
+def test_odmowa_zaliczki_w_miesiacu_3_po_koncu_nie_daje_skladki(tmp_path, conn, monkeypatch):
+    # Działalność od 01.01.2027 do 10.02.2027, liniowy, zaliczki kwartalne bez odpowiedzi o wcześniejszej działalności:
+    # każdy miesiąc 2027 jest odmową (`kwartalne_dopuszczone`). Składka zdrowotna liczy się za styczeń i luty, bo działalność
+    # w nich trwa. Za marzec, miesiąc 3 kwartału po końcu, składki nie ma, choć odmowa zaliczki kwartalnej idzie do
+    # `nie_sprawdzono`. Kwota składki podstawiona 300 zł za każdy miesiąc. Termin składki (DRA) za styczeń to 22.02.2027
+    # (20.02 to sobota), za luty 22.03.2027 (20.03 to sobota), za marzec 20.04.2027 (wtorek). Dzisiaj 23.04.2027, więc
+    # marzec byłby zaległy, gdyby jego składka została wpisana.
+    cfg = _cfg_od_do(tmp_path, date(2027, 1, 1), date(2027, 2, 10))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_vat="niezarejestrowany",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        zaliczki_sposob="kwartalne",
+    )
+    monkeypatch.setattr(
+        uslugi_zaleglosci.podatki_deklaracja,
+        "skladka_za_miesiac_wg_profilu",
+        lambda conn, miesiac, **_: SimpleNamespace(skladka=Decimal("300")),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 4, 23))
+
+    skladki = [
+        (z.okres, z.termin, z.brakuje)
+        for z in wynik.pozycje
+        if z.obowiazek == uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA
+    ]
+    assert skladki == [
+        ("2027-01", date(2027, 2, 22), Decimal("300")),
+        ("2027-02", date(2027, 3, 22), Decimal("300")),
+    ]
+
+
+def test_rozjazd_daty_konca_nie_tnie_i_zglasza_powod(tmp_path, conn, monkeypatch):
+    # Config podaje koniec 30.09.2026, a wpis przekształcenia (albo KPiR) daje inny dzień: `koniec_jdg` rzuca KpirError.
+    # Wtedy nic nie jest cięte (`koniec_podmiotu` daje None), a powód trafia do `nie_sprawdzono` jako „Koniec działalności”.
+    # Podmieniony jest tylko odczyt daty; wiersz przekształcenia tu nie powstaje.
+    def rozjazd(_cfg, _conn):
+        raise uslugi_zaleglosci.KpirError("config i wpis przekształcenia podają różne dni", kod="kpir.koniec_rozjazd")
+
+    monkeypatch.setattr(uslugi_zaleglosci.uslugi_okres_dzialalnosci, "koniec_jdg", rozjazd)
+    _profil_ryczaltu(conn, "miesieczna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 10))
+    cfg = _cfg_od_do(tmp_path, date(2026, 7, 14), date(2026, 9, 30))
+
+    assert uslugi_zaleglosci.koniec_podmiotu(cfg, conn) is None
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 25))
+    assert [(n.okres, n.obowiazek) for n in wynik.nie_sprawdzono if n.obowiazek == "Koniec działalności"] == [
+        ("2026-09", "Koniec działalności")
+    ]
+
+
+@pytest.mark.parametrize("sposob_wplat", ["miesieczna", "kwartalna"])
+def test_rozjazd_daty_konca_nie_daje_skladki_ani_zaliczki_ryczaltu_i_powod_stoi_raz(
+    tmp_path, conn, monkeypatch, sposob_wplat
+):
+    # Ten sam rozjazd: `koniec_jdg` rzuca KpirError. Za lipiec–wrzesień ryczałt nie ma ani składki, ani zaliczki, bo nie wiadomo,
+    # którą datą końca liczyć. Powodu nie wolno powtarzać za każdy miesiąc: stoi raz jako "Koniec działalności" za 2026-09.
+    # Przed poprawką miesięczny ryczałt liczył zaliczkę i składkę, a kwartalny dokładał powod zaliczki drugi raz.
+    def rozjazd(_cfg, _conn):
+        raise uslugi_zaleglosci.KpirError("config i wpis przekształcenia podają różne dni", kod="kpir.koniec_rozjazd")
+
+    monkeypatch.setattr(uslugi_zaleglosci.uslugi_okres_dzialalnosci, "koniec_jdg", rozjazd)
+    _profil_ryczaltu(conn, sposob_wplat)
+    _ewidencja(_cfg(tmp_path), conn, range(7, 10))
+    cfg = _cfg_od_do(tmp_path, date(2026, 7, 14), date(2026, 9, 30))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 25))
+
+    assert [z for z in wynik.pozycje if z.obowiazek in (OB_ZALICZKA_RYCZALTU, OB_SKLADKA)] == []
+    assert [(n.okres, n.obowiazek) for n in wynik.nie_sprawdzono if n.obowiazek == "Koniec działalności"] == [
+        ("2026-09", "Koniec działalności")
+    ]
+    assert OB_ZALICZKA_RYCZALTU not in [n.obowiazek for n in wynik.nie_sprawdzono]
+
+
+def test_zwua_wlasciciela_liczy_sie_od_konca_z_wpisu_przeksztalcenia_nie_z_configu(tmp_path, conn, monkeypatch):
+    # ZK3: jeden koniec podmiotu. Config podaje koniec 30.09.2026, a koniec JDG (podmieniony odczyt, jak wpis przekształcenia)
+    # to 30.06.2026. ZWUA idzie od 30.06.2026: okres pozycji to 2026-06, a termin to 7 dni od ostatniego dnia tytułu, czyli
+    # 30.06 + 7 = 07.07.2026 (wtorek). Przed poprawką `_zalegle_zgloszenia_zus` czytał config i dawał 2026-09.
+    monkeypatch.setattr(
+        uslugi_zaleglosci.uslugi_okres_dzialalnosci, "koniec_jdg", lambda _cfg, _conn: date(2026, 6, 30)
+    )
+    cfg = _cfg_od_do(tmp_path, date(2026, 1, 1), date(2026, 9, 30))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 25))
+
+    zwua = [z for z in wynik.pozycje if z.obowiazek == "ZUS ZWUA właściciela"]
+    assert [(z.okres, z.termin) for z in zwua] == [("2026-06", date(2026, 7, 7))]
+
+
+def test_okresy_po_zakonczeniu_nie_daja_skladki_ani_zaliczki(tmp_path, conn):
+    # Działalność od 14.07.2026 do 30.09.2026 (config). Ryczałt miesięczny, przychód 1 000 zł w lipcu, sierpniu i wrześniu.
+    # Dzisiaj 25.11.2026: październik i później są po zakończeniu, więc nie ma dla nich składki ani zaliczki (U4). Lipiec–wrzesień
+    # zostają: zaliczka 170 zł za każdy miesiąc (art. 21 ust. 1), termin każdej po 20. dniu następnego miesiąca.
+    _profil_ryczaltu(conn, "miesieczna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 10))
+    cfg = _cfg_od_do(tmp_path, date(2026, 7, 14), date(2026, 9, 30))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 25))
+
+    assert [z for z in wynik.pozycje if z.okres >= "2026-10"] == []
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == [
+        ("2026-07", ZALICZKA_1000),
+        ("2026-08", ZALICZKA_1000),
+        ("2026-09", ZALICZKA_1000),
+    ]
+
+
+def _cfg_od_do(tmp_path, start: date, koniec: date) -> Konfiguracja:
+    return Konfiguracja(katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": start, "data_zakonczenia": koniec, "status_vat": "niezarejestrowany"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def test_pit4_po_zakonczeniu_zostaje_a_zaliczka_wlasciciela_nie(tmp_path, conn, monkeypatch):
+    # Art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT: płatnik składa PIT-4 za miesiąc wypłaty, także po zakończeniu
+    # działalności. Koniec 30.09.2026, wypłata wynagrodzeń 10.10.2026: zaliczka PIT-4 za październik (termin 20.11.2026, piątek)
+    # zostaje na liście. Lista płac jest tu zastąpiona stubem `zaliczki_pit4_po_miesiacu_wyplaty`, bo test sprawdza regułę
+    # zaległości, a nie listę. Zaliczka ryczałtu właściciela za październik nie wchodzi: działalność się skończyła.
+    monkeypatch.setattr(place_lista, "zaliczki_pit4_po_miesiacu_wyplaty", lambda _conn: {"2026-10": Decimal("291")})
+    _profil_ryczaltu(conn, "miesieczna")
+    cfg = _cfg_od_do(tmp_path, date(2026, 7, 14), date(2026, 9, 30))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 25))
+
+    po_koncu = [(p.obowiazek, p.okres, p.termin, p.brakuje) for p in wynik.pozycje if p.okres > "2026-09"]
+    assert po_koncu == [("Zaliczka PIT-4", "2026-10", date(2026, 11, 20), Decimal("291"))]
+
+
+def test_zawieszony_miesiac_ryczaltu_bez_zaliczki_miesiecznej(tmp_path, conn):
+    # Art. 21 ust. 1d ustawy o ryczałcie: za miesiąc zawieszenia w całości zaliczki miesięcznej nie ma. Przychód 1 000 zł
+    # w lipcu, sierpniu i wrześniu 2026, sierpień w całości zawieszony. Zaliczka 17 % = 170 zł za lipiec (termin 20.08.2026)
+    # i za wrzesień (termin 20.10.2026). Za sierpień (termin 20.09.2026) zaliczki nie ma.
+    _profil_ryczaltu(conn, "miesieczna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 10))
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2026-08-01", "2026-08-31", "wniosek testowy"),
+    )
+    cfg = _cfg_od_startu(tmp_path, date(2026, 7, 14))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 10, 21))
+
+    zaliczka = terminarz_model.opis_formy("ryczalt").zaliczka
+    assert [(p.okres, p.termin, p.brakuje) for p in wynik.pozycje if p.obowiazek == zaliczka] == [
+        ("2026-07", date(2026, 8, 20), Decimal("170")),
+        ("2026-09", date(2026, 10, 20), Decimal("170")),
+    ]
+
+
+def test_zawieszony_caly_kwartal_ryczaltu_bez_zaliczki_kwartalnej(tmp_path, conn):
+    # Art. 21 ust. 1d ustawy o ryczałcie: zaliczki kwartalnej nie ma przy zawieszeniu całego kwartału. Przychód 1 000 zł
+    # w lipcu, sierpniu i wrześniu 2026, cały III kwartał zawieszony. Zaliczka 3 × 170 zł = 510 zł (termin 20.10.2026)
+    # nie wchodzi: `_zaleglosci_ryczaltu` pomija zaliczkę kwartalną, gdy zawieszony jest cały kwartał.
+    _profil_ryczaltu(conn, "kwartalna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 10))
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2026-07-01", "2026-09-30", "wniosek testowy"),
+    )
+    cfg = _cfg_od_startu(tmp_path, date(2026, 7, 1))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 10, 21))
+
+    zaliczka = terminarz_model.opis_formy("ryczalt").zaliczka
+    assert [p for p in wynik.pozycje if p.obowiazek == zaliczka] == []
+
+
+# --- HH1: płatnik po zakończeniu działalności, miesiąc z wypłatą z zatwierdzonej listy ---
+
+_PESEL_PRACOWNICA = "90010100009"  # 1990-01-01, jak w test_place_obowiazek.py
+
+
+def _cfg_platnika(tmp_path, *, forma: str, koniec: date | None = None) -> Konfiguracja:
+    dzialalnosc = {"data_rozpoczecia": date(2026, 1, 1), "status_vat": "niezarejestrowany"}
+    if koniec is not None:
+        dzialalnosc["data_zakonczenia"] = koniec
+    dane = {
+        "baza": {"migracja_przy_starcie": True},
+        "harmonogram": {"system": "schtasks"},
+        "firma": {"nazwa": "Testowa", "nip": "1122003017", "forma_prawna": forma},
+        "dzialalnosc": dzialalnosc,
+        "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        "zus": {"nazwa_skrocona_platnika": "PRZYKLAD SP Z O O", "platnik_pobiera_wynagrodzenie": True},
+        "jpk": {},
+    }
+    if forma == "jdg":
+        dane["podatnik"] = {"imie": "Jan", "nazwisko": "Testowy", "data_urodzenia": date(1975, 3, 15)}
+    return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+
+
+def _zatwierdzona_wrzesniowa_lista(cfg, conn, kontekst, *, umowa_do: str) -> None:
+    """Umowa o pracę 6000 zł do `umowa_do` i zatwierdzona lista za wrzesień 2026. Wypłata wypada w październiku:
+    termin ustawowy z `termin_wyplaty_wynagrodzenia` (10.10.2026 to sobota, więc ostatni dzień wypłaty to 9.10)."""
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=_PESEL_PRACOWNICA,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=umowa_do,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+    )
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-09",
+        data_wyplaty_tekst=uslugi_place.termin_wyplaty_wynagrodzenia("2026-09").isoformat(),
+        numer_tekst="09/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst="6000.00",
+        godziny_tekst=None,
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def _dra_za(wynik, okres: str) -> set[str]:
+    return {p.czego_brak for p in wynik.pozycje if p.obowiazek == "ZUS DRA" and p.okres == okres}
+
+
+def test_jdg_po_koncu_wyplata_pazdziernik_daje_dra_i_pit4_bez_skladek_wlasciciela(tmp_path, conn, kontekst):
+    # Działalność do 30.09.2026, umowa pracownicy do 30.09.2026, lista za wrzesień zatwierdzona, wypłata w październiku.
+    # Płatnik składa DRA za miesiąc wypłaty (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT, art. 4 pkt 2 u.s.u.s.), więc
+    # w zaległościach są: złożenie DRA za październik, wpłata DRA za październik i zaliczka PIT-4 z tej wypłaty.
+    # Składki i zaliczka właściciela za październik nie wchodzą, bo działalność się skończyła. Za listopad nie ma DRA.
+    # Zaliczka PIT-4 ręcznie: składki społeczne pracownicy 585,60 + 90,00 + 147,00 = 822,60, podstawa 6000 − 822,60 − 250
+    # (KUP) = 4927,40 zł, czyli 4927 zł; 12 % = 591,24, czyli 591 zł. Bez kwoty 300 zł, bo PIT-2 nie jest złożony.
+    oznacz_podmiot(conn)
+    cfg = _cfg_platnika(tmp_path, forma="jdg", koniec=date(2026, 9, 30))
+    _profil_liniowy(conn, od=date(2026, 1, 1))
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    _zatwierdzona_wrzesniowa_lista(cfg, conn, kontekst, umowa_do="2026-09-30")
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16))
+
+    assert _dra_za(wynik, "2026-10") == {"złożenie", "wpłata"}
+    assert _dra_za(wynik, "2026-11") == set()
+    wplaty_dra = [p for p in wynik.pozycje if p.obowiazek == "ZUS DRA" and p.czego_brak == "wpłata"]
+    assert [p.brakuje > 0 for p in wplaty_dra if p.okres == "2026-10"] == [True]
+    pit4 = [p for p in wynik.pozycje if p.obowiazek == "Zaliczka PIT-4"]
+    assert [(p.okres, p.czego_brak, p.brakuje) for p in pit4] == [("2026-10", "wpłata", Decimal("591"))]
+    wlasciciel = {
+        uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA,
+        uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA,
+    }
+    assert [
+        p.obowiazek
+        for p in wynik.pozycje
+        if p.okres == "2026-10"
+        and (
+            p.obowiazek in wlasciciel
+            or (p.obowiazek.startswith("Zaliczka PIT") and p.obowiazek != "Zaliczka PIT-4")
+        )
+    ] == []
+
+
+def test_dzialalnosc_trwa_ostatnia_umowa_do_30_09_wyplata_pazdziernik_daje_zlozenie_dra(tmp_path, conn, kontekst):
+    # Działalność trwa, ostatnia umowa do 30.09.2026, lista za wrzesień wypłacona w październiku. Spółka (księgi handlowe,
+    # termin 15. dnia): za październik nie ma umowy, ale zatwierdzona lista z wypłatą tworzy miesiąc płatnika, więc
+    # złożenie DRA za październik jest. Termin: 15.11.2026 to niedziela, więc 16.11.2026.
+    oznacz_podmiot(conn)
+    cfg = _cfg_platnika(tmp_path, forma="sp_zoo")
+    _stopa(cfg, conn, kontekst)
+    _zatwierdzona_wrzesniowa_lista(cfg, conn, kontekst, umowa_do="2026-09-30")
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16))
+
+    assert "złożenie" in _dra_za(wynik, "2026-10")
+    assert _dra_za(wynik, "2026-11") == set()
+
+
+def test_wykreslona_spolka_po_koncu_dra_tylko_za_miesiac_z_wyplata(tmp_path, conn, kontekst, monkeypatch):
+    # Społka wykreślona z KRS 30.09.2026. Umowa z kodem nachodzi na wrzesień i październik, zatwierdzona wypłata jest
+    # tylko za wrzesień. Po wykreśleniu DRA za październik zostaje tylko z wypłatą, więc go nie ma; wrzesień zostaje.
+    # Predykat płatnika podstawiony: test pilnuje, że po wykreśleniu idzie `tylko_wyplaty=True`; regułę listy liczy kartoteka.
+    oznacz_podmiot(conn)
+    cfg = _cfg_platnika(tmp_path, forma="sp_zoo", koniec=date(2026, 9, 30))
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wykreslenie", data=date(2026, 9, 30), kontekst=kontekst)
+
+    def platnik(_conn, okres, *, z_roboczymi=False, tylko_wyplaty=False):
+        if tylko_wyplaty:
+            return okres == "2026-09"
+        return okres in ("2026-09", "2026-10")
+
+    monkeypatch.setattr(place_kartoteka, "czy_platnik_skladek", platnik)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16))
+
+    assert [okres for obowiazek, okres in _klucze(wynik, "złożenie") if obowiazek == "ZUS DRA"] == ["2026-09"]
+
+
+def test_wykreslona_spolka_z_umowa_bez_konca_dra_tylko_za_miesiac_z_wyplata_na_prawdziwych_wierszach(
+    tmp_path, conn, kontekst
+):
+    # ZK4 (ZA5): bez podmiany `czy_platnik_skladek`. Umowa o pracę bez daty końca (od 1.01.2026, do odwołania) i zatwierdzona lista
+    # za wrzesień z wypłatą w październiku. Spółka wykreślona z KRS 30.09.2026. Październik ma DRA, bo wypłata z zatwierdzonej
+    # listy go tworzy. Listopad ma umowę, ale bez wypłaty DRA nie ma: po wykreśleniu liczy się tylko `tylko_wyplaty`. Bez tej
+    # reguły listopad dostałby złożenie, bo umowa bez końca trwa. Termin DRA za listopad (15.12) minął przed 16.12.2026.
+    oznacz_podmiot(conn)
+    cfg = _cfg_platnika(tmp_path, forma="sp_zoo", koniec=date(2026, 9, 30))
+    _stopa(cfg, conn, kontekst)
+    _zatwierdzona_wrzesniowa_lista(cfg, conn, kontekst, umowa_do=None)
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wykreslenie", data=date(2026, 9, 30), kontekst=kontekst)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16))
+
+    assert "złożenie" in _dra_za(wynik, "2026-10")
+    assert _dra_za(wynik, "2026-11") == set()
+
+
+def test_spolka_konczy_sie_wykresleniem_z_krs_a_nie_data_zakonczenia(tmp_path, conn, kontekst):
+    # Spółka VAT czynna od 1.01.2026, data zakończenia działalności 30.09.2026, dzień 16.12.2026. Do wykreślenia z KRS
+    # spółka istnieje, więc JPK_V7M za październik (termin 25.11.2026) jest zaległy. Po wpisaniu wykreślenia z
+    # 30.09.2026 za październik pozycji nie ma, a wrzesień (termin 26.10.2026, bo 25.10 to niedziela) zostaje.
+    # Ta sama reguła (`koniec_podmiotu`) rządzi Skrzynką.
+    oznacz_podmiot(conn)
+    cfg = _cfg_platnika(tmp_path, forma="sp_zoo", koniec=date(2026, 9, 30))
+    _profil_vat(conn, od=date(2026, 1, 1), do=None, status_vat="czynny")
+
+    przed = _klucze(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16)), "złożenie")
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wykreslenie", data=date(2026, 9, 30), kontekst=kontekst)
+    po = _klucze(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16)), "złożenie")
+
+    assert ("JPK_V7M", "2026-09") in przed and ("JPK_V7M", "2026-10") in przed
+    assert ("JPK_V7M", "2026-09") in po
+    assert ("JPK_V7M", "2026-10") not in po
+
+
+# --- HH2: zaliczki uproszczone i rok ze stratą: należność z zeznania 0, bez pozycji ---
+
+
+def test_zaliczki_uproszczone_rok_ze_strata_nie_daje_naleznosci_z_zeznania(tmp_path, conn, monkeypatch):
+    # Art. 44 ust. 6b ustawy o PIT (zaliczki uproszczone) i strata 2026: podatek narastająco 0, więc żadna zaliczka
+    # nie przekracza zera, a zeznanie PIT-36L z podatkiem 0 daje należność 0. Bez pozycji zaliczki i bez „Dopłaty z
+    # zeznania”. Podatek narastający ustawia `_nalezne_narastajaco` (jak w teście uproszczonym wyżej), a zobowiązanie
+    # zeznania 0 zł idzie z pliku. Ostatnia asercja pilnuje, że wyliczenie za 2026 nie zakończyło się odmową.
+    _profil_uproszczony(conn)
+    _nalezne_narastajaco(monkeypatch, {})
+    zeznanie_plik.zapisz(
+        conn, rodzaj="PIT-36L", rok=2026, cel_zlozenia=1, sha256="c" * 64, zobowiazanie=Decimal("0")
+    )
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-04-30 10:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+        sha256_pliku="c" * 64,
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 5, 4))
+
+    assert [
+        p
+        for p in wynik.pozycje
+        if p.obowiazek.startswith("Zaliczka PIT") or p.obowiazek == "Dopłata z zeznania"
+    ] == []
+    assert [n for n in wynik.nie_sprawdzono if n.okres == "2026-12"] == []
+
+
 def test_polecenie_zalegle_dra_w_miesiacu_wakacji_wskazuje_droge_platnika(tmp_path, conn, monkeypatch):
     """W miesiącu wakacji składkowych zaległość DRA podaje polecenie płatnika, bo `zlozenia dodaj` (DRA
     właściciela) odmawia przy pliku płatnika. Funkcja prywatna wołana wprost: pełny `zaleglosci` liczy też zaliczki
@@ -1879,6 +2699,8 @@ def _profil_jdg(conn, *, zaliczki_sposob, status_vat="niezarejestrowany", czesto
         czestotliwosc_jpk=czestotliwosc_jpk,
         metoda_kasowa=False,
         zaliczki_sposob=zaliczki_sposob,
+        # Kwartalne w roku startu 2026 wymagają odpowiedzi o wcześniejszej działalności (art. 22k ust. 11).
+        wczesniejsza_dzialalnosc=False,
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
@@ -1986,6 +2808,84 @@ def test_osoba_w_kartotece_po_koncu_dzialalnosci_zostawia_zlozenie_dra(tmp_path,
 
     po_koncu = [(z.obowiazek, z.czego_brak, z.okres) for z in wynik.pozycje if z.okres in MIESIACE_PO_KONCU]
     assert po_koncu == [("ZUS DRA", "złożenie", "2026-03")]
+
+
+def _profil_do_konca(conn, *, status_vat: str, czestotliwosc_jpk: str) -> None:
+    # Profil kończy się 28.02.2026, dniem zakończenia działalności (`_cfg_z_koncem`), i nie obejmuje marca.
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 2, 28),
+        forma_opodatkowania="liniowy",
+        status_vat=status_vat,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=False,
+        zaliczki_sposob=None,
+        wczesniejsza_dzialalnosc=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_vat_kwartalny_po_zamknieciu_profilu_bierze_metode_z_dnia_konca(tmp_path, baza, monkeypatch):
+    # Profil kwartalny czynny do 28.02.2026. Marzec, miesiąc 3 kwartału po końcu, nie ma profilu, więc metodę bierze się
+    # z dnia 28.02.2026 (kwartalna). Wpłata VAT za kwartał jest jedna: P_51 ręcznie 500 zł. Wcześniej `jpk_kwartalny` dawało
+    # None i pozycja znikała po cichu.
+    _zaliczka_udawana(monkeypatch, narastajaco={})
+    _profil_do_konca(baza, status_vat="czynny", czestotliwosc_jpk="kwartalna")
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu", lambda *_a, **_k: True)
+    monkeypatch.setattr(
+        jpk_dane,
+        "zbierz_kwartal",
+        lambda *_a, **_k: SimpleNamespace(kwartal_dane=SimpleNamespace(p_51_do_zaplaty=Decimal("500"))),
+    )
+    monkeypatch.setattr(jpk_dane, "nalezny_vat_po_obnizeniu", lambda *_a, **_k: Decimal("500"))
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg_z_koncem(tmp_path), baza, dzisiaj=DZIS_PO_KONCU)
+
+    vat = [(z.okres, z.brakuje) for z in wynik.pozycje if z.obowiazek == "VAT (kwartał)"]
+    assert vat == [("2026-03", Decimal("500"))]
+
+
+def test_vat_po_zamknieciu_bez_metody_z_dnia_konca_idzie_do_nie_sprawdzono(tmp_path, baza, monkeypatch):
+    # Ten sam profil, ale niezarejestrowany: dzień końca nie ma metody JPK (status nie jest czynny), więc za marzec
+    # ma być pozycja w `nie_sprawdzono`, a nie cisza i nie zgadywana metoda. Wpłaty VAT za kwartał nie ma w liście.
+    _zaliczka_udawana(monkeypatch, narastajaco={})
+    _profil_do_konca(baza, status_vat="niezarejestrowany", czestotliwosc_jpk="kwartalna")
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu", lambda *_a, **_k: True)
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg_z_koncem(tmp_path), baza, dzisiaj=DZIS_PO_KONCU)
+
+    assert [z for z in wynik.pozycje if z.obowiazek == "VAT (kwartał)"] == []
+    assert [n.okres for n in wynik.nie_sprawdzono if n.obowiazek == "JPK_V7M" and n.okres == "2026-03"] == ["2026-03"]
+
+
+def test_zwolniony_z_vat_koniec_w_srodku_kwartalu_bez_jpk_i_vat_za_miesiac_3(tmp_path, baza, monkeypatch):
+    # Zwolniony z VAT do 28.02.2026 (koniec działalności w środku I kwartału). Marzec, miesiąc 3 kwartału po końcu, ma JPK
+    # i VAT tylko wtedy, gdy podatnik składał JPK w lutym. Zwolniony nie składał, więc za marzec nie ma ani pozycji, ani wpisu
+    # w `nie_sprawdzono`. Przed poprawką metodę brano z dnia końca, profil zwolniony jej nie daje, więc JPK szło do „nie sprawdzono”.
+    _zaliczka_udawana(monkeypatch, narastajaco={})
+    podatki_profil.zapisz(
+        baza,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 2, 28),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        wylaczenia_art113=(),
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        zaliczki_sposob=None,
+        wczesniejsza_dzialalnosc=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg_z_koncem(tmp_path), baza, dzisiaj=DZIS_PO_KONCU)
+
+    assert [z for z in wynik.pozycje if z.okres == "2026-03" and z.obowiazek.startswith(("JPK", "VAT"))] == []
+    assert [n for n in wynik.nie_sprawdzono if n.okres == "2026-03" and ("JPK" in n.obowiazek or "VAT" in n.obowiazek)] == []
 
 
 def test_vat_kwartalny_za_marzec_jest_raz_po_koncu(tmp_path, baza, monkeypatch):

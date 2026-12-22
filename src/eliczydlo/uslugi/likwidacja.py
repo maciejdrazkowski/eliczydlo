@@ -224,6 +224,13 @@ def _koniec_przyjetego_roku(
                 "dzień przyjętego roku obrotowego, w którym leży dzień otwarcia (w wierszu poleceń `--koniec-roku RRRR-MM-DD`).",
                 kod="likwidacja.przyjety_rok_nieznany",
             )
+        if (koniec_roku + timedelta(days=1)).day != 1:
+            raise NieprawidloweDaneError(
+                f"Koniec przyjętego roku obrotowego {koniec_roku.isoformat()} nie jest ostatnim dniem miesiąca. "
+                "Gdy zapisy nie wskazują początku roku, program przyjmuje koniec tylko jako ostatni dzień miesiąca: "
+                "literówka w dniu zmieniłaby koniec likwidacji, a tego wpisu nie da się cofnąć.",
+                kod="likwidacja.koniec_roku_nie_koniec_miesiaca",
+            )
         poczatek_podanego = dodaj_miesiace(koniec_roku + timedelta(days=1), -12)
         if not poczatek_podanego <= data <= koniec_roku:
             raise NieprawidloweDaneError(

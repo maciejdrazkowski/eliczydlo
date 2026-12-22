@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from lxml import etree
@@ -24,8 +25,10 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -412,9 +415,11 @@ def _wycofaj(cfg, conn, faktura_id, *, data="2026-11-03", powod="błędna kwota 
 
 def test_wycofana_dostawa_ma_znacznik_na_liscie_i_w_csv_bez_nowej_kolumny(cfg, conn):
     """Wycofana dostawa ma „wycofana” w polu stanu: w liście zakupów i w CSV, w kolumnie `status_ksiegowania`,
-    bez nowej kolumny. Wpis w dzienniku i plik oczekujący idą w tej samej transakcji co wycofanie."""
+    bez nowej kolumny. Wpis w dzienniku wskazuje zapisany plik, a na dysku jest już nowa treść i nic nie czeka
+    na ponowienie zapisu."""
     import csv
     import io
+    import json
 
     from eliczydlo.ksef import pull as ksef_pull
     from eliczydlo.ksef.widok import faktury_zakupu_roku
@@ -432,9 +437,14 @@ def test_wycofana_dostawa_ma_znacznik_na_liscie_i_w_csv_bez_nowej_kolumny(cfg, c
     assert wiersze[0]["status_ksiegowania"] == "wycofana"
     assert "anulowany_powod" not in wiersze[0]
     (wpis,) = conn.execute(
-        "SELECT id FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_wycofana_art17'"
+        "SELECT id, dane_po FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_wycofana_art17'"
     ).fetchall()
-    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy WHERE wpis_id = ?", (wpis[0],)).fetchone()[0] == 1
+    plik = ksef_pull.sciezka_csv(cfg)
+    assert json.loads(wpis[1])["plik_wynikowy"]["sciezka"] == str(plik)
+    na_dysku = list(csv.DictReader(io.StringIO(plik.read_bytes().decode("utf-8"))))
+    assert [w["status_ksiegowania"] for w in na_dysku] == ["wycofana"]
+    # Wiersz oczekujący znika po udanym zapisie na dysk; zostałby tylko wtedy, gdyby zapis padł.
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy WHERE wpis_id = ?", (wpis[0],)).fetchone()[0] == 0
 
 
 def test_wycofana_dostawa_odmawia_zaplaty_przed_zapisem(cfg, conn):
@@ -493,20 +503,20 @@ def test_wycofanie_dostawy_przyjetej_jako_srodek_to_odmowa_bez_zapisu(cfg, conn)
         _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
     assert conn.execute(
         "SELECT anulowany_powod FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
-    ).fetchone() == (None,)
+    ).fetchone()[0] is None
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
 
 
 def test_wycofana_dostawa_nie_ksieguje_sie_w_kpir_i_nie_wchodzi_do_listy(cfg, conn):
     """Dostawa netto 10 000,00 zł, VAT 2 300,00 zł, prawo pełne. Po wycofaniu odmowa przed zapisem: nowy wpis KPiR
-    nie powstaje. Status księgowania ustawia się przy zaksięgowaniu, więc tu czyści się go ręcznie, żeby pokazać,
+    nie powstaje. Status księgowania ustawia się przy zaksięgowaniu, więc tu cofa się go ręcznie, żeby pokazać,
     że odmowa działa także wtedy, gdy zwykła ścieżka by ją przepuściła. Wycofana faktura nie jest na liście
     niezaksięgowanych."""
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     wynik = _dodaj(cfg, conn)
     _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
-    conn.execute("UPDATE faktura_zakupu SET status_ksiegowania = NULL WHERE id = ?", (wynik.faktura_zakupu_id,))
+    conn.execute("UPDATE faktura_zakupu SET status_ksiegowania = 'niezaksiegowana' WHERE id = ?", (wynik.faktura_zakupu_id,))
     wpisy_przed = _rzad(conn, "SELECT COUNT(*) FROM kpir_wpis")
 
     with pytest.raises(NieprawidloweDaneError, match="jest wycofana") as blad:
@@ -530,12 +540,12 @@ def test_wycofanie_dostawy_znakuje_wiersze_i_stornuje_koszt_w_kpir(cfg, conn):
     # Pierwotny wpis koszt 10000,00 zostaje w KPiR. Storno w listopadzie, bez kosztów tego miesiąca,
     # nie zmniejsza kosztu poniżej zera: cała kwota 10000,00 idzie do przychodu w kol. 10 (art. 22 ust. 7d).
     assert _rzad(
-        conn, "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki, zrodlo_typ FROM kpir_wpis ORDER BY id"
+        conn, "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki, zrodlo_typ FROM kpir_wpis WHERE zrodlo_typ != 'remanent_poczatkowy' ORDER BY id"
     ) == [
         ("0", "10000.00", "faktura_zakupu"),
         ("10000.00", "0", "dowod_wewnetrzny"),
     ]
-    assert _rzad(conn, "SELECT miesiac FROM kpir_wpis ORDER BY id") == [("2026-10",), ("2026-11",)]
+    assert _rzad(conn, "SELECT miesiac FROM kpir_wpis WHERE zrodlo_typ != 'remanent_poczatkowy' ORDER BY id") == [("2026-10",), ("2026-11",)]
 
 
 def test_wycofana_dostawa_nie_wchodzi_do_jpk(cfg, conn):
@@ -642,7 +652,7 @@ def test_wycofanie_stornuje_roznice_kursowa_zaplaty_w_kpir(cfg, conn):
     assert "stornowana w KPiR: 1 wpis(y)" in komunikat
     assert _rzad(conn, "SELECT count(*) FROM roznica_kursowa") == [(0,)]
     assert _rzad(conn, "SELECT faktura_zakupu_id FROM wyciag_pozycja") == [(None,)]
-    assert _rzad(conn, "SELECT kol15_pozostale_wydatki, miesiac FROM kpir_wpis ORDER BY id") == [
+    assert _rzad(conn, "SELECT kol15_pozostale_wydatki, miesiac FROM kpir_wpis WHERE zrodlo_typ != 'remanent_poczatkowy' ORDER BY id") == [
         ("10000.00", "2026-10"),
         ("15.00", "2026-10"),
         ("0", "2026-11"),
@@ -678,7 +688,7 @@ def test_wycofanie_bez_powodu_to_odmowa_bez_zapisu(cfg, conn):
         _wycofaj(cfg, conn, wynik.faktura_zakupu_id, powod="   ")
 
     assert _rzad(conn, "SELECT anulowany_powod FROM rejestr_vat_zakup") == [(None,)]
-    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis") == [(1,)]
+    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ != 'remanent_poczatkowy'") == [(1,)]
 
 
 def test_druga_proba_wycofania_tej_samej_dostawy_to_odmowa(cfg, conn):
@@ -688,7 +698,7 @@ def test_druga_proba_wycofania_tej_samej_dostawy_to_odmowa(cfg, conn):
     with pytest.raises(NieprawidloweDaneError, match="już wycofana"):
         _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
 
-    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis") == [(2,)]
+    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ != 'remanent_poczatkowy'") == [(2,)]
 
 
 def test_wycofanie_przed_dniem_wystawienia_to_odmowa(cfg, conn):
@@ -727,7 +737,7 @@ def test_zamkniety_miesiac_kpir_to_odmowa_bez_zapisu(cfg, conn):
     assert "otwartym" not in str(blad.value)
 
     assert _rzad(conn, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == [(None,)]
-    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis") == [(1,)]
+    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ != 'remanent_poczatkowy'") == [(1,)]
 
 
 def test_zamkniety_miesiac_obowiazku_vat_to_odmowa_bez_zapisu_takze_ze_stornem_pozniej(cfg, conn):
@@ -770,7 +780,7 @@ def test_cli_dostawa_art17_anuluj_stornuje_i_drukuje_komunikat(cfg, tmp_path, ca
     konfig = ["--config", str(tmp_path / "config.toml")]
     assert main(konfig + [
         "kpir", "zaksieguj", "zakup-zagraniczny",
-        "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2],
+        "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
         "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
         "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
         "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
@@ -787,7 +797,7 @@ def test_cli_dostawa_art17_anuluj_stornuje_i_drukuje_komunikat(cfg, tmp_path, ca
     baza = db.polacz(sciezka_bazy)
     try:
         assert _rzad(baza, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == [("błędna kwota",)]
-        assert _rzad(baza, "SELECT count(*) FROM kpir_wpis") == [(2,)]
+        assert _rzad(baza, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ != 'remanent_poczatkowy'") == [(2,)]
     finally:
         baza.close()
 
@@ -879,7 +889,7 @@ def test_wycofana_dostawa_nie_daje_korekty_rocznej_a_ponowny_wpis_daje_jedna(cfg
     ponownie = _dodaj(cfg, conn, odliczenie="proporcja-art90")
     monkeypatch.setattr(korekty_vat, "_obroty_roku", lambda _conn, _rok: (Decimal("700"), Decimal("1000")))
 
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {ponownie.faktura_zakupu_id: Decimal("230")}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {ponownie.faktura_zakupu_id: Decimal("230")}
 
 
 def test_wycofana_faktura_nie_jest_zobowiazaniem_ani_kandydatem_do_zaplaty(cfg, conn):
@@ -986,7 +996,7 @@ def test_storno_roznicy_idzie_w_miesiacu_zaplaty_gdy_zaplata_jest_pozniej_niz_wy
     komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-10-15")
 
     assert "stornowana w KPiR: 1 wpis(y)" in komunikat
-    assert _rzad(conn, "SELECT kol15_pozostale_wydatki, miesiac FROM kpir_wpis ORDER BY id") == [
+    assert _rzad(conn, "SELECT kol15_pozostale_wydatki, miesiac FROM kpir_wpis WHERE zrodlo_typ != 'remanent_poczatkowy' ORDER BY id") == [
         ("10000.00", "2026-10"),
         ("15.00", "2026-11"),
         ("-15.00", "2026-11"),
@@ -1038,7 +1048,7 @@ def test_storno_roznicy_w_zamknietym_miesiacu_odmawia_calego_wycofania(cfg, conn
 
     assert blad.value.kod == "kpir.miesiac_zamkniety"
     assert _rzad(conn, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == [(None,)]
-    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis") == [(2,)]
+    assert _rzad(conn, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ != 'remanent_poczatkowy'") == [(2,)]
     assert _rzad(conn, "SELECT count(*) FROM roznica_kursowa") == [(1,)]
     assert _rzad(conn, "SELECT faktura_zakupu_id FROM wyciag_pozycja") == [(wynik.faktura_zakupu_id,)]
 
@@ -1057,7 +1067,7 @@ def _cli_import_bez_zaplaty(cfg, tmp_path, *dodatkowe: str) -> int:
     return main([
         "--config", str(tmp_path / "config.toml"),
         "kpir", "zaksieguj", "zakup-zagraniczny",
-        "--numer", "DE-USL-1", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2],
+        "--numer", "DE-USL-1", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
         "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05",
         "--waluta", "PLN", "--netto", "1000,00", "--odliczenie", "pelne", "--stawka", "23",
         "--potwierdzam-art-28b", *dodatkowe,
@@ -1118,3 +1128,21 @@ def test_cli_data_zaplaty_z_samych_spacji_nie_koliduje_z_niezaplacona(cfg, tmp_p
         assert _rzad(baza, "SELECT data_zaplaty, data_obowiazku FROM faktura_zakupu") == [(None, "2026-10-05")]
     finally:
         baza.close()
+
+
+def test_towar_art17_pojazd_50_bez_rodzaju_samochodu_odmawia_bez_wiersza(cfg, conn, monkeypatch):
+    # Dostawa 10 000 zł netto, VAT 23 % = 2 300 zł. pojazd-50 daje podstawę pojazd_86a, więc bez rodzaju samochodu program
+    # odmawia przed zapisem faktury. Z `bez_limitu` połowa VAT (1 150 zł) jest odliczona, a druga połowa wchodzi do kosztu:
+    # 10 000 + 1 150 = 11 150 zł.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(cfg, conn, odliczenie="pojazd-50")
+    assert blad.value.kod == "kpir.pojazd_86a_bez_rodzaju_samochodu"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
+
+    wynik = _dodaj(
+        cfg, conn, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="bez_limitu"),
+    )
+    assert wynik.koszt_pln == Decimal("11150.00")

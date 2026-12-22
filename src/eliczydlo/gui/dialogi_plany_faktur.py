@@ -38,11 +38,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import OssError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
 from eliczydlo.gui import polecenia, powloka
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
+from eliczydlo.gui.dialogi_faktury import ModalProguOssDialog
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
 from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -102,6 +104,8 @@ class PlanyFakturDialog(QDialog):
         self._plany: list = []
         # Dane kroku pośredniego, zanim plan dostanie wynik z wątku roboczego.
         self._oczekujace_wystawienie: tuple[Any, date | None, date | None] | None = None
+        # Argumenty ostatniego zlecenia wystawienia: ponowienie po modalu progu OSS idzie tymi samymi danymi.
+        self._zlecenie_wystawienia: dict[str, Any] | None = None
         self._oczekujace_cykliczne: date | None = None
         # Wysyłka albo wznowienie czeka na odpowiedź wątku: wtedy okno nie może się zamknąć.
         self._zajety = False
@@ -332,6 +336,7 @@ class PlanyFakturDialog(QDialog):
             f"Skąd: {_zrodlo_planu(plan)}\n"
             f"Nabywca: {plan.pola['nabywca_nazwa']} (NIP {plan.nabywca_nip})\n"
             f"Adres: {plan.pola['nabywca_adres_l1']} / {plan.pola['nabywca_adres_l2']}\n"
+            f"JST: {podglad.jst.opis()}; GV: {podglad.gv.opis()}\n"
             f"Data wystawienia: {plan.pola['data_wystawienia']}, "
             f"data sprzedaży: {plan.pola['data_sprzedazy']}\n"
             f"Termin płatności: "
@@ -428,6 +433,7 @@ class PlanyFakturDialog(QDialog):
             f"w środowisku {self._stan.ksef_srodowisko.upper()}.\n"
             f"Data wystawienia: {data_wystawienia.isoformat()}, "
             f"data sprzedaży: {data_sprzedazy.isoformat()}.\n"
+            f"JST: {podglad.jst.opis()}; GV: {podglad.gv.opis()}.\n"
             f"Netto {formatuj_kwote(podglad.netto)} zł, VAT {formatuj_kwote(podglad.vat)} zł, "
             f"brutto {formatuj_kwote(podglad.brutto)} zł.\n"
             "Wysłanej do KSeF faktury nie da się cofnąć."
@@ -440,17 +446,38 @@ class PlanyFakturDialog(QDialog):
         ):
             return
         self._ustaw_zajety(True, f"Wystawianie faktury z planu nr {plan.id}…")
+        self._zlecenie_wystawienia = {
+            "opis": f"Zatwierdzenie planu nr {plan.id}",
+            "plan_id": plan.id,
+            "srodowisko": self._stan.ksef_srodowisko,
+            "potwierdzono_9a": potwierdzono_9a,
+            "data_wystawienia_nadpisana": nadpisana,
+            "data_sprzedazy_nadpisana": nadpisana_sprzedazy,
+        }
+        self._wyslij_wystawienie()
+
+    def _wyslij_wystawienie(self, *, potwierdzono_przesuniecie_progu_oss: bool = False) -> None:
+        """Zleca wystawienie tymi argumentami, które właściciel widział w potwierdzeniu. Ponowienie po modalu progu OSS
+        idzie tym samym zleceniem z flagą: odmowa pada przed rezerwacją numeru, więc nic się nie dubluje."""
+        zlecenie = self._zlecenie_wystawienia
+        assert zlecenie is not None
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSTAW,
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_fakture_z_planu),
-            opis=f"Zatwierdzenie planu nr {plan.id}",
-            plan_id=plan.id,
-            srodowisko=self._stan.ksef_srodowisko,
-            potwierdzono_9a=potwierdzono_9a,
-            data_wystawienia_nadpisana=nadpisana,
-            data_sprzedazy_nadpisana=nadpisana_sprzedazy,
+            **zlecenie,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         )
+
+    def _potwierdz_prog_oss(self, wyjatek: OssError) -> None:
+        """Odmowa progu: pokazuje treść odmowy w `ModalProguOssDialog`. Po zaznaczeniu zleca to samo wystawienie
+        z flagą. Anulowanie zostawia plan w stanie czekającym."""
+        self._ustaw_zajety(False)
+        modal = ModalProguOssDialog(str(wyjatek), parent=self)
+        if modal.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True, "Wystawianie faktury z planu po potwierdzeniu progu OSS…")
+        self._wyslij_wystawienie(potwierdzono_przesuniecie_progu_oss=True)
 
     def _pokaz_wznowienie(self, wynik) -> None:
         QMessageBox.information(self, "Wznowienie planu", wynik.opis)
@@ -692,6 +719,11 @@ class PlanyFakturDialog(QDialog):
         if id_polecenia == _POL_PRZED_WYSTAWIENIEM:
             self._oczekujace_wystawienie = None
         self._ustaw_zajety(False)
+        # Odmowa progu OSS pada przed numerem, więc plan został czeka: zamiast błędu pytamy o potwierdzenie
+        # i ponawiamy zlecenie tymi samymi danymi z flagą. Lista i sygnał nie są potrzebne, plan nie zmienił stanu.
+        if id_polecenia == _POL_WYSTAW and isinstance(wyjatek, OssError) and wyjatek.kod == "oss.prog_przesuniety":
+            self._potwierdz_prog_oss(wyjatek)
+            return
         # Przy wystawianiu i wznawianiu plan może zostać w stanie `wystawiana`, więc lista ma
         # pokazać stan z bazy, a ekran sygnalizuje rozstrzygnięcie tak samo jak po sukcesie.
         if id_polecenia in (_POL_WYSTAW, _POL_WZNOW):
@@ -743,7 +775,9 @@ _POLA_POZYCJI_KARTOTEKI = (
 )
 _POLA_CENY_POZYCJI = (Pole("cena_netto", "Nowa cena netto", "np. 150,00"),)
 
-_NAGLOWKI_SZABLONOW = ("Nr", "Nazwa", "Nabywca", "NIP nabywcy", "Co ile mies.", "Dzień", "Od", "Stan")
+_NAGLOWKI_SZABLONOW = (
+    "Nr", "Nazwa", "Nabywca", "NIP nabywcy", "Co ile mies.", "Dzień", "Od", "Stan", "JST i GV",
+)
 # Odpowiedzi na JST i GV z Podmiot3 jak w formularzu faktury: wybór tak/nie jest wymagany, NIP i nazwa tylko przy „tak”.
 _POLA_ZNACZNIKOW_PODMIOTU = (
     Pole("jst", "Jednostka podrzędna JST (wymagane: tak albo nie)", wybory=_WYBORY_TAK_NIE),
@@ -1088,6 +1122,8 @@ class SzablonyCykliczneDialog(QDialog):
                 str(szablon.dzien_wystawienia),
                 szablon.od.isoformat(),
                 "aktywny" if szablon.aktywny else "zatrzymany",
+                f"JST {polecenia.opis_odpowiedzi(szablon.jst, szablon.jst_nip, szablon.jst_nazwa)}; "
+                f"GV {polecenia.opis_odpowiedzi(szablon.gv, szablon.gv_nip, szablon.gv_nazwa)}",
             )
             for kolumna, tekst in enumerate(wartosci):
                 self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
@@ -1251,9 +1287,7 @@ class SzablonyCykliczneDialog(QDialog):
                 self, "Szablon cykliczny", f"Szablon nr {wynik.id} ({wynik.nazwa}) wznowiony."
             )
         elif id_polecenia == _POL_SZABLONY_ZNACZNIKI:
-            QMessageBox.information(
-                self, "Szablon cykliczny", f"Zapisano odpowiedzi JST i GV szablonu nr {wynik.id} ({wynik.nazwa})."
-            )
+            QMessageBox.information(self, "Szablon cykliczny", polecenia.opis_zapisu_znacznikow(wynik))
         self.odswiez()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

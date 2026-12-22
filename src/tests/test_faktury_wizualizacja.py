@@ -18,7 +18,14 @@ from reportlab.pdfgen import canvas as reportlab_canvas
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wizualizacja
-from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
+from eliczydlo.faktury.model import (
+    DaneFaktury,
+    DaneZaliczki,
+    Podmiot,
+    PodmiotTrzeci,
+    PozycjaFaktury,
+    ZaliczkaRozliczana,
+)
 from eliczydlo.faktury.wizualizacja import Marka, _DOL_TRESCI, generuj_pdf, kod_i_url, marka_z_konfiguracji
 
 _SPRZEDAWCA = Podmiot(
@@ -261,6 +268,46 @@ def test_dluga_nazwa_nie_jest_obcinana_a_faktura_lamie_strony_z_numeracja(tmp_pa
     assert len(lp_wierszy) >= 40
     assert min(lp_wierszy) >= _DOL_TRESCI
     assert any(strona == 2 and t == "NAZWA TOWARU LUB USŁUGI" for _, strona, t, _ in polozenia)
+
+
+def test_pdf_rysuje_podmiot_trzeci_z_rola_nazwa_i_nip(tmp_path, monkeypatch):
+    """Podmiot3 z XML (jednostka podrzędna JST, rola 8) ma być na wydruku: rola, nazwa i NIP. Bez tego PDF nie
+    pokazuje, czyja to sprzedaż, a XML ją niesie. Dane fikcyjne: NIP 1234563218 ma poprawną sumę kontrolną."""
+    teksty = _przechwyc_teksty(monkeypatch)
+    dane = replace(
+        _dane(),
+        jst=True,
+        podmiot3=(PodmiotTrzeci(rola=8, nip="1234563218", nazwa="Gmina Testowa"),),
+    )
+
+    generuj_pdf(dane, b"<Faktura/>", srodowisko="test", nr_ksef=None, sciezka_wyjsciowa=tmp_path / "f.pdf")
+
+    assert "PODMIOT TRZECI" in teksty
+    assert "jednostka podrzędna JST: Gmina Testowa, NIP 1234563218" in teksty
+
+
+def test_podmiot_trzeci_przesuwa_sumy_w_dol_strony(tmp_path, monkeypatch):
+    """Blok podmiotu trzeciego wchodzi w układ pod stronami, a dalsze elementy idą od jego dolnej linii: sumy stają
+    niżej, na tej samej stronie. Ta sama faktura bez Podmiot3 daje wyżej położony napis „STAWKA”."""
+    polozenia = _przechwyc_polozenia(monkeypatch)
+    sciezka = tmp_path / "f.pdf"
+
+    generuj_pdf(_dane(), b"<Faktura/>", srodowisko="test", nr_ksef=None, sciezka_wyjsciowa=sciezka)
+    bez_podmiotu = next(
+        (strona, y) for _, strona, t, y in reversed(polozenia) if t == "STAWKA"
+    )
+    polozenia.clear()
+
+    dane = replace(
+        _dane(), jst=True, podmiot3=(PodmiotTrzeci(rola=8, nip="1234563218", nazwa="Gmina Testowa"),),
+    )
+    generuj_pdf(dane, b"<Faktura/>", srodowisko="test", nr_ksef=None, sciezka_wyjsciowa=sciezka)
+    z_podmiotem = next(
+        (strona, y) for _, strona, t, y in reversed(polozenia) if t == "STAWKA"
+    )
+
+    assert z_podmiotem[0] == bez_podmiotu[0]
+    assert z_podmiotem[1] < bez_podmiotu[1]
 
 
 def test_slownie_termin_w_dniach_i_stawki_w_kolejnosci_ustawowej(tmp_path, monkeypatch):

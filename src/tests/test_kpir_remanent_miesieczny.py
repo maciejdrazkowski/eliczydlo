@@ -229,6 +229,7 @@ def _profil_kwartalny(conn: sqlite3.Connection, forma: str) -> None:
         nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Marszałkowska 100/102",
         zaliczki_sposob="kwartalne",
+        wczesniejsza_dzialalnosc=False,
     )
 
 
