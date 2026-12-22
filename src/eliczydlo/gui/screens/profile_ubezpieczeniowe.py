@@ -851,6 +851,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_POPRAW_PODSTAWE,
             _POL_MZP,
             _POL_USUN_ULGE,
+            _POL_DEZAKTYWUJ_OSOBE,
             _POL_HISTORIA,
         ):
             router.zarejestruj(id_polecenia, self._blad)

@@ -1173,3 +1173,30 @@ def test_przycisk_skladki_za_miesiac_zapisuje_wiersz_skladki_recznej(qtbot, wate
         lambda: _wiersze_bazy(sciezka_bazy, "SELECT miesiac, kwota FROM skladka_reczna_miesiaca") == [("2026-07", "1234.56")],
         timeout=5000,
     )
+
+
+def test_odmowa_dezaktywacji_z_okna_zdejmuje_zaslone_i_zostawia_przyciski(qtbot, watek_okna, monkeypatch):
+    """Uwaga 7 (średnia): zlecenie „Dezaktywuj osobę” bez wpisu w krotce routera nie dochodzi do `_blad`, więc
+    zasłona „Wczytywanie danych…” zostaje, a przyciski wyłączone. Tu osoba ma okres bez końca, więc usługa
+    odmawia. Po odmowie zasłona ma być zdjęta, przyciski włączone, a osoba nadal aktywna.
+
+    MUTACJA: usuń `_POL_DEZAKTYWUJ_OSOBE` z krotki `router.zarejestruj` w `gui/screens/profile_ubezpieczeniowe.py`
+    — ten test czerwienieje (błąd nie wraca, zasłona wisi)."""
+    cfg, watek, sciezka_bazy = watek_okna
+    _okres_z_wplata_za_czerwiec(sciezka_bazy)
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    bledy: list[BaseException] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.profile_ubezpieczeniowe.pokaz_blad_domenowy",
+        lambda rodzic, wyjatek: bledy.append(wyjatek),
+    )
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+
+    ekran._dezaktywuj_osobe()
+
+    qtbot.waitUntil(lambda: bledy, timeout=5000)
+    assert isinstance(bledy[0], NieprawidloweDaneError)
+    assert ekran._zaslona.isHidden(), "po odmowie zasłona wisi"
+    assert ekran._przycisk_dezaktywuj.isEnabled()
+    assert ekran._przycisk_historia.isEnabled()
+    assert _wiersze_bazy(sciezka_bazy, "SELECT aktywny FROM ubezpieczony") == [(1,)]
