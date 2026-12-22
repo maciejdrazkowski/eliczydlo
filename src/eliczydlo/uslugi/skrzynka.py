@@ -708,6 +708,26 @@ def _termin_crbr(data_zdarzenia: date) -> date | None:
     return dzien_roboczy_numer(data_zdarzenia, int(rejestr_regul.wartosc(klucz, data_zdarzenia)))
 
 
+def _brak_crbr_wpis_przed_rozdzialem_6(data_wpisu: date) -> _BrakTerminu:
+    """Wpis do KRS przed wejściem w życie rozdziału 6 zgłasza beneficjentów w 9 miesięcy od tego wejścia
+    (art. 195 ustawy o przeciwdziałaniu praniu pieniędzy), czyli do 13.07.2020. Ten dzień minął, więc lista
+    terminów go nie pokaże. Program nie prowadzi zapisu zgłoszeń do CRBR, więc nie wie, czy je złożono:
+    zostaje uwaga do sprawdzenia, a nie termin."""
+    poczatek = rejestr_regul.poczatek(rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH)
+    koniec = _o_miesiace(poczatek, 9)
+    return _BrakTerminu(
+        identyfikator=f"termin:crbr-przed-rozdzialem-6:{data_wpisu.isoformat()}",
+        tytul="Zgłoszenie beneficjentów do CRBR po wpisie sprzed rozdziału 6",
+        zdanie=(
+            f"Spółka wpisana do KRS {data_wpisu.isoformat()}, przed {poczatek.strftime('%d.%m.%Y')}, miała zgłosić "
+            f"beneficjentów rzeczywistych do CRBR do {koniec.strftime('%d.%m.%Y')} (art. 195 ustawy o przeciwdziałaniu "
+            "praniu pieniędzy). Program nie prowadzi zapisu zgłoszeń do CRBR, więc nie wie, czy je złożono."
+        ),
+        cel_nawigacji="",
+        naprawa="Sprawdź w CRBR, czy zgłoszenie jest. Program nie składa zgłoszeń do CRBR.",
+    )
+
+
 def _terminy_zdarzen(
     zdarzenia: tuple[uslugi_zdarzenia.Zdarzenie, ...],
     zakonczony: ksiegi_model.OkresObrotowy | None,
@@ -749,6 +769,8 @@ def _terminy_zdarzen(
                         f"Zgłoszenie do CRBR po wpisie do KRS z {zdarzenie.data.isoformat()}",
                     )
                 )
+            else:
+                braki.append(_brak_crbr_wpis_przed_rozdzialem_6(zdarzenie.data))
         elif zdarzenie.rodzaj == "zbycie_udzialow":
             termin_crbr = _termin_crbr(zdarzenie.data)
             if termin_crbr is not None:

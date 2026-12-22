@@ -176,12 +176,14 @@ def test_crbr_14_dni_roboczych_od_10_11_2022(spolka):
     )
 
 
-def test_crbr_przed_13_10_2019_bez_pozycji(spolka):
-    """Wpis 12.10.2019: rozdz. 6 ustawy o przeciwdziałaniu praniu pieniędzy wchodzi w życie 13.10.2019,
-    więc przed tą datą reguły terminu nie ma i program nie wiąże pozycji CRBR z żadną datą."""
+def test_crbr_przed_13_10_2019_daje_uwage_o_art_195(spolka):
+    """Wpis 12.10.2019 jest przed wejściem w życie rozdziału 6 (13.10.2019). Art. 195 daje 9 miesięcy od tego dnia:
+    13.10.2019 + 9 miesięcy = 13.07.2020. Termin minął, więc nie ma go w terminach, a uwaga o obowiązku jest.
+    Przed poprawką test utrwalał, że obowiązku nie ma."""
     cfg, conn = spolka
     uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2019, 10, 12), kontekst=_kontekst())
     assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2019, 10, 1)))
+    assert "do 13.07.2020" in uslugi_skrzynka.uwaga_terminow(cfg, conn, date(2027, 1, 1))
 
 
 def test_zbycie_udzialow_crbr_14_dni_roboczych(spolka):
@@ -221,12 +223,14 @@ def test_wykreslenie_nie_daje_terminu_crbr(spolka):
     assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2027, 2, 26)))
 
 
-def test_zdarzenie_przed_rozdzialem_6_nie_rodzi_terminu_crbr(spolka):
-    """Rozdział 6 ustawy wchodzi w życie 13.10.2019 (art. 194 i 195). Wpis z 2.09.2019 nie ma obowiązku
-    CRBR, bo 14 dni roboczych wypadłoby 20.09.2019 (3-6, 9-13, 16-20.09), a przepis tego dnia jeszcze nie działał."""
+def test_zdarzenie_przed_rozdzialem_6_daje_uwage_o_art_195(spolka):
+    """Wpis z 2.09.2019 też jest przed rozdziałem 6, więc obowiązek z art. 195 (do 13.07.2020) obowiązuje.
+    Termin 14 dni roboczych nie wchodzi w grę: reguła CRBR zaczyna się 13.10.2019 (14 dni roboczych od 2.09.2019
+    wypadłoby 20.09.2019, a przepis tego dnia jeszcze nie działał). Test utrwalał błędny brak obowiązku."""
     cfg, conn = spolka
     uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2019, 9, 2), kontekst=_kontekst())
     assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2019, 9, 3)))
+    assert "do 13.07.2020" in uslugi_skrzynka.uwaga_terminow(cfg, conn, date(2027, 1, 1))
 
 
 def test_uchwala_daje_zatwierdzenie_zois_i_krs(spolka):
