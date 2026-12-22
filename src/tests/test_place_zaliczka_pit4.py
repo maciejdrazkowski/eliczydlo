@@ -29,7 +29,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.ksiegi import osoba
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.place import lista as place_lista
@@ -40,6 +40,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import pulpit as uslugi_pulpit
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
@@ -758,3 +759,87 @@ def test_qr_pit8ar_niesie_24_zl_na_mikrorachunek_z_symbolem_pit8ar(spolka):
     assert wynik.rachunek == mikrorachunek.numer(NIP_TESTOWY)[2:]
     assert wynik.tytul == f"PIT-8AR 26M12 / NIP {NIP_TESTOWY}"
     assert "|002400|" in wynik.lancuch
+
+
+# --- pozycja listy bez rodzaju umowy (sprzed migracji 0343) -----------------------------------------
+#
+# Liczby policzone z ustaw: pracownik 6000,00 to PIT-4 291 zł (jak wyżej). Lista za 2026-11 (wypłata 10.12.2026)
+# traci rodzaj pozycji, więc miesiąc 2026-12 nie ma kwoty PIT-4 ani PIT-8AR i dostaje jeden komunikat z poleceniem.
+# Lista za 2026-12 (wypłata 10.01.2027) jest w normalnym stanie: PIT-4 za 2027-01 to 291 zł i ma termin 20.02.2027.
+
+
+def _lista_z_pozycja_bez_rodzaju(cfg, conn) -> int:
+    """Zwraca numer pozycji bez rodzaju umowy (lista za 2026-11), której rodzaj zniknął jak sprzed migracji 0343."""
+    kontekst = kontekst_testowy("lista")
+    umowy = _umowy(cfg, conn, kontekst)
+    lista = _lista(
+        cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=(("pracownik", "6000,00"),)
+    )
+    pozycja = conn.execute("SELECT id FROM pozycja_listy_plac WHERE lista_plac_id = ?", (lista,)).fetchone()[0]
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL WHERE id = ?", (pozycja,))
+    _lista(cfg, conn, kontekst, umowy, miesiac="2026-12", wyplata="2027-01-10", pozycje=(("pracownik", "6000,00"),))
+    return pozycja
+
+
+def test_sumy_pomijaja_miesiac_bez_rodzaju_zamiast_odmawiac_calej_bazy(spolka):
+    cfg, conn = spolka
+    pozycja = _lista_z_pozycja_bez_rodzaju(cfg, conn)
+    assert place_lista.okresy_bez_rodzaju(conn) == {"2026-12": (pozycja,)}
+    assert place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn) == {"2027-01": Decimal("291")}
+    assert uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn) == {}
+
+
+def test_zaleglosci_bez_rodzaju_daja_wpis_z_poleceniem_zamiast_kwoty(spolka):
+    cfg, conn = spolka
+    pozycja = _lista_z_pozycja_bez_rodzaju(cfg, conn)
+    # 20.02.2027 to sobota, termin przesuwa się na 22.02 (art. 12 § 5 Ordynacji), więc 23.02 zaległość już jest.
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 2, 23))
+    pit4 = [p for p in wynik.pozycje if p.obowiazek == "Zaliczka PIT-4"]
+    assert [p.brakuje for p in pit4] == [Decimal("291")]
+    nie = [n for n in wynik.nie_sprawdzono if n.okres == "2026-12" and n.obowiazek == "PIT-4 i PIT-8AR"]
+    assert len(nie) == 1
+    assert f"`place lista pozycja-rodzaj --id {pozycja} --rodzaj R`" in nie[0].powod
+    assert "zł" not in nie[0].powod
+
+
+def test_skrzynka_ma_termin_z_komunikatem_bez_kwoty_a_nastepny_miesiac_z_kwota(spolka):
+    cfg, conn = spolka
+    pozycja = _lista_z_pozycja_bez_rodzaju(cfg, conn)
+    terminy = _pit4_terminy(cfg, conn, date(2027, 1, 15))
+    bez_kwoty = [t for t in terminy if "nie policzone" in t.opis]
+    assert [t.data_ustawowa for t in bez_kwoty] == [date(2027, 1, 20)]
+    assert f"`place lista pozycja-rodzaj --id {pozycja} --rodzaj R`" in bez_kwoty[0].opis
+    assert [t.data_ustawowa for t in terminy if "nie policzone" not in t.opis] == [date(2027, 2, 20)]
+
+
+def test_rozliczenie_miesiaca_bez_rodzaju_pokazuje_pit4_bez_kwoty(spolka):
+    cfg, conn = spolka
+    pozycja = _lista_z_pozycja_bez_rodzaju(cfg, conn)
+    wynik = _krok6(cfg, conn, date(2027, 1, 21))
+    pit4 = _pozycja_platnika(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT4)
+    assert pit4.kwota is None
+    assert pit4.pozostalo is None
+    assert f"`place lista pozycja-rodzaj --id {pozycja} --rodzaj R`" in pit4.powod_braku_kwoty
+    assert not [p for p in wynik.pozycje if p.rodzaj == podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR]
+    wynik_stycznia = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2027-01", dzisiaj=date(2027, 2, 21))
+    assert _pozycja_platnika(wynik_stycznia, podatki_wplaty.RODZAJ_ZALICZKA_PIT4).kwota == Decimal("291")
+
+
+def test_pulpit_zaleglosci_nie_wysypuja_sie_i_pokazuja_komunikat(spolka):
+    cfg, conn = spolka
+    pozycja = _lista_z_pozycja_bez_rodzaju(cfg, conn)
+    zal = uslugi_pulpit.dane_pulpitu(cfg, conn, rok=2026, dzisiaj=date(2027, 2, 23)).zaleglosci
+    assert zal is not None
+    assert not [n for n in zal.nie_sprawdzono if "nie zostały policzone" in n.powod]
+    nie = [n for n in zal.nie_sprawdzono if n.okres == "2026-12" and n.obowiazek == "PIT-4 i PIT-8AR"]
+    assert len(nie) == 1
+    assert f"`place lista pozycja-rodzaj --id {pozycja} --rodzaj R`" in nie[0].powod
+    assert [p.brakuje for p in zal.pozycje if p.obowiazek == "Zaliczka PIT-4"] == [Decimal("291")]
+
+
+def test_pit8ar_za_rok_z_pozycja_bez_rodzaju_dalej_odmawia(spolka):
+    cfg, conn = spolka
+    _lista_z_pozycja_bez_rodzaju(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError, match="pozycja-rodzaj") as blad:
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 21))
+    assert blad.value.kod == "place.pit8ar"

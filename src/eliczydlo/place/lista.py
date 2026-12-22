@@ -646,6 +646,35 @@ def ustaw_rodzaj_umowy(conn: sqlite3.Connection, pozycja_id: int, rodzaj: str) -
     return kursor.rowcount
 
 
+def okresy_bez_rodzaju(conn: sqlite3.Connection) -> dict[str, tuple[int, ...]]:
+    """Miesiące wypłaty ('RRRR-MM') ZATWIERDZONYCH list, w których pozycja z podstawą zaliczki rezydenta nie ma
+    rodzaju umowy: pozycja sprzed migracji 0343 albo rodzaj zmieniony na karcie po naliczeniu (migracja 0343 uzupełnia
+    tylko pozycje bez zmiany rodzaju). Rodzaj decyduje, czy kwota jest zaliczką PIT-4 czy ryczałtem 12 % (PIT-8AR),
+    a program go z karty nie zgaduje, więc taki miesiąc nie ma żadnej z tych kwot: sumy go pomijają w całości,
+    bo częściowa suma byłaby zaniżeniem. Wartość: numery pozycji tego miesiąca, w kolejności wystąpienia."""
+    okresy: dict[str, list[int]] = {}
+    for data_wyplaty, pozycja_id in conn.execute(
+        "SELECT l.data_wyplaty, p.id FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        f"WHERE l.status = 'zatwierdzona' AND p.rodzaj_umowy IS NULL AND {SQL_ZALICZKA_REZYDENTA} "
+        "ORDER BY l.data_wyplaty, p.id"
+    ).fetchall():
+        okresy.setdefault(str(data_wyplaty)[:7], []).append(int(pozycja_id))
+    return {okres: tuple(ids) for okres, ids in okresy.items()}
+
+
+def komunikat_bez_rodzaju(okres: str, pozycje: tuple[int, ...]) -> str:
+    """Jeden komunikat ekranów za miesiąc `okres` bez kwot z powodu pozycji bez rodzaju. Bez kwoty, bo kwota bez
+    rodzaju byłaby zgadywaniem; wskazuje polecenie, którym właściciel wpisuje rodzaj z dokumentów."""
+    numery = ", ".join(str(p) for p in pozycje)
+    polecenia = "; ".join(f"`place lista pozycja-rodzaj --id {p} --rodzaj R`" for p in pozycje)
+    return (
+        f"PIT-4 i PIT-8AR za wypłatę {okres} nie policzone: pozycja listy nr {numery} nie ma rodzaju "
+        "umowy (sprzed migracji 0343 albo rodzaj zmieniono na karcie po naliczeniu), a program go nie zgaduje. "
+        "Wpisz rodzaj (umowa_o_prace, umowa_zlecenia, powolanie albo umowa_o_dzielo): "
+        f"{polecenia}. Kwoty tego miesiąca pojawią się po wpisaniu rodzaju."
+    )
+
+
 _SQL_BEZ_RODZAJU = (
     "SELECT p.id, l.miesiac_naleznosci FROM pozycja_listy_plac AS p "
     "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -692,7 +721,7 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
     `data_wyplaty`, nie `miesiac_naleznosci`. Pozycje z ryczałtem 12 % są pominięte:
     ich kwota jest podatkiem zryczałtowanym wykazywanym w PIT-8AR (art. 42 ust. 1a), a nie
     zaliczką PIT-4. Suma w Pythonie: SUM() w SQLite zamienia teksty na liczby binarne."""
-    odmow_bez_rodzaju(conn)
+    bez_rodzaju = okresy_bez_rodzaju(conn)
     wiersze = conn.execute(
         "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.ubezpieczony_id, p.rodzaj_umowy, p.brutto, p.zaliczka "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -701,6 +730,9 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
     ).fetchall()
     sumy: dict[str, Decimal] = {}
     for data_wyplaty, miesiac_naleznosci, osoba_id, rodzaj, brutto, zaliczka in wiersze:
+        okres = str(data_wyplaty)[:7]
+        if okres in bez_rodzaju:
+            continue
         if kartoteka.pozycja_idzie_ryczaltem(
             conn,
             ubezpieczony_id=osoba_id,
@@ -709,7 +741,6 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
             przychod=Decimal(brutto),
         ):
             continue
-        okres = str(data_wyplaty)[:7]
         sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(zaliczka)
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 
@@ -717,7 +748,7 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
 def ryczalt_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     """Przychód (brutto) pozycji z ryczałtem 12 % z ZATWIERDZONYCH list za każdy miesiąc wypłaty
     ('RRRR-MM'), tylko miesiące z dodatnią sumą. Podatek liczy PIT-8AR, nie ta funkcja."""
-    odmow_bez_rodzaju(conn)
+    bez_rodzaju = okresy_bez_rodzaju(conn)
     wiersze = conn.execute(
         "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.ubezpieczony_id, p.rodzaj_umowy, p.brutto "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -726,6 +757,9 @@ def ryczalt_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     ).fetchall()
     sumy: dict[str, Decimal] = {}
     for data_wyplaty, miesiac_naleznosci, osoba_id, rodzaj, brutto in wiersze:
+        okres = str(data_wyplaty)[:7]
+        if okres in bez_rodzaju:
+            continue
         przychod = Decimal(brutto)
         if not kartoteka.pozycja_idzie_ryczaltem(
             conn,
@@ -735,7 +769,6 @@ def ryczalt_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
             przychod=przychod,
         ):
             continue
-        okres = str(data_wyplaty)[:7]
         sumy[okres] = sumy.get(okres, Decimal(0)) + przychod
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 
@@ -746,7 +779,7 @@ def podatek_ryczaltu_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, 
     policzyła i pobrała przy wypłacie (każda zaokrąglona do pełnych złotych), a nie 12 % od sumy
     przychodu: płatnik przekazuje kwoty pobranych zaliczek (art. 42 ust. 1 ustawy o PIT), więc wiersz 6
     PIT-8AR, płatność i zaległość pokazują to samo co lista."""
-    odmow_bez_rodzaju(conn)
+    bez_rodzaju = okresy_bez_rodzaju(conn)
     wiersze = conn.execute(
         "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.ubezpieczony_id, p.rodzaj_umowy, p.brutto, p.zaliczka "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -755,6 +788,9 @@ def podatek_ryczaltu_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, 
     ).fetchall()
     sumy: dict[str, Decimal] = {}
     for data_wyplaty, miesiac_naleznosci, osoba_id, rodzaj, brutto, zaliczka in wiersze:
+        okres = str(data_wyplaty)[:7]
+        if okres in bez_rodzaju:
+            continue
         if not kartoteka.pozycja_idzie_ryczaltem(
             conn,
             ubezpieczony_id=osoba_id,
@@ -763,7 +799,6 @@ def podatek_ryczaltu_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, 
             przychod=Decimal(brutto),
         ):
             continue
-        okres = str(data_wyplaty)[:7]
         sumy[okres] = sumy.get(okres, Decimal(0)) + Decimal(zaliczka)
     return {okres: suma for okres, suma in sumy.items() if suma > 0}
 

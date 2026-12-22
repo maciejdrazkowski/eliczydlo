@@ -1753,8 +1753,12 @@ def podatek_ryczaltu_zlecen_po_miesiacu(conn: sqlite3.Connection) -> dict[str, D
     podatkiem: 12 % z zleceń i dzieł (wiersz 6 PIT-8AR) i 20 % nierezydentów (wiersz 1). To suma podatku
     pobranego na listach (`place.lista`), czyli ta sama kwota co PIT-8AR, płatność i zaległość: nie stawka
     od sumy przychodu zaokrąglona raz. Oba wpłaca się do 20. dnia następnego miesiąca (art. 42 ust. 1)."""
+    bez_rodzaju = place_lista.okresy_bez_rodzaju(conn)
     sumy = place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn)
     for okres, kwota in place_lista.podatek_nierezydentow_po_miesiacu_wyplaty(conn).items():
+        if okres in bez_rodzaju:
+            # Miesiąc z pozycją bez rodzaju nie ma PIT-8AR wcale: sama część nierezydentów byłaby zaniżeniem.
+            continue
         sumy[okres] = sumy.get(okres, Decimal("0")) + kwota
     return sumy
 
@@ -1764,6 +1768,10 @@ def uwaga_nadplaty_pit4_przy_pit8ar(conn: sqlite3.Connection, okres: str) -> str
     list. Wpłata sprzed poprawki mogła zawierać zryczałtowany podatek z zleceń, którego PIT-4 nie wykazuje,
     a ta sama kwota stoi w PIT-8AR jako nieopłacona. Program niczego nie przeksięgowuje, tylko mówi, jak
     poprawić wpisy. Pusty napis, gdy nadpłaty na PIT-4 nie ma."""
+    if okres in place_lista.okresy_bez_rodzaju(conn):
+        # Zaliczka tego miesiąca nieznana (pozycja bez rodzaju): nadpłaty nie da się policzyć.
+        # Komunikat o tej pozycji mówi, co wpisać.
+        return ""
     nalezne_pit4 = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres, Decimal("0"))
     wplacono_pit4 = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])

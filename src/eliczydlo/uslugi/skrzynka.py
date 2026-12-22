@@ -1314,10 +1314,17 @@ def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Termin zaliczek PIT-4 (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT) za każdy miesiąc wypłaty, w którym
     zatwierdzone listy niosą dodatnią sumę zaliczek. Bez zatwierdzonej listy nie ma terminu."""
     okresy = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn)
-    return [
-        (termin.data_ustawowa, termin.opis)
-        for termin in (terminarz_model.termin_pit4(okres) for okres in sorted(okresy))
-    ]
+    bez_rodzaju = place_lista.okresy_bez_rodzaju(conn)
+    wynik: list[tuple[date, str]] = []
+    for okres in sorted(set(okresy) | set(bez_rodzaju)):
+        termin = terminarz_model.termin_pit4(okres)
+        if okres in bez_rodzaju:
+            # Termin zostaje, kwoty nie ma: pozycja bez rodzaju. Jeden wpis z poleceniem zamiast kwoty.
+            komunikat = place_lista.komunikat_bez_rodzaju(okres, bez_rodzaju[okres])
+            wynik.append((termin.data_ustawowa, f"{termin.opis}: {komunikat}"))
+        else:
+            wynik.append((termin.data_ustawowa, termin.opis))
+    return wynik
 
 
 def _terminy_pit8ar(conn: sqlite3.Connection) -> list[tuple[date, str]]:
