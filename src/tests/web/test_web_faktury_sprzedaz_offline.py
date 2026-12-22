@@ -684,6 +684,8 @@ class _WynikOdrzucony(_WynikPrzyjety):
 
 
 _REJESTR_VAT = "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?"
+#: Nagłówek kolumny 9 w `kpir-{rok}.csv` (nazwa z `kpir.kolumny`, nie nazwa pola w bazie).
+_NAGLOWEK_KOL9 = "Wartość sprzedanych towarów i usług"
 
 
 def _saldo_kpir(conn, faktura_id: int) -> Decimal:
@@ -719,8 +721,7 @@ def test_odrzucona_przy_dosylce_zdejmuje_ujecie_z_kpir_i_rejestru(baza_ksiegowa,
     # Eksport idzie za storno: w pliku KPiR roku wpisu suma kolumny 9 wynosi zero, a 500,00 zl znika.
     (plik_kpir,) = [p for p in pozycje[0].eksport if p.name == "kpir-2026.csv"]
     with plik_kpir.open(newline="", encoding="utf-8") as plik:
-        kol9 = [Decimal(w["kol9_wartosc_sprzedanych_towarow"]) for w in csv.DictReader(plik)
-                if w["kol9_wartosc_sprzedanych_towarow"]]
+        kol9 = [Decimal(w[_NAGLOWEK_KOL9]) for w in csv.DictReader(plik) if w[_NAGLOWEK_KOL9]]
     assert sum(kol9, Decimal("0")) == Decimal("0")
 
 
@@ -789,6 +790,13 @@ def test_wyslany_jpk_przy_dosylce_zostawia_ujecie_w_kpir_i_rejestrze(baza_ksiego
     i wiersz rejestru zostają, a Skrzynka pokazuje pozycję. Bez poprawki storno zdejmowało ujęcie, więc test jest czerwony."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
     (okres,) = wiersze(baza_ksiegowa, "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", faktura_id)[0]
+    # Wysyłka wskazuje deklarację okresu (FK `jpk_v7m_wysylka.okres`), więc okres JPK_V7M jest najpierw zapisany.
+    baza_ksiegowa.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'v7m.xml', '0', '0', '0', '0', '0', '0')",
+        (okres,),
+    )
     baza_ksiegowa.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
         "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone')",
