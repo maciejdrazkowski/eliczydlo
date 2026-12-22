@@ -9669,6 +9669,55 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_roznica_lista(args: argparse.Namespace) -> int:
+    """Wiersze różnic z zapłat z rachunku w złotych: ta sama lista, co okno i strona."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    _cfg, conn = _otworz_baze(args)
+    wiersze = uslugi_bank.wiersze_roznic_do_poprawy(conn)
+    if not wiersze:
+        print("Brak zapłat z rachunku w złotych za faktury w walucie obcej.")
+    for w in wiersze:
+        uwaga = "" if w.poprawialny else " (nie jest ostatnim wierszem faktury, więc nie da się go poprawić)"
+        print(
+            f"wiersz {w.roznica_id}: pozycja {w.pozycja_id}, {w.typ} {w.numer_faktury}, "
+            f"{w.data_platnosci.isoformat()}, pokryte {w.kwota_waluty} {w.waluta} z {w.brutto} {w.waluta}{uwaga}"
+        )
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_roznica_popraw(args: argparse.Namespace) -> int:
+    """Poprawia kwotę w walucie faktury wiersza różnicy (migracja 0280 wpisała brutto); odmowy z komunikatem."""
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    powod = f"bank roznica-kursowa popraw --wiersz {args.wiersz}"
+    try:
+        wynik = uslugi_bank.popraw_kwote_roznicy(
+            cfg,
+            conn,
+            args.wiersz,
+            parsuj_kwote(args.kwota_waluty),
+            kontekst=_kontekst(cfg, powod),
+        )
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    if not wynik.zmieniono:
+        print(
+            f"Wiersz {args.wiersz}: nie ma zmiany. Kwota w walucie faktury, część NBP i wartość płatności "
+            "są już takie; nic nie zapisano."
+        )
+    else:
+        print(f"Wiersz {args.wiersz}: kwota w walucie faktury ustawiona na {args.kwota_waluty}; KPiR przeliczony.")
+        _wypisz_eksport(wynik.eksport)
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     """Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     `bank dopasuj --help` mówił „niepewne zostają do ręcznego przejrzenia",
@@ -18959,10 +19008,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rachunek_obnizenie_dodaj.add_argument("--zobowiazanie", required=True, help="Z z deklaracji przed obniżeniem, w zł")
     rachunek_obnizenie_dodaj.add_argument("--data-zaplaty", required=True, help="RRRR-MM-DD, dzień obciążenia rachunku")
     rachunek_obnizenie_dodaj.add_argument(
-        "--stopa-procent", required=True, help="stopa referencyjna NBP w procentach, np. 5,75"
+        "--stopa-procent", required=True, help="stopa referencyjna NBP obowiązująca na dwa dni robocze przed dniem zapłaty, w procentach, np. 5,75"
     )
     rachunek_obnizenie_dodaj.add_argument(
-        "--zrodlo-stopy", required=True, help="skąd stopa, np. komunikat NBP z datą"
+        "--zrodlo-stopy", required=True, help="źródło stopy, np. komunikat NBP z datą obowiązywania stopy"
     )
     rachunek_obnizenie_dodaj.add_argument(
         "--w-calosci-z-rachunku-vat",
@@ -21064,6 +21113,28 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "czy zapłacono w mechanizmie podzielonej płatności; wymagane przy fakturze zakupu z P_18A = 1 "
             "i kwotą powyżej progu, chyba że opis wyciągu niesie podpole /VAT/; bez wartości domyślnej"
         ),
+    )
+
+    bank_roznica_parser = bank_sub.add_parser(
+        "roznica-kursowa",
+        help="różnice kursowe z zapłat z rachunku w złotych: lista i poprawka kwoty w walucie faktury",
+    )
+    bank_roznica_sub = bank_roznica_parser.add_subparsers(dest="roznica_kursowa_polecenie", required=True)
+    bank_roznica_sub.add_parser(
+        "lista", help="zapłaty z rachunku w złotych: id wiersza, faktura, data, kwota w walucie faktury"
+    )
+    bank_roznica_popraw = bank_roznica_sub.add_parser(
+        "popraw",
+        help="ustawia, ile w walucie faktury pokrywa zapłata; tylko ostatni wiersz faktury, KPiR przeliczony stornem",
+    )
+    bank_roznica_popraw.add_argument(
+        "--wiersz", type=int, required=True, metavar="ID", help="id wiersza z `bank roznica-kursowa lista`"
+    )
+    bank_roznica_popraw.add_argument(
+        "--kwota-waluty",
+        required=True,
+        metavar="KWOTA",
+        help="ile w walucie faktury pokrywa ta zapłata (program nie zgaduje); większa od tego, co zostało z faktury, to odmowa",
     )
 
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
@@ -24740,6 +24811,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_dopasuj(args)
         if args.bank_polecenie == "rozstrzygnij":
             return _polecenie_bank_rozstrzygnij(args)
+        if args.bank_polecenie == "roznica-kursowa":
+            if args.roznica_kursowa_polecenie == "lista":
+                return _polecenie_bank_roznica_lista(args)
+            return _polecenie_bank_roznica_popraw(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)
         if args.bank_polecenie == "rozrachunki":

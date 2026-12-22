@@ -120,7 +120,7 @@ def test_zaplata_z_rachunku_vat_liczy_obnizenie_z_terminu_z_okresu(klient, csrf_
             "w_calosci_z_rachunku_vat": "tak",
             "data_zaplaty": "2027-02-15",
             "stopa_procent": "5,75",
-            "zrodlo_stopy": "komunikat NBP z dnia wpisu, test",
+            "zrodlo_stopy": "komunikat NBP z 11.02.2027, test",
         },
         follow_redirects=False,
     )
@@ -168,7 +168,7 @@ def test_usuniecie_wpisu_obnizenia_pozwala_wpisac_poprawny_w_tym_samym_okresie(k
                 "w_calosci_z_rachunku_vat": "tak",
                 "data_zaplaty": "2027-02-15",
                 "stopa_procent": "5,75",
-                "zrodlo_stopy": "komunikat NBP z dnia wpisu, test",
+                "zrodlo_stopy": "komunikat NBP z 11.02.2027, test",
             },
             follow_redirects=False,
         )
