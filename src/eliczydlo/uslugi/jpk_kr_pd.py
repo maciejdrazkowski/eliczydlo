@@ -31,6 +31,7 @@ from eliczydlo.jpk import kr_pd as jpk_kr_pd
 from eliczydlo.ksiegi.model import OkresObrotowy, okres_po_id
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.wejscie import operacja
 
 ENCJA_PLIKU = "jpk_kr_pd"
 ENCJA_ZER = "jpk_kr_pd_zera"
@@ -145,7 +146,7 @@ def generuj(
     przechodzi: okres, dekrety, konta, adres, zera bez potwierdzenia, zakres
     spółki bez potwierdzenia, plik istniejący bez `nadpisz`, błąd XSD."""
     _wymagaj_ksiag_handlowych(cfg)
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         okres = okres_po_id(conn, okres_id)
         dane = jpk_kr_pd.zbierz(
             conn,
@@ -275,7 +276,7 @@ def potwierdz_zera(
             f"Nieznane pola RPD: {', '.join(nieznane)}. Dozwolone: {', '.join(jpk_kr_pd.POLA_RPD)}.",
             kod="ksiegi.jpk_kr_pd_nieznane_pole",
         )
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         okres = okres_po_id(conn, okres_id)
         if okres.status != "zamkniety":
             raise KsiegiError(
@@ -331,7 +332,7 @@ def potwierdz_zakres(
             f"Nieznany zakres: {', '.join(nieznane)}. Dozwolone: {', '.join(ZAKRESY_NIEWYKRYWALNE)}.",
             kod="ksiegi.jpk_kr_pd_nieznany_zakres",
         )
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         okres = okres_po_id(conn, okres_id)
         if okres.status != "zamkniety":
             raise KsiegiError(

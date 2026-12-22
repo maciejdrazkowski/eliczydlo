@@ -17,7 +17,7 @@ import pytest
 from lxml import etree
 
 from eliczydlo.ksiegi import osoba
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import BazaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
@@ -477,6 +477,51 @@ def test_nieznany_zakres_odmawia_przy_potwierdzeniu(spolka_jpk):
             cfg, conn, okres_id, ["wymyslony"], kontekst=kontekst_testowy(_KONTEKST_TESTU)
         )
     assert blad.value.kod == "ksiegi.jpk_kr_pd_nieznany_zakres"
+
+
+def _liczba_dziennika(conn, operacja: str) -> int:
+    return conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+
+
+def test_obca_baza_nie_zapisuje_zakresu_w_dzienniku(spolka_jpk):
+    # Config spółki A, a w kontekście NIP innej spółki: zapis do cudzej bazy odmawia przed wpisem.
+    cfg, conn, okres_id = spolka_jpk
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    przed = _liczba_dziennika(conn, "jpk.kr_pd.potwierdz_zakres")
+    with pytest.raises(BazaError) as blad:
+        uslugi_jpk_kr_pd.potwierdz_zakres(
+            cfg, conn, okres_id, ["zalacznik_3"], kontekst=kontekst_testowy(_KONTEKST_TESTU, nip="1111111111")
+        )
+    assert blad.value.kod == "baza.niezgodny_podmiot"
+    assert _liczba_dziennika(conn, "jpk.kr_pd.potwierdz_zakres") == przed
+
+
+def test_obca_baza_nie_generuje_pliku_ani_wpisu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    with pytest.raises(BazaError) as blad:
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU, nip="1111111111"),
+            data_wytworzenia=DATA_WYTWORZENIA,
+        )
+    assert blad.value.kod == "baza.niezgodny_podmiot"
+    katalog = cfg.sciezka("biezace") / str(_ROK) / "jpk"
+    assert (list(katalog.glob("JPK_KR_PD_*.xml")) if katalog.exists() else []) == []
+    assert _liczba_dziennika(conn, "jpk.kr_pd.generuj") == 0
+
+
+def test_wpis_zakresu_niesie_koperte_polecenia_w_dzienniku(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    kontekst = kontekst_testowy("potwierdzenie z testu koperty")
+    uslugi_jpk_kr_pd.potwierdz_zakres(cfg, conn, okres_id, ["zalacznik_3"], kontekst=kontekst)
+    wiersz = conn.execute(
+        "SELECT command_id, source, reason FROM dziennik_zdarzen WHERE operacja = ?",
+        ("jpk.kr_pd.potwierdz_zakres",),
+    ).fetchone()
+    assert tuple(wiersz) == (kontekst.command_id, "test", "potwierdzenie z testu koperty")
 
 
 def test_konto_bez_znacznika_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
