@@ -549,6 +549,29 @@ def test_zloz_i_zapisz_odmawia_gdy_plik_juz_jest(cfg):
     assert wyjatek.value.kod == "ksef.certyfikat_plik_istnieje"
 
 
+def test_kontynuacja_odmawia_gdy_p12_juz_jest_przed_siecia(cfg):
+    """R102#3: kontynuacja `--referencja` zapisuje ten sam plik .p12 co nowy wniosek. Sekret, który pojawił
+    się w czasie przerwanego wniosku, chroni odmowa przed siecią; bajty pliku i klucz oczekujący zostają."""
+    klucz = certyfikaty.wygeneruj_klucz()
+    sciezka_klucza = certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication")
+    sekrety.zapisz_klucz_pem(sciezka_klucza, klucz)
+    sekrety.zapisz_p12_ksef(cfg, "ksef-test.p12", cert_der=_cert_testowy(klucz), klucz=klucz)
+    plik_p12 = sekrety.sciezka_sekretu(cfg, "ksef-test.p12")
+    bajty_przed = plik_p12.read_bytes()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"odmowa musiała paść przed siecią: {request.url.path}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError, match="nie nadpisuje sekretów") as wyjatek:
+            certyfikaty.zloz_i_zapisz(
+                cfg, "test", "authentication", "", numer_referencyjny=_REF, client=client
+            )
+    assert wyjatek.value.kod == "ksef.certyfikat_plik_istnieje"
+    assert plik_p12.read_bytes() == bajty_przed
+    assert sciezka_klucza.is_file()
+
+
 def test_zloz_i_zapisz_blad_po_zlozeniu_zostawia_klucz_i_kontynuacja_go_uzywa(cfg, monkeypatch):
     """R102#1, C041#6: przekroczone czekanie po złożonym wniosku nie kasuje klucza. Kontynuacja
     `--referencja` idzie tym samym kluczem i nie składa drugiego wniosku."""

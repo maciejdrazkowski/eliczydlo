@@ -653,6 +653,8 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         "gtu": plan.gtu or "brak",
         "tp": "tak" if plan.tp else "nie",
         "budowlana": "tak" if plan.usluga_budowlana else "nie",
+        "art19a": "tak" if plan.pola.get("usluga_art19a_5pkt4") else "nie",
+        "okresowa": "tak" if plan.pola.get("usluga_okresowa") else "nie",
         "suma": (
             f"netto {kwota(podglad.netto)}, VAT {kwota(podglad.vat)}, "
             f"brutto {kwota(podglad.brutto)}"
@@ -1459,6 +1461,7 @@ def przypadek_offline(
     token_operacji: str = Form(""),
     offline_przypadek: str = Form(""),
     zakonczono: str = Form(""),
+    poczatek: str = Form(""),
 ) -> Response:
     """Deklaracja przypadku trybu offline i daty zakończenia przyczyny (art. 106nha ustawy
     o VAT), ta sama funkcja co `ksef przypadek`. Pola wchodzą bez wartości domyślnych:
@@ -1470,6 +1473,9 @@ def przypadek_offline(
         data_zakonczenia = (
             date.fromisoformat(data_iso(zakonczono, "data zakończenia przyczyny")) if zakonczono.strip() else None
         )
+        data_poczatku = (
+            date.fromisoformat(data_iso(poczatek, "początek niedostępności")) if poczatek.strip() else None
+        )
 
         def wykonaj() -> dict[str, Any]:
             wynik = polecenia.zadeklaruj_przypadek_offline(
@@ -1478,6 +1484,7 @@ def przypadek_offline(
                 faktura_id=faktura_id,
                 offline_przypadek=przypadek,
                 zakonczono=data_zakonczenia,
+                poczatek=data_poczatku,
                 kontekst=kon.kontekst(f"strona: przypadek trybu offline faktury {w.numer}"),
             )
             return {"tekst": _opis_przypadku(wynik)}
@@ -1690,6 +1697,9 @@ def _opis_dokonczenia(wynik: Any) -> str:
     odmowa = getattr(wynik, "odmowa_kpir", None)
     if odmowa:
         tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst
+    niedokonczone = getattr(wynik, "nie_dokonczono", None)
+    if niedokonczone:
+        tekst = f"NIE domknięto w całości: zapis po wysyłce nie jest pełny. {niedokonczone} " + tekst
     return tekst
 
 
@@ -1992,6 +2002,8 @@ def dodaj_szablon_cykliczny(
     gtu: str = Form(""),
     tp: str = Form(""),
     usluga_budowlana: str = Form(""),
+    usluga_art19a_5pkt4: str = Form(""),
+    usluga_okresowa: str = Form(""),
     pozycja_nazwa: str = Form(""),
     pozycja_ilosc: str = Form(""),
     pozycja_jm: str = Form(""),
@@ -2002,14 +2014,16 @@ def dodaj_szablon_cykliczny(
 ) -> Response:
     """Nowy szablon faktury cyklicznej: ta sama usluga co `faktury cykliczne dodaj` i okno. Trasa
     zamienia tylko liczby, daty i wybory tak/nie z formularza; kazde pole bez wartosci domyslnej
-    waliduje usluga albo ta trasa. GTU jest opcjonalne (puste = bez GTU), TP i usluga budowlana
-    nie maja wartosci domyslnej. Odmowa zwalnia token, bo nic nie zostalo zapisane."""
+    waliduje usluga albo ta trasa. GTU jest opcjonalne (puste = bez GTU), TP i znaczniki uslugi
+    (budowlana, art. 19a ust. 5 pkt 4, okresowa) nie maja wartosci domyslnej. Odmowa zwalnia token, bo nic nie zostalo zapisane."""
     liczba_terminu = None if not termin_platnosci_dni.strip() else liczba_calkowita(termin_platnosci_dni, "termin")
     miesiace = liczba_calkowita(co_ile_miesiecy, "co ile miesięcy")
     dzien = liczba_calkowita(dzien_wystawienia, "dzień wystawienia")
     data_od = data_iso(od, "początek")
     tp_wybor = tak_nie(tp, "Nabywca jest podmiotem powiązanym (TP)")
     usluga_wybor = tak_nie(usluga_budowlana, "Usługa budowlana lub budowlano-montażowa")
+    art19a_wybor = tak_nie(usluga_art19a_5pkt4, "Usługa z art. 19a ust. 5 pkt 4")
+    okresowa_wybor = tak_nie(usluga_okresowa, "Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
     pozycje = [
         {
             "nazwa": pozycja_nazwa.strip(),
@@ -2045,6 +2059,8 @@ def dodaj_szablon_cykliczny(
                 gtu=gtu.strip(),
                 tp=tp_wybor,
                 usluga_budowlana=usluga_wybor,
+                usluga_art19a_5pkt4=art19a_wybor,
+                usluga_okresowa=okresowa_wybor,
             )
             return {"wynik": f"Zapisano szablon cykliczny nr {szablon_id}: {nazwa.strip()}."}
 

@@ -1112,7 +1112,7 @@ def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> K
     Jedno źródło dla `jpk.dane.zbierz` (P_48 i ewidencja), pozycji skrzynki i tekstu
     VAT do zapłaty. Zakup sprzed utraty wyłącza się z własnego okresu, chyba że
     właściciel go ustalił i jego okres to miesiąc utraty. Ustalony zakup z wcześniejszego
-    okresu dopisuje się do P_48 miesiąca utraty: art. 91 ust. 7d, korekta w deklaracji
+    okresu dopisuje się do P_48 miesiąca utraty zbiorczo jako K_44/K_45 (`jpk.dane`): art. 91 ust. 7d, korekta w deklaracji
     za okres, w którym wystąpiła zmiana. Ustalony zakup `brak` z miesiąca utraty też się dopisuje:
     jego VAT był w koszcie KPiR, a rejestr nie niesie dla `brak` kwot, więc P_48 i korekta biorą go z tej listy."""
     sprzedaz, zakup = uslugi_korekty_vat.wiersze_okresu(conn, okres)
@@ -1171,12 +1171,14 @@ def _wymagaj_przed_korekta_kosztu(conn: sqlite3.Connection, wiersz: NaliczonyPrz
 
 
 def _zakup_przed_utrata(
-    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, ustawienie: bool
 ) -> NaliczonyPrzedUtrata:
     """Zakup, który może dostać decyzję właściciela: wpływ przed dniem utraty w okresie
-    zwolnienia. Odmawia z komunikatem, gdy zakup tego nie spełnia (program nie zgaduje)."""
+    zwolnienia. Odmawia z komunikatem, gdy zakup tego nie spełnia (program nie zgaduje).
+    Środek trwały (flaga w rejestrze albo wiersz ewidencji) odmawia tylko przy ustawieniu decyzji:
+    decyzja zapisana przed oznaczeniem zakupu jako środka musi dać się cofnąć."""
     wiersz = conn.execute(
-        "SELECT okres FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        "SELECT okres, srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
@@ -1184,14 +1186,16 @@ def _zakup_przed_utrata(
             f"Faktura zakupu {faktura_zakupu_id} nie ma wiersza w rejestrze VAT zakupów "
             "(brak prawa do odliczenia albo faktura nie zasilona)."
         )
-    if conn.execute(
+    okres, flaga_srodka = wiersz
+    jest_srodek = bool(flaga_srodka) or conn.execute(
         "SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
-    ).fetchone() is not None:
+    ).fetchone() is not None
+    if ustawienie and jest_srodek:
         raise NieprawidloweDaneError(
             "Zakup środka trwałego nie ma tej ścieżki: korekta w okresie zmiany dla środków "
             "trwałych idzie wg art. 91 ust. 7a ustawy o VAT, a program jej nie liczy."
         )
-    for w in naliczony_przed_utrata(cfg, conn, int(wiersz[0][:4])):
+    for w in naliczony_przed_utrata(cfg, conn, int(okres[:4])):
         if w.faktura_zakupu_id == faktura_zakupu_id:
             return w
     raise NieprawidloweDaneError(
@@ -1210,7 +1214,7 @@ def ustaw_zwiazek_zakupu(
     zamiarem do dnia zmiany. Zostawia wpis w dzienniku."""
     with operacja(conn, kontekst):
         with transakcja(conn):
-            wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id)
+            wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id, ustawienie=True)
             _wymagaj_przed_korekta_kosztu(conn, wiersz, "ustawić")
             if wiersz.data_decyzji is not None:
                 raise NieprawidloweDaneError(
@@ -1244,7 +1248,7 @@ def cofnij_zwiazek_zakupu(
     nie ma jej już nigdzie indziej."""
     with operacja(conn, kontekst):
         with transakcja(conn):
-            wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id)
+            wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id, ustawienie=False)
             _wymagaj_przed_korekta_kosztu(conn, wiersz, "cofnąć")
             if wiersz.data_decyzji is None:
                 raise NieprawidloweDaneError(

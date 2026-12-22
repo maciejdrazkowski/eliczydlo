@@ -80,6 +80,7 @@ _FRAZA_ZAKONCZENIA = "ZAPISZ ZAKOŃCZENIE"
 _FRAZA_SPISU_ZAKONCZENIA = "ZAPISZ SPIS ZAKOŃCZENIA"
 _FRAZA_PRZEKSZTALCENIA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
 _FRAZA_SPISU_PRZEKSZTALCENIA = "ZAPISZ SPIS PRZEKSZTAŁCENIA"
+_FRAZA_KOREKTY_PRZEKSZTALCENIA = "KORYGUJ WPIS PRZEKSZTAŁCENIA"
 _WIERSZE_DOMYSLNIE = 10
 _WIERSZE_MAKS = 50
 
@@ -162,6 +163,8 @@ def _widok_przeksztalcenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]
         "token_spisu": operacje.nowy_token(),
         "fraza_przeksztalcenia": _FRAZA_PRZEKSZTALCENIA,
         "fraza_spisu": _FRAZA_SPISU_PRZEKSZTALCENIA,
+        "token_korekty": operacje.nowy_token(),
+        "fraza_korekty": _FRAZA_KOREKTY_PRZEKSZTALCENIA,
     }
 
 
@@ -479,6 +482,35 @@ def przeksztalcenie_data(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "przeksztalcenie_zapis", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, "Wpis przekształcenia")
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
+
+
+@router.post("/remanenty/przeksztalcenie/korekta")
+def przeksztalcenie_korekta(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Poprawa błędnie wpisanej daty wpisu: TA SAMA usługa co CLI (`przeksztalcenie korekta`) i okno
+    (`klienci.polecenia.korekta_przeksztalcenia`). Brak frazy albo zła data to 400 przed zmianą."""
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, _FRAZA_KOREKTY_PRZEKSZTALCENIA)
+        try:
+            nowa = date.fromisoformat(data.strip())
+        except ValueError as blad:
+            raise HTTPException(status_code=400, detail="Data wpisu do KRS w zapisie RRRR-MM-DD.") from blad
+
+        def wykonaj() -> dict[str, str]:
+            kontekst = kon.kontekst(f"strona: korekta wpisu przekształcenia na {nowa.isoformat()}")
+            wynik = polecenia.korekta_przeksztalcenia(kon.cfg, kon.conn, nowa, kontekst=kontekst)
+            return {
+                "tekst": f"Wpis przekształcenia poprawiony z {wynik.data_poprzednia.isoformat()} "
+                f"na {wynik.data_wpisu.isoformat()}. " + " ".join(wynik.konsekwencje)
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "przeksztalcenie_korekta", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Korekta wpisu przekształcenia")
         return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
 
 

@@ -287,7 +287,8 @@ def test_art19a_bez_terminu_platnosci_odmawia_przed_numerem() -> None:
 def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
     """Najem wystawiony 28.09.2026 (poniedziałek), sprzedaż 31.10.2026 (sobota), termin 30.10.2026.
     Art. 19a ust. 5 pkt 4: obowiązek VAT z wystawienia, czyli 28.09, a kurs z dnia roboczego przed nim,
-    czyli piątek 25.09. Bez flagi obowiązek to data sprzedaży 31.10 i kurs z 30.10. Bez poprawki
+    czyli piątek 25.09. Bez flagi obowiązek to data sprzedaży 31.10, ale faktura wystawiona 28.09 jest przed
+    nim, więc kurs idzie z dnia wystawienia (art. 31a ust. 2): znów 25.09. Bez poprawki
     konstruktor `PolaFaktury` nie zna pola i test pada już na `_pola`."""
     pozycje = pozycje_z_wierszy([_WIERSZ])
     pola = _pola(
@@ -309,7 +310,7 @@ def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
         dane.data_sprzedazy,
         dane.data_wystawienia,
         usluga_budowlana=False,
-    ) == date(2026, 10, 30)
+    ) == date(2026, 9, 25)
 
 
 def _dane_ze_wspolnej(*, termin: str | None) -> DaneFaktury:

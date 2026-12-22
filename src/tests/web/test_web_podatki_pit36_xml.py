@@ -228,7 +228,7 @@ def test_pobranie_z_dobrym_skrotem_oddaje_zapisany_plik(klient, csrf_sesji, usta
 
 
 @pokrywa_mutacje("zapisz_xml_pit36")
-def test_pobranie_ze_zlym_skrotem_nie_oddaje_pliku(klient, csrf_sesji, zeznanie):
+def test_pobranie_ze_zlym_skrotem_nie_oddaje_pliku(klient, csrf_sesji, ustawienia, zeznanie):
     # Dane są, więc zapis przechodzi i dopiero porównanie SHA-256 odmawia. Plik zostaje zapisany
     # na nowo, ale nie leci do przeglądarki.
     odp = _post(
@@ -240,9 +240,12 @@ def test_pobranie_ze_zlym_skrotem_nie_oddaje_pliku(klient, csrf_sesji, zeznanie)
         sha256="0" * 64,
     )
 
+    plik: Path = ustawienia.cfg.sciezka("biezace") / ROK / "deklaracje" / f"{ROK}-pit36.xml"
+
     assert odp.status_code == 409, odp.text
     assert "inny SHA-256" in odp.text
     assert odp.headers.get("content-disposition") is None
+    assert plik.is_file()
 
 
 def test_rodzaj_darowizny_odbudowy_ma_ustawowy_zakres(klient, csrf_sesji):

@@ -324,7 +324,8 @@ class KreatorFakturyDialog(QDialog):
         self._checkbox_fp = QCheckBox("Faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO")
         self._checkbox_fp.setToolTip(
             "Faktura do paragonu nie wchodzi do sum deklaracji, bo kwota jest już w raporcie kasy.\n"
-            "Dla firmy wymaga jej NIP-u na paragonie (art. 106b ust. 5 ustawy o VAT), konsument go nie podaje."
+            "Dla firmy paragon musi nieść numer nabywcy: NIP, numer VAT UE albo identyfikator spoza UE "
+            "(art. 106b ust. 5 ustawy o VAT). Konsument go nie podaje."
         )
         formularz_kontrahent.addRow("", self._checkbox_fp)
         # GTU i TP idą do rejestru VAT i do JPK_V7M, tak jak w CLI (`--gtu`, `--tp`) i na stronie.
@@ -372,23 +373,14 @@ class KreatorFakturyDialog(QDialog):
         self._data_wystawienia.setCalendarPopup(True)
         self._data_sprzedazy = QDateEdit(QDate.currentDate())
         self._data_sprzedazy.setCalendarPopup(True)
-        # Tor ksiąg rachunkowych: termin płatności jedzie do DEKRETU jako
-        # data wymagalności rozrachunku z odbiorcą, a wiersz poleceń
-        # (`faktury wystaw --termin`) go WYMAGA. Pole startujące
-        # dzisiejszą datą podstawiało za właściciela odpowiedź, której
-        # nie podał — okno wystawiało to, czego CLI odmawiał (reguła 5).
-        #
-        # Tor KPiR zostaje BEZ ZMIAN:
-        # `uslugi.faktury.wystaw_i_zaksieguj` nie zakłada
-        # rozrachunku, a termin na fakturze JDG jest zachowaniem
-        # zastanym — jego zmiana to osobna decyzja produktowa.
+        # Termin płatności startuje PUSTY w obu torach. Dzisiejsza data
+        # byłaby odpowiedzią za właściciela (reguła 5) i trafiałaby do FA(3)
+        # i do KSeF jako „płatne natychmiast”, czego nie da się cofnąć.
+        # Brak wyboru to brak terminu, tak jak `faktury wystaw` bez `--termin`.
+        # W torze ksiąg rachunkowych (spółka) brak terminu blokuje wysyłkę,
+        # bo rozrachunek z odbiorcą bez wymagalności program nie zakłada.
         self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(cfg)
-        self._termin_platnosci: QDateEdit
-        if self._ksiegi_handlowe:
-            self._termin_platnosci = PoleDatyBezWartosciPoczatkowej()
-        else:
-            self._termin_platnosci = QDateEdit(QDate.currentDate())
-            self._termin_platnosci.setCalendarPopup(True)
+        self._termin_platnosci = PoleDatyBezWartosciPoczatkowej()
         self._combo_tryb_vat = QComboBox()
         # Bez wartości z góry: tryb decyduje o JPK_V7M, więc program nie wybiera go za użytkownika.
         # Pusty wybór odmawia przed rezerwacją numeru (domena: „Pole tryb VAT”).
@@ -408,6 +400,8 @@ class KreatorFakturyDialog(QDialog):
         self._checkbox_usluga_budowlana.setToolTip(
             "Obowiązek podatkowy w VAT powstaje wtedy z chwilą WYSTAWIENIA faktury\n"
             "(art. 19a ust. 5 pkt 3 lit. a ustawy o VAT), a nie z chwilą wykonania.\n"
+            "Dotyczy tylko nabywcy będącego podatnikiem albo osobą prawną (art. 106b ust. 1 pkt 1).\n"
+            "Przy nabywcy bez identyfikatora (BrakID) program takiej faktury nie wystawi.\n"
             "Przy przełomie miesiąca faktura trafia do innego JPK_V7M niż do księgi.\n"
             "To NIE jest to samo co załącznik nr 15 przy pozycji (podzielona płatność)."
         )
@@ -919,13 +913,8 @@ class KreatorFakturyDialog(QDialog):
     # --- wystawienie ---
 
     def _termin_wybrany(self) -> date | None:
-        """Termin płatności z formularza albo `None`, gdy pole toru ksiąg
-        jeszcze nie ma daty. W torze KPiR pole jest zwykłym `QDateEdit`
-        z dzisiejszą datą (zachowanie zastane) i `None` nie wystąpi."""
-        pole = self._termin_platnosci
-        if isinstance(pole, PoleDatyBezWartosciPoczatkowej):
-            return pole.wartosc()
-        return _data_z_pola(pole)
+        """Termin płatności z formularza albo `None`, gdy pole nie ma wyboru (jak `--termin` w CLI)."""
+        return self._termin_platnosci.wartosc()
 
     def _wystaw(self) -> None:
         nip = self._pole_nip.text().strip()
@@ -971,10 +960,14 @@ class KreatorFakturyDialog(QDialog):
 
         try:
             waluta = self._pole_waluta.text().strip().upper() or "PLN"
-            dane_waluty = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)")
+            dane_podgladu = zbuduj_dane("(przed numeracją)")
+            dane_waluty = None if waluta == "PLN" else dane_podgladu
             kurs = None if dane_waluty is None else dane_waluty.kurs
             sumy = podsumuj_pozycje(
-                pozycje, _data_z_pola(self._data_sprzedazy), kurs=None if kurs is None else kurs.kurs
+                pozycje,
+                _data_z_pola(self._data_sprzedazy),
+                nabywca_podatnik=dane_podgladu.nabywca.czy_podatnik,
+                kurs=None if kurs is None else kurs.kurs,
             )
             rownowartosc = (
                 None if dane_waluty is None else (dane_waluty.netto_pln, dane_waluty.vat_pln, dane_waluty.brutto_pln)

@@ -430,7 +430,8 @@ def suma_wierszy(
         _pozycja_z_wiersza_formularza(wiersz, numer)
         for numer, wiersz in enumerate(wiersze, start=1)
     )
-    sumy = podsumuj_pozycje(pozycje, na_dzien)
+    # P_18A nie wchodzi do wyniku (tylko netto, VAT i brutto), więc nabywca nie ma tu znaczenia.
+    sumy = podsumuj_pozycje(pozycje, na_dzien, nabywca_podatnik=True)
     return (sumy.netto, sumy.vat, sumy.brutto)
 
 

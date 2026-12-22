@@ -345,8 +345,9 @@ def _zakup_poza_ksef(
     if rekord[2] == "BRAK":
         kol5 = rekord[1]
     else:
+        # Kod kraju ISO (GR dla Grecji), a nie prefiks VAT UE (EL): K_4A przyjmuje tylko słownik kodów kraju.
         dostawca = klasyfikuj_dostawce(rekord[1], rekord[2])
-        kol5 = (dostawca.kod_kraju_tin or dostawca.kraj) + dostawca.nr_bez_kodu
+        kol5 = dostawca.kraj + dostawca.nr_bez_kodu
     if not rekord[4]:
         raise VatJpkError(
             f"Wiersz lp={lp} (rok {rok}): faktura spoza KSeF id={zrodlo_id} nie ma adresu dostawcy (K_5B). "

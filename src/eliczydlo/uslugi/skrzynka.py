@@ -2612,7 +2612,7 @@ def _pozycje_pfron(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrz
                 f"Przy {wplata.etaty_zatrudnienia} etatach brakuje {wplata.brakujace_etaty} etatu do wskaźnika "
                 f"6 % osób niepełnosprawnych (art. 21 ust. 1). Kwota to {stawka} % przeciętnego wynagrodzenia "
                 f"z komunikatu GUS ({wplata.przecietne_wynagrodzenie} zł) razy brakujące etaty. "
-                "Wpłać i przepisz kwoty do deklaracji DEK-I-0 do dnia terminu."
+                f"Wpłać i przepisz kwoty do deklaracji DEK-I-0 do dnia terminu. {wplata.zastrzezenie}"
             ),
             termin=termin.data,
             termin_tekst=_termin_tekst(termin.data, dzisiaj),
@@ -2627,7 +2627,9 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
     rok = dzisiaj.year
     styczen = date(rok, 1, 1)
     obowiazkowy = place_zfss.obowiazek(place_kartoteka.etaty_w_okresie(conn, styczen, styczen), dzien=styczen)
-    if not place_kartoteka.zfss_dobrowolny(conn) and not obowiazkowy:
+    # Terminy rat wiążą tylko fundusz z mocy prawa. Fundusz na wniosek pracodawcy poniżej 50 etatów ich nie ma
+    # (art. 6 ust. 2a), więc nie tworzy pozycji terminowych nawet przy błędzie zestawienia.
+    if not obowiazkowy:
         return ()
     try:
         zestawienie = uslugi_place.zestawienie_zfss(conn, rok, dzisiaj=dzisiaj)
@@ -2656,7 +2658,7 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
             for rata in raty
         )
     odpis = zestawienie.odpis
-    if odpis.kwota == 0:
+    if odpis.kwota == 0 or not odpis.terminy_ustawowe:
         return ()
     rozkład = (
         (date(rok, 5, 31), odpis.pierwsza_rata, "co najmniej 75 % odpisu do 31 maja (art. 6 ust. 2)"),
@@ -3415,7 +3417,7 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
         udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, okres)
         if udzial is None:
             continue
-        if udzial.p48_z_danych is not None:
+        if udzial.p48_z_danych is not None and udzial.naliczony is not None:
             # Zaległość z tego okresu zostaje, a udziału nie ma, bo deklaracja nie zgadza się z danymi. Pozycja może
             # więc nie znika po cichu, tylko mówi, co zrobić.
             pozycje.append(
@@ -5274,7 +5276,6 @@ def _pozycje_ioss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
         termin = terminarz_model.termin_ioss(rok, miesiac).data
         brak_wpisow = (
             not oss_sprzedaz.zestawienia_ioss(conn, rok, miesiac)
-            and not oss_sprzedaz.sprzedaz_ioss_na_fakturach(conn, rok, miesiac)
             and oss_sprzedaz.brak_sprzedazy_ioss(conn, rok, miesiac) is None
         )
         if brak_wpisow:

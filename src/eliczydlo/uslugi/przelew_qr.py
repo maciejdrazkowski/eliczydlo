@@ -38,6 +38,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -194,6 +195,11 @@ def _tytul_kodu(
             rok=rok,
             kwartal=(miesiac - 1) // 3 + 1,
             nip=cfg.firma_nip,
+        )
+    if rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU and uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
+        # Wpłata kwartalna ryczałtu niesie okres RRKk za kwartał tego miesiąca, tak jak VAT kwartalny.
+        return podatki_mikrorachunek.tytul_przelewu(
+            symbol, rok=rok, kwartal=(miesiac - 1) // 3 + 1, nip=cfg.firma_nip
         )
     if rodzaj == wplaty.RODZAJ_ZALICZKA_PIT:
         return uslugi_podatki.tytul_zaliczki_pit(cfg, conn, okres, cfg.firma_nip)

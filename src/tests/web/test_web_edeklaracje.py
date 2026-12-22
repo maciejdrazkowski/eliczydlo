@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from datetime import datetime
 
 import httpx
@@ -318,6 +319,30 @@ def test_odrzucenie_przez_bramke_pokazuje_kod_i_opis_bez_upo(
     assert pobrane.status_code == 404
 
 
+def test_status_zakonczony_oddaje_nowy_token_pola(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, plik_zeznania, monkeypatch
+):
+    """Kolejka oddaje to samo zadanie dla tego samego tokenu i numeru. Odpowiedź POST zleca zadanie w toku i niesie
+    adres odpytania z `odnow=tok-edeklaracje-status` w `hx-get`. Test nie dopisuje tego adresu sam: odpytuje
+    dokładnie ten adres z odpowiedzi. Po zakończonym sprawdzeniu odpowiedź z tego adresu oddaje nowy token pola
+    formularza, więc kolejne sprawdzenie tego numeru zleca nowe zadanie.
+    Bez poprawki odpowiedź POST nie ma `odnow` w `hx-get`, a token zostaje ten sam."""
+    odp = _status(klient, csrf_sesji)
+    adres = re.search(r'hx-get="(/zadania/[^"]+)"', odp.text)
+    assert adres is not None and adres.group(1).endswith("?odnow=tok-edeklaracje-status"), odp.text
+
+    strona = klient.get("/podatki?karta=roczne&rok=2026")
+    assert 'id="tok-edeklaracje-status"' in strona.text
+
+    _tylko_status(monkeypatch, _odpowiedz_upo(200, "pobierz UPO", _UPO))
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+
+    tekst = klient.get(adres.group(1)).text
+    assert 'id="tok-edeklaracje-status"' in tekst
+    assert TOKEN not in tekst
+
+
 def test_dokument_w_toku_podaje_numer_do_ponownego_sprawdzenia(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, plik_zeznania, monkeypatch
 ):
@@ -400,7 +425,7 @@ def test_zakonczony_status_odnawia_token_formularza(klient, csrf_sesji, ustawien
     odp = _status(klient, csrf_sesji)
 
     assert odp.status_code == 200
-    assert _nowy_token_z_odpowiedzi(odp.text, "tok-status-edeklaracji") != TOKEN
+    assert _nowy_token_z_odpowiedzi(odp.text, "tok-edeklaracje-status") != TOKEN
 
 
 def test_zakonczona_wysylka_odnawia_token_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa, plik_zeznania, monkeypatch):
