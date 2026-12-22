@@ -44,10 +44,14 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import decyzje_organu
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
+from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
+from tests.test_jpk_v7m import _zapisz_config
+from tests.test_vat_ue import _zestaw_wrzesniowy
 
 SRC = Path(__file__).resolve().parents[1]
 
@@ -305,6 +309,81 @@ def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) 
     # Jedna pozycja: 31.12.2026, nieprzesuwalna data ustawowa (art. 145m, koniec wyjątku).
     assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2026, 12, 31), date(2026, 12, 31))]
     assert "art. 145m" in terminy[0].opis
+
+
+# --- terminy z zapisów: VAT-UE, VIU-DO i raty decyzji (Skrzynka pokazuje je jako pozycje) ---
+
+
+@pytest.fixture
+def cfg_zapisow(tmp_path: Path):
+    """JDG z NIP-em, na który `test_vat_ue` wystawia faktury sprzedaży (zapis w `_zapisz_config`)."""
+    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    yield cfg, conn
+    conn.close()
+
+
+def _wydarzenia(bajty: bytes) -> list[str]:
+    """Bloki VEVENT pliku po rozwinięciu linii złamanych w 75 oktetach (RFC 5545 par. 3.1)."""
+    tekst = bajty.decode("utf-8").replace("\r\n ", "")
+    return tekst.split("BEGIN:VEVENT\r\n")[1:]
+
+
+def test_plik_ma_vat_ue_za_wrzesien_z_terminem_po_dniu_wolnym(cfg_zapisow) -> None:
+    """Faktury WDT z września 2026 (`_zestaw_wrzesniowy`) dają obowiązek VAT-UE za 2026-09.
+    Termin ustawowy 25.10.2026 to niedziela, więc przypada na poniedziałek 26.10.2026
+    (art. 12 § 5 OP). Plik ma to wydarzenie z dniem 26.10 i datą ustawową 25.10."""
+    cfg, conn = cfg_zapisow
+    _zestaw_wrzesniowy(conn)
+    wynik = uslugi_kalendarz.zapisz_kalendarz(
+        cfg, conn, "2026-10-01", "2026-12-31", kontekst=kontekst_testowy(), wytworzone=_WYTWORZONE
+    )
+    vat = [w for w in _wydarzenia(wynik.sciezka.read_bytes()) if "VAT-UE za 2026-09" in w]
+    assert len(vat) == 1
+    assert ":20261026T" in vat[0]
+    assert "Data ustawowa 2026-10-25" in vat[0]
+
+
+def test_plik_ma_viu_do_za_trzeci_kwartal_od_zgloszenia_oss(cfg_zapisow) -> None:
+    """Rejestracja OSS od 1.01.2026: kwartały 1-3 są zakończone przed 1.10.2026, a bez złożenia
+    obowiązek VIU-DO trwa. Termin 3. kwartału to 31.10.2026 (sobota) i nie przesuwa się
+    (art. 130c ust. 3 ustawy o VAT). Kwartały 1 i 2 mają terminy przed okresem: 30.04 i 31.07."""
+    cfg, conn = cfg_zapisow
+    uslugi_oss.zarejestruj(conn, kontekst=kontekst_testowy(), data_rejestracji=date(2026, 1, 1))
+    wynik = uslugi_kalendarz.zapisz_kalendarz(
+        cfg, conn, "2026-10-01", "2026-12-31", kontekst=kontekst_testowy(), wytworzone=_WYTWORZONE
+    )
+    viu = [w for w in _wydarzenia(wynik.sciezka.read_bytes()) if "VIU-DO" in w]
+    assert len(viu) == 1
+    assert "VIU-DO za 3. kwartał 2026" in viu[0]
+    assert ":20261031T" in viu[0]
+
+
+def test_plik_ma_raty_decyzji_w_dniach_terminu(cfg_zapisow) -> None:
+    """Decyzja z dwiema ratami po 2000 zł: 16.11.2026 (poniedziałek) i 15.12.2026 (wtorek).
+    Obie daty są dniami roboczymi, więc bez przesunięcia."""
+    cfg, conn = cfg_zapisow
+    decyzje_organu.dodaj(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        zobowiazanie="doplata-zeznania",
+        okres="2026",
+        rodzaj="podatek",
+        data_decyzji="2026-09-01",
+        doreczono=None,
+        kwota="4000",
+        raty=[("2026-11-16", "2000"), ("2026-12-15", "2000")],
+    )
+    wynik = uslugi_kalendarz.zapisz_kalendarz(
+        cfg, conn, "2026-10-01", "2026-12-31", kontekst=kontekst_testowy(), wytworzone=_WYTWORZONE
+    )
+    raty = [w for w in _wydarzenia(wynik.sciezka.read_bytes()) if "Rata " in w]
+    assert len(raty) == 2
+    assert any("Rata 1 z 2" in w and ":20261116T" in w for w in raty)
+    assert any("Rata 2 z 2" in w and ":20261215T" in w for w in raty)
 
 
 def test_opis_wyniku_ma_okres_liczbe_sciezke_i_skrot() -> None:

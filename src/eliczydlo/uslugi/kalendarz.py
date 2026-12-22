@@ -6,11 +6,12 @@ kalendarz`), okno i strona wołają `zapisz_kalendarz` (reguła twarda
 właściciela; niczego nie wysyła, bazy nie mutuje i do
 `dziennik_zdarzen` nie pisze, tak samo jak pliki PIT-36L XML i KEDU.
 
-Terminy bierze z `uslugi.skrzynka.terminy_podmiotu`, czyli z
-DOKŁADNIE tej samej funkcji, co Skrzynka pracy i Pulpit. Ten moduł
-nie zna zestawu reguł i nie ma prawa go znać: które reguły dotyczą
-podmiotu (status VAT w okresie, kartoteka CIT, lata ze znacznikiem TP,
-terminy roczne zależne od „dziś”) rozstrzyga tamta funkcja. Druga
+Terminy bierze z `uslugi.skrzynka`: `terminy_podmiotu` (ten sam zestaw,
+co Skrzynka pracy i Pulpit) oraz `terminy_zapisow` (VAT-UE, VIU-DO i raty,
+które Skrzynka pokazuje jako pozycje). Ten moduł nie zna zestawu reguł
+i nie ma prawa go znać: które reguły dotyczą podmiotu (status VAT w okresie,
+kartoteka CIT, lata ze znacznikiem TP, terminy roczne zależne od „dziś”)
+rozstrzyga tamta funkcja. Druga
 kopia tego wyboru rozjechałaby się z ekranami przy pierwszej poprawce
 reguł, a właściciel zobaczyłby w kalendarzu termin, którego Skrzynka
 już nie pokazuje (albo odwrotnie)."""
@@ -81,7 +82,7 @@ def terminy_w_okresie(
     wybór, które dotyczą podmiotu), pętla PRÓBKUJE tamtą funkcję po
     kolejnych dniach i zbiera to, co widzi:
 
-    1. `dzien = od`; `terminy = terminy_podmiotu(cfg, conn, dzien)`;
+    1. `dzien = od`; `terminy = _terminy_na_dzien(cfg, conn, dzien)`;
        do wyniku idą te z `data <= do`, bez powtórzeń po kluczu
        `(data_ustawowa, opis)`;
     2. następna próbka to `_nastepna_probka`: dzień po najbliższym
@@ -106,12 +107,21 @@ def terminy_w_okresie(
     zebrane: dict[tuple[date, str], Termin] = {}
     dzien = od
     while dzien <= do:
-        terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzien)
+        terminy = _terminy_na_dzien(cfg, conn, dzien)
         for termin in terminy:
             if termin.data <= do and (termin.data_ustawowa, termin.opis) not in zebrane:
                 zebrane[(termin.data_ustawowa, termin.opis)] = termin
         dzien = _nastepna_probka(dzien, terminy)
     return tuple(sorted(zebrane.values(), key=lambda t: (t.data, t.opis)))
+
+
+def _terminy_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> list[Termin]:
+    """Terminy podmiotu widziane z dnia `dzien`: zestaw Skrzynki i Pulpitu oraz terminy z zapisów
+    (VAT-UE za poprzedni miesiąc, VIU-DO, raty), które Skrzynka pokazuje jako pozycje."""
+    return [
+        *uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzien),
+        *uslugi_skrzynka.terminy_zapisow(conn, dzien),
+    ]
 
 
 def _nastepna_probka(dzien: date, terminy: list[Termin]) -> date:
