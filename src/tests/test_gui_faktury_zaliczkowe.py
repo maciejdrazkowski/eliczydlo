@@ -140,6 +140,8 @@ def test_pusty_jst_odmawia_w_oknie_przed_numerem(qtbot, watek_gotowy, zapadka_ok
     cfg, watek = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)
     _wypelnij_zaliczke(ekran)
+    # Tryb VAT jest sprawdzany przed znacznikami, więc musi być podany, żeby jedyną przyczyną odmowy był JST.
+    ekran._tryb_vat.setCurrentText("vat")
     ekran._combo_jst.setCurrentIndex(0)
     assert ekran._combo_jst.currentText() == ""
 
