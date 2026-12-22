@@ -1696,6 +1696,25 @@ def test_zawieszony_miesiac_bez_platnika_nie_pokazuje_zadnej_pozycji(tmp_path, c
     assert [z for z in wynik.pozycje if z.okres in zawieszone] == []
 
 
+def test_zawieszenie_nie_zdejmuje_dra_za_miesiac_z_okresem_wspolnika(tmp_path, conn, monkeypatch):
+    # JDG zawieszona w całości w grudniu 2026, bez płatnika, ale właściciel jest wspólnikiem w tym miesiącu. Art. 36a ust. 3
+    # u.s.u.s. zdejmuje DRA właściciela tylko bez tytułu wspólnika, więc złożenie DRA za 2026-12 (termin 20.01.2027, środa)
+    # zostaje. Okres wspólnika i płatnik są podstawione: test sprawdza połączenie tych dwóch warunków z zawieszeniem.
+    cfg = _cfg_od_startu(tmp_path, date(2026, 1, 1))
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2026-12-01", "2026-12-31", "wniosek testowy"),
+    )
+    monkeypatch.setattr(
+        uslugi_zaleglosci.uslugi_rozliczenie, "okres_wspolnika_w_miesiacu", lambda _conn, okres: okres == "2026-12"
+    )
+    monkeypatch.setattr(place_kartoteka, "czy_platnik_skladek", lambda _conn, _okres, **_: False)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 25))
+
+    assert [z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"] == ["2026-12"]
+
+
 def _zaliczki_pit(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zaleglosc]:
     return [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
 

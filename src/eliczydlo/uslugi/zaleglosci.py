@@ -1178,10 +1178,10 @@ def zaleglosci(
             # składa DRA za te osoby, więc ani zawieszenie, ani koniec działalności go nie zwalnia. Po końcu działalności
             # zostaje też DRA z tytułu wspólnika, który od działalności jednoosobowej nie zależy (art. 8 ust. 6 pkt 4
             # u.s.u.s.).
-            wlasciciel_bez_dra = zawieszony or (
-                koniec_dzialalnosci is not None
-                and not uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres)
-            )
+            # Zawieszenie i koniec zdejmują DRA właściciela tylko w miesiącu bez okresu wspólnika: tytuł wspólnika (art. 8 ust. 6
+            # pkt 4 u.s.u.s.) nie zależy od działalności jednoosobowej, więc jego DRA zostaje.
+            wspolnik = uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres)
+            wlasciciel_bez_dra = (zawieszony or koniec_dzialalnosci is not None) and not wspolnik
             if (
                 not wlasciciel_bez_dra or place_kartoteka.czy_platnik_skladek(conn, okres)
             ) and not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
@@ -1551,9 +1551,11 @@ def zaleglosci(
         ):
             continue
         # Zawieszenie w całości zdejmuje składki właściciela, nie płatnika: miesiąc z osobami zgłoszonymi ma DRA do zapłaty.
-        if podatki_profil.zawieszony_caly_okres(
-            conn, *place_kartoteka.granice_miesiaca(okres)
-        ) and not place_kartoteka.czy_platnik_skladek(conn, okres):
+        if (
+            podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres))
+            and not place_kartoteka.czy_platnik_skladek(conn, okres)
+            and not uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres)
+        ):
             continue
         try:
             if uslugi_zus.dra_za_okres(cfg, conn, okres):
