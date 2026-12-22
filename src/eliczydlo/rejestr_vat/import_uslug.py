@@ -597,29 +597,35 @@ def _komunikat_kasowy(
     )
 
 
+def _komunikat_zmiany_prawa(dzien: date) -> str:
+    """Zakup jest już zapisany, więc jego VAT należny jest w rejestrze: odmowa nie każe wykazywać go drugi raz."""
+    return (
+        f"Nie zmieniam prawa do odliczenia: podatnik jest na metodzie kasowej, a dzień obowiązku to {dzien.isoformat()}. "
+        "Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia powstaje najwcześniej w rozliczeniu za okres zapłaty, "
+        "a program odlicza w okresie dnia obowiązku i nie ma zapłaty z tego kwartału albo wcześniejszej. "
+        "Dotychczasowy wpis zostaje bez zmian, także VAT należny. Odliczenie rozlicz poza programem, w rozliczeniu za "
+        "kwartał zapłaty. Nic nie zapisano."
+    )
+
+
 def sprawdz_kasowy_zakup(
     conn: sqlite3.Connection,
     *,
     prawo: rv.PrawoDoOdliczenia | None,
-    dzien_obowiazku: date | None,
+    dzien_obowiazku: date,
     data_zaplaty: date | None,
     pola_naleznego: str,
     zaplata_w_programie: bool = True,
+    zmiana_prawa: bool = False,
 ) -> None:
     """Odmowa przed zapisem: zakup z prawem do odliczenia, którego VAT przypadłby przed zapłatą na metodzie kasowej.
     Ta sama reguła dla importu usług, dostawy z art. 17, WNT i importu towarów: zapis, zmiana prawa i ponowne
     zasilenie idą tędy. Odmowa to `VatJpkError` z kodem `KOD_KASOWY`; nic jeszcze nie zapisano."""
-    if prawo is None or prawo == "brak":
-        return
-    if dzien_obowiazku is None:
-        raise VatJpkError(
-            "Zakup nie ma dnia obowiązku podatkowego, więc program nie sprawdzi, czy podatnik jest na metodzie "
-            "kasowej (art. 86 ust. 10e ustawy o VAT). Nic nie zapisano.",
-            kod=KOD_KASOWY,
-        )
     if kasowy_bez_zaplaty(conn, prawo=prawo, dzien_obowiazku=dzien_obowiazku, data_zaplaty=data_zaplaty):
         raise VatJpkError(
-            _komunikat_kasowy(
+            _komunikat_zmiany_prawa(dzien_obowiazku)
+            if zmiana_prawa
+            else _komunikat_kasowy(
                 dzien=dzien_obowiazku,
                 data_zaplaty=data_zaplaty,
                 pola_naleznego=pola_naleznego,
@@ -630,7 +636,11 @@ def sprawdz_kasowy_zakup(
 
 
 def sprawdz_kasowy_zakup_faktury(
-    conn: sqlite3.Connection, *, faktura_zakupu_id: int, prawo: rv.PrawoDoOdliczenia | None
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    prawo: rv.PrawoDoOdliczenia | None,
+    zmiana_prawa: bool = False,
 ) -> None:
     """`sprawdz_kasowy_zakup` dla faktury już zapisanej: dzień obowiązku, zapłata, kraj dostawcy i flaga art. 17
     biorą się z jej wiersza. Woła ją zasilenie (import i art. 17) oraz zmiana prawa, zanim zapisze cokolwiek."""
@@ -645,6 +655,10 @@ def sprawdz_kasowy_zakup_faktury(
         raise NieprawidloweDaneError(
             f"Brak faktury zakupu id={faktura_zakupu_id}.", kod="rejestr_vat.zakup_poza_ksef"
         )
+    # Faktura sprzed migracji 0144 nie ma dnia obowiązku, więc metody kasowej na ten dzień nie da się sprawdzić.
+    # Zmiana jej prawa działa jak dotąd, a zasilenie i tak odmawia i każe dodać ją ponownie.
+    if f[0] is None:
+        return
     if f[4] == 1:
         pola = "K_31/K_32"
     else:
@@ -652,9 +666,10 @@ def sprawdz_kasowy_zakup_faktury(
     sprawdz_kasowy_zakup(
         conn,
         prawo=prawo,
-        dzien_obowiazku=None if f[0] is None else date.fromisoformat(f[0]),
+        dzien_obowiazku=date.fromisoformat(f[0]),
         data_zaplaty=None if f[1] is None else date.fromisoformat(f[1]),
         pola_naleznego=pola,
+        zmiana_prawa=zmiana_prawa,
     )
 
 
@@ -926,7 +941,9 @@ def ustaw_odliczenie(
             )
         _sprawdz_odliczenie(prawo_do_odliczenia, proporcja, ma_vat=True)
         rv.waliduj_podstawe(prawo_do_odliczenia, podstawa_czesciowego)
-        sprawdz_kasowy_zakup_faktury(conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo_do_odliczenia)
+        sprawdz_kasowy_zakup_faktury(
+            conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo_do_odliczenia, zmiana_prawa=True
+        )
         zakup = _stan_zakupu_importu(conn, faktura_zakupu_id)
         if zakup is None:
             # Import zapisany, gdy podatnik był nieczynny, nie ma wierszy rejestru. Skoro status na dzień obowiązku jest

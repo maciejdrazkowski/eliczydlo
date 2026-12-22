@@ -590,6 +590,7 @@ def ustaw_odliczenie(
             data_zaplaty=None,
             pola_naleznego=_pola_naleznego(korzen[1]),
             zaplata_w_programie=False,
+            zmiana_prawa=True,
         )
         objete = _rodzina_nabycia(conn, nabycie_id)
         wiersze = conn.execute(

@@ -504,7 +504,9 @@ def ustaw_odliczenie(
         if zapisane_prawo is not None and zmiana and okres_importu != biezacy:
             _rozstrzygnij_zmiane_w_innym_okresie(okres_importu, biezacy, rodzaj_zmiany)
         # Przed korektą KPiR: korekta idzie do księgi pierwsza, więc odmowa ma być przed nią, a nie tylko wycofana.
-        import_uslug.sprawdz_kasowy_zakup_faktury(conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo)
+        import_uslug.sprawdz_kasowy_zakup_faktury(
+            conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo, zmiana_prawa=True
+        )
         rok_korekty = _korekta_kosztu_po_zmianie(
             conn,
             faktura_zakupu_id,

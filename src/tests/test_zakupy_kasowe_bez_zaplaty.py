@@ -20,6 +20,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.jpk import v7k
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import zakupy_zagraniczne
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
@@ -149,6 +150,7 @@ def test_import_bez_zaplaty_na_metodzie_kasowej_odmawia_bez_zapisu(cfg, conn):
     assert blad.value.kod == _KOD
     assert "art. 86 ust. 10e" in str(blad.value)
     assert "K_29/K_30" in str(blad.value)
+    assert "VAT należny trzeba wykazać na czas" in str(blad.value)
     assert "Nic nie zapisano." in str(blad.value)
     assert _liczniki(conn) == przed
 
@@ -215,11 +217,32 @@ def test_zmiana_brak_na_pelne_przy_metodzie_kasowej_bez_zaplaty_odmawia(cfg, con
         )
 
     assert blad.value.kod == _KOD
+    # VAT należny jest już w rejestrze, więc odmowa nie każe wykazać go drugi raz poza programem.
+    assert "także VAT należny" in str(blad.value)
+    assert "trzeba wykazać" not in str(blad.value)
     assert conn.execute("SELECT prawo_do_odliczenia_importu FROM faktura_zakupu").fetchone()[0] == "brak"
     assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_zakup").fetchone()[0] == "brak"
     assert _kwoty(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup") == wiersz_przed
     # Korekta kosztu KPiR (VAT wraca do odliczenia) nie może zostać zapisana przy odmowie.
     assert _liczniki(conn) == przed
+
+
+def test_stara_faktura_bez_dnia_obowiazku_zmienia_prawo_jak_dotad(cfg, conn):
+    """Faktura sprzed migracji 0144 nie ma dnia obowiązku, więc reguły nie da się sprawdzić i zmiana przechodzi."""
+    _metoda_kasowa(conn, False)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    conn.execute("UPDATE faktura_zakupu SET data_obowiazku = NULL")
+    _metoda_kasowa(conn, True)
+
+    import_uslug.ustaw_odliczenie(
+        conn,
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        prawo_do_odliczenia="pelne",
+        proporcja=None,
+        podstawa_czesciowego=None,
+    )
+
+    assert _kwoty(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup") == [(Decimal("1000.00"), Decimal("230.00"))]
 
 
 # --- dostawa towaru z art. 17 ust. 1 pkt 5 ---
@@ -284,6 +307,7 @@ def test_zmiana_prawa_wnt_na_pelne_przy_metodzie_kasowej_odmawia_bez_zmian(cfg, 
         rv_nabycie.ustaw_odliczenie(conn, nabycie_id=wynik.id, prawo_do_odliczenia="pelne", proporcja=None)
 
     assert blad.value.kod == _KOD
+    assert "trzeba wykazać" not in str(blad.value)
     assert _kwoty(conn, "SELECT podatek_pln, vat_do_odliczenia_pln FROM rejestr_vat_nabycie_towarow") == [
         (Decimal("230.00"), None)
     ]
