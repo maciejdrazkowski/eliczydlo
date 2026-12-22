@@ -65,16 +65,20 @@ def popraw(
     status_vat: str,
     podstawa: str,
     powod: str,
+    nowy_od: date | None = None,
 ) -> int:
     """Poprawia status i podstawę wpisu kartoteki, którego okres zaczyna się `obowiazuje_od`.
+    `nowy_od` przesuwa początek (błędną datę) ostatniego okresu. Przesunięcie zmienia dni poprzedniego
+    okresu, więc granicą odmowy jest wcześniejsza z obu dat.
     Odmawia okresu rozliczonego: tak samo jak wiersz rejestru VAT, okres, który niesie złożony
     JPK za swój miesiąc albo późniejszy, zmienia się tylko poza programem. Odmowa jest przed zapisem."""
     wymagaj_ksiegi_handlowe(cfg)
     with operacja(conn, kontekst):
+        poczatek = obowiazuje_od if nowy_od is None else min(obowiazuje_od, nowy_od)
         for okres in podatki_status_vat.kartoteka_spolki(conn):
             if okres.obowiazuje_od != obowiazuje_od:
                 continue
-            miesiac = f"{okres.obowiazuje_od.year:04d}-{okres.obowiazuje_od.month:02d}"
+            miesiac = f"{poczatek.year:04d}-{poczatek.month:02d}"
             if rv.jpk_zlozony_od(conn, miesiac):
                 raise PodatkiError(
                     f"Okres statusu VAT spółki od {obowiazuje_od.isoformat()} jest już rozliczony: "
@@ -88,6 +92,7 @@ def popraw(
             status_vat=status_vat,
             podstawa=podstawa,
             powod=powod,
+            nowy_od=nowy_od,
         )
 
 

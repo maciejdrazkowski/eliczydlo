@@ -707,6 +707,7 @@ def popraw_kartoteke_spolki(
     status_vat: str = Form(""),
     podstawa: str = Form(""),
     powod: str = Form(""),
+    nowy_od: str = Form(""),
 ) -> Response:
     """Poprawa wpisu kartoteki statusu VAT spółki. Ta sama usługa co CLI `vat-spolki popraw`."""
 
@@ -719,6 +720,7 @@ def popraw_kartoteke_spolki(
             status_vat=status_vat,
             podstawa=podstawa,
             powod=powod,
+            nowy_od_tekst=nowy_od,
         )
         return [
             f"Poprawiono wpis kartoteki statusu VAT spółki nr {numer} od {obowiazuje_od.strip()}: "

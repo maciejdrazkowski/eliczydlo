@@ -3246,9 +3246,10 @@ def popraw_kartoteke_vat_spolki(
     status_vat: str,
     podstawa: str,
     powod: str,
+    nowy_od_tekst: str = "",
 ) -> int:
     """„Popraw wpis” z okna i strony: ta sama usługa co CLI `vat-spolki popraw`. Wpis wskazuje
-    dzień początku okresu (RRRR-MM-DD) z formularza."""
+    dzień początku okresu (RRRR-MM-DD) z formularza. Pusty `nowy_od_tekst` zostawia datę bez zmian."""
     try:
         obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst.strip())
     except ValueError:
@@ -3256,6 +3257,15 @@ def popraw_kartoteke_vat_spolki(
             "Data początku okresu musi mieć postać RRRR-MM-DD.",
             kod="podatki.status_vat_spolki",
         ) from None
+    nowy_od: date | None = None
+    if nowy_od_tekst.strip():
+        try:
+            nowy_od = date.fromisoformat(nowy_od_tekst.strip())
+        except ValueError:
+            raise NieprawidloweDaneError(
+                "Nowy początek okresu musi mieć postać RRRR-MM-DD.",
+                kod="podatki.status_vat_spolki",
+            ) from None
     return uslugi_vat_spolki.popraw(
         cfg,
         conn,
@@ -3264,6 +3274,7 @@ def popraw_kartoteke_vat_spolki(
         status_vat=status_vat,
         podstawa=podstawa,
         powod=powod,
+        nowy_od=nowy_od,
     )
 
 

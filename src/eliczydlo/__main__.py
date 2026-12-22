@@ -2479,8 +2479,9 @@ def _polecenie_vat_spolki_popraw(args: argparse.Namespace) -> int:
 
     try:
         obowiazuje_od = date.fromisoformat(args.od)
+        nowy_od = date.fromisoformat(args.nowy_od) if args.nowy_od else None
     except ValueError:
-        print(f"ODMOWA: data „{args.od}” nie ma postaci RRRR-MM-DD.")
+        print(f"ODMOWA: data „{args.od}” albo „{args.nowy_od}” nie ma postaci RRRR-MM-DD.")
         return 1
     cfg, conn = _otworz_baze(args)
     try:
@@ -2492,6 +2493,7 @@ def _polecenie_vat_spolki_popraw(args: argparse.Namespace) -> int:
             status_vat=args.status_vat,
             podstawa=args.podstawa,
             powod=args.powod,
+            nowy_od=nowy_od,
         )
     except (KonfiguracjaError, NieprawidloweDaneError, PodatkiError) as e:
         print(f"ODMOWA: {e}")
@@ -17298,6 +17300,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     vat_spolki_popraw.add_argument(
         "--powod", required=True, help="co było wpisane źle i dlaczego (ślad w dzienniku)"
+    )
+    vat_spolki_popraw.add_argument(
+        "--nowy-od", dest="nowy_od", default=None, metavar="RRRR-MM-DD",
+        help="nowy dzień początku, gdy błędna jest data ostatniego okresu (bez tego data zostaje)",
     )
 
     vat_spolki_lista = vat_spolki_sub.add_parser(

@@ -161,6 +161,7 @@
       {{ pole("obowiazuje_od", "Początek poprawianego okresu", kartoteka_spolki.dzisiaj, typ="date", prefiks="vat-spolki-popraw-") }}
       {{ wybor("status_vat", "Status VAT", kartoteka_spolki.statusy, prefiks="vat-spolki-popraw-") }}
       {{ pole("podstawa", "Podstawa (skąd wiadomo)", podpowiedz="np. zgłoszenie VAT-R albo zwolnienie z art. 113", prefiks="vat-spolki-popraw-") }}
+      {{ pole("nowy_od", "Nowy początek (puste = bez zmiany daty)", wymagane=False, typ="date", podpowiedz="tylko dla ostatniego okresu; poprzedni okres domknie się dniem przed nim", prefiks="vat-spolki-popraw-") }}
       {{ pole("powod", "Powód korekty", podpowiedz="co było wpisane źle i dlaczego", prefiks="vat-spolki-popraw-") }}
     {% endcall %}
   </details>
