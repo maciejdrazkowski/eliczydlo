@@ -2064,3 +2064,21 @@ def test_wyliczenie_dwoch_miesiecy_wakacji_w_roku_odmawia(tmp_path: Path):
     conn.close()
     assert marzec.value.kod == "podatki.ulga_wakacje_drugi_miesiac"
     assert (luty.podstawa, luty.emerytalne) == (Decimal("5652.00"), Decimal("1103.27"))
+
+
+def test_dwie_ulgi_preferencyjne_na_jednym_okresie_licza_od_pierwszej(tmp_path: Path):
+    """C064#8: jeden okres z dwiema ulgami preferencyjnymi, od 1.01.2025 i od 1.01.2026. Licznik idzie od
+    1.01.2025 (art. 18a ust. 1 u.s.u.s.): grudzień 2026 to miesiąc nr 24 i przechodzi, styczeń 2027 to nr 25
+    i odmawia. Podstawa 1 441,80 zł = 30% minimalnego 2026 (4 806 zł x 30%). Zerowanie licznika przez późniejszą
+    ulgę przepuściłoby styczeń 2027 jako miesiąc nr 13."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), podstawa="1441.80")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 1, 1), do=None)
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2026, 1, 1), do=None)
+
+    grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    with pytest.raises(PodatkiError, match="miesiąc nr 25") as styczen:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    conn.close()
+    assert grudzien.podstawa == Decimal("1441.80")
+    assert styczen.value.kod == "podatki.preferencja_24_miesiace"
