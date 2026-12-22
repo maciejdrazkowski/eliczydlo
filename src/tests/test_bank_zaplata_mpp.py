@@ -525,6 +525,35 @@ def test_automat_zakup_bez_p18a_nie_zapisuje_pewne(conn, tmp_path):
     assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] is None
 
 
+def test_zakup_bez_p18a_ponizej_progu_nie_pyta_o_mpp(conn, tmp_path):
+    """Faktura spoza KSeF 100,00 zł brutto (netto 81,30 zł, VAT 18,70 zł), P_18A nieznane, numer faktury w tytule i kwota
+    zgodna co do grosza. Brutto do 15 000 zł znaczy brak obowiązku MPP (art. 108a ust. 1a ustawy o VAT), więc pytanie
+    o MPP nie jest potrzebne i automat zapisuje parę jako pewną."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-A4", brutto="100.00", vat="18.70", p18a=None, data="2027-01-04")
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-100.00", opis="PRZELEW FZ-A4 KSEF-FZ-A4")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == (pozycja,)
+    assert raport.do_przejrzenia == ()
+    wiersz = conn.execute("SELECT faktura_zakupu_id, pewnosc_dopasowania FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()
+    assert wiersz[0] == faktura
+    assert wiersz[1] == "pewne"
+
+
+def test_zakup_w_euro_bez_p18a_bez_kursu_nadal_pyta_o_mpp(conn, tmp_path):
+    """P_18A nieznane i brak kursu: nie wiadomo, czy brutto w złotych przekracza próg, więc program pyta o MPP
+    (`_brak_odpowiedzi_mpp` = True), a nie zapisuje pary jako pewnej."""
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ-E4", netto="80.00", vat="18.40", brutto="98.40", kurs=None, p18a=None
+    )
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-98.40")
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()
+
+    assert dop._brak_odpowiedzi_mpp(conn, wiersz, faktura) is True
+
+
 def test_automat_vat_w_opisie_daje_pewne_bez_dopisku_105a(conn, tmp_path):
     """Faktura 24 600,00 zł brutto, VAT 4 600,00 zł, P_18A = 1. Opis niesie /VAT/ 4600,00 tej faktury, więc zapłata
     poszła w MPP: automat zapisuje parę jako pewną, znacznik MPP = 1 i nie dokłada dopisku 105a."""
@@ -551,9 +580,10 @@ def _zakup_w_euro(
     vat: str,
     brutto: str,
     kurs: str | None,
+    p18a: str | None = "1",
 ) -> int:
-    """Zakup w EUR z P_18A = 1, wystawiony i wykonany 15.12.2026. Kurs NBP z dnia 14.12.2026 jest kursem PIT
-    i VAT, więc wystarczy `kurs_nbp`. `kurs=None` to brak kursu w bazie."""
+    """Zakup w EUR z P_18A = 1 (albo `p18a`, np. None przy braku odczytu), wystawiony i wykonany 15.12.2026. Kurs NBP
+    z dnia 14.12.2026 jest kursem PIT i VAT, więc wystarczy `kurs_nbp`. `kurs=None` to brak kursu w bazie."""
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -566,7 +596,7 @@ def _zakup_w_euro(
         (
             f"KSEF-{numer}", numer, _NIP, "2026-12-15", "2026-12-15", "2026-12-15", "2026-12-15",
             "2026-12-15", netto, vat, brutto, kurs, "114/A/NBP/2026" if kurs else None,
-            _xml(tmp_path, f"{numer}.xml", "1"),
+            _xml(tmp_path, f"{numer}.xml", p18a),
         ),
     )
     conn.commit()

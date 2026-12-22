@@ -25,7 +25,7 @@ _RACHUNEK = "61 1090 1014 0000 0712 1981 2874"
 def repo(tmp_path: Path) -> Path:
     (tmp_path / "dane").mkdir()
     (tmp_path / "config.toml").write_text(
-        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
         "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n',
@@ -374,7 +374,7 @@ def test_zaplata_bez_rachunku_bez_daty_odmawia_i_nic_nie_zapisuje(repo, capsys):
 
 def test_zaplata_bez_rachunku_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(repo, capsys):
     """C038#9: gotówka za fakturę w EUR nie idzie przez rachunek, więc program nie liczy od niej różnicy kursowej.
-    Komunikat po zapisie ma to powiedzieć, tak samo jak okno i strona."""
+    Komunikat po zapisie ma to powiedzieć, tak samo jak okno i strona. Dzień zapłaty nie może być z przyszłości."""
     id_faktury = _zasiej_fakture_zakupu(repo)
     conn = db.polacz(repo / "dane" / "k.db")
     try:
@@ -392,7 +392,7 @@ def test_zaplata_bez_rachunku_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(re
         "--kwota",
         "20000",
         "--data",
-        "2027-03-01",
+        "2026-12-20",
     )
 
     wyjscie = capsys.readouterr().out

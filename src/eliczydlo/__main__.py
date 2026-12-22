@@ -8465,7 +8465,8 @@ def _polecenie_dokumenty_encje(args: argparse.Namespace) -> int:
         conn.close()
 
     for encja in lista.pozycje:
-        kwota = "" if encja.kwota is None else str(encja.kwota)
+        waluta = "" if encja.waluta is None else f" {encja.waluta}"
+        kwota = "" if encja.kwota is None else f"{encja.kwota}{waluta}"
         print(f"{encja.encja_id}\t{encja.numer}\t{encja.kontrahent}\t{encja.data}\t{kwota}")
     if lista.ucieta:
         print(f"Pokazano {len(lista.pozycje)} z {lista.razem} encji tego rodzaju: lista jest ucięta.")

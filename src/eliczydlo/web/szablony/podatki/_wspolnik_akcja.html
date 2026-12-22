@@ -61,7 +61,7 @@
     <button type="submit">Popraw okres wspólnika</button>
   </form>
   <div id="wynik-wspolnik-popraw" aria-live="polite"></div>
-  <form method="post" action="/podatki/wspolnik/usun" hx-post="/podatki/wspolnik/usun" hx-target="#wynik-wspolnik-usun">
+  <form method="post" action="/podatki/wspolnik/usun" hx-post="/podatki/wspolnik/usun" hx-target="#wynik-wspolnik-usun" hx-confirm="Usunąć wybrany okres wspólnika?">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wspolnik_usun }}">
     <label>Okres wspólnika wpisany przez pomyłkę

@@ -225,6 +225,10 @@ class RaportPullDialog(QDialog):
         uklad.addWidget(QLabel(f"Konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}"))
         uklad.addWidget(QLabel(f"Skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}"))
         uklad.addWidget(QLabel(f"Naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}"))
+        # Ten sam komunikat co w CLI (`__main__.py`) i na stronie, z wielką literą jak pozostałe etykiety okna.
+        uklad.addWidget(QLabel(
+            f"Naprawa skrótu nieudana (wiersz bez zmian, pobranie nie przerwane): {len(wynik.naprawa_bledy)}"
+        ))
 
         #: bliźniak /, ten sam mechanizm — `ostrzezenia_bezpieczenstwa`
         # jedzie w `WynikPull` od (usunięty stamtąd `print` w
@@ -243,7 +247,10 @@ class RaportPullDialog(QDialog):
             etykieta_zbiorcze.setWordWrap(True)
             uklad.addWidget(etykieta_zbiorcze)
 
-        if wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru or wynik.skrot_niezgodny or wynik.naprawione:
+        if (
+            wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru or wynik.skrot_niezgodny
+            or wynik.naprawione or wynik.naprawa_bledy
+        ):
             lista = QListWidget()
             lista.setObjectName("pull_raport_lista")
             for nr in wynik.nowe:
@@ -256,6 +263,8 @@ class RaportPullDialog(QDialog):
                 lista.addItem(f"NAPRAWIONA  {nr}")
             for opis in wynik.skrot_niezgodny:
                 lista.addItem(f"SKRÓT       {opis}")
+            for opis in wynik.naprawa_bledy:
+                lista.addItem(f"NAPRAWA BŁĄD {opis}")
             uklad.addWidget(lista)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
