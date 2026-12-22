@@ -312,3 +312,22 @@ def test_kwartalna_odmawia_gdy_rok_poprzedni_na_ryczalcie_nie_ma_ewidencji(kwart
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
     assert blad.value.kod == "ryczalt.przychod_roku_poprzedniego_nieznany"
+
+
+def test_zaliczka_kwartalna_drugi_kwartal_liczy_tylko_kwiecien_maj_czerwiec(kwartalna):
+    cfg, conn = kwartalna
+    # Ręcznie, stawka 17 % (pkt 1). I kwartał: sty 1 000 zł = 170,00 zł, lut 2 000 zł = 340,00 zł, mar 3 000 zł = 510,00 zł.
+    # II kwartał: kwi 1 000 zł = 170,00 zł, maj 250 zł = 42,50 zł, cze 200 zł = 34,00 zł, razem 246,50 zł.
+    # Pełne złote od 50 groszy w górę (art. 63 § 1 Ordynacji): 247 zł. Bez obcięcia do trzech miesięcy wyszłoby
+    # 1 266,50 zł (1 267 zł), bez zaokrąglenia 246,50 zł. Termin 20.07.2026 (art. 21 ust. 1a).
+    _wpis(conn, date(2026, 1, 10), "1000", "FV/1")
+    _wpis(conn, date(2026, 2, 10), "2000", "FV/2")
+    _wpis(conn, date(2026, 3, 10), "3000", "FV/3")
+    _wpis(conn, date(2026, 4, 10), "1000", "FV/4")
+    _wpis(conn, date(2026, 5, 10), "250", "FV/5")
+    _wpis(conn, date(2026, 6, 10), "200", "FV/6")
+    wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2026, kwartal=2, kurs_euro=None)
+    assert [m.miesiac for m in wynik.miesiace] == ["2026-04", "2026-05", "2026-06"]
+    assert [m.zaliczka for m in wynik.miesiace] == [Decimal("170.00"), Decimal("42.50"), Decimal("34.00")]
+    assert wynik.zaliczka == Decimal("247")
+    assert wynik.termin == date(2026, 7, 20)
