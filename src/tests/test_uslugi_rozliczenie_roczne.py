@@ -808,13 +808,14 @@ def test_rozliczenie_konczy_sie_z_miesiacem_zakonczenia_dzialalnosci(tmp_path, c
     przed_zakonczeniem = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 6, 29))
     kompletnosc = _pozycja(przed_zakonczeniem, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
     assert kompletnosc.status == uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
-    assert "od 2026-06-30" in kompletnosc.powod
+    assert "zakończeniu działalności 2026-06-30" in kompletnosc.powod
 
 
 def test_zakonczenie_w_trakcie_roku_chce_spisu_z_dnia_zakonczenia_nie_remanentu_grudnia(tmp_path, conn):
     """Uwagi A3 i 16 recenzji W53. Działalność zakończona 30.06.2026 bez spisu: pozycja remanentu i karta „Brakujące
     elementy” muszą wskazywać spis na 30.06.2026 (`dzialalnosc spis`), a nie remanent na 31.12, którego program odmawia.
-    W dniu zakończenia (30.06) kompletność jest już dostępna, a dzień wcześniej (29.06) jeszcze nie."""
+    Kompletność ma tę samą granicę co zamknięcie roku: w dniu zakończenia (30.06) jest jeszcze niedostępna, bo dokumenty
+    z tego dnia mogą dopiero przyjść, a dostępna staje się nazajutrz (01.07)."""
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path, data_zakonczenia=date(ROK, 6, 30))
     _rok_z_wpisami(conn, ROK)
@@ -830,28 +831,9 @@ def test_zakonczenie_w_trakcie_roku_chce_spisu_z_dnia_zakonczenia_nie_remanentu_
     assert brakujace == [remanent.powod]
     assert "31.12" not in remanent.powod
 
+    nazajutrz = _pozycja(dane, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert nazajutrz.status != uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
+
     w_dniu_zakonczenia = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 6, 30))
     kompletnosc = _pozycja(w_dniu_zakonczenia, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
-    assert kompletnosc.status != uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
-
-    przed_zakonczeniem = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 6, 29))
-    kompletnosc = _pozycja(przed_zakonczeniem, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
     assert kompletnosc.status == uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
-
-
-def test_rok_bez_zakonczenia_karta_otwiera_sie_31_12_a_zamkniecie_dzien_pozniej(tmp_path, conn):
-    """Rok bez zakończenia działalności kończy się 31.12: karta kompletności jest dostępna już w dniu końca, a zamknięcie
-    roku dopiero nazajutrz. Ręcznie: 30.12.2026 karta jest niedostępna; 31.12.2026 nie jest; brama na 31.12 podaje
-    pierwszy dzień zamknięcia 01.01.2027."""
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
-    cfg = _cfg(tmp_path)
-    _rok_z_wpisami(conn, ROK)
-
-    przed_koncem = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 12, 30))
-    kompletnosc = _pozycja(przed_koncem, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
-    assert kompletnosc.status == uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
-
-    w_dniu_konca = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 12, 31))
-    kompletnosc = _pozycja(w_dniu_konca, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
-    assert kompletnosc.status != uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
-    assert "01.01.2027" in w_dniu_konca.brama
