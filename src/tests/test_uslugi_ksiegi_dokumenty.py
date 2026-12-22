@@ -3041,3 +3041,91 @@ def test_storno_odmawia_gdy_rozrachunek_dostawcy_rozliczony_zaplata(
         )
     assert blad.value.kod == "ksiegi.rozrachunek_rozliczony"
     assert conn.execute("SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL").fetchone()[0] == 0
+
+
+def _saldo_konta_grosze(conn: sqlite3.Connection, konto: str) -> int:
+    """Wn minus Ma konta syntetycznego w groszach, z zapisów (nie z rozrachunków)."""
+    return int(
+        conn.execute(
+            "SELECT COALESCE(SUM(CASE WHEN strona = 'Wn' THEN kwota_grosze ELSE -kwota_grosze END), 0) "
+            "FROM zapis WHERE konto_numer = ?",
+            (konto,),
+        ).fetchone()[0]
+    )
+
+
+def test_domkniecie_po_cofnieciu_uzywa_tej_samej_wplaty(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Uwaga 22 recenzji W53. Faktura sprzedaży brutto 1230,00 zł (netto 1000,00, VAT 230,00) i wpłata z wyciągu 1230,00 zł.
+    Pierwsze domknięcie: dekret wpłaty na 1230,00 zł i rozliczenie. `ksiegi rozrachunki cofnij` zdejmuje tylko powiązanie,
+    zapisy zostają. Drugie domknięcie ma użyć tego samego zapisu: saldo konta 130 zostaje 1230,00 zł co do grosza,
+    a liczba dekretów się nie zmienia. Bez poprawki drugie domknięcie księguje wpłatę drugi raz: saldo 2460,00 zł,
+    o jeden dekret więcej.
+    """
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
+
+    pierwszy = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+    assert len(pierwszy.domkniete) == 1
+    assert _saldo_konta_grosze(conn, "130") == 123000
+    dekrety_po_pierwszym = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=pierwszy.domkniete[0].rozliczenie_id)
+    drugi = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+
+    assert len(drugi.domkniete) == 1
+    assert drugi.pominiete == ()
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_po_pierwszym
+    assert _saldo_konta_grosze(conn, "130") == 123000
+    assert ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(conn) == []
+
+
+def test_rozdzielona_wplata_domyka_kazda_fakture_osobno(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Uwaga 4 recenzji W53. Wpłata 1230,00 zł z wyciągu rozdzielona na dwie faktury sprzedaży: FV/2027/1 brutto
+    1000,00 zł (przydział 100000 gr) i FV/2027/2 brutto 230,00 zł (przydział 23000 gr). Pozycja ma FK NULL.
+    Bez poprawki domknięcie nie widzi pozycji: 0 domkniętych, bez dekretów wpłat, dekrety to same dwie faktury.
+    Po poprawce: dwa domknięcia, po jednym rozliczeniu na fakturę, cztery dekrety (dwie faktury i dwie wpłaty).
+    """
+    cfg, conn = spolka
+    faktura_a = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/1", netto="813.01", vat="186.99", brutto="1000.00")
+    faktura_b = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/2", netto="186.99", vat="43.01", brutto="230.00")
+    for faktura_id in (faktura_a, faktura_b):
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+        )
+    cur = conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+            typ_zrodla, hash_pozycji, pewnosc_dopasowania
+        ) VALUES ('PL61109010140000071219812874', ?, '1230.00', 'Zapłata FV/2027/1 i FV/2027/2',
+                  'wyciag.mt940', 'mt940', 'hash-podzial-4', 'pewne')
+        """,
+        (_ZAPLATA.isoformat(),),
+    )
+    pozycja_id = int(cur.lastrowid or 0)
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, 100000)",
+        (pozycja_id, faktura_a),
+    )
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, 23000)",
+        (pozycja_id, faktura_b),
+    )
+    conn.commit()
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+
+    assert sorted(d.faktura_id for d in wynik.domkniete) == sorted([faktura_a, faktura_b])
+    assert [d.kwota for d in wynik.domkniete] == [Decimal("1000.00"), Decimal("230.00")]
+    assert wynik.pominiete == ()
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 4
+    assert ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(conn) == []
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()

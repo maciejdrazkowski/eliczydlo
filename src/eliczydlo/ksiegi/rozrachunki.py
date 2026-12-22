@@ -889,8 +889,11 @@ def zgodnosc_z_ksiega(
 
 @dataclass(frozen=True)
 class PozycjaWyciaguDoRozliczenia:
-    """Pozycja wyciągu, którą bank już dopasował do faktury, a której
-    żadne rozliczenie rozrachunku jeszcze nie użyło."""
+    """Robota do zrobienia: pozycja wyciągu (albo przydział rozdzielonej wpłaty na jedną fakturę),
+    której bank już przypisał fakturę, a której żaden rozrachunek jeszcze nie użył.
+
+    Dla przydziału `kwota` to kwota tego przydziału, a nie całej pozycji, i zawsze dodatnia (sprzedaż).
+    Pozycja rozdzielona daje tyle wierszy, ile ma przydziałów."""
 
     pozycja_id: int
     data_waluty: date
@@ -914,10 +917,16 @@ def pozycje_wyciagu_bez_rozliczenia(
     komentarz od strony ksiąg.
     """
     _ustaw_row_factory(conn)
+    # Dwie drogi pozycji. Bez przydziału FK stoi na pozycji i wiersz dotyczy całej pozycji. Rozdzielona wpłata ma
+    # FK = NULL i jeden wiersz `wyciag_pozycja_przypisanie` na fakturę; każdy przydział to osobna robota, bo każda
+    # faktura ma własny rozrachunek. Przydział jest zrobiony, gdy jego wpłata zdjęła rozrachunek tej faktury
+    # (powiązanie w `wyciag_pozycja_dekret_wplaty`). Kwota przydziału idzie tekstem w złotych, jak kwota pozycji.
     sql = """
-        SELECT w.id, w.data_waluty, w.kwota, w.opis,
-               w.faktura_sprzedazy_id, w.faktura_zakupu_id,
-               w.pewnosc_dopasowania
+        SELECT * FROM (
+        SELECT w.id AS id, w.data_waluty AS data_waluty, w.kwota AS kwota, w.opis AS opis,
+               w.faktura_sprzedazy_id AS faktura_sprzedazy_id,
+               w.faktura_zakupu_id AS faktura_zakupu_id,
+               w.pewnosc_dopasowania AS pewnosc_dopasowania
           FROM wyciag_pozycja AS w
          WHERE (w.faktura_sprzedazy_id IS NOT NULL
                 OR w.faktura_zakupu_id IS NOT NULL)
@@ -929,15 +938,33 @@ def pozycje_wyciagu_bez_rozliczenia(
                 SELECT 1 FROM zaliczka_ruch_wyciagu AS z
                  WHERE z.pozycja_id = w.id
            )
+        UNION ALL
+        SELECT w.id, w.data_waluty,
+               printf('%d.%02d', p.kwota_grosze / 100, p.kwota_grosze % 100),
+               w.opis, p.faktura_sprzedazy_id, NULL, w.pewnosc_dopasowania
+          FROM wyciag_pozycja_przypisanie AS p
+          JOIN wyciag_pozycja AS w ON w.id = p.pozycja_id
+         WHERE NOT EXISTS (
+                SELECT 1 FROM zaliczka_ruch_wyciagu AS z
+                 WHERE z.pozycja_id = w.id
+           )
+           AND NOT EXISTS (
+                SELECT 1 FROM wyciag_pozycja_dekret_wplaty AS l
+                  JOIN rozliczenie_rozrachunku AS rr
+                    ON rr.wyciag_pozycja_id = l.pozycja_id
+                   AND rr.rozrachunek_id = l.rozrachunek_id
+                 WHERE l.pozycja_id = p.pozycja_id
+                   AND l.typ = 'sprzedaz'
+                   AND l.faktura_id = p.faktura_sprzedazy_id
+           )
+        ) AS s
+         WHERE (? IS NULL OR s.data_waluty >= ?)
+           AND (? IS NULL OR s.data_waluty <= ?)
+         ORDER BY s.data_waluty, s.id, s.faktura_sprzedazy_id, s.faktura_zakupu_id
     """
-    parametry: list[object] = []
-    if od is not None:
-        sql += " AND w.data_waluty >= ?"
-        parametry.append(od.isoformat())
-    if do is not None:
-        sql += " AND w.data_waluty <= ?"
-        parametry.append(do.isoformat())
-    sql += " ORDER BY w.data_waluty, w.id"
+    od_iso = None if od is None else od.isoformat()
+    do_iso = None if do is None else do.isoformat()
+    parametry: list[object] = [od_iso, od_iso, do_iso, do_iso]
 
     return [
         PozycjaWyciaguDoRozliczenia(

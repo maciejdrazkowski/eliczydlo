@@ -93,3 +93,46 @@ BEGIN
        SET entity_id = (SELECT entity_id FROM podmiot)
      WHERE rowid = NEW.rowid;
 END;
+
+-- Dekret wpłaty zapamiętany przy domknięciu (uwaga 22 recenzji). Jeden wiersz na (pozycja, rodzaj faktury, faktura):
+-- rozdzielona wpłata ma wiersz na każdą fakturę. Po `ksiegi rozrachunki cofnij` domknięcie zdejmuje ten sam zapis
+-- rozrachunkowy zamiast księgować wpłatę drugi raz. `dekret_roznicy_id` to różnica kursowa z tej samej zapłaty.
+CREATE TABLE IF NOT EXISTS wyciag_pozycja_dekret_wplaty (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pozycja_id INTEGER NOT NULL REFERENCES wyciag_pozycja (id),
+    typ TEXT NOT NULL CHECK (typ IN ('sprzedaz', 'zakup')),
+    faktura_id INTEGER NOT NULL,
+    rozrachunek_id INTEGER NOT NULL REFERENCES rozrachunek (id),
+    zapis_rozrachunkowy_id INTEGER NOT NULL REFERENCES zapis (id),
+    dekret_id INTEGER NOT NULL REFERENCES dekret (id),
+    dekret_roznicy_id INTEGER REFERENCES dekret (id),
+    kwota_grosze INTEGER NOT NULL CHECK (kwota_grosze > 0),
+    entity_id TEXT NOT NULL DEFAULT '',
+    UNIQUE (pozycja_id, typ, faktura_id)
+);
+
+-- Znacznik podmiotu jak w `wyciag_pozycja_przypisanie` i `wyciag_pozycja_cofnieta_para`. Wyzwalacz jest PRZED
+-- wypełnieniem wsteczym poniżej, żeby wiersze wstawione z rozliczeń dostały `entity_id`.
+CREATE TRIGGER IF NOT EXISTS trg_wyciag_pozycja_dekret_wplaty_entity_id
+AFTER INSERT ON wyciag_pozycja_dekret_wplaty
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE wyciag_pozycja_dekret_wplaty
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
+
+-- Istniejące domknięcia (wyciąg dopasowany do faktury, rozliczenie z wyciągu) dostają powiązanie od razu, inaczej
+-- ich `cofnij` i ponowne domknięcie zaksięgowałyby wpłatę drugi raz. Bierze się najwcześniejsze rozliczenie pozycji.
+INSERT OR IGNORE INTO wyciag_pozycja_dekret_wplaty
+    (pozycja_id, typ, faktura_id, rozrachunek_id, zapis_rozrachunkowy_id, dekret_id, kwota_grosze)
+SELECT w.id,
+       CASE WHEN w.faktura_sprzedazy_id IS NOT NULL THEN 'sprzedaz' ELSE 'zakup' END,
+       COALESCE(w.faktura_sprzedazy_id, w.faktura_zakupu_id),
+       rr.rozrachunek_id, rr.zapis_id, z.dekret_id, rr.kwota_grosze
+  FROM rozliczenie_rozrachunku AS rr
+  JOIN wyciag_pozycja AS w ON w.id = rr.wyciag_pozycja_id
+  JOIN zapis AS z ON z.id = rr.zapis_id
+ WHERE (w.faktura_sprzedazy_id IS NOT NULL OR w.faktura_zakupu_id IS NOT NULL)
+   AND z.dekret_id IS NOT NULL
+ ORDER BY rr.id;
