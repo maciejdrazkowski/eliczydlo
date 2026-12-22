@@ -23498,14 +23498,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
 
     if args.polecenie == "jpk":
-        # Pod bramą stoi WYŁĄCZNIE `pkpir` — struktura JPK_PKPiR(3) jest
+        # Pod bramą stoją `pkpir` i `uzgodnij`: uzgodnienie zestawia KPiR, więc spółka z o.o. dostaje odmowę. Struktura JPK_PKPiR(3) jest
         # księgą przychodów i rozchodów przepisaną do XML-a. Reszta
         # grupy przechodzi dla obu form: `v7m`/`wyslij`/`uzgodnij` to
         # VAT, a `st` to ewidencja środków trwałych, którą składa każdy
         # podatnik obowiązany przesyłać JPK_V7M (patrz nagłówek
         # `jpk/st.py`). Okno mówi to samo: `VAT i JPK` ma domyślne
         # `OBIE_KSIEGI`.
-        if args.jpk_polecenie == "pkpir":
+        if args.jpk_polecenie in ("pkpir", "uzgodnij"):
             odmowa = _brama_ksiege_kpir(args)
             if odmowa is not None:
                 return odmowa

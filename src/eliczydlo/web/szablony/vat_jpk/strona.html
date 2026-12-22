@@ -55,7 +55,7 @@
     <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK_V7M za {{ okres }}</h2></div>
     <div class="wiersz-przyciskow">
       {{ przycisk_pobrania("/vat-jpk/generuj-v7m", token_v7m, "Wygeneruj JPK_V7M i pobierz", [("okres", okres)], [("uzasadnienie", "Uzasadnienie korekty (tylko przy nadpłacie ponad " ~ prog_uzasadnienia_korekty ~ ", art. 81 § 2b OP; puste przy pierwszym złożeniu)")]) }}
-      <a class="przycisk" href="/vat-jpk?okres={{ okres }}&amp;uzgodnij=1">Uzgodnij KPiR z JPK</a>
+      {% if pkpir %}<a class="przycisk" href="/vat-jpk?okres={{ okres }}&amp;uzgodnij=1">Uzgodnij KPiR z JPK</a>{% endif %}
       <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk">Podgląd JPK_V7M z pliku programu</a>
     </div>
     {{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-jpk", ".xml", "8 MiB", "Podgląd JPK_V7M z pliku", [("typ", "jpk")]) }}

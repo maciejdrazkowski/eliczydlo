@@ -96,6 +96,7 @@ from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K
 from eliczydlo.jpk.v7m import WynikGeneracji
 from eliczydlo.uslugi.jpk import UWAGA_SRODOWISKO_TEST, WynikWysylkiIZapisu, srodowisko_wysylki_jpk
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_STATUS_VAT = "vat_jpk_status_vat"
 _POL_REJESTRY = "vat_jpk_rejestry"
@@ -377,6 +378,8 @@ class EkranVatJpk(QWidget):
         pasek_zwrotu = QHBoxLayout()
         pasek_zwrotu.addWidget(self._wybor_zwrotu)
         pasek_zwrotu.addWidget(self._przycisk_uzgodnij)
+        #: Uzgodnienie zestawia KPiR, której spółka z o.o. nie prowadzi: przycisk tylko tam, gdzie jest KPiR.
+        self._przycisk_uzgodnij.setVisible(not prowadzi_ksiegi_handlowe(cfg))
         pasek_zwrotu.addStretch()
 
         #: Stan 6 — bramka JPK nie odpowiedziała, wysyłka nie ma

@@ -10,8 +10,11 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import uzgodnienie
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, zapisz_xml_sme
@@ -199,6 +202,19 @@ def test_tekst_raportu_zawiera_okres_i_wynik(conn):
     tekst = raport.tekst_raportu()
     assert _OKRES in tekst
     assert "zero niewyjaśnionych rozbieżności" in tekst
+
+
+def test_uzgodnienie_odmawia_spolce_bez_kpir(conn, tmp_path):
+    """Spółka z o.o. nie prowadzi KPiR, więc uzgodnienie KPiR z JPK nie ma z czym zestawiać. Przed poprawką
+    `polecenia.uzgodnij_kpir_jpk` zwracało raport, a każda faktura spółki była zgłaszana jako BRAK wpisu KPiR.
+    Odmowa `KonfiguracjaError` pada przed odczytem rejestru (okno i strona idą tą funkcją). JDG przechodzi bez zmian."""
+    spolka = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={"firma": {"forma_prawna": "sp_zoo"}})
+    jdg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={"firma": {"forma_prawna": "jdg"}})
+
+    with pytest.raises(KonfiguracjaError):
+        polecenia.uzgodnij_kpir_jpk(spolka, conn, _OKRES, kontekst=None)
+
+    assert polecenia.uzgodnij_kpir_jpk(jdg, conn, _OKRES, kontekst=None).zgodne
 
 
 def _raport_kasy_23(conn: sqlite3.Connection, *, okres: str, dowod: str, data: str, brutto: str) -> None:
