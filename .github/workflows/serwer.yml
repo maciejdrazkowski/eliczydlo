@@ -423,7 +423,7 @@ jobs:
           poprzedni="$(git -C /usr/local/src/eliczydlo rev-parse HEAD)"
           przed_venv="$(readlink /usr/local/lib/eliczydlo/venv)"
           autor="$(stat -c %U "$ADRES_REPO")"
-          plik=src/eliczydlo/core/migrations/9999_proba_powrotu.sql
+          plik=src/eliczydlo/core/migrations/0399_proba_powrotu.sql
           printf '%s\n' 'CREATE TABLE IF NOT EXISTS proba_powrotu (id INTEGER PRIMARY KEY);' > "$ADRES_REPO/$plik"
           sudo -u "$autor" git -C "$ADRES_REPO" add "$plik"
           sudo -u "$autor" git -C "$ADRES_REPO" -c user.name=Test -c user.email=test@example.org commit -q -m "Próba powrotu: próbna migracja"
