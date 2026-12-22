@@ -3179,6 +3179,10 @@ def zapisz_wplate(
     )
 
 
+def zaliczki_cit_bez_okresu(conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[uslugi_podatki.ZaliczkaCitBezOkresu, ...]:
+    return uslugi_podatki.zaliczki_cit_bez_okresu(conn)
+
+
 def ustal_okres_wplaty_cit(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

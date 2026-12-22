@@ -142,6 +142,17 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "token_profil_ustal": operacje.nowy_token(),
         "token_roznica": operacje.nowy_token(),
         "token_roznica_usun": operacje.nowy_token(),
+        "zaliczki_bez_okresu": [
+            {
+                "id": str(z.id),
+                "data": z.data_wplaty,
+                "okres": z.okres,
+                "kwota": z.kwota,
+                "okresy": [{"id": str(numer), "etykieta": opis} for numer, opis in z.okresy],
+                "token": operacje.nowy_token(),
+            }
+            for z in polecenia.zaliczki_cit_bez_okresu(kon.conn, kontekst=kontekst)
+        ],
         "wybory_statusu": list(polecenia.WYBORY_STATUSU_CIT.items()),
         "wybory_zaliczek": list(polecenia.WYBORY_ZALICZEK_CIT.items()),
         "wybory_rodzaju": list(polecenia.WYBORY_RODZAJU_ROZNICY_CIT.items()),
@@ -463,6 +474,40 @@ def dodaj_nkup_samochodu(
 
 
 _ODPOWIEDZI_TAK_NIE = ("tak", "nie")
+
+
+@router.post("/cit/zaliczka/okres")
+def ustal_okres_zaliczki(
+    request: Request,
+    id_wplaty: str = Form(""),
+    okres_obrotowy: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Wskazanie okresu obrotowego zaliczki CIT zapisanej przed podziałem okresów. Ta sama funkcja co
+    CLI `podatki wplata uzupelnij-okres`, a wpłaty tej spółki widać tylko na tym ekranie."""
+    if not id_wplaty.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator wpłaty.")
+    if not okres_obrotowy.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Wybierz numer okresu obrotowego.")
+    numer = int(id_wplaty)
+    okres = int(okres_obrotowy)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.ustal_okres_wplaty_cit(
+                kon.cfg,
+                kon.conn,
+                numer,
+                okres,
+                kontekst=kon.kontekst(f"strona CIT: okres zaliczki CIT wpłaty {numer} (okres {okres})"),
+            )
+            return {"tekst": f"Wskazano okres nr {okres} dla wpłaty #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"cit_zaliczka_okres:{numer}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _odpowiedz_zapisu(request, "Podatek CIT", wynik, stan)
 
 
 @router.post("/cit/stawka/potwierdz")

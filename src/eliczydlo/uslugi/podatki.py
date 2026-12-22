@@ -741,6 +741,41 @@ def _wynik_zapisu_wplaty(
     )
 
 
+@dataclass(frozen=True)
+class ZaliczkaCitBezOkresu:
+    """Zaliczka CIT za miesiąc dzielący granicę okresów, której okres jeszcze nie wskazano."""
+
+    id: int
+    data_wplaty: str
+    okres: str
+    kwota: str
+    okresy: tuple[tuple[int, str], ...]
+
+
+def zaliczki_cit_bez_okresu(conn: sqlite3.Connection) -> tuple[ZaliczkaCitBezOkresu, ...]:
+    """Wpłaty zaliczki CIT, które czekają na wskazanie okresu (`ustal_okres_wplaty_cit`). Wpłata za miesiąc
+    w jednym okresie ma okres ustalony przy zapisie, więc tu się nie pojawia."""
+    wynik: list[ZaliczkaCitBezOkresu] = []
+    for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT):
+        if w.okres_obrotowy_id is not None:
+            continue
+        okresy = ksiegi_model.okresy_miesiaca(conn, w.okres)
+        if len(okresy) < 2:
+            continue
+        wynik.append(
+            ZaliczkaCitBezOkresu(
+                id=w.id,
+                data_wplaty=w.data_wplaty.isoformat(),
+                okres=w.okres,
+                kwota=formatuj_kwote(w.kwota),
+                okresy=tuple(
+                    (o.id, f"{o.nazwa} ({o.data_od.isoformat()}–{o.data_do.isoformat()})") for o in okresy
+                ),
+            )
+        )
+    return tuple(wynik)
+
+
 def ustal_okres_wplaty_cit(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
