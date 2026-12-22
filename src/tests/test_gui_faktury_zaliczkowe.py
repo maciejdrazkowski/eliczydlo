@@ -22,7 +22,7 @@ from decimal import Decimal
 
 from PySide6.QtWidgets import QDialog
 
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import FakturyError, WynikNierozstrzygniety
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
@@ -370,6 +370,61 @@ def test_wynik_cudzego_ekranu_nie_ogasza_wystawienia(qtbot, watek_gotowy, zapadk
     assert ekran._komunikat.text() == ""
     assert ekran._przycisk_wystaw.isEnabled() is False
     assert len(zapadka_okien_bledu) == 0
+
+
+def test_blad_listy_nie_zdejmuje_blokady_po_wysylce_z_niepelnym_zapisem(
+    qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch
+):
+    """E029: ZAL poszła do KSeF, a zapis nie jest pełny (`nie_dokonczono`), więc „Wystaw dokument” zostaje wyłączony.
+    Lista zaliczek zlecana po wysyłce kończy się błędem. Wcześniej `_blad` włączał przycisk po każdym błędzie,
+    a drugie kliknięcie wysłało drugą fakturę z nowym numerem."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    ekran._przycisk_wystaw.setEnabled(False)
+    monkeypatch.setattr(ekran, "_odswiez_zaliczki", lambda: None)
+    wystawienie = SimpleNamespace(
+        numer="ZAL/2026/3",
+        status="Przyjęta",
+        nr_ksef="7777777777-20260825-0000000000CC",
+        ostrzezenia_bialej_listy=[],
+        ostrzezenia_vat_ue=[],
+        ostrzezenia_bezpieczenstwa=[],
+        ostrzezenia_limitu_vat=[],
+        ostrzezenia_terminu=[],
+    )
+    wynik = SimpleNamespace(
+        wystawienie=wystawienie,
+        odmowa_kpir=None,
+        nie_dokonczono="Eksport nie dokończony.",
+        ostrzezenie_zapisu=None,
+    )
+    ekran._wynik_gotowy(ekran_modul._POL_WYSTAW, wynik)
+    assert ekran._przycisk_wystaw.isEnabled() is False
+
+    ekran._blad(ekran_modul._POL_LISTA, FakturyError("Lista zaliczek bez przychodu nie wczytała się."))
+
+    assert ekran._przycisk_wystaw.isEnabled() is False
+    assert len(zapadka_okien_bledu) >= 1
+
+
+def test_wynik_nierozstrzygniety_wystawienia_zostawia_przycisk_wylaczony(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """E029, okno zdalne: `WynikNierozstrzygniety` po zleceniu ZAL zostawia „Wystaw dokument” wyłączony, jak w
+    kreatorze faktury, bo zapis mógł dojść do serwera. Błąd podglądu (bez zapisu) nadal przycisk włącza."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._przycisk_wystaw.setEnabled(False)
+
+    ekran._blad(
+        ekran_modul._POL_WYSTAW,
+        WynikNierozstrzygniety("Brak odpowiedzi serwera.", command_id="cmd-1", podmiot="1122003017", nazwa="wystaw"),
+    )
+    assert ekran._przycisk_wystaw.isEnabled() is False
+    assert "NIE WIADOMO" in ekran._komunikat.text()
+
+    ekran._blad(ekran_modul._POL_PODGLAD, FakturyError("Podgląd kwot nie powiódł się."))
+    assert ekran._przycisk_wystaw.isEnabled() is True
 
 
 def test_zapis_zal_zawija_polecenie_w_potwierdzenie_z_dialogu(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):

@@ -30,7 +30,7 @@ from typing import Any
 
 from PySide6.QtWidgets import QDialog
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
@@ -438,6 +438,20 @@ class EkranFakturyZaliczkowej(QWidget):
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
-        self._przycisk_wystaw.setEnabled(True)
-        self._przycisk_wykonanie.setEnabled(True)
+        # Po wysyłce, która poszła do KSeF, a zapis nie jest pełny, „Wystaw dokument” ma zostać wyłączony. Błąd
+        # innego polecenia tego ekranu (np. listy zaliczek zlecanej po wysyłce) go nie włącza. Wynik nierozstrzygnięty
+        # zostawia przycisk wyłączony: zapis mógł dojść do serwera, a ponowne wysłanie dałoby duplikat.
+        nierozstrzygniety = isinstance(wyjatek, WynikNierozstrzygniety)
+        if id_polecenia == _POL_WYSTAW and nierozstrzygniety:
+            self._przycisk_wystaw.setEnabled(False)
+            self._komunikat.setText(
+                "NIE WIADOMO, czy serwer wystawił dokument. Nie wystawiaj go ponownie, "
+                "dopóki nie sprawdzisz w liście faktur sprzedaży, czy już istnieje."
+            )
+        elif id_polecenia in (_POL_PODGLAD, _POL_WYSTAW):
+            self._przycisk_wystaw.setEnabled(True)
+        if id_polecenia == _POL_WYKONANIE and nierozstrzygniety:
+            self._przycisk_wykonanie.setEnabled(False)
+        elif id_polecenia == _POL_WYKONANIE:
+            self._przycisk_wykonanie.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)
