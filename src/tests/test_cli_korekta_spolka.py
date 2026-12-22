@@ -17,6 +17,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import osoba
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
@@ -34,6 +35,18 @@ _KSEF_NUMERY = [
     "1122003017-20270320-1A2B3C400001-11",
     "1122003017-20270410-1A2B3C400002-12",
 ]
+
+
+class _DzienKorekty(date):
+    """Dzień wysyłki korekty: adapter bierze go z zegara (`date.today()`), a korekta online ma datę dzisiejszą."""
+
+    @classmethod
+    def today(cls) -> date:
+        return date(2027, 4, 10)
+
+    @classmethod
+    def fromisoformat(cls, napis: str) -> date:
+        return date.fromisoformat(napis)
 
 
 @pytest.fixture
@@ -95,6 +108,8 @@ def test_cli_koryguj_zal_spolki_sukces_wypisuje_dekrety(spolka_pliki, monkeypatc
         return oryginalny(*args, **kwargs)
 
     monkeypatch.setattr(httpx, "Client", fabryka)
+    # Korekta online ma datę wystawienia równą dzisiejszej (dzień wysyłki): zegar adaptera ustawiony na 2027-04-10.
+    monkeypatch.setattr(polecenia, "date", _DzienKorekty)
     kod = main(
         [
             "--config",
@@ -128,4 +143,182 @@ def test_cli_koryguj_zal_spolki_sukces_wypisuje_dekrety(spolka_pliki, monkeypatc
     assert _saldo(conn, "130") == Decimal("1230.00")
     assert _saldo(conn, "201") == Decimal("-1115.00")
     assert _saldo(conn, "221") == Decimal("-115.00")
+    # Rejestr VAT (k_19 netto, k_20 VAT, 23 %): ręcznie 1000,00 − 500,00 = −500,00 i 230,00 − 115,00 = −115,00; okres 2027-04.
+    wiersze = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE dowod_sprzedazy = ?", ("FK/2027/1",)
+    ).fetchall()
+    assert [(okres, Decimal(str(netto)), Decimal(str(vat))) for okres, netto, vat in wiersze] == [
+        ("2027-04", Decimal("-500.00"), Decimal("-115.00"))
+    ]
     conn.close()
+
+
+def test_cli_koryguj_podwyzke_z_przyczyna_z_miesiaca_obowiazku_odmawia_bez_wysylki(spolka_pliki, monkeypatch, capsys):
+    """`--data-przyczyny` dociera do adaptera: przyczyna z marca (miesiąc obowiązku ZAL, dostawa 20.03.2027),
+    a korekta z 10.04.2027 podnosi zaliczkę, więc program odmawia (`ODMOWA:`) i wskazuje TypKorekty=1 przed
+    rezerwacją numeru. Bez przekazania flagi komunikat byłby inny (`Podaj datę`).
+    Ręcznie: ZAL 1230,00 zł, korekta do 2460,00 zł (podwyżka 1230,00 zł netto i VAT), inny miesiąc niż obowiązek."""
+    plik, sciezka_bazy = spolka_pliki
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    transport = httpx.MockTransport(_KSeF(_KSEF_NUMERY))
+
+    conn = db.polacz(sciezka_bazy)
+    with httpx.Client(transport=transport) as client:
+        zal = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            lambda numer: _zal(numer, "1230.00"),
+            kontekst=kontekst_testowy("wystawienie ZAL"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=None,
+            tryb="online",
+            seria="ZAL",
+            http=client,
+        )
+    numer_zal = zal.wystawienie.numer
+    conn.close()
+
+    oryginalny = httpx.Client
+
+    def fabryka(*args, **kwargs):
+        kwargs["transport"] = transport
+        return oryginalny(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", fabryka)
+    monkeypatch.setattr(polecenia, "date", _DzienKorekty)
+    kod = main(
+        [
+            "--config",
+            str(plik),
+            "faktury",
+            "koryguj",
+            "--faktura",
+            numer_zal,
+            "--kwota-zaplaty",
+            "2460.00",
+            "--przyczyna",
+            "zwiększenie zaliczki",
+            "--typ-korekty",
+            "2",
+            "--data",
+            "2027-04-10",
+            "--przyczyna-od-wystawienia",
+            "nie",
+            "--data-przyczyny",
+            "2027-03-25",
+        ]
+    )
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "ODMOWA: " in wyjscie
+    assert "TypKorekty=1" in wyjscie
+    assert "Podaj datę" not in wyjscie
+    assert "Wystawiono" not in wyjscie
+
+
+_ARGUMENTY_KORYGUJ = [
+    "faktury", "koryguj", "--faktura", "ZAL/2027/1", "--kwota-zaplaty", "615.00",
+    "--przyczyna", "zmniejszenie zaliczki", "--typ-korekty", "2", "--data", "2027-04-10",
+]
+
+
+def test_cli_koryguj_odrzucona_korekta_mowi_o_odrzuceniu(spolka_pliki, monkeypatch, capsys):
+    """C157#3: korekta odrzucona przez KSeF (`FakturaOdrzuconaError`, podklasa FakturyError) ma własny komunikat.
+    Przed poprawką łapała ją wcześniejsza gałąź FakturyError i wychodziła jako „ODMOWA” z treścią o poleceniu,
+    którego nie ma. Kwota nie dotyczy."""
+    from eliczydlo.bledy import FakturaOdrzuconaError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    plik, _sciezka_bazy = spolka_pliki
+
+    def _odrzucona(*args, **kwargs):
+        raise FakturaOdrzuconaError.z_odmowy(faktura_id=7, numer="FK/2027/1", powod="błędny NIP")
+
+    monkeypatch.setattr(klienci_polecenia, "koryguj_fakture", _odrzucona)
+    kod = main(["--config", str(plik), *_ARGUMENTY_KORYGUJ])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "KSeF ODRZUCIŁ fakturę korygującą FK/2027/1." in wyjscie
+    assert "ODMOWA" not in wyjscie
+
+
+def test_cli_koryguj_blad_ksiegowania_po_wysylce_wskazuje_domkniecie(spolka_pliki, monkeypatch, capsys):
+    """C157#3: `FakturyError` bez odrzucenia może paść po wysyłce (księgowanie). CLI nie zgaduje, którą
+    z dwóch sytuacji ma przed sobą, więc podaje ją jako błąd i wskazuje, jak sprawdzić i domknąć korektę.
+    Przed poprawką wychodziło jako „ODMOWA” bez tej wskazówki. Kwota nie dotyczy."""
+    from eliczydlo.bledy import FakturyError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    plik, _sciezka_bazy = spolka_pliki
+
+    def _blad(*args, **kwargs):
+        raise FakturyError("miesiąc zamknięty między sprawdzeniem a zapisem", kod="faktury.test")
+
+    monkeypatch.setattr(klienci_polecenia, "koryguj_fakture", _blad)
+    kod = main(["--config", str(plik), *_ARGUMENTY_KORYGUJ])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD: miesiąc zamknięty między sprawdzeniem a zapisem" in wyjscie
+    assert "faktury dokoncz-ksiegowanie" in wyjscie
+    assert "ODMOWA" not in wyjscie
+
+
+def _wstaw_zal_do_druku(sciezka_bazy: Path) -> int:
+    """Wystawiona ZAL w bazie, bo druk czyta z niej termin dosyłki po `faktura_id` (brak wiersza to odmowa)."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO faktura_sprzedazy (
+                numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+                sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
+                netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+            ) VALUES ('ZAL/2027/9', 2027, 9, '2027-03-10', '2027-03-10', ?, ?, 'Gmina Testowa', 'vat',
+                      '1000.00', '230.00', '1230.00', 'przyjeta', 'online',
+                      '20_BIEZACE/2027/sprzedaz/ZAL_2027_9.xml')
+            """,
+            (NIP_TESTOWY, _NIP_ODBIORCY),
+        )
+        conn.commit()
+        return int(cur.lastrowid or 0)
+    finally:
+        conn.close()
+
+
+def test_druk_wystawienia_zal_pokazuje_ostrzezenia_jak_faktura(spolka_pliki, capsys):
+    """C157#4: `faktury zaliczka` i `faktury rozliczenie` drukują te same ostrzeżenia z wystawienia co
+    `faktury wystaw`: biała lista, sekrety, VAT UE, termin wystawienia i limit zwolnienia. Przed poprawką
+    ZAL i ROZ wypisywały tylko numer i status. Kwota nie dotyczy."""
+    from types import SimpleNamespace
+
+    from eliczydlo.__main__ import _wypisz_naglowek_wystawienia
+
+    _plik, sciezka_bazy = spolka_pliki
+    faktura_id = _wstaw_zal_do_druku(sciezka_bazy)
+    wystawienie = SimpleNamespace(
+        numer="ZAL/2027/9",
+        status="przyjeta",
+        nr_ksef=None,
+        faktura_id=faktura_id,
+        sciezka_upo=None,
+        ostrzezenia_bialej_listy=("rachunek spoza białej listy",),
+        ostrzezenia_bezpieczenstwa=("sekret w treści",),
+        ostrzezenia_vat_ue=("kontrahent z UE",),
+        ostrzezenia_terminu=("wystawiona po terminie",),
+        ostrzezenie_pliku_upo=None,
+    )
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _wypisz_naglowek_wystawienia(wystawienie, conn, ("limit zwolnienia przekroczony",))
+    finally:
+        conn.close()
+
+    wyjscie = capsys.readouterr().out
+    assert "  OSTRZEŻENIE: rachunek spoza białej listy" in wyjscie
+    assert "  OSTRZEŻENIE (sekrety): sekret w treści" in wyjscie
+    assert "  UWAGA VAT UE: kontrahent z UE" in wyjscie
+    assert "  OSTRZEŻENIE (termin wystawienia): wystawiona po terminie" in wyjscie
+    assert "  OSTRZEŻENIE (limit zwolnienia z VAT): limit zwolnienia przekroczony" in wyjscie

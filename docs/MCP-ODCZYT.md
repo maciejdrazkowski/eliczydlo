@@ -128,6 +128,12 @@ samą parą `command` i `args`.
 | `skrzynka_pracy` | sprawy czekające na właściciela za miesiąc | `okres`, zapis `RRRR-MM`; pusty napis to miesiąc bieżący |
 | `kontrahenci` | kartoteka kontrahentów z rachunkami i stanem białej listy | brak |
 
+`skrzynka_pracy` liczy się z kopii ksiąg na tym komputerze, a nie z serwera. Certyfikat
+KSeF leży w sekretach serwera, więc narzędzie go nie sprawdza. Wynik zawsze ma w polu
+`bledy_zrodel` wpis `Certyfikat KSeF` z powodem „nie został sprawdzony”: to zdanie o stanie
+odczytu, nie odpowiedź, że certyfikat jest w porządku. Sprawdza go skrzynka czytana z serwera,
+czyli okno połączone z serwerem.
+
 ## Wyniki i błędy
 
 - Wynik narzędzia to jeden napis JSON. Kwoty są napisami w zapisie pozycyjnym

@@ -1,5 +1,5 @@
-"""Testy `rejestr_vat.korekty`: proporcja z art. 90, pojazd z art. 86a, korekta
-środka trwałego z art. 91 ust. 7a, termin VAT-26 i ulga na złe długi.
+"""Testy `rejestr_vat.korekty`: proporcja z art. 90, korekta środka trwałego z art. 91 ust. 7a,
+termin VAT-26 i ulga na złe długi. Udział z pojazdu testuje `tests/test_korekty_vat_uslugi.py`, bo to ta droga zapisuje pojazd.
 
 Oczekiwane wartości liczone ręcznie z przepisu, w komentarzach rachunek."""
 
@@ -54,7 +54,9 @@ def test_proporcja_80_procent_z_obrotu_daje_odliczenie_800_zl_z_vat_1000(conn):
     assert proporcja == Decimal("0.8")
     faktura_id = _faktura_zakupu(conn, netto="5000.00", vat="1000.00")
     wiersz = _wiersz_zakupu(
-        conn, rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=proporcja)
+        conn, rv.zasilanie_zakup(
+        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=proporcja, podstawa_czesciowego="art90"
+    )
     )
     assert wiersz["k_43"] == "800.00"
 
@@ -71,69 +73,6 @@ def test_proporcja_bez_obrotu_albo_z_obrotem_wiekszym_od_ogolu_to_odmowa():
         korekty.proporcja_art90(Decimal("0"), Decimal("0"))
     with pytest.raises(ValueError, match="art. 90"):
         korekty.proporcja_art90(Decimal("1001"), Decimal("1000"))
-
-
-# --- pojazd z art. 86a ---
-
-def test_paliwo_230_zl_vat_bez_ewidencji_przebiegu_daje_115_zl(conn):
-    # Pojazd mieszany bez ewidencji: 50 % z 230,00 zł = 115,00 zł.
-    faktura_id = _faktura_zakupu(conn, netto="1000.00", vat="230.00")
-    wiersz = _wiersz_zakupu(
-        conn,
-        korekty.zasilanie_zakup_pojazdu(
-            conn,
-            faktura_id,
-            przewoz_10_osob=False,
-            na_dzien=date(2026, 1, 1),
-            wylacznie_dzialalnosc=True,
-            ewidencja_przebiegu=False,
-        ),
-    )
-    assert wiersz["prawo_do_odliczenia"] == "czesciowe"
-    assert wiersz["proporcja_odliczenia"] == "0.5"
-    assert wiersz["k_43"] == "115.00"
-
-
-def test_pojazd_wylacznie_firmowy_z_ewidencja_odlicza_cala_kwote(conn):
-    faktura_id = _faktura_zakupu(conn, netto="1000.00", vat="230.00")
-    wiersz = _wiersz_zakupu(
-        conn,
-        korekty.zasilanie_zakup_pojazdu(
-            conn,
-            faktura_id,
-            przewoz_10_osob=False,
-            na_dzien=date(2026, 1, 1),
-            wylacznie_dzialalnosc=True,
-            ewidencja_przebiegu=True,
-        ),
-    )
-    assert wiersz["prawo_do_odliczenia"] == "pelne"
-    assert wiersz["k_43"] == "230.00"
-
-
-def test_pojazd_wylacznie_firmowy_bez_ewidencji_to_polowa_nie_cala(conn):
-    # Wyłączność nie wystarcza bez ewidencji: program jej nie zgaduje.
-    assert korekty.udzial_pojazdu_art86a(
-        przewoz_10_osob=False, wylacznie_dzialalnosc=True, ewidencja_przebiegu=False,
-        na_dzien=date(2026, 1, 1),
-    ) == Decimal("0.5")
-
-
-def test_pojazd_przewoz_10_osob_odlicza_cala_kwote_bez_ewidencji(conn):
-    faktura_id = _faktura_zakupu(conn, netto="1000.00", vat="230.00")
-    wiersz = _wiersz_zakupu(
-        conn,
-        korekty.zasilanie_zakup_pojazdu(
-            conn,
-            faktura_id,
-            przewoz_10_osob=True,
-            na_dzien=date(2026, 1, 1),
-            wylacznie_dzialalnosc=False,
-            ewidencja_przebiegu=False,
-        ),
-    )
-    assert wiersz["prawo_do_odliczenia"] == "pelne"
-    assert wiersz["k_43"] == "230.00"
 
 
 # --- VAT-26 ---

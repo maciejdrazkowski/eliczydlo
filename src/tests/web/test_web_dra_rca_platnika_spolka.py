@@ -13,9 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_zus_kedu_platnika import _anna_zatwierdzona
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze import zaloguj
+from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony
 
 OKRES = "2026-12"
@@ -99,3 +101,44 @@ def test_bez_osob_spolka_dostaje_powod_z_uslugi_i_odmowe_pliku(klient, csrf_sesj
     assert odmowa.status_code == 409
     assert "Plik DRA i RCA płatnika nie powstał" in tekst_strony(odmowa)
     assert not _plik(ustawienia.cfg).exists()
+
+
+@pokrywa_mutacje("ujmij_nkup_skladek_spolki")
+def test_nkup_spolki_po_terminie_ujmuje_skladki_z_listy_i_wiaze_dra(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, zegar
+):
+    """Nkup składek płatnika za DRA 2026-12 po terminie spółki (15.01.2027). Kwota to składki płatnika
+    pracownicy z listy za 2026-11, ręcznie: E 585,60 + R 390,00 + W 100,20 + FP+FS 147,00 + FGŚP 6,00
+    = 1228,80 zł, ujęte 30.11.2026 (ostatni dzień miesiąca należności). Składek nie wpłacono, więc
+    nic się nie odwraca. Wiązanie `nkup_dra` z DRA idzie w tej samej transakcji."""
+    _przygotuj(ustawienia, baza_ksiegowa)
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    baza_ksiegowa.commit()
+    zegar.przesun(days=112)  # 21.01.2027, po terminie DRA spółki
+    csrf = zaloguj(klient, zegar)
+
+    odp = _post(klient, csrf, "/dra-rca-platnika/nkup", okres=OKRES)
+
+    assert odp.status_code == 200, odp.text
+    assert "Nkup składek płatnika ujęty" in tekst_strony(odp)
+    assert baza_ksiegowa.execute(
+        "SELECT data_ujecia, kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup'"
+    ).fetchall() == [("2026-11-30", 122880)]
+    assert baza_ksiegowa.execute("SELECT dra_okres FROM nkup_dra").fetchall() == [(OKRES,)]
+
+
+@pokrywa_mutacje("ujmij_nkup_skladek_spolki")
+def test_nkup_spolki_przed_terminem_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia, baza_ksiegowa, zegar):
+    """Przed terminem DRA (15.01.2027) nkup nie ma czego ujmować: odmowa, bez wiersza różnicy i bez wiązania."""
+    _przygotuj(ustawienia, baza_ksiegowa)
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    baza_ksiegowa.commit()
+    zegar.przesun(days=99)  # 08.01.2027, przed terminem DRA spółki
+    csrf = zaloguj(klient, zegar)
+
+    odp = _post(klient, csrf, "/dra-rca-platnika/nkup", okres=OKRES)
+
+    assert odp.status_code == 200, odp.text
+    assert "jeszcze nie minął" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'").fetchone()[0] == 0
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nkup_dra").fetchone()[0] == 0

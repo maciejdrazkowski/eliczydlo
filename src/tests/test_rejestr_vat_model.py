@@ -270,10 +270,19 @@ def test_zasilanie_zakup_z_innym_prawem_niz_wiersz_odmawia_i_nie_rusza_wiersza(c
 def test_zasilanie_zakup_z_ta_sama_proporcja_zwraca_istniejacy_wiersz(conn):
     """Ta sama proporcja zapisana jako 0,5 i 0.50 to ten sam wiersz; inna proporcja to odmowa."""
     faktura_id = _dodaj_fakture_zakupu(conn)
-    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"))
-    assert rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.50")) == rv_id
+    rv_id = rv.zasilanie_zakup(
+        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
+    assert (
+        rv.zasilanie_zakup(
+            conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.50"), podstawa_czesciowego="art90"
+        )
+        == rv_id
+    )
     with pytest.raises(VatJpkError, match="ma już wiersz rejestru VAT zakupu"):
-        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.4"))
+        rv.zasilanie_zakup(
+            conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.4"), podstawa_czesciowego="art90"
+        )
 
 
 # Przykładowa faktura z KSeF: KSeF zapisał chwilę
@@ -310,7 +319,7 @@ def test_zasilanie_zakup_srodek_trwaly_uzywa_k40_k41(conn):
 def test_zasilanie_zakup_czesciowe_odliczenie_mnozy_tylko_vat(conn):
     faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
     rv_id = rv.zasilanie_zakup(
-        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5")
+        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
     )
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
@@ -333,6 +342,23 @@ def test_zasilanie_zakup_czesciowe_bez_proporcji_odrzucone(conn):
     with pytest.raises(ValueError, match="proporcja"):
         rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe")
 
+
+def test_zasilanie_zakup_czesciowe_bez_podstawy_odrzucone_przed_zapisem(conn):
+    # Proporcja bez źródła nie idzie do korekty rocznej: program nie zgaduje, skąd wzięła się liczba.
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    with pytest.raises(VatJpkError) as blad:
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"))
+    assert blad.value.kod == "rejestr_vat.podstawa_brak"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_zasilanie_zakup_podstawa_przy_pelnym_prawie_odrzucona(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    with pytest.raises(VatJpkError) as blad:
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne", podstawa_czesciowego="art90")
+    assert blad.value.kod == "rejestr_vat.podstawa_zla"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
 def test_zasilanie_zakup_proporcja_poza_zakresem_odrzucona(conn):
     faktura_id = _dodaj_fakture_zakupu(conn)
     with pytest.raises(ValueError):
@@ -346,6 +372,44 @@ def test_zasilanie_zakup_idempotentne(conn):
     id2 = rv.zasilanie_zakup(conn, faktura_id)
     assert id1 == id2
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 1
+
+
+def test_zasilanie_zakup_po_stornie_poprawia_kwoty_po_zaliczce(conn):
+    """Dekret bez zaliczki zapisał pełny VAT. Po stornie dekret z zaliczką niesie tylko różnicę.
+
+    Dane fikcyjne, liczone ręcznie: netto 1000,00, VAT 230,00; zaliczka netto 200,00, VAT 46,00.
+    Różnica: netto 800,00, VAT 184,00. Prawo się nie zmienia, więc sama zgodność prawa nie wystarcza:
+    wiersz musi wziąć nowe K_42 i K_43, a nie zostawić starych."""
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    id_wiersza = rv.zasilanie_zakup(conn, faktura_id)
+    assert Decimal(conn.execute("SELECT k_43 FROM rejestr_vat_zakup").fetchone()[0]) == Decimal("230.00")
+
+    id_po_poprawie = rv.zasilanie_zakup(
+        conn,
+        faktura_id,
+        kwoty_pln=(Decimal("800.00"), Decimal("184.00")),
+        po_stornie=True,
+    )
+
+    assert id_po_poprawie == id_wiersza
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 1
+    k_42, k_43 = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup").fetchone()
+    assert (Decimal(k_42), Decimal(k_43)) == (Decimal("800.00"), Decimal("184.00"))
+
+
+def test_zasilanie_zakup_zmiana_kwot_bez_storna_odmawia(conn):
+    """Bez `po_stornie` inne kwoty niż w wierszu to odmowa: cicha zgoda zostawiłaby stary VAT w K_43.
+
+    Dane jak w teście wyżej: wiersz 1000,00 i 230,00, nowe kwoty 800,00 i 184,00. Wiersz ma zostać bez zmian."""
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    rv.zasilanie_zakup(conn, faktura_id)
+
+    with pytest.raises(VatJpkError, match="Kwoty K_40 do K_43") as blad:
+        rv.zasilanie_zakup(conn, faktura_id, kwoty_pln=(Decimal("800.00"), Decimal("184.00")))
+
+    assert blad.value.kod == "rejestr_vat.sprzeczny_wiersz"
+    k_43 = conn.execute("SELECT k_43 FROM rejestr_vat_zakup").fetchone()[0]
+    assert Decimal(k_43) == Decimal("230.00")
 
 def test_zasilanie_zakup_odfiltrowuje_sprzedawce_testowego(conn):
     faktura_id = _dodaj_fakture_zakupu(conn, sprzedawca_nazwa="Seed Test Sprzedawca")

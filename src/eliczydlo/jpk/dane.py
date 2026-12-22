@@ -43,6 +43,8 @@ _ZLOTY = Decimal("1")
 
 #: Kod odmowy, gdy P_39 nie jest znane (brak deklaracji za poprzedni okres i brak wpisu). Usługi łapią tylko ten kod.
 KOD_BRAK_NADWYZKI_OTWARCIA = "jpk.brak_nadwyzki_otwarcia"
+#: Kod odmowy, gdy obniżenie zobowiązania (art. 108d) liczy się z innego P_51 niż bieżący. Zestawienia pokazują wtedy VAT jako nieznany.
+KOD_OBNIZENIE_NIEAKTUALNE = "jpk.obnizenie_nieaktualne"
 
 #: Znacznik dowodu bez numeru KSeF w ewidencji: wybór `NrKSeF|OFF|BFK|DI` w schemacie JPK_V7M i V7K.
 ZnacznikDowodu = Literal["OFF", "BFK", "DI"]
@@ -135,6 +137,8 @@ class WierszSprzedazy:
     termin_platnosci: str | None = None
     #: Korekta z zapłaty po złożeniu deklaracji (art. 89a ust. 4): dzień zapłaty, czyli `DataZaplaty`.
     data_zaplaty: str | None = None
+    #: Faktura sprzedaży, z której pochodzi wiersz (krajowy, WDT/eksport, część kasowa); `None` bez faktury (RO, WEW).
+    faktura_sprzedazy_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -174,11 +178,11 @@ class DaneOkresuJPK:
     #: Wybrany zwrot nadwyżki (klucz z `ZWROTY_NADWYZKI`) albo None: bez wyboru nadwyżka
     #: idzie do przeniesienia (P_62), a z wyborem cała nadwyżka z P_53 idzie do zwrotu (P_54).
     zwrot_termin: str | None = None
-    #: Pozycje poza JPK: dostawy WDT z przemieszczenia, których nie ma w tym pliku (brak dowodu wywozu w miesiącu
-    #: obowiązku), z powodem dla człowieka. Nie blokują pliku.
+    #: Pozycje poza JPK: dostawy WDT albo eksportu, które wchodzą do tego okresu ze stawką krajową, a stawki nie ma
+    #: albo nie jest potwierdzona, z powodem i komendą naprawy.
     odmowy_pozycji: tuple[str, ...] = ()
-    #: Uwagi informacyjne o dostawach WDT z przemieszczenia: dowód po terminie (korekta z art. 42 ust. 12a) albo dostawa,
-    #: która z tego okresu wypada. Nie blokują pliku i nie są pozycjami poza JPK.
+    #: Uwagi informacyjne o dostawach WDT z przemieszczenia: brak dowodu wywozu w miesiącu obowiązku, dowód po terminie
+    #: (korekta z art. 42 ust. 12a) albo dostawa, która z tego okresu wypada. Nie blokują pliku.
     uwagi_pozycji: tuple[str, ...] = ()
     #: Faktury zakupu z zapłatą w mechanizmie podzielonej płatności (`wyciag_pozycja.zaplata_mpp = 1`),
     #: z VAT przelanym w MPP (podpole `/VAT/` opisu wyciągu). Z nich liczy się udział w podatku naliczonym
@@ -673,7 +677,7 @@ def _p39_okresu(
     """P_39 pliku za `okres`: P_62 deklaracji za `poprzedni`, czyli za okres bezpośrednio przed `okres`
     (miesiąc przed nim w JPK_V7M, ostatni miesiąc poprzedniego kwartału w JPK_V7K). Deklaracja za `poprzedni`
     może leżeć w `jpk_v7k_deklaracja` (z_deklaracja = 1, po przejściu z metody kwartalnej na miesięczną
-    albo po powrocie w trakcie kwartału, art. 99 ust. 4 i 5 ustawy o VAT) albo w `jpk_v7m_deklaracja`.
+    albo po powrocie na miesiące, art. 99 ust. 3c–3e, 5 i 6 ustawy o VAT) albo w `jpk_v7m_deklaracja`.
 
     Gdy takiej deklaracji w programie nie ma (nowy podatnik, miesiąc nie wygenerowany w programie), program
     nie zgaduje nadwyżki z wcześniejszej deklaracji: bierze kwotę wpisaną przez człowieka za `okres`
@@ -841,7 +845,24 @@ def zbierz(
     `korekty` wyłącza z P_48 i ewidencji zakupy okresu i dopisuje zakupy z innych
     okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
     usług bez utraty zwolnienia zostawiają `BRAK_KOREKT`."""
+    # Połączenie jest wołającego (często czyta krotkami), więc `row_factory` wraca do jego wartości.
+    poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
+    try:
+        return _zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin, cfg=cfg, z_nadwyzka=z_nadwyzka)
+    finally:
+        conn.row_factory = poprzednie
+
+
+def _zbierz(
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    korekty: KorektyZakupu,
+    zwrot_termin: str | None,
+    cfg: Konfiguracja | None,
+    z_nadwyzka: bool,
+) -> DaneOkresuJPK:
     # Przemieszczenie bez rozliczonego call-off po terminie nie ma WDT w okresie, więc JPK
     # za ten okres nie powstaje, dopóki wysyłka nie zostanie rozliczona.
     rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
@@ -861,10 +882,8 @@ def zbierz(
         ).fetchall()
     ]
     kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
-    # Dla JPK wywóz nie zostawia pozycji poza plikiem: brak stawki i stawka do potwierdzenia odmawiają okresu.
-    wywoz, _ = rv_nabycie.wywoz_do_okresu(conn, okres, kwartalny=kwartalny)
+    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres, kwartalny=kwartalny)
     wiersze_sprzedaz.extend(wywoz)
-    wdt_przem, odmowy_przem, uwagi_przem = rv_przemieszczenia.wdt_do_okresu(conn, okres, kwartalny=kwartalny)
     # Metoda kasowa: faktura wchodzi do JPK częściami, w okresie zapłaty albo 180. dnia (art. 21 ust. 1).
     wiersze_sprzedaz.extend(vat_kasowy.wiersze_okresu(conn, okres))
     sprzedaz = []
@@ -890,6 +909,7 @@ def zbierz(
                 znacznik=znacznik_sprzedazy(
                     nr_ksef=nr_ksef, off=w["off"], offline_przypadek=w["offline_przypadek"]
                 ),
+                faktura_sprzedazy_id=w["faktura_sprzedazy_id"],
             )
         )
 
@@ -997,34 +1017,33 @@ def zbierz(
 
     # Przemieszczenia bez faktury (art. 11 ust. 1 i 13 ust. 3 ustawy o VAT): WDT i WNT z dokumentem
     # WEW. Wylaczenie z art. 13 ust. 4 nie ma kwot, więc nie wchodzi do wierszy (ma tylko ewidencję).
-    # WDT idzie przez `wdt_do_okresu`: 0 % z dowodem wywozu, a bez dowodu stawka krajowa w okresie następnym.
     zakup_przemieszczen: list[WierszZakupu] = []
-    for w in wdt_przem:
-        sprzedaz.append(
-            WierszSprzedazy(
-                lp=len(sprzedaz) + 1,
-                nr_kontrahenta="BRAK",
-                nazwa_kontrahenta=f"Przemieszczenie własnego towaru do {w.kraj}",
-                dowod_sprzedazy=w.dowod_sprzedazy,
-                data_wystawienia=w.data_przemieszczenia,
-                data_sprzedazy=None,
-                nr_ksef=None,
-                typ_dokumentu="WEW",
-                gtu=(),
-                tp=False,
-                kwoty=w.kwoty,
-                znacznik="DI",
-            )
+    # WDT z przemieszczenia wykazuje się jak WDT z faktury (art. 42 ust. 12 i 14 ustawy o VAT): ze stawką 0 % w okresie
+    # obowiązku, albo ze stawką krajową w późniejszym okresie, albo wcale, gdy dowodu i stawki brak.
+    wdt_przemieszczen, odmowy_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(
+        conn, okres, kwartalny=kwartalny
+    )
+    odmowy_pozycji = (*odmowy_pozycji, *odmowy_przemieszczen)
+    uwagi_pozycji = rv_nabycie.uwagi_przemieszczen_do_okresu(conn, okres, kwartalny=kwartalny)
+    wnt_przemieszczen = [
+        (p, {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])})
+        for p in conn.execute(
+            "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj = 'wnt' AND anulowany_powod IS NULL ORDER BY id",
+            (okres,),
+        ).fetchall()
+    ]
+    # Kolejność wierszy po id przemieszczenia, jak wcześniej (WDT i WNT w jednym ciągu).
+    for p, kwoty_sprzedazy in sorted([*wnt_przemieszczen, *wdt_przemieszczen], key=lambda para: para[0]["id"]):
+        nazwa = (
+            f"Przemieszczenie własnego towaru do {p['kraj']}"
+            if p["rodzaj"] == "wdt"
+            else f"Przemieszczenie własnego towaru z {p['kraj']}"
         )
-    for p in conn.execute(
-        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj = 'wnt' AND anulowany_powod IS NULL ORDER BY id",
-        (okres,),
-    ).fetchall():
         sprzedaz.append(
             WierszSprzedazy(
                 lp=len(sprzedaz) + 1,
                 nr_kontrahenta="BRAK",
-                nazwa_kontrahenta=f"Przemieszczenie własnego towaru z {p['kraj']}",
+                nazwa_kontrahenta=nazwa,
                 dowod_sprzedazy=p["dowod_sprzedazy"],
                 data_wystawienia=p["data_przemieszczenia"],
                 data_sprzedazy=None,
@@ -1032,17 +1051,17 @@ def zbierz(
                 typ_dokumentu="WEW",
                 gtu=(),
                 tp=False,
-                kwoty={"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])},
-                kod_kraju_tin=prefiks_vat_ue(p["kraj"]),
+                kwoty=kwoty_sprzedazy,
+                kod_kraju_tin=prefiks_vat_ue(p["kraj"]) if p["rodzaj"] == "wnt" else None,
                 znacznik="DI",
             )
         )
-        if p["prawo_do_odliczenia"] in ("pelne", "czesciowe"):
+        if p["rodzaj"] == "wnt" and p["prawo_do_odliczenia"] in ("pelne", "czesciowe"):
             zakup_przemieszczen.append(
                 WierszZakupu(
                     lp=0,
                     nr_dostawcy="BRAK",
-                    nazwa_dostawcy=f"Przemieszczenie własnego towaru z {p['kraj']}",
+                    nazwa_dostawcy=nazwa,
                     dowod_zakupu=p["dowod_sprzedazy"],
                     data_zakupu=p["data_przemieszczenia"],
                     data_wplywu=None,
@@ -1287,8 +1306,8 @@ def zbierz(
         p_39_powod=p_39_powod,
         cel_zlozenia=2 if zlozone else 1,
         zwrot_termin=zwrot_termin,
-        odmowy_pozycji=odmowy_przem,
-        uwagi_pozycji=uwagi_przem,
+        odmowy_pozycji=odmowy_pozycji,
+        uwagi_pozycji=uwagi_pozycji,
         zaplacone_mpp=_zaplaty_mpp(conn),
         zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
         obnizenie_108d=_ma_obnizenie(conn, okres),
@@ -1431,8 +1450,9 @@ def nalezny_vat_po_obnizeniu(conn: sqlite3.Connection, okres: str, p_51: Decimal
     if zobowiazanie is not None and Decimal(zobowiazanie[0]) != p_51:
         raise NieprawidloweDaneError(
             f"Obniżenie za {okres} liczy się z Z = {zobowiazanie[0]} zł, a P_51 wynosi {p_51} zł: wpis jest do "
-            "przeliczenia. Usuń go poleceniem obnizenie-usun i wpisz ponownie z bieżącą kwotą.",
-            kod="jpk.obnizenie_nieaktualne",
+            "przeliczenia. Najpierw wygeneruj JPK za ten okres ponownie, bo zapisany P_51 może pochodzić z wcześniejszych "
+            "danych. Jeśli Z nadal się nie zgadza, usuń wpis poleceniem obnizenie-usun i wpisz go ponownie z bieżącą kwotą.",
+            kod=KOD_OBNIZENIE_NIEAKTUALNE,
         )
     return max(p_51 - zapisane_obnizenie(conn, okres), _ZERO)
 

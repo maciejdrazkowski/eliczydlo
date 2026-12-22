@@ -20,13 +20,13 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
+from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog, ZamknijPodstaweEtatuDialog
 from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
 from eliczydlo.gui.screens.kartoteka_placowa import (
     EkranKartotekaPlacowa,
@@ -35,12 +35,15 @@ from eliczydlo.gui.screens.kartoteka_placowa import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.place import pfron as place_pfron
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.dane_zgloszenia import DANE_OSOBY
 
 PESEL_PRACOWNIKA = "90010100009"
+# Zleceniobiorca w testach korekty z kwotą należności; 2005-06-15, poprawna suma kontrolna.
+PESEL_ZLECENIOBIORCY = "05261500209"
 
 
 def _cfg(tmp_path, forma: str) -> Konfiguracja:
@@ -398,16 +401,18 @@ def test_okno_stopy_bez_braku_przy_do_dziewieciu_ubezpieczonych(qtbot, tmp_path,
 
 
 def test_dialog_statusu_osoby_niesie_wybory_do_uslugi(qtbot):
-    """Okno przekazuje do usługi PESEL, prawo do emerytury lub renty i stopień tak, jak wybrano."""
+    """Okno przekazuje do usługi PESEL, prawo do emerytury lub renty, stopień i datę od tak, jak wybrano."""
     dialog = _StatusOsobyDialog()
     qtbot.addWidget(dialog)
     dialog._pesel.setText("90010100009")
     dialog._prawo.setCurrentIndex(dialog._prawo.findData("renta"))
     dialog._stopien.setCurrentIndex(dialog._stopien.findData("2"))
+    dialog._od.setText("2026-11-01")
     assert dialog.dane() == {
         "pesel_tekst": "90010100009",
         "prawo_emerytury_renty": "renta",
         "stopien_tekst": "2",
+        "od_dnia_tekst": "2026-11-01",
     }
 
 
@@ -599,13 +604,14 @@ def test_zwolnienie_pkt_153_bez_dzieci_z_okna_to_odmowa_bez_wiersza(qtbot, watek
         baza.close()
 
 
-def _status_w_oknie(monkeypatch, *, pesel: str, prawo: str, stopien: str) -> None:
+def _status_w_oknie(monkeypatch, *, pesel: str, prawo: str, stopien: str, od: str = "2026-11-01") -> None:
     """Okno „Status osoby” z wybranymi polami i „Ok”: `exec` zastępuje klik, `dane()` zostaje prawdziwe."""
 
     def wypelnij_i_zatwierdz(self):
         self._pesel.setText(pesel)
         self._prawo.setCurrentIndex(self._prawo.findData(prawo))
         self._stopien.setCurrentIndex(self._stopien.findData(stopien))
+        self._od.setText(od)
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(modul_ekranu._StatusOsobyDialog, "exec", wypelnij_i_zatwierdz)
@@ -923,6 +929,93 @@ def test_podstawa_z_etatu_nakladajaca_sie_z_okna_to_odmowa_bez_zapisu(
     assert _podstawy_i_dziennik(sciezka_bazy) == ([(osoba, "2026-07", "2026-12", "4806.00")], 1)
 
 
+def _zamknij_podstawe_w_oknie(monkeypatch, *, miesiac_do: str, potwierdzam: bool) -> None:
+    """Dialog „Zamknij podstawę z etatu” z wpisanym miesiącem i zaznaczeniem potwierdzenia: `exec` zastępuje klik,
+    a `miesiac_tekst()` i `potwierdzam_korekte_dra()` zostają prawdziwe."""
+
+    def wypelnij_i_zatwierdz(self):
+        self._miesiac.setText(miesiac_do)
+        self._potwierdzenie_korekty.setChecked(potwierdzam)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ZamknijPodstaweEtatuDialog, "exec", wypelnij_i_zatwierdz)
+
+
+def _zrob_wlascicielem(sciezka_bazy, osoba: int) -> None:
+    """Rozliczone miesiące liczą się tylko przy roli właściciela (`podatki.ubezpieczenie._rozliczone_osoby`),
+    a kartoteka zakłada osobę jako pracownika. Zamknięcie z korektą DRA testuje się więc na właścicielu."""
+    baza = db.polacz(sciezka_bazy)
+    try:
+        baza.execute("UPDATE ubezpieczony SET rola = 'wlasciciel' WHERE id = ?", (osoba,))
+        baza.commit()
+    finally:
+        baza.close()
+
+
+def _zdarzenia_dziennika(sciezka_bazy, operacja: str) -> int:
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return baza.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+    finally:
+        baza.close()
+
+
+def test_zamknij_podstawe_etatu_z_okna_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_zapisuje(
+    qtbot, watek_z_umowa, pomost_zadan, monkeypatch
+):
+    """Osoba z kartoteki z oknem od 2026-01 i wpłaconym składką za 2026-06, czyli miesiącem po zamykanym 2026-05.
+    Bez zaznaczonego potwierdzenia korekty DRA okno odmawia z treścią usługi i zostaje otwarte. Z zaznaczeniem
+    zamknięcie przechodzi, a komunikat wymienia 2026-06 do korekty DRA. Ta sama usługa co strona i CLI."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    baza = db.polacz(sciezka_bazy)
+    try:
+        osoba = baza.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+        polecenia.zapisz_podstawe_etatu(
+            cfg, baza, kontekst=kontekst_testowy(), ubezpieczony_id=osoba,
+            miesiac_od="2026-01", miesiac_do=None, kwota_tekst="4806,00",
+        )
+        wplaty.zapisz(
+            baza,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            data_wplaty=date(2026, 7, 10),
+            okres="2026-06",
+            kwota=Decimal("432.54"),
+        )
+        baza.commit()
+    finally:
+        baza.close()
+    _zrob_wlascicielem(sciezka_bazy, osoba)
+
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(
+        modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+    )
+    _zamknij_podstawe_w_oknie(monkeypatch, miesiac_do="2026-05", potwierdzam=False)
+
+    ekran._przycisk_zamknij_podstawe.click()
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+
+    assert "potwierdzenia korekty DRA" in str(odmowy[0])
+    assert _podstawy_i_dziennik(sciezka_bazy)[0] == [(osoba, "2026-01", None, "4806.00")]
+    assert _zdarzenia_dziennika(sciezka_bazy, "podstawa_etatu_zamknieta") == 0
+
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: komunikaty.append(a[2])))
+    _zamknij_podstawe_w_oknie(monkeypatch, miesiac_do="2026-05", potwierdzam=True)
+
+    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_ZAMKNIJ_PODSTAWE_ETATU, timeout=5000):
+        ekran._przycisk_zamknij_podstawe.click()
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+
+    assert "Za miesiące 2026-06 trzeba złożyć korektę DRA" in komunikaty[0], komunikaty[0]
+    assert _podstawy_i_dziennik(sciezka_bazy)[0] == [(osoba, "2026-01", "2026-05", "4806.00")]
+    assert _zdarzenia_dziennika(sciezka_bazy, "podstawa_etatu_zamknieta") == 1
+
+
 def _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, zamknij_watek, forma: str):
     """Kartoteka z jedną umową pracownika na podanej formie prawnej; zwraca konfigurację, wątek i ścieżkę bazy."""
     cfg = _cfg(tmp_path, forma)
@@ -980,6 +1073,60 @@ def test_tabela_podstaw_wraca_do_osoby_po_zapisie_i_znika_po_zmianie_podmiotu(
     assert ekran._tabela_podstaw.rowCount() == 0
     assert ekran._osoba_podstaw is None
     assert ekran._werdykt_podstaw.text() == modul_ekranu._ZDANIE_PODSTAWY_BEZ_OSOBY
+
+
+_PESEL_ADAMA = "44051401458"
+
+
+def _dodaj_umowe_osoby(cfg: Konfiguracja, sciezka_bazy, *, imie: str, nazwisko: str, pesel: str) -> None:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_place.zapisz_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            imie=imie,
+            nazwisko=nazwisko,
+            pesel=pesel,
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=True,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
+        )
+    finally:
+        conn.close()
+
+
+def test_zaznaczenie_umowy_zostaje_przy_tej_osobie_po_dodaniu_wczesniejszej(qtbot, watek_z_umowa, pomost_zadan):
+    """N6: po dodaniu osoby, która w kartotece stoi przed zaznaczoną, zaznaczenie zostaje przy tej samej umowie.
+    Lista idzie po nazwisku, więc „Abacki” trafia przed „Testowa”: Adam Abacki zajmuje wiersz 0, a Anna Testowa
+    przechodzi na wiersz 1. Zaznaczenie trzymane po numerze wiersza wskazałoby po odświeżeniu Adama, a zakończenie
+    umowy poszłoby na jego umowę."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    anna = ekran._zaznaczona_umowa()
+    assert anna is not None and anna.imie == "Anna"
+
+    _dodaj_umowe_osoby(cfg, sciezka_bazy, imie="Adam", nazwisko="Abacki", pesel=_PESEL_ADAMA)
+    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_UMOWY, timeout=5000):
+        ekran.odswiez()
+    _czekaj_na_odczyt(qtbot, ekran)
+
+    assert ekran._tabela_umow.rowCount() == 2
+    assert ekran._tabela_umow.item(0, 0).text() == "Adam Abacki"
+    zaznaczona = ekran._zaznaczona_umowa()
+    assert zaznaczona is not None
+    assert zaznaczona.id == anna.id
+    assert zaznaczona.imie == "Anna"
 
 
 def _umowa_w_bazie(sciezka_bazy) -> list[tuple[object, ...]]:
@@ -1233,3 +1380,130 @@ def test_zamknij_i_usun_znacznik_z_okna(qtbot, watek_z_umowa, monkeypatch):
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_usuniety'"
     )
     assert "wpisano z pomyłki" in str(powod)
+
+
+def _zasiej_zlecenie_600(cfg: Konfiguracja, sciezka_bazy) -> None:
+    """Zlecenie z kwotą należności 600,00 w umowie. Bez umowy o pracę osoby, więc korekta nie dotyka etatu."""
+    conn = db.polacz(sciezka_bazy)
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=PESEL_ZLECENIOBIORCY,
+        rodzaj="umowa_zlecenia",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="041100",
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu=None,
+        naleznosc_umowy_tekst="600,00",
+    )
+    conn.close()
+
+
+@pytest.fixture
+def watek_z_zleceniem(qtbot, tmp_path, pomost_zadan):
+    cfg = _cfg(tmp_path, "sp_zoo")
+    sciezka_bazy = tmp_path / "test.db"
+    _zasiej_zlecenie_600(cfg, sciezka_bazy)
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek, sciezka_bazy
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _naleznosc_w_bazie(sciezka_bazy) -> list[tuple[object, ...]]:
+    """Należność i odpowiedź „nieokreślona” każdej umowy; kwota wraca jako liczba, bo zapis może dać `600.00`."""
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return [
+            (None if kwota is None else Decimal(str(kwota)), nieokreslona)
+            for kwota, nieokreslona in baza.execute(
+                "SELECT naleznosc_umowy, naleznosc_nieokreslona FROM umowa_placowa ORDER BY id"
+            ).fetchall()
+        ]
+    finally:
+        baza.close()
+
+
+def _formularz_korekty_z_naleznoscia(naleznosc: str, nieokreslona: bool):
+    """`exec` formularza korekty: wpisuje kwotę i zaznaczenie tak, jak użytkownik, a `dane()` zostaje prawdziwe."""
+
+    def wypelnij(self):
+        self._naleznosc.setText(naleznosc)
+        self._naleznosc_nieokreslona.setChecked(nieokreslona)
+        return QDialog.DialogCode.Accepted
+
+    return wypelnij
+
+
+def test_korekta_zlecenia_z_okna_pusta_kwota_i_nieokreslona_zapisuje_odpowiedz(qtbot, watek_z_zleceniem, monkeypatch):
+    """Pole kwoty puste i zaznaczone „nieokreślona” w korekcie zlecenia: wiersz dostaje brak kwoty i odpowiedź
+    (None, 1), jak w CLI. Przed korektą wiersz ma kwotę 600,00."""
+    cfg, watek, sciezka_bazy = watek_z_zleceniem
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    assert _naleznosc_w_bazie(sciezka_bazy) == [(Decimal("600"), 0)]
+
+    monkeypatch.setattr(
+        modul_ekranu._SkorygujUmoweDialog, "exec", _formularz_korekty_z_naleznoscia("", True)
+    )
+    ekran._skoryguj_umowe()
+
+    qtbot.waitUntil(lambda: _wpisy_dziennika(sciezka_bazy, "umowa_placowa_skorygowana") == 1, timeout=5000)
+    assert _naleznosc_w_bazie(sciezka_bazy) == [(None, 1)]
+
+
+def test_korekta_zlecenia_z_okna_kwota_i_nieokreslona_naraz_to_odmowa_bez_zmiany(
+    qtbot, watek_z_zleceniem, monkeypatch
+):
+    """Kwota 600,00 i zaznaczenie „nieokreślona” naraz: usługa odmawia, okno pokazuje odmowę, wiersz zostaje."""
+    cfg, watek, sciezka_bazy = watek_z_zleceniem
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(
+        modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+    )
+    monkeypatch.setattr(
+        modul_ekranu._SkorygujUmoweDialog, "exec", _formularz_korekty_z_naleznoscia("600,00", True)
+    )
+    ekran._skoryguj_umowe()
+
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+    assert "Oba naraz się wykluczają" in str(odmowy[0])
+    assert _naleznosc_w_bazie(sciezka_bazy) == [(Decimal("600"), 0)]
+    assert _wpisy_dziennika(sciezka_bazy, "umowa_placowa_skorygowana") == 0
+
+
+def test_korekta_zlecenia_z_okna_nowa_kwota_zapisuje_sie(qtbot, watek_z_zleceniem, monkeypatch):
+    """Kwota 150,00 wpisana w korekcie zastępuje 600,00 w wierszu umowy i zostaje w bazie."""
+    cfg, watek, sciezka_bazy = watek_z_zleceniem
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+
+    monkeypatch.setattr(
+        modul_ekranu._SkorygujUmoweDialog, "exec", _formularz_korekty_z_naleznoscia("150,00", False)
+    )
+    ekran._skoryguj_umowe()
+
+    qtbot.waitUntil(lambda: _wpisy_dziennika(sciezka_bazy, "umowa_placowa_skorygowana") == 1, timeout=5000)
+    assert _naleznosc_w_bazie(sciezka_bazy) == [(Decimal("150"), 0)]

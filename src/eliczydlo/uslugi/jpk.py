@@ -683,6 +683,36 @@ _TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "wysylka_jp
 _TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylka_jpk_v7k", "JPK_V7K")
 
 
+#: Wysyłka, której wynik jest nieznany (zerwane połączenie albo bramka nie zwróciła statusu na czas).
+KOD_WYNIK_NIEZNANY = "jpk.wynik_nieznany"
+
+
+def _komunikat_wynik_nieznany(okres: str, srodowisko: str, blad: Exception) -> str:
+    """Treść dla człowieka po wysyłce bez rozstrzygnięcia: deklaracja mogła dojść do urzędu, więc
+    wysyłki nie wolno powtórzyć. Próba zostaje otwarta i kolejna wysyłka za ten okres jest zablokowana."""
+    return (
+        f"Wynik wysyłki JPK za {okres} jest nieznany ({type(blad).__name__}: {blad}). "
+        "Deklaracja mogła dojść do urzędu. NIE wysyłaj jej ponownie. Gdy próba ma numer referencyjny, dopytaj "
+        f"bramkę: `jpk dopytaj-status --okres {okres} --srodowisko {srodowisko}`. W przeciwnym razie sprawdź "
+        "w e-Urzędzie, czy jest złożona za ten okres. Gdy jest, domknij próbę przez "
+        f"`jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --przyjeta NUMER`; gdy nie ma, "
+        f"przez `jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --potwierdzam-odrzucenie`."
+    )
+
+
+def _zapisz_numer_proby(
+    conn: sqlite3.Connection, tabele: _TabeleWysylki, proba_id: int, numer: str
+) -> None:
+    """Numer referencyjny sesji zapisany w wierszu próby zaraz po InitUpload. Bez niego
+    błąd transportu przy odpytywaniu zostawia otwartą próbę bez numeru, pod którym
+    urząd przyjął dokument, a więc bez sposobu dopytania o wynik."""
+    with transakcja(conn):
+        conn.execute(
+            f"UPDATE {tabele.proba} SET numer_referencyjny = ? WHERE id = ?",
+            (numer, proba_id),
+        )
+
+
 def _zamknij_probe_po_bledzie(
     conn: sqlite3.Connection,
     blad: Exception,
@@ -694,10 +724,13 @@ def _zamknij_probe_po_bledzie(
     tabele: _TabeleWysylki,
 ) -> None:
     """Zapisuje skutek nieudanego żądania do bramki. Ten sam podział kodów dla V7M i V7K:
-    - odmowa proxy przed FinishUpload (`KOD_PROXY_ODMOWA`) i jawne odrzucenie przez bramkę
-      (`KOD_ODRZUCENIE`) zamykają próbę jako odrzuconą;
+    - odmowa proxy przed FinishUpload (`KOD_PROXY_ODMOWA`), błąd InitUpload albo Put Blob przed
+      FinishUpload (`KOD_NIE_ZGLOSZONO`) i jawne odrzucenie przez bramkę (`KOD_ODRZUCENIE`)
+      zamykają próbę jako odrzuconą;
     - tylko jawne odrzucenie dostaje wiersz rejestru złożeń i wpis w dzienniku, bo
       bramka odpowiedziała decyzją;
+    - duplikat (`KOD_DUPLIKAT`) zostawia próbę OTWARTĄ: urząd już ma tę deklarację,
+      więc nie ma wiersza 'odrzucone', a treść urzędu idzie do `szczegoly`;
     - każdy inny błąd (`KOD_BRAMKA`, transport) zostawia próbę OTWARTĄ: deklaracja
       mogła dojść, więc nie wolno jej wysyłać na ślepo."""
     kod = blad.kod if isinstance(blad, VatJpkError) else None
@@ -707,7 +740,7 @@ def _zamknij_probe_po_bledzie(
             (f"{nazwa_bledu(blad)}: {blad}", proba_id),
         )
         zamknieto = False
-        if kod in (jpk_bramka.KOD_PROXY_ODMOWA, jpk_bramka.KOD_ODRZUCENIE):
+        if kod in (jpk_bramka.KOD_PROXY_ODMOWA, jpk_bramka.KOD_NIE_ZGLOSZONO, jpk_bramka.KOD_ODRZUCENIE):
             zamknieto = conn.execute(
                 f"UPDATE {tabele.proba} SET zakonczono_ts = "
                 "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' "
@@ -727,17 +760,6 @@ def _zamknij_probe_po_bledzie(
                 encja=tabele.wysylka,
                 dane_po={"okres": okres, "srodowisko": srodowisko, "blad": str(blad)},
             )
-
-
-def _zapisz_numer_referencyjny_probie(
-    conn: sqlite3.Connection, tabele: _TabeleWysylki, proba_id: int, numer: str
-) -> None:
-    """Numer referencyjny z InitUpload trafia do wiersza próby od razu. Próba przerwana później
-    (błąd sieci, wyczerpany budżet odpytywania) zostaje z numerem, a nie z samą treścią błędu."""
-    with transakcja(conn):
-        conn.execute(
-            f"UPDATE {tabele.proba} SET numer_referencyjny = ? WHERE id = ?", (numer, proba_id)
-        )
 
 
 def _wymagaj_nieprzyjetej_wysylki(
@@ -939,15 +961,15 @@ def wyslij_v7m_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
             )
-            # Skrót, P_51 i sufiks pliku idą do próby przed żądaniem: zamknięcie numerem i dopytanie czytają je stąd.
+            # Dane wysłanego pliku idą do próby przed żądaniem: zamknięcie numerem i dopytanie czytają je stąd,
+            # a nie z deklaracji, która mogła zostać wygenerowana ponownie.
             kursor_proby = conn.execute(
-                "INSERT INTO proba_wysylki_jpk "
-                "(okres, srodowisko, tryb_autoryzacji, skrot_pliku, p_51_do_zaplaty, sufiks_korekty) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji, skrot, p_51, _sufiks_korekty(sciezka_xml)),
+                "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, "
+                "skrot_pliku, p_51_do_zaplaty, sufiks_korekty, sciezka_xml_wysylki, p51_wysylki) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (okres, srodowisko, tryb_autoryzacji, skrot, p_51, _sufiks_korekty(sciezka_xml), str(sciezka_xml), p_51),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
-
 
         try:
             wynik = jpk_bramka.wyslij(
@@ -960,9 +982,7 @@ def wyslij_v7m_i_zapisz(
                 # Bajty XML bierze bramka z `xml_bytes`; ścieżka niesie tylko nazwę w
                 # `FileName` i paczce, więc testowa wysyłka ma znacznik `-TEST-` bez kopii pliku.
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
-                na_numer_referencyjny=lambda numer: _zapisz_numer_referencyjny_probie(
-                    conn, _TABELE_V7M, proba_id, numer
-                ),
+                po_init_upload=lambda numer: _zapisz_numer_proby(conn, _TABELE_V7M, proba_id, numer),
             )
         except Exception as blad_wysylki:
             # Wyjątek z warstwy transportu (zerwane połączenie, timeout) nie
@@ -974,8 +994,9 @@ def wyslij_v7m_i_zapisz(
             # `VatJpkError` z kodem `KOD_ODRZUCENIE` jest wprost przeciwny:
             # bramka ODPOWIEDZIAŁA jawną decyzją odmowną, więc próba zamyka
             # się jako odrzucona, a rejestr złożeń dostaje wiersz 'odrzucone'
-            # z treścią odpowiedzi. Każdy inny błąd bramki (5xx, odpowiedź bez
-            # kodu, Put Blob, Status bez decyzji) zostaje otwarty: deklaracja
+            # z treścią odpowiedzi. Błąd InitUpload albo Put Blob przed FinishUpload
+            # zamyka próbę bez wiersza, bo deklaracja nie doszła do domknięcia. Każdy
+            # inny błąd bramki (FinishUpload, Status bez decyzji) zostaje otwarty: deklaracja
             # mogła dojść. Odmowy PRZED sesją (`jpk.szyfrowanie.*`,
             # `jpk.metadane.*`) nie dostają wiersza 'odrzucone'.
             _zamknij_probe_po_bledzie(
@@ -987,6 +1008,8 @@ def wyslij_v7m_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 tabele=_TABELE_V7M,
             )
+            if isinstance(blad_wysylki, (httpx.HTTPError, TimeoutError)):
+                raise VatJpkError(_komunikat_wynik_nieznany(okres, srodowisko, blad_wysylki), kod=KOD_WYNIK_NIEZNANY) from blad_wysylki
             raise
 
         status, sciezka_upo = _zapisz_wynik_wysylki(
@@ -1128,10 +1151,10 @@ def wyslij_v7k_i_zapisz(
             )
             # Skrót, P_51 i sufiks pliku idą do próby przed żądaniem: zamknięcie numerem i dopytanie czytają je stąd.
             kursor_proby = conn.execute(
-                "INSERT INTO proba_wysylki_jpk_v7k "
-                "(okres, srodowisko, tryb_autoryzacji, skrot_pliku, p_51_do_zaplaty, sufiks_korekty) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji, skrot, p_51, _sufiks_korekty(sciezka_xml)),
+                "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, "
+                "skrot_pliku, p_51_do_zaplaty, sufiks_korekty, sciezka_xml_wysylki, p51_wysylki) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (okres, srodowisko, tryb_autoryzacji, skrot, p_51, _sufiks_korekty(sciezka_xml), str(sciezka_xml), p_51),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 
@@ -1144,9 +1167,7 @@ def wyslij_v7k_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 client=client,
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
-                na_numer_referencyjny=lambda numer: _zapisz_numer_referencyjny_probie(
-                    conn, _TABELE_V7K, proba_id, numer
-                ),
+                po_init_upload=lambda numer: _zapisz_numer_proby(conn, _TABELE_V7K, proba_id, numer),
             )
         except Exception as blad_wysylki:
             # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
@@ -1161,6 +1182,8 @@ def wyslij_v7k_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 tabele=_TABELE_V7K,
             )
+            if isinstance(blad_wysylki, (httpx.HTTPError, TimeoutError)):
+                raise VatJpkError(_komunikat_wynik_nieznany(okres, srodowisko, blad_wysylki), kod=KOD_WYNIK_NIEZNANY) from blad_wysylki
             raise
 
         status, sciezka_upo = _zapisz_wynik_wysylki(
@@ -1175,7 +1198,6 @@ def wyslij_v7k_i_zapisz(
             nazwa_upo_wysylki=nazwa_upo_wysylki,
             operacja_dziennika=_TABELE_V7K.operacja,
         )
-
         return WynikWysylkiIZapisu(
             okres=okres,
             srodowisko=srodowisko,
@@ -1328,29 +1350,15 @@ def dopytaj_status_wysylki(
     srodowisko: str,
     client: httpx.Client | None = None,
 ) -> WynikWysylkiIZapisu:
-    """Serwis: dopytuje bramkę o status wysyłki JPK_V7M albo JPK_V7K za `okres`, która przerwała się
-    po otwarciu sesji. Cała operacja (odczyt próby, odpytanie, zapis wyniku i odrzucenia) idzie w jednym
-    `operacja`, więc dziennik niesie `command_id` i `source` przy każdym zapisie."""
-    with operacja(conn, kontekst):
-        return _dopytaj_status_wysylki(
-            cfg, conn, okres, kontekst=kontekst, srodowisko=srodowisko, client=client
-        )
+    """Serwis: dopytuje bramkę o wynik nierozstrzygniętej wysyłki JPK_V7M albo JPK_V7K za `okres`
+    po numerze referencyjnym z wiersza próby. Niczego nie składa ponownie: sesja w bramce już istnieje.
 
-
-def _dopytaj_status_wysylki(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    okres: str,
-    *,
-    kontekst: Kontekst,
-    srodowisko: str,
-    client: httpx.Client | None = None,
-) -> WynikWysylkiIZapisu:
-    """Serwis: dopytuje bramkę o status wysyłki JPK_V7M albo JPK_V7K za `okres`, która przerwała się
-    po otwarciu sesji. Numer referencyjny bierze z wiersza próby (C205#7). Wynik zapisuje jak wysyłka:
-    wiersz rejestru złożeń, zamknięcie próby i UPO na dysk. Odrzucenie przez bramkę zamyka próbę jako
-    odrzuconą. Gdy bramka wciąż przetwarza, próba zostaje otwarta (`TimeoutError`) i dopytanie wolno
-    ponowić. Nic nie wysyła ponownie: sesja w bramce już istnieje."""
+    Przyjęcie zapisuje się tą samą ścieżką co wysyłka: rejestr złożeń, zamknięta próba i UPO na dysku.
+    Odmowa zamyka próbę jako odrzuconą. Duplikat, status w toku, 300 i błąd transportu zostawiają próbę
+    otwartą, a treść błędu idzie do `szczegoly`. Próba bez numeru referencyjnego to odmowa bez pytania bramki.
+    Nazwa UPO i P_51 biorą się z danych wysłanego pliku zapisanych w próbie, a nie z bieżącej deklaracji;
+    kolizja nazwy UPO odmawia przed zapytaniem bramki. Cała operacja idzie w jednym `operacja`, więc
+    dziennik niesie `command_id` i `source` przy każdym zapisie."""
     jpk_bramka.sprawdz_srodowisko(srodowisko)
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -1380,33 +1388,33 @@ def _dopytaj_status_wysylki(
                 conn, cfg, okres, srodowisko, sufiks=wiersz["sufiks_korekty"], rodzaj=tabele.rodzaj
             )
 
-    # Odpytanie bramki poza transakcją, jak wysyłka. Wynik zapisuje się dopiero po odpowiedzi.
-    try:
-        wynik = jpk_bramka.dopytaj_status(base_url, str(numer), client=client)
-    except Exception as blad:
-        _zamknij_probe_po_bledzie(
+        # Pytanie do bramki poza transakcją, jak wysyłka. Wynik zapisuje się dopiero po odpowiedzi.
+        try:
+            wynik = jpk_bramka.sprawdz_status(base_url, str(numer), client=client)
+        except Exception as blad:
+            _zamknij_probe_po_bledzie(
+                conn,
+                blad,
+                proba_id=proba_id,
+                okres=okres,
+                srodowisko=srodowisko,
+                tryb_autoryzacji=tryb_autoryzacji,
+                tabele=tabele,
+            )
+            raise
+
+        status, sciezka_upo = _zapisz_wynik_wysylki(
             conn,
-            blad,
-            proba_id=proba_id,
+            cfg,
             okres=okres,
             srodowisko=srodowisko,
             tryb_autoryzacji=tryb_autoryzacji,
+            proba_id=proba_id,
             tabele=tabele,
+            wynik=wynik,
+            nazwa_upo_wysylki=nazwa_upo_wysylki,
+            operacja_dziennika=f"{tabele.operacja}.dopytanie",
         )
-        raise
-
-    status, sciezka_upo = _zapisz_wynik_wysylki(
-        conn,
-        cfg,
-        okres=okres,
-        srodowisko=srodowisko,
-        tryb_autoryzacji=tryb_autoryzacji,
-        proba_id=proba_id,
-        tabele=tabele,
-        wynik=wynik,
-        nazwa_upo_wysylki=nazwa_upo_wysylki,
-        operacja_dziennika=f"{tabele.operacja}.dopytanie",
-    )
     return WynikWysylkiIZapisu(
         okres=okres,
         srodowisko=srodowisko,
@@ -1605,6 +1613,18 @@ def podglad_v7m_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladJ
     return jpk_podglad.przejrz_jpk(bajty, nazwa_pliku=nazwa_pliku)
 
 
+def _odmowa_braku_pliku(rodzaj: str, okres: str, sciezka: str) -> VatJpkError:
+    """Wiersz deklaracji wskazuje plik, którego nie ma na dysku (baza przeniesiona bez katalogu z JPK albo
+    plik usunięty). Odmowa z instrukcją ponownej generacji, bo generacja zapisuje plik od nowa."""
+    polecenie = f"jpk {rodzaj.removeprefix('JPK_').lower()} --okres {okres}"
+    return VatJpkError(
+        f"Za okres {okres} zapisany plik {rodzaj} ({Path(sciezka).name}) nie jest na dysku. "
+        f"Wygeneruj {rodzaj} za {okres} ponownie („Generuj {rodzaj}” na ekranie VAT i JPK "
+        f"albo `{polecenie}`).",
+        kod="jpk.brak_wygenerowanego",
+    )
+
+
 def podglad_v7m_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladJPK:
     """Podgląd pliku wygenerowanego za `okres`: ścieżka pochodzi z wiersza
     `jpk_v7m_deklaracja`, nie od wołającego."""
@@ -1618,7 +1638,10 @@ def podglad_v7m_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okre
             f"(„Generuj JPK_V7M” na ekranie VAT i JPK albo `jpk v7m --okres {okres}`).",
             kod="jpk.brak_wygenerowanego",
         )
-    podglad = podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
+    try:
+        podglad = podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
+    except OSError as blad:
+        raise _odmowa_braku_pliku("JPK_V7M", okres, wiersz["sciezka_xml"]) from blad
     # Próg 95 % z art. 108c ust. 2 dotyczy każdej deklaracji, nie tylko zwrotu, więc udział idzie do podglądu zawsze.
     udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, okres)
     return replace(podglad, udzial_108c=uslugi_rachunek_vat.opis_udzialu_108c(udzial))
@@ -1651,7 +1674,10 @@ def podglad_v7k_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okre
             f"(„Generuj JPK_V7K” na ekranie VAT i JPK albo `jpk v7k --okres {okres}`).",
             kod="jpk.brak_wygenerowanego",
         )
-    podglad = podglad_v7k_z_pliku(Path(wiersz["sciezka_xml"]))
+    try:
+        podglad = podglad_v7k_z_pliku(Path(wiersz["sciezka_xml"]))
+    except OSError as blad:
+        raise _odmowa_braku_pliku("JPK_V7K", okres, wiersz["sciezka_xml"]) from blad
     if not wiersz["z_deklaracja"]:
         # Plik za miesiąc 1 albo 2 kwartału nie niesie deklaracji, więc progu za ten okres nie pokazujemy.
         return podglad

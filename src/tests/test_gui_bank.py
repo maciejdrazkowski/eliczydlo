@@ -703,8 +703,8 @@ def test_okres_nie_w_formacie_rrrr_mm_odmawia_przed_zapytaniem(qtbot, watek_goto
 
 
 def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Uwaga 6: dialog zatwierdzenia przelewu ZUS pyta o rodzaj składki i jej kwotę i przekazuje je do usługi.
-    Przelew 200,00 zł na rachunek składkowy z rodzajem składki zdrowotnej daje wpłatę 200,00 zł."""
+    """Uwaga 6: dialog zatwierdzenia przelewu ZUS pyta o podział składek i przekazuje go do usługi.
+    Przelew 200,00 zł na rachunek składkowy z podziałem na składkę zdrowotną 200,00 zł daje wpłatę 200,00 zł."""
     from eliczydlo.gui.screens import bank as ekran_bank
     from eliczydlo.podatki import wplaty
 
@@ -724,8 +724,7 @@ def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path,
 
     def _wypelnij_i_zaakceptuj(self) -> QDialog.DialogCode:
         self._okres.setText("2026-11")
-        self._rodzaj.setCurrentText("skladka_zdrowotna")
-        self._kwota_zdrowotnej.setText("200,00")
+        self._pola_podzialu["skladka_zdrowotna"].setText("200,00")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(ekran_bank._DialogZatwierdzeniaPropozycji, "exec", _wypelnij_i_zaakceptuj)
@@ -793,7 +792,7 @@ def test_cofniecie_decyzji_z_ekranu_usuwa_wplate_utworzona(qtbot, tmp_path, pomo
         qtbot.addWidget(ekran)
         _pokaz_i_czekaj(qtbot, ekran)
         qtbot.waitUntil(lambda: ekran._tabela_decyzji.rowCount() == 1, timeout=5000)
-        assert ekran._decyzje[0].wplata_utworzona is True
+        assert ekran._decyzje[0].wplaty[0].utworzona is True
         ekran._tabela_decyzji.selectRow(0)
         assert ekran._przycisk_cofnij.isEnabled()
         ekran._cofnij()
@@ -1224,6 +1223,65 @@ def test_rozstrzygniecie_zakupu_przekazuje_odpowiedz_o_mpp_do_uslugi(qtbot, tmp_
         watek.wait()
 
 
+def _zaplata_zakupu_bez_daty(conn: sqlite3.Connection) -> None:
+    """Zapłata 24 600,00 zł dopasowana do faktury zakupu bez daty zlecenia przelewu, jak zostawia dopasowanie."""
+    from tests.test_bank_108g_status import NIP_A, _zakup
+    from tests.test_bank_dopasowanie import _rachunek_wlasny
+
+    _rachunek_wlasny(conn, "PL00", "PLN")
+    faktura_id = _zakup(conn, nr_ksef="KSEF-BEZ-ZL", numer="FZ/BEZ-ZL", nip=NIP_A)
+    pozycja_id = _dodaj_pozycje_wyciagu(
+        conn, data_waluty="2027-01-05", kwota="-24600.00", opis="Przelew za FZ/BEZ-ZL"
+    )
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (faktura_id, pozycja_id))
+    conn.commit()
+
+
+def test_ustaw_date_zlecenia_z_ekranu_wola_polecenie_z_pozycja_i_data(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Ekran pokazuje zapłatę za fakturę zakupu bez daty zlecenia. Przycisk „Ustaw datę zlecenia…” jest
+    wyłączony bez zaznaczenia i w trakcie zlecenia, a po wpisaniu daty woła `polecenia.ustaw_date_zlecenia` z tą
+    pozycją i tą datą."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.update(kwargs)
+        przekazane["pozycja_id"] = pozycja_id
+        return None
+
+    class _DataZlecenia:
+        @staticmethod
+        def getText(*_args, **_kwargs):
+            return ("2027-01-04", True)
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zaplata_zakupu_bez_daty)
+    monkeypatch.setattr(polecenia, "ustaw_date_zlecenia", _zapamietaj)
+    monkeypatch.setattr(ekran_bank, "QInputDialog", _DataZlecenia)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_bez_daty.rowCount() == 1, timeout=5000)
+        assert ekran._tabela_bez_daty.item(0, 2).text() == "Przelew za FZ/BEZ-ZL"
+        assert not ekran._przycisk_data_zlecenia.isEnabled()
+
+        ekran._tabela_bez_daty.selectRow(0)
+        assert ekran._przycisk_data_zlecenia.isEnabled()
+        ekran._ustaw_zajety(True)
+        assert not ekran._przycisk_data_zlecenia.isEnabled()
+        ekran._ustaw_zajety(False)
+        assert ekran._przycisk_data_zlecenia.isEnabled()
+
+        pozycja_id = ekran._zaplaty_bez_daty[0].pozycja_id
+        ekran._ustaw_date_zlecenia()
+        qtbot.waitUntil(lambda: przekazane.get("data_zlecenia") == "2027-01-04", timeout=5000)
+        assert przekazane["pozycja_id"] == pozycja_id
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def _okno_rozstrzygniecia_bez_kandydata(qtbot, monkeypatch, *, rodzaj, id_faktury="", mpp=None, kurs=""):
     """Okno rozstrzygnięcia pozycji bez podpowiedzi, z odpowiedziami zaznaczonymi jak u właściciela.
     `rodzaj` to zaznaczony radiobutton („sprzedaz”, „zakup”, „brak” albo None), `mpp` to „tak”, „nie” albo None.
@@ -1333,10 +1391,8 @@ def test_podmiot_zmieniony_czysci_wszystkie_listy_ekranu(qtbot, tmp_path, pomost
                     opis="ZUS",
                     decyzja="odrzucona",
                     rodzaj=None,
-                    rodzaj_wplaty=None,
                     okres=None,
-                    wplata_id=None,
-                    wplata_utworzona=False,
+                    wplaty=(),
                 ),
             )
         )
@@ -1397,8 +1453,51 @@ def test_podmiot_zmieniony_czysci_wszystkie_listy_ekranu(qtbot, tmp_path, pomost
 
         ekran._podmiot_zmieniony(NIP_TESTOWY)
 
-        assert all(lista == () for lista in listy)
+        # `listy` to krotka wartości sprzed zmiany (tuple są niezmienne), więc czyta się atrybuty na nowo.
+        po_zmianie = (
+            ekran._do_przejrzenia,
+            ekran._propozycje,
+            ekran._decyzje,
+            ekran._reguly,
+            ekran._rozjazdy,
+            ekran._wiersze_roznic,
+        )
+        assert all(lista == () for lista in po_zmianie)
         assert all(tabela.rowCount() == 0 for tabela in tabele)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ustaw_date_zlecenia_z_ekranu_zapisuje_date_i_odswieza_liste(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno zapisuje datę tą samą usługą co CLI: pozycja dostaje `data_zlecenia`, a po zapisie lista jest pusta."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    class _DataZlecenia:
+        @staticmethod
+        def getText(*_args, **_kwargs):
+            return ("2027-01-04", True)
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zaplata_zakupu_bez_daty)
+    monkeypatch.setattr(ekran_bank, "QInputDialog", _DataZlecenia)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_bez_daty.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_bez_daty.selectRow(0)
+        ekran._ustaw_date_zlecenia()
+        qtbot.waitUntil(lambda: ekran._tabela_bez_daty.rowCount() == 0, timeout=5000)
+
+        conn = db.polacz(sciezka_bazy)
+        try:
+            zapisana = conn.execute(
+                "SELECT data_zlecenia FROM wyciag_pozycja WHERE opis = 'Przelew za FZ/BEZ-ZL'"
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert zapisana == "2027-01-04"
     finally:
         watek.zatrzymaj()
         watek.wait()

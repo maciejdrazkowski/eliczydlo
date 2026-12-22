@@ -199,6 +199,17 @@ def test_zaplata_przed_dostawa_to_odmowa_bez_zapisu(cfg, conn):
     assert conn.execute("SELECT count(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
 
 
+def test_zaplata_calej_faktury_przed_dostawa_daje_obowiazek_w_dniu_zaplaty(cfg, conn):
+    """Faktura 10 000 zł zapłacona w całości 30.09, dostawa 5.10. Potwierdzona zapłata całości przesuwa obowiązek na
+    30.09 (art. 19a ust. 8), więc VAT 10 000 × 23 % = 2 300 zł idzie do JPK za wrzesień, a nie za październik."""
+    wynik = _dodaj(cfg, conn, data_zaplaty="2026-09-30", zaplata_calosc=True)
+
+    assert wynik.okres_vat == "2026-09"
+    assert wynik.podatek_import_pln == Decimal("2300.00")
+    assert _rzad(conn, "SELECT okres, k_31, k_32 FROM rejestr_vat_dostawa_art17") == [("2026-09", "10000.00", "2300.00")]
+    assert _rzad(conn, "SELECT okres, k_42, k_43 FROM rejestr_vat_zakup") == [("2026-09", "10000.00", "2300.00")]
+
+
 def test_zaplata_w_dniu_dostawy_nie_przesuwa_okresu_vat(cfg, conn):
     """Zapłata równa dniu dostawy (5.10) nie jest przed dostawą: obowiązek zostaje w dniu dostawy, 10 000 × 23 % =
     2 300 zł idzie do JPK za październik."""
@@ -220,6 +231,7 @@ def test_zaplata_w_dniu_dostawy_nie_przesuwa_okresu_vat(cfg, conn):
         ({"usluga_zwolniona": False}, "Przed 1.01.2027"),
         ({"vat_do_kosztow": True}, "importu usług"),
         ({"odliczenie": None}, "prawo do odliczenia"),
+        ({"zaplata_calosc": True}, "ma sens tylko"),
     ],
 )
 def test_brak_warunku_to_odmowa_bez_zapisu(cfg, conn, zmiana, fragment):
@@ -277,6 +289,15 @@ def test_od_2027_dostawa_niezwolniona_idzie_do_k31_k32(cfg, conn):
 
     assert wynik.okres_vat == "2027-03"
     assert _rzad(conn, "SELECT k_31, k_32 FROM rejestr_vat_dostawa_art17") == [("10000.00", "2300.00")]
+
+
+def test_faktura_korygujaca_na_minus_to_odmowa_z_korekta_reczna(cfg, conn):
+    """Program nie wpisuje korekty dostawy na minus, a odmowa mówi, że korektę rejestru i kosztu wykonuje się ręcznie."""
+    _dodaj(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="wykonuje się ręcznie"):
+        _dodaj(cfg, conn, numer_faktury="DE-0002", kwota_netto="-1000,00")
+    assert conn.execute("SELECT count(*) FROM rejestr_vat_dostawa_art17").fetchone()[0] == 1
 
 
 def test_ta_sama_faktura_dwa_razy_to_odmowa(cfg, conn):

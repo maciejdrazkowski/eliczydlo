@@ -9,10 +9,12 @@
 {% block tresc %}
 {{ komunikat("uwaga" if status_vat != "czynny" else "ok", baner) }}
 {% if blad %}{{ komunikat("blad", blad) }}{% endif %}
-{% if odmowy_pozycji or uwagi_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ".") }}
-{% if odmowy_pozycji %}{{ komunikat("uwaga", "Pozycje poza JPK: " ~ odmowy_pozycji | join(" ")) }}{% endif %}
-{% if uwagi_pozycji %}{{ komunikat("uwaga", "Uwagi o pozycjach: " ~ uwagi_pozycji | join(" ")) }}{% endif %}
-<p><a class="przycisk" href="/vat-jpk/pobierz?okres={{ okres }}&amp;rodzaj={{ zapisany_rodzaj }}">Pobierz zapisany plik</a></p>
+{% if sciezka_zapisu %}
+  {% if odmowy_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". Pozycje poza JPK: " ~ odmowy_pozycji | join(" ")) }}{% endif %}
+  {% if uwagi_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". Uwagi o pozycjach: " ~ uwagi_pozycji | join(" ")) }}{% endif %}
+  {% if ostrzezenie_pliku %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". OSTRZEŻENIE: " ~ ostrzezenie_pliku) }}{% endif %}
+  {# JPK_V7K ma okres, JPK_ST rok: `/vat-jpk/pobierz` przyjmuje tylko okres, wiec przy ST zostaje sama ścieżka. #}
+  {% if okres %}<p><a class="przycisk" href="/vat-jpk/pobierz?okres={{ okres }}&amp;rodzaj={{ zapisany_rodzaj }}">Pobierz zapisany plik</a></p>{% endif %}
 {% endif %}
 
 {% if okres %}
@@ -73,7 +75,7 @@
         <label>Uzasadnienie korekty (tylko przy nadpłacie ponad {{ prog_uzasadnienia_korekty }}, art. 81 § 2b OP; puste przy pierwszym złożeniu)<input type="text" name="uzasadnienie" autocomplete="off"></label>
         <button type="submit">Wygeneruj JPK_V7M i pobierz</button>
       </form>
-      <a class="przycisk" href="/vat-jpk?okres={{ okres }}&amp;uzgodnij=1">Uzgodnij KPiR z JPK</a>
+      {% if pkpir %}<a class="przycisk" href="/vat-jpk?okres={{ okres }}&amp;uzgodnij=1">Uzgodnij KPiR z JPK</a>{% endif %}
       <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk">Podgląd JPK_V7M z pliku programu</a>
     </div>
     {{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-jpk", ".xml", "8 MiB", "Podgląd JPK_V7M z pliku", [("typ", "jpk")]) }}
@@ -191,6 +193,7 @@
       {{ pole("obowiazuje_od", "Początek poprawianego okresu", kartoteka_spolki.dzisiaj, typ="date", prefiks="vat-spolki-popraw-") }}
       {{ wybor("status_vat", "Status VAT", kartoteka_spolki.statusy, prefiks="vat-spolki-popraw-") }}
       {{ pole("podstawa", "Podstawa (skąd wiadomo)", podpowiedz="np. zgłoszenie VAT-R albo zwolnienie z art. 113", prefiks="vat-spolki-popraw-") }}
+      {{ pole("nowy_od", "Nowy początek (puste = bez zmiany daty)", wymagane=False, typ="date", podpowiedz="tylko dla ostatniego okresu; poprzedni okres domknie się dniem przed nim", prefiks="vat-spolki-popraw-") }}
       {{ pole("powod", "Powód korekty", podpowiedz="co było wpisane źle i dlaczego", prefiks="vat-spolki-popraw-") }}
     {% endcall %}
   </details>

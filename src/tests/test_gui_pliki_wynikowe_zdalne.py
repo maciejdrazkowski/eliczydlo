@@ -302,7 +302,15 @@ def test_zamkniecie_miesiaca_roku_i_remanenty_maja_przyciski_pobrania(qtbot, okn
     )
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_eksportu, poczatkowy, b"pocz")
 
-    ekran._pokaz_wynik_remanentu_koncowego(_wynik(WynikRemanentuKoncowego, remanent_id=2, eksport=[koncowy]))
+    # Remanent początkowy roku 2027 jeszcze nie istnieje, więc ciągłość to `brak_danych`,
+    # tak jak zwraca ją usługa przy zamknięciu roku 2026.
+    ciaglosc_koncowy = CiaglaoscRemanentow(
+        stan="brak_danych", rok=2027, rok_poprzedni=2026,
+        remanent_poczatkowy=None, remanent_koncowy_poprzedni=None, roznica=None,
+    )
+    ekran._pokaz_wynik_remanentu_koncowego(
+        _wynik(WynikRemanentuKoncowego, remanent_id=2, eksport=[koncowy], ciaglosc=ciaglosc_koncowy)
+    )
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_eksportu, koncowy, b"konc")
 
 

@@ -67,11 +67,10 @@ a nie przechowywany.
 * **Nie generuje deklaracji CIT-8.** Macierz go nie zamawia i nie ma
   czym go zweryfikować — powstaje ZESTAWIENIE danych, drukowane do
   `20_BIEZACE/`, z którego deklarację wypełnia człowiek.
-* **Nie prowadzi odliczenia straty z lat ubiegłych.** `[WIEDZA]` strata
-  podatkowa podlega odliczeniu w latach następnych, ale program nie ma
-  skąd wziąć strat sprzed swojego pierwszego roku i nie zgaduje ich
-  zerem po cichu: `EwidencjaRoczna` wypisuje stratę roku osobnym
-  wierszem i mówi wprost, że odliczenia nie prowadzi.
+* **Odliczenie straty z lat ubiegłych prowadzi tabela strat CIT** (`cit cit8 strata`),
+  a nie zestawienie. Strat sprzed pierwszego roku programu nie ma skąd wziąć, więc
+  wpisuje je człowiek; program nie zgaduje ich zerem po cichu: `EwidencjaRoczna` wypisuje
+  stratę roku osobnym wierszem.
 * **Nie sprawdza statusu małego podatnika.** Limit art. 4a pkt 10 dotyczy
   przychodu roku poprzedniego, którego program nie zna. Status wpisuje
   człowiek do `profil_cit` razem z podstawą, z której go ma. Stawkę 9%
@@ -95,6 +94,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, TypeVar
 
 from eliczydlo.core import db, dziennik as core_dziennik
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -283,6 +283,33 @@ class ProfilCit:
         if self.status_podatnika == "pozostaly":
             return rejestr_regul.CIT_STAWKA_PODSTAWOWA
         return rejestr_regul.CIT_STAWKA_OBNIZONA
+
+    def status_potwierdzony_w(self, okres: OkresObrotowy | None) -> bool:
+        """Czy status z tej kartoteki wystarcza do stawki w `okres`, czyli w roku podatkowym.
+
+        Mały podatnik i rozpoczynający płacą 9% tylko przy warunkach, które człowiek potwierdza na
+        rok podatkowy: program nie wie, czy spółka dalej mieści się w progu przychodu z art. 4a pkt 10
+        ustawy o CIT. Rok podatkowy to okres obrotowy z ksiąg, nie rok kalendarzowy: okres od 1 września
+        2026 do 31 grudnia 2027 ma jedną potwierdzoną kartotekę na cały swój rok. Status potwierdza
+        kartoteka, która zaczyna się w tym okresie. Kartoteka z okresu poprzedniego nie wystarcza.
+        `None` (brak roku podatkowego) nie potwierdza statusu obniżonego. Pozostały i ryczałt nie zależą od roku."""
+        if okres is None:
+            return self.status_podatnika not in NAZWY_STATUSU_OBNIZONEJ_STAWKI
+        return self.status_potwierdzony_w_roku(okres.data_od, okres.data_do)
+
+    def status_potwierdzony_w_roku(self, rok_od: date, rok_do: date) -> bool:
+        """Ta sama reguła co w `status_potwierdzony_w`, dla roku podatkowego podanego datami `rok_od`..`rok_do`.
+        Używa jej kontrola, gdy rok jest przewidywany (`rok_podatkowy_dla_dnia`), a nie okresem z ksiąg."""
+        if self.status_podatnika not in NAZWY_STATUSU_OBNIZONEJ_STAWKI:
+            return True
+        return rok_od <= self.obowiazuje_od <= rok_do
+
+
+#: Nazwy statusów z obniżoną stawką do komunikatów (klucze to `STATUSY_PODATNIKA`).
+NAZWY_STATUSU_OBNIZONEJ_STAWKI: dict[str, str] = {
+    "maly": "mały podatnik",
+    "rozpoczynajacy": "podatnik rozpoczynający działalność",
+}
 
 
 def _profil_z_wiersza(w: sqlite3.Row) -> ProfilCit:
@@ -1601,17 +1628,38 @@ def wpis_przeksztalcenia(conn: sqlite3.Connection) -> date | None:
     return None if wiersz is None else date.fromisoformat(str(wiersz[0]))
 
 
+def koniec_kpir(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    """Ostatni dzień prowadzenia KPiR albo `None`, gdy działalność trwa. Koniec to dzień zakończenia z configu
+    albo, w bazie JDG po wpisie przekształcenia w spółkę, dzień przed wpisem do KRS (wcześniejszy z tych dwóch).
+    Ta sama data ogranicza wpisy KPiR i odpisy amortyzacyjne w JPK_ST, więc żadne z nich nie liczy się osobno."""
+    koniec = cfg.data_zakonczenia
+    if cfg.rodzaj_ksiegi == "kpir":
+        wpis = wpis_przeksztalcenia(conn)
+        if wpis is not None:
+            przeksztalcenie = wpis - timedelta(days=1)
+            koniec = przeksztalcenie if koniec is None else min(koniec, przeksztalcenie)
+    return koniec
+
+
 def stawka_9_wylaczona_przeksztalceniem(conn: sqlite3.Connection, na_dzien: date) -> bool:
     """Art. 19 ust. 1a pkt 2 ustawy o CIT: podatnik utworzony w wyniku przekształcenia przedsiębiorcy
     będącego osobą fizyczną nie stosuje stawki 9 % w roku podatkowym, w którym został utworzony, i w roku
     podatkowym bezpośrednio po nim. Rok podatkowy to okres obrotowy z ksiąg, a pierwszy bywa dłuższy niż
     kalendarzowy (art. 8 ust. 2a). Program nie przyjmuje roku kalendarzowego w zastępstwie okresów z ksiąg:
-    bez okresu od dnia wpisu odmawia (`koniec_wylaczenia_9_procent`).
+    bez okresu od dnia wpisu odmawia (`koniec_wylaczenia_9_procent`). Gdy pierwszy okres z ksiąg zaczyna się
+    po wpisie, po najpóźniejszym końcu drugiego roku od wpisu wyłączenia już nie ma, a przed nim program odmawia.
     Wyłączenie działa samo, bez potwierdzenia człowieka, bo wynika z faktu wpisu, a nie z warunków,
     które program nie zna."""
     wpis = wpis_przeksztalcenia(conn)
     if wpis is None or na_dzien < wpis:
         return False
+    okresy = _okresy_od_wpisu(conn, wpis)
+    if okresy and okresy[0].data_od > wpis:
+        # Pierwszy rok spółki zaczyna się we wpisie, więc okres z ksiąg, który zaczyna się później, to co najmniej
+        # drugi rok. Po jego końcu wyłączenie już minęło. Przed tą granicą nie wiadomo, który to rok, więc program
+        # nie zgaduje i odmawia (`koniec_wylaczenia_9_procent` wtedy nie zwraca końca).
+        if na_dzien > okresy[0].data_do or na_dzien > _najpozniej_koniec_drugiego_roku(wpis):
+            return False
     koniec = koniec_wylaczenia_9_procent(conn, wpis)
     if koniec is None:
         raise PodatkiError(
@@ -1623,19 +1671,55 @@ def stawka_9_wylaczona_przeksztalceniem(conn: sqlite3.Connection, na_dzien: date
     return na_dzien <= koniec
 
 
+def _okresy_od_wpisu(conn: sqlite3.Connection, wpis: date) -> list[OkresObrotowy]:
+    """Okresy z ksiąg kończące się w dniu wpisu albo później, od najwcześniejszego."""
+    return [o for o in ksiegi_model.okresy(conn) if o.data_do >= wpis]
+
+
+def _najpozniej_koniec_drugiego_roku(wpis: date) -> date:
+    """Najpóźniejszy dzień, w którym może się kończyć drugi rok podatkowy spółki od wpisu. Pierwszy rok kończy się
+    najpóźniej 31.12 roku po wpisie (art. 8 ust. 2 i 2a ustawy o CIT), a drugi najpóźniej po dwunastu miesiącach
+    (art. 8 ust. 1 i 2). Zmiany roku podatkowego (art. 8 ust. 3, rok po zmianie do 23 miesięcy) program nie zna
+    i nie uwzględnia: to zakładane granice, takie same jak dla drugiego roku bez założonego okresu."""
+    return date(wpis.year + 2, 12, 31)
+
+
 def koniec_wylaczenia_9_procent(conn: sqlite3.Connection, wpis: date) -> date | None:
     """Ostatni dzień wyłączenia stawki 9 % z art. 19 ust. 1a pkt 2 CIT: koniec drugiego roku podatkowego spółki
     od wpisu. Lata to okresy obrotowe z ksiąg, nie lata kalendarzowe, bo pierwszy okres bywa dłuższy niż rok
-    albo zaczyna się w połowie roku. `None`, gdy od wpisu nie ma założonego okresu: program nie wie, które lata
-    są pierwsze, więc nie zgaduje."""
-    okresy = [o for o in ksiegi_model.okresy(conn) if o.data_do >= wpis]
-    if not okresy:
+    albo zaczyna się w połowie roku. `None`, gdy od wpisu nie ma założonego okresu albo pierwszy okres z ksiąg
+    zaczyna się po wpisie: wtedy program nie wie, które lata są pierwsze, więc nie zgaduje."""
+    okresy = _okresy_od_wpisu(conn, wpis)
+    if not okresy or okresy[0].data_od > wpis:
         return None
     if len(okresy) > 1:
         return okresy[1].data_do
     # Drugi rok nie jest jeszcze założony: ma dwanaście miesięcy od dnia po końcu pierwszego.
     poczatek_drugiego = okresy[0].data_do + timedelta(days=1)
     return poczatek_drugiego.replace(year=poczatek_drugiego.year + 1) - timedelta(days=1)
+
+
+def rok_podatkowy_dla_dnia(conn: sqlite3.Connection, dzien: date) -> tuple[date, date] | None:
+    """`(od, do)` roku podatkowego, do którego należy `dzien`.
+
+    Rok to okres obrotowy z ksiąg. Gdy żaden okres dnia nie obejmuje, rok jest przewidywany: kolejne
+    dwanaście miesięcy od dnia po końcu ostatniego okresu (ta sama miara co `koniec_wylaczenia_9_procent`).
+    Bez żadnego okresu rok jest kalendarzowy. `None` dla dnia przed pierwszym okresem albo w przerwie między
+    okresami: program nie wie, którego roku dzień dotyczy, więc nie zgaduje."""
+    okresy = ksiegi_model.okresy(conn)
+    for okres in okresy:
+        if okres.data_od <= dzien <= okres.data_do:
+            return okres.data_od, okres.data_do
+    if not okresy:
+        return date(dzien.year, 1, 1), date(dzien.year, 12, 31)
+    od = max(okres.data_do for okres in okresy) + timedelta(days=1)
+    if dzien < od:
+        return None
+    while True:
+        do = ksiegi_model.koniec_okresu_miesiecy(od, 12)
+        if dzien <= do:
+            return od, do
+        od = do + timedelta(days=1)
 
 
 def stawka_cit(
@@ -1654,7 +1738,8 @@ def stawka_cit(
 
     Forma „ryczalt” (estoński CIT) nie ma tej stawki, jej podatek liczy `uslugi.estonski`: odmowa.
     Spółka „pozostała” płaci 19%. Mały podatnik i rozpoczynający (art. 19 ust.
-    1d i 1e) płacą 9% tylko gdy: człowiek potwierdził brak wyłączeń z ust. 1a
+    1d i 1e) płacą 9% tylko gdy: status jest potwierdzony na rok podatkowy `okres`
+    (`ProfilCit.status_potwierdzony_w`), człowiek potwierdził brak wyłączeń z ust. 1a
     i 1c, kurs jest z pierwszego dnia roboczego roku, a przychód narastająco do
     `na_dzien` mieści się w limicie roku. Przy zyskach kapitałowych w limicie
     program odmawia (9% nie rozdziela źródeł), a ponad limitem 19% jest jednoznaczne.
@@ -1700,6 +1785,19 @@ def stawka_cit(
         )
     if potwierdzenie.ust_1a or potwierdzenie.ust_1c:
         return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
+    # Potwierdzenie okresu nie pyta o status, a status z poprzedniego okresu nie mówi nic o tym roku podatkowym.
+    # Bez statusu potwierdzonego na ten rok 9% to zgadywanie, więc odmowa zamiast cichego 9%.
+    if not karta.status_potwierdzony_w(okres):
+        nazwa = NAZWY_STATUSU_OBNIZONEJ_STAWKI[karta.status_podatnika]
+        raise PodatkiError(
+            f"Kartoteka CIT od {karta.obowiazuje_od.isoformat()} ma status „{nazwa}”, który nie jest "
+            f"potwierdzony na rok podatkowy „{okres.nazwa}” ({okres.data_od.isoformat()} do "
+            f"{okres.data_do.isoformat()}). Program nie przenosi statusu z poprzedniego roku podatkowego, "
+            "więc 9% na podstawie tej kartoteki nie przysługuje. CO ZROBIĆ: zapisz kartotekę od "
+            f"{okres.data_od.isoformat()} poleceniem `cit profil ustal` z potwierdzonym statusem "
+            "(albo w oknie i na stronie).",
+            kod="podatki.cit_status_niepotwierdzony_na_rok",
+        )
     dzien_wymagany = pierwszy_dzien_roboczy(okres.data_od)
     if potwierdzenie.dzien_kursu != dzien_wymagany:
         raise PodatkiError(
@@ -1789,8 +1887,8 @@ class Zaliczka:
     #: Tylko informacja dla człowieka: taki miesiąc nie zmienia dochodu, dopóki nie zostanie
     #: zaksięgowany.
     miesiace_do_zaksiegowania: tuple[str, ...] = ()
-    #: Podatek narastająco do końca miesiąca poprzedzającego `miesiac` w tym okresie, `0` w pierwszym
-    #: miesiącu okresu. Potrzebny tylko do `naleznosc_za_miesiac`.
+    #: Podatek narastająco do końca poprzedniej zaliczki tego okresu (miesiąca przy zaliczkach miesięcznych,
+    #: końca kwartału przy kwartalnych), `0` przed pierwszą zaliczką okresu. Potrzebny tylko do `naleznosc_za_miesiac`.
     podatek_narastajaco_poprzedni: Decimal = Decimal("0")
 
     @property
@@ -1799,8 +1897,9 @@ class Zaliczka:
 
     @property
     def naleznosc_za_miesiac(self) -> Decimal:
-        """Zaliczka należna za sam `miesiac`, bez odjęcia wpłat: podatek narastająco za ten miesiąc minus
-        podatek narastająco do miesiąca poprzedniego, nie mniej niż zero. `do_zaplaty` odejmuje wpłaty, więc
+        """Zaliczka należna za okres tej zaliczki, bez odjęcia wpłat: podatek narastająco do `miesiac` minus
+        podatek narastająco do poprzedniej zaliczki okresu, nie mniej niż zero. Przy zaliczkach miesięcznych to
+        jeden miesiąc, przy kwartalnych cały kwartał (zaliczka za trzy miesiące). `do_zaplaty` odejmuje wpłaty, więc
         po zapłaceniu zaliczki wynosi zero; szacunek miesiąca otwartego potrzebuje kwoty należnej, nie reszty."""
         if self.zwolniona_z_zaliczek:
             return Decimal("0")
@@ -1870,16 +1969,16 @@ def _wymagaj_okresu_wplat_na_granicy(
         )
 
 
-def _podatek_narastajaco_przed_miesiacem(
-    conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str, stawka: Decimal
+def _podatek_narastajaco_do_miesiaca(
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str | None, stawka: Decimal
 ) -> Decimal:
-    """Podatek narastająco do końca miesiąca poprzedzającego `miesiac` w tym samym okresie. W pierwszym
-    miesiącu okresu zero: narastanie zaczyna się od początku okresu, więc nie ma czego odejmować."""
-    if _rrrr_mm(okres.data_od) == miesiac:
+    """Podatek narastająco do końca `miesiac` w tym samym okresie. `None`, gdy przed bieżącą zaliczką nie ma
+    wcześniejszego miesiąca zaliczkowego: narastanie zaczyna się od początku okresu, więc zero."""
+    if miesiac is None:
         return Decimal("0")
     rok, mies = int(miesiac[:4]), int(miesiac[5:7])
-    poprzedni = _ostatni_dzien_miesiaca(rok - 1, 12) if mies == 1 else _ostatni_dzien_miesiaca(rok, mies - 1)
-    dochod = dochod_podatkowy(conn, okres=okres, na_dzien=poprzedni)
+    koniec = _ostatni_dzien_miesiaca(rok, mies)
+    dochod = dochod_podatkowy(conn, okres=okres, na_dzien=koniec)
     dochod.sprawdz()
     return podatek(podstawa_opodatkowania(dochod.dochod), stawka=stawka)
 
@@ -1890,6 +1989,7 @@ def zaliczka(
     okres: OkresObrotowy,
     miesiac: str,
     poczatek_dzialalnosci: date | None,
+    poprzedni_miesiac: str | None,
 ) -> Zaliczka:
     """Zaliczka CIT narastająco za miesiące od początku okresu do
     `miesiac` ('YYYY-MM') włącznie.
@@ -1931,8 +2031,8 @@ def zaliczka(
         podatek_narastajaco=podatek(
             podstawa_opodatkowania(dochod.dochod), stawka=stawka
         ),
-        podatek_narastajaco_poprzedni=_podatek_narastajaco_przed_miesiacem(
-            conn, okres=okres, miesiac=miesiac, stawka=stawka
+        podatek_narastajaco_poprzedni=_podatek_narastajaco_do_miesiaca(
+            conn, okres=okres, miesiac=poprzedni_miesiac, stawka=stawka
         ),
         zaplacono=wplaty.suma_zaplacona_za_okresy_do(
             conn,
@@ -2016,11 +2116,10 @@ class EwidencjaRoczna:
     def strata_podatkowa(self) -> Decimal:
         """Strata roku jako liczba DODATNIA albo zero.
 
-        Wykazywana osobno, mimo że podstawa opodatkowania jest wtedy
+        wykazywana osobno, mimo że podstawa opodatkowania jest wtedy
         zerem: strata jest wielkością, którą deklaracja pokazuje i którą
-        `[WIEDZA]` odlicza się w latach następnych. Program tego
-        odliczenia NIE PROWADZI (patrz docstring modułu) i mówi to
-        wprost na wydruku, zamiast milczeć."""
+        odlicza się w latach następnych. Odliczenie straty z lat ubiegłych
+        prowadzi tabela strat CIT (`cit_straty.odliczenia_roku`), nie ta właściwość."""
         return max(-self.dochod.dochod, Decimal("0"))
 
     @property
@@ -2058,7 +2157,11 @@ def ewidencja_roczna(
         zaliczka=False,
     )
     dochod = dochod_podatkowy(conn, okres=okres)
-    dochod.sprawdz()
+    try:
+        dochod.sprawdz()
+    except AssertionError as blad:
+        # Odmowa kotwicy to błąd programu z komunikatem, a nie ślad stosu: wołający pokazuje go pod odbiorcę.
+        raise PodatkiError(str(blad), kod="podatki.cit_kotwica_niezgodna") from blad
     ostatni = f"{okres.data_do.year:04d}-{okres.data_do.month:02d}"
     odliczenie = sum(
         (kwota for _strata, kwota, _wczesniej in cit_straty.odliczenia_roku(conn, okres.data_do.year)),

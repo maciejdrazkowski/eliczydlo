@@ -22,14 +22,19 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import get_args
+from typing import cast, get_args
 
 from eliczydlo.bledy import KpirError
 from eliczydlo.core import db
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
 from eliczydlo.kpir.kolumny import KOLUMNY_KOSZTU
 from eliczydlo.kpir.model import PROG_SRODKA_TRWALEGO
-from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
+from eliczydlo.rejestr_vat.model import (
+    OPISY_PODSTAW_CZESCIOWEGO,
+    PODSTAWY_CZESCIOWEGO,
+    PodstawaCzesciowego,
+    PrawoDoOdliczenia,
+)
 
 #: Kolumny kosztu KPiR pochodzą z `kolumny.KOLUMNY_KOSZTU` — te same
 #: cztery wartości, które przyjmuje `kolumna_kosztu` w `kpir.model
@@ -55,16 +60,24 @@ def opis_decyzji(
     prawo_do_odliczenia: PrawoDoOdliczenia,
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    podstawa_czesciowego: PodstawaCzesciowego | None,
 ) -> str:
     """Jedna decyzja księgowania zakupu jednym zdaniem. Ten sam tekst
     widzi reguła zapisana, podpowiedź przy księgowaniu i propozycja reguły,
-    więc buduje go tu, a klienci tylko go pokazują."""
+    więc buduje go tu, a klienci tylko go pokazują. Przy częściowym odliczeniu bez
+    źródła (reguła sprzed migracji 0413) tekst mówi, że źródła trzeba wybrać."""
     czesci = [
         f"kolumna {kolumna_kosztu}",
         f"odliczenie VAT: {ETYKIETY_ODLICZENIA[prawo_do_odliczenia]}",
     ]
     if proporcja is not None:
         czesci.append(f"proporcja {formatuj_procent(proporcja)}")
+    if prawo_do_odliczenia == "czesciowe":
+        czesci.append(
+            f"źródło proporcji: {OPISY_PODSTAW_CZESCIOWEGO[podstawa_czesciowego]}"
+            if podstawa_czesciowego is not None
+            else "źródło proporcji: nie podano w regule, wybierz je przy księgowaniu"
+        )
     if srodek_trwaly and prawo_do_odliczenia != "pelne":
         # Tekst nie zależy od kwoty, więc nie może obiecywać jednego miejsca dla VAT:
         # do progu idzie do kosztu, powyżej progu do wartości początkowej.
@@ -98,6 +111,8 @@ def zdanie_propozycji(propozycja: PropozycjaReguly) -> str:
     )
     if propozycja.proporcja is not None:
         polecenie += f" --proporcja {propozycja.proporcja}"
+    if propozycja.podstawa_czesciowego is not None:
+        polecenie += f" --podstawa-czesciowego {propozycja.podstawa_czesciowego}"
     if propozycja.srodek_trwaly:
         polecenie += " --srodek-trwaly"
     opis = opis_decyzji(
@@ -105,6 +120,7 @@ def zdanie_propozycji(propozycja: PropozycjaReguly) -> str:
         propozycja.prawo_do_odliczenia,
         propozycja.proporcja,
         propozycja.srodek_trwaly,
+        propozycja.podstawa_czesciowego,
     )
     return (
         f"PROPOZYCJA: {propozycja.liczba_decyzji} jednakowych decyzji dla NIP "
@@ -123,6 +139,7 @@ class RegulaZakupu:
     kolumna_kosztu: str
     prawo_do_odliczenia: PrawoDoOdliczenia
     proporcja: Decimal | None
+    podstawa_czesciowego: PodstawaCzesciowego | None
     srodek_trwaly: bool
 
 
@@ -137,14 +154,16 @@ class PropozycjaReguly:
     kolumna_kosztu: str
     prawo_do_odliczenia: PrawoDoOdliczenia
     proporcja: Decimal | None
+    podstawa_czesciowego: PodstawaCzesciowego | None
     srodek_trwaly: bool
     liczba_decyzji: int
 
 
 #: Jedna decyzja księgowania zakupu: kolumna KPiR odczytana z wiersza
 #: księgi (kwota stoi w dokładnie jednej z kolumn 12-15) plus prawo do
-#: odliczenia, proporcja i środek trwały z rejestru VAT zakupu.
-Decyzja = tuple[str, str, str | None, bool]
+#: odliczenia, proporcja, źródło proporcji i środek trwały z rejestru VAT zakupu.
+#: Źródło jest częśćcią decyzji: ta sama proporcja z art. 90 i z pojazdu to dwie różne decyzje.
+Decyzja = tuple[str, str, str | None, bool, PodstawaCzesciowego | None]
 
 
 def _dec(wartosc: object) -> Decimal:
@@ -181,6 +200,7 @@ def _wiersz_reguly(r: sqlite3.Row) -> RegulaZakupu:
         kolumna_kosztu=str(r["kolumna_kosztu"]),
         prawo_do_odliczenia=r["prawo_do_odliczenia"],
         proporcja=_dec(proporcja) if proporcja is not None else None,
+        podstawa_czesciowego=cast(PodstawaCzesciowego | None, r["podstawa_czesciowego"]),
         srodek_trwaly=bool(r["srodek_trwaly"]),
     )
 
@@ -195,7 +215,7 @@ def reguly(conn: sqlite3.Connection) -> tuple[RegulaZakupu, ...]:
     rows = conn.execute(
         """
         SELECT id, sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia,
-               proporcja_odliczenia, srodek_trwaly
+               proporcja_odliczenia, srodek_trwaly, podstawa_czesciowego
         FROM regula_zakupu
         ORDER BY id
         """
@@ -213,7 +233,7 @@ def regula_dla(conn: sqlite3.Connection, sprzedawca_nip: str | None) -> RegulaZa
     row = conn.execute(
         """
         SELECT id, sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia,
-               proporcja_odliczenia, srodek_trwaly
+               proporcja_odliczenia, srodek_trwaly, podstawa_czesciowego
         FROM regula_zakupu
         WHERE sprzedawca_nip = ?
         """,
@@ -229,6 +249,7 @@ def wstaw_regule(
     kolumna_kosztu: str,
     prawo_do_odliczenia: str,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
     srodek_trwaly: bool = False,
 ) -> int:
     """Zapisuje regułę księgowania zakupu. Wszystkie odmowy padają PRZED
@@ -236,7 +257,9 @@ def wstaw_regule(
     prawo do odliczenia z trzech znanych, proporcja TYLKO przy
     częściowym i tylko jako ułamek 0 < p < 1 (proporcja to współczynnik,
     nie procent — w oknie i na stronie zamienia go na ułamek wyłącznie
-    `core.kwoty.parsuj_procent`). Druga reguła dla tego samego NIP jest
+    `core.kwoty.parsuj_procent`). Źródło proporcji (`podstawa_czesciowego`) jest wymagane przy
+    częściowym i zabronione przy innym prawie: bez źródła podpowiedź byłaby zgadywaniem.
+    Druga reguła dla tego samego NIP jest
     odmawiana: zmiana decyzji to usunięcie starej reguły i zapis nowej,
     a nie cicha podmiana podpowiedzi."""
     cyfry = znormalizuj_nip(sprzedawca_nip)
@@ -272,20 +295,41 @@ def wstaw_regule(
             "której nie ma.",
             kod="kpir.regula_proporcja_zbedna",
         )
+    if prawo_do_odliczenia == "czesciowe":
+        if podstawa_czesciowego is None:
+            raise KpirError(
+                "Odliczenie częściowe wymaga źródła proporcji: art90 (art. 90 ust. 4), szacunek_ust8 "
+                "(art. 90 ust. 8), pojazd_86a (połowa VAT z pojazdu, art. 86a) albo prewspolczynnik_86_2a "
+                "(art. 86 ust. 2a). Program nie zgaduje, skąd wzięła się proporcja.",
+                kod="kpir.regula_brak_podstawy",
+            )
+        if podstawa_czesciowego not in PODSTAWY_CZESCIOWEGO:
+            raise KpirError(
+                f"Nieznane źródło proporcji {podstawa_czesciowego!r}. Dozwolone: "
+                f"{', '.join(PODSTAWY_CZESCIOWEGO)}.",
+                kod="kpir.regula_podstawa",
+            )
+    elif podstawa_czesciowego is not None:
+        raise KpirError(
+            "Źródło proporcji należy wyłącznie do odliczenia częściowego, a podano je przy "
+            f"prawie {prawo_do_odliczenia!r}.",
+            kod="kpir.regula_podstawa_zbedna",
+        )
 
     try:
         cur = conn.execute(
             """
             INSERT INTO regula_zakupu (
                 sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia,
-                proporcja_odliczenia, srodek_trwaly
-            ) VALUES (?, ?, ?, ?, ?)
+                proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly
+            ) VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 cyfry,
                 kolumna_kosztu,
                 prawo_do_odliczenia,
                 _kanon_proporcji(proporcja) if proporcja is not None else None,
+                podstawa_czesciowego,
                 1 if srodek_trwaly else 0,
             ),
         )
@@ -305,6 +349,7 @@ def wstaw_regule(
           AND kolumna_kosztu = ?
           AND prawo_do_odliczenia = ?
           AND proporcja_odliczenia = ?
+          AND podstawa_czesciowego = ?
           AND srodek_trwaly = ?
         """,
         (
@@ -312,6 +357,7 @@ def wstaw_regule(
             kolumna_kosztu,
             prawo_do_odliczenia,
             _kanon_proporcji(proporcja) if proporcja is not None else "",
+            podstawa_czesciowego or "",
             1 if srodek_trwaly else 0,
         ),
     )
@@ -357,7 +403,8 @@ def _wiersze_decyzji(conn: sqlite3.Connection) -> list[sqlite3.Row]:
                    k.kol15_pozostale_wydatki AS kol15,
                    rv.prawo_do_odliczenia AS odliczenie,
                    rv.proporcja_odliczenia AS proporcja,
-                   rv.srodek_trwaly AS srodek
+                   rv.srodek_trwaly AS srodek,
+                   rv.podstawa_czesciowego AS podstawa
             FROM kpir_wpis k
             JOIN faktura_zakupu f ON f.id = k.zrodlo_id
             JOIN rejestr_vat_zakup rv ON rv.faktura_zakupu_id = k.zrodlo_id
@@ -389,12 +436,19 @@ def _decyzja_z_wiersza(wiersz: sqlite3.Row) -> Decyzja | None:
             kolumna = numer
     if kolumna is None:
         return None
+    odliczenie = str(wiersz["odliczenie"])
     proporcja = wiersz["proporcja"]
+    podstawa = wiersz["podstawa"]
+    if odliczenie == "czesciowe" and podstawa is None:
+        # Wiersz sprzed migracji 0407 nie zapisał źródła proporcji. Bez niego nie wiadomo, czym decyzja była,
+        # więc nie liczy się do propozycji: propozycja, której nie da się zapisać, byłaby błędem.
+        return None
     return (
         kolumna,
-        str(wiersz["odliczenie"]),
+        odliczenie,
         _kanon_proporcji(_dec(proporcja)) if proporcja is not None else None,
         bool(wiersz["srodek"]),
+        cast(PodstawaCzesciowego | None, podstawa) if odliczenie == "czesciowe" else None,
     )
 
 
@@ -405,7 +459,7 @@ def _odrzucone(conn: sqlite3.Connection) -> set[tuple[str, Decyzja]]:
     for r in conn.execute(
         """
         SELECT sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia,
-               proporcja_odliczenia, srodek_trwaly
+               proporcja_odliczenia, srodek_trwaly, podstawa_czesciowego
         FROM odrzucona_propozycja_reguly
         """
     ):
@@ -418,6 +472,7 @@ def _odrzucone(conn: sqlite3.Connection) -> set[tuple[str, Decyzja]]:
                     str(r["prawo_do_odliczenia"]),
                     _kanon_proporcji(_dec(proporcja)) if proporcja else None,
                     bool(r["srodek_trwaly"]),
+                    cast(PodstawaCzesciowego | None, r["podstawa_czesciowego"] or None),
                 ),
             )
         )
@@ -462,6 +517,7 @@ def propozycje(conn: sqlite3.Connection, prog: int | None) -> tuple[PropozycjaRe
                 kolumna_kosztu=decyzja[0],
                 prawo_do_odliczenia=decyzja[1],  # type: ignore[arg-type]
                 proporcja=_dec(decyzja[2]) if decyzja[2] is not None else None,
+                podstawa_czesciowego=decyzja[4],
                 srodek_trwaly=decyzja[3],
                 liczba_decyzji=ile,
             )
@@ -517,10 +573,10 @@ def odrzuc(
         """
         INSERT INTO odrzucona_propozycja_reguly (
             sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia,
-            proporcja_odliczenia, srodek_trwaly
-        ) VALUES (?, ?, ?, ?, ?)
+            proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly
+        ) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia,
-                    proporcja_odliczenia, srodek_trwaly) DO UPDATE SET
+                    proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly) DO UPDATE SET
             odrzucono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         """,
         (
@@ -530,6 +586,7 @@ def odrzuc(
             _kanon_proporcji(propozycja.proporcja)
             if propozycja.proporcja is not None
             else "",
+            propozycja.podstawa_czesciowego or "",
             1 if propozycja.srodek_trwaly else 0,
         ),
     )

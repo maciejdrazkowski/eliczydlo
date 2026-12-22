@@ -4,12 +4,13 @@ MT940 z 20 pozycjami → 100% deduplikacji przy podwójnym imporcie."""
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bank import mt940
+from eliczydlo.bank import csv_import, mt940
 from eliczydlo.bank import model as bank_model
 from eliczydlo.core import db
 from tests.conftest import REPO_ROOT
@@ -189,3 +190,163 @@ def test_ta_sama_operacja_bez_salda_z_innym_opisem_daje_dwa_wiersze(conn):
     assert raport.pominiete_duplikaty == 0
     assert len(raport.zaimportowane) == 1
     assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+
+
+# Wiersz zapisany przed normalizacją numeru rachunku własnego: numer szedł do hasha tak, jak wpisano go
+# w pliku albo w poleceniu. Klucz poniżej liczymy ręcznie (sha256 składników rozdzielonych `|`), nie
+# funkcją programu, więc test nie zgadza się z implementacją z definicji.
+RACHUNEK_Z_PLIKU = "61 1090 1014 0000 0712 1981 2874"
+RACHUNEK_INNY = "61 2222 1014 0000 0712 1981 2874"
+PROFIL_TEST = csv_import.ProfilCSV(
+    nazwa="test", kolumna_data_waluty="Data", kolumna_opis="Opis", kolumna_kwota="Kwota"
+)
+LINIA_CSV = "2026-09-01;Zaplata FV/2026/1;1230,00"
+
+
+def _klucz_przed_normalizacja(rachunek: str, numer: int = 1) -> str:
+    skladniki = "|".join([rachunek, "2026-09-01", "", "1230.00", "", "Zaplata FV/2026/1", "", ""])
+    klucz = hashlib.sha256(skladniki.encode("utf-8")).hexdigest()
+    if numer > 1:
+        klucz = hashlib.sha256(f"{klucz}|{numer}".encode("utf-8")).hexdigest()
+    return klucz
+
+
+def _wstaw_wiersz_w_starym_zapisie(conn, rachunek: str, hash_pozycji: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, hash_pozycji
+        ) VALUES (?, '2026-09-01', '1230.00', 'Zaplata FV/2026/1', 'stary.csv', 'csv', ?)
+        """,
+        (rachunek, hash_pozycji),
+    )
+    conn.commit()
+
+
+def _pozycje_csv(*linie: str, rachunek: str = RACHUNEK_Z_PLIKU) -> list[bank_model.PozycjaWyciagu]:
+    tresc = "Data;Opis;Kwota\n" + "".join(f"{linia}\n" for linia in linie)
+    return csv_import.parsuj(
+        tresc.encode("utf-8"), "wyciag.csv", profil=PROFIL_TEST, rachunek_wlasny_domyslny=rachunek
+    )
+
+
+def test_ponowny_import_csv_nie_dubluje_pozycji_zapisanej_przed_normalizacja_rachunku(conn):
+    _wstaw_wiersz_w_starym_zapisie(conn, RACHUNEK_Z_PLIKU, _klucz_przed_normalizacja(RACHUNEK_Z_PLIKU))
+    pozycje = _pozycje_csv(LINIA_CSV)
+    assert pozycje[0].rachunek_wlasny == "PL61109010140000071219812874"
+
+    raport = bank_model.importuj(conn, pozycje)
+
+    assert raport.zaimportowane == ()
+    assert raport.pominiete_duplikaty == 1
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 1
+
+
+def test_druga_taka_sama_operacja_po_starym_zapisie_nadal_wchodzi(conn):
+    # W pliku są dwie identyczne linie (bez salda i referencji). Pierwsza to wiersz ze starym kluczem,
+    # druga to prawdziwa druga operacja: wchodzi jak dziś, a kolejny import tego pliku nic nie dopisuje.
+    _wstaw_wiersz_w_starym_zapisie(conn, RACHUNEK_Z_PLIKU, _klucz_przed_normalizacja(RACHUNEK_Z_PLIKU))
+    pozycje = _pozycje_csv(LINIA_CSV, LINIA_CSV)
+
+    raport = bank_model.importuj(conn, pozycje)
+    assert len(raport.zaimportowane) == 1
+    assert raport.pominiete_duplikaty == 1
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+
+    powtorka = bank_model.importuj(conn, pozycje)
+    assert powtorka.zaimportowane == ()
+    assert powtorka.pominiete_duplikaty == 2
+
+
+def test_wiersz_starym_kluczem_innego_rachunku_nie_blokuje_pozycji(conn):
+    _wstaw_wiersz_w_starym_zapisie(conn, RACHUNEK_INNY, _klucz_przed_normalizacja(RACHUNEK_INNY))
+
+    raport = bank_model.importuj(conn, _pozycje_csv(LINIA_CSV))
+
+    assert len(raport.zaimportowane) == 1
+    assert raport.pominiete_duplikaty == 0
+
+
+def test_dwie_takie_same_operacje_w_jednym_pliku_daja_dwie_pozycje_bez_dubli_przy_powtorce(conn):
+    pozycje = _pozycje_csv(LINIA_CSV, LINIA_CSV)
+
+    raport = bank_model.importuj(conn, pozycje)
+    assert len(raport.zaimportowane) == 2
+
+    powtorka = bank_model.importuj(conn, pozycje)
+    assert powtorka.zaimportowane == ()
+    assert powtorka.pominiete_duplikaty == 2
+
+
+# Wyciąg zapisany przed normalizacją pola `:25:` ma w bazie surowy rachunek i hash liczony z tym rachunkiem.
+# Klucz liczymy tu ręcznie (sha256 składników rozdzielonych `|`), a nie funkcją programu.
+RACHUNEK_WYCIAGU_Z_25 = "PL61 1090 1014 0000 0712 1981 2874/PLN"
+RACHUNEK_WYCIAGU_PO_NORMALIZACJI = "PL61109010140000071219812874"
+
+
+def _klucz_wyciagu_przed_normalizacja(rachunek: str, saldo_zamkniecia: str = "11230.00") -> str:
+    skladniki = "|".join([rachunek, "STMT0001", "10000.00", saldo_zamkniecia, "2026-09-30"])
+    return hashlib.sha256(skladniki.encode("utf-8")).hexdigest()
+
+
+def _wstaw_wyciag_w_starym_zapisie(conn, rachunek: str, hash_wyciagu: str) -> int:
+    cur = conn.execute(
+        "INSERT INTO bank_wyciag (rachunek_wlasny, numer, saldo_otwarcia, saldo_zamkniecia, data_otwarcia, "
+        "data_zamkniecia, zrodlo_pliku, hash_wyciagu, waluta) "
+        "VALUES (?, 'STMT0001', '10000.00', '11230.00', '2026-09-01', '2026-09-30', 'stary.sta', ?, 'PLN')",
+        (rachunek, hash_wyciagu),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def _wyciag_z_pliku(rachunek: str, saldo_zamkniecia: str = "11230.00") -> bank_model.WyciagBankowy:
+    return bank_model.WyciagBankowy(
+        rachunek_wlasny=rachunek,
+        numer="STMT0001",
+        saldo_otwarcia=Decimal("10000.00"),
+        saldo_zamkniecia=Decimal(saldo_zamkniecia),
+        data_otwarcia="2026-09-01",
+        data_zamkniecia="2026-09-30",
+        pozycje=(),
+        zrodlo_pliku="wyciag.sta",
+        waluta="PLN",
+    )
+
+
+def test_wyciag_zapisany_surowym_rachunkiem_nie_dubluje_sie_po_normalizacji(conn):
+    stary_id = _wstaw_wyciag_w_starym_zapisie(
+        conn, RACHUNEK_WYCIAGU_Z_25, _klucz_wyciagu_przed_normalizacja(RACHUNEK_WYCIAGU_Z_25)
+    )
+
+    ids = bank_model.zapisz_wyciagi(conn, [_wyciag_z_pliku(RACHUNEK_WYCIAGU_PO_NORMALIZACJI)])
+
+    assert ids == (stary_id,)
+    assert conn.execute("SELECT COUNT(*) FROM bank_wyciag").fetchone()[0] == 1
+
+
+def test_wyciag_z_innym_saldem_zamkniecia_dostaje_wlasny_wiersz(conn):
+    _wstaw_wyciag_w_starym_zapisie(
+        conn, RACHUNEK_WYCIAGU_Z_25, _klucz_wyciagu_przed_normalizacja(RACHUNEK_WYCIAGU_Z_25)
+    )
+
+    # Bank poprawił saldo zamknięcia: to inna wersja wyciągu, a nie ponowny import tego samego.
+    bank_model.zapisz_wyciagi(conn, [_wyciag_z_pliku(RACHUNEK_WYCIAGU_PO_NORMALIZACJI, "11000.00")])
+
+    assert conn.execute("SELECT COUNT(*) FROM bank_wyciag").fetchone()[0] == 2
+
+
+def test_wyciag_starym_kluczem_innego_rachunku_nie_blokuje_wyciagu(conn):
+    inny = "PL22 2222 1014 0000 0712 1981 2874/PLN"
+    _wstaw_wyciag_w_starym_zapisie(conn, inny, _klucz_wyciagu_przed_normalizacja(inny))
+
+    bank_model.zapisz_wyciagi(conn, [_wyciag_z_pliku(RACHUNEK_WYCIAGU_PO_NORMALIZACJI)])
+
+    assert conn.execute("SELECT COUNT(*) FROM bank_wyciag").fetchone()[0] == 2
+
+
+def test_ponowny_zapis_tego_samego_wyciagu_nie_dodaje_wiersza(conn):
+    bank_model.zapisz_wyciagi(conn, [_wyciag_z_pliku(RACHUNEK_WYCIAGU_PO_NORMALIZACJI)])
+    bank_model.zapisz_wyciagi(conn, [_wyciag_z_pliku(RACHUNEK_WYCIAGU_PO_NORMALIZACJI)])
+
+    assert conn.execute("SELECT COUNT(*) FROM bank_wyciag").fetchone()[0] == 1

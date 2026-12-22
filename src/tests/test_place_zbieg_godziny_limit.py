@@ -132,7 +132,7 @@ def test_zbieg_4950_w_2027_zlecenie_tylko_zdrowotna(tmp_path, conn, kontekst):
     # brak stawek FP, FS i FGŚP na 2027 r. nie blokuje tej pozycji.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(
-        cfg, conn, kontekst, od="2027-01-01",
+        cfg, conn, kontekst, od="2027-01-01", naleznosc_umowy_tekst="3000,00",
         oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-01",
     )
     lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
@@ -157,7 +157,7 @@ def test_zbieg_4949_99_w_2027_odmawia_bez_zapisu(tmp_path, conn, kontekst):
     # program tego nie liczy i odmawia. Lista zostaje bez pozycji.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(
-        cfg, conn, kontekst, od="2027-01-01",
+        cfg, conn, kontekst, od="2027-01-01", naleznosc_umowy_tekst="3000,00",
         oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-01",
     )
     lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
@@ -176,7 +176,7 @@ def test_zbieg_bez_podstawy_z_etatu_odmawia(tmp_path, conn, kontekst):
     # Brak podstawy z etatu to nie „zero”: zbiegu nie wolno przyjąć bez pokrycia.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(
-        cfg, conn, kontekst, od="2027-01-01",
+        cfg, conn, kontekst, od="2027-01-01", naleznosc_umowy_tekst="3000,00",
         oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-01",
     )
     lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
@@ -195,7 +195,7 @@ def test_zlecenie_bez_zbiegu_nie_czyta_kartoteki(tmp_path, conn, kontekst):
     # Zlecenie 3000 zł w 2026 r.: emerytalne 9,76 % x 3000 = 292,80 zł, mimo wpisu 4950,00 zł.
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
-    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01", naleznosc_umowy_tekst="3000,00")
     _podstawa_etatu(conn, umowa_id, "2026-11", "4950.00")
     lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
@@ -210,7 +210,7 @@ def test_zlecenie_bez_zbiegu_nie_czyta_kartoteki(tmp_path, conn, kontekst):
 def test_zlecenie_100_godzin_za_3000_w_2027_odmawia(tmp_path, conn, kontekst):
     # 3000 zł / 100 godz. = 30,00 zł za godzinę < 32,30 zł (rozporządzenie na 2027 r., § 2).
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, od="2027-01-01")
+    umowa_id = _umowa(cfg, conn, kontekst, od="2027-01-01", naleznosc_umowy_tekst="3000,00")
     lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.dodaj_pozycje_listy_plac(
@@ -225,7 +225,7 @@ def test_zlecenie_100_godzin_za_3000_w_2027_odmawia(tmp_path, conn, kontekst):
 
 def test_zlecenie_bez_godzin_odmawia(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, od="2027-01-01")
+    umowa_id = _umowa(cfg, conn, kontekst, od="2027-01-01", naleznosc_umowy_tekst="3000,00")
     lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.dodaj_pozycje_listy_plac(
@@ -258,7 +258,7 @@ def test_godziny_przy_umowie_o_prace_odmawia(tmp_path, conn, kontekst):
 def test_stawka_godzinowa_2026_granica_31_40(tmp_path, conn, kontekst, brutto, zapisana):
     # 100 godz. x 31,40 zł = 3140,00 zł: równa stawka przechodzi, 1 grosz mniej odmawia.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01", naleznosc_umowy_tekst=brutto.replace(".", ","))
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     if zapisana:
@@ -377,6 +377,7 @@ def test_od_10_ubezpieczonych_bez_wpisanej_stopy_odmawia(tmp_path, conn, konteks
     cfg = _cfg(tmp_path)
     _umowy_wypadkowe(cfg, conn, kontekst, 10)
     umowa_id = conn.execute("SELECT id FROM umowa_placowa ORDER BY id LIMIT 1").fetchone()[0]
+    conn.execute("UPDATE umowa_placowa SET naleznosc_umowy = '6000.00' WHERE id = ?", (umowa_id,))
     lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10")
     with pytest.raises(PodatkiError, match="ustalona przez") as blad:
         uslugi_place.dodaj_pozycje_listy_plac(
@@ -402,6 +403,7 @@ def test_zbieg_4950_w_spolce_podstawa_wpisana_przez_usluge_kartoteki(tmp_path, c
     umowa_id = _umowa(
         cfg, conn, kontekst, od="2027-01-01",
         oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-01",
+        naleznosc_umowy_tekst="3000,00",
     )
     osoba = place_kartoteka.pobierz_umowe(conn, umowa_id).ubezpieczony_id
     uslugi_podatki.zapisz_podstawe_etatu(
@@ -427,8 +429,9 @@ def test_stopa_wypadkowa_wedlug_sredniej_z_poprzedniego_roku(tmp_path, conn, kon
     liczba = place_kartoteka.liczba_ubezpieczonych_do_stopy
     assert liczba(conn, date(2028, 4, 1), dolicz_wlasciciela=False) == 10
     assert liczba(conn, date(2028, 1, 1), dolicz_wlasciciela=False) == 10
-    # Od kwietnia 2029 r. decyduje 2028 r., w którym nikogo nie zgłoszono.
-    assert place_kartoteka.liczba_zgloszonych_do_wypadkowego(conn, date(2028, 4, 1), date(2028, 4, 30)) == 0
+    # Od kwietnia 2029 r. decyduje 2028 r., w którym nikogo nie zgłoszono: wtedy liczy się pierwszy miesiąc zgłoszenia
+    # (styczeń 2027, 10 osób). Rok bez zgłoszeń sprawdza ta asercja, a nie liczba zgłoszonych w kwietniu 2028 r.
+    assert liczba(conn, date(2029, 4, 1), dolicz_wlasciciela=False) == 10
 
 
 def test_srednia_do_stopy_liczy_miesiace_zgloszenia(tmp_path, conn, kontekst):
@@ -439,6 +442,21 @@ def test_srednia_do_stopy_liczy_miesiace_zgloszenia(tmp_path, conn, kontekst):
     assert place_kartoteka.liczba_ubezpieczonych_do_stopy(
         conn, date(2028, 5, 1), dolicz_wlasciciela=False
     ) == 2
+
+
+def test_granica_roku_skladkowego_w_kwietniu_2029_zmienia_rok_sredniej(tmp_path, conn, kontekst):
+    # 12 osób przez cały 2027 r. i 2 osoby przez cały 2028 r.: średnie to 12 (2027) i 2 (2028). Dla 31.03.2029 r.
+    # rok składkowy to 1.04.2028-31.03.2029, czyli średnia z 2027 r.; od 1.04.2029 r. średnia z 2028 r. Błędna granica
+    # roku (`dzien.year - 1`) dałaby dla 31.03.2029 r. wynik z 2028 r. (2) zamiast 12.
+    cfg = _cfg(tmp_path)
+    _umowy_wypadkowe(cfg, conn, kontekst, 12)
+    for nr in (101, 102):
+        _umowa(cfg, conn, kontekst, pesel=_pesel_z_numerem(nr), od="2028-01-01", do="2028-12-31")
+    liczba = place_kartoteka.liczba_ubezpieczonych_do_stopy
+    assert liczba(conn, date(2029, 3, 31), dolicz_wlasciciela=False) == 12
+    assert liczba(conn, date(2029, 4, 1), dolicz_wlasciciela=False) == 2
+    # Rok 2029 bez zgłoszeń: liczy się pierwszy miesiąc zgłoszenia (styczeń 2027, 12 osób), zgodnie z art. 28 ust. 4.
+    assert liczba(conn, date(2030, 4, 1), dolicz_wlasciciela=False) == 12
 
 
 @pytest.mark.parametrize(

@@ -39,6 +39,8 @@ from eliczydlo.gui.dialogi_ksef import (
     DokumentWewnetrznyDialog,
     CallOffZdarzenieDialog,
     PrzemieszczenieDialog,
+    PrzemieszczenieDowodDialog,
+    PrzemieszczenieStawkaDialog,
     AdresDostawcyDialog,
     OdliczenieImportuDialog,
     PobierzZKSeFDialog,
@@ -261,9 +263,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_adres_dostawcy = QPushButton("Adres dostawcy…")
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
         self._przycisk_anuluj_wewnetrzny = QPushButton("Anuluj dokument wewnętrzny…")
+        self._przycisk_anuluj_przemieszczenie = QPushButton("Anuluj przemieszczenie…")
         self._przycisk_dowod_przemieszczenia = QPushButton("Dowód wywozu przemieszczenia…")
         self._przycisk_stawka_przemieszczenia = QPushButton("Stawka krajowa przemieszczenia…")
-        self._przycisk_anuluj_przemieszczenie = QPushButton("Anuluj przemieszczenie…")
         self._przycisk_anuluj_call_off = QPushButton("Anuluj wysyłkę call-off…")
         self._przycisk_wycofaj_dostawe_art17 = QPushButton("Wycofaj dostawę art. 17…")
         self._przycisk_anuluj_zdarzenie_call_off = QPushButton("Anuluj przejęcie albo powrót call-off…")
@@ -616,6 +618,7 @@ class EkranFakturyZakupu(QWidget):
                         regula.prawo_do_odliczenia,
                         regula.proporcja,
                         regula.srodek_trwaly,
+                        regula.podstawa_czesciowego,
                     )
                 ),
             )
@@ -638,6 +641,7 @@ class EkranFakturyZakupu(QWidget):
                         p.prawo_do_odliczenia,
                         p.proporcja,
                         p.srodek_trwaly,
+                        p.podstawa_czesciowego,
                     )
                 ),
             )
@@ -663,6 +667,7 @@ class EkranFakturyZakupu(QWidget):
             kolumna_kosztu=dialog.kolumna_kosztu(),
             prawo_do_odliczenia=dialog.odliczenie(),
             proporcja=proporcja,
+            podstawa_czesciowego=dialog.podstawa_czesciowego(),
             srodek_trwaly=dialog.srodek_trwaly(),
         )
 
@@ -701,6 +706,7 @@ class EkranFakturyZakupu(QWidget):
             kolumna_kosztu=p.kolumna_kosztu,
             prawo_do_odliczenia=p.prawo_do_odliczenia,
             proporcja=p.proporcja,
+            podstawa_czesciowego=p.podstawa_czesciowego,
             srodek_trwaly=p.srodek_trwaly,
         )
 
@@ -892,19 +898,13 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_ANULUJ_WEWNETRZNY:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowano", str(wynik))
+        elif id_polecenia in (_POL_DOWOD_PRZEMIESZCZENIA, _POL_STAWKA_PRZEMIESZCZENIA):
+            self._ustaw_zajety(False)
+            tytul = "Dowód wywozu" if id_polecenia == _POL_DOWOD_PRZEMIESZCZENIA else "Stawka krajowa"
+            QMessageBox.information(self, tytul, str(wynik))
         elif id_polecenia in (_POL_ANULUJ_PRZEMIESZCZENIE, _POL_ANULUJ_CALL_OFF, _POL_ANULUJ_ZDARZENIE_CALL_OFF):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowanie", str(wynik))
-        elif id_polecenia == _POL_DOWOD_PRZEMIESZCZENIA:
-            self._ustaw_zajety(False)
-            QMessageBox.information(
-                self, "Dowód wywozu", f"Zapisano dowód wywozu do WDT z przemieszczenia {wynik}."
-            )
-        elif id_polecenia == _POL_STAWKA_PRZEMIESZCZENIA:
-            self._ustaw_zajety(False)
-            QMessageBox.information(
-                self, "Stawka krajowa", f"Zapisano stawkę krajową WDT z przemieszczenia {wynik}."
-            )
         elif id_polecenia == _POL_WYCOFAJ_DOSTAWE_ART17:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Wycofanie dostawy z art. 17", str(wynik))
@@ -1071,8 +1071,9 @@ class EkranFakturyZakupu(QWidget):
             wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
         )
         # Adres K_5B wymaga JPK_PKPiR; bez niego program odmawia wiersza, więc okno pozwala go uzupełnić.
+        # Gdy adres już jest, przycisk nie działa: usługa nie nadpisuje adresu z dokumentu.
         self._przycisk_adres_dostawcy.setEnabled(
-            wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
+            wolny and wiersz is not None and wiersz.adres_dostawcy_brak
         )
         self._przycisk_wewnetrzny.setEnabled(wolny)
         self._przycisk_anuluj_wewnetrzny.setEnabled(wolny)
@@ -1177,23 +1178,33 @@ class EkranFakturyZakupu(QWidget):
             polecenia.uzupelnij_kurs_zakupu,
             wiersz.id,
             opis=f"Uzupełnienie kursu faktury zakupu (id {wiersz.id})",
-            kurs=None if z_nbp else dialog.kurs(),
-            tabela=None if z_nbp else dialog.tabela(),
+            kurs=None if z_nbp else dialog.kurs() or None,
+            tabela=None if z_nbp else dialog.tabela() or None,
+            kurs_vat=None if z_nbp else dialog.kurs_vat() or None,
+            tabela_vat=None if z_nbp else dialog.tabela_vat() or None,
             z_nbp=z_nbp,
         )
 
     def _pokaz_wynik_kursu(self, wynik) -> None:
-        zrodlo = (
-            f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
-            if wynik.zrodlo == "nbp"
-            else f"wpisany ręcznie, tabela {wynik.tabela}"
-        )
-        QMessageBox.information(
-            self,
-            "Kurs uzupełniony",
-            f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} ({zrodlo}).\n"
+        """Wynik tej samej usługi co CLI: kurs PIT z źródła `zrodlo` (`zapisany` gdy był już w fakturze) i kurs VAT,
+        gdy go zapisano. Kurs VAT z NBP ma dzień publikacji, wpis ręczny nie."""
+        if wynik.zrodlo == "nbp":
+            zrodlo = f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
+        elif wynik.zrodlo == "zapisany":
+            zrodlo = f"zapisany wcześniej, tabela {wynik.tabela}"
+        else:
+            zrodlo = f"wpisany ręcznie, tabela {wynik.tabela}"
+        linie = [
+            f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} ({zrodlo}).",
             f"Netto w złotych dla KPiR: {wynik.netto_pln} zł.",
-        )
+        ]
+        if wynik.kurs_vat is not None:
+            if wynik.data_publikacji_vat is not None:
+                zrodlo_vat = f"z NBP, tabela {wynik.tabela_vat} z dnia {wynik.data_publikacji_vat.isoformat()}"
+            else:
+                zrodlo_vat = f"wpisany ręcznie, tabela {wynik.tabela_vat}"
+            linie.append(f"Kurs VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} ({zrodlo_vat}).")
+        QMessageBox.information(self, "Kurs uzupełniony", "\n".join(linie))
 
     def _zaksieguj(self) -> None:
         wiersz = self._zaznaczony_wiersz()
@@ -1246,6 +1257,7 @@ class EkranFakturyZakupu(QWidget):
             kolumna_kosztu=dialog.kolumna_kosztu(),
             odliczenie=dialog.odliczenie(),
             proporcja=proporcja,
+            podstawa_czesciowego=dialog.podstawa_czesciowego(),
             srodek_trwaly=dialog.srodek_trwaly(),
             leasing_wartosc_samochodu=leasing_wartosc,
             leasing_kategoria=leasing_kategoria,
@@ -1269,6 +1281,7 @@ class EkranFakturyZakupu(QWidget):
                 odliczenie=dialog.odliczenie(),
                 rodzaj_zmiany=dialog.rodzaj_zmiany(),
                 vat_zaksiegowany=dialog.vat_zaksiegowany(),
+                proporcja_szacunkowa=dialog.proporcja_szacunkowa(),
             ),
             opis=f"Prawo do odliczenia importu, faktura {wiersz.numer_faktury}",
         )
@@ -1330,7 +1343,7 @@ class EkranFakturyZakupu(QWidget):
 
     def _uzupelnij_adres_dostawcy(self) -> None:
         wiersz = self._zaznaczony_wiersz()
-        if wiersz is None or wiersz.zrodlo != "poza_ksef":
+        if wiersz is None or not wiersz.adres_dostawcy_brak:
             return
         dialog = AdresDostawcyDialog(wiersz.numer_faktury, parent=self)
         if dialog.exec() != AdresDostawcyDialog.DialogCode.Accepted:
@@ -1386,6 +1399,11 @@ class EkranFakturyZakupu(QWidget):
         except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowa proporcja", str(e))
             return
+        try:
+            zaliczki = dialog.zaliczki()
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowe zaliczki", str(e))
+            return
 
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1398,7 +1416,12 @@ class EkranFakturyZakupu(QWidget):
             termin=dialog.termin(),
             odliczenie=dialog.odliczenie(),
             proporcja=proporcja,
+            podstawa_czesciowego=dialog.podstawa_czesciowego(),
             srodek_trwaly=dialog.srodek_trwaly(),
+            konto_zaliczek=dialog.konto_zaliczek(),
+            zaliczki=zaliczki,
+            nie_rozlicza_zaliczek=dialog.nie_rozlicza_zaliczek(),
+            w_biezacym_okresie=dialog.w_biezacym_okresie(),
         )
 
     def _zaplata_kasowa(self) -> None:
@@ -1518,7 +1541,7 @@ class EkranFakturyZakupu(QWidget):
         pytanie.setWindowTitle("Propozycja reguły księgowania zakupu")
         pytanie.setText(
             f"{p.liczba_decyzji} jednakowych decyzji księgowania dla NIP "
-            f"{p.sprzedawca_nip} ({opis_decyzji(p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly)}).\n\n"
+            f"{p.sprzedawca_nip} ({opis_decyzji(p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly, p.podstawa_czesciowego)}).\n\n"
             "Zapisać regułę? Podpowie te wartości przy kolejnych fakturach "
             "tego sprzedawcy (i nigdy nie księguje sama)."
         )
@@ -1537,6 +1560,7 @@ class EkranFakturyZakupu(QWidget):
                 kolumna_kosztu=p.kolumna_kosztu,
                 prawo_do_odliczenia=p.prawo_do_odliczenia,
                 proporcja=p.proporcja,
+                podstawa_czesciowego=p.podstawa_czesciowego,
                 srodek_trwaly=p.srodek_trwaly,
             )
         elif pytanie.clickedButton() is przycisk_odrzuc:
@@ -1850,58 +1874,29 @@ class EkranFakturyZakupu(QWidget):
         )
 
     def _dowod_przemieszczenia(self) -> None:
-        """Dowód wywozu do WDT z przemieszczenia: ta sama funkcja co `rejestr-vat przemieszczenie-dowod` i strona.
-        Bez dowodu JPK za okres WDT powstaje bez tej dostawy."""
-        from datetime import date
-
-        tytul = "Dowód wywozu przemieszczenia"
-        numer, ok = QInputDialog.getText(self, tytul, "Numer przemieszczenia (WEW/RRRR/NNNN):")
-        if not ok or not numer.strip():
+        dialog = PrzemieszczenieDowodDialog(parent=self)
+        if dialog.exec() != PrzemieszczenieDowodDialog.DialogCode.Accepted:
             return
-        tekst_daty, ok = QInputDialog.getText(self, tytul, "Data otrzymania dowodu (RRRR-MM-DD):")
-        if not ok or not tekst_daty.strip():
-            return
-        try:
-            data = date.fromisoformat(tekst_daty.strip())
-        except ValueError:
-            QMessageBox.warning(self, tytul, f"Podaj datę w postaci RRRR-MM-DD, a nie {tekst_daty.strip()!r}.")
-            return
-        dokument, ok = QInputDialog.getText(self, tytul, "Dokument dowodu (np. numer CMR, MRN):")
-        if not ok or not dokument.strip():
-            return
+        parametry = dialog.parametry()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_DOWOD_PRZEMIESZCZENIA,
-            partial(
-                polecenia.zapisz_dowod_przemieszczenia,
-                dowod=numer.strip(),
-                data_otrzymania=data,
-                dokument=dokument.strip(),
-            ),
-            opis=f"{tytul} {numer.strip()}",
+            partial(polecenia.zapisz_dowod_przemieszczenia, **parametry),
+            opis=f"Dowód wywozu przemieszczenia {parametry['numer']}",
         )
 
     def _stawka_przemieszczenia(self) -> None:
-        """Stawka krajowa WDT z przemieszczenia: ta sama funkcja co `rejestr-vat przemieszczenie-stawka` i strona.
-        Bez niej dostawa bez dowodu nie wejdzie do JPK za okres, w którym ma wejść ze stawką krajową."""
-        tytul = "Stawka krajowa przemieszczenia"
-        numer, ok = QInputDialog.getText(self, tytul, "Numer przemieszczenia (WEW/RRRR/NNNN):")
-        if not ok or not numer.strip():
+        dialog = PrzemieszczenieStawkaDialog(parent=self)
+        if dialog.exec() != PrzemieszczenieStawkaDialog.DialogCode.Accepted:
             return
-        stawka, ok = QInputDialog.getText(self, tytul, "Stawka krajowa (23, 8 albo 5):")
-        if not ok or not stawka.strip():
-            return
+        parametry = dialog.parametry()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_STAWKA_PRZEMIESZCZENIA,
-            partial(
-                polecenia.zapisz_stawke_przemieszczenia,
-                dowod=numer.strip(),
-                stawka=stawka.strip(),
-            ),
-            opis=f"{tytul} {numer.strip()}",
+            partial(polecenia.zapisz_stawke_przemieszczenia, **parametry),
+            opis=f"Stawka krajowa przemieszczenia {parametry['numer']}",
         )
 
     def _wycofaj_dostawe_art17(self) -> None:

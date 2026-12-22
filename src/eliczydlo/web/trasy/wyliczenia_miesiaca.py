@@ -32,6 +32,8 @@ KOLUMNY_ZRODEL = (
     Kolumna("dowod", "Dowód"),
     Kolumna("opis", "Opis"),
     Kolumna("przychod", "Przychód", liczba=True),
+    Kolumna("zakup", "Zakup towarów", liczba=True),
+    Kolumna("uboczne", "Koszty uboczne", liczba=True),
     Kolumna("wydatek", "Wydatek", liczba=True),
 )
 
@@ -59,6 +61,7 @@ def wyliczenia(request: Request) -> Response:
             "razem": "",
             "wersja_regul": "",
             "zrodla": [],
+            "zrodla_kpir": True,
             "kolumny": KOLUMNY_ZRODEL,
             "pokaz": False,
         }
@@ -100,6 +103,7 @@ def wyliczenia(request: Request) -> Response:
                             for p in dane.pozycje
                         ],
                         nie_dotyczy=list(dane.nie_dotyczy),
+                        zrodla_kpir=dane.zrodla_kpir,
                         razem=formaty.kwota_lub_tekst(dane.razem, dane.razem_tekst),
                         wersja_regul=dane.wersja_regul,
                         zrodla=[
@@ -109,6 +113,8 @@ def wyliczenia(request: Request) -> Response:
                                 "dowod": formaty.tekst(w.kol4_nr_dowodu),
                                 "opis": formaty.tekst(w.kol8_opis),
                                 "przychod": formaty.kwota(w.kol11_razem_przychod),
+                                "zakup": formaty.kwota(w.kol12_zakup_towarow),
+                                "uboczne": formaty.kwota(w.kol13_koszty_uboczne_zakupu),
                                 "wydatek": formaty.kwota(w.kol16_razem_wydatki),
                             }
                             for w in wiersze_ksiegi

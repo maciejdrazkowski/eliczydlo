@@ -321,8 +321,8 @@ def test_rok_na_ryczalcie_bez_kpir_nie_jest_pusty_i_ma_pozycje_pit28(tmp_path, c
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
-    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(ROK, 3, 1))
     cfg = _cfg(tmp_path)
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(ROK, 3, 1))
 
     dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(2027, 3, 1))
 

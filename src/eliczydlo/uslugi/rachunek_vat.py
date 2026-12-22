@@ -32,6 +32,7 @@ __all__ = [
     "ObnizenieVat",
     "WniosekRachunekVat",
     "brak_wlasnego_rachunku",
+    "wlasny_rachunek_bez_waluty",
     "dodaj_obnizenie",
     "dodaj_wniosek",
     "obnizenia",
@@ -76,10 +77,21 @@ class ObnizenieVat:
     obnizenie: Decimal
     #: P_51 deklaracji za okres, gdy jest w bazie. Po korekcie zmieniającej P_51 wpis przestaje pasować do Z.
     p_51_deklaracji: Decimal | None
+    #: P_51 liczony z ewidencji tak jak przy wyliczaniu należności (`jpk.dane.zbierz`). `None`, gdy go nie da się policzyć
+    #: (brak P_39). Dopisane faktury zmieniają go bez deklaracji w bazie, więc sam `p_51_deklaracji` tego nie łapie.
+    p_51_z_danych: Decimal | None
+
+    @property
+    def p_51_niezgodny(self) -> Decimal | None:
+        """P_51, z którym Z się nie zgadza: najpierw z zapisanej deklaracji, potem z danych. `None`, gdy oba zgodne albo nieznane."""
+        for p_51 in (self.p_51_deklaracji, self.p_51_z_danych):
+            if p_51 is not None and p_51 != self.zobowiazanie:
+                return p_51
+        return None
 
     @property
     def nieaktualne(self) -> bool:
-        return self.p_51_deklaracji is not None and self.p_51_deklaracji != self.zobowiazanie
+        return self.p_51_niezgodny is not None
 
 
 def _data(tekst: str, pole: str) -> date:
@@ -214,8 +226,9 @@ def zapisz_postanowienie(
     elif kwota_przekazana is not None:
         raise NieprawidloweDaneError("Odmowa nie ma kwoty przekazania.", kod="rachunek_vat.kwota")
     with operacja(conn, kontekst), transakcja(conn):
-        conn.execute(
-            "UPDATE wniosek_rachunek_vat SET data_postanowienia = ?, wynik = ?, kwota_przekazana = ? WHERE id = ?",
+        cur = conn.execute(
+            "UPDATE wniosek_rachunek_vat SET data_postanowienia = ?, wynik = ?, kwota_przekazana = ? "
+            "WHERE id = ? AND wynik IS NULL",
             (
                 data_dec.isoformat(),
                 wynik,
@@ -223,6 +236,12 @@ def zapisz_postanowienie(
                 wniosek_id,
             ),
         )
+        if cur.rowcount == 0:
+            # Sprawdzenie wyżej stoi przed transakcją, więc drugi zapis mógł wejść między nimi. Wtedy
+            # pierwsze postanowienie zostaje, a ten zapis nic nie nadpisuje.
+            raise NieprawidloweDaneError(
+                f"Wniosek {wniosek_id} ma już postanowienie.", kod="rachunek_vat.wniosek_zamkniety"
+            )
         dziennik.zapisz(
             conn,
             operacja="wniosek_rachunek_vat_postanowienie",
@@ -382,7 +401,7 @@ def _p51_deklaracji(conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> De
 
 def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obnizenie_id: int) -> None:
     """Usuwa wpis obniżenia z art. 108d, np. przy pomyłce w okresie, stopie albo kwocie. Dawna treść zostaje
-    w dzienniku (`dane_przed`). Plik JPK_V7M z P_67 trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia."""
+    w dzienniku (`dane_przed`). Plik JPK z P_67 za ten okres trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia."""
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
             "SELECT okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie "
@@ -413,26 +432,49 @@ def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kon
         )
 
 
-def obnizenia(conn: sqlite3.Connection) -> tuple[ObnizenieVat, ...]:
+def _p51_z_danych(cfg: Konfiguracja, conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> Decimal | None:
+    """P_51 z ewidencji, tak jak trafia do należności po obniżeniu (te same wejścia co `uslugi.rozliczenie`).
+    `None`, gdy ewidencji nie da się zebrać do pliku (brak P_39 albo zakup, którego JPK nie przyjmuje): wtedy nie ma
+    z czym porównać Z. Rejestr pokazuje wpis mimo to, a odmowa tego samego powodu przychodzi przy wyliczaniu należności."""
+    try:
+        if kwartalny:
+            return jpk_dane.zbierz_kwartal(
+                conn,
+                klucz,
+                cfg=cfg,
+                korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, klucz),
+            ).kwartal_dane.p_51_do_zaplaty
+        return jpk_dane.zbierz(
+            conn, klucz, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, klucz)
+        ).p_51_do_zaplaty
+    except NieprawidloweDaneError:
+        return None
+
+
+def obnizenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[ObnizenieVat, ...]:
     wiersze = conn.execute(
         "SELECT id, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie "
         "FROM obnizenie_zobowiazania_vat ORDER BY okres, id"
     ).fetchall()
-    return tuple(
-        ObnizenieVat(
-            id=id_,
-            okres=okres,
-            zobowiazanie=Decimal(zobowiazanie),
-            data_zaplaty=date.fromisoformat(data_zaplaty),
-            termin=date.fromisoformat(termin),
-            dni=dni,
-            stopa_procent=Decimal(stopa_procent),
-            zrodlo_stopy=zrodlo_stopy,
-            obnizenie=Decimal(obnizenie),
-            p_51_deklaracji=_p51_deklaracji(conn, okres, okres_kwartalny(conn, okres)),
+    wpisy = []
+    for id_, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie in wiersze:
+        kwartalny = okres_kwartalny(conn, okres)
+        wpisy.append(
+            ObnizenieVat(
+                id=id_,
+                okres=okres,
+                zobowiazanie=Decimal(zobowiazanie),
+                data_zaplaty=date.fromisoformat(data_zaplaty),
+                termin=date.fromisoformat(termin),
+                dni=dni,
+                stopa_procent=Decimal(stopa_procent),
+                zrodlo_stopy=zrodlo_stopy,
+                obnizenie=Decimal(obnizenie),
+                p_51_deklaracji=_p51_deklaracji(conn, okres, kwartalny),
+                p_51_z_danych=_p51_z_danych(cfg, conn, okres, kwartalny),
+            )
         )
-        for (id_, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie) in wiersze
-    )
+    return tuple(wpisy)
 
 
 @dataclass(frozen=True)
@@ -605,10 +647,28 @@ def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
             "walucie obcej; uzupełnij to, zanim uznasz wyłączenie z art. 56b za pewne."
         )
     if udzial.spelniony is True:
-        wynik = "próg 95 % spełniony, wyłączenie z art. 56b Ordynacji podatkowej działa za ten okres"
+        # Art. 108c ust. 4 ogranicza wyłączenie do zaległości nieprzekraczającej dwukrotności podatku naliczonego
+        # z deklaracji, a ust. 3 wyłącza je, gdy podatnik wiedział o wadliwości faktury; program podaje oba warunki.
+        wynik = (
+            "próg 95 % spełniony, wyłączenie z art. 56b Ordynacji podatkowej działa za ten okres, "
+            f"ale tylko do zaległości {formatuj_kwote(udzial.naliczony * 2)} zł (dwukrotność podatku naliczonego, "
+            "art. 108c ust. 4 ustawy o VAT); wyłączenia nie stosuje się też, gdy podatnik wiedział, że faktura "
+            "zapłacona w MPP wystawiona jest przez podmiot nieistniejący, stwierdza czynności niedokonane, podaje kwoty "
+            "niezgodne z rzeczywistością albo potwierdza nadużycie prawa (art. 108c ust. 3)"
+        )
     else:
         wynik = "próg 95 % nie spełniony, wyłączenie z art. 56b Ordynacji podatkowej nie działa za ten okres"
     return f"{prefiks}: zapłaty MPP to {procent} % podatku naliczonego ({naliczony} zł), {wynik}."
+
+
+def wlasny_rachunek_bez_waluty(conn: sqlite3.Connection) -> bool:
+    """Czy w kartotece jest aktywny rachunek własny bez waluty (migracja 0026 zasiewa takie wiersze). Program nie
+    zgaduje, że to złotówkowy rachunek, więc o takim rachunku mówi komunikat z prośbą o uzupełnienie waluty."""
+    wiersz = conn.execute(
+        "SELECT 1 FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 "
+        "AND (waluta IS NULL OR waluta = '') LIMIT 1"
+    ).fetchone()
+    return wiersz is not None
 
 
 def brak_wlasnego_rachunku(conn: sqlite3.Connection) -> bool:

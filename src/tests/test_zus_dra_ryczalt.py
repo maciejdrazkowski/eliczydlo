@@ -22,17 +22,17 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu
-from tests.conftest import XSD_DIR
+from tests.conftest import XSD_DIR, oznacz_podmiot
 from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
-from tests.test_zus_kedu import DZIS, _baza, _dane_dra, _pole
+from tests.test_zus_kedu import DZIS, _baza, _dane_dra, _pole, _profil
 
 
 def test_skladka_ryczaltu_w_dra_liczy_sie_z_ewidencji(tmp_path):
-    _cfg, conn = _zbuduj_baze(tmp_path)
+    cfg, conn = _zbuduj_baze(tmp_path)
     try:
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         wynik, podstawa, przychod = uslugi_zus._zdrowotna_wlasciciela(
-            conn, "2026-03", Decimal("3499.50"), _cfg.data_rozpoczecia
+            conn, "2026-03", Decimal("3499.50"), cfg.data_rozpoczecia
         )
     finally:
         conn.close()
@@ -76,9 +76,9 @@ def test_dra_ryczaltu_bez_przychodu_odmawia():
 def test_dra_ryczaltu_odejmuje_skladki_spoleczne_od_przychodu_do_progu(tmp_path):
     # Art. 81 ust. 2g: przychód 65 000 zł minus składki społeczne 10 000 zł zapłacone do czerwca to próg 55 000 zł.
     # Składka z 60 % przeciętnego wynagrodzenia: 5 537,18 zł × 9 % = 498,35 zł. DRA niesie w p13 właśnie 55 000 zł.
-    _cfg, conn = _zbuduj_baze(tmp_path)
+    cfg, conn = _zbuduj_baze(tmp_path)
     try:
-        _dodaj(conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+        _dodaj(cfg, conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
         wplaty.zapisz(
             conn,
             rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
@@ -87,7 +87,7 @@ def test_dra_ryczaltu_odejmuje_skladki_spoleczne_od_przychodu_do_progu(tmp_path)
             kwota=Decimal("10000"),
         )
         wynik, podstawa, przychod = uslugi_zus._zdrowotna_wlasciciela(
-            conn, "2026-06", Decimal("3499.50"), _cfg.data_rozpoczecia
+            conn, "2026-06", Decimal("3499.50"), cfg.data_rozpoczecia
         )
     finally:
         conn.close()
@@ -100,9 +100,9 @@ def test_dra_ryczaltu_przy_skladkach_wyzszych_od_przychodu_niesie_zero(tmp_path)
     # Przychód stycznia 1 000 zł, składki społeczne za styczeń 1 926 zł: wynik minus 926 zł. Ujemnej kwoty KEDU nie
     # przyjmuje, więc p13 to 0 zł (jak przy stracie w bloku XI). Próg 60 % daje podstawę 5 537,18 zł i składkę
     # 498,35 zł, jak przy zerowym przychodzie.
-    _cfg, conn = _zbuduj_baze(tmp_path)
+    cfg, conn = _zbuduj_baze(tmp_path)
     try:
-        _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+        _dodaj(cfg, conn, kwota="1000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
         wplaty.zapisz(
             conn,
             rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
@@ -111,7 +111,7 @@ def test_dra_ryczaltu_przy_skladkach_wyzszych_od_przychodu_niesie_zero(tmp_path)
             kwota=Decimal("1926"),
         )
         wynik, podstawa, przychod = uslugi_zus._zdrowotna_wlasciciela(
-            conn, "2026-01", Decimal("3499.50"), _cfg.data_rozpoczecia
+            conn, "2026-01", Decimal("3499.50"), cfg.data_rozpoczecia
         )
     finally:
         conn.close()
@@ -123,10 +123,10 @@ def test_dra_ryczaltu_przy_skladkach_wyzszych_od_przychodu_niesie_zero(tmp_path)
 def test_skladka_ryczaltu_w_dra_przy_braku_przychodu_jest_minimalna_podstawa_zero(tmp_path):
     # Próg niski (60 %) obejmuje także zero przychodów narastająco, więc bez wpisów podstawa
     # to te same 60 % przeciętnego wynagrodzenia.
-    _cfg, conn = _zbuduj_baze(tmp_path)
+    cfg, conn = _zbuduj_baze(tmp_path)
     try:
         wynik, podstawa, _przychod = uslugi_zus._zdrowotna_wlasciciela(
-            conn, "2026-03", Decimal("3499.50"), _cfg.data_rozpoczecia
+            conn, "2026-03", Decimal("3499.50"), cfg.data_rozpoczecia
         )
     finally:
         conn.close()
@@ -146,6 +146,10 @@ def test_kwiecien_ryczaltu_bez_rocznego_rozliczenia_odmawia(tmp_path):
     finally:
         conn.close()
     assert blad.value.kod == "zus.dra_roczne_ryczalt"
+    # Komunikat mówi o roku kalendarzowym na ryczałcie, podaje polecenie z kwotami i miejsce złożenia DRA.
+    assert "rok kalendarzowy 2025 był na ryczałcie" in str(blad.value)
+    assert "ryczalt zdrowotna-roczna --rok 2025 --miesiace N" in str(blad.value)
+    assert "w ePłatniku albo PUE ZUS" in str(blad.value)
 
 
 def test_kwiecien_po_zmianie_na_ryczalt_od_stycznia_ma_wlasna_odmowe(tmp_path, monkeypatch):
@@ -174,11 +178,81 @@ def test_kwiecien_po_zmianie_na_ryczalt_od_stycznia_ma_wlasna_odmowe(tmp_path, m
         lambda *_a, **_k: SimpleNamespace(styczen_na_ryczalcie=True, rok_skladkowy=2026),
     )
     try:
+        # Start 14.07 w środku miesiąca: profil każdego miesiąca bierze się od dnia startu, więc styczeń 2027 jest
+        # jedynym miesiącem na ryczałcie, a lipiec-grudzień 2026 są liniowe. Dzień sprzed startu dałby brak profilu i zwrócone None.
+        assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {
+            "2026-07": "liniowy",
+            "2026-08": "liniowy",
+            "2026-09": "liniowy",
+            "2026-10": "liniowy",
+            "2026-11": "liniowy",
+            "2026-12": "liniowy",
+            "2027-01": "ryczalt",
+        }
         with pytest.raises(NieprawidloweDaneError) as blad:
             uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2027-04", date(2027, 5, 10))
     finally:
         conn.close()
     assert blad.value.kod == "zus.dra_roczne_zmiana_na_ryczalt"
+
+
+def test_ryczalt_od_1_stycznia_nie_ma_rocznego_i_dra_za_kwiecien_powstaje(tmp_path):
+    # Ryczałt od 1.01.2027. Rok składkowy 2026/2027 ma tylko styczeń 2027, a rok kalendarzowy 2026 był poza działalnością,
+    # więc nie ma rocznego rozliczenia (art. 81 ust. 2e ustawy o świadczeniach). DRA za kwiecień 2027 powstaje bez bloku XII,
+    # z dopłatą roczną 0,00 zł.
+    _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None, od=date(2027, 1, 1))
+    try:
+        _profil(conn, "ryczalt", od=date(2027, 1, 1))
+        assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {"2027-01": "ryczalt"}
+        assert uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2027-04", date(2027, 5, 10)) is None
+        wynik = uslugi_zus.dra_kedu(cfg, conn, "2027-04", dzis=date(2027, 5, 10))
+    finally:
+        conn.close()
+    assert wynik.forma == "ryczalt"
+    assert wynik.doplata_roczna == Decimal("0.00")
+    assert wynik.zwrot_roczny == Decimal("0.00")
+
+
+def test_ryczalt_od_polowy_stycznia_nie_ma_rocznego(tmp_path):
+    # Ta sama reguła przy starcie 14.01.2027: dzień profilu w miesiącu startu to dzień startu, więc styczeń jest na ryczałcie,
+    # a rok składkowy nie ma innego miesiąca.
+    _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None, od=date(2027, 1, 14))
+    try:
+        _profil(conn, "ryczalt", od=date(2027, 1, 14))
+        assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {"2027-01": "ryczalt"}
+        assert uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2027-04", date(2027, 5, 10)) is None
+    finally:
+        conn.close()
+
+
+def test_roczna_na_ryczalcie_zatrzymuje_plik_a_kwota_zostaje_miesieczna(tmp_path):
+    # Ryczałt od 14.07.2026: rok kalendarzowy 2026 był na ryczałcie, więc DRA za kwiecień 2027 nie powstaje (odmowa pliku).
+    # Kwota złożenia zostaje miesięczna i niesie zdanie, że dopłaty rocznej w niej nie ma, z tą samą drogą co odmowa.
+    _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None)
+    try:
+        _profil(conn, "ryczalt", od=date(2026, 7, 14))
+        assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {
+            "2026-07": "ryczalt",
+            "2026-08": "ryczalt",
+            "2026-09": "ryczalt",
+            "2026-10": "ryczalt",
+            "2026-11": "ryczalt",
+            "2026-12": "ryczalt",
+            "2027-01": "ryczalt",
+        }
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_zus.dra_kedu(cfg, conn, "2027-04", dzis=date(2027, 5, 10))
+        assert blad.value.kod == "zus.dra_roczne_ryczalt"
+        assert "ryczalt zdrowotna-roczna --rok 2026 --miesiace N" in str(blad.value)
+        naleznosc = uslugi_zus.naleznosc_skladek_wlasciciela(cfg, conn, "2027-04", date(2027, 5, 10))
+    finally:
+        conn.close()
+    assert naleznosc.kwota > Decimal("0")
+    assert naleznosc.uwaga.startswith(
+        "Dopłata roczna za rok składkowy 2026/2027 nie jest ujęta w tej kwocie: rok kalendarzowy 2026 był na ryczałcie"
+    )
+    assert "ryczalt zdrowotna-roczna --rok 2026 --miesiace N" in naleznosc.uwaga
+    assert "w ePłatniku albo PUE ZUS" in naleznosc.uwaga
 
 
 def test_dra_kedu_wlasciciela_na_ryczalcie_powyzej_60_tys_niesie_plik_z_kwotami(tmp_path):
@@ -190,8 +264,10 @@ def test_dra_kedu_wlasciciela_na_ryczalcie_powyzej_60_tys_niesie_plik_z_kwotami(
     _plik_config, cfg, conn = _baza(
         tmp_path, forma_profilu="ryczalt", od=date(2026, 1, 1), podstawa_er_z_etatu=None
     )
+    # Każda operacja usługi wymaga zapisanego właściciela bazy (jak po pierwszym otwarciu programu).
+    oznacz_podmiot(conn)
     try:
-        _dodaj(conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+        _dodaj(cfg, conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
         wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-03", dzis=DZIS)
     finally:
         conn.close()

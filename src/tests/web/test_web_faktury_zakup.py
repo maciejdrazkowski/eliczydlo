@@ -26,6 +26,7 @@ import pytest
 
 import eliczydlo
 from eliczydlo.klienci import polecenia
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.kursy import nbp
 from eliczydlo.podatki import profil as podatki_profil
@@ -270,8 +271,8 @@ def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
         {"miesiac": "sierpien"},
         {"kolumna_kosztu": "99"},
         {"odliczenie": ""},
-        {"odliczenie": "czesciowe", "proporcja": ""},
-        {"odliczenie": "czesciowe", "proporcja": "dużo"},
+        {"odliczenie": "czesciowe", "podstawa_czesciowego": "art90", "proporcja": ""},
+        {"odliczenie": "czesciowe", "podstawa_czesciowego": "art90", "proporcja": "dużo"},
         {"srodek_trwaly": ""},
     ):
         odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, **zmiana))
@@ -286,7 +287,9 @@ def test_proporcja_czesciowa_jest_ulamkiem_z_parsera_domeny(klient, csrf_sesji, 
     230,00 − 197,80 = 32,20 zł wchodzi do kosztu razem z netto 1000,00 zł: koszt w kol. 15 = 1032,20 zł."""
     _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
     odp = klient.post(
-        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="86%")
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(
+            csrf_sesji, odliczenie="czesciowe", podstawa_czesciowego="art90", proporcja="86%"
+        )
     )
     assert odp.status_code == 200, odp.text
     (k_43,) = wiersz(ustawienia, "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
@@ -306,7 +309,9 @@ def test_proporcja_0_5_z_przecinkiem_daje_te_sama_kwote_co_50_procent(
     ułamek, a K_43 jest ręcznie policzonym VAT-em razy 0,5."""
     _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
     odp = klient.post(
-        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="0,5")
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(
+            csrf_sesji, odliczenie="czesciowe", podstawa_czesciowego="art90", proporcja="0,5"
+        )
     )
     assert odp.status_code == 200, odp.text
     (proporcja,) = wiersz(ustawienia, "SELECT proporcja_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
@@ -581,6 +586,36 @@ def test_faktura_zagraniczna_bez_kursu_to_odmowa_i_brak_zapisu(
 
     assert odp.status_code == 400, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
+
+
+@JDG
+def test_odliczenie_importu_przekazuje_proporcje_szacunkowa_od_czlowieka(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    """Strona przekazuje proporcję szacunkową z pola formularza do usługi, tak samo jak CLI i okno.
+    Przed poprawką formularz jej nie miał, więc usługa dostawała `None` i nie było jak wybrać art. 90 ust. 8."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    wywolania: list[dict] = []
+    monkeypatch.setattr(
+        klienci_polecenia,
+        "ustaw_odliczenie_zakupu_zagranicznego",
+        lambda *_args, **kwargs: wywolania.append(kwargs),
+    )
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna-odliczenie",
+        data={
+            **_podstawa(csrf_sesji, "token-proporcja-szacunkowa-1"),
+            "faktura_id": "1",
+            "odliczenie": "proporcja-art90",
+            "proporcja_szacunkowa": "0,6",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert [w["proporcja_szacunkowa"] for w in wywolania] == ["0,6"]
 
 
 @SPOLKA
@@ -1035,7 +1070,7 @@ def test_dekretacja_zleca_zadanie_i_worker_zapisuje_dekret_jeden_raz_na_token(
     drugi = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
@@ -1051,6 +1086,48 @@ def test_dekretacja_zleca_zadanie_i_worker_zapisuje_dekret_jeden_raz_na_token(
 
 
 @SPOLKA
+def test_dekretacja_zaliczkowa_zlecana_bez_konta_kosztu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Faktura ZAL nie ma konta kosztu: strona zleca zadanie z kontem zaliczek i bez pola `konto_kosztu`.
+    Przed poprawką trasa odmawiała brakiem konta kosztu, więc zlecenie w ogóle nie powstawało.
+
+    Dane fikcyjne: konto zaliczek 221, zaliczki id 7 i 9 wpisane w polu jako „7, 9”."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    dane = _dane_dekretu(csrf_sesji, konto_kosztu="", konto_zaliczek="221", zaliczki="7, 9")
+
+    odpowiedz = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
+
+    assert odpowiedz.status_code == 200, odpowiedz.text
+    parametry = json.loads(
+        wiersz(
+            ustawienia,
+            "SELECT parametry FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'",
+        )[0]
+    )
+    assert "konto_kosztu" not in parametry
+    assert parametry["konto_zaliczek"] == "221"
+    assert parametry["zaliczki"] == [7, 9]
+
+
+@SPOLKA
+def test_dekretacja_odmawia_zlych_zaliczek_i_braku_kont_przed_zadaniem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Zaliczka, która nie jest liczbą, i brak obu kont to 400 przed zleceniem: nic nie trafia do kolejki."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+
+    zla_zaliczka = klient.post(
+        "/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, zaliczki="7, dziewięć")
+    )
+    bez_kont = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, konto_kosztu=""))
+
+    assert zla_zaliczka.status_code == 400 and "Zaliczki do rozliczenia" in zla_zaliczka.text, zla_zaliczka.text
+    assert bez_kont.status_code == 400, bez_kont.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 0
+
+
+@SPOLKA
 def test_zadekretuj_wymaga_wszystkich_pol_bez_wartosci_domyslnych(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
@@ -1062,7 +1139,7 @@ def test_zadekretuj_wymaga_wszystkich_pol_bez_wartosci_domyslnych(
         ({"termin": ""}, "Podaj termin płatności"),
         ({"termin": "jutro"}, "RRRR-MM-DD"),
         ({"odliczenie": ""}, "Wybierz prawo do odliczenia"),
-        ({"odliczenie": "czesciowe", "proporcja": ""}, "Proporcja odliczenia"),
+        ({"odliczenie": "czesciowe", "podstawa_czesciowego": "art90", "proporcja": ""}, "Proporcja odliczenia"),
         ({"srodek_trwaly": ""}, "wybierz tak albo nie"),
     ):
         odp = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, **zmiana))
@@ -1137,11 +1214,12 @@ def test_dekretacja_czesciowa_zleca_proporcje_z_formularza_i_zadanie_zapisuje_ul
     _zasiej_zakup_z_dowodem(baza_ksiegowa)
 
     odp = klient.post(
-        "/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, odliczenie="czesciowe", proporcja="0,5")
+        "/faktury-zakup/1/zadekretuj",
+        data=_dane_dekretu(csrf_sesji, odliczenie="czesciowe", podstawa_czesciowego="art90", proporcja="0,5"),
     )
 
     assert odp.status_code == 200, odp.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE parametry LIKE '%\"proporcja\": \"0,5\"%'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE parametry LIKE '%\"proporcja\": \"0,5\"%'") == 1
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
     proporcja, prawo = baza_ksiegowa.execute(
@@ -1501,14 +1579,39 @@ def test_regula_z_ulamkiem_zapisuje_proporcje_jak_parser_domeny(
             "kolumna_kosztu": "15",
             "odliczenie": "czesciowe",
             "proporcja": "0,5",
+            "podstawa_czesciowego": "art90",
             "srodek_trwaly": "nie",
         },
     )
     assert odp.status_code == 200, odp.text
-    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM regula_zakupu") == (
+    assert wiersz(
+        ustawienia, "SELECT prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego FROM regula_zakupu"
+    ) == (
         "czesciowe",
         "0.5",
+        "art90",
     )
+
+
+@JDG
+def test_regula_czesciowa_bez_zrodla_to_odmowa_przed_zapisem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    odp = klient.post(
+        "/faktury-zakup/regula-dodaj",
+        data={
+            **_podstawa(csrf_sesji),
+            "nip": "1112223344",
+            "kolumna_kosztu": "15",
+            "odliczenie": "czesciowe",
+            "proporcja": "0,5",
+            "podstawa_czesciowego": "",
+            "srodek_trwaly": "nie",
+        },
+    )
+    assert odp.status_code == 400, odp.text
+    assert "Wybierz źródło proporcji" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
 
 
 @pokrywa_mutacje("dodaj_regule_zakupu")
@@ -1785,73 +1888,97 @@ def test_anulowanie_przemieszczenia_na_stronie_zdejmuje_wpis_z_jpk(
     ) == 1
 
 
-@pokrywa_mutacje("zapisz_przemieszczenie", "zapisz_dowod_przemieszczenia")
+@pokrywa_mutacje("zapisz_dowod_przemieszczenia")
 @JDG
-def test_dowod_wywozu_na_stronie_wpisuje_sie_w_wiersz_wdt(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+def test_dowod_wywozu_na_stronie_z_pustym_dokumentem_nie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    # Dzień programu ustawiony, bo dowód z datą 10.05.2027 nie może wyprzedzać zegara maszyny.
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2027, 6, 1))
     oznacz_profil_vat(baza_ksiegowa)
     assert klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji)).status_code == 200
-    assert wiersz(ustawienia, "SELECT dowod_wywozu_data FROM rejestr_vat_przemieszczenie") == (None,)
 
-    # Pusty dokument to odmowa przed zapisem: wiersz zostaje bez dowodu.
-    klient.post(
+    # Pusty dokument to odmowa przed zapisem: dowodu nie ma.
+    odp = klient.post(
         "/faktury-zakup/przemieszczenie/dowod",
         data={
             **_podstawa(csrf_sesji, "token-dowod-przemieszczenia-zle"),
-            "dowod": "WEW/2027/0001",
+            "numer": "WEW/2027/0001",
             "data_otrzymania": "2027-05-10",
             "dokument": "  ",
         },
     )
-    assert wiersz(ustawienia, "SELECT dowod_wywozu_data FROM rejestr_vat_przemieszczenie") == (None,)
-
-    odp = klient.post(
-        "/faktury-zakup/przemieszczenie/dowod",
-        data={
-            **_podstawa(csrf_sesji, "token-dowod-przemieszczenia"),
-            "dowod": "WEW/2027/0001",
-            "data_otrzymania": "2027-05-10",
-            "dokument": "CMR 2027/05/0042",
-        },
-    )
-    assert odp.status_code == 200, odp.text
-    assert "Zapisano dowód wywozu do WEW/2027/0001" in odp.text
-    assert wiersz(
-        ustawienia, "SELECT dowod_wywozu_data, dowod_wywozu_dokument FROM rejestr_vat_przemieszczenie"
-    ) == ("2027-05-10", "CMR 2027/05/0042")
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dowod_wywozu_przemieszczenia") == 0
 
 
-@pokrywa_mutacje("zapisz_przemieszczenie", "zapisz_stawke_przemieszczenia")
+@pokrywa_mutacje("zapisz_dowod_przemieszczenia")
 @JDG
-def test_stawka_krajowa_na_stronie_wpisuje_sie_w_wiersz_wdt(
+def test_dowod_wywozu_przemieszczenia_na_stronie_zapisuje_sie_i_odmawia_drugiego(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    # Dzień programu ustawiony, bo dowód z datą 10.05.2027 nie może wyprzedzać zegara maszyny.
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2027, 6, 1))
+    oznacz_profil_vat(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji)).status_code == 200
+
+    dowod = {
+        **_podstawa(csrf_sesji, "token-dowod-przemieszczenia"),
+        "numer": "WEW/2027/0001",
+        "data_otrzymania": "2027-05-10",
+        "dokument": "CMR 2027/0001",
+    }
+    odp = klient.post("/faktury-zakup/przemieszczenie/dowod", data=dowod)
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano dowód wywozu przemieszczenia WEW/2027/0001 z dnia 2027-05-10" in odp.text
+    assert wiersz(ustawienia, "SELECT data_otrzymania, dokument FROM dowod_wywozu_przemieszczenia") == (
+        "2027-05-10",
+        "CMR 2027/0001",
+    )
+    assert liczba(
+        ustawienia,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.przemieszczenie.dowod'",
+    ) == 1
+
+    drugi = klient.post(
+        "/faktury-zakup/przemieszczenie/dowod",
+        data={**dowod, **_podstawa(csrf_sesji, "token-dowod-przemieszczenia-2")},
+    )
+    assert drugi.status_code == 400, drugi.text
+    assert "ma już dowód wywozu" in drugi.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dowod_wywozu_przemieszczenia") == 1
+
+
+@pokrywa_mutacje("zapisz_stawke_przemieszczenia")
+@JDG
+def test_stawka_krajowa_przemieszczenia_na_stronie_zapisuje_sie(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     oznacz_profil_vat(baza_ksiegowa)
     assert klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji)).status_code == 200
-    assert wiersz(ustawienia, "SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie") == (None,)
 
-    # Stawka spoza 23, 8, 5 to odmowa przed zapisem: wiersz zostaje bez stawki.
-    klient.post(
-        "/faktury-zakup/przemieszczenie/stawka",
-        data={
-            **_podstawa(csrf_sesji, "token-stawka-przemieszczenia-zle"),
-            "dowod": "WEW/2027/0001",
-            "stawka": "7",
-        },
-    )
-    assert wiersz(ustawienia, "SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie") == (None,)
 
     odp = klient.post(
         "/faktury-zakup/przemieszczenie/stawka",
         data={
             **_podstawa(csrf_sesji, "token-stawka-przemieszczenia"),
-            "dowod": "WEW/2027/0001",
-            "stawka": "23",
+            "numer": "WEW/2027/0001",
+            "stawka_vat": "23",
         },
     )
     assert odp.status_code == 200, odp.text
-    assert "Zapisano stawkę krajową 23 % dla WDT WEW/2027/0001." in odp.text
+    assert "Zapisano stawkę krajową 23 % dla przemieszczenia WEW/2027/0001." in odp.text
+    assert wiersz(ustawienia, "SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie") == ("23",)
+
+    zla = klient.post(
+        "/faktury-zakup/przemieszczenie/stawka",
+        data={
+            **_podstawa(csrf_sesji, "token-stawka-przemieszczenia-zla"),
+            "numer": "WEW/2027/0001",
+            "stawka_vat": "7",
+        },
+    )
+    assert zla.status_code == 400, zla.text
     assert wiersz(ustawienia, "SELECT stawka_krajowa FROM rejestr_vat_przemieszczenie") == ("23",)
 
 

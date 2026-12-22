@@ -31,12 +31,21 @@ from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import pcc, pit4r, urzedy
 from eliczydlo.podatki import pit11 as podatki_pit11
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027, spolka_pozostala_do_2025
-from tests.test_place_lista import PESEL_PRACOWNIK
-from tests.test_place_pit11 import KATALOG_XSD, _adres_pracownika, _wartosc, _wyplata_60000_z_zasilkiem
+from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa
+from tests.test_place_lista import _umowa as _umowa_placowa
+from tests.test_place_pit11 import (
+    KATALOG_XSD,
+    _adres_pracownika,
+    _wartosc,
+    _wyplata_60000_z_zasilkiem,
+    zasiej_osobe_blokowana_ppk,
+)
 from tests.test_place_pit4r import _pola as _pola_pit4r
 from tests.test_place_pit4r import _rok_2026
 from tests.test_pit8ar_xml import _pola as _pola_pit8ar
@@ -247,6 +256,35 @@ def test_wystaw_pit11_w_oknie_zapisuje_plik_i_pokazuje_informacje_wydana(qtbot, 
     assert ekran._tabela_pit11.item(0, 4).text() == "tak"
 
 
+def test_wystaw_pit11_w_oknie_pokazuje_zablokowana_osobe_obok_wystawionej(qtbot, watek, monkeypatch):
+    """Okno wypisuje osobę zablokowaną z powodem i PESEL-em zamaskowanym, a pozostała osoba dostaje plik."""
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zasiej_osobe_blokowana_ppk(cfg, conn, kontekst_testowy())
+        conn.execute(
+            "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) SELECT 2026, id, '2026-12-20' FROM ubezpieczony"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+    ekran._wystaw_pit11()
+    _czekaj(qtbot, ekran)
+
+    werdykt = ekran._werdykt_wyniku.text()
+    assert "Wystawiono PIT-11: 1 plik(ów)." in werdykt
+    assert (
+        "Nie wystawiono PIT-11 dla Jan Drugi (PESEL 850202" + "•" * 5 + "): PIT-11 za 2026 r. dla tej osoby nie powstaje"
+        in werdykt
+    )
+
+
 def test_wniosek_pit11_w_oknie_zapisuje_wniosek_i_pokazuje_termin(qtbot, watek, monkeypatch):
     cfg, kolejka, sciezka_bazy = watek
     conn = db.polacz(sciezka_bazy)
@@ -316,6 +354,51 @@ _ODPOWIEDZI_DYWIDENDY = [
     ("2027-07-15", True),
     ("", True),
 ]
+
+
+def test_dywidenda_w_oknie_pyta_o_rok_konca_roku_obrotowego_i_pokazuje_okres(qtbot, watek, monkeypatch):
+    """Okres 1.07.2026 do 30.06.2027 wpisany jako 2026 (pierwszy rok spółki). Okno pyta o rok, w którym kończy się
+    rok obrotowy, a uchwała 1.07.2027 (dzień po końcu okresu) zapisuje wypłatę i pokazuje, za który okres."""
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres", nip=NIP_TESTOWY), nazwa="2026/2027",
+            data_od=date(2026, 7, 1), data_do=date(2027, 6, 30),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    etykiety: list[str] = []
+    odpowiedzi = iter(
+        [
+            ("2026", True),
+            ("dywidenda", True),
+            ("Wspólnik Pierwszy", True),
+            ("2027-07-01", True),
+            ("2027-07-01", True),
+            ("10000", True),
+            ("2027-07-15", True),
+            ("", True),
+        ]
+    )
+
+    def odpowiedz(*a, **k):
+        etykiety.append(a[2])
+        return next(odpowiedzi)
+
+    monkeypatch.setattr(QInputDialog, "getText", odpowiedz)
+
+    ekran._dywidenda()
+    _czekaj(qtbot, ekran)
+
+    assert etykiety[0] == "Rok, w którym kończy się rok obrotowy (RRRR):"
+    tekst = ekran._werdykt_wyniku.text()
+    assert "podatek 19 % 1900 zł" in tekst
+    assert "Rok obrotowy 2026 to okres od 01.07.2026 do 30.06.2027." in tekst
 
 
 def test_dywidenda_na_ryczalcie_w_oknie_pyta_o_podzial_i_udzial(qtbot, watek, monkeypatch):
@@ -542,7 +625,7 @@ def test_odsetki_wspolnika_w_oknie_zapisuja_19_procent(qtbot, watek, monkeypatch
     cfg, kolejka, sciezka_bazy = watek
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
-    odpowiedzi = iter([("Wspólnik Pierwszy", True), ("5000", True), ("2027-03-10", True)])
+    odpowiedzi = iter([("Wspólnik Pierwszy", True), ("5000", True), ("2027-03-10", True), ("", True)])
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
 
     ekran._odsetki_wspolnika()
@@ -563,9 +646,11 @@ def test_odsetki_zla_kwota_pokazuje_komunikat_i_przyjmuje_kolejne_polecenie(qtbo
             ("Wspólnik Pierwszy", True),
             ("0", True),
             ("2027-03-10", True),
+            ("", True),
             ("Wspólnik Pierwszy", True),
             ("5000", True),
             ("2027-03-10", True),
+            ("", True),
         ]
     )
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
@@ -598,7 +683,7 @@ def test_odsetki_w_jdg_odmawiaja_komunikatem_i_przyjmuja_kolejne_polecenie(qtbot
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
     ekran._pole_rok.setText("2026")
-    odpowiedzi = iter([("Wspólnik Pierwszy", True), ("5000", True), ("2027-03-10", True)])
+    odpowiedzi = iter([("Wspólnik Pierwszy", True), ("5000", True), ("2027-03-10", True), ("", True)])
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
     bledy: list[str] = []
     monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
@@ -648,6 +733,76 @@ def test_jdg_nie_widzi_karty_spolki_i_wspolnika(qtbot, watek):
     # JDG nie ma wspólników: karta z dywidendą i pożyczką jest ukryta, a odmowa usługi zostaje
     # dla CLI i strony.
     assert ekran._karta_wspolnika.isHidden()
+    # Przyciski tej karty nie są widoczne, więc formularzy nie da się otworzyć kliknięciem.
+    for przycisk in (ekran._przycisk_dywidenda, ekran._przycisk_odsetki, ekran._przycisk_pozyczka):
+        assert not przycisk.isVisibleTo(ekran)
+    # Rezydencja i IFT zostają w osobnej karcie, z której korzysta JDG.
+    assert not ekran._karta_wspolnika.isAncestorOf(ekran._przycisk_rezydencja)
+    assert ekran._karta_rezydencji.isAncestorOf(ekran._przycisk_rezydencja)
+    assert ekran._karta_rezydencji.isAncestorOf(ekran._przycisk_ift)
+
+
+def _umowa_zlecenia_jdg(cfg, sciezka_bazy) -> tuple[int, int]:
+    """Zleceniobiorca JDG: stopa i umowa zlecenia, bez listy. Zwraca numer umowy i numer osoby z kartoteki."""
+    kontekst = kontekst_testowy("umowa zlecenia JDG", nip=cfg.firma_nip)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _stopa(cfg, conn, kontekst)
+        umowa_id = _umowa_placowa(
+            cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", naleznosc_umowy_tekst="200,00",
+        )
+        osoba_id = int(conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0])
+    finally:
+        conn.close()
+    return umowa_id, osoba_id
+
+
+def _zatwierdz_liste_zlecenia_2026(cfg, sciezka_bazy, umowa_id: int) -> None:
+    """Zlecenie 200 zł wypłacone 20.11.2026 na zatwierdzonej liście: JDG ma wypłatę z umowy w roku 2026."""
+    kontekst = kontekst_testowy("lista zlecenia JDG", nip=cfg.firma_nip)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-11-20", numer="11/2026")
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="200,00", godziny_tekst="4",
+        )
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_jdg_rezydencja_zleceniobiorcy_w_oknie_i_zestawienie_ift(qtbot, watek, monkeypatch):
+    # Rezydencja idzie przed listą: podstawa zaliczki zapisuje się przy pozycji, więc późniejsza rezydencja
+    # zostawiłaby wypłatę w rozbieżnościach zamiast w IFT-1R.
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    umowa_id, osoba_id = _umowa_zlecenia_jdg(cfg, sciezka_bazy)
+    ekran._pole_rok.setText("2026")
+    odpowiedzi = iter(["Anna Testowa", "de", "", "", str(osoba_id)])
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: ("fizyczna", True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (next(odpowiedzi), True))
+
+    ekran._rezydencja_odbiorcy()
+    _czekaj(qtbot, ekran)
+
+    assert "kraj DE" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT odbiorca, osoba, kraj, ubezpieczony_id FROM rezydencja_odbiorcy").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("Anna Testowa", "fizyczna", "DE", osoba_id)]
+
+    _zatwierdz_liste_zlecenia_2026(cfg, sciezka_bazy, umowa_id)
+    ekran._zestawienie_ift()
+    _czekaj(qtbot, ekran)
+
+    tekst = ekran._werdykt_wyniku.text()
+    assert "IFT-1R za 2026 r." in tekst
+    assert "kraj DE" in tekst
 
 
 def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, monkeypatch):
@@ -674,11 +829,11 @@ def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, m
     assert [tuple(w) for w in wiersze] == [("od_wspolnika", 2000000)]
 
 
-def test_pozyczka_dla_wspolnika_pyta_o_podatnika_vat_i_zwalnia_przy_tak(qtbot, watek, monkeypatch):
+def test_pozyczka_dla_wspolnika_pyta_o_oprocentowanie_i_zwalnia_przy_tak(qtbot, watek, monkeypatch):
     cfg, kolejka, sciezka_bazy = watek
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
-    # Kolejno: odpowiedź o podatniku VAT, wspólnik, data, kwota (100 000 zł = 10 000 000 gr).
+    # Kolejno: odpowiedź o oprocentowaniu, wspólnik, data, kwota (100 000 zł = 10 000 000 gr).
     odpowiedzi = iter(["tak", "Wspólnik Pierwszy", "2027-03-10", "100000"])
     monkeypatch.setattr(
         QInputDialog,
@@ -690,13 +845,35 @@ def test_pozyczka_dla_wspolnika_pyta_o_podatnika_vat_i_zwalnia_przy_tak(qtbot, w
     ekran._pozyczka_wspolnika()
     _czekaj(qtbot, ekran)
 
-    assert "zwolniona z PCC" in ekran._werdykt_wyniku.text()
+    assert "nie podlega PCC" in ekran._werdykt_wyniku.text()
     conn = db.polacz(sciezka_bazy)
     try:
         wiersze = conn.execute("SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika").fetchall()
     finally:
         conn.close()
     assert [tuple(w) for w in wiersze] == [("dla_wspolnika", 10000000)]
+
+
+def test_pozyczka_dla_wspolnika_bez_odpowiedzi_o_oprocentowaniu_nic_nie_zapisuje(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: (KIERUNKI[pcc.POZYCZKA_DLA_WSPOLNIKA], True))
+    # Pusta odpowiedź to samo Enter: okno nie ma odpowiedzi domyślnej, więc odmawia przed kolejnymi pytaniami.
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: ostrzezenia.append(tekst))
+
+    ekran._pozyczka_wspolnika()
+
+    assert ostrzezenia == ["Popraw pole: wpisz tak albo nie."]
+    assert ekran._zajety is False
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT count(*) FROM pozyczka_wspolnika").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
 
 
 def test_adres_pit11_w_oknie_idzie_przez_adapter_z_kluczami_dialogu(qtbot, watek, monkeypatch):
@@ -1083,4 +1260,89 @@ def test_zmiana_firmy_nie_zapisuje_wpisu_pit8ar_poprzedniej_firmy(qtbot, watek, 
     finally:
         conn.close()
     assert [tuple(w) for w in wpisy] == []
+
+
+def test_odsetki_w_oknie_druga_wyplata_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_zapisuje(
+    qtbot, watek, monkeypatch
+):
+    # Odsetki 5 000 zł, wypłata 10.03.2027, PIT 950 zł. Drugi wpis tego samego dnia i kwoty bez potwierdzenia to
+    # odmowa; z potwierdzeniem („tak”) idzie. Razem dwa wiersze po 950 zł.
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    pierwsza = [("Wspólnik Pierwszy", True), ("5000", True), ("2027-03-10", True), ("", True)]
+    bez_potwierdzenia = [("Wspólnik Pierwszy", True), ("5000", True), ("2027-03-10", True), ("", True)]
+    z_potwierdzeniem = [("Wspólnik Pierwszy", True), ("5000", True), ("2027-03-10", True), ("tak", True)]
+    odpowiedzi = iter([*pierwsza, *bez_potwierdzenia, *z_potwierdzeniem])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    bledy: list[str] = []
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
+
+    ekran._odsetki_wspolnika()
+    _czekaj(qtbot, ekran)
+    assert "podatek 19 % 950.00 zł" in ekran._werdykt_wyniku.text()
+
+    ekran._odsetki_wspolnika()
+    _czekaj(qtbot, ekran)
+    assert len(bledy) == 1
+    assert "już jest w rejestrze" in bledy[0]
+
+    ekran._odsetki_wspolnika()
+    _czekaj(qtbot, ekran)
+    assert "podatek 19 % 950.00 zł" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT pit_grosze FROM odsetki_wspolnika ORDER BY id").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(95000,), (95000,)]
+
+
+def test_zaliczka_po_wyjsciu_z_ryczaltu_w_oknie_nie_pyta_o_podzial(qtbot, watek, monkeypatch):
+    # Spółka wyszła z ryczałtu 1.08.2027, a w bazie jest podział zysku z ryczałtu. Zaliczka nie ma podziału,
+    # więc okno nie pyta o podział ani udział i zapisuje. Ręcznie: zaliczka 10 000 zł przy podstawie 20 000 zł, PIT 1 900 zł.
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        ryczalt_z_podzialem_2027(conn)
+        uslugi_cit.ustal_profil(
+            conn,
+            kontekst=kontekst_testowy("wyjście z ryczałtu"),
+            obowiazuje_od=date(2027, 8, 1),
+            status_podatnika="pozostaly",
+            czestotliwosc_zaliczek="miesieczna",
+            podstawa="Testowa podstawa: spółka wyszła z ryczałtu",
+        )
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    odpowiedzi = iter(
+        [
+            ("2026", True),
+            ("zaliczka", True),
+            ("Wspólnik Pierwszy", True),
+            ("2027-06-30", True),
+            ("", True),
+            ("10000", True),
+            ("2027-09-15", True),
+            ("20000", True),
+        ]
+    )
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+
+    def nie_pytaj(*a, **k):
+        raise AssertionError("zaliczka nie wybiera podziału zysku")
+
+    monkeypatch.setattr(QInputDialog, "getItem", nie_pytaj)
+
+    ekran._dywidenda()
+    _czekaj(qtbot, ekran)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT rodzaj, pit_grosze, podzial_id FROM dywidenda").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("zaliczka", 190000, None)]
 

@@ -185,7 +185,7 @@ def test_systemd_bez_certyfikatu_w_procesie_to_nie_sprawdzono_nie_nie_znaleziono
 
 def test_dpapi_bez_certyfikatu_to_nadal_nie_znaleziono(tmp_path: Path) -> None:
     """Przy `dpapi` ten sam proces czyta sekrety, więc brak pliku to prawdziwy brak certyfikatu."""
-    cfg = _cfg(tmp_path, {"zrodlo": sekrety.ZRODLO_DPAPI})
+    cfg = _cfg(tmp_path, {"katalog": str(tmp_path / "sekrety"), "zrodlo": sekrety.ZRODLO_DPAPI})
 
     stan = diagnostyka.stan_sekretow(cfg, "prod")
     pozycja = diagnostyka._policz_pozycja_certyfikat(stan, sprawdzono_tekst="teraz")

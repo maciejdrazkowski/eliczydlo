@@ -346,23 +346,16 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             ),
         ),
     ),
-    # Rozliczenie zaliczki dostawcy w fakturze końcowej: zdejmuje zobowiązanie wobec dostawcy (brutto zaliczki,
-    # rozrachunek „rozlicza”), zdejmuje zaliczkę z konta zaliczek (netto) i odwraca VAT odliczony z zaliczki z 222,
-    # bo faktura końcowa niesie cały VAT. Dekret pomocniczy do faktury końcowej, bez numeru dokumentu.
+    # Rozliczenie zaliczki dostawcy w fakturze końcowej: koszt dostaje netto zaliczki (z VAT nieodliczonym), a konto
+    # zaliczek się zamyka. Faktura końcowa niesie resztę po zaliczce (art. 106f ust. 3 ustawy o VAT), więc rozrachunku
+    # dostawcy ten dekret nie rusza: zaliczka zostaje na nim otwarta, dopóki jej nie zapłacono. VAT odliczony z
+    # zaliczki zostaje na 222, bo faktura końcowa nie niesie jego kwoty. Dekret pomocniczy, bez numeru dokumentu.
     "rozliczenie_zaliczki_zakupu": SchematDekretu(
         nazwa="rozliczenie_zaliczki_zakupu",
         opis="Rozliczenie zaliczki dostawcy w fakturze końcowej",
         wiersze=(
-            WierszSchematu(
-                rola="zobowiazanie",
-                strona="Wn",
-                zrodlo="brutto",
-                konto=rozrachunki.KONTO_DOSTAWCY,
-                analityka_nip=True,
-                rozrachunek="rozlicza",
-            ),
+            WierszSchematu(rola="koszt", strona="Wn", zrodlo="netto", konto=None),
             WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="netto", konto=None),
-            WierszSchematu(rola="vat_naliczony", strona="Ma", zrodlo="vat", konto="222"),
         ),
     ),
     "amortyzacja_miesieczna": SchematDekretu(
@@ -638,9 +631,10 @@ def stornuj_pomocniczy(
     """Storno czerwone dekretu pomocniczego faktury; zwraca id dekretu storna.
 
     Dekret pomocniczy nie otwiera rozrachunku: wpłata zaliczki go nie ma, a rozliczenie
-    ROZ zdejmuje już otwarty rozrachunek swoim zapisem. Dlatego zwykłe storno wystarcza,
-    a domykanie rozrachunku (`stornuj_dokument`) dotyczy tylko dekretu głównego."""
-    return dziennik.stornuj_czerwonym(
+    ROZ zdejmuje rozrachunek faktury swoim zapisem. Idzie tą samą drogą co pozostałe storna
+    (`stornuj_dekret`): rozliczenie ROZ jest zdejmowane, dopóki faktura stoi w księgach,
+    a po stornie jej dekretu zostaje, bo rozrachunek jest już domknięty."""
+    return stornuj_dekret(
         conn, dekret_id=dekret_id, data_zaksiegowania=data_zaksiegowania, opis=opis
     )
 
@@ -796,11 +790,13 @@ def stornuj_dekret(
     data_zaksiegowania: date,
     opis: str,
 ) -> int:
-    """Storno czerwone dekretu razem z jego skutkami w rozrachunkach.
+    """Storno czerwone dekretu razem z tym, co na nim wisi. Zwraca id dekretu storna.
 
-    Jedna droga dla polecenia `ksiegi dekret storno` (CLI, okno, strona) i dla
-    `stornuj_dokument`, więc klienty nie rozjeżdżają się w tym, co zostaje w
-    rozrachunkach. Dwa skutki są częścią storna:
+    Wszystko w jednej transakcji. Jedna droga dla polecenia `ksiegi dekret storno`
+    (CLI, okno, strona przez `uslugi.ksiegi.stornuj_dekret`), dla `stornuj_dokument`
+    i dla `stornuj_pomocniczy`, więc klienty nie rozjeżdżają się w tym, co zostaje
+    w rozrachunkach. Obejmuje też dekrety bez `dokument_id`: wpłatę z wyciągu i
+    listę płac.
 
     * rozliczenia, których zapisem jest zapis tego dekretu (wpłata), zdejmuje
       się — wpłata przestaje istnieć, więc faktura wraca do otwartych;
@@ -834,6 +830,7 @@ def stornuj_dekret(
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
         )
+
         for rozrachunek_id, konto_numer in otwarte:
             zapis_storna = _zapis_konta(conn, storno_id, konto_numer)
             if zapis_storna is None:
@@ -869,7 +866,11 @@ def _rozliczenia_zapisow_dekretu(conn: sqlite3.Connection, dekret_id: int) -> li
     """Identyfikatory rozliczeń, których zapisem jest zapis tego dekretu.
 
     Wpłata zdejmuje rozrachunek swoim zapisem; po stornie wpłaty to powiązanie
-    nie ma już podstawy i zostaje usunięte w tej samej transakcji."""
+    nie ma już podstawy i zostaje usunięte w tej samej transakcji. Jeden wyjątek:
+    rozliczenie zaliczek faktury ROZ zostaje, gdy dekret tej faktury jest już
+    stornowany (korekta stornuje go przed pomocniczym). Storno domknęło wtedy
+    tylko resztę rozrachunku, więc zdjęcie rozliczenia otworzyłoby kwotę, której
+    na koncie nie ma."""
     conn.row_factory = sqlite3.Row
     return [
         int(w["id"])
@@ -878,7 +879,17 @@ def _rozliczenia_zapisow_dekretu(conn: sqlite3.Connection, dekret_id: int) -> li
             SELECT rr.id
               FROM rozliczenie_rozrachunku AS rr
               JOIN zapis AS z ON z.id = rr.zapis_id
+              JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id
+              JOIN zapis AS zr ON zr.id = r.zapis_id
+              JOIN dekret AS dr ON dr.id = zr.dekret_id
              WHERE z.dekret_id = ?
+               AND NOT (
+                   dr.status = 'stornowany'
+                   AND z.dekret_id IN (
+                       SELECT dekret_id FROM dekret_pomocniczy_faktury
+                        WHERE rola = 'rozliczenie_zaliczek'
+                   )
+               )
              ORDER BY rr.id
             """,
             (dekret_id,),

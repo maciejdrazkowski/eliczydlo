@@ -76,6 +76,10 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury import odtworz as faktury_odtworz
+from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import lista as place_lista
+from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -160,6 +164,8 @@ class WplataPrognozy:
     #: Kwota z zatwierdzonej listy płac (zaliczka PIT-4, DRA), a nie szacunek: miesiąc
     #: otwarty jej nie podmienia kwotą z zamkniętego miesiąca.
     z_listy_plac: bool = False
+    #: Zaliczka PIT albo CIT przy sposobie kwartalnym, VAT kwartalny: szacunek bierze koniec kwartału.
+    kwartalna: bool = False
 
 
 @dataclass(frozen=True)
@@ -312,25 +318,93 @@ def _miesiace_okien(na_dzien: date) -> list[str]:
 
 
 def _klucz_rachunku(rachunek: str) -> str:
-    """Numer rachunku bez spacji, myślników, kropek i przedrostka PL."""
-    klucz = "".join(z for z in rachunek if z not in " -.").upper()
+    """Numer rachunku bez ukośników, spacji, myślników, kropek i przedrostka PL. Bank pisze ukośnik przed
+    numerem w polu :25: MT940, a stare wiersze wyciągów mają go w bazie, więc klucz go zdejmuje."""
+    klucz = "".join(z for z in rachunek if z not in " -./").upper()
     return klucz[2:] if klucz.startswith("PL") else klucz
 
 
-def _ostatnia_operacja(pozycje: list[sqlite3.Row]) -> sqlite3.Row:
-    """Ostatnia operacja ostatniego dnia wyciągu jednego rachunku.
+def _otwarcie(p: sqlite3.Row) -> Decimal:
+    """Saldo przed operacją: saldo po niej pomniejszone o jej kwotę."""
+    return _dec(p["saldo_po"]) - _dec(p["kwota"])
 
-    Kolejność w pliku nie wystarcza, bo bank eksportuje CSV od najnowszej albo od najstarszej operacji.
-    Ostatnią jest ta, od której salda nie zaczyna się żadna inna operacja tego dnia (saldo przed operacją
-    to saldo po niej pomniejszone o jej kwotę). Gdy łańcuch sald tego nie rozstrzyga, zostaje ostatnia w bazie."""
-    dzien = max(str(p["data_sort"]) for p in pozycje)
-    dnia = [p for p in pozycje if str(p["data_sort"]) == dzien]
-    otwarcia = {p["id"]: _dec(p["saldo_po"]) - _dec(p["kwota"]) for p in dnia}
-    koncowe = [
-        p for p in dnia
-        if all(_dec(p["saldo_po"]) != otwarcie for id_, otwarcie in otwarcia.items() if id_ != p["id"])
-    ]
-    return koncowe[0] if len(koncowe) == 1 else max(dnia, key=lambda p: int(p["id"]))
+
+def _lancuch_od_salda(dnia: list[sqlite3.Row], saldo_przed: Decimal) -> sqlite3.Row | None:
+    """Koniec dnia z łańcucha, który zaczyna się od salda zamknięcia poprzedniego dnia. `None`, gdy
+    żadna operacja od tego salda nie zaczyna, gdy coś się rozgałęzia albo gdy łańcuch nie obejmuje całego dnia."""
+    starty = [p for p in dnia if _otwarcie(p) == saldo_przed]
+    if len(starty) != 1:
+        return None
+    biezacy = starty[0]
+    nieuzyte = [p for p in dnia if p["id"] != biezacy["id"]]
+    while True:
+        nastepne = [p for p in nieuzyte if _otwarcie(p) == _dec(biezacy["saldo_po"])]
+        if not nastepne:
+            break
+        if len(nastepne) > 1:
+            return None
+        biezacy = nastepne[0]
+        nieuzyte = [p for p in nieuzyte if p["id"] != biezacy["id"]]
+    return biezacy if not nieuzyte else None
+
+
+def _koniec_wg_kierunku_pliku(dnia: list[sqlite3.Row]) -> sqlite3.Row | None:
+    """Gdy każda operacja dnia ma zamknięcie równe otwarciu innej (zamknięta pętla), a łańcuch od salda nie daje
+    punktu startu, kierunek pliku z sąsiednich wierszy tego dnia. W pliku rosnącym otwarcie wiersza o wyższym id równa się zamknięciu wiersza
+    o niższym, w malejącym na odwrót. Oba kierunki naraz (dwa wiersze w pętli) albo żaden to nieznany kierunek."""
+    po_id = sorted(dnia, key=lambda p: int(p["id"]))
+    rosnaco = any(_otwarcie(b) == _dec(a["saldo_po"]) for a, b in zip(po_id, po_id[1:]))
+    malejaco = any(_otwarcie(a) == _dec(b["saldo_po"]) for a, b in zip(po_id, po_id[1:]))
+    if rosnaco and not malejaco:
+        return po_id[-1]
+    if malejaco and not rosnaco:
+        return po_id[0]
+    return None
+
+
+def _koniec_dnia(dnia: list[sqlite3.Row], saldo_przed: Decimal | None) -> sqlite3.Row | None:
+    """Ostatnia operacja dnia wyciągu jednego rachunku albo `None`, gdy z pliku i salda nie wiadomo, która.
+
+    Kolejność rozstrzygania: najpierw jedyna operacja dnia, od której salda nie zaczyna się żadna inna operacja
+    tego dnia. Gdy takich operacji nie ma dokładnie jedna, łańcuch od salda zamknięcia poprzedniego dnia
+    (`saldo_przed`), o ile jest znany i da się go przejść. Dopiero przy zamkniętej pętli (każda operacja ma
+    następną) kierunek pliku. Bank eksportuje CSV od najnowszej albo od najstarszej operacji, a id nie mówi
+    o kolejności dnia, więc w pętli nie wybiera się największego id. Reszta to `None`."""
+    koncowe = [p for p in dnia if all(_dec(p["saldo_po"]) != _otwarcie(q) for q in dnia if q["id"] != p["id"])]
+    if len(koncowe) == 1:
+        return koncowe[0]
+    if saldo_przed is not None:
+        wynik = _lancuch_od_salda(dnia, saldo_przed)
+        if wynik is not None:
+            return wynik
+    if not koncowe:
+        return _koniec_wg_kierunku_pliku(dnia)
+    return None
+
+
+def _ostatnia_operacja(pozycje: list[sqlite3.Row]) -> sqlite3.Row | None:
+    """Ostatnia operacja ostatniego dnia wyciągu jednego rachunku, z łańcuchem przez kolejne dni: saldo
+    zamknięcia każdego dnia startuje następny. `None`, gdy saldo zamknięcia dnia nie daje się ustalić."""
+    dni: dict[str, list[sqlite3.Row]] = {}
+    for p in pozycje:
+        dni.setdefault(str(p["data_sort"]), []).append(p)
+    wynik: sqlite3.Row | None = None
+    saldo_przed: Decimal | None = None
+    for dzien in sorted(dni):
+        wynik = _koniec_dnia(dni[dzien], saldo_przed)
+        saldo_przed = None if wynik is None else _dec(wynik["saldo_po"])
+    return wynik
+
+
+def _waluty_rachunkow_wlasnych(conn: sqlite3.Connection) -> dict[str, str | None]:
+    """Waluta rachunków własnych z kartoteki po kluczu `_klucz_rachunku`, więc zapis wyciągu z ukośnikiem,
+    spacjami albo bez PL trafia w ten sam rachunek. Brak waluty w kartotece to `None`."""
+    return {
+        _klucz_rachunku(str(r[0])): (None if r[1] is None else str(r[1]))
+        for r in conn.execute(
+            "SELECT iban, waluta FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny'"
+        ).fetchall()
+    }
 
 
 def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal | None, str]:
@@ -345,14 +419,7 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
     wiersze = conn.execute(
         """
         SELECT w.id, w.rachunek_wlasny, w.saldo_po, w.kwota,
-               COALESCE(w.data_ksiegowania, w.data_waluty) AS data_sort,
-               (SELECT rb.waluta FROM rachunek_bankowy AS rb
-                 WHERE rb.iban_znormalizowany = (
-                           CASE WHEN upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', '')) LIKE 'PL%'
-                                THEN substr(upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', '')), 3)
-                                ELSE upper(replace(replace(replace(w.rachunek_wlasny, ' ', ''), '-', ''), '.', ''))
-                           END)
-                   AND rb.wlasciciel_typ = 'wlasny') AS waluta
+               COALESCE(w.data_ksiegowania, w.data_waluty) AS data_sort
           FROM wyciag_pozycja AS w
          WHERE w.saldo_po IS NOT NULL
          ORDER BY w.rachunek_wlasny, data_sort, w.id
@@ -373,25 +440,42 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
     grupy: dict[str, list[sqlite3.Row]] = {}
     for wiersz in wiersze:
         grupy.setdefault(_klucz_rachunku(str(wiersz["rachunek_wlasny"])), []).append(wiersz)
-    najnowsze = {str(g[-1]["rachunek_wlasny"]): _ostatnia_operacja(g) for g in grupy.values()}
-    rachunki = list(najnowsze)
+    najnowsze = {
+        str(g[-1]["rachunek_wlasny"]): (g[-1], _ostatnia_operacja(g)) for g in grupy.values()
+    }
+    waluty = _waluty_rachunkow_wlasnych(conn)
 
     salda: list[SaldoRachunku] = []
     znane: list[Decimal] = []
-    for rachunek in rachunki:
-        wiersz = najnowsze[rachunek]
-        waluta = wiersz["waluta"]
+    nieustalone: list[str] = []
+    for rachunek, (ostatni, wiersz) in najnowsze.items():
+        waluta = waluty.get(_klucz_rachunku(rachunek))
+        na_dzien = date.fromisoformat(str(ostatni["data_sort"]))
         if waluta is not None and waluta != "PLN":
             salda.append(
                 SaldoRachunku(
                     rachunek=rachunek,
                     saldo=None,
-                    saldo_tekst=_kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
-                    na_dzien=date.fromisoformat(str(wiersz["data_sort"])),
+                    saldo_tekst="" if wiersz is None else _kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
+                    na_dzien=na_dzien,
                     powod=(
                         f"rachunek w walucie {waluta} — saldo nie wchodzi do "
                         "sumy w zł, program nie przelicza go kursem"
                     ),
+                )
+            )
+            continue
+        if wiersz is None:
+            nieustalone.append(rachunek)
+            salda.append(
+                SaldoRachunku(
+                    rachunek=rachunek,
+                    saldo=None,
+                    saldo_tekst="",
+                    na_dzien=na_dzien,
+                    powod="ostatnia operacja ostatniego dnia nie daje się ustalić: z pliku i z salda zamknięcia dnia "
+                    "poprzedniego nie widać, która była ostatnia",
+                    waluta_nieustalona=waluta is None,
                 )
             )
             continue
@@ -402,10 +486,17 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
                 rachunek=rachunek,
                 saldo=saldo,
                 saldo_tekst=f"{formatuj_kwote(saldo)} zł",
-                na_dzien=date.fromisoformat(str(wiersz["data_sort"])),
+                na_dzien=na_dzien,
                 powod="",
                 waluta_nieustalona=waluta is None,
             )
+        )
+    if nieustalone:
+        return (
+            tuple(salda),
+            None,
+            f"Saldo rachunku {', '.join(nieustalone)} nie daje się ustalić z wyciągów, więc suma gotówki "
+            "nie jest znana: prognoza nie sumuje salda bez tego rachunku.",
         )
     if not znane:
         return (
@@ -466,6 +557,21 @@ def _zrodlo_szacunku(
     return None
 
 
+def _zrodlo_szacunku_kwartalnego(
+    cfg: Konfiguracja, okres: str, zamkniety: Callable[[str], bool]
+) -> str | None:
+    """Ostatni zamknięty koniec kwartału (marzec, czerwiec, wrzesień, grudzień) przed `okres`, nie wcześniej niż
+    miesiąc rozpoczęcia księgi, albo `None`. Zaliczka kwartalna i VAT kwartalny płacone są tylko po końcu kwartału,
+    więc kwota z miesiąca środkowego to zero albo brak pozycji, a nie wzorzec."""
+    start = cfg.data_rozpoczecia.strftime("%Y-%m")
+    kandydat = _miesiac_poprzedni(okres)
+    while kandydat >= start:
+        if zaliczki_sposob.koniec_kwartalu(kandydat) and zamkniety(kandydat):
+            return kandydat
+        kandydat = _miesiac_poprzedni(kandydat)
+    return None
+
+
 def _wplaty_miesiaca(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -500,6 +606,16 @@ def _wplaty_miesiaca(
     wplaty: list[WplataPrognozy] = []
     bez_kwoty: list[PozycjaBezKwoty] = []
     for pozycja in platnosci.pozycje:
+        # Zaliczka kwartalna płatna jest tylko po końcu kwartału: w pozostałych miesiącach nie ma wpłaty,
+        # więc pozycji z kwotą 0 zł nie ma w oknie ani w szacunku. CIT jest wyjątkiem: jego pozycja istnieje
+        # tylko w miesiącach kalendarza zaliczek, a ostatni, niepełny kwartał roku obrotowego (np. kwiecień przy
+        # roku do 30.04) jest płatny poza końcem kwartału kalendarzowego.
+        if (
+            pozycja.kwartalna
+            and pozycja.rodzaj != podatki_wplaty.RODZAJ_ZALICZKA_CIT
+            and not zaliczki_sposob.koniec_kwartalu(okres)
+        ):
+            continue
         if tryb == "szacunek":
             # Wzór szacunku to kwota należna za miesiąc. Tam, gdzie `kwota` może nieść też zaległość z
             # wcześniejszych miesięcy (CIT, liczony narastająco), bierze się `kwota_za_miesiac`.
@@ -544,6 +660,19 @@ def _wplaty_miesiaca(
         # wpłacić: zostaje na liście z kwotą 0,00 zł. Pomijane są tylko opłacone zobowiązania dodatnie.
         if pozycja.status == "oplacone" and (kwota_nalezna or Decimal("0")) > 0:
             continue
+        if (
+            pozycja.rodzaj == podatki_wplaty.RODZAJ_ZALICZKA_CIT
+            and kwota_nalezna is not None
+            and pozycja.kwota_za_miesiac is not None
+        ):
+            # Zaliczka CIT zamkniętego miesiąca niesie kwotę narastająco, czyli z zaległymi zaliczkami poprzednich miesięcy.
+            # Te zaległości są już w `zaleglosci` jako „po terminie”, więc do okna wchodzi tylko rata tego miesiąca,
+            # a nie więcej niż kwota narastająco (nadpłata wcześniejszych miesięcy nadal ją zmniejsza). Zapłacona rata nie
+            # wchodzi do okna, tak jak zobowiązanie „oplacone”.
+            rata = min(kwota_nalezna, pozycja.kwota_za_miesiac)
+            if rata > 0 and rata <= (pozycja.zaplacono or Decimal("0")):
+                continue
+            kwota_nalezna = rata
         pozostalo = (
             max(kwota_nalezna - (pozycja.zaplacono or Decimal("0")), Decimal("0"))
             if kwota_nalezna is not None
@@ -572,6 +701,7 @@ def _wplaty_miesiaca(
                     f"{formatuj_kwote(pozostalo)} zł" if pozostalo is not None else ""
                 ),
                 z_listy_plac=pozycja.rodzaj in uslugi_rozliczenie.RODZAJE_PLATNIKA,
+                kwartalna=pozycja.kwartalna,
             )
         )
     return tuple(wplaty), tuple(bez_kwoty), ""
@@ -620,34 +750,37 @@ def _wplaty_prognozy(
         # miesiąc otwarty nie podmienia ich kwotą z zamkniętego miesiąca.
         wplaty.extend(p for p in wplaty_miesiaca if p.z_listy_plac)
         wplaty_miesiaca = tuple(p for p in wplaty_miesiaca if not p.z_listy_plac)
-        if not wplaty_miesiaca:
-            continue
-
-        zrodlo = _zrodlo_szacunku(cfg, okres, zamkniety)
-        if zrodlo is None:
-            # Brak zamkniętego miesiąca w księdze: nie ma z czego oszacować
-            # kwoty, a stała z miesiąca otwartego byłaby zgadywaniem.
-            for pozycja in wplaty_miesiaca:
+        for pozycja in wplaty_miesiaca:
+            # Zaliczka kwartalna i VAT kwartalny szacuje się z ostatniego zamkniętego końca kwartału, nie z
+            # miesiąca środkowego (tam kwoty nie ma). Pozostałe pozycje z ostatniego zamkniętego miesiąca.
+            if pozycja.kwartalna:
+                zrodlo = _zrodlo_szacunku_kwartalnego(cfg, okres, zamkniety)
+                opis_zrodla = "zamkniętego końca kwartału"
+            else:
+                zrodlo = _zrodlo_szacunku(cfg, okres, zamkniety)
+                opis_zrodla = "zamkniętego miesiąca"
+            if zrodlo is None:
+                # Brak zamkniętego miesiąca w księdze: nie ma z czego oszacować
+                # kwoty, a stała z miesiąca otwartego byłaby zgadywaniem.
                 bez_kwoty.append(
                     PozycjaBezKwoty(
                         rodzaj="wpłata",
                         opis=(
                             f"{pozycja.nazwa} za {okres} — miesiąc otwarty, a w "
-                            "księdze nie ma zamkniętego miesiąca, z którego dałoby "
+                            f"księdze nie ma {opis_zrodla}, z którego dałoby "
                             "się ją oszacować; zamknij miesiąc w kroku 7"
                         ),
                         termin=pozycja.termin,
                     )
                 )
-            continue
+                continue
 
-        if zrodlo not in wzorce:
-            wzorce[zrodlo] = _wplaty_miesiaca(cfg, conn, zrodlo, na_dzien, tryb="szacunek")
-        wplaty_zrodla, _, powod_zrodla = wzorce[zrodlo]
-        if powod_zrodla:
-            # Odmowa silnika w miesiącu źródłowym: pozycje zostają bez kwoty
-            # z tym powodem, bez cofania się do starszego miesiąca.
-            for pozycja in wplaty_miesiaca:
+            if zrodlo not in wzorce:
+                wzorce[zrodlo] = _wplaty_miesiaca(cfg, conn, zrodlo, na_dzien, tryb="szacunek")
+            wplaty_zrodla, _, powod_zrodla = wzorce[zrodlo]
+            if powod_zrodla:
+                # Odmowa silnika w miesiącu źródłowym: pozycja zostaje bez kwoty
+                # z tym powodem, bez cofania się do starszego miesiąca.
                 bez_kwoty.append(
                     PozycjaBezKwoty(
                         rodzaj="wpłata",
@@ -658,10 +791,10 @@ def _wplaty_prognozy(
                         termin=pozycja.termin,
                     )
                 )
-            continue
-        wzor_po_nazwie = {w.nazwa: w for w in wplaty_zrodla}
-        for pozycja in wplaty_miesiaca:
-            wzor = wzor_po_nazwie.get(pozycja.nazwa.split(" — ")[0])
+                continue
+            wzor = next(
+                (w for w in wplaty_zrodla if w.nazwa == pozycja.nazwa.split(" — ")[0]), None
+            )
             if wzor is None or wzor.kwota is None:
                 bez_kwoty.append(
                     PozycjaBezKwoty(
@@ -797,17 +930,50 @@ def _termin_zakupu(
     return termin, None
 
 
+def _korekty_zakupu(conn: sqlite3.Connection, wiersze: list[sqlite3.Row]) -> dict[int, list[int]]:
+    """Korekty zakupu wskazujące jedną z nieopłaconych faktur: id pierwotnej -> id korekt. Wskazanie to
+    `NrKSeFFaKorygowanej` z XML korekty. Gdy XML podaje więcej niż jedno wskazanie, numer nie trafia w dokładnie
+    jedną nieopłaconą fakturę tej samej waluty, albo XML nie czyta się, korekta zostaje samodzielna: program nie
+    zgaduje, którą fakturę koryguje."""
+    po_nr_ksef: dict[str, list[int]] = {}
+    for w in wiersze:
+        if w["nr_ksef"]:
+            po_nr_ksef.setdefault(str(w["nr_ksef"]), []).append(int(w["id"]))
+    waluty = {int(w["id"]): str(w["waluta"]) for w in wiersze}
+    wskazania: dict[int, int] = {}
+    for w in wiersze:
+        korekta_id = int(w["id"])
+        try:
+            numery = faktury_odtworz.korygowane_zakupu_z_xml(conn, korekta_id)
+        except (ValueError, OSError):
+            continue
+        if len(numery) != 1 or numery[0] is None:
+            continue
+        kandydaci = po_nr_ksef.get(numery[0], [])
+        if len(kandydaci) != 1 or kandydaci[0] == korekta_id or waluty[kandydaci[0]] != waluty[korekta_id]:
+            continue
+        wskazania[korekta_id] = kandydaci[0]
+    # Korekta korekty nie składa się w łańcuch: korekta, którą ktoś koryguje, zostaje samodzielna.
+    grupy: dict[int, list[int]] = {}
+    for korekta_id, pierwotna_id in wskazania.items():
+        if pierwotna_id not in wskazania:
+            grupy.setdefault(pierwotna_id, []).append(korekta_id)
+    return grupy
+
+
 def _zakupy_prognozy(
     conn: sqlite3.Connection, na_dzien: date
 ) -> tuple[ZakupNieoplaccony, ...]:
     """Nieopłacone faktury zakupu: bez dopasowanej pozycji wyciągu i bez
-    Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak
-    raport rozrachunków czyta termin sprzedaży; bez terminu nie ma daty. Faktura wycofana
-    (art. 17) nie jest zobowiązaniem i nie wchodzi do prognozy."""
+    pominięcia. Faktura wycofana (art. 17) nie jest zobowiązaniem i nie wchodzi do prognozy. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak
+    raport rozrachunków czyta termin sprzedaży; bez terminu nie ma daty.
+    Korekta bez własnej płatności wchodzi w należność faktury, którą koryguje, tak jak w sprzedaży
+    (`bank.rozrachunki`): jedna pozycja z kwotą brutto obu dokumentów i terminem pierwotnej. Korekta zerująca
+    należność znika z prognozy; korekta większa od faktury zostaje osobno, jak nadpłata."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
-        SELECT id, numer_faktury, sprzedawca_nazwa, brutto, waluta
+        SELECT id, nr_ksef, numer_faktury, sprzedawca_nazwa, brutto, waluta
           FROM faktura_zakupu AS f
          WHERE f.anulowany_powod IS NULL
            AND NOT EXISTS (
@@ -821,10 +987,22 @@ def _zakupy_prognozy(
          ORDER BY f.data_wystawienia, f.id
         """
     ).fetchall()
+    brutto_po_id = {int(w["id"]): _dec(w["brutto"]) for w in wiersze}
+    wlaczone: dict[int, Decimal] = {}
+    pominiete: set[int] = set()
+    for pierwotna_id, korekty in _korekty_zakupu(conn, wiersze).items():
+        naleznosc = brutto_po_id[pierwotna_id] + sum((brutto_po_id[k] for k in korekty), Decimal("0"))
+        if naleznosc == 0:
+            pominiete.update({pierwotna_id, *korekty})
+        elif (naleznosc > 0) == (brutto_po_id[pierwotna_id] > 0):
+            wlaczone[pierwotna_id] = naleznosc
+            pominiete.update(korekty)
     wynik: list[ZakupNieoplaccony] = []
     for w in wiersze:
+        if int(w["id"]) in pominiete:
+            continue
         termin, powod = _termin_zakupu(conn, int(w["id"]))
-        brutto = _dec(w["brutto"])
+        brutto = wlaczone.get(int(w["id"]), brutto_po_id[int(w["id"])])
         wynik.append(
             ZakupNieoplaccony(
                 numer=str(w["numer_faktury"]),
@@ -880,6 +1058,35 @@ def _terminy_bez_kwoty(
     return tuple(wynik)
 
 
+def _platnik_ze_skladkami(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy płatnik ma kogo zgłosić w DRA za `okres`: ta sama reguła co w `uslugi.zus.dra_za_okres`."""
+    return place_kartoteka.czy_platnik_skladek(conn, okres)
+
+
+def _okresy_bez_listy_platnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: date
+) -> tuple[str, ...]:
+    """Miesiące w horyzoncie, za które płatnik ma kogo zgłosić w DRA, a nie ma zatwierdzonej listy płac z wypłatą.
+    Zaliczka PIT-4 i składki pracowników idą tylko z takiej listy (`uslugi.rozliczenie._zobowiazania_platnika`),
+    więc te miesiące nie są w sumach. Prognoza mówi o tym wprost, zamiast milczeć."""
+    zatwierdzone = {
+        lista.data_wyplaty.strftime("%Y-%m")
+        for lista in place_lista.lista_list(conn)
+        if lista.status == place_lista.STATUS_ZATWIERDZONA
+    }
+    return tuple(
+        okres
+        for okres in _okresy_do_prognozy(cfg, na_dzien)
+        if okres not in zatwierdzone and _platnik_ze_skladkami(conn, okres)
+    )
+
+
+def _najwczesniejsza_wplata_platnika(okres: str) -> date:
+    """Najwcześniejszy termin wpłaty z zobowiązań płatnika za `okres`: DRA płatna do 15. dnia następnego miesiąca."""
+    rok, mies = int(okres[:4]), int(okres[5:7])
+    return date(rok + 1, 1, 15) if mies == 12 else date(rok, mies + 1, 15)
+
+
 def _okno(
     etykieta: str,
     na_dzien: date,
@@ -889,6 +1096,7 @@ def _okno(
     naleznosci: tuple[NaleznoscPrognozy, ...],
     zakupy: tuple[ZakupNieoplaccony, ...],
     bez_kwoty: tuple[PozycjaBezKwoty, ...],
+    bez_listy: tuple[str, ...],
 ) -> OknoPrognozy:
     """Sumy jednego okna: wpływy z należności z kwotą i terminem w
     oknie, wydatki z wpłat (`pozostalo`, także szacunków i zaległości
@@ -959,6 +1167,12 @@ def _okno(
         f"(liczba okresów: {len(zaleglosci_skladek_lista)}) poza sumą: składka "
         "po terminie bez wpłaty w ewidencji; mogła być opłacona poza programem"
     )
+    bez_listy_okna = [o for o in bez_listy if _najwczesniejsza_wplata_platnika(o) <= do_dnia]
+    if bez_listy_okna:
+        uzupelnienia.append(
+            "zaliczka PIT-4 i składki pracowników w DRA nieujęte w sumach, brak zatwierdzonej listy płac "
+            "z wypłatą w miesiącu: " + ", ".join(bez_listy_okna)
+        )
     obce_nalezn = [n for n in naleznosci_okna if n.waluta != "PLN"]
     if obce_nalezn:
         uzupelnienia.append(
@@ -968,10 +1182,15 @@ def _okno(
         )
     bez_terminu = [z for z in zakupy if z.okno == "bez terminu"]
     if bez_terminu:
-        suma = sum((z.brutto for z in bez_terminu if z.waluta == "PLN"), Decimal("0"))
         uzupelnienia.append(
             f"faktury zakupu bez terminu w dokumencie ({len(bez_terminu)}, "
-            f"{formatuj_kwote(suma)} zł PLN) poza sumą"
+            f"{_kwoty_wg_walut((z.waluta, z.brutto) for z in bez_terminu)}) poza sumą"
+        )
+    bez_terminu_naleznosci = [n for n in naleznosci if n.okno == "bez terminu"]
+    if bez_terminu_naleznosci:
+        uzupelnienia.append(
+            f"należności bez terminu płatności ({len(bez_terminu_naleznosci)}, "
+            f"{_kwoty_wg_walut((n.waluta, n.brutto) for n in bez_terminu_naleznosci)}) poza sumą"
         )
     obce_zakupy = [z for z in zakupy if z.waluta != "PLN" and z.okno in zakupy_obce]
     if obce_zakupy:
@@ -1051,6 +1270,7 @@ def prognoza_gotowki(
 
     naleznosci = _naleznosci_prognozy(conn, na_dzien)
     zakupy = _zakupy_prognozy(conn, na_dzien)
+    bez_listy = _okresy_bez_listy_platnika(cfg, conn, na_dzien)
 
     okno_30 = _okno(
         "30 dni",
@@ -1061,6 +1281,7 @@ def prognoza_gotowki(
         naleznosci,
         zakupy,
         bez_kwoty,
+        bez_listy,
     )
     okno_90 = _okno(
         "90 dni",
@@ -1071,6 +1292,7 @@ def prognoza_gotowki(
         naleznosci,
         zakupy,
         bez_kwoty,
+        bez_listy,
     )
 
     uwagi: list[str] = [
