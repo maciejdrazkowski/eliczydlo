@@ -20712,7 +20712,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     bank_sub.add_parser(
         "bez-daty-zlecenia",
-        help="wypisz zapłaty za faktury zakupu bez daty zlecenia przelewu (datę ustawia `bank zlecenie`)",
+        help="wypisz zapłaty za faktury zakupu bez daty zlecenia przelewu, od której zależy ocena (datę ustawia `bank zlecenie`)",
     )
 
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
