@@ -323,6 +323,7 @@ def test_zaplata_sprzedazy_czyta_sume_w_tej_samej_transakcji_co_zapis(conn, cfg,
     # Sprzedaż 1230,00 zł brutto (netto 1000,00 + VAT 230,00) na metodzie kasowej, nabywca niezarejestrowany.
     # Suma zapłat ma być czytana w BEGIN IMMEDIATE razem z INSERT, tak jak przy zakupie (C226#6).
     faktura_id = _dodaj_fakture_sprzedazy(conn)
+    _ustaw_sume_sprzedazy(conn, faktura_id)
     rv.zasilanie_sprzedaz(conn, faktura_id)
     conn.execute(
         "UPDATE rejestr_vat_sprzedaz SET kasowa = 1, nabywca_czynny = 0 WHERE faktura_sprzedazy_id = ?",
@@ -344,9 +345,20 @@ def test_zaplata_sprzedazy_czyta_sume_w_tej_samej_transakcji_co_zapis(conn, cfg,
     assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata") == [(1,)]
 
 
+def _ustaw_sume_sprzedazy(conn, faktura_id: int) -> None:
+    """Helper `_dodaj_fakture_sprzedazy` z test_rejestr_vat_model zapisuje sumy nagłówka jako 0, a sprzedaż kasowa
+    liczy próg brutto i nadpłatę z nagłówka. Ustawiamy go jak pozycję: netto 1000,00, VAT 230,00, brutto 1230,00."""
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET netto = '1000.00', vat = '230.00', brutto = '1230.00' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+
+
 def _sprzedaz_kasowa(conn, numer: str = "FV/2026/1") -> int:
     """Sprzedaż 1230,00 zł brutto (netto 1000,00 + VAT 230,00) na metodzie kasowej, nabywca niezarejestrowany."""
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer=numer)
+    _ustaw_sume_sprzedazy(conn, faktura_id)
     rv.zasilanie_sprzedaz(conn, faktura_id)
     conn.execute(
         "UPDATE rejestr_vat_sprzedaz SET kasowa = 1, nabywca_czynny = 0 WHERE faktura_sprzedazy_id = ?",
