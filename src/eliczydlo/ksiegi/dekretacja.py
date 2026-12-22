@@ -88,7 +88,7 @@ Rola = Literal[
     "koszt",
     "vat_nalezny",
     "vat_naliczony",
-    # Podatek państwa konsumenta z procedury OSS albo IOSS (konto 225), nie polski VAT należny.
+    # Podatek państwa konsumenta z procedury OSS albo IOSS (konto 220), nie polski VAT należny.
     "vat_panstwa_konsumenta",
     "srodki_pieniezne",
     # `koszt` by tu nie wystarczył i to nie jest
@@ -155,7 +155,8 @@ class SchematDekretu:
 
 
 #: Konta wzięte wprost z `plan_kont_wzorcowy.csv` — 200 (odbiorcy), 210
-#: (dostawcy), 221 (VAT należny), 222 (VAT naliczony), 130 (rachunek
+#: (dostawcy), 220 (rozrachunki publicznoprawne: podatek państwa konsumenta),
+#: 221 (VAT należny), 222 (VAT naliczony), 130 (rachunek
 #: bieżący), 700 (przychody ze sprzedaży usług), 225 (rozrachunki z ZUS),
 #: 760 (pozostałe przychody operacyjne). Ich zmiana jest zmianą
 #: JEDNEJ litery w tym pliku i nie dotyka żadnej funkcji.
@@ -198,7 +199,7 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             WierszSchematu(rola="przychod", strona="Ma", zrodlo="netto", konto="700"),
             WierszSchematu(rola="vat_nalezny", strona="Ma", zrodlo="vat", konto="221"),
             # Zerowy wiersz wypada, więc zwykła faktura ma nadal trzy zapisy.
-            WierszSchematu(rola="vat_panstwa_konsumenta", strona="Ma", zrodlo="vat_panstwa", konto="225"),
+            WierszSchematu(rola="vat_panstwa_konsumenta", strona="Ma", zrodlo="vat_panstwa", konto="220"),
         ),
     ),
     "zakup_krajowy": SchematDekretu(
