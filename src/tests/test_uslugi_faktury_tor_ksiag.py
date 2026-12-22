@@ -76,6 +76,10 @@ def test_dokoncz_dekretacje_tworzy_dekret_nie_wpis_kpir(
     chodzi."""
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_sprzedazy(conn)
+    # Wystawienie zapisuje GTU i TP zawsze ('' i 0: nie dotyczy); helper ich nie zapisuje,
+    # a dokończenie bez nich odmawia (rejestr VAT nie przyjmie faktury bez oznaczeń).
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = '', tp = 0 WHERE id = ?", (faktura_id,))
+    conn.commit()
 
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0

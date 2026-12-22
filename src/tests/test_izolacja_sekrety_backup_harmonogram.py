@@ -46,7 +46,7 @@ from tests.conftest import oznacz_podmiot
 from tests.test_core_sekrety import _wygeneruj_p12
 
 NIP_A = "1122003017"
-NIP_B = "1132988884"
+NIP_B = "1132988888"
 _TERAZ = datetime(2026, 8, 29, 9, 0, tzinfo=UTC)
 
 _SZABLON_CONFIG = """

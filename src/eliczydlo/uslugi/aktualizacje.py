@@ -207,16 +207,21 @@ def sprawdz_i_odnotuj(
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
+    lokalna: str = __version__,
     client: httpx.Client | None = None,
 ) -> WynikSprawdzenia:
     """Sprawdzenie z wpisem w dzienniku — ta jedna funkcja służy konsoli,
     oknu i stronie (reguła 4).
 
+    `lokalna` to wersja, z którą porównuje się wydanie. Okno w trybie zdalnym
+    podaje własną wersję: zapytanie wykonuje serwer, a jego proces może mieć inny
+    numer, więc wersja procesu serwera nie mówi nic o programie na laptopie.
+
     Wpis powstaje ZAWSZE, także przy nieudanym zapytaniu: historia ma
     pokazywać, kiedy program naprawdę sprawdzał, a nie tylko wygodne
     przypadki — ta sama reguła co przy historii weryfikacji rachunku."""
     with operacja(conn, kontekst):
-        wynik = sprawdz_wersje(__version__, client=client)
+        wynik = sprawdz_wersje(lokalna, client=client)
         with transakcja(conn):
             dziennik.zapisz(
                 conn,
