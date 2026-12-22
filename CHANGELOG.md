@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Faktura zakupu w walucie zadekretowana ze strony albo z okna pokazuje kurs (tabelę i dzień kursu), tak jak CLI. Komunikat „Rejestr VAT NIE zasilony”, który nie może się pojawić, został usunięty.
 - Formularze z odmową serwera: komunikat odmowy znika, gdy kolejna próba się uda. Wcześniej został pod formularzem obok wyniku, np. po jednym nieudanym odpytaniu zadania w tle.
 - VAT i JPK: zakładki miesięcy na stronie po zapisie formularza (nadwyżka otwarcia, zamknięcie, zmiana związku zakupu) prowadzą na ekran, a nie na adres POST-a, który dał 405.
 - Sprawozdanie: stary albo ręcznie zmieniony numer okresu w adresie daje odmowę na stronie zamiast błędu 500.

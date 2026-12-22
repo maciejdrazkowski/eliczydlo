@@ -737,3 +737,32 @@ def test_reprezentacja_jest_widoczna_w_jdg(qtbot, watek_gotowy, pomost_zadan):
     qtbot.addWidget(ekran)
     assert not ekran._przycisk_reprezentacja.isHidden()
     assert not ekran._przycisk_cofnij_reprezentacje.isHidden()
+
+
+def test_okno_zadekretowania_w_walucie_pokazuje_kurs_i_zasilony_rejestr(monkeypatch):
+    """Okno po zadekretowaniu faktury w EUR pokazuje kurs z tabelą i dniem, jak CLI, oraz zasilony rejestr VAT.
+    Dawna gałąź „NIE zasilony” była martwa. Ręcznie: kurs 4,3100 z tabeli A z dnia 10.03.2026; dekret 41, rejestr 7."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi.ksiegi_dokumenty import KursDekretu
+
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.faktury_zakup.QMessageBox.information",
+        lambda _rodzic, _tytul, tresc: pokazane.append(tresc),
+    )
+    wynik = SimpleNamespace(
+        dekret_id=41,
+        rejestr_vat_id=7,
+        kurs=KursDekretu(
+            waluta="EUR", kurs=Decimal("4.3100"), tabela="051/A/NBP/2026", data_kursu=date(2026, 3, 10), zrodlo="nbp"
+        ),
+    )
+
+    EkranFakturyZakupu._pokaz_wynik_zadekretowania(None, wynik)
+
+    assert pokazane == [
+        "Zadekretowano: dekret 41.\n"
+        "Kurs EUR 4,3100 (tabela 051/A/NBP/2026, dzień kursu 2026-03-10, z NBP dla dnia operacji).\n"
+        "Zasilono rejestr VAT (zakup): id=7."
+    ]

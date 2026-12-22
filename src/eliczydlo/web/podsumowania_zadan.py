@@ -290,10 +290,16 @@ def _faktura_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
 
 def _faktura_zakup_zadekretuj(wynik: dict[str, Any]) -> list[str]:
     linie = [f"Zadekretowano: dekret {tekst(wynik.get('dekret_id'))}."]
-    if wynik.get("rejestr_vat_id") is not None:
-        linie.append(f"Zasilono rejestr VAT (zakup): id={tekst(wynik.get('rejestr_vat_id'))}.")
-    else:
-        linie.append("Rejestr VAT NIE zasilony — sprzedawca testowy (api-test.ksef.mf.gov.pl).")
+    kurs = wynik.get("kurs")
+    if kurs is not None:
+        # Ten sam zapis co CLI: waluta, kurs z przecinkiem, tabela, dzień kursu i skąd jest kurs.
+        zrodlo = "z faktury" if kurs.get("zrodlo") == "faktura" else "z NBP dla dnia operacji"
+        linie.append(
+            f"Kurs {tekst(kurs.get('waluta'))} {tekst(kurs.get('kurs')).replace('.', ',')} "
+            f"(tabela {tekst(kurs.get('tabela'))}, dzień kursu {tekst(kurs.get('data_kursu'))}, {zrodlo})."
+        )
+    # Dekretacja zakupu zawsze zasila rejestr VAT: odmowa sprzedawcy testowego wraca wcześniej, jako odmowa.
+    linie.append(f"Zasilono rejestr VAT (zakup): id={tekst(wynik.get('rejestr_vat_id'))}.")
     return linie
 
 
