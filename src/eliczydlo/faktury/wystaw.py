@@ -388,7 +388,9 @@ def sprawdz_przed_numerem(
         )
     stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
     if tryb != "offline":
-        _odmow_przy_ukladzie_plaskim_certyfikatu(cfg, srodowisko or cfg.ksef_srodowisko_domyslne)
+        srodowisko_wysylki = srodowisko or cfg.ksef_srodowisko_domyslne
+        _odmow_przy_ukladzie_plaskim_certyfikatu(cfg, srodowisko_wysylki)
+        ksef_auth.sprawdz_certyfikat(cfg, srodowisko_wysylki)
     _rachunek_wlasny_domyslny(conn)
     szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
     if szkic is not None:

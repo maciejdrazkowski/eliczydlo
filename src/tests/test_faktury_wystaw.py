@@ -934,3 +934,18 @@ def test_zwykla_faktura_nie_zastepuje_odrzuconej_korekty(conn, cfg, mock_ksef_cl
         )
     assert blad.value.kod == "faktury.zastepcza_innej_serii"
     assert "faktury koryguj" in str(blad.value)
+
+
+def test_brak_certyfikatu_odmawia_przed_numerem_i_bez_proby(conn, cfg, mock_ksef_client):
+    """Wysyłka na środowisko demo bez pliku ksef-demo.p12 ma dostać odmowę przed rezerwacją numeru (reguła twarda 8).
+    Przed poprawką numer był już zarezerwowany, a odmowa przychodziła dopiero z logowania, więc zostawał szkic.
+    Cała faktura ma zostać nietknięta: zero szkiców, zero faktur w bazie, zero prób wysyłki."""
+    with pytest.raises(KsefError) as blad:
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="online",
+            srodowisko="demo", http=mock_ksef_client,
+        )
+    assert blad.value.kod == "ksef.auth"
+    assert numeracja.niedokonczony_szkic(conn, rok=2026) is None
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
