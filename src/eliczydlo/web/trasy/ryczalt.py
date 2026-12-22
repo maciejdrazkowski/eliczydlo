@@ -533,7 +533,9 @@ def post_pit28_xml(
             )
             return {"tekst": uslugi_ryczalt.tekst_zeznania_pit28(zeznanie, miejsce=zeznanie.sciezka.name)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_pit28_xml", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "ryczalt_pit28_xml", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         return _strona(
             request,
             kon,
