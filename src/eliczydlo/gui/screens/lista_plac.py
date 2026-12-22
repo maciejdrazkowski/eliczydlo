@@ -87,6 +87,7 @@ _KOLUMNY_LIST = (
     "Księgowanie",
 )
 _KOLUMNY_POZYCJI = (
+    "Nr",
     "Osoba",
     "Rodzaj",
     "Kod tytułu",
@@ -539,8 +540,11 @@ class EkranListaPlac(QWidget):
         self._tabela_pozycji = QTableWidget(0, len(_KOLUMNY_POZYCJI))
         self._tabela_pozycji.setHorizontalHeaderLabels(_KOLUMNY_POZYCJI)
         zastosuj_wyglad_tabeli(self._tabela_pozycji)
+        # Jedna pozycja naraz: usunięcie bierze zaznaczony wiersz, a nie bieżący, który przy Ctrl+klik bywa inny.
+        self._tabela_pozycji.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_pozycji.selectionModel().selectionChanged.connect(self._odswiez_przyciski)
         self._tabela_pozycji.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.Stretch
+            1, QHeaderView.ResizeMode.Stretch
         )
 
         self._werdykt_list = QLabel()
@@ -666,10 +670,12 @@ class EkranListaPlac(QWidget):
 
     def _czytaj_wybrana(self) -> None:
         """Pozycje i wydruk wybranej listy. Bez wybranej listy tabele są puste."""
+        # Pozycje poprzedniej listy znikają od razu: zaznaczenie wskazuje wiersz w `_pozycje`, a odczyt nowej listy
+        # może jeszcze nie wrócić. Stara pozycja nie może wtedy trafić do usunięcia.
+        self._pozycje = ()
+        self._tabela_pozycji.setRowCount(0)
         lista = self._zaznaczona_lista()
         if lista is None:
-            self._pozycje = ()
-            self._tabela_pozycji.setRowCount(0)
             self._werdykt_pozycji.setText("")
             self._wydruk.setPlainText("")
             return
@@ -807,6 +813,10 @@ class EkranListaPlac(QWidget):
         )
         self._odswiez_przyciski()
 
+    def _osoba_pozycji(self, pozycja: PozycjaListy) -> str:
+        umowa = next((u for u in self._umowy if u.id == pozycja.umowa_id), None)
+        return f"{umowa.imie} {umowa.nazwisko}" if umowa is not None else f"umowa nr {pozycja.umowa_id}"
+
     def _pokaz_pozycje(self) -> None:
         """Tabela pozycji wybranej listy. Woła się po odczycie pozycji i po odczycie umów,
         bo nazwisko osoby bierze się z umów: kolejność wyników nie jest gwarantowana."""
@@ -816,7 +826,8 @@ class EkranListaPlac(QWidget):
         for i, p in enumerate(pozycje):
             umowa = umowy.get(p.umowa_id)
             kolumny = (
-                f"{umowa.imie} {umowa.nazwisko}" if umowa is not None else f"umowa nr {p.umowa_id}",
+                str(p.id),
+                self._osoba_pozycji(p),
                 _RODZAJE.get(umowa.rodzaj, "—") if umowa is not None else "—",
                 p.kod_tytulu or "—",
                 formatuj_kwote(p.brutto),
@@ -852,6 +863,19 @@ class EkranListaPlac(QWidget):
         wiersz = indeksy[0].row()
         return self._listy[wiersz] if wiersz < len(self._listy) else None
 
+    def _zaznaczona_pozycja(self) -> PozycjaListy | None:
+        """Pozycja zaznaczona w tabeli. Liczy się tylko wtedy, gdy należy do zaznaczonej listy: pozycje poprzedniej
+        listy mogą wisieć w `_pozycje`, dopóki odczyt nowej nie wróci."""
+        lista = self._zaznaczona_lista()
+        indeksy = self._tabela_pozycji.selectionModel().selectedRows()
+        if lista is None or not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        if wiersz >= len(self._pozycje):
+            return None
+        pozycja = self._pozycje[wiersz]
+        return pozycja if pozycja.lista_plac_id == lista.id else None
+
     def _selekcja_zmieniona(self) -> None:
         self._odswiez_przyciski()
         self._czytaj_wybrana()
@@ -868,7 +892,7 @@ class EkranListaPlac(QWidget):
         self._przycisk_ekwiwalent.setEnabled(wolne and robocza)
         self._przycisk_zatwierdz.setEnabled(wolne and robocza)
         self._przycisk_usun_liste.setEnabled(wolne and robocza)
-        self._przycisk_usun_pozycje.setEnabled(wolne and robocza)
+        self._przycisk_usun_pozycje.setEnabled(wolne and robocza and self._zaznaczona_pozycja() is not None)
         self._przycisk_przekazanie_ppk.setEnabled(wolne and zatwierdzona and lista is not None)
         # „Zaksięguj” tylko dla zatwierdzonej listy bez wpisu: drugie księgowanie jest odmową.
         self._przycisk_zaksieguj.setEnabled(
@@ -1013,15 +1037,16 @@ class EkranListaPlac(QWidget):
 
     def _usun_pozycje(self) -> None:
         lista = self._zaznaczona_lista()
-        wiersz = self._tabela_pozycji.currentRow()
-        if lista is None or lista.status != STATUS_ROBOCZY or not 0 <= wiersz < len(self._pozycje):
+        pozycja = self._zaznaczona_pozycja()
+        if lista is None or lista.status != STATUS_ROBOCZY or pozycja is None:
             return
-        pozycja = self._pozycje[wiersz]
         odpowiedz = QMessageBox.question(
             self,
             "Usunięcie pozycji",
-            f"Usunąć pozycję nr {pozycja.id} z listy nr {lista.numer or lista.id}? Późniejsza pozycja tej osoby "
-            "na tej liście musi zniknąć pierwsza, bo jej KUP i pomniejszenie liczono z tej pozycji.",
+            f"Usunąć pozycję nr {pozycja.id} ({self._osoba_pozycji(pozycja)}, "
+            f"brutto {formatuj_kwote(pozycja.brutto)} zł) z listy nr {lista.numer or lista.id}? "
+            "Późniejsza pozycja tej osoby na tej liście musi zniknąć pierwsza, bo jej KUP i pomniejszenie "
+            "liczono z tej pozycji.",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return
