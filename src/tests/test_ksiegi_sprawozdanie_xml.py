@@ -62,13 +62,14 @@ def _zaloz(
     aktywa: Decimal = Decimal("5000.00"),
     zatrudnienie: Decimal = Decimal("3"),
     siedziba: bool = True,
+    data_rozpoczecia: date = _START_2026,
 ):
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie spółki"),
         nip=NIP_TESTOWY,
         nazwa="Testowa sp. z o.o.",
-        data_rozpoczecia=_START_2026,
+        data_rozpoczecia=data_rozpoczecia,
         forma_prawna="sp_zoo",
     )
     conn = db.polacz(wynik.sciezka_bazy)
@@ -252,13 +253,15 @@ def _wstrzyknij_rozmiary(monkeypatch: pytest.MonkeyPatch, dane_biezacy: DaneProg
 
 #: Rozmiary z uwagi E089 (sumy 1,5 i 2,5 mln zł, przychody 3 i 5 mln zł, 8 etatów). Ręcznie względem
 #: progów mikro 2 mln / 4 mln / 10 i małej 33 mln / 66 mln / 50: rok 2027 przekracza dwa progi mikro (aktywa,
-#: przychody), a rok 2026 żadnego, więc mikro jest niepewne; mała nie przekracza żadnego progu w żadnym roku.
+#: przychody), a rok 2026 żadnego, więc o mikro decyduje status z 2026 r.; mała nie przekracza żadnego progu
+#: w żadnym roku. Testy niepewnego statusu zakładają spółkę z 2025 r. bez ksiąg za 2025: wtedy status roku 2026
+#: jest nieznany (art. 3 ust. 1 pkt 1a i 1b ustawy o rachunkowości), a program go nie zgaduje.
 _E089_BIEZACY = DaneProgow(Decimal("2500000"), Decimal("5000000"), Decimal("8"))
 _E089_POPRZEDNI = DaneProgow(Decimal("1500000"), Decimal("3000000"), Decimal("8"))
 
 
 def test_e089_mikro_niepewne_mala_pewna_zal5_daje_xml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5", data_rozpoczecia=date(2025, 1, 1))
     _rok_2027(conn, kontekst, okres_2026, okres_2027)
     _teksty(conn, kontekst)
     _podpis(conn, kontekst, okres_2027)
@@ -273,7 +276,7 @@ def test_e089_mikro_niepewne_mala_pewna_zal5_daje_xml(tmp_path: Path, monkeypatc
 
 
 def test_e089_mikro_niepewne_mala_pewna_zal4_odmawia_bez_pliku(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "4")
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "4", data_rozpoczecia=date(2025, 1, 1))
     _rok_2027(conn, kontekst, okres_2026, okres_2027)
     _teksty(conn, kontekst)
     _podpis(conn, kontekst, okres_2027)
@@ -291,7 +294,7 @@ def test_e089_mikro_niepewne_mala_pewna_zal4_odmawia_bez_pliku(tmp_path: Path, m
 def test_mala_niepewna_zal5_nadal_odmawia_bez_pliku(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Rok 2027: aktywa 40 mln zł (ponad 33 mln) i przychody 70 mln zł (ponad 66 mln), czyli dwa progi małej.
     Rok 2026: 1 mln, 1 mln, 8 etatów, bez przekroczeń. Status małej jest niepewny, więc zał. 5 odmawia."""
-    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5", data_rozpoczecia=date(2025, 1, 1))
     _rok_2027(conn, kontekst, okres_2026, okres_2027)
     _teksty(conn, kontekst)
     _podpis(conn, kontekst, okres_2027)
