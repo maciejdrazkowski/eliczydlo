@@ -225,3 +225,15 @@ def test_zaliczka_sprzed_zakonczenia_zostaje_gdy_miesiac_po_koncu_jest_w_termina
     assert [(p.okres, p.termin, p.brakuje, p.dni_po_terminie) for p in _zaliczki(wynik)] == [
         ("2027-01", date(2027, 2, 22), Decimal("1520"), 77)
     ]
+
+
+def test_zdanie_zaliczki_pit_pisze_minal_poprawnie(tmp_path, conn):
+    # Ręcznie: termin styczniowej zaliczki 22.02.2027 (sobota 20.02 przesunięta), dzisiaj 23.03.2027, czyli 29 dni po terminie.
+    # Zdanie dla użytkownika w Skrzynce, Pulpicie i CLI musi mieć słowo „minął”, nie „minał”.
+    _przygotuj_rok(conn, koszt_lutego=2000)
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 3, 23))
+
+    zdanie = _zaliczki(wynik)[0].zdanie
+    assert "termin minął 29 dni temu" in zdanie
+    assert "minał" not in zdanie

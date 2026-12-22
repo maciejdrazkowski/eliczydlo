@@ -1003,7 +1003,7 @@ def zaleglosci(
                         "początku roku przewyższył wpłacone zaliczki o więcej niż "
                         "1 000 zł, więc wpłacie podlegała cała różnica (art. 44 ust. "
                         f"15 ustawy o PIT); do dziś brakuje {formatuj_kwote(principal)} "
-                        f"zł, termin minał {pozycja.dni_po_terminie} dni temu.{dopisek_doplaty}"
+                        f"zł, termin minął {pozycja.dni_po_terminie} dni temu.{dopisek_doplaty}"
                     ),
                 )
             )
