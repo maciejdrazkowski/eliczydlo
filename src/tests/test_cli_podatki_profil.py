@@ -171,12 +171,13 @@ def test_zapisz_drugi_raz_bez_zaplanuj_zmiane_odmawia(repo, capsys):
 def test_zaplanuj_zmiane_domyka_poprzedni_profil_bez_wplywu_na_przeszlosc(repo):
     """Sedno, nie dodatek: zmiana formy opodatkowania od nowej daty
     nie ma nadpisywać stanu bieżącego ani cofać się do zamkniętych
-    miesięcy."""
+    miesięcy. Zmiana liniowy→skala wchodzi od 1 stycznia (art. 9a PIT),
+    więc test używa 2027-01-01; wcześniejszą datę odmawia test niżej."""
     assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
     kod = _uruchom(
         repo,
         "podatki", "profil", "zaplanuj-zmiane",
-        "--od", "2026-07-01",
+        "--od", "2027-01-01",
         "--forma-opodatkowania", "skala",
         "--status-vat", "czynny",
         "--czestotliwosc-jpk", "miesieczna",
@@ -191,9 +192,40 @@ def test_zaplanuj_zmiane_domyka_poprzedni_profil_bez_wplywu_na_przeszlosc(repo):
         # Marzec należy jeszcze do profilu liniowego sprzed zmiany.
         profil_marzec = podatki_profil.obowiazujacy(conn, date(2026, 3, 1))
         assert profil_marzec.forma_opodatkowania == "liniowy"
-        # Sierpień już do nowego, zaplanowanego profilu.
-        profil_sierpien = podatki_profil.obowiazujacy(conn, date(2026, 8, 1))
-        assert profil_sierpien.forma_opodatkowania == "skala"
+        # Grudzień 2026 nadal liniowy, bo nowy profil zaczyna się 1 stycznia 2027.
+        profil_grudzien = podatki_profil.obowiazujacy(conn, date(2026, 12, 31))
+        assert profil_grudzien.forma_opodatkowania == "liniowy"
+        profil_styczen = podatki_profil.obowiazujacy(conn, date(2027, 1, 1))
+        assert profil_styczen.forma_opodatkowania == "skala"
+    finally:
+        conn.close()
+
+
+def test_zaplanuj_zmiane_liniowy_na_skale_w_srodku_roku_odmawia(repo, capsys):
+    """Zmiana liniowy→skala od 1 lipca 2026 jest odmawiana (art. 9a PIT): rok miałby dwie formy,
+    a program nie ma usunięcia ani poprawy formy w istniejącym profilu. Profil zostaje bez zmian."""
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "zaplanuj-zmiane",
+        "--od", "2026-07-01",
+        "--forma-opodatkowania", "skala",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    assert kod == 1
+    blad = capsys.readouterr().out
+    assert "BŁĄD" in blad
+    assert "tylko od 1 stycznia" in blad
+    cfg, conn = _polacz(repo)
+    try:
+        assert [p.forma_opodatkowania for p in podatki_profil.lista(conn)] == ["liniowy"]
     finally:
         conn.close()
 
