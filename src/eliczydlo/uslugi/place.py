@@ -5771,7 +5771,31 @@ def _zaplac_skladki_jdg(
             "w tym miesiącu: nie ma składek płatnika do ujęcia w KPiR.",
         )
 
-    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, okres, data)
+    wynik = _zaplac_skladki_jdg_z_listami(
+        cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota, uwagi=uwagi, plik=plik,
+        listy=listy, nalezne=naleznosc.kwota,
+    )
+    # Dopłata roczna (ryczałt bez rocznego rozliczenia) nie wchodzi do należności: komunikat wpisuje to jawnie.
+    if not naleznosc.uwaga:
+        return wynik
+    return dataclasses.replace(wynik, komunikat=f"{wynik.komunikat} {naleznosc.uwaga}")
+
+
+def _zaplac_skladki_jdg_z_listami(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    data: date,
+    kwota: Decimal,
+    uwagi: str | None,
+    plik: Path | None,
+    listy: list[ListaPlac],
+    nalezne: Decimal,
+) -> WynikWplatyPlatnika:
+    """Zapis wpłaty płatnika-JDG przy zatwierdzonych listach. `nalezne` to należność miesięczna z `naleznosc_dra`."""
     termin = uslugi_zus.termin_dra(cfg, okres)
     wplaty = _wplaty_skladek(conn, okres)
     if any(kpir is not None for _, _, kpir in wplaty):

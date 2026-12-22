@@ -3597,11 +3597,12 @@ def _zobowiazanie_dra(
         conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, rok=int(okres[:4])
     ).get(okres, Decimal("0"))
     try:
-        nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzien)
+        naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, okres, dzien)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, "Składki ZUS płatnika (DRA)", str(blad), zaplacono
         )
+    nalezne = naleznosc.kwota
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
         nazwa="Składki ZUS płatnika (DRA)",
@@ -3614,6 +3615,7 @@ def _zobowiazanie_dra(
         status=_status_zobowiazania(nalezne, zaplacono),
         kwota=nalezne,
         zaplacono=zaplacono,
+        uwaga=naleznosc.uwaga,
     )
 
 
@@ -3641,11 +3643,12 @@ def _zobowiazanie_skladek_wspolnika(
         conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, rok=int(okres[:4])
     ).get(okres, Decimal("0"))
     try:
-        nalezne = uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, okres, dzien)
+        naleznosc = uslugi_zus.naleznosc_skladek_wlasciciela(cfg, conn, okres, dzien)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, "Składki ZUS właściciela (DRA)", str(blad), zaplacono
         )
+    nalezne = naleznosc.kwota
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
         nazwa="Składki ZUS właściciela (DRA)",
@@ -3658,6 +3661,7 @@ def _zobowiazanie_skladek_wspolnika(
         status=_status_zobowiazania(nalezne, zaplacono),
         kwota=nalezne,
         zaplacono=zaplacono,
+        uwaga=naleznosc.uwaga,
     )
 
 
@@ -4192,7 +4196,12 @@ def _platnosci_miesiaca_jdg(
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,
-        informacje=_informacja_vat(conn, cfg, okres) + _informacja_ryczaltu_kwartalnej(cfg, conn, okres),
+        informacje=(
+            _informacja_vat(conn, cfg, okres)
+            + _informacja_ryczaltu_kwartalnej(cfg, conn, okres)
+            # Dopłata roczna, której nie ma w kwocie składek właściciela (ryczałt bez rocznego rozliczenia).
+            + ((zus.uwaga,) if zus is not None and zus.uwaga else ())
+        ),
     )
 
 

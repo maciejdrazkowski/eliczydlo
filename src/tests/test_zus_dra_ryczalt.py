@@ -225,6 +225,36 @@ def test_ryczalt_od_polowy_stycznia_nie_ma_rocznego(tmp_path):
         conn.close()
 
 
+def test_roczna_na_ryczalcie_zatrzymuje_plik_a_kwota_zostaje_miesieczna(tmp_path):
+    # Ryczałt od 14.07.2026: rok kalendarzowy 2026 był na ryczałcie, więc DRA za kwiecień 2027 nie powstaje (odmowa pliku).
+    # Kwota złożenia zostaje miesięczna i niesie zdanie, że dopłaty rocznej w niej nie ma, z tą samą drogą co odmowa.
+    _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None)
+    try:
+        _profil(conn, "ryczalt", od=date(2026, 7, 14))
+        assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {
+            "2026-07": "ryczalt",
+            "2026-08": "ryczalt",
+            "2026-09": "ryczalt",
+            "2026-10": "ryczalt",
+            "2026-11": "ryczalt",
+            "2026-12": "ryczalt",
+            "2027-01": "ryczalt",
+        }
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_zus.dra_kedu(cfg, conn, "2027-04", dzis=date(2027, 5, 10))
+        assert blad.value.kod == "zus.dra_roczne_ryczalt"
+        assert "ryczalt zdrowotna-roczna --rok 2026 --miesiace N" in str(blad.value)
+        naleznosc = uslugi_zus.naleznosc_skladek_wlasciciela(cfg, conn, "2027-04", date(2027, 5, 10))
+    finally:
+        conn.close()
+    assert naleznosc.kwota > Decimal("0")
+    assert naleznosc.uwaga.startswith(
+        "Dopłata roczna za rok składkowy 2026/2027 nie jest ujęta w tej kwocie: rok kalendarzowy 2026 był na ryczałcie"
+    )
+    assert "ryczalt zdrowotna-roczna --rok 2026 --miesiace N" in naleznosc.uwaga
+    assert "w ePłatniku albo PUE ZUS" in naleznosc.uwaga
+
+
 def test_dra_kedu_wlasciciela_na_ryczalcie_powyzej_60_tys_niesie_plik_z_kwotami(tmp_path):
     # Przez publiczną ścieżkę `dra_kedu` (JDG bez płatnika, bez osób), nie przez prywatne funkcje.
     # Ręcznie (art. 81 ust. 2f ustawy o świadczeniach): przychód narastająco 65 000 zł jest powyżej progu
