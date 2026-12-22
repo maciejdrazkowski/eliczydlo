@@ -143,6 +143,55 @@ def _wpis_jpk(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[
     ]
 
 
+#: Ewidencja VAT, której plik rejestru z `rejestr_vat.eksport` nie zawiera, albo którą JPK zbiera
+#: inaczej niż CSV. Czyta je ten sam warunek co `jpk.dane.zbierz`. Każdy rodzaj z wierszami w okresie
+#: idzie na listę braków z liczbą, żeby księgowa nie wzięła tekę za pełny rejestr.
+_RODZAJE_POZA_REJESTREM: tuple[tuple[str, str], ...] = (
+    (
+        "import usług: w CSV rejestru ich nie ma, JPK zbiera je osobno",
+        "SELECT COUNT(*) FROM rejestr_vat_import_uslug WHERE okres = ?",
+    ),
+    (
+        "dostawy z art. 17 ust. 1 pkt 5 ustawy o VAT: w CSV rejestru ich nie ma, JPK zbiera je osobno",
+        "SELECT COUNT(*) FROM rejestr_vat_dostawa_art17 WHERE okres = ?",
+    ),
+    (
+        "dokumenty wewnętrzne: w CSV rejestru ich nie ma, JPK zbiera je osobno",
+        "SELECT COUNT(*) FROM rejestr_vat_wewnetrzny WHERE okres = ? "
+        "AND powod_braku_vat IS NULL AND anulowany_powod IS NULL",
+    ),
+    (
+        "WDT i WNT z przemieszczeń: w CSV rejestru ich nie ma, JPK zbiera je osobno",
+        "SELECT COUNT(*) FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt')",
+    ),
+    (
+        "raporty kasowe: w CSV rejestru ich nie ma, JPK zbiera je osobno",
+        "SELECT COUNT(*) FROM rejestr_vat_raport_kasy WHERE okres = ?",
+    ),
+    (
+        "zakupy na metodzie kasowej: CSV ma je całą kwotą w miesiącu wpływu, JPK bierze części z zapłat",
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE okres = ? AND kasowa = 1",
+    ),
+    (
+        "sprzedaż na metodzie kasowej albo z K_21/K_22 bez korekty: CSV ma je, JPK nie zbiera ich w ewidencji sprzedaży",
+        "SELECT COUNT(*) FROM rejestr_vat_sprzedaz w "
+        "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
+        "WHERE w.okres = ? AND (w.kasowa = 1 OR ((w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL) "
+        "AND f.koryguje_fakture_id IS NULL))",
+    ),
+)
+
+
+def _braki_rejestru(conn: sqlite3.Connection, okres: str) -> list[str]:
+    """Braki teki wynikające z ewidencji VAT, której pliki rejestru nie pokazują tak jak JPK."""
+    braki: list[str] = []
+    for opis, zapytanie in _RODZAJE_POZA_REJESTREM:
+        liczba = int(conn.execute(zapytanie, (okres,)).fetchone()[0])
+        if liczba:
+            braki.append(f"rejestr VAT za {okres}, {opis} (wierszy: {liczba}).")
+    return braki
+
+
 def _spis(wpisy: list[_Wpis]) -> str:
     bufor = io.StringIO()
     writer = pisarz_csv(bufor, lineterminator="\n")
@@ -183,7 +232,7 @@ def zbuduj_teke_ksiegowa(
             *wpisy_rejestrow,
             *( [wpis_jpk] if wpis_jpk is not None else [] ),
         ]
-        braki = (*braki_faktur, *braki_jpk)
+        braki = (*braki_faktur, *_braki_rejestru(conn, okres), *braki_jpk)
 
         sciezka_zip = cfg.sciezka("eksport") / f"teka-ksiegowa-{okres}.zip"
         bufor = io.BytesIO()
