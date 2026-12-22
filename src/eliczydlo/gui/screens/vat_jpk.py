@@ -767,6 +767,7 @@ class EkranVatJpk(QWidget):
                 _POL_GENERUJ_V7M,
                 polecenia.generuj_jpk_v7k,
                 okres,
+                zwrot_termin=self._wybor_zwrotu.currentData(),
                 opis=f"Wygenerowanie JPK_V7K za okres {okres}",
                 uzasadnienie=self._pole_uzasadnienia.text().strip() or None,
             )

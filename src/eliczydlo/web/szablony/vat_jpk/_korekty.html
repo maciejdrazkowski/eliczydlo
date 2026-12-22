@@ -13,6 +13,15 @@
     <button type="submit">Wygeneruj JPK_V7M z wyborem zwrotu i pobierz</button>
   </form>
   {% endif %}
+  {% if okres and kwartalna and ostatni_miesiac_kwartalu %}
+  <form method="post" action="/vat-jpk/generuj-v7k" class="korekty-zwrot">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_v7k }}">
+    <input type="hidden" name="okres" value="{{ okres }}">
+    {{ wybor("zwrot_termin", "Nadwyżka z P_53 (deklaracja kwartalna za " ~ okres ~ ")", zwroty, wymagane=False, prefiks="v7k-zwrot-") }}
+    <button type="submit">Wygeneruj JPK_V7K z wyborem zwrotu i pobierz</button>
+  </form>
+  {% endif %}
   <details class="sekcja" id="korekty-odczyt">
     <summary>Proporcja art. 90, harmonogram K_44 i terminy VAT-26 (odczyt)</summary>
     <form method="get" action="/vat-jpk/korekty/proporcja" hx-get="/vat-jpk/korekty/proporcja" hx-target="#wynik-korekty-proporcja">

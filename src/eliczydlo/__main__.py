@@ -4488,6 +4488,7 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
             conn,
             args.okres,
             kontekst=_kontekst(cfg, "jpk v7k generuj"),
+            zwrot_termin=args.zwrot,
             uzasadnienie=args.uzasadnienie,
         )
     except KonfiguracjaError as e:
@@ -4518,6 +4519,8 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         print(f"  P_48 (podatek naliczony za kwartał): {kwoty.p_48_podatek_naliczony}")
         print(f"  P_51 (do zapłaty): {kwoty.p_51_do_zaplaty}")
         print(f"  P_53 (nadwyżka naliczonego): {kwoty.p_53_nadwyzka_naliczonego}")
+        if kwoty.zwrot_termin is not None:
+            print(f"  P_54 (zwrot na rachunek): {kwoty.p_54_zwrot}")
         print(f"  P_62 (do przeniesienia): {kwoty.p_62_do_przeniesienia}")
     for odmowa in wynik.dane.kwartal_dane.odmowy_pozycji:
         print(f"OSTRZEŻENIE: pozycja nie weszła do JPK: {odmowa}")
@@ -13975,7 +13978,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "remanent", help="zapisz remanent początkowy jako pozycję 1 księgi"
     )
     remanent_parser.add_argument("--rok", type=int, required=True)
-    remanent_parser.add_argument("--data", required=True, metavar="YYYY-MM-DD")
+    remanent_parser.add_argument(
+        "--data",
+        required=True,
+        metavar="YYYY-MM-DD",
+        help="data spisu: w roku remanentu albo 31.12 roku poprzedniego (spis na koniec roku poprzedniego)",
+    )
     remanent_parser.add_argument(
         "--wartosc",
         required=True,
@@ -17115,6 +17123,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     jpk_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_v7k_parser.add_argument(
+        "--zwrot",
+        choices=["rozliczeniowy-25", "vat-25", "rozliczeniowy-180"],
+        default=None,
+        help=(
+            "zwrot nadwyżki z P_53 zamiast przeniesienia (P_62), tylko dla miesiąca będącego ostatnim "
+            "miesiącem kwartału: rozliczeniowy-25 (P_56), vat-25 (P_55), rozliczeniowy-180 (P_58)"
+        ),
+    )
     jpk_v7k_parser.add_argument(
         "--uzasadnienie",
         default=None,

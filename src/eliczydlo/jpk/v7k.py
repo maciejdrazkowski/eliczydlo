@@ -36,7 +36,7 @@ from pathlib import Path
 
 from lxml import etree
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import PodatkiError, VatJpkError
 from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
@@ -309,6 +309,15 @@ def generuj(
     podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]))
     with transakcja(conn):
         dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
+        # Zwrot nadwyżki idzie z deklaracji kwartalnej, a ta jest tylko w pliku za ostatni miesiąc kwartału.
+        # Wybrany zwrot za inny miesiąc zostałby po cichu w P_62, więc odmowa przed zapisem.
+        if zwrot_termin is not None and not dane.z_deklaracja:
+            raise VatJpkError(
+                f"Zwrot nadwyżki dotyczy deklaracji kwartalnej, a ta jest tylko w pliku za ostatni "
+                f"miesiąc kwartału. Wybierz zwrot dla okresu {okres}, który jest ostatnim miesiącem kwartału, "
+                "albo zostaw bez zwrotu.",
+                kod="jpk.zwrot_bez_deklaracji",
+            )
         wytworzenie = data_wytworzenia or zegar.teraz()
         # Nadpłatę niesie deklaracja kwartalna. Plik za miesiąc 1 lub 2 kwartału jej
         # nie zawiera, więc nie ma z czego liczyć progu.

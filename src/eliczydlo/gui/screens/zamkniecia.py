@@ -396,6 +396,8 @@ class _PotwierdzRemanentDialog(QDialog):
         pozycje: list[PozycjaRemanentu],
         wartosc,
         parent: QWidget | None = None,
+        *,
+        data_spisu: date | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
@@ -408,6 +410,9 @@ class _PotwierdzRemanentDialog(QDialog):
                 "<b>SPIS WYKONANY, NIC NIE BYŁO DO WYMIENIENIA</b> "
                 f"(wartość {formatuj_kwote(wartosc)} zł)."
             )
+        if data_spisu is not None:
+            # Data spisu wchodzi do KPiR jako miesiąc pozycji nr 1, więc użytkownik ma ją zobaczyć przed zapisem.
+            tresc += f"<br>Data spisu: {data_spisu.strftime('%d.%m.%Y')}."
 
         ostrzezenie = QLabel(
             f"{tresc}<br>Zapis jest NIEODWRACALNY — program nie ma funkcji "
@@ -456,6 +461,10 @@ class _RemanentPoczatkowyDialog(QDialog):
 
         self._data_spisu = QDateEdit(QDate(rok, 1, 1))
         self._data_spisu.setCalendarPopup(True)
+        # Domena przyjmuje datę w roku remanentu albo 31.12 roku poprzedniego (spis na koniec roku
+        # poprzedniego, § 20 ust. 2 rozporządzenia o KPiR). Inna data zostałaby odrzucona przez domenę,
+        # więc pole jej nie przyjmuje (zakres dat, a nie komunikat po kliknięciu).
+        self._data_spisu.setDateRange(QDate(rok - 1, 12, 31), QDate(rok, 12, 31))
 
         formularz = QFormLayout()
         formularz.addRow("Data spisu:", self._data_spisu)
@@ -1423,7 +1432,11 @@ class EkranZamkniecia(QWidget):
         pozycje = dialog.pozycje()
         wartosc = dialog.wartosc()
         potwierdzenie = _PotwierdzRemanentDialog(
-            f"Zapisz remanent początkowy {gotowosc.rok}", pozycje, wartosc, parent=self
+            f"Zapisz remanent początkowy {gotowosc.rok}",
+            pozycje,
+            wartosc,
+            parent=self,
+            data_spisu=dialog.data_spisu(),
         )
         if potwierdzenie.exec() != QDialog.DialogCode.Accepted:
             return

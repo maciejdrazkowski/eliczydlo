@@ -417,6 +417,15 @@ def zapisz_remanent_poczatkowy(
             raise ValueError(f"Remanent początkowy dla roku {rok} już istnieje.")
         if wartosc < 0:
             raise ValueError("Wartość remanentu nie może być ujemna.")
+        # Spis z natury na 31.12 roku poprzedniego jest spisem początkowym roku (§ 20 ust. 2
+        # rozporządzenia o KPiR, Dz.U. 2025 poz. 1299). Poza tą datą spis spoza roku wpadłby
+        # do cudzego roku KPiR, więc takie daty są odmawiane.
+        if data_spisu.year != rok and data_spisu != date(rok - 1, 12, 31):
+            raise ValueError(
+                f"Spis początkowy datowany {data_spisu.isoformat()} nie leży w roku {rok}, "
+                f"za który jest zapisywany. Podaj datę w roku {rok} albo 31.12.{rok - 1}, "
+                "czyli spis na koniec roku poprzedniego."
+            )
 
         lp = _nastepny_lp(conn, rok)
         if lp != 1:
@@ -427,7 +436,10 @@ def zapisz_remanent_poczatkowy(
                 "wejściowe."
             )
 
-        miesiac = data_spisu.strftime("%Y-%m")
+        # Wpis idzie do miesiąca 1 roku, bo tam jest pozycja nr 1 księgi. Spis z 31.12 roku
+        # poprzedniego zachowuje prawdziwą datę (remanent.data, data_zdarzenia).
+        miesiac = f"{rok:04d}-01" if data_spisu.year != rok else data_spisu.strftime("%Y-%m")
+        wymagaj_miesiac_otwarty(conn, miesiac)
         zero = _fmt(Decimal("0"))
         cur = conn.execute(
             """

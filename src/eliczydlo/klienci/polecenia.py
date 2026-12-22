@@ -1221,6 +1221,15 @@ def koryguj_fakture_z_formularza(
     )
 
 
+def kody_gtu_z_formularza(tekst: str) -> frozenset[str]:
+    """Kody GTU z pola okna (`"12"`, `"01,12"`, puste to brak oznaczeń). Odmowa przed rezerwacją
+    numeru i wysyłką, ten sam zapis co `--gtu` w CLI."""
+    try:
+        return rv_model.kody_gtu(tekst or "")
+    except ValueError as blad:
+        raise BladFormularzaFakturyError("GTU", str(blad)) from blad
+
+
 def wystaw_fakture_z_formularza(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3818,6 +3827,7 @@ def pobierz_dane_kwartalu_v7k(
     w deklaracji kwartalnej (miesięczne P_51 z `pobierz_dane_okresu_jpk`
     kłamałyby o treści pliku za miesiąc 3 kwartału). Odczyt, niczego nie
     zapisuje."""
+    # Zwrot z zapisanej deklaracji, nie z ekranu: potwierdzenie pokazuje to, co poszło do pliku.
     return jpk_zbierz_kwartal(
         conn,
         okres,
@@ -4054,9 +4064,14 @@ def generuj_jpk_v7k(
     okres: str,
     *,
     kontekst: Kontekst,
+    zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
 ) -> WynikGeneracjiV7K:
-    return uslugi_jpk.generuj_v7k(cfg, conn, okres, kontekst=kontekst, uzasadnienie=uzasadnienie)
+    """JPK_V7K za `okres`. `zwrot_termin` jak przy JPK_V7M, ale dotyczy deklaracji kwartalnej,
+    więc działa tylko dla miesiąca będącego ostatnim miesiącem kwartału (inaczej odmowa)."""
+    return uslugi_jpk.generuj_v7k(
+        cfg, conn, okres, kontekst=kontekst, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+    )
 
 
 def generuj_jpk_pkpir(
