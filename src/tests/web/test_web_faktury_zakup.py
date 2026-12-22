@@ -2000,3 +2000,90 @@ def test_kazdy_cel_wyniku_na_ekranach_zakupu_ma_aria_live():
         assert cele, nazwa
         for cel in sorted(cele):
             assert re.search(rf'<[^>]*\bid="{cel}"[^>]*aria-live="polite"', szablon), (nazwa, cel)
+
+
+# --- wyłączenie z art. 13 ust. 4: powrót i ustanie (ta sama droga co okno i CLI) ----------------
+
+
+def _wylaczenie_w_2027(klient, csrf: str, baza, ustawienia) -> None:
+    """Wyłączenie wyjazdu 10.02.2027 bez daty powrotu; numer WEW/2027/0001."""
+    oznacz_profil_vat(baza)
+    odp = klient.post(
+        "/faktury-zakup/przemieszczenie",
+        data=_dane_przemieszczenia(
+            csrf,
+            rodzaj="wylaczenie",
+            kraj="DE",
+            nr_vat_ue="",
+            wartosc="5000,00",
+            punkt="6",
+            data="2027-02-10",
+            opis="Pompa hydrauliczna",
+            ilosc="1 szt.",
+        ),
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT rodzaj, data_powrotu FROM rejestr_vat_przemieszczenie") == ("wylaczenie", None)
+
+
+@pokrywa_mutacje("zamknij_wylaczenie")
+@JDG
+def test_powrot_wylaczenia_zapisuje_date_powrotu_i_drugi_powrot_odmawia(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    """Skutek w bazie: wiersz wyłączenia dostaje `data_powrotu` z formularza. Drugi powrót tego wyłączenia to odmowa
+    (400) i wiersz zostaje z pierwszą datą."""
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2027, 6, 1))
+    _wylaczenie_w_2027(klient, csrf_sesji, baza_ksiegowa, ustawienia)
+
+    powrot = klient.post(
+        "/faktury-zakup/wylaczenie/powrot",
+        data={**_podstawa(csrf_sesji, "token-powrot-wylaczenia-0001"), "dowod": "WEW/2027/0001", "data": "2027-03-20"},
+    )
+    assert powrot.status_code == 200, powrot.text
+    assert wiersz(ustawienia, "SELECT data_powrotu FROM rejestr_vat_przemieszczenie") == ("2027-03-20",)
+
+    drugi = klient.post(
+        "/faktury-zakup/wylaczenie/powrot",
+        data={**_podstawa(csrf_sesji, "token-powrot-wylaczenia-0002"), "dowod": "WEW/2027/0001", "data": "2027-03-25"},
+    )
+    assert drugi.status_code == 400, drugi.text
+    assert wiersz(ustawienia, "SELECT data_powrotu FROM rejestr_vat_przemieszczenie") == ("2027-03-20",)
+
+
+@pokrywa_mutacje("ustanie_wylaczenia")
+@JDG
+def test_ustanie_wylaczenia_zapisuje_wdt_z_obowiazkiem_i_drugie_ustanie_odmawia(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    """Skutek w bazie: ustanie daje wiersz WDT z art. 13 ust. 5, z okresem dnia ustania, kwotą wyłączenia
+    i powiązaniem z wyłączeniem. Drugie ustanie tego samego wyłączenia to odmowa (400) bez nowego WDT."""
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2027, 6, 1))
+    _wylaczenie_w_2027(klient, csrf_sesji, baza_ksiegowa, ustawienia)
+
+    ustanie = klient.post(
+        "/faktury-zakup/wylaczenie/ustanie",
+        data={
+            **_podstawa(csrf_sesji, "token-ustanie-wylaczenia-0001"),
+            "dowod": "WEW/2027/0001",
+            "data": "2027-03-10",
+            "nr_vat_ue": "DE123456789",
+        },
+    )
+    assert ustanie.status_code == 200, ustanie.text
+    assert wiersze(ustawienia, "SELECT rodzaj, okres, podstawa, wylaczenie_id, k_21 FROM rejestr_vat_przemieszczenie ORDER BY id") == [
+        ("wylaczenie", "2027-02", "art. 13 ust. 4 pkt 6", None, None),
+        ("wdt", "2027-03", "art. 13 ust. 5", 1, "5000.00"),
+    ]
+
+    drugie = klient.post(
+        "/faktury-zakup/wylaczenie/ustanie",
+        data={
+            **_podstawa(csrf_sesji, "token-ustanie-wylaczenia-0002"),
+            "dowod": "WEW/2027/0001",
+            "data": "2027-03-11",
+            "nr_vat_ue": "DE123456789",
+        },
+    )
+    assert drugie.status_code == 400, drugie.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 2
