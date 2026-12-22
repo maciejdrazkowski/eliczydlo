@@ -3380,7 +3380,7 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     # Art. 90 ust. 10 (progi proporcji) i art. 86a: od 1.05.2004, czyli od wejścia w życie ustawy o VAT.
-    # Program nie zna późniejszego brzmienia tych progów, więc okno obejmuje każdą datę, którą obsługuje.
+    # Próg nieodliczonego VAT z pkt 1 ma dwa okna (500 zł do 2022 r., 10 000 zł od 2023 r.). Progi 98 % i 2 % wstecz nie były sprawdzane.
     Regula(
         klucz=VAT_PROG_PROPORCJI_100,
         wartosc=Decimal("0.98"),
@@ -3412,13 +3412,30 @@ REGULY: tuple[Regula, ...] = (
     ),
     Regula(
         klucz=VAT_PROG_NIEODLICZONEGO_UST10,
-        wartosc=Decimal("10000"),
+        wartosc=Decimal("500"),
         obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=date(2022, 12, 31),
+        zrodlo=(
+            "art. 90 ust. 10 pkt 1 ustawy o VAT w brzmieniu sprzed Dz.U. 2023 poz. 1059: nieodliczony "
+            "VAT w skali roku poniżej 500 zł warunkuje uznanie proporcji powyżej 98 % za 100 %. "
+            "Kwotę 500 zł zastąpiła 10 000 zł ustawa z Dz.U. 2023 poz. 1059 (zmiana art. 90 "
+            "ust. 10 pkt 1). Początek 2004 r. z pierwotnego brzmienia, tekstu sprzed 2023 r. nie sprawdzono."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 90 ust. 10 pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_PROG_NIEODLICZONEGO_UST10,
+        wartosc=Decimal("10000"),
+        obowiazuje_od=date(2023, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 90 ust. 10 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): nieodliczony "
             "VAT w skali roku poniżej 10 000 zł warunkuje uznanie proporcji powyżej 98 % za 100 %. "
-            "Sprawdzone 16.12.2026 w tekście z ELI."
+            "Brzmienie z 10 000 zł stosuje się od 1.01.2023 (Dz.U. 2023 poz. 1059, przepis przejściowy "
+            "ustawy, art. 19). Sprawdzone 16.12.2026 w tekście z ELI."
         ),
         zakres=ZAKRES_VAT,
         podstawy=(

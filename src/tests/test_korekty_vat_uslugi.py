@@ -672,6 +672,15 @@ def test_ust10_pkt2_nie_wiecej_niz_2_procent_daje_zero():
     assert rv_korekty.korekta_proporcji_ust10(Decimal("0.03"), Decimal("500"), na_dzien=dzien) is None
 
 
+def test_ust10_przed_2023_prog_nieodliczonego_to_500_zl():
+    # Art. 90 ust. 10 pkt 1 przed Dz.U. 2023 poz. 1059 miał próg 500 zł, od 1.01.2023 jest 10 000 zł.
+    # Rok 2022, proporcja 0,99, nieodliczony 4000 zł: 4000 nie jest poniżej 500, więc 100 % nie wolno.
+    # Ten sam VAT w 2023 r. jest poniżej 10 000 zł, więc wolno. Nieodliczony 499,99 zł w 2022 r. wolno.
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.99"), Decimal("4000"), na_dzien=date(2022, 1, 1)) is None
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.99"), Decimal("499.99"), na_dzien=date(2022, 1, 1)) == Decimal("1")
+    assert rv_korekty.korekta_proporcji_ust10(Decimal("0.99"), Decimal("4000"), na_dzien=date(2023, 1, 1)) == Decimal("1")
+
+
 def test_proporcja_roku_bez_obrotu_w_roku_poprzednim_to_szacunek_ust8(conn):
     # Brak sprzedaży w roku poprzednim: obrót poniżej 30 000 zł, więc proporcja jest szacunkowa
     # (prewspółczynnik, ust. 8). Program jej nie wylicza i nie zgaduje.
