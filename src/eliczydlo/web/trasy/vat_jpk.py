@@ -26,7 +26,7 @@ from typing import Any, Callable
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
-from eliczydlo.bledy import KolejkaError
+from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
@@ -690,12 +690,17 @@ def korekty_zmiana(
             data_vat26_tekst=data_vat26,
             kontekst=kon.kontekst(f"strona: zmiana przeznaczenia, faktura zakupu {faktura}"),
         )
-        zdania = polecenia.zdania_harmonogramu_vat(
-            kon.cfg,
-            kon.conn,
-            faktura,
-            kontekst=kon.kontekst(f"strona: harmonogram zmiany, faktura zakupu {faktura}"),
-        )
+        try:
+            zdania = polecenia.zdania_harmonogramu_vat(
+                kon.cfg,
+                kon.conn,
+                faktura,
+                kontekst=kon.kontekst(f"strona: harmonogram zmiany, faktura zakupu {faktura}"),
+            )
+        except NieprawidloweDaneError as blad:
+            # Zmiana jest już zapisana. Odmowa harmonogramu nie może zwolnić tokenu (`odmowa_zwalnia_token`),
+            # bo poprawiony formularz zapisałby tę zmianę drugi raz, więc harmonogram idzie w komunikacie.
+            zdania = (f"Harmonogramu nie da się policzyć: {blad}",)
         return f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. " + " ".join(zdania)
 
     return uruchom(
@@ -707,6 +712,7 @@ def korekty_zmiana(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -741,6 +747,7 @@ def korekty_oddanie(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 

@@ -281,6 +281,30 @@ def test_zmiana_z_formularza_bez_roku_oddania_to_odmowa_bez_wpisu(klient, csrf_s
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
 
 
+def test_po_odmowie_poprawiony_formularz_z_tym_samym_tokenem_zapisuje_zmiane(klient, csrf_sesji, baza_ksiegowa):
+    # Zakup 20 000 zł + 4 600 zł VAT nieodliczony = 24 600 zł > 15 000 zł, korekta wieloletnia. Pierwsze wysłanie bez roku
+    # oddania to odmowa przed zapisem i nie zużywa tokenu. Poprawiony formularz z tym samym tokenem ma zapisać zmianę,
+    # a nie wrócić ze starą odmową. Bez `odmowa_zwalnia_token` ta druga wysyłka trafia w zamknięty token.
+    faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "faktura_zakupu": str(faktura),
+        "data_zmiany": "2027-01-01",
+        "prawo": "pelne",
+        "proporcja": "",
+        "rok_oddania": "",
+        "nieruchomosc": "nie",
+    }
+
+    odmowa = klient.post("/vat-jpk/korekty/zmiana", data=dane)
+    assert "roku oddania" in odmowa.text.lower()
+
+    poprawiony = klient.post("/vat-jpk/korekty/zmiana", data={**dane, "rok_oddania": "2026"})
+    assert "komunikat-blad" not in poprawiony.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+
+
 def test_zmiana_z_zla_data_to_odmowa_bez_wpisu(klient, csrf_sesji, baza_ksiegowa):
     faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
 
