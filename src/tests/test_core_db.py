@@ -280,6 +280,10 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0289_kurs_ebc_waluty",
         "0290_call_off_powrot_grupa4",
         "0292_uniewaznienie_korespondencji",
+        "0293_dekret_okres_po_podziale",
+        "0294_jpk_kwota_zlozonego_pliku",
+        "0295_konto_w_sprawozdaniu",
+        "0296_korekta_pit11",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 

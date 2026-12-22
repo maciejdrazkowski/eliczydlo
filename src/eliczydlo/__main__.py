@@ -5571,7 +5571,7 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         )
         if pozycja.tytul_przelewu is not None:
             print(f"    tytuł przelewu: {pozycja.tytul_przelewu}")
-        else:
+        elif not pozycja.zaplacona:
             print("    numer KSeF: brak, faktura spoza KSeF, tytuł przelewu bez numeru KSeF")
         print("    " + pozycja.obowiazek_108g.zdanie)
         if pozycja.komunikat_mpp is not None:
@@ -13872,14 +13872,16 @@ def _polecenie_place_pit11(args: argparse.Namespace) -> int:
             rok=args.rok,
             katalog=Path(args.katalog),
             pesel=args.osoba,
+            korekta=args.korekta,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
         conn.close()
+    nazwa = "Korekta PIT-11" if args.korekta else "PIT-11"
     for wynik in wyniki:
-        print(f"PIT-11 za {args.rok}: {wynik.sciezka} (SHA-256 {wynik.sha256})")
+        print(f"{nazwa} za {args.rok}: {wynik.sciezka} (SHA-256 {wynik.sha256})")
     print("Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.")
     return 0
 
@@ -17182,6 +17184,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "policz", help="policz i zapisz zaliczki wspólników za miesiąc z KPiR spółki"
     )
     spolka_zaliczki_policz_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM", help="miesiąc zaliczki")
+    spolka_zaliczki_cofnij_parser = spolka_zaliczki_sub.add_parser(
+        "cofnij", help="usuń zaliczki ostatniego policzonego miesiąca, żeby policzyć je jeszcze raz"
+    )
+    spolka_zaliczki_cofnij_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM", help="miesiąc zaliczki")
     spolka_zaliczki_lista_parser = spolka_zaliczki_sub.add_parser(
         "lista", help="pokaż zapisane zaliczki wspólników za miesiąc"
     )
@@ -21631,6 +21637,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--osoba", default=None, metavar="PESEL", help="tylko ta osoba; brak = wszyscy"
     )
     place_pit11_parser.add_argument("--katalog", required=True, metavar="KATALOG")
+    place_pit11_parser.add_argument(
+        "--korekta", action="store_true", help="korekta już wystawionej informacji jednej osoby (wymaga --osoba)"
+    )
     place_pit11_wniosek = place_sub.add_parser(
         "pit11-wniosek",
         help="wniosek pracownika o PIT-11 (art. 39 ust. 2): informacja w 14 dni od daty wniosku",
@@ -23328,6 +23337,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_spolka_wspolnik_lista(args)
         if args.spolka_polecenie == "zaliczki" and args.spolka_zaliczki_polecenie == "policz":
             return _polecenie_spolka_zaliczki_policz(args)
+        if args.spolka_polecenie == "zaliczki" and args.spolka_zaliczki_polecenie == "cofnij":
+            return _polecenie_spolka_zaliczki_cofnij(args)
         if args.spolka_polecenie == "zaliczki" and args.spolka_zaliczki_polecenie == "lista":
             return _polecenie_spolka_zaliczki_lista(args)
 
@@ -23492,6 +23503,24 @@ def _polecenie_spolka_zaliczki_policz(args: argparse.Namespace) -> int:
             f"zaliczka {formatuj_kwote(z.zaliczka)} zł (stawka {z.stawka * 100}%)"
         )
     conn.close()
+    return 0
+
+
+def _polecenie_spolka_zaliczki_cofnij(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        usunieto = uslugi_spolka.cofnij_zaliczki(
+            cfg, conn, kontekst=_kontekst(cfg, "spolka zaliczki cofnij"), miesiac=args.miesiac
+        )
+    except (KonfiguracjaError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto zaliczki wspólników za {args.miesiac}: {usunieto}. Możesz policzyć je jeszcze raz.")
     return 0
 
 

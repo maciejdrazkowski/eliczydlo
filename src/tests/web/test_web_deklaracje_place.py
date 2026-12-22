@@ -261,6 +261,10 @@ def test_wystawienie_pit11_zapisuje_plik_i_wpis_rejestru(
 ):
     _wyplata_60000_z_zasilkiem(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), kod="313")
     _adres_pracownika(ustawienia.cfg, baza_ksiegowa, kontekst_testowy())
+    baza_ksiegowa.execute(
+        "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) SELECT 2026, id, '2026-12-20' FROM ubezpieczony"
+    )
+    baza_ksiegowa.commit()
 
     odp = _post(klient, csrf_sesji, "/pit11/wystaw", rok="2026", pesel="")
 
@@ -269,6 +273,11 @@ def test_wystawienie_pit11_zapisuje_plik_i_wpis_rejestru(
     pliki = list((ustawienia.cfg.sciezka("biezace") / "2026" / "pit11").glob("PIT-11_2026_*.xml"))
     assert len(pliki) == 1
     assert wiersze(ustawienia, "SELECT count(*) FROM informacja_pit11_wydana WHERE rok = 2026") == [(1,)]
+
+    osoba = str(wiersze(ustawienia, "SELECT ubezpieczony_id FROM informacja_pit11_wydana")[0][0])
+    pobrany = _post(klient, csrf_sesji, "/pit11/pobierz", rok="2026", osoba=osoba)
+    assert pobrany.status_code == 200
+    assert pobrany.content == pliki[0].read_bytes()
 
 
 @pokrywa_mutacje("zapisz_dywidende")

@@ -698,8 +698,21 @@ def zaleglosci(
             # wcześniejsze miesiące, więc kolejne miesiące zastępują kwotę, a nie dodają się.
             dlugi_zaliczki[rok] = (okres_start, termin_start, przekroczono, niewplacone)
 
-        for stan in dlugi_zaliczki.values():
+        for rok_zaliczek, stan in dlugi_zaliczki.items():
             if stan is None:
+                continue
+            forma_roku = _forma_opodatkowania(conn, f"{rok_zaliczek}-01", start)
+            if (
+                forma_roku is not None
+                and zlozono_warunkiem(conn, _WARUNEK_ZEZNANIA[forma_roku], str(rok_zaliczek))
+                and conn.execute(
+                    "SELECT 1 FROM wplata WHERE rodzaj = ? AND substr(okres, 1, 4) = ? LIMIT 1",
+                    (wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA, str(rok_zaliczek)),
+                ).fetchone()
+                is not None
+            ):
+                # Zeznanie złożone, a podatek z niego dopłacony: zaliczek tego roku już się nie wpłaca. Zostają
+                # najwyżej odsetki za czas do złożenia zeznania (art. 53a Ordynacji podatkowej).
                 continue
             okres_pozycji, termin_pozycji, przekroczono_prog, niewplacone = stan
             if (

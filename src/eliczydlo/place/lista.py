@@ -557,6 +557,20 @@ def umowa_ma_pozycje_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac
     )
 
 
+def zasilek_w_innej_liscie(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str, *, lista_id: int) -> bool:
+    """Czy zasiłek płatnika za ten miesiąc wypłaca już pozycja tej umowy na innej liście (roboczej albo
+    zatwierdzonej)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+            "WHERE p.umowa_placowa_id = ? AND l.miesiac_naleznosci = ? AND l.id <> ? "
+            "AND CAST(p.zasilek_platnika AS REAL) > 0 LIMIT 1",
+            (umowa_id, miesiac_naleznosci, lista_id),
+        ).fetchone()
+        is not None
+    )
+
+
 def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     """Suma zaliczek PIT z ZATWIERDZONYCH list za każdy miesiąc wypłaty ('RRRR-MM'),
     tylko miesiące, w których ta suma jest dodatnia.

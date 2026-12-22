@@ -159,6 +159,9 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "wiersze_pit8ar": wiersze_pit8ar,
             "kolumny_pit11": KOLUMNY_PIT11,
             "wiersze_pit11": wiersze_pit11,
+            "pit11_do_pobrania": [
+                (str(w.ubezpieczony_id), f"{w.imie} {w.nazwisko}, PESEL {w.pesel_zamaskowany}") for w in stan if w.wydana
+            ],
             "token_zapisz": operacje.nowy_token(),
             "token_wpisz_pit8ar": operacje.nowy_token(),
             "token_usun_pit8ar": operacje.nowy_token(),
@@ -168,6 +171,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_odnotuj": operacje.nowy_token(),
             "token_adres": operacje.nowy_token(),
             "token_wystaw": operacje.nowy_token(),
+            "token_pobierz_pit11": operacje.nowy_token(),
             "token_wniosek": operacje.nowy_token(),
             "token_dywidenda": operacje.nowy_token(),
             "token_odsetki": operacje.nowy_token(),
@@ -476,8 +480,10 @@ def wystaw_pit11(
     token_operacji: str = Form(""),
     rok: str = Form(""),
     pesel: str = Form(""),
+    korekta: str = Form(""),
 ) -> Response:
-    """Pusty PESEL = wszystkie osoby z zatwierdzonymi wypłatami w roku (jak CLI bez `--osoba`)."""
+    """Pusty PESEL = wszystkie osoby z zatwierdzonymi wypłatami w roku (jak CLI bez `--osoba`). Zaznaczona
+    korekta dotyczy jednej osoby z już wystawioną informacją (jak CLI `--korekta`)."""
 
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         rok_i = _rok(rok)
@@ -487,10 +493,11 @@ def wystaw_pit11(
             kontekst=kon.kontekst(f"strona: PIT-11 za {rok_i}"),
             rok=rok_i,
             pesel=pesel.strip() or None,
+            korekta=bool(korekta),
         )
         return Wynik(
             linie=(
-                f"Wystawiono PIT-11 za {rok_i} r.: {len(wyniki)} plik(ów).",
+                f"Wystawiono {'korektę PIT-11' if korekta else 'PIT-11'} za {rok_i} r.: {len(wyniki)} plik(ów).",
                 *(f"{w.sciezka.name}, SHA-256 {w.sha256}" for w in wyniki),
                 "Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.",
             ),
@@ -504,6 +511,32 @@ def wystaw_pit11(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pit11/pobierz")
+def pobierz_pit11(
+    request: Request, token_operacji: str = Form(""), rok: str = Form(""), osoba: str = Form("")
+) -> Response:
+    """Ostatni wystawiony plik osoby. `osoba` to numer z listy osób z wydaną informacją, nie PESEL."""
+
+    def wykonaj(kon: KontekstEkranu) -> Path:
+        rok_i = _rok(rok)
+        return polecenia.plik_pit11(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: pobranie PIT-11 za {rok_i}"),
+            rok=rok_i,
+            ubezpieczony_id=_liczba(osoba, "osoba"),
+        )
+
+    return plik_po_operacji(
+        request,
+        EKRAN,
+        tytul="PIT-11 (XML)",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        wroc=EKRAN.sciezka,
     )
 
 

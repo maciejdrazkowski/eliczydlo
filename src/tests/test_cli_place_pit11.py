@@ -57,6 +57,11 @@ def _zasiej_jdg(katalog: Path, *, z_adresem: bool) -> None:
         _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
         if z_adresem:
             _adres_pracownika(cfg, conn, kontekst)
+            # Wniosek osoby: bez niego PIT-11 za rok, który trwa, nie wychodzi.
+            conn.execute(
+                "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) SELECT 2026, id, '2026-12-20' FROM ubezpieczony"
+            )
+            conn.commit()
     finally:
         conn.close()
 

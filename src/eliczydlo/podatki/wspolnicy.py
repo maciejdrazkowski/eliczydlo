@@ -483,6 +483,42 @@ def policz_zaliczki(
     return tuple(wyniki)
 
 
+def cofnij_zaliczki(conn: sqlite3.Connection, *, miesiac: str, kontekst: Kontekst) -> int:
+    """Usuwa zaliczki za `miesiac`. Późniejsze zaliczki tego roku odjęły już tę kwotę, więc cofa się od ostatniej."""
+    with transakcja(conn):
+        if not miesiac_juz_policzony(conn, miesiac):
+            raise NieprawidloweDaneError(
+                f"Za {miesiac} nie ma zapisanych zaliczek wspólników.", kod="spolka.zaliczka_brak"
+            )
+        ostatni = conn.execute(
+            "SELECT MAX(miesiac) FROM zaliczka_wspolnika WHERE substr(miesiac, 1, 4) = ?", (miesiac[:4],)
+        ).fetchone()[0]
+        if ostatni != miesiac:
+            raise NieprawidloweDaneError(
+                f"Zaliczki za {ostatni} odjęły już zaliczkę za {miesiac}. Najpierw cofnij {ostatni}.",
+                kod="spolka.zaliczka_pozniejsza",
+            )
+        usuniete = conn.execute(
+            "SELECT wspolnik_id, zaliczka_grosze FROM zaliczka_wspolnika WHERE miesiac = ? ORDER BY wspolnik_id",
+            (miesiac,),
+        ).fetchall()
+        conn.execute("DELETE FROM zaliczka_wspolnika WHERE miesiac = ?", (miesiac,))
+        for wspolnik_id, grosze in usuniete:
+            dziennik.zapisz(
+                conn,
+                "spolka.zaliczka.cofnij",
+                ENCJA_ZALICZKA,
+                dane_przed={
+                    "miesiac": miesiac,
+                    "wspolnik_id": wspolnik_id,
+                    "zaliczka_zl": str(Decimal(grosze) / 100),
+                    "kontekst": kontekst.command_id,
+                },
+                encja_id=wspolnik_id,
+            )
+    return len(usuniete)
+
+
 def zaliczki_za_miesiac(conn: sqlite3.Connection, miesiac: str) -> tuple[ZaliczkaWspolnika, ...]:
     """Zapisane zaliczki za miesiąc, w kolejności wspólników."""
     wiersze = conn.execute(

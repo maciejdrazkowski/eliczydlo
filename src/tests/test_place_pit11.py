@@ -37,6 +37,10 @@ from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_STUDENTKA, PESEL_ZLECE
 NS = "{" + podatki_pit11.NS + "}"
 KATALOG_XSD = Path(eliczydlo.__file__).resolve().parent / "core" / "schematy_xsd"
 
+#: Dzień po końcu roku 2026: za rok, który trwa, PIT-11 wychodzi tylko na wniosek.
+_PO_ROKU = date(2027, 1, 15)
+
+
 
 def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(
@@ -187,7 +191,7 @@ def test_brak_adresu_to_odmowa_bez_pliku(tmp_path, conn, kontekst):
     _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
     katalog = tmp_path / "pit11"
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog)
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
     assert blad.value.kod == "place.adres"
     assert not katalog.exists() or not any(katalog.iterdir())
 
@@ -214,7 +218,7 @@ def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kont
         nr_domu="1",
     )
     katalog = tmp_path / "pit11"
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
     assert len(wyniki) == 1
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_29") == "6000.00"
@@ -230,7 +234,7 @@ def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kont
     assert PESEL_PRACOWNIK not in zapis
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog)
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
     assert blad.value.kod == "place.pit11"
 
 
@@ -303,7 +307,7 @@ def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, k
             nr_domu="1",
         )
     katalog = tmp_path / "pit11"
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
     assert len(wyniki) == 2
     id_pracownika = kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]
     id_zlecenia = kartoteka.znajdz_osobe(conn, PESEL_ZLECENIUSZ)[0]
@@ -366,7 +370,7 @@ def test_wplata_pracodawcy_ppk_nie_wchodzi_do_pit11_roku_wyplaty(tmp_path, conn,
         ulica="Testowa",
         nr_domu="1",
     )
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
     xml = wyniki[0].sciezka.read_bytes()
     # Wpłata PPK 90 zł z listy za listopad (wypłata 10.12.2026) przychodzi w miesiącu przekazania, czyli w
     # 2027 (termin z ustawy o PPK), więc nie ma jej w PIT-11 za 2026. Podstawa 6000 − 822,60 − 250 = 4927,40 → 4927,
@@ -435,7 +439,7 @@ def test_wplata_ppk_i_przychod_zwolniony_w_tym_samym_roku_pit11(tmp_path, conn, 
         ulica="Testowa",
         nr_domu="1",
     )
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
     xml = wyniki[0].sciezka.read_bytes()
     # Wpłata PPK 1350 zł z tej listy przychodzi w 2027 (miesiąc przekazania), więc P_29 to tylko
     # przychód opodatkowany 90000 − 85528 = 4472 zł; zaliczka 12 % × (4472 − 12,42 − składki) → 462 zł.
@@ -562,7 +566,7 @@ def _adres_pracownika(cfg, conn, kontekst, pesel: str = PESEL_PRACOWNIK) -> None
 
 def _xml_pracownika(tmp_path, conn, kontekst, cfg) -> bytes:
     _adres_pracownika(cfg, conn, kontekst)
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
     assert len(wyniki) == 1
     return wyniki[0].sciezka.read_bytes()
 
@@ -635,7 +639,7 @@ def test_zasilek_311_mlodej_bez_wynagrodzenia_zwolniony_idzie_do_p_113_nie_do_wi
     cfg = _cfg(tmp_path)
     _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst)
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
     assert len(wyniki) == 1
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_109") == "3000.00"
@@ -653,7 +657,7 @@ def test_pozycja_bez_podzialu_zasilku_odmawia_pit11_zamiast_zera(tmp_path, conn,
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
     conn.execute("UPDATE pozycja_listy_plac SET zwolniony_zasilek_148 = NULL, zwolniony_zasilek_152_154 = NULL")
     with pytest.raises(NieprawidloweDaneError, match="podziału") as blad:
-        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
     assert blad.value.kod == "place.pit11"
     # Komunikat wymienia pozycję, żeby było wiadomo, którą listę sprawdzić.
     assert "lista za 2026-" in str(blad.value) and "(pozycja nr" in str(blad.value)
@@ -727,7 +731,7 @@ def test_zasilek_dopisany_po_zatwierdzeniu_rozjezdza_liste_i_to_odmowa(tmp_path,
     )
     _adres_pracownika(cfg, conn, kontekst)
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
     assert blad.value.kod == "place.pit11"
     assert not any((tmp_path / "pit11").glob("*.xml"))
 
@@ -869,7 +873,7 @@ def test_wydana_informacja_gasi_termin_wniosku(tmp_path, conn, kontekst):
         conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2027, 3, 3)
     )
     _adres_pracownika(cfg, conn, kontekst)
-    uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
     terminy = skrzynka.terminy_podmiotu(cfg, conn, date(2027, 3, 4))
     assert not [t for t in terminy if "PIT-11 po wniosku" in t.opis]
 
@@ -891,3 +895,87 @@ def test_pit4r_przy_zaprzestaniu_spoza_okna_to_odmowa():
     with pytest.raises(NieprawidloweDaneError):
         terminarz_model.pit4r_przy_zaprzestaniu(2026, date(2025, 12, 31))
 
+
+def test_pit11_w_trakcie_roku_tylko_na_wniosek(tmp_path, conn, kontekst):
+    """Rok 2026 trwa 22.12.2026: bez wniosku odmowa bez pliku, po wniosku informacja wychodzi (art. 39 ust. 2 PIT)."""
+    cfg = _cfg(tmp_path)
+    _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst)
+    katalog, dzis = tmp_path / "pit11", date(2026, 12, 22)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=dzis)
+    assert blad.value.kod == "place.pit11_rok_trwa"
+    assert not list(tmp_path.rglob("*.xml"))
+
+    uslugi_place.zapisz_wniosek_pit11(
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK, data_wniosku=date(2026, 12, 20)
+    )
+    assert len(uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=dzis)) == 1
+
+
+def test_korekta_pit11_po_zmianie_adresu_ma_osobny_plik(tmp_path, conn, kontekst):
+    """Korekta bez zmiany danych to odmowa. Po zmianie miejscowości powstaje drugi plik z celem złożenia 2,
+    pierwszy zostaje, a do pobrania idzie korekta."""
+    cfg = _cfg(tmp_path)
+    _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst)
+    katalog = tmp_path / "pit11"
+    dane = dict(kontekst=kontekst, rok=2026, katalog=katalog, pesel=PESEL_PRACOWNIK, dzis=_PO_ROKU)
+    with pytest.raises(NieprawidloweDaneError, match="nie był wystawiony"):
+        uslugi_place.wystaw_pit11(cfg, conn, korekta=True, **dane)
+    pierwszy = uslugi_place.wystaw_pit11(cfg, conn, **dane)[0]
+    bajty = pierwszy.sciezka.read_bytes()
+    with pytest.raises(NieprawidloweDaneError, match="nie zmieniły się"):
+        uslugi_place.wystaw_pit11(cfg, conn, korekta=True, **dane)
+
+    conn.execute("UPDATE ubezpieczony SET adres_miejscowosc = 'Kraków'")
+    conn.commit()
+    korekta = uslugi_place.wystaw_pit11(cfg, conn, korekta=True, **dane)[0]
+
+    assert korekta.sciezka.name == pierwszy.sciezka.name.replace(".xml", "_korekta1.xml")
+    assert _wartosc(korekta.sciezka.read_bytes(), "CelZlozenia") == "2"
+    assert pierwszy.sciezka.read_bytes() == bajty and _wartosc(bajty, "CelZlozenia") == "1"
+    assert conn.execute("SELECT numer, sha256 FROM korekta_pit11_wydana").fetchall() == [(1, korekta.sha256)]
+    osoba = conn.execute("SELECT ubezpieczony_id FROM informacja_pit11_wydana").fetchone()[0]
+    assert uslugi_place.plik_pit11(conn, rok=2026, ubezpieczony_id=osoba, katalog=katalog) == korekta.sciezka
+    korekta.sciezka.write_bytes(b"zmieniony")
+    with pytest.raises(NieprawidloweDaneError, match="zmienił"):
+        uslugi_place.plik_pit11(conn, rok=2026, ubezpieczony_id=osoba, katalog=katalog)
+
+
+def test_druga_lista_za_miesiac_nie_wyplaca_zasilku_drugi_raz(tmp_path, conn, kontekst):
+    """Zasiłek 3000 zł za 11.2026 niesie pierwsza lista. Druga lista za ten miesiąc ma zasiłek 0, a PIT-11
+    wykazuje 3000 zł raz."""
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
+    umowa = conn.execute("SELECT id FROM umowa_placowa").fetchone()[0]
+    druga = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-18")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=druga, umowa_id=umowa, brutto_tekst="1000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=druga)
+
+    zasilki = conn.execute("SELECT zasilek_platnika FROM pozycja_listy_plac ORDER BY id").fetchall()
+    assert [Decimal(z[0]) for z in zasilki] == [Decimal("3000"), Decimal("0")]
+    xml = _xml_pracownika(tmp_path, conn, kontekst, cfg)
+    assert _wartosc(xml, "P_90") == "3000.00"
+    assert _wartosc(xml, "P_29") == "61000.00"
+
+
+def test_podstawa_zasilku_bierze_umowe_przed_obecna_bez_przerwy(tmp_path, conn, kontekst):
+    """Umowa do piątku 30.10.2026 i nowa od poniedziałku 2.11.2026 to jedno ubezpieczenie. Umowa, która
+    skończyła się 31.08.2026, ma przerwę i do podstawy nie wchodzi."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    nowa = _umowa(cfg, conn, kontekst, pit2=True)
+    conn.execute("UPDATE umowa_placowa SET obowiazuje_od = '2026-11-02' WHERE id = ?", (nowa,))
+    kolumny = [k[1] for k in conn.execute("PRAGMA table_info(umowa_placowa)") if k[1] != "id"]
+    spis = ", ".join(kolumny)
+    for od, do in (("2026-09-15", "2026-10-30"), ("2026-06-01", "2026-08-31")):
+        wartosci = ", ".join({"obowiazuje_od": f"'{od}'", "obowiazuje_do": f"'{do}'"}.get(k, k) for k in kolumny)
+        conn.execute(f"INSERT INTO umowa_placowa ({spis}) SELECT {wartosci} FROM umowa_placowa WHERE id = ?", (nowa,))
+    zakresy = dict(conn.execute("SELECT id, obowiazuje_od FROM umowa_placowa").fetchall())
+
+    lancuch = uslugi_place._umowy_bez_przerwy(conn, nowa)
+
+    assert sorted(zakresy[i] for i in lancuch) == ["2026-09-15", "2026-11-02"]

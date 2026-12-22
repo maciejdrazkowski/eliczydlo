@@ -863,6 +863,21 @@ def test_jdg_wplata_w_terminie_daje_kol15_w_miesiacu_naleznosci(jdg_z_pracownica
     ).fetchone()[0] == wynik.kpir_wpis_id
 
 
+def test_jdg_kol15_dzieli_sie_na_miesiace_naleznosci_i_zlecenie_w_miesiacu_wplaty(jdg_z_pracownica):
+    """DRA 2026-12 niesie listę pracownicy za 2026-11. Gdy umowa jest zleceniem, jej składki są kosztem miesiąca
+    wpłaty (styczeń 2027), a nie listopada: art. 22 ust. 6bb dotyczy tylko należności pracowników."""
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+    listy = uslugi_place._listy_dra(conn, "2026-12")
+    pracownica = uslugi_place._skladki_do_kpir(conn, listy, "2027-01", w_terminie=True)
+    assert pracownica == {"2026-11": Decimal("1228.80")}
+    assert uslugi_place._skladki_do_kpir(conn, listy, "2027-01", w_terminie=False) == {"2027-01": Decimal("1228.80")}
+
+    conn.execute("UPDATE umowa_placowa SET rodzaj = 'umowa_zlecenia'")
+    conn.commit()
+    assert uslugi_place._skladki_do_kpir(conn, listy, "2027-01", w_terminie=True) == {"2027-01": Decimal("1228.80")}
+
+
 def _remanent_2027(conn) -> None:
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
@@ -1400,3 +1415,24 @@ def test_usun_nkup_z_odwroceniem_odmawia_wskazujac_korekte_odwracajaca(spolka_z_
     assert f"nr {odwrocenie_id}" in str(blad.value)
     assert _liczba(conn, f"SELECT COUNT(*) FROM nkup_dra WHERE roznica_id = {nkup_id}") == 1
     assert _liczba(conn, "SELECT COUNT(*) FROM odwrocenie_nkup") == 1
+
+
+def test_spolka_wynagrodzenie_wyplacone_po_terminie_daje_nkup_i_koszt_w_dniu_wyplaty(spolka):
+    """Lista za 2026-11 wypłacona 18.12.2026, po terminie 10.12.2026: 6000 zł brutto nie jest kosztem CIT
+    listopada, tylko dnia wypłaty (art. 15 ust. 4g i art. 16 ust. 1 pkt 57). Wypłata 10.12.2026 różnic nie daje."""
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista płac")
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    lista_id = conn.execute("SELECT id FROM lista_plac").fetchone()[0]
+    conn.execute("UPDATE lista_plac SET data_wyplaty = '2026-12-18'")
+    conn.commit()
+
+    uslugi_place.zaksieguj_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    roznice = conn.execute(
+        "SELECT data_ujecia, rodzaj, kwota_grosze FROM roznica_podatkowa ORDER BY data_ujecia"
+    ).fetchall()
+    assert [tuple(r) for r in roznice] == [
+        ("2026-11-30", "nkup", 600000),
+        ("2026-12-18", "koszt_podatkowy_spoza_ksiag", 600000),
+    ]

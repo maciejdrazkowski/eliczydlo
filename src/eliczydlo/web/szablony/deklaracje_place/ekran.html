@@ -94,11 +94,15 @@
   {% endcall %}
 
   <h3>Wystaw PIT-11</h3>
-  <p class="przypis">Pliki powstają w katalogu danych programu, po jednym na osobę. Pusty PESEL = wszystkie osoby; partia z jednym brakiem nie wychodzi.</p>
+  <p class="przypis">Pliki powstają w katalogu danych programu, po jednym na osobę. Pusty PESEL = wszystkie osoby; partia z jednym brakiem nie wychodzi. Za rok, który jeszcze trwa, informacja wychodzi tylko na wniosek osoby. Korekta wymaga PESEL-u i zmienionych danych.</p>
   {% call formularz("/deklaracje-place/pit11/wystaw", "wynik-pit11-wystaw", token_wystaw, "Wystaw PIT-11") %}
     <input type="hidden" name="rok" value="{{ rok }}">
     {{ pole("pesel", "PESEL jednej osoby (pusty = wszystkie)", wymagane=False, prefiks="wystaw-") }}
+    <p class="pole-wyboru"><label><input type="checkbox" name="korekta" value="1"> korekta już wystawionej informacji tej osoby</label></p>
   {% endcall %}
+  {% for numer, osoba in pit11_do_pobrania %}
+  {{ przycisk_pobrania("/deklaracje-place/pit11/pobierz", token_pobierz_pit11, "Pobierz XML PIT-11: " ~ osoba, [("rok", rok), ("osoba", numer)]) }}
+  {% endfor %}
 </section>
 {% endif %}
 

@@ -182,6 +182,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_adres.clicked.connect(self._ustaw_adres)
         self._przycisk_wystaw = QPushButton("Wystaw PIT-11…")
         self._przycisk_wystaw.clicked.connect(self._wystaw_pit11)
+        self._przycisk_korekta_pit11 = QPushButton("Korekta PIT-11…")
+        self._przycisk_korekta_pit11.clicked.connect(self._koryguj_pit11)
         self._przycisk_wniosek = QPushButton("Wniosek o PIT-11…")
         self._przycisk_wniosek.clicked.connect(self._wniosek_pit11)
         self._przycisk_dywidenda = QPushButton("Dywidenda…")
@@ -220,6 +222,7 @@ class EkranDeklaracjePlace(QWidget):
         pasek_pit11 = QHBoxLayout()
         pasek_pit11.addWidget(self._przycisk_adres)
         pasek_pit11.addWidget(self._przycisk_wystaw)
+        pasek_pit11.addWidget(self._przycisk_korekta_pit11)
         pasek_pit11.addWidget(self._przycisk_wniosek)
         pasek_pit11.addStretch()
 
@@ -489,6 +492,7 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_odnotuj.setEnabled(wolne)
         self._przycisk_adres.setEnabled(wolne)
         self._przycisk_wystaw.setEnabled(wolne)
+        self._przycisk_korekta_pit11.setEnabled(wolne)
         self._przycisk_wniosek.setEnabled(wolne)
         self._przycisk_dywidenda.setEnabled(wolne)
         self._przycisk_odsetki.setEnabled(wolne)
@@ -890,6 +894,24 @@ class EkranDeklaracjePlace(QWidget):
             polecenia.zestawienie_ift1r,
             opis=f"Zestawienie IFT za {rok} r.",
             rok=rok,
+        )
+
+    def _koryguj_pit11(self) -> None:
+        rok = self._rok_albo_komunikat()
+        if rok is None:
+            return
+        pesel, ok = QInputDialog.getText(self, "Korekta PIT-11", "PESEL osoby, której informację korygujesz:")
+        if not ok or not pesel.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYSTAW,
+            polecenia.wystaw_pit11,
+            opis=f"Korekta PIT-11 za {rok} r.",
+            rok=rok,
+            pesel=pesel.strip(),
+            korekta=True,
         )
 
     def _wystaw_pit11(self) -> None:

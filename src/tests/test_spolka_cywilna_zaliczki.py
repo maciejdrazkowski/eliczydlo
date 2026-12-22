@@ -230,3 +230,22 @@ def test_zaliczka_za_wczesniejszy_miesiac_po_pozniejszym_odmawia(conn, cfg):
 
     assert blad.value.kod == "spolka.zaliczka_wczesniejszy_miesiac"
     assert conn.execute("SELECT DISTINCT miesiac FROM zaliczka_wspolnika").fetchall()[0][0] == "2027-03"
+
+
+def test_cofniecie_od_ostatniego_miesiaca_i_ponowne_liczenie(conn, cfg):
+    """Styczeń i luty policzone. Stycznia nie da się cofnąć przed lutym, bo luty odjął jego zaliczkę. Po cofnięciu
+    obu i dopisaniu 10 000 zł zaliczka za styczeń wynosi 19 % z 15 000 zł = 2 850 zł każdemu."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    for miesiac in ("2027-01", "2027-02"):
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac=miesiac)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.cofnij_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    assert blad.value.kod == "spolka.zaliczka_pozniejsza"
+
+    for miesiac in ("2027-02", "2027-01"):
+        assert uslugi_spolka.cofnij_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac=miesiac) == 2
+    _przychod(conn, "2027-01", "10000.00")
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    assert [z.zaliczka for z in wynik] == [Decimal("2850.00"), Decimal("2850.00")]

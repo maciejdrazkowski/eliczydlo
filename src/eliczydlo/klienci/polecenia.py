@@ -4477,6 +4477,13 @@ def policz_zaliczki_wspolnikow(
     return uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst, miesiac=miesiac)
 
 
+def cofnij_zaliczki_wspolnikow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, miesiac: str
+) -> int:
+    """Usuwa zaliczki wspólników za ostatni policzony miesiąc: ta sama usługa co `spolka zaliczki cofnij`."""
+    return uslugi_spolka.cofnij_zaliczki(cfg, conn, kontekst=kontekst, miesiac=miesiac)
+
+
 def zaliczki_wspolnikow(
     cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
 ) -> tuple[ZaliczkaWspolnika, ...]:
@@ -6493,19 +6500,33 @@ def wystaw_pit11(
     kontekst: Kontekst,
     rok: int,
     pesel: str | None = None,
+    korekta: bool = False,
 ) -> list[uslugi_place.WynikPit11]:
     """„Wystaw PIT-11”: pliki informacji za rok z zatwierdzonych list (jedna osoba
     po `pesel`, albo wszyscy) w `biezace/<rok>/pit11/`. Partia jest odrzucana w całości,
     gdy któraś osoba nie ma adresu, urzędu, wydanej już informacji albo wzorem nie
-    przechodzi XSD. Katalog wybiera serwer, bo okno nie zna ścieżek serwera."""
+    przechodzi XSD. `korekta` wystawia korektę jednej osobie (`pesel`) po zmianie danych. Katalog wybiera
+    serwer, bo okno nie zna ścieżek serwera."""
     return uslugi_place.wystaw_pit11(
         cfg,
         conn,
         kontekst=kontekst,
         rok=rok,
-        katalog=cfg.sciezka("biezace") / str(rok) / "pit11",
+        katalog=_katalog_pit11(cfg, rok),
         pesel=pesel,
+        korekta=korekta,
     )
+
+
+def _katalog_pit11(cfg: Konfiguracja, rok: int) -> Path:
+    return cfg.sciezka("biezace") / str(rok) / "pit11"
+
+
+def plik_pit11(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, ubezpieczony_id: int
+) -> Path:
+    """Ostatni wystawiony plik PIT-11 osoby, do pobrania. Skrót pliku zgadza się z rejestrem, inaczej odmowa."""
+    return uslugi_place.plik_pit11(conn, rok=rok, ubezpieczony_id=ubezpieczony_id, katalog=_katalog_pit11(cfg, rok))
 
 
 def zapisz_wniosek_pit11(

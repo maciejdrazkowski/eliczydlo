@@ -177,7 +177,7 @@ def policz_zaliczki(
     if podatki_wspolnicy.miesiac_juz_policzony(conn, miesiac):
         raise NieprawidloweDaneError(
             f"Zaliczki wspólników za {miesiac} są już policzone i zapisane. Drugi zapis "
-            "pomniejszyłby każdą następną zaliczkę.",
+            "pomniejszyłby każdą następną zaliczkę. Żeby policzyć je od nowa, najpierw je cofnij.",
             kod="spolka.zaliczka_juz_policzona",
         )
     pierwszy = date(int(miesiac[:4]), 1, 1)
@@ -212,6 +212,13 @@ def policz_zaliczki(
         dochod_spolki=dochod,
         kontekst=kontekst,
     )
+
+
+def cofnij_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, miesiac: str) -> int:
+    """Usuwa zaliczki wspólników za ostatni policzony miesiąc roku, żeby policzyć je jeszcze raz po zmianie
+    w KPiR albo po policzeniu miesiąca, który się nie skończył. Zwraca liczbę usuniętych zaliczek."""
+    wymagaj_spolki_cywilnej(cfg)
+    return podatki_wspolnicy.cofnij_zaliczki(conn, miesiac=miesiac, kontekst=kontekst)
 
 
 def zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str) -> tuple[ZaliczkaWspolnika, ...]:

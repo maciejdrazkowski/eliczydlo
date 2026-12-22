@@ -243,3 +243,23 @@ def test_import_uslug_i_zwolniony_dostawca_nie_wykluczaja_kosztu(conn):
     _zasiej_status_vat(conn, "2026-12-15", "Zwolniony")
     zwolniony = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, krajowa)
     assert (zwolniony.wylaczenia, zwolniony.nieustalone, zwolniony.ostrzezenia) == ((), (), ())
+
+
+def test_lista_do_zaplaty_bez_tytulu_dla_zaplaconej_i_bez_pominietej(conn):
+    """Trzy faktury po 20 000 zł jednego dostawcy: zapłacona zostaje bez tytułu przelewu, pominięta znika,
+    a nieopłacona ma tytuł i nie dostaje przelewu zbiorczego z zapłaconą."""
+    zaplacona, pominieta, czeka = (
+        _zasiej_fakture(conn, "20000.00", "2026-12-01", numer) for numer in ("FZ/81", "FZ/82", "FZ/83")
+    )
+    _zasiej_zaplate_z_wyciagu(conn, zaplacona, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h81")
+    conn.execute(
+        "INSERT INTO pominiecie_faktury_zakupu (faktura_zakupu_id, powod) VALUES (?, 'prywatna')", (pominieta,)
+    )
+    conn.commit()
+
+    lista = {p.faktura.faktura_zakupu_id: p for p in uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))}
+
+    assert set(lista) == {zaplacona, czeka}
+    assert lista[zaplacona].zaplacona and lista[zaplacona].tytul_przelewu is None
+    assert "zapłacona" in (lista[zaplacona].komunikat_mpp or "")
+    assert not lista[czeka].zaplacona and lista[czeka].przelew_zbiorczy is None

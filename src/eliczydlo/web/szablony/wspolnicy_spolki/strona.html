@@ -101,5 +101,9 @@
   {% call formularz("/wspolnicy-spolki/policz", "wynik-wspolnicy-policz", token_policz, "Policz zaliczki za miesiąc") %}
     {{ pole("miesiac", "Miesiąc do policzenia, RRRR-MM", miesiac, typ="text") }}
   {% endcall %}
+  <p class="przypis">Cofnięcie usuwa zaliczki ostatniego policzonego miesiąca, na przykład po zmianie w KPiR. Potem policz je jeszcze raz.</p>
+  {% call formularz("/wspolnicy-spolki/cofnij", "wynik-wspolnicy-cofnij", token_cofnij, "Cofnij zaliczki za miesiąc") %}
+    {{ pole("miesiac", "Miesiąc do cofnięcia, RRRR-MM", miesiac, typ="text", prefiks="cofnij-") }}
+  {% endcall %}
 </section>
 {% endblock %}

@@ -132,6 +132,7 @@ def test_zly_udzial_odmawia_i_nie_zapisuje(klient, csrf_sesji, ustawienia, udzia
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 @pokrywa_mutacje("policz_zaliczki_wspolnikow")
+@pokrywa_mutacje("cofnij_zaliczki_wspolnikow")
 def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawienia):
     """Dwóch wspólników po 1/2: udziały sumują się do 1, więc zaliczki się liczą i zapisują."""
     assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
@@ -153,6 +154,13 @@ def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawi
     assert pokaz.status_code == 200
     assert "Zaliczka za miesiąc" in pokaz.text
     assert "Anna Testowa" in pokaz.text and "Jan Testowy" in pokaz.text
+
+    cofniete = klient.post(
+        "/wspolnicy-spolki/cofnij",
+        data={"csrf": csrf_sesji, "token_operacji": "token-cofnij-0123456789abcdef", "miesiac": "2027-01"},
+    )
+    assert "Usunięto zaliczki wspólników za 2027-01: 2." in cofniete.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM zaliczka_wspolnika") == 0
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])

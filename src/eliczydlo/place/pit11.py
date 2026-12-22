@@ -190,15 +190,15 @@ def _zasilki_pozycji(conn: sqlite3.Connection, rok: int) -> dict[int, tuple[tupl
     """Zasiłki z kwotą przypisane do pozycji zatwierdzonych list roku, z kodem RSA.
 
     Zasiłek wchodzi do pozycji tak samo jak w `uslugi.place._zasilek_platnika_umowy`: ten
-    sam pracownik i ten sam miesiąc należności. Zasiłek bez kwoty (wypłacany przez ZUS)
-    do listy nie wchodzi, więc tu też go nie ma."""
+    sam pracownik i ten sam miesiąc należności, w pozycji, która go wypłaciła (druga lista za ten miesiąc
+    ma zasiłek 0). Zasiłek bez kwoty (wypłacany przez ZUS) do listy nie wchodzi, więc tu też go nie ma."""
     wiersze = conn.execute(
         "SELECT p.id, z.kod_swiadczenia, z.kwota FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN nieobecnosc_zus_rsa AS z ON z.umowa_placowa_id = p.umowa_placowa_id "
         "AND z.miesiac_naleznosci = l.miesiac_naleznosci "
         "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
-        "AND z.kwota IS NOT NULL ORDER BY p.id, z.id",
+        "AND z.kwota IS NOT NULL AND CAST(p.zasilek_platnika AS REAL) > 0 ORDER BY p.id, z.id",
         (str(rok),),
     ).fetchall()
     grupy: dict[int, list[tuple[str, Decimal]]] = {}
@@ -223,6 +223,30 @@ def zapisz_informacje_wydana(
     kursor = conn.execute(
         "INSERT INTO informacja_pit11_wydana (rok, ubezpieczony_id, sha256) VALUES (?, ?, ?)",
         (rok, ubezpieczony_id, sha256),
+    )
+    return wymagany_lastrowid(kursor)
+
+
+def skroty_wydanych(conn: sqlite3.Connection, rok: int, ubezpieczony_id: int) -> list[str]:
+    """SHA-256 wystawionej informacji i jej korekt, w kolejności: numer w liście to numer korekty
+    (0 to pierwsza informacja). Pusta lista, gdy informacji nie wystawiono."""
+    wiersze = conn.execute(
+        "SELECT sha256 FROM informacja_pit11_wydana WHERE rok = ? AND ubezpieczony_id = ?",
+        (rok, ubezpieczony_id),
+    ).fetchall()
+    wiersze += conn.execute(
+        "SELECT sha256 FROM korekta_pit11_wydana WHERE rok = ? AND ubezpieczony_id = ? ORDER BY numer",
+        (rok, ubezpieczony_id),
+    ).fetchall()
+    return [str(w[0]) for w in wiersze]
+
+
+def zapisz_korekte_wydana(
+    conn: sqlite3.Connection, rok: int, ubezpieczony_id: int, numer: int, sha256: str
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO korekta_pit11_wydana (rok, ubezpieczony_id, numer, sha256) VALUES (?, ?, ?, ?)",
+        (rok, ubezpieczony_id, numer, sha256),
     )
     return wymagany_lastrowid(kursor)
 

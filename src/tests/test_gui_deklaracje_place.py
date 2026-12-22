@@ -188,6 +188,10 @@ def test_wystaw_pit11_w_oknie_zapisuje_plik_i_pokazuje_informacje_wydana(qtbot, 
     try:
         _wyplata_60000_z_zasilkiem(cfg, conn, kontekst_testowy(), kod="313")
         _adres_pracownika(cfg, conn, kontekst_testowy())
+        conn.execute(
+            "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) SELECT 2026, id, '2026-12-20' FROM ubezpieczony"
+        )
+        conn.commit()
     finally:
         conn.close()
     ekran = EkranDeklaracjePlace(cfg, kolejka)

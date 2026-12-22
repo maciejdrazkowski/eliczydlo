@@ -187,6 +187,8 @@ class InformacjaPit11:
     #: (P_117 to zasiłek macierzyński).
     #: `None` albo same zera, gdy go nie ma.
     zwolnione: ZwolnieniePit11 | None = None
+    #: Cel złożenia (P_7): `False` to informacja, `True` to korekta informacji już wystawionej.
+    korekta: bool = False
 
 
 @functools.lru_cache(maxsize=4)
@@ -269,7 +271,7 @@ def buduj_xml(info: InformacjaPit11, *, katalog_xsd: Path) -> bytes:
     _el(naglowek, "KodFormularza", "PIT-11", kodSystemowy="PIT-11 (29)", kodPodatku="PIT",
         rodzajZobowiazania="Z", wersjaSchemy="4-0E")
     _el(naglowek, "WariantFormularza", "29")
-    _el(naglowek, "CelZlozenia", "1", poz="P_7")
+    _el(naglowek, "CelZlozenia", "2" if info.korekta else "1", poz="P_7")
     _el(naglowek, "Rok", str(info.rok))
     _el(naglowek, "KodUrzedu", info.kod_urzedu)
 

@@ -197,6 +197,21 @@ def _propozycja(
             "rozrachunków, nie wezwania.",
             kod="wezwanie.oplacona",
         )
+    # Zapłata poza wyciągiem: gotówka przy metodzie kasowej albo rozliczenie rozrachunku (gotówka, kompensata).
+    poza_wyciagiem = conn.execute(
+        "SELECT 1 FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ? "
+        "UNION ALL SELECT 1 FROM rozliczenie_rozrachunku AS rr "
+        "JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id JOIN zapis AS z ON z.id = r.zapis_id "
+        "JOIN dekret AS d ON d.id = z.dekret_id JOIN dokument AS dok ON dok.id = d.dokument_id "
+        "WHERE dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ? LIMIT 1",
+        (faktura_id, faktura_id),
+    ).fetchone()
+    if poza_wyciagiem is not None:
+        raise FakturyError(
+            f"Faktura {wiersz['numer']} ma zapisaną zapłatę poza wyciągiem (gotówka, kompensata albo wpis metody "
+            "kasowej), więc wezwanie na całą kwotę byłoby nieprawdziwe i nie powstanie.",
+            kod="wezwanie.oplacona",
+        )
     # Korekta w obrocie zmienia kwotę, od której liczy się zaległość, a
     # program nie przelicza zaległości po korekcie:
     # kwota z faktury pierwotnej byłaby wtedy nieprawdziwa, więc odmowa.

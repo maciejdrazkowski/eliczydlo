@@ -1074,20 +1074,46 @@ class PlatnoscDoZaplaty:
     #: Tytuł jednego przelewu za wszystkie faktury tego dostawcy z listy, gdy na liście są co
     #: najmniej dwie. `None` przy jednej fakturze albo bez numeru KSeF.
     przelew_zbiorczy: TytulZbiorczy | None = None
+    #: Zapłaty z wyciągu i bez rachunku pokrywają brutto. Faktura zostaje na liście, bo po zapłacie wpisuje się
+    #: ZAW-NR i czyta skutek w kosztach, ale tytułu przelewu już nie ma i do zbiorczego nie wchodzi.
+    zaplacona: bool = False
+
+
+def _zaplacono(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
+    """Suma zapłat faktury zakupu: obciążenia z wyciągu i zapłaty bez rachunku. Suma w Pythonie na `Decimal`."""
+    kwoty = [
+        -Decimal(w[0])
+        for w in conn.execute(
+            "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchall()
+    ]
+    kwoty += [
+        Decimal(w[0])
+        for w in conn.execute(
+            "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchall()
+    ]
+    return sum(kwoty, Decimal(0))
 
 
 def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[PlatnoscDoZaplaty, ...]:
     """Lista „Do zapłaty” z tytułem przelewu, komunikatem MPP i stanem art. 108g na dzień
     płatności. CLI, okno i strona biorą ją stąd; żaden klient nie składa tytułu ani
-    komunikatu sam."""
+    komunikatu sam. Faktura pominięta w księgach na listę nie wchodzi, a zapłacona nie dostaje tytułu."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
     from eliczydlo.bank import przelew_mpp as bank_przelew_mpp
 
     pozycje: list[PlatnoscDoZaplaty] = []
+    pominiete = {
+        int(w[0]) for w in conn.execute("SELECT faktura_zakupu_id FROM pominiecie_faktury_zakupu").fetchall()
+    }
     for faktura in faktury_wymagajace_sprawdzenia(conn):
+        if faktura.faktura_zakupu_id in pominiete:
+            continue
+        zaplacona = _zaplacono(conn, faktura.faktura_zakupu_id) >= faktura.brutto
         tytul = (
             None
-            if faktura.nr_ksef is None
+            if faktura.nr_ksef is None or zaplacona
             else bank_dopasowanie.tytul_przelewu_za_fakture_zakupu(faktura.nr_ksef, faktura.numer_faktury)
         )
         obowiazek = bank_dopasowanie.obowiazek_108g(
@@ -1097,14 +1123,17 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
             data_platnosci=data_platnosci,
         )
         try:
-            mpp: str | None = bank_przelew_mpp.komunikat_mpp_dla_faktury(
-                conn, faktura.faktura_zakupu_id, data_platnosci
+            mpp: str | None = (
+                "Faktura jest już zapłacona: nie rób drugiego przelewu."
+                if zaplacona
+                else bank_przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura.faktura_zakupu_id, data_platnosci)
             )
         except BankError as blad:
             mpp = f"komunikat MPP nie powstaje: {blad}"
         pozycje.append(
             PlatnoscDoZaplaty(
-                faktura=faktura, tytul_przelewu=tytul, komunikat_mpp=mpp, obowiazek_108g=obowiazek
+                faktura=faktura, tytul_przelewu=tytul, komunikat_mpp=mpp, obowiazek_108g=obowiazek,
+                zaplacona=zaplacona,
             )
         )
     return tuple(_z_przelewami_zbiorczymi(conn, pozycje))
@@ -1122,7 +1151,7 @@ def _z_przelewami_zbiorczymi(
     numery_po_dostawcy: dict[str, list[str]] = {}
     for pozycja in pozycje:
         f = pozycja.faktura
-        if f.nr_ksef is not None:
+        if f.nr_ksef is not None and not pozycja.zaplacona:
             numery_po_dostawcy.setdefault(f.sprzedawca_nip, []).append(f.nr_ksef)
     zbiorcze = {
         nip: bank_przelew_zbiorczy.tytul_za_faktury(conn, numery)
@@ -1130,6 +1159,9 @@ def _z_przelewami_zbiorczymi(
         if len(set(numery)) >= 2
     }
     return [
-        replace(pozycja, przelew_zbiorczy=zbiorcze.get(pozycja.faktura.sprzedawca_nip))
+        replace(
+            pozycja,
+            przelew_zbiorczy=None if pozycja.zaplacona else zbiorcze.get(pozycja.faktura.sprzedawca_nip),
+        )
         for pozycja in pozycje
     ]

@@ -227,6 +227,8 @@ liczy zaliczkę każdego wspólnika: dochód narastająco z KPiR, udział, 19 % 
 minus zaliczki zapisane wcześniej w roku. Zaliczka jest zapisana, więc drugi zapis za ten
 sam miesiąc odmawia. Wspólnik na skali odmawia: jego zaliczka łączy dochód ze spółki z
 innymi dochodami, a program ich nie zna.
+`spolka zaliczki cofnij --miesiac RRRR-MM` usuwa zaliczki ostatniego policzonego miesiąca roku
+(po zmianie w KPiR), żeby policzyć je jeszcze raz; to samo robi przycisk w oknie i na stronie.
 
 Zaliczka liniowa nie odlicza składki zdrowotnej wspólnika, bo program nie prowadzi składek
 wspólników. Wspólnik płacący zdrowotną dostaje zaliczkę wyższą o 19 % tej składki.

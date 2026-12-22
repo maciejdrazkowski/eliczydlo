@@ -94,6 +94,7 @@ def wspolnicy_spolki(request: Request, miesiac: str = "", wybrany: str = "") -> 
             "token_popraw": operacje.nowy_token(),
             "token_zakoncz": operacje.nowy_token(),
             "token_policz": operacje.nowy_token(),
+            "token_cofnij": operacje.nowy_token(),
         }
     return strona_ekranu(request, kon, "wspolnicy_spolki/strona.html", widok)
 
@@ -209,6 +210,28 @@ def policz(request: Request, token_operacji: str = Form(""), miesiac: str = Form
         request,
         EKRAN,
         operacja="wspolnik_spolki_zaliczki_policz",
+        tytul="Wspólnicy spółki cywilnej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post("/wspolnicy-spolki/cofnij")
+def cofnij(request: Request, token_operacji: str = Form(""), miesiac: str = Form("")) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        usunieto = polecenia.cofnij_zaliczki_wspolnikow(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: cofnięcie zaliczek wspólników za {miesiac.strip()}"),
+            miesiac=miesiac.strip(),
+        )
+        return Wynik((f"Usunięto zaliczki wspólników za {miesiac.strip()}: {usunieto}. Możesz policzyć je jeszcze raz.",))
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="wspolnik_spolki_zaliczki_cofnij",
         tytul="Wspólnicy spółki cywilnej",
         token=token_operacji,
         wykonaj=wykonaj,

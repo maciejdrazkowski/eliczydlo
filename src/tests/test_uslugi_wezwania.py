@@ -228,6 +228,21 @@ def test_przygotuj_odmawia_dla_oplaconej_faktury(conn, cfg, tmp_path):
         )
 
 
+def test_przygotuj_odmawia_gdy_zaplata_jest_poza_wyciagiem(conn, cfg, tmp_path):
+    """Zapłata gotówką z ewidencji metody kasowej nie ma wiersza w wyciągu, a wezwanie byłoby nieprawdziwe."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2026-07-05', '1000.00')",
+        (faktura_id,),
+    )
+    conn.commit()
+
+    with pytest.raises(FakturyError) as blad:
+        wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+    assert blad.value.kod == "wezwanie.oplacona"
+
+
 def test_przygotuj_odmawia_bez_terminu_w_dokumencie(conn, cfg, tmp_path):
     faktura_id = _zasiej_fakture(conn, tmp_path, z_terminem=False)
 

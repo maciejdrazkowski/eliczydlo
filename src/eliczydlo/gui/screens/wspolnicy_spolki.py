@@ -31,6 +31,7 @@ _POL_POPRAW = "wspolnicy_spolki.popraw"
 _POL_ZAKONCZ = "wspolnicy_spolki.zakoncz"
 _POL_ZALICZKI = "wspolnicy_spolki.zaliczki"
 _POL_POLICZ = "wspolnicy_spolki.policz"
+_POL_COFNIJ = "wspolnicy_spolki.cofnij"
 
 
 def _udzial(wspolnik: uslugi_spolka.Wspolnik) -> str:
@@ -98,6 +99,7 @@ class EkranWspolnicySpolki(QWidget):
         self._miesiac.setPlaceholderText("RRRR-MM, np. 2027-01")
         self._przycisk_pokaz = QPushButton("Pokaż zaliczki")
         self._przycisk_policz = QPushButton("Policz zaliczki za miesiąc")
+        self._przycisk_cofnij = QPushButton("Cofnij zaliczki za miesiąc")
 
         self._zaliczki = QPlainTextEdit()
         self._zaliczki.setReadOnly(True)
@@ -132,6 +134,7 @@ class EkranWspolnicySpolki(QWidget):
         miesiac.addWidget(self._miesiac)
         miesiac.addWidget(self._przycisk_pokaz)
         miesiac.addWidget(self._przycisk_policz)
+        miesiac.addWidget(self._przycisk_cofnij)
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
@@ -150,6 +153,7 @@ class EkranWspolnicySpolki(QWidget):
         self._wybor.currentIndexChanged.connect(self._wybrano_wspolnika)
         self._przycisk_pokaz.clicked.connect(self.odswiez_zaliczki)
         self._przycisk_policz.clicked.connect(self._policz)
+        self._przycisk_cofnij.clicked.connect(self._cofnij)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
@@ -223,6 +227,16 @@ class EkranWspolnicySpolki(QWidget):
             opis=f"Zaliczki wspólników za {self._miesiac.text().strip()}",
         )
 
+    def _cofnij(self) -> None:
+        self._zaslona.pokaz("Cofanie zaliczek…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ,
+            polecenia.cofnij_zaliczki_wspolnikow,
+            miesiac=self._miesiac.text().strip(),
+            opis=f"Cofnięcie zaliczek wspólników za {self._miesiac.text().strip()}",
+        )
+
     # --- odpowiedzi ---
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -241,7 +255,7 @@ class EkranWspolnicySpolki(QWidget):
             self.odswiez_liste()
         elif id_polecenia == _POL_ZALICZKI:
             self._pokaz_zaliczki(wynik)  # type: ignore[arg-type]
-        elif id_polecenia == _POL_POLICZ:
+        elif id_polecenia in (_POL_POLICZ, _POL_COFNIJ):
             self.odswiez_zaliczki()
 
     def _wybrano_wspolnika(self, _indeks: int) -> None:
