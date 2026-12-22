@@ -171,9 +171,23 @@ def test_zamkniecie_roku_w_trakcie_roku_odmawia_i_nie_zapisuje(
     rok_gotowy_do_zamkniecia(baza_ksiegowa)
     csrf = zaloguj(klient, zegar)
     odp = klient.post("/rozliczenie-roczne/zamknij", data={**_dane(csrf), "potwierdzenie": f"ZAMKNIJ ROK {ROK}"})
-    assert odp.status_code == 200, odp.text
+    assert odp.status_code == 409, odp.text
     assert "jeszcze trwa" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_roku") == 0
+
+
+def test_gotowosc_roku_w_trakcie_roku_niesie_powod_jeszcze_trwa(ustawienia, baza_ksiegowa, monkeypatch):
+    """R204#2: strona i okno biorą gotowość z `pobierz_gotowosc_roku`. W trakcie roku niesie ona powód „jeszcze trwa”
+    i nie pozwala zamknąć roku, nawet gdy remanent i miesiące są gotowe."""
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(ROK, 12, 22))
+    rok_gotowy_do_zamkniecia(baza_ksiegowa)
+
+    gotowosc = polecenia.pobierz_gotowosc_roku(
+        ustawienia.cfg, baza_ksiegowa, ROK, kontekst=kontekst_testowy("gotowość roku w trakcie roku")
+    )
+
+    assert "jeszcze trwa" in gotowosc.powod_niegotowosci
+    assert gotowosc.mozna_zamknac is False
 
 
 @pokrywa_mutacje("zarejestruj_zalacznik_roczny_z_bajtow")
