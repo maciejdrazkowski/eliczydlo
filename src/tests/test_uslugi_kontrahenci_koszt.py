@@ -166,13 +166,13 @@ def test_przydzial_rozdzialu_jest_zaplata_w_komunikacie_kosztu(conn):
     )
     conn.commit()
 
-    bez_znacznika = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    bez_znacznika = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
     assert bez_znacznika.wylaczenia == ((2026, 12, Decimal("18000.00")),)
 
     conn.execute("UPDATE wyciag_pozycja_przypisanie_zakup SET zaplata_mpp = 1 WHERE pozycja_id = ?", (pozycja,))
     conn.commit()
 
-    z_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    z_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
     assert z_mpp.wylaczenia == ()
 
 
