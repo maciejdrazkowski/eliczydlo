@@ -539,6 +539,20 @@ def test_skoryguj_pit2_tak_bez_platnikow_odmawia_przed_zapisem(repo, monkeypatch
     assert [tuple(w) for w in _zapytaj(repo, sql)] == [(0, 1)]
 
 
+def test_pomoc_numeru_umowy_odsyla_do_istniejacego_polecenia(repo, capsys):
+    # Pomoc ma wskazywać polecenie, które istnieje: listę umów to `place umowa lista`, a `place umowy` nie ma.
+    for argv in (
+        ("place", "fep", "ustaw"),
+        ("place", "fep", "zakoncz"),
+        ("place", "zasilek-zus", "wniosek-wyrownania"),
+    ):
+        with pytest.raises(SystemExit):
+            _uruchom(repo, *argv, "--help")
+        wyjscie = " ".join(capsys.readouterr().out.split())
+        assert "place umowa lista" in wyjscie, argv
+        assert "place umowy" not in wyjscie, argv
+
+
 def test_natura_samochod_i_autorskie_na_pozycji_przez_cli(repo, monkeypatch, capsys):
     """Natura 300 zł i samochód do 60 kW przez 10 dni (250 × 10 / 30 = 83,33), udział autorski 1000 zł."""
     assert _dodaj_umowe(

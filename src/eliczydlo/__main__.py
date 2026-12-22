@@ -24641,13 +24641,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_fep_ustaw = place_fep_sub.add_parser(
         "ustaw", help="zapisz znacznik FEP w kartotece osoby z umowy od wskazanego dnia (art. 36 ust. 1 ustawy o emeryturach pomostowych)"
     )
-    place_fep_ustaw.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_fep_ustaw.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowa lista`")
     place_fep_ustaw.add_argument("--od-dnia", required=True, metavar="RRRR-MM-DD", help="od którego dnia składka FEP się liczy")
     place_fep_ustaw.add_argument("--podstawa", required=True, metavar="TEKST", help="podstawa, na której praca jest szczególna")
     place_fep_zakoncz = place_fep_sub.add_parser(
         "zakoncz", help="ostatni dzień obowiązku FEP z kartoteki osoby (art. 35 ust. 2 ustawy o emeryturach pomostowych)"
     )
-    place_fep_zakoncz.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_fep_zakoncz.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowa lista`")
     place_fep_zakoncz.add_argument("--do-dnia", required=True, metavar="RRRR-MM-DD", help="ostatni dzień pracy w szczególnych warunkach")
     place_zasilek_usun = place_zasilek_sub.add_parser(
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
@@ -24657,7 +24657,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "wniosek-wyrownania",
         help="wniosek o jednorazowe wyrównanie do 100 %% za urlop macierzyński (art. 31 ust. 4) za miesiąc bez nowego zasiłku 311",
     )
-    place_zasilek_wniosek.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_zasilek_wniosek.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowa lista`")
     place_zasilek_wniosek.add_argument(
         "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc należności, na którego listę wchodzi wyrównanie"
     )
