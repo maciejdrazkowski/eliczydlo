@@ -236,8 +236,8 @@ def _sprawdz_przesuniecie_progu(
             f"Dostawa z {dzien.isoformat()} przesuwa próg na wystawione wcześniej faktury: {'; '.join(przesuniete)}. "
             "Po przekroczeniu progu ich sprzedaż idzie w kraju konsumenta (art. 22a ust. 2 ustawy o VAT), a wystawiono "
             "je krajowo, więc po przekroczeniu wymagają korekty. Program nie zmienia wystawionych faktur (KSeF). "
-            "Aby zapisać tę dostawę mimo to, potwierdź wystawienie (`--potwierdzam-przesuniecie-progu-oss` w CLI, "
-            "zaznaczenie potwierdzenia w oknie i na stronie); korektę wystaw poza programem.",
+            "Aby zapisać tę dostawę mimo to, potwierdź wystawienie (`--potwierdzam-przesuniecie-progu-oss`); korektę "
+            "wystaw poza programem.",
             kod="oss.prog_przesuniety",
         )
 
