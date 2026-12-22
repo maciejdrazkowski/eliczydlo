@@ -282,10 +282,14 @@ def obrot_sprzedazy_vat_okresow(conn: sqlite3.Connection, *, od: str, do: str) -
     włącznie (RRRR-MM). Sprzedaż z kasy nie ma faktury, więc stoi tylko w `rejestr_vat_raport_kasy`,
     a do wartości sprzedaży wchodzi tak samo (art. 2 pkt 25 ustawy o VAT).
 
+    Faktura do paragonu (typ FP) dokumentuje sprzedaż już ujętą w raporcie kasy, więc jej wiersza nie dolicza się
+    drugi raz (art. 109 ust. 3d ustawy o VAT; tak samo `DaneOkresuJPK._sprzedaz_w_deklaracji`).
+
     Suma w Decimal: kolumny są tekstem, a SQL `SUM` nad tekstem liczyłby na floatach."""
     kolumny = ", ".join(_KOLUMNY_SPRZEDAZY_BRUTTO)
     wiersze = conn.execute(
-        f"SELECT {kolumny} FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ?",
+        f"SELECT {kolumny} FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ? "
+        "AND (typ_dokumentu IS NULL OR typ_dokumentu <> 'FP')",
         (od, do),
     ).fetchall()
     wiersze += conn.execute(

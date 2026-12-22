@@ -306,3 +306,24 @@ def test_sama_sprzedaz_z_kasy_ponad_limit_odmawia_v7k(conn):
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
     assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
+
+
+def test_faktura_do_paragonu_nie_liczy_sie_w_limicie_drugi_raz(conn):
+    # Limit 2 000 000 euro przy kursie 4,20 to 8 400 000 zł. Sprzedaż z kasy 8 000 000,00 zł brutto (raport RO)
+    # i faktura do paragonu 500 000,00 zł brutto (typ FP) to jedna sprzedaż, więc obrót to 8 000 000,00 zł.
+    # Ręcznie: 8 000 000 / 1,23 = 6 504 065,04 zł netto, VAT 1 495 934,96 zł; 500 000 / 1,23 = 406 504,07 zł
+    # netto, VAT 93 495,93 zł. Gdyby FP dolicza się drugi raz, obrót wyszedłby 8 500 000,00 zł i V7K by odmówił.
+    _potwierdz(conn, "4.20")
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '8000000.00', "
+        "'6504065.04', '1495934.96', '6504065.04', '1495934.96')"
+    )
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, k_19, k_20, typ_dokumentu) "
+        "VALUES ('2026-05', 1, 'BRAK', 'Osoba prywatna', 'FP/2026/1', '2026-05-20', "
+        "'406504.07', '93495.93', 'FP')"
+    )
+    assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2026) == Decimal("8000000.00")
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
