@@ -9,6 +9,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Zapłata rozdzielona na kilka faktur zakupu: domknięcie zapisuje powiązanie każdej faktury z wpłatą. Po `ksiegi rozrachunki cofnij` ponowne domknięcie rozlicza tę samą wpłatę zamiast księgować ją drugi raz. `bank cofnij-rozdzial-zakupu` odmawia przy czynnym dekrecie wpłaty (najpierw storno), a po stornie przechodzi.
+- Zapłata rozdzielona na faktury zakupu: rozliczenie jednej faktury nie ukrywa drugiej. Ponowne domknięcie rozlicza tylko fakturę, która została bez rozliczenia.
+- Rozdzielona zapłata zakupu nie może być jednocześnie zwrotem nadpłaty zaliczki: ruch zaliczki z wyciągu odmawia pozycji rozdzielonej na faktury zakupu, przed zapisem.
+- Propozycje wpisów z reguł nie pokazują pozycji rozdzielonej na faktury zakupu, więc ich przyjęcie nie kończy się odmową rozdziału.
+- Automat nie pyta o MPP przy fakturze, której P_18A nie da się odczytać, gdy brutto w złotych nie przekracza 15 000 zł. Przy nieznanym kursie program dalej pyta.
 - Poprawka danych środka przy złożonym JPK: kontrola sprawdza pełny okres RRRR-MM, więc poprawka przechodzi, gdy złożony JPK jest za wcześniejszy okres, a odmawia dla okresu korekty z komunikatem, który go podaje (wcześniej odmawiała zawsze).
 - Zakup z połową VAT z pojazdu i udziałem 50 % zapisanym przy wierszu liczy się w korekcie rocznej K_45 i nie idzie już do wyjaśnień jako pojazd bez wiersza.
 - Pojazd z wpisem i prawem `brak` (proporcja 0 %) dostaje korektę z proporcji na plus w K_44 (art. 91 ust. 1), a jego zbycie idzie do wyjaśnień.
