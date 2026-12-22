@@ -361,6 +361,42 @@ def rozstrzygnij(
     return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan, odswiez_widok=True)
 
 
+@router.post("/bank/data-zlecenia")
+def data_zlecenia_zaplaty(
+    request: Request,
+    pozycja_id: str = Form(""),
+    data_zlecenia: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Uzupełnienie daty zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu. Ta sama usługa co
+    `bank zlecenie`; pusta albo zła data to odmowa przed zapisem."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    if not data_zlecenia.strip():
+        raise HTTPException(status_code=400, detail="Podaj datę zlecenia przelewu (RRRR-MM-DD).")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.ustaw_date_zlecenia(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                data_zlecenia=data_zlecenia.strip(),
+                kontekst=kon.kontekst(f"strona: pozycja wyciągu #{pozycja} — data zlecenia"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: data zlecenia {data_zlecenia.strip()}."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_data_zlecenia:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Data zlecenia przelewu", wynik, stan, odswiez_widok=True)
+
+
 @router.post("/bank/domknij-rozrachunki")
 def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Response:
     """Tor ksiąg handlowych: dekrety wpłat i rozliczenia rozrachunków z

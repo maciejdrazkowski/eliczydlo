@@ -701,6 +701,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         # `bank import-csv` i `bank rachunek ustaw-walute`: bez odmowy przed wywołaniem domenowym.
         (_MODUL_ADAPTERA, "importuj_csv_wyciagu"),
         (_MODUL_ADAPTERA, "ustaw_walute_rachunku"),
+        # `bank zlecenie`: data zlecenia dopasowanej zapłaty, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "ustaw_date_zlecenia"),
         # `ryczalt przychod najem-ustaw`: `__main__.py` woła adapter wprost, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_najem_prywatny_ryczalt"),
         (_MODUL_ADAPTERA, "ustaw_dane_kontrahenta_ryczalt"),

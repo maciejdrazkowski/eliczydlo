@@ -1216,6 +1216,41 @@ def ustaw_znacznik_mpp(conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp
         )
 
 
+def ustaw_date_zlecenia(conn: sqlite3.Connection, pozycja_id: int, *, data_zlecenia: date) -> None:
+    """Uzupełnia datę zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu. Dopasowanie automatyczne
+    i wpisy sprzed migracji 0319 zostawiają ją pustą, a zatwierdzenia nie da się powtórzyć. Ocena kosztu bierze
+    rachunek i status VAT dostawcy na tę datę (art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT), więc program nie zgaduje jej z daty
+    waluty. Zmienia wyłącznie datę zlecenia: kwoty, MPP i różnica kursowa zostają bez zmian."""
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, data_waluty, faktura_zakupu_id, data_zlecenia FROM wyciag_pozycja WHERE id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise BankError(f"Nie ma pozycji wyciągu o numerze {pozycja_id}.", kod="bank.pozycja")
+        if wiersz[2] is None:
+            raise BankError(
+                "Pozycja nie jest dopasowana do faktury zakupu. Data zlecenia dotyczy tylko zapłaty za fakturę zakupu.",
+                kod="bank.data_zlecenia_nie_dotyczy",
+            )
+        if data_zlecenia > date.fromisoformat(wiersz[1]):
+            raise BankError(
+                "Data zlecenia przelewu nie może być późniejsza niż data waluty na wyciągu.",
+                kod="bank.data_zlecenia_po_walucie",
+            )
+        conn.execute(
+            "UPDATE wyciag_pozycja SET data_zlecenia = ? WHERE id = ?", (data_zlecenia.isoformat(), pozycja_id)
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="data_zlecenia_ustawiona",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={"id": pozycja_id, "data_zlecenia": wiersz[3]},
+            dane_po={"id": pozycja_id, "data_zlecenia": data_zlecenia.isoformat()},
+        )
+
+
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int) -> None:
     """Druga z dwóch czynności rozstrzygnięcia (obok
     `zatwierdz_dopasowanie` wyżej): właściciel stwierdza, że ŻADEN

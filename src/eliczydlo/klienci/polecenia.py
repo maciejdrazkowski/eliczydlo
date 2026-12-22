@@ -5675,6 +5675,17 @@ def _data_zlecenia(tekst: str) -> date:
         raise BankError("Data zlecenia przelewu ma postać RRRR-MM-DD.", kod="bank.data_zlecenia_zle") from None
 
 
+def ustaw_date_zlecenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, data_zlecenia: str, kontekst: Kontekst
+) -> WynikRozstrzygniecia:
+    """Data zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu (np. z dopasowania automatycznego,
+    które jej nie ustawia). Okno, strona i `bank zlecenie` wołają tę samą usługę; data w postaci
+    RRRR-MM-DD przechodzi przez `_data_zlecenia`, bez zgadywania."""
+    return uslugi_bank.ustaw_date_zlecenia(
+        cfg, conn, pozycja_id, data_zlecenia=_data_zlecenia(data_zlecenia), kontekst=kontekst
+    )
+
+
 def oznacz_bez_dopasowania(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
 ) -> None:

@@ -147,6 +147,23 @@ def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_ses
     ).fetchone()[0] == 1
 
 
+@pokrywa_mutacje("ustaw_date_zlecenia")
+def test_data_zlecenia_dla_pozycji_bez_faktury_zakupu_to_odmowa_bez_zapisu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona ma tę samą usługę co CLI: pozycja bez faktury zakupu nie dostaje daty zlecenia, a odmowa
+    domeny wraca jako zdanie po polsku."""
+    bez_faktury = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("12.34"), opis="oplata bankowa data-zlecenia")
+
+    odp = klient.post(
+        "/bank/data-zlecenia",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "pozycja_id": str(bez_faktury), "data_zlecenia": "2026-12-10"},
+    )
+
+    assert odp.status_code == 200 and "dotyczy tylko zapłaty za fakturę zakupu" in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (bez_faktury,)
+    ).fetchone()[0] is None
+
+
 def test_rozstrzygniecie_ze_zlym_ksztaltem_pol_to_400_przed_zuzyciem_tokenu(klient, csrf_sesji):
     baza = {"csrf": csrf_sesji, "token_operacji": TOKEN, "pozycja_id": "1"}
     assert klient.post("/bank/rozstrzygnij", data={**baza, "wybor": "sprzedaz"}).status_code == 400

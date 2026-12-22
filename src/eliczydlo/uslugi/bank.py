@@ -309,6 +309,19 @@ def zatwierdz_dopasowanie(
         return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi=uwagi)
 
 
+def ustaw_date_zlecenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, data_zlecenia: date, kontekst: Kontekst
+) -> WynikRozstrzygniecia:
+    """Uzupełnia datę zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu, np. wpisanej
+    automatem bez tej daty. Ta sama funkcja w CLI (`bank zlecenie`), oknie i na stronie. Zmienia `wyciag_pozycja`,
+    więc jak każda mutacja tej tabeli kończy się regeneracją `wyciagi-{rok}.csv`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=data_zlecenia)
+        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="")
+
+
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
     """Rozstrzyga JEDNĄ niepewną pozycję jako „żaden kandydat nie
     pasuje" — druga z dwóch czynności rozstrzygnięcia (

@@ -10464,6 +10464,28 @@ def _polecenie_bank_rachunek_dodaj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_zlecenie(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klienci_polecenia.ustaw_date_zlecenia(
+            cfg,
+            conn,
+            args.pozycja,
+            data_zlecenia=args.data,
+            kontekst=_kontekst(cfg, f"bank zlecenie #{args.pozycja}"),
+        )
+    except BankError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Pozycja wyciągu {args.pozycja}: data zlecenia {args.data}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_rachunek_ustaw_walute(args: argparse.Namespace) -> int:
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
@@ -20653,6 +20675,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    bank_zlecenie_parser = bank_sub.add_parser(
+        "zlecenie",
+        help="uzupełnia datę zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu",
+    )
+    bank_zlecenie_parser.add_argument("--pozycja", type=int, required=True, help="numer pozycji wyciągu")
+    bank_zlecenie_parser.add_argument(
+        "--data",
+        required=True,
+        metavar="RRRR-MM-DD",
+        help="data zlecenia przelewu (dzień z potwierdzenia banku); nie może być późniejsza niż data waluty",
+    )
+
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
     bank_rozrachunki_parser = bank_sub.add_parser(
@@ -24285,6 +24319,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_dopasuj(args)
         if args.bank_polecenie == "rozstrzygnij":
             return _polecenie_bank_rozstrzygnij(args)
+        if args.bank_polecenie == "zlecenie":
+            return _polecenie_bank_zlecenie(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)
         if args.bank_polecenie == "rozrachunki":

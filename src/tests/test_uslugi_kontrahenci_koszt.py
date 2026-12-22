@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bank import dopasowanie as bank_dopasowanie
+from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
@@ -390,6 +391,44 @@ def test_faktura_w_euro_zaplata_z_rachunku_bez_waluty_w_kartotece_nie_jest_oceni
     assert wynik.wylaczenia == ()
 
 
+def test_zaplata_bez_daty_zlecenia_dostaje_date_po_dopasowaniu_i_wylacza_koszt(conn):
+    """Faktura 10.12.2026 na 20 000 zł, zapłata z wyciągu 16.12.2026 na rachunek spoza wykazu. Dopasowanie
+    automatyczne nie ustawia daty zlecenia (NULL): zapłata wpada do „bez daty” i nie wyłącza kosztu. Po uzupełnieniu
+    zlecenia na 15.12.2026 (status VAT czynny tego dnia, rachunek poza wykazem) koszt wypada w 12.2026 o 20 000 zł."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/50")
+    _zasiej_status_vat(conn, "2026-12-15")
+    pozycja_id = _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h50")
+    conn.execute("UPDATE wyciag_pozycja SET data_zlecenia = NULL WHERE id = ?", (pozycja_id,))
+    conn.commit()
+
+    przed = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert przed.wylaczenia == ()
+    assert przed.bez_daty == ((2026, 12, Decimal("20000.00")),)
+    assert "Nie ustalono, czy zapłata" in przed.tekst
+
+    bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=date(2026, 12, 15))
+
+    po = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert po.bez_daty == ()
+    assert po.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+
+
+def test_data_zlecenia_po_walucie_i_dla_pozycji_bez_faktury_to_odmowa(conn):
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/51")
+    pozycja_id = _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h51")
+    obca = _zasiej_zaplate_z_wyciagu(conn, None, "5.00", "2026-12-16", _RACHUNEK_SPOZA, "h52")
+
+    with pytest.raises(BankError) as po_walucie:
+        bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=date(2026, 12, 17))
+    with pytest.raises(BankError) as bez_faktury:
+        bank_dopasowanie.ustaw_date_zlecenia(conn, obca, data_zlecenia=date(2026, 12, 15))
+
+    assert po_walucie.value.kod == "bank.data_zlecenia_po_walucie"
+    assert bez_faktury.value.kod == "bank.data_zlecenia_nie_dotyczy"
+
+
 def test_faktura_w_walucie_bez_kursu_nbp_zglasza_brak_oceny(conn):
     faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/12")
     conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
@@ -467,7 +506,7 @@ def test_zaplata_bez_daty_zlecenia_nie_wyklucza_kosztu_tylko_jest_nieustalona(co
     assert wynik.nieustalone == ()
     assert wynik.ostrzezenia == ()
     assert wynik.bez_daty == ((2026, 12, Decimal("20000.00")),)
-    assert "Podaj datę zlecenia" in wynik.tekst
+    assert "bank zlecenie --pozycja" in wynik.tekst
 
     zagraniczna = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/23")
     conn.execute("UPDATE faktura_zakupu SET kraj_dostawcy = 'IE' WHERE id = ?", (zagraniczna,))

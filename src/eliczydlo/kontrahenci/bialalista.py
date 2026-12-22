@@ -451,7 +451,7 @@ def komunikat_kosztu(
         linie.append(
             f"Nie ustalono, czy zapłata {formatuj_kwote(kwota)} zł z miesiąca {miesiac:02d}.{rok} wpływa na koszt "
             "albo na odpowiedzialność solidarną: brak daty zlecenia przelewu, a od niej zależy wykaz i status VAT "
-            "dostawcy. Podaj datę zlecenia przy zatwierdzeniu dopasowania."
+            "dostawcy. Podaj ją poleceniem `bank zlecenie --pozycja N --data RRRR-MM-DD` (okno i strona robią to samo)."
         )
     if bez_skutku:
         linie.append(
