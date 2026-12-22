@@ -1200,6 +1200,14 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
 def _polecenie_ksiegi_okres_popraw(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
+    # Zła data to BŁĄD przed otwarciem bazy, a nie ślad stosu z `date.fromisoformat` w środku wywołania.
+    try:
+        _data_z_argumentu("--od", args.od)
+        _data_z_argumentu("--do", args.do)
+        _data_z_argumentu("--poczatek-roku-obrotowego", args.poczatek_roku_obrotowego)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         uslugi_ksiegi.popraw_okres_obrotowy(
