@@ -96,7 +96,12 @@ class Spolka:
         self.sciezka_bazy = sciezka_bazy
 
 def _zaloz_spolke(
-    tmp_path: Path, czestotliwosc_jpk: str, czestotliwosc_zaliczek_cit: str = "miesieczna", *, data_do: date = _KONIEC
+    tmp_path: Path,
+    czestotliwosc_jpk: str,
+    czestotliwosc_zaliczek_cit: str = "miesieczna",
+    *,
+    data_do: date = _KONIEC,
+    pierwszy_po_zmianie_roku: bool = False,
 ):
     """Spółka z o.o. z otwartym okresem obrotowym 2026, zasianym planem
     kont i kartoteką podatkową — czyli podmiot, któremu program ma już
@@ -125,6 +130,7 @@ def _zaloz_spolke(
         data_od=_START,
         data_do=data_do,
         podstawa=None if data_do == _KONIEC else "okres testowy dłuższy niż 12 miesięcy",
+        pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
     )
     osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
@@ -171,8 +177,11 @@ def spolka_kwartalna(tmp_path: Path):
 
 @pytest.fixture
 def spolka_13_miesiecy(tmp_path: Path):
-    """Spółka z okresem obrotowym 1.01.2026-31.01.2027: trzynaście miesięcy, z miesiącem spoza roku 2026."""
-    yield from _zaloz_spolke(tmp_path, "miesieczna", data_do=date(2027, 1, 31))
+    """Spółka z okresem obrotowym 1.01.2026-31.01.2027: trzynaście miesięcy, z miesiącem spoza roku 2026.
+
+    Spółka powstała 1.01.2026, przed drugą połową roku obrotowego, więc taki okres wolno tylko jako pierwszy
+    okres po zmianie roku obrotowego (art. 3 ust. 1 pkt 9 UoR): flaga `pierwszy_po_zmianie_roku`."""
+    yield from _zaloz_spolke(tmp_path, "miesieczna", data_do=date(2027, 1, 31), pierwszy_po_zmianie_roku=True)
 
 
 @pytest.fixture
@@ -1720,7 +1729,7 @@ def test_podglad_miesiaca_nie_kieruje_pozycji_w_walucie_obcej_do_domkniecia(spol
     jeszcze nie zdjął. Pozycja z rachunku w EUR (1230,00 EUR) dostaje polecenie ręcznego rozliczenia, bo domknięcie jej
     nie zamknie. Pozycja z rachunku w PLN (1230,00 zł) dalej dostaje polecenie domknięcia. Bez poprawki obie dostają
     to samo polecenie domknięcia, a domknięcie zaksięguje pozycję w EUR jako złotówki."""
-    cfg, conn = spolka
+    cfg, conn = spolka.cfg, spolka.conn
     faktura_eur = _wstaw_fakture_sprzedazy(conn, numer="FV/2026/1")
     faktura_pln = _wstaw_fakture_sprzedazy(conn, numer="FV/2026/2")
     for faktura_id in (faktura_eur, faktura_pln):

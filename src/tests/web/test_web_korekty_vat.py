@@ -798,6 +798,9 @@ def test_trzy_wpisy_korekt_maja_formularze_na_stronie_vat_i_jpk(klient, csrf_ses
 
 @pokrywa_mutacje("popraw_oddanie_korekty_vat")
 def test_oddanie_z_formularza_wyrownuje_zapis_korekty(klient, csrf_sesji, baza_ksiegowa):
+    # Oddanie sprawdza, który okres K_44 jest już złożony, a ten okres bierze się z profilu (metoda JPK). Bez profilu
+    # metoda jest nieznana i odmowa jest właściwa, więc scena zakłada profil jak inne testy tej strony.
+    oznacz_profil_vat(baza_ksiegowa)
     faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
     klient.post(
         "/vat-jpk/korekty/zmiana",
@@ -895,7 +898,7 @@ def test_dane_srodka_nabycia_z_formularza_zapisuja_rok_i_rodzaj(klient, csrf_ses
         prawo_do_odliczenia="czesciowe",
         proporcja=Decimal("0.5"),
         srodek_trwaly=True,
-    )
+    ).id
     baza_ksiegowa.commit()
 
     odp = klient.post(
@@ -935,7 +938,7 @@ def test_dane_srodka_nabycia_bez_roku_to_odmowa_bez_zapisu(klient, csrf_sesji, b
         prawo_do_odliczenia="czesciowe",
         proporcja=Decimal("0.5"),
         srodek_trwaly=True,
-    )
+    ).id
     baza_ksiegowa.commit()
 
     odp = klient.post(

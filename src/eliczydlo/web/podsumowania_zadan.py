@@ -128,6 +128,16 @@ _DOKONCZ_KSIEGOWANIE = (
 )
 
 
+def _ksef_zamknij_szkic(wynik: dict[str, Any]) -> list[str]:
+    """Zamknięty szkic po próbie: faktura odrzucona z powodem, a zastępcza tą samą drogą co w CLI."""
+    r = wynik.get("rozstrzygniecie") or {}
+    numer = tekst(r.get("numer"))
+    return [
+        f"Szkic {numer} zamknięty jako odrzucony z powodem. Faktura nie jest w obrocie.",
+        "Dowód: wpis faktura_szkic_zamkniety w dzienniku zdarzeń.",
+    ]
+
+
 def _ksef_rozstrzygnij_probe(wynik: dict[str, Any]) -> list[str]:
     r = wynik.get("rozstrzygniecie") or {}
     numer, powod = tekst(r.get("numer")), tekst(r.get("powod"))
@@ -459,9 +469,11 @@ def _ksef_ponow_wysylke(wynik: Any) -> list[str]:
     if not isinstance(wynik, dict):
         return []
     linie = [
-        f"Faktura {tekst(wynik.get('numer'))}: wysłano zapisaną treść bez zmian, status "
-        f"{tekst(wynik.get('status'))}, numer KSeF: {tekst(wynik.get('nr_ksef')) or '(brak)'}.",
-        "Księgowanie domknij: `faktury dokoncz-ksiegowanie` (JDG: wpis KPiR, spółka: dekret, z --termin).",
+        f"Faktura {tekst(wynik.get('numer'))}: wysłano zapisaną treść bez zmian do środowiska "
+        f"{tekst(wynik.get('srodowisko'))}, status {tekst(wynik.get('status'))}, numer KSeF: "
+        f"{tekst(wynik.get('nr_ksef')) or '(brak)'}.",
+        f"Księgowanie domknij: `faktury dokoncz-ksiegowanie --faktura {tekst(wynik.get('faktura_id'))}` "
+        "(JDG: wpis KPiR; spółka: dekret, dopisz `--termin RRRR-MM-DD`).",
     ]
     if wynik.get("ostrzezenie_pliku_upo"):
         linie.append(f"UWAGA: UPO nie zapisano do pliku: {tekst(wynik.get('ostrzezenie_pliku_upo'))}")
@@ -496,6 +508,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "ksef_ponow_wysylke": _ksef_ponow_wysylke,
     "ksef_pull": _ksef_pull,
     "ksef_rozstrzygnij_probe": _ksef_rozstrzygnij_probe,
+    "ksef_zamknij_szkic": _ksef_zamknij_szkic,
     "ksef_wniosek_certyfikat": _ksef_wniosek_certyfikat,
     "faktura_wystaw": _faktura_wystaw,
     "faktura_zaliczkowa": _faktura_wystaw,

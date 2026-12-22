@@ -21,9 +21,10 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
+from eliczydlo.uslugi import kolejka
 from eliczydlo.web import podsumowania_zadan
 from eliczydlo.worker import petla
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tekst_widoczny
 from tests.web.pomocnicze_miesiaca import wiersze
@@ -208,3 +209,87 @@ def test_podsumowanie_zadania_pokazuje_plan_do_wznowienia_tylko_gdy_plan_zostal(
         podsumowania_zadan.podsumuj("ksef_ponow_wysylke", {"wynik": {**wynik, "plan_do_wznowienia": None}})
     )
     assert "Plan cykliczny" not in bez_planu
+
+
+TOKEN_ZAMKNIJ = "token-zamknij-0123456789abcdef"
+
+
+@pokrywa_mutacje("zamknij_szkic_nie_do_ponowienia")
+def test_zamkniecie_szkicu_bez_frazy_nic_nie_zleca(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch
+):
+    """Zamknięcie szkicu po próbie odrzuca fakturę, więc strona wymaga pisemnej frazy z numerem i środowiskiem próby.
+    Bez frazy odmowa przed kolejką: nic nie zlecone, faktura w tym samym stanie."""
+    faktura_id = _szkic_z_zamknieta_proba(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+    stan_przed = wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id)
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/zamknij-szkic",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_ZAMKNIJ,
+            "uzasadnienie": "sprawdzono w aplikacji KSeF",
+            "potwierdzenie": "tak",
+        },
+    )
+
+    assert odp.status_code == 400
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM kolejka_zadan WHERE rodzaj = 'ksef_zamknij_szkic'") == [(0,)]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == stan_przed
+
+
+@pokrywa_mutacje("zamknij_szkic_nie_do_ponowienia")
+def test_zamkniecie_szkicu_z_fraza_zleca_zadanie_workerowi(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch
+):
+    """Z pisemną frazą strona zleca zadanie `ksef_zamknij_szkic` z uzasadnieniem i potwierdzeniem. Odpytanie KSeF
+    idzie w workerze, nie tutaj: w kolejce jest jedno zadanie, a faktura jeszcze nie jest odrzucona."""
+    faktura_id = _szkic_z_zamknieta_proba(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+    numer = wiersze(baza_ksiegowa, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]
+    fraza = f"ZAMKNIJ SZKIC TEST {numer}"
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/zamknij-szkic",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_ZAMKNIJ,
+            "uzasadnienie": "sprawdzono w aplikacji KSeF",
+            "potwierdzenie": fraza,
+        },
+    )
+
+    assert odp.status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM kolejka_zadan WHERE rodzaj = 'ksef_zamknij_szkic'") == [(1,)]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("robocza",)]
+    assert len(wysylki) == 1, "zlecenie zamknięcia nie wysyła faktury"
+
+
+TOKEN_PONOW_DRUGI = "token-ponow-drugi-0123456789abcdef"
+
+
+def test_dwa_zadania_ponowienia_tego_samego_szkicu_wysylaja_raz(baza_ksiegowa, ustawienia, wysylki, monkeypatch):
+    """Dwa zlecenia ponowienia tej samej faktury z różnymi tokenami (np. dwa kliknięcia z dwóch okien). Kolejka
+    deduplikuje tylko po tokenie, więc oba zadania trafiają do workera. Pierwsze wysyła i zamyka szkic jako przyjęty,
+    drugie widzi status `przyjeta` i odmawia PRZED wysyłką: w KSeF jest jedna faktura, w bazie jeden wiersz."""
+    faktura_id = _szkic_z_zamknieta_proba(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+    for token in (TOKEN_PONOW, TOKEN_PONOW_DRUGI):
+        kolejka.zlec(
+            baza_ksiegowa,
+            token,
+            "ksef_ponow_wysylke",
+            {"faktura_id": faktura_id},
+            kontekst=kontekst_testowy("test: dwa zadania ponowienia"),
+        )
+
+    pierwsze = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    drugie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+
+    assert pierwsze is not None and pierwsze.stan == "zakonczone", pierwsze
+    assert drugie is not None and drugie.stan == "blad", drugie
+    assert "faktury.ponow_zly_stan" in drugie.wynik["blad"], drugie.wynik
+    assert len(wysylki) == 2, "jedna wysyłka ponowienia (plus pierwsza próba z fixture), drugie zadanie nic nie wysyła"
+    numer = wiersze(baza_ksiegowa, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE numer = ?", numer) == [(1,)], "drugie zadanie nie wstawia duplikatu"
+    assert wiersze(
+        baza_ksiegowa, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", faktura_id
+    ) == [("przyjeta", _NR_KSEF)]

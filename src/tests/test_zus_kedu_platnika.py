@@ -2910,6 +2910,28 @@ def test_jdg_zawieszona_w_calym_miesiacu_z_osoba_na_zleceniu_dra_bez_bloku_wlasc
     assert xml.xpath("count(/k:KEDU/k:ZUSDRA/k:II)", namespaces=NS) == 1
 
 
+def test_jdg_po_koncu_dzialalnosci_dra_z_wyplata_bez_bloku_wlasciciela(tmp_path, conn, kontekst):
+    # Działalność i umowa Anny do 31.07.2026, lista za lipiec wypłacona w sierpniu, więc DRA jest za sierpień. Właściciel
+    # po lipcu nie ma tytułu, choć jego okres w kartotece nie ma daty końca. Ręcznie dla 6000 zł i stopy 1,67 %:
+    # IV.37 = 585,60 + 585,60 + 90,00 + 390,00 + 147,00 + 100,20 = 1898,40; zdrowotna (6000 − 822,60) × 9 % = 465,97.
+    # Składki właściciela od 5652 zł i jego zdrowotna nie wchodzą.
+    cfg = _cfg(tmp_path, forma="jdg")
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 7, 31)
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    anna = _umowa(cfg, conn, kontekst, obowiazuje_do_tekst="2026-07-31")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-07", [(anna, "6000.00")])
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-08", dzis=DZIS)
+
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("1898.40")
+    assert wynik.zdrowotna == Decimal("465.97")
+    xml = etree.fromstring(wynik.sciezka.read_bytes())
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p3") == PESEL_WLASCICIEL
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)) == 1
+
+
 def test_stopa_wypadkowa_dra_idzie_z_miesiaca_wyplaty(tmp_path, conn, kontekst, monkeypatch):
     # Płace za marzec 2026 wypłacone 10.04.2026 niosą składki DRA za kwiecień, więc stopa to stopa kwietnia.
     # Płatnik ma 10 ubezpieczonych (stopa z kartoteki): do 31.03 1,20 %, od 1.04 2,00 %. Anna 6000 zł:

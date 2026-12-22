@@ -652,6 +652,18 @@ def _wymagaj_ponowienia_korekty(
             "drugą korektę tej samej sprzedaży. Nic nie wysłano.",
             kod="faktury.ponow_druga_korekta",
         )
+    # Korekta idzie do KSeF od razu, więc jej P_1 musi być dniem wysyłki (jak w `_przygotuj_korekte`). Ponowienie
+    # z datą z pierwszej próby wysłałoby ją w innym dniu niż wystawienie, więc odmowa przed wysyłką.
+    dzisiaj = zegar.teraz().date()
+    if dane.data_wystawienia != dzisiaj:
+        raise FakturyError(
+            f"Korekta {numer} ma datę wystawienia {dane.data_wystawienia.isoformat()}, a dziś jest {dzisiaj.isoformat()}. "
+            "Korekta idzie do KSeF od razu, więc ponowienie z datą z pierwszej próby wysłałoby ją w innym dniu niż "
+            "wystawienie. Nic nie wysłano.\n"
+            f"CO ZROBIĆ: zamknij szkic (`python -m eliczydlo faktury zamknij-szkic --id {szkic_id} --uzasadnienie \"...\" "
+            "--potwierdzam`) i wystaw korektę dzisiaj.",
+            kod="faktury.ponow_korekta_inna_data",
+        )
     rok, _miesiac, data_zdarzenia = _okres_kpir_korekty(
         conn,
         korygowana_id=korygowana_id,

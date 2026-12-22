@@ -33,6 +33,7 @@ from eliczydlo.gui.dialogi_ksef import (
     DokonczenieKsiegowaniaDialog,
     PotwierdzenieDosylkiDialog,
     PotwierdzeniePonowieniaDialog,
+    ZamknijSzkicDialog,
     PrzypadekOfflineDialog,
     RaportKasyDialog,
     ZadekretujFaktureSprzedazyDialog,
@@ -75,9 +76,11 @@ _POL_USUN_RAPORT_KASY = "faktury_sprzedazy_usun_raport_kasy"
 _POL_STORNO_RAPORT_KASY = "faktury_sprzedazy_storno_raportu_kasy"
 _POL_DOSYLKA = "faktury_sprzedazy_dosylka"
 _POL_PONOW = "faktury_sprzedazy_ponow_wysylke"
+_POL_PODSUMOWANIE_PONOW = "faktury_sprzedazy_podsumowanie_ponowienia"
 _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
 _POL_SRODOWISKO = "faktury_sprzedazy_srodowisko_offline"
 _POL_RODZAJ_ZAL15 = "faktury_sprzedazy_rodzaj_zal15"
+_POL_ZAMKNIJ_SZKIC = "faktury_sprzedazy_zamknij_szkic"
 _POL_ZAPLATA_KASOWA = "faktury_sprzedazy_zaplata_kasowa"
 _POL_LISTA_ZAPLAT = "faktury_sprzedazy_lista_zaplat_kasowych"
 _POL_COFNIJ_ZAPLATE = "faktury_sprzedazy_cofnij_zaplate_kasowa"
@@ -170,6 +173,13 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_ponow.setToolTip(
             "Dla zaznaczonego szkicu, którego próba wysyłki została zamknięta jako nie doszła: wysyła do KSeF "
             "dokładnie tę samą treść XML, bez formularza. Potwierdzenie pokazuje środowisko próby przed wysyłką."
+        )
+        self._przycisk_zamknij_szkic = QPushButton("Zamknij szkic…")
+        self._przycisk_zamknij_szkic.setEnabled(False)
+        self._przycisk_zamknij_szkic.setToolTip(
+            "Dla zaznaczonego szkicu po próbie, której nie da się ponowić: program najpierw zapyta KSeF o każdą próbę "
+            "tego szkicu. Gdy KSeF zna fakturę, nie odpowiada albo od próby nie minęło 30 minut, nic nie zapisze. "
+            "Zamknięta faktura jest odrzucona z powodem i nie wchodzi do obrotu."
         )
         self._przycisk_przypadek = QPushButton("Przypadek offline…")
         self._przycisk_srodowisko = QPushButton("Środowisko offline…")
@@ -289,6 +299,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_storno_raportu_kasy)
         pasek.addWidget(self._przycisk_dosylka)
         pasek.addWidget(self._przycisk_ponow)
+        pasek.addWidget(self._przycisk_zamknij_szkic)
         pasek.addWidget(self._przycisk_przypadek)
         pasek.addWidget(self._przycisk_srodowisko)
         pasek.addWidget(self._przycisk_rodzaj_zal15)
@@ -351,6 +362,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_storno_raportu_kasy.clicked.connect(self._storno_raportu_kasy)
         self._przycisk_dosylka.clicked.connect(self._doslij_do_ksef)
         self._przycisk_ponow.clicked.connect(self._ponow_wysylke)
+        self._przycisk_zamknij_szkic.clicked.connect(self._zamknij_szkic)
         self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
         self._przycisk_srodowisko.clicked.connect(self._srodowisko_offline)
         self._przycisk_rodzaj_zal15.clicked.connect(self._rodzaj_zal15)
@@ -374,6 +386,8 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_WYSTAW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DOSYLKA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PONOW, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_PODSUMOWANIE_PONOW, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_ZAMKNIJ_SZKIC, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PRZYPADEK, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_LISTA_ZAPLAT, self._blad)
@@ -494,8 +508,13 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_DOSYLKA:
             self._pokaz_wynik_dosylki(wynik)
             self.odswiez()
+        if id_polecenia == _POL_PODSUMOWANIE_PONOW:
+            self._pokaz_potwierdzenie_ponowienia(wynik)
         if id_polecenia == _POL_PONOW:
             self._pokaz_wynik_ponowienia(wynik)
+            self.odswiez()
+        if id_polecenia == _POL_ZAMKNIJ_SZKIC:
+            self._pokaz_wynik_zamkniecia_szkicu(wynik)
             self.odswiez()
         if id_polecenia == _POL_PRZYPADEK:
             self._pokaz_wynik_przypadku(wynik)
@@ -520,14 +539,26 @@ class EkranFakturySprzedazy(QWidget):
             self.odswiez()
 
     def _ponow_wysylke(self) -> None:
-        """Ponowienie wysyłki szkicu z zamkniętą próbą: ta sama funkcja co `faktury ponow-wysylke` i strona
-        (`polecenia.ponow_wysylke_zapisanej`). Okno przekazuje tylko id faktury, a treść bierze z zapisanego XML.
-        Akcja istnieje wyłącznie dla wiersza z `ponowienie_mozliwe`; dialog pokazuje środowisko próby przed wysyłką."""
+        """Ponowienie wysyłki szkicu z zamkniętą próbą. Krok 1: odczyt przez wątek roboczy (`polecenia.podsumowanie_ponowienia`):
+        numer, środowisko próby i data P_1 z zapisanej treści. Okno nie czyta bazy. Krok 2 po potwierdzeniu właściwa
+        wysyłka, ta sama funkcja co `faktury ponow-wysylke` i strona (`polecenia.ponow_wysylke_zapisanej`). Akcja istnieje
+        wyłącznie dla wiersza z `ponowienie_mozliwe`."""
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or not wiersz.ponowienie_mozliwe:
             return
-        srodowisko = wiersz.srodowisko_proby or ""
-        dialog = PotwierdzeniePonowieniaDialog(wiersz.numer, srodowisko, parent=self)
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODSUMOWANIE_PONOW,
+            polecenia.podsumowanie_ponowienia,
+            faktura_id=wiersz.id,
+            opis=f"Podsumowanie ponowienia wysyłki faktury {wiersz.numer}",
+        )
+
+    def _pokaz_potwierdzenie_ponowienia(self, podsumowanie) -> None:
+        """Krok 2: dialog z numerem, środowiskiem próby, datą P_1 i ostrzeżeniem z usługi. Po akceptacji zleca wysyłkę."""
+        dialog = PotwierdzeniePonowieniaDialog(podsumowanie, parent=self)
         if dialog.exec() != PotwierdzeniePonowieniaDialog.DialogCode.Accepted:
             return
         self._zlecenia_w_locie += 1
@@ -536,8 +567,8 @@ class EkranFakturySprzedazy(QWidget):
             self._watek,
             _POL_PONOW,
             potwierdzone_w_dialogu(self._watek, polecenia.ponow_wysylke_zapisanej),
-            opis=f"Ponowienie wysyłki faktury {wiersz.numer} ({srodowisko})",
-            faktura_id=wiersz.id,
+            opis=f"Ponowienie wysyłki faktury {podsumowanie.numer} ({podsumowanie.srodowisko or ''})",
+            faktura_id=podsumowanie.faktura_id,
         )
 
     def _pokaz_wynik_ponowienia(self, wynik) -> None:
@@ -556,6 +587,45 @@ class EkranFakturySprzedazy(QWidget):
             )
         QMessageBox.information(
             self, "Ponowienie wysyłki", "\n".join(linie) + "\nDowód: wpisy w dzienniku zdarzeń."
+        )
+
+    def _zamknij_szkic(self) -> None:
+        """Zamknięcie szkicu po próbie, której nie da się ponowić: ta sama usługa co `faktury zamknij-szkic` i strona
+        (`polecenia.zamknij_szkic_nie_do_ponowienia`). Dialog zbiera uzasadnienie i pisemną frazę z numerem i środowiskiem
+        próby; anulowanie nic nie zleca. Odpytanie KSeF idzie na wątku roboczym, a odmowę pokazuje usługa."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or not wiersz.zamkniecie_mozliwe:
+            return
+        srodowisko = wiersz.srodowisko_proby or ""
+        dialog = ZamknijSzkicDialog(
+            wiersz.numer,
+            srodowisko,
+            polecenia.fraza_zamkniecia_szkicu(srodowisko, wiersz.numer),
+            parent=self,
+        )
+        if dialog.exec() != ZamknijSzkicDialog.DialogCode.Accepted:
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_SZKIC,
+            potwierdzone_w_dialogu(self._watek, polecenia.zamknij_szkic_nie_do_ponowienia),
+            opis=f"Zamknięcie szkicu {wiersz.numer} ({srodowisko})",
+            faktura_id=wiersz.id,
+            uzasadnienie=dialog.uzasadnienie(),
+            potwierdzono=True,
+        )
+
+    def _pokaz_wynik_zamkniecia_szkicu(self, wynik) -> None:
+        """Wynik zamknięcia: faktura odrzucona z powodem, dowód w dzienniku. Pokazuje numer i powód z usługi."""
+        r = wynik.rozstrzygniecie
+        QMessageBox.information(
+            self,
+            "Zamknięcie szkicu",
+            f"Szkic {r.numer} zamknięty jako odrzucony z powodem. Faktura nie jest w obrocie.\n"
+            f"Powód: {r.powod}\n"
+            "Dowód: wpis faktura_szkic_zamkniety w dzienniku zdarzeń.",
         )
 
     def _doslij_do_ksef(self) -> None:
@@ -984,6 +1054,9 @@ class EkranFakturySprzedazy(QWidget):
         )
         self._przycisk_ponow.setEnabled(
             not self._zajety and wiersz is not None and wiersz.ponowienie_mozliwe
+        )
+        self._przycisk_zamknij_szkic.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.zamkniecie_mozliwe
         )
         self._przycisk_kurs.setEnabled(
             not self._zajety and wiersz is not None and wiersz.potrzebuje_kursu

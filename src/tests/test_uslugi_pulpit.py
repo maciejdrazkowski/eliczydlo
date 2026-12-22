@@ -118,7 +118,7 @@ def test_awaria_zaleglosci_nie_kladzie_pulpitu_i_nie_milczy(conn, monkeypatch):
     ani nie przerywa `dane_pulpitu`, ani nie zamienia się w `None`
     („nie liczono”) czy pustą listę („nic nie zalega”)."""
 
-    def awaria(cfg, conn, *, dzisiaj=None):
+    def awaria(cfg, conn, *, dzisiaj=None, z_kopii=False):
         raise RuntimeError("baza zablokowana")
 
     monkeypatch.setattr("eliczydlo.uslugi.zaleglosci.zaleglosci", awaria)

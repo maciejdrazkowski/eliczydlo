@@ -91,7 +91,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 **Faktury i KSeF**
 
 - Offline24 w kreatorze z dniem dosyłki oraz dosyłka w oknie i na stronie.
-- Ponowienie wysyłki szkicu, którego próba nie zostawiła wyniku (`faktury ponow-wysylke --id N` albo „Ponów wysyłkę…” w oknie). Idzie ta sama treść do tego samego środowiska, więc druga faktura nie powstaje.
+- Ponowienie wysyłki szkicu, którego próba nie zostawiła wyniku (`faktury ponow-wysylke --id N` albo „Ponów wysyłkę…” w oknie). Idzie ta sama treść do tego samego środowiska, więc druga faktura nie powstaje. Szkic, który nie doszedł do KSeF i nie da się go ponowić, zamyka `faktury zamknij-szkic`.
 - Nowe rodzaje i tryby: faktury zaliczkowe (ZAL) i rozliczeniowe (ROZ) z korektami, faktura do paragonu (FP), korekta na ekranie „Korekta faktury”, faktury w walucie obcej.
 - Faktury cykliczne, kartoteka pozycji i plan „podobnej” faktury w oknie i na stronie. GTU, TP i usługa budowlana nie mają wartości domyślnej.
 - Faktury VAT RR od rolnika ryczałtowego: rejestr rolników, wystawienie do 7. dnia od nabycia z klasą albo jakością produktu, korekta, zapłata ze zwrotem 7 % i wydruk.
@@ -196,8 +196,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 **Podatki**
 
+- Niezapłacona zaliczka PIT (także za grudzień) nie znika z listy zaległości po zeznaniu złożonym przed 15 lutego.
 - Zapłacone zaliczki od przychodu i odsetki od zaliczek po zeznaniu są liczone osobno (rodzaj wpłaty `odsetki_zaliczek_pit`). Należność z zeznania odejmuje zaliczki z PIT-11 i małżonka, a gdy program nie umie policzyć podatku, zaległe zaliczki zostają na liście z zastrzeżeniem.
 - e-Deklaracja: status numeru w toku pokazuje plik i okres tego numeru, a nie ostatnio wysłanego zeznania.
+- Wydruk daniny solidarnościowej nazywa wprost, czego nie liczy: dochodu z kapitałów pieniężnych, z zagranicznej jednostki kontrolowanej i, od daniny za 2027 r., z IP Box.
 - Wpłata zaliczki w oknie Podatki: odmowa wraca do ekranu, a przyciski działają po zmianie podmiotu.
 - Zaliczka CIT przy zaliczkach kwartalnych odejmuje podatek do końca poprzedniego kwartału, a nie miesiąca.
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach, a nie całą należność.
@@ -218,6 +220,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Faktura sprzedaży offline, której KSeF nadał numer przy dosyłce, idzie do JPK z numerem KSeF.
 - Termin VAT-26 nie obejmuje pojazdu dla 10 osób, a kreator faktury w oknie ma GTU i TP i odmawia nieznanego kodu.
 - Dowody bez numeru KSeF (RO, WEW, import towarów, faktury offline) dostają w JPK oznaczenia zgodne ze schematem (DI, BFK, OFF).
+- Stawki 23 % i 8 % sprzed 2024 r. są w rejestrze reguł, więc starsze faktury i import usług nie zatrzymują się na braku stawki.
 - „Zapisz nadwyżkę” w oknie JPK zapisuje P_39 za okres z pola okresu.
 - Zakup w walucie obcej liczy VAT i netto po właściwych kursach (art. 31a). Bez kursu VAT program odmawia, a brakujący kurs możesz dopisać w oknie i na stronie.
 - Błąd usługi VIES nie oznacza już braku rejestracji VAT UE kontrahenta.
@@ -233,7 +236,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Dosyłka offline wysyła tylko do środowiska wystawienia. Jedna faktura z problemem nie zatrzymuje partii, a błąd przy kolejnej nie gubi uzupełnień poprzednich.
 - Faktura zastępująca odrzuconą zdejmuje ujęcie całego łańcucha z KPiR i rejestru VAT i nie przechodzi na innego nabywcę.
 - Pobieranie z KSeF po nieudanym oknie nie pomija faktur z przerwy, a import historii przyjmuje faktury bez NIP nabywcy.
-- Wznowiony szkic odtwarza datę sprzedaży, walutę, kraj i nabywcę. GTU i TP zaznaczasz ponownie.
+- Wznowiony szkic odtwarza datę sprzedaży, walutę, kraj i nabywcę. GTU i TP zaznaczasz ponownie. Wznowienie po próbie wysyłki z tą samą treścią przechodzi, a z inną korygowaną albo zastępowaną fakturą jest odmawiane przed numerem.
 - Korekta KOR liczy próg MPP od całej faktury po korekcie.
 - Błąd PDF albo eksportu zostaje w dzienniku i na liście braków, więc domkniesz go przyciskiem „Dokończ księgowanie”.
 - „Sprawdź NIP” w kreatorze sprawdza kontrahenta na datę sprzedaży.
@@ -263,6 +266,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Sprawozdanie: własne konto syntetyczne można przypisać jak wzorcowe, także do wierszy „w tym”.
 - Płatności miesiąca: gdy któraś kwota jest nieznana, sumy pokazują kreskę i nazwę brakującej kwoty, a nie sumę reszty. Odmowa PIT-36L nie zatrzymuje liczenia VAT.
 - Zaliczka PIT na skali ma w przelewie i kodzie QR symbol `PIT`, a bank rozpoznaje taki przelew.
+- Księgi spółki: część zapłaty zaksięgowana jako różnica kursowa nie zdejmuje już długu przy kolejnym rozliczeniu tą samą pozycją wyciągu.
 - Rozrachunki: stornowana wpłata nie zdejmuje długu z faktury, pozycja wyciągu w obcej walucie nie jest dekretowana jak złote, a długa lista zapisów w oknie się przewija.
 - Drugi podział wyniku z datą wcześniejszą niż poprzedni jest odmawiany zamiast zdejmować ten sam wynik z konta 860 drugi raz.
 - Korekta zakupu, której faktura korygowana nie jest w programie, odmawia przed zapisem z czytelnym komunikatem.

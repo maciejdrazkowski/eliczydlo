@@ -106,7 +106,7 @@ def test_odmowa_zwalnia_token_i_ta_sama_korekta_po_utracie_zapisuje_jeden_wpis(
     # Odmowa „nie ma czego korygować” pada przed zapisem, więc token zostaje zwolniony. Ten sam formularz z tym
     # samym tokenem po utracie zwolnienia ma zapisać jeden wpis, a nie oddać zapamiętaną odmowę.
     cfg = ustawienia.cfg
-    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2026"}
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": "2026", "potwierdz_korekte": "on"}
 
     odmowa = klient.post("/ksiega/korekta-vat", data=dane)
 

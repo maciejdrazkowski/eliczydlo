@@ -56,8 +56,11 @@ def test_do_zaplaty_pokazuje_tytul_przelewu_z_numerem_ksef_i_kolumne_mpp(
     assert tytul == "Za fakturę FZ/1; nr KSeF KSEF-FZ/1"
     # Ekran liczy listę na dzisiaj, więc zdanie porównuję z usługą na tę samą datę, a nie z
     # napisem na sztywno: wynik zależy od zegara (przed 1.01.2027 przepis „nie obowiązuje”).
+    # Kolumna składa zdanie art. 108g z oznaczeniem progu i stanu sprawdzenia rachunku, tak jak lista. Faktura 18 450 zł
+    # bez wpisu weryfikacji: „Powyżej 15 000 zł” i „brak pozytywnego sprawdzenia” są prawdziwe.
     zdanie = tabela.item(0, _kolumna(tabela, "Art. 108g")).text()
-    assert zdanie == uslugi_kontrahenci.do_zaplaty(watek.conn, date.today())[0].obowiazek_108g.zdanie
+    platnosc = uslugi_kontrahenci.do_zaplaty(watek.conn, date.today())[0]
+    assert zdanie == f"{platnosc.obowiazek_108g.zdanie} {platnosc.oznaczenie_sprawdzenia}"
     # Komunikat MPP (art. 108a ust. 3) z kwotą podatku, brutto, numerem NIP dostawcy. Od 1.01.2027 numer KSeF
     # zastępuje numer faktury, więc oczekiwany napis zależy od daty biegu.
     numer = "numer KSeF KSEF-FZ/1" if date.today() >= date(2027, 1, 1) else "numer faktury FZ/1"
