@@ -694,3 +694,25 @@ def test_serwer_stdio_bez_bazy_odmawia_bez_sciezki_i_nie_zaklada_pliku(tmp_path)
     assert wynik.content[0].text.startswith("baza.baza_nieprzygotowana: ")
     assert str(tmp_path) not in wynik.content[0].text
     assert not (tmp_path / "dane" / "k.db").exists()
+
+
+def test_udany_wynik_narzedzia_nie_niesie_sciezki_z_pola_tekstowego(tmp_path, monkeypatch):
+    """Adapter zwraca w zwykłym polu tekstowym (jak `bledy_zrodel`) napis z pełną ścieżką pliku
+    spod `tmp_path`. Filtr `_bez_sciezek_w_wyniku` w `_wykonaj_narzedzie` ma ją zamienić na
+    `<ścieżka>`. Bez tego filtra w JSON zostaje katalog `tmp_path`, więc test pada, gdy filtr
+    zostanie usunięty z `_wykonaj_narzedzie`."""
+    cfg = _cfg_z_baza(tmp_path)
+    plik = tmp_path / "kontoJana" / "rejestr.xml"
+
+    def adapter_z_bledem(cfg_, conn, *pozycyjne, kontekst):
+        return {"bledy_zrodel": f"Nie odczytano pliku {plik}"}
+
+    monkeypatch.setattr(serwer, "_adapter_odczytu", lambda nazwa: adapter_z_bledem)
+
+    tekst = serwer._wykonaj_narzedzie(cfg, "kpir_wiersze", {"rok": ROK})
+
+    wynik = json.loads(tekst)
+    assert wynik["bledy_zrodel"].startswith("Nie odczytano pliku ")
+    assert "<ścieżka>" in wynik["bledy_zrodel"]
+    assert str(tmp_path) not in tekst
+    assert "kontoJana" not in tekst
