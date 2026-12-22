@@ -789,12 +789,14 @@ def znacznik_zakupu(*, nr_ksef: str | None, bfk: bool, dokument_zakupu: str | No
     return "BFK" if bfk else None
 
 
-def _vat_zakupu_ujety(w: sqlite3.Row) -> Decimal:
+def _vat_zakupu_ujety(conn: sqlite3.Connection, w: sqlite3.Row) -> Decimal:
     """VAT wiersza zakupu wchodzący do P_48: K_41 dla środków trwałych, K_43 dla pozostałych."""
-    return _kwoty_zakupu(w).get("k_41" if w["srodek_trwaly"] else "k_43", _ZERO)
+    return _kwoty_zakupu(conn, w).get("k_41" if w["srodek_trwaly"] else "k_43", _ZERO)
 
 
-def _korekty_zakupu_dopisanych(okres: str, wiersze: list[sqlite3.Row]) -> list[WierszZakupu]:
+def _korekty_zakupu_dopisanych(
+    conn: sqlite3.Connection, okres: str, wiersze: list[sqlite3.Row]
+) -> list[WierszZakupu]:
     """Zbiorcza korekta podatku naliczonego (art. 91 ust. 7d) za zakupy dopisane do P_48 okresu `okres`.
 
     Objaśnienie 10 do rozporządzenia z 15.10.2019 (Dz.U. 2019 poz. 1988): korekty z art. 90a-90c i 91 ujmuje się
@@ -802,7 +804,7 @@ def _korekty_zakupu_dopisanych(okres: str, wiersze: list[sqlite3.Row]) -> list[W
     kontrahenta; data to ostatni dzień okresu, w którym korekta wchodzi do deklaracji. Grupa bez VAT nie daje wiersza."""
     grupy: dict[str, list[Decimal]] = {"k_44": [], "k_45": []}
     for w in wiersze:
-        grupy["k_44" if w["srodek_trwaly"] else "k_45"].append(_vat_zakupu_ujety(w))
+        grupy["k_44" if w["srodek_trwaly"] else "k_45"].append(_vat_zakupu_ujety(conn, w))
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     koniec = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1]).isoformat()
     return [
@@ -1170,7 +1172,7 @@ def zbierz(
             )
         )
 
-    for korekta_dopisana in _korekty_zakupu_dopisanych(okres, wiersze_dopisane):
+    for korekta_dopisana in _korekty_zakupu_dopisanych(conn, okres, wiersze_dopisane):
         zakup.append(replace(korekta_dopisana, lp=len(zakup) + 1))
 
     # Zakup na metodzie kasowej (art. 86 ust. 10e ustawy o VAT) wchodzi do ewidencji częściami z zapłat
@@ -1282,7 +1284,7 @@ def zbierz(
         zaplacone_mpp=_zaplaty_mpp(conn),
         zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
         obnizenie_108d=_ma_obnizenie(conn, okres),
-        korekty_vat_zakupu=tuple((int(w["faktura_zakupu_id"]), _vat_zakupu_ujety(w)) for w in wiersze_dopisane),
+        korekty_vat_zakupu=tuple((int(w["faktura_zakupu_id"]), _vat_zakupu_ujety(conn, w)) for w in wiersze_dopisane),
     )
 
 
