@@ -370,6 +370,7 @@ def dane_ewidencji_wplat(
     # tabela `wplata` jest jedna dla obu torów i tak ma zostać.
     # Składki społeczne właściciela są w tym zbiorze, a nie w `RODZAJE_TORU_PIT`,
     # bo ten drugi to krok zaliczki miesiąca (patrz `wplaty.RODZAJE_EWIDENCJI_PIT`).
+    rodzaje_do_podsumowania: tuple[str, ...]
     if rodzaj is not None:
         rodzaje_do_podsumowania = (rodzaj,)
     elif _ryczalt_w_roku(conn, rok):
