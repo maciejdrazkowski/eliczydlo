@@ -4191,6 +4191,8 @@ def _zeznanie_pit36_xml_zapisz(
         malzonek=dane_zeznania.malzonek,
         ulgi=ulgi,
         od_dzialalnosci=cfg.data_rozpoczecia,
+        stan_cywilny=dane_zeznania.stan_cywilny,
+        malzonek_osobno=dane_zeznania.malzonek_osobno,
     )
     xml = pit36_xml.buduj_xml(
         obl,
@@ -4374,8 +4376,11 @@ def zapisz_dane_pit36(
     *,
     adres: pit36_xml.AdresPolski,
     malzonek: pit36_xml.DaneMalzonkaP36 | None,
+    stan_cywilny: str | None = None,
+    malzonek_osobno: pit36_xml.DochodMalzonkaOsobnoP36 | None = None,
 ) -> None:
-    """Wpisuje adres i małżonka do zeznania za `rok` (migracja 0120). Kwoty
+    """Wpisuje adres, stan cywilny i małżonka do zeznania za `rok` (migracja 0120, 0344).
+    Małżonek rozliczający się osobno to tylko jego dochód i składki (do progu ulgi). Kwoty
     małżonka w groszach, zaliczka pobrana w pełnych złotych; grosze w zaliczce to
     odmowa, bo pozycja wzoru jest w pełnych złotych. Dane są zeznania osoby fizycznej,
     więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`)."""
@@ -4387,7 +4392,16 @@ def zapisz_dane_pit36(
             kod="podatki.zeznanie_nieobslugiwane",
         )
     with transakcja(conn):
-        pit36_dane.zapisz(conn, rok, pit36_dane.DanePitZeznania(adres=adres, malzonek=malzonek))
+        pit36_dane.zapisz(
+            conn,
+            rok,
+            pit36_dane.DanePitZeznania(
+                adres=adres,
+                malzonek=malzonek,
+                stan_cywilny=stan_cywilny,
+                malzonek_osobno=malzonek_osobno,
+            ),
+        )
 
 
 def zapisz_dane_pit36_z_napisow(
@@ -4411,9 +4425,17 @@ def zapisz_dane_pit36_z_napisow(
     malzonek_koszty: str = "",
     malzonek_zaliczka: str = "",
     malzonek_skladki_spoleczne: str = "",
+    stan_cywilny: str = "",
+    malzonek_sposob_zaliczek: str = "",
+    malzonek_osobno_dochod: str = "",
+    malzonek_osobno_skladki: str = "",
 ) -> None:
     """Dane zeznania PIT-36 z napisów formularza: okno, strona i CLI
     `podatki pit36-dane ustaw` wołają tę samą funkcję.
+
+    Stan cywilny (`malzenstwo_caly_rok` albo `inny`) i sposob zaliczek małżonka (`miesieczne`,
+    `kwartalne`, `uproszczone`) są jawnymi wyborami; pusty to brak danej, której program nie zgaduje.
+    Dochód i składki małżonka rozliczającego się osobno: albo obie kwoty, albo żadna.
 
     Adres: pola poza ulicą i numerem lokalu są wymagane, pusty to odmowa z ich
     nazwami. Małżonek: albo wszystkie osiem pól, albo żadne (rozliczenie
@@ -4433,6 +4455,30 @@ def zapisz_dane_pit36_z_napisow(
         raise NieprawidloweDaneError(
             "Uzupełnij adres zamieszkania: " + ", ".join(brak_adresu) + ".",
             kod="podatki.pit36_adres_niepelny",
+        )
+    stan = stan_cywilny.strip() or None
+    if stan is not None and stan not in pit36_xml.STANY_CYWILNE:
+        raise NieprawidloweDaneError(
+            "Stan cywilny: wybierz „malzenstwo_caly_rok” albo „inny”.",
+            kod="podatki.pit36_stan_cywilny",
+        )
+    sposob_malzonka = malzonek_sposob_zaliczek.strip() or None
+    if sposob_malzonka is not None and sposob_malzonka not in ("miesieczne", "kwartalne", "uproszczone"):
+        raise NieprawidloweDaneError(
+            "Spósob zaliczek małżonka: wybierz miesięczne, kwartalne albo uproszczone.",
+            kod="podatki.pit36_malzonek_sposob",
+        )
+    pola_osobno = (malzonek_osobno_dochod, malzonek_osobno_skladki)
+    malzonek_osobno: pit36_xml.DochodMalzonkaOsobnoP36 | None = None
+    if any(pole.strip() for pole in pola_osobno):
+        if not all(pole.strip() for pole in pola_osobno):
+            raise NieprawidloweDaneError(
+                "Dochód i składki małżonka rozliczającego się osobno są w komplecie albo wcale.",
+                kod="podatki.pit36_malzonek_osobno_niepelny",
+            )
+        malzonek_osobno = pit36_xml.DochodMalzonkaOsobnoP36(
+            dochod=parsuj_kwote(malzonek_osobno_dochod),
+            skladki_spoleczne=parsuj_kwote(malzonek_osobno_skladki),
         )
     pola_malzonka = (
         malzonek_nip,
@@ -4471,6 +4517,12 @@ def zapisz_dane_pit36_z_napisow(
             koszty=parsuj_kwote(malzonek_koszty),
             zaliczka_pobrana=parsuj_kwote(malzonek_zaliczka),
             skladki_spoleczne=parsuj_kwote(malzonek_skladki_spoleczne),
+            sposob_zaliczek=sposob_malzonka,
+        )
+    elif sposob_malzonka is not None:
+        raise NieprawidloweDaneError(
+            "Spósob zaliczek małżonka wpisano bez danych małżonka. Uzupełnij dane małżonka albo usuń ten wybór.",
+            kod="podatki.pit36_malzonek_niepelny",
         )
     adres = pit36_xml.AdresPolski(
         wojewodztwo=wojewodztwo.strip(),
@@ -4482,7 +4534,15 @@ def zapisz_dane_pit36_z_napisow(
         ulica=ulica.strip() or None,
         nr_lokalu=nr_lokalu.strip() or None,
     )
-    zapisz_dane_pit36(cfg, conn, rok, adres=adres, malzonek=malzonek)
+    zapisz_dane_pit36(
+        cfg,
+        conn,
+        rok,
+        adres=adres,
+        malzonek=malzonek,
+        stan_cywilny=stan,
+        malzonek_osobno=malzonek_osobno,
+    )
 
 
 def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
@@ -4495,6 +4555,12 @@ def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> st
         f"Adres: {a.wojewodztwo}, pow. {a.powiat}, gm. {a.gmina}, {a.miejscowosc}, "
         f"{a.kod_pocztowy}, ul. {a.ulica or '-'} {a.nr_domu}/{a.nr_lokalu or '-'}"
     ]
+    linie.append(f"Stan cywilny: {dane.stan_cywilny or 'brak wpisu'}")
+    if dane.malzonek_osobno is not None:
+        linie.append(
+            f"Małżonek rozlicza się osobno: dochód {dane.malzonek_osobno.dochod} zł, składki społeczne "
+            f"{dane.malzonek_osobno.skladki_spoleczne} zł"
+        )
     if dane.malzonek is None:
         linie.append("Rozliczenie indywidualne.")
     else:
@@ -4536,7 +4602,12 @@ def pola_danych_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> 
             "malzonek_skladki_spoleczne": ""
             if m.skladki_spoleczne is None
             else f"{m.skladki_spoleczne:.2f}".replace(".", ","),
+            "malzonek_sposob_zaliczek": m.sposob_zaliczek or "",
         }
+    pola["stan_cywilny"] = dane.stan_cywilny or ""
+    if dane.malzonek_osobno is not None:
+        pola["malzonek_osobno_dochod"] = f"{dane.malzonek_osobno.dochod:.2f}".replace(".", ",")
+        pola["malzonek_osobno_skladki"] = f"{dane.malzonek_osobno.skladki_spoleczne:.2f}".replace(".", ",")
     return pola
 
 

@@ -225,7 +225,7 @@ def test_zwrot_z_ulgi_na_dzieci_wykazuje_p_414_i_p_416(conn: sqlite3.Connection)
     _wplac_zdrowotna(conn, ROK, "100.00")
     ulgi = pit36_ulgi.UlgiZeznania(dzieci=(_dziecko(),), ikze=(), darowizny=(), internet=None)
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
-    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=None, ulgi=ulgi)
+    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=None, ulgi=ulgi, stan_cywilny=pit36_xml.STAN_INNY)
     xml = pit36_xml.buduj_xml(obl, _podatnik(), None, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
 
     assert _pozycja(xml, "P_414") == "1200.00"
@@ -354,6 +354,8 @@ def test_pesel_malzonka_z_napisow_idzie_do_pit36_i_pit_o(tmp_path, conn: sqlite3
         malzonek_koszty="0",
         malzonek_zaliczka="0",
         malzonek_skladki_spoleczne="0",
+        malzonek_sposob_zaliczek="miesieczne",
+        stan_cywilny="malzenstwo_caly_rok",
     )
     malzonek = pit36_dane.wczytaj(conn, ROK).malzonek
     assert malzonek.identyfikator == PESEL_MALZONKA and malzonek.rodzaj_identyfikatora == "pesel"
@@ -418,7 +420,8 @@ def _xml_z_ulgami(
     ulgi: pit36_ulgi.UlgiZeznania,
 ) -> bytes:
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
-    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek, ulgi=ulgi)
+    stan = pit36_xml.STAN_MALZENSTWO if malzonek is not None else pit36_xml.STAN_INNY
+    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=malzonek, ulgi=ulgi, stan_cywilny=stan)
     return pit36_xml.buduj_xml(
         obl, _podatnik(), malzonek, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE
     )
@@ -1132,3 +1135,113 @@ def test_wspolne_rozliczenie_bez_sposobu_zaliczek_malzonka_odmawia(conn: sqlite3
 
     with pytest.raises(PodatkiError, match="sposobu wpłacania zaliczek małżonka"):
         _xml(conn, _malzonek(sposob_zaliczek=None))
+
+
+def _xml_osobno(
+    conn: sqlite3.Connection,
+    ulgi: pit36_ulgi.UlgiZeznania,
+    osobno: pit36_xml.DochodMalzonkaOsobnoP36 | None,
+    stan: str | None,
+) -> bytes:
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
+    obl = pit36_xml.wylicz(
+        conn, ROK, zaliczki, malzonek=None, ulgi=ulgi, stan_cywilny=stan, malzonek_osobno=osobno
+    )
+    return pit36_xml.buduj_xml(obl, _podatnik(), None, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+
+def test_malzonek_rozliczajacy_sie_osobno_wlicza_sie_do_progu_112000(conn: sqlite3.Connection):
+    # Małżeństwo przez cały rok, rozliczenie osobne. Podatnik 60 000 zł, małżonek 40 000 zł, bez składek:
+    # łącznie 100 000 zł ≤ 112 000 zł (art. 27f ust. 2 pkt 1 lit. a), więc ulga 92,67 × 12 = 1 112,04 zł.
+    # Przed poprawką program liczył próg 56 000 zł bez małżonka i wymagał pytania o samotność (lub odmawiał).
+    _rok_z_przychodem(conn, "60000.00")
+    osobno = pit36_xml.DochodMalzonkaOsobnoP36(dochod=Decimal("40000.00"), skladki_spoleczne=Decimal("0"))
+    ulgi = _ulgi(dzieci=(_dziecko(odlicza=pit36_ulgi.ODLICZA_PODATNIK),))
+
+    xml = _xml_osobno(conn, ulgi, osobno, pit36_xml.STAN_MALZENSTWO)
+
+    assert _pit_o_pozycja(xml, "P_50") == "1112.04"
+    assert _pozycja(xml, "P_6") == "1"
+
+
+def test_skladki_malzonka_osobno_zmniejszaja_dochod_do_progu(conn: sqlite3.Connection):
+    # Podatnik 50 000 zł, małżonek rozliczający się osobno 70 000 zł przed składkami i 10 000 zł składek:
+    # po składkach 60 000 zł, łącznie 110 000 zł ≤ 112 000 zł, ulga 1 112,04 zł. Bez odjęcia składek
+    # byłoby 120 000 zł i ulga wymagałaby orzeczenia albo by przepadła.
+    _rok_z_przychodem(conn, "50000.00")
+    osobno = pit36_xml.DochodMalzonkaOsobnoP36(dochod=Decimal("70000.00"), skladki_spoleczne=Decimal("10000.00"))
+    ulgi = _ulgi(dzieci=(_dziecko(odlicza=pit36_ulgi.ODLICZA_PODATNIK),))
+
+    xml = _xml_osobno(conn, ulgi, osobno, pit36_xml.STAN_MALZENSTWO)
+
+    assert _pit_o_pozycja(xml, "P_50") == "1112.04"
+
+
+def test_ulga_na_dziecko_bez_stanu_cywilnego_odmawia(conn: sqlite3.Connection):
+    # Bez stanu cywilnego program nie wie, czy próg to 56 000 zł czy 112 000 zł, więc nie zgaduje.
+    _rok_z_przychodem(conn, "50000.00")
+    ulgi = _ulgi(dzieci=(_dziecko(odlicza=pit36_ulgi.ODLICZA_PODATNIK),))
+
+    with pytest.raises(PodatkiError, match="stanu cywilnego") as blad:
+        _xml_osobno(conn, ulgi, None, None)
+    assert blad.value.kod == "podatki.zeznanie_nieobslugiwane"
+
+
+def test_malzenstwo_bez_dochodu_malzonka_przy_dziecku_odmawia(conn: sqlite3.Connection):
+    # Stan „w małżeństwie przez cały rok” bez wpisanego małżonka (ani wspólnego, ani osobnego rozliczenia)
+    # nie ma dochodu do progu 112 000 zł, więc zeznanie odmawia zamiast liczyć próg z samym podatnikiem.
+    _rok_z_przychodem(conn, "50000.00")
+    ulgi = _ulgi(dzieci=(_dziecko(odlicza=pit36_ulgi.ODLICZA_PODATNIK),))
+
+    with pytest.raises(PodatkiError, match="nie zna dochodu małżonka"):
+        _xml_osobno(conn, ulgi, None, pit36_xml.STAN_MALZENSTWO)
+
+
+def test_stan_inny_zostawia_prog_56000_i_pyta_o_samotnosc(conn: sqlite3.Connection):
+    # Stan „inny” to próg 56 000 zł. Podatnik 60 000 zł przekracza go, więc bez flagi samotnego wychowywania
+    # program odmawia (art. 6 ust. 4c), a nie przyznaje ulgi po progu 112 000 zł.
+    _rok_z_przychodem(conn, "60000.00")
+    ulgi = _ulgi(dzieci=(_dziecko(odlicza=pit36_ulgi.ODLICZA_PODATNIK),))
+
+    with pytest.raises(PodatkiError) as blad:
+        _xml_osobno(conn, ulgi, None, pit36_xml.STAN_INNY)
+    assert blad.value.kod == "podatki.ulga_dziecko_brak_samotnosci"
+
+
+def test_stan_cywilny_i_dane_malzonka_osobno_wracaja_z_baza(conn: sqlite3.Connection):
+    adres = _podatnik().adres
+    wspolnie = pit36_dane.DanePitZeznania(
+        adres=adres,
+        malzonek=_malzonek(przychod="1200.50", koszty="200.00", skladki="100.00", sposob_zaliczek="kwartalne"),
+        stan_cywilny=pit36_xml.STAN_MALZENSTWO,
+    )
+    pit36_dane.zapisz(conn, ROK, wspolnie)
+    assert pit36_dane.wczytaj(conn, ROK) == wspolnie
+
+    osobno = pit36_dane.DanePitZeznania(
+        adres=adres,
+        malzonek=None,
+        stan_cywilny=pit36_xml.STAN_MALZENSTWO,
+        malzonek_osobno=pit36_xml.DochodMalzonkaOsobnoP36(
+            dochod=Decimal("100000.00"), skladki_spoleczne=Decimal("10968.00")
+        ),
+    )
+    pit36_dane.zapisz(conn, ROK, osobno)
+    assert pit36_dane.wczytaj(conn, ROK) == osobno
+
+
+def test_napisy_z_nieznanym_stanem_cywilnym_odmawiaja(tmp_path, conn: sqlite3.Connection):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36_z_napisow(
+            _cfg(tmp_path),
+            conn,
+            ROK,
+            wojewodztwo="mazowieckie",
+            powiat="Testowy",
+            gmina="Testowa",
+            miejscowosc="Testowo",
+            kod_pocztowy="00-001",
+            nr_domu="1",
+            stan_cywilny="rozwiedziony",
+        )
+    assert blad.value.kod == "podatki.pit36_stan_cywilny"

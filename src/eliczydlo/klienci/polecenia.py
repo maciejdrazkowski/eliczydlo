@@ -10511,8 +10511,12 @@ def zapisz_dane_pit36(
     malzonek_koszty: str = "",
     malzonek_zaliczka: str = "",
     malzonek_skladki_spoleczne: str = "",
+    stan_cywilny: str = "",
+    malzonek_sposob_zaliczek: str = "",
+    malzonek_osobno_dochod: str = "",
+    malzonek_osobno_skladki: str = "",
 ) -> None:
-    """Adres i małżonek do zeznania PIT-36 za `rok` z napisów formularza (okno, strona
+    """Adres, stan cywilny i małżonek do zeznania PIT-36 za `rok` z napisów formularza (okno, strona
     i CLI `podatki pit36-dane ustaw`). Liczby przychodzą jako napisy, parsuje je usługa."""
     uslugi_podatki.zapisz_dane_pit36_z_napisow(
         cfg,
@@ -10534,6 +10538,10 @@ def zapisz_dane_pit36(
         malzonek_koszty=malzonek_koszty,
         malzonek_zaliczka=malzonek_zaliczka,
         malzonek_skladki_spoleczne=malzonek_skladki_spoleczne,
+        stan_cywilny=stan_cywilny,
+        malzonek_sposob_zaliczek=malzonek_sposob_zaliczek,
+        malzonek_osobno_dochod=malzonek_osobno_dochod,
+        malzonek_osobno_skladki=malzonek_osobno_skladki,
     )
 
 

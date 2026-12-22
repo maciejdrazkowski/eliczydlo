@@ -833,6 +833,10 @@ def dane_pit36(
     malzonek_koszty: str = Form(""),
     malzonek_zaliczka: str = Form(""),
     malzonek_skladki_spoleczne: str = Form(""),
+    stan_cywilny: str = Form(""),
+    malzonek_sposob_zaliczek: str = Form(""),
+    malzonek_osobno_dochod: str = Form(""),
+    malzonek_osobno_skladki: str = Form(""),
 ) -> Response:
     rok_zeznania = _rok_formularza(rok)
     operacje.sprawdz_token(token_operacji)
@@ -860,6 +864,10 @@ def dane_pit36(
                 malzonek_koszty=malzonek_koszty,
                 malzonek_zaliczka=malzonek_zaliczka,
                 malzonek_skladki_spoleczne=malzonek_skladki_spoleczne,
+                stan_cywilny=stan_cywilny,
+                malzonek_sposob_zaliczek=malzonek_sposob_zaliczek,
+                malzonek_osobno_dochod=malzonek_osobno_dochod,
+                malzonek_osobno_skladki=malzonek_osobno_skladki,
             )
             return {"tekst": f"Dane zeznania PIT-36 za {rok_zeznania} zapisane."}
 

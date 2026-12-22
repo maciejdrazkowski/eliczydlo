@@ -132,6 +132,14 @@ _POLA_MALZONKA: tuple[tuple[str, str], ...] = (
     ("malzonek_koszty", "Koszty uzyskania małżonka (zł)"),
     ("malzonek_zaliczka", "Zaliczka pobrana przez płatnika małżonka (zł, pełne złote)"),
     ("malzonek_skladki_spoleczne", "Składki na ubezpieczenia społeczne małżonka (zł, z groszami)"),
+    ("malzonek_sposob_zaliczek", "Spósob zaliczek małżonka: miesięczne, kwartalne albo uproszczone (przy wspólnym rozliczeniu)"),
+)
+_POLA_STAN: tuple[tuple[str, str], ...] = (
+    ("stan_cywilny", "Stan cywilny: malzenstwo_caly_rok (w związku małżeńskim przez cały rok) albo inny (wymagany przy ulgach na dzieci)"),
+)
+_POLA_MALZONKA_OSOBNO: tuple[tuple[str, str], ...] = (
+    ("malzonek_osobno_dochod", "Dochód małżonka rozliczającego się osobno przed składkami (zł)"),
+    ("malzonek_osobno_skladki", "Składki społeczne małżonka rozliczającego się osobno (zł, z groszami)"),
 )
 
 
@@ -148,8 +156,13 @@ class DialogDanePit36(QDialog):
         formularz = QFormLayout()
         for klucz, etykieta in _POLA_ADRESU:
             formularz.addRow(etykieta, self._pole(klucz))
+        for klucz, etykieta in _POLA_STAN:
+            formularz.addRow(etykieta, self._pole(klucz))
         formularz.addRow(QLabel("Małżonek przy wspólnym rozliczeniu (wszystkie pola puste = rozliczenie indywidualne):"))
         for klucz, etykieta in _POLA_MALZONKA:
+            formularz.addRow(etykieta, self._pole(klucz))
+        formularz.addRow(QLabel("Małżonek rozliczający się osobno (do progu ulgi na dzieci; wypełnij oba pola albo żaden):"))
+        for klucz, etykieta in _POLA_MALZONKA_OSOBNO:
             formularz.addRow(etykieta, self._pole(klucz))
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)

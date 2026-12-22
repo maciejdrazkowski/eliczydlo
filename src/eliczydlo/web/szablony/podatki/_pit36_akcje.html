@@ -26,6 +26,10 @@
       <label>Nr lokalu (puste, gdy brak) <input name="nr_lokalu"></label>
     </fieldset>
     <fieldset>
+      <legend>Stan cywilny do progu ulgi na dzieci</legend>
+      <label>Stan cywilny: malzenstwo_caly_rok (w związku małżeńskim przez cały rok) albo inny (wymagany przy ulgach na dzieci) <input name="stan_cywilny"></label>
+    </fieldset>
+    <fieldset>
       <legend>Małżonek przy wspólnym rozliczeniu (wszystkie pola puste to rozliczenie indywidualne)</legend>
       <label>NIP małżonka <input name="malzonek_nip" inputmode="numeric"></label>
       <label>Imię małżonka <input name="malzonek_imie"></label>
@@ -35,6 +39,12 @@
       <label>Koszty uzyskania małżonka (zł) <input name="malzonek_koszty" inputmode="decimal"></label>
       <label>Zaliczka pobrana przez płatnika małżonka (zł, pełne złote) <input name="malzonek_zaliczka" inputmode="numeric"></label>
       <label>Składki na ubezpieczenia społeczne małżonka (zł, z groszami) <input name="malzonek_skladki_spoleczne" inputmode="decimal"></label>
+      <label>Sposób zaliczek małżonka: miesięczne, kwartalne albo uproszczone (przy wspólnym rozliczeniu) <input name="malzonek_sposob_zaliczek"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Małżonek rozliczający się osobno (do progu ulgi na dzieci; wypełnij oba pola albo żadne)</legend>
+      <label>Dochód małżonka przed składkami (zł) <input name="malzonek_osobno_dochod" inputmode="decimal"></label>
+      <label>Składki na ubezpieczenia społeczne małżonka (zł, z groszami) <input name="malzonek_osobno_skladki" inputmode="decimal"></label>
     </fieldset>
     <button type="submit" id="przycisk-pit36-dane">Zapisz dane zeznania PIT-36</button>
   </form>

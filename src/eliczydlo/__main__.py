@@ -8208,6 +8208,10 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
             malzonek_koszty=args.malzonek_koszty or "",
             malzonek_zaliczka=args.malzonek_zaliczka or "",
             malzonek_skladki_spoleczne=args.malzonek_skladki_spoleczne or "",
+            stan_cywilny=args.stan_cywilny or "",
+            malzonek_sposob_zaliczek=args.malzonek_sposob_zaliczek or "",
+            malzonek_osobno_dochod=args.malzonek_osobno_dochod or "",
+            malzonek_osobno_skladki=args.malzonek_osobno_skladki or "",
         )
     except (ValueError, RuntimeError, ArithmeticError) as e:
         print(f"BŁĄD: {e}")
@@ -18153,6 +18157,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_dane_parser.add_argument(
         "--malzonek-skladki-spoleczne", default=None,
         help="składki na ubezpieczenia społeczne małżonka za rok, zł z groszami (poz. 209)",
+    )
+    pit36_dane_parser.add_argument(
+        "--stan-cywilny", default=None, choices=["malzenstwo_caly_rok", "inny"],
+        help="malzenstwo_caly_rok: przez cały rok w związku małżeńskim (próg 112 000 zł łącznie); inny: próg 56 000 zł; wymagany, gdy jest ulga na dzieci",
+    )
+    pit36_dane_parser.add_argument(
+        "--malzonek-sposob-zaliczek", default=None, choices=["miesieczne", "kwartalne", "uproszczone"],
+        help="spósob wpłacania zaliczek małżonka (P_53 albo P_55); wymagany przy wspólnym rozliczeniu",
+    )
+    pit36_dane_parser.add_argument(
+        "--malzonek-osobno-dochod", default=None,
+        help="dochód małżonka rozliczającego się osobno przed składkami, zł z groszami (do progu ulgi)",
+    )
+    pit36_dane_parser.add_argument(
+        "--malzonek-osobno-skladki", default=None,
+        help="składki społeczne małżonka rozliczającego się osobno, zł z groszami (do progu ulgi)",
     )
 
     # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0218) ---

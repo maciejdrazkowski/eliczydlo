@@ -283,6 +283,7 @@ def _zasiej_zeznanie(cfg: Konfiguracja) -> pit36_dane.DanePitZeznania:
             koszty=Decimal("200.00"),
             zaliczka_pobrana=Decimal("0"),
             skladki_spoleczne=Decimal("10968.00"),
+            sposob_zaliczek="miesieczne",
         ),
     )
     conn = db.polacz(cfg.sciezka("baza_danych"))
