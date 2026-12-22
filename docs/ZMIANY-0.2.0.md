@@ -654,7 +654,7 @@ To pełna lista zmian wydania 0.2.0, a skrót jest w [CHANGELOG.md](../CHANGELOG
 
 - Linux (Ubuntu, Kubuntu): instalacja z paczki wydania, bez git. Po instalacji są polecenia `eliczydlo` i `eliczydlo-okno` oraz skrót w menu.
 - Serwer: instalacja z tagu wydania. Okno i serwer z jednego wydania mają tę samą kompilację programu.
-- Strona: wysyłka faktury e-mailem i wysyłka teki księgowej.
+- Strona: wysyłka faktury i podsumowania miesiąca e-mailem (przez kolejkę workera) oraz pobranie teki księgowej jako ZIP; teka niczego nie wysyła.
 
 **Bezpieczeństwo danych**
 
