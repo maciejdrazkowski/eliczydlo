@@ -148,6 +148,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Zmienione
 
+**Bramka JPK**
+
+- Config z 0.1.0 z adresem bramki `bramka-test.jpk.mf.gov.pl` albo `bramka.jpk.mf.gov.pl` (`[jpk.bramka]`) nie jest już wysyłany pod ten adres. Wysyłka i sprawdzenie statusu odmawiają przed siecią i przed zapisem próby, a komunikat podaje adresy do wpisania. Program nie podmienia adresu po cichu.
+
 **Podatki i VAT**
 
 - Zaplanowanie zmiany i poprawa profilu nie wymagają już formy, statusu VAT, częstotliwości JPK ani danych urzędu.

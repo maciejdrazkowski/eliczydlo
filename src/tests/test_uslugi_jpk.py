@@ -22,7 +22,7 @@ from lxml import etree
 
 from eliczydlo.bledy import KonfiguracjaError, VatJpkError
 from eliczydlo.core import db
-from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.config import JPK_BRAMKA_ADRESY, Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import dane as jpk_dane
@@ -33,6 +33,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from tests.test_oss import _sprzedaz
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from eliczydlo.uslugi import inicjacja as uslugi_inicjacja
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import oss as uslugi_oss
@@ -308,6 +309,56 @@ def test_plik_poza_schematem_odmawia_przed_wierszem_proby(tmp_path, conn, kontek
 
     assert _proby(conn) == []
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("srodowisko", "stary_adres"),
+    [
+        ("test", "https://bramka-test.jpk.mf.gov.pl/api"),
+        ("prod", "https://bramka.jpk.mf.gov.pl/api"),
+    ],
+)
+def test_stary_adres_bramki_z_wydania_010_odmawia_bez_wysylki(
+    tmp_path, conn, kontekst, srodowisko, stary_adres
+):
+    """Config z 0.1.0 wskazuje stary host bramki. Odmowa stoi przed wierszem
+    próby i przed żadaniem do sieci, a adres nie jest podmieniany po cichu."""
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["jpk"]["bramka"][f"base_url_{srodowisko}"] = stary_adres
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    zapytania: list[httpx.Request] = []
+
+    def obsluz(request: httpx.Request) -> httpx.Response:
+        zapytania.append(request)
+        return httpx.Response(500)
+
+    with pytest.raises(KonfiguracjaError, match="stary adres bramki") as info:
+        uslugi_jpk.wyslij_v7m_i_zapisz(
+            cfg,
+            conn,
+            "2026-08",
+            srodowisko=srodowisko,
+            kontekst=kontekst,
+            client=httpx.Client(transport=httpx.MockTransport(obsluz)),
+        )
+
+    assert info.value.kod == "konfiguracja.jpk_bramka_stary_adres"
+    assert f'base_url_{srodowisko} = "{stary_adres}"' in str(info.value)
+    assert 'base_url_test = "https://test-e-dokumenty.mf.gov.pl"' in str(info.value)
+    assert 'base_url_prod = "https://e-dokumenty.mf.gov.pl"' in str(info.value)
+    assert zapytania == []
+    assert _proby(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+
+
+def test_adres_bramki_z_szablonu_przechodzi_i_zgadza_sie_z_szablonem(tmp_path):
+    """Nowe adresy z `JPK_BRAMKA_ADRESY` przechodzą bez zmian i są tymi samymi,
+    które wpisuje szablon nowego configu, więc komunikat odmowy nie podaje innych."""
+    cfg = _cfg(tmp_path)
+    for srodowisko, adres in JPK_BRAMKA_ADRESY.items():
+        cfg.dane_surowe["jpk"]["bramka"][f"base_url_{srodowisko}"] = adres
+        assert cfg.jpk_bramka_base_url(srodowisko) == adres
+        assert f'base_url_{srodowisko} = "{adres}"' in uslugi_inicjacja.SZABLON_CONFIG
 
 
 # --- JPK_V7K (kwartalny): ta sama kompozycja co V7M, inne tabele --------------

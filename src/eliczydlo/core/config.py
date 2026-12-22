@@ -16,6 +16,18 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+from urllib.parse import urlsplit
+
+
+#: Hosty bramki e-Dokumenty MF z configu wydania 0.1.0 (`[jpk.bramka]`). Kod
+#: dokleja do adresu `/api/Storage/...`, więc stary wpis z `/api` na końcu ma ten
+#: sam host. Taki adres nie jest podmieniany po cichu, tylko odrzucany.
+JPK_BRAMKA_STARE_HOSTY = frozenset({"bramka-test.jpk.mf.gov.pl", "bramka.jpk.mf.gov.pl"})
+#: Adresy bramki z szablonu nowego configu (`uslugi/inicjacja.py`, `SZABLON_CONFIG`).
+JPK_BRAMKA_ADRESY: dict[str, str] = {
+    "test": "https://test-e-dokumenty.mf.gov.pl",
+    "prod": "https://e-dokumenty.mf.gov.pl",
+}
 
 
 #: Zmienna środowiskowa ze ścieżką DO PLIKU config.toml — trzeci
@@ -732,6 +744,18 @@ class Konfiguracja:
         if not wartosc:
             raise KonfiguracjaError(
                 f"config.toml [jpk.bramka] base_url_{srodowisko} nie jest ustawiony.", kod="konfiguracja.jpk_bramka_base_url"
+            )
+        if isinstance(wartosc, str) and urlsplit(wartosc).hostname in JPK_BRAMKA_STARE_HOSTY:
+            # Stary host odmawia przed każdym krokiem sieciowym i przed wierszem próby (wołający
+            # czytają adres tuż przed nimi). Podmiana po cichu zmieniłaby adres, pod który idzie
+            # deklaracja, bez wiedzy właściciela.
+            zalecenia = " i ".join(f'base_url_{s} = "{a}"' for s, a in JPK_BRAMKA_ADRESY.items())
+            raise KonfiguracjaError(
+                f'config.toml [jpk.bramka] base_url_{srodowisko} = "{wartosc}" to stary adres bramki '
+                "e-Dokumenty MF z wydania 0.1.0. Program go nie podmienia i nie wysyła przez niego "
+                "deklaracji.\n"
+                f"CO ZROBIĆ: w [jpk.bramka] wpisz {zalecenia} (tak jak w szablonie nowego configu).",
+                kod="konfiguracja.jpk_bramka_stary_adres",
             )
         return wartosc
 
