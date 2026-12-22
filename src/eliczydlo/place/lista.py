@@ -173,6 +173,9 @@ class PozycjaListy:
     #: Podstawa zaliczki: 'rezydent' (skala jak dla rezydenta) albo 'ryczalt_20' (zlecenie i dzieło nierezydenta);
     #: None to pozycja sprzed zapisu podstawy, której zatwierdzenie nie przepuszcza.
     podstawa_zaliczki: str | None = None
+    #: Punkt zwolnienia 152–154 zapisany przy liczeniu (`powrot_152`, `rodzina_153`, `emeryt_154`); None, gdy pozycja
+    #: nie ma zwolnienia z tych punktów. PIT-11 czyta go stąd, nie z bieżącej karty zwolnienia (migracja 0302).
+    rodzaj_152_154: str | None = None
     #: Należność od uczestnika: zaliczka z przychodu PPK po ustaniu umowy, którą płatnik wpłacił z własnych
     #: środków (potwierdzona pozycja). Netto takiej pozycji to 0, a ta kwota nie jest wypłatą. Zero, gdy brak.
     naleznosc_od_uczestnika: Decimal = Decimal("0")
@@ -293,6 +296,7 @@ def wstaw_pozycje(
     podstawa_zaliczki: str,
     stan_zatwierdzonych: str,
     naleznosc_od_uczestnika: Decimal = Decimal("0"),
+    rodzaj_152_154: str | None,
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
     po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
@@ -305,9 +309,9 @@ def wstaw_pozycje(
     wartosci = [str(kwoty[nazwa]) for nazwa in nazwy]
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
-        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, stan_zatwierdzonych, "
+        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, stan_zatwierdzonych, rodzaj_152_154, "
         f"naleznosc_od_uczestnika) "
-        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?)",
+        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -317,6 +321,7 @@ def wstaw_pozycje(
             dni_przepracowane,
             podstawa_zaliczki,
             stan_zatwierdzonych,
+            rodzaj_152_154,
             str(naleznosc_od_uczestnika),
         ),
     )
@@ -340,7 +345,13 @@ def _kwota_podzialu(surowa: str | None) -> Decimal | None:
 
 
 #: Kolumny w kolejności, której wymaga `_z_wiersza_pozycji`. Każde zapytanie o pozycje bierze ten sam zestaw.
-_KOLUMNY_ODCZYTU = (*_KOLUMNY_POZYCJI, "dni_przepracowane", "podstawa_zaliczki", "naleznosc_od_uczestnika")
+_KOLUMNY_ODCZYTU = (
+    *_KOLUMNY_POZYCJI,
+    "dni_przepracowane",
+    "podstawa_zaliczki",
+    "rodzaj_152_154",
+    "naleznosc_od_uczestnika",
+)
 
 
 def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
@@ -349,9 +360,9 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         for indeks, nazwa in enumerate(KWOTY_POZYCJI, start=3)
         if nazwa not in _PODZIAL_ZASILKU
     }
-    # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki` i `naleznosc_od_uczestnika` są ostatnimi
-    # kolumnami zapytania.
-    kod_tytulu, data_rachunku, dni, podstawa, naleznosc = w[-5], w[-4], w[-3], w[-2], w[-1]
+    # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki`, `rodzaj_152_154` i
+    # `naleznosc_od_uczestnika` są ostatnimi kolumnami zapytania.
+    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, naleznosc = w[-6], w[-5], w[-4], w[-3], w[-2], w[-1]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
@@ -363,6 +374,7 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         data_rachunku=None if data_rachunku is None else date.fromisoformat(data_rachunku),
         dni_przepracowane=None if dni is None else int(dni),
         podstawa_zaliczki=None if podstawa is None else str(podstawa),
+        rodzaj_152_154=None if rodzaj is None else str(rodzaj),
         naleznosc_od_uczestnika=Decimal(str(naleznosc)),
     )
 
@@ -590,6 +602,22 @@ def umowa_ma_pozycje_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac
         ).fetchone()
         is not None
     )
+
+
+def zatwierdzone_miesiace_pracownika_od(conn: sqlite3.Connection, ubezpieczony_id: int, od_miesiaca: str) -> list[str]:
+    """Miesiące należności zatwierdzonych list od `od_miesiaca` (RRRR-MM) włącznie, na których ta osoba ma pozycję
+    z umowy o pracę. Znacznik FEP wpisany wstecz na te miesiące nie wejdzie do zatwierdzonej listy."""
+    return [
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT DISTINCT l.miesiac_naleznosci FROM pozycja_listy_plac AS p "
+            "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+            "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+            "WHERE l.status = 'zatwierdzona' AND u.ubezpieczony_id = ? AND u.rodzaj = 'umowa_o_prace' "
+            "AND l.miesiac_naleznosci >= ? ORDER BY l.miesiac_naleznosci",
+            (ubezpieczony_id, od_miesiaca),
+        ).fetchall()
+    ]
 
 
 def zasilek_w_innej_liscie(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str, *, lista_id: int) -> bool:

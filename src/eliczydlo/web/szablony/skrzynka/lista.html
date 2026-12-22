@@ -238,10 +238,20 @@
   </form>
   {% if obnizenia_vat %}
   <table class="tabela" id="obnizenia-vat">
-    <thead><tr><th>Okres</th><th>Zł zobowiązanie</th><th>Zapłata</th><th>Termin</th><th>n, dni</th><th>r, %</th><th>Źródło stopy</th><th>Obniżenie S</th></tr></thead>
+    <thead><tr><th>Okres</th><th>Zł zobowiązanie</th><th>Zapłata</th><th>Termin</th><th>n, dni</th><th>r, %</th><th>Źródło stopy</th><th>Obniżenie S</th><th>Akcja</th></tr></thead>
     <tbody>
     {% for o in obnizenia_vat %}
-    <tr><td>{{ o.okres }}</td><td>{{ o.zobowiazanie }}</td><td>{{ o.data_zaplaty }}</td><td>{{ o.termin }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.zrodlo }}</td><td>{{ o.obnizenie }}</td></tr>
+    <tr><td>{{ o.okres }}{% if o.nieaktualne %} <span class="plakietka plakietka-blad">do przeliczenia: P_51 deklaracji {{ o.p_51 }} zł</span>{% endif %}</td><td>{{ o.zobowiazanie }}</td><td>{{ o.data_zaplaty }}</td><td>{{ o.termin }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.zrodlo }}</td><td>{{ o.obnizenie }}</td>
+      <td>
+        <details><summary>Usuń wpis obniżenia nr {{ o.id }}</summary>
+        <form method="post" action="/skrzynka/rachunek/obnizenie/usun" class="w-wierszu">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="token_operacji" value="{{ o.token_usun }}">
+          <input type="hidden" name="obnizenie_id" value="{{ o.id }}">
+          <button class="przycisk" type="submit">Potwierdź usunięcie</button>
+        </form>
+        </details>
+      </td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -254,6 +264,7 @@
     <label>Data zapłaty z rachunku VAT <input type="date" name="data_zaplaty" required></label>
     <label>Stopa referencyjna NBP, w % <input type="text" name="stopa_procent" placeholder="np. 5,75" required></label>
     <label>Źródło stopy <input type="text" name="zrodlo_stopy" placeholder="komunikat NBP z datą" required></label>
+    <label><input type="checkbox" name="w_calosci_z_rachunku_vat" value="tak" required> Całe zobowiązanie zapłacono z rachunku VAT (art. 108d)</label>
     <button class="przycisk" type="submit">Zapisz zapłatę z rachunku VAT</button>
   </form>
 </section>

@@ -8,6 +8,7 @@ atrapy, a sieci w testach nie ma (blokada gniazd z `conftest.py`).
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -184,6 +185,36 @@ def test_przyjeta_faktura_bez_kolumny_3_zostaje_nadrobiona_przy_dosylce(baza_ksi
     )
 
     assert wiersze(baza_ksiegowa, zapytanie, faktura_id) == [(_NR_KSEF,)]
+
+
+def test_druga_dosylka_na_tej_samej_stronie_zleca_nowe_zadanie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """C231#6: zakończona dosyłka oddaje stronie nowy token (hx-swap-oob). Kolejna faktura offline wysłana
+    tą stroną idzie jako NOWE zadanie. Stary token z tymi samymi parametrami oddałby zakończone zadanie,
+    a użytkownik uznałby fakturę za dosłaną. Dane fikcyjne: dwie faktury offline, bez sieci."""
+    _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _podstaw_ksef(monkeypatch)
+    odp = klient.post(
+        "/faktury-sprzedaz/dosylka",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_DOSYLKA, "potwierdzenie": _fraza(ustawienia)},
+    )
+    assert odp.status_code == 200
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "zakonczone"
+
+    odpytanie = klient.get(f"/zadania/{TOKEN_DOSYLKA}?odnow=tok-dosylka")
+    assert odpytanie.status_code == 200
+    nowy = re.search(r'id="tok-dosylka" name="token_operacji" value="([^"]+)" hx-swap-oob', odpytanie.text)
+    assert nowy is not None and nowy.group(1) != TOKEN_DOSYLKA
+
+    _kolejna_faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    odp_druga = klient.post(
+        "/faktury-sprzedaz/dosylka",
+        data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "potwierdzenie": _fraza(ustawienia)},
+    )
+    assert odp_druga.status_code == 200
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "zakonczone"
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM kolejka_zadan WHERE rodzaj = 'ksef_dosylka'") == [(2,)]
 
 
 def _kolejna_faktura_offline(conn, cfg) -> int:

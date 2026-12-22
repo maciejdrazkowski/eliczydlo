@@ -89,12 +89,16 @@ def test_kod_qr_jest_bajt_w_bajt_taki_jak_z_cli_i_zostawia_wpis_dziennika(
     # wpis mówi, kiedy i po co go zapisano).
     assert liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany") == przed + 1
 
-    # CLI pisze TEN SAM plik tym samym adapterem: bajt w bajt.
+    # CLI pisze TEN SAM plik tym samym adapterem: bajt w bajt. Plik strony usuwamy przed CLI, bo inaczej
+    # porównanie czytałoby ten sam plik i przechodziłoby, nawet gdyby CLI niczego nie zapisał.
+    bajty_strony = odp.content
+    _plik(ustawienia.cfg).unlink()
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", "vat"
     )
     assert kod == 0, wyjscie
-    assert odp.content == _plik(ustawienia.cfg).read_bytes()
+    assert _plik(ustawienia.cfg).is_file()
+    assert _plik(ustawienia.cfg).read_bytes() == bajty_strony
 
 
 def test_przycisk_jest_w_wierszach_tabeli(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -125,10 +129,28 @@ def test_odmowa_bez_rachunku_zus_to_409_bez_pliku(klient, csrf_sesji, ustawienia
 
 
 def test_odmowa_wyrownanego_zobowiazania_i_zlego_rodzaju(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    # VAT bez faktury w rejestrze: kwota 0,00 — kod nie powstaje.
+    """VAT za wrzesień przy profilu czynnym: faktura 1000,00 + 230,00 VAT daje należność 230,00 zł, a wpłata 230,00 zł
+    ją wyrównuje. Kod nie powstaje (409 z „jest wyrównane”), pliku nie ma. Odmowa nie jest „VAT nie dotyczy”."""
+    from datetime import date
+    from decimal import Decimal
+
+    from eliczydlo.podatki import wplaty
+
+    _zasiej_vat(baza_ksiegowa)
+    wplaty.zapisz(
+        baza_ksiegowa,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2026, 9, 25),
+        okres=OKRES,
+        kwota=Decimal("230.00"),
+    )
+    baza_ksiegowa.commit()
+
     odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="vat")
     assert odp.status_code == 409
+    assert "jest wyrównane" in odp.text
     assert "nie powstanie" in odp.text
+    assert "VAT nie dotyczy" not in odp.text
     assert not _plik(ustawienia.cfg).exists()
 
     zly = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="nie-ma-takiego")
@@ -139,14 +161,19 @@ def test_odmowa_wyrownanego_zobowiazania_i_zlego_rodzaju(klient, csrf_sesji, ust
 def test_bez_profilu_kod_qr_vat_to_409_i_zaden_plik(
     klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
 ):
-    """Bez profilu metoda VAT jest nieznana (tri-stan): kwoty nie ma, więc odmowa
-    (409) ma nazwać profil, a pliku PNG nie może być."""
+    """Bez profilu metoda VAT jest nieznana (tri-stan): kwoty nie ma, więc odmowa (409) ma nazwać profil,
+    a pliku PNG nie może być. Config piaskownicy mówi „niezarejestrowany”, a wtedy program odmawia wcześniej,
+    z innym powodem („VAT nie dotyczy”). Dlatego status ustawiamy na „czynny” w tym samym obiekcie configu,
+    który czyta aplikacja (`ustawienia.cfg`)."""
+    ustawienia.cfg.dane_surowe.setdefault("dzialalnosc", {})["status_vat"] = "czynny"
     _zasiej_vat(baza_ksiegowa, z_profilem=False)
 
     odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="vat")
 
     assert odp.status_code == 409
-    assert "profil" in odp.text
+    assert "nie da się policzyć" in odp.text
+    assert "Brak profilu podatkowego" in odp.text
+    assert "VAT nie dotyczy" not in odp.text
     assert not _plik(ustawienia.cfg).exists()
 
 

@@ -416,7 +416,13 @@ def test_samochod_z_kategoria_ksieguje_koszt_po_limicie(repo, capsys):
     assert len([w for w in kpir if w["Pozostałe wydatki"] == "1666.67"]) == 1
 
 
-def test_jednorazowa_bez_potwierdzenia_uprawnienia_jest_odmowa(repo, capsys):
+def test_jednorazowa_bez_potwierdzenia_uprawnienia_jest_odmowa(repo, capsys, monkeypatch):
+    # Kurs NBP jest atrapą, jak w teście limitu. Bez niej odmowa pochodziłaby z zablokowanej sieci,
+    # a test przeszedłby nawet wtedy, gdy `_sprawdz_metode` nie pilnuje uprawnienia (art. 22k ust. 7).
+    def kurs_z_dnia(waluta: str, dzien: date, client=None) -> nbp.WynikKursu:
+        return nbp.WynikKursu(waluta=waluta, na_dzien=dzien, kurs=Decimal("4.3770"), tabela="x", data_publikacji=dzien)
+
+    monkeypatch.setattr(nbp, "kurs_dnia", kurs_z_dnia)
     _remanent(repo)
     kod = _uruchom(
         repo, "kpir", "srodek-trwaly", "przyjmij",
@@ -424,7 +430,13 @@ def test_jednorazowa_bez_potwierdzenia_uprawnienia_jest_odmowa(repo, capsys):
         "--metoda", "jednorazowa",
     )
     assert kod == 1
-    assert "BŁĄD" in capsys.readouterr().out
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD" in wyjscie and "wymaga potwierdzenia uprawnienia" in wyjscie
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+    finally:
+        conn.close()
 
 
 def test_wnip_stawka_za_wysoka_pokazuje_okres_minimalny(repo, capsys):

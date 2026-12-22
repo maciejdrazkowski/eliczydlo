@@ -1135,10 +1135,13 @@ def test_formularz_zdarzenia_wola_usluge_z_polami(qtbot, monkeypatch, watek_goto
 
     def zapisz(cfg, conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans_tekst):
         wywolania.append((rodzaj, data.isoformat(), kapital, bilans_tekst))
-        return None
+        # Okno czyta wynik zapisu (rodzaj, data, bilans), więc usługa zwraca zdarzenie bez kwot.
+        return uslugi_zdarzenia.Zdarzenie(rodzaj, data, None, None, None, None, None)
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    # Po zapisie okno pokazuje potwierdzenie; test sprawdza wywołanie usługi, nie treść tego okna.
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_k: QMessageBox.StandardButton.Ok)
     ekran = _ekran(qtbot, cfg, watek)
     ekran._zdarzenie_rodzaj.setCurrentIndex(ekran._zdarzenie_rodzaj.findData("wpis_krs"))
     ekran._zdarzenie_data.setDate(QDate(2027, 3, 1))
@@ -1157,11 +1160,14 @@ def test_formularz_zdarzenia_ma_wykreslenie_i_wola_usluge(qtbot, monkeypatch, wa
 
     def zapisz(cfg, conn, *, rodzaj, data, kontekst, forma, kapital, udzial, oplaty, bilans_tekst):
         wywolania.append((rodzaj, data.isoformat(), kapital, bilans_tekst))
-        return None
+        # Okno czyta wynik zapisu (rodzaj, data, bilans), więc usługa zwraca zdarzenie bez kwot.
+        return uslugi_zdarzenia.Zdarzenie(rodzaj, data, None, None, None, None, None)
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
     # Zapis zdarzenia pyta o rodzaj i datę przed wysłaniem; test je potwierdza.
     monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    # Po zapisie okno pokazuje potwierdzenie; test sprawdza wywołanie usługi, nie treść tego okna.
+    monkeypatch.setattr(QMessageBox, "information", lambda *_a, **_k: QMessageBox.StandardButton.Ok)
     ekran = _ekran(qtbot, cfg, watek)
     indeks = ekran._zdarzenie_rodzaj.findData("wykreslenie")
     assert indeks >= 0

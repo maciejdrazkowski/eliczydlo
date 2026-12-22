@@ -158,20 +158,41 @@ def _okresy_dra_nachodzace(conn: sqlite3.Connection, przedzial: tuple[date, date
     return nachodzace
 
 
-def _sprawdz_dra(
-    conn: sqlite3.Connection,
-    *,
-    przed: tuple[date, date | None] | None,
-    po: tuple[date, date | None] | None,
-) -> None:
-    """Odmowa, gdy zmiana dotyka okresu rozliczonego w DRA.
+def _odejmij(a: tuple[date, date | None], b: tuple[date, date | None]) -> list[tuple[date, date | None]]:
+    """Dni przedziału `a`, których nie ma w `b`. `None` w końcu to przedział bez końca."""
+    koniec_b = date.max if b[1] is None else b[1]
+    if not _nachodzi(a[0], a[1], b[0], koniec_b):
+        return [a]
+    wynik: list[tuple[date, date | None]] = []
+    if b[0] > a[0]:
+        wynik.append((a[0], b[0] - timedelta(days=1)))
+    koniec_a = date.max if a[1] is None else a[1]
+    if b[1] is not None and b[1] < koniec_a:
+        wynik.append((b[1] + timedelta(days=1), a[1]))
+    return wynik
 
-    Zmiana dotyka okresu, gdy przedział wiersza sprzed zmiany albo po niej go
-    obejmuje. Odmowa nazywa najwcześniejszy taki okres. `przed=None` to nowy wiersz."""
+
+def _zmienione_czesci(
+    stary: tuple[date, date | None],
+    nowy: tuple[date, date | None],
+    *,
+    zmiana_pol: bool,
+) -> list[tuple[date, date | None]]:
+    """Części okresu, które zmiana rusza. Samo przesunięcie końca rusza tylko dni, które
+    znikają albo przybywają: zamknięcie umowy 30 czerwca rusza od 1 lipca, a nie cały okres
+    bez końca. Zmiana pola rusza cały stary i nowy okres, bo złożona DRA wykazuje pola za
+    każdy miesiąc, w którym umowa lub stopa trwa."""
+    if zmiana_pol:
+        return [stary, nowy]
+    return [*_odejmij(stary, nowy), *_odejmij(nowy, stary)]
+
+
+def _sprawdz_dra(conn: sqlite3.Connection, przedzialy: list[tuple[date, date | None]]) -> None:
+    """Odmowa, gdy którakolwiek z części zmiany (`_zmienione_czesci`) dotyka okresu rozliczonego
+    w DRA. Odmowa nazywa najwcześniejszy taki okres."""
     dotkniete: set[str] = set()
-    for przedzial in (przed, po):
-        if przedzial is not None:
-            dotkniete.update(_okresy_dra_nachodzace(conn, przedzial))
+    for przedzial in przedzialy:
+        dotkniete.update(_okresy_dra_nachodzace(conn, przedzial))
     if dotkniete:
         okres = min(dotkniete)
         raise NieprawidloweDaneError(
@@ -566,6 +587,11 @@ def _slownik_umowy(
     }
 
 
+def _bez_okresu(dane: dict[str, object]) -> dict[str, object]:
+    """Stan umowy bez dat obowiązywania: zmiana okresu i zmiana pól to dwie różne zmiany dla DRA."""
+    return {k: v for k, v in dane.items() if k not in ("obowiazuje_od", "obowiazuje_do")}
+
+
 def _uzupelnia_wymiar_1_1(
     stara: kartoteka.UmowaPlacowa,
     pola: _Pola,
@@ -730,7 +756,7 @@ def zapisz_umowe_placowa(
             )
         _sprawdz_nakladanie(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
-    _sprawdz_dra(conn, przed=None, po=(pola.od, pola.do))
+    _sprawdz_dra(conn, [(pola.od, pola.do)])
 
     with operacja(conn, kontekst), transakcja(conn):
         try:
@@ -843,6 +869,46 @@ def skoryguj_umowe_placowa(
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dzielo_u_pracodawcy(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
+    dane_przed = _slownik_umowy(
+        ubezpieczony_id=stara.ubezpieczony_id,
+        dzielo_na_rzecz_pracodawcy=stara.dzielo_na_rzecz_pracodawcy,
+        rodzaj=stara.rodzaj,
+        od=stara.obowiazuje_od,
+        do=stara.obowiazuje_do,
+        wynagradzany=stara.wynagradzany,
+        kod=stara.kod_tytulu,
+        kup=stara.kup,
+        pit2=stara.pit2,
+        ppk=stara.ppk,
+        ppk_rezygnacja=stara.ppk_rezygnacja,
+        oswiadczenie=stara.oswiadczenie,
+        oswiadczenie_data=stara.oswiadczenie_data,
+        zarzad_inny_platnik=stara.zarzad_inny_platnik,
+        wymiar_etatu=stara.wymiar_etatu,
+        zakres=stara.zakres,
+        pit2_platnikow=stara.pit2_platnikow,
+        wniosek_31c=stara.wniosek_31c,
+    )
+    dane_po = _slownik_umowy(
+        ubezpieczony_id=stara.ubezpieczony_id,
+        dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
+        rodzaj=rodzaj,
+        od=pola.od,
+        do=pola.do,
+        wynagradzany=wynagradzany,
+        kod=pola.kod,
+        kup=kup,
+        pit2=pit2,
+        ppk=ppk,
+        ppk_rezygnacja=pola.ppk_rezygnacja,
+        oswiadczenie=pola.oswiadczenie,
+        oswiadczenie_data=pola.oswiadczenie_data,
+        zarzad_inny_platnik=pola.zarzad_inny_platnik,
+        wymiar_etatu=pola.wymiar_etatu,
+        zakres=pola.zakres,
+        pit2_platnikow=pit2_platnikow,
+        wniosek_31c=wniosek_31c,
+    )
     if _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
         _sprawdz_wymiar_w_zlozonej_dra(
             cfg,
@@ -852,7 +918,14 @@ def skoryguj_umowe_placowa(
             kod=pola.kod,
         )
     else:
-        _sprawdz_dra(conn, przed=(stara.obowiazuje_od, stara.obowiazuje_do), po=(pola.od, pola.do))
+        _sprawdz_dra(
+            conn,
+            _zmienione_czesci(
+                (stara.obowiazuje_od, stara.obowiazuje_do),
+                (pola.od, pola.do),
+                zmiana_pol=_bez_okresu(dane_przed) != _bez_okresu(dane_po),
+            ),
+        )
 
     with operacja(conn, kontekst), transakcja(conn):
         try:
@@ -884,46 +957,8 @@ def skoryguj_umowe_placowa(
             operacja="umowa_placowa_skorygowana",
             encja="umowa_placowa",
             encja_id=umowa_id,
-            dane_przed=_slownik_umowy(
-                ubezpieczony_id=stara.ubezpieczony_id,
-                dzielo_na_rzecz_pracodawcy=stara.dzielo_na_rzecz_pracodawcy,
-                rodzaj=stara.rodzaj,
-                od=stara.obowiazuje_od,
-                do=stara.obowiazuje_do,
-                wynagradzany=stara.wynagradzany,
-                kod=stara.kod_tytulu,
-                kup=stara.kup,
-                pit2=stara.pit2,
-                ppk=stara.ppk,
-                ppk_rezygnacja=stara.ppk_rezygnacja,
-                oswiadczenie=stara.oswiadczenie,
-                oswiadczenie_data=stara.oswiadczenie_data,
-                zarzad_inny_platnik=stara.zarzad_inny_platnik,
-                wymiar_etatu=stara.wymiar_etatu,
-                zakres=stara.zakres,
-                pit2_platnikow=stara.pit2_platnikow,
-                wniosek_31c=stara.wniosek_31c,
-            ),
-            dane_po=_slownik_umowy(
-                ubezpieczony_id=stara.ubezpieczony_id,
-                dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
-                rodzaj=rodzaj,
-                od=pola.od,
-                do=pola.do,
-                wynagradzany=wynagradzany,
-                kod=pola.kod,
-                kup=kup,
-                pit2=pit2,
-                ppk=ppk,
-                ppk_rezygnacja=pola.ppk_rezygnacja,
-                oswiadczenie=pola.oswiadczenie,
-                oswiadczenie_data=pola.oswiadczenie_data,
-                zarzad_inny_platnik=pola.zarzad_inny_platnik,
-                wymiar_etatu=pola.wymiar_etatu,
-                zakres=pola.zakres,
-                pit2_platnikow=pit2_platnikow,
-                wniosek_31c=wniosek_31c,
-            ),
+            dane_przed=dane_przed,
+            dane_po=dane_po,
         )
 
 
@@ -952,7 +987,7 @@ def zakoncz_umowe_placowa(
         raise NieprawidloweDaneError(
             "Data końca umowy jest wcześniejsza niż jej początek.", kod="place.okres"
         )
-    _sprawdz_dra(conn, przed=(umowa.obowiazuje_od, None), po=(umowa.obowiazuje_od, do))
+    _sprawdz_dra(conn, _odejmij((umowa.obowiazuje_od, None), (umowa.obowiazuje_od, do)))
     with operacja(conn, kontekst), transakcja(conn):
         kartoteka.zakoncz_umowe(conn, umowa_id, do)
         dziennik.zapisz(
@@ -1010,7 +1045,7 @@ def zapisz_stope_wypadkowa(
         stopa_tekst=stopa_tekst,
         podstawa=podstawa,
     )
-    _sprawdz_dra(conn, przed=None, po=(od, do))
+    _sprawdz_dra(conn, [(od, do)])
     with operacja(conn, kontekst), transakcja(conn):
         try:
             id_nowy = kartoteka.wstaw_stope(conn, od=od, do=do, stopa=stopa, podstawa=podstawa)
@@ -1473,7 +1508,14 @@ def skoryguj_stope_wypadkowa(
         stopa_tekst=stopa_tekst,
         podstawa=podstawa,
     )
-    _sprawdz_dra(conn, przed=(stara.obowiazuje_od, stara.obowiazuje_do), po=(od, do))
+    _sprawdz_dra(
+        conn,
+        _zmienione_czesci(
+            (stara.obowiazuje_od, stara.obowiazuje_do),
+            (od, do),
+            zmiana_pol=stara.stopa != stopa or stara.podstawa != podstawa.strip(),
+        ),
+    )
     with operacja(conn, kontekst), transakcja(conn):
         try:
             kartoteka.aktualizuj_stope(
@@ -1524,7 +1566,7 @@ def zakoncz_stope_wypadkowa(
         raise NieprawidloweDaneError(
             "Data końca stopy jest wcześniejsza niż jej początek.", kod="place.okres"
         )
-    _sprawdz_dra(conn, przed=(stara.obowiazuje_od, None), po=(stara.obowiazuje_od, do))
+    _sprawdz_dra(conn, _odejmij((stara.obowiazuje_od, None), (stara.obowiazuje_od, do)))
     with operacja(conn, kontekst), transakcja(conn):
         kartoteka.zakoncz_stope(conn, stopa_id, do)
         dziennik.zapisz(
@@ -1547,6 +1589,11 @@ def umowa_placowa(conn: sqlite3.Connection, umowa_id: int) -> UmowaPlacowa:
 
 def lista_umow_placowych(conn: sqlite3.Connection) -> list[UmowaPlacowa]:
     return kartoteka.lista_umow(conn)
+
+
+def lista_znacznikow_niepelnosprawnosci(conn: sqlite3.Connection) -> list[kartoteka.ZnacznikNiepelnosprawnosci]:
+    """Znaczniki wszystkich osób z numerem (`id`), którym zamyka się albo usuwa znacznik."""
+    return kartoteka.lista_znacznikow(conn)
 
 
 BRAK_DANYCH_INNE_ZRODLA = "brak danych, uzupełnij"
@@ -2684,6 +2731,8 @@ def dodaj_pozycje_listy_plac(
                 dni_przepracowane=dni_przepracowane,
                 podstawa_zaliczki=podstawa,
                 stan_zatwierdzonych=stan,
+                # Punkt z karty zwolnienia liczony przy tej pozycji; PIT-11 bierze go z pozycji, nie z karty później.
+                rodzaj_152_154=umowa.zwolnienie_art21 if kwoty["zwolniony_152_154"] > 0 else None,
                 naleznosc_od_uczestnika=naleznosc,
             )
         except sqlite3.IntegrityError as blad:
@@ -3193,7 +3242,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
         _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, okres_od)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
-        _sprawdz_limit_opieki(conn, umowa_id, rodzaj_opieki, okres_od, okres_do)
+        _sprawdz_limit_opieki(conn, umowa.ubezpieczony_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
     platnik_wyplaca = place_zasilki.platnik_wyplaca_zasilki(zgloszonych, na_dzien=okres_od)
     liczba_dni: int | None = None
@@ -3286,6 +3335,13 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             "zasiłku. Zasiłek z kwotą wpisuje się przed pozycją, bo jego kwota wchodzi do zaliczki PIT.",
             kod="place.nieobecnosci",
         )
+    okres_zlozony = _zlozona_dra_niosaca(conn, miesiac_naleznosci)
+    if okres_zlozony is not None:
+        raise NieprawidloweDaneError(
+            f"DRA za {okres_zlozony} jest już złożona (rejestr złożeń) i niesie zasiłki za {miesiac_naleznosci}. "
+            "Nowy zasiłek nie trafi do złożonej deklaracji, a program nie składa korekty sam. Odmowa, bez zapisu.",
+            kod="place.zasilek",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = place_zasilek_zus.wstaw(
             conn,
@@ -3345,6 +3401,9 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 "czas_pracy_podstawy": czas_pracy_tekst if platnik_wyplaca else None,
             },
         )
+    # Plik DRA z tym miesiącem na dysku nie zawiera już pełnych sum: oznaczamy go tak jak przy usunięciu zasiłku.
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac_naleznosci)):
+        oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
     return id_nowy
 
 
@@ -3455,6 +3514,16 @@ def ustaw_znacznik_fep(
             "Znacznik FEP wymaga podstawy: tekstu, na jakiej podstawie praca jest szczególna. Bez podstawy program nie zapisuje.",
             kod="place.fep",
         )
+    zatwierdzone = lista_plac.zatwierdzone_miesiace_pracownika_od(
+        conn, umowa.ubezpieczony_id, od_dnia.strftime("%Y-%m")
+    )
+    if zatwierdzone:
+        raise NieprawidloweDaneError(
+            f"Zatwierdzona lista za {zatwierdzone[0]} ma pozycję tej osoby z umowy o pracę policzoną bez tego "
+            f"znacznika, a wpis od {od_dnia.isoformat()} nie zmienia zatwierdzonych list. Program ich nie koryguje: "
+            f"wpisz znacznik od miesiąca następnego po ostatniej zatwierdzonej liście (za {zatwierdzone[-1]}) albo popraw listę osobnym krokiem.",
+            kod="place.fep",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         place_fep.ustaw(
             conn, ubezpieczony_id=umowa.ubezpieczony_id, od_dnia=od_dnia, podstawa=podstawa.strip()
@@ -3533,8 +3602,9 @@ def _fep_za_miesiac(
     są za miesiąc (art. 36 ust. 2 i art. 37 ust. 1). Podstawę pozycji tworzą dni umowy w miesiącu, więc gdy
     znacznik obejmuje wszystkie te dni (zatrudnienie i FEP od 15. dnia), składka wchodzi w całości. Gdy obejmuje tylko
     ich część, przepisy nie mówią, jaką część podstawy przypisać do dni objętych FEP, więc program odmawia,
-    chyba że podstawa wynosi zero: wtedy nie ma czego dzielić."""
-    if znacznik is None:
+    chyba że podstawa wynosi zero: wtedy nie ma czego dzielić. Znacznik dotyczy tylko umowy o pracę tej osoby:
+    zlecenie i dzieło tej samej osoby nie mają tej składki (art. 36 ust. 1)."""
+    if znacznik is None or umowa.rodzaj != "umowa_o_prace":
         return False
     poczatek = max(pierwszy, umowa.obowiazuje_od)
     koniec = ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do)
@@ -3680,12 +3750,12 @@ def _sprawdz_okres_zasilkowy(
 
 
 def _sprawdz_limit_opieki(
-    conn: sqlite3.Connection, umowa_id: int, rodzaj_opieki: str, okres_od: date, okres_do: date
+    conn: sqlite3.Connection, ubezpieczony_id: int, rodzaj_opieki: str, okres_od: date, okres_do: date
 ) -> None:
-    """Art. 33: dni zasiłkowe 312 tej umowy w roku nowego zasiłku, z nim włącznie, nie przekraczają limitów.
-    Dni liczy się jak przy 313 (art. 11 ust. 4-5), z wpisów, także tych, których ZUS wypłaca."""
+    """Art. 33: dni zasiłkowe 312 tej osoby we wszystkich jej umowach w roku nowego zasiłku, z nim włącznie, nie
+    przekraczają limitów. Dni liczy się jak przy 313 (art. 11 ust. 4-5), z wpisów, także tych, których ZUS wypłaca."""
     dni: dict[str, int] = {}
-    for istniejacy in place_zasilek_zus.dla_umowy_w_roku(conn, umowa_id, okres_od.year):
+    for istniejacy in place_zasilek_zus.dla_osoby_w_roku(conn, ubezpieczony_id, okres_od.year):
         if istniejacy.kod_swiadczenia == "312" and istniejacy.rodzaj_opieki is not None:
             dni[istniejacy.rodzaj_opieki] = dni.get(istniejacy.rodzaj_opieki, 0) + place_zasilki.liczba_dni_zasilkowych(
                 istniejacy.okres_od, istniejacy.okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu("312", na_dzien=okres_od)
@@ -3716,16 +3786,24 @@ def _okresy_dra_niosace_zasilek(conn: sqlite3.Connection, miesiac: str) -> set[s
     return okresy
 
 
+def _zlozona_dra_niosaca(conn: sqlite3.Connection, miesiac: str) -> str | None:
+    """Okres DRA, która niesie zasiłki za `miesiac` i jest już złożona w rejestrze złożeń, albo None."""
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac)):
+        if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres):
+            return okres
+    return None
+
+
 def _powod_usuniecia_zasilku(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
     """Pusty napis, gdy zasiłek wolno usunąć; inaczej powód odmowy. Złożona DRA, która niesie
     zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej sumy po złożeniu."""
-    for okres in sorted(_okresy_dra_niosace_zasilek(conn, zasilek.miesiac_naleznosci)):
-        if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres):
-            return (
-                f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
-                f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
-            )
-    return ""
+    okres = _zlozona_dra_niosaca(conn, zasilek.miesiac_naleznosci)
+    if okres is None:
+        return ""
+    return (
+        f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
+        f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
+    )
 
 
 def _powod_usuniecia_nieobecnosci_listy(
@@ -7023,6 +7101,70 @@ def zapisz_znacznik_niepelnosprawnosci(
             },
         )
     return id_nowy
+
+
+def _znacznik_do_zmiany(conn: sqlite3.Connection, znacznik_id: int) -> kartoteka.ZnacznikNiepelnosprawnosci:
+    znacznik = kartoteka.pobierz_znacznik(conn, znacznik_id)
+    if znacznik is None:
+        raise NieprawidloweDaneError("Nie ma takiego znacznika niepełnosprawności.", kod="place.znacznik")
+    return znacznik
+
+
+def zamknij_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    znacznik_id: int,
+    do_tekst: str,
+) -> None:
+    """Zamyka znacznik otwarty (bez końca) ostatnim dniem okna, włącznie. Znacznik z końcem zmienia się
+    przez usunięcie błędnego wpisu i nowy, żeby ślad w dzienniku pokazywał jedną zmianę naraz."""
+    znacznik = _znacznik_do_zmiany(conn, znacznik_id)
+    if znacznik.do is not None:
+        raise NieprawidloweDaneError(
+            f"Znacznik nr {znacznik_id} ma już koniec ({znacznik.do.isoformat()}). "
+            "Błędny wpis usuń i wpisz poprawny.",
+            kod="place.znacznik",
+        )
+    do = _data(do_tekst, "Do kiedy")
+    if do < znacznik.od:
+        raise NieprawidloweDaneError("Data końca znacznika jest wcześniejsza niż jego początek.", kod="place.okres")
+    with operacja(conn, kontekst), transakcja(conn):
+        try:
+            kartoteka.ustaw_koniec_znacznika(conn, znacznik_id, do)
+        except sqlite3.IntegrityError as blad:
+            raise NieprawidloweDaneError(f"Baza odrzuciła zamknięcie znacznika: {blad}", kod="place.znacznik") from blad
+        dziennik.zapisz(
+            conn,
+            operacja="znacznik_niepelnosprawnosci_zamkniety",
+            encja="znacznik_niepelnosprawnosci",
+            encja_id=znacznik_id,
+            dane_przed={"do": None},
+            dane_po={"do": do.isoformat()},
+        )
+
+
+def usun_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, znacznik_id: int
+) -> None:
+    """Usuwa błędny znacznik. Ze śladem w dzienniku: stopień, okno i podstawa trafiają do `dane_przed`."""
+    znacznik = _znacznik_do_zmiany(conn, znacznik_id)
+    with operacja(conn, kontekst), transakcja(conn):
+        kartoteka.usun_znacznik(conn, znacznik_id)
+        dziennik.zapisz(
+            conn,
+            operacja="znacznik_niepelnosprawnosci_usuniety",
+            encja="znacznik_niepelnosprawnosci",
+            encja_id=znacznik_id,
+            dane_przed={
+                "osoba": f"{znacznik.imie} {znacznik.nazwisko}",
+                "stopien": znacznik.stopien,
+                "od": znacznik.od.isoformat(),
+                "do": None if znacznik.do is None else znacznik.do.isoformat(),
+                "podstawa": znacznik.podstawa,
+            },
+        )
 
 
 def ustaw_zfss_dobrowolny(
