@@ -1709,15 +1709,27 @@ class EkranFakturyZakupu(QWidget):
         nr_vat_ue, ok = QInputDialog.getText(self, tytul, "Numer VAT UE podatnika w kraju wyłączenia:")
         if not ok or not nr_vat_ue.strip():
             return
+        # WDT z ustania wyłączenia trafia do JPK_V7M i VAT-UE, a cofnięcia nie ma: pytamy przed zleceniem.
+        odpowiedz = QMessageBox.question(
+            self,
+            tytul,
+            f"Ustanie wyłączenia {dowod.strip()} tworzy WDT za {dzien.strip()} w JPK_V7M i VAT-UE "
+            f"(nr {nr_vat_ue.strip()}). Cofnięcia nie ma. Zapisać?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_USTANIE_WYLACZENIA,
-            partial(
-                polecenia.ustanie_wylaczenia,
-                dowod=dowod.strip(),
-                na_dzien=dzien.strip(),
-                nr_vat_ue=nr_vat_ue.strip(),
+            potwierdzone_w_dialogu(
+                self._watek,
+                partial(
+                    polecenia.ustanie_wylaczenia,
+                    dowod=dowod.strip(),
+                    na_dzien=dzien.strip(),
+                    nr_vat_ue=nr_vat_ue.strip(),
+                ),
             ),
             opis=f"{tytul} {dowod.strip()}",
         )
