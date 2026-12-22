@@ -76,6 +76,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.bledy import OdpytywanieUPOError
 from eliczydlo.gui.dialogi_edeklaracje import (
     NIE_JEST_ZLOZENIEM,
     WysylkaTestowaEDeklaracjiDialog,
@@ -1303,7 +1304,7 @@ class EkranPodatki(QWidget):
         )
         self._wlacz_wysylke_edeklaracji(False)
         self._przycisk_edeklaracje_status.setEnabled(False)
-        self._edeklaracje_w_toku = None
+        # Numer dokumentu w toku zostaje, dopóki nowa wysyłka nie dostanie własnego numeru albo wyniku.
         self._edeklaracje_plik = (plik, okres)
         self._etykieta_edeklaracje.setText(f"Wysyłanie {sciezka.name} do bramki testowej…\n{NIE_JEST_ZLOZENIEM}")
         self._kontekst.wyslij(
@@ -1466,7 +1467,15 @@ class EkranPodatki(QWidget):
         elif id_polecenia in (_POL_EDEKLARACJE_WYSLIJ, _POL_EDEKLARACJE_STATUS):
             # Odmowa przed wysyłką (plik, kwota, dokument) albo błąd bramki:
             # numer referencyjny dokumentu w toku zostaje do ponownego
-            # sprawdzenia statusu.
+            # sprawdzenia statusu. Gdy bramka przyjęła dokument, a odpytywanie
+            # UPO padło, numer z wyjątku staje się numerem w toku.
+            if (
+                id_polecenia == _POL_EDEKLARACJE_WYSLIJ
+                and isinstance(wyjatek, OdpytywanieUPOError)
+                and self._edeklaracje_plik is not None
+            ):
+                sciezka, okres = self._edeklaracje_plik
+                self._edeklaracje_w_toku = (wyjatek.ref_id, sciezka, okres)
             self._wlacz_wysylke_edeklaracji(True)
             self._przycisk_edeklaracje_status.setEnabled(self._edeklaracje_w_toku is not None)
             self._etykieta_edeklaracje.setText(NIE_JEST_ZLOZENIEM)
