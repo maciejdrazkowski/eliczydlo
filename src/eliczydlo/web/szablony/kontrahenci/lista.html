@@ -97,14 +97,14 @@
 
 <section aria-labelledby="naglowek-do-zaplaty">
   <div class="karta-naglowek"><h2 id="naglowek-do-zaplaty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#karta"/></svg>Do zapłaty — rachunki do sprawdzenia</h2></div>
-  <p class="przytlumiony">Faktury powyżej {{ prog_mpp }} zł, dla których nie ma jeszcze potwierdzenia rachunku w wykazie MF. Zapłata na rachunek spoza wykazu wyklucza wydatek z kosztów uzyskania przychodu.</p>
+  <p class="przytlumiony">Faktury zakupu do zapłaty, każda z oznaczeniem progu {{ prog_mpp }} zł i stanu sprawdzenia rachunku w wykazie MF. Zapłata na rachunek spoza wykazu wyklucza wydatek z kosztów uzyskania przychodu.</p>
   {% for z in zbiorcze_do_zaplaty %}
   <p class="przelew-zbiorczy">Przelew za wszystkie faktury z listy od dostawcy NIP {{ z.nip }}: tytuł „{{ z.tytul }}”. {{ z.zdanie }}</p>
   {% endfor %}
   {% if do_zaplaty %}
   <div class="tabela-przewijana">
     <table class="tabela" id="do-zaplaty">
-      <thead><tr><th scope="col">Faktura</th><th scope="col">Dostawca</th><th scope="col">NIP</th><th scope="col" class="liczba">Brutto</th><th scope="col">Wystawiona</th><th scope="col">Tytuł przelewu</th><th scope="col">Komunikat MPP</th><th scope="col">Art. 108g</th><th scope="col">Sprawdź rachunek</th></tr></thead>
+      <thead><tr><th scope="col">Faktura</th><th scope="col">Dostawca</th><th scope="col">NIP</th><th scope="col" class="liczba">Brutto</th><th scope="col">Wystawiona</th><th scope="col">Tytuł przelewu</th><th scope="col">Komunikat MPP</th><th scope="col">Art. 108g</th><th scope="col">Próg i sprawdzenie</th><th scope="col">Sprawdź rachunek</th></tr></thead>
       <tbody>
       {% for f in do_zaplaty %}
         <tr>
@@ -116,6 +116,7 @@
           <td data-label="Tytuł przelewu">{{ f.tytul }}</td>
           <td data-label="Komunikat MPP">{{ f.mpp }}</td>
           <td data-label="Art. 108g">{{ f.art108g }}</td>
+          <td data-label="Próg i sprawdzenie">{{ f.oznaczenie }}</td>
           <td data-label="Sprawdź rachunek">
             <form method="post" action="/kontrahenci/sprawdz-rachunek" hx-post="/kontrahenci/sprawdz-rachunek" hx-target="#zadanie-rachunek-{{ f.id }}" class="w-wierszu">
               <input type="hidden" name="csrf" value="{{ csrf }}">

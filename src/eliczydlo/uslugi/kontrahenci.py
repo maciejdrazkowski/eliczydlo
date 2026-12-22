@@ -1165,6 +1165,22 @@ class PlatnoscDoZaplaty:
     #: Data ostatniego pozytywnego sprawdzenia rachunku tej faktury w wykazie MF; `None`, gdy go nie było.
     sprawdzony_dnia: date | None = None
 
+    @property
+    def oznaczenie_sprawdzenia(self) -> str:
+        """Jedno zdanie dla człowieka: próg 15 000 zł i stan sprawdzenia rachunku. Lista nie zdejmuje faktury
+        ani ze sprawdzeniem, ani bez, więc to zdanie mówi, co trzeba zrobić. CLI, okno i strona czytają je stamtąd."""
+        if self.faktura.brutto_pln is None:
+            prog = "Bez kursu NBP nie wiadomo, czy faktura przekracza 15 000 zł"
+        elif self.powyzej_progu:
+            prog = "Powyżej 15 000 zł: sprawdzenie rachunku obowiązkowe"
+        else:
+            prog = "Do 15 000 zł: sprawdzenie rachunku nieobowiązkowe"
+        if self.sprawdzony_dnia is None:
+            stan = "brak pozytywnego sprawdzenia rachunku w wykazie"
+        else:
+            stan = f"ostatnie pozytywne sprawdzenie rachunku {self.sprawdzony_dnia.isoformat()}"
+        return f"{prog}; {stan}."
+
 
 def _ostatnie_pozytywne_sprawdzenie(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | None:
     wiersz = conn.execute(

@@ -365,3 +365,28 @@ def test_faktura_w_euro_bez_kursu_nie_podaje_kwoty_i_trafia_na_liste(conn):
     assert (wynik.wylaczenia, wynik.nieustalone, wynik.ostrzezenia) == ((), (), ())
     assert "bez kursu NBP" in wynik.tekst
     assert "16000" not in wynik.tekst and "16 000" not in wynik.tekst
+
+
+def test_oznaczenie_progu_i_sprawdzenia_w_liscie_do_zaplaty(conn):
+    """Faktura 14 999,99 zł bez sprawdzenia: poniżej progu, sprawdzenie nieobowiązkowe, brak pozytywnego
+    sprawdzenia. Faktura 18 450,00 zł z pozytywnym sprawdzeniem 27.08.2026: powyżej progu, sprawdzenie
+    obowiązkowe, a na liście widać datę tego sprawdzenia. Obie zostają na liście."""
+    mala = _zasiej_fakture(conn, "14999.99", "2026-08-01", "FZ/M1")
+    duza = _zasiej_fakture(conn, "18450.00", "2026-08-01", "FZ/M2")
+    conn.execute(
+        "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, "
+        "przypisany, request_id, request_datetime, blad, faktura_zakupu_id, kwota_transakcji) "
+        "VALUES (?, ?, ?, '2026-08-27', 1, 'MF-M2', '2026-08-27T10:00:00', NULL, ?, '18450.00')",
+        (_NIP_DOSTAWCY, _RACHUNEK_WYKAZ, _RACHUNEK_WYKAZ, duza),
+    )
+    conn.commit()
+
+    lista = {p.faktura.faktura_zakupu_id: p for p in uslugi_kontrahenci.do_zaplaty(conn, date(2026, 8, 28))}
+
+    assert lista[mala].oznaczenie_sprawdzenia == (
+        "Do 15 000 zł: sprawdzenie rachunku nieobowiązkowe; brak pozytywnego sprawdzenia rachunku w wykazie."
+    )
+    assert lista[duza].oznaczenie_sprawdzenia == (
+        "Powyżej 15 000 zł: sprawdzenie rachunku obowiązkowe; "
+        "ostatnie pozytywne sprawdzenie rachunku 2026-08-27."
+    )

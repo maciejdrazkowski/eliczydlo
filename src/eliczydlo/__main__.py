@@ -5614,8 +5614,8 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
-    """`kontrahenci do-zaplaty` — faktury zakupu powyżej 15 000 zł, dla których
-    nie ma jeszcze potwierdzenia rachunku w wykazie MF.
+    """`kontrahenci do-zaplaty` — faktury zakupu do zapłaty, każda z oznaczeniem progu 15 000 zł i stanu
+    sprawdzenia rachunku w wykazie MF.
 
     Przy każdej pozycji wypisana jest GOTOWA komenda sprawdzenia. Lista,
     która mówi wyłącznie „masz problem", zostawia właściciela ze składaniem
@@ -5633,18 +5633,16 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         conn.close()
 
     if not pozycje:
-        print(
-            "Żadna faktura zakupu powyżej 15 000 zł nie czeka na sprawdzenie "
-            "rachunku — nie ma dziś czego sprawdzać."
-        )
+        print("Żadna faktura zakupu nie czeka na zapłatę.")
         return 0
 
-    print(f"Faktury do zapłaty wymagające sprawdzenia rachunku: {len(pozycje)}")
+    print(f"Faktury zakupu do zapłaty: {len(pozycje)}")
     for pozycja in pozycje:
         faktura = pozycja.faktura
         print()
         print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} (NIP {faktura.sprzedawca_nip})")
         print(f"    brutto {faktura.opis_brutto}, wystawiona {faktura.data_wystawienia}")
+        print("    " + pozycja.oznaczenie_sprawdzenia)
         kwota_polecenia = "" if faktura.brutto_pln is None else f"--kwota {faktura.brutto_pln} "
         print(
             "    kontrahenci sprawdz-rachunek "

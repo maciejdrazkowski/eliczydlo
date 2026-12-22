@@ -852,7 +852,7 @@ class EkranKontrahenci(QWidget):
                 platnosc.tytul_przelewu
                 or ("zapłacona" if platnosc.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
                 platnosc.komunikat_mpp or "",
-                platnosc.obowiazek_108g.zdanie,
+                f"{platnosc.obowiazek_108g.zdanie} {platnosc.oznaczenie_sprawdzenia}",
             )
             for kolumna, tekst in enumerate(komorki):
                 self._tabela_do_zaplaty.setItem(nr, kolumna, QTableWidgetItem(tekst))

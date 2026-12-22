@@ -110,6 +110,7 @@ def kontrahenci(request: Request) -> Response:
                 "nip": p.faktura.sprzedawca_nip,
                 "brutto": kwota(p.faktura.brutto) if p.faktura.waluta == "PLN" else p.faktura.opis_brutto,
                 "brutto_opis": p.faktura.opis_brutto,
+                "oznaczenie": p.oznaczenie_sprawdzenia,
                 "wystawiona": p.faktura.data_wystawienia,
                 "tytul": p.tytul_przelewu
                 or ("zapłacona" if p.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
