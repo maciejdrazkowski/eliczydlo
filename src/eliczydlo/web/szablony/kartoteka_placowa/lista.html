@@ -66,6 +66,8 @@
       {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wymagane=False, podpowiedz="licznik/mianownik, np. 1/2") }}
       {{ pole("naleznosc_umowy", "Kwota należności w umowie (zlecenie, dzieło i powołanie, wymagane)", wymagane=False, podpowiedz="kwota w zł, np. 600,00") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="naleznosc_nieokreslona" value="1"> W umowie kwota należności nie jest określona</label></p>
+      {{ wybierz("zwolnienie_fp", "Zwolnienie z FP i FGŚP (tylko umowa o pracę)", opcje_zwolnienie_fp, wymagane=False) }}
+      {{ pole("zwolnienie_fp_data", "Data zdarzenia zwolnienia z FP i FGŚP", wymagane=False, podpowiedz="RRRR-MM-DD, z rodzajem zwolnienia") }}
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, wymagane=False) }}
       {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2) }}
@@ -99,6 +101,8 @@
       {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wartosc=wartosci_umowy.wymiar_etatu, wymagane=False, prefiks="skoryguj-", podpowiedz="licznik/mianownik, np. 1/2") }}
       {{ pole("naleznosc_umowy", "Kwota należności w umowie (zlecenie, dzieło i powołanie, wymagane)", wartosc=wartosci_umowy.naleznosc_umowy, wymagane=False, prefiks="skoryguj-", podpowiedz="kwota w zł, np. 600,00") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="naleznosc_nieokreslona" value="1"{% if wartosci_umowy.naleznosc_nieokreslona %} checked{% endif %}> W umowie kwota należności nie jest określona</label></p>
+      {{ wybierz("zwolnienie_fp", "Zwolnienie z FP i FGŚP (tylko umowa o pracę)", opcje_zwolnienie_fp, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.zwolnienie_fp) }}
+      {{ pole("zwolnienie_fp_data", "Data zdarzenia zwolnienia z FP i FGŚP", wartosc=wartosci_umowy.zwolnienie_fp_data, wymagane=False, prefiks="skoryguj-", podpowiedz="RRRR-MM-DD, z rodzajem zwolnienia") }}
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.zarzad_inny_platnik) }}
       {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.dzielo_na_rzecz_pracodawcy) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-", biezaca=wartosci_umowy.pit2) }}

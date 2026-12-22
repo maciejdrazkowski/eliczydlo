@@ -632,7 +632,7 @@ def test_wdt_bez_dowodu_wykazane_w_pozniejszym_okresie_wyjasnione_w_obu_miesiaca
     )
     conn.commit()
     rv.zasilanie_sprzedaz(conn, faktura_id)
-    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura_id, stawka_vat="23")
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura_id, stawka_vat="23", cena="netto")
     _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00", miesiac="2026-09")
 
     wrzesien = uzgodnienie.uzgodnij(conn, "2026-09")

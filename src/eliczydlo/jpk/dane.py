@@ -912,23 +912,23 @@ def _zbierz(
     rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
 
     # Kod kraju nabywcy i rodzaj identyfikatora są na fakturze, nie w rejestrze.
-    # WDT i eksport wchodzą tu przez `rejestr_vat.nabycie.wywoz_do_okresu`: oba w miesiącu
-    # powstania obowiązku (także przy kwartalnym rozliczeniu); dowód wywozu decyduje o stawce 0 %.
+    # WDT i eksport (K_21, K_22) wchodzą tu przez `rejestr_vat.nabycie.wywoz_do_okresu`: każde ogniwo łańcucha
+    # (korzeń i korekty) to osobny wiersz z własnym numerem i datą, a okres i stawkę 0 % ustala łańcuch. Tutaj zostają
+    # tylko wiersze bez K_21 i K_22, tak jak w ewidencji bez wywozu.
     wiersze_sprzedaz = [
         (w, {k: _dec(w[k]) for k in _KOLUMNY_SPRZEDAZ_K if w[k] is not None})
         for w in conn.execute(
             "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.nr_ksef AS nr_ksef_faktury, "
             "f.offline_przypadek FROM rejestr_vat_sprzedaz w "
             "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-            "WHERE w.okres = ? AND w.kasowa = 0 AND w.oss_procedura = 0 "
-            "AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
+            "WHERE w.okres = ? AND w.kasowa = 0 AND w.oss_procedura = 0 AND w.k_21 IS NULL AND w.k_22 IS NULL "
             "AND (f.status IS NULL OR f.status <> 'odrzucona') "
             "ORDER BY w.faktura_sprzedazy_id",
             (okres,),
         ).fetchall()
     ]
-    kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
     wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres)
+    kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
     wiersze_sprzedaz.extend(wywoz)
     # Metoda kasowa: faktura wchodzi do JPK częściami, w okresie zapłaty albo 180. dnia (art. 21 ust. 1).
     wiersze_sprzedaz.extend(vat_kasowy.wiersze_okresu(conn, okres))
@@ -1123,8 +1123,8 @@ def _zbierz(
     # WNT i import towarów (art. 33a): jeden wiersz nabycia to strona sprzedażowa
     # (K_23/K_24 WNT, K_25/K_26 import) i strona zakupowa (K_42/K_43 według prawa do odliczenia).
     # Numeracja wierszy jak przy importie usług: ciągła w każdej ewidencji.
-    nabycia = rv_nabycie.wiersze_okresu(conn, okres)
-    for n in nabycia:
+    wiersze_nabyc = rv_nabycie.wiersze_okresu(conn, okres)
+    for n in rv_nabycie.zgrupuj_dokumenty(wiersze_nabyc):
         if n.rodzaj == "WNT":
             kwoty_sprzedaz = {"k_23": n.netto_pln, "k_24": n.podatek_pln}
         else:
@@ -1278,27 +1278,29 @@ def _zbierz(
             f"Nieznany zwrot nadwyżki {zwrot_termin!r}: dopuszczone {', '.join(ZWROTY_NADWYZKI)}."
         )
 
-    for n in nabycia:
+    # Odmowy idą po wszystkich wierszach okresu, także tych z prawem `brak`: wiersz bez wyboru blokuje JPK.
+    for w in wiersze_nabyc:
         # Wiersz sprzed wyboru środka trwałego (migracja 0321): bez niego nie wiadomo, czy to K_40/K_41 czy K_42/K_43.
-        if n.srodek_trwaly is None:
+        if w.srodek_trwaly is None:
             raise NieprawidloweDaneError(
-                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma informacji, czy to środek trwały, więc JPK za "
-                f"{okres} nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {n.id} "
+                f"Nabycie {w.dowod} ({w.rodzaj}) z okresu {okres} nie ma informacji, czy to środek trwały, więc JPK za "
+                f"{okres} nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {w.id} "
                 "--odliczenie pelne|pojazd-50|proporcja-art90|brak --srodek-trwaly tak|nie.",
                 kod="rejestr_vat.nabycie_bez_srodka",
             )
         # Wiersz sprzed wyboru prawa do odliczenia: bez niego nie wiadomo, czy i ile VAT wchodzi do K_43.
         # Odmowa całego okresu, bo JPK bez tego wiersza byłby cichym błędem.
-        if n.prawo_do_odliczenia is None:
+        if w.prawo_do_odliczenia is None:
             raise NieprawidloweDaneError(
-                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma prawa do odliczenia, więc JPK za {okres} "
-                f"nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {n.id} "
+                f"Nabycie {w.dowod} ({w.rodzaj}) z okresu {okres} nie ma prawa do odliczenia, więc JPK za {okres} "
+                f"nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {w.id} "
                 "--odliczenie pelne|pojazd-50|proporcja-art90|brak.",
                 kod="rejestr_vat.nabycie_bez_odliczenia",
             )
-        # Bez prawa do odliczenia (art. 88) nabycie nie wchodzi do K_42/K_43 (rejestr_vat/README.md).
-        if n.vat_do_odliczenia_pln is None:
-            continue
+    # Prawo `brak` (art. 88) wiersz wyjmuje z K_40-K_43 wcale, więc odpada przed grupowaniem (rejestr_vat/README.md);
+    # grupa dokumentu bierze VAT z pozostałych swoich wierszy.
+    wiersze_zakupu = tuple(w for w in wiersze_nabyc if w.vat_do_odliczenia_pln is not None)
+    for n in rv_nabycie.zgrupuj_dokumenty(wiersze_zakupu, wedlug_srodka_trwalego=True):
         zakup.append(
             WierszZakupu(
                 lp=len(zakup) + 1,
