@@ -28,6 +28,12 @@ EKRAN = Ekran(klucz="jpk_kr_pd", sciezka="/jpk-kr-pd")
 
 _KOD_BRAK_PLIKU = "ksiegi.jpk_kr_pd_brak_pliku"
 
+#: Napis przy każdym zakresie, którego program nie wykrywa. Zaznaczenie to potwierdzenie, że spółka NIE jest
+#: w tym zakresie, więc napis mówi to wprost, tak jak okno. Kod zakresu zostaje w wartości pola.
+_ETYKIETY_ZAKRESOW = {
+    "zalacznik_3": "Potwierdzam, że spółka NIE jest jednostką z Załącznika nr 3 (PPP): ten zakres program nie wykrywa.",
+}
+
 
 def _okres_id(napis: str | None) -> int | None:
     """Numer okresu z formularza. Pusty napis to brak wyboru, nie zero."""
@@ -69,7 +75,7 @@ def _strona(
         "token_zera": operacje.nowy_token(),
         "token_zakres": operacje.nowy_token(),
         "token_pobierz": operacje.nowy_token(),
-        "zakresy_niewykrywalne": list(ZAKRESY_NIEWYKRYWALNE),
+        "zakresy_niewykrywalne": [(zakres, _ETYKIETY_ZAKRESOW[zakres]) for zakres in ZAKRESY_NIEWYKRYWALNE],
         "sukces": sukces,
         "ostrzezenia": list(ostrzezenia),
         "blad": blad,

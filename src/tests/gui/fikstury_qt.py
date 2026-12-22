@@ -47,7 +47,7 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import QFont, QFontDatabase
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox
 import pytest
 
 
@@ -252,9 +252,9 @@ class WywolanieOknaBledu(NamedTuple):
 
 
 class WywolanieOknaStatycznego(NamedTuple):
-    """Jedno przechwycone wywołanie STATYCZNEJ metody `QMessageBox`
-    (`.information`/`.warning`/`.critical`/`.question`/`.about`) — druga
-    dziura zapadki. Patrz sekcja
+    """Jedno przechwycone wywołanie okna bez peętli zdarzeń Qt: statycznej metody
+    `QMessageBox` (`.information`/`.warning`/`.critical`/`.question`/`.about`),
+    `QFileDialog`, `QInputDialog` albo `QDialog.exec`. Patrz sekcja
     „Druga dziura" w docstringu `zapadka_okien_bledu`."""
 
     metoda: str
@@ -368,10 +368,14 @@ def zapadka_okien_bledu(monkeypatch: pytest.MonkeyPatch) -> HistoriaOkien:
       `QFileDialog` (`getSaveFileName`, `getExistingDirectory`,
       `getOpenFileNames`) są ZAŁATANE tak samo mimo braku użycia — z tego
       samego powodu co `.about` wyżej.
-    - `QInputDialog` — SPRAWDZONE, NIEUŻYWANE w całym `eliczydlo/` (nie
-      tylko `gui/`). Nic tu do załatania. Jeśli ktoś je wprowadzi, TEN
-      fixture go nie złapie — dopisz wtedy analogiczny patch i
-      zaktualizuj tę listę, żeby nie została fałszywym „sprawdzone".
+    - `QInputDialog.getText/getItem/getInt` — UŻYWANE (`gui/screens/bank.py`
+      „rozstrzygnij rozjazd sald”, `cit.py`, `deklaracje_place.py`, `ksiegi_dziennik.py`,
+      `profile_podatkowe.py`, `dialogi_plany_faktur.py` i inne) — ZAŁATANE niżej:
+      odmowa `("", False)` albo `(0, False)`, z zapisem do historii.
+    - `QDialog.exec` — UŻYWANE przez własne okna dialogowe (`gui/dialogi.py`
+      `potwierdz_nieodwracalne`, formularze w `screens/**`) — ZAŁATANE niżej:
+      zwraca `Rejected`, z zapisem do historii. Klasy z własnym `exec` (`QMessageBox`)
+      mają swój patch i nie są przykrywane.
     - `QDesktopServices.openUrl` (`faktury_sprzedaz.py`, `faktury_zakup.py`)
       — SPRAWDZONE, nie otwiera zagnieżdżonej pętli zdarzeń Qt (odpala
       zewnętrzny program/przeglądarkę asynchronicznie) — inna kategoria
@@ -387,6 +391,8 @@ def zapadka_okien_bledu(monkeypatch: pytest.MonkeyPatch) -> HistoriaOkien:
     `screens/podatki.py` — usunięcie wpłaty), ma dostać odpowiedź ODMOWY
     operacji, nigdy cichą zgodę na coś, czego nikt świadomie nie potwierdził.
     `.about` nic nie zwraca (`None`) i tylko zapisuje wywołanie.
+    `QInputDialog` zwraca odmowę (`("", False)`, `(0, False)`), a `QDialog.exec` zwraca
+    `Rejected`: pytanie o treść ani okno potwierdzenia nie dostają zgody.
 
     ## Jak wyjść z tej ochrony, gdy test NAPRAWDĘ chce zobaczyć dialog
 
@@ -481,6 +487,24 @@ def zapadka_okien_bledu(monkeypatch: pytest.MonkeyPatch) -> HistoriaOkien:
     monkeypatch.setattr(
         QFileDialog, "getExistingDirectory", _zlapka_pliku("getExistingDirectory", "")
     )
+
+    monkeypatch.setattr(
+        QInputDialog, "getText", _zlapka_statyczna("QInputDialog.getText", ("", False))
+    )
+    monkeypatch.setattr(
+        QInputDialog, "getItem", _zlapka_statyczna("QInputDialog.getItem", ("", False))
+    )
+    monkeypatch.setattr(
+        QInputDialog, "getInt", _zlapka_statyczna("QInputDialog.getInt", (0, False))
+    )
+
+    def _zlap_dialog_exec(self: QDialog) -> QDialog.DialogCode:
+        historia.statyczne.append(
+            WywolanieOknaStatycznego("QDialog.exec", self.windowTitle(), "")
+        )
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(QDialog, "exec", _zlap_dialog_exec)
     return historia
 
 

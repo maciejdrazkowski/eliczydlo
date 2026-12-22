@@ -26,6 +26,7 @@ from fastapi.responses import Response
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
+from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir.srodki_trwale import (
     POWODY_INNEGO_ZBYCIA,
     PRZYCZYNY_ZBYCIA,
@@ -179,17 +180,25 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         raise HTTPException(status_code=404, detail="Nie ma takiego środka trwałego.")
     if cel is not None:
         plan = polecenia.pobierz_plan_odpisow(kon.cfg, kon.conn, cel.id, kontekst=kontekst)
+        # Karta pokazuje następną ratę do zaksięgowania z jej miesiącem. Pierwsza rata planu to miesiąc,
+        # który bywa już zaksięgowany, więc nie nadaje się na sugestię przy księgowaniu.
+        nastepna = next((p for p in plan if not p.zaksiegowany), None)
+        brak_raty = "wszystkie raty zaksięgowane" if plan else "brak raty w planie"
         widok["wybrany"] = {
             "id": str(cel.id),
             "nazwa": cel.nazwa,
-            # Pierwsza rata planu tego toru: KPiR ze stawki podatkowej, spółka z kwoty bilansowej.
-            "odpis_miesieczny": kwota_lub_tekst(plan[0].kwota if plan else None, "brak raty w planie"),
+            "odpis_miesieczny": kwota_lub_tekst(nastepna.kwota if nastepna else None, brak_raty),
+            "miesiac_odpisu": nastepna.miesiac if nastepna else "",
             "zbyty": cel.data_zbycia is not None,
             "data_zbycia": cel.data_zbycia or "",
             "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",
-            # Napęd i CO2 są danymi samochodu osobowego tylko w księgach handlowych (CIT, art. 16 ust. 1 pkt 4);
-            # KPiR liczy limit z kategorii, a nie z napędu.
-            "pokaz_naped_samochodu": cel.kst == "741" and prowadzi_ksiegi_handlowe(kon.cfg),
+            # Napęd i CO2 są danymi samochodu osobowego tylko w księgach handlowych (CIT, art. 16 ust. 1 pkt 4).
+            # Ta sama funkcja co usługa odpisu, więc formularz pojawia się dokładnie wtedy, gdy odpis go wymaga:
+            # KŚT 741 zawsze, KŚT 745 z kategorią samochodu osobowego.
+            "pokaz_naped_samochodu": (
+                kst_slownik.jest_samochod_osobowy(cel.kst, cel.kategoria_samochodu)
+                and prowadzi_ksiegi_handlowe(kon.cfg)
+            ),
         }
         widok["plan"] = [
             {

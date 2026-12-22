@@ -91,6 +91,13 @@ class Wynik:
     ostrzezenia: bool = False
 
 
+def _na_slownik(wynik: str | Sequence[str] | Wynik) -> dict[str, object]:
+    """Wynik operacji jako słownik, który `operacje` zapisuje pod tokenem albo zwraca z wykonania bez tokenu."""
+    if isinstance(wynik, Wynik):
+        return {"linie": list(wynik.linie), "blok": wynik.blok, "ostrzezenia": wynik.ostrzezenia}
+    return {"linie": [wynik] if isinstance(wynik, str) else list(wynik), "ostrzezenia": False}
+
+
 def uruchom(
     request: Request,
     ekran: Ekran,
@@ -122,10 +129,7 @@ def uruchom(
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
-            wynik = wykonaj(kon)
-            if isinstance(wynik, Wynik):
-                return {"linie": list(wynik.linie), "blok": wynik.blok, "ostrzezenia": wynik.ostrzezenia}
-            return {"linie": [wynik] if isinstance(wynik, str) else list(wynik), "ostrzezenia": False}
+            return _na_slownik(wykonaj(kon))
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -151,6 +155,39 @@ def uruchom(
     if odswiez_sam and odswiez and "blad" not in wynik and stan == "wykonano" and not wynik.get("ostrzezenia"):
         odpowiedz.headers["HX-Refresh"] = "true"
     return odpowiedz
+
+
+def odczyt(
+    request: Request,
+    ekran: Ekran,
+    *,
+    operacja: str,
+    tytul: str,
+    wykonaj: Callable[[KontekstEkranu], str | Sequence[str] | Wynik],
+    odswiez: str = "",
+) -> Response:
+    """Zestawienie tylko do odczytu, bez tokenu operacji: każde wysłanie liczy wynik od nowa z bieżących pól.
+    Token oddawałby wynik pierwszego wysłania także po zmianie pól, a zestawienie niczego nie zapisuje,
+    więc nie ma skutku, przed którym chroni token. Fragment jak w `uruchom`, bez powtórki i bez odnowienia tokenu."""
+    with otworz(request, ekran) as kon:
+
+        def zrob() -> dict[str, object]:
+            return _na_slownik(wykonaj(kon))
+
+        wynik = operacje.wykonaj_bez_tokenu(operacja, zrob)
+    return SZABLONY.TemplateResponse(
+        request,
+        "kartoteki/_wynik.html",
+        {
+            "tytul": tytul,
+            "linie": wynik.get("linie", []),
+            "blok": wynik.get("blok", ""),
+            "blad": wynik.get("blad", ""),
+            "powtorka": False,
+            "odswiez": odswiez if "blad" not in wynik else "",
+            "odnow": None,
+        },
+    )
 
 
 KOLUMNY_HISTORII = (

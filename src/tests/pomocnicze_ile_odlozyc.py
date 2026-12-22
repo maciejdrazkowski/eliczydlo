@@ -36,6 +36,8 @@ def zapisz_profil(
     forma: str = "liniowy",
     od: date = date(2026, 1, 1),
     do: date | None = None,
+    czestotliwosc_jpk: str = "miesieczna",
+    zaliczki_sposob: str | None = None,
 ) -> None:
     podatki_profil.zapisz(
         conn,
@@ -43,7 +45,8 @@ def zapisz_profil(
         obowiazuje_do=do,
         forma_opodatkowania=forma,
         status_vat="czynny",
-        czestotliwosc_jpk="miesieczna",
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        zaliczki_sposob=zaliczki_sposob,
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
@@ -56,6 +59,7 @@ def faktura_z_vatem(
     numer: str = "FV/2026/1",
     data: str = "2026-03-10",
     rok: int = 2026,
+    nr_w_roku: int = 1,
 ) -> int:
     """Faktura netto 1000 zł + VAT 230 zł (23%), z nagłówkową sumą VAT
     wpisaną jak robi to `faktury.wystaw` — rezerwa czyta tę kolumnę."""
@@ -65,11 +69,11 @@ def faktura_z_vatem(
             numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
             sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
             tryb_vat, netto, vat, brutto, status
-        ) VALUES (?, ?, 1, ?, ?, '1122003017', '1111111111',
+        ) VALUES (?, ?, ?, ?, ?, '1122003017', '1111111111',
                   'Gmina Testowa', 'ul. Testowa 1', 'vat',
                   '1000.00', '230.00', '1230.00', 'przyjeta')
         """,
-        (numer, rok, data, data),
+        (numer, rok, nr_w_roku, data, data),
     )
     faktura_id = int(cur.lastrowid)
     conn.execute(
@@ -86,6 +90,26 @@ def faktura_z_vatem(
     return faktura_id
 
 
+#: Rachunek własny w złotych (IBAN o poprawnej sumie kontrolnej, dane fikcyjne).
+RACHUNEK_PLN = "PL61109010140000071219812874"
+#: Drugi rachunek własny, w euro.
+RACHUNEK_EUR = "PL34109010140000071219812875"
+
+
+def _rachunek_w_kartotece(conn: Connection, iban: str, waluta: str) -> None:
+    """Rachunek własny z walutą w kartotece: z niego program bierze walutę wyciągu."""
+    if conn.execute("SELECT 1 FROM rachunek_bankowy WHERE iban = ?", (iban,)).fetchone() is None:
+        conn.execute(
+            """
+            INSERT INTO rachunek_bankowy
+                (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban,
+                 nazwa_banku, waluta, zrodlo, aktywny, domyslny)
+            VALUES ('wlasny', NULL, 'Testowa firma', ?, NULL, ?, 'recznie', 1, 0)
+            """,
+            (iban, waluta),
+        )
+
+
 def wplata_klienta(
     conn: Connection,
     *,
@@ -93,10 +117,13 @@ def wplata_klienta(
     kwota: str = "1230.00",
     data: str = "2026-03-20",
     hash_pozycji: str | None = None,
+    rachunek: str = RACHUNEK_PLN,
+    waluta_rachunku: str = "PLN",
 ) -> int:
     """Wpływ w wyciągu. `hash_pozycji` jest kluczem idempotencji (UNIQUE w
     migracji 0007), więc domyślnie składa się z treści pozycji. Zwraca `id`
-    pozycji wyciągu."""
+    pozycji wyciągu. Rachunek trafia do kartoteki z walutą `waluta_rachunku`, jeśli go tam jeszcze nie ma."""
+    _rachunek_w_kartotece(conn, rachunek, waluta_rachunku)
     klucz = hash_pozycji or f"hash-{faktura_id}-{kwota}-{data}"
     cur = conn.execute(
         """
@@ -104,11 +131,11 @@ def wplata_klienta(
             rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
             typ_zrodla, hash_pozycji, faktura_sprzedazy_id, pewnosc_dopasowania
         ) VALUES (
-            'PL61109010140000071219812874', ?, ?, 'Zapłata FV/2026/1',
+            ?, ?, ?, 'Zapłata FV/2026/1',
             'test.csv', 'csv', ?, ?, 'pewne'
         )
         """,
-        (data, kwota, klucz, faktura_id),
+        (rachunek, data, kwota, klucz, faktura_id),
     )
     conn.commit()
     return int(cur.lastrowid or 0)
