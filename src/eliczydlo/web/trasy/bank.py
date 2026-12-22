@@ -383,6 +383,38 @@ def rozdziel(
     return odpowiedz_wyniku(request, "Rozdział wpłaty", wynik, stan, odswiez_widok=True)
 
 
+@router.post("/bank/cofnij-przypisanie")
+def cofnij_przypisanie(
+    request: Request,
+    pozycja_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cofnięcie przypisania pozycji wyciągu do faktury (jak CLI `bank cofnij-przypisanie`): zdejmuje FK, przydziały
+    i różnicę kursową (storno w KPiR). Zamknięty miesiąc to odmowa z komunikatem."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.cofnij_przypisanie(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                kontekst=kon.kontekst(f"strona: cofnięcie przypisania pozycji wyciągu #{pozycja}"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_cofnij_przypisanie:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Cofnięcie przypisania", wynik, stan, odswiez_widok=True)
+
+
 @router.post("/bank/domknij-rozrachunki")
 def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Response:
     """Tor ksiąg handlowych: dekrety wpłat i rozliczenia rozrachunków z

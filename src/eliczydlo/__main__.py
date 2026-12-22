@@ -9479,6 +9479,26 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_cofnij_przypisanie(args: argparse.Namespace) -> int:
+    """`bank cofnij-przypisanie --pozycja N`: cofa przypisanie do faktury razem z różnicą kursową i rozdziałem.
+    Ta sama usługa co okno i strona."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        pliki = uslugi_bank.cofnij_przypisanie(
+            cfg, conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-przypisanie --pozycja {args.pozycja}")
+        )
+    except (BankError, KpirError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Pozycja {args.pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych.")
+    _wypisz_eksport(pliki)
+    conn.close()
+    return 0
+
+
 def _przydzial_z_napisu(napis: str) -> tuple[int, str]:
     """`ID:KWOTA` z `bank rozdziel --faktura`: id faktury sprzedaży i kwota z wpłaty, jako tekst."""
     from eliczydlo.bledy import BankError
@@ -20509,6 +20529,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="faktura sprzedaży i kwota z wpłaty, np. 12:1230,00; opcję podaje się kilka razy",
     )
 
+    bank_cofnij_przypisanie_parser = bank_sub.add_parser(
+        "cofnij-przypisanie",
+        help="cofnij przypisanie pozycji do faktury (różnica kursowa stornowana w KPiR; zamknięty miesiąc to odmowa)",
+    )
+    bank_cofnij_przypisanie_parser.add_argument(
+        "--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu"
+    )
+
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
     bank_rozrachunki_parser = bank_sub.add_parser(
@@ -24057,6 +24085,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_rozstrzygnij(args)
         if args.bank_polecenie == "rozdziel":
             return _polecenie_bank_rozdziel(args)
+        if args.bank_polecenie == "cofnij-przypisanie":
+            return _polecenie_bank_cofnij_przypisanie(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)
         if args.bank_polecenie == "rozrachunki":

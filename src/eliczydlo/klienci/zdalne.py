@@ -631,6 +631,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaplac_skladki_platnika_z_bajtow",
     "zaplanuj_zmiane_profilu_podatkowego",
     "zarejestruj_zalacznik_roczny_z_bajtow",
+    "cofnij_przypisanie",
     "rozdziel_wplate",
     "zatwierdz_dopasowanie",
     "zatwierdz_import_faktur",

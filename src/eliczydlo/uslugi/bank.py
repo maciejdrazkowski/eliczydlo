@@ -296,6 +296,16 @@ def zatwierdz_dopasowanie(
         return eksportuj_wyciagi(cfg, conn)
 
 
+def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> list[Path]:
+    """Cofa przypisanie pozycji wyciągu do faktury (`bank cofnij-przypisanie`, okno i strona): ta sama funkcja.
+    Zmienia kolumny eksportowane do CSV (`faktura_*_id`, `pewnosc_dopasowania`), więc wyciągi się regenerują."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.cofnij_przypisanie(conn, pozycja_id)
+        return eksportuj_wyciagi(cfg, conn)
+
+
 def rozdziel_wplate(
     conn: sqlite3.Connection,
     pozycja_id: int,

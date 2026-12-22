@@ -411,3 +411,21 @@ def test_baza_odmawia_przydzialu_ponad_kwote_wplaty(conn):
             "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, ?)",
             (wplata, fv1, 140000),
         )
+
+
+def test_cofniecie_rozdzielonej_wplaty_przywraca_obie_faktury(conn):
+    """Wpłata 1330,00 zł rozdzielona na 1230,00 zł (FV/2026/1) i 100,00 zł (FV/2026/2), potem cofnięta: obie faktury
+    znowu nieopłacone w pełnej kwocie, a wpłata 1330,00 zł wraca do wpłat bez faktury."""
+    fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    fv2 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-09-02", pozycje=(("23", "81.30", "18.70"),))
+    wplata = _dodaj_pozycje(conn, kwota=Decimal("1330.00"), opis="przelew za dwie faktury")
+    dop.rozdziel_wplate(conn, wplata, przydzialy=[(fv1, Decimal("1230.00")), (fv2, Decimal("100.00"))])
+
+    dop.cofnij_przypisanie(conn, wplata)
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert [(f.numer, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [
+        ("FV/2026/1", Decimal("1230.00")),
+        ("FV/2026/2", Decimal("100.00")),
+    ]
+    assert [(w.pozycja_id, w.kwota) for w in raport.wplaty_bez_faktury] == [(wplata, Decimal("1330.00"))]

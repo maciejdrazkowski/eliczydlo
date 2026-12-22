@@ -9,8 +9,8 @@ z dnia powstania kosztu albo przychodu (`netto_pln` faktury zakupu,
 `netto_pln_kpir` faktury sprzedaży) porównana z tą samą częścią wyceniona kursem
 dnia zapłaty albo wpływu. Zapłata w złotych daje kurs wynikający z kwoty
 (zapłata w złotych podzielona przez część brutto faktury w walucie). Rachunek w
-walucie faktury daje kurs podany przez człowieka: kurs NBP z ostatniego dnia
-roboczego przed dniem zapłaty (art. 24c ust. 4), bo program nie zna kursu, po
+walucie faktury daje kurs NBP z ostatniego dnia
+roboczego przed dniem zapłaty (art. 24c ust. 4), Program nie zna kursu, po
 którym bank przeliczył wpływ.
 
 Zapłata z rachunku w złotych może pokrywać część faktury: człowiek podaje kwotę w
@@ -29,11 +29,12 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import BankError
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kursy import nbp
 
 _GROSZ = Decimal("0.01")
 _PLN = "PLN"
@@ -259,13 +260,6 @@ def zaksieguj_pare(
                 "faktury kwota pozycji wyciągu już ją niesie. Przypisanie nie zostało zapisane.",
                 kod="bank.roznica_kwota_waluty_zbedna",
             )
-        if kurs_platnosci is None or kurs_platnosci <= 0:
-            raise BankError(
-                f"Zapłata z rachunku w walucie {faktura.waluta} wymaga kursu NBP z ostatniego dnia "
-                "roboczego przed dniem zapłaty. Podaj kurs (`bank rozstrzygnij --kurs`). Przypisanie "
-                "nie zostało zapisane.",
-                kod="bank.roznica_brak_kursu_platnosci",
-            )
         if kwota_abs != faktura.brutto:
             raise BankError(
                 f"Zapłata {kwota_abs} {faktura.waluta} nie pokrywa całej faktury {faktura.numer} "
@@ -279,6 +273,19 @@ def zaksieguj_pare(
                 "Zapłata z rachunku w walucie faktury musi pokrywać całą fakturę, więc nie da się jej "
                 "przypisać obok tamtych. Przypisanie nie zostało zapisane.",
                 kod="bank.roznica_czesci_juz_zaplacone",
+            )
+        # Art. 24c ust. 4: kurs NBP z ostatniego dnia roboczego przed zapłatą. Bez podanego kursu bierze go program,
+        # a podany musi być równy tabeli, bo literówka w kursie zmienia koszt w KPiR bez żadnego sygnału.
+        wynik_nbp = _nbp_przed_zaplata(faktura.waluta, data_platnosci)
+        if kurs_platnosci is None:
+            kurs_platnosci = wynik_nbp.kurs
+        elif kurs_platnosci != wynik_nbp.kurs:
+            raise BankError(
+                f"Kurs {kurs_platnosci} nie zgadza się z kursem NBP {wynik_nbp.kurs} {faktura.waluta} z "
+                f"{wynik_nbp.data_publikacji.isoformat()} (tabela {wynik_nbp.tabela}), czyli z ostatniego dnia "
+                "roboczego przed zapłatą. Program nie przyjmuje kursu spoza tabeli NBP (art. 24c ust. 4). "
+                "Przypisanie nie zostało zapisane.",
+                kod="bank.roznica_kurs_nie_z_nbp",
             )
         wartosc_platnosci = _zaokr(faktura.netto * kurs_platnosci)
         kurs_zapisany = kurs_platnosci
@@ -338,3 +345,45 @@ def zaksieguj_pare(
             wpis_id,
         ),
     )
+
+
+def _nbp_przed_zaplata(waluta: str, data_platnosci: date) -> nbp.WynikKursu:
+    """Kurs NBP z ostatniego dnia roboczego przed dniem zapłaty (art. 24c ust. 4). `pobierz` schodzi wstecz do
+    ostatniej tabeli, więc wystarczy dzień wcześniej. Brak tabeli albo awaria to odmowa: program nie zgaduje kursu."""
+    wynik = nbp.pobierz(waluta, data_platnosci - timedelta(days=1))
+    if wynik.kurs is None:
+        raise BankError(
+            f"Nie ma kursu NBP {waluta} z ostatniego dnia roboczego przed {data_platnosci.isoformat()}"
+            f"{'' if wynik.blad is None else ' (' + wynik.blad + ')'}. Zapłaty z rachunku w walucie nie da się "
+            "przypisać bez kursu z tabeli NBP. Przypisanie nie zostało zapisane.",
+            kod="bank.roznica_brak_kursu_nbp",
+        )
+    return wynik
+
+
+def cofnij_pare(conn: sqlite3.Connection, pozycja_id: int) -> None:
+    """Cofa różnicę kursową pozycji (C038#8). Wpis KPiR z tego wiersza zostaje skorygowany stornem w miesiącu tego
+    wpisu: kol. 10 i 15 zamienione miejscami, czyli koszt staje się przychodem i odwrotnie. Wiersz `roznica_kursowa`
+    znika, więc pozycja da się rozstrzygnąć od nowa. Storno idzie przez `zaksieguj_roznice_kursowa`, który przy
+    zamkniętym miesiącu odmawia (`wymagaj_miesiac_otwarty`), więc cofnięcie wtedy się nie zapisuje. Pozycja bez wpisu
+    (różnica zero) tylko traci wiersz."""
+    wiersz = conn.execute("SELECT kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()
+    if wiersz is None:
+        return
+    if wiersz[0] is not None:
+        wpis = conn.execute(
+            "SELECT rok, miesiac, data_zdarzenia, kol4_nr_dowodu, kol10_pozostale_przychody, "
+            "kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?",
+            (wiersz[0],),
+        ).fetchone()
+        kpir_model.zaksieguj_roznice_kursowa(
+            conn,
+            rok=wpis[0],
+            miesiac=wpis[1],
+            data_zdarzenia=date.fromisoformat(wpis[2]),
+            numer_dowodu=wpis[3],
+            opis=f"Storno różnicy kursowej art. 24c do faktury {wpis[3]} (cofnięcie przypisania)",
+            kol10=Decimal(wpis[5]),
+            kol15=Decimal(wpis[4]),
+        )
+    conn.execute("DELETE FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))

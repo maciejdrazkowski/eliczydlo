@@ -5585,6 +5585,14 @@ def oznacz_bez_dopasowania(
     uslugi_bank.oznacz_bez_dopasowania(conn, pozycja_id, kontekst=kontekst)
 
 
+def cofnij_przypisanie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> list[Path]:
+    """Cofnięcie przypisania pozycji wyciągu do faktury (`bank cofnij-przypisanie`, okno i strona). Cienki wrapper
+    na `uslugi.bank.cofnij_przypisanie`; zwraca pliki wyciągów zregenerowane po cofnięciu."""
+    return uslugi_bank.cofnij_przypisanie(cfg, conn, pozycja_id, kontekst=kontekst)
+
+
 def rozdziel_wplate(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

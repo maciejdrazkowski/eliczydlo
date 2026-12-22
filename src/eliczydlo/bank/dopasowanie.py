@@ -1167,6 +1167,46 @@ def zatwierdz_dopasowanie(
         )
 
 
+def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
+    """Cofa przypisanie pozycji wyciągu do faktury, ręczne albo automatyczne (C038#8, C002#5). Zdejmuje FK faktury,
+    przydziały rozdzielonej wpłaty i różnicę kursową (storno w KPiR, patrz `roznice_kursowe.cofnij_pare`). Pewność
+    wraca na `niepewne`, żeby automat nie przypiął tej samej pary z powrotem bez decyzji człowieka."""
+    conn.row_factory = sqlite3.Row
+    with transakcja(conn):
+        pozycja = conn.execute(
+            "SELECT id, faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+        ).fetchone()
+        if pozycja is None:
+            raise BankError(f"Brak pozycji wyciągu o numerze {pozycja_id}.", kod="bank.nieznana_pozycja_wyciagu")
+        ma_przydzialy = (
+            conn.execute("SELECT 1 FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (pozycja_id,)).fetchone()
+            is not None
+        )
+        if pozycja["faktura_sprzedazy_id"] is None and pozycja["faktura_zakupu_id"] is None and not ma_przydzialy:
+            raise BankError(
+                f"Pozycja wyciągu id={pozycja_id} nie ma przypisania do cofnięcia.", kod="bank.brak_przypisania"
+            )
+        roznice_kursowe.cofnij_pare(conn, pozycja_id)
+        conn.execute("DELETE FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (pozycja_id,))
+        conn.execute(
+            "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = NULL, faktura_zakupu_id = NULL, "
+            "pewnosc_dopasowania = 'niepewne', zaplata_mpp = NULL WHERE id = ?",
+            (pozycja_id,),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="dopasowanie_platnosci_cofniete",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={
+                "id": pozycja_id,
+                "faktura_sprzedazy_id": pozycja["faktura_sprzedazy_id"],
+                "faktura_zakupu_id": pozycja["faktura_zakupu_id"],
+                "przydzialy": ma_przydzialy,
+            },
+        )
+
+
 def rozdziel_wplate(
     conn: sqlite3.Connection,
     pozycja_id: int,

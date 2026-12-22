@@ -15,13 +15,14 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
 from eliczydlo.bank import rozrachunki
-from eliczydlo.bledy import BankError
+from eliczydlo.bledy import BankError, KpirError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from tests.conftest import oznacz_podmiot
@@ -219,7 +220,8 @@ def test_sprzedaz_wplyw_na_rachunek_eur_daje_koszt_60_w_miesiacu_wplywu(conn):
     assert _kpir(conn) == [("2026-10", Decimal("0"), Decimal("60.00"), "dowod_wewnetrzny")]
 
 
-def test_sprzedaz_wplyw_wyzszy_niz_przychod_nbp_daje_przychod(conn):
+def test_sprzedaz_wplyw_wyzszy_niz_przychod_nbp_daje_przychod(conn, kurs_nbp):
+    kurs_nbp["kurs"] = Decimal("4.3500")
     faktura_id = _faktura_sprzedazy_zagraniczna(conn)
     pozycja_id = _pozycja(conn, kwota="1000.00", data="2026-10-15", rachunek="PL1", opis="FV/2026/1")
 
@@ -257,15 +259,16 @@ def test_faktura_w_zlotych_bez_zmian_nawet_gdy_zaplata_przed_wystawieniem(conn):
     assert _roznice(conn) == []
 
 
-def test_zakup_w_walucie_bez_kursu_na_rachunku_eur_odmowa(conn):
+def test_zakup_w_walucie_bez_kursu_bierze_kurs_nbp(conn):
+    """Bez podanego kursu program bierze kurs NBP z tabeli (art. 24c ust. 4): 4,2500 z fixture `kurs_nbp`.
+    Ta sama kwota co z jawnym kursem: 180,00 x 4,2500 = 765,00 zł, koszt NBP 775,80 zł, przychód 10,80 zł."""
     faktura_id = _faktura_zakupu_zagraniczna(conn)
     pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
 
-    with pytest.raises(BankError) as blad:
-        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
 
-    assert blad.value.kod == "bank.roznica_brak_kursu_platnosci"
-    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "775.80", "765.00", "4.2500")]
 
 
 def test_zakup_w_walucie_z_kursem_na_rachunku_eur_daje_roznice(conn):
@@ -703,3 +706,79 @@ def test_zaplata_zlotowa_bez_wiersza_roznicy_zostaje_na_liscie_z_uwaga(conn):
     raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
     assert [(f.numer, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [("FV/2026/1", Decimal("1000.00"))]
     assert raport.nieoplacone_faktury[0].uwaga_pokrycia is not None
+
+
+@pytest.fixture(autouse=True)
+def kurs_nbp(monkeypatch):
+    """Kurs NBP z ostatniego dnia roboczego przed zapłatą dla każdego testu: 4,2500, bez sieci. Test z innym kursem
+    w tabeli ustawia `kurs_nbp["kurs"]`, a brak tabeli symuluje `kurs_nbp["kurs"] = None` z `kurs_nbp["blad"]`."""
+    stan = {"kurs": Decimal("4.2500"), "blad": None}
+
+    def pobierz(waluta, dzien, *args, **kwargs):
+        return SimpleNamespace(
+            kurs=stan["kurs"], tabela="173/A/NBP/2026", data_publikacji=dzien, blad=stan["blad"]
+        )
+
+    monkeypatch.setattr("eliczydlo.kursy.nbp.pobierz", pobierz)
+    return stan
+
+
+def test_kurs_spoza_tabeli_nbp_odmawia(conn):
+    """Literówka: 4,3500 zamiast tabeli NBP 4,2500 przy 180,00 EUR. Odmowa, bez przypisania i bez wiersza różnicy.
+    Kurs 4,3500 dałby koszt inny niż z tabeli, więc program go nie przyjmuje."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.3500")
+        )
+
+    assert blad.value.kod == "bank.roznica_kurs_nie_z_nbp"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+
+def test_brak_kursu_nbp_w_tabeli_odmawia(conn, kurs_nbp):
+    kurs_nbp["kurs"] = None
+    kurs_nbp["blad"] = "brak tabeli"
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert blad.value.kod == "bank.roznica_brak_kursu_nbp"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+
+
+def test_cofniecie_przypisania_storniuje_roznice_w_kpir(conn):
+    """Zapłata 180,00 EUR z rachunku w euro po kursie NBP 4,2500 daje przychód 10,80 zł. Cofnięcie: wiersz różnicy
+    znika, pozycja wraca bez przypisania, a w KPiR jest storno z kol. 10 i 15 zamienionymi miejscami (koszt 10,80 zł)."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    dop.cofnij_przypisanie(conn, pozycja_id)
+
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _roznice(conn) == []
+    assert _kpir(conn) == [
+        ("2026-10", Decimal("10.80"), Decimal("0"), "dowod_wewnetrzny"),
+        ("2026-10", Decimal("0"), Decimal("10.80"), "dowod_wewnetrzny"),
+    ]
+
+
+def test_cofniecie_przy_zamknietym_miesiacu_odmawia_bez_zmian(conn, monkeypatch):
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+    monkeypatch.setattr(kpir_model, "czy_miesiac_zamkniety", lambda conn, miesiac: True)
+
+    with pytest.raises(KpirError):
+        dop.cofnij_przypisanie(conn, pozycja_id)
+
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert len(_roznice(conn)) == 1
+    assert len(_kpir(conn)) == 1

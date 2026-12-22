@@ -111,6 +111,7 @@ _POL_NIEROZLICZONE = "bank_nierozliczone"
 _POL_DOPASUJ = "bank_dopasuj"
 _POL_ROZSTRZYGNIJ = "bank_rozstrzygnij"
 _POL_ROZDZIEL = "bank_rozdziel"
+_POL_COFNIJ_PRZYPISANIE = "bank_cofnij_przypisanie"
 _POL_DOMKNIJ = "bank_domknij_rozrachunki"
 _POL_ZALICZKA = "bank_zaliczka_z_wyciagu"
 _POL_PROPOZYCJE = "bank_propozycje"
@@ -617,6 +618,8 @@ class EkranBank(QWidget):
         self._przycisk_rozdziel = QPushButton("Rozdziel wpłatę…")
         self._przycisk_rozdziel.setEnabled(False)
         self._przycisk_rozdziel.clicked.connect(self._rozdziel)
+        self._przycisk_cofnij_przypisanie = QPushButton("Cofnij przypisanie…")
+        self._przycisk_cofnij_przypisanie.clicked.connect(self._cofnij_przypisanie)
 
         self._etykieta_do_przejrzenia = QLabel(
             "Uruchom „Dopasuj automatycznie” powyżej, żeby zobaczyć pozycje "
@@ -630,6 +633,7 @@ class EkranBank(QWidget):
         pasek_do_przejrzenia = QHBoxLayout()
         pasek_do_przejrzenia.addWidget(self._przycisk_rozstrzygnij)
         pasek_do_przejrzenia.addWidget(self._przycisk_rozdziel)
+        pasek_do_przejrzenia.addWidget(self._przycisk_cofnij_przypisanie)
         pasek_do_przejrzenia.addStretch()
         karta_do_przejrzenia.uklad.addLayout(pasek_do_przejrzenia)
 
@@ -788,6 +792,7 @@ class EkranBank(QWidget):
             _POL_DOPASUJ,
             _POL_ROZSTRZYGNIJ,
             _POL_ROZDZIEL,
+            _POL_COFNIJ_PRZYPISANIE,
             _POL_DOMKNIJ,
             _POL_ZALICZKA,
             _POL_PROPOZYCJE,
@@ -925,7 +930,7 @@ class EkranBank(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_dopasowania(wynik)  # type: ignore[arg-type]
             self._pokaz()
-        elif id_polecenia in (_POL_ROZSTRZYGNIJ, _POL_ROZDZIEL):
+        elif id_polecenia in (_POL_ROZSTRZYGNIJ, _POL_ROZDZIEL, _POL_COFNIJ_PRZYPISANIE):
             self._ustaw_zajety(False)
             self._po_rozstrzygnieciu()
         elif id_polecenia == _POL_DOMKNIJ:
@@ -1581,6 +1586,22 @@ class EkranBank(QWidget):
             wiersz.pozycja_id,
             opis=f"Rozdział wpłaty #{wiersz.pozycja_id} na {len(przydzialy)} faktur sprzedaży.",
             przydzialy=przydzialy,
+        )
+
+    def _cofnij_przypisanie(self) -> None:
+        """Cofnięcie przypisania pozycji wyciągu do faktury: numer pozycji z okna, ta sama usługa co CLI i strona."""
+        pozycja, ok = QInputDialog.getInt(
+            self, "Cofnij przypisanie", "Id pozycji wyciągu, której przypisanie cofasz:", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_PRZYPISANIE,
+            polecenia.cofnij_przypisanie,
+            pozycja,
+            opis=f"Cofnięcie przypisania pozycji wyciągu #{pozycja} do faktury.",
         )
 
     def _rozstrzygnij(self) -> None:
