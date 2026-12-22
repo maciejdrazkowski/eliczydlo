@@ -1707,13 +1707,17 @@ def test_wznow_bez_sieci_przy_wyslana_daje_odmowe_a_nie_slad_stosu(repo, capsys,
     def brak_sieci(*_argumenty, **_nadpisania):
         raise httpx.ConnectError("test: brak sieci")
 
+    _mock_metadanych(monkeypatch, [])
     monkeypatch.setattr(ksef_wyslij, "nr_ksef_z_sesji", brak_sieci)
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    # Świeży plan odmówiłby wcześniej (karencja), zanim dojdzie do pytania sesji; postarzamy go jak w sąsiednich testach.
+    _postarz_plan(repo)
     capsys.readouterr()
     assert _wznow(repo) == 1
     wydruk = capsys.readouterr().out
     assert wydruk.startswith("ODMOWA:")
+    assert "Nie udało się zapytać KSeF" in wydruk
     assert "Traceback" not in wydruk
     assert wyslano == []
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
