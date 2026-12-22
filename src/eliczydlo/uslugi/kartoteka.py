@@ -29,7 +29,13 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
-from eliczydlo.faktury.model import ROLA_PODMIOT3_GV, ROLA_PODMIOT3_JST, DaneFaktury, podmioty_znacznika
+from eliczydlo.faktury.model import (
+    ROLA_PODMIOT3_GV,
+    ROLA_PODMIOT3_JST,
+    DaneFaktury,
+    PozycjaFaktury,
+    podmioty_znacznika,
+)
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -72,6 +78,7 @@ def dodaj_pozycje(
     stawka_vat: str,
     zalacznik_15: bool,
     kontekst: Kontekst,
+    towar_zal15: str | None = None,
 ) -> int:
     """Nowa definicja pozycji + wpis w dzienniku zdarzeń."""
     with operacja(conn, kontekst), transakcja(conn):
@@ -82,6 +89,7 @@ def dodaj_pozycje(
             cena_netto=cena_netto,
             stawka_vat=stawka_vat,
             zalacznik_15=zalacznik_15,
+            towar_zal15=towar_zal15,
         )
         dziennik.zapisz(
             conn,
@@ -94,6 +102,7 @@ def dodaj_pozycje(
                 "cena_netto": cena_netto,
                 "stawka_vat": stawka_vat,
                 "zalacznik_15": zalacznik_15,
+                "towar_zal15": towar_zal15,
             },
         )
     return pozycja_id
@@ -186,6 +195,23 @@ def suma_planu(
 # ---------------------------------------------------------------------
 # Plan „wystaw podobną”
 # ---------------------------------------------------------------------
+
+
+def _wiersze_planu_z_pozycji(pozycje: tuple[PozycjaFaktury, ...]) -> list[dict[str, object]]:
+    """Pozycje faktury źródłowej jako wiersze planu w kształcie formularza. Rodzaj towar/usługa z załącznika
+    nr 15 idzie razem z pozycją, bo bramka V7K liczy próg z towarów; `None` zostaje „nie podano”."""
+    return [
+        {
+            "nazwa": p.nazwa,
+            "ilosc": str(p.ilosc),
+            "jm": p.jm,
+            "cena_netto": str(p.cena_netto),
+            "stawka_vat": p.stawka_vat,
+            "zalacznik_15": p.zalacznik_15,
+            "towar_zal15": None if p.towar_zal15 is None else ("towar" if p.towar_zal15 else "usluga"),
+        }
+        for p in pozycje
+    ]
 
 
 def _znacznik_planu(
@@ -384,17 +410,7 @@ def plan_podobnej(
                 termin=None,
                 nabywca_nip=dane.nabywca.nip,
                 pola=pola,
-                pozycje=[
-                    {
-                        "nazwa": p.nazwa,
-                        "ilosc": str(p.ilosc),
-                        "jm": p.jm,
-                        "cena_netto": str(p.cena_netto),
-                        "stawka_vat": p.stawka_vat,
-                        "zalacznik_15": p.zalacznik_15,
-                    }
-                    for p in dane.pozycje
-                ],
+                pozycje=_wiersze_planu_z_pozycji(dane.pozycje),
                 termin_platnosci_dni=termin_dni,
                 gtu=gtu_zapis,
                 tp=tp,

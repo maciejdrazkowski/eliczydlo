@@ -29,7 +29,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import FakturyError, KsiegiError
+from eliczydlo.bledy import FakturyError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.sekrety import CertyfikatOffline
@@ -82,6 +82,7 @@ def _wiersz(nazwa: str = "Najem biura", cena: str = "3000.00", stawka: str = "zw
         "cena_netto": cena,
         "stawka_vat": stawka,
         "zalacznik_15": False,
+        "towar_zal15": None,
     }
 
 
@@ -2369,3 +2370,107 @@ def test_wznow_planu_spolki_w_zamknietym_okresie_podaje_odmowe_bez_terminu(spolk
     assert conn.execute(
         "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
     ).fetchone()[0] == 0
+
+
+# ---------------------------------------------------------------------
+# Rodzaj towar/usługa z załącznika nr 15 w kartotece, szablonie, planie i wierszu poleceń
+# (art. 99 ust. 3a pkt 2 ustawy o VAT: próg 50 000 zł liczy się z dostaw towarów z tego załącznika)
+# ---------------------------------------------------------------------
+
+
+def test_pozycja_kartoteki_niesie_rodzaj_zal15_do_uzycia(conn):
+    """Towar z załącznika nr 15 zapisany w kartotece wraca z definicją i trafia do wiersza użycia
+    z tym samym rodzajem. Bez poprawki kartoteka nie ma kolumny `towar_zal15`, a zapis z rodzajem
+    odpada na `TypeError` przy dodaniu."""
+    pozycja_id = uslugi_kartoteka.dodaj_pozycje(
+        conn,
+        nazwa="Stal zbrojeniowa",
+        jm="kg",
+        cena_netto="10.00",
+        stawka_vat="23",
+        zalacznik_15=True,
+        towar_zal15="towar",
+        kontekst=kontekst_testowy("dodaj"),
+    )
+
+    pozycja = fak_kartoteka.pozycja_po_id(conn, pozycja_id)
+    assert pozycja is not None
+    assert pozycja.towar_zal15 == "towar"
+    wiersz = fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")
+    assert wiersz["towar_zal15"] == "towar"
+    assert wiersz["zalacznik_15"] is True
+
+
+def test_rodzaj_zal15_przy_pozycji_spoza_zalacznika_odmawia_bez_zapisu(conn):
+    """Rodzaj towar/usługa przy pozycji spoza załącznika nr 15 to odmowa i zero wierszy w kartotece.
+    Bez poprawki odmowy nie ma wcale: zapis z rodzajem nie istnieje."""
+    with pytest.raises(NieprawidloweDaneError, match="załącznikiem nr 15"):
+        uslugi_kartoteka.dodaj_pozycje(
+            conn,
+            nazwa="Hosting",
+            jm="mies",
+            cena_netto="50.00",
+            stawka_vat="23",
+            zalacznik_15=False,
+            towar_zal15="usluga",
+            kontekst=kontekst_testowy("dodaj"),
+        )
+    assert uslugi_kartoteka.lista_pozycji(conn) == ()
+
+
+def test_szablon_i_plan_z_szablonu_niosa_rodzaj_zal15(conn):
+    """Szablon zapisuje rodzaj towar przy pozycji z załącznikiem nr 15, a plan z szablonu przepisuje go
+    do wiersza. Bez poprawki szablon odmawia kluczem `towar_zal15` jako nieznanym polem."""
+    pozycja = {**_wiersz(nazwa="Stal", cena="1000.00", stawka="23"), "zalacznik_15": True, "towar_zal15": "towar"}
+    sz_id = _szablon(conn, tryb_vat="vat", pozycje=(pozycja,))
+
+    szablon = fak_kartoteka.szablon_po_id(conn, sz_id)
+    assert szablon is not None
+    assert szablon.pozycje[0]["towar_zal15"] == "towar"
+
+    uslugi_kartoteka.przygotuj_plany_cykliczne(
+        conn, do_dnia=date(2026, 1, 31), kontekst=kontekst_testowy("uruchom")
+    )
+    plan = fak_kartoteka.plan_po_id(conn, 1)
+    assert plan is not None
+    assert plan.pozycje[0]["towar_zal15"] == "towar"
+
+
+def test_szablon_odmawia_rodzaju_spoza_towar_usluga_z_numerem_pozycji(conn):
+    """Wartość rodzaju inna niż `towar`, `usluga` albo brak to odmowa z numerem wiersza; szablon nie
+    trafia do bazy. Program nie zgaduje rodzaju."""
+    zly = {**_wiersz(nazwa="Stal", cena="1000.00", stawka="23"), "zalacznik_15": True, "towar_zal15": "hurt"}
+    with pytest.raises(NieprawidloweDaneError, match="Pozycja 1 szablonu"):
+        _szablon(conn, pozycje=(zly,))
+    assert conn.execute("SELECT COUNT(*) FROM szablon_cykliczny").fetchone()[0] == 0
+
+
+def test_siodmy_czlon_rodzaju_przyjmuja_szablon_i_zaliczka_w_wierszu_polecen():
+    """Siódmy człon `usluga` w `--pozycja` działa tak samo poza wystawieniem (szablon, zaliczka, rozliczenie).
+    Bez poprawki `_parsuj_pozycje` odmawia go, gdy nie wystawia faktury (`z_rodzajem=False`)."""
+    from eliczydlo.__main__ import _parsuj_pozycje
+
+    (pozycja,) = _parsuj_pozycje(["Doradztwo:2:godz:100,00:23:tak:usluga"])
+    assert pozycja.zalacznik_15 is True
+    assert pozycja.towar_zal15 is False
+    assert pozycja.wartosc_netto == Decimal("200.00")
+
+
+def test_plan_podobnej_niesie_rodzaj_zal15_z_pozycji_zrodla():
+    """Plan z faktury (`faktury podobna`) przepisuje rodzaj towar/usługa z pozycji źródła; brak rodzaju zostaje
+    „nie podano”. Bez poprawki wiersz planu nie ma klucza `towar_zal15`, a rodzaj z faktury źródłowej przepada."""
+    pozycje = (
+        PozycjaFaktury(
+            nazwa="Stal", ilosc=Decimal("2"), jm="t", cena_netto=Decimal("30000.00"), stawka_vat="23",
+            zalacznik_15=True, towar_zal15=True,
+        ),
+        PozycjaFaktury(
+            nazwa="Montaż", ilosc=Decimal("1"), jm="usł", cena_netto=Decimal("500.00"), stawka_vat="23",
+            zalacznik_15=True,
+        ),
+    )
+
+    wiersze = uslugi_kartoteka._wiersze_planu_z_pozycji(pozycje)
+
+    assert [w["towar_zal15"] for w in wiersze] == ["towar", None]
+    assert [w["zalacznik_15"] for w in wiersze] == [True, True]
