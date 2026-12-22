@@ -460,6 +460,24 @@ def test_prog_skali_liczy_z_kpir_i_znajduje_miesiac_przekroczenia(
     assert prog.pozostalo == Decimal("0.00")
 
 
+def test_prog_skali_start_sprzed_kartoteki_przeglada_tylko_rok_docelowy(
+    conn_skala: sqlite3.Connection,
+):
+    """Działalność od 2019 r., kartoteka od 1.01.2026 (`conn_skala`). Dochód 2026: 115 000 zł do
+    czerwca, a po lipcu 115 000 + 15 000 = 130 000 zł, więc przekroczenie w 07.2026. Przegląd od 03.2019
+    wchodził w miesiące bez kartoteki (`brak_profilu`) i zamiast pozycji rzucał błąd."""
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="115000.00")
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-07", kwota="15000.00")
+
+    prog = kontrole.prog_skali(
+        conn_skala, dzisiaj=date(2026, 7, 20), miesiac_startowy="2019-03"
+    )
+
+    assert prog is not None
+    assert prog.miesiac_przekroczenia == "2026-07"
+    assert prog.dochod_narastajaco == Decimal("130000.00")
+
+
 def test_prog_skali_nie_przekrojony_nie_zna_miesiaca(conn_skala: sqlite3.Connection):
     _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="96000.00")
 

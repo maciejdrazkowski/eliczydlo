@@ -327,10 +327,11 @@ def prog_skali(
     prog = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_PROG, dzisiaj)
     miesiac_przekroczenia: str | None = None
     if wynik.dochod_narastajaco > prog:
-        for m in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
-            czesciowy = podatki_deklaracja.wylicz_narastajaco(
-                conn, miesiac_startowy, m, rok=dzisiaj.year
-            )
+        # Próg jest roczny, więc przegląd zaczyna się od stycznia roku docelowego. Start z
+        # rozpoczęcia działalności sprzed lat dawałby miesiące bez kartoteki z tamtego roku.
+        start = podatki_deklaracja.start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
+        for m in _zakres_miesiecy(start, miesiac_docelowy):
+            czesciowy = podatki_deklaracja.wylicz_narastajaco(conn, start, m, rok=dzisiaj.year)
             if czesciowy.dochod_narastajaco > prog:
                 miesiac_przekroczenia = m
                 break
