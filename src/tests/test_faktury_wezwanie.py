@@ -35,20 +35,39 @@ def test_odsetki_w_jednym_okresie_stawki():
 
 
 def test_odsetki_przez_granice_polrocznego_okresu_obwieszczenia():
-    """Termin 28.06, naliczenie do 02.07: dwa dni (29.06 i 30.06) po stawce
-    z I połowy 2026 (14%) i dwa dni (01.07 i 02.07) po stawce z II połowy (13,75%). Suma jest sumą
-    części zaokrąglonych co do grosza w każdym okresie — tyle, co widzi
-    dłużnik w tabeli dokumentu."""
+    """Termin 28.06.2026 to niedziela, więc art. 115 KC przesuwa go na poniedziałek 29.06 i wymagalność
+    wypada 30.06. Odsetki: 30.06 po stawce z I połowy 2026 (14%), 01-02.07 po stawce z II połowy (13,75%).
+    Ręcznie: 10000 x 0,14 x 1 / 365 = 3,84 zł; 10000 x 0,1375 x 2 / 365 = 7,53 zł; razem 11,37 zł.
+    Suma jest sumą części zaokrąglonych co do grosza w każdym okresie — tyle, co widzi dłużnik w tabeli dokumentu."""
     odsetki = wezwanie.odsetki_handlowe(
         Decimal("10000.00"), date(2026, 6, 28), date(2026, 7, 2)
     )
 
+    assert wezwanie.wymagalnosc(date(2026, 6, 28)) == date(2026, 6, 30)
     assert [(o.od, o.do, o.dni, o.stopa, o.kwota) for o in odsetki.okresy] == [
-        (date(2026, 6, 29), date(2026, 6, 30), 2, Decimal("0.14"), Decimal("7.67")),
+        (date(2026, 6, 30), date(2026, 6, 30), 1, Decimal("0.14"), Decimal("3.84")),
         (date(2026, 7, 1), date(2026, 7, 2), 2, Decimal("0.1375"), Decimal("7.53")),
     ]
-    assert odsetki.dni == 4
-    assert odsetki.suma == Decimal("15.20")
+    assert odsetki.dni == 3
+    assert odsetki.suma == Decimal("11.37")
+
+
+def test_odsetki_w_roku_przestepnym_dziela_przez_366_dni():
+    """2024 jest przestępny, więc dzielnik to 366 (`dzielnik_roku`), a 2025 ma 365. Termin 30.12.2024
+    (poniedziałek, dzień roboczy) daje wymagalność 31.12.2024; naliczenie do 02.01.2025 przechodzi przez
+    granicę roku. Stawka 15,75% z rejestru: M.P. 2024 poz. 546 dla II połowy 2024, M.P. 2024 poz. 1106 dla I połowy 2025.
+    Ręcznie: 10000 x 0,1575 x 1 / 366 = 4,30 zł (31.12.2024); 10000 x 0,1575 x 2 / 365 = 8,63 zł (01-02.01.2025);
+    razem 12,93 zł. Gdyby dzielnik był stały 365, pierwszy dzień dałby 4,32 zł i suma 12,95 zł, więc test pada."""
+    odsetki = wezwanie.odsetki_handlowe(
+        Decimal("10000.00"), date(2024, 12, 30), date(2025, 1, 2)
+    )
+
+    assert [(o.od, o.do, o.dni, o.stopa, o.kwota) for o in odsetki.okresy] == [
+        (date(2024, 12, 31), date(2024, 12, 31), 1, Decimal("0.1575"), Decimal("4.30")),
+        (date(2025, 1, 1), date(2025, 1, 2), 2, Decimal("0.1575"), Decimal("8.63")),
+    ]
+    assert odsetki.dni == 3
+    assert odsetki.suma == Decimal("12.93")
 
 
 def test_odsetki_przez_granice_roku_2026_2027_stawka_z_m_p_2026_1231():
