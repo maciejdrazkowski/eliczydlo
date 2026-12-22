@@ -121,8 +121,9 @@ def test_wnt_w_miesiacu_nie_blokuje_zgodnosci_uzgodnienia(conn):
     conn.execute(
         "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, "
         "dowod, data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp, netto_pln, "
-        "stawka_vat, podatek_pln) VALUES (?, 'WNT', 'DE', 'DE123456789', 'Dostawca Testowy GmbH', "
-        "'DE-FV/2026/9', '2026-10-10', '2026-10-10', 'PLN', '1000.00', NULL, NULL, '1000.00', '23', '230.00')",
+        "stawka_vat, podatek_pln, prawo_do_odliczenia, vat_do_odliczenia_pln, srodek_trwaly) VALUES (?, 'WNT', 'DE', "
+        "'DE123456789', 'Dostawca Testowy GmbH', 'DE-FV/2026/9', '2026-10-10', '2026-10-10', 'PLN', '1000.00', NULL, "
+        "NULL, '1000.00', '23', '230.00', 'pelne', '230.00', 0)",
         (_OKRES,),
     )
     conn.commit()
