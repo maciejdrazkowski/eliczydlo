@@ -52,6 +52,14 @@ DOPISANE_WIERSZE: dict[str, tuple[tuple[str, str, str], ...]] = {
     ),
 }
 
+#: Tabele, w których 0372 uzupełnia pusty `entity_id` podmiotem bazy (starsze wersje nie miały wyzwalacza).
+#: Przyjmuje się tylko zmianę z pustego na podmiot tej bazy; każda inna zmiana znacznika jest czerwona.
+UZUPELNIONY_ZNACZNIK = frozenset({
+    "dekret_pomocniczy_faktury", "zly_dlug_cit", "zeznanie_pit36_dane", "zeznanie_pit36_dziecko",
+    "zeznanie_pit36_ikze_wplata", "zeznanie_pit36_darowizna", "zeznanie_pit36_internet",
+    "sprawozdanie_zatrudnienie", "sprawozdanie_podpis", "sprawozdanie_czlonek_zarzadu", "sprawozdanie_teksty",
+})
+
 #: Cel kontroli negatywnej: tabela i kolumna kwoty, której psucie ma wykryć porównanie.
 #: Spółka: `zapis` ma wyzwalacz `trg_zapis_zatwierdzony_niezmienny`, który blokuje zmianę
 #: zatwierdzonego zapisu. Na KOPII jego wyzwalacze są usuwane przed psuciem, żeby kwota się zmieniła.
@@ -173,6 +181,19 @@ def porownaj_sekwencje(
     return roznice, info
 
 
+def _zmiana_z_migracji(przed: dict[str, Any], roznica: Roznica) -> bool:
+    """Czy różnica jest dokładnie tą, którą robi migracja: znacznik podmiotu z 0372 albo okno podstawy z etatu
+    z 0227 (jego treść i komplet sprawdza funkcja `podstawa_etatu` z listy przeniesień)."""
+    tabela, kolumna, bylo, jest = roznica
+    if tabela in UZUPELNIONY_ZNACZNIK and kolumna == "entity_id":
+        podmiot = przed["tabele"]["podmiot"]
+        i = podmiot["kolumny"].index("entity_id")
+        return bylo == json.dumps(["s", ""]) and jest == json.dumps(podmiot["wiersze"][0][i])
+    if tabela == "podstawa_etatu" and bylo == "brak przed migracją":
+        return "podstawa_etatu" in przed["tabele"]["pozycja_listy_plac"]["kolumny"]
+    return False
+
+
 def porownaj_baze(
     przed: dict[str, Any],
     tabele_po: dict[str, Any],
@@ -187,7 +208,7 @@ def porownaj_baze(
                 continue  # tabela z listy przeniesień: sprawdza ją funkcja z `_aktualizacja_przeniesienia`
             roznice.append((nazwa, "*", "tabela istniała", "brak po migracji"))
             continue
-        roznice.extend(porownaj_tabele(nazwa, stara, nowa))
+        roznice.extend(r for r in porownaj_tabele(nazwa, stara, nowa) if not _zmiana_z_migracji(przed, r))
     seq_roznice, seq_info = porownaj_sekwencje(przed["sekwencje"], sekwencje_po, maks_rowid)
     roznice.extend(seq_roznice)
     return roznice, seq_info

@@ -123,6 +123,7 @@ def _podstawa_etatu(przed: Przed, po: sqlite3.Connection) -> list[str]:
     umowy = {r["id"]: r["ubezpieczony_id"] for r in przed["umowa_placowa"]}
     listy = {r["id"]: r["miesiac_naleznosci"] for r in przed["lista_plac"]}
     kartoteka = przed.get("podstawa_etatu", [])
+    dopisane: set[tuple[int, str]] = set()
     grupy: dict[tuple[int, str], set[Decimal]] = defaultdict(set)
     for p in przed["pozycja_listy_plac"]:
         if p["podstawa_etatu"] is None:
@@ -139,6 +140,7 @@ def _podstawa_etatu(przed: Przed, po: sqlite3.Connection) -> list[str]:
         ).fetchall()
         if len(kwoty) == 1:
             kwota = next(iter(kwoty))
+            dopisane.add((ubezpieczony, miesiac))
             if len(okna) != 1:
                 bledy.append(f"osoba {ubezpieczony}, miesiąc {miesiac}: oczekiwano jednego okna, jest {len(okna)}")
                 continue
@@ -152,6 +154,15 @@ def _podstawa_etatu(przed: Przed, po: sqlite3.Connection) -> list[str]:
                 f"osoba {ubezpieczony}, miesiąc {miesiac}: {len(kwoty)} różnych kwot, "
                 f"a migracja wpisała {len(okna)} okno/okna"
             )
+    # Porównanie tabeli pomija nowe wiersze `podstawa_etatu`, więc komplet dopisanych okien sprawdza się tutaj.
+    stare_id = {w["id"] for w in kartoteka}
+    nowe = [
+        (int(u), od)
+        for i, u, od in po.execute("SELECT id, ubezpieczony_id, miesiac_od FROM podstawa_etatu ORDER BY id")
+        if i not in stare_id
+    ]
+    if sorted(nowe) != sorted(dopisane):
+        bledy.append(f"podstawa_etatu: dopisane okna {sorted(nowe)}, oczekiwano {sorted(dopisane)}")
     return bledy
 
 
@@ -197,7 +208,9 @@ def _okres_wspolnika(przed: Przed, po: sqlite3.Connection) -> list[str]:
 
 def _stawka(przed: Przed, po: sqlite3.Connection) -> list[str]:
     """0285: stawka krajowa z faktury przechodzi na każdą pozycję wywozu (`0 WDT`, `0 EX`) tej faktury.
-    Przy kilku pozycjach wywozu flaga `do_potwierdzenia` = 1. Pozycje innych stawek nie dostają wpisu."""
+    Flaga `do_potwierdzenia` = 1 na każdej: 0285 stawia ją przy kilku pozycjach wywozu, a 0341 na wszystkich
+    starych wierszach, bo stawka powstała bez pytania o cenę netto albo brutto. Pozycje innych stawek nie
+    dostają wpisu."""
     bledy: list[str] = []
     pozycje = przed["pozycja_faktury_sprzedazy"]
     oczekiwane: dict[int, tuple[str, int]] = {}
@@ -205,7 +218,7 @@ def _stawka(przed: Przed, po: sqlite3.Connection) -> list[str]:
         wywozy = [p for p in pozycje if p["faktura_id"] == s["faktura_sprzedazy_id"]
                   and p["stawka_vat"] in ("0 WDT", "0 EX")]
         for p in wywozy:
-            oczekiwane[p["id"]] = (s["stawka_vat"], 1 if len(wywozy) > 1 else 0)
+            oczekiwane[p["id"]] = (s["stawka_vat"], 1)
     jest = {
         int(p): (s, int(d))
         for p, s, d in po.execute(
