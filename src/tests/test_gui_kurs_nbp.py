@@ -18,7 +18,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Qt
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -138,6 +138,26 @@ def test_kurs_vat_trafia_tylko_do_pol_vat(qtbot, watek_gotowy, pomost_zadan):
 
     assert dialog._kurs_vat.text() == "4,4673"
     assert dialog._tabela_vat.text() == "231/A/NBP/2026"
+    assert dialog._kurs.text() == ""
+    assert dialog._tabela.text() == ""
+
+
+def test_zmiana_waluty_czysci_kurs_pobrany_z_nbp(qtbot, watek_gotowy, pomost_zadan):
+    """C104#5. Kurs i tabela z NBP dotyczą jednej waluty i jednego dnia. Gdy użytkownik zmienia walutę (sygnał
+    textEdited, czyli wpisanie znaku), pola kursu i tabeli się czyszczą i nie zostają przy nowej walucie.
+    Liczby: po pobraniu 4,4732 i tabela 232; po skasowaniu jednego znaku waluta EU, kurs i tabela puste."""
+    dialog, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("EUR")
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._pobierz_kurs_nbp("pit")
+    assert dialog._kurs.text() == "4,4732"
+    assert dialog._tabela.text() == "232/A/NBP/2026"
+
+    dialog.show()
+    qtbot.keyClick(dialog._waluta, Qt.Key.Key_Backspace)
+
+    assert dialog._waluta.text() == "EU"
     assert dialog._kurs.text() == ""
     assert dialog._tabela.text() == ""
 
