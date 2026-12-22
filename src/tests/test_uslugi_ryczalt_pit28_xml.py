@@ -172,7 +172,8 @@ def test_zeznanie_xml_za_rok_rozpoczecia_dzialalnosci_w_trakcie_roku(tmp_path):
     try:
         oznacz_podmiot(conn)
         _profil(conn, od=date(2026, 3, 1), do=None, wplaty="miesieczna")
-        zasiej_zus_wlasciciela(conn, rok=ROK)
+        # Składka właściciela zaczyna się z działalnością: styczeń i luty nie mają wpłat ani profilu.
+        zasiej_zus_wlasciciela(conn, rok=ROK, pominiete_miesiace=(1, 2))
         _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))

@@ -243,8 +243,9 @@ def test_zalaczniki_roku_pomija_dokument_bez_daty(tmp_path, conn):
     program twierdziłby „to jest załącznik roku 2026”, nie mając na to
     danych.
 
-    To jest dokładnie ten dokument, który powstaje z `gui.polecenia
-    .zarejestruj_zalacznik_roczny` (rejestruje bez `data_dokumentu`)."""
+    Dokument bez daty da się dostać tylko przez rejestrację bez
+    `data_dokumentu`; załącznik roczny z okna i ze strony takiej daty zawsze
+    dostaje (`klienci.polecenia.zarejestruj_zalacznik_roczny_z_bajtow`)."""
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _zarejestruj(conn, _plik(tmp_path, "bez-daty.pdf", b"C"), data_dokumentu=None)
 
@@ -557,3 +558,49 @@ def test_krok_6_grudzien_liczy_wplaty_zrobione_w_styczniu(tmp_path, conn):
     zaplacono = {p.rodzaj: p.zaplacono for p in platnosci.pozycje}
     assert zaplacono[wplaty.RODZAJ_SKLADKA_ZDROWOTNA] == Decimal("100")
     assert zaplacono[wplaty.RODZAJ_ZALICZKA_PIT] == Decimal("100")
+
+
+def test_rok_na_skali_ma_pozycje_pit36_a_nie_pit36l(conn):
+    """Lista kontrolna sprawdzała PIT-36L także dla roku na skali, a jego silnik dla formy innej niż
+    liniowa rzuca `rok_o_formie_niejednolitej`, więc pozycja nigdy nie była gotowa. Rok w całości na skali
+    ma pozycję PIT-36, liczoną silnikiem PIT-36 z tej samej księgi: przy kompletnym roku Gotowe.
+    Przychód 50 000 zł na skali, bez remanentów i odpisów, jest liczbą ręczną z testu podatku."""
+    from eliczydlo.core.transakcja import transakcja
+    from eliczydlo.podatki import profil as podatki_profil
+
+    rok = 2026
+    with transakcja(conn):
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(rok, 1, 1),
+            forma_opodatkowania="skala",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            metoda_kasowa=False,
+            kod_urzedu_skarbowego="1471",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=rok,
+        miesiac=f"{rok}-01",
+        data_zdarzenia=date(rok, 1, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura 1",
+        kwota_netto=Decimal("50000.00"),
+        nip_pracodawcow=[],
+    )
+    for miesiac in range(1, 13):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"{rok}-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0"))
+
+    pozycja = uslugi_podatki._pozycja_pit36l(
+        conn, rok, stawki_dostepne=True, od_dzialalnosci=date(rok, 1, 1)
+    )
+
+    assert pozycja.nazwa == "PIT-36"
+    assert pozycja.status == uslugi_podatki.STATUS_GOTOWE, pozycja.powod

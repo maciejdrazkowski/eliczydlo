@@ -13,8 +13,10 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
 ## Założenia, które kontrola zapyta o nie pierwsze
 
 * Okres: zamknięty, bez dekretów roboczych. Rok obrotowy trwa 12 miesięcy;
-  pierwszy okres spółki rozpoczętej w drugiej połowie roku może trwać do
-  31 grudnia roku następnego (`_najdalszy_koniec_okresu`). Rok obrotowy i
+  pierwszy okres spółki rozpoczętej w drugiej połowie przyjętego roku obrotowego
+  może kończyć się najpóźniej z końcem roku obrotowego następnego, a pierwszy okres
+  po zmianie roku obrotowego trwa najwyżej 23 miesiące (`_najdalszy_koniec_okresu`).
+  Rok obrotowy i
   rok podatkowy są równe okresowi (program tak liczy wszędzie; `profil_cit`
   nie ma dat roku podatkowego).
 * Bilans otwarcia okresu kolejnego nie jest wpisem: `obroty_salda` liczy BO
@@ -83,7 +85,7 @@ import calendar
 import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -94,7 +96,14 @@ from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk.ewp import czas_utc
 from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
 from eliczydlo.ksiegi import obroty_salda
-from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, na_grosze
+from eliczydlo.ksiegi.model import (
+    MAKS_MIESIECY_PO_ZMIANIE_ROKU,
+    STATUSY_W_KSIEGACH,
+    OkresObrotowy,
+    dodaj_miesiace,
+    koniec_okresu_miesiecy,
+    na_grosze,
+)
 from eliczydlo.podatki import cit as podatki_cit
 
 TNS = "http://jpk.mf.gov.pl/wzor/2024/09/04/09041/"
@@ -105,8 +114,9 @@ NAZWA_SCHEMATU = "Schemat_JPK_KR_PD_1_1.xsd"
 ZNACZNIK_TYPU = "TMapKontaPOZ"
 
 POLA_RPD: tuple[str, ...] = ("K_1", "K_2", "K_3", "K_4", "K_5", "K_6", "K_7", "K_8")
-#: Pola RPD bez źródła w ewidencji `roznica_podatkowa` (brak rodzaju).
-POLA_BEZ_ZRODLA: tuple[str, ...] = ("K_1", "K_3", "K_6")
+#: Pola RPD, których ewidencja `roznica_podatkowa` nie zasila. K_1 i K_6 mają źródło w charakterze
+#: przychodu i roku ujęcia kosztu (`_pole_korekty`), K_3 nie ma żadnego.
+POLA_BEZ_ZRODLA: tuple[str, ...] = ("K_3",)
 #: Opisy zgodne z dokumentacją pól w `Schemat_JPK_KR_PD_1_1.xsd` (test porównuje je z plikiem).
 OPIS_POL_RPD: dict[str, str] = {
     "K_1": "przychody zwolnione z opodatkowania",
@@ -137,15 +147,15 @@ OSTRZEZENIE_NKUP = (
     "rozróżnienia różnic trwałych i czasowych (przyjęte mapowanie: nkup "
     "→ K_4). Sprawdź klasyfikację przed wysyłką."
 )
-#: K_2 bierze każdy przychód niepodatkowy, także trwale zwolniony, który należy do K_1.
+#: Przychód bez charakteru (wiersz sprzed rozróżnienia) idzie do K_2, choć trwale zwolniony należy do K_1.
 OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY = (
-    "K_2 zawiera przychody niepodlegające opodatkowaniu bez rozróżnienia przychodów trwale "
-    "zwolnionych (K_1) i przychodów ujętych w księgach lat ubiegłych. Sprawdź klasyfikację przed wysyłką."
+    "K_2 zawiera przychody niepodatkowe bez oznaczenia, czy są trwale zwolnione (K_1), czy przejściowe "
+    "(wpisane przed rozróżnieniem). Sprawdź je przed wysyłką."
 )
-#: K_8 bierze każdy koszt spoza ksiąg, także ujęty w księgach lat ubiegłych, który należy do K_6.
+#: Koszt bez roku ujęcia idzie do K_8, choć koszt ujęty w księgach lat ubiegłych należy do K_6.
 OSTRZEZENIE_KOSZT_SPOZA_KSIEG = (
-    "K_8 zawiera koszty uznawane za koszty uzyskania przychodów nieujęte w księgach bez rozróżnienia "
-    "kosztów ujętych w księgach lat ubiegłych (K_6). Sprawdź klasyfikację przed wysyłką."
+    "K_8 zawiera koszty nieujęte w księgach tego okresu. Koszt ujęty w księgach lat ubiegłych należy "
+    "do K_6 i trafia tam tylko z podanym rokiem ujęcia. Sprawdź wiersze bez roku przed wysyłką."
 )
 OSTRZEZENIE_AMORTYZACJA = (
     "K_5 i K_8 zawierają różnice amortyzacji bilansowej i podatkowej z "
@@ -292,22 +302,36 @@ def _grosze_na_tekst(grosze: int) -> str:
     return f"{Decimal(grosze) / 100:.2f}"
 
 
-def _koniec_okresu_12_miesiecy(od: date) -> date:
-    """Ostatni dzień okresu trwającego dokładnie dwanaście miesięcy od `od`."""
-    rok = od.year + 1
-    dzien = min(od.day, calendar.monthrange(rok, od.month)[1])
-    return date(rok, od.month, dzien) - timedelta(days=1)
+def _rocznica(wzor: date, rok: int) -> date:
+    """Dzień i miesiąc `wzor` w roku `rok`; 29.02 w roku bez takiego dnia daje 28.02."""
+    return date(rok, wzor.month, min(wzor.day, calendar.monthrange(rok, wzor.month)[1]))
 
 
-def _najdalszy_koniec_okresu(od: date, pierwszy: bool) -> date:
+def _poczatek_przyjetego_roku(od: date, poczatek_roku: date | None) -> date:
+    """Początek przyjętego roku obrotowego, w którym leży `od`. Bez zapisanego początku: 1 stycznia."""
+    wzor = poczatek_roku or date(od.year, 1, 1)
+    poczatek = _rocznica(wzor, od.year)
+    return poczatek if poczatek <= od else _rocznica(wzor, od.year - 1)
+
+
+def _najdalszy_koniec_okresu(
+    od: date, pierwszy: bool, po_zmianie: bool = False, poczatek_roku: date | None = None
+) -> date:
     """Najpóźniejszy dopuszczalny ostatni dzień okresu zaczynającego się `od`.
 
     Rok obrotowy trwa 12 miesięcy. Pierwszy okres spółki rozpoczętej w drugiej
-    połowie roku wolno połączyć z rokiem następnym (art. 3 ust. 1 pkt 9 ustawy
-    o rachunkowości), więc kończy się najpóźniej 31 grudnia roku następnego."""
-    if pierwszy and od >= date(od.year, 7, 1):
-        return date(od.year + 1, 12, 31)
-    return _koniec_okresu_12_miesiecy(od)
+    połowie przyjętego roku obrotowego wolno połączyć z rokiem następnym (art. 3
+    ust. 1 pkt 9 ustawy o rachunkowości), więc kończy się najpóźniej z końcem
+    przyjętego roku następnego. Pierwszy okres po zmianie roku obrotowego trwa
+    najwyżej 23 miesiące (art. 8 ust. 3 CIT); to, że trwa dłużej niż 12, pilnuje
+    `ksiegi.model.otworz_okres`, bo tu nie ma daty poprzedniego roku."""
+    if po_zmianie:
+        return koniec_okresu_miesiecy(od, MAKS_MIESIECY_PO_ZMIANIE_ROKU)
+    if pierwszy:
+        poczatek = _poczatek_przyjetego_roku(od, poczatek_roku)
+        if od >= dodaj_miesiace(poczatek, 6):
+            return koniec_okresu_miesiecy(poczatek, 24)
+    return koniec_okresu_miesiecy(od, 12)
 
 
 def _enum_znacznikow(sciezka_xsd: Path) -> frozenset[str]:
@@ -335,9 +359,18 @@ def _numer_nadrzedny_do_zois(numer: str, nadrzedne: str | None) -> str:
     return nadrzedne if nadrzedne else numer
 
 
-def _pole_korekty(rodzaj: str, kierunek: str) -> str:
+def _pole_korekty(
+    rodzaj: str,
+    kierunek: str,
+    charakter: str | None = None,
+    rok_ujecia_w_ksiegach: int | None = None,
+) -> str:
     if rodzaj == podatki_cit.RODZAJ_AMORTYZACJA:
         return "K_5" if kierunek == "zwieksza" else "K_8"
+    if rodzaj == "przychod_niepodatkowy" and charakter == "trwaly":
+        return "K_1"
+    if rodzaj == "koszt_podatkowy_spoza_ksiag" and rok_ujecia_w_ksiegach is not None:
+        return "K_6"
     return POLE_RODZAJU_ROZNICY[rodzaj]
 
 
@@ -357,11 +390,19 @@ def _sprawdz_okres(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
         "SELECT 1 FROM okres_obrotowy WHERE data_od < ? LIMIT 1",
         (okres.data_od.isoformat(),),
     ).fetchone()
-    if okres.data_do > _najdalszy_koniec_okresu(okres.data_od, pierwszy=wczesniejszy is None):
+    najdluzej = _najdalszy_koniec_okresu(
+        okres.data_od,
+        pierwszy=wczesniejszy is None,
+        po_zmianie=okres.pierwszy_po_zmianie_roku,
+        poczatek_roku=okres.poczatek_roku_obrotowego,
+    )
+    if okres.data_do > najdluzej:
         raise _odmow(
             f"Okres „{okres.nazwa}” jest dłuższy, niż wolno. Rok obrotowy trwa "
-            "dwanaście miesięcy; pierwszy okres spółki rozpoczętej w drugiej "
-            "połowie roku może kończyć się najpóźniej 31 grudnia roku następnego.",
+            "dwanaście miesięcy. Pierwszy okres spółki rozpoczętej w drugiej połowie "
+            "przyjętego roku obrotowego może kończyć się najpóźniej z końcem roku "
+            "obrotowego następnego. Pierwszy okres po zmianie roku obrotowego trwa "
+            f"najwyżej {MAKS_MIESIECY_PO_ZMIANIE_ROKU} miesięcy.",
             "okres_dluzszy_niz_rok",
         )
     robocze = conn.execute(
@@ -679,13 +720,21 @@ def _rpd(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[dict[str, int]
     rpd = {pole: 0 for pole in POLA_RPD}
     ostrzezenia: list[str] = []
     for korekta in dochod.korekty:
-        pole = _pole_korekty(korekta.rodzaj, korekta.kierunek)
+        pole = _pole_korekty(korekta.rodzaj, korekta.kierunek, korekta.charakter, korekta.rok_ujecia_w_ksiegach)
         rpd[pole] += korekta.kwota_grosze
         if korekta.rodzaj == "nkup" and OSTRZEZENIE_NKUP not in ostrzezenia:
             ostrzezenia.append(OSTRZEZENIE_NKUP)
-        if korekta.rodzaj == "przychod_niepodatkowy" and OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY not in ostrzezenia:
+        if (
+            korekta.rodzaj == "przychod_niepodatkowy"
+            and korekta.charakter is None
+            and OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY not in ostrzezenia
+        ):
             ostrzezenia.append(OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY)
-        if korekta.rodzaj == "koszt_podatkowy_spoza_ksiag" and OSTRZEZENIE_KOSZT_SPOZA_KSIEG not in ostrzezenia:
+        if (
+            korekta.rodzaj == "koszt_podatkowy_spoza_ksiag"
+            and korekta.rok_ujecia_w_ksiegach is None
+            and OSTRZEZENIE_KOSZT_SPOZA_KSIEG not in ostrzezenia
+        ):
             ostrzezenia.append(OSTRZEZENIE_KOSZT_SPOZA_KSIEG)
         if korekta.rodzaj == podatki_cit.RODZAJ_AMORTYZACJA and OSTRZEZENIE_AMORTYZACJA not in ostrzezenia:
             ostrzezenia.append(OSTRZEZENIE_AMORTYZACJA)

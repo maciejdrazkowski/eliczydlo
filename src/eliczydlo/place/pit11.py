@@ -187,7 +187,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
             zwolniony_152_154=Decimal(w["zwolniony_152_154"]),
             zwolniony_zasilek_148=_kwota_podzialu(w["zwolniony_zasilek_148"]),
             zwolniony_zasilek_152_154=_kwota_podzialu(w["zwolniony_zasilek_152_154"]),
-            rodzaj_152_154=w["rodzaj_152_154"] if Decimal(w["zwolniony_152_154"]) > 0 else None,
+            rodzaj_152_154=w["rodzaj_152_154"],
         )
         for w in wiersze
     ]

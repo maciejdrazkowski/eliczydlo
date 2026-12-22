@@ -24,6 +24,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -363,3 +364,24 @@ def test_kasowanie_zwolnienia_przywraca_brak_zwolnienia(jdg, rejestr_2027):
     assert conn.execute(
         "SELECT COUNT(*) FROM umowa_zwolnienie_art21 WHERE umowa_placowa_id = ?", (umowa,)
     ).fetchone()[0] == 0
+
+
+def test_pit11_punkt_154_zostaje_z_pozycji_po_skasowaniu_zwolnienia(jdg, rejestr_2027):
+    """Emeryt_154 (oświadczenie 5.01.2027), listy za luty–listopad jak w `test_pkt_154_wyczerpuje_limit_w_listopadzie`:
+    9 × 9000 zł i 4528 zł. Zwolnienie skasowane po zatwierdzeniu list: punkt 154 jest już na pozycjach, więc PIT-11
+    wykazuje wszystkie dziesięć pozycji z punktem `emeryt_154` (P_120), a nie brak punktu. Ręcznie: 9 × 9000 + 4528 = 85528 zł.
+    Kwota z pozycji, nie z karty. Przed poprawką punkt szedł z karty i po kasowaniu był pusty."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
+    pozycje = _zaplac_miesiace_2027(cfg, conn, umowa, range(2, 12), "9000")
+    uslugi_place.ustaw_zwolnienie_art21(
+        cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None, skasuj=True,
+    )
+
+    zwolnione = [_zwolnienia(conn, p) for p in pozycje]
+    assert [zw152 for _, zw152 in zwolnione] == [Decimal("9000")] * 9 + [Decimal("4528")]
+    assert sum(zw152 for _, zw152 in zwolnione) == Decimal("85528")
+    punkty = [p.rodzaj_152_154 for p in place_pit11.pozycje_zatwierdzone_roku(conn, 2027)]
+    assert punkty == ["emeryt_154"] * 10

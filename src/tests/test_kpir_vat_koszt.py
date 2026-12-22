@@ -21,6 +21,7 @@ from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.test_korekty_vat_uslugi import _wejscie_pojazdu
 
 NIP_DOSTAWCY = "1112223344"
 POLOWA = Decimal("0.5")
@@ -268,10 +269,10 @@ def test_pojazd_50_proc_bez_wyboru_zostaje_w_koszcie_a_jawne_pelne_odmawia(conn,
     to odmowa, a wpis i KPiR zostają bez zmian."""
     oznacz_profil_vat(conn)
     faktura = _faktura(conn, nr="POJAZD-1", netto="1000.00", vat="230.00")
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        udzial_procent=50,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False,
         srodek_trwaly=False,
@@ -291,10 +292,10 @@ def test_pojazd_50_proc_bez_wyboru_zostaje_w_koszcie_a_jawne_pelne_odmawia(conn,
     assert (prawo, proporcja) == ("czesciowe", "0.5")
 
     druga = _faktura(conn, nr="POJAZD-2", netto="1000.00", vat="230.00")
-    korekty_vat.wejscie_pojazdu(
+    _wejscie_pojazdu(
         conn,
         faktura_zakupu_id=druga,
-        udzial_procent=50,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False,
         srodek_trwaly=False,

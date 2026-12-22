@@ -95,6 +95,31 @@ def test_formularz_strony_otwiera_sie_z_zapisanym_malzonkiem(klient, csrf_sesji,
     assert 'name="nr_domu" value="1"' in odp.text
 
 
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_sposob_zaliczek_malzonka_z_formularza_idzie_do_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    # Małżonek z pełnym zestawem pól i wybranym sposobem: P_53 idzie z wartości "kwartalne".
+    malzonek = {
+        "malzonek_nip": "5260250274",
+        "malzonek_imie": "Anna",
+        "malzonek_nazwisko": "Testowa",
+        "malzonek_data_urodzenia": "1982-03-04",
+        "malzonek_przychod": "0",
+        "malzonek_koszty": "0",
+        "malzonek_zaliczka": "0",
+        "malzonek_skladki_spoleczne": "0",
+    }
+    odp = _dane(klient, csrf_sesji, token="pit36-dane-sposob-0001", malzonek_sposob_zaliczek="kwartalne", **malzonek)
+    assert odp.status_code == 200, odp.text
+    sposob = "SELECT malzonek_sposob_zaliczek FROM zeznanie_pit36_dane WHERE rok = 2026"
+    assert baza_ksiegowa.execute(sposob).fetchone() == ("kwartalne",)
+
+    # Pole bez wyboru zostawia wpisany sposób; zapis danych nie wymusza nowego.
+    odp = _dane(klient, csrf_sesji, token="pit36-dane-sposob-0002", **malzonek)
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute(sposob).fetchone() == ("kwartalne",)
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
 def test_malzonek_w_polowie_odmawia_bez_zapisu(klient, csrf_sesji, baza_ksiegowa):
     odp = _dane(klient, csrf_sesji, token="pit36-dane-malzonek-polowa", malzonek_nip="1112223334")
 

@@ -283,6 +283,7 @@ def _zasiej_zeznanie(cfg: Konfiguracja) -> pit36_dane.DanePitZeznania:
             koszty=Decimal("200.00"),
             zaliczka_pobrana=Decimal("0"),
             skladki_spoleczne=Decimal("10968.00"),
+            sposob_zaliczek="kwartalne",
         ),
     )
     conn = db.polacz(cfg.sciezka("baza_danych"))
@@ -341,6 +342,7 @@ def test_dane_zeznania_otwieraja_sie_z_zapisanymi_i_zatwierdzone_bez_zmian_zosta
 
     assert otwarte["malzonek_nip"] == NIP_MALZONKA
     assert otwarte["malzonek_imie"] == "Anna"
+    assert otwarte["malzonek_sposob_zaliczek"] == "kwartalne"
     assert otwarte["wojewodztwo"] == "mazowieckie"
     assert _wczytaj_zeznanie(cfg) == zapisane
 

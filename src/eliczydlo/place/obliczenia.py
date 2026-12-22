@@ -133,12 +133,14 @@ def ppk_pracodawcy_kwota(
     return _grosz(podstawa * stawki.stawka_ppk_pracodawcy) if ppk_uczestniczy else ZERO
 
 
-def minimalne_za_okres(minimalne: Decimal, dni: int | None, dni_kalendarzowe: int) -> Decimal:
-    """Minimalne wynagrodzenie za okres: pełny miesiąc daje `minimalne`, część miesiąca proporcję
-    dni przepracowanych do dni kalendarzowych miesiąca (zaokrąglenie do grosza)."""
-    if dni is None:
+def minimalne_za_okres(minimalne: Decimal, *, godziny_okresu: int | None, godziny_miesiaca: int) -> Decimal:
+    """Minimalne wynagrodzenie za okres: pełny miesiąc daje `minimalne`. Część miesiąca to proporcja godzin
+    wymiaru przypadających na okres zatrudnienia do godzin wymiaru miesiąca (zaokrąglenie do grosza). Stawka
+    miesięczna dzieli się przez godziny miesiąca i mnoży przez godziny okresu (§ 12 ust. 2 rozporządzenia MPiPS
+    z 29.05.1996, Dz.U. 2017 poz. 927); dni kalendarzowe tu nie liczą się wcale."""
+    if godziny_okresu is None:
         return minimalne
-    return _grosz(minimalne * dni / dni_kalendarzowe)
+    return _grosz(minimalne * godziny_okresu / godziny_miesiaca)
 
 
 def wiek_na_dzien(urodzenie: date, dzien: date) -> int:
