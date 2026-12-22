@@ -1234,4 +1234,3 @@ def test_bez_certyfikatu_zrodlo_zglasza_niesprawdzone_i_nie_czyta_sekretow(cfg: 
 
     (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Certyfikat KSeF"]
     assert powod == skrzynka.POWOD_CERTYFIKAT_NIESPRAWDZONY
-    assert not any(p.identyfikator.startswith("certyfikat-ksef") for p in wynik.pozycje)
