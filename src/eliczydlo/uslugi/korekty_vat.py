@@ -1288,14 +1288,13 @@ def zmiana_przeznaczenia(
                 "od którego liczy się okres korekty (art. 91 ust. 2). Program nie zgaduje.",
                 kod="korekty.brak_roku_oddania",
             )
-        # Przed rokiem oddania nie ma okresu korekty z ust. 2, jest ust. 7d. Przy wartości do 15 000 zł
-        # tę samą granicę pilnuje miesiąc oddania niżej, z własnym komunikatem.
+        # Przed rokiem oddania nie ma okresu korekty z ust. 2. Przy wartości do 15 000 zł tę samą granicę pilnuje
+        # miesiąc oddania niżej, z własnym komunikatem.
         if not maly and data_zmiany.year < rok_efektywny:
             raise NieprawidloweDaneError(
                 f"Zmiana z {data_zmiany.year} jest przed oddaniem środka do użytkowania "
                 f"({rok_efektywny}). Okres korekty z art. 91 ust. 2 liczy się od roku oddania, "
-                "a korekta przed nim to art. 91 ust. 7d ustawy o VAT: jednorazowa w deklaracji za okres "
-                "zmiany. Program jej nie liczy.",
+                "a korekta przed nim nie jest liczona przez program: rozlicz ją ręcznie w okresie zmiany.",
                 kod="korekty.zmiana_przed_oddaniem",
             )
         zapisane = conn.execute(
@@ -1413,7 +1412,7 @@ def _odmowa_zmiany_przed_oddaniem(
     małego) jest w okresie korekty, a wcześniejsza nie.
 
     Przykład: zakup 05.03.2025, wartość 20 000 zł, zmiana 10.06.2025, oddanie wpisane jako 2026. Najwcześniejsza
-    zmiana jest przed 1.01.2026, więc program odmawia: ust. 2 nie obejmuje zmiany z 2025, a ust. 7d nie jest liczony.
+    zmiana jest przed 1.01.2026, więc program odmawia: ust. 2 nie obejmuje zmiany z 2025, a taka korekta jest do ręcznego rozliczenia.
     Bez tej odmowy zapisane oddanie wywala `korekty_art91_ust7a` i blokuje JPK każdego okresu."""
     wczesniejsza = conn.execute(
         "SELECT MIN(data_zmiany) FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?",
@@ -1426,19 +1425,18 @@ def _odmowa_zmiany_przed_oddaniem(
         return
     oddanie = f"{rok}" if miesiac is None else f"{rok}-{miesiac:02d}"
     if z_ewidencja:
-        # Przyjęcie z ewidencji wyznacza oddanie, więc `oddanie-popraw` tu nie pomaga. Zmiana przed przyjęciem
-        # to ust. 7d, której program nie liczy, a odmowa może to powiedzieć wprost.
+        # Przyjęcie z ewidencji wyznacza oddanie, więc `oddanie-popraw` tu nie pomaga. Program tej zmiany nie liczy,
+        # więc odmowa mówi wprost, że rozlicza się ją ręcznie.
         raise NieprawidloweDaneError(
-            f"Zmiana z {wczesniejsza} jest przed przyjęciem środka do użytkowania ({oddanie}). To korekta z "
-            "art. 91 ust. 7d ustawy o VAT, której program nie liczy. Nic nie zapisano.",
+            f"Zmiana z {wczesniejsza} jest przed przyjęciem środka do użytkowania ({oddanie}). Program tej korekty "
+            "nie liczy: rozlicz ją ręcznie w okresie zmiany. Nic nie zapisano.",
             kod="korekty.zmiana_przed_oddaniem",
         )
     raise NieprawidloweDaneError(
         f"Zmiana z {wczesniejsza} jest przed oddaniem środka do użytkowania ({oddanie}). Okres korekty liczy się "
         "od oddania, a korekty przed nim program nie liczy. Nic nie zapisano. Podaj oddanie nie późniejsze niż "
         "zmiana: `korekty-vat oddanie-popraw` z `--rok-oddania` (dla wartości do 15 000 zł także "
-        "`--miesiac-oddania`). Gdy oddanie jest prawidłowe, zmiana przed nim wymaga korekty z art. 91 ust. 7d, "
-        "której program nie liczy.",
+        "`--miesiac-oddania`). Gdy oddanie jest prawidłowe, zmiana przed nim jest do ręcznego rozliczenia w okresie zmiany.",
         kod="korekty.zmiana_przed_oddaniem",
     )
 
@@ -1821,7 +1819,7 @@ def korekty_zmiany_przeznaczenia(
     miesiąc zmiany `RRRR-MM`, bo korekta jest jednorazowa w deklaracji za ten okres (art. 91 ust. 7c).
     Pojazd liczy się z art. 90b (`_korekty_pojazdu`). Brak danych środka to odmowa.
 
-    Zmiana przed oddaniem (ust. 7d, której program nie liczy) odmawia tylko okresu, w którym leży. Podany `okres_jpk`
+    Zmiana przed oddaniem (program jej nie liczy, do ręcznego rozliczenia) odmawia tylko okresu, w którym leży. Podany `okres_jpk`
     to okres budowanego JPK: jego odmowa przerywa, a pozostałe okresy liczą się z pozostałych zmian."""
     zakup = _zakup_z_rejestru(conn, faktura_zakupu_id) if _ma_wpis(conn, faktura_zakupu_id) else None
     if zakup is not None and _jest_pojazdem(conn, faktura_zakupu_id):
@@ -1854,8 +1852,22 @@ def korekty_zmiany_przeznaczenia(
                 for zmiana in zmiany
             }
             return _kwoty_dla_okresu({}, odmowy_bez_miesiaca, okres_jpk)
+        # Zmiana przed miesiącem oddania nie wchodzi w 12-miesięczne okno art. 91 ust. 7c, które liczy się od oddania.
+        # Program jej nie liczy: jej okres dostaje odmowę do ręcznego rozliczenia, a kwota nie wchodzi do wyniku.
+        oddanie = f"{dane.rok_oddania}-{dane.miesiac_oddania:02d}"
+        odmowy_przed = {
+            str(zmiana["data_zmiany"])[:7]: NieprawidloweDaneError(
+                f"Zmiana z {zmiana['data_zmiany']} jest przed oddaniem środka do użytkowania ({oddanie}). Korekta do "
+                "15 000 zł liczy się od miesiąca oddania (art. 91 ust. 7c), a program tej zmiany nie liczy: rozlicz ją "
+                "ręcznie w okresie zmiany. Okres tej zmiany nie wchodzi do JPK.",
+                kod="korekty.zmiana_przed_oddaniem",
+            )
+            for zmiana in zmiany
+            if str(zmiana["data_zmiany"])[:7] < oddanie
+        }
+        kwoty = _korekty_do_15000(conn, zakup, zmiany, dane.rok_oddania, dane.miesiac_oddania)
         return _kwoty_dla_okresu(
-            _korekty_do_15000(conn, zakup, zmiany, dane.rok_oddania, dane.miesiac_oddania), {}, okres_jpk
+            {okres: kwota for okres, kwota in kwoty.items() if okres not in odmowy_przed}, odmowy_przed, okres_jpk
         )
     vat = _vat_zakupu_pln(conn, zakup)
     lata = _lata_korekty(dane)
@@ -1877,8 +1889,8 @@ def korekty_zmiany_przeznaczenia(
                 str(zmiana["data_zmiany"])[:7],
                 NieprawidloweDaneError(
                     f"Zmiana z {zmiana['data_zmiany']} jest przed oddaniem środka do użytkowania ({dane.rok_oddania}). "
-                    "Okres korekty z art. 91 ust. 2 liczy się od roku oddania, a korekta przed nim (ust. 7d) nie jest "
-                    f"liczona przez program. {wskazowka}Okres tej zmiany nie wchodzi do JPK.",
+                    "Okres korekty z art. 91 ust. 2 liczy się od roku oddania, a korekta przed nim nie jest "
+                    f"liczona przez program: rozlicz ją ręcznie w okresie zmiany. {wskazowka}Okres tej zmiany nie wchodzi do JPK.",
                     kod="korekty.zmiana_przed_oddaniem",
                 ),
             )

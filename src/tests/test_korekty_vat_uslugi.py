@@ -182,7 +182,7 @@ def test_brak_rodzaju_srodka_to_odmowa(conn):
 
 def test_zmiana_przed_rokiem_oddania_odmowa_bez_wpisu(conn):
     # Zakup w 2026, oddanie w 2027, zmiana 20.12.2026 (prawo brak -> pełne). Okres korekty z ust. 2
-    # zaczyna się od 2027, więc to korekta z art. 91 ust. 7d, której program nie liczy: odmowa, bez wpisu.
+    # zaczyna się od 2027, więc zmiana z 2026 jest przed oddaniem: program jej nie liczy, odmowa bez wpisu.
     faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2026-12-10")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
 
@@ -190,7 +190,8 @@ def test_zmiana_przed_rokiem_oddania_odmowa_bez_wpisu(conn):
         _zmien(conn, faktura, data_zmiany=date(2026, 12, 20), prawo="pelne", rok_oddania=2027)
 
     assert blad.value.kod == "korekty.zmiana_przed_oddaniem"
-    assert "ust. 7d" in str(blad.value)
+    assert "ręcznie" in str(blad.value)
+    assert "ust. 7d" not in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_srodek_korekty").fetchone()[0] == 0
 
@@ -3265,19 +3266,31 @@ def _przyjmij_srodek_2026_03(conn, faktura):
     )
 
 
-def test_srodek_z_innym_przyjeciem_niz_oddanie_korekty_to_odmowa_przed_zapisem(conn):
-    # Korekta ma oddanie 03.2025 z zapisu zmiany, ewidencja podaje przyjęcie 10.03.2026. Bez odmowy każdy JPK
-    # zablokowałby się w wiersze_okresu. Program odmawia przed zapisem środka i nic nie zapisuje.
+def test_srodek_z_pozniejszym_przyjeciem_sie_przyjmuje_a_zmiana_przed_nim_zostaje_do_rozliczenia(conn):
+    # Korekta ma oddanie 03.2025 z zapisu zmiany (10.06.2025 na brak), a ewidencja podaje przyjęcie 10.03.2026. Przyjęcie
+    # przechodzi: zapisane oddanie zastępuje data z ewidencji (wpis w dzienniku), a zmiana sprzed przyjęcia nie jest liczona.
+    # Jej okres 2025-06 odmawia JPK z komunikatem do ręcznego rozliczenia, bez powołania art. 91 ust. 7d.
     faktura = _srodek_z_zmiana_oddanie_2025(conn)
 
-    with pytest.raises(KpirError) as blad:
-        _przyjmij_srodek_2026_03(conn, faktura)
+    _przyjmij_srodek_2026_03(conn, faktura)
 
-    assert blad.value.kod == "kpir.srodek_kolidje_z_korekta_vat"
-    # Zmiana z 10.06.2025 jest przed przyjęciem: to ust. 7d, której program nie liczy, i polecenia nie ma.
-    assert "ust. 7d" in str(blad.value)
-    assert "oddanie-popraw" not in str(blad.value)
-    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 1
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (None, None)
+    wpisy = [
+        w for w in dziennik.wpisy(conn, encja="rejestr_vat_srodek_korekty")
+        if w["operacja"] == "rejestr_vat_srodek_korekty_poprawiony"
+    ]
+    assert len(wpisy) == 1
+    assert json.loads(wpisy[0]["dane_przed"])["rok_oddania"] == 2025
+    assert json.loads(wpisy[0]["dane_po"])["rok_oddania"] == 2026
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura, okres_jpk="2025-06")
+    assert blad.value.kod == "korekty.zmiana_przed_oddaniem"
+    assert "ręcznie" in str(blad.value)
+    assert "ust. 7d" not in str(blad.value)
 
 
 def test_popraw_oddanie_po_zmianie_to_odmowa_i_nic_nie_zapisuje(conn):
@@ -3338,7 +3351,7 @@ def test_popraw_oddanie_ze_zmiana_przed_przyjeciem_do_ewidencji_to_odmowa(conn):
 
 def test_popraw_oddanie_duzego_srodka_przed_zmiana_to_odmowa_i_nic_nie_zapisuje(conn):
     # Zakup 05.03.2025 z VAT 4 600 zł nieodliczonym: wartość 20 000 + 4 600 = 24 600 zł > 15 000 zł, korekta wieloletnia.
-    # Zmiana 10.06.2025 na pełne. Oddanie 2026 jest po niej, więc ust. 2 jej nie obejmuje (ust. 7d): odmowa,
+    # Zmiana 10.06.2025 na pełne. Oddanie 2026 jest po niej, więc ust. 2 jej nie obejmuje (program jej nie liczy): odmowa,
     # zapisane (2025, brak miesiąca) zostaje. Bez poprawki program zapisał 2026 i wywalał JPK każdego okresu.
     oznacz_profil_vat(conn)
     faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2025-03-05")
@@ -3397,7 +3410,7 @@ def test_popraw_oddanie_malego_srodka_bez_miesiaca_to_odmowa(conn):
 def test_zmiana_przed_oddaniem_odmawia_tylko_swojego_okresu_jpk(conn):
     # Zakup 05.03.2025 z prawem brak, wartość 24 600 zł > 15 000 zł, 5 lat (nieruchomość nie). Zmiana 10.06.2025 na
     # pełne i zmiana 10.09.2026 na brak, oddanie wpisane przy obu jako 2025. Potem oddanie zostaje przestawione na 2026
-    # (stary błąd), więc zmiana z 2025 jest przed oddaniem: jej okres 2025-06 odmawia (ust. 7d, bez liczenia).
+    # (stary błąd), więc zmiana z 2025 jest przed oddaniem: jej okres 2025-06 odmawia (program jej nie liczy).
     # Zmiana z 2026: różnica VAT 4 600 zł (pełne na brak) w dół, po 4 600 / 5 = 920 zł w każdym z lat 2027-2031 (ust. 2 i 3),
     # ze znakiem minus. Okres 2027-01 nie jest okresem zmiany z 2025, więc liczy się normalnie.
     oznacz_profil_vat(conn)
@@ -3560,7 +3573,7 @@ def test_popraw_oddanie_poza_zakresem_lat_odmawia_przed_zapisem(conn, rok):
 def test_okres_jpk_z_ewidencja_zmiana_przed_przyjeciem_nie_podaje_popraw(conn):
     # Zakup 05.03.2025, wartość 24 600 zł (20 000 + VAT 4 600 nieodliczony) > 15 000 zł. Zmiana 10.06.2025 na pełne. Przyjęcie
     # 10.03.2026 w ewidencji, a zapisany rok oddania wyzerowany, jak zostawia `popraw` w tej gałęzi. Okres 2025-06 odmawia
-    # (ust. 7d). Przyjęcie z ewidencji wyznacza oddanie, więc komunikat nie każe `oddanie-popraw`.
+    # (do ręcznego rozliczenia). Przyjęcie z ewidencji wyznacza oddanie, więc komunikat nie każe `oddanie-popraw`.
     oznacz_profil_vat(conn)
     faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2025-03-05")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
@@ -3580,7 +3593,8 @@ def test_okres_jpk_z_ewidencja_zmiana_przed_przyjeciem_nie_podaje_popraw(conn):
         korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura, okres_jpk="2025-06")
 
     assert blad.value.kod == "korekty.zmiana_przed_oddaniem"
-    assert "ust. 7d" in str(blad.value)
+    assert "ręcznie" in str(blad.value)
+    assert "ust. 7d" not in str(blad.value)
     assert "oddanie-popraw" not in str(blad.value)
 
 
@@ -3607,7 +3621,7 @@ def test_przyjecie_z_oddaniem_innym_niz_zmiana_w_okresie_podaje_popraw(conn):
 
 def test_popraw_oddanie_z_ewidencja_zmiana_przed_przyjeciem_odmawia_bez_polecenia(conn):
     # Ewidencja ma środek z przyjęciem 10.03.2026, wpisany wprost w bazie po zmianie 10.06.2025 na brak (oddanie 03.2025).
-    # Zmiana jest przed przyjęciem: to ust. 7d, której program nie liczy. Przyjęcie z ewidencji wyznacza oddanie, więc
+    # Zmiana jest przed przyjęciem: program jej nie liczy, rozlicza się ją ręcznie. Przyjęcie z ewidencji wyznacza oddanie, więc
     # `oddanie-popraw` odmawia i nie może być poleceniem. Odmowa przed zapisem, zapisane oddanie 2025-03 zostaje.
     faktura = _srodek_z_zmiana_oddanie_2025(conn)
     conn.execute(
@@ -3623,7 +3637,8 @@ def test_popraw_oddanie_z_ewidencja_zmiana_przed_przyjeciem_odmawia_bez_poleceni
         )
 
     assert blad.value.kod == "korekty.zmiana_przed_oddaniem"
-    assert "ust. 7d" in str(blad.value)
+    assert "ręcznie" in str(blad.value)
+    assert "ust. 7d" not in str(blad.value)
     assert "oddanie-popraw" not in str(blad.value)
     assert tuple(conn.execute(
         "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
