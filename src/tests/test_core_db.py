@@ -307,6 +307,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0368_anulowanie_przemieszczen_call_off",
         "0369_kod_nfz_i_rezydencja_na_wyplacie",
         "0373_pit36_malzonek_sposob_zaliczek",
+        "0421_remanent_miesieczny",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -920,3 +921,19 @@ def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(t
     ]
     kolumny = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(estonski_zawiadomienie)")}
     assert "status_stawki" not in kolumny
+
+
+def test_migracja_0421_remanent_miesieczny_i_nadwyzka_maja_znacznik_podmiotu(conn: sqlite3.Connection):
+    """0321 wraca do treści ze scal-08, więc tabelę remanentu miesięcznego dokłada 0421, a nadwyżkę z 0321
+    znacznik podmiotu (jak w 0016). Wiersz wstawiony bez `entity_id` dostaje NIP podmiotu z wyzwalacza:
+    sama tabela w bazie bez tej migracji nie istnieje (`no such table`)."""
+    db.migruj(conn)
+    conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
+
+    conn.execute(
+        "INSERT INTO remanent_miesieczny (miesiac, wartosc, data) VALUES ('2026-06', '50000', '2026-06-30')"
+    )
+    conn.execute("INSERT INTO jpk_nadwyzka_otwarcia (okres, kwota) VALUES ('2026-06', '0')")
+
+    assert conn.execute("SELECT entity_id FROM remanent_miesieczny").fetchall() == [("1122003017",)]
+    assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
