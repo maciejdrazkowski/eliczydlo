@@ -408,9 +408,17 @@ class EkranFakturySprzedazy(QWidget):
             self._selekcja_zmieniona()
         if id_polecenia == _POL_DOKONCZ:
             self.odswiez()
-            zastrzezenie = zastrzezenie_po_wysylce(wynik)
-            if zastrzezenie:
-                QMessageBox.warning(self, "Faktura w KSeF: zapis niedokończony", zastrzezenie)
+            # Zapis po zatwierdzeniu bywa niepełny (KPiR, eksport, PDF). Każdy powód idzie do okna, nie tylko KPiR.
+            powody = [
+                tekst
+                for tekst in (
+                    zastrzezenie_po_wysylce(wynik),
+                    getattr(getattr(wynik, "wizualizacja", None), "powod_odmowy", None),
+                )
+                if tekst
+            ]
+            if powody:
+                QMessageBox.warning(self, "Księgowanie nie jest kompletne", "\n\n".join(powody))
         if id_polecenia == _POL_ZADEKRETUJ:
             self._pokaz_wynik_zadekretowania(wynik)
             self.odswiez()

@@ -533,16 +533,16 @@ def lista_zaliczek_bez_przychodu(conn: sqlite3.Connection) -> list[uslugi_faktur
 def zaksieguj_wykonanie_zaliczki(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
-    zaliczka_id: int,
+    zaliczki_ids: tuple[int, ...],
     *,
     data_wykonania: date,
     kontekst: Kontekst,
 ) -> WynikWykonaniaZaliczki:
-    """`faktury wykonanie-zaliczki`: przychód z zaliczki, która pokryła całe zamówienie.
+    """`faktury wykonanie-zaliczki`: przychód z zaliczek, które pokryły całe zamówienie.
 
     Ta sama funkcja usługi co wiersz poleceń (reguła 4 AGENTS.md), więc okno i strona mają tę samą drogę."""
     return uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-        cfg, conn, zaliczka_id, data_wykonania=data_wykonania, kontekst=kontekst
+        cfg, conn, zaliczki_ids, data_wykonania=data_wykonania, kontekst=kontekst
     )
 
 
