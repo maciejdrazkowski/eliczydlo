@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Korekta kosztu po zmianie prawa do odliczenia importu usług idzie do miesiąca KPiR, w którym stoi koszt faktury (miesiąc wystawienia), a nie do miesiąca obowiązku VAT. Przy przełomie roku korekta nie trafia już w inny rok niż koszt.
 - Faktura IOSS jest odmawiana od razu, bez wcześniejszych kontroli zgłoszenia, progu i stawki państwa, z odsyłaczem do zestawienia miesięcznego (`oss ioss-zestawienie-dodaj`), w którym sprzedaż IOSS się wpisuje.
 - Plany kont, które powstały przed wzorcem, dostają konta 138 Kredyty i pożyczki krótkoterminowe oraz 802 Pozostałe kapitały rezerwowe. Konta już obecne w planie zostają bez zmian.
 - Faktura końcowa od dostawcy z zaliczką niesie resztę po zaliczkach: rejestr VAT dostaje netto i VAT z faktury, a koszt to reszta plus netto zaliczek. Zaliczka rozlicza się bez odejmowania od długu, więc dług to brutto faktury końcowej. Zwykła faktura za inną dostawę wymaga decyzji „nie rozlicza zaliczek” albo wskazania zaliczki. Ręczne zadekretowanie faktury ZAL i ROZ idzie tym samym ujęciem co wystawienie, a korekta odmawia. Dzień wykonania w zamkniętym okresie wymaga jawnej decyzji `--w-biezacym-okresie`.

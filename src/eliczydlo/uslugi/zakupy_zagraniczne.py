@@ -322,12 +322,12 @@ def _vat_zaksiegowany(
 
 def _rozstrzygnij_zmiane_w_innym_okresie(okres_importu: str, biezacy: str, rodzaj: str | None) -> None:
     """Zmiana prawa po miesiącu importu: program pyta, czym jest, i nie zgaduje. Poprawa błędu idzie
-    w miesiąc importu (rejestr i KPiR), zmiana przeznaczenia (art. 91 ust. 7c-7d ustawy o VAT) jest
-    odmawiana, bo program nie liczy jej korekty w bieżącym okresie."""
+    w okres importu (rejestr VAT) i w miesiąc KPiR z kosztem, zmiana przeznaczenia (art. 91 ust. 7c-7d
+    ustawy o VAT) jest odmawiana, bo program nie liczy jej korekty w bieżącym okresie."""
     if rodzaj is None:
         raise NieprawidloweDaneError(
             f"Prawo do odliczenia zapisane na imporcie z {okres_importu} zmienia się w {biezacy}. Program nie "
-            "zgaduje, czym to jest: poprawa błędnego wyboru (rejestr i KPiR w miesiącu importu) czy zmiana "
+            "zgaduje, czym to jest: poprawa błędnego wyboru (rejestr VAT i korekta KPiR w miesiącu kosztu) czy zmiana "
             "przeznaczenia (art. 91 ust. 7c-7d ustawy o VAT). Podaj `--rodzaj poprawa-bledu` albo "
             "`--rodzaj zmiana-przeznaczenia`. Nic nie zapisano.",
             kod="rejestr_vat.rodzaj_zmiany_wymagany",
@@ -350,19 +350,38 @@ def _proporcja_inna(zapisana: str | None, nowa: Decimal | None) -> bool:
     return (None if zapisana is None else Decimal(zapisana)) != nowa
 
 
+def _wpis_kpir_faktury(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[int, str]:
+    """Rok i miesiąc wpisu KPiR, którym koszt faktury wszedł do księgi (wpis z dziennika księgowania).
+    Okres obowiązku VAT należy do rejestru; korekta kosztu wraca do miesiąca, w którym stoi ten koszt."""
+    wiersz = conn.execute(
+        "SELECT k.rok, k.miesiac FROM dziennik_zdarzen d "
+        "JOIN kpir_wpis k ON k.id = json_extract(d.dane_po, '$.kpir_wpis_id') "
+        "WHERE d.operacja = 'ksiegowanie_faktury_zakupu' AND d.encja = 'kpir_wpis' "
+        "AND json_extract(d.dane_po, '$.faktura_zakupu_id') = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Brak zapisu księgowania faktury id={faktura_zakupu_id}, więc nie wiadomo, w którym miesiącu KPiR "
+            "jest koszt. Program tego nie zgaduje.",
+            kod="kpir.brak_zapisu_vat",
+        )
+    return int(wiersz[0]), str(wiersz[1])
+
+
 def _korekta_kosztu_po_zmianie(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
     prawo: str | None,
     proporcja: Decimal | None,
     *,
-    miesiac: str,
     vat_podany: Decimal | None,
 ) -> None:
     """Zmiana prawa do odliczenia zaksięgowanego importu przelicza koszt KPiR jawnym wpisem korygującym
     (`kpir.model.zaksieguj_korekte_kosztu_vat`, ten sam mechanizm co korekta po utracie zwolnienia).
     VAT, który przestaje być odliczony, wchodzi do kosztu; VAT, który wraca do odliczenia, z kosztu schodzi.
-    Wpis idzie w miesiącu importu, któremu koszt dotyczy (poprawa błędu). Zamknięty miesiąc odmawia komunikatem z `wymagaj_miesiac_otwarty`.
+    Wpis idzie w miesiącu KPiR, w którym stoi koszt faktury, a nie w miesiącu obowiązku VAT: obowiązek należy
+    do rejestru. Zamknięty miesiąc odmawia komunikatem z `wymagaj_miesiac_otwarty`.
     Zakup spoza KSeF bez wpisu KPiR nie ma czego korygować. Ile VAT jest w koszcie, czyta się z zapisu
     księgowania i poprzednich korekt tej faktury (`_vat_zaksiegowany`), a nie z dzisiejszego prawa."""
     wiersz = conn.execute(
@@ -390,9 +409,10 @@ def _korekta_kosztu_po_zmianie(
     dzis = date.today()
     kwota = abs(zmiana)
     kierunek = "zmniejszenie" if zmiana > 0 else "zwiększenie"
+    rok, miesiac = _wpis_kpir_faktury(conn, faktura_zakupu_id)
     kpir_model.zaksieguj_korekte_kosztu_vat(
         conn,
-        rok=int(miesiac[:4]),
+        rok=rok,
         miesiac=miesiac,
         data_zdarzenia=dzis,
         kwota_vat=zmiana,
@@ -421,8 +441,8 @@ def ustaw_odliczenie(
     gdy wpis KPiR sprzed zapisu tej kwoty nie daje się odtworzyć z wierszy; wtedy odmowa o niego prosi.
 
     Zmiana prawa zapisanego na imporcie w innym miesiącu niż miesiąc importu to albo poprawa błędu
-    (`poprawa_bledu`: rejestr i KPiR w miesiącu importu), albo zmiana przeznaczenia z art. 91 ust. 7c-7d
-    ustawy o VAT (`zmiana_przeznaczenia`), której program nie obsługuje. Program nie zgaduje: bez
+    (`poprawa_bledu`: rejestr VAT w okresie importu, korekta KPiR w miesiącu kosztu), albo zmiana
+    przeznaczenia z art. 91 ust. 7c-7d ustawy o VAT (`zmiana_przeznaczenia`), której program nie obsługuje. Program nie zgaduje: bez
     `rodzaj_zmiany` pyta odmową, a zmiany przeznaczenia odmawia.
 
     Rok do proporcji z art. 90 to rok obowiązku podatkowego. Faktura sprzed migracji 0144 go nie ma,
@@ -480,7 +500,6 @@ def ustaw_odliczenie(
             faktura_zakupu_id,
             prawo,
             proporcja,
-            miesiac=okres_importu,
             vat_podany=_opcjonalna_kwota(vat_zaksiegowany),
         )
         import_uslug.ustaw_odliczenie(

@@ -225,6 +225,48 @@ def test_poprawa_bledu_w_innym_okresie_wpisuje_korekte_w_miesiacu_importu(cfg, c
     ).fetchone() == ("brak",)
 
 
+def test_korekta_po_poprawie_idzie_do_miesiaca_kosztu_a_nie_obowiazku_vat(cfg, conn):
+    """Faktura wystawiona 5.04.2026 za usługę wykonaną 31.03.2026: obowiązek VAT w marcu, koszt w KPiR w kwietniu.
+    Ręcznie: netto 4 000,00 zł, VAT 23 % = 920,00 zł. Wybór „brak” wpisuje 920,00 zł do kosztu kwietnia (4 920,00 zł).
+    Poprawa na „pelne” w innym miesiącu zmniejsza koszt o 920,00 zł w KWIETNIU, bo tam jest koszt. Marzec nie ma kosztów,
+    więc korekta tam dałaby przychód 920,00 zł."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        numer_faktury="IE-OBOW-1",
+        nazwa_dostawcy=_DOSTAWCA_A[0],
+        kraj_dostawcy=_DOSTAWCA_A[1],
+        nr_vat_dostawcy=_DOSTAWCA_A[2],
+        data_wystawienia="2026-04-05",
+        data_wykonania="2026-03-31",
+        data_zaplaty="2026-04-05",
+        waluta="PLN",
+        kwota_netto="4000.00",
+        odliczenie="brak",
+        stawka_vat="23",
+        potwierdzam_art_28b=True,
+    )
+    assert wynik.okres == "2026-04"
+    assert wynik.okres_vat == "2026-03"
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="pelne",
+        rodzaj_zmiany="poprawa_bledu",
+    )
+
+    _krotki(conn)
+    korekty = conn.execute(
+        "SELECT miesiac, kol15_pozostale_wydatki FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'dowod_wewnetrzny' AND kol8_opis LIKE 'Korekta kosztu o VAT importu%'"
+    ).fetchall()
+    assert [(miesiac, Decimal(kol15)) for miesiac, kol15 in korekty] == [("2026-04", Decimal("-920.00"))]
+
+
 def _zasiej_wpis_sprzed_klucza(conn, faktura_zakupu_id: int, *, kol15: str | None = None) -> None:
     """Wpis taki, jaki zapisało wydanie 0.1.0: w dzienniku nie ma `vat_nieodliczony`, a prawo importu jest puste
     (migracja 0216 przyszła później). `kol15` nadpisuje koszt KPiR, gdy trzeba zasymulować inny zapis."""
