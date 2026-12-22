@@ -5,6 +5,14 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Okno zdalne: PIT-11, dane JPK (VAT i JPK, kwartalny V7K) i podgląd wezwania do zapłaty czytają pliki z serwera, więc idą przez serwer. Dotychczas PIT-11 odmawiał w oknie zdalnym, a korekta art. 89b znikała z JPK na kopii laptopa po cichu.
+- Korekta art. 89b: faktura zakupu, której XML wpisany w bazie nie istnieje, daje odmowę z podaniem pliku, a nie brak korekty. Skrzynka z kopii mówi, że tej korekty nie policzyła.
+- Okno zdalne: zasiew planu kont idzie z potwierdzeniem z dialogu, więc nie kończy się odmową przed połączeniem.
+- Okno zdalne: zapis z plikiem z laptopa (e-Deklaracje testowe) idzie ze znacznikiem kopii pobranej po wgraniu pliku, a nie ze sprzed wgrania. Dotychczas kończył się odmową „Kopia nieaktualna”.
+- VIES: `userError` inny niż puste, VALID i INVALID to błąd usługi (np. MS_UNAVAILABLE), a nie brak rejestracji VAT UE kontrahenta.
+- Bramka JPK: odpowiedź 2xx bez obiektu JSON w InitUpload kończy się kodem „nie zgłoszono”, a nie surowym błędem dekodowania.
+- Zakończenie działalności: dla spółki cywilnej przycisk zapisu daty jest nieaktywny, a podpowiedź wskazuje config.toml, bo PIT płacą wspólnicy.
+- Dokumentacja KPiR: program nie ma sprawdzonej stawki degresywnej sprzed 2026. Wcześniej README podawał datę 2,0 jako pewną.
 - Zwolnienie SME: ponowny zapis państwa po rezygnacji i nowy numer EX nie kasują już historii. Wcześniej rezygnacja zamknięta datami wypadała przy nowym numerze, a nowy okres państwa nadpisywał stary. Migracja 0432 przenosi istniejące wiersze bez zmiany znaczenia.
 - Zwolnienie SME: informacja kwartalna za kwartał przed nadaniem numeru EX (od daty uprzedniego powiadomienia, art. 113b ust. 16) jest dopuszczona i ma swój termin. Stary profil bez daty program o nią prosi.
 - Zwolnienie SME: dezaktywacja numeru EX postanowieniem naczelnika (art. 113b ust. 12) zamyka okresy z datą, a po niej można wpisać nowy numer. Korekta kursu euro EBC roku z powodem idzie do dziennika, z ostrzeżeniem o fakturach w złotych tak jak przy kursie waluty (`sme kurs-popraw`).
