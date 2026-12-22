@@ -775,7 +775,6 @@ def popraw(
                 kod="podatki.profil.metoda_kasowa_zapisana",
             )
         nowa_metoda = przed.metoda_kasowa if metoda_kasowa is None else metoda_kasowa
-        wymagaj_odpowiedzi_art113(status_vat, nowe_wylaczenia)
         wplaty = przed.wplaty_ryczaltu if wplaty_ryczaltu is None else wplaty_ryczaltu
         zaliczki = przed.zaliczki_sposob if zaliczki_sposob is None else zaliczki_sposob
         posrednik = przed.posrednik_art2pkt25b if posrednik_art2pkt25b is None else posrednik_art2pkt25b
@@ -806,18 +805,24 @@ def popraw(
                     "Zmianę od kolejnego okresu wpisz poleceniem `podatki profil zaplanuj-zmiane`.",
                     kod="podatki.profil.okres_zlozony",
                 )
-        _sprawdz_pola(
-            forma_opodatkowania=forma_opodatkowania,
-            status_vat=status_vat,
-            czestotliwosc_jpk=czestotliwosc_jpk,
-            kod_urzedu_skarbowego=kod_urzedu_skarbowego,
-            nazwa_urzedu=nazwa_urzedu,
-            adres_urzedu=adres_urzedu,
-            metoda_kasowa=nowa_metoda,
-            wylaczenia_art113=nowe_wylaczenia,
-            wplaty_ryczaltu=wplaty,
-            zaliczki_sposob=zaliczki,
-        )
+        # Korekta, która zmienia tylko odpowiedź o wcześniejszej działalności, nie rusza żadnego innego pola. Wiersz
+        # sprzed tej odpowiedzi może mieć puste wyłączenia art. 113 albo metodę kasową, których korekta nie zmienia,
+        # więc ich brak nie blokuje zapisu samej odpowiedzi. Każda inna zmiana sprawdza cały profil jak dotąd.
+        tylko_odpowiedz = wczesniejsza != przed.wczesniejsza_dzialalnosc and po_zmianie_pol == przed
+        if not tylko_odpowiedz:
+            wymagaj_odpowiedzi_art113(status_vat, nowe_wylaczenia)
+            _sprawdz_pola(
+                forma_opodatkowania=forma_opodatkowania,
+                status_vat=status_vat,
+                czestotliwosc_jpk=czestotliwosc_jpk,
+                kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+                nazwa_urzedu=nazwa_urzedu,
+                adres_urzedu=adres_urzedu,
+                metoda_kasowa=nowa_metoda,
+                wylaczenia_art113=nowe_wylaczenia,
+                wplaty_ryczaltu=wplaty,
+                zaliczki_sposob=zaliczki,
+            )
         _sprawdz_granice_sasiadow(
             conn,
             obowiazuje_od=przed.obowiazuje_od,

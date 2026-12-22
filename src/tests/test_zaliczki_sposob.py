@@ -577,6 +577,52 @@ def test_skrzynka_w_marcu_bez_kursu_na_rok_nastepny_nie_pokazuje_odmowy(conn, mo
     assert [termin.data for termin in terminy] == [date(2026, 4, 20)]
 
 
+# --- stary profil bez wyłączeń art. 113 i metody kasowej przyjmuje samą odpowiedź o wcześniejszej działalności ---
+
+
+def _stary_profil_zwolniony_kwartalny(conn) -> int:
+    # Zapis sprzed pytania nie wymagał wyłączeń art. 113 ani metody kasowej, więc wiersz ma je puste.
+    pid = _profil(
+        conn, od=date(2026, 3, 15), status_vat="zwolniony", czestotliwosc_jpk="kwartalna", wylaczenia_art113=()
+    )
+    conn.execute("UPDATE profil_podatkowy SET wylaczenia_art113 = NULL, metoda_kasowa = NULL WHERE id = ?", (pid,))
+    conn.commit()
+    return pid
+
+
+def test_korekta_samej_odpowiedzi_przechodzi_w_starym_profilu_z_pustymi_polami(conn):
+    pid = _stary_profil_zwolniony_kwartalny(conn)
+    assert conn.execute(
+        "SELECT wylaczenia_art113, metoda_kasowa FROM profil_podatkowy WHERE id = ?", (pid,)
+    ).fetchone() == (None, None)
+
+    _korekta(
+        conn, pid, status_vat="zwolniony", czestotliwosc_jpk="kwartalna", wczesniejsza_dzialalnosc=False
+    )
+
+    assert _odpowiedz_w_wierszu(conn, pid) == 0
+    assert conn.execute(
+        "SELECT wylaczenia_art113, metoda_kasowa FROM profil_podatkowy WHERE id = ?", (pid,)
+    ).fetchone() == (None, None)
+
+
+def test_korekta_z_inna_zmiana_w_starym_profilu_nadal_zada_pol(conn):
+    # Zmiana urzędu to nie tylko odpowiedź, więc pełne sprawdzenie profilu działa jak dotąd: brak odpowiedzi
+    # o wyłączenia art. 113 przy statusie zwolnionym odmawia i zostawia wiersz bez zmian.
+    pid = _stary_profil_zwolniony_kwartalny(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _korekta(
+            conn,
+            pid,
+            status_vat="zwolniony",
+            czestotliwosc_jpk="kwartalna",
+            nazwa_urzedu="Inny Urząd",
+            wczesniejsza_dzialalnosc=False,
+        )
+    assert blad.value.kod == "podatki.profil.brak_odpowiedzi_art113"
+    assert _odpowiedz_w_wierszu(conn, pid) is None
+
+
 # --- komunikat odmowy wskazuje zmianę od nowego roku przez zaplanuj-zmiane, a popraw tylko dla błędnego wpisu ---
 
 
