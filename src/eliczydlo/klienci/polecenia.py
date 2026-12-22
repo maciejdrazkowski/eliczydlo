@@ -11987,9 +11987,10 @@ def przejecie_call_off(
     call_off_id: int,
     data: str,
     wartosc: str = "",
-) -> None:
-    """Przejęcie towaru z magazynu call-off (całość albo część): ta sama funkcja co `rejestr-vat call-off przejecie`."""
-    uslugi_rejestr_vat.przejecie_call_off(
+) -> int:
+    """Przejęcie towaru z magazynu call-off (całość albo część): ta sama funkcja co `rejestr-vat call-off przejecie`.
+    Zwraca numer zdarzenia, po którym idzie anulowanie."""
+    return uslugi_rejestr_vat.przejecie_call_off(
         conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
     )
 
@@ -12002,10 +12003,10 @@ def powrot_call_off(
     call_off_id: int,
     data: str,
     wartosc: str = "",
-) -> None:
+) -> int:
     """Towar z magazynu wrócił do Polski, cały albo częściowo: ta sama funkcja co `rejestr-vat call-off powrot`
-    i strona."""
-    uslugi_rejestr_vat.powrot_call_off(
+    i strona. Zwraca numer zdarzenia, po którym idzie anulowanie."""
+    return uslugi_rejestr_vat.powrot_call_off(
         conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
     )
 
@@ -12019,11 +12020,19 @@ def ustanie_call_off(
     data: str,
     powod: str,
     wartosc: str = "",
+    nr_vat_wlasny: str = "",
 ) -> tuple[int, str]:
     """Warunki call-off ustły przed terminem dla całego albo części towaru (art. 13k): ta sama funkcja co
     `rejestr-vat call-off ustanie`."""
     return uslugi_rejestr_vat.ustanie_call_off(
-        cfg, conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod, wartosc=wartosc
+        cfg,
+        conn,
+        kontekst=kontekst,
+        call_off_id=call_off_id,
+        data=data,
+        powod=powod,
+        wartosc=wartosc,
+        nr_vat_wlasny=nr_vat_wlasny,
     )
 
 
@@ -12083,6 +12092,14 @@ def otwarte_wylaczenia(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst:
     return uslugi_rejestr_vat.otwarte_wylaczenia(conn)
 
 
+def zdarzenia_call_off(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[rv_przemieszczenia.ZdarzenieCallOff, ...]:
+    """Przejęcia i powroty z wysyłek call-off z numerami do anulowania, także z wysyłek zamkniętych:
+    lista dla CLI, okna i strony."""
+    return rv_przemieszczenia.zdarzenia_call_off(conn)
+
+
 def otwarte_call_off(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[rv_przemieszczenia.WierszCallOff, ...]:
@@ -12091,11 +12108,24 @@ def otwarte_call_off(
 
 
 def rozlicz_call_off(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, na_dzien: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    call_off_id: int,
+    na_dzien: str,
+    nr_vat_wlasny: str = "",
 ) -> tuple[int, str]:
     """Rozliczenie wysyłki po terminie (WDT z art. 13 ust. 3 dnia następnego po terminie): ta sama
     funkcja co `rejestr-vat call-off rozlicz` i strona."""
-    return uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=kontekst, call_off_id=call_off_id, na_dzien=na_dzien)
+    return uslugi_rejestr_vat.rozlicz_call_off(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        call_off_id=call_off_id,
+        na_dzien=na_dzien,
+        nr_vat_wlasny=nr_vat_wlasny,
+    )
 
 
 def _data_oss(napis: str, pole: str) -> date:

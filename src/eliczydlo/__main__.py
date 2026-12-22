@@ -10056,6 +10056,7 @@ def _polecenie_rejestr_vat_call_off_rozlicz(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "rejestr-vat call-off rozlicz"),
             call_off_id=args.id,
             na_dzien=args.na_dzien or date.today().isoformat(),
+            nr_vat_wlasny=args.nr_vat_wlasny,
         )
         dzien = rv_przemieszczenia.wiersz_call_off(conn, args.id).konwersja.isoformat()
     except (NieprawidloweDaneError, PodatkiError) as e:
@@ -10113,6 +10114,7 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
             data=args.data,
             powod=args.powod,
             wartosc=args.wartosc,
+            nr_vat_wlasny=args.nr_vat_wlasny,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -10186,6 +10188,11 @@ def _polecenie_rejestr_vat_call_off_lista(args: argparse.Namespace) -> int:
         print(
             f"id={w.id} nabywca={w.nazwa_nabywcy} {w.nr_vat_nabywcy} wartosc={w.wartosc} "
             f"pozostalo={w.pozostalo} termin={w.termin.isoformat()} konwersja={w.konwersja.isoformat()}"
+        )
+    for z in polecenia.zdarzenia_call_off(cfg, conn, kontekst=_kontekst(cfg, "rejestr-vat call-off lista")):
+        print(
+            f"zdarzenie={z.id} wysylka={z.call_off_id} {z.rodzaj} data={z.data.isoformat()} "
+            f"wartosc={z.wartosc} (anuluj: call-off anuluj-zdarzenie --id {z.id})"
         )
     conn.close()
     return 0
@@ -21549,7 +21556,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--nr-vat-nabywcy", required=True, help="numer VAT UE nabywcy z prefiksem, np. DE123456789"
     )
     call_off_dodaj.add_argument(
-        "--nr-vat-wlasny", required=True, help="numer VAT UE podatnika w kraju magazynu, do WDT z art. 13l"
+        "--nr-vat-wlasny",
+        default="",
+        help="numer VAT UE podatnika w kraju magazynu: nieobowiązkowy przy wysyłce (art. 13h ust. 2), "
+        "potrzebny do WDT z art. 13 ust. 3 (ustanie, rozliczenie)",
     )
     call_off_dodaj.add_argument("--data-wysylki", required=True, metavar="YYYY-MM-DD")
     call_off_dodaj.add_argument(
@@ -21592,12 +21602,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["zbycie", "dalsza-wysylka", "utrata"],
         help="zbycie innemu podmiotowi (art. 13k ust. 2), dalsza wysyłka (ust. 3), utrata, kradzież, zniszczenie (ust. 4)",
     )
+    call_off_ustanie.add_argument(
+        "--nr-vat-wlasny",
+        default="",
+        help="numer VAT UE podatnika w kraju magazynu, gdy wysyłka go nie ma (WDT z art. 13 ust. 3)",
+    )
     call_off_rozlicz = call_off_sub.add_parser(
         "rozlicz", help="po terminie bez przejęcia: WDT z art. 13 ust. 3 dnia następnego po terminie (art. 13l)"
     )
     call_off_rozlicz.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
     call_off_rozlicz.add_argument(
         "--na-dzien", default=None, metavar="YYYY-MM-DD", help="dzień rozliczenia; domyślnie dziś"
+    )
+    call_off_rozlicz.add_argument(
+        "--nr-vat-wlasny",
+        default="",
+        help="numer VAT UE podatnika w kraju magazynu, gdy wysyłka go nie ma (WDT z art. 13 ust. 3)",
     )
     call_off_anuluj_parser = call_off_sub.add_parser(
         "anuluj",
