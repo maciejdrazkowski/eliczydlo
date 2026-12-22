@@ -333,6 +333,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "cofnij_zerowa_sprzedaz_vat",
     "dodaj_konto",
     "ustaw_konto_sprawozdania",
+    "ustaw_status_roku_poprzedniego",
     "ustaw_znacznik_jpk_kr",
     "zamknij_konto",
     "cofnij_decyzje_propozycji_bankowa",

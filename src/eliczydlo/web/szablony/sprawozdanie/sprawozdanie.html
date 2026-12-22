@@ -40,6 +40,24 @@
     <button type="submit">Zapisz zatrudnienie</button>
   </form>
 </section>
+<section aria-labelledby="naglowek-status-roku">
+  <div class="karta-naglowek"><h2 id="naglowek-status-roku">Status w roku poprzedzającym okres</h2></div>
+  <p class="przytlumiony">Potrzebny tylko wtedy, gdy księgi nie mają wszystkich lat od początku działalności. Program nie zgaduje tego statusu.</p>
+  <form method="post" action="/sprawozdanie/status-roku"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_statusu }}">
+    <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
+    <input type="hidden" name="okres_id" value="{{ okres_id }}">
+    <label for="status-roku">Status jednostki w roku poprzedzającym</label>
+    <select id="status-roku" name="kategoria" required>
+      <option value="">wybierz z listy</option><option value="mikro">mikro</option><option value="mala">mała</option><option value="inna">inna</option>
+    </select>
+    <label for="osoba-statusu">Status ustalił (imię i nazwisko)</label>
+    <input id="osoba-statusu" name="osoba" required>
+    <label for="dzien-statusu">Data ustalenia statusu</label>
+    <input id="dzien-statusu" name="dzien" placeholder="RRRR-MM-DD" required>
+    <button type="submit">Zapisz status roku poprzedniego</button>
+  </form>
+</section>
 <section aria-labelledby="naglowek-podpis">
   <div class="karta-naglowek"><h2 id="naglowek-podpis">Podpis, sprawozdanie z działalności i badanie</h2></div>
   <form method="post" action="/sprawozdanie/podpis"><input type="hidden" name="csrf" value="{{ csrf }}">

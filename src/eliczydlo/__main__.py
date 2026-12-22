@@ -2126,6 +2126,26 @@ def _polecenie_ksiegi_zatrudnienie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_status_roku(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_ksiegi.ustaw_status_roku_poprzedniego(
+        conn,
+        kontekst=_kontekst(cfg, "ksiegi status-roku"),
+        okres_id=args.okres,
+        kategoria=args.kategoria,
+        osoba=args.osoba,
+        dzien=date.fromisoformat(args.dzien),
+    )
+    conn.close()
+    print(
+        f"Zapisano status roku poprzedniego dla okresu {args.okres}: {args.kategoria} "
+        f"(ustalił: {args.osoba}, {args.dzien})."
+    )
+    return 0
+
+
 def _polecenie_ksiegi_podpis(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
@@ -19067,6 +19087,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_zatrudnienie.add_argument("--oswiadczyl", required=True, help="osoba składająca oświadczenie")
     ksiegi_zatrudnienie.add_argument("--dzien", metavar="YYYY-MM-DD", required=True)
 
+    ksiegi_status_roku = ksiegi_sub.add_parser(
+        "status-roku",
+        help=(
+            "status jednostki w roku poprzedzającym okres (mikro, mala, inna), gdy księgi nie mają wszystkich lat "
+            "od początku działalności; bez niego sprawozdanie nie ustala statusu"
+        ),
+    )
+    ksiegi_status_roku.add_argument("--okres", type=int, required=True)
+    ksiegi_status_roku.add_argument(
+        "--kategoria", required=True, choices=["mikro", "mala", "inna"], help="status roku poprzedniego",
+    )
+    ksiegi_status_roku.add_argument("--osoba", required=True, help="osoba, która ustaliła status")
+    ksiegi_status_roku.add_argument("--dzien", metavar="YYYY-MM-DD", required=True, help="dzień ustalenia statusu")
+
     ksiegi_podpis = ksiegi_sub.add_parser(
         "podpis",
         help="podpis sprawozdania, sprawozdanie z działalności i umowa o badanie",
@@ -25924,6 +25958,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ksiegi_progi(args)
         if args.ksiegi_polecenie == "zatrudnienie":
             return _polecenie_ksiegi_zatrudnienie(args)
+        if args.ksiegi_polecenie == "status-roku":
+            return _polecenie_ksiegi_status_roku(args)
         if args.ksiegi_polecenie == "podpis":
             return _polecenie_ksiegi_podpis(args)
         if args.ksiegi_polecenie == "obroty":

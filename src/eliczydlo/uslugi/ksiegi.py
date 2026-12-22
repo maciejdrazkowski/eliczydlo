@@ -25,12 +25,13 @@ import calendar
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo import __version__ as wersja_programu
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -147,6 +148,7 @@ __all__ = [
     "uzupelnij_dowod_dekretu_i_eksportuj",
     "zaksieguj_dekret_i_eksportuj",
     "progi_jednostki",
+    "ustaw_status_roku_poprzedniego",
     "ustal_polityke_rachunkowosci",
     "CzlonekZarzadu",
     "czlonek_zarzadu_z_wpisu",
@@ -1622,7 +1624,7 @@ def sprawozdanie(
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
     # Załączniki nr 4 i 5 są uproszczeniem tylko dla jednostki mikro i małej. Spółka
     # ponad progami małej go nie dostaje, więc odmowa jest tu, a nie w kliencie.
-    if _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria == "inna":
+    if _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria == "inna":
         raise KsiegiError(
             f"Załącznik nr {spr.zalacznik} (jednostka mikro albo mała) nie dotyczy spółki ponad progami małej: "
             "według progów z art. 3 ust. 1 pkt 1b ustawy o rachunkowości okres "
@@ -1730,7 +1732,76 @@ def _dane_roku(
     return DaneProgow(aktywa, przychody, zatrudnienie), zrodlo
 
 
+def _poczatek_dzialalnosci(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    # Import w ciele funkcji: ten sam powód co w `_wymagaj_roku_poprzedniego`.
+    from eliczydlo.uslugi import zdarzenia_podmiotu
+
+    return zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
+
+
+def _status_roku_poprzedniego(conn: sqlite3.Connection, okres_id: int) -> ksiegi_sprawozdanie.KategoriaJednostki | None:
+    """Status podany przez człowieka dla roku poprzedzającego okres, albo `None`, gdy go nie podano."""
+    wiersz = conn.execute(
+        "SELECT kategoria FROM status_poprzedniego_roku WHERE okres_id = ?", (okres_id,)
+    ).fetchone()
+    if wiersz is None:
+        return None
+    if wiersz[0] == "mikro":
+        return "mikro"
+    if wiersz[0] == "mala":
+        return "mala"
+    return "inna"
+
+
+def _dane_okresu(conn: sqlite3.Connection, okres: OkresObrotowy) -> DaneProgow:
+    """Wielkości progowe okresu z jego sprawozdania na koniec okresu."""
+    spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
+    dane, _zrodlo = _dane_roku(conn, okres, spr, poprzedni=False)
+    return dane
+
+
+def _lata_statusu(
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    sprawozdanie: Sprawozdanie,
+    biezacy: DaneProgow,
+    poprzedni: DaneProgow | None,
+    poczatek: date | None,
+) -> tuple[tuple[DaneProgow, ...] | None, ksiegi_sprawozdanie.KategoriaJednostki | None]:
+    """Lata, na których liczy się status, i status najstarszego z nich, albo `(None, None)`, gdy status jest nieznany.
+
+    Bez roku poprzedniego liczy się sam bieżący rok: jednostka rozpoczynająca działalność ocenia się według
+    roku, w którym ją zaczęła (brak roku poprzedniego z datą powstania odmawia `wymagaj_roku_poprzedniego`).
+    Gdy księgi mają wszystkie lata od początku działalności (ciąg kolejnych okresów zaczynający się w dniu,
+    w którym spółka zaczęła działać), status liczy się kolejno od pierwszego roku, a status pierwszego to `None`.
+    W pozostałych przypadkach liczy się od roku poprzedniego, którego status podaje człowiek. Bez tego statusu: `(None, None)`."""
+    if poprzedni is None:
+        return (biezacy,), None
+    okresy = sorted(
+        (o for o in ksiegi_model.okresy(conn) if o.data_do <= okres.data_do), key=lambda o: o.data_od
+    )
+    ciagle = all(
+        a.data_do + timedelta(days=1) == b.data_od for a, b in zip(okresy, okresy[1:])
+    )
+    if poczatek is not None and ciagle and okresy and okresy[0].data_od <= poczatek <= okresy[0].data_do:
+        lata: list[DaneProgow] = []
+        for o in okresy:
+            if o.id == okres.id:
+                lata.append(biezacy)
+            elif sprawozdanie.okres_poprzedni is not None and o.id == sprawozdanie.okres_poprzedni.id:
+                lata.append(poprzedni if poprzedni is not None else _dane_okresu(conn, o))
+            else:
+                lata.append(_dane_okresu(conn, o))
+        return tuple(lata), None
+    status = _status_roku_poprzedniego(conn, okres.id)
+    if status is None:
+        return None, None
+    return (poprzedni, biezacy), status
+
+
 def _ocena(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     okres: OkresObrotowy,
@@ -1779,7 +1850,25 @@ def _ocena(
                 zatrudnienie=rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_ZATRUDNIENIE, na_dzien),
             )
             obowiazek = ksiegi_sprawozdanie.obowiazek_badania(poprzedni, badanie)
-    kategoria = ksiegi_sprawozdanie.kategoria_jednostki(biezacy, poprzedni, mikro=mikro, mala=mala)
+    lata, status_pierwszego = _lata_statusu(
+        conn,
+        okres=okres,
+        sprawozdanie=sprawozdanie,
+        biezacy=biezacy,
+        poprzedni=poprzedni,
+        poczatek=_poczatek_dzialalnosci(cfg, conn),
+    )
+    kategoria: str
+    if lata is None:
+        kategoria = "nieustalona"
+        pozycje.append(
+            "status jednostki: księgi nie mają wszystkich lat od początku działalności, a status roku "
+            "poprzedniego nie został podany. Podaj go (`ksiegi status-roku`), z datą i osobą."
+        )
+    else:
+        kategoria = ksiegi_sprawozdanie.kategoria_jednostki(
+            lata, mikro=mikro, mala=mala, status_pierwszego=status_pierwszego
+        )
     return OcenaJednostki(
         kategoria=kategoria,
         pewnie_co_najmniej_mala=ksiegi_sprawozdanie.pewnie_co_najmniej_mala(biezacy, poprzedni, mala=mala),
@@ -1806,7 +1895,7 @@ def progi_jednostki(
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
-    ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
+    ocena = _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
     pozycje = list(ocena.pozycje)
     podpis = conn.execute(
         "SELECT dzialalnosc_data, badanie_firma, zarzad_jednoosobowy FROM sprawozdanie_podpis "
@@ -1866,6 +1955,57 @@ def zapisz_zatrudnienie(
             "ON CONFLICT(okres_id) DO UPDATE SET zatrudnienie = excluded.zatrudnienie, "
             "oswiadczyl = excluded.oswiadczyl, oswiadczenie_data = excluded.oswiadczenie_data",
             (okres.id, str(zatrudnienie), oswiadczyl, dzien.isoformat()),
+        )
+
+
+def ustaw_status_roku_poprzedniego(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    kategoria: str,
+    osoba: str,
+    dzien: date,
+) -> None:
+    """Status jednostki w roku poprzedzającym okres, podany przez człowieka, gdy księgi nie mają wszystkich lat od
+    początku działalności (art. 3 ust. 1 pkt 1a i 1b ustawy o rachunkowości). Bez wartości domyślnej: `kategoria`
+    to dokładnie `mikro`, `mala` albo `inna`. Wpis zostaje z datą i osobą, a zmiana zostawia ślad w dzienniku."""
+    if kategoria not in ("mikro", "mala", "inna"):
+        raise NieprawidloweDaneError(
+            f"Status jednostki {kategoria!r}: wpisz mikro, mala albo inna.", kod="ksiegi.status_roku_kategoria"
+        )
+    if not osoba.strip():
+        raise NieprawidloweDaneError(
+            "Podaj osobę, która ustaliła status roku poprzedniego.", kod="ksiegi.status_roku_osoba"
+        )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    if okres.status == "zamkniety":
+        raise KsiegiError(
+            f"Okres „{okres.nazwa}” jest zamknięty, a status roku poprzedniego wchodzi do sprawozdania tego "
+            "okresu. Zmiana zamkniętego sprawozdania nie jest możliwa.",
+            kod="ksiegi.status_roku_zamkniety",
+        )
+    if ksiegi_model.okres_dla_daty(conn, okres.data_od - timedelta(days=1)) is None:
+        raise KsiegiError(
+            f"Okres „{okres.nazwa}” nie ma roku poprzedniego w księgach, więc jego status nie ma czego oprzeć. "
+            "Status rozpoczęcia działalności liczy się z roku, w którym spółka zaczynała.",
+            kod="ksiegi.status_roku_brak_roku",
+        )
+    przed = _status_roku_poprzedniego(conn, okres.id)
+    with operacja(conn, kontekst):
+        conn.execute(
+            "INSERT INTO status_poprzedniego_roku (okres_id, kategoria, osoba, dzien) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(okres_id) DO UPDATE SET kategoria = excluded.kategoria, osoba = excluded.osoba, "
+            "dzien = excluded.dzien",
+            (okres.id, kategoria, osoba.strip(), dzien.isoformat()),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="status_roku_poprzedniego",
+            encja="status_poprzedniego_roku",
+            encja_id=okres.id,
+            dane_przed={"kategoria": przed},
+            dane_po={"kategoria": kategoria, "osoba": osoba.strip(), "dzien": dzien.isoformat()},
         )
 
 
@@ -2211,14 +2351,14 @@ def sprawozdanie_xml(
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
     spr.sprawdz()
-    ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
+    ocena = _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
     # Odmowa przy niepewnej małej to zawsze. Niepewna jest też mikro, gdy mała jest pewna: wtedy
     # zał. 5 (dla mikro i małej) powstaje, a zał. 4 (dla mikro) nie ma pewnej podstawy i odmawia.
     if ocena.kategoria == "nieustalona" and not ocena.pewnie_co_najmniej_mala:
         raise KsiegiError(
-            "Nie da się ustalić, czy jednostka jest mikro czy mała: w roku obrotowym i w roku poprzedzającym "
-            "wielkości przekraczają progi w różnym stopniu, a o statusie decyduje rok wcześniejszy, którego "
-            "program nie ma w księgach. Program nie zgaduje, więc e-Sprawozdania XML nie zapisuje.",
+            "Nie da się ustalić, czy jednostka jest mikro czy mała: księgi nie mają wszystkich lat od początku "
+            "działalności, a status roku poprzedniego nie został podany. Podaj go (`ksiegi status-roku`). "
+            "Program nie zgaduje, więc e-Sprawozdania XML nie zapisuje.",
             kod="ksiegi.xml_status_nieustalony",
         )
     if ocena.kategoria == "nieustalona" and spr.zalacznik == "4":
