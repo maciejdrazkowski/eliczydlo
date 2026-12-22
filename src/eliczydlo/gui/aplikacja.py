@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
-from eliczydlo.bledy import KonfiguracjaError, OknoError
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.gui import logowanie, styl
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy, pokaz_blad_krytyczny
 from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny
@@ -97,19 +97,18 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
         _pokaz_ekran_awaryjny(wyjatek, sciezka_log, uchwyty)
 
     def _na_nieudane_przelaczenie(wyjatek: BaseException) -> None:
-        """Dwa różne stany pod jednym sygnałem — rozróżnione typem, bo
-        różnią się tym, czy właściciel ma jeszcze otwartą księgę.
+        """Dwa różne stany pod jednym sygnałem — rozróżnione stanem okna, nie typem
+        wyjątku, bo `OknoError` pada w obu.
 
-        `OknoError` pada PRZED rozbiórką czegokolwiek (rejestr
-        nie zna NIP-u, config nie do wczytania, config opisuje inną
-        firmę): stare okno pracuje dalej, więc wystarczy komunikat.
-        Każdy inny wyjątek przychodzi z `blad_startu` DRUGIEJ bazy —
-        pierwsza jest już wtedy zamknięta, a okna nie ma, więc jedyną
-        uczciwą odpowiedzią jest ekran awaryjny, ten sam co przy
-        nieudanym starcie programu."""
-        if isinstance(wyjatek, OknoError):
-            okno = uchwyty.get("okno")
-            pokaz_blad_domenowy(okno, wyjatek)  # type: ignore[arg-type]
+        Stare okno jeszcze stoi (`przelacznik.okno` to nie `None`): odmowa
+        PRZED rozbiórką (rejestr nie zna NIP-u, config nie do wczytania,
+        config opisuje inną firmę). Stare okno pracuje dalej, więc wystarczy
+        komunikat. Okna nie ma, bo przełącznik już je rozebrał: wtedy każdy
+        wyjątek, także `OknoError` z awarii startu drugiej bazy (zdalnej też),
+        jest awarią startu, więc jedyną uczciwą odpowiedzią jest ekran awaryjny."""
+        okno = przelacznik.okno
+        if okno is not None:
+            pokaz_blad_domenowy(okno, wyjatek)
             return
         uchwyty.pop("okno", None)
         _na_blad_startu(wyjatek)

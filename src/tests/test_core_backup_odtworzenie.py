@@ -1,7 +1,7 @@
 """Próbne odtworzenie zrzutu bazy.
 
 Backup, którego nikt nigdy nie odtworzył, nie jest backupem — jest
-plikiem o uspokajającej nazwie. `rclone check` po wysyłce dowodzi, że
+plikiem o uspokajającej nazwie. `rclone cryptcheck` po wysyłce dowodzi, że
 bajty doszły; nie dowodzi, że plik otworzy się jako baza i że są w nim
 wpisy księgi. Te testy sprawdzają dokładnie tę drugą rzecz, łącznie z
 przypadkiem, w którym zrzut jest uszkodzony."""
@@ -122,6 +122,40 @@ def test_pusta_tabela_w_zrzucie_jest_rozbieznoscia(cfg, baza_z_ksiega, tmp_path)
     assert any("kpir_wpis" in r for r in wynik.rozbieznosci)
 
 
+def test_pusta_tabela_dekret_w_zrzucie_jest_rozbieznoscia(cfg, baza_z_ksiega, tmp_path):
+    """Księgi handlowe nie są w KPiR: zrzut bez dekretów przy dekretach w bazie
+    to księga do wyrzucenia, a wynik musi to powiedzieć. Zrzut robi się PRZED
+    dekretem, więc w kopii dekretów jest zero, a w bazie jeden."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+    from eliczydlo.ksiegi import osoba
+
+    zrzut = backup.zrob_snapshot(cfg, baza_z_ksiega)
+    conn = db.polacz(baza_z_ksiega)
+    try:
+        okres_id = ksiegi_model.otworz_okres(
+            conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31)
+        )
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+        conn.execute(
+            """
+            INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania, opis, status,
+                                osoba_odpowiedzialna)
+            VALUES (?, 1, '2026-07-14', '2026-07-14', 'ręczny', 'roboczy', 'Anna Testowa')
+            """,
+            (okres_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    wynik = backup.probne_odtworzenie(
+        cfg, zrzut, tmp_path / "probne", sciezka_bazy=baza_z_ksiega
+    )
+    assert wynik.udane is False
+    assert wynik.liczby_wierszy["dekret"] == 0
+    assert any(r.startswith("dekret: w bazie 1 wierszy") for r in wynik.rozbieznosci)
+
+
 def test_dopisanie_wiersza_po_zrzucie_nie_jest_bledem(cfg, baza_z_ksiega, tmp_path):
     """Zrzut powstaje na żywej bazie, więc wpis dopisany po nim jest
     normalny. Rozstrzyga wyłącznie ZERO w zrzucie przy niepustej bazie —
@@ -163,6 +197,60 @@ def test_dwa_zrzuty_w_tej_samej_sekundzie_nie_kolidują(cfg, baza_z_ksiega):
 
     assert pierwszy != drugi
     assert pierwszy.exists() and drugi.exists()
+
+
+def test_zrzut_w_katalogu_z_apostrofem_w_nazwie(cfg):
+    """`VACUUM INTO '<ścieżka>'` z apostrofem w nazwie katalogu kończył się błędem składni SQL
+    (C008#10). Ścieżka idzie jako parametr, więc zrzut powstaje i jest odczytywalną bazą."""
+    cfg_z_apostrofem = Konfiguracja(katalog_glowny=cfg.katalog_glowny / "O'Brien", dane_surowe=cfg.dane_surowe)
+    baza = cfg_z_apostrofem.sciezka("baza_danych")
+    baza.parent.mkdir(parents=True, exist_ok=True)
+    conn = db.polacz(baza)
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.close()
+
+    zrzut = backup.zrob_snapshot(cfg_z_apostrofem, baza)
+
+    assert zrzut.is_file()
+    assert "O'Brien" in zrzut.as_posix()
+    kopia = sqlite3.connect(zrzut)
+    try:
+        assert kopia.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    finally:
+        kopia.close()
+
+
+class _PelnyDysk:
+    """Połączenie, którego VACUUM INTO zapisuje ucięty plik i pada jak przy braku miejsca."""
+
+    def __init__(self, prawdziwe: sqlite3.Connection) -> None:
+        self._prawdziwe = prawdziwe
+
+    def execute(self, sql: str, parametry: tuple = ()) -> None:
+        Path(parametry[0]).write_bytes(b"SQLite format 3\x00ucieta-kopia")
+        raise sqlite3.OperationalError("database or disk is full")
+
+    def close(self) -> None:
+        self._prawdziwe.close()
+
+
+def test_przerwany_zrzut_nie_zostawia_niepelnej_kopii(cfg, baza_z_ksiega, monkeypatch):
+    """Brak miejsca w środku VACUUM INTO zostawiał niepełny `eliczydlo-<NIP>-<czas>.db`, który
+    liczy się jako dzień retencji i może być wskazany jako „Najnowsza kopia” (C008#4).
+    Teraz zrzut kończy się `BackupError` i w katalogu zrzutów zostaje 0 plików."""
+    prawdziwe_connect = sqlite3.connect
+
+    def connect_pelny_dysk(sciezka, *args, **kwargs):
+        return _PelnyDysk(prawdziwe_connect(sciezka, *args, **kwargs))
+
+    monkeypatch.setattr(backup.sqlite3, "connect", connect_pelny_dysk)
+
+    with pytest.raises(BackupError):
+        backup.zrob_snapshot(cfg, baza_z_ksiega)
+
+    katalog = cfg.katalog_glowny / "dane" / "backup"
+    assert list(katalog.iterdir()) == []
 
 
 # ---: wykrycie zrzutu nowszego niż ta instalacja ----------------------

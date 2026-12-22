@@ -233,14 +233,52 @@ def test_usluga_zapisuje_podstawe_i_kwote_z_przecinkiem(conn):
 
 def test_zaliczka_kwartalna_platna_tylko_za_ostatni_miesiac_kwartalu(conn):
     _profil(conn, zaliczki_sposob="kwartalne")
-    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-03")
-    assert not podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-04")
-    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-06")
+    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-03", date(2026, 1, 1))
+    assert not podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-04", date(2026, 1, 1))
+    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-06", date(2026, 1, 1))
+
+
+def test_skrzynka_zaliczka_kwartalna_od_polowy_miesiaca_startu(conn):
+    # Ten sam błąd co w zaległościach: sposób z 1.05 (przed startem) dałby miesięczną wpłatę w maju.
+    _profil(conn, od=date(2026, 5, 15), zaliczki_sposob="kwartalne")
+    profil = podatki_profil.obowiazujacy(conn, date(2026, 5, 15))
+    cfg = SimpleNamespace(data_rozpoczecia=date(2026, 5, 15))
+    assert uslugi_skrzynka._wplata_za_okres(cfg, conn, "2026-05", profil) is None
 
 
 def test_zaliczka_miesieczna_platna_za_kazdy_miesiac(conn):
     _profil(conn)
-    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-04")
+    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-04", date(2026, 1, 1))
+
+
+def test_zaliczka_kwartalna_od_polowy_miesiaca_startu_bierze_profil_z_dnia_startu(conn):
+    # Start 15.05.2026 z zaliczkami kwartalnymi. Maj nie kończy kwartału, więc zaliczki za maj nie ma.
+    # Gdyby sposób brano z 1.05 (przed profilem), wyszłoby miesięczne i płatne, czyli błąd.
+    _profil(conn, od=date(2026, 5, 15), zaliczki_sposob="kwartalne")
+    assert not podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-05", date(2026, 5, 15))
+    assert podatki_zaliczki.zaliczka_platna_za_okres(conn, "2026-06", date(2026, 5, 15))
+
+
+def test_sposob_roku_startu_w_polowie_miesiaca_nie_daje_mieszanki(conn, monkeypatch):
+    # Start 15.03.2026 z zaliczkami kwartalnymi: marzec bierze profil z 15.03 (nie z 1.03, przed profilem),
+    # więc cały rok ma jeden sposób i zeznanie nie odmawia.
+    _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne")
+    monkeypatch.setattr(
+        pit36l_xml.kpir_zamkniecie_roku,
+        "miesiace_roku",
+        lambda _conn, _rok: [f"2026-{m:02d}" for m in range(3, 13)],
+    )
+    assert pit36l_xml.sposob_zaliczek_roku(conn, 2026, date(2026, 3, 15)) == "kwartalne"
+
+
+def test_zapis_samego_r2_nie_kasuje_r1(conn):
+    # Odmowa każe wpisać r2 po r1 (i odwrotnie). Każdy zapis zostawia drugą kwotę, której nie podano.
+    podatki_zaliczki.zapisz_podstawe(conn, rok=2026, dochod_r1=Decimal("10000"), dochod_r2=None)
+    podatki_zaliczki.zapisz_podstawe(conn, rok=2026, dochod_r1=None, dochod_r2=Decimal("80000"))
+    podstawa = podatki_zaliczki.podstawa(conn, 2026)
+    assert (podstawa.dochod_r1, podstawa.dochod_r2) == (Decimal("10000"), Decimal("80000"))
+    # 10 000 zł nie przekracza progu 30 000 zł, więc podstawą jest 80 000 zł.
+    assert podatki_zaliczki.dochod_podstawy_uproszczonej(conn, 2026) == Decimal("80000")
 
 
 def test_zaliczka_kwartalna_od_polowy_miesiaca_startu_czyta_profil_dnia_startu(conn):

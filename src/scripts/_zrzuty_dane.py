@@ -110,9 +110,41 @@ def config_piaskownicy(katalog: Path) -> str:
         opis="[podatki] nip_pracodawcow",
     )
     # Ten sam urząd co w profilu podatkowym zakładanym przez `zasiej`.
+    # Pola, które przykładowy config zostawia puste (DO UZUPEŁNIENIA, program odmawia bez nich), wypełnia
+    # piaskownica: fikcyjne dane podatnika i firmy jak na zrzutach, status VAT i urząd jak w profilu z `zasiej`.
     tresc = podmien_wymagane(
         tresc,
-        'kod_urzedu_skarbowego = "0202"',
+        '\nadres = ""\n',
+        '\nadres = "ul. Przykładowa 1, 00-001 Warszawa"\n',
+        opis="[firma] adres",
+    )
+    tresc = podmien_wymagane(
+        tresc,
+        '\ndata_urodzenia = ""\nemail = ""\n',
+        '\ndata_urodzenia = 1990-01-01\nemail = "jan@kowalski.example"\n',
+        opis="[podatnik] data_urodzenia, email",
+    )
+    tresc = podmien_wymagane(
+        tresc,
+        'adres_zamieszkania = ""',
+        'adres_zamieszkania = "ul. Przykładowa 1, 00-001 Warszawa"',
+        opis="[podatnik] adres_zamieszkania",
+    )
+    tresc = podmien_wymagane(
+        tresc,
+        'status_vat = "niezarejestrowany"',
+        'status_vat = "czynny"',
+        opis="[dzialalnosc] status_vat",
+    )
+    tresc = podmien_wymagane(
+        tresc,
+        'kwota_przychodu_2024 = ""',
+        'kwota_przychodu_2024 = "24500.00"',
+        opis="[jpk] kwota_przychodu_2024",
+    )
+    tresc = podmien_wymagane(
+        tresc,
+        'kod_urzedu_skarbowego = ""',
         'kod_urzedu_skarbowego = "1435"',
         opis="[jpk] kod_urzedu_skarbowego",
     )
@@ -279,8 +311,8 @@ def zasiej(cfg: core_config.Konfiguracja, sciezka_bazy: Path) -> None:
             INSERT INTO faktura_sprzedazy (
                 id, numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
                 sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
-                tryb_vat, netto, vat, brutto, status, tryb_wystawienia, nr_ksef
-            ) VALUES (?, ?, 2026, ?, ?, ?, ?, ?, ?, ?, 'vat', ?, ?, ?, 'przyjeta', 'online', ?)
+                tryb_vat, netto, vat, brutto, status, tryb_wystawienia, nr_ksef, gtu, tp
+            ) VALUES (?, ?, 2026, ?, ?, ?, ?, ?, ?, ?, 'vat', ?, ?, ?, 'przyjeta', 'online', ?, '', 0)
             """,
             (
                 nr_w_roku, numer, nr_w_roku, dzien.isoformat(), dzien.isoformat(),

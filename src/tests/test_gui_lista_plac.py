@@ -289,7 +289,13 @@ def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
         monkeypatch.setattr(
             modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
         )
-        monkeypatch.setattr(_DodajPozycjeDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+        tytuly: list[str] = []
+
+        def zatwierdz_zapamietujac_tytul(self: QDialog) -> QDialog.DialogCode:
+            tytuly.append(self.windowTitle())
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(_DodajPozycjeDialog, "exec", zatwierdz_zapamietujac_tytul)
         monkeypatch.setattr(
             _DodajPozycjeDialog,
             "dane",
@@ -298,6 +304,8 @@ def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
         ekran._dodaj_pozycje()
         qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
 
+        # Tytuł dialogu nazywa listę, do której pozycja trafi: numer 11/2026 i miesiąc należności 2026-11 z zasiewu.
+        assert tytuly == ["Dodaj pozycję listy płac: lista nr 11/2026, miesiąc należności 2026-11"]
         assert ekran._tabela_pozycji.rowCount() == 1
         conn = db.polacz(sciezka_bazy)
         try:
@@ -504,3 +512,41 @@ def test_ekwiwalent_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, 
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_pokazanie_ekranu_doczytuje_umowe_dopisana_po_starcie(qtbot, watek_z_lista):
+    """Umowa dopisana w kartotece płacowej po zbudowaniu ekranu ma być na liście „+ Dodaj pozycję” przy
+    kolejnym pokazaniu ekranu, bez restartu. Przed poprawką ekran czytał umowy tylko przy starcie, zmianie
+    podmiotu i po własnym zapisie, więc po `show()` zostawała jedna umowa (wynik: 1, a ma być 2)."""
+    cfg, watek, sciezka_bazy, _lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    assert len(ekran._umowy) == 1
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_place.zapisz_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("nowa umowa"),
+            imie="Bartosz",
+            nazwisko="Nowy",
+            pesel="85020212343",
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=False,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
+        )
+    finally:
+        conn.close()
+
+    ekran.show()
+    _czekaj_na_odczyt(qtbot, ekran)
+    assert len(ekran._umowy) == 2

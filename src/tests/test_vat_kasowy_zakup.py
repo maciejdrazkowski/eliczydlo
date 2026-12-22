@@ -24,6 +24,7 @@ from eliczydlo.jpk import v7k
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7k import _WYTWORZENIE, _zapisz_config
@@ -66,6 +67,59 @@ def _profil(conn, *, metoda_kasowa: bool) -> None:
 def _krotki(conn, sql: str) -> list[tuple]:
     """Wiersze jako krotki: `zasilanie_zakup` przełącza połączenie na `sqlite3.Row`."""
     return [tuple(wiersz) for wiersz in conn.execute(sql).fetchall()]
+
+
+def test_reczna_zaplata_zakupu_odmawia_gdy_niedopasowany_przelew_tego_dnia_ma_ta_sama_kwote(conn, cfg):
+    """Zakup kasowy 6150,00 zł brutto. Na wyciągu 10.05.2027 jest niedopasowany przelew -2000,00 zł. Ręczna zapłata
+    2000,00 zł tego dnia policzyłaby się dwa razy po dopasowaniu wyciągu, więc odmowa wskazuje pozycję (brutto nie zadziała: 4000 < 6150)."""
+    faktura_id = _zakup_kasowy(conn)
+    conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, hash_pozycji) "
+        "VALUES ('PL0', '2027-05-10', '-2000.00', 'przelew', 'wyciag.csv', 'csv', 'h-zakup-wyciag-1')"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.zaplac_zakup(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+            data_zaplaty=date(2027, 5, 10), kwota="2000,00",
+        )
+
+    assert blad.value.kod == "podatki.vat_kasowy_wplata_na_wyciagu"
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 0
+
+
+def test_reczna_zaplata_zakupu_w_innym_dniu_niz_przelew_z_wyciagu_przechodzi(conn, cfg):
+    """Ta sama rata 2000,00 zł, ale zapłacona 11.05.2027, a przelew z 10.05.2027 to inna wpłata: zapis przechodzi."""
+    faktura_id = _zakup_kasowy(conn)
+    conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, hash_pozycji) "
+        "VALUES ('PL0', '2027-05-10', '-2000.00', 'przelew', 'wyciag.csv', 'csv', 'h-zakup-wyciag-2')"
+    )
+    conn.commit()
+
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 11), kwota="2000,00",
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 1
+
+
+def test_cofniecie_recznej_zaplaty_zakupu_przez_polecenie_usuwa_wiersz_i_zostawia_slad(conn, cfg):
+    faktura_id = _zakup_kasowy(conn)
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="6150,00",
+    )
+    (zaplata_id,) = conn.execute("SELECT id FROM vat_kasowy_zaplata_zakup").fetchone()
+
+    polecenia.cofnij_zaplate_kasowa(
+        cfg, conn, kontekst=kontekst_testowy(), rodzaj="zakup", zaplata_id=zaplata_id,
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'vat_kasowy_zaplata_cofnieta'").fetchone()[0] == 1
 
 
 def _zakup_kasowy(conn) -> int:
