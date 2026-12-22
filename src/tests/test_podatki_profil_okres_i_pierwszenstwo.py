@@ -524,11 +524,11 @@ def test_zmiana_formy_w_srodku_roku_wskazuje_art_9a_ust_3_i_1_stycznia(conn):
     assert [p.forma_opodatkowania for p in profil.lista(conn)] == ["liniowy"]
 
 
-@pytest.mark.parametrize("obowiazuje_od", [date(2026, 1, 1), date(2026, 7, 1)])
+@pytest.mark.parametrize("obowiazuje_od", [date(2026, 7, 1)])
 def test_utrata_liniowego_przy_profilu_od_stycznia_wskazuje_popraw_profil(conn, obowiazuje_od):
     """Art. 9a ust. 3 PIT: utrata liniowego daje skalę od 1.01.2026, a profil liniowy zaczyna się właśnie wtedy.
-    Nowego profilu od tego dnia założyć się nie da, a od 1.07 zmiana formy jest odmawiana, więc oba komunikaty
-    muszą nazwać `podatki profil popraw`. Profil zostaje bez zmian."""
+    Zmiana formy od 1.07 w trakcie roku jest odmawiana, a odmowa nazywa `podatki profil popraw`. Profil zostaje bez zmian.
+    Od 1.01 zmianę przyjmuje `zaplanuj-zmiane` jako korektę profilu zaczynającego się tego dnia (test w `test_podatki_profil.py`)."""
     _zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", czestotliwosc_jpk="miesieczna")
 
     with pytest.raises(NieprawidloweDaneError, match="`podatki profil popraw`"):
