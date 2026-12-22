@@ -1360,6 +1360,23 @@ def pobierz_zapisany(request: Request, okres: str = "", rodzaj: str = "") -> Res
     return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 
 
+@router.get("/vat-jpk/pobierz-st")
+def pobierz_zapisany_st(request: Request, rok: str = "") -> Response:
+    """Zapisany przez program JPK_ST za rok jako załącznik. JPK_ST nie ma okresu, więc `/vat-jpk/pobierz` go nie
+    obsługuje; strona pokazuje ten link przy ostrzeżeniu. Ścieżkę ustala usługa z roku, nie wołający."""
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        sciezka = wykonaj_lub_409(
+            lambda: polecenia.sciezka_zapisanego_jpk_st(
+                kon.cfg,
+                kon.conn,
+                rok_i,
+                kontekst=kon.kontekst(f"strona: pobranie zapisanego JPK_ST za {rok_i}"),
+            )
+        )
+    return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
+
+
 @router.get("/vat-jpk/podglad")
 def podglad(request: Request, okres: str = "", typ: str = "jpk") -> Response:
     """Podgląd JPK_V7M albo UPO ZAPISANEGO PRZEZ PROGRAM za okres: ścieżki

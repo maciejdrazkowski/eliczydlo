@@ -48,6 +48,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Komunikat kosztu dla środka trwałego bez wiersza rejestru VAT (nabywca bez prawa do odliczenia) mówi, że przy zapłacie bez rachunku odpowiednią część odpisów trzeba wyłączyć (art. 22p ust. 3 pkt 1 ustawy o PIT; w spółce art. 15d ust. 1 ustawy o CIT). Wcześniej mówił jak o zwykłym zakupie, że zapłata nie zmienia kosztów.
 - Strona Kontrahenci: po zapisie zapłaty bez rachunku wybór faktury wraca do pustej opcji „wybierz fakturę”, więc drugie kliknięcie nie zapisze zapłaty innej faktury. Pusty wybór to odmowa z czytelnym zdaniem. Po cofnięciu ostatniej faktury formularze zapłat znikają razem z listą.
 - `kontrahenci zaplata-bez-rachunku-cofnij` bez `--powod` pokazuje ostatni wpis tak jak dotychczas, a cofnięcie z `--wpis` bez powodu odmawia z komunikatem. Wcześniej parser wymagał `--powod` także do samego podglądu.
+- Uzgodnienie KPiR z JPK: korekta w złotych z netto zero, która przenosi kwotę między pozycją OSS a krajową, zgadza się z KPiR. Wcześniej jej część OSS zerowała się i raport zgłaszał niewyjaśnioną różnicę.
+- JPK_V7M i JPK_V7K: plik wygenerowany przed przeliczeniem wiersza OSS (sprzedaż w K_11) nie idzie do urzędu. Wysyłka odmawia przed zapisem próby, tak jak generowanie.
+- JPK_V7K za pierwszy albo drugi miesiąc kwartału nie zatrzymuje się na wierszu OSS z późniejszego miesiąca tego kwartału, bo ten plik niesie tylko swój miesiąc. Plik za ostatni miesiąc nadal liczy cały kwartał.
+- JPK_ST z ostrzeżeniem o odpisie: strona pokazuje obok ostrzeżenia odsyłacz do zapisanego pliku, tak jak przy JPK_V7K. Plik pobiera się po roku, a rok bez zapisanego pliku odmawia.
 - Strona VAT RR: zmiana rolnika działa jak w oknie. Pusty rachunek zostawia zapisany NRB, a jego usunięcie wymaga zaznaczenia. Wcześniej pusty rachunek kasował numer po cichu.
 - Zgłoszenia ZUS: zmiana firmy zeruje numer okresu ZWUA i kod przyczyny, więc nie wpisują się w zgłoszenie cudzej firmy.
 - Zwrot albo dopłata zaliczki w banku: numer pozycji i faktury trzeba wpisać. Pusty albo nieliczbowy numer odmawia zamiast brać 1. Wynik importu MT940 nosi tytuł MT940.

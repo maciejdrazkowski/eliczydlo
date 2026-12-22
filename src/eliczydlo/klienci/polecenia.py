@@ -5673,6 +5673,12 @@ def sciezka_zapisanego_jpk(
     return uslugi_jpk.sciezka_zapisanego_pliku(conn, okres, rodzaj)
 
 
+def sciezka_zapisanego_jpk_st(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst) -> Path:
+    """Ścieżka JPK_ST(1) zapisanego przez program za `rok`. Strona oddaje ten plik po ostrzeżeniu generatora, bo wynik
+    generacji niesie tylko ścieżkę na dysku serwera."""
+    return uslugi_jpk.sciezka_zapisanego_st(cfg, conn, rok)
+
+
 def generuj_jpk_kr_pd(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
