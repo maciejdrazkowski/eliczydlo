@@ -1096,8 +1096,7 @@ ZDANIE_O_ZMIANIE_METODY = (
     "Gdy w tym miesiącu zmieniła się częstotliwość JPK, program celowo nie "
     "wybiera metody: dni czynne mają wtedy różne częstotliwości, a metoda "
     "zmienia się od pierwszego dnia kwartału (art. 99 ust. 3 ustawy o VAT) — "
-    "popraw wtedy datę obowiązowania profilu w kartoteki (ekran „Profile "
-    "podatkowe”)."
+    "popraw wtedy datę obowiązowania wpisu w kartotece VAT podmiotu."
 )
 #: Zdanie o stanie VAT, którego program NIE rozstrzygnął (`None` z
 #: `czynny_w_okresie` niżej): okres częściowo objęty profilami, bez dnia
