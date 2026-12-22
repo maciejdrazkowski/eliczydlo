@@ -1711,3 +1711,54 @@ def test_zaliczka_cit_kwartalna_naleznosc_za_kwartal_a_nie_za_wrzesien(spolka_kw
     cit = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT)
     assert cit.kwota == Decimal("1800.00")
     assert cit.kwota_za_miesiac == Decimal("1800.00")
+
+
+def test_podglad_miesiaca_nie_kieruje_pozycji_w_walucie_obcej_do_domkniecia(spolka) -> None:
+    """Krok 2 podglądu (`stan_miesiaca`) dla pozycji wyciągu, którą bank dopasował do faktury sprzedaży, a rozrachunek
+    jeszcze nie zdjął. Pozycja z rachunku w EUR (1230,00 EUR) dostaje polecenie ręcznego rozliczenia, bo domknięcie jej
+    nie zamknie. Pozycja z rachunku w PLN (1230,00 zł) dalej dostaje polecenie domknięcia. Bez poprawki obie dostają
+    to samo polecenie domknięcia, a pozycja w EUR zostałaby pominięta po uruchomieniu."""
+    cfg, conn = spolka
+    faktura_eur = _wstaw_fakture_sprzedazy(conn, numer="FV/2026/1")
+    faktura_pln = _wstaw_fakture_sprzedazy(conn, numer="FV/2026/2")
+    for faktura_id in (faktura_eur, faktura_pln):
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg, conn, kontekst=kontekst_testowy("dekret faktury"), faktura_id=faktura_id, termin=_TERMIN
+        )
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+        "waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'DE89370400440532013000', NULL, 'EUR', 'recznie', 1, 0)"
+    )
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+        "waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL61109010140000071219812874', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    pozycje = [
+        ("DE89370400440532013000", faktura_eur, "hash-podglad-eur"),
+        ("PL61109010140000071219812874", faktura_pln, "hash-podglad-pln"),
+    ]
+    ids: dict[str, int] = {}
+    for iban, faktura_id, hash_pozycji in pozycje:
+        cur = conn.execute(
+            """
+            INSERT INTO wyciag_pozycja (
+                rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+                typ_zrodla, hash_pozycji, faktura_sprzedazy_id, pewnosc_dopasowania
+            ) VALUES (?, '2026-08-20', '1230.00', 'Zapłata sierpniowa', 'wyciag.mt940', 'mt940', ?, ?, 'pewne')
+            """,
+            (iban, hash_pozycji, faktura_id),
+        )
+        ids[iban] = int(cur.lastrowid or 0)
+    conn.commit()
+
+    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, _OKRES)
+    nierozliczone = {p.numer_dokumentu: p for p in stan.problemy if p.kod == "rozrachunek_nierozliczony"}
+
+    eur = nierozliczone[f"pozycja wyciągu #{ids['DE89370400440532013000']}"]
+    assert eur.etykieta_akcji == "Rozlicz ręcznie"
+    assert "--pozycja" in eur.rozwiazanie and "EUR" in eur.rozwiazanie
+    pln = nierozliczone[f"pozycja wyciągu #{ids['PL61109010140000071219812874']}"]
+    assert pln.etykieta_akcji == "Domknij rozrachunki"
+    assert len(nierozliczone) == 2

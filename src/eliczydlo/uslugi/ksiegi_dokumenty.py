@@ -2825,7 +2825,8 @@ def _roznica_kursowa_zaplaty(
     ust. 4 każe uwzględnić kurs banku. Kwota mniejsza od zobowiązania w złotych nie da się
     odróżnić po kwocie od zapłaty częściowej (albo od przychodu kursowego), więc program nie
     zgaduje i zostawia ją człowiekowi, zamiast zamykać fakturę przed czasem. Rachunek w walucie
-    obcej wymaga kursu NBP z dnia poprzedzającego zapłatę, którego ta droga nie pobiera.
+    obcej odmawia wcześniej, w `domknij_rozrachunki_z_wyciagu`, bo kursu NBP z dnia poprzedzającego zapłatę
+    ta droga nie pobiera. Tu zostaje tylko rachunek bez waluty w kartotece.
     """
     if rozrachunek.rozliczono != 0:
         return (
@@ -2836,11 +2837,11 @@ def _roznica_kursowa_zaplaty(
         "SELECT rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja.pozycja_id,)
     ).fetchone()[0]
     waluta_rachunku = waluta_wyciagu(conn, str(rachunek_wlasny))
-    if waluta_rachunku != "PLN":
+    if waluta_rachunku is None:
         return (
-            f"Zapłata faktury w walucie obcej z rachunku w walucie "
-            f"{waluta_rachunku or 'nieznanej'}: program liczy różnicę kursową tylko z zapłaty "
-            "w złotych. Ustaw walutę rachunku w kartotece albo zadekretuj zapłatę ręcznie."
+            "Zapłata faktury w walucie obcej z rachunku bez waluty w kartotece: program nie wie, czy kwota "
+            "to złote, a liczy różnicę kursową tylko z zapłaty w złotych. Ustaw walutę rachunku w kartotece "
+            "albo zadekretuj zapłatę ręcznie."
         )
     roznica = abs(pozycja.kwota) - rozrachunek.pozostalo
     if roznica < 0:
@@ -2900,6 +2901,24 @@ def domknij_rozrachunki_z_wyciagu(
         for pozycja in ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(
             conn, od=od, do=do
         ):
+            # Kwota z rachunku w walucie obcej to nie złote, a program nie przelicza kursu. Odmowa stoi przed każdą
+            # ścieżką (pierwsze domknięcie, ponowne, przydział), więc żadna z nich nie zrobi z tej kwoty dekretu
+            # ani nie zdejmie nią długu.
+            waluta_pozycji = waluta_pozycji_wyciagu(conn, pozycja.pozycja_id)
+            if waluta_pozycji not in (None, "PLN"):
+                pominiete.append(
+                    PominietaPozycja(
+                        pozycja_id=pozycja.pozycja_id,
+                        powod=(
+                            f"Pozycja wyciągu {pozycja.pozycja_id} to zapłata z rachunku w walucie obcej ({waluta_pozycji}), "
+                            f"na kwotę {abs(pozycja.kwota)} {waluta_pozycji}. Program nie przelicza kursu, więc nie księguje "
+                            "tej kwoty jako złotych i nie zdejmuje długu. Dekret NIE POWSTAŁ. Zadekretuj zapłatę ręcznie, "
+                            "w złotych po kursie z dnia zapłaty, a potem rozlicz rozrachunek ręcznie: "
+                            f"`ksiegi rozrachunki rozlicz --pozycja {pozycja.pozycja_id}`."
+                        ),
+                    )
+                )
+                continue
             if pozycja.faktura_sprzedazy_id is not None:
                 encja_typ = "faktura_sprzedazy"
                 faktura_id = pozycja.faktura_sprzedazy_id
@@ -2940,7 +2959,6 @@ def domknij_rozrachunki_z_wyciagu(
                 )
                 continue
             rozrachunek_id, konto_rozrachunku = znaleziony
-            waluta_pozycji = waluta_pozycji_wyciagu(conn, pozycja.pozycja_id)
 
             # Ręczne rozliczenie tej wpłaty z `wyciag_pozycja_id` już zdjęło część przydziału. Domknięcie
             # księguje więc tylko resztę, a nie całą pozycję drugi raz.

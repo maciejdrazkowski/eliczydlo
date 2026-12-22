@@ -67,8 +67,10 @@ Różnicę liczy `uslugi.ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu`, czyli 
 sama droga co zwykłe domknięcie z wyciągu. Warunki, przy których pozycja zostaje
 pominięta z komunikatem zamiast zapisu:
 
-- rachunek, z którego przyszła zapłata, nie jest w złotych (waluta z kartoteki
-  `rachunek_bankowy`); program nie zna kursu zapłaty w walucie obcej;
+- rachunek, z którego przyszła zapłata, jest w walucie innej niż PLN (waluta z kartoteki
+  `rachunek_bankowy`); dotyczy to każdej faktury, także złotowej. Program nie przelicza kursu,
+  więc kwota z wyciągu nie idzie do dekretu, a wpłatę zadekretuje się i rozliczy ręcznie
+  (`ksiegi rozrachunki rozlicz --pozycja`). Rachunek bez waluty w kartotece nie jest odmawiany z tego powodu;
 - zobowiązanie było już częściowo zapłacone (`rozliczono` różne od zera);
 - kwota z wyciągu jest mniejsza od zobowiązania po kursie z dnia powstania.
 
