@@ -1166,3 +1166,15 @@ def test_pit28_nie_kontroluje_skladki_za_miesiac_na_innej_formie(baza):
     zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=tuple(range(7, 13)))
     wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
     assert wynik.skladki_spoleczne_roku == Decimal("10729.74")
+
+
+def test_miesiac_startu_dzialalnosci_liczy_sie_od_dnia_startu(tmp_path):
+    # Profil ryczałtu od 15.03.2026 (start działalności). Na 1.03 profilu nie ma, więc marzec rozstrzyga się
+    # dniem startu (profil.dzien_profilu_w_okresie), a styczeń i luty są przed startem i nie mają formy.
+    _cfg_, conn = _zbuduj_baze(tmp_path, obowiazuje_od=date(2026, 3, 15))
+    _dodaj(conn, kwota="10000", punkt="2b", data_uzyskania=date(2026, 3, 20))
+    # 10 000 zł × 12 % = 1 200,00 zł, bez odliczenia składki (brak wpłat).
+    assert uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03").zaliczka == Decimal("1200.00")
+    assert uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-03").przychod_narastajaco == Decimal("10000")
+    assert uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=2026, miesiace=10).przychod_roku == Decimal("10000")
+    assert uslugi_ryczalt._miesiace_ryczaltu(conn, 2026) == [f"2026-{m:02d}" for m in range(3, 13)]
