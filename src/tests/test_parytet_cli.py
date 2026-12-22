@@ -76,6 +76,11 @@ _POLA_FORMULARZA = (
     "tylko odczyt, CLI nie ma formularza"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.oss.sprzedaz", "sprawdz_sprzedaz"): (
+        "sprawdzenie progu OSS tylko czyta (SELECT, bez transakcji i zapisu). Podsumowanie kreatora woła je "
+        "przez `_ostrzezenie_przesuniecia_oss` przed numerem. CLI dochodzi do niej przez `faktury.wystaw.wystaw` "
+        "(`faktury wystaw`, ZAL i ROZ), a nie wprost z adaptera, więc wynik i odmowa są te same co w oknie"
+    ),
     ("eliczydlo.uslugi.jpk", "sciezka_zapisanego_pliku"): (
         "odczyt ścieżki zapisanego pliku JPK z wiersza deklaracji (SELECT); tylko odczyt. Strona oddaje ten plik "
         "po odmowie generatora. CLI `jpk v7m` i `jpk v7k` podają tę samą ścieżkę w wyniku generacji."
