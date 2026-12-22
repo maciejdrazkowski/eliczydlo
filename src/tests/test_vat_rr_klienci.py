@@ -71,7 +71,7 @@ def _rolnik_cli(sciezka, *, rachunek: str | None = RACHUNEK_ROLNIKA) -> int:
 def _wystaw_cli(sciezka, rolnik_id: int, data: str = "2027-04-15") -> int:
     assert _cli(
         sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", data,
-        "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I", "--jednostka", "t", "--ilosc", "10",
+        "--data-wystawienia", data, "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I", "--jednostka", "t", "--ilosc", "10",
         "--cena", "1000,00",
     ) == 0
     baza = _baza(sciezka)

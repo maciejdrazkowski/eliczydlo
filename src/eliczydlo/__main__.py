@@ -12398,9 +12398,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
             if args.rr_polecenie == "wystaw":
                 try:
                     data_nabycia = date.fromisoformat(args.data_nabycia)
-                    data_wystawienia = (
-                        data_nabycia if args.data_wystawienia is None else date.fromisoformat(args.data_wystawienia)
-                    )
+                    data_wystawienia = date.fromisoformat(args.data_wystawienia)
                 except ValueError:
                     print("BŁĄD: data w zapisie RRRR-MM-DD nie jest poprawną datą.")
                     return 1
@@ -22094,7 +22092,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rr_wystaw.add_argument("--rolnik", required=True, type=int, help="numer rolnika (`rr rolnik dodaj`)")
     rr_wystaw.add_argument("--data-nabycia", required=True, metavar="YYYY-MM-DD", help="dzień nabycia produktów")
     rr_wystaw.add_argument(
-        "--data-wystawienia", default=None, metavar="YYYY-MM-DD", help="data wystawienia (domyślnie dzień nabycia)"
+        "--data-wystawienia", required=True, metavar="YYYY-MM-DD",
+        help="data wystawienia faktury RR: od niej zależy seria numeru i miesiąc kosztu w KPiR",
     )
     rr_wystaw.add_argument("--produkt", required=True, help="nazwa produktu rolnego, np. pszenica konsumpcyjna")
     rr_wystaw.add_argument(
