@@ -1069,7 +1069,11 @@ def _sprawdz_fakture_dopasowania(
         # Odmowa jest tam, gdzie reszty już nie ma (faktura opłacona), albo płatność by ją przekroczyła. Nadpłatę
         # odmawia też pierwsza płatność, bo reszta liczy wpłaty z wyciągu, przydziały i zapłaty ręczne. Brak reszty bez
         # wcześniejszej płatności nie odmawia tu: zapłata ręczna VAT kasowego ma własny komunikat o przekroczeniu brutto.
-        reszta = _reszta_przed_platnoscia(conn, typ, faktura_id)
+        # Korekty liczy się do daty waluty tej pozycji: korekta wystawiona później nie pomniejsza jeszcze należności.
+        data_waluty = date.fromisoformat(
+            str(conn.execute("SELECT data_waluty FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0])
+        )
+        reszta = _reszta_przed_platnoscia(conn, typ, faktura_id, data_waluty)
         if reszta is None and oplacona is not None:
             raise BankError(
                 f"Faktura {faktura['numer']} w złotych jest już opłacona (pozycja wyciągu id={oplacona[0]}). "
@@ -1089,7 +1093,7 @@ def _suma_kwot(conn: sqlite3.Connection, sql: str, faktura_id: int) -> Decimal:
     return sum((_dec(wiersz[0]) for wiersz in conn.execute(sql, (faktura_id,)).fetchall()), Decimal("0"))
 
 
-def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal | None:
+def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int, data_waluty: date) -> Decimal | None:
     """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
     Pomniejszają ją wszystkie wcześniejsze zapłaty: wpłaty z wyciągu, przydziały rozdzielonej wpłaty oraz zapłaty
     ręczne (ewidencja VAT kasowego, a przy zakupie także zapłata bez rachunku). Sprzedaż liczy
@@ -1098,7 +1102,7 @@ def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int
         from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
 
         wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
-        reszta_sprzedazy, _uwaga = rozrachunki.reszta_do_zaplaty(conn, wiersz)
+        reszta_sprzedazy, _uwaga = rozrachunki.reszta_do_zaplaty(conn, wiersz, korekty_do=data_waluty)
         if reszta_sprzedazy is None:
             return None
         reczne = _suma_kwot(conn, "SELECT kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?", faktura_id)

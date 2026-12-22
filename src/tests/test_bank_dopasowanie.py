@@ -1196,3 +1196,24 @@ def test_zaplata_walutowa_z_roznica_odmawia_do_cofniecia_pozniejszej(conn):
 
     assert conn.execute("SELECT COUNT(*) FROM roznica_kursowa").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(("data_korekty", "przyjeta"), [("2026-09-10", True), ("2026-09-01", False)])
+def test_limit_nadplaty_liczy_korekty_do_daty_waluty_pozycji(conn, data_korekty, przyjeta):
+    """Uwaga 10 recenzji W53. Faktura 1230,00 zł, wpłata 1230,00 zł z 5 września. Korekta -230,00 zł wystawiona 10 września,
+    czyli po wpłacie, nie pomniejsza jeszcze należności, więc wpłata przechodzi. Korekta wystawiona 1 września, czyli przed
+    wpłatą, pomniejsza należność do 1000,00 zł, więc ta sama wpłata to nadpłata i odmawia bez zapisu."""
+    fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", pozycje=(("23", "-200.00", "-30.00"),), koryguje=fv, data=data_korekty
+    )
+    wplata = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="przelew za FV/2026/1", data_waluty="2026-09-05")
+
+    if przyjeta:
+        dop.zatwierdz_dopasowanie(conn, wplata, faktura_id=fv, typ="sprzedaz")
+        assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (wplata,)).fetchone()[0] == fv
+    else:
+        with pytest.raises(BankError) as blad:
+            dop.zatwierdz_dopasowanie(conn, wplata, faktura_id=fv, typ="sprzedaz")
+        assert blad.value.kod == "bank.nadplata_faktury"
+        assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (wplata,)).fetchone()[0] is None

@@ -81,17 +81,25 @@ _BEZ_GRANICY = "9999-12-31"
 
 
 def reszta_do_zaplaty(
-    conn: sqlite3.Connection, faktura: sqlite3.Row, dzien: date | None = None
+    conn: sqlite3.Connection,
+    faktura: sqlite3.Row,
+    dzien: date | None = None,
+    *,
+    korekty_do: date | None = None,
 ) -> tuple[Decimal | None, str | None]:
     """Kwota, której na fakturę jeszcze nie wpłacono, w walucie faktury, i uwaga. `None` zamiast kwoty znaczy,
     że nie ma czego płacić (faktura opłacona, skorygowana do zera albo nadpłacona). `dzien=None` liczy wszystkie
-    wpłaty i korekty, bez granicy daty."""
-    reszta, _, uwaga = _naleznosc_faktury(conn, faktura, dzien)
+    wpłaty i korekty, bez granicy daty. `korekty_do` ogranicza tylko korekty do daty wystawienia, zostawiając wpłaty
+    bez granicy: limit nadpłaty przy nowej wpłacie liczy korekty wystawione do jej daty waluty, a nie późniejsze."""
+    reszta, _, uwaga = _naleznosc_faktury(conn, faktura, dzien, korekty_do)
     return reszta, uwaga
 
 
 def _naleznosc_faktury(
-    conn: sqlite3.Connection, faktura: sqlite3.Row, dzien: date | None
+    conn: sqlite3.Connection,
+    faktura: sqlite3.Row,
+    dzien: date | None,
+    korekty_do: date | None = None,
 ) -> tuple[Decimal | None, bool, str | None]:
     """Kwota i uwaga z `reszta_do_zaplaty` oraz czy korekty bez własnej płatności są już w tej należności.
 
@@ -105,6 +113,7 @@ def _naleznosc_faktury(
     # Stan na `dzien`: wpłata z późniejszej daty waluty jeszcze nie zapłaciła, a korekta
     # wystawiona później jeszcze nie należy do tej należności.
     granica = _BEZ_GRANICY if dzien is None else dzien.isoformat()
+    granica_korekt = granica if korekty_do is None else korekty_do.isoformat()
     wplaty = conn.execute(
         "SELECT id, kwota, rachunek_wlasny FROM wyciag_pozycja "
         "WHERE faktura_sprzedazy_id = ? AND data_waluty <= ?",
@@ -118,7 +127,7 @@ def _naleznosc_faktury(
         "WHERE faktura_sprzedazy_id IS NOT NULL AND data_waluty <= ?) "
         "AND id NOT IN (SELECT a.faktura_sprzedazy_id FROM wyciag_pozycja_przypisanie a "
         "JOIN wyciag_pozycja p ON p.id = a.pozycja_id WHERE p.data_waluty <= ?)",
-        (faktura["id"], granica, granica, granica),
+        (faktura["id"], granica_korekt, granica, granica),
     ).fetchall()
     naleznosc = brutto + sum((_dec(k["brutto"]) for k in korekty), Decimal("0"))
     pokryte = Decimal("0")
