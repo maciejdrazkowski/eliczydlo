@@ -28,6 +28,7 @@ from eliczydlo.uslugi import ift as uslugi_ift
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 
@@ -892,3 +893,40 @@ def test_wyplata_z_umowy_po_samej_nazwie_zostaje_pytaniem_w_skrzynce(spolka):
         if p.identyfikator == "placowe:ift1r:2026:bez-rezydencji"
     ]
     assert pozostale == []
+
+
+def test_ift2r_po_terminie_zostaje_do_zlozenia(spolka):
+    """Dywidenda 50 000 zł dla spółki z DE za 2026 r., podatek 19 % = 9 500 zł. Termin IFT-2R to 31.03.2027 r.;
+    2.04.2027 r. w rejestrze złożeń nic nie ma, więc pozycja zostaje jako „Do decyzji” z 2 dniami po terminie.
+    Przed poprawką po 31.03 znikała bez wzmianki, a obowiązek przepadał po cichu, tak jak przy IFT-1R."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
+    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"))
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 4, 2))
+
+    assert [(p.identyfikator, p.termin, p.kategoria, p.termin_tekst) for p in pozycje] == [
+        ("placowe:ift2r:2026:nierezydent", date(2027, 3, 31), "Do decyzji", "Po terminie od 2 dni")
+    ]
+    assert "9500" in pozycje[0].zdanie
+    assert "--rodzaj IFT-2R --okres 2026" in pozycje[0].zdanie
+
+
+def test_ift2r_znika_po_zlozeniu_w_rejestrze(spolka):
+    """Złożony IFT-2R za 2026 (odnotowany w rejestrze złożeń) zamyka pozycję przed terminem i po nim."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
+    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"))
+    assert len(uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 20))) == 1
+
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy("zlozenia", nip=NIP_TESTOWY_SPOLKA),
+        kanal="inny",
+        rodzaj="IFT-2R",
+        okres="2026",
+        zlozono="2027-03-19",
+    )
+
+    assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 20)) == ()
+    assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 4, 2)) == ()
