@@ -155,6 +155,19 @@ def koniec_okresu_miesiecy(od: date, miesiace: int) -> date:
     return dodaj_miesiace(od, miesiace) - timedelta(days=1)
 
 
+def _rocznica(wzor: date, rok: int) -> date:
+    """Dzień i miesiąc `wzor` w roku `rok`; 29.02 w roku bez takiego dnia daje 28.02."""
+    return date(rok, wzor.month, min(wzor.day, calendar.monthrange(rok, wzor.month)[1]))
+
+
+def poczatek_przyjetego_roku(od: date, poczatek_roku: date | None) -> date:
+    """Początek przyjętego roku obrotowego, w którym leży `od`. `poczatek_roku` to dzień, od którego rok się
+    zaczyna (`poczatek_roku_obrotowego` okresu); bez niego rok zaczyna się 1 stycznia."""
+    wzor = poczatek_roku or date(od.year, 1, 1)
+    poczatek = _rocznica(wzor, od.year)
+    return poczatek if poczatek <= od else _rocznica(wzor, od.year - 1)
+
+
 @dataclass(frozen=True)
 class OkresObrotowy:
     id: int

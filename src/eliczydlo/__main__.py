@@ -1143,6 +1143,7 @@ def _polecenie_ksiegi_likwidacja_otworz(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"ksiegi likwidacja otworz {args.data}"),
             data_tekst=args.data,
             podstawa=args.podstawa,
+            koniec_roku_tekst=args.koniec_roku,
         )
     except (NieprawidloweDaneError, KsiegiError) as e:
         print(f"BŁĄD: {e}")
@@ -17591,6 +17592,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_likwidacja_otworz.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień otwarcia likwidacji")
     ksiegi_likwidacja_otworz.add_argument(
         "--podstawa", required=True, help="numer uchwały wspólników albo wpis do KRS"
+    )
+    ksiegi_likwidacja_otworz.add_argument(
+        "--koniec-roku",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="ostatni dzień przyjętego roku obrotowego, w którym leży dzień otwarcia; podaj tylko wtedy, gdy "
+        "program odmawia, bo zapisy nie pokazują początku roku",
     )
     ksiegi_likwidacja_ogloszenie = ksiegi_likwidacja_sub.add_parser(
         "ogloszenie", help="wpisz datę ogłoszenia o otwarciu likwidacji i wezwaniu wierzycieli (KSH art. 279)"

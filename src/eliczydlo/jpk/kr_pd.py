@@ -82,7 +82,6 @@ i nie wysyła pliku.
 
 from __future__ import annotations
 
-import calendar
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -104,6 +103,7 @@ from eliczydlo.ksiegi.model import (
     dodaj_miesiace,
     koniec_okresu_miesiecy,
     na_grosze,
+    poczatek_przyjetego_roku,
 )
 from eliczydlo.podatki import cit as podatki_cit
 
@@ -322,18 +322,6 @@ def _grosze_na_tekst(grosze: int) -> str:
     return f"{Decimal(grosze) / 100:.2f}"
 
 
-def _rocznica(wzor: date, rok: int) -> date:
-    """Dzień i miesiąc `wzor` w roku `rok`; 29.02 w roku bez takiego dnia daje 28.02."""
-    return date(rok, wzor.month, min(wzor.day, calendar.monthrange(rok, wzor.month)[1]))
-
-
-def _poczatek_przyjetego_roku(od: date, poczatek_roku: date | None) -> date:
-    """Początek przyjętego roku obrotowego, w którym leży `od`. Bez zapisanego początku: 1 stycznia."""
-    wzor = poczatek_roku or date(od.year, 1, 1)
-    poczatek = _rocznica(wzor, od.year)
-    return poczatek if poczatek <= od else _rocznica(wzor, od.year - 1)
-
-
 def _najdalszy_koniec_okresu(
     od: date, pierwszy: bool, po_zmianie: bool = False, poczatek_roku: date | None = None
 ) -> date:
@@ -348,7 +336,7 @@ def _najdalszy_koniec_okresu(
     if po_zmianie:
         return koniec_okresu_miesiecy(od, MAKS_MIESIECY_PO_ZMIANIE_ROKU)
     if pierwszy:
-        poczatek = _poczatek_przyjetego_roku(od, poczatek_roku)
+        poczatek = poczatek_przyjetego_roku(od, poczatek_roku)
         if od >= dodaj_miesiace(poczatek, 6):
             return koniec_okresu_miesiecy(poczatek, 24)
     return koniec_okresu_miesiecy(od, 12)

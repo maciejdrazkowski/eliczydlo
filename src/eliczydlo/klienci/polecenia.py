@@ -3988,12 +3988,20 @@ def usun_zawieszenie(
 
 
 def otworz_likwidacje(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, data_tekst: str, podstawa: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_tekst: str,
+    podstawa: str,
+    koniec_roku_tekst: str | None = None,
 ) -> uslugi_likwidacja.WynikOtwarcia:
     """„Otwórz likwidację” (skrzynka, strona, okno): ta sama funkcja co CLI
     `ksiegi likwidacja otworz`, `uslugi.likwidacja.otworz`. Odmowa przychodzi jako wyjątek
     z komunikatem dla użytkownika, bez zapisu."""
-    return uslugi_likwidacja.otworz(cfg, conn, kontekst, data_tekst=data_tekst, podstawa=podstawa)
+    return uslugi_likwidacja.otworz(
+        cfg, conn, kontekst, data_tekst=data_tekst, podstawa=podstawa, koniec_roku_tekst=koniec_roku_tekst
+    )
 
 
 def wpisz_ogloszenie_likwidacji(
