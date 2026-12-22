@@ -1364,7 +1364,17 @@ def zaliczka_kwartalna(
     if kurs_euro is not None and kurs_euro <= 0:
         raise NieprawidloweDaneError("Kurs euro musi być większy od zera.", kod="ryczalt.kurs_niedodatni")
     ostatni_miesiac = 3 * kwartal
-    for nr in range(ostatni_miesiac - 2, ostatni_miesiac + 1):
+    # Miesiące przed rozpoczęciem działalności nie mają profilu ani sposobu wpłat, więc nie wchodzą do sprawdzenia
+    # i do zaliczki.
+    miesiace_kwartalu = [
+        nr for nr in range(ostatni_miesiac - 2, ostatni_miesiac + 1) if not _przed_startem(conn, rok, nr)
+    ]
+    if not miesiace_kwartalu:
+        raise PodatkiError(
+            f"Kwartał {kwartal} {rok} r. kończy się przed rozpoczęciem działalności: za ten kwartał nie ma zaliczki.",
+            kod="ryczalt.kwartal_przed_startem",
+        )
+    for nr in miesiace_kwartalu:
         if _sposob_wplat(conn, rok, nr) != "kwartalna":
             raise PodatkiError(
                 f"Profil na {rok}-{nr:02d} ma wpłaty ryczałtu miesięczne. Zaliczkę za kwartał wpłaca się "
@@ -1372,7 +1382,9 @@ def zaliczka_kwartalna(
                 kod="ryczalt.wplaty_miesieczne",
             )
     podstawa = _podstawa_wplat_kwartalnych(cfg, conn, rok, kurs_euro)
-    miesiace = tuple(_zaliczki_roku_do(conn, rok, ostatni_miesiac)[-3:])
+    miesiace = tuple(
+        m for m in _zaliczki_roku_do(conn, rok, ostatni_miesiac)[-3:] if int(m.miesiac[5:7]) in miesiace_kwartalu
+    )
     return ZaliczkaKwartalnaRyczaltu(
         rok=rok,
         kwartal=kwartal,
