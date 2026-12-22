@@ -2427,3 +2427,58 @@ def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path
 
     assert ponowny.sha256 == wynik.sha256
     assert ponowny.sciezka.read_bytes() == wynik.xml
+
+
+def test_jdg_wakacje_skladkowe_budzet_w_rca_i_dra(tmp_path, conn, kontekst):
+    # Wakacje 12.2026 właściciela 05 10 00 z pracownicą Anną (6000 zł), jak w `test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra`.
+    # Podstawa wakacji przy pełnym ZUS to 60 % prognozy 2026 (9 420 zł): 5 652,00 zł (art. 18d). Całość składek właściciela
+    # idzie z budżetu (art. 16 ust. 4a), więc ubezpieczony płaci zero i FP+FS właściciela wynosi zero.
+    # Właściciel, ręcznie: E 19,52 % x 5652 = 1103,27; R 8 % = 452,16; chorobowa 2,45 % = 138,47; W 1,67 % = 94,39.
+    # Zdrowotna 432,54 (minimum 4806 x 9 %, bo dochód jest poniżej minimum).
+    # Anna, z testu wyżej: ub E 585,60, ub R 90,00, ub chorobowe 147,00, płatnik E 585,60, R 390,00, W 100,20 (IV.37 = 1898,40),
+    # FP+FS 147,00, FGŚP 6,00, zdrowotna 465,97.
+    # DRA: IV.01 = 585,60 + 585,60 + 1103,27 = 2274,47; IV.04 = 585,60; IV.12 = 1103,27 + 452,16 = 1555,43;
+    # IV.30 = 138,47 + 94,39 = 232,86; VI.07 = 432,54 + 465,97 = 898,51; VII.03 = 147,00 + 6,00 = 153,00;
+    # IX.02 = IV.37 + VI.07 + VII.03 = 1898,40 + 898,51 + 153,00 = 2949,91 (bez składek z budżetu).
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="wakacje_skladkowe",
+        obowiazuje_od=date(2026, 12, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+    )
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    xml = etree.fromstring(uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS).xml)
+
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    for pole in ("p7", "p8", "p9", "p10"):
+        assert wlasciciel.xpath(f"k:B/k:{pole}", namespaces=NS) == [], pole
+    assert _pole(wlasciciel, "k:B/k:p15") == "1103.27"
+    assert _pole(wlasciciel, "k:B/k:p16") == "452.16"
+    assert _pole(wlasciciel, "k:B/k:p17") == "138.47"
+    assert _pole(wlasciciel, "k:B/k:p18") == "94.39"
+    assert _pole(wlasciciel, "k:B/k:p29") == "0.00"
+    assert _pole(wlasciciel, "k:C/k:p4") == "432.54"
+    anna = _blok_rca(xml, PESEL_PRACOWNIK)
+    assert _pole(anna, "k:B/k:p29") == "1898.40"
+    assert anna.xpath("k:B/k:p15", namespaces=NS) == []
+
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p1") == "2274.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p4") == "585.60"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p10") == "1103.27"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p11") == "452.16"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p12") == "1555.43"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p28") == "138.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p29") == "94.39"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p30") == "232.86"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1898.40"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "898.51"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p1") == "147.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:VII/k:p3") == "153.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "2949.91"

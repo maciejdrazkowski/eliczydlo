@@ -43,8 +43,14 @@ Pola pomijane i dlaczego:
 
 * blok X i XI (deklaracja dochodu i forma opodatkowania) — dotyczą osoby
   opłacającej składki wyłącznie za siebie, a płatnik spółki takiej nie ma;
-* RCA III.D oraz pola budżetu i PFRON — program ich nie liczy,
+* RCA III.D oraz pola PFRON — program ich nie liczy,
   a XSD ich nie wymaga (minOccurs=0);
+* RCA III.B p15–p18 (składki z budżetu państwa za wakacje składkowe właściciela JDG, art. 16 ust. 4a
+  u.s.u.s.), w kolejności E, R, chorobowa, wypadkowa, jak p7–p10. Ubezpieczony płaci resztę, więc p7–p10
+  oraz DRA IV.04, IV.05, IV.22, IV.23 są pomniejszone o tę część, a IV.37 i III.B p29 jej nie zawierają.
+  Układ: blok III.B (p7–p10 ubezpieczony, p11–p14 płatnik, p15–p18 budżet) i kolumny budżetu DRA IV.10,
+  IV.11, IV.28, IV.29 z `zus/kedu.py`. Tekst EWD 2.27 z opisem p15–p18 nie leży w repozytorium, więc
+  przypisanie pól do składek wynika z układu bloku, a nie z opisu pola;
 * RCA III.E (forma, dochód, podstawa i składka zdrowotna właściciela JDG z pracownikami, poradnik ZUS RCA)
   jest wpisywane dla właściciela: skala p1–p4, liniowy p5–p8, ryczałt p12–p17 (układ jak w bloku XI DRA,
   EWD 2.27, przychód narastająco w p13);
@@ -148,6 +154,14 @@ class OsobaRca:
     roczna: RocznaSkladkaWlasciciela | None = None
     #: III.E: forma, dochód, podstawa i składka zdrowotna właściciela JDG z pracownikami; None dla pracownika.
     zdrowotna_e: ZdrowotnaWlascicielaRca | None = None
+    #: III.B p15: część składki emerytalnej z budżetu państwa (wakacje składkowe, art. 16 ust. 4a). Tylko właściciel JDG.
+    budzet_emerytalne: Decimal = _ZERO
+    #: III.B p16: część składki rentowej z budżetu państwa.
+    budzet_rentowe: Decimal = _ZERO
+    #: III.B p17: część składki chorobowej z budżetu państwa.
+    budzet_chorobowe: Decimal = _ZERO
+    #: III.B p18: część składki wypadkowej z budżetu państwa.
+    budzet_wypadkowe: Decimal = _ZERO
 
     def skladki_spoleczne(self) -> Decimal:
         """III.B p29: łączna kwota składek społecznych, ubezpieczonego i płatnika."""
@@ -254,7 +268,7 @@ def _suma_wezlow(wezel: etree._Element, xpath: str) -> Decimal:
 
 def _kontrola_sum(root: etree._Element) -> None:
     """Sumy DRA i RCA liczone z ZAPISANEGO XML-u: Σ RCA = DRA pole po polu
-    (III.B p29 = IV.37, III.C p4 = VI.02) i IX.02 = IV.37 + VI.07 + VII.03.
+    (III.B p29 = IV.37, III.B p15–p18 = IV.12 + IV.30, III.C p4 = VI.02) i IX.02 = IV.37 + VI.07 + VII.03.
     Rozjazd to odmowa, nie plik."""
     iv_37 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:IV/k:p37")
     vi_02 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:VI/k:p2")
@@ -267,6 +281,11 @@ def _kontrola_sum(root: etree._Element) -> None:
     v_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p3")
     v_05 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p5")
     rca_29 = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p29")
+    rca_bud = _suma_wezlow(
+        root, "/k:KEDU/k:ZUSRCA/k:III/k:B/*[self::k:p15 or self::k:p16 or self::k:p17 or self::k:p18]"
+    )
+    iv_12 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:IV/k:p12")
+    iv_30 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:IV/k:p30")
     # VI.02 = składka zdrowotna z III.C p4 plus dopłata z rocznego rozliczenia: III.F p19 przy liniowym,
     # p11 przy skali (w bloku jest jedna forma, więc jedna z tych pól).
     rca_zdr = (
@@ -276,6 +295,7 @@ def _kontrola_sum(root: etree._Element) -> None:
     )
     if (
         rca_29 != iv_37
+        or rca_bud != iv_12 + iv_30
         or rca_zdr != vi_02
         or vi_07 != vi_02
         or v_05 != v_01 + v_02 + v_03
@@ -283,6 +303,7 @@ def _kontrola_sum(root: etree._Element) -> None:
     ):
         raise NieprawidloweDaneError(
             f"Sumy płatnika nie zgadzają się: RCA składki {rca_29} zł, DRA IV.37 {iv_37} zł, "
+            f"RCA budżet {rca_bud} zł, DRA IV.12 + IV.30 {iv_12 + iv_30} zł, "
             f"RCA zdrowotna {rca_zdr} zł, DRA VI.07 {vi_07} zł, V.05 {v_05} zł (V.01 + V.02 + V.03), "
             f"IX.02 {ix_02} zł. "
             "Plik nie powstał.",
@@ -425,12 +446,18 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     pl_re = _suma(o.rentowe_pl for o in dane.osoby)
     ub_wy = _suma(o.wypadkowe_ub for o in dane.osoby)
     pl_wy = _suma(o.wypadkowe_pl for o in dane.osoby)
+    bud_em = _suma(o.budzet_emerytalne for o in dane.osoby)
+    bud_re = _suma(o.budzet_rentowe for o in dane.osoby)
+    bud_ch = _suma(o.budzet_chorobowe for o in dane.osoby)
+    bud_wy = _suma(o.budzet_wypadkowe for o in dane.osoby)
     zdrowotna = zdrowotna_do_przekazania(dane)
     liczba_osob = len({o.pesel for o in dane.osoby})
 
-    e_razem = ub_em + pl_em
-    r_razem = ub_re + pl_re
-    spol_razem = e_razem + r_razem + ub_ch + ub_wy + pl_wy
+    # IV.01 i IV.02 są należne, więc niosą też część z budżetu. IV.37 to kwota do przekazania przez
+    # ubezpieczonego i płatnika, bez budżetu, tak samo jak III.B p29 (`zus/kedu.py`, blok IV).
+    e_razem = ub_em + pl_em + bud_em
+    r_razem = ub_re + pl_re + bud_re
+    spol_razem = ub_em + pl_em + ub_re + pl_re + ub_ch + ub_wy + pl_wy
     fp_fgsp = dane.fp_fs + dane.fgsp
     ix_02 = kwota_do_zaplaty(dane)
 
@@ -490,6 +517,10 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
         "p7": pl_em,
         "p8": pl_re,
         "p9": pl_em + pl_re,
+        # p10–p12 i p28–p30: część z budżetu państwa (wakacje składkowe), poza IV.37.
+        "p10": bud_em,
+        "p11": bud_re,
+        "p12": bud_em + bud_re,
         "p19": ub_ch,
         "p20": ub_wy + pl_wy,
         "p21": ub_ch + ub_wy + pl_wy,
@@ -499,6 +530,9 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
         "p25": _ZERO,
         "p26": pl_wy,
         "p27": pl_wy,
+        "p28": bud_ch,
+        "p29": bud_wy,
+        "p30": bud_ch + bud_wy,
         "p37": spol_razem,
     }
     blok_iv = el(dra, "IV")
@@ -586,6 +620,10 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
                 ("p11", osoba.emerytalne_pl, "III.B p11"),
                 ("p12", osoba.rentowe_pl, "III.B p12"),
                 ("p14", osoba.wypadkowe_pl, "III.B p14"),
+                ("p15", osoba.budzet_emerytalne, "III.B p15"),
+                ("p16", osoba.budzet_rentowe, "III.B p16"),
+                ("p17", osoba.budzet_chorobowe, "III.B p17"),
+                ("p18", osoba.budzet_wypadkowe, "III.B p18"),
             ):
                 if kwota:
                     el(skladki, pole, _kwota(nazwa, kwota))
