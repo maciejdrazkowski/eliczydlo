@@ -265,7 +265,9 @@ def _tabele(sciezka: Path) -> dict[str, int]:
 
 
 def test_kopia_jest_spojna_i_nie_zostawia_sladu(repo: Path, tmp_path: Path) -> None:
-    assert _wykonaj(repo, "dodaj_rachunek", nazwane={"wlasciciel_nazwa": "Testowa", "iban": IBAN_TESTOWY})[1]["ok"]
+    assert _wykonaj(
+        repo, "dodaj_rachunek", nazwane={"wlasciciel_nazwa": "Testowa", "iban": IBAN_TESTOWY, "waluta": "PLN"}
+    )[1]["ok"]
     wierszy_przed = _dziennik_wierszy(repo)
     naglowek, bajty = _kopia(repo)
     assert _dziennik_wierszy(repo) == wierszy_przed
@@ -333,7 +335,7 @@ def test_kopia_odmawia_przy_rozjezdzie_wersji_i_nieznanym_podmiocie(repo: Path) 
     assert reszta == b""
     _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, "wersja_programu": __version__, "migracje": _migracje()[:-1], "skrot_rejestru": kodek.skrot_rejestru()})
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
-    _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": "1132988884", **_zgodnosc()})
+    _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": "1132988888", **_zgodnosc()})
     _odmowa(naglowek, KOD_PODMIOT)
 
 
@@ -499,7 +501,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "zamknij_miesiac",
         "zamknij_rok",
         "zamknij_okres",
-        "zamknij_probe_jpk_odrzucona",
+        "zamknij_probe_jpk",
         "rozstrzygnij_probe_ksef_recznie",
         "usun_odliczenie_straty",
         "usun_odliczenie_straty_cit8",
@@ -758,7 +760,10 @@ def test_katalog_probny_wybiera_serwer_a_okno_go_nie_przesyla(repo: Path, monkey
 def test_wyjatek_adaptera_wraca_jako_typ_a_nic_nie_zostaje(repo: Path) -> None:
     command_id = str(uuid.uuid4())
     _, naglowek = _wykonaj(
-        repo, "dodaj_rachunek", nazwane={"wlasciciel_nazwa": "Testowa", "iban": "PL00"}, command_id=command_id
+        repo,
+        "dodaj_rachunek",
+        nazwane={"wlasciciel_nazwa": "Testowa", "iban": "PL00", "waluta": "PLN"},
+        command_id=command_id,
     )
     assert naglowek["ok"] is False and naglowek["kod"] == KOD_WYJATEK
     assert isinstance(naglowek["wyjatek"], BaseException)
@@ -1329,7 +1334,7 @@ def test_zmiana_srodowiska_ksef_przyjmuje_tylko_test_i_prod(repo: Path) -> None:
 
 def test_wyjatek_w_argumentach_zadania_jest_odrzucany(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     wywolania = _podstaw_adapter(monkeypatch, "dodaj_rachunek")
-    pelne = {"wlasciciel_nazwa": "Testowa", "iban": "PL61109010140000071219812874"}
+    pelne = {"wlasciciel_nazwa": "Testowa", "iban": "PL61109010140000071219812874", "waluta": "PLN"}
     for podmiana in (
         {"nazwa_banku": ValueError("x")},
         {"nazwa_banku": [1, (ValueError("x"),)]},

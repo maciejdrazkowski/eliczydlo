@@ -166,6 +166,24 @@ def test_dokonczenie_w_ksiegach_wymaga_terminu_i_zaklada_dekret(
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
 
 
+@pokrywa_mutacje("dokoncz_ksiegowanie")
+@JDG
+def test_odmowa_dokonczenia_zwalnia_token(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Szkic nie ma niedokończonego księgowania, więc dokończenie odmawia przed zapisem. Odmowa zwalnia token:
+    druga próba tym samym tokenem odmawia jeszcze raz, zamiast wrócić jako powtórka."""
+    _przyjeta, szkic = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    adres = f"/faktury-sprzedaz/{szkic}/dokoncz"
+    token = "odmowa-dokonczenia-0001"
+
+    pierwsza = klient.post(adres, data=_podstawa(csrf_sesji, token=token))
+    druga = klient.post(adres, data=_podstawa(csrf_sesji, token=token))
+
+    assert "nie ma niedokończonego księgowania" in pierwsza.text
+    assert "nie ma niedokończonego księgowania" in druga.text
+    assert "nie została wykonana drugi raz" not in druga.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == 0
+
+
 # --- zadekretuj ---------------------------------------------------------
 
 
@@ -205,6 +223,28 @@ def test_jdg_nie_ma_dekretacji_sprzedazy(klient, csrf_sesji, ustawienia, baza_ks
     przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
     dane = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2026-09-04"}
     assert klient.post(f"/faktury-sprzedaz/{przyjeta}/zadekretuj", data=dane).status_code == 404
+
+
+@pokrywa_mutacje("zadekretuj_fakture_sprzedazy")
+@SPOLKA
+def test_odmowa_dekretacji_zwalnia_token_i_poprawiony_termin_wykonuje_sie_tym_samym_tokenem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Termin przed datą sprzedaży odmawia przed zapisem (`ksiegi.termin_przed_sprzedaza`), więc zwalnia token.
+    Poprawiony termin tym samym tokenem zadekretuje fakturę; bez zwolnienia druga próba wróciłaby jako powtórka odmowy."""
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    adres = f"/faktury-sprzedaz/{przyjeta}/zadekretuj"
+
+    zly = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2000-01-01"}
+    odmowa = klient.post(adres, data=zly)
+    assert "jest wcześniejszy niż data sprzedaży" in odmowa.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
+
+    poprawiony = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2026-09-04"}
+    odp = klient.post(adres, data=poprawiony)
+    assert "Zadekretowano: dekret" in odp.text
+    assert "nie została wykonana drugi raz" not in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
 
 
 # --- przerwane wysyłki --------------------------------------------------

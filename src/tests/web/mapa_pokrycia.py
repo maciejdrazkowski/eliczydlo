@@ -85,6 +85,7 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
     "potwierdz_pkd": Wpis("skrzynka", "2"),
     "zapisz_zdarzenie_podmiotu": Wpis("skrzynka", "2"),
+    "wycofaj_zdarzenie": Wpis("skrzynka", "2"),
     # Decyzje organu o ratach (ekran Skrzynka, przycisk „Decyzje organu”): okno i strona wołają te same funkcje co CLI `podatki decyzja`.
     "dodaj_decyzje_organu": Wpis("skrzynka", "2"),
     "dodaj_wniosek_rachunek_vat": Wpis("skrzynka", "2"),
@@ -113,6 +114,7 @@ MAPA: dict[str, Wpis] = {
     "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
     "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),
+    "uzupelnij_adres_dostawcy_zakupu": Wpis("faktury_zakup", "2"),
     "ustaw_odliczenie_zakupu_zagranicznego": Wpis("faktury_zakup", "2"),
     "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "anuluj_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
@@ -185,8 +187,8 @@ MAPA: dict[str, Wpis] = {
     # Obroty i salda: okno i strona wołają tę samą funkcję co `ksiegi obroty --csv` i `ksiegi ksiega --csv`.
     "zapisz_zestawienie_obrotow_csv": Wpis("ksiegi_obroty_salda", "5"),
     "zapisz_ksiege_glowna_csv": Wpis("ksiegi_obroty_salda", "5"),
-    # Zamknięcie próby JPK odrzuconej: okno i strona wołają tę samą funkcję co `jpk zamknij-probe`.
-    "zamknij_probe_jpk_odrzucona": Wpis("vat_jpk", "4"),
+    # Zamknięcie próby JPK (przyjętej albo odrzuconej): okno i strona wołają tę samą funkcję co `jpk zamknij-probe`.
+    "zamknij_probe_jpk": Wpis("vat_jpk", "4"),
     # Zestawienie roczne CIT: okno i strona wołają tę samą funkcję co `cit roczne --wydruk`.
     "zapisz_wydruk_ewidencji_rocznej_cit": Wpis("cit", "4"),
     "zapisz_wydruk_skladki": Wpis("podatki", "3"),
@@ -264,6 +266,7 @@ MAPA: dict[str, Wpis] = {
     "wyslij_jpk_v7k": Wpis("vat_jpk", "4"),
     "wyslij_jpk_v7m": Wpis("vat_jpk", "4"),
     "ustal_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
+    "popraw_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
@@ -282,10 +285,10 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_brak_sprzedazy_ioss": Wpis("oss", "4"),
     "cofnij_brak_sprzedazy_ioss": Wpis("oss", "4"),
     "odnotuj_zlozenie_vat_ue": Wpis("vat_ue", "4"),
-    "ustaw_posrednika_vat_ue": Wpis("vat_ue", "4"),
     "zapisz_wnt_ue": Wpis("vat_ue", "4"),
     "zapisz_import_ue": Wpis("vat_ue", "4"),
     "ustaw_odliczenie_nabycia_ue": Wpis("vat_ue", "4"),
+    "usun_nabycie_ue": Wpis("vat_ue", "4"),
     "zapisz_dowod_wdt_ue": Wpis("vat_ue", "4"),
     "zapisz_stawke_krajowa_ue": Wpis("vat_ue", "4"),
     # --- etap 4: PIT-11 i danina (informacje od płatnika, wydruk daniny) ---
@@ -337,6 +340,7 @@ MAPA: dict[str, Wpis] = {
     "popraw_podstawe_okresu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_mzp": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
+    "usun_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_umowe_placowa": Wpis("kartoteka_placowa", "5"),
     "zakoncz_umowe_placowa": Wpis("kartoteka_placowa", "5"),
     "zapisz_stope_wypadkowa": Wpis("kartoteka_placowa", "5"),
@@ -487,8 +491,10 @@ MAPA: dict[str, Wpis] = {
     "zeznanie_pit28_ryczalt_xml": Wpis("ryczalt", "2"),
     # Zwolnienie SME (art. 113b VAT): numer EX, kurs EBC i informacja kwartalna; okno, strona i CLI wołają te same funkcje.
     "zapisz_zwolnienie_sme": Wpis("sme", "5"),
+    "rezygnuj_zwolnienie_sme": Wpis("sme", "5"),
     "zapisz_kurs_euro_sme": Wpis("sme", "5"),
     "zapisz_kurs_waluty_sme": Wpis("sme", "5"),
+    "popraw_kurs_waluty_sme": Wpis("sme", "5"),
     "wydruk_informacji_sme": Wpis("sme", "5"),
     "zapisz_zlozenie_informacji_sme": Wpis("sme", "5"),
 }

@@ -60,6 +60,7 @@ from eliczydlo.faktury.model import (
 from eliczydlo.klienci import polecenia
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
@@ -463,7 +464,7 @@ def zapytaj_ksef(request: Request, proba_id: int, token_operacji: str = Form("")
 
 
 @router.post("/faktury-sprzedaz/kurs-nbp")
-def pobierz_kurs_nbp(
+async def pobierz_kurs_nbp(
     request: Request,
     token_kurs_nbp: str = Form(""),
     rodzaj: str = Form(""),
@@ -471,7 +472,7 @@ def pobierz_kurs_nbp(
     data_wystawienia: str = Form(""),
     data_sprzedazy: str = Form(""),
     usluga_budowlana: str = Form("nie"),
-    poz_stawka_vat: list[str] = Form([]),
+    poz_id: list[str] = Form([]),
 ) -> Response:
     """Kurs NBP do kursu VAT albo KPiR: ZLECENIE workerowi (strona nie ma sieci).
     Dzień szukania wyznacza domena, tak samo jak w oknie: `dzien_powstania_kursu_vat`
@@ -502,6 +503,10 @@ def pobierz_kurs_nbp(
         return fragment_zadania(
             request, None, blad="Pole „usługa budowlana” ma wartość tak albo nie.", status=400
         )
+    # Przełączniki stawek są per wiersz (`stawka_<id>`, wiersz niesie `poz_id`), tak jak w zależności
+    # formularza. Listy `poz_stawka_vat` formularz kreatora nie wysyła, więc czytanie jej dawało zawsze brak WDT.
+    pola = await request.form()
+    poz_stawka_vat = [str(pola.get(f"stawka_{i}", "")) for i in poz_id]
     if rodzaj == "vat":
         dzien = dzien_powstania_kursu_vat(
             sprzedaz,
@@ -573,6 +578,9 @@ def zapisz_stan_recznie(
                 + ("DOSZŁA do KSeF" if stan == "doszla" else "NIE DOSZŁA do KSeF")
                 + ". Próba zamknięta."
             )
+            opis_ksiegi = opis_ksiegi_po_doszlej(wynik.kpir) if stan == "doszla" else ""
+            if opis_ksiegi:
+                zdanie += " " + opis_ksiegi
             ostrzezenia = list(wynik.rozstrzygniecie.ostrzezenia_bezpieczenstwa)
             if ostrzezenia:
                 zdanie += " OSTRZEŻENIE o sekretach: " + "; ".join(ostrzezenia)
@@ -1047,6 +1055,10 @@ def kreator_formularz(request: Request) -> Response:
             pola["faktura_do_paragonu"] = "tak" if szkic.faktura_do_paragonu else ""
             if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
                 pola["vat_ue_posrednik"] = "tak" if szkic.vat_ue_posrednik else "nie"
+            pola["miejsce_wystawienia"] = szkic.miejsce_wystawienia or ""
+            pola["nabywca_rozlicza_podatek"] = szkic.nabywca_rozlicza_podatek or ""
+            pola["vat_ue_ostatni"] = szkic.vat_ue_ostatni or ""
+            pola["zwolnienie_sme_kraj"] = szkic.zwolnienie_sme_kraj or ""
             wiersze = [
                 {
                     "nazwa": p.nazwa,
@@ -1070,6 +1082,8 @@ def kreator_formularz(request: Request) -> Response:
                 "„Zał. 15”, które nigdy nie są domyślne. GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
             )
         termin = "" if dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg) else kon.teraz.date().isoformat()
+        if szkic is not None and szkic.termin_platnosci:
+            termin = szkic.termin_platnosci
         kontekst = _ctx_kreatora(
             kon,
             rok=rok,
@@ -1418,7 +1432,11 @@ def przypadek_offline(
             )
             return {"tekst": _opis_przypadku(wynik)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_przypadek", token_operacji, wykonaj)
+        # Odmowa przypadku (status, przypadek, data) wychodzi przed zapisem, więc zwalnia token: poprawione pola
+        # tym samym tokenem mają się wykonać.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_przypadek", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Przypadek trybu offline, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
 

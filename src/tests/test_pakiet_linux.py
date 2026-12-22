@@ -375,7 +375,34 @@ def test_workflow_instalatora_linux_jest_na_liscie_filtra_tests_yml() -> None:
     assert "      - .github/workflows/instalator-linux.yml\n" in TESTS_YML.read_text(encoding="utf-8")
 
 
+def test_wydanie_czeka_na_zielony_tests_yml_dla_tego_commita() -> None:
+    """Ta sama bramka co w `instalator-windows.yml`: tag nie uruchamia `tests.yml`,
+    więc zadanie `wydanie` sprawdza wynik tego biegu dla dokładnie tego commita.
+
+    MUTACJA-DOWOD: usunięcie bramki z zadania `wydanie` czerwieni ten test."""
+    wydanie = WORKFLOW.read_text(encoding="utf-8").split("\n  wydanie:\n", 1)[1]
+    assert "actions: read" in wydanie.split("    steps:", 1)[0]
+    assert wydanie.index("tests.yml/runs?head_sha=$GITHUB_SHA") < wydanie.index(
+        "- name: Pobranie repozytorium"
+    )
+
+
 def test_dokumenty_linkuja_instalacje_linux() -> None:
     assert (REPO / "docs" / "INSTALACJA-LINUX.md").is_file()
     assert "docs/INSTALACJA-LINUX.md" in (REPO / "README.md").read_text(encoding="utf-8")
     assert "src/packaging/linux/" in (REPO / "AGENTS.md").read_text(encoding="utf-8")
+
+
+def test_filtr_tests_yml_obejmuje_pliki_czytane_przez_testy() -> None:
+    # Push na main zmieniający tylko te pliki ma uruchomić testy, które je czytają.
+    tekst = TESTS_YML.read_text(encoding="utf-8")
+    for sciezka in (
+        "docs/INSTALACJA-SERWERA.md",
+        "docs/INSTALACJA-WINDOWS.md",
+        "docs/INSTALACJA-LINUX.md",
+        ".github/workflows/serwer.yml",
+        "README.md",
+        "AGENTS.md",
+        "CHANGELOG.md",
+    ):
+        assert f"      - {sciezka}\n" in tekst, sciezka

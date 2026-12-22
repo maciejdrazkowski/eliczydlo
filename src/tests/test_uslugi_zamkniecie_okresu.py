@@ -219,6 +219,7 @@ def test_spolka_miesiac_przeciety_granica_okresow_nalezy_do_okresu_konczacego(sp
         nazwa="2027-II",
         data_od=date(2027, 6, 16),
         data_do=date(2028, 6, 30),
+        podstawa="okres po zmianie roku obrotowego (test)",
     )
     osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 6, 16))
     czy = zamkniecie_okresu.czy_miesiac_zamkniety
