@@ -382,6 +382,38 @@ def test_kup_dla_powolania_listuje_usluga():
     assert uslugi_place.opcje_kup("powolanie", wynagradzany=False) == ("brak",)
 
 
+def test_zarzad_u_innego_platnika_nie_blokuje_powolania_z_ryczaltem_200(tmp_path, conn, kontekst):
+    # K2: powołanie z należnością 200 zł i brutto 200 zł idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a PIT). Ryczałt nie ma
+    # KUP, więc limit 4500 zł z art. 22 ust. 2 pkt 2 go nie dotyczy, nawet gdy członek zarządu jest u innego płatnika.
+    # Ręcznie: 200 × 12 % = 24 zł. Zatwierdzenie przechodzi, bo pozycja i umowa się zgadzają.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", zarzad_inny_platnik=True,
+        naleznosc_umowy_tekst="200,00",
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="200",
+    ).id
+    assert Decimal(_kwoty(conn, pozycja_id)["zaliczka"]) == Decimal("24")
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def test_zarzad_u_innego_platnika_nadal_odmawia_powolania_powyzej_progu(tmp_path, conn, kontekst):
+    # Powołanie 1200 zł nie idzie ryczałtem (próg 200 zł), więc skala i limit 4500 zł obowiązują: odmowa bez zapisu.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", zarzad_inny_platnik=True,
+        naleznosc_umowy_tekst="1200,00",
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="4500 zł za rok podatkowy"):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="1200",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
 def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
     # Zlecenie studentki do 26 lat (art. 6 ust. 4 u.s.u.s., t.j. Dz.U. 2026 poz. 1474) nie podlega ubezpieczeniom,
     # więc nie ma kodu tytułu, zdrowotnej (zakres pusty) ani podstawy E/R: FGŚP = 0,00 mimo dodatniego brutto. Podstawa FGŚP są wypłaty

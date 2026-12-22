@@ -2422,6 +2422,10 @@ def _licz_pozycje(
         przychod=przychod,
         gotowka=brutto,
     )
+    if not (ryczalt or nierezydent):
+        # Limit KUP członka zarządu (art. 22 ust. 2 pkt 2) dotyczy pozycji na skali. Ryczałt 12 % i 20 % nierezydenta
+        # nie ma KUP, więc przychód u innego płatnika go nie rusza.
+        _sprawdz_zarzad_u_innego_platnika(umowa)
     if (ryczalt or nierezydent) and zasilek_platnika:
         raise NieprawidloweDaneError(
             f"Zlecenie z należnością {przychod} zł idzie ryczałtem, a w tej samej "
@@ -2762,7 +2766,6 @@ def dodaj_pozycje_listy_plac(
         raise NieprawidloweDaneError(
             f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa"
         )
-    _sprawdz_zarzad_u_innego_platnika(umowa)
     _sprawdz_dzielo_na_rzecz_pracodawcy(umowa)
     zasilek_platnika = _zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci)
     zasilek_macierzynski = _zasilek_macierzynski_umowy(conn, umowa_id, lista.miesiac_naleznosci)
@@ -5354,7 +5357,11 @@ def zatwierdz_liste_plac(
     for pozycja in pozycje:
         umowa_pozycji = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa_pozycji is not None:
-            _sprawdz_zarzad_u_innego_platnika(umowa_pozycji)
+            if not (
+                pozycja.ryczalt_zlecenia
+                or pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA
+            ):
+                _sprawdz_zarzad_u_innego_platnika(umowa_pozycji)
             _sprawdz_dzielo_na_rzecz_pracodawcy(umowa_pozycji)
             _sprawdz_skladki_studenta(umowa_pozycji, pozycja)
     _sprawdz_inna_robocza_tej_osoby(conn, lista)
