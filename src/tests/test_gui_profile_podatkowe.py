@@ -1190,3 +1190,11 @@ def test_okno_zakonczenia_anuluj_nic_nie_zapisuje(qtbot, watek_gotowy, monkeypat
     conn = db.polacz(sciezka_bazy)
     assert [w.data_zakonczenia for w in uslugi_postepowania.lista(conn)] == [None]
     conn.close()
+
+
+def test_dialog_poczatek_profilu_startuje_bez_daty(qtbot):
+    """Początek profilu startuje pusty, tak jak na stronie (C248#13): dzisiejsza data domyślna zmieniłaby skutek
+    profilu bez wpisu człowieka. Getter oddaje pusty napis, a usługa odmawia pustej daty."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    assert dialog.obowiazuje_od_tekst() == ""

@@ -207,8 +207,9 @@ class _ProfilDialog(QDialog):
         self.setWindowTitle(tytul)
         self._korekta = korekta
 
-        self._obowiazuje_od = QDateEdit(QDate.currentDate())
-        self._obowiazuje_od.setCalendarPopup(True)
+        # Początek profilu nie ma daty domyślnej: dzisiejsza data zmieniłaby skutek profilu bez wpisu człowieka.
+        self._obowiazuje_od = QLineEdit()
+        self._obowiazuje_od.setPlaceholderText("RRRR-MM-DD")
 
         # Bez wstępnego wyboru: forma, status VAT i JPK to pola, które program nie zgaduje
         # (zaliczka PIT i składka zdrowotna zależą od nich). Ten sam kształt co w CLI, gdzie są wymagane.
@@ -364,7 +365,7 @@ class _ProfilDialog(QDialog):
             self._nazwa_urzedu.setText(self._nazwy_urzedow.get(kod, ""))
 
     def obowiazuje_od_tekst(self) -> str:
-        return self._obowiazuje_od.date().toString("yyyy-MM-dd")
+        return self._obowiazuje_od.text().strip()
 
     def forma_opodatkowania(self) -> str:
         return str(self._forma.currentData() or "")
