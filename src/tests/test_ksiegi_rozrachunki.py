@@ -30,7 +30,7 @@ import pytest
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.bank import model as bank_model
 from eliczydlo.core import db
-from eliczydlo.ksiegi import dziennik, model, plan_kont, rozrachunki as rozr, osoba
+from eliczydlo.ksiegi import dekretacja, dziennik, model, plan_kont, rozrachunki as rozr, osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
@@ -491,9 +491,10 @@ def test_kwota_none_bierze_mniejsza_z_dwoch_pozostalych(conn: sqlite3.Connection
 
 
 def test_storno_czerwone_zdejmuje_rozrachunek(conn: sqlite3.Connection):
-    """Storno czerwone stoi po TEJ SAMEJ stronie z kwotą UJEMNĄ, więc
-    porównanie samych stron nie uznałoby go za rozliczenie. Kierunek
-    liczony wkładem łapie ten przypadek."""
+    """Storno dekretu faktury domyka rozrachunek, który ten dekret otworzył: bez ręcznego
+    `rozlicz` (żaden klient go nie udostępnia). Storno czerwone stoi po TEJ SAMEJ stronie z kwotą
+    UJEMNĄ, więc kierunek liczony wkładem zdejmuje dług, a nie go podwaja. 1230,00 zł faktury
+    minus 1230,00 zł storna daje pozostało 0,00."""
     konto = _konto(conn, _NIP_A)
     dekret_id = dziennik.zaksieguj(
         conn,
@@ -509,17 +510,15 @@ def test_storno_czerwone_zdejmuje_rozrachunek(conn: sqlite3.Connection):
     zapis_faktury = _zapis_konta(conn, dekret_id, konto)
     rid = rozr.otworz_rozrachunek(conn, zapis_id=zapis_faktury, termin=_TERMIN)
 
-    storno_id = dziennik.stornuj_czerwonym(
+    dekretacja.stornuj_dekret(
         conn,
         dekret_id=dekret_id,
         data_zaksiegowania=date(2027, 3, 20),
         opis="Storno faktury",
     )
-    zapis_storna = _zapis_konta(conn, storno_id, konto)
-
-    rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_storna)
 
     assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("0")
+    assert rozr.rozliczenia(conn, rid)[0].kwota == Decimal("1230.00")
 
 
 def test_rozliczenie_ponad_rozrachunek_jest_odmowione_przez_kod(
@@ -871,6 +870,31 @@ def test_kotwica_dla_zobowiazan_ma_znak_ujemny(conn: sqlite3.Connection):
     wynik = rozr.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210")
     assert wynik.zgodne
     assert wynik.suma_rozrachunkow == Decimal("-500.00")
+
+
+def test_kotwica_na_dzien_nie_odejmuje_zaplaty_z_pozniejszego_miesiaca(
+    conn: sqlite3.Connection,
+):
+    """Faktura z 15.01 na 1230 zł, zapłacona 05.02. Na 31.01 saldo konta to 1230 zł
+    i tyle samo jest otwarte — zgodne. Bez filtra daty rozliczenia z lutego zdejmowały
+    kwotę także na 31.01 i kotwica widziała różnicę 1230 zł, której nie ma."""
+    rid = rozr.otworz_rozrachunek(
+        conn, zapis_id=_sprzedaz(conn, data=date(2027, 1, 15)), termin=_TERMIN
+    )
+    rozr.rozlicz(
+        conn,
+        rozrachunek_id=rid,
+        zapis_id=_wplata(conn, kwota="1230.00", data=date(2027, 2, 5)),
+    )
+
+    wynik = rozr.zgodnosc_z_ksiega(
+        conn, na_dzien=date(2027, 1, 31), konto_syntetyczne="200"
+    )
+    wynik.sprawdz()
+    assert wynik.saldo_ksiegi == Decimal("1230.00")
+    assert wynik.suma_rozrachunkow == Decimal("1230.00")
+    # Po dacie zapłaty rozrachunek jest zamknięty — rozliczenie dalej istnieje.
+    assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("0")
 
 
 # =====================================================================

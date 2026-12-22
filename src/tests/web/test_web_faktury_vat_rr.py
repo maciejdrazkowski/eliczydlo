@@ -371,3 +371,61 @@ def test_strona_zakupu_ma_cele_z_odmowa_dla_formularzy_rr(klient, csrf_sesji, us
 
     assert 'id="wynik-rr-wystaw" aria-live="polite"' in tekst
     assert 'id="wynik-rr-rolnik" aria-live="polite"' in tekst
+
+
+def test_strona_zakupu_ma_formularze_wystawienia_i_rolnika_rr(klient, csrf_sesji, ustawienia):
+    """Strona ma formularze trzech tras VAT RR z tokenem operacji i CSRF: bez nich trasy są nieosiągalne z interfejsu."""
+    _rolnik_2027(ustawienia)
+
+    tekst = klient.get("/faktury-zakup?rok=2027").text
+
+    assert 'action="/faktury-zakup/rr/wystaw"' in tekst
+    assert 'action="/faktury-zakup/rr/rolnik"' in tekst
+    assert 'name="token_operacji" value="' in tekst
+    assert 'name="csrf" value="' in tekst
+
+
+def test_zle_tak_nie_przy_wystawieniu_rr_zwalnia_token(klient, csrf_sesji, ustawienia):
+    """Odpowiedź tak/nie sprawdza się przed rezerwacją tokenu: zły zapis wraca odmową jako fragment,
+    a ta sama strona z poprawnym polem i tym samym tokenem wystawia fakturę."""
+    _rolnik_2027(ustawienia)
+    dane = {
+        **_podstawa(csrf_sesji, TOKEN + "t"),
+        "rolnik_id": "1",
+        "data_nabycia": "2027-04-01",
+        "data_wystawienia": "2027-04-08",
+        "produkt": "Pszenica konsumpcyjna",
+        "klasa_jakosc": "klasa I",
+        "jednostka": "t",
+        "ilosc": "10",
+        "cena": "1000,00",
+    }
+
+    zle = klient.post("/faktury-zakup/rr/wystaw", data={**dane, "zwiazane_z_dostawa": ""})
+
+    assert "wybierz tak albo nie" in zle.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_rr") == 0
+    dobre = klient.post("/faktury-zakup/rr/wystaw", data={**dane, "zwiazane_z_dostawa": "tak"})
+    assert dobre.status_code == 200
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_rr WHERE numer = 'RR/2027/0001'") == 1
+
+
+def test_zle_tak_nie_przy_rolniku_rr_zwalnia_token(klient, csrf_sesji, ustawienia):
+    """Pole „rolnik wskazał nabywcę w KSeF” bez odpowiedzi to odmowa przed zapisem; ten sam token zapisuje rolnika."""
+    dane = {
+        **_podstawa(csrf_sesji, TOKEN + "u"),
+        "nazwa": "Jan Kowalski",
+        "adres": "Wieś 1, 00-001 Wieś",
+        "pesel": "44051401458",
+        "nip": "",
+        "rachunek": "10203040506070809010111213",
+        "data_oswiadczenia": "2027-01-02",
+    }
+
+    zle = klient.post("/faktury-zakup/rr/rolnik", data={**dane, "wskazany_w_ksef": ""})
+
+    assert "wybierz tak albo nie" in zle.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rolnik_ryczaltowy") == 0
+    dobre = klient.post("/faktury-zakup/rr/rolnik", data={**dane, "wskazany_w_ksef": "nie"})
+    assert dobre.status_code == 200
+    assert liczba(ustawienia, "SELECT count(*) FROM rolnik_ryczaltowy") == 1
