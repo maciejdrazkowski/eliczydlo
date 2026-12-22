@@ -1541,3 +1541,38 @@ def test_kwiecien_bez_dzialalnosci_w_roku_skladkowym_bez_bloku_xii(tmp_path: Pat
     conn.close()
     assert wynik.skladka == Decimal("432.54")
     assert etree.fromstring(wynik.xml).xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces=NS) == []
+
+
+def test_cli_zlozenia_dodaj_nie_przyjmuje_zrodla_program(tmp_path: Path, capsys):
+    """Człowiek nie odnotowuje wysyłki programu: `--zrodlo program` odrzuca argparse, a rejestr zostaje pusty.
+    Pozostaje zwykły wpis, który zapisuje `recznie`. Skutek liczony ręcznie: jedna DRA, zero wpisów po odmowie."""
+    plik_config, cfg, conn = _baza(tmp_path)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    with pytest.raises(SystemExit) as odmowa:
+        main(
+            [
+                "--config", str(plik_config), "zlozenia", "dodaj",
+                "--kanal", "zus_dra", "--rodzaj", "ZUS DRA", "--okres", "2026-09",
+                "--zlozono", "2026-10-20 10:00", "--plik-zlozony", str(wynik.sciezka),
+                "--zrodlo", "program",
+            ]
+        )
+    assert odmowa.value.code == 2
+    assert "--zrodlo" in capsys.readouterr().err
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+    conn.close()
+
+    assert main(
+        [
+            "--config", str(plik_config), "zlozenia", "dodaj",
+            "--kanal", "zus_dra", "--rodzaj", "ZUS DRA", "--okres", "2026-09",
+            "--zlozono", "2026-10-20 10:00", "--plik-zlozony", str(wynik.sciezka),
+        ]
+    ) == 0
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    assert conn.execute("SELECT zrodlo FROM zlozenie").fetchall() == [("recznie",)]
+    conn.close()
