@@ -24,7 +24,6 @@ from typing import Any
 from PySide6.QtWidgets import (
 
     QDialog,
-    QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QLabel,
@@ -32,7 +31,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QStackedWidget,
     QTableView,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -64,6 +62,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir.srodki_trwale import opis_zapisu_zbycia
 from eliczydlo.uslugi.kpir import WynikZbyciaSkladnika
@@ -161,6 +160,8 @@ class EkranSrodkiTrwale(QWidget):
         self._model = ModelSrodkiTrwale()
         self._tabela = QTableView()
         self._tabela.setModel(self._model)
+        # Ekran przewija się w całości (`uklad_przewijany`), więc tabela trzyma wysokość do czytania.
+        self._tabela.setMinimumHeight(200)
         # Wygląd wspólny dla wszystkich tabel programu (wiersz 44 px,
         # wyraźny nagłówek, zaznaczenie całego wiersza) — patrz
         # `gui.powloka.zastosuj_wyglad_tabeli`. Ustawia też
@@ -226,7 +227,9 @@ class EkranSrodkiTrwale(QWidget):
         )
         self._przycisk_odswiez = QPushButton("Odśwież")
 
-        pasek = QHBoxLayout()
+        # Pasek przycisków w jednym wierszu rozpychał okno. `RzadZawijany` przenosi przyciski do następnej linii,
+        # gdy nie mieszczą się w szerokości ekranu.
+        pasek = RzadZawijany()
         pasek.addWidget(self._przycisk_przyjmij)
         pasek.addWidget(self._przycisk_plan)
         pasek.addWidget(self._przycisk_zaksieguj)
@@ -263,7 +266,8 @@ class EkranSrodkiTrwale(QWidget):
         self._stos.addWidget(self._tabela)
         self._stos.addWidget(self._pusty_stan)
 
-        uklad = QVBoxLayout(self)
+        # Ekran wyższy niż okno przewija się w pionie, dzięki temu okno zostaje 1180 x 820 px.
+        uklad = uklad_przewijany(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek)
         # Eksporty zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
