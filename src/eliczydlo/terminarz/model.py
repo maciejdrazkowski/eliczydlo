@@ -850,8 +850,8 @@ def pit11_na_wniosek(data_wniosku: date) -> tuple[date, str]:
 
     Art. 39 ust. 2 ustawy o PIT: po ustaniu poboru zaliczek w ciągu roku płatnik w terminie 14 dni
     od złożenia wniosku sporządza i przekazuje informację (urząd i podatnik). Data wniosku
-    to dzień jego złożenia, więc termin to ta data plus 14 dni. Wniosek z roku następnego po roku
-    informacji tego terminu nie daje: odmowę wydaje `uslugi.place.zapisz_wniosek_pit11`."""
+    to dzień jego złożenia, więc termin to ta data plus 14 dni, także po końcu roku. Terminy z art. 42g ust. 1
+    są osobno w `pit11_roczny`, więc wcześniejszy z nich pozostaje widoczny."""
     return (
         data_wniosku + timedelta(days=14),
         f"PIT-11 po wniosku z {data_wniosku.strftime('%d.%m.%Y')}: informacja w 14 dni (art. 39 ust. 2)",

@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- PIT-11: wniosek pracownika złożony po końcu roku (np. w stycznia) jest przyjmowany, a 14 dni z art. 39 ust. 2 liczy się od jego daty. Wcześniejszy termin z art. 42g pozostaje widoczny w skrzynce.
 - Księgi: wynagrodzenie wypłacone w późniejszym roku niż dekret trafia do korekty K_6 z rokiem ujęcia w księgach (koszt lat ubiegłych), a nie do K_8, w JPK_KR_PD.
 - Płace: ryczałt 12 % zlecenia i dzieła jest zapisany przy pozycji w chwili liczenia listy. Umowa o pracę dopisana później nie przenosi już pobranego podatku z PIT-8AR do PIT-4R ani do PIT-11 (migracja 0404).
 - Płace: zatwierdzenie listy nie odmawia już z powodu progu skali, gdy osoba ma zlecenie albo dzieło obok jednej umowy o pracę; do progu liczą się tylko umowy o pracę.

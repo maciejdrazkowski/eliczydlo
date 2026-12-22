@@ -6594,9 +6594,9 @@ def zapisz_wniosek_pit11(
     czego wykazać), informacja za ten rok już wyszła albo wniosek za ten rok jest. Program
     nie sprawdza, czy pobór zaliczek rzeczywiście ustał w ciągu roku: to ocenia płatnik.
 
-    Odmowa też, gdy data wniosku jest z przyszłości (`dzisiaj`, domyślnie dziś) albo po końcu `rok`:
-    art. 39 ust. 2 dotyczy ustania poboru w ciągu roku, a informację za rok po jego końcu wydaje się
-    w terminach z art. 42g ust. 1."""
+    Odmowa też, gdy data wniosku jest z przyszłości (`dzisiaj`, domyślnie dziś). Wniosek z roku następnego po `rok`
+    jest przyjęty: 14 dni liczy się od jego daty. Terminy z art. 42g ust. 1 (koniec stycznia i lutego) pozostają osobno
+    w skrzynce, więc wcześniejszy z nich jest widoczny."""
     osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
     if osoba is None:
         raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
@@ -6622,14 +6622,6 @@ def zapisz_wniosek_pit11(
         raise NieprawidloweDaneError(
             f"Wniosek z {data_wniosku.strftime('%d.%m.%Y')} jest z przyszłości. Wpisz datę, w której podatnik go złożył.",
             kod="place.pit11_data",
-        )
-    if data_wniosku.year > rok:
-        raise NieprawidloweDaneError(
-            f"Wniosek z {data_wniosku.strftime('%d.%m.%Y')} przychodzi po końcu {rok} r. Termin 14 dni z art. 39 ust. 2 "
-            "ustawy o PIT dotyczy ustania poboru zaliczek w ciągu roku, więc nie wyznacza terminu za ten rok. "
-            f"Informację za {rok} r. wydaje się w terminach z art. 42g ust. 1: urzędowi do końca stycznia "
-            f"{rok + 1} r., podatnikowi do końca lutego {rok + 1} r.",
-            kod="place.pit11_po_roku",
         )
     with operacja(conn, kontekst), transakcja(conn):
         place_pit11.zapisz_wniosek(conn, rok, ubezpieczony_id, data_wniosku)
