@@ -207,3 +207,55 @@ def test_zaplacona_faktura_z_dawnym_sprawdzeniem_zostaje_gdy_zaplata_poszla_spoz
     assert set(pozycje) == {spoza}
     assert pozycje[spoza].zaplacona is True
     assert pozycje[spoza].tytul_przelewu is None
+
+
+def test_reczna_zaplata_na_metodzie_kasowej_zalicza_fakture_do_zaplaconych(conn):
+    # Faktura 2 000 zł, poniżej progu, zapłacona ręcznie na metodzie kasowej nabywcy 10.12: wypada z „Do zapłaty”
+    # jak zapłata gotówką, bo druga zapłata tej samej faktury byłaby podwójnym przelewem. Przed poprawką lista
+    # dawała do zapłaty pełne 2 000 zł, bo `_zaplacono` tej tabeli nie czytało.
+    fz = _faktura_zakupu(conn, nr="KSEF-RECZNA", netto="2000.00", data_wystawienia="2026-12-01")
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) VALUES (?, ?, ?)",
+        (fz, "2026-12-10", "2000.00"),
+    )
+    conn.commit()
+
+    assert uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20)) == ()
+
+
+def test_reczna_zaplata_na_metodzie_kasowej_przy_fakturze_walutowej_jest_nieustalona(conn):
+    # Faktura 100 EUR po kursie NBP 4,3100 to 431,00 zł. Ręczna zapłata 431,00 zł jest w złotych, a faktura w euro,
+    # więc program nie wie, ile euro zapłacono. Jak przy gotówce: pozycja zostaje na liście bez tytułu, z komunikatem.
+    fz = _faktura_zakupu(
+        conn, nr="EUR-RECZNA", waluta="EUR", netto="100.00", netto_pln="431.00", kurs_nbp="4,3100",
+        tabela_nbp="170/A/NBP/2026", data_wystawienia="2026-12-01",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) VALUES (?, ?, ?)",
+        (fz, "2026-12-10", "431.00"),
+    )
+    conn.commit()
+
+    pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+
+    assert [p.faktura.nr_ksef for p in pozycje] == ["EUR-RECZNA"]
+    assert pozycje[0].zaplacona is False
+    assert pozycje[0].nieustalona is not None
+    assert pozycje[0].tytul_przelewu is None
+
+
+def test_data_zaplaty_z_przyszlosci_nie_oznacza_zaplaty(conn):
+    # Dwie faktury 2 000 zł, poniżej progu. Pierwsza ma datę zapłaty 10.01.2027, czyli po dniu płatności 20.12.2026:
+    # na ten dzień nie jest zapłacona, więc zostaje na liście z tytułem. Druga ma datę 20.12.2026, czyli dzień płatności:
+    # jest zapłacona i wypada. Przed poprawką obie wypadały, bo sama data zapłaty je zamykała.
+    przyszla = _faktura_zakupu(conn, nr="KSEF-PRZYSZLA", netto="2000.00", data_wystawienia="2026-12-01")
+    dzis = _faktura_zakupu(conn, nr="KSEF-DZIS", netto="2000.00", data_wystawienia="2026-12-01")
+    conn.execute("UPDATE faktura_zakupu SET data_zaplaty = ? WHERE id = ?", ("2027-01-10", przyszla))
+    conn.execute("UPDATE faktura_zakupu SET data_zaplaty = ? WHERE id = ?", ("2026-12-20", dzis))
+    conn.commit()
+
+    pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+
+    assert [p.faktura.nr_ksef for p in pozycje] == ["KSEF-PRZYSZLA"]
+    assert pozycje[0].zaplacona is False
+    assert "KSEF-PRZYSZLA" in pozycje[0].tytul_przelewu

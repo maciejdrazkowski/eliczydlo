@@ -24979,7 +24979,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="id wpisu zapłaty bez rachunku, który cofasz; musi być ostatnim wpisem tej faktury. "
         "Bez tej opcji polecenie niczego nie cofa, tylko pokazuje ostatni wpis i jego id",
     )
-    cofnij_zaplate_parser.add_argument("--powod", required=True, help="dlaczego cofasz zapłatę (zostaje w dzienniku)")
+    cofnij_zaplate_parser.add_argument(
+        "--powod",
+        default="",
+        help="dlaczego cofasz zapłatę (zostaje w dzienniku); wymagany przy --wpis, bez niego nie cofa się nic",
+    )
 
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
     kurs_parser = subparsers.add_parser(

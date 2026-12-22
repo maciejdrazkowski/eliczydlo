@@ -464,7 +464,9 @@ def komunikat_kosztu(
         # Bez kwoty kosztu program nie podaje wyłączenia, a źródłem zdania jest to, czego brakuje.
         linie.append(
             "Środek trwały: koszt wchodzi do KPiR przez odpisy amortyzacyjne, których program tu nie liczy, więc kwoty "
-            "wyłączenia nie podaję. Ostrzeżenia z art. 117ba OP poniżej obowiązują niezależnie od kosztu."
+            "wyłączenia nie podaję. Przy zapłacie bez rachunku odpowiednią część odpisów trzeba wyłączyć "
+            "(art. 22p ust. 3 pkt 1 ustawy o PIT; w spółce odpowiednio art. 15d ust. 1 ustawy o CIT). "
+            "Ostrzeżenia z art. 117ba OP poniżej obowiązują niezależnie od kosztu."
             if srodek_trwaly
             else "Nie wiadomo, jaka część faktury wchodzi do kosztów: brak wpisu w rejestrze VAT z prawem do odliczenia. "
             "Zaksięguj zakup w rejestrze VAT i sprawdź komunikat ponownie; kwoty kosztu nie podaję. "
