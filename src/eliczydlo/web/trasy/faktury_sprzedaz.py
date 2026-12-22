@@ -665,6 +665,7 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         "tp": "tak" if plan.tp else "nie",
         "budowlana": "tak" if plan.usluga_budowlana else "nie",
         "art19a": "tak" if plan.pola.get("usluga_art19a_5pkt4") else "nie",
+        "art19a34": "tak" if plan.pola.get("usluga_art19a_ust3_4") else "nie",
         "okresowa": "tak" if plan.pola.get("usluga_okresowa") else "nie",
         "suma": (
             f"netto {kwota(podglad.netto)}, VAT {kwota(podglad.vat)}, "
@@ -1057,6 +1058,7 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "tryb_vat": "",
         "usluga_budowlana": "nie",
         "usluga_art19a_5pkt4": "nie",
+        "usluga_art19a_ust3_4": "nie",
         "usluga_okresowa": "nie",
         "potwierdzenie_wywozu": "nie",
         "okres_od": "",
@@ -1105,6 +1107,7 @@ def kreator_formularz(request: Request) -> Response:
             pola["nabywca_rodzaj_id"] = szkic.nabywca_rodzaj_id or pola["nabywca_rodzaj_id"]
             pola["usluga_budowlana"] = "tak" if szkic.usluga_budowlana else "nie"
             pola["usluga_art19a_5pkt4"] = "tak" if szkic.usluga_art19a_5pkt4 else "nie"
+            pola["usluga_art19a_ust3_4"] = "tak" if szkic.usluga_art19a_ust3_4 else "nie"
             pola["usluga_okresowa"] = "tak" if szkic.usluga_okresowa else "nie"
             pola["potwierdzenie_wywozu"] = "tak" if szkic.potwierdzenie_wywozu else "nie"
             pola["okres_od"] = szkic.okres_od or ""
@@ -2013,6 +2016,7 @@ def dodaj_szablon_cykliczny(
     usluga_budowlana: str = Form(""),
     usluga_art19a_5pkt4: str = Form(""),
     usluga_okresowa: str = Form(""),
+    usluga_art19a_ust3_4: str = Form(""),
     okres: str = Form(""),
     pozycja_nazwa: str = Form(""),
     pozycja_ilosc: str = Form(""),
@@ -2033,6 +2037,7 @@ def dodaj_szablon_cykliczny(
     usluga_wybor = tak_nie(usluga_budowlana, "Usługa budowlana lub budowlano-montażowa")
     art19a_wybor = tak_nie(usluga_art19a_5pkt4, "Usługa z art. 19a ust. 5 pkt 4")
     okresowa_wybor = tak_nie(usluga_okresowa, "Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
+    art19a34_wybor = tak_nie(usluga_art19a_ust3_4, "Usługa z art. 19a ust. 3 i 4")
     pozycje = [
         {
             "nazwa": pozycja_nazwa.strip(),
@@ -2069,6 +2074,7 @@ def dodaj_szablon_cykliczny(
                 usluga_budowlana=usluga_wybor,
                 usluga_art19a_5pkt4=art19a_wybor,
                 usluga_okresowa=okresowa_wybor,
+                usluga_art19a_ust3_4=art19a34_wybor,
                 okres_regula=okres.strip().replace("-", "_") or None,
             )
             return {"wynik": f"Zapisano szablon cykliczny nr {szablon_id}: {nazwa.strip()}."}

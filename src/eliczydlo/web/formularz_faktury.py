@@ -171,7 +171,9 @@ class FormularzFaktury:
 
     @property
     def pola_widoku(self) -> dict[str, str]:
-        flagi = ("usluga_budowlana", "usluga_art19a_5pkt4", "usluga_okresowa", "potwierdzenie_wywozu")
+        flagi = (
+            "usluga_budowlana", "usluga_art19a_5pkt4", "usluga_art19a_ust3_4", "usluga_okresowa", "potwierdzenie_wywozu"
+        )
         widok = {k: str(v) for k, v in self.pola.items() if k not in flagi}
         for flaga in flagi:
             widok[flaga] = "tak" if self.pola.get(flaga) else "nie"
@@ -215,6 +217,7 @@ async def formularz_faktury(
     tryb_vat: str = Form(""),
     usluga_budowlana: str = Form("nie"),
     usluga_art19a_5pkt4: str = Form("nie"),
+    usluga_art19a_ust3_4: str = Form("nie"),
     usluga_okresowa: str = Form("nie"),
     potwierdzenie_wywozu: str = Form("nie"),
     okres_od: str = Form(""),
@@ -309,6 +312,7 @@ async def formularz_faktury(
         "sprzedawca_adres_l2": sprzedawca_adres_l2,
         "usluga_budowlana": _tak_nie(usluga_budowlana, "usługa budowlana"),
         "usluga_art19a_5pkt4": _tak_nie(usluga_art19a_5pkt4, "usluga z art. 19a ust. 5 pkt 4"),
+        "usluga_art19a_ust3_4": _tak_nie(usluga_art19a_ust3_4, "usluga z art. 19a ust. 3 i 4"),
         "usluga_okresowa": _tak_nie(usluga_okresowa, "usluga rozliczana w okresach"),
         "potwierdzenie_wywozu": _tak_nie(potwierdzenie_wywozu, "potwierdzenie wywozu poza UE"),
         "okres_od": okres_od.strip(),

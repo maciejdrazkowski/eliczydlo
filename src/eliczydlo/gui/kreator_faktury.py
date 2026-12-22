@@ -465,6 +465,11 @@ class KreatorFakturyDialog(QDialog):
             "Obowiązek VAT z wystawieniem faktury, a przy spóźnieniu z terminem płatności (art. 19a ust. 7).\n"
             "Wymaga terminu płatności; zaliczka nie rodzi obowiązku (ust. 8 pkt 2)."
         )
+        self._checkbox_art19a_ust3_4 = QCheckBox("Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami")
+        self._checkbox_art19a_ust3_4.setToolTip(
+            "Okres rozliczeniowy wpisuje użytkownik poniżej (od i do). Art. 106i ust. 8 ustawy o VAT zwalnia z limitu "
+            "60 dni przed dostawą. Obowiązek VAT zostaje z upływem okresu, nie z terminem płatności."
+        )
         self._checkbox_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
         self._checkbox_potwierdzenie_wywozu = QCheckBox(
             "Eksport 0 EX do nabywcy z UE: towar wysłany poza UE (art. 2 pkt 8 lit. a ustawy o VAT)"
@@ -477,6 +482,7 @@ class KreatorFakturyDialog(QDialog):
         )
         formularz_naglowek.addRow("", self._checkbox_usluga_budowlana)
         formularz_naglowek.addRow("", self._checkbox_art19a_5pkt4)
+        formularz_naglowek.addRow("", self._checkbox_art19a_ust3_4)
         formularz_naglowek.addRow("", self._checkbox_okresowa)
         formularz_naglowek.addRow("", self._checkbox_potwierdzenie_wywozu)
         # Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 wpisuje użytkownik: program nie wyprowadza go z daty.
@@ -484,7 +490,7 @@ class KreatorFakturyDialog(QDialog):
         self._pole_okres_od.setPlaceholderText("RRRR-MM-DD")
         self._pole_okres_do = QLineEdit()
         self._pole_okres_do.setPlaceholderText("RRRR-MM-DD, również data sprzedaży")
-        formularz_naglowek.addRow("Okres rozliczeniowy od (art. 19a ust. 5 pkt 4):", self._pole_okres_od)
+        formularz_naglowek.addRow("Okres rozliczeniowy od (art. 19a ust. 3 i 4 albo ust. 5 pkt 4):", self._pole_okres_od)
         formularz_naglowek.addRow("Okres rozliczeniowy do:", self._pole_okres_do)
         formularz_naglowek.addRow("Waluta faktury:", self._pole_waluta)
         formularz_naglowek.addRow("Kurs VAT (art. 31a ustawy o VAT):", pasek_kurs_vat)
@@ -811,6 +817,7 @@ class KreatorFakturyDialog(QDialog):
                 usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
                 usluga_art19a_5pkt4=self._checkbox_art19a_5pkt4.isChecked(),
                 usluga_okresowa=self._checkbox_okresowa.isChecked(),
+                usluga_art19a_ust3_4=self._checkbox_art19a_ust3_4.isChecked(),
                 potwierdzenie_wywozu=self._checkbox_potwierdzenie_wywozu.isChecked(),
                 okres_od=self._pole_okres_od.text().strip(),
                 okres_do=self._pole_okres_do.text().strip(),
@@ -877,6 +884,7 @@ class KreatorFakturyDialog(QDialog):
         self._checkbox_usluga_budowlana.setChecked(szkic.usluga_budowlana)
         self._checkbox_art19a_5pkt4.setChecked(szkic.usluga_art19a_5pkt4)
         self._checkbox_okresowa.setChecked(szkic.usluga_okresowa)
+        self._checkbox_art19a_ust3_4.setChecked(szkic.usluga_art19a_ust3_4)
         # Zawsze z szkicu: bez tego wczytanie szkicu zostawia potwierdzenie z poprzedniej faktury.
         self._checkbox_potwierdzenie_wywozu.setChecked(szkic.potwierdzenie_wywozu)
         self._pole_okres_od.setText(szkic.okres_od or "")
@@ -1096,6 +1104,7 @@ class KreatorFakturyDialog(QDialog):
             "usluga_budowlana": self._checkbox_usluga_budowlana.isChecked(),
             "usluga_art19a_5pkt4": self._checkbox_art19a_5pkt4.isChecked(),
             "usluga_okresowa": self._checkbox_okresowa.isChecked(),
+            "usluga_art19a_ust3_4": self._checkbox_art19a_ust3_4.isChecked(),
             "potwierdzenie_wywozu": self._checkbox_potwierdzenie_wywozu.isChecked(),
             "okres_od": self._pole_okres_od.text().strip(),
             "okres_do": self._pole_okres_do.text().strip(),
