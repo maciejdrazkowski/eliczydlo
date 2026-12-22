@@ -1284,3 +1284,66 @@ def test_strona_banku_ma_formularze_rozdzialu_i_rozrachunkow(klient, csrf_sesji,
     assert 'action="/bank/rozlicz-rozrachunek"' in tekst
     assert 'action="/bank/cofnij-rozliczenie"' in tekst
     assert 'name="rozliczenie_id"' in tekst
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Uwaga 15 recenzji W53: odmowa „rozlicz rozrachunek” (zapis, którego nie ma) nic nie zapisuje, więc poprawione
+    wysłanie tym samym tokenem ma się wykonać. Przed poprawką token zostawał zamknięty i poprawka dostawała starą odmowę."""
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    faktura_id, rozrachunek_id = _zadekretowany_zakup_eur(ustawienia.cfg, baza_ksiegowa)
+    _wstaw_zaplate_eur(baza_ksiegowa, faktura_id=faktura_id, kwota="-5350.00")
+    klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    stare = ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id)[0]
+    klient.post(
+        "/bank/cofnij-rozliczenie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rozliczenie_id": str(stare.id)},
+    )
+    token = TOKEN + "r"
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": token,
+        "rozrachunek_id": str(rozrachunek_id),
+        "kwota": "",
+        "pozycja_id": "",
+    }
+
+    odmowa = klient.post("/bank/rozlicz-rozrachunek", data={**dane, "zapis_id": "999999"})
+
+    assert odmowa.status_code == 200 and "Nie ma zapisu o identyfikatorze 999999" in odmowa.text
+    assert ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id) == []
+
+    poprawka = klient.post("/bank/rozlicz-rozrachunek", data={**dane, "zapis_id": str(stare.zapis_id)})
+
+    assert poprawka.status_code == 200 and "zapisane" in poprawka.text
+    assert [r.zapis_id for r in ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id)] == [stare.zapis_id]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_cofniecia_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Uwaga 15 recenzji W53: odmowa „cofnij rozliczenie” (numer, którego nie ma) nic nie zdejmuje, więc poprawione
+    wysłanie tym samym tokenem ma się wykonać i cofnąć rozliczenie."""
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    faktura_id, rozrachunek_id = _zadekretowany_zakup_eur(ustawienia.cfg, baza_ksiegowa)
+    _wstaw_zaplate_eur(baza_ksiegowa, faktura_id=faktura_id, kwota="-5350.00")
+    klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    rozliczenie_id = ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id)[0].id
+    token = TOKEN + "c"
+
+    odmowa = klient.post(
+        "/bank/cofnij-rozliczenie",
+        data={"csrf": csrf_sesji, "token_operacji": token, "rozliczenie_id": "999999"},
+    )
+
+    assert odmowa.status_code == 200 and "Nie ma rozliczenia o identyfikatorze 999999" in odmowa.text
+    assert len(ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id)) == 1
+
+    poprawka = klient.post(
+        "/bank/cofnij-rozliczenie",
+        data={"csrf": csrf_sesji, "token_operacji": token, "rozliczenie_id": str(rozliczenie_id)},
+    )
+
+    assert poprawka.status_code == 200 and "cofnięte" in poprawka.text
+    assert ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id) == []

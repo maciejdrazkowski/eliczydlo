@@ -493,7 +493,9 @@ def rozlicz_rozrachunek(
             )
             return {"tekst": f"Rozliczenie #{rozliczenie} zapisane: rozrachunek {rozrachunek}, zapis {zapis_id}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_rozlicz_rozrachunek", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_rozlicz_rozrachunek", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Rozliczenie rozrachunku", wynik, stan, odswiez_widok=True)
 
 
@@ -521,7 +523,9 @@ def cofnij_rozliczenie(
             )
             return {"tekst": f"Rozliczenie #{rozliczenie} cofnięte; zapisy bez zmian."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_cofnij_rozliczenie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_cofnij_rozliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Cofnięcie rozliczenia", wynik, stan, odswiez_widok=True)
 
 
