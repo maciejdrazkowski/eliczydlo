@@ -68,6 +68,35 @@ def _wpisz(conn, od: str, do: str | None) -> None:
     )
 
 
+def test_krs_koniec_pytany_jako_ostatni_dzien_nie_jako_wznowienie(miesieczny):
+    """Art. 24 ust. 3 ustawy Prawo przedsiębiorców: skutki trwają do dnia przed wznowieniem, więc pole
+    `do` to ostatni dzień zawieszenia. Od 1.07.2026 najdalej 24 miesiące, czyli do 30.06.2028 włącznie.
+    Komunikaty mają pytać o ostatni dzień, bo wpisana data wznowienia zawiesza o jeden dzień za długo."""
+    _cfg, conn = miesieczny
+    uslugi_zawieszenie.sprawdz(conn, date(2026, 7, 1), date(2028, 6, 30), "wpis KRS", "krs")
+    with pytest.raises(NieprawidloweDaneError, match="ostatni dzień zawieszenia"):
+        uslugi_zawieszenie.sprawdz(conn, date(2026, 7, 1), date(2028, 7, 1), "wpis KRS", "krs")
+    with pytest.raises(NieprawidloweDaneError, match="ostatni dzień zawieszenia"):
+        uslugi_zawieszenie.sprawdz(conn, date(2026, 7, 1), None, "wpis KRS", "krs")
+
+
+def test_wznowienie_konczy_bezterminowe_zawieszenie_dniem_przed_wznowieniem(miesieczny, kontekst):
+    """Art. 24 ust. 2 ustawy Prawo przedsiębiorców: skutki trwają do dnia przed wznowieniem.
+    Zawieszenie bezterminowe od 14.07.2026 wznowione 1.09.2026 kończy się 31.08.2026: 14.07-31.08
+    to 18 + 31 = 49 dni, powyżej minimum 30. Wznowienie 20.07.2026 dałoby 6 dni, więc odmowa,
+    a najwcześniejsze wznowienie to 13.08.2026 (14.07 + 30 dni). Odmowa nic nie zmienia w bazie."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-07-14", None)
+    zawieszenie_id = conn.execute("SELECT id FROM okres_zawieszenia").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError, match="2026-08-13"):
+        uslugi_zawieszenie.wznow(cfg, conn, kontekst, zawieszenie_id, data_wznowienia_tekst="2026-07-20")
+    assert conn.execute("SELECT do FROM okres_zawieszenia").fetchone()[0] is None
+
+    uslugi_zawieszenie.wznow(cfg, conn, kontekst, zawieszenie_id, data_wznowienia_tekst="2026-09-01")
+    assert conn.execute("SELECT do FROM okres_zawieszenia").fetchone()[0] == "2026-08-31"
+
+
 def test_baza_odrzuca_nakladanie_okresow(miesieczny):
     _cfg, conn = miesieczny
     _wpisz(conn, "2027-02-01", "2027-03-31")
@@ -965,3 +994,225 @@ def test_import_towarow_w_zawieszonym_miesiacu_jest_art_99_ust_7b_pkt_5(miesiecz
     assert [(w[0], w[1], Decimal(w[2])) for w in wiersze] == [("IMP", "2026-08", Decimal("230.00"))]
     assert dotyczy("2026-08") is True
     assert dotyczy("2026-09") is False
+
+
+def test_pracownica_na_urlopie_wychowawczym_nie_blokuje_zawieszenia(miesieczny, monkeypatch):
+    """Art. 22 ust. 2: przedsiębiorca zatrudniający wyłącznie pracowników na urlopie może zawiesić.
+    Okres od 1.02.2027 do 31.03.2027 to 28 + 31 = 59 dni, ponad minimum 30. Potwierdzenie trafia
+    do dziennika z numerem umowy i rodzajem urlopu."""
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka,
+        "lista_umow",
+        lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)],
+    )
+    id_nowy = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2027-02-01",
+        do_tekst="2027-03-31",
+        podstawa="wniosek testowy",
+        urlopy_tekst="1=wychowawczy",
+    )
+    assert id_nowy == 1
+    wpisy = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'zawieszenie_zapisane'"
+    ).fetchall()
+    assert [json.loads(w[0])["urlopy"] for w in wpisy] == [{"1": "wychowawczy"}]
+
+
+def test_pracownik_bez_urlopu_blokuje_mimo_potwierdzenia_innego(miesieczny, monkeypatch):
+    """Wyłącznie na urlopie: jedna potwierdzona pracownica nie wystarcza, gdy druga umowa o pracę
+    bez potwierdzenia nachodzi na okres. Odmowa podaje numer tej umowy i nie zostawia wiersza."""
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    druga = dataclasses.replace(
+        _umowa_placowa("umowa_o_prace", date(2026, 1, 1), None), id=2, imie="Beata"
+    )
+    monkeypatch.setattr(
+        place_kartoteka,
+        "lista_umow",
+        lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None), druga],
+    )
+    with pytest.raises(NieprawidloweDaneError, match="nr 2 Beata Testowa"):
+        uslugi_zawieszenie.dodaj(
+            cfg,
+            conn,
+            kontekst_testowy(),
+            od_tekst="2027-02-01",
+            do_tekst="2027-03-31",
+            podstawa="wniosek testowy",
+            urlopy_tekst="1=wychowawczy",
+        )
+    assert uslugi_zawieszenie.lista(conn) == []
+
+
+def test_potwierdzenie_umowy_spoza_okresu_odmawia(miesieczny, monkeypatch):
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka,
+        "lista_umow",
+        lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)],
+    )
+    with pytest.raises(NieprawidloweDaneError, match="umowy nr 5"):
+        uslugi_zawieszenie.dodaj(
+            cfg,
+            conn,
+            kontekst_testowy(),
+            od_tekst="2027-02-01",
+            do_tekst="2027-03-31",
+            podstawa="wniosek testowy",
+            urlopy_tekst="5=macierzynski",
+        )
+    assert uslugi_zawieszenie.lista(conn) == []
+
+
+def test_parsuj_urlopy_czyta_pary_i_odrzuca_zle_wpisy():
+    assert uslugi_zawieszenie.parsuj_urlopy(" 3=wychowawczy, 4=rodzicielski ") == {
+        3: "wychowawczy",
+        4: "rodzicielski",
+    }
+    assert uslugi_zawieszenie.parsuj_urlopy("") == {}
+    with pytest.raises(NieprawidloweDaneError, match="urlop_bezplatny"):
+        uslugi_zawieszenie.parsuj_urlopy("3=urlop_bezplatny")
+    with pytest.raises(NieprawidloweDaneError, match="dwa razy"):
+        uslugi_zawieszenie.parsuj_urlopy("3=wychowawczy,3=rodzicielski")
+    with pytest.raises(NieprawidloweDaneError, match="nie jest potwierdzeniem"):
+        uslugi_zawieszenie.parsuj_urlopy("wychowawczy")
+
+
+def test_cli_zawieszenie_dodaj_przyjmuje_potwierdzenie_urlopu(tmp_path, capsys, monkeypatch):
+    _cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    oznacz_podmiot(conn)
+    conn.close()
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka,
+        "lista_umow",
+        lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)],
+    )
+    assert (
+        main(
+            [
+                "--config", str(tmp_path / "config.toml"), "podatki", "zawieszenie", "dodaj",
+                "--od", "2027-02-01", "--do", "2027-03-31", "--podstawa", "wniosek testowy",
+                "--urlopy", "1=wychowawczy",
+            ]
+        )
+        == 0
+    )
+    assert "Zapisano zawieszenie nr 1 od 2027-02-01 do 2027-03-31." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "rodzaj",
+    [
+        "macierzynski",
+        "na_warunkach_macierzynskiego",
+        "uzupelniajacy_macierzynski",
+        "wychowawczy",
+        "opiekunczy",
+        "rodzicielski",
+    ],
+)
+def test_kazdy_urlop_z_art_22_ust_2_jest_przyjmowany(rodzaj):
+    """Art. 22 ust. 2 Prawa przedsiębiorców wymienia sześć rodzajów urlopu. Każdy ma własny klucz, żaden nie wypada."""
+    assert uslugi_zawieszenie.parsuj_urlopy(f"7={rodzaj}") == {7: rodzaj}
+
+
+@pytest.mark.parametrize("rodzaj", ["ojcowski", "bezplatny"])
+def test_urlop_spoza_art_22_ust_2_jest_odrzucany(rodzaj):
+    with pytest.raises(NieprawidloweDaneError, match="nie jest potwierdzeniem urlopu"):
+        uslugi_zawieszenie.parsuj_urlopy(f"7={rodzaj}")
+
+
+def _zasilek_319_w_kartotece(conn, *, okres_od: str, okres_do: str, wymiar: str) -> None:
+    """Zasiłek 319 (urlop rodzicielski) pracownicy nr 1 w tabeli RSA. Umowa nr 1 żyje tylko w monkeypatchowanej
+    kartotece, więc klucz obcy do `umowa_placowa` nie ma wiersza; w tym teście wyłączamy go, a resztę zostawiamy."""
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, "
+        "wymiar_pracy) VALUES (1, '2027-01', '319', ?, ?, ?)",
+        (okres_od, okres_do, wymiar),
+    )
+
+
+def test_urlop_rodzicielski_z_zasilkiem_319_z_praca_odmawia_zawieszenia(miesieczny, monkeypatch):
+    """Art. 22 ust. 2: pracownik, który łączy urlop rodzicielski z pracą u tego pracodawcy, nie daje podstawy.
+    Zasiłek 319 z wymiarem 0,5 obejmuje 15.01-30.04.2027, a zawieszenie 1.02-31.03.2027 leży w jego środku.
+    Odmowa nazywa pracownika i okres zasiłku, a wiersz zawieszenia nie powstaje."""
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka, "lista_umow", lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)]
+    )
+    _zasilek_319_w_kartotece(conn, okres_od="2027-01-15", okres_do="2027-04-30", wymiar="0.5")
+    with pytest.raises(NieprawidloweDaneError, match="zasiłek 319.*0.5.*2027-01-15.*obejmuje początek") as blad:
+        uslugi_zawieszenie.dodaj(
+            cfg,
+            conn,
+            kontekst_testowy(),
+            od_tekst="2027-02-01",
+            do_tekst="2027-03-31",
+            podstawa="wniosek testowy",
+            urlopy_tekst="1=rodzicielski",
+        )
+    assert "nr 1" in str(blad.value)
+    assert uslugi_zawieszenie.lista(conn) == []
+
+
+def test_urlop_rodzicielski_bez_pracy_przechodzi_i_oswiadczenie_trafia_do_dziennika(miesieczny, monkeypatch):
+    """Zasiłek 319 z wymiarem 0 nie jest pracą, więc zawieszenie przechodzi. Rodzaj `rodzicielski` to oświadczenie,
+    że pracownik nie łączy urlopu z pracą; dziennik ma je jako osobną listę numerów umów."""
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka, "lista_umow", lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)]
+    )
+    _zasilek_319_w_kartotece(conn, okres_od="2027-01-15", okres_do="2027-04-30", wymiar="0")
+    id_nowy = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2027-02-01",
+        do_tekst="2027-03-31",
+        podstawa="wniosek testowy",
+        urlopy_tekst="1=rodzicielski",
+    )
+    assert id_nowy == 1
+    wpisy = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'zawieszenie_zapisane'"
+    ).fetchall()
+    (dane,) = [json.loads(w[0]) for w in wpisy]
+    assert dane["oswiadczenie_nie_laczy_z_praca"] == [1]
+    assert dane["urlopy"] == {"1": "rodzicielski"}
+
+
+def test_zasilek_319_poza_okresem_zawieszenia_nie_odmawia(miesieczny, monkeypatch):
+    """Zasiłek 319 z wymiarem 0,5 w maju i czerwcu 2027 nie nachodzi na zawieszenie 1.02-31.03.2027."""
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka, "lista_umow", lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)]
+    )
+    _zasilek_319_w_kartotece(conn, okres_od="2027-05-01", okres_do="2027-06-30", wymiar="0.5")
+    id_nowy = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2027-02-01",
+        do_tekst="2027-03-31",
+        podstawa="wniosek testowy",
+        urlopy_tekst="1=rodzicielski",
+    )
+    assert id_nowy == 1
