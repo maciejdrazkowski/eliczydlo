@@ -202,11 +202,21 @@ def _modul_cli() -> types.ModuleType:
 def _odmowa_stala(powrot: ast.Return) -> bool:
     """Bramka odmowy: `return None` albo stała niezerowa (`return 1`), czyli kod wyjścia, po którym polecenie
     nie idzie dalej. Taka bramka mówi „nie” przy domyślnych argumentach, więc polecenie za nią, które zapisuje
-    po potwierdzeniu, musi zostać w analizie. `return 0` to koniec wyboru: gałąź skończyła się sukcesem, a kod
-    po niej należy do innej gałęzi, więc nie jest bramką."""
+    po potwierdzeniu, musi zostać w analizie. `return 0` nie jest bramką: kończy przepływ tylko w gałęzi wyboru
+    podpolecenia (`_wybor_podpolecenia`), a poza nią to bramka podglądu, np. `if not args.zatwierdz`."""
     if powrot.value is None:
         return True
     return isinstance(powrot.value, ast.Constant) and powrot.value.value != 0
+
+
+def _wybor_podpolecenia(test: ast.expr) -> bool:
+    """Warunek wybiera podpolecenie, gdy mówi o selektorze `*polecenie` (np. `args.sme_polecenie == "ustaw"`).
+    Bramka podglądu (`if not args.zatwierdz`) takiego selektora nie ma."""
+    return any(
+        (isinstance(w, ast.Attribute) and w.attr.endswith("polecenie"))
+        or (isinstance(w, ast.Name) and w.id.endswith("polecenie"))
+        for w in ast.walk(test)
+    )
 
 
 def _zbierz(
@@ -216,6 +226,7 @@ def _zbierz(
     lokalne: set[str],
     out: list[ast.stmt],
     nieroz: list[int],
+    wybor: bool = True,
 ) -> bool:
     """Instrukcje, które wykona liść. Zwraca True, gdy przepływ kończy `return`.
 
@@ -223,6 +234,7 @@ def _zbierz(
     przestają mieć znane wartości. `nieroz` zbiera linie takich warunków."""
     for s in stmty:
         if isinstance(s, ast.If):
+            wyb = _wybor_podpolecenia(s.test)
             try:
                 wynik: bool | None = bool(_wartosc(s.test, ns, env, lokalne))
             except _Niewiadome:
@@ -232,8 +244,8 @@ def _zbierz(
                 env_a, env_b = dict(env), dict(env)
                 out_a: list[ast.stmt] = []
                 out_b: list[ast.stmt] = []
-                ta = _zbierz(s.body, ns, env_a, lokalne, out_a, nieroz)
-                tb = _zbierz(s.orelse, ns, env_b, lokalne, out_b, nieroz)
+                ta = _zbierz(s.body, ns, env_a, lokalne, out_a, nieroz, wyb)
+                tb = _zbierz(s.orelse, ns, env_b, lokalne, out_b, nieroz, wyb)
                 out.extend(out_a)
                 out.extend(out_b)
                 for nazwa in _przypisane([*s.body, *s.orelse]):
@@ -241,15 +253,15 @@ def _zbierz(
                 if ta and tb:
                     return True
                 continue
-            if _zbierz(s.body if wynik else s.orelse, ns, env, lokalne, out, nieroz):
+            if _zbierz(s.body if wynik else s.orelse, ns, env, lokalne, out, nieroz, wyb):
                 return True
         elif isinstance(s, ast.Try):
             for blok in [s.body, *[h.body for h in s.handlers], s.orelse, s.finalbody]:
-                _zbierz(blok, ns, env, lokalne, out, nieroz)
+                _zbierz(blok, ns, env, lokalne, out, nieroz, wybor)
             for nazwa in _przypisane([s]):
                 env.pop(nazwa, None)
         elif isinstance(s, ast.With):
-            if _zbierz(s.body, ns, env, lokalne, out, nieroz):
+            if _zbierz(s.body, ns, env, lokalne, out, nieroz, wybor):
                 return True
         elif isinstance(s, ast.Assign) and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name):
             out.append(s)
@@ -263,7 +275,10 @@ def _zbierz(
             for nazwa in _przypisane([s]):
                 env.pop(nazwa, None)
             if isinstance(s, ast.Return) and not _odmowa_stala(s):
-                return True
+                # `return 0` poza gałęzią wyboru podpolecenia to bramka podglądu: nie kończy przepływu.
+                zero = isinstance(s.value, ast.Constant) and s.value.value == 0
+                if wybor or not zero:
+                    return True
     return False
 
 
@@ -517,6 +532,22 @@ def test_liscie_sme_ustaw_nie_wola_wydruku_informacji():
     }
     assert "zapisz_zwolnienie_sme" in wolane
     assert "wydruk_informacji_sme" not in wolane
+
+
+def test_import_historii_fa3_zapisuje_mimo_bramki_podgladu():
+    """`import-historii fa3` bez `--zatwierdz` wraca `return 0` z bramki podglądu, a zapis (`zatwierdz_faktury_fa3`)
+    stoi za nią. Bramka nie wybiera podpolecenia, więc nie kończy przepływu i zapis zostaje w analizie. Bez tej
+    poprawki liść wyglądał na odczyt, a `zatwierdz_faktury_fa3` nie trafiał do wołanych."""
+    ns = _przestrzen(_parser(), ("import-historii", "fa3"))
+    funkcja = _modul_cli().__dict__["_polecenie_import_historii_fa3"]
+    wolane = {
+        w.func.attr
+        for s in _cialo(funkcja, ns)
+        for w in ast.walk(s)
+        if isinstance(w, ast.Call) and isinstance(w.func, ast.Attribute)
+    }
+    assert "zatwierdz_faktury_fa3" in wolane
+    assert _analiza()["import-historii fa3"].zapisuje
 
 
 def test_kazdy_zapis_bez_adaptera_ma_wpis():
