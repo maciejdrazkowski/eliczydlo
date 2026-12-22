@@ -2524,7 +2524,8 @@ def test_formularz_zagraniczny_mowi_co_dzieje_sie_z_adresem_przy_art17(
 
     tekst = klient.get("/faktury-zakup?rok=2026").text
 
-    assert "przy art. 17 idzie do faktury" in tekst
+    # Etykieta w `zakup.html` mówi, że adres idzie do faktury też przy art. 17, a nie każe zostawić go pustym.
+    assert "przy art. 17 idzie też do faktury" in tekst
     assert "Przy dostawie towaru art. 17 zostaw puste" not in tekst
 
 
