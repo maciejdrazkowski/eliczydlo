@@ -31,6 +31,16 @@ _POL_REJESTRACJA = "oss_rejestracja"
 _POL_KURS = "oss_kurs_ebc"
 _POL_DEKLARACJA = "oss_deklaracja"
 _POL_ZLOZENIE = "oss_zlozenie"
+_POL_IOSS_STAN = "ioss_stan"
+_POL_IOSS_ZGLOSZENIE = "ioss_zgloszenie"
+_POL_IOSS_DEKLARACJA = "ioss_deklaracja"
+_POL_IOSS_EWIDENCJA = "ioss_ewidencja"
+_POL_IOSS_ZLOZENIE = "ioss_zlozenie"
+_POL_IOSS_ZESTAWIENIE_LISTA = "ioss_zestawienie_lista"
+_POL_IOSS_ZESTAWIENIE_DODAJ = "ioss_zestawienie_dodaj"
+_POL_IOSS_ZESTAWIENIE_USUN = "ioss_zestawienie_usun"
+_POL_IOSS_BRAK_SPRZEDAZY = "ioss_brak_sprzedazy"
+_POL_IOSS_BRAK_COFNIECIE = "ioss_brak_sprzedazy_cofnij"
 
 
 def _kontener(uklad: QHBoxLayout) -> QWidget:
@@ -43,6 +53,12 @@ def _kontener(uklad: QHBoxLayout) -> QWidget:
 def _kwartaly() -> QComboBox:
     wybor = QComboBox()
     wybor.addItems(["1", "2", "3", "4"])
+    return wybor
+
+
+def _miesiace() -> QComboBox:
+    wybor = QComboBox()
+    wybor.addItems([str(m) for m in range(1, 13)])
     return wybor
 
 
@@ -145,6 +161,143 @@ class EkranOss(QWidget):
         self._karta_zlozenie = Karta("Odnotowanie złożenia VIU-DO")
         self._karta_zlozenie.dodaj(_kontener(pasek_zlozenie))
 
+        # --- IOSS: procedura importu (art. 138a-138h), te same adaptery co CLI `oss ioss-*` ---
+        self._numer_im = QLineEdit()
+        self._numer_im.setPlaceholderText("IMxxxyyyyyyz")
+        self._dzien_zgloszenia_ioss = QLineEdit()
+        self._dzien_zgloszenia_ioss.setPlaceholderText("RRRR-MM-DD")
+        self._posrednik_ioss = QLineEdit()
+        self._posrednik_ioss.setPlaceholderText("pośrednik: nieobsługiwany, zostaw puste")
+        self._przycisk_ioss_zgloszenie = QPushButton("Zgłoś IOSS")
+        self._przycisk_ioss_zgloszenie.clicked.connect(self.zarejestruj_ioss)
+        pasek_ioss_zgloszenie = QHBoxLayout()
+        for etykieta, pole in (
+            ("Numer IM", self._numer_im),
+            ("Od dnia", self._dzien_zgloszenia_ioss),
+            ("Pośrednik", self._posrednik_ioss),
+        ):
+            pasek_ioss_zgloszenie.addWidget(QLabel(etykieta))
+            pasek_ioss_zgloszenie.addWidget(pole)
+        pasek_ioss_zgloszenie.addWidget(self._przycisk_ioss_zgloszenie)
+
+        self._dzien_stanu_ioss = QLineEdit()
+        self._dzien_stanu_ioss.setPlaceholderText("RRRR-MM-DD")
+        self._przycisk_ioss_stan = QPushButton("Pokaż zgłoszenie i próg")
+        self._przycisk_ioss_stan.clicked.connect(self.pokaz_ioss_stan)
+        pasek_ioss_stan = QHBoxLayout()
+        pasek_ioss_stan.addWidget(QLabel("Stan na dzień"))
+        pasek_ioss_stan.addWidget(self._dzien_stanu_ioss)
+        pasek_ioss_stan.addWidget(self._przycisk_ioss_stan)
+        pasek_ioss_stan.addStretch()
+
+        self._rok_ioss = QLineEdit()
+        self._rok_ioss.setPlaceholderText("RRRR")
+        self._miesiac_ioss = _miesiace()
+        self._przycisk_ioss_deklaracja = QPushButton("Pokaż deklarację")
+        self._przycisk_ioss_deklaracja.clicked.connect(self.pokaz_ioss_deklaracje)
+        self._przycisk_ioss_ewidencja = QPushButton("Pokaż zestawienie IOSS za rok")
+        self._przycisk_ioss_ewidencja.clicked.connect(self.pokaz_ioss_ewidencje)
+        pasek_ioss_okres = QHBoxLayout()
+        pasek_ioss_okres.addWidget(QLabel("Rok"))
+        pasek_ioss_okres.addWidget(self._rok_ioss)
+        pasek_ioss_okres.addWidget(QLabel("Miesiąc"))
+        pasek_ioss_okres.addWidget(self._miesiac_ioss)
+        pasek_ioss_okres.addWidget(self._przycisk_ioss_deklaracja)
+        pasek_ioss_okres.addWidget(self._przycisk_ioss_ewidencja)
+        pasek_ioss_okres.addStretch()
+
+        self._dzien_zlozenia_ioss = QLineEdit()
+        self._dzien_zlozenia_ioss.setPlaceholderText("RRRR-MM-DD")
+        self._identyfikator_ioss = QLineEdit()
+        self._identyfikator_ioss.setPlaceholderText("identyfikator z UPO (nieobowiązkowy)")
+        self._przycisk_ioss_zlozenie = QPushButton("Odnotuj złożenie VIOSS-DO")
+        self._przycisk_ioss_zlozenie.clicked.connect(self.odnotuj_ioss_zlozenie)
+        pasek_ioss_zlozenie = QHBoxLayout()
+        pasek_ioss_zlozenie.addWidget(QLabel("Złożono"))
+        pasek_ioss_zlozenie.addWidget(self._dzien_zlozenia_ioss)
+        pasek_ioss_zlozenie.addWidget(self._identyfikator_ioss)
+        pasek_ioss_zlozenie.addWidget(self._przycisk_ioss_zlozenie)
+
+        self._karta_ioss = Karta("Procedura importu IOSS (art. 138a-138h)")
+        self._karta_ioss.dodaj(QLabel(
+            "Przesyłki do 150 euro, sprzedaż konsumentom z UE. Zgłoszenie z numerem IM. Próg 150 euro: dla faktury "
+            "w złotych liczy się go z kursu EBC z pierwszego dnia roboczego października. Faktur IOSS program nie wystawia: sprzedaż wpisuje się "
+            "w zestawieniu miesięcznym. Program niczego nie wysyła."
+        ))
+        self._karta_ioss.dodaj(_kontener(pasek_ioss_zgloszenie))
+        self._karta_ioss.dodaj(_kontener(pasek_ioss_stan))
+        self._karta_ioss.dodaj(_kontener(pasek_ioss_okres))
+        self._karta_ioss.dodaj(_kontener(pasek_ioss_zlozenie))
+
+        # Zestawienie miesięczne: sprzedaż IOSS wpisuje się z miesiąca (państwo, stawka, netto w walucie, kurs
+        # dla PLN), bo program nie wystawia faktury IOSS. Rok i miesiąc są z pól procedury wyżej.
+        self._kraj_ioss = QLineEdit()
+        self._kraj_ioss.setPlaceholderText("DE")
+        self._stawka_ioss = QLineEdit()
+        self._stawka_ioss.setPlaceholderText("np. 19")
+        self._netto_ioss = QLineEdit()
+        self._netto_ioss.setPlaceholderText("np. 120,50")
+        self._waluta_ioss = QComboBox()
+        self._waluta_ioss.addItems(["EUR", "PLN"])
+        self._kurs_ioss = QLineEdit()
+        self._kurs_ioss.setPlaceholderText("tylko PLN: zł za euro, np. 4,25")
+        self._przycisk_ioss_dodaj = QPushButton("Dodaj wpis")
+        self._przycisk_ioss_dodaj.clicked.connect(self.dodaj_ioss_zestawienie)
+        pasek_ioss_wpis = QHBoxLayout()
+        kontrolka: QWidget
+        for etykieta, kontrolka in (
+            ("Państwo", self._kraj_ioss),
+            ("Stawka %", self._stawka_ioss),
+            ("Netto", self._netto_ioss),
+            ("Waluta", self._waluta_ioss),
+            ("Kurs", self._kurs_ioss),
+        ):
+            pasek_ioss_wpis.addWidget(QLabel(etykieta))
+            pasek_ioss_wpis.addWidget(kontrolka)
+        pasek_ioss_wpis.addWidget(self._przycisk_ioss_dodaj)
+        pasek_ioss_wpis.addStretch()
+
+        self._przycisk_ioss_lista = QPushButton("Pokaż wpisy miesiąca")
+        self._przycisk_ioss_lista.clicked.connect(self.pokaz_ioss_zestawienie)
+        pasek_ioss_lista = QHBoxLayout()
+        pasek_ioss_lista.addWidget(self._przycisk_ioss_lista)
+        pasek_ioss_lista.addStretch()
+
+        self._id_wpisu_ioss = QLineEdit()
+        self._id_wpisu_ioss.setPlaceholderText("nr wpisu z listy")
+        self._przycisk_ioss_usun = QPushButton("Usuń wpis")
+        self._przycisk_ioss_usun.clicked.connect(self.usun_ioss_zestawienie)
+        pasek_ioss_usun = QHBoxLayout()
+        pasek_ioss_usun.addWidget(QLabel("Nr wpisu"))
+        pasek_ioss_usun.addWidget(self._id_wpisu_ioss)
+        pasek_ioss_usun.addWidget(self._przycisk_ioss_usun)
+        pasek_ioss_usun.addStretch()
+
+        self._dzien_braku_ioss = QLineEdit()
+        self._dzien_braku_ioss.setPlaceholderText("RRRR-MM-DD, po końcu miesiąca, nie później niż dziś")
+        self._przycisk_ioss_brak = QPushButton("Potwierdź brak sprzedaży")
+        self._przycisk_ioss_brak.clicked.connect(self.potwierdz_ioss_brak_sprzedazy)
+        pasek_ioss_brak = QHBoxLayout()
+        pasek_ioss_brak.addWidget(QLabel("Potwierdzono"))
+        pasek_ioss_brak.addWidget(self._dzien_braku_ioss)
+        pasek_ioss_brak.addWidget(self._przycisk_ioss_brak)
+        self._przycisk_ioss_brak_cofnij = QPushButton("Cofnij potwierdzenie")
+        self._przycisk_ioss_brak_cofnij.clicked.connect(self.cofnij_ioss_brak_sprzedazy)
+        pasek_ioss_brak.addWidget(self._przycisk_ioss_brak_cofnij)
+        pasek_ioss_brak.addStretch()
+
+        self._karta_ioss.dodaj(QLabel(
+            "Zestawienie miesięczne: wpis to państwo, stawka tego państwa i netto w walucie. Sprzedaż do "
+            "konsumenta w Polsce wpisujesz z krajem PL, a nie fakturą krajową 23 %. Wpisuj tylko przesyłki do 150 euro każda, bez wyrobów akcyzowych; "
+            "program nie sprawdza progu z sumy. Kurs złotego "
+            "do euro jest jeden za miesiąc. Miesiąc bez wpisu nie daje deklaracji zerowej, dopóki nie "
+            "potwierdzisz braku sprzedaży."
+        ))
+        self._karta_ioss.dodaj(_kontener(pasek_ioss_wpis))
+        self._karta_ioss.dodaj(_kontener(pasek_ioss_lista))
+        self._karta_ioss.dodaj(_kontener(pasek_ioss_usun))
+        self._karta_ioss.dodaj(_kontener(pasek_ioss_brak))
+
         # --- wynik ---
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
@@ -158,13 +311,30 @@ class EkranOss(QWidget):
         uklad.addWidget(self._karta_kurs)
         uklad.addWidget(self._karta_deklaracja)
         uklad.addWidget(self._karta_zlozenie)
+        uklad.addWidget(self._karta_ioss)
         uklad.addWidget(self._karta_wynik, 1)
 
         self._zajetosc = NakladkaZajetosci(self)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for pol in (_POL_STAN, _POL_REJESTRACJA, _POL_KURS, _POL_DEKLARACJA, _POL_ZLOZENIE):
+        for pol in (
+            _POL_STAN,
+            _POL_REJESTRACJA,
+            _POL_KURS,
+            _POL_DEKLARACJA,
+            _POL_ZLOZENIE,
+            _POL_IOSS_STAN,
+            _POL_IOSS_ZGLOSZENIE,
+            _POL_IOSS_DEKLARACJA,
+            _POL_IOSS_EWIDENCJA,
+            _POL_IOSS_ZLOZENIE,
+            _POL_IOSS_ZESTAWIENIE_LISTA,
+            _POL_IOSS_ZESTAWIENIE_DODAJ,
+            _POL_IOSS_ZESTAWIENIE_USUN,
+            _POL_IOSS_BRAK_SPRZEDAZY,
+            _POL_IOSS_BRAK_COFNIECIE,
+        ):
             router.zarejestruj(pol, self._blad)
 
     # --- zlecenia ---
@@ -237,14 +407,181 @@ class EkranOss(QWidget):
             opis="Złożenie VIU-DO",
         )
 
+    def pokaz_ioss_stan(self) -> None:
+        tekst = self._dzien_stanu_ioss.text().strip()
+        if not tekst:
+            self._wynik.setPlainText("Podaj dzień (RRRR-MM-DD), na który pokazać zgłoszenie i próg IOSS.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek, _POL_IOSS_STAN, polecenia.stan_ioss, na_dzien=tekst, opis="Zgłoszenie i próg IOSS"
+        )
+
+    def zarejestruj_ioss(self) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_ZGLOSZENIE,
+            polecenia.zarejestruj_ioss,
+            numer_im=self._numer_im.text().strip(),
+            data_zgloszenia=self._dzien_zgloszenia_ioss.text().strip(),
+            posrednik_numer_im=self._posrednik_ioss.text().strip() or None,
+            opis="Zgłoszenie IOSS",
+        )
+
+    def pokaz_ioss_deklaracje(self) -> None:
+        rok = self._rok_ioss.text().strip()
+        if not rok.isdigit():
+            self._wynik.setPlainText("Podaj rok deklaracji IOSS (liczbę, np. 2027).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_DEKLARACJA,
+            polecenia.wydruk_ioss,
+            rok=int(rok),
+            miesiac=int(self._miesiac_ioss.currentText()),
+            opis="Deklaracja IOSS",
+        )
+
+    def pokaz_ioss_ewidencje(self) -> None:
+        rok = self._rok_ioss.text().strip()
+        if not rok.isdigit():
+            self._wynik.setPlainText("Podaj rok zestawienia IOSS (liczbę, np. 2027).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_EWIDENCJA,
+            polecenia.ewidencja_ioss,
+            rok=int(rok),
+            opis="Zestawienie IOSS",
+        )
+
+    def odnotuj_ioss_zlozenie(self) -> None:
+        rok = self._rok_ioss.text().strip()
+        if not rok.isdigit():
+            self._wynik.setPlainText("Podaj rok deklaracji IOSS, którą odnotować (liczbę, np. 2027).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_ZLOZENIE,
+            polecenia.zloz_ioss,
+            rok=int(rok),
+            miesiac=int(self._miesiac_ioss.currentText()),
+            zlozono=self._dzien_zlozenia_ioss.text().strip(),
+            identyfikator=self._identyfikator_ioss.text().strip() or None,
+            opis="Złożenie VIOSS-DO",
+        )
+
+    def pokaz_ioss_zestawienie(self) -> None:
+        rok = self._rok_ioss.text().strip()
+        if not rok.isdigit():
+            self._wynik.setPlainText("Podaj rok zestawienia IOSS (liczbę, np. 2027).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_ZESTAWIENIE_LISTA,
+            polecenia.lista_zestawienia_ioss,
+            rok=int(rok),
+            miesiac=int(self._miesiac_ioss.currentText()),
+            opis="Zestawienie miesięczne IOSS",
+        )
+
+    def dodaj_ioss_zestawienie(self) -> None:
+        rok = self._rok_ioss.text().strip()
+        if not rok.isdigit():
+            self._wynik.setPlainText("Podaj rok wpisu do zestawienia IOSS (liczbę, np. 2027).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_ZESTAWIENIE_DODAJ,
+            polecenia.zapisz_zestawienie_ioss,
+            rok=int(rok),
+            miesiac=int(self._miesiac_ioss.currentText()),
+            kraj=self._kraj_ioss.text().strip(),
+            stawka_panstwa=self._stawka_ioss.text().strip(),
+            netto=self._netto_ioss.text().strip(),
+            waluta=self._waluta_ioss.currentText(),
+            kurs_pln=self._kurs_ioss.text().strip() or None,
+            opis="Wpis zestawienia IOSS",
+        )
+
+    def usun_ioss_zestawienie(self) -> None:
+        numer = self._id_wpisu_ioss.text().strip()
+        if not numer.isdigit():
+            self._wynik.setPlainText("Podaj numer wpisu z listy zestawienia (liczbę).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_ZESTAWIENIE_USUN,
+            polecenia.usun_zestawienie_ioss,
+            id_wpisu=int(numer),
+            opis="Usunięcie wpisu zestawienia IOSS",
+        )
+
+    def potwierdz_ioss_brak_sprzedazy(self) -> None:
+        rok = self._rok_ioss.text().strip()
+        if not rok.isdigit():
+            self._wynik.setPlainText("Podaj rok miesiąca, którego brak sprzedaży potwierdzasz (liczbę, np. 2027).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_BRAK_SPRZEDAZY,
+            polecenia.potwierdz_brak_sprzedazy_ioss,
+            rok=int(rok),
+            miesiac=int(self._miesiac_ioss.currentText()),
+            potwierdzono=self._dzien_braku_ioss.text().strip(),
+            opis="Potwierdzenie braku sprzedaży IOSS",
+        )
+
+    def cofnij_ioss_brak_sprzedazy(self) -> None:
+        rok = self._rok_ioss.text().strip()
+        if not rok.isdigit():
+            self._wynik.setPlainText("Podaj rok miesiąca, którego potwierdzenie cofasz (liczbę, np. 2027).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_BRAK_COFNIECIE,
+            polecenia.cofnij_brak_sprzedazy_ioss,
+            rok=int(rok),
+            miesiac=int(self._miesiac_ioss.currentText()),
+            opis="Cofnięcie potwierdzenia braku sprzedaży IOSS",
+        )
+
     # --- wyniki ---
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._ustaw_zajety(False)
-        if id_polecenia == _POL_STAN or id_polecenia == _POL_DEKLARACJA:
+        if id_polecenia in (
+            _POL_STAN,
+            _POL_DEKLARACJA,
+            _POL_IOSS_STAN,
+            _POL_IOSS_DEKLARACJA,
+            _POL_IOSS_EWIDENCJA,
+            _POL_IOSS_ZESTAWIENIE_LISTA,
+        ):
             self._wynik.setPlainText(str(wynik))
+        elif id_polecenia == _POL_IOSS_ZGLOSZENIE:
+            self._wynik.setPlainText("Zgłoszenie IOSS zapisane.")
+        elif id_polecenia == _POL_IOSS_ZLOZENIE:
+            self._wynik.setPlainText(f"Złożenie VIOSS-DO odnotowane: wpis rejestru złożeń id={wynik}.")
+        elif id_polecenia == _POL_IOSS_ZESTAWIENIE_DODAJ:
+            self._wynik.setPlainText(f"Zestawienie IOSS: wpis nr {wynik} zapisany.")
+        elif id_polecenia == _POL_IOSS_ZESTAWIENIE_USUN:
+            self._wynik.setPlainText("Zestawienie IOSS: wpis usunięty.")
+        elif id_polecenia == _POL_IOSS_BRAK_SPRZEDAZY:
+            self._wynik.setPlainText("Brak sprzedaży IOSS potwierdzony.")
+        elif id_polecenia == _POL_IOSS_BRAK_COFNIECIE:
+            self._wynik.setPlainText("Potwierdzenie braku sprzedaży IOSS cofnięte.")
         elif id_polecenia == _POL_REJESTRACJA:
             self._wynik.setPlainText("Rejestracja w OSS zapisana.")
         elif id_polecenia == _POL_KURS:
@@ -268,6 +605,16 @@ class EkranOss(QWidget):
         self._przycisk_kurs.setEnabled(not zajety)
         self._przycisk_deklaracja.setEnabled(not zajety)
         self._przycisk_zlozenie.setEnabled(not zajety)
+        self._przycisk_ioss_zgloszenie.setEnabled(not zajety)
+        self._przycisk_ioss_stan.setEnabled(not zajety)
+        self._przycisk_ioss_deklaracja.setEnabled(not zajety)
+        self._przycisk_ioss_ewidencja.setEnabled(not zajety)
+        self._przycisk_ioss_zlozenie.setEnabled(not zajety)
+        self._przycisk_ioss_dodaj.setEnabled(not zajety)
+        self._przycisk_ioss_lista.setEnabled(not zajety)
+        self._przycisk_ioss_usun.setEnabled(not zajety)
+        self._przycisk_ioss_brak.setEnabled(not zajety)
+        self._przycisk_ioss_brak_cofnij.setEnabled(not zajety)
         if zajety:
             self._zajetosc.pokaz("Przetwarzanie…")
         else:

@@ -271,7 +271,7 @@ def _oss_pozycji(wiersz: WierszPozycji, *, pozycja: int) -> OssPozycja | None:
     if rodzaj is None:
         if stawka is not None or zrodlo is not None:
             raise BladFormularzaFakturyError(
-                "oss", "stawka państwa albo źródło bez rodzaju sprzedaży (wsto, tbe, poza_oss).", pozycja=pozycja
+                "oss", "stawka państwa albo źródło bez rodzaju sprzedaży (wsto, tbe, poza_oss, ioss, ioss_akcyza).", pozycja=pozycja
             )
         return None
     try:

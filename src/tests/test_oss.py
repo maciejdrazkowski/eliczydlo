@@ -159,13 +159,14 @@ def test_w_euro_pln_po_kursie_ebc_eur_bez_zmian_inna_waluta_odmowa():
         oss_model.w_euro(Decimal("1"), "USD", Decimal("4"))
 
 
-def test_termin_viu_do_koniec_miesiaca_po_kwartale_i_przesuniecie():
+def test_termin_viu_do_koniec_miesiaca_po_kwartale_bez_przesuniecia():
     # Q1 2027: 30.04.2027 to piątek, bez przesunięcia.
     assert terminarz_model.termin_viu_do(2027, 1).data == date(2027, 4, 30)
-    # Q4 2026: 31.01.2027 to niedziela, więc art. 130c ust. 3 i art. 12 § 5 OP dają 1.02.2027.
+    # Q4 2026: 31.01.2027 to niedziela. Art. 130c ust. 3 mówi, że termin upływa również wtedy,
+    # więc termin zostaje 31.01.2027 (bez przesunięcia na poniedziałek 1.02).
     termin = terminarz_model.termin_viu_do(2026, 4)
     assert termin.data_ustawowa == date(2027, 1, 31)
-    assert termin.data == date(2027, 2, 1)
+    assert termin.data == date(2027, 1, 31)
 
 
 def test_oss_pozycja_odmawia_zlego_rodzaju_stawki_i_zrodla():
@@ -213,8 +214,10 @@ def test_deklaracja_pusty_kwartal_to_deklaracja_zerowa_z_terminem(cfg_i_baza):
     assert dekl.vat_ogolem == Decimal("0")
     tekst = polecenia.wydruk_viu_do(cfg, conn, rok=2027, kwartal=2, kontekst=_kontekst())
     assert "Brak sprzedaży" in tekst
-    # 31.07.2027 to sobota: termin przesuwa się na poniedziałek 2.08.2027 (art. 130c ust. 3 ustawy o VAT).
-    assert "2027-08-02" in tekst
+    # 31.07.2027 to sobota. Art. 130c ust. 3 ustawy o VAT: termin upływa również w sobotę, więc nie
+    # przesuwa się na poniedziałek; program podaje datę z tekstu ustawy.
+    assert "2027-07-31" in tekst
+    assert "2027-08-02" not in tekst
 
 
 def test_deklaracja_pln_bez_kursu_ebc_odmawia(cfg_i_baza):
@@ -404,7 +407,8 @@ def test_skrzynka_oss_wymienia_niezlozone_kwartaly_i_zdejmuje_zlozony(cfg_i_baza
     )
     pozostale = uslugi_skrzynka._pozycje_oss(conn, dzisiaj)
     assert [p.identyfikator for p in pozostale] == ["viu-do:2026-K4"]
-    assert pozostale[0].termin == date(2027, 2, 1)
+    # 31.01.2027 to niedziela; art. 130c ust. 3 VAT: termin nie przesuwa się na poniedziałek.
+    assert pozostale[0].termin == date(2027, 1, 31)
 
 
 def test_skrzynka_oss_bez_zgloszenia_nie_ma_pozycji_vat_ue_oss(cfg_i_baza):
@@ -486,7 +490,10 @@ def _dane(*, pozycje, nabywca_kod: str, data: date, waluta: str = "PLN",
     kurs_nbp = None
     if kurs is not None:
         # Kurs z ostatniego dnia roboczego przed wystawieniem (art. 31a ust. 1 i 2 ustawy o VAT).
-        ostatni_roboczy = data - timedelta(days=3 if data.weekday() == 0 else 1)
+        # Pomijane są soboty i niedziele; w datach tych testów nie wypada święto.
+        ostatni_roboczy = data - timedelta(days=1)
+        while ostatni_roboczy.weekday() >= 5:
+            ostatni_roboczy -= timedelta(days=1)
         kurs_nbp = KursNbp(waluta=waluta, kurs=kurs, tabela="1/A/NBP/2027", data_publikacji=ostatni_roboczy)
     return DaneFaktury(
         numer="FV/2027/1",

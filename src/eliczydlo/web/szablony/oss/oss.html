@@ -79,4 +79,107 @@
     <button type="submit">Odnotuj złożenie</button>
   </form>
 </section>
+
+<section aria-labelledby="naglowek-ioss">
+  <div class="karta-naglowek"><h2 id="naglowek-ioss">Procedura importu IOSS (art. 138a-138h)</h2></div>
+  <p class="podtytul">Przesyłki do 150 euro, sprzedaż konsumentom z UE. Próg 150 euro: dla faktury w euro porównuje się kwotę w euro, a dla faktury w złotych liczy się go z kursu EBC z pierwszego dnia roboczego października roku poprzedniego. Faktur IOSS program nie wystawia: sprzedaż wpisuje się w zestawieniu miesięcznym. Program niczego nie wysyła.</p>
+  <form method="post" action="/oss/ioss-zgloszenie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ioss_zgloszenie }}">
+    <label for="ioss-numer-im">Numer IM (IMxxxyyyyyyz)</label>
+    <input type="text" id="ioss-numer-im" name="numer_im" required>
+    <label for="ioss-zgloszenie-dzien">Od dnia (RRRR-MM-DD)</label>
+    <input type="text" id="ioss-zgloszenie-dzien" name="data_zgloszenia" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
+    <label for="ioss-posrednik">Pośrednik (program go nie obsługuje: zostaw puste)</label>
+    <input type="text" id="ioss-posrednik" name="posrednik">
+    <button type="submit">Zgłoś IOSS</button>
+  </form>
+  <form method="get" action="/oss">
+    <input type="hidden" name="na_dzien" value="{{ dzien }}">
+    <label for="ioss-dzien">Stan na dzień (RRRR-MM-DD)</label>
+    <input type="text" id="ioss-dzien" name="ioss_dzien" value="{{ ioss_dzien }}" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}">
+    <label for="ioss-rok">Rok (RRRR)</label>
+    <input type="text" id="ioss-rok" name="ioss_rok" value="{{ ioss_rok }}" inputmode="numeric">
+    <label for="ioss-miesiac">Miesiąc</label>
+    <select id="ioss-miesiac" name="ioss_miesiac">
+      {% for m in miesiace %}<option value="{{ m }}"{% if m == ioss_miesiac %} selected{% endif %}>{{ m }}</option>{% endfor %}
+    </select>
+    <button type="submit" name="ioss_co" value="stan">Pokaż zgłoszenie i próg</button>
+    <button type="submit" name="ioss_co" value="deklaracja">Pokaż deklarację za miesiąc</button>
+    <button type="submit" name="ioss_co" value="zestawienie">Pokaż wpisy zestawienia za miesiąc</button>
+    <button type="submit" name="ioss_co" value="ewidencja">Pokaż zestawienie IOSS za rok</button>
+  </form>
+  {% if ioss_tekst %}<pre class="kod-blok" id="oss-ioss">{{ ioss_tekst }}</pre>{% endif %}
+  <p class="podtytul">Zestawienie miesięczne: wpis to państwo, stawka tego państwa i netto w walucie wpisu. Sprzedaż do konsumenta w Polsce wpisujesz z krajem PL, a nie fakturą krajową 23 %. Wpisuj tylko przesyłki do 150 euro każdą, bez wyrobów akcyzowych; program nie sprawdza progu z sumy. Kurs złotego do euro (tylko dla PLN) jest jeden za miesiąc. Miesiąc bez wpisu nie daje deklaracji zerowej, dopóki nie potwierdzisz braku sprzedaży.</p>
+  <form method="post" action="/oss/ioss-zestawienie-dodaj">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ioss_zestawienie }}">
+    <label for="ioss-zest-rok">Rok (RRRR)</label>
+    <input type="text" id="ioss-zest-rok" name="rok" inputmode="numeric" required>
+    <label for="ioss-zest-miesiac">Miesiąc</label>
+    <select id="ioss-zest-miesiac" name="miesiac">
+      {% for m in miesiace %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+    </select>
+    <label for="ioss-zest-kraj">Państwo konsumpcji (np. DE)</label>
+    <input type="text" id="ioss-zest-kraj" name="kraj" pattern="[A-Za-z]{2}" required>
+    <label for="ioss-zest-stawka">Stawka VAT tego państwa (%)</label>
+    <input type="text" id="ioss-zest-stawka" name="stawka" inputmode="decimal" required>
+    <label for="ioss-zest-netto">Netto w walucie wpisu</label>
+    <input type="text" id="ioss-zest-netto" name="netto" inputmode="decimal" required>
+    <label for="ioss-zest-waluta">Waluta</label>
+    <select id="ioss-zest-waluta" name="waluta">
+      <option value="EUR">EUR</option>
+      <option value="PLN">PLN</option>
+    </select>
+    <label for="ioss-zest-kurs">Kurs zł za euro (tylko PLN, kurs EBC z ostatniego dnia miesiąca)</label>
+    <input type="text" id="ioss-zest-kurs" name="kurs" inputmode="decimal">
+    <button type="submit">Dodaj wpis do zestawienia</button>
+  </form>
+  <form method="post" action="/oss/ioss-zestawienie-usun">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ioss_usun }}">
+    <label for="ioss-usun-id">Numer wpisu z listy</label>
+    <input type="text" id="ioss-usun-id" name="id_wpisu" inputmode="numeric" required>
+    <button type="submit">Usuń wpis</button>
+  </form>
+  <form method="post" action="/oss/ioss-brak-sprzedazy">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ioss_brak }}">
+    <label for="ioss-brak-rok">Rok (RRRR)</label>
+    <input type="text" id="ioss-brak-rok" name="rok" inputmode="numeric" required>
+    <label for="ioss-brak-miesiac">Miesiąc</label>
+    <select id="ioss-brak-miesiac" name="miesiac">
+      {% for m in miesiace %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+    </select>
+    <label for="ioss-brak-dzien">Potwierdzono (RRRR-MM-DD, po końcu miesiąca, nie później niż dziś)</label>
+    <input type="text" id="ioss-brak-dzien" name="potwierdzono" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
+    <button type="submit">Potwierdź brak sprzedaży w miesiącu</button>
+  </form>
+  <form method="post" action="/oss/ioss-brak-sprzedazy-cofnij">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ioss_brak_cofnij }}">
+    <label for="ioss-brak-cofnij-rok">Rok (RRRR)</label>
+    <input type="text" id="ioss-brak-cofnij-rok" name="rok" inputmode="numeric" required>
+    <label for="ioss-brak-cofnij-miesiac">Miesiąc</label>
+    <select id="ioss-brak-cofnij-miesiac" name="miesiac">
+      {% for m in miesiace %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+    </select>
+    <button type="submit">Cofnij potwierdzenie braku sprzedaży</button>
+  </form>
+  <form method="post" action="/oss/ioss-zloz">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ioss_zloz }}">
+    <label for="ioss-zloz-rok">Rok (RRRR)</label>
+    <input type="text" id="ioss-zloz-rok" name="rok" inputmode="numeric" required>
+    <label for="ioss-zloz-miesiac">Miesiąc</label>
+    <select id="ioss-zloz-miesiac" name="miesiac">
+      {% for m in miesiace %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+    </select>
+    <label for="ioss-zlozono">Data złożenia (RRRR-MM-DD)</label>
+    <input type="text" id="ioss-zlozono" name="zlozono" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
+    <label for="ioss-identyfikator">Identyfikator z UPO (nieobowiązkowy)</label>
+    <input type="text" id="ioss-identyfikator" name="identyfikator">
+    <button type="submit">Odnotuj złożenie VIOSS-DO</button>
+  </form>
+</section>
 {% endblock %}

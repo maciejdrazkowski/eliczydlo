@@ -23,6 +23,7 @@ router = APIRouter()
 EKRAN = Ekran(klucz="oss", sciezka="/oss")
 
 KWARTALY = ("1", "2", "3", "4")
+MIESIACE = tuple(str(m) for m in range(1, 13))
 
 
 def _rok_i_kwartal(rok: str, kwartal: str) -> tuple[int, int]:
@@ -33,13 +34,72 @@ def _rok_i_kwartal(rok: str, kwartal: str) -> tuple[int, int]:
     return int(rok), int(kwartal)
 
 
+def _rok_ioss(rok: str) -> int:
+    if not rok.strip().isdigit():
+        raise OssError("Podaj rok deklaracji IOSS (liczbę, np. 2027).", kod="ioss.rok")
+    return int(rok)
+
+
+def _miesiac_ioss(miesiac: str) -> int:
+    if miesiac not in MIESIACE:
+        raise OssError("Miesiąc to 1-12.", kod="ioss.miesiac")
+    return int(miesiac)
+
+
 @router.get(EKRAN.sciezka)
-def oss(request: Request, na_dzien: str = "", rok: str = "", kwartal: str = "1") -> Response:
+def oss(
+    request: Request,
+    na_dzien: str = "",
+    rok: str = "",
+    kwartal: str = "1",
+    ioss_co: str = "",
+    ioss_dzien: str = "",
+    ioss_rok: str = "",
+    ioss_miesiac: str = "1",
+) -> Response:
     with otworz(request, EKRAN) as kon:
         dzien = na_dzien.strip() or kon.teraz.date().isoformat()
         blad = ""
         stan = ""
         deklaracja = ""
+        ioss_tekst = ""
+        if ioss_co == "stan":
+            try:
+                ioss_tekst = polecenia.stan_ioss(
+                    kon.cfg,
+                    kon.conn,
+                    na_dzien=ioss_dzien.strip() or dzien,
+                    kontekst=kon.kontekst("oss: IOSS stan"),
+                )
+            except ODMOWY_DOMENOWE as wyjatek:
+                blad = opis_odmowy(wyjatek)
+        elif ioss_co in ("deklaracja", "ewidencja", "zestawienie"):
+            try:
+                if ioss_co == "deklaracja":
+                    ioss_tekst = polecenia.wydruk_ioss(
+                        kon.cfg,
+                        kon.conn,
+                        rok=_rok_ioss(ioss_rok),
+                        miesiac=_miesiac_ioss(ioss_miesiac),
+                        kontekst=kon.kontekst("oss: deklaracja IOSS"),
+                    )
+                elif ioss_co == "zestawienie":
+                    ioss_tekst = polecenia.lista_zestawienia_ioss(
+                        kon.cfg,
+                        kon.conn,
+                        rok=_rok_ioss(ioss_rok),
+                        miesiac=_miesiac_ioss(ioss_miesiac),
+                        kontekst=kon.kontekst("oss: zestawienie IOSS za miesiąc"),
+                    )
+                else:
+                    ioss_tekst = polecenia.ewidencja_ioss(
+                        kon.cfg,
+                        kon.conn,
+                        rok=_rok_ioss(ioss_rok),
+                        kontekst=kon.kontekst("oss: ewidencja IOSS"),
+                    )
+            except ODMOWY_DOMENOWE as wyjatek:
+                blad = opis_odmowy(wyjatek)
         try:
             stan = polecenia.stan_oss(kon.cfg, kon.conn, na_dzien=dzien, kontekst=kon.kontekst("oss: stan progu"))
         except ODMOWY_DOMENOWE as wyjatek:
@@ -68,6 +128,17 @@ def oss(request: Request, na_dzien: str = "", rok: str = "", kwartal: str = "1")
             "token_rejestracja": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_zloz": operacje.nowy_token(),
+            "ioss_tekst": ioss_tekst,
+            "ioss_dzien": ioss_dzien.strip() or dzien,
+            "ioss_rok": ioss_rok,
+            "ioss_miesiac": ioss_miesiac,
+            "miesiace": MIESIACE,
+            "token_ioss_zgloszenie": operacje.nowy_token(),
+            "token_ioss_zloz": operacje.nowy_token(),
+            "token_ioss_zestawienie": operacje.nowy_token(),
+            "token_ioss_usun": operacje.nowy_token(),
+            "token_ioss_brak": operacje.nowy_token(),
+            "token_ioss_brak_cofnij": operacje.nowy_token(),
         }
         return strona_ekranu(request, kon, "oss/oss.html", kontekst)
 
@@ -150,6 +221,203 @@ def zloz(
         EKRAN,
         operacja="oss_zloz",
         tytul=f"Złożenie VIU-DO za {rok.strip()} K{kwartal}",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/ioss-zgloszenie")
+def ioss_zgloszenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer_im: str = Form(""),
+    data_zgloszenia: str = Form(""),
+    posrednik: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        polecenia.zarejestruj_ioss(
+            kon.cfg,
+            kon.conn,
+            numer_im=numer_im,
+            data_zgloszenia=data_zgloszenia,
+            posrednik_numer_im=posrednik.strip() or None,
+            kontekst=kon.kontekst("oss: zgłoszenie IOSS"),
+        )
+        return [f"Zgłoszenie IOSS z numerem IM {numer_im.strip().upper()} zapisane."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ioss_zgloszenie",
+        tytul="Zgłoszenie IOSS",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/ioss-brak-sprzedazy-cofnij")
+def ioss_brak_sprzedazy_cofnij(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    miesiac: str = Form("1"),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_nr = _rok_ioss(rok)
+        miesiac_nr = _miesiac_ioss(miesiac)
+        polecenia.cofnij_brak_sprzedazy_ioss(
+            kon.cfg,
+            kon.conn,
+            rok=rok_nr,
+            miesiac=miesiac_nr,
+            kontekst=kon.kontekst("oss: cofnięcie potwierdzenia braku sprzedaży IOSS"),
+        )
+        return [f"Potwierdzenie braku sprzedaży IOSS za {miesiac_nr:02d}.{rok_nr} cofnięte."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ioss_brak_sprzedazy_cofnij",
+        tytul=f"Cofnięcie potwierdzenia braku sprzedaży IOSS za {rok.strip()}-{miesiac}",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/ioss-zloz")
+def ioss_zloz(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    miesiac: str = Form("1"),
+    zlozono: str = Form(""),
+    identyfikator: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_nr = _rok_ioss(rok)
+        miesiac_nr = _miesiac_ioss(miesiac)
+        wpis_id = polecenia.zloz_ioss(
+            kon.cfg,
+            kon.conn,
+            rok=rok_nr,
+            miesiac=miesiac_nr,
+            zlozono=zlozono,
+            identyfikator=identyfikator.strip() or None,
+            kontekst=kon.kontekst("oss: złożenie VIOSS-DO"),
+        )
+        return [f"Złożenie VIOSS-DO odnotowane: wpis rejestru złożeń id={wpis_id}."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ioss_zloz",
+        tytul=f"Złożenie VIOSS-DO za {rok.strip()}-{miesiac}",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/ioss-zestawienie-dodaj")
+def ioss_zestawienie_dodaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    miesiac: str = Form("1"),
+    kraj: str = Form(""),
+    stawka: str = Form(""),
+    netto: str = Form(""),
+    waluta: str = Form("EUR"),
+    kurs: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_nr = _rok_ioss(rok)
+        miesiac_nr = _miesiac_ioss(miesiac)
+        wpis_id = polecenia.zapisz_zestawienie_ioss(
+            kon.cfg,
+            kon.conn,
+            rok=rok_nr,
+            miesiac=miesiac_nr,
+            kraj=kraj,
+            stawka_panstwa=stawka,
+            netto=netto,
+            waluta=waluta,
+            kurs_pln=kurs.strip() or None,
+            kontekst=kon.kontekst("oss: zestawienie IOSS"),
+        )
+        return [f"Zestawienie IOSS: wpis nr {wpis_id} za {miesiac_nr:02d}.{rok_nr} zapisany."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ioss_zestawienie_dodaj",
+        tytul=f"Wpis zestawienia IOSS za {rok.strip()}-{miesiac}",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/ioss-zestawienie-usun")
+def ioss_zestawienie_usun(
+    request: Request,
+    token_operacji: str = Form(""),
+    id_wpisu: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not id_wpisu.strip().isdigit():
+            raise OssError("Podaj numer wpisu z listy zestawienia (liczbę).", kod="ioss.brak_wpisu")
+        polecenia.usun_zestawienie_ioss(
+            kon.cfg,
+            kon.conn,
+            id_wpisu=int(id_wpisu),
+            kontekst=kon.kontekst("oss: usunięcie wpisu zestawienia IOSS"),
+        )
+        return [f"Zestawienie IOSS: wpis nr {id_wpisu.strip()} usunięty."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ioss_zestawienie_usun",
+        tytul=f"Usunięcie wpisu zestawienia IOSS nr {id_wpisu.strip()}",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/ioss-brak-sprzedazy")
+def ioss_brak_sprzedazy(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    miesiac: str = Form("1"),
+    potwierdzono: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_nr = _rok_ioss(rok)
+        miesiac_nr = _miesiac_ioss(miesiac)
+        polecenia.potwierdz_brak_sprzedazy_ioss(
+            kon.cfg,
+            kon.conn,
+            rok=rok_nr,
+            miesiac=miesiac_nr,
+            potwierdzono=potwierdzono,
+            kontekst=kon.kontekst("oss: potwierdzenie braku sprzedaży IOSS"),
+            dzisiaj=kon.teraz.date(),
+        )
+        return [
+            f"Brak sprzedaży IOSS za {miesiac_nr:02d}.{rok_nr} potwierdzony {potwierdzono.strip()}."
+        ]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ioss_brak_sprzedazy",
+        tytul=f"Potwierdzenie braku sprzedaży IOSS za {rok.strip()}-{miesiac}",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

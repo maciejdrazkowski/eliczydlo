@@ -7,16 +7,26 @@ czyta `eliczydlo.oss.sprzedaz`, a usługi zapisu leżą w `eliczydlo.uslugi.oss`
 from __future__ import annotations
 
 import calendar
+import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.terminarz.swieta import wielkanoc
 
 RODZAJ_WSTO = "wsto"
 RODZAJ_TBE = "tbe"
 RODZAJ_POZA_OSS = "poza_oss"
-RODZAJE_OSS: tuple[str, ...] = (RODZAJ_WSTO, RODZAJ_TBE, RODZAJ_POZA_OSS)
+#: Procedura importu IOSS (art. 138a-138h ustawy o VAT). `ioss_akcyza` to wyrób akcyzowy: procedury
+#: nie obejmuje (art. 138a pkt 2), więc pozycja istnieje tylko po to, żeby odmowa była jawna.
+RODZAJ_IOSS = "ioss"
+RODZAJ_IOSS_AKCYZA = "ioss_akcyza"
+RODZAJE_IOSS: tuple[str, ...] = (RODZAJ_IOSS, RODZAJ_IOSS_AKCYZA)
+RODZAJE_OSS: tuple[str, ...] = (RODZAJ_WSTO, RODZAJ_TBE, RODZAJ_POZA_OSS, *RODZAJE_IOSS)
+#: Próg przesyłki w procedurze importu: 150 euro (art. 138a pkt 2). W tym roku przepis bez zmian.
+PROG_IOSS_EUR = Decimal("150")
+_WZOR_NUMERU_IM = re.compile(r"IM[0-9]{9}[0-9A-Z]")
 #: Rodzaje liczone do progu i do deklaracji (art. 22a ust. 1 pkt 3, art. 28k ust. 2 pkt 3).
 RODZAJE_PROGOWE: tuple[str, ...] = (RODZAJ_WSTO, RODZAJ_TBE)
 
@@ -105,6 +115,33 @@ def koniec_kwartalu(rok: int, kwartal: int) -> date:
     return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
 
 
+def dzien_publikacji_ebc(dzien: date) -> bool:
+    """Czy EBC publikuje kurs wymiany tego dnia: dni robocze TARGET. Soboty, niedziele i dni wolne TARGET
+    (1 stycznia, Wielki Piątek, Poniedziałek Wielkanocny, 1 maja, 25 i 26 grudnia) kursu nie mają."""
+    if dzien.weekday() >= 5:
+        return False
+    niedziela = wielkanoc(dzien.year)
+    wolne = (
+        date(dzien.year, 1, 1),
+        niedziela - timedelta(days=2),
+        niedziela + timedelta(days=1),
+        date(dzien.year, 5, 1),
+        date(dzien.year, 12, 25),
+        date(dzien.year, 12, 26),
+    )
+    return dzien not in wolne
+
+
+def pierwszy_dzien_publikacji_ebc_po(dzien: date) -> date:
+    """Pierwszy dzień publikacji kursu EBC po `dzien`, pomijając weekendy i dni wolne TARGET. Zapas
+    dla art. 138g ust. 7 i art. 130c ust. 7 ustawy o VAT: kurs z dnia nieopublikowanego zastępuje kurs
+    opublikowany następnego dnia publikacji (w dyrektywie: "on the next day of publication")."""
+    kandydat = dzien + timedelta(days=1)
+    while not dzien_publikacji_ebc(kandydat):
+        kandydat += timedelta(days=1)
+    return kandydat
+
+
 def wartosc_pln(netto: Decimal, waluta: str, kurs_nbp: Decimal | None) -> Decimal:
     """Netto pozycji w złotych do progu: złote bez zmian, euro po kursie NBP z faktury."""
     if waluta == "PLN":
@@ -114,3 +151,27 @@ def wartosc_pln(netto: Decimal, waluta: str, kurs_nbp: Decimal | None) -> Decima
     if kurs_nbp is None:
         raise ValueError("Faktura w euro bez kursu NBP nie ma wartości w złotych.")
     return zaokr(netto * kurs_nbp)
+
+
+def czy_numer_im(napis: str) -> bool:
+    """Numer IM procedury importu: IM, trzy cyfry, sześć cyfr i znak kontrolny (12 znaków).
+    Sumy kontrolnej program nie zna, sprawdza tylko kształt."""
+    return _WZOR_NUMERU_IM.fullmatch(napis) is not None
+
+
+def prog_ioss_pln(kurs_ebc_pierwszego_pazdziernika: Decimal) -> Decimal:
+    """Równowartość 150 euro w złotych do progu przesyłki IOSS (art. 138a pkt 2 i art. 31a ust. 5
+    ustawy o VAT). Kurs EBC z pierwszego dnia roboczego października roku poprzedzającego sprzedaż.
+    Wynik zaokrąglany do pełnych złotych: końcówki poniżej 50 groszy pomija się, 50 groszy i więcej
+    podwyższa do pełnego złotego."""
+    if kurs_ebc_pierwszego_pazdziernika <= 0:
+        raise ValueError("Kurs EBC do progu IOSS musi być dodatni.")
+    return (PROG_IOSS_EUR * kurs_ebc_pierwszego_pazdziernika).quantize(
+        Decimal("1"), rounding=ROUND_HALF_UP
+    )
+
+
+def koniec_miesiaca(rok: int, miesiac: int) -> date:
+    if not 1 <= miesiac <= 12:
+        raise ValueError(f"Miesiąc to 1-12, nie {miesiac}.")
+    return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])

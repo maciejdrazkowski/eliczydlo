@@ -200,15 +200,27 @@ def dni_na_wycene_spisu(koniec_spisu: date) -> int:
 def termin_viu_do(rok: int, kwartal: int) -> Termin:
     """Termin złożenia deklaracji VIU-DO za kwartał `kwartal` roku `rok` (art. 130c ust. 2
     ustawy o VAT): koniec miesiąca następującego po kwartale. Gdy ostatni dzień przypada na
-    sobotę albo dzień ustawowo wolny, termin upływa w dniu roboczym po nim: to wprost art. 130c
-    ust. 3 ustawy o VAT. Art. 12 § 5 OP nie jest stosowany osobno; daje ten sam wynik i nie
-    zmienia go."""
+    sobotę albo dzień ustawowo wolny, termin upływa również tego dnia (art. 130c ust. 3): nie
+    przesuwa się na dzień roboczy."""
     miesiac = kwartal * 3 + 1
     rok_t, miesiac_t = (rok, miesiac) if miesiac <= 12 else (rok + 1, 1)
     ustawowa = date(rok_t, miesiac_t, calendar.monthrange(rok_t, miesiac_t)[1])
     return Termin(
-        data=przesun_na_dzien_roboczy(ustawowa),
+        data=ustawowa,
         opis="deklaracja VIU-DO za kwartał (art. 130c ust. 2 ustawy o VAT)",
+        data_ustawowa=ustawowa,
+    )
+
+
+def termin_ioss(rok: int, miesiac: int) -> Termin:
+    """Termin złożenia deklaracji IOSS za miesiąc `miesiac` roku `rok` (art. 138g ust. 2 ustawy o VAT):
+    koniec miesiąca następującego po miesiącu. Gdy ostatni dzień przypada na sobotę albo dzień ustawowo
+    wolny, termin upływa również tego dnia (art. 138g ust. 3): nie przesuwa się na dzień roboczy."""
+    rok_t, miesiac_t = (rok, miesiac + 1) if miesiac < 12 else (rok + 1, 1)
+    ustawowa = date(rok_t, miesiac_t, calendar.monthrange(rok_t, miesiac_t)[1])
+    return Termin(
+        data=ustawowa,
+        opis="deklaracja IOSS za miesiąc (art. 138g ust. 2 ustawy o VAT)",
         data_ustawowa=ustawowa,
     )
 

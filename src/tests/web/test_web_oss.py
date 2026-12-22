@@ -11,6 +11,8 @@ czerwony `test_zlozenie_bez_roku_odmawia_i_nic_nie_zapisuje`.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from eliczydlo.core import db
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -166,3 +168,207 @@ def test_zla_data_stanu_to_odmowa_na_stronie(klient, konto, zegar, ustawienia, b
     odp = klient.get("/oss?na_dzien=31.03.2027")
     assert odp.status_code == 200
     assert "RRRR-MM-DD" in odp.text
+
+
+def _ioss_w_bazie(conn, nr: int, *, data: str, netto: str) -> None:
+    """Faktura IOSS do DE w EUR z pozycją `np I`, stawką państwa 19 % i źródłem (art. 138a-138i)."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef,
+            nabywca_kod_kraju, nabywca_rodzaj_id, waluta, kurs_nbp
+        ) VALUES (?, 2027, ?, ?, ?, '1122003017', '', 'Klient', 'Berlin 1',
+                  'vat', '0', '0', '0', 'przyjeta', ?, 'DE', 'brak_id', 'EUR', '4.25')
+        """,
+        (f"FV/2027/{nr}", nr, data, data, f"KSEF-IOSS-{nr}"),
+    )
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto, oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki
+        ) VALUES (?, 1, 'Towar', '1', 'szt', ?, ?, 'np I', '0', ?, 'ioss', '19', 'DE: 19 %')
+        """,
+        (faktura_id, netto, netto, netto),
+    )
+    conn.commit()
+
+
+@pokrywa_mutacje("zarejestruj_ioss")
+def test_zgloszenie_ioss_zapisuje_numer_im_wielkimi_literami(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/ioss-zgloszenie",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "numer_im": "im123456789k",
+            "data_zgloszenia": "2026-12-01",
+            "posrednik": "",
+        },
+    )
+    assert "Zgłoszenie IOSS z numerem IM IM123456789K zapisane." in odp.text
+    assert baza_ksiegowa.execute("SELECT numer_im, data_zgloszenia FROM ioss_rejestracja").fetchall() == [
+        ("IM123456789K", "2026-12-01")
+    ]
+
+
+@pokrywa_mutacje("zloz_ioss")
+def test_zlozenie_ioss_odnotowuje_viosdo_za_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/ioss-zloz",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "rok": "2027",
+            "miesiac": "3",
+            "zlozono": "2027-04-20",
+            "identyfikator": "",
+        },
+    )
+    assert "Złożenie VIOSS-DO odnotowane: wpis rejestru złożeń id=" in odp.text
+    wiersz = baza_ksiegowa.execute("SELECT rodzaj, okres, kanal FROM zlozenie WHERE rodzaj = 'VIOSS-DO'").fetchone()
+    assert tuple(wiersz) == ("VIOSS-DO", "2027-03", "inny")
+
+
+def test_deklaracja_ioss_na_stronie_kwoty_z_bazy_za_marzec(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zaloguj(klient, zegar)
+    _ioss_w_bazie(baza_ksiegowa, 1, data="2027-03-10", netto="120.00")
+    odp = klient.get("/oss", params={"ioss_co": "deklaracja", "ioss_rok": "2027", "ioss_miesiac": "3"})
+    assert odp.status_code == 200
+    # 120,00 EUR x 19 % = 22,80 EUR VAT; termin: koniec kwietnia 2027 (piątek).
+    assert "Termin złożenia: 2027-04-30" in odp.text
+    assert "DE, stawka 19%: netto 120.00 EUR, VAT 22.80 EUR" in odp.text
+
+
+def test_ewidencja_ioss_na_stronie_z_numerem_faktury(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zaloguj(klient, zegar)
+    _ioss_w_bazie(baza_ksiegowa, 1, data="2027-03-10", netto="120.00")
+    odp = klient.get("/oss", params={"ioss_co": "ewidencja", "ioss_rok": "2027"})
+    assert "2027-03-10 FV/2027/1 DE, stawka 19%: netto 120.00 EUR" in odp.text
+
+
+def _zgloszenie_ioss_w_bazie(baza_ksiegowa) -> None:
+    baza_ksiegowa.execute(
+        "INSERT INTO ioss_rejestracja (id, numer_im, data_zgloszenia) VALUES (1, 'IM123456789K', '2026-12-01')"
+    )
+    baza_ksiegowa.commit()
+
+
+def _wpis_zestawienia_w_bazie(baza_ksiegowa) -> None:
+    baza_ksiegowa.execute(
+        "INSERT INTO ioss_zestawienie (rok, miesiac, kraj, stawka_panstwa, netto, waluta) "
+        "VALUES (2027, 3, 'DE', '19', '120.00', 'EUR')"
+    )
+    baza_ksiegowa.commit()
+
+
+@pokrywa_mutacje("zapisz_zestawienie_ioss")
+def test_zestawienie_ioss_zapisuje_wpis_za_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/ioss-zestawienie-dodaj",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "rok": "2027",
+            "miesiac": "3",
+            "kraj": "de",
+            "stawka": "19",
+            "netto": "120,00",
+            "waluta": "EUR",
+            "kurs": "",
+        },
+    )
+    assert "Zestawienie IOSS: wpis nr 1 za 03.2027 zapisany." in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT rok, miesiac, kraj, stawka_panstwa, netto, waluta, kurs_pln FROM ioss_zestawienie"
+    ).fetchall() == [(2027, 3, "DE", "19", "120.00", "EUR", None)]
+
+
+@pokrywa_mutacje("usun_zestawienie_ioss")
+def test_zestawienie_ioss_usuwa_wpis_po_numerze(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    _wpis_zestawienia_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/ioss-zestawienie-usun",
+        data={"csrf": csrf, "token_operacji": TOKEN, "id_wpisu": "1"},
+    )
+    assert "Zestawienie IOSS: wpis nr 1 usuni\u0119ty." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("potwierdz_brak_sprzedazy_ioss")
+def test_brak_sprzedazy_ioss_potwierdza_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zegar strony 2.04.2027: potwierdzenie za marzec jest z dnia po końcu miesiąca i nie z przyszłości.
+    zegar.teraz = datetime(2027, 4, 2, 10, 0, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/ioss-brak-sprzedazy",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "rok": "2027",
+            "miesiac": "3",
+            "potwierdzono": "2027-04-02",
+        },
+    )
+    assert "Brak sprzedaży IOSS za 03.2027 potwierdzony 2027-04-02." in odp.text
+    assert baza_ksiegowa.execute("SELECT rok, miesiac, potwierdzono FROM ioss_brak_sprzedazy").fetchall() == [
+        (2027, 3, "2027-04-02")
+    ]
+
+
+@pokrywa_mutacje("potwierdz_brak_sprzedazy_ioss")
+def test_brak_sprzedazy_ioss_odmawia_gdy_zegar_strony_przed_koncem_miesiaca(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Zegar strony 5.03.2027: data 31.03 z formularza nie wystarcza, a zapis nie wchodzi do bazy.
+    zegar.teraz = datetime(2027, 3, 5, 10, 0, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/ioss-brak-sprzedazy",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "rok": "2027",
+            "miesiac": "3",
+            "potwierdzono": "2027-03-31",
+        },
+    )
+    assert "dopiero po końcu miesiąca" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_brak_sprzedazy").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("cofnij_brak_sprzedazy_ioss")
+def test_cofnij_brak_sprzedazy_ioss_usuwa_potwierdzenie(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zegar.teraz = datetime(2027, 4, 2, 10, 0, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    baza_ksiegowa.execute(
+        "INSERT INTO ioss_brak_sprzedazy (rok, miesiac, potwierdzono) VALUES (2027, 3, '2027-04-02')"
+    )
+    odp = klient.post(
+        "/oss/ioss-brak-sprzedazy-cofnij",
+        data={"csrf": csrf, "token_operacji": TOKEN, "rok": "2027", "miesiac": "3"},
+    )
+    assert "Potwierdzenie braku sprzedaży IOSS za 03.2027 cofnięte." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_brak_sprzedazy").fetchone()[0] == 0
+
+
+def test_zestawienie_ioss_na_stronie_pokazuje_wpisy_miesiaca(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    _wpis_zestawienia_w_bazie(baza_ksiegowa)
+    odp = klient.get("/oss", params={"ioss_co": "zestawienie", "ioss_rok": "2027", "ioss_miesiac": "3"})
+    assert odp.status_code == 200
+    assert "Zestawienie miesi\u0119czne IOSS za 03.2027, kwoty netto w walucie wpisu." in odp.text
+    assert "  nr 1: DE, stawka 19%: netto 120.00 EUR" in odp.text

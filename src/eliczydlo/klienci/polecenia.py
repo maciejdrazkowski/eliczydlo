@@ -96,6 +96,7 @@ from eliczydlo.bank import salda as bank_salda
 from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, liczba_dziesietna, parsuj_kwote, parsuj_procent
 from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
@@ -10500,6 +10501,163 @@ def stan_oss(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: str, kont
         "Próg przekroczony: " + ("tak" if stan.przekroczony else "nie"),
     ]
     return "\n".join(linie)
+
+
+def zarejestruj_ioss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    numer_im: str,
+    data_zgloszenia: str,
+    posrednik_numer_im: str | None,
+    kontekst: Kontekst,
+) -> None:
+    """Zgłoszenie IOSS (art. 138e ustawy o VAT). Ta sama funkcja co `oss ioss-zgloszenie`."""
+    uslugi_oss.zarejestruj_ioss(
+        conn,
+        kontekst=kontekst,
+        numer_im=numer_im,
+        data_zgloszenia=_data_oss(data_zgloszenia, "data_zgloszenia"),
+        posrednik_numer_im=posrednik_numer_im,
+    )
+
+
+def zloz_ioss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: int,
+    zlozono: str,
+    identyfikator: str | None,
+    kontekst: Kontekst,
+) -> int:
+    """Odnotowanie złożenia deklaracji IOSS za miesiąc. Ta sama funkcja co `oss ioss-zloz`. Nic nie wysyła."""
+    return uslugi_oss.zloz_deklaracje_ioss(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        miesiac=miesiac,
+        zlozono=_data_oss(zlozono, "zlozono"),
+        identyfikator=identyfikator,
+    )
+
+
+def zapisz_zestawienie_ioss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: int,
+    kraj: str,
+    stawka_panstwa: str,
+    netto: str,
+    waluta: str,
+    kurs_pln: str | None,
+    kontekst: Kontekst,
+) -> int:
+    """Wpis zestawienia miesięcznego IOSS. Ta sama funkcja co `oss ioss-zestawienie-dodaj`. Nic nie wysyła."""
+    return uslugi_oss.zapisz_zestawienie_ioss(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        miesiac=miesiac,
+        kraj=kraj,
+        stawka_panstwa=stawka_panstwa,
+        netto=netto,
+        waluta=waluta,
+        kurs_pln=kurs_pln,
+    )
+
+
+def usun_zestawienie_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_wpisu: int, kontekst: Kontekst
+) -> None:
+    """Usunięcie wpisu zestawienia IOSS. Ta sama funkcja co `oss ioss-zestawienie-usun`."""
+    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst, id_wpisu=id_wpisu)
+
+
+def potwierdz_brak_sprzedazy_ioss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: int,
+    potwierdzono: str,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> None:
+    """Potwierdzenie, że w miesiącu nie było sprzedaży IOSS. Ta sama funkcja co `oss ioss-brak-sprzedazy`.
+    `dzisiaj` podaje strona ze swojego zegara; bez niego dzień z zegara programu."""
+    uslugi_oss.potwierdz_brak_sprzedazy_ioss(
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        miesiac=miesiac,
+        potwierdzono=_data_oss(potwierdzono, "potwierdzono"),
+        dzisiaj=zegar.teraz().date() if dzisiaj is None else dzisiaj,
+    )
+
+
+def cofnij_brak_sprzedazy_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, miesiac: int, kontekst: Kontekst
+) -> None:
+    """Cofnięcie potwierdzenia braku sprzedaży IOSS. Ta sama funkcja co `oss ioss-brak-sprzedazy-cofnij`."""
+    uslugi_oss.cofnij_brak_sprzedazy_ioss(conn, kontekst=kontekst, rok=rok, miesiac=miesiac)
+
+
+def lista_zestawienia_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, miesiac: int, kontekst: Kontekst
+) -> str:
+    """Wpisy zestawienia miesięcznego IOSS za miesiąc, z numerami do usunięcia, tekstem. Tylko odczyt."""
+    return uslugi_oss.wydruk_zestawienia_ioss(
+        uslugi_oss.zestawienia_ioss(conn, rok, miesiac),
+        rok,
+        miesiac,
+        uslugi_oss.brak_sprzedazy_ioss(conn, rok, miesiac),
+    )
+
+
+def wydruk_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, miesiac: int, kontekst: Kontekst
+) -> str:
+    """Kwoty IOSS za miesiąc do przepisania do VIOSS-DO, tekstem. Tylko odczyt."""
+    dekl = uslugi_oss.deklaracja_ioss(conn, rok, miesiac)
+    termin = terminarz_model.termin_ioss(rok, miesiac).data
+    return uslugi_oss.wydruk_deklaracji_ioss(dekl, cfg.firma_nip, termin)
+
+
+def ewidencja_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
+) -> str:
+    """Zestawienie IOSS za rok: faktury i wpisy zestawienia miesięcznego, tekstem. Tylko odczyt."""
+    return uslugi_oss.wydruk_ewidencji_ioss(
+        uslugi_oss.ewidencja_ioss(conn, rok), uslugi_oss.zestawienia_ioss(conn, rok), rok
+    )
+
+
+def stan_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: str, kontekst: Kontekst
+) -> str:
+    """Zgłoszenie IOSS i próg przesyłki na rok dnia, tekstem. Tylko odczyt."""
+    dzien = _data_oss(na_dzien, "na_dzien")
+    zgloszenie, prog = uslugi_oss.stan_ioss(conn, dzien)
+    if zgloszenie is None:
+        linia_zgloszenia = "Zgłoszenie IOSS: brak"
+    else:
+        linia_zgloszenia = (
+            f"Zgłoszenie IOSS: numer IM {zgloszenie.numer_im}, od {zgloszenie.data_zgloszenia.isoformat()}"
+        )
+        if zgloszenie.posrednik_numer_im is not None:
+            linia_zgloszenia += f", pośrednik {zgloszenie.posrednik_numer_im}"
+    if prog is None:
+        linia_progu = (
+            f"Próg IOSS na {dzien.year}: brak kursu EBC z {dzien.year - 1}-10-01 (pierwszy dzień roboczy "
+            "października), wpisz go poleceniem `oss kurs-ebc`"
+        )
+    else:
+        linia_progu = f"Próg IOSS na {dzien.year}: {prog} zł (150 euro, kurs EBC z października {dzien.year - 1})"
+    return "\n".join([linia_zgloszenia, linia_progu])
 
 
 def zapisz_wnt_ue(
