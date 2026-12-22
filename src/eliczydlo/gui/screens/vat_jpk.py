@@ -1239,7 +1239,7 @@ class EkranVatJpk(QWidget):
                 # 12 miesięcy od rejestracji czynnej) idzie DO tego okna
                 # potwierdzenia, żeby było widziane przed wysyłką.
                 dodatek = f"\n\n{wynik.ostrzezenie}" if wynik.ostrzezenie else ""
-                dodatek += _tekst_odmow(wynik.dane.kwartal_dane.odmowy_pozycji)
+                dodatek += _tekst_odmow(wynik.dane.odmowy_pliku)
                 if wynik.z_deklaracja:
                     # Deklaracja (ostatni miesiąc kwartału): kwoty kwartału.
                     kwoty = wynik.dane.kwartal_dane

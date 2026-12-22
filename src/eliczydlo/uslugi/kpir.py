@@ -1211,9 +1211,45 @@ def zaksieguj_odpis_i_eksportuj(
     wymuszone WEWNĄTRZ `srodki_trwale.zaksieguj_odpis` — ta funkcja
     dokłada wyłącznie brakujący eksport."""
     wymagaj_ksiege_podatkowej(cfg)
-    wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
+    wymagaj_przed_zakonczeniem(cfg, conn, _pierwszy_dzien(miesiac))
+    _wymagaj_nie_przyszlego_odpisu(miesiac)
     with operacja(conn, kontekst):
         wpis_id = kpir_srodki_trwale.zaksieguj_odpis(conn, srodek_trwaly_id, miesiac)
+        eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return WynikOdpisu(kpir_wpis_id=wpis_id, eksport=eksport)
+
+
+def _pierwszy_dzien(miesiac: str) -> date:
+    return date.fromisoformat(f"{miesiac}-01")
+
+
+def _wymagaj_nie_przyszlego_odpisu(miesiac: str) -> None:
+    """Odpis księguje się za miesiąc miniony albo bieżący. Odpis za przyszły miesiąc wchodzi do KPiR przed
+    czasem, a zbycie składnika przed tym miesiącem odmawia go potem na zawsze (art. 22h ust. 1 pkt 1)."""
+    biezacy = zegar.teraz().strftime("%Y-%m")
+    if miesiac > biezacy:
+        raise KpirError(
+            f"Odpis za {miesiac} to miesiąc przyszły (bieżący: {biezacy}). Odpis księguje się za miesiąc "
+            "miniony albo bieżący.",
+            kod="kpir.odpis_przyszly_miesiac",
+        )
+
+
+def stornuj_odpis_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    srodek_trwaly_id: int,
+    miesiac: str,
+    *,
+    kontekst: Kontekst,
+) -> WynikOdpisu:
+    """Storno odpisu KPiR za `miesiac` z eksportem audytowym. Ta sama bramka daty zakończenia co przy
+    zapisie odpisu; blokadę zamkniętego miesiąca i zapis storna robi `kpir.srodki_trwale.stornuj_odpis`.
+    Bez storna odpis wprowadzony za przyszły miesiąc blokuje zbycie składnika na zawsze."""
+    wymagaj_ksiege_podatkowej(cfg)
+    wymagaj_przed_zakonczeniem(cfg, conn, _pierwszy_dzien(miesiac))
+    with operacja(conn, kontekst):
+        wpis_id = kpir_srodki_trwale.stornuj_odpis(conn, srodek_trwaly_id, miesiac)
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
         return WynikOdpisu(kpir_wpis_id=wpis_id, eksport=eksport)
 
@@ -1414,6 +1450,24 @@ class WynikRemanentuKoncowego:
     ciaglosc: kpir_model.CiaglaoscRemanentow
 
 
+def _dzis() -> date:
+    return zegar.teraz().date()
+
+
+def blokada_remanentu_koncowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
+    """Zdanie, dlaczego remanentu końcowego roku `rok` nie da się teraz zapisać na 31.12, albo "" gdy się da.
+
+    Ten sam tekst czyta ekran Zamknięcia, żeby przycisk gasł z powodem przed kliknięciem; domena odmawia tego samego."""
+    dzis = _dzis()
+    if date(rok, 12, 31) > dzis:
+        return (
+            f"Remanent końcowy na 31.12.{rok} zapisze się dopiero po tym dniu, a dziś jest {dzis.isoformat()}."
+        )
+    return kpir_zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12(
+        rok, dni_spisow_zakonczenia(cfg, conn)
+    ) or ""
+
+
 def dni_spisow_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> frozenset[date]:
     """Dni, na które spis z natury idzie drogą spisu zakończenia: koniec działalności z configu
     i wpis przekształcenia. Na te dni remanent roczny odmawia przed zapisem."""
@@ -1463,6 +1517,7 @@ def zapisz_remanent_koncowy_i_eksportuj(
             pozycje=pozycje,
             dni_spisu_zakonczenia=dni_spisow_zakonczenia(cfg, conn),
             ze_spisu_zakonczenia=ze_spisu_zakonczenia,
+            dzis=_dzis(),
         )
         # Jw. `zapisz_remanent_i_eksportuj` — czysty odczyt, ślad (jeśli
         # jest) zostawiony już wewnątrz `zapisz_remanent_koncowy`.
@@ -1651,6 +1706,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     uprawnienie_jednorazowe: bool = False,
     rodzaj_wnip: str | None = None,
     rodzaj_stawki: str | None = None,
+    potwierdzam_niemieszkalny: bool = False,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1696,8 +1752,13 @@ def przyjmij_srodek_trwaly_i_eksportuj(
                 "dodatkowe (art. 22g ust. 1 ustawy o PIT).",
                 kod="kpir.wartosc_srodka_za_niska",
             )
-    # Kurs z sieci przed transakcją: nie trzymamy blokady bazy na czas odpowiedzi NBP.
-    kurs_euro = _kurs_euro_jednorazowego(data_przyjecia.year) if metoda == "jednorazowa" else None
+    # Kurs z sieci przed transakcją: nie trzymamy blokady bazy na czas odpowiedzi NBP. Bez potwierdzenia
+    # uprawnienia NBP nie jest pytany wcale: odmowę wydaje `_sprawdz_metode`, a nie brak sieci.
+    kurs_euro = (
+        _kurs_euro_jednorazowego(data_przyjecia.year)
+        if metoda == "jednorazowa" and uprawnienie_jednorazowe
+        else None
+    )
     with operacja(conn, kontekst):
         srodek_id = kpir_srodki_trwale.przyjmij_srodek_trwaly(
             conn,
@@ -1718,6 +1779,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             rodzaj_wnip=rodzaj_wnip,
             rodzaj_stawki=rodzaj_stawki,
             kurs_euro=kurs_euro,
+            potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
@@ -1734,9 +1796,10 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     data_nabycia: date | None = None,
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
+    wydatki_nabycia: Decimal | None = None,
 ) -> list[Path]:
-    """Uzupełnia dane wymagane przez JPK_ST(1) dla środka już przyjętego
-    (migracja 0022) i odświeża eksport audytowy.
+    """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
+    (migracja 0022) i wydatki na nabycie (migracja 0309), od których zależy wykaz; odświeża eksport audytowy.
 
     `rok_eksportu` jest osobnym parametrem, a nie rokiem przyjęcia
     środka: uzupełnienie robi się zwykle przy generowaniu JPK_ST za rok
@@ -1754,6 +1817,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             data_nabycia=data_nabycia,
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
+            wydatki_nabycia=wydatki_nabycia,
         )
         return eksportuj_po_zmianie(cfg, conn, rok_eksportu)
 

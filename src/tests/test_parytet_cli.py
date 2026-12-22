@@ -76,6 +76,10 @@ _POLA_FORMULARZA = (
     "tylko odczyt, CLI nie ma formularza"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.jpk", "sciezka_zapisanego_pliku"): (
+        "odczyt ścieżki zapisanego pliku JPK z wiersza deklaracji (SELECT); tylko odczyt. Strona oddaje ten plik "
+        "po odmowie generatora. CLI `jpk v7m` i `jpk v7k` podają tę samą ścieżkę w wyniku generacji."
+    ),
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.podatki", "pola_danych_pit36"): _POLA_FORMULARZA,
@@ -609,6 +613,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
         (_MODUL_ADAPTERA, "zarejestruj_oss"),
         (_MODUL_ADAPTERA, "ustaw_kurs_ebc_oss"),
+        (_MODUL_ADAPTERA, "stornuj_odpis"),
         (_MODUL_ADAPTERA, "zloz_viu_do"),
         (_MODUL_ADAPTERA, "wydruk_viu_do"),
         (_MODUL_ADAPTERA, "stan_oss"),
@@ -630,6 +635,12 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
         (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
         (_MODUL_ADAPTERA, "otwarte_call_off"),
+        (_MODUL_ADAPTERA, "otwarte_wylaczenia"),
+        (_MODUL_ADAPTERA, "anuluj_przemieszczenie"),
+        (_MODUL_ADAPTERA, "anuluj_call_off"),
+        (_MODUL_ADAPTERA, "anuluj_zdarzenie_call_off"),
+        (_MODUL_ADAPTERA, "zamknij_wylaczenie"),
+        (_MODUL_ADAPTERA, "ustanie_wylaczenia"),
         (_MODUL_ADAPTERA, "koryguj_fakture"),
         (_MODUL_ADAPTERA, "zaksieguj_wykonanie_zaliczki"),
         (_MODUL_ADAPTERA, "generuj_jpk_v7m"),
@@ -661,6 +672,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zamknij_probe_jpk"),
         (_MODUL_ADAPTERA, "ustaw_nadwyzke_otwarcia_jpk"),
         (_MODUL_ADAPTERA, "zamknij_okres"),
+        # `zdarzenia lista`: CLI czyta daty z id wpisu przez ten adapter, a on woła `odczytaj_z_id`.
+        (_MODUL_ADAPTERA, "zdarzenia_podmiotu_z_id"),
         (_MODUL_ADAPTERA, "zapisz_xml_cit8"),
         (_MODUL_ADAPTERA, "odpowiedz_cit8"),
         (_MODUL_ADAPTERA, "odpowiedzi_cit8"),

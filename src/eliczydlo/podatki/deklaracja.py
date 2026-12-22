@@ -109,6 +109,9 @@ class WynikMiesiaca:
     przychod_narastajaco: Decimal
     koszty_narastajaco: Decimal
     dochod_narastajaco: Decimal
+    #: Dochód narastająco PO odliczeniu straty z lat ubiegłych za ten rok: podstawa zaliczki i próg
+    #: skali (art. 27 ust. 1 ustawy o PIT, art. 9 ust. 3). Mniejszy od `dochod_narastajaco`, gdy strata jest odliczona.
+    dochod_po_stracie_narastajaco: Decimal
     #: Suma składek NALEŻNYCH od `miesiac_startowy` do `miesiac`, nie
     #: suma wpłat — patrz ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA.
     skladka_zdrowotna_narastajaco: Decimal
@@ -997,6 +1000,7 @@ def wylicz_narastajaco(
                 przychod_narastajaco=przychod_narastajaco,
                 koszty_narastajaco=koszty_narastajaco,
                 dochod_narastajaco=dochod_narastajaco,
+                dochod_po_stracie_narastajaco=dochod_do_zaliczki,
                 skladka_zdrowotna_narastajaco=skladka_narastajaco,
                 zaliczka_narastajaco=zaliczka_narastajaco_calk,
                 zaliczka_biezaca=zaliczka_biezaca,

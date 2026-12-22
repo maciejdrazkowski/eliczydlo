@@ -176,12 +176,15 @@ def dla_umowy_w_miesiacu(
     return tuple(_z_wiersza(w) for w in wiersze)
 
 
-def dla_umowy_w_roku(conn: sqlite3.Connection, umowa_id: int, rok: int) -> tuple[ZasilekZus, ...]:
-    """Zasiłki umowy z pierwszego do ostatniego dnia roku kalendarzowego (limit art. 33 ust. 1-2)."""
+def dla_osoby_w_roku(conn: sqlite3.Connection, ubezpieczony_id: int, rok: int) -> tuple[ZasilekZus, ...]:
+    """Zasiłki wszystkich umów tej osoby z pierwszego do ostatniego dnia roku kalendarzowego.
+
+    Limit art. 33 ust. 1-2 jest na ubezpieczonego, nie na umowę: druga umowa tej samej osoby w roku nie zaczyna licznika."""
     wiersze = conn.execute(
         f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa "
-        "WHERE umowa_placowa_id = ? AND miesiac_naleznosci LIKE ? ORDER BY id",
-        (umowa_id, f"{rok:04d}-%"),
+        "WHERE umowa_placowa_id IN (SELECT id FROM umowa_placowa WHERE ubezpieczony_id = ?) "
+        "AND miesiac_naleznosci LIKE ? ORDER BY id",
+        (ubezpieczony_id, f"{rok:04d}-%"),
     ).fetchall()
     return tuple(_z_wiersza(w) for w in wiersze)
 

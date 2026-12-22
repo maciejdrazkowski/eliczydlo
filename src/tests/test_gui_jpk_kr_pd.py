@@ -193,7 +193,8 @@ def test_nadpisanie_pliku_zapisuje_sie_tylko_po_tak(ekran, monkeypatch, odpowied
         assert polecenie == "jpk_kr_pd.generuj"
         assert funkcja is polecenia.generuj_jpk_kr_pd
         assert okres_id == 7
-        assert k == {"nadpisz": True}
+        # Okno zawsze przekazuje korektę z pola wyboru (CelZlozenia), domyślnie odznaczonego.
+        assert k == {"nadpisz": True, "korekta": False}
 
 
 def test_generuj_wysyla_jedno_zlecenie_bez_nadpisania(ekran, monkeypatch):
@@ -203,5 +204,5 @@ def test_generuj_wysyla_jedno_zlecenie_bez_nadpisania(ekran, monkeypatch):
     ekran._generuj()
     assert len(wyslane) == 1
     (_watek, polecenie, funkcja, okres_id), k = wyslane[0]
-    assert (polecenie, okres_id, k) == ("jpk_kr_pd.generuj", 7, {})
+    assert (polecenie, okres_id, k) == ("jpk_kr_pd.generuj", 7, {"korekta": False})
     assert funkcja is polecenia.generuj_jpk_kr_pd

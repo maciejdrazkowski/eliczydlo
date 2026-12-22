@@ -433,7 +433,10 @@ def sprawdz_skroty(raport: Raport, pobierz: Pobieracz, katalog: Path, zalaczniki
 # --- Warianty, których czujka nie widzi ---
 
 #: Wzory, których nowy wariant na rok podatkowy sprawdza się ręcznie w katalogu CRD.
-WZORY_CRD_NA_ROK = ("PIT-36", "PIT-36L", "PIT-28", "PIT-4R", "PIT-11", "PIT-R", "ORD-ZU", "VAT-UE", "VAT-UEK", "CIT-8")
+WZORY_CRD_NA_ROK = (
+    "PIT-36", "PIT-36L", "PIT-28", "PIT-4R", "PIT-11", "PIT-R", "ORD-ZU", "VAT-UE", "VAT-UEK",
+    "CIT-8", "CIT-8E", "PIT-8AR", "SFJMAZ", "SFJMIZ",
+)
 
 
 def rok_wariantow_crd(dzis: date) -> int | None:

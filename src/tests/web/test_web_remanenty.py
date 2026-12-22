@@ -266,3 +266,23 @@ def test_wycofanie_miesiecznego_wymaga_frazy_z_tym_miesiacem(klient, konto, zega
     )
     assert dobre.status_code == 200, dobre.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM remanent_miesieczny") == 0
+
+
+def test_wiersz_bez_nazwy_z_cena_odmawia_zamiast_znikac_z_remanentu():
+    """C102#4: pozycja bez nazwy, ale z ilością i ceną, nie znika po cichu. Ręcznie: 10 kg × 2,50 zł = 25,00 zł;
+    wiersz 2 szt. × 5000,00 zł bez nazwy to 10000,00 zł, których remanent nie może zgubić. Wiersz całkowicie pusty
+    (jednostka „szt.” z góry nic nie znaczy) nadal jest pomijany, więc spis zostaje na 25,00 zł."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        zbierz_spis([("Mąka", "10", "kg", "2,50", ""), ("", "2", "szt.", "5000,00", "")], spis_pusty=False)
+    assert blad.value.kod == "remanent.pozycja_bez_nazwy"
+
+    spis = zbierz_spis([("Mąka", "10", "kg", "2,50", ""), ("", "", "szt.", "", "")], spis_pusty=False)
+    assert spis.wartosc == parsuj_kwote("25,00")
+
+
+def test_spis_pusty_odmawia_wiersza_z_sama_cena():
+    """C102#3 na poziomie wspólnej funkcji: zaznaczone „spis pusty” nie zjada wiersza z ceną bez nazwy.
+    Ręcznie: 5000,00 zł zapisane jako zero byłoby błędne o tę kwotę."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        zbierz_spis([("", "", "szt.", "5000,00", "")], spis_pusty=True)
+    assert blad.value.kod == "remanent.brak_pozycji_spisu"

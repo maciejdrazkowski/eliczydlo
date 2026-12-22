@@ -49,7 +49,13 @@ from eliczydlo.web.formaty import kwota, opis_odmowy
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.okres import okres_z_napisu
-from eliczydlo.web.okres_miesiaca import nawigacja_okresu, nazwa_miesiaca, odczyt_lub_odmowa, poprzedni_miesiac
+from eliczydlo.web.okres_miesiaca import (
+    nawigacja_okresu,
+    nazwa_miesiaca,
+    odczyt_lub_odmowa,
+    poprzedni_miesiac,
+    wykonaj_lub_409,
+)
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 from eliczydlo.web.trasy.zadania import fragment_zadania
@@ -218,39 +224,46 @@ def _widok(
         "token_podgladu": operacje.nowy_token(),
     }
     if okres:
-        dane = polecenia.pobierz_dane_okresu_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
-        widok["sprzedaz"] = [
-            {
-                "lp": str(w.lp),
-                "kontrahent": w.nazwa_kontrahenta,
-                "nip": w.nr_kontrahenta or "",
-                "dokument": w.dowod_sprzedazy,
-                "data": w.data_wystawienia,
-                "ksef": w.nr_ksef or "(OFF)",
-                "kwoty": _kwoty_wg_stawek(w.kwoty),
-            }
-            for w in dane.sprzedaz
-        ]
-        widok["zakup"] = [
-            {
-                "lp": str(w.lp),
-                "kontrahent": w.nazwa_dostawcy,
-                "nip": w.nr_dostawcy or "",
-                "dokument": w.dowod_zakupu,
-                "data": w.data_zakupu,
-                "ksef": w.nr_ksef or "(OFF)",
-                "kwoty": _kwoty_wg_stawek(w.kwoty),
-            }
-            for w in dane.zakup
-        ]
-        widok["sumy"] = [
-            ("P_37 (podstawa)", kwota(dane.p_37_suma_podstaw)),
-            ("P_38 (należny)", kwota(dane.p_38_podatek_nalezny)),
-            ("P_48 (naliczony)", kwota(dane.p_48_podatek_naliczony)),
-            ("P_51 (do zapłaty)", kwota(dane.p_51_do_zaplaty)),
-            ("P_53 (nadwyżka naliczonego)", kwota(dane.p_53_nadwyzka_naliczonego)),
-            ("P_62 (do przeniesienia)", kwota(dane.p_62_do_przeniesienia)),
-        ]
+        dane, odmowa_okresu = odczyt_lub_odmowa(
+            lambda: polecenia.pobierz_dane_okresu_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
+        )
+        # Odmowa danych (np. import usług sprzed migracji 0216 bez prawa do odliczenia) to komunikat dla
+        # człowieka. Ta sama treść może przyjść już z nieudanej generacji, więc `dict.fromkeys` pokazuje ją raz.
+        if odmowa_okresu:
+            widok["blad"] = " ".join(dict.fromkeys(k for k in (blad, odmowa_okresu) if k))
+        if dane is not None:
+            widok["sprzedaz"] = [
+                {
+                    "lp": str(w.lp),
+                    "kontrahent": w.nazwa_kontrahenta,
+                    "nip": w.nr_kontrahenta or "",
+                    "dokument": w.dowod_sprzedazy,
+                    "data": w.data_wystawienia,
+                    "ksef": w.nr_ksef or "(OFF)",
+                    "kwoty": _kwoty_wg_stawek(w.kwoty),
+                }
+                for w in dane.sprzedaz
+            ]
+            widok["zakup"] = [
+                {
+                    "lp": str(w.lp),
+                    "kontrahent": w.nazwa_dostawcy,
+                    "nip": w.nr_dostawcy or "",
+                    "dokument": w.dowod_zakupu,
+                    "data": w.data_zakupu,
+                    "ksef": w.nr_ksef or "(OFF)",
+                    "kwoty": _kwoty_wg_stawek(w.kwoty),
+                }
+                for w in dane.zakup
+            ]
+            widok["sumy"] = [
+                ("P_37 (podstawa)", kwota(dane.p_37_suma_podstaw)),
+                ("P_38 (należny)", kwota(dane.p_38_podatek_nalezny)),
+                ("P_48 (naliczony)", kwota(dane.p_48_podatek_naliczony)),
+                ("P_51 (do zapłaty)", kwota(dane.p_51_do_zaplaty)),
+                ("P_53 (nadwyżka naliczonego)", kwota(dane.p_53_nadwyzka_naliczonego)),
+                ("P_62 (do przeniesienia)", kwota(dane.p_62_do_przeniesienia)),
+            ]
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
         # Metoda podatnika w tym okresie rozstrzyga, którego JPK dotyczy
         # miesiąca: miesięcznego V7M albo kwartalnego V7K (plik z ewidencją
@@ -379,10 +392,18 @@ def _strona(
     status: int = 200,
     odmowy: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
+    zapisany_rodzaj: str = "",
 ) -> Response:
     widok = _widok(
-        kon, okres, rok, blad=blad, uzgodnienie=uzgodnienie, odmowy=odmowy, sciezka_zapisu=sciezka_zapisu
+        kon,
+        okres,
+        rok,
+        blad=blad,
+        uzgodnienie=uzgodnienie,
+        odmowy=odmowy,
+        sciezka_zapisu=sciezka_zapisu,
     )
+    widok["zapisany_rodzaj"] = zapisany_rodzaj
     # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
     widok["przepisy_korekt"] = _przepisy_korekt(kon.teraz.date())
     widok["token_pojazd"] = operacje.nowy_token()
@@ -419,6 +440,7 @@ def _wynik_albo_blad(
     rok: int,
     wygeneruj: Any,
     odmowy_z: Callable[[Any], tuple[str, ...]],
+    rodzaj: str,
 ) -> Response:
     """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`),
     plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast pobrania:
@@ -438,6 +460,7 @@ def _wynik_albo_blad(
             rok,
             odmowy=odmowy,
             sciezka_zapisu=str(wynik.sciezka_xml),
+            zapisany_rodzaj=rodzaj,
         )
     return odpowiedz_plikiem(wynik.sciezka_xml, korzenie=dozwolone_korzenie(kon.cfg))
 
@@ -515,6 +538,7 @@ def generuj_v7m(
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
             lambda wynik: wynik.dane.odmowy_pozycji,
+            "JPK_V7M",
         )
 
 
@@ -857,7 +881,8 @@ def generuj_v7k(
                 zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
-            lambda wynik: wynik.dane.kwartal_dane.odmowy_pozycji,
+            lambda wynik: wynik.dane.odmowy_pliku,
+            "JPK_V7K",
         )
 
 
@@ -1022,6 +1047,24 @@ def _strona_podgladu(
         {"tytul": tytul, "tekst": tekst, "blad": blad, "zgodne": zgodne, "poziom": poziom},
         status=200 if poziom == "uwaga" else (200 if not blad else 409),
     )
+
+
+@router.get("/vat-jpk/pobierz")
+def pobierz_zapisany(request: Request, okres: str = "", rodzaj: str = "") -> Response:
+    """Zapisany przez program plik JPK za okres jako załącznik. Ścieżkę bierze usługa z wiersza deklaracji,
+    nie od wołającego. Strona pokazuje ten link po odmowie generatora, bo jej wynik niesie tylko ścieżkę na serwerze."""
+    napis = okres_z_napisu(okres)
+    with otworz(request, EKRAN) as kon:
+        sciezka = wykonaj_lub_409(
+            lambda: polecenia.sciezka_zapisanego_jpk(
+                kon.cfg,
+                kon.conn,
+                napis,
+                rodzaj=rodzaj,
+                kontekst=kon.kontekst(f"strona: pobranie zapisanego {rodzaj} za {napis}"),
+            )
+        )
+    return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 
 
 @router.get("/vat-jpk/podglad")

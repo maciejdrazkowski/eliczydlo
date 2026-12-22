@@ -1303,6 +1303,27 @@ def generuj_st(
         return wynik
 
 
+_TABELA_DEKLARACJI_PO_RODZAJU: dict[str, str] = {
+    "JPK_V7M": "jpk_v7m_deklaracja",
+    "JPK_V7K": "jpk_v7k_deklaracja",
+}
+
+
+def sciezka_zapisanego_pliku(conn: sqlite3.Connection, okres: str, rodzaj: str) -> Path:
+    """Ścieżka pliku JPK za `okres`, który program zapisał przy generacji. Czyta tylko wiersz deklaracji,
+    więc strona oddaje dokładnie ten plik, który wyszedł z generacji, a nie plik wskazany przez wołającego."""
+    tabela = _TABELA_DEKLARACJI_PO_RODZAJU.get(rodzaj)
+    if tabela is None:
+        raise VatJpkError(f"Nieznany rodzaj pliku JPK: {rodzaj!r}.", kod="jpk.rodzaj_nieznany")
+    wiersz = conn.execute(f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)).fetchone()
+    if wiersz is None:
+        raise VatJpkError(
+            f"Za okres {okres} nie ma zapisanego pliku {rodzaj}. Najpierw zbuduj plik.",
+            kod="jpk.brak_wygenerowanego",
+        )
+    return Path(wiersz[0])
+
+
 def podglad_v7m_z_pliku(sciezka: Path) -> jpk_podglad.PodgladJPK:
     """Podgląd i kontrola pliku JPK_V7M wskazanego ścieżką (wygenerowanego
     przez program albo pobranego skądinąd). Czyta, niczego nie zapisuje."""

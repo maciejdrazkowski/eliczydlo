@@ -877,7 +877,7 @@ def zbierz(
     # WEW. Wylaczenie z art. 13 ust. 4 nie ma kwot, więc nie wchodzi do wierszy (ma tylko ewidencję).
     zakup_przemieszczen: list[WierszZakupu] = []
     for p in conn.execute(
-        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') ORDER BY id",
+        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL ORDER BY id",
         (okres,),
     ).fetchall():
         nazwa = (
@@ -1269,7 +1269,17 @@ def zapisane_obnizenie(conn: sqlite3.Connection, okres: str) -> Decimal:
 
 def nalezny_vat_po_obnizeniu(conn: sqlite3.Connection, okres: str, p_51: Decimal) -> Decimal:
     """Należność VAT do zapłaty za `okres` po obniżeniu z art. 108d: P_51 minus zapisane S, nie mniej niż 0.
-    Ta sama kwota idzie do zaległości, danych do płatności i „ile odłożyć”. P_51 w pliku JPK zostaje bez zmian."""
+    Ta sama kwota idzie do zaległości, danych do płatności i „ile odłożyć”. P_51 w pliku JPK zostaje bez zmian.
+    Wpis liczony z innego Z odmawia: S nie pasuje do bieżącego P_51, więc nie można go wziąć po cichu."""
+    zobowiazanie = conn.execute(
+        "SELECT zobowiazanie FROM obnizenie_zobowiazania_vat WHERE okres = ?", (okres,)
+    ).fetchone()
+    if zobowiazanie is not None and Decimal(zobowiazanie[0]) != p_51:
+        raise NieprawidloweDaneError(
+            f"Obniżenie za {okres} liczy się z Z = {zobowiazanie[0]} zł, a P_51 wynosi {p_51} zł: wpis jest do "
+            "przeliczenia. Usuń go poleceniem obnizenie-usun i wpisz ponownie z bieżącą kwotą.",
+            kod="jpk.obnizenie_nieaktualne",
+        )
     return max(p_51 - zapisane_obnizenie(conn, okres), _ZERO)
 
 
@@ -1314,6 +1324,13 @@ class DaneKwartaluV7K:
         """CelZlozenia (P_7) całego pliku — decyzja o korekcie dotyczy
         pliku za okres, więc czytana raz, z `kwartal_dane`."""
         return self.kwartal_dane.cel_zlozenia
+
+    @property
+    def odmowy_pliku(self) -> tuple[str, ...]:
+        """Odmowy pozycji, które trafiają do TEGO pliku. Deklaracja za ostatni miesiąc kwartału liczy cały
+        kwartał, więc jej odmowy są z trzech miesięcy. Plik za pozostały miesiąc niesie tylko własną ewidencję,
+        więc odmowa z innego miesiąca kwartału do niego nie należy."""
+        return self.kwartal_dane.odmowy_pozycji if self.z_deklaracja else self.miesiac.odmowy_pozycji
 
 
 def zbierz_kwartal(
