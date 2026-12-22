@@ -70,6 +70,11 @@ from eliczydlo.podatki import deklaracja, wplaty, zaliczki_sposob
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
 
+#: Przestrzeń nazw załącznika ORD-ZU („uzasadnienie przyczyn korekty deklaracji”) z XSD PIT-36L.
+ZZU_PRZESTRZEN = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/28/eD/ORDZU/"
+#: Schemat ORD-ZU przyjmuje treść uzasadnienia do 2000 znaków (typ TTekstowy1).
+MAKS_ZNAKOW_UZASADNIENIA = 2000
+
 _GROSZ = Decimal("0.01")
 _ZLOTY = Decimal("1")
 _ZERO = Decimal("0")
@@ -444,18 +449,31 @@ def buduj_xml(
     *,
     katalog_xsd: Path,
     cel_zlozenia: int = 1,
+    uzasadnienie: str | None = None,
 ) -> bytes:
     """XML zeznania, zwalidowany XSD wzoru PRZED zwróceniem (AGENTS.md, reguła
     twarda 8). `cel_zlozenia` 1 to złożenie, 2 to korekta złożonego zeznania
-    (P_6 w schemacie). Uzasadnienie korekty i jego próg sprawdza
-    `podatki.korekta` przed wywołaniem, nie tutaj.
+    (P_6 w schemacie). `uzasadnienie` (tylko przy korekcie) idzie do pliku w załączniku
+    ORD-ZU, bo urząd ma je dostać w pliku, a nie tylko w bazie. Próg i jego sprawdzenie
+    są w `podatki.korekta` przed wywołaniem, nie tutaj.
     Deterministyczny: brak daty wytworzenia w schemacie, kolejność
     elementów stała — dwa wywołania z tymi samymi danymi dają te same
     bajty."""
     if cel_zlozenia not in (1, 2):
         raise ValueError(f"CelZlozenia {cel_zlozenia} nie jest obsługiwany przez zeznanie PIT-36L")
+    if uzasadnienie is not None and cel_zlozenia != 2:
+        raise ValueError("uzasadnienie dotyczy tylko korekty (CelZlozenia 2)")
+    if uzasadnienie is not None and len(uzasadnienie) > MAKS_ZNAKOW_UZASADNIENIA:
+        raise PodatkiError(
+            f"Uzasadnienie korekty ma {len(uzasadnienie)} znaków, a załącznik ORD-ZU przyjmuje "
+            f"{MAKS_ZNAKOW_UZASADNIENIA}. Skróć je, plik nie powstał.",
+            kod="podatki.uzasadnienie_za_dlugie",
+        )
     ns = wzor.przestrzen_nazw
     nsb = wzor.pitb_przestrzen_nazw
+    nsmap: dict[str | None, str] = {None: ns, "zb": nsb}
+    if uzasadnienie is not None:
+        nsmap["zzu"] = ZZU_PRZESTRZEN
 
     def el(parent: etree._Element, nazwa: str, tekst: str | None = None, *, przestrzen: str = ns, **atr: str) -> etree._Element:
         e = etree.SubElement(parent, f"{{{przestrzen}}}{nazwa}", **atr)
@@ -463,7 +481,7 @@ def buduj_xml(
             e.text = tekst
         return e
 
-    root = etree.Element(f"{{{ns}}}Deklaracja", nsmap={None: ns, "zb": nsb})
+    root = etree.Element(f"{{{ns}}}Deklaracja", nsmap=nsmap)
     naglowek = el(root, "Naglowek")
     el(
         naglowek,
@@ -510,6 +528,21 @@ def buduj_xml(
     szczegoly_b = el(pitb, "PozycjeSzczegolowe", przestrzen=nsb)
     for p in poz.pitb:
         el(szczegoly_b, p.poz, _tekst(p.poz, p.kwota, pelne_zlote=frozenset()), przestrzen=nsb)
+    if uzasadnienie is not None:
+        # Załącznik ORD-ZU jest ostatni w `Zalaczniki` (XSD: po PIT/B i pozostałych załącznikach).
+        ord_zu = el(zalaczniki, "Zalacznik_ORD-ZU", przestrzen=ZZU_PRZESTRZEN)
+        naglowek_zu = el(ord_zu, "Naglowek", przestrzen=ZZU_PRZESTRZEN)
+        el(
+            naglowek_zu,
+            "KodFormularza",
+            "ORD-ZU",
+            przestrzen=ZZU_PRZESTRZEN,
+            kodSystemowy="ORD-ZU (3)",
+            wersjaSchemy="12-0E",
+        )
+        el(naglowek_zu, "WariantFormularza", "3", przestrzen=ZZU_PRZESTRZEN)
+        pozycje_zu = el(ord_zu, "PozycjeSzczegolowe", przestrzen=ZZU_PRZESTRZEN)
+        el(pozycje_zu, "P_13", uzasadnienie, przestrzen=ZZU_PRZESTRZEN)
 
     # Pouczenia: schemat dopuszcza wyłącznie wartość 1 („potwierdzenie
     # zapoznania się z treścią i akceptację poniższych pouczeń”) — bez tego
