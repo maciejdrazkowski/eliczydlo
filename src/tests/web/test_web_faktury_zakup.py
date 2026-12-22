@@ -214,13 +214,20 @@ def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
 
 @JDG
 def test_proporcja_czesciowa_jest_ulamkiem_z_parsera_domeny(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Faktura: VAT 230,00 zł, proporcja 86 %. Ręcznie: K_43 = 230,00 × 0,86 = 197,80 zł. VAT nieodliczony
+    230,00 − 197,80 = 32,20 zł wchodzi do kosztu razem z netto 1000,00 zł: koszt w kol. 15 = 1032,20 zł."""
     _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
     odp = klient.post(
         "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="86%")
     )
     assert odp.status_code == 200, odp.text
-    (vat_odliczony,) = wiersz(ustawienia, "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") or (None,)
-    assert vat_odliczony is not None
+    (k_43,) = wiersz(ustawienia, "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
+    assert Decimal(k_43) == Decimal("197.80")
+    (koszt,) = wiersz(
+        ustawienia,
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = 1",
+    )
+    assert Decimal(koszt) == Decimal("1032.20")
 
 
 @JDG
@@ -474,12 +481,24 @@ def test_odliczenie_importu_faktury_sprzed_0144_daje_k42_k43_jak_dawny_wiersz(
 
 @JDG
 def test_odliczenie_importu_pusty_wybor_to_odmowa(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Faktura spoza KSeF z importem: netto 775,80 zł, VAT 23 % = 178,43 zł, prawo zapisane jako „pełne”. Po
+    migracji 0216 prawo jest puste. Pusty wybór ma być odmową z listą wyborów, a nie zgadnięciem, i nie zmienia
+    rejestru VAT (K_42, K_43)."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
+    _zmien_baze(ustawienia, "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL WHERE zrodlo = 'poza_ksef'")
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup") == ("pelne", "775.80", "178.43")
+
     odp = klient.post(
         "/faktury-zakup/zagraniczna-odliczenie",
         data={**_podstawa(csrf_sesji, "token-odliczenie-importu-2"), "faktura_id": "1", "odliczenie": ""},
     )
+
     assert odp.status_code == 400, odp.text
+    assert "Wybierz prawo do odliczenia VAT" in odp.text
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = 1") == (None,)
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup") == ("pelne", "775.80", "178.43")
 
 
 @JDG
