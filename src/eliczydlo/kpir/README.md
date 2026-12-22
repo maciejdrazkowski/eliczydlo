@@ -10,7 +10,7 @@ Odliczenie `brak` daje VAT cały w kosztach, `częściowe` (proporcja, np. 50% d
 pojazdu z art. 86a ustawy o VAT) daje resztę po proporcji, `pełne` nic.
 
 Gdy użytkownik nie podał prawa, zakup KSeF dostaje je z dnia wpływu
-(`uslugi.zwolnienie_vat.prawo_domyslne_zakupu`): czynny podatnik `pełne`, zwolniony
+(`uslugi.zwolnienie_vat.prawo_domyslne_zakupu`): czynny podatnik `pełne`; zwolniony, niezarejestrowany
 i utrata zwolnienia przed dniem utraty `brak`, więc cały VAT idzie do kosztu. Zakup
 z dnia utraty i późniejszy dostaje `pełne`. Nieustalony status to odmowa. Jawny
 wybór zostaje bez zmian.
@@ -41,9 +41,9 @@ VAT nieodliczony, art. 22g ust. 3):
 - powyżej progu koszt w KPiR wynosi zero, a koszt liczą odpisy z ewidencji
   środków trwałych; wynik niesie wartość początkową i zdanie o przyjęciu środka.
 
-Zakup spoza KSeF nie ma VAT nieodliczonego w tej regule; jego polski VAT wchodzi
-do kosztu tylko przez `vat_obcy_do_kosztow` (odmowa kodem
-`kpir.vat_obcy_do_kosztow`, gdy podano inną kwotę).
+Zakup spoza KSeF bez importu VAT nie ma VAT nieodliczonego; zapis z takim VAT
+odmawia kodem `kpir.brak_importu_vat`. Jego polski VAT wchodzi do kosztu tylko, gdy przy dodawaniu faktury wybrano
+`vat_obcy_do_kosztow`; ten wybór jest wymagany, gdy na fakturze jest kwota VAT.
 
 Korekta zakupu bez flagi środka ma ujemny VAT nieodliczony i zmniejsza koszt
 razem z netto. Korekta oznaczona jako środek trwały jest odmawiana przed zapisem.
@@ -175,8 +175,9 @@ Skutki w KPiR:
 ## Przekształcenie JDG w spółkę (`przeksztalcenie`)
 
 Data wpisu do KRS zapisuje się w tabeli `przeksztalcenie` (migracja 0199) przez
-`python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD`; druga data to odmowa. Ten sam wpis czyta
-baza JDG i baza spółki, a rodzaj ksiąg bazy wybiera skutki:
+`python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD`; druga data to odmowa. Datę wpisu zapisuje się
+osobno w każdej bazie, której dotyczy: w bazie JDG i w bazie spółki (każda ma własny wiersz, więc jeden wpis
+nie przechodzi do drugiej). Rodzaj ksiąg bazy wybiera skutki:
 
 - W bazie JDG ostatni dzień KPiR to dzień przed wpisem. Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem`
   odmawia wpisu z datą po tym dniu (kod `kpir.po_zakonczeniu`), a dzień wpisu sam jest już zamknięty.
@@ -191,7 +192,8 @@ baza JDG i baza spółki, a rodzaj ksiąg bazy wybiera skutki:
 - Sukcesja praw i obowiązków (art. 93a § 4 Ordynacji podatkowej) i tytuł wspólnika to komunikat;
   program nie przenosi zobowiązań i nie ustala tytułu ubezpieczenia.
 
-Okno i strona zapisują wpis tą samą funkcją co CLI (`klienci.polecenia.zapisz_przeksztalcenia`). W bazie
+Okno, strona i CLI zapisują wpis tą samą usługą (`uslugi.przeksztalcenie.zapisz`); okno i strona wołają ją przez
+`klienci.polecenia.zapisz_przeksztalcenia`. W bazie
 JDG sekcja jest na ekranie Remanenty, razem z wykazem i spisem; w bazie spółki na Skrzynce pracy, w sekcji
 „Przekształcenie w spółkę”. Druga data to odmowa w każdym kliencie.
 
@@ -234,8 +236,9 @@ Część netto po kursie NBP to różnica między częścią pokrytą łącznie 
 więc po pełnym pokryciu suma części równa się netto_pln co do grosza. Zapłata, której różnica
 wyszła zero, nie daje wpisu w KPiR, ale wiersz zostaje, bo zajmuje część faktury.
 
-Automat `bank dopasuj` różnic nie liczy, a zapisuje parę bez wiersza `roznica_kursowa`, więc jej kwota
-w walucie nie jest znana. Przypisanie kolejnej zapłaty tej faktury, gdy inna pozycja tej faktury nie ma
+Automat `bank dopasuj` w KPiR nie przypisuje sam faktury w walucie obcej: zostawia ją jako niepewną, do
+`bank rozstrzygnij` z kursem. Pary zapisane wcześniej przez automat bez różnicy pokazuje `bank roznica-kursowa pary`,
+a domyka je `bank roznica-kursowa uzupelnij` (także okno i strona). Przypisanie kolejnej zapłaty tej faktury, gdy inna pozycja tej faktury nie ma
 wiersza, jest odmową (`bank.roznica_inna_pozycja_bez_wiersza`). Tak samo przy parze sprzed tej zmiany,
 której różnica wyszła zero.
 
@@ -307,8 +310,8 @@ z art. 86a: połowa VAT przy proporcji 100 %, a przy niższej proporcji z art. 9
 
 Samochód osobowy o wartości początkowej powyżej najniższego limitu z art. 23 ust. 1 pkt 4 wymaga
 kategorii lit. a–c (`kategoria_samochodu`). Najniższy limit to 100 000 zł, a dla samochodu wprowadzonego
-do ewidencji przed 1.01.2026 — 150 000 zł (lit. c sprzed 2026). Bez kategorii odpis miesięczny jest odmawiany
-(`kpir.samochod_bez_kategorii`); odpis w ewidencji zostaje pełny, a do KPiR idzie koszt po
+do ewidencji przed 1.01.2026 — 150 000 zł (lit. c sprzed 2026). Bez kategorii program odmawia przyjęcia takiego samochodu do ewidencji,
+a dla składnika zapisanego wcześniej bez kategorii odmawia odpisu miesięcznego (`kpir.samochod_bez_kategorii`); odpis w ewidencji zostaje pełny, a do KPiR idzie koszt po
 limicie: kwota razy limit / wartość samochodu (`srodki_trwale.koszt_samochodu`). Limity
 (225 000, 150 000 i 100 000 zł) i udziały są w rejestrze reguł z podstawą w art. 23.
 Samochód wprowadzony do ewidencji przed 1.01.2026 ma w lit. c dotychczasowe 150 000 zł (art. 30 ustawy
