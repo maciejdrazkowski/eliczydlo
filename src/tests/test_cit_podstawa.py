@@ -544,6 +544,9 @@ def spolka_likwidacja(tmp_path: Path):
     )
     ids = {"przed likwidacją": ids["2027"], "likwidacja": uslugi_likwidacja.stan(conn).okres_id}
     _kartoteka_likwidacji(conn)
+    # Stawka 9% wymaga potwierdzenia warunków (art. 19 ust. 1 pkt 2 oraz ust. 1a do 1c ustawy o CIT) dla obu okresów, tak jak w
+    # pozostałych testach CIT. Atrapa NBP podaje kurs z dnia przepisu bez sieci.
+    potwierdz_stawke_cit_testowo(conn)
     # Okres przed likwidacją ma poprzedni rok dla progu art. 38ae, więc jego kurs NBP z 29.09.2027
     # (ostatni dzień roboczy) musi być zapisany, zanim stawka likwidacji się policzy.
     podatki_cit.zapisz_kurs_roku_art38ae(

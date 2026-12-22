@@ -672,13 +672,13 @@ def test_plan_z_faktury_art19a_nie_przenosi_okresu_i_odmawia_przed_numerem(repo,
         "--nip", NIP_NABYWCY, "--nazwa", "Najemca Sp. z o.o.",
         "--adres-l1", "ul. Najemcy 2", "--adres-l2", "00-002 Warszawa",
         "--pozycja", "Najem biura:1:mies:3000.00:23",
-        "--tryb-vat", "vat", "--usluga-art19a-5pkt4",
+        "--tryb-vat", "vat", "--usluga-art19a-5pkt4", "--jst", "nie", "--gv", "nie",
         "--okres-od", "2026-06-01", "--okres-do", "2026-06-30",
         "--termin", "2026-06-15", "--tryb", "offline",
     ) == 0
     capsys.readouterr()
 
-    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01", "--jst", "nie", "--gv", "nie") == 0
     capsys.readouterr()
     (plan,) = _zapytaj(repo, "SELECT pola, status, numer FROM plan_faktury")
     pola = json.loads(plan["pola"])
@@ -714,13 +714,13 @@ def test_plan_z_faktury_art19a_ust3_4_wystawia_sie_z_okresem_podanym_przy_zatwie
         "--nip", NIP_NABYWCY, "--nazwa", "Najemca Sp. z o.o.",
         "--adres-l1", "ul. Najemcy 2", "--adres-l2", "00-002 Warszawa",
         "--pozycja", "Najem biura:1:mies:3000.00:23",
-        "--tryb-vat", "vat", "--usluga-art19a-ust3-4",
+        "--tryb-vat", "vat", "--usluga-art19a-ust3-4", "--jst", "nie", "--gv", "nie",
         "--okres-od", "2026-06-01", "--okres-do", "2026-06-30",
         "--termin", "2026-06-15", "--tryb", "offline",
     ) == 0
     capsys.readouterr()
 
-    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01", "--jst", "nie", "--gv", "nie") == 0
     capsys.readouterr()
     (plan,) = _zapytaj(repo, "SELECT pola FROM plan_faktury")
     assert json.loads(plan["pola"])["usluga_art19a_ust3_4"] is True
@@ -1767,10 +1767,11 @@ def test_wznow_robocza_bez_proby_wraca_do_czeka_z_tym_samym_numerem(repo, capsys
     assert len(_zapytaj(repo, "SELECT id FROM proba_wysylki_ksef")) == 0
 
 
-def test_wznow_nie_doszla_wraca_do_czeka_bez_wysylki(repo, capsys, monkeypatch):
-    """KSeF nie zna faktury z przerwanej próby (wynik nie_doszla). Faktura zostaje
-    `robocza` z tym samym numerem, plan wraca do `czeka` i nic nie idzie do KSeF.
-    Następne wystawienie wznowi ten sam szkic: bez nowego numeru i bez drugiej wysyłki."""
+def test_wznow_nie_doszla_zostaje_wystawiana_ze_szkicem_bez_wysylki(repo, capsys, monkeypatch):
+    """KSeF nie zna faktury z przerwanej próby (wynik nie_doszla). Faktura zostaje `robocza` z tym samym numerem.
+    Plan z próbą wysyłki nie wraca do `czeka` (82e12ac27): powrót odpięłby fakturę i pozwoliłby wystawić drugą
+    sprzedaż tego planu. Plan zostaje `wystawiana` z tą fakturą, nic nie idzie do KSeF, a ponowienie wysyłki
+    domyka plan bez nowego numeru."""
     from eliczydlo.ksef import wyslij as ksef_wyslij
 
     _przerwana_wysylka_planu(repo, capsys, monkeypatch)
@@ -1779,10 +1780,10 @@ def test_wznow_nie_doszla_wraca_do_czeka_bez_wysylki(repo, capsys, monkeypatch):
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 0
     assert wyslano == []
-    plan = _zapytaj(repo, "SELECT status, faktura_id FROM plan_faktury")[0]
-    assert plan["status"] == "czeka" and plan["faktura_id"] is None
-    faktura = _zapytaj(repo, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
+    faktura = _zapytaj(repo, "SELECT id, status, nr_ksef FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
     assert faktura["status"] == "robocza" and faktura["nr_ksef"] is None
+    plan = _zapytaj(repo, "SELECT status, faktura_id FROM plan_faktury")[0]
+    assert plan["status"] == "wystawiana" and plan["faktura_id"] == faktura["id"]
     assert _zapytaj(repo, "SELECT wynik FROM proba_wysylki_ksef")[0]["wynik"] == "blad"
 
 
