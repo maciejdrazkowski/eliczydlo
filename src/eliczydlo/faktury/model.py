@@ -735,9 +735,15 @@ class DaneFaktury:
     #: (`OkresFa`), co wyłącza odmowę z art. 106i ust. 7 (ust. 8). Wymaga `termin_platnosci`; program nie zgaduje daty.
     usluga_art19a_5pkt4: bool = False
     #: Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 (`OkresFa/P_6_Od` i `P_6_Do`, art. 106i ust. 8 ustawy o VAT).
-    #: Wymagany przy tej usłudze i tylko przy niej. Program nie wyprowadza go z daty sprzedaży.
+    #: Wymagany przy usłudze z art. 19a ust. 5 pkt 4 albo ust. 3 i 4 (`usluga_art19a_ust3_4`), i tylko przy nich.
+    #: Program nie wyprowadza go z daty sprzedaży; koniec okresu musi być datą sprzedaży.
     okres_od: date | None = None
     okres_do: date | None = None
+    #: Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami: człowiek wskazuje to jawnie, program nie
+    #: zgaduje tego z faktury. Art. 106i ust. 8 ustawy o VAT zwalnia wtedy z limitu 60 dni przed dostawą. Obowiązek
+    #: podatkowy zostaje na zasadzie ogólnej (upływ okresu, czyli data sprzedaży), a nie z terminu płatności.
+    #: Wymaga okresu od i do; wyklucza się z `usluga_art19a_5pkt4`.
+    usluga_art19a_ust3_4: bool = False
     #: Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT): przychód powstaje na koniec okresu,
     #: czyli w dniu sprzedaży na fakturze, a nie z wystawienia.
     usluga_okresowa: bool = False
@@ -820,6 +826,10 @@ class DaneFaktury:
         if self.usluga_art19a_5pkt4 and self.usluga_budowlana:
             raise ValueError(
                 "Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 to różne rodzaje: wybierz jeden znacznik."
+            )
+        if self.usluga_art19a_ust3_4 and self.usluga_art19a_5pkt4:
+            raise ValueError(
+                "Usługa z art. 19a ust. 3 i 4 i usługa z art. 19a ust. 5 pkt 4 to różne podstawy: wybierz jedną flagę."
             )
         if self.zaliczka is not None and self.usluga_art19a_5pkt4:
             raise ValueError(
@@ -1040,16 +1050,18 @@ class DaneFaktury:
         ustawy o VAT). Przy tej usłudze program nie zgaduje okresu: musi być jawny początek i koniec, a koniec to
         data sprzedaży, bo XML niesie okres zamiast `P_6` i schemat FA(3) nie łączy obu. Początek nie może być
         później niż koniec."""
+        okresowa = self.usluga_art19a_5pkt4 or self.usluga_art19a_ust3_4
         if self.okres_od is None and self.okres_do is None:
-            if self.usluga_art19a_5pkt4:
+            if okresowa:
                 raise ValueError(
-                    "Usługa z art. 19a ust. 5 pkt 4 wymaga okresu rozliczeniowego: podaj początek i koniec okresu. "
-                    "Program nie zgaduje okresu z daty sprzedaży."
+                    "Usługa z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 wymaga okresu rozliczeniowego: podaj początek "
+                    "i koniec okresu. Program nie zgaduje okresu z daty sprzedaży."
                 )
             return
-        if not self.usluga_art19a_5pkt4:
+        if not okresowa:
             raise ValueError(
-                "Okres rozliczeniowy (OkresFa) dotyczy wyłącznie usługi z art. 19a ust. 5 pkt 4 ustawy o VAT."
+                "Okres rozliczeniowy (OkresFa) dotyczy wyłącznie usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 "
+                "ustawy o VAT."
             )
         if self.okres_od is None or self.okres_do is None:
             raise ValueError("Okres rozliczeniowy wymaga początku i końca: podaj oba.")
@@ -1061,17 +1073,17 @@ class DaneFaktury:
         if self.okres_do != self.data_sprzedazy:
             raise ValueError(
                 f"Koniec okresu {self.okres_do.isoformat()} musi być datą sprzedaży "
-                f"{self.data_sprzedazy.isoformat()}: przy usłudze z art. 19a ust. 5 pkt 4 okres zastępuje P_6."
+                f"{self.data_sprzedazy.isoformat()}: przy usłudze okresowej z art. 19a okres zastępuje P_6."
             )
 
     def sprawdz_wyprzedzenie_wystawienia(self) -> None:
         """Art. 106i ust. 7 ustawy o VAT: faktury nie wystawia się wcześniej niż 60. dnia przed dostawą
-        albo przed otrzymaniem zapłaty. Wyjątek z ust. 8: usługa z art. 19a ust. 5 pkt 4 niesie okres
+        albo przed otrzymaniem zapłaty. Wyjątek z ust. 8: usługa z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 niesie okres
         rozliczeniowy, a bez okresu nie ma wyjątku (`_sprawdz_okres` każe go podawać). Kontrola idzie PRZY
         WYSTAWIANIU (`faktury.wystaw`, przed rezerwacją numeru), a nie przy odtwarzaniu faktury z XML: stara
         faktura zostaje taka, jaką wystawiono. Literówka w roku daty sprzedaży to właśnie ten przypadek:
         bez tej kontroli faktura trafia do KSeF."""
-        if self.usluga_art19a_5pkt4:
+        if self.usluga_art19a_5pkt4 or self.usluga_art19a_ust3_4:
             return
         dni = (self.data_sprzedazy - self.data_wystawienia).days
         if dni > 60:
