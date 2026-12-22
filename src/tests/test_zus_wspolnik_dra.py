@@ -12,7 +12,8 @@ Liczby policzone ręcznie (rok 2026, owner 05 10 00 od 14.07.2026, wrzesień 202
 * właściciel z PESEL-em testowym 44051401458 ma 82 lata, powyżej progu 60 lat (art. 261): FP i FS są zerem.
 * właściciel urodzony 1990-01-01 (PESEL 90010112349) ma 36 lat: FP 1,00 % + FS 1,45 % = 2,45 % × 5 652,00 zł
   = 138,474 zł, czyli 138,47 zł (ustawa budżetowa 2026, art. 259-261 ustawy o rynku pracy).
-* etat: fikstury bez etatu albo z 4 000,00 zł (poniżej minimum, art. 9 ust. 1a); etat 5 000,00 zł odmawia.
+* etat: fikstury bez etatu albo z 4 000,00 zł (poniżej minimum, art. 9 ust. 1a); przy etacie 5 000,00 zł
+  składki społeczne wspólnika są dobrowolne i program liczy zero.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from lxml import etree
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.podatki.wplaty import RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, RODZAJ_SKLADKI_ZUS_PLATNIKA
@@ -35,9 +37,32 @@ from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
-from tests.conftest import XSD_DIR, kontekst_testowy
+from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot
 from tests.dane_zgloszenia import DANE_OSOBY
-from tests.test_zus_kedu import DZIS, PESEL_TESTOWY, _baza, _pole, _sciezka
+from tests.test_zus_kedu import DZIS, PESEL_TESTOWY, _pole, _sciezka
+from tests.test_zus_kedu import _baza as _baza_kedu
+
+
+def _baza(tmp_path, **dane):
+    """Baza z `test_zus_kedu` z zapisanym podmiotem: usługi zmieniające dane odmawiają pracy na bazie bez właściciela."""
+    plik, cfg, conn = _baza_kedu(tmp_path, **dane)
+    oznacz_podmiot(conn)
+    return plik, cfg, conn
+
+
+def _etat_przed_wspolnikiem(conn, od_wrzesnia: str | None = None) -> None:
+    """Etat 5 000,00 zł w lipcu i sierpniu 2026, czyli w miesiącach JDG z samą zdrowotną sprzed okresu wspólnika. Bez
+    niego zbieg tytułów nie jest potwierdzony (art. 9 ust. 1a u.s.u.s.) i dochód do składki zdrowotnej się nie liczy.
+    `od_wrzesnia` to podstawa z etatu od września, `None` to brak etatu."""
+    (wlasciciel,) = podatki_ubezpieczenie.lista_ubezpieczonych(conn, tylko_aktywni=True)
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=wlasciciel.id, miesiac_od="2026-07", miesiac_do="2026-08", kwota=Decimal("5000.00")
+    )
+    if od_wrzesnia is not None:
+        podatki_ubezpieczenie.zapisz_podstawe_etatu(
+            conn, ubezpieczony_id=wlasciciel.id, miesiac_od="2026-09", miesiac_do=None, kwota=Decimal(od_wrzesnia)
+        )
+    conn.commit()
 
 
 def _wspolnik_od_wrzesnia(conn, tytul: str | None) -> None:
@@ -65,7 +90,7 @@ def test_po_zakonczeniu_jdg_skladki_wspolnika_nie_zaleza_od_tytulu(tmp_path, prz
     rozstrzyga: `jdg` nie daje zera, a brak tytułu nie daje odmowy. Składki liczą się jak przy `wspolnik`:
     podstawa 5 652,00 zł, emerytalna 19,52 % = 1 103,27 zł, rentowa 8 % = 452,16 zł. Te składki wchodzą do
     odliczenia za lipiec."""
-    _plik, _cfg, conn = _baza(tmp_path, od=date(2026, 1, 1))
+    _plik, _cfg, conn = _baza(tmp_path, od=date(2026, 1, 1), podstawa_er_z_etatu=None)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None, tytul_skladek=tytul)
     podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=False)
     conn.commit()
@@ -125,8 +150,9 @@ def test_wybor_wspolnika_skladki_z_kodem_0543_od_najnizszej_podstawy(tmp_path, p
     """Tytuł wspólnika: DRA niesie kod 05 43 00 (X.p1 = 0543), podstawę 5 652,00 zł i składki 19,52 % + 8 %,
     bez preferencji i bez chorobowej. JDG płaci tylko zdrowotną, a VI.02 to jej składka plus 810,00 zł.
     Bez etatu albo z etatem poniżej minimalnej (4 000,00 zł < 4 806,00 zł, art. 9 ust. 1a) składki wspólnika są obowiązkowe.
-    Z etatem co najmniej minimalnym odmawia test `test_wspolnik_z_etatem_od_minimalnej_odmawia_skladek_dra_platnosci_i_zua`."""
-    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=etat)
+    Z etatem co najmniej minimalnym składki są zerem, `test_wspolnik_z_etatem_od_minimalnej_zeruje_skladki_i_daje_dra_z_kodem_0543`."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=None)
+    _etat_przed_wspolnikiem(conn, etat)
     _wspolnik_od_wrzesnia(conn, "wspolnik")
 
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
@@ -159,6 +185,7 @@ def test_pozycja_zus_platnosci_rowna_ix02_bez_zdrowotnej_jdg(tmp_path, przecietn
     kwota idzie do kodu QR (`przelew_qr` czyta pozycję po rodzaju). Liczy się bez PIT, więc fixture nie potrzebuje
     pełnego roku dochodu."""
     _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=None)
+    _etat_przed_wspolnikiem(conn)
     _wspolnik_od_wrzesnia(conn, "wspolnik")
 
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
@@ -524,6 +551,7 @@ def test_poprawka_pierwszej_odpowiedzi_z_oplaconym_miesiacem_wymaga_korekty_dra(
 def test_niezaplacone_skladki_wspolnika_sa_zalegloscia(tmp_path, przecietne_2026):
     """Termin wpłaty za wrzesień 2026 to 20.10.2026. Dzień później brakuje całej kwoty z płatności miesiąca."""
     _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=None)
+    _etat_przed_wspolnikiem(conn)
     _wspolnik_od_wrzesnia(conn, "wspolnik")
     dzien = date(2026, 10, 21)
 
@@ -621,32 +649,118 @@ def test_zawieszona_jdg_z_tytulem_wspolnika_buduje_dra_ze_skladkami_wspolnika(tm
     assert wynik.kod_tytulu == "054300"
     assert wynik.skladka == Decimal("0.00")
     assert wynik.skladka_wspolnika == Decimal("810.00")
-    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:X/k:p1") == "0543"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:X/k:p1/k:p1") == "0543"
     assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "810.00"
     _sprawdz_xsd(wynik)
 
 
-def test_wspolnik_z_etatem_od_minimalnej_odmawia_skladek_dra_platnosci_i_zua(tmp_path, przecietne_2026):
-    """Właściciel z etatem 5 000,00 zł (ponad minimalne 4 806,00 zł z 2026 r.) i tytułem wspólnika: składki
-    społeczne z tytułu wspólnika są dobrowolne, na wniosek (art. 9 ust. 1 u.s.u.s.), więc tryb składek, DRA i ZUA
-    odmawiają bez pliku i bez zapisu. Przed poprawką tryb zwracał 05 43 00 z emerytalnymi 1 103,27 zł i rentowymi 452,16 zł."""
+def test_wspolnik_z_etatem_od_minimalnej_zeruje_skladki_i_daje_dra_z_kodem_0543(tmp_path, przecietne_2026):
+    """Właściciel z etatem 5 000,00 zł (ponad minimalne 4 806,00 zł z 2026 r.) i tytułem wspólnika we wrześniu 2026 r.
+    Składki społeczne z tytułu wspólnika są dobrowolne, na wniosek (art. 9 ust. 1 u.s.u.s.), więc tryb ma kod 05 43 00 i zero
+    w każdej pozycji społecznej, a DRA z tym kodem powstaje. JDG trwa, więc płaci swój zdrowotną 432,54 zł (9 % z 4 806,00 zł);
+    zdrowotna wspólnika 810,00 zł zostaje. IX.02 = 432,54 + 810,00 = 1 242,54 zł. Przed poprawką tryb odmawiał kodem
+    `podatki.wspolnik_dobrowolny_przy_etacie`."""
     _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
     _wspolnik_od_wrzesnia(conn, "wspolnik")
 
-    with pytest.raises(PodatkiError) as tryb:
-        podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
-    assert tryb.value.kod == podatki_wspolnik.KOD_WSPOLNIK_DOBROWOLNY
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    assert tryb.kod_tytulu == "054300"
+    assert tryb.podstawa == Decimal("0.00")
+    assert tryb.suma == Decimal("0.00")
+    assert tryb.fp_fs == Decimal("0.00")
+    assert tryb.suma_do_zaplaty == Decimal("0.00")
 
-    with pytest.raises(PodatkiError) as dra:
-        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
-    assert dra.value.kod == podatki_wspolnik.KOD_WSPOLNIK_DOBROWOLNY
-    assert not _sciezka(cfg, "2026-09").exists()
-
-    with pytest.raises(PodatkiError) as zua:
-        uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=DZIS)
-    assert zua.value.kod == podatki_wspolnik.KOD_WSPOLNIK_DOBROWOLNY
-    assert conn.execute("SELECT COUNT(*) FROM wspolnik_zgloszenie").fetchone()[0] == 0
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
+
+    assert wynik.kod_tytulu == "054300"
+    assert wynik.skladka == Decimal("432.54")
+    assert wynik.skladka_wspolnika == Decimal("810.00")
+    assert wynik.do_zaplaty == Decimal("1242.54")
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:X/k:p1/k:p1") == "0543"
+    _sprawdz_xsd(wynik)
+
+
+def test_wspolnik_z_etatem_od_minimalnej_wyjasnia_dobrowolnosc_na_ekranie_zaliczki(tmp_path, przecietne_2026):
+    """Zaliczka za wrzesień 2026 r. przy etacie 5 000,00 zł: składki społeczne odliczone z działalności to 0,00 zł, a wyjaśnienie
+    na ekranie podaje obie kwoty (etat i minimalne wynagrodzenie) oraz to, że dobrowolne składki rozlicza się w e-Płatniku
+    albo PUE ZUS, bo program ich nie liczy."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _wspolnik_od_wrzesnia(conn, "wspolnik")
+
+    dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-09")
+    conn.close()
+
+    assert dane.skladki_spoleczne_miesiac == Decimal("0.00")
+    assert "dobrowolne" in dane.skladki_spoleczne_wyjasnienie
+    assert "podstawa z etatu 5000.00 zł" in dane.skladki_spoleczne_wyjasnienie
+    assert "minimalne wynagrodzenie 4806.00 zł" in dane.skladki_spoleczne_wyjasnienie
+    assert "PUE ZUS" in dane.skladki_spoleczne_wyjasnienie
+
+
+@pytest.mark.parametrize("tytul", ["jdg", "wspolnik", None])
+def test_po_zakonczeniu_jdg_etat_od_minimalnej_zeruje_skladki_niezaleznie_od_tytulu(tmp_path, przecietne_2026, tytul):
+    """JDG zakończona 30.06.2026, okres wspólnika trwa od 1.09.2026, etat 5 000,00 zł. Po zakończeniu JDG tytuł nie
+    rozstrzyga, a składki społeczne są dobrowolne: tryb ma kod 05 43 00 i zero przy każdym wyborze, także bez wyboru
+    (brak tytułu nie daje odmowy). Wyjaśnienie podaje etat i minimalne wynagrodzenie."""
+    _plik, _cfg, conn = _baza(tmp_path, od=date(2026, 1, 1), podstawa_er_z_etatu="5000.00")
+    _wspolnik_od_wrzesnia(conn, tytul)
+
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09", data_zakonczenia=date(2026, 6, 30))
+    wyjasnienie = podatki_skladki_spoleczne.zdanie_o_dobrowolnych_skladkach_wspolnika(conn, "2026-09", tryb.kod_tytulu)
+    conn.close()
+
+    assert tryb.kod_tytulu == "054300"
+    assert tryb.podstawa == Decimal("0.00")
+    assert tryb.suma == Decimal("0.00")
+    assert "podstawa z etatu 5000.00 zł" in wyjasnienie
+    assert "minimalne wynagrodzenie 4806.00 zł" in wyjasnienie
+
+
+@pytest.mark.parametrize(("etat", "dobrowolne"), [("4806.00", True), ("4805.99", False)])
+def test_etat_rowny_minimalnemu_zeruje_a_o_grosz_nizszy_zostawia_skladki(tmp_path, przecietne_2026, etat, dobrowolne):
+    """Minimalne wynagrodzenie 2026 r. to 4 806,00 zł. Podstawa równa minimalnej czyni składki dobrowolnymi (zero, DRA
+    z 05 43 00 i zdrowotną wspólnika: IX.02 = 432,54 + 810,00). Podstawa o grosz niższa ma skutek braku etatu: składki
+    obowiązkowe z pełnymi kwotami (5 652,00 zł, emerytalna 1 103,27 zł, rentowa 452,16 zł, wypadkowa 94,39 zł, suma
+    1 649,82 zł), IX.02 = 1 649,82 + 432,54 + 810,00 = 2 892,36 zł."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=None)
+    _etat_przed_wspolnikiem(conn, etat)
+    _wspolnik_od_wrzesnia(conn, "wspolnik")
+
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    if dobrowolne:
+        assert tryb.podstawa == Decimal("0.00")
+        assert tryb.suma == Decimal("0.00")
+    else:
+        assert tryb.podstawa == Decimal("5652.00")
+        assert tryb.emerytalne == Decimal("1103.27")
+        assert tryb.rentowe == Decimal("452.16")
+        assert tryb.wypadkowe == Decimal("94.39")
+        assert tryb.suma == Decimal("1649.82")
+
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    assert wynik.do_zaplaty == (Decimal("1242.54") if dobrowolne else Decimal("2892.36"))
+
+
+def test_wspolnik_z_etatem_od_minimalnej_bez_odpowiedzi_o_chorobowa_nie_odmawia(tmp_path, przecietne_2026):
+    """Przy dobrowolnych składkach brak odpowiedzi o chorobową nie daje odmowy: chorobowa wymaga obowiązkowych
+    emerytalnego i rentowych (art. 11 ust. 2 u.s.u.s.). Odpowiedź „tak” też nie dolicza 2,45 %, bo składek społecznych nie ma."""
+    _plik, _cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek="wspolnik")
+    conn.commit()
+
+    bez_odpowiedzi = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=True)
+    conn.commit()
+    z_odpowiedzia_tak = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+
+    assert bez_odpowiedzi.kod_tytulu == "054300"
+    assert bez_odpowiedzi.chorobowe == Decimal("0.00")
+    assert z_odpowiedzia_tak.chorobowe == Decimal("0.00")
+    assert z_odpowiedzia_tak.suma == Decimal("0.00")
 
 
 def test_wspolnik_ponizej_progu_wieku_placi_fp_i_fs(tmp_path, przecietne_2026):
@@ -661,6 +775,7 @@ def test_wspolnik_ponizej_progu_wieku_placi_fp_i_fs(tmp_path, przecietne_2026):
         data_urodzenia="1990-01-01",
         podstawa_er_z_etatu=None,
     )
+    _etat_przed_wspolnikiem(conn)
     _wspolnik_od_wrzesnia(conn, "wspolnik")
 
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
