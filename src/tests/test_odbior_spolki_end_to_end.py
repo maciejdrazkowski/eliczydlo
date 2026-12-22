@@ -485,7 +485,11 @@ def test_krok3_sprzedaz_wystawiona_zadekretowana_i_w_rejestrze_vat(
     wynik = przebieg.sprzedaz
 
     assert wynik.wystawienie.sciezka_xml.is_file()
-    assert wynik.sciezka_pdf.is_file()
+    # Faktura offline bez numeru KSeF i bez certyfikatu KOD II nie dostaje PDF-u (`pdf_bez_kodu_ii`, commit
+    # 3b00a7a63; pilnuje tego `test_dosylka_ksiegi_spolki.py`). Scena nie ma certyfikatu, więc PDF jest pusty.
+    # `nie_dokonczono` odróżnia ten celowy brak od cichej awarii `generuj_pdf`, która też zostawia `None`.
+    assert wynik.sciezka_pdf is None
+    assert wynik.nie_dokonczono is None
 
     zapisy = ksiegi_dziennik.pozycje_dekretu(przebieg.conn, wynik.dekret_id)
     assert [(p.konto_numer, p.strona, p.kwota) for p in zapisy] == [
@@ -969,10 +973,10 @@ def terminy_z_wydruku_skrzynki(wydruk: str, dzis: date) -> set[date]:
 def terminy_skrzynki_do_pulpitu(skrzynka: str, dzis: date) -> set[date]:
     """Terminy Skrzynki, które ma nieść Pulpit podmiotu.
 
-    Trzy pozycje Skrzynki nie są terminem podmiotu i Pulpit ich nie niesie: dosyłka dzisiejszej, offline
-    wystawionej faktury (termin z dokumentu, dziś+1), stawki podatkowe na następny rok (1 stycznia, data,
-    od której program przestaje znać stawki) oraz wyjaśnienie braku XML zakupu z terminem (kategoria
-    „Do decyzji”). Dosyłka i wyjaśnienie muszą wystąpić dokładnie raz, żeby wykluczenie niczego nie omijało po cichu.
+    Dwie pozycje Skrzynki nie są terminem podmiotu i Pulpit ich nie niesie: dosyłka dzisiejszej, offline
+    wystawionej faktury (termin z dokumentu, dziś+1) oraz stawki podatkowe na następny rok (1 stycznia, data,
+    od której program przestaje znać stawki). Dosyłka musi wystąpić dokładnie raz, żeby wykluczenie niczego
+    nie omijało po cichu.
     """
     bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
     dosylki = [b for b in bloki if "Dosyłka faktury" in b.split("\n")[0]]
@@ -980,25 +984,17 @@ def terminy_skrzynki_do_pulpitu(skrzynka: str, dzis: date) -> set[date]:
     # Pozycja stawek na nowy rok niesie źródło „Stawki" (linia `źródło:  Stawki` w wydruku). Tytuł zależy
     # od tego, czy rejestr ma moduł, a dla spółki brzmi „Niekompletne stawki na … dla spółki", więc filtr
     # idzie po źródle, nie po tytule.
-    # Pozycja „Do decyzji” z terminem: brak XML zakupu, który program przenosi do wyjaśnień okresu (rodzaj
-    # `brak_xml` w `korekty_vat`, kategoria „Do decyzji”). Jej termin to wysyłka JPK za okres, ale to decyzja
-    # o dokumencie, nie zobowiązanie podmiotu, a Pulpit niesie wyłącznie `terminy_podmiotu`. Musi być dokładnie
-    # jedna i z terminem, żeby wykluczenie niczego nie omijało po cichu.
+    # Wyjaśnienie braku XML zakupu (kategoria „Do decyzji”, rodzaj `brak_xml` w `korekty_vat`) nie powstaje
+    # w tej scenie: zakupy niosą plik FA(3) obok bazy (adc783d19), więc nie ma czego wyjaśniać. Oczekujemy
+    # zera wprost, zamiast wykluczać pozycję, której nie ma.
     wyjasnienia = [
-        b
-        for b in bloki
-        if re.match(r"^  \[[^\]]+\] Do decyzji: Do wyjaśnienia w korektach za ", b)
+        b for b in bloki if re.match(r"^  \[[^\]]+\] Do decyzji: Do wyjaśnienia w korektach za ", b)
     ]
-    termin_wyjasnienia = [
-        re.search(r"^    termin:  \d{2}\.\d{2}\.\d{4}$", b, flags=re.MULTILINE) for b in wyjasnienia
-    ]
-    assert len(wyjasnienia) == 1 and termin_wyjasnienia[0] is not None, wyjasnienia
+    assert wyjasnienia == [], wyjasnienia
     bloki = [
         b
         for b in bloki
-        if b not in dosylki
-        and b not in wyjasnienia
-        and not re.search(r"^    źródło:  Stawki$", b, flags=re.MULTILINE)
+        if b not in dosylki and not re.search(r"^    źródło:  Stawki$", b, flags=re.MULTILINE)
     ]
     return terminy_z_wydruku_skrzynki("\n".join(bloki), dzis)
 
@@ -1635,6 +1631,8 @@ def test_ogniwo09_pulpit_niesie_te_same_terminy_co_skrzynka(
     # pomijamy; reszta terminów Skrzynki ma się zgadzać co do jednej.
     terminy_skrzynki = terminy_skrzynki_do_pulpitu(skrzynka, przebieg_cli.dzis)
     assert terminy_pulpitu, f"Pulpit spółki bez ani jednego terminu:\n{pulpit}"
+    # Równość dwóch pustych zbiorów nic nie dowodzi, więc Skrzynka też musi mieć termin.
+    assert terminy_skrzynki, f"Skrzynka spółki bez ani jednego terminu:\n{skrzynka}"
     assert terminy_pulpitu == terminy_skrzynki, (
         "Pulpit i Skrzynka spółki pokazują RÓŻNE terminy — "
         f"Pulpit {sorted(terminy_pulpitu)}, Skrzynka {sorted(terminy_skrzynki)}"

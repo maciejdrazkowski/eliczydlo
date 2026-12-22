@@ -288,6 +288,8 @@ def test_pulpit_spolki_niesie_te_same_terminy_co_skrzynka_z_wiersza_polecen(
     terminy_skrzynki = terminy_skrzynki_do_pulpitu(skrzynka, spolka_po_obiegu.dzis)
 
     assert terminy_okna, "Pulpit spółki w oknie nie pokazał ani jednego terminu"
+    # Równość dwóch pustych zbiorów nic nie dowodzi, więc Skrzynka też musi mieć termin.
+    assert terminy_skrzynki, f"Skrzynka spółki bez ani jednego terminu:\n{skrzynka}"
     assert terminy_okna == terminy_skrzynki, (
         "Pulpit w oknie i Skrzynka w wierszu poleceń pokazują RÓŻNE terminy "
         f"— okno {sorted(terminy_okna)}, Skrzynka {sorted(terminy_skrzynki)}"
