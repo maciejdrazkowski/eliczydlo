@@ -768,7 +768,8 @@ def _kurs_zakupu_w_walucie(
     ):
         return KursDekretu(
             waluta=waluta,
-            kurs=Decimal(str(faktura["kurs_nbp"])),
+            # Kurs wpisany ręcznie bywa zapisany z przecinkiem, a „4.310” to kurs, nie tysiące.
+            kurs=Decimal(str(faktura["kurs_nbp"]).replace(",", ".")),
             tabela=str(faktura["tabela_nbp"]),
             data_kursu=dzien_kursu_faktury,
             zrodlo="faktura",

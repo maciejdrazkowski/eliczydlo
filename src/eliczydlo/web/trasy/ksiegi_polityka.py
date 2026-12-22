@@ -77,6 +77,7 @@ def ustal_polityke(
     leasing: str = Form(""),
     rachunek_przeplywow: str = Form(""),
     konto_emerytalne: str = Form(""),
+    metoda_wyceny: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -108,6 +109,7 @@ def ustal_polityke(
             leasing=leasing,
             rachunek_przeplywow=rachunek_przeplywow,
             konto_emerytalne=konto_emerytalne,
+            metoda_wyceny=metoda_wyceny,
         )
         return [
             f"Zapisano politykę rachunkowości nr {wynik}. Poprzednia, jeśli była, "

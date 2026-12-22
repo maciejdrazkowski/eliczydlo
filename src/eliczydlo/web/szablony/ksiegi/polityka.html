@@ -54,6 +54,7 @@
       {{ wybor("rachunek_przeplywow", "Rachunek przepływów pieniężnych", wybory["rachunek_przeplywow"], radio_do=0, pusta="— wybierz —") }}
       {{ pole("prog_istotnosci", "Próg istotności rozliczeń międzyokresowych (zł)", podpowiedz="np. 500,00", tryb="decimal") }}
       {{ pole("konto_emerytalne", "Konto emerytalne (analityka konta 405)", wymagane=False, podpowiedz="opcjonalnie, np. 405.EMER") }}
+      {{ pole("metoda_wyceny", "Metody wyceny aktywów i pasywów (do dokumentacji, art. 10 UoR)", wymagane=False, podpowiedz="opcjonalnie, z uchwały") }}
     {% endcall %}
   </details>
 </section>

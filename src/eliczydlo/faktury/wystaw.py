@@ -68,7 +68,7 @@ from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, PodatkiError, SekretyError, nazwa_bledu
+from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, KsefError, PodatkiError, SekretyError, nazwa_bledu
 from eliczydlo.ksef.proba import odmow_gdy_otwarta, otworz_probe
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
@@ -962,7 +962,15 @@ def wystaw(
 
     # Logowanie stoi przed zapisem zamiaru, tak jak w dosyłce: gdy KSeF nie działa albo certyfikat jest zły,
     # nic nie wyszło, więc faktura nie czeka na rozstrzygnięcie i można ją od razu wystawić offline.
-    sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http, conn=conn)
+    try:
+        sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http, conn=conn)
+    except httpx.HTTPError as blad_logowania:
+        # Osobny błąd od zerwania w trakcie wysyłki: tam nie wiadomo, czy faktura doszła, a tu na pewno nie wyszła.
+        raise KsefError(
+            f"Nie udało się zalogować do KSeF ({nazwa_bledu(blad_logowania)}). Faktura {szkic.numer} nie została "
+            "wysłana i czeka jako szkic. Ponów wystawienie albo wystaw ją w trybie offline.",
+            kod="ksef.logowanie_bez_lacza",
+        ) from blad_logowania
 
     # Zamiar wysyłki zatwierdzamy PRZED żądaniem HTTP, w osobnej krótkiej
     # transakcji. Wysyłki do KSeF nie da się wycofać, więc program musi

@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -101,8 +103,10 @@ def _formularz(
         edycje[nazwa] = edycja
     wybor_stawki = QComboBox()
     dzis = date.today()
+    # Pusty wybór na początku: stawki towaru nie zgaduje program, a pustą odrzuca usługa.
     wybor_stawki.addItems(
         [
+            "",
             rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_PODSTAWOWA, dzis),
             rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_OBNIZONA_8, dzis),
             rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_OBNIZONA_5, dzis),
@@ -299,7 +303,18 @@ class EkranVatUe(QWidget):
         self._karta_wynik = Karta("Wynik")
         self._karta_wynik.dodaj(self._wynik, 1)
 
-        uklad = QVBoxLayout(self)
+        # Dziesięć kart nie mieści się na ekranie: bez przewijania ekran wymuszałby wysokość całego okna.
+        uklad_zewnetrzny = QVBoxLayout(self)
+        uklad_zewnetrzny.setContentsMargins(0, 0, 0, 0)
+        przewijanie = QScrollArea()
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+        przewijanie.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        wnetrze = QWidget()
+        przewijanie.setWidget(wnetrze)
+        uklad_zewnetrzny.addWidget(przewijanie)
+
+        uklad = QVBoxLayout(wnetrze)
         uklad.addWidget(self._naglowek)
         uklad.addWidget(self._karta_stan, 1)
         uklad.addWidget(self._karta_generuj)

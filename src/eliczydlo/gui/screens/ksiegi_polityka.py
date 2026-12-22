@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QTableWidget,
@@ -112,6 +113,10 @@ class _PolitykaDialog(QDialog):
         self._konto = QLineEdit()
         self._konto.setPlaceholderText("opcjonalnie, np. 405.EMER")
 
+        self._wycena = QPlainTextEdit()
+        self._wycena.setPlaceholderText("opcjonalnie: metody wyceny aktywów i pasywów z uchwały (dokumentacja, art. 10 UoR)")
+        self._wycena.setMaximumHeight(90)
+
         formularz = QFormLayout()
         formularz.addRow("Obowiązuje od:", self._obowiazuje_od)
         formularz.addRow("Data uchwały:", self._uchwala_data)
@@ -124,6 +129,7 @@ class _PolitykaDialog(QDialog):
         formularz.addRow("Rachunek przepływów:", self._przeplywy)
         formularz.addRow("Próg istotności RMK (zł):", self._prog)
         formularz.addRow("Konto emerytalne:", self._konto)
+        formularz.addRow("Metody wyceny:", self._wycena)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self._sprobuj_zaakceptowac)
@@ -146,6 +152,7 @@ class _PolitykaDialog(QDialog):
             "leasing": _wartosc(self._leasing),
             "rachunek_przeplywow": _wartosc(self._przeplywy),
             "konto_emerytalne": self._konto.text().strip(),
+            "metoda_wyceny": self._wycena.toPlainText().strip(),
         }
 
     def _sprobuj_zaakceptowac(self) -> None:

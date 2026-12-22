@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -28,6 +29,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.podatki import estonski as podatki_estonski
 
@@ -93,6 +95,7 @@ class EkranEstonski(QWidget):
         self._data_zlozenia = QLineEdit()
         self._data_zlozenia.setPlaceholderText("RRRR-MM-DD, do końca pierwszego miesiąca")
         self._stawka = QComboBox()
+        self._stawka.addItem("— wybierz stawkę —", userData="")
         for kod, nazwa in podatki_estonski.ETYKIETY_STATUSU.items():
             self._stawka.addItem(nazwa, userData=kod)
         self._przycisk_zaw = QPushButton("Złóż zawiadomienie ZAW-RD")
@@ -128,6 +131,9 @@ class EkranEstonski(QWidget):
         self._data_wypelnienia = QLineEdit()
         self._data_wypelnienia.setPlaceholderText("RRRR-MM-DD, po końcu roku")
         self._przycisk_cit8e = QPushButton("Przygotuj CIT-8E")
+        self._etykieta_cit8e = QLabel()
+        self._etykieta_cit8e.setWordWrap(True)
+        self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik XML CIT-8E")
 
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
@@ -172,6 +178,8 @@ class EkranEstonski(QWidget):
         uklad.addWidget(self._nazwisko)
         uklad.addWidget(self._data_wypelnienia)
         uklad.addWidget(self._przycisk_cit8e)
+        uklad.addWidget(self._etykieta_cit8e)
+        uklad.addWidget(self._otworz_plik)
         uklad.addWidget(QLabel("Stan za wybrany rok:"))
         uklad.addWidget(self._wynik)
 
@@ -229,6 +237,10 @@ class EkranEstonski(QWidget):
         except NieprawidloweDaneError as blad:
             pokaz_blad_domenowy(self, blad)
             return
+        if not self._stawka.currentData():
+            # Zapisanego zawiadomienia nie da się zmienić, więc stawki nie wybiera program.
+            pokaz_blad_domenowy(self, NieprawidloweDaneError("Wybierz stawkę do zawiadomienia ZAW-RD."))
+            return
         self._zaslona.pokaz("Zapisywanie zawiadomienia…")
         self._kontekst.wyslij(
             self._watek, _POL_ZAW, polecenia.zloz_zawiadomienie_estonski,
@@ -265,7 +277,7 @@ class EkranEstonski(QWidget):
             podstawa_id=pozycja, kwota_zl=kwota, opis=f"Wpłata ryczałtu, pozycja {pozycja}",
         )
 
-    def _cit8e(self) -> None:
+    def _cit8e(self, *_args: object, nadpisz: bool = False) -> None:
         try:
             wypelnienie = _data(self._data_wypelnienia.text(), "data wypełnienia")
         except NieprawidloweDaneError as blad:
@@ -275,7 +287,7 @@ class EkranEstonski(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_CIT8E, polecenia.cit8e_estonski,
             rok=self._rok.value(), imie=self._imie.text(), nazwisko=self._nazwisko.text(),
-            data_wypelnienia=wypelnienie, opis=f"CIT-8E za {self._rok.value()} r.",
+            data_wypelnienia=wypelnienie, nadpisz=nadpisz, opis=f"CIT-8E za {self._rok.value()} r.",
         )
 
     # --- odpowiedzi ---
@@ -287,6 +299,10 @@ class EkranEstonski(QWidget):
         if id_polecenia == _POL_STAN:
             self._pokaz_stan(wynik)
             return
+        if id_polecenia == _POL_CIT8E:
+            plik = opis_pliku(wynik.sciezka, tryb_zdalny=self._watek.tryb_zdalny)  # type: ignore[attr-defined]
+            self._etykieta_cit8e.setText(f"Zapisano {plik}. Plik przeszedł schemat MF, ale nie został wysłany.")
+            self._otworz_plik.ustaw_plik(wynik.sciezka)  # type: ignore[attr-defined]
         if id_polecenia in _ZAPISY:
             self._wyczysc_po_zapisie(id_polecenia)
             self.odswiez_stan()
@@ -347,6 +363,13 @@ class EkranEstonski(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._zaslona.ukryj()
+        if getattr(wyjatek, "kod", None) == "podatki.cit8e_plik_istnieje":
+            odpowiedz = QMessageBox.question(
+                self, "Plik istnieje", "Plik CIT-8E za ten rok już istnieje. Zastąpić go nową deklaracją?"
+            )
+            if odpowiedz == QMessageBox.StandardButton.Yes:
+                self._cit8e(nadpisz=True)
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:

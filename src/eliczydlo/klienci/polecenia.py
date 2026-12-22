@@ -9840,6 +9840,7 @@ def ustal_polityke_rachunkowosci(
     leasing: str,
     rachunek_przeplywow: str,
     konto_emerytalne: str | None = None,
+    metoda_wyceny: str | None = None,
 ) -> int:
     """„Ustal politykę rachunkowości” z okna, strony i CLI, ta sama usługa co
     `ksiegi polityka ustal`. Adapter nie podstawia żadnej pozycji: pusty albo spoza
@@ -9867,6 +9868,7 @@ def ustal_polityke_rachunkowosci(
             ksiegi_polityka.RachunekPrzeplywow, _wybor_polityki("rachunek_przeplywow", rachunek_przeplywow)
         ),
         konto_emerytalne=konto,
+        metoda_wyceny=(metoda_wyceny or "").strip() or None,
     )
 
 

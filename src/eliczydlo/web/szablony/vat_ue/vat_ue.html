@@ -120,7 +120,8 @@
     <label for="wnt-kwota">Netto w walucie faktury</label>
     <input type="text" id="wnt-kwota" name="kwota" inputmode="decimal" required>
     <label for="wnt-stawka">Stawka VAT</label>
-    <select id="wnt-stawka" name="stawka">
+    <select id="wnt-stawka" name="stawka" required>
+      <option value="">— wybierz —</option>
       {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }} %</option>{% endfor %}
     </select>
     <label for="wnt-odliczenie">Prawo do odliczenia VAT</label>
@@ -154,7 +155,8 @@
     <label for="imp-kwota">Podstawa w złotych z dokumentu celnego</label>
     <input type="text" id="imp-kwota" name="kwota" inputmode="decimal" required>
     <label for="imp-stawka">Stawka VAT</label>
-    <select id="imp-stawka" name="stawka">
+    <select id="imp-stawka" name="stawka" required>
+      <option value="">— wybierz —</option>
       {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }} %</option>{% endfor %}
     </select>
     <label for="imp-odliczenie">Prawo do odliczenia VAT</label>

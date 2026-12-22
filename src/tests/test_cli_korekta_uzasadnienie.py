@@ -199,7 +199,7 @@ def test_cli_jpk_v7m_korekta_z_uzasadnieniem_pisze_plik_i_wiersz(tmp_path, capsy
         ("JPK_V7M", "2026-10", "Zawyżony podatek naliczony")
     ]
     # Plik pierwotny złożono poza programem, więc nadpłata jest nieznana, a nie zgadnięta.
-    assert wiersze[0][2] is None
+    assert wiersze[0][2] == "nieustalona"
 
 
 # --- JPK_V7K -----------------------------------------------------------------

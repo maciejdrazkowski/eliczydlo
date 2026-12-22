@@ -965,6 +965,17 @@ def _klient_zrywajacy_polaczenie() -> httpx.Client:
 
     return httpx.Client(transport=httpx.MockTransport(_handler))
 
+def _lacze_pada_po_zalogowaniu(monkeypatch) -> None:
+    """Logowanie do KSeF przechodzi, a zrywa się dopiero wysyłka: wtedy próba jest już otwarta."""
+    from eliczydlo.faktury import wystaw as faktury_wystaw
+
+    def _zerwane(*_args, **_kwargs):
+        raise httpx.ConnectError("Połączenie odrzucone")
+
+    monkeypatch.setattr(faktury_wystaw.ksef_auth, "uwierzytelnij", lambda *_a, **_k: None)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _zerwane)
+
+
 def _wypelnij_kreator(dialog: KreatorFakturyDialog) -> None:
     dialog._pole_nip.setText(_NABYWCA_NIP)
     dialog._pole_nazwa.setText("Gmina Testowa")
@@ -981,6 +992,7 @@ def test_wysylka_bez_lacza_nie_twierdzi_ze_faktura_nie_poszla(
 ):
     """Zdanie stanu 6 ma mówić, czego NIE WIADOMO, i
     ODRADZAĆ ponowne wystawienie — a nie zapewniać, że nic się nie stało."""
+    _lacze_pada_po_zalogowaniu(monkeypatch)
     cfg, watek = watek_gotowy
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     monkeypatch.setattr(
@@ -1028,6 +1040,7 @@ def test_wysylka_bez_lacza_zostawia_probe_otwarta_w_bazie(
     odsyłałby właściciela do „Przerwanych wysyłek", w których nic by nie
     było."""
     sciezka_bazy = tmp_path / "test.db"
+    _lacze_pada_po_zalogowaniu(monkeypatch)
     cfg, watek = watek_gotowy
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     monkeypatch.setattr(
@@ -1786,3 +1799,26 @@ def test_dialog_potwierdzenia_pokazuje_walute_faktury(qtbot):
     tekst = "\n".join(w.text() for w in dialog.findChildren(QLabel))
     assert "1230,00 EUR" in tekst
     assert "1230,00 zł" not in tekst
+
+
+def test_blad_logowania_do_ksef_nie_zostawia_otwartej_proby(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Bez zalogowania nic nie wyszło: nie ma próby do rozstrzygnięcia, a wystawienie można ponowić od razu."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    monkeypatch.setattr(
+        kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    with _klient_zrywajacy_polaczenie() as klient:
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            qtbot.addWidget(dialog)
+        _wypelnij_kreator(dialog)
+        with qtbot.waitSignal(
+            pomost_zadan.blad, timeout=15000, check_params_cb=lambda id_p, _w: id_p == kreator_modul._POL_WYSTAW
+        ):
+            dialog._przycisk_wystaw.click()
+
+    assert dialog._siec_niedostepna is False
+    assert _z_dysku(tmp_path / "test.db", lambda c: c.execute("SELECT count(*) FROM proba_wysylki_ksef").fetchone()[0]) == 0

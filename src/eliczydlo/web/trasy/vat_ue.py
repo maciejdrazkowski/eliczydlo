@@ -188,7 +188,7 @@ def nabycie_wnt(
     data_wystawienia: str = Form(""),
     waluta: str = Form(""),
     kwota: str = Form(""),
-    stawka: str = Form("23"),
+    stawka: str = Form(""),
     odliczenie: str = Form(""),
     kurs: str = Form(""),
     tabela: str = Form(""),
@@ -235,7 +235,7 @@ def nabycie_import(
     dostawca: str = Form(""),
     data_dopuszczenia: str = Form(""),
     kwota: str = Form(""),
-    stawka: str = Form("23"),
+    stawka: str = Form(""),
     odliczenie: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:

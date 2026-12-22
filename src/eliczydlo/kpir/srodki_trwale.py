@@ -494,6 +494,20 @@ def _sprawdz_limit_jednorazowy(
         )
 
 
+def wymagaj_kategorii_samochodu(nazwa: str, wartosc: Decimal, data_przyjecia: date, na_dzien: date) -> None:
+    """Samochód osobowy droższy niż najniższy limit musi mieć kategorię, bo od niej zależy koszt.
+
+    Najniższy limit zależy od daty wprowadzenia: przed 1.01.2026 lit. c ma 150 000 zł, więc
+    najniższy to 150 000 zł, a nie 100 000 zł."""
+    najnizszy = rejestr_regul.wartosc(klucz_limitu_kategorii("c", data_przyjecia), na_dzien)
+    if wartosc > najnizszy:
+        raise KpirError(
+            f"Samochód {nazwa!r} kosztuje {wartosc} zł, ponad {najnizszy} zł. "
+            "Odpis wymaga kategorii z art. 23 ust. 1 pkt 4 lit. a–c. Podaj kategorię samochodu.",
+            kod="kpir.samochod_bez_kategorii",
+        )
+
+
 def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:
     """Koszt odpisu w KPiR. Odpis w ewidencji zostaje pełny; z samochodu osobowego do KPiR
     idzie część w limicie (art. 23 ust. 1 pkt 4). Bez kategorii przy wartości powyżej
@@ -505,16 +519,7 @@ def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:
     na_dzien = date.fromisoformat(f"{miesiac}-01")
     data_przyjecia = date.fromisoformat(srodek["data_przyjecia"])
     if kategoria is None:
-        # Najniższy limit zależy od daty wprowadzenia: przed 1.01.2026 lit. c ma 150 000 zł, więc
-        # najniższy to 150 000 zł, a nie 100 000 zł.
-        najnizszy = rejestr_regul.wartosc(klucz_limitu_kategorii("c", data_przyjecia), na_dzien)
-        if wartosc > najnizszy:
-            raise KpirError(
-                f"Samochód {srodek['nazwa']!r} kosztuje {wartosc} zł, ponad {najnizszy} zł. "
-                "Odpis wymaga kategorii z art. 23 ust. 1 pkt 4 lit. a–c. Podaj kategorię "
-                "samochodu, zanim zaksięgujesz odpis.",
-                kod="kpir.samochod_bez_kategorii",
-            )
+        wymagaj_kategorii_samochodu(srodek["nazwa"], wartosc, data_przyjecia, na_dzien)
         return kwota
     klucz = klucz_limitu_kategorii(kategoria, data_przyjecia)
     return koszt_samochodu(kwota, wartosc, klucz, na_dzien)

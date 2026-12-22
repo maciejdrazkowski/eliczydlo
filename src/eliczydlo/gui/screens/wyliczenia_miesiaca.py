@@ -397,10 +397,19 @@ class EkranWyliczeniaMiesiaca(QWidget):
         linie = [f"Wpisy KPiR źródłowe dla {okres} ({len(wiersze_okresu)}):", ""]
         for w in wiersze_okresu:
             przychod = formatuj_kwote(w.kol11_razem_przychod)
-            wydatek = formatuj_kwote(w.kol16_razem_wydatki)
+            # Kol. 16 to suma kol. 14 i 15: zakup towarów (12) i koszty uboczne (13) stoją osobno.
+            wydatek = ", ".join(
+                f"{nazwa} {formatuj_kwote(kwota)} zł"
+                for nazwa, kwota in (
+                    ("towary", w.kol12_zakup_towarow),
+                    ("koszty uboczne", w.kol13_koszty_uboczne_zakupu),
+                    ("wydatki", w.kol16_razem_wydatki),
+                )
+                if kwota
+            ) or "wydatek 0,00 zł"
             linie.append(
                 f"Lp {w.lp} — {w.data_zdarzenia}, dowód {w.kol4_nr_dowodu or '—'}: "
-                f"{w.kol8_opis}; przychód {przychod} zł, wydatek {wydatek} zł"
+                f"{w.kol8_opis}; przychód {przychod} zł, {wydatek}"
             )
         QMessageBox.information(self, "Źródła wyliczenia", "\n".join(linie))
 

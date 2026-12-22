@@ -517,3 +517,14 @@ def test_wpisy_zbycia_podaja_id_dla_przychod_z_wpisu(repo, capsys, grupa):
     wyjscie = capsys.readouterr().out
     assert f"[{wpis}] 2026-08  bez numeru  faktura z programu  Faktura FV/2026/4" in wyjscie
     assert "dostępne 3000,00 zł" in wyjscie
+
+
+def test_drogi_samochod_bez_kategorii_nie_wchodzi_do_ewidencji(repo, capsys):
+    # 200 000 zł to więcej niż najniższy limit 100 000 zł, a kategorii nie da się dopisać po przyjęciu.
+    _remanent(repo)
+    kod = _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Samochód", "--kst", "741", "--data", "2026-07-15", "--wartosc", "200000", "--stawka", "0.20",
+    )
+    assert kod == 1
+    assert "Podaj kategorię samochodu" in capsys.readouterr().out

@@ -1575,6 +1575,14 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     biegnie WEWNĄTRZ tej grupy: bramę mają `zaksieguj_odpis_i_eksportuj`
     i `zbadz_skladnik_i_eksportuj`, bo one KSIĘGUJĄ w KPiR.
     """
+    if (
+        cfg.forma_prawna != "sp_zoo"
+        and kategoria_samochodu is None
+        and kst_slownik.jest_samochod_osobowy(kst, None)
+    ):
+        # Kategorii nie da się dopisać później, a bez niej żaden odpis nie przejdzie. Spółka z o.o.
+        # podaje zamiast niej napęd i emisję, także po przyjęciu.
+        kpir_srodki_trwale.wymagaj_kategorii_samochodu(nazwa, wartosc_poczatkowa, data_przyjecia, data_przyjecia)
     if faktura_zakupu_id is not None:
         powiazany = conn.execute(
             "SELECT id FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)

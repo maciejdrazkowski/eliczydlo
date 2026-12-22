@@ -24,6 +24,7 @@ from eliczydlo.bledy import KsiegiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.uslugi.jpk_kr_pd import ZAKRESY_NIEWYKRYWALNE
 
@@ -64,6 +65,7 @@ class EkranJpkKrPd(QWidget):
         self._przycisk_generuj.clicked.connect(self._generuj)
         self._etykieta_zapisu = QLabel()
         self._etykieta_zapisu.setWordWrap(True)
+        self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik JPK_KR_PD")
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
 
@@ -80,11 +82,12 @@ class EkranJpkKrPd(QWidget):
         uklad.addLayout(pasek)
         uklad.addWidget(self._etykieta_zer)
         uklad.addWidget(self._etykieta_zapisu)
+        uklad.addWidget(self._otworz_plik)
         uklad.addWidget(self._wynik)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for polecenie in (_POL_OKRESY, _POL_STAN, _POL_PODGLAD, _POL_GENERUJ, _POL_ZERA):
+        for polecenie in (_POL_OKRESY, _POL_STAN, _POL_PODGLAD, _POL_GENERUJ, _POL_ZERA, _POL_ZAKRES):
             router.zarejestruj(polecenie, self._blad)
 
     # --- zlecenia ---
@@ -209,9 +212,10 @@ class EkranJpkKrPd(QWidget):
         self._wynik.setPlainText("\n".join(linie))
 
     def _pokaz_zapis(self, wynik) -> None:
-        linie = [f"Zapisano plik: {wynik.sciezka_xml}"]
+        linie = [f"Zapisano {opis_pliku(wynik.sciezka_xml, tryb_zdalny=self._watek.tryb_zdalny)}"]
         linie += [f"OSTRZEŻENIE: {o}" for o in wynik.ostrzezenia]
         self._etykieta_zapisu.setText("\n".join(linie))
+        self._otworz_plik.ustaw_plik(wynik.sciezka_xml)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

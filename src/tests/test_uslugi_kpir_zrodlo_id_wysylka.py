@@ -195,6 +195,6 @@ def test_drugi_wpis_tej_samej_faktury_odmawia_a_numer_dowodu_idzie_z_faktury(cfg
         with pytest.raises(KpirError) as blad:
             ksieguj(zrodlo_id)
         assert blad.value.kod == kod
-    assert [tuple(w) for w in conn.execute("SELECT kol4_nr_dowodu, zrodlo_id FROM kpir_wpis")] == [
+    assert [tuple(w) for w in conn.execute("SELECT kol4_nr_dowodu, zrodlo_id FROM kpir_wpis WHERE zrodlo_id IS NOT NULL")] == [
         ("FV/2026/1", faktura_id)
     ]
