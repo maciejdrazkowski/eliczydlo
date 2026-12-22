@@ -1553,6 +1553,16 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "odczyt informacyjny zaliczek bez wpisu KPiR, bez zapisu; CLI pokazuje go tylko na torze "
         "KPiR (`faktury niezaksiegowane`), a na księgach spółki nie woła go nikt"
     ),
+    "nie_dokonczono_po_wysylce": (
+        "zapis zdania i śladu PO wysyłce do KSeF (faktura już w KSeF); nie odmawia przed krokiem nieodwracalnym"
+    ),
+    "zastrzezenie_po_wysylce": "czysty odczyt wyniku po wysyłce: zdanie dla właściciela, bez zapisu",
+    "odswiez_pdf_po_zatwierdzeniu": (
+        "PDF po zatwierdzonym zapisie; błąd PDF-u wraca jako powód, nie jako odmowa przed KSeF"
+    ),
+    "faktura_do_domkniecia_po_zatwierdzeniu": (
+        "odczyt z dziennika, czy po zatwierdzeniu zostało coś do domknięcia; bez zapisu i bez wysyłki"
+    ),
 }
 
 

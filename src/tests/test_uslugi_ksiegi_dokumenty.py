@@ -1249,6 +1249,22 @@ def test_zamkniety_okres_spolki_odmawia_przed_numerem(
         conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
         wlasciciel_nazwa="Testowa sp. z o.o.",
     )
+    # Zamknięcie okresu wymaga polityki rachunkowości (program nie wybiera wariantu sprawozdania sam):
+    # rekomendacja w całości, uchwalona przed początkiem okresu, jak w `test_ksiegi_zamkniecie`.
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=_START,
+        uchwala_data=date(2026, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
     okres = uslugi_ksiegi.okresy(conn)[0]
     uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamkniecie"), okres_id=okres.id)
 
