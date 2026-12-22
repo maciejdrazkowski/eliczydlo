@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import io
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -166,14 +166,17 @@ def eksportuj_zestawienie(
 
 
 def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path, naglowek: NaglowekKsiegi) -> Path:
-    """`ksiega-glowna-{konto}-{od}_{do}.csv`: nagłówek pliku, zapisy konta
-    z saldem narastającym.
+    """`ksiega-glowna-{konto}-{od}_{do}.csv` (z analityką: `ksiega-glowna-{konto}-z-analityka-{od}_{do}.csv`):
+    nagłówek pliku, zapisy konta z saldem narastającym.
 
     Pierwszy wiersz danych to BILANS OTWARCIA konta, bez kwoty i bez
     strony: saldo narastające zaczyna się od liczby, która nie pochodzi
     z żadnego zapisu tego okresu, i plik, który ją przemilcza, każe
     czytającemu zgadywać, skąd wzięła się różnica między sumą kolumny
     kwot a ostatnim saldem."""
+    if ksiega.z_analityka:
+        # Nagłówek mówi, który wariant ma przed sobą czytający, bez zgadywania z nazwy pliku.
+        naglowek = replace(naglowek, nazwa_ksiegi=f"{naglowek.nazwa_ksiegi}, z analityką")
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
         writer = pisarz_csv(f, lineterminator="\n")
@@ -299,8 +302,11 @@ def nazwa_pliku_zestawienia(zestawienie: ZestawienieObrotowISald) -> str:
 
 
 def nazwa_pliku_ksiegi(ksiega: KsiegaKonta) -> str:
+    """Wariant z analityką ma przyrostek `-z-analityka`: bez niego ten sam konto i okres
+    dałyby plik, który nadpisuje ten z CLI `--z-analityka` albo odwrotnie."""
+    przyrostek = "-z-analityka" if ksiega.z_analityka else ""
     return (
-        f"ksiega-glowna-{ksiega.konto.numer}-"
+        f"ksiega-glowna-{ksiega.konto.numer}{przyrostek}-"
         f"{ksiega.od.isoformat()}_{ksiega.do.isoformat()}.csv"
     )
 

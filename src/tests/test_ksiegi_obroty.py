@@ -885,3 +885,37 @@ def test_cli_obroty_konczy_kodem_1_gdy_ksiega_sie_nie_domyka(repo: Path, capsys)
     wyjscie = capsys.readouterr().out
     assert "NIE domyka" in wyjscie
     assert "RÓŻNICA" in wyjscie
+
+
+def test_csv_ksiegi_konta_z_analityka_ma_inna_nazwe_i_naglowek(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy, tmp_path: Path
+):
+    """Konto 200 ma zapisy tylko na analityce (615 + 246 = 861 Wn), więc wariant bez analityki
+    nie ma zapisu, a z analityką ma saldo 861,00. Każdy wariant ma własną nazwę pliku i
+    nagłówek, żeby jeden nie nadpisywał drugiego."""
+    _z_analityka(conn)
+    naglowek = ksiegi_eksport.NaglowekKsiegi(
+        nazwa_jednostki="Testowa spółka z o.o.",
+        nazwa_ksiegi="Księga główna, konto 200",
+        okres_od=_START,
+        okres_do=_KONIEC,
+        nazwa_programu="eLiczydło 0.0.0-test",
+    )
+    bez = ksiega_glowna.ksiega_konta(conn, konto_numer="200", okres=okres)
+    z_pionem = ksiega_glowna.ksiega_konta(conn, konto_numer="200", okres=okres, z_analityka=True)
+    assert bez.wiersze == ()
+    assert z_pionem.saldo_koncowe == Decimal("861.00")
+
+    plik_bez = ksiegi_eksport.eksportuj_ksiege_konta(
+        bez, tmp_path / ksiegi_eksport.nazwa_pliku_ksiegi(bez), naglowek
+    )
+    plik_z = ksiegi_eksport.eksportuj_ksiege_konta(
+        z_pionem, tmp_path / ksiegi_eksport.nazwa_pliku_ksiegi(z_pionem), naglowek
+    )
+
+    assert plik_bez.name == "ksiega-glowna-200-2027-01-01_2027-12-31.csv"
+    assert plik_z.name == "ksiega-glowna-200-z-analityka-2027-01-01_2027-12-31.csv"
+    linie_bez = plik_bez.read_text(encoding="utf-8").splitlines()
+    linie_z = plik_z.read_text(encoding="utf-8").splitlines()
+    assert linie_bez[1] == 'ksiega,"Księga główna, konto 200"'
+    assert linie_z[1] == 'ksiega,"Księga główna, konto 200, z analityką"'
