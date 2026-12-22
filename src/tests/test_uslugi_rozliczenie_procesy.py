@@ -686,6 +686,32 @@ def test_oznacz_kontrole_z_problemami_odmawia_i_nie_pisze(cfg_conn):
     assert liczba == 0
 
 
+@pytest.mark.parametrize("okres", ["2026-3", "2026.03", "2026-13", "2026-00", "26-03"])
+def test_okres_bez_postaci_rrrr_mm_odmawia_przed_liczeniem_stanu(cfg_conn, okres):
+    """`2026-3` nie jest miesiącem: filtry porównują napisy, więc bez odmowy kontrola
+    pokazała by „nie znalazła nieprawidłowości” dla okresu, którego nie ma."""
+    cfg, conn = cfg_conn
+    oznacz_podmiot(conn)
+
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as wyjatek:
+        uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
+
+    assert wyjatek.value.kod == "rozliczenie.okres_zly"
+
+
+def test_zakonczenie_kontroli_dla_zlego_okresu_nie_pisze_dziennika(cfg_conn):
+    cfg, conn = cfg_conn
+    oznacz_podmiot(conn)
+
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError):
+        uslugi_rozliczenie.oznacz_kontrole_zakonczona(cfg, conn, "2026-3", kontekst=kontekst_testowy())
+
+    liczba = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kontrola_miesiaca.zakonczona'"
+    ).fetchone()[0]
+    assert liczba == 0
+
+
 def _zasiej_sprzedaz_i_zakup_sierpnia(conn) -> None:
     """Sprzedaż 1000,00 netto + 230,00 VAT (23%) i zakup 100,00 netto + 23,00 VAT, oba w sierpniu 2026.
     Ręcznie policzone kwoty VAT za sierpień: P_37 (podstawa) 1000,00; P_38 (należny) 230,00;

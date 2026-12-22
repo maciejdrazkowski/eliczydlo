@@ -2185,6 +2185,7 @@ _R8_FAKTURY_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], ob
         przyczyna="reguła 8",
         typ_korekty=1,
         data_wystawienia=date(2027, 1, 31),
+        dzisiaj=date(2027, 1, 31),
     ),
     "sprawdz_przed_numerem": lambda cfg, conn: uslugi_faktury.sprawdz_przed_numerem(
         cfg, conn, rok=2027, nabywca_nip=NIP_TESTOWY, potwierdzono_9a=False, tryb="online", srodowisko=None

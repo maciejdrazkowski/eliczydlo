@@ -147,3 +147,28 @@ def test_przyszly_rok_daje_odmowe_pod_lista_nie_strone_bledu(klient, konto, csrf
     assert "Rok 2100 jest późniejszy niż bieżący" in strona.text
     assert "Danina nie została policzona." in strona.text
     assert "Danina należna" not in strona.text
+
+
+@pokrywa_mutacje("zapisz_informacje_pit11")
+def test_druga_informacja_tego_samego_platnika_bez_potwierdzenia_odmawia_z_obiema_drogami(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Drugi PIT-11 od tego samego płatnika i rodzaju bez potwierdzenia nie zapisuje się i odmowa
+    wymienia obie drogi: korektę (usuń starą informację) albo osobną informację za inny okres."""
+    assert _dodaj(klient, csrf_sesji, token=TOKEN + "a").status_code == 200
+    odmowa = _dodaj(klient, csrf_sesji, token=TOKEN + "b")
+    assert "Jeśli to korekta" in odmowa.text
+    assert "osobna informacja za inny okres" in odmowa.text
+    assert len(wiersze(ustawienia, INFORMACJE)) == 1
+    assert liczba_dziennika(ustawienia, "informacja_pit_zapisana") == 1
+
+
+@pokrywa_mutacje("zapisz_informacje_pit11")
+def test_druga_informacja_tego_samego_platnika_z_potwierdzeniem_zapisuje_sie(
+    klient, konto, csrf_sesji, ustawienia
+):
+    _dodaj(klient, csrf_sesji, token=TOKEN + "a")
+    odp = _dodaj(klient, csrf_sesji, token=TOKEN + "b", osobna_za_inny_okres="tak")
+    assert odp.status_code == 200 and "Zapisano informację od płatnika" in odp.text
+    assert len(wiersze(ustawienia, INFORMACJE)) == 2
+    assert liczba_dziennika(ustawienia, "informacja_pit_zapisana") == 2

@@ -257,7 +257,7 @@ python -m eliczydlo jpk v7k --okres 2026-12
     UPO (próba nierozstrzygnięta albo odrzucona), też nie jest nadpisywane: nowa
     generacja dostaje `_ponownie`, `_ponownie2`, ... Korekta z
     nadpłatą (P_53) ponad próg z art. 81 § 2b Ordynacji wymaga
-    `--uzasadnienie TEKST`, który zapisuje się w `uzasadnienie_korekty`;
+    `--uzasadnienie TEKST`, który trafia do `P_ORDZU` w pliku i do `uzasadnienie_korekty`;
     bez niego generator odmawia (kod `podatki.korekta_bez_uzasadnienia`).
     Nadpłata to kwartalne P_53, a plik za miesiąc 1 lub 2 kwartału jej
     nie niesie.

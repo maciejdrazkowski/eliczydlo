@@ -17,5 +17,15 @@ CREATE TABLE wniosek_wyrownania_macierzynskiego (
     data_porodu TEXT NOT NULL CHECK (data_porodu GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
     miesiac_naleznosci TEXT NOT NULL CHECK (miesiac_naleznosci GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'),
     zasilek_id INTEGER REFERENCES nieobecnosc_zus_rsa(id),
+    entity_id TEXT NOT NULL DEFAULT '',
     UNIQUE (umowa_placowa_id, data_porodu)
 );
+
+CREATE TRIGGER trg_wniosek_wyrownania_macierzynskiego_entity_id
+AFTER INSERT ON wniosek_wyrownania_macierzynskiego
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE wniosek_wyrownania_macierzynskiego
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;

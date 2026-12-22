@@ -495,6 +495,39 @@ def _wczesniejsze_korekty(conn: sqlite3.Connection, korekta: dict, pierwotna_id:
     return suma
 
 
+def _wymagaj_braku_zaplaty_nierozpoznanej_korekty(
+    conn: sqlite3.Connection, korekta: dict, okres: str, przyczyna: str
+) -> None:
+    """Korekta, której faktury pierwotnej program nie zna, nie ma zmniejszenia w żadnym okresie. Gdy w `okres`
+    zapłacono fakturę kasowego zakupu tego samego dostawcy, ta zapłata może należeć do korekty, więc program odmawia
+    zamiast po cichu odliczyć pełny VAT bez zmniejszenia. Bez takiej zapłaty okres przechodzi bez zmian. `przyczyna` to
+    powód z `_pierwotne_korekty`, który odrzucił tę korektę, więc komunikat mówi, czego brakuje."""
+    dostawca = conn.execute(
+        "SELECT sprzedawca_nip, data_wystawienia FROM faktura_zakupu WHERE id = ?", (korekta["faktura_zakupu_id"],)
+    ).fetchone()
+    if dostawca is None or dostawca[0] is None:
+        return
+    # Korekta koryguje tylko faktury wystawione wcześniej (albo tego samego dnia), więc faktura wystawiona po
+    # korekcie nie jest kandydatem na jej zapłatę, nawet gdy jest tego samego dostawcy.
+    kandydaci = conn.execute(
+        "SELECT f.id, f.numer_faktury, f.brutto FROM faktura_zakupu f "
+        "JOIN rejestr_vat_zakup z ON z.faktura_zakupu_id = f.id "
+        "WHERE z.kasowa = 1 AND z.prawo_do_odliczenia != 'brak' AND f.sprzedawca_nip = ? AND f.id != ? "
+        "AND f.data_wystawienia <= ?",
+        (dostawca[0], korekta["faktura_zakupu_id"], dostawca[1]),
+    ).fetchall()
+    for id_, numer, brutto in kandydaci:
+        if Decimal(str(brutto)) <= 0:
+            continue
+        if any(okres_miesieczny(data) == okres for data, _ in zaplaty_zakupu(conn, id_)):
+            raise NieprawidloweDaneError(
+                f"{przyczyna} W {okres} zapłacono fakturę {numer} tego dostawcy na metodzie kasowej, a ta zapłata "
+                "może należeć do korekty, więc program nie zgaduje. Jeśli faktury pierwotnej nie ma w bazie, pobierz ją z KSeF "
+                "poleceniem `ksef pull`. Dopóki program nie zna faktury pierwotnej, ten okres nie przejdzie.",
+                kod="podatki.vat_kasowy_korekta_bez_faktury",
+            )
+
+
 def pierwotne_korekty_zakupu(conn: sqlite3.Connection, korekta_id: int) -> list[tuple[int, Decimal, bool]]:
     """Faktury pierwotne korekty zakupu `korekta_id` jako (id, brutto, czy kasowa): te same, które liczy JPK. Usługa
     podziału kwoty korekty sprawdza na nich części, zanim je zapisze."""
@@ -570,10 +603,12 @@ def _zmniejszenie_w_okresie(
     poprzedni = okres_miesieczny(date.fromisoformat(f"{okres}-01") - timedelta(days=1))
     try:
         pierwotne = _pierwotne_korekty(conn, korekta)
-    except NieprawidloweDaneError:
-        # Nieznana faktura pierwotna zatrzymuje JPK za okres korekty, a nie każdy następny.
+    except NieprawidloweDaneError as blad:
+        # Nieznana faktura pierwotna zatrzymuje JPK za okres korekty. W następnych okresach program nie wie, czyja
+        # jest zapłata, więc odmawia tylko tam, gdzie zapłata tego dostawcy mogłaby należeć do korekty.
         if okres == k:
             raise
+        _wymagaj_braku_zaplaty_nierozpoznanej_korekty(conn, korekta, okres, str(blad))
         return Decimal("0"), Decimal("0")
     zaplaty = {id_: zaplaty_zakupu(conn, id_) for id_, _, kasowa in pierwotne if kasowa}
     podzial = _podzial_korekty(conn, korekta["faktura_zakupu_id"]) if len(pierwotne) > 1 else {}

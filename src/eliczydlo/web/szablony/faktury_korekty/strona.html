@@ -19,6 +19,13 @@
     {{ pole("przyczyna", "Przyczyna korekty") }}
     {{ pole("data_wystawienia", "Data wystawienia korekty", typ="date") }}
     {{ pole("termin", "Termin płatności (FV i ROZ w księgach spółki; FV i ROZ z art. 19a także w JDG)", typ="date", wymagane=False) }}
+    <p class="pole"><label for="przyczyna_od_wystawienia">Podwyżka w innym miesiącu niż faktura korygowana: czy przyczyna istniała już przy wystawieniu faktury</label>
+    <select id="przyczyna_od_wystawienia" name="przyczyna_od_wystawienia">
+      <option value="" selected>nie dotyczy (korekta nie podwyższa w innym miesiącu)</option>
+      <option value="nie">nie: przyczyna powstała później (TypKorekty 2)</option>
+      <option value="tak">tak: przyczyna istniała od wystawienia (korekta z TypKorekty 1)</option>
+    </select></p>
+    {{ pole("data_przyczyny", "Przy „nie”: data, w której przyczyna powstała (miesiąc tej daty musi być miesiącem korekty)", typ="date", wymagane=False) }}
     <p class="pole"><label for="pozycje">Pozycje do korekty, po jednej w wierszu, jako LP:NETTO (np. 1:900,00) — dla FV i ROZ</label>
     <textarea id="pozycje" name="pozycje" rows="4"></textarea></p>
     {{ pole("kwota_zaplaty", "Nowa kwota otrzymanej zapłaty brutto (tylko ZAL)", wymagane=False, tryb="decimal") }}
