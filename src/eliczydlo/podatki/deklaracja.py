@@ -50,6 +50,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.kwoty import formatuj_kwote
 
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import zaliczki_sposob
@@ -553,12 +554,38 @@ def odliczenie_skladki_6j(modul, skladka_zaplacona_narastajaco: Decimal) -> Deci
     )
 
 
-def _przychod_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
-    """Przychód z KPIR za cały rok, wejście progu małego podatnika (art. 5a pkt 20 ustawy o PIT)."""
+def _przychod_kpir_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     return sum(
         (_suma_przychodu_miesiaca(conn, f"{rok:04d}-{m:02d}") for m in range(1, 13)),
         Decimal("0"),
     )
+
+
+def _przychod_roku_do_progu(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Przychód roku `rok` wchodzący do limitu małego podatnika PIT (art. 5a pkt 20 ustawy o PIT):
+    wartość sprzedaży wraz z należnym podatkiem VAT. Podatnik zwolniony z VAT ma ją w KPiR (bez VAT).
+    Podatnik czynny w VAT ma sprzedaż brutto w rejestrze sprzedaży i raportach kasy; KPiR jest w tym
+    przypadku netto. Brutto z rejestru jest dokładne, gdy rejestr obejmuje cały rok, a gdy go brakuje,
+    netto z KPiR daje dolną granicę, więc bierze się większą z tych dwóch kwot. Brak jakichkolwiek
+    danych za `rok` to odmowa: program nie zgaduje progu."""
+    dane_za_rok = conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE rok = ? "
+        "UNION ALL SELECT 1 FROM zamkniecie_roku WHERE rok = ? "
+        "UNION ALL SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ? "
+        "UNION ALL SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres LIKE ? LIMIT 1",
+        (rok, rok, f"{rok:04d}-%", f"{rok:04d}-%"),
+    ).fetchone()
+    if dane_za_rok is None:
+        raise PodatkiError(
+            f"Program nie ma przychodu za {rok} r. (brak KPiR, zamknięcia roku i rejestru VAT za ten rok), "
+            "więc nie zna limitu małego podatnika na bieżący rok. CO ZROBIĆ: wpisz księgę za "
+            f"{rok} r. albo zamknij ten rok w programie.",
+            kod="podatki.przychod_roku_nieznany",
+        )
+    profil = podatki_profil.obowiazujacy(conn, date(rok, 12, 31))
+    if profil.status_vat == "zwolniony":
+        return _przychod_kpir_roku(conn, rok)
+    return max(podatki_maly.obrot_sprzedazy_vat_roku(conn, rok), _przychod_kpir_roku(conn, rok))
 
 
 def wylicz_narastajaco(
@@ -713,11 +740,18 @@ def wylicz_narastajaco(
     # Brak roku przy sposobie innym niż miesięczny odrzuca się wyżej, więc warunek poniżej
     # tylko zawęża typ `rok_startu` do `int`.
     if sposob == zaliczki_sposob.SPOSOB_KWARTALNE and rok_startu is not None:
+        # Limit czyta przychód roku poprzedniego tylko poza pierwszym rokiem działalności: tam
+        # `kwartalne_dopuszczone` przepuszcza bez niego, więc brak danych za rok przed startem nie jest odmową.
+        przychod_poprzedni = (
+            Decimal("0")
+            if rok_startu == rok_efektywny
+            else _przychod_roku_do_progu(conn, rok_efektywny - 1)
+        )
         zaliczki_sposob.kwartalne_dopuszczone(
             conn,
             rok=rok_efektywny,
             rok_startu=rok_startu,
-            przychod_roku_poprzedniego=_przychod_roku(conn, rok_efektywny - 1),
+            przychod_roku_poprzedniego=przychod_poprzedni,
         )
     roczna_uproszczona = Decimal("0")
     if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE and rok_startu is not None:
