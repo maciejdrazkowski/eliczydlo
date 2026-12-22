@@ -2712,7 +2712,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
     *,
     kontekst: Kontekst,
     faktura_zakupu_id: int,
-    konto_kosztu: str | None,
+    konto_kosztu: str | None = None,
     termin: date,
     odliczenie: str,
     proporcja: str | None = None,
