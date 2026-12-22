@@ -352,7 +352,10 @@ def test_cli_korekta_w_zlym_miesiacu_konczy_sie_bledem_bez_wpisu(tmp_path, capsy
     assert "2027-03" in wyjscie
     assert "art. 22 ust. 7c" in wyjscie
     conn = db.polacz(tmp_path / "dane" / "k.db")
-    liczba = conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0]
+    # Faktura pierwotna ma swój wpis, więc liczy się tylko wpis korekty.
+    liczba = conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (korekta,)
+    ).fetchone()[0]
     conn.close()
     assert liczba == 0
 
