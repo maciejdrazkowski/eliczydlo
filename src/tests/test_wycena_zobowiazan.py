@@ -48,7 +48,10 @@ _IBAN = "PL61109010140000071219812874"
 _KLUCZ_IBAN = "61109010140000071219812874"
 _BILANS = _KONIEC
 _ODWROCENIE = date(2028, 1, 1)
-_KONTO_DOSTAWCY = ksiegi_rozrachunki.numer_analityczny("210", NIP_TESTOWY)
+# Dostawca to sprzedawca z faktury (`_faktura_zakupu_eur`), nie nabywca. Zakup i zapłata księgują
+# rozrachunek na koncie dostawcy, więc NIP-em konta jest NIP sprzedawcy, a nie NIP spółki.
+_NIP_DOSTAWCY = "1111111111"
+_KONTO_DOSTAWCY = ksiegi_rozrachunki.numer_analityczny("210", _NIP_DOSTAWCY)
 
 
 def _kurs(kurs: str) -> WynikKursu:
@@ -292,7 +295,7 @@ def test_zaplata_czesciowa_wyceniana_tylko_od_reszty(spolka) -> None:
         data_operacji=date(2027, 6, 1),
         data_zaksiegowania=date(2027, 6, 1),
         opis="Częściowa zapłata FZ WYC/2027",
-        nip=NIP_TESTOWY,
+        nip=_NIP_DOSTAWCY,
     )
     ksiegi_rozrachunki.rozlicz(
         conn,
@@ -323,7 +326,7 @@ def test_kwota_otwarta_w_walucie_przy_zaplacie_czesciowej() -> None:
         dekret_id=1,
         numer_dekretu=1,
         konto_numer=_KONTO_DOSTAWCY,
-        kontrahent_nip=NIP_TESTOWY,
+        kontrahent_nip=_NIP_DOSTAWCY,
         rodzaj="zobowiazanie",
         data_operacji=_WYSTAWIENIE,
         termin=_TERMIN,
@@ -418,7 +421,7 @@ def test_zaplata_po_wycenie_z_data_przed_bilansem_zmienia_reszte_i_zamkniecie_od
         data_operacji=date(2027, 6, 1),
         data_zaksiegowania=date(2027, 6, 1),
         opis="Zapłata częściowa FZ WYC/2027 po wycenie",
-        nip=NIP_TESTOWY,
+        nip=_NIP_DOSTAWCY,
     )
     ksiegi_rozrachunki.rozlicz(
         conn,
