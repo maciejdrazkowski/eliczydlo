@@ -103,7 +103,7 @@ class EkranOss(QWidget):
 
         self._dzien_rejestracji = QLineEdit()
         self._dzien_rejestracji.setPlaceholderText("RRRR-MM-DD")
-        self._potwierdz_zamkniete_rejestracja = QCheckBox("Potwierdzam zmianę wierszy w zamkniętym okresie")
+        self._potwierdz_zamkniete_rejestracja = QCheckBox("Zapisz też, gdy dotyczy zamkniętego okresu (wiersze bez zmian)")
         self._przycisk_rejestracja = QPushButton("Zarejestruj w OSS")
         self._przycisk_rejestracja.clicked.connect(self.zarejestruj)
         pasek_rejestracja = QHBoxLayout()
@@ -132,7 +132,7 @@ class EkranOss(QWidget):
         self._korekta_usun_zakonczenie = QCheckBox("Usuń zakończenie")
         pasek_korekta.addWidget(self._korekta_zakonczenia)
         pasek_korekta.addWidget(self._korekta_usun_zakonczenie)
-        self._korekta_potwierdz_zamkniete = QCheckBox("Potwierdzam zmianę wierszy w zamkniętym okresie")
+        self._korekta_potwierdz_zamkniete = QCheckBox("Zapisz też, gdy dotyczy zamkniętego okresu (wiersze bez zmian)")
         pasek_korekta.addWidget(self._korekta_potwierdz_zamkniete)
         pasek_korekta.addWidget(self._przycisk_korekta)
         pasek_korekta.addStretch()
@@ -440,7 +440,8 @@ class EkranOss(QWidget):
             "Poprawić rejestrację w OSS?",
             podtytul="Zmiana dat przelicza wiersze rejestru VAT sprzedaży.",
             skutki=(
-                "Wiersz w okresie złożonego JPK albo VIU-DO się nie zmieni: program odmawia i poda listę takich faktur."
+                "Wiersz w okresie złożonego JPK albo VIU-DO się nie zmieni. Program odmówi i poda listę takich faktur, "
+                "a przy zaznaczonym zapisie mimo zamkniętego okresu zapisze daty i wypisze te wiersze."
             ),
         ):
             return
@@ -690,9 +691,12 @@ class EkranOss(QWidget):
         elif id_polecenia == _POL_IOSS_BRAK_COFNIECIE:
             self._wynik.setPlainText("Potwierdzenie braku sprzedaży IOSS cofnięte.")
         elif id_polecenia == _POL_REJESTRACJA:
-            self._wynik.setPlainText(f"Rejestracja w OSS od {self._data_rejestracji_w_toku} zapisana.")
+            # Tekst wymienia wiersze przeliczone i zostawione w zamkniętym okresie; pusty, gdy zmiana żadnego nie dotknęła.
+            self._wynik.setPlainText(
+                f"Rejestracja w OSS od {self._data_rejestracji_w_toku} zapisana.\n{wynik}".rstrip()
+            )
         elif id_polecenia == _POL_KOREKTA:
-            self._wynik.setPlainText("Data rejestracji i zakończenia w OSS poprawiona.")
+            self._wynik.setPlainText(f"Data rejestracji i zakończenia w OSS poprawiona.\n{wynik}".rstrip())
         elif id_polecenia == _POL_PRZELICZ:
             self._wynik.setPlainText(str(wynik))
         elif id_polecenia == _POL_KURS:

@@ -19,12 +19,12 @@
 
 <section aria-labelledby="naglowek-rejestracja">
   <div class="karta-naglowek"><h2 id="naglowek-rejestracja">Zgłoszenie do procedury</h2></div>
-  <p class="podtytul">Jedna rejestracja na podmiot. Zgłoszenie składa się w e-Urzędzie Skarbowym; program tylko zapisuje datę.</p>
+  <p class="podtytul">Jedna otwarta rejestracja na podmiot; po zakończeniu identyfikacji można zarejestrować kolejny okres. Zgłoszenie składa się w e-Urzędzie Skarbowym; program tylko zapisuje datę.</p>
   {% call formularz("/oss/rejestracja", "wynik-oss-rejestracja", token_rejestracja, "Zarejestruj w OSS") %}
     <label for="rejestracja-oss">Od dnia (RRRR-MM-DD)</label>
     <input type="text" id="rejestracja-oss" name="data_rejestracji" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
+    <label for="rejestracja-potwierdz-zamkniete-oss"><input type="checkbox" id="rejestracja-potwierdz-zamkniete-oss" name="potwierdz_zamkniete" value="1"> Zapisz datę także wtedy, gdy dotyczy wierszy w zamkniętym okresie (te wiersze zostają bez zmian i są wypisane w wyniku)</label>
     <label for="potwierdzenie-rejestracji-oss">Potwierdzenie: wpisz dokładnie „ZAREJESTRUJ OSS OD” i datę z pola powyżej</label>
-    <label for="rejestracja-potwierdz-zamkniete-oss"><input type="checkbox" id="rejestracja-potwierdz-zamkniete-oss" name="potwierdz_zamkniete" value="1"> Potwierdzam zmianę także wierszy w zamkniętym okresie (zostają bez zmian, wypisane w wyniku)</label>
     <input type="text" id="potwierdzenie-rejestracji-oss" name="potwierdzenie" required autocomplete="off">
   {% endcall %}
 </section>
@@ -38,8 +38,8 @@
     <label for="korekta-zakonczenie-oss">Zakończenie identyfikacji (RRRR-MM-DD)</label>
     <input type="text" id="korekta-zakonczenie-oss" name="data_zakonczenia" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}">
     <label for="korekta-usun-zakonczenie-oss"><input type="checkbox" id="korekta-usun-zakonczenie-oss" name="usun_zakonczenie" value="1"> Usuń datę zakończenia (identyfikacja znów trwa)</label>
+    <label for="korekta-potwierdz-zamkniete-oss"><input type="checkbox" id="korekta-potwierdz-zamkniete-oss" name="potwierdz_zamkniete" value="1"> Zapisz daty także wtedy, gdy dotyczą wierszy w zamkniętym okresie (te wiersze zostają bez zmian i są wypisane w wyniku)</label>
     <label for="potwierdzenie-korekty-oss">Potwierdzenie: wpisz dokładnie „POPRAW REJESTRACJE OSS”</label>
-    <label for="korekta-potwierdz-zamkniete-oss"><input type="checkbox" id="korekta-potwierdz-zamkniete-oss" name="potwierdz_zamkniete" value="1"> Potwierdzam zmianę także wierszy w zamkniętym okresie (zostają bez zmian, wypisane w wyniku)</label>
     <input type="text" id="potwierdzenie-korekty-oss" name="potwierdzenie" required autocomplete="off">
   {% endcall %}
 </section>

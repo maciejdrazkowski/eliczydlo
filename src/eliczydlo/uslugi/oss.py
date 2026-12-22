@@ -187,7 +187,7 @@ def _powod_zamkniecia(conn: sqlite3.Connection, wiersz: sqlite3.Row) -> str | No
     return rv_model.powod_zamkniecia_okresu(conn, wiersz["okres"]) or _powod_viu_do(conn, dzien)
 
 
-#: Kolumny rozliczenia wiersza poza K_xx, po których porownuje się zapisany wiersz z zasileniem.
+#: Kolumny rozliczenia wiersza poza K_xx, po których porównuje się zapisany wiersz z zasileniem.
 _KOLUMNY_ROZLICZENIA = ("okres", "oss_procedura", "wsto_ee", "oss_netto")
 
 
@@ -332,7 +332,7 @@ def _przelicz_po_zmianie_dat(
     if zamkniete and not potwierdzone:
         opisy = "; ".join(f"{z.numer} ({z.zamkniety})" for z in zamkniete)
         raise OssError(
-            f"Daty nie zmieniono: wiersze rejestru VAT w zamkniętych okresach nie przeliczyą się same: {opisy}. "
+            f"Daty nie zmieniono: wiersze rejestru VAT w zamkniętych okresach nie przeliczą się same: {opisy}. "
             "Korekta tych wierszy idzie poza programem. Gdy zmiana ma pójść mimo to, potwierdź ją: wiersze "
             "zostaną bez zmian i wypiszą się w wyniku i w dzienniku.",
             kod="oss.wiersze_w_zamknietym_okresie",
