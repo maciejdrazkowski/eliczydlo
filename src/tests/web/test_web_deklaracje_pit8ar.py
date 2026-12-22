@@ -75,6 +75,30 @@ def test_usun_pit8ar_kasuje_reczny_wpis_w_bazie(klient, konto, csrf_sesji, ustaw
     assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
 
 
+@pokrywa_mutacje("wpisz_przychod_pit8ar")
+def test_wpis_pit8ar_po_zapisie_odswieza_widok_zeby_formularz_dostal_nowy_token(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Bez tego token z udanego wpisu zostaje w formularzu, a kolejny wpis z innymi danymi
+    dostaje ich wynik („powtórka”), zamiast zapisu."""
+    odp = _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="17", miesiac="3", kwota="126,32")
+
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
+@pokrywa_mutacje("wpisz_przychod_pit8ar")
+def test_wpis_pit8ar_odmowa_zwalnia_token_do_poprawki(klient, konto, csrf_sesji, ustawienia):
+    """Miesiąc 13 to odmowa przed zapisem (1-12), więc ten sam token wraca do poprawionego wpisu:
+    miesiąc 3, kwota 126,32 zł, jeden wiersz w bazie."""
+    zla = _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="17", miesiac="13", kwota="126,32")
+    assert "komunikat-blad" in zla.text, zla.text
+
+    poprawka = _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="17", miesiac="3", kwota="126,32")
+
+    assert "Wpisano przychód PIT-8AR za 2025 r.: wiersz 17, miesiąc 3." in tekst_widoczny(poprawka.text), poprawka.text
+    assert wiersze(ustawienia, "SELECT wiersz, miesiac, kwota FROM pit8ar_przychod") == [(17, 3, "126.32")]
+
+
 def _zatwierdzona_lista_zlecenia(ustawienia, conn) -> None:
     """Zlecenie 200 zł wypłacone 20.11.2026 na zatwierdzonej liście z ryczałtem: źródło wiersza 6."""
     cfg = ustawienia.cfg

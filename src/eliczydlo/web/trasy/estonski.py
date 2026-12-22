@@ -121,6 +121,7 @@ def oswiadczenia(
     return uruchom(
         request, EKRAN, operacja="estonski_oswiadczenia", tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -144,6 +145,7 @@ def zawiadomienie(
     return uruchom(
         request, EKRAN, operacja="estonski_zawiadomienie", tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -166,6 +168,7 @@ def status_stawki(
     return uruchom(
         request, EKRAN, operacja="estonski_status", tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -197,6 +200,7 @@ def podstawa(
     return uruchom(
         request, EKRAN, operacja="estonski_podstawa", tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -216,6 +220,7 @@ def podstawa_usun(
     return uruchom(
         request, EKRAN, operacja="estonski_podstawa_usun", tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -241,6 +246,7 @@ def zaplata(
     return uruchom(
         request, EKRAN, operacja="estonski_zaplata", tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -264,4 +270,5 @@ def cit8e(
     return uruchom(
         request, EKRAN, operacja="estonski_cit8e", tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )

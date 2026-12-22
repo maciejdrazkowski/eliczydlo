@@ -208,6 +208,7 @@ def zapisz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = Fo
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -257,10 +258,12 @@ def wpisz_pit8ar(
         request,
         EKRAN,
         operacja="deklaracje_pit8ar_wpisz",
+        odmowa_zwalnia_token=True,
         tytul="PIT-8AR",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -296,6 +299,7 @@ def usun_pit8ar(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -322,6 +326,7 @@ def zapisz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = F
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -380,6 +385,7 @@ async def odnotuj_pit4r(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -432,6 +438,7 @@ def ustaw_adres_pit11(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -467,10 +474,12 @@ def zapisz_wniosek_pit11(
         request,
         EKRAN,
         operacja="deklaracje_pit11_wniosek",
+        odmowa_zwalnia_token=True,
         tytul="Wniosek o PIT-11",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -511,6 +520,7 @@ def wystaw_pit11(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -598,6 +608,7 @@ def zapisz_dywidende(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -634,6 +645,7 @@ def zapisz_pozyczke_wspolnika(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -671,6 +683,7 @@ def zapisz_rezydencje_odbiorcy(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -707,4 +720,5 @@ def zapisz_odsetki_wspolnika(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
