@@ -326,8 +326,7 @@ Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje wła
 - `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
 - `koszt_samochodu_zakupu` (pkt 46, 46a i 47 przy zakupie): rodzaj wybiera człowiek w `kpir zaksieguj zakup --samochod` (`ubezpieczenie` z `--wartosc-samochodu-ubezpieczenia`, `uzywanie_mieszane`, `poza_majatkiem`), w oknie księgowania faktury zakupu i na stronie. Program nie wie z faktury, czy samochód jest w majątku firmy i czy służy też prywatnie, więc bez wyboru koszt idzie w całości. Jeden zakup ma jeden limit: z leasingiem (pkt 47a) odmowa.
 
-Bez wybranego ograniczenia do kosztu wchodzi w całości także VAT nieodliczony z art. 86a, jeśli odliczenie jest
-częściowe (przy proporcji 100 % to połowa VAT). Przy wybranym ograniczeniu ten VAT podlega mu razem z netto.
+Przy wybranym ograniczeniu VAT nieodliczony z art. 86a podlega mu razem z netto (zob. wyżej).
 
 ## Wykaz stawek i metody amortyzacji
 
