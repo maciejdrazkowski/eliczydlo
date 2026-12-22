@@ -2259,6 +2259,28 @@ def test_mzp_odmawia_gdy_w_poprzednim_roku_byl_wspolnik_spolki(tmp_path: Path):
     conn.close()
 
 
+def test_licznik_preferencji_idzie_od_ciaglej_dzialalnosci_nie_od_okresu(tmp_path: Path):
+    """Okres 05 70 od 1.01.2025 do 31.12.2026 z ulgą 2025, potem 05 70 od 1.01.2027 z ulgą od 1.01.2027. To jedna
+    działalność (okresy przylegają i obie są ulgowe), więc 24 miesiące liczy się od 1.01.2025 (art. 18a ust. 1
+    u.s.u.s.). Marzec 2027 to miesiąc nr 27 i odmowa. Licznik z samego okresu obejmującego marzec dałby nr 3.
+    Ulgę drugiego okresu wpisano wprost do tabeli: zapis przez `zapisz_ulge` odmówiłby już przy wpisie (okno od
+    pierwszej ulgi), więc test pilnuje danych zapisanych przed tą regułą. Ręcznie: sty 2025 - mar 2027 to 27 miesięcy."""
+    conn, uid = _baza(tmp_path)
+    pierwszy = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), do=date(2026, 12, 31), podstawa="1441.80")
+    _ulga(conn, pierwszy, "preferencyjne_skladki", od=date(2025, 1, 1), do=date(2025, 12, 31))
+    drugi = _okres(conn, uid, "05 70 00", od=date(2027, 1, 1), podstawa="1485.00")
+    conn.execute(
+        "INSERT INTO ulga_skladkowa (okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
+        "podstawa_prawna, byly_pracodawca) VALUES (?, 'preferencyjne_skladki', '2027-01-01', '2027-12-31', 'test', 0)",
+        (drugi,),
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-03")
+    conn.close()
+    assert blad.value.kod == "podatki.preferencja_24_miesiace"
+
+
 def test_mzp_wspolnik_dwa_lata_wczesniej_nie_odmawia(tmp_path: Path):
     """C064#13, granica: pkt 4 patrzy tylko na rok poprzedni. Wspólnik w 2024 nie wyłącza Małego ZUS Plus na 2026,
     gdy 2025 to sam JDG (365 dni). Podstawa 5 652,00 zł, emerytalne 1 103,27 zł."""

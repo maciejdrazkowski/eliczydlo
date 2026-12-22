@@ -951,7 +951,7 @@ def _koniec_ulgi_na_start(obowiazuje_od: date, limit_miesiecy: int) -> date:
     return _dodaj_miesiace(pierwszy, limit_miesiecy) - timedelta(days=1)
 
 
-def _ciagla_dzialalnosc(conn: sqlite3.Connection, okres_ubezpieczenia_id: int) -> tuple[int, date, frozenset[int]]:
+def ciagla_dzialalnosc(conn: sqlite3.Connection, okres_ubezpieczenia_id: int) -> tuple[int, date, frozenset[int]]:
     """Osoba, początek ciągłej działalności i id jej okresów, do której należy okres `okres_ubezpieczenia_id`.
 
     Poprzedni okres przylega, gdy kończy się nie wcześniej niż dzień przed początkiem albo nachodzi.
@@ -992,7 +992,7 @@ def _wymagaj_przerwy_60_miesiecy(conn: sqlite3.Connection, okres_ubezpieczenia_i
     ostatniego zawieszenia lub zakończenia) i art. 18a ust. 2 pkt 1 u.s.u.s. (w ostatnich 60 miesiącach
     przed dniem rozpoczęcia). Okresy tej samej działalności (np. 05 40, potem 05 70) nie są poprzednią
     działalnością."""
-    ubezpieczony_id, poczatek, dzialalnosc = _ciagla_dzialalnosc(conn, okres_ubezpieczenia_id)
+    ubezpieczony_id, poczatek, dzialalnosc = ciagla_dzialalnosc(conn, okres_ubezpieczenia_id)
     # 60 miesięcy liczy się pełnymi miesiącami kalendarzowymi: od pierwszego dnia miesiąca sprzed 60 miesięcy.
     # Okres, który kończy się w tym miesiącu, był prowadzony w jednym z tych 60 miesięcy, więc odmawia.
     granica = _dodaj_miesiace(poczatek.replace(day=1), -60)
@@ -1009,13 +1009,16 @@ def _wymagaj_przerwy_60_miesiecy(conn: sqlite3.Connection, okres_ubezpieczenia_i
             )
 
 
+def _pierwszy_miesiac_ulgi(od: date) -> int:
+    """Numer (`rok * 12 + miesiąc - 1`) pierwszego pełnego miesiąca ulgi: od 1. dnia albo od następnego miesiąca."""
+    return od.year * 12 + od.month - 1 + (0 if od.day == 1 else 1)
+
+
 def _miesiace_ulgi(od: date, do: date | None, limit: int) -> set[int]:
     """Miesiące objęte ulgą, jako numery `rok * 12 + miesiąc - 1`. Obie ulgi liczą się od pierwszego pełnego
     miesiąca (jak `_koniec_ulgi_na_start` i `skladki_spoleczne._miesiac_preferencji`). Ulga bez końca
     zajmuje cały limit."""
-    pierwszy = od.year * 12 + od.month - 1
-    if od.day != 1:
-        pierwszy += 1
+    pierwszy = _pierwszy_miesiac_ulgi(od)
     ostatni = pierwszy + limit - 1 if do is None else do.year * 12 + do.month - 1
     return set(range(pierwszy, ostatni + 1))
 
@@ -1023,10 +1026,10 @@ def _miesiace_ulgi(od: date, do: date | None, limit: int) -> set[int]:
 def _wymagaj_limitu_ulgi(
     conn: sqlite3.Connection, okres_ubezpieczenia_id: int, rodzaj: str, obowiazuje_od: date, obowiazuje_do: date | None
 ) -> None:
-    """Łączny czas ulg tego rodzaju w ciągłej działalności nie przekracza limitu: ulga na start 6 miesięcy
-    (art. 18 ust. 1 ustawy Prawo przedsiębiorców), składki preferencyjne 24 miesiące (art. 18a ust. 1
-    u.s.u.s.). Druga ulga nie zaczyna licznika od nowa: `skladki_spoleczne` liczy od najwcześniejszej ulgi
-    nakładającej się na miesiąc. Ulgi liczy się jako zbiór miesięcy, więc nakładanie się nie podwaja czasu."""
+    """Ulgi tego rodzaju w ciągłej działalności mieszczą się w `limit` kolejnych miesiącach od pierwszej z nich:
+    ulga na start 6 miesięcy (art. 18 ust. 1 ustawy Prawo przedsiębiorców), składki preferencyjne 24 miesiące
+    (art. 18a ust. 1 u.s.u.s.). Druga ulga nie zaczyna licznika od nowa: `skladki_spoleczne` liczy od najwcześniejszej
+    ulgi nakładającej się na miesiąc. Ulgi liczy się jako zbiór miesięcy, więc nakładanie się nie podwaja czasu."""
     if rodzaj == "ulga_na_start":
         limit = int(rejestr_regul.wartosc(rejestr_regul.ULGA_NA_START_LIMIT_MIESIECY, obowiazuje_od))
         kod = "podatki.ulga_przekracza_limit"
@@ -1035,17 +1038,23 @@ def _wymagaj_limitu_ulgi(
         limit = PREFERENCJA_MIESIECY
         kod = "podatki.preferencja_24_miesiace"
         podstawa = "art. 18a ust. 1 u.s.u.s."
-    _, _, dzialalnosc = _ciagla_dzialalnosc(conn, okres_ubezpieczenia_id)
-    miesiace = _miesiace_ulgi(obowiazuje_od, obowiazuje_do, limit)
+    _, _, dzialalnosc = ciagla_dzialalnosc(conn, okres_ubezpieczenia_id)
+    odcinki = [(obowiazuje_od, obowiazuje_do)]
     for okres_id in dzialalnosc:
         for ulga in ulgi_okresu(conn, okres_id):
             if ulga.rodzaj == rodzaj:
-                miesiace |= _miesiace_ulgi(ulga.obowiazuje_od, ulga.obowiazuje_do, limit)
-    if len(miesiace) > limit:
+                odcinki.append((ulga.obowiazuje_od, ulga.obowiazuje_do))
+    # Okno liczy się od pierwszego miesiąca pierwszej ulgi tego rodzaju w działalności, a nie z sumy miesięcy:
+    # dwie ulgi po 12 miesięcy z przerwą nie mieszczą się w 24 miesiącach, gdy druga wychodzi poza okno.
+    pierwszy = min(_pierwszy_miesiac_ulgi(od) for od, _ in odcinki)
+    miesiace: set[int] = set()
+    for od, do in odcinki:
+        miesiace |= _miesiace_ulgi(od, do, limit)
+    if any(m >= pierwszy + limit for m in miesiace):
         raise NieprawidloweDaneError(
-            f"Ulga „{rodzaj}” razem z już zapisanymi ulgami tej działalności obejmuje {len(miesiace)} miesięcy, "
-            f"a limit to {limit} miesięcy od rozpoczęcia działalności ({podstawa}). Ulgi tego rodzaju nie "
-            "sumują się ponad limit: zapisz tylko pozostały czas.",
+            f"Ulga „{rodzaj}” razem z już zapisanymi ulgami tej działalności wychodzi poza {limit} kolejnych "
+            f"miesięcy od pierwszej ulgi tego rodzaju ({pierwszy // 12:04d}-{pierwszy % 12 + 1:02d}, {podstawa}). "
+            "Ulgi tego rodzaju nie sumują się ponad limit: zapisz tylko pozostały czas.",
             kod=kod,
         )
 

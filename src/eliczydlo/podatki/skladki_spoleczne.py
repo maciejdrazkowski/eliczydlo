@@ -1443,9 +1443,12 @@ def _skladki_miesiaca_bez_limitu(conn: sqlite3.Connection, miesiac: str) -> Skla
                     "(24 miesiące nie zaczynają się od nowa). Kod tytułu bez zapisu ulgi to "
                     "twierdzenie bez pokrycia.", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
-            # Licznik idzie od najwcześniejszej ulgi preferencyjnej okresu, a nie od ulgi nachodzącej na miesiąc:
-            # `_ulga_nadajaca` zwraca najpóźniejszą z ulg tego okresu i przy dwóch zapisach zerowałby licznik.
-            for wpis in podatki_ubezpieczenie.ulgi_okresu(conn, o.id):
+            # Licznik idzie od najwcześniejszej ulgi preferencyjnej całej ciągłej działalności, a nie tylko okresu
+            # z tego miesiąca: okres 05 70 po 05 70 nie zaczyna liczenia od nowa. `_ulga_nadajaca` zwraca najpóźniejszą
+            # z ulg okresu i przy dwóch zapisach zerowałby licznik, więc tu bierze się minimum po wszystkich.
+            _, _, ciagla = podatki_ubezpieczenie.ciagla_dzialalnosc(conn, o.id)
+            ulgi_ciagle = [w for okres_id in ciagla for w in podatki_ubezpieczenie.ulgi_okresu(conn, okres_id)]
+            for wpis in ulgi_ciagle:
                 if wpis.rodzaj == "preferencyjne_skladki" and (
                     poczatek_preferencji is None or wpis.obowiazuje_od < poczatek_preferencji
                 ):

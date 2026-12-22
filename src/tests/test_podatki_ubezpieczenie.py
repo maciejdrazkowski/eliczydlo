@@ -749,3 +749,66 @@ def test_zmiana_kodu_05_70_na_05_72_w_tej_samej_uldze_nie_odmawia(tmp_path, conn
     )
     assert len(ub.ulgi_okresu(conn, oid)) == 1
 
+
+def test_druga_preferencja_na_kolejnym_okresie_wychodzi_poza_okno_24_miesiecy(tmp_path, conn):
+    """05 70 od 1.01.2026 do 31.12.2027 z ulgą 2026 (12 miesięcy), potem 05 70 od 1.01.2028 z ulgą 2028 (12 miesięcy).
+    Razem 24 miesiące, ale 24 miesiące kalendarzowe liczą się od pierwszej ulgi tej działalności (art. 18a ust. 1
+    u.s.u.s.), więc 2028 to miesiąc 25 i odmowa. Przed poprawką sama suma miesięcy przepuszczała."""
+    uid = _osoba(conn)
+    pierwszy = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2027, 12, 31), kod_tytulu="05 70 00")
+    ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=pierwszy,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+    )
+    oid = _okres(conn, uid, obowiazuje_od=date(2028, 1, 1), kod_tytulu="05 70 00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="preferencyjne_skladki",
+            obowiazuje_od=date(2028, 1, 1),
+            obowiazuje_do=date(2028, 12, 31),
+            podstawa_prawna="art. 18a ust. 1",
+            byly_pracodawca=False,
+        )
+    assert blad.value.kod == "podatki.preferencja_24_miesiace"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_05_70_05_10_i_05_70_po_2028_odmawia_z_powodu_60_miesiecy(tmp_path, conn):
+    """Scenariusz z uwagi 3.2: 05 70 z ulgą w 2026, 05 10 w 2027-2028, 05 70 z ulgą od 1.01.2029. Działalność
+    prowadzona w 2027-2028 leży w 60 miesiącach przed startem 2029 (art. 18a ust. 2 pkt 1 u.s.u.s.): odmowa.
+    Przed poprawką zapis przechodził, bo łańcuch przechodził przez 05 10, a składki za 2029 wychodziły zaniżone."""
+    uid = _osoba(conn)
+    oid_2026 = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 12, 31), kod_tytulu="05 70 00")
+    ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid_2026,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+    )
+    _okres(conn, uid, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=date(2028, 12, 31), kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2029, 1, 1), kod_tytulu="05 70 00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="preferencyjne_skladki",
+            obowiazuje_od=date(2029, 1, 1),
+            obowiazuje_do=date(2029, 12, 31),
+            podstawa_prawna="art. 18a ust. 1",
+            byly_pracodawca=False,
+        )
+    assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
