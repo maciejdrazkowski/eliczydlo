@@ -25,6 +25,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import _aktualizacja_przeniesienia as przeniesienia
 import _aktualizacja_schemat as schemat
 import _aktualizacja_wspolne as wspolne
 
@@ -98,13 +99,16 @@ def porownaj_tabele(nazwa: str, stara: dict[str, Any], nowa: dict[str, Any]) -> 
     a tabela bez klucza po posortowanej zawartości."""
     kol_s: list[str] = stara["kolumny"]
     kol_n: list[str] = nowa["kolumny"]
-    brakujace = [k for k in kol_s if k not in kol_n]
+    usuniete = przeniesienia.usuniete_kolumny()
+    brakujace = [k for k in kol_s if k not in kol_n and (nazwa, k) not in usuniete]
     if brakujace:
         return [(nazwa, k, "kolumna istniała", "brak kolumny po migracji") for k in brakujace]
-
-    w_s: list[list[Any]] = stara["wiersze"]
+    # Kolumny z listy przeniesień nie są tu porownywane: sprawdza je funkcja z `_aktualizacja_przeniesienia`.
+    wspolne = [k for k in kol_s if k in kol_n]
+    w_s: list[list[Any]] = _projekcja(stara["wiersze"], kol_s, wspolne)
     pelne_n: list[list[Any]] = nowa["wiersze"]
-    w_n = _projekcja(pelne_n, kol_n, kol_s)
+    w_n = _projekcja(pelne_n, kol_n, wspolne)
+    kol_s = wspolne
     roznice: list[Roznica] = []
 
     if stara["klucz"]:
@@ -179,6 +183,8 @@ def porownaj_baze(
     for nazwa, stara in przed["tabele"].items():
         nowa = tabele_po.get(nazwa)
         if nowa is None:
+            if nazwa in przeniesienia.usuniete_tabele():
+                continue  # tabela z listy przeniesień: sprawdza ją funkcja z `_aktualizacja_przeniesienia`
             roznice.append((nazwa, "*", "tabela istniała", "brak po migracji"))
             continue
         roznice.extend(porownaj_tabele(nazwa, stara, nowa))
@@ -308,6 +314,33 @@ def _kontrola_negatywna(katalog: Path, zas: dict[str, Any], przed: dict[str, Any
     return 1
 
 
+def _sprawdz_przeniesienia(
+    przed: dict[str, Any], conn: sqlite3.Connection
+) -> tuple[list[str], list[str], list[str]]:
+    """Lista przeniesień z `_aktualizacja_przeniesienia`: dla każdego wpisu obecnego w starej
+    wersji uruchamia funkcję sprawdzającą (raz na funkcję). Zwraca (błędy, info, dopuszczone).
+    Wpis, którego tabeli nie ma w starej wersji, nie dotyczy jej i idzie do INFO."""
+    bledy: list[str] = []
+    info: list[str] = []
+    ok: list[str] = []
+    wiersze = {n: przeniesienia.wiersze_przed(t) for n, t in przed["tabele"].items()}
+    grupy: dict[str, list[przeniesienia.Przeniesienie]] = {}
+    for p in przeniesienia.PRZENIESIENIA:
+        if p.tabela not in przed["tabele"]:
+            info.append(f"INFO przeniesienie {p.nazwa} (migracja {p.migracja}): tabeli nie ma w tej wersji")
+            continue
+        grupy.setdefault(p.funkcja, []).append(p)
+    for funkcja, wpisy in grupy.items():
+        nazwy = ", ".join(p.nazwa for p in wpisy)
+        migracja = ", ".join(sorted({p.migracja for p in wpisy}))
+        bledy_f = przeniesienia.FUNKCJE[funkcja](wiersze, conn)
+        if bledy_f:
+            bledy.extend(f"przeniesienie {nazwy} (migracja {migracja}): {b}" for b in bledy_f)
+        else:
+            ok.append(f"przeniesienie {nazwy} (migracja {migracja}): stare wartości w nowym miejscu, zgodnie z listą")
+    return bledy, info, ok
+
+
 def _sprawdz(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
     podmiot, wariant = zas["podmiot"], zas["wariant"]
     baza = Path(zas["baza"])
@@ -358,8 +391,12 @@ def _sprawdz(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
         sekwencje_po = wspolne.zrzut_sekwencji(conn)
         zaktualizowany_schemat = schemat.zrzut_schematu(conn)
         maks = _maks_rowid(conn, set(przed["sekwencje"]) | set(sekwencje_po))
+        przeniesienia_bledy, przeniesienia_info, przeniesienia_ok = _sprawdz_przeniesienia(przed, conn)
     finally:
         conn.close()
+    bledy.extend(przeniesienia_bledy)
+    info.extend(przeniesienia_info)
+    dopuszczone.extend(przeniesienia_ok)
 
     # Schemat: pusta baza zmigrowana od zera nową wersją to punkt odniesienia. Różnice porządku
     # kolumn idą do INFO, reszta do błędów.
