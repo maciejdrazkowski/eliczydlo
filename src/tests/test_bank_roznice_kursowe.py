@@ -23,6 +23,7 @@ from eliczydlo.bank import model as bank_model
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import roznice_kursowe
 from tests.conftest import oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
@@ -624,3 +625,120 @@ def test_czesci_netto_narastajaco_zaokraglaja_sie_do_netto_pln_co_do_grosza(conn
         ("2026-10", Decimal("0"), Decimal("3.59"), "dowod_wewnetrzny"),
         ("2026-10", Decimal("0"), Decimal("4.10"), "dowod_wewnetrzny"),
     ]
+
+
+def test_korekta_w_walucie_obcej_odmawia_roznicy(conn):
+    """Korekta (FK) w euro nie ma różnicy kursowej w tym module. Bez odmowy przy `faktura.korekta`
+    zapłata 1 000,00 EUR z kursem 4,2500 liczyłaby się jak zwykła faktura: 4 250,00 zł wobec
+    4 310,00 zł z kursu NBP, czyli koszt 60,00 zł w KPiR. Odmowa zostawia wszystko bez zmian."""
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    korekta_id = _faktura_sprzedazy_zagraniczna(conn, numer="FK/2026/1")
+    conn.execute("UPDATE faktura_sprzedazy SET koryguje_fakture_id = ? WHERE id = ?", (faktura_id, korekta_id))
+    conn.commit()
+    pozycja_id = _pozycja(conn, kwota="1000.00", data="2026-10-15", rachunek="PL1", opis="FK/2026/1")
+
+    with pytest.raises(BankError) as blad:
+        roznice_kursowe.zaksieguj_pare(
+            conn,
+            pozycja_id=pozycja_id,
+            faktura_id=korekta_id,
+            typ="sprzedaz",
+            kwota=Decimal("1000.00"),
+            data_platnosci=date(2026, 10, 15),
+            waluta_rachunku="EUR",
+            kurs_platnosci=Decimal("4.2500"),
+            kwota_waluty=None,
+        )
+
+    assert blad.value.kod == "bank.roznica_korekta"
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+
+def test_faktura_z_brutto_zero_odmawia_roznicy(conn):
+    """Faktura z brutto zero nie ma czego pokryć, więc z niej różnicy nie liczy się wcale, zanim
+    dojdzie do dzielenia przez brutto."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="0.00", brutto="0.00", netto_pln="0.00")
+    pozycja_id = _pozycja(conn, kwota="-10.00", data="2026-10-12", rachunek="PL1")
+
+    with pytest.raises(BankError) as blad:
+        roznice_kursowe.zaksieguj_pare(
+            conn,
+            pozycja_id=pozycja_id,
+            faktura_id=faktura_id,
+            typ="zakup",
+            kwota=Decimal("-10.00"),
+            data_platnosci=date(2026, 10, 12),
+            waluta_rachunku="EUR",
+            kurs_platnosci=Decimal("4.2500"),
+            kwota_waluty=None,
+        )
+
+    assert blad.value.kod == "bank.roznica_brutto"
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+
+def test_rachunek_w_innej_walucie_obcej_odmawia_roznicy(conn):
+    """Przelew z rachunku w dolarach za fakturę w euro. Program nie przelicza zapłaty między dwiema
+    walutami obcymi, więc odmawia przed jakimkolwiek zapisem."""
+    _rachunek(conn, "PL2", "USD")
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL2")
+
+    with pytest.raises(BankError) as blad:
+        roznice_kursowe.zaksieguj_pare(
+            conn,
+            pozycja_id=pozycja_id,
+            faktura_id=faktura_id,
+            typ="zakup",
+            kwota=Decimal("-180.00"),
+            data_platnosci=date(2026, 10, 12),
+            waluta_rachunku="USD",
+            kurs_platnosci=Decimal("4.2500"),
+            kwota_waluty=None,
+        )
+
+    assert blad.value.kod == "bank.roznica_waluta_rachunku"
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+
+def test_w_ksiegach_kurs_przy_przypisaniu_odmawia(conn):
+    """Przy `roznica_w_kpir=False` różnicę rozlicza domknięcie rozrachunków, więc kurs podany przy
+    przypisaniu jest odmową. Bez odmowy zostałby po cichu zignorowany."""
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="1000.00", data="2026-10-15", rachunek="PL1", opis="FV/2026/1")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn,
+            pozycja_id,
+            faktura_id=faktura_id,
+            typ="sprzedaz",
+            kurs_platnosci=Decimal("4.2500"),
+            roznica_w_kpir=False,
+        )
+
+    assert blad.value.kod == "bank.roznica_w_ksiegach"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _roznice(conn) == []
+
+
+def test_w_ksiegach_kwota_waluty_przy_przypisaniu_odmawia(conn):
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="1000.00", data="2026-10-15", rachunek="PL1", opis="FV/2026/1")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn,
+            pozycja_id,
+            faktura_id=faktura_id,
+            typ="sprzedaz",
+            kwota_waluty=Decimal("1000.00"),
+            roznica_w_kpir=False,
+        )
+
+    assert blad.value.kod == "bank.roznica_w_ksiegach"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _roznice(conn) == []
