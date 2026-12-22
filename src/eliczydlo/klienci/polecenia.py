@@ -8062,19 +8062,42 @@ def pobierz_dane_rozliczenia_rocznego(
 
 
 def zarejestruj_zalacznik_roczny(
-    cfg: Konfiguracja, conn: sqlite3.Connection, sciezka: str, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    sciezka: str,
+    data_dokumentu: str,
+    *,
+    kontekst: Kontekst,
 ) -> uslugi_dokumenty.WynikRejestracji:
-    """Link `⊕ Dodaj załącznik` panelu „Załączniki roczne" (lista kontrolna roku).
+    """Link `⊕ Dodaj załącznik` w oknie. Plik idzie tą samą drogą co ze strony
+    (`zarejestruj_zalacznik_roczny_z_bajtow`): bajty są kopiowane do katalogu
+    zalaczników rocznych roku z `data_dokumentu`, a rejestr dostaje tę datę,
+    bez której załącznik nie trafia na listę roku.
 
-    `rodzaj='inny'` nie jest wyborem tego adaptera — migracja `0019`
-    dopuszcza dokładnie pięć wartości (`faktura_sprzedazy`,
-    `faktura_zakupu`, `wyciag_bankowy`, `upo`, `inny`) i żadna z
-    czterech pierwszych nie opisuje zestawienia rocznego. Plik NIE jest
-    kopiowany — rejestr wskazuje na to, co leży na dysku
-    (`uslugi.dokumenty.zarejestruj_plik`)."""
-    return uslugi_dokumenty.zarejestruj_plik(
-        conn, Path(sciezka), rodzaj="inny", kontekst=kontekst, zrodlo="recznie"
+    Rok bierze się z daty, bo okno pyta o nią osobno i nie ma innego źródła roku
+    dla ścieżki lokalnej."""
+    plik = Path(sciezka)
+    rok = _data_zalacznika_rocznego(data_dokumentu).year
+    return zarejestruj_zalacznik_roczny_z_bajtow(
+        cfg,
+        conn,
+        rok,
+        plik.name,
+        plik.read_bytes(),
+        data_dokumentu,
+        kontekst=kontekst,
     )
+
+
+def _data_zalacznika_rocznego(data_dokumentu: str) -> date:
+    """Data dokumentu załącznika rocznego w postaci RRRR-MM-DD. Odmowa, a nie domyślna data."""
+    try:
+        return date.fromisoformat(data_dokumentu.strip())
+    except (ValueError, AttributeError):
+        raise ValueError(
+            f"Data dokumentu „{data_dokumentu}” nie ma postaci RRRR-MM-DD. Podaj datę dokumentu, "
+            "np. 2026-03-15."
+        ) from None
 
 
 #: Załączniki roczne wgrywane ze strony: dozwolone rozszerzenia i początek
@@ -8359,17 +8382,24 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
     rok: int,
     nazwa: str,
     zawartosc: bytes,
+    data_dokumentu: str,
     *,
     kontekst: Kontekst,
 ) -> uslugi_dokumenty.WynikRejestracji:
-    """Strona nie ma `QFileDialog`: przeglądarka oddaje nazwę i bajty, a
-    rejestr dokumentów wskazuje plik na dysku. Adapter zapisuje bajty w
+    """Strona i okno nie mają ścieżki na dysku serwera: adapter zapisuje bajty w
     `20_BIEZACE/{rok}/zalaczniki-roczne/` pod nazwą `{12 znaków SHA-256}-
     {nazwa}` (ta sama treść = ta sama ścieżka, inna treść nigdy nie
-    nadpisze cudzego pliku) i woła `zarejestruj_zalacznik_roczny`. Gdy
-    rejestracja odmówi (duplikat), plik zapisany tym wywołaniem jest
+    nadpisze cudzego pliku) i rejestruje je jako `inny` z `data_dokumentu`.
+    Data musi wypadać w `rok`, bo lista roku przypisuje dokument po dacie.
+    Gdy rejestracja odmówi (duplikat), plik zapisany tym wywołaniem jest
     usuwany. Nazwa to sama nazwa pliku (bez katalogów), a rozszerzenie i
     początek zawartości muszą zgadzać się z `_SYGNATURY_ZALACZNIKOW_ROCZNYCH`."""
+    data = _data_zalacznika_rocznego(data_dokumentu)
+    if data.year != rok:
+        raise ValueError(
+            f"Data dokumentu {data.isoformat()} nie wypada w roku {rok}: załącznik nie trafiłby "
+            f"na listę roku {rok}. Podaj datę z roku {rok}."
+        )
     czysta = Path(nazwa.replace("\\", "/")).name
     rozszerzenie = Path(czysta).suffix.lower()
     if not czysta or czysta in {".", ".."} or rozszerzenie not in _SYGNATURY_ZALACZNIKOW_ROCZNYCH:
@@ -8392,7 +8422,14 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
         katalog.mkdir(parents=True, exist_ok=True)
         sciezka.write_bytes(zawartosc)
     try:
-        return zarejestruj_zalacznik_roczny(cfg, conn, str(sciezka), kontekst=kontekst)
+        return uslugi_dokumenty.zarejestruj_plik(
+            conn,
+            sciezka,
+            rodzaj="inny",
+            kontekst=kontekst,
+            zrodlo="recznie",
+            data_dokumentu=data.isoformat(),
+        )
     except Exception:
         if utworzono:
             sciezka.unlink(missing_ok=True)

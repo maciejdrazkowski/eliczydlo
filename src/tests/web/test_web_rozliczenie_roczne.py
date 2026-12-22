@@ -34,7 +34,7 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web import ekrany
 from eliczydlo.web.ekrany import LIMIT_ZALACZNIK_ROCZNY
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, zasiej_zbieg_tytulow
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia, wpis_kosztowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -67,7 +67,7 @@ RACINE = Path(__file__).resolve().parents[3]
 
 
 def _dane(csrf: str, token: str = TOKEN) -> dict[str, str]:
-    return {"csrf": csrf, "token_operacji": token, "rok": str(ROK)}
+    return {"csrf": csrf, "token_operacji": token, "rok": str(ROK), "data_dokumentu": f"{ROK}-03-15"}
 
 
 def _wgraj(klient, csrf, nazwa, zawartosc, token=TOKEN):
@@ -76,6 +76,42 @@ def _wgraj(klient, csrf, nazwa, zawartosc, token=TOKEN):
         data=_dane(csrf, token),
         files={"plik": (nazwa, zawartosc, "application/octet-stream")},
     )
+
+
+def test_data_dokumentu_trafia_do_rejestru_i_wyznacza_rok_listy(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = _wgraj(klient, csrf, "zestawienie 2026.pdf", PDF)
+    assert odp.status_code == 200, odp.text
+    (data,) = baza_ksiegowa.execute("SELECT data_dokumentu FROM dokument").fetchone()
+    assert data == f"{ROK}-03-15"
+
+
+def test_data_spoza_roku_ekranu_jest_odrzucona_i_nic_nie_zostaje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Załącznik z datą spoza roku ekranu nie trafiłby na jego listę, więc adapter odmawia przed zapisem."""
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/rozliczenie-roczne/zalacznik",
+        data={**_dane(csrf), "data_dokumentu": f"{ROK - 1}-12-31"},
+        files={"plik": ("zestawienie.pdf", PDF, "application/pdf")},
+    )
+    assert odp.status_code != 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 0
+    assert _pliki(ustawienia) == []
+
+
+def test_okno_lokalne_kopiuje_zalacznik_jak_strona(tmp_path, konto, ustawienia, baza_ksiegowa):
+    """Okno wskazuje plik z dowolnego katalogu. Rejestr dostaje kopię w katalogu roku, więc skasowanie
+    oryginału nic nie zabiera. Przed poprawką okno rejestrowało ścieżkę oryginału."""
+    zrodlo = tmp_path / "Pobrane" / "zestawienie.pdf"
+    zrodlo.parent.mkdir()
+    zrodlo.write_bytes(PDF)
+    polecenia.zarejestruj_zalacznik_roczny(
+        ustawienia.cfg, baza_ksiegowa, str(zrodlo), f"{ROK}-03-15", kontekst=kontekst_testowy("okno")
+    )
+    zrodlo.unlink()
+    pliki = _pliki(ustawienia)
+    assert len(pliki) == 1 and pliki[0].read_bytes() == PDF
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
 
 
 def _katalog(ustawienia) -> Path:

@@ -194,6 +194,7 @@ async def dodaj_zalacznik(
     plik: UploadFile = File(...),
     token_operacji: str = Form(""),
     rok: str = Form(""),
+    data_dokumentu: str = Form(""),
 ) -> Response:
     nazwa, bajty = await wczytaj_plik(
         plik, limit=LIMIT_ZALACZNIK_ROCZNY, rozszerzenia=set(polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH)
@@ -211,13 +212,14 @@ async def dodaj_zalacznik(
                         rok_i,
                         nazwa,
                         bajty,
+                        data_dokumentu,
                         kontekst=kon.kontekst(f"strona: załącznik roczny {rok_i}: {nazwa}"),
                     )
                 except DuplikatDokumentuError as duplikat:
                     return {"tekst": f"Ten plik już jest w rejestrze: {duplikat}"}
                 return {
-                    "tekst": f"Plik „{nazwa}” wszedł do rejestru dokumentów. Na liście „Załączniki roczne” się NIE "
-                    "pojawi: został zarejestrowany bez daty dokumentu, a lista roku przypisuje dokumenty wyłącznie po niej."
+                    "tekst": f"Plik „{nazwa}” wszedł do rejestru dokumentów z datą {data_dokumentu.strip()}. "
+                    f"Pojawi się na liście „Załączniki roczne” roku {rok_i}."
                 }
 
             wynik, stan = operacje.jednorazowo(kon.ust, "zalacznik_roczny", token_operacji, wykonaj)

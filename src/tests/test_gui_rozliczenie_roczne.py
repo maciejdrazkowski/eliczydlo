@@ -588,15 +588,9 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
     odświeżenia zostaje na 1 i `waitUntil` kończy się realnym
     `TimeoutError`, a nie cichym przejściem.
 
-    ZAPISANE ŚWIADOMIE, nie przeoczone: liczba wierszy w panelu
-    „Załączniki roczne” po rejestracji NIE rośnie.
-    `gui.polecenia.zarejestruj_zalacznik_roczny` woła `zarejestruj_plik`
-    bez `data_dokumentu`, a `uslugi.dokumenty.zalaczniki_roku`
-    przypisuje dokument do roku wyłącznie po tej kolumnie. Ta asercja
-    jest tu po to, żeby zmiana któregokolwiek z tych dwóch zachowań
-    zapaliła się na czerwono i wróciła do właściciela jako pytanie
-    (patrz „DECYZJA PROJEKTOWA” w `gui/screens/rozliczenie_roczne.py`),
-    a nie przeszła po cichu."""
+    Załącznik dodany przyciskiem „Dodaj załącznik” dostaje datę dokumentu z pytania okna,
+    więc po rejestracji wchodzi na listę roku ekranu (`uslugi.dokumenty.zalaczniki_roku`
+    przypisuje dokument do roku wyłącznie po `data_dokumentu`)."""
     _wymagaj_ze_rok_minal()
     cfg, watek, sciezka_bazy = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
@@ -626,6 +620,12 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
             "getOpenFileName",
             staticmethod(lambda *a, **k: (str(plik), "")),
         )
+        # Pytanie o datę dokumentu: 15.03 w roku ekranu; program jej nie zgaduje.
+        monkeypatch.setattr(
+            ekran_modul.QInputDialog,
+            "getText",
+            staticmethod(lambda *a, **k: (f"{ROK}-03-15", True)),
+        )
 
         _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
         assert wywolania_danych == [ROK]
@@ -644,8 +644,7 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
             ekran._przycisk_zalacznik.click()
         assert _liczba_dokumentow(sciezka_bazy) == 1
         assert wywolania_danych == [ROK, ROK]
-        assert ekran._pusty_zalaczniki.text() == "Nie dodano żadnego załącznika rocznego."
-        assert ekran._tabela_zalacznikow.rowCount() == 0
+        assert ekran._tabela_zalacznikow.rowCount() == 1
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -679,6 +678,11 @@ def test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria(
             ekran_modul.QFileDialog,
             "getOpenFileName",
             staticmethod(lambda *a, **k: (str(plik), "")),
+        )
+        monkeypatch.setattr(
+            ekran_modul.QInputDialog,
+            "getText",
+            staticmethod(lambda *a, **k: (f"{ROK}-03-15", True)),
         )
 
         _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)

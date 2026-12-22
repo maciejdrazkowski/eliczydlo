@@ -54,27 +54,6 @@ wyłącznie z «Zamknięć», które jako jedyne mają dziś ten dialog. Jeżeli
 z dwóch, dialog trzeba wyciągnąć ze `screens/zamkniecia.py` do wspólnego
 modułu (jedna implementacja, dwa wejścia).
 
-## DECYZJA PROJEKTOWA: załącznik dodany tym ekranem nie wraca na listę
-
-Zmierzone, nie przypuszczane: `polecenia.zarejestruj_zalacznik_roczny`
-woła `uslugi.dokumenty.zarejestruj_plik` BEZ `data_dokumentu`, a
-`uslugi.dokumenty.zalaczniki_roku` przypisuje dokument do roku
-WYŁĄCZNIE po `data_dokumentu` (przypisanie po `dodano_ts` byłoby
-zgadywaniem — patrz jej docstring). Skutek: plik dorzucony przyciskiem
-`⊕ Dodaj załącznik` trafia do rejestru dokumentów naprawdę (mutacja jest
-prawdziwa, wpis w dzienniku powstaje), ale w panelu „Załączniki roczne”
-się NIE pojawia.
-
-Ekran tego nie ukrywa i nie obchodzi: po udanej rejestracji pokazuje
-komunikat mówiący wprost, że dokument wszedł do rejestru bez daty i
-dlatego nie wchodzi do listy roku. Naprawa leży poza tym zadaniem —
-`gui/polecenia.py` jest poza jego zakresem plików.
-
-**Otwarta kwestia projektowa:** czy przycisk «Dodaj załącznik» ma pytać
-o datę dokumentu (i wtedy plik wchodzi do listy roku), czy załączniki
-roczne mają być przypisywane do roku wybranego w selektorze, niezależnie
-od tego, co jest w pliku.
-
 ## Dziewięć stanów
 
 Każdy stan ma tu nazwany nośnik w kodzie:
@@ -143,6 +122,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
+    QInputDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -860,21 +840,25 @@ class EkranRozliczenieRoczne(QWidget):
         dane = self._dane
         if dane is None:
             return
-        if self._watek.tryb_zdalny:
-            # Serwer przyjmuje tylko rozszerzenia z listy adaptera; plik z
-            # laptopa idzie na serwer jako bajty.
-            rozszerzenia = " ".join(f"*{r}" for r in polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH)
-            sciezka, _ = QFileDialog.getOpenFileName(
-                self,
-                f"Wybierz plik załącznika rocznego {dane.rok}",
-                filter=f"Załączniki ({rozszerzenia});;Wszystkie pliki (*)",
-            )
-        else:
-            sciezka, _ = QFileDialog.getOpenFileName(
-                self, f"Wybierz plik załącznika rocznego {dane.rok}"
-            )
+        # Ten sam zbiór rozszerzeń co na stronie: adapter przyjmuje tylko je i sprawdza zawartość.
+        rozszerzenia = " ".join(f"*{r}" for r in polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH)
+        sciezka, _ = QFileDialog.getOpenFileName(
+            self,
+            f"Wybierz plik załącznika rocznego {dane.rok}",
+            filter=f"Załączniki ({rozszerzenia});;Wszystkie pliki (*)",
+        )
         if not sciezka:
             return
+        # Data dokumentu wyznacza rok, w którym załącznik trafia na listę. Program jej nie zgaduje:
+        # pyta, a anulowanie albo pusta odpowiedź to brak zapisu.
+        data, ok = QInputDialog.getText(
+            self,
+            f"Data dokumentu załącznika rocznego {dane.rok}",
+            f"Data dokumentu (RRRR-MM-DD, w roku {dane.rok}):",
+        )
+        if not ok or not data.strip():
+            return
+        data = data.strip()
         # Bez potwierdzenia: rejestracja pliku
         # jest odwracalna w tym sensie, że niczego nie zmienia w księdze,
         # a właściciel właśnie wskazał ten plik w oknie wyboru — drugie
@@ -886,6 +870,7 @@ class EkranRozliczenieRoczne(QWidget):
                 _POL_ZALACZNIK,
                 polecenia.zarejestruj_zalacznik_roczny,
                 PlikZLaptopa(Path(sciezka), dane.rok),
+                data,
                 opis=f"Rejestracja załącznika rocznego {dane.rok}: {Path(sciezka).name}",
             )
             return
@@ -894,7 +879,8 @@ class EkranRozliczenieRoczne(QWidget):
             _POL_ZALACZNIK,
             polecenia.zarejestruj_zalacznik_roczny,
             sciezka,
-            opis=f"Rejestracja załącznika rocznego {dane.rok}: {sciezka}",
+            data,
+            opis=f"Rejestracja załącznika rocznego {dane.rok}: {Path(sciezka).name}",
         )
 
     # --- straty z lat ubiegłych (art. 9 ust. 3) ---
