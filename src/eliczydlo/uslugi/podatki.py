@@ -39,7 +39,10 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
-from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
+from eliczydlo.uslugi.okres_dzialalnosci import (
+    sprawdz_okres_nie_po_zakonczeniu,
+    sprawdz_okres_w_zakresie_dzialalnosci,
+)
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
@@ -280,6 +283,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
             "więc nie ma dla niego wyliczenia.",
             kod="podatki.przed_rozpoczeciem",
         )
+    sprawdz_okres_nie_po_zakonczeniu(cfg, miesiac_docelowy)
     wynik = deklaracja.wylicz_narastajaco(
         conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=cfg.data_rozpoczecia
     )
@@ -1274,6 +1278,7 @@ def dane_skladki_zdrowotnej(
     liczby dla podatnika na skali."""
     uslugi_kpir.wymagaj_kpir(cfg)
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, miesiac)
+    sprawdz_okres_nie_po_zakonczeniu(cfg, miesiac)
     dzisiaj = dzisiaj or date.today()
     rok = int(miesiac[:4])
     pierwszy_dzien = date(rok, int(miesiac[5:7]), 1)
@@ -1297,11 +1302,9 @@ def dane_skladki_zdrowotnej(
         data_zakonczenia=cfg.data_zakonczenia,
     )
     miesiace_wg_nazwy = {m.miesiac: m for m in wszystkie_miesiace}
-    # `sprawdz_okres_w_zakresie_dzialalnosci` wyżej gwarantuje `miesiac
-    # >= miesiac_startowy`, a `miesiac` z konstrukcji należy do
-    # `rok_skladkowy_dla(miesiac)` — więc wpis dla `miesiac` ZAWSZE tu
-    # jest; `KeyError` tutaj oznaczałby błąd w tym założeniu, nie w danych
-    # właściciela, więc nie łapiemy go w nic czytelniejszego.
+    # Odmowy wyżej gwarantują `miesiac_startowy <= miesiac <= koniec` (koniec to miesiąc
+    # `data_zakonczenia`, jeśli jest). `skladki_miesieczne` pomija miesiące po końcu, więc wpis
+    # dla `miesiac` tu zawsze jest, a `KeyError` oznaczałby błąd programu, nie stan danych.
     miesiac_biezacy = miesiace_wg_nazwy[miesiac]
     stopa = rejestr_regul.obowiazujaca(miesiac_biezacy.stopa_klucz, pierwszy_dzien)
     minimum = rejestr_regul.obowiazujaca(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, pierwszy_dzien)

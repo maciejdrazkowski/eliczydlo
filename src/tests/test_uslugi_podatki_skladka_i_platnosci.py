@@ -20,17 +20,20 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
 
 
-def _cfg(tmp_path, *, kod_urzedu: str | None = None) -> Konfiguracja:
+def _cfg(tmp_path, *, kod_urzedu: str | None = None, data_zakonczenia: date | None = None) -> Konfiguracja:
     jpk: dict[str, str] = {}
     if kod_urzedu is not None:
         jpk["kod_urzedu_skarbowego"] = kod_urzedu
+    dzialalnosc: dict[str, date] = {"data_rozpoczecia": date(2026, 7, 14)}
+    if data_zakonczenia is not None:
+        dzialalnosc["data_zakonczenia"] = data_zakonczenia
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "dzialalnosc": dzialalnosc,
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": jpk,
         },
@@ -209,6 +212,30 @@ def test_dane_skladki_zdrowotnej_okres_przed_dzialalnoscia_odmawia(tmp_path, con
 
     with pytest.raises(KonfiguracjaError, match="2026-01"):
         uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-01")
+
+
+def test_dane_skladki_i_zaliczki_po_zakonczeniu_odmawiaja_zamiast_keyerror(tmp_path, conn):
+    # Działalność kończy się 30.09.2026: listopad nie ma składki ani zaliczki. Wcześniej składka
+    # kończyła się KeyError (500 strony), a zaliczka liczyła miesiąc bez tytułu.
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path, data_zakonczenia=date(2026, 9, 30))
+
+    with pytest.raises(KonfiguracjaError) as skladka:
+        uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-11")
+    assert skladka.value.kod == "konfiguracja.okres_po_zakonczeniu"
+    with pytest.raises(KonfiguracjaError) as zaliczka:
+        uslugi_podatki.dane_zaliczki(cfg, conn, "2026-11")
+    assert zaliczka.value.kod == "konfiguracja.okres_po_zakonczeniu"
+
+
+def test_dane_skladki_zdrowotnej_miesiac_zakonczenia_jeszcze_zostaje(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path, data_zakonczenia=date(2026, 9, 30))
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-09")
+
+    assert dane.miesiac == "2026-09"
+    assert "2026-10" not in [w.miesiac for w in dane.miesiace]
 
 
 def test_dane_skladki_zdrowotnej_brak_stawek_rzuca_blad_czytelny(tmp_path, conn):
