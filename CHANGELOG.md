@@ -150,6 +150,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Deklaracja IOSS z faktury w złotych nie kończy się błędem: kurs EBC z ostatniego dnia miesiąca trafia do przeliczenia pozycji. Przycisk „Cofnij potwierdzenie” w oknie OSS jest zablokowany na czas polecenia.
+- Kurs EBC do VIU-DO i zestawienia IOSS: gdy EBC w ostatnim dniu okresu nie publikował, bierze się kurs z pierwszego dnia publikacji po nim, także po weekendzie i dniu wolnym TARGET (art. 130c ust. 7, art. 138g ust. 7 ustawy o VAT). Wydruk podaje datę kursu.
+- Podatnik zwolniony z VAT z art. 113 ust. 1 i 9 nie zgłasza się do IOSS od 1.01.2027 i nie wpisuje w nim sprzedaży od stycznia 2027 (art. 138b ust. 1a ustawy o VAT); program odmawia przed zapisem.
 - Potwierdzenie braku sprzedaży IOSS można cofnąć (`oss ioss-brak-sprzedazy-cofnij`, okno, strona), zapis idzie do dziennika. Cofnięcie odmawia, gdy VIOSS-DO za miesiąc jest już odnotowana.
 - Potwierdzenie braku sprzedaży IOSS liczy dzień z zegara programu, a nie z wpisanej daty: potwierdzić można dopiero po końcu miesiąca (ostatni dzień miesiąca to jeszcze ten miesiąc, art. 138f ustawy o VAT) i nie później niż dziś.
 - Formularz zestawienia IOSS w oknie i na stronie oraz pomoc `oss ioss-zestawienie-dodaj` mówi, że wpisuje się tylko przesyłki do 150 euro każda, bez wyrobów akcyzowych. Program nie sprawdza tego progu z sumy miesięcznej.
