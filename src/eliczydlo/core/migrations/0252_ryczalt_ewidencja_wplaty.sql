@@ -11,9 +11,7 @@
 -- Migracja nie zgaduje ich cechy: program odmawia liczenia, dopóki
 -- właściciel jej nie ustali (`ryczalt przychod najem-ustaw`). Dla pozostałych
 -- punktów NULL znaczy „nie dotyczy”.
-ALTER TABLE ryczalt_przychod ADD COLUMN najem_prywatny INTEGER
-    CHECK (najem_prywatny IN (0, 1));
-
+--
 -- `wplata.rodzaj` dopuszcza `zaliczka_ryczaltu` (zaliczka na podatek ryczałtowy,
 -- art. 21 ust. 1 i 1a ustawy o zryczałtowanym podatku dochodowym). PIT-28 pokazuje
 -- w poz. 236 wyłącznie wpłaty tego rodzaju, a nie zaliczki wyliczone przez program.
@@ -23,9 +21,15 @@ ALTER TABLE ryczalt_przychod ADD COLUMN najem_prywatny INTEGER
 -- zabiera je razem z tabelą. Definicja pochodzi z migracji 0135, która jest
 -- ostatnią przebudową tej tabeli.
 
+-- `PRAGMA foreign_keys` działa tylko poza transakcją, więc stoi przed `BEGIN`.
+-- Dodanie kolumny jest w tej samej transakcji co przebudowa `wplata`: gdy przebudowa
+-- się nie uda, kolumna też się cofa i nie zostaje bez wpisu w `schema_migrations`.
 PRAGMA foreign_keys = OFF;
 
 BEGIN;
+
+ALTER TABLE ryczalt_przychod ADD COLUMN najem_prywatny INTEGER
+    CHECK (najem_prywatny IN (0, 1));
 
 CREATE TABLE wplata_nowa (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
