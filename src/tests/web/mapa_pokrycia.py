@@ -351,6 +351,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_status_osoby": Wpis("kartoteka_placowa", "5"),
     "zapisz_dane_zgloszenia_osoby": Wpis("kartoteka_placowa", "5"),
     "zapisz_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
+    "zamknij_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
+    "usun_znacznik_niepelnosprawnosci": Wpis("kartoteka_placowa", "5"),
     "ustaw_zfss_dobrowolny": Wpis("kartoteka_placowa", "5"),
     "ustaw_zwolnienie_art21_umowy": Wpis("kartoteka_placowa", "5"),
     "ustaw_znacznik_fep": Wpis("kartoteka_placowa", "5"),

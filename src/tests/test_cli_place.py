@@ -69,8 +69,11 @@ def _dziennik(repo: Path, operacja: str) -> list[sqlite3.Row]:
 
 
 def _dodaj_umowe(repo, monkeypatch, pesel, *argv):
+    # Wybory PIT-2 i art. 31c są wymagane w CLI: testy, które ich nie badają, podają neutralne (`nie`, jeden płatnik).
     monkeypatch.setattr("sys.stdin", io.StringIO(pesel + "\n"))
-    return _uruchom(repo, "place", "umowa", "dodaj", *argv)
+    return _uruchom(
+        repo, "place", "umowa", "dodaj", "--pit2-platnikow", "1", "--wniosek-31c", "nie", *argv
+    )
 
 
 def _osoba_umowy(repo: Path, umowa_id: int) -> int:
@@ -100,7 +103,7 @@ def test_umowa_dodaj_bez_peselu_na_wejsciu_odmawia_bez_zapisu(repo, monkeypatch)
         repo, "place", "umowa", "dodaj",
         "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
         "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
-        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        "--pit2", "nie", "--wniosek-31c", "nie", "--ppk", "nie_uczestniczy",
     ) == 1
     # Odmowa przed otwarciem bazy: plik się nie tworzy, więc nie ma czego zapisywać.
     assert not (repo / "dane" / "k.db").exists()
@@ -871,3 +874,27 @@ def test_rezydencja_z_numerem_kartoteki_przez_cli(repo, monkeypatch, capsys):
     assert "powiązana z osobą nr 1" in capsys.readouterr().out
     assert _uruchom(repo, "place", "rezydencja", "lista") == 0
     assert "kartoteka nr 1" in capsys.readouterr().out
+
+
+def test_umowa_dodaj_pit2_tak_bez_liczby_platnikow_odmawia_przed_zapisem(repo, monkeypatch, capsys):
+    """Przy PIT-2 tak bez `--pit2-platnikow` program nie wpisuje po cichu 1/12: odmowa przed otwarciem bazy.
+    Bez `--wniosek-31c` odmowa jest taka sama (art. 31c nie jest wartością domyślną „nie”)."""
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_ANNA + "\n"))
+    assert _uruchom(
+        repo, "place", "umowa", "dodaj",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "tak", "--wniosek-31c", "nie", "--ppk", "nie_uczestniczy",
+    ) == 1
+    assert "--pit2-platnikow" in capsys.readouterr().out
+    assert not (repo / "dane" / "k.db").exists()
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_ANNA + "\n"))
+    assert _uruchom(
+        repo, "place", "umowa", "dodaj",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1",
+        "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy",
+    ) == 1
+    assert "--wniosek-31c" in capsys.readouterr().out
+    assert not (repo / "dane" / "k.db").exists()

@@ -14192,6 +14192,13 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
     if not pesel:
         print("BŁĄD: podaj PESEL na wejściu standardowym (jedna linia).")
         return 1
+    # Program nie zgaduje: bez jawnego wyboru PIT-2 i art. 31c odmowa przed otwarciem bazy.
+    if args.pit2 == "tak" and args.pit2_platnikow is None:
+        print("BŁĄD: przy --pit2 tak podaj --pit2-platnikow 1, 2 albo 3 (1/12, 1/24 albo 1/36).")
+        return 1
+    if args.wniosek_31c is None:
+        print("BŁĄD: podaj --wniosek-31c tak albo nie (wniosek o niepobieranie zaliczek, art. 31c).")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         nowy_id = polecenia.zapisz_umowe_placowa(
@@ -14208,7 +14215,7 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             kod_tytulu=args.kod,
             kup=args.kup,
             pit2=args.pit2 == "tak",
-            pit2_platnikow=args.pit2_platnikow,
+            pit2_platnikow=1 if args.pit2_platnikow is None else args.pit2_platnikow,
             wniosek_31c=args.wniosek_31c == "tak",
             ppk=args.ppk,
             ppk_rezygnacja_tekst=args.ppk_rezygnacja,
@@ -15337,6 +15344,66 @@ def _polecenie_place_znacznik_ustaw(args: argparse.Namespace) -> int:
         print(f"Nie zapisano znacznika: {blad}", file=sys.stderr)
         return 2
     print(f"Zapisano znacznik niepełnosprawności (numer {znacznik_id}, stopień {args.stopien}).")
+    return 0
+
+
+def _polecenie_place_znacznik_zamknij(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place znacznik zamknij"),
+            znacznik_id=args.id,
+            do_tekst=args.do,
+        )
+    except NieprawidloweDaneError as blad:
+        print(f"Nie zamknięto znacznika: {blad}", file=sys.stderr)
+        return 2
+    finally:
+        conn.close()
+    print(f"Zamknięto znacznik niepełnosprawności nr {args.id} (do {args.do}).")
+    return 0
+
+
+def _polecenie_place_znacznik_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.usun_znacznik_niepelnosprawnosci(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place znacznik usun"),
+            znacznik_id=args.id,
+        )
+    except NieprawidloweDaneError as blad:
+        print(f"Nie usunięto znacznika: {blad}", file=sys.stderr)
+        return 2
+    finally:
+        conn.close()
+    print(f"Usunięto znacznik niepełnosprawności nr {args.id}.")
+    return 0
+
+
+def _polecenie_place_znacznik_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        znaczniki = uslugi_place.lista_znacznikow_niepelnosprawnosci(conn)
+    finally:
+        conn.close()
+    if not znaczniki:
+        print("Brak znaczników niepełnosprawności.")
+        return 0
+    for z in znaczniki:
+        do = "bez końca" if z.do is None else z.do.isoformat()
+        print(
+            f"nr {z.id}  {z.imie} {z.nazwisko}  {z.stopien}  od {z.od.isoformat()}  do {do}  podstawa: {z.podstawa}"
+        )
     return 0
 
 
@@ -21946,12 +22013,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_dodaj.add_argument("--pit2", required=True, choices=["tak", "nie"])
     place_umowa_dodaj.add_argument(
-        "--pit2-platnikow", type=int, default=1, choices=[1, 2, 3],
-        help="ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36); bez PIT-2 zostaw 1",
+        "--pit2-platnikow", type=int, default=None, choices=[1, 2, 3],
+        help="przy --pit2 tak wymagane: ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36)",
     )
     place_umowa_dodaj.add_argument(
-        "--wniosek-31c", default="nie", choices=["tak", "nie"],
-        help="wniosek o niepobieranie zaliczek (art. 31c ustawy o PIT) w tym roku",
+        "--wniosek-31c", default=None, choices=["tak", "nie"],
+        help="wymagane: wniosek o niepobieranie zaliczek (art. 31c ustawy o PIT) w tym roku",
     )
     place_umowa_dodaj.add_argument(
         "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
@@ -22171,6 +22238,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_znacznik_ustaw.add_argument("--od", required=True, metavar="RRRR-MM-DD")
     place_znacznik_ustaw.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = orzeczenie bez terminu")
     place_znacznik_ustaw.add_argument("--podstawa", required=True, help="numer orzeczenia albo decyzji")
+    place_znacznik_zamknij = place_znacznik_sub.add_parser(
+        "zamknij", help="zamknij znacznik bez końca ostatnim dniem okna (numer z `place znacznik lista`)"
+    )
+    place_znacznik_zamknij.add_argument("--id", type=int, required=True, metavar="NUMER")
+    place_znacznik_zamknij.add_argument("--do", required=True, metavar="RRRR-MM-DD")
+    place_znacznik_usun = place_znacznik_sub.add_parser("usun", help="usuń błędny znacznik (zostaje ślad w dzienniku)")
+    place_znacznik_usun.add_argument("--id", type=int, required=True, metavar="NUMER")
+    place_znacznik_sub.add_parser("lista", help="pokaż znaczniki wszystkich osób z numerami do zamknięcia albo usunięcia")
     place_zfss_parser = place_sub.add_parser(
         "zfss",
         help="Zakładowy Fundusz Świadczeń Socjalnych: wybór na wniosek i odpis za rok (ustawa o ZFŚS)",
@@ -24175,6 +24250,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.place_polecenie == "znacznik":
             if args.place_znacznik_polecenie == "ustaw":
                 return _polecenie_place_znacznik_ustaw(args)
+            if args.place_znacznik_polecenie == "zamknij":
+                return _polecenie_place_znacznik_zamknij(args)
+            if args.place_znacznik_polecenie == "usun":
+                return _polecenie_place_znacznik_usun(args)
+            if args.place_znacznik_polecenie == "lista":
+                return _polecenie_place_znacznik_lista(args)
         if args.place_polecenie == "zfss":
             if args.place_zfss_polecenie == "dobrowolny":
                 return _polecenie_place_zfss_dobrowolny(args)

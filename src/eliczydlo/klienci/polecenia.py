@@ -6153,6 +6153,36 @@ def zapisz_znacznik_niepelnosprawnosci(
     )
 
 
+def lista_znacznikow_niepelnosprawnosci(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst):
+    """Znaczniki wszystkich osób z numerem, którym zamyka się albo usuwa znacznik."""
+    return uslugi_place.lista_znacznikow_niepelnosprawnosci(conn)
+
+
+def zamknij_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    znacznik_id: int,
+    do_tekst: str,
+) -> None:
+    """Zamyka znacznik bez końca ostatnim dniem okna. Znacznik z końcem usuwa się i wpisuje nowy."""
+    uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        znacznik_id=znacznik_id,
+        do_tekst=do_tekst,
+    )
+
+
+def usun_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, znacznik_id: int
+) -> None:
+    """Usuwa błędny znacznik; ślad w dzienniku trzyma jego dane sprzed usunięcia."""
+    uslugi_place.usun_znacznik_niepelnosprawnosci(cfg, conn, kontekst=kontekst, znacznik_id=znacznik_id)
+
+
 def ustaw_zfss_dobrowolny(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wlaczony: bool
 ) -> None:
