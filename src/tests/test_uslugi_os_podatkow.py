@@ -14,7 +14,8 @@ Rachunek ręczny liczb w teście:
 Zamknięte miesiące księgi: styczeń–marzec 2026 (3 miesiące), dzień odczytu
 2026-04-10. Dochód miesiąca = przychod − koszty − składki społeczne z kartoteki. Kartoteka
 testowa ma tylko składkę zdrowotną (`zasiej_zbieg_tytulow`), więc składki społeczne
-wynoszą 0, chyba że test podmieni odczyt składek. Tempo = suma z zamkniętych miesięcy / ich liczba.
+wynoszą 0, chyba że test zasieje kartotekę składek (`zasiej_zus_wlasciciela` albo składki
+preferencyjne 05 70). Tempo = suma z zamkniętych miesięcy / ich liczba.
 
 Prognoza przekroczenia: pierwszy miesiąc, w którym tempo narastająco
 PRZEKRACZA próg: floor(próg × miesiące / baza) + 1 w całych liczbach Decimal;
@@ -36,11 +37,17 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import straty
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import os_podatkow
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
-from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
+from tests.conftest import (
+    NIP_TESTOWY,
+    PESEL_WLASCICIELA_TESTOWY,
+    zasiej_zbieg_tytulow,
+    zasiej_zus_wlasciciela,
+)
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 DZISIAJ = date(2026, 4, 10)
@@ -112,10 +119,14 @@ def _wpis(
     miesiac: str,
     przychod: str,
     koszty: str,
+    kol12: str = "0",
+    kol14: str = "0",
+    kol15: str = "0",
 ) -> None:
-    """Jeden wiersz księgi: kol. 11 = `przychod`, koszty do dochodu
-    (kol. 12+13+16) = `koszty`. `lp` liczone dynamicznie, bo Lp. 1 zajmuje
-    wpis remanentu (wzorem `test_gui_rozliczenie_roczne._wpis_kosztowy`)."""
+    """Jeden wiersz księgi: kol. 11 = `przychod`, kol. 13 = `koszty`, kol. 12, 14 i 15 z argumentów
+    (domyślnie zero), kol. 16 = kol. 14 + kol. 15. Koszty do dochodu to kol. 12 + 13 + 16.
+    `lp` liczone dynamicznie, bo Lp. 1 zajmuje wpis remanentu (wzorem
+    `test_gui_rozliczenie_roczne._wpis_kosztowy`)."""
     rok = int(miesiac[:4])
     nastepny_lp = conn.execute(
         "SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (rok,)
@@ -131,10 +142,13 @@ def _wpis(
             kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
             zrodlo_typ, miesiac_zamkniety
         ) VALUES (?, ?, ?, ?, 'RECZNY/1', 'Kontrahent', 'ul. Testowa 2',
-                  'wpis testowy', 0, ?, ?, 0, ?, 0, 0, 0, 0, 0, '',
+                  'wpis testowy', 0, ?, ?, ?, ?, ?, ?, ?, 0, 0, '',
                   'dowod_wewnetrzny', 0)
         """,
-        (rok, nastepny_lp, miesiac, f"{miesiac}-15", przychod, przychod, koszty),
+        (
+            rok, nastepny_lp, miesiac, f"{miesiac}-15", przychod, przychod, kol12, koszty,
+            kol14, kol15, str(Decimal(kol14) + Decimal(kol15)),
+        ),
     )
 
 
@@ -266,6 +280,34 @@ def test_dochod_liczy_koszty_nie_samo_przychod(tmp_path, conn):
 # --- liniowy: limit odliczenia składki i „nie dotyczy" dla skali --------
 
 
+def test_koszty_kol12_do_kol16_wchodza_do_dochodu_skali(tmp_path, conn):
+    # Trzy zamknięte miesiące po 100 000 zł przychodu. Koszty na miesiąc: kol. 12 = 10 000, kol. 13 = 5 000,
+    # kol. 14 = 20 000 i kol. 15 = 15 000, więc kol. 16 = 35 000. Do dochodu wchodzi kol. 12 + 13 + 16 =
+    # 50 000 zł na miesiąc: dochód 3 × (100 000 − 50 000) = 150 000 zł, po progu 120 000.
+    # Bez kol. 12 wyszłoby 180 000 zł, bez kol. 13 165 000 zł, bez kol. 16 255 000 zł.
+    _profil(conn, forma="skala", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in range(1, 4):
+        _wpis(
+            conn,
+            miesiac=f"{ROK}-{numer:02d}",
+            przychod="100000.00",
+            koszty="5000.00",
+            kol12="10000.00",
+            kol14="20000.00",
+            kol15="15000.00",
+        )
+    _zamknij_trzy_miesiace(conn)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ)
+
+    skala = _pozycja(dane, "skali")
+    assert skala.uzycie == Decimal("150000.00")
+    assert skala.status == os_podatkow.STATUS_PO_PROGU_WG_KSIEGI
+
+
 def test_liniowy_limit_zdrowotnej_a_skala_nie_dotyczy(tmp_path, conn):
     # Profil liniowy: wpłaty składki 500 + 400 = 900 kasowo w roku; limit
     # 14 100 → przed progiem; tempo 900/3 = 300; rok 3 600. Pozycja progu
@@ -336,6 +378,28 @@ def test_danina_liniowa_odejmuje_skladke_zdrowotna(tmp_path, conn):
     assert "składkę zdrowotną" in danina.zastrzezenie
     assert "art. 30h ust. 2 pkt 1" in danina.zastrzezenie
     assert "odliczeń" not in danina.zastrzezenie
+
+
+def test_danina_liniowa_obcina_skladke_zdrowotna_do_limitu(tmp_path, conn):
+    # Dwa zamknięte miesiące po 515 000 zł przychodu: dochód 1 030 000. Składka zdrowotna zapłacona
+    # w lutym to 49 000 zł, ponad roczny limit 14 100 zł, więc od dochodu odejmuje się 14 100 zł
+    # (art. 30h ust. 2 pkt 1 w zw. z art. 30c ust. 2 pkt 2 ustawy o PIT). Podstawa daniny
+    # 1 030 000 − 14 100 = 1 015 900 zł: po progu. Bez cięcia odjęłoby się 49 000 zł i wyszłoby
+    # 981 000 zł, czyli przed progiem.
+    _profil(conn, forma="liniowy", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in (1, 2):
+        _wpis(conn, miesiac=f"{ROK}-{numer:02d}", przychod="515000.00", koszty="0.00")
+    _zamknij_trzy_miesiace(conn, ile=2)
+    _wplata_zdrowotnej(conn, data="2026-02-20", kwota="49000.00")
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path, forma="liniowy"), conn, ROK, dzisiaj=DZISIAJ)
+
+    danina = _pozycja(dane, "Danina")
+    assert danina.uzycie == Decimal("1015900.00")
+    assert danina.status == os_podatkow.STATUS_PO_PROGU_WG_KSIEGI
 
 
 def test_danina_liniowa_prognoza_miesiac_i_tempo_z_jednej_serii(tmp_path, conn):
@@ -674,10 +738,13 @@ def test_dochod_z_ksiegi_ma_widoczne_zastrzezenie_i_status_wg_ksiegi(tmp_path, c
 # --- mianownik tempa z zamkniętych miesięcy, wpłaty po dacie ---------------
 
 
-def _wplata_zdrowotnej(conn: sqlite3.Connection, *, data: str, kwota: str) -> None:
+def _wplata_zdrowotnej(
+    conn: sqlite3.Connection, *, data: str, kwota: str, okres: str | None = None
+) -> None:
+    """Okres domyślnie to miesiąc wpłaty. Składka za inny miesiąc podaje `okres` jawnie."""
     conn.execute(
         "INSERT INTO wplata (rodzaj, data_wplaty, okres, kwota) VALUES (?, ?, ?, ?)",
-        ("skladka_zdrowotna", data, data[:7], kwota),
+        ("skladka_zdrowotna", data, okres or data[:7], kwota),
     )
 
 
@@ -741,7 +808,7 @@ def test_tempo_wplat_pomija_wplate_za_zamkniety_miesiac_zaplacona_w_otwartym(tmp
     _zamknij_trzy_miesiace(conn)
     _wplata_zdrowotnej(conn, data="2026-01-20", kwota="300.00")
     _wplata_zdrowotnej(conn, data="2026-02-20", kwota="300.00")
-    _wplata_zdrowotnej(conn, data="2026-04-05", kwota="300.00")
+    _wplata_zdrowotnej(conn, data="2026-04-05", kwota="300.00", okres="2026-03")
 
     dane = os_podatkow.os_podatkow(_cfg(tmp_path, forma="liniowy"), conn, ROK, dzisiaj=DZISIAJ)
     zdrowotna = _pozycja(dane, "zdrowotnej")
@@ -851,50 +918,71 @@ def test_vat_porownanie_co_do_grosza_bez_zaokraglenia_do_zlotych(uzycie, status)
     assert pozycja.zapas_do_progu == Decimal("240000") - Decimal(uzycie)
 
 
-def _odczyt_skladki_miesiecznej(monkeypatch, kwota: str) -> None:
-    """Każdy miesiąc niesie składkę `kwota` z kartoteki, tak jak silnik zaliczki."""
-    monkeypatch.setattr(
-        os_podatkow.podatki_skladki,
-        "odliczenie_miesiaca",
-        lambda _conn, miesiac: os_podatkow.podatki_skladki.OdliczenieMiesiaca(
-            miesiac, "0510 00", Decimal(kwota), reczna=False
-        ),
-    )
-
-
-def test_skladka_spoleczna_z_kartoteki_odejmowana_za_kazdy_zamkniety_miesiac(
-    tmp_path, conn, monkeypatch
-):
-    # Składka społeczna z działalności to kwota MIESIĘCZNA z kartoteki. Trzy zamknięte
-    # miesiące po 20 000,00 zł przychodu i składka 1 700,00 zł na miesiąc dają dochód
-    # 3 × (20 000,00 − 1 700,00) = 54 900,00 zł. Stała modułu stawek (0,00) dawała 60 000,00 zł.
-    _rok_skala(conn, przychod="20000.00")
-    _odczyt_skladki_miesiecznej(monkeypatch, "1700.00")
-
-    skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
-
-    assert skala.uzycie == Decimal("54900.00")
-
-
-def test_skladki_preferencyjne_nie_odmawiaja_osi_skali(tmp_path, conn, monkeypatch):
-    # Przedsiębiorca na składkach preferencyjnych (05 70) nie ma zbiegu 05 10. Bramka zbiegu
-    # odmawiała mu pozycji dochodowych z powodem, że zbiegu nie ma, choć silnik zaliczki
-    # liczy ten tytuł. Oś ma czytać składki z kartoteki, więc skala się liczy: 54 900,00 zł.
-    _rok_skala(conn, przychod="20000.00")
+def _wyczysc_kartoteke(conn: sqlite3.Connection) -> None:
+    """Kasuje kartotekę z `zasiej_zbieg_tytulow`, żeby test zasiał własny okres (jeden właściciel)."""
     conn.execute("DELETE FROM zakres_skladek_okresu")
     conn.execute("DELETE FROM ulga_skladkowa")
     conn.execute("DELETE FROM okres_ubezpieczenia")
     conn.execute("DELETE FROM podstawa_etatu")
     conn.execute("DELETE FROM ubezpieczony")
     conn.commit()
-    zasiej_zbieg_tytulow(conn, kod_tytulu="05 70 00")
-    _odczyt_skladki_miesiecznej(monkeypatch, "1700.00")
+
+
+def _zasiej_skladki_preferencyjne(conn: sqlite3.Connection) -> None:
+    """Właściciel na 05 70 00 z podstawą 1 441,80 zł (30% minimalnego 2026, 4 806 zł) od 1.01.2025
+    z ulgą `preferencyjne_skladki`. Składki liczy kartoteka, nie stała."""
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA_TESTOWY, rola="wlasciciel"
+    )
+    okres = podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 70 00",
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="1441.80",
+    )
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+    )
+
+
+def test_skladka_spoleczna_z_pelnego_zus_odejmowana_za_kazdy_zamkniety_miesiac(tmp_path, conn):
+    # Pełny ZUS właściciela (05 10 00, podstawa 5 652,00 zł) z kartoteki: odliczenie PIT za miesiąc
+    # 1 788,29 zł (E 1 103,27 + R 452,16 + C 138,47 + W 94,39; FP/FS nie wchodzą). Trzy zamknięte
+    # miesiące po 20 000,00 zł przychodu dają dochód 3 × (20 000,00 − 1 788,29) = 54 635,13 zł.
+    # Bez składki dochód byłby 60 000,00 zł.
+    _rok_skala(conn, przychod="20000.00")
+    _wyczysc_kartoteke(conn)
+    zasiej_zus_wlasciciela(conn, rok=ROK)
+
+    skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
+
+    assert skala.uzycie == Decimal("54635.13")
+
+
+def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, conn):
+    # Przedsiębiorca na składkach preferencyjnych (05 70, podstawa 1 441,80 zł) nie ma zbiegu 05 10,
+    # więc bramka zbiegu nie może odmawiać mu pozycji dochodowych. Składka za miesiąc z kartoteki:
+    # E 281,44 + R 115,34 + C 35,32 + W 24,07 = 456,17 zł (19,52%, 8%, 2,45%, 1,67% z 1 441,80 zł).
+    # Dochód 3 × (20 000,00 − 456,17) = 58 631,49 zł.
+    _rok_skala(conn, przychod="20000.00")
+    _wyczysc_kartoteke(conn)
+    _zasiej_skladki_preferencyjne(conn)
 
     skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
 
     assert skala.status != os_podatkow.STATUS_NIEZNANY
     assert not skala.powod
-    assert skala.uzycie == Decimal("54900.00")
+    assert skala.uzycie == Decimal("58631.49")
 
 
 @pytest.mark.parametrize(
