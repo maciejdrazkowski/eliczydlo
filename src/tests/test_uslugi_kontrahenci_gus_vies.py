@@ -59,8 +59,9 @@ def _klucz_prod(tmp_path: Path) -> None:
     plik.write_text("klucz-testowy-prod\n", encoding="utf-8")
 
 
-def _atrapa_gus(nip: str, znaleziony: bool = True) -> httpx.Client:
-    """Atrapa BIR1 z pełnymi kopertami SOAP, jak w prawdziwej usłudze."""
+def _atrapa_gus(nip: str, znaleziony: bool = True, raport_wierszy: str | None = None) -> httpx.Client:
+    """Atrapa BIR1 z pełnymi kopertami SOAP, jak w prawdziwej usłudze. `raport_wierszy` to gotowe
+    wiersze `<dane>` w `<wynik>`, gdy test potrzebuje kilku wpisów na NIP."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         tresc = request.content.decode("utf-8")
@@ -69,7 +70,7 @@ def _atrapa_gus(nip: str, znaleziony: bool = True) -> httpx.Client:
         if "DaneSzukajPodmioty" in tresc:
             if not znaleziony:
                 return httpx.Response(200, text=_koperta_odp("<DaneSzukajPodmiotyResult></DaneSzukajPodmiotyResult>"))
-            raport = (
+            raport = raport_wierszy or (
                 "<wynik><dane><Regon>000000001</Regon>"
                 f"<Nip>{nip}</Nip><Nazwa>Gmina Testowa</Nazwa>"
                 "<Miejscowosc>Testowo</Miejscowosc><KodPocztowy>00-002</KodPocztowy>"
@@ -279,3 +280,50 @@ def test_vies_odmowna_tez_zostaje_w_dzienniku(conn, cfg, kontekst):
     assert wynik.wazny is False
     wpisy = [w for w in dziennik.wpisy(conn, "kontrahenci") if w["operacja"] == "sprawdzenie_vies"]
     assert len(wpisy) == 1
+
+
+def _wiersz_gus(nazwa: str, *, zakonczona: str = "", silos: str = "6") -> str:
+    """Jeden wpis `<dane>` z raportu BIR1 dla NIP 1112223333 (dane fikcyjne)."""
+    return (
+        "<dane><Regon>000000001</Regon>"
+        f"<Nip>1112223333</Nip><Nazwa>{nazwa}</Nazwa>"
+        "<Miejscowosc>Testowo</Miejscowosc><KodPocztowy>00-002</KodPocztowy>"
+        "<Ulica>ul. Urzędowa</Ulica><NrNieruchomosci>5</NrNieruchomosci>"
+        f"<NrLokalu /><SilosID>{silos}</SilosID>"
+        f"<DataZakonczeniaDzialalnosci>{zakonczona}</DataZakonczeniaDzialalnosci></dane>"
+    )
+
+
+def test_gus_wybiera_wpis_z_dzialalnoscia_czynna(conn, cfg, kontekst, tmp_path):
+    """Dwa wpisy na NIP: pierwszy zakończony (silos 1, 31.05.2019), drugi czynny (silos 6). Program
+    bierze czynny i zapisuje jego nazwę do cache. Przed poprawką brał pierwszy wiersz, czyli zakończony."""
+    _klucz_prod(tmp_path)
+    raport = "<wynik>" + _wiersz_gus("Stara działalność", zakonczona="2019-05-31", silos="1") + _wiersz_gus("Nowa działalność") + "</wynik>"
+    with _atrapa_gus("1112223333", raport_wierszy=raport) as client:
+        wynik = uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg, conn, "1112223333", srodowisko="prod", kontekst=kontekst, client=client
+        )
+
+    assert wynik.nazwa == "Nowa działalność"
+    assert wynik.zakonczona_dnia is None
+    assert kontrahenci_cache.pobierz(conn, "1112223333").nazwa == "Nowa działalność"
+
+
+def test_gus_dzialalnosc_zakonczona_nie_nadpisuje_cache(conn, cfg, kontekst, tmp_path):
+    """Jedyny wpis ma datę zakończenia 31.05.2019: wynik jest znaleziony z tą datą, a cache zostaje
+    z dotychczasową nazwą i statusem VAT. Przed poprawką nazwa z zakończonej działalności trafiała do cache."""
+    _klucz_prod(tmp_path)
+    kontrahenci_cache.zapisz(
+        conn, nip="1112223333", nazwa="Stara nazwa", adres="Stary adres", status_vat="Czynny"
+    )
+    raport = "<wynik>" + _wiersz_gus("Zakończona działalność", zakonczona="2019-05-31") + "</wynik>"
+    with _atrapa_gus("1112223333", raport_wierszy=raport) as client:
+        wynik = uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg, conn, "1112223333", srodowisko="prod", kontekst=kontekst, client=client
+        )
+
+    assert wynik.znaleziony is True
+    assert wynik.zakonczona_dnia == "2019-05-31"
+    rekord = kontrahenci_cache.pobierz(conn, "1112223333")
+    assert rekord.nazwa == "Stara nazwa"
+    assert rekord.status_vat == "Czynny"

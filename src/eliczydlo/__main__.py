@@ -5858,6 +5858,11 @@ def _polecenie_kontrahenci_sprawdz_gus(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE: nie udało się sprawdzić: {wynik.blad}")
     elif args.srodowisko == "test":
         print("  DANE TESTOWE GUS: nic nie zapisano do cache kontrahentów (zapis tylko z --srodowisko prod).")
+    elif wynik.zakonczona_dnia:
+        print(
+            f"  OSTRZEŻENIE: działalność zakończona {wynik.zakonczona_dnia}; "
+            "nic nie zapisano do cache kontrahentów."
+        )
     elif wynik.znaleziony and wynik.adres:
         print("  zapisano do cache kontrahentów (kontrahenci_cache).")
     return 0
