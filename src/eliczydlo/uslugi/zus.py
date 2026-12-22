@@ -275,11 +275,12 @@ def dra_kedu(
         wynik = _dra_kedu_zapisz(
             cfg, conn, okres, dzis, sciezka=sciezka, numer=numer, ostatnia=ostatnia, korekta=korekta
         )
-        _przenies_druga_droge_nieaktualny(cfg, conn, okres, zapisano_platnika=False)
-        return wynik
     except BaseException as e:
         _oznacz_nieaktualny(e, conn, okres, sciezka)
         raise
+    # Poza `try`: nowy plik już leży na dysku, więc błąd zmiany nazwy starego pliku nie może go oznaczyć jako nieaktualny.
+    _przenies_druga_droge_nieaktualny(cfg, conn, okres, zapisano_platnika=False)
+    return wynik
 
 
 def skladki_zus_wlasciciela_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:
@@ -1699,10 +1700,11 @@ def dra_rca_kedu_platnika(
         skrot = hashlib.sha256(xml).hexdigest()
         _sprawdz_nie_zmienia_zlozonej(conn, okres, skrot, kod="zus.dra_rca_kedu")
         _zapisz_atomowo(sciezka, xml)
-        _przenies_druga_droge_nieaktualny(cfg, conn, okres, zapisano_platnika=True)
     except BaseException as e:
         _oznacz_nieaktualny(e, conn, okres, sciezka)
         raise
+    # Poza `try`, jak w `dra_kedu`: nowy plik już leży na dysku, więc błąd zmiany nazwy starego pliku go nie oznacza.
+    _przenies_druga_droge_nieaktualny(cfg, conn, okres, zapisano_platnika=True)
     skladki = sum((o.skladki_spoleczne() for o in dane.osoby), _ZERO)
     fp_fgsp = dane.fp_fs + dane.fgsp
     ix02 = kedu_platnika.kwota_do_zaplaty(dane)
@@ -1851,8 +1853,8 @@ def _przenies_druga_droge_nieaktualny(
             oznacz_plik_nieaktualny(sciezka, nadpisz_poprzedni=False)
         except OSError as blad:
             raise NieprawidloweDaneError(
-                f"Zapisano nowy plik DRA za {okres}, ale nie dało się zmienić nazwy starego pliku {sciezka.name} "
-                f"({blad}). Nie importuj starego pliku.",
+                f"Zapisano nowy plik DRA za {okres} i zostaje pod swoją nazwą. Nie udało się zmienić nazwy starego "
+                f"pliku {sciezka.name} ({blad}), więc to on jest nieaktualny: nie importuj {sciezka.name}.",
                 kod="zus.dra_druga_droga",
             ) from blad
 

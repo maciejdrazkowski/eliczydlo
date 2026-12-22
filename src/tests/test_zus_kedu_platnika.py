@@ -2946,11 +2946,71 @@ def test_zlozony_plik_drugiej_drogi_zostaje_pod_swoja_nazwa(tmp_path):
 
 def test_jdg_z_lista_tylko_bez_tytulu_nie_odmawia_dra_wlasciciela(tmp_path, conn, kontekst):
     """W JDG zatwierdzona lista z samą umową o dzieło bez tytułu nie zamyka DRA płatnika, bo blok właściciela
-    dokłada się niżej. Odmowa `zus.dra_rca_bez_tytulu` zostaje tylko dla spółki. Test pilnuje braku tej odmowy;
-    składanie nie jest tu sprawdzane do końca, bo brak okresu właściciela w tym configu może zatrzymać DRA innym komunikatem."""
+    dokłada się niżej. Odmowa `zus.dra_rca_bez_tytulu` zostaje tylko dla spółki. Test idzie całą drogą do pliku:
+    umowa bez tytułu nie wchodzi do RCA, więc w deklaracji jest jedna osoba, właściciel."""
+    _profil_liniowy(conn)
     cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
     _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.sciezka.exists()
+    assert wynik.liczba_osob == 1
+
+
+def _podstaw_blad_nazwy(monkeypatch, nazwa_starego: str) -> None:
+    """Zmiana nazwy na `.nieaktualny` nie udaje się tylko dla starego pliku (`OSError`); reszta idzie do prawdziwej funkcji."""
+    oryginalna = uslugi_zus.oznacz_plik_nieaktualny
+
+    def _podstawiona(sciezka, *, nadpisz_poprzedni):
+        if sciezka.name == nazwa_starego:
+            raise OSError("plik zablokowany przez inny program")
+        return oryginalna(sciezka, nadpisz_poprzedni=nadpisz_poprzedni)
+
+    monkeypatch.setattr(uslugi_zus, "oznacz_plik_nieaktualny", _podstawiona)
+
+
+def test_dra_wlasciciela_bez_zmiany_nazwy_pliku_platnika_zostawia_nowy_plik(tmp_path, monkeypatch):
+    """Zmiana nazwy starego pliku drugiej drogi nie udaje się (podstawiony `OSError`): nowy plik właściciela
+    zostaje pod swoją nazwą, a odmowa wskazuje stary plik płatnika jako nieaktualny. Wcześniej błąd szedł przez
+    `except` wokół zapisu, więc nowy plik dostawał `.nieaktualny`."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    stary = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-09")
+    stary.parent.mkdir(parents=True, exist_ok=True)
+    stary.write_bytes(b"komplet platnika sprzed zmiany")
+    _podstaw_blad_nazwy(monkeypatch, stary.name)
     try:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    finally:
+        conn.close()
+    assert blad.value.kod == "zus.dra_druga_droga"
+    assert stary.name in str(blad.value)
+    assert stary.exists()
+    nowy = uslugi_zus.sciezka_pliku(cfg, "2026-09")
+    assert nowy.exists()
+    assert not nowy.with_name(nowy.name + ".nieaktualny").exists()
+
+
+def test_dra_platnika_bez_zmiany_nazwy_pliku_wlasciciela_zostawia_nowy_plik(tmp_path, conn, kontekst, monkeypatch):
+    """Ta sama reguła z drugiej strony: nieudana zmiana nazwy starego pliku właściciela nie oznacza nowego
+    pliku DRA płatnika jako nieaktualnego, a odmowa wskazuje stary plik."""
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    stary = uslugi_zus.sciezka_pliku(cfg, "2026-12")
+    stary.parent.mkdir(parents=True, exist_ok=True)
+    stary.write_bytes(b"dra wlasciciela sprzed zmiany")
+    _podstaw_blad_nazwy(monkeypatch, stary.name)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
-    except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as blad:
-        assert getattr(blad, "kod", None) != "zus.dra_rca_bez_tytulu", str(blad)
+
+    assert blad.value.kod == "zus.dra_druga_droga"
+    assert stary.name in str(blad.value)
+    assert stary.exists()
+    nowy = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12")
+    assert nowy.exists()
+    assert not nowy.with_name(nowy.name + ".nieaktualny").exists()
