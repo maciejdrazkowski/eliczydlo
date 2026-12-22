@@ -518,3 +518,42 @@ def test_zlecenie_z_chorobowym_od_17_grudnia_termin_przesuniety_za_swieta(tmp_pa
     root = etree.fromstring(wynik.sciezka.read_bytes())
     assert root.findtext("k:ZUSZUA/k:VIII/k:p5", namespaces=NS) == "true"
     assert root.findtext("k:ZUSZUA/k:VIII/k:p6", namespaces=NS) == "2026-12-17"
+
+
+def test_zwua_po_zmianie_statusu_w_umowie_niesie_emeryture_a_zua_nie(tmp_path, conn, kontekst):
+    """Zlecenie od 1.01.2026 do 30.06.2027, a od 1.01.2027 prawo do emerytury. ZUA z początku tytułu niesie kod bez
+    emerytury (041100), a ZWUA z ostatniego dnia tytułu kod z emeryturą (041110): piąta cyfra to prawo do emerytury
+    obowiązujące w miesiącu, którego dotyczy pozycja (`kod_tytulu_dla_osoby`). Dwa różne miesiące, dwa różne kody."""
+    cfg = _cfg(tmp_path)
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg, conn, kontekst=kontekst, imie="Anna", nazwisko="Testowa", pesel=PESEL_PRACOWNIK,
+        rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2027-06-30",
+        wynagradzany=True, kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=True, wymiar_etatu=None,
+    )
+    _dane_osoby(cfg, conn, kontekst)
+    uid = place_kartoteka.pobierz_umowe(conn, umowa_id).ubezpieczony_id
+    place_kartoteka.ustaw_status_osoby(conn, uid, prawo="1", stopien="0", od_dnia=date(2027, 1, 1))
+    conn.commit()
+
+    zua = uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        data_skladek_tekst="", dzis=date(2026, 1, 5), kontekst=kontekst,
+    )
+    zwua = uslugi_zus.zgloszenie_zus(
+        cfg, conn, rodzaj="ZWUA", umowa_id=umowa_id, kod_przyczyny="100", data_wpisu_tekst="", organ="",
+        data_skladek_tekst="", dzis=date(2027, 7, 7), kontekst=kontekst,
+    )
+
+    assert zua.kod_tytulu == "041100"
+    assert zwua.kod_tytulu == "041110"
+    assert zwua.data == date(2027, 7, 1)
+    _zxsd_ok(cfg, zua.sciezka)
+    _zxsd_ok(cfg, zwua.sciezka)
+    zua_xml = etree.fromstring(zua.sciezka.read_bytes())
+    assert zua_xml.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0411"
+    assert zua_xml.findtext("k:ZUSZUA/k:V/k:p1/k:p2", namespaces=NS) == "0"
+    zwua_xml = etree.fromstring(zwua.sciezka.read_bytes())
+    assert zwua_xml.findtext("k:ZUSZWUA/k:IV/k:p1/k:p1", namespaces=NS) == "0411"
+    assert zwua_xml.findtext("k:ZUSZWUA/k:IV/k:p1/k:p2", namespaces=NS) == "1"
+    assert zwua_xml.findtext("k:ZUSZWUA/k:IV/k:p1/k:p3", namespaces=NS) == "0"
