@@ -1,8 +1,9 @@
-"""`uslugi.dokumenty.zarejestruj_plik` — co trafia do rejestru przy ręcznej rejestracji.
+"""`uslugi.dokumenty` — rejestracja pliku i wiązanie dokumentu z encją.
 
-Ścieżka zapisywana w rejestrze ma być bezwzględna, bo reszta programu (okno, strona, `kopia_dla_wpisu`)
+Scieżka zapisywana w rejestrze ma być bezwzględna, bo reszta programu (okno, strona, `kopia_dla_wpisu`)
 czyta ją z dysku niezależnie od katalogu, z którego wywołano polecenie. Kwota brutto ma być liczbą,
-bo kolumna `kwota_brutto` jest tekstowa i zły zapis przeszedłby po cichu do zestawień."""
+bo kolumna `kwota_brutto` jest tekstowa i zły zapis przeszedłby po cichu do zestawień. Ręczne wiązanie
+dokumentu odmawia encji innego rodzaju, zanim zapisze cokolwiek."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import DokumentyError
 from eliczydlo.core import db
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from tests.conftest import oznacz_podmiot
@@ -78,3 +80,20 @@ def test_data_dokumentu_w_zlym_zapisie_to_odmowa_bez_wpisu(conn, tmp_path, konte
         _rejestruj(conn, plik, kontekst, data_dokumentu=zla_data)
 
     assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 0
+
+
+def test_dokument_zakupu_nie_wiaze_sie_z_faktura_sprzedazy(conn, tmp_path, kontekst):
+    """Dokument typu faktura_zakupu nie zostaje powiązany z fakturą sprzedaży nr 1: odmowa przed zapisem,
+    bez wiersza w rejestrze i bez zmiany powiązania dokumentu."""
+    plik = tmp_path / "zakup-z-wrzesnia.pdf"
+    plik.write_bytes(b"zakup-do-powiazania")
+    dokument_id = _rejestruj(conn, plik, kontekst)
+
+    with pytest.raises(DokumentyError) as blad:
+        uslugi_dokumenty.powiaz_z_encja(
+            conn, dokument_id, encja_typ="faktura_sprzedazy", encja_id=1, kontekst=kontekst
+        )
+
+    assert blad.value.kod == "dokumenty.rodzaj_nie_pasuje"
+    assert _pole(conn, dokument_id, "encja_typ") is None
+    assert _pole(conn, dokument_id, "encja_id") is None

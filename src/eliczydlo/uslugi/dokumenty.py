@@ -436,6 +436,15 @@ _TABELA_ENCJI: dict[str, str] = {
 #: Typy encji, które wiąże wyłącznie wpis (`zapisz_wplate`, `dodaj_umowe`).
 _TYPY_WIAZANE_PRZEZ_WPIS = frozenset({"wplata", "umowa"})
 
+#: Ręczne wiązanie dozwolone tylko z encją tego samego rodzaju dokumentu. Faktura sprzedaży
+#: nie zamyka zakupu i odwrotnie: inaczej dokument znika z listy leżących, a blokada
+#: zamknięcia miesiąca przestaje go widzieć. Środek trwały nie jest tu ograniczony.
+_RODZAJ_DOKUMENTU_DLA_ENCJI: dict[str, str] = {
+    "faktura_sprzedazy": "faktura_sprzedazy",
+    "faktura_zakupu": "faktura_zakupu",
+    "wyciag_bankowy": "wyciag_bankowy",
+}
+
 
 def _encja_istnieje(conn: sqlite3.Connection, *, encja_typ: str, encja_id: int) -> bool:
     tabela = _TABELA_ENCJI.get(encja_typ)
@@ -487,6 +496,13 @@ def powiaz_z_encja(
         dokument = model.po_id(conn, dokument_id)
         if dokument is None:
             raise ValueError(f"Nie ma dokumentu #{dokument_id} w rejestrze.")
+        rodzaj_encji = _RODZAJ_DOKUMENTU_DLA_ENCJI.get(encja_typ)
+        if rodzaj_encji is not None and dokument.rodzaj != rodzaj_encji:
+            raise DokumentyError(
+                f"Dokument #{dokument_id} jest typu „{dokument.rodzaj}”, a z encją „{encja_typ}” "
+                f"wiąże się tylko dokument typu „{rodzaj_encji}”. Wskaż encję tego samego rodzaju.",
+                kod="dokumenty.rodzaj_nie_pasuje",
+            )
         if not wiazanie_wpisu:
             # Dokument przypięty do wpłaty albo umowy ma wskazanie w obie
             # strony (`wplata.dokument_id`/`umowa.dokument_id` i
