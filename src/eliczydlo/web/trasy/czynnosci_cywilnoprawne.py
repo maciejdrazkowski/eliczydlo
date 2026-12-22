@@ -95,7 +95,7 @@ def zapisz(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        # Odmowa przed zapisem (zla data, wartosc) zwalnia token; po kazdej odpowiedzi nowy token trafia do formularza.
+        # Odmowa przed zapisem (zla data, wartosc) zwalnia token; formularz zostaje przy tym samym tokenie.
         odmowa_zwalnia_token=True,
         skrot_danych=True,
     )
