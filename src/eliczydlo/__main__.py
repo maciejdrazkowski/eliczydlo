@@ -9910,7 +9910,8 @@ def _polecenie_bank_salda(args: argparse.Namespace) -> int:
         print("Rozjazdy sald: brak nierozstrzygniętych (albo brak danych do sprawdzenia).")
     else:
         for r in rozjazdy:
-            print(f"ROZJAZD: {r.opis}")
+            znacznik = "ROZJAZD" if r.roznica is not None else "NIE DA SIĘ SPRAWDZIĆ"
+            print(f"{znacznik}: {r.opis}")
     conn.close()
     return 0
 

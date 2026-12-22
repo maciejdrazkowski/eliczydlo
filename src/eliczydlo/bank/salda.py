@@ -45,10 +45,10 @@ class RozjazdSalda:
     numer: str | None
     data_zamkniecia: str | None
     saldo_otwarcia: Decimal
-    #: Saldo zamknięcia POPRZEDNIEGO wyciągu, z którym otwarcie się nie zgadza.
-    saldo_zamkniecia: Decimal
-    #: O ILE otwarcie różni się od zamknięcia poprzednika; zawsze różna od zera.
-    roznica: Decimal
+    #: Saldo zamknięcia POPRZEDNIEGO wyciągu, z którym otwarcie się nie zgadza; None, gdy poprzednik go nie ma.
+    saldo_zamkniecia: Decimal | None
+    #: O ILE otwarcie różni się od zamknięcia poprzednika; zawsze różna od zera. None: pary nie da się sprawdzić.
+    roznica: Decimal | None
     #: Pełne zdanie po polsku: co jest nie tak i o ile.
     opis: str
 
@@ -106,10 +106,31 @@ def _rozstrzygniete_pary(conn: sqlite3.Connection) -> frozenset[tuple[int, int]]
     return frozenset((int(r[0]), int(r[1])) for r in rows)
 
 
+def _nie_do_sprawdzenia(wyciag: WyciagZBazy, poprzednik: WyciagZBazy) -> RozjazdSalda:
+    """Para, której nie da się sprawdzić: poprzedni wyciąg nie ma salda zamknięcia (plik ucięty przed :62F:),
+    więc nie wiadomo, czy otwarcie wyciągu jest właściwe. Pusta lista znaczyłaby tu „zgodne”."""
+    return RozjazdSalda(
+        wyciag_id=wyciag.wyciag_id,
+        poprzedni_wyciag_id=poprzednik.wyciag_id,
+        rachunek_wlasny=wyciag.rachunek_wlasny,
+        numer=wyciag.numer,
+        data_zamkniecia=wyciag.data_zamkniecia,
+        saldo_otwarcia=wyciag.saldo_otwarcia,
+        saldo_zamkniecia=None,
+        roznica=None,
+        opis=(
+            f"Nie da się sprawdzić zgodności sald wyciągu {wyciag.etykieta}: poprzedni wyciąg {poprzednik.etykieta} "
+            "nie ma salda zamknięcia, bo plik został ucięty przed :62F:. Pobierz pełny plik tego wyciągu "
+            "i zaimportuj go ponownie."
+        ),
+    )
+
+
 def rozjazdy(conn: sqlite3.Connection) -> tuple[RozjazdSalda, ...]:
     """Aktualne (NIEROZSTRZYGNIĘTE) rozjazdy łańcucha sald w bazie. Para
     rozstrzygnięta decyzją użytkownika (`bank_rozjazd_decyzja`) znika z
-    wyniku. Czysty odczyt — nic nie zapisuje."""
+    wyniku. Para, której poprzednik nie ma salda zamknięcia, daje pozycję bez kwoty (`roznica` None),
+    bo nie da się jej sprawdzić i nie wolno jej pominąć. Czysty odczyt — nic nie zapisuje."""
     rozstrzygniete = _rozstrzygniete_pary(conn)
     wynik: list[RozjazdSalda] = []
     poprzednik: WyciagZBazy | None = None
@@ -117,6 +138,12 @@ def rozjazdy(conn: sqlite3.Connection) -> tuple[RozjazdSalda, ...]:
         if poprzednik is not None and poprzednik.rachunek_wlasny != wyciag.rachunek_wlasny:
             poprzednik = None
         if (
+            poprzednik is not None
+            and poprzednik.saldo_zamkniecia is None
+            and (wyciag.wyciag_id, poprzednik.wyciag_id) not in rozstrzygniete
+        ):
+            wynik.append(_nie_do_sprawdzenia(wyciag, poprzednik))
+        elif (
             poprzednik is not None
             and poprzednik.saldo_zamkniecia is not None
             and (wyciag.wyciag_id, poprzednik.wyciag_id) not in rozstrzygniete

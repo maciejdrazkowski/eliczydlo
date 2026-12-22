@@ -243,7 +243,7 @@ parser przy imporcie. Niezgodny plik jest odrzucany w całości przed zapisem
 = zamknięcie poprzednika) nie odrzuca importu: rozjazd widać w skrzynce i na ekranie
 Bank. Rozstrzyga go użytkownik poleceniem
 `bank salda rozstrzygnij --wyciag ID --uzasadnienie TEXT`, które zapisuje decyzję dla
-PARY (wyciąg, poprzednik). Pozycje nie są przepinane, a nowy import tworzy nową parę.
+PARY (wyciąg, poprzednik). Pozycje nie są przepinane, a nowy import tworzy nową parę. Gdy poprzedni wyciąg nie ma salda zamknięcia (plik ucięty przed `:62F:`), para nie jest uznawana za zgodną: daje pozycję „nie da się sprawdzić” bez kwoty, z prośbą o pełny plik.
 
 ## Polecenia CLI
 

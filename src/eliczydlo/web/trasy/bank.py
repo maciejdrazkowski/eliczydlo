@@ -204,7 +204,7 @@ def _strona(
             {
                 "wyciag_id": str(r.wyciag_id),
                 "rachunek": r.rachunek_wlasny,
-                "roznica": kwota(r.roznica),
+                "roznica": f"{kwota(r.roznica)} zł" if r.roznica is not None else "nie sprawdzono",
                 "opis": r.opis,
                 "token": operacje.nowy_token(),
             }

@@ -1150,7 +1150,8 @@ class EkranBank(QWidget):
         for w, r in enumerate(rozjazdy):
             self._tabela_sald.setItem(w, 0, QTableWidgetItem(f"#{r.wyciag_id}"))
             self._tabela_sald.setItem(w, 1, QTableWidgetItem(r.rachunek_wlasny))
-            self._tabela_sald.setItem(w, 2, QTableWidgetItem(f"{formatuj_kwote(r.roznica)} zł"))
+            roznica = f"{formatuj_kwote(r.roznica)} zł" if r.roznica is not None else "nie sprawdzono"
+            self._tabela_sald.setItem(w, 2, QTableWidgetItem(roznica))
         if rozjazdy:
             self._etykieta_sald.setText("\n\n".join(r.opis for r in rozjazdy))
         else:
