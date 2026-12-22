@@ -1182,13 +1182,57 @@ def test_usuniecie_korekty_bez_potwierdzenia_nie_wola_adaptera(
         ekran._tabela_roznice.setCurrentCell(0, 0)
         ekran._ustaw_stan_usuwania()
         assert ekran._przycisk_usun_roznice.isEnabled()
-        monkeypatch.setattr(
-            cit_modul.QMessageBox, "question", staticmethod(lambda *_a, **_k: cit_modul.QMessageBox.StandardButton.No)
-        )
+        pytania: list[tuple] = []
+
+        def pytanie(*args, **_k):
+            pytania.append(args)
+            return cit_modul.QMessageBox.StandardButton.No
+
+        monkeypatch.setattr(cit_modul.QMessageBox, "question", staticmethod(pytanie))
 
         ekran._usun_roznice()
+        # Wątek bazy wykonuje zadania po kolei: wynik odświeżenia wraca dopiero po ewentualnym usunięciu.
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
+            ekran.odswiez_roznice()
 
+        assert len(pytania) == 1
+        # Argumenty QMessageBox.question: rodzic, tytuł, tekst, przyciski, przycisk domyślny.
+        assert pytania[0][4] == cit_modul.QMessageBox.StandardButton.No
         assert wolania == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_usuniecie_korekty_po_tak_wola_adapter_z_numerem_zaznaczonego_wiersza(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Odpowiedź „Tak” zleca usunięcie korekty z numerem zaznaczonego wiersza (tu nr 5) przez prawdziwy
+    `WatekBazy` i ten sam adapter co CLI `cit roznica usun`."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    wolania: list[dict] = []
+    monkeypatch.setattr(polecenia, "usun_roznice_cit", lambda *_a, **kw: wolania.append(kw))
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        ekran._wiersze_roznic = (
+            polecenia.WierszRoznicyCit(
+                id=5, data_ujecia="2027-05-12", kwota="500,00", kierunek="zmniejsza",
+                rodzaj="przychod_niepodatkowy", opis="Dywidenda", podstawa_prawna="art. 12 ust. 1",
+            ),
+        )
+        ekran._tabela_roznice.setRowCount(1)
+        ekran._tabela_roznice.setCurrentCell(0, 0)
+        ekran._ustaw_stan_usuwania()
+        monkeypatch.setattr(
+            cit_modul.QMessageBox, "question", staticmethod(lambda *_a, **_k: cit_modul.QMessageBox.StandardButton.Yes)
+        )
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICA_USUN, timeout=10000):
+            ekran._usun_roznice()
+
+        assert [w["roznica_id"] for w in wolania] == [5]
     finally:
         watek.zatrzymaj()
         watek.wait()
