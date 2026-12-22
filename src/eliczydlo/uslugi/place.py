@@ -819,9 +819,9 @@ def _uwagi_zmiany_zwolnienia_fp(
     uwagi: list[str] = []
     if zlozone_dra:
         uwagi.append(
-            "Zwolnienie z FP i FGŚP działa od pierwszego miesiąca bez złożonej DRA. DRA za "
-            f"{', '.join(sorted(zlozone_dra))} jest złożona, więc te miesiące zostają bez zmian. "
-            "Korekta DRA za nie jest poza zakresem programu."
+            "Zwolnienie z FP i FGŚP działa od pierwszego miesiąca bez złożonej DRA. Miesiące należności "
+            f"{', '.join(sorted(zlozone_dra))} mają złożoną DRA za wypłatę, więc te miesiące zostają bez zmian. "
+            "Korekta tych DRA jest poza zakresem programu."
         )
     if bez_dra:
         uwagi.append(

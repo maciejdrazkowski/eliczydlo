@@ -282,7 +282,7 @@ def _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, *, wymiar_w_dra: str) 
     return umowa_id
 
 
-def _skoryguj(cfg, conn, kontekst, umowa_id: int, **zmiany) -> None:
+def _skoryguj(cfg, conn, kontekst, umowa_id: int, **zmiany) -> uslugi_place.WynikKorektyUmowy:
     dane = {
         "rodzaj": "umowa_o_prace",
         "obowiazuje_od_tekst": "2025-01-01",
@@ -298,7 +298,7 @@ def _skoryguj(cfg, conn, kontekst, umowa_id: int, **zmiany) -> None:
         "wymiar_etatu": "1/1",
     }
     dane.update(zmiany)
-    uslugi_place.skoryguj_umowe_placowa(cfg, conn, kontekst=kontekst, umowa_id=umowa_id, **dane)
+    return uslugi_place.skoryguj_umowe_placowa(cfg, conn, kontekst=kontekst, umowa_id=umowa_id, **dane)
 
 
 def test_koniec_umowy_w_styczniu_przy_dra_za_luty_odmawia(tmp_path, conn, kontekst):
@@ -587,23 +587,42 @@ def test_zwolnienie_fp_przy_zlozonej_dra_za_miesiac_przed_zmiana_przechodzi(tmp_
     )
 
 
-def test_zwolnienie_fp_przy_zlozonej_dra_z_miesiacem_zmiany_odmawia(tmp_path, conn, kontekst):
-    """Ta sama umowa, ale złożona DRA za lipiec 2026, czyli pierwszy miesiąc działania zwolnienia. Zmiana dotyka tej
-    deklaracji, więc korekta odmawia z nazwanym okresem, a zwolnienie w wierszu zostaje puste."""
+def test_zwolnienie_fp_przy_zlozonej_dra_za_miesiac_zmiany_przechodzi_i_zostawia_dra_i_pozycje(
+    tmp_path, conn, kontekst
+):
+    """Ta sama umowa, złożona DRA za wypłatę sierpnia 2026, czyli za listę lipca 2026, która jest pierwszym miesiącem
+    działania zwolnienia. Zwolnienie działa od pierwszego miesiąca bez złożonej DRA, więc korekta przechodzi: zapisuje
+    rodzaj i datę zdarzenia, a złożenie DRA i zatwierdzona pozycja zostają bez zmian. Wynik wymienia lipiec w `uwagi`,
+    bo ma za niego zatwierdzoną listę z złożoną DRA.
+    Ręcznie: pozycja 5000,00 zł, składka FP 5000 × 2,45 % = 122,50 zł; zatwierdzonej listy korekta nie przelicza, więc składka zostaje."""
     cfg = _cfg(tmp_path)
     _stopa_od_2025(cfg, conn, kontekst)
     umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01")
-    uslugi_zlozenia.odnotuj(
-        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07", zlozono="2026-07-20"
+    lista = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-07", data_wyplaty_tekst="2026-08-10", numer_tekst="7/2026"
     )
-    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA") as blad:
-        _skoryguj(
-            cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01",
-            zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-06-10",
-        )
-    assert blad.value.kod == "place.dra"
-    assert "2026-07" in str(blad.value)
-    assert conn.execute("SELECT zwolnienie_fp FROM umowa_placowa").fetchone() == (None,)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_id, brutto_tekst="5000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-08", zlozono="2026-08-20"
+    )
+    zlozenia_przed = conn.execute("SELECT * FROM zlozenie ORDER BY id").fetchall()
+    pozycje_przed = conn.execute("SELECT * FROM pozycja_listy_plac ORDER BY id").fetchall()
+
+    wynik = _skoryguj(
+        cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01",
+        zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-06-10",
+    )
+
+    assert conn.execute("SELECT zwolnienie_fp, zwolnienie_fp_data FROM umowa_placowa").fetchone() == (
+        "powrot_z_urlopu", "2026-06-10",
+    )
+    assert conn.execute("SELECT * FROM zlozenie ORDER BY id").fetchall() == zlozenia_przed
+    assert conn.execute("SELECT * FROM pozycja_listy_plac ORDER BY id").fetchall() == pozycje_przed
+    assert len(wynik.uwagi) == 1
+    assert "2026-07" in wynik.uwagi[0] and "DRA" in wynik.uwagi[0]
 
 
 def test_zmiana_daty_zwolnienia_przesuwajacej_start_przed_zlozona_dra_przechodzi(tmp_path, conn, kontekst):
