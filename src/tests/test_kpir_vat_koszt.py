@@ -11,15 +11,18 @@ import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury.odtworz import _NS
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.kpir import zamkniecie
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_korekty_vat_uslugi import _wejscie_pojazdu
 from tests.test_rejestr_vat_model import plik_xml_zakupu
@@ -497,3 +500,35 @@ def test_srodek_ponizej_progu_pojazd_86a_bez_rodzaju_nadal_odmawia(conn, cfg):
     assert conn.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (f,)
     ).fetchone()[0] == 0
+
+
+def test_p6_w_zamknietym_miesiacu_kpir_zostawia_date_bez_wpisu(conn, cfg):
+    # Ręcznie: faktura wystawiona 5.08.2026, P_6 (wykonanie) 20.07.2026. Dzień operacji to wcześniejszy z obu, czyli
+    # 20.07.2026, a lipiec jest zamknięty w KPiR. Wpis w zamkniętym lipcu nie powstaje, a data nie zostaje utrwalona.
+    f = _faktura(conn, nr="P6-LIPIEC", netto="1000.00", vat="230.00")
+    _plik_z_p6(conn, f, "2026-07-20")
+    zamkniecie.zamknij_miesiac(conn, "2026-07")
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg,
+            conn,
+            f,
+            kontekst=kontekst_testowy(),
+            miesiac="2026-07",
+            kolumna_kosztu="13",
+            odliczenie="pelne",
+        )
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+    assert conn.execute("SELECT data_wykonania FROM faktura_zakupu WHERE id = ?", (f,)).fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_data_wykonania_z_xml'"
+    ).fetchone()[0] == 0
+
+
+def _plik_z_p6(conn, faktura_id: int, p6: str) -> None:
+    """Podmienia plik zakupu na FA(3) z `P_6`, jak zapisuje go pobieranie z KSeF."""
+    katalog = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+    sciezka = katalog / f"p6-{faktura_id}.xml"
+    sciezka.write_text(f'<Faktura xmlns="{_NS["f"]}"><Fa><P_6>{p6}</P_6></Fa></Faktura>', encoding="utf-8")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+    conn.commit()

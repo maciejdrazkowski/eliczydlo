@@ -985,16 +985,17 @@ class KursDekretu:
     zrodlo: str
 
 
-def _dzien_operacji_zakupu(faktura: sqlite3.Row) -> date:
+def _dzien_operacji_zakupu(conn: sqlite3.Connection, faktura: sqlite3.Row) -> date:
     """Dzień operacji zakupu: wykonanie, a bez niego wystawienie.
 
     Dekret jest datowany dniem wystawienia, więc wykonanie po wystawieniu nie
     ma gdzie wejść bez wyboru daty za użytkownika. Program odmawia zamiast
     ją wybierać."""
     wystawienie = _data(faktura["data_wystawienia"])
-    if faktura["data_wykonania"] is None:
+    # Wykonanie idzie przez ten sam odczyt co rejestr VAT: stary zakup z KSeF ma kolumnę pustą do utrwalenia.
+    wykonanie = rv_model.data_wykonania_zakupu(conn, int(faktura["id"]))
+    if wykonanie == wystawienie:
         return wystawienie
-    wykonanie = _data(faktura["data_wykonania"])
     if wykonanie > wystawienie:
         raise KsiegiError(
             f"Faktura zakupu {faktura['numer_faktury']} ma wykonanie {wykonanie.isoformat()} "
@@ -1473,9 +1474,6 @@ def zadekretuj_fakture_zakupu(
     # Faktura z KSeF bez `ok` z walidacji XSD FA(3) jest w kwarantannie: dekret i rejestr VAT nie
     # mogą powstać z dokumentu o błędnej strukturze (ta sama odmowa co w KPiR, wpisie pojazdu i przyjęciu środka).
     wymagaj_xsd_zakupu(conn, faktura_id)
-    # Data wykonania starego zakupu z KSeF idzie z XML przed pierwszym zapisem dekretu i rejestru. Wiersz czyta się
-    # ponownie, bo dzień operacji dekretu i kurs biorą się z tej kolumny.
-    rv_model.utrwal_data_wykonania_zakupu(conn, faktura_id)
     faktura = _wiersz_faktury(conn, tabela="faktura_zakupu", faktura_id=faktura_id)
     # Pominięta faktura nie wchodzi do ksiąg. Odmowa jak w KPiR, żeby decyzja o pominięciu nie dała się
     # obejść tym torem.
@@ -1534,7 +1532,7 @@ def zadekretuj_fakture_zakupu(
     # wystawiona przed wykonaniem zostaje przy dniu wystawienia, bo dekret nie wyprzedza dowodu.
     data_operacji = ksef_widok.data_operacji_zakupu(
         data_wystawienia,
-        None if faktura["data_wykonania"] is None else _data(faktura["data_wykonania"]),
+        rv_model.data_wykonania_zakupu(conn, int(faktura["id"])),
     )
     if ksef_widok.przesuwa_na_wystawienie(
         conn, data_wystawienia=data_wystawienia, data_operacji=data_operacji
@@ -1551,7 +1549,7 @@ def zadekretuj_fakture_zakupu(
     if str(faktura["waluta"]) != "PLN":
         # Kurs bierze się z dnia operacji, także gdy dekret idzie datą wystawienia: przesunięcie zmienia tylko
         # dzień zapisu, a dzień kursu zostaje ten sam.
-        dzien_operacji = _dzien_operacji_zakupu(faktura)
+        dzien_operacji = _dzien_operacji_zakupu(conn, faktura)
         kurs = _kurs_zakupu_w_walucie(faktura, dzien_operacji, kursy_client)
         netto = kursy_nbp.przelicz_na_zlote(netto, kurs.kurs)
         vat = kursy_nbp.przelicz_na_zlote(vat, kurs.kurs)
@@ -1603,6 +1601,9 @@ def zadekretuj_fakture_zakupu(
         # Dekret po stornie: wiersz rejestru VAT tej faktury wolno poprawić ponownym zadekretowaniem.
         po_stornie = ksiegi_dekretacja.ma_stornowany_dekret(conn, dokument_id)
         with transakcja(conn):
+            # Data wykonania starego zakupu z KSeF idzie z XML w tej samej transakcji co dekret: odmowa wyżej i odmowa
+            # okresu nie zostawiają daty ani wpisu dziennika. Dalsze odczyty czytają ją z tego samego źródła.
+            rv_model.utrwal_data_wykonania_zakupu(conn, faktura_id)
             wynik = ksiegi_dekretacja.zadekretuj(
                 conn,
                 wzor=ksiegi_dekretacja.schemat("zakup_krajowy"),

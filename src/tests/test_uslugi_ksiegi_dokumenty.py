@@ -52,6 +52,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.faktury.odtworz import _NS
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.bledy import VatJpkError
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
@@ -4792,3 +4793,65 @@ def test_faktura_w_eur_z_rachunku_eur_nie_idzie_do_domkniecia_jako_zlote(
     assert "w walucie obcej (EUR)" in wynik.pominiete[0].powod
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
     assert [p.pozycja_id for p in ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(conn)] == [pozycja_id]
+
+
+def test_stary_zakup_p6_w_zamknietym_okresie_odmawia_bez_utrwalenia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
+) -> None:
+    """Dopisek 2: stary zakup z KSeF bez daty wykonania w kolumnie. P_6 w pliku XML (2027-12-20) wskazuje okres 2027
+    zamknięty, a wystawienie 05.01.2028 jest w otwartym 2028. Bez `w_biezacym_okresie` odmowa kodem
+    `ksiegi.okres_wykonania_zamkniety`. Odmowa nie zostawia daty w kolumnie ani wpisu dziennika, bo utrwalenie idzie
+    w tej samej transakcji co dekret. Bez poprawki (utrwalenie przed kontrolą) kolumna zostaje wypełniona: test jest czerwony."""
+    cfg, conn = spolka
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=_START,
+        uchwala_data=date(2026, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamkniecie"), okres_id=okres.id)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres 2028"), nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31)
+    )
+    fv_id = _wstaw_fakture_zakupu(conn)
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_wystawienia = ?, data_wykonania = NULL, sciezka_xml = ? WHERE id = ?",
+        ("2028-01-05", str(_plik_p6(tmp_path, "2027-12-20")), fv_id),
+    )
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dzień wykonania z XML bez decyzji"),
+            faktura_id=fv_id,
+            konto_kosztu="402",
+            konto_zaliczek=None,
+            termin=date(2028, 2, 10),
+            odliczenie="pelne",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+    assert blad.value.kod == "ksiegi.okres_wykonania_zamkniety"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT data_wykonania FROM faktura_zakupu WHERE id = ?", (fv_id,)).fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_data_wykonania_z_xml'"
+    ).fetchone()[0] == 0
+
+
+def _plik_p6(katalog: Path, p6: str) -> Path:
+    """Plik FA(3) z `P_6` jak z pobierania KSeF. Nazwa unikalna, bo test nie ma innego pliku zakupu."""
+    sciezka = katalog / f"p6-{p6}.xml"
+    sciezka.write_text(f'<Faktura xmlns="{_NS["f"]}"><Fa><P_6>{p6}</P_6></Fa></Faktura>', encoding="utf-8")
+    return sciezka

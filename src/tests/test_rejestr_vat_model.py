@@ -641,6 +641,59 @@ def test_zakup_z_xml_bez_p6_bierze_date_wystawienia(conn):
     assert rv.data_wykonania_zakupu(conn, faktura_id) == date(2027, 3, 10)
 
 
+def _zloz_jpk_recznie(conn, okres: str) -> None:
+    """Złożony JPK_V7M za `okres`, tak jak odnotowuje go ręczne złożenie (kanał `inny`, status `przyjete`)."""
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', ?, '2027-04-20', 'przyjete', 'recznie')",
+        (okres,),
+    )
+    conn.commit()
+
+
+def test_p6_w_zlozonym_okresie_wplywu_dostaje_zdanie_o_okresie_vat(conn):
+    # Ręcznie: wpływ 10.03.2027 (wt), wykonanie 5.03.2027 (pt). Okres odliczenia to max(wpływ, wykonanie), czyli
+    # marzec 2027. JPK_V7M za marzec złożony, więc wiersz nie wchodzi do złożonego pliku: program moówi o tym wprost.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, "2027-03-05")
+    _zloz_jpk_recznie(conn, "2027-03")
+
+    assert rv.okres_odliczenia_zakupu(conn, faktura_id) == "2027-03"
+    zdanie = rv.ostrzezenie_okresu_zakupu(conn, faktura_id)
+    assert zdanie is not None
+    assert "2027-03" in zdanie
+    assert "poza tym programem" in zdanie
+
+
+def test_p6_w_otwartym_okresie_nie_dostaje_zdania(conn):
+    # Ręcznie: wpływ 10.03.2027, wykonanie 5.03.2027, okres marzec 2027, żadnego złożenia nie ma: brak zdania.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, "2027-03-05")
+
+    assert rv.ostrzezenie_okresu_zakupu(conn, faktura_id) is None
+
+
+def test_odmowa_po_utrwaleniu_cofa_date_wykonania_i_dziennik(conn):
+    # Wiersz z prawem `brak` powstaje bez odczytu XML (P_16 nie jest potrzebny), więc datę z P_6 nie utrwala. Potem
+    # zasilanie z `pelne` trafia w sprzeczny wiersz i odmawia, już po utrwaleniu w tej samej transakcji. Ręcznie: data z
+    # P_6 5.03.2027 nie może zostać w bazie po odmowie, a dziennik nie ma wpisu.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
+    _plik_fa_z_p6(conn, faktura_id, "2027-03-05")
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
+    conn.execute("UPDATE faktura_zakupu SET data_wykonania = NULL WHERE id = ?", (faktura_id,))
+    conn.execute("DELETE FROM dziennik_zdarzen WHERE operacja = 'zakup_data_wykonania_z_xml'")
+    conn.commit()
+
+    with pytest.raises(VatJpkError):
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+
+    # Utrwalenie w tej transakcji zapisało datę i dziennik, a odmowa w bloku cofnęła jedno i drugie.
+    assert conn.execute("SELECT data_wykonania FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_data_wykonania_z_xml'"
+    ).fetchone()[0] == 0
+
+
 def test_zasilanie_utrwala_date_wykonania_z_xml_przed_zapisem(conn):
     faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")
     _plik_fa_z_p6(conn, faktura_id, "2027-03-05")

@@ -1437,6 +1437,20 @@ def okres_odliczenia_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
     return dzien_i_okres_wplywu(conn, _faktura_zakupu(conn, faktura_zakupu_id))[1]
 
 
+def ostrzezenie_okresu_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str | None:
+    """Zdanie dla użytkownika, gdy okres VAT zakupu (wpływ albo wykonanie, art. 86 ust. 10 i 10b pkt 1) jest zamknięty
+    w pliku JPK, albo wysyłka JPK za niego nie ma wyniku. Nie blokuje: wiersz zostaje w okresie odliczenia, a korektę JPK
+    składa się poza tym wierszem (`jpk.dane`). Przy prawie `brak` wiersz do JPK nie wchodzi, więc nic nie pisze. Okres
+    obejmuje też późniejsze złożenia, bo wiersz trafia do pliku za każdy późniejszy miesiąc (metoda kasowa)."""
+    okres = okres_odliczenia_zakupu(conn, faktura_zakupu_id)
+    if not jpk_blokuje_wiersz(conn, okres):
+        return None
+    return (
+        f"Okres odliczenia zakupu to {okres}, a JPK za ten okres albo późniejszy jest już złożony albo wysłany bez "
+        "wyniku. Wiersz trafia do korekty JPK poza tym programem, a program go nie przelicza."
+    )
+
+
 #: Źródła proporcji częściowego odliczenia (migracja 0407). Bez źródła korekta roczna nie wie, czy proporcja
 #: pochodzi z art. 90, więc wiersz bez źródła idzie do wyjaśnień, a nie do kwoty.
 PODSTAWY_CZESCIOWEGO: tuple[str, ...] = get_args(PodstawaCzesciowego)
@@ -1579,8 +1593,9 @@ def zasilanie_zakup(
     _waliduj_odliczenie(prawo_do_odliczenia, proporcja)
     waliduj_podstawe(prawo_do_odliczenia, podstawa_czesciowego)
 
-    utrwal_data_wykonania_zakupu(conn, faktura_zakupu_id)
     with transakcja(conn):
+        # Utrwalenie w tej samej transakcji co wiersz: odmowa dalej w bloku cofa datę wykonania.
+        utrwal_data_wykonania_zakupu(conn, faktura_zakupu_id)
         conn.row_factory = sqlite3.Row
         istniejacy = conn.execute(
             "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",

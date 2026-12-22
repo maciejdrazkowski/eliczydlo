@@ -1373,9 +1373,6 @@ def zaksieguj_zakup_i_eksportuj(
             "(pkt 46, 46a, 47). Jeden zakup ma jeden limit, więc podaj jeden rodzaj.",
             kod="kpir.samochod_z_leasingiem",
         )
-    # Data wykonania starego zakupu z KSeF idzie z XML przed pierwszym zapisem: po wpisie KPiR zakup jest zapisany
-    # i kurs VAT z rejestru czytałby już datę wystawienia.
-    rv_model.utrwal_data_wykonania_zakupu(conn, faktura_zakupu_id)
     wiersz_faktury = conn.execute(
         "SELECT data_wystawienia, zrodlo, anulowany_powod FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
@@ -1405,6 +1402,10 @@ def zaksieguj_zakup_i_eksportuj(
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     with operacja(conn, kontekst):
         with transakcja(conn):
+            # Data wykonania starego zakupu z KSeF idzie z XML przed pierwszym zapisem, w tej samej transakcji: odmowa
+            # poniżej cofa też datę, więc nie zostaje utrwalona bez wpisu. Po wpisie zakup byłby zapisany i kurs VAT
+            # z rejestru czytałby już datę wystawienia.
+            rv_model.utrwal_data_wykonania_zakupu(conn, faktura_zakupu_id)
             decyzja = _wymagaj_miesiaca_korekty(
                 cfg, conn, faktura_zakupu_id, miesiac, przyczyna_korekty,
                 oryginal_spoza_programu=oryginal_spoza_programu,
@@ -1525,6 +1526,11 @@ def zaksieguj_zakup_i_eksportuj(
             if srodek_trwaly and ksiegowanie.wartosc_powyzej_progu and vat_nieodliczony > 0
             else None
         )
+        # Data wykonania z XML wskazuje inny miesiąc odliczenia albo zamknięty JPK: użytkownik dostaje to zdanie,
+        # bo program nie przenosi kosztu ani VAT sam (koszt idzie w dniu wystawienia, VAT w okresie wpływu lub wykonania).
+        ostrzezenie_vat = rv_model.ostrzezenie_okresu_zakupu(conn, faktura_zakupu_id)
+        if ostrzezenie_vat is not None:
+            informacja = ostrzezenie_vat if informacja is None else f"{informacja} {ostrzezenie_vat}"
         # Propozycja reguły to czysty odczyt PO transakcji: licznik jednakowych
         # decyzji czyta stan PO zapisie tego księgowania, a sama propozycja
         # niczego nie zapisuje — zapisanie reguły to osobna decyzja
