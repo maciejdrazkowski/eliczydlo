@@ -344,7 +344,7 @@ def test_cli_okres_dluzszy_niz_rok_jest_dopuszczalny(repo: Path, capsys):
     _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2026-07-14")
     wyjscie = capsys.readouterr().out
     assert "536 dni" in wyjscie
-    assert "dopuszczalne" in wyjscie
+    assert "dopuszczalny" in wyjscie
 
 
 # ---------------------------------------------------------------------
