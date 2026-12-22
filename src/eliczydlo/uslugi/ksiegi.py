@@ -1582,6 +1582,15 @@ def zapisz_podpis_i_badanie(
     # Obecność członków sama mówi, że zarząd jest wieloosobowy.
     zarzad: int | None = 0 if czlonkowie else (None if zarzad_jednoosobowy is None else int(zarzad_jednoosobowy))
     okres = ksiegi_model.okres_po_id(conn, okres_id)
+    # Podpis składa się po dniu bilansowym: sprawozdanie za rok kończący się danego dnia nie może
+    # być podpisane tego dnia ani wcześniej, bo zapisy tego dnia mogą jeszcze wpłynąć.
+    if data_podpisu <= okres.data_do:
+        raise NieprawidloweDaneError(
+            f"Data podpisu {data_podpisu.isoformat()} nie jest późniejsza niż dzień bilansowy "
+            f"okresu „{okres.nazwa}” ({okres.data_do.isoformat()}). Podpis składa się po tym dniu; "
+            "popraw datę, bo trafi do e-Sprawozdania jako data sporządzenia.",
+            kod="ksiegi.podpis_przed_bilansem",
+        )
     with operacja(conn, kontekst):
         conn.execute(
             "INSERT INTO sprawozdanie_podpis "
