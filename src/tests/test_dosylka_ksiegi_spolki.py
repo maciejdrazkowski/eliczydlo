@@ -500,9 +500,10 @@ def test_fv_oplacona_przed_dosylka_idzie_do_ksef_z_numerem(spolka, monkeypatch):
 
 def test_roz_z_reszta_do_zaplaty_zdejmuje_rozliczenie_i_salda_wracaja(spolka, monkeypatch):
     """A-3 spółka: ZAL 615,00 zapłacona, ROZ 1230,00 z rozliczeniem zaliczki 500,00 netto, KSeF odrzuca ROZ.
-    Pomocniczy rozliczenie zdejmuje przed głównym, więc storno przechodzi i nic nie zostaje osierocone: 0 rozliczeń,
-    zgodność z księgą zero. Ręcznie przed ROZ: 130 Wn 615,00, 201 Ma 500,00 (615 wpłata minus 115 VAT), 221 Ma 115,00.
-    Bez poprawki główny stornuje się pierwszy i rozliczenie zostaje bez podstawy, więc test jest czerwony."""
+    Rozliczenie zaliczki zdejmuje się przed głównym, więc storno przechodzi i nic nie zostaje osierocone: zostaje
+    jeden wiersz, zapis storna głównego ROZ na jego własnym rozrachunku, a zgodność z księgą zero. Ręcznie przed ROZ:
+    130 Wn 615,00, 201 Ma 500,00 (615 wpłata minus 115 VAT), 221 Ma 115,00. Gdyby główny stornował się pierwszy,
+    rozliczenie zaliczki zostałoby bez podstawy."""
     cfg, conn = spolka
     zal_id = _wystaw_zal_na(cfg, conn, "615.00").wystawienie.faktura_id
     roz = _wystaw_roz(cfg, conn, (zal_id,))
@@ -517,7 +518,13 @@ def test_roz_z_reszta_do_zaplaty_zdejmuje_rozliczenie_i_salda_wracaja(spolka, mo
     assert statusy[roz_id].status == "odrzucona"
     assert statusy[roz_id].storno_nieudane is None
     assert _scalar(conn, "SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL") == 2
-    assert _scalar(conn, "SELECT COUNT(*) FROM rozliczenie_rozrachunku") == 0
+    # Rozliczenie zaliczki (netto 500,00 na ZAL) zdjęte przed stornem głównym. Zostaje jeden wiersz: zapis storna
+    # głównego ROZ domyka jego rozrachunek (`stornuj_dekret`), tak jak w KOR_ROZ w test_korekty_spolka.py.
+    rozliczenia = conn.execute(
+        "SELECT rr.rozrachunek_id, d.storno_do_dekretu_id FROM rozliczenie_rozrachunku AS rr "
+        "JOIN zapis AS z ON z.id = rr.zapis_id JOIN dekret AS d ON d.id = z.dekret_id"
+    ).fetchall()
+    assert [tuple(w) for w in rozliczenia] == [(roz.rozrachunek_id, roz.dekret_id)]
     assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", roz_id) == 0
     assert _salda_syntetyczne(conn) == {"130": 61500, "201": -50000, "221": -11500}
     zgodnosc = ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DOSTAWA, konto_syntetyczne="200")
