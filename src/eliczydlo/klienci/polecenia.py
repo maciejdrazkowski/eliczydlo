@@ -10614,15 +10614,15 @@ def eksportuj_sprawozdanie(
 
 
 def ustal_osobe_odpowiedzialna(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, nazwa: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, nazwa: str, okres_id: int | None = None
 ) -> str:
-    """Osoba odpowiedzialna za zapisy od początku ostatniego okresu obrotowego
-    (UoR art. 14 ust. 4). To ten sam skutek co `ksiegi osoba ustal` z datą
-    początku okresu.
+    """Osoba odpowiedzialna za zapisy od początku okresu obrotowego wskazanego na ekranie albo na stronie
+    (UoR art. 14 ust. 4). Bez wskazania okresu bierze ostatni. To ten sam skutek co `ksiegi osoba ustal`
+    z datą początku okresu.
 
     Ekran nie wybiera dnia sam: zmiana osoby w tym samym okresie to decyzja
     z innym dniem obowiązywania, a ta wymaga polecenia CLI."""
-    okres = _okres_ostatni(conn)
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         raise RuntimeError(
             "Nie ma żadnego okresu obrotowego, więc nie ma komu przypisać zapisów. "
@@ -11354,7 +11354,7 @@ def wyceny_zobowiazan(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
 ) -> list[Wycena]:
     """Wyceny zapisane na dzień bilansowy okresu (okno, strona, CLI). Odczyt bez zapisu."""
-    return uslugi_ksiegi.wyceny_zobowiazan(conn, kontekst=kontekst, okres_id=okres_id)
+    return uslugi_ksiegi.wyceny_zobowiazan(conn, okres_id=okres_id)
 
 
 def rozlicz_wynik_finansowy(

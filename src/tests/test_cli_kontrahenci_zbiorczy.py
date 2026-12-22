@@ -99,3 +99,28 @@ def test_jedna_faktura_nie_dostaje_tytulu_zbiorczego(repo, capsys):
     assert _uruchom(repo, "kontrahenci", "do-zaplaty") == 0
 
     assert "Przelew za kilka faktur" not in capsys.readouterr().out
+
+
+def test_zaplata_nieustalona_nie_pisze_o_braku_numeru_ksef(repo, capsys):
+    """Faktura 18 450 EUR z numerem KSeF, zapłacona z rachunku w PLN bez kursu: wydruk mówi, że zapłaty nie
+    ustalono, a nie „numer KSeF: brak”. Numer KSeF jest w bazie."""
+    _zasiej_faktury(repo, ["FZ/EUR/1"])
+    conn = db.polacz(repo / "dane" / "k.db")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE numer_faktury = 'FZ/EUR/1'")
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja
+            (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla,
+             hash_pozycji, faktura_zakupu_id)
+        VALUES ('RACHUNEK-TESTOWY-PLN', '2027-03-10', '-18450.00', 'przelew', 'wyciag-fikcyjny.csv', 'csv',
+                'h-eur-cli-1', (SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FZ/EUR/1'))
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    assert _uruchom(repo, "kontrahenci", "do-zaplaty") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "    nie ustalono zapłaty: tytuł przelewu nie jest podany" in wyjscie
+    assert "numer KSeF: brak" not in wyjscie

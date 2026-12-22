@@ -704,6 +704,127 @@ def test_blad_odczytu_czysci_liste_i_mowi_nie_wiadomo(
     assert ekran._lewa.isVisibleTo(ekran)
 
 
+def _zdarzenia_z_id_stub(cfg_, conn, *, kontekst):
+    """Odczyt dat z numerami wpisów; wątek przekazuje `kontekst` także tutaj."""
+    from types import SimpleNamespace
+
+    return ((1, SimpleNamespace(rodzaj="Wpis do KRS", data=date(2027, 7, 1))),)
+
+
+def test_odczyt_zapisanych_dat_nie_zostawia_napisu_ladowania(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """„Pokaż zapisane daty” nie zmienia zdania nad tabelą: po udanym odczycie zostaje zdanie bieżącej
+    skrzynki, a nie „Ładowanie…”, które wpisywał `_ustaw_zajety(True)` przed odczytem.
+
+    MUTACJA-DOWOD: przywrócenie `_ustaw_zajety(True)` bez `zdanie_ladowania=False` w `_pokaz_zapisane_zdarzenia`
+    zostawia „Ładowanie…” i asercja czerwieje."""
+    cfg, watek, _ = watek_gotowy
+    _podmien(monkeypatch, _skrzynka_sztuczna((_pozycja(),)))
+    monkeypatch.setattr(polecenia, "zdarzenia_podmiotu_z_id", _zdarzenia_z_id_stub)
+    ekran = _ekran(qtbot, cfg, watek)
+    with pomost_zadan.czekaj_na(qtbot, _POL_SKRZYNKA):
+        ekran.odswiez()
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    zdanie = ekran._zdanie_stanu.text()
+    assert zdanie != modul_ekranu._TEKST_LADOWANIA
+
+    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_ZDARZENIA_WPISANE):
+        ekran._pokaz_zapisane_zdarzenia()
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+
+    assert ekran._wycofanie_wybor.count() == 1
+    assert ekran._zdanie_stanu.text() == zdanie
+
+
+def test_blad_odczytu_zapisanych_dat_wraca_do_zdania_skrzynki(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Po błędzie odczytu dat ekran czyta skrzynkę od nowa i wraca zdanie bieżącej skrzynki, nie „Ładowanie…”."""
+    cfg, watek, _ = watek_gotowy
+    _podmien(monkeypatch, _skrzynka_sztuczna((_pozycja(),)))
+    ekran = _ekran(qtbot, cfg, watek)
+    with pomost_zadan.czekaj_na(qtbot, _POL_SKRZYNKA):
+        ekran.odswiez()
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    zdanie = ekran._zdanie_stanu.text()
+
+    def _wybuchnij(cfg_, conn, *, kontekst):
+        raise RuntimeError("baza zwróciła błąd")
+
+    monkeypatch.setattr(polecenia, "zdarzenia_podmiotu_z_id", _wybuchnij)
+    ekran._pokaz_zapisane_zdarzenia()
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+
+    assert ekran._zdanie_stanu.text() == zdanie
+
+
+def test_pytanie_przed_zapisem_zdarzenia_mowi_jak_wycofac_date(qtbot, watek_gotowy, monkeypatch):
+    """Pytanie przed zapisem nie twierdzi, że z okna nie da się cofnąć daty: ta sama sekcja ma „Wycofaj wybraną datę”.
+
+    MUTACJA-DOWÓD: przywrócenie zdania „Z tego okna nie da się go cofnąć.” czerwieni asercję o tekście."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    pytania: list[str] = []
+
+    def _nie(_rodzic, _tytul, tekst, *_a, **_k):
+        pytania.append(tekst)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", _nie)
+    ekran._zdarzenie_rodzaj.setCurrentIndex(1)
+    ekran._zdarzenie_data.setDate(QDate(2027, 7, 1))
+    ekran._zapisz_zdarzenie()
+
+    assert len(pytania) == 1
+    assert "nie da się" not in pytania[0]
+    assert "Wycofaj wybraną datę" in pytania[0]
+
+
+def test_otwarcie_likwidacji_mowi_o_okresie_przed_i_dekretach(qtbot, watek_gotowy, monkeypatch):
+    """Komunikat po otwarciu podaje, że okres przed otwarciem jest nadal otwarty i ile dekretów przeszło do
+    okresu likwidacji, jak CLI. Bez tego właściciel nie wie, że okres przed likwidacją czeka na zamknięcie.
+
+    MUTACJA-DOWÓD: stary komunikat (bez stanu okresu i liczby dekretów) czerwieni asercje o treści."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    informacje: list[str] = []
+
+    def otworz(cfg_, conn, *, kontekst, data_tekst, podstawa, koniec_roku_tekst):
+        return uslugi_likwidacja.WynikOtwarcia(
+            likwidacja_id=1,
+            data_otwarcia=date(2026, 10, 1),
+            ostatni_dzien_okresu_przed=date(2026, 9, 30),
+            okres_przed_id=1,
+            okres_przed_nazwa="2026/II",
+            okres_przed_zamkniety=False,
+            okres_likwidacji_nazwa="likwidacja 2026",
+            koniec_okresu_likwidacji=date(2026, 12, 31),
+            przeniesione_dekrety=3,
+        )
+
+    monkeypatch.setattr(polecenia, "otworz_likwidacje", otworz)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda _rodzic, _tytul, tekst, *_a, **_k: informacje.append(tekst)
+    )
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._likwidacja_data.setDate(QDate(2026, 10, 1))
+    ekran._likwidacja_podstawa.setText("uchwała 2/2026")
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+
+    ekran._przycisk_likwidacja.click()
+    qtbot.waitUntil(lambda: len(informacje) == 1, timeout=5000)
+
+    assert "Okres 2026/II kończy się 2026-09-30. Jest nadal otwarty" in informacje[0]
+    assert "Dekrety z datą od dnia otwarcia przypisane do okresu likwidacji: 3." in informacje[0]
+
+
 # --- prowadzenie do ekranu naprawy --------------------------------------
 
 

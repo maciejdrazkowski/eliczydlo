@@ -849,6 +849,20 @@ def test_spolka_nie_widzi_ewidencji_wyposazenia_na_stronie(klient, konto, zegar,
     assert 'action="/srodki-trwale/wyposazenie"' not in odp.text
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_spolka_nie_widzi_storna_odpisu_na_stronie(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Storno odpisu to tor KPiR. Na księgach handlowych usługa zawsze odmawia, więc formularz z przyciskiem
+    „Stornuj odpis” nie może tam być pułapką. Zwykły odpis społki zostaje na stronie.
+
+    MUTACJA-DOWOD: usunięcie `{% if pokaz_storno %}` z szablonu czerwieni asercję o formularzu storna."""
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/srodki-trwale?id={srodek}")
+    assert odp.status_code == 200, odp.text
+    assert 'action="/srodki-trwale/odpis-storno"' not in odp.text
+    assert 'action="/srodki-trwale/odpis"' in odp.text
+
+
 def test_zbycie_bez_faktury_zapisuje_przychod_i_koszt_w_kpir_i_skladce(klient, konto, zegar, ustawienia, baza_ksiegowa):
     # Laptop 6 000 zł, stawka 20 %: odpis w lutym to 100,00 zł (6 000 × 20 % / 12). Zbycie 28.02 bez faktury z
     # przychodem 1 500,00 zł. Koszt to wartość niezamortyzowana 6 000,00 − 100,00 = 5 900,00 zł; przychód trafia do
