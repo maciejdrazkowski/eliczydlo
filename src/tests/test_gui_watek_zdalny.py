@@ -335,6 +335,23 @@ def test_zapis_po_cudzym_zapisie_odswieza_kopie_i_zwraca_odmowe(stanowisko: Stan
     assert rodzaj == "wynik"
 
 
+def test_odmowa_adaptera_przeladowuje_kopie_i_nastepny_zapis_przechodzi_od_razu(stanowisko: Stanowisko):
+    watek = stanowisko.uruchom()
+    # Pusta nazwa wspólnika odmawia w usłudze już po rezerwacji command_id, więc dziennik serwera rośnie i kopia się starzeje.
+    rodzaj, blad = stanowisko.zlec(
+        watek,
+        polecenia.dodaj_wspolnika_spolki,
+        nazwa="",
+        udzial="1/2",
+        forma_opodatkowania="liniowy",
+        obowiazuje_od="2027-01-01",
+    )
+    assert rodzaj == "blad" and not isinstance(blad, OdmowaSerweraError)
+    # Bez poprawki drugi klik dostaje „Kopia nieaktualna” i dopiero trzeci przechodzi.
+    rodzaj, _ = stanowisko.zlec(watek, polecenia.sprawdz_integralnosc_bazy)
+    assert rodzaj == "wynik"
+
+
 def test_nieudane_odswiezenie_po_zapisie_nie_gubi_wyniku_i_zostawia_kopie_do_odczytu(stanowisko: Stanowisko):
     watek = stanowisko.uruchom()
     wykonaj = stanowisko.lacze.wykonaj

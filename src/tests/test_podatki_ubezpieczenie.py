@@ -101,6 +101,21 @@ def test_zakres_skladek_zwraca_dokladnie_zapisane(tmp_path, conn):
     assert set(okres.zakres_skladek) == {"zdrowotne", "emerytalne", "rentowe"}
 
 
+@pytest.mark.parametrize(
+    ("wejscie", "w_bazie"),
+    [("5652,00", "5652.00"), ("4 806,00", "4806.00"), ("5652,00 zł", "5652.00")],
+)
+def test_podstawa_deklarowana_z_przecinkiem_zapisuje_kwote_do_grosza(tmp_path, conn, wejscie, w_bazie):
+    """Przecinek jest separatorem dziesiętnym jak w reszcie kwot. Ręcznie: „5652,00” to 5652.00,
+    „4 806,00” (spacja tysięcy) to 4806.00, „5652,00 zł” to 5652.00. Bez poprawki każde z tych wejść
+    odmawiało, bo `Decimal` nie czyta przecinka."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, podstawa_deklarowana=wejscie)
+    assert conn.execute(
+        "SELECT podstawa_deklarowana FROM okres_ubezpieczenia WHERE id = ?", (oid,)
+    ).fetchone()[0] == w_bazie
+
+
 def test_okres_bez_zakresu_skladek_odmawia(tmp_path, conn):
     uid = _osoba(conn)
     with pytest.raises(NieprawidloweDaneError, match="przynajmniej jeden"):
@@ -586,4 +601,23 @@ def test_druga_preferencja_w_tej_samej_dzialalnosci_przekracza_24_miesiace(tmp_p
         )
     assert blad.value.kod == "podatki.preferencja_24_miesiace"
     assert len(ub.ulgi_okresu(conn, oid)) == 1
+
+
+def test_preferencja_od_15_dnia_zapisuje_sie_do_konca_24_pelnych_miesiecy(tmp_path, conn):
+    """Zapis ulgi liczy 24 miesiące tak jak `skladki_spoleczne`: od pierwszego pełnego. Od 15.01.2026 to
+    luty 2026 - styczeń 2028, więc koniec 31.01.2028 przechodzi, mimo że ze styczniem 2026 byłoby ich 25."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 15), kod_tytulu="05 70 00")
+
+    ulga_id = ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 1, 15),
+        obowiazuje_do=date(2028, 1, 31),
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+    )
+
+    assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
 

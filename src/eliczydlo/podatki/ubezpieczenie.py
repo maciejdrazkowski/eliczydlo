@@ -51,9 +51,10 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki.kody_tytulu import sformatuj_do_czytania, znormalizuj
@@ -283,14 +284,7 @@ def _zweryfikuj_podstawe_deklarowana(
     do czytelnika w zrozumiałej formie. `nazwa` wstawia się do komunikatu."""
     if podstawa_deklarowana is None:
         return None
-    oczyszczona = podstawa_deklarowana.replace(" ", "").replace("zł", "")
-    try:
-        kwota = Decimal(oczyszczona)
-    except InvalidOperation:
-        raise NieprawidloweDaneError(
-            f"{nazwa} „{podstawa_deklarowana}” nie jest liczbą "
-            "— zapisz kwotę dziesiętnie, np. 1441.80.", kod="podatki.okres_ubezpieczenia"
-        ) from None
+    kwota = parsuj_kwote(podstawa_deklarowana.replace("zł", ""))
     if kwota <= 0:
         raise NieprawidloweDaneError(
             f"{nazwa} {kwota} zł jest pusta albo ujemna — "
@@ -967,12 +961,12 @@ def _wymagaj_przerwy_60_miesiecy(conn: sqlite3.Connection, okres_ubezpieczenia_i
             )
 
 
-def _miesiace_ulgi(rodzaj: str, od: date, do: date | None, limit: int) -> set[int]:
-    """Miesiące objęte ulgą, jako numery `rok * 12 + miesiąc - 1`. Ulga na start liczy się od pierwszego
-    pełnego miesiąca (jak `_koniec_ulgi_na_start`), preferencja od miesiąca rozpoczęcia (jak licznik
-    w `skladki_spoleczne`). Ulga bez końca zajmuje cały limit."""
+def _miesiace_ulgi(od: date, do: date | None, limit: int) -> set[int]:
+    """Miesiące objęte ulgą, jako numery `rok * 12 + miesiąc - 1`. Obie ulgi liczą się od pierwszego pełnego
+    miesiąca (jak `_koniec_ulgi_na_start` i `skladki_spoleczne._miesiac_preferencji`). Ulga bez końca
+    zajmuje cały limit."""
     pierwszy = od.year * 12 + od.month - 1
-    if rodzaj == "ulga_na_start" and od.day != 1:
+    if od.day != 1:
         pierwszy += 1
     ostatni = pierwszy + limit - 1 if do is None else do.year * 12 + do.month - 1
     return set(range(pierwszy, ostatni + 1))
@@ -994,11 +988,11 @@ def _wymagaj_limitu_ulgi(
         kod = "podatki.preferencja_24_miesiace"
         podstawa = "art. 18a ust. 1 u.s.u.s."
     _, _, dzialalnosc = _ciagla_dzialalnosc(conn, okres_ubezpieczenia_id)
-    miesiace = _miesiace_ulgi(rodzaj, obowiazuje_od, obowiazuje_do, limit)
+    miesiace = _miesiace_ulgi(obowiazuje_od, obowiazuje_do, limit)
     for okres_id in dzialalnosc:
         for ulga in ulgi_okresu(conn, okres_id):
             if ulga.rodzaj == rodzaj:
-                miesiace |= _miesiace_ulgi(rodzaj, ulga.obowiazuje_od, ulga.obowiazuje_do, limit)
+                miesiace |= _miesiace_ulgi(ulga.obowiazuje_od, ulga.obowiazuje_do, limit)
     if len(miesiace) > limit:
         raise NieprawidloweDaneError(
             f"Ulga „{rodzaj}” razem z już zapisanymi ulgami tej działalności obejmuje {len(miesiace)} miesięcy, "

@@ -21,12 +21,14 @@ from PySide6.QtWidgets import QDialog
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import formularz_zapisu as formularz_modul
+from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.formularz_zapisu import FormularzDekretu, FormularzZapisu
 from eliczydlo.gui.screens import ksiegi_dziennik as ekran_modul
 from eliczydlo.gui.screens.ksiegi_dziennik import EkranDziennik
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
+from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 
 ROK = 2026
@@ -210,6 +212,36 @@ def test_storno_zaznaczonego_dekretu_zapisuje_storno(qtbot, przygotuj, monkeypat
     qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
     assert komunikaty == ["Storno zapisane jako osobny dekret; kwoty dekretu zostały zdjęte z kont."]
     assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0] == dekrety_przed + 1
+
+
+def test_storno_z_okna_zdalnego_idzie_z_potwierdzeniem(qtbot, przygotuj, pomost_zadan, monkeypatch):
+    """Storno w oknie na kopii z serwera: zaakceptowany formularz storna jest potwierdzeniem, więc
+    polecenie dochodzi do łącza z `potwierdzenie: true` i stornuje dekret NA SERWERZE. Bez owinięcia
+    w `potwierdzone_w_dialogu` wątek odmawiał z `okno.brak_potwierdzenia` przed połączeniem."""
+    cfg, _watek_lokalny, sciezka_bazy = przygotuj(z_ksiegami=True)
+    watek = WatekZdalnyTestowy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    watek.ustaw_powloke(KontekstPowloki(cfg.firma_nip))
+    watek.router_bledow.ustaw_domyslnego(lambda _id, _wyjatek: None)
+    with qtbot.waitSignal(watek.gotowy, timeout=60000):
+        watek.start()
+    try:
+        ekran = EkranDziennik(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, watek, ekran)
+        ekran._tabela.selectRow(0)
+        _formularz_zaakceptowany(monkeypatch, {"data_zaksiegowania_tekst": f"{ROK}-06-30", "opis_storna": "Storno zdalne"})
+        komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
+        ekran.storno()
+        qtbot.waitUntil(lambda: bool(komunikaty), timeout=60000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait(30000)
+
+    assert komunikaty == ["Storno zapisane jako osobny dekret; kwoty dekretu zostały zdjęte z kont."]
+    ostatnie = watek.lacze.wywolania[-1]
+    assert ostatnie[1] == "stornuj_dekret" and ostatnie[4] is True, ostatnie
+    assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret WHERE status = 'stornowany'")[0][0] == 1
 
 
 def test_bilans_otwarcia_bez_okresu_nie_jest_dostepny(qtbot, przygotuj):

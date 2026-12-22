@@ -1070,10 +1070,10 @@ def _dochod_z_ksiegi(
     """Dochód z księgi za zamknięte miesiące (dolne oszacowanie) albo powód,
     czemu go nie ma. Liczy się tylko dla form, w których silnik liczy dochód.
 
-    Składka społeczna za każdy zamknięty miesiąc to ta sama kwota co w zaliczce
-    (`skladki_spoleczne.odliczenie_miesiaca`). Gdy za któryś miesiąc program jej nie zna (brak kartoteki,
-    zbieg bez podstawy z etatu), zwraca powód zamiast kwoty, tak jak przy braku modułu stawek: pozycje
-    dochodowe dostają „nieznany”, reszta osi liczy się dalej."""
+    Składki społeczne odejmuje się z kartoteki ubezpieczeń za każdy zamknięty miesiąc, ta sama kwota co
+    w zaliczce (`skladki_spoleczne.odliczenie_miesiaca`). Gdy za któryś miesiąc program jej nie zna (brak
+    kartoteki, zbieg bez podstawy z etatu, zakres składek, którego program nie liczy), zwraca powód zamiast
+    kwoty, tak jak przy braku modułu stawek: pozycje dochodowe dostają „nieznany”, reszta osi liczy się dalej."""
     if forma not in _FORMY_Z_DOCHODEM:
         return None, None
     try:
@@ -1083,7 +1083,7 @@ def _dochod_z_ksiegi(
             raise
         return None, (
             f"Brak zakodowanych stawek podatkowych dla roku {rok} — bez modułu stawek "
-            "program nie zna kwoty składek społecznych wchodzącej do dochodu tego roku. "
+            "program nie policzy dochodu do progu tego roku. "
             f"Dopisz podatki/stawki_{rok}.py."
         )
     if not zamkniete:
@@ -1113,7 +1113,7 @@ def os_podatkow(
     """Komplet osi progów roku `rok` na dzień `dzisiaj` — czysty odczyt.
 
     Odmowy w górę (bez zamiany na kwoty): `uslugi.kpir.wymagaj_kpir` dla ksiąg
-    handlowych. Brak składki za miesiąc (`odliczenie_miesiaca`) nie odmawia osi:
+    handlowych. Odmowa składek społecznych (`odliczenie_miesiaca`) nie odmawia osi:
     pozycje dochodowe (skala, danina) dostają „nieznany" z powodem, a VAT i terminy
     liczą się dalej.
 
