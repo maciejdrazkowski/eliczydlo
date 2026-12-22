@@ -39,6 +39,8 @@ def _umowa(klient, csrf, token=TOKEN, **zmiany):
         "kod_tytulu": "011000",
         "kup": "podstawowe",
         "pit2": "tak",
+        "pit2_platnikow": "1",
+        "wniosek_31c": "nie",
         "ppk": "nie_uczestniczy",
         "obowiazuje_od": "2026-01-01",
         "obowiazuje_do": "",

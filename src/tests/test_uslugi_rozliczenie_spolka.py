@@ -94,7 +94,7 @@ class Spolka:
         self.plik_config = plik_config
         self.sciezka_bazy = sciezka_bazy
 
-def _zaloz_spolke(tmp_path: Path, czestotliwosc_jpk: str):
+def _zaloz_spolke(tmp_path: Path, czestotliwosc_jpk: str, czestotliwosc_zaliczek_cit: str = "miesieczna"):
     """Spółka z o.o. z otwartym okresem obrotowym 2026, zasianym planem
     kont i kartoteką podatkową — czyli podmiot, któremu program ma już
     czym odpowiedzieć.
@@ -125,7 +125,7 @@ def _zaloz_spolke(tmp_path: Path, czestotliwosc_jpk: str):
         kontekst=kontekst,
         obowiazuje_od=_START,
         status_podatnika="maly",
-        czestotliwosc_zaliczek="miesieczna",
+        czestotliwosc_zaliczek=czestotliwosc_zaliczek_cit,
         podstawa="przychód 2025 poniżej limitu — protokół ZW nr 1/2026",
     )
     potwierdz_stawke_cit_testowo(conn)
@@ -157,8 +157,15 @@ def spolka(tmp_path: Path):
 @pytest.fixture
 def spolka_kwartalna(tmp_path: Path):
     """Ta sama spółka na JPK VAT kwartalnym: miesiące 1 i 2 kwartału nie mają
-    wiersza VAT, a wrzesień niesie jedną wpłatę za cały kwartał."""
+    wiersza VAT, a wrzesień niesie jedną wpłatę za cały kwartał. Zaliczki CIT zostają miesięczne."""
     yield from _zaloz_spolke(tmp_path, "kwartalna")
+
+
+@pytest.fixture
+def spolka_kwartalna_cit(tmp_path: Path):
+    """Społka na JPK VAT kwartalnym ORAZ na kwartalnych zaliczkach CIT (art. 25 ust. 1b ustawy o CIT).
+    VAT i CIT mają osobne częstotliwości, więc testy kalendarza zaliczek CIT biorą tę fixture."""
+    yield from _zaloz_spolke(tmp_path, "kwartalna", czestotliwosc_zaliczek_cit="kwartalna")
 
 
 @pytest.fixture
@@ -560,6 +567,20 @@ def test_wplata_o_zlotowke_mniejsza_od_naleznej_nie_zamyka_kroku_6(spolka_kwarta
     conn = spolka_kwartalna.conn
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-05")
     rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
+    # Zaliczka CIT liczy się z księg: sprzedaż 1000,00 zł netto (VAT 230,00 zł) musi być zadekretowana,
+    # inaczej dochód wynosi 0. Zapłata gotówką, żeby nie wchodzić w rozrachunki (osobny test).
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("sprzedaż wrześniowa do ksiąg"),
+        data_operacji=date(2026, 9, 5),
+        data_zaksiegowania=date(2026, 9, 5),
+        opis="FV/2026/9 za gotówkę",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("1230.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="221", strona="Ma", kwota=Decimal("230.00")),
+        ],
+    )
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
         spolka_kwartalna.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
     )
@@ -1006,6 +1027,7 @@ def test_dekret_roboczy_blokuje_wysylke_jpk_v7m(spolka) -> None:
 
     # Odwracalność: zatwierdzenie zdejmuje blokadę.
     uslugi_ksiegi.zatwierdz_dekret(
+        spolka.cfg,
         spolka.conn,
         kontekst=kontekst_testowy("zatwierdzenie dekretu"),
         dekret_id=dekret_id,
@@ -1059,12 +1081,18 @@ def test_waliduj_gotowosc_roku_spolki_liczy_okresem_obrotowym(spolka) -> None:
 
 def _zaliczka_cit_testowa(*, podatek_narastajaco: str, zaplacono: str):
     """Zaliczka CIT kwietnia z ręcznie zadanymi kwotami; dochód i stawka nie wchodzą do należności."""
+    from eliczydlo.ksiegi.model import OkresObrotowy
     from eliczydlo.podatki import cit as podatki_cit
 
     return podatki_cit.Zaliczka(
         miesiac="2026-04",
         dochod=podatki_cit.DochodPodatkowy(
-            na_dzien=date(2026, 4, 30), wynik_rachunkowy=Decimal("50000"), korekty=()
+            okres=OkresObrotowy(
+                id=1, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31), status="otwarty"
+            ),
+            na_dzien=date(2026, 4, 30),
+            wynik_rachunkowy=Decimal("50000"),
+            korekty=(),
         ),
         stawka=Decimal("0.19"),
         status_podatnika="pozostaly",
@@ -1125,7 +1153,7 @@ def test_wplata_zaliczki_cit_liczy_naleznosc_po_wplatach_za_wczesniejsze_miesiac
     assert zobowiazanie.status == "czesciowo"
 
 
-def test_kwartalnik_spolki_w_sierpniu_krok_4_bez_karty_cit(spolka_kwartalna) -> None:
+def test_kwartalnik_spolki_w_sierpniu_krok_4_bez_karty_cit(spolka_kwartalna_cit) -> None:
     """Krok 4, społka na zaliczkach kwartalnych, sierpień (miesiąc 2 kwartału): zaliczki CIT tego miesiąca
     nie ma, więc karta „Zaliczka CIT” nie pokazuje kwoty i nie wchodzi do „Razem”. Zostaje karta VAT,
     której kwota w miesiącu 2 kwartału wynosi 0,00 zł (wpłata VAT przychodzi za cały kwartał).
@@ -1133,7 +1161,7 @@ def test_kwartalnik_spolki_w_sierpniu_krok_4_bez_karty_cit(spolka_kwartalna) -> 
 
     MUTACJA-DOWOD: usunięcie gałęzi `kwartalny_poza_zaliczka` daje dwie karty i test jest czerwony."""
     wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(
-        spolka_kwartalna.cfg, spolka_kwartalna.conn, "2026-08"
+        spolka_kwartalna_cit.cfg, spolka_kwartalna_cit.conn, "2026-08"
     )
 
     assert tuple(p.nazwa for p in wyliczenia.pozycje) == ("VAT",)
@@ -1238,7 +1266,7 @@ def test_rozjazd_na_koncie_dostawcow_210_blokuje_zamkniecie(spolka) -> None:
         ],
     )
     uslugi_ksiegi.zatwierdz_dekret(
-        conn, kontekst=kontekst_testowy("zatwierdzenie dekretu"), dekret_id=dekret_id
+        spolka.cfg, conn, kontekst=kontekst_testowy("zatwierdzenie dekretu"), dekret_id=dekret_id
     )
 
     stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, conn, _OKRES)
@@ -1329,23 +1357,23 @@ def test_zaliczka_cit_nieznana_nie_dostaje_terminu_ani_tytulu(spolka, monkeypatc
     assert cit.tytul_przelewu == ""
 
 
-def test_zaliczka_cit_kwartalna_ma_tytul_z_numerem_kwartalu(spolka_kwartalna) -> None:
+def test_zaliczka_cit_kwartalna_ma_tytul_z_numerem_kwartalu(spolka_kwartalna_cit) -> None:
     """C187#7: spółka na zaliczkach kwartalnych płaci za wrzesień zaliczkę za III kwartał (art. 25 ust. 1b ustawy o CIT).
     Okres przelewu to `26K03`. Przed poprawką tytuł był miesięczny, `CIT 26M09 / NIP …`, czyli opisywał zaliczkę jako miesięczną."""
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
-        spolka_kwartalna.cfg, spolka_kwartalna.conn, "2026-09", dzisiaj=date(2026, 10, 1)
+        spolka_kwartalna_cit.cfg, spolka_kwartalna_cit.conn, "2026-09", dzisiaj=date(2026, 10, 1)
     )
     cit = platnosci.pozycje[0]
     assert cit.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT
-    assert cit.tytul_przelewu == f"CIT 26K03 / NIP {spolka_kwartalna.cfg.firma_nip}"
+    assert cit.tytul_przelewu == f"CIT 26K03 / NIP {spolka_kwartalna_cit.cfg.firma_nip}"
 
 
-def test_kod_qr_zaliczki_cit_kwartalnej_niesie_tytul_kwartalny(spolka_kwartalna) -> None:
+def test_kod_qr_zaliczki_cit_kwartalnej_niesie_tytul_kwartalny(spolka_kwartalna_cit) -> None:
     """C187#7: kod QR zaliczki CIT bierze tytuł z tego samego miejsca co krok 6, więc za wrzesień kwartalnika to
     `CIT 26K03`. Przed poprawką kod QR składał tytuł miesięczny `CIT 26M09`."""
     from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 
     tytul = uslugi_przelew_qr._tytul_kodu(
-        spolka_kwartalna.cfg, spolka_kwartalna.conn, "2026-09", wplaty.RODZAJ_ZALICZKA_CIT, "CIT"
+        spolka_kwartalna_cit.cfg, spolka_kwartalna_cit.conn, "2026-09", wplaty.RODZAJ_ZALICZKA_CIT, "CIT"
     )
-    assert tytul == f"CIT 26K03 / NIP {spolka_kwartalna.cfg.firma_nip}"
+    assert tytul == f"CIT 26K03 / NIP {spolka_kwartalna_cit.cfg.firma_nip}"

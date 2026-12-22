@@ -98,6 +98,7 @@ def test_kiosk_103_bez_stawki_odmawia_a_stawka_grupy_daje_odpis_1250(conn: sqlit
         date(2026, 7, 15),
         Decimal("600000"),
         stawka_amortyzacji_roczna=Decimal("0.025"),
+        potwierdzam_niemieszkalny=True,
     )
     stawka = conn.execute(
         "SELECT stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?", (srodek_id,)
@@ -474,27 +475,23 @@ def test_degresywna_plan_sumuje_sie_do_wartosci_poczatkowej(conn: sqlite3.Connec
         "491",
         date(2026, 12, 15),
         Decimal("100000"),
-        Decimal("0.14"),
+        Decimal("0.30"),
         metoda="degresywna",
     )
     plan = srodki_trwale.plan_odpisow(conn, srodek_id)
     assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("100000.00")
-    # Ręcznie, każdy rok od wartości pozostałej razy 14 % × 2,0, aż degresywna kwota spadnie
-    # poniżej liniowej 100 000 × 14 % = 14 000 zł:
-    #   2027: 100 000 × 0,28 = 28 000,00
-    #   2028: 72 000 × 0,28 = 20 160,00 (nadal powyżej 14 000)
-    #   2029: 51 840 × 0,28 = 14 515,20 (nadal powyżej 14 000)
-    #   2030: 37 324,80 × 0,28 = 10 450,94 < 14 000, więc liniowo 14 000,00
-    #   2031: 14 000,00
-    #   2032: reszta 100 000 − 28 000 − 20 160 − 14 515,20 − 14 000 − 14 000 = 9 324,80
+    # Ręcznie, stawka z Wykazu dla 487 (KŚT 491) to 30 %, współczynnik 2,0, czyli 60 % od wartości
+    # pozostałej. Liniowo to 100 000 × 30 % = 30 000 zł rocznie; gdy degresywna kwota spada poniżej
+    # liniowej, odpisy są liniowe do zrównania:
+    #   2027: 100 000 × 60 % = 60 000,00
+    #   2028: 40 000 × 60 % = 24 000,00 < 30 000, więc liniowo 30 000,00
+    #   2029: reszta 100 000 − 60 000 − 30 000 = 10 000,00 (mniej niż rata roczna 30 000)
     oczekiwane = {
-        "2027": Decimal("28000.00"),
-        "2028": Decimal("20160.00"),
-        "2029": Decimal("14515.20"),
-        "2030": Decimal("14000.00"),
-        "2031": Decimal("14000.00"),
-        "2032": Decimal("9324.80"),
+        "2027": Decimal("60000.00"),
+        "2028": Decimal("30000.00"),
+        "2029": Decimal("10000.00"),
     }
+    assert sorted({p.miesiac[:4] for p in plan}) == list(oczekiwane)
     for rok, kwota in oczekiwane.items():
         roczne = [p for p in plan if p.miesiac.startswith(f"{rok}-")]
         assert sum((p.kwota for p in roczne), Decimal("0")) == kwota, rok
@@ -691,7 +688,8 @@ def test_uzywany_stawka_dopuszczalna(conn: sqlite3.Connection):
 def test_uzywany_budynek_nieobslugiwany(conn: sqlite3.Connection):
     with pytest.raises(KpirError) as blad:
         srodki_trwale.przyjmij_srodek_trwaly(
-            conn, "Budynek", "10", date(2026, 7, 15), Decimal("90000"), Decimal("0.025"), uzywany=True
+            conn, "Budynek", "10", date(2026, 7, 15), Decimal("90000"), Decimal("0.025"), uzywany=True,
+            potwierdzam_niemieszkalny=True,
         )
     assert blad.value.kod == "kpir.uzywany_nieobslugiwany"
 
@@ -737,8 +735,9 @@ def test_grunt_nie_przyjmuje_sie_z_odpisami_nawet_ze_stawka(conn: sqlite3.Connec
 
 def test_karta_liniowej_pokazuje_plan_ze_zmiana_stawki_na_rok(conn: sqlite3.Connection):
     # Ręcznie: 120 000 zł × 20 % / 12 = 2 000 zł miesięcznie; przyjęcie 15.07.2026, pierwszy odpis w sierpniu.
-    # 2026 (sierpień–grudzień): 5 × 2 000 = 10 000 zł. Od 2027 stawka 10 %: 120 000 − 10 000 = 110 000 zł,
-    # czyli 110 rat po 1 000 zł. Razem 115 rat, ostatnia w lutym 2036. Karta ze stawki bazowej dawała 60 rat.
+    # 2026 (sierpień–grudzień): 5 × 2 000 = 10 000 zł. Zmiana na rok 2027 to 10 %: 120 000 × 10 % = 12 000 zł
+    # za rok, czyli 12 rat po 1 000 zł. Od 2028 wraca stawka bazowa 20 % (zmiana obowiązuje tylko w swoim roku):
+    # 120 000 − 10 000 − 12 000 = 98 000 zł, czyli 49 rat po 2 000 zł. Razem 5 + 12 + 49 = 66 rat, ostatnia w styczniu 2032.
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn, "Maszyna", "491", date(2026, 7, 15), Decimal("120000"), Decimal("0.20")
     )
@@ -746,9 +745,9 @@ def test_karta_liniowej_pokazuje_plan_ze_zmiana_stawki_na_rok(conn: sqlite3.Conn
         "INSERT INTO srodek_stawka_roku (srodek_trwaly_id, rok, stawka) VALUES (?, 2027, '0.10')", (srodek_id,)
     )
     karta = srodki_trwale.karta_skladnika(conn, srodek_id)
-    assert karta.okres_amortyzacji_rat == 115
+    assert karta.okres_amortyzacji_rat == 66
     assert karta.odpis_miesieczny_tekst == "2000.00"
-    assert karta.miesiac_ostatniego_odpisu == "2036-02"
+    assert karta.miesiac_ostatniego_odpisu == "2032-01"
 
 
 def _wnip(conn: sqlite3.Connection, stawka: str, rodzaj: str | None, *, uzywany: bool = False) -> int:

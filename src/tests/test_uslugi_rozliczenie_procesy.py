@@ -353,11 +353,21 @@ def test_wysylki_ksef_otwarta_proba_innego_miesiaca_nie_blokuje_biezacego(cfg_co
     (`otwarte_proby(conn)` bez filtra) ten test by nie przeszedł."""
     cfg, conn = cfg_conn
     _wstaw_otwarta_probe_ksef(conn, numer="FV/2026/2", data_wystawienia="2026-07-15")
+    # Sierpień ma własną fakturę przyjętą przez KSeF, więc etapy liczą się ze stanu faktur tego miesiąca.
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy, "
+        "sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, status) "
+        "VALUES ('FV/2026/3', 2026, 3, '2026-08-10', '2026-08-10', ?, '1112223344', "
+        "'Odbiorca Testowy', 'ul. Testowa 1', 'vat', '1000', '230', '1230', 'przyjeta')",
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
 
     wynik = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08")
     ksef = wynik.pozycje[1]
 
     assert ksef.mozna_wyslac is True
+    assert ksef.powod_odmowy == ""
     assert all(e.status == "zakonczony" for e in ksef.etapy)
 
 def test_wysylki_ksef_otwarta_proba_biezacego_miesiaca_blokuje(cfg_conn):

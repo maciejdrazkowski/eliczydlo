@@ -1804,6 +1804,11 @@ def ustaw_wynagrodzenie_natura(
     return kwota_dec == 0
 
 
+def eksportuj_ksiege(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
+    """CSV księgi KPiR za `rok` (`kpir-{rok}.csv`): okno, strona i CLI dostają ten sam plik."""
+    return kpir_eksport.eksportuj_kpir(conn, rok, cfg.sciezka("eksport") / f"kpir-{rok}.csv")
+
+
 def eksportuj_srodki_trwale(cfg: Konfiguracja, conn: sqlite3.Connection) -> Path | None:
     """Re-eksport na żądanie ``dane/eksport/srodki-trwale.csv`` — bez
     mutacji, bez ``operacja``/``kontekst``, dokładnie jak

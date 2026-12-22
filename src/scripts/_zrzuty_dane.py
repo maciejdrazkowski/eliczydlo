@@ -421,7 +421,7 @@ def _zasiej_rozliczenia(cfg: core_config.Konfiguracja, conn: sqlite3.Connection)
         do_wplaty = (
             (wplaty.RODZAJ_SKLADKA_ZDROWOTNA, wynik.skladka_zdrowotna, "Składka zdrowotna"),
             (wplaty.RODZAJ_ZALICZKA_PIT, wynik.zaliczka_narastajaco - zaliczki_wplacone, "Zaliczka PIT-36L"),
-            (wplaty.RODZAJ_VAT, jpk_dane.zbierz(conn, okres).p_51_do_zaplaty, "VAT"),
+            (wplaty.RODZAJ_VAT, jpk_dane.zbierz(conn, okres, cfg=cfg).p_51_do_zaplaty, "VAT"),
         )
         for rodzaj_wplaty, kwota, opis in do_wplaty:
             if kwota <= 0:

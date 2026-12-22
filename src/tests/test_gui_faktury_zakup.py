@@ -384,6 +384,23 @@ def test_raport_pull_pokazuje_bledy_identyfikatorow_zbiorczych(qtbot):
     assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403" in etykiety
 
 
+def test_raport_pull_pokazuje_skrot_niezgodny_osobno_od_xsd(qtbot):
+    """Faktura z niezgodnym skrótem ma na raporcie własną etykietę i własną pozycję na liście,
+    z powodem, a nie wpada do kwarantanny XSD."""
+    wynik = _wynik_pull_stub()
+    wynik.skrot_niezgodny = [
+        "1111111111-A1: skrót nie zgadza się z KSeF; faktura nie trafiła do bazy, następne pobranie spróbuje ponownie"
+    ]
+    dialog = dialogi_ksef_modul.RaportPullDialog(wynik)
+    qtbot.addWidget(dialog)
+
+    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
+    assert "Skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): 1" in etykiety
+    lista = dialog.findChild(QListWidget, "pull_raport_lista")
+    pozycje = [lista.item(i).text() for i in range(lista.count())]
+    assert any(p.startswith("SKRÓT") and "1111111111-A1" in p for p in pozycje)
+
+
 def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Połowa druga: DOWÓD ODŚWIEŻENIA.
 

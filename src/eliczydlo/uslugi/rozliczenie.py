@@ -2147,7 +2147,7 @@ def _kwoty_vat_wg_metody(
         )
     if metoda:
         kwartal = jpk_dane.zbierz_kwartal(
-            conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+            conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
         )
         if int(okres[5:7]) % 3 == 0:
             return (
@@ -2493,7 +2493,7 @@ def _pozycja_jpk_vat(
     proba = _otwarta_proba(conn, okres, tabela_proby)
     if wiersz is not None and wiersz["status"] != "odrzucone":
         ma_upo = bool(wiersz["sciezka_upo"])
-        etapy = (
+        etapy: tuple[EtapWysylki, ...] = (
             etap_walidacji,
             EtapWysylki("Zatwierdzenie", "zakonczony", ""),
             EtapWysylki("Wysyłanie", "zakonczony", f"Wysłano {wiersz['wyslano_ts']}."),
@@ -3058,7 +3058,7 @@ def _dane_jpk_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
     """Ewidencja miesiąca tak, jak trafi do P_48, P_51 i pliku JPK_V7M: bez zakupów
     wyłączonych z odliczenia przez utratę zwolnienia (art. 86 ust. 1 ustawy o VAT)."""
     return jpk_dane.zbierz(
-        conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+        conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
     )
 
 

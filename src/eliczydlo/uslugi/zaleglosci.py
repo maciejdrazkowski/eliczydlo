@@ -1120,7 +1120,7 @@ def zaleglosci(
             if int(okres[5:7]) % 3 == 0:
                 try:
                     kwartal = jpk_dane.zbierz_kwartal(
-                        conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+                        conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
                     )
                 except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
                     nie_sprawdzono.append(
@@ -1165,7 +1165,7 @@ def zaleglosci(
                 conn,
                 okres,
                 jpk_dane.zbierz(
-                    conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+                    conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
                 ).p_51_do_zaplaty,
             )
         except Exception as blad:  # noqa: BLE001 — szeroko celowo, jak wyżej
