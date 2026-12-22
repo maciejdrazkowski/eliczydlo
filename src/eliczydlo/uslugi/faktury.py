@@ -491,6 +491,8 @@ def dokoncz_ksiegowanie(
     faktura_id: int,
     *,
     kontekst: Kontekst,
+    gtu: frozenset[str] | None = None,
+    tp: bool | None = None,
 ) -> WynikDokonczenia:
     """Domknięcie trybu awarii nr 2 — BEZ ponownej wysyłki.
 
@@ -537,6 +539,16 @@ def dokoncz_ksiegowanie(
         # Dzień przychodu liczy się z dat faktury tą samą funkcją co przy
         # zwykłym wystawieniu (art. 14 ust. 1c PIT), nie z daty wystawienia:
         # po rozdzieleniu dat domknięcie wpisywało przychód w miesiącu wystawienia.
+        # Oznaczenia GTU i TP sprawdza się PRZED transakcją: brak ich to odmowa, która nie może zostawić
+        # wpisu KPiR bez rejestru VAT. Przy fakturze zapisują się w transakcji tylko wtedy, gdy zasilamy rejestr.
+        gtu_rejestru: frozenset[str] = frozenset()
+        tp_rejestru = False
+        if faktura.brak_rejestru_vat:
+            gtu_rejestru, tp_rejestru = rv_model.gtu_i_tp_faktury(conn, faktura.faktura_id, gtu=gtu, tp=tp)
+        elif gtu is not None or tp is not None:
+            # Rejestr VAT jest już zasilony: podane oznaczenia tylko się sprawdzają, niczego nie zapisują.
+            rv_model.gtu_i_tp_faktury(conn, faktura.faktura_id, gtu=gtu, tp=tp)
+
         dzien_przychodu = dzien_przychodu_faktury(faktura.data_sprzedazy, data_wystawienia)
         miesiac = okres_miesieczny(dzien_przychodu)
 
@@ -602,9 +614,9 @@ def dokoncz_ksiegowanie(
                     _zapisz_odmowe_kpir(conn, "faktura_dokonczenie_ksiegowania", faktura.faktura_id, odmowa_kpir)
 
             if faktura.brak_rejestru_vat:
-                gtu, tp = rv_model.gtu_i_tp_faktury(conn, faktura.faktura_id)
+                rv_model.zapisz_gtu_i_tp(conn, faktura.faktura_id, gtu_rejestru, tp_rejestru)
                 rejestr_vat_id = rv_model.zasilanie_sprzedaz(
-                    conn, faktura.faktura_id, gtu=gtu, tp=tp
+                    conn, faktura.faktura_id, gtu=gtu_rejestru, tp=tp_rejestru
                 )
 
             dziennik.zapisz(
