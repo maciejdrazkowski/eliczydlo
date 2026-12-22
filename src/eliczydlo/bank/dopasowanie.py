@@ -111,6 +111,8 @@ class WierszDoPrzejrzenia:
 class RaportDopasowania:
     dopasowane_automatycznie: tuple[int, ...]  # id pozycji wyciag_pozycja
     do_przejrzenia: tuple[WierszDoPrzejrzenia, ...]
+    #: Ostrzeżenia o wypłatach z rachunku walutowego przypisanych automatycznie (ta sama treść co przy ręcznym zatwierdzeniu).
+    ostrzezenia: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -902,6 +904,7 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
     conn.row_factory = sqlite3.Row
     dopasowane: list[int] = []
     do_przejrzenia: list[WierszDoPrzejrzenia] = []
+    ostrzezenia: list[str] = []
 
     with transakcja(conn):
         pozycje = _wiersze_nierozliczone(conn)
@@ -988,6 +991,9 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
                     dane_po={"id": p["id"], "typ": kandydat.typ, "faktura_id": kandydat.faktura_id, "powod": kandydat.powod},
                 )
                 dopasowane.append(p["id"])
+                ostrzezenie = _ostrzezenie_wyplaty_walutowej(conn, p["rachunek_wlasny"], kwota, roznica_w_kpir)
+                if ostrzezenie is not None:
+                    ostrzezenia.append(ostrzezenie)
             else:
                 if kandydat is not None:
                     conn.execute(
@@ -1005,7 +1011,11 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
                     )
                 )
 
-    return RaportDopasowania(dopasowane_automatycznie=tuple(dopasowane), do_przejrzenia=tuple(do_przejrzenia))
+    return RaportDopasowania(
+        dopasowane_automatycznie=tuple(dopasowane),
+        do_przejrzenia=tuple(do_przejrzenia),
+        ostrzezenia=tuple(ostrzezenia),
+    )
 
 
 def sprawdz_niezajeta(conn: sqlite3.Connection, pozycja_id: int) -> None:
@@ -1284,6 +1294,26 @@ def _powod_reszty(kwota: Decimal, zostalo: Decimal | None) -> str:
     return f"płatność {abs(kwota)} zł przekracza resztę {zostalo} zł; nadpłatę przypisuje człowiek"
 
 
+def _ostrzezenie_wyplaty_walutowej(
+    conn: sqlite3.Connection, rachunek_wlasny: str, kwota: Decimal, roznica_w_kpir: bool
+) -> str | None:
+    """Ostrzeżenie, gdy wypłata idzie z rachunku w walucie obcej: zmniejsza środki własne w tej walucie, a różnicy
+    kursowej od nich program nie liczy. Podstawa zależy od ksiąg: KPiR liczy się wg PIT, księgi handlowe wg CIT."""
+    waluta = waluta_wyciagu(conn, rachunek_wlasny)
+    if kwota >= 0 or waluta in (None, _PLN):
+        return None
+    podstawa = (
+        "art. 24c ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o PIT"
+        if roznica_w_kpir
+        else "art. 15a ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o CIT"
+    )
+    return (
+        f"Wypłata z rachunku w walucie {waluta} zmniejsza środki własne w tej walucie. "
+        f"Program nie liczy różnicy kursowej od tych środków ({podstawa}); "
+        "tę różnicę rozlicz poza programem."
+    )
+
+
 def zatwierdz_dopasowanie(
     conn: sqlite3.Connection,
     pozycja_id: int,
@@ -1344,19 +1374,11 @@ def zatwierdz_dopasowanie(
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
         # Wypłata z rachunku walutowego zjada środki własne w tej walucie, a ich różnicy program nie liczy (C038#9).
         ostrzezenia: list[str] = []
-        waluta_rachunku_pozycji = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
-        if _dec(pozycja["kwota"]) < 0 and waluta_rachunku_pozycji not in (None, "PLN"):
-            # Podstawa zależy od ksiąg: KPiR liczy się wg PIT, księgi handlowe wg CIT (art. 15a), jak w `roznica_w_kpir`.
-            podstawa = (
-                "art. 24c ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o PIT"
-                if roznica_w_kpir
-                else "art. 15a ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o CIT"
-            )
-            ostrzezenia.append(
-                f"Wypłata z rachunku w walucie {waluta_rachunku_pozycji} zmniejsza środki własne w tej walucie. "
-                f"Program nie liczy różnicy kursowej od tych środków ({podstawa}); "
-                "tę różnicę rozlicz poza programem."
-            )
+        ostrzezenie = _ostrzezenie_wyplaty_walutowej(
+            conn, pozycja["rachunek_wlasny"], _dec(pozycja["kwota"]), roznica_w_kpir
+        )
+        if ostrzezenie is not None:
+            ostrzezenia.append(ostrzezenie)
         _sprawdz_fakture_dopasowania(
             conn,
             typ,

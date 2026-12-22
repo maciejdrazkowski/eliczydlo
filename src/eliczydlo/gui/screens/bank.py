@@ -1298,6 +1298,8 @@ class EkranBank(QWidget):
             f"Zostało do ręcznego rozstrzygnięcia: {len(wynik.do_przejrzenia)} "
             "— lista niżej, na ekranie.",
         )
+        if wynik.ostrzezenia:
+            QMessageBox.warning(self, "Wypłaty z rachunku walutowego", "\n".join(wynik.ostrzezenia))
 
     def _ustaw_do_przejrzenia(self, wiersze: tuple[WierszDoPrzejrzenia, ...]) -> None:
         self._do_przejrzenia = wiersze

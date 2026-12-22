@@ -10483,6 +10483,8 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
 
     print(f"Dopasowane automatycznie: {len(wynik.dopasowane_automatycznie)}")
     print(f"Do ręcznego przejrzenia:  {len(wynik.do_przejrzenia)}")
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
     for wiersz in wynik.do_przejrzenia:
         if wiersz.kandydat is None:
             powod = wiersz.powod_braku or "brak propozycji"

@@ -227,6 +227,7 @@ class WynikDopasowania:
     dopasowane_automatycznie: tuple[int, ...]  # id dopasowanych pozycji wyciągu
     do_przejrzenia: list[WierszDoPrzejrzenia]
     eksport: list[Path]
+    ostrzezenia: tuple[str, ...] = ()  # wypłaty z rachunku walutowego przypisane automatycznie, patrz `RaportDopasowania`
 
 
 def nierozliczone_pozycje(conn: sqlite3.Connection, okres: str) -> tuple["PozycjaNierozliczona", ...]:
@@ -270,6 +271,7 @@ def dopasuj_i_eksportuj(
             dopasowane_automatycznie=raport.dopasowane_automatycznie,
             do_przejrzenia=list(raport.do_przejrzenia),
             eksport=eksportuj_wyciagi(cfg, conn),
+            ostrzezenia=raport.ostrzezenia,
         )
 
 

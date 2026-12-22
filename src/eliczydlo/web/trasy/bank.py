@@ -424,9 +424,10 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
                 f"Dopasowano automatycznie: {len(wynik.dopasowane_automatycznie)}. "
                 f"Do ręcznego rozstrzygnięcia: {len(wynik.do_przejrzenia)}."
             )
+            ostrzezenia = " ".join(f"Ostrzeżenie: {o}" for o in wynik.ostrzezenia)
             return {
-                "tekst": f"{tekst} {przejrzenie}".strip(),
-                "zostaje_na_ekranie": bool(wynik.do_przejrzenia),
+                "tekst": f"{tekst} {przejrzenie} {ostrzezenia}".strip(),
+                "zostaje_na_ekranie": bool(wynik.do_przejrzenia or wynik.ostrzezenia),
             }
 
         # Przebieg dopasowania idzie w jednej transakcji: odmowa cofa wszystko, więc ponowienie nie dubluje zapisu.
