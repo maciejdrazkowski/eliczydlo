@@ -1805,8 +1805,12 @@ def podatek_ryczaltu_zlecen_po_miesiacu(conn: sqlite3.Connection) -> dict[str, D
     podatkiem: 12 % z zleceń i dzieł (wiersz 6 PIT-8AR) i 20 % nierezydentów (wiersz 1). To suma podatku
     pobranego na listach (`place.lista`), czyli ta sama kwota co PIT-8AR, płatność i zaległość: nie stawka
     od sumy przychodu zaokrąglona raz. Oba wpłaca się do 20. dnia następnego miesiąca (art. 42 ust. 1)."""
+    bez_rodzaju = place_lista.okresy_bez_rodzaju(conn)
     sumy = place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn)
     for okres, kwota in place_lista.podatek_nierezydentow_po_miesiacu_wyplaty(conn).items():
+        if okres in bez_rodzaju:
+            # Miesiąc z pozycją bez rodzaju nie ma PIT-8AR wcale: sama część nierezydentów byłaby zaniżeniem.
+            continue
         sumy[okres] = sumy.get(okres, Decimal("0")) + kwota
     return sumy
 
@@ -1816,6 +1820,10 @@ def uwaga_nadplaty_pit4_przy_pit8ar(conn: sqlite3.Connection, okres: str) -> str
     list. Wpłata sprzed poprawki mogła zawierać zryczałtowany podatek z zleceń, którego PIT-4 nie wykazuje,
     a ta sama kwota stoi w PIT-8AR jako nieopłacona. Program niczego nie przeksięgowuje, tylko mówi, jak
     poprawić wpisy. Pusty napis, gdy nadpłaty na PIT-4 nie ma."""
+    if okres in place_lista.okresy_bez_rodzaju(conn):
+        # Zaliczka tego miesiąca nieznana (pozycja bez rodzaju): nadpłaty nie da się policzyć.
+        # Komunikat o tej pozycji mówi, co wpisać.
+        return ""
     nalezne_pit4 = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres, Decimal("0"))
     wplacono_pit4 = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])
@@ -5355,6 +5363,13 @@ def _sprawdz_malzonka_osobno(osobno: pit36_xml.DochodMalzonkaOsobnoP36) -> None:
             )
 
 
+def _rozni_sie(tekst: str, zapisana: Decimal | None) -> bool:
+    """Pole formularza różni się od zapisanej kwoty. Pusty tekst to bez zmiany, więc się nie różni."""
+    if not tekst:
+        return False
+    return zapisana is None or parsuj_kwote(tekst) != zapisana
+
+
 def _rozliczenie_z_napisow(
     conn: sqlite3.Connection,
     rok: int,
@@ -5377,9 +5392,13 @@ def _rozliczenie_z_napisow(
     dochod_tekst = malzonek_osobno_dochod.strip()
     skladki_tekst = malzonek_osobno_skladki_spoleczne.strip()
     if usun_malzonka_osobno.strip():
-        if dochod_tekst or skladki_tekst:
+        # Okno i strona pokazują zapisane kwoty w polach, więc pole równe zapisanej kwocie nie jest nowym wpisem
+        # i nie odmawia. Zmieniona kwota razem z usunięciem to sprzeczność: zostaje odmowa.
+        dochod_zapisany = None if zapisany_osobno is None else zapisany_osobno.dochod
+        skladki_zapisane = None if zapisany_osobno is None else zapisany_osobno.skladki_spoleczne
+        if _rozni_sie(dochod_tekst, dochod_zapisany) or _rozni_sie(skladki_tekst, skladki_zapisane):
             raise NieprawidloweDaneError(
-                "Dochód małżonka osobno wpisano razem z jego usunięciem. Zostaw jedno.",
+                "Dochód małżonka osobno wpisano razem z jego usunięciem, a kwota różni się od zapisanej. Zostaw jedno.",
                 kod="podatki.pit36_malzonek_osobno_niepelny",
             )
         return stan, None
@@ -5398,6 +5417,44 @@ def _rozliczenie_z_napisow(
     return stan, osobno
 
 
+#: Pola zeznania PIT-36, których dziennik nie bierze: identyfikator (PESEL albo NIP), imię, nazwisko i datę
+#: urodzenia małżonka. Zasada jak w `_DANE_OSOB_W_ULGACH`: dane osób zostają w tabelach, dziennik ma adres i kwoty.
+_DANE_OSOB_W_PIT36 = frozenset(
+    {"malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia"}
+)
+
+
+def _do_dziennika_pit36(pola: dict[str, str]) -> dict[str, str]:
+    """Pola zeznania do dziennika: bez danych osób (zob. `_DANE_OSOB_W_PIT36`). Znacznik `malzonek`
+    (`jest` albo `brak`) mówi, czy małżonek jest wpisany; pusty stan to pusty wpis."""
+    if not pola:
+        return {}
+    bez_osob = {k: v for k, v in pola.items() if k not in _DANE_OSOB_W_PIT36}
+    bez_osob["malzonek"] = "jest" if "malzonek_przychod" in pola else "brak"
+    return bez_osob
+
+
+def _zapisz_dziennik_pit36(
+    conn: sqlite3.Connection, rok: int, przed: dict[str, str], po: dict[str, str]
+) -> None:
+    """Ślad zmiany zeznania PIT-36 za `rok`. Wołane po obu zapisach w tej samej transakcji, więc w dzienniku
+    jest stan cywilny i kwoty małżonka osobno. `malzonek_zmieniony` (`tak`) w `dane_po` znaczy, że małżonek
+    był wpisany przed i po zmianie, a jego dane osobowe (bez wpisu do dziennika) się różnią."""
+    obecny = "malzonek_przychod" in przed and "malzonek_przychod" in po
+    zmieniony = obecny and any(przed.get(k) != po.get(k) for k in _DANE_OSOB_W_PIT36)
+    dane_po = _do_dziennika_pit36(po)
+    if zmieniony:
+        dane_po["malzonek_zmieniony"] = "tak"
+    dziennik.zapisz(
+        conn,
+        operacja="dane_pit36_zapisane",
+        encja="zeznanie_pit36_dane",
+        encja_id=rok,
+        dane_przed=_do_dziennika_pit36(przed) or None,
+        dane_po=dane_po or None,
+    )
+
+
 def zapisz_dane_pit36(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -5409,7 +5466,8 @@ def zapisz_dane_pit36(
     """Wpisuje adres i małżonka do zeznania za `rok` (migracja 0120). Kwoty
     małżonka w groszach, zaliczka pobrana w pełnych złotych; grosze w zaliczce to
     odmowa, bo pozycja wzoru jest w pełnych złotych. Dane są zeznania osoby fizycznej,
-    więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`)."""
+    więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`). Ślad w dzienniku pisze
+    `zapisz_dane_pit36_z_napisow`, bo to ono zapisuje też stan cywilny i kwoty osobno."""
     uslugi_kpir.wymagaj_kpir(cfg)
     _sprawdz_dane_pit36(adres, malzonek)
     if malzonek is not None and malzonek.zaliczka_pobrana != malzonek.zaliczka_pobrana.quantize(Decimal("1")):
@@ -5544,8 +5602,10 @@ def zapisz_dane_pit36_z_napisow(
         usun_malzonka_osobno=usun_malzonka_osobno,
     )
     with transakcja(conn):
+        przed = _pola_zapisanych_pit36(conn, rok)
         zapisz_dane_pit36(cfg, conn, rok, adres=adres, malzonek=malzonek)
         pit36_dane.zapisz_rozliczenie(conn, rok, stan_cywilny=stan, malzonek_osobno=osobno)
+        _zapisz_dziennik_pit36(conn, rok, przed, _pola_zapisanych_pit36(conn, rok))
 
 
 def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
@@ -5578,8 +5638,13 @@ def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> st
 
 
 def pola_danych_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> dict[str, str]:
-    """Zapisane dane zeznania za `rok` pod nazwami pól `zapisz_dane_pit36_z_napisow`; bez wiersza pusto."""
+    """Zapisane dane zeznania za `rok` pod nazwami pól `zapisz_dane_pit36_z_napisow`; bez wiersza pusto.
+    Okno i strona otwierają formularz z tych wartości, więc zapis samego adresu nie kasuje małżonka."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    return _pola_zapisanych_pit36(conn, rok)
+
+
+def _pola_zapisanych_pit36(conn: sqlite3.Connection, rok: int) -> dict[str, str]:
     if conn.execute("SELECT 1 FROM zeznanie_pit36_dane WHERE rok = ?", (rok,)).fetchone() is None:
         return {}
     dane = pit36_dane.wczytaj(conn, rok)

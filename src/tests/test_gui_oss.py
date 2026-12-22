@@ -16,6 +16,7 @@ from eliczydlo.core import db  # noqa: E402
 from eliczydlo.gui.screens import oss as ekran_oss  # noqa: E402
 from eliczydlo.gui.screens.oss import (  # noqa: E402
     _POL_DEKLARACJA,
+    _POL_KOREKTA,
     _POL_KURS,
     _POL_REJESTRACJA,
     _POL_STAN,
@@ -23,6 +24,7 @@ from eliczydlo.gui.screens.oss import (  # noqa: E402
     EkranOss,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
+from eliczydlo.rejestr_vat import model as rejestr_vat  # noqa: E402
 from tests.conftest import oznacz_podmiot  # noqa: E402
 from tests.test_gui_vat_ue import _cfg  # noqa: E402
 
@@ -49,6 +51,8 @@ def watek_oss(qtbot, tmp_path, pomost_zadan):
 def _wsto_w_bazie(sciezka_bazy) -> None:
     """Faktura WSTO do konsumenta z DE w EUR, z pozycją `np I` i stawką państwa 19 % ze źródłem."""
     conn = db.polacz(sciezka_bazy)
+    # Deklaracja VIU-DO liczy tylko sprzedaż w okresie rejestracji OSS (art. 130b), więc rejestracja jest w bazie.
+    conn.execute("INSERT INTO oss_rejestracja (data_rejestracji) VALUES ('2026-12-01')")
     try:
         cur = conn.execute(
             """
@@ -102,6 +106,36 @@ def test_rejestracja_przez_okno_zapisuje_date(qtbot, watek_oss, pomost_zadan, mo
     conn = db.polacz(sciezka_bazy)
     try:
         assert conn.execute("SELECT data_rejestracji FROM oss_rejestracja").fetchall() == [("2026-01-01",)]
+    finally:
+        conn.close()
+
+
+def test_korekta_przez_okno_wypisuje_przeliczone_wiersze(qtbot, watek_oss, pomost_zadan, monkeypatch):
+    """WSTO 2000,00 EUR z 10.02.2027 po kursie 4,30 jest w procedurze (K_11 puste). Zakończenie 1.02.2027 wyjmuje ją
+    z procedury: K_11 = 2000,00 x 4,30 = 8600,00 zł, a okno wymienia przeliczony wiersz."""
+    cfg, watek, sciezka_bazy = watek_oss
+    _wsto_w_bazie(sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        faktura_id = conn.execute("SELECT id FROM faktura_sprzedazy").fetchone()[0]
+        rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", lambda *_a, **_k: True)
+
+    ekran._korekta_zakonczenia.setText("2027-02-01")
+    with pomost_zadan.czekaj_na(qtbot, _POL_KOREKTA, timeout=5000):
+        ekran.popraw_rejestracje()
+
+    assert "Przeliczono wierszy rejestru VAT: 1." in ekran._wynik.toPlainText()
+    assert "FV/2027/1: OSS nie" in ekran._wynik.toPlainText()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersz = conn.execute("SELECT k_11, oss_procedura FROM rejestr_vat_sprzedaz").fetchone()
+        assert (wiersz[0], wiersz[1]) == ("8600.00", 0)
     finally:
         conn.close()
 
@@ -163,10 +197,21 @@ def test_kurs_i_zlozenie_przez_okno_zapisuja_wiersze(qtbot, watek_oss, pomost_za
         ekran.zapisz_kurs()
     assert "Kurs EBC zapisany." in ekran._wynik.toPlainText()
 
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute("INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, '2026-12-01')")
+        conn.commit()
+    finally:
+        conn.close()
     ekran._rok_zlozenia.setText("2027")
     ekran._kwartal_zlozenia.setCurrentIndex(1)  # I kwartał; pozycja 0 to pusty wybór
     ekran._dzien_zlozenia.setText("2027-04-20")
-    with pomost_zadan.czekaj_na(qtbot, _POL_ZLOZENIE, timeout=5000):
+    # Zegar programu 25.04.2027: po końcu I kwartału i po dacie złożenia (art. 130c), bo okno bierze dzień z zegara.
+    from datetime import datetime, timezone
+    from unittest import mock
+
+    zegar = mock.patch("eliczydlo.core.zegar.teraz", return_value=datetime(2027, 4, 25, 10, 0, tzinfo=timezone.utc))
+    with zegar, pomost_zadan.czekaj_na(qtbot, _POL_ZLOZENIE, timeout=5000):
         ekran.odnotuj_zlozenie()
     assert "Złożenie VIU-DO odnotowane za 1. kwartał 2027 r." in ekran._wynik.toPlainText()
 

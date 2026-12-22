@@ -424,7 +424,7 @@ def test_znacznik_wpisany_po_pozycji_roboczej_odmawia_zatwierdzenia_i_przelicza_
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
-    )
+    ).id
     assert _fep_pozycji(conn, pozycja_id) == "0.00"
     uslugi_place.ustaw_znacznik_fep(
         cfg, conn, kontekst=kontekst, umowa_id=umowa_id, od_dnia_tekst="2026-11-01", podstawa="pod ziemią"
@@ -438,7 +438,7 @@ def test_znacznik_wpisany_po_pozycji_roboczej_odmawia_zatwierdzenia_i_przelicza_
     uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id)
     nowa_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
-    )
+    ).id
     assert _fep_pozycji(conn, nowa_id) == "120.00"
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
@@ -455,7 +455,7 @@ def test_zakonczenie_znacznika_po_pozycji_roboczej_odmawia_zatwierdzenia(tmp_pat
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
-    )
+    ).id
     assert _fep_pozycji(conn, pozycja_id) == "120.00"
     uslugi_place.zakoncz_znacznik_fep(
         cfg, conn, kontekst=kontekst, umowa_id=umowa_id, do_dnia_tekst="2026-10-31"

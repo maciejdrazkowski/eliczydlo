@@ -196,6 +196,16 @@ def _strona(
             kon.cfg, kon.conn, kontekst=kon.kontekst("bank: zapłaty bez daty zlecenia")
         )
     )
+    zaplaty_mpp, odmowa_zaplat_mpp = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_zaplaty_bez_znacznika_mpp(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: zapłaty bez znacznika MPP")
+        )
+    )
+    pary_roznicy, odmowa_par_roznicy = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_pary_bez_roznicy_kursowej(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: pary bez różnicy kursowej")
+        )
+    )
     reguly, odmowa_regul = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_reguly_bankowe(
             kon.cfg, kon.conn, kontekst=kon.kontekst("bank: reguły tytułów")
@@ -219,6 +229,8 @@ def _strona(
             "rozjazdy": odmowa_sald,
             "reguly": odmowa_regul,
             "bez_daty": odmowa_zaplat,
+            "bez_mpp": odmowa_zaplat_mpp,
+            "pary_bez_roznicy": odmowa_par_roznicy,
             "roznice": odmowa_roznic,
         },
         "stan": None,
@@ -232,6 +244,8 @@ def _strona(
         "rozjazdy": None,
         "reguly": None,
         "zaplaty_bez_daty": None,
+        "zaplaty_bez_mpp": None,
+        "pary_bez_roznicy": None,
         "roznice": None,
         "rodzaje_wplat": _RODZAJE_WPLAT_FORMULARZ,
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
@@ -312,6 +326,30 @@ def _strona(
                 "token": operacje.nowy_token(),
             }
             for z in zaplaty
+        ]
+    if zaplaty_mpp is not None:
+        kontekst["zaplaty_bez_mpp"] = [
+            {
+                "id": str(z.pozycja_id),
+                "data": z.data_waluty.isoformat(),
+                "kwota": kwota(z.kwota),
+                "opis": z.opis,
+                "faktura": str(z.faktura_zakupu_id),
+                "token": operacje.nowy_token(),
+            }
+            for z in zaplaty_mpp
+        ]
+    if pary_roznicy is not None:
+        kontekst["pary_bez_roznicy"] = [
+            {
+                "id": str(p.pozycja_id),
+                "data": p.data_waluty.isoformat(),
+                "kwota": kwota(p.kwota),
+                "waluta": p.waluta_kwoty,
+                "faktura": f"{p.typ} {p.numer} ({p.waluta})",
+                "token": operacje.nowy_token(),
+            }
+            for p in pary_roznicy
         ]
     if roznice is not None:
         kontekst["roznice"] = [
@@ -494,6 +532,88 @@ def data_zlecenia_zaplaty(
             odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Data zlecenia przelewu", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/znacznik-mpp")
+def znacznik_mpp(
+    request: Request,
+    pozycja_id: str = Form(""),
+    zaplata_mpp: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Znacznik MPP zapłaty już dopasowanej do faktury zakupu (jak CLI `bank mpp`): ta sama usługa co okno.
+    Odmowa domeny (np. zapłata bez faktury zakupu) nic nie zapisuje, więc token zostaje otwarty."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    if zaplata_mpp.strip() not in ("tak", "nie"):
+        raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
+    pozycja = int(pozycja_id)
+    odpowiedz = zaplata_mpp.strip() == "tak"
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.ustaw_znacznik_mpp(
+            kon.cfg,
+            kon.conn,
+            pozycja,
+            zaplata_mpp=odpowiedz,
+            kontekst=kon.kontekst(f"strona: znacznik MPP pozycji wyciągu #{pozycja}"),
+        )
+        return f"Pozycja #{pozycja}: znacznik MPP {'tak' if odpowiedz else 'nie'}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja=f"bank_znacznik_mpp:{pozycja}",
+        tytul="Znacznik MPP",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post("/bank/roznica-uzupelnij")
+def roznica_uzupelnij(
+    request: Request,
+    pozycja_id: str = Form(""),
+    kurs: str = Form(""),
+    kwota_waluty: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Uzupełnienie różnicy kursowej dla pary z automatu (jak CLI `bank roznica-kursowa uzupelnij`): ta sama
+    usługa co okno. Podaje się kurs (rachunek w walucie faktury) albo kwotę w walucie faktury (rachunek w złotych),
+    nigdy oba. Odmowa domeny nic nie zapisuje, więc token zostaje otwarty; druga próba po zapisie odmawia."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    if kurs.strip() and kwota_waluty.strip():
+        raise HTTPException(status_code=400, detail="Podaj albo kurs, albo kwotę w walucie faktury, nie oba.")
+    if not kurs.strip() and not kwota_waluty.strip():
+        raise HTTPException(status_code=400, detail="Podaj kurs NBP albo kwotę w walucie faktury.")
+    pozycja = int(pozycja_id)
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.uzupelnij_roznice_kursowa(
+            kon.cfg,
+            kon.conn,
+            pozycja,
+            kurs_platnosci=kurs.strip() or None,
+            kwota_waluty=kwota_waluty.strip() or None,
+            kontekst=kon.kontekst(f"strona: różnica kursowa pozycji wyciągu #{pozycja}"),
+        )
+        return f"Pozycja #{pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja=f"bank_roznica_uzupelnij:{pozycja}",
+        tytul="Różnica kursowa",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
 
 
 @router.post("/bank/roznica/popraw")

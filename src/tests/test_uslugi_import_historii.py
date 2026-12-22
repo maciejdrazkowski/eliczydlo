@@ -28,7 +28,7 @@ from eliczydlo.uslugi.import_historii import (
     wiersze_importu,
 )
 from tests.conftest import kontekst_testowy, oznacz_podmiot
-from tests.test_import_historii_fa3 import _przetworzony, faktura_xml
+from tests.test_import_historii_fa3 import _przetworzony, faktura_xml, faktura_z_ratami_xml
 
 _NABYWCA_INNY = "2222222222"
 
@@ -368,3 +368,23 @@ def test_zatwierdzenie_z_innymi_plikami_niz_w_podgladzie_odmawia(srodowisko):
         oczekiwane_sha256=podglad.skroty_sha256,
     )
     assert [w.numer for w in wynik.importowane] == ["FV/2025/1"]
+
+
+def test_raty_wchodza_w_calosci_z_uwaga_w_podgladzie_i_bez_terminu(srodowisko):
+    """Faktura na raty nie kończy partii odmową: podgląd pokazuje ją jako nową z uwagą o ratach, a zatwierdzenie
+    zapisuje ją z pustym terminem płatności. Kwoty jak w `faktura_xml`: 1200.00 netto, 1446.00 brutto."""
+    cfg, conn = srodowisko
+    partia = _partia(("r.xml", faktura_z_ratami_xml("FV/2025/9")))
+
+    podglad = podglad_faktur_fa3(cfg, conn, partia)
+
+    (wiersz,) = podglad.wiersze
+    assert wiersz.stan == "nowa"
+    assert wiersz.powod is not None and "raty:" in wiersz.powod
+    assert podglad.liczba_odmow == 0
+
+    wynik = zatwierdz_faktury_fa3(cfg, conn, partia, kontekst=kontekst_testowy())
+
+    assert [w.numer for w in wynik.importowane] == ["FV/2025/9"]
+    assert wynik.importowane[0].brutto == Decimal("1446.00")
+    assert conn.execute("SELECT termin_platnosci FROM faktura_import WHERE numer = 'FV/2025/9'").fetchone() == (None,)

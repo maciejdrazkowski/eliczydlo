@@ -336,6 +336,9 @@ def _strona(
     pit36l, odm_pit36l = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_dane_pit36l_roczny(kon.cfg, kon.conn, rok, kontekst=kp)
     )
+    pola_dane_pit36, _odm_pola_dane_pit36 = odczyt_lub_odmowa(
+        lambda: polecenia.pola_danych_pit36(kon.cfg, kon.conn, rok, kontekst=kp)
+    )
     dane_pit36, odm_dane_pit36 = odczyt_lub_odmowa(
         lambda: polecenia.opis_dane_pit36(kon.cfg, kon.conn, rok, kontekst=kp)
     )
@@ -372,6 +375,7 @@ def _strona(
         "dane_pit36": dane_pit36,
         "odm_dane_pit36": odm_dane_pit36,
         "token_pit36_xml": operacje.nowy_token(),
+        "pola_dane_pit36": pola_dane_pit36 or {},
         "token_pit36_dane": operacje.nowy_token(),
         "progi": _widok_progi(progi) if progi is not None else None,
         "odm_progi": odm_progi,
@@ -797,6 +801,16 @@ def _wynik_pit36(wynik: dict[str, Any]) -> dict[str, Any]:
     return {"tekst": str(wynik.get("tekst", wynik.get("blad", ""))), "blad": "blad" in wynik}
 
 
+def _pola_dane_pit36_strony(kon: KontekstEkranu, rok: int) -> dict[str, str]:
+    """Zapisane dane PIT-36 do formularza strony; bez wiersza albo przy odmowie formularz pusty."""
+    pola, _odmowa = odczyt_lub_odmowa(
+        lambda: polecenia.pola_danych_pit36(
+            kon.cfg, kon.conn, rok, kontekst=kon.kontekst(f"strona: dane zeznania PIT-36 za {rok}")
+        )
+    )
+    return pola or {}
+
+
 def _strona_pit36(
     request: Request,
     kon: KontekstEkranu,
@@ -809,6 +823,7 @@ def _strona_pit36(
         "rok": str(rok),
         "dane": dane,
         "token_pit36_xml": operacje.nowy_token(),
+        "pola_dane_pit36": _pola_dane_pit36_strony(kon, rok),
         "token_pit36_dane": operacje.nowy_token(),
         "tokeny_wydrukow": {"pit36": operacje.nowy_token()},
         "powrot": "/podatki?" + urlencode({"karta": "roczne", "rok": str(rok)}),

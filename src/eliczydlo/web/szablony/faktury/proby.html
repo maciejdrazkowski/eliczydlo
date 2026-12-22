@@ -51,6 +51,21 @@
       <button type="submit" class="nieodwracalny">Zapisz stan</button>
     </form>
     <div id="zapis-{{ p.id }}" aria-live="polite"></div>
+
+    {% if p.duplikat %}
+    <form method="post" action="/faktury-sprzedaz/proby/{{ p.id }}/numer-zajety" hx-post="/faktury-sprzedaz/proby/{{ p.id }}/numer-zajety" hx-target="#numer-zajety-{{ p.id }}" class="nieodwracalne">
+      <h4>Numer zajęty przez inny dokument</h4>
+      <p><strong>UWAGA:</strong> KSeF odpowiedział 440 (duplikat). Jeśli pod numerem {{ p.numer }} jest w KSeF INNY dokument, a nie ta faktura, zamknij próbę jako odrzuconą. Faktura nie zostanie przyjęta, a fakturę zastępczą wystawisz z nowym numerem.</p>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ p.token_zajety }}">
+      <label for="uzasadnienie-zajety-{{ p.id }}">Uzasadnienie (co dokładnie sprawdziłeś w KSeF i gdzie — trafi do dziennika zdarzeń)</label>
+      <input type="text" id="uzasadnienie-zajety-{{ p.id }}" name="uzasadnienie" required>
+      <label for="potwierdzenie-zajety-{{ p.id }}">Aby potwierdzić, wpisz: <code>{{ p.fraza_zajety }}</code></label>
+      <input type="text" id="potwierdzenie-zajety-{{ p.id }}" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit" class="nieodwracalny">Odrzuć jako zajęty numer</button>
+    </form>
+    <div id="numer-zajety-{{ p.id }}" aria-live="polite"></div>
+    {% endif %}
   </section>
   {% endfor %}
   {% else %}
