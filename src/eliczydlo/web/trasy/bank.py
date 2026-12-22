@@ -338,7 +338,9 @@ def eksport_wyciagow(request: Request, token_operacji: str = Form(""), rok: str 
                 return {"blad": f"Wyciągi za rok {rok_eksportu} nie mają pozycji — nic do wyeksportowania."}
             return {"plik": str(sciezka)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_eksport", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_eksport", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport wyciągów", dozwolone_korzenie(kon.cfg))
 
 
@@ -368,7 +370,12 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
 
         # Przebieg dopasowania idzie w jednej transakcji: odmowa cofa wszystko, więc ponowienie nie dubluje zapisu.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "bank_dopasuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "bank_dopasuj",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_akcji(request, "Dopasowanie wyciągu", wynik, stan)
 
@@ -438,6 +445,7 @@ def rozstrzygnij(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_akcji(request, "Rozstrzygnięcie pozycji", wynik, stan)
 
@@ -474,6 +482,7 @@ def data_zlecenia_zaplaty(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Data zlecenia przelewu", wynik, stan, odswiez_widok=True)
 
@@ -512,6 +521,7 @@ def popraw_roznice(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Poprawka różnicy kursowej", wynik, stan, odswiez_widok=True)
 
@@ -535,7 +545,12 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
 
         # Pozycje domykane są jedna po drugiej, a domknięta nie wraca do wyboru: ponowienie nie dubluje dekretu.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "bank_domknij_rozrachunki",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_akcji(request, "Domknięcie rozrachunków", wynik, stan)
 
@@ -579,6 +594,7 @@ def zaliczka_z_wyciagu(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Zwrot albo dopłata zaliczki", wynik, stan, odswiez_widok=True)
 
@@ -614,7 +630,9 @@ async def wgraj_mt940(
                 tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
             return {"tekst": tekst}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_mt940", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_mt940", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         wynik_importu = {
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
             "blad": "blad" in wynik,
@@ -657,7 +675,9 @@ async def wgraj_csv(
                 tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
             return {"tekst": tekst}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_csv", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_csv", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         wynik_importu = {
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
             "blad": "blad" in wynik,
@@ -729,6 +749,7 @@ def zatwierdz_propozycje(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Zatwierdzenie propozycji wpisu", wynik, stan, odswiez_widok=True)
 
@@ -761,6 +782,7 @@ def odrzuc_propozycje(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Odrzucenie propozycji wpisu", wynik, stan, odswiez_widok=True)
 
@@ -794,6 +816,7 @@ def cofnij_decyzje_propozycji(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan, odswiez_widok=True)
 
@@ -829,6 +852,7 @@ def rozstrzygnij_salde(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Rozstrzygnięcie rozjazdu sald", wynik, stan, odswiez_widok=True)
 
@@ -857,7 +881,12 @@ def dodaj_regule(
             return {"tekst": f"Reguła #{regula_id} dodana."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "bank_regula_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "bank_regula_dodaj",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Dodanie reguły tytułu", wynik, stan, odswiez_widok=True)
 
@@ -890,5 +919,6 @@ def usun_regule(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Usunięcie reguły tytułu", wynik, stan, odswiez_widok=True)
