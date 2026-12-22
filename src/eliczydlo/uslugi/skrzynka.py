@@ -4959,33 +4959,40 @@ def terminy_zapisow(conn: sqlite3.Connection, dzisiaj: date) -> list[terminarz_m
 
 
 def _pozycje_vat_ue(
-    conn: sqlite3.Connection, okres: str, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
-    """VAT-UE za miesiąc poprzedni: powstaje, gdy były WDT albo usługi art. 28b
-    na rzecz podatnika UE, a informacja nie jest odnotowana jako złożona.
-    Termin z terminarza (`terminarz.model.termin_vat_ue`), nie z tego modułu."""
+    """VAT-UE za każdy zakończony miesiąc (przed `okres`) od początku danych w programie, za który
+    informacja jest wymagana i nie odnotowano złożenia. Powstaje, gdy były WDT albo usługi art. 28b na rzecz
+    podatnika UE. Jedna pozycja na miesiąc: zaległa informacja sprzed kilku miesięcy nie znika po zmianie
+    miesiąca, bo żaden inny moduł jej nie pokazuje. Termin z terminarza (`terminarz.model.termin_vat_ue`)."""
+    wynik: list[PozycjaSkrzynki] = []
+    start = cfg.data_rozpoczecia.strftime("%Y-%m")
     za = _poprzedni_okres(okres)
-    if not _vat_ue_niezlozony(conn, za):
-        return ()
+    while za >= start:
+        if _vat_ue_niezlozony(conn, za):
+            wynik.append(_pozycja_vat_ue(za, dzisiaj))
+        za = _poprzedni_okres(za)
+    return tuple(wynik)
+
+
+def _pozycja_vat_ue(za: str, dzisiaj: date) -> PozycjaSkrzynki:
     termin = terminarz_model.termin_vat_ue(za).data
-    return (
-        PozycjaSkrzynki(
-            identyfikator=f"vat-ue:{za}",
-            kategoria="Do zatwierdzenia",
-            waga="Wysoki",
-            tytul=f"VAT-UE za {za} nie złożony",
-            zdanie=(
-                f"Za {za} są WDT albo usługi art. 28b na rzecz podatnika UE, a informacja "
-                "VAT-UE nie jest odnotowana jako złożona (art. 100 ust. 3 ustawy o VAT)."
-            ),
-            termin=termin,
-            termin_tekst=_termin_tekst(termin, dzisiaj),
-            zrodlo="VAT-UE",
-            cel_nawigacji="VAT i JPK",
-            naprawa=(
-                f"python -m eliczydlo vat-ue generuj --okres {za} --rodzaj VAT-UE; "
-                f"po złożeniu: python -m eliczydlo vat-ue zloz --okres {za} --sha256 <skrót>"
-            ),
+    return PozycjaSkrzynki(
+        identyfikator=f"vat-ue:{za}",
+        kategoria="Do zatwierdzenia",
+        waga="Wysoki",
+        tytul=f"VAT-UE za {za} nie złożony",
+        zdanie=(
+            f"Za {za} są WDT albo usługi art. 28b na rzecz podatnika UE, a informacja "
+            "VAT-UE nie jest odnotowana jako złożona (art. 100 ust. 3 ustawy o VAT)."
+        ),
+        termin=termin,
+        termin_tekst=_termin_tekst(termin, dzisiaj),
+        zrodlo="VAT-UE",
+        cel_nawigacji="VAT i JPK",
+        naprawa=(
+            f"python -m eliczydlo vat-ue generuj --okres {za} --rodzaj VAT-UE; "
+            f"po złożeniu: python -m eliczydlo vat-ue zloz --okres {za} --sha256 <skrót>"
         ),
     )
 
@@ -6062,7 +6069,7 @@ def skrzynka_pracy(
         ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
-        ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
+        ("VAT-UE", lambda: _pozycje_vat_ue(cfg, conn, okres, dzisiaj)),
         ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),
         ("IOSS", lambda: _pozycje_ioss(conn, dzisiaj)),
         ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),

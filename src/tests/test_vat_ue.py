@@ -403,6 +403,19 @@ def test_skrzynka_pokazuje_vat_ue_za_poprzedni_miesiac_dopoki_nie_zlozony(cfg_i_
     assert "vat-ue:2026-09" not in [p.identyfikator for p in skrzynka.pozycje]
 
 
+def test_vat_ue_sprzed_dwoch_miesiecy_nie_znika_po_zmianie_miesiaca(cfg_i_baza):
+    # Wrzesień 2026 z WDT (`_zestaw_wrzesniowy`), VAT-UE niezłożona. Z 5.11.2026 okres domyślny to listopad,
+    # a miesiąc poprzedni to październik, bez WDT. Wrzesień musi zostać na liście jako osobna pozycja.
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 11, 5))
+    pozycje = [p for p in skrzynka.pozycje if p.identyfikator == "vat-ue:2026-09"]
+    assert len(pozycje) == 1
+    assert pozycje[0].termin == date(2026, 10, 26)
+    assert not [p for p in skrzynka.pozycje if p.identyfikator == "vat-ue:2026-10"]
+
+
 def test_okres_zly_kszta_t_jest_odmowa():
     with pytest.raises(VatUeError) as blad:
         uslugi_vat_ue.sprawdz_okres("2026-13")
