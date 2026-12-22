@@ -14,7 +14,7 @@
   {{ tabela(kolumny, wiersze, "Brak środków trwałych w ewidencji — użyj „Przyjmij środek trwały”, żeby dodać pierwszy.", "ewidencja") }}
   {% if wybor %}
   <nav class="segmenty wybor-roku" aria-label="Składnik">
-    {% for s in wybor %}<a href="?id={{ s.id }}"{% if wybrany and wybrany.id == s.id %} aria-current="page" class="aktywna"{% endif %}>{{ s.etykieta }}</a>{% endfor %}
+    {% for s in wybor %}<a href="/srodki-trwale?id={{ s.id }}"{% if wybrany and wybrany.id == s.id %} aria-current="page" class="aktywna"{% endif %}>{{ s.etykieta }}</a>{% endfor %}
   </nav>
   {% endif %}
 </section>
@@ -203,6 +203,7 @@
 </section>
 {% endif %}
 
+{% if pokaz_wyposazenie %}
 <section aria-labelledby="naglowek-wyposazenie">
   <div class="karta-naglowek"><h2 id="naglowek-wyposazenie">Ewidencja wyposażenia</h2></div>
   <p class="przytlumiony">Wyposażenie nie jest środkiem trwałym: ewidencja wg numeru porządkowego. Każde pole trzeba wpisać, program niczego nie podstawia.</p>
@@ -232,4 +233,5 @@
     <button type="submit">Dodaj wyposażenie</button>
   </form>
 </section>
+{% endif %}
 {% endblock %}

@@ -18,6 +18,7 @@ token operacji. Przyjęcie i metadane JPK_ST: sam token.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -155,6 +156,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "token_stawki": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
         "token_wyposazenie": operacje.nowy_token(),
+        # Ewidencja wyposażenia towarzyszy KPiR, więc spółka na księgach handlowych jej nie widzi.
+        "pokaz_wyposazenie": not prowadzi_ksiegi_handlowe(kon.cfg),
         "wyposazenie": [
             {"id": str(w.id), "nazwa": w.nazwa, "data_przyjecia": w.data_przyjecia or "", "cena": str(w.cena_nabycia)}
             for w in polecenia.lista_wyposazenia(kon.cfg, kon.conn, kontekst=kontekst)
@@ -180,7 +183,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         widok["wybrany"] = {
             "id": str(cel.id),
             "nazwa": cel.nazwa,
-            "odpis_miesieczny": kwota(cel.odpis_miesieczny),
+            # Pierwsza rata planu tego toru: KPiR ze stawki podatkowej, spółka z kwoty bilansowej.
+            "odpis_miesieczny": kwota(plan[0].kwota if plan else Decimal("0")),
             "zbyty": cel.data_zbycia is not None,
             "data_zbycia": cel.data_zbycia or "",
             "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",

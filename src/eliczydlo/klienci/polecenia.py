@@ -2886,6 +2886,20 @@ def pobierz_plan_odpisow(
     *,
     kontekst: Kontekst,
 ) -> tuple[PozycjaPlanuOdpisow, ...]:
+    """Plan odpisów dla okna i strony. Spółka księguje odpis w księgach handlowych (kwota bilansowa,
+    `uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny`), więc jej plan niesie raty bilansowe. KPiR liczy plan ze
+    stawki podatkowej. Tor wybiera forma podmiotu, nie ekran."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return tuple(
+            PozycjaPlanuOdpisow(
+                miesiac=rata.miesiac,
+                kwota=rata.kwota_bilansowa,
+                zaksiegowany=rata.zaksiegowany,
+                kpir_wpis_id=None,
+            )
+            for rata in uslugi_ksiegi.plan_amortyzacji(conn, srodek_trwaly_id)
+            if rata.kwota_bilansowa > 0 or rata.zaksiegowany
+        )
     return kpir_plan_odpisow(conn, srodek_trwaly_id)
 
 
@@ -8485,8 +8499,8 @@ def dodaj_wyposazenie(
 ) -> Wyposazenie:
     """`wyposazenie dodaj`: ewidencja wyposazenia. Zadne pole nie ma wartosci domyslnej; brak pola
     to odmowa uslugi z nazwa pola (ten sam wymog dla okna, strony i CLI)."""
-    del cfg
     return uslugi_wyposazenie.dodaj(
+        cfg,
         conn,
         kontekst=kontekst,
         data_nabycia=data_nabycia,

@@ -282,11 +282,12 @@ class PlanOdpisowDialog(QDialog):
             item_kwota = QTableWidgetItem(f"{formatuj_kwote(pozycja.kwota)} zł")
             item_kwota.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             tabela.setItem(wiersz_nr, 1, item_kwota)
-            opis_status = (
-                f"zaksięgowany (kpir_wpis id={pozycja.kpir_wpis_id})"
-                if pozycja.zaksiegowany
-                else "planowany"
-            )
+            if not pozycja.zaksiegowany:
+                opis_status = "planowany"
+            elif pozycja.kpir_wpis_id is not None:
+                opis_status = f"zaksięgowany (kpir_wpis id={pozycja.kpir_wpis_id})"
+            else:
+                opis_status = "zaksięgowany"
             tabela.setItem(wiersz_nr, 2, QTableWidgetItem(opis_status))
 
         uklad = QVBoxLayout(self)

@@ -627,3 +627,79 @@ def test_formularz_zbycia_nie_zaznacza_domyslnie_przyczyny(klient, konto, zegar,
     assert odp.status_code == 200, odp.text[:200]
     assert 'name="przyczyna" value="S" checked' not in odp.text
     assert 'name="przyczyna" value="S" required' in odp.text
+
+
+def test_linki_wyboru_skladnika_prowadza_na_ewidencje_takze_po_post(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Po POST strona jest renderowana pod adresem trasy POST. Względny `?id=` prowadziłby tam i kończył się 405.
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/srodki-trwale/przyjmij",
+        data=_dane(csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="3 000,00", stawka="20"),
+    )
+    assert odp.status_code == 200, odp.text
+    sid = baza_ksiegowa.execute("SELECT id FROM srodek_trwaly").fetchone()[0]
+    assert f'href="/srodki-trwale?id={sid}"' in odp.text
+    assert 'href="?id=' not in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odpis_spolki_pokazuje_kwote_bilansowa_nie_podatkowa(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Laptop 6 000 zł: stawka podatkowa 20 % daje ratę 100,00 zł, a bilansowa 10 % daje 50,00 zł. Przycisk
+    # księguje kwotę bilansową, więc ekran i plan muszą pokazać 50,00 zł, a nie 100,00 zł z KPiR.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(ROK, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=_kontekst(ustawienia), obowiazuje_od=date(ROK, 1, 1))
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), srodek_trwaly_id=srodek, stawka=Decimal("0.10")
+    )
+    plan = polecenia.pobierz_plan_odpisow(ustawienia.cfg, baza_ksiegowa, srodek, kontekst=_kontekst(ustawienia))
+    assert plan[0].kwota == Decimal("50.00")
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/srodki-trwale?id={srodek}")
+    assert odp.status_code == 200, odp.text
+    assert 'class="kwota-duza">50,00' in odp.text
+    assert 'class="kwota-duza">100,00' not in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_spolka_nie_widzi_ewidencji_wyposazenia_na_stronie(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Wyposażenie towarzyszy KPiR (kolumna 15). Spółka na księgach handlowych nie dostaje sekcji ani formularza.
+    zaloguj(klient, zegar)
+    odp = klient.get("/srodki-trwale")
+    assert odp.status_code == 200, odp.text
+    assert "naglowek-wyposazenie" not in odp.text
+    assert 'action="/srodki-trwale/wyposazenie"' not in odp.text
+
+
+def test_zbycie_bez_faktury_zapisuje_przychod_i_koszt_w_kpir_i_skladce(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Laptop 6 000 zł, stawka 20 %: odpis w lutym to 100,00 zł (6 000 × 20 % / 12). Zbycie 28.02 bez faktury z
+    # przychodem 1 500,00 zł. Koszt to wartość niezamortyzowana 6 000,00 − 100,00 = 5 900,00 zł; przychód trafia do
+    # kol. 10 wpisu KPiR i do wyłączenia ze składki zdrowotnej, a koszt do kol. 15.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    _remanent_poczatkowy(baza_ksiegowa)
+    polecenia.zaksieguj_odpis(ustawienia.cfg, baza_ksiegowa, srodek, f"{ROK}-02", kontekst=_kontekst(ustawienia))
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf,
+        id=str(srodek),
+        data_zbycia=f"{ROK}-02-28",
+        przyczyna="S",
+        dokument="Faktura sprzedaży nr 12/2026",
+        przychod="1 500,00",
+        potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
+    )
+    odp = klient.post("/srodki-trwale/zbycie", data=dane)
+    assert odp.status_code == 200, odp.text
+    przychod, koszt = baza_ksiegowa.execute(
+        "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'dowod_wewnetrzny' AND zrodlo_id = ? ORDER BY id DESC LIMIT 1",
+        (srodek,),
+    ).fetchone()
+    assert (Decimal(przychod), Decimal(koszt)) == (Decimal("1500.00"), Decimal("5900.00"))
+    wylaczony_przychod, wylaczony_koszt = baza_ksiegowa.execute(
+        "SELECT przychod, koszt FROM wylaczenie_ze_skladki WHERE srodek_trwaly_id = ?", (srodek,)
+    ).fetchone()
+    assert (Decimal(wylaczony_przychod), Decimal(wylaczony_koszt)) == (Decimal("1500.00"), Decimal("5900.00"))
