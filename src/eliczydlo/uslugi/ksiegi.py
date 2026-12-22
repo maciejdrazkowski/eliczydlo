@@ -143,6 +143,8 @@ __all__ = [
     "sprawozdanie",
     "stornuj_dekret",
     "stornuj_dekret_i_eksportuj",
+    "uzupelnij_dowod_dekretu",
+    "uzupelnij_dowod_dekretu_i_eksportuj",
     "zaksieguj_dekret_i_eksportuj",
     "progi_jednostki",
     "ustal_polityke_rachunkowosci",
@@ -492,6 +494,49 @@ def stornuj_dekret_i_eksportuj(
         opis=opis,
     )
     return storno_id, _eksport_po_dekrecie(cfg, conn, storno_id)
+
+
+def uzupelnij_dowod_dekretu(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id: int,
+    numer_dowodu: str,
+    data_dowodu: date,
+    typ_dowodu: TypDowodu,
+) -> None:
+    """Uzupełnia puste pola dowodu zatwierdzonego dekretu (`ksiegi.dziennik.uzupelnij_dowod`): numer, datę i typ.
+    Kwoty, konta i daty dekretu zostają bez zmian; ślad to wpis w dzienniku zdarzeń."""
+    with operacja(conn, kontekst):
+        ksiegi_dziennik.uzupelnij_dowod(
+            conn,
+            dekret_id,
+            numer_dowodu=numer_dowodu,
+            data_dowodu=data_dowodu,
+            typ_dowodu=typ_dowodu,
+        )
+
+
+def uzupelnij_dowod_dekretu_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id: int,
+    numer_dowodu: str,
+    data_dowodu: date,
+    typ_dowodu: TypDowodu,
+) -> list[Path]:
+    """`uzupelnij_dowod_dekretu` i eksport po zmianie: dowód stoi w dzienniku i w księgach, więc pliki za rok się zmieniają."""
+    uzupelnij_dowod_dekretu(
+        conn,
+        kontekst=kontekst,
+        dekret_id=dekret_id,
+        numer_dowodu=numer_dowodu,
+        data_dowodu=data_dowodu,
+        typ_dowodu=typ_dowodu,
+    )
+    return _eksport_po_dekrecie(cfg, conn, dekret_id)
 
 
 def _eksport_po_dekrecie(cfg: Konfiguracja, conn: sqlite3.Connection, dekret_id: int) -> list[Path]:
