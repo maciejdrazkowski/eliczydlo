@@ -851,6 +851,7 @@ def _import_bez_wiersza_przy_czynnym(conn: sqlite3.Connection, cfg: Konfiguracja
     ).fetchall()
     for fid, numer, data_obow in kandydaci:
         dzien = date.fromisoformat(data_obow)
+        status: str | None
         if cfg is not None:
             status = podatki_profil.status_vat_biezacy(cfg, conn, dzien)
         else:

@@ -133,6 +133,7 @@ from eliczydlo.faktury.model import (
     podsumuj_rozliczenie,
     podsumuj_zaliczke,
 )
+from eliczydlo.faktury.numeracja import Seria
 from eliczydlo.faktury.widok import (
 
     SzkicDoWznowienia,
@@ -665,7 +666,7 @@ def pobierz_szkic_do_wznowienia(
 
 
 def odepnij_zastepowana_od_szkicu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, seria: uslugi_faktury.Seria, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, seria: Seria, kontekst: Kontekst
 ) -> uslugi_faktury.WynikOdpiecia:
     """Okno, strona i `faktury odepnij-zastepowana`: ta sama usluga. Zdejmuje ze szkicu wskazanie zastępowanej faktury."""
     del cfg
