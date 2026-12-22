@@ -73,7 +73,7 @@ def _z_dysku(sciezka_bazy, odczyt):
         conn.close()
 
 
-def _wypelnij_dialog(dialog, *, z_kursem: bool) -> None:
+def _wypelnij_dialog(dialog, *, z_kursem: bool, kolumna: str = "15", srodek: bool = False) -> None:
     dialog._numer.setText(_NUMER)
     dialog._dostawca.setText("Dostawca Alfa Ireland, Limited")
     dialog._kraj.setText("IE")
@@ -92,11 +92,14 @@ def _wypelnij_dialog(dialog, *, z_kursem: bool) -> None:
         dialog._tabela_vat.setText("173/A/NBP/2026")
     dialog._vat_do_kosztow.setCurrentIndex(dialog._vat_do_kosztow.findData(False))
     dialog._odliczenie.setCurrentIndex(dialog._odliczenie.findData("pelne"))
-    dialog._kolumna.setCurrentIndex(dialog._kolumna.findData("15"))
+    dialog._kolumna.setCurrentIndex(dialog._kolumna.findData(kolumna))
+    dialog._srodek_trwaly.setChecked(srodek)
     dialog._potwierdz_art_28b.setChecked(True)
 
 
-def _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch, *, z_kursem: bool):
+def _ekran_z_oknem(
+    qtbot, cfg, watek, pomost_zadan, monkeypatch, *, z_kursem: bool, kolumna: str = "15", srodek: bool = False
+):
     """Ekran po pierwszym odświeżeniu; `.exec` dialogu wypełnia go danymi
     faktury i zwraca Accepted. Zwraca listę otwartych dialogów."""
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
@@ -115,7 +118,7 @@ def _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch, *, z_kursem: bo
 
     def _exec(self) -> QDialog.DialogCode:
         otwarte.append(self)
-        _wypelnij_dialog(self, z_kursem=z_kursem)
+        _wypelnij_dialog(self, z_kursem=z_kursem, kolumna=kolumna, srodek=srodek)
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogi_ksef_modul.ZakupZagranicznyDialog, "exec", _exec)
@@ -292,11 +295,49 @@ def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy,
     assert len(wyslane) == 1
     pole, funkcja = wyslane[0]
     assert pole == ekran_modul._POL_ODLICZENIE_IMPORTU
+    assert funkcja.func is polecenia.ustaw_odliczenie_zakupu_zagranicznego
     assert funkcja.keywords == {
         "faktura_zakupu_id": 7,
         "odliczenie": "brak",
         "rodzaj_zmiany": None,
         "vat_zaksiegowany": None,
+    }
+
+
+def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """R058#3: rodzaj zmiany i kwota VAT z pól dialogu idą do tej samej funkcji co CLI. Import 180,00 EUR x 4,3100
+    = 775,80 zł, VAT 23 % = 178,43 zł (ręcznie). Poprawa błędu w innym miesiącu potrzebuje obu pól."""
+    cfg, watek, _sciezka = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    wiersz = SimpleNamespace(
+        id=7, zrodlo="poza_ksef", numer_faktury=_NUMER, pominieta=False,
+        status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
+    )
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
+
+    def _exec(self) -> QDialog.DialogCode:
+        self._odliczenie.setCurrentIndex(self._odliczenie.findData("pelne"))
+        self._rodzaj.setCurrentIndex(self._rodzaj.findData("poprawa_bledu"))
+        self._vat_zaksiegowany.setText("178,43")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef_modul.OdliczenieImportuDialog, "exec", _exec)
+    wyslane = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _watek, pole, funkcja, **_: wyslane.append((pole, funkcja)))
+
+    ekran._ustaw_odliczenie_importu()
+
+    assert len(wyslane) == 1
+    pole, funkcja = wyslane[0]
+    assert pole == ekran_modul._POL_ODLICZENIE_IMPORTU
+    assert funkcja.func is polecenia.ustaw_odliczenie_zakupu_zagranicznego
+    assert funkcja.keywords == {
+        "faktura_zakupu_id": 7,
+        "odliczenie": "pelne",
+        "rodzaj_zmiany": "poprawa_bledu",
+        "vat_zaksiegowany": "178,43",
     }
 
 
@@ -363,3 +404,159 @@ def test_dialog_magazynu_call_off_daje_argumenty_polecenia(qtbot):
     sygnatura = inspect.signature(polecenia.zapisz_call_off).parameters
     assert set(parametry) == set(sygnatura) - {"cfg", "conn", "kontekst"}
     assert parametry["nr_vat_nabywcy"] == "DE987654321"
+
+
+def _ekran_odswiezony(qtbot, cfg, watek, pomost_zadan):
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
+        ekran.odswiez()
+    return ekran
+
+
+def test_dodaj_fakture_zagraniczna_z_kolumna_12_ksieguje_w_kol12(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """R058#4: kolumna wybrana w dialogu (nie domyślna „15”) trafia do KPiR. Ręcznie: 180,00 EUR x 4,3100 = 775,80 zł
+    w kolumnie 12 (towary), prawo „pelne”, VAT nie idzie w koszt."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zapisz_profil_vat_czynny(sciezka_bazy)
+    ekran, _otwarte = _ekran_z_oknem(
+        qtbot, cfg, watek, pomost_zadan, monkeypatch, z_kursem=True, kolumna="12"
+    )
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == _POL_ZAGRANICZNY,
+    ):
+        ekran._przycisk_zagraniczny.click()
+    qtbot.waitUntil(
+        lambda: [w[0] for w in pomost_zadan.wyniki].count("faktury_zakupu_lista") >= 2,
+        timeout=5000,
+    )
+
+    assert len(zapadka_okien_bledu) == 0
+    kol12 = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT kol12_zakup_towarow FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
+        ).fetchall(),
+    )
+    assert [Decimal(k) for (k,) in kol12] == [Decimal("775.80")]
+
+
+def test_dodaj_fakture_zagraniczna_ze_srodkiem_trwalym_zapisuje_flage(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """R058#4: „Faktura dotyczy środka trwałego” z dialogu dociera do usługi. Flaga `srodek_trwaly` w
+    rejestr_vat_zakup to K_40/K_41 zamiast K_42/K_43. Kwota 775,80 zł jest poniżej progu 10 000 zł, więc odpisów nie ma."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zapisz_profil_vat_czynny(sciezka_bazy)
+    ekran, _otwarte = _ekran_z_oknem(
+        qtbot, cfg, watek, pomost_zadan, monkeypatch, z_kursem=True, srodek=True
+    )
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == _POL_ZAGRANICZNY,
+    ):
+        ekran._przycisk_zagraniczny.click()
+    qtbot.waitUntil(
+        lambda: [w[0] for w in pomost_zadan.wyniki].count("faktury_zakupu_lista") >= 2,
+        timeout=5000,
+    )
+
+    assert len(zapadka_okien_bledu) == 0
+    flagi = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE dowod_zakupu = ?", (_NUMER,)
+        ).fetchall(),
+    )
+    assert flagi == [(1,)]
+
+
+def test_przycisk_przemieszczenia_zapisuje_wdt_w_rejestrze(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """R058#4: klik „Przemieszczenie towaru (UE)” z dialogiem zapisuje WDT. Ręcznie: WDT 20 000,00 zł z 15.03.2027,
+    K_21 = 20 000,00 zł, bez VAT (art. 13 ust. 3), obowiązek 15.04.2027, więc okres 2027-04."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zapisz_profil_vat_czynny(sciezka_bazy)
+    ekran = _ekran_odswiezony(qtbot, cfg, watek, pomost_zadan)
+
+    def _exec(self) -> QDialog.DialogCode:
+        self._rodzaj.setCurrentIndex(self._rodzaj.findData("wdt"))
+        self._data.setText("2027-03-15")
+        self._kraj.setText("DE")
+        self._nr_vat_ue.setText("DE123456789")
+        self._wartosc.setText("20000,00")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef_modul.PrzemieszczenieDialog, "exec", _exec)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_PRZEMIESZCZENIE,
+    ):
+        ekran._przycisk_przemieszczenie.click()
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu.statyczne) == 1, timeout=5000)
+
+    assert [o.metoda for o in zapadka_okien_bledu.statyczne] == ["information"]
+    assert "WEW/2027/0001" in zapadka_okien_bledu.statyczne[0].tekst
+    wiersze = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT okres, dowod_sprzedazy, rodzaj, kraj, k_21 FROM rejestr_vat_przemieszczenie"
+        ).fetchall(),
+    )
+    assert [(okres, dowod, rodzaj, kraj, Decimal(k21)) for okres, dowod, rodzaj, kraj, k21 in wiersze] == [
+        ("2027-04", "WEW/2027/0001", "wdt", "DE", Decimal("20000"))
+    ]
+
+
+def test_przycisk_magazynu_call_off_zapisuje_wysylke(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """R058#4: klik „Magazyn call-off (wysyłka)” z dialogiem zapisuje wysyłkę. Ręcznie: wprowadzenie 10.01.2027,
+    termin przejęcia 12 miesięcy później, czyli 10.01.2028; wartość 15 000,00 zł."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zapisz_profil_vat_czynny(sciezka_bazy)
+    ekran = _ekran_odswiezony(qtbot, cfg, watek, pomost_zadan)
+
+    def _exec(self) -> QDialog.DialogCode:
+        self._nabywca.setText("Muster GmbH")
+        self._nr_vat_nabywcy.setText("DE987654321")
+        self._nr_vat_wlasny.setText("DE123456789")
+        self._data_wysylki.setText("2027-01-10")
+        self._data_wprowadzenia.setText("2027-01-10")
+        self._wartosc.setText("15000,00")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef_modul.CallOffDialog, "exec", _exec)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_CALL_OFF,
+    ):
+        ekran._przycisk_call_off.click()
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu.statyczne) == 1, timeout=5000)
+
+    assert [o.metoda for o in zapadka_okien_bledu.statyczne] == ["information"]
+    wiersze = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT nazwa_nabywcy, nr_vat_nabywcy, kraj, data_wysylki, data_wprowadzenia, termin_przejecia, wartosc "
+            "FROM rejestr_vat_call_off"
+        ).fetchall(),
+    )
+    assert [(*w[:6], Decimal(w[6])) for w in wiersze] == [
+        ("Muster GmbH", "DE987654321", "DE", "2027-01-10", "2027-01-10", "2028-01-10", Decimal("15000"))
+    ]
