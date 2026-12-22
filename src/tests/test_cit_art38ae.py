@@ -618,3 +618,42 @@ def test_ust_3_dwa_lata_po_6_miesiecy_nie_przenosza_stawki_na_trzeci_rok(tmp_pat
     assert "ust. 3" in str(blad.value)
     zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=ids[2], miesiac="2028-06")
     assert zaliczka.stawka == Decimal("0.19")
+
+
+def test_kurs_art38ae_roku_konczacego_sie_w_niedziele_pyta_o_piatek(tmp_path: Path):
+    """Rok 2028 kończy się w niedzielę 31.12.2028, a tabela NBP tego dnia nie ma. Usługa ma zapytać o ostatni
+    dzień roboczy, czyli piątek 29.12.2028 (art. 19 ust. 1 pkt 2 lit. a ustawy o CIT, kurs z ostatniego dnia
+    roboczego roku). Ręcznie: 1.01.2028 był sobotą, rok ma 366 dni, 365 = 52 * 7 + 1, więc 31.12.2028 to
+    sobota + 1 = niedziela, a dzień przed nią to piątek 29.12.2028. Regresja `dzien = okres.data_do` wysłałaby
+    do NBP 2028-12-31 i ten test by ją złapał."""
+    _cfg, conn = _zaloz_spolke(tmp_path, date(2026, 1, 1))
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2028",
+        data_od=date(2028, 1, 1),
+        data_do=date(2028, 12, 31),
+    )
+    zapytane: list[str] = []
+
+    def odpowiedz(request: httpx.Request) -> httpx.Response:
+        dzien = request.url.path.rstrip("/").rsplit("/", 1)[-1]
+        zapytane.append(dzien)
+        tresc = (
+            '[{"table":"A","no":"250/A/NBP/2028","effectiveDate":"%s",'
+            '"rates":[{"currency":"euro","code":"EUR","mid":4.2000}]}]' % dzien
+        )
+        return httpx.Response(200, text=tresc)
+
+    with mock.patch.object(nbp, "_dzis", lambda: date.max):
+        kurs = uslugi_cit.zapisz_kurs_roku_art38ae(
+            conn,
+            kontekst=kontekst_testowy("kurs NBP do progu art. 38ae"),
+            okres_id=okres_id,
+            client=httpx.Client(transport=httpx.MockTransport(odpowiedz)),
+        )
+    assert zapytane == ["2028-12-29"]
+    assert kurs.dzien_kursu == date(2028, 12, 29)
