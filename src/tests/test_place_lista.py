@@ -1451,3 +1451,34 @@ def wpis_choroby_na_liscie(cfg, conn, kontekst, umowa_id: int, *, od: str = "202
     lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
     _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
     return _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od=od, do=do, przyczyna=przyczyna).id
+
+
+def test_zatwierdzenie_odmawia_pozycji_liczonej_przed_zatwierdzeniem_innej_listy_osoby(tmp_path, conn, kontekst):
+    """Ta sama osoba ma listę za styczeń (wypłata 10.02) i za luty (wypłata 10.03). Pozycję lutego dopisano,
+    zanim zatwierdzono styczeń, więc jej narastanie liczyło się bez zatwierdzonego brutto 6000 zł ze stycznia.
+    Zatwierdzenie nie przelicza pozycji, więc lista lutego się nie zatwierdzi, dopóki pozycji nie usunie się
+    i nie doda ponownie. Bez tej odmowy lista lutego przeszłaby z kwotami policzonymi bez stycznia."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_sty = _lista(cfg, conn, kontekst, miesiac="2026-01", data_wyplaty="2026-02-10", numer="1/2026")
+    lista_lut = _lista(cfg, conn, kontekst, miesiac="2026-02", data_wyplaty="2026-03-10", numer="2/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_sty, umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    pozycja_lut = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_lut, umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_sty, dzisiaj=date(2026, 3, 10))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_lut, dzisiaj=date(2026, 3, 10))
+    assert blad.value.kod == "place.stan_listy"
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_lut,)).fetchone()[0] != "zatwierdzona"
+
+    uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_lut)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_lut, umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_lut, dzisiaj=date(2026, 3, 10))
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_lut,)).fetchone()[0] == "zatwierdzona"
