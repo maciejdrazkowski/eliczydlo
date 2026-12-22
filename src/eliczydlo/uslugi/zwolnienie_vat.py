@@ -1014,7 +1014,7 @@ def naliczony_przed_utrata(
         "FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
         "LEFT JOIN zakup_zwiazany_ze_sprzedaza z ON z.faktura_zakupu_id = r.faktura_zakupu_id "
-        "WHERE r.okres LIKE ? AND (r.prawo_do_odliczenia != 'brak' OR f.zrodlo = 'ksef') "
+        "WHERE r.okres LIKE ? AND r.anulowany_powod IS NULL AND (r.prawo_do_odliczenia != 'brak' OR f.zrodlo = 'ksef') "
         "ORDER BY r.okres, r.faktura_zakupu_id",
         (f"{rok:04d}-%",),
     ).fetchall()
@@ -1184,13 +1184,13 @@ def _zakup_przed_utrata(
     Środek trwały (flaga w rejestrze albo wiersz ewidencji) odmawia tylko przy ustawieniu decyzji:
     decyzja zapisana przed oznaczeniem zakupu jako środka musi dać się cofnąć."""
     wiersz = conn.execute(
-        "SELECT okres, srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        "SELECT okres, srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(
-            f"Faktura zakupu {faktura_zakupu_id} nie ma wiersza w rejestrze VAT zakupów "
-            "(brak prawa do odliczenia albo faktura nie zasilona)."
+            f"Faktura zakupu {faktura_zakupu_id} nie ma aktywnego wiersza w rejestrze VAT zakupów "
+            "(brak prawa do odliczenia, faktura nie zasilona albo wycofana)."
         )
     okres, flaga_srodka = wiersz
     jest_srodek = bool(flaga_srodka) or conn.execute(

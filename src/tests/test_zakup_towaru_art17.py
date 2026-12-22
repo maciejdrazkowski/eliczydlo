@@ -688,4 +688,22 @@ def test_drugie_storno_tej_samej_faktury_to_odmowa_bez_wiersza(cfg, conn):
     assert _rzad(conn, "SELECT count(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL") == [(1,)]
 
 
+def test_wycofana_dostawa_nie_daje_korekty_rocznej_a_ponowny_wpis_daje_jedna(cfg, conn, monkeypatch):
+    """Netto 10 000,00 zł, VAT 2 300,00 zł, proporcja z art. 90 w roku zakupu 0,60 (obrót roku poprzedniego
+    ustawiony w teście). Dostawa wycofana i wpisana ponownie, proporcja roczna 0,70 (obrót 700 z 1000 ustawiony w teście,
+    bo sprzedaż to osobny odczyt). Ręcznie: VAT nieodliczony przy 0,60 = 2 300 x 0,40 = 920,00; przy 0,70 = 2 300 x 0,30
+    = 690,00; różnica 230,00 zł. Wycofany wpis (też 0,60) nie daje korekty, więc K_45 jest jedna: dla wpisu ponownego."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi import korekty_vat
+
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("0.60")))
+    wynik = _dodaj(cfg, conn, odliczenie="proporcja-art90")
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+    ponownie = _dodaj(cfg, conn, odliczenie="proporcja-art90")
+    monkeypatch.setattr(korekty_vat, "_obroty_roku", lambda _conn, _rok: (Decimal("700"), Decimal("1000")))
+
+    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {ponownie.faktura_zakupu_id: Decimal("230")}
+
+
 

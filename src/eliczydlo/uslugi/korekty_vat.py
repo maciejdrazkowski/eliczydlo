@@ -130,15 +130,16 @@ def _waliduj_prawo(prawo: str, proporcja: Decimal | None) -> None:
 
 
 def _zakup_z_rejestru(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlite3.Row:
+    """Aktywny wiersz rejestru zakupu. Wycofana dostawa (`anulowany_powod`) nie ma korekt: jej VAT nie wchodzi do JPK."""
     conn.row_factory = sqlite3.Row
     wiersz: sqlite3.Row | None = conn.execute(
-        "SELECT r.* FROM rejestr_vat_zakup r WHERE r.faktura_zakupu_id = ?",
+        "SELECT r.* FROM rejestr_vat_zakup r WHERE r.faktura_zakupu_id = ? AND r.anulowany_powod IS NULL",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(
-            f"Faktura zakupu #{faktura_zakupu_id} nie ma wpisu w rejestrze VAT: najpierw "
-            "zaksięguj ją, potem wpisuj korektę.",
+            f"Faktura zakupu #{faktura_zakupu_id} nie ma aktywnego wpisu w rejestrze VAT (brak wpisu albo "
+            "wycofana). Korektę wpisuje się tylko do aktywnego wpisu zakupu.",
             kod="korekty.brak_wpisu_zakupu",
         )
     return wiersz
@@ -360,7 +361,8 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
     for w in conn.execute(
         "SELECT p.faktura_zakupu_id, p.numer_pojazdu, r.data_zakupu, r.dowod_zakupu, r.okres "
         "FROM rejestr_vat_pojazd p JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = p.faktura_zakupu_id "
-        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0"
+        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0 "
+        "AND r.anulowany_powod IS NULL"
     ).fetchall():
         dzien = date.fromisoformat(w["data_zakupu"])
         wyslano = _data_wyslania_jpk(conn, w["okres"])
@@ -378,7 +380,8 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
         "FROM rejestr_vat_zmiana_przeznaczenia z "
         "JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = z.faktura_zakupu_id "
         "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = z.faktura_zakupu_id "
-        "WHERE z.prawo_do_odliczenia = 'pelne' AND z.podstawa_pelnego = 'ewidencja'"
+        "WHERE z.prawo_do_odliczenia = 'pelne' AND z.podstawa_pelnego = 'ewidencja' "
+        "AND r.anulowany_powod IS NULL"
     ).fetchall():
         dzien = date.fromisoformat(w["data_zmiany"])
         zdarzenia.append(
@@ -455,7 +458,7 @@ def _vat_nieodliczony_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     wiersze = conn.execute(
         "SELECT r.faktura_zakupu_id, r.prawo_do_odliczenia, r.proporcja_odliczenia "
         "FROM rejestr_vat_zakup r "
-        "WHERE r.okres >= ? AND r.okres <= ?",
+        "WHERE r.okres >= ? AND r.okres <= ? AND r.anulowany_powod IS NULL",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     return sum(
@@ -1369,7 +1372,8 @@ def _korekty_do_15000(
 def _ma_wpis(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
     return (
         conn.execute(
-            "SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+            "SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
+            (faktura_zakupu_id,),
         ).fetchone()
         is not None
     )
@@ -1691,7 +1695,7 @@ def _zakup_zle_dlugi(
     kandydaci = conn.execute(
         "SELECT r.*, f.brutto AS brutto_faktury FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE r.prawo_do_odliczenia != 'brak' AND r.kasowa = 0 "
+        "WHERE r.prawo_do_odliczenia != 'brak' AND r.kasowa = 0 AND r.anulowany_powod IS NULL "
         "AND r.data_zakupu >= ? AND r.data_zakupu <= ? ORDER BY r.faktura_zakupu_id",
         (poczatek_okna.isoformat(), _koniec_miesiaca(okres).isoformat()),
     ).fetchall()
@@ -1933,7 +1937,8 @@ def _korekty_zakupu_na_minus(
     kandydaci = conn.execute(
         "SELECT r.*, f.brutto AS brutto_faktury FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE r.kasowa = 0 AND r.data_zakupu >= ? AND r.data_zakupu <= ? ORDER BY r.faktura_zakupu_id",
+        "WHERE r.kasowa = 0 AND r.anulowany_powod IS NULL AND r.data_zakupu >= ? AND r.data_zakupu <= ? "
+        "ORDER BY r.faktura_zakupu_id",
         (poczatek.isoformat(), koniec.isoformat()),
     ).fetchall()
     for kor in kandydaci:
@@ -2037,7 +2042,7 @@ def korekty_roczne_zakupu(conn: sqlite3.Connection, rok: int) -> dict[int, Decim
     różnicy do 2 punktów): to wybór podatnika, a pełna korekta zawsze wystarcza."""
     wiersze = conn.execute(
         "SELECT r.faktura_zakupu_id, r.proporcja_odliczenia FROM rejestr_vat_zakup r "
-        "WHERE r.okres >= ? AND r.okres <= ? AND r.prawo_do_odliczenia = 'czesciowe' "
+        "WHERE r.okres >= ? AND r.okres <= ? AND r.prawo_do_odliczenia = 'czesciowe' AND r.anulowany_powod IS NULL "
         "AND r.srodek_trwaly = 0 AND r.proporcja_odliczenia IS NOT NULL "
         "AND r.faktura_zakupu_id NOT IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd) "
         "ORDER BY r.faktura_zakupu_id",
