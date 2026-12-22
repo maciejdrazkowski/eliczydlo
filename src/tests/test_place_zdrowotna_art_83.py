@@ -158,12 +158,33 @@ def test_ust_2a_czesciowe_zwolnienie_powyzej_limitu_obniza_skladke():
     assert w.zdrowotna == Decimal("16.42")
 
 
-def test_ust_2a_czesciowe_zwolnienie_ponizej_limitu_zostawia_dziewiec_procent():
-    # Zwolnienie 50 zł: składka od części wolnej (50 − 6,85) × 9 % = 3,88 nie przekracza 16,42 zł, więc
-    # ust. 2a nie obniża składki. Składka zostaje 9 % × 604,03 = 54,36. Decyzja właściciela: ust. 1 z zaliczką
-    # od części opodatkowanej w takim przypadku nie działa (patrz raport).
+def test_ust_2a_czesciowe_zwolnienie_ponizej_limitu_obniza_do_sumy_z_czesci_opodatkowanej():
+    # Zwolnienie 50 zł z 700 zł. Składka od części wolnej: (50 − 6,85) × 9 % = 3,88 (nie więcej niż 16,42).
+    # Składka od części opodatkowanej: 9 % × (650 − 89,12) = 50,48. Zaliczka od części opodatkowanej:
+    # 650 − 89,12 − 232,14 (KUP proporcjonalny do 650/700) = 328,74 → 329; 17 % × 329 = 55,93 − 43,76 = 12,17.
+    # Limit: 3,88 + min(50,48; 12,17) = 16,05. Przed poprawką (jedna gałąź ust. 2a) było 54,36.
     w = _wylicz(zwolniony=Decimal("50"))
-    assert w.zdrowotna == Decimal("54.36")
+    assert w.zdrowotna == Decimal("16.05")
+
+
+def test_ust_2a_zwolnienie_211_daje_zaliczke_z_czesci_wolnej_i_zero_z_opodatkowanej():
+    # 211 zł: (211 − 28,93) × 9 % = 16,39 (< 16,42). Część opodatkowana 489 − 67,04 − 174,64 = 247,32 → 247,
+    # 17 % × 247 = 41,99 − 43,76 < 0, czyli zero. Limit: 16,39 + 0 = 16,39.
+    w = _wylicz(zwolniony=Decimal("211"))
+    assert w.zdrowotna == Decimal("16.39")
+
+
+def test_ust_2a_zwolnienie_212_daje_zaliczke_bez_zwolnienia():
+    # 212 zł: (212 − 29,07) × 9 % = 16,46 > 16,42, więc część wolna daje 16,42. Część opodatkowana: zero jak wyżej.
+    w = _wylicz(zwolniony=Decimal("212"))
+    assert w.zdrowotna == Decimal("16.42")
+
+
+def test_art_83_ma_wlasny_pit2_gdy_wniosek_31c_wylacza_pomniejszenie_w_pit():
+    # Wniosek z art. 31c wyłącza 1/12 w zaliczce PIT tej pozycji, ale zaliczka z art. 83 ust. 2b ma PIT-2 z
+    # oświadczenia: 17 % × 354 = 60,18 − 43,76 = 16,42, więc składka 16,42. Bez 1/12 byłoby 60,18 i składka 54,36.
+    assert _wylicz(pit2=False, pit2_art_83=True).zdrowotna == Decimal("16.42")
+    assert _wylicz(pit2=False).zdrowotna == Decimal("54.36")
 
 
 def test_regula_2021_kwota_zmniejszajaca_i_brak_jej_w_2026():
@@ -197,6 +218,26 @@ def jdg(tmp_path: Path):
     db.migruj(conn)
     oznacz_podmiot(conn)
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa sp. z o.o.", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": date(2027, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "zus": {"platnik_pobiera_wynagrodzenie": False},
+        },
+    )
+    conn = db.polacz(tmp_path / "spolka.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
     yield cfg, conn
     conn.close()
 
@@ -289,13 +330,73 @@ def test_usluga_umowa_o_prace_zwolniona_do_26_lat_obniza_do_16_42(jdg, rejestr_2
     assert _zdrowotna_pozycji(cfg, conn, umowa_id=umowa_id, brutto="700") == Decimal("16.42")
 
 
-def test_usluga_powolanie_bez_umowy_o_prace_zostaje_przy_9_procent(jdg, rejestr_2027):
+def test_usluga_powolanie_bez_umowy_o_prace_zostaje_przy_9_procent(spolka, rejestr_2027):
     # Art. 83 ust. 1 obejmuje płatnika z art. 85 ust. 1–13; powołanie bez umowy o pracę do niego nie należy.
-    # Brak obniżenia: 9 % × 500 = 45,00 zł.
-    cfg, conn = jdg
+    # Brak obniżenia: 9 % × 500 = 45,00 zł. Powołanie dotyczy spółki, więc test idzie na fixturze spółki.
+    cfg, conn = spolka
     _stopa(cfg, conn)
     umowa_id = _umowa(
         cfg, conn, pesel=PESEL_ZARZAD, rodzaj="powolanie", kod_tytulu="225000", kup="podstawowe",
         wymiar_etatu=None, pit2=True, zarzad_inny_platnik=False,
     )
     assert _zdrowotna_pozycji(cfg, conn, umowa_id=umowa_id, brutto="500") == Decimal("45.00")
+
+
+def _lista(cfg, conn, *, numer: str, data_wyplaty: str) -> int:
+    return uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista"),
+        miesiac_tekst=MIESIAC_LISTY,
+        data_wyplaty_tekst=data_wyplaty,
+        numer_tekst=numer,
+    )
+
+
+def _zdrowotna_w_liscie(cfg, conn, *, lista_id: int, umowa_id: int, brutto: str) -> Decimal:
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja"),
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst=brutto,
+    )
+    (zdrowotna,) = conn.execute("SELECT zdrowotna FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()
+    return Decimal(zdrowotna)
+
+
+def test_druga_wyplata_w_miesiacu_liczy_limit_narastajaco_z_zatwierdzonej_listy(jdg, rejestr_2027):
+    # Osoba do 26 lat, PIT-2, etat: 6000 zł na zatwierdzonej liście i premia 1000 zł na drugiej, obie zwolnione
+    # z pkt 148. Pierwsza pozycja: 9 % × (6000 − 822,60) = 465,97. Miesiąc: 7000 − 959,70 = 6040,30, 9 % = 543,63;
+    # zaliczka z art. 83 za miesiąc (KUP 250 i 1/12 raz): 17 % × 5790 − 43,76 = 940,54, nie wiąże.
+    # Premia: 543,63 − 465,97 = 77,66 = 9 % × 862,90, bez drugiego KUP i drugiego 1/12 (przed poprawką 60,45).
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa_id = _umowa(
+        cfg, conn, pesel=PESEL_MLODY, rodzaj="umowa_o_prace", kod_tytulu="011000", kup="podstawowe",
+        wymiar_etatu="1/1", pit2=True,
+    )
+    lista_1 = _lista(cfg, conn, numer="11/2027", data_wyplaty="2027-12-10")
+    assert _zdrowotna_w_liscie(cfg, conn, lista_id=lista_1, umowa_id=umowa_id, brutto="6000") == Decimal("465.97")
+    uslugi_place.zatwierdz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_1, dzisiaj=date(2027, 12, 15)
+    )
+
+    lista_2 = _lista(cfg, conn, numer="12/2027", data_wyplaty="2027-12-20")
+    assert _zdrowotna_w_liscie(cfg, conn, lista_id=lista_2, umowa_id=umowa_id, brutto="1000") == Decimal("77.66")
+
+
+def test_lista_robocza_nie_wchodzi_do_sumy_miesiaca_art_83(jdg, rejestr_2027):
+    # Ta sama premia 1000 zł, ale pierwsza lista za miesiąc jest robocza, więc nie ma zatwierdzonej sumy. Pozycja
+    # liczy się sama: 17 % × (1000 − 137,10 − 250) − 43,76 = 17 % × 613 − 43,76 = 60,45 < 77,66.
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa_id = _umowa(
+        cfg, conn, pesel=PESEL_MLODY, rodzaj="umowa_o_prace", kod_tytulu="011000", kup="podstawowe",
+        wymiar_etatu="1/1", pit2=True,
+    )
+    lista_1 = _lista(cfg, conn, numer="11/2027", data_wyplaty="2027-12-10")
+    _zdrowotna_w_liscie(cfg, conn, lista_id=lista_1, umowa_id=umowa_id, brutto="6000")
+    lista_2 = _lista(cfg, conn, numer="12/2027", data_wyplaty="2027-12-20")
+    assert _zdrowotna_w_liscie(cfg, conn, lista_id=lista_2, umowa_id=umowa_id, brutto="1000") == Decimal("60.45")

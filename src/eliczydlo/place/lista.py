@@ -354,6 +354,21 @@ def suma_roku_wyplaty_osoby(
     return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
 
 
+def pozycje_miesiaca_zatwierdzone(
+    conn: sqlite3.Connection, umowa_id: int, *, miesiac_naleznosci: str, rok_wyplaty: int
+) -> list[PozycjaListy]:
+    """Pozycje tej umowy z ZATWIERDZONYCH list za `miesiac_naleznosci` z wypłatą w `rok_wyplaty`, w kolejności
+    zapisu. Druga wypłata w miesiącu liczy z nich limit art. 83 narastająco; listy robocze się nie liczą."""
+    wiersze = conn.execute(
+        "SELECT " + ", ".join(f"p.{kolumna}" for kolumna in (*_KOLUMNY_POZYCJI, "dni_przepracowane"))
+        + " FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona' AND l.miesiac_naleznosci = ? "
+        "AND substr(l.data_wyplaty, 1, 4) = ? AND p.umowa_placowa_id = ? ORDER BY p.id",
+        (miesiac_naleznosci, str(rok_wyplaty), umowa_id),
+    ).fetchall()
+    return [_z_wiersza_pozycji(w) for w in wiersze]
+
+
 def dochod_pit_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
     """Dochod PIT (podstawa zaliczki po KUP i składkach) osoby z POZYCJI LIST ZATWIERDZONYCH, narastająco
     w roku wypłaty, tylko z umów o pracę. Od niego zależy, która część zaliczki wchodzi w 32 % (art. 32 ust. 2
