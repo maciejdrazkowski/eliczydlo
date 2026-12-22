@@ -795,6 +795,81 @@ def test_cofniecie_decyzji_z_ekranu_usuwa_wplate_utworzona(qtbot, tmp_path, pomo
         watek.wait()
 
 
+def test_rozdzial_zakupu_z_okna_przekazuje_przydzialy_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Rozdziel zapłatę zakupu…”: tekst `ID:KWOTA; ID:KWOTA` z pola zamienia się na pary (id faktury zakupu,
+    tekst kwoty), a pozycją jest wydatek z zaznaczonego wiersza „do przejrzenia”. Sumę sprawdza usługa; atrapa tylko
+    zapamiętuje argumenty. Wydatek 1 230,00 zł, przydziały 1 000,00 zł i 230,00 zł (suma równa wydatkowi)."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    pozycje: list[int] = []
+    cfg, watek, _sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: pozycje.append(
+            _dodaj_pozycje_wyciagu(conn, data_waluty=f"{OKRES}-10", kwota="-1230.00", opis="przelew za dwie faktury")
+        ),
+    )
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.update(kwargs, pozycja_id=pozycja_id)
+
+    monkeypatch.setattr(gui_polecenia, "rozdziel_zaplate_zakupu", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.QInputDialog.getText",
+        lambda *a, **k: ("12:1000,00; 13:230,00", True),
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        ekran._rozdziel_zakupu()
+
+        qtbot.waitUntil(lambda: przekazane.get("przydzialy") == [(12, "1000,00"), (13, "230,00")], timeout=5000)
+        assert przekazane["pozycja_id"] == pozycje[0]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_cofnij_rozdzial_zakupu_z_okna_przekazuje_pozycje_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Cofnij rozdział zakupu…”: id wydatku z dialogu idzie do `polecenia.cofnij_rozdzial_zakupu` tą samą usługą
+    co CLI `bank cofnij-rozdzial-zakupu` i strona. Potwierdzenie pytania jest przyjęte."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, _sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    przekazane: list[int] = []
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.append(pozycja_id)
+
+    monkeypatch.setattr(gui_polecenia, "cofnij_rozdzial_zakupu", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *a, **k: (7, True))
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.QMessageBox.question",
+        lambda *a, **k: QMessageBox.StandardButton.Yes,
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        ekran._cofnij_rozdzial_zakupu()
+
+        qtbot.waitUntil(lambda: przekazane == [7], timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def _monkeypatch_dialog_wybor(monkeypatch, wybor: tuple[str, int | None]) -> None:
     """Omija modalne `exec` (nigdy nie domyka się pod offscreen) i
     wymusza wybór, jakby właściciel zaznaczył dany radiobutton i

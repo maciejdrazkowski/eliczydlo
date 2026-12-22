@@ -5668,6 +5668,33 @@ def cofnij_przypisanie(
     return uslugi_bank.cofnij_przypisanie(cfg, conn, pozycja_id, kontekst=kontekst)
 
 
+def rozdziel_zaplate_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    przydzialy: list[tuple[int, str]],
+    kontekst: Kontekst,
+) -> None:
+    """Rozdział wydatku z wyciągu na kilka faktur zakupu w złotych (`bank rozdziel-zakupu`, okno i strona). Kwoty idą
+    jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_zaplate_zakupu`; `cfg` nieużywane
+    (sygnatura jednolita z resztą wątku roboczego)."""
+    uslugi_bank.rozdziel_zaplate_zakupu(
+        conn,
+        pozycja_id,
+        przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
+        kontekst=kontekst,
+    )
+
+
+def cofnij_rozdzial_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> None:
+    """Cofnięcie rozdziału wydatku na faktury zakupu (`bank cofnij-rozdzial-zakupu`, okno i strona). Cienki wrapper
+    na `uslugi.bank.cofnij_rozdzial_zakupu`; `cfg` nieużywane, jak wyżej."""
+    uslugi_bank.cofnij_rozdzial_zakupu(conn, pozycja_id, kontekst=kontekst)
+
+
 def oznacz_bez_dopasowania(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
 ) -> None:

@@ -119,6 +119,8 @@ _POL_ODRZUC = "bank_odrzucz_propozycje"
 _POL_DECYZJE = "bank_decyzje_propozycji"
 _POL_COFNIJ = "bank_cofnij_decyzje_propozycji"
 _POL_COFNIJ_PRZYPISANIE = "bank_cofnij_przypisanie"
+_POL_ROZDZIEL_ZAKUPU = "bank_rozdziel_zakupu"
+_POL_COFNIJ_ROZDZIAL_ZAKUPU = "bank_cofnij_rozdzial_zakupu"
 _POL_COFNIJ_BRAK = "bank_cofnij_brak"
 _POL_SALDA = "bank_salda"
 _POL_ROZSTRZYGNIJ_SALDA = "bank_rozstrzygnij_salde"
@@ -615,6 +617,11 @@ class EkranBank(QWidget):
         self._przycisk_cofnij_przypisanie.clicked.connect(self._cofnij_przypisanie)
         self._przycisk_cofnij_brak = QPushButton("Cofnij „brak dopasowania”…")
         self._przycisk_cofnij_brak.clicked.connect(self._cofnij_brak)
+        self._przycisk_rozdziel_zakupu = QPushButton("Rozdziel zapłatę zakupu…")
+        self._przycisk_rozdziel_zakupu.setEnabled(False)
+        self._przycisk_rozdziel_zakupu.clicked.connect(self._rozdziel_zakupu)
+        self._przycisk_cofnij_rozdzial_zakupu = QPushButton("Cofnij rozdział zakupu…")
+        self._przycisk_cofnij_rozdzial_zakupu.clicked.connect(self._cofnij_rozdzial_zakupu)
 
         self._etykieta_do_przejrzenia = QLabel(
             "Uruchom „Dopasuj automatycznie” powyżej, żeby zobaczyć pozycje "
@@ -629,6 +636,8 @@ class EkranBank(QWidget):
         pasek_do_przejrzenia.addWidget(self._przycisk_rozstrzygnij)
         pasek_do_przejrzenia.addWidget(self._przycisk_cofnij_przypisanie)
         pasek_do_przejrzenia.addWidget(self._przycisk_cofnij_brak)
+        pasek_do_przejrzenia.addWidget(self._przycisk_rozdziel_zakupu)
+        pasek_do_przejrzenia.addWidget(self._przycisk_cofnij_rozdzial_zakupu)
         pasek_do_przejrzenia.addStretch()
         karta_do_przejrzenia.uklad.addLayout(pasek_do_przejrzenia)
 
@@ -800,6 +809,8 @@ class EkranBank(QWidget):
             _POL_REGULA_USUN,
             _POL_IMPORT_CSV,
             _POL_IMPORT_MT940,
+            _POL_ROZDZIEL_ZAKUPU,
+            _POL_COFNIJ_ROZDZIAL_ZAKUPU,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -968,6 +979,9 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_COFNIJ_BRAK:
             self._ustaw_zajety(False)
             self._po_cofnieciu_brak()
+        elif id_polecenia in (_POL_ROZDZIEL_ZAKUPU, _POL_COFNIJ_ROZDZIAL_ZAKUPU):
+            self._ustaw_zajety(False)
+            self._po_rozdziale_zakupu()
         elif id_polecenia == _POL_REGULA_DODAJ:
             self._ustaw_zajety(False)
             self._po_decyzji_reguly("Reguła tytułu dodana.")
@@ -1074,6 +1088,9 @@ class EkranBank(QWidget):
     def _selekcja_do_przejrzenia_zmieniona(self) -> None:
         indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
         self._przycisk_rozstrzygnij.setEnabled(
+            bool(indeksy) and indeksy[0].row() < len(self._do_przejrzenia)
+        )
+        self._przycisk_rozdziel_zakupu.setEnabled(
             bool(indeksy) and indeksy[0].row() < len(self._do_przejrzenia)
         )
 
@@ -1286,6 +1303,66 @@ class EkranBank(QWidget):
             opis=f"Cofnięcie przypisania pozycji wyciągu #{pozycja_id}.",
         )
 
+    def _rozdziel_zakupu(self) -> None:
+        # Kwoty wpisuje właściciel jako `ID:KWOTA;...`, jak w `bank rozdziel-zakupu`. Sumę i resztę sprawdza usługa,
+        # okno tylko zbiera tekst.
+        indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._do_przejrzenia):
+            return
+        wiersz = self._do_przejrzenia[indeksy[0].row()]
+        tekst, wpisano = QInputDialog.getText(
+            self,
+            "Rozdziel zapłatę zakupu",
+            f"Faktury zakupu i kwoty z wydatku #{wiersz.pozycja_id} ({wiersz.kwota} zł), np. 12:1000,00; 13:230,00:",
+        )
+        if not wpisano:
+            return
+        przydzialy: list[tuple[int, str]] = []
+        for czesc in (c.strip() for c in tekst.split(";")):
+            if not czesc:
+                continue
+            id_txt, dwukropek, kwota = czesc.partition(":")
+            if not dwukropek or not id_txt.strip().isdigit():
+                QMessageBox.warning(
+                    self, "Rozdziel zapłatę zakupu", f"Przydział {czesc!r} ma postać ID:KWOTA, np. 12:1000,00."
+                )
+                return
+            przydzialy.append((int(id_txt), kwota.strip()))
+        if not przydzialy:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ROZDZIEL_ZAKUPU,
+            polecenia.rozdziel_zaplate_zakupu,
+            wiersz.pozycja_id,
+            opis=f"Rozdział wydatku #{wiersz.pozycja_id} na {len(przydzialy)} faktur zakupu.",
+            przydzialy=przydzialy,
+        )
+
+    def _cofnij_rozdzial_zakupu(self) -> None:
+        # Id wydatku wpisuje właściciel, bo rozdzielony wydatek nie ma wiersza w „do przejrzenia”.
+        pozycja_id, wpisano = QInputDialog.getInt(
+            self, "Cofnij rozdział zakupu", "Id wydatku z wyciągu:", 1, 1, 2_000_000_000
+        )
+        if not wpisano:
+            return
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Cofnąć rozdział zakupu?",
+            f"Cofnąć rozdział wydatku #{pozycja_id} na faktury zakupu? Faktury wrócą do nieopłaconych.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_ROZDZIAL_ZAKUPU,
+            polecenia.cofnij_rozdzial_zakupu,
+            pozycja_id,
+            opis=f"Cofnięcie rozdziału wydatku #{pozycja_id}.",
+        )
+
     def _cofnij_brak(self) -> None:
         # Id pozycji wpisuje właściciel, bo pozycja z rozstrzygnięciem „brak dopasowania” nie ma wiersza na tym ekranie.
         pozycja_id, wpisano = QInputDialog.getInt(
@@ -1314,6 +1391,14 @@ class EkranBank(QWidget):
             self,
             "Cofnięcie „brak dopasowania”",
             "Rozstrzygnięcie cofnięte — pozycja wróciła do przejrzenia. Uruchom „Dopasuj automatycznie”, żeby ją zobaczyć na liście.",
+        )
+        self._pokaz()
+
+    def _po_rozdziale_zakupu(self) -> None:
+        QMessageBox.information(
+            self,
+            "Rozdział zapłaty zakupu",
+            "Zmiana zapisana. Rozdzielony wydatek znika z listy „do przejrzenia”, a po cofnięciu na nią wraca.",
         )
         self._pokaz()
 
@@ -1446,6 +1531,7 @@ class EkranBank(QWidget):
         self._przycisk_dodaj_regule.setEnabled(not zajety)
         if zajety:
             self._przycisk_rozstrzygnij.setEnabled(False)
+            self._przycisk_rozdziel_zakupu.setEnabled(False)
             self._przycisk_rozstrzygnij_salda.setEnabled(False)
             self._przycisk_zatwierdz.setEnabled(False)
             self._przycisk_odrzucz.setEnabled(False)
