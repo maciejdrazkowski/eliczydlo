@@ -58,7 +58,7 @@ from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 NIP_A = NIP_TESTOWY
-NIP_B = "1132986013"
+NIP_B = "1132986010"
 ROK = 2026
 
 
@@ -411,6 +411,36 @@ def test_rejestr_wskazujacy_config_innej_firmy_jest_odmowa(
     assert przelacznik.cfg.firma_nip == NIP_A
 
 
+def test_odmowa_wyboru_z_listy_naglowka_cofa_liste_i_powloke_na_firme_otwarta(
+    qtbot, tmp_path, dwa_podmioty, przelacznik_na_a
+):
+    """Wybór firmy B z listy w nagłówku zostaje odrzucony (rejestr wskazuje dla B config
+    firmy A). Firma A jest nadal otwarta, więc lista i `KontekstPowloki` mają wskazywać A.
+
+    Ręcznie: lista ma dwie pozycje (A na indeksie 0, B na indeksie 1). Po odmowie bieżąca
+    pozycja to 0, a powyższy wybór B znika. Bez poprawki lista zostaje na B (indeks 1), powiększając
+    kontekst do B, a ponowny wybór B nie emituje sygnału, bo indeks się nie zmienił."""
+    a, _b, _rejestr = dwa_podmioty
+    klamiacy = tmp_path / "klamiacy.toml"
+    rejestr_podmiotow.dopisz(NIP_B, "Firma B", a.plik_config, sciezka=klamiacy)
+    przelacznik = przelacznik_na_a
+    przelacznik._rejestr = klamiacy
+    okno = przelacznik.okno
+    assert okno is not None
+    lista = okno._naglowek.wybor_podmiotu._lista
+    indeks_b = lista.findData(NIP_B)
+    assert indeks_b >= 0
+
+    with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=5000) as blok:
+        lista.setCurrentIndex(indeks_b)
+
+    assert isinstance(blok.args[0], OknoError)
+    assert przelacznik.okno is okno
+    assert przelacznik.cfg.firma_nip == NIP_A
+    assert lista.itemData(lista.currentIndex()) == NIP_A
+    assert okno.kontekst_powloki.entity_id == NIP_A
+
+
 NIP_FALSZYWY = "9512345678"
 
 
@@ -463,6 +493,8 @@ def test_odmowa_wyboru_z_naglowka_cofa_nip_i_kontekst_do_firmy_otwartej(
     assert okno.kontekst_powloki.entity_id == NIP_A
     assert okno._naglowek.wybor_podmiotu.entity_id() == NIP_A
     assert lista.currentIndex() == 0
+    # Następne zlecenie idzie już na firmę otwartą: koperta niesie NIP A, nie NIP B.
+    assert okno.kontekst_powloki.koperta().entity_id == NIP_A
 
 
 # --- fallback entity_id zniknął ------------------------------------
@@ -592,3 +624,42 @@ def test_przycisk_dodaj_podmiot_jest_czynny_i_pokazuje_procedure(
     okno = zapadka_okien_bledu.statyczne[0]
     assert "eliczydlo podmiot zaloz" in okno.tekst
     assert "--nip" in okno.tekst
+
+
+def test_polecenie_z_procedury_podmiotu_przechodzi_parser_cli(monkeypatch):
+    """Wklejone z okna polecenie po podstawieniu wartości ma przejść parser CLI z kompletą opcji.
+
+    Sprawdza sam tekst, nie tylko obecność `--nip`: bez `--forma` polecenie dociera do adaptera
+    z `forma=None` i odmawia (`inicjacja.forma_prawna_brak`). Podstawione wartości: katalog /tmp/nowa,
+    NIP 1122003017 (suma kontrolna poprawna), nazwa "Firma Testowa", forma jdg, data 2026-01-01."""
+    import shlex
+
+    from eliczydlo import __main__ as cli
+    from eliczydlo.gui.screens import centrum_podmioty
+
+    linia = next(
+        wiersz.strip()
+        for wiersz in centrum_podmioty._PROCEDURA_DODAJ_PODMIOT.splitlines()
+        if wiersz.strip().startswith("eliczydlo podmiot zaloz")
+    )
+    podstawione = (
+        linia.replace("<pusty katalog>", "/tmp/nowa")
+        .replace("<NIP>", "1122003017")
+        .replace('"<nazwa firmy>"', '"Firma Testowa"')
+        .replace("<jdg|sp_zoo|sp_cywilna>", "jdg")
+        .replace("RRRR-MM-DD", "2026-01-01")
+    )
+    assert "<" not in podstawione
+
+    przechwycone: list[object] = []
+    monkeypatch.setattr(cli, "_polecenie_podmiot_zaloz", lambda args: przechwycone.append(args) or 0)
+    assert cli._uruchom(shlex.split(podstawione)[1:]) == 0
+
+    args = przechwycone[0]
+    assert (args.katalog, args.nip, args.nazwa, args.forma, args.data_rozpoczecia) == (
+        "/tmp/nowa",
+        "1122003017",
+        "Firma Testowa",
+        "jdg",
+        "2026-01-01",
+    )

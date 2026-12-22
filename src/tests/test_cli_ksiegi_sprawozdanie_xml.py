@@ -14,7 +14,7 @@ from tests.test_ksiegi_sprawozdanie_xml import _uzupelnij_config
 def test_xml_w_cli_odmawia_bez_tekstow_a_po_nich_podaje_wskazowke_zlozenia(spolka: Path, capsys) -> None:  # noqa: F811
     assert main([
         "--config", str(spolka), "ksiegi", "podpis", "--okres", "1",
-        "--podpisal", "Testowy Prezes", "--dzien", "2027-03-15",
+        "--podpisal", "Testowy Prezes", "--dzien", "2028-03-15",
     ]) == 0
     capsys.readouterr()
 

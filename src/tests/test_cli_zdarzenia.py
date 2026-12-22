@@ -125,3 +125,17 @@ def test_pkd_z_kodem_w_konfiguracji_zostawia_wpis(spolka: Path, capsys: pytest.C
 
     assert "Kod PKD 62.01.Z potwierdzony" in capsys.readouterr().out
     assert _wpisy(spolka, "podmiot.pkd.potwierdz") == [{"pkd": "62.01.Z"}]
+
+
+def test_cli_lista_i_wycofanie_zdarzenia(spolka, capsys):
+    """`zdarzenia lista` podaje numer wpisu, `zdarzenia wycofaj --wpis` go wycofuje: w dzienniku zostaje
+    wycofanie, a lista go już nie pokazuje. Drugie wycofanie to kod 1 i nowy wpis nie powstaje."""
+    assert main(["--config", str(spolka), "zdarzenia", "dodaj", "--rodzaj", "wpis_krs", "--data", "2028-03-01"]) == 0
+    capsys.readouterr()
+    assert main(["--config", str(spolka), "zdarzenia", "lista"]) == 0
+    numer = capsys.readouterr().out.split("\t")[0]
+    assert main(["--config", str(spolka), "zdarzenia", "wycofaj", "--wpis", numer]) == 0
+    assert main(["--config", str(spolka), "zdarzenia", "lista"]) == 0
+    assert "wpis_krs" not in capsys.readouterr().out
+    assert main(["--config", str(spolka), "zdarzenia", "wycofaj", "--wpis", numer]) == 1
+    assert _wpisy(spolka, "podmiot.zdarzenie.wycofanie") == [{"wycofuje": int(numer)}]
