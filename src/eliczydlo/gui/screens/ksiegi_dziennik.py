@@ -99,6 +99,8 @@ _POLA_DEKRET = (
     ),
     Pole("uzasadnienie_dowodu", "Uzasadnienie dowodu zastępczego", "opcjonalnie", opcjonalne=True),
     Pole("wykaz_dowodow", "Wykaz dowodów zbiorczych", "opcjonalnie", opcjonalne=True),
+    Pole("numer_dowodu", "Numer dowodu bez dokumentu w kartotece", "opcjonalnie", opcjonalne=True),
+    Pole("data_dowodu_tekst", "Data dowodu, gdy inna niż operacji", "RRRR-MM-DD, opcjonalnie", opcjonalne=True),
 )
 _POLA_STORNO = (
     Pole("data_zaksiegowania_tekst", "Data zaksięgowania", "RRRR-MM-DD"),

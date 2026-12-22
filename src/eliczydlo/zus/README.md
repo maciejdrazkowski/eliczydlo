@@ -123,7 +123,7 @@ okres z `okres_wspolnika` właściciela (`podatki/wspolnik.py`, kod 05 43 00):
 - ZZA i ZPA dla wspólnika odmawiają; wspólnik i osoba z umowy naraz odmawiają.
 
 Plik nosi klucz `wspolnik` (`ZUA-wspolnik-RRRR-MM-DD.xml`), żeby nie nadpisać ZUA właściciela z tej samej daty.
-Składki społeczne wspólnika i zbieg z JDG nie są tu liczone: należą do DRA.
+ZUA przy zbiegu z JDG wymaga `tytul_skladek` (ta sama reguła co DRA): `wspolnik` zgłasza emerytalne, rentowe, wypadkowe i zdrowotną (VI p2, p3, p5 i VII; bez chorobowej), `jdg` zgłasza tylko zdrowotną (VII), bo społeczne płaci JDG. Bez tytułu ZUA odmawia z `podatki.wspolnik_tytul_nieustalony`. ZWUA nie zależy od tytułu.
 
 ## Wspólnik w DRA właściciela
 
