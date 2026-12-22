@@ -1993,6 +1993,39 @@ def test_korekta_w_tym_samym_okresie_zmniejsza_netto_i_vat(cfg_i_baza):
     assert netto_okresu == Decimal("3440.00")
 
 
+def test_jedna_nota_korygujaca_dwa_nabycia_z_ta_sama_stawka(cfg_i_baza):
+    # Dwa WNT z września po 1000 EUR x 4,30 = 4 300,00 zł, VAT 23 % = 989,00 zł. Jedna nota dostawcy DE-KOR/2026/1 zmniejsza
+    # każde o 200 EUR: 200 x 4,30 = 860,00 zł, VAT 23 % = 197,80 zł. Przed migracją 0481 druga nota odmawiała jako duplikat.
+    # Ta sama nota drugi raz do tego samego nabycia dalej odmawia. JPK za wrzesień ma jeden wiersz noty:
+    # netto -860,00 + -860,00 = -1 720,00 zł, VAT -197,80 + -197,80 = -395,60 zł.
+    _cfg, conn = cfg_i_baza
+    pierwsze = _wnt(conn, dowod="DE-FV/2026/9")
+    drugie = _wnt(conn, dowod="DE-FV/2026/10")
+    for nabycie_id in (pierwsze.id, drugie.id):
+        nabycie.zapisz_korekte(
+            conn,
+            nabycie_id=nabycie_id,
+            dowod="DE-KOR/2026/1",
+            data_wystawienia=date(2026, 9, 20),
+            kwota=Decimal("200"),
+            przyczyna_od_wystawienia=True,
+        )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_korekte(
+            conn,
+            nabycie_id=drugie.id,
+            dowod="DE-KOR/2026/1",
+            data_wystawienia=date(2026, 9, 20),
+            kwota=Decimal("100"),
+            przyczyna_od_wystawienia=True,
+        )
+    assert blad.value.kod == "rejestr_vat.nabycie_duplikat"
+
+    nota = [w for w in nabycie.zgrupuj_dokumenty(nabycie.wiersze_okresu(conn, _OKRES)) if w.dowod == "DE-KOR/2026/1"]
+    assert len(nota) == 1
+    assert (nota[0].netto_pln, nota[0].podatek_pln) == (Decimal("-1720.00"), Decimal("-395.60"))
+
+
 def test_korekta_z_przyczyna_pozniej_idzie_do_okresu_przyczyny(cfg_i_baza):
     # Nabycie 1000 EUR z września (4 300,00 zł). Nota z 5 października, przyczyna powstała 3 października:
     # korekta 200 EUR x 4,30 = -860,00 zł idzie do października, a wrześniowa podstawa zostaje 4 300,00 zł.
