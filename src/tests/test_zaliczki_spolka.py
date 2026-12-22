@@ -491,9 +491,12 @@ def test_zaliczka_ksiegowana_w_dniu_zaplaty_a_zaksiegowana_po_wystawieniu(
     )
 
     def daty(dekret_id: int) -> tuple[str, str]:
-        return conn.execute(
-            "SELECT data_operacji, data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)
-        ).fetchone()
+        # Program w czasie wystawienia ustawia na tym połączeniu `row_factory = sqlite3.Row`, a Row nie równa się krotce.
+        return tuple(
+            conn.execute(
+                "SELECT data_operacji, data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)
+            ).fetchone()
+        )
 
     assert daty(wynik.dekret_id) == ("2027-01-20", "2027-02-10")
     assert [daty(d) for d in wynik.dekrety_dodatkowe] == [("2027-01-20", "2027-02-10")]
