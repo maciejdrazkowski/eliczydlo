@@ -1031,10 +1031,15 @@ def test_spolka_dostaje_vat_r_i_zawiadomienie_kwartalne(spolka: Podmiot) -> None
     żadnego z nich, bo oba terminy były tylko w gałęzi JDG.
 
     MUTACJA-DOWOD: usunięcie `_terminy_vat_r` albo `_terminy_zawiadomienia_kwartalnego` z gałęzi spółki gubi tę datę."""
-    for od, status, czestotliwosc in ((date(2026, 6, 1), "zwolniony", "miesieczna"), (date(2027, 1, 1), "czynny", "kwartalna")):
+    # Pierwszy profil domyka się 31.12.2026: profil bez końca nachodziłby na drugi i baza by go odrzuciła.
+    for od, do, status, czestotliwosc in (
+        (date(2026, 6, 1), date(2026, 12, 31), "zwolniony", "miesieczna"),
+        (date(2027, 1, 1), None, "czynny", "kwartalna"),
+    ):
         podatki_profil.zapisz(
             spolka.conn,
             obowiazuje_od=od,
+            obowiazuje_do=do,
             forma_opodatkowania="liniowy",
             status_vat=status,
             czestotliwosc_jpk=czestotliwosc,
