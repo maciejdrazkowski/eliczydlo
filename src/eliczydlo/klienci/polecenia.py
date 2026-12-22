@@ -4917,6 +4917,11 @@ def wpisz_pojazd_vat(
     return uslugi_korekty_vat.zdanie_pojazdu_vat(conn, faktura)
 
 
+#: Źródła proporcji zakupu z częściowym odliczeniem i ich opisy. Jedno miejsce to `rejestr_vat.model`; okno, strona
+#: i CLI czytają je stamtąd, a strona nie importuje modułów z sqlite3.
+OPISY_ZRODEL_PROPORCJI: dict[str, str] = rv_model.OPISY_PODSTAW_CZESCIOWEGO
+
+
 def zdania_zakupow_bez_zrodla_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[str, ...]:
@@ -4937,6 +4942,63 @@ def uzupelnij_zrodlo_proporcji_vat(
     usługa co CLI `korekty-vat zrodlo uzupelnij`, okno i strona. Zwraca zdanie o zapisie."""
     return uslugi_korekty_vat.uzupelnij_zrodlo_proporcji(
         conn, faktura_zakupu_id=faktura_zakupu_id, podstawa=podstawa, kontekst=kontekst
+    )
+
+
+def _rok_oddania_z_tekstu(tekst: str) -> int | None:
+    """Rok oddania z formularza: pusty to None (rok bierze się z ewidencji), liczba przechodzi, reszta to odmowa."""
+    if not tekst.strip():
+        return None
+    try:
+        return int(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Rok oddania musi być liczbą, jest {tekst!r}.", kod="korekty.rok_oddania_zly"
+        ) from blad
+
+
+def _miesiac_oddania_z_tekstu(tekst: str) -> int | None:
+    """Miesiąc oddania z formularza: pusty to None, liczba 1-12 przechodzi (zakres sprawdza usługa)."""
+    if not tekst.strip():
+        return None
+    try:
+        return int(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Miesiąc oddania musi być liczbą od 1 do 12, jest {tekst!r}.", kod="korekty.miesiac_oddania_zly"
+        ) from blad
+
+
+def _nieruchomosc_z_tekstu(tekst: str) -> bool | None:
+    """Rodzaj środka z formularza: pusty to None, `tak` albo `nie` to wartości, reszta to odmowa."""
+    rodzaj = tekst.strip()
+    if rodzaj not in ("", "tak", "nie"):
+        raise NieprawidloweDaneError(
+            f"Nieruchomość podaj jako tak albo nie, jest {tekst!r}.", kod="korekty.nieruchomosc_zla"
+        )
+    return None if not rodzaj else rodzaj == "tak"
+
+
+def zapisz_dane_srodka_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int | str,
+    rok_oddania_tekst: str,
+    miesiac_oddania_tekst: str,
+    nieruchomosc_tekst: str,
+    kontekst: Kontekst,
+) -> None:
+    """Rok oddania, miesiąc i rodzaj środka tej faktury zakupu (art. 91 ust. 1-3 i ust. 7a). Okno, strona i CLI
+    `korekty-vat dane-srodka` podają napisy z formularza i wołają tę funkcję. Rok i miesiąc są potrzebne, gdy
+    środka nie ma w ewidencji; rodzaj przy wartości powyżej 15 000 zł."""
+    uslugi_korekty_vat.zapisz_dane_srodka(
+        conn,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+        rok_oddania=_rok_oddania_z_tekstu(rok_oddania_tekst),
+        miesiac_oddania=_miesiac_oddania_z_tekstu(miesiac_oddania_tekst),
+        nieruchomosc=_nieruchomosc_z_tekstu(nieruchomosc_tekst),
+        kontekst=kontekst,
     )
 
 
@@ -4961,15 +5023,7 @@ def zmiana_przeznaczenia_vat(
     Okno i strona podają napisy z formularza, a CLI `korekty-vat zmiana-przeznaczenia` te same
     napisy; każdy z nich woła tę funkcję. Podstawa pełnego odliczenia z pojazdu (`ewidencja`, `konstrukcja`,
     `przewoz10`, `odprzedaz`) jest wymagana przy `pelne` dla pojazdu i nie dotyczy innych zmian."""
-    miesiac_oddania: int | None = None
-    if miesiac_oddania_tekst.strip():
-        try:
-            miesiac_oddania = int(miesiac_oddania_tekst.strip())
-        except ValueError as blad:
-            raise NieprawidloweDaneError(
-                f"Miesiąc oddania musi być liczbą od 1 do 12, jest {miesiac_oddania_tekst!r}.",
-                kod="korekty.miesiac_oddania_zly",
-            ) from blad
+    miesiac_oddania = _miesiac_oddania_z_tekstu(miesiac_oddania_tekst)
     try:
         data_zmiany = date.fromisoformat(data_zmiany_tekst.strip())
     except ValueError as blad:
@@ -4978,22 +5032,8 @@ def zmiana_przeznaczenia_vat(
             kod="korekty.data_zmiany_zla",
         ) from blad
     proporcja = parsuj_proporcje_procent(proporcja_tekst) if proporcja_tekst.strip() else None
-    rok_oddania: int | None = None
-    if rok_oddania_tekst.strip():
-        try:
-            rok_oddania = int(rok_oddania_tekst.strip())
-        except ValueError as blad:
-            raise NieprawidloweDaneError(
-                f"Rok oddania musi być liczbą, jest {rok_oddania_tekst!r}.",
-                kod="korekty.rok_oddania_zly",
-            ) from blad
-    rodzaj = nieruchomosc_tekst.strip()
-    if rodzaj not in ("", "tak", "nie"):
-        raise NieprawidloweDaneError(
-            f"Nieruchomość podaj jako tak albo nie, jest {nieruchomosc_tekst!r}.",
-            kod="korekty.nieruchomosc_zla",
-        )
-    nieruchomosc = None if not rodzaj else rodzaj == "tak"
+    rok_oddania = _rok_oddania_z_tekstu(rok_oddania_tekst)
+    nieruchomosc = _nieruchomosc_z_tekstu(nieruchomosc_tekst)
     return uslugi_korekty_vat.zmiana_przeznaczenia(
         conn,
         faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
