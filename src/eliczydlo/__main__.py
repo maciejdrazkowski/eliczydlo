@@ -1798,13 +1798,14 @@ def _polecenie_ksiegi_zamknij(args: argparse.Namespace) -> int:
     dowiaduje się dopiero przy kontroli — a wtedy jest za późno, żeby
     sprawdzić, czy się zgadza."""
     from eliczydlo.core.kwoty import formatuj_kwote
-    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    wynik = uslugi_ksiegi.zamknij_okres(
+    wynik = polecenia.zamknij_okres(
+        cfg,
         conn,
+        args.okres,
         kontekst=_kontekst(cfg, f"ksiegi zamknij okres {args.okres}"),
-        okres_id=args.okres,
     )
     conn.close()
     czym = "zysk" if wynik.wynik_finansowy > 0 else "strata"

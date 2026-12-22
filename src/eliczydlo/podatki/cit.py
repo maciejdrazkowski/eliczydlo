@@ -1632,23 +1632,30 @@ class Zaliczka:
             return Decimal("0")
         return max(self.podatek_narastajaco - self.podatek_narastajaco_poprzedni, Decimal("0"))
 
-    @property
-    def do_zaplaty(self) -> Decimal:
-        """Kwota do wpłaty za ten okres. Nigdy ujemna — nadpłata
-        rozlicza się w kolejnych miesiącach albo w zeznaniu rocznym, a
-        nie ujemną zaliczką (wzorzec `obliczenia.zaliczka_pit_narastajaco`).
+    def nalezna_za_miesiac(self, zaplacono_przed: Decimal) -> Decimal:
+        """Zaliczka należna za ten miesiąc, gdy przed nią wpłacono `zaplacono_przed`
+        (wpłaty za miesiące okresu wcześniejsze niż `miesiac`). Nigdy ujemna — nadpłata
+        rozlicza się w kolejnych miesiącach albo w zeznaniu rocznym, a nie ujemną zaliczką
+        (wzorzec `obliczenia.zaliczka_pit_narastajaco`).
 
-        Różnica do progu z art. 25 ust. 18 nie jest wpłacana, gdy nie
-        przekracza progu. Porównanie idzie do różnicy NARASTAJĄCO, więc
-        niewpłacona kwota wraca w następnym miesiącu razem z nową zaliczką.
+        Różnica do progu z art. 25 ust. 18 nie jest wpłacana, gdy nie przekracza progu.
+        Porównanie idzie do różnicy NARASTAJĄCO, więc niewpłacona kwota wraca w następnym
+        miesiącu razem z nową zaliczką.
 
         Przy zwolnieniu z zaliczek na starcie zaliczka wynosi zero w całym roku."""
         if self.zwolniona_z_zaliczek:
             return Decimal("0")
-        roznica = max(self.podatek_narastajaco - self.zaplacono, Decimal("0"))
+        roznica = max(self.podatek_narastajaco - zaplacono_przed, Decimal("0"))
         if self.prog_nie_wplacania is not None and roznica <= self.prog_nie_wplacania:
             return Decimal("0")
         return roznica
+
+    @property
+    def do_zaplaty(self) -> Decimal:
+        """Kwota, która zostaje do wpłaty za ten miesiąc PO wpłatach do tego miesiąca włącznie
+        (`zaplacono`). Ten sam wzór co `nalezna_za_miesiac`, tylko z wpłatami tego miesiąca
+        odjętymi; kwota należna przed wpłatą tego miesiąca to `nalezna_za_miesiac(zaplacono - wplacono_w_miesiacu)`."""
+        return self.nalezna_za_miesiac(self.zaplacono)
 
 
 def _rrrr_mm(dzien: date) -> str:
