@@ -90,6 +90,10 @@ KODY_MZP: tuple[str, ...] = ("0590", "0592")
 #: Składki preferencyjne (art. 18a u.s.u.s.): 05 70 i 05 72. Jedno źródło dla składek i dla odmów okresu.
 KODY_PREFERENCYJNE: tuple[str, ...] = ("0570", "0572")
 
+#: Okresy ulgowe: ulga na start (05 40) i składki preferencyjne (05 70, 05 72). Tylko one przedłużają jedną
+#: działalność. Przylegający okres 05 10 albo 05 90 to działalność prowadzona, więc przerywa ciągłość.
+KODY_ULGOWE: tuple[str, ...] = ("0540", "0570", "0572")
+
 #: Zakres programu w składkach ZUS, jednym zdaniem dla użytkownika. Ten sam
 #: tekst stoi w odmowie zaliczki i DRA, w oknie, na stronie i w konsoli.
 ZAKRES_SKLADEK = (
@@ -952,7 +956,9 @@ def _ciagla_dzialalnosc(conn: sqlite3.Connection, okres_ubezpieczenia_id: int) -
 
     Poprzedni okres przylega, gdy kończy się nie wcześniej niż dzień przed początkiem albo nachodzi.
     Okres 05 40, potem 05 70 bez przerwy to jedna działalność: art. 18a ust. 2 pkt 1 u.s.u.s. liczy 60
-    miesięcy przed dniem rozpoczęcia wykonywania działalności, a nie przed początkiem kolejnego okresu."""
+    miesięcy przed dniem rozpoczęcia wykonywania działalności, a nie przed początkiem kolejnego okresu.
+    Łańcuch idzie tylko przez okresy ulgowe (`KODY_ULGOWE`). Przylegający 05 10 albo 05 90 to działalność
+    prowadzona: nie przedłuża ulgi, więc kontrola 60 miesięcy liczy od niego."""
     wiersz = conn.execute(
         "SELECT ubezpieczony_id FROM okres_ubezpieczenia WHERE id = ?", (okres_ubezpieczenia_id,)
     ).fetchone()
@@ -969,6 +975,8 @@ def _ciagla_dzialalnosc(conn: sqlite3.Connection, okres_ubezpieczenia_id: int) -
         zmiana = False
         for o in okresy:
             if o.id in ids or o.obowiazuje_od >= poczatek:
+                continue
+            if o.kod_tytulu[:4] not in KODY_ULGOWE:
                 continue
             if o.obowiazuje_do is None or o.obowiazuje_do >= poczatek - timedelta(days=1):
                 poczatek = o.obowiazuje_od

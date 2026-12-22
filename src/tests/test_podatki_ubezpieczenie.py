@@ -666,3 +666,56 @@ def test_preferencja_od_15_dnia_zapisuje_sie_do_konca_24_pelnych_miesiecy(tmp_pa
 
     assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
 
+
+@pytest.mark.parametrize("kod", ["05 10 00", "05 90 00"])
+def test_przylegajaca_dzialalnosc_prowadzona_przerywa_ciaglosc_ulgi(tmp_path, conn, kod):
+    """05 10 od 1.01.2023 do 31.12.2025, potem 05 70 od 1.01.2026: to nie jedna działalność. Okres 05 10 (albo
+    Mały ZUS Plus 05 90) to działalność prowadzona, więc 60 miesięcy liczy się od niego i ulga przepada (art. 18a
+    ust. 2 pkt 1 u.s.u.s.). Przed poprawką łańcuch przechodził przez przylegający okres i kontrolę pomijał."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2023, 1, 1), obowiazuje_do=date(2025, 12, 31), kod_tytulu=kod)
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), kod_tytulu="05 70 00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="preferencyjne_skladki",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            podstawa_prawna="art. 18a ust. 1",
+            byly_pracodawca=False,
+        )
+    assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_zmiana_kodu_05_70_na_05_72_w_tej_samej_uldze_nie_odmawia(tmp_path, conn):
+    """05 70 od 1.01.2026 do 30.06.2026 z ulgą 1.01-30.06, potem 05 72 od 1.07.2026 z ulgą od 1.01.2026 (ciągłość,
+    jak przy zapisie ulgi z datą początku pierwotnej). Ulga od stycznia 2026 bez końca zajmuje 24 kolejne miesiące,
+    sty 2026 - gru 2027, czyli dokładnie limit; czas z 05 70 (sty-cze) mieści się w nim. Zmiana kodu w ciągłej
+    działalności nie odmawia."""
+    uid = _osoba(conn)
+    oid_70 = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), kod_tytulu="05 70 00")
+    ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid_70,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 6, 30),
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+    )
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 7, 1), kod_tytulu="05 72 00")
+
+    ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+    )
+    assert len(ub.ulgi_okresu(conn, oid)) == 1
+
