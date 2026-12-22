@@ -14,6 +14,7 @@ import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -110,7 +111,7 @@ def test_termin_pit8ar_z_wyplaty_w_czerwcu_2026_przesuwa_sie_z_niedzieli(spolka)
     wynik = _dywidenda(
         cfg,
         conn,
-        rok_obrotowy=2026,
+        rok_obrotowy=2025,
         uchwala=date(2026, 6, 1),
         dzien_dywidendy=date(2026, 6, 2),
         data_wyplaty=date(2026, 6, 15),
@@ -118,6 +119,16 @@ def test_termin_pit8ar_z_wyplaty_w_czerwcu_2026_przesuwa_sie_z_niedzieli(spolka)
 
     assert terminarz_model.pit8ar_roczny([2026])[0][0] == date(2027, 1, 31)
     assert wynik.termin_pit8ar == date(2027, 2, 1)
+
+
+def test_dywidenda_uchwalona_przed_koniecem_roku_obrotowego_odmawia_bez_wiersza(spolka):
+    cfg, conn = spolka
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(cfg, conn, rok_obrotowy=2027, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1))
+
+    assert blad.value.kod == "dywidenda.uchwala_przed_koncem_roku"
+    assert _wiersze(conn, "dywidenda") == []
 
 
 def test_jdg_odmawia_dywidendy_i_nie_zapisuje_wiersza(jdg):
@@ -149,6 +160,53 @@ def test_z_ksiegami_za_rok_bilans_sprawdza_art_233_zamiast_komunikatu_o_braku(sp
 
     assert all("Brak ksiąg" not in tekst for tekst in wynik.ostrzezenia)
     assert wynik.pit == Decimal("1900")
+
+
+def _pasywa_bilansu(monkeypatch, pasywa: dict[str, str]) -> None:
+    """Bilans za rok obrotowy z podanymi pozycjami pasywów (kwoty ręczne), żeby test widział mapowanie A.I-A.VI przez usługę."""
+    bilans = SimpleNamespace(
+        pasywa=[SimpleNamespace(pozycja=poz, kwota=Decimal(kwota)) for poz, kwota in pasywa.items()]
+    )
+    monkeypatch.setattr(uslugi_dywidenda.ksiegi_sprawozdanie, "sporzadz", lambda _conn, *, okres: bilans)
+
+
+def test_strata_ponad_prog_daje_ostrzezenie_art_233_z_reczne_policzonymi_kwotami(spolka, monkeypatch):
+    cfg, conn = spolka
+    zasiej_ksiegi(conn, NIP_TESTOWY_SPOLKA, rok=2026)
+    # Zapasowy 1 000 + rezerwowy 500 = 1 500. Połowa zakładowego 10 000 / 2 = 5 000. Próg 6 500.
+    # Zysk z lat -2 000 (A.V) + wynik netto -6 000 (A.VI) = strata 8 000, czyli ponad próg.
+    _pasywa_bilansu(monkeypatch, {"A.I": "10000", "A.II": "1000", "A.IV": "500", "A.V": "-2000", "A.VI": "-6000"})
+
+    wynik = _dywidenda(cfg, conn)
+
+    assert wynik.ostrzezenia == (
+        "Strata w bilansie (8000.00 zł) przewyższa kapitał zapasowy i rezerwowy (1500.00 zł) oraz połowę "
+        "kapitału zakładowego (5000.00 zł). Zarząd jest obowiązany niezwłocznie zwołać zgromadzenie wspólników "
+        "w celu powzięcia uchwały o dalszym istnieniu spółki (KSH art. 233 § 1).",
+    )
+    assert wynik.pit == Decimal("1900")
+
+
+def test_strata_rowna_progowi_nie_daje_ostrzezenia(spolka, monkeypatch):
+    cfg, conn = spolka
+    zasiej_ksiegi(conn, NIP_TESTOWY_SPOLKA, rok=2026)
+    # Próg 6 500 (1 500 + 5 000). Strata -2 000 - 4 500 = 6 500 nie przewyższa progu.
+    _pasywa_bilansu(monkeypatch, {"A.I": "10000", "A.II": "1000", "A.IV": "500", "A.V": "-2000", "A.VI": "-4500"})
+
+    wynik = _dywidenda(cfg, conn)
+
+    assert wynik.ostrzezenia == ()
+
+
+def test_bilans_z_zyskiem_nie_daje_ostrzezenia_art_233(spolka, monkeypatch):
+    cfg, conn = spolka
+    zasiej_ksiegi(conn, NIP_TESTOWY_SPOLKA, rok=2026)
+    # Zysk z lat -2 000 + wynik netto 3 000 = zysk 1 000, więc nie ma straty.
+    _pasywa_bilansu(monkeypatch, {"A.I": "10000", "A.II": "1000", "A.IV": "500", "A.V": "-2000", "A.VI": "3000"})
+
+    wynik = _dywidenda(cfg, conn)
+
+    assert wynik.ostrzezenia == ()
 
 
 def test_bez_daty_wyplaty_odmowa_i_nic_nie_zapisuje(spolka):

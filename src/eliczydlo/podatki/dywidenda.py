@@ -7,6 +7,9 @@ reguły wpisu z Kodeksu spółek handlowych i arytmetyka, z której korzysta us�
 - KSH art. 193 § 3: dzień dywidendy wyznacza się w ciągu dwóch miesięcy od uchwały.
 - KSH art. 193 § 4: dywidenda wypłacana w dniu z uchwały; wypłata przed dniem dywidendy
   to błąd wpisu.
+- KSH art. 231 § 1 i § 2 pkt 2: uchwałę o podziale zysku podejmuje zwyczajne zgromadzenie po
+  zakończeniu roku obrotowego, więc dywidendy za rok, który trwa, nie ma. Zaliczka (art. 194) może
+  być wypłacona wcześniej.
 - KSH art. 194 i art. 195 § 1: zaliczka na poczet dywidendy, najwyżej połowa zysku.
   Podstawę (zysk po pomniejszeniach z art. 195 § 1) wpisuje człowiek, program sprawdza
   tylko granicę.
@@ -55,6 +58,7 @@ def dodaj_miesiace(dzien: date, miesiace: int) -> date:
 def sprawdz_wpis(
     *,
     rodzaj: str,
+    rok_obrotowy: int,
     uchwala: date,
     dzien_dywidendy: date | None,
     podstawa_zaliczki_grosze: int | None,
@@ -64,7 +68,8 @@ def sprawdz_wpis(
 ) -> date:
     """Odmowa, gdy wpis narusza przepis albo brakuje daty, bez której nie ma podatku.
 
-    `zaliczki_roku_grosze` to suma zaliczek wszystkich wspólników za ten rok obrotowy, zapisanych wcześniej.
+    `rok_obrotowy` to rok, za który wypłata, a `zaliczki_roku_grosze` to suma zaliczek wszystkich
+    wspólników za ten rok obrotowy, zapisanych wcześniej.
     Zwraca dzień wypłaty po sprawdzeniu. Każdy komunikat mówi, co trzeba poprawić. Program nie
     wypełnia brakującej daty wartością domyślną, bo wtedy wypłata i termin wpłaty byłyby zgadnięte."""
     if rodzaj not in RODZAJE:
@@ -86,6 +91,13 @@ def sprawdz_wpis(
         )
 
     if rodzaj == RODZAJ_DYWIDENDA:
+        if uchwala <= date(rok_obrotowy, 12, 31):
+            raise NieprawidloweDaneError(
+                f"Dywidenda za rok obrotowy {rok_obrotowy} wymaga uchwały po jego końcu (31.12.{rok_obrotowy}), "
+                f"a uchwała jest z {uchwala.isoformat()}. Uchwała o podziale zysku zapada po zakończeniu roku "
+                "obrotowego (KSH art. 231 § 1 i § 2 pkt 2); za rok, który trwa, wpisz zaliczkę.",
+                kod="dywidenda.uchwala_przed_koncem_roku",
+            )
         if dzien_dywidendy is None:
             raise NieprawidloweDaneError(
                 "Dywidenda wymaga dnia dywidendy (KSH art. 193 § 3), którego program nie zgaduje.",

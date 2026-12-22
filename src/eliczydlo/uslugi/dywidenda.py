@@ -351,7 +351,7 @@ def zapisz_dywidende(
 ) -> WynikDywidendy:
     """Wpis dywidendy albo zaliczki wspólnikowi: podatek 19 % przy wypłacie, termin wpłaty i
     wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy brakuje daty wypłaty, gdy wypłata
-    przypada w likwidacji (KSH art. 275 § 2) albo gdy wpis łamie KSH art. 193-195. Pomniejszenie PIT o ryczałt z podziału (art. 30a ust. 19)
+    przypada w likwidacji (KSH art. 275 § 2), gdy dywidenda ma uchwałę przed końcem roku obrotowego (KSH art. 231) albo gdy wpis łamie KSH art. 193-195. Pomniejszenie PIT o ryczałt z podziału (art. 30a ust. 19)
     dostaje dywidenda z podziału zysku z okresu ryczałtu, także po wyjściu z ryczałtu. Wypłata z zysku spoza
     ryczałtu idzie z `zysk_spoza_ryczaltu=True`, bez pomniejszenia."""
     wymagaj_spolki_wspolnika(cfg)
@@ -367,6 +367,7 @@ def zapisz_dywidende(
         ).fetchone()[0])
     dzien_wyplaty = podatki_dywidenda.sprawdz_wpis(
         rodzaj=rodzaj,
+        rok_obrotowy=rok_obrotowy,
         uchwala=uchwala,
         dzien_dywidendy=dzien_dywidendy,
         podstawa_zaliczki_grosze=podstawa_g,

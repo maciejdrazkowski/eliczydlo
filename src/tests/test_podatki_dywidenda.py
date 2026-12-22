@@ -28,6 +28,7 @@ UCHWALA = date(2027, 6, 30)
 def _wpis(**zmiany):
     dane = dict(
         rodzaj="dywidenda",
+        rok_obrotowy=2026,
         uchwala=UCHWALA,
         dzien_dywidendy=date(2027, 7, 1),
         podstawa_zaliczki_grosze=None,
@@ -41,6 +42,24 @@ def _wpis(**zmiany):
 
 def test_dywidenda_z_uchwaly_i_wyplaty_przechodzi_kontrole():
     assert podatki_dywidenda.sprawdz_wpis(**_wpis()) == date(2027, 7, 15)
+
+
+def test_dywidenda_za_rok_ktory_trwa_odmawia_mimo_poprawnej_wyplaty():
+    # Uchwała 30.06.2027 zapada w trwającym roku 2027, a nie po 31.12.2027 (KSH art. 231 § 1).
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_dywidenda.sprawdz_wpis(**_wpis(rok_obrotowy=2027))
+    assert blad.value.kod == "dywidenda.uchwala_przed_koncem_roku"
+
+
+def test_dywidenda_uchwalona_po_koncu_roku_obrotowego_przechodzi():
+    # Rok 2026 zamyka się 31.12.2026, uchwała 30.06.2027 jest po tym dniu.
+    assert podatki_dywidenda.sprawdz_wpis(**_wpis(rok_obrotowy=2026)) == date(2027, 7, 15)
+
+
+def test_zaliczka_za_rok_ktory_trwa_przechodzi_do_polowy_podstawy():
+    # Zaliczka 10 000 zł przy podstawie 20 000 zł: dokładnie połowa, dozwolona w trakcie roku (KSH art. 194, 195 § 1).
+    wpis = _wpis(rodzaj="zaliczka", rok_obrotowy=2027, dzien_dywidendy=None, podstawa_zaliczki_grosze=2_000_000)
+    assert podatki_dywidenda.sprawdz_wpis(**wpis) == date(2027, 7, 15)
 
 
 def test_pit_od_dywidendy_10000_zl_to_1900_zl():

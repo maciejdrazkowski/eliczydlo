@@ -78,7 +78,7 @@ def test_cli_dywidenda_z_wyplaty_w_czerwcu_2026_podaje_pit8ar_w_dniu_roboczym(tm
     kod = main(
         _argv(
             plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
-            "--rok-obrotowy", "2026", "--uchwala", "2026-06-01", "--dzien-dywidendy", "2026-06-02",
+            "--rok-obrotowy", "2025", "--uchwala", "2026-06-01", "--dzien-dywidendy", "2026-06-02",
             "--kwota", "10000", "--wyplata", "2026-06-15",
         )
     )
@@ -101,6 +101,26 @@ def test_cli_dywidenda_bez_wyplaty_odmawia_i_nic_nie_zapisuje(tmp_path: Path, ca
 
     assert kod == 1
     assert "ODMOWA: Brak daty wypłaty" in capsys.readouterr().out
+
+
+def test_cli_dywidenda_za_rok_ktory_trwa_odmawia_i_nic_nie_zapisuje(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+            "--rok-obrotowy", "2027", "--uchwala", "2027-06-30", "--dzien-dywidendy", "2027-07-01",
+            "--kwota", "10000", "--wyplata", "2027-07-15",
+        )
+    )
+
+    assert kod == 1
+    assert "ODMOWA: Dywidenda za rok obrotowy 2027" in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
+    finally:
+        conn.close()
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
         assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
