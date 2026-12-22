@@ -49,10 +49,10 @@ def _zakup_eur(
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
             netto, vat, brutto, waluta, sciezka_xml, zrodlo, netto_pln, kurs_nbp, tabela_nbp,
-            data_wykonania, kurs_vat, tabela_vat, data_obowiazku
+            data_wykonania, kurs_vat, tabela_vat, data_obowiazku, status_walidacji_xsd
         ) VALUES (?, ?, ?, 'Dostawca Testowy', '1122003017', ?, '2026-09-08T10:00:00+00:00',
                   '2026-09-08T10:00:05+00:00', '2026-09-08T10:00:05+00:00', ?, ?, ?, 'EUR',
-                  'zakup.xml', 'ksef', ?, ?, ?, ?, ?, ?, ?)
+                  'zakup.xml', 'ksef', ?, ?, ?, ?, ?, ?, ?, 'ok')
         """,
         (
             f"KSEF-{nr}", f"FV/{nr}", NIP_DOSTAWCY, data_wystawienia, netto, vat, brutto,

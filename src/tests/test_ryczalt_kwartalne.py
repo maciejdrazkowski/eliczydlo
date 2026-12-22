@@ -383,6 +383,7 @@ def test_kwartalna_odmawia_gdy_pkt_4_roku_poprzedniego_nie_ma_cechy_najmu(kwarta
         korygowany_id=None,
         podmiot_powiazany=False,
         najem_prywatny=None,
+        dane_kontrahenta=uslugi_ryczalt.DaneKontrahenta(None, None, None, None),
     )
     _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
     with pytest.raises(PodatkiError) as blad:

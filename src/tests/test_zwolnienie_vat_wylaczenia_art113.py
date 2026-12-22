@@ -110,7 +110,8 @@ def _srodek_sprzedany_z_faktury(conn: sqlite3.Connection, faktura_id: int) -> No
         kst="465",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
-        stawka_amortyzacji_roczna=Decimal("0.20"),
+        # Stawka z Wykazu dla KŚT 465 (14 %). Wyższa wymaga art. 22i ust. 2 PIT, którego program nie wybiera za podatnika.
+        stawka_amortyzacji_roczna=Decimal("0.14"),
     )
     srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
     srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")

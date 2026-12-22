@@ -902,18 +902,17 @@ def test_wniosek_pit11_zapisuje_date_i_termin_14_dni_w_skrzynce(tmp_path, conn, 
     assert [(t.data, t.data_ustawowa) for t in na_wniosek] == [(date(2026, 12, 4), date(2026, 12, 4))]
 
 
-def test_wniosek_pit11_po_koncu_roku_to_odmowa_z_terminem_42g(tmp_path, conn, kontekst):
-    # Wniosek z 3.03.2027 za 2026, dzisiaj 1.04.2027: 14 dni z art. 39 ust. 2 nie dotyczy roku po jego końcu.
+def test_wniosek_pit11_po_koncu_roku_liczy_14_dni_od_wniosku(tmp_path, conn, kontekst):
+    # Art. 39 ust. 2 wiąże 14 dni z datą złożenia wniosku, a nie z rokiem. Wniosek z 8.01.2027 za 2026 daje 22.01.2027.
+    # Terminy z art. 42g ust. 1 (31.01 i koniec lutego) są osobno w skrzynce, nie w tej funkcji.
     cfg = _cfg(tmp_path)
     _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.zapisz_wniosek_pit11(
-            conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK,
-            data_wniosku=date(2027, 3, 3), dzisiaj=date(2027, 4, 1),
-        )
-    assert blad.value.kod == "place.pit11_po_roku"
-    assert "art. 42g" in str(blad.value)
-    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 0
+    termin = uslugi_place.zapisz_wniosek_pit11(
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK,
+        data_wniosku=date(2027, 1, 8), dzisiaj=date(2027, 1, 10),
+    )
+    assert termin == date(2027, 1, 22)
+    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 1
 
 
 def test_wniosek_pit11_z_przyszlosci_to_odmowa(tmp_path, conn, kontekst):

@@ -1009,40 +1009,87 @@ def _przelacz_na_ryczalt(conn) -> None:
     )
 
 
-def test_ryczaltowiec_nie_wystawia_faktury_przed_numerem_i_wysylka(cfg, conn, ksef, monkeypatch):
-    """Ręcznie: podatnik na ryczałcie wystawia FV na 600,00 zł netto, VAT 138,00 zł. Jego przychód nie idzie do
-    KPiR, a ewidencji ryczałtu program nie zasila, bo punkt art. 12 wybiera podatnik. Odmowa przed numerem i wysyłką."""
+def test_ryczaltowiec_wystawia_fakture_zasila_rejestr_vat_bez_wpisu_kpir(cfg, conn, ksef):
+    """Ręcznie: podatnik na ryczałcie wystawia FV na 600,00 zł netto, VAT 138,00 zł (23 %). Obowiązek faktury wynika
+    z art. 106b ust. 1 pkt 1 ustawy o VAT, niezależnie od formy PIT, więc faktura idzie do KSeF i do rejestru VAT.
+    Przychód nie idzie do KPiR (ryczałt jej nie prowadzi); wynik każe wpisać go w ewidencji ryczałtu."""
     _przelacz_na_ryczalt(conn)
-
-    def nie_wysylaj(*_a, **_k):
-        raise AssertionError("wysyłka przed odmową dla ryczałtu")
-
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", nie_wysylaj)
     przed = _liczba_faktur(conn)
-    with pytest.raises(FakturyError) as blad:
-        _wystaw_fv(cfg, conn, ksef, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
-                   termin=date(2026, 10, 17), tp=False)
-    assert blad.value.kod == "faktury.forma_ryczalt"
-    assert "ryczalt przychod dodaj" in str(blad.value)
-    assert _liczba_faktur(conn) == przed
-    assert numeracja.niedokonczony_szkic(conn, 2026) is None
+    wynik = _wystaw_fv(cfg, conn, ksef, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+                       termin=date(2026, 10, 17), tp=False)
+
+    assert wynik.wystawienie.numer == "FV/2026/1"
+    assert _liczba_faktur(conn) == przed + 1
+    assert wynik.kpir_wpis_id is None
+    assert wynik.rejestr_vat_id is not None
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 1
+    assert wynik.ostrzezenie_zapisu is not None
+    assert "ryczalt przychod dodaj" in wynik.ostrzezenie_zapisu
 
 
-def test_ryczaltowiec_nie_koryguje_faktury_przed_numerem_i_wysylka(cfg, conn, ksef, fv2, monkeypatch):
+def test_ryczaltowiec_koryguje_fakture_bez_wpisu_kpir(cfg, conn, ksef, fv2):
     """Ręcznie: korekta FV/2026/2 z 600,00 zł na 900,00 zł netto to +300,00 zł netto i +69,00 zł VAT (23 %).
-    Przy profilu ryczałtu jej przychód nie idzie do KPiR, więc odmowa przed numerem i wysyłką."""
+    Podatnik na ryczałcie: korekta idzie do KSeF i do rejestru VAT, a do KPiR nie dopisuje się nic."""
     _przelacz_na_ryczalt(conn)
+    kpir_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
 
-    def nie_wysylaj(*_a, **_k):
-        raise AssertionError("wysyłka korekty przed odmową dla ryczałtu")
+    wynik = _koryguj(cfg, conn, ksef)
 
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", nie_wysylaj)
-    przed = _liczba_faktur(conn)
-    with pytest.raises(FakturyError) as blad:
-        _koryguj(cfg, conn, ksef)
-    assert blad.value.kod == "faktury.forma_ryczalt"
-    assert _liczba_faktur(conn) == przed
-    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+    assert wynik.wystawienie.numer.startswith("FK/")
+    assert wynik.kpir_wpis_id is None
+    assert wynik.rejestr_vat_id is not None
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
+
+
+def test_ryczaltowiec_faktura_nie_jest_na_liscie_niezaksiegowanych(cfg, conn, ksef):
+    """Faktura ryczałtu ma wpis VAT i nie ma wpisu KPiR, z którego programu nie zamierza korzystać. Nie wolno jej
+    pokazywać jako niedokończonego księgowania, bo `dokoncz-ksiegowanie` wpisałby ją do KPiR."""
+    _przelacz_na_ryczalt(conn)
+    _wystaw_fv(cfg, conn, ksef, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+               termin=date(2026, 10, 17), tp=False)
+
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+
+
+def test_korekta_faktury_brakid_z_flaga_budowlana_nie_jest_odmawiana(cfg, conn, ksef, monkeypatch):
+    """Faktura BrakID z flagą usługi budowlanej zapisana przed kontrolą odmowy: ta kontrola odmawia tylko zwykłej
+    fakturze, nie jej korekcie, bo korekta dziedziczy flagę z korygowanej (art. 106j ust. 1 ustawy o VAT).
+    Ręcznie: FV/2026/1 na 600,00 zł netto, VAT 23 % = 138,00 zł, brutto 738,00 zł. Korekta do 900,00 zł netto
+    to +300,00 zł netto, +69,00 zł VAT, +369,00 zł brutto."""
+    konsument = Podmiot(
+        nip="", nazwa="Jan Nowak", adres_l1="ul. Lipowa 3", adres_l2="00-002 Warszawa", rodzaj_id="brak_id",
+    )
+    # Faktura zapisana przed kontrolą odmowy: wystawiona z jej ominięciem.
+    monkeypatch.setattr(faktury_wystaw, "_sprawdz_budowlana_nabywca", lambda _dane: None)
+    pierwotna = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg,
+        conn,
+        lambda numer: replace(
+            _fv(numer, nabywca=konsument, netto="600.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+            usluga_budowlana=True,
+        ),
+        kontekst=kontekst_testowy("korekta"),
+        rok=2026,
+        nabywca_nip="",
+        srodowisko="test",
+        tp=False,
+        http=ksef,
+    )
+    monkeypatch.undo()
+    assert pierwotna.wystawienie.status == "przyjeta"
+
+    wynik = _koryguj(cfg, conn, ksef, numer_korygowanej="FV/2026/1", nowe_netto={1: Decimal("900.00")})
+
+    assert (wynik.wystawienie.numer, wynik.wystawienie.status) == ("FK/2026/1", "przyjeta")
+    assert (wynik.dane.netto, wynik.dane.vat, wynik.dane.brutto) == (
+        Decimal("300.00"), Decimal("69.00"), Decimal("369.00")
+    )
+    flaga = conn.execute(
+        "SELECT usluga_budowlana FROM faktura_sprzedazy WHERE id = ?", (wynik.wystawienie.faktura_id,)
+    ).fetchone()[0]
+    assert flaga == 1
+    assert b"<BrakID>1</BrakID>" in wynik.wystawienie.sciezka_xml.read_bytes()
 
 
 # --- Korekta FV z usługą z art. 19a ust. 5 pkt 4 bez terminu (KPiR) ------
@@ -1106,6 +1153,9 @@ def test_cli_koryguj_fv_art19a_bez_terminu_odmawia_a_z_terminem_przechodzi(jdg, 
     from eliczydlo.__main__ import main
     from eliczydlo.core import config as core_config
 
+    # Wystawienie FV sprawdza układ certyfikatu, a program nie wybiera źródła sekretów sam: fixture JDG go nie zapisuje.
+    with jdg.open("a", encoding="utf-8") as plik:
+        plik.write(f'\n[sekrety]\nzrodlo = "dpapi"\nkatalog = "{(jdg.parent / "sekrety-nieistniejace").as_posix()}"\n')
     cfg = core_config.wczytaj(sciezka_config=jdg)
     transport = httpx.MockTransport(_KSeF([_KSEF_FV1, _KSEF_FK1]))
     conn = db.polacz(jdg.parent / "dane" / "k.db")

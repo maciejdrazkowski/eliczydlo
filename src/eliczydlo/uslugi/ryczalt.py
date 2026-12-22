@@ -1160,6 +1160,13 @@ def _do_zlotych(kwota: Decimal) -> Decimal:
     return kwota.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
 
 
+def wplaty_kwartalne(conn: sqlite3.Connection, *, miesiac: str) -> bool:
+    """Czy ryczałt za `miesiac` (RRRR-MM) płaci się kwartalnie (art. 21 ust. 1a), wg profilu obowiązującego tego dnia.
+    Wymaga formy ryczałtu na ten dzień, więc wołać tylko dla okresów, które nią są."""
+    rok, nr = _rok_i_miesiac(miesiac)
+    return _sposob_wplat(conn, rok, nr) == "kwartalna"
+
+
 def zaliczka_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> ZaliczkaRyczaltu:
     """Ryczałt za `miesiac` (RRRR-MM) z ewidencji (art. 21 ust. 1) po odliczeniu 50 % składek
     zdrowotnych zapłaconych do końca miesiąca (art. 11 ust. 1a). Wymaga formy ryczałtu na
@@ -1455,7 +1462,7 @@ def _zaliczki_pit_na_ryczalcie(conn: sqlite3.Connection, rok: int) -> tuple[str,
     for okres in sorted(pit):
         if pit[okres] == 0:
             continue
-        profil = podatki_profil.na_dzien_albo_brak(conn, date(rok, int(okres[5:7]), 1))
+        profil = podatki_profil.na_dzien_albo_brak(conn, _dzien_formy(conn, okres))
         if profil is not None and profil.forma_opodatkowania == _FORMA_RYCZALT:
             okresy.append(okres)
     return tuple(okresy)

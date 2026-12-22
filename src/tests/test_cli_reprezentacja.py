@@ -48,10 +48,10 @@ def _faktura_zakupu(repo: Path) -> int:
             INSERT INTO faktura_zakupu (
                 nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
                 data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
-                netto, vat, brutto, waluta, sciezka_xml, zrodlo
+                netto, vat, brutto, waluta, sciezka_xml, zrodlo, status_walidacji_xsd
             ) VALUES ('ks-cli-1', 'FV/CLI/1', '1112223344', 'Restauracja Testowa', '1122003017',
                       '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
-                      '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'ksef')
+                      '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'ksef', 'ok')
             """
         )
         conn.commit()

@@ -221,6 +221,9 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "odliczenie": "str",
         "proporcja": "str?",
         "srodek_trwaly": "bool",
+        # Zaliczki idą do dekretu tak jak w oknie; bez nich zlecenie z kolejki pominęłoby ich rozliczenie.
+        "konto_zaliczek": "str?",
+        "zaliczki": "lista_int?",
     },
     "maly_podatnik_kurs": {"rok": "int"},
     # Metoda jednorazowa liczy limit z kursu euro z NBP (art. 22k ust. 12), więc przyjęcie idzie z sieci.

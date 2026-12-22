@@ -78,10 +78,10 @@ def _faktura_zakupu_eur(conn: sqlite3.Connection) -> int:
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, hash_sha256_ksef,
-            kurs_nbp, tabela_nbp
+            kurs_nbp, tabela_nbp, status_walidacji_xsd
         ) VALUES ('KSEF-EUR', 'FZ EUR/2027', '1111111111', 'Dostawca sp. j.', ?,
                   ?, ?, ?, ?, '1000.00', '230.00', '1230.00', 'EUR', 'zakup.xml', 'hash-eur',
-                  '4,3100', '173/A/NBP/2027')
+                  '4,3100', '173/A/NBP/2027', 'ok')
         """,
         (NIP_TESTOWY, _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(),
          _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat()),

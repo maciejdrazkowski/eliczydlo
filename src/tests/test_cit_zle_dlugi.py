@@ -76,9 +76,9 @@ def _faktura_zakupu(
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, hash_sha256_ksef,
-            kurs_nbp, tabela_nbp
+            kurs_nbp, tabela_nbp, status_walidacji_xsd
         ) VALUES ('KSEF-18F', 'FZ 18F/2027', '1111111111', 'Dostawca sp. j.', ?,
-                  ?, ?, ?, ?, '1000.00', '230.00', '1230.00', ?, 'zakup.xml', 'hash-18f', ?, ?)
+                  ?, ?, ?, ?, '1000.00', '230.00', '1230.00', ?, 'zakup.xml', 'hash-18f', ?, ?, 'ok')
         """,
         (NIP_TESTOWY, _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(),
          _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(), waluta, kurs_nbp, tabela_nbp),

@@ -94,7 +94,12 @@ from eliczydlo.jpk.st import WynikGeneracjiST
 from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
 from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K
 from eliczydlo.jpk.v7m import WynikGeneracji
-from eliczydlo.uslugi.jpk import UWAGA_SRODOWISKO_TEST, WynikWysylkiIZapisu, srodowisko_wysylki_jpk
+from eliczydlo.uslugi.jpk import (
+    NAZWA_NALICZONEGO_MIESIACA,
+    UWAGA_SRODOWISKO_TEST,
+    WynikWysylkiIZapisu,
+    srodowisko_wysylki_jpk,
+)
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
 
 _POL_STATUS_VAT = "vat_jpk_status_vat"
@@ -1399,22 +1404,30 @@ class EkranVatJpk(QWidget):
         if dane is None:
             self._etykieta_sumy.setText("")
             return
+        # Podatnik kwartalny: ewidencja miesiąca bez P_39 (nadwyżka z poprzedniego kwartału należy do deklaracji).
         if self._kwartalna:
             self._etykieta_sumy.setText(
                 "Ewidencja miesiąca (metoda kwartalna, nie deklaracja): "
                 f"P_37 (podstawa): {formatuj_kwote(dane.p_37_suma_podstaw)} zł — "
                 f"P_38 (należny) za miesiąc: {formatuj_kwote(dane.p_38_podatek_nalezny)} zł — "
-                f"P_48 (naliczony) za miesiąc: {formatuj_kwote(dane.p_48_podatek_naliczony)} zł. "
+                f"{NAZWA_NALICZONEGO_MIESIACA}: {formatuj_kwote(dane.podatek_naliczony_okresu)} zł. "
                 "Kwota do zapłaty dotyczy całego kwartału i jest w JPK_V7K za ostatni miesiąc kwartału."
             )
             return
+        # P_48 i dalsze idą z P_39. Gdy P_39 nie jest znane, okno pokazuje powód zamiast kwot: zero byłoby zgadywaniem.
+        if dane.p_39_powod:
+            zalezne = f"P_48, P_51, P_53 i P_62 nieznane: {dane.p_39_powod}"
+        else:
+            zalezne = (
+                f"P_48 (naliczony): {formatuj_kwote(dane.p_48_podatek_naliczony)} zł — "
+                f"P_51 (do zapłaty): {formatuj_kwote(dane.p_51_do_zaplaty)} zł — "
+                f"P_53 (nadwyżka naliczonego): {formatuj_kwote(dane.p_53_nadwyzka_naliczonego)} zł — "
+                f"P_62 (do przeniesienia): {formatuj_kwote(dane.p_62_do_przeniesienia)} zł"
+            )
         self._etykieta_sumy.setText(
             f"P_37 (podstawa): {formatuj_kwote(dane.p_37_suma_podstaw)} zł — "
             f"P_38 (należny): {formatuj_kwote(dane.p_38_podatek_nalezny)} zł — "
-            f"P_48 (naliczony): {formatuj_kwote(dane.p_48_podatek_naliczony)} zł — "
-            f"P_51 (do zapłaty): {formatuj_kwote(dane.p_51_do_zaplaty)} zł — "
-            f"P_53 (nadwyżka naliczonego): {formatuj_kwote(dane.p_53_nadwyzka_naliczonego)} zł — "
-            f"P_62 (do przeniesienia): {formatuj_kwote(dane.p_62_do_przeniesienia)} zł"
+            f"{zalezne}"
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

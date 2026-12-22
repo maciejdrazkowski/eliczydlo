@@ -370,6 +370,39 @@ def test_zapis_zal_zawija_polecenie_w_potwierdzenie_z_dialogu(qtbot, watek_gotow
     assert owiniete == [(watek, atrapa)]
 
 
+def test_wykonanie_zestawu_zaliczek_idzie_jedna_krotka_i_wynik_pokazuje_wszystkie(qtbot, watek_gotowy, monkeypatch):
+    """Dwie zaliczki zaznaczone razem na liście trafiają do usługi jedną krotką id, tak jak w CLI i na stronie.
+    Wynik pokazuje numery obu zaliczek zestawu."""
+    from eliczydlo.uslugi.faktury import WykonanaZaliczka, WynikWykonaniaZaliczki
+
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._pokaz_zaliczki(
+        [SimpleNamespace(numer="ZAL/2026/1", faktura_id=11), SimpleNamespace(numer="ZAL/2026/2", faktura_id=12)]
+    )
+    ekran._wykonanie_zaliczka.selectAll()
+    ekran._wykonanie_data.setText("2026-04-20")
+    przekazane: list[tuple[object, object]] = []
+
+    def atrapa(cfg, conn, zaliczki_ids, *, data_wykonania, kontekst):
+        przekazane.append((zaliczki_ids, data_wykonania))
+        return WynikWykonaniaZaliczki(
+            zaliczki=(
+                WykonanaZaliczka(faktura_id=11, numer="ZAL/2026/1", kpir_wpis_id=1, netto=Decimal("500.00")),
+                WykonanaZaliczka(faktura_id=12, numer="ZAL/2026/2", kpir_wpis_id=2, netto=Decimal("500.00")),
+            ),
+            netto=Decimal("1000.00"),
+            eksport=[],
+        )
+
+    monkeypatch.setattr(polecenia, "zaksieguj_wykonanie_zaliczki", atrapa)
+    ekran._zapisz_wykonanie()
+
+    qtbot.waitUntil(lambda: "ZAL/2026/2" in ekran._komunikat_wykonania.text(), timeout=5000)
+    assert przekazane == [((11, 12), date(2026, 4, 20))]
+    assert "ZAL/2026/1, ZAL/2026/2" in ekran._komunikat_wykonania.text()
+
+
 def test_rozliczenie_niesie_termin_z_formularza_do_zlecenia(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
     """ROZ w księgach spółki: termin płatności z pola trafia do zlecenia, bo adapter bez niego odmawia
     (`ksiegi.termin_niewskazany`) przed numerem."""

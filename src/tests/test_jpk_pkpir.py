@@ -162,9 +162,9 @@ def _zbuduj_rok_syntetyczny(conn: sqlite3.Connection) -> int:
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
         ) VALUES (?, 'FZ/1', ?, 'Dostawca Sp. z o.o.', '1122003017',
-                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'x.xml')
+                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'x.xml', 'ok')
         """,
         (
             "9999999999-20260805-ABCDEF123456-A1",
@@ -523,9 +523,9 @@ def test_jpk_nie_niesie_polecenia_i_miesci_dlugi_opis_srodka(conn: sqlite3.Conne
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
         ) VALUES (?, 'FZ/SRODEK', ?, ?, '1122003017',
-                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'x.xml')
+                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'x.xml', 'ok')
         """,
         (
             "1234567890-20260805-ABCDEF123456-A1",
@@ -618,7 +618,7 @@ def test_generuj_kazda_kwota_wiersza_trafia_do_wlasnego_k(conn: sqlite3.Connecti
             kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
             kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki,
             kol17_wolna, kol18_koszty_br, zrodlo_typ
-        ) VALUES (?, 1, '2026-10', '2026-10-15', 'Wiersz z każdą kolumną kwotową',
+        ) VALUES (?, 2, '2026-10', '2026-10-15', 'Wiersz z każdą kolumną kwotową',
                   '1000.00', '500.00', '1500.00', '300.00', '40.00',
                   '700.00', '200.00', '900.00', '50.00', '0', 'dowod_wewnetrzny')
         """,

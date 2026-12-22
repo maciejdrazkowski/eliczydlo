@@ -1694,6 +1694,13 @@ def _opis_dokonczenia(wynik: Any) -> str:
     odmowa = getattr(wynik, "odmowa_kpir", None)
     if odmowa:
         tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst
+    # Pełny zapis po zatwierdzeniu: błąd eksportu albo PDF-u musi być widoczny, bo inaczej wygląda jak sukces.
+    niedokonczone = getattr(wynik, "nie_dokonczono", None)
+    if niedokonczone:
+        tekst += f" UWAGA — NIE wszystko dokończone: {niedokonczone}"
+    wizualizacja = getattr(wynik, "wizualizacja", None)
+    if wizualizacja is not None and wizualizacja.powod_odmowy:
+        tekst += f" UWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY: {wizualizacja.powod_odmowy}"
     return tekst
 
 
