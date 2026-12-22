@@ -108,7 +108,11 @@ def _wystawienie(**zmiany: object) -> SimpleNamespace:
     return SimpleNamespace(**pola)
 
 
-def _wynik(wystawienie: SimpleNamespace | None = None, ostrzezenie_zapisu: str | None = None):
+def _wynik(
+    wystawienie: SimpleNamespace | None = None,
+    ostrzezenie_zapisu: str | None = None,
+    nie_dokonczono: str | None = None,
+):
     return WynikWystawieniaIZaksiegowania(
         wystawienie=wystawienie or _wystawienie(),
         dane=None,
@@ -117,6 +121,7 @@ def _wynik(wystawienie: SimpleNamespace | None = None, ostrzezenie_zapisu: str |
         rejestr_vat_id=None,
         eksport=[],
         ostrzezenie_zapisu=ostrzezenie_zapisu,
+        nie_dokonczono=nie_dokonczono,
     )
 
 
@@ -249,3 +254,31 @@ def test_wynik_korekty_pokazuje_numer_status_nr_ksef_i_ostrzezenia(qtbot, watek_
 
     assert "jeszcze nie potwierdził" in ekran._komunikat.text()
     assert len(okna) == 1
+
+
+def test_zapis_niepelny_po_wysylce_blokuje_ponowne_wyslanie(qtbot, watek_gotowy, monkeypatch):
+    # Korekta przyjęta w KSeF, a zapis niepełny: przycisk ma zostać wyłączony, bo drugie wysłanie to duplikat.
+    # Przed wynikiem przycisk jest włączony (domyślny stan), więc test sprawdza zmianę, nie stan startowy.
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    okna: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ekran_modul,
+        "QMessageBox",
+        SimpleNamespace(warning=lambda _rodzic, tytul, tresc: okna.append((tytul, tresc))),
+    )
+    assert ekran._przycisk_koryguj.isEnabled() is True
+
+    watek.wynik_gotowy.emit(
+        ekran_modul._POL_KORYGUJ,
+        _wynik(nie_dokonczono="Rejestr VAT zapisany, PDF korekty nie powstał."),
+    )
+
+    assert ekran._przycisk_koryguj.isEnabled() is False
+    assert "Nie wysyłaj jej ponownie." in ekran._komunikat.text()
+    assert okna == [
+        (
+            "Korekta w KSeF: zapis niedokończony",
+            "Rejestr VAT zapisany, PDF korekty nie powstał.",
+        )
+    ]
