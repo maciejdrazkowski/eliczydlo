@@ -388,6 +388,27 @@ def test_wycofanie_dostawy_przyjetej_jako_srodek_to_odmowa_bez_zapisu(cfg, conn)
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
 
 
+def test_wycofana_dostawa_nie_ksieguje_sie_w_kpir_i_nie_wchodzi_do_listy(cfg, conn):
+    """Dostawa netto 10 000,00 zł, VAT 2 300,00 zł, prawo pełne. Po wycofaniu odmowa przed zapisem: nowy wpis KPiR
+    nie powstaje. Status księgowania ustawia się przy zaksięgowaniu, więc tu czyści się go ręcznie, żeby pokazać,
+    że odmowa działa także wtedy, gdy zwykła ścieżka by ją przepuściła. Wycofana faktura nie jest na liście
+    niezaksięgowanych."""
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    wynik = _dodaj(cfg, conn)
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+    conn.execute("UPDATE faktura_zakupu SET status_ksiegowania = NULL WHERE id = ?", (wynik.faktura_zakupu_id,))
+    wpisy_przed = _rzad(conn, "SELECT COUNT(*) FROM kpir_wpis")
+
+    with pytest.raises(NieprawidloweDaneError, match="jest wycofana") as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, wynik.faktura_zakupu_id, kontekst=_kontekst(), miesiac="2026-11"
+        )
+    assert blad.value.kod == "kpir.faktura_wycofana"
+    assert _rzad(conn, "SELECT COUNT(*) FROM kpir_wpis") == wpisy_przed
+    assert wynik.faktura_zakupu_id not in [z.faktura_zakupu_id for z in uslugi_kpir.zakupy_do_ksiegowania(conn)]
+
+
 def test_wycofanie_dostawy_znakuje_wiersze_i_stornuje_koszt_w_kpir(cfg, conn):
     wynik = _dodaj(cfg, conn)
 
