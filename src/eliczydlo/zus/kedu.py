@@ -1142,7 +1142,7 @@ def buduj_zgloszenie_xml(
     powstania obowiązku przy zgłoszeniu w terminie, a dzień złożenia po terminie. `None` to brak wniosku, bo ZZA go nie niesie, a pracownik nie składa go
     dobrowolnie. Adresy, kod zawodu i kod NFZ idą z `dane_osobowe`; bloku bez tych danych w pliku nie ma.
 
-    Wyrejestrowanie buduje `buduj_wyrejestrowanie_xml`, zgłoszenie płatnika `buduj_zgloszenie_platnika_xml`.
+    Wyrejestrowanie buduje `buduj_wyrejestrowanie_xml`. Zgłoszenia płatnika (ZPA) nie ma: spółka z KRS zgłasza dane do US.
     Dla RUD funkcja odmawia z kanałem według zus.pl. Wynik przechodzi walidację XSD przed zwróceniem;
     niezgodny plik nie powstaje.
     """

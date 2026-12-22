@@ -7,8 +7,7 @@ Ministra Rodziny, Pracy i Polityki Społecznej z 9.04.2026 (Dz.U. 2026 poz. 518)
 ## Moduły
 
 - `kedu.py`: deklaracja DRA za miesiąc (`buduj_xml`), w styczniu i w pierwszym miesiącu Małego ZUS Plus blok ZUSDRA2 (DRA cz. II, `DaneDraCz2`), zgłoszenia osobowe ZUA i ZZA
-  (`buduj_zgloszenie_xml`), wyrejestrowanie ZWUA (`buduj_wyrejestrowanie_xml`), zgłoszenie płatnika
-  ZPA (`buduj_zgloszenie_platnika_xml`), terminy (`termin_zgloszenia`, `termin_wyrejestrowania`).
+  (`buduj_zgloszenie_xml`), wyrejestrowanie ZWUA (`buduj_wyrejestrowanie_xml`), terminy (`termin_zgloszenia`, `termin_wyrejestrowania`).
 - `kedu_platnika.py`: deklaracja DRA płatnika z pracownikami i imienne raporty RCA. Gdy właściciel JDG jest na Małym ZUS Plus w styczniu albo w pierwszym miesiącu tej formy, ten sam plik niesie ZUSRCA2 (RCA cz. II, `DaneDraCz2`, art. 18c ust. 9 pkt 1 u.s.u.s.) zamiast ZUSDRA2: osoby zgłoszone raportują w RCA, a DRA cz. II tylko dla właściciela bez osób (pkt 2, art. 47 ust. 2).
 
 ## Korekta DRA i zgłoszenia z kartoteki
@@ -16,13 +15,13 @@ Ministra Rodziny, Pracy i Polityki Społecznej z 9.04.2026 (Dz.U. 2026 poz. 518)
 - Numer deklaracji (I.p2.p1) jest w `DaneDRA.numer`: 01 pierwotna, 02 i dalej korekty (art. 47 ust. 3 u.s.u.s.).
   `numer_deklaracji_z_xml` czyta go z pliku złożonego; rejestr złożeń zapisuje go w `zlozenie.numer_dokumentu`
   (migracja 0127). Korekta (`zus dra-kedu --korekta`) bierze numer o jeden wyższy niż ostatnia złożona deklaracja.
-- Usługi `uslugi.zus` przy zgłoszeniach: `zgloszenie_do_ubezpieczen` (ZUA, ZZA), `wyrejestrowanie_zwua`,
-  `zgloszenie_platnika_zpa`, a nad nimi `zgloszenie_zus`, którego wołają okno i strona (rodzaj wybiera jedną z
-  trzech funkcji). Dane osoby i kod tytułu biorą się z kartoteki (okres ubezpieczenia właściciela albo umowa z
+- Usługi `uslugi.zus` przy zgłoszeniach: `zgloszenie_do_ubezpieczen` (ZUA, ZZA), `wyrejestrowanie_zwua`, a nad nimi `zgloszenie_zus`, którego wołają okno i strona (rodzaj wybiera funkcję: ZUA i ZZA,
+  ZWUA; ZPA odmawia). Dane osoby i kod tytułu biorą się z kartoteki (okres ubezpieczenia właściciela albo umowa z
   listy płac), a data urodzenia z PESEL-u. `zgloszenie_do_ubezpieczen` i `wyrejestrowanie_zwua` przyjmują
   opcjonalnie `kod_tytulu` i `data` podane razem: wtedy tytuł nie jest czytany z kartoteki (ZUA: `data` to
   początek tytułu, ZWUA: ostatni dzień tytułu). Pliki idą do `dane/eksport/`, bez PESEL-u w nazwie.
-  ZPA wymaga `[firma] forma_prawna = "sp_zoo"`; termin nie jest liczony, bo plan nie podaje reguły.
+  ZPA nie jest generowany: spółka wpisana do KRS zgłasza dane uzupełniające do naczelnika urzędu skarbowego (art. 43 ust. 5c u.s.u.s.),
+  a `zus zgloszenie-platnika` odmawia kodem `zus.zgloszenie_zpa_krs`.
 
 Program modeluje jedną działalność JDG, więc art. 9 ust. 3 ustawy o systemie ubezpieczeń społecznych (wybór
 jednego tytułu, gdy właściciel prowadzi kilka rodzajów działalności) nie ma kroku: okres ubezpieczenia
@@ -92,17 +91,9 @@ terminów.
 
 ## Zgłoszenie płatnika (ZPA)
 
-`buduj_zgloszenie_platnika_xml(*, nazwa, nip_platnika, wpis, data_powstania_skladek, producent,
-symbol, wersja, katalog_xsd)` zwraca bajty KEDU ze zgłoszeniem spółki wpisanej do KRS:
-
-- `wpis`: `WpisRejestrowy` (data wpisu, numer KRS z 10 cyfr, nazwa organu rejestrowego) do bloku III
-  p6 do p8;
-- `data_powstania_skladek`: blok III p9, „Data powstania obowiązku opłacania składek” z formularza
-  ZUS ZPA (zus.pl, wzór `zpa.pdf`).
-
-Bloku III p2 do p4 (jednostka budżetowa, zakład budżetowy, organ założycielski) generator nie
-wypełnia. ZUS przygotowuje ZPA spółki sam na podstawie danych z KRS (zus.pl, zgłoszenie spółki KRS);
-zgłoszenie z tego modułu jest potrzebne tylko wtedy, gdy płatnik składa je sam.
+Program nie buduje ZPA. Spółka wpisana do KRS nie zgłasza płatnika do ZUS: zgłasza dane uzupełniające (nazwę skróconą,
+datę powstania obowiązku składek, rachunki, adres do korespondencji) do naczelnika urzędu skarbowego (art. 43 ust. 5c
+u.s.u.s.). Polecenie `zus zgloszenie-platnika` odmawia kodem `zus.zgloszenie_zpa_krs`.
 
 ## Termin zgłoszenia
 
@@ -127,10 +118,12 @@ okres z `okres_wspolnika` właściciela (`podatki/wspolnik.py`, kod 05 43 00):
 - ZUA: data powstania obowiązku to dzień wpisu do KRS, termin 7 dni od niego (art. 36 ust. 4 u.s.u.s.);
 - ZWUA: ostatni dzień tytułu to dzień wykreślenia z KRS, włącznie; wyrejestrowanie idzie z dniem następnym, termin
   7 dni od wykreślenia (art. 36 ust. 11). Okres, który trwa, odmawia: najpierw wpis wykreślenia;
-- ZZA i ZPA dla wspólnika odmawiają; wspólnik i osoba z umowy naraz odmawiają.
+- ZZA przy tytule `jdg` (sama zdrowotna wspólnika); przy tytule `wspolnik` ZZA odmawia, bo zgłasza się ZUA. ZPA nie jest
+  generowany (art. 43 ust. 5c). Wspólnik i osoba z umowy naraz odmawiają.
 
 Plik nosi klucz `wspolnik` (`ZUA-wspolnik-RRRR-MM-DD.xml`), żeby nie nadpisać ZUA właściciela z tej samej daty.
-ZUA przy zbiegu z JDG wymaga `tytul_skladek` (ta sama reguła co DRA): `wspolnik` zgłasza emerytalne, rentowe, wypadkowe i zdrowotną (VI p2, p3, p5 i VII; bez chorobowej), `jdg` zgłasza tylko zdrowotną (VII), bo społeczne płaci JDG. Bez tytułu ZUA odmawia z `podatki.wspolnik_tytul_nieustalony`. ZWUA nie zależy od tytułu.
+ZUA przy zbiegu z JDG wymaga `tytul_skladek` (ta sama reguła co DRA): `wspolnik` zgłasza emerytalne, rentowe, wypadkowe i zdrowotną (VI p2, p3, p5 i VII) oraz chorobową wnioskiem w VIII, gdy odpowiedź w okresie to „tak”; `jdg` zgłasza się ZZA, tylko
+zdrowotną, bo składki społeczne płaci JDG. Bez tytułu ZUA odmawia z `podatki.wspolnik_tytul_nieustalony`. ZWUA nie zależy od tytułu.
 
 ## Wspólnik w DRA właściciela
 
@@ -147,7 +140,7 @@ W obu przypadkach składka zdrowotna wspólnika (100 % przeciętnego wynagrodzen
 Zgłoszenia z kartoteki mają trzy wejścia, każde z tą samą usługą:
 
 - CLI: `zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`, `zus wyrejestrowanie --przyczyna KOD [--umowa ID]`,
-  `zus zgloszenie-platnika --data-wpisu --organ --data-skladek`, `zus zgloszenie-wspolnika --rodzaj ZUA|ZWUA [--przyczyna KOD]`;
+  `zus zgloszenie-platnika --data-wpisu --organ --data-skladek` (odmowa: spółka z KRS), `zus zgloszenie-wspolnika --rodzaj ZUA|ZZA|ZWUA [--przyczyna KOD]`;
 - okno: panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie „Osoby i umowy”, w sekcji pod kartą stopy wypadkowej
   (`gui/dialogi_zgloszenia_zus.py`), z wyborem osoby „Wspólnik jednoosobowej spółki z o.o.”; na ekranie Podatki
   zostaje panel „Wspólnik jednoosobowej spółki z o.o.” (`gui/dialogi_wspolnik.py`): wpis i wykreślenie w KRS oraz
@@ -161,13 +154,14 @@ rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi czł
 
 ## Terminy zgłoszeń w skrzynce
 
-- ZUA z umowy płacowej z kodem tytułu: 7 dni od `obowiazuje_od` umowy (`uslugi.zus.terminy_zgloszen_zus`), bez
-  przesunięcia na dzień roboczy. Pozycja znika, gdy plik `ZUA-umowa-ID-RRRR-MM-DD.xml` z `dane/eksport/` ma skrót
+- ZUA z umowy płacowej z kodem tytułu: 7 dni od `obowiazuje_od` umowy (`uslugi.zus.terminy_zgloszen_zus`), z
+  przesunięciem na dzień roboczy (`kedu.termin_zgloszenia`). Pozycja znika, gdy plik `ZUA-umowa-ID-RRRR-MM-DD.xml` z `dane/eksport/` ma skrót
   odnotowany w rejestrze złożeń jako nieodrzucony; złożenie innego pliku jej nie zdejmuje. Umowy bez kodu tytułu
   (nieodpłatne powołanie, umowa o dzieło) nie mają ZUA. ZUA właściciela JDG w skrzynce nie ma: jego zgłoszenie idzie
   przez wpis do CEIDG.
 - ZWUA właściciela przy zakończeniu JDG: termin 7 dni od ostatniego dnia tytułu, czyli `[dzialalnosc] data_zakonczenia`
-  z configu. `zus wyrejestrowanie` bez daty w kartotece bierze ten dzień (wyrejestrowanie z dnia następnego). Gdy okres
+  z configu. `zus wyrejestrowanie` bez daty w kartotece bierze ten dzień (wyrejestrowanie z dnia następnego). Okres przedłużony następnym okresem tego samego tytułu (ten sam kod
+i zakres od dnia następnego) nie jest wyrejestrowywany. Gdy okres
   właściciela ma inną datę końca niż config, generator odmawia bez pliku. Pozycja znika po odnotowaniu pliku
   `ZWUA-wlasciciel-RRRR-MM-DD.xml` jako złożonego.
 - Przycisk „Przejdź” przy obu terminach prowadzi do ekranu „Osoby i umowy” (panel „Zgłoszenia ZUS”), w oknie i na

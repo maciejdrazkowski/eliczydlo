@@ -1803,11 +1803,11 @@ class PlikZgloszeniaKedu:
     sciezka: Path
     sha256: str
     xml: bytes
-    #: Sześć cyfr kodu tytułu, z którego zgłoszenie (`""` przy ZPA).
+    #: Sześć cyfr kodu tytułu, z którego zgłoszenie.
     kod_tytulu: str
-    #: Data powstania obowiązku (ZUA, ZZA), ostatni dzień tytułu plus jeden (ZWUA), data powstania składek (ZPA).
+    #: Data powstania obowiązku (ZUA, ZZA) albo ostatni dzień tytułu plus jeden (ZWUA).
     data: date
-    #: Termin z 7 dni (art. 36 ust. 4 i 11 u.s.u.s.); `None` dla ZPA, bo reguly terminu nie ma w planie.
+    #: Termin z 7 dni (art. 36 ust. 4 i 11 u.s.u.s.), z przesunięciem na dzień roboczy.
     termin: date | None
     po_terminie: bool
 
