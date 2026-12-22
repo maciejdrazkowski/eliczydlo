@@ -362,3 +362,29 @@ def test_limit_pomija_najem_prywatny(kwartalna):
     _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
     wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
     assert "przychód 2026 r. 800000.00 zł nie przekracza" in wynik.podstawa
+
+
+def test_kwartalna_odmawia_gdy_pkt_4_roku_poprzedniego_nie_ma_cechy_najmu(kwartalna):
+    # Wpis punktu 4 sprzed migracji 0252 bez cechy (NULL) nie może wypaść z sumy po cichu. Ręcznie: 700 000 zł
+    # działalności (pkt 1) i 200 000 zł punktu 4 bez cechy. Gdyby wiersz wszedł do sumy, byłoby 900 000 zł, czyli
+    # odmowa z limitu; gdyby wypadł po cichu, byłoby 700 000 zł i zaliczka by przeszła. Program odmawia, bo cechy
+    # nie zna, i wskazuje polecenie `najem-ustaw`.
+    cfg, conn = kwartalna
+    _wpis(conn, date(2026, 6, 10), "700000", "FV/2026")
+    wiersz = uslugi_ryczalt._wstaw_wiersz(
+        conn,
+        data_wpisu=date(2026, 3, 2),
+        data_uzyskania=date(2026, 3, 2),
+        numer_dowodu="FV/stary",
+        kwota=Decimal("200000"),
+        punkt="4",
+        stawka_procent="8.5",
+        korygowany_id=None,
+        podmiot_powiazany=False,
+        najem_prywatny=None,
+    )
+    _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    assert blad.value.kod == "ryczalt.najem_nieustalony"
+    assert f"najem-ustaw --id {wiersz} " in str(blad.value)

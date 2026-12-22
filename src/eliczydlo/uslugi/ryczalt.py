@@ -1215,12 +1215,8 @@ def _przychod_roku_do_limitu(conn: sqlite3.Connection, rok: int) -> Decimal:
     gospodarczą (art. 6 ust. 1ba).
     Kwot zmniejszeń z art. 11 ust. 4, 5, 8 i 9 ustawa nie uwzględnia w limicie, a program nie prowadzi ich jako
     osobnego rodzaju wpisu: korekta wpisem to zwykła korekta i obniża przychód roku."""
-    rows = conn.execute(
-        "SELECT kwota FROM ryczalt_przychod WHERE data_uzyskania BETWEEN ? AND ? "
-        "AND NOT (punkt = ? AND najem_prywatny = 1)",
-        (date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat(), podatki_ryczalt.PUNKT_PROGOWY),
-    ).fetchall()
-    return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
+    dzialalnosc, _najem = _podzial_najmu(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
+    return _suma_kwot(dzialalnosc)
 
 
 def _dzien_formy(conn: sqlite3.Connection, okres: str) -> date:
