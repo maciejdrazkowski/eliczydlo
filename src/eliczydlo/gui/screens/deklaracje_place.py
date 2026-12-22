@@ -39,7 +39,6 @@ from PySide6.QtWidgets import (
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
-from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PobieraczPlikow
@@ -57,7 +56,6 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
 from eliczydlo.uslugi.rezydencja import OSOBY as OSOBY_REZYDENCJI, Rezydencja
-from eliczydlo.uslugi.place import PlikPit4R, WierszPit11, WynikWystawieniaPit11
 from eliczydlo.uslugi.place import PlikPit4R, PlikPit8ar, WierszPit11, WynikWystawieniaPit11
 
 _POL_STAN = "deklaracje_place_stan"
