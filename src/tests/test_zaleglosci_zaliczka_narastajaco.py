@@ -577,11 +577,12 @@ def test_uklad_zaliczkowy_i_uklad_doplaty_nie_zdejmuja_tej_samej_kwoty_dwa_razy(
     ]
 
 
-def test_wplata_zaliczki_po_zeznaniu_pokrywa_odsetki_i_zdejmuje_ich_pozycje(tmp_path, conn):
-    # Art. 53a § 1 OP. Zaliczki jak w teście odsetek do złożenia zeznania: 1 900 zł od 22.02.2027 i 17 100 zł od 20.12.2027,
-    # zeznanie złożone 10.04.2028, podatek 19 000 zł. Odsetki do 10.04.2028 to 777 zł (jak w tym teście). Wpłata zaliczki
-    # 777 zł z 11.04.2028 jest po dniu złożenia, więc najpierw pokrywa odsetki: pozycja odsetek znika, a należność z zeznania
-    # zostaje 19 000 − 777 + 777 = 19 000 zł. Bez tej reguły należność spadłaby do 18 223 zł, a odsetki zostałyby 777 zł.
+def test_wplata_zaliczki_po_zeznaniu_dzieli_sie_na_odsetki_i_zaleglosc(tmp_path, conn):
+    # Zaliczki jak w teście odsetek do złożenia zeznania: 1 900 zł od 22.02.2027 i 17 100 zł od 20.12.2027, zeznanie złożone
+    # 10.04.2028, podatek 19 000 zł. Niezapłacona zaliczka to zaległość 19 000 zł, odsetki do 10.04.2028 to 777 zł (art. 53a § 1 OP).
+    # Wpłata 777 zł z 11.04.2028 nie pokrywa zaległości z odsetkami (19 777 zł), więc dzieli się proporcjonalnie (art. 55 § 2 OP):
+    # na odsetki 777 × 777 / 19 777 = 30,53 zł, na zaległość 777 − 30,53 = 746,47 zł. Odsetek zostaje 777 − 30,53 = 746,47 zł.
+    # Należność z zeznania zmniejsza tylko część zaliczona na zaległość: 19 000 − 746,47 = 18 253,53 zł.
     # Dzisiaj 03.05.2028: termin zeznania 02.05.2028 minął, więc należność jest już pozycją.
     _przygotuj_rok(conn, koszt_lutego=None)
     _zaksieguj_listopad(conn, "90000")
@@ -596,9 +597,11 @@ def test_wplata_zaliczki_po_zeznaniu_pokrywa_odsetki_i_zdejmuje_ich_pozycje(tmp_
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 5, 3))
 
-    assert [p for p in wynik.pozycje if p.czego_brak == "odsetki"] == []
+    assert [(p.okres, p.odsetki, p.odsetki_zaplacone) for p in wynik.pozycje if p.czego_brak == "odsetki"] == [
+        ("2027-01", Decimal("746.47"), Decimal("30.53"))
+    ]
     assert [(p.okres, p.brakuje) for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"] == [
-        ("2027-12", Decimal("19000"))
+        ("2027-12", Decimal("18253.53"))
     ]
 
 
