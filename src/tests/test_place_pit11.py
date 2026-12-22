@@ -23,6 +23,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import kartoteka
+from eliczydlo.place import lista as place_lista
 from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.podatki import pit11 as podatki_pit11
@@ -259,7 +260,7 @@ def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, k
     pracownik = _umowa(cfg, conn, kontekst, pit2=True)
     zleceniobiorca = _umowa(
         cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-        imie="Jan", nazwisko="Przykladowy",
+        imie="Jan", nazwisko="Przykladowy", naleznosc_umowy_tekst="3000,00",
     )
     lista_xi = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10",
                       numer="10/2026")
@@ -872,17 +873,25 @@ def test_pit11_pomija_zlecenie_ryczaltowe_bo_idzie_do_pit8ar(tmp_path, conn, kon
     # Zlecenie wymaga godzin (art. 8a ust. 1 ustawy o minimalnym wynagrodzeniu): 4 godziny daje 50 zł za godzinę,
     # 40 godzin daje 75 zł za godzinę, oba powyżej minimalnej stawki 31,40 zł na 2026 r.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20")
+    # Dwa zlecenia, każde z własną kwotą należności i rozłącznym okresem: próg liczy się z umowy, nie z raty.
+    umowa_ryczalt = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20",
+        od="2026-01-01", do="2026-10-31", naleznosc_umowy_tekst="200,00",
+    )
+    umowa_skala = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20",
+        od="2026-11-01", do=None, naleznosc_umowy_tekst="3000,00",
+    )
     _stopa(cfg, conn, kontekst)
     lista_ryczalt = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt, umowa_id=umowa_id, brutto_tekst="200",
+        cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt, umowa_id=umowa_ryczalt, brutto_tekst="200",
         godziny_tekst="4",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_ryczalt)
     lista_skala = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_skala, umowa_id=umowa_id, brutto_tekst="3000",
+        cfg, conn, kontekst=kontekst, lista_id=lista_skala, umowa_id=umowa_skala, brutto_tekst="3000",
         godziny_tekst="40",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_skala)
@@ -907,18 +916,17 @@ def test_wniosek_pit11_zapisuje_date_i_termin_14_dni_w_skrzynce(tmp_path, conn, 
     assert [(t.data, t.data_ustawowa) for t in na_wniosek] == [(date(2026, 12, 4), date(2026, 12, 4))]
 
 
-def test_wniosek_pit11_po_koncu_roku_to_odmowa_z_terminem_42g(tmp_path, conn, kontekst):
-    # Wniosek z 3.03.2027 za 2026, dzisiaj 1.04.2027: 14 dni z art. 39 ust. 2 nie dotyczy roku po jego końcu.
+def test_wniosek_pit11_po_koncu_roku_liczy_14_dni_od_wniosku(tmp_path, conn, kontekst):
+    # Art. 39 ust. 2 wiąże 14 dni z datą złożenia wniosku, a nie z rokiem. Wniosek z 8.01.2027 za 2026 daje 22.01.2027.
+    # Terminy z art. 42g ust. 1 (31.01 i koniec lutego) są osobno w skrzynce, nie w tej funkcji.
     cfg = _cfg(tmp_path)
     _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313")
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.zapisz_wniosek_pit11(
-            conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK,
-            data_wniosku=date(2027, 3, 3), dzisiaj=date(2027, 4, 1),
-        )
-    assert blad.value.kod == "place.pit11_po_roku"
-    assert "art. 42g" in str(blad.value)
-    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 0
+    termin = uslugi_place.zapisz_wniosek_pit11(
+        conn, kontekst=kontekst, rok=2026, pesel=PESEL_PRACOWNIK,
+        data_wniosku=date(2027, 1, 8), dzisiaj=date(2027, 1, 10),
+    )
+    assert termin == date(2027, 1, 22)
+    assert _liczba(conn, "SELECT COUNT(*) FROM wniosek_pit11") == 1
 
 
 def test_wniosek_pit11_z_przyszlosci_to_odmowa(tmp_path, conn, kontekst):
@@ -1459,3 +1467,143 @@ def test_druga_partia_pomija_wydana_i_wystawia_druga_osobie(tmp_path, conn, kont
     with pytest.raises(NieprawidloweDaneError, match="już wydana") as blad:
         uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
     assert blad.value.kod == "place.pit11"
+
+
+def test_wydruk_pokazuje_zasilek_platnika_w_wierszu_i_w_sumie(tmp_path, conn, kontekst):
+    """C179#14: zasiłek płatnika 800 zł za 11.2026 na pozycji umowy o pracę idzie na wydruk listy: wiersz
+    „zasiłek płatnika 800,00” i ta sama kwota w SUMIE. Przed poprawką wydruk tego składnika nie niósł."""
+    cfg = _cfg(tmp_path)
+    _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, kod="313", kwota="800")
+    lista = conn.execute("SELECT id FROM lista_plac").fetchone()[0]
+    wydruk = uslugi_place.wydruk_listy_plac(cfg, conn, lista)
+    assert "\n  zasiłek płatnika 800,00\n" in wydruk
+    assert ", zasiłek płatnika 800,00" in wydruk.split("SUMA")[1]
+
+
+def test_zbiorcze_wystawienie_pomija_wydana_informacje_i_wymienia_ja(tmp_path, conn, kontekst):
+    """C179#13: informacja za 2026 wydana jednej osobie (np. na wniosek w roku) nie blokuje zbiorczego wystawienia
+    reszty. Zbiorcze wystawienie wystawia PIT-11 drugiej osobie, a pierwsza (Testowa) wraca w wyniku jako pominięta.
+    Odmowa zostaje dla osoby wskazanej po PESEL-u. Przed poprawką zbiorcze wystawienie odmawiało całej partii."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    pesel_drugi = "85020212343"  # 1985-02-02, poprawna suma kontrolna
+    anna = _umowa(cfg, conn, kontekst)
+    jan = _umowa(cfg, conn, kontekst, imie="Jan", nazwisko="Drugi", pesel=pesel_drugi)
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    for umowa in (anna, jan):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="6000,00"
+        )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst, pesel=pesel_drugi)
+    katalog = tmp_path / "pit11"
+    uslugi_place.wystaw_pit11(
+        cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, pesel=PESEL_PRACOWNIK, dzis=_PO_ROKU
+    )
+
+    zbiorcze = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+
+    assert len(zbiorcze.wyniki) == 1
+    assert [w.nazwisko for w in zbiorcze.pominiete] == ["Testowa"]
+    assert _liczba(conn, "SELECT COUNT(*) FROM informacja_pit11_wydana") == 2
+    with pytest.raises(NieprawidloweDaneError, match="już wydany") as blad:
+        uslugi_place.wystaw_pit11(
+            cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, pesel=PESEL_PRACOWNIK, dzis=_PO_ROKU
+        )
+    assert blad.value.kod == "place.pit11"
+
+
+PESEL_BLOKOWANY = "85020212343"  # 1985-02-02, poprawna suma kontrolna
+
+
+def zasiej_osobe_blokowana_ppk(cfg, conn, kontekst, *, z_pracownikiem: bool = True) -> None:
+    """Rok 2026. Jan Drugi (`PESEL_BLOKOWANY`) uczestniczy w PPK: jego wpłata z listy z wypłatą 30.11 przekazana
+    10.12 wchodzi w przychód grudnia, a na liście z wypłatą w grudniu go nie ma, więc PIT-11 za 2026 dla niego
+    się blokuje (`place.ppk`). Anna (`PESEL_PRACOWNIK`) ma zwykłą wypłatę na tej samej liście. Bez Anny lista niesie
+    tylko Jana, więc nikt nie zostaje do wystawienia."""
+    _stopa(cfg, conn, kontekst)
+    umowy = [_umowa(cfg, conn, kontekst, imie="Jan", nazwisko="Drugi", pesel=PESEL_BLOKOWANY, ppk="uczestniczy")]
+    if z_pracownikiem:
+        umowy.insert(0, _umowa(cfg, conn, kontekst))
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-11-30", numer="11/2026")
+    for umowa in umowy:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="6000,00"
+        )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    uslugi_place.ustaw_przekazanie_ppk_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista, data_tekst="2026-12-10"
+    )
+    if z_pracownikiem:
+        _adres_pracownika(cfg, conn, kontekst)
+
+
+def test_zbiorcze_wystawienie_blokuje_tylko_osobe_bez_listy_ppk(tmp_path, conn, kontekst):
+    """Przychód PPK bez listy w swoim miesiącu blokuje PIT-11 tylko tej osoby. Anna dostaje informację,
+    Jan Drugi wraca w wyniku jako zablokowany z powodem i zamaskowanym PESEL-em."""
+    cfg = _cfg(tmp_path)
+    zasiej_osobe_blokowana_ppk(cfg, conn, kontekst)
+    katalog = tmp_path / "pit11"
+
+    wynik = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+
+    assert [w.ubezpieczony_id for w in wynik.wyniki] == [kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]]
+    assert len(list(katalog.glob("*.xml"))) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM informacja_pit11_wydana") == 1
+    assert len(wynik.zablokowane) == 1
+    zablokowana = wynik.zablokowane[0]
+    assert zablokowana.ubezpieczony_id == kartoteka.znajdz_osobe(conn, PESEL_BLOKOWANY)[0]
+    assert (zablokowana.imie, zablokowana.nazwisko) == ("Jan", "Drugi")
+    assert zablokowana.pesel_zamaskowany == "850202" + "•" * 5
+    assert "2026-12" in zablokowana.powod
+    assert "dla tej osoby nie powstaje" in zablokowana.powod
+
+
+def test_zbiorcze_wystawienie_bez_nikogo_do_wystawienia_to_odmowa_z_nazwiskiem(tmp_path, conn, kontekst):
+    """Gdy wszystkie osoby z wypłatami są zablokowane, wystawienie nie wychodzi jak sukces z zerem plików.
+    Odmowa wymienia osobę, zamaskowany PESEL i powód, a pliku nie ma."""
+    cfg = _cfg(tmp_path)
+    zasiej_osobe_blokowana_ppk(cfg, conn, kontekst, z_pracownikiem=False)
+    katalog = tmp_path / "pit11"
+
+    with pytest.raises(NieprawidloweDaneError, match="żadnej osobie") as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    assert blad.value.kod == "place.ppk"
+    assert "Jan Drugi (PESEL 850202" + "•" * 5 + "): " in str(blad.value)
+    assert "2026-12" in str(blad.value)
+    assert not katalog.exists()
+
+
+def test_zbiorcze_wystawienie_blokuje_osobe_ze_starym_ekwiwalentem_tylko_jej(tmp_path, conn, kontekst):
+    """Ekwiwalent sprzed poprawki (bez miesięcznej podstawy) blokuje PIT-11 tylko osoby, której dotyczy.
+    Wiersz wstawiony przed migracją 0267 ma podstawę NULL, więc taki też wstawiamy."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    anna = _umowa(cfg, conn, kontekst)
+    jan = _umowa(cfg, conn, kontekst, imie="Jan", nazwisko="Drugi", pesel=PESEL_BLOKOWANY)
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-11-30", numer="11/2026")
+    for umowa in (anna, jan):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="6000,00"
+        )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    place_lista.wstaw_ekwiwalent(
+        conn,
+        lista_plac_id=lista,
+        umowa_id=jan,
+        dni=5,
+        podstawa_miesieczna=Decimal("6000.00"),
+        wspolczynnik=Decimal("20.92"),
+        kwota=Decimal("1434.00"),
+    )
+    conn.execute("UPDATE ekwiwalent_urlopu_listy SET podstawa_miesieczna = NULL WHERE lista_plac_id = ?", (lista,))
+    _adres_pracownika(cfg, conn, kontekst)
+
+    wynik = uslugi_place.wystaw_pit11(
+        cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU
+    )
+
+    assert [w.ubezpieczony_id for w in wynik.wyniki] == [kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]]
+    assert [z.nazwisko for z in wynik.zablokowane] == ["Drugi"]
+    assert f"lista nr {lista}, umowa nr {jan}" in wynik.zablokowane[0].powod

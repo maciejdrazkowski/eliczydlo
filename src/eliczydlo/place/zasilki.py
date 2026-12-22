@@ -37,8 +37,9 @@ do art. 36-42 i 45) mają tę samą podstawę co 313. Stopy zależą od kodu i w
 Okres macierzyński i opiekuńczy podaje wołający (daty z jego wniosku); program nie wylicza
 urlopów z Kodeksu pracy.
 
-Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: podstawa z art. 37 (niezdolność przed
-pełnym miesiącem ubezpieczenia) oraz z art. 36 ust. 2 (niezdolność przed pełnymi 12 miesiącami).
+Art. 36 ust. 2 (niezdolność przed pełnymi 12 miesiącami): podstawa to średnia za pełne miesiące kalendarzowe
+ubezpieczenia, a miesiące przed nimi i niepełny pierwszy miesiąc nie wchodzą do średniej. Art. 37 ust. 1 (niezdolność
+przed pierwszym pełnym miesiącem) to odmowa z nazwanym przepisem.
 Uzupełnienie z art. 37 ust. 2 wpisuje płatnik, program go nie wylicza. Przypadków, których program nie liczy, usługa nie wpisuje: odmawia z nazwanym przepisem, zanim
 powstanie kwota (`PRZYPADKI_ART_31`, kod 329 w `KODY_POZA_ZAKRESEM`). Dotyczy to zasiłku ojca przy matce
 nieobjętej ubezpieczeniem (ust. 3h). Ust. 3f, 3g, 4 i 4a liczy `kwota_macierzynskiego` z pól wpisanych przy zasiłku. Podwyższenie do świadczenia rodzicielskiego (art. 31 ust. 3a i 3c) program
@@ -150,6 +151,25 @@ class MiesiacPodstawy:
     uzupelnienie: Decimal | None
 
 
+#: Odmowa art. 37 ust. 1: nie ma pełnego miesiąca ubezpieczenia przed niezdolnością, więc program nie zna podstawy.
+_BRAK_PELNEGO_MIESIACA = (
+    "Niezdolność powstaje przed upływem pierwszego pełnego miesiąca ubezpieczenia (art. 37 ust. 1 ustawy "
+    "zasiłkowej). Podstawę liczy się wtedy z wynagrodzenia za pełny miesiąc, którego program nie wylicza: "
+    "wpisuje ją płatnik. Program odmawia, nie zgaduje."
+)
+
+
+def pelne_miesiace_ubezpieczenia(miesiace: Sequence[str], poczatek: date) -> tuple[str, ...]:
+    """Miesiące (`RRRR-MM`), które wchodzą do podstawy: pełne miesiące kalendarzowe ubezpieczenia (art. 36 ust. 2).
+
+    Miesiąc jest pełny, gdy jego pierwszy dzień nie jest przed `poczatek` (początkiem nieprzerwanego ubezpieczenia).
+    Gdy przed niezdolnością nie ma żadnego pełnego miesiąca, to art. 37 ust. 1: odmowa."""
+    pelne = tuple(m for m in miesiace if date(int(m[:4]), int(m[5:7]), 1) >= poczatek)
+    if not pelne:
+        raise NieprawidloweDaneError(_BRAK_PELNEGO_MIESIACA, kod="place.zasilek")
+    return pelne
+
+
 def podstawa_wymiaru(
     miesiace: Sequence[MiesiacPodstawy],
     *,
@@ -159,16 +179,19 @@ def podstawa_wymiaru(
 ) -> Decimal:
     """Podstawa wymiaru zasiłku chorobowego pracownika (art. 36 ust. 1, art. 38 ust. 1-3, art. 45 ust. 1).
 
-    `miesiace` to po jednym wpisie za każdy z 12 poprzedzających miesięcy. Miesiąc, w którym pracownik
+    `miesiace` to po jednym wpisie za każdy pełny miesiąc ubezpieczenia z 12 poprzedzających (`pelne_miesiace_ubezpieczenia`):
+    12 wpisów to art. 36 ust. 1, mniej to art. 36 ust. 2. Miesiąc, w którym pracownik
     przepracował mniej niż połowę czasu pracy, wypada ze średniej (art. 38 ust. 2 pkt 1). Gdy takich miesięcy nie
     ma, do średniej wchodzą miesiące z odpowiedzią „tak” po uzupełnieniu (pkt 2). Gdy wszystkie 12 są „nie”,
     wchodzą wszystkie po uzupełnieniu (ust. 3). Brak odpowiedzi albo kwoty uzupełnienia, tam gdzie są potrzebne, to odmowa.
     """
     miesiecy = _liczba(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, na_dzien)
-    if len(miesiace) != miesiecy:
+    if not miesiace:
+        raise NieprawidloweDaneError(_BRAK_PELNEGO_MIESIACA, kod="place.zasilek")
+    if len(miesiace) > miesiecy:
         raise NieprawidloweDaneError(
-            f"Podstawa wymaga {miesiecy} pełnych miesięcy wynagrodzenia z zatwierdzonych list, "
-            f"a jest {len(miesiace)}."
+            f"Podstawa liczy się z najwyżej {miesiecy} miesięcy ubezpieczenia z listy, a jest {len(miesiace)}.",
+            kod="place.zasilek",
         )
     for m in miesiace:
         if m.polowa is None:
@@ -281,6 +304,28 @@ LIMIT_DNI_CHOROBOWEGO_CIAZA = 270
 PRZERWA_OKRESU_ZASILKOWEGO_DNI = 60
 
 
+def _bloki_przed(
+    wczesniej: Sequence[tuple[date, date, str | None]], okres_od: date
+) -> list[tuple[date, date, bool]]:
+    """Niezdolności sprzed `okres_od` jako rozłączne bloki (od, do, w_ciazy), od najwcześniejszego.
+
+    Nakładające się wpisy (równoległe umowy tej samej osoby, ten sam dzień na dwóch umowach) łączą się w jeden blok,
+    więc każdy dzień wchodzi do okresu raz. Dni od `okres_od` w górę pomija: nowy zasiłek liczy je sam. `w_ciazy` to
+    niezdolność w trakcie ciąży w którymkolwiek wpisie bloku."""
+    koniec = okres_od - timedelta(days=1)
+    odcinki = sorted(
+        (od, min(do, koniec), przyczyna == "ciaza") for od, do, przyczyna in wczesniej if od <= koniec
+    )
+    bloki: list[tuple[date, date, bool]] = []
+    for od, do, w_ciazy in odcinki:
+        if bloki and od <= bloki[-1][1] + timedelta(days=1):
+            poczatek, koniec_bloku, ciaza_bloku = bloki[-1]
+            bloki[-1] = (poczatek, max(koniec_bloku, do), ciaza_bloku or w_ciazy)
+        else:
+            bloki.append((od, do, w_ciazy))
+    return bloki
+
+
 def sprawdz_okres_zasilkowy(
     wczesniej: Sequence[tuple[date, date, str | None]],
     okres_od: date,
@@ -289,29 +334,32 @@ def sprawdz_okres_zasilkowy(
 ) -> None:
     """Art. 8 ust. 1 i art. 9 ust. 1-2 ustawy zasiłkowej: nowy zasiłek chorobowy nie może przekroczyć limitu
     okresu zasiłkowego. Do okresu wchodzą wcześniejsze niezdolności połączone przerwą do 60 dni, liczone dzień
-    po dniu. Przy niezdolności w trakcie ciąży wchodzą tylko te, które łączą się bez przerwy, bo okresy przed
-    przerwą krótszą niż 60 dni nie wchodzą, gdy po przerwie niezdolność jest w ciąży. Każda wcześniejsza
-    niezdolność z ciążą podnosi limit do 270 dni. `wczesniej` to (od, do, przyczyna) niezdolności tej osoby;
-    przyczyna `None` to niezdolność bez ciąży. Zakres nakładający się na nowy zasiłek nie jest liczony drugi raz."""
+    po dniu, od najbliższej do najdalszej; dłuższa przerwa kończy okres. Gdy niezdolność po przerwie (także nowy
+    zasiłek) wystąpiła w trakcie ciąży, niezdolności sprzed tej przerwy nie wchodzą, nawet przy przerwie do 60 dni
+    (art. 9 ust. 2 zd. 2). Każda wcześniejsza niezdolność z ciążą podnosi limit do 270 dni. `wczesniej` to
+    (od, do, przyczyna) niezdolności tej osoby; przyczyna `None` to niezdolność bez ciąży. Dni nakładające się na
+    siebie i na nowy zasiłek liczą się raz."""
     ciaza = przyczyna_100 == "ciaza"
-    przerwa_max = 0 if ciaza else PRZERWA_OKRESU_ZASILKOWEGO_DNI
+    # Niezdolność po ostatniej policzonej przerwie: nowy zasiłek na początku, potem cofamy się blok po bloku.
+    po_przerwie_ciaza = ciaza
     wczesniej_dni = 0
     poczatek = okres_od
-    for od, do, przyczyna in sorted(wczesniej, key=lambda w: w[1], reverse=True):
-        if do >= poczatek:
-            continue
-        if (poczatek - do).days - 1 > przerwa_max:
+    for od, do, w_ciazy in reversed(_bloki_przed(wczesniej, okres_od)):
+        przerwa = (poczatek - do).days - 1
+        if przerwa > PRZERWA_OKRESU_ZASILKOWEGO_DNI or (przerwa > 0 and po_przerwie_ciaza):
             break
         wczesniej_dni += (do - od).days + 1
+        ciaza = ciaza or w_ciazy
+        po_przerwie_ciaza = w_ciazy
         poczatek = od
-        ciaza = ciaza or przyczyna == "ciaza"
     limit = LIMIT_DNI_CHOROBOWEGO_CIAZA if ciaza else LIMIT_DNI_CHOROBOWEGO
     nowe = (okres_do - okres_od).days + 1
     if wczesniej_dni + nowe > limit:
+        pozostalo = max(limit - wczesniej_dni, 0)
         raise NieprawidloweDaneError(
             f"Okres zasiłkowy miałby {wczesniej_dni + nowe} dni zasiłku chorobowego: {wczesniej_dni} z wcześniejszych "
             f"niezdolności i {nowe} z tego zasiłku, a przysługuje najwyżej {limit} dni (art. 8 ust. 1 i art. 9 ust. 1-2 "
-            "ustawy zasiłkowej). Zasiłek nie zostaje zapisany.",
+            f"ustawy zasiłkowej). Pozostało {pozostalo} dni. Zasiłek nie zostaje zapisany.",
             kod="place.okres_zasilkowy",
         )
 

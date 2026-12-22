@@ -1,8 +1,9 @@
 """Usługa pożyczki między spółką a wspólnikiem na bazie: wiersz, komunikat PCC i odmowa bez zapisu.
 
 Przepis: pożyczka od wspólnika jest zwolniona z PCC (art. 9 pkt 10 lit. i ustawy o PCC), a pożyczka
-spółki wspólnikowi nie ma pozycji spółki; podatek 0,5 % płaci wspólnik (art. 4 pkt 7). Spółka nie
-ma terminu w skrzynce w żadnym kierunku, więc test sprawdza wiersz, dziennik i komunikat.
+spółki wspólnikowi nie ma pozycji spółki; od nieoprocentowanej podatek 0,5 % płaci wspólnik (art. 4 pkt 7),
+a oprocentowana jest zwolniona z VAT, więc nie podlega PCC (art. 2 pkt 4 lit. b). Spółka nie ma terminu
+w skrzynce w żadnym kierunku, więc test sprawdza wiersz, dziennik i komunikat.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import pcc
 from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 
@@ -75,7 +77,7 @@ def test_wspolnik_pozycza_spolce_jest_zwolniony_i_bez_pozycji(spolka):
 
 def test_spolka_pozycza_wspolnikowi_komunikat_mowi_ze_podatek_placi_wspolnik(spolka):
     cfg, conn = spolka
-    wynik = _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=Decimal("50000"))
+    wynik = _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=Decimal("50000"), oprocentowana=False)
 
     assert wynik.rozstrzygniecie.zwolniona is False
     assert wynik.rozstrzygniecie.platnik == "wspólnik"
@@ -102,7 +104,7 @@ def test_spolka_pozycza_wspolnikowi_komunikat_mowi_ze_podatek_placi_wspolnik(spo
 def test_spolka_pozycza_wspolnikowi_do_1000_zl_jest_zwolniona(spolka, kwota, zwolniona):
     # Art. 9 pkt 10 lit. d ustawy o PCC: kwota pożyczki nie przekracza 1000 zł.
     cfg, conn = spolka
-    wynik = _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=kwota)
+    wynik = _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=kwota, oprocentowana=False)
 
     assert wynik.rozstrzygniecie.zwolniona is zwolniona
     assert (wynik.rozstrzygniecie.platnik is None) is zwolniona
@@ -126,7 +128,7 @@ def test_pozyczka_zaciagnieta_prog_z_groszami_a_podatek_od_podstawy_zaokraglonej
 
 def test_wpis_trafia_do_dziennika_z_kierunkiem_i_kwota(spolka):
     cfg, conn = spolka
-    wynik = _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA)
+    wynik = _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, oprocentowana=False)
 
     wpisy = conn.execute(
         "SELECT encja_id, dane_po FROM dziennik_zdarzen WHERE operacja = 'pozyczka_wspolnika_wpis'"
@@ -134,6 +136,108 @@ def test_wpis_trafia_do_dziennika_z_kierunkiem_i_kwota(spolka):
     assert [w["encja_id"] for w in wpisy] == [wynik.id]
     assert '"kierunek": "dla_wspolnika"' in wpisy[0]["dane_po"]
     assert '"kwota_grosze": 2000000' in wpisy[0]["dane_po"]
+    assert '"oprocentowana": false' in wpisy[0]["dane_po"]
+
+
+def test_dla_wspolnika_bez_odpowiedzi_o_oprocentowaniu_odmawia_przed_zapisem(spolka):
+    cfg, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=Decimal("100000.00"))
+
+    assert blad.value.kod == "pozyczka_wspolnika.oprocentowanie"
+    assert _wiersze(conn) == []
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pozyczka_wspolnika_wpis'"
+    ).fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("status", ["czynny", "zwolniony", "niezarejestrowany", "nieustalony", "utrata"])
+def test_oprocentowana_pozyczka_dla_wspolnika_jest_poza_pcc_przy_kazdym_statusie_vat(spolka, monkeypatch, status):
+    """100 000 zł = 10 000 000 gr. Zwolnienie pożyczki z VAT (art. 43 ust. 1 pkt 38 ustawy o VAT) jest przedmiotowe,
+    więc art. 2 pkt 4 lit. b ustawy o PCC wyłącza PCC bez względu na status spółki i 0,5 % (500 zł) nie powstaje."""
+    cfg, conn = spolka
+    monkeypatch.setattr(uslugi_zwolnienie_vat, "status_vat_na_dzien", lambda cfg, conn, dzien: status)
+    wynik = _pozyczka(
+        cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=Decimal("100000.00"), oprocentowana=True
+    )
+
+    assert wynik.rozstrzygniecie.zwolniona is True
+    assert wynik.rozstrzygniecie.platnik is None
+    assert "art. 2 pkt 4 lit. b" in wynik.komunikat
+    assert "Stawka" not in wynik.komunikat
+    assert [tuple(w) for w in _wiersze(conn)] == [
+        ("dla_wspolnika", "Wspólnik Pierwszy", "2027-03-10", 10000000),
+    ]
+
+
+def test_nieoprocentowana_pozyczka_dla_wspolnika_100_000_zl_placi_wspolnik_0_5_procent(spolka):
+    # 100 000 zł x 0,5 % = 500 zł po stronie wspólnika (art. 4 pkt 7 ustawy o PCC).
+    cfg, conn = spolka
+    wynik = _pozyczka(
+        cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=Decimal("100000.00"), oprocentowana=False
+    )
+
+    assert wynik.rozstrzygniecie.zwolniona is False
+    assert wynik.rozstrzygniecie.platnik == "wspólnik"
+    assert "Stawka 0,5 % od kwoty pożyczki." in wynik.komunikat
+
+
+def test_lista_zwraca_wpisy_od_najstarszego_z_kwota_w_zlotych(spolka):
+    cfg, conn = spolka
+    pierwsza = _pozyczka(cfg, conn, kwota=Decimal("20000"))
+    druga = _pozyczka(cfg, conn, kwota=Decimal("500.50"), data=date(2027, 4, 1))
+
+    wpisy = uslugi_pozyczka.lista(cfg, conn)
+
+    assert [(w.id, w.kierunek, w.data, w.kwota) for w in wpisy] == [
+        (pierwsza.id, "od_wspolnika", date(2027, 3, 10), Decimal("20000.00")),
+        (druga.id, "od_wspolnika", date(2027, 4, 1), Decimal("500.50")),
+    ]
+
+
+def test_usuniecie_zdejmuje_wiersz_i_zostawia_stan_sprzed_w_dzienniku(spolka):
+    """Pomyłka 500 000 zł zamiast 50 000 zł: wiersz znika, a dziennik trzyma kwotę w groszach sprzed usunięcia."""
+    cfg, conn = spolka
+    wynik = _pozyczka(cfg, conn, kwota=Decimal("500000"))
+
+    uslugi_pozyczka.usun(cfg, conn, kontekst=kontekst_testowy("pomyłka", nip=NIP_TESTOWY_SPOLKA), wpis_id=wynik.id)
+
+    assert _wiersze(conn) == []
+    slad = conn.execute(
+        "SELECT operacja, dane_przed FROM dziennik_zdarzen WHERE operacja = 'pozyczka_wspolnika_usuniecie'"
+    ).fetchall()
+    assert [w["operacja"] for w in slad] == ["pozyczka_wspolnika_usuniecie"]
+    assert '"kwota_grosze": 50000000' in slad[0]["dane_przed"]
+    assert '"wspolnik": "Wspólnik Pierwszy"' in slad[0]["dane_przed"]
+
+
+def test_usuniecie_nieistniejacego_wpisu_odmawia(spolka):
+    cfg, conn = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_pozyczka.usun(cfg, conn, kontekst=kontekst_testowy("brak", nip=NIP_TESTOWY_SPOLKA), wpis_id=99)
+    assert blad.value.kod == "pozyczka_wspolnika.brak_wpisu"
+
+
+def test_dla_wspolnika_sprzed_okna_progu_zapisuje_z_komunikatem_bez_rozstrzygniecia(spolka):
+    # Pożyczka 15.12.2025 na 1 500 zł. Próg 1000 zł obowiązuje od 1.01.2026, więc dla tej daty program nie zna zwolnienia
+    # i nie rozstrzyga go. Wpis się zapisuje z komunikatem, a zwolniona i płatnik zostają nieustalone.
+    cfg, conn = spolka
+    wynik = _pozyczka(
+        cfg,
+        conn,
+        kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA,
+        kwota=Decimal("1500.00"),
+        oprocentowana=False,
+        data=date(2025, 12, 15),
+    )
+
+    assert wynik.rozstrzygniecie.zwolniona is None
+    assert wynik.rozstrzygniecie.platnik is None
+    assert "2025-12-15" in wynik.komunikat
+    assert "program nie rozstrzyga" in wynik.komunikat
+    assert [tuple(w) for w in _wiersze(conn)] == [
+        ("dla_wspolnika", "Wspólnik Pierwszy", "2025-12-15", 150000),
+    ]
 
 
 @pytest.mark.parametrize("kierunek", ["", "kto_wie", "od_wspolnika_ale_zle"])

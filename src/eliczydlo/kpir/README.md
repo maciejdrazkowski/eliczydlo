@@ -72,7 +72,9 @@ VAT powstają wyłącznie z decyzji użytkownika.
 Propozycja zapisania reguły pojawia się po N jednakowych decyzjach dla tego
 samego NIP. N to `[kpir] prog_reguly_zakupu` w `config.toml`, bez wartości
 domyślnej: brak klucza wyłącza propozycje. Odrzucenie propozycji dotyczy decyzji,
-nie sprzedawcy.
+nie sprzedawcy. Jedna propozycja na NIP: gdy sprzedawca ma dwie decyzje powyżej progu,
+wygrywa częstsza, a remis nie daje propozycji. Odrzucenie zdejmuje tę jedną; druga
+staje się propozycją dopiero wtedy.
 
 ## Reprezentacja (art. 23 ust. 1 pkt 23 ustawy o PIT)
 
@@ -175,6 +177,11 @@ Okno i strona zapisują wpis tą samą funkcją co CLI (`klienci.polecenia.zapis
 JDG sekcja jest na ekranie Remanenty, razem z wykazem i spisem; w bazie spółki na Skrzynce pracy, w sekcji
 „Przekształcenie w spółkę”. Druga data to odmowa w każdym kliencie.
 
+Błędną datę poprawia `python -m eliczydlo przeksztalcenie korekta --data RRRR-MM-DD --potwierdz "KORYGUJ WPIS PRZEKSZTAŁCENIA"`.
+Ta sama usługa stoi za oknem (przycisk „Popraw datę wpisu…”) i stroną (formularz pod wpisem). Korekta sprawdza nową
+datę jak zapis (przyszłość, start działalności, wpisy KPiR) i odmawia, gdy na dotychczasowej dacie jest zapisany
+spis z natury, bo remanent końcowy się nie przesuwa. Poprzednia data zostaje w dzienniku zdarzeń razem z nową.
+
 - Podatek od spisu z natury (art. 14 ust. 5 ustawy o VAT) wchodzi do P_33 deklaracji za miesiąc (JPK_V7M)
   albo kwartał (JPK_V7K) dnia zakończenia. Kwartalna deklaracja sumuje P_33 z trzech miesięcy.
 - Skrzynka pokazuje wyrejestrowanie z VAT bez daty (ustawa nie podaje terminu): VAT-Z do 2026, od 2027
@@ -258,7 +265,7 @@ składek za siebie spółka nie płaci.
 Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1
 pkt 46a ustawy o PIT: 25% wydatków wyłączone, gdy samochód służy też do celów
 niezwiązanych z działalnością) jest po stronie użytkownika: program go nie modeluje,
-a do kosztu w 100% wchodzi także połowa VAT z art. 86a.
+a do kosztu w 100% wchodzi także VAT nieodliczony z art. 86a: połowa VAT przy proporcji 100 %, a przy niższej proporcji z art. 90 więcej.
 
 ## Samochód osobowy (KŚT 741)
 
@@ -280,8 +287,8 @@ Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje wła
 - `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
 
 Wpis wydatku w KPiR nie ma pola użytku mieszanego, więc pkt 46a i 46 program stosuje na
-wywołanie funkcji, nie przy każdym zakupie. Do kosztu w 100% wchodzi też połowa VAT z
-art. 86a, jeśli odliczenie jest częściowe.
+wywołanie funkcji, nie przy każdym zakupie. Do kosztu w 100% wchodzi też VAT nieodliczony z
+art. 86a, jeśli odliczenie jest częściowe (przy proporcji 100 % to połowa VAT).
 
 ## Wykaz stawek i metody amortyzacji
 

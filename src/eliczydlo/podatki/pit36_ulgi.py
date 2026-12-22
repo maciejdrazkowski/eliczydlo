@@ -21,7 +21,8 @@ Zasady, których program pilnuje, zamiast po cichu zmniejszać kwoty:
   samego dziecka u tego samego rodzica odmawia: ulga za każdy miesiąc liczy się raz (art. 27f ust. 2).
 
 Dochód małżonka do progu to przychód minus koszty z PIT-11 minus składki na ubezpieczenia społeczne,
-wpisane w `podatki pit36-dane` (art. 27f ust. 2a).
+wpisane w `podatki pit36-dane` (art. 27f ust. 2a). Wchodzi do progu tylko przy stanie `malzenstwo_caly_rok`;
+przy `slub_w_trakcie_roku` próg liczy się od dochodu podatnika (lit. b).
 """
 
 from __future__ import annotations
@@ -355,6 +356,13 @@ def ustaw_internet(conn: sqlite3.Connection, rok: int, *, wydatki: Decimal, rok_
             f"późniejszy niż rok zeznania {rok}.",
             kod="podatki.pit36_ulgi_dane",
         )
+    if not _internet_dozwolony(rok_pierwszego_odliczenia, rok):
+        raise PodatkiError(
+            f"Ulgi internetowej nie ma w zeznaniu za {rok} r.: uchylono ją od 1.01.2027 (art. 4 ust. 1 ustawy "
+            "z 22.10.2026, Dz.U. 2026 poz. 1541). Zostaje tylko w zeznaniu za 2027 r. dla podatnika, który po "
+            "raz pierwszy skorzystał w zeznaniu za 2026 r. (art. 5 ust. 1).",
+            kod="podatki.pit36_ulgi_dane",
+        )
     conn.execute(
         "INSERT INTO zeznanie_pit36_internet (rok, rok_pierwszego_odliczenia, wydatki_grosze) VALUES (?, ?, ?) "
         "ON CONFLICT (rok) DO UPDATE SET rok_pierwszego_odliczenia = excluded.rok_pierwszego_odliczenia, "
@@ -492,7 +500,8 @@ def _prog_dochodu_jednego_dziecka(
     """Próg dochodu ulgi na jedno dziecko (art. 27f ust. 2 pkt 1), `None` gdy progu nie ma.
 
     Lit. a: 112 000 zł łącznie dla małżonków pozostających w związku przez cały rok. Lit. b: 56 000 zł
-    dla podatnika bez małżonka, a 112 000 zł dla samotnie wychowującego (art. 6 ust. 4c i 4g).
+    dla podatnika niepozostającego w związku przez cały rok (także gdy ślub był w trakcie roku), a 112 000 zł
+    dla samotnie wychowującego (art. 6 ust. 4c i 4g).
     Ust. 2e: przy dziecku z orzeczeniem z art. 26 ust. 7d progu nie ma. Program nie zgaduje: samotne
     wychowywanie wpływa na próg tylko przy dochodzie powyżej 56 000 zł, a orzeczenie tylko
     przy dochodzie powyżej progu, więc brak tych danych w takim przypadku to odmowa.
@@ -613,13 +622,23 @@ def ulga_na_dzieci(
     )
 
 
+def _internet_dozwolony(rok_pierwszego_odliczenia: int, rok: int) -> bool:
+    """Ulga internetowa jest uchylona od 1.01.2027 (art. 4 ust. 1 ustawy z 22.10.2026, Dz.U. 2026
+    poz. 1541). Zeznanie za 2027 r. zachowuje ją tylko temu, kto po raz pierwszy skorzystał w zeznaniu
+    za 2026 r. (art. 5 ust. 1); za 2028 r. nie ma jej wcale."""
+    if rok <= 2026:
+        return True
+    return rok == 2027 and rok_pierwszego_odliczenia == 2026
+
+
 def ulga_internetowa(ulgi: UlgiZeznania, rok: int) -> Decimal:
     """Odliczenie za wydatki na internet w `rok` (art. 26 ust. 1 pkt 6a i ust. 6h): do
-    limitu z rejestru, tylko w roku pierwszego odliczenia i w następnym roku."""
+    limitu z rejestru, tylko w roku pierwszego odliczenia i w następnym roku, a od 2027 r.
+    tylko w zakresie `_internet_dozwolony`."""
     if ulgi.internet is None or ulgi.internet.wydatki == _ZERO:
         return _ZERO
     pierwszy = ulgi.internet.rok_pierwszego_odliczenia
-    if rok not in (pierwszy, pierwszy + 1):
+    if rok not in (pierwszy, pierwszy + 1) or not _internet_dozwolony(pierwszy, rok):
         return _ZERO
     limit = rejestr_regul.wartosc(rejestr_regul.PIT_INTERNET_LIMIT, date(rok, 12, 1))
     return min(ulgi.internet.wydatki, limit)

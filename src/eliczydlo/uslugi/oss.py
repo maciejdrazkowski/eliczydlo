@@ -33,13 +33,15 @@ RODZAJ_ZLOZENIA_IOSS = "VIOSS-DO"
 
 #: Od 1.01.2027 procedury importu nie stosuje się do podatnika zwolnionego z VAT z art. 113 ust. 1 i 9, art. 113a
 #: i 113b (art. 138b ust. 1a ustawy o VAT, dodany art. 1 pkt 12 ustawy z 22.10.2026, Dz.U. 2026 poz. 1509;
-#: art. 8 tej ustawy). Program zna z kartoteki tylko status „zwolniony”, czyli art. 113 ust. 1 i 9.
+#: art. 8 tej ustawy). Kartoteka zna ten stan jako status „zwolniony” albo „niezarejestrowany”. Oba oznaczają
+#: brak VAT-R przy zwolnieniu z art. 113 i oba tak samo liczy limit zwolnienia (`uslugi.zwolnienie_vat`).
+#: Program nie zna innego powodu bycia poza VAT, więc „niezarejestrowany” czyta się jako zwolnienie z art. 113.
 OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS = date(2027, 1, 1)
 
 
-def _zwolniony_z_vat(conn: sqlite3.Connection, dzien: date) -> bool:
+def _zwolnienie_art_113(conn: sqlite3.Connection, dzien: date) -> bool:
     okres = podatki_status_vat.na_dzien(conn, dzien)
-    return okres is not None and okres.status_vat == "zwolniony"
+    return okres is not None and okres.status_vat in ("zwolniony", "niezarejestrowany")
 
 
 def zarejestruj(
@@ -573,11 +575,12 @@ def zarejestruj_ioss(
                 "Podatnik jest już zgłoszony do IOSS. Zmiana numeru IM nie wchodzi w tej wersji programu.",
                 kod="ioss.juz_zgloszony",
             )
-        if data_zgloszenia >= OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS and _zwolniony_z_vat(conn, data_zgloszenia):
+        if data_zgloszenia >= OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS and _zwolnienie_art_113(conn, data_zgloszenia):
             raise OssError(
                 "Od 1.01.2027 procedura importu IOSS nie przysługuje podatnikowi zwolnionemu z VAT z art. 113 ust. 1 "
-                "i 9 ustawy o VAT (art. 138b ust. 1a). Profil VAT ma w tym dniu status „zwolniony”, więc zgłoszenie "
-                "odmawiam. Jeśli zwolnienia nie ma, popraw status w profilu zgodnie z faktami.",
+                "i 9 ustawy o VAT (art. 138b ust. 1a). Profil VAT ma w tym dniu status „zwolniony” albo „niezarejestrowany” "
+                "(brak VAT-R przy zwolnieniu), więc zgłoszenie odmawiam. Jeśli podatnik jest czynnym podatnikiem VAT, złóż VAT-R "
+                "i ustaw w profilu status „czynny”. W innym przypadku popraw status w profilu zgodnie z faktami.",
                 kod="ioss.zwolnienie_art_113",
             )
         conn.execute(
@@ -599,19 +602,33 @@ def zloz_deklaracje_ioss(
 ) -> int:
     """Odnotowuje złożenie deklaracji IOSS za miesiąc (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu.
 
-    Te same granice czasu co VIU-DO: po końcu miesiąca i nie później niż dziś wg zegara programu."""
-    if not 1 <= miesiac <= 12:
-        raise OssError(f"Miesiąc to 1-12, nie {miesiac}.", kod="ioss.miesiac")
-    okres = f"{rok:04d}-{miesiac:02d}"
+    Odmawia, gdy miesiąc jeszcze się nie skończył według zegara programu (`dzisiaj`), gdy data złożenia nie
+    leży po końcu miesiąca i nie jest z przyszłości, gdy nie ma zgłoszenia IOSS, gdy za miesiąc nie ma ani wpisów
+    zestawienia, ani potwierdzonego braku sprzedaży (wtedy deklaracja zerowa nie ma podstawy), oraz gdy VIOSS-DO za
+    ten miesiąc jest już odnotowana. Odmowa przed wpisem: w rejestrze złożeń nie powstaje wiersz."""
+    _sprawdz_miesiac(rok, miesiac)
     koniec = koniec_miesiaca(rok, miesiac)
+    if dzisiaj <= koniec:
+        raise OssError(
+            f"Deklarację za {miesiac:02d}.{rok} można odnotować dopiero po jej końcu ({koniec.isoformat()}), "
+            f"a dziś jest {dzisiaj.isoformat()}.",
+            kod="ioss.za_wczesnie",
+        )
+    if not koniec < zlozono <= dzisiaj:
+        raise OssError(
+            f"Data złożenia to dzień po końcu miesiąca ({koniec.isoformat()}) i nie później niż dziś "
+            f"({dzisiaj.isoformat()}), a podano {zlozono.isoformat()}.",
+            kod="ioss.data_zlozenia",
+        )
+    okres = f"{rok:04d}-{miesiac:02d}"
     with operacja(conn, kontekst), transakcja(conn):
-        if zlozono <= koniec:
+        _sprawdz_okres_zapisu(conn, rok, miesiac)
+        if not sprzedaz.zestawienia_ioss(conn, rok, miesiac) and sprzedaz.brak_sprzedazy_ioss(conn, rok, miesiac) is None:
             raise OssError(
-                f"Złożenie {zlozono.isoformat()} nie jest późniejsze niż koniec miesiąca ({koniec.isoformat()}). "
-                "Deklaracja IOSS składa się po zakończeniu miesiąca, którego dotyczy.",
-                kod="ioss.zlozenie_przed_koncem_miesiaca",
+                f"Za {miesiac:02d}.{rok} nie ma ani wpisów IOSS, ani potwierdzenia braku sprzedaży: deklaracji "
+                "nie odnotowuję bez jednego z nich (`oss ioss-zestawienie-dodaj` albo `oss ioss-brak-sprzedazy`).",
+                kod="ioss.brak_zestawienia",
             )
-        _sprawdz_czas_zlozenia(koniec=koniec, zlozono=zlozono, dzisiaj=dzisiaj, prefiks="ioss", okres=okres)
         return uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst,
@@ -671,28 +688,15 @@ def stan_ioss(conn: sqlite3.Connection, na_dzien: date) -> tuple[sprzedaz.Zglosz
     return zgloszenie, prog
 
 
-def ewidencja_ioss(conn: sqlite3.Connection, rok: int) -> tuple[sprzedaz.WpisEwidencjiIoss, ...]:
-    return sprzedaz.ewidencja_ioss(conn, rok)
-
-
-def wydruk_ewidencji_ioss(
-    wpisy: tuple[sprzedaz.WpisEwidencjiIoss, ...],
-    zestawienia: tuple[sprzedaz.ZestawienieIoss, ...],
-    rok: int,
-) -> str:
-    """Zestawienie IOSS za rok, tekstem: jedna linia na fakture i jedna na wpis zestawienia miesięcznego.
+def wydruk_ewidencji_ioss(zestawienia: tuple[sprzedaz.ZestawienieIoss, ...], rok: int) -> str:
+    """Zestawienie IOSS za rok, tekstem: jedna linia na wpis zestawienia miesięcznego.
     To nie jest ewidencja z art. 138h ust. 1 ustawy o VAT: ta wymaga pól z art. 63c ust. 2 rozporządzenia
-    282/2011, których program nie prowadzi."""
+    282/2011, których program nie prowadzi, a zestawienie ich nie niesie. Faktur IOSS program nie wystawia."""
     linie = [
         f"Zestawienie IOSS za {rok} (pomocnicze, nie ewidencja z art. 138h; kwoty w walucie wpisu, netto)."
     ]
-    if not wpisy and not zestawienia:
+    if not zestawienia:
         linie.append("Brak transakcji IOSS w tym roku.")
-    for wpis in wpisy:
-        linie.append(
-            f"{wpis.data_sprzedazy.isoformat()} {wpis.numer_faktury} {wpis.kraj}, "
-            f"stawka {wpis.stawka_panstwa}%: netto {wpis.netto} {wpis.waluta}"
-        )
     for zapis in zestawienia:
         kurs = "" if zapis.kurs_pln is None else f", kurs {zapis.kurs_pln} zł za euro"
         linie.append(
@@ -809,10 +813,10 @@ def zapisz_zestawienie_ioss(
         # Zwolnienie z początku albo z końca miesiąca odmawia wpisu: zmiana statusu w połowie miesiąca nie jest
         # tu obsługiwana, więc program nie zgaduje, którą część miesiąca dotyczy.
         if poczatek >= OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS and (
-            _zwolniony_z_vat(conn, poczatek) or _zwolniony_z_vat(conn, koniec_miesiaca(rok, miesiac))
+            _zwolnienie_art_113(conn, poczatek) or _zwolnienie_art_113(conn, koniec_miesiaca(rok, miesiac))
         ):
             raise OssError(
-                f"Za {miesiac:02d}.{rok} profil VAT ma status „zwolniony”: od 1.01.2027 procedura importu IOSS nie "
+                f"Za {miesiac:02d}.{rok} profil VAT ma status „zwolniony” albo „niezarejestrowany”: od 1.01.2027 procedura importu IOSS nie "
                 "przysługuje takiemu podatnikowi (art. 138b ust. 1a ustawy o VAT), więc wpisu sprzedaży nie zapisuję.",
                 kod="ioss.zwolnienie_art_113",
             )
@@ -828,13 +832,32 @@ def zapisz_zestawienie_ioss(
 
 
 def usun_zestawienie_ioss(conn: sqlite3.Connection, *, kontekst: Kontekst, id_wpisu: int) -> None:
-    """Usuwa wpis zestawienia IOSS. Za miesiąc ze złożonym VIOSS-DO wpisy się nie usuwa."""
+    """Usuwa wpis zestawienia IOSS. Za miesiąc ze złożonym VIOSS-DO wpisy się nie usuwa.
+
+    Wpis znika z zestawienia, więc dziennik zapisuje jego pełne dane (kraj, stawka, netto, waluta, kurs), żeby
+    ślad po sprzedaży został po usunięciu. Korektę w deklaracji za bieżący miesiąc wpisuje się ręcznie
+    (art. 138g ust. 5 ustawy o VAT); program jej nie wysyła."""
     with operacja(conn, kontekst), transakcja(conn):
         wpis = sprzedaz.wpis_zestawienia_ioss(conn, id_wpisu)
         if wpis is None:
             raise OssError(f"Brak wpisu zestawienia IOSS o numerze {id_wpisu}.", kod="ioss.brak_wpisu")
         _sprawdz_okres_zapisu(conn, wpis.rok, wpis.miesiac)
         conn.execute("DELETE FROM ioss_zestawienie WHERE id = ?", (id_wpisu,))
+        dziennik.zapisz(
+            conn,
+            operacja="ioss_zestawienie_usuniete",
+            encja="ioss_zestawienie",
+            encja_id=id_wpisu,
+            dane_przed={
+                "rok": wpis.rok,
+                "miesiac": wpis.miesiac,
+                "kraj": wpis.kraj,
+                "stawka_panstwa": str(wpis.stawka_panstwa),
+                "netto": str(wpis.netto),
+                "waluta": wpis.waluta,
+                "kurs_pln": None if wpis.kurs_pln is None else str(wpis.kurs_pln),
+            },
+        )
 
 
 def potwierdz_brak_sprzedazy_ioss(
@@ -868,9 +891,9 @@ def potwierdz_brak_sprzedazy_ioss(
         )
     with operacja(conn, kontekst), transakcja(conn):
         _sprawdz_okres_zapisu(conn, rok, miesiac)
-        if sprzedaz.zestawienia_ioss(conn, rok, miesiac) or sprzedaz.sprzedaz_ioss_na_fakturach(conn, rok, miesiac):
+        if sprzedaz.zestawienia_ioss(conn, rok, miesiac):
             raise OssError(
-                f"Za {miesiac:02d}.{rok} są wpisy IOSS (zestawienie albo faktury), więc sprzedaż była. "
+                f"Za {miesiac:02d}.{rok} są wpisy zestawienia IOSS, więc sprzedaż była. "
                 "Brak sprzedaży nie da się potwierdzić.",
                 kod="ioss.sa_wpisy",
             )
@@ -923,7 +946,10 @@ def wydruk_zestawienia_ioss(
     potwierdzono: date | None,
 ) -> str:
     """Wpisy zestawienia miesięcznego IOSS, tekstem, z numerami do usunięcia. Kwoty netto w walucie wpisu."""
-    linie = [f"Zestawienie miesięczne IOSS za {miesiac:02d}.{rok}, kwoty netto w walucie wpisu."]
+    linie = [
+        f"Zestawienie miesięczne IOSS za {miesiac:02d}.{rok}, kwoty netto w walucie wpisu.",
+        "Korektę sprzedaży już zgłoszonej wpisuje się ręcznie w deklaracji za bieżący miesiąc (art. 138g ust. 5 ustawy o VAT).",
+    ]
     if not wpisy:
         if potwierdzono is None:
             linie.append(

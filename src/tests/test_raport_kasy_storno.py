@@ -3,9 +3,9 @@
 Dane fikcyjne. Raport 1230,00 zł brutto na stawkę 23 % liczy się ręcznie: netto 1230 × 100 / 123 = 1000,00 zł,
 VAT 230,00 zł. Storno tego raportu to wiersz z kwotami −1230,00, −1000,00 i −230,00 zł (K_19 −1000,00, K_20 −230,00).
 
-Test sprawdza skutek w bazie: wiersz storna z minusem w miesiącu storna, odniesienie do raportu, ślad w dzienniku,
-odmowy (zamknięty miesiąc storna, drugie storno, storno wcześniejsze niż raport, storno storna, usunięcie raportu
-mającego storno) i to, że oryginał zostaje w rejestrze.
+Test sprawdza skutek w bazie: wiersz storna z minusem w miesiącu raportu (korekta za okres błędu), odniesienie do
+raportu, ślad w dzienniku z datą storna, odmowy (drugie storno, storno wcześniejsze niż raport, storno storna,
+usunięcie raportu mającego storno) i to, że oryginał zostaje w rejestrze.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.ksiegi import osoba
+from eliczydlo.rejestr_vat import raport_kasy
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
@@ -64,7 +65,7 @@ def _zapisz(cfg, conn, **kwargs):
         "brutto": "1230,00",
         "stawka": "23",
     }
-    return uslugi_rejestr_vat.zapisz_raport_kasy(conn, **(domyslne | kwargs))
+    return uslugi_rejestr_vat.zapisz_raport_kasy(cfg, conn, **(domyslne | kwargs))
 
 
 def _liczba(conn, sql: str, *parametry: object) -> int:
@@ -92,7 +93,7 @@ def _zamknij_rok_2026(cfg, conn) -> None:
     uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie okresu"), okres_id=okres_id)
 
 
-def test_storno_z_zamknietego_miesiaca_wpisuje_ujemny_wiersz_i_zostawia_oryginal(spolka) -> None:
+def test_storno_z_zamknietego_miesiaca_wpisuje_sie_w_miesiacu_raportu_i_zostawia_oryginal(spolka) -> None:
     cfg, conn = spolka
     _zapisz(cfg, conn)
     _zamknij_rok_2026(cfg, conn)
@@ -102,6 +103,7 @@ def test_storno_z_zamknietego_miesiaca_wpisuje_ujemny_wiersz_i_zostawia_oryginal
     )
 
     assert "RO/2027/0001" in komunikat
+    assert "okresie 2026-12" in komunikat
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 2
     oryginal = conn.execute(
         "SELECT okres, brutto, netto, podatek, koryguje_dowod FROM rejestr_vat_raport_kasy "
@@ -112,7 +114,7 @@ def test_storno_z_zamknietego_miesiaca_wpisuje_ujemny_wiersz_i_zostawia_oryginal
         "SELECT okres, data_raportu, stawka, brutto, netto, podatek, k_19, k_20, koryguje_dowod "
         "FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = 'RO/2027/0001'"
     ).fetchone()
-    assert storno[:3] == ("2027-01", "2027-01-05", "23")
+    assert storno[:3] == ("2026-12", "2026-12-10", "23")
     assert Decimal(storno[3]) == Decimal("-1230.00")
     assert Decimal(storno[4]) == Decimal("-1000.00")
     assert Decimal(storno[5]) == Decimal("-230.00")
@@ -124,20 +126,98 @@ def test_storno_z_zamknietego_miesiaca_wpisuje_ujemny_wiersz_i_zostawia_oryginal
     ).fetchone()
     assert dane is not None
     assert json.loads(dane[0])["koryguje"] == "RO/2026/0001"
+    assert json.loads(dane[0])["data_storna"] == "2027-01-05"
 
 
-def test_storno_w_zamknietym_miesiacu_storna_odmawia_bez_zmian(spolka) -> None:
+def test_storno_w_zamknietym_miesiacu_raportu_wymaga_korekty_gdy_jpk_zlozony(spolka) -> None:
+    """Korekta ewidencji za zamknięty miesiąc to storno w tym miesiącu (art. 109 ust. 3e ustawy o VAT), a nie
+    odmowa. Gdy JPK za ten miesiąc jest złożony, komunikat mówi o korekcie w ciągu 14 dni."""
     cfg, conn = spolka
     _zapisz(cfg, conn)
     _zamknij_rok_2026(cfg, conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-12', '2027-01-25', 'przyjete', 'recznie')"
+    )
+
+    komunikat = uslugi_rejestr_vat.storno_raportu_kasy(
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-20"
+    )
+
+    assert komunikat.endswith(
+        "Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni "
+        "(art. 109 ust. 3e ustawy o VAT)."
+    )
+    # Ręcznie: storno 1230,00 zł brutto na 23 % to K_19 −1000,00 i K_20 −230,00, w okresie 2026-12.
+    assert conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = 'RO/2026/0002'"
+    ).fetchone() == ("2026-12", "-1000.00", "-230.00")
+
+
+def test_po_stornie_w_zamknietym_miesiacu_przechodzi_tylko_poprawny_raport_z_tego_dnia(spolka) -> None:
+    """Raport z 10.03.2026 wpisany na 1000,00 zł zamiast 100,00 zł. Po zamknięciu marca i stornie poprawny raport
+    z tego dnia wchodzi, więc brutto marca to 1000,00 − 1000,00 + 100,00 = 100,00 zł; przy 23 % raport 100,00 zł to
+    netto 81,30 zł (100 × 100 / 123) i VAT 18,70 zł. Raport z 11.03 niczego nie zastępuje, więc jest odmawiany."""
+    cfg, conn = spolka
+    _zapisz(cfg, conn, data_raportu="2026-03-10", brutto="1000,00")
+    _zamknij_rok_2026(cfg, conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-03', '2026-04-25', 'przyjete', 'recznie')"
+    )
+
+    komunikat = uslugi_rejestr_vat.storno_raportu_kasy(
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-20"
+    )
+    wynik = _zapisz(cfg, conn, data_raportu="2026-03-10", brutto="100,00")
+
+    assert "po tym stornie program przyjmie poprawny raport z tego samego dnia" in komunikat
+    assert (wynik.netto, wynik.podatek) == (Decimal("81.30"), Decimal("18.70"))
+    assert wynik.opis.endswith(
+        "Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni "
+        "(art. 109 ust. 3e ustawy o VAT)."
+    )
+    marzec = conn.execute("SELECT brutto FROM rejestr_vat_raport_kasy WHERE okres = '2026-03'").fetchall()
+    assert sum((Decimal(brutto) for (brutto,) in marzec), Decimal("0")) == Decimal("100.00")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_rejestr_vat.storno_raportu_kasy(
-            cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-20"
-        )
+        _zapisz(cfg, conn, data_raportu="2026-03-11", brutto="100,00")
 
     assert blad.value.kod == "rejestr_vat.raport_kasy_zamkniety"
-    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 1
+    assert "`rejestr-vat raport-kasy-storno`" in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 3
+
+
+def test_storno_w_nastepnym_roku_nie_zmniejsza_sprzedazy_konsumentow_nowego_roku(spolka) -> None:
+    """Storno z 2027 r. raportu z 2026 r. wpisuje się w okresie 2026-12, więc zmniejsza sprzedaż konsumentów 2026 r.
+    (próg kas), a nie 2027 r. Ręcznie: 1230,00 zł z 2026-12-10 i 1230,00 zł z 2027-01-03; po stornie 2026 r. to 0,00 zł,
+    a 2027 r. nadal 1230,00 zł."""
+    cfg, conn = spolka
+    _zapisz(cfg, conn)
+    _zapisz(cfg, conn, data_raportu="2027-01-03")
+
+    uslugi_rejestr_vat.storno_raportu_kasy(
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2027-01-05"
+    )
+
+    assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("0")
+    assert raport_kasy.sprzedaz_konsumentom(conn, 2027) == Decimal("1230.00")
+
+
+def test_zapis_raportu_w_zlozonym_okresie_mowi_o_korekcie(spolka) -> None:
+    """Nowy RO za okres, dla którego JPK jest już złożony, to zmiana ewidencji po złożeniu: komunikat wskazuje korektę."""
+    cfg, conn = spolka
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-12', '2027-01-25', 'przyjete', 'recznie')"
+    )
+
+    wynik = _zapisz(cfg, conn)
+
+    assert wynik.opis.endswith(
+        "Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni "
+        "(art. 109 ust. 3e ustawy o VAT)."
+    )
 
 
 def test_drugie_storno_tego_samego_raportu_odmawia(spolka) -> None:

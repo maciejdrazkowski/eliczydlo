@@ -75,7 +75,7 @@ def _plik(cfg) -> object:
 def test_zeznanie_zapisuje_plik_przechodzacy_xsd_wzoru_14369(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
@@ -97,7 +97,7 @@ def test_zeznanie_zapisuje_plik_przechodzacy_xsd_wzoru_14369(tmp_path):
 def test_bez_adresu_odmawia_i_nie_zapisuje_pliku(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         with pytest.raises(PodatkiError) as blad:
             uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
@@ -110,7 +110,7 @@ def test_przychod_punktu_4_odmawia_zeznaniem_xml(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
         _dodaj(
-            conn, kwota="1000", punkt="4", dowod="FV/n", data_uzyskania=date(2026, 3, 1), najem_prywatny=True
+            cfg, conn, kwota="1000", punkt="4", dowod="FV/n", data_uzyskania=date(2026, 3, 1), najem_prywatny=True
         )
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         with pytest.raises(PodatkiError) as blad:
@@ -126,7 +126,7 @@ def test_wplata_ikze_w_roku_odmawia_zeznania_xml(tmp_path):
     # zawyżyłby podatek o 2000 × 12 % = 240 zł, więc XML nie powstaje, a nie zapisuje się zawyżony plik.
     cfg, conn = _baza(tmp_path)
     try:
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         pit36_ulgi.dodaj_wplate_ikze(conn, ROK, data_wplaty="2026-03-10", kwota=Decimal("2000"))
         with pytest.raises(PodatkiError) as blad:
@@ -154,7 +154,7 @@ def test_zmiana_wplat_w_roku_odmawia(tmp_path):
     try:
         conn.execute("UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE obowiazuje_do IS NULL", (date(2026, 6, 30).isoformat(),))
         _profil(conn, od=date(2026, 7, 1), do=None, wplaty="kwartalna")
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         with pytest.raises(PodatkiError) as blad:
             uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
@@ -174,7 +174,7 @@ def test_zeznanie_xml_za_rok_rozpoczecia_dzialalnosci_w_trakcie_roku(tmp_path):
         _profil(conn, od=date(2026, 3, 1), do=None, wplaty="miesieczna")
         # Składka właściciela zaczyna się z działalnością: styczeń i luty nie mają wpłat ani profilu.
         zasiej_zus_wlasciciela(conn, rok=ROK, pominiete_miesiace=(1, 2))
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
@@ -187,7 +187,7 @@ def test_zeznanie_xml_za_rok_rozpoczecia_dzialalnosci_w_trakcie_roku(tmp_path):
 def test_wplaty_kwartalne_ustawiaja_p_267_i_kwartaly(tmp_path):
     cfg, conn = _baza(tmp_path, wplaty="kwartalna")
     try:
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         # Zaliczka za I kwartał wpłacona za marzec: 1 000 zł. Ma wejść do poz. 241 co do grosza, a nie tylko być pozycją.
         wplaty.zapisz(
@@ -212,7 +212,7 @@ def test_wplaty_kwartalne_ustawiaja_p_267_i_kwartaly(tmp_path):
 def test_odmowa_po_zapisanym_pliku_zmienia_go_na_nieaktualny(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
         conn.execute("DELETE FROM zeznanie_pit36_dane WHERE rok = ?", (ROK,))
@@ -229,7 +229,7 @@ def test_odmowa_po_zapisanym_pliku_zmienia_go_na_nieaktualny(tmp_path):
 def test_tekst_zeznania_ma_pozycje_232_do_238(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
-        _dodaj(conn, kwota="100000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="100000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
@@ -248,7 +248,7 @@ def test_tekst_zeznania_ma_pozycje_232_do_238(tmp_path):
 def test_zeznanie_bez_wplaty_skladki_odmawia_bez_pliku(tmp_path):
     cfg, conn = _baza(tmp_path, pominiete_miesiace=(3,))
     try:
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         with pytest.raises(PodatkiError) as blad:
             uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
@@ -264,7 +264,7 @@ def test_poz_236_z_pliku_to_wplaty_ryczaltu_a_nie_wyliczone_zaliczki(tmp_path):
     # 575 zł. Kwoty czytane z zapisanego pliku: tak wpłata idzie do zeznania, a nie przez pomocnika budującego DanePit28.
     cfg, conn = _baza(tmp_path)
     try:
-        _dodaj(conn, kwota="100000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="100000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
         poz = _pozycje(_plik(cfg))
@@ -295,7 +295,7 @@ def test_zaliczka_pit_na_ryczalcie_przeklasyfikowana_wchodzi_do_poz_236(tmp_path
     # 20.04 i okres 2026-03 zostają. Poz. 236 pokazuje tę wpłatę, a dziennik ma stary i nowy rodzaj.
     cfg, conn = _baza(tmp_path)
     try:
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         id_wplaty = wplaty.zapisz(
             conn,
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
@@ -347,7 +347,7 @@ def test_bez_wplat_ryczaltu_caly_ryczalt_idzie_do_zaplaty_w_pliku(tmp_path):
     # P_237 = 10 325 zł i nadpłaty nie ma (P_238 brak).
     cfg, conn = _baza(tmp_path)
     try:
-        _przychod_2026(conn, grudzien=None)
+        _przychod_2026(cfg, conn, grudzien=None)
         _skladki_2026(conn)
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
@@ -366,7 +366,7 @@ def test_wplata_zaliczki_pit36l_za_miesiac_na_ryczalcie_odmawia_bez_pliku(tmp_pa
     # program odmawia, a plik nie powstaje.
     cfg, conn = _baza(tmp_path)
     try:
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         wplaty.zapisz(
             conn,
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,

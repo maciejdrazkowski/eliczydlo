@@ -14,6 +14,7 @@ Wartości oczekiwane liczę ręcznie z ustawy o PCC, w komentarzach przy testach
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -28,6 +29,10 @@ from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+#: „Dzisiaj” dla zapisów w tym pliku: po wszystkich datach czynności z 2027 r., więc daty testów zostają.
+#: Odmowę daty z przyszłości sprawdzają osobne testy z dniem 22.12.2026.
+DZISIAJ = date(2027, 12, 31)
 
 _START = date(2026, 7, 14)
 
@@ -75,6 +80,7 @@ def _zapisz(cfg, conn, *, rodzaj: str, data: date, wartosc: str, pozyczkodawca: 
         data=data,
         wartosc=wartosc,
         pozyczkodawca=pozyczkodawca,
+        dzisiaj=DZISIAJ,
         kontekst=kontekst_testowy("czynności cywilnoprawne"),
     )
 
@@ -394,6 +400,76 @@ def test_nieznany_rodzaj_to_odmowa(jdg):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(cfg, conn, rodzaj="darowizna", data=date(2027, 3, 10), wartosc="3500")
     assert blad.value.kod == "czynnosc.nieznany_rodzaj"
+
+
+def test_data_z_przyszlosci_jest_odmawiana_przed_zapisem(jdg):
+    """Dziś 22.12.2026, czynność 23.12.2026: odmowa, zero wierszy i zero wpisów w dzienniku."""
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_czynnosci.zapisz(
+            cfg,
+            conn,
+            rodzaj=pcc.ZAKUP_RUCHOMOSCI,
+            data=date(2026, 12, 23),
+            wartosc="3500",
+            dzisiaj=date(2026, 12, 22),
+            kontekst=kontekst_testowy("czynności cywilnoprawne"),
+        )
+    assert blad.value.kod == "czynnosc.data_z_przyszlosci"
+    assert _liczba(conn) == 0
+    assert [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA] == []
+
+
+def test_czynnosc_z_dzisiejszym_dniem_przechodzi_z_terminem(jdg):
+    """Dziś 22.12.2026, zakup 3 500 zł tego dnia: PCC 2 % z 3 500 = 70 zł, zapłata 14 dni od 22.12.2026,
+    czyli 05.01.2027 (wtorek, dzień roboczy, bez przesunięcia)."""
+    cfg, conn = jdg
+    czynnosc = uslugi_czynnosci.zapisz(
+        cfg,
+        conn,
+        rodzaj=pcc.ZAKUP_RUCHOMOSCI,
+        data=date(2026, 12, 22),
+        wartosc="3500",
+        dzisiaj=date(2026, 12, 22),
+        kontekst=kontekst_testowy("czynności cywilnoprawne"),
+    )
+    assert _liczba(conn) == 1
+    assert czynnosc.podatek_zl == 70
+    assert czynnosc.termin == date(2027, 1, 5)
+
+
+def test_wycofanie_usuwa_czynnosc_i_termin_i_zostawia_slad(jdg):
+    """Zakup 3 500 zł: PCC 70 zł, termin 24.03.2027 (14 dni od 10.03.2027, bez przesunięcia). Po wycofaniu
+    wiersza nie ma, termin znika ze skrzynki, a w dzienniku zostaje wpis z treścią przed usunięciem."""
+    cfg, conn = jdg
+    czynnosc = _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
+    assert _terminy_pcc(cfg, conn, date(2027, 3, 11)) != []
+
+    usunieta = uslugi_czynnosci.wycofaj(
+        cfg, conn, czynnosc_id=czynnosc.id, kontekst=kontekst_testowy("czynności cywilnoprawne: wycofanie")
+    )
+
+    assert usunieta.podatek_zl == 70
+    assert _liczba(conn) == 0
+    assert _terminy_pcc(cfg, conn, date(2027, 3, 11)) == []
+    wpis = [w for w in dziennik.wpisy(conn, encja=uslugi_czynnosci.ENCJA) if w["operacja"] == uslugi_czynnosci.OPERACJA_WYCOFANIA][-1]
+    assert json.loads(wpis["dane_przed"]) == {
+        "rodzaj": pcc.ZAKUP_RUCHOMOSCI,
+        "data": "2027-03-10",
+        "wartosc_grosze": 350000,
+        "pozyczkodawca": None,
+        "podatek_zl": 70,
+    }
+
+
+def test_wycofanie_nieistniejacej_czynnosci_odmawia_bez_wpisu(jdg):
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_czynnosci.wycofaj(
+            cfg, conn, czynnosc_id=999, kontekst=kontekst_testowy("czynności cywilnoprawne: wycofanie")
+        )
+    assert blad.value.kod == "czynnosc.nieznana"
+    assert [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA_WYCOFANIA] == []
 
 
 def test_spolka_z_oo_nie_wpisuje_czynnosci_jdg(spolka):

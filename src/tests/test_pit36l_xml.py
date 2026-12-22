@@ -286,6 +286,7 @@ def _config(tmp_path: Path, *, bez: str | None = None) -> Path:
         + linie["adres_zamieszkania"]
         + "\n[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\nbiezace = "biezace"\n\n'
+        '[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\n\n'
         "[jpk]\n" + linie["kod_urzedu_skarbowego"],
         encoding="utf-8",
     )
@@ -322,10 +323,10 @@ def _zbuduj_rok_2026(conn: sqlite3.Connection, kod_urzedu: str = "0202") -> None
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
         ) VALUES ('9999999999-20260805-ABCDEF123456-A1', 'FZ/1', '1112223344',
                   'Dostawca', '1122003017', '2026-08-05', '2026-08-05', '2026-08-05',
-                  '2026-08-05', '1000.00', '230.00', '1230.00', 'PLN', 'x.xml')
+                  '2026-08-05', '1000.00', '230.00', '1230.00', 'PLN', 'x.xml', 'ok')
         """
     )
     conn.commit()

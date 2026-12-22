@@ -43,7 +43,7 @@ from pathlib import Path
 
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.ksiegi.ksiega_glowna import KsiegaKonta
-from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, Strona, z_groszy
+from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, Strona, nr_w_dzienniku_sql, z_groszy
 from eliczydlo.ksiegi.obroty_salda import ZestawienieObrotowISald
 from eliczydlo.ksiegi.sprawozdanie import Sprawozdanie
 
@@ -206,7 +206,7 @@ def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path, naglowek: Naglowe
                 [
                     w.data_operacji.isoformat(),
                     w.data_zaksiegowania.isoformat(),
-                    w.numer_dekretu,
+                    "" if w.numer_dekretu is None else w.numer_dekretu,
                     w.konto_numer,
                     w.strona,
                     _kwota(w.kwota),
@@ -338,7 +338,8 @@ class WierszDziennika:
     ma dokument, a w przeciwnym razie wpisane przy księgowaniu. Pusty numer znaczy,
     że dowodu nie podano, a nie że go nie ma. `wykaz_dowodow` niesie wykaz dekretu zbiorczego."""
 
-    numer_dekretu: int
+    #: Ciągły numer w dzienniku okresu; `None` dla bilansu otwarcia (nie wchodzi do dziennika).
+    numer_dekretu: int | None
     data_operacji: date
     data_zaksiegowania: date
     konto_numer: str
@@ -406,17 +407,18 @@ def wiersze_dziennika(conn: sqlite3.Connection, okres: OkresObrotowy) -> list[Wi
     statusy = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
     rzedy = conn.execute(
         f"""
-        SELECT d.numer, d.data_operacji, d.data_zaksiegowania, d.rodzaj,
-               d.osoba_odpowiedzialna, d.typ_dowodu, d.wykaz_dowodow,
+        SELECT {nr_w_dzienniku_sql('d')} AS numer, d.data_operacji, d.data_zaksiegowania, d.rodzaj,
+               d.osoba_odpowiedzialna, dd.typ_dowodu, d.wykaz_dowodow,
                d.opis AS opis_dekretu,
-               COALESCE(dk.numer_dokumentu, d.numer_dowodu) AS numer_dowodu,
-               COALESCE(dk.data_dokumentu, d.data_dowodu) AS data_dowodu,
+               COALESCE(dk.numer_dokumentu, dd.numer_dowodu) AS numer_dowodu,
+               COALESCE(dk.data_dokumentu, dd.data_dowodu) AS data_dowodu,
                z.konto_numer, z.strona, z.kwota_grosze, z.opis AS opis_zapisu
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dekret_dowod AS dd ON dd.dekret_id = d.id
           LEFT JOIN dokument AS dk ON dk.id = d.dokument_id
          WHERE d.okres_id = ? AND d.status IN ({statusy})
-         ORDER BY d.numer, z.lp
+         ORDER BY d.data_zaksiegowania, d.numer, z.lp
         """,
         (okres.id, *STATUSY_W_KSIEGACH),
     ).fetchall()
@@ -434,7 +436,7 @@ def wiersze_dziennika(conn: sqlite3.Connection, okres: OkresObrotowy) -> list[Wi
                 ma += kwota
         wiersze.append(
             WierszDziennika(
-                numer_dekretu=int(r["numer"]),
+                numer_dekretu=None if r["numer"] is None else int(r["numer"]),
                 data_operacji=date.fromisoformat(str(r["data_operacji"])),
                 data_zaksiegowania=date.fromisoformat(str(r["data_zaksiegowania"])),
                 konto_numer=str(r["konto_numer"]),
@@ -531,7 +533,7 @@ def tekst_wydruku_dziennika(wydruk: WydrukDziennika) -> str:
             # Wykaz zbiorczy bywa wieloliniowy; wiersz wydruku ma zostać jednym wierszem.
             wykaz = "" if w.wykaz_dowodow is None else " ".join(w.wykaz_dowodow.split())
             linie.append(
-                f"{w.numer_dekretu} | {w.data_operacji.isoformat()} | "
+                f"{'-' if w.numer_dekretu is None else w.numer_dekretu} | {w.data_operacji.isoformat()} | "
                 f"{w.data_zaksiegowania.isoformat()} | {w.konto_numer} | {w.strona} | "
                 f"{_kwota(w.kwota)} | {w.opis} | {osoba} | {dowod} | "
                 f"{numer_dowodu} | {data_dowodu} | {wykaz} | "

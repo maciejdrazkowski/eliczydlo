@@ -13,6 +13,9 @@ przy tym samym rozmiarze: cudzysłowami zamiast apostrofów w nagłówku XML
 oraz czasem w `DataWytworzeniaJPK`, który pochodzi z `_WYTWORZONO`
 (pełne sekundy w UTC), a nie z zegara biegu.
 
+Deklaracja idzie przez `uslugi.jpk.generuj_v7m` (ta sama droga co okno i CLI), więc
+bramka VAT stoi przed generatorem: fikstura `baza` ma czynnego podatnika od 1.09.2026.
+
 Dlaczego oczekiwany wynik jest poprawny: przy pustych rejestrach każda
 suma podatku jest zerem, a liczba wierszy kontrolnych równa się liczbie
 wierszy ewidencji, czyli zeru. Deklaracja musi być zgodna ze schemą MF, bo
@@ -35,7 +38,7 @@ from lxml import etree
 
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core.xsd import WalidatorXSD
-from eliczydlo.jpk import v7m
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.golden_pole.przypadki_pola import DANE, XSD_JPK_V7M
 
 _NS = {
@@ -49,10 +52,10 @@ _ZERO = Decimal("0")
 
 
 def test_jpk_v7m_2026_09_zerowa_deklaracja_jak_ta_przyjeta_przez_klienta_jpk_web(
-    cfg_pole, baza
+    cfg_pole, baza, kontekst
 ) -> None:
     _zapisz_nadwyzke_otwarcia_testu(baza, "2026-09", Decimal("0"))
-    wynik = v7m.generuj(baza, cfg_pole, "2026-09", data_wytworzenia=_WYTWORZONO)
+    wynik = uslugi_jpk.generuj_v7m(cfg_pole, baza, "2026-09", kontekst=kontekst, data_wytworzenia=_WYTWORZONO)
 
     # Klient JPK_WEB MF odrzuca deklarację XML w apostrofach.
     assert wynik.xml_bytes.startswith(b'<?xml version="1.0" encoding="UTF-8"?>\n')

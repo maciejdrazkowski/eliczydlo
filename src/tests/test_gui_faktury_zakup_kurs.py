@@ -7,6 +7,9 @@ Liczba policzona ręcznie: 1000,00 EUR netto po kursie 4,31 to 4310,00 zł.
 
 from __future__ import annotations
 
+from decimal import Decimal
+from types import SimpleNamespace
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
@@ -82,3 +85,31 @@ def test_okno_zapisuje_kurs_reczny_przez_usluge(qtbot, tmp_path, watek_gotowy, p
 
     wynik = _z_dysku(tmp_path / "test.db", _odczyt)
     assert tuple(wynik) == ("4,31", "173/A/NBP/2026", "4310.00")
+
+
+def test_okno_pokazuje_zrodlo_kursu_i_kurs_vat_z_tabela(qtbot, watek_gotowy, monkeypatch):
+    """Kurs PIT był już w fakturze (`zapisany`), więc okno go tak nazywa, a nie „wpisany ręcznie”. Kurs VAT z tabeli
+    B pokazuje się z tabelą, tak jak w CLI. Liczby ręcznie: 1000,00 EUR × 4,31 = 4310,00 zł netto dla KPiR."""
+    ekran = _ekran_z_faktura(qtbot, watek_gotowy, waluta="EUR")
+    komunikaty: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *argumenty: komunikaty.append(argumenty[2]))
+
+    ekran._pokaz_wynik_kursu(
+        SimpleNamespace(
+            numer_faktury="EUR-1",
+            kurs=Decimal("4.31"),
+            tabela="173/A/NBP/2026",
+            zrodlo="zapisany",
+            data_publikacji=None,
+            netto_pln=Decimal("4310.00"),
+            kurs_vat=Decimal("4.30"),
+            tabela_vat="173/B/NBP/2026",
+            data_publikacji_vat=None,
+        )
+    )
+
+    assert komunikaty == [
+        "Uzupełniono kurs faktury EUR-1: 4.31 (zapisany wcześniej, tabela 173/A/NBP/2026).\n"
+        "Netto w złotych dla KPiR: 4310.00 zł.\n"
+        "Kurs VAT (art. 31a ustawy o VAT): 4.30 (wpisany ręcznie, tabela 173/B/NBP/2026)."
+    ]

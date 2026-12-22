@@ -109,6 +109,24 @@ def test_wyzwalacz_stempluje_wiersz_bez_udzialu_kodu(conn: sqlite3.Connection):
     )
 
 
+def test_wyzwalacz_stempluje_zmiane_chorobowej_wspolnika(conn: sqlite3.Connection):
+    """Zmiana odpowiedzi o chorobową wspólnika wstawiona bez `entity_id` dostaje znacznik podmiotu (migracja 0418).
+    Bez tej migracji kolumna nie istnieje i zapytanie o nią pada, zanim dojdzie do porównania."""
+    core_podmiot.zapisz_podmiot(conn, _NIP, _NAZWA)
+    ubezpieczony_id = conn.execute(
+        "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Jan', 'Kowalski', '44051401458', 'wlasciciel')"
+    ).lastrowid
+    okres_id = conn.execute(
+        "INSERT INTO okres_wspolnika (ubezpieczony_id, obowiazuje_od) VALUES (?, '2026-09-01')",
+        (ubezpieczony_id,),
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO okres_wspolnika_chorobowa (okres_wspolnika_id, od, chorobowa) VALUES (?, '2026-10-01', 0)",
+        (okres_id,),
+    )
+    assert conn.execute("SELECT entity_id FROM okres_wspolnika_chorobowa").fetchone()[0] == _NIP
+
+
 def test_bez_wiersza_podmiotu_znacznik_zostaje_pusty(conn: sqlite3.Connection):
     """Baza jeszcze nieoznaczona nie wymyśla sobie właściciela —
     wyzwalacz milczy, a `wymagaj_zgodny` odmawia."""

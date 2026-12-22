@@ -31,6 +31,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.podatki import obliczenia, rejestr_regul
 
 ENCJA_WSPOLNIK = "wspolnik_spolki"
@@ -282,11 +283,10 @@ def _stan_w_dniu(w: Wspolnik | None, dzien: date) -> tuple[Fraction, str] | None
     return (w.udzial, w.forma_opodatkowania)
 
 
-def _zmienia_rok(stary: Wspolnik | None, nowy: Wspolnik | None, rok: int) -> bool:
-    """Czy zmiana wiersza zmienia udział, formę albo obecność wspólnika w którymkolwiek dniu roku.
-    Stan wspólnika zmienia się tylko w początku albo po końcu okresu, więc wystarczy sprawdzić te dni."""
-    pierwszy = date(rok, 1, 1)
-    ostatni = date(rok, 12, 31)
+def _zmienia_w_oknie(stary: Wspolnik | None, nowy: Wspolnik | None, pierwszy: date, ostatni: date) -> bool:
+    """Czy zmiana wiersza zmienia udział, formę albo obecność wspólnika w którymkolwiek dniu okna od
+    `pierwszy` do `ostatni` (włącznie). Stan wspólnika zmienia się tylko w początku albo po końcu okresu,
+    więc wystarczy sprawdzić te dni."""
     punkty = {pierwszy}
     for w in (stary, nowy):
         if w is not None:
@@ -295,14 +295,21 @@ def _zmienia_rok(stary: Wspolnik | None, nowy: Wspolnik | None, rok: int) -> boo
 
 
 def _odmow_zmiany_wiersza(conn: sqlite3.Connection, stary: Wspolnik, nowy: Wspolnik | None) -> None:
-    """Zmiana wiersza nie cofa zapisanych zaliczek. Odmawia, gdy w jakimkolwiek roku z zaliczkami (nie tylko w roku
-    podanej daty) udział, forma albo okres się zmieniają. Lata bez zaliczek i lata, na które zmiana nie działa, przechodzą."""
-    lata = [r[0] for r in conn.execute("SELECT DISTINCT substr(miesiac, 1, 4) FROM zaliczka_wspolnika ORDER BY 1")]
-    for rok in lata:
-        if _zmienia_rok(stary, nowy, int(rok)):
+    """Zmiana wiersza nie cofa zapisanych zaliczek. Odmawia, gdy zmiana dotknie miesięcy już policzonych: okno to
+    od 1 stycznia do końca ostatniego policzonego miesiąca roku. Dni późniejsze nie wpływają na zaliczki, więc
+    wyjście wspólnika po ostatnim policzonym miesiącu przechodzi. Lata bez zaliczek przechodzą."""
+    ostatnie = conn.execute(
+        "SELECT substr(miesiac, 1, 4), MAX(miesiac) FROM zaliczka_wspolnika GROUP BY substr(miesiac, 1, 4) ORDER BY 1"
+    ).fetchall()
+    for rok_tekst, ostatni_miesiac in ostatnie:
+        rok, mies = int(rok_tekst), int(ostatni_miesiac[5:7])
+        ostatni_dzien = date(rok, mies, calendar.monthrange(rok, mies)[1])
+        if _zmienia_w_oknie(stary, nowy, date(rok, 1, 1), ostatni_dzien):
             raise NieprawidloweDaneError(
-                f"Zaliczki wspólników za {rok} rok są już policzone, a ta zmiana udziału, formy albo okresu zmieniłaby "
-                "ich podstawę. Program zapisanych zaliczek nie cofa.",
+                f"Zaliczki wspólników za {rok} rok są policzone do {ostatni_miesiac}, a ta zmiana udziału, formy "
+                "albo okresu zmieniłaby ich podstawę w tym okresie. Zmiana sama nie cofa zaliczek. Cofnij je od "
+                f"ostatniego miesiąca poleceniem `spolka zaliczki cofnij --miesiac RRRR-MM` (od {ostatni_miesiac} "
+                "w dół, aż do miesiąca zmiany), potem zapisz zmianę i policz zaliczki ponownie.",
                 kod="spolka.zaliczka_juz_policzona",
             )
 
@@ -429,20 +436,27 @@ def usun_wspolnika(conn: sqlite3.Connection, *, wspolnik_id: int, kontekst: Kont
 
 def dochod_spolki_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     """Dochód spółki od stycznia do `miesiac` włącznie z KPiR: przychód (kol. 11) minus
-    koszty (kol. 12, 13 i 16) tak jak w `podatki.obliczenia.dochod`. Składek społecznych
-    spółka nie ma, bo płacą je wspólnicy ze swojej części."""
+    koszty (kol. 12, 13 i 16) tak jak w `podatki.obliczenia.dochod`, plus różnica remanentowa z
+    `kpir.remanent_miesieczny.roznica_narastajaco` (art. 44 ust. 2 ustawy o PIT). Składek społecznych
+    spółka nie ma, bo płacą je wspólnicy ze swojej części. Wynagrodzenie w naturze (tabela
+    `wynagrodzenie_natura`) jest już w kol. 12, 13 albo 16, więc odejmuje się je z kosztów tak jak
+    w `kpir.kolumny.koszty_do_dochodu` (objaśnienie 22 pkt 2 lit. b)."""
     rok = miesiac[:4]
     wiersze = conn.execute(
-        "SELECT kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, "
-        "kol16_razem_wydatki FROM kpir_wpis WHERE miesiac >= ? AND miesiac <= ?",
+        "SELECT k.kol11_razem_przychod, k.kol12_zakup_towarow, k.kol13_koszty_uboczne_zakupu, "
+        "k.kol16_razem_wydatki, COALESCE(n.kwota, '0') "
+        "FROM kpir_wpis AS k LEFT JOIN wynagrodzenie_natura AS n ON n.kpir_wpis_id = k.id "
+        "WHERE k.miesiac >= ? AND k.miesiac <= ?",
         (f"{rok}-01", miesiac),
     ).fetchall()
     dochod = _ZERO
-    for przychod, k12, k13, k16 in wiersze:
+    for przychod, k12, k13, k16, natura in wiersze:
         dochod += obliczenia.dochod(
-            Decimal(przychod), Decimal(k12), Decimal(k13), Decimal(k16)
+            Decimal(przychod), Decimal(k12), Decimal(k13), Decimal(k16) - Decimal(natura)
         )
-    return dochod
+    # Ta sama funkcja co w zaliczce JDG: narastająco, za miesiąc ze spisem albo od miesiąca remanentu końcowego roku.
+    # Dochod spolki idzie do wspólników przez udziały raz, a zeznanie i składka czytają ten sam wynik.
+    return dochod + kpir_remanent_miesieczny.roznica_narastajaco(conn, miesiac)
 
 
 def _zaliczki_wspolnika_w_roku_przed(

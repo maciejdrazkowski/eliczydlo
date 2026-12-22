@@ -264,14 +264,18 @@ def _skrzynka(podmiot: Podmiot) -> uslugi_skrzynka.Skrzynka:
 
 
 def test_ryczalt_nie_ma_cit8_ani_zaliczek_cit_w_skrzynce(spolka_ryczalt_po_roku: Podmiot) -> None:
-    """Spółka na ryczałcie od dochodów spółek (art. 28h ust. 1 ustawy o CIT) rozlicza CIT poza programem: nie ma
-    jej CIT-8 za 2025 (termin 31.03.2026) ani zaliczek CIT. Przed poprawką termin CIT-8 wisiał na liście, a zaliczka
-    dawała zdanie o braku kolejnej zaliczki. Zostaje jeden brak z powodem."""
-    tytuly = [p.tytul for p in _skrzynka_w_dniu(spolka_ryczalt_po_roku, date(2026, 2, 10)).pozycje]
+    """Spółka na ryczałcie od dochodów spółek (art. 28h ust. 1 ustawy o CIT) nie ma CIT-8 ani zaliczek CIT. Zamiast CIT-8
+    ma CIT-8E za 2025 (art. 28r ust. 1), termin 31.03.2026. Brak zaliczek to fakt, który program zna, więc nie jest
+    pozycją „Zablokowane" i nie zostaje w Skrzynce na stałe."""
+    pozycje = _skrzynka_w_dniu(spolka_ryczalt_po_roku, date(2026, 2, 10)).pozycje
+    tytuly = [p.tytul for p in pozycje]
 
     assert not [t for t in tytuly if t.startswith("CIT-8 za okres obrotowy")], tytuly
     assert not [t for t in tytuly if t.startswith("Brak kolejnej zaliczki CIT")], tytuly
-    assert [t for t in tytuly if t.startswith("Ryczałt od dochodów spółek")], tytuly
+    assert not [p for p in pozycje if p.kategoria == "Zablokowane" and "ryczałt" in p.tytul.lower()], tytuly
+    cit8e = [p for p in pozycje if p.tytul.startswith("CIT-8E za 2025 r.")]
+    assert len(cit8e) == 1
+    assert cit8e[0].termin == date(2026, 3, 31)
 
 
 def _skrzynka_w_dniu(podmiot: Podmiot, dzisiaj: date) -> uslugi_skrzynka.Skrzynka:
@@ -453,6 +457,21 @@ def test_miesiecznik_dostaje_termin_zaliczki_za_lipiec(spolka: Podmiot) -> None:
     assert len(terminy) == 1, [t.opis for t in terminy]
     assert terminy[0].data == date(2026, 8, 20), terminy[0]
     assert "2026-07" in terminy[0].opis, terminy[0].opis
+
+
+def test_spolka_bez_statusu_vat_nie_ma_zgadnietego_terminu_jpk_v7_jest_brak(
+    spolka_bez_kartoteki: Podmiot,
+) -> None:
+    """Status VAT w configu pusty, profilu brak: JPK_V7 nie dostaje zgadniętego terminu, tylko jeden
+    brak z naprawą profilu. Najbliższy termin JPK_V7 to 25.08.2026, więc okres to lipiec 2026."""
+    assert not any("JPK_V7" in t.opis for t in _terminy(spolka_bez_kartoteki, _DZISIAJ))
+    pozycje = _skrzynka(spolka_bez_kartoteki).pozycje
+    assert [p for p in pozycje if p.termin is not None and "JPK_V7" in p.tytul] == []
+    braki = [p for p in pozycje if p.identyfikator == "termin:jpk-vat-nieustalony:2026-07"]
+    assert len(braki) == 1, [p.identyfikator for p in pozycje]
+    assert braki[0].kategoria == "Zablokowane"
+    assert braki[0].termin is None
+    assert "podatki profil zapisz" in braki[0].naprawa, braki[0].naprawa
 
 
 def test_bez_kartoteki_zaden_termin_zaliczki_tylko_powod(

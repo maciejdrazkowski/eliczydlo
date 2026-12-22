@@ -645,6 +645,34 @@ def test_cli_stan_inny_i_dziecko_daje_zeznanie_z_ulga(jdg_50k, tmp_path: Path, c
     assert korzen.find(f".//{{{pit36_xml.NAMESPACE_PIT_O}}}P_50").text == "1112.04"
 
 
+def test_cli_slub_w_trakcie_roku_zapisuje_stan_i_daje_ulge_jak_przy_skali(jdg_50k, tmp_path: Path, capsys):
+    # Ślub w trakcie roku: próg z lit. b (56 000 zł) liczy się od dochodu podatnika 50 000 zł, więc ulga jest jak
+    # przy `inny`: P_306 = 1 288 zł. Stan zapisuje się w tabeli (migracja 0411) i pokazuje się w `pokaz`.
+    plik = tmp_path / "config.toml"
+    cfg, conn = jdg_50k
+    conn.close()
+    assert main(_cli_pit36(
+        plik, "pit36-dane", "ustaw", "--rok", "2026", *_ADRES_CLI, "--stan-cywilny", "slub_w_trakcie_roku",
+    )) == 0
+    assert main(_dziecko_cli(plik)) == 0, capsys.readouterr().out
+
+    assert main(_cli_pit36(plik, "pit36-dane", "pokaz", "--rok", "2026")) == 0
+    assert "Stan cywilny: slub_w_trakcie_roku." in capsys.readouterr().out
+
+    assert main(_cli_pit36(plik, "pit36-xml", "--rok", "2026")) == 0, capsys.readouterr().out
+    korzen = _xml_pit36_z_dysku(cfg)
+    assert _pozycja_xml(korzen, "P_306") == "1288"
+    assert korzen.find(f".//{{{pit36_xml.NAMESPACE_PIT_O}}}P_50").text == "1112.04"
+
+
+def test_cli_stan_cywilny_spoza_trzech_odmawia_przy_wyborze(jdg_50k, tmp_path: Path):
+    plik = tmp_path / "config.toml"
+    _, conn = jdg_50k
+    conn.close()
+    with pytest.raises(SystemExit):
+        main(_cli_pit36(plik, "pit36-dane", "ustaw", "--rok", "2026", *_ADRES_CLI, "--stan-cywilny", "wdowa"))
+
+
 def test_cli_dziecko_bez_stanu_cywilnego_odmawia_i_nazywa_flage(jdg_50k, tmp_path: Path, capsys):
     plik = tmp_path / "config.toml"
     cfg, conn = jdg_50k

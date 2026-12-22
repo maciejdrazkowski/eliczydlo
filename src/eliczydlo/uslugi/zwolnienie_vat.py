@@ -363,7 +363,8 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         "SELECT r.id, r.dowod_sprzedazy, r.data_wystawienia, r.data_sprzedazy, "
-        f"f.usluga_budowlana, {', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
+        "f.usluga_budowlana, f.tryb_vat, f.usluga_art19a_5pkt4, f.termin_platnosci, "
+        f"{', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
         f"WHERE r.okres LIKE ? AND {_wylaczenie_srodka_sql('r')}",
@@ -375,7 +376,13 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
         dzien = podatki_momenty.data_obowiazku_vat(
             wykonanie,
             date.fromisoformat(wiersz["data_wystawienia"]),
-            usluga_budowlana=bool(wiersz["usluga_budowlana"]),
+            usluga_budowlana=podatki_momenty.znacznik_budowlany_wiaze(
+                usluga_budowlana=bool(wiersz["usluga_budowlana"]), tryb_vat=wiersz["tryb_vat"]
+            ),
+            usluga_art19a_5pkt4=bool(wiersz["usluga_art19a_5pkt4"]),
+            termin_platnosci=(
+                date.fromisoformat(wiersz["termin_platnosci"]) if wiersz["termin_platnosci"] else None
+            ),
         )
         netto = _ZERO
         for kolumna in _KOLUMNY_SPRZEDAZY:
@@ -750,7 +757,13 @@ def _dzien_obowiazku_faktury(dane: DaneFaktury) -> date:
     """Dzień obowiązku podatkowego faktury (art. 19a), ten sam co okres w rejestrze."""
     wykonanie = dane.data_sprzedazy or dane.data_wystawienia
     return podatki_momenty.data_obowiazku_vat(
-        wykonanie, dane.data_wystawienia, usluga_budowlana=dane.usluga_budowlana
+        wykonanie,
+        dane.data_wystawienia,
+        usluga_budowlana=podatki_momenty.znacznik_budowlany_wiaze(
+            usluga_budowlana=dane.usluga_budowlana, tryb_vat=dane.tryb_vat
+        ),
+        usluga_art19a_5pkt4=dane.usluga_art19a_5pkt4,
+        termin_platnosci=dane.termin_platnosci,
     )
 
 
@@ -1021,7 +1034,10 @@ def naliczony_przed_utrata(
                 continue
             if _status_na_dzien(cfg, conn, data_wplywu, dane) == "czynny":
                 continue
-        vat_faktury = Decimal(str(vat_faktury_txt))
+        # Faktura VAT RR po korekcie: VAT z `stan_rr_zakupu`. Przy odliczeniu różnica korekty po zapłacie wchodzi do
+        # VAT dopiero w wierszu VATRRK, po rozliczeniu; bez odliczenia to stan bieżący bez dopłat z własnym VATRRK.
+        stan_rr = rv_model.stan_rr_zakupu(conn, faktura_id)
+        vat_faktury = stan_rr.zwrot if stan_rr is not None else Decimal(str(vat_faktury_txt))
         if prawo == "brak":
             # Przy `brak` rejestr nie niesie kwot (K_41 i K_43 puste): po decyzji P_48 bierze cały VAT z faktury.
             vat = vat_faktury
@@ -1294,7 +1310,7 @@ def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tupl
         korekty[korygowana_id] = korekty.get(korygowana_id, _ZERO) + Decimal(str(netto_korekty))
     wiersze = conn.execute(
         "SELECT r.id, r.faktura_sprzedazy_id, r.dowod_sprzedazy, r.data_wystawienia, r.data_sprzedazy, "
-        "r.k_10, f.usluga_budowlana "
+        "r.k_10, f.usluga_budowlana, f.tryb_vat, f.usluga_art19a_5pkt4, f.termin_platnosci "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
         "WHERE r.okres LIKE ? AND r.k_10 IS NOT NULL AND f.tryb_vat = 'zwolniony_113' "
@@ -1302,12 +1318,19 @@ def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tupl
         (f"{rok:04d}-%",),
     ).fetchall()
     wynik: list[ZwPoUtracie] = []
-    for wiersz_id, faktura_id, dowod, wystawienie, sprzedaz, netto, usluga_budowlana in wiersze:
+    for (
+        wiersz_id, faktura_id, dowod, wystawienie, sprzedaz, netto, usluga_budowlana, tryb_vat,
+        usluga_art19a_5pkt4, termin_platnosci,
+    ) in wiersze:
         wykonanie = date.fromisoformat(sprzedaz or wystawienie)
         dzien = podatki_momenty.data_obowiazku_vat(
             wykonanie,
             date.fromisoformat(wystawienie),
-            usluga_budowlana=bool(usluga_budowlana),
+            usluga_budowlana=podatki_momenty.znacznik_budowlany_wiaze(
+                usluga_budowlana=bool(usluga_budowlana), tryb_vat=tryb_vat
+            ),
+            usluga_art19a_5pkt4=bool(usluga_art19a_5pkt4),
+            termin_platnosci=date.fromisoformat(termin_platnosci) if termin_platnosci else None,
         )
         # Ten sam porządek co `_wiersze_roku`: w dniu przekroczenia wiersz o mniejszym id był przed nim.
         if (dzien, wiersz_id) < (dzien_utraty, id_utraty):

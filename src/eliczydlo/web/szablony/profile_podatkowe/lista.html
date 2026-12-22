@@ -11,13 +11,13 @@
 </form>
 {% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
-{% macro pola_profilu(prefiks, zmiana=False) %}
-  {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks=prefiks) }}
+{% macro pola_profilu(prefiks, zmiana=False, korekta=False) %}
+  {% if not korekta %}{{ pole("obowiazuje_od", "Obowiązuje od", "", typ="date", prefiks=prefiks) }}{% endif %}
   {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks) }}
   {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
   {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
   {{ wybor("wplaty_ryczaltu", "Wpłaty ryczałtu (art. 21 ust. 1 i 1a)", wplaty_ryczaltu, prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 4, pusta="— bez zmian —" if zmiana else "") }}
-  {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— brak odpowiedzi (miesięczny JPK) —") }}
+  {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if korekta else "— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("zaliczki_sposob", "Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT)", sposoby_zaliczek, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak wyboru: zaliczki miesięczne —") }}
   {{ wybor("posrednik", "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, limit 45 000 euro)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— nie dotyczy —") }}
   {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, pusta="— wybierz urząd —") }}
@@ -27,6 +27,10 @@
   {#- Aktywne tylko przy statusie zwolniony: skrypt ui.js wyłącza pole przy innym statusie. -#}
   <p class="pole"><label for="{{ prefiks }}wylaczenia_art113">Wyłączenia z art. 113 ust. 13</label>
   <input type="text" id="{{ prefiks }}wylaczenia_art113" name="wylaczenia_art113" placeholder="brak albo kody po przecinku" autocomplete="off" data-przy-statusie="zwolniony"></p>
+  {% if korekta %}
+  <p class="pole"><label><input type="checkbox" name="wyczysc_nip" value="tak"> Wyczyść NIP urzędu</label></p>
+  <p class="pole"><label><input type="checkbox" name="wyczysc_wylaczenia_art113" value="tak"> Wyczyść odpowiedź o wyłączenia z art. 113 ust. 13</label></p>
+  {% endif %}
   <details class="sekcja"><summary>Kody wyłączeń z art. 113 ust. 13</summary>
     <ul>{% for kod, opis in wylaczenia_kody %}<li><code>{{ kod }}</code> — {{ opis }}</li>{% endfor %}</ul>
   </details>
@@ -48,14 +52,20 @@
   <p class="przytlumiony">Zawieszenie wpisane do CEIDG: najkrótsze {{ zawieszenie_minimalne_dni }} dni (albo cały luty od 1 do ostatniego dnia lutego), bez nakładania się na inne. Za miesiąc zawieszony w całości program nie liczy składek i zaliczki PIT. JPK za taki miesiąc nie powstaje, chyba że w tym miesiącu jest import usług (art. 99 ust. 7b ustawy o VAT). W okresie zawieszenia nie wystawia sprzedaży.</p>
   {% if not zawieszenia %}{{ komunikat("info", "Brak wpisanych zawieszeń działalności.") }}{% endif %}
   {% if zawieszenia %}{{ tabela(kolumny_zawieszen, zawieszenia, "Brak zawieszeń.") }}{% endif %}
+  <p class="przytlumiony">{{ warunek_art_22 }}</p>
   {% call formularz("/profile-podatkowe/zawieszenie", "wynik-zawieszenie", token_zawieszenie, "Dodaj zawieszenie") %}
-    {{ pole("od", "Zawieszenie od", dzisiaj, typ="date") }}
+    {{ pole("od", "Zawieszenie od", "", typ="date") }}
     {{ pole("do", "Zawieszenie do", "", wymagane=False, typ="date", podpowiedz="puste = bezterminowo") }}
     {{ pole("podstawa", "Podstawa (np. numer wniosku CEIDG)") }}
+    {{ pole("urlopy", "Urlopy pracowników (nr umowy=rodzaj, np. 3=wychowawczy)", "", wymagane=False, podpowiedz="puste, gdy nikogo nie ma w umowie") }}
   {% endcall %}
   {% if opcje_zawieszen %}
   {% call formularz("/profile-podatkowe/zawieszenie/usun", "wynik-usun-zawieszenie", token_usun_zawieszenie, "Usuń wybrany okres") %}
     {{ wybor("zawieszenie_id", "Okres do usunięcia", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
+  {% endcall %}
+  {% call formularz("/profile-podatkowe/zawieszenie/wznow", "wynik-wznow-zawieszenie", token_wznow_zawieszenie, "Wznów wybrany okres") %}
+    {{ wybor("zawieszenie_id", "Okres do wznowienia", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
+    {{ pole("data_wznowienia", "Pierwszy dzień wykonywania działalności", "", typ="date") }}
   {% endcall %}
   {% call formularz("/profile-podatkowe/zawieszenie/kasowe", "wynik-kasowe-zawieszenie", token_kasowe_zawieszenie, "Zapisz metodę kasową okresu") %}
     {{ wybor("zawieszenie_id", "Okres", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
@@ -68,39 +78,12 @@
   {% endcall %}
 </section>
 
-<section aria-labelledby="naglowek-postepowania">
-  <div class="karta-naglowek"><h2 id="naglowek-postepowania">Kontrole i postępowania podatkowe</h2></div>
-  <p class="przytlumiony">Kontrolę albo postępowanie wpisuje człowiek, bo program nie zna kontroli urzędu. Za okres objęty wpisem, dopóki trwa, program nie składa korekty deklaracji (art. 81b § 1 pkt 1 Ordynacji podatkowej). Korekta złożona w tym czasie nie wywołuje skutków (§ 2). Dla postępowania z art. 119g korektę przyjmuje się przez {{ korekta_119g_dni }} dni od doręczenia zawiadomienia z art. 200 § 3 (§ 1a). Brak wpisów nic nie blokuje.</p>
-  {% if not postepowania %}{{ komunikat("info", "Brak wpisanych kontroli i postępowań.") }}{% endif %}
-  {% if postepowania %}{{ tabela(kolumny_postepowan, postepowania, "Brak wpisów.") }}{% endif %}
-  {% call formularz("/profile-podatkowe/postepowanie", "wynik-postepowanie", token_postepowanie, "Dodaj kontrolę albo postępowanie") %}
-    {{ wybor("rodzaj", "Rodzaj", rodzaje_postepowan, pusta="wybierz", radio_do=0) }}
-    {{ pole("organ", "Organ prowadzący (np. nazwa urzędu)") }}
-    {{ wybor("podatek", "Podatek", podatki_postepowan, pusta="wybierz", radio_do=0) }}
-    {{ pole("okres_od", "Okres od (RRRR-MM)") }}
-    {{ pole("okres_do", "Okres do (RRRR-MM)") }}
-    {{ pole("data_wszczecia", "Data wszczęcia", dzisiaj, typ="date") }}
-  {% endcall %}
-  {% if opcje_postepowan %}
-  {% call formularz("/profile-podatkowe/postepowanie/zakoncz", "wynik-zakoncz-postepowanie", token_zakoncz_postepowanie, "Zakończ wpis") %}
-    {{ wybor("wpis_id", "Wpis", opcje_postepowan, pusta="wybierz wpis", radio_do=0) }}
-    {{ pole("data_zakonczenia", "Data zakończenia", dzisiaj, typ="date") }}
-    {{ wybor("decyzja", "Czy postępowanie zakończyła decyzja określająca zobowiązanie", decyzje_postepowan, pusta="wybierz", radio_do=0) }}
-  {% endcall %}
-  {% endif %}
-  {% if opcje_doreczenia %}
-  {% call formularz("/profile-podatkowe/postepowanie/doreczenie", "wynik-doreczenie-postepowania", token_doreczenie_postepowania, "Wpisz doręczenie zawiadomienia") %}
-    {{ wybor("wpis_id", "Wpis z art. 119g bez daty doręczenia", opcje_doreczenia, pusta="wybierz wpis", radio_do=0) }}
-    {{ pole("data_doreczenia", "Data doręczenia zawiadomienia z art. 200 § 3, RRRR-MM-DD", dzisiaj, typ="date") }}
-  {% endcall %}
-  {% endif %}
-</section>
 
 {% if profile_do_historii %}
 <section aria-labelledby="naglowek-historia">
   <div class="karta-naglowek"><h2 id="naglowek-historia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Historia zmian profilu</h2></div>
   <form hx-get="/profile-podatkowe/historia" hx-target="#historia-profilu" method="get" action="/profile-podatkowe/historia">
-    {{ wybor("profil_id", "Profil", profile_do_historii) }}
+    {{ wybor("profil_id", "Profil", profile_do_historii, pusta="— wybierz profil —") }}
     <button type="submit" class="drugorzedny">Pokaż pełną historię zmian</button>
   </form>
   <div id="historia-profilu" aria-live="polite"></div>
@@ -123,12 +106,20 @@
       {{ pola_profilu("zaplanuj-", zmiana=True) }}
     {% endcall %}
   </details>
+  <details class="sekcja">
+    <summary>Popraw błędnie wpisany profil</summary>
+    <p class="przytlumiony">Korekta zmienia zapisany profil w miejscu: ten sam numer i ten sam okres obowiązywania, bez nowego wpisu. Odmowa, gdy za okres profilu jest już złożony JPK albo zeznanie PIT, bo złożony plik zostaje bez zmian. Zmiana od nowej daty to „Zaplanuj zmianę profilu”. Puste pole zostawia zapisaną wartość; NIP i odpowiedź o wyłączeniach czyści się osobnym zaznaczeniem. Metodę kasową korekta przyjmuje tylko wtedy, gdy zapisanej jeszcze nie ma; jej zmienia sekcja niżej.</p>
+    {% call formularz("/profile-podatkowe/popraw", "wynik-popraw", token_popraw, "Popraw profil") %}
+      {{ wybor("profil_id", "Profil do poprawienia", profile_do_popraw, pusta="— wybierz profil —") }}
+      {{ pola_profilu("popraw-", zmiana=True, korekta=True) }}
+    {% endcall %}
+  </details>
   {% if profile_do_historii %}
   <details class="sekcja">
     <summary>Metoda kasowa w istniejącym profilu</summary>
     <p class="przytlumiony">Odpowiedź „tak” albo „nie” wpisuje podatnik. Profil kwartalny bez odpowiedzi nie wystawi faktury i nie wygeneruje JPK za swój okres; profil miesięczny jej nie wymaga.</p>
     {% call formularz("/profile-podatkowe/metoda-kasowa", "wynik-metoda", token_metoda, "Zapisz metodę kasową") %}
-      {{ wybor("profil_id", "Profil", profile_do_historii) }}
+      {{ wybor("profil_id", "Profil", profile_do_historii, pusta="— wybierz profil —") }}
       {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21)", metody_kasowe, radio_do=0, pusta="— wybierz —") }}
     {% endcall %}
   </details>
@@ -162,6 +153,16 @@
       <button type="submit">Pokaż wpisaną podstawę</button>
     </form>
     <div id="wynik-podstawa-odczyt" aria-live="polite"></div>
+  </details>
+  <details class="sekcja">
+    <summary>Zerowa sprzedaż VAT za rok</summary>
+    <p class="przytlumiony">Potwierdzasz, że sprzedaż VAT za rok była zerowa. Program przyjmie zero jako pewne tylko wtedy, gdy za ten rok nie ma żadnego wpisu sprzedaży w rejestrze ani w raportach kasy. Gdy wpis się pojawi, liczy się ewidencja, a potwierdzenie przestaje działać.</p>
+    {% call formularz("/profile-podatkowe/zerowa-sprzedaz", "wynik-zerowa", token_zerowa, "Potwierdź zerową sprzedaż") %}
+      {{ pole("rok", "Rok, za który sprzedaż była zerowa", na_dzien[:4], typ="number", prefiks="zerowa-") }}
+    {% endcall %}
+    {% call formularz("/profile-podatkowe/zerowa-sprzedaz/cofnij", "wynik-zerowa-cofnij", token_zerowa_cofnij, "Cofnij potwierdzenie") %}
+      {{ pole("rok", "Rok, którego potwierdzenie cofasz", na_dzien[:4], typ="number", prefiks="zerowa-cofnij-") }}
+    {% endcall %}
   </details>
 </section>
 {% endblock %}

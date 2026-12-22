@@ -4,10 +4,12 @@ Człowiek wpisuje numer EX nadany przez naczelnika urzędu skarbowego (art. 113b
 państwa, w których z niego korzysta, i kurs euro EBC roku (art. 113a ust. 8 w zw. z art. 113b
 ust. 21). Z tego program liczy:
 
-- roczny obrót na terytorium UE z pozycji faktur sprzedaży i z raportów kasy (RO), w euro: sprzedaż,
+- roczny obrót na terytorium UE z faktur sprzedaży, raportów kasy (RO) i zestawień IOSS, w euro: sprzedaż,
   której miejscem opodatkowania jest Polska albo państwo UE. Limit 100 000 euro w poprzednim i w
   bieżącym roku (art. 113a ust. 1 pkt 1, na który odsyła art. 113b ust. 1). Państwo opodatkowania
-  ustala się z pozycji faktury, a nie z kraju nabywcy (`_panstwo_opodatkowania`). Złotówki przelicza
+  ustala się z pozycji faktury, a nie z kraju nabywcy (`_panstwo_opodatkowania`). Zwykła zwolniona sprzedaż
+  bez P_19C liczy się w Polsce. Zaliczka i rozliczenie biorą kwoty z XML dokumentu, a korekta odejmuje wartość
+  sprzed korekty. Storno raportu kasy zdejmuje obrót w dacie raportu, którego dotyczy. Złotówki przelicza
   się kursem euro EBC roku sprzedaży. Inna waluta przelicza się kursem EBC tej waluty z tego samego
   roku (`kurs_ebc_waluty`). Brak takiego kursu to odmowa tylko tej faktury, a obrót roku pokazuje
   brak z powodem,
@@ -24,7 +26,7 @@ from __future__ import annotations
 import calendar
 import re
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -36,6 +38,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.model import podsumuj_pozycje
 from eliczydlo.oss.model import RODZAJ_POZA_OSS
 from eliczydlo.podatki import rejestr_regul
@@ -190,7 +193,7 @@ class StanRoku:
 @dataclass(frozen=True)
 class SprzedazUE:
     """Sprzedaż pozycji faktury albo raportu kasy wliczona do obrotu UE: wartość netto w euro.
-    `faktura_id` to `None` dla raportu kasy (RO)."""
+    Wiersz sprzed korekty (`stan_przed`) ma wartość ujemną. `faktura_id` to `None` dla raportu kasy (RO) i zestawienia IOSS."""
 
     faktura_id: int | None
     numer: str
@@ -743,14 +746,33 @@ def zapisz_wydruk_informacji(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok
     return sciezka
 
 
-def _panstwo_opodatkowania(stawka: str, oss_rodzaj: str | None, kraj_nabywcy: str) -> str:
+def _panstwo_opodatkowania(stawka: str, oss_rodzaj: str | None, kraj_nabywcy: str, zwolnienie_sme: bool) -> str:
     """Państwo, które opodatkowuje pozycję faktury (art. 113a ust. 1 pkt 1 ustawy o VAT). Z pozycji, nie z kraju
     nabywcy: towar wysłany z Polski (0 WDT, 0 EX) i stawki krajowe są w PL, `poza_oss` rozlicza się w Polsce,
-    a WSTO, TBE i IOSS w kraju konsumenta, czyli kraju nabywcy. Usługi (np I, np II) i zwolnienie SME są w kraju
-    nabywcy, bo to tam jest miejsce świadczenia."""
+    a WSTO, TBE i IOSS w kraju konsumenta, czyli kraju nabywcy. Usługi (np I, np II) i zwolnienie SME (P_19C) są w
+    kraju nabywcy, bo to tam jest miejsce świadczenia. Zwykłe zwolnienie krajowe (`zw` bez P_19C) zostaje w Polsce,
+    tak jak w rejestrze VAT (K_10)."""
     if oss_rodzaj == RODZAJ_POZA_OSS or stawka in _STAWKI_OPODATKOWANE_W_PL:
         return "PL"
+    if stawka == "zw" and not zwolnienie_sme:
+        return "PL"
     return kraj_nabywcy
+
+
+def _zwolnienie_sme_faktury(conn: sqlite3.Connection, faktura_id: int, numer: str, kraj_nabywcy: str) -> bool:
+    """Czy zwolniona sprzedaż faktury jest zwolnieniem SME: P_19C w XML (`faktury.odtworz`), a nie sam kod `zw`.
+    Nabywca z Polski to sprzedaż krajowa. Spoza Polski bez XML nie wiadomo, czy to SME, więc odmowa, jak w rejestrze VAT."""
+    if kraj_nabywcy == "PL":
+        return False
+    wiersz = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is None or wiersz[0] is None or not Path(wiersz[0]).is_file():
+        raise NieprawidloweDaneError(
+            f"Faktura {numer} ma zwolnienie od VAT, nabywca jest spoza Polski, a jej XML nie jest zapisany. Bez XML nie "
+            "wiadomo, czy to zwolnienie SME, więc sprzedaży nie da się przypisać do państwa. CO ZROBIĆ: odtwórz albo "
+            "zapisz XML faktury.",
+            kod="sme.zw_bez_xml",
+        )
+    return faktury_odtworz.zwolnienie_sme_z_bazy(conn, faktura_id) is not None
 
 
 def _eur(conn: sqlite3.Connection, *, numer: str, dzien: date, waluta: str, netto: Decimal) -> Decimal:
@@ -787,8 +809,8 @@ def _sprzedaz_w_przedziale(
     conn: sqlite3.Connection, od: date, do: date
 ) -> tuple[tuple[SprzedazUE, ...], tuple[str, ...]]:
     """Sprzedaż UE w przedziale dat, w kolejności dnia i numeru, w euro. Wchodzą pozycje faktur sprzedaży
-    (nie robocze, nie odrzucone, nie faktury do paragonu) i netto raportów kasy (RO). Każda pozycja liczy się do
-    państwa, które ją opodatkowuje (`_panstwo_opodatkowania`); pozycje poza UE nie wchodzą do wyniku.
+    (nie robocze, nie odrzucone, nie faktury do paragonu), netto raportów kasy (RO) i zestawienia IOSS. Każda pozycja
+    liczy się do państwa, które ją opodatkowuje (`_panstwo_opodatkowania`); pozycje poza UE nie wchodzą do wyniku.
 
     Raport kasy to sprzedaż w Polsce. Faktura do paragonu jest już w tym raporcie, więc się jej nie liczy.
 
@@ -796,49 +818,127 @@ def _sprzedaz_w_przedziale(
     jako napis z numerem i walutą, a wołający decyduje, czy brak go zatrzymuje (informacja kwartalna)
     czy tylko zaznacza obrót (stan roku)."""
     wiersze = conn.execute(
-        "SELECT id, numer, COALESCE(data_sprzedazy, data_wystawienia), nabywca_kod_kraju, waluta "
-        "FROM faktura_sprzedazy "
-        "WHERE status NOT IN ('robocza', 'odrzucona') AND faktura_do_paragonu = 0 "
-        "AND COALESCE(data_sprzedazy, data_wystawienia) BETWEEN ? AND ? "
-        "ORDER BY COALESCE(data_sprzedazy, data_wystawienia), id",
+        "SELECT f.id, f.numer, COALESCE(f.data_sprzedazy, f.data_wystawienia), f.nabywca_kod_kraju, f.waluta, "
+        "f.seria, k.seria FROM faktura_sprzedazy AS f "
+        "LEFT JOIN faktura_sprzedazy AS k ON k.id = f.koryguje_fakture_id "
+        "WHERE f.status NOT IN ('robocza', 'odrzucona') AND f.faktura_do_paragonu = 0 "
+        "AND COALESCE(f.data_sprzedazy, f.data_wystawienia) BETWEEN ? AND ? "
+        "ORDER BY COALESCE(f.data_sprzedazy, f.data_wystawienia), f.id",
         (od.isoformat(), do.isoformat()),
     ).fetchall()
     wynik: list[SprzedazUE] = []
     braki: list[str] = []
-    for faktura_id, numer, dzien_tekst, kraj_nabywcy, waluta in wiersze:
+    for faktura_id, numer, dzien_tekst, kraj_nabywcy, waluta, seria, seria_korygowanej in wiersze:
         dzien = date.fromisoformat(dzien_tekst)
         pozycje = conn.execute(
-            "SELECT stawka_vat, oss_rodzaj, wartosc_netto FROM pozycja_faktury_sprzedazy "
+            "SELECT stawka_vat, oss_rodzaj, wartosc_netto, stan_przed FROM pozycja_faktury_sprzedazy "
             "WHERE faktura_id = ? ORDER BY lp",
             (faktura_id,),
         ).fetchall()
-        for stawka, oss_rodzaj, netto in pozycje:
-            panstwo = _panstwo_opodatkowania(stawka, oss_rodzaj, kraj_nabywcy)
+        # Kwoty niesie dokument, tak jak w rejestrze VAT. Zaliczka i rozliczenie (także ich korekty, po rodzaju
+        # korygowanej) mają w pozycjach całe zamówienie, więc ich netto bierze się z XML. Reszta idzie z pozycji,
+        # a wiersz `stan_przed` korekty niesie wartość sprzed korekty i odejmuje się od obrotu.
+        rodzaj = seria_korygowanej if seria == "FK" else seria
+        if rodzaj in ("ZAL", "ROZ"):
+            obroty = [
+                (stawka, _oss_stawki(pozycje, stawka), netto)
+                for stawka, netto in _netto_zal_roz(conn, faktura_id, numer).items()
+            ]
+        else:
+            obroty = [
+                (stawka, oss_rodzaj, -Decimal(netto) if stan_przed else Decimal(netto))
+                for stawka, oss_rodzaj, netto, stan_przed in pozycje
+            ]
+        zw_sme = any(stawka == "zw" for stawka, _oss, _netto in obroty) and _zwolnienie_sme_faktury(
+            conn, faktura_id, numer, kraj_nabywcy
+        )
+        for stawka, oss_rodzaj, netto in obroty:
+            panstwo = _panstwo_opodatkowania(stawka, oss_rodzaj, kraj_nabywcy, zw_sme)
             if panstwo not in _KRAJE_OBROTU_UE:
                 continue
             try:
-                eur = _eur(conn, numer=numer, dzien=dzien, waluta=waluta, netto=Decimal(netto))
+                eur = _eur(conn, numer=numer, dzien=dzien, waluta=waluta, netto=netto)
             except BrakKursuEbcWaluty:
                 opis = f"{numer} z {dzien.strftime('%d.%m.%Y')} w {waluta}"
                 if opis not in braki:
                     braki.append(opis)
                 continue
             wynik.append(SprzedazUE(faktura_id=faktura_id, numer=numer, dzien=dzien, kraj=panstwo, eur=eur))
-    for numer_raportu, dzien_tekst, netto in conn.execute(
-        "SELECT dowod_sprzedazy, data_raportu, netto FROM rejestr_vat_raport_kasy "
-        "WHERE data_raportu BETWEEN ? AND ? ORDER BY data_raportu, id",
+    osierocone = conn.execute(
+        "SELECT s.dowod_sprzedazy FROM rejestr_vat_raport_kasy AS s WHERE s.koryguje_dowod IS NOT NULL "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_raport_kasy AS r WHERE r.dowod_sprzedazy = s.koryguje_dowod)",
+    ).fetchall()
+    if osierocone:
+        raise NieprawidloweDaneError(
+            f"Storno {', '.join(numer for (numer,) in osierocone)} wskazuje raport kasy, którego nie ma w rejestrze. "
+            "CO ZROBIĆ: sprawdź rejestr VAT raportów kasy: bez raportu nie wiadomo, którego dnia obrót zdjąć.",
+            kod="sme.storno_bez_raportu",
+        )
+    # Storno (`koryguje_dowod`) liczy się w dacie raportu, który równoważy, i zdejmuje jego kwotę od razu. Gdyby
+    # storno stało w dacie własnej, przekroczenie zostałoby po stornie: oryginał (500 000 zł) przekracza limit przed
+    # zdjęciem. Kwoty sumuje się w Pythonie, bo w SQLite dałyby float.
+    for numer_raportu, dzien_tekst, netto, netto_storna in conn.execute(
+        "SELECT r.dowod_sprzedazy, r.data_raportu, r.netto, s.netto FROM rejestr_vat_raport_kasy AS r "
+        "LEFT JOIN rejestr_vat_raport_kasy AS s ON s.koryguje_dowod = r.dowod_sprzedazy "
+        "WHERE r.koryguje_dowod IS NULL AND r.data_raportu BETWEEN ? AND ? ORDER BY r.data_raportu, r.id",
         (od.isoformat(), do.isoformat()),
     ).fetchall():
         dzien = date.fromisoformat(dzien_tekst)
-        eur = _eur(conn, numer=numer_raportu, dzien=dzien, waluta="PLN", netto=Decimal(netto))
+        kwota = Decimal(netto) if netto_storna is None else Decimal(netto) + Decimal(netto_storna)
+        eur = _eur(conn, numer=numer_raportu, dzien=dzien, waluta="PLN", netto=kwota)
         wynik.append(SprzedazUE(faktura_id=None, numer=numer_raportu, dzien=dzien, kraj="PL", eur=eur))
+    # Sprzedaż IOSS wpisana jako zestawienie miesięczne nie ma faktury ani dnia sprzedaży. Jest opodatkowana w
+    # państwie konsumenta w UE, więc wchodzi do obrotu UE w ostatnim dniu swojego miesiąca, kiedy zna się jej pełny obrót.
+    for rok_wpisu, miesiac, kraj, netto, waluta in conn.execute(
+        "SELECT rok, miesiac, kraj, netto, waluta FROM ioss_zestawienie WHERE rok BETWEEN ? AND ? "
+        "ORDER BY rok, miesiac, id",
+        (od.year, do.year),
+    ).fetchall():
+        dzien = date(rok_wpisu, miesiac, calendar.monthrange(rok_wpisu, miesiac)[1])
+        if not (od <= dzien <= do) or kraj not in _KRAJE_OBROTU_UE:
+            continue
+        numer_zestawienia = f"IOSS {rok_wpisu}-{miesiac:02d} {kraj}"
+        eur = _eur(conn, numer=numer_zestawienia, dzien=dzien, waluta=waluta, netto=Decimal(netto))
+        wynik.append(SprzedazUE(faktura_id=None, numer=numer_zestawienia, dzien=dzien, kraj=kraj, eur=eur))
     # Sortowanie jest stabilne: faktury z danego dnia zostają przed raportem kasy z tego dnia.
     wynik.sort(key=lambda sprzedaz: sprzedaz.dzien)
     return tuple(wynik), tuple(braki)
 
 
+def _netto_zal_roz(conn: sqlite3.Connection, faktura_id: int, numer: str) -> dict[str, Decimal]:
+    """Netto {stawka: kwota} zaliczki, rozliczenia albo ich korekty, z XML dokumentu (`sumy_per_stawka`). Tak
+    samo liczy rejestr VAT. Korekta niesie różnicę, więc kwota może być ujemna. Bez XML nie ma czego liczyć."""
+    try:
+        sumy = faktury_odtworz.odtworz_z_bazy(conn, faktura_id).sumy_per_stawka()
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Faktura {numer} (zaliczkowa albo rozliczeniowa) nie ma odtwarzalnego XML: {blad} CO ZROBIĆ: "
+            "odtwórz albo zapisz XML faktury, a obrót SME policzy się z jej kwot.",
+            kod="sme.xml_zal_roz",
+        ) from blad
+    return {stawka: netto for stawka, (netto, _vat) in sumy.items()}
+
+
+def _oss_stawki(pozycje: Sequence[tuple[str, str | None, str, int]], stawka: str) -> str | None:
+    """Rodzaj OSS pozycji o tej stawce. Dwa rodzaje w jednej stawce nie mają jednego państwa dla kwoty z XML,
+    więc program odmawia zamiast wybierać jedno."""
+    rodzaje = {oss for st, oss, _netto, _stan in pozycje if st == stawka and oss is not None}
+    if len(rodzaje) > 1:
+        raise NieprawidloweDaneError(
+            f"Stawka {stawka} ma pozycje o różnych rodzajach OSS ({', '.join(sorted(rodzaje))}), więc kwoty nie da się "
+            "przypisać do jednego państwa.",
+            kod="sme.oss_mieszany",
+        )
+    return next(iter(rodzaje), None)
+
+
 def _suma(sprzedaz: Iterable[SprzedazUE]) -> Decimal:
     return sum((s.eur for s in sprzedaz), _ZERO).quantize(_GROSZ, ROUND_HALF_UP)
+
+
+def _to_ta_faktura(sprzedaz: SprzedazUE, numer: str) -> bool:
+    """Wiersz faktury o tym numerze (raport kasy ma `faktura_id` `None`, więc nigdy nie jest pomijany)."""
+    return sprzedaz.faktura_id is not None and sprzedaz.numer == numer
 
 
 def _rok(conn: sqlite3.Connection, rok: int) -> tuple[SprzedazUE, ...]:
@@ -1053,9 +1153,13 @@ def zastosuj_zwolnienie(conn: sqlite3.Connection, dane: DaneFaktury, numer: str)
             "`sme kurs-waluty` i wystaw fakturę ponownie.",
             kod="sme.brak_kursu_ebc_waluty",
         )
-    netto = podsumuj_pozycje(dane.pozycje, dzien).netto
+    netto = podsumuj_pozycje(dane.pozycje, dzien, nabywca_podatnik=dane.nabywca.czy_podatnik).netto
     wartosc = _eur(conn, numer=numer, dzien=dzien, waluta=dane.waluta, netto=netto)
-    przed = _suma(s for s in _rok(conn, dzien.year) if s.dzien <= dzien)
+    # Po wysyłce do KSeF wiersz tej faktury już jest w bazie, więc drugie wywołanie (budowa danych po
+    # wystawieniu) nie może go dodać do obrotu przed nią. Liczy się tylko to, co było przed nią.
+    przed = _suma(
+        s for s in _rok(conn, dzien.year) if s.dzien <= dzien and not _to_ta_faktura(s, numer)
+    )
     if przed + wartosc > limit:
         raise FakturyError(
             f"Ta sprzedaż ({formatuj_kwote(wartosc)} euro) przekroczy limit obrotu UE "

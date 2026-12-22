@@ -246,9 +246,9 @@ def test_kurs_ebc_z_nastepnego_dnia_publikacji(cfg_i_baza):
     assert [(w.kraj, w.netto_eur) for w in dekl.wiersze] == [("DE", Decimal("2000.00"))]
 
 
-def test_kurs_ebc_z_dnia_publikacji_nie_zastepuje_kurs_z_nastepnego_dnia(cfg_i_baza):
-    """31.03.2027 to środa, dzień publikacji EBC. Kurs z 1.04 nie zastępuje kursu z 31.03, więc brak wpisu
-    z 31.03 to odmowa, a nie przeliczenie po kursie z 1.04."""
+def test_kurs_ebc_z_nastepnego_dnia_nie_zastepuje_kursu_z_dnia_publikacji_konca_kwartalu(cfg_i_baza):
+    """Art. 130c ust. 7: 31.03.2027 to środa, dzień publikacji EBC. Kurs z 1.04 nie zastępuje kursu z 31.03,
+    więc bez wpisu z 31.03 deklaracja odmawia, a z 1.04 też."""
     cfg, conn = cfg_i_baza
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
@@ -258,7 +258,11 @@ def test_kurs_ebc_z_dnia_publikacji_nie_zastepuje_kurs_z_nastepnego_dnia(cfg_i_b
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja(conn, 2027, 1)
     assert blad.value.kod == "oss.brak_kursu_ebc"
-    assert "z 2027-03-31" in str(blad.value)
+    assert "2027-03-31" in str(blad.value)
+    uslugi_oss.ustaw_kurs_ebc(
+        conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.30"), zrodlo="test"
+    )
+    assert uslugi_oss.deklaracja(conn, 2027, 1).kurs_ebc_pln == Decimal("4.30")
 
 
 def test_kurs_ebc_dwa_dni_po_koncu_kwartalu_to_brak_kursu(cfg_i_baza):
@@ -784,12 +788,14 @@ def test_dekret_faktury_oss_ksieguje_podatek_panstwa_na_osobnym_koncie():
         nip="5260250274",
     )
     # Ręcznie: brutto 172,50 na należność kontrahenta (200 z NIP-em), netto 150,00 na 700, podatek państwa
-    # 22,50 na 225. Zerowy VAT krajowy wypada. Bez konta podatek państwa mógłby pójść na 221 i test by przeszedł.
+    # 22,50 na 220 (rozrachunki publicznoprawne), nie na 225 (ZUS). Zerowy VAT krajowy wypada. Bez konta podatek
+    # państwa mógłby pójść na 221 i test by przeszedł.
     assert [(p.konto_numer, p.strona, p.kwota) for p in pozycje] == [
         ("200.5260250274", "Wn", Decimal("172.50")),
         ("700", "Ma", Decimal("150.00")),
-        ("225", "Ma", Decimal("22.50")),
+        ("220", "Ma", Decimal("22.50")),
     ]
+    assert [p.konto_numer for p in pozycje if p.opis == "vat_panstwa_konsumenta"] == ["220"]
 
 
 def test_zlozenie_viu_do_zanim_okres_sie_skonczyl_odmawia(cfg_i_baza):

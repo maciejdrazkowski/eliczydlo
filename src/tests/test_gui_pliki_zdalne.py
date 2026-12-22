@@ -495,7 +495,15 @@ def test_zeznanie_z_laptopa_idzie_na_serwer_jako_bajty_a_kwota_nie_trafia_do_log
     # Kwota autoryzująca nie zostaje w logu okna ani w opisie zlecenia.
     assert _KWOTA not in caplog.text
     assert all(_KWOTA not in str(w.getMessage()) for w in caplog.records)
-    assert _KWOTA not in str(wyslanie[3].get("sha256")) and "kwota_przychodu" in wyslanie[3]
+    assert "kwota_przychodu" in wyslanie[3]
+    # Opis zlecenia idzie na serwer jako `powod` i trafia do `Kontekst.reason`, czyli do dziennika serwera.
+    assert okno.lacze.powody[-1] and _KWOTA not in okno.lacze.powody[-1]
+    conn_serwera = okno.lacze._otworz_serwer()
+    try:
+        slady = [w[0] or "" for w in conn_serwera.execute("SELECT reason FROM dziennik_zdarzen").fetchall()]
+    finally:
+        conn_serwera.close()
+    assert all(_KWOTA not in slad for slad in slady)
 
 
 # --- kopie zapasowe -----------------------------------------------------------
@@ -592,6 +600,26 @@ def test_polecenie_z_potwierdzeniem_bez_dialogu_jest_odmowa_a_po_dialogu_przecho
     assert ostatnie[1] == "zamknij_rok" and ostatnie[4] is True, (rodzaj, wynik)
 
 
+def test_zapis_z_command_id_idzie_do_serwera_z_tym_identyfikatorem(qtbot, okno, monkeypatch):
+    # Ponowienie po `brak` niesie `command_id` poprzedniej próby. Serwer rezerwuje ten identyfikator i odmawia
+    # drugiego wykonania. Bez przekazania łącze dostawało nowy UUID, czyli drugie wykonanie by przeszło.
+    from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
+
+    widziane: list[object] = []
+    oryginalne = okno.lacze.wykonaj
+
+    def wykonaj(podmiot, nazwa, argumenty=(), nazwane=None, **kwargs):
+        widziane.append(kwargs.get("command_id"))
+        return oryginalne(podmiot, nazwa, argumenty, nazwane, **kwargs)
+
+    monkeypatch.setattr(okno.lacze, "wykonaj", wykonaj)
+    identyfikator = "6f1d2c3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f"
+    _wyslij(
+        okno, qtbot, "p3", potwierdzone_w_dialogu(okno.watek, polecenia.zamknij_rok), ROK, command_id=identyfikator
+    )
+    assert widziane == [identyfikator]
+
+
 def test_potwierdzone_w_dialogu_nie_zmienia_polecenia_w_trybie_lokalnym():
     from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 
@@ -682,6 +710,29 @@ def test_srodowisko_ksef_okna_zdalnego_startuje_z_configu_serwera_a_nie_z_qsetti
     inny.ksef_srodowisko = "prod"
     inny.zsynchronizuj()
     assert StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test", entity_id="2222222222").ksef_srodowisko == "test"
+
+
+def test_okno_zdalne_zbudowane_przez_przelacznik_startuje_z_serwera_mimo_prod_na_laptopie(qtbot, okno):
+    """Stary wybór „prod” w QSettings laptopa dla tej firmy nie przesłania „test” z configu serwera,
+    gdy okno zdalne buduje `gui/przelaczanie.PrzelacznikPodmiotu.zbuduj_okno`. To przełącznik ustawia
+    `srodowisko_tylko_w_sesji=self._watek.tryb_zdalny`. Bez tej flagi faktura z okna mogłaby pójść do KSeF
+    produkcyjnego. Config fikstury ma `ksef.srodowisko_domyslne = "test"`."""
+    from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu
+
+    nip = okno.cfg.firma_nip
+    stary_laptop = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test", entity_id=nip)
+    stary_laptop.ksef_srodowisko = "prod"
+    stary_laptop.zsynchronizuj()
+
+    przelacznik = PrzelacznikPodmiotu(okno.cfg, okno.watek)
+    try:
+        przelacznik.zbuduj_okno()
+        assert przelacznik.okno is not None
+        assert przelacznik._stan.ksef_srodowisko == "test"
+    finally:
+        if przelacznik.okno is not None:
+            przelacznik.okno.close()
+            przelacznik.okno.deleteLater()
 
 
 def test_zmiana_srodowiska_w_ustawieniach_idzie_zdalnie_a_laptop_nic_nie_zapamietuje(qtbot, okno, monkeypatch):
