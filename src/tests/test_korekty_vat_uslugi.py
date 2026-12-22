@@ -2158,7 +2158,7 @@ def test_pojazd_50_proc_bez_podstawy_odlicza_polowe_vat(conn):
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
     _wejscie_nabycia(conn, faktura, udzial=50)
 
-    assert _wiersz_zakupu_pojazdu(conn, faktura) == ("czesciowe", "0.5", "115.00")
+    assert tuple(_wiersz_zakupu_pojazdu(conn, faktura)) == ("czesciowe", "0.5", "115.00")
 
 
 def test_pojazd_100_proc_z_ewidencja_odlicza_cala_kwote_vat(conn):
