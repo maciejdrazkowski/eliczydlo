@@ -978,6 +978,7 @@ def _zadekretuj_zaliczke_zakupu(
     odliczenie: PrawoDoOdliczenia,
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None,
 ) -> WynikDekretacjiZakupu:
     """Faktura zaliczkowa od dostawcy: netto i VAT nieodliczony na konto zaliczek, VAT odliczony na 222.
     Konto zaliczek wskazuje człowiek, bo plan wzorcowy go nie ma. Zapis zaliczki zostaje w `zaliczka_zakupu`,
@@ -1035,6 +1036,7 @@ def _zadekretuj_zaliczke_zakupu(
                 faktura_id,
                 prawo_do_odliczenia=odliczenie,
                 proporcja=proporcja,
+                podstawa_czesciowego=podstawa_czesciowego,
                 srodek_trwaly=srodek_trwaly,
                 po_stornie=po_stornie,
             )
@@ -1162,6 +1164,9 @@ def zadekretuj_fakture_zakupu(
     odliczenie: PrawoDoOdliczenia,
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    # Źródło proporcji, wymagane przy `czesciowe` (migracja 0407). `None` przy `pelne` i `brak`; program nie zgaduje
+    # źródła, więc brak przy `czesciowe` to odmowa `rejestr_vat.podstawa_brak`.
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None = None,
     # Tylko dla faktury zaliczkowej (ZAL): konto zaliczek na dostawy, bez domyślnego (plan wzorcowy go nie ma).
     konto_zaliczek: str | None = None,
     # Tylko dla faktury końcowej: zaliczki tego dostawcy, które ta faktura rozlicza. Pusto, gdy brak zaliczek.
@@ -1267,6 +1272,7 @@ def zadekretuj_fakture_zakupu(
             odliczenie=odliczenie,
             proporcja=proporcja,
             srodek_trwaly=srodek_trwaly,
+            podstawa_czesciowego=podstawa_czesciowego,
         )
     if konto_zaliczek is not None:
         raise KsiegiError(
@@ -1387,6 +1393,7 @@ def zadekretuj_fakture_zakupu(
                 prawo_do_odliczenia=odliczenie,
                 proporcja=proporcja,
                 srodek_trwaly=srodek_trwaly,
+                podstawa_czesciowego=podstawa_czesciowego,
                 kwoty_pln=kwoty_rejestru,
                 po_stornie=po_stornie,
             )
