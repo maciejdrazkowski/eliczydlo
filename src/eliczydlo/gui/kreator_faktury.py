@@ -397,6 +397,8 @@ class KreatorFakturyDialog(QDialog):
         # więc pamiętamy, czy ją ruszył (ręcznie albo przez szkic).
         self._data_sprzedazy_ustawiona = False
         self._data_sprzedazy.userDateChanged.connect(self._data_sprzedazy_zmieniona)
+        # Wybór dzisiejszego dnia nie zmienia daty w polu, więc liczy się samo kliknięcie w kalendarzu.
+        self._data_sprzedazy.calendarWidget().clicked.connect(self._data_sprzedazy_zmieniona)
         # Termin płatności startuje PUSTY w obu torach. Dzisiejsza data
         # byłaby odpowiedzią za właściciela (reguła 5) i trafiałaby do FA(3)
         # i do KSeF jako „płatne natychmiast”, czego nie da się cofnąć.
@@ -486,7 +488,8 @@ class KreatorFakturyDialog(QDialog):
         )
         self._checkbox_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
         self._checkbox_okresowa.setToolTip(
-            "Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia)."
+            "Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia). "
+            "Datę sprzedaży wybierz w kalendarzu, także gdy to dzień dzisiejszy."
         )
         formularz_naglowek.addRow("", self._checkbox_usluga_budowlana)
         formularz_naglowek.addRow("", self._checkbox_art19a_5pkt4)
