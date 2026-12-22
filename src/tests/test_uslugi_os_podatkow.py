@@ -1402,6 +1402,71 @@ def test_danina_2027_odlicza_strate_a_2026_nie(tmp_path, conn):
     assert _pozycja(dane, "Danina").uzycie == Decimal("110000.00")
 
 
+def test_strata_schodzi_raz_od_wyniku_tempo_i_prognoza_przed_strata(tmp_path, conn):
+    # Skala 2026: zamknięte I–III po 30 000 zł przychodu, dochód 90 000 zł przed stratą. Strata z lat
+    # ubiegłych 60 000 zł odliczona w 2026 jednorazowo (art. 9 ust. 3 pkt 2). Tempo to 30 000 zł na miesiąc
+    # PRZED stratą. Prognoza końca roku: 30 000 × 12 − 60 000 = 300 000 zł. Wynik po stracie w miesiącu n to
+    # 30 000 × n − 60 000, więc przekroczenie 120 000 zł (30 000 × n > 180 000) wypada w n = 7, czyli w lipcu.
+    # Bieżące zużycie zostaje po stracie: 90 000 − 60 000 = 30 000 zł.
+    _rok_skala(conn, przychod="30000.00")
+    strata = straty.wstaw_strate(
+        conn,
+        rok_powstania=2025,
+        kwota=Decimal("60000"),
+        pochodzenie="reczne",
+        odliczono_przed_programem=Decimal("0"),
+        jednorazowe_przed_programem=False,
+        uwagi=None,
+    )
+    straty.wstaw_odliczenie(conn, strata_id=strata, rok=ROK, kwota=Decimal("60000"), jednorazowe=True)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ)
+    skala = _pozycja(dane, "skali")
+
+    assert skala.uzycie == Decimal("30000.00")
+    assert skala.status == os_podatkow.STATUS_PRZED_PROGIEM_WG_KSIEGI
+    assert skala.tempo == Decimal("30000.00")
+    assert skala.prognoza_konca_roku == Decimal("300000.00")
+    assert skala.miesiac_przekroczenia == "2026-07"
+    # Danina za 2026 nie odlicza straty, więc jej podstawa to 90 000 zł.
+    assert _pozycja(dane, "Danina").uzycie == Decimal("90000.00")
+
+
+def test_danina_liniowa_2027_strata_schodzi_od_tempa_i_kazdego_punktu_serii(tmp_path, conn):
+    # Liniowy 2027, zamknięte I–III po 300 000 zł przychodu, bez kosztów i bez wpłat składki zdrowotnej:
+    # dochód 900 000 zł przed stratą, tempo 300 000 zł na miesiąc. Strata z lat ubiegłych 200 000 zł
+    # odliczona w 2027 jednorazowo. Bieżące zużycie po stracie: 900 000 − 200 000 = 700 000 zł.
+    # Seria po stracie: P(n) = 300 000 × n − 200 000. P(4) = 1 000 000 nie przekracza progu (równość to
+    # „na progu”), P(5) = 1 300 000 przekracza, więc przekroczenie w maju, 2027-05. Prognoza końca roku:
+    # P(12) = 3 600 000 − 200 000 = 3 400 000 zł.
+    _profil(conn, forma="liniowy", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in range(1, 4):
+        _wpis(conn, miesiac=f"2027-{numer:02d}", przychod="300000.00", koszty="0.00")
+        zamkniecie.zamknij_miesiac(conn, f"2027-{numer:02d}")
+    strata = straty.wstaw_strate(
+        conn,
+        rok_powstania=2025,
+        kwota=Decimal("200000"),
+        pochodzenie="reczne",
+        odliczono_przed_programem=Decimal("0"),
+        jednorazowe_przed_programem=False,
+        uwagi=None,
+    )
+    straty.wstaw_odliczenie(conn, strata_id=strata, rok=2027, kwota=Decimal("200000"), jednorazowe=True)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, 2027, dzisiaj=date(2027, 4, 10))
+    danina = _pozycja(dane, "Danina")
+
+    assert danina.uzycie == Decimal("700000.00")
+    assert danina.status == os_podatkow.STATUS_PRZED_PROGIEM_WG_KSIEGI
+    assert danina.tempo == Decimal("300000.00")
+    assert danina.prognoza_konca_roku == Decimal("3400000.00")
+    assert danina.miesiac_przekroczenia == "2027-05"
+
+
 def test_luka_w_zamknietych_nie_daje_miesiaca_juz_zamknietego(tmp_path, conn):
     # Zamknięte styczeń i marzec, po 5 000 zł składki zdrowotnej w każdym: wpisane 10 000.
     # Tempo 5 000 na kolejny miesiąc daje 15 000 > 14 100 w kwietniu. Marzec jest już zamknięty

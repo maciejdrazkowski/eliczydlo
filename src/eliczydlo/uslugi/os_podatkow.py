@@ -113,8 +113,9 @@ ZALOZENIE_TEMPA = (
     "ostatnim miesiącu z wpisem. Zamknięty miesiąc z wpisem liczy się jako wpisany "
     "w całości. Otwarty bieżący miesiąc VAT, już częściowo wpisany, liczy się jako "
     "większa z kwot: wpisane w nim albo tempo. Dla dochodu z księgi prognoza to "
-    "tempo razy 12; dla daniny liniowej tempo razy 12 minus odliczenie składki "
-    "zdrowotnej, które w każdym miesiącu jest ucięte limitem roku. W roku zakończonym "
+    "tempo razy 12, pomniejszone raz o stratę z lat ubiegłych odliczoną w roku (nie więcej "
+    "niż dochód); dla daniny liniowej jeszcze o składkę zdrowotną, która w każdym miesiącu "
+    "jest ucięta limitem roku. W roku zakończonym "
     "prognozy nie ma: wynik roku to zużycie. "
     "To opis tego, co już wpisałeś do księgi, nie obietnica."
 )
@@ -139,7 +140,7 @@ _ZASTRZEZENIE_KSIEGA = (
     "Dolne oszacowanie: liczony jest tylko dochód z księgi za zamknięte miesiące "
     "(wpisy z miesięcy otwartych nie wchodzą do dochodu). Dochody spoza księgi "
     "(np. etat, najem) mogą ten wynik zwiększyć, a program ich nie zna. Program "
-    "nie uwzględnia też ulg, odliczeń ani straty z lat ubiegłych."
+    "nie uwzględnia też ulg ani innych odliczeń."
 )
 
 _ZASTRZEZENIE_DANINA_LINIOWY = (
@@ -147,8 +148,7 @@ _ZASTRZEZENIE_DANINA_LINIOWY = (
     "(wpisy z miesięcy otwartych nie wchodzą do dochodu). Podstawa jest pomniejszona o "
     "składkę zdrowotną zapłaconą do końca miesiąca odczytu, nie więcej niż limit roku "
     "(art. 30h ust. 2 pkt 1 ustawy o PIT). Dochody spoza księgi (np. etat, najem) mogą "
-    "ten wynik zwiększyć, a program ich nie zna. Program nie uwzględnia też ulg ani "
-    "straty z lat ubiegłych."
+    "ten wynik zwiększyć, a program ich nie zna. Program nie uwzględnia też ulg."
 )
 
 _POWOD_BRAK_PROFILU = (
@@ -348,27 +348,32 @@ def _tempo(baza: Decimal, miesiace: int) -> Decimal | None:
 
 
 def _numer_miesiaca_przekroczenia(
-    prog: Decimal, baza: Decimal, miesiace: int, ostatni: int
-) -> int:
-    """Numer pierwszego miesiąca roku (od 1), w którym tempo narastająco
-    PRZEKRACZA próg. Wywołujący gwarantuje `baza > 0`.
+    prog: Decimal, baza: Decimal, miesiace: int, ostatni: int, strata: Decimal
+) -> int | None:
+    """Numer pierwszego miesiąca roku (od 1), w którym dochód narastająco PO odliczeniu straty
+    PRZEKRACZA próg, albo None, gdy stanie się to dopiero po grudniu. Wywołujący gwarantuje
+    `baza > 0` i `miesiace > 0`; próg jest dodatni (wartość z rejestru).
 
-    Tempo = baza / miesiace, więc tempo × n > prog wtedy i tylko wtedy, gdy
-    n > prog × miesiace / baza. Najmniejsze takie n to floor(...) + 1, liczone
-    w Decimal bez dzielenia po zaokrąglonym tempie. Wynik nie wskazuje miesiąca
-    już zamkniętego: jest nie mniejszy niż `ostatni` + 1, gdzie `ostatni` to
-    numer ostatniego zamkniętego miesiąca. Przy luce (np. zamknięte I i III)
-    `ostatni` jest większy niż `miesiace`, więc `miesiace + 1` nie wystarcza."""
-    pelne = int((prog * Decimal(miesiace)) // baza)
-    return max(pelne + 1, ostatni + 1)
+    `baza` to dochód z zamkniętych miesięcy PRZED stratą, więc dochód narastająco w miesiącu n
+    wynosi `baza * n / miesiace`, a po stracie `baza * n / miesiace - strata` (nie mniej niż zero;
+    gdy dochód przed stratą jest mniejszy od straty, wynik jest zerem i progu nie przekracza).
+    Warunek `baza * n / miesiace - strata > prog` to `baza * n > (prog + strata) * miesiace`.
+    Liczy się mnożeniem, bez dzielenia przez tempo, żeby granica nie zależała od zaokrąglenia
+    Decimal. Miesiąc nie wskazuje już zamkniętego: szuka się od `ostatni` + 1, gdzie `ostatni` to
+    numer ostatniego zamkniętego miesiąca (przy luce, np. zamknięte I i III, `ostatni` jest większy
+    niż `miesiace`)."""
+    for numer in range(ostatni + 1, 13):
+        if baza * numer > (prog + strata) * miesiace:
+            return numer
+    return None
 
 
 @dataclass(frozen=True)
 class _SeriaDaniny:
     """Prognoza daniny liniowej z jednej serii: kwota na koniec roku, miesiąc
     przekroczenia i tempo dochodu wyświetlane obok. Wszystkie trzy wynikają z
-    `P(n) = dochod / m * n - min(zaplacone_zamkniete + tempo_wplat * (n - ostatni), limit)`,
-    czyli z tej samej definicji, nie z dwóch modeli."""
+    `P(n) = po_stracie(dochod / m * n) - min(zaplacone_zamkniete + tempo_wplat * (n - ostatni), limit)`,
+    gdzie `po_stracie` to `_po_stracie` ze stratą `strata`: z tej samej definicji, nie z dwóch modeli."""
 
     prognoza_konca: Decimal
     numer_przekroczenia: int | None
@@ -379,6 +384,7 @@ def _seria_daniny_liniowej(
     *,
     prog: Decimal,
     dochod: Decimal,
+    strata: Decimal,
     miesiace: int,
     ostatni: int,
     zaplacone_zamkniete: Decimal,
@@ -392,7 +398,7 @@ def _seria_daniny_liniowej(
 
     def podstawa(n: int) -> Decimal:
         odliczenie = min(zaplacone_zamkniete + tempo_wplat * Decimal(n - ostatni), limit)
-        return tempo_dochodu * Decimal(n) - odliczenie
+        return _po_stracie(tempo_dochodu * Decimal(n), strata) - odliczenie
 
     numer = next(
         (n for n in range(ostatni + 1, 13) if podstawa(n) > prog),
@@ -444,6 +450,7 @@ def _prognoza(
     dopelnienie_biezacego: Decimal = _ZERO,
     rok_zakonczony: bool = False,
     seria: _SeriaDaniny | None = None,
+    strata: Decimal = _ZERO,
     otwarte_z_wpisami: tuple[str, ...] = (),
 ) -> tuple[Decimal | None, str | None, str | None]:
     """(prognoza_konca_roku, miesiac_przekroczenia, opis), zawsze spójne ze
@@ -474,7 +481,7 @@ def _prognoza(
         # Danina liniowa: kwota, miesiąc i tempo z jednej serii `_SeriaDaniny`.
         prognoza_konca = seria.prognoza_konca.quantize(_GROSZ)
     elif z_ksiegi:
-        prognoza_konca = (tempo * Decimal("12")).quantize(_GROSZ)
+        prognoza_konca = _po_stracie(tempo * Decimal("12"), strata).quantize(_GROSZ)
     else:
         # Pełny rzut: zużycie już wpisane plus tempo na miesiące bez wpisu.
         prognoza_konca = (
@@ -499,13 +506,15 @@ def _prognoza(
     if seria is not None:
         numer = seria.numer_przekroczenia
     elif z_ksiegi:
-        numer = _numer_miesiaca_przekroczenia(prog, baza, miesiace, ostatni) if baza > 0 else None
+        numer = (
+            _numer_miesiaca_przekroczenia(prog, baza, miesiace, ostatni, strata)
+            if baza > 0
+            else None
+        )
     else:
         numer = _numer_przekroczenia_rzutu(
             prog, uzycie + dopelnienie_biezacego, tempo, ostatni
         )
-    if numer is not None and numer > 12:
-        numer = None
 
     if status in _STATUSY_NA:
         if numer is None:
@@ -583,6 +592,7 @@ def _pozycja_z_prog(
     dopelnienie_biezacego: Decimal = _ZERO,
     rok_zakonczony: bool = False,
     seria: _SeriaDaniny | None = None,
+    strata: Decimal = _ZERO,
     otwarte_z_wpisami: tuple[str, ...] = (),
 ) -> PozycjaProgu:
     """Pozycja liczbowa: status z porównania PEŁNEGO zużycia z progiem, zapas i
@@ -624,6 +634,7 @@ def _pozycja_z_prog(
         dopelnienie_biezacego=dopelnienie_biezacego,
         rok_zakonczony=rok_zakonczony,
         seria=seria,
+        strata=strata,
         otwarte_z_wpisami=otwarte_z_wpisami,
     )
     return PozycjaProgu(
@@ -649,6 +660,7 @@ def _pozycja_prog_skaly(
     *,
     forma: str,
     dochod: Decimal | None,
+    strata: Decimal | None,
     powod_dochodu: str | None,
     miesiace: int,
     ostatni: int,
@@ -691,7 +703,7 @@ def _pozycja_prog_skaly(
             miesiace=miesiace,
             powod=powod_progu or "—",
         )
-    if dochod is None:
+    if dochod is None or strata is None:
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
@@ -709,8 +721,9 @@ def _pozycja_prog_skaly(
             "− składki społeczne − straty z lat ubiegłych, najwyżej do dochodu), zaokrąglony do pełnych "
             "złotych jak w rocznym silniku PIT"
         ),
-        uzycie=dochod,
+        uzycie=_po_stracie(dochod, strata),
         baza=dochod,
+        strata=strata,
         prog=prog,
         miesiace=miesiace,
         ostatni=ostatni,
@@ -881,6 +894,7 @@ def _pozycja_danina(
     *,
     forma: str,
     dochod: Decimal | None,
+    strata: Decimal | None,
     powod_dochodu: str | None,
     odliczenie_do_dnia: Decimal | None,
     odliczenie_zamknietych: Decimal | None,
@@ -943,7 +957,7 @@ def _pozycja_danina(
             miesiace=miesiace,
             powod=powod_progu or "—",
         )
-    if dochod is None:
+    if dochod is None or strata is None:
         return _pozycja_bez_liczb(
             status=STATUS_NIEZNANY,
             nazwa=nazwa,
@@ -952,7 +966,10 @@ def _pozycja_danina(
             miesiace=miesiace,
             powod=powod_dochodu or "—",
         )
-    uzycie_daniny = dochod
+    # Strata odejmuje się od dochodu przed tempem i prognozą (`baza` to dochód przed stratą), a bieżące
+    # zużycie zostaje po stracie. Składka zdrowotna na liniowym idzie w `uzycie`, po stracie.
+    dochod_po_stracie = _po_stracie(dochod, strata)
+    uzycie_daniny = dochod_po_stracie
     baza_daniny = dochod
     seria: _SeriaDaniny | None = None
     dopisek = ""
@@ -971,12 +988,13 @@ def _pozycja_danina(
                 miesiace=miesiace,
                 powod=powod_odliczenia or "—",
             )
-        uzycie_daniny = max(dochod - odliczenie_do_dnia, _ZERO)
+        uzycie_daniny = max(dochod_po_stracie - odliczenie_do_dnia, _ZERO)
         baza_daniny = max(dochod - odliczenie_zamknietych, _ZERO)
         if miesiace > 0:
             seria = _seria_daniny_liniowej(
                 prog=prog,
                 dochod=dochod,
+                strata=strata,
                 miesiace=miesiace,
                 ostatni=ostatni,
                 zaplacone_zamkniete=zaplacona_zamknietych,
@@ -1013,6 +1031,7 @@ def _pozycja_danina(
         ),
         rok_zakonczony=rok_zakonczony,
         seria=seria,
+        strata=strata,
         otwarte_z_wpisami=otwarte_z_wpisami,
     )
 
@@ -1131,19 +1150,25 @@ def _pozycja_vat(
     )
 
 
-def _dochod_po_stracie(
+def _po_stracie(dochod: Decimal, strata: Decimal) -> Decimal:
+    """Dochód po odliczeniu straty z lat ubiegłych. Strata schodzi najwyżej do wysokości dochodu, więc
+    nie daje wyniku ujemnego (art. 9 ust. 3 ustawy o PIT); dochód ujemny zostaje bez zmian. Tak liczy zaliczka
+    (`deklaracja.wylicz_narastajaco`)."""
+    return dochod - min(strata, max(dochod, _ZERO))
+
+
+def _strata_roku(
     conn: sqlite3.Connection, rok: int, dochod: Decimal | None, powod: str | None
 ) -> tuple[Decimal | None, str | None]:
-    """Dochód z księgi pomniejszony o stratę z lat ubiegłych odliczoną w `rok`, najwyżej do wysokości
-    dochodu. Tak liczy zaliczka (`deklaracja.wylicz_narastajaco`): odliczenie nie wyprowadza podstawy poniżej
-    zera. Ewidencja strat, która nie przechodzi kontroli, to odmowa pozycji z powodem."""
+    """Strata z lat ubiegłych odliczona w `rok` albo powód, czemu jej nie ma. Kwota nie jest przycinana do
+    dochodu: przycina ją `_po_stracie` przy każdym punkcie liczenia. Bez dochodu nie ma czego pomniejszać,
+    więc powód dochodu przechodzi dalej. Ewidencja strat, która nie przechodzi kontroli, to odmowa pozycji z powodem."""
     if dochod is None:
         return None, powod
     try:
-        odliczenie = min(straty.suma_odliczen_roku(conn, rok), max(dochod, _ZERO))
+        return straty.suma_odliczen_roku(conn, rok), None
     except PodatkiError as blad:
         return None, str(blad)
-    return (dochod - odliczenie).quantize(_GROSZ), None
 
 
 def _dochod_z_ksiegi(
@@ -1215,13 +1240,13 @@ def os_podatkow(
     miesiace = len(zamkniete)
     ostatni = _ostatni_numer(zamkniete)
     dochod, powod_dochodu = _dochod_z_ksiegi(conn, rok, zamkniete, forma, cfg.data_zakonczenia)
-    dochod_po_stracie, powod_po_stracie = _dochod_po_stracie(conn, rok, dochod, powod_dochodu)
+    strata, powod_straty = _strata_roku(conn, rok, dochod, powod_dochodu)
     # Danina od 2027 odlicza stratę z art. 9 (art. 30h ust. 2 pkt 1 lit. a w brzmieniu Dz.U. 2026 poz. 1585),
     # za 2026 podstawa jest przed stratą, tak jak w `danina_solidarnosciowa.wylicz`.
     if rok >= danina_solidarnosciowa.ROK_PIERWSZEJ_DANINY_ZE_STRATA:
-        dochod_daniny, powod_daniny = dochod_po_stracie, powod_po_stracie
+        strata_daniny, powod_daniny = strata, powod_straty
     else:
-        dochod_daniny, powod_daniny = dochod, powod_dochodu
+        strata_daniny, powod_daniny = _ZERO, powod_dochodu
     (
         odliczenie_do_dnia,
         odliczenie_zamknietych,
@@ -1237,8 +1262,9 @@ def os_podatkow(
     pozycje = (
         _pozycja_prog_skaly(
             forma=forma,
-            dochod=dochod_po_stracie,
-            powod_dochodu=powod_po_stracie,
+            dochod=dochod,
+            strata=strata,
+            powod_dochodu=powod_straty,
             miesiace=miesiace,
             ostatni=ostatni,
             rok=rok,
@@ -1250,7 +1276,8 @@ def os_podatkow(
         ),
         _pozycja_danina(
             forma=forma,
-            dochod=dochod_daniny,
+            dochod=dochod,
+            strata=strata_daniny,
             powod_dochodu=powod_daniny,
             odliczenie_do_dnia=odliczenie_do_dnia,
             odliczenie_zamknietych=odliczenie_zamknietych,
