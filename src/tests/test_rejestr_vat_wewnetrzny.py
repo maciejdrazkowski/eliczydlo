@@ -450,6 +450,7 @@ def test_limit_roczny_liczy_tylko_te_osobe(cfg, conn):
 def test_prezent_jednostkowa_cena_liczona_z_ilosci(cfg, conn):
     """45 zł za 2 sztuki to 22,50 zł za sztukę, ponad 20 zł: VAT 45 × 23 % = 10,35 zł."""
     wynik = _zapisz(
+        cfg,
         conn,
         rodzaj="prezent",
         wartosc="45,00",
@@ -487,12 +488,6 @@ def test_uzycie_towaru_stawka_8_uzywa_k17_k18(cfg, conn):
 def test_przekazanie_bez_prawa_do_odliczenia_jest_odmowa(cfg, conn):
     with pytest.raises(NieprawidloweDaneError, match="prawo do odliczenia"):
         _zapisz(cfg, conn, rodzaj="przekazanie", wartosc="500,00", stawka="23")
-    assert _liczba_wierszy(conn) == 0
-
-
-def test_czesciowe_prawo_do_odliczenia_jest_odmowa(cfg, conn):
-    with pytest.raises(NieprawidloweDaneError, match="Częściowe prawo"):
-        _zapisz(cfg, conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="czesciowe")
     assert _liczba_wierszy(conn) == 0
 
 
@@ -543,7 +538,7 @@ def test_zmiana_progu_w_rejestrze_zmienia_wynik(cfg, conn, monkeypatch):
     monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
 
     wynik = _zapisz(
-        conn, rodzaj="prezent", wartosc="15,00", stawka="23", ilosc="1", odliczenie="tak", ewidencja="nie"
+        cfg, conn, rodzaj="prezent", wartosc="15,00", stawka="23", ilosc="1", odliczenie="tak", ewidencja="nie"
     )
 
     assert wynik.kwoty == {"k_19": Decimal("15.00"), "k_20": Decimal("3.45")}

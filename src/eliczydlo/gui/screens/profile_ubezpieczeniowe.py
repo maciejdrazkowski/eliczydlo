@@ -51,6 +51,7 @@ wyboru, zgodnie z tym samym podziałem."""
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from PySide6.QtCore import QDate, Qt
@@ -97,7 +98,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.podatki import OkresUbezpieczenia, ProfilUbezpieczonego, WpisHistorii
+from eliczydlo.uslugi.podatki import OkresUbezpieczenia, ProfilUbezpieczonego, UlgaSkladkowa, WpisHistorii
 
 _POL_DANE = "profile_ubezpieczeniowe_dane"
 _POL_DODAJ_PROFIL = "profile_ubezpieczeniowe_dodaj_profil"
@@ -546,29 +547,44 @@ class _ZamknijOkresDialog(QDialog):
 
 
 class _PodstawaOkresuDialog(QDialog):
-    """„Popraw podstawę okresu”: zadeklarowana podstawa składek społecznych; pusta to brak deklaracji."""
+    """„Popraw podstawę okresu”: pole pokazuje obecną podstawę. Pusta podstawa usuwa deklarację, więc przy
+    zadeklarowanej podstawie wymaga zaznaczenia „Usuń zadeklarowaną podstawę”; samo OK jej nie kasuje."""
 
-    def __init__(self, opis_okresu: str, parent=None) -> None:
+    def __init__(self, opis_okresu: str, obecna_podstawa: str = "", parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Popraw podstawę okresu")
-        self._podstawa = QLineEdit()
-        self._podstawa.setPlaceholderText("np. 5652,00; puste = brak deklaracji")
+        self._ma_deklaracje = bool(obecna_podstawa)
+        self._podstawa = QLineEdit(obecna_podstawa)
+        self._podstawa.setPlaceholderText("np. 5652,00")
         self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
+        self._usun_deklaracje = QCheckBox("Usuń zadeklarowaną podstawę (pole puste)")
+        self._usun_deklaracje.setVisible(self._ma_deklaracje)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Okres:", QLabel(opis_okresu))
         uklad_formularza.addRow("Podstawa deklarowana (zł):", self._podstawa)
+        uklad_formularza.addRow("", self._usun_deklaracje)
         uklad_formularza.addRow("", self._potwierdzenie_korekty)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        przyciski.accepted.connect(self.accept)
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
         przyciski.rejected.connect(self.reject)
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_formularza)
         uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if self._ma_deklaracje and not self.podstawa() and not self._usun_deklaracje.isChecked():
+            QMessageBox.warning(
+                self,
+                "Brak podstawy",
+                "Okres ma zadeklarowaną podstawę. Wpisz nową kwotę albo zaznacz „Usuń zadeklarowaną podstawę”.",
+            )
+            return
+        self.accept()
 
     def podstawa(self) -> str:
         return self._podstawa.text().strip()
@@ -634,6 +650,11 @@ class _PodstawaMzpDialog(QDialog):
     def _sprobuj_zaakceptowac(self) -> None:
         if not self._rok.text().strip() or not self._kwota.text().strip():
             QMessageBox.warning(self, "Brak danych", "Podaj rok i podstawę na rok.")
+            return
+        # Rok wchodzi do usługi jako liczba. Zapis z dopiskiem albo kropką odrzuca dialog, zanim ekran
+        # zablokuje się zleceniem, i dialog zostaje otwarty z wpisanymi danymi.
+        if not re.fullmatch(r"[0-9]{4}", self._rok.text().strip()):
+            QMessageBox.warning(self, "Zły rok", "Rok podaj czterema cyframi, np. 2027 (bez „r.”).")
             return
         self.accept()
 
@@ -796,6 +817,8 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._tabela_ulgi = QTableWidget(0, len(_KOLUMNY_ULGI))
         self._tabela_ulgi.setHorizontalHeaderLabels(_KOLUMNY_ULGI)
         zastosuj_wyglad_tabeli(self._tabela_ulgi)
+        # „Usuń ulgę…” zależy od zaznaczonego wiersza ulgi, a nie od samego okresu.
+        self._tabela_ulgi.itemSelectionChanged.connect(self._stan_usun_ulge)
         self._przycisk_dodaj_ulge = QPushButton("+ Dodaj ulgę…")
         self._przycisk_dodaj_ulge.setEnabled(False)
         self._przycisk_dodaj_ulge.clicked.connect(self._dodaj_ulge)
@@ -1211,7 +1234,8 @@ class EkranProfileUbezpieczeniowe(QWidget):
         """Przemalowanie tabeli ulg dla `okres` — sam liść hierarchii,
         nie ma czego dalej odtwarzać po nim."""
         self._przycisk_dodaj_ulge.setEnabled(okres is not None)
-        self._przycisk_usun_ulge.setEnabled(okres is not None and bool(okres.ulgi))
+        # Przebudowa tabeli zdejmuje zaznaczenie ulgi, więc „Usuń ulgę…” gaśnie do kliknięcia wiersza.
+        self._przycisk_usun_ulge.setEnabled(False)
         self._przycisk_zamknij_okres.setEnabled(okres is not None)
         self._przycisk_popraw_podstawe.setEnabled(okres is not None)
         self._tabela_ulgi.setRowCount(0)
@@ -1266,7 +1290,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_historia.setEnabled(osoba is not None)
             self._przycisk_dodaj_okres.setEnabled(osoba is not None)
             self._przycisk_dodaj_ulge.setEnabled(self._zaznaczony_okres() is not None)
-            self._przycisk_usun_ulge.setEnabled(self._zaznaczony_okres() is not None)
+            self._przycisk_usun_ulge.setEnabled(self._zaznaczona_ulga() is not None)
             self._przycisk_skladka_reczna.setEnabled(True)
             self._przycisk_dodaj_podstawe.setEnabled(osoba is not None)
             self._przycisk_mzp.setEnabled(osoba is not None)
@@ -1409,12 +1433,22 @@ class EkranProfileUbezpieczeniowe(QWidget):
             potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )
 
-    def _usun_ulge(self) -> None:
+    def _zaznaczona_ulga(self) -> UlgaSkladkowa | None:
+        """Ulga zaznaczona w tabeli ulg zaznaczonego okresu; bez zaznaczonego wiersza `None`."""
         okres = self._zaznaczony_okres()
         wiersz = self._tabela_ulgi.currentRow()
         if okres is None or not 0 <= wiersz < len(okres.ulgi):
+            return None
+        return okres.ulgi[wiersz]
+
+    def _stan_usun_ulge(self) -> None:
+        """Podpięte pod zmianę zaznaczenia tabeli ulg; w trakcie zlecenia przycisk zostaje wyłączony."""
+        self._przycisk_usun_ulge.setEnabled(not self._zajety and self._zaznaczona_ulga() is not None)
+
+    def _usun_ulge(self) -> None:
+        ulga = self._zaznaczona_ulga()
+        if ulga is None:
             return
-        ulga = okres.ulgi[wiersz]
         dialog = _UsunUlgeDialog(
             f"nr {ulga.id}: {ulga.rodzaj}, od {ulga.obowiazuje_od.isoformat()}", parent=self
         )
@@ -1434,8 +1468,10 @@ class EkranProfileUbezpieczeniowe(QWidget):
         okres = self._zaznaczony_okres()
         if okres is None:
             return
+        # Pole otwiera się z obecną podstawą (już sformatowaną w modelu), bez zgadywania kwoty na ekranie.
+        obecna = "" if okres.podstawa_deklarowana is None else okres.podstawa_deklarowana_tekst
         dialog = _PodstawaOkresuDialog(
-            f"{okres.kod_tytulu}, od {okres.obowiazuje_od.isoformat()}", parent=self
+            f"{okres.kod_tytulu}, od {okres.obowiazuje_od.isoformat()}", obecna_podstawa=obecna, parent=self
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return

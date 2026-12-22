@@ -9,6 +9,7 @@ Dane fikcyjne: PESEL-e mają poprawną cyfrę kontrolną, nazwiska wymyślone.
 
 from __future__ import annotations
 
+import calendar
 import dataclasses
 import sqlite3
 from datetime import date
@@ -995,7 +996,8 @@ def test_zlecenie_do_200_zl_idzie_ryczaltem_12_procent(tmp_path, conn, kontekst)
     for numer, (brutto, naleznosc, miesiac, wyplata) in enumerate(przypadki, start=1):
         umowa_id = _umowa(
             cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-            od=f"{miesiac}-01", do=f"{miesiac}-28", naleznosc_umowy_tekst=naleznosc,
+            od=f"{miesiac}-01", do=f"{miesiac}-{calendar.monthrange(int(miesiac[:4]), int(miesiac[5:]))[1]:02d}",
+            naleznosc_umowy_tekst=naleznosc,
         )
         # Jedna umowa ma jedną pozycję na liście, więc każdy przypadek ma własną listę.
         lista_id = _lista(cfg, conn, kontekst, miesiac=miesiac, data_wyplaty=wyplata, numer=f"{numer}/2026")

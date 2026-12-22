@@ -70,6 +70,8 @@ dotarły (dokładnie pułapka nazwana w dla `gui/screens/dokumenty.py`)."""
 
 from __future__ import annotations
 
+import re
+
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -202,6 +204,9 @@ class _DodajRachunekDialog(QDialog):
             brakujace.append("nazwa właściciela")
         if not self._iban.text().strip():
             brakujace.append("IBAN")
+        # Waluty program nie zgaduje (brak domyślnego PLN), a usługa przyjmuje wyłącznie trzy wielkie litery.
+        if not re.fullmatch(r"[A-Z]{3}", self._waluta.text().strip()):
+            brakujace.append("walutę (trzy wielkie litery, np. PLN)")
         if brakujace:
             QMessageBox.warning(
                 self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + "."
