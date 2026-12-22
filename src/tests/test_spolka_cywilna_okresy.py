@@ -318,7 +318,7 @@ def test_koniec_w_ostatnim_dniu_roku_z_zaliczkami_przechodzi(cfg, conn):
     assert _koniec_udzialu(conn, 1) == "2027-12-31"
 
 
-def test_koniec_w_trakcie_roku_z_zaliczkami_odmawia_nawet_w_pozniejszym_roku(cfg, conn):
+def test_koniec_w_trakcie_roku_z_zaliczkami_odmawia(cfg, conn):
     _dwoch_od_2026_z_zaliczka_w_2027(cfg, conn)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -328,6 +328,23 @@ def test_koniec_w_trakcie_roku_z_zaliczkami_odmawia_nawet_w_pozniejszym_roku(cfg
             kontekst=kontekst_testowy("test okresów wspólników"),
             wspolnik_id=1,
             obowiazuje_do="2027-06-30",
+        )
+
+    assert blad.value.kod == "spolka.zaliczka_juz_policzona"
+    assert _koniec_udzialu(conn, 1) is None
+
+
+def test_koniec_2026_12_31_przy_zaliczkach_z_2027_odmawia(cfg, conn):
+    # Wspólnik od 2026 bez zaliczek w 2026: koniec 31.12.2026 odebrałby mu udział w 2027, za który zaliczki są policzone.
+    _dwoch_od_2026_z_zaliczka_w_2027(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.zakoncz_wspolnika_z_napisu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("test okresów wspólników"),
+            wspolnik_id=1,
+            obowiazuje_do="2026-12-31",
         )
 
     assert blad.value.kod == "spolka.zaliczka_juz_policzona"
