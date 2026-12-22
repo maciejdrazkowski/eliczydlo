@@ -481,22 +481,13 @@ def test_zapis_doplaty_pokazuje_tytul_przelewu_wg_formy(klient, csrf_sesji, usta
     assert f"Tytuł przelewu dopłaty za 2026: PIT-36L 26R / NIP {ustawienia.cfg.firma_nip}." in dobra.text
 
 
-def _nowy_token_z_odpowiedzi(tekst: str, id_pola: str) -> str:
-    """Token, który odpowiedź niesie przez `hx-swap-oob` na miejsce ukrytego pola `token_operacji`."""
-    znaleziony = re.search(rf'id="{id_pola}" name="token_operacji" value="([^"]+)" hx-swap-oob="true"', tekst)
-    assert znaleziony is not None, "odpowiedź nie niesie nowego tokenu"
-    return znaleziony.group(1)
-
-
-def test_poprawiony_formularz_wplaty_po_odmowie_zapisuje_sie_nowym_tokenem(klient, csrf_sesji, baza_ksiegowa):
-    """Odmowa domeny (kwota "abc") zamyka token tylko dla tej odpowiedzi. Odpowiedź niesie nowy token, więc
-    poprawiony formularz zapisuje wpłatę, a nie wraca stara odmowa. Oczekiwane: jeden wiersz, 100,50 zł."""
+def test_poprawiony_formularz_wplaty_po_odmowie_zapisuje_sie_tym_samym_tokenem(klient, csrf_sesji, baza_ksiegowa):
+    """Odmowa domeny (kwota "abc") zwalnia token, więc poprawiony formularz bez odświeżania strony zapisuje wpłatę,
+    a nie wraca stara odmowa. Oczekiwane: jeden wiersz, 100,50 zł."""
     odmowa = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, kwota_wplaty="abc"))
     assert "nie jest poprawną kwotą" in odmowa.text
-    nowy = _nowy_token_z_odpowiedzi(odmowa.text, "tok-wplata")
-    assert nowy != TOKEN
 
-    poprawiona = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=nowy))
+    poprawiona = klient.post("/podatki/wplata", data=_wplata(csrf_sesji))
 
     assert poprawiona.status_code == 200
     assert "nie jest poprawną kwotą" not in poprawiona.text
@@ -504,16 +495,15 @@ def test_poprawiony_formularz_wplaty_po_odmowie_zapisuje_sie_nowym_tokenem(klien
 
 
 def test_druga_wplata_z_tego_formularza_po_sukcesie_jest_nowym_zapisem(klient, csrf_sesji, baza_ksiegowa):
-    """Po udanym zapisie odpowiedź niesie nowy token: druga wpłata z tego formularza (inny rodzaj, data i kwota)
+    """Klucz operacji obejmuje dane formularza: druga wpłata z tego formularza (inny rodzaj, data i kwota)
     to drugi wiersz, a nie powtórka pierwszego wyniku. Oczekiwane: dwa wiersze, składka 100,50 zł i zaliczka 50,00 zł."""
     pierwsza = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, rodzaj="skladka_zdrowotna"))
     assert pierwsza.status_code == 200
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(1,)]
-    nowy = _nowy_token_z_odpowiedzi(pierwsza.text, "tok-wplata")
 
     druga = klient.post(
         "/podatki/wplata",
-        data=_wplata(csrf_sesji, token_operacji=nowy, rodzaj="zaliczka_pit", data_wplaty="2026-10-20", kwota_wplaty="50,00"),
+        data=_wplata(csrf_sesji, rodzaj="zaliczka_pit", data_wplaty="2026-10-20", kwota_wplaty="50,00"),
     )
 
     assert druga.status_code == 200

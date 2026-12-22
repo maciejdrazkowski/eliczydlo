@@ -1684,7 +1684,9 @@ def rodzaj_zal15(
             )
             return {"tekst": f"Faktura {w.numer}: pozycja {numer_lp} oznaczona jako {rodzaj.strip()} z załącznika nr 15."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_rodzaj_zal15", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_rodzaj_zal15", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Rodzaj z załącznika nr 15, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
 

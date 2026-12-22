@@ -216,7 +216,7 @@
       <h3>Zapisz wpłatę</h3>
       <form method="post" action="/podatki/wplata" hx-post="/podatki/wplata" hx-target="#wynik-wplaty">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" id="tok-wplata" name="token_operacji" value="{{ token_wplaty }}">
+        <input type="hidden" name="token_operacji" value="{{ token_wplaty }}">
         <fieldset class="pole wybor-segmenty">
           <legend>Rodzaj</legend>
           <div class="segmenty-radio">
