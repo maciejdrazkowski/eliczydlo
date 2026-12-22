@@ -1015,3 +1015,58 @@ def test_tpr_naprawa_nosi_rodzaj_i_okres_i_znika_po_zlozeniu(spolka_po_pierwszym
     assert _pozycje_z_tytulem(
         spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy 2026"
     ) == []
+
+
+def test_spolka_dostaje_vat_r_i_zawiadomienie_kwartalne(spolka: Podmiot) -> None:
+    """Spółka zwolniona z VAT do 31.12.2026 wchodzi od 1.01.2027 na VAT czynny i kwartalne deklaracje bez metody kasowej.
+    Ręcznie: VAT-R przed 1.01.2027 wypada 31.12.2026 (czwartek, bez przesunięcia, art. 96 ust. 5 ustawy o VAT);
+    zawiadomienie za I kwartał 2027 wypada 25.02.2027 (czwartek, art. 99 ust. 3 pkt 1). Gałąź spółki nie wołała
+    żadnego z nich, bo oba terminy były tylko w gałęzi JDG.
+
+    MUTACJA-DOWOD: usunięcie `_terminy_vat_r` albo `_terminy_zawiadomienia_kwartalnego` z gałęzi spółki gubi tę datę."""
+    for od, status, czestotliwosc in ((date(2026, 6, 1), "zwolniony", "miesieczna"), (date(2027, 1, 1), "czynny", "kwartalna")):
+        podatki_profil.zapisz(
+            spolka.conn,
+            obowiazuje_od=od,
+            forma_opodatkowania="liniowy",
+            status_vat=status,
+            czestotliwosc_jpk=czestotliwosc,
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+            metoda_kasowa=False,
+        )
+    daty = [t.data for t in uslugi_skrzynka.terminy_podmiotu(spolka.cfg, spolka.conn, date(2026, 12, 22))]
+    assert date(2026, 12, 31) in daty
+    assert date(2027, 2, 25) in daty
+
+
+def test_jdg_od_dziesieciu_ubezpieczonych_dostaje_zawiadomienie_o_stopie(jdg: Podmiot, monkeypatch) -> None:
+    """Płatnik JDG z ZUS-IWA za 2026 dostaje zawiadomienie o stopie wypadkowej na 2027 r. jak spółka.
+    Ręcznie: data ustawowa 20.04.2027 (art. 32 ust. 1 ustawy o ubezpieczeniach wypadkowych), nieprzesuwalna.
+    Bez niej stara stopa z pustym `obowiazuje_do` obowiązuje po cichu.
+
+    MUTACJA-DOWOD: usunięcie `_terminy_zawiadomienia_stopy` z gałęzi JDG gubi tę datę."""
+    monkeypatch.setattr(uslugi_skrzynka.place_kartoteka, "lata_z_informacja_iwa", lambda *_a, **_k: [2026])
+    terminy = uslugi_skrzynka.terminy_podmiotu(jdg.cfg, jdg.conn, date(2026, 12, 22))
+    assert date(2027, 4, 20) in [t.data for t in terminy]
+
+
+def test_drugi_identyczny_wpis_zdarzenia_odmawia_bez_zapisu(spolka: Podmiot) -> None:
+    """Drugie „wykreslenie” z tą samą datą i polami podwoiłoby terminy z dziennika, a z okna nie da się go cofnąć
+    bez wycofania. Usługa odmawia kodem `podmiot.zdarzenie_istnieje` i zostawia jeden wpis. Inna data to inne zdarzenie.
+
+    MUTACJA-DOWOD: usunięcie sprawdzenia `zdarzenie in odczytaj(conn)` daje dwa wpisy."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    kontekst = kontekst_testowy("wykreślenie", nip=NIP_TESTOWY_SPOLKA)
+    uslugi_zdarzenia.zapisz_zdarzenie(spolka.conn, rodzaj="wykreslenie", data=date(2028, 3, 20), kontekst=kontekst)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            spolka.conn, rodzaj="wykreslenie", data=date(2028, 3, 20), kontekst=kontekst
+        )
+    assert blad.value.kod == "podmiot.zdarzenie_istnieje"
+    assert len(uslugi_zdarzenia.odczytaj(spolka.conn, "wykreslenie")) == 1
+
+    uslugi_zdarzenia.zapisz_zdarzenie(spolka.conn, rodzaj="wykreslenie", data=date(2028, 3, 21), kontekst=kontekst)
+    assert len(uslugi_zdarzenia.odczytaj(spolka.conn, "wykreslenie")) == 2

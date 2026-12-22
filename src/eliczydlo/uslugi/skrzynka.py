@@ -1392,6 +1392,7 @@ def _terminy_spolki(
         nieprzesuwane.extend(_terminy_pit_przy_zaprzestaniu(conn, koniec))
     przesuwane.extend(_terminy_iwa(conn, dzisiaj))
     nieprzesuwane.extend(_terminy_zawiadomienia_stopy(conn, dzisiaj))
+    nieprzesuwane.extend(_terminy_vat_r(conn))
     przesuwane.extend(_terminy_pit11(conn, koniec))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
@@ -1798,6 +1799,11 @@ def _terminy_vat_r(conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
         if nowy.status_vat == "czynny" and poprzedni.status_vat != "czynny"
     )
 
+def _kwartalny_bez_kasowej(profil: podatki_profil.ProfilPodatkowy) -> bool:
+    """Profil czynnego podatnika na deklaracjach kwartalnych bez metody kasowej: ten, którego wejście rodzi zawiadomienie."""
+    return profil.status_vat == "czynny" and profil.czestotliwosc_jpk == "kwartalna" and profil.metoda_kasowa is False
+
+
 def _terminy_zawiadomienia_kwartalnego(
     conn: sqlite3.Connection, dzisiaj: date
 ) -> list[terminarz_model.Termin]:
@@ -1806,12 +1812,14 @@ def _terminy_zawiadomienia_kwartalnego(
     kasowej składają kwartalnie bez zawiadomienia (art. 99 ust. 2), a przy braku odpowiedzi
     o metodę termin nie powstaje, bo odmowa właśnie wymaga tej odpowiedzi."""
     wynik: list[terminarz_model.Termin] = []
-    for profil in podatki_profil.lista(conn):
-        if (
-            profil.status_vat != "czynny"
-            or profil.czestotliwosc_jpk != "kwartalna"
-            or profil.metoda_kasowa is not False
-        ):
+    profile = sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od)
+    poprzedni: podatki_profil.ProfilPodatkowy | None = None
+    for profil in profile:
+        # Zawiadomienie idzie przy WEJŚCIU w kwartalne bez metody kasowej. Zmiana danych w tym samym
+        # rejimie (adres urzędu, forma PIT) nie jest pierwszym kwartałem i nie rodzi terminu.
+        wchodzi = _kwartalny_bez_kasowej(profil) and not (poprzedni is not None and _kwartalny_bez_kasowej(poprzedni))
+        poprzedni = profil
+        if not wchodzi:
             continue
         poczatek = profil.obowiazuje_od
         if poczatek.day != 1 or poczatek.month not in (1, 4, 7, 10):
@@ -1837,6 +1845,7 @@ def terminy_podmiotu(
             [
                 *_terminy_spolki(cfg, conn, dzisiaj)[0],
                 *_terminy_zmian_ksef(dzisiaj),
+                *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),
                 *najblizsze(
                     dzisiaj,
                     reguly_cykliczne=(),
@@ -1893,6 +1902,7 @@ def terminy_podmiotu(
                     *nieprzesuwane,
                     *_terminy_ppk(conn),
                     *_terminy_vat_r(conn),
+                    *_terminy_zawiadomienia_stopy(conn, dzisiaj),
                     *uslugi_zmiana_danych.terminy(conn),
                     *uslugi_zus.terminy_zgloszen_zus(cfg, conn),
                 ),
