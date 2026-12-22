@@ -25,7 +25,9 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import styl
 from eliczydlo.gui.okno_glowne import OknoGlowne
+from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu
 from eliczydlo.gui.screens import pulpit as pulpit_modul
+from eliczydlo.gui.screens.historia import EkranHistoria
 from eliczydlo.gui.screens.pulpit import EkranPulpit
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.stan_kopii import StanKopii
@@ -249,6 +251,48 @@ def test_okno_bez_sieci_nie_rosnie_ponad_ekran(serwer: Serwer, qapp):
             if w.minimumSizeHint().width() > 928
         ]
         assert (okno.width(), szerokie) == (1180, []), "\n".join(winne)
+    finally:
+        qapp.setStyleSheet("")
+
+
+@pytest.mark.parametrize("rozlaczone", [False, True])
+def test_okno_z_przelacznika_ma_1180_na_820_z_wpisami_w_dzienniku(serwer: Serwer, qapp, tmp_path, rozlaczone: bool):
+    # Droga startu jak w programie: `PrzelacznikPodmiotu`, a bez sieci także przypięte ostrzeżenie o liście podmiotów.
+    # Listy filtrów Historii biorą pozycje z dziennika, więc na pustej bazie szerokość okna niczego nie dowodzi.
+    conn = db.polacz(serwer.sciezka_bazy)
+    for operacja in ("zdalne.rezerwacja", "zdalne.zakonczenie", "zaksiegowanie_faktury_rozliczeniowej.nieudana"):
+        conn.execute(
+            "INSERT INTO dziennik_zdarzen (ts, operacja, encja, source, reason) VALUES (?, ?, ?, ?, ?)",
+            ("2026-08-01T11:00:00.000Z", operacja, "faktura_zaliczkowa_rozliczenie_pozycja", "gui", "test"),
+        )
+    conn.commit()
+    conn.close()
+    qapp.setStyleSheet(styl.arkusz())
+    try:
+        if rozlaczone:
+            serwer.zatrzymaj(serwer.uruchom())
+        watek = serwer.uruchom(rozlaczone=rozlaczone)
+        przelacznik = PrzelacznikPodmiotu(serwer.cfg, watek, rejestr=tmp_path / "podmioty.toml")
+        okno = przelacznik.zbuduj_okno()
+        serwer.qtbot.addWidget(okno)
+        okno.resize(1180, 820)
+        okno.show()
+        historia = okno.findChild(EkranHistoria)
+        assert historia is not None
+        for numer in range(okno._nawigacja.count()):
+            pozycja = okno._nawigacja.item(numer)
+            if pozycja is not None and pozycja.text() == "Historia":
+                okno._nawigacja.setCurrentRow(numer)
+        serwer.qtbot.waitUntil(
+            lambda: historia._filtr_operacja.findData("zdalne.rezerwacja") >= 0, timeout=60000
+        )
+        serwer.qtbot.wait(500)
+        minima = {
+            klucz: okno._stos_ekranow.widget(numer).minimumSizeHint().toTuple()
+            for klucz, numer in okno._numer_ekranu.items()
+        }
+        najwieksze = sorted(minima.items(), key=lambda para: para[1], reverse=True)[:3]
+        assert (okno.width(), okno.height()) == (1180, 820), najwieksze
     finally:
         qapp.setStyleSheet("")
 

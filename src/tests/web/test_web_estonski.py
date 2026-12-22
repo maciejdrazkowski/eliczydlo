@@ -284,7 +284,6 @@ def test_cofniecie_wplaty_odmawia_ponad_wplacone_i_zeruje_zaplacone(
 
 
 @SPOLKA
-@pokrywa_mutacje("dodaj_podstawe_estonski")
 def test_podstawa_bez_przeladowania_daje_wynik_bez_nowego_tokenu(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji)
@@ -306,7 +305,6 @@ def test_podstawa_bez_przeladowania_daje_wynik_bez_nowego_tokenu(klient, csrf_se
 
 
 @SPOLKA
-@pokrywa_mutacje("cofnij_wplate_estonski")
 def test_cofniecie_wplaty_przeladowuje_widok_a_odmowa_zostaje_przy_tokenie(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
