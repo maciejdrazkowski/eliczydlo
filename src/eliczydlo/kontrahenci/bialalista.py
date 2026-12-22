@@ -192,6 +192,8 @@ class WynikRachunku:
             f"Rachunek {self.rachunek} NIE figuruje w wykazie MF dla NIP "
             f"{self.nip} na dzień {self.data_sprawdzenia.isoformat()}.\n"
             f"{ZDANIE_SKUTKU_SPOZA_WYKAZU}\n"
+            "Zapłata w mechanizmie podzielonej płatności (MPP) tego skutku nie ma: art. 22p ust. 4 pkt 3 "
+            "ustawy o PIT, art. 117ba § 3 pkt 4 Ordynacji podatkowej.\n"
             "CO ZROBIĆ — jedno z dwóch:\n"
             "  1. Zapłacić na rachunek, który JEST w wykazie (poproś "
             "kontrahenta o właściwy numer), albo\n"
@@ -276,8 +278,8 @@ class Platnosc:
     #: przelewu (pozytywne sprawdzenie tego dnia). Bez takiego sprawdzenia
     #: rachunek traktujemy jak spoza wykazu: brak wiedzy nie jest zgodą.
     w_wykazie: bool = False
-    #: Najwcześniejsza data ZAW-NR złożona dla tego rachunku po zapłacie,
-    #: `None` gdy nie ma zawiadomienia.
+    #: ZAW-NR obowiązujący dla tej zapłaty: złożony w terminie przy pierwszej zapłacie na ten rachunek
+    #: (ustala go warstwa usług, `uslugi.kontrahenci`), `None` gdy go nie ma albo nie jest w terminie.
     zaw_nr: date | None = None
     #: Czy dostawca był w dniu zapłaty czynnym podatnikiem VAT. Tylko wtedy rachunek spoza wykazu ma skutek
     #: (art. 22p ust. 1 pkt 2 ustawy o PIT, art. 117ba § 1 OP). `False` także dla dostawcy zagranicznego i dostaw
@@ -351,32 +353,33 @@ def komunikat_kosztu(
                 wylaczone.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
             )
             continue
-        dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, p.data))
-        zaw_nr_w_terminie = (
-            p.zaw_nr is not None and 0 <= (p.zaw_nr - p.data).days <= dni_zaw
-        )
         if p.w_wykazie:
             continue
         if p.dostawca_czynny is False:
             bez_skutku += p.kwota
             continue
-        if not zaw_nr_w_terminie:
+        if p.zaplata_mpp:
+            # Podzielona płatność nie ma skutku ani w kosztach, ani w odpowiedzialności solidarnej
+            # (art. 22p ust. 4 pkt 3 PIT, art. 117ba § 3 pkt 4 OP), więc ani wyłączenia, ani ostrzeżenia.
+            continue
+        if p.zaw_nr is None:
             warunek = (
                 ""
                 if p.dostawca_czynny
                 else "Jeżeli dostawca był tego dnia czynnym podatnikiem VAT (sprawdź go w wykazie na ten dzień): "
             )
+            dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, p.data))
             ostrzezenia.append(
                 f"{warunek}Zapłata {formatuj_kwote(p.kwota)} zł z {p.data.isoformat()} na "
                 f"rachunek spoza wykazu MF bez ZAW-NR w ciągu {dni_zaw} dni od zlecenia "
                 "przelewu: odpowiedzialność solidarna za podatek dostawcy "
                 "(art. 117ba § 1 Ordynacji podatkowej)."
             )
-        if przed_zmiana and not zaw_nr_w_terminie and not p.zaplata_mpp:
-            zbior = wylaczone if p.dostawca_czynny else nieustalone
-            zbior[(p.data.year, p.data.month)] = (
-                zbior.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
-            )
+            if przed_zmiana:
+                zbior = wylaczone if p.dostawca_czynny else nieustalone
+                zbior[(p.data.year, p.data.month)] = (
+                    zbior.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
+                )
 
     wylaczenia = tuple(
         (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(wylaczone.items())

@@ -88,15 +88,30 @@ def test_zaw_nr_zlozony_3_dni_po_zaplacie_przywraca_koszt():
     assert wynik.ostrzezenia == ()
 
 
-def test_zaw_nr_po_8_dniach_nie_przywraca_kosztu():
-    """ZAW-NR 18.02.2027 to 8 dni od zapłaty 10.02.2027: poza 7-dniowym
-    terminem, więc 20 000 zł wypada z kosztów w 02.2027."""
+def test_zaw_nr_poza_terminem_nie_przywraca_kosztu():
+    """ZAW-NR 18.02.2027 to 8 dni od zapłaty 10.02.2027: poza 7-dniowym terminem. Okno
+    ustala warstwa usług (`_zaw_nr_dla_rachunku`) i przekazuje `zaw_nr=None`, więc
+    20 000 zł wypada z kosztów w 02.2027."""
     wynik = komunikat_kosztu(
         brutto=Decimal("20000"),
         data_wystawienia=_PRZED,
-        platnosci=[_plat(date(2027, 2, 10), "20000", zaw_nr=date(2027, 2, 18))],
+        platnosci=[_plat(date(2027, 2, 10), "20000", zaw_nr=None)],
     )
     assert wynik.wylaczenia == ((2027, 2, Decimal("20000")),)
+
+
+def test_mpp_spoza_wykazu_bez_ostrzezenia_i_bez_wylaczenia():
+    """Faktura 15.12.2026 na 20 000 zł, zapłata w MPP na rachunek spoza wykazu, dostawca czynny,
+    bez ZAW-NR. Art. 22p ust. 4 pkt 3 PIT i art. 117ba § 3 pkt 4 OP wyłączają MPP z obu skutków:
+    ani 20 000 zł w 12.2026 do zmniejszenia kosztów, ani ostrzeżenia o odpowiedzialności solidarnej."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(_PRZED, "20000", zaplata_mpp=True, dostawca_czynny=True)],
+    )
+    assert wynik.wylaczenia == ()
+    assert wynik.nieustalone == ()
+    assert wynik.ostrzezenia == ()
 
 
 def test_przelew_bez_zaw_nr_20000_wyklucza_koszt_w_miesiacu_zaplaty():
