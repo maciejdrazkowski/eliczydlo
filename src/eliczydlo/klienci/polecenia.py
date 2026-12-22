@@ -9558,12 +9558,16 @@ def pobierz_historie_cit(
 
 
 def pobierz_roznice_cit(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_obrotowy_id: int | None,
 ) -> DaneRoznicCit:
-    """Ewidencja różnic ostatniego okresu obrotowego — sentynel z pustym
-    `okres_nazwa`, gdy nie ma żadnego okresu (ten sam wzorzec, co
-    `DaneSprawozdania`/`pobierz_sprawozdanie`)."""
-    okres = _okres_ostatni(conn)
+    """Ewidencja różnic WSKAZANEGO okresu obrotowego. Bez wskazania (`None`) sentynel z pustym
+    `okres_nazwa`: program nie zgaduje okresu, bo korekta w złym okresie trafia do złego roku
+    podatkowego (reguła 5 AGENTS.md). Nieznany numer okresu to odmowa, nie cichy powrót do ostatniego."""
+    okres = None if okres_obrotowy_id is None else _okres_wybrany(conn, okres_obrotowy_id)
     if okres is None:
         return DaneRoznicCit("", (), None)
     wiersze = tuple(
