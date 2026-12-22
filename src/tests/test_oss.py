@@ -230,9 +230,9 @@ def test_deklaracja_pln_bez_kursu_ebc_odmawia(cfg_i_baza):
     assert blad.value.kod == "oss.brak_kursu_ebc"
 
 
-def test_kurs_ebc_z_dnia_publikacji_nie_zastepuje_nastepnym(cfg_i_baza):
+def test_kurs_ebc_z_nastepnego_dnia_nie_zastepuje_kursu_z_dnia_publikacji_konca_kwartalu(cfg_i_baza):
     """Art. 130c ust. 7: 31.03.2027 to środa, dzień publikacji EBC. Kurs z 1.04 nie zastępuje kursu z 31.03,
-    bo EBC publikował kurs 31.03; program nie bierze go za brak publikacji."""
+    więc bez wpisu z 31.03 deklaracja odmawia, a z 1.04 też."""
     cfg, conn = cfg_i_baza
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
@@ -242,6 +242,7 @@ def test_kurs_ebc_z_dnia_publikacji_nie_zastepuje_nastepnym(cfg_i_baza):
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja(conn, 2027, 1)
     assert blad.value.kod == "oss.brak_kursu_ebc"
+    assert "2027-03-31" in str(blad.value)
     uslugi_oss.ustaw_kurs_ebc(
         conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.25"), zrodlo="test"
     )
@@ -819,4 +820,9 @@ def test_dekret_faktury_oss_ksieguje_podatek_panstwa_na_osobnym_koncie():
     )
     assert [(p.strona, p.kwota) for p in pozycje] == [
         ("Wn", Decimal("172.50")), ("Ma", Decimal("150.00")), ("Ma", Decimal("22.50")),
+    ]
+    # Podatek państwa konsumenta idzie na 220 (rozrachunki publicznoprawne), nie na 225 (ZUS).
+    # Ręcznie: 19 % z 100,00 = 19,00 i 7 % z 50,00 = 3,50, razem 22,50.
+    assert [(p.konto_numer, p.strona, p.kwota) for p in pozycje if p.opis == "vat_panstwa_konsumenta"] == [
+        ("220", "Ma", Decimal("22.50")),
     ]

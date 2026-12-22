@@ -53,7 +53,7 @@ from eliczydlo.ksef import auth, ponawianie
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.bledy import KsefError, nazwa_bledu
 from eliczydlo.ksef.auth import SesjaKSeF
-from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
+from eliczydlo.ksef.numer import blad_numeru_ksef
 
 _HTTP_TIMEOUT_S = 60.0
 _STRONA_ROZMIAR = 100
@@ -142,7 +142,7 @@ def wczytaj_probe(conn: sqlite3.Connection, proba_id: int) -> sqlite3.Row:
         """
         SELECT p.id, p.faktura_id, p.srodowisko, p.rozpoczeto_ts, p.zakonczono_ts,
                p.wynik, p.szczegoly, f.numer, f.status AS status_faktury,
-               f.nr_ksef AS nr_ksef_faktury
+               f.nr_ksef AS nr_ksef_faktury, f.sprzedawca_nip AS sprzedawca_nip
         FROM proba_wysylki_ksef p
         JOIN faktura_sprzedazy f ON f.id = p.faktura_id
         WHERE p.id = ?
@@ -265,7 +265,9 @@ def _zamknij(
     dawałoby stan, w którym faktura ma numer KSeF, a próba nadal blokuje
     wysyłkę (albo odwrotnie).
 
-    Straż PRZED transakcją: gdy faktura ma już zapisany numer KSeF (z
+    Straż W transakcji, na świeżym stanie: gdy próba jest już zamknięta
+    (ręcznie albo przez inne rozstrzygnięcie w czasie zapytania do KSeF)
+    albo gdy faktura ma już zapisany numer KSeF (z
     wcześniejszego rozstrzygnięcia INNEJ próby tej samej faktury — normalnie
     niemożliwe, bo `odmow_gdy_otwarta` blokuje drugą wysyłkę, ale ta baza
     widziała już samodzielny SQL i ręczne stany), a to rozstrzygnięcie
@@ -273,20 +275,6 @@ def _zamknij(
     drugim jest dokładnie tym ryzykiem, przed którym ma bronić migracja
     0014: dwie „prawdziwe" wysyłki tej samej faktury nie mogą się złożyć w
     jeden cichy zapis."""
-    if doszla and nr_ksef:
-        nr_ksef_istniejacy = proba["nr_ksef_faktury"]
-        if nr_ksef_istniejacy and nr_ksef_istniejacy != nr_ksef:
-            raise KsefError(
-                f"Faktura {proba['numer']} ma już zapisany numer KSeF "
-                f"({nr_ksef_istniejacy}), a rozstrzygnięcie próby "
-                f"id={proba['id']} chce zapisać INNY numer ({nr_ksef}). Przy "
-                "normalnej pracy się to nie zdarza — najpewniej ta faktura "
-                "ma więcej niż jedną otwartą próbę wysyłki i któraś inna już "
-                "ustaliła inny numer KSeF. Program ODMAWIA nadpisania: "
-                "sprawdź ręcznie w aplikacji KSeF, który numer jest "
-                "prawdziwy, zanim cokolwiek zapiszesz (otwarte próby: "
-                "`python -m eliczydlo ksef proby`).", kod="ksef.rozstrzygnij")
-
     operacja = (
         "faktura_proba_rozstrzygnieta_recznie"
         if reczne
@@ -310,6 +298,38 @@ def _zamknij(
         dane_po["uzasadnienie"] = uzasadnienie
 
     with transakcja(conn):
+        # Stan czytany W transakcji (BEGIN IMMEDIATE), a nie z `proba` wczytanej przed zapytaniem
+        # do KSeF: w tym czasie ręczne rozstrzygnięcie mogło już zamknąć próbę albo ustalić numer
+        # KSeF tej faktury (C322#4). Zamkniętej próby i cudzego numeru nie wolno nadpisać po cichu.
+        swiezy = conn.execute(
+            """
+            SELECT p.zakonczono_ts, f.nr_ksef AS nr_ksef_faktury
+              FROM proba_wysylki_ksef AS p
+              JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id
+             WHERE p.id = ?
+            """,
+            (proba["id"],),
+        ).fetchone()
+        if swiezy["zakonczono_ts"] is not None:
+            raise KsefError(
+                f"Próba id={proba['id']} wysyłki faktury {proba['numer']} została zamknięta, "
+                "zanim przyszła odpowiedź KSeF. Wynik tego zapytania nic nie zapisuje; "
+                "zostaje zamknięcie, które zapisał ręczny zapis albo wcześniejsze "
+                "rozstrzygnięcie. Sprawdź je w dzienniku zdarzeń.",
+                kod="ksef.rozstrzygnij",
+            )
+        nr_ksef_istniejacy = swiezy["nr_ksef_faktury"]
+        if doszla and nr_ksef and nr_ksef_istniejacy and nr_ksef_istniejacy != nr_ksef:
+            raise KsefError(
+                f"Faktura {proba['numer']} ma już zapisany numer KSeF "
+                f"({nr_ksef_istniejacy}), a rozstrzygnięcie próby "
+                f"id={proba['id']} chce zapisać INNY numer ({nr_ksef}). Przy "
+                "normalnej pracy się to nie zdarza — najpewniej ta faktura "
+                "ma więcej niż jedną otwartą próbę wysyłki i któraś inna już "
+                "ustaliła inny numer KSeF. Program ODMAWIA nadpisania: "
+                "sprawdź ręcznie w aplikacji KSeF, który numer jest "
+                "prawdziwy, zanim cokolwiek zapiszesz (otwarte próby: "
+                "`python -m eliczydlo ksef proby`).", kod="ksef.rozstrzygnij")
         if doszla:
             conn.execute(
                 """
@@ -629,17 +649,25 @@ def rozstrzygnij_recznie(
 
     proba = wczytaj_probe(conn, proba_id)
 
+    if not doszla and (nr_ksef or "").strip():
+        # Numer KSeF przy „nie doszła” to sprzeczność w danych człowieka. Cicha zmiana na „nie doszła”
+        # zamknęłaby próbę, a ponowna wysyłka dałaby drugą fakturę w KSeF, więc odmowa przed zapisem.
+        raise KsefError(
+            f"Faktura {proba['numer']} ma podany numer KSeF, a rozstrzygnięcie mówi, że NIE doszła. "
+            "Podaj albo `--doszla` z numerem, albo numer KSeF usuń.", kod="ksef.rozstrzygnij")
     if doszla and not (nr_ksef or "").strip():
         raise KsefError(
             f"Uznanie faktury {proba['numer']} za wysłaną wymaga numeru KSeF "
             "(`--nr-ksef`) — bez niego program zapisałby status „przyjęta” bez "
             "dowodu, a numer i tak jest potrzebny w kolumnie 3 KPIR.", kod="ksef.rozstrzygnij")
-    if doszla and nr_ksef and not WZOR_NUMERU_KSEF.fullmatch(nr_ksef.strip()):
-        # Numer trafia do JPK i do KPiR, a zapisanego numeru żadne polecenie już nie poprawia.
-        raise KsefError(
-            f"„{nr_ksef.strip()}” nie jest numerem KSeF. Numer ma postać NIP-RRRRMMDD-XXXXXX-XXXXXX-XX "
-            "(cyfry i litery od A do F), a przepisuje się go z aplikacji KSeF albo z UPO.",
-            kod="ksef.rozstrzygnij")
+    if doszla and nr_ksef:
+        powod = blad_numeru_ksef(nr_ksef.strip(), proba["sprzedawca_nip"])
+        if powod is not None:
+            # Numer trafia do JPK i do KPiR, a zapisanego numeru żadne polecenie już nie poprawia.
+            raise KsefError(
+                f"„{nr_ksef.strip()}” nie jest numerem KSeF tej faktury: {powod}. "
+                "Przepisz numer dokładnie z aplikacji KSeF albo z UPO.",
+                kod="ksef.rozstrzygnij")
 
     return _zamknij(
         conn,

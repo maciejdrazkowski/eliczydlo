@@ -96,5 +96,9 @@ przez `rozliczenie_rozrachunku`, który wskazuje dowód (pozycję wyciągu albo 
   niezbilansowany dostaje odmowę przed zapisem. Storno zostawia też wiersz rejestru VAT zakupu, a
   ponowne zadekretowanie po stornie może go poprawić (`rejestr_vat/README.md`). Bilans otwarcia przyjmuje
   tylko pierwszy okres spółki.
+- Storno idzie razem z tym, co dekret niesie w tej samej transakcji: dekret listy płac zdejmuje jej różnice CIT
+  wypłaty po terminie, zapłata w walucie zdejmuje swoją różnicę kursową (`dekret_roznicy_zaplaty`, migracja 0437),
+  a storno faktury końcowej zaliczki cofa jej rozliczenie. Różnica kursowa nie stornuje się osobno. Odmowa, gdy
+  różnica listy leży w zamkniętym okresie, przychodzi przed zapisem i mówi, co zostaje.
 - Stawka amortyzacji bilansowej nie jest stawką podatkową. Program nie podstawia jednej za drugą.
 

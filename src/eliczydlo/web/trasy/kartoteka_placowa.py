@@ -3,10 +3,10 @@
 
 Odczyt: `polecenia.lista_umow_placowych`, `polecenia.stan_stop_wypadkowych` i `polecenia.lista_podstaw_etatu`.
 Czynności jak w oknie: dodanie osoby z umową, korekta umowy, zakończenie umowy
-otwartej, dodanie stopy, zakończenie stopy i korekta stopy, podstawa z etatu i zgłoszenia ZUS w KEDU
-5.7 (ZUA, ZZA, ZWUA, ZPA). Strona niczego nie liczy; odmowy usługi (w tym odmowa zmiany okresu
-rozliczonego w DRA) wracają jako komunikat. PESEL przychodzi tylko w formularzu dodania, nigdy nie wraca
-w wyniku ani na stronę (tam wyłącznie zamaskowany).
+otwartej, dodanie stopy, zakończenie stopy i korekta stopy, podstawa z etatu (zapis i zamknięcie) i zgłoszenia ZUS w KEDU
+5.7 (ZUA, ZZA, ZWUA). Strona niczego nie liczy; odmowy usługi (w tym odmowa zmiany okresu
+rozliczonego w DRA) wracają jako komunikat. PESEL przychodzi w formularzach w treści żądania, nigdy w adresie
+strony. Na stronie wraca zamaskowany, a pełny tylko w polu danych zgłoszenia po wczytaniu tej osoby.
 
 Wybór kodu tytułu i rodzaju idzie z zamkniętej listy: „brak" przy kodzie
 znaczy nieodpłatne powołanie (kod pusty), a zgodność kodu z rodzajem pilnuje
@@ -30,12 +30,13 @@ from eliczydlo.uslugi.place import (
     UmowaPlacowa,
     WplataPfron,
     ZestawienieZfss,
+    ZnacznikNiepelnosprawnosci,
     inne_zrodla_umowy,
     opcje_kup,
     opis_wymiaru,
 )
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import koniec_miesiaca_okna, uruchom, uzupelnij
+from eliczydlo.web.akcje import koniec_miesiaca_okna, odczyt, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, SKROT_SHA256, odmowa_xml
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
@@ -197,6 +198,8 @@ def _formularz_korekty_umowy(u: UmowaPlacowa) -> dict[str, str]:
         "ppk": u.ppk,
         "ppk_rezygnacja": u.ppk_rezygnacja.isoformat() if u.ppk_rezygnacja else "",
         "wymiar_etatu": u.wymiar_etatu or "",
+        "naleznosc_umowy": "" if u.naleznosc_umowy is None else str(u.naleznosc_umowy),
+        "naleznosc_nieokreslona": "tak" if u.naleznosc_nieokreslona else "",
         "chorobowe": "tak" if "chorobowe" in u.zakres and u.rodzaj == "umowa_zlecenia" else "",
         "oswiadczenie": u.oswiadczenie or "",
         "oswiadczenie_data": u.oswiadczenie_data.isoformat() if u.oswiadczenie_data else "",
@@ -224,7 +227,7 @@ KOLUMNY_ZNACZNIKOW = (
 )
 
 
-def _wiersze_znacznikow(znaczniki: list) -> list[dict[str, str]]:
+def _wiersze_znacznikow(znaczniki: list[ZnacznikNiepelnosprawnosci]) -> list[dict[str, str]]:
     """Znaczniki do tabeli z numerem, którym zamyka się albo usuwa wpis. PESEL na stronie nie występuje."""
     return [
         {
@@ -243,6 +246,20 @@ def _wiersze_znacznikow(znaczniki: list) -> list[dict[str, str]]:
 def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str = "") -> Response:
     """Strona z kartoteką. `skoryguj` i `skoryguj_stope` (id z listy) wypełniają formularze korekty
     obecnymi wartościami z serwera, tak jak okno po wyborze pozycji."""
+    return _strona_kartoteki(request, skoryguj=skoryguj, skoryguj_stope=skoryguj_stope)
+
+
+@router.post(f"{EKRAN.sciezka}/wczytaj-dane")
+def wczytaj_dane_osoby_strona(request: Request, dane_pesel: str = Form("")) -> Response:
+    """Zapisane dane osoby do formularza zgłoszenia. PESEL idzie w treści żądania, nie w adresie strony,
+    bo adres trafia do historii przeglądarki i do logów. Formularz wypełnia się tymi danymi, więc pusty
+    nie kasuje adresów zapisanych w kartotece."""
+    return _strona_kartoteki(request, dane_pesel=dane_pesel)
+
+
+def _strona_kartoteki(
+    request: Request, *, skoryguj: str = "", skoryguj_stope: str = "", dane_pesel: str = ""
+) -> Response:
     with otworz(request, EKRAN) as kon:
         umowy = polecenia.lista_umow_placowych(
             kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: umowy")
@@ -251,6 +268,14 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: stopy")
         )
         stopy = stan.stopy
+        dane_osoby: dict[str, str] = {}
+        if dane_pesel.strip():
+            dane_osoby = polecenia.dane_zgloszenia_osoby_stan(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("kartoteka płacowa: dane osoby do zgłoszenia"),
+                pesel_tekst=dane_pesel.strip(),
+            )
         wiersze_umow = [
             {
                 "osoba": f"{u.imie} {u.nazwisko}",
@@ -294,6 +319,11 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             )
         ]
         zgloszenia_zus = _formularz_zgloszen(kon)
+        wiersze_znacznikow = _wiersze_znacznikow(
+            polecenia.lista_znacznikow_niepelnosprawnosci(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: znaczniki")
+            )
+        )
         otwarte = [
             (str(u.id), f"{u.imie} {u.nazwisko} — {u.pesel_zamaskowany} — od {u.obowiazuje_od.isoformat()}")
             for u in umowy
@@ -371,18 +401,14 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             "token_stopa": operacje.nowy_token(),
             "token_status_osoby": operacje.nowy_token(),
             "token_dane_osoby": operacje.nowy_token(),
+            "dane_osoby": dane_osoby,
+            "dane_pesel": dane_pesel.strip(),
             "token_znacznik": operacje.nowy_token(),
             "token_znacznik_zamknij": operacje.nowy_token(),
             "token_znacznik_usun": operacje.nowy_token(),
             "kolumny_znacznikow": KOLUMNY_ZNACZNIKOW,
-            "wiersze_znacznikow": _wiersze_znacznikow(
-                polecenia.lista_znacznikow_niepelnosprawnosci(
-                    kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: znaczniki")
-                )
-            ),
+            "wiersze_znacznikow": wiersze_znacznikow,
             "token_zfss": operacje.nowy_token(),
-            "token_zestawienie_pfron": operacje.nowy_token(),
-            "token_zestawienie_zfss": operacje.nowy_token(),
             "opcje_stopien_znacznika": _STOPIEN_ZNACZNIKA,
             "opcje_tak_nie": _TAK_NIE,
             "token_zwolnienie": operacje.nowy_token(),
@@ -392,6 +418,7 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             "token_stopa_zakoncz": operacje.nowy_token(),
             "token_stopa_skoryguj": operacje.nowy_token(),
             "token_podstawa_etatu": operacje.nowy_token(),
+            "token_podstawa_etatu_zamknij": operacje.nowy_token(),
         },
     )
 
@@ -420,6 +447,8 @@ def dodaj_umowe(
     oswiadczenie_data: str = Form(""),
     ppk_rezygnacja: str = Form(""),
     wymiar_etatu: str = Form(""),
+    naleznosc_umowy: str = Form(""),
+    naleznosc_nieokreslona: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         # PESEL w tej liście jest tylko sprawdzany na obecność; numer nie trafia
@@ -462,6 +491,8 @@ def dodaj_umowe(
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
             ppk_rezygnacja_tekst=ppk_rezygnacja.strip() or None,
             wymiar_etatu=wymiar_etatu.strip() or None,
+            naleznosc_umowy_tekst=naleznosc_umowy.strip() or None,
+            naleznosc_nieokreslona=bool(naleznosc_nieokreslona),
         )
         return f"Zapisano umowę nr {umowa_id}."
 
@@ -499,6 +530,8 @@ def skoryguj_umowe(
     oswiadczenie_data: str = Form(""),
     ppk_rezygnacja: str = Form(""),
     wymiar_etatu: str = Form(""),
+    naleznosc_umowy: str = Form(""),
+    naleznosc_nieokreslona: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij(
@@ -536,6 +569,8 @@ def skoryguj_umowe(
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
             ppk_rezygnacja_tekst=ppk_rezygnacja.strip() or None,
             wymiar_etatu=wymiar_etatu.strip() or None,
+            naleznosc_umowy_tekst=naleznosc_umowy.strip() or None,
+            naleznosc_nieokreslona=bool(naleznosc_nieokreslona),
         )
         return f"Skorygowano umowę nr {umowa_id}."
 
@@ -764,6 +799,39 @@ def podstawa_etatu_strona(
     )
 
 
+@router.post(f"{EKRAN.sciezka}/podstawa-etatu-zamknij")
+def zamknij_podstawe_etatu_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+    miesiac_do: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
+) -> Response:
+    """Zamknięcie podstawy z etatu osoby z kartoteki: ta sama usługa co okno profilu i CLI `podatki podstawa-etatu-zamknij`."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"ostatni miesiąc okna": miesiac_do})
+        return polecenia.zamknij_podstawe_etatu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zamknięcie podstawy z etatu osoby nr {ubezpieczony_id}"),
+            ubezpieczony_id=ubezpieczony_id,
+            miesiac_do=miesiac_do.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podstawa_etatu_zamknij",
+        odmowa_zwalnia_token=True,
+        tytul="Zamknięcie podstawy z etatu",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
 @router.post(f"{EKRAN.sciezka}/status-osoby")
 def zapisz_status_osoby_strona(
     request: Request,
@@ -771,9 +839,17 @@ def zapisz_status_osoby_strona(
     pesel: str = Form(""),
     prawo_emerytury_renty: str = Form(""),
     stopien: str = Form(""),
+    od_dnia: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"PESEL": pesel, "emerytura lub renta": prawo_emerytury_renty, "niepełnosprawność": stopien})
+        uzupelnij(
+            {
+                "PESEL": pesel,
+                "emerytura lub renta": prawo_emerytury_renty,
+                "niepełnosprawność": stopien,
+                "obowiązuje od": od_dnia,
+            }
+        )
         polecenia.zapisz_status_osoby(
             kon.cfg,
             kon.conn,
@@ -781,6 +857,7 @@ def zapisz_status_osoby_strona(
             pesel_tekst=pesel.strip(),
             prawo_emerytury_renty=prawo_emerytury_renty.strip(),
             stopien_tekst=stopien.strip(),
+            od_dnia_tekst=od_dnia.strip(),
         )
         return "Zapisano status osoby."
 
@@ -825,8 +902,16 @@ def zapisz_dane_osoby_strona(
     korespondencja_dom: str = Form(""),
     korespondencja_lokal: str = Form(""),
     korespondencja_telefon: str = Form(""),
+    wczytano: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
+        def pole(wartosc: str) -> str | None:
+            # Formularz bez wczytanych danych wysyła puste pola: wtedy pustość zostawia zapis, a jawne czyszczenie
+            # jest możliwe tylko po wczytaniu danych z kartoteki (pole `wczytano`).
+            if not wczytano and not wartosc.strip():
+                return None
+            return wartosc.strip()
+
         uzupelnij(
             {
                 "PESEL": pesel,
@@ -844,30 +929,30 @@ def zapisz_dane_osoby_strona(
             kon.conn,
             kontekst=kon.kontekst("strona: dane osoby do zgłoszenia"),
             pesel_tekst=pesel.strip(),
-            nazwisko_rodowe=nazwisko_rodowe.strip(),
-            obywatelstwo=obywatelstwo.strip(),
-            kod_zawodu=kod_zawodu.strip(),
-            kod_oddzialu_nfz=kod_oddzialu_nfz.strip(),
-            zameldowanie_kod=zameldowanie_kod.strip(),
-            zameldowanie_miejscowosc=zameldowanie_miejscowosc.strip(),
-            zameldowanie_gmina=zameldowanie_gmina.strip(),
-            zameldowanie_ulica=zameldowanie_ulica.strip(),
-            zameldowanie_dom=zameldowanie_dom.strip(),
-            zameldowanie_lokal=zameldowanie_lokal.strip(),
-            zameldowanie_telefon=zameldowanie_telefon.strip(),
-            zamieszkanie_kod=zamieszkanie_kod.strip(),
-            zamieszkanie_miejscowosc=zamieszkanie_miejscowosc.strip(),
-            zamieszkanie_gmina=zamieszkanie_gmina.strip(),
-            zamieszkanie_ulica=zamieszkanie_ulica.strip(),
-            zamieszkanie_dom=zamieszkanie_dom.strip(),
-            zamieszkanie_lokal=zamieszkanie_lokal.strip(),
-            zamieszkanie_telefon=zamieszkanie_telefon.strip(),
-            korespondencja_kod=korespondencja_kod.strip(),
-            korespondencja_miejscowosc=korespondencja_miejscowosc.strip(),
-            korespondencja_ulica=korespondencja_ulica.strip(),
-            korespondencja_dom=korespondencja_dom.strip(),
-            korespondencja_lokal=korespondencja_lokal.strip(),
-            korespondencja_telefon=korespondencja_telefon.strip(),
+            nazwisko_rodowe=pole(nazwisko_rodowe),
+            obywatelstwo=pole(obywatelstwo),
+            kod_zawodu=pole(kod_zawodu),
+            kod_oddzialu_nfz=pole(kod_oddzialu_nfz),
+            zameldowanie_kod=pole(zameldowanie_kod),
+            zameldowanie_miejscowosc=pole(zameldowanie_miejscowosc),
+            zameldowanie_gmina=pole(zameldowanie_gmina),
+            zameldowanie_ulica=pole(zameldowanie_ulica),
+            zameldowanie_dom=pole(zameldowanie_dom),
+            zameldowanie_lokal=pole(zameldowanie_lokal),
+            zameldowanie_telefon=pole(zameldowanie_telefon),
+            zamieszkanie_kod=pole(zamieszkanie_kod),
+            zamieszkanie_miejscowosc=pole(zamieszkanie_miejscowosc),
+            zamieszkanie_gmina=pole(zamieszkanie_gmina),
+            zamieszkanie_ulica=pole(zamieszkanie_ulica),
+            zamieszkanie_dom=pole(zamieszkanie_dom),
+            zamieszkanie_lokal=pole(zamieszkanie_lokal),
+            zamieszkanie_telefon=pole(zamieszkanie_telefon),
+            korespondencja_kod=pole(korespondencja_kod),
+            korespondencja_miejscowosc=pole(korespondencja_miejscowosc),
+            korespondencja_ulica=pole(korespondencja_ulica),
+            korespondencja_dom=pole(korespondencja_dom),
+            korespondencja_lokal=pole(korespondencja_lokal),
+            korespondencja_telefon=pole(korespondencja_telefon),
         )
         return "Zapisano dane osoby do zgłoszenia ZUA i ZZA."
 
@@ -892,6 +977,7 @@ def _opis_pfron_strona(wplata: WplataPfron) -> str:
         f"Etaty zatrudnienia {wplata.etaty_zatrudnienia}, wyłączone {wplata.wylaczone_etaty} "
         f"(z nich z orzeczeniem {wplata.wylaczone_z_orzeczeniem}), osób niepełnosprawnych "
         f"{wplata.etaty_niepelnosprawnych}, brakujące do 6 % {wplata.brakujace_etaty}."
+        + (f" Zastrzeżenie: {wplata.zastrzezenie}." if wplata.zastrzezenie else "")
     )
 
 
@@ -899,17 +985,19 @@ def _opis_zfss_strona(zestawienie: ZestawienieZfss) -> str:
     odpis = zestawienie.odpis
     if odpis.kwota == 0:
         return f"Brak odpisu: {odpis.powod_braku}."
-    planowana = (
-        " Kwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś. "
-        "Po końcu roku skoryguj do faktycznej przeciętnej."
-        if zestawienie.planowana
-        else ""
-    )
-    return (
-        f"Odpis za {zestawienie.rok}: {odpis.kwota} zł. "
-        f"Do 31 maja {odpis.pierwsza_rata} zł, do 30 września {odpis.druga_rata} zł."
-        f"{planowana}"
-    )
+    wynik = f"Odpis za {zestawienie.rok}: {odpis.kwota} zł."
+    if odpis.terminy_ustawowe:
+        wynik += f" Do 31 maja {odpis.pierwsza_rata} zł, do 30 września {odpis.druga_rata} zł."
+    else:
+        wynik += " Raty bez terminów ustawowych (fundusz na wniosek pracodawcy, art. 6 ust. 2a)."
+    if odpis.zastrzezenie:
+        wynik += f" Zastrzeżenie: {odpis.zastrzezenie}"
+    if zestawienie.planowana:
+        wynik += (
+            " Kwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś. "
+            "Po końcu roku skoryguj do faktycznej przeciętnej."
+        )
+    return wynik
 
 
 @router.post(f"{EKRAN.sciezka}/znacznik")
@@ -986,15 +1074,18 @@ def usun_znacznik_strona(
     request: Request,
     token_operacji: str = Form(""),
     znacznik_id: int = Form(...),
+    powod: str = Form(""),
 ) -> Response:
     """Usunięcie błędnego znacznika: ta sama funkcja co CLI `place znacznik usun`, ślad w dzienniku."""
 
     def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"powód usunięcia": powod})
         polecenia.usun_znacznik_niepelnosprawnosci(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: usunięcie znacznika nr {znacznik_id}"),
             znacznik_id=znacznik_id,
+            powod=powod,
         )
         return f"Usunięto znacznik nr {znacznik_id}."
 
@@ -1042,7 +1133,6 @@ def zfss_dobrowolny_strona(
 @router.post(f"{EKRAN.sciezka}/zestawienie-pfron")
 def zestawienie_pfron_strona(
     request: Request,
-    token_operacji: str = Form(""),
     okres: str = Form(""),
     wylaczone_etaty: str = Form(""),
     wylaczone_z_orzeczeniem: str = Form(""),
@@ -1061,13 +1151,11 @@ def zestawienie_pfron_strona(
         )
         return _opis_pfron_strona(wplata)
 
-    return uruchom(
+    return odczyt(
         request,
         EKRAN,
         operacja="zestawienie_pfron",
-        odmowa_zwalnia_token=True,
         tytul="Wpłata na PFRON",
-        token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
     )
@@ -1076,7 +1164,6 @@ def zestawienie_pfron_strona(
 @router.post(f"{EKRAN.sciezka}/zestawienie-zfss")
 def zestawienie_zfss_strona(
     request: Request,
-    token_operacji: str = Form(""),
     rok: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
@@ -1092,13 +1179,11 @@ def zestawienie_zfss_strona(
         )
         return _opis_zfss_strona(zestawienie)
 
-    return uruchom(
+    return odczyt(
         request,
         EKRAN,
         operacja="zestawienie_zfss",
-        odmowa_zwalnia_token=True,
         tytul="Odpis na ZFŚS",
-        token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
     )
@@ -1200,10 +1285,10 @@ def skoryguj_stope(
     )
 
 
-# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA, ZPA (tor OBA: JDG i spółka) ---
+# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA (tor OBA: JDG i spółka) ---
 #
-# `POST /kartoteka-placowa/zgloszenie-zus` zapisuje plik tą samą usługą co CLI (`zus zgloszenie`, `zus wyrejestrowanie`,
-# `zus zgloszenie-platnika`) i pokazuje wydruk kontrolny z SHA-256. `POST /kartoteka-placowa/zgloszenie-zus/pobierz` oddaje
+# `POST /kartoteka-placowa/zgloszenie-zus` zapisuje plik tą samą usługą co CLI (`zus zgloszenie`, `zus wyrejestrowanie`)
+# i pokazuje wydruk kontrolny z SHA-256. `POST /kartoteka-placowa/zgloszenie-zus/pobierz` oddaje
 # plik zapisany na nowo; inny SHA-256 niż na wydruku to 409, jak przy DRA. Wysyłkę i wpis w rejestrze robi człowiek.
 
 _ODMOWA_ZGLOSZENIA = "Zgłoszenie nie powstało. "
@@ -1211,7 +1296,6 @@ _POLECENIE_CLI_ZGLOSZENIA = {
     "ZUA": "zus zgloszenie",
     "ZZA": "zus zgloszenie",
     "ZWUA": "zus wyrejestrowanie",
-    "ZPA": "zus zgloszenie-platnika",
 }
 
 
@@ -1225,17 +1309,25 @@ def _umowa_z_formularza(osoba: str) -> int | None:
 
 
 def _pola_zgloszenia(
-    rodzaj: str, osoba: str, kod_przyczyny: str, data_wpisu: str, organ: str, data_skladek: str
+    rodzaj: str, osoba: str, kod_przyczyny: str, okres: str
 ) -> dict[str, str]:
     """Pola formularza w postaci, w jakiej wracają do przycisku „Pobierz” (ukryte pola)."""
     return {
         "rodzaj": rodzaj.strip(),
         "osoba": osoba.strip(),
         "kod_przyczyny": kod_przyczyny.strip(),
-        "data_wpisu": data_wpisu.strip(),
-        "organ": organ.strip(),
-        "data_skladek": data_skladek.strip(),
+        "okres": okres.strip(),
     }
+
+
+def _okres_z_formularza(tekst: str) -> int | None:
+    """Numer okresu właściciela z pola formularza: puste albo 0 to najnowszy zakończony tytuł, reszta to liczba."""
+    czysty = tekst.strip()
+    if czysty in ("", "0"):
+        return None
+    if not czysty.isdigit():
+        raise HTTPException(status_code=400, detail="Numer okresu właściciela to liczba całkowita.")
+    return int(czysty)
 
 
 def _argumenty_zgloszenia(pola: dict[str, str]) -> dict[str, Any]:
@@ -1246,9 +1338,7 @@ def _argumenty_zgloszenia(pola: dict[str, str]) -> dict[str, Any]:
         "rodzaj": pola["rodzaj"],
         "umowa_id": None if wspolnik else _umowa_z_formularza(pola["osoba"]),
         "kod_przyczyny": pola["kod_przyczyny"],
-        "data_wpisu_tekst": pola["data_wpisu"],
-        "organ": pola["organ"],
-        "data_skladek_tekst": pola["data_skladek"],
+        "okres_id": _okres_z_formularza(pola["okres"]),
         "wspolnik": wspolnik,
     }
 
@@ -1280,12 +1370,10 @@ def plik_zgloszenia_zus(
     rodzaj: str = Form(""),
     osoba: str = Form(""),
     kod_przyczyny: str = Form(""),
-    data_wpisu: str = Form(""),
-    organ: str = Form(""),
-    data_skladek: str = Form(""),
+    okres: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, data_wpisu, organ, data_skladek)
+    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, okres)
     argumenty = _argumenty_zgloszenia(pola)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
@@ -1309,14 +1397,12 @@ def pobierz_zgloszenie_zus(
     rodzaj: str = Form(""),
     osoba: str = Form(""),
     kod_przyczyny: str = Form(""),
-    data_wpisu: str = Form(""),
-    organ: str = Form(""),
-    data_skladek: str = Form(""),
+    okres: str = Form(""),
     sha256: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Oddaje plik zgłoszenia zapisany na nowo tą samą usługą; inny SHA-256 niż na wydruku to 409 z nowym wydrukiem."""
-    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, data_wpisu, organ, data_skladek)
+    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, okres)
     argumenty = _argumenty_zgloszenia(pola)
     if not SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")

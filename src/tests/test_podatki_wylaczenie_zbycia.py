@@ -61,7 +61,7 @@ def _srodek_ze_zbyciem(conn: sqlite3.Connection) -> srodki_trwale.WynikZbycia:
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka kolumnowa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -152,7 +152,7 @@ def test_roczna_podstawa_skladki_tez_pomija_zbycie(conn: sqlite3.Connection):
     rozliczenie = skladka_roczna.wylicz(
         conn,
         rok_skladkowy=2026,
-        miesiac_startowy="2026-07",
+        data_rozpoczecia=date(2026, 7, 14),
         dzis=date(2027, 2, 1),
     )
 
@@ -176,7 +176,7 @@ def test_roczna_podstawa_z_doliczonym_zbyciem_na_zadanie(conn: sqlite3.Connectio
     rozliczenie = skladka_roczna.wylicz(
         conn,
         rok_skladkowy=2026,
-        miesiac_startowy="2026-07",
+        data_rozpoczecia=date(2026, 7, 14),
         dzis=date(2027, 2, 1),
         wlicz_zbycie_majatku=True,
     )
@@ -193,7 +193,7 @@ def test_zbycie_odmawia_gdy_brakuje_odpisow_do_miesiaca_zbycia(
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka kolumnowa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -238,7 +238,7 @@ def _wiertarka(conn: sqlite3.Connection) -> int:
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka kolumnowa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -296,7 +296,7 @@ def test_przychod_z_faktury_musi_byc_z_tego_samego_miesiaca(conn: sqlite3.Connec
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka kolumnowa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -331,7 +331,7 @@ def test_przychod_z_faktury_nie_jest_ksiegowany_drugi_raz(conn: sqlite3.Connecti
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka kolumnowa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -382,7 +382,7 @@ def _skladnik(conn: sqlite3.Connection, nazwa: str) -> int:
     return srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa=nazwa,
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -530,7 +530,7 @@ def test_roczna_podstawa_z_dodatnim_wynikiem_ma_wlasciwy_znak_kosztu(
     rozliczenie = skladka_roczna.wylicz(
         conn,
         rok_skladkowy=2026,
-        miesiac_startowy="2026-07",
+        data_rozpoczecia=date(2026, 7, 14),
         dzis=date(2027, 2, 1),
     )
 
@@ -563,7 +563,7 @@ def _srodek_z_odpisami(conn: sqlite3.Connection) -> int:
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Maszyna",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 15),
         wartosc_poczatkowa=Decimal("6000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -613,7 +613,7 @@ def _domknij_rok_i_wylicz(conn: sqlite3.Connection):
     return skladka_roczna.wylicz(
         conn,
         rok_skladkowy=2026,
-        miesiac_startowy="2026-07",
+        data_rozpoczecia=date(2026, 7, 14),
         dzis=date(2027, 2, 1),
     )
 
@@ -750,19 +750,19 @@ def test_reszta_faktury_zbycia_w_zawieszeniu_idzie_wedlug_odpowiedzi(conn: sqlit
 
     with pytest.raises(PodatkiError):
         skladka_roczna.wylicz(
-            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2027, 2, 1)
+            conn, rok_skladkowy=2026, data_rozpoczecia=date(2026, 7, 14), dzis=date(2027, 2, 1)
         )
 
     conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 0")
     nie = skladka_roczna.wylicz(
-        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2027, 2, 1)
+        conn, rok_skladkowy=2026, data_rozpoczecia=date(2026, 7, 14), dzis=date(2027, 2, 1)
     )
     assert nie.roczna_podstawa == Decimal("99900.00")
 
     conn.execute("UPDATE okres_zawieszenia SET przychody_kasowe = 1")
     with pytest.raises(PodatkiError) as blad:
         skladka_roczna.wylicz(
-            conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=date(2027, 2, 1)
+            conn, rok_skladkowy=2026, data_rozpoczecia=date(2026, 7, 14), dzis=date(2027, 2, 1)
         )
     assert blad.value.kod == "podatki.zawieszenie_kasowe_nieustalone"
 
@@ -945,13 +945,25 @@ def test_tak_faktura_po_terminie_wychodzi_bez_pytania_o_powiazanie(conn: sqlite3
     assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("100000.00")
 
 
-def test_tak_sprzedaz_budowlana_liczy_termin_30_dni(conn: sqlite3.Connection):
-    # Usługa budowlana (art. 106i ust. 3 pkt 1 VAT): faktura w ciągu 30 dni od wykonania, czyli
-    # do 10.10.2026. Faktura 12.10 spełnia zasadę ogólną (15.10), a nie spełnia tej reguły.
-    # Podstawa = 105 000,00 − 5 000,00 = 100 000,00.
+def test_tak_sprzedaz_budowlana_w_przesunietym_terminie_zostaje_w_podstawie(conn: sqlite3.Connection):
+    # Usługa budowlana (art. 106i ust. 3 pkt 1 VAT): 30 dni od wykonania 10.09.2026 to sobota 10.10,
+    # więc termin przechodzi na poniedziałek 12.10.2026 (art. 12 § 5 OP). Faktura 12.10 jest w terminie,
+    # sprzedaż zostaje w podstawie: ręcznie 100 000,00 + 5 000,00 = 105 000,00.
     _zawieszenie_z_sprzedaza_wrzesniowa(
         conn,
         {"data_wystawienia": "2026-10-12", "data_sprzedazy": "2026-09-10", "usluga_budowlana": 1},
+    )
+    _powiazanie(conn, 0)
+
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("105000.00")
+
+
+def test_tak_sprzedaz_budowlana_po_przesunietym_terminie_wychodzi_z_podstawy(conn: sqlite3.Connection):
+    # Faktura 13.10.2026 jest po terminie 12.10.2026, więc sprzedaż 5 000,00 wychodzi z podstawy:
+    # ręcznie 100 000,00 (sierpień) + 0,00 = 100 000,00.
+    _zawieszenie_z_sprzedaza_wrzesniowa(
+        conn,
+        {"data_wystawienia": "2026-10-13", "data_sprzedazy": "2026-09-10", "usluga_budowlana": 1},
     )
     _powiazanie(conn, 0)
 
@@ -988,7 +1000,7 @@ def test_zbycie_z_faktury_wybranej_z_listy_wylacza_przychod_i_koszt_z_podstawy(c
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Prasa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 9, 15),
         wartosc_poczatkowa=Decimal("40000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -1018,7 +1030,7 @@ def test_odplatne_zbycie_bez_kwoty_i_bez_faktury_odmawia(conn: sqlite3.Connectio
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Prasa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 9, 15),
         wartosc_poczatkowa=Decimal("40000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -1061,7 +1073,7 @@ def test_lista_wpisow_zbycia_pomija_wylaczone_i_pokazuje_przychody_reczne(conn: 
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Prasa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 9, 1),
         wartosc_poczatkowa=Decimal("40000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -1102,7 +1114,7 @@ def test_korekta_z_tego_miesiaca_pomniejsza_dostepny_i_straz_zbycia(conn: sqlite
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Prasa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 9, 15),
         wartosc_poczatkowa=Decimal("40000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -1165,7 +1177,7 @@ def test_korekta_w_gore_z_tego_miesiaca_nie_podwaja_przychodu(conn: sqlite3.Conn
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Prasa",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 9, 15),
         wartosc_poczatkowa=Decimal("40000"),
         stawka_amortyzacji_roczna=Decimal("0.20"),
@@ -1214,3 +1226,114 @@ def test_wylaczenie_zapisane_na_korekcie_pomniejsza_wpis_faktury(conn: sqlite3.C
 
     wpisy = srodki_trwale.wpisy_faktur_do_zbycia(conn)
     assert [(w.id, w.przychod, w.dostepny) for w in wpisy] == [(faktura, Decimal("55000"), Decimal("50000"))]
+
+
+# --- likwidacja samochodu i ubezpieczenie dobrowolne (art. 23 ust. 1 pkt 48 ustawy o PIT) ---
+#
+# Ręcznie: ciężarówka 60 000 zł, KŚT 742 (20 %), rata 60 000 × 20 % / 12 = 1 000,00 zł. Przyjęta 15.07.2026,
+# odpisy za 08 i 09.2026 po 1 000,00 zł. Wartość niezamortyzowana 60 000 − 2 000 = 58 000,00 zł.
+
+
+def _ciezarowka(conn: sqlite3.Connection) -> int:
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Ciężarówka",
+        kst="742",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("60000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")
+    return srodek_id
+
+
+def _likwiduj_samochod(conn: sqlite3.Connection, srodek_id: int, ubezpieczony: bool | None):
+    return srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 30),
+        przyczyna="I",
+        dokument="Protokół likwidacji 1/2026",
+        powod_innego="likwidacja",
+        ubezpieczony_dobrowolnie=ubezpieczony,
+    )
+
+
+def test_likwidacja_samochodu_bez_odpowiedzi_o_ubezpieczeniu_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    srodek_id = _ciezarowka(conn)
+
+    with pytest.raises(srodki_trwale.KpirError) as blad:
+        _likwiduj_samochod(conn, srodek_id, None)
+
+    assert blad.value.kod == "kpir.zbycie_bez_ubezpieczenia"
+    assert "pkt 48" in str(blad.value)
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] is None
+
+
+def test_likwidacja_samochodu_nieubezpieczonego_daje_koszt_zero_z_ostrzezeniem(conn: sqlite3.Connection):
+    srodek_id = _ciezarowka(conn)
+
+    wynik = _likwiduj_samochod(conn, srodek_id, False)
+
+    assert wynik.wartosc_niezamortyzowana == Decimal("58000.00")
+    assert wynik.kpir_wpis_id is None
+    assert wynik.wylaczenie_id is None
+    assert wynik.koszt_pominiety_powod is not None
+    assert "58000.00 zł" in wynik.koszt_pominiety_powod
+    assert "pkt 48" in wynik.koszt_pominiety_powod
+    zapisana = conn.execute("SELECT ubezpieczony_przy_zbyciu FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+    assert zapisana[0] == 0
+
+
+def test_likwidacja_samochodu_ubezpieczonego_ksieguje_koszt_w_kol15(conn: sqlite3.Connection):
+    srodek_id = _ciezarowka(conn)
+
+    wynik = _likwiduj_samochod(conn, srodek_id, True)
+
+    assert wynik.koszt_pominiety_powod is None
+    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)).fetchone()
+    assert Decimal(kol15[0]) == Decimal("58000.00")
+    zapisana = conn.execute("SELECT ubezpieczony_przy_zbyciu FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+    assert zapisana[0] == 1
+
+
+def test_likwidacja_z_przychodem_wylacza_z_podstawy_przychod_a_koszt_zostaje(conn: sqlite3.Connection):
+    # Wiertarka 6 000 zł, 20 %: odpis za sierpień 100,00 zł, wartość niezamortyzowana 5 900,00 zł. Złom za 100,00 zł:
+    # przychód 100,00 zł wychodzi z podstawy składki, a koszt likwidacji 5 900,00 zł w niej zostaje (kol. 15).
+    srodek_id = _wiertarka(conn)
+
+    wynik = srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 8, 30),
+        przyczyna="I",
+        dokument="Protokół likwidacji LT/2/2026",
+        przychod=Decimal("100"),
+        powod_innego="likwidacja",
+    )
+
+    wylaczenie = conn.execute("SELECT przychod, koszt FROM wylaczenie_ze_skladki WHERE id = ?", (wynik.wylaczenie_id,)).fetchone()
+    assert (Decimal(wylaczenie[0]), Decimal(wylaczenie[1])) == (Decimal("100"), Decimal("0"))
+    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)).fetchone()
+    assert Decimal(kol15[0]) == Decimal("5900.00")
+
+
+def test_storno_odpisu_zbytego_skladnika_jest_odmowa_i_odpis_zostaje(conn: sqlite3.Connection):
+    # Wiertarka: odpis za sierpień 100,00 zł, sprzedaż 30.08.2026. Storno sierpnia zmieniłoby koszt zbycia,
+    # więc jest odmowa i odpis zostaje w KPiR.
+    srodek_id = _wiertarka(conn)
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 8, 30),
+        przyczyna="S",
+        dokument="FV 1/2026",
+        przychod=Decimal("500"),
+    )
+
+    with pytest.raises(srodki_trwale.KpirError) as blad:
+        srodki_trwale.stornuj_odpis(conn, srodek_id, "2026-08")
+
+    assert blad.value.kod == "kpir.storno_zbytego_skladnika"
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)).fetchone()[0] == 1

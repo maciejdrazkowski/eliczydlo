@@ -7,7 +7,8 @@ moduł czyta je i liczy wartości pozycji załącznika PIT/O oraz odliczeń PIT-
 zapisuje zeznania i niczego nie wysyła.
 
 Zasady, których program pilnuje, zamiast po cichu zmniejszać kwoty:
-* darowizny: suma powyżej 6 % dochodu (art. 26 ust. 1 pkt 9 i ust. 5) to odmowa;
+* darowizny z art. 26 ust. 1 pkt 9 lit. a–e: suma powyżej 6 % dochodu przed składkami (ust. 5) to odmowa;
+  darowizny z odrębnych ustaw limitu nie mają;
 * wpłaty na IKZE: suma powyżej limitu z rejestru reguł to odmowa (art. 13a ust. 1a
   ustawy o IKE i IKZE);
 * ulga na dzieci: liczba miesięcy nie może przekraczać miesięcy, w których dziecko było
@@ -21,7 +22,8 @@ Zasady, których program pilnuje, zamiast po cichu zmniejszać kwoty:
   samego dziecka u tego samego rodzica odmawia: ulga za każdy miesiąc liczy się raz (art. 27f ust. 2).
 
 Dochód małżonka do progu to przychód minus koszty z PIT-11 minus składki na ubezpieczenia społeczne,
-wpisane w `podatki pit36-dane` (art. 27f ust. 2a).
+wpisane w `podatki pit36-dane` (art. 27f ust. 2a). Wchodzi do progu tylko przy stanie `malzenstwo_caly_rok`;
+przy `slub_w_trakcie_roku` próg liczy się od dochodu podatnika (lit. b).
 """
 
 from __future__ import annotations
@@ -48,6 +50,9 @@ RODZAJE_DAROWIZNY: dict[str, str] = {
     "odbudowy": "P_19",
     "odrebna": "P_21",
 }
+
+#: Rodzaje z art. 26 ust. 1 pkt 9 lit. a–e: tylko one wchodzą do limitu 6 % dochodu (ust. 5).
+RODZAJE_Z_LIMITEM_6_PROCENT: frozenset[str] = frozenset({"pozytku", "kultu", "krwiodawstwa", "ksztalcenia", "odbudowy"})
 
 _GROSZ = Decimal("0.01")
 _ZERO = Decimal("0")
@@ -355,6 +360,13 @@ def ustaw_internet(conn: sqlite3.Connection, rok: int, *, wydatki: Decimal, rok_
             f"późniejszy niż rok zeznania {rok}.",
             kod="podatki.pit36_ulgi_dane",
         )
+    if not _internet_dozwolony(rok_pierwszego_odliczenia, rok):
+        raise PodatkiError(
+            f"Ulgi internetowej nie ma w zeznaniu za {rok} r.: uchylono ją od 1.01.2027 (art. 4 ust. 1 ustawy "
+            "z 22.10.2026, Dz.U. 2026 poz. 1541). Zostaje tylko w zeznaniu za 2027 r. dla podatnika, który po "
+            "raz pierwszy skorzystał w zeznaniu za 2026 r. (art. 5 ust. 1).",
+            kod="podatki.pit36_ulgi_dane",
+        )
     conn.execute(
         "INSERT INTO zeznanie_pit36_internet (rok, rok_pierwszego_odliczenia, wydatki_grosze) VALUES (?, ?, ?) "
         "ON CONFLICT (rok) DO UPDATE SET rok_pierwszego_odliczenia = excluded.rok_pierwszego_odliczenia, "
@@ -384,14 +396,15 @@ def _limit_darowizn(dochod: Decimal, rok: int) -> Decimal:
 
 
 def _miesiace_maloletnosci(data_urodzenia: date, rok: int) -> int:
-    """Ile miesięcy roku dziecko było małoletnie: miesiąc liczy się, gdy 1. dnia miesiąca
-    dziecko nie ma jeszcze 18 lat (art. 27f ust. 1 i 2)."""
+    """Ile miesięcy roku dziecko było małoletnie od urodzenia: miesiąc liczy się, gdy 1. dnia miesiąca
+    jest nie wcześniej niż miesiąc urodzenia i dziecko nie ma jeszcze 18 lat (art. 27f ust. 1 i 2)."""
     try:
         dzien_18 = data_urodzenia.replace(year=data_urodzenia.year + 18)
     except ValueError:
         # 29 lutego w roku bez 29 lutego: osiemnaste urodziny wypadają 1 marca.
         dzien_18 = date(data_urodzenia.year + 18, 3, 1)
-    return sum(1 for m in range(1, 13) if date(rok, m, 1) < dzien_18)
+    poczatek = data_urodzenia.replace(day=1)
+    return sum(1 for m in range(1, 13) if poczatek <= date(rok, m, 1) < dzien_18)
 
 
 def _ten_sam_czlowiek(a: Dziecko, b: Dziecko) -> bool:
@@ -492,7 +505,8 @@ def _prog_dochodu_jednego_dziecka(
     """Próg dochodu ulgi na jedno dziecko (art. 27f ust. 2 pkt 1), `None` gdy progu nie ma.
 
     Lit. a: 112 000 zł łącznie dla małżonków pozostających w związku przez cały rok. Lit. b: 56 000 zł
-    dla podatnika bez małżonka, a 112 000 zł dla samotnie wychowującego (art. 6 ust. 4c i 4g).
+    dla podatnika niepozostającego w związku przez cały rok (także gdy ślub był w trakcie roku), a 112 000 zł
+    dla samotnie wychowującego (art. 6 ust. 4c i 4g).
     Ust. 2e: przy dziecku z orzeczeniem z art. 26 ust. 7d progu nie ma. Program nie zgaduje: samotne
     wychowywanie wpływa na próg tylko przy dochodzie powyżej 56 000 zł, a orzeczenie tylko
     przy dochodzie powyżej progu, więc brak tych danych w takim przypadku to odmowa.
@@ -556,7 +570,8 @@ def ulga_na_dzieci(
         if dziecko.miesiace > max_miesiecy:
             raise PodatkiError(
                 f"Dziecko nr {lp} w zeznaniu za {rok}: {dziecko.miesiace} miesięcy ulgi, a w roku "
-                f"ukończyło 18 lat po {max_miesiecy} miesiącach. Ulga na pełnoletnie dziecko "
+                f"dziecko było małoletnie w {max_miesiecy} miesiącach (od miesiąca urodzenia do 18 lat). "
+                "Ulga na pełnoletnie dziecko "
                 "(art. 27f ust. 6) nie jest w programie; popraw liczbę miesięcy.",
                 kod="podatki.ulga_dziecko_miesiace",
             )
@@ -613,13 +628,23 @@ def ulga_na_dzieci(
     )
 
 
+def _internet_dozwolony(rok_pierwszego_odliczenia: int, rok: int) -> bool:
+    """Ulga internetowa jest uchylona od 1.01.2027 (art. 4 ust. 1 ustawy z 22.10.2026, Dz.U. 2026
+    poz. 1541). Zeznanie za 2027 r. zachowuje ją tylko temu, kto po raz pierwszy skorzystał w zeznaniu
+    za 2026 r. (art. 5 ust. 1); za 2028 r. nie ma jej wcale."""
+    if rok <= 2026:
+        return True
+    return rok == 2027 and rok_pierwszego_odliczenia == 2026
+
+
 def ulga_internetowa(ulgi: UlgiZeznania, rok: int) -> Decimal:
     """Odliczenie za wydatki na internet w `rok` (art. 26 ust. 1 pkt 6a i ust. 6h): do
-    limitu z rejestru, tylko w roku pierwszego odliczenia i w następnym roku."""
+    limitu z rejestru, tylko w roku pierwszego odliczenia i w następnym roku, a od 2027 r.
+    tylko w zakresie `_internet_dozwolony`."""
     if ulgi.internet is None or ulgi.internet.wydatki == _ZERO:
         return _ZERO
     pierwszy = ulgi.internet.rok_pierwszego_odliczenia
-    if rok not in (pierwszy, pierwszy + 1):
+    if rok not in (pierwszy, pierwszy + 1) or not _internet_dozwolony(pierwszy, rok):
         return _ZERO
     limit = rejestr_regul.wartosc(rejestr_regul.PIT_INTERNET_LIMIT, date(rok, 12, 1))
     return min(ulgi.internet.wydatki, limit)
@@ -632,22 +657,26 @@ def ikze_do_odliczenia(ulgi: UlgiZeznania, rok: int) -> Decimal:
     if suma > limit:
         raise PodatkiError(
             f"Wpłaty na IKZE za {rok} ({suma} zł) przekraczają limit {limit} zł (art. 26 ust. 1 "
-            "pkt 2b ustawy o PIT). Usuń nadwyżkę poleceniem `podatki pit36-ulgi ikze usun`.",
+            f"pkt 2b ustawy o PIT). Usuń nadwyżkę poleceniem `podatki pit36-ulgi usun --rok {rok} --rodzaj ikze --id N` "
+            "(N z `pokaz`).",
             kod="podatki.ikze_limit",
         )
     return suma
 
 
-def darowizny_do_odliczenia(ulgi: UlgiZeznania, rok: int, dochod: Decimal) -> Decimal:
-    """Suma darowizn za rok; powyżej 6 % dochodu odmowa (art. 26 ust. 1 pkt 9 i ust. 5).
-    `dochod` to dochód po składkach społecznych (podstawa tego odliczenia w programie)."""
+def darowizny_do_odliczenia(ulgi: UlgiZeznania, rok: int, dochod_przed_skladkami: Decimal) -> Decimal:
+    """Suma wszystkich darowizn za rok. Powyżej 6 % dochodu odmowa, ale tylko dla darowizn z art. 26 ust. 1
+    pkt 9 lit. a–e (ust. 5). Darowizny z odrębnych ustaw limitu nie mają; ich łączną sumę z odliczeniami
+    od dochodu pilnuje wywołujący. `dochod_przed_skladkami` to dochód z art. 9 ust. 2, przed odliczeniem
+    składek społecznych (art. 26 ust. 1 pkt 2 lit. a), bo od niego liczy się 6 %."""
     suma = sum((d.kwota for d in ulgi.darowizny), _ZERO)
-    limit = _limit_darowizn(dochod, rok)
-    if suma > limit:
+    z_limitem = sum((d.kwota for d in ulgi.darowizny if d.rodzaj in RODZAJE_Z_LIMITEM_6_PROCENT), _ZERO)
+    limit = _limit_darowizn(dochod_przed_skladkami, rok)
+    if z_limitem > limit:
         raise PodatkiError(
-            f"Darowizny za {rok} ({suma} zł) przekraczają 6 % dochodu ({limit.quantize(_GROSZ)} zł) "
-            "(art. 26 ust. 1 pkt 9 i ust. 5 ustawy o PIT). Nadwyżki program nie odlicza, "
-            "zeznania nie wygeneruje.",
+            f"Darowizny za {rok} z art. 26 ust. 1 pkt 9 ({z_limitem} zł) przekraczają 6 % dochodu "
+            f"({limit.quantize(_GROSZ)} zł) (art. 26 ust. 1 pkt 9 i ust. 5 ustawy o PIT). Nadwyżki program nie "
+            "odlicza, zeznania nie wygeneruje.",
             kod="podatki.darowizny_limit",
         )
     return suma

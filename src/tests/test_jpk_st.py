@@ -149,6 +149,18 @@ def _dopisz_odpisy(conn: sqlite3.Connection, srodek_id: int, miesiace: dict[str,
     conn.commit()
 
 
+def _dopisz_plan_do_grudnia(conn: sqlite3.Connection, srodek_id: int, rok: int) -> None:
+    """Zaksięgowany odpis za każdą ratę planu do 31 grudnia `rok`, której jeszcze nie ma w księdze.
+    Kwota z planu: ten helper ma tylko przejść kontrolę kompletności, a G_14/G_15 w tych testach nie są
+    asercjami."""
+    brakujace = {
+        rata.miesiac: str(rata.kwota)
+        for rata in srodki_trwale.plan_odpisow(conn, srodek_id)
+        if rata.miesiac <= f"{rok}-12" and not rata.zaksiegowany
+    }
+    _dopisz_odpisy(conn, srodek_id, brakujace)
+
+
 def _xml(conn: sqlite3.Connection, rok: int = 2026) -> etree._Element:
     dane = st.zbierz(conn, rok)
     surowe = st.buduj_xml(
@@ -177,6 +189,7 @@ def _tekst(korzen: etree._Element, sciezka: str) -> str | None:
 def test_wygenerowany_plik_przechodzi_walidacje_realna_schema(conn, cfg):
     srodek_id = _przyjmij_laptop(conn)
     _dopisz_odpisy(conn, srodek_id, {"2026-07": "150.00", "2026-08": "150.00"})
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2026)
 
     wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
 
@@ -201,6 +214,7 @@ def test_pusta_ewidencja_daje_poprawny_plik_bez_wierszy(conn, cfg):
 def test_dwa_wywolania_daja_te_same_bajty(conn, cfg):
     srodek_id = _przyjmij_laptop(conn)
     _dopisz_odpisy(conn, srodek_id, {"2026-07": "150.00"})
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2026)
 
     pierwszy = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
     drugi = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
@@ -354,6 +368,7 @@ def test_uzupelnienie_danych_odblokowuje_generowanie(conn, cfg):
         data_nabycia=date(2026, 7, 15),
         sposob_nabycia="F",
     )
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2026)
     wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
 
     WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
@@ -428,12 +443,15 @@ def test_degresywna_idzie_do_G_9_jako_D(conn, cfg):
     a nie rozbić generowanie. Dane ręczne: 6000 zł, stawka 30 % rocznie,
     G_10 = 30.00, G_12 = 6000.00. Przed poprawką `zbierz` odmawia
     (`jpk.brak_danych_srodka_trwalego`)."""
-    _przyjmij_laptop(conn, metoda="degresywna")
+    srodek_id = _przyjmij_laptop(conn, metoda="degresywna")
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2026)
 
     wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
 
     WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
     korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_7") == "Laptop roboczy"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_8") == "487"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_9") == "D"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "30.00"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_12") == "6000.00"
@@ -445,7 +463,7 @@ def test_jednorazowa_idzie_do_G_9_jako_J_ze_stawka_100(conn, cfg):
     G_9 = `J`, G_10 = 100.00, G_12 = 12000.00. Limit z art. 22k ust. 7 przy
     jednym środku 12000 zł (kurs 4,25 zl/EUR, limit 50 000 EUR = 212 500 zł)
     nie jest przekroczony."""
-    _przyjmij_laptop(
+    srodek_id = _przyjmij_laptop(
         conn,
         metoda="jednorazowa",
         stawka_amortyzacji_roczna=None,
@@ -453,6 +471,7 @@ def test_jednorazowa_idzie_do_G_9_jako_J_ze_stawka_100(conn, cfg):
         uprawnienie_jednorazowe=True,
         kurs_euro=Decimal("4.2500"),
     )
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2026)
 
     wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
 
@@ -515,6 +534,7 @@ def test_zbycie_po_31_grudnia_nie_wchodzi_do_pliku_za_poprzedni_rok(conn, cfg):
         ("2027-02-15", "S", "Umowa sprzedazy z 15.02.2027", srodek_id),
     )
     conn.commit()
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2026)
 
     za_2026 = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
 
@@ -524,6 +544,7 @@ def test_zbycie_po_31_grudnia_nie_wchodzi_do_pliku_za_poprzedni_rok(conn, cfg):
     assert korzen_2026.find("jpk:PKPIR/jpk:Wiersz/jpk:G_19", namespaces=_NS) is None
     assert korzen_2026.find("jpk:PKPIR/jpk:Wiersz/jpk:G_20", namespaces=_NS) is None
 
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2027)
     za_2027 = st.generuj(conn, cfg, 2027, data_wytworzenia=_ZNACZNIK)
     korzen_2027 = etree.fromstring(za_2027.xml_bytes)
     assert _tekst(korzen_2027, "jpk:PKPIR/jpk:Wiersz/jpk:G_18") == "2027-02-15"
@@ -539,6 +560,7 @@ def test_niekompletne_zbycie_po_koncu_roku_nie_blokuje_pliku_tego_roku(conn, cfg
         ("2027-02-15", srodek_id),
     )
     conn.commit()
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2026)
 
     wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
 
@@ -554,6 +576,8 @@ def test_G_10_za_rok_zmiany_stawki_pokazuje_stawke_tego_roku(conn, cfg):
     amortyzacja_stawki.zapisz_zmiane(
         conn, srodek_trwaly_id=srodek_id, rok=2027, stawka=Decimal("0.20"), podstawa=None
     )
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2026)
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2027)
 
     za_2027 = etree.fromstring(st.generuj(conn, cfg, 2027, data_wytworzenia=_ZNACZNIK).xml_bytes)
     za_2026 = etree.fromstring(st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK).xml_bytes)
@@ -649,12 +673,92 @@ def test_ryczaltowiec_dostaje_odmowe_zamiast_znacznika_pkpir(conn, cfg):
     assert "ryczałt" in str(e.value)
 
 
+def test_niezaksiegowane_raty_do_grudnia_odmawiaja_generowania(conn, cfg):
+    """Laptop 6000,00 zł, stawka 30 % liniowo, przyjęty 20.07.2026. Rata 6000 x 0,30 / 12 = 150,00 zł,
+    pierwsza za sierpień 2026. Do grudnia to pięć rat: 5 x 150,00 = 750,00 zł. Bez zaksięgowanych
+    odpisów G_14 byłoby 0,00, więc plik nie może powstać. Przed poprawką generowanie przechodziło."""
+    srodek_id = _przyjmij_laptop(conn)
+    # Remanent 2026 sprawia, że raty są do zaksięgowania (rok prowadzony w KPiR); bez niego kontrola
+    # zamieniłaby te raty w ostrzeżenie, a nie w odmowę.
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+
+    with pytest.raises(VatJpkError) as e:
+        st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    komunikat = str(e.value)
+    assert f"id={srodek_id}" in komunikat
+    assert "5 odpisów z planu" in komunikat
+    assert "2026-08" in komunikat and "2026-12" in komunikat
+    assert "150.00 zł" in komunikat
+
+    _dopisz_odpisy(
+        conn, srodek_id, {f"2026-{m:02d}": "150.00" for m in range(8, 13)}
+    )
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "750.00"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "750.00"
+
+
+def test_luka_w_zamknietym_miesiacu_daje_plik_z_ostrzezeniem(conn, cfg):
+    """Remanent 2026 jest, więc rata za sierpień dałaby się zaksięgować, ale sierpień jest zamknięty: odpisu już
+    nie wpiszemy. Plik powstaje bez niego, z ostrzeżeniem z miesiącem. Raty wrzesień–grudzień są zaksięgowane:
+    4 x 150,00 zł = 600,00 zł (G_14 i G_15 liczą tylko zaksięgowane odpisy)."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek_id = _przyjmij_laptop(conn)
+    _dopisz_odpisy(conn, srodek_id, {f"2026-{m:02d}": "150.00" for m in range(9, 13)})
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-08')")
+    conn.commit()
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert len(wynik.ostrzezenia) == 1
+    assert "2026-08" in wynik.ostrzezenia[0]
+    # Liczba to pary środek i miesiąc: tu jeden odpis, a G_14 i G_15 liczą (poprawnie) tylko zaksięgowane odpisy.
+    assert wynik.ostrzezenia[0].startswith("Odpisów: 1, nie da się już zaksięgować")
+    assert "liczą tylko zaksięgowane odpisy" in wynik.ostrzezenia[0]
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "600.00"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "600.00"
+
+
+def test_srodek_sprzed_programu_bez_remanentu_daje_plik_z_ostrzezeniem(conn, cfg):
+    """Środek przyjęty 10.03.2025, przed prowadzeniem KPiR w programie: nie ma remanentu za 2025, więc jego raty
+    nie wrócą do księgi. Odmowa zablokowałaby plik na zawsze (plan jest narastający), więc plik powstaje
+    z ostrzeżeniem z listą miesięcy, a środek jest w ewidencji."""
+    _przyjmij_laptop(conn, data_przyjecia=date(2025, 3, 10), data_nabycia=date(2025, 3, 5))
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert len(wynik.dane.wiersze) == 1
+    assert any("2025-04" in ostrzezenie for ostrzezenie in wynik.ostrzezenia)
+
+
 def test_podatnik_na_pkpir_dostaje_plik_z_znacznikiem_2(conn, cfg):
     """Strażnik: forma liniowa na 31.12 nie odmawia i plik ma ZnacznikST=2."""
-    _przyjmij_laptop(conn)
+    srodek_id = _przyjmij_laptop(conn)
     _profil_z_forma(conn, "liniowy")
+    _dopisz_plan_do_grudnia(conn, srodek_id, 2026)
 
     wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
 
     WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
     assert _tekst(etree.fromstring(wynik.xml_bytes), "jpk:Podmiot1/jpk:ZnacznikST") == "2"
+
+
+def test_miesiace_po_zakonczeniu_dzialalnosci_nie_daja_odmowy_ani_ostrzezenia(conn, cfg):
+    """Laptop 6000,00 zł, stawka 30 % liniowo, przyjęty 20.07.2026: rata 150,00 zł od sierpnia. Działalność kończy się
+    30.09.2026, więc do KPiR wchodzą odpisy za sierpień i wrzesień: 2 x 150,00 zł = 300,00 zł. Raty za październik–grudzień
+    leżą po końcu KPiR i nie da się ich zaksięgować, więc plik powstaje bez odmowy i bez ostrzeżenia. Przed poprawką
+    kontrola żądała tych odpisów jako brakujących, a ich zaksięgowanie odmawiałoby z powodu daty zakończenia."""
+    srodek_id = _przyjmij_laptop(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 9, 30)
+    _dopisz_odpisy(conn, srodek_id, {"2026-08": "150.00", "2026-09": "150.00"})
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert wynik.ostrzezenia == ()
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "300.00"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "300.00"

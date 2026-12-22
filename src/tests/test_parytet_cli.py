@@ -75,15 +75,42 @@ _POLA_FORMULARZA = (
     "zapisane wartości podstawiane do formularza, żeby ponowny zapis nie skasował pól pustych na ekranie; "
     "tylko odczyt, CLI nie ma formularza"
 )
+#: Zapis bajtów wgranych z okna albo strony do katalogu wejścia. CLI dostaje
+#: ścieżkę pliku, który już jest na dysku, i woła tę samą operację domenową,
+#: więc osobnego polecenia nie ma. To zapis, dlatego nie należy do `_TYLKO_OKNO`.
+_ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.eksport", "zapisz_wejscie_atomowo"): (
+        "zapis bajtów wgranych z okna i strony; CLI podaje ścieżkę do tej samej operacji domenowej"
+    ),
+}
 _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.oss.sprzedaz", "sprawdz_sprzedaz"): (
         "sprawdzenie progu OSS tylko czyta (SELECT, bez transakcji i zapisu). Podsumowanie kreatora woła je "
         "przez `_ostrzezenie_przesuniecia_oss` przed numerem. CLI dochodzi do niej przez `faktury.wystaw.wystaw` "
         "(`faktury wystaw`, ZAL i ROZ), a nie wprost z adaptera, więc wynik i odmowa są te same co w oknie"
     ),
+    ("eliczydlo.uslugi.kpir", "blokada_remanentu_koncowego"): (
+        "odczyt powodu blokady przycisku remanentu końcowego; tylko odczyt. "
+        "CLI dostaje tę samą odmowę przy zapisie remanentu."
+    ),
+    ("eliczydlo.uslugi.zamkniecie_okresu", "okres_obrotowy_miesiaca"): (
+        "odczyt okresu obrotowego, z którego adapter liczy zaliczkę CIT; tylko odczyt"
+    ),
+    ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
+        "lista wpłat zaliczki CIT do wskazania okresu na stronie; tylko odczyt. "
+        "CLI wskazuje okres po numerze wpłaty tą samą usługą `ustal_okres_wplaty_cit`."
+    ),
+    ("eliczydlo.uslugi.ksiegi", "miesiace_okresu"): (
+        "liczba miesięcy okresu w potwierdzeniu okna; rachunek na dwóch datach, bez bazy"
+    ),
     ("eliczydlo.uslugi.jpk", "sciezka_zapisanego_pliku"): (
         "odczyt ścieżki zapisanego pliku JPK z wiersza deklaracji (SELECT); tylko odczyt. Strona oddaje ten plik "
         "po odmowie generatora. CLI `jpk v7m` i `jpk v7k` podają tę samą ścieżkę w wyniku generacji."
+    ),
+    ("eliczydlo.uslugi.place", "dane_zgloszenia_osoby_stan"): (
+        "odczyt zapisanych danych osoby do zgłoszenia jako tekstów formularza (SELECT); okno i strona wczytują je "
+        "przed zmianą, żeby pusty formularz nie skasował adresów. CLI `place osoba dane` zapisuje podane pola i nie "
+        "ma formularza do wczytania"
     ),
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
@@ -161,14 +188,27 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "dzień kursu VAT przed pobraniem kursu. CLI nie potrzebuje tej funkcji: zakup zagraniczny "
         "odmawia bez kursu VAT i podaje w komunikacie ten sam dzień, a `kurs nbp --data` przyjmuje go od użytkownika."
     ),
+    ("eliczydlo.uslugi.place", "plik_pit11"): (
+        "ścieżka ostatniego wystawionego PIT-11 do pobrania w oknie i na stronie; tylko odczyt, bez zapisu. "
+        "CLI `place pit11-pobierz` kopiuje ten sam plik przez `zapisz_plik_pit11`, który sprawdza ten sam skrót."
+    ),
     ("eliczydlo.uslugi.place", "wiersze_pit11"): (
         "stan PIT-11 za rok na osobę (tabela na oknie i na stronie); tylko SELECT, bez zapisu. "
         "Wystawienie PIT-11 w CLI (`place pit11`) pokazuje ten sam stan, gdy odmawia partii."
+    ),
+    ("eliczydlo.uslugi.faktury", "sprawdz_zaliczki_przed_numerem"): (
+        "odmowy ZAL i ROZ z formularza przed kolejką; tylko odczyt, bez numeru. Okno i strona wołają to przed "
+        "zleceniem, żeby odmowa wróciła do formularza. CLI `faktury zaliczka` i `faktury rozliczenie` dostają te same "
+        "odmowy w `wystaw`, przed rezerwacją numeru (`sprawdz_zaliczki_do_rozliczenia`, `sprawdz_tozsamosc_zaliczek`)"
     ),
     ("eliczydlo.uslugi.faktury", "zaliczki_do_rozliczenia"): (
         "odczyt zaliczek do ROZ (SELECT i odtworzenie, bez zapisu); wołane przez "
         "`wystaw_zaliczke_lub_rozliczenie`, które CLI woła z `zaliczki_ids`; "
         "`faktury rozliczenie` podaje numery, adapter rozwiązuje je sam"
+    ),
+    ("eliczydlo.uslugi.ksiegi_dokumenty", "wymagaj_terminu_roz"): (
+        "odmowa ROZ bez terminu przed kolejką na stronie (bez bazy i bez zapisu); CLI wystawia od razu przez "
+        "`wystaw_zaliczke_lub_rozliczenie`, którego usługa woła tę samą funkcję"
     ),
     ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
     ("eliczydlo.uslugi.zwolnienie_vat", "korekty_kwartalu"): (
@@ -249,7 +289,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.ksef.widok", "faktury_zakupu_roku"): (
         "tabela faktur zakupu w oknie; CLI daje `rejestr-vat eksportuj-zakup`"
     ),
-    ("eliczydlo.ksiegi.model", "okres_dla_daty"): _POMOCNIK,
     ("eliczydlo.uslugi.backup", "stan_kopii"): (
         "kafle ekranu Backup; stan kopii sprawdza `backup sprawdz`, a "
         "gotowość crypt `backup zrzut --wyslij`"
@@ -640,8 +679,11 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
         (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
         (_MODUL_ADAPTERA, "otwarte_call_off"),
+        (_MODUL_ADAPTERA, "zdarzenia_call_off"),
         (_MODUL_ADAPTERA, "otwarte_wylaczenia"),
         (_MODUL_ADAPTERA, "anuluj_przemieszczenie"),
+        (_MODUL_ADAPTERA, "zapisz_dowod_przemieszczenia"),
+        (_MODUL_ADAPTERA, "zapisz_stawke_przemieszczenia"),
         (_MODUL_ADAPTERA, "anuluj_call_off"),
         (_MODUL_ADAPTERA, "anuluj_zdarzenie_call_off"),
         (_MODUL_ADAPTERA, "zamknij_wylaczenie"),
@@ -650,6 +692,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zaksieguj_wykonanie_zaliczki"),
         (_MODUL_ADAPTERA, "generuj_jpk_v7m"),
         (_MODUL_ADAPTERA, "wpisz_pojazd_vat"),
+        (_MODUL_ADAPTERA, "uzupelnij_zrodlo_proporcji_vat"),
+        (_MODUL_ADAPTERA, "zdania_zakupow_bez_zrodla_vat"),
         (_MODUL_ADAPTERA, "zmiana_przeznaczenia_vat"),
         (_MODUL_ADAPTERA, "zastosuj_ulge_zle_dlugi_vat"),
         (_MODUL_ADAPTERA, "zdania_harmonogramu_vat"),
@@ -657,7 +701,11 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "terminy_vat26_pojazdow"),
         (_MODUL_ADAPTERA, "lista_faktur_rr"),
         (_MODUL_ADAPTERA, "lista_rolnikow_rr"),
+        (_MODUL_ADAPTERA, "zmien_rolnika_rr"),
         (_MODUL_ADAPTERA, "pdf_faktury_rr"),
+        (_MODUL_ADAPTERA, "cofnij_zaplate_rr"),
+        (_MODUL_ADAPTERA, "skoryguj_fakture_rr"),
+        (_MODUL_ADAPTERA, "rozlicz_korekte_rr"),
         # `bank import-mt940` idzie przez adapter z dysku, tak jak `import-csv`.
         (_MODUL_ADAPTERA, "importuj_mt940_wyciagu"),
         (_MODUL_ADAPTERA, "wpisz_przychod_pit8ar"),
@@ -666,8 +714,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przychody_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit4r"),
-        # `place pit11-pobierz` kopiuje wystawiony plik do wskazanego miejsca; okno ma ten sam przycisk.
-        (_MODUL_ADAPTERA, "plik_pit11"),
+        # `place pit11-pobierz` kopiuje wystawiony plik do wskazanego miejsca (zapis w adapterze, nie w CLI).
+        (_MODUL_ADAPTERA, "zapisz_plik_pit11"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_zaliczki"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36l"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36"),
@@ -675,8 +723,11 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_zestawienie_obrotow_csv"),
         (_MODUL_ADAPTERA, "zapisz_ksiege_glowna_csv"),
         (_MODUL_ADAPTERA, "zamknij_probe_jpk"),
+        (_MODUL_ADAPTERA, "dopytaj_status_jpk"),
         (_MODUL_ADAPTERA, "ustaw_nadwyzke_otwarcia_jpk"),
         (_MODUL_ADAPTERA, "zamknij_okres"),
+        # `podatki podstawa-etatu-zamknij` woła adapter wprost; odmowa bez potwierdzenia korekty DRA jest w usłudze, przed zapisem.
+        (_MODUL_ADAPTERA, "zamknij_podstawe_etatu"),
         # `zdarzenia lista`: CLI czyta daty z id wpisu przez ten adapter, a on woła `odczytaj_z_id`.
         (_MODUL_ADAPTERA, "zdarzenia_podmiotu_z_id"),
         (_MODUL_ADAPTERA, "zapisz_xml_cit8"),
@@ -690,6 +741,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zaliczka_kwartalna_ryczalt"),
         (_MODUL_ADAPTERA, "otworz_likwidacje"),
         (_MODUL_ADAPTERA, "uzupelnij_kurs_zakupu"),
+        # `kurs uzupelnij --sprzedaz`: odmowy (waluta, status, brak tabeli) są w usłudze.
+        (_MODUL_ADAPTERA, "uzupelnij_kurs_sprzedazy"),
         (_MODUL_ADAPTERA, "potwierdz_pkd"),
         (_MODUL_ADAPTERA, "zapisz_zdarzenie_podmiotu"),
         (_MODUL_ADAPTERA, "wycofaj_zdarzenie"),
@@ -705,6 +758,10 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         # `bank import-csv` i `bank rachunek ustaw-walute`: bez odmowy przed wywołaniem domenowym.
         (_MODUL_ADAPTERA, "importuj_csv_wyciagu"),
         (_MODUL_ADAPTERA, "ustaw_walute_rachunku"),
+        # `bank zlecenie`: data zlecenia dopasowanej zapłaty, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "ustaw_date_zlecenia"),
+        # `bank bez-daty-zlecenia`: lista z tego samego adaptera co okno i strona, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "pobierz_zaplaty_bez_daty_zlecenia"),
         # `ryczalt przychod najem-ustaw`: `__main__.py` woła adapter wprost, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_najem_prywatny_ryczalt"),
         (_MODUL_ADAPTERA, "ustaw_dane_kontrahenta_ryczalt"),
@@ -730,8 +787,15 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_kurs_euro_sme"),
         (_MODUL_ADAPTERA, "zapisz_kurs_waluty_sme"),
         (_MODUL_ADAPTERA, "popraw_kurs_waluty_sme"),
+        (_MODUL_ADAPTERA, "popraw_kurs_euro_sme"),
+        (_MODUL_ADAPTERA, "ustaw_uprzednie_powiadomienie_sme"),
+        (_MODUL_ADAPTERA, "dezaktywuj_numer_ex_sme"),
         (_MODUL_ADAPTERA, "wydruk_informacji_sme"),
         (_MODUL_ADAPTERA, "zapisz_zlozenie_informacji_sme"),
+        # `place wyplata-lista` i `place wyplata-usun`: `__main__.py` woła adaptery wprost, a usługa dywidendy
+        # odmawia przed zapisem albo kasowaniem (ten sam predykat co w oknie).
+        (_MODUL_ADAPTERA, "wpisy_wspolnikow"),
+        (_MODUL_ADAPTERA, "usun_wpis_wspolnika"),
     }
 )
 
@@ -829,7 +893,8 @@ def test_wznowienie_planu_domyka_droge_z_cli_przez_adapter():
 
 
 def test_kazda_funkcja_domenowa_adaptera_ma_droge_z_cli():
-    brak = {k: linia for k, linia in _brakujace_w_cli().items() if k not in _TYLKO_OKNO}
+    wyjatki = _TYLKO_OKNO.keys() | _ZAPIS_WEJSCIA_Z_BAJTOW.keys()
+    brak = {k: linia for k, linia in _brakujace_w_cli().items() if k not in wyjatki}
     assert not brak, (
         f"{len(brak)} funkcji domenowych woła okno (`{ADAPTER.name}`), a "
         "`__main__.py` nie woła ich wcale. Dopisz podpolecenie (reguła 9: z "
@@ -859,7 +924,7 @@ def test_wyjatki_nie_sa_nieaktualne():
     """Wpis w `_TYLKO_OKNO` dla funkcji, którą CLI już woła albo której
     okno już nie woła, to martwy wyjątek: lista ma nie kłamać."""
     brak = _brakujace_w_cli()
-    nieaktualne = sorted(k for k in _TYLKO_OKNO if k not in brak)
+    nieaktualne = sorted(k for k in (*_TYLKO_OKNO, *_ZAPIS_WEJSCIA_Z_BAJTOW) if k not in brak)
     assert not nieaktualne, nieaktualne
     assert all(powod.strip() for powod in _TYLKO_OKNO.values())
 
@@ -877,6 +942,7 @@ def test_pola_ustawien_firmy_cli_takie_same_jak_w_oknie():
     bierze wartość „przed” z tego samego pola `DaneFirmy`. Ekran czytany
     przez AST, bo import `gui/**` wymaga PySide6, którego serwer nie ma."""
     from eliczydlo.__main__ import _POLA_USTAWIEN_FIRMY
+    from eliczydlo.uslugi.ustawienia import klucz_emaila
 
     ekran = PACKAGE_ROOT / "gui" / "screens" / "centrum_ustawienia_firmy.py"
     drzewo = ast.parse(ekran.read_bytes().decode("utf-8"))
@@ -891,4 +957,11 @@ def test_pola_ustawien_firmy_cli_takie_same_jak_w_oknie():
             krotka = ast.literal_eval(wezel.value)
             pola = {klucz: atrybut for _etykieta, klucz, atrybut in krotka}
     assert pola is not None, "nie znaleziono `_POLA` w ekranie Ustawienia firmy"
-    assert _POLA_USTAWIEN_FIRMY == pola
+    # E-mail ma w CLI dwa klucze, bo zapis zależy od formy prawnej: `podatnik.email` dla JDG, `spolka.email` dla spółki.
+    # Okno zapisuje jeden z nich przez `klucz_emaila`, więc w `_POLA` jest tylko `podatnik.email`. Reszta słowników ma być równa.
+    assert _POLA_USTAWIEN_FIRMY["spolka.email"] == "email"
+    assert pola["podatnik.email"] == "email"
+    assert klucz_emaila(types.SimpleNamespace(forma_prawna="jdg")) == "podatnik.email"
+    assert klucz_emaila(types.SimpleNamespace(forma_prawna="sp_zoo")) == "spolka.email"
+    bez_spolki = {klucz: atrybut for klucz, atrybut in _POLA_USTAWIEN_FIRMY.items() if klucz != "spolka.email"}
+    assert bez_spolki == pola

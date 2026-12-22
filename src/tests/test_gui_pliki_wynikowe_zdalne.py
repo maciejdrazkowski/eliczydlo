@@ -47,6 +47,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
 from eliczydlo.jpk.v7m import WynikGeneracji
+from eliczydlo.kpir.model import CiaglaoscRemanentow
 from eliczydlo.uslugi.edeklaracje import WynikWyslania
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
 from eliczydlo.uslugi.jpk import WynikWysylkiIZapisu
@@ -72,6 +73,9 @@ _DANE_V7M = SimpleNamespace(
     p_38_podatek_nalezny=Decimal("230.00"),
     p_48_podatek_naliczony=Decimal("115.00"),
     p_51_do_zaplaty=Decimal("115.00"),
+    # Bez wyboru zwrotu nadwyżki (jak `DaneOkresuJPK.zwrot_termin = None`): P_54 wynosi zero.
+    zwrot_termin=None,
+    p_54_zwrot=Decimal("0"),
     odmowy_pozycji=(),
 )
 
@@ -248,7 +252,7 @@ def test_jpk_v7m_pkpir_st_i_upo_maja_przyciski_pobrania(qtbot, okno, otwarte):
 
     ekran._wynik_gotowy(
         vat_jpk_modul._POL_GENERUJ_ST,
-        _wynik(WynikGeneracjiST, rok=2026, sciezka_xml=st, dane=SimpleNamespace(wiersze=[1, 2])),
+        _wynik(WynikGeneracjiST, rok=2026, sciezka_xml=st, dane=SimpleNamespace(wiersze=[1, 2]), ostrzezenia=()),
     )
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_st, st, b"<JPK st/>")
 
@@ -288,10 +292,24 @@ def test_zamkniecie_miesiaca_roku_i_remanenty_maja_przyciski_pobrania(qtbot, okn
     ekran._pokaz_wynik_zamkniecia_roku(_wynik(WynikZamknieciaRokuIEksportu, rok=2026, eksport=[rok]))
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_eksportu, rok, b"rok")
 
-    ekran._pokaz_wynik_remanentu_poczatkowego(_wynik(WynikRemanentu, wpis_id=1, eksport=[poczatkowy]))
+    ciaglosc = CiaglaoscRemanentow(
+        stan="pierwszy_rok", rok=2026, rok_poprzedni=2025,
+        remanent_poczatkowy=None, remanent_koncowy_poprzedni=None, roznica=None,
+    )
+    ekran._pokaz_wynik_remanentu_poczatkowego(
+        _wynik(WynikRemanentu, wpis_id=1, eksport=[poczatkowy], ciaglosc=ciaglosc)
+    )
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_eksportu, poczatkowy, b"pocz")
 
-    ekran._pokaz_wynik_remanentu_koncowego(_wynik(WynikRemanentuKoncowego, remanent_id=2, eksport=[koncowy]))
+    # Remanent początkowy roku 2027 jeszcze nie istnieje, więc ciągłość to `brak_danych`,
+    # tak jak zwraca ją usługa przy zamknięciu roku 2026.
+    ciaglosc_koncowy = CiaglaoscRemanentow(
+        stan="brak_danych", rok=2027, rok_poprzedni=2026,
+        remanent_poczatkowy=None, remanent_koncowy_poprzedni=None, roznica=None,
+    )
+    ekran._pokaz_wynik_remanentu_koncowego(
+        _wynik(WynikRemanentuKoncowego, remanent_id=2, eksport=[koncowy], ciaglosc=ciaglosc_koncowy)
+    )
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_eksportu, koncowy, b"konc")
 
 
@@ -330,7 +348,8 @@ def test_zbycie_i_jpk_st_srodkow_trwalych_maja_przyciski_pobrania(qtbot, okno, o
     kpir = _plik_serwera(okno, "2026", "eksport", "kpir-st.csv", tresc=b"kpir st")
     audyt = _plik_serwera(okno, "2026", "eksport", "audyt-st.csv", tresc=b"audyt st")
 
-    ekran._pokaz_wynik_zbycia(_wynik(WynikZbyciaSkladnika, zbycie=SimpleNamespace(kpir_wpis_id=3), eksport=[kpir, audyt]))
+    zbycie = SimpleNamespace(kpir_wpis_id=3, wylaczenie_id=None, koszt_pominiety_powod=None)
+    ekran._pokaz_wynik_zbycia(_wynik(WynikZbyciaSkladnika, zbycie=zbycie, eksport=[kpir, audyt]))
     assert len(_przyciski(ekran._panel_eksportu)) == 2
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_eksportu, audyt, b"audyt st", numer=1)
 

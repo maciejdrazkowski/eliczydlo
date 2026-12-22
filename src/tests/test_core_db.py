@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
+import eliczydlo
 from eliczydlo.core import db, dziennik
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import oznacz_podmiot
+from eliczydlo.podatki import straty
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 
 @pytest.fixture
@@ -292,22 +296,58 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0313_chorobowa_wspolnika",
         "0316_faktura_gtu_tp",
         "0318_srodek_rodzaj_stawki",
+        "0319_data_zlecenia_przelewu",
         "0321_jpk_nadwyzka_otwarcia",
         "0325_numer_dowodu_dekretu",
         "0326_ryczalt_ewidencja_kontrahent",
         "0329_faktura_import_klucz_z_data",
+        "0331_jpk_sha256_proby",
+        "0333_naleznosc_umowy_ryczalt",
         "0335_pojazd_numer_rejestracyjny",
         "0336_szkic_naglowek_pola",
         "0339_stan_zatwierdzonych_pozycji",
         "0340_faktura_sprzedazy_znaczniki_art19a",
+        "0344_pit36_stan_cywilny_malzonek_osobno",
         "0345_zakup_poza_ksef_adres_dostawcy",
+        "0351_srodek_potwierdzenie_placowki",
         "0352_raport_kasy_storno",
         "0354_waluta_wyciagu_skladki_wspolnika",
         "0355_konta_odpisy_wplaty_kapital",
+        "0356_korekty_strat_i_wpisow_vat",
+        "0357_ulga_liczona_od",
+        "0358_dokument_zaplaty_rr",
+        "0360_wspolnik_tytul_od_miesiaca_i_wynagrodzenie_reczne",
         "0367_zwolnienie_sme_daty",
         "0368_anulowanie_przemieszczen_call_off",
         "0369_kod_nfz_i_rezydencja_na_wyplacie",
+        "0372_znacznik_podmiotu_pit36_sprawozdanie",
         "0373_pit36_malzonek_sposob_zaliczek",
+        "0374_pit36_stan_cywilny",
+        "0401_proba_skrot_pliku",
+        "0402_znacznik_podmiotu_nadwyzka_chorobowa",
+        "0403_wyrownanie_macierzynskiego_miesiac",
+        "0404_pozycja_ryczalt_zlecenia",
+        "0406_chorobowa_wspolnika_zmiana",
+        "0407_korekty_vat_podstawa_i_zaplata_ulgi",
+        "0410_ryczalt_korekta_zdjecie_z_wiersza",
+        "0411_pit36_stan_slub_w_trakcie_roku",
+        "0413_regula_zakupu_podstawa",
+        "0414_uzupelnienie_dowodu_dekretu",
+        "0417_call_off_nr_wlasny_nieobowiazkowy",
+        "0418_znacznik_podmiotu_chorobowa_wspolnika",
+        "0419_podzial_korekty_zakupu",
+        "0421_remanent_miesieczny",
+        "0422_podzial_przelewu_zus",
+        "0424_dowod_wywozu_przemieszczenia",
+        "0427_zerowa_sprzedaz_vat",
+        "0428_mdr_data_otrzymania_informacji",
+        "0432_zwolnienie_sme_historia",
+        "0433_regula_sum_faktury",
+        "0434_konta_kredytow_i_kapitalow_rezerwowych",
+        "0436_ubezpieczenie_przy_likwidacji_samochodu",
+        "0437_roznica_kursowa_zaplaty_dekret",
+        "0439_naleznosc_od_uczestnika_ppk",
+        "0452_udzial_pojazdu_nabycia",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -702,6 +742,19 @@ def test_dziennik_jest_append_only_brak_update_delete_w_api():
     zakazane = {"aktualizuj", "usun", "update", "delete"}
     assert publiczne_nazwy.isdisjoint(zakazane)
 
+    # Nazwa funkcji nie pilnuje SQL: `usun_wpisy` z `DELETE FROM dziennik_zdarzen` przeszłaby po cichu.
+    # Dlatego źródło pakietu jest skanowane. Migracje to pliki .sql, więc tu nie wchodzą.
+    zmienia = re.compile(r"\b(?:DELETE\s+FROM|UPDATE(?:\s+OR\s+\w+)?)\s+dziennik_zdarzen\b", re.IGNORECASE)
+    assert zmienia.search("DELETE FROM dziennik_zdarzen WHERE id = 1")
+    assert zmienia.search("UPDATE OR REPLACE dziennik_zdarzen SET reason = 'x'")
+    pakiet = Path(eliczydlo.__file__).parent
+    trafienia = [
+        str(plik.relative_to(pakiet))
+        for plik in sorted(pakiet.rglob("*.py"))
+        if zmienia.search(plik.read_text(encoding="utf-8"))
+    ]
+    assert trafienia == []
+
 
 def test_wpis_migracji_owija_skrypt_z_pragma_tylko_w_komentarzu():
     """Fraza `PRAGMA foreign_keys` w komentarzu (jak w 0026, 0033, 0035, 0039)
@@ -727,6 +780,27 @@ def test_wpis_migracji_nie_owija_skryptu_z_prawdziwym_pragma(pragma):
     assert "BEGIN" not in wynik
     assert "COMMIT" not in wynik
     assert wynik.endswith("VALUES ('0100_test');\n")
+
+
+def test_kazda_migracja_z_pragma_ma_wlasna_transakcje():
+    """`PRAGMA foreign_keys` nie działa w transakcji, więc migracja z nim wyłącza klucze przed `BEGIN`.
+    To nie wystarcza: przebudowa tabeli bez własnego `BEGIN;` zostawia po awarii między `DROP` a `RENAME`
+    bazę bez tabeli, bo każda instrukcja zatwierdza się sama. Każda migracja z `PRAGMA foreign_keys` ma więc
+    `BEGIN;` i `COMMIT;`. Trzy migracje z 0009-0037 bez nich są wymienione jawnie."""
+    bez_transakcji = set()
+    for plik in db.dostepne_migracje():
+        sql = plik.read_text(encoding="utf-8")
+        if not db._PRAGMA_KLUCZE_OBCE.search(sql):
+            continue
+        ma_begin = re.search(r"^[ \t]*BEGIN;[ \t]*$", sql, re.MULTILINE)
+        ma_commit = re.search(r"^[ \t]*COMMIT;[ \t]*$", sql, re.MULTILINE)
+        if not (ma_begin and ma_commit):
+            bez_transakcji.add(plik.stem)
+    assert bez_transakcji == {
+        "0009_faktura_zakupu_kwoty_decimal",
+        "0029_wplata_vat",
+        "0037_cit_profil_i_roznice_podatkowe",
+    }
 
 
 @pytest.mark.parametrize("wersja", ["0100_test", "0047_dokument_encja_wplata_umowa"])
@@ -794,7 +868,12 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
     """0280 zdejmuje UNIQUE z faktury w `roznica_kursowa` i dodaje `kwota_waluty`. Wiersz sprzed
     migracji zachowuje pozycję i wpis KPiR, a kwotę w walucie dostaje brutto faktury (zakładając zapłatę
     całej faktury, co migracja zostawia do sprawdzenia). Po migracji druga zapłata tej samej faktury ma gdzie się zapisać."""
-    from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna, _pozycja, _rachunek
+    from tests.test_bank_roznice_kursowe import (
+        _faktura_sprzedazy_zagraniczna,
+        _faktura_zakupu_zagraniczna,
+        _pozycja,
+        _rachunek,
+    )
 
     katalog = tmp_path / "przed0280"
     katalog.mkdir()
@@ -824,12 +903,67 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
         "VALUES (?, ?, NULL, '2026-10-12', '775.80', '783.00', NULL, ?)",
         (pozycja_id, faktura_id, wpis_id),
     )
+    sprzedaz_faktura_id = _faktura_sprzedazy_zagraniczna(conn, numer="FV/2026/1")
+    sprzedaz_pozycja_id = _pozycja(conn, kwota="4250.00", data="2026-10-14", opis="FV/2026/1")
+    sprzedaz_wpis_id = kpir_model.zaksieguj_roznice_kursowa(
+        conn,
+        rok=2026,
+        miesiac="2026-10",
+        data_zdarzenia=date(2026, 10, 14),
+        numer_dowodu="DB-0001",
+        opis="Różnica kursowa art. 24c do faktury FV/2026/1",
+        kol10=Decimal("0"),
+        kol15=Decimal("60.00"),
+    )
+    conn.execute(
+        "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, "
+        "wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
+        "VALUES (?, NULL, ?, '2026-10-14', '4310.00', '4250.00', NULL, ?)",
+        (sprzedaz_pozycja_id, sprzedaz_faktura_id, sprzedaz_wpis_id),
+    )
+    # Trzeci wiersz wstawiony i usunięty przed migracją: licznik AUTOINCREMENT ma zachować jego numer.
+    # Schemat sprzed 0280 ma UNIQUE na `faktura_zakupu_id`, więc trzeci wiersz wiąże własną fakturę,
+    # a nie fakturę pierwszego wiersza.
+    trzecia_faktura_id = _faktura_zakupu_zagraniczna(conn, numer="DA-0002")
+    trzecia_pozycja_id = _pozycja(conn, kwota="-10.00", data="2026-10-15", opis="DA-0002")
+    trzeci_wpis_id = kpir_model.zaksieguj_roznice_kursowa(
+        conn,
+        rok=2026,
+        miesiac="2026-10",
+        data_zdarzenia=date(2026, 10, 15),
+        numer_dowodu="DA-0002",
+        opis="Różnica kursowa art. 24c do faktury DA-0002",
+        kol10=Decimal("0"),
+        kol15=Decimal("1.00"),
+    )
+    conn.execute(
+        "INSERT INTO roznica_kursowa (id, pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, "
+        "wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
+        "VALUES (3, ?, ?, NULL, '2026-10-15', '1.00', '1.00', NULL, ?)",
+        (trzecia_pozycja_id, trzecia_faktura_id, trzeci_wpis_id),
+    )
+    conn.execute("DELETE FROM roznica_kursowa WHERE id = 3")
     conn.commit()
+
+    kolumny_bez_kwoty = (
+        "SELECT id, pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, wartosc_nbp_pln, "
+        "wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id, utworzono_ts, entity_id "
+        "FROM roznica_kursowa ORDER BY id"
+    )
+    # Zapis KPiR ustawia `sqlite3.Row`, a `Row` nie równa się krotce: dalej czytamy zwykłe krotki.
+    conn.row_factory = None
+    przed = conn.execute(kolumny_bez_kwoty).fetchall()
+    assert [w[0] for w in przed] == [1, 2]
 
     assert db.migruj(conn) == ["0280_roznica_kursowa_zaplaty_czesciowe"]
 
-    zapisane = conn.execute("SELECT pozycja_id, kwota_waluty, kpir_wpis_id FROM roznica_kursowa").fetchall()
-    assert [tuple(w) for w in zapisane] == [(pozycja_id, "180.00", wpis_id)]
+    # Każda kolumna sprzed migracji bez zmian. Kwota w walucie: brutto zakupu 180,00 i sprzedaży
+    # 1 000,00 (VAT 0,00, więc brutto równe netto).
+    assert conn.execute(kolumny_bez_kwoty).fetchall() == przed
+    assert conn.execute("SELECT id, kwota_waluty FROM roznica_kursowa ORDER BY id").fetchall() == [
+        (1, "180.00"),
+        (2, "1000.00"),
+    ]
     druga_pozycja = _pozycja(conn, kwota="-391.50", data="2026-10-13")
     conn.execute(
         "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, "
@@ -838,6 +972,19 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
         (druga_pozycja, faktura_id),
     )
     assert conn.execute("SELECT COUNT(*) FROM roznica_kursowa WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchone()[0] == 2
+    # Licznik przeszedł na nową tabelę: usunięty numer 3 nie wraca, nowa zapłata dostaje 4. Znacznik
+    # podmiotu dopisuje wyzwalacz, bo kod go nie podaje.
+    assert conn.execute("SELECT id, entity_id FROM roznica_kursowa WHERE pozycja_id = ?", (druga_pozycja,)).fetchone() == (
+        4,
+        NIP_TESTOWY,
+    )
+    wyzwalacze = {
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'roznica_kursowa'"
+        )
+    }
+    assert wyzwalacze == {"trg_roznica_kursowa_entity_id"}
     conn.close()
 
 
@@ -898,6 +1045,50 @@ def test_migracja_0282_przebudowa_zachowuje_wiersze_i_licznik_i_przyjmuje_wspoln
     assert wyzwalacze == {"trg_czynnosc_cywilnoprawna_entity_id"}
 
 
+def test_migracja_0413_zrodlo_proporcji_w_regule_i_w_odrzuceniu(tmp_path):
+    """0413 dodaje `regula_zakupu.podstawa_czesciowego` i przebudowuje `odrzucona_propozycja_reguly`, bo
+    źródło wchodzi do klucza. Reguła sprzed migracji zostaje z NULL (program nie zgaduje źródła), a odrzucenie
+    sprzed migracji dostaje pusty napis. Wyzwalacz `entity_id` odrzuceń działa po przebudowie."""
+    katalog = tmp_path / "przed0413"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0413_regula_zakupu_podstawa":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0413.db")
+    db.migruj(conn, katalog=katalog)
+    oznacz_podmiot(conn)
+    conn.execute(
+        "INSERT INTO regula_zakupu (sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia, "
+        "proporcja_odliczenia, srodek_trwaly) VALUES (?, '15', 'czesciowe', '0.5', 0)",
+        (NIP_TESTOWY,),
+    )
+    conn.execute(
+        "INSERT INTO odrzucona_propozycja_reguly (sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia, "
+        "proporcja_odliczenia, srodek_trwaly) VALUES (?, '12', 'brak', '', 1)",
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
+
+    assert db.migruj(conn) == ["0413_regula_zakupu_podstawa"]
+
+    assert conn.execute("SELECT sprzedawca_nip, podstawa_czesciowego FROM regula_zakupu").fetchall() == [
+        (NIP_TESTOWY, None)
+    ]
+    assert conn.execute(
+        "SELECT kolumna_kosztu, prawo_do_odliczenia, podstawa_czesciowego, srodek_trwaly, entity_id "
+        "FROM odrzucona_propozycja_reguly"
+    ).fetchall() == [("12", "brak", "", 1, NIP_TESTOWY)]
+    # Nowe odrzucenie o tym samym kształcie już z tym samym źródłem (pustym) trafia w ON CONFLICT, a z innym
+    # źródłem to osobny wiersz: źródło jest częścią klucza.
+    conn.execute(
+        "INSERT INTO odrzucona_propozycja_reguly (sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia, "
+        "proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly) VALUES (?, '12', 'czesciowe', '0.5', 'art90', 1)",
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
+    assert conn.execute("SELECT COUNT(*) FROM odrzucona_propozycja_reguly").fetchone()[0] == 2
+
+
 def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(tmp_path):
     """0254 przenosi `status_stawki` z ZAW-RD do `estonski_status_roku` za rok z `okres_od`. Ręcznie:
     ZAW-RD od 2026-01-01 ze statusem `rozpoczynajacy` daje wiersz (2026, 'rozpoczynajacy'). Kolumna znika."""
@@ -921,3 +1112,191 @@ def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(t
     ]
     kolumny = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(estonski_zawiadomienie)")}
     assert "status_stawki" not in kolumny
+
+
+def test_migracja_0344_nie_oddaje_id_usunietej_informacji_pit(tmp_path):
+    """Uwaga 3 (recenzja W44): przebudowa `informacja_pit` w 0344 gubiła licznik AUTOINCREMENT, bo `DROP TABLE`
+    kasuje wiersz `sqlite_sequence`. Id usuniętej informacji wracało do obiegu, a jak w 0047 licznik ma przejść
+    na nową tabelę przed `DROP`. Test: migracje do 0343, dwie informacje (id 1 i 2), usunięcie id 2, potem 0344.
+    Następne id musi być 3, nie 2."""
+    katalog = tmp_path / "migracje_do_0343"
+    katalog.mkdir()
+    for plik in db.MIGRACJE_DIR.glob("*.sql"):
+        if plik.name < "0344":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "informacje.db")
+    try:
+        db.migruj(conn, katalog)
+        for _ in range(2):
+            conn.execute(
+                "INSERT INTO informacja_pit (rok, rodzaj_informacji, platnik_nazwa, platnik_nip, zrodlo, "
+                "przychod, koszty_uzyskania, dochod, zaliczka, skladki_spoleczne) "
+                "VALUES (2026, 'PIT-11', 'Pracodawca testowy', '5252248481', 'stosunek_pracy', "
+                "'1000.00', '0.00', '1000.00', '0.00', '0.00')"
+            )
+        conn.execute("DELETE FROM informacja_pit WHERE id = 2")
+        conn.commit()
+
+        plik_0344 = db.MIGRACJE_DIR / "0344_pit36_stan_cywilny_malzonek_osobno.sql"
+        shutil.copy(plik_0344, katalog / plik_0344.name)
+        db.migruj(conn, katalog)
+        conn.execute(
+            "INSERT INTO informacja_pit (rok, rodzaj_informacji, platnik_nazwa, platnik_nip, zrodlo, "
+            "przychod, koszty_uzyskania, dochod, zaliczka, skladki_spoleczne) "
+            "VALUES (2026, 'PIT-11', 'Pracodawca testowy', '5252248481', 'stosunek_pracy', "
+            "'1000.00', '0.00', '1000.00', '0.00', '0.00')"
+        )
+        nowe_id = conn.execute("SELECT MAX(id) FROM informacja_pit").fetchone()[0]
+    finally:
+        conn.close()
+
+    assert nowe_id == 3
+
+
+def test_remanent_miesieczny_i_nadwyzka_otwarcia_maja_znacznik_podmiotu(conn: sqlite3.Connection):
+    """0321 wraca do treści ze scal-08, więc tabelę remanentu miesięcznego dokłada 0421, a znacznik podmiotu
+    nadwyżki z 0321 dokłada 0402 (jak w 0016). Wiersz wstawiony bez `entity_id` dostaje NIP podmiotu z wyzwalacza:
+    sama tabela w bazie bez tej migracji nie istnieje (`no such table`)."""
+    db.migruj(conn)
+    conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
+
+    conn.execute(
+        "INSERT INTO remanent_miesieczny (miesiac, wartosc, data) VALUES ('2026-06', '50000', '2026-06-30')"
+    )
+    conn.execute("INSERT INTO jpk_nadwyzka_otwarcia (okres, kwota) VALUES ('2026-06', '0')")
+
+    assert conn.execute("SELECT entity_id FROM remanent_miesieczny").fetchall() == [("1122003017",)]
+    assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
+
+
+def test_migracja_0402_dokleja_znacznik_do_nadwyzki_sprzed_migracji(tmp_path):
+    """Uwaga N4. Wiersz `jpk_nadwyzka_otwarcia` wstawiony przed 0402 nie ma znacznika, a wyzwalacz działa tylko przy
+    wstawieniu. Ta migracja dokleja go jednorazowo z podmiotu, więc po migracji wiersz ma NIP podmiotu, a nie pusty tekst.
+    Ta sama trójka co w teście 0254: katalog bez 0402, wiersz, dokończenie migracji."""
+    katalog = tmp_path / "przed0402"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0402_znacznik_podmiotu_nadwyzka_chorobowa":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0402.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
+    conn.execute("INSERT INTO jpk_nadwyzka_otwarcia (okres, kwota) VALUES ('2026-06', '0')")
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
+
+
+def test_migracja_0424_oznacza_przemieszczenie_sprzed_migracji_i_przyjmuje_jeden_dowod(tmp_path):
+    """0424 dokłada dowód wywozu i stawkę krajową przemieszczenia. Przemieszczenie zapisane przed nią dostaje
+    `zapisany_przed_0424 = 1`, żeby JPK nie zmienił jego stawki bez decyzji człowieka; nowe przemieszczenie ma 0.
+    Dowód jest jeden na przemieszczenie (UNIQUE), a pusty opis odrzuca CHECK."""
+    katalog = tmp_path / "przed0424"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem[:4] < "0424":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0424.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
+    conn.execute(
+        "INSERT INTO rejestr_vat_przemieszczenie (okres, dowod_sprzedazy, data_przemieszczenia, rodzaj, podstawa, "
+        "kraj, nr_vat_ue, wartosc, k_21) VALUES ('2027-04', 'WEW/2027/0001', '2027-03-15', 'wdt', 'art. 13 ust. 3', "
+        "'DE', 'DE123456789', '10000.00', '10000.00')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT zapisany_przed_0424, stawka_krajowa FROM rejestr_vat_przemieszczenie").fetchall() == [
+        (1, None)
+    ]
+    conn.execute(
+        "INSERT INTO dowod_wywozu_przemieszczenia (przemieszczenie_id, data_otrzymania, dokument) "
+        "VALUES (1, '2027-05-10', 'CMR 1')"
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO dowod_wywozu_przemieszczenia (przemieszczenie_id, data_otrzymania, dokument) "
+            "VALUES (1, '2027-05-11', 'CMR 2')"
+        )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "UPDATE rejestr_vat_przemieszczenie SET stawka_krajowa = '7' WHERE id = 1"
+        )
+    assert conn.execute("SELECT entity_id FROM dowod_wywozu_przemieszczenia").fetchall() == [("1122003017",)]
+
+
+def _baza_przed_0356(tmp_path) -> sqlite3.Connection:
+    """Baza z migracjami sprzed 0356 (w tym 0321), na której 0356 zastaje dane."""
+    katalog = tmp_path / "przed0356"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem[:4] < "0356":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0356.db")
+    db.migruj(conn, katalog=katalog)
+    return conn
+
+
+def test_migracja_0356_zachowuje_srodek_trwaly_z_0321(tmp_path):
+    """0356 przebudowuje `rejestr_vat_nabycie_towarow` i bez kopiowania kolumny `srodek_trwaly` (0321)
+    gubi wybór K_41 albo K_43. Wiersz z wyborem 1 przed 0356 ma go zachować po migracji."""
+    conn = _baza_przed_0356(tmp_path)
+    conn.execute(
+        "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, nr_kontrahenta, nazwa_kontrahenta, dowod, "
+        "data_wystawienia, data_obowiazku, waluta, kwota_waluty, netto_pln, stawka_vat, podatek_pln, srodek_trwaly) "
+        "VALUES ('2026-03', 'IMP', 'DE111', 'Testowy', 'IMP/1', '2026-03-02', '2026-03-02', 'PLN', "
+        "'1000.00', '1000.00', '23', '230.00', 1)"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT okres, srodek_trwaly FROM rejestr_vat_nabycie_towarow").fetchall() == [
+        ("2026-03", 1)
+    ]
+
+
+def test_udzial_pojazdu_nabycia_zostaje_po_przebudowie_tabeli_w_0356(tmp_path):
+    """0356 przebudowuje `rejestr_vat_nabycie_towarow` ze stałą listą kolumn, więc `udzial_pojazdu` musi powstać po niej.
+    Stary wiersz z częściowym prawem dostaje 'nieznany', wiersz z pełnym prawem zostaje bez udziału."""
+    conn = _baza_przed_0356(tmp_path)
+    for dowod, prawo, proporcja in (("IMP/1", "czesciowe", "0.5"), ("IMP/2", "pelne", None)):
+        conn.execute(
+            "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, nr_kontrahenta, nazwa_kontrahenta, dowod, "
+            "data_wystawienia, data_obowiazku, waluta, kwota_waluty, netto_pln, stawka_vat, podatek_pln, "
+            "prawo_do_odliczenia, proporcja_odliczenia) "
+            "VALUES ('2026-03', 'IMP', 'DE111', 'Testowy', ?, '2026-03-02', '2026-03-02', 'PLN', "
+            "'1000.00', '1000.00', '23', '230.00', ?, ?)",
+            (dowod, prawo, proporcja),
+        )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT dowod, udzial_pojazdu FROM rejestr_vat_nabycie_towarow ORDER BY id").fetchall() == [
+        ("IMP/1", "nieznany"),
+        ("IMP/2", None),
+    ]
+
+
+def test_migracja_0356_strata_bez_odliczenia_przed_programem_dostaje_zero(tmp_path):
+    """Strata z `odliczono_przed_programem` 0.00 nic wcześniej nie odliczyła, więc odpowiedź o jednorazowe
+    odliczenie jest znana (0) i zaliczki nie odmawiają. Strata z kwotą wcześniej odliczoną zostaje bez
+    odpowiedzi (NULL), bo program nie zgaduje."""
+    conn = _baza_przed_0356(tmp_path)
+    conn.execute(
+        "INSERT INTO strata_z_lat (rok_powstania, kwota, pochodzenie, odliczono_przed_programem) "
+        "VALUES (2024, '50000.00', 'reczne', '0.00'), (2023, '20000.00', 'reczne', '00.00'), "
+        "(2022, '90000.00', 'reczne', '1000.00')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    wynik = dict(conn.execute("SELECT rok_powstania, jednorazowe_przed_programem FROM strata_z_lat").fetchall())
+    assert wynik == {2024: 0, 2023: 0, 2022: None}
+    assert straty.wczytaj_strate(conn, 1).jednorazowe_przed_programem is False

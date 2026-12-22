@@ -69,6 +69,34 @@ def test_kazda_tabela_biznesowa_ma_znacznik_podmiotu(conn: sqlite3.Connection):
     assert bez_znacznika == []
 
 
+def test_kazda_tabela_ze_znacznikiem_ma_wyzwalacz_uzupelniajacy(conn: sqlite3.Connection):
+    """Kolumna `entity_id` bez wyzwalacza `AFTER INSERT` nie wystarcza: wiersz zapisany bez niej zostaje
+    z pustym znacznikiem. Każda tabela z tą kolumną ma więc wyzwalacz w `sqlite_master`, który go uzupełnia."""
+    tabele = [
+        w[0]
+        for w in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        if w[0] not in _TABELE_TECHNICZNE
+    ]
+    wyzwalacze = [
+        (tbl, sql.upper())
+        for tbl, sql in conn.execute("SELECT tbl_name, sql FROM sqlite_master WHERE type = 'trigger'")
+    ]
+    bez_wyzwalacza = [
+        t
+        for t in tabele
+        if "entity_id" in [k[1] for k in conn.execute(f"PRAGMA table_info({t})")]
+        and not any(tbl == t and "AFTER INSERT" in sql and "ENTITY_ID" in sql for tbl, sql in wyzwalacze)
+    ]
+    assert bez_wyzwalacza == []
+
+
+def test_wyzwalacz_uzupelnia_znacznik_w_tabeli_sprawozdania_bez_udzialu_kodu(conn: sqlite3.Connection):
+    """Wiersz `sprawozdanie_teksty` wstawiony bez `entity_id` dostaje znacznik podmiotu (migracja 0372)."""
+    core_podmiot.zapisz_podmiot(conn, _NIP, _NAZWA)
+    conn.execute("INSERT INTO sprawozdanie_teksty (rok) VALUES (2026)")
+    assert conn.execute("SELECT entity_id FROM sprawozdanie_teksty").fetchone()[0] == _NIP
+
+
 def test_wyzwalacz_stempluje_wiersz_bez_udzialu_kodu(conn: sqlite3.Connection):
     """Kod aplikacji nie wymienia `entity_id` w żadnym INSERT — o to
     właśnie chodziło. Ten test wykonuje INSERT bez tej kolumny."""
@@ -79,6 +107,24 @@ def test_wyzwalacz_stempluje_wiersz_bez_udzialu_kodu(conn: sqlite3.Connection):
     assert (
         conn.execute("SELECT entity_id FROM dziennik_zdarzen").fetchone()[0] == _NIP
     )
+
+
+def test_wyzwalacz_stempluje_zmiane_chorobowej_wspolnika(conn: sqlite3.Connection):
+    """Zmiana odpowiedzi o chorobową wspólnika wstawiona bez `entity_id` dostaje znacznik podmiotu (migracja 0418).
+    Bez tej migracji kolumna nie istnieje i zapytanie o nią pada, zanim dojdzie do porównania."""
+    core_podmiot.zapisz_podmiot(conn, _NIP, _NAZWA)
+    ubezpieczony_id = conn.execute(
+        "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Jan', 'Kowalski', '44051401458', 'wlasciciel')"
+    ).lastrowid
+    okres_id = conn.execute(
+        "INSERT INTO okres_wspolnika (ubezpieczony_id, obowiazuje_od) VALUES (?, '2026-09-01')",
+        (ubezpieczony_id,),
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO okres_wspolnika_chorobowa (okres_wspolnika_id, od, chorobowa) VALUES (?, '2026-10-01', 0)",
+        (okres_id,),
+    )
+    assert conn.execute("SELECT entity_id FROM okres_wspolnika_chorobowa").fetchone()[0] == _NIP
 
 
 def test_bez_wiersza_podmiotu_znacznik_zostaje_pusty(conn: sqlite3.Connection):

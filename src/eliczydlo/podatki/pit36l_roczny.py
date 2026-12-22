@@ -37,7 +37,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, skladki_spoleczne, stawki, straty
+from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, skladki_spoleczne, stawki, straty, wplaty
 
 
 @dataclass(frozen=True)
@@ -114,7 +114,11 @@ class DaneRoczneP36L:
 
 
 def wylicz(
-    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
 ) -> DaneRoczneP36L:
     """Liczy komplet danych do PIT-36L za `rok`. Wymaga zapisanych obu
     remanentów (poczatkowy, koncowy) dla `rok` I każdego miesiąca roku
@@ -151,13 +155,13 @@ def wylicz(
     modul = stawki.pobierz_modul_stawek(rok)
     kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
 
-    formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
+    formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok, od_dzialalnosci=od_dzialalnosci)
     if formy != {"liniowy"}:
         segmenty: list[str] = []
         forma_segmentu: str | None = None
         poczatek_segmentu = ""
         poprzedni_miesiac = ""
-        for m in kpir_zamkniecie_roku.miesiace_roku(conn, rok):
+        for m in kpir_zamkniecie_roku.miesiace_do_zamkniecia(conn, rok):
             f = deklaracja.forma_w_okresie(conn, m)
             if f != forma_segmentu:
                 if forma_segmentu is not None:
@@ -188,8 +192,16 @@ def wylicz(
     dochod_roczny = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
 
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
+    # Przebieg do miesiąca remanentu końcowego, nie do grudnia (C070#5, jak w `pit36_roczny`).
+    miesiac_koncowy = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
     wynik_grudzien = deklaracja.wylicz_narastajaco(
-        conn, miesiac_startowy, f"{rok}-12", rok=rok, od_dzialalnosci=od_dzialalnosci
+        conn,
+        miesiac_startowy,
+        miesiac_koncowy,
+        rok=rok,
+        od_dzialalnosci=od_dzialalnosci,
+        koniec_przebiegu=True,
+        data_zakonczenia=data_zakonczenia,
     )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
@@ -209,17 +221,26 @@ def wylicz(
     # Składki społeczne zapłacone w roku odejmują się od dochodu przed składką
     # zdrowotną i przed stratą (art. 26 ust. 1 pkt 2 lit. a, art. 30c ust. 2 pkt 1).
     odliczenie_skladek_spolecznych = skladki_spoleczne.odliczenie_zaplacone_w_roku(
-        conn, rok=rok, miesiac_startowy=miesiac_startowy
+        conn,
+        rok=rok,
+        miesiac_startowy=miesiac_startowy,
+        miesiac_koncowy=miesiac_koncowy,
+        data_zakonczenia=data_zakonczenia,
     )
     dochod_po_skladkach = dochod_roczny - odliczenie_skladek_spolecznych
 
     skladka_zdrowotna_roczna = wynik_grudzien.skladka_zdrowotna_narastajaco
-    skladka_zaplacona = wynik_grudzien.skladka_zdrowotna_zaplacona_narastajaco
     # Odliczeniu podlega składka ZAPŁACONA, nie należna (art. 30c ust. 2
-    # ustawy o PIT). Grudniowy wynik narastający niesie już sumę kasową za
-    # cały rok, bo `deklaracja.wylicz_narastajaco` filtruje wpłaty po roku
-    # podatkowym — składka za grudzień zapłacona w styczniu NIE wejdzie tu,
-    # i tak ma być: odliczy się w zeznaniu za rok następny.
+    # ustawy o PIT), wpłacona do 31.12 tego roku, także po zakończeniu działalności (przebieg
+    # kończy się miesiącem remanentu, wpłaty nie). Wpłata z stycznia następnego roku wchodzi
+    # w zeznanie za rok następny, bo liczy się dzień wpłaty (`suma_zaplacona_do_miesiaca`).
+    skladka_zaplacona = wplaty.suma_zaplacona_do_miesiaca(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        rok=rok,
+        do_miesiaca=f"{rok}-12",
+        forma="liniowy",
+    )
     odliczenie = obliczenia.odliczenie_skladki_zdrowotnej(
         skladka_zaplacona, limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY
     )
@@ -262,7 +283,11 @@ def wylicz(
     # inaczej zeznanie pokazywałoby zerową dopłatę komuś, kto przez cały
     # rok nie wpłacił ani złotówki. Zaliczki liczą się PER OKRES, nie
     # kasowo: grudniowa, płatna do 20 stycznia, należy do tego roku.
-    zaliczki_zaplacone_rocznie = wynik_grudzien.zaliczki_zaplacone_narastajaco
+    # Zaliczki liczą się PER OKRES do 31.12 (art. 44 ust. 6): zaliczka za okres po zakończeniu
+    # działalności (np. kwartał zamknięty 30.06, wpłacony w lipcu) wchodzi do rozliczenia roku.
+    zaliczki_zaplacone_rocznie = wplaty.suma_zaplacona_za_okresy_do(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=f"{rok}-12"
+    )
     kwota_do_doplaty = podatek_nalezny_roczny - zaliczki_zaplacone_rocznie
 
     return DaneRoczneP36L(

@@ -531,5 +531,7 @@ def test_prog_mpp_liczy_rownowartosc_faktury_w_euro(cena: str, obowiazkowy: bool
     3529,41 EUR to 14 999,99 zł, a 3529,42 EUR to 15 000,04 zł (15 000,035 zaokrąglone do grosza)."""
     pozycja = replace(_poz("0 WDT", cena), zalacznik_15=True)
     assert (
-        _czy_mpp_obowiazkowy((pozycja,), Decimal(cena), date(2026, 8, 25), kurs=Decimal("4.2500")) is obowiazkowy
+        _czy_mpp_obowiazkowy(
+            (pozycja,), Decimal(cena), date(2026, 8, 25), nabywca_podatnik=True, kurs=Decimal("4.2500")
+        ) is obowiazkowy
     )

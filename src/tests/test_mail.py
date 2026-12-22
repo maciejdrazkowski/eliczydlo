@@ -358,7 +358,8 @@ def test_czesciowe_odrzucenie_podsumowania_zapisuje_wpis_przyjetych(
         )
     assert blad.value.kod == "mail.odbiorcy_odrzuceni"
     assert len(atrapa.wyslane) == 1
-    assert _wpisy_dziennika(conn) == ["podsumowanie_email_wyslane"]
+    # Ślad próby jest zatwierdzony przed siecią (f223a176d), wpis wysyłki po przyjęciu listu.
+    assert _wpisy_dziennika(conn) == ["podsumowanie_email_wyslane.proba", "podsumowanie_email_wyslane"]
 
 
 def test_awaria_transportu_zostawia_wpis_nieudana(
@@ -576,6 +577,10 @@ def test_zerwanie_przy_quit_po_przyjeciu_listu_nie_jest_bledem(
     [
         (smtplib.SMTPServerDisconnected("Connection unexpectedly closed"), True),
         (smtplib.SMTPRecipientsRefused({"a@test.example": (550, b"5.1.1 user unknown")}), False),
+        # Odrzucenie nadawcy (MAIL FROM), HELO i brak SMTPUTF8 przychodzą przed treścią listu: nic nie wyszło.
+        (smtplib.SMTPSenderRefused(553, b"5.7.1 sender not allowed", "nadawca@test.example"), False),
+        (smtplib.SMTPHeloError(501, b"bad HELO"), False),
+        (smtplib.SMTPNotSupportedError("SMTPUTF8 not supported"), False),
     ],
 )
 def test_komunikat_mowi_czy_list_mogl_dojsc(

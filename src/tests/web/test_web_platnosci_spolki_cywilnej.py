@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import oznacz_profil_vat
 from tests.web.pomocnicze_miesiaca import OKRES, kontekst, tekst_strony
 
@@ -38,6 +39,8 @@ def test_platnosci_spolki_cywilnej_vat_bez_pit_zaliczki_jako_informacja(
     rv.zasilanie_sprzedaz(baza_ksiegowa, faktura_id)
     baza_ksiegowa.commit()
 
+    # Bez deklaracji za poprzedni miesiąc program nie zgaduje P_39: zero wpisane jawnie, jak z deklaracji poza programem.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(baza_ksiegowa, OKRES, "0", kontekst=kontekst())
     dane = polecenia.pobierz_platnosci_miesiaca(
         ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst()
     )

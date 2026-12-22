@@ -91,7 +91,21 @@ def _zal() -> DaneFaktury:
     )
 
 
-def _roz(rozliczane: tuple[ZaliczkaRozliczana, ...] | None = None) -> DaneFaktury:
+# Zamówienie 3 x 10,02 zł netto przy 23 % (VAT 3 x 2,30 = 6,90, brutto 36,96) i 100,00 zł netto przy 8 %
+# (VAT 8,00, brutto 108,00). Zaliczka 36,96 zł w 23 %: K_P = 36,96 x 23 / 123 = 6,91, netto 30,05. Różnica
+# netto i VAT w 23 % to grosz, a brutto stawki wyczerpane: ROZ ma tylko 8 %.
+_ZAMOWIENIE_3_PO_10_02_I_8 = (
+    PozycjaFaktury(nazwa="Usługa A", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("10.02"), stawka_vat="23"),
+    PozycjaFaktury(nazwa="Usługa B", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("10.02"), stawka_vat="23"),
+    PozycjaFaktury(nazwa="Usługa C", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("10.02"), stawka_vat="23"),
+    PozycjaFaktury(nazwa="Usługa D", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("100.00"), stawka_vat="8"),
+)
+
+
+def _roz(
+    rozliczane: tuple[ZaliczkaRozliczana, ...] | None = None,
+    pozycje: tuple[PozycjaFaktury, ...] = _ZAMOWIENIE,
+) -> DaneFaktury:
     if rozliczane is None:
         rozliczane = (
             ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=_NR_KSEF_ZAL, zaliczka=_ZALICZKA),
@@ -104,7 +118,7 @@ def _roz(rozliczane: tuple[ZaliczkaRozliczana, ...] | None = None) -> DaneFaktur
         sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
         nabywca=_podmiot("5260250274", "Nabywca Testowy"),
         tryb_vat="vat",
-        pozycje=_ZAMOWIENIE,
+        pozycje=pozycje,
         rozliczone_zaliczki=rozliczane,
     )
 
@@ -169,6 +183,41 @@ def test_roz_odmawia_gdy_zaliczki_przekraczaja_zamowienie():
     )
     with pytest.raises(ValueError):
         _roz((nadmiar,))
+
+
+def test_roz_wyczerpana_stawka_23_nie_odmawia_przez_grosz_i_rozlicza_reszte_8():
+    """Brutto 23 % wyczerpane zaliczką 36,96 zł, a netto i VAT różnią się o grosz z zaokrągleń (30,06 zł netto
+    zamówienia wobec 30,05 zł zaliczki, 6,90 zł VAT wobec 6,91 zł). Bez poprawki odmowa, bo VAT wychodzi -0,01.
+    Po poprawce stawka 23 nie wchodzi do ROZ, a cała reszta to 8 %: netto 100,00, VAT 8,00, brutto 108,00."""
+    zaliczka = ZaliczkaRozliczana(
+        numer="ZAL/2026/1",
+        nr_ksef=_NR_KSEF_ZAL,
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("36.96"), stawka="23", data_otrzymania=date(2026, 3, 10)),
+    )
+    dane = _roz((zaliczka,), pozycje=_ZAMOWIENIE_3_PO_10_02_I_8)
+    assert dane.sumy_per_stawka() == {"8": (Decimal("100.00"), Decimal("8.00"))}
+    assert dane.netto == Decimal("100.00")
+    assert dane.vat == Decimal("8.00")
+    assert dane.brutto == Decimal("108.00")
+
+    xml = buduj_fa3(dane)
+    fa = etree.fromstring(xml).find("f:Fa", _NS)
+    assert fa.find("f:P_13_1", _NS) is None
+    assert fa.findtext("f:P_13_2", namespaces=_NS) == "100.00"
+    assert fa.findtext("f:P_14_2", namespaces=_NS) == "8.00"
+    assert fa.findtext("f:P_15", namespaces=_NS) == "108.00"
+    WalidatorXSD(_XSD).waliduj_lub_wyjatek(xml)
+
+
+def test_roz_prawdziwe_przekroczenie_brutto_stawki_nadal_odmawia():
+    """Zaliczka 36,97 zł przy zamówieniu 36,96 zł brutto w 23 %: brutto stawki przekroczone o grosz. Odmowa."""
+    nadmiar = ZaliczkaRozliczana(
+        numer="ZAL/2026/1",
+        nr_ksef=_NR_KSEF_ZAL,
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("36.97"), stawka="23", data_otrzymania=date(2026, 3, 10)),
+    )
+    with pytest.raises(ValueError, match=r"w stawce 23 są większe niż zamówienie w tej stawce \(brutto\)"):
+        _roz((nadmiar,), pozycje=_ZAMOWIENIE_3_PO_10_02_I_8)
 
 
 # --- baza: rejestr VAT, okres, powiązanie ZAL z ROZ ----------------------------
@@ -338,17 +387,17 @@ def test_zaliczka_nie_rozlicza_sie_dwa_razy(conn, tmp_path):
     )
     # Druga faktura rozliczająca tę samą zaliczkę zliczyłaby VAT dwa razy.
     with pytest.raises(FakturyError, match="już rozliczona"):
-        faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="5260250274")
+        faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="5260250274")
 
 
 def test_zaliczka_innego_nabywcy_jest_odmowa(conn, tmp_path):
     zaliczka_id = _wystawiona_zaliczka(
         conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10"
     )
-    faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="5260250274")
+    faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="5260250274")
 
     with pytest.raises(FakturyError) as blad:
-        faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="1234563218")
+        faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="1234563218")
 
     assert blad.value.kod == "faktury.zaliczka_innego_nabywcy"
 
@@ -385,9 +434,9 @@ def test_zaliczka_innego_nabywcy_bez_nip_i_innej_waluty_jest_odmowa(conn, tmp_pa
 
 def test_roz_bez_zaliczek_i_zaliczka_w_serii_fv_sa_odmowa(conn):
     with pytest.raises(FakturyError):
-        faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (), nabywca_nip="")
+        faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (), nabywca_nip="")
     with pytest.raises(FakturyError):
-        faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "FV", (1,), nabywca_nip="")
+        faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "FV", (1,), nabywca_nip="")
 
 
 # --- ROZ: zaliczka odejmowana netto i VAT w swojej stawce (art. 106f ust. 3) -----------------
@@ -469,6 +518,9 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
         typ_korekty=2,
         data_wystawienia=date(2026, 4, 2),
         termin_platnosci=None,
+        okres_obowiazku="2026-03",
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2026, 4, 2),
     )
     kor = zarezerwuj_numer(conn, 2026, "FK", koryguje_fakture_id=zal_id, typ_korekty=2)
     conn.execute(
@@ -505,7 +557,7 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
     assert zaliczka.zaliczka.kwota_zaplaty == Decimal("30000.00")
     assert zaliczka.zaliczka.stawka == "8"
     # Po korekcie rozliczenie jest dozwolone (odmowa z poprzednich wersji została zdjęta).
-    faktury_wystaw._sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zal_id,), nabywca_nip="5260250274")
+    faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zal_id,), nabywca_nip="5260250274")
     roz = DaneFaktury(
         numer="ROZ/2026/1",
         data_wystawienia=date(2026, 4, 30),
@@ -546,6 +598,7 @@ def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_pa
             przyczyna="Zaniżona kwota zaliczki",
             typ_korekty=2,
             data_wystawienia=date(2026, 4, 2),
+            dzisiaj=date(2026, 4, 2),
             termin_platnosci=None,
         )
 
@@ -573,6 +626,7 @@ def test_korekta_zaliczki_odmawia_gdy_rozliczenie_ma_nierozstrzygnieta_wysylke(c
             przyczyna="Zaniżona kwota zaliczki",
             typ_korekty=2,
             data_wystawienia=date(2026, 4, 2),
+            dzisiaj=date(2026, 4, 2),
             termin_platnosci=None,
         )
     assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
@@ -613,3 +667,134 @@ def test_odtworzenie_roz_bierze_identyfikacje_zaliczki_z_xml(conn, tmp_path):
     zaliczka_xml = etree.fromstring(buduj_fa3(odtworzone)).find("f:Fa/f:FakturaZaliczkowa", _NS)
     assert zaliczka_xml.findtext("f:NrKSeFZN", namespaces=_NS) == "1"
     assert zaliczka_xml.find("f:NrKSeFFaZaliczkowej", _NS) is None
+
+
+# --- ROZ z poprzedniej reguły: kwoty stawek i P_15 czyta się z XML (migracja 0433) ---------------
+#
+# Zamówienie 1000,00 zł netto przy 23 % i 1000,00 zł netto przy 8 %, zaliczka 1230,00 zł brutto w 23 %.
+# Do zapłaty 2310,00 − 1230,00 = 1080,00 zł. Poprzednia reguła dzieliła tę kwotę proporcją brutto zamówienia:
+# 23 % dostaje 1080,00 × 1230,00 / 2310,00 = 575,06 zł, 8 % reszty 504,94 zł. Netto i VAT wynikają z brutto:
+# 23 %: 575,06 / 1,23 = 467,53 zł netto, VAT 107,53 zł; 8 %: 504,94 / 1,08 = 467,54 zł netto, VAT 37,40 zł.
+# Program po zmianie reguły tych kwot nie wylicza, więc test wpisuje je do XML jak zapisała je poprzednia wersja.
+_ZAMOWIENIE_1000_23_I_8 = (
+    PozycjaFaktury(nazwa="Usługa A", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("1000.00"), stawka_vat="23"),
+    PozycjaFaktury(nazwa="Usługa B", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("1000.00"), stawka_vat="8"),
+)
+_NR_KSEF_ROZ_STARA = "1234563218-20260430-ABCDEF654321-AB"
+
+
+def _roz_starej_reguly(conn, tmp_path: Path) -> int:
+    """ROZ wystawiona poprzednią wersją programu: XML z kwotami tamtej reguły i `regula_sum = 1`. Zaliczka
+    1230,00 zł z numerem KSeF, rozliczona w całości."""
+    zal_id = _wystawiona_zaliczka(
+        conn,
+        tmp_path,
+        data_otrzymania="2026-03-10",
+        data_wystawienia="2026-03-10",
+        pozycje=_ZAMOWIENIE_1000_23_I_8,
+        nr_ksef=_NR_KSEF_ZAL,
+    )
+    zal_numer, zal_nr_ksef = conn.execute(
+        "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (zal_id,)
+    ).fetchone()
+    roz = zarezerwuj_numer(conn, 2026, "ROZ")
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = '2026-04-30', "
+        "data_sprzedazy = '2026-04-30', sprzedawca_nip = '1234563218', nabywca_nip = '5260250274', "
+        "nabywca_nazwa = 'Nabywca Testowy', tryb_vat = 'vat', netto = '935.07', vat = '144.93', "
+        "brutto = '1080.00', netto_przychodu = '2000.00', nr_ksef = ?, regula_sum = 1 WHERE id = ?",
+        (_NR_KSEF_ROZ_STARA, roz.id),
+    )
+    for lp, p in enumerate(_ZAMOWIENIE_1000_23_I_8, start=1):
+        conn.execute(
+            "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, "
+            "wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)",
+            (
+                roz.id,
+                lp,
+                p.nazwa,
+                str(p.ilosc),
+                p.jm,
+                str(p.cena_netto),
+                str(p.wartosc_netto),
+                p.stawka_vat,
+                str(p.kwota_vat(date(2026, 4, 30))),
+                str(p.wartosc_brutto(date(2026, 4, 30))),
+            ),
+        )
+    conn.execute(
+        "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)", (roz.id, zal_id)
+    )
+    dane = DaneFaktury(
+        numer=roz.numer,
+        data_wystawienia=date(2026, 4, 30),
+        data_sprzedazy=date(2026, 4, 30),
+        miejsce_wystawienia="Testowo",
+        sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
+        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        tryb_vat="vat",
+        pozycje=_ZAMOWIENIE_1000_23_I_8,
+        rozliczone_zaliczki=(
+            ZaliczkaRozliczana(
+                numer=zal_numer,
+                nr_ksef=zal_nr_ksef,
+                zaliczka=DaneZaliczki(
+                    kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=date(2026, 3, 10)
+                ),
+            ),
+        ),
+    )
+    # Nowa reguła wylicza całe 23 % jako zapłacone, więc w XML zostaje tylko 8 %. Starą kwotę 23 % dopisuje się ręcznie.
+    root = etree.fromstring(buduj_fa3(dane))
+    fa = root.find("f:Fa", _NS)
+    fa.find("f:P_13_2", _NS).text = "467.54"
+    fa.find("f:P_14_2", _NS).text = "37.40"
+    fa.find("f:P_15", _NS).text = "1080.00"
+    grupa_23 = etree.Element(f"{{{_NS_MAIN}}}P_13_1")
+    grupa_23.text = "467.53"
+    vat_23 = etree.Element(f"{{{_NS_MAIN}}}P_14_1")
+    vat_23.text = "107.53"
+    p13_2 = fa.find("f:P_13_2", _NS)
+    p13_2.addprevious(grupa_23)
+    p13_2.addprevious(vat_23)
+    sciezka = tmp_path / f"faktura-{roz.id}.xml"
+    sciezka.write_bytes(etree.tostring(root, xml_declaration=True, encoding="UTF-8"))
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", (str(sciezka), roz.id))
+    return roz.id
+
+
+def test_roz_starej_reguly_ma_w_rejestrze_kwoty_z_xml(conn, tmp_path):
+    roz_id = _roz_starej_reguly(conn, tmp_path)
+    odtworzona = faktury_odtworz.odtworz_z_bazy(conn, roz_id)
+    assert odtworzona.sumy_per_stawka() == {
+        "23": (Decimal("467.53"), Decimal("107.53")),
+        "8": (Decimal("467.54"), Decimal("37.40")),
+    }
+    assert odtworzona.brutto == Decimal("1080.00")
+    rv_model.zasilanie_sprzedaz(conn, roz_id)
+    wiersz = conn.execute(
+        "SELECT k_17, k_18, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (roz_id,)
+    ).fetchone()
+    # Rejestr niesie kwoty z XML: 8 % w K_17 i K_18, 23 % w K_19 i K_20.
+    assert tuple(wiersz) == ("467.54", "37.40", "467.53", "107.53")
+
+
+def test_roz_starej_reguly_daje_sie_skorygowac(conn, tmp_path):
+    roz_id = _roz_starej_reguly(conn, tmp_path)
+    korygowana = faktury_odtworz.odtworz_z_bazy(conn, roz_id)
+    faktury_odtworz.sprawdz_odtworzenie(korygowana, (tmp_path / f"faktura-{roz_id}.xml").read_bytes())
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        korygowana,
+        nr_ksef_korygowanej=_NR_KSEF_ROZ_STARA,
+        nowe_netto={2: Decimal("1100.00")},
+        przyczyna="Zmiana wartości usługi B",
+        typ_korekty=2,
+        data_wystawienia=date(2026, 5, 4),
+        termin_platnosci=None,
+    )
+    korekta = zbuduj("FK/2026/1")
+    # Korekta podnosi 8 % o 100,00 zł netto i 8,00 zł VAT. Przed korektą do zapłaty zostało 1080,00 zł z XML.
+    assert korekta.kwota_przed_korekty == Decimal("1080.00")
+    assert korekta.sumy_per_stawka() == {"8": (Decimal("100.00"), Decimal("8.00"))}
+    assert korekta.brutto == Decimal("108.00")

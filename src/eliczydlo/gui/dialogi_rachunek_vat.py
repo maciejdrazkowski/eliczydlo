@@ -168,10 +168,10 @@ class DialogObnizenie(QDialog):
         self._data_zaplaty.setPlaceholderText("RRRR-MM-DD, dzień obciążenia rachunku VAT")
         self._stopa = QLineEdit()
         self._stopa.setObjectName("rachunek_vat_obnizenie_stopa")
-        self._stopa.setPlaceholderText("np. 5,75")
+        self._stopa.setPlaceholderText("np. 5,75: stopa obowiązująca na dwa dni robocze przed dniem zapłaty")
         self._zrodlo = QLineEdit()
         self._zrodlo.setObjectName("rachunek_vat_obnizenie_zrodlo")
-        self._zrodlo.setPlaceholderText("komunikat NBP z datą")
+        self._zrodlo.setPlaceholderText("komunikat NBP z datą obowiązywania stopy")
         # Obniżenie przysługuje tylko przy całej zapłacie z rachunku VAT, więc program pyta, a nie zakłada.
         self._w_calosci = QCheckBox("Całe zobowiązanie zapłacono z rachunku VAT (art. 108d)")
         self._w_calosci.setObjectName("rachunek_vat_obnizenie_w_calosci")
@@ -318,8 +318,10 @@ class DialogRachunekVat(QDialog):
                 str(o.obnizenie),
             )
             for kolumna, tekst in enumerate(wartosci):
-                self._obnizenia.setItem(indeks, kolumna, QTableWidgetItem(tekst))
-            self._obnizenia.item(indeks, 0).setData(Qt.ItemDataRole.UserRole, o.id)
+                pozycja = QTableWidgetItem(tekst)
+                if kolumna == 0:
+                    pozycja.setData(Qt.ItemDataRole.UserRole, o.id)
+                self._obnizenia.setItem(indeks, kolumna, pozycja)
 
     def _zaznaczenie(self) -> tuple[int, bool] | None:
         pozycja = self._wnioski.item(self._wnioski.currentRow(), 0)
@@ -392,7 +394,7 @@ class DialogRachunekVat(QDialog):
         odpowiedz = QMessageBox.question(
             self,
             "Usunięcie wpisu obniżenia",
-            f"Usunąć wpis obniżenia nr {id_wpisu}? Plik JPK_V7M z P_67 trzeba wygenerować ponownie.",
+            f"Usunąć wpis obniżenia nr {id_wpisu}? Plik JPK z P_67 za ten okres trzeba wygenerować ponownie.",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return

@@ -116,7 +116,9 @@ from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import do_bajtow
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import amortyzacja_stawki
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import profil as podatki_profil
 
 #: targetNamespace `JPK_ST(1)_v1-2.xsd` — INNY niż JPK_PKPiR(3)
@@ -492,6 +494,8 @@ class WynikGeneracjiST:
     sciezka_xml: Path
     dane: DaneRokuST
     xml_bytes: bytes
+    #: Odpisy, których nie da się już zaksięgować (plik powstaje bez nich); pusta, gdy nic takiego nie ma.
+    ostrzezenia: tuple[str, ...]
 
 
 def _wymagaj_pkpir(conn: sqlite3.Connection, rok: int) -> None:
@@ -511,6 +515,66 @@ def _wymagaj_pkpir(conn: sqlite3.Connection, rok: int) -> None:
         )
 
 
+def _kontroluj_odpisy(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[str, ...]:
+    """Kontrola odpisów planu do 31 grudnia roku. Rata, którą da się jeszcze zaksięgować (miesiąc otwarty, rok
+    z remanentem), odmawia: G_14 i G_15 sumują tylko zaksięgowane odpisy, więc bez niej plik byłby zaniżony bez
+    ostrzeżenia. Rata, której już nie da się zaksięgować (miesiąc zamknięty albo rok bez remanentu, np. sprzed pracy
+    w programie), nie wróci do księgi, a plan jest narastający, więc odmowa zablokowałaby plik na zawsze. Te raty
+    idą do pliku z ostrzeżeniem z listą miesięcy. Rata o kwocie zero nie jest brakiem. Zbycie kończy plan, więc raty
+    po nim nie wchodzą. Miesiąc po końcu KPiR (zakończenie albo przekształcenie) nie ma ani odmowy, ani ostrzeżenia:
+    odpis za ten miesiąc nie da się wpisać do księgi w ogóle, więc nie jest brakiem w pliku."""
+    koniec = f"{rok}-12"
+    koniec_ksiegi = podatki_cit.koniec_kpir(cfg, conn)
+    srodki = conn.execute(
+        "SELECT id, nazwa FROM srodek_trwaly WHERE data_przyjecia <= ? ORDER BY data_przyjecia, id",
+        (f"{rok}-12-31",),
+    ).fetchall()
+    do_zaksiegowania: list[str] = []
+    bez_mozliwosci: list[str] = []
+    for srodek in srodki:
+        srodek_id = int(srodek[0])
+        for rata in kpir_srodki_trwale.plan_odpisow(conn, srodek_id):
+            if rata.miesiac <= koniec and not rata.zaksiegowany and rata.kwota != 0:
+                if koniec_ksiegi is not None and date.fromisoformat(f"{rata.miesiac}-01") > koniec_ksiegi:
+                    continue
+                if kpir_srodki_trwale.da_sie_zaksiegowac_odpis(conn, rata.miesiac):
+                    do_zaksiegowania.append(f"{srodek[1]} (id={srodek_id}) za {rata.miesiac}: {rata.kwota} zł")
+                else:
+                    bez_mozliwosci.append(f"{srodek[1]} (id={srodek_id}) {rata.miesiac}")
+    if do_zaksiegowania:
+        raise VatJpkError(
+            f"JPK_ST za {rok} nie powstał: {len(do_zaksiegowania)} odpisów z planu nie jest "
+            "zaksięgowanych w KPiR. Brakuje: " + "; ".join(do_zaksiegowania) + ". CO ZROBIĆ: "
+            "zaksięguj każdy brakujący odpis poleceniem `kpir srodek-trwaly odpis --id <id> "
+            "--miesiac <RRRR-MM>` i wygeneruj plik ponownie. Plik nie został zapisany.",
+            kod="jpk.st_odpisy_niezaksiegowane",
+        )
+    if not bez_mozliwosci:
+        return ()
+    return (
+        f"Odpisów: {len(bez_mozliwosci)}, nie da się już zaksięgować (miesiąc zamknięty albo brak "
+        "remanentu za rok), więc nie ma ich w pliku, a G_14 i G_15 liczą tylko zaksięgowane odpisy: "
+        + "; ".join(bez_mozliwosci)
+        + ". Sprawdź to przed złożeniem pliku.",
+    )
+
+
+@dataclass(frozen=True)
+class PrzygotowanieST:
+    """Ewidencja za rok po kontroli. Podgląd i generacja biorą ją z tej samej funkcji."""
+
+    dane: DaneRokuST
+    ostrzezenia: tuple[str, ...]
+
+
+def przygotuj(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> PrzygotowanieST:
+    """Jedna kontrola przed podglądem i generacją JPK_ST: forma na 31.12, odpisy planu i kompletność ewidencji.
+    Podgląd kończy się więc odmową dokładnie wtedy, gdy plik by nie powstał."""
+    _wymagaj_pkpir(conn, rok)
+    dane = zbierz(conn, rok)
+    return PrzygotowanieST(dane=dane, ostrzezenia=_kontroluj_odpisy(cfg, conn, rok))
+
+
 def generuj(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -524,8 +588,8 @@ def generuj(
     lokalnie, bez sieci) i zwraca bajty wraz ze ścieżką `20_BIEZACE/{rok}/jpk/`.
     Niczego nie zapisuje na dysk: zapis robi `uslugi.jpk.generuj_st` przez
     `core.plik_wyniku`, z wpisem w dzienniku."""
-    _wymagaj_pkpir(conn, rok)
-    dane = zbierz(conn, rok)
+    przygotowanie = przygotuj(cfg, conn, rok)
+    dane = przygotowanie.dane
     wytworzenie = data_wytworzenia or zegar.teraz()
 
     # Kolejność walidacji configu jest umowna, ale ŚWIADOMA — patrz
@@ -572,4 +636,10 @@ def generuj(
 
     sciezka_xml = cfg.sciezka("biezace") / str(rok) / "jpk" / f"JPK_ST_{rok}.xml"
 
-    return WynikGeneracjiST(rok=rok, sciezka_xml=sciezka_xml, dane=dane, xml_bytes=xml_bytes)
+    return WynikGeneracjiST(
+        rok=rok,
+        sciezka_xml=sciezka_xml,
+        dane=dane,
+        xml_bytes=xml_bytes,
+        ostrzezenia=przygotowanie.ostrzezenia,
+    )

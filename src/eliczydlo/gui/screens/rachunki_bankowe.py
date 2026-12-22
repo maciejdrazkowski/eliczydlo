@@ -302,7 +302,9 @@ class EkranRachunkiBankowe(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._watek = watek
-        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony, na_odswiezenie_kopii=self._pokaz
+        )
         self._wiersze: tuple[WierszRachunku, ...] = ()
 
         self._naglowek = naglowek_ekranu("Kartoteki — Rachunki bankowe")

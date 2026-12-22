@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import sqlite3
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -25,7 +26,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import model as kpir_model
-from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, pit36l_roczny, pit36l_xml, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import zaliczki_sposob
@@ -34,6 +35,7 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import REPO_ROOT, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.test_podatki_pit36_roczny import _dzialalnosc_zakonczona_w_czerwcu
 
 _GOLDEN = REPO_ROOT / "src" / "tests" / "golden"
 _GOLDEN_2025 = _GOLDEN / "PIT-36L_2025_syntetyczny.xml"
@@ -286,6 +288,7 @@ def _config(tmp_path: Path, *, bez: str | None = None) -> Path:
         + linie["adres_zamieszkania"]
         + "\n[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\nbiezace = "biezace"\n\n'
+        '[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\n\n'
         "[jpk]\n" + linie["kod_urzedu_skarbowego"],
         encoding="utf-8",
     )
@@ -307,11 +310,16 @@ def _przychod(conn: sqlite3.Connection, miesiac: str, kwota: str, nr: int) -> No
     )
 
 
-def _zbuduj_rok_2026(conn: sqlite3.Connection, kod_urzedu: str = "0202") -> None:
+def _zbuduj_rok_2026(
+    conn: sqlite3.Connection,
+    kod_urzedu: str = "0202",
+    przed_zamknieciem: Callable[[sqlite3.Connection], None] | None = None,
+) -> None:
     """Rok 2026 od 13.07: przychód co miesiąc (rośnie zaliczka narastająca),
     koszt 1 000 zł w sierpniu, remanenty zerowe, składka zapłacona w 2026
     za VII–XI, zaliczki zapłacone za VII–XI (grudniowe — w 2027, poza
-    ewidencją tego testu)."""
+    ewidencją tego testu). `przed_zamknieciem` działa, zanim miesiące się
+    zamkną: zbycie wymaga otwartego miesiąca."""
     zasiej_zbieg_tytulow(conn)
     oznacz_profil_vat(conn, kod_urzedu_skarbowego=kod_urzedu)
     kpir_model.zapisz_remanent_poczatkowy(
@@ -322,10 +330,10 @@ def _zbuduj_rok_2026(conn: sqlite3.Connection, kod_urzedu: str = "0202") -> None
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
         ) VALUES ('9999999999-20260805-ABCDEF123456-A1', 'FZ/1', '1112223344',
                   'Dostawca', '1122003017', '2026-08-05', '2026-08-05', '2026-08-05',
-                  '2026-08-05', '1000.00', '230.00', '1230.00', 'PLN', 'x.xml')
+                  '2026-08-05', '1000.00', '230.00', '1230.00', 'PLN', 'x.xml', 'ok')
         """
     )
     conn.commit()
@@ -344,6 +352,8 @@ def _zbuduj_rok_2026(conn: sqlite3.Connection, kod_urzedu: str = "0202") -> None
         start=1,
     ):
         _przychod(conn, miesiac, kwota, nr)
+    if przed_zamknieciem is not None:
+        przed_zamknieciem(conn)
     for m in range(7, 13):
         zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
     zamkniecie_roku.zapisz_remanent_koncowy(
@@ -1001,6 +1011,35 @@ def test_zaliczki_uproszczone_zaznaczone_w_p18_i_stale_jedna_dwunasta_podatku(co
     ] * 5
 
 
+@pytest.fixture
+def conn_zamkniety_w_czerwcu(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "zamkniety_w_czerwcu.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_zamkniecie_w_czerwcu_zaliczki_do_grudnia_z_zerami_po_zakonczeniu_i_xml_przechodzi_xsd(
+    conn_zamkniety_w_czerwcu,
+):
+    """Działalność zakończona 30.06: lista zaliczek ma wiersze od I do XII, a VII–XII są zerowe (nic nie
+    przybywa do należnych po zakończeniu). XSD wzoru 2026 (PIT-36L(21) v2-0E) nie wymaga wierszy po
+    zakończeniu: grupy miesięczne są opcjonalne (`minOccurs="0"`). Gdy grupa XII jest obecna, P_114 i P_135
+    są wymagane, więc kod wpisuje wszystkie dwanaście miesięcy, a zera po zakończeniu są dopuszczalne.
+    `buduj_xml` waliduje XSD przed zwróceniem pliku, więc samo wywołanie dowodzi zgodności."""
+    conn = conn_zamkniety_w_czerwcu
+    _dzialalnosc_zakonczona_w_czerwcu(conn, 2026, forma="liniowy")
+
+    dane, zaliczki, xml = _zeznanie_z_bazy(conn)
+
+    assert [z.miesiac for z in zaliczki] == list(range(1, 13))
+    assert all(z.nalezna == _D("0") and z.zaplacona == _D("0") for z in zaliczki if z.miesiac >= 7)
+    assert sum((z.nalezna for z in zaliczki), _D("0")) == dane.zaliczki_nalezne_rocznie
+    # Wiersze po zakończeniu (VII–XII) są w XML jako zera: należna P_109–P_114, zapłacona P_130–P_135.
+    for poz in ("P_109", "P_110", "P_111", "P_112", "P_113", "P_114", "P_130", "P_131", "P_132", "P_133", "P_134", "P_135"):
+        assert _wartosc(xml, poz) == _D("0")
+
+
 def test_zaliczki_miesieczne_nie_zglaszaja_sposobu_w_zeznaniu(conn):
     _ksiega_sierpien_grudzien(conn)
 
@@ -1055,3 +1094,98 @@ def test_skladki_spoleczne_zaplacone_w_poz_40_i_podstawa_po_nich():
     assert _wartosc(xml, "P_50") == _D("76100")
     assert _wartosc(xml, "P_73") == _D("76100")
     assert _wartosc(xml, "P_81") == _D("14459")
+
+
+# --- brama zbycia bez atrapy: prawdziwa sprzedaż z ewidencji i z faktury ---------
+
+
+def _srodek_w_ewidencji(conn: sqlite3.Connection) -> int:
+    """Laptop 12 000 zł przyjęty 15.07.2026. Pierwszy odpis dopiero za sierpień,
+    więc przed zbyciem w lipcu nie ma rat do zaksięgowania."""
+    return srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+
+def test_brama_zbycia_bez_atrapy_widzi_sprzedaz_w_roku(jdg):
+    # Ręcznie: sprzedaż 20.07.2026 za 15 000 zł bez faktury. Przychód 15 000 zł (kol. 10) i koszt
+    # 12 000 zł (wartość niezamortyzowana, odpłatne zbycie) trafiają do wylaczenie_ze_skladki z rokiem 2026.
+    _cfg, conn = jdg
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek = _srodek_w_ewidencji(conn)
+    assert not pit36l_xml.zbycie_skladnika_w_roku(conn, 2026)
+
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek,
+        data_zbycia=date(2026, 7, 20),
+        przyczyna="S",
+        dokument="FV 1/07/2026",
+        przychod=Decimal("15000"),
+    )
+
+    assert pit36l_xml.zbycie_skladnika_w_roku(conn, 2026)
+    assert not pit36l_xml.zbycie_skladnika_w_roku(conn, 2025)
+    assert not pit36l_xml.zbycie_skladnika_w_roku(conn, 2027)
+
+
+def test_zbycie_za_fakture_bez_kosztu_jest_w_bramie(jdg):
+    # Ręcznie: faktura sprzedaży 20.07.2026 za 15 000 zł jest już w KPiR (kol. 11). Przyczyna „K” nie
+    # daje kosztu, więc zbycie nie zakłada wpisu KPiR i srodek_trwaly.kpir_wpis_zbycia_id zostaje puste.
+    # Wyłączenie 15 000 zł z podstawy i poz. 36 PIT/B istnieją mimo to, więc brama musi odmówić.
+    _cfg, conn = jdg
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek = _srodek_w_ewidencji(conn)
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-07",
+        data_zdarzenia=date(2026, 7, 20),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura FV 1/07/2026",
+        kwota_netto=Decimal("15000"),
+        nip_pracodawcow=[],
+    )
+    wpis_faktury = conn.execute(
+        "SELECT id FROM kpir_wpis WHERE rok = 2026 AND miesiac = '2026-07'"
+    ).fetchone()[0]
+
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek,
+        data_zbycia=date(2026, 7, 20),
+        przyczyna="K",
+        dokument="FV 1/07/2026",
+        przychod_z_kpir_wpisu_id=wpis_faktury,
+    )
+
+    assert conn.execute("SELECT kpir_wpis_zbycia_id FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()[0] is None
+    assert pit36l_xml.zbycie_skladnika_w_roku(conn, 2026)
+
+
+def test_zbycie_w_roku_odmawia_zeznania_bez_pliku(jdg):
+    cfg, conn = jdg
+
+    def sprzedaz(c: sqlite3.Connection) -> None:
+        srodki_trwale.zbadz_skladnik(
+            c,
+            _srodek_w_ewidencji(c),
+            data_zbycia=date(2026, 7, 20),
+            przyczyna="S",
+            dokument="FV 1/07/2026",
+            przychod=Decimal("15000"),
+        )
+
+    _zbuduj_rok_2026(conn, przed_zamknieciem=sprzedaz)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    assert blad.value.kod == "podatki.zeznanie_nieobslugiwane"
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml").exists()

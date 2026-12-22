@@ -130,7 +130,8 @@ def test_zalacznik_laduje_na_dysku_w_rejestrze_i_w_dzienniku(klient, konto, zega
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
     odp = _wgraj(klient, csrf, "zestawienie 2026.pdf", PDF)
     assert odp.status_code == 200, odp.text
-    assert "wszedł do rejestru dokumentów" in odp.text
+    # Komunikat z 4d5592f56: dokument dostaje datę roku, więc trafia na listę roku.
+    assert "wpisano do rejestru dokumentów z datą roku" in odp.text
     pliki = _pliki(ustawienia)
     assert len(pliki) == 1 and pliki[0].name.endswith("-zestawienie 2026.pdf")
     assert pliki[0].read_bytes() == PDF  # bajt w bajt, nic nie zmieniono w drodze
@@ -146,7 +147,7 @@ def test_zalacznik_jeden_wiersz_a_ta_sama_tresc_pod_nowym_tokenem_to_duplikat(
     pierwszy = _wgraj(klient, csrf, "a.pdf", PDF)
     drugi = _wgraj(klient, csrf, "a.pdf", PDF)
     assert pierwszy.status_code == drugi.status_code == 200
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
     trzeci = _wgraj(klient, csrf, "inna-nazwa.pdf", PDF, token=TOKEN + "x")
     assert trzeci.status_code == 200 and "już jest w rejestrze" in trzeci.text
@@ -320,7 +321,7 @@ def test_dodanie_straty_z_zeznania_zapisuje_wiersz_i_dziennik(klient, konto, zeg
     csrf = zaloguj(klient, zegar)
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
     odp = _straty(klient, csrf, "dodaj", "token-straty-dodaj-0123456789abcdef",
-                  rok_powstania="2025", kwota="100000,00", odliczono_przed="0", uwagi="")
+                  rok_powstania="2025", kwota="100000,00", odliczono_przed="0", jednorazowe_przed_programem="nie", uwagi="")
     assert odp.status_code == 200, odp.text
     assert "Zapisano stratę" in odp.text
     wiersz = baza_ksiegowa.execute("SELECT rok_powstania, kwota, pochodzenie FROM strata_z_lat").fetchone()
@@ -335,7 +336,7 @@ def test_wyliczenie_straty_z_ksiag_zapisuje_strate_z_dochodu_ujemnego(
     rok_gotowy_do_zamkniecia(baza_ksiegowa)  # wpis kosztowy 100 zł: dochód roku −100 zł
     csrf = zaloguj(klient, zegar)
     odp = _straty(klient, csrf, "z-ksiag", "token-straty-zksiag-0123456789abcdef",
-                  rok_powstania=str(ROK), odliczono_przed="0")
+                  rok_powstania=str(ROK), odliczono_przed="0", jednorazowe_przed_programem="nie")
     assert odp.status_code == 200, odp.text
     wiersz = baza_ksiegowa.execute("SELECT rok_powstania, kwota, pochodzenie FROM strata_z_lat").fetchone()
     assert tuple(wiersz) == (ROK, "100.00", "ksiegi")
@@ -349,7 +350,7 @@ def test_odliczenie_ponad_polowe_odmowa_bez_zapisu_a_w_granicy_zapisuje(
     _rok_z_przychodem(baza_ksiegowa, 80000)
     csrf = zaloguj(klient, zegar)
     _straty(klient, csrf, "dodaj", "token-straty-odlicz-dodaj-0123456789abcdef",
-            rok_powstania="2025", kwota="100000,00", odliczono_przed="0", uwagi="")
+            rok_powstania="2025", kwota="100000,00", odliczono_przed="0", jednorazowe_przed_programem="nie", uwagi="")
     strata_id = baza_ksiegowa.execute("SELECT id FROM strata_z_lat").fetchone()[0]
 
     zle = _straty(klient, csrf, "odlicz", "token-straty-odlicz-zle-0123456789abcdef",
@@ -369,7 +370,7 @@ def test_usuniecie_odliczenia_wymaga_pisemnego_potwierdzenia(klient, konto, zega
     _rok_z_przychodem(baza_ksiegowa, 80000)
     csrf = zaloguj(klient, zegar)
     _straty(klient, csrf, "dodaj", "token-straty-usunod-dodaj-0123456789abcdef",
-            rok_powstania="2025", kwota="100000,00", odliczono_przed="0", uwagi="")
+            rok_powstania="2025", kwota="100000,00", odliczono_przed="0", jednorazowe_przed_programem="nie", uwagi="")
     strata_id = baza_ksiegowa.execute("SELECT id FROM strata_z_lat").fetchone()[0]
     _straty(klient, csrf, "odlicz", "token-straty-usunod-odlicz-0123456789abcdef",
             strata=str(strata_id), kwota="50000,00", jednorazowe="")
@@ -393,7 +394,7 @@ def test_usuniecie_straty_z_odliczeniem_odmowa_a_bez_odliczen_usuwa_wiersz(
     _rok_z_przychodem(baza_ksiegowa, 80000)
     csrf = zaloguj(klient, zegar)
     _straty(klient, csrf, "dodaj", "token-straty-usun-dodaj-0123456789abcdef",
-            rok_powstania="2025", kwota="100000,00", odliczono_przed="0", uwagi="")
+            rok_powstania="2025", kwota="100000,00", odliczono_przed="0", jednorazowe_przed_programem="nie", uwagi="")
     strata_id = baza_ksiegowa.execute("SELECT id FROM strata_z_lat").fetchone()[0]
     _straty(klient, csrf, "odlicz", "token-straty-usun-odlicz-0123456789abcdef",
             strata=str(strata_id), kwota="50000,00", jednorazowe="")

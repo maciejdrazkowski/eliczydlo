@@ -71,7 +71,7 @@ zapłacony przed 90. dniem (`cit.zly_dlug_zaplacony`); okres zamknięty
 
 Każdy wpis to wiersz `roznica_podatkowa` plus wiersz w `zly_dlug_cit`
 (migracja 0196), który wiąże go z rozrachunkiem i etapem. Jeden rozrachunek ma
-co najwyżej jeden wpis na etap. Wiersz `zly_dlug_cit` nie zmienia się po zapisie.
+co najwyżej jeden wpis na etap. Wiersz `zly_dlug_cit` nie zmienia się po zapisie, z jednym wyjątkiem: pusty znacznik podmiotu (`entity_id`) może zostać uzupełniony (migracja 0372).
 
 ### Wybory za właściciela
 
@@ -82,3 +82,13 @@ co najwyżej jeden wpis na etap. Wiersz `zly_dlug_cit` nie zmienia się po zapis
   wśród kandydatów.
 - Program nie łączy ulgi z VAT: korektę VAT (art. 89a i 89b ustawy o VAT) pokazuje
   Skrzynka pracy w tej samej pozycji, bez wpisu.
+
+## Stan cywilny i ulga na dzieci w PIT-36 (art. 27f ust. 2 pkt 1 ustawy o PIT)
+
+Stan cywilny za rok ma trzy wartości (`pit36_xml.STANY_CYWILNE`), a próg ulgi na jedno dziecko zależy od niego:
+
+- `malzenstwo_caly_rok`: małżeństwo przez cały rok, próg 112 000 zł łącznie z dochodem małżonka (lit. a);
+- `slub_w_trakcie_roku`: małżeństwo zawarte w trakcie roku, próg 56 000 zł z dochodu samego podatnika (lit. b, „w tym również przez część roku”); dochód małżonka do progu nie wchodzi;
+- `inny`: próg 56 000 zł z dochodu podatnika, a samotne wychowywanie (art. 6 ust. 4c) to flaga dziecka w `pit36_ulgi`.
+
+Wspólne rozliczenie przy ślubie w trakcie roku jest dozwolone (art. 6 ust. 2 pkt 2) i wymaga danych małżonka; rozliczenie osobne nie wymaga jego dochodu. Brak stanu przy uldze na dzieci to odmowa, a program nie zgaduje progu. Okno, strona i CLI wołają te same funkcje. Stan zapisany przed migracją 0411 zostaje (ta sama tabela `zeznanie_pit36_dane`, przebudowana z nowym CHECK).

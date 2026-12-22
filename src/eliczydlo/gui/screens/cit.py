@@ -272,14 +272,6 @@ class EkranCit(QWidget):
         self._zakladki.addTab(self._zbuduj_roznice(), "Różnice")
         self._widok_zaliczka = self._zbuduj_zaliczka()
         self._zakladki.addTab(self._widok_zaliczka, "Zaliczka")
-        # Podłączone PO `addTab`: pierwsze `addTab` samo emituje
-        # `currentChanged(0)`, a wtedy `_widok_zaliczka` jeszcze nie
-        # istnieje. Zakładka „Zaliczka" jest jedynym miejscem, gdzie
-        # ekran POTRZEBUJE listy okresów i odpowiedzi „czy jest
-        # kartoteka" — pobiera je przy wejściu, nie przy starcie okna,
-        # żeby spółka nie płaciła dwóch zleceń kolejki za ekran, na
-        # który w tej sesji może nie wejść.
-        self._zakladki.currentChanged.connect(self._zakladka_zmieniona)
 
         uklad = QVBoxLayout(self)
         self._panel_cit8 = PanelCit8(cfg, watek)
@@ -315,16 +307,14 @@ class EkranCit(QWidget):
         ):
             self._watek.router_bledow.zarejestruj(polecenie, self._blad)
 
-    def _zakladka_zmieniona(self, numer: int) -> None:
-        widok = self._zakladki.widget(numer)
-        if widok is self._widok_roznice and self._lista_okresow_roznice.count() <= 1:
-            self.odswiez_okresy()
-        if widok is not self._widok_zaliczka:
-            return
-        if self._lista_okresow.count() <= 1:
-            self.odswiez_okresy()
-        if self._profil_obecny is None:
-            self.odswiez_profil()
+    def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
+        # Kartoteka i okresy czytane przy KAŻDYM pokazaniu ekranu: okres otwarty w Księgach albo kartoteka
+        # ustalona gdzie indziej nie mogą zostać pod starym stanem. Konstrukcja okna tego nie czyta, bo ekran
+        # bywa budowany ukryty, a zlecenie kolejki płaci się dopiero przy wejściu na niego.
+        super().showEvent(zdarzenie)
+        self.odswiez_profil()
+        self.odswiez_okresy()
+        self.odswiez_roznice()
 
     # --- zakładka Profil ------------------------------------------------
 
@@ -591,7 +581,7 @@ class EkranCit(QWidget):
             self._etykieta_zle_dlugi.setText(
                 "\n".join(
                     f"rozrachunek {k.rozrachunek_id}: {k.rodzaj}, NIP {k.kontrahent_nip}, "
-                    f"{k.pozostalo} zł, 90. dzień {k.dzien_90.isoformat()}, etap {k.etap}"
+                    f"{polecenia.kwota_zlego_dlugu_tekst(k)}, 90. dzień {k.dzien_90.isoformat()}, etap {k.etap}"
                     for k in lista
                 )
             )
@@ -675,14 +665,14 @@ class EkranCit(QWidget):
             wiersz_dane.addWidget(pole, 1)
 
         wiersz_opis = QHBoxLayout()
-        for etykieta, pole in (
+        for etykieta, kontrolka in (
             ("Opis:", self._pole_roznica_opis),
             ("Podstawa prawna:", self._pole_roznica_podstawa),
             ("Charakter przychodu niepodatkowego:", self._wybor_charakteru),
             ("Rok ujęcia w księgach (K_6):", self._pole_rok_ujecia),
         ):
             wiersz_opis.addWidget(QLabel(etykieta))
-            wiersz_opis.addWidget(pole, 1)
+            wiersz_opis.addWidget(kontrolka, 1)
 
         self._przycisk_dodaj_roznice = QPushButton("Ujmij korektę")
         self._przycisk_dodaj_roznice.setEnabled(False)
@@ -872,10 +862,18 @@ class EkranCit(QWidget):
         self._wiersze_roznic = dane.wiersze
         self._ustaw_stan_korekty()
         if not dane.okres_nazwa:
+            wybierz = self._lista_okresow_roznice.count() > 1
             self._etykieta_okres_korekty.setText(
                 _WYBIERZ_OKRES_ROZNICE
-                if self._lista_okresow_roznice.count() > 1
+                if wybierz
                 else "Korekta wymaga okresu obrotowego: zakłada go polecenie `ksiegi okres otworz`."
+            )
+            # Gdy okresy są, a żaden nie wybrany, pusty stan nie może mówić, że okresu nie ma.
+            self._pusty_roznice.ustaw(
+                stan=STAN_INFORMACJA,
+                ilustracja="pusty-dokumenty",
+                naglowek="Nie wybrano okresu obrotowego" if wybierz else "Nie ma żadnego okresu obrotowego",
+                opis=_WYBIERZ_OKRES_ROZNICE if wybierz else _BRAK_OKRESU_ROZNICE,
             )
             self._etykieta_okres_roznice.setText("Okres obrotowy: —")
             self._etykieta_roznice_puste.setVisible(False)
@@ -1096,7 +1094,16 @@ class EkranCit(QWidget):
     def _miesiac_zmieniony(self, tekst: str) -> None:
         self._ustaw_stan_przyciskow_zaliczki()
 
+    def _wyczysc_warunki_stawki(self) -> None:
+        """Odpowiedzi o warunkach stawki 9% i napis kursu art. 38ae należą do okresu albo podmiotu, który je
+        potwierdził. Po zmianie okresu zostawałyby pod innym rokiem, a „Potwierdź warunki” zapisałby je dla niego."""
+        for pole in self._wybory_stawki.values():
+            pole.setCurrentIndex(0)
+        self._etykieta_kurs_38ae.setText("")
+        self._etykieta_stawka.setText("")
+
     def _okres_zmieniony(self, numer: int) -> None:
+        self._wyczysc_warunki_stawki()
         self._ustaw_stan_przyciskow_zaliczki()
         self._ustaw_stan_stawki()
         self._przycisk_kurs_38ae.setEnabled(self._wybrany_okres_id() is not None)
@@ -1167,6 +1174,9 @@ class EkranCit(QWidget):
         self._ustaw_stan_przyciskow_zaliczki()
 
     def _policz_zaliczke(self) -> None:
+        # Wynik poprzedniego miesiąca znika przed zleceniem, także gdy program odmówi:
+        # inaczej zostaje pod polem nowego miesiąca jako liczba, której nikt nie policzył.
+        self._panel_zaliczka.wyczysc()
         miesiac = self._pole_miesiac.text().strip()
         if not miesiac:
             return
@@ -1248,6 +1258,7 @@ class EkranCit(QWidget):
         self._stos_profil.setCurrentWidget(self._pusty_profil)
         self._tabela_historia.setRowCount(0)
         self._etykieta_okres_roznice.setText("Okres obrotowy: —")
+        self._wyczysc_warunki_stawki()
         # Lista okresów należy do PODMIOTU: po przełączeniu wraca do „nie wybrano” przed
         # przeliczeniem przycisków korekty, bo ten czyta wybrany okres z listy.
         self._lista_okresow_roznice.blockSignals(True)
@@ -1359,7 +1370,12 @@ class EkranCit(QWidget):
             self._pole_zle_dlugi.clear()
             self._potwierdzenie_zle_dlugi.setChecked(False)
             self._pole_koszt_zle_dlugi.clear()
-            self.odswiez_zle_dlugi()
+            # Ujęta korekta jest już w ewidencji różnic, więc przy wybranym okresie ta ewidencja czyta się od nowa.
+            # `odswiez_roznice` odświeża też karty z art. 18f; bez okresu zostaje samo odświeżenie tych kart.
+            if self._okres_roznice_id is not None:
+                self.odswiez_roznice()
+            else:
+                self.odswiez_zle_dlugi()
 
     def _odmowa_pod_przyciskiem(self, id_polecenia: object, wyjatek: BaseException) -> None:
         """Odmowa usługi zostaje pod przyciskiem, który ją wywołał, a nie w oknie zasłaniającym

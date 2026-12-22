@@ -54,10 +54,18 @@ class EkranFakturyKorekty(QWidget):
         self._typ.addItem("1 — skutek w dacie ujęcia faktury pierwotnej", 1)
         self._typ.addItem("2 — skutek w dacie wystawienia korekty", 2)
         self._przyczyna = QLineEdit()
+        # Tylko przy podwyżce w innym miesiącu niż faktura korygowana; brak wyboru odmawia usługa.
+        self._przyczyna_od_wystawienia = QComboBox()
+        self._przyczyna_od_wystawienia.addItem("nie dotyczy (korekta nie podwyższa w innym miesiącu)", "")
+        self._przyczyna_od_wystawienia.addItem("nie: przyczyna powstała później (TypKorekty 2)", "nie")
+        self._przyczyna_od_wystawienia.addItem("tak: przyczyna istniała od wystawienia (korekta z TypKorekty 1)", "tak")
+        # Data, w której przyczyna powstała: tylko przy "nie" i innym miesiącu niż korekta (program nie zgaduje).
+        self._data_przyczyny = QLineEdit()
+        self._data_przyczyny.setPlaceholderText("RRRR-MM-DD (przy „nie”: kiedy przyczyna powstała)")
         self._data_wystawienia = QLineEdit()
         self._data_wystawienia.setPlaceholderText("RRRR-MM-DD")
         self._termin = QLineEdit()
-        self._termin.setPlaceholderText("RRRR-MM-DD (tylko ROZ w księgach spółki)")
+        self._termin.setPlaceholderText("RRRR-MM-DD (FV i ROZ w księgach spółki; FV i ROZ z art. 19a także w JDG)")
         self._pozycje = QPlainTextEdit()
         self._pozycje.setPlaceholderText("LP:NETTO w każdym wierszu, np. 1:900,00 (FV i ROZ)")
         self._kwota_zaplaty = QLineEdit()
@@ -67,6 +75,8 @@ class EkranFakturyKorekty(QWidget):
         formularz.addRow("Numer faktury korygowanej", self._numer)
         formularz.addRow("Typ korekty", self._typ)
         formularz.addRow("Przyczyna korekty", self._przyczyna)
+        formularz.addRow("Podwyżka w innym miesiącu: przyczyna od wystawienia", self._przyczyna_od_wystawienia)
+        formularz.addRow("Data powstania przyczyny (przy „nie”)", self._data_przyczyny)
         formularz.addRow("Data wystawienia korekty", self._data_wystawienia)
         formularz.addRow("Termin płatności", self._termin)
         formularz.addRow("Pozycje do korekty", self._pozycje)
@@ -119,6 +129,8 @@ class EkranFakturyKorekty(QWidget):
             typ_korekty=typ_korekty,
             data_wystawienia=self._data_wystawienia.text(),
             termin=self._termin.text() or None,
+            przyczyna_od_wystawienia={"nie": False, "tak": True}.get(self._przyczyna_od_wystawienia.currentData()),
+            data_przyczyny=self._data_przyczyny.text() or None,
             opis=f"Korekta faktury {numer}.",
         )
 

@@ -150,7 +150,8 @@ def test_pulpit_pokazuje_odsetki_i_odmowe_odsetek(klient, csrf_sesji, ustawienia
 
     pozycje = (
         uslugi_zaleglosci._z_odsetkami(zaleglosc("10000", date(2026, 11, 20)), date(2026, 12, 21)),
-        uslugi_zaleglosci._z_odsetkami(zaleglosc("500", date(2026, 2, 20)), date(2026, 3, 20)),
+        # Termin przed 8.05.2025: brak okna stawki w rejestrze, więc odsetki to odmowa.
+        uslugi_zaleglosci._z_odsetkami(zaleglosc("500", date(2025, 5, 6)), date(2026, 3, 20)),
     )
 
     def podstawiony(cfg, conn, rok, *, dzisiaj=None):
@@ -323,6 +324,33 @@ def test_diagnostyka_nazywa_format_hasla_p12(klient, csrf_sesji, ustawienia, mon
 
     assert odp.status_code == 200
     assert f"Format zapisu hasła .p12: zaszyfrowane ({format_hasla})." in tekst_widoczny(odp.text)
+
+
+def test_diagnostyka_certyfikat_w_systemd_mowi_tylko_to_co_wiadomo(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Strona pisze to samo co okno: certyfikat w poświadczeniach systemd nie jest widoczny w tym procesie.
+    Gdzie leży, program nie sprawdził, więc strona nie twierdzi, że w poświadczeniach workera."""
+    from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
+
+    stan = uslugi_diagnostyka.StanSekretow(
+        certyfikat_obecny=False,
+        certyfikat_srodowisko="test",
+        certyfikat_wygasa_tekst="",
+        certyfikat_dni_do_wygasniecia=None,
+        haslo_p12_zaszyfrowane=True,
+        haslo_p12_format="systemd-credentials",
+        niesprawdzono_w_procesie=True,
+    )
+    monkeypatch.setattr(uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
+
+    odp = klient.get("/centrum/diagnostyka?uruchom=1")
+
+    assert odp.status_code == 200
+    tekst = tekst_widoczny(odp.text)
+    assert (
+        "Certyfikat KSeF (test): nie sprawdzono w tym procesie, "
+        "bo źródłem sekretów są poświadczenia systemd, a certyfikatu nie widać w tym procesie."
+    ) in tekst
+    assert "poświadczeniach workera" not in tekst
 
 
 def test_diagnostyka_adapter_czyta_automat_z_dziennika(ustawienia, baza_ksiegowa):

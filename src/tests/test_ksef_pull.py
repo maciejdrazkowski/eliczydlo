@@ -15,9 +15,11 @@ import pytest
 
 from eliczydlo.bledy import KsefError
 from eliczydlo.core import config, db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import harmonogram
 from tests.conftest import oznacz_podmiot
 
 
@@ -494,6 +496,305 @@ def test_pull_niezgodna_ze_schema_trafia_do_kwarantanny_nie_przerywa(cfg):
     assert sciezka.read_bytes() == XML_ZLAMANY
 
 
+SKROT_OBCY = base64.b64encode(hashlib.sha256(b"inny plik").digest()).decode()
+HWM_PIERWSZY = "2026-08-10T00:00:00+00:00"
+
+
+def _skrot_naglowka(xml: bytes) -> str:
+    return base64.b64encode(hashlib.sha256(xml).digest()).decode()
+
+
+def _dowod_skrotu(cfg, nr_ksef: str, bajty: bytes) -> Path:
+    """Miejsce dowodu bajtów o niezgodnym skrócie: nazwa niesie skrót tych bajtów."""
+    skrot = hashlib.sha256(bajty).hexdigest()[:16]
+    return cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / "skrot-niezgodny" / f"{nr_ksef}-{skrot}.xml"
+
+
+def _klient_faktur(
+    faktury: list[dict], hwm: str, pobrania: dict[str, tuple[bytes, str]], pobrane: list[str]
+) -> httpx.Client:
+    """Metadane `faktury` i GET XML per numer KSeF z `pobrania` (bajty, nagłówek `x-ms-meta-hash`).
+    Wpis w `pobrania` można podmienić między pullami; `pobrane` zbiera numery, których XML pobrano."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": hwm, "invoices": faktury},
+            )
+        for nr_ksef, (xml, naglowek) in pobrania.items():
+            if request.url.path.endswith(f"/invoices/ksef/{nr_ksef}"):
+                pobrane.append(nr_ksef)
+                return httpx.Response(
+                    200, content=xml, headers={"content-type": "application/xml", "x-ms-meta-hash": naglowek}
+                )
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def _zasiej_wiersz_ze_zlym_skrotem(cfg, meta: dict, xml_na_dysku: bytes, xml_z_naglowkiem: bytes) -> Path:
+    """Wiersz w stanie sprzed poprawki: bajty `xml_na_dysku` pod `koszty/`, nagłówek KSeF odpowiada
+    `xml_z_naglowkiem`, więc `hash_sha256_zgodny = 0` i kwarantanna."""
+    sciezka = cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{meta['ksefNumber']}.xml"
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_bytes(xml_na_dysku)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        db.migruj(conn)
+        with transakcja(conn):
+            ksef_pull._wstaw_fakture(
+                conn, meta, cfg.firma_nip, sciezka, xml_na_dysku, _skrot_naglowka(xml_z_naglowkiem),
+                "blad", ["skrót SHA-256 pobranego XML nie zgadza się z nagłówkiem KSeF"], None, None, None,
+            )
+    finally:
+        conn.close()
+    return sciezka
+
+
+def test_pull_niezgodny_skrot_nie_wstawia_faktury_zostawia_dowod_i_stoi_punkt(cfg):
+    """Niezgodny skrót z nagłówkiem KSeF: faktura nie trafia do bazy ani do kwarantanny XSD. Bajty zostają
+    na dysku jako dowód obok `koszty/`, faktura jest na liście `skrot_niezgodny` z powodem, a punkt ciągłości
+    stoi przed datą trwałego zapisu (HWM 2026-08-10 by go przesunął)."""
+    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    pobrane: list[str] = []
+    klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_bytes, SKROT_OBCY)}, pobrane)
+
+    wynik = _pull(cfg, srodowisko="test", client=klient)
+
+    assert wynik.nowe == []
+    assert wynik.kwarantanna == []
+    assert len(wynik.skrot_niezgodny) == 1
+    opis = wynik.skrot_niezgodny[0]
+    assert KSEF_ZAKUPU in opis
+    assert "skrót nie zgadza się z KSeF" in opis
+    assert "następne pobranie spróbuje ponownie" in opis
+    assert not wynik.bez_zmian
+    assert _dowod_skrotu(cfg, KSEF_ZAKUPU, xml_bytes).read_bytes() == xml_bytes
+    assert not (cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{KSEF_ZAKUPU}.xml").exists()
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT count(*) FROM faktura_zakupu").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_pull_skrot_niezgodny'"
+        ).fetchone()[0] == 1
+        punkt = conn.execute(
+            "SELECT ostatnia_data_do FROM ksef_stan_pobierania WHERE srodowisko = 'test'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert punkt == "2026-08-02T00:00:00+00:00"
+
+
+def test_pull_ponowne_pobranie_ze_zgodnym_skrotem_wstawia_fakture_jako_ok(cfg):
+    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    pobrania = {KSEF_ZAKUPU: (xml_bytes, SKROT_OBCY)}
+    pobrane: list[str] = []
+    _pull(cfg, srodowisko="test", client=_klient_faktur([meta], HWM_PIERWSZY, pobrania, pobrane))
+    pobrania[KSEF_ZAKUPU] = (xml_bytes, _skrot_naglowka(xml_bytes))
+
+    wynik = _pull(cfg, srodowisko="test", client=_klient_faktur([meta], HWM_PIERWSZY, pobrania, pobrane))
+
+    assert wynik.nowe == [KSEF_ZAKUPU]
+    assert wynik.kwarantanna == []
+    assert wynik.skrot_niezgodny == []
+    assert pobrane == [KSEF_ZAKUPU, KSEF_ZAKUPU]
+    sciezka = cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{KSEF_ZAKUPU}.xml"
+    assert sciezka.read_bytes() == xml_bytes
+    assert _dowod_skrotu(cfg, KSEF_ZAKUPU, xml_bytes).read_bytes() == xml_bytes
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            "SELECT status_walidacji_xsd, hash_sha256_zgodny FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchall()
+        ile_dokumentow = conn.execute(
+            "SELECT count(*) FROM dokument WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()[0]
+        punkt = conn.execute(
+            "SELECT ostatnia_data_do FROM ksef_stan_pobierania WHERE srodowisko = 'test'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("ok", 1)]
+    assert ile_dokumentow == 1
+    assert punkt == HWM_PIERWSZY
+
+
+def test_pull_druga_zgodna_faktura_z_tego_pobrania_wchodzi_raz(cfg):
+    xml_a = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta_a = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    nr_b = "2222222222-20260801-010080615740-B2"
+    xml_b = _fa3_xml("2222222222", "FV/2/08/2026")
+    meta_b = _meta(nr_b, "FV/2/08/2026", "2222222222", "2026-08-03T00:00:00+00:00")
+    faktury = [meta_a, meta_b]
+    pobrania = {KSEF_ZAKUPU: (xml_a, SKROT_OBCY), nr_b: (xml_b, _skrot_naglowka(xml_b))}
+    pobrane: list[str] = []
+
+    wynik1 = _pull(cfg, srodowisko="test", client=_klient_faktur(faktury, HWM_PIERWSZY, pobrania, pobrane))
+    assert wynik1.nowe == [nr_b]
+    assert [opis.split(":")[0] for opis in wynik1.skrot_niezgodny] == [KSEF_ZAKUPU]
+
+    pobrania[KSEF_ZAKUPU] = (xml_a, _skrot_naglowka(xml_a))
+    wynik2 = _pull(cfg, srodowisko="test", client=_klient_faktur(faktury, HWM_PIERWSZY, pobrania, pobrane))
+
+    assert wynik2.nowe == [KSEF_ZAKUPU]
+    assert wynik2.juz_znane_pominiete == 1
+    assert pobrane.count(nr_b) == 1
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT count(*) FROM faktura_zakupu").fetchone()[0] == 2
+        assert conn.execute("SELECT count(*) FROM faktura_zakupu WHERE nr_ksef = ?", (nr_b,)).fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM dokument WHERE nr_ksef = ?", (nr_b,)).fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_pull_naprawia_wiersz_z_niezgodnym_skrotem_gdy_zgodne_bajty_przyjda(cfg):
+    """Wiersz wpisany przed poprawką (`hash_sha256_zgodny = 0`) naprawia się przy pobraniu: KSeF podaje
+    zgodny skrót, więc bajty w `koszty/` zastępują się nowymi, a poprzednie zostają jako dowód.
+    Wiersz i dokument w rejestrze dostają skrót nowych bajtów."""
+    xml_stary = _fa3_xml("1111111111", "FV/1/08/2026 stara")
+    xml_zgodny = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    sciezka = _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
+    pobrane: list[str] = []
+    klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_zgodny, _skrot_naglowka(xml_zgodny))}, pobrane)
+
+    wynik = _pull(cfg, srodowisko="test", client=klient)
+
+    assert wynik.naprawione == [KSEF_ZAKUPU]
+    assert wynik.nowe == []
+    assert wynik.kwarantanna == []
+    assert wynik.skrot_niezgodny == []
+    assert pobrane == [KSEF_ZAKUPU]
+    assert sciezka.read_bytes() == xml_zgodny
+    assert _dowod_skrotu(cfg, KSEF_ZAKUPU, xml_stary).read_bytes() == xml_stary
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersz = conn.execute(
+            "SELECT status_walidacji_xsd, hash_sha256_ksef, hash_sha256_zgodny FROM faktura_zakupu WHERE nr_ksef = ?",
+            (KSEF_ZAKUPU,),
+        ).fetchone()
+        dokument = conn.execute(
+            "SELECT hash_sha256, rozmiar_bajtow FROM dokument WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()
+        ile_naprawien = conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_pull_naprawa_skrotu'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert (wiersz["status_walidacji_xsd"], wiersz["hash_sha256_ksef"], wiersz["hash_sha256_zgodny"]) == (
+        "ok", _skrot_naglowka(xml_zgodny), 1,
+    )
+    assert (dokument["hash_sha256"], dokument["rozmiar_bajtow"]) == (_skrot_naglowka(xml_zgodny), len(xml_zgodny))
+    assert ile_naprawien == 1
+
+
+def test_pull_zaksiegowany_wiersz_z_niezgodnym_skrotem_zostaje_bez_zmian(cfg):
+    """Zaksięgowana faktura nie dostaje podmienionych bajtów, nawet gdy KSeF podaje zgodny skrót: bajty nie
+    są pobierane ponownie, a wiersz i dokument zostają jak były."""
+    xml_stary = _fa3_xml("1111111111", "FV/1/08/2026 stara")
+    xml_zgodny = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    sciezka = _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        conn.execute("UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE nr_ksef = ?", (KSEF_ZAKUPU,))
+        conn.commit()
+    finally:
+        conn.close()
+    pobrane: list[str] = []
+    klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_zgodny, _skrot_naglowka(xml_zgodny))}, pobrane)
+
+    wynik = _pull(cfg, srodowisko="test", client=klient)
+
+    assert wynik.naprawione == []
+    assert len(wynik.skrot_niezgodny) == 1
+    assert "zaksięgowana" in wynik.skrot_niezgodny[0]
+    assert pobrane == []
+    assert sciezka.read_bytes() == xml_stary
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        zgodny = conn.execute(
+            "SELECT hash_sha256_zgodny FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()[0]
+        hash_dokumentu = conn.execute(
+            "SELECT hash_sha256 FROM dokument WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert zgodny == 0
+    assert hash_dokumentu == _skrot_naglowka(xml_stary)
+
+
+def test_punkt_ciaglosci_nie_idzie_gdy_pobranie_w_oknie_padnie(cfg):
+    """R105#4: pobranie XML drugiej faktury w oknie pada na 500. Punkt ciągłości zostaje na poprzedniej wartości,
+    pierwsza faktura zostaje zapisana, a następny pull dociąga drugą i nie dubluje pierwszej."""
+    xml_a = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta_a = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    xml_b = _fa3_xml("2222222222", "FV/2/08/2026")
+    meta_b = _meta("2222222222-20260801-010080615740-B2", "FV/2/08/2026", "2222222222", "2026-08-02T00:00:00+00:00")
+    stan: dict = {"hwm": "2026-08-05T00:00:00+00:00", "faktury": [], "b_pada": True}
+
+    def z_naglowkiem(xml: bytes) -> httpx.Response:
+        skrot = base64.b64encode(hashlib.sha256(xml).digest()).decode()
+        return httpx.Response(200, content=xml, headers={"content-type": "application/xml", "x-ms-meta-hash": skrot})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": stan["hwm"], "invoices": stan["faktury"]},
+            )
+        if request.url.path.endswith(f"/invoices/ksef/{meta_a['ksefNumber']}"):
+            return z_naglowkiem(xml_a)
+        if request.url.path.endswith(f"/invoices/ksef/{meta_b['ksefNumber']}"):
+            if stan["b_pada"]:
+                return httpx.Response(500, json={"status": {"code": 500, "description": "awaria"}})
+            return z_naglowkiem(xml_b)
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    _pull(cfg, srodowisko="test", client=client)  # punkt 2026-08-05, bez faktur
+
+    stan["faktury"] = [meta_a, meta_b]
+    stan["hwm"] = "2026-08-10T00:00:00+00:00"
+    with pytest.raises(KsefError):
+        _pull(cfg, srodowisko="test", client=client)
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert ksef_pull._pobierz_stan(conn, "test") == datetime(2026, 8, 5, tzinfo=timezone.utc)
+        assert conn.execute("SELECT count(*) FROM faktura_zakupu WHERE nr_ksef = ?", (meta_a["ksefNumber"],)).fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM faktura_zakupu WHERE nr_ksef = ?", (meta_b["ksefNumber"],)).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+    stan["b_pada"] = False
+    wynik = _pull(cfg, srodowisko="test", client=client)
+    assert wynik.nowe == [meta_b["ksefNumber"]]
+    assert wynik.juz_znane_pominiete == 1
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert ksef_pull._pobierz_stan(conn, "test") == datetime(2026, 8, 10, tzinfo=timezone.utc)
+    finally:
+        conn.close()
+
+
 def test_pull_zapisuje_i_wznawia_od_punktu_ciaglosci(cfg):
     """Drugi pull startuje od `permanentStorageHwmDate` zapisanego przy
     pierwszym, nie od `data_rozpoczecia` z configu."""
@@ -667,6 +968,38 @@ def test_pull_od_daty_pozniejszy_niz_punkt_ciaglosci_nie_przesuwa_go(cfg):
     assert punkt == datetime(2026, 8, 10, tzinfo=timezone.utc)
 
 
+def test_pull_od_daty_wczesniejszy_niz_punkt_cofa_okno(cfg):
+    """R105#3. Zapisany punkt to 2026-08-10 (HWM pierwszego pobrania). Ręczny `od_daty` 2026-08-01 cofa okno: zapytanie
+    zaczyna się 1.08, a punkt zostaje na 10.08, bo HWM z KSeF go nie przesuwa. Zegar testu stoi na 2026-08-26."""
+    zapytane_od: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            import json
+
+            zapytane_od.append(json.loads(request.content)["dateRange"]["from"])
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": "2026-08-10T00:00:00+00:00", "invoices": []},
+            )
+        raise AssertionError(request.url)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    _pull(cfg, srodowisko="test", client=client)
+    _pull(cfg, srodowisko="test", od_daty=date(2026, 8, 1), client=client)
+
+    assert zapytane_od[1].startswith("2026-08-01")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        punkt = ksef_pull._pobierz_stan(conn, "test")
+    finally:
+        conn.close()
+    assert punkt == datetime(2026, 8, 10, tzinfo=timezone.utc)
+
+
 def test_eksport_csv_ma_sciezke_wzgledna_nie_dyskowa(cfg):
     r"""CSV idzie do gita, więc `sciezka_xml` nie może nieść układu dysku.
 
@@ -793,6 +1126,79 @@ def test_eksport_csv_dziala_przy_wzglednym_katalogu_glownym(tmp_path, monkeypatc
 
 
 KSEF_ZAKUPU = "1111111111-20260801-010080615740-A1"
+
+
+def test_udane_pobranie_zapisuje_nazwy_ktore_czyta_pulpit(cfg):
+    """Kontrakt nazw między pobraniem a pulpitem: `uslugi.harmonogram` czyta z dziennika
+    `ksef_pull_start` i `ksef_pull_koniec`, które zapisuje prawdziwe `pull`. Zmiana nazwy po stronie
+    pobrania nie może przejść przy zielonych testach: wtedy pulpit milczy o świeżym pobraniu
+    albo mówi NIGDY, mimo że faktury wpadły do bazy."""
+    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta("1111111111-20260801-010080615740-A1", "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": "2026-08-02T00:00:00+00:00", "invoices": [meta]},
+            )
+        if request.url.path.endswith(f"/invoices/ksef/{meta['ksefNumber']}"):
+            hash_b64 = base64.b64encode(hashlib.sha256(xml_bytes).digest()).decode()
+            return httpx.Response(
+                200, content=xml_bytes, headers={"content-type": "application/xml", "x-ms-meta-hash": hash_b64}
+            )
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    _pull(cfg, srodowisko="test", client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+    # Dziennik ma czas z bazy (`strftime('now')`), więc pulpit pyta o prawdziwy zegar.
+    teraz = datetime.now(timezone.utc)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        stan = harmonogram.stan_automatu(
+            conn, teraz=teraz, nazwa_zadania_podmiotu="", zapytaj_system=lambda: None
+        )
+        assert stan.ostatni_start_pulla is not None
+        assert stan.ostatni_udany_pull is not None
+        assert stan.przerwany is False
+        assert harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=teraz) is None
+    finally:
+        conn.close()
+
+
+def test_pobranie_padniete_po_starcie_pokazuje_sie_na_pulpicie_jako_przerwane(cfg):
+    """Metadane padają po `ksef_pull_start`: pobranie kończy się wyjątkiem i nie zapisuje `ksef_pull_koniec`.
+    Pulpit ma to nazwać przerwaniem w trakcie, a nie NIGDY ani brakiem pobrań od progu."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(500, text="awaria KSeF")
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    with pytest.raises(KsefError):
+        _pull(cfg, srodowisko="test", client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+    teraz = datetime.now(timezone.utc)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        stan = harmonogram.stan_automatu(
+            conn, teraz=teraz, nazwa_zadania_podmiotu="", zapytaj_system=lambda: None
+        )
+        assert stan.ostatni_start_pulla is not None
+        assert stan.ostatni_udany_pull is None
+        assert stan.przerwany is True
+        assert harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=teraz) == (
+            "Pobieranie faktur z KSeF przerwało się w trakcie — uruchom "
+            "`ksef pull` i sprawdź, na czym staje."
+        )
+    finally:
+        conn.close()
 
 
 def _klient_z_faktura(xml_bytes: bytes, meta: dict, hwm: str) -> httpx.Client:

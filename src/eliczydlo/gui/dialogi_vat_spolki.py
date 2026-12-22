@@ -75,6 +75,9 @@ class PanelKartotekiVatSpolki(QGroupBox):
         self._pole_powod = QLineEdit()
         self._pole_powod.setObjectName("vat_spolki_powod")
         self._pole_powod.setPlaceholderText("powód korekty (wymagany przy poprawie wpisu)")
+        self._pole_nowy_od = QLineEdit()
+        self._pole_nowy_od.setObjectName("vat_spolki_nowy_od")
+        self._pole_nowy_od.setPlaceholderText("nowy początek RRRR-MM-DD, pusto = bez zmiany daty")
         self._przycisk = QPushButton("Zapisz kartotekę statusu VAT")
         self._przycisk.setObjectName("vat_spolki_zapisz")
         self._przycisk_popraw = QPushButton("Popraw wpis od tej daty")
@@ -83,19 +86,25 @@ class PanelKartotekiVatSpolki(QGroupBox):
         self._wynik.setObjectName("vat_spolki_wynik")
         self._wynik.setWordWrap(True)
 
+        # Dwa rzędy: w jednym minimum wiersza (pola i dwa przyciski z pełnymi napisami) przekraczało
+        # stos ekranu VAT i JPK (928 px), a ekran dostawał poziome przewijanie.
         formularz = QHBoxLayout()
         formularz.addWidget(QLabel("Od (RRRR-MM-DD):"))
         formularz.addWidget(self._pole_od)
         formularz.addWidget(self._wybor)
-        formularz.addWidget(self._pole_podstawa, 1)
-        formularz.addWidget(self._pole_powod, 1)
         formularz.addWidget(self._przycisk)
-        formularz.addWidget(self._przycisk_popraw)
+
+        formularz_powodu = QHBoxLayout()
+        formularz_powodu.addWidget(self._pole_podstawa, 1)
+        formularz_powodu.addWidget(self._pole_nowy_od, 1)
+        formularz_powodu.addWidget(self._pole_powod, 1)
+        formularz_powodu.addWidget(self._przycisk_popraw)
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._zrodlo)
         uklad.addWidget(self._tabela)
         uklad.addLayout(formularz)
+        uklad.addLayout(formularz_powodu)
         uklad.addWidget(self._wynik)
 
         self._przycisk.clicked.connect(self._zapisz)
@@ -139,6 +148,7 @@ class PanelKartotekiVatSpolki(QGroupBox):
             status_vat=str(self._wybor.currentData()),
             podstawa=self._pole_podstawa.text(),
             powod=self._pole_powod.text(),
+            nowy_od_tekst=self._pole_nowy_od.text(),
             opis="Poprawa wpisu kartoteki statusu VAT społki",
         )
 

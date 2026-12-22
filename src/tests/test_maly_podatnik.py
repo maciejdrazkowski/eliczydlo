@@ -24,7 +24,8 @@ from eliczydlo.kursy import nbp
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import maly_podatnik as uslugi_maly
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 _DZIEN_KURSU_2027 = date(2026, 10, 1)
 
@@ -282,6 +283,85 @@ def test_v7k_spolka_bez_ryczaltu_odmawia_przy_sprzedazy_ponad_2_mln_euro(conn):
     assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
 
 
+def test_zerowa_sprzedaz_zastepuje_brak_ewidencji_przy_dzialalnosci_sprzed_roku(conn):
+    """Działalność od 2025 r., za 2026 r. nie ma żadnego wpisu sprzedaży. Bez potwierdzenia to odmowa.
+    Po potwierdzeniu zera za 2026 r. obrót wynosi 0,00 zł i V7K za 2027 r. przechodzi."""
+    uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    assert podatki_maly.obrot_roku_poprzedniego_pewny(conn, rok=2027, od_dzialalnosci=date(2025, 3, 1)) == Decimal("0")
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027, od_dzialalnosci=date(2025, 3, 1))
+
+
+def test_zerowa_potwierdzenie_odmawia_gdy_za_rok_sa_wpisy_sprzedazy(conn):
+    """Faktura za 2026 r. 1230,00 zł brutto (netto 1000,00 + VAT 230,00) to wpis sprzedaży. Zero za ten rok
+    nie da się potwierdzić: odmowa z kodem, bez wiersza i bez wpisu dziennika."""
+    _sprzedaz_2026(conn, "1230.00")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    assert blad.value.kod == "podatki.zerowa_sprzedaz_ewidencja"
+    assert conn.execute("SELECT COUNT(*) FROM zerowa_sprzedaz_vat").fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", ("zerowa_sprzedaz_vat_potwierdzona",)
+    ).fetchone()[0] == 0
+
+
+def test_zerowa_potwierdzenie_nie_przeslania_sprzedazy_ktora_sie_pojawi(conn):
+    """Potwierdzenie zera za 2026 r. przestaje działać, gdy pojawi się wpis sprzedaży: liczy się ewidencja.
+    Faktura 1230,00 zł brutto daje obrót 1230,00 zł, a nie zero z potwierdzenia."""
+    uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    _sprzedaz_2026(conn, "1230.00")
+    assert podatki_maly.obrot_roku_poprzedniego_pewny(
+        conn, rok=2027, od_dzialalnosci=date(2025, 3, 1)
+    ) == Decimal("1230.00")
+
+
+def test_zerowa_potwierdzenie_jest_jedno_na_rok_i_cofniecie_wraca_do_odmowy(conn):
+    uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    with pytest.raises(PodatkiError) as drugi:
+        uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    assert drugi.value.kod == "podatki.zerowa_sprzedaz_potwierdzona"
+
+    uslugi_maly.cofnij_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("cofnięcie 2026"), rok=2026)
+    assert conn.execute("SELECT COUNT(*) FROM zerowa_sprzedaz_vat").fetchone()[0] == 0
+    with pytest.raises(PodatkiError) as bez_potwierdzenia:
+        podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027, od_dzialalnosci=date(2025, 3, 1))
+    assert bez_potwierdzenia.value.kod == "podatki.maly_podatnik_brak_ewidencji"
+    with pytest.raises(PodatkiError) as drugie_cofniecie:
+        uslugi_maly.cofnij_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("cofnięcie 2026"), rok=2026)
+    assert drugie_cofniecie.value.kod == "podatki.zerowa_sprzedaz_brak"
+
+
+def test_zerowa_potwierdzenie_ma_znacznik_podmiotu_i_slad_w_dzienniku(conn):
+    uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    assert conn.execute("SELECT entity_id, rok FROM zerowa_sprzedaz_vat").fetchall() == [(NIP_TESTOWY, 2026)]
+    assert conn.execute(
+        "SELECT operacja, encja FROM dziennik_zdarzen WHERE encja = 'zerowa_sprzedaz_vat'"
+    ).fetchall() == [("zerowa_sprzedaz_vat_potwierdzona", "zerowa_sprzedaz_vat")]
+
+
+def test_cli_zerowa_sprzedaz_potwierdza_odmawia_i_cofa(tmp_path, capsys):
+    """`maly-podatnik zerowa-sprzedaz potwierdz|cofnij --rok R`: potwierdzenie przechodzi, drugie odmawia kodem 1,
+    cofnięcie zdejmuje wiersz, a cofnięcie bez wiersza też kończy się kodem 1."""
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import inicjacja
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "firma",
+        kontekst=kontekst_testowy("założenie podmiotu"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2027, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    plik = str(wynik.plik_config)
+    potwierdz = ["--config", plik, "maly-podatnik", "zerowa-sprzedaz", "potwierdz", "--rok", "2026"]
+    cofnij = ["--config", plik, "maly-podatnik", "zerowa-sprzedaz", "cofnij", "--rok", "2026"]
+    assert main(potwierdz) == 0
+    assert "Zerowa sprzedaż VAT za 2026 r. zapisana." in capsys.readouterr().out
+    assert main(potwierdz) == 1
+    assert main(cofnij) == 0
+    assert main(cofnij) == 1
+
+
 def test_sprzedaz_z_kasy_wchodzi_do_limitu_vat(conn):
     # Raport dobowy z kasy nie ma faktury, a jest sprzedażą z podatkiem (art. 2 pkt 25 ustawy o VAT).
     conn.execute(
@@ -291,6 +371,24 @@ def test_sprzedaz_z_kasy_wchodzi_do_limitu_vat(conn):
     )
     assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2026) == Decimal("1230.00")
     assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2027) == Decimal("0")
+
+
+def test_faktura_do_paragonu_nie_wchodzi_do_limitu_drugi_raz(conn):
+    # Raport kasy za maj 2026 to 1230,00 zł brutto. Faktura do paragonu (FP) z tego samego utargu, 2460,00 zł
+    # brutto (netto 2000,00 + VAT 460,00), jest tą samą sprzedażą: limit liczy 1230,00 zł, a nie 3690,00 zł.
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '1230.00', '1000.00', "
+        "'230.00', '1000.00', '230.00')"
+    )
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, typ_dokumentu, k_19, k_20) VALUES ('2026-05', 1, '1234563218', "
+        "'Kontrahent', 'FP/2026/1', '2026-05-31', 'FP', '2000.00', '460.00')"
+    )
+    conn.execute("PRAGMA foreign_keys = ON")
+    assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2026) == Decimal("1230.00")
 
 
 def test_sama_sprzedaz_z_kasy_ponad_limit_odmawia_v7k(conn):
@@ -306,3 +404,29 @@ def test_sama_sprzedaz_z_kasy_ponad_limit_odmawia_v7k(conn):
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
     assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
+
+
+def test_faktura_do_paragonu_nie_liczy_sie_w_limicie_drugi_raz(conn):
+    # Limit 2 000 000 euro przy kursie 4,20 to 8 400 000 zł. Sprzedaż z kasy 8 000 000,00 zł brutto (raport RO)
+    # i faktura do paragonu 500 000,00 zł brutto (typ FP) to jedna sprzedaż, więc obrót to 8 000 000,00 zł.
+    # Ręcznie: 8 000 000 / 1,23 = 6 504 065,04 zł netto, VAT 1 495 934,96 zł; 500 000 / 1,23 = 406 504,07 zł
+    # netto, VAT 93 495,93 zł. Gdyby FP dolicza się drugi raz, obrót wyszedłby 8 500 000,00 zł i V7K by odmówił.
+    _potwierdz(conn, "4.20")
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '8000000.00', "
+        "'6504065.04', '1495934.96', '6504065.04', '1495934.96')"
+    )
+    # Rejestr sprzedaży wskazuje prawdziwą fakturę (klucz obcy NOT NULL), a FP to jej wiersz z typem FP.
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-05-20", pozycje=(("23", "406504.07", "93495.93"),)
+    )
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, k_19, k_20, typ_dokumentu) "
+        "VALUES ('2026-05', ?, 'BRAK', 'Osoba prywatna', 'FV/2026/1', '2026-05-20', "
+        "'406504.07', '93495.93', 'FP')",
+        (faktura_id,),
+    )
+    assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2026) == Decimal("8000000.00")
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)

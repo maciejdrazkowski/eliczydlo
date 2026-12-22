@@ -73,9 +73,9 @@ def _faktura_zakupu(conn: sqlite3.Connection, *, data: str) -> int:
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd
         ) VALUES ('ZAK-ZAK', 'FZ/ZAK', '1112223344', 'Dostawca Testowy', '1122003017',
-                  ?, ?, ?, ?, '1000.00', '0.00', '1000.00', 'PLN', 'x.xml', NULL)
+                  ?, ?, ?, ?, '1000.00', '0.00', '1000.00', 'PLN', 'x.xml', NULL, 'ok')
         """,
         (data, f"{data}T08:00:00+00:00", data, data),
     )
@@ -136,3 +136,90 @@ def test_zakup_z_miesiacem_po_zakonczeniu_odmawia_mimo_wczesniejszej_faktury(cfg
 
     assert blad.value.kod == "kpir.po_zakonczeniu"
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (faktura,)).fetchone()[0] == 0
+
+
+def _cfg_bez_konca(tmp_path) -> Konfiguracja:
+    # Ta sama działalność co w `cfg`, bez daty zakończenia: odpis za lipiec wchodzi przed wpisaniem końca.
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def test_storno_odpisu_za_miesiac_po_zakonczeniu_tworzy_wiersz_storna(cfg, conn, kontekst, tmp_path):
+    """E088 #3. Odpis za lipiec wpisany przed zakończeniem 30.06 zdejmuje się storniem po zakończeniu. Bramka
+    zakończenia nie odmawia, bo storno tylko równoważy wpis, którego w księdze być nie powinno."""
+    _remanent_poczatkowy(cfg, conn, kontekst)
+    srodek = _srodek(conn)
+    uslugi_kpir.zaksieguj_odpis_i_eksportuj(_cfg_bez_konca(tmp_path), conn, srodek, "2026-07", kontekst=kontekst)
+
+    wynik = uslugi_kpir.stornuj_odpis_i_eksportuj(cfg, conn, srodek, "2026-07", kontekst=kontekst)
+
+    assert wynik.kpir_wpis_id is not None
+    kwoty = [Decimal(kwota) for (kwota,) in conn.execute(
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE miesiac = '2026-07'"
+    )]
+    assert len(kwoty) == 2 and sum(kwoty, ZERO) == ZERO
+    assert conn.execute(
+        "SELECT COUNT(*) FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? AND miesiac = '2026-07'", (srodek,)
+    ).fetchone()[0] == 0
+
+
+def _korekta_zakupu(conn: sqlite3.Connection, *, data_wystawienia: str, data_nadania: str) -> int:
+    # Korekta KOR z KSeF, wystawiona i otrzymana po zakończeniu 30.06. Dane fikcyjne.
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd
+        ) VALUES ('KOR-ZAK', 'FK/ZAK', '1112223344', 'Dostawca Testowy', '1122003017',
+                  ?, ?, ?, ?, '-300.00', '0.00', '-300.00', 'PLN', 'x.xml', 'KOR', 'ok')
+        """,
+        (data_wystawienia, data_nadania, data_nadania, data_nadania),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def test_korekta_otrzymana_po_zakonczeniu_ksieguje_sie_w_ostatnim_miesiacu(cfg, conn, kontekst):
+    """E088 #4. Korekta otrzymana 2.07 przy zakończeniu 30.06 idzie do czerwca, ostatniego miesiąca działalności
+    (art. 22 ust. 7f ustawy o PIT), mimo że wystawiono ją po zakończeniu."""
+    _remanent_poczatkowy(cfg, conn, kontekst)
+    korekta = _korekta_zakupu(
+        conn, data_wystawienia="2026-07-01", data_nadania="2026-07-02T08:00:00+00:00"
+    )
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, korekta, miesiac="2026-06", kolumna_kosztu="15", odliczenie="pelne", kontekst=kontekst
+    )
+
+    assert wynik.wpis_id is not None
+    assert conn.execute("SELECT miesiac FROM kpir_wpis WHERE zrodlo_id = ?", (korekta,)).fetchone()[0] == "2026-06"
+
+
+def test_korekta_otrzymana_po_zakonczeniu_w_lipcu_odmawia(cfg, conn, kontekst):
+    _remanent_poczatkowy(cfg, conn, kontekst)
+    korekta = _korekta_zakupu(
+        conn, data_wystawienia="2026-07-01", data_nadania="2026-07-02T08:00:00+00:00"
+    )
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, korekta, miesiac="2026-07", kolumna_kosztu="15", odliczenie="pelne", kontekst=kontekst
+        )
+
+    assert blad.value.kod == "kpir.korekta_poza_miesiacem_otrzymania"
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (korekta,)).fetchone()[0] == 0

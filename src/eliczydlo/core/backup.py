@@ -407,6 +407,14 @@ def wyslij_do_celow(
             "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać kopii.",
             kod="backup.brak_aktywnego_celu",
         )
+    # rclone z `--include <nazwa>` przy nieistniejącym pliku kończy się kodem 0 i pustym zbiorem, więc bez tego
+    # sprawdzenia wysyłka wyglądałaby na udaną. Zrzut usunięty przez retencję albo nieaktualny wiersz listy to odmowa.
+    if not zrzut.is_file():
+        raise BackupError(
+            f"Zrzutu {zrzut.name} nie ma na dysku: retencja mogła go usunąć albo lista kopii jest nieaktualna. "
+            "Odśwież listę kopii i wybierz zrzut ponownie.",
+            kod="backup.brak_zrzutu",
+        )
     # Wszystkie aktywne cele sprawdzone PRZED pierwszą wysyłką: odmowa dla drugiego
     # celu nie może zostawić kopii w pierwszym.
     for cel in aktywne:

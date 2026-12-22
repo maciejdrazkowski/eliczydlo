@@ -14,15 +14,19 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.kpir import wymagaj_kpir, wymagaj_ksiege_podatkowej
@@ -37,7 +41,7 @@ ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z = 2027
 @dataclass(frozen=True)
 class WynikZakonczenia:
     data_zakonczenia: date
-    #: Blok do wklejenia do config.toml; program go nie zapisuje sam.
+    #: Linia do wklejenia w sekcji [dzialalnosc] config.toml; program jej nie zapisuje sam.
     do_recznego_wklejenia: str
     #: Co z dnia zakończenia wynika (terminy, zaliczki, VAT). Tekst gotowy dla ekranu i CLI.
     konsekwencje: tuple[str, ...]
@@ -50,8 +54,25 @@ class StanZakonczenia:
 
     data_zakonczenia: date | None
     konsekwencje: tuple[str, ...]
-    #: Czy podmiot płaci PIT osoby fizycznej. Wykaz składników (art. 24 ust. 3a ustawy o PIT) jest tylko dla niego.
-    placi_pit: bool
+    #: Czy zakończenie niesie wykaz składników (art. 24 ust. 3a ustawy o PIT): JDG i spółka cywilna.
+    wykaz_dotyczy: bool
+    #: Czy wykaz spółki cywilnej wymaga kwoty wypłaconej wspólnikom, której program nie zna.
+    wymaga_kwoty_wspolnikom: bool
+
+
+@dataclass(frozen=True)
+class WykazZakonczenia:
+    """Wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT)."""
+
+    skladniki: tuple[kpir_srodki_trwale.WierszWykazu, ...]
+    #: Środki pieniężne wypłacone wspólnikom na dzień zakończenia: tylko spółka cywilna, `None` dla JDG.
+    wyplacone_wspolnikom: Decimal | None
+
+    @property
+    def wyplacone_wspolnikom_zl(self) -> str | None:
+        if self.wyplacone_wspolnikom is None:
+            return None
+        return f"{formatuj_kwote(self.wyplacone_wspolnikom)} zł"
 
 
 @dataclass(frozen=True)
@@ -80,29 +101,75 @@ def _wymagaj_zakonczenia(cfg: Konfiguracja) -> date:
     return koniec
 
 
-def konsekwencje_zakonczenia(koniec: date) -> tuple[str, ...]:
-    """Zdania o tym, co z dnia `koniec` wynika. Terminy liczy terminarz, nie ten tekst."""
-    zwua, _ = termin_wyrejestrowania(koniec, "ZWUA")
-    wycena = koniec + timedelta(days=terminarz_model.dni_na_wycene_spisu(koniec))
-    rok_zaliczki, miesiac_zaliczki = (koniec.year + 1, 1) if koniec.month == 12 else (koniec.year, koniec.month + 1)
-    zaliczka = terminarz_model.przesun_na_dzien_roboczy(
+def _zdanie_o_zeznaniu(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date, termin: date) -> str:
+    """Zeznanie roczne za rok zakończenia i JPK. Nazwa zeznania to forma z profilu, JPK_EWP dla ryczałtu. Bez
+    profilu zdanie mówi, że forma jest nieznana."""
+    rok = koniec.year
+    forma = podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia)
+    if forma is None:
+        return (
+            f"Zeznanie roczne za {rok}: forma opodatkowania nieznana (brak profilu na 1.01.{rok}), program nie podaje "
+            f"wzoru. JPK_PKPiR (ryczałt: JPK_EWP) za rok zakończenia do {termin.isoformat()} (ustawowo 30 kwietnia)."
+        )
+    jpk = "JPK_EWP" if forma == "ryczalt" else "JPK_PKPiR"
+    return (
+        f"{terminarz_model.opis_formy(forma).zeznanie} i {jpk} za rok zakończenia do {termin.isoformat()} "
+        "(ustawowo 30 kwietnia)."
+    )
+
+
+def _zdanie_o_ostatniej_zaliczce(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date) -> str:
+    """Ostatnia wpłata zaliczkowa. Nazwa to forma z profilu, a sposób wpłat (miesięczne albo kwartalne) też z profilu
+    na miesiąc zakończenia. Kwartalna płatna jest za kwartał, w którym działalność się skończyła, do 20. dnia po jego
+    końcu (art. 44 ust. 6 ustawy o PIT). Bez profilu program nie nazywa wpłaty i nie podaje terminu."""
+    okres = f"{koniec.year}-{koniec.month:02d}"
+    profil = podatki_profil.na_dzien_albo_brak(conn, podatki_profil.dni_okresu(okres, cfg.data_rozpoczecia)[0])
+    if profil is None:
+        return (
+            f"Zaliczka PIT za {okres}: forma i sposób wpłat nieznane (brak profilu na {okres}-01), program nie podaje "
+            "terminu. Zapisz profil: `python -m eliczydlo podatki profil zapisz`."
+        )
+    nazwa = terminarz_model.opis_formy(profil.forma_opodatkowania).zaliczka
+    if profil.forma_opodatkowania == "ryczalt":
+        kwartalna = profil.wplaty_ryczaltu == "kwartalna"
+    else:
+        kwartalna = profil.zaliczki_sposob == zaliczki_sposob.SPOSOB_KWARTALNE
+    okres_ostatni = zaliczki_sposob.miesiac_3_kwartalu(koniec) if kwartalna else okres
+    ostatni_miesiac = int(okres_ostatni[5:7])
+    if kwartalna:
+        okres_tekst = "za " + terminarz_model.opis_kwartalu(okres_ostatni)
+        koniec_tekst = "za kolejne kwartały zaliczki nie ma."
+    else:
+        okres_tekst = f"za {okres_ostatni}"
+        koniec_tekst = "za kolejne miesiące zaliczki nie ma."
+    rok_wplaty, miesiac_wplaty = (koniec.year + 1, 1) if ostatni_miesiac == 12 else (koniec.year, ostatni_miesiac + 1)
+    termin = terminarz_model.przesun_na_dzien_roboczy(
         date(
-            rok_zaliczki,
-            miesiac_zaliczki,
+            rok_wplaty,
+            miesiac_wplaty,
             terminarz_model.dzien_terminu(
-                terminarz_model.REGULA_ZALICZKA_PIT, date(koniec.year, koniec.month, 1)
+                terminarz_model.REGULA_ZALICZKA_PIT, date(koniec.year, ostatni_miesiac, 1)
             ),
         )
     )
+    return f"{nazwa} {okres_tekst} do {termin.isoformat()} zostaje; {koniec_tekst}"
+
+
+def konsekwencje_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date) -> tuple[str, ...]:
+    """Zdania o tym, co z dnia `koniec` wynika. Terminy liczy terminarz, nie ten tekst. Nazwy zeznania i zaliczki
+    biorą się z profilu podatkowego, bez profilu zdanie mówi, że forma jest nieznana."""
+    zwua = terminarz_model.przesun_na_dzien_roboczy(termin_wyrejestrowania(koniec, "ZWUA")[0])
+    wycena = koniec + timedelta(days=terminarz_model.dni_na_wycene_spisu(koniec))
     pit_termin = terminarz_model.przesun_na_dzien_roboczy(date(koniec.year + 1, 4, 30))
+    zaliczka_zdanie = _zdanie_o_ostatniej_zaliczce(cfg, conn, koniec)
+    zeznanie_zdanie = _zdanie_o_zeznaniu(cfg, conn, koniec, pit_termin)
     zdania = [
         f"Spis z natury na dzień {koniec.isoformat()}: remanent końcowy z pozycjami, ich zbiorami i stawkami VAT "
         "(`python -m eliczydlo dzialalnosc spis`).",
         f"ZWUA (wyrejestrowanie z ubezpieczeń) do {zwua.isoformat()}: ostatni dzień tytułu {koniec.isoformat()}.",
         f"Wycena spisu z natury do {wycena.isoformat()}.",
-        f"Zaliczka PIT za {koniec.year}-{koniec.month:02d} do {zaliczka.isoformat()} zostaje; "
-        "za kolejne miesiące zaliczki nie ma.",
-        f"PIT-36L i JPK_PKPiR za rok zakończenia do {pit_termin.isoformat()} (ustawowo 30 kwietnia).",
+        zaliczka_zdanie,
+        zeznanie_zdanie,
     ]
     zdania.append(
         f"Podatek od spisu z natury wchodzi do P_33 deklaracji VAT za okres obejmujący {koniec.isoformat()} "
@@ -126,14 +193,15 @@ def konsekwencje_zakonczenia(koniec: date) -> tuple[str, ...]:
     return tuple(zdania)
 
 
-def stan_zakonczenia(cfg: Konfiguracja) -> StanZakonczenia:
+def stan_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> StanZakonczenia:
     """Czysty odczyt: data z configu i zdania o skutkach. Bez zapisu i bez wymagania KPiR,
     więc ekran spółki też może pokazać, że działalność nie ma daty zakończenia."""
     koniec = cfg.data_zakonczenia
     return StanZakonczenia(
         data_zakonczenia=koniec,
-        konsekwencje=konsekwencje_zakonczenia(koniec) if koniec is not None else (),
-        placi_pit=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
+        konsekwencje=konsekwencje_zakonczenia(cfg, conn, koniec) if koniec is not None else (),
+        wykaz_dotyczy=uslugi_kpir.wykaz_zakonczenia_dotyczy(cfg),
+        wymaga_kwoty_wspolnikom=uslugi_kpir.wykaz_wymaga_kwoty_wspolnikom(cfg),
     )
 
 
@@ -171,8 +239,8 @@ def zapisz_zakonczenie(
             )
     return WynikZakonczenia(
         data_zakonczenia=data_zakonczenia,
-        do_recznego_wklejenia=f"[dzialalnosc]\ndata_zakonczenia = {data_zakonczenia.isoformat()}",
-        konsekwencje=konsekwencje_zakonczenia(data_zakonczenia),
+        do_recznego_wklejenia=f"data_zakonczenia = {data_zakonczenia.isoformat()}",
+        konsekwencje=konsekwencje_zakonczenia(cfg, conn, data_zakonczenia),
         dziennik_id=wpis_id,
     )
 
@@ -194,12 +262,14 @@ def pozycje_spisu_z_wierszy(wiersze: tuple[str, ...]) -> tuple[kpir_model.Pozycj
                 kod="zakonczenie.spis_zly_format",
             )
         nazwa, ilosc, jm, cena, stawka, zbior = (czesc.strip() for czesc in czesci)
+        # Ta sama funkcja co formularz remanentu (przecinek albo kropka, bez zgadywania).
         try:
-            ilosc_dec = Decimal(ilosc)
-            cena_dec = Decimal(cena)
-        except InvalidOperation as blad:
+            ilosc_dec = parsuj_kwote(ilosc)
+            cena_dec = parsuj_kwote(cena)
+        except NieprawidloweDaneError as blad:
             raise NieprawidloweDaneError(
-                f"Pozycja spisu nr {numer}: ilość {ilosc!r} i cena {cena!r} muszą być liczbami.",
+                f"Pozycja spisu nr {numer}: ilość {ilosc!r} i cena {cena!r} muszą być liczbami "
+                f"(przecinek albo kropka). {blad}",
                 kod="zakonczenie.spis_nieliczbowa",
             ) from blad
         try:
@@ -279,7 +349,31 @@ def zapisz_spis_na_dzien(
     )
 
 
-def wykaz_skladnikow(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:
-    """Wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT). Czysty odczyt."""
-    wymagaj_kpir(cfg)
-    return kpir_srodki_trwale.wykaz_skladnikow_na_dzien(conn, _wymagaj_zakonczenia(cfg))
+def wykaz_skladnikow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, wyplacone_wspolnikom: Decimal | None = None
+) -> WykazZakonczenia:
+    """Wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT). Czysty odczyt.
+
+    Dotyczy JDG i spółki cywilnej. Spółka cywilna podaje kwotę wypłaconą wspólnikom, bo program jej nie zna:
+    bez niej wykaz nie powstaje, a kwota dla JDG jest odmową (JDG nie ma wspólników)."""
+    if not uslugi_kpir.wykaz_zakonczenia_dotyczy(cfg):
+        raise KonfiguracjaError(
+            "Wykaz składników (art. 24 ust. 3a ustawy o PIT) dotyczy działalności JDG i spółki cywilnej, "
+            f"a forma_prawna = {cfg.forma_prawna!r} go nie ma.",
+            kod="konfiguracja.wykaz_bez_pit",
+        )
+    if uslugi_kpir.wykaz_wymaga_kwoty_wspolnikom(cfg):
+        if wyplacone_wspolnikom is None:
+            raise NieprawidloweDaneError(
+                "Wykaz spółki cywilnej wymaga wysokości środków pieniężnych wypłaconych wspólnikom na dzień "
+                "zakończenia (art. 24 ust. 3a ustawy o PIT). Podaj ją kwotą w zł, np. `dzialalnosc wykaz "
+                "--wyplacone-wspolnikom 0,00`."
+            )
+        if wyplacone_wspolnikom < 0:
+            raise NieprawidloweDaneError("Wypłacone wspólnikom środki nie mogą być ujemne.")
+    elif wyplacone_wspolnikom is not None:
+        raise NieprawidloweDaneError(
+            "Kwota wypłaconych wspólnikom środków dotyczy tylko spółki cywilnej; JDG nie ma wspólników."
+        )
+    skladniki = kpir_srodki_trwale.wykaz_skladnikow_na_dzien(conn, _wymagaj_zakonczenia(cfg))
+    return WykazZakonczenia(skladniki=skladniki, wyplacone_wspolnikom=wyplacone_wspolnikom)

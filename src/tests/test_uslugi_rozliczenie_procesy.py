@@ -353,11 +353,21 @@ def test_wysylki_ksef_otwarta_proba_innego_miesiaca_nie_blokuje_biezacego(cfg_co
     (`otwarte_proby(conn)` bez filtra) ten test by nie przeszedł."""
     cfg, conn = cfg_conn
     _wstaw_otwarta_probe_ksef(conn, numer="FV/2026/2", data_wystawienia="2026-07-15")
+    # Sierpień ma własną fakturę przyjętą przez KSeF, więc etapy liczą się ze stanu faktur tego miesiąca.
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy, "
+        "sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, status) "
+        "VALUES ('FV/2026/3', 2026, 3, '2026-08-10', '2026-08-10', ?, '1112223344', "
+        "'Odbiorca Testowy', 'ul. Testowa 1', 'vat', '1000', '230', '1230', 'przyjeta')",
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
 
     wynik = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08")
     ksef = wynik.pozycje[1]
 
     assert ksef.mozna_wyslac is True
+    assert ksef.powod_odmowy == ""
     assert all(e.status == "zakonczony" for e in ksef.etapy)
 
 def test_wysylki_ksef_otwarta_proba_biezacego_miesiaca_blokuje(cfg_conn):
@@ -676,6 +686,32 @@ def test_oznacz_kontrole_z_problemami_odmawia_i_nie_pisze(cfg_conn):
     assert liczba == 0
 
 
+@pytest.mark.parametrize("okres", ["2026-3", "2026.03", "2026-13", "2026-00", "26-03"])
+def test_okres_bez_postaci_rrrr_mm_odmawia_przed_liczeniem_stanu(cfg_conn, okres):
+    """`2026-3` nie jest miesiącem: filtry porównują napisy, więc bez odmowy kontrola
+    pokazała by „nie znalazła nieprawidłowości” dla okresu, którego nie ma."""
+    cfg, conn = cfg_conn
+    oznacz_podmiot(conn)
+
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as wyjatek:
+        uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
+
+    assert wyjatek.value.kod == "rozliczenie.okres_zly"
+
+
+def test_zakonczenie_kontroli_dla_zlego_okresu_nie_pisze_dziennika(cfg_conn):
+    cfg, conn = cfg_conn
+    oznacz_podmiot(conn)
+
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError):
+        uslugi_rozliczenie.oznacz_kontrole_zakonczona(cfg, conn, "2026-3", kontekst=kontekst_testowy())
+
+    liczba = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kontrola_miesiaca.zakonczona'"
+    ).fetchone()[0]
+    assert liczba == 0
+
+
 def _zasiej_sprzedaz_i_zakup_sierpnia(conn) -> None:
     """Sprzedaż 1000,00 netto + 230,00 VAT (23%) i zakup 100,00 netto + 23,00 VAT, oba w sierpniu 2026.
     Ręcznie policzone kwoty VAT za sierpień: P_37 (podstawa) 1000,00; P_38 (należny) 230,00;
@@ -735,6 +771,22 @@ def test_platnosci_razem_dodaje_vat_z_rejestru(cfg_conn):
     assert vat.kwota_tekst == "207,00 zł"
     razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + Decimal("207.00")
     assert wynik.razem_tekst == formatuj_kwote(razem) + " zł"
+
+
+def test_platnosci_miesiaca_bez_nadwyzki_nie_pokazuje_razem_bez_vat(cfg_conn):
+    """Firma działa od 14.07.2026, więc lipiec nie był cały przed startem i nadwyżka za sierpień jest nieznana,
+    dopóki ktoś jej nie wpisze. Wtedy VAT nie ma kwoty, a `razem_tekst` i `pozostalo_tekst` są myślnikiem, a nie
+    PIT + składka: taka suma czytałaby się jak pełne „razem”, którym nie jest. Pozycja VAT niesie powód."""
+    cfg, conn = cfg_conn
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
+
+    pit, skladka, vat = wynik.pozycje
+    assert vat.nazwa == "VAT"
+    assert vat.kwota_tekst == "—"
+    assert "jpk nadwyzka-otwarcia --okres 2026-08" in vat.powod_braku_kwoty
+    assert wynik.razem_tekst == "—"
+    assert wynik.pozostalo_tekst == "—"
+    assert wynik.razem is None
 
 
 def _ustaw_czasy_jpk(conn, *, wygenerowano: str, wyslano: str) -> None:

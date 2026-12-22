@@ -34,7 +34,9 @@ import json
 import re
 import shutil
 import sqlite3
-from collections.abc import Callable
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -390,6 +392,13 @@ def zrob_kopie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Konteks
         return zrzut
 
 
+def zrzut_przed_migracja(cfg: Konfiguracja) -> Path:
+    """Zrzut bazy tuż przed migracją, zanim powstanie połączenie (`klienci.sesja.migruj_z_zrzutem`).
+    Nie ma wtedy ani `conn`, ani koperty kontekstu, więc wpis w dzienniku jest niemożliwy. Klient
+    nie może wołać `core.backup.zrob_snapshot` wprost (reguła 1), więc idzie przez tę funkcję."""
+    return core_backup.zrob_snapshot(cfg)
+
+
 def zastosuj_retencje(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -580,10 +589,70 @@ def _zrzut_probny(cfg: Konfiguracja) -> Path:
     return Path(shutil.move(str(sciezka), str(cel)))
 
 
+@contextmanager
+def _katalog_probny_jednorazowy(cfg: Konfiguracja) -> Iterator[Path]:
+    """Pusty katalog założony na JEDNO sprawdzenie w `dane/probne-odtworzenie/`. Po wyjściu z bloku znika razem
+    z kopią, także gdy sprawdzenie się nie powiodło: kopia zawiera NIP, PESEL, płace i księgi, więc nie zostaje
+    na dysku. Kasowany jest wyłącznie katalog, który tu powstał (`mkdtemp`); zrzut źródłowy, cudze kopie i żywa
+    baza leżą poza nim."""
+    baza = cfg.katalog_glowny / "dane" / "probne-odtworzenie"
+    baza.mkdir(parents=True, exist_ok=True)
+    katalog = Path(tempfile.mkdtemp(prefix="sprawdzenie-", dir=baza))
+    try:
+        yield katalog
+    finally:
+        try:
+            shutil.rmtree(katalog)
+        except OSError as blad:
+            raise BackupError(
+                f"Nie udało się usunąć kopii próbnej {katalog}: {blad}. Kopia zawiera dane firmy; usuń ją ręcznie.",
+                kod="backup.probne_sprzatanie",
+            ) from blad
+
+
+def _odtworz_i_zapisz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    sciezka_zrzutu: Path,
+    katalog_probny: Path,
+) -> WynikProbnegoOdtworzenia:
+    """Odtwarza zrzut w `katalog_probny` i zapisuje wynik w dzienniku, także porażkę (`.nieudana`)."""
+    try:
+        wynik = core_backup.probne_odtworzenie(cfg, sciezka_zrzutu, katalog_probny)
+    except BackupError as blad:
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                f"{_OPERACJA_TESTU_ODTWORZENIA}.nieudana",
+                "backup",
+                dane_po={
+                    "blad": nazwa_bledu(blad),
+                    "komunikat": str(blad),
+                    "sciezka_zrzutu": sciezka_zrzutu.name,
+                },
+            )
+        raise
+    nazwa_operacji = (
+        _OPERACJA_TESTU_ODTWORZENIA if wynik.udane else f"{_OPERACJA_TESTU_ODTWORZENIA}.nieudana"
+    )
+    with transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            nazwa_operacji,
+            "backup",
+            dane_po={
+                "sciezka_zrzutu": sciezka_zrzutu.name,
+                "udane": wynik.udane,
+                "integralnosc": wynik.integralnosc,
+            },
+        )
+    return wynik
+
+
 def testuj_odtworzenie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
-    katalog_probny: Path,
+    katalog_probny: Path | None = None,
     *,
     kontekst: Kontekst,
     zrzut: Path | None = None,
@@ -591,6 +660,10 @@ def testuj_odtworzenie(
     """`Testuj odtworzenie` / `backup sprawdz` — zrzut +
     `core.backup.probne_odtworzenie` + wpis w dzienniku, TAKŻE przy
     niepowodzeniu.
+
+    Bez `katalog_probny` usługa zakłada katalog sama, w `dane/probne-odtworzenie/`, i kasuje go po sprawdzeniu,
+    także gdy sprawdzenie się nie powiodło, bo kopia zawiera dane firmy. Z `katalog_probny` kopia zostaje tam,
+    gdzie wskazano. Zrzut źródłowy nigdy nie jest kasowany.
 
     `zrzut` wskazuje ISTNIEJĄCY plik do sprawdzenia (`backup sprawdz
     --zrzut`); bez niego powstaje świeży zrzut próbny — poza pulą
@@ -617,38 +690,10 @@ def testuj_odtworzenie(
     która się nie powiodła, jako udane odtworzenie."""
     with operacja(conn, kontekst):
         sciezka_zrzutu = zrzut if zrzut is not None else _zrzut_probny(cfg)
-        try:
-            wynik = core_backup.probne_odtworzenie(cfg, sciezka_zrzutu, katalog_probny)
-        except BackupError as blad:
-            with transakcja(conn):
-                dziennik.zapisz(
-                    conn,
-                    f"{_OPERACJA_TESTU_ODTWORZENIA}.nieudana",
-                    "backup",
-                    dane_po={
-                        "blad": nazwa_bledu(blad),
-                        "komunikat": str(blad),
-                        "sciezka_zrzutu": sciezka_zrzutu.name,
-                    },
-                )
-            raise
-        nazwa_operacji = (
-            _OPERACJA_TESTU_ODTWORZENIA
-            if wynik.udane
-            else f"{_OPERACJA_TESTU_ODTWORZENIA}.nieudana"
-        )
-        with transakcja(conn):
-            dziennik.zapisz(
-                conn,
-                nazwa_operacji,
-                "backup",
-                dane_po={
-                    "sciezka_zrzutu": sciezka_zrzutu.name,
-                    "udane": wynik.udane,
-                    "integralnosc": wynik.integralnosc,
-                },
-            )
-        return wynik
+        if katalog_probny is not None:
+            return _odtworz_i_zapisz(cfg, conn, sciezka_zrzutu, katalog_probny)
+        with _katalog_probny_jednorazowy(cfg) as katalog:
+            return _odtworz_i_zapisz(cfg, conn, sciezka_zrzutu, katalog)
 
 
 def _odmowa_wysylki_do_celow(cfg: Konfiguracja) -> BackupError | None:

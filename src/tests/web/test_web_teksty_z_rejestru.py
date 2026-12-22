@@ -11,7 +11,6 @@ MUTACJA-DOWOD: wpisanie na stałe `9%` w `web/trasy/cit.py::_brak_profilu` czerw
 from __future__ import annotations
 
 import dataclasses
-from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -148,16 +147,28 @@ def test_kartoteka_pokazuje_kup_zwolnienia_i_wiek_studenta_z_rejestru(
     assert "Student do 27 lat" in odp.text
 
 
-def test_panel_dra_czyta_stopy_zasilku_z_rejestru(konto, zegar, monkeypatch):
+def test_panel_dra_czyta_stopy_zasilku_z_rejestru(klient, konto, csrf_sesji, ustawienia, monkeypatch):
     # Art. 31 ust. 3 (81,5 % przy wniosku z art. 30a), art. 30a ust. 1 (21 dni po porodzie), art. 36 ust. 1 (12 miesięcy).
-    # Panel dostaje wartości z `stan_panelu`, więc sprawdzamy wprost słownik zamiast HTML bez umowy.
+    # Formularz zasiłku pokazuje się przy umowie, więc `_przygotuj_liste` zakłada pracownicę. Stopa, termin
+    # i liczba miesięcy są podmienione w rejestrze na 75 %, 14 dni i 6 miesięcy; strona ma je pokazać, a 81,5 % nie.
     _podmien(monkeypatch, rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, Decimal("0.75"))
     _podmien(monkeypatch, rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, Decimal("14"))
     _podmien(monkeypatch, rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, Decimal("6"))
-    dzien = date(2026, 12, 16)
-    assert rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, dzien) == "75"
-    assert rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, dzien) == "14"
-    assert rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, dzien) == "6"
+    # Stawki 100 % w panelu (ciąża, dawca, wyrównanie do 100 %) też idą z rejestru, a nie ze stałej w szablonie.
+    _podmien(monkeypatch, rejestr_regul.ZASILEK_CHOROBOWY_STOPA_100, Decimal("0.90"))
+    _podmien(monkeypatch, rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, Decimal("0.95"))
+    _przygotuj_liste(klient, csrf_sesji, ustawienia)
+
+    odp = klient.get("/dra-rca-platnika?okres=2026-12")
+    assert odp.status_code == 200
+    assert "wniosek z art. 30a: 75 %" in odp.text
+    assert "termin wniosku to 14 dni po porodzie" in odp.text
+    assert "Czas pracy za 6 miesięcy przed miesiącem należności" in odp.text
+    assert "bez wniosku 75 %" in odp.text
+    assert "81,5" not in odp.text
+    assert "niezdolność w ciąży: 90 %" in odp.text
+    assert "badania albo pobranie dla dawcy: 90 %" in odp.text
+    assert "wyrównanie do 95 %" in odp.text
 
 
 @SPOLKA
@@ -196,11 +207,12 @@ def test_lista_plac_pokazuje_miesiace_podstawy_z_rejestru(klient, konto, csrf_se
     assert "12 miesięcy przed należnością" not in odp.text
 
 
-def test_profil_kontroli_pokazuje_termin_korekty_119g_z_rejestru(klient, konto, zegar, ustawienia, monkeypatch):
+def test_postepowania_pokazuje_termin_korekty_119g_z_rejestru(klient, konto, zegar, ustawienia, monkeypatch):
     # Art. 81b § 1a Ordynacji: korektę po zawiadomieniu z art. 200 § 3 przyjmuje się przez liczbę dni z rejestru.
+    # Termin pokazuje ekran postępowań podatkowych (efa7b0162 przeniósł go z profilu), więc test czyta jego stronę.
     _podmien(monkeypatch, rejestr_regul.KOREKTA_119G_TERMIN_DNI, Decimal("7"))
     zaloguj(klient, zegar)
-    odp = klient.get("/profile-podatkowe")
+    odp = klient.get("/postepowania-podatkowe")
     assert odp.status_code == 200
     assert "korektę przyjmuje się przez 7 dni od doręczenia zawiadomienia z art. 200 § 3" in odp.text
     assert "przez 14 dni od doręczenia" not in odp.text

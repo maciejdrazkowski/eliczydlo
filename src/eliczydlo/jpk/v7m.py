@@ -127,8 +127,8 @@ def naglowek_jpk(
     element(naglowek, "DataWytworzeniaJPK", zegar.czas_xsd_utc(wytworzenie))
     element(naglowek, "NazwaSystemu", "Eliczydlo")
     # 1 = złożenie pierwotne, 2 = korekta okresu, za który istnieje złożenie
-    # przyjęte przez urząd (`jpk.dane.zbierz`). Schema nie wymaga przy korekcie
-    # żadnego innego elementu (`P_ORDZU` jest opcjonalne).
+    # przyjęte przez urząd (`jpk.dane.zbierz`). Schema nie wymaga przy korekcie żadnego innego elementu,
+    # ale program wymaga `P_ORDZU` (uzasadnienia) przy nadpłacie ponad próg z art. 81 § 2b OP (`podatki.korekta.sprawdz`).
     element(naglowek, "CelZlozenia", str(dane.cel_zlozenia), poz="P_7")
     element(naglowek, "KodUrzedu", kod_urzedu)
     element(naglowek, "Rok", str(rok))
@@ -265,8 +265,8 @@ def pozycje_szczegolowe(
         element(pozycje, "P_33", kwota_deklaracji(kwoty.p_33))
     element(pozycje, "P_37", kwota_deklaracji(kwoty.p_37_suma_podstaw))
     element(pozycje, "P_38", kwota_deklaracji(kwoty.p_38_podatek_nalezny))
-    if kwoty.p_39_nadwyzka_z_poprzedniej:
-        element(pozycje, "P_39", kwota_deklaracji(kwoty.p_39_nadwyzka_z_poprzedniej))
+    if kwoty.p_39:
+        element(pozycje, "P_39", kwota_deklaracji(kwoty.p_39))
     if kwoty.k_40 or kwoty.k_41:
         element(pozycje, "P_40", kwota_deklaracji(kwoty.k_40))
         element(pozycje, "P_41", kwota_deklaracji(kwoty.k_41))
@@ -585,7 +585,7 @@ def xml_okresu(
 ) -> bytes:
     """Bajty JPK_V7M, jakie `generuj` zapisałby z obecnych danych, bez zapisu pliku i wiersza.
     Wysyłka porównuje nimi plik na dysku, żeby nie wysłać deklaracji sprzed zmiany ewidencji (C119#1)."""
-    dane = jpk_dane.zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
+    dane = jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
     return budowniczy_xml(cfg)(
         dane,
         kod_urzedu=kod_urzedu_okresu(cfg, conn, okres, data_wytworzenia.date()),
@@ -667,7 +667,9 @@ def generuj(
     dysku XML z danymi, których w bazie nie ma — a przy powtórnym
     generowaniu poprzedni, poprawny plik byłby już nadpisany."""
     with transakcja(conn):
-        dane = jpk_dane.zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
+        dane = jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
+        # Deklaracja V7M niesie P_39. Bez niego odmowa przed plikiem i przed wierszem w bazie.
+        dane.wymagaj_p_39()
         wytworzenie = data_wytworzenia or zegar.teraz()
         podatki_postepowania.sprawdz_korekty(
             conn,

@@ -114,7 +114,7 @@ def test_poprawny_wiersz_przechodzi_a_entity_id_dopisuje_wyzwalacz(tmp_path) -> 
         ({"nazwa": None}, "brak nazwy"),
         ({"cena_nabycia": None}, "brak ceny"),
         ({"data_nabycia": "10.09.2026"}, "zły format daty nabycia"),
-        ({"data_przyjecia": "2026-02-30"}, "data nieistniejąca"),
+        ({"data_przyjecia": "2026-09-31"}, "data nieistniejąca, późniejsza niż nabycie"),
         (
             {"data_nabycia": "2026-09-12", "data_przyjecia": "2026-09-10"},
             "przyjęcie przed nabyciem",

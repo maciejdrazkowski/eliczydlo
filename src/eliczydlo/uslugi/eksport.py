@@ -20,11 +20,28 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.pliki import pisarz_csv
+from eliczydlo.core import plik_wyniku
+from eliczydlo.core.pliki import pisarz_csv, zapisz_atomowo
 
 if TYPE_CHECKING:
     from eliczydlo.ksiegi.model import OkresObrotowy
     from eliczydlo.ksiegi.obroty_salda import ZestawienieObrotowISald
+
+
+def zapisz_wejscie_atomowo(sciezka: Path, zawartosc: bytes) -> None:
+    """Bajty wgrane z okna albo strony (potwierdzenie przelewu, PIT-4R, załącznik roczny) zapisuje
+    ta usługa, nie adapter: adapter liczy nazwę z SHA-256 i waliduje wejście. Sam zapis nie jest
+    audytowany; audyt daje wywołanie domenowe, które idzie zaraz po nim (rejestracja, odnotowanie,
+    wpłata). Zapis atomowy, zawsze: ucięty plik o tej samej nazwie nie może zostać uznany za kompletny."""
+    zapisz_atomowo(sciezka, zawartosc)
+
+
+def ponow_oczekujace_plikow(
+    conn: sqlite3.Connection,
+) -> tuple[list[Path], list[plik_wyniku.PlikWynikuError]]:
+    """`plik ponow`: ponawia zapis plików, których wpis w dzienniku jest zapisany, a plik na dysku
+    nie wyszedł. Bajty leżą w `plik_oczekujacy`, więc nic nie jest regenerowane."""
+    return plik_wyniku.ponow_oczekujace(conn)
 
 
 def zestawienie_okresu_do_eksportu(
@@ -163,7 +180,7 @@ def _eksportuj_dziennik_okresu(
             for zapis in ksiegi_dziennik.zapisy(conn, dekret["id"]):
                 writer.writerow(
                     [
-                        dekret["numer"],
+                        "" if dekret["nr_w_dzienniku"] is None else dekret["nr_w_dzienniku"],
                         dekret["data_operacji"],
                         dekret["status"],
                         zapis["konto_numer"],

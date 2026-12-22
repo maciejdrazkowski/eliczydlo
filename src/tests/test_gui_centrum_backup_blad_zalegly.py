@@ -7,8 +7,9 @@ katalog `dane/backup/`, więc pomylenie tu byłoby
 pomyleniem cudzej kopii zapasowej.
 
 `_podmiot_zmieniony` tego ekranu czyści widok i woła
-`self._ustaw_stan_przyciskow` bezwarunkowo — ta łata domyka WYŁĄCZNIE
-oś okna błędu, nie oś martwych przycisków (ta jest już zamknięta).
+`self._ustaw_stan_przyciskow` bezwarunkowo — ta łata domyka oś okna błędu
+oraz oś wyniku (`_wynik_gotowy`, test na końcu pliku), nie oś martwych przycisków
+(ta jest już zamknięta).
 
 Atrapa okna z powłoką i wątek zbudowany-ale-nieuruchomiony: ten sam
 wzorzec co `tests/test_gui_srodki_trwale_sygnal_zwrotny.py`/`tests/
@@ -31,6 +32,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens.centrum_backup import _POL_STAN, EkranCentrumBackup
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.backup import StanKopii, ZrzutLokalny
 
 NIP_A = "1111111111"
 NIP_B = "9999999999"
@@ -128,3 +130,38 @@ def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(ekran, okno_z_powlok
     ekran._blad(_POL_STAN, RuntimeError("błąd z poprzedniego podmiotu"))
 
     assert okna == [], f"zaległy błąd pokazał komunikat: {okna}"
+
+
+def test_zalegly_wynik_po_zmianie_podmiotu_nie_wypelnia_ekranu(ekran, okno_z_powloka):
+    """Stan kopii zlecony PRZED przełączeniem podmiotu nie wraca na ekran po
+    przełączeniu: `_stan_biezacy` i kafel ostatniej kopii zostają takie, jak po
+    `_podmiot_zmieniony`, czyli bez zrzutu z poprzedniego podmiotu.
+
+    Stan jest NIEPUSTY (jeden zrzut), więc bez zapadki `przyjmij` w
+    `_wynik_gotowy` tabela i kafel pokazałyby kopię cudzego podmiotu.
+
+    MUTACJA: usuń `if not self._kontekst.przyjmij(id_polecenia): return`
+    z początku `_wynik_gotowy` (`gui/screens/centrum_backup.py`) — ten test
+    czerwienieje (`_stan_biezacy` ustawiony), reszta pliku zostaje zielona."""
+    ekran._kontekst.wyslij(ekran._watek, _POL_STAN, lambda: None)
+    okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
+
+    stan = StanKopii(
+        zrzuty=(
+            ZrzutLokalny(
+                nazwa_pliku="eliczydlo-1111111111-20261201T100000Z.db",
+                data_tekst="2026-12-01 10:00 UTC",
+                rozmiar_tekst="1 KB",
+                sha256="0" * 64,
+                wyslany_do=(),
+            ),
+        ),
+        cele=(),
+        crypt_gotowy=True,
+        powod_blokady_wysylki="",
+        ostatnie_odtworzenie="",
+    )
+    ekran._wynik_gotowy(_POL_STAN, stan)
+
+    assert ekran._stan_biezacy is None
+    assert ekran._kafel_ostatnia.text() == "Ostatnia kopia: —"

@@ -23,11 +23,17 @@ from eliczydlo.jpk import v7k, v7m
 from eliczydlo.jpk.podglad import PodgladJPK
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rachunek_vat as pr
+from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
+from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.uslugi import rachunek_vat as ur
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.test_decyzje_organu import _nadplata_vat
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
@@ -192,7 +198,7 @@ def _obnizenie(conn, cfg, kontekst, **zmiany) -> int:
         zobowiazanie="10000",
         data_zaplaty="2027-02-15",
         stopa_procent="5,75",
-        zrodlo_stopy="stopa wpisana w teście, źródło: komunikat NBP z dnia wpisu",
+        zrodlo_stopy="stopa wpisana w teście, źródło: komunikat NBP z 11.02.2027 (dwa dni robocze przed zapłatą 15.02.2027)",
     )
     parametry.update(zmiany)
     return ur.dodaj_obnizenie(cfg, conn, kontekst=kontekst, **parametry)
@@ -211,10 +217,10 @@ def test_obnizenie_z_zobowiazania_innego_niz_p51_deklaracji_odmawia(conn, cfg, k
 
     with pytest.raises(NieprawidloweDaneError, match="P_51"):
         _obnizenie(conn, cfg, kontekst, zobowiazanie="100000", data_zaplaty="2027-02-05")
-    assert ur.obnizenia(conn) == ()
+    assert ur.obnizenia(cfg, conn) == ()
 
     _obnizenie(conn, cfg, kontekst, zobowiazanie="10000", data_zaplaty="2027-02-15")
-    assert [o.obnizenie for o in ur.obnizenia(conn)] == [Decimal("16")]
+    assert [o.obnizenie for o in ur.obnizenia(cfg, conn)] == [Decimal("16")]
 
     conn.execute("DELETE FROM obnizenie_zobowiazania_vat")
     conn.execute("UPDATE jpk_v7m_deklaracja SET p_51_do_zaplaty = '0' WHERE okres = '2027-01'")
@@ -225,7 +231,7 @@ def test_obnizenie_z_zobowiazania_innego_niz_p51_deklaracji_odmawia(conn, cfg, k
 
 def test_zaplata_z_rachunku_vat_10_dni_przed_terminem_liczy_obnizenie(conn, cfg, kontekst):
     _obnizenie(conn, cfg, kontekst)
-    [wpis] = ur.obnizenia(conn)
+    [wpis] = ur.obnizenia(cfg, conn)
     assert wpis.termin == date(2027, 2, 25)
     assert wpis.dni == 10
     assert wpis.obnizenie == Decimal("16")
@@ -240,7 +246,15 @@ def test_zaplata_w_dniu_terminu_lub_po_nim_jest_odmawiana(conn, cfg, kontekst):
 def test_obnizenie_bez_zrodla_stopy_nie_zostaje_zapisane(conn, cfg, kontekst):
     with pytest.raises(NieprawidloweDaneError, match="źródło stopy"):
         _obnizenie(conn, cfg, kontekst, zrodlo_stopy="  ")
-    assert ur.obnizenia(conn) == ()
+    assert ur.obnizenia(cfg, conn) == ()
+
+
+def test_odmowa_bez_zrodla_stopy_podaje_date_jej_obowiazywania(conn, cfg, kontekst):
+    # Zapłata 15.02.2027 to poniedziałek. Stopa ma obowiązywać na dwa dni robocze przed nią: piątek 12.02 to pierwszy
+    # dzień wstecz, czwartek 11.02.2027 drugi. Odmowa podaje tę datę, żeby nie zgadywać dnia komunikatu NBP.
+    with pytest.raises(NieprawidloweDaneError, match="11.02.2027"):
+        _obnizenie(conn, cfg, kontekst, zrodlo_stopy="  ")
+    assert ur.obnizenia(cfg, conn) == ()
 
 
 def test_obnizenie_zaokraglone_do_zera_jest_odmawiane(conn, cfg, kontekst):
@@ -280,29 +294,29 @@ def test_obnizenie_odmawia_drugiego_wpisu_za_ten_sam_okres(conn, cfg, kontekst):
     _obnizenie(conn, cfg, kontekst)
     with pytest.raises(NieprawidloweDaneError, match="już wpis"):
         _obnizenie(conn, cfg, kontekst, data_zaplaty="2027-02-15")
-    assert len(ur.obnizenia(conn)) == 1
+    assert len(ur.obnizenia(cfg, conn)) == 1
 
 
 def test_obnizenie_odmawia_miesiaca_spoza_zakresu(conn, cfg, kontekst):
     for okres in ("2027-13", "2027-00"):
         with pytest.raises(NieprawidloweDaneError, match="01-12"):
             _obnizenie(conn, cfg, kontekst, okres=okres)
-    assert ur.obnizenia(conn) == ()
+    assert ur.obnizenia(cfg, conn) == ()
 
 
 def test_obnizenie_odmawia_zaplaty_sprzed_poczatku_okresu(conn, cfg, kontekst):
     with pytest.raises(NieprawidloweDaneError, match="przed początkiem okresu"):
         _obnizenie(conn, cfg, kontekst, data_zaplaty="2026-02-15")
-    assert ur.obnizenia(conn) == ()
+    assert ur.obnizenia(cfg, conn) == ()
 
 
 def test_usuniecie_obnizenia_pozwala_wpisac_poprawiony(conn, cfg, kontekst):
     wid = _obnizenie(conn, cfg, kontekst, zobowiazanie="10000")
     ur.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=wid)
-    assert ur.obnizenia(conn) == ()
+    assert ur.obnizenia(cfg, conn) == ()
     # 20 000 x 5,75 % x 10 / 360 = 31,94 zł, zaokrąglone do 32 zł.
     _obnizenie(conn, cfg, kontekst, zobowiazanie="20000")
-    [wpis] = ur.obnizenia(conn)
+    [wpis] = ur.obnizenia(cfg, conn)
     assert wpis.zobowiazanie == Decimal("20000")
     assert wpis.obnizenie == Decimal("32")
 
@@ -325,7 +339,7 @@ def test_kwartalnik_wpis_ma_koniec_kwartalu_i_termin_od_jego_konca(conn_czynny, 
     # Za I kwartał wpisany jako 2027-01, zapłata 15.04.2027. Termin: 25.04.2027 to niedziela, więc 26.04.2027.
     # n = 11 dni (16.04-26.04). 10 000 x 5,75 % x 11 / 360 = 17,57 zł -> 18 zł.
     _obnizenie(conn_czynny, cfg, kontekst, okres="2027-01", zobowiazanie="10000", data_zaplaty="2027-04-15")
-    [wpis] = ur.obnizenia(conn_czynny)
+    [wpis] = ur.obnizenia(cfg, conn_czynny)
     assert wpis.okres == "2027-03"
     assert wpis.termin == date(2027, 4, 26)
     assert wpis.dni == 11
@@ -427,6 +441,7 @@ def test_brak_wlasnego_rachunku_daje_pozycje_przy_fakturze_z_zalacznikiem_15(con
     assert len(pozycje) == 1
     assert pozycje[0].kategoria == "Do decyzji"
     assert "art. 108e" in pozycje[0].zdanie
+    assert pozycje[0].cel_nawigacji == "Rachunki bankowe"
 
     conn.execute(
         "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
@@ -438,6 +453,62 @@ def test_brak_wlasnego_rachunku_daje_pozycje_przy_fakturze_z_zalacznikiem_15(con
     assert ur.brak_wlasnego_rachunku(conn) is False
     wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
     assert not [p for p in wynik.pozycje if p.identyfikator == f"rachunek-vat-108e:{faktura_id}"]
+
+
+def test_rachunek_bez_waluty_prosi_o_walute_zamiast_twierdzic_ze_brak(conn, cfg, kontekst):
+    # Aktywny rachunek własny bez waluty (wiersz z migracji 0026): program nie zgaduje, że to PLN, więc komunikat
+    # mówi, że trzeba uzupełnić walutę, a nie że rachunku nie ma.
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', ?, NULL, NULL, 'recznie', 1, 0)",
+        (RACHUNEK_ROZLICZENIOWY,),
+    )
+    cur = conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, status) "
+        "VALUES ('FV/2027/2', 2027, 2, '2027-01-05', 'robocza')"
+    )
+    faktura_id = cur.lastrowid
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, "
+        "wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15) "
+        "VALUES (?, 1, 'Części', '1', 'szt', '1000.00', '1000.00', '23', '230.00', '1230.00', 1)",
+        (faktura_id,),
+    )
+    conn.commit()
+    assert ur.brak_wlasnego_rachunku(conn) is True
+    assert ur.wlasny_rachunek_bez_waluty(conn) is True
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == f"rachunek-vat-108e:{faktura_id}")
+    assert "uzupełnij walutę rachunku" in pozycja.zdanie
+    assert "Podmiot nie ma" not in pozycja.zdanie
+
+
+def test_drugi_zapis_postanowienia_po_sprawdzeniu_nie_nadpisuje_pierwszego(conn, cfg, kontekst, monkeypatch):
+    # Okno i strona zapisują postanowienie do tego samego wniosku. Drugi zapis przechodzi wstępne sprawdzenie,
+    # zanim pierwszy się zatwierdzi: tu symulowane przez zapis wykonany w chwili odczytu daty, czyli po sprawdzeniu.
+    # Warunek `wynik IS NULL` w UPDATE odmawia, a pierwszy wynik zostaje.
+    wid = _wniosek(conn, cfg, kontekst)
+    oryginalna_data = ur._data
+
+    def wyscig(tekst, pole):
+        conn.execute(
+            "UPDATE wniosek_rachunek_vat SET wynik = 'odmowa', data_postanowienia = '2027-03-01' WHERE id = ?",
+            (wid,),
+        )
+        conn.commit()
+        return oryginalna_data(tekst, pole)
+
+    monkeypatch.setattr(ur, "_data", wyscig)
+    with pytest.raises(NieprawidloweDaneError, match="ma już postanowienie"):
+        ur.zapisz_postanowienie(
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-02",
+            wynik="zgoda", kwota_przekazana="100",
+        )
+    [wniosek] = ur.wnioski(conn)
+    assert wniosek.wynik == "odmowa"
+    assert wniosek.kwota_przekazana is None
 
 
 def test_rachunek_w_walucie_obcej_nie_spelnia_art_108e(conn):
@@ -480,6 +551,18 @@ def test_opis_udzialu_108c_na_granicy_95_procent_spelnia_prog():
     assert "95,00 %" in tekst
     assert "próg 95 % spełniony" in tekst
     assert "nie działa" not in tekst
+
+
+def test_opis_udzialu_108c_spelniony_podaje_granice_ust_4_i_wzmianke_o_ust_3():
+    # Ręcznie: 950 zł z MPP przy 1 000 zł naliczonego to 95 %, więc próg jest spełniony. Art. 108c ust. 4: zaległość
+    # przekraczająca dwukrotność naliczonego, czyli 2 × 1 000 zł = 2 000 zł, nie ma wyłączenia. Ust. 3 wyłącza je, gdy
+    # podatnik wiedział o wadliwości faktury.
+    from eliczydlo.core.kwoty import formatuj_kwote
+
+    tekst = ur.opis_udzialu_108c(_udzial("1000", "950", "95.00", True))
+    assert f"do zaległości {formatuj_kwote(Decimal('2000'))} zł" in tekst
+    assert "art. 108c ust. 4" in tekst
+    assert "art. 108c ust. 3" in tekst
 
 
 def test_opis_udzialu_108c_bez_naliczonego_i_bez_danych_okresu():
@@ -551,7 +634,21 @@ def _zakup_z_platnoscia(conn, *, nr: int, vat: str, data: str, mpp: int | None) 
     return faktura
 
 
-def test_udzial_na_bazie_granica_95_procent(conn_czynny, cfg):
+def _zasiej_p39_zero(conn, kontekst, okres: str) -> None:
+    """P_39 za `okres` wpisane przez człowieka jako 0. Firma działa od 2026 r., a deklaracji za poprzedni miesiąc
+    (kwartał) w programie nie ma, więc program nie zgaduje nadwyżki i bez tego wpisu udziału ani zaległości VAT nie liczy."""
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=kontekst)
+
+
+def _zero_sprzedaz_2026(conn) -> None:
+    """Ewidencja sprzedaży za 2026 r. z zerową sprzedażą. Działalność sprzed 2027 r. bez ewidencji za 2026 r.
+    odmawia JPK_V7K (`maly_podatnik`), a zero bez wiersza nie jest pewne, więc potrzebny jest wiersz zerowy."""
+    faktura = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-06-10", pozycje=(("23", "0.00", "0.00"),))
+    rv.zasilanie_sprzedaz(conn, faktura)
+
+
+def test_udzial_na_bazie_granica_95_procent(conn_czynny, cfg, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Naliczony 1000 zł = 950 zł (MPP, znacznik 1) + 50 zł (zwykły przelew, znacznik 0). 950 zł to dokładnie
     # 95,00 %, a art. 108c ust. 2 wymaga co najmniej 95 %: próg spełniony.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
@@ -583,6 +680,8 @@ def test_ujemna_korekta_w_p48_nie_daje_orzeczenia_o_progu(conn_czynny, cfg, monk
     # zmniejsza P_48 do 500 zł. Licznik 500 przez P_48 500 dałby 100 %, a udział z faktur okresu to 50 %: program
     # nie orzeka i nie podaje procentu. Dane okresu są fikcyjne, bo korekty K_46 mają własny generator.
     class _DaneOkresu:
+        # P_39 znane (pusty powód): sprawdzany jest tylko próg z P_48 i korekty K_46.
+        p_39_powod = ""
         p_48_podatek_naliczony = Decimal("500")
         k_46 = Decimal("-500")
         vat_naliczony_zaplacony_mpp = Decimal("500")
@@ -598,7 +697,8 @@ def test_ujemna_korekta_w_p48_nie_daje_orzeczenia_o_progu(conn_czynny, cfg, monk
     assert "nie orzeka" in ur.opis_udzialu_108c(udzial)
 
 
-def test_zaplata_bez_znacznika_daje_nie_da_sie_orzec_tylko_gdy_moze_zmienic_wynik(conn_czynny, cfg):
+def test_zaplata_bez_znacznika_daje_nie_da_sie_orzec_tylko_gdy_moze_zmienic_wynik(conn_czynny, cfg, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Naliczony 1000 zł: 900 zł oznaczone MPP, 100 zł bez znacznika. Dolnie 90 %, górnie 100 %: wynik zależy
     # od znacznika, więc program nie orzeka.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="900.00", data="2027-01-04", mpp=1)
@@ -613,7 +713,8 @@ def test_zaplata_bez_znacznika_daje_nie_da_sie_orzec_tylko_gdy_moze_zmienic_wyni
 
 
 
-def test_zaplata_bez_znacznika_nie_psuje_progu_gdy_dolnie_juz_spelniony(conn_czynny, cfg):
+def test_zaplata_bez_znacznika_nie_psuje_progu_gdy_dolnie_juz_spelniony(conn_czynny, cfg, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Naliczony 1000 zł: 950 zł oznaczone MPP, 50 zł bez znacznika. Dolnie 95,00 % już spełnia próg,
     # więc program podaje wynik mimo zapłaty bez znacznika (decyzja 4).
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
@@ -623,7 +724,8 @@ def test_zaplata_bez_znacznika_nie_psuje_progu_gdy_dolnie_juz_spelniony(conn_czy
     assert udzial.nierozstrzygniete != ()
 
 
-def test_zaplata_bez_znacznika_nie_moze_podniesc_udzialu_ponad_prog(conn_czynny, cfg):
+def test_zaplata_bez_znacznika_nie_moze_podniesc_udzialu_ponad_prog(conn_czynny, cfg, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # 800 zł oznaczone MPP, 100 zł bez znacznika: najwyżej 900 zł (90 %), więc próg na pewno nie spełniony.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="800.00", data="2027-01-04", mpp=1)
     _zakup_z_platnoscia(conn_czynny, nr=2, vat="100.00", data="2027-01-05", mpp=None)
@@ -634,17 +736,19 @@ def test_zaplata_bez_znacznika_nie_moze_podniesc_udzialu_ponad_prog(conn_czynny,
     assert udzial.spelniony is False
 
 
-def _deklaracja_v7m(conn, *, p_48: str) -> None:
+def _deklaracja_v7m(conn, *, p_48: str, p_51: str = "0") -> None:
     conn.execute(
         "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
         "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
-        "VALUES ('2027-01', 'JPK_V7M_2027-01.xml', '0', '0', ?, '0', '0', '0')",
-        (p_48,),
+        "VALUES ('2027-01', 'JPK_V7M_2027-01.xml', '0', '0', ?, ?, '0', '0')",
+        (p_48, p_51),
     )
+    conn.commit()
     conn.commit()
 
 
-def test_mianownik_to_p48_deklaracji_gdy_zgadza_sie_z_danymi(conn_czynny, cfg):
+def test_mianownik_to_p48_deklaracji_gdy_zgadza_sie_z_danymi(conn_czynny, cfg, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Naliczony 1000 zł = 950 zł (MPP) + 50 zł (zwykły przelew). Deklaracja za 2027-01 wykazuje P_48 = 1000 zł,
     # czyli tyle co dane: mianownik z deklaracji, licznik z tych samych faktur. 950 / 1000 = 95,00 %, próg spełniony.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
@@ -701,7 +805,8 @@ def _wyciag_mpp(conn, faktura: int, *, hash_pozycji: str, opis: str, kwota: str,
     conn.commit()
 
 
-def test_zaplata_mpp_faktury_w_euro_porownuje_vat_w_zlotych(conn_czynny, cfg, tmp_path):
+def test_zaplata_mpp_faktury_w_euro_porownuje_vat_w_zlotych(conn_czynny, cfg, tmp_path, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Faktura w EUR: VAT 230 EUR, czyli 920 zł według XML (P_14_1W). Przelew MPP 4920 zł z /VAT/460,00 to połowa VAT
     # faktury: 460 / 920 = 50 %. Druga faktura w PLN, zwykły przelew, VAT 80 zł. Naliczony 920 + 80 = 1000 zł, z MPP
     # 460 zł: 46,00 %, próg niespełniony. Przed poprawką porównanie szło 460 zł z 230 (EUR): 100 % z 920 zł, czyli 92 %.
@@ -717,7 +822,8 @@ def test_zaplata_mpp_faktury_w_euro_porownuje_vat_w_zlotych(conn_czynny, cfg, tm
     assert udzial.nierozstrzygniete == ()
 
 
-def test_zaplata_mpp_faktury_w_euro_bez_vat_w_zlotych_nie_zgaduje_kursu(conn_czynny, cfg, tmp_path):
+def test_zaplata_mpp_faktury_w_euro_bez_vat_w_zlotych_nie_zgaduje_kursu(conn_czynny, cfg, tmp_path, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Faktura w EUR bez P_14_1W: program nie przelicza kursem (kurs dekretu nie jest kursem VAT z art. 31a). Zapłata MPP
     # nie ma więc z czym się porównać: dolna granica 0 zł, górna 920 zł (cały VAT z rejestru). 920 / 1000 = 92 % < 95 %,
     # więc „nie spełniony” jest pewny nawet przy górnej granicy, a faktura trafia do nierozstrzygniętych.
@@ -733,7 +839,8 @@ def test_zaplata_mpp_faktury_w_euro_bez_vat_w_zlotych_nie_zgaduje_kursu(conn_czy
     assert udzial.spelniony is False
 
 
-def test_deklaracja_rozni_sie_od_danych_nie_daje_udzialu_w_zadnym_kierunku(conn_czynny, cfg):
+def test_deklaracja_rozni_sie_od_danych_nie_daje_udzialu_w_zadnym_kierunku(conn_czynny, cfg, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Kierunek 1: deklaracja wykazuje P_48 = 1200 zł, a dane dają 1000 zł (950 zł MPP). 950 / 1200 = 79,17 % byłoby
     # z innego zbioru niż licznik, więc program nie orzeka i podaje, co zrobić.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
@@ -760,7 +867,8 @@ def test_deklaracja_rozni_sie_od_danych_nie_daje_udzialu_w_zadnym_kierunku(conn_
     assert dopisana.procent is None
 
 
-def test_zaplata_czesciowa_liczy_vat_z_komunikatu_a_nie_kwote_przelewu(conn_czynny, cfg):
+def test_zaplata_czesciowa_liczy_vat_z_komunikatu_a_nie_kwote_przelewu(conn_czynny, cfg, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Faktura z VAT 2300 zł. Rata 6150 zł w MPP z /VAT/1150,00 i druga rata 6150 zł zwykłym przelewem. Licznik to
     # VAT z komunikatu: 1150 zł, a nie 6150 zł brutto. 1150 / 2300 = 50,00 %, próg niespełniony (gdyby brutto
     # liczyło się jako VAT, wyszłoby 100 %).
@@ -784,7 +892,8 @@ def test_zaplata_czesciowa_liczy_vat_z_komunikatu_a_nie_kwote_przelewu(conn_czyn
     assert udzial.spelniony is False
 
 
-def test_zaplata_mpp_bez_kwoty_vat_w_opisie_nie_rozstrzyga_progu(conn_czynny, cfg):
+def test_zaplata_mpp_bez_kwoty_vat_w_opisie_nie_rozstrzyga_progu(conn_czynny, cfg, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Naliczony 950 zł, zapłata oznaczona MPP, ale bez podpola /VAT/: nie wiadomo, ile VAT poszło w MPP. Dolna
     # granica to 0 zł (0 %), górna to cały VAT faktury (100 %), więc wynik zależy od kwoty: program nie orzeka.
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
@@ -799,6 +908,7 @@ def test_zaplata_mpp_bez_kwoty_vat_w_opisie_nie_rozstrzyga_progu(conn_czynny, cf
 
 
 def test_podglad_v7k_niesie_udzial_tylko_za_miesiac_z_deklaracja(conn_czynny, cfg):
+    _zero_sprzedaz_2026(conn_czynny)
     # Kwartalnik: udział za I kwartał liczy się z kwartału. Luty: 950 zł MPP, marzec: 50 zł zwykłym przelewem,
     # razem 1000 zł naliczonego, 95,00 %, próg spełniony. Plik za marzec niesie deklarację i udział, za styczeń nie.
     conn_czynny.execute("UPDATE profil_podatkowy SET czestotliwosc_jpk = 'kwartalna', metoda_kasowa = 0")
@@ -821,12 +931,14 @@ def test_podglad_v7k_niesie_udzial_tylko_za_miesiac_z_deklaracja(conn_czynny, cf
 
 def test_adapter_usuwa_wpis_obnizenia_z_bazy(conn, cfg, kontekst):
     _obnizenie(conn, cfg, kontekst)
-    [wpis] = ur.obnizenia(conn)
+    [wpis] = ur.obnizenia(cfg, conn)
     polecenia.usun_obnizenie_zobowiazania_vat(cfg, conn, obnizenie_id=wpis.id, kontekst=kontekst)
-    assert ur.obnizenia(conn) == ()
+    assert ur.obnizenia(cfg, conn) == ()
 
 
-def test_kwartalnik_udzial_liczy_sie_z_kwartalu_bez_zwrotu(conn_czynny, cfg):
+def test_kwartalnik_udzial_liczy_sie_z_kwartalu_bez_zwrotu(conn_czynny, cfg, kontekst):
+    # Kwartał liczy P_39 po kluczu jego ostatniego miesiąca, więc wpis zasiewa się za 2027-03.
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-03")
     # Kwartalnik: udział za I kwartał (okres 2027-01) liczy się z kwartału, bez zwrotu na rachunek VAT.
     # Zakupy z lutego i marca: 950 zł MPP + 50 zł zwykłym przelewem = 1000 zł naliczonego, 95,00 %.
     conn_czynny.execute("UPDATE profil_podatkowy SET czestotliwosc_jpk = 'kwartalna', metoda_kasowa = 0")
@@ -841,7 +953,8 @@ def test_kwartalnik_udzial_liczy_sie_z_kwartalu_bez_zwrotu(conn_czynny, cfg):
     assert udzial.spelniony is True
 
 
-def test_pozycja_skrzynki_108c_tylko_za_okres_z_zaleglym_vat_bez_zwrotu(conn_czynny, cfg):
+def test_pozycja_skrzynki_108c_tylko_za_okres_z_zaleglym_vat_bez_zwrotu(conn_czynny, cfg, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Sprzedaż 2000 zł netto, VAT 460 zł; zakup 1000 zł netto, VAT 230 zł zapłacony zwykłym przelewem.
     # P_51 = 460 - 230 = 230 zł, termin wpłaty 25.02.2027. Brak jakiejkolwiek deklaracji zwrotu.
     sprzedaz = _dodaj_fakture_sprzedazy(
@@ -861,7 +974,8 @@ def test_pozycja_skrzynki_108c_tylko_za_okres_z_zaleglym_vat_bez_zwrotu(conn_czy
     assert not conn_czynny.execute("SELECT 1 FROM jpk_v7m_deklaracja").fetchall()
 
 
-def test_pozycja_skrzynki_108c_niezgodna_deklaracja_nie_znika_po_cichu(conn_czynny, cfg):
+def test_pozycja_skrzynki_108c_niezgodna_deklaracja_nie_znika_po_cichu(conn_czynny, cfg, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Zaległość jak w teście wyżej: VAT 460 - 230 = 230 zł za 2027-01. Deklaracja wykazuje P_48 = 230, a potem dopisano
     # zakup 100 zł zwykłym przelewem: dane dają 130 + 230 = 330 zł naliczonego, więc udziału nie ma. Pozycja zostaje.
     sprzedaz = _dodaj_fakture_sprzedazy(
@@ -880,7 +994,8 @@ def test_pozycja_skrzynki_108c_niezgodna_deklaracja_nie_znika_po_cichu(conn_czyn
     assert pozycje[0].waga == "Średni"
 
 
-def test_pozycja_skrzynki_108c_nie_znika_po_roku(conn_czynny, cfg):
+def test_pozycja_skrzynki_108c_nie_znika_po_roku(conn_czynny, cfg, kontekst):
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Ta sama zaległość za 2027-01 z udziałem poniżej 95 %: dwa lata później (2029) nadal jest w Skrzynce.
     sprzedaz = _dodaj_fakture_sprzedazy(
         conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "2000.00", "460.00"),)
@@ -956,17 +1071,157 @@ def test_obnizenie_bez_potwierdzenia_calej_zaplaty_z_rachunku_odmawia(conn, cfg,
     # całej zapłacie z rachunku VAT, więc program odmawia i nic nie zapisuje.
     with pytest.raises(NieprawidloweDaneError, match="gdy całe zobowiązanie zapłacono"):
         _obnizenie(conn, cfg, kontekst, w_calosci_z_rachunku_vat=False)
-    assert ur.obnizenia(conn) == ()
+    assert ur.obnizenia(cfg, conn) == ()
 
 
 def test_zmiana_p51_po_korekcie_czyni_obnizenie_do_przeliczenia(conn, cfg, kontekst):
     # Deklaracja za 01.2027 ma P_51 = 10 000 zł, zapłata 15.02.2027 z Z = 10 000 zł daje S = 16 zł (15,97 zł).
     # Korekta zmienia P_51 na 12 000 zł. Należność nie może wyjść jako 12 000 - 16 = 11 984 zł po cichu.
+    _deklaracja_v7m(conn, p_48="0", p_51="10000")
     _obnizenie(conn, cfg, kontekst)
     conn.execute("UPDATE jpk_v7m_deklaracja SET p_51_do_zaplaty = '12000' WHERE okres = '2027-01'")
     conn.commit()
-    [wpis] = ur.obnizenia(conn)
+    [wpis] = ur.obnizenia(cfg, conn)
     assert wpis.nieaktualne is True
     assert wpis.p_51_deklaracji == Decimal("12000")
     with pytest.raises(NieprawidloweDaneError, match="do przeliczenia"):
         jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-01", Decimal("12000"))
+
+
+def test_dopisany_zakup_zmienia_p51_z_danych_i_czyni_obnizenie_do_przeliczenia(conn_czynny, cfg, kontekst):
+    # Deklaracji za 01.2027 nie ma w bazie. Sprzedaż VAT 23 000 zł i zakup VAT 230 zł: P_51 = 22 770 zł, więc Z = 22 770 zł
+    # jest aktualne. Dopisany zakup VAT 100 zł daje P_51 z danych 22 670 zł. Rejestr ma oznaczyć wpis jako do przeliczenia,
+    # a należność ma odmówić, zanim policzy zaległość z różnicą.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "100000.00", "23000.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+    _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
+
+    [wpis] = ur.obnizenia(cfg, conn_czynny)
+    assert wpis.p_51_deklaracji is None
+    assert wpis.p_51_z_danych == Decimal("22770")
+    assert wpis.nieaktualne is False
+
+    _zakup_z_platnoscia(conn_czynny, nr=2, vat="100.00", data="2027-01-05", mpp=0)
+    [wpis] = ur.obnizenia(cfg, conn_czynny)
+    assert wpis.p_51_z_danych == Decimal("22670")
+    assert wpis.p_51_niezgodny == Decimal("22670")
+    assert wpis.nieaktualne is True
+    with pytest.raises(NieprawidloweDaneError, match="do przeliczenia"):
+        jpk_dane.nalezny_vat_po_obnizeniu(conn_czynny, "2027-01", Decimal("22670"))
+
+
+def test_obnizenie_zmniejsza_zaleglosc_i_zobowiazanie_do_zaplaty(conn_czynny, cfg, kontekst):
+    # Sprzedaż 100 000 zł netto, VAT 23 000 zł; zakup 1000 zł netto, VAT 230 zł zapłacony przelewem: P_51 = 22 770 zł.
+    # S = 22 770 x 5,75 % x 10 / 360 = 36,37 zł, czyli 36 zł (zapłata 15.02.2027, termin 25.02.2027, n = 10).
+    # Do zapłaty za 01.2027 zostaje 22 770 - 36 = 22 734 zł: tyle wynosi zaległość po terminie i tyle płatności miesiąca.
+    # Gdyby zaległość liczyła gołe P_51, wyszłoby 22 770 zł.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "100000.00", "23000.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+    _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
+
+    (zaleglosc,) = [
+        z
+        for z in uslugi_zaleglosci.zaleglosci(cfg, conn_czynny, dzisiaj=date(2027, 3, 10)).pozycje
+        if z.obowiazek == "VAT" and z.czego_brak == "wpłata"
+    ]
+    assert zaleglosc.okres == "2027-01"
+    assert zaleglosc.brakuje == Decimal("22734")
+
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn_czynny, "2027-01", dzisiaj=date(2027, 3, 10))
+    (vat,) = [p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_VAT]
+    assert vat.kwota == Decimal("22734")
+
+
+def test_obnizenie_zmniejsza_nadplate_z_korekty(conn, cfg, kontekst):
+    # Deklaracja po korekcie ma P_51 = 10 000 zł, wpłacono 10 000 zł. Obniżenie za zapłatę 15.02.2027 z Z = 10 000 zł
+    # daje S = 16 zł (15,97 zł). Należność to 10 000 - 16 = 9 984 zł, więc nadpłata 10 000 - 9 984 = 16 zł.
+    # Bez S nadpłaty nie byłoby wcale (10 000 - 10 000 = 0), więc kwota 16 zł dowodzi, że S wchodzi do należności.
+    _nadplata_vat(
+        conn, pierwotna="2027-01-25", korekta="2027-02-10", wplacono="10000", nalezne="10000", okres="2027-01"
+    )
+    _obnizenie(conn, cfg, kontekst, zobowiazanie="10000")
+
+    (pozycja,) = uslugi_nadplaty.pozycje(conn)
+    assert pozycja.okres == "2027-01"
+    assert pozycja.kwota == Decimal("16")
+
+
+def test_obnizenie_wchodzi_do_zestawienia_ile_odlozyc(conn_czynny, cfg, kontekst):
+    # Ten sam scenariusz co wyżej: należny VAT za 2027 do marca to P_51 za styczeń po obniżeniu, czyli 22 734 zł.
+    # Luty i marzec bez rejestrów to zero należnego.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "100000.00", "23000.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+    # Luty i marzec: deklaracji za poprzedni miesiąc w programie nie ma, więc P_39 wpisuje człowiek (zero).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn_czynny, "2027-02", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn_czynny, "2027-03", "0", kontekst=kontekst)
+    _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn_czynny, 2027, dzisiaj=date(2027, 3, 25))
+    assert dane.wiersze[0].nalezne.kwota == Decimal("22734")
+
+
+def test_pozycja_skrzynki_108c_nie_powstaje_przy_udziale_100_procent_i_zaleglym_vat(conn_czynny, cfg):
+    # Sprzedaż 2000 zł netto, VAT 460 zł; zakup 1000 zł netto, VAT 230 zł zapłacony w MPP. Udział MPP 230 z 230 zł
+    # naliczonego to 100,00 %, więc próg 95 % jest spełniony i pozycji nie ma. Zaległość 230 zł po terminie istnieje
+    # (asercja niżej), więc brak pozycji wynika z progu, a nie z braku zaległości.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "2000.00", "460.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=1)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+
+    zalegle = [
+        z
+        for z in uslugi_zaleglosci.zaleglosci(cfg, conn_czynny, dzisiaj=date(2027, 3, 10)).pozycje
+        if z.okres == "2027-01" and z.czego_brak == "wpłata"
+    ]
+    assert len(zalegle) == 1
+
+    po_terminie = skrzynka._pozycje_rachunku_vat(cfg, conn_czynny, date(2027, 3, 10))
+    assert not [p for p in po_terminie if p.identyfikator == "rachunek-vat-108c:2027-01"]
+
+
+def test_pozycja_skrzynki_108c_nie_powstaje_gdy_vat_zaplacony_mimo_udzialu_0_procent(conn_czynny, cfg):
+    # Sprzedaż 2000 zł netto, VAT 460 zł; zakup 1000 zł netto, VAT 230 zł zwykłym przelewem: udział MPP 0,00 %.
+    # VAT za 01.2027 zapłacono jednak 230 zł 20.02.2027, przed terminem 25.02.2027. Zaległości nie ma, więc okres
+    # nie wchodzi do skrzynki, mimo udziału poniżej 95 %.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "2000.00", "460.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+    # Przed wpłatą 230 zł za 01.2027 jest zaległością. Bez tej asercji pusta lista skrzynki niczego by nie dowodziła.
+    zalegle = [
+        z
+        for z in uslugi_zaleglosci.zaleglosci(cfg, conn_czynny, dzisiaj=date(2027, 3, 10)).pozycje
+        if z.obowiazek == "VAT" and z.okres == "2027-01" and z.czego_brak == "wpłata"
+    ]
+    assert len(zalegle) == 1
+    wplaty.zapisz(
+        conn_czynny,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2027, 2, 20),
+        okres="2027-01",
+        kwota=Decimal("230"),
+        uwagi=None,
+        dokument_id=None,
+        dekret_id=None,
+        kpir_wpis_id=None,
+    )
+
+    po_terminie = skrzynka._pozycje_rachunku_vat(cfg, conn_czynny, date(2027, 3, 10))
+    assert not [p for p in po_terminie if p.identyfikator == "rachunek-vat-108c:2027-01"]

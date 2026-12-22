@@ -120,9 +120,10 @@ def test_zaliczka_na_sprzedaz_zwolniona_jest_odmowa():
         DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="zw", data_otrzymania=date(2026, 3, 10))
 
 
-def test_zaliczka_bez_dodatniej_kwoty_jest_odmowa():
-    with pytest.raises(ValueError):
-        DaneZaliczki(kwota_zaplaty=Decimal("0"), stawka="23", data_otrzymania=date(2026, 3, 10))
+def test_zerowa_zaliczka_w_zwyklej_fakturze_zaliczkowej_jest_odmowa():
+    """Zero zaliczki dopuszcza tylko KOR_ZAL (zwrot całości). Zwykła faktura ZAL z zerem to błąd."""
+    with pytest.raises(ValueError, match="dodatni"):
+        _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("0"), stawka="23", data_otrzymania=date(2026, 3, 10)))
 
 
 def test_sumy_faktury_zaliczkowej_sa_kwotami_zaliczki_a_nie_zamowienia():
@@ -292,3 +293,25 @@ def test_0067_odrzuca_zlamane_wskazanie_na_fakture_i_nie_zapisuje_migracji(tmp_p
 
     assert "0067_faktury_zaliczkowe" not in db.zastosowane_migracje(conn)
     conn.close()
+
+
+def test_zaliczka_z_art19a_5pkt4_odmawia_w_konstruktorze_faktury():
+    """ZAL nie niesie znacznika usługi z art. 19a ust. 5 pkt 4: zaliczka nie rodzi obowiązku dla tych
+    usług (ust. 8 pkt 2), a ZAL nie ma terminu płatności. Konstruktor odmawia przed numerem. Bez
+    tej reguły ZAL z flagą przechodzi, a konstruktor odmawia tylko brakiem terminu, z innym komunikatem."""
+    import dataclasses
+
+    zaliczka = DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
+    with pytest.raises(ValueError, match="nie obsługuje znacznika art. 19a"):
+        dataclasses.replace(_faktura_zal(zaliczka), usluga_art19a_5pkt4=True)
+
+
+def test_zaliczka_z_usluga_okresowa_odmawia_w_konstruktorze_faktury():
+    """ZAL nie niesie usługi okresowej (art. 14 ust. 1e PIT): zaliczka nie jest przychodem w KPiR (art. 14
+    ust. 3 pkt 1), więc flaga na ZAL nie ma dnia przychodu, do którego mogłaby coś przesunąć.
+    Bez tej reguły konstruktor przepuszcza ZAL z flagą. Liczba: zaliczka 123,00 zł brutto, bez KPiR."""
+    import dataclasses
+
+    zaliczka = DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
+    with pytest.raises(ValueError, match="nie obsługuje usługi rozliczanej w okresach"):
+        dataclasses.replace(_faktura_zal(zaliczka), usluga_okresowa=True)

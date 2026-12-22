@@ -1,6 +1,6 @@
 """Lista płac płatnika — odpowiednik `gui/screens/lista_plac.py`.
 
-Odczyt: `polecenia.lista_list_plac`, `polecenia.pozycje_listy_plac`,
+Odczyt: `polecenia.lista_list_plac_ze_stanem`, `polecenia.pozycje_listy_plac`,
 `polecenia.wydruk_listy_plac` i `polecenia.lista_umow_placowych` (osoby do
 wyboru przy pozycji). Czynności jak w oknie: utworzenie listy, dodanie
 pozycji z datą rachunku, zatwierdzenie i zaksięgowanie. Strona niczego nie
@@ -19,8 +19,8 @@ from eliczydlo.uslugi.place import (
     OPISY_PRZYCZYN_CHOROBY_LISTY,
     STATUS_ROBOCZY,
     STATUS_ZATWIERDZONA,
-    ListaPlac,
-    czy_zaksiegowana,
+    STAN_NIE_MA_CZEGO_KSIEGOWAC,
+    STAN_NIE_ZAKSIEGOWANA,
 )
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
@@ -52,6 +52,7 @@ KOLUMNY_POZYCJI = (
     Kolumna("zdrowotna", "Zdrowotna"),
     Kolumna("zaliczka", "Zaliczka"),
     Kolumna("netto", "Netto"),
+    Kolumna("naleznosc", "Należność od uczestnika"),
     Kolumna("koszt", "Koszt pracodawcy"),
     Kolumna("rachunek", "Data rachunku"),
 )
@@ -75,18 +76,14 @@ def _odswiez_listy(lista_id: str) -> str:
     return f"{EKRAN.sciezka}?lista={lid}" if lid.isdigit() else EKRAN.sciezka
 
 
-def _ksiegowanie(lista: ListaPlac) -> str:
-    if czy_zaksiegowana(lista):
-        return "księgi (dekret)" if lista.dekret_id is not None else "KPiR"
-    return "nie zaksięgowana" if lista.status == STATUS_ZATWIERDZONA else "—"
-
-
 @router.get(EKRAN.sciezka)
 def lista_plac(request: Request, lista: str = Query("")) -> Response:
     with otworz(request, EKRAN) as kon:
-        listy = polecenia.lista_list_plac(
+        pary = polecenia.lista_list_plac_ze_stanem(
             kon.cfg, kon.conn, kontekst=kon.kontekst("lista płac: listy")
         )
+        listy = [lista for lista, _stan in pary]
+        stany = {lista.id: stan for lista, stan in pary}
         umowy = polecenia.lista_umow_placowych(
             kon.cfg, kon.conn, kontekst=kon.kontekst("lista płac: umowy")
         )
@@ -116,7 +113,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
                 "wyplata": l.data_wyplaty.isoformat(),
                 "status": "robocza" if l.status == STATUS_ROBOCZY else "zatwierdzona",
                 "zatwierdzono": "—" if l.zatwierdzono_dnia is None else l.zatwierdzono_dnia.isoformat(),
-                "ksiegowanie": _ksiegowanie(l),
+                "ksiegowanie": stany[l.id],
                 "id": str(l.id),
             }
             for l in listy
@@ -134,6 +131,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
                     "zdrowotna": formaty.kwota_do_przelewu(p.zdrowotna),
                     "zaliczka": formaty.kwota_do_przelewu(p.zaliczka),
                     "netto": formaty.kwota_do_przelewu(p.netto),
+                    "naleznosc": formaty.kwota_do_przelewu(p.naleznosc_od_uczestnika),
                     "koszt": formaty.kwota_do_przelewu(p.koszt_pracodawcy),
                     "rachunek": "—" if p.data_rachunku is None else p.data_rachunku.isoformat(),
                 }
@@ -163,7 +161,9 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
                 "miesiac": wybrana.miesiac_naleznosci,
                 "robocza": robocza,
                 "zatwierdzona": zatwierdzona,
-                "zaksiegowana": czy_zaksiegowana(wybrana),
+                "ksiegowanie": stany[wybrana.id],
+                "moze_zaksiegowac": stany[wybrana.id] == STAN_NIE_ZAKSIEGOWANA,
+                "nie_ma_czego_ksiegowac": stany[wybrana.id] == STAN_NIE_MA_CZEGO_KSIEGOWAC,
                 "pusta": not pozycje,
             },
             "kolumny_pozycji": KOLUMNY_POZYCJI,
@@ -224,7 +224,7 @@ def utworz_liste(
         wykonaj=wykonaj,
         # Bez ?lista=: nowa lista ma najwyższe id, więc widok po odświeżeniu pokaże właśnie ją.
         odswiez=EKRAN.sciezka,
-        odnow_token="tok-wynik-utworz",
+        skrot_danych=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -244,11 +244,12 @@ def dodaj_pozycje(
     samochod_dni: str = Form(""),
     samochod_odplatnosc: str = Form(""),
     autorskie: str = Form(""),
+    potwierdz_naleznosc_ppk: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"umowa": umowa_id, "brutto": brutto})
         lid = _id(lista_id, "lista płac")
-        polecenia.dodaj_pozycje_listy_plac(
+        wynik = polecenia.dodaj_pozycje_listy_plac(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: pozycja listy płac nr {lid}"),
@@ -263,8 +264,9 @@ def dodaj_pozycje(
             samochod_dni_tekst=samochod_dni.strip(),
             samochod_odplatnosc_tekst=samochod_odplatnosc.strip(),
             autorskie_tekst=autorskie.strip(),
+            potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk == "1",
         )
-        return f"Dodano pozycję do listy nr {lid}."
+        return " ".join([f"Dodano pozycję do listy nr {lid}.", *wynik.uwagi])
 
     return uruchom(
         request,
@@ -274,7 +276,6 @@ def dodaj_pozycje(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -334,7 +335,6 @@ def dodaj_nieobecnosc(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -372,7 +372,6 @@ def zapisz_ewidencje(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -410,7 +409,6 @@ def zapisz_ekwiwalent(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -441,7 +439,6 @@ def przekazanie_ppk_listy(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -470,7 +467,6 @@ def zatwierdz_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -499,7 +495,6 @@ def usun_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -528,7 +523,6 @@ def usun_pozycje(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -557,5 +551,4 @@ def zaksieguj_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
     )

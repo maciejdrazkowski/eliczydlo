@@ -108,6 +108,9 @@ def test_strona_ma_formularz_potwierdzenia_zakresu(klient, csrf_sesji, ustawieni
     assert odp.status_code == 200
     assert 'action="/jpk-kr-pd/potwierdz-zakres"' in odp.text
     assert 'name="zakresy" value="zalacznik_3"' in odp.text
+    # Etykieta mówi wprost, co się potwierdza, jak okno, a nie surowy kod zakresu.
+    assert "Potwierdzam, że spółka NIE jest jednostką z Załącznika nr 3" in odp.text
+    assert "<span>zalacznik_3</span>" not in odp.text
 
 
 def test_jdg_nie_ma_ekranu_jpk_kr_pd(klient, konto, zegar, ustawienia, baza_ksiegowa):
@@ -240,7 +243,9 @@ def test_generuj_zapisuje_plik_a_nadpisanie_wymaga_zgody(
     # Okres z dekretami jak w testach usługi. Konta z obrotami (100, 400, 700) mają znaczniki JPK_KR_PD.
     okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=False)
     kontekst = _kontekst(ustawienia)
-    for numer, znacznik in (("100", "BABIII1c1_SPKR"), ("400", "RPBVII"), ("700", "RPAI_RKAI_POZ")):
+    # Zamknięcie okresu przenosi wynik na 860, więc 860 wchodzi do ZOiS i musi mieć znacznik (generator odmawia
+    # kont bez znacznika). Wartość testowa, jak w test_jpk_kr_pd.py, a nie domyślne mapowanie programu.
+    for numer, znacznik in (("100", "BABIII1c1_SPKR"), ("400", "RPBVII"), ("700", "RPAI_RKAI_POZ"), ("860", "BPAVI")):
         uslugi_ksiegi.ustaw_znacznik_jpk_kr(baza_ksiegowa, kontekst=kontekst, numer=numer, znacznik=znacznik)
     _dodaj_dekrety_testowe(baza_ksiegowa, kontekst)
     uslugi_ksiegi.zamknij_okres(baza_ksiegowa, kontekst=kontekst, okres_id=okres_id)

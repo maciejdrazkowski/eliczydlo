@@ -249,6 +249,29 @@ def test_pierwszy_okres_ksiag_nie_ma_roku_poprzedniego(spolka, tmp_path: Path) -
     assert all(w.kwota != 0 for w in sprawozdanie.rzis)
 
 
+def test_otwarta_zaliczka_wchodzi_do_pasywow_b_iii(tmp_path: Path) -> None:
+    """Zaliczka otrzymana na dostawę (konto 201, saldo Ma) idzie do pasywów B.III.
+
+    Ręcznie: rok 2026 jak w scenariuszu u góry, plus zaliczka 615 zł z 15.12.2026 (Wn 130 / Ma 201),
+    dostawa jeszcze nie była. Pasywa B.III 2026: VAT należny 221 = 230 zł, zobowiązania wobec dostawców
+    210 = 492 zł, zaliczka 201 = 615 zł, razem 1 337 zł. Przed poprawką sprawozdanie odmawiało
+    `ksiegi.sprawozdanie_niepelne`, bo konto 201 nie miało żadnej pozycji w mapowaniu."""
+    conn, kontekst, okres_2026, _ = _zaloz(tmp_path, "405.EMER")
+    try:
+        _ksieguj_2026(conn, kontekst)
+        _dekret(conn, kontekst, date(2026, 12, 15), "Zaliczka otrzymana 2026", [
+            ("130", "Wn", "615.00"), ("201", "Ma", "615.00"),
+        ])
+        uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2026)
+        sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    finally:
+        conn.close()
+
+    pasywa = {w.pozycja: w for w in sprawozdanie.pasywa}
+    assert pasywa["B.III"].kwota == Decimal("1337.00")
+    sprawozdanie.sprawdz()
+
+
 def test_konto_405_bez_analityki_emerytalnej_jest_odmowa(tmp_path: Path) -> None:
     """Kwota na koncie 405 bez wskazanej analityki nie ma gdzie trafić w
     wierszu „w tym", więc sprawozdanie odmawia zamiast wpisać zero."""
@@ -436,7 +459,7 @@ def test_dekret_listy_wysyla_skladke_emerytalna_na_analityke() -> None:
     pozycja = SimpleNamespace(
         brutto=Decimal("1000"), netto=Decimal("1000"), emerytalne_platnika=Decimal("300"),
         rentowe_platnika=Decimal("50"), wypadkowe_platnika=Decimal("10"), fp_fs=Decimal("5"),
-        fgsp=Decimal("2"), emerytalne_ubezpieczonego=zero, rentowe_ubezpieczonego=zero,
+        fgsp=Decimal("2"), fep=zero, emerytalne_ubezpieczonego=zero, rentowe_ubezpieczonego=zero,
         chorobowe_ubezpieczonego=zero, zdrowotna=zero, ppk_pracodawcy=zero, ppk_uczestnika=zero,
         zasilek_platnika=zero, zaliczka=zero,
     )
@@ -448,9 +471,11 @@ def test_dekret_listy_wysyla_skladke_emerytalna_na_analityke() -> None:
     assert kwoty[("225", "Ma")] == Decimal("367")
     assert sum(d.kwota for d in dekret if d.strona == "Wn") == sum(d.kwota for d in dekret if d.strona == "Ma")
 
-    bez = {(d.konto_numer, d.strona): d.kwota for d in place._pozycje_dekretu([pozycja])}
-    assert ("405.EMER", "Wn") not in bez
-    assert bez[("405", "Wn")] == Decimal("367")
+    # Bez analityki składka emerytalna i reszta składek płatnika idą osobnymi wierszami na 405. Są dwa wiersze
+    # Wn 405, więc słownik po (konto, strona) zostawiałby tylko ostatni: sumujemy wszystkie wiersze 405 Wn.
+    bez = [(d.konto_numer, d.strona, d.kwota) for d in place._pozycje_dekretu([pozycja])]
+    assert ("405.EMER", "Wn") not in {(konto, strona) for konto, strona, _ in bez}
+    assert sum(kwota for konto, strona, kwota in bez if (konto, strona) == ("405", "Wn")) == Decimal("367")
 
 
 def test_odpis_i_naleznosc_kapitalu_maja_wlasne_pozycje(tmp_path: Path) -> None:
