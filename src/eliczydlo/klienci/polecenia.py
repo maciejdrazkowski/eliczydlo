@@ -33,6 +33,10 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 10. `pobierz_zrodla_wyliczen` — źródła kroku 4 Wyliczeń (okno i strona): spółka z księgami
    handlowymi dostaje pustą krotkę, JDG wpisy KPiR. Wyliczenie kwot się udało, więc ekran nie
    może tu dostać odmowy KPiR, której spółka i tak nie ma; odmowa zostaje w `pobierz_wiersze_ksiegi`.
+11. `lista_interpretacji` — rejestr interpretacji: czysty odczyt. Tor idzie do `podatki.ordynacja`
+   jako argument, bo ta warstwa nie widzi `cfg`; adapter tylko przekazuje predykat, nie wybiera kompozycji.
+12. `zapisz_zmiane_interpretacji` — od daty zmiany liczy się ochrona z art. 14k-14m Ordynacji. Tor idzie
+   do `uslugi.ordynacja` jako `ksiegi_handlowe`; adapter tylko przekazuje predykat, nie wybiera kompozycji.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -40,7 +44,7 @@ warstwie usług, a żadna z nich nie ma prawa zawołać drugiej —
 uzasadnienie w docstringach tamtych funkcji. Wybór jest tam, gdzie w
 wierszu poleceń: w powłoce, nie w module domenowym. Pytanie o tor idzie
 w KAŻDYM z nich przez `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`
-— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi dziesięcioma
+— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi dwunastoma
 miejscami zasada „zero decyzji" obowiązuje bez wyjątku, a zupełności tej
 listy pilnuje `test_architektura.py`.
 
@@ -59,6 +63,7 @@ from typing import Any
 
 import hashlib
 import re
+import shutil
 import sqlite3
 from decimal import Decimal
 import tempfile
@@ -99,7 +104,6 @@ from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiEr
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core import zegar
-from eliczydlo.core.pliki import zapisz_atomowo
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import (
     formatuj_kwote,
@@ -151,7 +155,6 @@ from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.kontrahenci.cache import wszyscy as kontrahenci_wszyscy
 from eliczydlo.kpir import widok as kpir_widok
-from eliczydlo.kpir.eksport import eksportuj_kpir
 from eliczydlo.kpir.stan import StanKsiegi, stan_ksiegi
 from eliczydlo.kpir.srodki_trwale import (
 
@@ -224,6 +227,7 @@ from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kursy as uslugi_kursy
@@ -381,8 +385,7 @@ def pobierz_zrodla_wyliczen(
 def eksportuj_ksiege(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> Path:
-    sciezka = cfg.sciezka("eksport") / f"kpir-{rok}.csv"
-    return eksportuj_kpir(conn, rok, sciezka)
+    return uslugi_kpir.eksportuj_ksiege(cfg, conn, rok)
 
 
 def zaksieguj_przychod(
@@ -872,6 +875,18 @@ def _wartosc_logiczna(pole: str, wartosc: object) -> bool:
     return wartosc
 
 
+def sprawdz_zaliczke_wobec_art19a(rodzaj: str, usluga_art19a_5pkt4: bool) -> None:
+    """Faktura zaliczkowa nie przyjmuje usługi z art. 19a ust. 5 pkt 4: dla takiej usługi zaliczka nie
+    rodzi obowiązku VAT (art. 19a ust. 8 pkt 2 ustawy o VAT), więc wystawia się fakturę za usługę.
+    Odmowa przed `przygotuj_dane_faktury`, tak samo w CLI, oknie i na stronie."""
+    if rodzaj == "ZAL" and usluga_art19a_5pkt4:
+        raise BladFormularzaFakturyError(
+            "usluga_art19a_5pkt4",
+            "dla usługi z art. 19a ust. 5 pkt 4 zaliczka nie rodzi obowiązku VAT (art. 19a ust. 8 pkt 2 "
+            "ustawy o VAT), więc wystawia się fakturę za usługę, a nie fakturę zaliczkową.",
+        )
+
+
 def _przygotuj_dane_z_formularza(
     cfg: Konfiguracja,
     *,
@@ -959,6 +974,32 @@ def _data_terminu(napis: str) -> date | None:
         raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
+def _sprawdz_zestaw_zaliczkowy(
+    rodzaj: str,
+    termin: date | None,
+    zaliczka: DaneZaliczkiFaktury | None,
+    zaliczki_ids: tuple[int, ...],
+) -> None:
+    """Zestaw ZAL albo ROZ sprawdza zapis i podgląd tym samym kodem, więc zły zestaw odmawia w obu miejscach tak samo."""
+    if rodzaj == "ZAL" and termin is not None:
+        raise FakturyError(
+            "Faktura ZAL nie ma terminu płatności: zapłata zaliczki jest już otrzymana.",
+            kod="faktury.zaliczka_zly_zestaw",
+        )
+    if rodzaj == "ZAL":
+        if zaliczka is None or zaliczki_ids:
+            raise FakturyError(
+                "Faktura ZAL wymaga kwoty zaliczki i nie przyjmuje faktur do rozliczenia.",
+                kod="faktury.zaliczka_zly_zestaw",
+            )
+    else:
+        if zaliczka is not None or not zaliczki_ids:
+            raise FakturyError(
+                "Faktura ROZ wymaga listy zaliczek do rozliczenia i nie przyjmuje kwoty zaliczki.",
+                kod="faktury.rozliczenie_zly_zestaw",
+            )
+
+
 def _dolacz_zaliczke_lub_rozliczenie(
     conn: sqlite3.Connection,
     rodzaj: str,
@@ -1014,23 +1055,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     od zaliczki, rozliczenie w ROZ). ZAL niesie kwotę zapłaty (`zaliczka`), ROZ listę
     zaliczek (`zaliczki_ids`); dla ROZ w spółce `termin` płatności jest wymagany przed
     numerem. Żadnego z pól nie wolno podać w złym zestawie."""
-    if rodzaj == "ZAL" and termin is not None:
-        raise FakturyError(
-            "Faktura ZAL nie ma terminu płatności: zapłata zaliczki jest już otrzymana.",
-            kod="faktury.zaliczka_zly_zestaw",
-        )
-    if rodzaj == "ZAL":
-        if zaliczka is None or zaliczki_ids:
-            raise FakturyError(
-                "Faktura ZAL wymaga kwoty zaliczki i nie przyjmuje faktur do rozliczenia.",
-                kod="faktury.zaliczka_zly_zestaw",
-            )
-    else:
-        if zaliczka is not None or not zaliczki_ids:
-            raise FakturyError(
-                "Faktura ROZ wymaga listy zaliczek do rozliczenia i nie przyjmuje kwoty zaliczki.",
-                kod="faktury.rozliczenie_zly_zestaw",
-            )
+    _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
@@ -1139,6 +1164,18 @@ def _zaliczka_lub_zaliczki_z_formularza(
         if id_zaliczki is None:
             raise BladFormularzaFakturyError("zaliczki", f"nie ma faktury zaliczkowej {numer}.")
         ids.append(id_zaliczki)
+    # Ta sama zaliczka dwa razy odjęłaby się dwa razy: podgląd pokazałby zaniżoną kwotę do zapłaty,
+    # a zapis odmówiłby dopiero w usłudze. Odmowa tu, przed numeracją, obowiązuje podgląd i zapis tak samo.
+    if len(set(ids)) != len(ids):
+        raise BladFormularzaFakturyError("zaliczki", "ta sama zaliczka jest podana dwa razy; każdy numer podaj raz.")
+    # Usługa okresowa (art. 14 ust. 1e PIT) ma przychód na koniec okresu, czyli w dacie sprzedaży. Pustej daty
+    # nie wolno zastąpić wystawieniem: to byłaby zgadywana data przychodu (reguła 5).
+    if not pola.get("data_sprzedazy") and _wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)):
+        raise BladFormularzaFakturyError(
+            "data_sprzedazy",
+            "rozliczenie usługi okresowej wymaga jawnej daty sprzedaży, czyli końca okresu rozliczeniowego; "
+            "program nie zgaduje tej daty.",
+        )
     # Puste pole sprzedaży w fakturze rozliczeniowej to data wystawienia, jak w FV.
     if not pola.get("data_sprzedazy"):
         pola = {**pola, "data_sprzedazy": pola.get("data_wystawienia", "")}
@@ -1173,6 +1210,7 @@ def wystaw_zaliczke_z_formularza(
     Data sprzedaży zaliczki (P_6) to data otrzymania zapłaty, a pusta data sprzedaży ROZ to data wystawienia."""
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
+    sprawdz_zaliczke_wobec_art19a(rodzaj, _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)))
     rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
     # Tor zaliczek w tym programie jest KRAJOWY: kwoty zaliczki są w złotych
     # (art. 106f ustawy o VAT), a waluta obca i nabywca zagraniczny należą do
@@ -1224,6 +1262,7 @@ def podsumuj_zaliczkowa_z_formularza(
     stawka: str | None = None,
     data_otrzymania: str | None = None,
     zaliczki: str = "",
+    termin: str = "",
 ) -> PodgladZaliczki:
     """Kwoty ZAL albo ROZ, które okno pokazuje w potwierdzeniu PRZED zleceniem wystawienia. Sumy
     liczy usługa z tych samych napisów co `wystaw_zaliczke_z_formularza`, więc okno nie liczy i nie
@@ -1231,12 +1270,16 @@ def podsumuj_zaliczkowa_z_formularza(
     wątku bazy, a podgląd go nie używa."""
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
+    sprawdz_zaliczke_wobec_art19a(rodzaj, _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)))
     pola = _pola_krajowe_zaliczki(pola)
     pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
         conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
     )
+    # Termin podgląd dostaje tak samo jak zapis: bez niego ROZ z art. 19a odmawia, a z nim dochodzi do kwot.
+    termin_dane = _data_terminu(termin)
+    _sprawdz_zestaw_zaliczkowy(rodzaj, termin_dane, zaliczka, zaliczki_ids)
     zbuduj_dane, pozycje_faktury = _przygotuj_dane_z_formularza(
-        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
+        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin_dane
     )
     # Podgląd przechodzi przez te same sprawdzenia co zapis (tryb VAT, stawka zaliczki wobec zamówienia,
     # zaliczki ponad zamówienie). `DaneFaktury` sprawdza je w konstruktorze, więc zły zestaw to odmowa
@@ -1255,6 +1298,7 @@ def podsumuj_zaliczkowa_z_formularza(
         vat=sumy.vat,
         brutto=sumy.brutto,
         mpp_obowiazkowy_opis=sumy.mpp_obowiazkowy_opis,
+        ostrzezenie_9a=_ostrzezenie_9a(cfg, nabywca_nip),
     )
 
 
@@ -2154,6 +2198,7 @@ def zadeklaruj_przypadek_offline(
     faktura_id: int,
     offline_przypadek: str | None = None,
     zakonczono: date | None = None,
+    poczatek: date | None = None,
 ) -> uslugi_ksef.ZadeklarowanyPrzypadek:
     """Przypadek trybu offline i data zakończenia przyczyny wystawionej faktury
     (art. 106nha ustawy o VAT): ta sama funkcja co `ksef przypadek` w wierszu
@@ -2164,6 +2209,7 @@ def zadeklaruj_przypadek_offline(
         faktura_id=faktura_id,
         offline_przypadek=offline_przypadek,
         zakonczono=zakonczono,
+        poczatek=poczatek,
         dzisiaj=date.today(),
     )
 
@@ -2204,7 +2250,7 @@ def wniosek_certyfikat_ksef(
     `kontekst` wstrzykuje worker albo powłoka okna, ale wniosek sam nie
     pisze dziennika zdarzeń: dowodem złożenia jest plik w sekretach i
     stan zadania kolejki, nie wpis."""
-    return ksef_certyfikaty.zloz_i_zapisz(
+    return uslugi_ksef.zloz_wniosek_certyfikatu(
         cfg,
         srodowisko,
         typ,
@@ -4328,7 +4374,7 @@ def pobierz_dane_okresu_jpk(
     return jpk_zbierz(
         conn,
         okres,
-        korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
+        cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
         zwrot_termin=uslugi_jpk.zwrot_zapisany_v7m(conn, okres),
     )
 
@@ -4346,7 +4392,7 @@ def pobierz_dane_kwartalu_v7k(
     return jpk_zbierz_kwartal(
         conn,
         okres,
-        korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
+        cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
         zwrot_termin=uslugi_jpk.zwrot_zapisany_v7k(conn, okres),
     )
 
@@ -6155,7 +6201,9 @@ def zapisz_znacznik_niepelnosprawnosci(
     )
 
 
-def lista_znacznikow_niepelnosprawnosci(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst):
+def lista_znacznikow_niepelnosprawnosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[uslugi_place.ZnacznikNiepelnosprawnosci]:
     """Znaczniki wszystkich osób z numerem, którym zamyka się albo usuwa znacznik."""
     return uslugi_place.lista_znacznikow_niepelnosprawnosci(conn)
 
@@ -6179,10 +6227,12 @@ def zamknij_znacznik_niepelnosprawnosci(
 
 
 def usun_znacznik_niepelnosprawnosci(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, znacznik_id: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, znacznik_id: int, powod: str
 ) -> None:
-    """Usuwa błędny znacznik; ślad w dzienniku trzyma jego dane sprzed usunięcia."""
-    uslugi_place.usun_znacznik_niepelnosprawnosci(cfg, conn, kontekst=kontekst, znacznik_id=znacznik_id)
+    """Usuwa błędny znacznik; ślad w dzienniku trzyma jego dane sprzed usunięcia i powód. Bez powodu odmowa."""
+    uslugi_place.usun_znacznik_niepelnosprawnosci(
+        cfg, conn, kontekst=kontekst, znacznik_id=znacznik_id, powod=powod
+    )
 
 
 def ustaw_zfss_dobrowolny(
@@ -6521,7 +6571,7 @@ def zaplac_skladki_platnika_z_bajtow(
     sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
     katalog.mkdir(parents=True, exist_ok=True)
     # Zapis atomowy, zawsze: ucięty plik o tej samej nazwie nie może zostać uznany za kompletny.
-    zapisz_atomowo(sciezka, zawartosc)
+    uslugi_eksport.zapisz_wejscie_atomowo(sciezka, zawartosc)
     return zaplac_skladki_platnika(
         cfg,
         conn,
@@ -6904,7 +6954,7 @@ def odnotuj_pit4r_z_bajtow(
     sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
     katalog.mkdir(parents=True, exist_ok=True)
     # Zapis atomowy, zawsze: ucięty plik o tej samej nazwie nie może zostać uznany za kompletny.
-    zapisz_atomowo(sciezka, zawartosc)
+    uslugi_eksport.zapisz_wejscie_atomowo(sciezka, zawartosc)
     return odnotuj_pit4r(cfg, conn, kontekst=kontekst, rok=rok, plik=sciezka, zlozono=zlozono)
 
 
@@ -6942,6 +6992,23 @@ def plik_pit11(
 ) -> Path:
     """Ostatni wystawiony plik PIT-11 osoby, do pobrania. Skrót pliku zgadza się z rejestrem, inaczej odmowa."""
     return uslugi_place.plik_pit11(conn, rok=rok, ubezpieczony_id=ubezpieczony_id, katalog=_katalog_pit11(cfg, rok))
+
+
+def zapisz_plik_pit11(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    ubezpieczony_id: int,
+    cel: Path,
+) -> Path:
+    """Kopia wystawionego PIT-11 osoby za `rok` do `cel`: bajty pliku z rejestru, bez ponownego liczenia. Ta sama
+    funkcja co CLI `place pit11-pobierz`. Odmowa (skrót niezgodny z rejestrem) idzie wyjątkiem, zanim cokolwiek
+    zostanie skopiowane."""
+    zrodlo = plik_pit11(cfg, conn, kontekst=kontekst, rok=rok, ubezpieczony_id=ubezpieczony_id)
+    shutil.copyfile(zrodlo, cel)
+    return cel
 
 
 def zapisz_wniosek_pit11(
@@ -8747,7 +8814,7 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
     # a ucięty zapisany wcześniej jest nadpisywany atomowo, zamiast uznawany za kompletny.
     utworzono = not sciezka.exists()
     if utworzono or sciezka.read_bytes() != zawartosc:
-        zapisz_atomowo(sciezka, zawartosc)
+        uslugi_eksport.zapisz_wejscie_atomowo(sciezka, zawartosc)
     try:
         # Rok przypisuje dokument do panelu „Załączniki roczne" (`zalaczniki_roku` po `data_dokumentu`).
         # Koniec roku to data zastępcza: zestawienie dotyczy całego roku, a nie jednego dnia.
@@ -9279,6 +9346,8 @@ class ObrotyISalda:
     #: widoku: zestawienie, które się nie domyka, jest właśnie tym, po co
     #: się je robi (patrz `uslugi.ksiegi.obroty_i_salda`).
     zgadza_sie: bool
+    #: Okres, którego dotyczy zestawienie; `None`, gdy okresu nie ma.
+    okres_id: int | None
 
 
 def zapisz_zestawienie_obrotow_csv(
@@ -9340,7 +9409,7 @@ def pobierz_obroty_i_salda(
     """Zestawienie obrotów i sald okresu wskazanego na ekranie (bez wskazania ostatniego)."""
     okres = _okres_wybrany(conn, okres_id)
     if okres is None:
-        return ObrotyISalda("", "", (), None, True)
+        return ObrotyISalda("", "", (), None, True, None)
     zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id)
     wiersze = tuple(
         WierszObrotow(
@@ -9379,6 +9448,7 @@ def pobierz_obroty_i_salda(
         wiersze=wiersze,
         sumy=sumy,
         zgadza_sie=zestawienie.zgadza_sie,
+        okres_id=okres.id,
     )
 
 
@@ -10959,6 +11029,10 @@ def zapisz_dane_pit36(
     malzonek_zaliczka: str = "",
     malzonek_skladki_spoleczne: str = "",
     malzonek_sposob_zaliczek: str = "",
+    stan_cywilny: str = "",
+    malzonek_osobno_dochod: str = "",
+    malzonek_osobno_skladki_spoleczne: str = "",
+    usun_malzonka_osobno: str = "",
 ) -> None:
     """Adres i małżonek do zeznania PIT-36 za `rok` z napisów formularza (okno, strona
     i CLI `podatki pit36-dane ustaw`). Liczby przychodzą jako napisy, parsuje je usługa."""
@@ -10983,6 +11057,10 @@ def zapisz_dane_pit36(
         malzonek_zaliczka=malzonek_zaliczka,
         malzonek_skladki_spoleczne=malzonek_skladki_spoleczne,
         malzonek_sposob_zaliczek=malzonek_sposob_zaliczek,
+        stan_cywilny=stan_cywilny,
+        malzonek_osobno_dochod=malzonek_osobno_dochod,
+        malzonek_osobno_skladki_spoleczne=malzonek_osobno_skladki_spoleczne,
+        usun_malzonka_osobno=usun_malzonka_osobno,
     )
 
 

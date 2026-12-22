@@ -49,7 +49,7 @@ from eliczydlo.bledy import KodekZdalnyError, OknoError, WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui.stan_kopii import StanKopii
-from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy, _Zadanie
+from eliczydlo.gui.watek_bazy import ElementKolejki, Polecenie, WatekBazy, _Zadanie
 from eliczydlo.klienci import polecenia, sesja, zdalne
 from eliczydlo.klienci.polecenia import PodmiotRejestru
 from eliczydlo.klienci.zdalny_klient import KlientZdalny, OdmowaSerweraError
@@ -207,12 +207,12 @@ def _bez_argumentow_serwera(wywolanie: _Wywolanie) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
-class _OdswiezKopie:
+class _OdswiezKopie(ElementKolejki):
     """Zlecenie wewnętrzne w kolejce wątku: pobierz kopię od nowa."""
 
 
 @dataclass(frozen=True)
-class _PobierzPlik:
+class _PobierzPlik(ElementKolejki):
     """Zlecenie wewnętrzne w kolejce wątku: pobierz plik serwera do katalogu
     podręcznego okna. `token` wraca w sygnale z wynikiem."""
 
@@ -221,7 +221,7 @@ class _PobierzPlik:
 
 
 @dataclass(frozen=True)
-class _SprawdzStanPolecenia:
+class _SprawdzStanPolecenia(ElementKolejki):
     """Zlecenie wewnętrzne w kolejce wątku: zapytaj serwer o stan polecenia
     (po `WynikNierozstrzygniety`). `token` wraca w sygnale z wynikiem."""
 

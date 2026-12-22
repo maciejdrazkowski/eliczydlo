@@ -241,6 +241,17 @@ def ustaw_nr_ksef(
     )
 
 
+def wymien_bajty(
+    conn: sqlite3.Connection, dokument_id: int, *, hash_sha256: str, rozmiar_bajtow: int
+) -> None:
+    """Podmienia skrót i rozmiar dokumentu, gdy ponowne pobranie z KSeF dało zgodne bajty w miejsce
+    niezgodnych zapisanych wcześniej. Ścieżka zostaje ta sama: pod nią leżą już nowe bajty."""
+    conn.execute(
+        "UPDATE dokument SET hash_sha256 = ?, rozmiar_bajtow = ? WHERE id = ?",
+        (hash_sha256, rozmiar_bajtow, dokument_id),
+    )
+
+
 def zapomnij_o_encji(
     conn: sqlite3.Connection, *, encja_typ: str, encja_id: int, na_dzien: date
 ) -> None:
