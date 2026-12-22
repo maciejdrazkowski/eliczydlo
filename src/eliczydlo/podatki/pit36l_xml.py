@@ -169,6 +169,9 @@ def zaliczki_miesieczne(
     # zamknięty w połowie, zapłacony później) też należy do roku, więc musi mieć swój wiersz.
     miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
     koniec = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
+    # Ten sam koniec co `pit36l_roczny.wylicz`: bez daty w configu i przy wpisie przekształcenia zaliczka nie może
+    # liczyć składki za cały ostatni miesiąc.
+    koniec_dzialalnosci = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
     start = miesiace[0]
     wynik: list[ZaliczkaMiesiaca] = []
     zaplacone_poprzednio = _ZERO
@@ -189,7 +192,7 @@ def zaliczki_miesieczne(
                 rok=rok,
                 od_dzialalnosci=od_dzialalnosci,
                 koniec_przebiegu=miesiac == koniec,
-                data_zakonczenia=data_zakonczenia,
+                data_zakonczenia=koniec_dzialalnosci,
             ).zaliczka_biezaca
         zaplacone = wplaty.suma_zaplacona_za_okresy_do(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac

@@ -1154,7 +1154,7 @@ def test_zbycie_za_fakture_bez_kosztu_jest_w_bramie(jdg):
         nip_pracodawcow=[],
     )
     wpis_faktury = conn.execute(
-        "SELECT id FROM kpir_wpis WHERE rok = 2026 AND miesiac = '2026-07'"
+        "SELECT id FROM kpir_wpis WHERE rok = 2026 AND miesiac = '2026-07' AND zrodlo_typ != 'remanent_poczatkowy'"
     ).fetchone()[0]
 
     srodki_trwale.zbadz_skladnik(
