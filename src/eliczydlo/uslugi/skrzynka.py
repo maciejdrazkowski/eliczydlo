@@ -3057,6 +3057,13 @@ def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSk
     pozycje: list[PozycjaSkrzynki] = []
     for nadplata in uslugi_nadplaty.pozycje(conn):
         if nadplata.termin is None:
+            # Nieaktualne obniżenie naprawia się usunięciem wpisu; brak deklaracji po korekcie — jej złożeniem.
+            naprawa = (
+                "Usuń nieaktualne obniżenie (podatki rachunek-vat obnizenie-usun --id z obnizenie-lista) i wpisz je "
+                "ponownie z bieżącą kwotą."
+                if nadplata.obnizenie_nieaktualne
+                else "Zapisz deklarację po korekcie (jpk v7m --okres), aby program znał kwotę."
+            )
             pozycje.append(
                 PozycjaSkrzynki(
                     identyfikator=f"nadplata-nieustalona:{nadplata.okres}",
@@ -3068,7 +3075,7 @@ def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSk
                     termin_tekst="",
                     zrodlo="Terminarz",
                     cel_nawigacji="Podatki i deklaracje",
-                    naprawa="Zapisz deklarację po korekcie (jpk v7m --okres), aby program znał kwotę.",
+                    naprawa=naprawa,
                 )
             )
             continue
