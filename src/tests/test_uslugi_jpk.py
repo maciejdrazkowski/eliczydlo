@@ -2499,3 +2499,32 @@ def test_odrzucenie_bramki_nie_nadpisuje_recznego_zamkniecia_z_numerem(tmp_path,
     assert conn.execute("SELECT wynik FROM proba_wysylki_jpk").fetchone()[0] == "wyslane"
     assert [w[0] for w in conn.execute("SELECT status FROM jpk_v7m_wysylka").fetchall()] == ["przetworzone"]
     assert not (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7M_2026-08-UPO.xml").exists()
+
+
+@pytest.mark.parametrize(
+    "blad",
+    [httpx.ReadTimeout("brak odpowiedzi bramki"), TimeoutError("bramka nie zwróciła statusu")],
+)
+def test_v7k_wynik_nieznany_zostawia_probe_otwarta_z_komunikatem(tmp_path, conn, kontekst, monkeypatch, blad):
+    """C157#7: zerwane połączenie albo brak statusu po wysyłce nie wychodzi jako ślad stosu. Wynik jest
+    nieznany, więc próba zostaje otwarta (bez wiersza 'odrzucone') i błąd dostaje kod `jpk.wynik_nieznany`
+    z instrukcją: sprawdzić w urzędzie i nie wysyłać ponownie. Kwota nie dotyczy."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+
+    def _atrapa_bramki(*args, **kwargs):
+        raise blad
+
+    monkeypatch.setattr(jpk_bramka, "wyslij", _atrapa_bramki)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="test", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.wynik_nieznany"
+    assert info.value.__cause__ is blad
+    assert "NIE wysyłaj" in str(info.value)
+    #: Komenda z komunikatu musi przejść przez CLI: `--okres` i `--srodowisko` są wymagane przez parser.
+    assert "jpk zamknij-probe --okres 2026-10 --srodowisko test --przyjeta NUMER" in str(info.value)
+    assert "jpk zamknij-probe --okres 2026-10 --srodowisko test --potwierdzam-odrzucenie" in str(info.value)
+    assert conn.execute("SELECT zakonczono_ts FROM proba_wysylki_jpk_v7k").fetchone()[0] is None
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_wysylka WHERE status = 'odrzucone'").fetchone()[0] == 0

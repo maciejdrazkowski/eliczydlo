@@ -20,6 +20,7 @@ import pytest
 from eliczydlo.core import config as core_config
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.uslugi.backup import katalog_zrzutow_probnych
 from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
 from eliczydlo.worker import petla
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -131,7 +132,14 @@ def test_odtworzenie_wymaga_frazy_i_zostawia_slad_w_dzienniku(klient, konto, csr
     odp = _post(klient, csrf_sesji, "odtworzenie", token=TOKEN + "2", potwierdzenie="SPRAWDZ ODTWORZENIE")
     assert "Próbne odtworzenie UDANE" in odp.text, odp.text
     assert "HX-Refresh" not in odp.headers
-    assert probne.is_dir() and any(probne.iterdir())
+    # Strona nie podaje katalogu: kopia z danymi firmy została usunięta po sprawdzeniu, zrzut zrodlowy został.
+    assert "usunięta po sprawdzeniu" in odp.text
+    assert not any(probne.rglob("eliczydlo-odtworzona.db"))
+    # Katalog sprawdzenia został pusty: kopia z danymi firmy poszła, a katalog nadrzędny zostaje.
+    assert probne.is_dir() and not any(probne.iterdir())
+    # Zrzut źródłowy (próbny, w `dane/backup/probne/`) przetrwał sprawdzenie; usługa kasuje tylko kopię z danymi firmy.
+    zrodlo = katalog_zrzutow_probnych(ustawienia.cfg)
+    assert zrodlo.is_dir() and any(p.is_file() for p in zrodlo.iterdir())
     assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'backup_testuj_odtworzenie'")[0][0] >= 1
     assert "nigdy" not in tekst_widoczny(klient.get(URL).text).split("Ostatnie udane próbne odtworzenie")[1][:12]
 

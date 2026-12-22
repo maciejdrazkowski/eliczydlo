@@ -32,6 +32,7 @@ from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
 from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki.vat_kasowy import zaplaty_zakupu
 from eliczydlo.kontrahenci.bialalista import (
     KomunikatKosztu,
     Platnosc,
@@ -138,6 +139,24 @@ def sprawdz_rachunek_i_zapisz(
     Zapisywana jest także odpowiedź ODMOWNA i nieudane zapytanie —
     historia sprawdzeń ma pokazywać, co program naprawdę wiedział w dniu
     przelewu, a nie tylko przypadki wygodne."""
+    if faktura_zakupu_id is not None:
+        # Potwierdzenie rachunku zdejmuje fakturę z listy do sprawdzenia, więc musi dotyczyć jej sprzedawcy.
+        # Odmowa przed zapytaniem do wykazu: nie ma czego zapisywać ani czego sprawdzać.
+        wiersz = conn.execute(
+            "SELECT sprzedawca_nip FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma faktury zakupu o id={faktura_zakupu_id}.", kod="kontrahenci.brak_faktury"
+            )
+        sprzedawca_nip = wiersz[0] or ""
+        if _znormalizuj(nip) != _znormalizuj(sprzedawca_nip):
+            raise NieprawidloweDaneError(
+                f"NIP {nip} nie jest sprzedawcą faktury id={faktura_zakupu_id} (sprzedawca NIP "
+                f"{sprzedawca_nip or 'brak'}). Rachunek sprawdza się na NIP z tej faktury.",
+                kod="kontrahenci.nip_nie_z_faktury",
+            )
+
     with operacja(conn, kontekst):
         dzien = na_dzien or date.today()
         wynik = bialalista.sprawdz_rachunek(nip, rachunek, dzien, client=client)
@@ -235,6 +254,7 @@ def faktury_wymagajace_sprawdzenia(
               AND NOT EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
+                       AND w.nip = f.sprzedawca_nip
               )
               -- Faktura VAT RR idzie do rolnika ryczałtowego, który nie jest podatnikiem VAT czynnym.
               -- Art. 117ba § 1 ordynacji podatkowej odpowiada tylko za dostawcę VAT czynnego, więc
@@ -363,6 +383,7 @@ def liczniki_bialej_listy(
                 EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
+                       AND w.nip = f.sprzedawca_nip
                 ) AS ma_pozytywne,
                 EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
@@ -870,19 +891,100 @@ def zapisz_zaplate_bez_rachunku(
     Taka zapłata nie przechodzi przez wyciąg, więc bez tego zapisu program
     liczyłby fakturę jako nieopłaconą. Kwota przychodzi jako napis, bo okno
     i strona nie importują `decimal`; zwraca zapisaną wartość, żeby wołający
-    pokazał ją bez ponownego parsowania."""
+    pokazał ją bez ponownego parsowania.
+
+    Faktury VAT RR nie przyjmują tu gotówki: jej zapis należy do zapłaty RR
+    (`rr zaplac --forma gotowka`), która rozstrzyga też odliczenie i zwrot.
+    Wpis z tej drogi zablokowałby potem tę zapłatę nadpłatą."""
+    rr_id = _id_faktury_rr(conn, faktura_zakupu_id)
+    if rr_id is not None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu id={faktura_zakupu_id} to faktura VAT RR (rr id={rr_id}). Gotówkę za nią zapisuje "
+            f"`rr zaplac --id {rr_id} --data RRRR-MM-DD --forma gotowka`.",
+            kod="zaplata.faktura_rr",
+        )
+    return _zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_zakupu_id, data=data, kwota_tekst=kwota_tekst, kontekst=kontekst
+    )
+
+
+def zapisz_gotowke_rr(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    data: date,
+    kwota_tekst: str,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Gotówka za fakturę VAT RR, zapisywana przez `uslugi.vat_rr.zaplac_fakture` w jej transakcji.
+
+    To ta sama zapłata co `zapisz_zaplate_bez_rachunku`, tylko bez odmowy dla faktur RR: tu jest właściwy zapis."""
+    return _zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_zakupu_id, data=data, kwota_tekst=kwota_tekst, kontekst=kontekst
+    )
+
+
+def _id_faktury_rr(conn: sqlite3.Connection, faktura_zakupu_id: int) -> int | None:
+    """Id faktury VAT RR, do której należy faktura zakupu (przy wystawieniu albo przy zapłacie); `None` dla zwykłej."""
+    wiersz = conn.execute(
+        "SELECT id FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ? OR faktura_zakupu_id = ? LIMIT 1",
+        (faktura_zakupu_id, faktura_zakupu_id),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
+
+
+def _zapisz_zaplate_bez_rachunku(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    data: date,
+    kwota_tekst: str,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Wspólny zapis gotówki: sprawdza fakturę i nadpłatę, wpisuje wiersz i ślad w dzienniku."""
     kwota = _kwota_zaplaty(kwota_tekst)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            if (
-                conn.execute(
-                    "SELECT 1 FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-                ).fetchone()
-                is None
-            ):
+            wiersz = conn.execute("SELECT waluta FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+            if wiersz is None:
                 raise NieprawidloweDaneError(
                     f"Nie ma faktury zakupu o id={faktura_zakupu_id}.",
                     kod="zaplata.brak_faktury",
+                )
+            waluta = str(wiersz[0])
+            # Gotówka wpisana drugi raz nie może zrobić z zakupu nadpłaty: metoda kasowa jej nie wylicza,
+            # więc taki wpis zablokowałby JPK bez drogi wyjścia. Brutto liczy się w złotych jak przy progu MPP.
+            try:
+                _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
+            except BankError as blad:
+                raise NieprawidloweDaneError(str(blad), kod=blad.kod) from blad
+            zaplacone = sum((kwota_z for _, kwota_z in zaplaty_zakupu(conn, faktura_zakupu_id)), Decimal("0"))
+            # Faktura w walucie: brutto w złotych idzie po kursie VAT (art. 31a ustawy o VAT), a zapłata w złotych po
+            # kursie dnia zapłaty, którego program nie zna. Suma może więc rozjechać się z brutto przed pełnym
+            # pokryciem, więc odmowa dopiero, gdy faktura już jest opłacona. W złotych odmowa od przekroczenia brutto.
+            if waluta == "PLN":
+                nadplata = zaplacone + kwota > brutto_pln
+                opis_brutta = f"przekroczyłaby brutto {brutto_pln} zł"
+            else:
+                nadplata = zaplacone >= brutto_pln
+                opis_brutta = f"dopłaca do faktury już opłaconej (brutto po kursie VAT {brutto_pln} zł)"
+                # Ten sam wpis drugi raz przed pokryciem po kursie VAT to pomyłka, a nie dopłata: podwoiłby wyłączenie
+                # kosztu z art. 22p ustawy o PIT.
+                ta_sama = conn.execute(
+                    "SELECT 1 FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? AND data = ? AND kwota = ?",
+                    (faktura_zakupu_id, data.isoformat(), str(kwota)),
+                ).fetchone()
+                if ta_sama is not None:
+                    raise NieprawidloweDaneError(
+                        f"Zapłata {kwota} zł z {data.isoformat()} za fakturę id={faktura_zakupu_id} jest już zapisana. "
+                        "Jeśli tego dnia były dwie takie wpłaty, cofnij zapisaną i wpisz ich sumę jedną kwotą.",
+                        kod="zaplata.juz_zapisana",
+                    )
+            if nadplata:
+                raise NieprawidloweDaneError(
+                    f"Zapłaty za fakturę id={faktura_zakupu_id} wynoszą już {zaplacone} zł, a ta kwota {kwota} zł "
+                    f"{opis_brutta}. Program nie wpisuje nadpłaty; sprawdź wpisane zapłaty.",
+                    kod="zaplata.nadplata",
                 )
             cursor = conn.execute(
                 "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) "

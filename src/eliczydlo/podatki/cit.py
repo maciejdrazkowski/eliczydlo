@@ -67,11 +67,10 @@ a nie przechowywany.
 * **Nie generuje deklaracji CIT-8.** Macierz go nie zamawia i nie ma
   czym go zweryfikować — powstaje ZESTAWIENIE danych, drukowane do
   `20_BIEZACE/`, z którego deklarację wypełnia człowiek.
-* **Nie prowadzi odliczenia straty z lat ubiegłych.** `[WIEDZA]` strata
-  podatkowa podlega odliczeniu w latach następnych, ale program nie ma
-  skąd wziąć strat sprzed swojego pierwszego roku i nie zgaduje ich
-  zerem po cichu: `EwidencjaRoczna` wypisuje stratę roku osobnym
-  wierszem i mówi wprost, że odliczenia nie prowadzi.
+* **Odliczenie straty z lat ubiegłych prowadzi tabela strat CIT** (`cit cit8 strata`),
+  a nie zestawienie. Strat sprzed pierwszego roku programu nie ma skąd wziąć, więc
+  wpisuje je człowiek; program nie zgaduje ich zerem po cichu: `EwidencjaRoczna` wypisuje
+  stratę roku osobnym wierszem.
 * **Nie sprawdza statusu małego podatnika.** Limit art. 4a pkt 10 dotyczy
   przychodu roku poprzedniego, którego program nie zna. Status wpisuje
   człowiek do `profil_cit` razem z podstawą, z której go ma. Stawkę 9%
@@ -2016,11 +2015,10 @@ class EwidencjaRoczna:
     def strata_podatkowa(self) -> Decimal:
         """Strata roku jako liczba DODATNIA albo zero.
 
-        Wykazywana osobno, mimo że podstawa opodatkowania jest wtedy
+        wykazywana osobno, mimo że podstawa opodatkowania jest wtedy
         zerem: strata jest wielkością, którą deklaracja pokazuje i którą
-        `[WIEDZA]` odlicza się w latach następnych. Program tego
-        odliczenia NIE PROWADZI (patrz docstring modułu) i mówi to
-        wprost na wydruku, zamiast milczeć."""
+        odlicza się w latach następnych. Odliczenie straty z lat ubiegłych
+        prowadzi tabela strat CIT (`cit_straty.odliczenia_roku`), nie ta właściwość."""
         return max(-self.dochod.dochod, Decimal("0"))
 
     @property
@@ -2058,7 +2056,11 @@ def ewidencja_roczna(
         zaliczka=False,
     )
     dochod = dochod_podatkowy(conn, okres=okres)
-    dochod.sprawdz()
+    try:
+        dochod.sprawdz()
+    except AssertionError as blad:
+        # Odmowa kotwicy to błąd programu z komunikatem, a nie ślad stosu: wołający pokazuje go pod odbiorcę.
+        raise PodatkiError(str(blad), kod="podatki.cit_kotwica_niezgodna") from blad
     ostatni = f"{okres.data_do.year:04d}-{okres.data_do.month:02d}"
     odliczenie = sum(
         (kwota for _strata, kwota, _wczesniej in cit_straty.odliczenia_roku(conn, okres.data_do.year)),
