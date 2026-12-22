@@ -34,7 +34,9 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
   `WSTO_EE` niesie wiersz z WSTO/TBE, który zostaje w ewidencji po polskiej stawce (§ 10 ust. 4 pkt 2a
   rozporządzenia). Sprzedaż OSS (WSTO, TBE) w kraju konsumenta nie wchodzi do K_11 (§ 10 ust. 1 pkt 3
   rozporządzenia, od 1.01.2022 z wyłączeniem procedur z działu XII rozdziału 6a): wiersz zostaje bez kwot K
-  (`oss_procedura`), a JPK go pomija. Deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`.
+  (`oss_procedura`), a JPK go pomija. „W procedurze" znaczy WSTO/TBE ze stawką państwa z dnia sprzedaży
+  w rejestracji OSS (`oss.sprzedaz.rejestracja_na`); sprzedaż przed rejestracją albo po jej zakończeniu idzie do K_11
+  jak `np I`. Deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`.
   Poza zakresem tej wersji (bez marży i bonów) jest tylko `TP` (powiązania,
   art. 32 ust. 2 pkt 1 ustawy o VAT) — kolumna `tp` istnieje, domyślnie `0`
   (nabywca będący podmiotem powiązanym ze sprzedawcą dostaje fakturę

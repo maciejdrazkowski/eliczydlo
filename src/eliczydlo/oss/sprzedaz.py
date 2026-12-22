@@ -295,16 +295,23 @@ def deklaracja(conn: sqlite3.Connection, rok: int, kwartal: int) -> Deklaracja:
     koniec = koniec_kwartalu(rok, kwartal)
     poczatek = date(rok, koniec.month - 2, 1)
     znaki = ",".join("?" * len(STATUSY_WYSTAWIONE))
-    wiersze_bazy = conn.execute(
-        "SELECT f.waluta, f.kurs_nbp, f.nabywca_kod_kraju, p.oss_stawka_panstwa, p.wartosc_netto "
-        "FROM pozycja_faktury_sprzedazy AS p "
-        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
-        f"WHERE p.oss_rodzaj IN ({','.join('?' * len(RODZAJE_PROGOWE))}) "
-        "AND p.stawka_vat = ? AND p.oss_stawka_panstwa IS NOT NULL "
-        f"AND f.status IN ({znaki}) AND f.data_sprzedazy BETWEEN ? AND ?",
-        [*RODZAJE_PROGOWE, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE,
-         poczatek.isoformat(), koniec.isoformat()],
-    ).fetchall()
+    # Deklaracja to sprzedaż z dnia w rejestracji OSS (art. 130c ust. 1), ta sama reguła co w rejestrze VAT.
+    # Sprzedaż przed rejestracją, po jej zakończeniu i bez niej nie jest w VIU-DO, choć ma stawkę państwa.
+    wiersze_bazy = [
+        (waluta, kurs_nbp, kraj, stawka_txt, netto_txt)
+        for data, waluta, kurs_nbp, kraj, stawka_txt, netto_txt in conn.execute(
+            "SELECT f.data_sprzedazy, f.waluta, f.kurs_nbp, f.nabywca_kod_kraju, p.oss_stawka_panstwa, "
+            "p.wartosc_netto "
+            "FROM pozycja_faktury_sprzedazy AS p "
+            "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+            f"WHERE p.oss_rodzaj IN ({','.join('?' * len(RODZAJE_PROGOWE))}) "
+            "AND p.stawka_vat = ? AND p.oss_stawka_panstwa IS NOT NULL "
+            f"AND f.status IN ({znaki}) AND f.data_sprzedazy BETWEEN ? AND ?",
+            [*RODZAJE_PROGOWE, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE,
+             poczatek.isoformat(), koniec.isoformat()],
+        ).fetchall()
+        if rejestracja_na(conn, date.fromisoformat(data)) is not None
+    ]
     kurs_ebc_dzien: date | None = None
     kurs_ebc: Decimal | None = None
     if any(waluta == "PLN" for waluta, *_ in wiersze_bazy):

@@ -643,6 +643,31 @@ def test_sprzedaz_w_kraju_konsumenta_poza_oss_zostaje_w_k_11(cfg_i_baza):
     assert (oss, wsto_ee) == (0, 0)
 
 
+def test_sprzedaz_przed_rejestracja_i_po_zakonczeniu_idzie_do_k_11(cfg_i_baza):
+    """Rejestracja od 1.02.2027, zakończenie 1.03.2027. Sprzedaż 10.01.2027 (przed rejestracją) i 2.03.2027 (po
+    zakończeniu) nie jest w procedurze OSS: K_11 = 250 EUR x 4,30 = 1075,00 zł (`np I`), bez flag OSS. VIU-DO za
+    I kwartał bierze tylko 10.02.2027: 100 EUR netto, VAT 19 % = 19,00 EUR."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 2, 1))
+    przed = _sprzedaz(conn, 1, data="2027-01-10", netto="250.00", waluta="EUR", kurs_nbp="4.30")
+    w_procedurze = _sprzedaz(conn, 2, data="2027-02-10", netto="100.00", waluta="EUR", kurs_nbp="4.30")
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 3, 1))
+    po = _sprzedaz(conn, 3, data="2027-03-02", netto="250.00", waluta="EUR", kurs_nbp="4.30")
+    for faktura_id in (przed, po):
+        rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+        _k_10, k_11, _k_13, _k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
+        assert Decimal(k_11) == Decimal("1075.00")
+        assert (oss, wsto_ee) == (0, 0)
+    rejestr_vat.zasilanie_sprzedaz(conn, w_procedurze)
+    assert _wiersz_rejestru(conn, w_procedurze)[4] == 1
+    dekl = sprzedaz.deklaracja(conn, 2027, 1)
+    assert dekl.wiersze == (
+        sprzedaz.WierszDeklaracji(
+            kraj="DE", stawka=Decimal("19"), netto_eur=Decimal("100.00"), vat_eur=Decimal("19.00")
+        ),
+    )
+
+
 def test_wsto_ponizej_progu_zostaje_w_k_19_z_oznaczeniem_wsto_ee(cfg_i_baza):
     """WSTO bez rejestracji, poniżej progu: podatek w Polsce po stawce 23 %, wiersz w ewidencji. Procedura
     wymaga oznaczenia WSTO_EE (§ 10 ust. 4 pkt 2a rozporządzenia). Oczekiwane: K_19 = 1000,00 zł netto,

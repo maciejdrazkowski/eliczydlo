@@ -26,6 +26,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import przelicz_na_pln
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
+from eliczydlo.oss.sprzedaz import rejestracja_na
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.podatki.momenty import data_obowiazku_vat, dzien_w_polsce, okres_miesieczny
@@ -176,11 +177,67 @@ def _zaokr(wartosc: Decimal) -> Decimal:
 #: do K_11: § 10 ust. 1 pkt 3 rozporządzenia MF z 19.12.2019 (DU 2019 poz. 1988) w brzmieniu DU 2021 poz. 2382
 #: wyłącza czynności objęte procedurami szczególnymi z rozdziału 6a. Taką pozycję poznaje się po stawce państwa
 #: konsumenta, którą `oss.sprzedaz.sprawdz_sprzedaz` wymaga tylko przy sprzedaży w tej procedurze.
+#: „W procedurze" to też dzień sprzedaży w rejestracji OSS (`oss.sprzedaz.rejestracja_na`), nie sam rodzaj
+#: i stawka: sprzedaż przed rejestracją, po zakończeniu albo bez niej idzie do K_11 jak `np I`.
 _RODZAJE_OSS_WSTO_TBE = ("wsto", "tbe")
 
 
-def _w_procedurze_oss(pozycja: sqlite3.Row) -> bool:
-    return pozycja["oss_rodzaj"] in _RODZAJE_OSS_WSTO_TBE and pozycja["oss_stawka_panstwa"] is not None
+def _dzien_sprzedazy(data_sprzedazy: str | None, data_wystawienia: str | None) -> date | None:
+    dzien = data_sprzedazy or data_wystawienia
+    return None if dzien is None else date.fromisoformat(dzien)
+
+
+def _w_rejestracji_oss(conn: sqlite3.Connection, data_sprzedazy: str | None, data_wystawienia: str | None) -> bool:
+    """Czy dzień sprzedaży leży w rejestracji OSS. Bez żadnej daty nie ma czego sprawdzić: brak daty
+    wystawienia odmawia niżej, przy okresie obowiązku."""
+    dzien = _dzien_sprzedazy(data_sprzedazy, data_wystawienia)
+    return dzien is not None and rejestracja_na(conn, dzien) is not None
+
+
+def _w_procedurze_oss(pozycja: sqlite3.Row, w_rejestracji: bool) -> bool:
+    return (
+        w_rejestracji
+        and pozycja["oss_rodzaj"] in _RODZAJE_OSS_WSTO_TBE
+        and pozycja["oss_stawka_panstwa"] is not None
+    )
+
+
+def sprzedaz_oss_w_procedurze(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> Decimal:
+    """Netto w walucie faktury pozycji WSTO/TBE ze stawką państwa, których dzień sprzedaży leży w rejestracji OSS.
+    `zasilanie_sprzedaz` ich nie wpisuje do K_xx, więc obrót do proporcji (art. 90) i uzgodnienie KPiR z JPK
+    biorą je stąd. Zero, gdy faktury nie ma albo nie jest w rejestracji."""
+    dane = conn.execute(
+        "SELECT data_sprzedazy, data_wystawienia FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)
+    ).fetchone()
+    if dane is None or not _w_rejestracji_oss(conn, dane[0], dane[1]):
+        return Decimal("0")
+    pozycje = conn.execute(
+        "SELECT oss_rodzaj, oss_stawka_panstwa, wartosc_netto FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?",
+        (faktura_sprzedazy_id,),
+    ).fetchall()
+    return sum(
+        (
+            _dec(netto)
+            for rodzaj, stawka, netto in pozycje
+            if rodzaj in _RODZAJE_OSS_WSTO_TBE and stawka is not None
+        ),
+        Decimal("0"),
+    )
+
+
+def netto_oss_w_procedurze_pln(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Netto w złotych sprzedaży w procedurze OSS, której wiersz rejestru VAT leży w roku `rok` (obrót art. 90)."""
+    suma = Decimal("0")
+    for faktura_id, kurs in conn.execute(
+        "SELECT f.id, f.kurs_nbp FROM faktura_sprzedazy AS f "
+        "JOIN rejestr_vat_sprzedaz AS r ON r.faktura_sprzedazy_id = f.id "
+        "WHERE r.okres >= ? AND r.okres <= ?",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
+    ).fetchall():
+        netto = sprzedaz_oss_w_procedurze(conn, faktura_id)
+        if netto != 0:
+            suma += _zaokr(netto) if kurs is None else przelicz_na_pln(netto, _dec(kurs))
+    return suma
 
 
 def zasilanie_sprzedaz(
@@ -241,8 +298,9 @@ def zasilanie_sprzedaz(
         ).fetchall()
         # Flagi wiersza: `oss_procedura` gdy cała sprzedaż idzie w procedurze OSS (wiersz bez kwot K jest poza JPK),
         # `wsto_ee` gdy WSTO/TBE zostaje w ewidencji po polskiej stawce (oznaczenie procedury, § 10 ust. 4 pkt 2a).
-        oss_procedura = bool(pozycje) and all(_w_procedurze_oss(p) for p in pozycje)
-        wsto_ee = any(p["oss_rodzaj"] in _RODZAJE_OSS_WSTO_TBE and not _w_procedurze_oss(p) for p in pozycje)
+        w_rejestracji = _w_rejestracji_oss(conn, faktura["data_sprzedazy"], faktura["data_wystawienia"])
+        oss_procedura = bool(pozycje) and all(_w_procedurze_oss(p, w_rejestracji) for p in pozycje)
+        wsto_ee = any(p["oss_rodzaj"] in _RODZAJE_OSS_WSTO_TBE and p["oss_stawka_panstwa"] is None for p in pozycje)
 
         # Rodzaj dokumentu, który niesie kwoty: dla korekty (seria FK) rodzaj korygowanej faktury.
         rodzaj = faktura["seria"]
@@ -268,7 +326,7 @@ def zasilanie_sprzedaz(
             # (`faktury.model.podsumuj_pozycje`), więc rejestr i dokument w KSeF
             # nie mogą się rozjechać. Faktura podstawowa nie ma takich wierszy.
             for p in pozycje:
-                if _w_procedurze_oss(p):
+                if _w_procedurze_oss(p, w_rejestracji):
                     continue
                 znak = Decimal("-1") if p["stan_przed"] else Decimal("1")
                 netto, vat = sumy.get(p["stawka_vat"], (Decimal("0"), Decimal("0")))
