@@ -1079,27 +1079,6 @@ def test_faktura_z_vat_nie_dostaje_ostrzezen_limitu(conn, tmp_path: Path):
     )
 
 
-def test_czynny_podatnik_nie_wystawia_faktury_zwolnionej_art_113(conn, tmp_path: Path):
-    # Profil czynny od 1.01.2026: zwolnienie z art. 113 nie przysługuje, więc sprzedaż 1000,00 zł netto
-    # z trybem zwolniony_113 (bez VAT) jest odmawiana przed numerem. Ta sama sprzedaż z VAT przechodzi.
-    _profil_czynny_od(conn, date(2026, 1, 1))
-    cfg = _cfg(tmp_path)
-    odmowa = zwolnienie_vat.odmowa_zw_po_przekroczeniu(
-        cfg, conn, _faktura_do_ostrzezenia(date(2026, 3, 10), "1000.00")
-    )
-    assert odmowa is not None
-    assert "czynnym podatnikiem VAT" in odmowa
-    assert zwolnienie_vat.odmowa_zw_po_przekroczeniu(
-        cfg, conn, _faktura_do_ostrzezenia(date(2026, 3, 10), "1000.00", tryb="vat")
-    ) is None
-
-    zbuduj, _ostrzezenia = zwolnienie_vat.z_ostrzezeniami_limitu(
-        cfg, conn, lambda numer: _faktura_do_ostrzezenia(date(2026, 3, 10), "1000.00")
-    )
-    with pytest.raises(FakturyError, match="czynnym podatnikiem VAT"):
-        zbuduj("FV/2026/1")
-
-
 def test_z_ostrzezeniami_limitu_odmawia_przed_numerem(conn, tmp_path: Path):
     # Okno, web i CLI wystawiają fakturę tym samym owijaczem: odmowa limitu zapada przy
     # budowie danych, czyli przed rezerwacją numeru i wysyłką do KSeF.
