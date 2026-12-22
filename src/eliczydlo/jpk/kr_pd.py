@@ -48,9 +48,10 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
 * D_3 i Kontrahent (T_1..T_3) z dokumentu źródłowego: polski NIP (T_2 = PL) albo kod kraju
   i numer zagraniczny z faktury sprzedaży (`KontrahentKr`). Zakup nie niesie kraju, więc zostaje NIP.
 * D_4, D_5, D_7 dla dekretu bez dokumentu: zapłata z wyciągu dostaje numer referencyjny banku,
-  rodzaj „Wyciąg bankowy” i datę waluty pozycji; pozostałe dekrety wewnętrzne numer „DW-<numer>”,
-  rodzaj „Dowód wewnętrzny” i datę operacji (`_dowod_bez_dokumentu`). Dekret z dokumentem wymaga
-  numeru i daty dokumentu.
+  rodzaj „Wyciąg bankowy” i datę waluty pozycji; dekret z numerem dowodu wpisanym przy księgowaniu
+  dostaje ten numer, rodzaj z typu dowodu i datę dowodu (albo datę operacji); pozostałe dekrety
+  wewnętrzne dostają numer „DW-<numer>”, rodzaj „Dowód wewnętrzny” i datę operacji
+  (`_dowod_bez_dokumentu`). Dekret z dokumentem wymaga numeru i daty dokumentu.
 * D_12 (numer KSeF): wymagany dla dokumentu `zrodlo` `ksef` albo
   `wystawienie`, odmowa, gdy go brak. Pomijany dla `import`, `recznie`
   i dla faktury odrzuconej albo wystawionej w trybie `komunikat` (`_faktura_bez_numeru_ksef`).
@@ -174,6 +175,16 @@ _RODZAJ_DOWODU: dict[str, str] = {
     "wyciag_bankowy": "Wyciąg bankowy",
     "upo": "Potwierdzenie UPO",
     "inny": "Inny dokument",
+}
+#: D_5 dekretu z numerem dowodu wpisanym przy księgowaniu: nazwa wynika z `TypDowodu` (migracja 0183).
+_NAZWA_TYPU_DOWODU: dict[str, str] = {
+    "zewnetrzny_obcy": "Dowód zewnętrzny obcy",
+    "zewnetrzny_wlasny": "Dowód zewnętrzny własny",
+    "wewnetrzny": "Dowód wewnętrzny",
+    "zbiorczy": "Dowód zbiorczy",
+    "zastepczy": "Dowód zastępczy",
+    "rozliczeniowy": "Dowód rozliczeniowy",
+    "korygujacy": "Dowód korygujący",
 }
 #: Polski NIP wg `TNrNIP` z XSD. Prostsze `[0-9]{10}` przepuściłoby NIP z zerem
 #: na początku, którego schemat nie przyjmuje.
@@ -516,6 +527,7 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
         f"""
         SELECT d.id AS dekret_id, d.numer, d.data_operacji, d.data_zaksiegowania,
                d.opis AS dekret_opis, d.dokument_id, d.typ_dowodu,
+               d.numer_dowodu, d.data_dowodu,
                doc.rodzaj AS dok_rodzaj, doc.numer_dokumentu, doc.data_dokumentu,
                doc.nr_ksef, doc.kontrahent_nip, doc.zrodlo,
                fs.nabywca_kod_kraju AS fs_kod_kraju, fs.nabywca_rodzaj_id AS fs_rodzaj_id,
@@ -598,6 +610,16 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
             date.fromisoformat(str(pozycja["wyciag_data"])[:10]),
         )
     typ_dowodu = glowny["typ_dowodu"]
+    numer_dowodu = glowny["numer_dowodu"]
+    if numer_dowodu is not None:
+        # Numer wpisany przy księgowaniu to dowód (D_4). Dekret bez typu dowodu niesie dowód wewnętrzny,
+        # tak jak dekret bez numeru, więc tu nie ma wypełniacza.
+        data_dowodu = glowny["data_dowodu"] or glowny["data_operacji"]
+        return (
+            str(numer_dowodu).strip(),
+            _NAZWA_TYPU_DOWODU[typ_dowodu or "wewnetrzny"],
+            date.fromisoformat(str(data_dowodu)),
+        )
     if typ_dowodu is not None and typ_dowodu != "wewnetrzny":
         raise _odmow(
             f"Dekret nr {numer} ma typ dowodu „{typ_dowodu}”, ale nie ma dokumentu z numerem (D_4).",
