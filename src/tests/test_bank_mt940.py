@@ -225,10 +225,11 @@ def test_wiele_wyciagow_w_jednym_pliku_rozdzielonych_myslnikiem():
 def test_ekstrakcja_iban_kontrahenta_z_opisu():
     z_ibanem = PRZYKLAD_PROSTY.replace(
         "Zaplata za FV/2026/1 od Kontrahent Sp. z o.o.",
-        "Zaplata za FV/2026/1, rachunek PL61109010140000071219812874",
+        "Zaplata za FV/2026/1, rachunek PL27114020040000300201355387",
     )
     pozycje = mt940.parsuj(z_ibanem, "test.sta")
-    assert pozycje[0].kontrahent_rachunek == "PL61109010140000071219812874"
+    # Rachunek z pola :25: (PL61...) to własny i jest wykluczany; kontrahent to inny numer.
+    assert pozycje[0].kontrahent_rachunek == "PL27114020040000300201355387"
 
 
 def test_tag_ns_jest_realnie_ignorowany_nie_wchlaniany_w_poprzednie_pole():
