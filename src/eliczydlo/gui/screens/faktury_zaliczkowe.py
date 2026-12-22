@@ -96,11 +96,6 @@ class EkranFakturyZaliczkowej(QWidget):
         self._data_otrzymania.setPlaceholderText("RRRR-MM-DD")
         self._zalacznik_15 = QCheckBox("Towar albo usługa z załącznika nr 15")
         self._zalacznik_15.setToolTip("Powyżej 15 000 zł brutto taka faktura ma obowiązkową podzieloną płatność (P_18A).")
-        self._towar_zal15 = QComboBox()
-        self._towar_zal15.addItem("nie podano", "")
-        self._towar_zal15.addItem("towar", "towar")
-        self._towar_zal15.addItem("usługa", "usluga")
-        self._towar_zal15.setToolTip("Rodzaj pozycji z załącznika nr 15 dla kwartalnego JPK_V7K; bez wyboru program go nie zgaduje.")
         self._usluga_budowlana = QCheckBox("Usługa budowlana lub budowlano-montażowa")
         self._usluga_art19a_5pkt4 = QCheckBox("Usługa z art. 19a ust. 5 pkt 4 (zaliczka jej nie przyjmuje)")
         self._usluga_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT): tylko ROZ, wymaga daty sprzedaży")
@@ -130,7 +125,6 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Stawka VAT", self._pozycja_stawka)
         formularz.addRow("Tryb VAT", self._tryb_vat)
         formularz.addRow("", self._zalacznik_15)
-        formularz.addRow("Rodzaj z załącznika nr 15", self._towar_zal15)
         formularz.addRow("", self._usluga_budowlana)
         formularz.addRow("", self._usluga_art19a_5pkt4)
         formularz.addRow("", self._usluga_okresowa)
@@ -248,7 +242,6 @@ class EkranFakturyZaliczkowej(QWidget):
                 "cena_netto": self._pozycja_cena.text(),
                 "stawka_vat": self._pozycja_stawka.text(),
                 "zalacznik_15": self._zalacznik_15.isChecked(),
-                "towar_zal15": self._towar_zal15.currentData() or None,
             }
         ]
         pola = {
@@ -392,7 +385,6 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_ilosc.setText(_ILOSC_Z_GORY)
         self._pozycja_jm.setText(_JM_Z_GORY)
         self._tryb_vat.setCurrentIndex(0)
-        self._towar_zal15.setCurrentIndex(0)
         self._forma_zaplaty.setCurrentIndex(0)
         for pole_wyboru in (
             self._zalacznik_15,
