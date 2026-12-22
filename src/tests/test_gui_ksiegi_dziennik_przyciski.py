@@ -119,6 +119,8 @@ def test_osoba_idzie_do_okresu_wybranego_na_liscie(qtbot, spolka, pomost_zadan, 
         ekran.odswiez()
         qtbot.waitUntil(lambda: ekran._lista_okresow.count() == 2, timeout=10000)
         ekran._lista_okresow.setCurrentIndex(ekran._lista_okresow.findData(okres_2027.id))
+        # Zmiana okresu czyta dziennik pod nakładką, a ta wyłącza przycisk: klik przed jej zdjęciem nic nie robi.
+        qtbot.waitUntil(lambda: ekran._zaslona.isHidden(), timeout=10000)
         with qtbot.waitSignal(
             pomost_zadan.wynik_gotowy,
             timeout=10000,
@@ -152,7 +154,10 @@ def test_przycisk_osoba_zapisuje_wskazanie_od_poczatku_okresu(
         # Osoba idzie do okresu wybranego na liście. Bez wczytanej listy nie ma wybranego okresu, a ekran
         # to odmawia ostrzeżeniem, więc test czyta okresy jak ekran po otwarciu.
         ekran.odswiez()
-        qtbot.waitUntil(lambda: ekran._lista_okresow.count() == 1, timeout=10000)
+        # Lista okresów i dziennik wybranego okresu idą osobno; klik czeka, aż nakładka dziennika zniknie.
+        qtbot.waitUntil(
+            lambda: ekran._lista_okresow.count() == 1 and ekran._zaslona.isHidden(), timeout=10000
+        )
         with qtbot.waitSignal(
             pomost_zadan.wynik_gotowy,
             timeout=10000,
