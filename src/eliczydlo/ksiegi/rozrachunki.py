@@ -53,6 +53,7 @@ zastępczą wstawioną za brakujący most.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -111,18 +112,29 @@ def _wklad(strona: str, kwota_grosze: int) -> int:
 # ---------------------------------------------------------------------
 
 
+_ZNAKI_POZA_KLUCZEM = re.compile(r"[^0-9A-Z]")
+
+
 def _klucz_kontrahenta(nip: str) -> str:
-    """Identyfikator kontrahenta w tej samej postaci, co `kontrahenci_cache`
-    i `uslugi.dokumenty._nip_w_zapisie`: bez białych znaków i myślników,
-    wielkimi literami, bez przedrostka PL.
+    """Identyfikator kontrahenta w tej samej postaci, co `uslugi.dokumenty._nip_w_zapisie`:
+    wielkie litery i cyfry, bez przedrostka PL. Każdy inny znak (spacja, kreska, kropka)
+    wypada, bo kropka w numerze konta byłaby poziomem analityki.
 
     Litery kraju zostają. `CZ12345678` i `12345678` to dwa różne podmioty;
     wycięcie liter zrobiłoby z nich jedno konto.
     """
-    czysty = "".join(znak for znak in nip.upper() if not znak.isspace() and znak != "-")
+    czysty = _ZNAKI_POZA_KLUCZEM.sub("", nip.upper())
     if czysty.startswith("PL"):
         czysty = czysty[2:]
     return czysty
+
+
+def _klucz_stary(nip: str) -> str:
+    """Klucz z zapisów sprzed rozróżnienia liter: same cyfry. Konta założone wtedy mają
+    ten klucz, więc `200.12345678` może należeć do `12345678`, `CZ12345678` albo `U12345678`.
+    Nie przenumerowujemy ich: program rozstrzyga takie konto po fakturze (`_klucz_podmiotu_zapisu`).
+    """
+    return "".join(znak for znak in _klucz_kontrahenta(nip) if znak.isdigit())
 
 
 def numer_analityczny(konto_syntetyczne: str, nip: str) -> str:
@@ -136,12 +148,50 @@ def numer_analityczny(konto_syntetyczne: str, nip: str) -> str:
     """
     klucz = _klucz_kontrahenta(nip)
     if not any(znak.isdigit() for znak in klucz):
-        raise ValueError(
+        raise KsiegiError(
             f"„{nip}” nie zawiera ani jednej cyfry, więc nie jest identyfikatorem "
             "kontrahenta. Analityka rozrachunków jest kluczowana NIP-em kontrahenta — "
-            "bez niego konto nie wskazuje, kto jest dłużnikiem."
+            "bez niego konto nie wskazuje, kto jest dłużnikiem.",
+            kod="ksiegi.nip_bez_cyfr",
         )
     return f"{konto_syntetyczne.strip()}.{klucz}"
+
+
+def _nadrzedne_rozrachunkowe(conn: sqlite3.Connection, konto_syntetyczne: str) -> plan_kont.Konto:
+    """Konto syntetyczne, pod którym wisi analityka rozrachunku — albo odmowa.
+
+    Jedno miejsce odmów dla zakładania konta kontrahenta: `zapewnij_konto_rozrachunkowe` i
+    `sprawdz_konto_rozrachunkowe` (pre-walidacja przed numerem faktury) wołają tę samą funkcję.
+    """
+    _ustaw_row_factory(conn)
+    nadrzedne = plan_kont.konto(conn, konto_syntetyczne.strip())
+    if nadrzedne is None:
+        raise KsiegiError(
+            f"W planie kont nie ma konta syntetycznego „{konto_syntetyczne}”. "
+            "Analityka rozrachunków wisi pod kontem syntetycznym — załóż je "
+            "albo zasiej wzorcowy plan kont.", kod="ksiegi.konto_nieznane"
+        )
+    if nadrzedne.zespol != ZESPOL_ROZRACHUNKOW:
+        raise KsiegiError(
+            f"Konto „{nadrzedne.numer}” należy do zespołu {nadrzedne.zespol}, "
+            f"a rozrachunki mieszkają w zespole {ZESPOL_ROZRACHUNKOW}. "
+            "Analityka po NIP-ie pod kontem kosztowym albo bankowym nie jest "
+            "rozrachunkiem.", kod="ksiegi.zapis_nie_rozrachunkowy"
+        )
+    return nadrzedne
+
+
+def sprawdz_konto_rozrachunkowe(
+    conn: sqlite3.Connection,
+    *,
+    nip: str,
+    konto_syntetyczne: str = KONTO_ODBIORCY,
+) -> str:
+    """Odmowy zakładania konta analitycznego kontrahenta, BEZ zapisu. Zwraca numer, który
+    `zapewnij_konto_rozrachunkowe` założy. Wołane przed numerem faktury, żeby odmowa
+    nie zapadła po rezerwacji numeru i wysyłce do KSeF."""
+    nadrzedne = _nadrzedne_rozrachunkowe(conn, konto_syntetyczne)
+    return numer_analityczny(nadrzedne.numer, nip)
 
 
 def zapewnij_konto_rozrachunkowe(
@@ -165,22 +215,7 @@ def zapewnij_konto_rozrachunkowe(
     analityka pod kontem rozrachunkowym jest tym samym rodzajem konta co
     ono, a wybór inny niż dziedziczenie byłby wyborem bez przesłanki.
     """
-    _ustaw_row_factory(conn)
-    nadrzedne = plan_kont.konto(conn, konto_syntetyczne.strip())
-    if nadrzedne is None:
-        raise KsiegiError(
-            f"W planie kont nie ma konta syntetycznego „{konto_syntetyczne}”. "
-            "Analityka rozrachunków wisi pod kontem syntetycznym — załóż je "
-            "albo zasiej wzorcowy plan kont.", kod="ksiegi.konto_nieznane"
-        )
-    if nadrzedne.zespol != ZESPOL_ROZRACHUNKOW:
-        raise KsiegiError(
-            f"Konto „{nadrzedne.numer}” należy do zespołu {nadrzedne.zespol}, "
-            f"a rozrachunki mieszkają w zespole {ZESPOL_ROZRACHUNKOW}. "
-            "Analityka po NIP-ie pod kontem kosztowym albo bankowym nie jest "
-            "rozrachunkiem.", kod="ksiegi.zapis_nie_rozrachunkowy"
-        )
-
+    nadrzedne = _nadrzedne_rozrachunkowe(conn, konto_syntetyczne)
     numer = numer_analityczny(nadrzedne.numer, nip)
     istniejace = plan_kont.konto(conn, numer)
     if istniejace is not None:
@@ -397,6 +432,56 @@ def _rozrachunek_z_wiersza(wiersz: sqlite3.Row) -> Rozrachunek:
     )
 
 
+_TABELE_PODMIOTU_FAKTURY: dict[str, tuple[str, str]] = {
+    "faktura_sprzedazy": ("faktura_sprzedazy", "nabywca_nip"),
+    "faktura_zakupu": ("faktura_zakupu", "sprzedawca_nip"),
+}
+
+
+def _klucz_podmiotu_zapisu(conn: sqlite3.Connection, zapis_id: int) -> str | None:
+    """Klucz kontrahenta z faktury, której dekret stoi za tym zapisem, albo `None`, gdy takiej
+    faktury nie ma (bilans otwarcia, dekret ręczny). Tylko faktura mówi, czyje jest konto w starej postaci."""
+    wiersz = conn.execute(
+        """
+        SELECT dok.encja_typ AS typ, dok.encja_id AS id
+          FROM zapis AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dokument AS dok ON dok.id = d.dokument_id
+         WHERE z.id = ?
+        """,
+        (zapis_id,),
+    ).fetchone()
+    if wiersz is None or str(wiersz[0]) not in _TABELE_PODMIOTU_FAKTURY:
+        return None
+    tabela, kolumna = _TABELE_PODMIOTU_FAKTURY[str(wiersz[0])]
+    nip = conn.execute(
+        f"SELECT {kolumna} FROM {tabela} WHERE id = ?",  # noqa: S608 — nazwy ze stałych
+        (int(wiersz[1]),),
+    ).fetchone()
+    if nip is None or not nip[0]:
+        return None
+    return _klucz_kontrahenta(str(nip[0])) or None
+
+
+def _pasuje_do_nip(conn: sqlite3.Connection, rozrachunek: Rozrachunek, nip: str) -> bool:
+    """Czy konto rozrachunku należy do kontrahenta `nip`.
+
+    Konto w nowej postaci (z literą) jest jednoznaczne. Konto z samymi cyframi może należeć do
+    innego podmiotu o tych samych cyfrach (`12345678`, `CZ12345678`, `U12345678` dawały jedno konto),
+    więc gdy faktura mówi, czyj jest dekret, decyduje ona. Bez faktury konto z cyframi zostaje przy
+    kontrahencie o takim samym kluczu, a konto w starej postaci dla nipu z literą nie przechodzi."""
+    klucz = _klucz_kontrahenta(nip)
+    konto_klucz = rozrachunek.kontrahent_nip
+    if konto_klucz not in (klucz, _klucz_stary(nip)):
+        return False
+    podmiot = _klucz_podmiotu_zapisu(conn, rozrachunek.zapis_id)
+    if konto_klucz == klucz:
+        if not konto_klucz.isdigit():
+            return True
+        return podmiot is None or podmiot == klucz
+    return podmiot == klucz
+
+
 def rozrachunki(
     conn: sqlite3.Connection,
     *,
@@ -431,8 +516,10 @@ def rozrachunki(
         sql += " AND d.data_operacji <= ?"
         parametry.append(na_dzien.isoformat())
     if nip is not None:
-        sql += " AND z.konto_numer LIKE ?"
+        # Konto w starej postaci (same cyfry) wpada do zbioru kandydatów; `_pasuje_do_nip` je rozstrzyga.
+        sql += " AND (z.konto_numer LIKE ? OR z.konto_numer LIKE ?)"
         parametry.append(f"%.{_klucz_kontrahenta(nip)}")
+        parametry.append(f"%.{_klucz_stary(nip)}")
     if konto_syntetyczne is not None:
         sql += " AND (z.konto_numer = ? OR z.konto_numer LIKE ?)"
         parametry.append(konto_syntetyczne)
@@ -442,6 +529,8 @@ def rozrachunki(
     wynik = [
         _rozrachunek_z_wiersza(w) for w in conn.execute(sql, tuple(parametry)).fetchall()
     ]
+    if nip is not None:
+        wynik = [r for r in wynik if _pasuje_do_nip(conn, r, nip)]
     if rodzaj is not None:
         wynik = [r for r in wynik if r.rodzaj == rodzaj]
     if tylko_otwarte:

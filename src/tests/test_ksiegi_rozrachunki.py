@@ -147,8 +147,85 @@ def test_numer_analityczny_zdejmuje_myslniki_i_prefiks_kraju():
 
 
 def test_numer_analityczny_odmawia_dla_napisu_bez_cyfr():
-    with pytest.raises(ValueError, match="ani jednej cyfry"):
+    """Odmowa jest `KsiegiError` z kodem, a nie `ValueError`: wołający w dekretacji
+    łapią odmowy księgowe po kodzie, przed rezerwacją numeru faktury."""
+    with pytest.raises(KsiegiError, match="ani jednej cyfry") as blad:
         rozr.numer_analityczny("200", "brak")
+    assert blad.value.kod == "ksiegi.nip_bez_cyfr"
+
+
+def test_kropka_w_identyfikatorze_nie_tworzy_poziomu_analityki(conn: sqlite3.Connection):
+    """Szwajcarski nr_id z kropkami dawał konto `200.CHE123.456.789`, które `dodaj_konto`
+    szukało pod nieistniejącym kontem `200.CHE123.456`, więc dekret padał po przyjęciu
+    faktury przez KSeF. Klucz to same litery i cyfry: `200.CHE123456789`, pod kontem 200."""
+    assert rozr.numer_analityczny("200", "CHE-123.456.789") == "200.CHE123456789"
+    numer = _konto(conn, "CHE-123.456.789")
+    assert numer == "200.CHE123456789"
+    konto = plan_kont.konto(conn, numer)
+    assert konto is not None
+    assert konto.numer_nadrzedny == "200"
+
+
+def test_sprawdz_konto_rozrachunkowe_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """Pre-walidacja przed numerem faktury zwraca numer i NIC nie zakłada."""
+    assert rozr.sprawdz_konto_rozrachunkowe(conn, nip="CHE-123.456.789") == "200.CHE123456789"
+    assert plan_kont.konto(conn, "200.CHE123456789") is None
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.sprawdz_konto_rozrachunkowe(conn, nip="brak")
+    assert blad.value.kod == "ksiegi.nip_bez_cyfr"
+    with pytest.raises(KsiegiError) as blad:
+        rozr.sprawdz_konto_rozrachunkowe(conn, nip=_NIP_A, konto_syntetyczne="299")
+    assert blad.value.kod == "ksiegi.konto_nieznane"
+    assert plan_kont.konto(conn, "200.1122003017") is None
+
+
+def test_cz_i_pl_o_tych_samych_cyfrach_maja_osobne_konta(conn: sqlite3.Connection):
+    cz = _konto(conn, "CZ12345678")
+    pl = _konto(conn, "12345678")
+    assert (cz, pl) == ("200.CZ12345678", "200.12345678")
+    assert plan_kont.konto(conn, cz) is not None
+    assert plan_kont.konto(conn, pl) is not None
+
+
+def _rozrachunek_na_koncie_sprzed_zmiany(conn: sqlite3.Connection, konto: str, kwota: str) -> int:
+    """Rozrachunek na koncie założonym przed zmianą klucza (same cyfry), bez faktury i bez dokumentu.
+    Ręcznie: 500,00 Wn konto / 500,00 Ma 700."""
+    nadrzedne = plan_kont.konto(conn, "200")
+    assert nadrzedne is not None
+    plan_kont.dodaj_konto(
+        conn,
+        numer=konto,
+        nazwa="Konto sprzed zmiany klucza",
+        rodzaj=nadrzedne.rodzaj,
+        typ_salda=nadrzedne.typ_salda,
+        obowiazuje_od=_START,
+    )
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=_OPERACJA,
+        data_zaksiegowania=_OPERACJA,
+        opis="Sprzedaż sprzed zmiany klucza",
+        pozycje=[
+            PozycjaDekretu(konto, "Wn", Decimal(kwota)),
+            PozycjaDekretu("700", "Ma", Decimal(kwota)),
+        ],
+    )
+    return rozr.otworz_rozrachunek(
+        conn, zapis_id=_zapis_konta(conn, dekret_id, konto), termin=_TERMIN
+    )
+
+
+def test_konto_w_starej_postaci_bez_faktury_wychodzi_tylko_dla_cyfrowego_nipu(
+    conn: sqlite3.Connection,
+):
+    """Konto `200.12345678` bez faktury nie mówi, czyje jest: PL 12345678 albo CZ/U12345678, które
+    stary klucz zapisywał tak samo. Zapytanie cyfrowe je zwraca, zapytanie z literą nie (konto nie
+    jest jego), a `CZ12345678` nie wraca na konto w nowej postaci `200.CZ12345678`."""
+    rozrachunek_id = _rozrachunek_na_koncie_sprzed_zmiany(conn, "200.12345678", "500.00")
+    assert [r.id for r in rozr.rozrachunki(conn, nip="12345678")] == [rozrachunek_id]
+    assert rozr.rozrachunki(conn, nip="U12345678") == []
+    assert rozr.rozrachunki(conn, nip="CZ12345678") == []
 
 
 def test_zagraniczny_identyfikator_z_litera_kraju_nie_zlewa_sie_z_cyframi():

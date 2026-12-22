@@ -38,6 +38,7 @@ import pytest
 from eliczydlo.bank import dopasowanie as bank_dopasowanie
 from eliczydlo.bank import rozrachunki as bank_rozrachunki
 from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.bledy import (
     BankError,
     BazaError,
@@ -130,6 +131,7 @@ def _wstaw_fakture_sprzedazy(
     z_dowodem: bool = True,
     data_sprzedazy: date = _SPRZEDAZ,
     data_wystawienia: date = _SPRZEDAZ,
+    nabywca_nip: str = _NIP_ODBIORCY,
 ) -> int:
     """Wystawiona faktura sprzedaży wraz z pozycją i dowodem w rejestrze
     dokumentów — czyli stan, w jakim `faktury.wystaw` zostawia bazę.
@@ -150,7 +152,7 @@ def _wstaw_fakture_sprzedazy(
             data_wystawienia.isoformat(),
             data_sprzedazy.isoformat(),
             NIP_TESTOWY,
-            _NIP_ODBIORCY,
+            nabywca_nip,
             "Gmina Testowa",
             netto,
             vat,
@@ -179,7 +181,7 @@ def _wstaw_fakture_sprzedazy(
             """,
             (
                 numer,
-                _NIP_ODBIORCY,
+                nabywca_nip,
                 data_wystawienia.isoformat(),
                 brutto,
                 f"20_BIEZACE/2027/sprzedaz/{numer.replace('/', '_')}.xml",
@@ -215,6 +217,154 @@ def _wstaw_pozycje_wyciagu(
 # ---------------------------------------------------------------------
 # Faktura -> dekret -> rejestr VAT -> rozrachunek
 # ---------------------------------------------------------------------
+
+
+def _rozrachunek_faktury_na_koncie_sprzed_zmiany(
+    conn: sqlite3.Connection,
+    *,
+    faktura_id: int,
+    konto: str,
+    netto: str,
+    vat: str,
+    brutto: str,
+) -> int:
+    """Dekret faktury na koncie założonym starym kluczem (same cyfry), z dowodem tej faktury,
+    tak jak zostawiał go zadekretowanie przed zmianą klucza."""
+    nadrzedne = ksiegi_plan_kont.konto(conn, "200")
+    assert nadrzedne is not None
+    ksiegi_plan_kont.dodaj_konto(
+        conn,
+        numer=konto,
+        nazwa="Odbiorca sprzed zmiany klucza",
+        rodzaj=nadrzedne.rodzaj,
+        typ_salda=nadrzedne.typ_salda,
+        obowiazuje_od=_START,
+    )
+    dokument_id = conn.execute(
+        "SELECT id FROM dokument WHERE encja_typ = 'faktura_sprzedazy' AND encja_id = ?",
+        (faktura_id,),
+    ).fetchone()[0]
+    dekret_id = ksiegi_dziennik.zaksieguj(
+        conn,
+        data_operacji=_SPRZEDAZ,
+        data_zaksiegowania=_SPRZEDAZ,
+        opis="Faktura sprzedaży sprzed zmiany klucza",
+        pozycje=[
+            ksiegi_dziennik.PozycjaDekretu(konto, "Wn", Decimal(brutto)),
+            ksiegi_dziennik.PozycjaDekretu("700", "Ma", Decimal(netto)),
+            ksiegi_dziennik.PozycjaDekretu("221", "Ma", Decimal(vat)),
+        ],
+        dokument_id=dokument_id,
+    )
+    zapis_id = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?", (dekret_id, konto)
+    ).fetchone()[0]
+    return ksiegi_rozrachunki.otworz_rozrachunek(conn, zapis_id=zapis_id, termin=_TERMIN)
+
+
+def test_faktura_dla_nabywcy_z_kropkami_w_nipie_dochodzi_do_dekretu_i_rejestru_vat(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Nabywca CHE-123.456.789, faktura 10 000,00 zł brutto. Ręcznie: 10 000,00 / 1,23 = 8 130,08 zł netto,
+    VAT 23 % = 1 869,92 zł, suma 10 000,00 zł. Przed poprawką klucz `200.CHE123.456.789` wskazywał konto
+    nadrzędne, którego nie ma, i dekret padał po przyjęciu faktury przez KSeF."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(
+        conn,
+        numer="FV/2027/7",
+        nabywca_nip="CHE-123.456.789",
+        netto="8130.08",
+        vat="1869.92",
+        brutto="10000.00",
+    )
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja FV/2027/7"),
+        faktura_id=faktura_id,
+        termin=_TERMIN,
+    )
+    assert wynik.konto_rozrachunkowe == "200.CHE123456789"
+    assert wynik.rozrachunek_id is not None
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik.rozrachunek_id).kontrahent_nip == "CHE123456789"
+
+    rejestr_id = rv_model.zasilanie_sprzedaz(conn, faktura_id)
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?", (rejestr_id,)
+    ).fetchone()
+    assert Decimal(str(wiersz["k_19"])) == Decimal("8130.08")
+    assert Decimal(str(wiersz["k_20"])) == Decimal("1869.92")
+
+
+def test_domkniecie_rozrachunku_na_koncie_sprzed_zmiany_klucza(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Rozrachunek 5 000,00 zł na `200.12345678` (konto z czasów, gdy klucz był same cyframi), faktura dla
+    nabywcy `U12345678`. Wpłata 5 000,00 zł domyka rozrachunek NA TYM KONCIE i nie zakłada `200.U12345678`.
+    Ręcznie: 5 000,00 = 4 065,04 netto (5 000 / 1,23) + 934,96 VAT. Przed poprawką domknięcie liczyło konto z NIP-u,
+    `rozlicz` odmawiało i pozycja zostawała otwarta."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(
+        conn,
+        numer="FV/2027/5",
+        nabywca_nip="U12345678",
+        netto="4065.04",
+        vat="934.96",
+        brutto="5000.00",
+    )
+    rozrachunek_id = _rozrachunek_faktury_na_koncie_sprzed_zmiany(
+        conn,
+        faktura_id=faktura_id,
+        konto="200.12345678",
+        netto="4065.04",
+        vat="934.96",
+        brutto="5000.00",
+    )
+    _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id, kwota="5000.00")
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie konta sprzed zmiany")
+    )
+
+    assert wynik.pominiete == ()
+    assert [d.rozrachunek_id for d in wynik.domkniete] == [rozrachunek_id]
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).pozostalo == Decimal("0")
+    assert ksiegi_plan_kont.konto(conn, "200.U12345678") is None
+    konto_wplaty = conn.execute(
+        "SELECT z.konto_numer FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+        "WHERE d.id = ? AND z.konto_numer LIKE '200.%'",
+        (wynik.domkniete[0].dekret_id,),
+    ).fetchone()[0]
+    assert konto_wplaty == "200.12345678"
+
+
+def test_filtr_po_nipie_rozstrzyga_konto_sprzed_zmiany_po_fakturze(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Konto `200.12345678` z dekretu faktury dla `U12345678`. Filtr po `U12345678` je znajduje, filtr po
+    `12345678` (inny podmiot o tych samych cyfrach) nie: rozstrzyga faktura, a nie sam numer konta."""
+    _cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(
+        conn,
+        numer="FV/2027/6",
+        nabywca_nip="U12345678",
+        netto="4065.04",
+        vat="934.96",
+        brutto="5000.00",
+    )
+    rozrachunek_id = _rozrachunek_faktury_na_koncie_sprzed_zmiany(
+        conn,
+        faktura_id=faktura_id,
+        konto="200.12345678",
+        netto="4065.04",
+        vat="934.96",
+        brutto="5000.00",
+    )
+
+    assert [r.id for r in ksiegi_rozrachunki.rozrachunki(conn, nip="U12345678")] == [rozrachunek_id]
+    assert ksiegi_rozrachunki.rozrachunki(conn, nip="12345678") == []
 
 
 def test_faktura_spolki_dochodzi_do_dekretu_rejestru_vat_i_rozrachunku(
