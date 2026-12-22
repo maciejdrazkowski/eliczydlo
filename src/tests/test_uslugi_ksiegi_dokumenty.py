@@ -1952,7 +1952,9 @@ def test_dokonczenie_podane_sprzeczne_z_zapisanymi_odmawia_przed_dekretem(
     assert blad.value.kod == "rejestr_vat.oznaczenia_sprzeczne"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
-    assert conn.execute("SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone() == ("12", 1)
+    # Kod księgowy zmienia `row_factory` tego połączenia na `sqlite3.Row`, a wiersz Row nie jest równy
+    # krotce: porównujemy wartości.
+    assert tuple(conn.execute("SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()) == ("12", 1)
 
 
 def test_dokonczenie_odmawia_gdy_gtu_i_tp_nie_zapisano_przy_wystawieniu(
@@ -2579,9 +2581,10 @@ def test_zakup_w_zlotych_ma_date_operacji_z_wykonania(
 
 
 def _daty_dekretu(conn: sqlite3.Connection, dekret_id: int | None) -> tuple[str, str]:
-    return conn.execute(
+    wiersz = conn.execute(
         "SELECT data_operacji, data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)
     ).fetchone()
+    return (wiersz[0], wiersz[1])
 
 
 def test_dekret_sprzedazy_datuje_operacje_data_sprzedazy(
@@ -2788,7 +2791,7 @@ def test_storno_odmawia_gdy_rozrachunek_dostawcy_rozliczony_zaplata(
     )
     zapis_zaplaty = conn.execute(
         "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
-        (zaplata.dekret_id, f"200.{_NIP_ODBIORCY}"),
+        (zaplata.dekret_id, f"210.{_NIP_ODBIORCY}"),
     ).fetchone()[0]
     ksiegi_rozrachunki.rozlicz(
         conn, rozrachunek_id=wynik.rozrachunek_id, zapis_id=zapis_zaplaty, kwota=None

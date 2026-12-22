@@ -333,11 +333,12 @@ def zasilanie_sprzedaz(
             if faktura["nabywca_rodzaj_id"] == "brak_id":
                 nabywca_czynny = 0
             else:
-                czynny = vat_kasowy.czynny_nabywca_z_wykazu(conn, faktura["nabywca_nip"])
+                czynny = vat_kasowy.czynny_nabywca_z_wykazu(conn, faktura["nabywca_nip"], data_wykonania)
                 if czynny is None:
                     raise VatJpkError(
                         f"Faktura {faktura['numer']} na metodzie kasowej: nie wiadomo, czy nabywca "
-                        "jest czynnym podatnikiem VAT (brak w wykazie). Od tego zależy termin 180 dni.",
+                        f"jest czynnym podatnikiem VAT na dzień dostawy {data_wykonania.isoformat()} (brak takiego "
+                        "sprawdzenia w wykazie). Od tego zależy termin 180 dni.",
                         kod="rejestr_vat.kasowa_nabywca_nieznany",
                     )
                 nabywca_czynny = 1 if czynny else 0
@@ -349,6 +350,12 @@ def zasilanie_sprzedaz(
                     data_wystawienia,
                     usluga_budowlana=bool(faktura["usluga_budowlana"]),
                     wewnatrzwspolnotowa_dostawa=wdt,
+                    usluga_art19a_5pkt4=bool(faktura["usluga_art19a_5pkt4"]),
+                    termin_platnosci=(
+                        date.fromisoformat(faktura["termin_platnosci"])
+                        if faktura["termin_platnosci"]
+                        else None
+                    ),
                 )
             )
         if faktura["seria"] == "FK":

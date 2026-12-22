@@ -31,7 +31,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.gui import polecenia
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import REPO_ROOT, wstaw_rachunek_wlasny_domyslny, XSD_DIR
+from tests.conftest import REPO_ROOT, XSD_DIR, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 
 pytestmark = pytest.mark.ksef_test
 
@@ -44,9 +44,10 @@ def conn(tmp_path):
     db.migruj(polaczenie)
     # Wymóg (kpir.model.wymagaj_remanent) — `wystaw_fakture`
     # przez `uslugi.faktury.wystaw_i_zaksieguj` od razu księguje przychód.
-    kpir_model.zapisz_remanent_poczatkowy(
-        polaczenie, rok=date.today().year, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
-    )
+    # Spis z 1 stycznia bieżącego roku: KPiR odmawia spisu, którego rok różni się od roku remanentu,
+    # a stała data z 2026 roku przestałaby pasować od 1 stycznia 2027.
+    rok = date.today().year
+    kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
     wstaw_rachunek_wlasny_domyslny(polaczenie)
     yield polaczenie
     polaczenie.close()
@@ -110,6 +111,7 @@ def test_realny_e2e_wystawienie_z_gui_polecenia_do_ksef_test(conn, cfg, capsys):
         cfg,
         conn,
         zbuduj_dane=lambda numer: _zbuduj_dane(numer, sprzedawca_nip=cfg.firma_nip),
+        kontekst=kontekst_testowy("gui: wystawienie faktury z okna"),
         rok=rok,
         nabywca_nip=_NABYWCA_TEST_NIP,
         srodowisko="test",
