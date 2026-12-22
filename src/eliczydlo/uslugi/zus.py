@@ -821,7 +821,8 @@ def wymog_dra_rca(conn: sqlite3.Connection, okres: str) -> WymogDraRca:
         wymagana=False,
         zdanie=(
             f"DRA i RCA płatnika za {okres} nie jest wymagana: brak osób zgłoszonych, "
-            "bo żadna umowa z kodem tytułu nie obejmuje tego miesiąca."
+            "bo żadna umowa z kodem tytułu nie obejmuje tego miesiąca i nie ma w nim zatwierdzonej listy "
+            "z wypłatą z kodem tytułu."
         ),
     )
 

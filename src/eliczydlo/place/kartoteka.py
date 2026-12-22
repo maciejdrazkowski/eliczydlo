@@ -612,9 +612,11 @@ def umowy_w_miesiacu(conn: sqlite3.Connection, okres: str) -> list[UmowaPlacowa]
 def czy_platnik_skladek(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy w tym miesiącu płatnik ma kogoś do zgłoszenia w DRA.
 
-    True, gdy umowa z kodem tytułu nachodzi na miesiąc. Nieodpłatne powołanie
-    (bez kodu) nie liczy się. Właściciel JDG też się nie liczy: jego tytuł
-    żyje w `okres_ubezpieczenia`, nie tutaj.
+    True, gdy umowa z kodem tytułu nachodzi na miesiąc albo zatwierdzona lista z pozycją z kodem
+    tytułu jest wypłacona w tym miesiącu. Składki z takiej listy idą do DRA miesiąca wypłaty, więc
+    DRA za ten miesiąc wymaga osoby także wtedy, gdy jej umowa już się skończyła (wypłata po końcu
+    umowy). Nieodpłatne powołanie (bez kodu) nie liczy się. Właściciel JDG też się nie liczy: jego
+    tytuł żyje w `okres_ubezpieczenia`, nie tutaj.
 
     Zawieszenie działalności w całym miesiącu nie wpływa na tę odpowiedź: zdejmuje obowiązek
     właściciela (art. 36a ust. 3 ustawy o systemie ubezpieczeń), a osoby z umową z kodem tytułu
@@ -622,8 +624,13 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str) -> bool:
     pierwszy, ostatni = granice_miesiaca(okres)
     wiersz = conn.execute(
         "SELECT 1 FROM umowa_placowa WHERE kod_tytulu IS NOT NULL "
-        "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, ?) >= ? LIMIT 1",
-        (ostatni.isoformat(), _KONIEC_SWIATA, pierwszy.isoformat()),
+        "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, ?) >= ? "
+        "UNION ALL "
+        "SELECT 1 FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.status = 'zatwierdzona' AND p.kod_tytulu IS NOT NULL "
+        "AND substr(l.data_wyplaty, 1, 7) = ? "
+        "LIMIT 1",
+        (ostatni.isoformat(), _KONIEC_SWIATA, pierwszy.isoformat(), okres),
     ).fetchone()
     return wiersz is not None
 

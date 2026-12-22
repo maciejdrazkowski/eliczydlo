@@ -231,7 +231,7 @@ def _sprawdz_zatwierdzone_poza_okresem(
     conn: sqlite3.Connection, umowa_id: int, stary: tuple[date, date | None], od: date, do: date | None
 ) -> None:
     """Odmowa, gdy zmiana okresu `stary` na `od`–`do` wycina miesiąc, w którym zatwierdzona lista ma pozycję tej
-    umowy. Miesiąc spoza starego okresu (wypłata po końcu umowy, przychód PPK po jej ustaniu) nie jest wycinany.
+    umowy. Miesiąc należności spoza starego okresu (np. przychód PPK po ustaniu umowy) nie jest wycinany.
 
     Taka lista niesie składki do DRA za ten miesiąc. Po zmianie dat kartoteka przestaje wymagać DRA za ten
     miesiąc (`place.kartoteka.czy_platnik_skladek`), więc składki z zatwierdzonej listy by przepadły. Zatwierdzonej
@@ -243,7 +243,7 @@ def _sprawdz_zatwierdzone_poza_okresem(
         if w_okresie(miesiac, *stary) and not w_okresie(miesiac, od, do):
             raise NieprawidloweDaneError(
                 f"Lista płac nr {lista_id} jest zatwierdzona i ma pozycję tej umowy w miesiącu {miesiac} "
-                "(należności albo wypłaty). Zmiana dat wykluczy ten miesiąc, a składki z tej listy nie trafią "
+                "(miesiąc należności). Zmiana dat wykluczy ten miesiąc, a składki z tej listy nie trafią "
                 "do DRA. Zatwierdzonej listy program nie zmienia, więc zmiana jest zablokowana.",
                 kod="place.dra",
             )

@@ -438,19 +438,17 @@ def suma_roku_wyplaty_osoby(
 
 
 def zatwierdzone_miesiace_umowy(conn: sqlite3.Connection, umowa_id: int) -> list[tuple[str, int]]:
-    """Miesiące, które zatwierdzona lista z pozycją tej umowy obejmuje, z numerem listy, rosnąco.
+    """Miesiące należności zatwierdzonych list z pozycją tej umowy, która niesie kod tytułu (składki do DRA),
+    z numerem listy, rosnąco.
 
-    Lista wchodzi w dwóch miesiącach: należności (`miesiac_naleznosci`) i wypłaty, bo DRA kluczuje się miesiącem
-    wypłaty (`uslugi.place._okresy_dra_nachodzace`). Zmiana dat umowy, która je wycina, zostawia składki bez DRA."""
+    Miesiąc wypłaty tu nie wchodzi: DRA za ten miesiąc wymaga osoby z listy także po końcu umowy
+    (`place.kartoteka.czy_platnik_skladek`), więc skrócenie umowy go nie wycina. Pozycja bez kodu (dzieło bez
+    składek) nie ma składek do DRA i nie blokuje zmiany dat."""
     wiersze = conn.execute(
         "SELECT l.miesiac_naleznosci, l.id FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
-        "WHERE l.status = ? AND p.umowa_placowa_id = ? "
-        "UNION "
-        "SELECT substr(l.data_wyplaty, 1, 7), l.id FROM pozycja_listy_plac AS p "
-        "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
-        "WHERE l.status = ? AND p.umowa_placowa_id = ?",
-        (STATUS_ZATWIERDZONA, umowa_id, STATUS_ZATWIERDZONA, umowa_id),
+        "WHERE l.status = ? AND p.umowa_placowa_id = ? AND p.kod_tytulu IS NOT NULL",
+        (STATUS_ZATWIERDZONA, umowa_id),
     ).fetchall()
     return sorted((str(miesiac), int(lista_id)) for miesiac, lista_id in wiersze)
 

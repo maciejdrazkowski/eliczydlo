@@ -186,6 +186,28 @@ def test_zakonczenie_odmawia_gdy_zatwierdzona_lista_ma_pozycje_w_wycietym_miesia
     assert conn.execute("SELECT obowiazuje_do FROM umowa_placowa").fetchone() == ("2026-12-31",)
 
 
+def test_koniec_30_11_przy_wyplacie_10_12_przechodzi_i_dra_za_grudzien_wymagana(tmp_path, conn, kontekst):
+    # Lista za listopad 2026 (wypłata 10.12.2026) zatwierdzona z pozycją tej umowy o pracę (kod 011000). Koniec 30.11
+    # zostawia listopad, czyli miesiąc należności ze składkami, więc odmowy nie ma. Miesiąc wypłaty, grudzień, nie jest
+    # już objęty umową, ale jego DRA nadal wymaga tej osoby: lista wypłacona w grudniu niesie składki. Styczeń nie.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+
+    uslugi_place.zakoncz_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, obowiazuje_do_tekst="2026-11-30",
+    )
+
+    assert conn.execute("SELECT obowiazuje_do FROM umowa_placowa").fetchone() == ("2026-11-30",)
+    assert uslugi_zus.wymog_dra_rca(conn, "2026-12").wymagana is True
+    assert uslugi_zus.wymog_dra_rca(conn, "2027-01").wymagana is False
+
+
 def test_korekta_od_odmawia_gdy_zatwierdzona_lista_ma_pozycje_przed_nowym_poczatkiem(tmp_path, conn, kontekst):
     # Lista za listopad 2026 zatwierdzona z pozycją tej umowy. Początek 1.12.2026 wycina listopad: odmowa,
     # a umowa zostaje z początkiem 1.01.2026.

@@ -919,7 +919,8 @@ def test_bez_osob_wymog_mowi_nie_jest_wymagana_i_odmowa_ma_ten_sam_powod(tmp_pat
     assert wymog.wymagana is False
     assert wymog.zdanie == (
         "DRA i RCA płatnika za 2026-12 nie jest wymagana: brak osób zgłoszonych, "
-        "bo żadna umowa z kodem tytułu nie obejmuje tego miesiąca."
+        "bo żadna umowa z kodem tytułu nie obejmuje tego miesiąca i nie ma w nim zatwierdzonej listy "
+        "z wypłatą z kodem tytułu."
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
