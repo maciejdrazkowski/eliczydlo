@@ -20,6 +20,7 @@ source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements-web.lock
 pip install --no-deps -e .
 pip install -e ".[dev]"              # pytest, mypy, hypothesis
+pip install -e ".[mcp]"              # serwer MCP i jego testy
 ```
 
 Okno na Windows wymaga dodatkowo `pip install -r requirements-gui.lock` i ponownie `pip install --no-deps -e .`. Listę grup poleceń pokazuje `python -m eliczydlo --help`, a opis każdej grupy `python -m eliczydlo <grupa> --help`.
@@ -59,4 +60,4 @@ Nowe nazwy pisz tak samo: weź termin z ustawy, rozporządzenia, objaśnień alb
 
 ## Wydania
 
-Wydanie powstaje z tagu `v*`. Każdy z trzech workflow (`instalator-windows.yml`, `instalator-linux.yml`, `serwer.yml`) po zielonym teście dołącza do wydania swój plik albo tylko zakłada wydanie (serwer). Opis wydania to sekcja wersji w `CHANGELOG.md`, składana przez `src/scripts/notka_wydania.py`. Sekcja „Nieopublikowane” staje się numerem wydania: nagłówek `## X.Y.Z (RRRR-MM-DD)` i wpis w `CHANGELOG.md` muszą być w commicie, który dostaje tag. Sekcja wydania jest krótka, bo trafia do opisu wydania na GitHubie, który ma limit długości. Gdy zmian jest dużo, pełna lista trafia do `docs/ZMIANY-X.Y.Z.md`, a w `CHANGELOG.md` zostaje skrót z bezwzględnym adresem pełnej listy na końcu. Wersja w `src/pyproject.toml` (`version`) musi być równa tagowi; inaczej `src/scripts/notka_wydania.py` odmawia (kod 1) i wydania nie da się złożyć.
+Wydanie powstaje z tagu `v*`. Każdy z trzech workflow (`instalator-windows.yml`, `instalator-linux.yml`, `serwer.yml`) po zielonym teście dołącza do wydania swój plik albo tylko zakłada wydanie (serwer). Każdy z nich odmawia wydania, gdy commit tagu nie ma udanego biegu `tests.yml`, więc przed tagiem ten bieg musi być zielony. Opis wydania to sekcja wersji w `CHANGELOG.md`, składana przez `src/scripts/notka_wydania.py`. Sekcja „Nieopublikowane” staje się numerem wydania: nagłówek `## X.Y.Z (RRRR-MM-DD)` i wpis w `CHANGELOG.md` muszą być w commicie, który dostaje tag. Sekcja wydania jest krótka, bo trafia do opisu wydania na GitHubie, który ma limit długości. Gdy zmian jest dużo, pełna lista trafia do `docs/ZMIANY-X.Y.Z.md`, a w `CHANGELOG.md` zostaje skrót z bezwzględnym adresem pełnej listy na końcu. Wersja w `src/pyproject.toml` (`version`) musi być równa tagowi; inaczej `src/scripts/notka_wydania.py` odmawia (kod 1) i wydania nie da się złożyć.
