@@ -195,6 +195,9 @@ zapłata częściowa z rachunku w walucie faktury i taka zapłata po zapłatach 
 odmawiane przed zapisem. Zapłata z rachunku w złotych wymaga kwoty w walucie faktury
 (`kwota_waluty`); różnica liczy się z tej części (netto i netto_pln w tej samej proporcji),
 a bez kwoty program odmawia.
+Zakup, którego koszt nie wchodzi do KPiR (reprezentacja, faktura pominięta w księgach), nie ma różnicy:
+przypisanie i wiersz `roznica_kursowa` się zapisują, wpisu KPiR nie ma. Zakup będący środkiem trwałym
+odmawia z `bank.roznica_srodek_trwaly`, bo różnica koryguje wartość początkową, a nie kol. 15.
 
 Kolejne zapłaty z rachunku w złotych tej samej faktury liczą się tak samo, każda we własnym
 wierszu, dopóki ich kwoty nie dojdą do brutto; większa kwota niż to, co zostało, jest odmową.

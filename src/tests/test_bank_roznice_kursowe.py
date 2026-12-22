@@ -624,6 +624,57 @@ def test_czesci_netto_narastajaco_zaokraglaja_sie_do_netto_pln_co_do_grosza(conn
     ]
 
 
+def test_zakup_reprezentacja_nie_daje_roznicy_w_kpir(conn):
+    """Faktura 180,00 EUR, netto_pln 775,80 zł, reprezentacja: koszt w KPiR wynosi zero, więc różnicy nie ma.
+    Bez tego wyjątku zapłata 783,00 zł dałaby koszt 783,00 - 775,80 = 7,20 zł w kol. 15."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    conn.execute("UPDATE faktura_zakupu SET reprezentacja = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "0", "783.00", None)]
+    assert _kpir(conn) == []
+
+
+def test_zakup_pominiety_nie_daje_roznicy_w_kpir(conn):
+    """Ta sama faktura 180,00 EUR, ale pominięta w księgach (migracja 0039): jej koszt nie wchodzi do KPiR."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    conn.execute(
+        "INSERT INTO pominiecie_faktury_zakupu (faktura_zakupu_id, powod) VALUES (?, 'poza księgą')",
+        (faktura_id,),
+    )
+    conn.commit()
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "0", "783.00", None)]
+    assert _kpir(conn) == []
+
+
+def test_zakup_srodek_trwaly_odmawia_zamiast_ksiegowac_do_kpir(conn):
+    """Faktura 180,00 EUR za środek trwały: różnica koryguje wartość początkową, więc program odmawia."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, "
+        "stawka_amortyzacji_roczna, faktura_zakupu_id) VALUES ('Maszyna', '320', '2026-10-01', '775.80', '0.20', ?)",
+        (faktura_id,),
+    )
+    conn.commit()
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+
+    assert blad.value.kod == "bank.roznica_srodek_trwaly"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _kpir(conn) == []
+
+
 def test_sprzedaz_zaplata_zlotowa_czesciowa_zostawia_reszte_w_walucie_faktury(conn):
     """FV 1 000,00 EUR, przelew 1 050,00 zł z konta w złotych pokrywa 250,00 EUR. Rozrachunki pokazują
     750,00 EUR do zapłaty, a nie zdejmują całej faktury z listy."""

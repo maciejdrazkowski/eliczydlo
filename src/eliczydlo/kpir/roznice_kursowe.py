@@ -49,6 +49,10 @@ class _Faktura:
     #: Część netto po kursie NBP z dnia powstania; `None`, gdy faktura nie ma jej w bazie.
     netto_pln: Decimal | None
     korekta: bool
+    #: Koszt faktury wchodzi do KPiR: zakup nie jest reprezentacją ani pominięty; sprzedaż zawsze wchodzi.
+    koszt_w_kpir: bool
+    #: Zakup będący środkiem trwałym: jego różnicy program nie księguje.
+    srodek: bool
 
 
 def _zaokr(wartosc: Decimal) -> Decimal:
@@ -58,14 +62,17 @@ def _zaokr(wartosc: Decimal) -> Decimal:
 def _wczytaj_fakture(conn: sqlite3.Connection, typ: str, faktura_id: int) -> _Faktura:
     if typ == "zakup":
         wiersz = conn.execute(
-            "SELECT numer_faktury, waluta, data_wystawienia, netto, brutto, netto_pln, 0 "
+            "SELECT numer_faktury, waluta, data_wystawienia, netto, brutto, netto_pln, 0, "
+            "COALESCE(reprezentacja, 0), "
+            "EXISTS (SELECT 1 FROM pominiecie_faktury_zakupu p WHERE p.faktura_zakupu_id = faktura_zakupu.id), "
+            "EXISTS (SELECT 1 FROM srodek_trwaly s WHERE s.faktura_zakupu_id = faktura_zakupu.id) "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_id,),
         ).fetchone()
     else:
         wiersz = conn.execute(
             "SELECT numer, waluta, data_wystawienia, netto, brutto, netto_pln_kpir, "
-            "koryguje_fakture_id IS NOT NULL FROM faktura_sprzedazy WHERE id = ?",
+            "koryguje_fakture_id IS NOT NULL, 0, 0, 0 FROM faktura_sprzedazy WHERE id = ?",
             (faktura_id,),
         ).fetchone()
     if wiersz is None:
@@ -81,6 +88,8 @@ def _wczytaj_fakture(conn: sqlite3.Connection, typ: str, faktura_id: int) -> _Fa
         brutto=Decimal(wiersz[4]),
         netto_pln=None if wiersz[5] is None else Decimal(wiersz[5]),
         korekta=bool(wiersz[6]),
+        koszt_w_kpir=not (bool(wiersz[7]) or bool(wiersz[8])),
+        srodek=bool(wiersz[9]),
     )
 
 
@@ -135,6 +144,9 @@ def zaksieguj_pare(
     `kwota_waluty` to część faktury w jej walucie, jaką pokrywa przelew z rachunku
     w złotych. Wymagana przy takim rachunku, bo program nie zgaduje, czy przelew
     zamyka całą fakturę. Przy rachunku w walucie faktury podaje się ją zawsze pustą.
+
+    Zakup, którego koszt nie wchodzi do KPiR (reprezentacja, faktura pominięta), nie ma różnicy: przypisanie
+    i wiersz `roznica_kursowa` się zapisują, wpisu KPiR nie ma. Zakup będący środkiem trwałym jest odmową.
     """
     faktura = _wczytaj_fakture(conn, typ, faktura_id)
     if faktura.waluta == _PLN:
@@ -152,6 +164,13 @@ def zaksieguj_pare(
             )
         return
 
+    if typ == "zakup" and faktura.srodek:
+        raise BankError(
+            f"Faktura {faktura.numer} jest środkiem trwałym. Różnicę kursową przy środku program nie księguje "
+            "w KPiR: koryguje ona wartość początkową (art. 22g ust. 5 ustawy o PIT), a tego program nie robi. "
+            "Przypisanie nie zostało zapisane.",
+            kod="bank.roznica_srodek_trwaly",
+        )
     if faktura.korekta:
         raise BankError(
             f"Faktura {faktura.numer} w walucie obcej jest korektą. Program nie liczy dla niej "
@@ -273,8 +292,13 @@ def zaksieguj_pare(
 
     # Część netto po kursie NBP za tę zapłatę: różnica między częścią pokrytą łącznie
     # a tym, co już zaksięgowano, więc po pełnym pokryciu suma części równa się netto_pln.
-    netto_pln_czesci = _zaokr(faktura.netto_pln * (pokryte + kwota_pokryta) / faktura.brutto) - nbp_wczesniej
-    roznica = wartosc_platnosci - netto_pln_czesci
+    if faktura.koszt_w_kpir:
+        netto_pln_czesci = _zaokr(faktura.netto_pln * (pokryte + kwota_pokryta) / faktura.brutto) - nbp_wczesniej
+        roznica = wartosc_platnosci - netto_pln_czesci
+    else:
+        # Reprezentacja i pominięta faktura nie mają kosztu w KPiR, więc od ich części netto różnicy nie ma.
+        netto_pln_czesci = Decimal("0")
+        roznica = Decimal("0")
     if typ == "zakup":
         # Zapłacono w złotych więcej niż wynosi koszt po kursie NBP: koszt (art. 24c ust. 3 pkt 2).
         koszt = max(roznica, Decimal("0"))
