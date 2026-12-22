@@ -1280,6 +1280,15 @@ def _dane_platnika(
                 "zgłoszonymi nie ma czego zgłosić.",
                 kod="zus.dra_rca_brak_listy",
             )
+    bez_podstawy = place_lista.ekwiwalenty_bez_podstawy(conn, [lista.id for lista in zatwierdzone])
+    if bez_podstawy:
+        wskazane = "; ".join(f"lista nr {e.lista_plac_id}, umowa nr {e.umowa_id}" for e in bez_podstawy)
+        raise NieprawidloweDaneError(
+            "Ekwiwalent za urlop zapisany przed poprawką, bez miesięcznej podstawy (liczony od sumy 12 miesięcy, "
+            f"czyli 12 razy za wysoko): {wskazane}. Zatwierdzonej listy program nie przelicza, więc DRA i RCA z tymi "
+            "listami nie powstaną, dopóki ekwiwalent nie zostanie ustalony ręcznie.",
+            kod="zus.dra_rca_ekwiwalent_sprzed_poprawki",
+        )
     pierwszy, _ = place_kartoteka.granice_miesiaca(miesiac)
     stopa = podatki_skladki_spoleczne.stopa_wypadkowa_platnika(
         conn, pierwszy, dolicz_wlasciciela=cfg.forma_prawna == "jdg"

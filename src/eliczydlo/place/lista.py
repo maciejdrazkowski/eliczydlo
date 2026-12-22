@@ -1055,6 +1055,12 @@ def ekwiwalenty_listy(conn: sqlite3.Connection, lista_id: int) -> list[Ekwiwalen
     return [_z_wiersza_ekwiwalentu(w) for w in wiersze]
 
 
+def ekwiwalenty_bez_podstawy(conn: sqlite3.Connection, lista_ids: list[int]) -> list[EkwiwalentListy]:
+    """Ekwiwalenty bez miesięcznej podstawy na podanych listach: wpisy sprzed 0267, liczone od sumy 12 miesięcy,
+    czyli 12 razy za wysokie. Zatwierdzenie ich nie przepuszcza, ale lista zatwierdzona przed poprawką je niesie."""
+    return [e for lista_id in lista_ids for e in ekwiwalenty_listy(conn, lista_id) if e.podstawa_miesieczna is None]
+
+
 #: CHECK `wspolczynnik` w migracji 0267 wymaga dokładnie dziesięciu miejsc po przecinku, jak w 0153. Współczynnik
 #: liczony jest i publikowany do grosza (20,92), więc do bazy idzie z dopełnieniem zerami, a kwota z niego liczy się wcześniej.
 _MIEJSC_WSPOLCZYNNIKA = Decimal("0.0000000001")

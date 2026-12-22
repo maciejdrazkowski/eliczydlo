@@ -51,6 +51,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
@@ -1481,3 +1482,37 @@ def test_jdg_druga_lista_zatwierdzona_po_wplacie_nazywa_roznice_kol15(jdg_z_prac
     assert "w KPiR (1024,00 zł)" in doplata.komunikat
     assert "wynoszą 2252,80 zł" in doplata.komunikat
     assert "Różnica 1228,80 zł nie jest w KPiR" in doplata.komunikat
+
+
+def test_ekwiwalent_sprzed_podstawy_odmawia_dra_i_pit11(tmp_path, jdg_z_pracownica_5000):
+    """R002#3: lista zatwierdzona przed migracją 0267 niesie ekwiwalent bez miesięcznej podstawy (liczony od sumy
+    12 miesięcy, czyli 12 razy za wysoko). Zatwierdzenie takiego wpisu nie przepuszcza, ale lista już zatwierdzona
+    wchodzi do DRA i PIT. Wpis zapisuje się zwykłym zapisem, a potem zeruje podstawę, jak po migracji. Kwota 1434,00
+    nie wpływa na odmowę. Przed poprawką DRA i PIT-11 szyły dalej bez odmowy."""
+    cfg, conn = jdg_z_pracownica_5000
+    lista_id, umowa_id = conn.execute(
+        "SELECT lista_plac_id, umowa_placowa_id FROM pozycja_listy_plac"
+    ).fetchone()
+    place_lista.wstaw_ekwiwalent(
+        conn,
+        lista_plac_id=lista_id,
+        umowa_id=umowa_id,
+        dni=5,
+        podstawa_miesieczna=Decimal("6000.00"),
+        wspolczynnik=Decimal("20.92"),
+        kwota=Decimal("1434.00"),
+    )
+    conn.execute("UPDATE ekwiwalent_urlopu_listy SET podstawa_miesieczna = NULL WHERE lista_plac_id = ?", (lista_id,))
+    wskazanie = f"lista nr {lista_id}, umowa nr {umowa_id}"
+
+    with pytest.raises(NieprawidloweDaneError) as blad_dra:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=date(2027, 1, 20))
+    assert blad_dra.value.kod == "zus.dra_rca_ekwiwalent_sprzed_poprawki"
+    assert wskazanie in str(blad_dra.value)
+
+    with pytest.raises(NieprawidloweDaneError) as blad_pit:
+        uslugi_place.wystaw_pit11(
+            cfg, conn, kontekst=kontekst_testowy("pit11"), rok=2026, katalog=tmp_path, dzis=date(2027, 2, 1)
+        )
+    assert blad_pit.value.kod == "place.ekwiwalent"
+    assert wskazanie in str(blad_pit.value)

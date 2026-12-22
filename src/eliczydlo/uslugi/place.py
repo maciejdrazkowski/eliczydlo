@@ -4533,6 +4533,25 @@ def _odmow_gdy_przychod_ppk_bez_listy(conn: sqlite3.Connection, rok: int) -> Non
             )
 
 
+def _odmow_gdy_ekwiwalent_bez_podstawy_roku(conn: sqlite3.Connection, rok: int) -> None:
+    """PIT-11 za `rok` nie wystawia się z zatwierdzonej listy, która niesie ekwiwalent sprzed poprawki bez podstawy:
+    jego kwota weszłaby do brutto 12 razy za wysokiego."""
+    listy = [
+        lista.id
+        for lista in lista_plac.lista_list(conn)
+        if lista.status == STATUS_ZATWIERDZONA and lista.data_wyplaty.year == rok
+    ]
+    bez_podstawy = lista_plac.ekwiwalenty_bez_podstawy(conn, listy)
+    if bez_podstawy:
+        wskazane = "; ".join(f"lista nr {e.lista_plac_id}, umowa nr {e.umowa_id}" for e in bez_podstawy)
+        raise NieprawidloweDaneError(
+            f"PIT-11 za {rok} r. nie powstaje: ekwiwalent za urlop zapisany przed poprawką, bez miesięcznej podstawy "
+            f"(liczony od sumy 12 miesięcy, 12 razy za wysoko): {wskazane}. Zatwierdzonej listy program nie przelicza, "
+            "więc ta kwota nie może wejść do przychodu.",
+            kod="place.ekwiwalent",
+        )
+
+
 def _sprawdz_skladki_studenta(umowa: kartoteka.UmowaPlacowa, pozycja: lista_plac.PozycjaListy) -> None:
     """Student do 26 lat na zleceniu nie podlega ubezpieczeniom (art. 6 ust. 4 u.s.u.s.), więc od migracji 0268 jego
     pozycja nie ma składek. Pozycja policzona PRZED tą zmianą ma składki ze starego zakresu i nie może pójść do DRA
@@ -6436,6 +6455,7 @@ def wystaw_pit11(
         raise NieprawidloweDaneError("Korekta PIT-11 dotyczy jednej osoby: podaj jej PESEL.", kod="place.pit11")
     _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-11", kod="place.pit11")
     _odmow_gdy_przychod_ppk_bez_listy(conn, rok)
+    _odmow_gdy_ekwiwalent_bez_podstawy_roku(conn, rok)
     pozycje = place_pit11.pozycje_zatwierdzone_roku(conn, rok)
     if pesel is not None:
         osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
