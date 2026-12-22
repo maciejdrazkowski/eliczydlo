@@ -296,6 +296,34 @@ def test_wylaczenie_9_procent_liczy_lata_podatkowe_z_ksiag(tmp_path, conn: sqlit
     assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2030, 1, 1))
 
 
+def test_pierwszy_okres_z_ksiag_po_wpisie_nie_liczy_lat_od_wpisu(tmp_path, conn: sqlite3.Connection):
+    """Wpis 1.03.2023 (przekształcenie JDG). Księgi spółki zaczynają się dopiero od 2026, więc lata 2023-2025
+    nie są w programie. Okres 2026 nie może być pierwszym rokiem (zaczyna się po wpisie), a pierwszy rok kończy się
+    najpóźniej 31.12.2024 (art. 8 ust. 2 i 2a), drugi najpóźniej 31.12.2025 (art. 8 ust. 1 i 2). Ręcznie:
+    dla 2026 i 2027 wyłączenia już nie ma (19 %), a dla 2024 nie wiadomo, który to rok, więc program odmawia."""
+    wpis = date(2023, 3, 1)
+    _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn, wpis)
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2026, 6, 30))
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2027, 3, 31))
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2024, 6, 30))
+    assert blad.value.kod == "podatki.przeksztalcenie_brak_okresu"
+
+
+def test_okres_od_wpisu_przy_pozniejszych_ksiegach_liczy_wylaczenie_z_okresow(tmp_path, conn: sqlite3.Connection):
+    """Ten sam wpis 1.03.2023, ale okres z księgami od dnia wpisu (2023) jest w programie: wtedy lata są z ksiąg.
+    Okres 1.03.2023-31.12.2023 i 2024 dają koniec wyłączenia 31.12.2024, więc 2024-12-31 jeszcze 9 %, 2025-01-01 już 19 %."""
+    wpis = date(2023, 3, 1)
+    _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn, wpis)
+    ksiegi_model.otworz_okres(conn, nazwa="2023", data_od=wpis, data_do=date(2023, 12, 31))
+    ksiegi_model.otworz_okres(conn, nazwa="2024", data_od=date(2024, 1, 1), data_do=date(2024, 12, 31))
+
+    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2024, 12, 31))
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2025, 1, 1))
+
+
 def _okres(data_od: date, data_do: date) -> OkresObrotowy:
     return OkresObrotowy(id=1, nazwa="test", data_od=data_od, data_do=data_do, status="otwarty")
 
