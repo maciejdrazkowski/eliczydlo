@@ -1,9 +1,9 @@
 # Serwer MCP do odczytu
 
 `eliczydlo mcp` uruchamia lokalny serwer protokołu MCP na stdio. Klient MCP, na
-przykład aplikacja desktopowa, dostaje osiem narzędzi do odczytu ksiąg: pulpit,
-KPiR, faktury sprzedaży i zakupu, dane zaliczki, płatności miesiąca,
-skrzynkę pracy i kartotekę kontrahentów.
+przykład aplikacja desktopowa, dostaje siedem narzędzi do odczytu ksiąg: pulpit,
+KPiR, faktury sprzedaży i zakupu, dane zaliczki, skrzynkę pracy
+i kartotekę kontrahentów.
 
 Serwer niczego nie zapisuje. Nie dodaje dokumentów, nie wysyła plików, nie
 wstawia zadań do kolejki, nie migruje bazy, nie zakłada pliku bazy i nie zapisuje

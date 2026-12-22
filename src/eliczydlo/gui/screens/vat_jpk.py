@@ -1090,6 +1090,7 @@ class EkranVatJpk(QWidget):
             srodowisko,
             parent=self,
             forma_prawna=self._cfg.forma_prawna,
+            rodzaj="JPK_V7M",
         )
         if dialog.exec() != PotwierdzenieWysylkiJPKDialog.DialogCode.Accepted:
             return

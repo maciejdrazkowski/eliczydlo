@@ -86,7 +86,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
-from eliczydlo.gui.uklady import PoleWyboruZawijane
+from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_remanentu import (
@@ -504,7 +504,7 @@ class _RemanentPoczatkowyDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Remanent początkowy staje się pozycją nr 1 księgi tego roku — "
                 "nieodwracalną tak samo jak zamknięcie miesiąca. Spis z natury "
                 "wymienia towary, nie samą sumę (§ 21 ust. 2 rozporządzenia DU/2025/1299)."
@@ -613,7 +613,7 @@ class _RemanentKoncowyDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Remanent końcowy koryguje dochód roczny (art. 24 ust. 2 "
                 "ustawy o PIT) i jest warunkiem zamknięcia roku. Spis z "
                 "natury wymienia towary, nie samą sumę (§ 21 ust. 2 "

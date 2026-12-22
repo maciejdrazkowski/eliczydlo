@@ -61,7 +61,6 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -110,6 +109,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.bank import (
     DecyzjaPropozycji,
@@ -400,14 +400,14 @@ class _DialogRozstrzygniecia(QDialog):
         self._pole_data_zlecenia.setPlaceholderText("RRRR-MM-DD")
         self._pole_kwota_waluty.setPlaceholderText("np. 90,00")
         # Bez zaznaczenia: nadpłata ponad resztę to decyzja człowieka, nie domyślna wartość.
-        self._pole_zgoda_nadplata = QCheckBox(
+        self._pole_zgoda_nadplata = PoleWyboruZawijane(
             "Zgoda na nadpłatę: płatność większa niż reszta zostaje przypisana, a raport rozrachunków pokaże kwotę do zwrotu"
         )
 
         # Bez wstępnego zaznaczenia: odpowiedź o MPP to decyzja człowieka, nie domyślna wartość.
         self._rb_mpp_tak = QRadioButton("Tak, w MPP")
         self._rb_mpp_nie = QRadioButton("Nie, zwykłym przelewem")
-        self._pole_srodek = QCheckBox(
+        self._pole_srodek = PoleWyboruZawijane(
             "Zapłata za środek trwały przed jego przyjęciem do używania: różnica koryguje cenę nabycia i nie idzie do KPiR"
         )
         grupa_mpp = QButtonGroup(self)
@@ -435,26 +435,27 @@ class _DialogRozstrzygniecia(QDialog):
         wiersz_zakup.addWidget(self._pole_zakup)
 
         wiersz_kurs = QHBoxLayout()
+        # Napis zawijany dostaje rozciągnięcie, inaczej cały rząd ucina go do wąskiej kolumny obok pola.
         wiersz_kurs.addWidget(
-            QLabel("Kurs NBP z dnia roboczego przed zapłatą (tylko rachunek w walucie faktury, puste przy złotych):")
+            napis_zawijany("Kurs NBP z dnia roboczego przed zapłatą (tylko rachunek w walucie faktury, puste przy złotych):"), 1
         )
         wiersz_kurs.addWidget(self._pole_kurs)
 
         wiersz_kwota = QHBoxLayout()
         wiersz_kwota.addWidget(
-            QLabel("Kwota w walucie faktury, którą pokrywa przelew z rachunku w złotych (tylko przy fakturze w walucie obcej; puste przy złotych):")
+            napis_zawijany("Kwota w walucie faktury, którą pokrywa przelew z rachunku w złotych (tylko przy fakturze w walucie obcej; puste przy złotych):"), 1
         )
         wiersz_kwota.addWidget(self._pole_kwota_waluty)
 
         wiersz_zlecenie = QHBoxLayout()
         wiersz_zlecenie.addWidget(
-            QLabel("Przy fakturze zakupu: data zlecenia przelewu, RRRR-MM-DD (puste, gdy nieznana; bez niej koszt nie jest oceniany):")
+            napis_zawijany("Przy fakturze zakupu: data zlecenia przelewu, RRRR-MM-DD (puste, gdy nieznana; bez niej koszt nie jest oceniany):"), 1
         )
         wiersz_zlecenie.addWidget(self._pole_data_zlecenia)
 
         wiersz_mpp = QHBoxLayout()
         wiersz_mpp.addWidget(
-            QLabel("Przy fakturze zakupu: zapłacono w MPP? (wymagane, gdy faktura podlega MPP i opis wyciągu tego nie mówi)")
+            napis_zawijany("Przy fakturze zakupu: zapłacono w MPP? (wymagane, gdy faktura podlega MPP i opis wyciągu tego nie mówi)"), 1
         )
         wiersz_mpp.addWidget(self._rb_mpp_tak)
         wiersz_mpp.addWidget(self._rb_mpp_nie)
