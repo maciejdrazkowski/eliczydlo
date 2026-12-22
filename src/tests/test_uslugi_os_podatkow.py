@@ -1006,8 +1006,9 @@ def test_skladka_spoleczna_z_pelnego_zus_odejmowana_za_kazdy_zamkniety_miesiac(t
 def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, conn):
     # Przedsiębiorca na składkach preferencyjnych (05 70, podstawa 1 441,80 zł) nie ma zbiegu 05 10,
     # więc bramka zbiegu nie może odmawiać mu pozycji dochodowych. Składka za miesiąc z kartoteki:
-    # E 281,44 + R 115,34 + C 35,32 + W 24,07 = 456,17 zł (19,52%, 8%, 2,45%, 1,67% z 1 441,80 zł).
-    # Dochód 3 × (20 000,00 − 456,17) = 58 631,49 zł.
+    # E 281,44 + R 115,34 + C 35,32 + W 24,08 = 456,18 zł (19,52%, 8%, 2,45%, 1,67% z 1 441,80 zł).
+    # Dochód 3 × (20 000,00 − 456,18) = 58 631,46 zł. Dochód z księgi program zaokrągla do pełnych złotych
+    # (ROUND_HALF_UP, `_pozycja_z_prog`, jak podstawę w rocznym silniku PIT), więc pozycja pokazuje 58 631 zł.
     _rok_skala(conn, przychod="20000.00")
     _wyczysc_kartoteke(conn)
     _zasiej_skladki_preferencyjne(conn)
@@ -1016,7 +1017,7 @@ def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, con
 
     assert skala.status != os_podatkow.STATUS_NIEZNANY
     assert not skala.powod
-    assert skala.uzycie == Decimal("58631.49")
+    assert skala.uzycie == Decimal("58631.00")
 
 
 @pytest.mark.parametrize(
