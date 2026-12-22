@@ -766,7 +766,7 @@ def _czynnosci_wlasciciela(
     if cfg.forma_prawna == "sp_cywilna":
         czynnosci.append(
             f'Wpisz wspólników i ich udziały: eliczydlo --config "{plik}" '
-            "spolka wspolnik dodaj --nazwa <nazwa> --udzial L/M --forma liniowy albo skala "
+            'spolka wspolnik dodaj --nazwa "<nazwa>" --udzial L/M --forma liniowy albo skala '
             "--od-dnia RRRR-MM-DD (pierwszy dzień udziału). PIT płaci każdy wspólnik od swojego udziału, "
             "więc zaliczki liczy `spolka zaliczki policz` dopiero z listą wspólników."
         )
