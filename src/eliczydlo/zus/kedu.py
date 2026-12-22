@@ -38,7 +38,8 @@ Pola pomijane i dlaczego:
 * III.p3 (stopa wypadkowa), X.p6 — puste na wydruku wzorcowym;
 * XI poza formą obowiązującą w miesiącu. XII (roczne rozliczenie) buduje się tylko za kwiecień,
   z danymi z `RocznaSkladkaWlasciciela` (poradnik ZUS DRA, „w ZUS DRA (blok XII), jeżeli prowadzisz
-  działalność gospodarczą jednoosobowo”); kwiecień bez nich nie niesie bloku XII (wołający podaje `roczna=None`, gdy nie ma czego rozliczać).
+  działalność gospodarczą jednoosobowo”); bez nich DRA za kwiecień powstaje bez bloku XII, co jest poprawne,
+  gdy rocznego rozliczenia nie ma (art. 81 ust. 2; wołający podaje wtedy `roczna=None`).
 """
 
 from __future__ import annotations
@@ -356,6 +357,21 @@ def numer_deklaracji_z_xml(tresc: bytes) -> int | None:
     return int(numer)
 
 
+def data_wypelnienia_z_xml(tresc: bytes) -> date | None:
+    """Data wypełnienia DRA (ZUSDRA/XIII p1) z pliku KEDU; `None`, gdy pliku nie da się odczytać jako DRA z tą datą."""
+    try:
+        root = etree.fromstring(tresc)
+    except etree.XMLSyntaxError:
+        return None
+    tekst = root.findtext(f"{{{PRZESTRZEN_NAZW}}}ZUSDRA/{{{PRZESTRZEN_NAZW}}}XIII/{{{PRZESTRZEN_NAZW}}}p1")
+    if tekst is None:
+        return None
+    try:
+        return date.fromisoformat(tekst)
+    except ValueError:
+        return None
+
+
 def zapisz_blok_cz2(
     dokument: etree._Element,
     cz2: DaneDraCz2,
@@ -439,10 +455,10 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
             f"Numer deklaracji DRA {dane.numer} nie jest z zakresu 1-99.", kod="zus.dra_kedu"
         )
     sprawdz_format_okresu(dane.okres)
-    kwiecien = dane.okres.endswith("-04")
-    # Kwiecień bez `roczna` to DRA bez bloku XII: za rok nie ma czego rozliczać (np. działalność od marca).
-    # Decyzję, że tak jest, podejmuje wołający (`uslugi.zus._roczne_rozliczenie_wlasciciela`), a nie ten generator.
-    if not kwiecien and dane.roczna is not None:
+    # Brak `roczna` w kwietniu to brak obowiązku (bez działalności w roku składkowym, ryczałt, karta):
+    # DRA idzie bez bloku XII. Decyzję podejmuje wołający (`uslugi.zus._roczne_rozliczenie_wlasciciela`),
+    # a nie ten generator.
+    if not dane.okres.endswith("-04") and dane.roczna is not None:
         raise NieprawidloweDaneError(
             f"Roczne rozliczenie składki (blok XII) idzie tylko za kwiecień, a DRA za {dane.okres} "
             "je niesie. Plik nie powstał.", kod="zus.dra_xii_nie_w_kwietniu"

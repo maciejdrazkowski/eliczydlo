@@ -312,11 +312,11 @@ def test_xii_doplata_wchodzi_do_vi_i_ix_a_wykazana_jest_w_xii():
     assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII/k:p20", namespaces=NS) == []
 
 
-def test_xii_bez_rozliczenia_w_kwietniu_pomija_blok():
-    """Kwiecień bez rocznego rozliczenia (działalność od marca, nic do rozliczenia) to DRA bez bloku XII.
-    Plik i tak przechodzi XSD, bo blok XII jest opcjonalny, jak w każdym innym miesiącu."""
-    xml = etree.fromstring(kedu.buduj_xml(_dane_dra(okres="2026-04"), katalog_xsd=XSD_DIR))
-    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces=NS) == []
+def test_xii_bez_rozliczenia_w_kwietniu_buduje_dra_bez_bloku():
+    # Brak rocznego rozliczenia to brak obowiązku (bez działalności w roku składkowym, ryczałt, karta),
+    # nie błąd: DRA za kwiecień powstaje bez bloku XII. Wcześniej ta odmowa zabierała całą deklarację.
+    xml = kedu.buduj_xml(_dane_dra(okres="2026-04"), katalog_xsd=XSD_DIR)
+    assert etree.fromstring(xml).xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces=NS) == []
 
 
 def test_dra_wakacje_skladkowe_odmawia_bez_rca(tmp_path, monkeypatch):
@@ -679,8 +679,8 @@ def test_zlozony_plik_nietykalny_przy_zmienionych_kwotach(tmp_path: Path):
         zlozono="2026-10-20 10:00",
         plik_zlozony=wynik.sciezka,
     )
-    # Te same dane dają te same bajty: ponowne generowanie przechodzi.
-    assert uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS).sha256 == wynik.sha256
+    # Dzień później, te same dane: data wypełnienia (XIII p1) idzie z pliku złożonego, więc bajty są te same.
+    assert uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=date(2026, 10, 31)).sha256 == wynik.sha256
     # Zmiana kwot: odmowa, złożony plik zostaje pod swoją nazwą.
     _wpis_kpir(conn, "2026-08", "10005.00", "0.00")
     with pytest.raises(NieprawidloweDaneError, match="już złożona"):
@@ -1485,6 +1485,47 @@ def test_dra_cz2_zmiana_formy_w_roku_odmawia(tmp_path: Path):
     assert not _sciezka(cfg, ROK_DRA_CZ2).exists()
 
 
+def test_ryczalt_w_mzp_mowi_ze_dra_za_miesiac_nie_powstaje(tmp_path: Path):
+    """Odmowa dla ryczałtu w DRA cz. II wychodzi przed plikiem, więc komunikat musi mówić, że DRA za ten miesiąc
+    nie powstaje. Stary tekst zapewniał, że składka ryczałtu w bloku XI powstaje normalnie, a plik i tak nie powstawał."""
+    _plik_config, cfg, conn = _baza_mzp(tmp_path, forma="ryczalt")
+    _zamkniety_rok_2026(conn)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, ROK_DRA_CZ2, dzis=ZUSDRA2_DZIS)
+    conn.close()
+
+    assert blad.value.kod == "podatki.forma_opodatkowania_nieobslugiwana"
+    assert "DRA za 2027-01 nie powstaje" in str(blad.value)
+    assert "powstaje normalnie" not in str(blad.value)
+    assert "w ePłatniku" in str(blad.value)
+    assert not _sciezka(cfg, ROK_DRA_CZ2).exists()
+
+
+def test_wznowienie_po_zawieszeniu_w_mzp_niesie_zusdra2_w_pierwszej_dra_roku(tmp_path: Path):
+    """MZP w kartotece trwa od 1.01.2025 i nie zostal zamkniety na czas zawieszenia (1.01 do 28.02.2027).
+    Wznowienie 1 marca: DRA za marzec to pierwsza DRA w roku, wiec niesie ZUSDRA2 (art. 18c ust. 9 pkt 2).
+    Przed poprawka dzien przed marcem nalezal do okresu MZP i blok nie powstawal.
+    Kwoty z danych programu: przychod 100 000,00 i dochod 60 000,00 z zamknietego 2026 (`_zamkniety_rok_2026`),
+    podstawa 2 465,76 (PODSTAWA_MZP)."""
+    _plik_config, cfg, conn = _baza_mzp(tmp_path)
+    _zamkniety_rok_2026(conn)
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2027-01-01', '2027-02-28', 'wniosek testowy')"
+    )
+    conn.commit()
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2027-03", dzis=date(2027, 4, 10))
+    conn.close()
+
+    assert wynik.dra_cz2 == kedu.DaneDraCz2(
+        przychod=Decimal("100000.00"),
+        dochod=Decimal("60000.00"),
+        podstawa=Decimal(PODSTAWA_MZP),
+        forma="liniowy",
+    )
+    assert wynik.xml.count(b"<ZUSDRA2") == 1
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA2/k:I/k:p2") == "2027"
+
+
 def test_cli_styczen_mzp_wypisuje_zusdra2(tmp_path: Path, capsys):
     plik_config, cfg, conn = _baza_mzp(tmp_path)
     _zamkniety_rok_2026(conn)
@@ -1534,3 +1575,77 @@ def test_dra_cz2_strata_za_rok_idzie_jako_zero_w_iii_3_i_iv_6():
     assert _pole(xml, cz2 + "/k:III/k:p3") == "0.00"
     assert _pole(xml, cz2 + "/k:IV/k:p5") == "20000.00"
     assert _pole(xml, cz2 + "/k:IV/k:p6") == "0.00"
+
+
+def test_zlozona_dra_nie_zmienia_sie_dzien_po_zlozeniu(tmp_path: Path):
+    # Data wypełnienia (XIII p1) to dzień generowania. Dane te same, dzień później: bez poprawki skrót
+    # innego dnia różni się od złożonego, więc zwykłe generowanie odmawia `zus.dra_zlozona_inna`, a korekta
+    # tworzy pustą DRA 02. Kwota 2026-09 z danych wzorca: zdrowotna 4806,00 × 9 % = 432,54 (VI p2, IX p2).
+    _plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy(),
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-09",
+        zlozono="2026-10-30 10:00",
+        plik_zlozony=wynik.sciezka,
+    )
+    dzien_pozniej = date(2026, 10, 31)
+    ponowny = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=dzien_pozniej)
+    assert ponowny.sha256 == wynik.sha256
+    assert ponowny.do_zaplaty == Decimal("432.54")
+    with pytest.raises(NieprawidloweDaneError, match="nie zmieniły się"):
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=dzien_pozniej, korekta=True)
+    conn.close()
+    assert wynik.sciezka.read_bytes() == wynik.xml
+    assert not wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
+
+
+def test_kwiecien_bez_dzialalnosci_w_roku_skladkowym_bez_bloku_xii(tmp_path: Path):
+    # Start 1.03.2026: rok składkowy 2025 (luty 2025 – styczeń 2026) nie ma żadnego miesiąca działalności,
+    # więc nie ma czego rozliczać. DRA za kwiecień powstaje z samą składką miesięczną: podstawa minimalna
+    # 4806,00 × 9 % = 432,54 (zdrowotna właściciela, dochód 0). Bez poprawki odmowa `podatki.rozliczenie_niemozliwe`.
+    _plik_config, cfg, conn = _baza(tmp_path, od=date(2026, 3, 1))
+    oznacz_podmiot(conn)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-04", dzis=date(2026, 5, 10))
+    conn.close()
+    assert wynik.skladka == Decimal("432.54")
+    assert etree.fromstring(wynik.xml).xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces=NS) == []
+
+
+def test_cli_zlozenia_dodaj_nie_przyjmuje_zrodla_program(tmp_path: Path, capsys):
+    """Człowiek nie odnotowuje wysyłki programu: `--zrodlo program` odrzuca argparse, a rejestr zostaje pusty.
+    Pozostaje zwykły wpis, który zapisuje `recznie`. Skutek liczony ręcznie: jedna DRA, zero wpisów po odmowie."""
+    plik_config, cfg, conn = _baza(tmp_path)
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    with pytest.raises(SystemExit) as odmowa:
+        main(
+            [
+                "--config", str(plik_config), "zlozenia", "dodaj",
+                "--kanal", "zus_dra", "--rodzaj", "ZUS DRA", "--okres", "2026-09",
+                "--zlozono", "2026-10-20 10:00", "--plik-zlozony", str(wynik.sciezka),
+                "--zrodlo", "program",
+            ]
+        )
+    assert odmowa.value.code == 2
+    assert "--zrodlo" in capsys.readouterr().err
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+    conn.close()
+
+    assert main(
+        [
+            "--config", str(plik_config), "zlozenia", "dodaj",
+            "--kanal", "zus_dra", "--rodzaj", "ZUS DRA", "--okres", "2026-09",
+            "--zlozono", "2026-10-20 10:00", "--plik-zlozony", str(wynik.sciezka),
+        ]
+    ) == 0
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    assert conn.execute("SELECT zrodlo FROM zlozenie").fetchall() == [("recznie",)]
+    conn.close()

@@ -10,10 +10,10 @@ timestampu GENERACJI w treści pliku."""
 
 from __future__ import annotations
 
-import csv
 import sqlite3
 from pathlib import Path
 
+from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.kpir import kolumny
 
 _POLA_KPIR: tuple[str, ...] = (
@@ -72,7 +72,7 @@ def eksportuj_kpir(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerow([k.nazwa for k in kolumny.KOLUMNY])
         for w in wiersze:
             writer.writerow(w)
@@ -87,7 +87,7 @@ def eksportuj_remanenty(conn: sqlite3.Connection, sciezka: Path) -> Path:
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerow(["rok", "typ", "data", "wartosc", "sciezka_dokumentu"])
         for w in wiersze:
             writer.writerow(
@@ -108,7 +108,7 @@ def eksportuj_srodki_trwale(conn: sqlite3.Connection, sciezka: Path) -> Path:
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         # Trzy kolumny zbycia (migracja 0024) są w eksporcie audytowym, bo
         # bez nich składnik sprzedany wygląda w CSV dokładnie jak składnik
         # nadal w firmie — a to CSV jest śladem w historii repozytorium.
@@ -143,7 +143,7 @@ def eksportuj_zamkniecia(conn: sqlite3.Connection, sciezka: Path) -> Path:
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerow(
             ["okres", "zamknieto_ts", "suma_kontrolna_kpir", "zaliczka_pit", "skladka_zdrowotna"]
         )

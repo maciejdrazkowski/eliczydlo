@@ -30,6 +30,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki import wplaty
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import oznacz_profil_vat
 from tests.test_pit36l_xml import _config
@@ -874,16 +875,18 @@ def test_mzp_od_lipca_podstawa_nizsza_od_dolnej_liczona_z_minimum_ze_stycznia(
 def test_limit_mzp_okresy_60_miesiecy_otwiera_nowy_okres(tmp_path: Path):
     """Ręcznie (art. 18c ust. 11a–11c): okres 60 miesięcy działalności zaczyna się
     od 11.2021 (pierwszy miesiąc z podstawą) i kończy 10.2026. Z podstawą były
-    11–12.2021 (2) i 01.2024–10.2026 (34): razem 36, czyli limit. Od 11.2026 zaczyna się
-    nowy okres, więc 01.2027 ma pełne prawo (0 z 36). Ograniczenie krocziące 60 miesięcy
-    odmawiałoby 01.2027 (w oknie 02.2022–01.2027 jest 36 miesięcy z podstawą)."""
+    11–12.2021 (2) i 01.2024–10.2026 (34): razem 36, czyli limit. Drugi okres zaczyna się
+    od 11.2026: 11–12.2026 z podstawą (2) i 01.2027 (1) to 3 z 36, więc przyjmuje się.
+    Okno kroczące 60 miesięcy dla 01.2027 (02.2022–01.2027) liczyłoby 34 + 2 + 1 = 37
+    i odmawiałoby, więc test odróżnia bloki od okna."""
     conn, uid = _baza(tmp_path)
     mzp_a = _okres(conn, uid, "05 90 00", od=date(2021, 11, 1), do=date(2021, 12, 31), podstawa="4000.00")
     _ulga(conn, mzp_a, "maly_zus_plus", od=date(2021, 11, 1), do=date(2021, 12, 31))
     _okres(conn, uid, "05 10 00", od=date(2022, 1, 1), do=date(2023, 12, 31))
     mzp_b = _okres(conn, uid, "05 90 00", od=date(2024, 1, 1), do=date(2026, 10, 31), podstawa="4000.00")
     _ulga(conn, mzp_b, "maly_zus_plus", od=date(2024, 1, 1), do=date(2026, 10, 31))
-    _okres(conn, uid, "05 10 00", od=date(2026, 11, 1), do=date(2026, 12, 31))
+    mzp_c = _okres(conn, uid, "05 90 00", od=date(2026, 11, 1), do=date(2026, 12, 31), podstawa="4000.00")
+    _ulga(conn, mzp_c, "maly_zus_plus", od=date(2026, 11, 1), do=date(2026, 12, 31))
     _okres(conn, uid, "05 10 00", od=date(2027, 1, 1))
     skladki_spoleczne._limit_mzp_36_z_60(conn, uid, date(2027, 1, 1))
     conn.close()
@@ -905,9 +908,9 @@ def test_wakacje_pelny_zus_podstawa_60_procent_z_budzetu(tmp_path: Path):
     """Wakacje 12.2026 przy pełnym ZUS (art. 18d): podstawa 60% prognozy 2026
     = 9 420 × 60% = 5 652,00 zł. Emerytalna 5 652 × 19,52% = 1 103,27 zł, rentowa
     5 652 × 8% = 452,16 zł. Całość z budżetu (art. 16 ust. 4a): ubezpieczony 0,00 zł,
-    FP i FS 0,00 zł. Podstawa z kartoteki nie jest brana pod uwagę."""
+    FP i FS 0,00 zł. Zadeklarowana w kartotece podstawa 10 000 zł nie jest brana pod uwagę (C294#3)."""
     conn, uid = _baza(tmp_path)
-    okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1))
+    okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), podstawa="10000.00")
     _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 1), do=date(2026, 12, 31))
     wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
     conn.close()
@@ -2167,3 +2170,99 @@ def test_usuniecie_blednej_ulgi_wakacji_odblokowuje_miesiac(tmp_path: Path):
     assert usunieta.obowiazuje_od == date(2026, 11, 1)
     assert (marzec.budzet_emerytalne, marzec.suma) == (Decimal("1103.27"), Decimal("0.00"))
     assert (listopad.emerytalne, listopad.budzet_emerytalne) == (Decimal("1103.27"), Decimal("0.00"))
+
+
+def test_roczna_chorobowa_dobrowolna_ucieta_do_250_procent_prognozy(tmp_path: Path):
+    """C294#4 (art. 20 ust. 3 u.s.u.s.): dobrowolna chorobowa liczy się od podstawy ucietej do 250% prognozy 2026,
+    czyli 9 420 zł × 2,5 = 23 550,00 zł. Ręcznie: 23 550 × 2,45% = 576,975, w górę do grosza 576,98 zł
+    (bez ucięcia 30 000 × 2,45% = 735,00 zł). Emerytalna idzie od pełnej podstawy: 30 000 × 19,52% = 5 856,00 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 8, 1), do=date(2026, 8, 31), podstawa="30000.00")
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-08")
+    conn.close()
+    assert wynik.podstawa == Decimal("30000.00")
+    assert wynik.podstawa_chorobowej == Decimal("23550.00")
+    assert wynik.chorobowe == Decimal("576.98")
+    assert wynik.emerytalne == Decimal("5856.00")
+
+
+def test_mzp_odmawia_przy_59_dniach_dzialalnosci_w_poprzednim_roku(tmp_path: Path):
+    """C294#2 (art. 18c ust. 11 pkt 3 u.s.u.s.), przez tryb składek: w 2025 działalność trwała 1.01–28.02,
+    czyli 31 + 28 = 59 dni. Mały ZUS Plus na 2026 odmawia, bo brakuje jednego dnia do 60."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), do=date(2025, 2, 28))
+    mzp = _okres(conn, uid, "05 90 00", od=date(2026, 1, 1), do=date(2026, 12, 31), podstawa="5652.00")
+    _ulga(conn, mzp, "maly_zus_plus", od=date(2026, 1, 1), do=date(2026, 12, 31))
+    with pytest.raises(PodatkiError, match="pkt 3") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    conn.close()
+    assert "59 dni" in str(blad.value)
+
+
+def test_mzp_przy_60_dniach_w_poprzednim_roku_przysluguje(tmp_path: Path):
+    """Granica art. 18c ust. 11 pkt 3, przez tryb składek: 1.01–1.03.2025 to 31 + 28 + 1 = 60 dni, warunek spełniony.
+    Podstawa 5 652,00 zł (60% prognozy 2026), emerytalne 5 652 × 19,52% = 1 103,27 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), do=date(2025, 3, 1))
+    mzp = _okres(conn, uid, "05 90 00", od=date(2026, 1, 1), do=date(2026, 12, 31), podstawa="5652.00")
+    _ulga(conn, mzp, "maly_zus_plus", od=date(2026, 1, 1), do=date(2026, 12, 31))
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    conn.close()
+    assert wynik.podstawa == Decimal("5652.00")
+    assert wynik.emerytalne == Decimal("1103.27")
+
+
+def test_mzp_37_miesiac_w_oknie_60_miesiecy_odmawia_przez_tryb(tmp_path: Path):
+    """C294#2 (art. 18c ust. 11a–11c), przez tryb składek: 11.2021–10.2024 to 36 miesięcy z podstawą. Przerwa
+    na zwykłe 05 10 do 12.2025, potem 01.2026 z podstawą to 37. miesiąc w tym samym bloku 60 miesięcy: odmowa."""
+    conn, uid = _baza(tmp_path)
+    mzp_a = _okres(conn, uid, "05 90 00", od=date(2021, 11, 1), do=date(2024, 10, 31), podstawa="4000.00")
+    _ulga(conn, mzp_a, "maly_zus_plus", od=date(2021, 11, 1), do=date(2024, 10, 31))
+    _okres(conn, uid, "05 10 00", od=date(2024, 11, 1), do=date(2025, 12, 31))
+    mzp_b = _okres(conn, uid, "05 90 00", od=date(2026, 1, 1), do=date(2026, 12, 31), podstawa="4000.00")
+    _ulga(conn, mzp_b, "maly_zus_plus", od=date(2026, 1, 1), do=date(2026, 12, 31))
+    with pytest.raises(PodatkiError, match="przepełnia limit Małego ZUS Plus"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-01")
+    conn.close()
+
+
+def test_mzp_rownolegla_ulga_na_start_odmawia_przez_tryb(tmp_path: Path):
+    """C294#2 (art. 18c ust. 11 pkt 2), przez tryb składek: ulga na start na tym samym okresie co Mały ZUS Plus
+    obejmuje 03.2026, więc odmowa. Okres JDG z 2025 (1.01–31.12, 365 dni) zapisany dopiero po ulgach,
+    żeby przerwa 60 miesięcy przy uldze na start nie zgłosiła okresu sprzed roku."""
+    conn, uid = _baza(tmp_path)
+    mzp = _okres(conn, uid, "05 90 00", od=date(2026, 1, 1), do=date(2026, 12, 31), podstawa="5652.00")
+    _ulga(conn, mzp, "maly_zus_plus", od=date(2026, 1, 1), do=date(2026, 12, 31))
+    _ulga(conn, mzp, "ulga_na_start", od=date(2026, 1, 1), do=date(2026, 6, 30))
+    _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), do=date(2025, 12, 31))
+    with pytest.raises(PodatkiError, match="pkt 2"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    conn.close()
+
+
+def test_mzp_odmawia_gdy_w_poprzednim_roku_byl_wspolnik_spolki(tmp_path: Path):
+    """C064#13 (art. 18c ust. 11 pkt 4 u.s.u.s. w zw. z art. 8 ust. 6 pkt 4): JDG 1.01–30.06.2025 (181 dni),
+    wspólnik jednoosobowej spółki z o.o. 1.07–31.12.2025. Działalność z art. 8 ust. 6 pkt 4 w 2025 wyłącza Mały ZUS Plus
+    na 2026, więc tryb odmawia mimo 60 dni JDG."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), do=date(2025, 6, 30))
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2025, 7, 1), obowiazuje_do=date(2025, 12, 31))
+    mzp = _okres(conn, uid, "05 90 00", od=date(2026, 1, 1), do=date(2026, 12, 31), podstawa="5652.00")
+    _ulga(conn, mzp, "maly_zus_plus", od=date(2026, 1, 1), do=date(2026, 12, 31))
+    with pytest.raises(PodatkiError, match="pkt 4"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    conn.close()
+
+
+def test_mzp_wspolnik_dwa_lata_wczesniej_nie_odmawia(tmp_path: Path):
+    """C064#13, granica: pkt 4 patrzy tylko na rok poprzedni. Wspólnik w 2024 nie wyłącza Małego ZUS Plus na 2026,
+    gdy 2025 to sam JDG (365 dni). Podstawa 5 652,00 zł, emerytalne 1 103,27 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), do=date(2025, 12, 31))
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2024, 1, 1), obowiazuje_do=date(2024, 12, 31))
+    mzp = _okres(conn, uid, "05 90 00", od=date(2026, 1, 1), do=date(2026, 12, 31), podstawa="5652.00")
+    _ulga(conn, mzp, "maly_zus_plus", od=date(2026, 1, 1), do=date(2026, 12, 31))
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    conn.close()
+    assert wynik.podstawa == Decimal("5652.00")
+    assert wynik.emerytalne == Decimal("1103.27")

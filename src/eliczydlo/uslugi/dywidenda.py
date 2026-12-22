@@ -486,19 +486,26 @@ class WyplataWspolnika:
 
 
 def wyplaty_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[WyplataWspolnika, ...]:
-    """Wypłaty dochodów wspólników z datą w `rok`, po dacie. Rezydencja to ta zapisana na wypłacie w dniu wypłaty,
-    a nie bieżąca z kartoteki: zmiana kraju po wypłacie nie przenosi jej do innego roku ani formularza."""
+    """Wypłaty wspólników z datą w roku kalendarzowym `rok`, po dacie (dla PIT-u i IFT-1R)."""
+    return wyplaty_wspolnikow_miedzy(cfg, conn, date(rok, 1, 1), date(rok, 12, 31))
+
+
+def wyplaty_wspolnikow_miedzy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, od: date, do: date
+) -> tuple[WyplataWspolnika, ...]:
+    """Wypłaty dochodów wspólników z datą od `od` do `do` włącznie, po dacie. Rezydencja to ta zapisana na wypłacie
+    w dniu wypłaty, a nie bieżąca z kartoteki: zmiana kraju po wypłacie nie przenosi jej do innego roku ani formularza."""
     wymagaj_spolki_wspolnika(cfg)
     wiersze = conn.execute(
         "SELECT rodzaj, wspolnik, data_wyplaty, kwota_grosze, pit_grosze, "
         "rezydencja_osoba, rezydencja_kraj, rezydencja_cert_data, rezydencja_cert_wazny_do FROM dywidenda "
-        "WHERE substr(data_wyplaty, 1, 4) = ? "
+        "WHERE data_wyplaty BETWEEN ? AND ? "
         "UNION ALL "
         "SELECT 'odsetki', wspolnik, data_wyplaty, kwota_grosze, pit_grosze, "
         "rezydencja_osoba, rezydencja_kraj, rezydencja_cert_data, rezydencja_cert_wazny_do "
-        "FROM odsetki_wspolnika WHERE substr(data_wyplaty, 1, 4) = ? "
+        "FROM odsetki_wspolnika WHERE data_wyplaty BETWEEN ? AND ? "
         "ORDER BY data_wyplaty, wspolnik",
-        (str(rok), str(rok)),
+        (od.isoformat(), do.isoformat(), od.isoformat(), do.isoformat()),
     ).fetchall()
     return tuple(
         WyplataWspolnika(

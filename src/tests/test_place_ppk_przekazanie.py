@@ -333,3 +333,75 @@ def test_lista_sprzed_migracji_wlicza_wplate_w_miesiacu_wyplaty(jdg, rejestr_202
     with pytest.raises(NieprawidloweDaneError) as blad:
         _przekaz(cfg, conn, grudzien, "2027-01-10")
     assert blad.value.kod == "place.ppk"
+
+
+# Rezygnacja z 30.06.2026 wraca do wpłat od 1.04.2027 (art. 23 ust. 6 ustawy o PPK). Okno od rezygnacji do 1.04.2027:
+# PESEL 71101012342 (10.10.1971) kończy 55 lat w oknie, 56081512349 (15.08.1956) kończy 70 lat w oknie.
+PESEL_55_W_OKNIE = "71101012342"
+PESEL_70_W_OKNIE = "56081512349"
+
+
+def _umowa_z_rezygnacja(cfg, conn, *, pesel: str) -> int:
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa"),
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=pesel,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+        ppk_rezygnacja_tekst="2026-06-30",
+    )
+
+
+def _wplaty_ppk(conn, lista_id: int, umowa_id: int) -> tuple[Decimal, Decimal]:
+    pracodawca, uczestnik = conn.execute(
+        "SELECT ppk_pracodawcy, ppk_uczestnika FROM pozycja_listy_plac WHERE lista_plac_id = ? AND umowa_placowa_id = ?",
+        (lista_id, umowa_id),
+    ).fetchone()
+    return Decimal(str(pracodawca)), Decimal(str(uczestnik))
+
+
+def test_rezygnacja_wraca_do_wplat_od_1_kwietnia_roku_cyklu(jdg, rejestr_2027):
+    """Lista za kwiecień 2027 niesie wpłaty po rezygnacji z 30.06.2026. Ręcznie: 1,5 % × 6000 = 90 zł
+    wpłaty pracodawcy, 2 % × 6000 = 120 zł wpłaty uczestnika."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa_z_rezygnacja(cfg, conn, pesel=PESEL_BEZ_PPK)
+    kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
+    _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
+    assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("90"), Decimal("120"))
+
+
+def test_rezygnacja_przed_1_kwietnia_bez_wplat_i_odmowa_55_lat_bez_wniosku(jdg, rejestr_2027):
+    """Marzec 2027 jest przed wznowieniem: bez wpłat, bez odmowy. Uczestnik, który kończy 55 lat w oknie,
+    wymaga wniosku (ust. 9), więc kwietniowa pozycja jest odrzucona z komunikatem."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa_z_rezygnacja(cfg, conn, pesel=PESEL_55_W_OKNIE)
+    marzec = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-03-29", numer="3/2027")
+    _pozycja(cfg, conn, lista_id=marzec, umowa_id=umowa, brutto="6000")
+    assert _wplaty_ppk(conn, marzec, umowa) == (Decimal("0"), Decimal("0"))
+    kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
+    assert blad.value.kod == "place.ppk"
+
+
+def test_uczestnik_70_lat_w_oknie_bez_wplat_w_kwietniu(jdg, rejestr_2027):
+    """Ukończenie 70 lat po rezygnacji i przed 1.04.2027 wyłącza wpłaty (art. 23 ust. 8): 0 zł i 0 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa_z_rezygnacja(cfg, conn, pesel=PESEL_70_W_OKNIE)
+    kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
+    _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
+    assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("0"), Decimal("0"))
