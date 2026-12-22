@@ -194,7 +194,7 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
 
 
 def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy za `okres` złożono VAT-UE albo JPK: V7M za ten miesiąc, V7K za kwartał, w którym miesiąc leży."""
+    """Czy za `okres` złożono VAT-UE albo JPK: V7M za ten miesiąc albo V7K z tym miesiącem pliku."""
     return uslugi_vat_ue.zlozona(conn, okres) or uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres)
 
 
