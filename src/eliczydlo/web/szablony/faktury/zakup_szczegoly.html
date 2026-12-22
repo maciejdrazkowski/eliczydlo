@@ -82,6 +82,7 @@
     <input type="text" id="konto_zaliczek" name="konto_zaliczek" placeholder="np. 221">
     <label for="zaliczki">Zaliczki tego dostawcy rozliczone tą fakturą (id, po przecinku; tylko faktura końcowa)</label>
     <input type="text" id="zaliczki" name="zaliczki" placeholder="np. 12, 15">
+    <label><input type="checkbox" id="nie_rozlicza_zaliczek" name="nie_rozlicza_zaliczek" value="tak"> Ta faktura nie rozlicza zaliczek tego dostawcy (dotyczy innej dostawy)</label>
     <label for="termin">Termin płatności</label>
     <input type="date" id="termin" name="termin" required>
     {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia) }}

@@ -2683,6 +2683,7 @@ def zadekretuj_fakture_zakupu(
     srodek_trwaly: bool,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
+    nie_rozlicza_zaliczek: bool = False,
 ) -> WynikDekretacjiZakupu:
     """Ta sama funkcja usługowa, którą woła `ksiegi dekret zakup` w
     wierszu poleceń (reguła 4) — tor ksiąg handlowych, dekret I zasilenie
@@ -2703,6 +2704,7 @@ def zadekretuj_fakture_zakupu(
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,
+        nie_rozlicza_zaliczek=nie_rozlicza_zaliczek,
     )
 
 
@@ -2719,6 +2721,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
     srodek_trwaly: bool,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
+    nie_rozlicza_zaliczek: bool = False,
 ) -> WynikDekretacjiZakupu:
     """Zadekretowanie zlecane z kolejki: te same wybory co `zadekretuj_fakture_zakupu`, a
     prawo do odliczenia i proporcja przychodzą napisami z formularza. Kurs NBP dnia operacji idzie przez
@@ -2742,6 +2745,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,
+        nie_rozlicza_zaliczek=nie_rozlicza_zaliczek,
     )
 
 

@@ -1445,6 +1445,7 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
             srodek_trwaly=args.srodek_trwaly == "tak",
             konto_zaliczek=args.konto_zaliczek,
             zaliczki=tuple(args.zaliczki or ()),
+            nie_rozlicza_zaliczek=args.nie_rozlicza_zaliczek,
         )
     except (BladFormularzaFakturyError, FakturyError) as e:
         conn.close()
@@ -17391,6 +17392,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="zaliczki",
         metavar="ID",
         help="id zaliczki od tego dostawcy, którą ta faktura końcowa rozlicza (można podać wiele razy)",
+    )
+    ksiegi_dekret_zakup.add_argument(
+        "--nie-rozlicza-zaliczek",
+        action="store_true",
+        help="faktura od dostawcy z otwartą zaliczką, która jej nie dotyczy (inna dostawa); bez tej decyzji i bez "
+        "--zaliczka program odmawia",
     )
     ksiegi_dekret_zakup.add_argument(
         "--termin", required=True, metavar="YYYY-MM-DD"

@@ -227,6 +227,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "srodek_trwaly": "bool",
         "konto_zaliczek": "str?",
         "zaliczki": "lista_int?",
+        "nie_rozlicza_zaliczek": "bool?",
     },
     "maly_podatnik_kurs": {"rok": "int"},
     # Metoda jednorazowa liczy limit z kursu euro z NBP (art. 22k ust. 12), więc przyjęcie idzie z sieci.

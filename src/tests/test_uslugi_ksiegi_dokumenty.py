@@ -3025,6 +3025,73 @@ def test_zaplata_zaliczki_zamyka_jej_rozrachunek_a_koncowa_zostaje_do_zaplaty(
     ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
 
 
+def test_zwykla_faktura_z_decyzja_nie_rozlicza_ksieguje_sie_a_zaliczka_zostaje_otwarta(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: dostawca ma otwartą zaliczkę 1230,00 brutto, a zwykła faktura 615,00 brutto (500,00 + 115,00) dotyczy
+    innej dostawy. Z decyzją „nie rozlicza zaliczek” dekret powstaje: Wn 402 500,00, Wn 222 115,00, Ma dostawca 615,00.
+    Zaliczka zostaje otwarta: rozrachunek 1230,00 i żadnego wiersza rozliczenia. Bez poprawki odmowa
+    ksiegi.zaliczka_nierozliczona_niewskazana, więc test jest czerwony."""
+    cfg, conn = spolka
+    zal_id, wynik_zal = _zaliczka_zakupu(cfg, conn)
+    fv_id = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-3", numer="FZ 9/2027", netto="500.00", vat="115.00", brutto="615.00"
+    )
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zwykła faktura z decyzją"),
+        faktura_id=fv_id,
+        konto_kosztu="402",
+        konto_zaliczek=None,
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+        nie_rozlicza_zaliczek=True,
+    )
+    assert _sumy_dekretu(conn, wynik.dekret_id) == {
+        ("402", "Wn"): 50000,
+        ("222", "Wn"): 11500,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 61500,
+    }
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_zal.rozrachunek_id).pozostalo == Decimal("1230.00")
+    assert conn.execute(
+        "SELECT rozliczona_przez_faktura_id FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?", (zal_id,)
+    ).fetchone()[0] is None
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 2
+
+
+def test_decyzja_nie_rozlicza_razem_z_zaliczka_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: decyzja „nie rozlicza” i wskazana zaliczka się wykluczają, więc odmowa przed zapisem: zero nowych
+    dekretów i wierszy rejestru. Bez nowej odmowy kod by się nie zgadzał, więc test jest czerwony."""
+    cfg, conn = spolka
+    zal_id, _wynik_zal = _zaliczka_zakupu(cfg, conn)
+    fv_id = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-2", numer="FZ 8/2027", netto="1500.00", vat="345.00", brutto="1845.00"
+    )
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("decyzja razem z zaliczką"),
+            faktura_id=fv_id,
+            konto_kosztu="402",
+            konto_zaliczek=None,
+            zaliczki=(zal_id,),
+            nie_rozlicza_zaliczek=True,
+            termin=_TERMIN,
+            odliczenie="pelne",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+    assert blad.value.kod == "ksiegi.zaliczka_decyzja_sprzeczna"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 1
+
+
 def test_faktura_koncowa_bez_wskazania_zaliczki_odmawia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
@@ -3037,6 +3104,8 @@ def test_faktura_koncowa_bez_wskazania_zaliczki_odmawia(
     with pytest.raises(KsiegiError) as blad:
         _zadekretuj_zakup_pelny(cfg, conn, fv_id)
     assert blad.value.kod == "ksiegi.zaliczka_nierozliczona_niewskazana"
+    assert "--zaliczka" in str(blad.value)
+    assert "--nie-rozlicza-zaliczek" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
 
 

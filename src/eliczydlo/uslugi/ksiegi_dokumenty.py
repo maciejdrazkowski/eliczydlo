@@ -920,8 +920,9 @@ def _wymagaj_braku_otwartych_zaliczek(conn: sqlite3.Connection, *, faktura: sqli
         ids = ", ".join(str(w["faktura_zakupu_id"]) for w in otwarte)
         raise KsiegiError(
             f"Dostawca tej faktury ma nierozliczone zaliczki (faktury zakupu id={ids}). Faktura końcowa bez "
-            "ich wskazania nie zdjęłaby zaliczki z konta zaliczek, a jej koszt zostałby niepełny. Wskaż je "
-            "poleceniem `--zaliczka ID` (każde osobno) albo storno zaliczki, jeśli nie należy do tej faktury. "
+            "ich wskazania nie zdjęłaby zaliczki z konta zaliczek, a jej koszt zostałby niepełny. Dwie drogi: "
+            "wskazać je poleceniem `--zaliczka ID` (każde osobno) albo, jeśli ta faktura nie dotyczy tych zaliczek, "
+            "poddać decyzję `--nie-rozlicza-zaliczek`. Zaliczka, która nie należy do żadnej faktury, idzie do storna. "
             "Dekret NIE POWSTAŁ.",
             kod="ksiegi.zaliczka_nierozliczona_niewskazana",
         )
@@ -1163,6 +1164,9 @@ def zadekretuj_fakture_zakupu(
     konto_zaliczek: str | None = None,
     # Tylko dla faktury końcowej: zaliczki tego dostawcy, które ta faktura rozlicza. Pusto, gdy brak zaliczek.
     zaliczki: tuple[int, ...] = (),
+    # Tylko dla faktury końcowej: decyzja, że ta faktura nie rozlicza zaliczek tego dostawcy, bo dotyczy innej dostawy.
+    # Bez niej i bez `zaliczki` odmowa, bo otwarta zaliczka tego dostawcy wymaga wskazania albo tej decyzji.
+    nie_rozlicza_zaliczek: bool = False,
     # Klient HTTP tylko dla kursu NBP z dnia operacji (testy); poza testami `None`.
     kursy_client: httpx.Client | None = None,
 ) -> WynikDekretacjiZakupu:
@@ -1250,10 +1254,10 @@ def zadekretuj_fakture_zakupu(
             kod="ksiegi.zakup_korekta_zaliczki_nieobslugiwana",
         )
     if rodzaj == "ZAL":
-        if zaliczki:
+        if zaliczki or nie_rozlicza_zaliczek:
             raise KsiegiError(
-                f"Faktura zakupu {faktura['numer_faktury']} jest zaliczkowa, więc sama nie rozlicza zaliczek. "
-                "Dekret NIE POWSTAŁ.",
+                f"Faktura zakupu {faktura['numer_faktury']} jest zaliczkowa, więc sama nie rozlicza zaliczek i nie "
+                "przyjmuje ani wskazania zaliczek, ani decyzji o ich nierozliczaniu. Dekret NIE POWSTAŁ.",
                 kod="ksiegi.zaliczka_zaliczkowa_rozlicza",
             )
         return _zadekretuj_zaliczke_zakupu(
@@ -1303,7 +1307,13 @@ def zadekretuj_fakture_zakupu(
             "Rozliczenie zaliczek dostawcy obsługuje program tylko przy fakturze w złotych. Dekret NIE POWSTAŁ.",
             kod="ksiegi.zaliczka_waluta_obca_nieobslugiwana",
         )
-    if not zaliczki:
+    if zaliczki and nie_rozlicza_zaliczek:
+        raise KsiegiError(
+            "Faktura ma wskazane zaliczki i jednocześnie decyzję, że nie rozlicza zaliczek. Te dwie rzeczy się wykluczają: "
+            "albo wskazuje się zaliczki, albo podaje decyzję bez nich. Dekret NIE POWSTAŁ.",
+            kod="ksiegi.zaliczka_decyzja_sprzeczna",
+        )
+    if not zaliczki and not nie_rozlicza_zaliczek:
         _wymagaj_braku_otwartych_zaliczek(conn, faktura=faktura)
     zal_rozliczane = [
         _zaliczka_do_rozliczenia(
