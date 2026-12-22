@@ -302,7 +302,11 @@ def dane_z_fa3(
     podmiot2 = _wymagany(root.find("f:Podmiot2", _NS), "Podmiot2")
 
     data_wystawienia = date.fromisoformat(_tekst(fa, "f:P_1"))
-    p_6 = _tekst_opcjonalny(fa, "f:P_6")
+    # Faktura z okresem rozliczeniowym (art. 19a ust. 5 pkt 4) niesie `OkresFa` zamiast `P_6`; data sprzedaży to
+    # koniec okresu (`P_6_Do`), a sam element jest znacznikiem okresowej faktury.
+    okres = fa.find("f:OkresFa", _NS)
+    okresowa = okres is not None
+    p_6 = _tekst(okres, "f:P_6_Do") if okres is not None else _tekst_opcjonalny(fa, "f:P_6")
     # `buduj_fa3` pomija `P_6` całkowicie, gdy `data_sprzedazy ==
     # data_wystawienia` (patrz warunek `if dane.data_sprzedazy !=
     # dane.data_wystawienia` w tamtym module) — brak elementu jest więc
@@ -384,6 +388,7 @@ def dane_z_fa3(
         pozycje=pozycje,
         termin_platnosci=termin_platnosci,
         usluga_budowlana=usluga_budowlana,
+        okresowa_ust5_pkt4=okresowa,
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,
         korekta=_korekta_z_fa(fa),

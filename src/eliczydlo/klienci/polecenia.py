@@ -791,6 +791,7 @@ _POLA_NAGLOWKA_FAKTURY = frozenset(
         "nabywca_adres_l2",
         "tryb_vat",
         "usluga_budowlana",
+        "okresowa_ust5_pkt4",
     }
 )
 #: Pola walutowe (faktura w walucie obcej, art. 31a VAT i art. 11a PIT). Brak
@@ -856,6 +857,13 @@ def _wiersze_pozycji_z_formularza(
     return wiersze
 
 
+def _okresowa_ust5_pkt4(wartosc: object) -> bool:
+    """Tylko wartość logiczna: okres z art. 19a ust. 5 pkt 4 zmienia okres VAT i wyjątek z art. 106i ust. 8."""
+    if not isinstance(wartosc, bool):
+        raise BladFormularzaFakturyError("okresowa_ust5_pkt4", f"oczekiwano tak albo nie, otrzymano {wartosc!r}.")
+    return wartosc
+
+
 def _usluga_budowlana(wartosc: object) -> bool:
     """Tylko wartość logiczna: `bool("nie")` dałoby „tak” i późniejszy termin wystawienia faktury."""
     if not isinstance(wartosc, bool):
@@ -885,7 +893,7 @@ def _przygotuj_dane_z_formularza(
         )
     # Waluta, kod kraju i rodzaj identyfikatora nabywcy są wymagane jawnie: brak to
     # odmowa, a nie faktura krajowa w PLN (reguła 5). Kursy są opcjonalne (patrz niżej).
-    wymagane = (_POLA_NAGLOWKA_FAKTURY | {"waluta", "nabywca_kod_kraju", "nabywca_rodzaj_id"}) - {"usluga_budowlana"}
+    wymagane = (_POLA_NAGLOWKA_FAKTURY | {"waluta", "nabywca_kod_kraju", "nabywca_rodzaj_id"}) - {"usluga_budowlana", "okresowa_ust5_pkt4"}
     brak = sorted(pole for pole in wymagane if pole not in pola)
     if brak:
         raise BladFormularzaFakturyError(
@@ -910,6 +918,7 @@ def _przygotuj_dane_z_formularza(
             nabywca_adres_l2=str(pola["nabywca_adres_l2"]),
             tryb_vat=str(pola["tryb_vat"]),
             usluga_budowlana=_usluga_budowlana(pola.get("usluga_budowlana", False)),
+            okresowa_ust5_pkt4=_okresowa_ust5_pkt4(pola.get("okresowa_ust5_pkt4", False)),
             termin_platnosci=termin,
             waluta=str(pola["waluta"]),
             nabywca_kod_kraju=str(pola["nabywca_kod_kraju"]),
@@ -8342,6 +8351,7 @@ def dodaj_szablon_cykliczny(
     gtu: str = "",
     tp: bool = False,
     usluga_budowlana: bool = False,
+    okresowa_ust5_pkt4: bool = False,
 ) -> int:
     """`faktury cykliczne dodaj`: nowy szablon faktury powtarzanej. Pozycje przychodza gotowa lista
     wierszy (CLI sklada je z `ID:ILOSC` albo `--pozycja`); odmowy robi usluga (np. kody GTU)."""
@@ -8362,6 +8372,7 @@ def dodaj_szablon_cykliczny(
         gtu=gtu,
         tp=tp,
         usluga_budowlana=usluga_budowlana,
+        okresowa_ust5_pkt4=okresowa_ust5_pkt4,
         co_ile_miesiecy=co_ile_miesiecy,
         dzien_wystawienia=dzien_wystawienia,
         od=od,

@@ -91,6 +91,7 @@ class SzablonCykliczny:
     gtu: str
     tp: bool
     usluga_budowlana: bool
+    okresowa_ust5_pkt4: bool
     co_ile_miesiecy: int
     dzien_wystawienia: int
     #: Data PIERWSZEGO terminu wystawienia.
@@ -122,6 +123,7 @@ class PlanFaktury:
     gtu: str
     tp: bool
     usluga_budowlana: bool
+    okresowa_ust5_pkt4: bool
     status: str
     faktura_id: int | None
     numer: str | None
@@ -461,6 +463,7 @@ def _szablon_z_wiersza(wiersz: sqlite3.Row) -> SzablonCykliczny:
         gtu=wiersz["gtu"],
         tp=bool(wiersz["tp"]),
         usluga_budowlana=bool(wiersz["usluga_budowlana"]),
+        okresowa_ust5_pkt4=bool(wiersz["okresowa_ust5_pkt4"]),
         co_ile_miesiecy=int(wiersz["co_ile_miesiecy"]),
         dzien_wystawienia=int(wiersz["dzien_wystawienia"]),
         od=date.fromisoformat(wiersz["od"]),
@@ -487,6 +490,7 @@ def dodaj_szablon(
     gtu: str,
     tp: bool,
     usluga_budowlana: bool,
+    okresowa_ust5_pkt4: bool,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
@@ -539,10 +543,10 @@ def dodaj_szablon(
         INSERT INTO szablon_cykliczny (
             nazwa, nabywca_nip, nabywca_nazwa, nabywca_adres_l1, nabywca_adres_l2,
             tryb_vat, miejsce_wystawienia, sprzedawca_adres_l1, sprzedawca_adres_l2,
-            termin_platnosci_dni, pozycje, gtu, tp, usluga_budowlana,
+            termin_platnosci_dni, pozycje, gtu, tp, usluga_budowlana, okresowa_ust5_pkt4,
             co_ile_miesiecy, dzien_wystawienia, od
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             nazwa_wzor,
@@ -559,6 +563,7 @@ def dodaj_szablon(
             gtu,
             1 if tp else 0,
             1 if usluga_budowlana else 0,
+            1 if okresowa_ust5_pkt4 else 0,
             co_ile_miesiecy,
             dzien_wystawienia,
             od.isoformat(),
@@ -653,6 +658,7 @@ def _plan_z_wiersza(wiersz: sqlite3.Row) -> PlanFaktury:
         gtu=wiersz["gtu"],
         tp=bool(wiersz["tp"]),
         usluga_budowlana=bool(wiersz["usluga_budowlana"]),
+        okresowa_ust5_pkt4=bool(wiersz["okresowa_ust5_pkt4"]),
         status=wiersz["status"],
         faktura_id=None if wiersz["faktura_id"] is None else int(wiersz["faktura_id"]),
         numer=wiersz["numer"],
@@ -675,6 +681,7 @@ def wstaw_plan(
     gtu: str,
     tp: bool,
     usluga_budowlana: bool,
+    okresowa_ust5_pkt4: bool,
 ) -> int:
     """Wstawia plan w stanie `czeka`. Kolejność wierszy pozycji i treść
     `pola` przechodzą bez zmian; kolizja `UNIQUE (szablon_id, termin)`
@@ -705,9 +712,9 @@ def wstaw_plan(
         """
         INSERT INTO plan_faktury (
             zrodlo, szablon_id, numer_zrodlowy, termin, nabywca_nip,
-            pola, pozycje, termin_platnosci_dni, gtu, tp, usluga_budowlana
+            pola, pozycje, termin_platnosci_dni, gtu, tp, usluga_budowlana, okresowa_ust5_pkt4
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             zrodlo,
@@ -721,6 +728,7 @@ def wstaw_plan(
             gtu,
             1 if tp else 0,
             1 if usluga_budowlana else 0,
+            1 if okresowa_ust5_pkt4 else 0,
         ),
     )
     return wymagany_lastrowid(cur)

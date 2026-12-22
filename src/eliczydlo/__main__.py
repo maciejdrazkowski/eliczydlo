@@ -4402,6 +4402,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 tryb_vat=args.tryb_vat,
                 zwolnienie_sme_kraj=args.zwolnienie_sme,
                 usluga_budowlana=bool(getattr(args, "usluga_budowlana", False)),
+                okresowa_ust5_pkt4=bool(getattr(args, "okresowa_ust5_pkt4", False)),
                 termin_platnosci=args.termin,
                 waluta=args.waluta,
                 nabywca_kod_kraju=args.nabywca_kraj,
@@ -13647,6 +13648,7 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
                 gtu=args.gtu or "",
                 tp=args.tp,
                 usluga_budowlana=args.usluga_budowlana,
+                okresowa_ust5_pkt4=args.okresowa_ust5_pkt4,
                 co_ile_miesiecy=args.co_ile_miesiecy,
                 dzien_wystawienia=args.dzien,
                 od=od,
@@ -18938,6 +18940,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="waluta faktury (domyślnie PLN); inna waluta wymaga kursów NBP i stawek 0 WDT, 0 EX, np I, np II",
     )
     wystaw_parser.add_argument(
+        "--okresowa-ust5-pkt4",
+        action="store_true",
+        help=(
+            "usługa lub dostawa z art. 19a ust. 5 pkt 4 ustawy o VAT (najem, dzierżawa, leasing, media, "
+            "telekomunikacja, ochrona, stała obsługa prawna i biurowa, energia, gaz): okres = miesiąc daty sprzedaży, "
+            "wymagany --termin"
+        ),
+    )
+    wystaw_parser.add_argument(
         "--nabywca-kraj",
         default="PL",
         metavar="KOD_KRAJU",
@@ -19146,6 +19157,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--tp",
         action="store_true",
         help="nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT) — oznaczenie TP",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--okresowa-ust5-pkt4",
+        action="store_true",
+        help="usługa lub dostawa z art. 19a ust. 5 pkt 4 ustawy o VAT (najem, abonament): okres = miesiąc daty sprzedaży",
     )
     cykliczne_dodaj_parser.add_argument(
         "--usluga-budowlana",

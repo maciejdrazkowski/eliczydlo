@@ -120,6 +120,7 @@ class PolaFaktury:
     nabywca_adres_l2: str
     tryb_vat: str
     usluga_budowlana: bool = False
+    okresowa_ust5_pkt4: bool = False
     termin_platnosci: str | date | None = None
     #: Waluta faktury (`Fa/KodWaluty`). "PLN" = faktura krajowa, bez kursów.
     waluta: str = "PLN"
@@ -489,6 +490,7 @@ def przygotuj_dane_faktury(
             tryb_vat=tryb,
             zwolnienie_sme_kraj=kraj_sme,
             usluga_budowlana=bool(pola.usluga_budowlana),
+            okresowa_ust5_pkt4=bool(pola.okresowa_ust5_pkt4),
             pozycje=pozycje,
             termin_platnosci=termin,
             waluta=pola.waluta,

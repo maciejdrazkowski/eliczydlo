@@ -82,8 +82,15 @@ def data_obowiazku_vat(
     usluga_budowlana: bool,
     data_zaplaty: date | None = None,
     wewnatrzwspolnotowa_dostawa: bool = False,
+    okresowa_ust5_pkt4: bool = False,
+    termin_platnosci: date | None = None,
 ) -> date:
     """Dzień powstania obowiązku podatkowego w VAT.
+
+    Usługi i dostawy z art. 19a ust. 5 pkt 4 (`okresowa_ust5_pkt4`: najem, dzierżawa, leasing, telekomunikacja,
+    ochrona, stała obsługa prawna i biurowa, energia, gaz): obowiązek powstaje z wystawieniem faktury, nie później
+    niż z upływem terminu płatności (ust. 5 pkt 4 i ust. 7). Zapłata przed wykonaniem (ust. 8) ich nie dotyczy,
+    bo ust. 8 pkt 2 wyłącza ten rodzaj. Termin płatności jest wtedy wymagany.
 
     Dla usług budowlanych na rzecz podatnika liczy się data
     WYSTAWIENIA faktury (art. 19a ust. 5 pkt 3 lit. a), ale nie później
@@ -102,6 +109,10 @@ def data_obowiazku_vat(
     Uwaga: ta funkcja NIE rozstrzyga, czy dana usługa jest budowlana.
     To jest decyzja podatnika o treści konkretnej faktury i przychodzi
     tu gotowa, znacznikiem."""
+    if okresowa_ust5_pkt4:
+        if termin_platnosci is None:
+            raise ValueError("Okres z art. 19a ust. 5 pkt 4 wymaga terminu płatności (art. 19a ust. 7 ustawy o VAT).")
+        return min(data_wystawienia, termin_platnosci)
     if data_zaplaty is not None and data_zaplaty < data_wykonania:
         return data_zaplaty
     if wewnatrzwspolnotowa_dostawa:

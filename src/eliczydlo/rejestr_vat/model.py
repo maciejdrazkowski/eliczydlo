@@ -349,6 +349,8 @@ def zasilanie_sprzedaz(
                     data_wystawienia,
                     usluga_budowlana=bool(faktura["usluga_budowlana"]),
                     wewnatrzwspolnotowa_dostawa=wdt,
+                    okresowa_ust5_pkt4=bool(faktura["okresowa_ust5_pkt4"]),
+                    termin_platnosci=date.fromisoformat(faktura["termin_platnosci"]) if faktura["termin_platnosci"] else None,
                 )
             )
         if faktura["seria"] == "FK":

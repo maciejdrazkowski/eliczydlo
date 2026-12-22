@@ -173,6 +173,7 @@ class FormularzFaktury:
     def pola_widoku(self) -> dict[str, str]:
         widok = {k: str(v) for k, v in self.pola.items() if k != "usluga_budowlana"}
         widok["usluga_budowlana"] = "tak" if self.pola.get("usluga_budowlana") else "nie"
+        widok["okresowa_ust5_pkt4"] = "tak" if self.pola.get("okresowa_ust5_pkt4") else "nie"
         widok["faktura_do_paragonu"] = "tak" if self.pola.get("faktura_do_paragonu") else "nie"
         return widok
 
@@ -212,6 +213,7 @@ async def formularz_faktury(
     data_sprzedazy: str = Form(""),
     tryb_vat: str = Form(""),
     usluga_budowlana: str = Form("nie"),
+    okresowa_ust5_pkt4: str = Form("nie"),
     tp: str = Form("nie"),
     gtu: list[str] = Form([]),
     tryb: str = Form(""),
@@ -301,6 +303,7 @@ async def formularz_faktury(
         "sprzedawca_adres_l1": sprzedawca_adres_l1,
         "sprzedawca_adres_l2": sprzedawca_adres_l2,
         "usluga_budowlana": _tak_nie(usluga_budowlana, "usługa budowlana"),
+        "okresowa_ust5_pkt4": _tak_nie(okresowa_ust5_pkt4, "okres z art. 19a ust. 5 pkt 4"),
     }
     pozycje = [
         {

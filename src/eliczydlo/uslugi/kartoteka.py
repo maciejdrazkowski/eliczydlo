@@ -213,6 +213,7 @@ def _plan_z_danych(
         "tryb_vat": dane.tryb_vat,
         "zwolnienie_sme_kraj": dane.zwolnienie_sme_kraj,
         "usluga_budowlana": dane.usluga_budowlana,
+        "okresowa_ust5_pkt4": dane.okresowa_ust5_pkt4,
         # Waluta, kod kraju i rodzaj identyfikatora przechodzą ze źródła
         # jak reszta nagłówka: formularz przy zatwierdzeniu wymaga ich
         # jawnie (`_przygotuj_dane_z_formularza` odmawia bez nich), a
@@ -345,6 +346,7 @@ def plan_podobnej(
                 # z których formularz buduje fakturę), nie decyzja księgowa
                 # jak GTU i TP — podgląd planu pokazuje tę kolumnę.
                 usluga_budowlana=dane.usluga_budowlana,
+                okresowa_ust5_pkt4=dane.okresowa_ust5_pkt4,
             )
             dziennik.zapisz(
                 conn,
@@ -395,6 +397,7 @@ def dodaj_szablon(
     gtu: str = "",
     tp: bool = False,
     usluga_budowlana: bool = False,
+    okresowa_ust5_pkt4: bool = False,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
@@ -427,6 +430,7 @@ def dodaj_szablon(
             gtu=gtu_zapis,
             tp=tp,
             usluga_budowlana=usluga_budowlana,
+            okresowa_ust5_pkt4=okresowa_ust5_pkt4,
             co_ile_miesiecy=co_ile_miesiecy,
             dzien_wystawienia=dzien_wystawienia,
             od=od,
@@ -445,6 +449,7 @@ def dodaj_szablon(
                 "gtu": gtu_zapis,
                 "tp": tp,
                 "usluga_budowlana": usluga_budowlana,
+                "okresowa_ust5_pkt4": okresowa_ust5_pkt4,
             },
         )
     return szablon_id
@@ -589,6 +594,7 @@ def przygotuj_plany_cykliczne(
                             "nabywca_adres_l2": szablon.nabywca_adres_l2,
                             "tryb_vat": szablon.tryb_vat,
                             "usluga_budowlana": szablon.usluga_budowlana,
+                            "okresowa_ust5_pkt4": szablon.okresowa_ust5_pkt4,
                             # Szablon cykliczny jest krajowy (tryb_vat zna tylko
                             # 'vat' i 'zwolniony_113'), więc nagłówek walutowy
                             # ma te same wartości, które `faktury wystaw`
@@ -603,6 +609,7 @@ def przygotuj_plany_cykliczne(
                         gtu=szablon.gtu,
                         tp=szablon.tp,
                         usluga_budowlana=szablon.usluga_budowlana,
+                        okresowa_ust5_pkt4=szablon.okresowa_ust5_pkt4,
                     )
                     dziennik.zapisz(
                         conn,

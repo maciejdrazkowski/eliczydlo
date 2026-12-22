@@ -310,6 +310,8 @@ def dzien_powstania_kursu_vat(
     *,
     usluga_budowlana: bool,
     wdt: bool = False,
+    okresowa_ust5_pkt4: bool = False,
+    termin_platnosci: date | None = None,
 ) -> date:
     """Dzień, przed którym liczy się kurs VAT (art. 31a ust. 1 i 2 ustawy o VAT):
     wcześniejszy z dnia powstania obowiązku podatkowego (`momenty.data_obowiazku_vat`)
@@ -324,6 +326,8 @@ def dzien_powstania_kursu_vat(
         data_wystawienia,
         usluga_budowlana=usluga_budowlana,
         wewnatrzwspolnotowa_dostawa=wdt,
+        okresowa_ust5_pkt4=okresowa_ust5_pkt4,
+        termin_platnosci=termin_platnosci,
     )
     return min(obowiazek, data_wystawienia)
 
@@ -334,12 +338,19 @@ def dzien_kursu_vat(
     *,
     usluga_budowlana: bool,
     wdt: bool = False,
+    okresowa_ust5_pkt4: bool = False,
+    termin_platnosci: date | None = None,
 ) -> date:
     """Data tabeli NBP, z której musi pochodzić kurs VAT: ostatni dzień roboczy przed
     `dzien_powstania_kursu_vat` (art. 31a ust. 1 i 2 ustawy o VAT)."""
     return ostatni_dzien_roboczy_przed(
         dzien_powstania_kursu_vat(
-            data_sprzedazy, data_wystawienia, usluga_budowlana=usluga_budowlana, wdt=wdt
+            data_sprzedazy,
+            data_wystawienia,
+            usluga_budowlana=usluga_budowlana,
+            wdt=wdt,
+            okresowa_ust5_pkt4=okresowa_ust5_pkt4,
+            termin_platnosci=termin_platnosci,
         )
     )
 
@@ -683,6 +694,11 @@ class DaneFaktury:
     #: to, co nie jest usługą budowlaną w rozumieniu art. 19a.
     #: Domyślnie `False`, czyli zasada ogólna — bezpiecznie wstecz.
     usluga_budowlana: bool = False
+    #: Usługa lub dostawa z art. 19a ust. 5 pkt 4 ustawy o VAT (najem, dzierżawa, leasing, media, telekomunikacja,
+    #: ochrona, stała obsługa prawna i biurowa, energia i gaz). Obowiązek powstaje z wystawieniem faktury, najpóźniej
+    #: z upływem terminu płatności (ust. 7). Faktura niesie wtedy okres rozliczeniowy (`OkresFa`), co wyłącza
+    #: odmowę z art. 106i ust. 7 (ust. 8). Wymaga `termin_platnosci`.
+    okresowa_ust5_pkt4: bool = False
     #: Metoda kasowa (art. 21 ust. 1 ustawy o VAT): `P_16` = 1 w FA(3). Ustala ją
     #: `faktury.wystaw` z profilu, a nie wpisuje wołający.
     metoda_kasowa: bool = False
@@ -761,6 +777,7 @@ class DaneFaktury:
         self._sprawdz_fakture_do_paragonu()
         self._sprawdz_adnotacje()
         self._sprawdz_wyprzedzenie_wystawienia()
+        self._sprawdz_okres_ust5_pkt4()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
             if self.zaliczka is not None or (self.korekta is not None and not kor_roz):
@@ -883,7 +900,10 @@ class DaneFaktury:
         Korekta wystawiana jest w innym momencie niż faktura podstawowa, więc jej nie dotyczy."""
         if self.korekta is not None:
             return ()
-        termin = termin_wystawienia_faktury(self.data_sprzedazy, usluga_budowlana=self.usluga_budowlana)
+        if self.okresowa_ust5_pkt4 and self.termin_platnosci is not None:
+            termin = self.termin_platnosci
+        else:
+            termin = termin_wystawienia_faktury(self.data_sprzedazy, usluga_budowlana=self.usluga_budowlana)
         if self.data_wystawienia <= termin:
             return ()
         return (
@@ -968,8 +988,10 @@ class DaneFaktury:
     def _sprawdz_wyprzedzenie_wystawienia(self) -> None:
         """Art. 106i ust. 7 ustawy o VAT: faktury nie wystawia się wcześniej niż 60. dnia przed dostawą
         albo przed otrzymaniem zapłaty. Wyjątek z ust. 8 (okres rozliczeniowy w fakturze dla usług z art. 19a
-        ust. 5 pkt 4) program jeszcze nie obsługuje, więc odmowa dotyczy każdej faktury. Literówka w roku
+        ust. 5 pkt 4) ma faktura z `okresowa_ust5_pkt4`, a dla pozostałych faktur odmowa obowiązuje. Literówka w roku
         daty sprzedaży to właśnie ten przypadek: bez tej kontroli faktura trafia do KSeF."""
+        if self.okresowa_ust5_pkt4:
+            return
         dni = (self.data_sprzedazy - self.data_wystawienia).days
         if dni > 60:
             raise ValueError(
@@ -977,6 +999,19 @@ class DaneFaktury:
                 f"{self.data_wystawienia.isoformat()}. Faktury nie wystawia się wcześniej niż 60. dnia przed "
                 "dostawą albo otrzymaniem zapłaty (art. 106i ust. 7 ustawy o VAT). Sprawdź datę sprzedaży "
                 "albo datę wystawienia."
+            )
+
+    def _sprawdz_okres_ust5_pkt4(self) -> None:
+        """Okres z art. 19a ust. 5 pkt 4 nie łączy się z usługą budowlaną (ust. 5 pkt 3) i wymaga terminu
+        płatności, bo od niego zależy obowiązek podatkowy (ust. 7). Bez terminu program nie zgaduje."""
+        if not self.okresowa_ust5_pkt4:
+            return
+        if self.usluga_budowlana:
+            raise ValueError("Usługa budowlana (art. 19a ust. 5 pkt 3) nie łączy się z okresem z art. 19a ust. 5 pkt 4.")
+        if self.termin_platnosci is None:
+            raise ValueError(
+                "Okres z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek podatkowy "
+                "(art. 19a ust. 7 ustawy o VAT). Podaj termin płatności."
             )
 
     def _sprawdz_walute(self) -> None:
@@ -1012,6 +1047,8 @@ class DaneFaktury:
             self.data_wystawienia,
             usluga_budowlana=self.usluga_budowlana,
             wdt=wdt,
+            okresowa_ust5_pkt4=self.okresowa_ust5_pkt4,
+            termin_platnosci=self.termin_platnosci,
         )
         if self.kurs.data_publikacji != oczekiwany_vat:
             raise ValueError(

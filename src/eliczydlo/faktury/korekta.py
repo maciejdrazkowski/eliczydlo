@@ -194,6 +194,7 @@ def przygotuj_korekte_zaliczki(
             pozycje=pozycje,
             termin_platnosci=termin_platnosci,
             usluga_budowlana=korygowana.usluga_budowlana,
+            okresowa_ust5_pkt4=korygowana.okresowa_ust5_pkt4,
             # Korekta faktury do paragonu też jest FP: pierwotna nie zwiększyła sprzedaży ani podatku
             # należnego (art. 109 ust. 3d ustawy o VAT), więc różnica w dół też nie może ich zmniejszać.
             faktura_do_paragonu=korygowana.faktura_do_paragonu,
@@ -269,6 +270,7 @@ def przygotuj_korekte(
             pozycje=pozycje,
             termin_platnosci=termin_platnosci,
             usluga_budowlana=korygowana.usluga_budowlana,
+            okresowa_ust5_pkt4=korygowana.okresowa_ust5_pkt4,
             # Korekta faktury do paragonu też jest FP: pierwotna nie zwiększyła sprzedaży ani podatku
             # należnego (art. 109 ust. 3d ustawy o VAT), więc różnica w dół też nie może ich zmniejszać.
             faktura_do_paragonu=korygowana.faktura_do_paragonu,
