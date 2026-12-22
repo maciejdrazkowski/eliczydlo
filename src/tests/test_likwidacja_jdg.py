@@ -682,3 +682,36 @@ def test_pit4r_przy_zaprzestaniu_zastepuje_zwykly_termin_w_terminach(tmp_path, c
     assert not any(t.opis.startswith("PIT-4R za 2027 r.") and t.data == date(2028, 1, 31) for t in terminy)
     # Kontrola: bez daty zaprzestania ten sam rok ma zwykły termin, więc asercja wyżej nie jest pusta.
     assert [d for d, _ in uslugi_skrzynka._terminy_pit4r(conn)] == [date(2028, 1, 31)]
+
+
+def test_pit11_przy_zaprzestaniu_zastepuje_zwykly_termin_w_terminach(tmp_path, conn: sqlite3.Connection, monkeypatch):
+    # Wypłata zatwierdzona za 2026, zaprzestanie 30.06.2026: PIT-11 za 2026 idzie do urzędu i do podatnika
+    # do dnia zaprzestania (art. 42g ust. 2 ustawy o PIT). Zwykłe terminy 31.01.2027 i 28.02.2027 znikają.
+    monkeypatch.setattr(uslugi_skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2026})
+    cfg = _cfg(tmp_path, zakonczenie=date(2026, 6, 30))
+
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 6, 1))
+
+    pit11 = [t for t in terminy if t.opis.startswith("PIT-11 za 2026 r.")]
+    assert [t.data for t in pit11] == [date(2026, 6, 30)]
+    assert [t.opis for t in pit11][0].startswith("PIT-11 za 2026 r. przy zaprzestaniu")
+
+
+def test_pit11_przy_zaprzestaniu_dotyczy_tylko_terminow_po_nim(conn: sqlite3.Connection, monkeypatch):
+    # Zaprzestanie 31.01.2027 kończy termin urzędu (31.01) i zostawia tylko termin podatnika (28.02):
+    # urząd dostaje swój ustawowy termin, podatnik dostaje dzień zaprzestania.
+    monkeypatch.setattr(uslugi_skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2026})
+    zwykle = uslugi_skrzynka._terminy_pit11(conn)
+    assert [d for d, _ in zwykle] == [date(2027, 1, 31), date(2027, 2, 28)]
+
+    po_urzedzie = uslugi_skrzynka._terminy_pit11(conn, date(2027, 1, 31))
+    assert [d for d, _ in po_urzedzie] == [date(2027, 1, 31)]
+    przy_zaprzestaniu = uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, date(2027, 1, 31))
+    assert [d for d, opis in przy_zaprzestaniu if opis.startswith("PIT-11")] == [date(2027, 1, 31)]
+
+    # Zaprzestanie po końcu lutego 2027 nie zmienia żadnego terminu PIT-11 za 2026.
+    assert uslugi_skrzynka._terminy_pit11(conn, date(2027, 3, 1)) == zwykle
+    assert not any(
+        d.year == 2027 and "przy zaprzestaniu" in opis
+        for d, opis in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, date(2027, 3, 1))
+    )

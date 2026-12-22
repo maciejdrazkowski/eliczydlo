@@ -1159,15 +1159,46 @@ def _terminy_ppk(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     ]
 
 
-def _terminy_pit11(conn: sqlite3.Connection) -> list[tuple[date, str]]:
+def _zaprzestanie_w_roku_pit11(rok: int, koniec: date) -> bool:
+    """Czy zaprzestanie wypada przed terminami PIT-11 za `rok`: do końca lutego roku następnego."""
+    return date(rok, 1, 1) <= koniec < date(rok + 1, 3, 1)
+
+
+def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list[tuple[date, str]]:
     """Terminy PIT-11 (urząd i podatnik) za każdy rok z zatwierdzoną wypłatą. Bez wypłaty
-    w roku nie ma czego wykazać, więc nie ma terminu."""
-    lata = {
-        lista.data_wyplaty.year
-        for lista in place_lista.lista_list(conn)
-        if lista.status == place_lista.STATUS_ZATWIERDZONA
-    }
-    return terminarz_model.pit11_roczny(sorted(lata))
+    w roku nie ma czego wykazać, więc nie ma terminu. Ustawowy termin po dniu zaprzestania
+    zastępuje `_terminy_pit_przy_zaprzestaniu`, bo przy zaprzestaniu obowiązek wypada dniem zaprzestania."""
+    wynik = terminarz_model.pit11_roczny(sorted(_lata_wyplat_zatwierdzonych(conn)))
+    if koniec is None:
+        return wynik
+    return [
+        (data, opis)
+        for data, opis in wynik
+        if data <= koniec or not _zaprzestanie_w_roku_pit11(data.year - 1, koniec)
+    ]
+
+
+def _terminy_pit_przy_zaprzestaniu(conn: sqlite3.Connection, koniec: date) -> list[tuple[date, str]]:
+    """PIT-4R i PIT-11 przy zaprzestaniu działalności: nieprzesuwalne, z dnia zaprzestania.
+
+    Art. 38 ust. 1b ustawy o PIT (PIT-4R) i art. 42g ust. 2 (PIT-11): gdy zaprzestanie wypada przed
+    terminem, obowiązek wykonuje się najpóźniej w dniu zaprzestania. Dla PIT-11 wpis powstaje tylko,
+    gdy któryś z jego ustawowych terminów wypada po tym dniu."""
+    wynik: list[tuple[date, str]] = []
+    for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
+        if _zaprzestanie_w_roku_pit4r(rok, koniec):
+            wynik.append(terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec))
+        if _zaprzestanie_w_roku_pit11(rok, koniec) and any(
+            data > koniec for data, _opis in terminarz_model.pit11_roczny([rok])
+        ):
+            wynik.append(
+                (
+                    koniec,
+                    f"PIT-11 za {rok} r. przy zaprzestaniu działalności: informacja do urzędu i podatnika "
+                    "do dnia zaprzestania, bez przesunięcia (art. 42g ust. 2 ustawy o PIT)",
+                )
+            )
+    return wynik
 
 
 def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
@@ -1290,10 +1321,12 @@ def _terminy_spolki(
                 nieprzesuwane.append(
                     (podzial, f"Podział majątku najwcześniej {podzial.strftime('%d.%m.%Y')} (art. 286 § 1 KSH)")
                 )
-    przesuwane.extend(_terminy_pit4r(conn))
+    przesuwane.extend(_terminy_pit4r(conn, koniec))
+    if koniec is not None:
+        nieprzesuwane.extend(_terminy_pit_przy_zaprzestaniu(conn, koniec))
     przesuwane.extend(_terminy_iwa(conn, dzisiaj))
     nieprzesuwane.extend(_terminy_zawiadomienia_stopy(conn, dzisiaj))
-    przesuwane.extend(_terminy_pit11(conn))
+    przesuwane.extend(_terminy_pit11(conn, koniec))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
     przesuwane.extend(_terminy_pit8ar(conn))
@@ -1665,10 +1698,7 @@ def _terminy_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: da
                 f"{terminarz_model.dni_na_wycene_spisu(koniec)} dni od zakończenia spisu",
             )
         )
-    # Termin PIT-4R przy zaprzestaniu to dzień zaprzestania, nieprzesuwalny (art. 38 ust. 1b ustawy o PIT).
-    for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
-        if _zaprzestanie_w_roku_pit4r(rok, koniec):
-            wynik.append(terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec))
+    wynik.extend(_terminy_pit_przy_zaprzestaniu(conn, koniec))
     return tuple(wynik)
 
 
@@ -1773,7 +1803,7 @@ def terminy_podmiotu(
                     *uslugi_tpr.terminy_tpr(cfg, conn),
                     *_terminy_pit4r(conn, koniec),
                     *_terminy_iwa(conn, dzisiaj),
-                    *_terminy_pit11(conn),
+                    *_terminy_pit11(conn, koniec),
                     *_terminy_pit11_na_wniosek(conn),
                     *_terminy_pit4(conn),
                     *_terminy_pit8ar(conn),
