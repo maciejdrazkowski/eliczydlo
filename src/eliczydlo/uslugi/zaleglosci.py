@@ -754,12 +754,24 @@ def zaleglosci(
                         _polecenie_zlozenia_dra(conn, okres),
                     )
                 )
-            if uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, okres) is not None:
-                # Po końcu działalności nie ma zaliczki ani składki do policzenia. Odmowa z ich wyliczenia
-                # zerowałaby stan roku, czyli zaległość z miesięcy przed końcem. Pomijamy sam miesiąc.
+            koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, okres)
+            kwartal_pit = (
+                uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres)
+                if koniec_dzialalnosci is not None
+                else None
+            )
+            if koniec_dzialalnosci is not None and kwartal_pit is None:
+                # Po końcu działalności nie ma zaliczki ani składki do policzenia, oprócz miesiąca 3 kwartału przy
+                # wpłatach kwartalnych (art. 44 ust. 3g-3h). Odmowa z wyliczenia za miesiąc po końcu zerowałaby stan
+                # roku, czyli zaległość z miesięcy przed końcem. Pomijamy sam miesiąc.
                 continue
             try:
-                wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
+                # Za miesiąc 3 kwartału po końcu silnik odmawia, więc zaliczka jest narastająco do miesiąca zakończenia.
+                wynik = uslugi_podatki.dane_zaliczki(
+                    cfg,
+                    conn,
+                    okres if koniec_dzialalnosci is None else koniec_dzialalnosci.strftime("%Y-%m"),
+                ).wynik
             except Exception as blad:  # noqa: BLE001 — szeroko celowo, patrz niżej
                 # Bez wyliczenia nie wiadomo, jaki jest stan roku: zaległość z
                 # wcześniejszego miesiąca nie może zostać uznana za aktualną.
@@ -783,22 +795,23 @@ def zaleglosci(
                     )
                 )
                 continue
-            # Składka zdrowotna: próg z art. 44 ust. 15 jej nie dotyczy.
-            brakuje_skladki = wynik.skladka_zdrowotna - _wplacono(
-                conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres
-            )
-            if wynik.skladka_zdrowotna > 0 and brakuje_skladki > 0:
-                pozycje.append(
-                    _pozycja(
-                        OBOWIAZEK_SKLADKA_ZDROWOTNA,
-                        "wpłata",
-                        okres,
-                        termin,
-                        dzisiaj,
-                        _naprawa_wplaty(wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres),
-                        brakuje=brakuje_skladki,
-                    )
+            if koniec_dzialalnosci is None:
+                # Składka zdrowotna: próg z art. 44 ust. 15 jej nie dotyczy. Za miesiąc po końcu składki nie ma.
+                brakuje_skladki = wynik.skladka_zdrowotna - _wplacono(
+                    conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres
                 )
+                if wynik.skladka_zdrowotna > 0 and brakuje_skladki > 0:
+                    pozycje.append(
+                        _pozycja(
+                            OBOWIAZEK_SKLADKA_ZDROWOTNA,
+                            "wpłata",
+                            okres,
+                            termin,
+                            dzisiaj,
+                            _naprawa_wplaty(wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres),
+                            brakuje=brakuje_skladki,
+                        )
+                    )
             # Zaliczka PIT, w tym za grudzień: art. 44 ust. 6 zd. 3 ustawy o
             # PIT (t.j. Dz.U. 2026 poz. 592) — wpłata do 20 stycznia
             # następnego roku, także dla liniowca (ust. 1 pkt 1 + ust. 3f).

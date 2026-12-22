@@ -47,6 +47,30 @@ def tekst_po_zakonczeniu(koniec: date, okres: str) -> str:
     )
 
 
+def kwartal_po_zakonczeniu(cfg: Konfiguracja, okres: str, *, kwartalne: bool) -> date | None:
+    """Miesiąc zakończenia działalności, gdy `okres` ('YYYY-MM') jest miesiącem 3 kwartału, w którym działalność
+    się skończyła, a zaliczki płaci się kwartalnie. Ten miesiąc niesie zaliczkę za cały kwartał (art. 44 ust. 3g-3h
+    ustawy o PIT, art. 21 ust. 1a ustawy o zryczałtowanym podatku dochodowym), więc nie jest „nie dotyczy”.
+    Inaczej `None`: przy wpłatach miesięcznych, w kolejnych kwartałach i w miesiącach 1 i 2 kwartału.
+    `kwartalne` podaje wołający z profilu swojej formy, bo PIT i ryczałt mają osobne sposoby wpłat."""
+    koniec = zakonczenie_przed_okresem(cfg, okres)
+    if koniec is None or not kwartalne:
+        return None
+    miesiac_3_kwartalu = (koniec.month - 1) // 3 * 3 + 3
+    if okres != f"{koniec.year}-{miesiac_3_kwartalu:02d}":
+        return None
+    return koniec
+
+
+def tekst_skladki_po_zakonczeniu(koniec: date, okres: str) -> str:
+    """Zdanie „nie dotyczy” za składkę w miesiącu 3 kwartału po zakończeniu działalności. Za ten miesiąc płaci się
+    jeszcze zaliczkę za kwartał, więc zdanie mówi tylko o składce, a nie o całym zobowiązaniu PIT."""
+    return (
+        f"Nie dotyczy: działalność zakończyła się {koniec.isoformat()}, więc za {okres} "
+        "nie ma składki zdrowotnej. Zaliczka za kwartał jest płatna za ten miesiąc."
+    )
+
+
 def sprawdz_okres_nie_po_zakonczeniu(cfg: Konfiguracja, okres: str) -> None:
     """Odmawia, gdy `okres` ('YYYY-MM') przypada po miesiącu zakończenia działalności z configu.
     Za taki miesiąc tytuł do ubezpieczenia i zobowiązanie podatkowe ustały, więc nie ma czego liczyć.
