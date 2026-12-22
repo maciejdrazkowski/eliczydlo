@@ -23,8 +23,10 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import teka as uslugi_teka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 
 @pytest.fixture
@@ -371,6 +373,7 @@ def test_zakup_bez_pliku_xml_wpada_do_brakow(
     )
 
     assert any("FZ/2026/12/2" in brak and "XML" in brak for brak in wynik.braki)
+    assert not any("ścieżka w bazie pusta" in brak for brak in wynik.braki)
     with zipfile.ZipFile(wynik.sciezka_zip) as teka:
         assert not any("FZ_2026_12_2" in n for n in teka.namelist())
 
@@ -388,11 +391,11 @@ def test_brak_profilu_nie_zgaduje_czestotliwosci_jpk(conn: sqlite3.Connection) -
     assert "`jpk v7k --okres 2027-05`" in braki[0]
 
 
-def test_raport_kasy_w_okresie_wpada_do_brakow_teki(
+def test_raport_kasy_w_okresie_jest_w_csv_sprzedazy(
     conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
 ) -> None:
-    """Raport kasy (RO) z grudnia nie wchodzi do pliku rejestru, więc teka wymienia go na liście
-    braków z liczbą 1. Przed poprawką teka miała `braki == ()`, jakby rejestr był pełny."""
+    """Raport kasy (RO) z grudnia jest w CSV sprzedaży (eksport go zawiera), więc nie jest brakiem teki.
+    Przed poprawką teka wymieniała go na liście braków jako "w CSV ich nie ma", czego nie było."""
     conn.execute(
         "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, "
         "brutto, netto, podatek, k_19, k_20) "
@@ -402,6 +405,132 @@ def test_raport_kasy_w_okresie_wpada_do_brakow_teki(
     wynik = uslugi_teka.zbuduj_teke_ksiegowa(
         cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
     )
-    assert wynik.braki == (
-        "rejestr VAT za 2026-12, raporty kasowe: w CSV rejestru ich nie ma, JPK zbiera je osobno (wierszy: 1).",
+    assert wynik.braki == ()
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        sprzedaz = teka.read("rejestry/rejestr-vat-sprzedaz-2026-12.csv").decode("utf-8")
+    assert "RO/2026/12/1" in sprzedaz
+
+
+def test_wnt_w_okresie_wpada_do_brakow_teki(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
+) -> None:
+    """WNT z grudnia: 1 000 EUR po kursie 4,30 to 4 300,00 zł netto, VAT 23 % = 989,00 zł. Tabela nabycć nie jest
+    w CSV rejestru zakupu, więc teka wymienia ją na liście braków z liczbą 1. Przed poprawką braki były puste."""
+    oznacz_profil_vat(conn)
+    uslugi_towary_ue.zapisz_wnt(
+        conn,
+        kontekst=kontekst_testowy(),
+        dowod="DE-FV/2026/12",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy="2026-12-10",
+        data_wystawienia="2026-12-10",
+        waluta="EUR",
+        kwota="1000",
+        stawka_vat="23",
+        srodek_trwaly="nie",
+        odliczenie="pelne",
+        kurs="4.30",
+        tabela_nbp="173/A/NBP/2026",
     )
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert wynik.braki == (
+        "rejestr VAT za 2026-12, WNT i import towarów z rejestru nabycć: w CSV rejestru zakupu ich nie ma, "
+        "JPK zbiera je osobno (wierszy: 1).",
+    )
+
+
+def test_anulowane_przemieszczenie_znika_z_brakow_teki(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
+) -> None:
+    """WNT z przemieszczenia za grudzień bez prawa wpisu (pełne odliczenie) przed anulowaniem daje brak z liczbą 1.
+    Po anulowaniu JPK go nie bierze, więc brak znika. Przed poprawką licznik obejmował anulowany wiersz."""
+    oznacz_profil_vat(conn)
+    uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        rodzaj="wnt",
+        data="2026-12-15",
+        kraj="DE",
+        nr_vat_ue="DE123456789",
+        wartosc="1000,00",
+        stawka="23",
+        odliczenie="pelne",
+    )
+    dowod = conn.execute("SELECT dowod FROM rejestr_vat_przemieszczenie").fetchone()[0]
+
+    przed = uslugi_teka.zbuduj_teke_ksiegowa(cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy())
+    assert przed.braki == (
+        "rejestr VAT za 2026-12, WDT i WNT z przemieszczeń: w CSV rejestru ich nie ma, JPK zbiera je osobno (wierszy: 1).",
+    )
+
+    uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=kontekst_testowy(), dowod=dowod, powod="pomyłka")
+    po = uslugi_teka.zbuduj_teke_ksiegowa(cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy())
+    assert po.braki == ()
+
+
+def test_zakup_z_pusta_sciezka_ma_dopisek_a_z_zniknietym_plikiem_nie(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
+) -> None:
+    """Zakup ze ścieżką w bazie, której plik zniknął, dostaje sam komunikat o braku pliku. Zakup z pustą ścieżką dostaje
+    dopisek „(ścieżka w bazie pusta)”, bo to wtedy jest prawdziwa przyczyna."""
+    _dodaj_zakup(conn, okres="2026-12", numer="FZ/2026/12/3", sciezka_xml=tmp_path / "nie-ma-go.xml")
+    _dodaj_zakup(conn, okres="2026-12", numer="FZ/2026/12/4", sciezka_xml=tmp_path / "tez-nie-ma.xml")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = '' WHERE numer_faktury = 'FZ/2026/12/4'")
+    conn.commit()
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert "faktura zakupu FZ/2026/12/3: brak pliku XML" in wynik.braki
+    assert "faktura zakupu FZ/2026/12/4: brak pliku XML (ścieżka w bazie pusta)" in wynik.braki
+
+
+def test_czesci_kasowe_z_innego_miesiaca_wpadaja_do_brakow(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dwie części z zapłat w grudniu: jedna z faktury z listopada (brak), druga z grudnia (nie brak). Stub zastępuje
+    `vat_kasowy.wiersze_okresu`, bo pełny rozkład zapłat wymaga całej gałęzi kasowej; testowany jest filtr po miesiącu wystawienia."""
+    monkeypatch.setattr(
+        "eliczydlo.podatki.vat_kasowy.wiersze_okresu",
+        lambda conn, okres: [({"data_wystawienia": "2026-11-20"}, {}), ({"data_wystawienia": "2026-12-05"}, {})],
+    )
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert wynik.braki == (
+        "rejestr VAT za 2026-12, części sprzedaży na metodzie kasowej z zapłat faktur wystawionych w innym miesiącu: "
+        "w CSV rejestru ich nie ma, JPK je zbiera (wierszy: 1).",
+    )
+
+
+def test_czesci_kasowe_nieliczalne_daja_brak_zamiast_blokady_teki(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gdy części kasowej nie da się policzyć, teka nie wyrzuca wyjątku, tylko wpisuje brak z przyczyną."""
+
+    def _nie_policzy(conn: sqlite3.Connection, okres: str) -> list[object]:
+        raise NieprawidloweDaneError(
+            "Faktura FV/2026/12/9 na metodzie kasowej ma kwotę w K_20.", kod="podatki.vat_kasowy_stawka"
+        )
+
+    monkeypatch.setattr("eliczydlo.podatki.vat_kasowy.wiersze_okresu", _nie_policzy)
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert len(wynik.braki) == 1
+    assert wynik.braki[0].startswith(
+        "rejestr VAT za 2026-12, części sprzedaży na metodzie kasowej: nie da się ich policzyć ("
+    )
+    assert "FV/2026/12/9" in wynik.braki[0]

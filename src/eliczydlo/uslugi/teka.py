@@ -32,6 +32,7 @@ from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import vat_kasowy
 from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.uslugi.mail import nazwa_zalacznika_faktury
 from eliczydlo.uslugi.wejscie import operacja
@@ -90,7 +91,7 @@ def _wpisy_faktur(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wpis], li
                     f"faktura {numer}: brak pliku {rozszerzenie.upper()}"
                     + (
                         " (ścieżka w bazie pusta)"
-                        if sciezka
+                        if not sciezka
                         else ""
                     )
                 )
@@ -126,7 +127,7 @@ def _wpisy_faktur_zakupu(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wp
         if not sciezka or not Path(str(sciezka)).is_file():
             braki.append(
                 f"faktura zakupu {numer}: brak pliku XML"
-                + (" (ścieżka w bazie pusta)" if sciezka else "")
+                + (" (ścieżka w bazie pusta)" if not sciezka else "")
             )
             continue
         wpisy.append(
@@ -199,34 +200,47 @@ _RODZAJE_POZA_REJESTREM: tuple[tuple[str, str], ...] = (
         "SELECT COUNT(*) FROM rejestr_vat_import_uslug WHERE okres = ?",
     ),
     (
+        "WNT i import towarów z rejestru nabycć: w CSV rejestru zakupu ich nie ma, JPK zbiera je osobno",
+        "SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow WHERE okres = ? AND wycofane_dnia IS NULL",
+    ),
+    (
         "dostawy z art. 17 ust. 1 pkt 5 ustawy o VAT: w CSV rejestru ich nie ma, JPK zbiera je osobno",
         "SELECT COUNT(*) FROM rejestr_vat_dostawa_art17 WHERE okres = ?",
     ),
     (
-        "dokumenty wewnętrzne: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_wewnetrzny WHERE okres = ? "
-        "AND powod_braku_vat IS NULL AND anulowany_powod IS NULL",
-    ),
-    (
         "WDT i WNT z przemieszczeń: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt')",
-    ),
-    (
-        "raporty kasowe: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_raport_kasy WHERE okres = ?",
+        "SELECT COUNT(*) FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') "
+        "AND anulowany_powod IS NULL",
     ),
     (
         "zakupy na metodzie kasowej: CSV ma je całą kwotą w miesiącu wpływu, JPK bierze części z zapłat",
         "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE okres = ? AND kasowa = 1",
     ),
     (
-        "sprzedaż na metodzie kasowej albo z K_21/K_22 bez korekty: CSV ma je, JPK nie zbiera ich w ewidencji sprzedaży",
+        "sprzedaż na metodzie kasowej albo z K_21/K_22 bez korekty: CSV ma całą fakturę, JPK wykazuje ją częściami z zapłat albo w okresie z dowodu wywozu",
         "SELECT COUNT(*) FROM rejestr_vat_sprzedaz w "
         "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
         "WHERE w.okres = ? AND (w.kasowa = 1 OR ((w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL) "
         "AND f.koryguje_fakture_id IS NULL))",
     ),
 )
+
+
+def _braki_zaplat_kasowych(conn: sqlite3.Connection, okres: str) -> list[str]:
+    """Części sprzedaży na metodzie kasowej z zapłat w `okres`, gdy faktura jest wystawiona w innym miesiącu. CSV
+    rejestru ma taką fakturę w miesiącu wystawienia, a JPK ma część z zapłaty w miesiącu wpływu. Gdy `wiersze_okresu` nie
+    da się policzyć (np. zła stawka na fakturze kasowej), braki mówi o tym zamiast blokować całą tekę."""
+    try:
+        czesci = vat_kasowy.wiersze_okresu(conn, okres)
+    except NieprawidloweDaneError as blad:
+        return [f"rejestr VAT za {okres}, części sprzedaży na metodzie kasowej: nie da się ich policzyć ({blad})."]
+    liczba = sum(1 for faktura, _kwoty in czesci if str(faktura["data_wystawienia"])[:7] != okres)
+    if not liczba:
+        return []
+    return [
+        f"rejestr VAT za {okres}, części sprzedaży na metodzie kasowej z zapłat faktur wystawionych w innym miesiącu: "
+        f"w CSV rejestru ich nie ma, JPK je zbiera (wierszy: {liczba})."
+    ]
 
 
 def _braki_rejestru(conn: sqlite3.Connection, okres: str) -> list[str]:
@@ -236,6 +250,7 @@ def _braki_rejestru(conn: sqlite3.Connection, okres: str) -> list[str]:
         liczba = int(conn.execute(zapytanie, (okres,)).fetchone()[0])
         if liczba:
             braki.append(f"rejestr VAT za {okres}, {opis} (wierszy: {liczba}).")
+    braki.extend(_braki_zaplat_kasowych(conn, okres))
     return braki
 
 
