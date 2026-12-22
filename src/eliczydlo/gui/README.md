@@ -267,6 +267,14 @@ wywołuje `klienci.polecenia.pobierz_skrzynke_pracy_z_kopii` (`ODCZYTY_LOKALNE`)
 a w pasie źródeł zdanie „Certyfikat KSeF nie został sprawdzony”. Po „Odśwież kopię” okno odświeża skrzynkę
 i znowu czyta serwer.
 
+**Pulpit bez połączenia** tak samo wywołuje `pobierz_dane_pulpitu_z_kopii` (`ODCZYTY_LOKALNE`). Zaległości VAT,
+których XML zakupu nie ma na tym komputerze, idą do „nie sprawdzono” z powodem, a nie do kwoty, bo K_46 wymaga pliku.
+
+**Pozostałe odczyty bez połączenia** (ile odłożyć, płatności, wyliczenia, wysyłki, zamknięcia, prognoza gotówki,
+SME) pokazują `BannerBezPolaczenia` zamiast okna błędu i czyszczą wynik, bo nieznany stan nie może wyglądać jak zero.
+Zapisy zostają oknem błędu, bo odpowiadają na czynność użytkownika. Podatki tego banera nie mają: ekran miesza
+odczyty z zapisami bez mapy, więc błąd połączenia tam zostaje oknem.
+
 **Wyjątki łącza** przechodzą do ekranów bez tłumaczenia, jak wyjątki domenowe w trybie lokalnym:
 `OknoError` z kodem `okno.brak_polaczenia` (nic nie zmieniono), `WynikNierozstrzygniety` (zapis wysłany, wyniku brak)
 i `OdmowaSerweraError`. Po `WynikNierozstrzygniety` nic nie jest ponawiane samo: kreator faktury
@@ -302,7 +310,7 @@ tymczasowym, ten sam kodek i te same listy co wykonawca, bez `ssh`); zrzuty ekra
 | `dialogi.py` | Okna komunikatów — błąd domenowy i błąd krytyczny |
 | `ekran_awaryjny.py` | Ekran "baza niedostępna" z rozpoznaną przyczyną i krokami odtworzenia |
 | `watek_bazy.py` | Jedyny wątek dotykający bazy SQLite |
-| `watek_zdalny.py`, `stan_kopii.py`, `pliki_zdalne.py`, `bez_polaczenia.py` | Tryb zdalny: wątek na kopii z serwera, stan kopii dla `powloka.PasekKopii` i stopki pulpitu, pobieranie plików serwera, banner ekranów z danymi serwera bez połączenia — patrz "Tryb zdalny" wyżej |
+| `watek_zdalny.py`, `stan_kopii.py`, `pliki_zdalne.py`, `bez_polaczenia.py` | Tryb zdalny: wątek na kopii z serwera, stan kopii dla `powloka.PasekKopii` i stopki pulpitu, pobieranie plików serwera, banner ekranów z danymi serwera bez połączenia (rozpoznaje brak połączenia po kodzie `okno.brak_polaczenia`, nie po samej klasie błędu) — patrz "Tryb zdalny" wyżej |
 | `router_bledow.py` | Jedyny odbiorca `watek_bazy.WatekBazy.blad` — patrz "Wzorzec błędów" wyżej |
 | `okno_glowne.py`, `pasek_srodowiska.py`, `stan_aplikacji.py` | Szkielet i nawigacja |
 | `styl.py` + `styl.qss` | Design system: `styl.py` trzyma WARTOŚCI tokenów, `.qss` — STRUKTURĘ arkusza. Jedyne miejsce, gdzie wolno napisać kolor |

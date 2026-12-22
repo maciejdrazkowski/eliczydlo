@@ -16,6 +16,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - VIES: `userError` inny niż puste, VALID i INVALID to błąd usługi (np. MS_UNAVAILABLE), a nie brak rejestracji VAT UE kontrahenta.
 - Bramka JPK: odpowiedź 2xx bez obiektu JSON w InitUpload kończy się kodem „nie zgłoszono”, a nie surowym błędem dekodowania.
 - Zakończenie działalności: dla spółki cywilnej przycisk zapisu daty jest nieaktywny, a podpowiedź wskazuje config.toml, bo PIT płacą wspólnicy.
+- Pulpit bez połączenia z serwerem liczy się z kopii laptopa. Zaległości VAT, których XML zakupu nie ma na tym komputerze, są zgłoszone jako „nie sprawdzono” z powodem, a nie jako kwota wpłaty.
+- Odczyty ekranów bez połączenia (ile odłożyć, płatności miesiąca, wyliczenia, wysyłki, zamknięcia, prognoza gotówki, SME) pokazują baner „Wymaga połączenia z serwerem” zamiast okna błędu i nie pokazują starego wyniku jako aktualnego. Zapisy dalej pokazują okno.
+- Baner ekranów bez połączenia rozpoznaje brak połączenia po kodzie `okno.brak_polaczenia`. Wcześniej każdy błąd okna chował się za banerem zamiast pokazać okno.
 - Dokumentacja KPiR: program nie ma sprawdzonej stawki degresywnej sprzed 2026. Wcześniej README podawał datę 2,0 jako pewną.
 - Wspólnicy spółki cywilnej: odmowa cofnięcia zaliczek wraca do ekranu, zamiast zostawiać go zablokowanego. Odświeżenie listy zostawia wybranego wspólnika, a gdy wybrany zniknie, czyści składki i datę „Do”.
 - Krok 7 w księgach KPiR: furtka „Zamknij mimo ostrzeżeń…” (okno i strona) pokazuje to samo ostrzeżenie o nieodwracalności co zwykłe zamknięcie. Wcześniej nazywała się „Domknij”, jak odwracalne domknięcie spółki.
