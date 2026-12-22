@@ -296,6 +296,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.zus:PlikDraRcaKedu",
     "eliczydlo.uslugi.zus:WymogDraRca",
     "eliczydlo.uslugi.jpk_kr_pd:StanZer",
+    "eliczydlo.jpk.kr_pd:PodgladKrPd",
     "eliczydlo.uslugi.jpk_kr_pd:WynikGeneracjiKrPd",
     "eliczydlo.zus.kedu:DaneDraCz2",
     "eliczydlo.podatki.pit8ar:WierszPit8ar",

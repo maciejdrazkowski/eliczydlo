@@ -258,6 +258,7 @@ def test_odczyty_serwera_to_znany_zbior():
         # Podgląd JPK/UPO czyta pliki ZAPISANE NA SERWERZE (ścieżki z wierszy
         # `jpk_v7m_*`/`jpk_v7k_*`); podgląd pliku użytkownika idzie po
         # ODCZYTY_LOKALNE, bo plik czyta maszyna okna.
+        "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",

@@ -138,7 +138,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_decyzji_organu",
         "lista_wnioskow_rachunek_vat",
         "lista_obnizen_zobowiazania_vat",
-        "podglad_jpk_kr_pd",
         "stan_zer_jpk_kr_pd",
         "pobierz_dane_platnosci",
         "pobierz_progi",
@@ -279,6 +278,9 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
         "pobierz_stan_kopii",
+        # Podglądy plików JPK czytają pliki zapisane na serwerze, nie na laptopie: JPK_KR_PD
+        # generuje serwer do `biezace/<rok>/jpk`, a kopia laptopa tego katalogu nie ma.
+        "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
