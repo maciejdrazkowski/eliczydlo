@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -73,6 +74,16 @@ class PanelZgloszeniaZus(QGroupBox):
             self._wybor_przyczyny.addItem(f"kod {kod}", kod)
         self._wybor_przyczyny.setToolTip("Kod przyczyny z wykazu załącznika nr 24 do DU/2026/518 (blok IV p3).")
 
+        # Numer okresu właściciela z kartoteki (`OkresUbezpieczenia.id`). 0 to najnowszy zakończony tytuł. Odmowa ZWUA
+        # wymienia starsze tytuły z numerami, więc wybiera je człowiek, a nie program.
+        self._okres_id = QSpinBox()
+        self._okres_id.setObjectName("zgloszenie_zus_okres")
+        self._okres_id.setRange(0, 2147483647)
+        self._okres_id.setSpecialValueText("najnowszy zakończony")
+        self._okres_id.setToolTip(
+            "Numer okresu właściciela z kartoteki ubezpieczeń (ZWUA). Podaj go, gdy najnowszy zakończony tytuł ma już złożone ZWUA."
+        )
+
 
         self._przycisk = QPushButton("Zapisz plik zgłoszenia")
         self._przycisk.setObjectName("zgloszenie_zus_przycisk")
@@ -105,6 +116,8 @@ class PanelZgloszeniaZus(QGroupBox):
         uklad_wyboru.addWidget(self._wybor_osoby)
         uklad_wyboru.addWidget(QLabel("Przyczyna (ZWUA):"))
         uklad_wyboru.addWidget(self._wybor_przyczyny)
+        uklad_wyboru.addWidget(QLabel("Okres (ZWUA):"))
+        uklad_wyboru.addWidget(self._okres_id)
         uklad_wyboru.addStretch()
 
         uklad = QVBoxLayout(self)
@@ -148,6 +161,7 @@ class PanelZgloszeniaZus(QGroupBox):
     def _aktualizuj_pola(self) -> None:
         rodzaj = self._rodzaj()
         self._wybor_przyczyny.setVisible(rodzaj == "ZWUA")
+        self._okres_id.setVisible(rodzaj == "ZWUA")
 
     def _zapisz(self) -> None:
         rodzaj = self._rodzaj()
@@ -163,6 +177,7 @@ class PanelZgloszeniaZus(QGroupBox):
             umowa_id=None if osoba in (None, _OSOBA_WLASCICIEL, _OSOBA_WSPOLNIK) else int(osoba),
             wspolnik=osoba == _OSOBA_WSPOLNIK,
             kod_przyczyny=str(self._wybor_przyczyny.currentData() or ""),
+            okres_id=self._okres_id.value() or None,
             opis=f"Zgłoszenie ZUS {rodzaj}",
         )
 

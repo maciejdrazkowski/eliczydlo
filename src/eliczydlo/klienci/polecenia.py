@@ -11624,11 +11624,13 @@ def zapisz_zgloszenie_zus(
     organ: str = "",
     data_skladek_tekst: str = "",
     wspolnik: bool = False,
+    okres_id: int | None = None,
 ) -> uslugi_zus.PlikZgloszeniaKedu:
     """Plik KEDU 5.7 ze zgłoszeniem ZUA, ZZA, ZWUA albo ZPA dla okna i strony. Woła tę samą usługę co CLI
     (`uslugi.zus.zgloszenie_zus`). Zapisuje plik w `dane/eksport/`, waliduje XSD i niczego nie wysyła.
     Odmowa wychodzi wyjątkiem domenowym bez pliku. Pola, których rodzaj nie używa, przychodzą puste.
-    `wspolnik=True` zgłasza wspólnika jednoosobowej spółki z o.o. (ZUA, ZZA albo ZWUA, bez `umowa_id`)."""
+    `wspolnik=True` zgłasza wspólnika jednoosobowej spółki z o.o. (ZUA, ZZA albo ZWUA, bez `umowa_id`). `okres_id` wskazuje
+    okres właściciela przy ZWUA zamiast najnowszego zakończonego tytułu."""
     return uslugi_zus.zgloszenie_zus(
         cfg,
         conn,
@@ -11641,6 +11643,7 @@ def zapisz_zgloszenie_zus(
         dzis=date.today(),
         kontekst=kontekst,
         wspolnik=wspolnik,
+        okres_id=okres_id,
     )
 
 
