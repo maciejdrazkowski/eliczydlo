@@ -525,6 +525,88 @@ def _wykorzystano_z_zapisu(conn: sqlite3.Connection, zapis_id: int) -> int:
     return int(wiersz[0])
 
 
+def _sprawdz_pozycje_wyciagu(
+    conn: sqlite3.Connection,
+    *,
+    rozrachunek_id: int,
+    rodzaj: RodzajRozrachunku,
+    zapis_id: int,
+    dekret_zapisu_id: int,
+    wyciag_pozycja_id: int,
+) -> None:
+    """Pozycja wyciągu podana jako dowód zapłaty musi być zapłatą TEGO rozrachunku: istnieć, być przypisana do
+    faktury rozrachunku, płynąć w jego kierunku i mieć dekret wpłaty zgodny z zapisem. Inaczej rozliczenie
+    zapisałoby się z cudzym dowodem, a pozycja zniknęłaby z listy do domknięcia."""
+    pozycja = conn.execute(
+        "SELECT kwota, faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?",
+        (wyciag_pozycja_id,),
+    ).fetchone()
+    if pozycja is None:
+        raise KsiegiError(
+            f"Nie ma pozycji wyciągu o identyfikatorze {wyciag_pozycja_id}.",
+            kod="ksiegi.pozycja_wyciagu_nieznana",
+        )
+    kwota = Decimal(str(pozycja[0]))
+
+    przypisane: set[tuple[str, int]] = {
+        ("faktura_sprzedazy", int(r[0]))
+        for r in conn.execute(
+            "SELECT faktura_sprzedazy_id FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?",
+            (wyciag_pozycja_id,),
+        )
+    }
+    if pozycja[1] is not None:
+        przypisane.add(("faktura_sprzedazy", int(pozycja[1])))
+    if pozycja[2] is not None:
+        przypisane.add(("faktura_zakupu", int(pozycja[2])))
+    faktura = conn.execute(
+        """
+        SELECT dok.encja_typ, dok.encja_id
+          FROM rozrachunek AS r
+          JOIN zapis AS z ON z.id = r.zapis_id
+          JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dokument AS dok ON dok.id = d.dokument_id
+         WHERE r.id = ?
+        """,
+        (rozrachunek_id,),
+    ).fetchone()
+    if faktura is None or (str(faktura[0]), int(faktura[1])) not in przypisane:
+        raise KsiegiError(
+            f"Pozycja wyciągu {wyciag_pozycja_id} nie jest zapłatą faktury rozrachunku {rozrachunek_id}: "
+            "bank przypisał ją do innej faktury albo do żadnej. Rozliczenie zdjęłoby dług, "
+            "którego ta wpłata nie zapłaciła.",
+            kod="ksiegi.pozycja_wyciagu_niespojna",
+        )
+
+    wplywa = kwota > 0
+    if wplywa != (rodzaj == "naleznosc") or kwota == 0:
+        raise KsiegiError(
+            f"Pozycja wyciągu {wyciag_pozycja_id} ma kwotę {kwota} zł, a rozrachunek {rozrachunek_id} to "
+            f"{'należność, którą zapłata musi wpłynąć' if rodzaj == 'naleznosc' else 'zobowiązanie, którego zapłata musi wypłynąć'}. "
+            "Przelew w drugą stronę nie zdejmuje tego długu.",
+            kod="ksiegi.pozycja_wyciagu_kierunek",
+        )
+
+    typ = "sprzedaz" if str(faktura[0]) == "faktura_sprzedazy" else "zakup"
+    # Tylko czynny dekret wpłaty: po stornie stary wiersz wskazuje dekret stornowany, a nowa wpłata go zastąpi.
+    wplata = conn.execute(
+        """
+        SELECT w.dekret_id
+          FROM wyciag_pozycja_dekret_wplaty AS w
+          JOIN dekret AS d ON d.id = w.dekret_id
+         WHERE w.pozycja_id = ? AND w.typ = ? AND w.faktura_id = ?
+           AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL
+        """,
+        (wyciag_pozycja_id, typ, int(faktura[1])),
+    ).fetchone()
+    if wplata is not None and int(wplata[0]) != dekret_zapisu_id:
+        raise KsiegiError(
+            f"Dekret wpłaty tej pozycji wyciągu ({wplata[0]}) nie jest dekretem zapisu {zapis_id} "
+            f"({dekret_zapisu_id}). Zapis z innej wpłaty nie zdejmuje długu z tej pozycji.",
+            kod="ksiegi.pozycja_wyciagu_niespojna",
+        )
+
+
 def rozlicz(
     conn: sqlite3.Connection,
     *,
@@ -588,6 +670,15 @@ def rozlicz(
                 "samej stronie).", kod="ksiegi.rozliczenie_niespojne"
             )
 
+        if wyciag_pozycja_id is not None:
+            _sprawdz_pozycje_wyciagu(
+                conn,
+                rozrachunek_id=rozrachunek_id,
+                rodzaj=docelowy.rodzaj,
+                zapis_id=zapis_id,
+                dekret_zapisu_id=int(wiersz_zapisu["dekret_id"]),
+                wyciag_pozycja_id=wyciag_pozycja_id,
+            )
         pozostalo_g = abs(wklad_otwarcia) - _rozliczono_groszy(conn, rozrachunek_id)
         wolne_z_zapisu_g = abs(wklad_zapisu) - _wykorzystano_z_zapisu(conn, zapis_id)
         kwota_g = (

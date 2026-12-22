@@ -79,6 +79,7 @@ def _sprzedaz(
     vat: str = "230.00",
     data: date = _OPERACJA,
     opis: str = "Faktura sprzedaży",
+    dokument_id: int | None = None,
 ) -> int:
     """Zwraca ID ZAPISU na koncie rozrachunkowym — czyli tego, na którym
     otwiera się rozrachunek."""
@@ -88,6 +89,7 @@ def _sprzedaz(
         data_operacji=data,
         data_zaksiegowania=data,
         opis=opis,
+        dokument_id=dokument_id,
         pozycje=[
             PozycjaDekretu(konto, "Wn", Decimal(brutto)),
             PozycjaDekretu("700", "Ma", Decimal(netto)),
@@ -960,6 +962,16 @@ def _pozycja_wyciagu(conn: sqlite3.Connection, **nadpisania) -> int:
     return raport.zaimportowane[0]
 
 
+def _dokument_faktury(conn: sqlite3.Connection, faktura_id: int, numer: str) -> int:
+    """Dokument w kartotece tej faktury sprzedaży. Dekret faktury go niesie, więc rozrachunek wie, której faktury jest."""
+    cur = conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, sciezka, zrodlo, encja_typ, encja_id) "
+        "VALUES ('faktura_sprzedazy', ?, ?, ?, 'wystawienie', 'faktura_sprzedazy', ?)",
+        (numer, _NIP_A, f"20_BIEZACE/{numer.replace('/', '_')}.xml", faktura_id),
+    )
+    return db.wymagany_lastrowid(cur)
+
+
 def test_rozliczenie_niesie_pozycje_wyciagu_jako_dowod(conn: sqlite3.Connection):
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2027/1", data="2027-03-01")
     pozycja_id = _pozycja_wyciagu(conn)
@@ -969,7 +981,8 @@ def test_rozliczenie_niesie_pozycje_wyciagu_jako_dowod(conn: sqlite3.Connection)
         (faktura_id, pozycja_id),
     )
 
-    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    dokument_id = _dokument_faktury(conn, faktura_id, "FV/2027/1")
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, dokument_id=dokument_id), termin=_TERMIN)
     rozr.rozlicz(
         conn,
         rozrachunek_id=rid,
@@ -980,6 +993,69 @@ def test_rozliczenie_niesie_pozycje_wyciagu_jako_dowod(conn: sqlite3.Connection)
     powiazania = rozr.rozliczenia(conn, rid)
     assert len(powiazania) == 1
     assert powiazania[0].wyciag_pozycja_id == pozycja_id
+
+
+def test_rozlicz_nieistniejaca_pozycja_wyciagu_odmawia_przed_zapisem(conn: sqlite3.Connection):
+    """Literówka w id pozycji dawała IntegrityError z klucza obcego. Teraz odmowa z numerem pozycji i bez rozliczenia."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    with pytest.raises(KsiegiError, match="Nie ma pozycji wyciągu o identyfikatorze 999999"):
+        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=999999)
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_rozlicz_pozycja_przypisana_do_innej_faktury_odmawia(conn: sqlite3.Connection):
+    """Przelew za FV/2027/2 nie zdejmuje długu z FV/2027/1: pozycja wyciągu jest cudza."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2027/1", data="2027-03-01")
+    inna_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2027/2", data="2027-03-01")
+    dokument_id = _dokument_faktury(conn, faktura_id, "FV/2027/1")
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, dokument_id=dokument_id), termin=_TERMIN)
+    pozycja_id = _pozycja_wyciagu(conn)
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (inna_id, pozycja_id),
+    )
+    with pytest.raises(KsiegiError, match="nie jest zapłatą faktury"):
+        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id)
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_rozlicz_pozycja_wyplywajaca_nie_zdejmuje_naleznosci(conn: sqlite3.Connection):
+    """Faktura 1230,00 zł to należność: zapłata wpływa na rachunek (+1230,00). Wypływ -1230,00 zł od tego
+    samego kontrahenta jest w drugą stronę i nie zdejmuje długu, mimo że kwota ta sama co faktura."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2027/1", data="2027-03-01")
+    dokument_id = _dokument_faktury(conn, faktura_id, "FV/2027/1")
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, dokument_id=dokument_id), termin=_TERMIN)
+    pozycja_id = _pozycja_wyciagu(conn, kwota=Decimal("-1230.00"))
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_id, pozycja_id),
+    )
+    with pytest.raises(KsiegiError, match="nie zdejmuje tego długu"):
+        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id)
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_rozlicz_zapis_z_innej_wplaty_niz_dekret_pozycji_odmawia(conn: sqlite3.Connection):
+    """Pozycja już ma zapamiętany dekret wpłaty (domknięcie). Zapis z innej wpłaty nie zdejmuje z niej długu."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2027/1", data="2027-03-01")
+    dokument_id = _dokument_faktury(conn, faktura_id, "FV/2027/1")
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, dokument_id=dokument_id), termin=_TERMIN)
+    pozycja_id = _pozycja_wyciagu(conn)
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_id, pozycja_id),
+    )
+    wplata_pozycji = _wplata(conn, kwota="600.00")
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_dekret_wplaty "
+        "(pozycja_id, typ, faktura_id, rozrachunek_id, zapis_rozrachunkowy_id, dekret_id, kwota_grosze) "
+        "VALUES (?, 'sprzedaz', ?, ?, ?, ?, 60000)",
+        (pozycja_id, faktura_id, rid, wplata_pozycji, _dekret_zapisu(conn, wplata_pozycji)),
+    )
+    inna_wplata = _wplata(conn, kwota="600.00", data=date(2027, 3, 21))
+    with pytest.raises(KsiegiError, match="nie jest dekretem zapisu"):
+        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=inna_wplata, wyciag_pozycja_id=pozycja_id)
+    assert rozr.rozliczenia(conn, rid) == []
 
 
 def test_pozycje_wyciagu_bez_rozliczenia_pokazuja_robote_do_wykonania(
