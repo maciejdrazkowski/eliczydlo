@@ -2111,7 +2111,8 @@ def _cfg_od_startu(tmp_path, start: date) -> Konfiguracja:
 def _zeznanie_zlozone_z_podatkiem(conn: sqlite3.Connection, podatek: str, zlozono: str) -> None:
     # Plik PIT-36L zapisuje program z podatkiem należnym (migracja 0305), a złożenie niesie skrót tego pliku.
     zeznanie_plik.zapisz(
-        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256="c" * 64, zobowiazanie=Decimal(podatek)
+        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256="c" * 64, zobowiazanie=Decimal(podatek),
+        zaliczki_nie_przez_podatnika=Decimal("0"),
     )
     zlozenia_model.zapisz(
         conn,
@@ -2611,7 +2612,8 @@ def test_zaliczki_uproszczone_rok_ze_strata_nie_daje_naleznosci_z_zeznania(tmp_p
     _profil_uproszczony(conn)
     _nalezne_narastajaco(monkeypatch, {})
     zeznanie_plik.zapisz(
-        conn, rodzaj="PIT-36L", rok=2026, cel_zlozenia=1, sha256="c" * 64, zobowiazanie=Decimal("0")
+        conn, rodzaj="PIT-36L", rok=2026, cel_zlozenia=1, sha256="c" * 64, zobowiazanie=Decimal("0"),
+        zaliczki_nie_przez_podatnika=Decimal("0"),
     )
     zlozenia_model.zapisz(
         conn,

@@ -5106,6 +5106,8 @@ def _zeznanie_pit36l_xml_zapisz(
             cel_zlozenia=cel_zlozenia,
             sha256=hashlib.sha256(xml).hexdigest(),
             zobowiazanie=dane.podatek_nalezny_roczny,
+            # PIT-36L nie ujmuje PIT-11 ani małżonka (`pit36l_roczny`, `pit36l_xml`), więc żadnych zaliczek poza podatnikiem nie ma.
+            zaliczki_nie_przez_podatnika=Decimal("0"),
         )
     return ZeznaniePit36LXml(
         rok=rok,
@@ -5321,6 +5323,8 @@ def _zeznanie_pit36_xml_zapisz(
             cel_zlozenia=cel_zlozenia,
             sha256=hashlib.sha256(xml).hexdigest(),
             zobowiazanie=zobowiazanie,
+            # Zaliczka małżonka (P_200) jest już w `roznica` XML-a. PIT-11 podatnika XML odrzuca, więc w pliku jej nie ma.
+            zaliczki_nie_przez_podatnika=obl.poz.get("P_200", Decimal("0")),
         )
     return ZeznaniePit36Xml(
         cel_zlozenia=cel_zlozenia,

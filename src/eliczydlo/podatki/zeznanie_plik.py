@@ -1,14 +1,19 @@
-"""Zobowiązanie z pliku zeznania, który poszedł do urzędu (podstawa nadpłaty z korekty).
+"""Zobowiązanie z pliku zeznania, który poszedł do urzędu (podstawa nadpłaty z korekty i należności z zeznania).
 
-Przy każdym wygenerowaniu zeznania PIT-36L albo PIT-36 program zapisuje skrót pliku i jego podatek
-należny (migracja 0305). Nadpłata z korekty (art. 81 § 2b Ordynacji podatkowej) to zobowiązanie
+Przy każdym wygenerowaniu zeznania PIT-36L albo PIT-36 program zapisuje skrót pliku, jego podatek należny
+(migracja 0305) i sumę zaliczek, których podatnik nie wpłacał: pobrane przez płatników z PIT-11 i zaliczkę małżonka
+we wspólnym rozliczeniu (migracja 0483). Nadpłata z korekty (art. 81 § 2b Ordynacji podatkowej) to zobowiązanie
 złożonego zeznania pomniejszone o zobowiązanie z korekty. Złożony plik program poznaje po
 `zlozenie.sha256_pliku` z ostatniego złożenia. Bez pasującego zapisu nadpłaty się nie policzy
-i korekta wymaga uzasadnienia, tak jak przy JPK (`jpk.dane.nadplata_korekty`)."""
+i korekta wymaga uzasadnienia, tak jak przy JPK (`jpk.dane.nadplata_korekty`).
+
+Należność z zeznania (art. 45 ust. 4 pkt 1 ustawy o PIT) to podatek minus WSZYSTKIE zaliczki, także płatników i
+małżonka, więc obie wartości czyta się razem."""
 
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
 from decimal import Decimal
 
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -20,6 +25,17 @@ _WARUNKI = {
 }
 
 
+@dataclass(frozen=True)
+class ZobowiazanieZlozonego:
+    """Podatek z pliku ostatnio złożonego zeznania i suma zaliczek nie wpłacanych przez podatnika.
+
+    `zaliczki_nie_przez_podatnika` to `None` dla pliku zapisanego przed migracją 0483: program nie wie, czy
+    zeznanie miało PIT-11 albo małżonka, więc nie podaje zera. Należność z takiego pliku nie jest liczona."""
+
+    podatek: Decimal
+    zaliczki_nie_przez_podatnika: Decimal | None
+
+
 def zapisz(
     conn: sqlite3.Connection,
     *,
@@ -28,30 +44,37 @@ def zapisz(
     cel_zlozenia: int,
     sha256: str,
     zobowiazanie: Decimal,
+    zaliczki_nie_przez_podatnika: Decimal,
 ) -> None:
-    """Zapisuje skrót wygenerowanego pliku i jego podatek należny. Ten sam plik (ten sam skrót)
-    daje ten sam wiersz, więc ponowne wygenerowanie nie dopisuje drugiego."""
+    """Zapisuje skrót wygenerowanego pliku, jego podatek należny i sumę zaliczek nie wpłacanych przez podatnika.
+    Ten sam plik (ten sam skrót) daje ten sam wiersz, więc ponowne wygenerowanie nie dopisuje drugiego."""
     if rodzaj not in _WARUNKI:
         raise ValueError(f"zeznanie {rodzaj!r} nie ma zapisu zobowiązania")
     conn.execute(
-        "INSERT OR IGNORE INTO zeznanie_pit_plik (rodzaj, rok, cel_zlozenia, sha256, zobowiazanie) "
-        "VALUES (?, ?, ?, ?, ?)",
-        (rodzaj, rok, cel_zlozenia, sha256, str(zobowiazanie)),
+        "INSERT OR IGNORE INTO zeznanie_pit_plik "
+        "(rodzaj, rok, cel_zlozenia, sha256, zobowiazanie, zaliczki_nie_przez_podatnika) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (rodzaj, rok, cel_zlozenia, sha256, str(zobowiazanie), str(zaliczki_nie_przez_podatnika)),
     )
 
 
-def zobowiazanie_zlozonego(conn: sqlite3.Connection, *, rodzaj: str, rok: int) -> Decimal | None:
-    """Podatek należny z pliku ostatnio złożonego za `rok`, albo None, gdy program go nie zna."""
+def zobowiazanie_zlozonego(conn: sqlite3.Connection, *, rodzaj: str, rok: int) -> ZobowiazanieZlozonego | None:
+    """Podatek i zaliczki nie wpłacane przez podatnika z pliku ostatnio złożonego za `rok`, albo None, gdy
+    program go nie zna."""
     if rodzaj not in _WARUNKI:
         raise ValueError(f"zeznanie {rodzaj!r} nie ma zapisu zobowiązania")
     sha256 = zlozenia_model.sha256_ostatniego_zlozenia(conn, _WARUNKI[rodzaj], str(rok))
     if sha256 is None:
         return None
     wiersz = conn.execute(
-        "SELECT zobowiazanie FROM zeznanie_pit_plik WHERE rodzaj = ? AND rok = ? AND sha256 = ?",
+        "SELECT zobowiazanie, zaliczki_nie_przez_podatnika FROM zeznanie_pit_plik "
+        "WHERE rodzaj = ? AND rok = ? AND sha256 = ?",
         (rodzaj, rok, sha256),
     ).fetchone()
-    return None if wiersz is None else Decimal(wiersz[0])
+    if wiersz is None:
+        return None
+    zaliczki = None if wiersz[1] is None else Decimal(wiersz[1])
+    return ZobowiazanieZlozonego(podatek=Decimal(wiersz[0]), zaliczki_nie_przez_podatnika=zaliczki)
 
 
 def nadplata_z_korekty(
@@ -62,4 +85,4 @@ def nadplata_z_korekty(
     zlozone = zobowiazanie_zlozonego(conn, rodzaj=rodzaj, rok=rok)
     if zlozone is None:
         return None
-    return max(zlozone - zobowiazanie_korekty, Decimal("0"))
+    return max(zlozone.podatek - zobowiazanie_korekty, Decimal("0"))
