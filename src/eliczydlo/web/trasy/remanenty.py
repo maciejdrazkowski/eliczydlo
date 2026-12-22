@@ -459,12 +459,10 @@ def zapisz_miesieczny(
             )
         except (KpirError, NieprawidloweDaneError) as blad:
             raise HTTPException(status_code=400, detail=str(blad)) from blad
-        return _strona(
-            request,
-            kon,
-            "remanenty/strona.html",
-            _widok(kon, rok_i, wynik=f"Remanent na koniec {miesiac} zapisany."),
+        opis, _kod = widok_wyniku(
+            {"tekst": f"Remanent na koniec {miesiac} zapisany."}, "wykonano", "Remanent miesięczny"
         )
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, rok_i, wynik=opis))
 
 
 @router.post("/remanenty/miesieczny/wycofanie")
@@ -491,12 +489,12 @@ def wycofaj_miesieczny(
             )
         except KpirError as blad:
             raise HTTPException(status_code=400, detail=str(blad)) from blad
-        return _strona(
-            request,
-            kon,
-            "remanenty/strona.html",
-            _widok(kon, rok_i, wynik=f"Remanent na koniec {miesiac} wycofany. Ślad zostaje w dzienniku zdarzeń."),
+        opis, _kod = widok_wyniku(
+            {"tekst": f"Remanent na koniec {miesiac} wycofany. Ślad zostaje w dzienniku zdarzeń."},
+            "wykonano",
+            "Wycofanie remanentu miesięcznego",
         )
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, rok_i, wynik=opis))
 
 
 @router.post("/remanenty/zakonczenie/data")

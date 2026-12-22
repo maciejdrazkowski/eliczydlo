@@ -953,7 +953,7 @@ OPISY_PODSTAW_CZESCIOWEGO: dict[str, str] = {
 }
 
 
-def waliduj_podstawe(prawo_do_odliczenia: str, podstawa: str | None) -> None:
+def waliduj_podstawe(prawo_do_odliczenia: str | None, podstawa: str | None) -> None:
     """Źródło proporcji: przy `czesciowe` wymagane, przy każdym innym prawie zabronione. Program nie zgaduje
     źródła, więc brak to odmowa z podaniem, co wybrać."""
     if prawo_do_odliczenia == "czesciowe":

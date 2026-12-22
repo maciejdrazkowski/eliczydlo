@@ -686,7 +686,7 @@ def _dra_kedu_zapisz(
                 f"Nie ma na dysku pliku złożonej deklaracji nr {ostatnia:02d} za {okres} (SHA-256 nie zgadza się z rejestrem "
                 "albo pliku brak), więc korekta nie została porównana z tą deklaracją. Porównaj ją z wydrukiem z ePlatnika przed importem."
             )
-    if korekta and data_zlozonej is not None:
+    if korekta and ostatnia is not None and data_zlozonej is not None:
         porownanie = _zbuduj_dra(
             cfg, conn, okres, dzis, sciezka=sciezka_pliku(cfg, okres, ostatnia), numer=ostatnia, data_wypelnienia=data_zlozonej
         )

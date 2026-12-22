@@ -8115,8 +8115,8 @@ def _polecenie_kpir_remanent_miesieczny(args: argparse.Namespace) -> int:
             if args.wartosc is not None:
                 print("BŁĄD: --wartosc podaje się razem z --miesiac.")
                 return 1
-            for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(conn, args.rok):
-                print(f"  {miesiac}: {wartosc} zł")
+            for miesiac, zapisana in uslugi_kpir.zapisane_remanenty_miesieczne(conn, args.rok):
+                print(f"  {miesiac}: {zapisana} zł")
             return 0
         if args.wartosc is None:
             print("BŁĄD: podaj --wartosc (wartość spisu w zł).")
