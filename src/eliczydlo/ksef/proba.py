@@ -266,13 +266,34 @@ def _zapisana_tresc(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, Pat
     transakcji co każdy zapis treści i nigdy nie jest nadpisywany. Szkic bez takiego wpisu (starszy niż wpis)
     wznawia się tylko przez `_zapisana_tresc_z_dokumentu`, która sprawdza wiersz `dokument` i plik. Każde inne
     rozstrzygnięcie to odmowa z instrukcją, nie zgadywanie."""
+    # Wysłana jest treść zbudowana PRZED ostatnią próbą. Wpis zbudowania z późniejszego, nieudanego wznowienia
+    # opisuje treść, której nie wysłano, więc odcina się go czasem rozpoczęcia próby (oba znaczniki to UTC w tym
+    # samym formacie, porównanie tekstowe jest poprawne).
     wiersz = conn.execute(
         "SELECT dane_po FROM dziennik_zdarzen "
         "WHERE operacja = 'faktura_zbudowana' AND encja = 'faktura_sprzedazy' "
-        "AND json_extract(dane_po, '$.faktura_id') = ? ORDER BY id DESC LIMIT 1",
-        (faktura_id,),
+        "AND json_extract(dane_po, '$.faktura_id') = ? "
+        "AND ts <= COALESCE((SELECT MAX(rozpoczeto_ts) FROM proba_wysylki_ksef WHERE faktura_id = ?), '9999') "
+        "ORDER BY id DESC LIMIT 1",
+        (faktura_id, faktura_id),
     ).fetchone()
-    opis = None if wiersz is None else json.loads(wiersz[0]).get("plik_wynikowy")
+    if wiersz is None:
+        # Wpis zbudowania jest, ale żaden nie leży przed próbą: dokument z późniejszego wznowienia nie dowodzi, co
+        # poszło, więc odmowa zamiast zejścia do wiersza `dokument`. Szkic bez żadnego wpisu (sprzed wpisu) idzie dalej.
+        if conn.execute(
+            "SELECT 1 FROM dziennik_zdarzen WHERE operacja = 'faktura_zbudowana' AND encja = 'faktura_sprzedazy' "
+            "AND json_extract(dane_po, '$.faktura_id') = ? LIMIT 1",
+            (faktura_id,),
+        ).fetchone() is not None:
+            raise KsefError(
+                f"Dziennik nie ma zapisu treści faktury id={faktura_id} sprzed ostatniej próby wysyłki, a późniejsze "
+                "wznowienia nie były wysłane. Program nie zgaduje, która treść poszła do KSeF. Nic nie wysłano.\n"
+                "CO ZROBIĆ: sprawdź w aplikacji KSeF, czy faktura jest, i zamknij szkic jako nie doszedł albo odrzucony "
+                "(`faktury zamknij-szkic`), a nie wysyłaj ponownie na ślepo.",
+                kod=KOD_BRAK_SKROTU_PROBY,
+            )
+        return _zapisana_tresc_z_dokumentu(conn, faktura_id)
+    opis = json.loads(wiersz[0]).get("plik_wynikowy")
     if not opis:
         return _zapisana_tresc_z_dokumentu(conn, faktura_id)
     return str(opis["sha256"]), Path(str(opis["sciezka"]))
@@ -360,8 +381,11 @@ def data_wytworzenia_z_proby(conn: sqlite3.Connection, faktura_id: int) -> datet
     return datetime.strptime(str(tekst[0]), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
 
-def komunikat_innej_tresci(numer: str, faktura_id: int) -> str:
-    """Treść odmowy przy wznowieniu szkicu z inną treścią niż wysłana w próbie. Podaje drogę dalej dosłownie."""
+def komunikat_innej_tresci(numer: str, faktura_id: int, polecenie_zastepcze: str) -> str:
+    """Treść odmowy przy wznowieniu szkicu z inną treścią niż wysłana w próbie. Podaje drogę dalej dosłownie.
+
+    `polecenie_zastepcze` to polecenie właściwe dla serii faktury (`POLECENIE_ZASTEPCZEJ` z `faktury.wystaw`), bo korekta
+    i rozliczenie nie wystawiają się zwykłym `wystaw --zastepuje`. Moduł `ksef` nie importuje `faktury`, więc wołający je podaje."""
     return (
         f"Szkic {numer} (id={faktura_id}) był już wysyłany do KSeF, a próba nie ma wyniku albo została "
         "zamknięta jako nie doszła. Wznowiona faktura ma INNĄ treść niż wysłana (inny XML: kwota, data, "
@@ -373,12 +397,12 @@ def komunikat_innej_tresci(numer: str, faktura_id: int) -> str:
         "    strona: szczegóły faktury, „Ponów wysyłkę”\n"
         f"    wiersz poleceń: python -m eliczydlo faktury ponow-wysylke --id {faktura_id}\n"
         "Gdy KSeF ją przyjmie, zmianę zrobi korekta (`python -m eliczydlo faktury koryguj`). "
-        f"Gdy ją odrzuci, zmianę zrobi faktura zastępcza (`python -m eliczydlo faktury wystaw ... --zastepuje {numer}`)."
+        f"Gdy ją odrzuci, zmianę zrobi nowe wystawienie: `python -m eliczydlo {polecenie_zastepcze}`."
     )
 
 
 def odmow_gdy_inna_tresc(
-    conn: sqlite3.Connection, faktura_id: int, numer: str, xml_bytes: bytes
+    conn: sqlite3.Connection, faktura_id: int, numer: str, xml_bytes: bytes, *, polecenie_zastepcze: str
 ) -> None:
     """Straż na każdej drodze wystawienia: po próbie bez wyniku wolno zapisać tylko TĘ SAMĄ treść.
 
@@ -388,4 +412,4 @@ def odmow_gdy_inna_tresc(
         return
     sha_wyslany, _ = _zapisana_tresc(conn, faktura_id)
     if hashlib.sha256(xml_bytes).hexdigest() != sha_wyslany:
-        raise KsefError(komunikat_innej_tresci(numer, faktura_id), kod=KOD_INNA_TRESC)
+        raise KsefError(komunikat_innej_tresci(numer, faktura_id, polecenie_zastepcze), kod=KOD_INNA_TRESC)

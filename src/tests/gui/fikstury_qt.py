@@ -207,6 +207,18 @@ class PomostZadan(QObject):
             self.wynik_gotowy, timeout=timeout, check_params_cb=_komplet_dotarl
         )
 
+    def czekaj_na_blad(self, qtbot, polecenie: str, timeout: int = 5000):
+        """Blok `with` dla polecenia, które ma wrócić odmową, a nie wynikiem.
+
+        Odmowa usługi idzie z `WatekBazy.blad`, a `wynik_gotowy` przy niej nie
+        wraca wcale. Dlatego `czekaj_na` (tylko wyniki) na odmowie wisi aż do
+        limitu czasu. Tu czekamy na sygnał `blad` tego polecenia."""
+        return qtbot.waitSignal(
+            self.blad,
+            timeout=timeout,
+            check_params_cb=lambda id_polecenia, _wyjatek: id_polecenia == polecenie,
+        )
+
     def zamknij(self) -> None:
         if self._watek is None:
             return
