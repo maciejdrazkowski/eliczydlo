@@ -39,12 +39,13 @@ _PODSTAWA = "uchwała wspólników nr 1/2027"
 _DZIS_TESTU = date(2028, 12, 31)
 
 
-def _ustal_polityke(conn: sqlite3.Connection) -> None:
-    """Polityka rachunkowości potrzebna do zamknięcia okresu (`zamknij_okres` jej wymaga)."""
+def _ustal_polityke(conn: sqlite3.Connection, od: date) -> None:
+    """Polityka rachunkowości potrzebna do zamknięcia okresu (`zamknij_okres` jej wymaga). `od` to pierwszy
+    dzień okresu obrotowego, bo polityka wiąże się z jego początkiem."""
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst_testowy("polityka rachunkowości", nip=NIP_TESTOWY_SPOLKA),
-        obowiazuje_od=_START,
+        obowiazuje_od=od,
         uchwala_data=date(2026, 12, 15),
         uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
         zalacznik_sprawozdania="5",
@@ -73,7 +74,7 @@ def _zaloz_spolke(katalog: Path, okresy: list[tuple[str, date, date]]) -> tuple[
     for nazwa, od, do in okresy:
         uslugi_ksiegi.otworz_okres_obrotowy(conn, kontekst=kontekst, nazwa=nazwa, data_od=od, data_do=do)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=okresy[0][1])
-    _ustal_polityke(conn)
+    _ustal_polityke(conn, okresy[0][1])
     ksiegi_osoba.ustal(conn, nazwa="Anna Testowa", od=okresy[0][1])
     return cfg, conn
 

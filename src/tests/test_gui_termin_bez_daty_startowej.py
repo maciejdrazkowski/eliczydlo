@@ -52,7 +52,7 @@ from PySide6.QtWidgets import QApplication, QDateEdit, QDialogButtonBox
 
 from eliczydlo.core import config as core_config
 from eliczydlo.gui.dialogi_ksef import (
-    TerminDokonczeniaDekretacjiDialog,
+    DokonczenieKsiegowaniaDialog,
     ZadekretujFaktureSprzedazyDialog,
     ZadekretujFaktureZakupuDialog,
 )
@@ -215,7 +215,7 @@ def test_dialog_dekretacji_zakupu_nie_zgaduje_odliczenia_ani_srodka(qapp):
 def test_dialog_dokonczenia_dekretacji_startuje_bez_terminu(qapp):
     """Dialog: „Dokończ księgowanie" w
     torze ksiąg pyta o termin, zamiast go podstawić."""
-    dialog = TerminDokonczeniaDekretacjiDialog("FV/2027/1")
+    dialog = DokonczenieKsiegowaniaDialog("FV/2027/1")
     assert not _ok(dialog)
 
     dialog._data_termin.setDate(QDate(ROK, 3, 24))
