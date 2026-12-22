@@ -145,7 +145,7 @@ def test_formularz_np_i_bez_wskazania_odmawia_przed_numerem():
         nabywca_rozlicza_podatek="",
     )
     with pytest.raises(BladFormularzaFakturyError, match="nabywca rozlicza podatek") as blad:
-        przygotuj_dane_faktury(pola, (_poz("np I", "100.00"),), rok_rozpoczecia_dzialalnosci=2026)
+        przygotuj_dane_faktury(pola, (_poz("np I", "100.00"),), rok_rozpoczecia_dzialalnosci=lambda: 2026)
     assert blad.value.pole == "nabywca rozlicza podatek"
 
 
@@ -228,7 +228,7 @@ def test_formularz_wdt_bez_wskazania_posrednika_odmawia():
         kurs_pit="4,2600", tabela_pit="172/A/NBP/2026", data_publikacji_pit="2026-08-24",
     )
     with pytest.raises(BladFormularzaFakturyError, match="pośrednik") as blad:
-        przygotuj_dane_faktury(pola, (_poz("0 WDT", "1000.00"),), rok_rozpoczecia_dzialalnosci=2026)
+        przygotuj_dane_faktury(pola, (_poz("0 WDT", "1000.00"),), rok_rozpoczecia_dzialalnosci=lambda: 2026)
     assert blad.value.pole == "pośrednik w procedurze trójstronnej"
 
 
@@ -250,7 +250,7 @@ def test_p19a_ust_9_tylko_w_roku_rozpoczecia(data, rok_rozpoczecia, podstawa):
         nabywca_adres_l2="02-001 Warszawa", tryb_vat="zwolniony_113",
     )
     pozycje = (_poz("zw", "500.00"),)
-    dane = przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=rok_rozpoczecia)("FV/1")
+    dane = przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=lambda: rok_rozpoczecia)("FV/1")
     assert _tekst(_xml(dane), "//f:P_19A") == podstawa
 
 
