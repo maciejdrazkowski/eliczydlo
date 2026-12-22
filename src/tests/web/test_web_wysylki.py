@@ -129,10 +129,13 @@ def test_odnotowanie_zlozenia_zostawia_wiersz_i_wpis_w_dzienniku_i_jest_jednoraz
         baza_ksiegowa,
         "SELECT kanal, rodzaj, okres, status, zrodlo, identyfikator, kwota, zlozono FROM zlozenie",
     )
-    assert rejestr == [("zus_dra", "ZUS DRA", OKRES, "przyjete", "recznie", "DRA-2026-09-001", "432,54", "2026-10-05 11:03")]
+    # Kwota w bazie z kropką (`_kwota_zapisu`), a na stronie po polsku.
+    assert rejestr == [("zus_dra", "ZUS DRA", OKRES, "przyjete", "recznie", "DRA-2026-09-001", "432.54", "2026-10-05 11:03")]
     assert liczba_dziennika(baza_ksiegowa, "zlozenie_odnotowane") == przed + 1
-    # Wpis jest widoczny na ekranie w rejestrze miesiąca.
-    assert "DRA-2026-09-001" in tekst_strony(klient.get(f"/wysylki?okres={OKRES}"))
+    # Wpis jest widoczny na ekranie w rejestrze miesiąca, a kwota z kropką w bazie jako `432,54 zł`.
+    strona = tekst_strony(klient.get(f"/wysylki?okres={OKRES}"))
+    assert "DRA-2026-09-001" in strona
+    assert "432,54 zł" in strona
 
 
 def test_formularz_odnotowania_nie_zaznacza_kanalu_ani_statusu(klient, csrf_sesji, baza_ksiegowa):
