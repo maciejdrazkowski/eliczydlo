@@ -74,6 +74,15 @@
     </select></p>
     {{ pole("obowiazuje_do", "Ostatni dzień udziału, RRRR-MM-DD", "", typ="text", podpowiedz="RRRR-MM-DD", prefiks="zakoncz-") }}
   {% endcall %}
+  {% call formularz("/wspolnicy-spolki/usun", "wynik-wspolnicy-usun", token_usun, "Usuń wpis wspólnika (pomyłka)") %}
+    <p class="pole"><label for="usun-wspolnik">Wspólnik</label>
+    <select id="usun-wspolnik" name="wspolnik_id" required>
+      {% for wspolnik in wspolnicy %}
+      <option value="{{ wspolnik.id }}">{{ wspolnik.etykieta }}</option>
+      {% endfor %}
+    </select></p>
+    <p class="przypis">Usunięcie zostawia ślad w dzienniku. Program odmawia, gdy wspólnik ma zaliczki zapisane w tym roku.</p>
+  {% endcall %}
   {% else %}
   <p>Najpierw dopisz wspólnika.</p>
   {% endif %}

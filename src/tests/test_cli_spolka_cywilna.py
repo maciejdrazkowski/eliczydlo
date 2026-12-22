@@ -6,6 +6,7 @@ odmawia JDG przed otwarciem bazy (kod 1, zdanie o drodze, bez zapisu).
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -194,3 +195,25 @@ def test_cli_zakoncz_bez_daty_odmawia_i_nic_nie_zmienia(tmp_path: Path, capsys) 
     finally:
         conn.close()
     assert do is None
+
+
+def test_cli_usuwa_pomylkowego_wspolnika_i_zostawia_slad(tmp_path: Path, capsys) -> None:
+    config, sciezka = _zaloz(tmp_path / "spolka", "sp_cywilna")
+    main(
+        ["--config", str(config), "spolka", "wspolnik", "dodaj", "--nazwa", "Anna Testowa",
+         "--udzial", "1/2", "--forma", "liniowy", "--od-dnia", "2027-01-01"]
+    )
+    capsys.readouterr()
+
+    kod = main(["--config", str(config), "spolka", "wspolnik", "usun", "--id", "1"])
+
+    assert kod == 0
+    assert "Usunięto wspólnika id=1 Anna Testowa" in capsys.readouterr().out
+    polaczenie = sqlite3.connect(sciezka)
+    try:
+        assert polaczenie.execute("SELECT COUNT(*) FROM wspolnik_spolki").fetchone()[0] == 0
+        assert polaczenie.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'spolka.wspolnik.usun'"
+        ).fetchone()[0] == 1
+    finally:
+        polaczenie.close()

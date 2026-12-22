@@ -17696,6 +17696,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     spolka_wspolnik_zakoncz_parser.add_argument(
         "--do-dnia", required=True, metavar="RRRR-MM-DD", help="ostatni dzień, w którym udział obowiązuje"
     )
+    spolka_wspolnik_usun_parser = spolka_wspolnik_sub.add_parser(
+        "usun", help="usuń wpis wspólnika dopisany przez pomyłkę (odmawia, gdy są zapisane zaliczki tego roku)"
+    )
+    spolka_wspolnik_usun_parser.add_argument("--id", type=int, required=True, help="numer wspólnika z `spolka wspolnik lista`")
     spolka_wspolnik_sub.add_parser("lista", help="pokaż wspólników i udziały")
     spolka_zaliczki_parser = spolka_sub.add_parser("zaliczki", help="zaliczki PIT wspólników")
     spolka_zaliczki_sub = spolka_zaliczki_parser.add_subparsers(dest="spolka_zaliczki_polecenie")
@@ -23980,6 +23984,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_spolka_wspolnik_popraw(args)
         if args.spolka_polecenie == "wspolnik" and args.spolka_wspolnik_polecenie == "zakoncz":
             return _polecenie_spolka_wspolnik_zakoncz(args)
+        if args.spolka_polecenie == "wspolnik" and args.spolka_wspolnik_polecenie == "usun":
+            return _polecenie_spolka_wspolnik_usun(args)
         if args.spolka_polecenie == "wspolnik" and args.spolka_wspolnik_polecenie == "lista":
             return _polecenie_spolka_wspolnik_lista(args)
         if args.spolka_polecenie == "zaliczki" and args.spolka_zaliczki_polecenie == "policz":
@@ -24129,6 +24135,25 @@ def _polecenie_spolka_wspolnik_zakoncz(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Zakończono udział wspólnika id={wspolnik.id} {wspolnik.nazwa} z dniem {args.do_dnia}.")
+    conn.close()
+    return 0
+
+
+def _polecenie_spolka_wspolnik_usun(args: argparse.Namespace) -> int:
+    """`spolka wspolnik usun --id N`: usuwa wpis wspólnika z pomyłki. Ta sama usługa co okno i strona."""
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wspolnik = uslugi_spolka.usun_wspolnika(
+            cfg, conn, kontekst=_kontekst(cfg, "spolka wspolnik usun"), wspolnik_id=args.id
+        )
+    except (KonfiguracjaError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Usunięto wspólnika id={wspolnik.id} {wspolnik.nazwa}. Ślad zostaje w dzienniku.")
     conn.close()
     return 0
 

@@ -374,6 +374,25 @@ def zakoncz_wspolnika(
     return nowy
 
 
+def usun_wspolnika(conn: sqlite3.Connection, *, wspolnik_id: int, kontekst: Kontekst) -> Wspolnik:
+    """Usuwa wpis wspólnika dopisany przez pomyłkę (zła osoba, udział, który nie powinien istnieć). Wiersz zapisuje się
+    w dzienniku przed usunięciem, więc ślad zostaje. Odmawia, gdy usunięcie zmieniłoby udział, formę albo okres
+    w roku z zapisanymi zaliczkami: zaliczka zapisana raz pomniejsza każdą następną, a program jej nie cofa."""
+    stary = _wspolnik_po_id(conn, wspolnik_id)
+    _odmow_zmiany_wiersza(conn, stary, None)
+    with transakcja(conn):
+        conn.execute("DELETE FROM wspolnik_spolki WHERE id = ?", (wspolnik_id,))
+        dziennik.zapisz(
+            conn,
+            "spolka.wspolnik.usun",
+            ENCJA_WSPOLNIK,
+            dane_przed=_dane_wspolnika(stary),
+            dane_po={"kontekst": kontekst.command_id},
+            encja_id=wspolnik_id,
+        )
+    return stary
+
+
 def dochod_spolki_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     """Dochód spółki od stycznia do `miesiac` włącznie z KPiR: przychód (kol. 11) minus
     koszty (kol. 12, 13 i 16) tak jak w `podatki.obliczenia.dochod`. Składek społecznych

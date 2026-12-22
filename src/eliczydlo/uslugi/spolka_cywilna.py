@@ -154,6 +154,13 @@ def zakoncz_wspolnika_z_napisu(
     )
 
 
+def usun_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wspolnik_id: int) -> Wspolnik:
+    """Usunięcie wpisu wspólnika dopisanego przez pomyłkę (CLI, okno i strona): ślad w dzienniku, odmowa przy
+    zaliczkach, które ten wpis pomniejsza."""
+    wymagaj_spolki_cywilnej(cfg)
+    return podatki_wspolnicy.usun_wspolnika(conn, wspolnik_id=wspolnik_id, kontekst=kontekst)
+
+
 def _dzis() -> date:
     """Dzień biegu. Osobna funkcja, żeby test mógł podać datę przed końcem miesiąca i po nim."""
     return date.today()

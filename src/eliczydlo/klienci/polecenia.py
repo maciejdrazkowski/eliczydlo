@@ -4644,6 +4644,13 @@ def zakoncz_wspolnika_spolki(
     )
 
 
+def usun_wspolnika_spolki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wspolnik_id: int
+) -> uslugi_spolka.Wspolnik:
+    """Usunięcie wpisu wspólnika dopisanego przez pomyłkę: ta sama usługa co `spolka wspolnik usun`."""
+    return uslugi_spolka.usun_wspolnika(cfg, conn, kontekst=kontekst, wspolnik_id=wspolnik_id)
+
+
 def policz_zaliczki_wspolnikow(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, miesiac: str
 ) -> tuple[ZaliczkaWspolnika, ...]:

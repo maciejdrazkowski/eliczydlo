@@ -317,6 +317,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_wspolnika_spolki",
     "popraw_wspolnika_spolki",
     "zakoncz_wspolnika_spolki",
+    "usun_wspolnika_spolki",
     "cit8e_estonski",
     "dodaj_podstawe_estonski",
     "usun_podstawe_estonski",

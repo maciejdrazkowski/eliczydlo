@@ -176,3 +176,17 @@ def test_poprawka_pokazuje_dane_wybranego_wspolnika(klient, csrf_sesji, ustawien
     assert '<option value="skala" selected>skala</option>' in odp.text
     assert '<option value="" selected>wybierz formę</option>' in odp.text
     assert "Anna Testowa, nr 1, od 2027-01-01, do bez końca" in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pokrywa_mutacje("usun_wspolnika_spolki")
+def test_post_usuwa_pomylkowego_wspolnika_i_zapisuje_dziennik(klient, csrf_sesji, ustawienia):
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+    odp = klient.post(
+        "/wspolnicy-spolki/usun",
+        data={"csrf": csrf_sesji, "token_operacji": "token-usun-0123456789abcdef", "wspolnik_id": "1"},
+    )
+    assert odp.status_code == 200
+    assert "Usunięto wspólnika Anna Testowa. Ślad zostaje w dzienniku." in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki") == 0
+    assert liczba_dziennika(ustawienia, "spolka.wspolnik.usun") == 1

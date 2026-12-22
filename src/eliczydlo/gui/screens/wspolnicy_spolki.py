@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 
@@ -29,6 +29,7 @@ _POL_WSPOLNICY = "wspolnicy_spolki.lista"
 _POL_DODAJ = "wspolnicy_spolki.dodaj"
 _POL_POPRAW = "wspolnicy_spolki.popraw"
 _POL_ZAKONCZ = "wspolnicy_spolki.zakoncz"
+_POL_USUN = "wspolnicy_spolki.usun"
 _POL_ZALICZKI = "wspolnicy_spolki.zaliczki"
 _POL_POLICZ = "wspolnicy_spolki.policz"
 _POL_COFNIJ = "wspolnicy_spolki.cofnij"
@@ -94,6 +95,7 @@ class EkranWspolnicySpolki(QWidget):
         self._do.setPlaceholderText("do, RRRR-MM-DD (puste przy zakończeniu odmawia)")
         self._przycisk_popraw = QPushButton("Popraw wybranego")
         self._przycisk_zakoncz = QPushButton("Zakończ wybranego")
+        self._przycisk_usun = QPushButton("Usuń wybranego (pomyłka)")
 
         self._miesiac = QLineEdit()
         self._miesiac.setPlaceholderText("RRRR-MM, np. 2027-01")
@@ -128,6 +130,7 @@ class EkranWspolnicySpolki(QWidget):
         poprawka.addWidget(self._do)
         poprawka.addWidget(self._przycisk_popraw)
         poprawka.addWidget(self._przycisk_zakoncz)
+        poprawka.addWidget(self._przycisk_usun)
 
         miesiac = QHBoxLayout()
         miesiac.addWidget(QLabel("Miesiąc:"))
@@ -150,6 +153,7 @@ class EkranWspolnicySpolki(QWidget):
         self._przycisk_dodaj.clicked.connect(self._dodaj)
         self._przycisk_popraw.clicked.connect(self._popraw)
         self._przycisk_zakoncz.clicked.connect(self._zakoncz)
+        self._przycisk_usun.clicked.connect(self._usun)
         self._wybor.currentIndexChanged.connect(self._wybrano_wspolnika)
         self._przycisk_pokaz.clicked.connect(self.odswiez_zaliczki)
         self._przycisk_policz.clicked.connect(self._policz)
@@ -157,7 +161,7 @@ class EkranWspolnicySpolki(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for pole in (_POL_WSPOLNICY, _POL_DODAJ, _POL_POPRAW, _POL_ZAKONCZ, _POL_ZALICZKI, _POL_POLICZ):
+        for pole in (_POL_WSPOLNICY, _POL_DODAJ, _POL_POPRAW, _POL_ZAKONCZ, _POL_USUN, _POL_ZALICZKI, _POL_POLICZ):
             router.zarejestruj(pole, self._blad)
 
     # --- zlecenia ---
@@ -217,6 +221,31 @@ class EkranWspolnicySpolki(QWidget):
             opis="Zakończenie udziału wspólnika spółki cywilnej",
         )
 
+    def _usun(self) -> None:
+        wspolnik_id = self._wybor.currentData()
+        if wspolnik_id is None:
+            return
+        wybrany = self._wspolnicy_po_id.get(wspolnik_id)
+        if not potwierdz_nieodwracalne(
+            self,
+            "Usunąć wpis wspólnika?",
+            podtytul="" if wybrany is None else f"Wspólnik: {wybrany.nazwa}",
+            skutki=(
+                "Wpis zniknie z listy wspólników. Program zapisze w dzienniku wiersz sprzed usunięcia. "
+                "Odmówi, gdy wspólnik ma zaliczki zapisane w tym roku."
+            ),
+            napis_potwierdzenia="Usuń wpis",
+        ):
+            return
+        self._zaslona.pokaz("Usuwanie wspólnika…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN,
+            polecenia.usun_wspolnika_spolki,
+            wspolnik_id=wspolnik_id,
+            opis="Usunięcie wpisu wspólnika spółki cywilnej",
+        )
+
     def _policz(self) -> None:
         self._zaslona.pokaz("Liczenie zaliczek…")
         self._kontekst.wyslij(
@@ -252,7 +281,7 @@ class EkranWspolnicySpolki(QWidget):
             # Forma wraca do "wybierz formę", żeby następny wspólnik nie dziedziczył poprzedniego wyboru.
             self._forma.setCurrentIndex(0)
             self.odswiez_liste()
-        elif id_polecenia in (_POL_POPRAW, _POL_ZAKONCZ):
+        elif id_polecenia in (_POL_POPRAW, _POL_ZAKONCZ, _POL_USUN):
             self._do.clear()
             self.odswiez_liste()
         elif id_polecenia == _POL_ZALICZKI:

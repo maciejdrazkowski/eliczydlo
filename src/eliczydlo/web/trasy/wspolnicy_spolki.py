@@ -94,6 +94,7 @@ def wspolnicy_spolki(request: Request, miesiac: str = "", wybrany: str = "") -> 
             "token_dodaj": operacje.nowy_token(),
             "token_popraw": operacje.nowy_token(),
             "token_zakoncz": operacje.nowy_token(),
+            "token_usun": operacje.nowy_token(),
             "token_policz": operacje.nowy_token(),
             "token_cofnij": operacje.nowy_token(),
         }
@@ -189,6 +190,32 @@ def zakoncz(
         request,
         EKRAN,
         operacja="wspolnik_spolki_zakoncz",
+        tytul="Wspólnicy spółki cywilnej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post("/wspolnicy-spolki/usun")
+def usun(
+    request: Request,
+    token_operacji: str = Form(""),
+    wspolnik_id: int = Form(...),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        wspolnik = polecenia.usun_wspolnika_spolki(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie wspólnika nr {wspolnik_id}"),
+            wspolnik_id=wspolnik_id,
+        )
+        return Wynik((f"Usunięto wspólnika {wspolnik.nazwa}. Ślad zostaje w dzienniku.",))
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="wspolnik_spolki_usun",
         tytul="Wspólnicy spółki cywilnej",
         token=token_operacji,
         wykonaj=wykonaj,
