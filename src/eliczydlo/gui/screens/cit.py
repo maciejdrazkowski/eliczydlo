@@ -1359,7 +1359,12 @@ class EkranCit(QWidget):
             self._pole_zle_dlugi.clear()
             self._potwierdzenie_zle_dlugi.setChecked(False)
             self._pole_koszt_zle_dlugi.clear()
-            self.odswiez_zle_dlugi()
+            # Ujęta korekta jest już w ewidencji różnic, więc przy wybranym okresie ta ewidencja czyta się od nowa.
+            # `odswiez_roznice` odświeża też karty z art. 18f; bez okresu zostaje samo odświeżenie tych kart.
+            if self._okres_roznice_id is not None:
+                self.odswiez_roznice()
+            else:
+                self.odswiez_zle_dlugi()
 
     def _odmowa_pod_przyciskiem(self, id_polecenia: object, wyjatek: BaseException) -> None:
         """Odmowa usługi zostaje pod przyciskiem, który ją wywołał, a nie w oknie zasłaniającym
