@@ -7,8 +7,10 @@ Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
 ## Co tu jest
 
 - `polityka.py`: polityka rachunkowości jako wersjonowany wiersz z datą obowiązywania. `ustal`
-  wymaga uchwały i zapisuje nową wersję, a poprzednią domyka dniem poprzedzającym (nie nadpisuje
-  jej). `obowiazujaca` odmawia, gdy na dany dzień nie ma polityki, bo program nie wybiera wariantu
+  wymaga uchwały i zapisuje nową wersję. Poprzednią, obowiązującą w dniu startu, domyka dniem
+  poprzedzającym (nie nadpisuje jej). Polityka startująca w dniu, od którego już jest wiersz,
+  zastępuje go, jeśli okres nie jest zamknięty; poprzednia wersja idzie do dziennika jako
+  `dane_przed`. Zmiana nie sięga dni okresów zamkniętych. `obowiazujaca` odmawia, gdy na dany dzień nie ma polityki, bo program nie wybiera wariantu
   sprawozdania ani uproszczeń za jednostkę. Zmiana wchodzi od pierwszego dnia roku obrotowego
   (UoR art. 8 ust. 2). Amortyzacja bilansowa spółki kapitałowej może być tylko własna (UoR art. 32
   ust. 8 pkt 2).

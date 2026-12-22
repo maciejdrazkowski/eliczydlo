@@ -94,7 +94,11 @@ def test_domyślne_prod_odmawia_przed_siecią(repo_prod: Path, atrapa_sieci, cap
     """`[ksef] srodowisko_domyslne = "prod"` bez jawnego `--srodowisko`:
     odmowa zanim cokolwiek pójdzie w sieć, bo produkcja wymaga osobnej
     decyzji o pierwszej autoryzacji."""
-    assert _uruchom(repo_prod, "certyfikat-wniosek", "--typ", "authentication") == 1
+    # `--nazwa` podane celowo: bez bramy polecenie doszłoby do atrapy, a nie zatrzymałoby się na brakach.
+    assert (
+        _uruchom(repo_prod, "certyfikat-wniosek", "--typ", "authentication", "--nazwa", "licencja-test-1")
+        == 1
+    )
     assert atrapa_sieci == []
     wyjscie = capsys.readouterr().out
     assert "ODMOWA" in wyjscie
@@ -132,7 +136,14 @@ def test_demo_bez_potwierdzenia_odmawia(repo: Path, atrapa_sieci, capsys):
     bramę co `ksef pull` (`_wymus_potwierdzenie_srodowiska`)."""
     assert (
         _uruchom(
-            repo, "certyfikat-wniosek", "--typ", "authentication", "--srodowisko", "demo"
+            repo,
+            "certyfikat-wniosek",
+            "--typ",
+            "authentication",
+            "--srodowisko",
+            "demo",
+            "--nazwa",
+            "licencja-test-1",
         )
         == 1
     )

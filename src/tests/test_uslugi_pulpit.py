@@ -108,6 +108,9 @@ def test_dane_pulpitu_rok_inny_niz_dzisiaj_brak_luk(conn):
     cfg = _cfg()
     wynik = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2025, dzisiaj=date(2026, 8, 26))
     assert wynik.miesiace_bez_wpisow == ()
+    # Pusta lista to „nie liczono”: flaga mówi ekranom, żeby nie pisały „Brak luk do dziś.”
+    assert wynik.miesiace_liczone is False
+    assert uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2026, dzisiaj=date(2026, 8, 26)).miesiace_liczone is True
 
 
 def test_awaria_zaleglosci_nie_kladzie_pulpitu_i_nie_milczy(conn, monkeypatch):

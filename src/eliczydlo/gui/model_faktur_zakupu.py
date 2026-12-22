@@ -45,6 +45,12 @@ _INDEKS_BRUTTO = 7
 _INDEKSY_KWOT = frozenset({_INDEKS_NETTO, _INDEKS_VAT, _INDEKS_BRUTTO})
 
 
+def _z_waluta(kwota: str, waluta: str) -> str:
+    """Kwota (już sformatowana przez `formatuj_kwote`) z kodem waluty, gdy faktura nie jest
+    w złotych: 1000,00 USD nie może wyglądać jak 1000,00 zł."""
+    return kwota if waluta == "PLN" else f"{kwota} {waluta}"
+
+
 class ModelFakturZakupu(QAbstractTableModel):
     def __init__(self, wiersze: tuple[WierszFakturyZakupu, ...] = (), parent=None) -> None:
         super().__init__(parent)
@@ -88,9 +94,9 @@ class ModelFakturZakupu(QAbstractTableModel):
             wiersz.sprzedawca_nazwa or "",
             wiersz.sprzedawca_nip or "",
             wiersz.data_wystawienia,
-            formatuj_kwote(wiersz.netto),
-            formatuj_kwote(wiersz.vat),
-            formatuj_kwote(wiersz.brutto),
+            _z_waluta(formatuj_kwote(wiersz.netto), wiersz.waluta),
+            _z_waluta(formatuj_kwote(wiersz.vat), wiersz.waluta),
+            _z_waluta(formatuj_kwote(wiersz.brutto), wiersz.waluta),
             wiersz.status_opis,
         )
         return mapowanie[kolumna]

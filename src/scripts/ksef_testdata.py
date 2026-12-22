@@ -96,10 +96,15 @@ def odmow_gdy_nie_test(srodowisko: str, base_url: str) -> None:
 
 
 def losowy_nip(rng: random.Random) -> str:
-    """NIP fikcyjny z poprawną sumą kontrolną (wagi 6,5,7,2,3,4,5,6,7 mod 11)."""
-    baza = [rng.randint(1, 9)] + [rng.randint(0, 9) for _ in range(8)]
-    kontrolna = sum(w * c for w, c in zip(_NIP_WAGI, baza, strict=True)) % 11
-    return "".join(map(str, baza)) + str(0 if kontrolna == 10 else kontrolna)
+    """NIP fikcyjny z poprawną sumą kontrolną (wagi 6,5,7,2,3,4,5,6,7 mod 11) i zgodny
+    z TNrNIP ze schematu FA(3): cyfry 2 i 3 nie mogą być obie zerem. Reszta 10 nie ma cyfry
+    kontrolnej, więc takie losowanie się powtarza zamiast wpisywać 0, który nie jest sumą."""
+    while True:
+        baza = [rng.randint(1, 9)] + [rng.randint(0, 9) for _ in range(8)]
+        kontrolna = sum(w * c for w, c in zip(_NIP_WAGI, baza, strict=True)) % 11
+        if kontrolna == 10 or (baza[1] == 0 and baza[2] == 0):
+            continue
+        return "".join(map(str, baza)) + str(kontrolna)
 
 
 def losowy_pesel(rng: random.Random) -> str:

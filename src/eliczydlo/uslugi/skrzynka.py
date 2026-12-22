@@ -743,6 +743,26 @@ def _termin_crbr(data_zdarzenia: date) -> date | None:
     return dzien_roboczy_numer(data_zdarzenia, int(rejestr_regul.wartosc(klucz, data_zdarzenia)))
 
 
+def _brak_crbr_wpis_przed_rozdzialem_6(data_wpisu: date) -> _BrakTerminu:
+    """Wpis do KRS przed wejściem w życie rozdziału 6 zgłasza beneficjentów w 9 miesięcy od tego wejścia
+    (art. 195 ustawy o przeciwdziałaniu praniu pieniędzy), czyli do 13.07.2020. Ten dzień minął, więc lista
+    terminów go nie pokaże. Program nie prowadzi zapisu zgłoszeń do CRBR, więc nie wie, czy je złożono:
+    zostaje uwaga do sprawdzenia, a nie termin."""
+    poczatek = rejestr_regul.poczatek(rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH)
+    koniec = _o_miesiace(poczatek, 9)
+    return _BrakTerminu(
+        identyfikator=f"termin:crbr-przed-rozdzialem-6:{data_wpisu.isoformat()}",
+        tytul="Zgłoszenie beneficjentów do CRBR po wpisie sprzed rozdziału 6",
+        zdanie=(
+            f"Spółka wpisana do KRS {data_wpisu.isoformat()}, przed {poczatek.strftime('%d.%m.%Y')}, miała zgłosić "
+            f"beneficjentów rzeczywistych do CRBR do {koniec.strftime('%d.%m.%Y')} (art. 195 ustawy o przeciwdziałaniu "
+            "praniu pieniędzy). Program nie prowadzi zapisu zgłoszeń do CRBR, więc nie wie, czy je złożono."
+        ),
+        cel_nawigacji="",
+        naprawa="Sprawdź w CRBR, czy zgłoszenie jest. Program nie składa zgłoszeń do CRBR.",
+    )
+
+
 def _terminy_zdarzen(
     zdarzenia: tuple[uslugi_zdarzenia.Zdarzenie, ...],
     zakonczony: ksiegi_model.OkresObrotowy | None,
@@ -784,6 +804,8 @@ def _terminy_zdarzen(
                         f"Zgłoszenie do CRBR po wpisie do KRS z {zdarzenie.data.isoformat()}",
                     )
                 )
+            else:
+                braki.append(_brak_crbr_wpis_przed_rozdzialem_6(zdarzenie.data))
         elif zdarzenie.rodzaj == "zbycie_udzialow":
             termin_crbr = _termin_crbr(zdarzenie.data)
             if termin_crbr is not None:
@@ -1004,7 +1026,7 @@ _BRAK_KARTOTEKI_CIT = _BrakTerminu(
         "CIT). Program nie wpisuje tu 20. dnia każdego miesiąca: dla spółki "
         "na zaliczkach kwartalnych byłaby to data wymyślona."
     ),
-    cel_nawigacji="Podatki i deklaracje",
+    cel_nawigacji="Podatek CIT",
     # Nazwy przełączników przepisane z parsera (`__main__.py`, `cit
     # profil ustal`), nie z pamięci: podpowiedź naprawy, której program
     # nie zna, jest gorsza od jej braku.
@@ -1049,8 +1071,8 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
             f"Okres obrotowy {nazwa_okresu} nie ma już zaliczki CIT, której "
             "termin by nie minął — rozliczenie okresu zamyka CIT-8."
         ),
-        cel_nawigacji="Podatki i deklaracje",
-        naprawa="Sprawdź zapłacone zaliczki na ekranie Podatki i deklaracje.",
+        cel_nawigacji="Podatek CIT",
+        naprawa="Sprawdź zapłacone zaliczki na ekranie Podatek CIT.",
     )
 
 
@@ -4318,9 +4340,11 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
     # (`sme zlozenie`) znika ze Skrzynki.
     for rok_kwartalu in (rok - 1, rok):
         for kwartal in (1, 2, 3, 4):
-            koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)[1]
+            poczatek, koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)
             termin_kw = uslugi_sme.termin_informacji_kwartalnej(rok_kwartalu, kwartal)
-            if koniec < zw.od or koniec >= dzisiaj or termin_kw.year < rok:
+            # Informacja jest za kwartał, w którym korzystano ze zwolnienia w jakimkolwiek państwie (ust. 14).
+            korzystano = any(p.od <= koniec and (p.do is None or p.do >= poczatek) for p in zw.okresy)
+            if not korzystano or koniec >= dzisiaj or termin_kw.year < rok:
                 continue
             if uslugi_sme.informacja_zlozona(conn, rok=rok_kwartalu, kwartal=kwartal) is not None:
                 continue

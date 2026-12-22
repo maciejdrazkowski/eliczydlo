@@ -17,7 +17,7 @@ forma_prawna = "jdg"
 # księgi BEZ kontrahenta: remanent, odpis amortyzacyjny, koszty B+R
 # DO
 # UZUPEŁNIENIA — core.config odmawia zwrócić wartość dopóki puste.
-adres = "ul. Przykładowa 1, 00-001 Warszawa"
+adres = ""
 
 [faktura]
 # Szata graficzna PDF faktury (faktury.wizualizacja.marka_z_konfiguracji).
@@ -38,10 +38,10 @@ nazwisko = "Kowalski"
 # DO UZUPEŁNIENIA — dane osobowe, których program nie zgaduje (analogicznie
 # do [jpk] kwota_przychodu_2024 niżej). core.config odmawia zwrócić wartość
 # dopóki pole jest puste.
-data_urodzenia = 1990-01-01
-email = "jan@kowalski.example"
+data_urodzenia = ""
+email = ""
 # Adres zamieszkania: adres podatnika w PIT-36L i płatnika w DRA. core.config odmawia, dopóki puste.
-adres_zamieszkania = "ul. Przykładowa 1, 00-001 Warszawa"
+adres_zamieszkania = ""
 
 [dzialalnosc]
 # Data rozpoczęcia działalności (CEIDG). Wyznacza datę remanentu początkowego (pozycja 1 KPiR)
@@ -52,7 +52,7 @@ data_rozpoczecia = 2026-07-14
 pierwsza_sprzedaz_wystawiona = false
 # Status VAT podmiotu: "niezarejestrowany" albo "czynny". Zmień na "czynny" dopiero po faktycznym
 # przyjęciu zgłoszenia VAT-R przez urząd.
-status_vat = "czynny"
+status_vat = "niezarejestrowany"
 
 # Reguły księgowania zakupu (migracja 0061): po N jednakowych decyzjach
 # księgowania dla tego samego NIP sprzedawcy program MOŻE ZAPROPONOWAĆ
@@ -166,6 +166,9 @@ aktywny = true  # wysyłka zablokowana, dopóki rclone_remote_crypt nie istnieje
 # Lista NIP-ów obecnego i byłych (z tego samego roku) pracodawców podatnika: core.stop_9a wymaga jej
 # sprawdzenia i wymuszonego potwierdzenia przy księgowaniu faktury sprzedaży na taki NIP.
 nip_pracodawcow = []
+# Pusta lista to brak danych, nie deklaracja. Gdy podatnik nigdy nie miał pracodawcy, ustaw true
+# (nie wpisuj zmyślonego NIP-u): bez tej deklaracji okno wstrzymuje wysyłkę JPK, bo program nie wie, czy pracodawców nie było.
+brak_pracodawcow = false
 
 [zus]
 # Producent programu w nagłówku pliku KEDU deklaracji ZUS DRA (pole
@@ -201,10 +204,10 @@ rachunek_skladkowy = ""
 # 2026 r. zeznanie za 2024). Pusty string = jawnie nieustalona; core.config
 # odmawia zwrócić wartość, dopóki pole nie zostanie wypełnione. Wartość
 # poniżej jest fikcyjna.
-kwota_przychodu_2024 = "24500.00"
+kwota_przychodu_2024 = ""
 # Kod właściwego urzędu skarbowego (Naglowek/KodUrzedu w JPK_V7M); lista w KodyUrzedowSkarbowych_v8-0E.xsd.
 # core.config odmawia zwrócić wartość, dopóki pole jest puste.
-kod_urzedu_skarbowego = "0202"
+kod_urzedu_skarbowego = ""
 # Bramka MF, na którą idzie wysyłka JPK_V7M bez jawnego --srodowisko: "test" albo "prod".
 # Osobno od [ksef]: JPK nie dziedziczy środowiska KSeF. Brak klucza to odmowa programu.
 srodowisko_domyslne = "test"

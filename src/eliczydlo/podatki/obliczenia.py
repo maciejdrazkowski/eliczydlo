@@ -187,6 +187,27 @@ def zaliczka_narastajaco_calkowita_skala(
     stawka_ii`. Wynik nigdy ujemny (nadpłata nie jest tu — jest w
     rozliczeniu rocznym) i zaokrąglony do pełnych złotych, tak samo jak
     zaliczka liniowa."""
+    return podatek_skali_z_groszami(
+        dochod_narastajaco,
+        stawka_i=stawka_i,
+        stawka_ii=stawka_ii,
+        prog=prog,
+        kwota_zmniejszajaca_roczna=kwota_zmniejszajaca_roczna,
+    ).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
+
+
+def podatek_skali_z_groszami(
+    dochod_narastajaco: Decimal,
+    *,
+    stawka_i: Decimal,
+    stawka_ii: Decimal,
+    prog: Decimal,
+    kwota_zmniejszajaca_roczna: Decimal,
+) -> Decimal:
+    """Podatek roczny wg skali (wzór jak w `zaliczka_narastajaco_calkowita_skala`), z groszami,
+    bez zaokrąglenia do pełnych złotych. Zeznanie PIT-36 (P_296, P_301, P_304) podaje podatek
+    z groszami, a zaokrągla dopiero P_306 (art. 63 § 1 Ordynacji). Wspólne rozliczenie mnoży tę
+    kwotę przez dwa po obliczeniu, więc zaokrąglenie przed mnożeniem zmieniałoby wynik o złotówkę."""
     podstawa = podstawa_skali(dochod_narastajaco)
     if podstawa <= prog:
         podatek = podstawa * stawka_i - kwota_zmniejszajaca_roczna
@@ -196,7 +217,7 @@ def zaliczka_narastajaco_calkowita_skala(
             - kwota_zmniejszajaca_roczna
             + (podstawa - prog) * stawka_ii
         )
-    return max(podatek, Decimal("0")).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
+    return max(podatek, Decimal("0")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
 def zaliczka_pit_narastajaco(

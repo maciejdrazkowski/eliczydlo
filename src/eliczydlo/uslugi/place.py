@@ -2468,12 +2468,9 @@ def dodaj_pozycje_listy_plac(
         if ppk_przychod > 0 and lista_plac.pozycja_z_przychodem_ppk_w_innej_liscie(
             conn, umowa_id, okres_wyplaty, lista_id=lista_id
         ):
-            raise NieprawidloweDaneError(
-                f"Umowa nr {umowa_id} ma już w innej liście z wypłatą w {okres_wyplaty} przychód z wpłat "
-                "PPK. Przychód z jednej wpłaty wchodzi do jednej listy, więc tej umowy nie dopisuje się "
-                "drugi raz.",
-                kod="place.ppk",
-            )
+            # Przychód z tej wpłaty już stoi w innej liście z wypłatą w tym miesiącu. Przychód z jednej
+            # wpłaty wchodzi do jednej listy, więc ta pozycja liczy się z przychodem PPK równym 0.
+            ppk_przychod = Decimal(0)
     ma_przychod_ppk = ppk_przychod is not None and ppk_przychod > 0
     # Zasiłek płatnika albo przychód PPK bez wynagrodzenia w miesiącu to pozycja z brutto 0.
     brutto = (
@@ -2559,6 +2556,7 @@ def dodaj_pozycje_listy_plac(
     )
     kwoty = {pole: getattr(wynik, pole) for pole in (*lista_plac.KWOTY_POZYCJI, *lista_plac.KWOTY_MIESIECZNE)}
     podstawa = _podstawa_zaliczki(conn, umowa)
+    stan = lista_plac.stan_zatwierdzonych_osoby(conn, umowa.ubezpieczony_id, lata=_lata_listy(lista))
     with operacja(conn, kontekst), transakcja(conn):
         try:
             id_nowy = lista_plac.wstaw_pozycje(
@@ -2570,6 +2568,7 @@ def dodaj_pozycje_listy_plac(
                 godziny=godziny,
                 dni_przepracowane=dni_przepracowane,
                 podstawa_zaliczki=podstawa,
+                stan_zatwierdzonych=stan,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -3052,6 +3051,8 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
         raise NieprawidloweDaneError(
             f"Zasiłek wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
         )
+    if kod_swiadczenia == "313":
+        _sprawdz_okres_zasilkowy(conn, umowa_id, okres_od, okres_do, przyczyna_100)
     _sprawdz_pola_kodu(
         kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac, dziecko_do_2_lat, na_dzien=okres_od
     )
@@ -3150,10 +3151,16 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 f"({istniejacy.okres_od.isoformat()}–{istniejacy.okres_do.isoformat()}).",
                 kod="place.okres",
             )
-    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
         raise NieprawidloweDaneError(
             f"Zasiłek {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na wynagrodzenie za czas choroby tej "
             "osoby na liście płac (art. 92 KP). Ten sam dzień nie może być płatny dwa razy: zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
+    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Zasiłek {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na zasiłek tej osoby z innej umowy "
+            "(art. 11 ustawy zasiłkowej). Ten sam dzień nie może być płatny dwa razy: zostaw jeden z wpisów.",
             kod="place.okres",
         )
     if kwota is not None and lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
@@ -3542,6 +3549,17 @@ def _sprawdz_wniosek_30a(
             kod="place.nieobecnosci",
         )
     return wniosek, porod
+
+
+def _sprawdz_okres_zasilkowy(
+    conn: sqlite3.Connection, umowa_id: int, okres_od: date, okres_do: date, przyczyna_100: str | None
+) -> None:
+    """Art. 8 i 9 ustawy zasiłkowej: zasiłek chorobowy tej umowy z dnia `okres_od` nie przekracza limitu okresu
+    zasiłkowego. Wchodzą zasiłki 313 i dni wynagrodzenia za chorobę (331) zapisane w programie; niezdolności sprzed
+    wdrożenia programu w bazie nie ma."""
+    wczesniej = [(z.okres_od, z.okres_do, z.przyczyna_100) for z in place_zasilek_zus.chorobowe_umowy(conn, umowa_id)]
+    wczesniej += [(od, do, None) for od, do in lista_plac.okresy_choroby_wynagrodzenia_umowy(conn, umowa_id)]
+    place_zasilki.sprawdz_okres_zasilkowy(wczesniej, okres_od, okres_do, przyczyna_100)
 
 
 def _sprawdz_limit_opieki(
@@ -4008,10 +4026,17 @@ def dodaj_nieobecnosc_listy_plac(
                 f"({istniejaca.okres_od.isoformat()}–{istniejaca.okres_do.isoformat()}).",
                 kod="place.okres",
             )
-    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
         raise NieprawidloweDaneError(
             f"Wynagrodzenie za czas choroby {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na zasiłek ZUS "
             "tej osoby (art. 92 KP i art. 11 ustawy zasiłkowej). Ten sam dzień nie może być płatny dwa razy: "
+            "zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
+    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie za czas choroby {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na inną "
+            "nieobecność tej osoby na liście płac (art. 92 KP). Ten sam dzień nie może być płatny dwa razy: "
             "zostaw jeden z wpisów.",
             kod="place.okres",
         )
@@ -4386,6 +4411,38 @@ def _sprawdz_skladki_studenta(umowa: kartoteka.UmowaPlacowa, pozycja: lista_plac
         )
 
 
+def _lata_listy(lista: lista_plac.ListaPlac) -> tuple[int, int]:
+    """Rok wypłaty i rok należności listy: z nich zależy, które zatwierdzone pozycje wchodzą do narastania."""
+    return lista.data_wyplaty.year, int(lista.miesiac_naleznosci[:4])
+
+
+def _sprawdz_stan_zatwierdzonych(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Pozycja liczy narastanie z zatwierdzonych list osoby w chwili dodania. Gdy od tej chwili zatwierdzono
+    inną listę tej osoby w tych latach, pozycja liczyła się na innym stanie, a zatwierdzenie jej nie przelicza.
+    Pozycja sprzed migracji 0339 nie ma zapisanego stanu, więc też odmowa: program nie zgaduje, na czym ją liczono."""
+    lata = _lata_listy(lista)
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        zapisany = lista_plac.stan_pozycji(conn, pozycja.id)
+        obecny = lista_plac.stan_zatwierdzonych_osoby(conn, umowa.ubezpieczony_id, lata=lata)
+        if zapisany != obecny:
+            przyczyna = (
+                "sprzed migracji 0339, która zapisuje stan przy dodaniu"
+                if zapisany is None
+                else "od jej dodania zatwierdzono inną listę tej osoby"
+            )
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja.id} (umowa nr {umowa.id}) jest policzona na innym stanie zatwierdzonych list "
+                f"tej osoby niż obecny: {przyczyna}. Zatwierdzenie nie przelicza pozycji, więc lista się nie zatwierdzi. "
+                "Usuń tę pozycję z roboczej listy (`place lista pozycja-usun`), dodaj ją ponownie i zatwierdź listę.",
+                kod="place.stan_listy",
+            )
+
+
 def _sprawdz_inna_robocza_tej_osoby(conn: sqlite3.Connection, lista: lista_plac.ListaPlac) -> None:
     """Sumy KUP i pomniejszenia liczono tylko z list zatwierdzonych i z tej listy. Gdy inna robocza lista tego
     miesiąca ma pozycję tej samej osoby, obie liczyły KUP bez siebie: zatwierdzenie obu dałoby podwójny KUP."""
@@ -4463,6 +4520,7 @@ def zatwierdz_liste_plac(
             _sprawdz_dzielo_na_rzecz_pracodawcy(umowa_pozycji)
             _sprawdz_skladki_studenta(umowa_pozycji, pozycja)
     _sprawdz_inna_robocza_tej_osoby(conn, lista)
+    _sprawdz_stan_zatwierdzonych(conn, lista, pozycje)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(conn, lista, pozycje)
 
@@ -5614,6 +5672,19 @@ def _wynagrodzenie_platnika(pobrany_podatek: Decimal, stawka: Decimal) -> int:
     return int((pobrany_podatek * stawka).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
+def _odmow_gdy_robocza_lista_roku(conn: sqlite3.Connection, rok: int, *, dokument: str, kod: str) -> None:
+    """Odmowa, gdy jakakolwiek lista z wypłatą w `rok` jest robocza. Jej wypłat nie ma w sumach PIT-4R, PIT-11
+    ani PIT-8AR, a zatwierdzenie po wydaniu informacji nie da się już wystawić ponownie. Ta sama reguła
+    dla każdego dokumentu rocznego, żeby okno, strona i CLI odmawiały tak samo."""
+    for lista in lista_plac.lista_list(conn):
+        if lista.data_wyplaty.year == rok and lista.status == lista_plac.STATUS_ROBOCZY:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista.id} (wypłata {lista.data_wyplaty.isoformat()}) jest robocza. "
+                f"{dokument} nie wykaże jej wypłat: zatwierdź ją albo usuń, zanim powstanie {dokument}.",
+                kod=kod,
+            )
+
+
 def zbuduj_pit4r(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
 ) -> tuple[bytes, str]:
@@ -5634,14 +5705,8 @@ def zbuduj_pit4r(
             f"(art. 38 ust. 1a i art. 42 ust. 1a ustawy o PIT), więc zbuduj ją po 31 grudnia {rok}.",
             kod="place.pit4r",
         )
+    _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-4R", kod="place.pit4r")
     za_rok = [lista for lista in lista_plac.lista_list(conn) if lista.data_wyplaty.year == rok]
-    for lista in za_rok:
-        if lista.status == lista_plac.STATUS_ROBOCZY:
-            raise NieprawidloweDaneError(
-                f"Lista płac nr {lista.id} (wypłata {lista.data_wyplaty.isoformat()}) jest robocza. "
-                "PIT-4R nie wykaże jej wypłat: zatwierdź ją albo usuń, zanim zbudujesz deklarację.",
-                kod="place.pit4r",
-            )
     zatwierdzone = [lista for lista in za_rok if lista.status == lista_plac.STATUS_ZATWIERDZONA]
     if not zatwierdzone:
         raise NieprawidloweDaneError(
@@ -6128,6 +6193,7 @@ def wystaw_pit11(
     transakcji, a przy błędzie pliki z tej partii są usuwane."""
     if korekta and pesel is None:
         raise NieprawidloweDaneError("Korekta PIT-11 dotyczy jednej osoby: podaj jej PESEL.", kod="place.pit11")
+    _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-11", kod="place.pit11")
     pozycje = place_pit11.pozycje_zatwierdzone_roku(conn, rok)
     if pesel is not None:
         osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
@@ -6523,6 +6589,7 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
             f"kwoty za cały rok, więc zbuduj go po 31 grudnia {rok}.",
             kod="place.pit8ar",
         )
+    _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-8AR", kod="place.pit8ar")
     przychody = place_pit8ar.przychody_roku(conn, rok)
     ryczalt = _ryczalt_zlecen_miesiecy(conn, rok)
     zapisane = zapisane_wiersze_pit8ar_roku(conn, rok=rok)
