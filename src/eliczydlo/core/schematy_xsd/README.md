@@ -422,6 +422,13 @@ Główny schemat i trzy załączniki skali (`PIT_B(23)_Z36`, `PIT_BR(7)_Z36`, `P
 | `SSE_A(2)_Z_v11-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSEA/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSEA/SSE_A(2)_Z_v11-0E.xsd` | `0307ff7e66353ae1ef3b2ad0814789a9437e217a69190e5b81ed99d24c3fecdd` |
 | `SSE-R_A(3)_Z_v11-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSERA/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSERA/SSE-R_A(3)_Z_v11-0E.xsd` | `4cf729ffdd4abe2d5a6fd9a857318073eb98bf6ae696e91402932a7418c788a8` |
 
+## KEDU 5.7 — dokumenty ZUS
+
+| Plik | `targetNamespace` | Powód obecności |
+|---|---|---|
+| `kedu_5_7.xsd` | `http://www.zus.pl/2026/KEDU_5_7` | Schemat KEDU dla specyfikacji EWD 2.27 (BIP ZUS). Waliduje pliki z `zus/kedu.py` i `zus/kedu_platnika.py`. |
+| `xmldsig-core-schema.xsd` | `http://www.w3.org/2000/09/xmldsig#` | Schemat W3C, importowany przez `kedu_5_7.xsd`. Czujka nie porównuje jego skrótu (`BEZ_ADRESU` w `src/scripts/sprawdz_wzory.py`). |
+
 ## PIT-36L(21) — zeznanie roczne, podatek liniowy
 
 Wzór po roku wybiera `podatki/wzory_pit36l/`, XML waliduje `podatki/pit36l_xml.py`.
