@@ -78,6 +78,7 @@ _POL_ZAKSIEGUJ = "lista_plac_zaksieguj"
 _POL_USUN_LISTE = "lista_plac_usun_liste"
 _POL_USUN_POZYCJE = "lista_plac_usun_pozycje"
 _POL_RODZAJ_POZYCJI = "lista_plac_rodzaj_pozycji"
+_POL_AUTORSKIE_POZYCJI = "lista_plac_autorskie_pozycji"
 
 _KOLUMNY_LIST = (
     "Numer",
@@ -592,6 +593,8 @@ class EkranListaPlac(QWidget):
         self._przycisk_usun_pozycje.clicked.connect(self._usun_pozycje)
         self._przycisk_rodzaj_pozycji = QPushButton("Rodzaj umowy pozycji…")
         self._przycisk_rodzaj_pozycji.clicked.connect(self._rodzaj_pozycji)
+        self._przycisk_autorskie_pozycji = QPushButton("Brutto z praw autorskich…")
+        self._przycisk_autorskie_pozycji.clicked.connect(self._autorskie_pozycji)
 
         pasek_list = QHBoxLayout()
         pasek_list.addWidget(self._przycisk_nowa)
@@ -606,6 +609,7 @@ class EkranListaPlac(QWidget):
         pasek_pozycji.addWidget(self._przycisk_ewidencja)
         pasek_pozycji.addWidget(self._przycisk_usun_pozycje)
         pasek_pozycji.addWidget(self._przycisk_rodzaj_pozycji)
+        pasek_pozycji.addWidget(self._przycisk_autorskie_pozycji)
         pasek_pozycji.addWidget(self._przycisk_nieobecnosc)
         pasek_pozycji.addWidget(self._przycisk_ekwiwalent)
         pasek_pozycji.addStretch()
@@ -913,6 +917,7 @@ class EkranListaPlac(QWidget):
         pozycja = self._zaznaczona_pozycja()
         self._przycisk_usun_pozycje.setEnabled(wolne and robocza and pozycja is not None)
         self._przycisk_rodzaj_pozycji.setEnabled(wolne and pozycja is not None)
+        self._przycisk_autorskie_pozycji.setEnabled(wolne and pozycja is not None)
         self._przycisk_przekazanie_ppk.setEnabled(wolne and zatwierdzona and lista is not None)
         # „Zaksięguj” tylko dla zatwierdzonej listy bez wpisu: drugie księgowanie jest odmową.
         self._przycisk_zaksieguj.setEnabled(
@@ -1080,18 +1085,10 @@ class EkranListaPlac(QWidget):
         )
 
     def _rodzaj_pozycji(self) -> None:
-        """Wpisuje rodzaj umowy pozycji bez niego (pozycja sprzed migracji 0343). Ta sama usługa co CLI i strona."""
+        """Wpisuje albo poprawia rodzaj umowy pozycji. Odmowę (rodzaj z chwili naliczenia, ryczałt) mówi usługa, ta sama co CLI i strona."""
         lista = self._zaznaczona_lista()
         pozycja = self._zaznaczona_pozycja()
         if lista is None or pozycja is None:
-            return
-        if pozycja.rodzaj_umowy is not None:
-            QMessageBox.information(
-                self,
-                "Rodzaj umowy pozycji",
-                f"Pozycja nr {pozycja.id} ma już rodzaj umowy: {_RODZAJE[pozycja.rodzaj_umowy]}. "
-                "Rodzaju z chwili naliczenia to polecenie nie zmienia.",
-            )
             return
         etykiety = {etykieta: kod for kod, etykieta in _RODZAJE.items()}
         wybor, zatwierdzono = QInputDialog.getItem(
@@ -1119,6 +1116,30 @@ class EkranListaPlac(QWidget):
             opis=f"Rodzaj umowy pozycji nr {pozycja.id} na liście płac nr {lista.numer or lista.id}.",
             pozycja_id=pozycja.id,
             rodzaj=etykiety[wybor],
+        )
+
+    def _autorskie_pozycji(self) -> None:
+        """Wpisuje brutto z praw autorskich pozycji z KUP bez tej kwoty (pozycja sprzed migracji 0343). Ta sama usługa co CLI i strona."""
+        lista = self._zaznaczona_lista()
+        pozycja = self._zaznaczona_pozycja()
+        if lista is None or pozycja is None:
+            return
+        kwota, zatwierdzono = QInputDialog.getText(
+            self,
+            "Brutto z praw autorskich",
+            f"Brutto z praw autorskich pozycji nr {pozycja.id} z dokumentów (zł, z groszami). Kwot wynagrodzenia "
+            "pozycji to nie zmienia; nie może być większe od brutto pozycji.",
+        )
+        if not zatwierdzono:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_AUTORSKIE_POZYCJI,
+            polecenia.ustaw_autorskie_pozycji_listy_plac,
+            opis=f"Brutto z praw autorskich pozycji nr {pozycja.id} na liście płac nr {lista.numer or lista.id}.",
+            pozycja_id=pozycja.id,
+            kwota_tekst=kwota,
         )
 
     def _przekazanie_ppk(self) -> None:

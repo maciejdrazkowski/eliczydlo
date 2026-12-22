@@ -180,6 +180,7 @@ def dodaj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?rok={rok_i}",
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -209,6 +210,7 @@ def usun(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?rok={rok_i}",
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -229,4 +231,5 @@ def wydruk(request: Request, token_operacji: str = Form(""), rok: str = Form("")
         tytul="Wydruk daniny solidarnościowej",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
     )

@@ -164,16 +164,53 @@ def test_malzonek_w_polowie_odmawia_bez_zapisu(klient, csrf_sesji, baza_ksiegowa
 
 
 @pokrywa_mutacje("zapisz_dane_pit36")
-def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, csrf_sesji, baza_ksiegowa):
-    token = "pit36-dane-powtorka-0001"
+def test_inne_dane_z_tym_samym_tokenem_to_nowy_zapis(klient, csrf_sesji, baza_ksiegowa):
+    # Skrót danych w kluczu operacji: ten sam token z innym województwem to drugi zapis, a nie odtworzenie pierwszego.
+    token = "pit36-dane-inne-0001"
     _dane(klient, csrf_sesji, token=token)
 
     odp = _dane(klient, csrf_sesji, token=token, wojewodztwo="łódzkie")
 
     assert odp.status_code == 200
+    assert "Dane zeznania PIT-36 za 2026 zapisane." in tekst_strony(odp)
     assert baza_ksiegowa.execute("SELECT wojewodztwo FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (
-        "mazowieckie",
+        "łódzkie",
     )
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_ten_sam_formularz_z_tym_samym_tokenem_to_powtorka(klient, csrf_sesji, baza_ksiegowa):
+    token = "pit36-dane-powtorka-0001"
+    _dane(klient, csrf_sesji, token=token)
+
+    odp = _dane(klient, csrf_sesji, token=token)
+
+    assert odp.status_code == 200
+    assert "nic nie zapisano drugi raz" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (1,)
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_odmowa_malzonka_zwalnia_token_i_poprawiony_zapis_sie_wykonuje(klient, csrf_sesji, baza_ksiegowa):
+    token = "pit36-dane-zwolnienie-0001"
+    odmowa = _dane(klient, csrf_sesji, token=token, malzonek_nip="1112223334")
+    assert "Dane małżonka są w komplecie" in tekst_strony(odmowa)
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (0,)
+
+    pelny = {
+        "malzonek_nip": "5260250274",
+        "malzonek_imie": "Anna",
+        "malzonek_nazwisko": "Testowa",
+        "malzonek_data_urodzenia": "1982-03-04",
+        "malzonek_przychod": "0",
+        "malzonek_koszty": "0",
+        "malzonek_zaliczka": "0",
+        "malzonek_skladki_spoleczne": "0",
+        "malzonek_sposob_zaliczek": "kwartalne",
+    }
+    poprawka = _dane(klient, csrf_sesji, token=token, **pelny)
+    assert "Dane zeznania PIT-36 za 2026 zapisane." in tekst_strony(poprawka)
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (1,)
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])

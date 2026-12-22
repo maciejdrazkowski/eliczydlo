@@ -340,6 +340,61 @@ def test_zla_wplata_wraca_jako_odmowa_bez_wiersza_a_zly_ksztalt_to_400(klient, c
     assert brak.status_code == 200
 
 
+@pytest.mark.parametrize(("kwota_drugi", "zapisow", "komunikat"), [
+    ("200,00", 2, "Zapisano wpłatę"),
+    ("100,50", 1, "nic nie zapisano drugi raz"),
+])
+def test_skrot_danych_wplaty_inne_dane_to_zapis_a_te_same_to_powtorka(
+    klient, csrf_sesji, baza_ksiegowa, kwota_drugi, zapisow, komunikat
+):
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji)).status_code == 200
+    drugi = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, kwota_wplaty=kwota_drugi))
+    assert drugi.status_code == 200
+    assert komunikat in drugi.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(zapisow,)]
+
+
+def test_odmowa_wplaty_zwalnia_token_i_poprawiona_kwota_sie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    """Zła kwota to odmowa bez wiersza. Poprawiona, wysłana tym samym tokenem, zapisuje jedną wpłatę, a jej
+    powtórka nie dopisuje drugiej."""
+    zla = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, kwota_wplaty="abc"))
+    assert "nie jest poprawną kwotą" in zla.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
+    dobra = klient.post("/podatki/wplata", data=_wplata(csrf_sesji))
+    assert dobra.status_code == 200 and "Zapisano wpłatę" in dobra.text
+    klient.post("/podatki/wplata", data=_wplata(csrf_sesji))
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(1,)]
+
+
+def test_usuniecie_nieistniejacej_wplaty_zwalnia_token_i_to_samo_wyslanie_usuwa_wplate(klient, csrf_sesji, baza_ksiegowa):
+    """Numer wpłaty jest w kluczu operacji, więc oba wysłania mają ten sam numer i ten sam token: najpierw wpłaty nr 1
+    nie ma, potem jest. Bez zwolnienia tokenu drugie wysłanie oddałoby zapamiętaną odmowę."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "u2", "id_wplaty": "1"}
+    brak = klient.post("/podatki/wplata/usun", data=dane)
+    assert "Usunięto wpłatę" not in brak.text
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=TOKEN + "w")).status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT id FROM wplata") == [(1,)]
+    odp = klient.post("/podatki/wplata/usun", data=dane)
+    assert "Usunięto wpłatę" in odp.text, odp.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
+
+
+def test_okres_nieistniejacej_wplaty_zwalnia_token_i_to_samo_wyslanie_dochodzi_do_uslugi(
+    klient, csrf_sesji, baza_ksiegowa
+):
+    """Oba wysłania mają ten sam numer wpłaty i ten sam token: najpierw wpłaty nr 1 nie ma, potem jest. Drugie dochodzi
+    do usługi, która odmawia z innego powodu (JDG ma zaliczkę PIT, a okres wskazuje się tylko dla CIT). Bez zwolnienia
+    tokenu wróciłaby zapamiętana odmowa „Nie ma wpłaty”."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "o2", "id_wplaty": "1", "okres_obrotowy": "1"}
+    brak = klient.post("/podatki/wplata/okres", data=dane)
+    assert "Nie ma wpłaty" in brak.text, brak.text
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=TOKEN + "w")).status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT id FROM wplata") == [(1,)]
+    odp = klient.post("/podatki/wplata/okres", data=dane)
+    assert "tylko przy zaliczce CIT" in odp.text, odp.text
+    assert wiersze(baza_ksiegowa, "SELECT okres_obrotowy_id FROM wplata") == [(None,)]
+
+
 def test_skladki_spoleczne_wlasciciela_sa_na_stronie_i_zapisuja_sie_jak_w_cli(klient, csrf_sesji, baza_ksiegowa):
     """Nowy rodzaj jest w wyborze strony (pole `rodzaj` z listy domeny) i zapis idzie tą samą
     usługą co CLI i okno: wiersz z kwotą w postaci dziesiętnej, a nie napisu z formularza."""

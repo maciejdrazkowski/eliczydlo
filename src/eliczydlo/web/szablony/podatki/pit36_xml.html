@@ -1,5 +1,5 @@
 {% extends "baza.html" %}
-{% from "wspolne/makra.html" import komunikat, przycisk_pobrania with context %}
+{% from "wspolne/makra.html" import komunikat, nota_powtorki, przycisk_pobrania with context %}
 {% block tytul %}Zeznanie PIT-36 XML{% endblock %}
 {% block naglowek_tytul %}Zeznanie PIT-36 XML za {{ rok }}{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
@@ -11,6 +11,7 @@
   {% endif %}
   {% if komunikat_ulgi %}
     {{ komunikat("ok", komunikat_ulgi) }}
+    {% if powtorka_ulgi %}{{ nota_powtorki() }}{% endif %}
   {% endif %}
 
   <h3>Ulgi i odliczenia za {{ rok }}</h3>

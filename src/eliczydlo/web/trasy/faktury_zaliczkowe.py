@@ -93,8 +93,15 @@ def wykonanie(
                 f"{wynik.netto} zł netto."
             }
 
+        # Odmowa usługi pada przed pierwszym zapisem albo w transakcji, która się cofa, więc token wolno zwolnić.
+        # Eksport po zapisie wychodzi jako BazaError i ten wyjątek token zostawia zajęty.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"zaliczka_wykonanie:{klucz}", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            f"zaliczka_wykonanie:{klucz}",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Wykonanie zamówienia", wynik, stan)
 

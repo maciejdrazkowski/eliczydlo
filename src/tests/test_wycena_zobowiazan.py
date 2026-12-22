@@ -521,6 +521,35 @@ def test_cofnij_wycene_storno_kasuje_wiersz_i_pozwala_wycenic_ponownie(spolka) -
     assert ponownie.wyceny[0].roznica == Decimal("100.00")
 
 
+def test_odmowa_storna_przy_cofaniu_wyceny_zostawia_wycene_i_ewidencje_cit(spolka, monkeypatch) -> None:
+    """Wpisy ewidencji CIT kasują się przed stornem dekretów. Odmowa storna cofa także to kasowanie, więc wycena
+    i jej różnice podatkowe zostają razem."""
+    cfg, conn = spolka
+    _zadekretuj(cfg, conn)
+    _dodaj_okres_2028(conn)
+    okres = ksiegi_model.okres_dla_daty(conn, _KONIEC)
+    assert okres is not None
+    wynik = uslugi_ksiegi.wycen_zobowiazania_walutowe(
+        conn, kontekst=kontekst_testowy("wycena"), okres_id=okres.id, pobierz_kurs=_pobierz("4.35")
+    )
+    roznice_przed = [tuple(w) for w in conn.execute("SELECT * FROM roznica_podatkowa ORDER BY id").fetchall()]
+    assert len(roznice_przed) == 2
+
+    def odmow(*args, **kwargs):
+        raise KsiegiError("Storno odmówione.", kod="test.storno")
+
+    monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dekret", odmow)
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.cofnij_wycene_zobowiazania(
+            conn, kontekst=kontekst_testowy("cofnięcie"), wycena_id=wynik.wyceny[0].id
+        )
+
+    assert blad.value.kod == "test.storno"
+    assert [w.id for w in _wyceny(conn)] == [wynik.wyceny[0].id]
+    roznice_po = [tuple(w) for w in conn.execute("SELECT * FROM roznica_podatkowa ORDER BY id").fetchall()]
+    assert roznice_po == roznice_przed
+
+
 def test_brak_okresu_od_dnia_po_bilansie_odmawia_przed_zapisem(spolka) -> None:
     cfg, conn = spolka
     _zadekretuj(cfg, conn)
