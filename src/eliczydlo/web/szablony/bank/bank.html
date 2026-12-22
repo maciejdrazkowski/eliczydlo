@@ -447,7 +447,7 @@
       <p>Zamienia dopasowania bankowe na dekrety wpłat i rozliczenia rozrachunków (księgi rachunkowe).</p>
       {{ formularz_operacji("/bank/domknij-rozrachunki", "wynik-rozrachunkow", token_domknij, "Domknij rozrachunki") }}
       <h3>Zwrot albo dopłata zaliczki</h3>
-      <p class="przytlumiony">Pozycja wyciągu z kwotą ujemną to zwrot nadpłaty zaliczki, z dodatnią dopłata do zaliczki. Pozycja zwrotu nie ma dopasowania bankowego, więc lista nierozliczonych jej nie pokazuje; numery podaje się wprost. To ta sama usługa co w oknie Bank i w <code>ksiegi rozrachunki zaliczka-z-wyciagu</code>.</p>
+      <p class="przytlumiony">Kwota ujemna na pozycji wyciągu to zwrot nadpłaty zaliczki, dodatnia to dopłata do zaliczki. Pozycja zwrotu nie ma dopasowania bankowego, więc lista nierozliczonych jej nie pokazuje; numery podaje się wprost. To ta sama usługa co w oknie Bank i w <code>ksiegi rozrachunki zaliczka-z-wyciagu</code>.</p>
       <form method="post" action="/bank/zaliczka-z-wyciagu" hx-post="/bank/zaliczka-z-wyciagu" hx-target="#wynik-zaliczki" class="rozstrzygniecie">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="token_operacji" value="{{ token_zaliczka }}">

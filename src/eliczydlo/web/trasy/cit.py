@@ -422,7 +422,8 @@ def ujmij_zly_dlug(
     napisem; liczy ją usługa."""
     if not rozrachunek.strip().isdigit():
         raise HTTPException(status_code=400, detail="Wskaż numer rozrachunku.")
-    # Zła data to odmowa przed rezerwacją tokenu: wyjątek wewnątrz `wykonaj` skutkowałby błędem programu i zużytą tokenem.
+    # Zła data to odmowa przed rezerwacją tokenu. Wyjątek wewnątrz `wykonaj` byłby błędem programu
+    # i zamykałby token.
     zlozenie_zeznania = _data_zlozenia(zlozenie)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:

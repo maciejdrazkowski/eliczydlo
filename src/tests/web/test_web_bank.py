@@ -307,7 +307,6 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
     assert baza_ksiegowa.execute("SELECT count(*) FROM rozliczenie_rozrachunku").fetchone()[0] == przed + 1
 
 
-@pokrywa_mutacje("ksieguj_ruch_zaliczki_z_wyciagu")
 @pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_domkniecie_z_pominieta_pozycja_zostaje_na_ekranie_z_powodem(
@@ -346,6 +345,7 @@ def test_domkniecie_bez_pominietych_przeladowuje_widok(klient, csrf_sesji, ustaw
     assert odp.headers.get("HX-Refresh") == "true"
 
 
+@pokrywa_mutacje("ksieguj_ruch_zaliczki_z_wyciagu")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_zaliczka_z_wyciagu_odmawia_bez_pozycji_i_zapisu_nie_ma(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Strona zwrotu zaliczki woła tę samą usługę co CLI. Brak pozycji wyciągu to odmowa domeny przed

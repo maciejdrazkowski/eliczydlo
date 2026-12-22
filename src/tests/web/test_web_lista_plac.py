@@ -234,6 +234,7 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
     ]
 
 
+@pokrywa_mutacje("dodaj_nieobecnosc_listy_plac")
 def test_zwykla_choroba_z_pustym_polem_podstawy_zapisuje_sie_bez_wymagania(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
 ):
