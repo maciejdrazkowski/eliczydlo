@@ -236,6 +236,13 @@ def _zdanie_o_zerowych_skladkach(kod_tytulu: str, kwota: Decimal) -> str:
     return ""
 
 
+def _odlicza_zdrowotna_w_zaliczce(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy zaliczka za `okres` odlicza składkę zdrowotną. Odlicza tylko liniowiec (art. 30c ust. 2
+    ustawy o PIT). Na skali zaliczka jej nie odlicza, więc limit, kwota i zastrzeżenie o odliczeniu
+    nie dotyczą tej formy."""
+    return deklaracja.forma_w_okresie(conn, okres, cfg.data_rozpoczecia) == "liniowy"
+
+
 def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy: str) -> DaneZaliczki:
     """Liczy komplet danych ekranu Podatki dla `miesiac_docelowy`
     ('YYYY-MM') — narastająco od `cfg.data_rozpoczecia` albo od stycznia
@@ -261,9 +268,14 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     # wielkość, jaką `deklaracja.wylicz_narastajaco` już wzięła do
     # wyliczenia zaliczki. Gdyby okno liczyło odliczenie z innej podstawy
     # niż silnik, pokazywałoby liczbę niezgodną z kwotą do przelewu.
-    odliczenie = obliczenia.odliczenie_skladki_zdrowotnej(
-        wynik.skladka_zdrowotna_zaplacona_narastajaco,
-        limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+    liniowiec = _odlicza_zdrowotna_w_zaliczce(cfg, conn, miesiac_docelowy)
+    odliczenie = (
+        obliczenia.odliczenie_skladki_zdrowotnej(
+            wynik.skladka_zdrowotna_zaplacona_narastajaco,
+            limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+        )
+        if liniowiec
+        else Decimal("0")
     )
 
     zdanie_zerowe = _zdanie_o_zerowych_skladkach(
@@ -278,7 +290,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
             wynik.kod_tytulu_skladek
         ),
         zastrzezenie_skladka_zdrowotna=(
-            deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA
+            deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec else ""
         ),
         zastrzezenie_zaliczki=deklaracja.ZASTRZEZENIE_ZALICZKI_NALEZNE_NIE_ZAPLACONE,
         mikrorachunek_nip=cfg.firma_nip,
@@ -1179,6 +1191,7 @@ def dane_skladki_zdrowotnej(
 
     dane_zalicz = dane_zaliczki(cfg, conn, miesiac)
     wynik = dane_zalicz.wynik
+    liniowiec = _odlicza_zdrowotna_w_zaliczce(cfg, conn, miesiac)
 
     # Tabela "miesiąc po miesiącu" — miesiące roku składkowego od początku
     # działalności do `miesiac` włącznie, malejąco (najnowszy pierwszy),
@@ -1212,6 +1225,20 @@ def dane_skladki_zdrowotnej(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
     ).get(miesiac, Decimal("0"))
     status = _status_platnosci(wynik.skladka_zdrowotna, wplacono_miesiac)
+    # Limit odliczenia dotyczy tylko liniowca, więc na skali rubryki nie ma.
+    limit_rubryka = (
+        (
+            RubrykaWyliczenia(
+                etykieta="Limit rocznego odliczenia",
+                wartosc=f"{formatuj_kwote(limit_odliczenia.wartosc)} zł",
+                zrodlo=limit_odliczenia.zrodlo,
+                klucz=rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+                wartosc_dec=limit_odliczenia.wartosc,
+            ),
+        )
+        if liniowiec
+        else ()
+    )
 
     wyliczenie = (
         RubrykaWyliczenia(
@@ -1227,13 +1254,7 @@ def dane_skladki_zdrowotnej(
             klucz=rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
             wartosc_dec=minimum.wartosc,
         ),
-        RubrykaWyliczenia(
-            etykieta="Limit rocznego odliczenia",
-            wartosc=f"{formatuj_kwote(limit_odliczenia.wartosc)} zł",
-            zrodlo=limit_odliczenia.zrodlo,
-            klucz=rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
-            wartosc_dec=limit_odliczenia.wartosc,
-        ),
+        *limit_rubryka,
         RubrykaWyliczenia(
             etykieta="Miesiąc podstawy naliczenia",
             wartosc=wynik.miesiac_podstawy_skladki,
@@ -1302,7 +1323,9 @@ def dane_skladki_zdrowotnej(
         + _zdanie_o_zerowych_skladkach(
             wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac
         ),
-        zastrzezenie_skladka_zdrowotna=deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA,
+        zastrzezenie_skladka_zdrowotna=(
+            deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec else ""
+        ),
         kod_tytulu_ubezpieczenia_dra=(
             f"{podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)}"
         ),
