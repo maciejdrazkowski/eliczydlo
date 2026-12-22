@@ -659,3 +659,27 @@ def test_platnosc_w_euro_ponad_brutto_nie_daje_kolejnej_sankcji_ani_kosztu(conn,
         f"zaplata-poza-mpp-koszt:{przelewy[0]}",
         f"zaplata-poza-mpp-koszt:{przelewy[1]}",
     ]
+
+
+def test_przydzialy_rozdzialu_poza_mpp_licza_sankcje_od_swojej_kwoty_raz_od_faktury(conn, tmp_path):
+    """Dwie faktury z P_18A = 1 powyżej progu: 24 600,00 zł (VAT 4 600,00 zł) i 18 450,00 zł (VAT 3 450,00 zł).
+    Jeden przelew 43 050,00 zł rozdzielony na obie, odpowiedź „nie”: każdy przydział ma `zaplata_mpp = 0`.
+    Sankcja to 30 % VAT każdej faktury z osobna: 1 380,00 zł i 1 035,00 zł, każda raz. Liczenie całego przelewu
+    dałoby 2 415,00 zł przy każdej. Każda pozycja ma własny identyfikator (`pozycja-faktura`)."""
+    f1 = _zakup(conn, tmp_path, numer="SP-1", brutto="24600.00", vat="4600.00")
+    f2 = _zakup(conn, tmp_path, numer="SP-2", brutto="18450.00", vat="3450.00")
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-43050.00")
+    dop.rozdziel_zaplate_zakupu(
+        conn, pozycja, przydzialy=[(f1, Decimal("24600.00")), (f2, Decimal("18450.00"))], zaplata_mpp=False
+    )
+
+    sankcje = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "sankcja" in p.identyfikator]
+
+    assert [p.identyfikator for p in sankcje] == [
+        f"zaplata-poza-mpp-sankcja:{pozycja}-{f1}",
+        f"zaplata-poza-mpp-sankcja:{pozycja}-{f2}",
+    ]
+    assert "1380,00" in sankcje[0].tytul
+    assert "1035,00" in sankcje[1].tytul
+    assert "24600,00" in sankcje[0].zdanie and not _kwota_w_tekscie(sankcje[0].zdanie, "43050,00")
+    assert "18450,00" in sankcje[1].zdanie and not _kwota_w_tekscie(sankcje[1].zdanie, "43050,00")

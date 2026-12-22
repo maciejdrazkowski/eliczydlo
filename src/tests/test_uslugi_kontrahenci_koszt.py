@@ -104,6 +104,32 @@ def test_mieszana_zaplata_z_wyciagu_wyklucza_tylko_czesc_spoza_wykazu(conn):
     assert wynik.wylaczenia == ((2026, 12, Decimal("8000.00")),)
 
 
+def test_przydzial_rozdzialu_jest_zaplata_w_komunikacie_kosztu(conn):
+    """Faktura 15.12.2026 na 18 000 zł opłacona przydziałem 18 000 zł z przelewu spoza wykazu (pozycja wyciągu bez FK,
+    przydział w `wyciag_pozycja_przypisanie_zakup`). Komunikat widzi tę zapłatę z kwotą przydziału: bez znacznika MPP
+    wyłącza 18 000 zł w 12.2026, a przydział z MPP już nie wyłącza."""
+    faktura_id = _zasiej_fakture(conn, "18000.00", "2026-12-15", "FZ/R1")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "18000.00", "2026-12-15", _RACHUNEK_SPOZA, "hPR1")
+    pozycja = conn.execute("SELECT id FROM wyciag_pozycja WHERE hash_pozycji = 'hPR1'").fetchone()[0]
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = NULL WHERE id = ?", (pozycja,))
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze, zaplata_mpp) "
+        "VALUES (?, ?, 1800000, NULL)",
+        (pozycja, faktura_id),
+    )
+    conn.commit()
+
+    bez_znacznika = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    assert bez_znacznika.wylaczenia == ((2026, 12, Decimal("18000.00")),)
+
+    conn.execute("UPDATE wyciag_pozycja_przypisanie_zakup SET zaplata_mpp = 1 WHERE pozycja_id = ?", (pozycja,))
+    conn.commit()
+
+    z_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+    assert z_mpp.wylaczenia == ()
+
+
 def test_zaw_nr_zapisany_przywraca_koszt_zaplaty_spoza_wykazu(conn):
     """Zapłata 10.02.2027 na 20 000 zł, rachunek spoza wykazu, faktura z
     15.12.2026. Bez ZAW-NR koszt wypada w 02.2027. Po zapisaniu ZAW-NR

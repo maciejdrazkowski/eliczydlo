@@ -15,8 +15,11 @@ from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
-from tests.conftest import oznacz_podmiot
+from eliczydlo.uslugi import prognoza_gotowki
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 NIP_DOSTAWCY = "1112223344"
 IDENTYFIKATOR = "A" * 35  # 35 znaków, jak wymaga migracja 0234
@@ -370,3 +373,99 @@ def test_cofniecie_rozdzialu_zapisuje_znacznik_mpp_w_dzienniku(conn, tmp_path):
     ).fetchone()[0]
     # 24 600,00 zł to 2 460 000 groszy; znacznik 1 to odpowiedź „tak” zapisana przy rozdziale.
     assert json.loads(dane_przed)["przydzialy"] == [{"faktura_id": mpp, "kwota_grosze": 2460000, "zaplata_mpp": 1}]
+
+
+@pytest.mark.parametrize(
+    ("opis", "zaplacone", "bez_znacznika"),
+    [
+        # /VAT/ 8 050,00 zł to suma VAT obu faktur MPP (4 600,00 + 3 450,00): każda dostaje swój VAT.
+        ("PRZELEW /VAT/8050,00", {"f1": "4600.00", "f2": "3450.00"}, set()),
+        # /VAT/ 4 600,00 zł to VAT pierwszej faktury: tylko ona go dostaje, druga zostaje bez znacznika.
+        ("PRZELEW /VAT/4600,00", {"f1": "4600.00"}, {"f2"}),
+        # /VAT/ 1 000,00 zł nie pasuje do żadnej faktury ani do sumy: żadna nie dostaje VAT.
+        ("PRZELEW /VAT/1000,00", {}, {"f1", "f2"}),
+        # Bez podpola /VAT/ przelew nie rozstrzyga progu dla żadnej faktury.
+        ("PRZELEW ZA FV", {}, {"f1", "f2"}),
+    ],
+)
+def test_jpk_przydzialy_mpp_rozdzielaja_vat_przelewu_na_faktury(conn, tmp_path, opis, zaplacone, bez_znacznika):
+    # Jeden przelew 43 050,00 zł na dwie faktury MPP: 24 600,00 zł (VAT 4 600,00) i 18 450,00 zł (VAT 3 450,00).
+    f1 = _faktura_zakupu_p18a(conn, tmp_path, nr="JP-1", brutto="24600.00", vat="4600.00", p18a="1")
+    f2 = _faktura_zakupu_p18a(conn, tmp_path, nr="JP-2", brutto="18450.00", vat="3450.00", p18a="1")
+    pozycja = _wydatek(conn, kwota="-43050.00", data="2027-01-05", opis=opis)
+    dop.rozdziel_zaplate_zakupu(
+        conn, pozycja, przydzialy=[(f1, Decimal("24600.00")), (f2, Decimal("18450.00"))], zaplata_mpp=True
+    )
+    ids = {"f1": f1, "f2": f2}
+
+    zaplaty = {z.faktura_zakupu_id: (z.vat_mpp, z.vat_faktury) for z in jpk_dane._zaplaty_mpp(conn)}
+    assert zaplaty == {ids[nazwa]: (Decimal(vat), Decimal(vat)) for nazwa, vat in zaplacone.items()}
+    assert set(jpk_dane._zakupy_bez_znacznika_mpp(conn)) == {ids[nazwa] for nazwa in bez_znacznika}
+
+
+def test_znacznik_mpp_rozdzielonej_zaplaty_zmienia_tylko_wskazany_przydzial(conn, tmp_path):
+    # Przelew 24 830,00 zł: faktura MPP 24 600,00 zł (P_18A = 1) i zwykła 230,00 zł (P_18A = 0). Odpowiedź „tak”
+    # daje znacznik 1 pierwszej i NULL drugiej. Zmiana na „nie” dotyczy tylko pierwszej: druga zostaje NULL.
+    mpp = _faktura_zakupu_p18a(conn, tmp_path, nr="UZ-1", brutto="24600.00", vat="4600.00", p18a="1")
+    zwykla = _faktura_zakupu_p18a(conn, tmp_path, nr="UZ-2", brutto="230.00", vat="39.76", p18a="0")
+    pozycja = _wydatek(conn, kwota="-24830.00", data="2027-01-05")
+    dop.rozdziel_zaplate_zakupu(
+        conn, pozycja, przydzialy=[(mpp, Decimal("24600.00")), (zwykla, Decimal("230.00"))], zaplata_mpp=True
+    )
+    assert _znaczniki(conn) == [(mpp, 1), (zwykla, None)]
+
+    dop.ustaw_znacznik_mpp(conn, pozycja, zaplata_mpp=False, faktura_id=mpp)
+
+    assert _znaczniki(conn) == [(mpp, 0), (zwykla, None)]
+    dane_przed, dane_po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'znacznik_mpp_ustawiony' "
+        "ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert json.loads(dane_przed) == {"id": pozycja, "faktura_id": mpp, "zaplata_mpp": 1}
+    assert json.loads(dane_po) == {"id": pozycja, "faktura_id": mpp, "zaplata_mpp": 0}
+
+    with pytest.raises(BankError) as bez_faktury:
+        dop.ustaw_znacznik_mpp(conn, pozycja, zaplata_mpp=True)
+    assert bez_faktury.value.kod == "bank.mpp_rozdzial_bez_faktury"
+
+    with pytest.raises(BankError) as obca:
+        dop.ustaw_znacznik_mpp(conn, pozycja, zaplata_mpp=True, faktura_id=999999)
+    assert obca.value.kod == "bank.mpp_nie_przydzial"
+    assert _znaczniki(conn) == [(mpp, 0), (zwykla, None)]
+
+
+def test_prognoza_zostawia_reszte_po_przydziale_a_oplacona_znika(conn):
+    # Faktura 1 230,00 zł, przydział 230,00 zł: zostaje reszta 1 000,00 zł. Faktura 500,00 zł opłacona przydziałem
+    # w całości znika z nieopłaconych. Wydatek 730,00 zł = 230,00 + 500,00.
+    czesciowa = _faktura_zakupu(conn, nr="PR-1", brutto="1230.00")
+    calosc = _faktura_zakupu(conn, nr="PR-2", brutto="500.00")
+    pozycja = _wydatek(conn, kwota="-730.00", data="2026-09-05")
+    dop.rozdziel_zaplate_zakupu(
+        conn, pozycja, przydzialy=[(czesciowa, Decimal("230.00")), (calosc, Decimal("500.00"))]
+    )
+
+    zakupy = prognoza_gotowki._zakupy_prognozy(conn, date(2026, 9, 10))
+
+    assert [(z.numer, z.brutto) for z in zakupy] == [("FZ/PR-1", Decimal("1000.00"))]
+
+
+def test_klient_przekazuje_odpowiedz_mpp_do_rozdzialu(conn, monkeypatch):
+    # Wrapper klienta niesie `zaplata_mpp` do usługi; bez odpowiedzi przekazuje None, a nie wartość domyślną.
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(conn_, pozycja_id, **kwargs):
+        przekazane.clear()
+        przekazane.update(kwargs, pozycja_id=pozycja_id)
+
+    monkeypatch.setattr(klienci_polecenia.uslugi_bank, "rozdziel_zaplate_zakupu", _zapamietaj)
+    klienci_polecenia.rozdziel_zaplate_zakupu(
+        None, conn, 7, przydzialy=[(3, "230,00")], kontekst=kontekst_testowy("odpowiedz MPP"), zaplata_mpp=False
+    )
+    assert przekazane["zaplata_mpp"] is False
+    assert przekazane["pozycja_id"] == 7
+    assert przekazane["przydzialy"] == [(3, Decimal("230.00"))]
+
+    klienci_polecenia.rozdziel_zaplate_zakupu(
+        None, conn, 7, przydzialy=[(3, "230,00")], kontekst=kontekst_testowy("bez odpowiedzi")
+    )
+    assert przekazane["zaplata_mpp"] is None
