@@ -969,6 +969,10 @@ def pozycje_wyciagu_bez_rozliczenia(
                 SELECT 1 FROM rozliczenie_rozrachunku AS r
                  WHERE r.wyciag_pozycja_id = w.id
            )
+           AND NOT EXISTS (
+                SELECT 1 FROM zaliczka_ruch_wyciagu AS z
+                 WHERE z.pozycja_id = w.id
+           )
     """
     parametry: list[object] = []
     if od is not None:

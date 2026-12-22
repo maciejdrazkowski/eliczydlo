@@ -276,6 +276,16 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="brutto", konto="201"),
         ),
     ),
+    # Zwrot nadpłaty zaliczki odbiorcy z rachunku (wypłata z wyciągu): zdejmuje zobowiązanie 201 wobec
+    # odbiorcy, które zostało po korekcie zaliczki. Dopłata do zaliczki idzie schematem `zaliczka_wplata`.
+    "zwrot_zaliczki": SchematDekretu(
+        nazwa="zwrot_zaliczki",
+        opis="Zwrot nadpłaty zaliczki odbiorcy z rachunku bieżącego",
+        wiersze=(
+            WierszSchematu(rola="zaliczka", strona="Wn", zrodlo="brutto", konto="201"),
+            WierszSchematu(rola="srodki_pieniezne", strona="Ma", zrodlo="brutto", konto="130"),
+        ),
+    ),
     "zaliczka_faktura": SchematDekretu(
         nazwa="zaliczka_faktura",
         opis="Faktura zaliczkowa: VAT należny od otrzymanej zaliczki",
