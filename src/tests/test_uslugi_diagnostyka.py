@@ -32,7 +32,9 @@ from eliczydlo.uslugi import diagnostyka, harmonogram
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 
-def _wygeneruj_p12(*, not_valid_after: datetime, haslo: bytes | None = None) -> bytes:
+def _wygeneruj_p12(
+    *, not_valid_after: datetime, haslo: bytes | None = None, od: datetime | None = None
+) -> bytes:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test KSeF")])
     cert = (
@@ -41,7 +43,7 @@ def _wygeneruj_p12(*, not_valid_after: datetime, haslo: bytes | None = None) -> 
         .issuer_name(name)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime.now(UTC) - timedelta(days=1))
+        .not_valid_before(od if od is not None else datetime.now(UTC) - timedelta(days=1))
         .not_valid_after(not_valid_after)
         .sign(key, hashes.SHA256())
     )
@@ -476,3 +478,82 @@ def test_stan_systemu_izoluje_awarie_nieudanych_operacji(
     assert reguly_pozycja.status in ("ok", "uwaga")
     assert stan.zdarzenia_blad == ""
     assert stan.zdarzenia_24h == 1
+
+
+def _zapisz_certyfikat_za(cfg: Konfiguracja, dni: int) -> None:
+    """Certyfikat KSeF środowiska test, którego termin wypada `dni` dni od dziś (ujemne: już po terminie)."""
+    wygasa = datetime.combine(date.today() + timedelta(days=dni), time(12, 0), tzinfo=UTC)
+    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(
+        _wygeneruj_p12(not_valid_after=wygasa, od=wygasa - timedelta(days=365))
+    )
+
+
+def _pozycja_certyfikatu(cfg: Konfiguracja, conn: sqlite3.Connection) -> diagnostyka.PozycjaDiagnostyki:
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+    return next(p for p in stan.pozycje if p.obszar == "Certyfikat")
+
+
+def test_certyfikat_po_terminie_jest_uwaga_z_data_wygasniecia(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Wygasły 5 dni temu certyfikat nie może mieć statusu „ok”: wysyłki KSeF padają."""
+    _zapisz_certyfikat_za(cfg, -5)
+
+    pozycja = _pozycja_certyfikatu(cfg, conn)
+
+    assert pozycja.status == "uwaga"
+    assert "wygasł" in pozycja.szczegoly
+    assert (date.today() - timedelta(days=5)).isoformat() in pozycja.szczegoly
+
+
+@pytest.mark.parametrize(("dni", "status"), [(0, "uwaga"), (30, "uwaga"), (31, "ok")])
+def test_certyfikat_ostrzega_od_progu_30_dni_wlacznie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dni: int, status: str
+):
+    """Próg jak w skrzynce: termin za 30 dni już ostrzega, za 31 jeszcze nie."""
+    _zapisz_certyfikat_za(cfg, dni)
+
+    assert _pozycja_certyfikatu(cfg, conn).status == status
+
+
+def test_incydent_pokazuje_komunikat_bledu_z_dane_po_nie_powod(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Przyczyna awarii jest w `dane_po.komunikat`, a `reason` to tylko po co uruchomiono polecenie."""
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, encja, dane_po, reason) VALUES (?, ?, ?, ?, ?)",
+        (
+            "2026-08-28T01:00:00.000Z",
+            "backup_wyslij.nieudana",
+            "backup",
+            '{"blad": "RuntimeError", "komunikat": "rclone: brak zdalnego gdrive"}',
+            "nocna kopia",
+        ),
+    )
+    conn.commit()
+
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+
+    assert stan.nieudane_operacje == (
+        "2026-08-28T01:00:00.000Z backup_wyslij.nieudana (backup) — rclone: brak zdalnego gdrive",
+    )
+
+
+def test_incydent_bez_czytelnego_komunikatu_pokazuje_sama_operacje(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, encja, dane_po) VALUES (?, ?, ?, ?)",
+        ("2026-08-28T01:00:00.000Z", "backup_wyslij.nieudana", "backup", "nie-json"),
+    )
+    conn.commit()
+
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+
+    assert stan.nieudane_operacje == ("2026-08-28T01:00:00.000Z backup_wyslij.nieudana (backup)",)

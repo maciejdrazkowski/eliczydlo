@@ -22,6 +22,7 @@ są poza zasięgiem tego, co program wie."""
 
 from __future__ import annotations
 
+import json
 import shutil
 import sqlite3
 import tomllib
@@ -227,6 +228,27 @@ def zdarzenia_od(conn: sqlite3.Connection, *, od: datetime) -> int:
     return int(wynik)
 
 
+def _komunikat_bledu(dane_po: str | None) -> str:
+    """Pole `komunikat` z `dane_po` wpisu `*.nieudana`. `core.dziennik` zapisuje tam JSON z treścią
+    wyjątku. Brak pola albo zły zapis daje pusty napis, a lista pokazuje samą operację."""
+    if not dane_po:
+        return ""
+    try:
+        dane = json.loads(dane_po)
+    except json.JSONDecodeError:
+        return ""
+    komunikat = dane.get("komunikat") if isinstance(dane, dict) else None
+    return komunikat.strip() if isinstance(komunikat, str) else ""
+
+
+def _opis_incydentu(wiersz: sqlite3.Row) -> str:
+    """Jedna pozycja listy incydentów: kiedy i co padło, a po myślniku treść błędu. `reason` to
+    powód uruchomienia polecenia, nie błąd, więc go tu nie ma."""
+    opis = f"{wiersz['ts']} {wiersz['operacja']} ({wiersz['encja']})"
+    komunikat = _komunikat_bledu(wiersz["dane_po"])
+    return f"{opis} — {komunikat}" if komunikat else opis
+
+
 def nieudane_operacje(conn: sqlite3.Connection, *, limit: int = 50) -> tuple[sqlite3.Row, ...]:
     """Wpisy `*.nieudana` z dziennika — treść panelu „Incydenty". Odczyt,
     nic nie mutuje. Zwracanie `sqlite3.Row` do GUI ma precedens:
@@ -296,6 +318,29 @@ def _policz_pozycja_automat(automat: StanAutomatu, *, sprawdzono_tekst: str) -> 
     )
 
 
+#: Od ilu dni przed końcem ważności certyfikatu KSeF pozycja jest „uwaga”. Ten sam próg
+#: wpisuje skrzynka: nowy certyfikat wymaga wniosku i czasu na obsługę, a po wygaśnięciu
+#: uwierzytelnienie się nie uda.
+DNI_OSTRZEZENIA_CERTYFIKATU_KSEF = 30
+
+
+def _zdanie_o_terminie_certyfikatu(sekrety_stan: StanSekretow) -> str:
+    srodowisko = sekrety_stan.certyfikat_srodowisko
+    wygasa = sekrety_stan.certyfikat_wygasa_tekst
+    dni = sekrety_stan.certyfikat_dni_do_wygasniecia
+    if dni is None:
+        return f"Certyfikat KSeF ({srodowisko}) jest, ale termin jego ważności nie został odczytany."
+    if dni < 0:
+        return (
+            f"Certyfikat KSeF ({srodowisko}) wygasł {wygasa}. Wysyłki i pobrania KSeF nie przejdą, "
+            "dopóki nie będzie nowego certyfikatu: python -m eliczydlo ksef certyfikat-wniosek."
+        )
+    return (
+        f"Certyfikat KSeF ({srodowisko}) wygasa {wygasa} (za {dni} dni). "
+        "Wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
+    )
+
+
 def _policz_pozycja_certyfikat(
     sekrety_stan: StanSekretow, *, sprawdzono_tekst: str
 ) -> PozycjaDiagnostyki:
@@ -320,14 +365,18 @@ def _policz_pozycja_certyfikat(
             ),
             sprawdzono_tekst=sprawdzono_tekst,
         )
+    dni = sekrety_stan.certyfikat_dni_do_wygasniecia
+    if dni is None or dni <= DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
+        return PozycjaDiagnostyki(
+            obszar="Certyfikat",
+            status="uwaga",
+            szczegoly=_zdanie_o_terminie_certyfikatu(sekrety_stan),
+            sprawdzono_tekst=sprawdzono_tekst,
+        )
     return PozycjaDiagnostyki(
         obszar="Certyfikat",
         status="ok",
-        szczegoly=(
-            f"Certyfikat KSeF ({sekrety_stan.certyfikat_srodowisko}) wygasa "
-            f"{sekrety_stan.certyfikat_wygasa_tekst} "
-            f"(za {sekrety_stan.certyfikat_dni_do_wygasniecia} dni)."
-        ),
+        szczegoly=_zdanie_o_terminie_certyfikatu(sekrety_stan),
         sprawdzono_tekst=sprawdzono_tekst,
     )
 
@@ -530,11 +579,7 @@ def stan_systemu(
 
     try:
         nieudane = nieudane_operacje(conn)
-        nieudane_teksty = tuple(
-            f"{w['ts']} {w['operacja']} ({w['encja']})"
-            + (f" — {w['reason']}" if w["reason"] else "")
-            for w in nieudane
-        )
+        nieudane_teksty = tuple(_opis_incydentu(w) for w in nieudane)
         blad_nieudanych: str | None = None
     except Exception as blad:  # noqa: BLE001 — izolacja awarii per obszar, patrz niżej
         nieudane_teksty = ()

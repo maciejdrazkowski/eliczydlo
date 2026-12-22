@@ -3358,13 +3358,8 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
 # --- źródło 6: automat pobierania KSeF -------------------------------------
 
 
-#: Od ilu dni przed końcem ważności certyfikatu KSeF pozycja trafia do skrzynki. Nowy
-#: certyfikat wymaga wniosku i czasu na obsługę, a po wygaśnięciu uwierzytelnienie się nie uda.
-DNI_OSTRZEZENIA_CERTYFIKATU_KSEF = 30
-
-
 def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
-    """Certyfikat KSeF w środowisku domyślnym wygasa w ciągu `DNI_OSTRZEZENIA_CERTYFIKATU_KSEF`
+    """Certyfikat KSeF w środowisku domyślnym wygasa w ciągu `uslugi_diagnostyka.DNI_OSTRZEZENIA_CERTYFIKATU_KSEF`
     dni. Brak certyfikatu w sekretach to brak pozycji, nie zgadywany termin. Config bez sekcji
     `[ksef]` oznacza, że program nie korzysta z KSeF, więc nie ma czego pilnować."""
     try:
@@ -3376,7 +3371,7 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
         return ()
     wygasa = date.fromisoformat(stan.certyfikat_wygasa_tekst)
     dni = (wygasa - dzisiaj).days
-    if dni > DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
+    if dni > uslugi_diagnostyka.DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
         return ()
     return (
         PozycjaSkrzynki(
