@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import DokumentyError
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
@@ -314,22 +315,40 @@ def test_przepiecie_zapisuje_w_dzienniku_poprzednie_powiazanie(tmp_path, conn):
     )
     pierwsza = _wstaw_fakture_zakupu(conn, "KSEF-R3-3", "hash-r3-3")
     druga = _wstaw_fakture_zakupu(conn, "KSEF-R3-4", "hash-r3-4")
-    for cel in (pierwsza, druga):
+    uslugi_dokumenty.powiaz_z_encja(
+        conn,
+        wynik.dokument_id,
+        encja_typ="faktura_zakupu",
+        encja_id=pierwsza,
+        kontekst=kontekst_testowy("p"),
+    )
+    # Przepięcie bez odwiązania to odmowa: pierwsze powiązanie zostaje, a odmowa ma własny kod.
+    with pytest.raises(DokumentyError) as blad:
         uslugi_dokumenty.powiaz_z_encja(
             conn,
             wynik.dokument_id,
             encja_typ="faktura_zakupu",
-            encja_id=cel,
+            encja_id=druga,
             kontekst=kontekst_testowy("p"),
         )
+    assert blad.value.kod == "dokumenty.juz_powiazany"
+    assert conn.execute("SELECT encja_id FROM dokument WHERE id = ?", (wynik.dokument_id,)).fetchone()[0] == pierwsza
+
+    # Przepięcie idzie drogą: odwiązanie, potem powiązanie z nową fakturą. Dziennik niesie poprzednie wartości.
+    uslugi_dokumenty.odwiaz(conn, wynik.dokument_id, kontekst=kontekst_testowy("o"))
+    uslugi_dokumenty.powiaz_z_encja(
+        conn,
+        wynik.dokument_id,
+        encja_typ="faktura_zakupu",
+        encja_id=druga,
+        kontekst=kontekst_testowy("p"),
+    )
 
     pierwszy, drugi = _powiazania_w_dzienniku(conn)
-
+    (odwiazanie,) = [w for w in dziennik.wpisy(conn, "dokument") if w["operacja"] == "dokument_odwiazany"]
     assert json.loads(pierwszy["dane_przed"]) == {"encja_typ": None, "encja_id": None}
-    assert json.loads(drugi["dane_przed"]) == {
-        "encja_typ": "faktura_zakupu",
-        "encja_id": pierwsza,
-    }
+    assert json.loads(odwiazanie["dane_przed"]) == {"encja_typ": "faktura_zakupu", "encja_id": pierwsza}
+    assert json.loads(drugi["dane_przed"]) == {"encja_typ": None, "encja_id": None}
 
 def test_reczne_przepiecie_dokumentu_umowy_nie_odsyla_do_usuwania_wpisu(tmp_path, conn):
     """Umowa nie ma usuwania, więc komunikat nie mówi „usuń tamten wpis”
