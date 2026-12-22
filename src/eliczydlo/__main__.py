@@ -4376,6 +4376,7 @@ def _wystaw_fakture_w_ksiegach(
             potwierdzono_zmiane_daty=args.potwierdzam_zmiane_daty_sprzedazy,
             gtu=gtu,
             tp=args.tp,
+            zbycie_srodka_trwalego=args.zbycie_srodka_trwalego,
         )
     except FakturaOdrzuconaError as e:
         print(f"KSeF ODRZUCIŁ fakturę {e.numer}.")
@@ -22305,14 +22306,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "wspolnik-popraw",
         help="poprawa dat okresu wspólnika po błędnym wpisie; odmowa, gdy ZUA/ZWUA przygotowano albo DRA złożono",
     )
-    wspolnik_popraw_parser.add_argument("--id", required=True, type=int, metavar="N", help="id okresu z `wspolnik-okres`")
+    wspolnik_popraw_parser.add_argument("--id", required=True, type=int, metavar="N", help="id okresu z `wspolnik-okresy`")
     wspolnik_popraw_parser.add_argument("--od", required=True, metavar="RRRR-MM-DD", help="dzień wpisu do KRS, włącznie")
     wspolnik_popraw_parser.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="dzień wykreślenia z KRS, włącznie; brak to okres trwający")
     wspolnik_usun_parser = podatki_sub.add_parser(
         "wspolnik-usun",
         help="usunięcie okresu wspólnika wpisanego przez pomyłkę; odmowa, gdy ZUA/ZWUA przygotowano albo DRA złożono",
     )
-    wspolnik_usun_parser.add_argument("--id", required=True, type=int, metavar="N", help="id okresu z `wspolnik-okres`")
+    wspolnik_usun_parser.add_argument("--id", required=True, type=int, metavar="N", help="id okresu z `wspolnik-okresy`")
     wspolnik_skladka_parser = podatki_sub.add_parser(
         "wspolnik-skladka",
         help="składka zdrowotna wspólnika za miesiąc (art. 81 ust. 2za), odrębna od składki JDG",
