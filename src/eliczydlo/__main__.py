@@ -4623,14 +4623,6 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
 
 
 def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--potwierdzam-przesuniecie-progu-oss",
-        action="store_true",
-        help=(
-            "wystaw ZAL albo ROZ, która przesuwa próg OSS na wcześniej wystawione faktury krajowe; "
-            "korektę tych faktur wystawia się poza programem (art. 22a ust. 2)"
-        ),
-    )
     """Wspólne argumenty `faktury zaliczka` i `faktury rozliczenie`: nabywca, sprzedawca, pozycje
     ZAMÓWIENIA i bramka środowiska KSeF, tak jak w `faktury wystaw`."""
     parser.add_argument("--rok", type=int, required=True)
@@ -4783,7 +4775,6 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             gtu=kody_gtu,
             tp=args.tp,
             potwierdzono_9a=args.potwierdz_9a,
-            potwierdzono_przesuniecie_progu_oss=args.potwierdzam_przesuniecie_progu_oss,
             tryb=args.tryb,
             offline_przypadek=args.awaria,
         )

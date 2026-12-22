@@ -1006,7 +1006,6 @@ def wystaw_zaliczke_lub_rozliczenie(
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     potwierdzono_9a: bool = False,
-    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     http: httpx.Client | None = None,
@@ -1061,7 +1060,6 @@ def wystaw_zaliczke_lub_rozliczenie(
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepuje_fakture_id,
             offline_przypadek=offline_przypadek,
-            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             http=http,
         )
     return uslugi_faktury.wystaw_i_zaksieguj(
@@ -1072,7 +1070,6 @@ def wystaw_zaliczke_lub_rozliczenie(
         rok=rok,
         nabywca_nip=nabywca_nip,
         potwierdzono_9a=potwierdzono_9a,
-        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         tryb=tryb,
         srodowisko=srodowisko,
         gtu=gtu,
@@ -1171,7 +1168,6 @@ def wystaw_zaliczke_z_formularza(
     gtu: str = "",
     tp: bool = False,
     potwierdzono_9a: bool = False,
-    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
@@ -1214,7 +1210,6 @@ def wystaw_zaliczke_z_formularza(
         gtu=kody_gtu,
         tp=tp,
         potwierdzono_9a=potwierdzono_9a,
-        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         tryb=tryb,
         http=http,
     )

@@ -121,7 +121,6 @@ def wystaw(
     zalacznik_15: str = Form(""),
     usluga_budowlana: str = Form(""),
     potwierdzam_9a: str = Form(""),
-    potwierdzam_przesuniecie_oss: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju i potwierdzenia
     wychodzi PRZED kolejką i nie zużywa tokenu. Brak pola zaliczki albo zła data sprzedaży odmawia
@@ -167,8 +166,6 @@ def wystaw(
             "tp": tp == "tak",
             # Potwierdzenie art. 9a z formularza; bez zaznaczenia usługa odmawia dla pracodawcy przed numerem.
             "potwierdzono_9a": potwierdzam_9a == "tak",
-            # Potwierdzenie przesunięcia progu OSS (art. 22a ust. 2); bez zaznaczenia odmawia usługa przed numerem.
-            "potwierdzono_przesuniecie_progu_oss": potwierdzam_przesuniecie_oss == "tak",
         }
         if gtu.strip():
             parametry["gtu"] = gtu.strip()
