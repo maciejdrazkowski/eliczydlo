@@ -233,6 +233,23 @@ def miesiace_roku(conn: sqlite3.Connection, rok: int) -> list[str]:
     return [f"{rok:04d}-{m:02d}" for m in range(mies_od, 13)]
 
 
+def miesiac_koncowy_roku(conn: sqlite3.Connection, rok: int) -> str:
+    """Ostatni miesiąc roku w księdze: miesiąc remanentu końcowego (spis na 31.12 albo na dzień
+    zakończenia działalności). Miesiące po nim nie istnieją w KPiR, więc nie ma dla nich składek do liczenia."""
+    row = conn.execute(
+        "SELECT data FROM remanent WHERE rok = ? AND typ = 'koncowy'", (rok,)
+    ).fetchone()
+    if row is None:
+        raise KpirError(f"Brak remanentu końcowego dla roku {rok}.", kod="kpir.rok_niekompletny")
+    return row[0][:7]
+
+
+def miesiace_do_zamkniecia(conn: sqlite3.Connection, rok: int) -> list[str]:
+    """Miesiące roku od startu do `miesiac_koncowy_roku` włącznie: zakres, którego dotyczy zeznanie."""
+    koniec = miesiac_koncowy_roku(conn, rok)
+    return [m for m in miesiace_roku(conn, rok) if m <= koniec]
+
+
 def suma_przychodu_rok(conn: sqlite3.Connection, rok: int) -> Decimal:
     rows = conn.execute(
         "SELECT kol11_razem_przychod FROM kpir_wpis WHERE rok = ?", (rok,)
@@ -293,10 +310,7 @@ def waliduj_kompletnosc_roku(conn: sqlite3.Connection, rok: int) -> None:
             "zakończenia działalności).",
             kod="kpir.rok_niekompletny",
         )
-    data_koncowego = conn.execute(
-        "SELECT data FROM remanent WHERE rok = ? AND typ = 'koncowy'", (rok,)
-    ).fetchone()[0]
-    koniec = data_koncowego[:7]
+    koniec = miesiac_koncowy_roku(conn, rok)
     brakujace = [
         m
         for m in miesiace_roku(conn, rok)

@@ -144,7 +144,7 @@ def formy_wystepujace_w_roku(conn: sqlite3.Connection, rok: int) -> set[str]:
     ta funkcja, nie nowa."""
     return {
         deklaracja.forma_w_okresie(conn, m)
-        for m in kpir_zamkniecie_roku.miesiace_roku(conn, rok)
+        for m in kpir_zamkniecie_roku.miesiace_do_zamkniecia(conn, rok)
     }
 
 
@@ -192,8 +192,12 @@ def wylicz(
     dochod_roczny = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
 
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
+    # Przebieg idzie do miesiąca remanentu końcowego, nie do grudnia: w roku zamkniętym wcześniej
+    # miesiące po zamknięciu nie mają okresu ubezpieczenia (C070#5). Nazwa `wynik_grudzien` zostaje dla
+    # zmiennej używanej niżej, a znaczy wynik na koniec roku z KPiR.
+    miesiac_koncowy = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
     wynik_grudzien = deklaracja.wylicz_narastajaco(
-        conn, miesiac_startowy, f"{rok}-12", rok=rok, od_dzialalnosci=od_dzialalnosci
+        conn, miesiac_startowy, miesiac_koncowy, rok=rok, od_dzialalnosci=od_dzialalnosci
     )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
@@ -233,7 +237,7 @@ def wylicz(
     # i limitów, a suma nie przekracza dochodu roku.
     strata_odliczona = straty.odliczone_w_roku(conn, rok)
     odliczenie_skladek_spolecznych = skladki_spoleczne.odliczenie_zaplacone_w_roku(
-        conn, rok=rok, miesiac_startowy=miesiac_startowy
+        conn, rok=rok, miesiac_startowy=miesiac_startowy, miesiac_koncowy=miesiac_koncowy
     )
     # Dochód z działalności do wydruku (nie mniej niż zero, strata nie kompensuje pracy).
     dochod_dzialalnosci = max(dochod_roczny - odliczenie_skladek_spolecznych, Decimal("0"))
@@ -354,6 +358,10 @@ odliczenie składki zdrowotnej dotyczy wyłącznie podatku liniowego (art.
 | **{kierunek}** | **{kwota_kierunku} zł** |
 
 ## Zastrzeżenie
+
+Wydruk nie uwzględnia ulg (na dzieci, IKZE, darowizn, internetu) ani wspólnego rozliczenia
+z małżonkiem, także wtedy, gdy są wpisane w programie. Kwoty z tego wydruku nie są zeznaniem z ulgami:
+przy ulgach zeznanie wylicza `podatki pit36-xml`, a te kwoty nie nadają się do przepisania.
 
 Kwoty policzone z zapisów KPIR zamkniętych do dnia wygenerowania tego
 pliku i z remanentu końcowego zapisanego dla roku {dane.rok}. Dochód ze

@@ -157,7 +157,7 @@ def wylicz(
         forma_segmentu: str | None = None
         poczatek_segmentu = ""
         poprzedni_miesiac = ""
-        for m in kpir_zamkniecie_roku.miesiace_roku(conn, rok):
+        for m in kpir_zamkniecie_roku.miesiace_do_zamkniecia(conn, rok):
             f = deklaracja.forma_w_okresie(conn, m)
             if f != forma_segmentu:
                 if forma_segmentu is not None:
@@ -188,8 +188,10 @@ def wylicz(
     dochod_roczny = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
 
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
+    # Przebieg do miesiąca remanentu końcowego, nie do grudnia (C070#5, jak w `pit36_roczny`).
+    miesiac_koncowy = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
     wynik_grudzien = deklaracja.wylicz_narastajaco(
-        conn, miesiac_startowy, f"{rok}-12", rok=rok, od_dzialalnosci=od_dzialalnosci
+        conn, miesiac_startowy, miesiac_koncowy, rok=rok, od_dzialalnosci=od_dzialalnosci
     )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
@@ -209,7 +211,7 @@ def wylicz(
     # Składki społeczne zapłacone w roku odejmują się od dochodu przed składką
     # zdrowotną i przed stratą (art. 26 ust. 1 pkt 2 lit. a, art. 30c ust. 2 pkt 1).
     odliczenie_skladek_spolecznych = skladki_spoleczne.odliczenie_zaplacone_w_roku(
-        conn, rok=rok, miesiac_startowy=miesiac_startowy
+        conn, rok=rok, miesiac_startowy=miesiac_startowy, miesiac_koncowy=miesiac_koncowy
     )
     dochod_po_skladkach = dochod_roczny - odliczenie_skladek_spolecznych
 

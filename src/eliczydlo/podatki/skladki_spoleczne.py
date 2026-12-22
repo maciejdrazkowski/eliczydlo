@@ -1019,7 +1019,7 @@ def sprawdz_zaplacone_za_miesiace(
 
 
 def odliczenie_zaplacone_w_roku(
-    conn: sqlite3.Connection, *, rok: int, miesiac_startowy: str
+    conn: sqlite3.Connection, *, rok: int, miesiac_startowy: str, miesiac_koncowy: str | None = None
 ) -> Decimal:
     """Składki społeczne właściciela odliczane od dochodu roku `rok` (art. 26 ust. 1
     pkt 2 lit. a i art. 30c ust. 2 pkt 1 ustawy o PIT).
@@ -1029,17 +1029,21 @@ def odliczenie_zaplacone_w_roku(
     `rok` liczy się kwota wpłacona w tym roku, najwyżej składka należna za ten okres.
     Nadpłata za okres nie zwiększa odliczenia.
 
-    Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy`) nie
-    jest zapłacona w całości (`sprawdz_zaplacone_za_miesiace`).
+    Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy` do
+    `miesiac_koncowy` włącznie) nie jest zapłacona w całości (`sprawdz_zaplacone_za_miesiace`).
+    `miesiac_koncowy` to miesiąc zakończenia działalności w roku zamkniętym przed grudniem
+    (remanent końcowy); bez niego zakres sięga grudnia, jak w roku pełnym. Miesiące po
+    zakończeniu nie mają okresu ubezpieczenia i nie są składką do zapłaty.
     """
     rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    koniec = miesiac_koncowy or f"{rok:04d}-12"
     sprawdz_zaplacone_za_miesiace(
         conn,
         rok=rok,
         miesiace=[
             miesiac
             for miesiac in (f"{rok:04d}-{m:02d}" for m in range(1, 13))
-            if miesiac >= miesiac_startowy
+            if miesiac_startowy <= miesiac <= koniec
         ],
     )
 

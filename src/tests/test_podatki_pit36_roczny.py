@@ -16,8 +16,13 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil, stawki, wplaty
-from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
+from eliczydlo.podatki import pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil, stawki, ubezpieczenie, wplaty
+from tests.conftest import (
+    PESEL_WLASCICIELA_TESTOWY,
+    SKLADKA_SPOLECZNA_MIESIECZNA,
+    zasiej_pit11_bez_wyplat,
+    zasiej_zbieg_tytulow,
+)
 
 
 @pytest.fixture
@@ -599,3 +604,87 @@ def test_wynagrodzenie_w_naturze_nie_wywraca_pit36l_liniowego(conn: sqlite3.Conn
     assert dane.koszty_roczne == Decimal("0")
     assert dane.dochod_roczny == Decimal("50000.00")
     assert dane.podatek_nalezny_roczny == Decimal("9500")
+
+
+def test_wydruk_mowi_ze_ulgi_i_malzonek_nie_sa_uwzglednione(conn: sqlite3.Connection):
+    """Wydruk PIT-36 nie zna ulg ani małżonka, a odmowy generatora XML odsyłają właśnie do niego
+    (C070#6). Ma to powiedzieć wprost, bo kwota bez ulgi jest zawyżona. Ręcznie: przychód 50 000 zł,
+    podatek 12 % × 50 000 − 3 600 = 2 400 zł. Przed poprawką wydruk nie miał tego zdania."""
+    rok = 2026
+    _profil_skala(conn)
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
+    _zamknij_rok(conn, rok)
+
+    dane = pit36_roczny.wylicz(conn, rok)
+    wydruk = " ".join(pit36_roczny.formatuj_wydruk(dane).split())
+
+    assert dane.podatek_nalezny_roczny == Decimal("2400")
+    assert "Wydruk nie uwzględnia ulg (na dzieci, IKZE, darowizn, internetu) ani wspólnego rozliczenia z małżonkiem" in wydruk
+
+
+@pytest.fixture
+def conn_bez_zbiegu(tmp_path):
+    """Baza bez zbiegu tytułów: jedyny właściciel ma okres 05 10 00 zakończony 30.06 (C070#5)."""
+    polaczenie = db.polacz(tmp_path / "zamkniety_w_czerwcu.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _dzialalnosc_zakonczona_w_czerwcu(conn: sqlite3.Connection, rok: int, *, forma: str) -> None:
+    """Przychód 50 729,74 zł w stycznia, KPiR zamknięty do czerwca, remanent końcowy 30.06. Składka
+    społeczna 1 788,29 zł zapłacona za sześć miesięcy (jak w `zasiej_zus_wlasciciela`), okres do 30.06."""
+    _profil_skala(conn, forma_opodatkowania=forma)
+    uid = ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA_TESTOWY, rola="wlasciciel"
+    )
+    ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(rok, 1, 1),
+        obowiazuje_do=date(rok, 6, 30),
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+    )
+    for miesiac in range(1, 7):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            data_wplaty=date(rok, miesiac, 10),
+            okres=f"{rok}-{miesiac:02d}",
+            kwota=SKLADKA_SPOLECZNA_MIESIECZNA,
+        )
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "50729.74", 1)
+    for miesiac in range(1, 7):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=rok, data_spisu=date(rok, 6, 30), wartosc=Decimal("0")
+    )
+
+
+def test_skala_rok_zamkniety_w_czerwcu_nie_szuka_skladek_po_zamknieciu(conn_bez_zbiegu):
+    """C070#5: przebieg i kontrola składek idą do miesiąca remanentu końcowego, a nie do grudnia.
+    Ręcznie: 50 729,74 zł − 6 × 1 788,29 zł (10 729,74 zł) = 40 000 zł; 12 % × 40 000 − 3 600 = 1 200 zł.
+    Przed poprawką `wylicz` pada na `podatki.brak_okresu_ubezpieczenia` dla lipca."""
+    rok = 2026
+    _dzialalnosc_zakonczona_w_czerwcu(conn_bez_zbiegu, rok, forma="skala")
+
+    dane = pit36_roczny.wylicz(conn_bez_zbiegu, rok)
+
+    assert dane.odliczenie_skladek_spolecznych == Decimal("10729.74")
+    assert dane.podatek_nalezny_roczny == Decimal("1200")
+    assert dane.kwota_do_doplaty == Decimal("1200")
+
+
+def test_liniowy_rok_zamkniety_w_czerwcu_odlicza_tylko_szesc_skladek(conn_bez_zbiegu):
+    """C070#5 dla PIT-36L: ten sam przebieg, odliczenie 6 × 1 788,29 zł = 10 729,74 zł, bez składki za lipiec."""
+    rok = 2026
+    _dzialalnosc_zakonczona_w_czerwcu(conn_bez_zbiegu, rok, forma="liniowy")
+
+    dane = pit36l_roczny.wylicz(conn_bez_zbiegu, rok)
+
+    assert dane.odliczenie_skladek_spolecznych == Decimal("10729.74")

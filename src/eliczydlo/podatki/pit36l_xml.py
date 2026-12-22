@@ -163,7 +163,7 @@ def zaliczki_miesieczne(
     ustawy o PIT); zapłacona = wpłaty ZA okres (ewidencja wpłat, reguła
     per okres jak w `pit36l_roczny`). Miesiące przed startem nie mają
     pozycji w zeznaniu."""
-    miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
+    miesiace = kpir_zamkniecie_roku.miesiace_do_zamkniecia(conn, rok)
     start = miesiace[0]
     wynik: list[ZaliczkaMiesiaca] = []
     zaplacone_poprzednio = _ZERO
@@ -198,7 +198,7 @@ def sposob_zaliczek_roku(
     w `zaliczki_miesieczne`, a rok bez wpisów nie ma zaliczek do zgłoszenia. Każdy miesiąc bierze
     profil z dnia, który rozstrzyga formę (`dzien_profilu_w_okresie`), jak w deklaracji."""
     od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
-    miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
+    miesiace = kpir_zamkniecie_roku.miesiace_do_zamkniecia(conn, rok)
     od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     sposoby = {
         zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(m, od))

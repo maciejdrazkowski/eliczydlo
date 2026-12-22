@@ -273,7 +273,7 @@ def wylicz(
         raise _odmowa(
             f"Rok {rok} ma korektę remanentową {dane.korekta_remanentowa:+} zł. Program nie "
             "rozstrzyga, w której pozycji wykazać różnicę remanentów; "
-            "złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+            "złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
         )
     if dane.dochod_roczny < _ZERO:
         raise _odmowa(
@@ -289,12 +289,12 @@ def wylicz(
         raise _odmowa(
             f"Rok {rok} ma dochód ze stosunku pracy z PIT-11 ({dane.podstawa_z_pracy} zł po składkach). "
             "PIT-36 wymaga przychodu i kosztów z PIT-11, a program ma tylko kwotę po składkach. "
-            "Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+            "Złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
         )
     if malzonek is not None and malzonek.koszty > malzonek.przychod:
         raise _odmowa(
             "Koszty małżonka są większe od przychodu, a generator nie obsługuje straty małżonka "
-            "(poz. 142). Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+            "(poz. 142). Złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
         )
     if malzonek is None and any(d.odlicza == pit36_ulgi.ODLICZA_MALZONEK for d in ulgi.dzieci):
         raise _odmowa(
@@ -349,7 +349,7 @@ def wylicz(
         raise _odmowa(
             f"Odliczenia od dochodu z załącznika PIT/O ({odliczenia_od_dochodu} zł) są większe "
             f"od dochodu po składkach ({dochod_po_skladkach} zł). Program nie wpisuje ujemnej "
-            "podstawy, złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+            "podstawy, złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
         )
     dochod_podatnika = dochod_po_skladkach - odliczenia_od_dochodu
 
@@ -376,7 +376,7 @@ def wylicz(
         if skladki_malzonka > dochod_malzonka_przed:
             raise _odmowa(
                 "Składki małżonka są większe od jego dochodu przed składkami, a generator nie obsługuje "
-                "straty małżonka (poz. 142). Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+                "straty małżonka (poz. 142). Złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
             )
         dochod_malzonka = dochod_malzonka_przed - skladki_malzonka
         dochod_malzonka_do_progu = dochod_malzonka
@@ -415,7 +415,7 @@ def wylicz(
             raise _odmowa(
                 f"Ulga na dzieci ({nadwyzka} zł) przewyższa podatek, a przy wspólnym rozliczeniu "
                 "dodatkowy zwrot (art. 27f ust. 8–10) wymaga składek obojga małżonków, których "
-                "program nie zna. Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+                "program nie zna. Złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
             )
         skladki_do_zwrotu = skladki + dane.skladka_zdrowotna_zaplacona_w_roku
         dodatkowy_zwrot = min(nadwyzka, skladki_do_zwrotu)
