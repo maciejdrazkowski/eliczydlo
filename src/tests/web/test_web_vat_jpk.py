@@ -949,3 +949,33 @@ def test_formularz_wysylki_pokazuje_date_i_sumy_zapisanego_pliku(
     assert "wygenerowano 2026-10-01" in sekcja.group(0)
     assert "P_37: <strong>1000 zł</strong>" in sekcja.group(0)
     assert "P_51: <strong>230 zł</strong>" in sekcja.group(0)
+
+
+@pytest.mark.parametrize(
+    "zle",
+    [
+        {"potwierdzenie": ""},
+        {"potwierdzenie": "WYSLIJ JPK 2026-09"},
+        {"potwierdzenie": "WYSLIJ JPK_V7K 2026-08"},
+        {"potwierdzenie": "wyslij jpk_v7k 2026-09"},
+    ],
+)
+def test_wysylka_v7k_zle_potwierdzenie_to_400_bez_zadania(klient, konto, zegar, ustawienia, baza_ksiegowa, zle):
+    """Nieodwracalna wysyłka JPK_V7K wymaga dokładnie frazy `WYSLIJ JPK_V7K 2026-09`. Pusta, fraza V7M,
+    fraza innego okresu i fraza z innymi literami mają dać 400 przed kolejką. Bez tej kontroli zlecenie
+    poszłoby do workera i wysłało deklarację."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace")
+    assert klient.post("/vat-jpk/wyslij-v7k", data={**dane, **zle}).status_code == 400
+    assert _zadania(baza_ksiegowa) == []
