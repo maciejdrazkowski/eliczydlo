@@ -795,6 +795,10 @@ def usun_wplate(
             )
         if istniejaca is not None:
             _sprawdz_usuniecie_wplaty(conn, istniejaca)
+            # Import leniwy: `uslugi.zus` przez `uslugi.kpir` i `rozliczenie` wraca do tego modułu.
+            from eliczydlo.uslugi import odwrocenie_nkup as uslugi_odwrocenie_nkup
+
+            uslugi_odwrocenie_nkup.cofnij_przy_usunieciu_wplaty(cfg, conn, wplata=istniejaca)
             if istniejaca.dekret_id is not None:
                 # Cofnięcie w jednej transakcji: storno dekretu zapłaty, potem usunięcie wiersza
                 # wpłaty, czyli zdjęcie powiązania. Odmowa w zamkniętym okresie przerywa całość.

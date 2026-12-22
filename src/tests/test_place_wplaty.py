@@ -701,6 +701,112 @@ def test_reczna_zmiana_opisu_nkup_nie_psuje_odwrocenia(spolka_z_lista):
     assert _liczba(conn, "SELECT COUNT(*) FROM odwrocenie_nkup") == 1
 
 
+def test_cofniecie_wplaty_wywolujacej_zdejmuje_odwrocenie_a_nkup_zostaje(spolka_z_lista):
+    """G-F11E-1/1: nkup 1769,70 ujęty 30.11.2026. Wpłata 3815,67 (20.01.2027) domyka należne i odwraca
+    nkup. Jej cofnięcie zdejmuje odwrócenie (korektę i wiersz odwrócenia), a nkup zostaje w kosztach,
+    bo składek nie ma. Ponowna wpłata domykająca tworzy odwrócenie od nowa, z jej datą.
+    Art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT (t.j. Dz.U. 2026 poz. 554)."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    assert len(_odwrocenia_nkup(conn)) == 1
+
+    uslugi_podatki.usun_wplate(
+        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+    )
+
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
+    assert _odwrocenia_nkup(conn) == []
+    assert _liczba(conn, "SELECT COUNT(*) FROM odwrocenie_nkup") == 0
+    assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
+
+    ponowna = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst=_SKLADKI_IX_02)
+    assert "odwrócony w dniu wpłaty 25.01.2027" in ponowna.komunikat
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-25", 176970)]
+
+
+def test_cofniecie_wplaty_niedomykajacej_zostawia_odwrocenie(spolka_z_lista):
+    """Odwrócenie wywołała wpłata 3815,67 (20.01). Późniejsza wpłata 100,00 (25.01) go nie wywołała,
+    więc jej cofnięcie zostawia odwrócenie i jego wiersz."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    dodatkowa = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="100,00")
+    assert "odwrócony" not in dodatkowa.komunikat
+
+    uslugi_podatki.usun_wplate(
+        cfg, conn, dodatkowa.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+    )
+
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-20", 176970)]
+
+
+def test_cofniecie_wplaty_gdy_domyka_pozniejsza_odmawia_bez_zmian(spolka_z_lista):
+    """Wpłata 3815,67 (20.01) wywołała odwrócenie. Druga pełna wpłata 3815,67 (25.01) też domyka
+    należne, więc bez pierwszej odwrócenie nie znika, ale program nie przenosi go na 25.01 sam:
+    odmawia przed zapisem."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst=_SKLADKI_IX_02)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.usun_wplate(
+            cfg, conn, pierwsza.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+        )
+    assert blad.value.kod == "podatki.wplata_odwrocenie_nkup_pozniejsze"
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 2
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-20", 176970)]
+    assert _liczba(conn, "SELECT COUNT(*) FROM odwrocenie_nkup") == 1
+
+
+def test_cofniecie_wplaty_wywolujacej_w_zamknietym_okresie_odmawia(spolka_z_lista, monkeypatch):
+    """Okres obrotowy odwrócenia zamknięty: korekta weszła do zeznania, więc wpłata zostaje."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    monkeypatch.setattr(
+        "eliczydlo.ksiegi.zamkniecie.pieczec", lambda *_a, **_k: {"wynik_finansowy": 0}
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.usun_wplate(
+            cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+        )
+    assert blad.value.kod == "podatki.wplata_odwrocenie_zamkniety_okres"
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert len(_odwrocenia_nkup(conn)) == 1
+
+
+def test_cofniecie_wplaty_jednej_dra_nie_rusza_odwrocenia_innej(spolka_z_lista):
+    """Dwie DRA, każda z odwróceniem: 2026-12 (wpłata 20.01.2027) i 2027-01 (wpłata 20.02.2027).
+    Cofnięcie wpłaty DRA 2027-01 zdejmuje tylko jej odwrócenie, odwrócenie DRA 2026-12 zostaje."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    _druga_lista_trzy_osoby(cfg, conn)
+    uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("nkup"),
+        okres="2027-01",
+        dzisiaj=date(2027, 2, 16),
+    )
+    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    wynik_2027 = _zaplac_dra(
+        cfg, conn, okres="2027-01", data_tekst="2027-02-20", kwota_tekst=_SKLADKI_IX_02
+    )
+    assert len(_odwrocenia_nkup(conn)) == 2
+
+    uslugi_podatki.usun_wplate(
+        cfg, conn, wynik_2027.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+    )
+
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-20", 176970)]
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 2
+
+
 # --- Kod QR składek płatnika (plan E3c, kryterium 3) ------------------------------------
 
 
