@@ -254,6 +254,16 @@ def test_rezerwa_przy_odmowie_zaliczek_kwartalnych_pokazuje_powod(
     assert dane.zdrowotna.status == "kwota" and dane.zdrowotna.kwota == Decimal("432.54")
     assert dane.razem.status == "nieznana"
 
+    # Zestawienie roku: PIT „nieznana”, a składka to suma tych samych trzech miesięcy co w rezerwie.
+    wiersze = {w.nazwa: w for w in uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ).wiersze}
+    miesieczne = [
+        uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, okres, dzisiaj=_DZISIAJ).zdrowotna.kwota
+        for okres in ("2026-01", "2026-02", "2026-03")
+    ]
+    assert wiersze["PIT — zaliczki"].nalezne.status == "nieznana"
+    assert None not in miesieczne
+    assert wiersze["Składka zdrowotna"].nalezne.kwota == sum(miesieczne)
+
 
 def test_profil_od_nowego_roku_bez_profilu_za_poprzedni_daje_powod_pit_a_vat_liczy_sie(tmp_path, conn):
     """Profil od 1.01.2027 z zaliczkami kwartalnymi, a KPiR za 2026 bez profilu na 31.12.2026. Limit za 2026 nie da

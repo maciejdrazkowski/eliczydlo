@@ -722,6 +722,25 @@ def _zaliczka_miesiaca(
     return uslugi_podatki.zaliczka_kwartalu_po_zakonczeniu(wynik), Decimal("0")
 
 
+def _skladka_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Decimal:
+    """Składka zdrowotna miesiąca zestawienia. Odmowa zaliczki PIT (np. bramka zaliczek kwartalnych) jej nie zdejmuje:
+    liczy się wtedy osobno, tak jak w rezerwie za miesiąc. Miesiąc bez profilu i rozjazd daty końca zostają odmową."""
+    try:
+        return _zaliczka_miesiaca(cfg, conn, okres)[1]
+    except _NieznanaMiesiaca as blad:
+        if not isinstance(blad.__cause__, (PodatkiError, NieprawidloweDaneError)):
+            raise
+        if blad.__cause__.kod == "podatki.brak_profilu":
+            raise
+        if zakonczenie_przed_okresem(cfg, conn, okres) is not None:
+            # Miesiąc 3 kwartału po końcu działalności: składki za niego nie ma.
+            return Decimal("0")
+        skladka = _skladka_bez_zaliczki(cfg, conn, okres)
+        if skladka.kwota is None:
+            raise _NieznanaMiesiaca(skladka.powod) from blad
+        return skladka.kwota
+
+
 class _NieznanaMiesiaca(Exception):
     """Wewnętrzny sygnał odmowy dla jednego miesiąca zestawienia.
     Treść idzie 1:1 do `Skladnik.powod` wiersza."""
@@ -988,12 +1007,12 @@ def zestawienie_roczne(
     # miesiąca czyni CAŁY wiersz „nieznaną” — suma z nieznanym
     # składnikiem nie jest sumą.
     def _suma_pit_i_zdrowotnej(
-        wybierz: Callable[[tuple[Decimal, Decimal]], Decimal],
+        kwota_miesiaca: Callable[[str], Decimal],
     ) -> Skladnik:
         suma = Decimal("0")
         for okres in _miesiace_zakresu(cfg, conn, rok, do_m):
             try:
-                suma += wybierz(_zaliczka_miesiaca(cfg, conn, okres))
+                suma += kwota_miesiaca(okres)
             except _NieznanaMiesiaca as blad:
                 return Skladnik.nieznana(
                     f"{blad} (przy liczeniu miesiąca {okres})"
@@ -1014,10 +1033,10 @@ def zestawienie_roczne(
     else:
         ryczalt = _ryczalt_nalezny(cfg, conn, rok, do_m)
         if ryczalt is None:
-            pit_nalezne = _suma_pit_i_zdrowotnej(lambda p: p[0])
+            pit_nalezne = _suma_pit_i_zdrowotnej(lambda okres: _zaliczka_miesiaca(cfg, conn, okres)[0])
         else:
             pit_nalezne, rodzaj_pit = ryczalt, wplaty.RODZAJ_ZALICZKA_RYCZALTU
-        zdrowotna_nalezne = _suma_pit_i_zdrowotnej(lambda p: p[1])
+        zdrowotna_nalezne = _suma_pit_i_zdrowotnej(lambda okres: _skladka_miesiaca(cfg, conn, okres))
     pit_wplacone = wplaty.suma_zaplacona_za_okresy_do(
         conn, rodzaj=rodzaj_pit, rok=rok, do_miesiaca=f"{rok}-12"
     )
