@@ -31,6 +31,7 @@ from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.podatki import deklaracja
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
@@ -939,7 +940,11 @@ def test_zmiana_samej_proporcji_w_zamknietym_okresie_pyta_o_rodzaj(cfg, conn, mo
     monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
     oznacz_profil_vat(conn, status_vat="czynny")
     _zaksieguj_bez_vat_w_koszcie(monkeypatch)
-    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
+    # pojazd-50 wymaga rodzaju samochodu (podstawa pojazd_86a); test bada zmianę odliczenia, więc `bez_limitu`.
+    wynik = _dodaj(
+        cfg, conn, _IMPORT_10000, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="bez_limitu"),
+    )
     monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("0.4")))
 
     with pytest.raises(NieprawidloweDaneError):
