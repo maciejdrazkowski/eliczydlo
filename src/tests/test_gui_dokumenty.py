@@ -181,6 +181,7 @@ def test_para_znika_po_oznaczeniu_duplikatu(tmp_path, conn, kontekst):
         cfg, conn, OKRES, kontekst=kontekst
     )
     assert po == []
+    assert _werdykty(conn) == ["duplikat"]
 
 def test_para_znika_po_oznaczeniu_roznych_dokumentow(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
@@ -192,6 +193,7 @@ def test_para_znika_po_oznaczeniu_roznych_dokumentow(tmp_path, conn, kontekst):
         cfg, conn, OKRES, kontekst=kontekst
     )
     assert po == []
+    assert _werdykty(conn) == ["nie_duplikat"]
 
 def test_ustaw_date_dokumentu_ustawia_date(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
@@ -384,7 +386,7 @@ def test_oznaczenie_duplikatu_z_ekranu_usuwa_pare_z_panelu(
         "exec",
         lambda self: QDialog.DialogCode.Accepted,
     )
-    cfg, watek, _ = _uruchom_watek(
+    cfg, watek, sciezka_bazy = _uruchom_watek(
         qtbot,
         pomost_zadan,
         tmp_path,
@@ -406,6 +408,9 @@ def test_oznaczenie_duplikatu_z_ekranu_usuwa_pare_z_panelu(
         qtbot.waitUntil(lambda: ekran._tabela_duplikaty.rowCount() == 0, timeout=5000)
         # Zdanie odświeżyło się razem z tabelą — nie zostało po staremu.
         assert "brak" in ekran._etykieta_duplikaty.text().lower()
+        # Trwały werdykt w bazie: para zniknęła z panelu, bo jest „duplikat”, a nie dlatego że
+        # cokolwiek innego zostało zapisane.
+        assert _rozstrzygniecia_duplikatow(sciezka_bazy) == ["duplikat"]
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -845,3 +850,50 @@ def test_pokaz_zlego_okresu_odmawia_bez_zlecania(qtbot, watek_gotowy, monkeypatc
     assert "2026-9" in odmowy[0]
     assert ekran._tabela_problemow.rowCount() == 0
     assert "nie znalazł" not in ekran._werdykt.text()
+
+
+def _rozstrzygniecia_duplikatow(sciezka_bazy) -> list[str]:
+    polaczenie = db.polacz(sciezka_bazy)
+    try:
+        return [r[0] for r in polaczenie.execute(
+            "SELECT rozstrzygniecie FROM rozstrzygniecie_duplikatu ORDER BY id"
+        ).fetchall()]
+    finally:
+        polaczenie.close()
+
+
+def _werdykty(conn) -> list[str]:
+    return [r[0] for r in conn.execute(
+        "SELECT rozstrzygniecie FROM rozstrzygniecie_duplikatu ORDER BY id"
+    ).fetchall()]
+
+
+def test_oznaczenie_roznych_z_ekranu_usuwa_pare_i_zapisuje_nie_duplikat(
+    qtbot, tmp_path, pomost_zadan
+):
+    """Dowód na poziomie ekranu dla „To różne dokumenty” (`_oznacz_rozne`), bez dialogu potwierdzenia.
+    Po kliknięciu para znika z panelu, a w tabeli rozstrzygnięć stoi `nie_duplikat`. Test pilnuje,
+    że przycisk zapisuje właściwy werdykt, nie odwrotny."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05"),
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_duplikaty.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_duplikaty.selectRow(0)
+        qtbot.waitUntil(lambda: ekran._przycisk_to_rozne.isEnabled(), timeout=5000)
+
+        ekran._oznacz_rozne()
+        qtbot.waitUntil(lambda: ekran._tabela_duplikaty.rowCount() == 0, timeout=5000)
+        assert "brak" in ekran._etykieta_duplikaty.text().lower()
+        assert _rozstrzygniecia_duplikatow(sciezka_bazy) == ["nie_duplikat"]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
