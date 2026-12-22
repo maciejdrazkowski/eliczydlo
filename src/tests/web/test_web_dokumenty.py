@@ -271,7 +271,7 @@ def test_teka_ze_strony_pokazuje_wynik_z_linkiem_i_oddaje_zip_adaptera(
     assert "spis.csv" in nazwy
 
 
-def test_pobranie_teki_bez_wczesniejszego_zbudowania_to_404(klient, ustawienia):
+def test_pobranie_teki_bez_wczesniejszego_zbudowania_to_404(klient, csrf_sesji, ustawienia):
     odp = klient.get(f"/dokumenty/teka/pobierz?okres={OKRES}")
     assert odp.status_code == 404
     assert not list(ustawienia.cfg.sciezka("eksport").glob("teka-ksiegowa-*.zip"))
