@@ -26,6 +26,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.klienci import polecenia as polecenia_klienta  # noqa: E402
 from eliczydlo.klienci import sesja as sesja_bazy  # noqa: E402
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie  # noqa: E402
 from eliczydlo.rejestr_vat import model as rv_model  # noqa: E402
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
 from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny  # noqa: E402
@@ -248,3 +249,68 @@ def test_eksport_wyciagow_bez_pozycji_odmawia_bez_pliku(qtbot, uruchom, komunika
 
     _czekaj_na_komunikat(qtbot, komunikaty, "Nic do eksportu")
     assert not list(okno.cfg.sciezka("eksport").glob("wyciagi-*.csv"))
+
+
+# --- VAT i JPK: rejestr zakupu i zamknięcia miesięcy (przyciski, nie tylko odmowa) ---
+
+
+def _zasiej_zakup(cfg, conn) -> None:
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES ('NR-KSEF-ZAKUP-1', 'FV/ZAKUP/1', '1112223344', 'Dostawca Testowy', ?,
+                  '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
+                  '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml')
+        """,
+        (NIP_TESTOWY,),
+    )
+    rv_model.zasilanie_zakup(conn, db.wymagany_lastrowid(cur))
+    conn.commit()
+
+
+def test_przycisk_eksportu_zakupu_zapisuje_rejestr_zakupu(qtbot, uruchom, komunikaty):
+    okno = uruchom(zasiew=_zasiej_zakup)
+
+    okno.glowne._ekran_vat_jpk._przycisk_eksport_zakup.click()
+
+    _czekaj_na_komunikat(qtbot, komunikaty, "Rejestr VAT zapisany")
+    eksport = okno.cfg.sciezka("eksport")
+    assert "FV/ZAKUP/1" in (eksport / f"rejestr-vat-zakup-{ROK}.csv").read_text(encoding="utf-8")
+    assert not (eksport / f"rejestr-vat-sprzedaz-{ROK}.csv").exists()
+
+
+def test_eksport_zakupu_bierze_rok_z_selektora(qtbot, uruchom, komunikaty):
+    okno = uruchom(zasiew=_zasiej_zakup)
+    ekran = okno.glowne._ekran_vat_jpk
+    eksport = okno.cfg.sciezka("eksport")
+
+    ekran._selektor_rok_rejestrow.setValue(ROK - 1)
+    ekran._przycisk_eksport_zakup.click()
+
+    _czekaj_na_komunikat(qtbot, komunikaty, "Nic do eksportu")
+    assert not (eksport / f"rejestr-vat-zakup-{ROK - 1}.csv").exists()
+
+    ekran._selektor_rok_rejestrow.setValue(ROK)
+    ekran._przycisk_eksport_zakup.click()
+
+    _czekaj_na_komunikat(qtbot, komunikaty, "Rejestr VAT zapisany")
+    assert "FV/ZAKUP/1" in (eksport / f"rejestr-vat-zakup-{ROK}.csv").read_text(encoding="utf-8")
+
+
+def _zasiej_zamkniety_miesiac(cfg, conn) -> None:
+    kpir_zamkniecie.zamknij_miesiac(conn, f"{ROK}-08")
+    conn.commit()
+
+
+def test_eksport_zamknietego_miesiaca_zapisuje_zamkniecia_csv(qtbot, uruchom, komunikaty):
+    okno = uruchom(zasiew=_zasiej_zamkniety_miesiac)
+
+    okno.glowne._ekran_ksiega.przycisk_eksport_zamkniec.click()
+
+    _czekaj_na_komunikat(qtbot, komunikaty, "Eksport zamknięć zapisany")
+    tekst = (okno.cfg.sciezka("eksport") / "zamkniecia.csv").read_text(encoding="utf-8")
+    assert tekst.splitlines()[0] == "okres,zamknieto_ts,suma_kontrolna_kpir,zaliczka_pit,skladka_zdrowotna"
+    assert tekst.splitlines()[1].startswith(f"{ROK}-08,")

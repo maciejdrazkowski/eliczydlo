@@ -83,10 +83,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.podatki", "pola_danych_pit36"): _POLA_FORMULARZA,
-    ("eliczydlo.uslugi.place", "plik_pit11"): (
-        "wskazanie wystawionego pliku PIT-11 do pobrania przez okno zdalne i stronę; tylko odczyt. "
-        "CLI `place pit11 --katalog` zapisuje plik tam, gdzie wskaże użytkownik, więc nie ma czego pobierać."
-    ),
     ("eliczydlo.uslugi.backup", "powod_wysylki_plikow"): (
         "odczyt powodu odmowy wysyłki plików dla strony (zamiast formularza); tylko odczyt. "
         "CLI `backup pliki` dostaje ten sam powód jako odmowę `wyslij_pliki` przed połączeniem, "
@@ -658,6 +654,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przychody_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit4r"),
+        # `place pit11-pobierz` kopiuje wystawiony plik do wskazanego miejsca; okno ma ten sam przycisk.
+        (_MODUL_ADAPTERA, "plik_pit11"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_zaliczki"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36l"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36"),
@@ -665,6 +663,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_zestawienie_obrotow_csv"),
         (_MODUL_ADAPTERA, "zapisz_ksiege_glowna_csv"),
         (_MODUL_ADAPTERA, "zamknij_probe_jpk"),
+        (_MODUL_ADAPTERA, "zamknij_okres"),
         (_MODUL_ADAPTERA, "zapisz_xml_cit8"),
         (_MODUL_ADAPTERA, "odpowiedz_cit8"),
         (_MODUL_ADAPTERA, "odpowiedzi_cit8"),
@@ -693,6 +692,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "ustaw_walute_rachunku"),
         # `ryczalt przychod najem-ustaw`: `__main__.py` woła adapter wprost, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_najem_prywatny_ryczalt"),
+        (_MODUL_ADAPTERA, "ustaw_dane_kontrahenta_ryczalt"),
         (_MODUL_ADAPTERA, "zapisz_kontrahenta"),
         (_MODUL_ADAPTERA, "dodaj_umowe"),
         (_MODUL_ADAPTERA, "zamknij_umowe"),

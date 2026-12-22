@@ -12,9 +12,6 @@ przechodzić na zielono udając sprawdzanie.
 
 from __future__ import annotations
 
-import smtplib
-import ssl
-
 import pytest
 
 pytestmark = pytest.mark.siec_test
@@ -22,6 +19,7 @@ pytestmark = pytest.mark.siec_test
 
 def test_polaczenie_z_serwerem_poczty_z_configu() -> None:
     from eliczydlo.core import config as core_config
+    from eliczydlo.uslugi import mail as uslugi_mail
     from eliczydlo.uslugi.mail import ustawienia_mail
 
     try:
@@ -39,16 +37,8 @@ def test_polaczenie_z_serwerem_poczty_z_configu() -> None:
             "test miał co sprawdzać."
         )
 
-    # Ten sam kontekst co `uslugi.mail._polacz`: test ma sprawdzać to, co wysyłka.
-    kontekst = ssl.create_default_context()
-    polaczenie: smtplib.SMTP
-    if ust.bezpieczenstwo == "ssl":
-        polaczenie = smtplib.SMTP_SSL(ust.host, ust.port, timeout=30, context=kontekst)
-    else:
-        zwykle = smtplib.SMTP(ust.host, ust.port, timeout=30)
-        zwykle.ehlo()
-        zwykle.starttls(context=kontekst)
-        polaczenie = zwykle
+    # Ta sama funkcja co wysyłka: test ma sprawdzać to, co wysyłka, łącznie z proxy z HTTPS_PROXY.
+    polaczenie = uslugi_mail._polacz(ust, 30.0)
     try:
         odpowiedz = polaczenie.ehlo()
         assert 200 <= odpowiedz[0] <= 299, f"EHLO odrzucone: {odpowiedz}"

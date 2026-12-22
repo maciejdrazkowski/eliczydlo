@@ -14,9 +14,10 @@ from fractions import Fraction
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.podatki import wspolnicy as podatki_wspolnicy
 # Typy wspólnika są częścią interfejsu tej usługi: okno, strona i CLI odwołują się do nich przez `uslugi_spolka`.
+from eliczydlo.podatki.wspolnicy import SkladkiWspolnika as SkladkiWspolnika
 from eliczydlo.podatki.wspolnicy import Wspolnik as Wspolnik, ZaliczkaWspolnika as ZaliczkaWspolnika
 
 FORMA_SPOLKI_CYWILNEJ = "sp_cywilna"
@@ -154,6 +155,58 @@ def zakoncz_wspolnika_z_napisu(
     )
 
 
+def usun_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wspolnik_id: int) -> Wspolnik:
+    """Usunięcie wpisu wspólnika dopisanego przez pomyłkę (CLI, okno i strona): ślad w dzienniku, odmowa przy
+    zaliczkach, które ten wpis pomniejsza."""
+    wymagaj_spolki_cywilnej(cfg)
+    return podatki_wspolnicy.usun_wspolnika(conn, wspolnik_id=wspolnik_id, kontekst=kontekst)
+
+
+def _sprawdz_miesiac(miesiac: str) -> None:
+    if len(miesiac) != 7 or miesiac[4] != "-" or not miesiac.replace("-", "").isdigit():
+        raise NieprawidloweDaneError(
+            f"Miesiąc {miesiac!r} w formacie RRRR-MM, np. 2027-01.",
+            kod="spolka.miesiac_zly_format",
+        )
+
+
+def zapisz_skladki_z_napisu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wspolnik_id: int,
+    miesiac: str,
+    spoleczne: str,
+    zdrowotna: str,
+) -> SkladkiWspolnika:
+    """Składki wspólnika za miesiąc (CLI, okno i strona): kwoty przychodzą jako napisy z formularza. Pusta albo
+    zła kwota to odmowa, bez zera w zastępstwie."""
+    wymagaj_spolki_cywilnej(cfg)
+    _sprawdz_miesiac(miesiac)
+    return podatki_wspolnicy.zapisz_skladki(
+        conn,
+        wspolnik_id=wspolnik_id,
+        miesiac=miesiac,
+        spoleczne=parsuj_kwote(spoleczne),
+        zdrowotna=parsuj_kwote(zdrowotna),
+        kontekst=kontekst,
+    )
+
+
+def skladki_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, wspolnik_id: int, rok: str) -> tuple[SkladkiWspolnika, ...]:
+    """Wpisane składki wspólnika za rok, miesiąc po miesiącu (okno, strona, CLI)."""
+    wymagaj_spolki_cywilnej(cfg)
+    if len(rok) != 4 or not rok.isdigit():
+        raise NieprawidloweDaneError(f"Rok {rok!r} w formacie RRRR, np. 2027.", kod="spolka.rok_zly_format")
+    return podatki_wspolnicy.wczytaj_skladki_roku(conn, wspolnik_id, rok)
+
+
+def _dzis() -> date:
+    """Dzień biegu. Osobna funkcja, żeby test mógł podać datę przed końcem miesiąca i po nim."""
+    return date.today()
+
+
 def policz_zaliczki(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -169,10 +222,12 @@ def policz_zaliczki(
     program nie zna), albo zaliczki za ten miesiąc już są. Odmowa idzie przed zapisem, bo zaliczka zapisana
     raz pomniejsza każdą następną."""
     wymagaj_spolki_cywilnej(cfg)
-    if len(miesiac) != 7 or miesiac[4] != "-" or not miesiac.replace("-", "").isdigit():
+    _sprawdz_miesiac(miesiac)
+    if podatki_wspolnicy.ostatni_dzien_miesiaca(miesiac) >= _dzis():
         raise NieprawidloweDaneError(
-            f"Miesiąc {miesiac!r} w formacie RRRR-MM, np. 2027-01.",
-            kod="spolka.miesiac_zly_format",
+            f"Miesiąc {miesiac} jeszcze się nie skończył. Zaliczka liczy się od dochodu narastającego do końca "
+            "miesiąca: przed jego końcem dochód z KPiR nie jest pełny, a zaliczka zapisana raz zostaje.",
+            kod="spolka.miesiac_trwa",
         )
     if podatki_wspolnicy.miesiac_juz_policzony(conn, miesiac):
         raise NieprawidloweDaneError(
@@ -241,6 +296,6 @@ def zdania_zaliczek_wspolnikow(conn: sqlite3.Connection, miesiac: str) -> tuple[
     return tuple(
         f"Zaliczka PIT wspólnika {z.nazwa} ({z.udzial.numerator}/{z.udzial.denominator}) za {miesiac}: "
         f"{formatuj_kwote(z.zaliczka)} zł. Wpłaca ją wspólnik na swój mikrorachunek podatkowy, "
-        "kwota nie wchodzi do zobowiązań spółki."
+        f"kwota nie wchodzi do zobowiązań spółki. {z.opis_odliczen}"
         for z in zaliczki_miesiaca
     )

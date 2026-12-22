@@ -26,7 +26,9 @@
     <p class="przytlumiony">Program przyjmuje 100 % VAT tylko z jedną z podstaw: przewozem co najmniej 10 osób albo wyłącznym użyciem z ewidencją przebiegu (art. 86a ust. 3 i 4 pkt 1), konstrukcją wykluczającą użycie prywatne (ust. 4 pkt 2 i ust. 9), albo przeznaczeniem wyłącznie do odprzedaży albo najmu, dzierżawy, leasingu bez ewidencji (ust. 5 pkt 1). Bez żadnej przy pojeździe przyjmuje tylko 50 %. Podstawy wpisuje człowiek: konstrukcja wymaga zaświadczenia stacji kontroli (ust. 10). Wpisz przed zaksięgowaniem faktury.</p>
     {% call formularz("/vat-jpk/korekty/pojazd", "wynik-korekty-pojazd", token_pojazd, "Zapisz pojazd") %}
       {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer faktury zakupu", prefiks="korekty-pojazd-") }}
+      {{ pole("numer_pojazdu", "Numer rejestracyjny albo VIN", typ="text", podpowiedz="identyfikuje auto w terminarzu VAT-26", prefiks="korekty-pojazd-") }}
       {{ wybor("udzial", "Udział VAT do odliczenia", [("50", "50 % VAT"), ("100", "100 % VAT")], prefiks="korekty-pojazd-") }}
+      {{ wybor("rodzaj_wiersza", "Rodzaj wiersza", [("nabycie", "nabycie pojazdu (zmiana wykorzystania daje korektę art. 90b)"), ("wydatek", "wydatek na pojazd, np. paliwo (bez korekty)")], pusta="wybierz", radio_do=0, prefiks="korekty-pojazd-") }}
       {{ zaznaczane("przebieg", "Podstawa 100 % (tylko przy 100 %)", [("1", "ewidencja przebiegu, wyłączne użycie")]) }}
       {{ zaznaczane("przewoz", "Przewóz (tylko przy 100 %)", [("1", "co najmniej 10 osób łącznie z kierowcą")]) }}
       {{ zaznaczane("konstrukcja", "Konstrukcja (tylko przy 100 %)", [("1", "wyklucza użycie prywatne, ust. 9, z zaświadczeniem ust. 10")]) }}
@@ -46,6 +48,7 @@
       {{ pole("rok_oddania", "Rok oddania do użytkowania (bez ewidencji środka)", wymagane=False, podpowiedz="np. 2024", prefiks="korekty-zmiana-") }}
       {{ pole("miesiac_oddania", "Miesiąc oddania (bez ewidencji, tylko do " ~ przepisy_korekt.prog_korekty ~ " zł)", wymagane=False, podpowiedz="np. 3", prefiks="korekty-zmiana-") }}
       {{ wybor("nieruchomosc", "Nieruchomość albo prawo wieczystego użytkowania gruntu", [("tak", "tak, " ~ przepisy_korekt.lata_nieruchomosci ~ " lat"), ("nie", "nie, " ~ przepisy_korekt.lata_srodka ~ " lat")], pusta="wybierz", radio_do=0, prefiks="korekty-zmiana-") }}
+      {{ wybor("podstawa_pelnego", "Podstawa pełnego odliczenia z pojazdu (tylko przy pełnym)", [("ewidencja", "ewidencja przebiegu"), ("konstrukcja", "konstrukcja wykluczająca użytek prywatny"), ("przewoz10", "przewóz co najmniej 10 osób"), ("odprzedaz", "odprzedaż lub najem bez ewidencji")], pusta="wybierz", radio_do=0, prefiks="korekty-zmiana-") }}
     {% endcall %}
     <div id="wynik-korekty-zmiana" aria-live="polite"></div>
   </details>

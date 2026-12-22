@@ -776,6 +776,46 @@ def test_v7m_odmowa_pozycji_zostawia_strone_z_pozycjami_zamiast_pobrania(
     assert "Content-Disposition" not in odp.headers
 
 
+def test_v7m_odmowa_pozycji_pokazuje_sciezke_i_podglad_zapisanego_pliku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+):
+    """Po zapisie z wykluczoną pozycją strona pokazuje ścieżkę pliku i podgląd tego pliku naraz.
+    Ścieżka (napis) i podgląd (`PodgladJPK`) to dwa różne obiekty w dwóch kluczach widoku:
+    podgląd nie może przykryć ścieżki w komunikacie o zapisie."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia as polecenia_klienta
+
+    csrf = zaloguj(klient, zegar)
+    odmowa = (
+        "Faktura FV/2026/2 (WDT) idzie do JPK za 2026-09 ze stawką krajową, a program nie ma "
+        "stawki dla tego towaru."
+    )
+    monkeypatch.setattr(
+        polecenia_klienta,
+        "generuj_jpk_v7m",
+        lambda *a, **k: SimpleNamespace(
+            sciezka_xml="/tmp/JPK_V7M_2026-09.xml", dane=SimpleNamespace(odmowy_pozycji=(odmowa,))
+        ),
+    )
+    monkeypatch.setattr(
+        polecenia_klienta,
+        "podglad_jpk_wygenerowanego",
+        lambda *a, **k: SimpleNamespace(
+            naglowek=(("Data wytworzenia JPK", "2026-10-02T10:00:00"),),
+            deklaracja=(SimpleNamespace(kod="P_51", wartosc="115.00"),),
+        ),
+    )
+
+    odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES))
+
+    assert odp.status_code == 200
+    assert "Plik JPK zapisano: /tmp/JPK_V7M_2026-09.xml" in odp.text
+    assert 'id="zapisany-plik-v7m"' in odp.text
+    assert "2026-10-02T10:00:00" in odp.text
+    assert "P_51: <strong>115.00 zł</strong>" in odp.text
+
+
 def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
     klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie
 ):

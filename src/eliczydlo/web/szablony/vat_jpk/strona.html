@@ -9,7 +9,7 @@
 {% block tresc %}
 {{ komunikat("uwaga" if status_vat != "czynny" else "ok", baner) }}
 {% if blad %}{{ komunikat("blad", blad) }}{% endif %}
-{% if odmowy_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ zapisany_plik ~ ". Pozycje poza JPK: " ~ odmowy_pozycji | join(" ")) }}
+{% if odmowy_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". Pozycje poza JPK: " ~ odmowy_pozycji | join(" ")) }}
 <p><a class="przycisk" href="/vat-jpk/pobierz?okres={{ okres }}&amp;rodzaj={{ zapisany_rodzaj }}">Pobierz zapisany plik</a></p>
 {% endif %}
 

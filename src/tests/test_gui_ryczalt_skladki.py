@@ -26,6 +26,7 @@ def test_tekst_zaliczki_niesie_odliczenie_i_zaliczke():
         miesiac="2026-03",
         przychod=Decimal("1000.00"),
         odliczenie_zdrowotnej=Decimal("0.00"),
+        podatek=Decimal("120.00"),
         zaliczka=Decimal("120.00"),
     )
     tekst = ekran.tekst_zaliczki(wynik)
@@ -49,6 +50,7 @@ def test_tekst_zaliczki_czyta_udzial_odliczenia_z_rejestru(monkeypatch: pytest.M
         miesiac="2026-03",
         przychod=Decimal("1000.00"),
         odliczenie_zdrowotnej=Decimal("0.00"),
+        podatek=Decimal("120.00"),
         zaliczka=Decimal("120.00"),
     )
     assert "odliczenie 40 % składki zdrowotnej" in ekran.tekst_zaliczki(wynik)
@@ -73,10 +75,12 @@ def test_tekst_rocznej_pokazuje_doplate():
         przychod_roku=Decimal("10000.00"),
         przychod_do_progu=Decimal("10000.00"),
         skladka_roczna=Decimal("5980.16"),
-        zaplacona=Decimal("0.00"),
+        zaplacona=Decimal("5000.00"),
     )
     tekst = ekran.tekst_rocznej(wynik)
-    assert "980,16" in tekst
+    # 5 980,16 zł składki minus 5 000,00 zł wpłat: dopłata 980,16 zł. Sama liczba „980,16” jest też w „5980,16”.
+    assert "składka roczna 5980,16 zł" in tekst
+    assert "dopłata 980,16 zł" in tekst
     assert "ujemna oznacza nadpłatę" in tekst
 
 
