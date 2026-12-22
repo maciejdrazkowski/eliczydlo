@@ -366,7 +366,7 @@ Zakup towaru od podatnika bez siedziby i stałego miejsca prowadzenia działalno
 
 Koszt w KPiR to netto w złotych, a VAT nieodliczony (przy `brak` cały podatek) idzie do kosztu razem z netto.
 
-Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art. 19a ust. 1 i 8). Od niego zależy miesiąc JPK i kurs VAT (dzień przed obowiązkiem, art. 31a ust. 1).
+Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art. 19a ust. 1 i 8). Data zapłaty jest opcjonalna: faktura jeszcze niezapłacona ma obowiązek w dniu dostawy i zostaje bez daty zapłaty. Od niego zależy miesiąc JPK i kurs VAT (dzień przed obowiązkiem, art. 31a ust. 1).
 
 Program odmawia, gdy brakuje warunku, którego nie umie ustalić: stawki 23, 8 albo 5 (wpisuje człowiek), oświadczenia dostawcy (brak siedziby w Polsce, a stałe miejsce nie uczestniczy w dostawie, art. 17 ust. 1a; brak rejestracji VAT w Polsce; dostawa nie jest WDT ani sprzedażą na odległość; towar nie jest gazem, energią ani bonem w rozumieniu lit. a), prawa do odliczenia, kursów NBP w walucie obcej, a także gdy nabywca nie jest czynnym podatnikiem VAT, na fakturze jest polski VAT albo dostawca jest z Polski. Od 1.01.2027 w art. 17 ust. 1 pkt 5 lit. a i b zmieniają się wyrazy (DU/2026/1270, skreślenie wyrazów w tiret pierwszym); treść oświadczenia trzeba wtedy przejrzeć z nową wersją przepisu.
 
@@ -385,14 +385,15 @@ Tabela `rejestr_vat_przemieszczenie` (migracja 0243) ma trzy rodzaje:
   pełnym prawie do odliczenia K_42/K_43 (zakup WEW w JPK, `TypDokumentu` WEW, `LpZakupu` ciągły
   z zakupami). VAT-UE grupa 2.
 - `wylaczenie` (art. 13 ust. 4 pkt 6-8): bez kwot i bez VAT-UE, tylko ewidencja z art. 109
-  ust. 9 i 10 (naprawa) albo 9a i 10a (użycie) z datą powrotu. Inne punkty art. 13 ust. 4
+  ust. 9 i 10 (naprawa) albo 9a i 10a (użycie) z datą powrotu. Pkt 8 obejmuje użycie najwyżej przez 24 miesiące,
+  więc datą powrotu późniejszą odmawia. Inne punkty art. 13 ust. 4
   idą fakturą i program ich nie przyjmuje tym dokumentem.
 
 Magazyn call-off wysłany z Polski (art. 13h-13l) to tabela `rejestr_vat_call_off`:
 wysyłka jest ewidencjonowana (art. 109 ust. 11c), a termin przejęcia to 12 miesięcy od
 wprowadzenia do magazynu (art. 13i). Przejęcie w terminie zamyka wysyłkę. Po terminie bez
 przejęcia powstaje WDT z art. 13 ust. 3 dnia następnego po upływie terminu (art. 13l ust. 1)
-przez `call-off rozlicz`. Przejęcie może być częściowe (art. 13i), powrót (art. 13l ust. 2) i
+przez `call-off rozlicz`, którego dzień nie może być późniejszy niż dziś: WDT nie wpisuje się z wyprzedzeniem. Przejęcie może być częściowe (art. 13i), powrót (art. 13l ust. 2) i
 ustanie warunków przed terminem (art. 13k) mogą dotyczyć części wartości (`call-off powrot|ustanie --wartosc`, pusta kwota to cała pozostała wartość); reszta wysyłki zostaje otwarta i zamyka się dopiero, gdy pozostała wartość spadnie do zera. Bez rozliczenia JPK i VAT-UE za okres konwersji nie powstają
 (`sprawdz_zaleglosci`), a skrzynka pokazuje wysyłkę po terminie. Zastąpienie nabywcy (art. 13j) jest poza zakresem
 programu: wysyłka nie zmienia nabywcy, a zmianę rozlicza użytkownik poza programem, w tym w VAT-UE (P_Cc).

@@ -167,13 +167,17 @@ def wejscie_pojazdu(
     przewoz_10_osob: bool,
     srodek_trwaly: bool,
     kontekst: Kontekst,
+    konstrukcja_wyklucza_prywatne: bool = False,
+    odprzedaz_najem_bez_ewidencji: bool = False,
 ) -> None:
     """Zapisuje pojazd z zakupu i jego odliczenie do rejestru VAT.
 
-    Udział 50 % to połowa VAT (art. 86a ust. 1) i nie wymaga dowodu. Udział 100 % wymaga
-    przewozu co najmniej 10 osób albo wyłącznego użycia do działalności potwierdzonego
-    ewidencją przebiegu (art. 86a ust. 3 i 4 pkt 1); bez tego program odmawia, zamiast
-    przyjąć deklarację.
+    Udział 50 % to połowa VAT (art. 86a ust. 1) i nie wymaga dowodu. Udział 100 % wymaga jednej
+    z podstaw: przewozu co najmniej 10 osób (ust. 3 pkt 1 lit. b), wyłącznego użycia do działalności
+    potwierdzonego ewidencją przebiegu (ust. 4 pkt 1), konstrukcji wykluczającej użycie prywatne
+    (ust. 4 pkt 2 i ust. 9) albo przeznaczenia wyłącznie do odprzedaży albo najmu, dzierżawy, leasingu
+    bez ewidencji (ust. 5 pkt 1). Bez żadnej program odmawia, zamiast przyjąć deklarację. Podstawy
+    z pojazdu deklaruje człowiek, a program ich nie sprawdza: pojazd z ust. 9 ma dokument z ust. 10.
 
     Pojazd wpisuje się PRZED zaksięgowaniem faktury: wpis rejestru tworzy się tu, a
     księgowanie w KPiR albo w księgach musi zgadzać się z nim (wpis VAT nieodliczonego w
@@ -193,13 +197,19 @@ def wejscie_pojazdu(
             kod="korekty.pojazd_bez_numeru",
         )
     udzial = Decimal("0.5") if udzial_procent == 50 else _JEDEN
-    # 100 % to wyłączne użycie do działalności, które potwierdza ewidencja przebiegu, albo
-    # przewóz co najmniej 10 osób. Bez żadnej z tych podstaw program nie przyjmuje 100 %.
-    if udzial == _JEDEN and not (przewoz_10_osob or ewidencja_przebiegu):
+    # 100 % wymaga jednej z podstaw z ustawy. Bez żadnej program nie przyjmuje 100 %.
+    if udzial == _JEDEN and not (
+        przewoz_10_osob
+        or ewidencja_przebiegu
+        or konstrukcja_wyklucza_prywatne
+        or odprzedaz_najem_bez_ewidencji
+    ):
         raise NieprawidloweDaneError(
-            "Pełne odliczenie z pojazdu wymaga przewozu co najmniej 10 osób łącznie z kierowcą "
-            "albo wyłącznego użycia do działalności z ewidencją przebiegu (art. 86a ust. 3 i "
-            "4 pkt 1). Bez tego odliczenie wynosi 50 %.",
+            "Pełne odliczenie z pojazdu program przyjmuje tylko z jedną z podstaw: przewóz co najmniej 10 osób "
+            "łącznie z kierowcą (art. 86a ust. 3 pkt 1 lit. b), wyłączne użycie do działalności z ewidencją "
+            "przebiegu (art. 86a ust. 4 pkt 1), konstrukcja pojazdu wykluczająca użycie prywatne (art. 86a "
+            "ust. 4 pkt 2 i ust. 9) albo przeznaczenie wyłącznie do odprzedaży albo najmu, dzierżawy lub "
+            "leasingu bez ewidencji (art. 86a ust. 5 pkt 1). Bez żadnej z nich pojazd odlicza 50 % VAT.",
             kod="korekty.pojazd_bez_podstawy",
         )
 
@@ -228,11 +238,14 @@ def wejscie_pojazdu(
             )
         conn.execute(
             "INSERT INTO rejestr_vat_pojazd (faktura_zakupu_id, przewoz_10_osob, "
-            "ewidencja_przebiegu, udzial, numer_pojazdu) VALUES (?, ?, ?, ?, ?)",
+            "ewidencja_przebiegu, konstrukcja_wyklucza_prywatne, odprzedaz_najem_bez_ewidencji, udzial, "
+            "numer_pojazdu) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 faktura_zakupu_id,
                 1 if przewoz_10_osob else 0,
                 1 if ewidencja_przebiegu else 0,
+                1 if konstrukcja_wyklucza_prywatne else 0,
+                1 if odprzedaz_najem_bez_ewidencji else 0,
                 str(udzial),
                 numer,
             ),

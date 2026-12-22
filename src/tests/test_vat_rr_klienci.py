@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import io
+import sys
 from datetime import date
 from decimal import Decimal
 
@@ -56,11 +58,16 @@ def _cli(sciezka, *argumenty: str) -> int:
 def _rolnik_cli(sciezka, *, rachunek: str | None = RACHUNEK_ROLNIKA) -> int:
     argumenty = [
         "rr", "rolnik", "dodaj", "--nazwa", "Jan Kowalski", "--adres", "Wieś 1, 00-001 Wieś",
-        "--pesel", "44051401458", "--data-oswiadczenia", "2027-01-02",
+        "--data-oswiadczenia", "2027-01-02",
     ]
     if rachunek is not None:
         argumenty += ["--rachunek", rachunek]
-    assert _cli(sciezka, *argumenty) == 0
+    wejscie = sys.stdin
+    sys.stdin = io.StringIO("44051401458\n")
+    try:
+        assert _cli(sciezka, *argumenty) == 0
+    finally:
+        sys.stdin = wejscie
     baza = _baza(sciezka)
     try:
         return int(baza.execute("SELECT MAX(id) FROM rolnik_ryczaltowy").fetchone()[0])
@@ -71,7 +78,7 @@ def _rolnik_cli(sciezka, *, rachunek: str | None = RACHUNEK_ROLNIKA) -> int:
 def _wystaw_cli(sciezka, rolnik_id: int, data: str = "2027-04-15") -> int:
     assert _cli(
         sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", data,
-        "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I", "--jednostka", "t", "--ilosc", "10",
+        "--data-wystawienia", data, "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I", "--jednostka", "t", "--ilosc", "10",
         "--cena", "1000,00",
     ) == 0
     baza = _baza(sciezka)
@@ -276,6 +283,60 @@ def test_cli_rolnik_lista_pokazuje_numer_i_nazwe(sciezka, capsys):
 
     assert _cli(sciezka, "rr", "rolnik", "lista") == 0
     assert capsys.readouterr().out == f"{rolnik_id}\tJan Kowalski\tPESEL\n"
+
+
+def test_rolnik_pesel_nie_idzie_argumentem_wiersza_polecen(sciezka):
+    # Argument `--pesel` zostawiał PESEL w historii powłoki i w dzienniku systemd-run: program go odrzuca.
+    with pytest.raises(SystemExit) as blad:
+        _cli(
+            sciezka, "rr", "rolnik", "dodaj", "--nazwa", "Jan Kowalski", "--adres", "Wieś 1, 00-001 Wieś",
+            "--pesel", "44051401458", "--data-oswiadczenia", "2027-01-02",
+        )
+    assert blad.value.code == 2
+
+
+def test_rolnik_bez_nip_czyta_pesel_ze_stdin_i_bez_wejscia_odmawia(sciezka, monkeypatch, capsys):
+    argumenty = [
+        "rr", "rolnik", "dodaj", "--nazwa", "Jan Kowalski", "--adres", "Wieś 1, 00-001 Wieś",
+        "--data-oswiadczenia", "2027-01-02",
+    ]
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert _cli(sciezka, *argumenty) == 1
+    assert "Podaj PESEL na wejściu standardowym" in capsys.readouterr().out
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO("44051401458\n"))
+    assert _cli(sciezka, *argumenty) == 0
+    baza = _baza(sciezka)
+    try:
+        assert baza.execute("SELECT pesel, nip FROM rolnik_ryczaltowy ORDER BY id DESC LIMIT 1").fetchone() == (
+            "44051401458", None,
+        )
+    finally:
+        baza.close()
+
+
+def test_rr_wystaw_bez_data_wystawienia_odmawia_zamiast_zgadywac(sciezka):
+    # Data wystawienia decyduje o serii numeru i miesiącu kosztu; brak daty to błąd argumentu, nie domyślna data nabycia.
+    rolnik_id = _rolnik_cli(sciezka)
+    with pytest.raises(SystemExit) as blad:
+        _cli(
+            sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2026-12-30",
+            "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I", "--jednostka", "t",
+            "--ilosc", "10", "--cena", "1000,00",
+        )
+    assert blad.value.code == 2
+
+
+def test_rr_wystaw_seria_numeru_idzie_z_daty_wystawienia(sciezka, capsys):
+    # Nabycie 30.12.2026, wystawienie 4.01.2027 (w terminie 7 dni): numer w serii roku 2027, nie 2026.
+    rolnik_id = _rolnik_cli(sciezka)
+    capsys.readouterr()
+    assert _cli(
+        sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2026-12-30",
+        "--data-wystawienia", "2027-01-04", "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I",
+        "--jednostka", "t", "--ilosc", "10", "--cena", "1000,00",
+    ) == 0
+    assert "Wystawiono fakturę VAT RR RR/2027/0001 " in capsys.readouterr().out
 
 
 def _baza_otwarta(sciezka):

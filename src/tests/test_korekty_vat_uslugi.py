@@ -467,7 +467,8 @@ def test_paliwo_230_zl_vat_bez_ewidencji_odlicza_115_zl(conn):
 
 
 def test_pelne_100_procent_bez_podstawy_odmowa(conn):
-    # Sto procent wymaga przewozu 10 osób albo ewidencji przebiegu (art. 86a ust. 3 i 4 pkt 1).
+    # Sto procent wymaga jednej z podstaw: przewozu 10 osób, ewidencji przebiegu, konstrukcji (ust. 4 pkt 2 i ust. 9)
+    # albo przeznaczenia do odprzedaży lub najmu bez ewidencji (ust. 5 pkt 1). Bez żadnej program odmawia.
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -481,6 +482,48 @@ def test_pelne_100_procent_bez_podstawy_odmowa(conn):
             kontekst=kontekst_testowy(),
         )
     assert blad.value.kod == "korekty.pojazd_bez_podstawy"
+    # Komunikat wymienia podstawy 100 % z ustawy, a odmowa nie zostawia wpisu.
+    assert "ust. 4 pkt 2 i ust. 9" in str(blad.value)
+    assert "ust. 5 pkt 1" in str(blad.value)
+    assert conn.execute("SELECT count(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def test_pojazd_100_procent_z_konstrukcja_i_z_odprzedaza_odlicza_cale_230_zl(conn):
+    # Van z jednym rzędem siedzeń za przegrodą (art. 86a ust. 4 pkt 2 i ust. 9) i pojazd przeznaczony wyłącznie
+    # do odprzedaży bez ewidencji (ust. 5 pkt 1): obie podstawy dają 100 %, więc VAT 230 zł odlicza się w całości.
+    # Dla porównania 50 % to 115 zł. Bez nowych podstaw odmowa, a z nimi zapis z flagami i prawem „pełne”.
+    van = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20270104-ABCDEF000021-A1", netto="1000.00", vat="230.00", data="2027-01-04",
+        przyjecie_ksef="2027-01-04",
+    )
+    na_sprzedaz = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20270104-ABCDEF000022-A1", netto="1000.00", vat="230.00", data="2027-01-04",
+        przyjecie_ksef="2027-01-04",
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=van, numer_pojazdu="WA00001", udzial_procent=100, ewidencja_przebiegu=False,
+        przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+        konstrukcja_wyklucza_prywatne=True,
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=na_sprzedaz, numer_pojazdu="WA00002", udzial_procent=100,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+        odprzedaz_najem_bez_ewidencji=True,
+    )
+
+    flagi = conn.execute(
+        "SELECT faktura_zakupu_id, konstrukcja_wyklucza_prywatne, odprzedaz_najem_bez_ewidencji, udzial "
+        "FROM rejestr_vat_pojazd ORDER BY faktura_zakupu_id"
+    ).fetchall()
+    assert [tuple(w) for w in flagi] == [(van, 1, 0, "1"), (na_sprzedaz, 0, 1, "1")]
+    for faktura in (van, na_sprzedaz):
+        wiersz = conn.execute(
+            "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            (faktura,),
+        ).fetchone()
+        assert wiersz["prawo_do_odliczenia"] == "pelne"
+        assert wiersz["k_43"] == "230.00"
 
 
 def test_zle_dlugi_termin_10_01_2027_daje_minus_1000_i_230_w_04_2027(conn, monkeypatch):

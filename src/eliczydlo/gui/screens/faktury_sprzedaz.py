@@ -328,6 +328,9 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_DOSYLKA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PRZYPADEK, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_RAPORT_KASY, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_USUN_RAPORT_KASY, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_SRODOWISKO, self._blad)
 
     @property
     def przycisk_nowa(self) -> QPushButton:
@@ -580,6 +583,7 @@ class EkranFakturySprzedazy(QWidget):
         if dialog.exec() != RaportKasyDialog.DialogCode.Accepted:
             return
         parametry = dialog.parametry()
+        self._zlecenia_w_locie += 1
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -600,6 +604,7 @@ class EkranFakturySprzedazy(QWidget):
         )
         if not zatwierdzono or not numer.strip():
             return
+        self._zlecenia_w_locie += 1
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,

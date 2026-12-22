@@ -183,7 +183,7 @@ def test_tekst_zeznania_ma_pozycje_232_do_238(tmp_path):
         wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
         conn.close()
-    tekst = uslugi_ryczalt.tekst_zeznania_pit28(wynik)
+    tekst = uslugi_ryczalt.tekst_zeznania_pit28(wynik, miejsce=str(wynik.sciezka))
     assert "poz. 232" in tekst and "poz. 237" in tekst and "poz. 238" in tekst
     assert str(wynik.sciezka) in tekst
 

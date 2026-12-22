@@ -91,7 +91,7 @@ def test_stawki_i_pojazd_w_vat_ue_z_rejestru(qtbot, monkeypatch):
     _podmien_wartosc(monkeypatch, rejestr_regul.VAT_STAWKA_OBNIZONA_5, Decimal("0.03"))
     formularz = _formularz((), stawka=True, odliczenie=True)
     qtbot.addWidget(formularz.widget)
-    assert [formularz.stawka.itemText(i) for i in range(formularz.stawka.count())] == ["23", "8", "3"]
+    assert [formularz.stawka.itemText(i) for i in range(formularz.stawka.count())] == ["", "23", "8", "3"]
     assert _etykiety(formularz.odliczenie)["pojazd-50"] == "pojazd 30 % (art. 86a)"
 
 

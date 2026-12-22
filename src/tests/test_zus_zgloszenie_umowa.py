@@ -380,13 +380,16 @@ def test_dane_osoby_odmawiaja_pustej_i_za_dlugiej_wartosci_bez_zapisu(tmp_path, 
         {"kod_zawodu": "21430"},
         {"kod_zawodu": "21430A"},
         {"kod_oddzialu_nfz": "1010"},
+        {"kod_oddzialu_nfz": "101"},
+        {"kod_oddzialu_nfz": "17R"},
+        {"kod_oddzialu_nfz": "7R"},
         {"zameldowanie_kod": "0001"},
         {"zameldowanie_dom": ""},
         {"zamieszkanie_miejscowosc": "Inne"},
     ],
 )
 def test_dane_osoby_odmawiaja_zlego_formatu_i_brakow_bez_zapisu(tmp_path, conn, kontekst, zmiana):
-    """Kod zawodu 6 cyfr, kod NFZ 3 cyfry, kod pocztowy 5 cyfr, wymagane pola adresu. Adres zamieszkania
+    """Kod zawodu 6 cyfr, kod NFZ 01R–16R, kod pocztowy 5 cyfr, wymagane pola adresu. Adres zamieszkania
     podany tylko po części to brak, nie adres: odmowa bez zapisu."""
     cfg = _cfg(tmp_path)
     _umowa(cfg, conn, kontekst, "2027-01-04")
@@ -407,7 +410,7 @@ def test_zua_pracownika_niesie_kod_zawodu_nfz_i_adres_zameldowania(tmp_path, con
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
     assert root.findtext("k:ZUSZUA/k:X/k:p1", namespaces=NS) == "214301"
-    assert root.findtext("k:ZUSZUA/k:VII/k:p2", namespaces=NS) == "101"
+    assert root.findtext("k:ZUSZUA/k:VII/k:p2", namespaces=NS) == "07R"
     assert root.findtext("k:ZUSZUA/k:XI/k:p1", namespaces=NS) == "00001"
     assert root.findtext("k:ZUSZUA/k:XI/k:p2", namespaces=NS) == "Testowo"
     assert root.findtext("k:ZUSZUA/k:XI/k:p3", namespaces=NS) == "Gmina Testowa"
@@ -427,7 +430,7 @@ def test_zza_niesie_kod_zawodu_nfz_i_adres_zameldowania_w_blokach_zza(tmp_path, 
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
     assert root.findtext("k:ZUSZZA/k:V/k:p2", namespaces=NS) == "214301"
-    assert root.findtext("k:ZUSZZA/k:VI/k:p2", namespaces=NS) == "101"
+    assert root.findtext("k:ZUSZZA/k:VI/k:p2", namespaces=NS) == "07R"
     assert root.findtext("k:ZUSZZA/k:VIII/k:p1", namespaces=NS) == "00001"
     assert root.find("k:ZUSZZA/k:IX", namespaces=NS) is None
     assert root.find("k:ZUSZZA/k:X", namespaces=NS) is None
