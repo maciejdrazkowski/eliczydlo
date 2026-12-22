@@ -172,3 +172,44 @@ def test_plan_czeka_ze_szkicem_po_probie_odmawia_zatwierdzenia_i_wskazuje_szkic(
     assert len(wysylki) == 1, "odmowa zatwierdzenia nie wysyła faktury"
     assert conn.execute("SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()[0] == "czeka"
     assert _liczba(conn, "SELECT COUNT(*) FROM faktura_sprzedazy") == 1
+
+
+def _plan_po_probie_w_czeka(cfg, conn) -> tuple[int, int]:
+    """Plan z szkicem po próbie, cofnięty do `czeka` jak po dawnym wznowieniu. Zwraca (plan_id, faktura_id)."""
+    plan_id = _plan_cykliczny(conn)
+    faktura_id = _wystaw_z_planu_do_przerwania(cfg, conn, plan_id)
+    conn.execute("UPDATE plan_faktury SET status = 'czeka', faktura_id = NULL, numer = NULL WHERE id = ?", (plan_id,))
+    conn.commit()
+    return plan_id, faktura_id
+
+
+def test_plan_zatwierdza_sie_ponownie_gdy_faktura_z_planu_odrzucona_przez_ksef(cfg, conn, wysylki):
+    """Odrzucona faktura nie jest w obiegu i nie ma numeru w rejestrze, więc plan wolno zatwierdzić ponownie."""
+    plan_id, faktura_id = _plan_po_probie_w_czeka(cfg, conn)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', powod_odrzucenia = ? WHERE id = ?",
+        ("KSeF odrzucił (test)", faktura_id),
+    )
+    conn.commit()
+
+    uslugi_kartoteka.oznacz_wystawiana(conn, plan_id, kontekst=kontekst_testowy())
+
+    assert conn.execute("SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()[0] == "wystawiana"
+    assert len(wysylki) == 1, "zatwierdzenie planu nie wysyła faktury"
+
+
+@pytest.mark.parametrize("status", ["wyslana", "przyjeta", "offline"])
+def test_plan_nie_zatwierdza_sie_gdy_faktura_z_planu_jest_w_obiegu(cfg, conn, wysylki, status):
+    """Faktura z planu wysłana, przyjęta albo offline jest w obiegu: druga z tego planu by ją zdublowała."""
+    plan_id, faktura_id = _plan_po_probie_w_czeka(cfg, conn)
+    conn.execute("UPDATE faktura_sprzedazy SET status = ? WHERE id = ?", (status, faktura_id))
+    conn.commit()
+
+    with pytest.raises(FakturyError) as odmowa:
+        uslugi_kartoteka.oznacz_wystawiana(conn, plan_id, kontekst=kontekst_testowy())
+
+    assert odmowa.value.kod == "kartoteka.szkic_po_probie_planu"
+    assert status in str(odmowa.value)
+    assert conn.execute("SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()[0] == "czeka"
+    assert _liczba(conn, "SELECT COUNT(*) FROM faktura_sprzedazy") == 1
+    assert len(wysylki) == 1

@@ -1049,10 +1049,16 @@ def zwiaz_plan_z_faktura(conn: sqlite3.Connection, plan_id: int, numer: str) -> 
         )
 
 
+#: Statusy faktury, przy których sprzedaż nie jest w obiegu: KSeF jej nie przyjął i nie ma numeru, który
+#: byłby w rejestrze. Pozostałe statusy (`wyslana`, `przyjeta`, `offline`) oznaczają fakturę w obiegu.
+_STATUSY_NIE_W_OBIEGU: frozenset[str] = frozenset({"odrzucona"})
+
+
 def _wymagaj_bez_szkicu_po_probie(conn: sqlite3.Connection, plan_id: int) -> None:
     """Plan `czeka` nie niesie `faktura_id` (cofnięcie go czyści), więc powiązanie z fakturą zostaje tylko w dzienniku
-    (`plan_faktury_powiazany`). Gdy któraś z tych faktur wyszła albo ma próbę wysyłki, zatwierdzenie wystawiłoby
-    drugą fakturę tej samej sprzedaży, więc odmowa przed rezerwacją numeru.
+    (`plan_faktury_powiazany`). Gdy któraś z tych faktur jest w obiegu (`wyslana`, `przyjeta`, `offline`) albo jest
+    szkicem z próbą wysyłki, zatwierdzenie wystawiłoby drugą fakturę tej samej sprzedaży, więc odmowa przed
+    rezerwacją numeru. Faktura `odrzucona` przez KSeF nie jest w obiegu, więc plan można zatwierdzić ponownie.
 
     Szkic `robocza` bez próby nie wyszedł, więc zatwierdzenie podejmuje ten sam numer i nie dubluje sprzedaży."""
     for (faktura_id,) in conn.execute(
@@ -1068,6 +1074,8 @@ def _wymagaj_bez_szkicu_po_probie(conn: sqlite3.Connection, plan_id: int) -> Non
         if wiersz is None:
             continue
         numer, status = wiersz[0], wiersz[1]
+        if status in _STATUSY_NIE_W_OBIEGU:
+            continue
         if status == "robocza" and not ksef_proba.ma_probe(conn, int(faktura_id)):
             continue
         if status == "robocza":
