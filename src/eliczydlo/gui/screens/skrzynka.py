@@ -663,7 +663,7 @@ class EkranSkrzynka(QWidget):
             self._pokaz_zawieszenia(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZDARZENIA_WPISANE:
             self._ustaw_zajety(False)
-            self._pokaz_liste_zdarzen(wynik)  # type: ignore[arg-type]
+            self._pokaz_liste_zdarzen(wynik)
         elif id_polecenia == _POL_WYCOFANIE:
             self._potwierdzono()
             self._pokaz_zapisane_zdarzenia()
