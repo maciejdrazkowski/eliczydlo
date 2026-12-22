@@ -426,6 +426,25 @@ def test_cli_dzielo_bez_tytulu_odmawia_tym_samym_zdaniem(tmp_path, capsys):
     assert "Plik DRA płatnika NIE powstał." in wyjscie
 
 
+def test_cli_potwierdzenie_braku_wyplat_odmawia_dla_spolki(tmp_path, capsys):
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa spółka potwierdzeń",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+
+    kod = main(["--config", str(wynik.plik_config), "zus", "potwierdz-brak-wyplat", "--okres", "2026-12"])
+
+    assert kod == 1
+    assert "Potwierdzenie braku wypłat dotyczy JDG" in capsys.readouterr().err
+    conn = db.polacz(wynik.sciezka_bazy)
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 0
+    conn.close()
+
+
 def test_lista_robocza_za_okres_odmowa(tmp_path, conn, kontekst):
     # Robocza lista wypadłaby z sum DRA: odmowa, nie cicha niepełna deklaracja.
     cfg = _cfg(tmp_path)

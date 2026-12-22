@@ -125,6 +125,7 @@ ZAPISY_OKNA = frozenset(
         "cofnij_zaplate_bez_rachunku",
         "zapisz_zawiadomienie_zaw_nr",
         "odnotuj_zlozenie_dra_rca_kedu",
+        "potwierdz_brak_wyplat_zus",
         "zaplac_skladki_platnika",
         "ujmij_nkup_skladek_spolki",
         "zapisz_informacje_pit11",
