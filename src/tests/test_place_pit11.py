@@ -654,6 +654,8 @@ def test_pozycja_bez_podzialu_zasilku_odmawia_pit11_zamiast_zera(tmp_path, conn,
     with pytest.raises(NieprawidloweDaneError, match="podziału") as blad:
         uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
     assert blad.value.kod == "place.pit11"
+    # Komunikat wymienia pozycję, żeby było wiadomo, którą listę sprawdzić.
+    assert "lista za 2026-" in str(blad.value) and "(pozycja nr" in str(blad.value)
     assert not any((tmp_path / "pit11").glob("*.xml"))
 
 

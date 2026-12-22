@@ -674,6 +674,65 @@ def test_przy_nie_zapisuje_odpowiedz_bez_kwoty(tmp_path, conn, kontekst):
         conn.execute("UPDATE nieobecnosc_zus_rsa SET kwota_zasilku_bezrobotnego = '350.00'")
 
 
+@pytest.mark.parametrize(
+    "brutto, ppk, zw148, zw152, zasilek, wynik148, wynik152",
+    [
+        # Brutto 0, zasiłek 311 3000, zwolnienie 3000: całe zwolnienie przypada na zasiłek (3000,00 i 0,00).
+        ("0.00", "0.00", "3000.00", "0.00", "3000.00", "3000.00", "0.00"),
+        # Brutto 6000, zasiłek 311 1000, zwolnienie 6000 mieści się w wynagrodzeniu: podział 0,00 i 0,00.
+        ("6000.00", "0.00", "6000.00", "0.00", "1000.00", "0.00", "0.00"),
+        # Bez zasiłku macierzyńskiego z kwotą zwolnienie było wynagrodzeniem: 0,00 i 0,00.
+        ("6000.00", "0.00", "0.00", "0.00", None, "0.00", "0.00"),
+        # Wynagrodzenie 1000 i PPK 500 idą pierwsze; pkt 152–154 zasłania 500 z nich, reszta 1500 to zasiłek (0,00 i 1500,00).
+        ("1000.00", "500.00", "1000.00", "2000.00", "2000.00", "0.00", "1500.00"),
+        # Zwolnienie 3000 ponad wynagrodzenie bez zasiłku z kwotą: nie wiadomo, co pokryło, zostaje NULL.
+        ("0.00", "0.00", "3000.00", "0.00", None, None, None),
+    ],
+)
+def test_migracja_0267_wpisuje_podzial_zasilku_tam_gdzie_wynika_z_kwot(
+    tmp_path, brutto, ppk, zw148, zw152, zasilek, wynik148, wynik152
+):
+    # Wiersz sprzed 0267 dostaje podział zasiłkowy tylko wtedy, gdy wynika z zapisanych kwot: program liczy zwolnienie
+    # w kolejności wynagrodzenie, PPK, zasiłek. Reszta zostaje NULL, a nie zerem.
+    katalog = tmp_path / "migracje"
+    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=_migracje_od(267))
+    polaczenie = db.polacz(tmp_path / "stara.db")
+    try:
+        db.migruj(polaczenie, katalog)
+        osoba_id = polaczenie.execute(
+            "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Anna', 'Testowa', '90010112332', 'pracownik')"
+        ).lastrowid
+        umowa_id = polaczenie.execute(
+            "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, kod_tytulu, kup, pit2, ppk) "
+            "VALUES (?, 'umowa_zlecenia', '2026-01-01', '011000', 'procent20', 0, 'nie_uczestniczy')",
+            (osoba_id,),
+        ).lastrowid
+        lista_id = polaczenie.execute(
+            "INSERT INTO lista_plac (miesiac_naleznosci, data_wyplaty, nieobecnosci) "
+            "VALUES ('2026-11', '2026-12-10', 'brak')"
+        ).lastrowid
+        polaczenie.execute(
+            "INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, brutto, podstawa_spoeczna, "
+            "emerytalne_ubezpieczonego, rentowe_ubezpieczonego, chorobowe_ubezpieczonego, podstawa_zdrowotnej, "
+            "zdrowotna, kup, podstawa_pit, zaliczka, netto, emerytalne_platnika, rentowe_platnika, "
+            "wypadkowe_platnika, fp_fs, fgsp, koszt_pracodawcy, zwolniony_art21, zwolniony_152_154, ppk_przychod) "
+            "VALUES (?, ?, ?, '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', ?, ?, ?)",
+            (lista_id, umowa_id, brutto, zw148, zw152, ppk),
+        )
+        if zasilek is not None:
+            polaczenie.execute(
+                "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, "
+                "okres_od, okres_do, kwota) VALUES (?, '2026-11', '311', '2026-11-01', '2026-11-30', ?)",
+                (umowa_id, zasilek),
+            )
+        db.migruj(polaczenie)
+        assert polaczenie.execute(
+            "SELECT zwolniony_zasilek_148, zwolniony_zasilek_152_154 FROM pozycja_listy_plac"
+        ).fetchone() == (wynik148, wynik152)
+    finally:
+        polaczenie.close()
+
+
 def test_pytanie_o_zasilek_dla_bezrobotnych_tylko_przy_macierzynskim(tmp_path, conn, kontekst):
     # Kod 312 nie ma podwyższenia, więc odpowiedź o zasiłku dla bezrobotnych jest błędem wołającego, a nie danymi.
     cfg = _cfg(tmp_path)
@@ -689,16 +748,19 @@ def test_pytanie_o_zasilek_dla_bezrobotnych_tylko_przy_macierzynskim(tmp_path, c
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
 
 
-def _migracje_od_0101(_katalog, nazwy):
-    # Baza sprzed 0101 to katalog bez wszystkich migracji od 0101 wzwyż. Samo pominięcie 0101 nie wystarcza: 0267
-    # przebudowuje tabelę z kolumną data_porodu, którą dodaje 0101, więc bez niej migracja pada.
-    return [nazwa for nazwa in nazwy if nazwa[:4].isdigit() and int(nazwa[:4]) >= 101]
+def _migracje_od(numer: int):
+    # Katalog migracji bez wszystkich od `numer` wzwyż. Samo pominięcie jednego pliku nie wystarcza: późniejsza
+    # migracja przebudowuje tabelę kolumnami, które dodaje pominięta, i pada na brakującej kolumnie.
+    def pomin(_katalog, nazwy):
+        return [nazwa for nazwa in nazwy if nazwa[:4].isdigit() and int(nazwa[:4]) >= numer]
+
+    return pomin
 
 
 def test_migracja_0101_przenosi_stary_rodzaj_na_2b_i_przyjmuje_nowe(tmp_path):
     # Baza w stanie sprzed 0101: kopia katalogu migracji tylko do 0100. Wiersz ze starym rodzajem przechodzi na pkt 2b.
     katalog = tmp_path / "migracje"
-    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=_migracje_od_0101)
+    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=_migracje_od(101))
     polaczenie = db.polacz(tmp_path / "stara.db")
     try:
         db.migruj(polaczenie, katalog)

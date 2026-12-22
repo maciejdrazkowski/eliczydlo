@@ -23,6 +23,9 @@ class PozycjaRoku:
     """Pozycja zatwierdzonej listy wypłaconej w roku, z kwotami do PIT-11."""
 
     ubezpieczony_id: int
+    #: Numer pozycji i miesiąc należności listy, żeby komunikat o braku podziału mógł ją wymienić.
+    pozycja_id: int
+    miesiac_naleznosci: str
     rodzaj: str
     brutto: Decimal
     #: Zasiłek płatnika (przychód z innych źródeł, art. 20 ust. 2 ustawy o PIT), 0 gdy brak.
@@ -35,7 +38,6 @@ class PozycjaRoku:
     skladki_spoleczne: Decimal
     zdrowotna: Decimal
     zaliczka: int
-    #: Część `zwolniony` przypadająca na zasiłek macierzyński z pkt 148 (wzór P_113), 0 gdy brak.
     #: Część `zwolniony` przypadająca na zasiłek macierzyński z pkt 148 (wzór P_113); `None` przy wpisie bez podziału (sprzed 0267).
     zwolniony_zasilek_148: Decimal | None
     #: Część `zwolniony_152_154` przypadająca na zasiłek macierzyński z pkt 152–154 (wzór P_117); `None` jak wyżej.
@@ -125,7 +127,8 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     kursor = conn.cursor()
     kursor.row_factory = sqlite3.Row
     wiersze = kursor.execute(
-        "SELECT p.id AS pozycja_id, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zasilek_platnika, "
+        "SELECT p.id AS pozycja_id, l.miesiac_naleznosci AS miesiac, u.ubezpieczony_id, u.rodzaj, p.brutto, "
+        "p.zasilek_platnika, "
         "p.ppk_przychod, p.kup, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
         "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21, p.zwolniony_152_154, "
         "p.zwolniony_zasilek_148, p.zwolniony_zasilek_152_154, "
@@ -142,6 +145,8 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     return [
         PozycjaRoku(
             ubezpieczony_id=int(w["ubezpieczony_id"]),
+            pozycja_id=int(w["pozycja_id"]),
+            miesiac_naleznosci=w["miesiac"],
             rodzaj=w["rodzaj"],
             brutto=Decimal(w["brutto"]),
             zasilek_platnika=Decimal(w["zasilek_platnika"]),

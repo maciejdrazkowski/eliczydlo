@@ -195,32 +195,47 @@ ALTER TABLE nieobecnosc_listy_plac ADD COLUMN podstawa_wymiaru TEXT
 
 -- Część zwolnienia z pkt 148 i 152–154, która przypada na zasiłek macierzyński (nie na wynagrodzenie). Wchodzi do
 -- `zwolniony_art21` i `zwolniony_152_154` (limit roczny), a PIT-11 wykazuje ją w P_113 i P_117, nie w P_110 i P_115.
--- NULL oznacza brak podziału: wpis sprzed tej migracji, w którym zwolnienie może dotyczyć zasiłku macierzyńskiego,
--- nie ma zapisanej części zasiłkowej. Program jej nie zgaduje, a PIT-11 odmawia z komunikatem, co uzupełnić.
+-- NULL oznacza, że wpis sprzed tej migracji nie ma podziału, który wynika z jego kwot (patrz UPDATE niżej). Program
+-- tego nie zgaduje, a PIT-11 wymienia takie pozycje i odmawia.
 ALTER TABLE pozycja_listy_plac ADD COLUMN zwolniony_zasilek_148 TEXT
     CHECK (zwolniony_zasilek_148 IS NULL OR zwolniony_zasilek_148 GLOB '[0-9]*');
 ALTER TABLE pozycja_listy_plac ADD COLUMN zwolniony_zasilek_152_154 TEXT
     CHECK (zwolniony_zasilek_152_154 IS NULL OR zwolniony_zasilek_152_154 GLOB '[0-9]*');
 
--- Część zasiłkowa zero tam, gdzie zasiłku macierzyńskiego z kwotą na liście nie ma albo zwolnienia z tej części nie ma:
--- zero jest faktem. Reszta zostaje NULL. Migracja przed wpisami nowej wersji, więc działa tylko na wierszach sprzed 0267.
-UPDATE pozycja_listy_plac SET zwolniony_zasilek_148 = '0'
- WHERE CAST(zwolniony_art21 AS REAL) = 0 OR NOT EXISTS (
-    SELECT 1 FROM nieobecnosc_zus_rsa AS z
-    JOIN lista_plac AS l ON l.id = pozycja_listy_plac.lista_plac_id
-    WHERE z.umowa_placowa_id = pozycja_listy_plac.umowa_placowa_id
-      AND z.miesiac_naleznosci = l.miesiac_naleznosci
-      AND z.kod_swiadczenia IN ('311', '319', '327')
-      AND z.kwota IS NOT NULL
-);
-UPDATE pozycja_listy_plac SET zwolniony_zasilek_152_154 = '0'
- WHERE CAST(zwolniony_152_154 AS REAL) = 0 OR NOT EXISTS (
-    SELECT 1 FROM nieobecnosc_zus_rsa AS z
-    JOIN lista_plac AS l ON l.id = pozycja_listy_plac.lista_plac_id
-    WHERE z.umowa_placowa_id = pozycja_listy_plac.umowa_placowa_id
-      AND z.miesiac_naleznosci = l.miesiac_naleznosci
-      AND z.kod_swiadczenia IN ('311', '319', '327')
-      AND z.kwota IS NOT NULL
-);
+-- Podział wynika z kwot wpisu, bo program liczy zwolnienie w tej kolejności (place/obliczenia.py, `zwolniony_z_zasilku`):
+-- najpierw wynagrodzenie, potem PPK, reszta limitu na zasiłek macierzyński. W groszach:
+--   pkt 148 zasiłkowy   = max(0, zwolniony_art21 - (brutto + PPK))
+--   pkt 152-154 zasiłk. = max(0, zwolniony_152_154 - max(0, brutto + PPK - zwolniony_art21))
+-- Podział przyjmuje się, gdy jego suma mieści się w kwotach zasiłku macierzyńskiego z kwotą na liście tej umowy za
+-- ten miesiąc (311, 319, 327). Zero wychodzi z kwot, gdy zwolnienie mieści się w wynagrodzeniu i PPK. Gdy suma
+-- przekracza zasiłek albo zasiłku z kwotą brak, wiersz zostaje NULL.
+WITH wyliczenie AS (
+    SELECT p.id AS pozycja_id,
+           CAST(ROUND(CAST(p.zwolniony_art21 AS REAL) * 100) AS INTEGER) AS zw148,
+           CAST(ROUND(CAST(p.zwolniony_152_154 AS REAL) * 100) AS INTEGER) AS zw152,
+           CAST(ROUND(CAST(p.brutto AS REAL) * 100) AS INTEGER)
+             + CAST(ROUND(CAST(p.ppk_przychod AS REAL) * 100) AS INTEGER) AS przychod,
+           (SELECT COALESCE(SUM(CAST(ROUND(CAST(z.kwota AS REAL) * 100) AS INTEGER)), 0)
+              FROM nieobecnosc_zus_rsa AS z
+             WHERE z.umowa_placowa_id = p.umowa_placowa_id
+               AND z.miesiac_naleznosci = l.miesiac_naleznosci
+               AND z.kod_swiadczenia IN ('311', '319', '327')
+               AND z.kwota IS NOT NULL) AS macierzynski
+      FROM pozycja_listy_plac AS p
+      JOIN lista_plac AS l ON l.id = p.lista_plac_id
+),
+podzial AS (
+    SELECT pozycja_id,
+           MAX(0, zw148 - przychod) AS z148,
+           MAX(0, zw152 - MAX(0, przychod - zw148)) AS z152,
+           macierzynski
+      FROM wyliczenie
+)
+UPDATE pozycja_listy_plac
+   SET zwolniony_zasilek_148 = (
+           SELECT printf('%d.%02d', z148 / 100, z148 % 100) FROM podzial WHERE pozycja_id = pozycja_listy_plac.id),
+       zwolniony_zasilek_152_154 = (
+           SELECT printf('%d.%02d', z152 / 100, z152 % 100) FROM podzial WHERE pozycja_id = pozycja_listy_plac.id)
+ WHERE id IN (SELECT pozycja_id FROM podzial WHERE z148 + z152 <= macierzynski);
 
 COMMIT;

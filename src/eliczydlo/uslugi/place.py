@@ -5120,17 +5120,14 @@ def _informacja(
     zasilki_zwolnione_148 = Decimal(0)
     zasilki_zwolnione_152 = Decimal(0)
     podstawy_152_154: set[str] = set()
+    bez_podzialu: list[place_pit11.PozycjaRoku] = []
     for p in pozycje:
         zasilek_148 = p.zwolniony_zasilek_148
         zasilek_152 = p.zwolniony_zasilek_152_154
         if zasilek_148 is None or zasilek_152 is None:
-            raise NieprawidloweDaneError(
-                f"{imie} {nazwisko}: pozycja za {rok} r. nie ma podziału zwolnienia na zasiłek macierzyński "
-                "(pkt 148 i 152–154). Wpis sprzed poprawki 0267 tej części nie ma, a program jej nie zgaduje. "
-                "Uzupełnij, która część zwolnienia przypada na zasiłek, a nie na wynagrodzenie. Zatwierdzonej "
-                "listy program nie poprawia, więc to wymaga decyzji, jak wpisać podział.",
-                kod="place.pit11",
-            )
+            # Wpis sprzed 0267, którego podziału nie wynika z kwot. Odmowa zbiorcza po pętli wymienia wszystkie.
+            bez_podzialu.append(p)
+            continue
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
             raise NieprawidloweDaneError(
                 f"{imie} {nazwisko}: zasiłki na liście za {rok} r. nie zgadzają się z kartoteką "
@@ -5168,6 +5165,17 @@ def _informacja(
                 podatki_pit11.WIERSZ_ZA_ZASILKIEM[kod], [Decimal(0), Decimal(0), Decimal(0)]
             )
             zasilek[0] += kwota
+    if bez_podzialu:
+        wykaz = ", ".join(f"lista za {p.miesiac_naleznosci} (pozycja nr {p.pozycja_id})" for p in bez_podzialu)
+        raise NieprawidloweDaneError(
+            f"{imie} {nazwisko}: PIT-11 za {rok} r. nie powstaje, bo dla tych pozycji program nie zna podziału "
+            "zwolnienia na zasiłek macierzyński (pkt 148 i 152–154): "
+            f"{wykaz}. Podział nie wynika z kwot tych pozycji: zwolnienie jest większe niż wynagrodzenie i PPK, "
+            "a w RSA za ten miesiąc nie ma zasiłku macierzyńskiego z kwotą na tyle. Co zrobić: sprawdź zasiłki "
+            "tej umowy w RSA za ten miesiąc. Zatwierdzonej listy program nie poprawia, więc jak wpisać podział, "
+            "rozstrzyga właściciel.",
+            kod="place.pit11",
+        )
     # Zwolniony zasiłek macierzyński odejmuje się od wiersza 12, w którym zasiłek jest przychodem.
     zasilek_zwolniony = zasilki_zwolnione_148 + zasilki_zwolnione_152
     if zasilek_zwolniony:
