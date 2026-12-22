@@ -619,3 +619,14 @@ def test_przycisk_zatwierdzenia_nazywa_liste_numerem_i_miesiacem(klient, konto, 
     odp = klient.get(f"{URL}?lista={lista_id}")
 
     assert "Zatwierdź listę nr 11/2026 za 2026-11" in odp.text
+
+
+def test_przycisk_zaksiegowania_nazywa_zatwierdzona_liste_numerem_i_miesiacem(klient, konto, csrf_sesji, ustawienia):
+    """Przycisk „Zaksięguj” ma ten sam wzór nazwy co „Zatwierdź” (numer i miesiąc listy z widoku), więc po zatwierdzeniu pokazuje to samo."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    odp = klient.post(f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "zk"})
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+
+    odp = klient.get(f"{URL}?lista={lista_id}")
+
+    assert "Zaksięguj listę nr 11/2026 za 2026-11" in odp.text
