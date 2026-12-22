@@ -1000,6 +1000,49 @@ def test_zagraniczny_kontrahent_przechodzi_xsd_z_krajem_w_t2():
     }
 
 
+_NUMER_KSEF = "2222222222-20260310-ABCDEF-123456-AB"
+
+
+def _faktura_wystawiona(**pola: object) -> kr_pd.DekretKr:
+    """Sprzedaż z dokumentem `wystawienie` i wierszem faktury; `pola` nadpisują status, tryb i numer KSeF."""
+    return _dekret_z_dokumentem(
+        zrodlo="wystawienie", kontrahent_nip="2222222222", fs_rodzaj_id="nip", fs_kod_kraju="PL", **pola,
+    )
+
+
+def test_faktura_odrzucona_przez_ksef_nie_ma_d_12_i_nie_odmawia():
+    # C030#4: faktura odrzucona nie dostała numeru i nigdy go nie dostanie, więc D_12 pomijamy.
+    # Sprzedaż 1000,00 zł = 100000 gr, ta sama wartość w D_11.
+    dekret = _faktura_wystawiona(fs_status="odrzucona", nr_ksef=None)
+    assert dekret.d_12_ksef is None
+    assert dekret.d_11_grosze == 100000
+
+
+def test_faktura_offline_komunikat_bez_dosylki_nie_ma_d_12():
+    # C030#4: tryb „komunikat” nie ma dosyłki (art. 106nha pkt 2), więc numeru KSeF nie ma i nie będzie.
+    dekret = _faktura_wystawiona(fs_status="offline", fs_offline_przypadek="komunikat", nr_ksef=None)
+    assert dekret.d_12_ksef is None
+
+
+def test_faktura_offline_z_dosylka_czeka_na_numer_i_odmawia():
+    # Awaria ma dosyłkę w terminie, więc brak numeru to oczekiwanie, a nie stan trwały.
+    with pytest.raises(KsiegiError) as blad:
+        _faktura_wystawiona(fs_status="offline", fs_offline_przypadek="awaria", nr_ksef=None)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_nr_ksef"
+
+
+def test_faktura_wystawiona_bez_wiersza_faktury_nadal_odmawia():
+    # Dokument `wystawienie` bez faktury w bazie nie ma stanu, na którym można oprzeć pominiecie D_12.
+    with pytest.raises(KsiegiError) as blad:
+        _faktura_wystawiona(fs_status=None, nr_ksef=None)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_nr_ksef"
+
+
+def test_faktura_z_numerem_ksef_niesie_d_12():
+    dekret = _faktura_wystawiona(fs_status="przyjeta", nr_ksef=_NUMER_KSEF)
+    assert dekret.d_12_ksef == _NUMER_KSEF
+
+
 def test_opisy_pol_rpd_sa_zgodne_z_xsd():
     """C030#6: opis pola w komunikacie o zerze bez potwierdzenia to dokumentacja pola z XSD
     (bez nawiasu z objaśnieniem), z małej litery. Porównanie z plikiem schematu, nie z kodem."""

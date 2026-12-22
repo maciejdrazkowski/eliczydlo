@@ -50,7 +50,8 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
   rodzaj „Dowód wewnętrzny” i datę operacji (`_dowod_bez_dokumentu`). Dekret z dokumentem wymaga
   numeru i daty dokumentu.
 * D_12 (numer KSeF): wymagany dla dokumentu `zrodlo` `ksef` albo
-  `wystawienie`, odmowa, gdy go brak. Dla `import` i `recznie` pomijany.
+  `wystawienie`, odmowa, gdy go brak. Pomijany dla `import`, `recznie`
+  i dla faktury odrzuconej albo wystawionej w trybie `komunikat` (`_faktura_bez_numeru_ksef`).
 * RPD: K_2 z przychodu niepodatkowego, K_4 z kosztu niestanowiącego
   kosztu (`nkup`; ewidencja nie rozróżnia różnic
   trwałych od czasowych, więc to ostrzeżenie), K_7 z przychodu spoza ksiąg,
@@ -564,6 +565,16 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
     return f"DW-{numer}", "Dowód wewnętrzny", date.fromisoformat(str(glowny["data_operacji"]))
 
 
+def _faktura_bez_numeru_ksef(glowny: sqlite3.Row) -> bool:
+    """Faktura sprzedaży, która numeru KSeF nie dostanie: odrzucona przez KSeF albo wystawiona w trybie
+    „komunikat”, bez dosyłki (art. 106nf ust. 7, art. 106nha pkt 2 ustawy o VAT). D_12 dotyczy faktur
+    wystawionych przy użyciu KSeF, więc dla nich pola nie ma. Faktura offline z dosyłką czeka na numer,
+    więc odmowa zostaje."""
+    if glowny["zrodlo"] != "wystawienie" or glowny["fs_status"] is None:
+        return False
+    return glowny["fs_status"] == "odrzucona" or glowny["fs_offline_przypadek"] == "komunikat"
+
+
 def _kontrahent_kr(glowny: sqlite3.Row, numer: int) -> KontrahentKr | None:
     """Kontrahent dekretu z dokumentu. Faktura sprzedaży niesie kraj i rodzaj identyfikatora nabywcy,
     więc numer zagraniczny (VAT UE albo inny identyfikator) idzie z własnym kodem kraju. Dokument bez
@@ -625,10 +636,10 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
                 f"Numer KSeF dekretu nr {numer} ({nr_ksef}) nie pasuje do wzorca TNumerKSeF.",
                 "nr_ksef_zly",
             )
-        if zrodlo in ("ksef", "wystawienie") and not nr_ksef:
+        if zrodlo in ("ksef", "wystawienie") and not nr_ksef and not _faktura_bez_numeru_ksef(glowny):
             raise _odmow(
                 f"Dekret nr {numer} dotyczy faktury ze źródła „{zrodlo}” bez numeru KSeF (D_12). "
-                "Dla faktury offline albo odrzuconej nie wpisuj pliku, dopóki nie ma numeru.",
+                "Faktura czeka na numer KSeF (dosyłka offline): nie wpisuj pliku, dopóki go nie ma.",
                 "brak_nr_ksef",
             )
         ksef = str(nr_ksef) if nr_ksef else None
