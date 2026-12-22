@@ -1,4 +1,4 @@
--- Migracja 0438: podstawa zamknięcia ksiąg przy okresie obrotowym, który kończy się w połowie miesiąca.
+-- Migracja 0338: podstawa zamknięcia ksiąg przy okresie obrotowym, który kończy się w połowie miesiąca.
 --
 -- Rok obrotowy to pełne miesiące kalendarzowe (art. 3 ust. 1 pkt 9 UoR), więc koniec w środku miesiąca
 -- wymaga przyczyny, a nie tylko życzenia. Księgi zamyka się wtedy na dzień zdarzenia z art. 12 ust. 2
