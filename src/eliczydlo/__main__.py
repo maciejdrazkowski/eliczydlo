@@ -2462,6 +2462,17 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             ):
                 print(f"  {zdanie}")
+        elif polecenie == "dane-srodka":
+            polecenia.zapisz_dane_srodka_vat(
+                cfg,
+                conn,
+                faktura_zakupu_id=args.faktura_zakup,
+                rok_oddania_tekst=args.rok_oddania or "",
+                miesiac_oddania_tekst=args.miesiac_oddania or "",
+                nieruchomosc_tekst=args.nieruchomosc or "",
+                kontekst=_kontekst(cfg, "korekty-vat dane-srodka"),
+            )
+            print("Dane środka zapisane.")
         elif polecenie == "ulga-zle-dlugi":
             okres = polecenia.zastosuj_ulge_zle_dlugi_vat(
                 cfg,
@@ -2506,7 +2517,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 print("Podaj polecenie: lista albo uzupelnij.")
                 return 2
         else:
-            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, ulga-zle-dlugi, proporcja, zrodlo, vat26.")
+            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, dane-srodka, ulga-zle-dlugi, proporcja, zrodlo, vat26.")
             return 2
     except (KonfiguracjaError, NieprawidloweDaneError, VatJpkError, ArithmeticError) as e:
         print(f"ODMOWA: {e}")
@@ -18218,6 +18229,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="art90: proporcja roku poprzedniego (art. 90 ust. 4); szacunek_ust8: szacunek z art. 90 ust. 8; "
         "pojazd_86a: połowa VAT z pojazdu (art. 86a); prewspolczynnik_86_2a: prewspółczynnik z art. 86 ust. 2a",
     )
+    kv_dane = korekty_vat_sub.add_parser(
+        "dane-srodka", help="rok oddania, miesiąc i rodzaj środka do korekty z proporcji (art. 91 ust. 1-3)"
+    )
+    kv_dane.add_argument("--faktura-zakup", type=int, required=True)
+    kv_dane.add_argument(
+        "--rok-oddania", default=None, metavar="RRRR",
+        help="rok oddania do użytkowania; potrzebny, gdy środka nie ma w ewidencji",
+    )
+    kv_dane.add_argument(
+        "--miesiac-oddania", default=None, metavar="MM",
+        help="miesiąc oddania (1-12); przy wartości do 15 000 zł bez ewidencji",
+    )
+    kv_dane.add_argument(
+        "--nieruchomosc", choices=["tak", "nie"], default=None,
+        help="nieruchomość albo prawo wieczystego użytkowania gruntu; przy wartości powyżej 15 000 zł",
+    )
     korekty_vat_sub.add_parser("vat26", help="terminy VAT-26 dla wpisanych pojazdów (art. 86a ust. 12)")
 
     monitoring_parser = subparsers.add_parser(
@@ -24108,6 +24135,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.korekty_vat_polecenie == "vat26":
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "zrodlo":
+            return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "dane-srodka":
             return _polecenie_korekty_vat(args)
 
     if args.polecenie == "vat-spolki":

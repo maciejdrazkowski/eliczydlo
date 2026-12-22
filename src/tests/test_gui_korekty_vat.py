@@ -152,6 +152,46 @@ def test_pole_szacunku_w_panelu_pojazdu_zapisuje_szacunek_jak_usluga(qtbot, tmp_
     assert podstawa == "szacunek_ust8"
 
 
+def test_dane_srodka_z_panelu_zapisuja_rok_i_rodzaj_jak_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Zakup 2027 za 100 000 zł netto i 23 000 zł VAT z częściowym odliczeniem 50 %: wartość powyżej 15 000 zł, więc
+    # panel podaje rok oddania i rodzaj (nie). Zapis idzie tą samą usługą co CLI `korekty-vat dane-srodka`.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="100000.00", vat="23000.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+        )
+        rv.zasilanie_zakup(
+            conn,
+            faktura,
+            prawo_do_odliczenia="czesciowe",
+            proporcja=Decimal("0.5"),
+            podstawa_czesciowego="art90",
+            srodek_trwaly=True,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._dane_faktura.setText(str(faktura))
+    panel._dane_rok.setText("2027")
+    panel._dane_nieruchomosc.setCurrentIndex(panel._dane_nieruchomosc.findData("nie"))
+    panel._przycisk_dane.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Dane środka zapisane"), timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersz = conn.execute(
+            "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert tuple(wiersz) == (2027, 0)
+
+
 def test_pojazd_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     cfg, sciezka_bazy = _podmiot(tmp_path)
     conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")

@@ -40,6 +40,7 @@ _POL_HARMONOGRAM = "harmonogram"
 _POL_TERMINY = "terminy"
 _POL_ZRODLO = "zrodlo"
 _POL_ZRODLO_LISTA = "zrodlo_lista"
+_POL_DANE = "dane_srodka"
 
 
 def _udzialy(dzis: date) -> tuple[tuple[int, str], ...]:
@@ -153,6 +154,28 @@ class PanelKorektVat(QGroupBox):
         self._przycisk_zrodlo.setObjectName("korekty_zrodlo_zapisz")
         self._przycisk_zrodlo_lista = QPushButton("Pokaż zakupy bez źródła")
         self._przycisk_zrodlo_lista.setObjectName("korekty_zrodlo_pokaz")
+
+        # --- dane środka do korekty z proporcji (art. 91 ust. 1-3): ewidencja nie niesie rodzaju, więc wpisuje go człowiek ---
+        self._dane_faktura = QLineEdit()
+        self._dane_faktura.setObjectName("korekty_dane_faktura")
+        self._dane_faktura.setPlaceholderText("numer faktury zakupu")
+        self._dane_rok = QLineEdit()
+        self._dane_rok.setObjectName("korekty_dane_rok_oddania")
+        self._dane_rok.setPlaceholderText("RRRR, tylko gdy środka nie ma w ewidencji")
+        self._dane_miesiac = QLineEdit()
+        self._dane_miesiac.setObjectName("korekty_dane_miesiac_oddania")
+        self._dane_miesiac.setPlaceholderText("MM, tylko przy wartości do progu bez ewidencji")
+        self._dane_nieruchomosc = QComboBox()
+        self._dane_nieruchomosc.setObjectName("korekty_dane_nieruchomosc")
+        self._dane_nieruchomosc.addItem("wybierz", "")
+        self._dane_nieruchomosc.addItem(
+            f"tak, {rejestr_regul.liczba_tekst(rejestr_regul.VAT_LATA_KOREKTY_NIERUCHOMOSCI, date.today())} lat", "tak"
+        )
+        self._dane_nieruchomosc.addItem(
+            f"nie, {rejestr_regul.liczba_tekst(rejestr_regul.VAT_LATA_KOREKTY_SRODKA, date.today())} lat", "nie"
+        )
+        self._przycisk_dane = QPushButton("Zapisz dane środka")
+        self._przycisk_dane.setObjectName("korekty_dane_zapisz")
 
         # --- ulga na złe długi (art. 89a) ---
         self._ulga_faktura = QLineEdit()
@@ -277,6 +300,19 @@ class PanelKorektVat(QGroupBox):
         uklad_zrodlo_lista = QHBoxLayout()
         uklad_zrodlo_lista.addWidget(self._przycisk_zrodlo_lista)
         uklad.addLayout(uklad_zrodlo_lista)
+        uklad_dane_faktura = QHBoxLayout()
+        uklad_dane_faktura.addWidget(QLabel("Dane środka, faktura zakupu:"))
+        uklad_dane_faktura.addWidget(self._dane_faktura)
+        uklad_dane_faktura.addWidget(self._przycisk_dane)
+        uklad.addLayout(uklad_dane_faktura)
+        uklad_dane_rodzaj = QHBoxLayout()
+        uklad_dane_rodzaj.addWidget(QLabel("Rok oddania:"))
+        uklad_dane_rodzaj.addWidget(self._dane_rok)
+        uklad_dane_rodzaj.addWidget(QLabel("Miesiąc:"))
+        uklad_dane_rodzaj.addWidget(self._dane_miesiac)
+        uklad_dane_rodzaj.addWidget(QLabel("Nieruchomość:"))
+        uklad_dane_rodzaj.addWidget(self._dane_nieruchomosc)
+        uklad.addLayout(uklad_dane_rodzaj)
         uklad_terminy = QHBoxLayout()
         uklad_terminy.addWidget(self._przycisk_terminy)
         uklad_terminy.addStretch()
@@ -291,9 +327,11 @@ class PanelKorektVat(QGroupBox):
         self._przycisk_terminy.clicked.connect(self._pokaz_terminy)
         self._przycisk_zrodlo.clicked.connect(self._zapisz_zrodlo)
         self._przycisk_zrodlo_lista.clicked.connect(self._pokaz_zrodla)
+        self._przycisk_dane.clicked.connect(self._zapisz_dane_srodka)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         for pole in (
-            _POL_POJAZD, _POL_ZMIANA, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY, _POL_ZRODLO, _POL_ZRODLO_LISTA
+            _POL_POJAZD, _POL_ZMIANA, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY, _POL_ZRODLO, _POL_ZRODLO_LISTA,
+            _POL_DANE,
         ):
             self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
 
@@ -333,6 +371,22 @@ class PanelKorektVat(QGroupBox):
             faktura_zakupu_id=faktura,
             podstawa=str(self._zrodlo_podstawa.currentData() or ""),
             opis="Źródło proporcji zakupu częściowego",
+        )
+
+    def _zapisz_dane_srodka(self) -> None:
+        faktura = self._wskazanie(self._dane_faktura.text(), "Numer faktury zakupu")
+        if faktura is None:
+            return
+        self._przycisk_dane.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_DANE),
+            polecenia.zapisz_dane_srodka_vat,
+            faktura_zakupu_id=faktura,
+            rok_oddania_tekst=self._dane_rok.text(),
+            miesiac_oddania_tekst=self._dane_miesiac.text(),
+            nieruchomosc_tekst=str(self._dane_nieruchomosc.currentData() or ""),
+            opis="Dane środka do korekty z proporcji",
         )
 
     def _pokaz_zrodla(self) -> None:
@@ -422,6 +476,10 @@ class PanelKorektVat(QGroupBox):
             self._wynik.setText(f"Pojazd zapisany. {wynik}")
         elif pole == _POL_ZRODLO:
             self._wynik.setText(str(wynik))
+        elif pole == _POL_DANE:
+            self._wynik.setText(
+                "Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy."
+            )
         elif pole == _POL_ZMIANA:
             self._wynik.setText(f"Zmiana przeznaczenia zapisana (id {wynik}). Korekta idzie do K_44 w JPK.")
         elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM, _POL_ZRODLO_LISTA):
@@ -455,6 +513,8 @@ class PanelKorektVat(QGroupBox):
             self._przycisk_harmonogram.setEnabled(True)
         elif pole == _POL_TERMINY:
             self._przycisk_terminy.setEnabled(True)
+        elif pole == _POL_DANE:
+            self._przycisk_dane.setEnabled(True)
         elif pole == _POL_ZRODLO:
             self._przycisk_zrodlo.setEnabled(True)
         elif pole == _POL_ZRODLO_LISTA:

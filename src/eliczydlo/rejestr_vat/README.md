@@ -145,9 +145,11 @@ wołający:
   piąta (dziesiąta) VAT, każda w pierwszym okresie roku następnego, w K_44 (zmniejszenie
   prawa daje kwoty ze znakiem minus). Rok oddania bierze się z ewidencji środka
   (`data_przyjecia`); bez ewidencji podaje go człowiek (`--rok-oddania`). Rodzaju
-  środka (`--nieruchomosc tak|nie`) program nie zna, więc człowiek podaje go zawsze;
-  dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204), a kolejne zmiany
-  tej faktury muszą podać te same dane. Bez danych odmowa, nie wartość domyślna.
+  środka (`--nieruchomosc tak|nie`) ewidencja nie niesie, więc człowiek podaje go zawsze,
+  poleceniem `korekty-vat dane-srodka` (okno i strona mają ten sam zapis) albo przy zmianie
+  przeznaczenia. Dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204). Dane
+  już zapisane inaczej to odmowa: korekty liczą się z jednych danych. Bez danych odmowa,
+  nie wartość domyślna.
   Środek o wartości początkowej do 15 000 zł (netto plus VAT nieodliczony) ma korektę
   jednorazową z ust. 7b i 7c, bez okresu wieloletniego. Liczy się tylko zmiana wyłączna:
   na czynności opodatkowane (`--prawo pelne`) albo na zwolnione lub niepodlegające

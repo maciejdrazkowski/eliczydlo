@@ -16,6 +16,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
+from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
@@ -299,9 +300,8 @@ def test_szacunek_zly_poza_zakresem_to_odmowa_bez_zapisu(conn):
 # --- korekta z proporcji środka trwałego (K_44, art. 91 ust. 1–3 w związku z ust. 2) ---
 
 
-def _srodek_z_proporcja(conn, *, netto: str, vat: str, rok_oddania: int | None = 2026) -> int:
-    """Środek trwały z częściowym odliczeniem 60 % i źródłem art. 90 ust. 4. Dane oddania (rok, nieruchomość) wpisuje
-    test, gdy `rok_oddania` nie jest None; bez nich program ma pozycję do wyjaśnienia."""
+def _srodek_bez_danych(conn, *, netto: str, vat: str, proporcja: str = "0.6") -> int:
+    """Środek trwały z częściowym odliczeniem i źródłem art. 90 ust. 4, bez danych oddania (rok, rodzaj)."""
     faktura = _dodaj_fakture_zakupu(
         conn, nr_ksef=_NR_KSEF_A, netto=netto, vat=vat, data="2026-06-04", przyjecie_ksef="2026-06-04"
     )
@@ -309,17 +309,52 @@ def _srodek_z_proporcja(conn, *, netto: str, vat: str, rok_oddania: int | None =
         conn,
         faktura,
         prawo_do_odliczenia="czesciowe",
-        proporcja=Decimal("0.6"),
+        proporcja=Decimal(proporcja),
         podstawa_czesciowego="art90",
         srodek_trwaly=True,
     )
-    if rok_oddania is not None:
-        conn.execute(
-            "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, rok_oddania, nieruchomosc) VALUES (?, ?, 0)",
-            (faktura, rok_oddania),
-        )
     conn.commit()
     return faktura
+
+
+def _zapisz_dane(conn, faktura: int, *, rok: int | None = None, miesiac: int | None = None, nieruchomosc=None) -> None:
+    korekty_vat.zapisz_dane_srodka(
+        conn,
+        faktura_zakupu_id=faktura,
+        rok_oddania=rok,
+        miesiac_oddania=miesiac,
+        nieruchomosc=nieruchomosc,
+        kontekst=kontekst_testowy(),
+    )
+
+
+def _srodek_z_proporcja(
+    conn, *, netto: str, vat: str, rok_oddania: int | None = 2026, nieruchomosc: bool | None = False, proporcja: str = "0.6"
+) -> int:
+    """Środek z częściowym odliczeniem i wpisanymi danymi oddania. Bez `rok_oddania` zostaje bez danych: wtedy program
+    ma pozycję do wyjaśnienia."""
+    faktura = _srodek_bez_danych(conn, netto=netto, vat=vat, proporcja=proporcja)
+    if rok_oddania is not None:
+        _zapisz_dane(conn, faktura, rok=rok_oddania, nieruchomosc=nieruchomosc)
+    return faktura
+
+
+def _sprzedaz_proporcja(conn, rok: int, procent: int) -> None:
+    """Sprzedaż roku `rok` na 100 000 zł netto: `procent` % z prawem do odliczenia (23 %), reszta zwolniona.
+    Proporcja roku wychodzi dokładnie `procent` %."""
+    if procent > 0:
+        faktura = _dodaj_fakture_sprzedazy(
+            conn, numer=f"FV/{rok}/1", pozycje=(("23", f"{procent * 1000}.00", f"{procent * 230}.00"),), data=f"{rok}-06-10"
+        )
+        rv.zasilanie_sprzedaz(conn, faktura)
+    if procent < 100:
+        faktura = _dodaj_fakture_sprzedazy(
+            conn,
+            numer=f"FV/{rok}/2",
+            pozycje=(("zw", f"{(100 - procent) * 1000}.00", "0.00"),),
+            data=f"{rok}-07-10",
+        )
+        rv.zasilanie_sprzedaz(conn, faktura)
 
 
 def _sprzedaz_2026_proporcja_80(conn) -> None:
@@ -342,7 +377,7 @@ def test_komputer_do_15000_korekta_z_proporcji_roku_raz_w_k44(conn):
     # Nieodliczony VAT: 1 150 × 0,4 = 460 zł przy 60 %, 1 150 × 0,2 = 230 zł przy 80 %. Korekta +460 − 230 = +230 zł.
     # Wartość początkowa 5 000 + 460 = 5 460 zł nie przekracza 15 000 zł, więc jedna korekta w 01.2027.
     oznacz_profil_vat(conn)
-    _srodek_z_proporcja(conn, netto="5000.00", vat="1150.00")
+    _srodek_z_proporcja(conn, netto="5000.00", vat="1150.00", nieruchomosc=None)
     _sprzedaz_2026_proporcja_80(conn)
 
     assert _k44_w_okresie(conn, "2027-01") == [Decimal("230.00")]
@@ -420,3 +455,94 @@ def test_srodek_ze_zmiana_przeznaczenia_nie_dostaje_korekty_z_proporcji_drugi_ra
     # K_44 w pozostałych okresach to dokładnie kwoty ze zmiany, bez dublowania z proporcji.
     for okres, kwota in korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura).items():
         assert _k44_w_okresie(conn, okres) == [kwota]
+
+
+# --- dane środka: rok i rodzaj wpisywane poleceniem `korekty-vat dane-srodka` ---
+
+
+def test_dane_srodka_wpisane_poleceniem_daja_k44_w_okresie(conn):
+    # Zakup 100 000 zł netto, VAT 23 000 zł, proporcja zakupu 50 %, oddanie w 2026 bez ewidencji. Proporcja 2026 to 60 %.
+    # Różnica 23 000 × (0,6 − 0,5) = 2 300 zł. Wartość początkowa 111 500 zł przekracza 15 000 zł, więc część roczna to
+    # 1/5: 460 zł w pierwszym okresie 2027.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_bez_danych(conn, netto="100000.00", vat="23000.00", proporcja="0.5")
+    _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=False)
+    _sprzedaz_proporcja(conn, 2026, 60)
+
+    assert _k44_w_okresie(conn, "2027-01") == [Decimal("460.00")]
+    assert _k44_w_okresie(conn, "2027-02") == []
+
+
+def test_rok_z_ewidencji_wystarcza_bez_wpisu_danych_srodka(conn):
+    # Środek przyjęty do użytkowania 10.03.2026 jest w ewidencji, więc rok oddania bierze się z niej. Wpis danych
+    # niesie tylko rodzaj (nieruchomość nie). Wynik jak wyżej: 460 zł w 01.2027.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_bez_danych(conn, netto="100000.00", vat="23000.00", proporcja="0.5")
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Maszyna",
+        kst="491",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal("111500"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura,
+    )
+    _zapisz_dane(conn, faktura, nieruchomosc=False)
+    _sprzedaz_proporcja(conn, 2026, 60)
+
+    assert _k44_w_okresie(conn, "2027-01") == [Decimal("460.00")]
+    assert conn.execute("SELECT rok_oddania FROM rejestr_vat_srodek_korekty").fetchone()[0] is None
+
+
+def test_dane_srodka_powyzej_15000_bez_rodzaju_to_odmowa_bez_wpisu(conn):
+    faktura = _srodek_bez_danych(conn, netto="100000.00", vat="23000.00", proporcja="0.5")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_dane(conn, faktura, rok=2026)
+
+    assert blad.value.kod == "korekty.brak_nieruchomosci"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_srodek_korekty").fetchone()[0] == 0
+
+
+def test_dane_srodka_bez_roku_i_bez_ewidencji_to_odmowa_bez_wpisu(conn):
+    faktura = _srodek_bez_danych(conn, netto="100000.00", vat="23000.00", proporcja="0.5")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_dane(conn, faktura, nieruchomosc=False)
+
+    assert blad.value.kod == "korekty.brak_roku_oddania"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_srodek_korekty").fetchone()[0] == 0
+
+
+def test_dane_srodka_rodzaj_przy_wartosci_do_15000_to_odmowa(conn):
+    # Netto 5 000 zł, VAT 1 150 zł, proporcja 60 %: nieodliczone 460 zł, wartość początkowa 5 460 zł, poniżej progu.
+    faktura = _srodek_bez_danych(conn, netto="5000.00", vat="1150.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=False)
+
+    assert blad.value.kod == "korekty.nieruchomosc_zbedna"
+
+
+def test_dane_srodka_innych_niz_zapisane_nie_nadpisuja_a_takie_same_przechodza(conn):
+    faktura = _srodek_bez_danych(conn, netto="100000.00", vat="23000.00", proporcja="0.5")
+    _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=False)
+    _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=False)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=True)
+
+    assert blad.value.kod == "korekty.dane_srodka_inne"
+    assert conn.execute(
+        "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone() == (2026, 0)
+
+
+def test_dane_srodka_zakupu_bez_srodka_trwalego_to_odmowa(conn):
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=False)
+
+    assert blad.value.kod == "korekty.nie_srodek_trwaly"

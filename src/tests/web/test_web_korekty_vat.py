@@ -128,6 +128,43 @@ def test_pojazd_z_formularza_z_szacunkiem_zapisuje_zrodlo_szacunku(klient, csrf_
     assert podstawa == "szacunek_ust8"
 
 
+@pokrywa_mutacje("zapisz_dane_srodka_vat")
+def test_dane_srodka_z_formularza_zapisuja_rok_i_rodzaj(klient, csrf_sesji, baza_ksiegowa):
+    # Zakup 2027 za 100 000 zł netto i 23 000 zł VAT z częściowym odliczeniem: wartość powyżej 15 000 zł, więc
+    # formularz podaje rok i rodzaj (tak). Ta sama usługa co CLI i okno.
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="100000.00", vat="23000.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(
+        baza_ksiegowa,
+        faktura,
+        prawo_do_odliczenia="czesciowe",
+        proporcja=Decimal("0.5"),
+        podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-jpk/korekty/dane-srodka",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "rok_oddania": "2027",
+            "miesiac_oddania": "",
+            "nieruchomosc": "tak",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Dane środka zapisane" in odp.text
+    dane = baza_ksiegowa.execute(
+        "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchall()
+    assert [tuple(w) for w in dane] == [(2027, 1)]
+
+
 @pokrywa_mutacje("wpisz_pojazd_vat")
 def test_pojazd_100_procent_z_konstrukcja_z_formularza_zapisuje_podstawe(klient, csrf_sesji, baza_ksiegowa):
     """Zaznaczona „konstrukcja” daje 100 % bez przewozu i ewidencji. Wiersz niesie flagę, a odmowy nie ma."""

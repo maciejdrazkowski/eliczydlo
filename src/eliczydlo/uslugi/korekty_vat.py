@@ -845,13 +845,13 @@ class DaneSrodkaKorekty:
 
 
 def _dane_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int) -> DaneSrodkaKorekty:
-    """Dane korekty tej faktury: oddanie z ewidencji, a gdy go tam nie ma, z wpisu przy zmianie.
-    Brak wpisu to odmowa, nie wartość domyślna."""
+    """Dane korekty tej faktury. Rok i miesiąc oddania biorą się z ewidencji środka, a gdy środka tam nie ma, z wpisu
+    danych środka albo zmiany przeznaczenia. Ewidencja nie niesie rodzaju (nieruchomość), więc rodzaj bierze się tylko
+    z wpisu, a jego brak to brak rodzaju, nie wartość domyślna. Brak roku oddania to odmowa."""
     brak = NieprawidloweDaneError(
-        f"Faktura zakupu #{faktura_zakupu_id} ma zmianę przeznaczenia bez roku oddania, więc "
-        "korekty K_44 nie da się policzyć. Program nie zgaduje: podaj rok oddania przy kolejnej "
-        "zmianie tej faktury (`korekty-vat zmiana-przeznaczenia` z `--rok-oddania`, a przy wartości "
-        "do 15 000 zł także `--miesiac-oddania`).",
+        f"Faktura zakupu #{faktura_zakupu_id} nie ma roku oddania: środka nie ma w ewidencji i nie wpisano danych "
+        "środka. Program nie zgaduje. Podaj rok poleceniem `korekty-vat dane-srodka --rok-oddania RRRR` "
+        "(a przy wartości do 15 000 zł także `--miesiac-oddania`).",
         kod="korekty.brak_danych_srodka",
     )
     zapisane = conn.execute(
@@ -859,32 +859,135 @@ def _dane_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int) -> DaneSrodka
         "WHERE faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
-    if zapisane is None:
-        raise brak
     data_ewidencji = _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id)
     rok: int | None
     miesiac: int | None
     if data_ewidencji is not None:
-        if zapisane["rok_oddania"] not in (None, data_ewidencji.year) or zapisane["miesiac_oddania"] not in (
-            None,
-            data_ewidencji.month,
+        if zapisane is not None and (
+            zapisane["rok_oddania"] not in (None, data_ewidencji.year)
+            or zapisane["miesiac_oddania"] not in (None, data_ewidencji.month)
         ):
             raise NieprawidloweDaneError(
                 f"Oddanie w ewidencji ({data_ewidencji.isoformat()}) różni się od oddania podanego "
-                "przy zmianie. Korekty liczy się z jednych danych.",
+                "przy zmianie albo przy danych środka. Korekty liczy się z jednych danych.",
                 kod="korekty.rok_rozni_sie_od_ewidencji",
             )
         rok, miesiac = data_ewidencji.year, data_ewidencji.month
-    else:
+    elif zapisane is not None:
         rok, miesiac = zapisane["rok_oddania"], zapisane["miesiac_oddania"]
+    else:
+        raise brak
     if rok is None:
         raise brak
-    nieruchomosc = zapisane["nieruchomosc"]
+    nieruchomosc = None if zapisane is None else zapisane["nieruchomosc"]
     return DaneSrodkaKorekty(
         rok_oddania=int(rok),
         miesiac_oddania=None if miesiac is None else int(miesiac),
         nieruchomosc=None if nieruchomosc is None else bool(nieruchomosc),
     )
+
+
+def zapisz_dane_srodka(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    rok_oddania: int | None,
+    miesiac_oddania: int | None,
+    nieruchomosc: bool | None,
+    kontekst: Kontekst,
+) -> None:
+    """Zapisuje rok oddania, miesiąc i rodzaj środka tej faktury: to, czego ewidencja nie niesie. Korekta z proporcji
+    (K_44, art. 91 ust. 1 i 3) i zmiana przeznaczenia czytają te dane stąd. Rok i miesiąc z ewidencji nie są
+    przepisywane do wiersza, bo bierze je ewidencja. Istniejący wpis z innymi danymi to odmowa: korekty już liczone
+    z niego nie mogą się po cichu zmienić."""
+    with operacja(conn, kontekst), transakcja(conn):
+        zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
+        if not zakup["srodek_trwaly"]:
+            raise NieprawidloweDaneError(
+                "Dane środka wpisuje się dla zakupu środka trwałego. Ta faktura nie jest oznaczona jako środek trwały.",
+                kod="korekty.nie_srodek_trwaly",
+            )
+        if _jest_pojazdem(conn, faktura_zakupu_id):
+            raise NieprawidloweDaneError(
+                "Pojazd nie ma danych środka: jego korektę liczy się z udziału (art. 90b), a nie z roku oddania.",
+                kod="korekty.dane_srodka_pojazd",
+            )
+        if rok_oddania is not None and not 2004 <= rok_oddania <= 2100:
+            raise NieprawidloweDaneError(
+                f"Rok oddania {rok_oddania} jest poza zakresem 2004-2100 (ustawa o VAT z 2004 r.).",
+                kod="korekty.rok_oddania_zly",
+            )
+        if miesiac_oddania is not None and not 1 <= miesiac_oddania <= 12:
+            raise NieprawidloweDaneError(
+                f"Miesiąc oddania musi być liczbą od 1 do 12, jest {miesiac_oddania}.",
+                kod="korekty.miesiac_oddania_zly",
+            )
+        data_ewidencji = _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id)
+        if data_ewidencji is not None:
+            if rok_oddania is not None and rok_oddania != data_ewidencji.year:
+                raise NieprawidloweDaneError(
+                    f"Podany rok oddania {rok_oddania} różni się od roku z ewidencji ({data_ewidencji.year}).",
+                    kod="korekty.rok_rozni_sie_od_ewidencji",
+                )
+            if miesiac_oddania is not None and miesiac_oddania != data_ewidencji.month:
+                raise NieprawidloweDaneError(
+                    f"Podany miesiąc oddania {miesiac_oddania} różni się od miesiąca z ewidencji "
+                    f"({data_ewidencji.month}).",
+                    kod="korekty.miesiac_rozni_sie_od_ewidencji",
+                )
+            rok_zapis, miesiac_zapis = None, None
+        else:
+            if rok_oddania is None:
+                raise NieprawidloweDaneError(
+                    "Środka nie ma w ewidencji, więc podaj rok oddania do użytkowania, od którego liczy się okres "
+                    "korekty (art. 91 ust. 2). Program nie zgaduje.",
+                    kod="korekty.brak_roku_oddania",
+                )
+            rok_zapis, miesiac_zapis = rok_oddania, miesiac_oddania
+        maly = _wartosc_poczatkowa(conn, zakup) <= rejestr_regul.wartosc(
+            rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(zakup["data_zakupu"])
+        )
+        if maly and nieruchomosc is not None:
+            raise NieprawidloweDaneError(
+                "Rodzaj nieruchomości wpisuje się tylko przy wartości powyżej 15 000 zł. Korekta środka do "
+                "15 000 zł nie zależy od okresu korekty (art. 91 ust. 7b i 7c).",
+                kod="korekty.nieruchomosc_zbedna",
+            )
+        if not maly and nieruchomosc is None:
+            raise NieprawidloweDaneError(
+                "Podaj, czy środek jest nieruchomością albo prawem wieczystego użytkowania gruntu: od tego zależy "
+                "okres korekty (5 albo 10 lat, art. 91 ust. 2).",
+                kod="korekty.brak_nieruchomosci",
+            )
+        if not maly and miesiac_oddania is not None:
+            raise NieprawidloweDaneError(
+                "Miesiąc oddania wpisuje się tylko przy wartości do 15 000 zł (art. 91 ust. 7c). Przy wyższej "
+                "wartości okres korekty liczy się od roku oddania.",
+                kod="korekty.miesiac_zbedny",
+            )
+        nieruchomosc_zapis = None if nieruchomosc is None else int(nieruchomosc)
+        zapisane = conn.execute(
+            "SELECT rok_oddania, miesiac_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty "
+            "WHERE faktura_zakupu_id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+        if zapisane is not None:
+            if (zapisane["rok_oddania"], zapisane["miesiac_oddania"], zapisane["nieruchomosc"]) == (
+                rok_zapis,
+                miesiac_zapis,
+                nieruchomosc_zapis,
+            ):
+                return
+            raise NieprawidloweDaneError(
+                "Dane środka tej faktury są już zapisane inaczej (rok oddania, miesiąc albo rodzaj). Program ich "
+                "nie nadpisuje, bo korekty liczą się z jednych danych.",
+                kod="korekty.dane_srodka_inne",
+            )
+        conn.execute(
+            "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, rok_oddania, miesiac_oddania, nieruchomosc) "
+            "VALUES (?, ?, ?, ?)",
+            (faktura_zakupu_id, rok_zapis, miesiac_zapis, nieruchomosc_zapis),
+        )
 
 
 def _lata_korekty(dane: DaneSrodkaKorekty) -> int:
