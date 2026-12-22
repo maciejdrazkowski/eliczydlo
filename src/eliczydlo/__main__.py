@@ -12878,6 +12878,10 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 print(f"Numer EX: {zw.numer_ex}")
                 print(f"Państwa: {', '.join(zw.panstwa)}")
                 print(f"Od: {zw.od.isoformat()}")
+                if zw.uprzednie_powiadomienie is None:
+                    print("Uprzednie powiadomienie: brak daty, wpisz ją poleceniem `sme uprzednie --data RRRR-MM-DD`.")
+                else:
+                    print(f"Uprzednie powiadomienie: {zw.uprzednie_powiadomienie.isoformat()}")
                 for okres in zw.okresy:
                     if okres.do is not None:
                         print(f"Państwo {okres.kod} po rezygnacji: zwolnienie do {okres.do.isoformat()} włącznie.")
@@ -12913,9 +12917,35 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 numer_ex=args.ex,
                 panstwa_tekst=args.panstwa,
                 od_tekst=args.od,
+                uprzednie_tekst=args.uprzednie,
                 kontekst=_kontekst(cfg, f"sme ustaw {args.ex}"),
             )
             print(f"Zapisano numer EX {zw.numer_ex} dla państw {', '.join(zw.panstwa)} od {zw.od.isoformat()}.")
+            return 0
+        if args.sme_polecenie == "uprzednie":
+            zw = polecenia.ustaw_uprzednie_powiadomienie_sme(
+                cfg,
+                conn,
+                data_tekst=args.data,
+                kontekst=_kontekst(cfg, f"sme uprzednie {args.data}"),
+            )
+            print(
+                f"Zapisano datę uprzedniego powiadomienia {zw.uprzednie_powiadomienie} dla numeru EX "
+                f"{zw.numer_ex}."
+            )
+            return 0
+        if args.sme_polecenie == "dezaktywacja":
+            zw = polecenia.dezaktywuj_numer_ex_sme(
+                cfg,
+                conn,
+                dzien_tekst=args.dzien,
+                podstawa=args.podstawa,
+                kontekst=_kontekst(cfg, f"sme dezaktywacja {args.dzien}"),
+            )
+            print(
+                f"Numer EX {zw.numer_ex} dezaktywowany: ostatni dzień ważności {zw.numer_do} "
+                f"(postanowienie z {args.dzien}, {args.podstawa})."
+            )
             return 0
         if args.sme_polecenie == "rezygnacja":
             zw = polecenia.rezygnuj_zwolnienie_sme(
@@ -12958,6 +12988,26 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
             print(
                 f"Zapisano kurs EBC {args.waluta} {args.kurs} na rok {args.rok} (dzień kursu {args.dzien})."
             )
+            return 0
+        if args.sme_polecenie == "kurs-popraw":
+            nieaktualne = polecenia.popraw_kurs_euro_sme(
+                cfg,
+                conn,
+                rok=args.rok,
+                dzien_kursu_tekst=args.dzien,
+                kurs_tekst=args.kurs,
+                zrodlo=args.zrodlo,
+                powod=args.powod,
+                kontekst=_kontekst(cfg, f"sme kurs-popraw {args.rok}"),
+            )
+            print(f"Skorygowano kurs euro EBC na rok {args.rok}: {args.kurs} (dzień kursu {args.dzien}).")
+            if nieaktualne:
+                print(
+                    "Uwaga: obrót roku liczy się już nowym kursem. Te sprzedaże w złotych mogły dostać numer "
+                    "ze zwolnieniem przy starym kursie, sprawdź je:"
+                )
+                for numer in nieaktualne:
+                    print(f"  {numer}")
             return 0
         if args.sme_polecenie == "kurs-waluty-popraw":
             nieaktualne = polecenia.popraw_kurs_waluty_sme(
@@ -20750,6 +20800,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
     sme_ustaw_parser.add_argument(
         "--od", required=True, metavar="RRRR-MM-DD", help="dzień, od którego numer EX obowiązuje"
     )
+    sme_ustaw_parser.add_argument(
+        "--uprzednie", default="", metavar="RRRR-MM-DD",
+        help="dzień uprzedniego powiadomienia (art. 113b ust. 16), przed nadaniem numeru; bez niego stary profil",
+    )
+    sme_uprzednie_parser = sme_sub.add_parser(
+        "uprzednie", help="zapisz dzień uprzedniego powiadomienia bieżącego numeru EX (art. 113b ust. 16)"
+    )
+    sme_uprzednie_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień powiadomienia")
+    sme_dezaktywacja_parser = sme_sub.add_parser(
+        "dezaktywacja",
+        help="dezaktywuj numer EX postanowieniem naczelnika (art. 113b ust. 12): okresy państw się kończą, nowy numer można wpisać",
+    )
+    sme_dezaktywacja_parser.add_argument(
+        "--dzien", required=True, metavar="RRRR-MM-DD", help="dzień postanowienia (pierwszy dzień bez zwolnienia)"
+    )
+    sme_dezaktywacja_parser.add_argument(
+        "--podstawa", required=True, metavar="TEKST", help="podstawa z postanowienia, np. „art. 113b ust. 12 pkt 1”"
+    )
     sme_rezygnacja_parser = sme_sub.add_parser(
         "rezygnacja",
         help="rezygnacja ze zwolnienia w państwach: skuteczna od pierwszego albo drugiego miesiąca następnego kwartału (art. 113b ust. 10)",
@@ -20778,6 +20846,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     sme_kurs_parser.add_argument(
         "--zrodlo", required=True, metavar="OPIS", help="skąd kurs, np. „kurs EBC EUR/PLN z 4.01.2027”"
+    )
+    sme_popraw_kurs_parser = sme_sub.add_parser(
+        "kurs-popraw",
+        help="korekta błędnie wpisanego kursu euro EBC roku: powód oraz stary i nowy kurs idą do dziennika",
+    )
+    sme_popraw_kurs_parser.add_argument("--rok", required=True, type=int)
+    sme_popraw_kurs_parser.add_argument(
+        "--kurs", required=True, metavar="KURS", help="kurs EUR/PLN EBC, np. 4,2500"
+    )
+    sme_popraw_kurs_parser.add_argument(
+        "--dzien", required=True, metavar="RRRR-MM-DD",
+        help="dzień ogłoszenia kursu: pierwszy dzień roku albo najbliższy, w którym EBC go opublikował",
+    )
+    sme_popraw_kurs_parser.add_argument(
+        "--zrodlo", required=True, metavar="OPIS", help="skąd kurs, np. „kurs EBC EUR/PLN z 4.01.2027”"
+    )
+    sme_popraw_kurs_parser.add_argument(
+        "--powod", required=True, metavar="TEKST", help="dlaczego korygujesz, np. „literówka w kursie”"
     )
     sme_popraw_kurs_waluty_parser = sme_sub.add_parser(
         "kurs-waluty-popraw",
@@ -26702,6 +26788,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "sme" and args.sme_polecenie == "rezygnacja":
         return _polecenie_sme(args)
     if args.polecenie == "sme" and args.sme_polecenie == "kurs-waluty-popraw":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "kurs-popraw":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "uprzednie":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "dezaktywacja":
         return _polecenie_sme(args)
     if args.polecenie == "sme" and args.sme_polecenie == "kurs":
         return _polecenie_sme(args)

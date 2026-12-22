@@ -5,6 +5,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zwolnienie SME: ponowny zapis państwa po rezygnacji i nowy numer EX nie kasują już historii. Wcześniej rezygnacja zamknięta datami wypadała przy nowym numerze, a nowy okres państwa nadpisywał stary. Migracja 0432 przenosi istniejące wiersze bez zmiany znaczenia.
+- Zwolnienie SME: informacja kwartalna za kwartał przed nadaniem numeru EX (od daty uprzedniego powiadomienia, art. 113b ust. 16) jest dopuszczona i ma swój termin. Stary profil bez daty program o nią prosi.
+- Zwolnienie SME: dezaktywacja numeru EX postanowieniem naczelnika (art. 113b ust. 12) zamyka okresy z datą, a po niej można wpisać nowy numer. Korekta kursu euro EBC roku z powodem idzie do dziennika, z ostrzeżeniem o fakturach w złotych tak jak przy kursie waluty (`sme kurs-popraw`).
+- Informacja kwartalna SME odmawia, gdy brakuje kursu EBC waluty od 1 stycznia do końca kwartału. Przekroczenie liczy się od początku roku, więc bez tego kursu dzień przekroczenia i termin były zaniżone.
 - Księgi spółki: faktura po zwykłej korekcie nie jest już na liście niezaksięgowanych i nie blokuje zamknięcia okresu. Jej dekret zdjęło storno korekty, a stan po korekcie niesie dekret korekty.
 - Księgi spółki: korekta zaliczki do 0,00 zł (KOR_ZAL) zwraca całą zaliczkę samym storno dekretu i wierszem rejestru VAT. Dawniej pusty dekret odmawiał dopiero po wysyłce do KSeF; teraz takiej korekty nie ma na liście niezaksięgowanych, nie blokuje zamknięcia okresu, a ręczne zadekretowanie jej odmawia.
 - Księgi spółki: korekta faktury do 0,00 zł zwraca całą fakturę tym samym sposobem. Korekta rozliczenia (ROZ) do 0,00 zł odmawia przed numerem i wysyłką, bo po odjęciu zaliczek nic nie zostaje do zapłaty.

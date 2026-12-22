@@ -12,6 +12,8 @@ Liczby liczone ręcznie:
 
 from __future__ import annotations
 
+import json
+import shutil
 import sqlite3
 from dataclasses import replace
 from datetime import date, timedelta
@@ -67,12 +69,15 @@ def _cfg(tmp_path: Path) -> core_config.Konfiguracja:
 
 
 def _zwolnienie(cfg, conn: sqlite3.Connection, *, od: date, panstwa=("DE", "CZ")) -> None:
+    # Uprzednie powiadomienie tego samego dnia co nadanie: kwartał nadania nie leży przed nadaniem, więc
+    # informacje za kwartały przed nadaniem (art. 113b ust. 16) nie zmieniają pozycji Skrzynki w tych testach.
     polecenia.zapisz_zwolnienie_sme(
         cfg,
         conn,
         numer_ex=NUMER_EX,
         panstwa_tekst=",".join(panstwa),
         od_tekst=od.isoformat(),
+        uprzednie_tekst=od.isoformat(),
         kontekst=kontekst_testowy("test sme"),
     )
 
@@ -1472,3 +1477,338 @@ def test_po_korekcie_do_50k_kolejna_faktura_45k_przechodzi(cfg, conn):
     assert dane.zwolnienie_sme_ex == NUMER_EX
 
 
+# --- uprzednie powiadomienie (art. 113b ust. 16 ustawy o VAT) -------------------------------------
+
+
+def _nadaj_numer(cfg, conn: sqlite3.Connection, *, od: str, uprzednie: str = "", panstwa: str = "DE,CZ") -> None:
+    polecenia.zapisz_zwolnienie_sme(
+        cfg,
+        conn,
+        numer_ex=NUMER_EX,
+        panstwa_tekst=panstwa,
+        od_tekst=od,
+        uprzednie_tekst=uprzednie,
+        kontekst=kontekst_testowy("test sme"),
+    )
+
+
+def test_uprzednie_w_kwartale_przed_nadaniem_daje_informacje_z_terminem_nadania(cfg, conn):
+    """Uprzednie powiadomienie 4.05.2026 (II kwartał), numer EX nadany 3.08.2026 (III kwartał). Informacja za II kwartał
+    jest dopuszczona i składa się razem z informacją za III kwartał, czyli do 31.10.2026 (art. 113b ust. 16).
+    WDT 30 000,00 euro do DE to sprzedaż opodatkowana w Polsce, więc obrót PL: 30 000,00 euro."""
+    _nadaj_numer(cfg, conn, od="2026-08-03", uprzednie="2026-05-04")
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-05-12", netto="30000.00", kraj="DE", stawka="0 WDT")
+
+    informacja = uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+
+    assert informacja.przed_nadaniem is True
+    assert informacja.termin == date(2026, 10, 31)
+    assert informacja.numery_ex == (NUMER_EX,)
+    assert informacja.obroty == (("PL", Decimal("30000.00")),)
+    assert (informacja.okres_od, informacja.okres_do) == (date(2026, 4, 1), date(2026, 6, 30))
+
+
+def test_informacja_za_kwartal_przed_uprzednim_powiadomieniem_odmawia(cfg, conn):
+    """Uprzednie w II kwartale, więc I kwartał 2026 nie jest objęty: nie korzystano ze zwolnienia i informacji nie ma."""
+    _nadaj_numer(cfg, conn, od="2026-08-03", uprzednie="2026-05-04")
+
+    with pytest.raises(NieprawidloweDaneError, match="nie korzystano ze zwolnienia SME"):
+        uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=1)
+
+
+def test_stary_profil_bez_daty_uprzedniego_prosi_o_date(cfg, conn):
+    """Numer bez daty uprzedniego powiadomienia: program jej nie zgaduje. Informacja za II kwartał odmawia z prośbą o datę,
+    Skrzynka pokazuje tę prośbę, a po wpisaniu daty informacja się otwiera."""
+    _nadaj_numer(cfg, conn, od="2026-08-03")
+
+    with pytest.raises(NieprawidloweDaneError, match="sme uprzednie") as blad:
+        uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+    assert blad.value.kod == "sme.brak_daty_uprzedniego"
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 11, 10))
+    assert f"sme-uprzednie-brak:{NUMER_EX}" in [p.identyfikator for p in pozycje]
+    assert "sme-informacja:2026-K2" not in [p.identyfikator for p in pozycje]
+
+    uslugi_sme.ustaw_uprzednie_powiadomienie(conn, data=date(2026, 5, 4), kontekst=kontekst_testowy("test sme"))
+    assert uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2).przed_nadaniem is True
+
+
+def test_uprzednie_po_nadaniu_numeru_odmawia(cfg, conn):
+    with pytest.raises(NieprawidloweDaneError, match="po dacie numeru EX") as blad:
+        _nadaj_numer(cfg, conn, od="2026-08-03", uprzednie="2026-09-01")
+    assert blad.value.kod == "sme.uprzednie_po_numerze"
+    assert uslugi_sme.zwolnienie(conn) is None
+
+
+def test_skrzynka_pokazuje_kwartal_przed_nadaniem_z_terminem_nadania(cfg, conn):
+    """Dzisiaj 10.11.2026. Informacja za II kwartał (przed nadaniem) i za III kwartał (nadanie) mają wspólny termin
+    31.10.2026, który już minął, więc obie pozycje są wysokiej wagi. IV kwartał jeszcze nie minął, ale nie korzystano."""
+    _nadaj_numer(cfg, conn, od="2026-08-03", uprzednie="2026-05-04")
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 11, 10))
+
+    assert [p.identyfikator for p in pozycje] == ["sme-informacja:2026-K2", "sme-informacja:2026-K3"]
+    przed, nadanie = pozycje
+    assert przed.termin == date(2026, 10, 31) and nadanie.termin == date(2026, 10, 31)
+    assert przed.waga == "Wysoki" and nadanie.waga == "Wysoki"
+    assert "przed nadaniem" in przed.tytul
+    assert "przed nadaniem" not in nadanie.tytul
+
+
+# --- kurs euro EBC: korekta z powodem (jak kurs waluty) -----------------------------------------
+
+
+def test_korekta_kursu_euro_przelicza_obrot_i_zapisuje_powod(cfg, conn):
+    """Kurs wpisany jako 42,5000 zamiast 4,2500. Sprzedaż 42 500,00 zł: przy 42,5000 to 1 000,00 euro, przy 4,2500 to
+    42 500,00 : 4,2500 = 10 000,00 euro. Korekta zwraca fakturę w złotych jako ostrzeżenie i zapisuje stary i nowy kurs."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    polecenia.zapisz_kurs_euro_sme(
+        cfg,
+        conn,
+        rok=2026,
+        dzien_kursu_tekst="2026-01-02",
+        kurs_tekst="42,5000",
+        zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+        kontekst=kontekst_testowy("kurs"),
+    )
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-10", netto="42500.00", kraj="DE", waluta="PLN", stawka="23")
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("1000.00")
+
+    faktury = uslugi_sme.popraw_kurs_euro(
+        conn,
+        rok=2026,
+        dzien_kursu=date(2026, 1, 2),
+        kurs=Decimal("4.2500"),
+        zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+        powod="literówka w kursie",
+        kontekst=kontekst_testowy("korekta"),
+    )
+
+    assert faktury == ("FV/2026/1",)
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("10000.00")
+    assert uslugi_sme.kurs_euro(conn, 2026) == Decimal("4.2500")
+    przed, po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'kurs_euro_sme_skorygowany'"
+    ).fetchone()
+    assert json.loads(przed)["kurs"] == "42.5000"
+    assert json.loads(po) == {
+        "kurs": "4.2500", "dzien_kursu": "2026-01-02", "zrodlo": "kurs EBC EUR/PLN z 2.01.2026",
+        "rok": 2026, "powod": "literówka w kursie",
+    }
+
+
+def test_korekta_kursu_euro_bez_powodu_i_bez_kursu_odmawia(cfg, conn):
+    with pytest.raises(NieprawidloweDaneError, match="nie ma, więc nie ma czego korygować"):
+        uslugi_sme.popraw_kurs_euro(
+            conn,
+            rok=2026,
+            dzien_kursu=date(2026, 1, 2),
+            kurs=Decimal("4.2500"),
+            zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+            powod="kontrola",
+            kontekst=kontekst_testowy("korekta"),
+        )
+
+    _kurs_roku(cfg, conn, 2026)
+    with pytest.raises(NieprawidloweDaneError, match="powód") as blad:
+        uslugi_sme.popraw_kurs_euro(
+            conn,
+            rok=2026,
+            dzien_kursu=date(2026, 1, 2),
+            kurs=Decimal("4.2500"),
+            zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+            powod="  ",
+            kontekst=kontekst_testowy("korekta"),
+        )
+    assert blad.value.kod == "sme.powod"
+    assert uslugi_sme.kurs_euro(conn, 2026) == Decimal("4.2500")
+
+
+# --- wiele okresów i numerów EX: nic nie kasuje historii ----------------------------------------
+
+
+def test_nowy_okres_panstwa_nie_kasuje_zamknietego(cfg, conn):
+    """DE zamknięte rezygnacją zgłoszoną 10.05.2026 (ostatni dzień 30.06.2026). Ponowne zgłoszenie DE od 1.08.2026
+    dopisuje nowy okres: stary zostaje. Sprzedaż w DE z 15.06.2026 ma zwolnienie, z 10.07.2026 nie ma (przerwa)."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    uslugi_sme.rezygnuj_zwolnienie(conn, panstwa=["DE"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test"))
+
+    polecenia.zapisz_zwolnienie_sme(
+        cfg,
+        conn,
+        numer_ex=NUMER_EX,
+        panstwa_tekst="DE,CZ",
+        od_tekst="2026-08-01",
+        kontekst=kontekst_testowy("test"),
+    )
+
+    okresy = [(p.kod, p.od, p.do) for p in uslugi_sme.zwolnienie(conn).okresy]
+    assert okresy == [
+        ("CZ", date(2026, 1, 1), None),
+        ("DE", date(2026, 1, 1), date(2026, 6, 30)),
+        ("DE", date(2026, 8, 1), None),
+    ]
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/7", dzien=date(2026, 6, 15), netto="1000.00"), "FV/2026/7"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/8", dzien=date(2026, 7, 10), netto="1000.00"), "FV/2026/8"
+        )
+    assert blad.value.kod == "sme.przed_panstwem"
+
+
+def test_nowy_numer_ex_nie_kasuje_historii(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    uslugi_sme.rezygnuj_zwolnienie(
+        conn, panstwa=["DE", "CZ"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test")
+    )
+
+    polecenia.zapisz_zwolnienie_sme(
+        cfg,
+        conn,
+        numer_ex="PL999999EX",
+        panstwa_tekst="DE",
+        od_tekst="2026-07-01",
+        kontekst=kontekst_testowy("test"),
+    )
+
+    numery = uslugi_sme.numery(conn)
+    assert [(n.numer_ex, n.numer_do) for n in numery] == [(NUMER_EX, date(2026, 6, 30)), ("PL999999EX", None)]
+    assert [(p.kod, p.do) for p in numery[0].okresy] == [("CZ", date(2026, 6, 30)), ("DE", date(2026, 6, 30))]
+    assert uslugi_sme.zwolnienie(conn).numer_ex == "PL999999EX"
+
+
+def test_migracja_0432_zachowuje_numer_i_dwa_panstwa_z_rezygnacja(tmp_path):
+    """Baza z numerem EX, DE zrezygnowanym 30.06.2026 i CZ czynnym, sprzed migracji 0432. Po niej nic nie znika:
+    numer, daty i oba państwa są w nowych tabelach, a stary profil nie ma daty uprzedniego powiadomienia."""
+    katalog = tmp_path / "przed0432"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0432":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0432.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO zwolnienie_sme (id, numer_ex, numer_od, numer_do) VALUES (1, ?, '2026-01-01', NULL)", (NUMER_EX,)
+    )
+    conn.execute(
+        "INSERT INTO zwolnienie_sme_panstwo (panstwo, od, do) VALUES ('CZ', '2026-01-01', NULL), "
+        "('DE', '2026-01-01', '2026-06-30')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT id, numer_ex, numer_od, numer_do, uprzednie_powiadomienie FROM zwolnienie_sme"
+    ).fetchall() == [(1, NUMER_EX, "2026-01-01", None, None)]
+    assert conn.execute(
+        "SELECT numer_id, panstwo, od, do FROM zwolnienie_sme_panstwo ORDER BY panstwo"
+    ).fetchall() == [(1, "CZ", "2026-01-01", None), (1, "DE", "2026-01-01", "2026-06-30")]
+    zw = uslugi_sme.zwolnienie(conn)
+    assert zw.panstwa == ("CZ",)
+    assert zw.panstwo("DE").do == date(2026, 6, 30)
+    assert zw.uprzednie_powiadomienie is None
+
+
+# --- dezaktywacja numeru EX z datą (art. 113b ust. 12) -------------------------------------------
+
+
+def test_dezaktywacja_zamyka_okresy_i_pozwala_wpisac_nowy_numer(cfg, conn):
+    """Postanowienie z 1.05.2026: okresy DE i CZ kończą się 30.04.2026 włącznie, numer dezaktywowany. Nowy numer
+    PL999999EX od 1.06.2026 da się wpisać. Sprzedaż 30.04.2026 idzie starym numerem, a 10.05.2026 nie ma zwolnienia."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+
+    zw = uslugi_sme.dezaktywuj_numer_ex(
+        conn, dzien=date(2026, 5, 1), podstawa="art. 113b ust. 12 pkt 1", kontekst=kontekst_testowy("test")
+    )
+
+    assert zw.numer_do == date(2026, 4, 30)
+    assert zw.panstwa == ()
+    assert [p.do for p in zw.okresy] == [date(2026, 4, 30), date(2026, 4, 30)]
+    polecenia.zapisz_zwolnienie_sme(
+        cfg, conn, numer_ex="PL999999EX", panstwa_tekst="DE", od_tekst="2026-06-01", kontekst=kontekst_testowy("test")
+    )
+    assert uslugi_sme.zwolnienie(conn).numer_ex == "PL999999EX"
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/9", dzien=date(2026, 4, 30), netto="1000.00"), "FV/2026/9"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/10", dzien=date(2026, 5, 10), netto="1000.00"), "FV/2026/10"
+        )
+    assert blad.value.kod == "sme.przed_numerem_ex"
+
+
+def test_dezaktywacja_odmawia_przed_nadaniem_z_przyszlosci_i_bez_podstawy(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="nie po nadaniu numeru"):
+        uslugi_sme.dezaktywuj_numer_ex(
+            conn, dzien=date(2026, 1, 1), podstawa="art. 113b ust. 12 pkt 1", kontekst=kontekst_testowy("test")
+        )
+    with pytest.raises(NieprawidloweDaneError, match="z przyszłości"):
+        uslugi_sme.dezaktywuj_numer_ex(
+            conn, dzien=date(2099, 1, 1), podstawa="art. 113b ust. 12 pkt 1", kontekst=kontekst_testowy("test")
+        )
+    with pytest.raises(NieprawidloweDaneError, match="Podaj podstawę dezaktywacji"):
+        uslugi_sme.dezaktywuj_numer_ex(conn, dzien=date(2026, 5, 1), podstawa=" ", kontekst=kontekst_testowy("test"))
+    assert uslugi_sme.zwolnienie(conn).numer_do is None
+
+
+def test_dezaktywacja_odmawia_gdy_okres_zaczyna_sie_po_dniu_dezaktywacji(cfg, conn):
+    """AT od 1.06.2026 nie zamknie się 30.04.2026: dezaktywacja z 1.05.2026 odmawia i nic nie zapisuje."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    polecenia.zapisz_zwolnienie_sme(
+        cfg, conn, numer_ex=NUMER_EX, panstwa_tekst="DE,CZ,AT", od_tekst="2026-06-01", kontekst=kontekst_testowy("test")
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="zaczyna się 01.06.2026") as blad:
+        uslugi_sme.dezaktywuj_numer_ex(
+            conn, dzien=date(2026, 5, 1), podstawa="art. 113b ust. 12 pkt 1", kontekst=kontekst_testowy("test")
+        )
+    assert blad.value.kod == "sme.okres_po_dezaktywacji"
+    assert uslugi_sme.zwolnienie(conn).numer_do is None
+
+
+# --- braki kursu EBC od 1 stycznia przed przekroczeniem (art. 113b ust. 17) ----------------------
+
+
+def test_informacja_odmawia_gdy_brakuje_kursu_waluty_od_poczatku_roku(cfg, conn):
+    """Faktura SEK 10.02.2026 bez kursu EBC SEK. Przekroczenie liczy się od 1 stycznia, więc bez tego kursu nie wiadomo,
+    kiedy limit przekroczono. Informacja za II kwartał odmawia zamiast wyjść z zaniżonym obrotem i zwykłym terminem."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-02-10", netto="5000.00", kraj="DE", waluta="SEK")
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-05-05", netto="100000.00", kraj="DE")
+    _sprzedaz_ue(conn, numer="FV/2026/3", dzien="2026-05-20", netto="10.00", kraj="DE")
+
+    with pytest.raises(NieprawidloweDaneError, match="SEK") as blad:
+        uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+    assert blad.value.kod == "sme.brak_kursu_ebc_waluty"
+
+
+def test_informacja_po_wpisaniu_kursu_waluty_liczy_przekroczenie_z_historii(cfg, conn):
+    """Ten sam zestaw z kursem EBC SEK 11,0000 z 2.01.2026. Faktura SEK 5 000,00 to 5 000 : 11 = 454,545... euro, czyli
+    454,55 euro. Obrót od 1.01: 454,55 + 100 000,00 = 100 454,55 euro, więc limit przekroczono 5.05.2026 (wcześniej niż
+    bez SEK, gdzie to 20.05.2026). Informacja za II kwartał idzie do 5.05.2026 włącznie: 100 000,00 euro. Termin 15 dni
+    roboczych od 5.05.2026: 26.05.2026 (bez świąt w tym czasie)."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _kurs_waluty(cfg, conn, "SEK", "11,0000", date(2026, 1, 2))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-02-10", netto="5000.00", kraj="DE", waluta="SEK")
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-05-05", netto="100000.00", kraj="DE")
+    _sprzedaz_ue(conn, numer="FV/2026/3", dzien="2026-05-20", netto="10.00", kraj="DE")
+
+    informacja = uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+
+    assert uslugi_sme.przekroczenie(conn, 2026).sprzedaz.numer == "FV/2026/2"
+    assert informacja.po_przekroczeniu is True
+    assert informacja.okres_do == date(2026, 5, 5)
+    assert informacja.obroty == (("DE", Decimal("100000.00")),)
+    assert informacja.termin == date(2026, 5, 26)
