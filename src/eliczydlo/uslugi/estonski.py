@@ -611,14 +611,21 @@ def dodaj_podstawe(
         if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA and rok_zysku is not None:
             ostrzezenia = _ostrzezenie_zysku(conn, rok_zysku, kwota_grosze)
         # Ta sama uchwała wpisana drugi raz to podwójna podstawa, a nie druga pozycja (ryczałt liczy się podwójnie).
+        # Ukryte zyski i wydatki nie mają uchwały: dwa różne zdarzenia tego samego dnia i w tej samej kwocie
+        # rozróżnia opis, więc o duplikacie decyduje też opis.
+        if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA:
+            warunek_opisu, parametry_opisu = "", ()
+        else:
+            warunek_opisu, parametry_opisu = " AND opis = ?", (opis_czysty,)
         duplikat = conn.execute(
-            "SELECT id FROM estonski_podstawa WHERE rodzaj = ? AND data = ? AND rok_zysku IS ? AND kwota_grosze = ?",
-            (rodzaj, _data_iso(data), rok_zysku, kwota_grosze),
+            "SELECT id FROM estonski_podstawa WHERE rodzaj = ? AND data = ? AND rok_zysku IS ? AND kwota_grosze = ?"
+            + warunek_opisu,
+            (rodzaj, _data_iso(data), rok_zysku, kwota_grosze, *parametry_opisu),
         ).fetchone()
         if duplikat is not None:
             raise PodatkiError(
-                f"Pozycja {rodzaj} z datą {_data_iso(data)} i tą kwotą już jest w ryczałcie (nr {duplikat[0]}). "
-                "Drugi wpis tej samej uchwały podwoiłby podstawę; jeśli to błąd, usuń pozycję poleceniem `estonski podstawa usun`.",
+                f"Pozycja {rodzaj} z datą {_data_iso(data)}, tą kwotą i tym opisem już jest w ryczałcie (nr {duplikat[0]}). "
+                "Drugi taki wpis podwoiłby podstawę; jeśli to błąd, usuń pozycję poleceniem `estonski podstawa usun`.",
                 kod="podatki.estonski_duplikat",
             )
         # Ryczałt pozycji to przyrost podatku od sumy okresu: podatek całego okresu zaokrąglony do złotych minus to,

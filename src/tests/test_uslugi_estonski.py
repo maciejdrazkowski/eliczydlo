@@ -424,6 +424,28 @@ def test_ta_sama_uchwala_drugi_raz_odmawia_bez_drugiego_wiersza(conn):
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
 
 
+def test_dwa_ukryte_zyski_tego_samego_dnia_z_innym_opisem_to_dwie_pozycje(conn):
+    # Dwóch wspólników, 1 000 zł każdy, tego samego dnia (5.03.2026), stawka 10 %. Pierwszy ryczałt 100 zł; drugi to
+    # przyrost od sumy 2 000 zł: 200 zł - 100 zł = 100 zł. Razem 200 zł (20 000 gr). Ten sam opis to już duplikat.
+    _ryczalt(conn)
+    for opis in ("Wypłata dla wspólnika A", "Wypłata dla wspólnika B"):
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2026, 3, 5),
+            kwota=Decimal("1000"), rok_zysku=None, opis=opis,
+        )
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 2
+    assert _liczba(conn, "SELECT SUM(ryczalt_grosze) FROM estonski_podstawa") == 20000
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2026, 3, 5),
+            kwota=Decimal("1000"), rok_zysku=None, opis="Wypłata dla wspólnika A",
+        )
+
+    assert blad.value.kod == "podatki.estonski_duplikat"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 2
+
+
 def test_suma_podzialow_roku_ogranicza_limit_zysku(conn, monkeypatch):
     # Zysk netto roku 2026 z księg (podmieniony w teście): 150 000 zł. Pierwszy podział 100 000 zł,
     # drugi 60 000 zł: razem 160 000 zł > 150 000 zł, więc odmowa. Sam drugi podział (60 000 zł)
