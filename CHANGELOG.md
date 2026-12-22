@@ -5,6 +5,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zaległości CIT: zaliczka dzieli się na transze z terminem każdego miesiąca, a odsetki liczą się od terminu każdej transzy, nie od pierwszego zaległego miesiąca. Wpłaty zdejmują najstarsze transze. Odnotowanie CIT-8 nie zdejmuje zaległości: odsetki liczą się do złożenia CIT-8, a bez złożenia do końca jego terminu.
+- Zaległości PIT: spóźniona wpłata zaliczki zdejmuje najstarszą transzę, a nowy miesiąc ma własny termin i własne odsetki.
+- Zaległości: zawieszenie za miesiąc nie zdejmuje z listy DRA płatnika z osobami zgłoszonymi ani zaliczki za kwartał, w którym inny miesiąc nie był zawieszony.
+- Zaległości: zaliczka ryczałtu za kwartał z wpłatami kwartalnymi jest na liście po terminie, także za kwartał zakończenia działalności. Po końcu działalności lista nie żąda DRA właściciela za miesiąc, w którym nie ma składek.
+- Zaległości: zdanie o zaległej zaliczce PIT pisze „minął”, nie „minał”.
 - Lista „Do zapłaty” liczy zapłaty w walucie faktury. Zapłata bez kwoty w tej walucie (rachunek w innej walucie bez wiersza różnicy kursowej, gotówka za fakturę walutową) nie oznacza faktury jako zapłaconej: lista mówi, że tego nie ustalono, i nie podaje tytułu przelewu ani komunikatu MPP. Komunikat kosztu liczy zapłaty faktury walutowej w złotych po kursie NBP faktury, a zapłaty, której kwoty nie zna (rachunek bez waluty w kartotece, trzecia waluta, przelew w złotych bez wiersza różnicy kursowej), nie wlicza i mówi dlaczego. Brutto na liście ma walutę faktury.
 - Kafel „Biała lista VAT” liczy te same faktury co lista do sprawdzenia: bez faktur z zagranicznym numerem VAT i bez VAT RR.
 - Dostawa towaru z art. 17 zapisana w rejestrze: program nie anuluje jej ani nie koryguje na minus. Odmowa przy ujemnym netto mówi wprost, że korektę rejestru VAT i kosztu KPiR wykonuje się ręcznie, a opis w README podaje, czego program nie zrobi.
