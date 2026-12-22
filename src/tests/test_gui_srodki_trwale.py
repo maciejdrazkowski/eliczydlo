@@ -509,6 +509,11 @@ def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
         stawka_amortyzacji_roczna=Decimal("0.20"),
     )
     srodki_trwale.zaksieguj_odpis(watek.conn, srodek_id, "2026-08")
+    # Faktura sprzedaży, z której idzie przychód (zrodlo_id=4): K_3A bierze z niej numer dowodu.
+    watek.conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku) VALUES (4, 'FV/2026/4', 2026, 4)"
+    )
+    watek.conn.commit()
     wpis_faktury = kpir_model.zaksieguj_przychod(
         watek.conn,
         rok=2026,
