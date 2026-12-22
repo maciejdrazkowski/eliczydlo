@@ -22,7 +22,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu
-from tests.conftest import XSD_DIR
+from tests.conftest import XSD_DIR, oznacz_podmiot
 from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
 from tests.test_zus_kedu import DZIS, _baza, _dane_dra, _pole
 
@@ -190,6 +190,8 @@ def test_dra_kedu_wlasciciela_na_ryczalcie_powyzej_60_tys_niesie_plik_z_kwotami(
     _plik_config, cfg, conn = _baza(
         tmp_path, forma_profilu="ryczalt", od=date(2026, 1, 1), podstawa_er_z_etatu=None
     )
+    # Każda operacja usługi wymaga zapisanego właściciela bazy (jak po pierwszym otwarciu programu).
+    oznacz_podmiot(conn)
     try:
         _dodaj(conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
         wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-03", dzis=DZIS)

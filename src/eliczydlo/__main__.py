@@ -1375,6 +1375,28 @@ def _polecenie_ksiegi_dekret_storno(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_dekret_uzupelnij_dowod(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    eksport = uslugi_ksiegi.uzupelnij_dowod_dekretu_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"ksiegi dekret uzupelnij-dowod {args.dekret}"),
+        dekret_id=args.dekret,
+        numer_dowodu=args.numer_dowodu,
+        data_dowodu=date.fromisoformat(args.data_dowodu),
+        typ_dowodu=args.typ_dowodu,
+    )
+    print(
+        f"Dowód dekretu {args.dekret} uzupełniony: {args.numer_dowodu.strip()}, typ {args.typ_dowodu}. "
+        "Kwoty, konta i daty dekretu bez zmian."
+    )
+    _wypisz_eksport(eksport)
+    conn.close()
+    return 0
+
+
 def _polecenie_ksiegi_dekret_sprzedaz(args: argparse.Namespace) -> int:
     """`ksiegi dekret sprzedaz` — sklejka faktury sprzedaży z dziennikiem
     ksiąg handlowych.
@@ -4891,10 +4913,14 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     if isinstance(wynik, WynikWystawieniaIZadekretowania):
         if wynik.dekret_id is not None:
             print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
-    elif wynik.kpir_wpis_id is not None:
-        print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
-    elif zastrzezenie is None:
-        print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
+    else:
+        if wynik.kpir_wpis_id is not None:
+            print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
+        elif zastrzezenie is None and args.faktury_polecenie == "zaliczka":
+            print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
+        # Ryczałt nie ma KPiR, więc bez tego zdania rozliczenie nie mówi, gdzie wpisać przychód.
+        if wynik.ostrzezenie_zapisu is not None:
+            print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
     if zastrzezenie is not None:
         for linia in zastrzezenie.splitlines():
             print(f"  {linia}")
@@ -15848,6 +15874,28 @@ def _polecenie_place_zasilek_zus_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_zasilek_zus_wniosek_wyrownania(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wniosek_id = uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place zasilek-zus wniosek-wyrownania"),
+            umowa_id=args.umowa,
+            miesiac_naleznosci=args.miesiac,
+            data_porodu_tekst=args.data_porodu,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Złożono wniosek o wyrównanie do 100 % nr {wniosek_id} na listę za {args.miesiac}.")
+    return 0
+
+
 def _polecenie_place_nieobecnosci(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -17694,6 +17742,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data-ksiegowania", required=True, metavar="YYYY-MM-DD"
     )
     ksiegi_dekret_storno.add_argument("--opis", required=True)
+
+    ksiegi_dekret_uzupelnij_dowod = ksiegi_dekret_sub.add_parser(
+        "uzupelnij-dowod",
+        help=(
+            "uzupełnij numer, datę i typ dowodu zatwierdzonego dekretu; wszystkie trzy pola wymagane, "
+            "wypełnia tylko puste pola, kwoty i konta bez zmian"
+        ),
+    )
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--dekret", type=int, required=True)
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--numer-dowodu", required=True)
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--data-dowodu", required=True, metavar="YYYY-MM-DD")
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--typ-dowodu", required=True, choices=TYPY_DOWODU)
 
     ksiegi_rozrachunki_parser = ksiegi_sub.add_parser(
         "rozrachunki", help="rozrachunki ksiąg handlowych po dopasowaniu bankowym"
@@ -23400,6 +23460,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
     )
     place_zasilek_usun.add_argument("--id", type=int, required=True, help="numer z `place nieobecnosci`")
+    place_zasilek_wniosek = place_zasilek_sub.add_parser(
+        "wniosek-wyrownania",
+        help="wniosek o jednorazowe wyrównanie do 100 %% za urlop macierzyński (art. 31 ust. 4) za miesiąc bez nowego zasiłku 311",
+    )
+    place_zasilek_wniosek.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_zasilek_wniosek.add_argument(
+        "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc należności, na którego listę wchodzi wyrównanie"
+    )
+    place_zasilek_wniosek.add_argument(
+        "--data-porodu", required=True, metavar="RRRR-MM-DD", help="data porodu; od niej liczy się pierwszy rok życia dziecka"
+    )
     place_nieobecnosci_parser = place_sub.add_parser(
         "nieobecnosci", help="nieobecności, które DRA płatnika za miesiąc wypłaty niesie (331 i zasiłki ZUS)"
     )
@@ -24081,7 +24152,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="KURS",
         help=(
             "kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego, np. 4,3770; wymagany, gdy "
-            "działalność nie zaczęła się w tym roku"
+            "działalność nie zaczęła się w tym roku i nie ma kursu potwierdzonego (`maly-podatnik kurs zapisz`)"
         ),
     )
     ryczalt_zdrowotna_parser = ryczalt_sub.add_parser(
@@ -24367,6 +24438,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_dekret_lista(args)
             if args.ksiegi_dekret_polecenie == "storno":
                 return _polecenie_ksiegi_dekret_storno(args)
+            if args.ksiegi_dekret_polecenie == "uzupelnij-dowod":
+                return _polecenie_ksiegi_dekret_uzupelnij_dowod(args)
             if args.ksiegi_dekret_polecenie == "sprzedaz":
                 return _polecenie_ksiegi_dekret_sprzedaz(args)
             if args.ksiegi_dekret_polecenie == "zakup":
@@ -25223,6 +25296,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_zasilek_zus(args)
             if args.place_zasilek_polecenie == "usun":
                 return _polecenie_place_zasilek_zus_usun(args)
+            if args.place_zasilek_polecenie == "wniosek-wyrownania":
+                return _polecenie_place_zasilek_zus_wniosek_wyrownania(args)
         if args.place_polecenie == "nieobecnosci":
             return _polecenie_place_nieobecnosci(args)
         if args.place_polecenie == "nkup":

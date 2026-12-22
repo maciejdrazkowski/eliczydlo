@@ -1358,7 +1358,21 @@ def _nieobecnosci_zus_rsa(
     conn: sqlite3.Connection, miesiace: tuple[str, ...]
 ) -> tuple[kedu_platnika.NieobecnoscRsa, ...]:
     """Zasiłki wypłacane przez ZUS za miesiące należności `miesiace` (bez listy płac). Kod tytułu z umowy, ta
-    sama osoba co w RCA. Brak dni i kwoty: III.B p5 i p6 są opcjonalne (XSD)."""
+    sama osoba co w RCA. Brak dni i kwoty: III.B p5 i p6 są opcjonalne (XSD).
+
+    Wyrównanie do 100 % (art. 31 ust. 4) idzie na listę płac, więc DRA miesiąca wypłaty ma je w sumach. Wiersza RSA
+    z tym wyrównaniem program nie zbuduje: źródła podają kod 315 (rozporządzenie o wzorach, DU/2026/518, załącznik
+    nr 24, pkt 3 „Rodzaj świadczenia i przerwy”), ale nie podają okresu ani liczby dni wyrównania. Bez wiersza sumy
+    i RSA rozjechałyby się, więc plik nie powstaje."""
+    for miesiac in miesiace:
+        for umowa_id, kwota in place_zasilek_zus.wyrownania_w_miesiacu(conn, miesiac):
+            raise NieprawidloweDaneError(
+                f"Za {miesiac} jest wyrównanie do 100 % (art. 31 ust. 4) umowy nr {umowa_id} w kwocie {kwota} zł. "
+                "Program nie zbuduje wiersza RSA dla tego wyrównania: źródła podają kod 315 (rozporządzenie o wzorach "
+                "zgłoszeń, DU/2026/518, załącznik nr 24, pkt 3 „Rodzaj świadczenia i przerwy”), a okresu i liczby dni "
+                "wyrównania nie podają. Plik DRA nie powstaje.",
+                kod="zus.wyrownanie_rsa",
+            )
     wynik: list[kedu_platnika.NieobecnoscRsa] = []
     for zasilek in (z for m in miesiace for z in place_zasilek_zus.dla_miesiaca(conn, m)):
         umowa = place_kartoteka.pobierz_umowe(conn, zasilek.umowa_id)

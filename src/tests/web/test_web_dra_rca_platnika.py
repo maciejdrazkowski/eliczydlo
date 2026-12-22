@@ -527,6 +527,33 @@ def test_znacznik_fep_z_cli_zapisuje_wiersz_i_odmawia_bez_podstawy(podmiot_web, 
     assert wiersze(baza_ksiegowa, "SELECT od_dnia FROM ubezpieczony_fep") == [("2026-11-15",)]
 
 
+@pokrywa_mutacje("zloz_wniosek_wyrownania_macierzynskiego")
+def test_wniosek_wyrownania_z_strony_i_z_cli_ta_sama_odmowa_bez_wiersza(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    """Parytet strony i CLI: wniosek o wyrównanie do 100 % za miesiąc bez zasiłku 311 idzie przez tę samą usługę.
+    Przy 2 ubezpieczonych ZUS wypłaca zasiłki (art. 61 ust. 1 pkt 2 lit. a), więc wniosek nie ma gdzie wejść: ta sama
+    odmowa w CLI i na stronie, a w bazie zero wierszy wniosku."""
+    kontekst = kontekst_testowy("parytet wniosku o wyrównanie")
+    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
+    baza_ksiegowa.commit()
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "place", "zasilek-zus", "wniosek-wyrownania", "--umowa", str(anna),
+        "--miesiac", "2026-12", "--data-porodu", "2025-11-20",
+    )
+    assert kod == 1
+    assert "ODMOWA" in wyjscie and "wypłaca ZUS" in wyjscie
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wniosek-wyrownania", okres=OKRES, umowa_id=str(anna),
+        miesiac_naleznosci="2026-12", data_porodu="2025-11-20",
+    )
+    assert odp.status_code == 200, odp.text
+    assert "wypłaca ZUS" in tekst_strony(odp)
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego") == [(0,)]
+
+
 @pokrywa_mutacje("dodaj_nieobecnosc_zus_rsa")
 def test_zasilek_319_cli_bez_pol_art_31_odmawia_a_z_nimi_zapisuje(podmiot_web, baza_ksiegowa, ustawienia, capsys):
     """Pola art. 31 ust. 3f-4a idą z wiersza poleceń. Bez nich zasiłek 319 to odmowa bez wiersza, z nimi wiersz z tymi
