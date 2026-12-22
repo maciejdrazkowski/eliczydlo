@@ -7,6 +7,7 @@ z nieistniejącą zaliczką nie rezerwuje numeru."""
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from tests.test_cli_faktury_wystaw_spolka import spolka  # noqa: F401  (fixture spółki)
+from tests.test_cli_faktury_offline24 import jdg  # noqa: F401  (fixture JDG na KPiR)
 
 _WSPOLNE = (
     "--rok", "2027",
@@ -85,3 +87,60 @@ def test_rozliczenie_okresowe_bez_data_sprzedazy_odmawia_przed_numerem(spolka, c
     assert kod == 1
     assert "jawnej --data-sprzedazy" in capsys.readouterr().out
     assert _ile(spolka, "faktura_sprzedazy") == 0
+
+
+@pytest.mark.parametrize("termin", [[], ["--termin", "2027-04-10"]])
+def test_zaliczka_z_usluga_art19a_odmawia_przed_numerem(spolka, capsys, termin):
+    """ZAL ze znacznikiem art. 19a ust. 5 pkt 4 to odmowa z wyjaśnieniem (art. 19a ust. 8 pkt 2), także z terminem.
+    Bez poprawki z terminem odpowiadał model (ValueError), a bez terminu brak terminu, nie ta odmowa."""
+    kod = main([
+        "--config", str(spolka), "faktury", "zaliczka", *_WSPOLNE,
+        "--kwota-zaplaty", "123.00", "--stawka", "23", "--data-otrzymania", "2027-03-10",
+        "--usluga-art19a-5pkt4", *termin,
+    ])
+    assert kod == 1
+    assert "art. 19a ust. 8 pkt 2" in capsys.readouterr().out
+    assert _ile(spolka, "faktura_sprzedazy") == 0
+
+
+_JDG_WSPOLNE = (
+    "--nip", "1111111111",
+    "--nazwa", "Nabywca Testowy",
+    "--adres-l1", "ul. Nabywcy 5",
+    "--adres-l2", "00-002 Testowo",
+    "--miejsce", "Warszawa",
+    "--sprzedawca-adres-l1", "ul. Testowa 1",
+    "--sprzedawca-adres-l2", "00-001 Testowo",
+    "--pozycja", "Czynsz:1:szt:1000.00:23",
+    "--tryb-vat", "vat",
+    "--tryb", "offline",
+)
+
+
+def test_rozliczenie_okresowe_z_data_sprzedazy_wpisuje_przychod_na_koniec_okresu(jdg, capsys):
+    """Czynsz za październik 2026 przez wiersz poleceń (JDG na KPiR). Zaliczka ZAL 123,00 zł brutto (netto 100,00,
+    VAT 23,00) wystawiona 28.09.2026. ROZ 28.09.2026 z datą sprzedaży 31.10.2026 (koniec okresu, art. 14 ust. 1e PIT)
+    i pozycją 1000,00 zł netto: przychód to pełne netto zamówienia, bo zaliczka nie jest przychodem (art. 14 ust. 3
+    pkt 1 ustawy o PIT). Wpis KPiR: miesiąc 2026-10, data zdarzenia 2026-10-31, kol. 9 = 1000,00 zł.
+    Bez `--usluga-okresowa` argparse nie zna flagi (kod 2), a bez `--data-sprzedazy` wpis szedłby w 2026-09."""
+    assert main([
+        "--config", str(jdg), "faktury", "zaliczka", "--rok", "2026", "--data", "2026-09-28",
+        "--kwota-zaplaty", "123.00", "--stawka", "23", "--data-otrzymania", "2026-09-28",
+        *_JDG_WSPOLNE,
+    ]) == 0
+    capsys.readouterr()
+    kod = main([
+        "--config", str(jdg), "faktury", "rozliczenie", "--rok", "2026", "--data", "2026-09-28",
+        "--zaliczka", "ZAL/2026/1", "--usluga-okresowa", "--data-sprzedazy", "2026-10-31",
+        *_JDG_WSPOLNE,
+    ])
+    assert kod == 0, capsys.readouterr().out
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        wpisy = conn.execute(
+            "SELECT miesiac, data_zdarzenia, kol9_wartosc_sprzedanych_towarow FROM kpir_wpis "
+            "WHERE zrodlo_typ = 'faktura_sprzedazy'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [(m, d, Decimal(k)) for m, d, k in wpisy] == [("2026-10", "2026-10-31", Decimal("1000.00"))]
