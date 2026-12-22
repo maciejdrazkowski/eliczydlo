@@ -149,6 +149,17 @@ def test_odnotowanie_vat_z_z_okresem_wraca_jako_odmowa_bez_wiersza(klient, csrf_
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
 
 
+def test_odmowa_400_przy_odnotowaniu_ma_cel_z_aria_live(klient, csrf_sesji, baza_ksiegowa):
+    # C245#8: odmowa 400 wraca jako JSON z `detail`. `ui.js` wstawia ja do celu z `aria-live`, wiec cel
+    # musi byc w formularzu. Sam atrybut `data-pokaz-odmowe` juz nie jest mechanizmem.
+    odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, kanal="", rodzaj="VAT-Z", okres=OKRES))
+    assert odp.status_code == 400
+    assert "Zły kanał" in odp.json()["detail"]
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
+    tekst = klient.get(f"/wysylki?okres={OKRES}").text
+    assert 'id="wynik-odnotowania" aria-live="polite"' in tekst
+
+
 def test_odnotowanie_bez_poprawnej_frazy_albo_pol_to_400_i_nie_zuzywa_tokenu(klient, csrf_sesji, baza_ksiegowa):
     assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, potwierdzenie="odnotuj")).status_code == 400
     assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, potwierdzenie="")).status_code == 400
