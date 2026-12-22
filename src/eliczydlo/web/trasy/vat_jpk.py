@@ -805,7 +805,8 @@ def wyslij(
 ) -> Response:
     """Zlecenie wysyłki JPK_V7M do kolejki workera (sieć nie wychodzi ze strony).
 
-    Odmowa (409), dopóki firma nie jest czynnym podatnikiem VAT. Wysyłka
+    Odmowa (409), gdy za wybrany okres JPK_V7M nie jest właściwy (metoda inna niż miesięczna albo VAT
+    nie dotyczy tego okresu). Dzisiejszy status VAT nie decyduje: liczy się okres. Wysyłka
     jest nieodwracalna: pisemne potwierdzenie i jednorazowy token (przez
     `UNIQUE(token_operacji)` w kolejce). Środowisko KSeF bierze trasa z sesji
     w chwili zlecenia i zapisuje je w zadaniu."""
@@ -821,9 +822,6 @@ def wyslij(
         )
         if stan != "miesieczna":
             return fragment_zadania(request, None, blad=_blad_wysylki(stan), status=409)
-        status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kon.kontekst("VAT i JPK: status przed wysyłką"))
-        if status not in STATUSY_WYSYLKI:
-            return fragment_zadania(request, None, blad=NIE_DOTYCZY_WYSYLKI, status=409)
         sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK {napis}")
         try:
             zadanie = kolejka.zlec(

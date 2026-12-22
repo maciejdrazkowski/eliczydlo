@@ -847,3 +847,20 @@ def test_proba_v7k_zamykana_z_formularza_strony(klient, konto, zegar, ustawienia
         "SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k"
     ).fetchone()
     assert tuple(wiersz) == ("odrzucone", 1)
+
+
+def test_wysylka_v7m_za_okres_czynny_nie_zalezy_od_dzisiejszego_statusu_vat(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+):
+    """Okres 2026-09 jest czynny (profil `firma_czynna`), a dzisiejszy status VAT podatnika to zwolniony.
+    Dzisiejszy status podmieniamy, bo `pobierz_status_vat_biezacy` bierze prawdziwą datę dnia i test byłby
+    zależny od kalendarza. Stan metody jest z okresu (art. 99 ust. 1 ustawy o VAT), więc zadanie wysyłki
+    powstaje (200). Przed poprawką trasa odmawiała 409 „VAT nie dotyczy” na podstawie dzisiejszego statusu."""
+    monkeypatch.setattr(polecenia, "pobierz_status_vat_biezacy", lambda *_, **__: "zwolniony")
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace")
+    odp = klient.post("/vat-jpk/wyslij", data=dane)
+    assert odp.status_code == 200, odp.text[:300]
+    (wiersz,) = _zadania(baza_ksiegowa)
+    assert wiersz[0] == "jpk_wyslij_v7m"
+    assert json.loads(wiersz[1])["okres"] == OKRES
