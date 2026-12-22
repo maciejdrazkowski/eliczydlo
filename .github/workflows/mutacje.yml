@@ -281,6 +281,13 @@ jobs:
         run: |
           set -euo pipefail
           git -C "$GITHUB_WORKSPACE" checkout -q "$GITHUB_SHA"
+          # Składnia w zmienionym pliku (także w module importowanym dopiero w ciele funkcji albo przez conftest) to
+          # mutacja zbyt gruba. Kompilacja przed zbieraniem daje ten wynik, a pytest nie uznaje go za wykrycie.
+          mapfile -t zmienione < <(git -C "$GITHUB_WORKSPACE" diff --name-only --diff-filter=AM "$GITHUB_SHA^" "$GITHUB_SHA" -- '*.py')
+          if [ "${#zmienione[@]}" -gt 0 ] && ! (cd "$GITHUB_WORKSPACE" && python -m py_compile "${zmienione[@]}"); then
+            echo "MUTACJA ZBYT GRUBA: zmieniony plik nie kompiluje się (składnia). Test nie sprawdził zmiany. Zrób mniejszą mutację." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           testy="$RUNNER_TEMP/testy.txt"
           liczba=$(wc -l < "$testy")
           set +e
