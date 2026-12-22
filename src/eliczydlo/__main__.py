@@ -17776,7 +17776,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     decyzja_dodaj.add_argument("--data-decyzji", required=True, help="RRRR-MM-DD")
     decyzja_dodaj.add_argument(
-        "--doreczono", default=None, help="RRRR-MM-DD; bez niej termin z art. 47 § 1 OP jest nieznany"
+        "--doreczono", default=None, help="RRRR-MM-DD; data doręczenia decyzji. Termin zaległości z raty nie zależy od niej (art. 47 § 3 OP)"
     )
     decyzja_dodaj.add_argument("--kwota", required=True, help="kwota z dokumentu, w zł")
     decyzja_dodaj.add_argument(
