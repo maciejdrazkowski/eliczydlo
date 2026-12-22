@@ -1449,6 +1449,31 @@ def test_ryczalt_w_mzp_mowi_ze_dra_za_miesiac_nie_powstaje(tmp_path: Path):
     assert not _sciezka(cfg, ROK_DRA_CZ2).exists()
 
 
+def test_wznowienie_po_zawieszeniu_w_mzp_niesie_zusdra2_w_pierwszej_dra_roku(tmp_path: Path):
+    """MZP w kartotece trwa od 1.01.2025 i nie zostal zamkniety na czas zawieszenia (1.01 do 28.02.2027).
+    Wznowienie 1 marca: DRA za marzec to pierwsza DRA w roku, wiec niesie ZUSDRA2 (art. 18c ust. 9 pkt 2).
+    Przed poprawka dzien przed marcem nalezal do okresu MZP i blok nie powstawal.
+    Kwoty z danych programu: przychod 100 000,00 i dochod 60 000,00 z zamknietego 2026 (`_zamkniety_rok_2026`),
+    podstawa 2 465,76 (PODSTAWA_MZP)."""
+    _plik_config, cfg, conn = _baza_mzp(tmp_path)
+    _zamkniety_rok_2026(conn)
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2027-01-01', '2027-02-28', 'wniosek testowy')"
+    )
+    conn.commit()
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2027-03", dzis=date(2027, 4, 10))
+    conn.close()
+
+    assert wynik.dra_cz2 == kedu.DaneDraCz2(
+        przychod=Decimal("100000.00"),
+        dochod=Decimal("60000.00"),
+        podstawa=Decimal(PODSTAWA_MZP),
+        forma="liniowy",
+    )
+    assert wynik.xml.count(b"<ZUSDRA2") == 1
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA2/k:I/k:p2") == "2027"
+
+
 def test_cli_styczen_mzp_wypisuje_zusdra2(tmp_path: Path, capsys):
     plik_config, cfg, conn = _baza_mzp(tmp_path)
     _zamkniety_rok_2026(conn)

@@ -164,6 +164,14 @@ def dra_za_okres(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> boo
     )
 
 
+def _skladki_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy składki za `okres` idą z tytułu wspólnika (05 43 00). Wtedy właściciel nadal ma co zgłosić w DRA, nawet
+    gdy JDG jest zawieszona: zawieszenie zwalnia z deklaracji tylko płatnika składek wyłącznie za siebie
+    (art. 36a ust. 3 u.s.u.s.), a tytuł wspólnika trwa niezależnie (art. 8 ust. 6 pkt 4)."""
+    wspolnik = podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+    return wspolnik is not None and wspolnik.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK
+
+
 def dra_kedu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date, korekta: bool = False
 ) -> PlikDraKedu:
@@ -224,7 +232,8 @@ def dra_kedu(
         # inna, więc wcześniejszy plik tego okresu schodzi na nazwę
         # `….nieaktualny` (komentarz niżej) i nie zostaje pod nazwą
         # bieżącej deklaracji.
-        if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
+        zawieszony = podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres))
+        if zawieszony and not _skladki_wspolnika_w_miesiacu(conn, okres):
             raise NieprawidloweDaneError(
                 f"Za {okres} działalność jest zawieszona w całym miesiącu: DRA właściciela "
                 "nie powstaje, bo w zawieszeniu nie opłaca się składek za siebie "
@@ -428,15 +437,24 @@ def numer_pliku_do_zlozenia(cfg: Konfiguracja, okres: str, oczekiwany_sha256: st
 def _pierwszy_miesiac_mzp(conn: sqlite3.Connection, ubezpieczony_id: int, okres: str) -> bool:
     """Czy `okres` to styczeń albo pierwszy miesiąc Małego ZUS Plus w roku, czyli dzień przed
     nim nie należy do okresu z kodem 05 90/05 92. Art. 18c ust. 9 pkt 2 u.s.u.s.: DRA cz. II
-    składa się za styczeń albo za pierwszy miesiąc rozpoczęcia lub wznowienia działalności."""
+    składa się za styczeń albo za pierwszy miesiąc rozpoczęcia lub wznowienia działalności.
+    Wznowienie po zawieszeniu to osobny przypadek: okres MZP w kartotece nie musi być zamknięty na
+    czas zawieszenia, więc dzień przed miesiącem wypada w nim mimo przerwy."""
     if okres.endswith("-01"):
         return True
     dzien_wczesniej = date(int(okres[:4]), int(okres[5:7]), 1) - timedelta(days=1)
-    return not any(
+    if not any(
         o.kod_tytulu[:4] in podatki_skladki_spoleczne.KOD_MALY_ZUS_PLUS
         and o.obowiazuje_od <= dzien_wczesniej
         and (o.obowiazuje_do is None or o.obowiazuje_do >= dzien_wczesniej)
         for o in podatki_ubezpieczenie.okresy_osoby(conn, ubezpieczony_id)
+    ):
+        return True
+    # Gdy każdy wcześniejszy miesiąc roku był zawieszony w całości, nie było DRA w tym roku, więc ten
+    # miesiąc jest pierwszym z DRA i niesie cz. II.
+    return all(
+        podatki_skladki_spoleczne.miesiac_zawieszony_caly(conn, f"{okres[:4]}-{miesiac:02d}")
+        for miesiac in range(1, int(okres[5:7]))
     )
 
 

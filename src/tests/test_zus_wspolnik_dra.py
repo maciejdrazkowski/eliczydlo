@@ -191,3 +191,31 @@ def test_platnik_jdg_z_okresem_wspolnika_odmawia(tmp_path, przecietne_2026):
         uslugi_zus._platnik_jdg(cfg, conn, "2026-09", DZIS)
     conn.close()
     assert blad.value.kod == "zus.dra_rca_wspolnik"
+
+
+def test_zawieszona_jdg_z_tytulem_wspolnika_buduje_dra_ze_skladkami_wspolnika(tmp_path, przecietne_2026):
+    """JDG zawieszona w calym wrzesniu 2026, a tytul skladek to wspolnik (05 43 00). Zawieszenie zwalnia z DRA tylko
+    platnika skladek wylacznie za siebie (art. 36a ust. 3 u.s.u.s.), wiec DRA powstaje. Podstawa wspolnika 5 652,00 zl,
+    emerytalna 1 103,27 zl i rentowa 452,16 zl z trybu wspolnika, zdrowotna wspolnika 810,00 zl. Zdrowotna JDG w
+    zawieszonym miesiacu to 0,00 zl. Przed poprawka odmowa `zus.zawieszenie`."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _wspolnik_od_wrzesnia(conn, "wspolnik")
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-09-01', '2026-09-30', 'wniosek testowy')"
+    )
+    conn.commit()
+
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    assert tryb.kod_tytulu == "054300"
+    assert tryb.emerytalne == Decimal("1103.27")
+    assert tryb.rentowe == Decimal("452.16")
+
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+
+    assert wynik.kod_tytulu == "054300"
+    assert wynik.skladka == Decimal("0.00")
+    assert wynik.skladka_wspolnika == Decimal("810.00")
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:X/k:p1") == "0543"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "810.00"
+    _sprawdz_xsd(wynik)
