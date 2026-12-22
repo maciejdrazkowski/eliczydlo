@@ -2151,6 +2151,26 @@ def _pozycje_offline_niedoslane(
                 "offline24, art. 106nda ust. 2 ustawy o VAT)"
             )
         if dzisiaj <= termin:
+            # Faktura jest do dosłania już od wystawienia, więc pozycja z terminem pojawia się od razu,
+            # a nie dopiero po jego upływie, gdy obowiązek jest już naruszony.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"ksef-dosylka-w-terminie:{faktura_id}",
+                    kategoria="Terminy",
+                    waga="Wysoki",
+                    tytul=f"Dosyłka faktury {numer} do KSeF: czeka na wysłanie",
+                    zdanie=(
+                        f"Faktura {numer} do dziś nie ma numeru KSeF. Termin dosyłki — {podstawa} — "
+                        f"upływa {termin.strftime('%d.%m.%Y')}; po tym dniu za niedosłanie grozi kara z art. 106ni "
+                        "ust. 1 ustawy o VAT."
+                    ),
+                    termin=termin,
+                    termin_tekst=_termin_tekst(termin, dzisiaj),
+                    zrodlo="KSeF",
+                    cel_nawigacji="Wysyłki",
+                    naprawa="python -m eliczydlo ksef dosylka",
+                )
+            )
             continue
         pozycje.append(
             PozycjaSkrzynki(
