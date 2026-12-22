@@ -13,6 +13,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Wznowienie planu faktury spółki, której dekretacja odmówiła w zamkniętym okresie, nie podpowiada już polecenia z `--termin`. Wynik mówi, że dokończenie odmówi także z terminem, a plan zostaje `wystawiana`.
 - Korekta umowy, w której zmienia się tylko data końca, nie jest już odrzucana przez złożoną DRA za miesiące, których ta zmiana nie dotyczy.
 - Uczestnik PPK, który po rezygnacji skończył 55 lat, a nie złożył wniosku, dostaje listę bez wpłat zamiast odmowy całej listy (art. 23 ust. 9 ustawy o PPK).
+- Dane osoby do zgłoszenia ZUA i ZZA: zapis bez pola zostawia zapisaną wartość (CLI pomija nie podane pola, `--lokal ""` czyści jawnie). Okno i strona wczytują zapisane dane przed zmianą, więc pusty formularz nie kasuje adresów.
 - Stopa wypadkowa: właściciel JDG wchodzi do liczby ubezpieczonych tylko w miesiącach, w których podlega ubezpieczeniu wypadkowemu, i tylko raz (nie stałe +1 w każdym roku).
 - Lista: druga wypłata w miesiącu, gdy art. 83 obniża składkę zdrowotną za cały miesiąc, dostaje resztę miesiąca, a nie własne 9 %; składka miesięczna nie jest już za niska.
 - Lista: minimalne wynagrodzenie za część miesiąca pomniejsza się o dni choroby z listy (1/30 stawki za dzień, jak przy progu FP), zanim program porówna z nim brutto pozycji.
