@@ -1166,13 +1166,14 @@ def _zapisz_zmiane_pojazdu(
             "korygować.",
             kod="korekty.zmiana_bez_zmiany",
         )
-    # Zmiana na brak odliczenia nie ma toru w programie: korekta z art. 90b dotyczy zmiany między pełnym a 50 %,
-    # a brak idzie torem art. 91 ust. 7a, którego program dla pojazdu nie liczy. Odmowa zamiast innej kwoty.
+    # Zmiana na brak odliczenia idzie torem art. 91 ust. 7 i 7a–7c, a nie art. 90b: ten obejmuje tylko zmianę między
+    # pełnym a 50 % (ust. 1 pkt 1–2). Program dla pojazdu liczy wyłącznie art. 90b, więc art. 91 ust. 7 nie jest tu
+    # podpięty. Odmowa zamiast kwoty z innego przepisu.
     if prawo_do_odliczenia == "brak":
         raise NieprawidloweDaneError(
-            "Zmiana pojazdu na brak odliczenia nie ma w programie toru: korekta z art. 90b ust. 1 dotyczy zmiany "
-            "między pełnym a 50 % odliczeniem, a zmiana na brak idzie torem art. 91 ust. 7a, którego program dla "
-            "pojazdu nie liczy. Nie zapisuję kwoty w zastępstwie.",
+            "Zmiana pojazdu na brak odliczenia idzie torem art. 91 ust. 7 i 7a–7c ustawy o VAT, nie art. 90b (ten "
+            "obejmuje zmianę między pełnym a 50 %). Program dla pojazdu tej korekty jeszcze nie liczy, więc nie zapisuje "
+            "kwoty w zastępstwie.",
             kod="korekty.pojazd_na_brak",
         )
     # Pojazd wpisany z proporcją art. 90 poniżej 100 % odlicza `baza * proporcja`. Zmiana na pełne albo częściowe
