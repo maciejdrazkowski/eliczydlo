@@ -5,6 +5,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- ZUS, wakacje składkowe właściciela JDG: odnotowanie złożenia DRA za taki miesiąc idzie drogą płatnika (plik z dwoma raportami RCA), a zaległość DRA podaje to samo polecenie `zus dra-rca-kedu-zlozenie`. Zaległość, której tryb składek się nie ustala, pokazuje powód zamiast przerywać listę. Niezłożony plik drugiej drogi DRA dostaje nazwę `.nieaktualny`, a złożony zostaje.
+- ZUS, DRA właściciela JDG: okres i dane płatnika są sprawdzane przed rozpoznaniem wakacji, więc odmowa wychodzi tym samym komunikatem w każdym miesiącu. JDG z zatwierdzoną listą tylko z umową o dzieło bez tytułu nie dostaje odmowy „mają tylko wypłaty bez tytułu”. Nazwa skrócona płatnika z configu jest wymagana też przy `zus dra-kedu`, a komentarz w `config.toml` to mówi.
+- Terminarz i skrzynka: zlecenie w zbiegu z etatem, z samą składką zdrowotną, pokazuje termin ZZA, a nie ZUA, którego program nie przyjmuje. Pozycja znika po odnotowaniu złożonego pliku ZZA.
 - Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
 - Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.
