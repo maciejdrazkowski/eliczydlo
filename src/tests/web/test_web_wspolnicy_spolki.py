@@ -199,7 +199,8 @@ def test_post_zapisuje_skladki_wspolnika_i_pokazuje_odliczenie(klient, csrf_sesj
 
     pokaz = klient.get("/wspolnicy-spolki?miesiac=2027-01")
     assert pokaz.status_code == 200
-    assert "2027-01" in pokaz.text and "1 000,00" in pokaz.text
+    # Separator tysięcy na stronie to wąska spacja (U+202F, `web/formaty.SEPARATOR_TYSIECY`).
+    assert "2027-01" in pokaz.text and "1\u202f000,00" in pokaz.text
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
