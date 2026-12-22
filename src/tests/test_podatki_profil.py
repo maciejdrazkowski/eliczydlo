@@ -938,6 +938,38 @@ def test_przejscie_na_ryczalt_w_pierwszym_profilu_roku_rozpoczecia_przechodzi(co
     assert [(w[0], w[3]) for w in _wiersze(conn)] == [(pierwszy, "skala"), (nowy, "ryczalt")]
 
 
+def test_powrot_na_kwartalne_po_progu_zal15_ostrzega_z_dziennika(conn):
+    # Miesięczny profil wszedł z podstawy prog_zal15 (wpis w dzienniku dla tego profilu). Powrót na kwartalne przed upływem
+    # 4 kwartałów (art. 99 ust. 3a pkt 2) program ma ostrzec, a nie odmówić, bo przekroczenia nie zna bez JPK.
+    from eliczydlo.core import dziennik
+
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="miesieczna")
+    dziennik.zapisz(
+        conn, operacja="profil_podatkowy_zmiana_zaplanowana", encja="profil_podatkowy", encja_id=pid,
+        dane_po={"podstawa_przejscia": "prog_zal15"},
+    )
+
+    ostrzezenia = profil.ostrzezenia_powrotu_na_kwartalne(conn, profil_miesieczny_id=pid)
+
+    assert len(ostrzezenia) == 1
+    assert "art. 99 ust. 3a pkt 2" in ostrzezenia[0]
+    assert "4 poprzedzających go kwartałach" in ostrzezenia[0]
+
+
+def test_powrot_na_kwartalne_po_dobrowolnym_powrocie_bez_ostrzezenia(conn):
+    # Podstawa „dobrowolny” nie ma okresu z ustawy: art. 99 ust. 4 ustawy o VAT to powrót po 4 kwartałach z deklaracjami,
+    # który program już sprawdza przy wejściu na miesięczne. Tu nie ma czego ostrzegać.
+    from eliczydlo.core import dziennik
+
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="miesieczna")
+    dziennik.zapisz(
+        conn, operacja="profil_podatkowy_zmiana_zaplanowana", encja="profil_podatkowy", encja_id=pid,
+        dane_po={"podstawa_przejscia": "dobrowolny"},
+    )
+
+    assert profil.ostrzezenia_powrotu_na_kwartalne(conn, profil_miesieczny_id=pid) == ()
+
+
 def test_przejscie_z_ryczaltu_na_skale_w_trakcie_roku_zostaje(conn):
     # Kierunek z ryczałtu na skalę w trakcie roku nie jest objęty odmową (art. 9 ust. 1 dotyczy wyboru ryczałtu).
     pierwszy = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="ryczalt")

@@ -2853,6 +2853,15 @@ def zaplanuj_zmiane_profilu(
         przejscie_v7k = podatki_profil.ostrzezenia_przejscia_v7k(
             conn, dzien=obowiazuje_od, podstawa=podstawa_przejscia
         )
+        # Powrót na kwartalne po obowiązkowym przejściu z dziennika: program ostrzega, bo nie zna daty importu ani stwierdzenia.
+        powrot_kwartalny: tuple[str, ...] = ()
+        if czestotliwosc_jpk == "kwartalna":
+            for przed, _po in zmiana.pary:
+                if przed.czestotliwosc_jpk == "miesieczna":
+                    powrot_kwartalny = (
+                        *powrot_kwartalny,
+                        *podatki_profil.ostrzezenia_powrotu_na_kwartalne(conn, profil_miesieczny_id=przed.id),
+                    )
         zmiany = tuple(_zdanie_zmiany_profilu(przed, po) for przed, po in zmiana.pary)
         if zmiana.nowy:
             zmiany = (*zmiany, _zdanie_nowego_profilu(zmiana))
@@ -2860,7 +2869,7 @@ def zaplanuj_zmiane_profilu(
     if dra:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
     return WynikZapisuProfilu(
-        profil_id=zmiana.profil.id, ostrzezenia=(*ostrzezenia, *przejscie_v7k), zmiany=zmiany
+        profil_id=zmiana.profil.id, ostrzezenia=(*ostrzezenia, *przejscie_v7k, *powrot_kwartalny), zmiany=zmiany
     )
 
 

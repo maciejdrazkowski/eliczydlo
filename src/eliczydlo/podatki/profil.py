@@ -57,6 +57,7 @@ from __future__ import annotations
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from collections.abc import Iterable
+import json
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -471,6 +472,41 @@ def poczatek_serii_kwartalnej_okresu(conn: sqlite3.Connection, okres: str) -> st
     if profil is None or profil.czestotliwosc_jpk != "kwartalna":
         return None
     return f"{_poczatek_serii_kwartalnej(conn, profil.obowiazuje_od):%Y-%m}"
+
+
+def ostrzezenia_powrotu_na_kwartalne(conn: sqlite3.Connection, *, profil_miesieczny_id: int) -> tuple[str, ...]:
+    """Ostrzeżenie, gdy profil miesięczny został obowiązkowym przejściem (art. 99 ust. 3c–3e), a zmiana wraca na
+    kwartalne. Przepisy: próg załącznika nr 15 wyklucza kwartalne przy przekroczeniu w kwartale i 4 poprzednich (ust. 3a pkt 2);
+    import z art. 33a — 12 miesięcy po ostatnim miesiącu kwartału importu (ust. 4a); brak terminala — 6 miesięcy po
+    ostatnim miesiącu kwartału stwierdzenia (ust. 4b). Program nie zna dat importu ani stwierdzenia, więc ostrzega, nie odmawia.
+    Podstawa jest w dzienniku, bo nie jest polem profilu: bierze się najnowszy wpis z `podstawa_przejscia` tego profilu."""
+    for (dane_po,) in conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE encja = 'profil_podatkowy' AND encja_id = ? "
+        "AND dane_po LIKE '%podstawa_przejscia%' ORDER BY id DESC",
+        (profil_miesieczny_id,),
+    ):
+        podstawa = json.loads(dane_po).get("podstawa_przejscia")
+        if podstawa is None:
+            continue
+        if podstawa == "prog_zal15":
+            return (
+                "Miesięczne rozliczanie weszło z progu załącznika nr 15. Kwartalne wróci tylko wtedy, gdy w tym kwartale "
+                "i w 4 poprzedzających go kwartałach w żadnym miesiącu dostawy z załącznika nr 15 bez VAT nie przekroczą "
+                "50 000 zł (art. 99 ust. 3a pkt 2 ustawy o VAT). Przy JPK_V7K program to sprawdzi.",
+            )
+        if podstawa == "import_33a":
+            return (
+                "Miesięczne rozliczanie weszło z importu (art. 33a). Kwartalne wolno składać najwcześniej po 12 miesiącach "
+                "od ostatniego miesiąca kwartału importu (art. 99 ust. 4a ustawy o VAT). Datę importu sprawdź sam, program jej nie zna.",
+            )
+        if podstawa == "brak_terminala":
+            return (
+                "Miesięczne rozliczanie weszło z braku możliwości zapłaty instrumentem płatniczym (art. 19a Prawa przedsiębiorców). "
+                "Kwartalne wolno składać najwcześniej po 6 miesiącach od ostatniego miesiąca kwartału stwierdzenia "
+                "(art. 99 ust. 4b ustawy o VAT). Datę stwierdzenia sprawdź sam, program jej nie zna.",
+            )
+        return ()
+    return ()
 
 
 def _najwczesniejszy_powrot(conn: sqlite3.Connection, poczatek_otwartego: date) -> date:
