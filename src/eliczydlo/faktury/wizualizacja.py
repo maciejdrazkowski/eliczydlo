@@ -53,11 +53,11 @@ from eliczydlo.core.kwoty import kwota_slownie
 from eliczydlo.faktury.model import (
 
     PODSTAWA_ZWOLNIENIA_SME,
+    ROLA_PODMIOT3_GV,
+    ROLA_PODMIOT3_JST,
     STAWKI_DOPUSZCZONE,
     TEKST_ADNOTACJI_POSREDNIKA,
     TEKST_STWIERDZENIA_POSREDNIKA,
-    ROLA_PODMIOT3_GV,
-    ROLA_PODMIOT3_JST,
     DaneFaktury,
     Podmiot,
     PozycjaFaktury,
