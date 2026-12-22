@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Usunięcie nabycia w rejestrze VAT zostawia pełny wiersz w dzienniku zdarzeń, a sprawdzenia i usunięcie idą w jednej transakcji.
 - Nabycie WNT po złożonym JPK_V7K (podatnik kwartalny) nie daje się już usunąć bez korekty: odmowa obejmuje oba rodzaje JPK, tak jak przy poprawie wiersza po stornie.
 - Faktura zaliczkowa od dostawcy (ZAL) zadekretowana ze strony, z okna albo z kolejki nie wymaga konta kosztu, a konto zaliczek i zaliczki do rozliczenia przechodzą do dekretu tak jak w CLI. Faktura końcowa z zaliczkami zdejmuje je z tych samych pól.
 - Rejestr VAT: ponowne zadekretowanie faktury zakupu po stornie zapisuje w wierszu nowe kwoty (netto i VAT po zaliczkach albo po zmianie kursu), a nie zostawia starych. Zmiana kwot bez storna jest odmawiana, a wiersz zostaje bez zmian.

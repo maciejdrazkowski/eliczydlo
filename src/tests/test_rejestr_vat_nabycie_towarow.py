@@ -1121,6 +1121,23 @@ def test_wnt_z_zlym_numerem_w_bazie_blokuje_vat_ue_z_id_i_daje_sie_usunac(cfg_i_
     assert vat_dane.zbierz(conn, _OKRES).pozycje == {}
 
 
+def test_usuniecie_nabycia_zostawia_pelny_wiersz_w_dzienniku(cfg_i_baza):
+    # Usunięcie kasuje wiersz, a dziennik niesie jego całość (dane_przed), więc da się ustalić, co zniknęło.
+    # Dane fikcyjne: WNT 1000 EUR z 10.09.2026, dowód DE-FV/2026/9, dostawca Muster GmbH, kurs 4,30.
+    _cfg, conn = cfg_i_baza
+    _wnt(conn)
+
+    uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=1)
+
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+    wpisy = conn.execute(
+        "SELECT encja_id, dane_przed FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_nabycie_usuniete'"
+    ).fetchall()
+    assert len(wpisy) == 1 and wpisy[0][0] == 1
+    assert '"dowod": "DE-FV/2026/9"' in wpisy[0][1]
+    assert '"nazwa_kontrahenta": "Muster GmbH"' in wpisy[0][1]
+
+
 def test_wnt_po_przyjetym_jpk_v7k_nie_znika_przy_usunieciu(cfg_i_baza):
     # Kwartalny podatnik ma przyjęty JPK_V7K za wrzesień z wierszem WNT. Usunięcie wiersza zmieniłoby plik,
     # który urząd już ma, więc usunięcie odmawia i wiersz zostaje. Dane fikcyjne: WNT 1000 EUR z 10.09.2026,

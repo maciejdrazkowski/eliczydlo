@@ -16,6 +16,7 @@ from decimal import Decimal
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
@@ -163,7 +164,8 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
     """Usuwa nabycie zapisane po błędzie (np. z numerem dostawcy, którego VAT-UE nie przyjmie). Odmowa, gdy za
     jego okres złożono informację VAT-UE albo JPK: wtedy zmiana idzie korektą, a nie usunięciem wiersza.
     Zwraca okres, za który nabycie było."""
-    with operacja(conn, kontekst):
+    # Sprawdzenia i DELETE w jednej transakcji: inny proces nie odnotuje złożenia między odczytem a usunięciem.
+    with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
             "SELECT okres FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
         ).fetchone()
