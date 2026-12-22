@@ -891,6 +891,9 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
         (sprzedaz_pozycja_id, sprzedaz_faktura_id, sprzedaz_wpis_id),
     )
     # Trzeci wiersz wstawiony i usunięty przed migracją: licznik AUTOINCREMENT ma zachować jego numer.
+    # Schemat sprzed 0280 ma UNIQUE na `faktura_zakupu_id`, więc trzeci wiersz wiąże własną fakturę,
+    # a nie fakturę pierwszego wiersza.
+    trzecia_faktura_id = _faktura_zakupu_zagraniczna(conn, numer="DA-0002")
     trzecia_pozycja_id = _pozycja(conn, kwota="-10.00", data="2026-10-15", opis="DA-0002")
     trzeci_wpis_id = kpir_model.zaksieguj_roznice_kursowa(
         conn,
@@ -906,7 +909,7 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
         "INSERT INTO roznica_kursowa (id, pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, "
         "wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
         "VALUES (3, ?, ?, NULL, '2026-10-15', '1.00', '1.00', NULL, ?)",
-        (trzecia_pozycja_id, faktura_id, trzeci_wpis_id),
+        (trzecia_pozycja_id, trzecia_faktura_id, trzeci_wpis_id),
     )
     conn.execute("DELETE FROM roznica_kursowa WHERE id = 3")
     conn.commit()
