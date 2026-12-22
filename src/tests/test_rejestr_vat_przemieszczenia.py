@@ -623,9 +623,14 @@ def test_call_off_termin_12_miesiecy_i_wdt_dnia_nastepnego(cfg_i_baza):
     with pytest.raises(NieprawidloweDaneError, match="2028-01-10"):
         uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-10")
 
-    # WDT z 11.01.2028 ma obowiązek 15.02.2028 (art. 20): JPK za luty odmawia, za styczeń jeszcze nie.
+    # WDT z 11.01.2028 ma obowiązek 15.02.2028 (art. 20): JPK i VAT-UE za luty odmawiają, za styczeń jeszcze nie.
     with pytest.raises(NieprawidloweDaneError, match="2028-02"):
         dane.zbierz(conn, "2028-02")
+    with pytest.raises(NieprawidloweDaneError, match="2028-02"):
+        vat_dane.zbierz(conn, "2028-02")
+    # Za styczeń ani JPK, ani VAT-UE nie odmawiają: nie ma tam żadnej dostawy, a zaległość siedzi w lutym.
+    dane.zbierz(conn, "2028-01")
+    assert vat_dane.zbierz(conn, "2028-01").pozycje == {}
 
     id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
         cfg,
