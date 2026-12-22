@@ -54,6 +54,7 @@ from eliczydlo.uslugi.ryczalt import (
     RozliczenieZdrowotnejRyczaltu,
     SkladkaZdrowotnaRyczaltu,
     WynikJpkEwp,
+    TEKST_SKLADKI_SPOLECZNE_W_ZALICZCE,
     ZaliczkaKwartalnaRyczaltu,
     ZaliczkaRyczaltu,
     ZeznaniePit28Xml,
@@ -503,7 +504,7 @@ def tekst_zaliczki(zaliczka: ZaliczkaRyczaltu) -> str:
     return (
         f"Za {zaliczka.miesiac}: przychód ewidencji {formatuj_kwote(zaliczka.przychod)} zł, "
         f"odliczenie {udzial} % składki zdrowotnej {formatuj_kwote(zaliczka.odliczenie_zdrowotnej)} zł, "
-        f"zaliczka {formatuj_kwote(zaliczka.zaliczka)} zł."
+        f"zaliczka {formatuj_kwote(zaliczka.zaliczka)} zł. {TEKST_SKLADKI_SPOLECZNE_W_ZALICZCE}"
     )
 
 
@@ -529,7 +530,7 @@ def tekst_kwartalnej(kwartalna: ZaliczkaKwartalnaRyczaltu) -> str:
     return (
         f"Za {kwartalna.rok} r., kwartał {kwartalna.kwartal}: zaliczka {formatuj_kwote(kwartalna.zaliczka)} zł, "
         f"termin {kwartalna.termin.isoformat()}.\nPodstawa wpłat kwartalnych: {kwartalna.podstawa}.\n"
-        f"Tytuł przelewu: {kwartalna.tytul_przelewu}."
+        f"Tytuł przelewu: {kwartalna.tytul_przelewu}.\n{TEKST_SKLADKI_SPOLECZNE_W_ZALICZCE}"
     )
 
 
