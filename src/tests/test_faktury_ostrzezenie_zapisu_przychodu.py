@@ -119,6 +119,8 @@ def _biala_lista(request: httpx.Request) -> httpx.Response:
 
 def _faktura(numer: str, *, sprzedaz: date, wystawienie: date) -> DaneFaktury:
     return DaneFaktury(
+        jst=False,
+        gv=False,
         numer=numer,
         data_wystawienia=wystawienie,
         data_sprzedazy=sprzedaz,

@@ -25,6 +25,8 @@ _NABYWCA = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzęd
 def _dane_ust3_4() -> DaneFaktury:
     return DaneFaktury(
         numer="FV/2027/3",
+        jst=False,
+        gv=False,
         data_wystawienia=date(2027, 3, 20),
         data_sprzedazy=date(2027, 3, 31),
         miejsce_wystawienia="Warszawa",

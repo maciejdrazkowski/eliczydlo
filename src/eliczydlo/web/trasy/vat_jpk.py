@@ -184,7 +184,7 @@ def _zakupy_przed_utrata(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
             "faktura_zakupu_id": z.faktura_zakupu_id,
             "dowod": z.dowod,
             "okres": z.okres,
-            "wplyw": z.data_wplywu.isoformat() if z.data_wplywu is not None else "brak daty",
+            "wplyw": z.dzien_tekst,
             "vat": kwota(z.vat),
             "data_decyzji": z.data_decyzji.isoformat() if z.data_decyzji is not None else "",
             "token": operacje.nowy_token(),
@@ -204,7 +204,7 @@ def _widok(
     *,
     blad: str = "",
     uzgodnienie: bool = False,
-    odmowy: tuple[str, ...] = (),
+    uwagi: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
     ostrzezenie_pliku: str = "",
 ) -> dict[str, Any]:
@@ -224,7 +224,7 @@ def _widok(
             okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres), sciezka=EKRAN.sciezka
         ),
         "blad": blad,
-        "odmowy_pozycji": odmowy,
+        "uwagi_pozycji": uwagi,
         "sciezka_zapisu": sciezka_zapisu,
         "ostrzezenie_pliku": ostrzezenie_pliku,
         "status_vat": status,
@@ -362,12 +362,29 @@ _KOLUMNY_KARTOTEKI_SPOLKI = (
     Kolumna("od", "Obowiązuje od"),
     Kolumna("do", "Obowiązuje do"),
     Kolumna("status", "Status VAT"),
+    Kolumna("jpk", "JPK"),
+    Kolumna("metoda", "Metoda kasowa"),
 )
 _STATUSY_VAT_SPOLKI = (
     ("czynny", "Czynny"),
     ("zwolniony", "Zwolniony"),
     ("niezarejestrowany", "Niezarejestrowany"),
 )
+_CZESTOTLIWOSCI_VAT_SPOLKI = (
+    ("miesieczna", "Miesięczna"),
+    ("kwartalna", "Kwartalna"),
+)
+_METODY_KASOWE_VAT_SPOLKI = (
+    ("tak", "Tak"),
+    ("nie", "Nie"),
+)
+
+
+def _metoda_kasowa_z_formularza(tekst: str) -> bool | None:
+    """„tak”/„nie” z formularza na odpowiedź; pusty napis to brak odpowiedzi (`None`), nie „nie”."""
+    if tekst not in ("tak", "nie", ""):
+        raise HTTPException(status_code=400, detail=f"metoda kasowa: podaj tak albo nie, jest {tekst!r}.")
+    return None if not tekst else tekst == "tak"
 
 
 def _kartoteka_spolki(kon: KontekstEkranu) -> dict[str, Any]:
@@ -378,9 +395,14 @@ def _kartoteka_spolki(kon: KontekstEkranu) -> dict[str, Any]:
     )
     return {
         "zrodlo": dane.zrodlo,
-        "wiersze": [{"od": od, "do": do, "status": status} for od, do, status in dane.wiersze],
+        "wiersze": [
+            {"od": od, "do": do, "status": status, "jpk": jpk, "metoda": metoda}
+            for od, do, status, jpk, metoda in dane.wiersze
+        ],
         "kolumny": _KOLUMNY_KARTOTEKI_SPOLKI,
         "statusy": _STATUSY_VAT_SPOLKI,
+        "czestotliwosci": _CZESTOTLIWOSCI_VAT_SPOLKI,
+        "metody_kasowe": _METODY_KASOWE_VAT_SPOLKI,
         "dzisiaj": kon.teraz.date().isoformat(),
         "token": operacje.nowy_token(),
     }
@@ -425,7 +447,7 @@ def _strona(
     blad: str = "",
     uzgodnienie: bool = False,
     status: int = 200,
-    odmowy: tuple[str, ...] = (),
+    uwagi: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
     zapisany_rodzaj: str = "",
     ostrzezenie_pliku: str = "",
@@ -436,7 +458,7 @@ def _strona(
         rok,
         blad=blad,
         uzgodnienie=uzgodnienie,
-        odmowy=odmowy,
+        uwagi=uwagi,
         sciezka_zapisu=sciezka_zapisu,
         ostrzezenie_pliku=ostrzezenie_pliku,
     )
@@ -480,28 +502,28 @@ def _wynik_albo_blad(
     okres: str | None,
     rok: int,
     wygeneruj: Any,
-    odmowy_z: Callable[[Any], tuple[str, ...]],
+    notatki_z: Callable[[Any], tuple[str, ...]],
     rodzaj: str,
     ostrzezenie_z: Callable[[Any], str] | None = None,
 ) -> Response:
-    """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`) albo
-    zwrócił ostrzeżenie (`ostrzezenie_z`), plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu
-    zamiast pobrania: użytkownik widzi, czego w pliku nie ma i na co zwrócić uwagę."""
+    """Generuje JPK i oddaje plik jako załącznik. Gdy generator zostawił uwagi (`notatki_z`) albo zwrócił
+    ostrzeżenie (`ostrzezenie_z`), plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast
+    pobrania. Odmowa pozycji nie dochodzi tu: generator odmawia przed zapisem (`jpk.brak_stawki_krajowej`)."""
     try:
         wynik = wygeneruj()
     except HTTPException:
         raise
     except Exception as blad:  # noqa: BLE001, odmowa generatora jest wynikiem, nie awarią strony
         return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
-    odmowy = odmowy_z(wynik)
+    uwagi = notatki_z(wynik)
     ostrzezenie = ostrzezenie_z(wynik) if ostrzezenie_z is not None else ""
-    if odmowy or ostrzezenie:
+    if uwagi or ostrzezenie:
         return _strona(
             request,
             kon,
             okres,
             rok,
-            odmowy=odmowy,
+            uwagi=uwagi,
             sciezka_zapisu=str(wynik.sciezka_xml),
             zapisany_rodzaj=rodzaj,
             ostrzezenie_pliku=ostrzezenie,
@@ -581,7 +603,7 @@ def generuj_v7m(
                 zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
-            lambda wynik: wynik.dane.odmowy_pozycji,
+            lambda wynik: wynik.dane.uwagi_pozycji,
             "JPK_V7M",
         )
 
@@ -908,6 +930,8 @@ def ustal_kartoteke_spolki(
     obowiazuje_od: str = Form(""),
     status_vat: str = Form(""),
     podstawa: str = Form(""),
+    czestotliwosc_jpk: str = Form(""),
+    metoda_kasowa: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         numer = polecenia.ustal_kartoteke_vat_spolki(
@@ -917,6 +941,8 @@ def ustal_kartoteke_spolki(
             obowiazuje_od_tekst=obowiazuje_od,
             status_vat=status_vat,
             podstawa=podstawa,
+            czestotliwosc_jpk=czestotliwosc_jpk or None,
+            metoda_kasowa=_metoda_kasowa_z_formularza(metoda_kasowa),
         )
         return [f"Zapisano kartotekę statusu VAT spółki nr {numer}: {status_vat} od {obowiazuje_od.strip()}."]
 
@@ -938,6 +964,8 @@ def popraw_kartoteke_spolki(
     obowiazuje_od: str = Form(""),
     status_vat: str = Form(""),
     podstawa: str = Form(""),
+    czestotliwosc_jpk: str = Form(""),
+    metoda_kasowa: str = Form(""),
     powod: str = Form(""),
     nowy_od: str = Form(""),
 ) -> Response:
@@ -951,6 +979,8 @@ def popraw_kartoteke_spolki(
             obowiazuje_od_tekst=obowiazuje_od,
             status_vat=status_vat,
             podstawa=podstawa,
+            czestotliwosc_jpk=czestotliwosc_jpk or None,
+            metoda_kasowa=_metoda_kasowa_z_formularza(metoda_kasowa),
             powod=powod,
             nowy_od_tekst=nowy_od,
         )
@@ -1064,7 +1094,7 @@ def generuj_v7k(
                 zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
-            lambda wynik: wynik.dane.odmowy_pliku,
+            lambda wynik: wynik.dane.uwagi_pliku,
             "JPK_V7K",
             ostrzezenie_z=lambda wynik: wynik.ostrzezenie_po_deklaracji,
         )

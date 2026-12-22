@@ -553,6 +553,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "anuluj_zdarzenie_call_off",
         "ustanie_wylaczenia",
         "korekta_przeksztalcenia",
+        "wycofaj_dostawe_art17",
     }
 
 

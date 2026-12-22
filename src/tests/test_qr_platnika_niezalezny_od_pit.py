@@ -73,7 +73,7 @@ def _config(tmp_path: Path) -> core_config.Konfiguracja:
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
-        f'[zus]\nrachunek_skladkowy = "{RACHUNEK_ZUS}"\n',
+        f'[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\nrachunek_skladkowy = "{RACHUNEK_ZUS}"\n',
         encoding="utf-8",
     )
     return core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))

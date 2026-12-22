@@ -9,6 +9,18 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- README zgodne z kodem: wysyłka JPK_V7M i JPK_V7K do bramki na środowisku testowym i produkcyjnym, zeznanie PIT-28 w XML, zakup w walucie obcej w księgach handlowych, zwolnienie SME, ulga na złe długi, zawieszenie VAT, prognoza spółki, konfiguracja serwera i formy prawne.
+- Okno zdalne: PIT-11, dane JPK (VAT i JPK, kwartalny V7K) i podgląd wezwania do zapłaty czytają pliki z serwera, więc idą przez serwer. Dotychczas PIT-11 odmawiał w oknie zdalnym, a korekta art. 89b znikała z JPK na kopii laptopa po cichu.
+- Korekta art. 89b: faktura zakupu, której XML wpisany w bazie nie istnieje, daje odmowę z podaniem pliku, a nie brak korekty. Skrzynka z kopii mówi, że tej korekty nie policzyła.
+- Okno zdalne: zasiew planu kont idzie z potwierdzeniem z dialogu, więc nie kończy się odmową przed połączeniem.
+- Okno zdalne: zapis z plikiem z laptopa (e-Deklaracje testowe) idzie ze znacznikiem kopii pobranej po wgraniu pliku, a nie ze sprzed wgrania. Dotychczas kończył się odmową „Kopia nieaktualna”.
+- VIES: `userError` inny niż puste, VALID i INVALID to błąd usługi (np. MS_UNAVAILABLE), a nie brak rejestracji VAT UE kontrahenta.
+- Bramka JPK: odpowiedź 2xx bez obiektu JSON w InitUpload kończy się kodem „nie zgłoszono”, a nie surowym błędem dekodowania.
+- Zakończenie działalności: dla spółki cywilnej przycisk zapisu daty jest nieaktywny, a podpowiedź wskazuje config.toml, bo PIT płacą wspólnicy.
+- Pulpit bez połączenia z serwerem liczy się z kopii laptopa. Zaległości VAT, których XML zakupu nie ma na tym komputerze, są zgłoszone jako „nie sprawdzono” z powodem, a nie jako kwota wpłaty.
+- Odczyty ekranów bez połączenia (ile odłożyć, płatności miesiąca, wyliczenia, wysyłki, zamknięcia, prognoza gotówki, SME) pokazują baner „Wymaga połączenia z serwerem” zamiast okna błędu i nie pokazują starego wyniku jako aktualnego. Zapisy dalej pokazują okno.
+- Baner ekranów bez połączenia rozpoznaje brak połączenia po kodzie `okno.brak_polaczenia`. Wcześniej każdy błąd okna chował się za banerem zamiast pokazać okno.
+- Dokumentacja KPiR: program nie ma sprawdzonej stawki degresywnej sprzed 2026. Wcześniej README podawał datę 2,0 jako pewną.
 - Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
 - Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
 - VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.
@@ -37,6 +49,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Podatki lokalne: zaznaczenie „Korekta” znika po zmianie roku, rodzaju podatku, dokumentu albo podmiotu. Zmiana podatku lub dokumentu od razu odświeża stan decyzji.
 - e-Deklaracja: status numeru w toku pokazuje i zapamiętuje plik oraz okres tego numeru, a nie ostatnio wysłanego zeznania. Wcześniej po wysyłce innego zeznania status starego numeru odpytywał bramkę o zły dokument.
 - Ekran CIT w oknie (zakładka Zaliczka) pokazuje zaliczki CIT czekające na okres obrotowy, z tą samą listą co strona, i wskazuje ich okres z listy okresów tej wpłaty. Wskazanie idzie tą samą funkcją co strona i `podatki wplata uzupelnij-okres`. Program nie wybiera okresu sam. Zmiana podmiotu czyści listę. Usunięto z ekranu Podatki i ze strony `/podatki` pole okresu obrotowego przy zapisie wpłaty oraz przycisk „Wskaż okres”, które przy JDG były martwe, bo lista okresów dla JDG jest pusta.
+- Listy płac, pozycje sprzed migracji 0343 z KUP twórcy: PIT-11 tej osoby nie powstaje, dopóki nie wpisze się brutto z praw autorskich poleceniem `place lista pozycja-autorskie --id N --kwota K` (okno „Brutto z praw autorskich…” i strona). Program nie wylicza tej kwoty z KUP. Umowa o dzieło z takim KUP też odmawia. Pozostałe osoby w partii wychodzą.
+- Listy płac, rodzaj umowy wpisany poleceniem `place lista pozycja-rodzaj` można poprawić, a zapis idzie do dziennika ze starą i nową wartością. Rodzaju z chwili naliczenia to polecenie nadal nie zmienia. Umowa o pracę nie dostaje pozycji z ryczałtem 12 % ani 20 %.
+- PIT-8AR: rok z podatkiem zryczałtowanym dostaje roczny termin, także gdy jego jedyny miesiąc ma pozycję bez rodzaju.
+- Rozliczenie miesiąca: wspólny wiersz „Zaliczka PIT-4 i PIT-8AR” sumuje wpłaty obu rodzajów.
 - Wspólnicy spółki cywilnej: odmowa cofnięcia zaliczek wraca do ekranu, zamiast zostawiać go zablokowanego. Odświeżenie listy zostawia wybranego wspólnika, a gdy wybrany zniknie, czyści składki i datę „Do”.
 - Krok 7 w księgach KPiR: furtka „Zamknij mimo ostrzeżeń…” (okno i strona) pokazuje to samo ostrzeżenie o nieodwracalności co zwykłe zamknięcie. Wcześniej nazywała się „Domknij”, jak odwracalne domknięcie spółki.
 - Sprawozdanie: zmiana okresu albo podmiotu czyści kurs EUR. Zmiana okresu czyści też tabele i wynik poprzedniego okresu, także gdy nowy okres odmówi.
@@ -354,7 +370,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.
 - PIT-11: wniosek pracownika złożony po końcu roku (np. w stycznia) jest przyjmowany, a 14 dni z art. 39 ust. 2 liczy się od jego daty. Wcześniejszy termin z art. 42g pozostaje widoczny w skrzynce.
 - Księgi: wynagrodzenie wypłacone w późniejszym roku niż dekret trafia do korekty K_6 z rokiem ujęcia w księgach (koszt lat ubiegłych), a nie do K_8, w JPK_KR_PD.
-- Płace: o ryczałcie 12 % od zlecenia i dzieła decyduje kwota należności określona w umowie (art. 30 ust. 1 pkt 5a ustawy o PIT), a nie brutto pozycji, więc rata do 200 zł z większej umowy idzie skalą. Kwotę albo odpowiedź, że w umowie nie jest określona, wpisujesz przy umowie (`place umowa dodaj|skoryguj --naleznosc KWOTA` albo `--naleznosc-nieokreslona`, w oknie i na stronie w Kartotece płacowej). Bez tej odpowiedzi program nie dodaje do listy pozycji zlecenia ani dzieła rezydenta, który nie jest pracownikiem płatnika; pozycje policzone wcześniej zachowują zapisaną stawkę (migracja 0333).
+- Płace: o ryczałcie 12 % od zlecenia, dzieła i powołania decyduje kwota należności określona w umowie (art. 30 ust. 1 pkt 5a ustawy o PIT), a nie brutto pozycji, więc rata do 200 zł z większej umowy idzie skalą. Kwotę albo odpowiedź, że w umowie nie jest określona, wpisujesz przy umowie (`place umowa dodaj|skoryguj --naleznosc KWOTA` albo `--naleznosc-nieokreslona`, w oknie i na stronie w Kartotece płacowej). Bez tej odpowiedzi program nie dodaje do listy pozycji zlecenia, dzieła ani powołania rezydenta, który nie jest pracownikiem płatnika; pozycje policzone wcześniej zachowują zapisaną stawkę (migracja 0333). Wynagrodzenie pozycji w gotówce większe od kwoty z umowy, gdy ta kwota mieści się w 200 zł, to odmowa przy dodaniu i przy zatwierdzeniu listy. 12 % liczy się od przychodu z naturą, a z kwotą z umowy porównuje się wynagrodzenie bez natury.
 - Płace: ryczałt 12 % zlecenia i dzieła jest zapisany przy pozycji w chwili liczenia listy. Umowa o pracę dopisana później nie przenosi już pobranego podatku z PIT-8AR do PIT-4R ani do PIT-11 (migracja 0404).
 - Płace: zatwierdzenie listy nie odmawia już z powodu progu skali, gdy osoba ma zlecenie albo dzieło obok jednej umowy o pracę; do progu liczą się tylko umowy o pracę.
 - Zmiana odpowiedzi o dobrowolną chorobową wspólnika obowiązuje od pierwszego dnia miesiąca z wniosku złożonego w ZUS (art. 14 ust. 1 ustawy o systemie ubezpieczeń społecznych); miesiące wcześniejsze zostają przy poprzedniej odpowiedzi. Data przeszła wymaga potwierdzenia, że to dzień z wniosku, a zmiana w środku miesiąca jest odmawiana, bo program nie liczy chorobowej za część miesiąca. Zmiana przelicza opłacone albo zgłoszone w DRA miesiące tylko po potwierdzeniu korekty DRA, a program wymienia te miesiące (`podatki wspolnik-okres --chorobowa tak|nie --chorobowa-od RRRR-MM-DD`). Migracja 0406.
@@ -430,6 +446,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - KOR_ROZ z kilkoma zaliczkami: korekta zapisuje zaliczki w kolejności ROZ, a nie posortowane po numerze. Wcześniej odtworzenie korekty mogło przypiąć numer KSeF jednej zaliczki do drugiej, gdy ROZ podał zaliczki w innej kolejności.
 - Faktura do paragonu z terminem płatności: PDF pokazuje termin i rachunek tak jak XML i mówi „DO ZAPŁATY”. Wcześniej mówił „ZAPŁACONO” i ukrywał termin, a XML go niesie.
 - Sprzedaż OSS dla konsumenta z UE: PDF da się odtworzyć i uzupełnić o numer KSeF. Wcześniej nabywca z `BrakID` i kodem kraju innym niż PL kończył się odmową. Faktury OSS w walucie obcej program nadal nie odtwarza i mówi to wprost, bo nie czyta z XML waluty ani kursu.
+- OSS: `oss przelicz-wiersze` nie zamyka już wiersza rejestru VAT za kwartał ze złożonym VIU-DO. Wiersz zostaje na liście tylko przy złożonym JPK za jego okres albo przy wysyłce bez wyniku.
+- JPK_V7M i JPK_V7K za otwarty okres nie powstają, dopóki wiersz OSS z poprzednią datą rejestracji czeka na przeliczenie. Program podaje wiersze i polecenie `oss przelicz-wiersze`; wcześniej plik wykazywał sprzedaż z procedury OSS w K_11.
+- Uzgodnienie KPiR z JPK: część OSS w korekcie faktury w walucie obcej liczy się ze znakiem wiersza. Korekta 1000 na 900 EUR przy kursach 4,30 i 4,20 daje -430,00 zł zamiast 22,63 zł.
+- Okno OSS: zgoda na zmianę dat przy zamkniętym okresie odznacza się po udanym zapisie, więc następny zapis bez zgody dostaje odmowę z listą wierszy.
+- PIT-36: dziennik zmian zeznania nie zawiera już adresu zamieszkania, tylko znacznik zmiany adresu. Wpis niesie polecenie, z którego pochodzi (źródło i powód).
+- PIT-36: wyczyszczenie wszystkich pól małżonka przy sposobie zaliczek równym zapisanemu zapisuje rozliczenie indywidualne zamiast odmowy.
 
 ## 0.2.0 (2026-12-XX)
 

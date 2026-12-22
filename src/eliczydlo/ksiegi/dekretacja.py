@@ -155,8 +155,9 @@ class SchematDekretu:
 
 
 #: Konta wzięte wprost z `plan_kont_wzorcowy.csv` — 200 (odbiorcy), 210
-#: (dostawcy), 221 (VAT należny), 222 (VAT naliczony), 130 (rachunek
-#: bieżący), 700 (przychody ze sprzedaży usług), 220 (rozrachunki publicznoprawne),
+#: (dostawcy), 220 (rozrachunki publicznoprawne: podatek państwa konsumenta),
+#: 221 (VAT należny), 222 (VAT naliczony), 130 (rachunek
+#: bieżący), 700 (przychody ze sprzedaży usług), 225 (rozrachunki z ZUS),
 #: 760 (pozostałe przychody operacyjne). Ich zmiana jest zmianą
 #: JEDNEJ litery w tym pliku i nie dotyka żadnej funkcji.
 #:

@@ -76,6 +76,7 @@ def _biala_lista(request: httpx.Request) -> httpx.Response:
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -295,7 +296,8 @@ def test_srodowisko_offline_dialog_pokazuje_zapisane_srodowisko(
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
-        id=faktura_id, numer="FV/2026/1", status="offline", srodowisko_offline=zapisane))
+        id=faktura_id, numer="FV/2026/1", status="offline", srodowisko_offline=zapisane,
+        sciezka_pdf=None, braki_ksiegowania="", potrzebuje_kursu=False))
     _wycisz_okna(monkeypatch)
 
     etykiety: list[str] = []
@@ -325,9 +327,10 @@ def test_przycisk_przypadku_zapisuje_przypadek_i_date_zakonczenia_z_dialogu(
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
     # Przycisk jest wyłączony, aż `_selekcja_zmieniona` zobaczy fakturę offline. Atrapa wiersza niesie wszystko,
-    # co ta funkcja czyta (`sciezka_pdf`, `braki_ksiegowania`, `status`).
+    # co ta funkcja czyta (`sciezka_pdf`, `braki_ksiegowania`, `potrzebuje_kursu`, `status`).
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
-        id=faktura_id, numer="FV/2026/1", status="offline", sciezka_pdf=None, braki_ksiegowania=""))
+        id=faktura_id, numer="FV/2026/1", status="offline", sciezka_pdf=None, braki_ksiegowania="",
+        potrzebuje_kursu=False))
     ekran._selekcja_zmieniona()
     assert ekran._przycisk_przypadek.isEnabled() is True
 

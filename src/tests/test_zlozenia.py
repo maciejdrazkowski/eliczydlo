@@ -275,7 +275,7 @@ def test_entity_id_uzupelnia_sie_z_podmiotu(
     assert entity_id != ""
 
 
-@pytest.mark.parametrize("rodzaj", ["PIT-36L", "pit-36l", "PIT 36L", "PIT-11"])
+@pytest.mark.parametrize("rodzaj", ["PIT-36L", "pit-36l", "PIT 36L", "PIT-11", "PIT-8AR", "IFT-1R"])
 @pytest.mark.parametrize("zly_okres", ["2027-04", None])
 def test_dokument_roczny_wymaga_okresu_rrrr(
     conn: sqlite3.Connection, rodzaj: str, zly_okres: str | None

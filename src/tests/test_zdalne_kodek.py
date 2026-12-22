@@ -224,6 +224,19 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     # Zwolnienie SME tylko z numerem EX i państwem: wartości `None` nie wybierają trybu SME.
     ("DaneFaktury", "zwolnienie_sme_kraj"): None,
     ("DaneFaktury", "zwolnienie_sme_ex"): None,
+    # Znaczniki JST/GV i Podmiot3 mają reguły (rola 8/10, „tak” wymaga podmiotu): wartość fikcyjna to brak odpowiedzi.
+    ("DaneFaktury", "jst"): None,
+    ("DaneFaktury", "gv"): None,
+    ("DaneFaktury", "podmiot3"): (),
+    ("PodmiotTrzeci", "rola"): 8,
+    ("PodmiotTrzeci", "nip"): "1234563218",
+    # Odpowiedzi szablonu cyklicznego na JST i GV: „tak” niesie NIP podmiotu (10 cyfr), „nie” bez podmiotu.
+    ("SzablonCykliczny", "jst"): True,
+    ("SzablonCykliczny", "jst_nip"): "1234563218",
+    ("SzablonCykliczny", "jst_nazwa"): "Gmina Testowa",
+    ("SzablonCykliczny", "gv"): False,
+    ("SzablonCykliczny", "gv_nip"): None,
+    ("SzablonCykliczny", "gv_nazwa"): None,
 }
 #: Pola, których wartość fikcyjna to `None`, bo wypełnienie ich razem z drugim
 #: polem odrzuca `__post_init__`: faktura zaliczkowa i korygująca się wykluczają.
@@ -233,6 +246,8 @@ _POLA_BEZ_WARTOSCI_FIKCYJNEJ = {
     "eliczydlo.faktury.model:DaneFaktury.rozliczone_zaliczki",
     # Stan zaliczki przed korektą tylko dla KOR_ZAL: spójność z `rodzaj_korygowanej` pilnuje `DaneKorekty`.
     "eliczydlo.faktury.model:DaneKorekty.zaliczka_przed",
+    # Kwota przed korektą tylko dla KOR_ROZ. Fikcja ma `rodzaj_korygowanej` = VAT, więc liczba zostałaby odrzucona.
+    "eliczydlo.faktury.model:DaneKorekty.kwota_przed",
 }
 
 def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str = "") -> Any:
@@ -492,6 +507,7 @@ def test_faktura_zaliczkowa_przechodzi_lacze_bez_zmian():
 
     podmiot = Podmiot(nip="1234563218", nazwa="Podmiot Testowy", adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
     faktura = DaneFaktury(
+        jst=False, gv=False,
         numer="ZAL/2026/1",
         data_wystawienia=date(2026, 3, 10),
         data_sprzedazy=date(2026, 3, 10),
@@ -513,6 +529,46 @@ def test_faktura_zaliczkowa_przechodzi_lacze_bez_zmian():
     assert _identyczne(faktura, _wokol(faktura))
 
 
+def test_faktura_z_podmiot3_przechodzi_lacze_bez_zmian():
+    """JST (rola 8) i GV (rola 10) przez łącze: `PodmiotTrzeci` musi być w `_DANE`. Bez tego okno zdalne
+    dostaje błąd kodeka już po wysyłce do KSeF i zapisie faktury, a to ryzyko drugiej faktury."""
+    from eliczydlo.faktury.model import (
+        ROLA_PODMIOT3_GV,
+        ROLA_PODMIOT3_JST,
+        DaneFaktury,
+        Podmiot,
+        PodmiotTrzeci,
+        PozycjaFaktury,
+    )
+
+    sprzedawca = Podmiot(nip="1234563218", nazwa="Sprzedawca Testowy", adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
+    nabywca = Podmiot(nip="1234567883", nazwa="Nabywca Testowy", adres_l1="ul. Nabywcy 2", adres_l2="00-002 Testowo")
+    pozycja = PozycjaFaktury(
+        nazwa="Usługa testowa",
+        ilosc=Decimal("1"),
+        jm="szt.",
+        cena_netto=Decimal("1000.00"),
+        stawka_vat="23",
+    )
+    jst_podmiot = PodmiotTrzeci(rola=ROLA_PODMIOT3_JST, nip="1111111111", nazwa="Gmina Testowa")
+    gv_podmiot = PodmiotTrzeci(rola=ROLA_PODMIOT3_GV, nip="2222222222", nazwa="Członek Testowy")
+    for faktura in (
+        DaneFaktury(
+            jst=True, gv=False, numer="FV/2026/JST", data_wystawienia=date(2026, 3, 10),
+            data_sprzedazy=date(2026, 3, 10), miejsce_wystawienia="Testowo", sprzedawca=sprzedawca,
+            nabywca=nabywca, tryb_vat="vat", pozycje=(pozycja,), podmiot3=(jst_podmiot,),
+        ),
+        DaneFaktury(
+            jst=False, gv=True, numer="FV/2026/GV", data_wystawienia=date(2026, 3, 10),
+            data_sprzedazy=date(2026, 3, 10), miejsce_wystawienia="Testowo", sprzedawca=sprzedawca,
+            nabywca=nabywca, tryb_vat="vat", pozycje=(pozycja,), podmiot3=(gv_podmiot,),
+        ),
+    ):
+        wynik = _wokol(faktura)
+        assert _identyczne(faktura, wynik)
+        assert wynik.podmiot3 == faktura.podmiot3
+
+
 def test_faktura_rozliczeniowa_przechodzi_lacze_bez_zmian():
     """ROZ przez łącze: generator wyżej nie wypełnia `rozliczone_zaliczki` (ROZ nie ma
     `korekta` ani `zaliczka`, a model to odrzuca), więc ta ścieżka ma własny test."""
@@ -520,6 +576,7 @@ def test_faktura_rozliczeniowa_przechodzi_lacze_bez_zmian():
 
     podmiot = Podmiot(nip="1234563218", nazwa="Podmiot Testowy", adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
     faktura = DaneFaktury(
+        jst=False, gv=False,
         numer="ROZ/2026/1",
         data_wystawienia=date(2026, 4, 30),
         data_sprzedazy=date(2026, 4, 30),

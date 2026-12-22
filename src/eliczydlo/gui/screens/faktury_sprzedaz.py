@@ -32,6 +32,7 @@ from eliczydlo.gui.dialogi_faktury import WyslijFaktureMailaDialog
 from eliczydlo.gui.dialogi_ksef import (
     DokonczenieKsiegowaniaDialog,
     PotwierdzenieDosylkiDialog,
+    PotwierdzeniePonowieniaDialog,
     PrzypadekOfflineDialog,
     RaportKasyDialog,
     ZadekretujFaktureSprzedazyDialog,
@@ -73,6 +74,7 @@ _POL_RAPORT_KASY = "faktury_sprzedazy_raport_kasy"
 _POL_USUN_RAPORT_KASY = "faktury_sprzedazy_usun_raport_kasy"
 _POL_STORNO_RAPORT_KASY = "faktury_sprzedazy_storno_raportu_kasy"
 _POL_DOSYLKA = "faktury_sprzedazy_dosylka"
+_POL_PONOW = "faktury_sprzedazy_ponow_wysylke"
 _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
 _POL_SRODOWISKO = "faktury_sprzedazy_srodowisko_offline"
 _POL_ZAPLATA_KASOWA = "faktury_sprzedazy_zaplata_kasowa"
@@ -161,6 +163,12 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_dosylka.setToolTip(
             "Dosyła do KSeF wszystkie faktury wystawione offline, które czekają na dosyłkę, "
             "w środowisku z ustawień okna. Potwierdzenie pokazuje środowisko przed wysyłką."
+        )
+        self._przycisk_ponow = QPushButton("Ponów wysyłkę…")
+        self._przycisk_ponow.setEnabled(False)
+        self._przycisk_ponow.setToolTip(
+            "Dla zaznaczonego szkicu, którego próba wysyłki została zamknięta jako nie doszła: wysyła do KSeF "
+            "dokładnie tę samą treść XML, bez formularza. Potwierdzenie pokazuje środowisko próby przed wysyłką."
         )
         self._przycisk_przypadek = QPushButton("Przypadek offline…")
         self._przycisk_srodowisko = QPushButton("Środowisko offline…")
@@ -272,6 +280,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_usun_raport_kasy)
         pasek.addWidget(self._przycisk_storno_raportu_kasy)
         pasek.addWidget(self._przycisk_dosylka)
+        pasek.addWidget(self._przycisk_ponow)
         pasek.addWidget(self._przycisk_przypadek)
         pasek.addWidget(self._przycisk_srodowisko)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
@@ -332,6 +341,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_usun_raport_kasy.clicked.connect(self._usun_raport_kasy)
         self._przycisk_storno_raportu_kasy.clicked.connect(self._storno_raportu_kasy)
         self._przycisk_dosylka.clicked.connect(self._doslij_do_ksef)
+        self._przycisk_ponow.clicked.connect(self._ponow_wysylke)
         self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
         self._przycisk_srodowisko.clicked.connect(self._srodowisko_offline)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
@@ -353,6 +363,7 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_PRZYGOTUJ, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_WEZWANIE_WYSTAW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DOSYLKA, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_PONOW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PRZYPADEK, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_LISTA_ZAPLAT, self._blad)
@@ -464,6 +475,9 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_DOSYLKA:
             self._pokaz_wynik_dosylki(wynik)
             self.odswiez()
+        if id_polecenia == _POL_PONOW:
+            self._pokaz_wynik_ponowienia(wynik)
+            self.odswiez()
         if id_polecenia == _POL_PRZYPADEK:
             self._pokaz_wynik_przypadku(wynik)
             self.odswiez()
@@ -485,6 +499,45 @@ class EkranFakturySprzedazy(QWidget):
                 "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń.",
             )
             self.odswiez()
+
+    def _ponow_wysylke(self) -> None:
+        """Ponowienie wysyłki szkicu z zamkniętą próbą: ta sama funkcja co `faktury ponow-wysylke` i strona
+        (`polecenia.ponow_wysylke_zapisanej`). Okno przekazuje tylko id faktury, a treść bierze z zapisanego XML.
+        Akcja istnieje wyłącznie dla wiersza z `ponowienie_mozliwe`; dialog pokazuje środowisko próby przed wysyłką."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or not wiersz.ponowienie_mozliwe:
+            return
+        srodowisko = wiersz.srodowisko_proby or ""
+        dialog = PotwierdzeniePonowieniaDialog(wiersz.numer, srodowisko, parent=self)
+        if dialog.exec() != PotwierdzeniePonowieniaDialog.DialogCode.Accepted:
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PONOW,
+            potwierdzone_w_dialogu(self._watek, polecenia.ponow_wysylke_zapisanej),
+            opis=f"Ponowienie wysyłki faktury {wiersz.numer} ({srodowisko})",
+            faktura_id=wiersz.id,
+        )
+
+    def _pokaz_wynik_ponowienia(self, wynik) -> None:
+        """Wynik ponowienia wysyłki: status i numer KSeF jak w CLI. Księgowanie domyka osobno, jak po każdej przyjętej fakturze."""
+        linie = [f"Faktura {wynik.numer}: wysłano zapisaną treść bez zmian, status {wynik.status}."]
+        if wynik.nr_ksef:
+            linie.append(f"Numer KSeF: {wynik.nr_ksef}.")
+        if wynik.ostrzezenie_pliku_upo:
+            linie.append(f"UWAGA: UPO nie zapisano do pliku: {wynik.ostrzezenie_pliku_upo}")
+        linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in wynik.ostrzezenia_bezpieczenstwa]
+        linie.append("Księgowanie domknij przyciskiem „Dokończ księgowanie”.")
+        if wynik.plan_do_wznowienia is not None:
+            linie.append(
+                f"Plan cykliczny nr {wynik.plan_do_wznowienia} stoi w „wystawiana”: "
+                f"domknij go poleceniem `python -m eliczydlo faktury plan wznow --id {wynik.plan_do_wznowienia}` (bez wysyłki)."
+            )
+        QMessageBox.information(
+            self, "Ponowienie wysyłki", "\n".join(linie) + "\nDowód: wpisy w dzienniku zdarzeń."
+        )
 
     def _doslij_do_ksef(self) -> None:
         """Dosyłka wszystkich faktur offline: ta sama funkcja co `ksef dosylka`
@@ -863,6 +916,9 @@ class EkranFakturySprzedazy(QWidget):
         )
         self._przycisk_dokoncz.setEnabled(
             not self._zajety and wiersz is not None and bool(wiersz.braki_ksiegowania)
+        )
+        self._przycisk_ponow.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.ponowienie_mozliwe
         )
         self._przycisk_kurs.setEnabled(
             not self._zajety and wiersz is not None and wiersz.potrzebuje_kursu

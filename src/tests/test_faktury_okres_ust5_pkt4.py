@@ -35,6 +35,8 @@ def _dane(
 ) -> DaneFaktury:
     return DaneFaktury(
         numer="FV/2026/7",
+        jst=False,
+        gv=False,
         data_wystawienia=data_wystawienia,
         data_sprzedazy=data_sprzedazy,
         miejsce_wystawienia="Warszawa",

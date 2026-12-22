@@ -165,7 +165,8 @@ _POLA_OSOBY_FIZYCZNEJ: tuple[tuple[str, str], ...] = (
 def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> tuple[str, ...]:
     """Braki `config.toml`, które blokują wysyłkę JPK. Zależą od formy prawnej: JDG potrzebuje danych
     osoby fizycznej i pracodawców (art. 9a), spółka e-maila spółki. Kod urzędu rozstrzyga się tak
-    jak w generatorze: profil w bazie przed `config.toml`. `dzien` to dzień miesiąca, dla którego liczymy."""
+    jak w generatorze: profil w bazie przed `config.toml`. `dzien` to dzień miesiąca, dla którego liczymy.
+    Odmowa profilu (`podatki.brak_profilu`) NIE jest tu brakiem: niesie ją `_odmowa_profilu` jako blokada."""
     try:
         forma = cfg.forma_prawna
     except KonfiguracjaError as blad:
@@ -202,18 +203,45 @@ def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: dat
         except KonfiguracjaError:
             blokady.append("E-mail spółki (wymagany w JPK_V7M) — nieuzupełniony w config.toml [spolka] email")
     try:
-        podatki_profil.kod_urzedu_dla_okresu(
-            cfg,
-            conn,
-            pierwszy_dzien_okresu=dzien.replace(day=1),
-            ostatni_dzien_okresu=dzien.replace(day=calendar.monthrange(dzien.year, dzien.month)[1]),
-            # Urząd liczy się z dnia wytworzenia pliku, czyli dziś, tak jak w generatorze. Dzień 1 miesiąca bez profilu
-            # (działalność ruszyła w połowie miesiąca) wywracał całe płatności tego miesiąca.
-            data_wytworzenia=_dzis(),
-        )
+        _sprawdz_kod_urzedu(cfg, conn, dzien)
     except KonfiguracjaError as blad:
         blokady.append(str(blad))
+    except PodatkiError as blad:
+        # Inny błąd profilu nie jest brakiem configu: idzie dalej bez zmian. Odmowę `brak_profilu` niesie
+        # `_odmowa_profilu` w `stan_miesiaca`, więc tu przepuszczamy ją bez dopisywania do braków.
+        if blad.kod != "podatki.brak_profilu":
+            raise
     return tuple(blokady)
+
+
+def _sprawdz_kod_urzedu(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> None:
+    """Kod urzędu dla miesiąca `dzien`, liczony jak w generatorze JPK. Wyjątek zamiast zgadnięcia, gdy go nie ma."""
+    podatki_profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=dzien.replace(day=1),
+        ostatni_dzien_okresu=dzien.replace(day=calendar.monthrange(dzien.year, dzien.month)[1]),
+        # Urząd liczy się z dnia wytworzenia pliku, czyli dziś, tak jak w generatorze. Dzień 1 miesiąca bez profilu
+        # (działalność ruszyła w połowie miesiąca) wywracał całe płatności tego miesiąca.
+        data_wytworzenia=_dzis(),
+    )
+
+
+def _odmowa_profilu(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> str | None:
+    """Treść odmowy `podatki.brak_profilu` dla miesiąca `dzien`, albo `None`, gdy profil jest.
+
+    Miesiąc sprzed pierwszego profilu albo po zakończeniu działalności nie ma kodu urzędu, więc program
+    odmawia zamiast go zgadywać. Brak kodu w `config.toml` (`KonfiguracjaError`) nie jest odmową profilu,
+    zgłasza go `_blokady_uzytkownika`; tu zwracamy `None`. Każdy inny błąd `PodatkiError` idzie dalej."""
+    try:
+        _sprawdz_kod_urzedu(cfg, conn, dzien)
+    except KonfiguracjaError:
+        return None
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        return str(blad)
+    return None
 
 #: Siedem kroków procesu miesięcznego w kolejności paska kroków.
 #: Kolejność jest częścią kontraktu — `kroki[2]` to Kontrola, `kroki[4]`
@@ -722,6 +750,9 @@ def _problemy_dokumenty(
                 blokuje_wysylke=True,
                 obchodzalna=False,
                 rozwiazanie=(
+                    uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(faktura.id)
+                    if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
+                    else (
                     (
                         "zadekretuj tę fakturę w dzienniku — dopóki nie wejdzie "
                         "do ksiąg, blokuje domknięcie miesiąca i wysyłkę:\n"
@@ -741,6 +772,7 @@ def _problemy_dokumenty(
                         "księgi, blokuje zamknięcie miesiąca i wysyłkę:\n"
                         "        python -m eliczydlo kpir zaksieguj zakup "
                         f"--faktura-id {faktura.id} --miesiac {okres}"
+                    )
                     )
                 ),
             )
@@ -1244,6 +1276,33 @@ def _faktura_blokuje_miesiac_ksiag(faktura: uslugi_faktury.FakturaNiezaksiegowan
     return any(d.strftime("%Y-%m") == okres for d in daty)
 
 
+def _problemy_profilu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> list[Problem]:
+    """Krok 3 — miesiąc, dla którego program nie zna urzędu, bo żaden profil nie obejmuje dnia go rozstrzygającego.
+
+    Odmowa `podatki.brak_profilu` jest BLOKADĄ zamknięcia i wysyłki, a nie brakiem w `config.toml`. Bramy
+    (`waliduj_gotowosc_miesiaca`, `waliduj_gotowosc_wysylki`, `waliduj_gotowosc_roku`, `blokady_zamkniecia_miesiaca`)
+    czytają wyłącznie `problemy`, więc wpis do `braki_konfiguracji` przepuściłby miesiąc, który dotąd zatrzymywał wyjątek.
+    Pełna treść odmowy idzie do `rozwiazanie`, bo ona mówi, co uzupełnić. Program nie zgaduje formy ani urzędu."""
+    odmowa = _odmowa_profilu(cfg, conn, date.fromisoformat(f"{okres}-01"))
+    if odmowa is None:
+        return []
+    return [
+        Problem(
+            kod="rozliczenie.brak_profilu",
+            krok=3,
+            priorytet="Wysoki",
+            numer_dokumentu="",
+            opis=f"Brak profilu podatkowego za {okres}: nie da się ustalić urzędu skarbowego.",
+            etykieta_akcji="Załóż profil",
+            cel_nawigacji="Profile podatkowe",
+            blokuje_zamkniecie=True,
+            blokuje_wysylke=True,
+            obchodzalna=False,
+            rozwiazanie=odmowa,
+        )
+    ]
+
+
 def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
     """Krok 5 — próby wysyłki, które wyszły i nie wróciły.
 
@@ -1536,7 +1595,7 @@ def stan_miesiaca(
     problemy_2 = _problemy_bank(conn, okres)
     if ksiegi_handlowe:
         problemy_2 = problemy_2 + _problemy_rozrachunkow(conn, okres)
-    problemy_3 = _problemy_kontrola(cfg, conn, okres, rok)
+    problemy_3 = _problemy_kontrola(cfg, conn, okres, rok) + _problemy_profilu(cfg, conn, okres)
     problemy_5 = _problemy_wysylki(conn, okres)
 
     # Krok 3 melduje „Zakończone" po prostu wtedy, gdy nie ma problemów.
@@ -3726,8 +3785,13 @@ def _zobowiazania_platnika(
     bez_rodzaju = place_lista.okresy_bez_rodzaju(conn).get(okres)
     if bez_rodzaju is not None:
         # Pozycja bez rodzaju: PIT-4 i PIT-8AR tego miesiąca bez kwoty. Zero albo częściowa suma byłaby zaniżeniem.
-        zaplacono = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])).get(
-            okres, Decimal("0")
+        # Wspólny wiersz PIT-4 i PIT-8AR sumuje wpłaty obu rodzajów za miesiąc: bez tego wpłata PIT-8AR znika z zapłaconych.
+        zaplacono = sum(
+            (
+                wplaty.sumy_po_okresach(conn, rodzaj=rodzaj, rok=int(okres[:4])).get(okres, Decimal("0"))
+                for rodzaj in (wplaty.RODZAJ_ZALICZKA_PIT4, wplaty.RODZAJ_ZALICZKA_PIT8AR)
+            ),
+            Decimal("0"),
         )
         pozycje.append(
             _zobowiazanie_bez_kwoty(

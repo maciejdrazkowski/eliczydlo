@@ -338,6 +338,7 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
           LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
           JOIN kpir_wpis k ON k.zrodlo_typ = 'faktura_zakupu' AND k.zrodlo_id = f.id
          WHERE COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1
+           AND f.anulowany_powod IS NULL
            AND CAST(f.netto AS REAL) > 0
            AND CAST(k.kol12_zakup_towarow AS REAL) = 0
            AND CAST(k.kol13_koszty_uboczne_zakupu AS REAL) = 0
@@ -502,7 +503,7 @@ def zakupy_do_ksiegowania(conn: sqlite3.Connection) -> tuple[ZakupDoKsiegowania,
     okno i strona rysują z tego wybór faktury do oznaczenia."""
     wiersze = conn.execute(
         "SELECT id, numer_faktury, reprezentacja FROM faktura_zakupu "
-        "WHERE COALESCE(status_ksiegowania, '') != 'zaksiegowana' "
+        "WHERE COALESCE(status_ksiegowania, '') != 'zaksiegowana' AND anulowany_powod IS NULL "
         "ORDER BY data_wystawienia, id"
     ).fetchall()
     return tuple(
@@ -1052,10 +1053,18 @@ def zaksieguj_zakup_i_eksportuj(
             kod="kpir.samochod_z_leasingiem",
         )
     wiersz_faktury = conn.execute(
-        "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?",
+        "SELECT data_wystawienia, zrodlo, anulowany_powod FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz_faktury is not None:
+        # Wycofana dostawa z art. 17 nie wchodzi do KPiR ani nie zmienia prawa do odliczenia: odmowa przed zapisem,
+        # bo wpis KPiR i wiersz rejestru już nie mogą się zgadzać z tym, co wycofano.
+        if wiersz_faktury[2] is not None:
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} jest wycofana ({wiersz_faktury[2]}). Wycofanej dostawy z art. 17 "
+                "nie księguje się w KPiR i nie zmienia się jej prawa do odliczenia.",
+                kod="kpir.faktura_wycofana",
+            )
         # Faktura spoza KSeF ma VAT importu, którego ten tor nie zna: jego zapis idzie przez
         # import usług, który wpisuje też stronę zakupową rejestru.
         if wiersz_faktury[1] == "poza_ksef":
@@ -2193,6 +2202,7 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
           FROM faktura_zakupu f
           LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
          WHERE f.id = ? AND COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1
+           AND f.anulowany_powod IS NULL
         """,
         (faktura_zakupu_id,),
     ).fetchone()

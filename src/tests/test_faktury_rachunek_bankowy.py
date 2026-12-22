@@ -56,6 +56,7 @@ _NABYWCA = Podmiot(
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 28),
         data_sprzedazy=date(2026, 8, 28),
@@ -320,6 +321,7 @@ def _tekst_widoczny_w_pdf(sciezka_pdf: Path) -> bytes:
 
 def test_pdf_pokazuje_numer_rachunku(tmp_path):
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/1",
         data_wystawienia=date(2026, 8, 28),
         data_sprzedazy=date(2026, 8, 28),
@@ -349,6 +351,7 @@ def test_pdf_dla_faktury_bez_zapisanego_rachunku_mowi_to_wprost_nie_pomija(tmp_p
     odtworzenia) — PDF musi to nazwać wprost, nie zostawić po prostu
     pustej linijki, żeby nie wyglądało to jak przeoczenie."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/2",
         data_wystawienia=date(2026, 8, 28),
         data_sprzedazy=date(2026, 8, 28),

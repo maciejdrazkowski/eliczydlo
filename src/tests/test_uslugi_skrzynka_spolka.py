@@ -59,6 +59,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
@@ -67,7 +68,13 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, potwierdz_stawke_cit_testowo
+from tests.conftest import (
+    NIP_TESTOWY,
+    NIP_TESTOWY_SPOLKA,
+    PESEL_WLASCICIELA_TESTOWY,
+    kontekst_testowy,
+    potwierdz_stawke_cit_testowo,
+)
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -783,6 +790,23 @@ def test_terminarz_neutralny_wobec_formy_prawnej() -> None:
 # ---------------------------------------------------------------------
 
 
+def _zasiej_wlasciciela_jdg(conn) -> None:
+    """Właściciel JDG z okresem 05 10 00 od 1.01.2026 i bez wpłat: sama kartoteka ubezpieczonego, bez składek."""
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA_TESTOWY, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+    )
+
+
 def test_kryterium_odbioru_na_pliku_wyjscia(
     spolka: Podmiot, jdg: Podmiot, tmp_path: Path
 ) -> None:
@@ -794,6 +818,9 @@ def test_kryterium_odbioru_na_pliku_wyjscia(
     # Dla JDG „zlozenia dodaj” niosą teraz zaległe ZUS DRA za 2026-01..06
     # (termin DRA to 20. następnego miesiąca; na 2026-08-15 minęło sześć) —
     # pozycje „Po terminie” należą do wzorca.
+    # Właściciel z okresem ubezpieczenia od 1.01.2026 musi być w bazie: bez niego DRA niesie powód odmowy,
+    # a nie polecenie `zlozenia dodaj`.
+    _zasiej_wlasciciela_jdg(jdg.conn)
     # Spółka bez zaległego obowiązku nie ma pozycji „zlozenia dodaj”: JPK_KR_PD ma
     # termin z okresu (liczy go `_terminy_jpk_kr_pd`), a plik wytwarza program.
     for nazwa, podmiot, cudze, wlasne, zlozenia in (
@@ -823,6 +850,9 @@ def test_kryterium_odbioru_na_pliku_wyjscia(
             nazwa,
             tekst,
         )
+        if zlozenia:
+            for okres in ("2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"):
+                assert f"--kanal zus_dra --rodzaj 'ZUS DRA' --okres {okres} " in tekst, (nazwa, tekst)
 
 
 def test_kalendarz_publikacji_w_skrzynce_spolki_tylko_dla_plac(

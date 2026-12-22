@@ -126,6 +126,7 @@ def test_fa3_laduje_sie_offline():
 def test_fa3_waliduje_poprawny_dokument_offline():
     walidator = WalidatorXSD(_sciezka("schemat_FA(3)_v1-0E.xsd"))
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/OFFLINE",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),

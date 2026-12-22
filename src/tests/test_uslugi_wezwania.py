@@ -119,6 +119,7 @@ def _zasiej_fakture(
             ),
         )
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=data_wystawienia,
         data_sprzedazy=data_wystawienia,

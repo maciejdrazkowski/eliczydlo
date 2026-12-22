@@ -157,6 +157,8 @@ def test_status_biezacy_czyta_kartoteke_spolki_a_przed_nia_config(spolka):
         obowiazuje_od=date(2027, 3, 1),
         status_vat="czynny",
         podstawa="VAT-R przyjęty 20.02.2027",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
     )
 
     # Szablon `uslugi.inicjacja` zostawia `[dzialalnosc] status_vat` pusty, dopóki właściciel go
@@ -198,11 +200,13 @@ def test_dane_dla_ekranu_z_kartoteka_obejmujaca_dzien(spolka):
         obowiazuje_od=date(2027, 3, 1),
         status_vat="czynny",
         podstawa="VAT-R przyjęty 20.02.2027",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
     )
 
     dane = uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 3, 10))
 
-    assert dane.wiersze == (("2027-03-01", "nadal", "czynny"),)
+    assert dane.wiersze == (("2027-03-01", "nadal", "czynny", "miesięczna", "nie"),)
     assert dane.status_na_dzien == "czynny"
     assert dane.zrodlo == "Status VAT na dziś: czynny. Źródło: kartoteka statusu VAT spółki."
 
@@ -216,11 +220,13 @@ def test_dane_przed_kartoteka_bez_statusu_w_configu_sa_nieustalone(spolka):
         obowiazuje_od=date(2027, 3, 1),
         status_vat="czynny",
         podstawa="VAT-R przyjęty 20.02.2027",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
     )
 
     dane = uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 2, 28))
 
-    assert dane.wiersze == (("2027-03-01", "nadal", "czynny"),)
+    assert dane.wiersze == (("2027-03-01", "nadal", "czynny", "miesięczna", "nie"),)
     assert dane.status_na_dzien == "nieustalony"
     assert dane.zrodlo == (
         "Status VAT na dziś: nieustalony. Kartoteki statusu VAT spółki na dziś nie ma, "
@@ -245,6 +251,8 @@ def _ustal_czynny(cfg, conn) -> None:
         obowiazuje_od=_START,
         status_vat="czynny",
         podstawa="zgłoszenie VAT-R",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
     )
 
 
@@ -267,7 +275,7 @@ def test_popraw_zmienia_status_wpisu_bez_zmiany_dat(spolka):
     _popraw_na_zwolniony(cfg, conn)
 
     dane = uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 3, 10))
-    assert dane.wiersze == (("2027-01-01", "nadal", "zwolniony"),)
+    assert dane.wiersze == (("2027-01-01", "nadal", "zwolniony", "—", "—"),)
     assert dane.status_na_dzien == "zwolniony"
 
 
@@ -281,10 +289,17 @@ def test_popraw_zapisuje_dziennik_z_wartoscia_przed_i_po(spolka):
         "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'korekta_statusu_vat_spolki'"
     ).fetchone()
     assert wpis is not None
-    assert json.loads(wpis[0]) == {"status_vat": "czynny", "podstawa": "zgłoszenie VAT-R"}
+    assert json.loads(wpis[0]) == {
+        "status_vat": "czynny",
+        "podstawa": "zgłoszenie VAT-R",
+        "czestotliwosc_jpk": "miesieczna",
+        "metoda_kasowa": False,
+    }
     assert json.loads(wpis[1]) == {
         "status_vat": "zwolniony",
         "podstawa": "zwolnienie z art. 113",
+        "czestotliwosc_jpk": None,
+        "metoda_kasowa": None,
         "powod": "wpisano czynny zamiast zwolnionego",
     }
 
@@ -298,7 +313,7 @@ def test_popraw_bez_powodu_odmawia_i_nie_rusza_wpisu(spolka):
 
     assert blad.value.kod == "podatki.status_vat_spolki"
     assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 3, 10)).wiersze == (
-        ("2027-01-01", "nadal", "czynny"),
+        ("2027-01-01", "nadal", "czynny", "miesięczna", "nie"),
     )
 
 
@@ -333,7 +348,7 @@ def test_popraw_okresu_z_zlozonym_jpk_odmawia(spolka):
 
     assert blad.value.kod == "podatki.status_vat_spolki_rozliczony"
     assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 3, 10)).wiersze == (
-        ("2027-01-01", "nadal", "czynny"),
+        ("2027-01-01", "nadal", "czynny", "miesięczna", "nie"),
     )
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'korekta_statusu_vat_spolki'"
@@ -351,11 +366,12 @@ def test_popraw_nie_blokuje_jpk_sprzed_poczatku_okresu(spolka):
     _popraw_na_zwolniony(cfg, conn)
 
     assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 3, 10)).wiersze == (
-        ("2027-01-01", "nadal", "zwolniony"),
+        ("2027-01-01", "nadal", "zwolniony", "—", "—"),
     )
 
 
 def _ustal(cfg, conn, od: date, status: str) -> None:
+    """Wpis tylko dla statusu czynny, bo każdy wołający go podaje; czynny wymaga odpowiedzi JPK i metody."""
     uslugi_vat_spolki.ustal(
         cfg,
         conn,
@@ -363,6 +379,8 @@ def _ustal(cfg, conn, od: date, status: str) -> None:
         obowiazuje_od=od,
         status_vat=status,
         podstawa="zgłoszenie VAT-R",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
     )
 
 
@@ -391,8 +409,8 @@ def test_przesuniecie_poczatku_domyka_poprzedni_okres_dniem_przed_nowym(spolka):
 
     dane = uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2026, 6, 1))
     assert dane.wiersze == (
-        ("2025-01-01", "2025-12-31", "czynny"),
-        ("2026-01-01", "nadal", "zwolniony"),
+        ("2025-01-01", "2025-12-31", "czynny", "miesięczna", "nie"),
+        ("2026-01-01", "nadal", "zwolniony", "—", "—"),
     )
     wpis = conn.execute(
         "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'korekta_statusu_vat_spolki'"
@@ -400,6 +418,8 @@ def test_przesuniecie_poczatku_domyka_poprzedni_okres_dniem_przed_nowym(spolka):
     assert json.loads(wpis[0]) == {
         "status_vat": "czynny",
         "podstawa": "zgłoszenie VAT-R",
+        "czestotliwosc_jpk": "miesieczna",
+        "metoda_kasowa": False,
         "obowiazuje_od": "2027-01-01",
         "poprzedni_obowiazuje_do": "2026-12-31",
     }
@@ -414,7 +434,7 @@ def test_przesuniecie_jedynego_okresu_bez_poprzedniego(spolka):
     _przesun_poczatek(cfg, conn, od=date(2027, 1, 1), nowy_od=date(2026, 1, 1))
 
     assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2026, 6, 1)).wiersze == (
-        ("2026-01-01", "nadal", "zwolniony"),
+        ("2026-01-01", "nadal", "zwolniony", "—", "—"),
     )
 
 
@@ -428,8 +448,8 @@ def test_przesuniecie_nie_wchodzi_przed_poczatek_poprzedniego_okresu(spolka):
 
     assert blad.value.kod == "podatki.status_vat_spolki"
     assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2026, 6, 1)).wiersze == (
-        ("2025-01-01", "2026-12-31", "czynny"),
-        ("2027-01-01", "nadal", "czynny"),
+        ("2025-01-01", "2026-12-31", "czynny", "miesięczna", "nie"),
+        ("2027-01-01", "nadal", "czynny", "miesięczna", "nie"),
     )
 
 
@@ -462,5 +482,127 @@ def test_przesuniecie_w_dol_do_okresu_z_zlozonym_jpk_odmawia(spolka):
 
     assert blad.value.kod == "podatki.status_vat_spolki_rozliczony"
     assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 3, 10)).wiersze == (
-        ("2027-01-01", "nadal", "czynny"),
+        ("2027-01-01", "nadal", "czynny", "miesięczna", "nie"),
     )
+
+
+def test_czynny_bez_czestotliwosci_i_metody_odmawia_bez_zapisu(spolka):
+    cfg, conn = spolka
+
+    with pytest.raises(NieprawidloweDaneError) as bez_czestotliwosci:
+        uslugi_vat_spolki.ustal(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("kartoteka statusu VAT: czynny bez częstotliwości"),
+            obowiazuje_od=_START,
+            status_vat="czynny",
+            podstawa="zgłoszenie VAT-R",
+        )
+    with pytest.raises(NieprawidloweDaneError) as bez_metody:
+        uslugi_vat_spolki.ustal(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("kartoteka statusu VAT: czynny bez metody"),
+            obowiazuje_od=_START,
+            status_vat="czynny",
+            podstawa="zgłoszenie VAT-R",
+            czestotliwosc_jpk="miesieczna",
+        )
+
+    assert bez_czestotliwosci.value.kod == "podatki.status_vat_spolki"
+    assert bez_metody.value.kod == "podatki.status_vat_spolki"
+    assert _ile(conn, "profil_vat_spolki") == 0
+
+
+def test_kwartalna_czynny_bez_odpowiedzi_o_metode_odmawia(spolka):
+    cfg, conn = spolka
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_spolki.ustal(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("kartoteka statusu VAT: kwartalna bez metody"),
+            obowiazuje_od=_START,
+            status_vat="czynny",
+            podstawa="zgłoszenie VAT-R",
+            czestotliwosc_jpk="kwartalna",
+            metoda_kasowa=None,
+        )
+
+    assert blad.value.kod == "podatki.profil"
+    assert _ile(conn, "profil_vat_spolki") == 0
+
+
+def test_nieczynny_z_odpowiedzia_o_jpk_odmawia(spolka):
+    """Zwolniony nie ma częstotliwości JPK ani metody kasowej: wpisana odpowiedź to sprzeczność, nie dane."""
+    cfg, conn = spolka
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_spolki.ustal(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("kartoteka statusu VAT: zwolniony z JPK"),
+            obowiazuje_od=_START,
+            status_vat="zwolniony",
+            podstawa="zwolnienie z art. 113",
+            czestotliwosc_jpk="miesieczna",
+        )
+
+    assert blad.value.kod == "podatki.status_vat_spolki"
+    assert _ile(conn, "profil_vat_spolki") == 0
+
+
+def test_kwartalna_czynny_daje_odczyt_z_czestotliwoscia_i_metoda(spolka):
+    """Kartoteka spółki niesie to samo, co profil JDG: odczyt metody przez wspólne miejsce
+    daje „kwartalna” i metodę, a nie cichą miesięczną."""
+    cfg, conn = spolka
+    uslugi_vat_spolki.ustal(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("kartoteka statusu VAT: kwartalna"),
+        obowiazuje_od=_START,
+        status_vat="czynny",
+        podstawa="zgłoszenie VAT-R",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=True,
+    )
+
+    okres = podatki_status_vat.na_dzien(conn, date(2027, 2, 1))
+
+    assert okres is not None
+    assert (okres.czestotliwosc_jpk, okres.metoda_kasowa) == ("kwartalna", True)
+
+
+def test_stary_wiersz_bez_odpowiedzi_odmawia_i_daje_sie_poprawic(spolka):
+    """Wiersz sprzed migracji 0480: nowe kolumny są puste. Odczyt zwraca `None`, a metoda
+    kasowa nie zgaduje „nie”: `metoda_kasowa_w_dniach` odmawia, a `popraw` uzupełnia wpis."""
+    cfg, conn = spolka
+    conn.execute(
+        "INSERT INTO profil_vat_spolki (obowiazuje_od, obowiazuje_do, status_vat, podstawa) "
+        "VALUES ('2027-01-01', NULL, 'czynny', 'zgłoszenie VAT-R')"
+    )
+    conn.commit()
+
+    okres = podatki_status_vat.na_dzien(conn, date(2027, 6, 1))
+    assert okres is not None
+    assert (okres.czestotliwosc_jpk, okres.metoda_kasowa) == (None, None)
+    assert podatki_profil.metoda_kasowa_w_dniach(conn, [date(2027, 6, 1)]) is None
+    assert uslugi_vat_spolki.dane(cfg, conn, dzisiaj=date(2027, 6, 1)).wiersze == (
+        ("2027-01-01", "nadal", "czynny", "brak odpowiedzi", "brak odpowiedzi"),
+    )
+
+    uslugi_vat_spolki.popraw(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("kartoteka statusu VAT: uzupełnienie starego wiersza"),
+        obowiazuje_od=date(2027, 1, 1),
+        status_vat="czynny",
+        podstawa="zgłoszenie VAT-R",
+        powod="uzupełnienie odpowiedzi sprzed migracji",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+    )
+
+    poprawiony = podatki_status_vat.na_dzien(conn, date(2027, 6, 1))
+    assert (poprawiony.czestotliwosc_jpk, poprawiony.metoda_kasowa) == ("kwartalna", False)
+    assert podatki_profil.metoda_kasowa_w_dniach(conn, [date(2027, 6, 1)]) is False

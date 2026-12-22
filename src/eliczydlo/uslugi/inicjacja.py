@@ -774,7 +774,7 @@ def _czynnosci_wlasciciela(
     if cfg.forma_prawna == "sp_cywilna":
         czynnosci.append(
             f'Wpisz wspólników i ich udziały: eliczydlo --config "{plik}" '
-            "spolka wspolnik dodaj --nazwa <nazwa> --udzial L/M --forma liniowy albo skala "
+            'spolka wspolnik dodaj --nazwa "<nazwa>" --udzial L/M --forma liniowy albo skala '
             "--od-dnia RRRR-MM-DD (pierwszy dzień udziału). PIT płaci każdy wspólnik od swojego udziału, "
             "więc zaliczki liczy `spolka zaliczki policz` dopiero z listą wspólników."
         )
@@ -802,8 +802,13 @@ def _czynnosci_wlasciciela(
         )
         czynnosci.append(
             f'Załóż pierwszy okres obrotowy: eliczydlo --config "{plik}" ksiegi okres otworz '
-            f"--nazwa <nazwa> --od {cfg.data_rozpoczecia.isoformat()} --do <koniec>. "
+            f'--nazwa "<nazwa>" --od {cfg.data_rozpoczecia.isoformat()} --do <koniec>. '
             "Koniec to ta sama data, którą wpisujesz w [rok_obrotowy] koniec."
+        )
+        czynnosci.append(
+            f'Wskaż osobę odpowiedzialną za zapisy: eliczydlo --config "{plik}" ksiegi osoba ustal '
+            f'--nazwa "<imię i nazwisko>" --od {cfg.data_rozpoczecia.isoformat()}. '
+            "Program nie zgaduje tej osoby; bez niej dziennik nie przyjmuje zapisów."
         )
         czynnosci.append(
             f'Załóż plan kont: eliczydlo --config "{plik}" ksiegi konto zasiej '

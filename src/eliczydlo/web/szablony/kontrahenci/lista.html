@@ -1,5 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
+{% from "kontrahenci/_listy_zaplat.html" import do_zaplaty_tabela, wybor_faktury, wybor_identyfikatora, do_cofniecia_blok %}
 {% block tytul %}Kontrahenci{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Biała lista VAT ({{ okres }}, faktury od progu ustawowego).</p>{% endblock %}
@@ -50,7 +51,7 @@
 <section aria-labelledby="naglowek-gus">
   <div class="karta-naglowek"><h2 id="naglowek-gus">Sprawdź w GUS i VIES</h2></div>
   <p class="przytlumiony">REGON (GUS BIR1) poda nazwę, adres i REGON kontrahenta; VIES potwierdza rejestrację VAT UE nabywcy (art. 42 ust. 1 pkt 1 ustawy o VAT). Oba sprawdzenia idą przez worker (strona nie ma łączności z rejestrami); GUS domyślnie działa w środowisku testowym, środowisko produkcyjne wymaga klucza z sekretów.</p>
-  <form method="post" action="/kontrahenci/sprawdz-gus" hx-post="/kontrahenci/sprawdz-gus" hx-target="#zadanie-gus" class="w-wierszu">
+  <form method="post" action="/kontrahenci/sprawdz-gus" hx-post="/kontrahenci/sprawdz-gus" hx-target="#zadanie-gus" class="w-wierszu" data-nowy-token>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_gus }}">
     <div class="pole"><label for="nip-gus">NIP</label>
@@ -60,7 +61,7 @@
     <button type="submit">Sprawdź w GUS</button>
   </form>
   <div id="zadanie-gus" aria-live="polite"></div>
-  <form method="post" action="/kontrahenci/sprawdz-vies" hx-post="/kontrahenci/sprawdz-vies" hx-target="#zadanie-vies" class="w-wierszu">
+  <form method="post" action="/kontrahenci/sprawdz-vies" hx-post="/kontrahenci/sprawdz-vies" hx-target="#zadanie-vies" class="w-wierszu" data-nowy-token>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_vies }}">
     <div class="pole"><label for="kod-vat">Kod VAT UE</label>
@@ -97,44 +98,8 @@
 
 <section aria-labelledby="naglowek-do-zaplaty">
   <div class="karta-naglowek"><h2 id="naglowek-do-zaplaty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#karta"/></svg>Do zapłaty — rachunki do sprawdzenia</h2></div>
-  <p class="przytlumiony">Faktury powyżej {{ prog_mpp }} zł, dla których nie ma jeszcze potwierdzenia rachunku w wykazie MF. Zapłata na rachunek spoza wykazu wyklucza wydatek z kosztów uzyskania przychodu.</p>
-  {% for z in zbiorcze_do_zaplaty %}
-  <p class="przelew-zbiorczy">Przelew za wszystkie faktury z listy od dostawcy NIP {{ z.nip }}: tytuł „{{ z.tytul }}”. {{ z.zdanie }}</p>
-  {% endfor %}
-  {% if do_zaplaty %}
-  <div class="tabela-przewijana">
-    <table class="tabela" id="do-zaplaty">
-      <thead><tr><th scope="col">Faktura</th><th scope="col">Dostawca</th><th scope="col">NIP</th><th scope="col" class="liczba">Brutto</th><th scope="col">Wystawiona</th><th scope="col">Tytuł przelewu</th><th scope="col">Komunikat MPP</th><th scope="col">Art. 108g</th><th scope="col">Sprawdź rachunek</th></tr></thead>
-      <tbody>
-      {% for f in do_zaplaty %}
-        <tr>
-          <td data-label="Faktura">{{ f.faktura }}</td>
-          <td data-label="Dostawca">{{ f.dostawca }}</td>
-          <td data-label="NIP">{{ f.nip }}</td>
-          <td data-label="Brutto" class="liczba">{{ f.brutto }}</td>
-          <td data-label="Wystawiona">{{ f.wystawiona }}</td>
-          <td data-label="Tytuł przelewu">{{ f.tytul }}</td>
-          <td data-label="Komunikat MPP">{{ f.mpp }}</td>
-          <td data-label="Art. 108g">{{ f.art108g }}</td>
-          <td data-label="Sprawdź rachunek">
-            <form method="post" action="/kontrahenci/sprawdz-rachunek" hx-post="/kontrahenci/sprawdz-rachunek" hx-target="#zadanie-rachunek-{{ f.id }}" class="w-wierszu">
-              <input type="hidden" name="csrf" value="{{ csrf }}">
-              <input type="hidden" name="token_operacji" value="{{ f.token }}">
-              <input type="hidden" name="faktura_zakupu_id" value="{{ f.id }}">
-              <div class="pole"><label for="rachunek-{{ f.id }}" class="wizualnie-ukryty">Numer rachunku z faktury {{ f.faktura }}</label>
-              <input type="text" id="rachunek-{{ f.id }}" name="rachunek" inputmode="numeric" autocomplete="off" placeholder="Numer rachunku z faktury" required></div>
-              <button type="submit">Sprawdź rachunek</button>
-            </form>
-            <div id="zadanie-rachunek-{{ f.id }}" aria-live="polite"></div>
-          </td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Brak faktur czekających na sprawdzenie rachunku.</p>
-  {% endif %}
+  <p class="przytlumiony">Faktury zakupu do zapłaty, każda z oznaczeniem progu {{ prog_transakcji }} zł i stanu sprawdzenia rachunku w wykazie MF. Zapłata na rachunek spoza wykazu wyklucza wydatek z kosztów uzyskania przychodu.</p>
+  {{ do_zaplaty_tabela(do_zaplaty, zbiorcze_do_zaplaty, csrf, false) }}
 </section>
 
 <section aria-labelledby="naglowek-zaplata">
@@ -145,7 +110,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaw_nr }}">
     <div class="pole"><label for="zaw-nr-faktura">Faktura</label>
-    <select id="zaw-nr-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto }}</option>{% endfor %}</select></div>
+    {{ wybor_faktury("zaw-nr-faktura", "faktura_zakupu_id", do_zaplaty, false) }}</div>
     <div class="pole"><label for="zaw-nr-rachunek">Rachunek, na który zapłacono</label>
     <input type="text" id="zaw-nr-rachunek" name="rachunek" inputmode="numeric" autocomplete="off" placeholder="Numer rachunku z faktury" required></div>
     <div class="pole"><label for="zaw-nr-data">Data złożenia ZAW-NR</label>
@@ -157,7 +122,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaplata }}">
     <div class="pole"><label for="zaplata-faktura">Faktura</label>
-    <select id="zaplata-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto }}</option>{% endfor %}</select></div>
+    {{ wybor_faktury("zaplata-faktura", "faktura_zakupu_id", do_zaplaty, false) }}</div>
     <div class="pole"><label for="zaplata-data">Data zapłaty</label>
     <input type="date" id="zaplata-data" name="data_zaplaty" required></div>
     <div class="pole"><label for="zaplata-kwota">Kwota zapłaty gotówką, zł</label>
@@ -167,16 +132,14 @@
   <div id="zadanie-zaplata" aria-live="polite"></div>
   <form method="get" action="/kontrahenci/komunikat-kosztu" hx-get="/kontrahenci/komunikat-kosztu" hx-target="#komunikat-kosztu" class="w-wierszu">
     <div class="pole"><label for="komunikat-faktura">Faktura</label>
-    <select id="komunikat-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto }}</option>{% endfor %}</select></div>
+    {{ wybor_faktury("komunikat-faktura", "faktura_zakupu_id", do_zaplaty, false) }}</div>
     <button type="submit">Pokaż komunikat kosztu</button>
   </form>
   <div id="komunikat-kosztu" aria-live="polite"></div>
-  <form method="post" action="/kontrahenci/identyfikator-zbiorczy" hx-post="/kontrahenci/identyfikator-zbiorczy" hx-target="#zadanie-identyfikator">
+  <form method="post" action="/kontrahenci/identyfikator-zbiorczy" hx-post="/kontrahenci/identyfikator-zbiorczy" hx-target="#zadanie-identyfikator" data-nowy-token-po-konflikcie>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_identyfikator }}">
-    <fieldset><legend>Faktury jednego dostawcy, co najmniej dwie (identyfikator zbiorczy KSeF)</legend>
-    {% for f in do_zaplaty %}<label><input type="checkbox" name="faktury" value="{{ f.id }}"> {{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto }}</label><br>{% endfor %}
-    </fieldset>
+    {{ wybor_identyfikatora(do_zaplaty, false) }}
     <div class="pole"><label for="identyfikator-potwierdzenie">Wpisz dokładnie: {{ fraza_identyfikator }}</label>
     <input type="text" id="identyfikator-potwierdzenie" name="potwierdzenie" autocomplete="off" required></div>
     <button type="submit">Wygeneruj identyfikator zbiorczy w KSeF</button>
@@ -185,6 +148,8 @@
   {% else %}
   <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Brak faktur na liście „Do zapłaty”, więc nie ma czego zapisać.</p>
   {% endif %}
+  {{ do_cofniecia_blok(do_cofniecia, token_cofnij_zaplate, csrf, false) }}
+  <div id="zadanie-cofnij-zaplate" aria-live="polite"></div>
 </section>
 
 <section aria-labelledby="naglowek-rachunki">

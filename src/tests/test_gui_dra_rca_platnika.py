@@ -54,6 +54,10 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True, mzp: 
     cfg = _cfg(tmp_path)
     # Dane osoby fizycznej z `[podatnik]` (DRA bierze je z configu), data zgodna z PESEL-em.
     cfg.dane_surowe["podatnik"].update(imie="Jan", nazwisko="Testowy", data_urodzenia=date(1975, 3, 15))
+    # Płatnik DRA musi mieć nazwę skróconą (II.p6) także jako JDG, a zasiłek wypłacany przez płatnika wymaga
+    # jawnej decyzji o wynagrodzeniu (V.02). Program tych wartości nie zgaduje, więc fikstura podaje je wprost.
+    # Żaden test tego okna nie asertuje kwoty V.02, więc wartość `true` nie zmienia oczekiwań.
+    cfg.dane_surowe["zus"] = {"nazwa_skrocona_platnika": "Testowa JDG", "platnik_pobiera_wynagrodzenie": True}
     sciezka_bazy = tmp_path / "test.db"
     # Kopia potwierdzenia leży obok bazy (`cfg.katalog_zalacznikow`), więc konfiguracja zna jej ścieżkę.
     cfg.dane_surowe["sciezki"]["baza_danych"] = str(sciezka_bazy)

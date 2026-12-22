@@ -320,6 +320,55 @@ def test_odnotowanie_bez_kwartalu_odmawia(qtbot, watek_oss):
     assert ekran._przycisk_zlozenie.isEnabled(), "odmowa nie może zostawić ekranu zajętego"
 
 
+def test_zgoda_na_zamkniety_okres_odznacza_sie_po_udanej_rejestracji(qtbot, watek_oss, pomost_zadan, monkeypatch):
+    """Rejestracja od 1.01.2027 na pustej bazie idzie bez odmowy. Pole zgody na zamknięty okres po udanym zapisie
+    ma być odznaczone: następna rejestracja w tym oknie nie przechodzi cicho z zaznaczoną zgodą. Skutek w bazie:
+    jedna rejestracja."""
+    cfg, watek, sciezka_bazy = watek_oss
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", lambda *a, **k: True)
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._dzien_rejestracji.setText("2027-01-01")
+    ekran._potwierdz_zamkniete_rejestracja.setChecked(True)
+    with pomost_zadan.czekaj_na(qtbot, _POL_REJESTRACJA, timeout=5000):
+        ekran.zarejestruj()
+    assert "Rejestracja w OSS od 2027-01-01 zapisana." in ekran._wynik.toPlainText()
+    assert ekran._potwierdz_zamkniete_rejestracja.isChecked() is False
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT data_rejestracji FROM oss_rejestracja").fetchall() == [("2027-01-01",)]
+    finally:
+        conn.close()
+
+
+def test_zgoda_na_zamkniety_okres_odznacza_sie_po_udanej_korekcie(qtbot, watek_oss, pomost_zadan, monkeypatch):
+    """Korekta zakończenia otwartej rejestracji bez wierszy w zamkniętym okresie idzie bez odmowy. Pole zgody
+    na zamknięty okres odznacza się po zapisie, a data zakończenia trafia do bazy."""
+    cfg, watek, sciezka_bazy = watek_oss
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", lambda *a, **k: True)
+    conn = db.polacz(sciezka_bazy)
+    conn.execute("INSERT INTO oss_rejestracja (data_rejestracji) VALUES ('2026-12-01')")
+    conn.commit()
+    conn.close()
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._korekta_zakonczenia.setText("2027-02-01")
+    ekran._korekta_potwierdz_zamkniete.setChecked(True)
+    with pomost_zadan.czekaj_na(qtbot, _POL_KOREKTA, timeout=5000):
+        ekran.popraw_rejestracje()
+    assert "Data rejestracji i zakończenia w OSS poprawiona." in ekran._wynik.toPlainText()
+    assert ekran._korekta_potwierdz_zamkniete.isChecked() is False
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT data_zakonczenia FROM oss_rejestracja").fetchall() == [("2027-02-01",)]
+    finally:
+        conn.close()
+
+
 def test_miesiac_ioss_nie_ma_wartosci_domyslnej(qtbot, watek_oss):
     """Lista miesiąca IOSS startuje na pustym wyborze, a nie na „1”: program nie zgaduje miesiąca deklaracji.
     MUTACJA: przywróć pozycję „1” jako pierwszą w `_miesiace()` (albo usuń `_NAPIS_WYBIERZ_MIESIAC`) — test czerwienieje."""

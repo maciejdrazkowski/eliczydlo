@@ -304,8 +304,10 @@ def test_dodanie_z_dialogu_zapisuje_wiersz_i_odswieza_ekran(
     qtbot.addWidget(ekran)
 
     def _exec_wypelniony(self):
+        # Inny płatnik niż zasiana informacja (NIP 5252248481). Drugi wpis tego samego NIP-u, rodzaju i źródła za rok
+        # odmawia (`podatki.pit37.zapisz`), a ten test chce dwóch różnych płatników w jednej sumie daniny.
         self._platnik.setText("Pracodawca Testowy Sp. z o.o.")
-        self._nip.setText("5252248481")
+        self._nip.setText("1070000434")
         self._przychod.setText("15000,00")
         self._koszty.setText("3000,00")
         self._dochod.setText("12000,00")

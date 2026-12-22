@@ -46,6 +46,15 @@ def _ksiega_z_wynagrodzeniem(conn):
     return kpir_widok.wiersze_roku(conn, 2026)
 
 
+def _zaznacz_wiersz(ekran, wiersz):
+    """Zaznacza wiersz w tabeli jak klik użytkownika: sygnał selectionChanged sam ustawia szczegóły i przycisk."""
+    for numer in range(ekran._model.rowCount()):
+        if ekran._model.wiersz(numer) == wiersz:
+            ekran._tabela.selectRow(numer)
+            return
+    raise AssertionError(f"wiersz {wiersz.id} nie jest w tabeli")
+
+
 def test_przycisk_natury_aktywny_tylko_przy_wierszu_z_kol14(qtbot, conn):
     wiersze = _ksiega_z_wynagrodzeniem(conn)
     ekran = EkranKsiega()
@@ -55,11 +64,11 @@ def test_przycisk_natury_aktywny_tylko_przy_wierszu_z_kol14(qtbot, conn):
     wynagrodzenie = next(w for w in wiersze if w.kol14_wynagrodzenia != 0)
     zwykly = next(w for w in wiersze if w.kol14_wynagrodzenia == 0)
 
-    ekran._ustaw_szczegoly(zwykly)
-    assert ekran._przycisk_natura.isEnabled() is False
-
-    ekran._ustaw_szczegoly(wynagrodzenie)
+    _zaznacz_wiersz(ekran, wynagrodzenie)
     assert ekran._przycisk_natura.isEnabled() is True
+
+    _zaznacz_wiersz(ekran, zwykly)
+    assert ekran._przycisk_natura.isEnabled() is False
 
 
 def test_zatwierdzona_kwota_idzie_sygnalem_z_id_wpisu(qtbot, conn, monkeypatch):
@@ -68,7 +77,7 @@ def test_zatwierdzona_kwota_idzie_sygnalem_z_id_wpisu(qtbot, conn, monkeypatch):
     qtbot.addWidget(ekran)
     ekran.ustaw_wiersze(2026, wiersze)
     wynagrodzenie = next(w for w in wiersze if w.kol14_wynagrodzenia != 0)
-    ekran._ustaw_szczegoly(wynagrodzenie)
+    _zaznacz_wiersz(ekran, wynagrodzenie)
 
     monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: ("4826,00", True))
     with qtbot.waitSignal(ekran.natura_zadana, timeout=1000) as zlapany:
@@ -81,7 +90,7 @@ def test_anulowany_dialog_nie_emituje_sygnalu(qtbot, conn, monkeypatch):
     ekran = EkranKsiega()
     qtbot.addWidget(ekran)
     ekran.ustaw_wiersze(2026, wiersze)
-    ekran._ustaw_szczegoly(next(w for w in wiersze if w.kol14_wynagrodzenia != 0))
+    _zaznacz_wiersz(ekran, next(w for w in wiersze if w.kol14_wynagrodzenia != 0))
 
     monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: ("", False))
     emisje = []

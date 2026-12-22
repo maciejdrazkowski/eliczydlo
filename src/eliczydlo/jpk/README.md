@@ -40,11 +40,19 @@ JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status 
 
 P_67 (obniżenie zobowiązania z art. 108d ustawy o VAT) wpisuje się w JPK_V7M, gdy za okres zapisano zapłatę z rachunku VAT przed terminem (`obnizenie_zobowiazania_vat`, migracja 0246). Kwota S nie wchodzi do schemy: P_51 zostaje z Z, a zapłaca się pomniejszoną kwotę. `DaneOkresuJPK.vat_naliczony_zaplacony_mpp` to licznik udziału z art. 108c ust. 2 (faktury zakupu zapłacone w MPP), bez zmiany pliku.
 
-Dostawa, której generator nie wykazał w pliku (WDT albo eksport, dla którego brakuje
-stawki krajowej), nie znika po cichu: `jpk v7m`, `jpk v7k`, okno i strona
-wypisują ją razem z treścią odmowy (`DaneOkresuJPK.odmowy_pozycji`). Plik zapisuje się bez
-tej dostawy, bo reszta JPK powstaje. Strona nie daje pobrania, gdy są takie pozycje: pokazuje
-ścieżkę zapisanego pliku i pozycje.
+WDT albo eksport (z faktury albo z przemieszczenia), który za okres wchodzi ze stawką krajową bez wpisanej albo
+potwierdzonej stawki (migracja 0285), stoi w `DaneOkresuJPK.odmowy_pozycji` z numerem dokumentu i poleceniem
+`rejestr-vat stawka-krajowa` (faktura) albo `rejestr-vat przemieszczenie-stawka` (przemieszczenie). Zbieranie danych
+nie rzuca wyjątku, więc podgląd, uzgodnienie i rozliczenia działają dalej. Odmawia dopiero tworzenie pliku:
+`uslugi.jpk.generuj_v7m` i `generuj_v7k`, a także wysyłka, przed zapisem pliku i wiersza deklaracji (kod
+`jpk.brak_stawki_krajowej`). Plik bez takiej dostawy zaniżałby podatek (art. 42 ust. 12 ustawy o VAT).
+W JPK_V7K plik za miesiąc 1 albo 2 kwartału zbiera tylko własną ewidencję, więc odmowa pozycji z miesiąca 3 (np. eksport
+bez dowodu i ze stawką do potwierdzenia, wchodzący w grudniu) nie blokuje tych plików. Plik za miesiąc 3, który niesie
+deklarację, odmawia za cały kwartał, bo jego sumy obejmują trzy miesiące.
+`DaneOkresuJPK.uwagi_pozycji` to uwagi o WDT z przemieszczenia: brak dowodu wywozu w miesiącu obowiązku, dowód po
+terminie (korekta z art. 42 ust. 12a) i dostawa wypadająca z okresu stawki krajowej. Nie blokują pliku ani VAT-UE.
+`jpk v7m`, `jpk v7k`, okno i strona wypisują je obok zapisanego pliku. Strona nie daje wtedy pobrania: pokazuje
+ścieżkę zapisanego pliku i listę.
 
 ## JPK_PKPIR(3) — `jpk.pkpir`
 

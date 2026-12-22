@@ -122,6 +122,7 @@ from eliczydlo.podatki import zaliczki_sposob, zeznanie_plik
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
+from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import okres_dzialalnosci as uslugi_okres_dzialalnosci
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -872,11 +873,29 @@ def _zalegle_zgloszenia_zus(
     return wynik
 
 
+def _brak_xml_zakupu_w_okresie(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy okres ma zakup, którego XML nie ma na tym komputerze: `korekty_vat` zapisuje go jako `brak_xml`.
+    Taki zakup nie daje K_46, więc kwota wpłaty VAT z kopii byłaby zaniżona."""
+    return any(
+        w.rodzaj == "brak_xml" and w.strona == "zakup"
+        for w in uslugi_korekty_vat.wyjasnienia_okresu(conn, okres)
+    )
+
+
+_ZDANIE_BRAK_XML_NA_KOPII = (
+    "XML faktury zakupu w tym okresie nie leży na tym komputerze, więc K_46 nie jest policzony. "
+    "Wpłata VAT z kopii byłaby zaniżona; sprawdź ją na serwerze."
+)
+
+
 def zaleglosci(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date | None = None
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date | None = None, z_kopii: bool = False
 ) -> Zaleglosci:
     """Wszystkie obowiązki po terminie od `cfg.data_rozpoczecia` do
     `dzisiaj` (domyślnie dzień z zegara). Czysty odczyt — nic nie mutuje.
+
+    `z_kopii=True` to liczenie na kopii laptopa, bez XML faktur zakupu. Wpłata VAT okresu z brakującym XML
+    zakupu idzie wtedy do `nie_sprawdzono`, a nie do kwoty, bo K_46 nie da się policzyć bez tego pliku.
 
     Termin przypadający DZIŚ nie jest zaległy: zaległe jest to, czego
     termin efektywny jest wcześniejszy niż `dzisiaj`."""
@@ -1423,6 +1442,8 @@ def zaleglosci(
                 # P_51 kwartału czyta się w tym samym `try`: brak P_39 to pozycja „nie sprawdzono” z powodem,
                 # a nie wyjątek, który wywraca cały ekran zaległości.
                 try:
+                    if z_kopii and _brak_xml_zakupu_w_okresie(conn, okres):
+                        raise NieprawidloweDaneError(_ZDANIE_BRAK_XML_NA_KOPII, kod="zaleglosci.brak_xml_na_kopii")
                     dane_kwartalu = jpk_dane.zbierz_kwartal(
                         conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
                     )
@@ -1467,6 +1488,8 @@ def zaleglosci(
                 )
             )
         try:
+            if z_kopii and _brak_xml_zakupu_w_okresie(conn, okres):
+                raise NieprawidloweDaneError(_ZDANIE_BRAK_XML_NA_KOPII, kod="zaleglosci.brak_xml_na_kopii")
             nalezny_vat = jpk_dane.nalezny_vat_po_obnizeniu(
                 conn,
                 okres,

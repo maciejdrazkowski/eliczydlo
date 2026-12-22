@@ -769,3 +769,48 @@ def test_faktura_do_paragonu_z_kpir_innej_kwoty_zostaje_niewyjasniona(conn):
     assert raport.suma_jpk_netto_sprzedaz == Decimal("0")
     assert raport.roznica_niewyjasniona == Decimal("500.00")
     assert raport.zgodne is False
+
+
+def test_korekta_eur_czesc_oss_liczona_ze_znakiem_wiersza(conn):
+    # Ręcznie: korekta FK w EUR. Przed: linia krajowa 23 % 1000 EUR i linia OSS (WSTO) 1000 EUR. Po: obie 900 EUR.
+    # Netto w walucie ze znakiem wiersza: -1000 - 1000 + 900 + 900 = -200 EUR. Zmiana OSS: -100 EUR.
+    # Kurs PIT 4,30: KPiR za korektę to -200 x 4,30 = -860,00 zł. Kurs VAT 4,20: netto OSS z rejestru -100 x 4,20 = -420,00 zł.
+    # Część OSS po kursie PIT: -860,00 x (-100 / -200) = -430,00 zł. Przed poprawką mianownik to suma bez znaku (3800 EUR),
+    # więc wychodziło 22,63 zł.
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn,
+        data="2026-10-05",
+        pozycje=(
+            ("23", "1000.00", "230.00"),
+            ("np I", "1000.00", "0.00"),
+            ("23", "900.00", "207.00"),
+            ("np I", "900.00", "0.00"),
+        ),
+    )
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET stan_przed = 1 WHERE faktura_id = ? AND lp IN (1, 2)", (faktura_id,)
+    )
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET oss_rodzaj = 'wsto', oss_stawka_panstwa = '19', "
+        "oss_zrodlo_stawki = 'test: DE 19 %' WHERE faktura_id = ? AND lp IN (2, 4)",
+        (faktura_id,),
+    )
+    conn.commit()
+    netto_waluty = uzgodnienie._netto_pozycji(conn, faktura_id)
+    assert netto_waluty == Decimal("-200.00")
+    f = uzgodnienie._Faktura(
+        numer="FK/2026/1",
+        waluta="EUR",
+        pit=Decimal("-860.00"),
+        netto_rejestru=Decimal("-420.00"),
+        oss_netto=Decimal("-420.00"),
+        kurs_vat=Decimal("4.20"),
+        netto_waluty=netto_waluty,
+        bez_kwot=False,
+        zaliczkowa=False,
+        rozliczeniowa=False,
+        kasowa=False,
+        fp=False,
+        wywoz=False,
+    )
+    assert uzgodnienie._oss_w_kpir(f) == Decimal("-430.00")

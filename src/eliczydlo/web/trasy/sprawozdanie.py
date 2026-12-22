@@ -160,17 +160,22 @@ def _zapis_formularza(
     okres_id: int | None,
 ) -> Response:
     """Zapis przez tę samą funkcję co CLI. Błąd danych (zła data, liczba, członek) wraca na
-    stronę z komunikatem; powtórka tokenu nie zapisuje drugi raz."""
+    stronę z komunikatem i zwalnia token, bo odmowa przychodzi przed zapisem; poprawiony formularz pod
+    tym samym tokenem ma się zapisać. Wyjątek domenowy idzie do `jednorazowo`, nie jest łapany tutaj."""
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            try:
-                wykonaj_zapis(kon)
-            except (NieprawidloweDaneError, KsiegiError) as blad:
-                return {"blad": str(blad)}
+            wykonaj_zapis(kon)
             return {"tekst": f"{tytul} zapisany."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, operacja, token, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            operacja,
+            token,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, _kod = widok_wyniku(wynik, stan, tytul)
         return _strona(request, kon, kurs_eur=kurs_eur, wynik=(opis["rodzaj"], opis["tekst"]), okres_id=okres_id)
 

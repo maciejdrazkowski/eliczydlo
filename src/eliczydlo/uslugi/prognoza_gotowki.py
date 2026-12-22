@@ -970,7 +970,7 @@ def _zakupy_prognozy(
     conn: sqlite3.Connection, na_dzien: date
 ) -> tuple[ZakupNieoplaccony, ...]:
     """Nieopłacone faktury zakupu: bez dopasowanej pozycji wyciągu i bez
-    pominięcia. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak
+    pominięcia. Faktura wycofana (art. 17) nie jest zobowiązaniem i nie wchodzi do prognozy. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak
     raport rozrachunków czyta termin sprzedaży; bez terminu nie ma daty.
     Korekta bez własnej płatności wchodzi w należność faktury, którą koryguje, tak jak w sprzedaży
     (`bank.rozrachunki`): jedna pozycja z kwotą brutto obu dokumentów i terminem pierwotnej. Korekta zerująca
@@ -980,7 +980,8 @@ def _zakupy_prognozy(
         """
         SELECT id, nr_ksef, numer_faktury, sprzedawca_nazwa, waluta
           FROM faktura_zakupu AS f
-         WHERE NOT EXISTS (
+         WHERE f.anulowany_powod IS NULL
+           AND NOT EXISTS (
                    SELECT 1 FROM wyciag_pozycja AS w
                     WHERE w.faktura_zakupu_id = f.id
                )

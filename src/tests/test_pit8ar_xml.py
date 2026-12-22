@@ -552,6 +552,7 @@ def test_czy_ryczalt_zlecenia_granica_progu_po_naleznosci_umowy():
     # Zero to pozycja bez wynagrodzenia (sam zasiłek płatnika albo sam przychód PPK): nie idzie ryczałtem.
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("0"), Decimal("200"), prog, pracownik_platnika=False)
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_o_dzielo", Decimal("0.00"), Decimal("200"), prog, pracownik_platnika=False)
+    assert obliczenia.czy_ryczalt_zlecenia("powolanie", Decimal("200"), Decimal("200"), prog, pracownik_platnika=False)
 
 
 def test_czy_ryczalt_zlecenia_pracownik_platnika_dostaje_skale():

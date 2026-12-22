@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -158,8 +159,14 @@ class EkranIleOdlozyc(QWidget):
         przycisk_pusty_cta.clicked.connect(self._pole_okres.setFocus)
         self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
 
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i użyj „Odśwież kopię” na pasku nad oknem, potem wpisz okres ponownie.",
+            parent=self,
+        )
+
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
+        uklad.addWidget(self._banner_polaczenia)
         uklad.addLayout(pasek_okres)
         uklad.addWidget(self._pusty_stan)
         uklad.addWidget(self._karta_wplat, 1)
@@ -201,6 +208,7 @@ class EkranIleOdlozyc(QWidget):
             return
         self._dane = None
         self._zestawienie = None
+        self._banner_polaczenia.hide()
         self._odczyty_w_toku = 2
         self._pokazano_wyniki(True)
         self._ustaw_zajety(True)
@@ -305,6 +313,9 @@ class EkranIleOdlozyc(QWidget):
         self._etykieta_razem.setText("Odłóż razem: NIE WIADOMO — błąd wczytywania.")
         self._etykieta_uwagi.setText("")
         self._zakoncz_odczyt()
+        # Odczyt bez połączenia to baner, nie okno błędu. Kwoty poprzedniego okresu są już wyczyszczone.
+        if self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     def _blad_zestawienia(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -316,6 +327,8 @@ class EkranIleOdlozyc(QWidget):
             "NIE WIADOMO — błąd wczytywania zestawienia. Zmień okres albo spróbuj ponownie."
         )
         self._zakoncz_odczyt()
+        if self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     # --- stan przycisków ---

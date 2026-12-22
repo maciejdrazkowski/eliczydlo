@@ -33,7 +33,7 @@ from eliczydlo.podatki import (
     zaliczki_sposob,
 )
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 from tests.test_podatki_danina_solidarnosciowa import _wplac_zdrowotna
 
 NIP_PODATNIKA = "1122003017"
@@ -47,6 +47,7 @@ ROK = 2026
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
     zasiej_zbieg_tytulow(polaczenie)
     zasiej_pit11_bez_wyplat(polaczenie, rok=ROK)
     yield polaczenie
@@ -354,6 +355,7 @@ def test_pesel_malzonka_z_napisow_idzie_do_pit36_i_pit_o(tmp_path, conn: sqlite3
         _cfg(tmp_path),
         conn,
         ROK,
+        kontekst=kontekst_testowy("zeznanie PIT-36 w teście"),
         wojewodztwo="mazowieckie",
         powiat="Testowy",
         gmina="Testowa",
@@ -1340,6 +1342,7 @@ def test_napisy_z_nieznanym_stanem_cywilnym_odmawiaja(tmp_path, conn: sqlite3.Co
             _cfg(tmp_path),
             conn,
             ROK,
+            kontekst=kontekst_testowy("zeznanie PIT-36 w teście"),
             wojewodztwo="mazowieckie",
             powiat="Testowy",
             gmina="Testowa",

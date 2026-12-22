@@ -60,6 +60,8 @@ def _zaliczka(brutto: str) -> DaneZaliczki:
 def _zal(brutto: str) -> DaneFaktury:
     return DaneFaktury(
         numer="ZAL/2026/2",
+        jst=False,
+        gv=False,
         data_wystawienia=_DATA,
         data_sprzedazy=_DATA,
         miejsce_wystawienia="Warszawa",
@@ -81,6 +83,8 @@ def _roz(zaliczka_brutto: str) -> DaneFaktury:
     )
     return DaneFaktury(
         numer="FV/2026/3",
+        jst=False,
+        gv=False,
         data_wystawienia=_DATA,
         data_sprzedazy=_DATA,
         miejsce_wystawienia="Warszawa",
