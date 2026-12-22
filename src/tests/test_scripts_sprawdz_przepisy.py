@@ -761,6 +761,38 @@ def test_main_zwraca_jeden_gdy_zrodla_niedostepne(monkeypatch: pytest.MonkeyPatc
     assert sprawdz_przepisy.main(["--od", OD]) == 1
 
 
+def test_pelny_bieg_odpytuje_kazde_zrodlo_i_zapisuje_wynik_kazdej_kontroli() -> None:
+    """Pełny bieg czyta każde źródło (ELI, frazy tytułów, trzy kanały ZUS, GUS, KSeF) i zostawia wpis
+    o rejestrze reguł i certyfikacie. Liczba zgłoszeń tego nie pokaże: zera z kontroli też dają zero."""
+    zrodla = zrodla_zlote()
+    raport = sprawdz_przepisy.sprawdz(zrodla, od=OD, dzisiaj=DZIEN_BIEGU)
+    wymagane = {
+        sprawdz_przepisy.adres_zmian(OD),
+        sprawdz_przepisy.ADRES_RSS_GUS,
+        sprawdz_przepisy.ADRES_RELEASEY_KSEF,
+        *(adres for adres, _nazwa in sprawdz_przepisy.ADRESY_RSS_ZUS),
+        *(sprawdz_przepisy.adres_szukania(fraza.fraza) for fraza in sprawdz_przepisy.FRAZY_TYTULOW),
+    }
+    assert wymagane <= set(zrodla.odebrane)
+    # Na 15.06.2026 w rejestrze nie ma braków, więc kontrola zapisuje zero zgłoszeń.
+    assert "rejestr reguł na 2026-06-15: braki zgłoszone 0" in raport.sprawdzone
+    assert any(wpis.startswith("certyfikat MF mf-prod.pem:") for wpis in raport.sprawdzone)
+
+
+def test_pelny_bieg_zglasza_braki_rejestru_z_data_grudnia(rejestr_z_brakami: None) -> None:
+    """Pełny bieg 15.12.2027 (przez `sprawdz()`, nie przez `sprawdz_brak_wartosci` osobno): trzy braki na 1.01.2028."""
+    raport = sprawdz_przepisy.sprawdz(zrodla_zlote(), od=OD, dzisiaj=date(2027, 12, 15))
+    braki = sorted(z.tytul for z in raport.zmiany if z.zrodlo == "Rejestr reguł programu")
+    assert braki == sorted(
+        [
+            "Przepisy: brak fp_stawka na 2028-01-01",
+            "Przepisy: brak odsetki_handlowe_stopa na 2028-01-01",
+            "Przepisy: brak ryczalt_zdrowotna_przecietne_iv_kw na 2028-01-01",
+        ]
+    )
+    assert "rejestr reguł na 2027-12-15: braki zgłoszone 3" in raport.sprawdzone
+
+
 # --- Frazy: próbki z 15.12.2026 są znane, pozycja spoza listy daje jedno zgłoszenie ---
 
 
