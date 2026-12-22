@@ -1051,6 +1051,24 @@ def odliczenie_zaplacone_w_roku(
     return odliczenie
 
 
+def odliczenie_zaplacone_do_miesiaca(conn: sqlite3.Connection, *, rok: int, do_miesiaca: str) -> Decimal:
+    """Składki społeczne odliczone kasowo do końca `do_miesiaca`: ta sama reguła co
+    `odliczenie_zaplacone_w_roku` (najwyżej należna składka za każdy okres), ale tylko wpłaty z dniem
+    wpłaty nie późniejszym niż ostatni dzień `do_miesiaca`. Zaliczka miesiąca odlicza przyrost tej kwoty,
+    więc suma zaliczek roku daje to, co odlicza zeznanie roczne.
+
+    Nie odmawia za niepełną wpłatę: odlicza tylko to, co zapłacone. Odmowę za zaległą składkę daje
+    zeznanie roczne (`sprawdz_zaplacone_za_miesiace`)."""
+    rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    odliczenie = Decimal("0")
+    zaplacone_za_okres = wplaty.sumy_za_okresy_zaplaconych_do_miesiaca(
+        conn, rodzaj=rodzaj, rok=rok, do_miesiaca=do_miesiaca
+    )
+    for okres, zaplacone in zaplacone_za_okres.items():
+        odliczenie += min(zaplacone, odliczenie_miesiaca(conn, okres).odliczenie_pit)
+    return odliczenie
+
+
 def zapisz_skladke_reczna(
     conn: sqlite3.Connection, *, miesiac: str, kwota: Decimal
 ) -> tuple[int, Decimal | None]:
