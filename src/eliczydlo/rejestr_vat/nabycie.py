@@ -705,7 +705,8 @@ def wywoz_do_okresu(
     (art. 42 ust. 12 ustawy o VAT). Nie pomija się jej po cichu, bo to zaniżałoby podatek. `dla_jpk=False`
     dla VAT-UE: informacja VAT-UE nie niesie stawki krajowej, więc taka dostawa w niej nie wchodzi, nie odmawia
     i trafia do uwag z numerem dokumentu. Pozycja do potwierdzenia (migracja 0285) odmawia okresu JPK z poleceniem
-    potwierdzenia; dla VAT-UE zostaje uwagą bez słowa o JPK.
+    potwierdzenia. Dla VAT-UE taka pozycja to uwaga bez słowa o JPK, a tylko dla WDT: eksport nie wchodzi do VAT-UE
+    (art. 100 ust. 1 ustawy o VAT), więc jego brak stawki i brak potwierdzenia nie daje tam żadnej uwagi.
 
     Wiersz faktury z dostawą albo eksportem może nieść też zwykłą sprzedaż (kolumny K z
     `_KOLUMNY_ZWYKLEJ_SPRZEDAZY`). Ta część należy do okresu powstania obowiązku, a JPK czyta ten
@@ -735,10 +736,11 @@ def wywoz_do_okresu(
                         f"Wpisz: {_KOMENDA_STAWKI.format(faktura=w['faktura_sprzedazy_id'])}.",
                         kod="rejestr_vat.stawka_krajowa_okres",
                     )
-                odmowy.append(
-                    f"{_zdanie_brak_stawki_vat_ue(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki)} "
-                    f"Wpisz: {_KOMENDA_STAWKI.format(faktura=w['faktura_sprzedazy_id'])}."
-                )
+                if rodzaj == "WDT":
+                    odmowy.append(
+                        f"{_zdanie_brak_stawki_vat_ue(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki)} "
+                        f"Wpisz: {_KOMENDA_STAWKI.format(faktura=w['faktura_sprzedazy_id'])}."
+                    )
                 continue
             do_potwierdzenia = [poz for poz in pozycje if poz.do_potwierdzenia]
             if do_potwierdzenia:
@@ -750,7 +752,10 @@ def wywoz_do_okresu(
                         f"--stawka {do_potwierdzenia[0].stawka_krajowa} (potwierdza stawkę dla wszystkich pozycji faktury).",
                         kod="rejestr_vat.stawka_do_potwierdzenia_okres",
                     )
-                odmowy.append(_zdanie_potwierdzenia_vat_ue(w['dowod_sprzedazy'], rodzaj, okres, do_potwierdzenia))
+                if rodzaj == "WDT":
+                    odmowy.append(
+                        _zdanie_potwierdzenia_vat_ue(w['dowod_sprzedazy'], rodzaj, okres, do_potwierdzenia)
+                    )
                 continue
             czesc_wywozu = _kwoty_krajowe(pozycje, Decimal(w[kolumna]))
         # Wiersz kasowy (kasowa = 1) należy do vat_kasowy, tak jak w zwykłym odczycie JPK.
