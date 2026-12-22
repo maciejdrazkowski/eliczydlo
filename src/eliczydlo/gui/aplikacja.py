@@ -108,7 +108,7 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
         jest awarią startu, więc jedyną uczciwą odpowiedzią jest ekran awaryjny."""
         okno = przelacznik.okno
         if okno is not None:
-            pokaz_blad_domenowy(okno, wyjatek)  # type: ignore[arg-type]
+            pokaz_blad_domenowy(okno, wyjatek)
             return
         uchwyty.pop("okno", None)
         _na_blad_startu(wyjatek)
