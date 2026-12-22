@@ -1024,11 +1024,14 @@ def aktualizuj_ekwiwalent(
 
 
 def dni_chorobowe_w_roku(conn: sqlite3.Connection, umowa_id: int, rok: int) -> int:
-    """Dni wynagrodzenia za czas choroby, które płatnik wpisał na listach tej umowy w `rok` (art. 92 § 1 pkt 1).
-    Liczy się wpisy na wszystkich listach, także roboczych: limit obejmuje to, co już wpisano."""
+    """Dni wynagrodzenia za czas choroby, które płatnik wpisał w `rok` (art. 92 § 1 pkt 1) osobie tej umowy,
+    ze WSZYSTKICH jej umów u tego płatnika. Limit 33/14 dni jest na pracownika w roku kalendarzowym, więc nowa
+    umowa tej samej osoby nie zeruje licznika. Liczy się wpisy na wszystkich listach, także roboczych."""
     w = conn.execute(
-        "SELECT COALESCE(SUM(liczba_dni), 0) FROM nieobecnosc_listy_plac "
-        "WHERE umowa_placowa_id = ? AND kod_swiadczenia = ? AND substr(okres_od, 1, 4) = ?",
+        "SELECT COALESCE(SUM(n.liczba_dni), 0) FROM nieobecnosc_listy_plac AS n "
+        "JOIN umowa_placowa AS u ON u.id = n.umowa_placowa_id "
+        "WHERE u.ubezpieczony_id = (SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?) "
+        "AND n.kod_swiadczenia = ? AND substr(n.okres_od, 1, 4) = ?",
         (umowa_id, KOD_SWIADCZENIA_CHOROBA, f"{rok:04d}"),
     ).fetchone()
     return int(w[0])

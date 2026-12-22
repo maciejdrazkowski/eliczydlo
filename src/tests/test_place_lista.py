@@ -1245,6 +1245,36 @@ def test_nieobecnosc_odmowa_na_liscie_z_brak(tmp_path, conn, kontekst):
     assert _liczba_nieobecnosci(conn) == 0
 
 
+def test_limit_chorobowego_liczy_sie_na_osobe_nie_na_umowe(tmp_path, conn, kontekst):
+    # Limit 33 dni w roku na pracownika (art. 92 § 1 pkt 1 KP); osoba z 1990 r. ma 33. Umowa A do 30.11.2026:
+    # 30 dni choroby w listopadzie. Umowa B tej samej osoby od 1.12.2026: zostaje 33 − 30 = 3 dni płatnika,
+    # a 10 − 3 = 7 dni idzie na zasiłek. Przed poprawką licznik był na umowę, więc B dostawała 10 dni.
+    cfg = _cfg(tmp_path)
+    umowa_a = _umowa(cfg, conn, kontekst, od="2025-01-01", do="2026-11-30")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_a)
+    lista_nov = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_nov, umowa_a)
+    _chorobowe(cfg, conn, kontekst, lista_nov, umowa_a, od="2026-11-01", do="2026-11-30")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_nov, umowa_id=umowa_a, brutto_tekst="6000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_nov)
+
+    umowa_b = _umowa(cfg, conn, kontekst, od="2026-12-01")
+    lista_dec = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-12", data_wyplaty_tekst="2027-01-10",
+        numer_tekst="12/2026", nieobecnosci="wystepuja",
+    )
+    _ewidencja(cfg, conn, kontekst, lista_dec, umowa_b)
+    wynik = uslugi_place.dodaj_nieobecnosc_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_dec, umowa_id=umowa_b, rodzaj="choroba",
+        okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-10", przyczyna="brak",
+        czas_pracy_tekst=czas_pracy_tak("2026-12"),
+    )
+    assert (wynik.dni_platnika, wynik.dni_zasilku) == (3, 7)
+
+
 def test_usuniecie_nieobecnosci_z_roboczej_listy_przed_pozycja(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
