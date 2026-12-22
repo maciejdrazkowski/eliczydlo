@@ -55,7 +55,9 @@ def okno(qtbot, monkeypatch):
         _werdykt_kosztu=QLabel(),
         _werdykt_do_zaplaty=QLabel(),
         _etykieta_zbiorcze=QLabel(),
-        _cfg=SimpleNamespace(ksef_srodowisko_domyslne="test"),
+        # Okno bierze środowisko z wyboru na pasku (StanAplikacji), nie z configu. Config wskazuje "test",
+        # wybór użytkownika to "prod", więc zlecenie ma pójść na "prod".
+        _stan=SimpleNamespace(ksef_srodowisko="prod"),
         _kontekst=SimpleNamespace(wyslij=lambda *a, **k: wyslane.append((a, k))),
         _watek=SimpleNamespace(),
         _ustaw_zajety=lambda zajety: None,
@@ -96,7 +98,7 @@ def test_zgodne_zaznaczenie_po_potwierdzeniu_zleca_identyfikatory_faktur(okno, m
     (_watek, _id, funkcja), parametry = okno.wyslane[0]
     assert funkcja is ekran_kontrahentow.polecenia.wykonaj_ksef_identyfikator_zbiorczy
     assert parametry["faktury_zakupu_ids"] == (1, 2)
-    assert parametry["srodowisko"] == "test"
+    assert parametry["srodowisko"] == "prod"
 
 
 def test_odpowiedz_nie_nie_zleca_nic(okno, monkeypatch):

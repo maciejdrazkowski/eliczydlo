@@ -105,6 +105,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.ksef.zbiorcze import WygenerowanyIdentyfikator
@@ -229,9 +230,10 @@ class _DodajKontrahentaDialog(QDialog):
 
 
 class EkranKontrahenci(QWidget):
-    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
+    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, stan: StanAplikacji, parent=None) -> None:
         super().__init__(parent)
         self._cfg = cfg
+        self._stan = stan
         self._watek = watek
         #: Powłoka okna — wiązana LENIWIE, przy pierwszym
         #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
@@ -986,7 +988,7 @@ class EkranKontrahenci(QWidget):
                 "Identyfikator zbiorczy wystawia jeden sprzedawca. Zaznacz faktury jednego dostawcy.",
             )
             return
-        srodowisko = self._cfg.ksef_srodowisko_domyslne
+        srodowisko = self._stan.ksef_srodowisko
         odpowiedz = QMessageBox.question(
             self,
             "Identyfikator zbiorczy KSeF",

@@ -731,7 +731,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_faktury_zakupu = EkranFakturyZakupu(cfg, watek, stan)
         self._ekran_faktury_zaliczkowe = EkranFakturyZaliczkowej(cfg, watek, stan)
         self._ekran_faktury_korekty = EkranFakturyKorekty(cfg, watek, stan)
-        self._ekran_kontrahenci = EkranKontrahenci(cfg, watek)
+        self._ekran_kontrahenci = EkranKontrahenci(cfg, watek, stan)
         self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
         self._ekran_ile_odlozyc = EkranIleOdlozyc(cfg, watek)
