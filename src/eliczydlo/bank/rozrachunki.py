@@ -78,6 +78,25 @@ def reszta_do_zaplaty(conn: sqlite3.Connection, faktura: sqlite3.Row) -> Decimal
     return _naleznosc_faktury(conn, faktura)[0]
 
 
+def reszta_zakupu_do_zaplaty(conn: sqlite3.Connection, faktura_id: int, brutto: Decimal, waluta: str) -> Decimal | None:
+    """Ile zostaje do zapłaty za fakturę zakupu, albo `None`, gdy zapłacona. Odejmuje wpłaty z pozycji wyciągu
+    (`wyciag_pozycja.faktura_zakupu_id`) i przydziały rozdziału (`wyciag_pozycja_przypisanie_zakup`), bo obie drogi
+    opłacają tę samą fakturę. Faktura bez żadnej zapłaty ma cały brutto, także w walucie obcej. Z zapłatą resztę liczy się
+    tylko w złotych: wpłaty z wyciągu są w walucie rachunku, więc w walucie obcej reszty nie da się odjąć i faktura jest `None`."""
+    wplacone = [abs(_dec(w[0])) for w in conn.execute(
+        "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)
+    )]
+    rozdzielone = [_dec(w[0]).scaleb(-2) for w in conn.execute(
+        "SELECT kwota_grosze FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
+    )]
+    if not wplacone and not rozdzielone:
+        return _dec(brutto)
+    if (waluta or "").strip().upper() != "PLN":
+        return None
+    reszta = _dec(brutto) - sum(wplacone + rozdzielone, Decimal("0"))
+    return reszta if reszta > 0 else None
+
+
 def _naleznosc_faktury(conn: sqlite3.Connection, faktura: sqlite3.Row) -> tuple[Decimal | None, bool]:
     """Wynik `reszta_do_zaplaty` oraz czy korekty bez własnej płatności są już w tej należności.
 
