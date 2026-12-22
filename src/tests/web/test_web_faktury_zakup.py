@@ -2405,12 +2405,13 @@ def test_regula_z_zlym_nipem_zwalnia_token_i_poprawka_sie_uda(
 
     # Odmowa `odpowiedz_wyniku` ma status 200 jak w pulpicie (okres_miesiaca.py), a treść niesie `blad`.
     odmowa = klient.post("/faktury-zakup/regula-dodaj", data={**dane, "nip": "111"})
-    poprawka = klient.post("/faktury-zakup/regula-dodaj", data={**dane, "nip": "1112223344"})
 
     assert odmowa.status_code == 200, odmowa.text
     assert 'class="blad"' in odmowa.text
     assert "dziesięcioma cyframi" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
+
+    poprawka = klient.post("/faktury-zakup/regula-dodaj", data={**dane, "nip": "1112223344"})
     assert poprawka.status_code == 200, poprawka.text
     assert "Reguła #1 zapisana" in poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 1

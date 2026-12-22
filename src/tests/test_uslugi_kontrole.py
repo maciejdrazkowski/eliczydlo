@@ -758,7 +758,7 @@ def test_pozostaly_nie_wymaga_potwierdzenia_na_rok(conn: sqlite3.Connection):
         obowiazuje_od=date(2026, 1, 1),
         status_podatnika="pozostaly",
         czestotliwosc_zaliczek="miesieczna",
-        podstawa="społka poza progiem",
+        podstawa="spółka poza progiem",
     )
 
     assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)

@@ -2620,7 +2620,7 @@ def test_dzialalnosc_trwa_ostatnia_umowa_do_30_09_wyplata_pazdziernik_daje_zloze
 
 
 def test_wykreslona_spolka_po_koncu_dra_tylko_za_miesiac_z_wyplata(tmp_path, conn, kontekst, monkeypatch):
-    # Społka wykreślona z KRS 30.09.2026. Umowa z kodem nachodzi na wrzesień i październik, zatwierdzona wypłata jest
+    # Spółka wykreślona z KRS 30.09.2026. Umowa z kodem nachodzi na wrzesień i październik, zatwierdzona wypłata jest
     # tylko za wrzesień. Po wykreśleniu DRA za październik zostaje tylko z wypłatą, więc go nie ma; wrzesień zostaje.
     # Predykat płatnika podstawiony: test pilnuje, że po wykreśleniu idzie `tylko_wyplaty=True`; regułę listy liczy kartoteka.
     oznacz_podmiot(conn)

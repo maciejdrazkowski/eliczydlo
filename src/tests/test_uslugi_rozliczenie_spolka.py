@@ -186,7 +186,7 @@ def spolka_13_miesiecy(tmp_path: Path):
 
 @pytest.fixture
 def spolka_kwartalna_cit(tmp_path: Path):
-    """Społka na JPK VAT kwartalnym ORAZ na kwartalnych zaliczkach CIT (art. 25 ust. 1b ustawy o CIT).
+    """Spółka na JPK VAT kwartalnym ORAZ na kwartalnych zaliczkach CIT (art. 25 ust. 1b ustawy o CIT).
     VAT i CIT mają osobne częstotliwości, więc testy kalendarza zaliczek CIT biorą tę fixture."""
     yield from _zaloz_spolke(tmp_path, "kwartalna", czestotliwosc_zaliczek_cit="kwartalna")
 
@@ -1420,7 +1420,7 @@ def test_zaliczka_cit_kod_qr_niesie_reszte_po_wplatach(spolka, monkeypatch) -> N
 
 
 def test_kwartalnik_spolki_w_sierpniu_krok_4_bez_karty_cit(spolka_kwartalna_cit) -> None:
-    """Krok 4, społka na zaliczkach kwartalnych, sierpień (miesiąc 2 kwartału): zaliczki CIT tego miesiąca
+    """Krok 4, spółka na zaliczkach kwartalnych, sierpień (miesiąc 2 kwartału): zaliczki CIT tego miesiąca
     nie ma, więc karta „Zaliczka CIT” nie pokazuje kwoty i nie wchodzi do „Razem”. Zostaje karta VAT,
     której kwota w miesiącu 2 kwartału wynosi 0,00 zł (wpłata VAT przychodzi za cały kwartał).
     Zdanie o zaliczce kwartalnej stoi w „nie dotyczy”.

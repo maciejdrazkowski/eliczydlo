@@ -614,13 +614,12 @@ def _wplaty_miesiaca(
         # więc pozycji z kwotą 0 zł nie ma w oknie ani w szacunku. CIT jest wyjątkiem: jego pozycja istnieje
         # tylko w miesiącach kalendarza zaliczek, a ostatni, niepełny kwartał roku obrotowego (np. kwiecień przy
         # roku do 30.04) jest płatny poza końcem kwartału kalendarzowego.
-        # Odmowa zaliczki PIT (bramka art. 22k) nie ma kwoty. W miesiącu 1 albo 2 kwartału zostaje na liście „bez kwoty”
-        # z powodem, a nie znika razem z pozycją bez wpłaty.
-        odmowa_pit = pozycja.rodzaj == podatki_wplaty.RODZAJ_ZALICZKA_PIT and pozycja.kwota is None
+        # Pozycja bez kwoty (odmowa silnika, np. bramka art. 22k przy zaliczce PIT) nie jest zerem: w miesiącu 1 albo 2
+        # kwartału zostaje na liście „bez kwoty” z powodem, a nie znika razem z pozycją bez wpłaty.
         if (
             pozycja.kwartalna
             and pozycja.rodzaj != podatki_wplaty.RODZAJ_ZALICZKA_CIT
-            and not odmowa_pit
+            and pozycja.kwota is not None
             and not zaliczki_sposob.koniec_kwartalu(okres)
         ):
             continue
@@ -651,7 +650,13 @@ def _wplaty_miesiaca(
             )
             continue
         if pozycja.termin == "":
-            opis = f"{pozycja.nazwa} za {okres}"
+            # `nazwa` niesie powód odmowy za „ — ” (`rozliczenie._zobowiazanie_bez_kwoty`), a ten sam powód idzie za
+            # dwukropkiem. Bez zdjęcia sufiksu powód stałby w opisie dwa razy, a nazwa podatku nie byłaby na początku.
+            nazwa_podatku = pozycja.nazwa
+            sufiks = f" — {pozycja.powod_braku_kwoty}"
+            if pozycja.powod_braku_kwoty and nazwa_podatku.endswith(sufiks):
+                nazwa_podatku = nazwa_podatku[: -len(sufiks)]
+            opis = f"{nazwa_podatku} za {okres}"
             if pozycja.powod_braku_kwoty:
                 opis += f": {pozycja.powod_braku_kwoty}"
             bez_kwoty.append(PozycjaBezKwoty(rodzaj="wpłata", opis=opis, termin=None))

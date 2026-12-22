@@ -29,7 +29,7 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
   w programie obejmuje tylko UoR (`zalacznik_sprawozdania` 1/4/5), więc MSSF
   (`ZOiS8`, typ `TZnakowyJPK`) nie jest reprezentowalne. Nieobsługiwany jest
   wariant `ZOiS3` (Załącznik nr 3, jednostki z art. 3 ust. 2 ustawy o pożytku
-  publicznym), czyli społka non-profit: program nie ma danych, żeby go wykryć.
+  publicznym), czyli spółka non-profit: program nie ma danych, żeby go wykryć.
   Estoński CIT: program nie ma flagi, ten przypadek nie jest rozpoznawany.
 * S_3 (konto nadrzędne) to `konto.numer_nadrzedny`. Konto bez nadrzędnego
   dostaje własny numer. Konwencja MF dla takiego konta nie jest w

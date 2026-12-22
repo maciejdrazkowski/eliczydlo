@@ -568,9 +568,10 @@ def _wymagaj_miesiaca_korekty(
     reprezentacja). Przyczyna jest wymagana przy każdej korekcie zakupu z KSeF i zabroniona przy innej fakturze,
     bo program nie zgaduje, która z nich obowiązuje.
 
-    Korekta zwiększająca nie potrzebuje oryginału i nie idzie jako błąd rachunkowy. Korekta zmniejszająca, której
-    oryginał jest w programie, wymaga go jako kosztu w KPiR (`_okres_oryginalu_korekty`). Oryginał spoza programu
-    (NrKSeFN albo ujęty przed programem) program sam nie sprawdzi: idzie tylko z potwierdzeniem użytkownika
+    Korekta zwiększająca bez błędu rachunkowego wchodzi w miesiąc otrzymania; program sprawdza tylko, czy jej oryginał
+    nie jest pominięty ani reprezentacją (`_wymagaj_oryginalu_kosztowego`). Korekta z błędem rachunkowym, zwiększająca
+    albo zmniejszająca, idzie w miesiąc kosztu pierwotnego i wymaga oryginału jako kosztu w KPiR
+    (`_okres_oryginalu_korekty`). Oryginał spoza programu (NrKSeFN albo ujęty przed programem) program sam nie sprawdzi: idzie tylko z potwierdzeniem użytkownika
     (`oryginal_spoza_programu`), a przy błędzie miesiąc kosztu podaje użytkownik.
 
     Korekta z przyczyną `pozostale` wchodzi do KPiR w miesiącu, w którym ją otrzymano
@@ -613,21 +614,19 @@ def _wymagaj_miesiaca_korekty(
     blad = przyczyna == "blad_rachunkowy"
     numer = str(wiersz[3])
     pierwotny: str | None = None
-    if not _korekta_zmniejsza_koszt(conn, faktura_zakupu_id):
-        if blad:
-            raise KpirError(
-                f"Korekta {numer} zwiększa koszt, a program nie księguje takiej jako błędu rachunkowego. "
-                "Podaj przyczynę `pozostale`.",
-                kod="kpir.korekta_zwiekszajaca_z_bledem",
-            )
+    zwieksza = not _korekta_zmniejsza_koszt(conn, faktura_zakupu_id)
+    if zwieksza and not blad:
         if oryginal_spoza_programu:
             raise KpirError(
                 f"Korekta {numer} zwiększa koszt, więc nie wymaga oryginału. Potwierdzenie oryginału spoza programu "
-                "dotyczy tylko korekty zmniejszającej. Zaksięguj ją bez niego.",
+                "dotyczy tylko korekty zmniejszającej albo korekty z błędem rachunkowym. Zaksięguj ją bez niego.",
                 kod="kpir.korekta_zwiekszajaca_z_potwierdzeniem",
             )
         _wymagaj_oryginalu_kosztowego(conn, faktura_zakupu_id, numer)
     else:
+        if zwieksza:
+            # Korekta z błędem zwiększa koszt miesiąca pierwotnego, więc oryginał musi być kosztem w KPiR.
+            _wymagaj_oryginalu_kosztowego(conn, faktura_zakupu_id, numer)
         numery = _numery_korygowanych(conn, faktura_zakupu_id, numer)
         poza_programem = any(
             nr is None or conn.execute("SELECT 1 FROM faktura_zakupu WHERE nr_ksef = ?", (nr,)).fetchone() is None
@@ -636,8 +635,8 @@ def _wymagaj_miesiaca_korekty(
         if poza_programem:
             if not oryginal_spoza_programu:
                 raise KpirError(
-                    f"Korekta {numer} zmniejsza koszt faktury, której program nie ma w bazie (spoza KSeF albo ujętej "
-                    "przed programem), więc nie zmniejszy go sam. Jeśli koszt był ujęty w KPiR przed programem, podaj "
+                    f"Korekta {numer} zmienia koszt faktury, której program nie ma w bazie (spoza KSeF albo ujętej "
+                    "przed programem), więc nie zmieni go sam. Jeśli koszt był ujęty w KPiR przed programem, podaj "
                     "potwierdzenie „oryginał spoza programu, koszt był ujęty”."
                     + (" Korekta poprawia błąd: podaj w miesiącu miesiąc pierwotnego kosztu." if blad else ""),
                     kod="kpir.korekta_oryginal_spoza_programu",

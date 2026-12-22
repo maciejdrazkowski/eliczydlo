@@ -1850,7 +1850,7 @@ def _r8_zapisz_wiersz_wplaty(conn: sqlite3.Connection) -> int:
 
 
 def _r8_ustal_okres_wplaty(cfg: Konfiguracja, conn: sqlite3.Connection) -> None:
-    """Uzupełnienie okresu zaliczki CIT przechodzi społkę. Społka reguly 8 ma jeden okres, więc
+    """Uzupełnienie okresu zaliczki CIT przechodzi spółkę. Spółka reguły 8 ma jeden okres, więc
     miesiąc nie dzieli granicy i program odmawia, bo nie ma czego uzupełniać. To odmowa z
     przyczyny danych, nie formy prawnej, więc test patrzy tylko na `KonfiguracjaError`."""
     id_wplaty = uslugi_podatki.zapisz_wplate(

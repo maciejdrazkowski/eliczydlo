@@ -1,6 +1,6 @@
 import dataclasses
 import sys
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
@@ -139,6 +139,28 @@ def wstaw_rachunek_wlasny_domyslny(
         (wlasciciel_nazwa, iban, nazwa_banku),
     )
     conn.commit()
+
+class _MetaZegarFa3(type):
+    """`isinstance(x, datetime)` w `buduj_fa3` ma działać także dla prawdziwych dat z dziennika."""
+
+    def __instancecheck__(cls, obj: object) -> bool:
+        return isinstance(obj, datetime)
+
+
+def zegar_fa3(chwila: datetime) -> type:
+    """Atrapa `datetime` dla `faktury.fa3`: `now()` zwraca `chwila`, reszta to prawdziwe `datetime`.
+
+    Podklasa prawdziwej klasy, a nie `type`: `buduj_fa3` woła na nim `combine` i `isinstance`. Atrapa typu
+    rzuca AttributeError przy odtwarzaniu XML po zatwierdzeniu, a ten błąd ląduje w `nie_dokonczono`,
+    więc test widzi tylko skutek bez PDF-u."""
+
+    class _Zegar(datetime, metaclass=_MetaZegarFa3):
+        @classmethod
+        def now(cls, tz=None):
+            return chwila
+
+    return _Zegar
+
 
 #: Fikcyjny PESEL właściciela z `zasiej_zbieg_tytulow` (urodzony 1990-01-01,
 #: jak `data_urodzenia` w konfiguracjach testowych; cyfra kontrolna poprawna).

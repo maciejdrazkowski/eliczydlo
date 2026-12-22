@@ -526,7 +526,7 @@ def _ustal_kartoteke(
 
     Domyślnie obowiązuje od 2026-01-01, żeby była w mocy w dniu biegu testu (zegar CI bywa przed 2027).
     Stawka 9 % za rok 2027 wymaga osobnej kartoteki z początkiem w tym roku (`od`).
-    `dzialalnosc_38ae` to odpowiedź o działalność z art. 38ae; bez niej społka istniejąca przed
+    `dzialalnosc_38ae` to odpowiedź o działalność z art. 38ae; bez niej spółka istniejąca przed
     rokiem bez ksiąg roku poprzedniego odmawia z poleceniem."""
     from eliczydlo.uslugi import cit as uslugi_cit
 
