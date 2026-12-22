@@ -675,7 +675,7 @@ def _z_przedawnieniem(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
 
 def _ryczalt_kwartalny(conn: sqlite3.Connection, okres: str, start: date) -> bool:
     """Czy miesiąc `okres` jest płatny zaliczką ryczałtu z wpłatami kwartalnymi. Taką zaliczkę liczy `uslugi.ryczalt`,
-    nie PIT. Spób rozstrzyga ten sam dzień co w `zaliczki_sposob.zaliczka_platna_za_okres`."""
+    nie PIT. Sposób rozstrzyga ten sam dzień co w `zaliczki_sposob.zaliczka_platna_za_okres`."""
     if _forma_opodatkowania(conn, okres, start) != "ryczalt":
         return False
     od = podatki_profil.poczatek_dzialalnosci(conn, start)

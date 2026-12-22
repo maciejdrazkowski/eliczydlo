@@ -31,6 +31,7 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
@@ -40,6 +41,13 @@ from eliczydlo.vat_ue.model import RODZAJE_INFORMACJI, Klucz, klucz_sortowania
 from eliczydlo.vat_ue.model import zmiany as roznica_stanow
 
 _RE_OKRES = re.compile(r"(\d{4})-(\d{2})")
+
+#: Zapowiedź w wyniku, gdy WDT bez dowodu wywozu wypadły z pliku: po dowodzie wchodzą korektą VAT-UEK za
+#: okres powstania obowiązku (art. 42 ust. 12a ustawy o VAT), a nie za miesiąc, w którym dowód wpisano.
+_ZAPOWIEDZ_KOREKTY_WDT = (
+    "Dostawy WDT bez dowodu wywozu nie weszły do informacji za {okres}. Po wpisaniu dowodu wejdą korektą "
+    "VAT-UEK za ten okres (art. 42 ust. 12a ustawy o VAT)."
+)
 
 
 @dataclass(frozen=True)
@@ -115,8 +123,6 @@ def generuj(
         jest = vat_dane.zbierz(conn, okres)
         if rodzaj == "VAT-UE":
             _sprawdz_przed_vat_ue(conn, okres, jest)
-        else:
-            _sprawdz_wykluczone(okres, jest)
         kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
             cfg,
             conn,
@@ -133,6 +139,16 @@ def generuj(
             )
             zmiany: tuple[tuple[Klucz, int, int], ...] = ()
         else:
+            # Korekta VAT-UEK to korekta deklaracji: w czasie kontroli albo postępowania jest
+            # bezskuteczna (art. 81b § 1 pkt 1 i § 2 OP), więc odmowa przed zbudowaniem pliku.
+            podatki_postepowania.sprawdz_korekty(
+                conn,
+                deklaracja="VAT-UEK",
+                okres_od=okres,
+                okres_do=okres,
+                cel_zlozenia=2,
+                na_dzien=wytworzenie.date(),
+            )
             zlozona_id = _ostatnia_zlozona(conn, okres)
             if zlozona_id is None:
                 raise VatUeError(
@@ -179,6 +195,9 @@ def generuj(
             dane_po={"okres": okres, "rodzaj": rodzaj},
         )
 
+    ostrzezenia = jest.ostrzezenia
+    if jest.wykluczone:
+        ostrzezenia = (_ZAPOWIEDZ_KOREKTY_WDT.format(okres=okres), *ostrzezenia)
     return WynikInformacji(
         okres=okres,
         rodzaj=rodzaj,
@@ -186,7 +205,7 @@ def generuj(
         sha256=sha,
         stan=tuple(sorted(jest.pozycje.items(), key=lambda p: klucz_sortowania(p[0]))),
         zmiany=zmiany,
-        ostrzezenia=jest.ostrzezenia,
+        ostrzezenia=ostrzezenia,
     )
 
 
@@ -264,23 +283,18 @@ def _sprawdz_przed_vat_ue(conn: sqlite3.Connection, okres: str, jest: vat_dane.S
             "oznacz je: `zlozenia status --id <id z zlozenia lista> --status odrzucone`.",
             kod="vat_ue.juz_zlozona",
         )
-    _sprawdz_wykluczone(okres, jest)
     if not jest.pozycje:
+        if jest.wykluczone:
+            raise VatUeError(
+                f"Za {okres} nie ma pozycji VAT-UE poza WDT bez dowodu wywozu, więc plik nie ma czego zawierać. "
+                "Wpisz dowód wywozu albo popraw stawkę tych faktur na krajową:\n- "
+                + "\n- ".join(jest.wykluczone),
+                kod="vat_ue.wdt_bez_dowodu",
+            )
         raise VatUeError(
             f"Za {okres} nie ma WDT ani usług art. 28b na rzecz podatnika UE: "
             "informacja VAT-UE nie powstaje.",
             kod="vat_ue.brak_transakcji",
-        )
-
-
-def _sprawdz_wykluczone(okres: str, jest: vat_dane.StanInformacji) -> None:
-    """Odmowa, gdy WDT wypadła z informacji bez dowodu wywozu: plik bez niej byłby zły, a komunikat nie może
-    mówić, że za okres nie ma transakcji, skoro jest. Lista podaje każdą dostawę z kwotą i powodem."""
-    if jest.wykluczone:
-        raise VatUeError(
-            f"Za {okres} informacja VAT-UE nie powstaje, dopóki te dostawy nie mają dowodu wywozu albo "
-            "nie są poprawione na krajowe:\n- " + "\n- ".join(jest.wykluczone),
-            kod="vat_ue.wdt_bez_dowodu",
         )
 
 

@@ -180,7 +180,7 @@ def _eksportuj_dziennik_okresu(
             for zapis in ksiegi_dziennik.zapisy(conn, dekret["id"]):
                 writer.writerow(
                     [
-                        dekret["numer"],
+                        "" if dekret["nr_w_dzienniku"] is None else dekret["nr_w_dzienniku"],
                         dekret["data_operacji"],
                         dekret["status"],
                         zapis["konto_numer"],

@@ -557,10 +557,13 @@ def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, us
     assert len(wiersz) == 1 and wiersz[0].okres == "2026-11"
     assert tuple(
         baza_ksiegowa.execute(
-            "SELECT decyzja, rodzaj, rodzaj_wplaty, okres, wplata_id FROM bank_propozycja_decyzja WHERE pozycja_id = ?",
+            "SELECT decyzja, rodzaj, okres FROM bank_propozycja_decyzja WHERE pozycja_id = ?",
             (pozycja_id,),
         ).fetchone()
-    ) == ("zatwierdzona", "podatek", "zaliczka_pit", "2026-11", wiersz[0].id)
+    ) == ("zatwierdzona", "podatek", "2026-11")
+    assert baza_ksiegowa.execute(
+        "SELECT wplata_id FROM bank_propozycja_wplata WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchall() == [(wiersz[0].id,)]
     # Ten sam token drugi raz: jeden skutek.
     powtorka = klient.post("/bank/propozycja-zatwierdz", data=dane)
     assert "nie została wykonana drugi raz" in powtorka.text
@@ -744,7 +747,6 @@ def test_usuniecie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 0
 
 
-@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
 def test_odmowa_dopasowania_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
     """Odmowa domeny przed zapisem zwalnia token: ten sam formularz wysłany drugi raz wykonuje się,
     a nie wraca stara odmowa z „powtórki”. Pierwsze wywołanie odmawia, drugie daje pusty wynik."""
@@ -772,7 +774,6 @@ def test_odmowa_dopasowania_zwalnia_token_do_ponowienia(klient, csrf_sesji, usta
     assert "nie została wykonana drugi raz" not in druga.text
 
 
-@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odmowa_domkniecia_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
     """Odmowa domknięcia przed zapisem zwalnia token: ponowione wysłanie tym samym tokenem wykonuje domknięcie."""
@@ -830,8 +831,9 @@ def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_se
 
 @pokrywa_mutacje("zatwierdz_propozycje_bankowa")
 def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Przelew 200,00 zł na ZUS bez kwoty składki to odmowa bez zapisu; z kwotą równą przelewowi wpłata
-    ma tę kwotę. Rodzaj ZUS daje reguła tytułu, bo konfiguracja testowa nie ma rachunku składkowego."""
+    """Przelew 200,00 zł na ZUS bez podziału składek to odmowa bez zapisu; z podziałem, którego suma jest
+    równa przelewowi, wpłata ma tę kwotę dla wskazanego rodzaju. Rodzaj ZUS daje reguła tytułu, bo konfiguracja testowa nie ma
+    rachunku składkowego. Pola formularza `kwota_skladka_*` idą do usługi jako podział."""
     from eliczydlo.bank import reguly as bank_reguly
     from eliczydlo.podatki import wplaty
 
@@ -846,12 +848,11 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     dane = {
         "csrf": csrf_sesji,
         "pozycja_id": str(pozycja_id),
-        "rodzaj_wplaty": "skladka_zdrowotna",
         "okres": "2026-11",
         "data_wplaty": "",
     }
     odmowa = klient.post("/bank/propozycja-zatwierdz", data={**dane, "token_operacji": TOKEN})
-    assert odmowa.status_code == 200 and "Podaj kwotę składki" in odmowa.text
+    assert odmowa.status_code == 200 and "Podaj, z jakich składek" in odmowa.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 
@@ -859,14 +860,14 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     # zwalnia token. Trzecie wysłanie po sukcesie to powtórka, a nie druga wpłata.
     odp = klient.post(
         "/bank/propozycja-zatwierdz",
-        data={**dane, "token_operacji": TOKEN, "kwota_zdrowotnej": "200,00"},
+        data={**dane, "token_operacji": TOKEN, "kwota_skladka_zdrowotna": "200,00"},
     )
     assert odp.status_code == 200 and "wpłata id=" in odp.text
     wiersze = wplaty.lista(baza_ksiegowa, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
     assert len(wiersze) == 1 and wiersze[0].kwota == Decimal("200.00")
     powtorka = klient.post(
         "/bank/propozycja-zatwierdz",
-        data={**dane, "token_operacji": TOKEN, "kwota_zdrowotnej": "200,00"},
+        data={**dane, "token_operacji": TOKEN, "kwota_skladka_zdrowotna": "200,00"},
     )
     assert "nie została wykonana drugi raz" in powtorka.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 1

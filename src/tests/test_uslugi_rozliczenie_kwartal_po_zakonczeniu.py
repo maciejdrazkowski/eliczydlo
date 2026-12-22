@@ -102,6 +102,8 @@ def test_platnosci_marzec_po_koncu_pokazuje_zaliczke_za_kwartal_z_terminem_20_04
     pit = _pit(wynik)
     assert pit.kwota == Decimal("1520")
     assert pit.termin == "2027-04-20"
+    # Prognoza gotówki szacuje taką pozycję z końca kwartału, a nie z miesiąca środkowego.
+    assert pit.kwartalna is True
     assert pit.tytul_przelewu == f"PPL 27K01 / NIP {NIP}"
     assert wplaty.RODZAJ_SKLADKA_ZDROWOTNA not in [p.rodzaj for p in wynik.pozycje]
     assert wynik.informacje[0] == uslugi_okres.tekst_skladki_po_zakonczeniu(KONIEC, "2027-03")

@@ -98,6 +98,18 @@ class Dostawca:
     z_ue: bool
 
 
+def buduj_nr_ksef_techniczny(dostawca: Dostawca, nazwa_dostawcy: str, numer_faktury: str) -> str:
+    """Sztuczny numer KSeF wiersza spoza KSeF; daje UNIQUE na usługodawcy i numerze faktury.
+
+    Przy numerze VAT wystarcza numer dostawcy. Wpis BRAK jest taki sam u wszystkich usługodawców bez numeru,
+    więc dokładamy kraj i nazwę po normalizacji (bez spacji, znaków i wielkości liter). Dwie firmy z tym samym
+    numerem faktury nie kolidują, a ta sama firma nadal trafia na duplikat."""
+    if dostawca.nr_vat == _BEZ_NUMERU:
+        nazwa_znormalizowana = re.sub(r"[\W_]", "", nazwa_dostawcy).upper()
+        return f"{PREFIKS_NR_KSEF}{_BEZ_NUMERU}/{dostawca.kraj}/{nazwa_znormalizowana}/{numer_faktury}"
+    return f"{PREFIKS_NR_KSEF}{dostawca.nr_vat}/{numer_faktury}"
+
+
 def klasyfikuj_dostawce(kraj: str, nr_vat: str) -> Dostawca:
     """Rozstrzyga, czy usługodawca jest podatnikiem VAT z UE (K_29/K_30), czy
     spoza UE (K_27/K_28), wyłącznie z kraju i numeru podanych przez
@@ -261,7 +273,7 @@ class ZakupPozaKSeF:
 
     @property
     def nr_ksef_techniczny(self) -> str:
-        return f"{PREFIKS_NR_KSEF}{self.dostawca.nr_vat}/{self.numer_faktury}"
+        return buduj_nr_ksef_techniczny(self.dostawca, self.nazwa_dostawcy, self.numer_faktury)
 
 
 def przygotuj(

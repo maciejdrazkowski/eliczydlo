@@ -166,12 +166,14 @@
                 <input type="hidden" name="token_operacji" value="{{ p.token }}">
                 <input type="hidden" name="pozycja_id" value="{{ p.id }}">
                 {% if p.rodzaj != "prowizja" %}
+                {% if p.rodzaj == "podatek" %}
                 <div class="pole">
                   <label for="rw-{{ p.id }}">Rodzaj wpłaty (puste = z propozycji)</label>
                   <select id="rw-{{ p.id }}" name="rodzaj_wplaty">
                     {% for r in rodzaje_wplat %}<option value="{{ r }}">{{ r or "z propozycji" }}</option>{% endfor %}
                   </select>
                 </div>
+                {% endif %}
                 <div class="pole">
                   <label for="ok-{{ p.id }}">{% if p.okres == "nieznany" %}Okres wpłaty RRRR-MM (wymagany: propozycja go nie podaje){% else %}Okres wpłaty RRRR-MM (puste = z propozycji, dziś: {{ p.okres }}){% endif %}</label>
                   <input type="text" id="ok-{{ p.id }}" name="okres" placeholder="RRRR-MM"{% if p.okres == "nieznany" %} required{% endif %}>
@@ -182,9 +184,18 @@
                 </div>
                 {% endif %}
                 {% if p.rodzaj == "zus" %}
+                <p class="przypis">Podział przelewu na składki: wpisz kwotę każdego rodzaju, który jest w przelewie. Suma musi równać się całemu przelewowi; puste pole znaczy, że tej składki nie ma.</p>
                 <div class="pole">
-                  <label for="kz-{{ p.id }}">Kwota składki wybranego rodzaju (wymagana; musi być równa całemu przelewowi)</label>
-                  <input type="text" id="kz-{{ p.id }}" name="kwota_zdrowotnej" inputmode="decimal" placeholder="np. 314,96" required>
+                  <label for="ks-{{ p.id }}">Składki społeczne właściciela</label>
+                  <input type="text" id="ks-{{ p.id }}" name="kwota_skladki_spoleczne" inputmode="decimal" placeholder="np. 1500,00">
+                </div>
+                <div class="pole">
+                  <label for="kz-{{ p.id }}">Składka zdrowotna</label>
+                  <input type="text" id="kz-{{ p.id }}" name="kwota_skladka_zdrowotna" inputmode="decimal" placeholder="np. 314,96">
+                </div>
+                <div class="pole">
+                  <label for="kp-{{ p.id }}">Składki płatnika (DRA) i pracowników</label>
+                  <input type="text" id="kp-{{ p.id }}" name="kwota_skladki_zus_platnika" inputmode="decimal" placeholder="np. 1234,56">
                 </div>
                 {% endif %}
                 <button type="submit">Zatwierdź</button>
@@ -230,7 +241,7 @@
             <td data-label="Data">{{ d.data }}</td>
             <td data-label="Kwota" class="liczba">{{ d.kwota }} zł</td>
             <td data-label="Opis">{{ d.opis }}</td>
-            <td data-label="Decyzja">{{ d.decyzja }}{% if d.decyzja == "zatwierdzona" %}: {{ d.rodzaj_wplaty }}, okres {{ d.okres }}{% endif %}</td>
+            <td data-label="Decyzja">{{ d.decyzja }}{% if d.decyzja == "zatwierdzona" %}: {{ d.rodzaje }}, okres {{ d.okres }}{% endif %}</td>
             <td data-label="Wpłata">{{ d.wplata }}</td>
             <td class="kolumna-akcji">
               <details class="potwierdzenie">

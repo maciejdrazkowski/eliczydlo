@@ -95,24 +95,29 @@ def _wiersz_propozycji(p: Any) -> dict[str, str]:
 
 
 def _wiersz_decyzji(d: Any) -> dict[str, str]:
-    """Wiersz rozstrzygniętej propozycji do szablonu: co zdecydowano i jaka wpłata
-    z tego wynika (utworzona albo dowiązana), z przyciskiem cofnięcia."""
-    if d.wplata_id is None:
+    """Wiersz rozstrzygniętej propozycji do szablonu: co zdecydowano i jakie wpłaty
+    z tego wynikają (utworzone albo dowiązane), z przyciskiem cofnięcia."""
+    if not d.wplaty:
         wplata = "—"
         skutek = "Pozycja wróci do nierozliczonych."
-    elif d.wplata_utworzona:
-        wplata = f"id={d.wplata_id} (utworzona)"
-        skutek = "Wpłata utworzona przez zatwierdzenie zostanie usunięta; pozycja wróci do nierozliczonych."
     else:
-        wplata = f"id={d.wplata_id} (dowiązana)"
-        skutek = "Wpłata zostanie odpięta od pozycji i zostanie w ewidencji; pozycja wróci do nierozliczonych."
+        wplata = "; ".join(
+            f"id={w.wplata_id} {w.rodzaj} ({'utworzona' if w.utworzona else 'dowiązana'})" for w in d.wplaty
+        )
+        czesci = []
+        if any(w.utworzona for w in d.wplaty):
+            czesci.append("wpłaty utworzone przez zatwierdzenie zostaną usunięte")
+        if any(not w.utworzona for w in d.wplaty):
+            czesci.append("wpłaty dowiązane zostaną odpięte od pozycji i zostaną w ewidencji")
+        opis_skutku = "; ".join(czesci)
+        skutek = opis_skutku[:1].upper() + opis_skutku[1:] + "; pozycja wróci do nierozliczonych."
     return {
         "id": str(d.pozycja_id),
         "data": d.data,
         "kwota": kwota(d.kwota),
         "opis": d.opis,
         "decyzja": d.decyzja,
-        "rodzaj_wplaty": d.rodzaj_wplaty or "—",
+        "rodzaje": ", ".join(w.rodzaj for w in d.wplaty) or "—",
         "okres": d.okres or "—",
         "wplata": wplata,
         "skutek": skutek,
@@ -637,14 +642,16 @@ def zatwierdz_propozycje(
     rodzaj_wplaty: str = Form(""),
     okres: str = Form(""),
     data_wplaty: str = Form(""),
-    kwota_zdrowotnej: str = Form(""),
+    kwota_skladki_spoleczne: str = Form(""),
+    kwota_skladka_zdrowotna: str = Form(""),
+    kwota_skladki_zus_platnika: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Zatwierdzenie JEDNEJ propozycji wpisu (jak CLI `bank propozycje
-    zatwierdz`): dla podatku i składki zdrowotnej tworzy wpłatę w
-    ewidencji `wplata`, dla prowizji zapisuje klasyfikację. Puste pola
-    korekt znaczą „weź z propozycji"; okres/rodzaj wpłaty nieznane z
-    tytułu są odmawiane z komunikatem, nigdy nie zgadywane."""
+    zatwierdz`): dla podatku tworzy wpłatę w ewidencji `wplata`, dla przelewu ZUS
+    tworzy po wpłacie na każdy rodzaj składki z podziału, dla prowizji zapisuje
+    klasyfikację. Puste pola korekt znaczą „weź z propozycji"; okres/rodzaj
+    wpłaty nieznane z tytułu są odmawiane z komunikatem, nigdy nie zgadywane."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     if rodzaj_wplaty not in _RODZAJE_WPLAT_FORMULARZ:
@@ -664,14 +671,19 @@ def zatwierdz_propozycje(
                 okres=okres or None,
                 rodzaj_wplaty=rodzaj_wplaty or None,
                 data_wplaty=data_wplaty or None,
-                kwota_zdrowotnej=kwota_zdrowotnej or None,
+                podzial={
+                    "skladki_spoleczne_wlasciciela": kwota_skladki_spoleczne,
+                    "skladka_zdrowotna": kwota_skladka_zdrowotna,
+                    "skladki_zus_platnika": kwota_skladki_zus_platnika,
+                },
             )
-            if wynik.wplata_id is not None:
+            if wynik.wplaty:
                 return {
-                    "tekst": (
+                    "tekst": "; ".join(
                         f"pozycja #{wynik.pozycja_id}: zatwierdzona — "
-                        f"{'dowiązano istniejącą wpłatę' if wynik.dowiazana else 'wpłata'} id={wynik.wplata_id} "
-                        f"({wynik.rodzaj_wplaty}, okres {wynik.okres})."
+                        f"{'dowiązano istniejącą wpłatę' if w.dowiazana else 'wpłata'} id={w.wplata_id} "
+                        f"({w.rodzaj}, okres {wynik.okres})."
+                        for w in wynik.wplaty
                     )
                 }
             return {"tekst": f"pozycja #{wynik.pozycja_id}: zapisano klasyfikację „{wynik.rodzaj}”."}

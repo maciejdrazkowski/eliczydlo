@@ -48,6 +48,8 @@ from eliczydlo.place.kartoteka import UmowaPlacowa as UmowaPlacowa
 from eliczydlo.place.kartoteka import ZnacznikNiepelnosprawnosci as ZnacznikNiepelnosprawnosci
 from eliczydlo.place.lista import ListaPlac as ListaPlac
 from eliczydlo.place.lista import PozycjaListy as PozycjaListy
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import kody_tytulu
 from eliczydlo.podatki import pit4r
 from eliczydlo.podatki import pit8ar as podatki_pit8ar
@@ -68,6 +70,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.terminarz.swieta import swieta_ustawowe
@@ -579,14 +582,15 @@ def _sprawdz_dzielo_u_pracodawcy(
 
 
 def _naleznosc_z_wejscia(rodzaj: str, tekst: str | None, nieokreslona: bool) -> tuple[Decimal | None, bool]:
-    """Należność z umowy: kwota albo odpowiedź „nieokreślona”. Obie naraz to odmowa. Dla rodzaju innego niż
-    zlecenie i dzieło każda odpowiedź to odmowa, bo ryczałt 12 % dotyczy tylko tych dwóch rodzajów. Brak odpowiedzi
-    przy zapisie nie jest odmową: odmawia lista, gdy musiałaby wybrać stawkę bez tej kwoty."""
+    """Należność z umowy: kwota albo odpowiedź „nieokreślona”. Obie naraz to odmowa. Dla rodzaju bez ryczałtu 12 %
+    (`obliczenia.RODZAJE_RYCZALTU_ZLECEN`) każda odpowiedź to odmowa. Brak odpowiedzi przy zapisie nie jest odmową:
+    odmawia lista, gdy musiałaby wybrać stawkę bez tej kwoty."""
     podana = tekst is not None and tekst.strip() != ""
-    if rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo"):
+    if rodzaj not in obliczenia.RODZAJE_RYCZALTU_ZLECEN:
         if podana or nieokreslona:
             raise NieprawidloweDaneError(
-                "Należność z umowy dotyczy wyłącznie umowy zlecenia i umowy o dzieło.",
+                "Należność z umowy dotyczy umowy zlecenia, umowy o dzieło i powołania (art. 30 ust. 1 pkt 5a "
+                "ustawy o PIT).",
                 kod="place.naleznosc",
             )
         return None, False
@@ -776,6 +780,38 @@ def opis_wymiaru(umowa: kartoteka.UmowaPlacowa) -> str:
     return umowa.wymiar_etatu
 
 
+def _sprawdz_zawieszenie_umowy(conn: sqlite3.Connection, od: date, do: date | None) -> None:
+    """Art. 22 ustawy Prawo przedsiębiorców: w zawieszeniu nie ma pracownika. Umowa o pracę,
+    która nachodzi na zawieszenie, nie zostaje wpisana, bo DRA i składki za nią zniknęyby po cichu."""
+    zawieszenie = uslugi_zawieszenie.nachodzace_na_okres(conn, od, do)
+    if zawieszenie is None:
+        return
+    raise NieprawidloweDaneError(
+        f"Umowa o pracę od {od.isoformat()} nachodzi na zawieszenie działalności "
+        f"{uslugi_zawieszenie.opis_zakresu(zawieszenie)} (nr {zawieszenie.id}). Przedsiębiorca "
+        "w zawieszeniu nie może zatrudniać pracownika (art. 22 ustawy Prawo przedsiębiorców). "
+        "Wznów działalność (`podatki zawieszenie wznow`) albo wpisz umowę od dnia po wznowieniu."
+    )
+
+
+def _nowo_objete_dni(
+    stary_od: date, stary_do: date | None, nowy_od: date, nowy_do: date | None
+) -> list[tuple[date, date | None]]:
+    """Części nowego okresu umowy, których stary okres nie obejmował: dni dopisane z przodu i z tyłu.
+    Skrócenie nie daje żadnej części, więc przy zawieszeniu nie ma tu czego sprawdzać."""
+    czesci: list[tuple[date, date | None]] = []
+    koniec_przodu = stary_od - timedelta(days=1)
+    if nowy_do is not None:
+        koniec_przodu = min(koniec_przodu, nowy_do)
+    if nowy_od <= koniec_przodu:
+        czesci.append((nowy_od, koniec_przodu))
+    if stary_do is not None:
+        poczatek_tylu = max(nowy_od, stary_do + timedelta(days=1))
+        if nowy_do is None or poczatek_tylu <= nowy_do:
+            czesci.append((poczatek_tylu, nowy_do))
+    return czesci
+
+
 def zapisz_umowe_placowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -843,6 +879,8 @@ def zapisz_umowe_placowa(
         _sprawdz_nakladanie(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dra(conn, [(pola.od, pola.do)])
+    if rodzaj == "umowa_o_prace":
+        _sprawdz_zawieszenie_umowy(conn, pola.od, pola.do)
 
     with operacja(conn, kontekst), transakcja(conn):
         try:
@@ -935,7 +973,9 @@ def skoryguj_umowe_placowa(
     naleznosc_nieokreslona: bool = False,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
-    Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
+    Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem.
+    Zawieszenie (art. 22 ustawy Prawo przedsiębiorców) blokuje tylko dni, które umowa o pracę dopiero
+    obejmuje, a przy zmianie rodzaju na umowę o pracę cały okres."""
     stara = kartoteka.pobierz_umowe(conn, umowa_id)
     if stara is None:
         raise NieprawidloweDaneError(f"Nie ma umowy nr {umowa_id}.", kod="place.umowa")
@@ -959,15 +999,23 @@ def skoryguj_umowe_placowa(
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
     brak_kwoty = naleznosc_umowy_tekst is None or not naleznosc_umowy_tekst.strip()
-    if brak_kwoty and not naleznosc_nieokreslona and rodzaj in ("umowa_zlecenia", "umowa_o_dzielo"):
+    if brak_kwoty and not naleznosc_nieokreslona and rodzaj in obliczenia.RODZAJE_RYCZALTU_ZLECEN:
         # Brak wartości w korekcie, także pusty tekst, zostawia zapisaną należność. Wyczyścić ją można
-        # odpowiedzią „nieokreślona”; zmiana rodzaju na inny niż zlecenie albo dzieło kasuje ją bez pytania.
+        # odpowiedzią „nieokreślona”; zmiana rodzaju na inny niż zlecenie, dzieło albo powołanie kasuje ją bez pytania.
         naleznosc_umowy_tekst = None if stara.naleznosc_umowy is None else str(stara.naleznosc_umowy)
         naleznosc_nieokreslona = stara.naleznosc_nieokreslona
     naleznosc, nieokreslona = _naleznosc_z_wejscia(rodzaj, naleznosc_umowy_tekst, naleznosc_nieokreslona)
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dzielo_u_pracodawcy(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
+    if rodzaj == "umowa_o_prace":
+        nowe_dni = (
+            _nowo_objete_dni(stara.obowiazuje_od, stara.obowiazuje_do, pola.od, pola.do)
+            if stara.rodzaj == "umowa_o_prace"
+            else [(pola.od, pola.do)]
+        )
+        for czesc_od, czesc_do in nowe_dni:
+            _sprawdz_zawieszenie_umowy(conn, czesc_od, czesc_do)
     dane_przed = _slownik_umowy(
         ubezpieczony_id=stara.ubezpieczony_id,
         dzielo_na_rzecz_pracodawcy=stara.dzielo_na_rzecz_pracodawcy,
@@ -2407,7 +2455,7 @@ def _licz_pozycje(
     ograniczenie_roczne = _ograniczenie_roczne(data_wyplaty)
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
     ppk_uczestniczy, uwaga_ppk = _ppk_w_liscie(umowa, urodzenie=urodzenie, data_wyplaty=data_wyplaty)
-    # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
+    # Zlecenie, dzieło i powołanie do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
     # Zlecenie, dzieło albo powołanie nierezydenta idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1), zamiast zaliczki jak dla
     # rezydenta. Ten sam wpis rezydencji czyta zestawienie IFT, więc lista i IFT nie rozjadą się.
@@ -2416,7 +2464,7 @@ def _licz_pozycje(
         conn,
         umowa_id=umowa.id,
         miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
-        przychod=przychod,
+        brutto=brutto,
     )
     if (ryczalt or nierezydent) and zasilek_platnika:
         raise NieprawidloweDaneError(
@@ -3077,7 +3125,7 @@ def _wynagrodzenia_podstawy(conn: sqlite3.Connection, umowa_id: int, miesiace: l
 
 
 def _odpowiedzi_czasu_pracy(
-    tekst: str | None, miesiace: list[str]
+    tekst: str | None, miesiace: list[str], miesiace_podstawy: list[str] | None = None
 ) -> dict[str, tuple[bool, Decimal | None]]:
     """Odpowiedzi „przepracował co najmniej połowę czasu pracy” za 12 miesięcy podstawy (art. 38 ust. 2 pkt 1 i 2)
     z jednego pola: `RRRR-MM:tak:KWOTA` albo `RRRR-MM:nie[:KWOTA]`, rozdzielone średnikami. KWOTA to uzupełnienie
@@ -3123,12 +3171,23 @@ def _odpowiedzi_czasu_pracy(
             f"Brak odpowiedzi o czas pracy za: {', '.join(brak)}. Bez tego program nie liczy podstawy.",
             kod="place.zasilek",
         )
-    obce = [m for m in odpowiedzi if m not in miesiace]
+    wszystkie = miesiace if miesiace_podstawy is None else miesiace_podstawy
+    obce = [m for m in odpowiedzi if m not in wszystkie]
     if obce:
         raise NieprawidloweDaneError(
-            f"Miesiące {', '.join(obce)} nie należą do 12 miesięcy podstawy.", kod="place.zasilek"
+            f"Miesiące {', '.join(obce)} nie należą do miesięcy podstawy.", kod="place.zasilek"
         )
     return odpowiedzi
+
+
+def _poczatek_ubezpieczenia(conn: sqlite3.Connection, umowa_id: int) -> date:
+    """Początek nieprzerwanego ubezpieczenia tej osoby u płatnika: najwcześniejsza umowa z łańcucha `_umowy_bez_przerwy`."""
+    poczatki = [
+        umowa.obowiazuje_od
+        for umowa in (kartoteka.pobierz_umowe(conn, u) for u in _umowy_bez_przerwy(conn, umowa_id))
+        if umowa is not None
+    ]
+    return min(poczatki)
 
 
 def _podstawa_zasilku(
@@ -3152,12 +3211,12 @@ def _podstawa_zasilku(
         )
     minimalne = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, na_dzien)
     miesiace = _miesiace_podstawy(miesiac, na_dzien)
-    odpowiedzi = _odpowiedzi_czasu_pracy(czas_pracy_tekst, miesiace)
+    # Art. 36 ust. 2: do średniej wchodzą tylko pełne miesiące ubezpieczenia, więc odpowiedzi są za nie.
+    pelne = place_zasilki.pelne_miesiace_ubezpieczenia(miesiace, _poczatek_ubezpieczenia(conn, umowa_id))
+    odpowiedzi = _odpowiedzi_czasu_pracy(czas_pracy_tekst, list(pelne), miesiace_podstawy=miesiace)
+    wynagrodzenia = dict(zip(miesiace, _wynagrodzenia_podstawy(conn, umowa_id, miesiace), strict=True))
     return place_zasilki.podstawa_wymiaru(
-        [
-            place_zasilki.MiesiacPodstawy(m, w, odpowiedzi[m][0], odpowiedzi[m][1])
-            for m, w in zip(miesiace, _wynagrodzenia_podstawy(conn, umowa_id, miesiace), strict=True)
-        ],
+        [place_zasilki.MiesiacPodstawy(m, wynagrodzenia[m], odpowiedzi[m][0], odpowiedzi[m][1]) for m in pelne],
         minimalne_wynagrodzenie=minimalne,
         # Wymiar zapisany w umowie jest zredukowany (`normalizuj_wymiar`), więc pełny etat to dokładnie "1/1".
         pelny_wymiar=umowa.wymiar_etatu == "1/1",
@@ -3376,7 +3435,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             f"Zasiłek wychodzi poza okres umowy nr {umowa.id}.", kod="place.okres"
         )
     if kod_swiadczenia == "313":
-        _sprawdz_okres_zasilkowy(conn, umowa_id, okres_od, okres_do, przyczyna_100)
+        _sprawdz_okres_zasilkowy(conn, umowa.ubezpieczony_id, okres_od, okres_do, przyczyna_100)
     _sprawdz_pola_kodu(
         kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac, dziecko_do_2_lat, na_dzien=okres_od
     )
@@ -4103,30 +4162,15 @@ def _sprawdz_wniosek_30a(
     return wniosek, porod
 
 
-#: Art. 9 ust. 4 ustawy zasiłkowej (wejście w życie z 1.01.2027): niezależnie od liczby tytułów ubezpieczenia
-#: chorobowego ustala się jeden okres zasiłkowy. Przed tą datą okres liczy się w ramach jednej umowy.
-_JEDEN_OKRES_ZASILKOWY_OD = date(2027, 1, 1)
-
-
-def _umowy_okresu_zasilkowego(conn: sqlite3.Connection, umowa_id: int, okres_od: date) -> frozenset[int]:
-    """Umowy, z których niezdolności wchodzą do okresu zasiłkowego nowej niezdolności z dnia `okres_od`: od
-    1.01.2027 wszystkie tytuły tej osoby (art. 9 ust. 4), wcześniej sama ta umowa."""
-    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
-    if okres_od < _JEDEN_OKRES_ZASILKOWY_OD or umowa is None:
-        return frozenset({umowa_id})
-    return frozenset(u.id for u in kartoteka.lista_umow(conn) if u.ubezpieczony_id == umowa.ubezpieczony_id)
-
-
 def _sprawdz_okres_zasilkowy(
-    conn: sqlite3.Connection, umowa_id: int, okres_od: date, okres_do: date, przyczyna_100: str | None
+    conn: sqlite3.Connection, ubezpieczony_id: int, okres_od: date, okres_do: date, przyczyna_100: str | None
 ) -> None:
-    """Art. 8 i 9 ustawy zasiłkowej: zasiłek chorobowy z dnia `okres_od` nie przekracza limitu okresu zasiłkowego.
-    Wchodzą zasiłki 313 i dni wynagrodzenia za chorobę (331) zapisane w programie; niezdolności sprzed wdrożenia
-    programu w bazie nie ma. Od 1.01.2027 liczone są ze wszystkich umów tej osoby."""
-    wczesniej: list[tuple[date, date, str | None]] = []
-    for id_umowy in sorted(_umowy_okresu_zasilkowego(conn, umowa_id, okres_od)):
-        wczesniej += [(z.okres_od, z.okres_do, z.przyczyna_100) for z in place_zasilek_zus.chorobowe_umowy(conn, id_umowy)]
-        wczesniej += [(od, do, None) for od, do in lista_plac.okresy_choroby_wynagrodzenia_umowy(conn, id_umowy)]
+    """Art. 8 i 9 ustawy zasiłkowej: zasiłek chorobowy tej osoby z dnia `okres_od` nie przekracza limitu okresu
+    zasiłkowego. Okres liczy się po osobie, po wszystkich jej umowach: art. 9 ust. 1-2 wiąże okresy z niezdolnością,
+    nie z umową, a od 1.01.2027 art. 9 ust. 4 mówi o jednym okresie dla wszystkich tytułów. Wchodzą zasiłki 313 i dni
+    wynagrodzenia za chorobę (331) zapisane w programie; niezdolności sprzed wdrożenia programu w bazie nie ma."""
+    wczesniej = [(z.okres_od, z.okres_do, z.przyczyna_100) for z in place_zasilek_zus.chorobowe_osoby(conn, ubezpieczony_id)]
+    wczesniej += [(od, do, None) for od, do in lista_plac.okresy_choroby_wynagrodzenia_osoby(conn, ubezpieczony_id)]
     place_zasilki.sprawdz_okres_zasilkowy(wczesniej, okres_od, okres_do, przyczyna_100)
 
 
@@ -5071,7 +5115,8 @@ def _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(
     """Zapis ryczałtu 12 % na pozycji powstał przy dodaniu z kwotą z umowy. Gdy umowa potem zmieniła kwotę albo
     rodzaj, zapis i bieżący predykat mogą się rozjechać: wtedy odmowa, bo pozycja przeniosłaby się między PIT-8AR
     a PIT-4. Pozycja bez kwoty w umowie (sprzed 0333, bez odpowiedzi „nieokreślona”) nie ma czego porównać:
-    decyduje zapis, a odmowa z dodawania nie dotyczy starych wierszy."""
+    decyduje zapis, a odmowa z dodawania nie dotyczy starych wierszy. Próg mierzy wynagrodzenie w gotówce, a
+    `pozycja.brutto` to cały przychód z naturą, więc natura odchodzi, tak jak przy dodaniu pozycji."""
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa is None:
@@ -5083,7 +5128,7 @@ def _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(
                 conn,
                 umowa_id=umowa.id,
                 miesiac_naleznosci=lista.miesiac_naleznosci,
-                przychod=pozycja.brutto,
+                brutto=pozycja.brutto - pozycja.natura,
             )
         if oczekiwany is None or oczekiwany == pozycja.ryczalt_zlecenia:
             continue
@@ -5981,7 +6026,8 @@ def zaplac_skladki_platnika(
     wpłata. Zobowiązanie wobec ZUS zamyka się tym zapisem; koszt składek jest już w
     dekrecie listy (Wn 404, Wn 405) w miesiącu należności. Wpłata po terminie, która
     domyka należne, odwraca nkup tej DRA (jeśli został ujęty) w dniu wpłaty
-    (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a ustawy o CIT).
+    (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a ustawy o CIT). Wpłata w terminie, która domyka
+    należne, zdejmuje nkup ujęty wcześniej: składki zapłacone w terminie nie są nkup.
 
     JDG: wpłata trafia do rejestru wpłat. Kol. 15 ze składkami płatnika powstaje:
     - w miesiącu należności, gdy wpłaty do terminu DRA pokrywają całe należne
@@ -6043,12 +6089,15 @@ def zaplac_skladki_platnika(
         odwrocenie_id = _odwroc_nkup_po_wplacie(
             cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
         )
+        zdjecie_nkup = _zdejmij_nkup_zaplaconego_w_terminie(cfg, conn, okres=okres, data=data)
     komunikat = f"Wpłata {kwota} zł za DRA {okres} zapisana."
     if odwrocenie_id is not None:
         komunikat += (
             f" Nkup za DRA {okres} odwrócony w dniu wpłaty {data:%d.%m.%Y} "
             f"({PODSTAWA_ODWROCENIA_NKUP})."
         )
+    if zdjecie_nkup is not None:
+        komunikat += f" {zdjecie_nkup}"
     return WynikWplatyPlatnika(wplata_id, None, komunikat)
 
 
@@ -6086,6 +6135,46 @@ def _odwroc_nkup_po_wplacie(
     if not ((zaplacono - kwota) < nalezne <= zaplacono):
         return None
     return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=data, listy=listy)
+
+
+def _zdejmij_nkup_zaplaconego_w_terminie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str, data: date
+) -> str | None:
+    """Zdejmuje nkup DRA `okres`, gdy wpłata w terminie `data` domyka należne. Nkup ujmuje się
+    dopiero po terminie i tylko przy zerowej wpłacie do terminu (`_sprawdz_warunki_nkup_dra`),
+    więc wpłata w terminie wpisana później czyni go błędnym: art. 15 ust. 4h CIT liczy składki
+    w miesiącu należności, gdy są opłacone w terminie. Zdjęcie to usunięcie korekty z ewidencji
+    (`podatki.cit.usun_roznice`), jak przy błędnym wpisie. Gdy okres obrotowy nkup jest zamknięty,
+    korekta zostaje, a komunikat mówi, co zrobić poza programem. Zwraca zdanie do komunikatu albo
+    `None`, gdy nkup nie ma albo wpłaty w terminie nie domykają należnych."""
+    termin = uslugi_zus.termin_dra(cfg, okres)
+    if data > termin:
+        return None
+    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) < nalezne:
+        return None
+    nkup = conn.execute(
+        "SELECT r.id, r.okres_id FROM nkup_dra AS n "
+        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
+        (okres,),
+    ).fetchone()
+    if nkup is None:
+        return None
+    roznica_id, okres_id = nkup
+    if conn.execute(
+        "SELECT 1 FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (roznica_id,)
+    ).fetchone() is not None:
+        return None
+    if ksiegi_zamkniecie.pieczec(conn, okres_id) is not None:
+        return (
+            f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: jego okres obrotowy jest zamknięty, "
+            "a składki zapłacono w terminie. Korektę trzeba usunąć poza programem."
+        )
+    podatki_cit.usun_roznice(conn, roznica_id)
+    return (
+        f"Nkup nr {roznica_id} za DRA {okres} usunięty: składki zapłacone w terminie "
+        f"{termin:%d.%m.%Y} nie są nkup (art. 15 ust. 4h CIT)."
+    )
 
 
 def _zapisz_odwrocenie_nkup(

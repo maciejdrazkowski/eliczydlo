@@ -747,7 +747,7 @@ def test_jdg_ryczalt_z_pracownica_niesie_iii_e_ryczaltu_zamiast_odmowy(tmp_path,
     _profil_ryczalt(conn)
     _wlasciciel_jdg(conn)
     _anna_zatwierdzona(cfg, conn, kontekst)
-    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     xml = etree.fromstring(wynik.xml)
@@ -2484,6 +2484,49 @@ def test_chorobowy_w_ciazy_limit_270_dni_odmawia_przy_275(tmp_path, conn, kontek
         )
     assert blad.value.kod == "place.okres_zasilkowy"
     assert _liczba_zasilkow(conn) == 8
+
+
+def test_chorobowy_liczy_okres_zasilkowy_po_osobie_a_nie_po_umowie(tmp_path, conn, kontekst):
+    # Art. 9 ust. 1 ustawy zasiłkowej: wlicza się wszystkie okresy niezdolności, bez względu na umowę tej samej osoby.
+    # Ręcznie: umowa A 1.01–30.06.2026 to 31 + 28 + 31 + 30 + 31 + 30 = 181 dni zasiłku. Na umowie B od 1.07.2026
+    # zasiłek 1–31.07 (31 dni) daje 181 + 31 = 212 > 182: odmowa. Dzień 1.07 sam daje 181 + 1 = 182, czyli dokładnie
+    # limit: wolno. Przed poprawką licznik na umowie B startował od zera i zasiłek 1–31.07 przechodził.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_a = _osoba(
+        cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-06-30",
+    )
+    umowa_b = _osoba(
+        cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-07-01",
+    )
+    _zasilki_chorobowe_miesiac_po_miesiacu(
+        cfg,
+        conn,
+        kontekst,
+        umowa_a,
+        [
+            ("2026-01", "2026-01-01", "2026-01-31"),
+            ("2026-02", "2026-02-01", "2026-02-28"),
+            ("2026-03", "2026-03-01", "2026-03-31"),
+            ("2026-04", "2026-04-01", "2026-04-30"),
+            ("2026-05", "2026-05-01", "2026-05-31"),
+            ("2026-06", "2026-06-01", "2026-06-30"),
+        ],
+    )
+    assert _liczba_zasilkow(conn) == 6
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zasilki_chorobowe_miesiac_po_miesiacu(
+            cfg, conn, kontekst, umowa_b, [("2026-07", "2026-07-01", "2026-07-31")]
+        )
+    assert blad.value.kod == "place.okres_zasilkowy"
+    assert _liczba_zasilkow(conn) == 6
+
+    _zasilki_chorobowe_miesiac_po_miesiacu(
+        cfg, conn, kontekst, umowa_b, [("2026-07", "2026-07-01", "2026-07-01")]
+    )
+    assert _liczba_zasilkow(conn) == 7
 
 
 def test_dwie_listy_z_roznych_miesiecy_naleznosci_wchodza_do_jednej_dra(tmp_path, conn, kontekst):
