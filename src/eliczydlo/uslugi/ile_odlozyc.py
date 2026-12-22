@@ -636,8 +636,14 @@ def _okres_obrotowy_miesiaca(
 
 def _cit_wiersz(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int
-) -> tuple[Skladnik, Decimal]:
-    """Należne CIT na dziś i zaliczki CIT zapłacone w tym samym okresie.
+) -> tuple[Skladnik, Decimal, Decimal | None]:
+    """Należne CIT na dziś, zaliczki CIT zapłacone w tym samym okresie i różnica
+    pod progiem art. 25 ust. 18 (`None`, gdy nie dotyczy).
+
+    Zwolnienie z zaliczek na starcie daje „nie dotyczy” z powodem: zaliczka wynosi
+    zero, więc podatek narastająco nie jest zaliczką do wpłaty. Różnica, którą
+    program nie każe wpłacić (`Zaliczka.do_zaplaty` zero przy dodatniej różnicy),
+    wraca jako trzecia wartość, żeby wiersz pokazał zero do wpłaty, a nie całą różnicę.
 
     Należne: podatek narastająco do OSTATNIEGO miesiąca zaliczkowego
     kartoteki CIT w zasięgu (`podatek_narastajaco` z tej samej funkcji co
@@ -657,6 +663,7 @@ def _cit_wiersz(
                 "liczyłaby się zaliczka CIT."
             ),
             Decimal("0"),
+            None,
         )
     try:
         miesiace = uslugi_cit.miesiace_zaliczek(
@@ -664,18 +671,28 @@ def _cit_wiersz(
         )
         zaliczka_months = [m for m in miesiace if m <= ostatni_miesiac]
         if not zaliczka_months:
-            return Skladnik.kwota_z(Decimal("0")), Decimal("0")
+            return Skladnik.kwota_z(Decimal("0")), Decimal("0"), None
         zaliczka = uslugi_cit.zaliczka(
             cfg, conn, okres_id=okres_obrotowy.id, miesiac=zaliczka_months[-1]
         )
+        if zaliczka.zwolniona_z_zaliczek:
+            return (
+                Skladnik.nie_dotyczy(
+                    "zwolnienie z zaliczek na starcie (art. 25 ust. 11–16 ustawy o CIT)"
+                ),
+                zaliczka.zaplacono,
+                None,
+            )
         # Należne PRZED odjęciem zaliczek zapłaconych: je odejmuje `_roznica`
         # od wpłat. `zaplacono` idzie z tej samej funkcji, więc okres wpłat
         # zgadza się z okresem należnych.
-        return Skladnik.kwota_z(zaliczka.podatek_narastajaco), zaliczka.zaplacono
+        roznica = zaliczka.podatek_narastajaco - zaliczka.zaplacono
+        pod_progiem = roznica if roznica > 0 and zaliczka.do_zaplaty == 0 else None
+        return Skladnik.kwota_z(zaliczka.podatek_narastajaco), zaliczka.zaplacono, pod_progiem
     except (PodatkiError, NieprawidloweDaneError, KsiegiError) as blad:
         if blad.kod not in _KODY_NIEZNANEJ_CIT:
             raise
-        return Skladnik.nieznana(str(blad)), Decimal("0")
+        return Skladnik.nieznana(str(blad)), Decimal("0"), None
 
 
 def zestawienie_roczne(
@@ -767,8 +784,9 @@ def zestawienie_roczne(
         do_miesiaca=f"{rok}-12",
     )
 
+    cit_pod_progiem: Decimal | None = None
     if prowadzi_ksiegi:
-        cit_nalezne, cit_wplacone = _cit_wiersz(cfg, conn, rok, do_m)
+        cit_nalezne, cit_wplacone, cit_pod_progiem = _cit_wiersz(cfg, conn, rok, do_m)
     else:
         cit_nalezne = Skladnik.nie_dotyczy(
             "zaliczki CIT płaci spółka, nie działalność jednoosobowa"
@@ -785,6 +803,12 @@ def zestawienie_roczne(
         ("CIT — zaliczki", cit_nalezne, cit_wplacone),
     ):
         roznica_tekst, roznica = _roznica(nalezne, wplacone)
+        if nazwa == "CIT — zaliczki" and cit_pod_progiem is not None:
+            roznica_tekst = (
+                f"nie wpłaca się: różnica {formatuj_kwote(cit_pod_progiem)} zł "
+                "mieści się w progu art. 25 ust. 18"
+            )
+            roznica = Decimal("0")
         wiersze_zestawienia.append(
             WierszZestawienia(
                 nazwa=nazwa,
@@ -814,6 +838,12 @@ def zestawienie_roczne(
                 "Wpłaty za miesiące spoza okresu, także z tego samego roku "
                 "kalendarzowego, się nie wliczają."
             )
+    if cit_pod_progiem is not None:
+        uwagi.append(
+            "CIT: różnica narastająco mieści się w progu z art. 25 ust. 18 ustawy o CIT, "
+            "więc zaliczki nie wpłaca się. Kwota nie znika: wraca razem z kolejną zaliczką, "
+            "a po przekroczeniu progu wpłaca się całość różnicy."
+        )
     if rok == dzis.year:
         uwagi.append(
             "Miesiąc bieżący jest niezamknięty — jego kwoty są szacunkiem "

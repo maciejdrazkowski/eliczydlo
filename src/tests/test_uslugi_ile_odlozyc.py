@@ -47,6 +47,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.podatki import cit8_odpowiedzi
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -691,9 +692,9 @@ def spolka(tmp_path):
 
 def test_zestawienie_spolki_cit_nalezne_to_podatek_a_zaliczka_odejmuje_sie_raz(tmp_path, spolka):
     """Należne CIT to podatek narastająco do marca: dochód 10 000 zł
-    × 9% = 900,00 zł. Zaliczka zapłacona 300,00 zł odejmuje się RAZ, w różnicy:
-    brakuje 600,00 zł. Gdyby należne były saldem (`do_zaplaty` = 600,00 zł), ta
-    sama wpłata odjęłaby się drugi raz i brakowałoby 300,00 zł."""
+    × 9% = 900,00 zł. Zaliczka zapłacona 300,00 zł odejmuje się RAZ, w różnicy
+    600,00 zł. Ta różnica mieści się w progu art. 25 ust. 18 (1000 zł), więc zaliczka
+    do wpłaty to 0, tak jak na zakładce CIT. Dawniej wiersz pokazywał "brakuje 600,00 zł"."""
     cfg = _cfg_spolki(tmp_path / "spolka")
     ustal_kartoteke_cit(spolka)
     wplaty.zapisz(
@@ -710,7 +711,28 @@ def test_zestawienie_spolki_cit_nalezne_to_podatek_a_zaliczka_odejmuje_sie_raz(t
     cit = dane.wiersze[3]
     assert cit.nalezne.status == "kwota" and cit.nalezne.kwota == Decimal("900.00")
     assert cit.wplacone == Decimal("300.00")
-    assert cit.roznica_tekst == "brakuje 600,00 zł"
+    assert cit.roznica_tekst == "nie wpłaca się: różnica 600,00 zł mieści się w progu art. 25 ust. 18"
+    assert cit.roznica == Decimal("0")
+    assert any("art. 25 ust. 18" in uwaga for uwaga in dane.uwagi)
+
+
+def test_zestawienie_spolki_zwolnionej_z_zaliczek_nie_liczy_nalezego_jako_brakujacego(
+    tmp_path, spolka, monkeypatch
+):
+    """Spółka ze zwolnieniem z zaliczek na starcie (art. 25 ust. 11–16 ustawy o CIT).
+    Dochód 10 000 zł × 9% = 900,00 zł to podatek narastająco, a zaliczka wynosi zero,
+    więc zakładka CIT pokazuje 0 do wpłaty. Wiersz zestawienia ma "nie dotyczy" z
+    powodem, a nie "brakuje 900,00 zł" (dawniej `_cit_wiersz` oddawał podatek jako należne zaliczki)."""
+    monkeypatch.setattr(cit8_odpowiedzi, "zwolnienie_z_zaliczek", lambda *_a, **_k: True)
+    cfg = _cfg_spolki(tmp_path / "spolka")
+    ustal_kartoteke_cit(spolka)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, spolka, 2027, dzisiaj=date(2027, 3, 25))
+
+    cit = dane.wiersze[3]
+    assert cit.nalezne.status == "nie_dotyczy"
+    assert cit.roznica is None
+    assert "brakuje" not in cit.roznica_tekst
 
 
 def test_zalegla_zaliczka_cit_jest_w_zaleglosciach_i_w_prognozie(tmp_path, spolka):
@@ -771,7 +793,7 @@ def test_spolka_na_ryczalcie_nie_ma_zaliczek_cit(tmp_path, spolka):
 def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_path):
     """Pierwszy okres społki 2026-10..2027-12 (15 miesięcy, niekalendarzowy). Za
     2026-10..2026-12 zapłacono po 100 zł (300 zł). Zestawienie roku 2027 musi
-    odjąć te wpłaty: należne 900,00 zł (dochod 10 000 zł × 9%), brakuje 600,00 zł.
+    odjąć te wpłaty: należne 900,00 zł (dochod 10 000 zł × 9%), różnica 600,00 zł w progu art. 25 ust. 18.
     Gdyby wpłacone liczyły się tylko z roku kalendarzowego 2027, brakowałoby 900,00 zł,
     czyli zapłacona zaliczka wypadłaby z rozliczenia."""
     cfg = _cfg_spolki(tmp_path / "spolka", start=date(2026, 10, 1))
@@ -797,7 +819,7 @@ def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_
         cit = dane.wiersze[3]
         assert cit.nalezne.kwota == Decimal("900.00")
         assert cit.wplacone == Decimal("300.00")
-        assert cit.roznica_tekst == "brakuje 600,00 zł"
+        assert cit.roznica_tekst == "nie wpłaca się: różnica 600,00 zł mieści się w progu art. 25 ust. 18"
     finally:
         conn.close()
 
@@ -938,7 +960,7 @@ def test_cit_roku_obrotowego_spolki_nie_wlicza_zaliczki_z_poprzedniego_okresu(tm
     narastająco do 31.12.2026 = 10 000 zł, podatek 9 % = 900,00 zł (należne). Sprzedaż
     z `zbuduj_spolke` z 10.03.2027 leży po 31.12.2026 i nie wchodzi. Zaliczka 500 zł za
     maj 2026 należy do okresu 2025/2026, więc nie wlicza się. Zaliczka 300 zł za lipiec
-    2026 się wlicza: wpłacone 300,00 zł, brakuje 600,00 zł. Gdyby rok kalendarzowy
+    2026 się wlicza: wpłacone 300,00 zł, różnica 600,00 zł w progu art. 25 ust. 18. Gdyby rok kalendarzowy
     sumował wpłaty od stycznia, wpłacone wyniosłyby 800,00 zł, a brakowałoby 100,00 zł.
     Uwaga podaje daty okresu obrotowego, a nie roku kalendarzowego."""
     cfg = _cfg_spolki(tmp_path / "spolka", start=date(2026, 7, 1))
@@ -972,7 +994,7 @@ def test_cit_roku_obrotowego_spolki_nie_wlicza_zaliczki_z_poprzedniego_okresu(tm
         cit = dane.wiersze[3]
         assert cit.nalezne.status == "kwota" and cit.nalezne.kwota == Decimal("900.00")
         assert cit.wplacone == Decimal("300.00")
-        assert cit.roznica_tekst == "brakuje 600,00 zł"
+        assert cit.roznica_tekst == "nie wpłaca się: różnica 600,00 zł mieści się w progu art. 25 ust. 18"
         assert any("01.07.2026–30.06.2027" in uwaga for uwaga in dane.uwagi)
     finally:
         conn.close()
@@ -981,7 +1003,7 @@ def test_cit_roku_obrotowego_spolki_nie_wlicza_zaliczki_z_poprzedniego_okresu(tm
 def test_cit_roku_kalendarzowego_spolki_bez_zmiany_wyniku(tmp_path):
     """Okres spółki = rok kalendarzowy 2027 (domyślny `zbuduj_spolke`), zestawienie
     na 25.03.2027. Sprzedaż 10 000 zł z 10.03.2027: podatek 900,00 zł. Zaliczki 100 zł
-    za styczeń i 200 zł za marzec 2027: wpłacone 300,00 zł, brakuje 600,00 zł, ten sam
+    za styczeń i 200 zł za marzec 2027: wpłacone 300,00 zł, różnica 600,00 zł w progu, ten sam
     wynik co przed poprawką roku obrotowego. Uwaga podaje daty roku kalendarzowego."""
     cfg = _cfg_spolki(tmp_path / "spolka")
     conn = zbuduj_spolke(tmp_path / "spolka")
@@ -1008,7 +1030,7 @@ def test_cit_roku_kalendarzowego_spolki_bez_zmiany_wyniku(tmp_path):
         cit = dane.wiersze[3]
         assert cit.nalezne.kwota == Decimal("900.00")
         assert cit.wplacone == Decimal("300.00")
-        assert cit.roznica_tekst == "brakuje 600,00 zł"
+        assert cit.roznica_tekst == "nie wpłaca się: różnica 600,00 zł mieści się w progu art. 25 ust. 18"
         assert any("01.01.2027–31.12.2027" in uwaga for uwaga in dane.uwagi)
     finally:
         conn.close()
