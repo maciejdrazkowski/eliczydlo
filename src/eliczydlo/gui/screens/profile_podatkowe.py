@@ -1201,10 +1201,11 @@ class EkranProfilePodatkowe(QWidget):
         wpis = self._zaznaczone_postepowanie()
         if wpis is None or not self._doreczenie_mozliwe():
             return
+        dni = rejestr_regul.liczba_tekst(rejestr_regul.KOREKTA_119G_TERMIN_DNI, date.today())
         data, ok = QInputDialog.getText(
             self,
             "Doręczenie zawiadomienia z art. 200 § 3",
-            "Data doręczenia zawiadomienia, RRRR-MM-DD. Od następnego dnia liczy się 14 dni na korektę "
+            f"Data doręczenia zawiadomienia, RRRR-MM-DD. Od następnego dnia liczy się {dni} dni na korektę "
             "(art. 81b § 1a Ordynacji).",
         )
         if not ok or not data.strip():

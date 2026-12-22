@@ -96,6 +96,36 @@ def test_strona_pokazuje_wymog_i_przyciski_gdy_sa_osoby(klient, csrf_sesji, usta
     assert PESEL_WLASCICIEL not in odp.text
 
 
+def test_etykieta_dziecka_do_wieku_czyta_wiek_z_rejestru(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Wiek w etykiecie „Dziecko do N lat” idzie z rejestru: zmieniony wpis zmienia tekst strony."""
+    from dataclasses import replace
+    from decimal import Decimal
+
+    from eliczydlo.podatki import rejestr_regul
+
+    zmienione = tuple(
+        replace(r, wartosc=Decimal("3")) if r.klucz == rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+    _przygotuj(ustawienia, baza_ksiegowa)
+    # Formularz zasiłku pokazuje się przy zgłoszonej osobie, na którą można wystawić zasiłek.
+    _umowa(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst_testowy("etykieta wieku dziecka"),
+        imie="Jan",
+        nazwisko="Opiekun",
+        pesel=_pesel_nr(1),
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.get(f"/podatki?okres={OKRES}&rok=2026&karta=skladka")
+
+    assert odp.status_code == 200
+    assert "Dziecko do 3 lat" in odp.text
+
+
 def test_bez_osob_strona_mowi_ze_dra_nie_jest_wymagana_a_plik_odmawia(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):

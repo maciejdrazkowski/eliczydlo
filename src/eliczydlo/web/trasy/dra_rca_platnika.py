@@ -98,6 +98,9 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
         "kod_zasilku": polecenia.KOD_ZASILKU_ZUS,
         "przypadki_art_31": polecenia.OPISY_PRZYPADKOW_ART_31,
         "stopa_art_30a": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, kon.teraz.date()),
+        "wiek_chore_dziecko": rejestr_regul.liczba_tekst(
+            rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT, kon.teraz.date()
+        ),
         "termin_30a_dni": rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, kon.teraz.date()),
         "stopa_chorobowa": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_CHOROBOWY_STOPA, kon.teraz.date()),
         "stopa_wypadkowa": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_WYPADKOWY_STOPA, kon.teraz.date()),

@@ -44,6 +44,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.ryczalt import (
     EwidencjaRyczaltu,
     Pit28Ryczaltu,
@@ -430,10 +431,13 @@ def tekst_jpk_zapisany(plik: WynikJpkEwp) -> str:
 
 
 def tekst_zaliczki(zaliczka: ZaliczkaRyczaltu) -> str:
-    """Komunikat o zaliczce: przychód ewidencji, odliczenie 50 % składki i zaliczka za miesiąc."""
+    """Komunikat o zaliczce: przychód ewidencji, odliczenie składki i zaliczka za miesiąc."""
+    udzial = rejestr_regul.procent_tekst(
+        rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL, date.fromisoformat(f"{zaliczka.miesiac}-01")
+    )
     return (
         f"Za {zaliczka.miesiac}: przychód ewidencji {formatuj_kwote(zaliczka.przychod)} zł, "
-        f"odliczenie 50 % składki zdrowotnej {formatuj_kwote(zaliczka.odliczenie_zdrowotnej)} zł, "
+        f"odliczenie {udzial} % składki zdrowotnej {formatuj_kwote(zaliczka.odliczenie_zdrowotnej)} zł, "
         f"zaliczka {formatuj_kwote(zaliczka.zaliczka)} zł."
     )
 

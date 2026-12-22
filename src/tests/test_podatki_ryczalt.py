@@ -6,6 +6,7 @@ punkt 1 zmienia się 1.01.2027 (Dz.U. 2026 poz. 1585, art. 3 pkt 3).
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 from decimal import Decimal
 
@@ -117,7 +118,7 @@ def test_odliczenie_polowy_zdrowotnej_od_przychodu_10000_pkt_2b():
     # 249,175 zł, po zaokrągleniu do grosza 249,18 zł. Podatek: (10 000 minus 249,18) × 12 % = 1 170,10 zł
     # (art. 11 ust. 1a: odliczenie zmniejsza przychód, nie podatek).
     stawka = ryczalt.stawka_punktu("2b", date(2026, 3, 1))
-    odliczenie = ryczalt.odliczenie_zdrowotnej(Decimal("498.35"), Decimal("0"), Decimal("10000"))
+    odliczenie = ryczalt.odliczenie_zdrowotnej(Decimal("498.35"), Decimal("0"), Decimal("10000"), 2026)
     assert odliczenie == Decimal("249.18")
     assert ryczalt.zaliczka_miesieczna([(Decimal("10000"), stawka)], odliczenie) == Decimal("1170.10")
 
@@ -125,12 +126,12 @@ def test_odliczenie_polowy_zdrowotnej_od_przychodu_10000_pkt_2b():
 def test_odliczenie_nie_wykracza_poza_przychod_miesiaca_i_przechodzi_dalej():
     # 50 % z 2 000 zł to 1 000 zł. Miesiąc z przychodem 500 zł przyjmuje 500 zł, reszta
     # zostaje do odliczenia. Następny miesiąc (przychód 1 000 zł, już odliczono 500 zł) bierze resztę.
-    assert ryczalt.odliczenie_zdrowotnej(Decimal("2000"), Decimal("0"), Decimal("500")) == Decimal("500")
-    assert ryczalt.odliczenie_zdrowotnej(Decimal("2000"), Decimal("500"), Decimal("1000")) == Decimal("500")
+    assert ryczalt.odliczenie_zdrowotnej(Decimal("2000"), Decimal("0"), Decimal("500"), 2026) == Decimal("500")
+    assert ryczalt.odliczenie_zdrowotnej(Decimal("2000"), Decimal("500"), Decimal("1000"), 2026) == Decimal("500")
 
 
 def test_odliczenie_nie_schodzi_ponizej_zera():
-    assert ryczalt.odliczenie_zdrowotnej(Decimal("498.35"), Decimal("300"), Decimal("1000")) == Decimal("0")
+    assert ryczalt.odliczenie_zdrowotnej(Decimal("498.35"), Decimal("300"), Decimal("1000"), 2026) == Decimal("0")
 
 
 def test_zaliczka_rozklada_odliczenie_na_stawki_proporcjonalnie():
@@ -259,8 +260,20 @@ def test_progi_i_procenty_skladki_ryczaltu_w_rejestrze_obowiazuja_w_2027():
 
 def test_odliczenie_roczne_to_polowa_zaplaconej_nie_wiecej_niz_przychod_roku():
     # Zapłacone w roku 5 000 zł, połowa 2 500 zł; przychód roku 120 000 zł, więc limit to połowa.
-    assert ryczalt.odliczenie_zdrowotnej_roku(Decimal("5000"), Decimal("120000")) == Decimal("2500.00")
+    assert ryczalt.odliczenie_zdrowotnej_roku(Decimal("5000"), Decimal("120000"), 2026) == Decimal("2500.00")
     # Przychód roku 1 000 zł jest niższy od połowy: nadwyżka przepada, odliczenie to przychód.
-    assert ryczalt.odliczenie_zdrowotnej_roku(Decimal("5000"), Decimal("1000")) == Decimal("1000.00")
+    assert ryczalt.odliczenie_zdrowotnej_roku(Decimal("5000"), Decimal("1000"), 2026) == Decimal("1000.00")
     # Połowa 249,175 zł zaokrąglona w połowie w górę do grosza to 249,18 zł (art. 11 ust. 1a).
-    assert ryczalt.odliczenie_zdrowotnej_roku(Decimal("498.35"), Decimal("10000")) == Decimal("249.18")
+    assert ryczalt.odliczenie_zdrowotnej_roku(Decimal("498.35"), Decimal("10000"), 2026) == Decimal("249.18")
+
+
+def test_udzial_odliczenia_czyta_sie_z_rejestru(monkeypatch: pytest.MonkeyPatch):
+    """Wartość 50 % jest w rejestrze, a nie w funkcji: zmiana wpisu w rejestrze zmienia odliczenie."""
+    zmienione = tuple(
+        dataclasses.replace(r, wartosc=Decimal("0.4"))
+        if r.klucz == rr.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL
+        else r
+        for r in rr.REGULY
+    )
+    monkeypatch.setattr(rr, "REGULY", zmienione)
+    assert ryczalt.odliczenie_zdrowotnej_roku(Decimal("5000"), Decimal("120000"), 2026) == Decimal("2000.00")

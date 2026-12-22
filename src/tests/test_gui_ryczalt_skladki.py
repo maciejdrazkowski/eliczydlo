@@ -31,6 +31,27 @@ def test_tekst_zaliczki_niesie_odliczenie_i_zaliczke():
     tekst = ekran.tekst_zaliczki(wynik)
     assert "Za 2026-03" in tekst
     assert "120,00" in tekst
+    assert "odliczenie 50 % składki zdrowotnej" in tekst
+
+
+def test_tekst_zaliczki_czyta_udzial_odliczenia_z_rejestru(monkeypatch: pytest.MonkeyPatch):
+    """Procent w oknie idzie z rejestru: zmieniony wpis w rejestrze zmienia tekst, bez zmiany ekranu."""
+    from dataclasses import replace
+
+    from eliczydlo.podatki import rejestr_regul
+
+    zmienione = tuple(
+        replace(r, wartosc=Decimal("0.4")) if r.klucz == rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+    wynik = ZaliczkaRyczaltu(
+        miesiac="2026-03",
+        przychod=Decimal("1000.00"),
+        odliczenie_zdrowotnej=Decimal("0.00"),
+        zaliczka=Decimal("120.00"),
+    )
+    assert "odliczenie 40 % składki zdrowotnej" in ekran.tekst_zaliczki(wynik)
 
 
 def test_tekst_skladki_podaje_kwote_za_miesiac():

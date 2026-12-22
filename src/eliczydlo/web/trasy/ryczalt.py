@@ -132,6 +132,9 @@ def _strona(
             rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY, rejestr_regul.poczatek(rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY)
         ),
         "pkt_4_powiazany_od": f"{rejestr_regul.poczatek(rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY):%d.%m.%Y}",
+        "udzial_odliczenia_zdrowotnej": rejestr_regul.procent_tekst(
+            rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL, kon.teraz.date()
+        ),
     }
     if wynik_przychodu is not None:
         kontekst["wynik_przychodu"] = wynik_przychodu
@@ -342,9 +345,12 @@ def post_zaliczka(
                 miesiac=miesiac.strip(),
                 kontekst=kon.kontekst("strona: zaliczka ryczałtu"),
             )
+            udzial = rejestr_regul.procent_tekst(
+                rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL, date.fromisoformat(f"{wynik.miesiac}-01")
+            )
             return {
                 "tekst": f"Za {wynik.miesiac}: przychód ewidencji {formaty.kwota(wynik.przychod)}, "
-                f"odliczenie 50 % składki zdrowotnej {formaty.kwota(wynik.odliczenie_zdrowotnej)}, "
+                f"odliczenie {udzial} % składki zdrowotnej {formaty.kwota(wynik.odliczenie_zdrowotnej)}, "
                 f"zaliczka {formaty.kwota(wynik.zaliczka)}."
             }
 

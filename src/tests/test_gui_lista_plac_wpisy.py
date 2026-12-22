@@ -77,6 +77,20 @@ def test_dialog_ekwiwalentu_zbiera_pola_uslugi(qtbot):
     }
 
 
+def test_dialog_ekwiwalentu_podpowiada_skladniki_i_miesiace_podstawy(qtbot):
+    """Podpowiedz mówi, co zsumować na miesięczną podstawę (§ 15-17): stałe z miesiąca nabycia prawa,
+    średnia zmiennych z 3 miesięcy (§ 16) i średnia z 12 miesięcy dla okresów dłuższych (§ 17), bez sumy wypłat i bez § 6."""
+    dialog = ekran_lista._DodajEkwiwalentDialog(())
+    qtbot.addWidget(dialog)
+    assert dialog._podstawa.placeholderText() == "np. 6000,00"
+    tekst = dialog._podpowiedz.text()
+    assert "stałe składniki z miesiąca nabycia prawa" in tekst
+    assert "średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16)" in tekst
+    assert "średnia miesięczna składników za okresy dłuższe z 12 poprzednich miesięcy (§ 17)" in tekst
+    assert "Nie wpisuj sumy wypłat z kilku miesięcy" in tekst
+    assert "§ 6" in tekst
+
+
 def test_dialog_ekwiwalentu_pusta_suma_nie_zamyka_sie(qtbot, monkeypatch):
     wywolania = _ostrzezenia(monkeypatch)
     dialog = ekran_lista._DodajEkwiwalentDialog(())

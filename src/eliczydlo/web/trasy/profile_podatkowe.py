@@ -17,6 +17,7 @@ from fastapi.responses import Response
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.uslugi import kolejka
@@ -212,6 +213,7 @@ def profile_podatkowe(request: Request) -> Response:
             "token_doreczenie_postepowania": operacje.nowy_token(),
             "powiazanie_kontrahenta": POWIAZANIE_KONTRAHENTA,
             "token_kontrahent_powiazany": operacje.nowy_token(),
+            "korekta_119g_dni": rejestr_regul.liczba_tekst(rejestr_regul.KOREKTA_119G_TERMIN_DNI, na_dzien),
         },
     )
 

@@ -102,6 +102,47 @@ def test_zaliczka_za_miesiac_liczy_12_procent_z_ewidencji(klient, csrf_sesji, ba
     assert odp.status_code == 200
     # 1 000 zł × 12 % = 120,00 zł; bez składki zdrowotnej w 2026 r. odliczenie wynosi 0.
     assert "zaliczka 120,00" in odp.text
+    assert "odliczenie 50 % składki zdrowotnej" in odp.text
+
+
+def test_zaliczka_pokazuje_udzial_odliczenia_z_rejestru(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
+    """Procent na stronie idzie z rejestru reguł: zmieniona wartość w rejestrze zmienia tekst strony."""
+    from dataclasses import replace
+
+    from eliczydlo.podatki import rejestr_regul
+
+    zmienione = tuple(
+        replace(r, wartosc=Decimal("0.4")) if r.klucz == rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+    _przychod_2026(baza_ksiegowa, kwota="1000")
+    odp = klient.post(
+        "/ryczalt/zaliczka",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZALICZKA, "miesiac": "2026-03"},
+    )
+    assert odp.status_code == 200
+    assert "odliczenie 40 % składki zdrowotnej" in odp.text
+
+
+def test_strona_ryczaltu_czyta_udzial_odliczenia_z_rejestru(klient, csrf_sesji, monkeypatch):
+    """Zdanie o zaliczce na stronie podaje procent z rejestru: zmieniony wpis zmienia tekst strony."""
+    from dataclasses import replace
+
+    from eliczydlo.podatki import rejestr_regul
+
+    odp = klient.get("/ryczalt")
+    assert odp.status_code == 200
+    assert "po odliczeniu 50 % składki zdrowotnej" in odp.text
+
+    zmienione = tuple(
+        replace(r, wartosc=Decimal("0.4")) if r.klucz == rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+    odp = klient.get("/ryczalt")
+    assert odp.status_code == 200
+    assert "po odliczeniu 40 % składki zdrowotnej" in odp.text
 
 
 def test_skladka_zdrowotna_miesieczna_z_przychodu_narastajaco(klient, csrf_sesji, baza_ksiegowa):

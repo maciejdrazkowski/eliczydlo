@@ -559,3 +559,30 @@ def test_brak_reguly_progu_korekty_przed_1_pazdziernika_podaje_poz_846() -> None
     komunikat = str(blad.value)
     assert "Dz.U. 2026 poz. 846" in komunikat
     assert "poz. 622" not in komunikat
+
+
+def test_liczby_z_przepisow_czytane_z_rejestru_maja_wartosci_z_tekstu_aktu():
+    """Wartości z tekstu aktów, które dawniej stały w kodzie:
+    50 % składki zdrowotnej w odliczeniu ryczałtu (art. 11 ust. 1a, DU/1998/930, t.j. poz. 843),
+    14 dni na korektę po zawiadomieniu (art. 81b § 1a Ordynacji, DU/1997/926, t.j. poz. 622),
+    wiek 2 lata w wyjątku z art. 34 zdanie drugie ustawy zasiłkowej (DU/1999/636, t.j. poz. 854)."""
+    na_dzien = date(2026, 12, 17)
+    assert rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL, na_dzien) == Decimal("0.5")
+    assert rejestr_regul.wartosc(rejestr_regul.KOREKTA_119G_TERMIN_DNI, na_dzien) == Decimal("14")
+    assert rejestr_regul.wartosc(rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT, na_dzien) == Decimal("2")
+
+
+def test_termin_pcc_czyta_dni_z_rejestru(monkeypatch: pytest.MonkeyPatch):
+    """Termin zgłoszenia PCC (art. 10 ust. 1 ustawy o PCC) idzie z rejestru: 14 dni od 10.03.2027 to 24.03.2027,
+    a po zmianie wpisu na 7 dni — 17.03.2027."""
+    from dataclasses import replace
+
+    from eliczydlo.podatki import pcc
+
+    assert pcc.termin_zaplaty(date(2027, 3, 10)) == date(2027, 3, 24)
+    zmienione = tuple(
+        replace(r, wartosc=Decimal("7")) if r.klucz == rejestr_regul.PCC_ZGLOSZENIE_TERMIN_DNI else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+    assert pcc.termin_zaplaty(date(2027, 3, 10)) == date(2027, 3, 17)

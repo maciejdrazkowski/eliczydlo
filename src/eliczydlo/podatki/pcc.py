@@ -18,9 +18,8 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.podatki import rejestr_regul
 
-#: Termin zapłaty i deklaracji: 14 dni od powstania obowiązku (ustawa o PCC,
-#: art. 10 ust. 1). Ten moduł daje dzień ustawowy, przesunięcie robi terminarz.
-DNI_NA_ZAPLATE = 14
+#: Termin zapłaty i deklaracji (art. 10 ust. 1 ustawy o PCC) czyta się z rejestru
+#: (`PCC_ZGLOSZENIE_TERMIN_DNI`). Ten moduł daje dzień ustawowy, przesunięcie robi terminarz.
 
 
 def podstawa_opodatkowania_grosze(kapital_grosze: int, oplaty_grosze: int) -> int:
@@ -93,7 +92,8 @@ def rozstrzygnij_pozyczke_wspolnika(kierunek: str) -> RozstrzygniecieUmowyPozycz
 
 def termin_zaplaty(data_powstania: date) -> date:
     """Dzień ustawowy zapłaty (przed przesunięciem na dzień roboczy)."""
-    return data_powstania + timedelta(days=DNI_NA_ZAPLATE)
+    dni = rejestr_regul.wartosc(rejestr_regul.PCC_ZGLOSZENIE_TERMIN_DNI, data_powstania)
+    return data_powstania + timedelta(days=int(dni))
 
 
 #: Czynności cywilnoprawne JDG, które wpisuje człowiek. Podatek płaci strona

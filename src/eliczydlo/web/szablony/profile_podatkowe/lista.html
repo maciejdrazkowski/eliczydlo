@@ -70,7 +70,7 @@
 
 <section aria-labelledby="naglowek-postepowania">
   <div class="karta-naglowek"><h2 id="naglowek-postepowania">Kontrole i postępowania podatkowe</h2></div>
-  <p class="przytlumiony">Kontrolę albo postępowanie wpisuje człowiek, bo program nie zna kontroli urzędu. Za okres objęty wpisem, dopóki trwa, program nie składa korekty deklaracji (art. 81b § 1 pkt 1 Ordynacji podatkowej). Korekta złożona w tym czasie nie wywołuje skutków (§ 2). Dla postępowania z art. 119g korektę przyjmuje się przez 14 dni od doręczenia zawiadomienia z art. 200 § 3 (§ 1a). Brak wpisów nic nie blokuje.</p>
+  <p class="przytlumiony">Kontrolę albo postępowanie wpisuje człowiek, bo program nie zna kontroli urzędu. Za okres objęty wpisem, dopóki trwa, program nie składa korekty deklaracji (art. 81b § 1 pkt 1 Ordynacji podatkowej). Korekta złożona w tym czasie nie wywołuje skutków (§ 2). Dla postępowania z art. 119g korektę przyjmuje się przez {{ korekta_119g_dni }} dni od doręczenia zawiadomienia z art. 200 § 3 (§ 1a). Brak wpisów nic nie blokuje.</p>
   {% if not postepowania %}{{ komunikat("info", "Brak wpisanych kontroli i postępowań.") }}{% endif %}
   {% if postepowania %}{{ tabela(kolumny_postepowan, postepowania, "Brak wpisów.") }}{% endif %}
   {% call formularz("/profile-podatkowe/postepowanie", "wynik-postepowanie", token_postepowanie, "Dodaj kontrolę albo postępowanie") %}

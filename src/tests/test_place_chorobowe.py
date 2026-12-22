@@ -507,13 +507,13 @@ def test_wyniki_zapisow_przechodza_przez_kodek_zdalny():
     nieobecnosc = WynikNieobecnosci(
         id=7, dni_platnika=10, dni_zasilku=0, okres_do_platnika=date(2026, 11, 10), kwota=D("1600.00"),
     )
-    ekwiwalent = WynikEkwiwalentu(id=3, dni=5, wspolczynnik=D("21.0833333333"), kwota=D("17075.10"))
+    ekwiwalent = WynikEkwiwalentu(id=3, dni=5, wspolczynnik=D("20.92"), kwota=D("1434.03"))
     assert zdalne_kodek.odkoduj(zdalne_kodek.zakoduj(nieobecnosc)) == nieobecnosc
     assert zdalne_kodek.odkoduj(zdalne_kodek.zakoduj(ekwiwalent)) == ekwiwalent
 
 
 def test_kwoty_bez_czesci_ulamkowej_zapisuja_sie_z_dwoma_miejscami(tmp_path, conn, kontekst):
-    # „72000” i „160” bez groszy: zapis ma dwa miejsca po przecinku, bo CHECK w migracjach 0152 i 0153 tego wymaga.
+    # „6000” i „160” bez groszy: zapis ma dwa miejsca po przecinku, bo CHECK w migracjach 0152 i 0153 tego wymaga.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
     _stopa(cfg, conn, kontekst)

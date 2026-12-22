@@ -905,7 +905,7 @@ def _zaliczki_roku_do(conn: sqlite3.Connection, rok: int, nr: int) -> list[Zalic
             do_miesiaca=okres,
             forma="ryczalt",
         )
-        odliczenie = podatki_ryczalt.odliczenie_zdrowotnej(zaplacona, odliczona, _suma_kwot(art_6))
+        odliczenie = podatki_ryczalt.odliczenie_zdrowotnej(zaplacona, odliczona, _suma_kwot(art_6), rok)
         odliczona += odliczenie
         zaliczka = podatki_ryczalt.zaliczka_miesieczna(_pary_kwota_stawka(art_6), odliczenie) + (
             podatki_ryczalt.zaliczka_miesieczna(_pary_kwota_stawka(najem), Decimal("0"))
@@ -1243,7 +1243,7 @@ def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
         rok=rok,
         przychod_roku=_suma_kwot(wiersze),
         zaliczki_roku=sum((z.zaliczka for z in zaliczki), Decimal("0")),
-        odliczenie_zdrowotnej_roku=podatki_ryczalt.odliczenie_zdrowotnej_roku(zaplacona, _suma_kwot(art_6)),
+        odliczenie_zdrowotnej_roku=podatki_ryczalt.odliczenie_zdrowotnej_roku(zaplacona, _suma_kwot(art_6), rok),
         skladki_spoleczne_roku=skladki_spoleczne,
         przychod_wg_stawki=wg_stawki,
         przychod_pkt_4=pkt_4,

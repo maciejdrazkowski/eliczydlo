@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from eliczydlo.bledy import PodatkiError
+from eliczydlo.podatki import rejestr_regul as rr
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 #: Rodzaje wpisu. Kontrola kończy się protokołem, postępowanie może decyzją.
@@ -52,9 +53,6 @@ PODATEK_DEKLARACJI: dict[str, str] = {
     "JPK_V7K": "VAT",
     "PIT-36L": "PIT",
 }
-
-#: Termin z art. 81b § 1a: 14 dni od doręczenia zawiadomienia z art. 200 § 3.
-DNI_TERMINU_119G = 14
 
 _KOLUMNY = (
     "id, rodzaj, organ, podatek, okres_od, okres_do, data_wszczecia, "
@@ -116,11 +114,12 @@ def trwa_na_dzien(wpis: Wpis, na_dzien: date) -> bool:
 
 
 def koniec_terminu_119g(doreczenie: date) -> date:
-    """Ostatni dzień 14-dniowego terminu z art. 81b § 1a od doręczenia zawiadomienia.
+    """Ostatni dzień terminu z art. 81b § 1a (liczba dni z rejestru) od doręczenia zawiadomienia.
 
     Dzień doręczenia się nie liczy (art. 12 § 1 Ordynacji), a ostatni dzień przypadający
     na sobotę albo dzień ustawowo wolny przesuwa się na następny dzień roboczy (art. 12 § 5)."""
-    return przesun_na_dzien_roboczy(doreczenie + timedelta(days=DNI_TERMINU_119G))
+    dni = int(rr.wartosc(rr.KOREKTA_119G_TERMIN_DNI, doreczenie))
+    return przesun_na_dzien_roboczy(doreczenie + timedelta(days=dni))
 
 
 def _korekta_119g_w_terminie(wpis: Wpis, na_dzien: date) -> bool:
@@ -177,15 +176,16 @@ def _skutek_119g(wpis: Wpis, na_dzien: date) -> str:
     pozwala złożyć korekty na `na_dzien`."""
     assert wpis.data_doreczenia is not None
     doreczenie = wpis.data_doreczenia.isoformat()
+    dni = rr.liczba_tekst(rr.KOREKTA_119G_TERMIN_DNI, wpis.data_doreczenia)
     if na_dzien <= wpis.data_doreczenia:
         return (
-            f"Termin 14 dni na korektę z art. 81b § 1a Ordynacji biegnie od dnia następnego "
+            f"Termin {dni} dni na korektę z art. 81b § 1a Ordynacji biegnie od dnia następnego "
             f"po doręczeniu zawiadomienia z art. 200 § 3 ({doreczenie}), a nie od dnia doręczenia "
             "(art. 12 § 1 Ordynacji podatkowej)."
         )
     koniec = koniec_terminu_119g(wpis.data_doreczenia).isoformat()
     return (
-        f"Termin 14 dni na korektę z art. 81b § 1a Ordynacji od doręczenia zawiadomienia "
+        f"Termin {dni} dni na korektę z art. 81b § 1a Ordynacji od doręczenia zawiadomienia "
         f"z art. 200 § 3 ({doreczenie}) upłynął {koniec} (art. 12 § 1 i 5 Ordynacji podatkowej). "
         "Prawo do korekty jest zawieszone na czas postępowania (art. 81b § 1 pkt 1). "
         "Korekta złożona w tym czasie nie wywołuje skutków prawnych (§ 2), więc program jej nie składa."

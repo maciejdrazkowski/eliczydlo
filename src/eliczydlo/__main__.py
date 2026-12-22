@@ -12560,7 +12560,10 @@ def _polecenie_ryczalt_zaliczka(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Przychód ewidencji za {wynik.miesiac}: {formatuj_kwote(wynik.przychod)} zł")
-    print(f"Odliczenie 50 % składki zdrowotnej (art. 11 ust. 1a): {formatuj_kwote(wynik.odliczenie_zdrowotnej)} zł")
+    udzial = rejestr_regul.procent_tekst(
+        rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL, date.fromisoformat(f"{wynik.miesiac}-01")
+    )
+    print(f"Odliczenie {udzial} % składki zdrowotnej (art. 11 ust. 1a): {formatuj_kwote(wynik.odliczenie_zdrowotnej)} zł")
     print(f"Zaliczka ryczałtu (art. 21 ust. 1): {formatuj_kwote(wynik.zaliczka)} zł")
     return 0
 
@@ -17557,7 +17560,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     postepowanie_doreczenie = postepowanie_sub.add_parser(
         "doreczenie",
-        help="wpisz datę doręczenia zawiadomienia z art. 200 § 3 dla postępowania z art. 119g (termin korekty 14 dni)",
+        help=(
+            "wpisz datę doręczenia zawiadomienia z art. 200 § 3 dla postępowania z art. 119g (termin korekty "
+            f"{rejestr_regul.liczba_tekst(rejestr_regul.KOREKTA_119G_TERMIN_DNI, date.today())} dni)"
+        ),
     )
     postepowanie_doreczenie.add_argument("--id", required=True, type=int)
     postepowanie_doreczenie.add_argument("--data", required=True, metavar="RRRR-MM-DD")
@@ -19261,7 +19267,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     czynnosci_parser = subparsers.add_parser(
         "czynnosci-cywilnoprawne",
-        help="zakup rzeczy ruchomych od osoby prywatnej i pożyczka przez JDG albo spółkę cywilną: PCC i termin 14 dni",
+        help=(
+            "zakup rzeczy ruchomych od osoby prywatnej i pożyczka przez JDG albo spółkę cywilną: PCC i termin "
+            f"{rejestr_regul.liczba_tekst(rejestr_regul.PCC_ZGLOSZENIE_TERMIN_DNI, date.today())} dni"
+        ),
     )
     czynnosci_sub = czynnosci_parser.add_subparsers(dest="czynnosci_polecenie", required=True)
     cz_zapisz = czynnosci_sub.add_parser(
@@ -21273,7 +21282,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_zasilek_dodaj.add_argument(
         "--dziecko-do-2-lat",
         choices=("tak", "nie"),
-        help="tylko 312 przy innych członkach (art. 34 zdanie drugie) i rodzaju chore_dziecko_do_14 albo dziecko_niepelnosprawne_2a: czy dziecko ma do 2 lat",
+        help=(
+            "tylko 312 przy innych członkach (art. 34 zdanie drugie) i rodzaju chore_dziecko_do_14 albo "
+            "dziecko_niepelnosprawne_2a: czy dziecko ma do "
+            f"{rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT, date.today())} lat"
+        ),
     )
     place_zasilek_dodaj.add_argument(
         "--data-porodu",
@@ -21315,7 +21328,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--czas-pracy",
         metavar="TEKST",
         help=(
-            "zasiłek z podstawy płatnika (ponad 20 ubezpieczonych): za każdy z 12 miesięcy przed miesiącem "
+            "zasiłek z podstawy płatnika (ponad 20 ubezpieczonych): za każdy z "
+            f"{rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, date.today())} miesięcy przed miesiącem "
             "RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA], rozdzielone średnikami; KWOTA to uzupełnienie z art. 37 ust. 2"
         ),
     )
@@ -21459,7 +21473,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_nieobecnosc.add_argument(
         "--czas-pracy", required=True, metavar="ODPOWIEDZI",
-        help="za 12 miesięcy przed miesiącem należności, po średniku: RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA]",
+        help=(
+            "za "
+            f"{rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, date.today())} miesięcy przed "
+            "miesiącem należności, po średniku: RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA]"
+        ),
     )
     place_lista_nieobecnosc.add_argument(
         "--podstawa-przejeta",
@@ -21490,7 +21508,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_ekwiwalent.add_argument("--dni", required=True, metavar="N", help="niewykorzystane dni urlopu")
     place_lista_ekwiwalent.add_argument(
         "--podstawa-miesieczna", required=True, metavar="KWOTA",
-        help="miesięczna podstawa wynagrodzenia (§ 15-17 rozporządzenia urlopowego), np. 6000,00",
+        help=(
+            "kwota za jeden miesiąc z § 15-17 rozporządzenia urlopowego: stałe składniki z miesiąca nabycia prawa, "
+            "średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16) i średnia miesięczna składników "
+            "za okresy dłuższe z 12 poprzednich miesięcy (§ 17); nie suma wypłat z kilku miesięcy; bez nagród "
+            "i wynagrodzeń jednorazowych z § 6 (wyłącza je płatnik, § 14); np. 6000,00"
+        ),
     )
     place_lista_nieobecnosc_usun = place_lista_sub.add_parser(
         "nieobecnosc-usun", help="usuń nieobecność z roboczej listy, dopóki nie ma na niej pozycji tej umowy"
