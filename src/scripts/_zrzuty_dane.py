@@ -22,7 +22,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -31,6 +31,8 @@ from eliczydlo.core import db
 from eliczydlo.core import dziennik
 from eliczydlo.core import kontekst as core_kontekst
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury.fa3 import buduj_fa3
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
@@ -51,6 +53,9 @@ KORZEN_REPO = Path(__file__).resolve().parents[2]
 #: `config.toml` (dane fikcyjne, NIP z puli testowej). Nazwa jest krótka,
 #: bo pasek nagłówka okna przy szerokości 1180 px skraca dłuższe.
 NAZWA_FIRMY = "Jan Kowalski"
+#: Adres tej samej JDG, na dwa wiersze adresu FA(3) (ulica, kod i miasto).
+ADRES_FIRMY_L1 = "ul. Przykładowa 1"
+ADRES_FIRMY_L2 = "00-001 Warszawa"
 #: Fikcyjna spółka: drugi podmiot rejestru na zrzutach JDG i podmiot
 #: `zrzuty_gui_spolka.py`.
 NIP_SPOLKI = "1122003023"
@@ -116,7 +121,7 @@ def config_piaskownicy(katalog: Path) -> str:
     tresc = podmien_wymagane(
         tresc,
         '\nadres = ""\n',
-        '\nadres = "ul. Przykładowa 1, 00-001 Warszawa"\n',
+        f'\nadres = "{ADRES_FIRMY_L1}, {ADRES_FIRMY_L2}"\n',
         opis="[firma] adres",
     )
     tresc = podmien_wymagane(
@@ -128,7 +133,7 @@ def config_piaskownicy(katalog: Path) -> str:
     tresc = podmien_wymagane(
         tresc,
         'adres_zamieszkania = ""',
-        'adres_zamieszkania = "ul. Przykładowa 1, 00-001 Warszawa"',
+        f'adres_zamieszkania = "{ADRES_FIRMY_L1}, {ADRES_FIRMY_L2}"',
         opis="[podatnik] adres_zamieszkania",
     )
     tresc = podmien_wymagane(
@@ -227,6 +232,48 @@ ZAKUPY = (
     (date(2026, 11, 2), DOSTAWCA_COWORKING, "CC/11/2026/133", "650.00", False),
     (date(2026, 11, 3), DOSTAWCA_HOSTING, "SP/2026/11/0596", "199.00", False),
 )
+
+
+def _zapisz_xml_zakupu(
+    cfg: core_config.Konfiguracja,
+    dzien: date,
+    nr_ksef: str,
+    nip: str,
+    nazwa: str,
+    adres: str,
+    numer: str,
+    netto: Decimal,
+) -> Path:
+    """Plik FA(3) faktury zakupu z KSeF w katalogu faktur piaskownicy, tam gdzie `ksef pull` zapisuje pobrane
+    faktury (`biezace/<rok>/koszty/<numer KSeF>.xml`). Dokument buduje generator programu, `faktury.fa3.buduj_fa3`,
+    więc niesie wszystko, czego szukają czytniki zakupu: `P_16` = 2 (zwykła metoda rozliczeń), termin płatności,
+    dostawcę w `Podmiot1` i nabywcę w `Podmiot2`. Zasilenie rejestru VAT odmawia zakupu bez pliku, więc plik musi
+    być na dysku, zanim wiersz trafi do bazy."""
+    katalog = cfg.sciezka("biezace") / str(dzien.year) / "koszty"
+    katalog.mkdir(parents=True, exist_ok=True)
+    sciezka = katalog / f"{nr_ksef}.xml"
+    adres_l1, adres_l2 = adres.split(", ", 1)
+    dane = DaneFaktury(
+        numer=numer,
+        data_wystawienia=dzien,
+        data_sprzedazy=dzien,
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip=nip, nazwa=nazwa, adres_l1=adres_l1, adres_l2=adres_l2),
+        nabywca=Podmiot(
+            nip=cfg.firma_nip, nazwa=NAZWA_FIRMY, adres_l1=ADRES_FIRMY_L1, adres_l2=ADRES_FIRMY_L2
+        ),
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa", ilosc=Decimal("1"), jm="usł.", cena_netto=netto, stawka_vat="23"
+            ),
+        ),
+        termin_platnosci=dzien + timedelta(days=14),
+        jst=False,
+        gv=False,
+    )
+    sciezka.write_bytes(buduj_fa3(dane, data_wytworzenia=datetime.combine(dzien, time(12))))
+    return sciezka
 
 
 def _nr_ksef(nip: str, dzien: date, numer: str) -> str:
@@ -337,12 +384,13 @@ def zasiej(cfg: core_config.Konfiguracja, sciezka_bazy: Path) -> None:
             cfg, conn, nr_w_roku, kontekst=_kontekst_zasiewu(cfg, "faktura sprzedaży")
         )
 
-    for id_zakupu, (dzien, (nip, nazwa, _adres), numer, netto_tekst, ksieguj) in enumerate(
+    for id_zakupu, (dzien, (nip, nazwa, adres), numer, netto_tekst, ksieguj) in enumerate(
         ZAKUPY, start=1
     ):
         netto = Decimal(netto_tekst)
         vat = (netto * Decimal("0.23")).quantize(Decimal("0.01"))
         nr_ksef = _nr_ksef(nip, dzien, numer)
+        sciezka_xml = _zapisz_xml_zakupu(cfg, dzien, nr_ksef, nip, nazwa, adres, numer, netto)
         conn.execute(
             """
             INSERT INTO faktura_zakupu (
@@ -355,7 +403,7 @@ def zasiej(cfg: core_config.Konfiguracja, sciezka_bazy: Path) -> None:
             (
                 id_zakupu, nr_ksef, numer, nip, nazwa, nip_firmy,
                 dzien.isoformat(), dzien.isoformat(), dzien.isoformat(), dzien.isoformat(),
-                str(netto), str(vat), str(netto + vat), f"{nr_ksef}.xml",
+                str(netto), str(vat), str(netto + vat), str(sciezka_xml),
             ),
         )
         conn.commit()

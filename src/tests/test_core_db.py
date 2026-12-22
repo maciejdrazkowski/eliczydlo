@@ -1175,8 +1175,9 @@ def test_migracja_0435_dodaje_kolumny_bazie_z_0335_scal08(tmp_path):
     z wartościami domyślnymi: NULL przy zmianie przeznaczenia i 0 przy fakturze zakupu."""
     katalog = tmp_path / "przed0435"
     katalog.mkdir()
+    # 0474 uzupełnia kolumnę z 0435, więc baza sprzed 0435 nie może jej jeszcze mieć.
     for plik in db.dostepne_migracje():
-        if plik.stem != "0435_zlozenie_vat26_i_srodek_bez_rejestru":
+        if plik.stem not in ("0435_zlozenie_vat26_i_srodek_bez_rejestru", "0474_srodek_bez_rejestru_z_dziennika"):
             shutil.copy(plik, katalog / plik.name)
     conn = db.polacz(tmp_path / "przed0435.db")
     db.migruj(conn, katalog=katalog)

@@ -569,6 +569,7 @@ class EkranFakturySprzedazy(QWidget):
             potwierdzone_w_dialogu(self._watek, polecenia.ponow_wysylke_zapisanej),
             opis=f"Ponowienie wysyłki faktury {podsumowanie.numer} ({podsumowanie.srodowisko or ''})",
             faktura_id=podsumowanie.faktura_id,
+            forma_zaplaty=dialog.forma_zaplaty() or None,
         )
 
     def _pokaz_wynik_ponowienia(self, wynik) -> None:
@@ -1238,12 +1239,14 @@ class EkranFakturySprzedazy(QWidget):
         termin = None
         gtu = None
         tp = None
+        forma_zaplaty = None
         if self._ksiegi_handlowe or wiersz.oznaczenia_brak:
             dialog = DokonczenieKsiegowaniaDialog(
                 wiersz.numer,
                 parent=self,
                 termin=self._ksiegi_handlowe,
                 oznaczenia=wiersz.oznaczenia_brak,
+                forma=wiersz.forma_zaplaty_wymagana,
             )
             if dialog.exec() != DokonczenieKsiegowaniaDialog.DialogCode.Accepted:
                 return
@@ -1252,6 +1255,7 @@ class EkranFakturySprzedazy(QWidget):
             if wiersz.oznaczenia_brak:
                 gtu = dialog.gtu()
                 tp = dialog.tp()
+            forma_zaplaty = dialog.forma_zaplaty() or None
         # Stan 1 również dla akcji zapisującej — bez tego dwukrotne
         # kliknięcie zlecało księgowanie tej samej faktury dwa razy.
         self._zlecenia_w_locie += 1
@@ -1265,6 +1269,7 @@ class EkranFakturySprzedazy(QWidget):
             termin=termin,
             gtu=gtu,
             tp=tp,
+            forma_zaplaty=forma_zaplaty,
         )
 
     def _zadekretuj(self) -> None:

@@ -134,7 +134,10 @@ python -m eliczydlo ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadni
   zapisanym XML, bez formularza. Trzy drogi tej samej funkcji: `python -m eliczydlo faktury ponow-wysylke --id N`,
   przycisk „Ponów wysyłkę…” w oknie (zaznaczony szkic) i „Ponów wysyłkę” na karcie faktury na stronie. Strona
   zleca ją przez kolejkę (rodzaj `ksef_ponow_wysylke`). Szkic bez próby albo z otwartą próbą takiej akcji nie ma.
-  Po przyjęciu księgowanie domyka `faktury dokoncz-ksiegowanie`. Szkic bez wpisu `faktura_zbudowana` wznawia się
+  Faktura ZAL w księgach spółki wymaga formy zapłaty (`--forma-zaplaty rachunek|kasa|mpp`, pole w oknie i na stronie),
+  bo od niej zależy konto wpłaty; bez formy odmowa `faktury.forma_zaplaty_brak` stoi przed wysyłką. Usługa decyduje,
+  czy forma jest potrzebna (`forma_zaplaty_zaliczki_wymagana`), klienci tego nie liczą.
+  Po przyjęciu księgowanie domyka `faktury dokoncz-ksiegowanie` (dla ZAL w spółce także z `--forma-zaplaty`). Szkic bez wpisu `faktura_zbudowana` wznawia się
   tylko, gdy skrót wiersza `dokument` zgadza się z plikiem pod `sciezka_xml` (`proba._zapisana_tresc_z_dokumentu`).
 
 - **Zamknięcie szkicu, którego nie da się ponowić** (`python -m eliczydlo faktury zamknij-szkic --id N --uzasadnienie "..." --potwierdzam`,
