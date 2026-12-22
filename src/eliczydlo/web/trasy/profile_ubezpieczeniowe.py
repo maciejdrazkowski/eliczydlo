@@ -153,6 +153,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
                 }
             )
         osoby_do_wyboru = [(str(o.id), f"{o.imie} {o.nazwisko}") for o in profile]
+        osoby_nieaktywne = [(str(o.id), f"{o.imie} {o.nazwisko}") for o in profile if not o.aktywny]
         kafelki = (
             ("Ubezpieczonych", str(len(profile))),
             ("Aktywnych", str(sum(1 for o in profile if o.aktywny))),
@@ -166,6 +167,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
         {
             "osoby": osoby,
             "osoby_do_wyboru": osoby_do_wyboru,
+            "osoby_nieaktywne": osoby_nieaktywne,
             "okresy_do_ulg": okresy_do_ulg,
             "ulgi_do_usuniecia": ulgi_do_usuniecia,
             "kafelki": kafelki,
@@ -181,6 +183,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "odpowiedzi_pracodawca": ODPOWIEDZI_PRACODAWCA,
             "token_osoba": operacje.nowy_token(),
             "token_osoba_dezaktywuj": operacje.nowy_token(),
+            "token_osoba_przywroc": operacje.nowy_token(),
             "token_okres": operacje.nowy_token(),
             "token_ulga": operacje.nowy_token(),
             "token_ulga_usun": operacje.nowy_token(),
@@ -263,6 +266,32 @@ def dezaktywuj_osobe(
         operacja="ubezpieczony_dezaktywuj",
         odnow_token="tok-wynik-osoba-dezaktywuj",
         tytul="Dezaktywacja osoby ubezpieczonej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/osoba-przywroc")
+def przywroc_osobe(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.przywroc_osobe_ubezpieczenia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: przywrócenie osoby ubezpieczonej nr {ubezpieczony_id}"),
+            ubezpieczony_id=ubezpieczony_id,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ubezpieczony_przywroc",
+        odnow_token="tok-wynik-osoba-przywroc",
+        tytul="Przywrócenie osoby ubezpieczonej",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

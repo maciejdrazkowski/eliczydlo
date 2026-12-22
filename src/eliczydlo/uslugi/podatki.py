@@ -2997,12 +2997,12 @@ def dezaktywuj_osobe_ubezpieczenia(
     kontekst: Kontekst,
     ubezpieczony_id: int,
 ) -> str:
-    """`Dezaktywuj osobę` (CLI `podatki osoba-dezaktywuj`, okno, strona): osoba przestaje liczyć się w wyliczeniach,
-    np. przy błędnie dodanym profilu. Odmawia, gdy kartoteka trwa albo ma rozliczone miesiące
-    (`podatki.ubezpieczenie.dezaktywuj_osobe`). Dziennik ma stan przed i po. Zwraca komunikat dla użytkownika."""
+    """`Dezaktywuj osobę` (CLI `podatki osoba-dezaktywuj`, okno, strona): zmienia wskazanie „aktywny”. Odmawia, gdy
+    cokolwiek w kartotece trwa albo ma rozliczone miesiące (`podatki.ubezpieczenie.dezaktywuj_osobe`). Dziennik ma stan
+    przed i po. Komunikat mówi tylko to, co dezaktywacja zmienia: dla właściciela wybór w wyliczeniach, dla innych ról nic więcej."""
     uslugi_kpir.wymagaj_kpir(cfg)
     with operacja(conn, kontekst), transakcja(conn):
-        podatki_ubezpieczenie.dezaktywuj_osobe(conn, ubezpieczony_id=ubezpieczony_id)
+        przed = podatki_ubezpieczenie.dezaktywuj_osobe(conn, ubezpieczony_id=ubezpieczony_id, dzis=date.today())
         dziennik.zapisz(
             conn,
             operacja="ubezpieczony_dezaktywowany",
@@ -3011,7 +3011,47 @@ def dezaktywuj_osobe_ubezpieczenia(
             dane_przed={"aktywny": True},
             dane_po={"aktywny": False},
         )
-    return f"Dezaktywowano osobę nr {ubezpieczony_id}. Nie liczy się już w wyliczeniach."
+    if przed.rola == "wlasciciel":
+        return (
+            f"Dezaktywowano osobę nr {ubezpieczony_id} jako właściciela. Zaliczka PIT, DRA, składki i wspólnik nie wybierają "
+            "tej osoby; bez innego aktywnego właściciela te wyliczenia odmawiają. Okresy i rozliczenia zostają bez zmian."
+        )
+    return (
+        f"Dezaktywowano osobę nr {ubezpieczony_id}. Zmienia tylko wskazanie „aktywny” w kartotece; "
+        "wyliczeń płac i DRA nie zmienia."
+    )
+
+
+def przywroc_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+) -> str:
+    """`Przywróć osobę` (CLI `podatki osoba-przywroc`, okno, strona): wraca wskazanie „aktywny” osoby dezaktywowanej.
+    Odmawia, gdy osoba jest aktywna albo gdy właściciel miałby obok siebie drugiego aktywnego właściciela
+    (`podatki.ubezpieczenie.przywroc_osobę`). Dziennik ma stan przed i po. Zwraca komunikat dla użytkownika."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_ubezpieczenie.przywroc_osobe(conn, ubezpieczony_id=ubezpieczony_id)
+        dziennik.zapisz(
+            conn,
+            operacja="ubezpieczony_przywrocony",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_przed={"aktywny": False},
+            dane_po={"aktywny": True},
+        )
+    if przed.rola == "wlasciciel":
+        return (
+            f"Przywrócono osobę nr {ubezpieczony_id} jako właściciela: zaliczka PIT, DRA, składki i wspólnik znowu ją wybierają. "
+            "Okresy i rozliczenia zostają bez zmian."
+        )
+    return (
+        f"Przywrócono osobę nr {ubezpieczony_id}: wskazanie „aktywny” wróciło na tak. "
+        "Okresy, umowy i rozliczenia zostają bez zmian."
+    )
 
 
 def zamknij_okres_ubezpieczenia(

@@ -109,6 +109,7 @@ _POL_DODAJ_PODSTAWE = "profile_ubezpieczeniowe_dodaj_podstawe_etatu"
 _POL_ZAMKNIJ_PODSTAWE_ETATU = "profile_ubezpieczeniowe_zamknij_podstawe_etatu"
 _POL_HISTORIA = "profile_ubezpieczeniowe_historia"
 _POL_DEZAKTYWUJ_OSOBE = "profile_ubezpieczeniowe_dezaktywuj_osobe"
+_POL_PRZYWROC_OSOBE = "profile_ubezpieczeniowe_przywroc_osobe"
 
 _KOLUMNY_OSOBY = ("Imię", "Nazwisko", "PESEL", "Rola", "Aktywny")
 _KOLUMNY_OKRESY = (
@@ -723,6 +724,9 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._przycisk_dezaktywuj = QPushButton("Dezaktywuj osobę…")
         self._przycisk_dezaktywuj.setEnabled(False)
         self._przycisk_dezaktywuj.clicked.connect(self._dezaktywuj_osobe)
+        self._przycisk_przywroc = QPushButton("Przywróć osobę…")
+        self._przycisk_przywroc.setEnabled(False)
+        self._przycisk_przywroc.clicked.connect(self._przywroc_osobe)
 
         karta_osoby = Karta("Ubezpieczeni")
         karta_osoby.dodaj(self._stos_osoby)
@@ -730,6 +734,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         pasek_osoby.addWidget(self._przycisk_dodaj_profil)
         pasek_osoby.addWidget(self._przycisk_historia)
         pasek_osoby.addWidget(self._przycisk_dezaktywuj)
+        pasek_osoby.addWidget(self._przycisk_przywroc)
         pasek_osoby.addStretch()
         karta_osoby.dodaj(_owin(pasek_osoby))
 
@@ -858,6 +863,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_MZP,
             _POL_USUN_ULGE,
             _POL_DEZAKTYWUJ_OSOBE,
+            _POL_PRZYWROC_OSOBE,
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_HISTORIA,
         ):
@@ -938,6 +944,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_MZP,
             _POL_USUN_ULGE,
             _POL_DEZAKTYWUJ_OSOBE,
+            _POL_PRZYWROC_OSOBE,
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
         ):
             # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
@@ -1246,6 +1253,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         if zajety:
             self._przycisk_historia.setEnabled(False)
             self._przycisk_dezaktywuj.setEnabled(False)
+            self._przycisk_przywroc.setEnabled(False)
             self._przycisk_dodaj_okres.setEnabled(False)
             self._przycisk_dodaj_ulge.setEnabled(False)
             self._przycisk_usun_ulge.setEnabled(False)
@@ -1258,7 +1266,8 @@ class EkranProfileUbezpieczeniowe(QWidget):
         else:
             osoba = self._zaznaczona_osoba()
             self._przycisk_historia.setEnabled(osoba is not None)
-            self._przycisk_dezaktywuj.setEnabled(osoba is not None)
+            self._przycisk_dezaktywuj.setEnabled(osoba is not None and osoba.aktywny)
+            self._przycisk_przywroc.setEnabled(osoba is not None and not osoba.aktywny)
             self._przycisk_dodaj_okres.setEnabled(osoba is not None)
             self._przycisk_dodaj_ulge.setEnabled(self._zaznaczony_okres() is not None)
             self._przycisk_usun_ulge.setEnabled(self._zaznaczony_okres() is not None)
@@ -1458,8 +1467,9 @@ class EkranProfileUbezpieczeniowe(QWidget):
         odpowiedz = QMessageBox.question(
             self,
             "Dezaktywuj osobę",
-            f"Dezaktywować {osoba.imie} {osoba.nazwisko}? Osoba przestanie liczyć się w wyliczeniach. "
-            "Program odmówi, gdy jej okres albo podstawa z etatu trwa albo ma rozliczone miesiące.",
+            f"Dezaktywować {osoba.imie} {osoba.nazwisko}? Zmienia tylko wskazanie „aktywny”; dla właściciela "
+            "zaliczka PIT, DRA, składki i wspólnik przestają ją wybierać. Program odmówi, gdy jej okres, "
+            "okno z etatu, okres wspólnika albo umowa płacowa trwa, albo gdy ma rozliczone miesiące.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -1497,6 +1507,19 @@ class EkranProfileUbezpieczeniowe(QWidget):
             opis=f"Zamknięcie podstawy z etatu {osoba.imie} {osoba.nazwisko} na {miesiac.strip()}.",
             ubezpieczony_id=osoba.id,
             miesiac_do=miesiac.strip(),
+        )
+
+    def _przywroc_osobe(self) -> None:
+        osoba = self._zaznaczona_osoba()
+        if osoba is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZYWROC_OSOBE,
+            polecenia.przywroc_osobe_ubezpieczenia,
+            opis=f"Przywrócenie osoby {osoba.imie} {osoba.nazwisko}.",
+            ubezpieczony_id=osoba.id,
         )
 
     def _pokaz_historie(self) -> None:

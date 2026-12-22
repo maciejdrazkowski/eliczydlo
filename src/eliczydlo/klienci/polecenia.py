@@ -3972,6 +3972,22 @@ def dezaktywuj_osobe_ubezpieczenia(
     )
 
 
+def przywroc_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+) -> str:
+    """Przywrócenie dezaktywowanej osoby (CLI `podatki osoba-przywroc`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.przywroc_osobe_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ubezpieczony_id=ubezpieczony_id,
+    )
+
+
 def zamknij_okres_ubezpieczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

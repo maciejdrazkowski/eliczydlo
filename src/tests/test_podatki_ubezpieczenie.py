@@ -15,6 +15,9 @@ from eliczydlo.core import db
 from eliczydlo.podatki import pit37, wplaty
 from eliczydlo.podatki import ubezpieczenie as ub
 
+#: Dzień, od którego liczy się „trwa” (koniec w tym dniu lub później to jeszcze trwanie). Stały, bez zegara.
+DZIS = date(2026, 12, 22)
+
 
 @pytest.fixture
 def conn(tmp_path):
@@ -475,10 +478,10 @@ def test_jdg_0510_ze_zbiegiem_bez_pit11_odmawia_w_skladniku_skali(conn):
 def test_dezaktywacja_osoby_bez_okresow_ustawia_aktywny_zero(conn):
     """C252#2: osoba bez okresów i podstaw przestaje być aktywna (błędnie dodany profil). Drugie wywołanie to odmowa."""
     uid = ub.zapisz_ubezpieczonego(conn, imie="Anna", nazwisko="Testowa", pesel="90010100016", rola="pracownik")
-    ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+    ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
     assert conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0] == 0
     with pytest.raises(NieprawidloweDaneError, match="już nieaktywna"):
-        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
 
 
 def test_dezaktywacja_odmawia_gdy_okres_albo_podstawa_trwa(conn):
@@ -487,7 +490,7 @@ def test_dezaktywacja_odmawia_gdy_okres_albo_podstawa_trwa(conn):
     _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None, podstawa_er_z_etatu="4806.00")
     uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
     with pytest.raises(NieprawidloweDaneError, match="Najpierw"):
-        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
     assert conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0] == 1
 
 
@@ -498,7 +501,7 @@ def test_dezaktywacja_odmawia_przy_miesiacu_rozliczonym(conn, monkeypatch):
     uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
     monkeypatch.setattr(ub, "miesiace_rozliczone", lambda conn_, *, okres: ("2026-07",))
     with pytest.raises(NieprawidloweDaneError, match="rozliczony 2026-07"):
-        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
     assert conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0] == 1
 
 
@@ -512,7 +515,7 @@ def test_dezaktywacja_przy_otwartym_etacie_wskazuje_zamkniecie_okna_nie_okresu(c
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
     assert "podstawa-etatu-zamknij" in str(blad.value)
     assert "okres-zamknij" not in str(blad.value)
     assert conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0] == 1
@@ -532,7 +535,7 @@ def test_zamkniecie_okna_etatu_otwiera_dezaktywacje(conn):
     assert koniec == "2026-06"
     assert [w.miesiac_do for w in ub.lista_podstaw_etatu(conn, uid)] == ["2026-06"]
 
-    ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+    ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
     assert conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0] == 0
 
 
@@ -576,3 +579,136 @@ def test_zamkniecie_etatu_odmawia_przy_rozliczonym_miesiacu_po_koncu_okna(conn):
     assert blad.value.kod == "podatki.podstawa_etatu_rozliczona"
     assert "2026-08" in str(blad.value)
     assert [w.miesiac_do for w in ub.lista_podstaw_etatu(conn, uid)] == [None]
+
+
+def _aktywny(conn, uid: int) -> int:
+    return conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0]
+
+
+@pytest.mark.parametrize("koniec", [DZIS, date(2027, 3, 31)])
+def test_dezaktywacja_odmawia_gdy_okres_konczy_sie_dzis_lub_pozniej(conn, koniec):
+    """Koniec okresu w dniu `dzis` albo później to jeszcze trwanie: osoba zostaje aktywna, a komunikat podaje,
+    kiedy dezaktywacja przyjdzie."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=koniec)
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError, match="trwa do końca tego dnia") as blad:
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
+    assert blad.value.kod == "podatki.ubezpieczony_okres_trwa"
+    assert _aktywny(conn, uid) == 1
+
+
+def test_dezaktywacja_przechodzi_gdy_okres_skonczyl_sie_dzien_wczesniej(conn):
+    """Okres, który kończy się 21.12.2026 (dzień przed `DZIS`), już nie trwa."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 12, 21))
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+
+    ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
+    assert _aktywny(conn, uid) == 0
+
+
+def test_dezaktywacja_odmawia_gdy_okno_etatu_trwa_w_biezacym_miesiacu(conn):
+    """Okno podstawy z etatu końące się w grudniu 2026 (bieżący miesiąc `DZIS`) jeszcze trwa."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 6, 30))
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do="2026-12", kwota=Decimal("4806.00")
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="do końca tego miesiąca") as blad:
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
+    assert blad.value.kod == "podatki.ubezpieczony_etat_trwa"
+    assert _aktywny(conn, uid) == 1
+
+
+def test_dezaktywacja_przechodzi_gdy_okno_etatu_skonczylo_sie_miesiac_wczesniej(conn):
+    """Okno z etatu do listopada 2026 nie trwa w grudniu 2026, więc nie blokuje dezaktywacji."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 6, 30))
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do="2026-11", kwota=Decimal("4806.00")
+    )
+
+    ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
+    assert _aktywny(conn, uid) == 0
+
+
+def test_dezaktywacja_odmawia_przy_trwajacym_okresie_wspolnika(conn):
+    """Okres wspólnika bez końca trwa: wykreślenie z KRS zapisuje się poleceniem `wspolnik-zamknij`, więc odmowa
+    z kodem wspólnika, a osoba zostaje aktywna."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 6, 30))
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    conn.execute(
+        "INSERT INTO okres_wspolnika (ubezpieczony_id, obowiazuje_od) VALUES (?, ?)", (uid, "2026-01-01")
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="wspolnik-zamknij") as blad:
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
+    assert blad.value.kod == "podatki.ubezpieczony_wspolnik_trwa"
+    assert _aktywny(conn, uid) == 1
+
+
+def test_dezaktywacja_pracownika_z_trwajaca_umowa_placowa_odmawia(conn, tmp_path):
+    """Uwaga 3: listy płac i DRA liczą pracownika z trwającą umówą (`place/` nie czyta `aktywny`), więc
+    dezaktywacja odmawia i wskazuje zakończenie umowy. Umowę zakłada ten sam zasiew co w test_zus_kedu_platnika."""
+    from tests.conftest import kontekst_testowy
+    from tests.test_zus_kedu_platnika import PESEL_PRACOWNIK, _cfg, _umowa
+
+    _umowa(_cfg(tmp_path), conn, kontekst_testowy("dezaktywacja pracownika"))
+    uid = conn.execute("SELECT id FROM ubezpieczony WHERE pesel = ?", (PESEL_PRACOWNIK,)).fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError, match="place umowa zakoncz") as blad:
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
+    assert blad.value.kod == "podatki.ubezpieczony_umowa_trwa"
+    assert _aktywny(conn, uid) == 1
+
+
+def test_dezaktywacja_pracownika_bez_umowy_zmienia_tylko_wskazanie(conn):
+    """Pracownik bez trwającej umowy przechodzi, a wynik niesie osobę sprzed zmiany (jej rola decyduje o komunikacie)."""
+    uid = _osoba(conn, rola="pracownik")
+
+    przed = ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
+    assert przed.rola == "pracownik"
+    assert przed.aktywny is True
+    assert _aktywny(conn, uid) == 0
+
+
+def test_zdublowany_pesel_nieaktywnej_osoby_wskazuje_przywrocenie(conn):
+    uid = _osoba(conn, rola="pracownik")
+    ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
+
+    with pytest.raises(PodatkiError, match=f"osoba-przywroc --ubezpieczony {uid}") as blad:
+        _osoba(conn, imie="Inny", nazwisko="Inny", pesel="12345678903")
+    assert blad.value.kod == "podatki.zdublowany_pesel"
+    assert len(ub.lista_ubezpieczonych(conn)) == 1
+
+
+def test_przywrocenie_wraca_aktywnosc_bez_zmiany_okresow(conn):
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 6, 30), aktywny=False)
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    liczba_okresow = len(ub.okresy_osoby(conn, uid))
+
+    przed = ub.przywroc_osobe(conn, ubezpieczony_id=uid)
+    assert przed.aktywny is False
+    assert _aktywny(conn, uid) == 1
+    assert len(ub.okresy_osoby(conn, uid)) == liczba_okresow == 1
+
+
+def test_przywrocenie_aktywnej_osoby_odmawia(conn):
+    uid = _osoba(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="już aktywna") as blad:
+        ub.przywroc_osobe(conn, ubezpieczony_id=uid)
+    assert blad.value.kod == "podatki.ubezpieczony_aktywny"
+
+
+def test_przywrocenie_drugiego_wlasciciela_odmawia(conn):
+    """Program nie wybiera między dwoma właścicielami: gdy aktywny jest już inny właściciel, przywrócenie odmawia."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 6, 30), aktywny=False)
+    uid_a = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    ub.zapisz_ubezpieczonego(conn, imie="Ewa", nazwisko="Druga", pesel="87010112349", rola="wlasciciel")
+
+    with pytest.raises(NieprawidloweDaneError, match="najpierw dezaktywuj tamtego") as blad:
+        ub.przywroc_osobe(conn, ubezpieczony_id=uid_a)
+    assert blad.value.kod == "podatki.ubezpieczony_wlasciciel_dwoch"
+    assert _aktywny(conn, uid_a) == 0

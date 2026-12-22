@@ -59,9 +59,18 @@
   {% if osoby_do_wyboru %}
   <details class="sekcja">
     <summary>Dezaktywuj osobę</summary>
-    <p class="przytlumiony">Osoba przestaje liczyć się w wyliczeniach, np. przy błędnie dodanym profilu. Program odmawia, gdy jej okres albo podstawa z etatu trwa (najpierw zamknij je) albo ma rozliczone miesiące.</p>
+    <p class="przytlumiony">Zmienia tylko wskazanie „aktywny”, np. przy błędnie dodanym profilu. Dla właściciela zaliczka PIT, DRA i składki przestają go wybierać. Program odmawia, gdy jej okres, okno z etatu, okres wspólnika albo umowa płacowa trwa (najpierw zamknij je), i gdy ma rozliczone miesiące.</p>
     {% call formularz("/profile-ubezpieczeniowe/osoba-dezaktywuj", "wynik-osoba-dezaktywuj", token_osoba_dezaktywuj, "Dezaktywuj osobę") %}
       {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="dezaktywuj-", pusta="wybierz") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if osoby_nieaktywne %}
+  <details class="sekcja">
+    <summary>Przywróć osobę</summary>
+    <p class="przytlumiony">Wraca osoba dezaktywowana wcześniej. Program odmawia, gdy jest aktywna albo gdy druga osoba w roli właściciela jest już aktywna. Okresy, umowy i rozliczenia zostają bez zmian.</p>
+    {% call formularz("/profile-ubezpieczeniowe/osoba-przywroc", "wynik-osoba-przywroc", token_osoba_przywroc, "Przywróć osobę") %}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_nieaktywne, prefiks="przywroc-", pusta="wybierz") }}
     {% endcall %}
   </details>
   {% endif %}

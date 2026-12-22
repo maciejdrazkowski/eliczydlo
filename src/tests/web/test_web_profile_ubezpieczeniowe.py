@@ -748,3 +748,31 @@ def test_zamknij_podstawe_etatu_zapisuje_koniec_okna_i_dziennik(klient, konto, c
     )
     assert "nie ma otwartej podstawy" in drugi.text, drugi.text
     assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 1
+
+
+@pokrywa_mutacje("przywroc_osobe_ubezpieczenia")
+def test_przywroc_osobe_wraca_do_aktywnych_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """Osoba dezaktywowana wraca z formularza strony: wiersz `aktywny = 1` i wpis w dzienniku. Przywrócenie osoby,
+    która już jest aktywna, odmawia i nie dopisuje wpisu."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    klient.post(
+        f"{URL}/osoba-dezaktywuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "d3", "ubezpieczony_id": str(osoba)},
+    )
+    assert wiersze(ustawienia, "SELECT aktywny FROM ubezpieczony") == [(0,)]
+
+    odp = klient.post(
+        f"{URL}/osoba-przywroc",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pr1", "ubezpieczony_id": str(osoba)},
+    )
+    assert "Przywrócono osobę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT aktywny FROM ubezpieczony") == [(1,)]
+    assert liczba_dziennika(ustawienia, "ubezpieczony_przywrocony") == 1
+
+    drugi = klient.post(
+        f"{URL}/osoba-przywroc",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pr2", "ubezpieczony_id": str(osoba)},
+    )
+    assert "jest już aktywna" in drugi.text, drugi.text
+    assert liczba_dziennika(ustawienia, "ubezpieczony_przywrocony") == 1

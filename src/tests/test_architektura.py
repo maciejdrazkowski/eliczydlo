@@ -1441,6 +1441,9 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     "dezaktywuj_osobe_ubezpieczenia": lambda cfg, conn: uslugi_podatki.dezaktywuj_osobe_ubezpieczenia(
         cfg, conn, kontekst=kontekst_testowy("reguła 8"), ubezpieczony_id=1
     ),
+    "przywroc_osobe_ubezpieczenia": lambda cfg, conn: uslugi_podatki.przywroc_osobe_ubezpieczenia(
+        cfg, conn, kontekst=kontekst_testowy("reguła 8"), ubezpieczony_id=1
+    ),
     "popraw_podstawe_okresu": lambda cfg, conn: uslugi_podatki.popraw_podstawe_okresu(
         cfg,
         conn,
@@ -1940,8 +1943,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 44 and len(_R8_JAWNIE_WSPOLNE) == 19, (
-        "Zestawienie wylicza 44 funkcje pod bramą i 19 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 45 and len(_R8_JAWNIE_WSPOLNE) == 19, (
+        "Zestawienie wylicza 45 funkcji pod bramą i 19 jawnie wspólnych; "
         "zamknięcie okna podstawy z etatu `zamknij_podstawe_etatu` jest wspólne jak jej zapis; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
