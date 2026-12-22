@@ -261,6 +261,87 @@ def test_powrot_po_dwoch_kwartalach_dobrowolnie_odmawia(repo, capsys):
     assert "Dobrowolny powrót" in capsys.readouterr().out
 
 
+def _kwartalna_od(data: str) -> tuple[str, ...]:
+    argv = list(_ZAPISZ_KWARTALNA)
+    argv[argv.index("2026-01-01")] = data
+    return tuple(argv)
+
+
+def _zapytaj_profile(repo: Path, kolumny: str) -> list[tuple]:
+    _cfg, conn = _polacz(repo)
+    try:
+        return [tuple(w) for w in conn.execute(f"SELECT {kolumny} FROM profil_podatkowy ORDER BY obowiazuje_od").fetchall()]
+    finally:
+        conn.close()
+
+
+def test_popraw_powrotu_z_cli_wymaga_podstawy_i_przyjmuje_ja(repo, capsys):
+    # Seria kwartalna zaczyna się 1.07.2025, więc art. 99 ust. 4 ustawy o VAT wpuszcza miesięczne od 1.07.2026. Bez
+    # podstawy korekta odmawia, z podstawą progu załącznika nr 15 (art. 99 ust. 3c) przechodzi.
+    assert _uruchom(repo, *_kwartalna_od("2025-07-01")) == 0
+    assert _uruchom(
+        repo,
+        "podatki", "profil", "zaplanuj-zmiane",
+        "--od", "2026-01-01",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "kwartalna",
+        "--metoda-kasowa", "nie",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    ) == 0
+    capsys.readouterr()
+    korekta = (
+        "podatki", "profil", "popraw", "--id", "2",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    kod = _uruchom(repo, *korekta)
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wyjscie and "najwcześniej od 2026-07-01" in wyjscie
+    assert _zapytaj_profile(repo, "obowiazuje_od, czestotliwosc_jpk") == [
+        ("2025-07-01", "kwartalna"), ("2026-01-01", "kwartalna"),
+    ]
+
+    assert _uruchom(repo, *korekta, "--podstawa-przejscia", "prog_zal15") == 0
+    assert _zapytaj_profile(repo, "obowiazuje_od, czestotliwosc_jpk") == [
+        ("2025-07-01", "kwartalna"), ("2026-01-01", "miesieczna"),
+    ]
+
+
+def test_zaplanuj_zmiane_z_cli_wyczysc_nip_kasuje_tylko_z_flaga(repo, capsys):
+    # Bez flagi nowy profil dziedziczy NIP z poprzedniego. `--wyczysc-nip` kasuje go w nowym profilu, a stary zostaje.
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY, "--nip-urzedu", "1234567890") == 0
+    capsys.readouterr()
+    zmiana = (
+        "podatki", "profil", "zaplanuj-zmiane",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    assert _uruchom(repo, *zmiana, "--od", "2026-07-01") == 0
+    assert _zapytaj_profile(repo, "obowiazuje_od, nip_urzedu") == [
+        ("2026-01-01", "1234567890"), ("2026-07-01", "1234567890"),
+    ]
+
+    assert _uruchom(repo, *zmiana, "--od", "2026-10-01", "--wyczysc-nip") == 0
+    assert _zapytaj_profile(repo, "obowiazuje_od, nip_urzedu") == [
+        ("2026-01-01", "1234567890"), ("2026-07-01", "1234567890"), ("2026-10-01", None),
+    ]
+
+
 def test_zaplanuj_zmiane_domyka_poprzedni_profil_bez_wplywu_na_przeszlosc(repo):
     """Sedno, nie dodatek: zmiana formy opodatkowania od nowej daty
     nie ma nadpisywać stanu bieżącego ani cofać się do zamkniętych
