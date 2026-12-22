@@ -181,8 +181,9 @@ def test_zly_numer_wpisu_zwalnia_token_i_poprawka_ustala_kontrahenta(klient, csr
 
 
 def test_zly_rok_pit28_zwalnia_token_i_poprawny_wydruk_sie_pokazuje(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Punkt 2b (12 %), jak w teście wydruku PIT-28 wyżej: 10 000 zł × 12 % = 1 200 zł.
     token = "token-pit28-zwolnienie-0001"
-    _przychod(klient, csrf_sesji, kwota="10000,00", token=token)
+    _przychod(klient, csrf_sesji, punkt="2b", kwota="10000,00", token=token)
     zasiej_zus_wlasciciela(baza_ksiegowa, rok=2026)
     odmowa = klient.post("/ryczalt/pit28", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "x"})
     assert "musi być liczbą" in odmowa.text
