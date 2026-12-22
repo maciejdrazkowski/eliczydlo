@@ -428,7 +428,14 @@ def test_rozliczenie_z_art19a_podglad_liczy_kwoty_z_terminem_a_bez_niego_odmawia
     brutto 1230,00 − 123,00 = 1107,00. Z terminem podgląd je pokazuje, bez terminu odmawia przed zgodą.
     Bez przekazania terminu do podglądu test jest czerwony (argument nie istnieje albo brak terminu)."""
     zal = _wystaw_zal(cfg, conn, dict(POLA))
-    pola = {**POLA, "usluga_art19a_5pkt4": True, "data_sprzedazy": ""}
+    # Okres usługi z art. 19a ust. 5 pkt 4 podaje człowiek i kończy się datą sprzedaży (P_6 zastępuje okres).
+    pola = {
+        **POLA,
+        "usluga_art19a_5pkt4": True,
+        "data_sprzedazy": "2026-09-30",
+        "okres_od": "2026-09-01",
+        "okres_do": "2026-09-30",
+    }
     podglad = polecenia.podsumuj_zaliczkowa_z_formularza(
         cfg,
         conn,
