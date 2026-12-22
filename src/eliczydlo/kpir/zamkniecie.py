@@ -61,15 +61,9 @@ def zamknij_miesiac(conn: sqlite3.Connection, okres: str) -> None:
         suma_przychodu = sum(
             (Decimal(r["kol11_razem_przychod"]) for r in wpisy), Decimal("0")
         )
-        suma_kosztow = sum(
-            (
-                Decimal(r["kol12_zakup_towarow"])
-                + Decimal(r["kol13_koszty_uboczne_zakupu"])
-                + Decimal(r["kol16_razem_wydatki"])
-                for r in wpisy
-            ),
-            Decimal("0"),
-        )
+        # Ta sama funkcja co ekran Księga i stan_ksiegi: natura z kol. 14 jest już w kol. 12, 13 albo 16
+        # i koszt do dochodu ją odejmuje, więc pieczęć nie może liczyć kosztów inaczej.
+        suma_kosztow = kpir_model.suma_kosztow_do_dochodu(conn, okres)
         suma_kontrolna = f"przychod={suma_przychodu};koszty={suma_kosztow}"
 
         conn.execute(

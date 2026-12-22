@@ -52,6 +52,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import danina_solidarnosciowa
 from eliczydlo.podatki import obliczenia
@@ -234,32 +235,24 @@ def _miesiace_zamkniete(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tu
 
 
 def _sumy_miesiaca(conn: sqlite3.Connection, miesiac: str) -> tuple[Decimal, Decimal]:
-    """(przychód, koszty) wpisów KPiR za `miesiac`: kol. 11 oraz kol. 12 + 13 + 16.
+    """(przychód, koszty) wpisów KPiR za `miesiac`: kol. 11 oraz koszty do dochodu (kol. 12 + 13 + 16 minus natura).
 
     Suma idzie przez `Decimal` w Pythonie, nie przez SQLite `SUM`: kwoty w
     wierszach są tekstem, a `SUM` nad tekstem liczyłby na floatach. Fabryka
     wierszy połączenia jest ustawiana lokalnie i przywracana."""
     stara_fabryka = conn.row_factory
-    conn.row_factory = sqlite3.Row
     try:
+        conn.row_factory = sqlite3.Row
         wiersze = conn.execute(
-            "SELECT kol11_razem_przychod, kol12_zakup_towarow, "
-            "kol13_koszty_uboczne_zakupu, kol16_razem_wydatki "
-            "FROM kpir_wpis WHERE miesiac = ?",
+            "SELECT kol11_razem_przychod FROM kpir_wpis WHERE miesiac = ?",
             (miesiac,),
         ).fetchall()
+        # Koszty idą tą samą funkcją co pieczęć i ekran Księga: natura z kol. 14 jest już w kol. 12, 13 albo 16.
+        # Funkcja sama ustawia fabrykę wierszy, więc liczy się wewnątrz tego samego `try`, przed przywróceniem.
+        koszty = kpir_model.suma_kosztow_do_dochodu(conn, miesiac)
     finally:
         conn.row_factory = stara_fabryka
     przychod = sum((Decimal(str(w["kol11_razem_przychod"])) for w in wiersze), Decimal("0"))
-    koszty = sum(
-        (
-            Decimal(str(w["kol12_zakup_towarow"]))
-            + Decimal(str(w["kol13_koszty_uboczne_zakupu"]))
-            + Decimal(str(w["kol16_razem_wydatki"]))
-            for w in wiersze
-        ),
-        Decimal("0"),
-    )
     return przychod, koszty
 
 
