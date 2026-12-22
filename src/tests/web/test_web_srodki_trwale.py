@@ -402,16 +402,18 @@ def test_przyjecie_degresywne_bez_stawki_bierze_wykaz(klient, konto, zegar, usta
     assert Decimal(wiersz[1]) == Decimal("0.30")
 
 
-def test_przyjecie_jednorazowe_bez_potwierdzenia_nie_zapisuje_srodka(klient, konto, zegar, ustawienia, baza_ksiegowa):
+def test_przyjecie_jednorazowe_bez_potwierdzenia_odmawia_przed_zleceniem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Brak potwierdzenia uprawnienia odmawia od razu, bez zadania w kolejce: worker zapisałby tylko błąd,
+    # którego strona nie pokazuje.
     csrf = zaloguj(klient, zegar)
     dane = _dane(
         csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="3 000,00",
         stawka="", metoda="jednorazowa",
     )
     odp = klient.post("/srodki-trwale/przyjmij", data=dane)
-    assert odp.status_code == 202, odp.text
-    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
-    assert zadanie is not None and zadanie.stan == "blad"
+    assert odp.status_code == 400, odp.text
+    assert "potwierdzenia uprawnienia" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'srodek_przyjmij'") == 0
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
 
 
@@ -433,12 +435,16 @@ def test_przyjecie_jednorazowe_pobiera_kurs_i_pilnuje_limitu_50_000_euro(
     odp = klient.post("/srodki-trwale/przyjmij", data=odmowa)
     assert odp.status_code == 202, odp.text
     # Strona nie ma sieci: kurs i limit liczy worker z zadania, więc po POST środka jeszcze nie ma.
+    # Odpowiedź niesie fragment zadania, który odpytuje /zadania/{token} aż do stanu końcowego.
+    assert 'hx-get="/zadania/token-jednorazowy-odmowa-0123456789"' in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'srodek_przyjmij'") == 1
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "blad"
     assert "219000" in zadanie.wynik["blad"]
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
+    stan = klient.get("/zadania/token-jednorazowy-odmowa-0123456789")
+    assert stan.status_code == 200 and "219000" in stan.text
 
     przyjecie = _dane(
         csrf, token="token-jednorazowy-przyjecie-0123456789", nazwa="Prasa", kst="487",

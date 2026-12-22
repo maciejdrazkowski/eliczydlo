@@ -7,6 +7,7 @@
 {% block podtytul %}<p class="podtytul">Ewidencja, plan odpisów amortyzacyjnych, zbycie i metadane JPK_ST.</p>{% endblock %}
 {% block tresc %}
 {% include "operacje/_wynik_strony.html" %}
+{% if zadanie %}{% with z = zadanie %}{% include "_zadanie.html" %}{% endwith %}{% endif %}
 <form method="post" action="/srodki-trwale/eksport" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_eksportu }}"><button type="submit">Eksportuj ewidencję do CSV</button></form>
 <section aria-labelledby="naglowek-ewidencja">
   <div class="karta-naglowek"><h2 id="naglowek-ewidencja"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>Ewidencja</h2></div>

@@ -14,6 +14,7 @@ worker → proxy na serwerze.
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
@@ -29,6 +30,23 @@ from eliczydlo.web.zaleznosci import baza_podmiotu, sesja_zalogowana, ustawienia
 router = APIRouter()
 
 
+def widok_zadania(zadanie: kolejka.Zadanie | None) -> dict[str, Any] | None:
+    """Dane fragmentu `_zadanie.html` dla zadania kolejki; `None`, gdy zadania nie ma. Ekran, który
+    wstawia fragment w swojej stronie, bierze to samo co `fragment_zadania`."""
+    if zadanie is None:
+        return None
+    return {
+        "token": zadanie.token_operacji,
+        "rodzaj": zadanie.rodzaj,
+        "stan": zadanie.stan,
+        "zakonczone": zadanie.zakonczone,
+        "zlecono": zadanie.zlecono_ts,
+        "wynik": "" if zadanie.wynik is None else json.dumps(zadanie.wynik, ensure_ascii=False, indent=2),
+        "podsumowanie": podsumuj(zadanie.rodzaj, zadanie.wynik),
+        "blad_zadania": (zadanie.wynik or {}).get("blad", "") if zadanie.stan == "blad" else "",
+    }
+
+
 def fragment_zadania(
     request: Request, zadanie: kolejka.Zadanie | None, *, blad: str = "", status: int = 200
 ) -> Response:
@@ -36,20 +54,8 @@ def fragment_zadania(
     siebie co 2 s do stanu końcowego. Wspólny dla wszystkich ekranów — trasa
     ekranu zleca `kolejka.zlec` i zwraca ten fragment; stan odpytuje
     `GET /zadania/{token}` (dowolny rodzaj zadania)."""
-    widok = None
-    if zadanie is not None:
-        widok = {
-            "token": zadanie.token_operacji,
-            "rodzaj": zadanie.rodzaj,
-            "stan": zadanie.stan,
-            "zakonczone": zadanie.zakonczone,
-            "zlecono": zadanie.zlecono_ts,
-            "wynik": "" if zadanie.wynik is None else json.dumps(zadanie.wynik, ensure_ascii=False, indent=2),
-            "podsumowanie": podsumuj(zadanie.rodzaj, zadanie.wynik),
-            "blad_zadania": (zadanie.wynik or {}).get("blad", "") if zadanie.stan == "blad" else "",
-        }
     return SZABLONY.TemplateResponse(
-        request, "_zadanie.html", {"z": widok, "blad": blad}, status_code=status
+        request, "_zadanie.html", {"z": widok_zadania(zadanie), "blad": blad}, status_code=status
     )
 
 

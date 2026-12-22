@@ -42,6 +42,7 @@ from eliczydlo.web.formaty import kwota
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.formularz_faktury import limity_samochodu_wybor
 from eliczydlo.web.okres import okres_z_napisu
+from eliczydlo.web.trasy.zadania import widok_zadania
 from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
@@ -190,8 +191,12 @@ def _strona(
     *,
     wynik: dict[str, str] | None = None,
     status: int = 200,
+    zadanie: dict[str, Any] | None = None,
 ) -> Response:
+    """`zadanie`: fragment `_zadanie.html` zleconej operacji, który odpytuje `/zadania/{token}`,
+    dopóki worker nie skończy (np. przyjęcie jednorazowe z kursem z sieci)."""
     widok = _widok(kon, wybrany, wynik=wynik)
+    widok["zadanie"] = zadanie
     widok["token_eksportu"] = operacje.nowy_token()
     return strona_ekranu(request, kon, "srodki_trwale/strona.html", widok, status=status)
 
@@ -250,9 +255,24 @@ def przyjmij(
     if metoda == "jednorazowa":
         # Limit z kursu euro z NBP (art. 22k ust. 12) idzie z sieci, a strona sieci nie ma:
         # przyjęcie zleca się workerowi (ta sama funkcja co CLI). Odmowa limitu i brak kursu
-        # wychodzą jako stan zadania, nie jako odpowiedź strony.
+        # wychodzą jako stan zadania, nie jako odpowiedź strony. Brak potwierdzenia uprawnienia
+        # odmawia strona od razu, bez zlecenia: worker by tylko zapisał błąd, którego nikt nie zobaczy.
         token = operacje.sprawdz_token(token_operacji)
         with otworz(request, EKRAN) as kon:
+            if not potwierdzam_uprawnienie_jednorazowe:
+                return _strona(
+                    request, kon, None,
+                    wynik={
+                        "rodzaj": "blad",
+                        "tytul": "Przyjęcie środka trwałego",
+                        "tekst": (
+                            "Jednorazowy odpis wymaga potwierdzenia uprawnienia (art. 22k ust. 7 ustawy o PIT): "
+                            "rozpoczęcia działalności albo statusu małego podatnika. Zaznacz to potwierdzenie."
+                        ),
+                        "powtorka": "",
+                    },
+                    status=400,
+                )
             try:
                 zadanie = kolejka.zlec(
                     kon.conn,
@@ -288,7 +308,7 @@ def przyjmij(
                 ),
                 "powtorka": "",
             }
-            return _strona(request, kon, None, wynik=opis, status=202)
+            return _strona(request, kon, None, wynik=opis, status=202, zadanie=widok_zadania(zadanie))
 
     with otworz(request, EKRAN) as kon:
 
