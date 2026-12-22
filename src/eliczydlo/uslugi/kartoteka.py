@@ -506,7 +506,7 @@ def ustaw_znaczniki_szablonu(
     """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu z wpisem w dzienniku. Ta sama usluga dla CLI,
     okna i strony; odmowa, gdy brakuje odpowiedzi albo podmiotu przy „tak”."""
     with operacja(conn, kontekst), transakcja(conn):
-        szablon = _szablon_lub_odmowa(conn, szablon_id)
+        przed = _szablon_lub_odmowa(conn, szablon_id)
         fak_kartoteka.ustaw_znaczniki(
             conn,
             szablon_id,
@@ -517,15 +517,28 @@ def ustaw_znaczniki_szablonu(
             gv_nip=gv_nip,
             gv_nazwa=gv_nazwa,
         )
+        # „po” czytane z bazy po zapisie, nie z argumentów: wpis pokazuje to, co zostało w szablonie.
+        po = _szablon_lub_odmowa(conn, szablon_id)
         dziennik.zapisz(
             conn,
             operacja="szablon_cykliczny_znaczniki",
             encja="szablon_cykliczny",
             encja_id=szablon_id,
-            dane_przed={"jst": szablon.jst, "gv": szablon.gv},
-            dane_po={"jst": jst, "gv": gv},
+            dane_przed=_znaczniki_do_dziennika(przed),
+            dane_po=_znaczniki_do_dziennika(po),
         )
-        return _szablon_lub_odmowa(conn, szablon_id)
+        return po
+
+
+def _znaczniki_do_dziennika(szablon: fak_kartoteka.SzablonCykliczny) -> dict[str, Any]:
+    return {
+        "jst": szablon.jst,
+        "jst_nip": szablon.jst_nip,
+        "jst_nazwa": szablon.jst_nazwa,
+        "gv": szablon.gv,
+        "gv_nip": szablon.gv_nip,
+        "gv_nazwa": szablon.gv_nazwa,
+    }
 
 
 def znaczniki_planu(

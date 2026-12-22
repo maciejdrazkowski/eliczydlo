@@ -6,6 +6,7 @@ i mówi, gdzie odpowiedź wpisać. Po uzupełnieniu ten sam plan wystawia się z
 
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import pytest
@@ -205,6 +206,29 @@ def test_cli_znaczniki_zapisuje_odpowiedzi_i_dziennik(repo):
         1, "1234563218", "Gmina Testowa", 0, None,
     )
     assert _zapytaj(repo, "SELECT count(*) AS n FROM dziennik_zdarzen WHERE operacja = 'szablon_cykliczny_znaczniki'")[0]["n"] == 1
+
+
+def test_zmiana_samego_nip_jst_jest_w_dzienniku(conn):
+    """Zmiana tylko NIP jednostki JST (odpowiedź „tak” i nazwa bez zmian) trafia do dziennika przed i po zapisie."""
+    szablon_id = _szablon(conn, jst=True, jst_nip="1234563218", jst_nazwa="Gmina Testowa")
+    uslugi_kartoteka.ustaw_znaczniki_szablonu(
+        conn,
+        szablon_id,
+        jst=True,
+        jst_nip="1234567890",
+        jst_nazwa="Gmina Testowa",
+        gv=False,
+        gv_nip=None,
+        gv_nazwa=None,
+        kontekst=kontekst_testowy("zmiana samego NIP"),
+    )
+
+    przed, po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'szablon_cykliczny_znaczniki'"
+    ).fetchone()
+    wspolne = {"jst": True, "jst_nazwa": "Gmina Testowa", "gv": False, "gv_nip": None, "gv_nazwa": None}
+    assert json.loads(przed) == {**wspolne, "jst_nip": "1234563218"}
+    assert json.loads(po) == {**wspolne, "jst_nip": "1234567890"}
 
 
 def test_cli_znaczniki_bez_odpowiedzi_odmawia(repo, capsys):
