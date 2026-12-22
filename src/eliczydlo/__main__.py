@@ -8650,6 +8650,15 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"oss zarejestruj {args.data}"),
             )
             print(f"OSS: rejestracja od {args.data} zapisana.")
+        elif args.oss_polecenie == "korekta":
+            polecenia.korekta_rejestracji_oss(
+                cfg,
+                conn,
+                data_rejestracji=args.data_rejestracji,
+                data_zakonczenia=args.data_zakonczenia,
+                kontekst=_kontekst(cfg, "oss korekta"),
+            )
+            print("OSS: data rejestracji i zakończenia poprawione.")
         elif args.oss_polecenie == "kurs-ebc":
             polecenia.ustaw_kurs_ebc_oss(
                 cfg,
@@ -20773,6 +20782,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zarejestruj", help="rejestracja w OSS od dnia (art. 130b ustawy o VAT)"
     )
     oss_zarejestruj_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    oss_korekta_parser = oss_sub.add_parser(
+        "korekta", help="poprawka daty rejestracji w OSS i/lub daty zakończenia identyfikacji (pierwszy dzień bez rejestracji); wpis w dzienniku"
+    )
+    oss_korekta_parser.add_argument("--data-rejestracji", default=None, metavar="RRRR-MM-DD")
+    oss_korekta_parser.add_argument("--data-zakonczenia", default=None, metavar="RRRR-MM-DD")
     oss_kurs_parser = oss_sub.add_parser(
         "kurs-ebc", help="kurs EUR z EBC z ostatniego dnia kwartału albo IOSS z ostatniego dnia miesiąca; gdy EBC wtedy nie publikował, z pierwszego dnia publikacji po nim (art. 130c ust. 7, art. 138g ust. 7)"
     )

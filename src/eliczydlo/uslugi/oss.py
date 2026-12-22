@@ -60,6 +60,53 @@ def zarejestruj(conn: sqlite3.Connection, *, kontekst: Kontekst, data_rejestracj
         )
 
 
+def korekta_rejestracji(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_rejestracji: date | None = None,
+    data_zakonczenia: date | None = None,
+) -> None:
+    """Poprawia datę rejestracji w OSS i/lub datę zakończenia identyfikacji (pierwszy dzień bez rejestracji).
+    Podaje się co najmniej jedną datę; drugą zostawia jak była. Zmiana idzie do dziennika z wartościami przed
+    i po. Wpływa na próg (`oss.sprzedaz.rejestracja_na`) i na terminy VIU-DO w skrzynce."""
+    if data_rejestracji is None and data_zakonczenia is None:
+        raise OssError(
+            "Podaj datę rejestracji albo datę zakończenia do poprawy.", kod="oss.korekta_pusta"
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja WHERE id = 1"
+        ).fetchone()
+        if wiersz is None:
+            raise OssError(
+                "Podatnik nie jest zarejestrowany w OSS, więc nie ma czego poprawiać. Najpierw `oss zarejestruj`.",
+                kod="oss.brak_rejestracji",
+            )
+        przed = {"data_rejestracji": wiersz[0], "data_zakonczenia": wiersz[1]}
+        nowa_rejestracja = data_rejestracji.isoformat() if data_rejestracji is not None else wiersz[0]
+        nowe_zakonczenie = data_zakonczenia.isoformat() if data_zakonczenia is not None else wiersz[1]
+        # Daty w formacie RRRR-MM-DD porównują się tekstowo tak jak kalendarzowo.
+        if nowe_zakonczenie is not None and nowe_zakonczenie <= nowa_rejestracja:
+            raise OssError(
+                f"Zakończenie identyfikacji ({nowe_zakonczenie}) musi być późniejsze niż rejestracja "
+                f"({nowa_rejestracja}).",
+                kod="oss.zakonczenie_przed_rejestracja",
+            )
+        conn.execute(
+            "UPDATE oss_rejestracja SET data_rejestracji = ?, data_zakonczenia = ? WHERE id = 1",
+            (nowa_rejestracja, nowe_zakonczenie),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="oss_rejestracja_skorygowana",
+            encja="oss_rejestracja",
+            encja_id=1,
+            dane_przed=przed,
+            dane_po={"data_rejestracji": nowa_rejestracja, "data_zakonczenia": nowe_zakonczenie},
+        )
+
+
 def ustaw_kurs_ebc(
     conn: sqlite3.Connection,
     *,

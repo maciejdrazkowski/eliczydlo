@@ -31,4 +31,9 @@ ALTER TABLE rejestr_vat_sprzedaz ADD COLUMN oss_procedura INTEGER NOT NULL DEFAU
 ALTER TABLE rejestr_vat_sprzedaz ADD COLUMN wsto_ee INTEGER NOT NULL DEFAULT 0
     CHECK (wsto_ee IN (0, 1));
 
+-- Data zakończenia identyfikacji w OSS: pierwszy dzień bez rejestracji (sprzedaż tego dnia idzie poza procedurą).
+-- NULL znaczy, że identyfikacja trwa. Rejestracja sprzed migracji ma NULL.
+ALTER TABLE oss_rejestracja ADD COLUMN data_zakonczenia TEXT
+    CHECK (data_zakonczenia IS NULL OR date(data_zakonczenia) IS data_zakonczenia);
+
 COMMIT;

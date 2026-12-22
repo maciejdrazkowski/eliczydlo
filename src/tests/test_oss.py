@@ -762,3 +762,48 @@ def test_zmiana_kursu_ebc_zostaje_w_dzienniku_z_wartoscia_przed_i_po(cfg_i_baza)
     assert [w["operacja"] for w in wpisy] == ["oss_kurs_ebc_zapisany", "oss_kurs_ebc_skorygowany"]
     assert json.loads(wpisy[1]["dane_przed"])["kurs_pln"] == "4.25"
     assert json.loads(wpisy[1]["dane_po"])["kurs_pln"] == "4.30"
+
+
+def test_korekta_rejestracji_zmienia_date_i_zostaje_w_dzienniku(cfg_i_baza):
+    import json
+
+    from eliczydlo.core import dziennik
+
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 1, 1))
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    assert sprzedaz.rejestracja(conn) == date(2027, 1, 1)
+    wpisy = dziennik.wpisy(conn, "oss_rejestracja")
+    assert [w["operacja"] for w in wpisy] == ["oss_rejestracja_zapisana", "oss_rejestracja_skorygowana"]
+    assert json.loads(wpisy[1]["dane_przed"]) == {"data_rejestracji": "2026-01-01", "data_zakonczenia": None}
+    assert json.loads(wpisy[1]["dane_po"]) == {"data_rejestracji": "2027-01-01", "data_zakonczenia": None}
+
+
+def test_zakonczenie_wylacza_procedure_od_swojego_dnia(cfg_i_baza):
+    """Zakończenie to pierwszy dzień bez rejestracji: 1.03.2027 sprzedaż już nie idzie w OSS, 28.02 jeszcze tak."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 3, 1))
+    assert sprzedaz.rejestracja_na(conn, date(2027, 2, 28)) == date(2027, 1, 1)
+    assert sprzedaz.rejestracja_na(conn, date(2027, 3, 1)) is None
+    assert sprzedaz.stan(conn, date(2027, 4, 1)).zakonczenie == date(2027, 3, 1)
+    assert sprzedaz.rejestracja_na(conn, date(2026, 12, 31)) is None
+
+
+def test_zakonczenie_przed_rejestracja_to_odmowa_bez_zapisu(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 1, 1))
+    assert blad.value.kod == "oss.zakonczenie_przed_rejestracja"
+    assert conn.execute("SELECT data_zakonczenia FROM oss_rejestracja").fetchone()[0] is None
+
+
+def test_kwartal_po_zakonczeniu_nie_trafia_do_skrzynki_viu_do(cfg_i_baza):
+    """Rejestracja 1.01.2027, zakończenie 1.04.2027: kwartał od 1.04 nie ma VIU-DO. Dzisiaj 1.08.2027,
+    więc bez zakończenia byłyby dwa kwartały (Q1 i Q2), a z zakończeniem tylko Q1."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    assert uslugi_skrzynka._kwartaly_viu_do_niezlozone(conn, date(2027, 8, 1)) == [(2027, 1), (2027, 2)]
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 4, 1))
+    assert uslugi_skrzynka._kwartaly_viu_do_niezlozone(conn, date(2027, 8, 1)) == [(2027, 1)]

@@ -77,6 +77,26 @@ def test_rejestracja_zapisuje_date_i_drugi_raz_odmawia(klient, konto, zegar, ust
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_rejestracja").fetchone()[0] == 1
 
 
+@pokrywa_mutacje("korekta_rejestracji_oss")
+def test_korekta_poprawia_date_rejestracji_i_zakonczenie(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    klient.post(
+        "/oss/rejestracja",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2026-12-01"},
+    )
+    odp = klient.post(
+        "/oss/korekta",
+        data={
+            "csrf": csrf, "token_operacji": "token-oss-korekta-0123456789",
+            "data_rejestracji": "2027-01-01", "data_zakonczenia": "2027-07-01",
+        },
+    )
+    assert "Data rejestracji i zakończenia w OSS poprawiona." in odp.text
+    assert baza_ksiegowa.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall() == [
+        ("2027-01-01", "2027-07-01")
+    ]
+
+
 @pokrywa_mutacje("ustaw_kurs_ebc_oss")
 def test_kurs_ebc_zapisuje_kurs_dnia(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)

@@ -11387,6 +11387,24 @@ def zarejestruj_oss(
     )
 
 
+def korekta_rejestracji_oss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    data_rejestracji: str | None = None,
+    data_zakonczenia: str | None = None,
+    kontekst: Kontekst,
+) -> None:
+    """Korekta daty rejestracji i daty zakończenia identyfikacji w OSS. Pusta data zostaje bez zmiany.
+    Ta sama funkcja co `oss korekta`."""
+    uslugi_oss.korekta_rejestracji(
+        conn,
+        kontekst=kontekst,
+        data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji") if (data_rejestracji or "").strip() else None,
+        data_zakonczenia=_data_oss(data_zakonczenia, "data_zakonczenia") if (data_zakonczenia or "").strip() else None,
+    )
+
+
 def ustaw_kurs_ebc_oss(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -11448,6 +11466,8 @@ def stan_oss(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: str, kont
         f"Suma WSTO i TBE w roku bieżącym do {na_dzien}: {stan.suma_biezacy_rok} zł",
         "Próg przekroczony: " + ("tak" if stan.przekroczony else "nie"),
     ]
+    if stan.zakonczenie is not None:
+        linie.insert(1, f"Zakończenie identyfikacji: od {stan.zakonczenie.isoformat()} poza OSS")
     return "\n".join(linie)
 
 

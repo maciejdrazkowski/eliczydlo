@@ -126,6 +126,7 @@ def oss(
             "blad": blad,
             "csrf": kon.csrf,
             "token_rejestracja": operacje.nowy_token(),
+            "token_korekta": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_zloz": operacje.nowy_token(),
             "ioss_tekst": ioss_tekst,
@@ -158,6 +159,34 @@ def rejestracja(
         EKRAN,
         operacja="oss_rejestracja",
         tytul="Rejestracja w OSS",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/korekta")
+def korekta(
+    request: Request,
+    token_operacji: str = Form(""),
+    data_rejestracji: str = Form(""),
+    data_zakonczenia: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        polecenia.korekta_rejestracji_oss(
+            kon.cfg,
+            kon.conn,
+            data_rejestracji=data_rejestracji,
+            data_zakonczenia=data_zakonczenia,
+            kontekst=kon.kontekst("oss: korekta rejestracji"),
+        )
+        return ["Data rejestracji i zakończenia w OSS poprawiona."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="oss_korekta_rejestracji",
+        tytul="Korekta rejestracji w OSS",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

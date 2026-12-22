@@ -4948,10 +4948,13 @@ def _kwartaly_viu_do_niezlozone(conn: sqlite3.Connection, dzisiaj: date) -> list
     stan = uslugi_oss.stan(conn, dzisiaj)
     if stan.rejestracja is None:
         return []
+    # Kwartał wchodzi, gdy zaczyna się przed zakończeniem identyfikacji: sprzedaż w jego pierwszym dniu
+    # mogła już iść w OSS. Kwartały po zakończeniu VIU-DO nie obejmuje.
     return [
         (rok, kwartal)
         for rok, kwartal in _zakonczone_kwartaly_od(stan.rejestracja, dzisiaj)
-        if not uslugi_zlozenia.czy_zlozono(
+        if (stan.zakonczenie is None or date(rok, 3 * kwartal - 2, 1) < stan.zakonczenie)
+        and not uslugi_zlozenia.czy_zlozono(
             conn, kanal="inny", rodzaj="VIU-DO", okres=oss_sprzedaz.okres_viu_do(rok, kwartal)
         )
     ]

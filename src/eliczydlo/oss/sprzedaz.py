@@ -71,6 +71,8 @@ class Stan:
     prog_pln: Decimal
     suma_poprzedni_rok: Decimal
     suma_biezacy_rok: Decimal
+    #: Pierwszy dzień bez rejestracji (`None`, gdy identyfikacja trwa).
+    zakonczenie: date | None = None
 
     @property
     def przekroczony(self) -> bool:
@@ -80,6 +82,22 @@ class Stan:
 def rejestracja(conn: sqlite3.Connection) -> date | None:
     wiersz = conn.execute("SELECT data_rejestracji FROM oss_rejestracja WHERE id = 1").fetchone()
     return None if wiersz is None else date.fromisoformat(wiersz[0])
+
+
+def zakonczenie(conn: sqlite3.Connection) -> date | None:
+    """Pierwszy dzień bez rejestracji w OSS: sprzedaż tego dnia i później nie idzie w procedurze."""
+    wiersz = conn.execute("SELECT data_zakonczenia FROM oss_rejestracja WHERE id = 1").fetchone()
+    return None if wiersz is None or wiersz[0] is None else date.fromisoformat(wiersz[0])
+
+
+def rejestracja_na(conn: sqlite3.Connection, dzien: date) -> date | None:
+    """Data rejestracji, gdy podatnik jest zarejestrowany w OSS w `dzien` (od rejestracji, przed zakończeniem).
+    `None` znaczy: poza procedurą na ten dzień, więc próg decyduje sam."""
+    poczatek = rejestracja(conn)
+    if poczatek is None or dzien < poczatek:
+        return None
+    koniec = zakonczenie(conn)
+    return poczatek if koniec is None or dzien < koniec else None
 
 
 def _kurs_ebc_z_dnia(conn: sqlite3.Connection, dzien: date) -> Decimal | None:
@@ -147,6 +165,7 @@ def stan(conn: sqlite3.Connection, na_dzien: date) -> Stan:
         prog_pln=prog_pln_na_dzien(na_dzien),
         suma_poprzedni_rok=_suma_progowa_pln(conn, na_dzien.year - 1),
         suma_biezacy_rok=_suma_progowa_pln(conn, na_dzien.year, do=na_dzien),
+        zakonczenie=zakonczenie(conn),
     )
 
 
@@ -231,7 +250,7 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
         prog_pln=prog_pln_na_dzien(dzien),
         suma_poprzedni_rok=_suma_progowa_pln(conn, dzien.year - 1),
         suma_biezacy_do_dostawy=_suma_progowa_pln(conn, dzien.year, do=dzien) + zaokr(wartosc),
-        rejestracja=rejestracja(conn),
+        rejestracja=rejestracja_na(conn, dzien),
         data_sprzedazy=dzien,
     )
     if not zagraniczna:
