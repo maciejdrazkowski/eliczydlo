@@ -295,6 +295,20 @@ def test_odczyty_serwera_to_znany_zbior():
         "otwarte_proby_wysylki_jpk",
         # Skrzynka czyta certyfikat KSeF z sekretów serwera, których kopia laptopa nie ma.
         "pobierz_skrzynke_pracy",
+        # Odczyty VAT i rozliczeń czytają wpisy 89b oraz XML faktur; na kopii laptopa ich nie ma.
+        "pobierz_wyliczenia_miesiaca",
+        "pobierz_platnosci_miesiaca",
+        "pobierz_stan_rozliczenia_miesiaca",
+        "pobierz_wysylki_miesiaca",
+        "pobierz_gotowosc_roku",
+        "pobierz_zalegle_terminy",
+        "pobierz_prognoze_gotowki",
+        "pobierz_ile_odlozyc",
+        "pobierz_zestawienie_nalezne_wplacone",
+        "pobierz_dane_platnosci",
+        "pobierz_dane_pulpitu",
+        "pobierz_stan_sme",
+        "lista_obnizen_zobowiazania_vat",
     }
 
 
