@@ -272,6 +272,22 @@ def test_profil_z_sekcji_jedna_kwota_i_dwie_kwoty_naraz_jest_odmowa():
     assert exc_info.value.kod == "bank.csv_profil"
 
 
+def test_profil_domyslny_czyta_daty_opis_i_rachunek_kontrahenta_z_wlasciwych_kolumn():
+    # Daty celowo różne: operacja z 31.12.2026 zaksięgowana 2.01.2027. Od daty księgowania zależą miesiąc
+    # i art. 108g, więc zamiana "Data operacji" z "Data księgowania" w PROFIL_DOMYSLNY musi być widoczna.
+    tresc = (
+        "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
+        "Nazwa kontrahenta;Rachunek kontrahenta;Nr referencyjny\n"
+        "2026-12-31;2027-01-02;Zaplata FV/2026/9;1230,00;11230,00;"
+        "Kontrahent Sp. z o.o.;PL61109010140000071219812874;REF009\n"
+    )
+    pozycja = bcsv.parsuj(tresc, "wyciag.csv", rachunek_wlasny_domyslny="PL0")[0]
+    assert pozycja.data_waluty == "2026-12-31"
+    assert pozycja.data_ksiegowania == "2027-01-02"
+    assert pozycja.opis == "Zaplata FV/2026/9"
+    assert pozycja.kontrahent_rachunek == "PL61109010140000071219812874"
+
+
 def test_wyciag_z_profilem_z_konfiguracji_importuje_sie_przez_usluge(tmp_path):
     # Bez [bank_csv] ten plik nie ma kolumny "Kwota" i import odmawia nagłówkiem. Z sekcją
     # importuje oba wiersze, więc klient (CLI, okno, strona) dostaje profil z configu.
