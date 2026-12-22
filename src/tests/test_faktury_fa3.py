@@ -90,6 +90,48 @@ def test_faktura_zwolniona_113_waliduje_sie_i_ma_poprawne_sumy(walidator):
     assert '"specjalna"'.encode() in xml
 
 
+def test_faktura_zwolniona_sme_niesie_p_19c_z_numerem_ex_i_panstwem_w_xsd(walidator):
+    dane = DaneFaktury(
+        numer="FV/2027/1",
+        data_wystawienia=date(2027, 3, 10),
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="zwolniony_113",
+        zwolnienie_sme_kraj="DE",
+        zwolnienie_sme_ex="PL123456EX",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usluga",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("5000.00"),
+                stawka_vat="zw",
+            ),
+        ),
+    )
+
+    xml = buduj_fa3(dane, data_wytworzenia=datetime(2027, 3, 10, 12, 0, 0))
+    wynik = walidator.waliduj(xml)
+
+    assert wynik.bledy == []
+    assert wynik.ok is True
+
+    # Zwolnienie SME idzie w P_19C (art. 113b ust. 1), a P_19A (art. 113 ust. 1) nie występuje.
+    root = etree.fromstring(xml)
+    zwolnienie = root.find(".//{*}Adnotacje/{*}Zwolnienie")
+    assert zwolnienie is not None
+    assert zwolnienie.find("{*}P_19") is not None
+    assert zwolnienie.find("{*}P_19A") is None
+    assert zwolnienie.find("{*}P_19C").text == (
+        "art. 113b ust. 1 ustawy o podatku od towarów i usług, numer EX PL123456EX, państwo DE"
+    )
+    # Ręcznie: 5 000,00 zł netto, zwolnienie, VAT 0,00.
+    assert dane.netto == Decimal("5000.00")
+    assert dane.vat == Decimal("0.00")
+
+
 def test_faktura_vat_wielostawkowa_waliduje_sie_i_ma_poprawne_sumy(walidator):
     dane = DaneFaktury(
         numer="FV/2026/2",

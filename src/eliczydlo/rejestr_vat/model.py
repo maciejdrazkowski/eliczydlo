@@ -58,6 +58,7 @@ _KOLUMNY_STAWKI: dict[str, tuple[tuple[str, ...], str | None]] = {
     "np II": (("k_11", "k_12"), None),
 }
 
+
 # Kody GTU z ust. 3 rozporządzenia MF z 15.10.2019 (JPK_V7M, pola
 #: GTU_01–GTU_13) ze skróconym opisem dla kreatora faktury.
 OPISY_GTU: dict[str, str] = {
@@ -197,9 +198,27 @@ def zasilanie_sprzedaz(
         # tym samym wzorem co `faktury.model.DaneFaktury.netto_pln_per_stawka` i
         # `vat_pln_per_stawka` (art. 106e ust. 11 ustawy o VAT).
         kurs = None if faktura["kurs_nbp"] is None else _dec(faktura["kurs_nbp"])
+        zw = any(p["stawka_vat"] == "zw" for p in pozycje)
+        # Bez XML nie wiadomo, czy zwolnienie to SME. Nabywca spoza kraju to właśnie ten przypadek
+        # (krajowa sprzedaż zwolniona ma nabywcę w PL), więc odmowa zamiast cichego K_10.
+        if zw and faktura["sciezka_xml"] is None and faktura["nabywca_kod_kraju"] != "PL":
+            raise VatJpkError(
+                f"Faktura {faktura['numer']} ma zwolnienie od VAT, nabywca jest spoza Polski, a jej XML "
+                "nie jest zapisany. Bez XML nie wiadomo, czy to zwolnienie SME, a ta sprzedaż nie wchodzi "
+                "do żadnej kolumny K_10, K_11 ani K_21. Rejestr VAT jej nie przyjmuje: odtwórz albo zapisz "
+                "XML faktury i powtórz zasilenie.",
+                kod="rejestr_vat.zw_bez_xml_ue",
+            )
+        # Zwolnienie SME idzie z P_19C w XML faktury, nie z samej stawki „zw”: zwykłe zwolnienie
+        # krajowe zostaje w K_10. Sprzedaż SME jest poza terytorium kraju bez prawa do odliczenia
+        # (art. 86 ust. 8 pkt 1 ustawy o VAT), więc nie wchodzi do żadnej kolumny sprzedaży JPK:
+        # wiersz zostaje (ewidencja, idempotencja), kwot K nie ma.
+        zw_sme = zw and faktury_odtworz.zwolnienie_sme_z_bazy(conn, faktura_sprzedazy_id) is not None
         wartosci_kolumn_dec: dict[str, Decimal] = {}
         for stawka, (netto, vat) in sumy.items():
             kol_podstawy, kol_podatek = _KOLUMNY_STAWKI[stawka]
+            if zw_sme and stawka == "zw":
+                continue
             podstawa = _zaokr(netto) if kurs is None else przelicz_na_pln(netto, kurs)
             for kol_podstawa in kol_podstawy:
                 wartosci_kolumn_dec[kol_podstawa] = (

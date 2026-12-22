@@ -112,7 +112,9 @@ wołający:
   Bez prawa: K_10 (zw). „np I” to K_11 bez K_12: dawałoby prawo tylko przy
   czynności opodatkowanej w kraju (art. 86 ust. 8 pkt 1), a tego program nie wie.
   Bez zwolnień w roku wlicza się z prawem; przy zwolnieniach proporcji nie liczy
-  i odmawia z komunikatem. Obrót poniżej
+  i odmawia z komunikatem. Sprzedaż SME (zwolnienie w innym państwie UE, art. 113b) nie ma żadnej kolumny K:
+  wiersz zostaje bez kwot. Zw do nabywcy spoza Polski bez zapisanego XML odmawia zasilenia, bo nie wiadomo,
+  czy to SME. Obrót poniżej
   30 000 zł albo brak obrotu to prewspółczynnik szacunkowy z ust. 8 (zawiadomienie
   do 25. dnia następnego miesiąca): program go nie wylicza, a `korekty-vat proporcja`
   tylko to mówi. Wyłączenia z ust. 5 i 6 program nie zna, więc wchodzą do obrotu

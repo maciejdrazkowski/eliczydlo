@@ -244,6 +244,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0231_vat_metoda_kasowa",
         "0232_zaplata_mpp_wyciag",
         "0234_identyfikator_zbiorczy",
+        "0235_zwolnienie_sme",
         "0236_zasilek_macierzynski_art31_fep",
         "0238_vat_rr",
         "0239_vat_kasowy_zakup",
@@ -271,6 +272,8 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0284_wplata_zaliczka_pit8ar",
         "0285_stawka_krajowa_pozycji",
         "0287_wplata_okres_obrotowy_cit",
+        "0288_sme_informacja_zlozona",
+        "0289_kurs_ebc_waluty",
         "0292_uniewaznienie_korespondencji",
     ]
     assert druga_runda == []  # nic nowego do zastosowania

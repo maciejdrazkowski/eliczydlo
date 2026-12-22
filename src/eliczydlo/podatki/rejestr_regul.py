@@ -458,6 +458,11 @@ VAT_KWARTALNY_RYCZALT_SPOLKI_EURO = "vat_kwartalny_ryczalt_spolki_euro"
 #: i pozycja skrzynki (`uslugi.skrzynka`), więc zakres INFORMACYJNY:
 #: żadna kwota podatkowa i żaden stempel nie zależą od tej reguły.
 LIMIT_ZWOLNIENIA_VAT_ART113 = "limit_zwolnienia_vat_art113"
+#: Roczny obrót na terytorium UE, którego przekroczenie kończy zwolnienie SME (art. 113b ust. 1 w zw.
+#: z art. 113a ust. 1 pkt 1). Liczy się w euro, a obrót w złotych przelicza kursem euro z tabeli NBP.
+SME_LIMIT_OBROTU_UE = "sme_limit_obrotu_ue"
+#: Dni robocze na informację kwartalną po przekroczeniu limitu SME (art. 113b ust. 17).
+SME_DNI_INFORMACJI_PO_PRZEKROCZENIU = "sme_dni_informacji_po_przekroczeniu"
 #: Próg procedury OSS dla sprzedaży na odległość do konsumentów w innych państwach UE
 #: (art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT), w euro. Próg liczy się w
 #: roku bieżącym i poprzednim osobno; kwota w euro jest tu do opisu, liczy się równowartość w złotych.
@@ -2967,6 +2972,43 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/2004/535", "art. 113 ust. 1"),
             Podstawa("DU/2004/535", "art. 113 ust. 1a"),
+        ),
+    ),
+    Regula(
+        klucz=SME_LIMIT_OBROTU_UE,
+        wartosc=Decimal("100000.00"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 113a ust. 1 pkt 1 ustawy o VAT, na który odsyła art. 113b ust. 1 (tekst jednolity "
+            "Dz.U. 2026 poz. 1263): roczny obrót na terytorium UE nie przekroczył w poprzednim ani "
+            "bieżącym roku podatkowym 100 000 euro. Nowelizacja Dz.U. 2026 poz. 1270 zmieniła w art. 113a "
+            "ust. 1 pkt 2 tylko odesłanie do art. 113 (od 1.01.2027), kwoty z pkt 1 nie ruszyła. Obowiązuje od "
+            "1.01.2025: art. 10 ustawy z 8.11.2024 (Dz.U. 2024 poz. 1721), która wprowadziła art. 113a i 113b; "
+            "tekst jednolity 2026 daty nie podaje."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 113a ust. 1 pkt 1"),
+            Podstawa("DU/2004/535", "art. 113b ust. 1"),
+            Podstawa("DU/2024/1721", "art. 10"),
+        ),
+    ),
+    Regula(
+        klucz=SME_DNI_INFORMACJI_PO_PRZEKROCZENIU,
+        wartosc=Decimal("15"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 113b ust. 17 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): po przekroczeniu "
+            "100 000 euro podatnik w terminie 15 dni roboczych od dnia przekroczenia składa informację "
+            "kwartalną za okres od początku kwartału do dnia przekroczenia. Obowiązuje od 1.01.2025: art. 10 "
+            "ustawy z 8.11.2024 (Dz.U. 2024 poz. 1721); tekst jednolity 2026 daty nie podaje."
+        ),
+        zakres=ZAKRES_TERMINY,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 113b ust. 17"),
+            Podstawa("DU/2024/1721", "art. 10"),
         ),
     ),
     Regula(
@@ -5731,6 +5773,13 @@ GDZIE_SZUKAC: dict[str, str] = {
     LIMIT_ZWOLNIENIA_VAT_ART113: (
         "art. 113 ust. 1 ustawy o VAT (limit zwolnienia podmiotowego; "
         "tekst jednolity Dz.U. 2026 poz. 1263)"
+    ),
+    SME_LIMIT_OBROTU_UE: (
+        "art. 113a ust. 1 pkt 1 ustawy o VAT, na który odsyła art. 113b ust. 1 (tekst jednolity "
+        "Dz.U. 2026 poz. 1263; od 1.01.2027 zmienia się tylko pkt 2, DU/2026/1270)"
+    ),
+    SME_DNI_INFORMACJI_PO_PRZEKROCZENIU: (
+        "art. 113b ust. 17 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263)"
     ),
     VAT_STAWKA_PODSTAWOWA: (
         "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu "

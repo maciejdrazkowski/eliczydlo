@@ -130,6 +130,9 @@ class PolaFaktury:
     #: Faktura do paragonu (oznaczenie FP): sprzedaż jest już w raporcie kasy, więc nie wchodzi
     #: do sum deklaracji. Wymaga NIP nabywcy; odmowa przy `brak_id`.
     faktura_do_paragonu: bool = False
+    #: Kod państwa, w którym sprzedaż jest zwolniona w procedurze SME (art. 113b ust. 1). Pusty to
+    #: zwykła faktura. Numer EX i zgodność z profilem sprawdza `uslugi.sme` przed numerem.
+    zwolnienie_sme_kraj: str | None = None
     #: Kurs NBP do VAT (art. 31a ustawy o VAT) i kurs do KPiR (art. 11a ustawy
     #: o PIT): kurs, numer tabeli i data publikacji, każde jako napis z formularza.
     #: Zatwierdza je wysyłający (okno, strona, CLI) — program ich nie wpisuje.
@@ -466,6 +469,12 @@ def przygotuj_dane_faktury(
         raise BladFormularzaFakturyError(
             "pośrednik w procedurze trójstronnej", "pole dotyczy wyłącznie faktury WDT.")
     ostatni = _napis_lub_brak(pola.vat_ue_ostatni)
+    kraj_sme = _napis_lub_brak(pola.zwolnienie_sme_kraj)
+    if kraj_sme is not None:
+        kraj_sme = kraj_sme.upper()
+        if tryb != "zwolniony_113":
+            raise BladFormularzaFakturyError(
+                "zwolnienie SME", "wymaga trybu zwolnienia z art. 113 (tryb „zwolniony_113”).")
 
     def zbuduj_dane(numer: str) -> DaneFaktury:
         return DaneFaktury(
@@ -477,6 +486,7 @@ def przygotuj_dane_faktury(
             nabywca=nabywca,
             faktura_do_paragonu=pola.faktura_do_paragonu,
             tryb_vat=tryb,
+            zwolnienie_sme_kraj=kraj_sme,
             usluga_budowlana=bool(pola.usluga_budowlana),
             pozycje=pozycje,
             termin_platnosci=termin,

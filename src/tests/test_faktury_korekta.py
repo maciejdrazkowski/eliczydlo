@@ -26,6 +26,7 @@ from eliczydlo.core import db
 from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, KsefError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury import korekta as faktury_korekta
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import odtworz as faktury_odtworz
@@ -286,6 +287,43 @@ def test_model_stan_przed_tylko_w_korekcie():
         replace(_dane_korekty(), pozycje=(replace(pozycja, stan_przed=False),))
     with pytest.raises(ValueError, match="Przyczyna"):
         replace(_dane_korekty().korekta, przyczyna="  ")
+
+def test_korekta_faktury_sme_niesie_p_19c_z_numerem_ex_i_panstwem():
+    # Ręcznie: faktura SME 5 000,00 zł netto, korekta obniża cenę do 4 500,00 zł (TypKorekty=2).
+    korygowana = DaneFaktury(
+        numer="FV/2027/1",
+        data_wystawienia=date(2027, 3, 10),
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_POWIAZANY,
+        tryb_vat="zwolniony_113",
+        zwolnienie_sme_kraj="DE",
+        zwolnienie_sme_ex="PL123456EX",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usluga", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("5000.00"), stawka_vat="zw"
+            ),
+        ),
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        korygowana,
+        nr_ksef_korygowanej="1122003017-20270310-8B7671800000-23",
+        nowe_netto={1: Decimal("4500.00")},
+        przyczyna=_PRZYCZYNA,
+        typ_korekty=2,
+        data_wystawienia=date(2027, 3, 19),
+        termin_platnosci=date(2027, 3, 23),
+    )
+
+    korekta = zbuduj("FK/2027/1")
+
+    assert korekta.zwolnienie_sme_kraj == "DE"
+    assert korekta.zwolnienie_sme_ex == "PL123456EX"
+    xml = buduj_fa3(korekta)
+    assert "numer EX PL123456EX, państwo DE".encode("utf-8") in xml
+    assert b"<P_19A>" not in xml
+
 
 def test_odtworzenie_xml_korekty_bajt_w_bajt():
     dane = _dane_korekty()

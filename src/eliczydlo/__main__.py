@@ -4215,6 +4215,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 nabywca_adres_l1=args.adres_l1,
                 nabywca_adres_l2=args.adres_l2,
                 tryb_vat=args.tryb_vat,
+                zwolnienie_sme_kraj=args.zwolnienie_sme,
                 usluga_budowlana=bool(getattr(args, "usluga_budowlana", False)),
                 termin_platnosci=args.termin,
                 waluta=args.waluta,
@@ -11091,6 +11092,114 @@ def _polecenie_podatki_skladka_reczna(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_sme(args: argparse.Namespace) -> int:
+    """`sme`: zwolnienie SME (art. 113b ustawy o VAT). Okno i strona wołają te same funkcje
+    domenowe przez `klienci/polecenia.py`."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.sme_polecenie == "pokaz":
+            zw = polecenia.pobierz_zwolnienie_sme(cfg, conn, kontekst=_kontekst(cfg, "sme pokaz"))
+            if zw is None:
+                print("Brak numeru EX: zwolnienie SME nie jest wpisane.")
+            else:
+                print(f"Numer EX: {zw.numer_ex}")
+                print(f"Państwa: {', '.join(zw.panstwa)}")
+                print(f"Od: {zw.od.isoformat()}")
+            if args.rok is not None:
+                stan = polecenia.pobierz_stan_sme(
+                    cfg, conn, rok=args.rok, kontekst=_kontekst(cfg, f"sme pokaz {args.rok}")
+                )
+                if stan.limit is None:
+                    print(f"Limit obrotu UE w {args.rok}: brak w rejestrze. {stan.brak_limitu}")
+                else:
+                    print(f"Limit obrotu UE w {args.rok}: {formatuj_kwote(stan.limit)} euro")
+                if stan.kurs_tekst is None or stan.kurs_dzien is None or stan.kurs_zrodlo is None:
+                    print(f"Kurs euro EBC na rok {args.rok}: brak, wpisz go poleceniem `sme kurs`.")
+                else:
+                    print(
+                        f"Kurs euro EBC na rok {args.rok}: {stan.kurs_tekst} z {stan.kurs_dzien.isoformat()}, "
+                        f"źródło: {stan.kurs_zrodlo}"
+                    )
+                if stan.obrot is None:
+                    print(f"Obrót UE w roku: nie da się policzyć. {stan.brak_obrotu or ''}".rstrip())
+                else:
+                    print(f"Obrót UE w roku: {formatuj_kwote(stan.obrot)} euro")
+                przekroczenie = stan.opis_przekroczenia()
+                if przekroczenie is not None:
+                    print(przekroczenie)
+            return 0
+        if args.sme_polecenie == "ustaw":
+            zw = polecenia.zapisz_zwolnienie_sme(
+                cfg,
+                conn,
+                numer_ex=args.ex,
+                panstwa_tekst=args.panstwa,
+                od_tekst=args.od,
+                kontekst=_kontekst(cfg, f"sme ustaw {args.ex}"),
+            )
+            print(f"Zapisano numer EX {zw.numer_ex} dla państw {', '.join(zw.panstwa)} od {zw.od.isoformat()}.")
+            return 0
+        if args.sme_polecenie == "kurs":
+            polecenia.zapisz_kurs_euro_sme(
+                cfg,
+                conn,
+                rok=args.rok,
+                dzien_kursu_tekst=args.dzien,
+                kurs_tekst=args.kurs,
+                zrodlo=args.zrodlo,
+                kontekst=_kontekst(cfg, f"sme kurs {args.rok}"),
+            )
+            print(f"Zapisano kurs euro EBC {args.kurs} na rok {args.rok} (dzień kursu {args.dzien}).")
+            return 0
+        if args.sme_polecenie == "kurs-waluty":
+            polecenia.zapisz_kurs_waluty_sme(
+                cfg,
+                conn,
+                rok=args.rok,
+                waluta=args.waluta,
+                dzien_kursu_tekst=args.dzien,
+                kurs_tekst=args.kurs,
+                zrodlo=args.zrodlo,
+                kontekst=_kontekst(cfg, f"sme kurs-waluty {args.rok} {args.waluta}"),
+            )
+            print(
+                f"Zapisano kurs EBC {args.waluta} {args.kurs} na rok {args.rok} (dzień kursu {args.dzien})."
+            )
+            return 0
+        if args.sme_polecenie == "zlozenie":
+            polecenia.zapisz_zlozenie_informacji_sme(
+                cfg,
+                conn,
+                rok=args.rok,
+                kwartal=args.kwartal,
+                data_tekst=args.data,
+                kontekst=_kontekst(cfg, f"sme zlozenie {args.rok} {args.kwartal}"),
+            )
+            print(
+                f"Odnotowano złożenie informacji kwartalnej za {args.kwartal}. kwartał {args.rok} r. "
+                f"z dnia {args.data}."
+            )
+            return 0
+        sciezka = polecenia.wydruk_informacji_sme(
+            cfg,
+            conn,
+            rok=args.rok,
+            kwartal=args.kwartal,
+            kontekst=_kontekst(cfg, f"sme informacja {args.rok} {args.kwartal}"),
+        )
+        print(f"Informacja kwartalna SME zapisana w pliku: {sciezka}")
+        return 0
+    except (BladProgramuError, ValueError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+
 def _polecenie_podatki_podstawa_etatu(args: argparse.Namespace) -> int:
     """`podatki podstawa-etatu`: podstawa z etatu osoby w czasie (okno profilu i
     strona przechodzą przez te same adaptery). `--lista` wypisuje okna, bez
@@ -17619,6 +17728,73 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     # --- faktury ---
+    sme_parser = subparsers.add_parser(
+        "sme",
+        help=(
+            "zwolnienie w innym państwie UE (procedura SME, art. 113b ustawy o VAT): numer EX, "
+            "kurs euro, informacja kwartalna"
+        ),
+    )
+    sme_sub = sme_parser.add_subparsers(dest="sme_polecenie")
+    sme_ustaw_parser = sme_sub.add_parser(
+        "ustaw", help="zapisz numer EX, państwa i dzień, od którego numer obowiązuje"
+    )
+    sme_ustaw_parser.add_argument("--ex", required=True, metavar="PLxxxEX", help="numer EX z decyzji US")
+    sme_ustaw_parser.add_argument(
+        "--panstwa", required=True, metavar="DE,CZ", help="kody państw UE bez Polski, po przecinku"
+    )
+    sme_ustaw_parser.add_argument(
+        "--od", required=True, metavar="RRRR-MM-DD", help="dzień, od którego numer EX obowiązuje"
+    )
+    sme_pokaz_parser = sme_sub.add_parser(
+        "pokaz", help="wypisz numer EX i państwa; z --rok także kurs, obrót i limit roku"
+    )
+    sme_pokaz_parser.add_argument("--rok", type=int, default=None, help="rok, dla którego pokazać kurs i obrót")
+    sme_kurs_parser = sme_sub.add_parser(
+        "kurs",
+        help="zapisz kurs euro EBC roku (z pierwszego dnia roku), którym przelicza się limit SME",
+    )
+    sme_kurs_parser.add_argument("--rok", required=True, type=int)
+    sme_kurs_parser.add_argument(
+        "--kurs", required=True, metavar="KURS", help="kurs EUR/PLN EBC, np. 4,2500"
+    )
+    sme_kurs_parser.add_argument(
+        "--dzien", required=True, metavar="RRRR-MM-DD",
+        help="dzień ogłoszenia kursu: pierwszy dzień roku albo najbliższy, w którym EBC go opublikował",
+    )
+    sme_kurs_parser.add_argument(
+        "--zrodlo", required=True, metavar="OPIS", help="skąd kurs, np. „kurs EBC EUR/PLN z 4.01.2027”"
+    )
+    sme_kurs_waluty_parser = sme_sub.add_parser(
+        "kurs-waluty",
+        help="kurs EBC waluty innej niż PLN i EUR do limitu SME, dla faktur w tej walucie (art. 113a ust. 8)",
+    )
+    sme_kurs_waluty_parser.add_argument("--rok", required=True, type=int)
+    sme_kurs_waluty_parser.add_argument(
+        "--waluta", required=True, metavar="KOD", help="kod ISO waluty, np. SEK (nie PLN ani EUR)"
+    )
+    sme_kurs_waluty_parser.add_argument(
+        "--kurs", required=True, metavar="KURS", help="kurs EBC: jednostek waluty za 1 euro, np. 11,2345"
+    )
+    sme_kurs_waluty_parser.add_argument(
+        "--dzien", required=True, metavar="RRRR-MM-DD",
+        help="dzień ogłoszenia kursu: pierwszy dzień roku albo najbliższy, w którym EBC go opublikował",
+    )
+    sme_kurs_waluty_parser.add_argument(
+        "--zrodlo", required=True, metavar="OPIS", help="skąd kurs, np. „kurs EBC SEK z 2.01.2027”"
+    )
+    sme_informacja_parser = sme_sub.add_parser(
+        "informacja", help="przygotuj informację kwartalną (art. 113b ust. 15) do pliku w eksporcie"
+    )
+    sme_informacja_parser.add_argument("--rok", required=True, type=int)
+    sme_informacja_parser.add_argument("--kwartal", required=True, type=int, choices=[1, 2, 3, 4])
+    sme_zlozenie_parser = sme_sub.add_parser(
+        "zlozenie", help="odnotuj złożenie informacji kwartalnej w e-Urzędzie Skarbowym (rok, kwartał, dzień)"
+    )
+    sme_zlozenie_parser.add_argument("--rok", required=True, type=int)
+    sme_zlozenie_parser.add_argument("--kwartal", required=True, type=int, choices=[1, 2, 3, 4])
+    sme_zlozenie_parser.add_argument("--data", required=True, help="dzień złożenia, RRRR-MM-DD")
+
     faktury_parser = subparsers.add_parser("faktury", help="faktury sprzedaży, FA(3), wysyłka KSeF")
     faktury_sub = faktury_parser.add_subparsers(dest="faktury_polecenie")
 
@@ -17656,6 +17832,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     wystaw_parser.add_argument(
         "--tryb-vat", required=True, choices=["vat", "zwolniony_113"]
+    )
+    wystaw_parser.add_argument(
+        "--zwolnienie-sme",
+        default=None,
+        metavar="KRAJ",
+        help=(
+            "faktura zwolniona w państwie nabywcy w procedurze SME (art. 113b ust. 1 ustawy o VAT), "
+            "np. DE; wymaga numeru EX z `sme ustaw` i tego państwa na jego liście"
+        ),
     )
     wystaw_parser.add_argument(
         "--tryb",
@@ -22476,6 +22661,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "lista":
         return _polecenie_czynnosci_cywilnoprawne_lista(args)
 
+    if args.polecenie == "sme" and args.sme_polecenie == "pokaz":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "ustaw":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "kurs":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "kurs-waluty":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "informacja":
+        return _polecenie_sme(args)
+    if args.polecenie == "sme" and args.sme_polecenie == "zlozenie":
+        return _polecenie_sme(args)
     if args.polecenie == "plik" and args.plik_polecenie == "ponow":
         return _polecenie_plik_ponow(args)
 

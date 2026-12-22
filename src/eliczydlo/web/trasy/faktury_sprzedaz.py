@@ -915,6 +915,8 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "nabywca_rozlicza_podatek": "",
         "vat_ue_posrednik": "",
         "vat_ue_ostatni": "",
+        # Pusto: państwo zwolnienia SME wpisuje człowiek, a brak pola to zwykła faktura.
+        "zwolnienie_sme_kraj": "",
         "kurs_vat": "",
         "tabela_vat": "",
         "data_publikacji_vat": "",
@@ -1105,8 +1107,8 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
         try:
             argumenty, _ = _argumenty_podsumowania(kon, f)
             podsumowanie = polecenia.podsumuj_fakture_z_formularza(kon.cfg, kon.conn, **argumenty)
-        except (ValueError, HTTPException) as blad:
-            # BladFormularzaFakturyError jest ValueError; HTTPException to zły zapis daty terminu
+        except (ValueError, RuntimeError, HTTPException) as blad:
+            # BladFormularzaFakturyError jest ValueError, odmowa SME (FakturyError) to RuntimeError; HTTPException to zły zapis daty terminu
             komunikat = str(blad.detail) if isinstance(blad, HTTPException) else str(blad)
             kontekst = _ctx_kreatora(
                 kon,
@@ -1179,7 +1181,7 @@ def kreator_wystaw(
         try:
             argumenty, termin = _argumenty_podsumowania(kon, f)
             podsumowanie = polecenia.podsumuj_fakture_z_formularza(kon.cfg, kon.conn, **argumenty)
-        except ValueError as blad:
+        except ODMOWY_DOMENOWE as blad:
             raise HTTPException(status_code=400, detail=str(blad)) from blad
         sprawdz_potwierdzenie(potwierdzenie, fraza_wysylki(srodowisko, f.nabywca_nip))
         if podsumowanie.ostrzezenie_9a and potwierdzam_9a != "tak":

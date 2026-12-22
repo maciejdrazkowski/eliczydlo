@@ -157,6 +157,7 @@ from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import termin_wyrejestrowania
+from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
 __all__ = [
@@ -3296,6 +3297,9 @@ _KLUCZE_SPOLKI = frozenset(
 _KLUCZE_WSPOLNE = frozenset(
     {
         rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113,
+        # Zwolnienie SME (art. 113a i 113b): limit UE i termin informacji po przekroczeniu dotyczą JDG i spółki tak samo.
+        rejestr_regul.SME_LIMIT_OBROTU_UE,
+        rejestr_regul.SME_DNI_INFORMACJI_PO_PRZEKROCZENIU,
         rejestr_regul.OSS_PROG_SPRZEDAZY_EUR,
         rejestr_regul.OSS_PROG_SPRZEDAZY_PLN,
         rejestr_regul.ZDROWOTNA_WSPOLNIKA_PROCENT_PRZECIETNEGO,
@@ -3758,6 +3762,140 @@ def _pozycje_zw_po_utracie(
             ),
         ),
     )
+
+
+#: Dopisek do pozycji SME po terminie. Program zna złożenie tylko z wpisu człowieka (`sme zlozenie`).
+_UWAGA_PO_TERMINIE = (
+    " Termin minął. Jeśli informacji nie złożono, złóż ją w e-Urzędzie Skarbowym. Jeśli złożono, odnotuj dzień "
+    "złożenia (`sme zlozenie` albo ekran SME), a pozycja zniknie."
+)
+
+
+def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Zwolnienie SME (art. 113b ustawy o VAT): przekroczenie limitu obrotu UE i informacje
+    kwartalne roku, które jeszcze można złożyć. Bez numeru EX nie ma pozycji."""
+    zw = uslugi_sme.zwolnienie(conn)
+    if zw is None:
+        return ()
+    pozycje: list[PozycjaSkrzynki] = []
+    # Limit roku bieżącego, tak jak w `zastosuj_zwolnienie`: obrót roku poprzedniego wobec niego. Rok bez
+    # limitu w rejestrze nie ma tej pozycji, bo nie ma czego porównać.
+    limit = uslugi_sme.limit_roku_znany(rok)
+    if limit is not None and uslugi_sme.suma_roku(conn, rok - 1) > limit:
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"sme-utrata:{rok}",
+                kategoria="Do decyzji",
+                waga="Wysoki",
+                tytul=f"Zwolnienie SME nie przysługuje w {rok} r.",
+                zdanie=(
+                    f"Obrót UE w {rok - 1} r. przekroczył limit {formatuj_kwote(limit)} euro, a zwolnienie "
+                    "z art. 113b ustawy o VAT wymaga, by nie przekroczył go ani poprzedni, ani bieżący rok. "
+                    "Faktury ze zwolnieniem SME tego roku program nie wystawi."
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="VAT",
+                cel_nawigacji="VAT i JPK",
+                naprawa="Wystawiaj sprzedaż UE z polskim VAT, zgodnie z przepisami, albo wyłącz zwolnienie SME.",
+            )
+        )
+    # Brak kursu EBC waluty w roku bieżącym albo poprzednim: limit jest nieznany, więc faktury SME program nie
+    # wystawi (ta sama funkcja co w `zastosuj_zwolnienie`). Pozycja mówi, której faktury brakuje.
+    for rok_braku in (rok - 1, rok):
+        braki = uslugi_sme.braki_roku(conn, rok_braku)
+        if braki:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"sme-brak-kursu:{rok_braku}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul=f"Brak kursu EBC walut w {rok_braku} r.",
+                    zdanie=(
+                        "Sprzedaż w walucie bez kursu EBC wypada z obrotu UE, więc limit 100 000 euro jest nieznany "
+                        f"i faktur SME program nie wystawi. Brak kursu: {', '.join(braki)}."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="VAT",
+                    cel_nawigacji="VAT i JPK",
+                    naprawa="Wpisz kurs EBC tej waluty poleceniem `sme kurs-waluty` albo na ekranie SME.",
+                )
+            )
+    # Przekroczenie roku poprzedniego pokazuje się, dopóki termin 15 dni roboczych (art. 113b ust. 17) wypada
+    # w bieżącym roku albo później. Rok bez limitu w rejestrze nie ma przekroczeń (`przekroczenie` daje `None`).
+    for rok_przekroczenia in (rok - 1, rok):
+        przekroczenie = uslugi_sme.przekroczenie(conn, rok_przekroczenia)
+        if przekroczenie is None:
+            continue
+        termin = uslugi_sme.termin_przekroczenia(przekroczenie.sprzedaz.dzien)
+        if termin.year < rok:
+            continue
+        kwartal_przekroczenia = _kwartal_daty(przekroczenie.sprzedaz.dzien)
+        if uslugi_sme.informacja_zlozona(conn, rok=rok_przekroczenia, kwartal=kwartal_przekroczenia) is not None:
+            continue
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"sme-przekroczenie:{rok_przekroczenia}",
+                kategoria="Terminy",
+                waga="Wysoki",
+                tytul=f"Obrót UE przekroczył 100 000 euro w {rok_przekroczenia} r.",
+                zdanie=(
+                    f"Faktura {przekroczenie.sprzedaz.numer} z dnia "
+                    f"{przekroczenie.sprzedaz.dzien.strftime('%d.%m.%Y')} przekroczyła limit: obrót "
+                    f"{formatuj_kwote(przekroczenie.suma)} euro. Od tej sprzedaży zwolnienie SME traci moc "
+                    "(art. 113a ust. 7 w zw. z art. 113b ust. 1), a informację kwartalną składa się w 15 dni "
+                    "roboczych od dnia przekroczenia (art. 113b ust. 17)."
+                    + (_UWAGA_PO_TERMINIE if termin < dzisiaj else "")
+                ),
+                termin=termin,
+                termin_tekst=termin.strftime("%d.%m.%Y"),
+                zrodlo="VAT",
+                cel_nawigacji="VAT i JPK",
+                naprawa=(
+                    f"sme informacja --rok {rok_przekroczenia} --kwartal {kwartal_przekroczenia}"
+                ),
+            )
+        )
+
+    # Informacja kwartalna za kwartał roku poprzedniego (IV kwartał wypada w styczniu) i za kwartały bieżącego
+    # roku. Pokazuje się od końca kwartału do końca roku jej terminu, także gdy Skrzynka liczona jest za rok
+    # kwartału (IV kwartał 2026 ma termin 1.02.2027 i w styczniu 2027 jest dalej do złożenia). Po terminie
+    # zostaje jako przeterminowana, do końca roku terminu. Informacja złożona i odnotowana przez człowieka
+    # (`sme zlozenie`) znika ze Skrzynki.
+    for rok_kwartalu in (rok - 1, rok):
+        for kwartal in (1, 2, 3, 4):
+            koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)[1]
+            termin_kw = uslugi_sme.termin_informacji_kwartalnej(rok_kwartalu, kwartal)
+            if koniec < zw.od or koniec >= dzisiaj or termin_kw.year < rok:
+                continue
+            if uslugi_sme.informacja_zlozona(conn, rok=rok_kwartalu, kwartal=kwartal) is not None:
+                continue
+            przeterminowana = termin_kw < dzisiaj
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"sme-informacja:{rok_kwartalu}-K{kwartal}",
+                    kategoria="Terminy",
+                    waga="Wysoki" if przeterminowana else "Średni",
+                    tytul=f"Informacja kwartalna SME za {kwartal}. kwartał {rok_kwartalu} r.",
+                    zdanie=(
+                        "Składa się ją przez e-Urząd Skarbowy z obrotami per państwo (art. 113b ust. 14 i 15). "
+                        "Termin to ostatni dzień miesiąca po kwartale; gdy wypada w dzień wolny, "
+                        "przechodzi na najbliższy dzień roboczy (art. 113b ust. 14 pkt 1)."
+                        + (_UWAGA_PO_TERMINIE if przeterminowana else "")
+                    ),
+                    termin=termin_kw,
+                    termin_tekst=termin_kw.strftime("%d.%m.%Y"),
+                    zrodlo="VAT",
+                    cel_nawigacji="VAT i JPK",
+                    naprawa=f"sme informacja --rok {rok_kwartalu} --kwartal {kwartal}",
+                )
+            )
+    return tuple(pozycje)
+
+
+def _kwartal_daty(dzien: date) -> int:
+    return (dzien.month - 1) // 3 + 1
 
 
 def _pozycje_limitu_vat(
@@ -5386,6 +5524,7 @@ def skrzynka_pracy(
         ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
         ("Stawki na nowy rok", lambda: _pozycje_stawek(cfg, dzisiaj)),
         ("Limit zwolnienia VAT", lambda: _pozycje_limitu_vat(cfg, conn, rok, dzisiaj)),
+        ("Zwolnienie SME", lambda: _pozycje_sme(conn, rok, dzisiaj)),
         ("Naliczony VAT przed utratą", lambda: _pozycje_naliczonego_przed_utrata(cfg, conn, rok)),
         ("Faktury zw po utracie", lambda: _pozycje_zw_po_utracie(cfg, conn, rok)),
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),

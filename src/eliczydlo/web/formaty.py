@@ -45,6 +45,13 @@ def kwota(wartosc: Any) -> str:
     return f"{_z_separatorem(formatuj_kwote(wartosc))} {WALUTA}"
 
 
+def euro(wartosc: Any) -> str:
+    """`Decimal("100000")` → `100 000,00 euro` (kwota w euro z limitu i obrotu SME); `None` → pusty napis."""
+    if wartosc is None:
+        return ""
+    return f"{_z_separatorem(formatuj_kwote(wartosc))} euro"
+
+
 def kwota_do_przelewu(wartosc: Any, zapas: str = "") -> str:
     """`Decimal("1862")` → `1862,00` — kwota do przepisania albo wklejenia do
     banku, DRA/ePłatnika: bez separatora tysięcy i bez waluty, bo systemy

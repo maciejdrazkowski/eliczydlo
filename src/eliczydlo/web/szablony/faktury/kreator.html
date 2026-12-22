@@ -71,6 +71,10 @@
         <input type="text" id="vat_ue_ostatni" name="vat_ue_ostatni" value="{{ p.vat_ue_ostatni }}">
       </div>
       <div class="pole">
+        <label for="zwolnienie_sme_kraj">Zwolnienie SME, państwo (kod dwuliterowy, np. DE; tylko przy trybie zwolnienia z art. 113; puste to zwykła faktura)</label>
+        <input type="text" id="zwolnienie_sme_kraj" name="zwolnienie_sme_kraj" value="{{ p.zwolnienie_sme_kraj }}" maxlength="2" autocomplete="off">
+      </div>
+      <div class="pole">
         <label for="nabywca_nazwa">Nazwa</label>
         <input type="text" id="nabywca_nazwa" name="nabywca_nazwa" value="{{ p.nabywca_nazwa }}" required>
       </div>

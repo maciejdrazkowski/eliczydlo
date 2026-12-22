@@ -419,12 +419,21 @@ class KreatorFakturyDialog(QDialog):
         pasek_kurs_pit.addWidget(self._pole_tabela_pit)
         pasek_kurs_pit.addWidget(self._pole_data_kursu_pit)
         pasek_kurs_pit.addWidget(self._przycisk_kurs_pit)
+        # Państwo zwolnienia SME (art. 113b ust. 1): pusty napis to zwykła faktura, bez wartości domyślnej.
+        self._pole_zwolnienie_sme = QLineEdit()
+        self._pole_zwolnienie_sme.setMaxLength(2)
+        self._pole_zwolnienie_sme.setPlaceholderText("kod dwuliterowy, np. DE")
+        self._pole_zwolnienie_sme.setToolTip(
+            "Tylko przy trybie zwolnienia z art. 113. Faktura przejdzie, gdy numer EX i to państwo są "
+            "wpisane w zakładce Zwolnienie SME."
+        )
         formularz_naglowek = QFormLayout()
         formularz_naglowek.addRow("Miejsce wystawienia:", self._pole_miejsce)
         formularz_naglowek.addRow("Data wystawienia:", self._data_wystawienia)
         formularz_naglowek.addRow("Data sprzedaży:", self._data_sprzedazy)
         formularz_naglowek.addRow("Termin płatności:", self._termin_platnosci)
         formularz_naglowek.addRow("Tryb VAT:", self._combo_tryb_vat)
+        formularz_naglowek.addRow("Zwolnienie SME, państwo:", self._pole_zwolnienie_sme)
         formularz_naglowek.addRow("Tryb wystawienia:", self._combo_tryb_wystawienia)
         formularz_naglowek.addRow("", self._checkbox_usluga_budowlana)
         formularz_naglowek.addRow("Waluta faktury:", self._pole_waluta)
@@ -770,6 +779,7 @@ class KreatorFakturyDialog(QDialog):
                 vat_ue_posrednik=self._combo_posrednik.currentText(),
                 vat_ue_ostatni=self._pole_vat_ue_ostatni.text(),
                 faktura_do_paragonu=self._checkbox_fp.isChecked(),
+                zwolnienie_sme_kraj=self._pole_zwolnienie_sme.text().strip(),
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=self._cfg.data_rozpoczecia.year,
@@ -969,6 +979,7 @@ class KreatorFakturyDialog(QDialog):
             "nabywca_rozlicza_podatek": self._combo_rozlicza_podatek.currentText(),
             "vat_ue_posrednik": self._combo_posrednik.currentText(),
             "vat_ue_ostatni": self._pole_vat_ue_ostatni.text(),
+            "zwolnienie_sme_kraj": self._pole_zwolnienie_sme.text().strip(),
             "faktura_do_paragonu": self._checkbox_fp.isChecked(),
         }
 

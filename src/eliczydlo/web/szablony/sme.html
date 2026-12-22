@@ -1,0 +1,103 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import komunikat with context %}
+{% from "kartoteki/_pola.html" import pole, wybor, formularz with context %}
+{% block tytul %}Zwolnienie SME{% endblock %}
+{% block podtytul %}<p class="podtytul">Zwolnienie z VAT w innym państwie UE (procedura SME, art. 113b ustawy o VAT): numer EX, kurs euro EBC roku, obrót UE wobec limitu 100 000 euro i informacja kwartalna.</p>{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block tresc %}
+<form method="get" action="/sme" class="pasek-filtru">
+  <label for="rok">Rok</label>
+  <select id="rok" name="rok">
+    {% for wartosc, napis in lata %}<option value="{{ wartosc }}"{% if wartosc == rok %} selected{% endif %}>{{ napis }}</option>{% endfor %}
+  </select>
+  <button type="submit">Pokaż rok</button>
+</form>
+
+<section aria-labelledby="naglowek-profil">
+  <div class="karta-naglowek"><h2 id="naglowek-profil"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#tarcza"/></svg>Numer EX i państwa</h2></div>
+  {% if profil %}
+  <dl>
+    <dt>Numer EX</dt><dd>{{ profil.numer_ex }}</dd>
+    <dt>Państwa</dt><dd>{{ profil.panstwa }}</dd>
+    <dt>Obowiązuje od</dt><dd>{{ profil.od }}</dd>
+  </dl>
+  {% else %}
+  {{ komunikat("uwaga", "Brak numeru EX. Faktura ze zwolnieniem SME nie przejdzie, dopóki go nie wpiszesz.") }}
+  {% endif %}
+  <details class="sekcja"{% if not profil %} open{% endif %}>
+    <summary>Wpisz numer EX z decyzji naczelnika urzędu skarbowego</summary>
+    {% call formularz("/sme/zwolnienie", "wynik-zwolnienie", token_zwolnienie, "Zapisz numer EX") %}
+      {{ pole("numer_ex", "Numer EX", podpowiedz="PLxxxxEX, np. PL123456EX") }}
+      {{ pole("panstwa", "Państwa UE bez Polski, po przecinku", podpowiedz="np. DE,CZ") }}
+      {{ pole("od", "Obowiązuje od", typ="date") }}
+    {% endcall %}
+  </details>
+</section>
+
+<section aria-labelledby="naglowek-kurs">
+  <div class="karta-naglowek"><h2 id="naglowek-kurs"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Kurs euro EBC roku {{ rok }}</h2></div>
+  {% if kurs %}
+  <dl>
+    <dt>Kurs EUR/PLN</dt><dd>{{ kurs }}</dd>
+    <dt>Dzień kursu</dt><dd>{{ kurs_dzien }}</dd>
+    <dt>Źródło</dt><dd>{{ kurs_zrodlo }}</dd>
+  </dl>
+  {% else %}
+  {{ komunikat("uwaga", "Brak kursu euro EBC na ten rok. Bez niego program nie przeliczy faktur w walucie na euro do limitu.") }}
+  {% endif %}
+  <details class="sekcja"{% if not kurs %} open{% endif %}>
+    <summary>Wpisz kurs euro EBC roku {{ rok }}</summary>
+    <p class="przytlumiony">Kurs roku jest niezmienny, bo wpływa na przeliczone faktury. Dzień kursu to pierwszy dzień roku albo najbliższy, w którym EBC go opublikował.</p>
+    {% call formularz("/sme/kurs", "wynik-kurs", token_kurs, "Zapisz kurs") %}
+      <input type="hidden" name="rok" value="{{ rok }}">
+      {{ pole("dzien_kursu", "Dzień ogłoszenia kursu", typ="date") }}
+      {{ pole("kurs", "Kurs EUR/PLN EBC", podpowiedz="np. 4,2500", tryb="decimal") }}
+      {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC EUR/PLN z 4.01.2027") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
+    <summary>Wpisz kurs EBC waluty innej niż PLN i EUR roku {{ rok }}</summary>
+    <p class="przytlumiony">Faktury w tej walucie przelicza się na euro tym kursem (art. 113a ust. 8 ustawy o VAT). Bez niego ta jedna faktura nie wchodzi do obrotu SME, a obrót roku pokazuje brak.</p>
+    {% call formularz("/sme/kurs-waluty", "wynik-kurs-waluty", token_kurs_waluty, "Zapisz kurs waluty") %}
+      <input type="hidden" name="rok" value="{{ rok }}">
+      {{ pole("waluta", "Kod waluty", podpowiedz="np. SEK") }}
+      {{ pole("dzien_kursu", "Dzień ogłoszenia kursu", typ="date") }}
+      {{ pole("kurs", "Kurs EBC waluty za 1 euro", podpowiedz="np. 11,2345", tryb="decimal") }}
+      {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC SEK z 2.01.2027") }}
+    {% endcall %}
+  </details>
+</section>
+
+<section aria-labelledby="naglowek-obrot">
+  <div class="karta-naglowek"><h2 id="naglowek-obrot"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Obrót UE wobec limitu, rok {{ rok }}</h2></div>
+  <dl>
+    <dt>Limit obrotu UE</dt><dd>{{ limit if limit else "brak w rejestrze reguł" }}</dd>
+    <dt>Obrót UE w roku</dt><dd>{{ obrot if obrot else "—" }}</dd>
+  </dl>
+  {% if brak_limitu %}{{ komunikat("uwaga", brak_limitu) }}{% endif %}
+  {% if brak_obrotu %}{{ komunikat("uwaga", brak_obrotu) }}{% endif %}
+  {% if przekroczenie %}{{ komunikat("blad", przekroczenie) }}{% endif %}
+</section>
+
+<section aria-labelledby="naglowek-informacja">
+  <div class="karta-naglowek"><h2 id="naglowek-informacja"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Informacja kwartalna SME</h2></div>
+  <p class="przytlumiony">Program przygotowuje treść informacji, a pobrany plik to ta sama treść, którą zapisuje w katalogu eksportu. Składa ją człowiek przez e-Urząd Skarbowy (art. 113b ust. 18); program nie wysyła.</p>
+  <form method="post" action="/sme/informacja" data-nowy-token>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_informacja }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=6, pusta="— wybierz —") }}
+    <button type="submit">Pobierz informację kwartalną</button>
+  </form>
+</section>
+
+<section aria-labelledby="naglowek-zlozenie">
+  <div class="karta-naglowek"><h2 id="naglowek-zlozenie"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Złożenie informacji kwartalnej</h2></div>
+  <p class="przytlumiony">Program nie wysyła informacji. Gdy złożysz ją w e-Urzędzie Skarbowym, zapisz dzień złożenia: pozycja kwartału znika ze Skrzynki.</p>
+  {% call formularz("/sme/zlozenie", "wynik-zlozenie", token_zlozenie, "Odnotuj złożenie") %}
+    <input type="hidden" name="rok" value="{{ rok }}">
+    {{ wybor("kwartal", "Kwartał", kwartaly, radio_do=6, pusta="— wybierz —") }}
+    {{ pole("data", "Dzień złożenia", typ="date") }}
+  {% endcall %}
+</section>
+{% endblock %}

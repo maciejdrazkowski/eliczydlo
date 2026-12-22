@@ -25,6 +25,7 @@ from lxml import etree
 
 from eliczydlo.faktury.model import (
     _GRUPA_STAWKI,
+    PODSTAWA_ZWOLNIENIA_SME,
     PODSTAWA_ZWOLNIENIA_UST_1,
     PODSTAWA_ZWOLNIENIA_UST_9,
     DaneFaktury,
@@ -227,8 +228,20 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | None = None) -> by
     zwolnienie = etree.SubElement(adnotacje, "Zwolnienie")
     if dane.tryb_vat == "zwolniony_113":
         _el(zwolnienie, "P_19", "1")
-        podstawa = PODSTAWA_ZWOLNIENIA_UST_9 if dane.zwolnienie_ust_9 else PODSTAWA_ZWOLNIENIA_UST_1
-        _el(zwolnienie, "P_19A", podstawa)
+        if dane.zwolnienie_sme_kraj is not None:
+            # Zwolnienie w innym państwie wynika z jego prawa i tego, że podatnik ma numer EX,
+            # więc to „inna podstawa prawna” (P_19C), a nie przepis ustawy o VAT z P_19A.
+            if dane.zwolnienie_sme_ex is None:
+                raise ValueError("Zwolnienie SME wymaga numeru EX z profilu SME.")
+            _el(
+                zwolnienie,
+                "P_19C",
+                f"{PODSTAWA_ZWOLNIENIA_SME}, numer EX {dane.zwolnienie_sme_ex}, "
+                f"państwo {dane.zwolnienie_sme_kraj}",
+            )
+        else:
+            podstawa = PODSTAWA_ZWOLNIENIA_UST_9 if dane.zwolnienie_ust_9 else PODSTAWA_ZWOLNIENIA_UST_1
+            _el(zwolnienie, "P_19A", podstawa)
     else:
         _el(zwolnienie, "P_19N", "1")
 

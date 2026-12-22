@@ -248,6 +248,23 @@ def test_faktura_zwolniona_ma_podstawe_zwolnienia(tmp_path, monkeypatch):
     assert "FAKTURA" in teksty and "FAKTURA VAT" not in teksty
 
 
+def test_faktura_sme_ma_podstawe_numer_ex_i_panstwo_jak_w_p_19c(tmp_path, monkeypatch):
+    """Wydruk ma tę samą podstawę co P_19C w XML wysłanym do KSeF (art. 113b ust. 1), bez
+    podstawy krajowej z art. 113 ust. 1, której faktura SME nie ma."""
+    teksty = _przechwyc_teksty(monkeypatch)
+    dane = replace(_dane(), zwolnienie_sme_kraj="DE", zwolnienie_sme_ex="PL123456EX")
+
+    generuj_pdf(dane, b"<Faktura/>", srodowisko="test", nr_ksef=None,
+                sciezka_wyjsciowa=tmp_path / "sme.pdf")
+
+    # Zdanie może się złamać na kilka napisów, więc sprawdzam krótkie fragmenty po złączeniu.
+    laczny = " ".join(teksty)
+    assert "art. 113b ust. 1" in laczny
+    assert "numer EX PL123456EX" in laczny
+    assert "państwo DE" in laczny
+    assert "art. 113 ust. 1" not in laczny
+
+
 def test_rozliczenie_ma_tytul_i_liste_odliczonych_zaliczek(tmp_path, monkeypatch):
     """ROZ (art. 106f ust. 3): tytuł i wykaz zaliczek, z których wynikają sumy pozostałe.
     Zaliczka 1230,00 brutto przy 23%: netto 1000,00, VAT 230,00."""

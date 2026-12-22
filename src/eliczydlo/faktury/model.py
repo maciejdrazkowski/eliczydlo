@@ -86,6 +86,8 @@ def procent_stawki(stawka: str, na_dzien: date) -> Decimal:
 #: Podstawy zwolnienia w `P_19A` (art. 106e ust. 1 pkt 19 lit. a). Ust. 9 dotyczy roku rozpoczęcia.
 PODSTAWA_ZWOLNIENIA_UST_1 = "art. 113 ust. 1 ustawy o podatku od towarów i usług"
 PODSTAWA_ZWOLNIENIA_UST_9 = "art. 113 ust. 9 ustawy o podatku od towarów i usług"
+#: Podstawa zwolnienia w państwie nabywcy w procedurze SME (art. 113b ust. 1 polskiej ustawy).
+PODSTAWA_ZWOLNIENIA_SME = "art. 113b ust. 1 ustawy o podatku od towarów i usług"
 
 #: Klucze i teksty `DodatkowyOpis` dla pośrednika w procedurze trójstronnej (art. 136 ust. 1).
 KLUCZ_ADNOTACJA_POSREDNIKA = "adnotacja art. 136 ust. 1 pkt 1"
@@ -677,6 +679,12 @@ class DaneFaktury:
     #: Zwolnienie z art. 113 ust. 9 (rozpoczęcie działalności w roku sprzedaży) zamiast ust. 1.
     #: Tylko dla `zwolniony_113`; wybiera `P_19A`.
     zwolnienie_ust_9: bool = False
+    #: Kod państwa członkowskiego, w którym sprzedaż jest zwolniona na podstawie procedury SME
+    #: (art. 113b ust. 1 ustawy o VAT). Tylko dla `zwolniony_113`. Numer EX dopisuje
+    #: `uslugi.sme.zastosuj_zwolnienie` przed rezerwacją numeru, więc tu bywa `None`.
+    zwolnienie_sme_kraj: str | None = None
+    #: Numer identyfikacyjny EX z profilu SME. Wypełnia go `uslugi.sme.zastosuj_zwolnienie`.
+    zwolnienie_sme_ex: str | None = None
     #: Faktura do paragonu (oznaczenie FP w JPK_V7M): sprzedaż jest już w raporcie kasy (RO),
     #: więc faktura nie zwiększa sum deklaracji. Paragon z kasy niesie NIP nabywcy, stąd wymóg NIP.
     faktura_do_paragonu: bool = False
@@ -884,6 +892,11 @@ class DaneFaktury:
             raise ValueError("Numer VAT UE ostatniego w kolejności dotyczy wyłącznie pośrednika.")
         if self.zwolnienie_ust_9 and self.tryb_vat != "zwolniony_113":
             raise ValueError("Podstawa z art. 113 ust. 9 dotyczy wyłącznie faktury zwolnionej.")
+        if self.zwolnienie_sme_kraj is not None:
+            if self.tryb_vat != "zwolniony_113":
+                raise ValueError("Zwolnienie SME (art. 113b ust. 1) wymaga trybu zwolnienia z art. 113.")
+            if len(self.zwolnienie_sme_kraj) != 2 or not self.zwolnienie_sme_kraj.isupper():
+                raise ValueError(f"Kod państwa SME {self.zwolnienie_sme_kraj!r} to dwie wielkie litery.")
 
     def _sprawdz_walute(self) -> None:
         if not re.fullmatch(r"[A-Z]{3}", self.waluta):

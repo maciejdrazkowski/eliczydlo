@@ -1,8 +1,9 @@
 // Drobne usprawnienia układu strony (CSP default-src 'self': żadnego JS inline).
-// Bez tego pliku wszystko działa: menu na telefonie otwiera się przez #menu (:target),
-// zamyka linkiem "#". Tu tylko: bez skoku adresu, Escape, fokus, blokada przewijania tła,
-// i automatyczne wysłanie formularzy GET z atrybutem data-auto po zmianie listy, przełącznika
-// albo pola wyboru (pola tekstowe i daty wysyła Enter).
+// Bez tego pliku menu na telefonie otwiera się przez #menu (:target), zamyka linkiem "#", a formularz wydruku
+// z data-nowy-token zostaje z tym samym tokenem operacji (klucz niesie rok i kwartał, więc inny kwartał działa).
+// Tu tylko: bez skoku adresu, Escape, fokus, blokada przewijania tła,
+// i automatyczne wysyłanie formularzy GET z atrybutem data-auto po zmianie listy, przełącznika
+// albo pola wyboru (pola tekstowe i daty wysyła Enter), nowy token po wysłaniu formularza z data-nowy-token.
 (function () {
   "use strict";
   var html = document.documentElement;
@@ -118,6 +119,24 @@
   for (var f = 0; f < formularze.length; f++) {
     if (formularze[f].querySelector("[data-przy-statusie]")) odswiezPrzyStatusie(formularze[f]);
   }
+
+  // Formularz z data-nowy-token (wydruk, który oddaje plik i nie odświeża strony) dostaje po wysłaniu nowy token
+  // operacji, żeby następne pobranie nie trafiło w zapisany wynik poprzedniego. Zmiana idzie w setTimeout, bo
+  // przeglądarka zbiera pola formularza synchronicznie po zdarzeniu submit: bieżące żądanie niesie stary token.
+  // Nie wolno tego dawać formularzom z nieidempotentnym zapisem: nowy token znosi ochronę przed podwójnym skutkiem.
+  function nowyToken() {
+    var bajty = new Uint8Array(24);
+    crypto.getRandomValues(bajty);
+    return btoa(String.fromCharCode.apply(null, bajty)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  document.addEventListener("submit", function (e) {
+    var formularz = e.target;
+    if (e.defaultPrevented || !formularz.hasAttribute || !formularz.hasAttribute("data-nowy-token")) return;
+    setTimeout(function () {
+      var pole = formularz.querySelector('input[name="token_operacji"]');
+      if (pole) pole.value = nowyToken();
+    }, 0);
+  });
 
   // htmx domyślnie nie podmienia odpowiedzi 4xx. Cel z atrybutem data-pokaz-odmowe (np. wynik
   // wysyłki testowej na stronie pliku XML PIT-36L) dostaje też odmowę 400/404/409 z tekstem powodu.

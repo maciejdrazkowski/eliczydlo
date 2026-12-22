@@ -673,6 +673,15 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "ustal_profil_cit"),
         (_MODUL_ADAPTERA, "dodaj_roznice_cit"),
         (_MODUL_ADAPTERA, "usun_roznice_cit"),
+        # Zwolnienie SME: `_polecenie_sme` w `__main__.py` woła te adaptery wprost, a każdy z nich
+        # wywołuje funkcje domenowe `uslugi.sme` bez wcześniejszej odmowy (kurs i wydruk też).
+        (_MODUL_ADAPTERA, "pobierz_zwolnienie_sme"),
+        (_MODUL_ADAPTERA, "pobierz_stan_sme"),
+        (_MODUL_ADAPTERA, "zapisz_zwolnienie_sme"),
+        (_MODUL_ADAPTERA, "zapisz_kurs_euro_sme"),
+        (_MODUL_ADAPTERA, "zapisz_kurs_waluty_sme"),
+        (_MODUL_ADAPTERA, "wydruk_informacji_sme"),
+        (_MODUL_ADAPTERA, "zapisz_zlozenie_informacji_sme"),
     }
 )
 

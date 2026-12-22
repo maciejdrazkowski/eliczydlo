@@ -65,7 +65,7 @@ ADAPTERY_ZDALNE = (
     "wyslij_jpk_v7m", "generuj_jpk_pkpir", "generuj_jpk_st", "odnotuj_zlozenie",
     "zapisz_dra_kedu", "odnotuj_zlozenie_dra_kedu", "zapisz_xml_pit36l", "zapisz_kalendarz",
     "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie",
-    "wystaw_fakture_z_formularza", "zapisz_wydruk_zaliczki", "zapisz_wydruk_skladki",
+    "wystaw_fakture_z_formularza", "zapisz_wydruk_zaliczki", "zapisz_wydruk_skladki", "zapisz_zwolnienie_sme",
     "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l", "zapisz_kod_qr_przelewu",
     "wyslij_zeznanie_testowo_edeklaracje", "zapisz_plik_zeznania_z_bajtow",
     "zapisz_profil_podatkowy", "zaplanuj_zmiane_profilu_podatkowego",
@@ -215,6 +215,9 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("DaneFaktury", "vat_ue_posrednik"): False,
     ("DaneFaktury", "vat_ue_ostatni"): None,
     ("DaneFaktury", "zwolnienie_ust_9"): False,
+    # Zwolnienie SME tylko z numerem EX i państwem: wartości `None` nie wybierają trybu SME.
+    ("DaneFaktury", "zwolnienie_sme_kraj"): None,
+    ("DaneFaktury", "zwolnienie_sme_ex"): None,
 }
 #: Pola, których wartość fikcyjna to `None`, bo wypełnienie ich razem z drugim
 #: polem odrzuca `__post_init__`: faktura zaliczkowa i korygująca się wykluczają.
@@ -534,6 +537,16 @@ def test_round_trip_argumentow_adapterow_z_listy():
             assert _identyczne(wartosc, _wokol(wartosc)), f"{nazwa}({parametr})"
             sprawdzone += 1
     assert sprawdzone > 100
+
+def test_wynik_zapisu_numeru_ex_przechodzi_lacze():
+    """`zapisz_zwolnienie_sme` zapisuje wiersz na serwerze i oddaje `Zwolnienie`. Typ musi być w rejestrze,
+    inaczej okno dostaje „wynik nieprzesyłalny” po udanym zapisie."""
+    from eliczydlo.uslugi.sme import Zwolnienie
+
+    zwolnienie = Zwolnienie(numer_ex="PL123456EX", panstwa=("CZ", "DE"), od=date(2026, 1, 1))
+    assert _identyczne(zwolnienie, _wokol(zwolnienie))
+    assert kodek.zakoduj(zwolnienie)["k"] == "eliczydlo.uslugi.sme.Zwolnienie"
+
 
 def test_golden_ksztalt_wiadomosci_dla_znanego_wyniku():
     """Pierwszy kształt na drucie jest częścią umowy z serwerem: zmiana

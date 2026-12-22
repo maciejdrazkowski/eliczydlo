@@ -464,6 +464,11 @@ MAPA: dict[str, Wpis] = {
     "zamknij_okres_wspolnika": Wpis("podatki", "w3"),
     "ustaw_tytul_skladek_wspolnika": Wpis("podatki", "w3"),
     "zeznanie_pit28_ryczalt_xml": Wpis("ryczalt", "2"),
+    # Zwolnienie SME (art. 113b VAT): numer EX, kurs EBC i informacja kwartalna; okno, strona i CLI wołają te same funkcje.
+    "zapisz_zwolnienie_sme": Wpis("sme", "5"),
+    "zapisz_kurs_euro_sme": Wpis("sme", "5"),
+    "wydruk_informacji_sme": Wpis("sme", "5"),
+    "zapisz_zlozenie_informacji_sme": Wpis("sme", "5"),
 }
 
 

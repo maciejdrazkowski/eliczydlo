@@ -14,7 +14,7 @@ from eliczydlo.core import db
 from eliczydlo.jpk import uzgodnienie
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, zapisz_xml_sme
 
 _OKRES = "2026-10"
 
@@ -99,6 +99,45 @@ def test_zgodne_gdy_kpir_i_jpk_sie_pokrywaja(conn):
     assert raport.zgodne is True
     assert raport.roznica_niewyjasniona == Decimal("0")
     assert raport.wyjasnienia == ()
+
+
+def test_sprzedaz_sme_bez_kwot_k_wyjasniona_w_uzgodnieniu(conn, tmp_path):
+    # Ręcznie: KPiR ma 5 000,00 zł przychodu z faktury SME, a JPK nie ma jej w żadnej kolumnie K
+    # (poza terytorium kraju bez prawa do odliczenia). Różnica to skutek zwolnienia, nie błąd.
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("zw", "5000.00", "0.00"),)
+    )
+    # Faktura w złotych zapisuje netto w złotych dla KPiR (`faktury.wystaw`), tak jak na produkcji.
+    conn.execute("UPDATE faktura_sprzedazy SET netto_pln_kpir = '5000.00' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    zapisz_xml_sme(conn, faktura_id, tmp_path, numer="FV/2026/1", dzien=date(2026, 10, 5), kwota="5000.00")
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "5000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("5000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("0")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is True
+    assert any("bez kwot w JPK" in linia for linia in raport.wyjasnienia)
+
+
+def test_sprzedaz_sme_z_inna_kwota_w_kpir_zostaje_niewyjasniona(conn, tmp_path):
+    # Ręcznie: faktura SME na 5 000,00 zł, a w KPiR zaksięgowano 50 000,00 zł. To błąd zapisu, nie skutek
+    # zwolnienia, więc różnica zostaje niewyjaśniona.
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", data="2026-10-06", pozycje=(("zw", "5000.00", "0.00"),)
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET netto_pln_kpir = '5000.00' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    zapisz_xml_sme(conn, faktura_id, tmp_path, numer="FV/2026/2", dzien=date(2026, 10, 6), kwota="5000.00")
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "50000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.roznica_niewyjasniona == Decimal("50000.00")
+    assert raport.zgodne is False
+    assert any("NIEWYJAŚNIONA" in linia for linia in raport.wyjasnienia)
 
 
 def test_faktura_niezasilona_do_rejestru_vat_wyjasniona_a_nie_ukryta(conn):
