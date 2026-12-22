@@ -44,7 +44,7 @@ def _grosz(kwota: Decimal) -> Decimal:
 def zaliczka_ryczaltu_nierezydenta(przychod: Decimal, stawki: Stawki) -> Decimal:
     """Zaliczka 20 % z art. 29 ust. 1 pkt 1 PIT od przychodu bez KUP, do pełnych złotych (art. 63 § 1 OP).
     Jedna funkcja dla listy płac i zestawienia IFT: zestawienie czyta zapisaną zaliczkę, a nie liczy drugi raz."""
-    return _zlote(_zlote(przychod) * stawki.ryczalt_nierezydent_stawka)
+    return _zlote(przychod * stawki.ryczalt_nierezydent_stawka)
 
 
 def _zlote(kwota: Decimal) -> Decimal:
