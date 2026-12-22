@@ -8,7 +8,8 @@
 
 {#- Wybór z listy. `opcje` = lista par (wartość, etykieta). Do 6 opcji: przełącznik
     segmentowy (radio, bez rozwijanej listy; `required`, żeby brak wyboru nie wysłał
-    pola w ogóle); więcej: <select>.
+    pola w ogóle). Bez zapisanej wartości (`wybrana`) żadna pozycja nie jest zaznaczona, bo program
+    nie zgaduje odpowiedzi; więcej: <select>.
     `pusta` = napis pierwszej opcji o pustej wartości („wybierz z listy”); bez niej
     select startuje z PIERWSZĄ opcją listy, co przy polu wymaganym wysłałoby ją
     cicho jako wybór. Z `pusta` i `wymagane` select dostaje `required`: przeglądarka

@@ -136,7 +136,8 @@ Przed oznaczeniem planu jako `wystawiana` biegną wszystkie odmowy, które mogą
 - `uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`: zamknięty okres przychodu na OBU
   torach przez jeden predykat `uslugi.zamkniecie_okresu.czy_miesiac_zamkniety` (księgi handlowe pyta
   o miesiąc daty sprzedaży, bo dekretacja wybiera okres po niej; kod `kartoteka.plan_okres_zamkniety`),
-  a na torze KPiR dodatkowo brak remanentu początkowego roku przychodu (data przychodu z
+  a na torze KPiR dodatkowo data po zakończeniu działalności (`kpir.po_zakonczeniu`, bramka
+  `uslugi.kpir.wymagaj_przed_zakonczeniem`) i brak remanentu początkowego roku przychodu (data przychodu z
   `data_przychodu_pit`);
 - `uslugi.faktury.sprawdz_przed_numerem`: art. 9a, domyślny rachunek własny, wpis `[faktura]`
   w configu i otwarta próba KSeF na niedokończonym szkicu. Ten sam warunek `wystaw` sprawdza
