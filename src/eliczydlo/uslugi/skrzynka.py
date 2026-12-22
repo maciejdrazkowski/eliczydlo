@@ -5126,7 +5126,7 @@ def _pozycje_wynagrodzenia_platnika_nieujetego(conn: sqlite3.Connection) -> tupl
             termin=None,
             termin_tekst="",
             zrodlo="Wynagrodzenie płatnika",
-            cel_nawigacji="Kartoteka płacowa",
+            cel_nawigacji="DRA i RCA płatnika",
             naprawa=f"python -m eliczydlo zus dra-rca-kedu-ujeto-recznie --okres {okres}",
         )
         for okres, kwota, przyczyna in wiersze
