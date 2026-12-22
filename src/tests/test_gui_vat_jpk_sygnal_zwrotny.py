@@ -270,7 +270,7 @@ def test_wysylka_zostaje_wylaczona_swiadomie_a_nie_przez_zapomnienie(
     Zaległy wynik JPK_V7M z NIP_A nie może pokazać okna, zostawić
     `_ostatni_wynik_v7m` ani włączyć „Wyślij” u NIP_B.
 
-    MUTACJA: usuń zapadkę `przyjmij` z początku `_wynik_gotowy` — ten test
+    MUTACJA: usuń zapadkę `przyjmij` z początku `_wynik_gotowy`. Ten test
     czerwienieje (okno, `_ostatni_wynik_v7m` i włączona wysyłka)."""
     _pokaz_okres(ekran, "2026-07")
     ekran._przycisk_generuj_v7m.click()
