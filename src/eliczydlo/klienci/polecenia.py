@@ -6380,6 +6380,7 @@ def ujmij_zly_dlug(
     rozrachunek_id: int,
     potwierdzam_warunki: bool,
     koszt_tekst: str | None = None,
+    zlozenie_zeznania: date | None = None,
 ) -> int:
     """Wpis korekty z art. 18f CIT na dzisiejszy dzień: ta sama funkcja, co `cit zle-dlugi ujmij`.
 
@@ -6394,6 +6395,7 @@ def ujmij_zly_dlug(
         dzisiaj=date.today(),
         potwierdzam_warunki=potwierdzam_warunki,
         koszt_tekst=koszt_tekst,
+        zlozenie_zeznania=zlozenie_zeznania,
     )
 
 
