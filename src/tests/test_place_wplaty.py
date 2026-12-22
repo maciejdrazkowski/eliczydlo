@@ -1609,3 +1609,18 @@ def test_wplata_po_terminie_przy_roboczej_liscie_przechodzi_i_mowi_o_nkup(spolka
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
     assert _odwrocenia_nkup(conn) == []
     assert _roznice_nkup(conn) == 1
+
+
+def test_wplata_w_terminie_przy_zlozonym_cit8_zostawia_nkup_i_mowi_o_korekcie(spolka_z_lista):
+    """K3: nkup 1769,70 za DRA 2026-12 ujęty w okresie 2026. Złożony CIT-8 za 2026 traktuje rok jak zamknięty:
+    wpłata w terminie 15.01.2027 nie zdejmuje nkup, a komunikat mówi o korekcie CIT-8 i o poleceniu usunięcia wpisu.
+    Ręcznie: 1228,80 + 540,90 = 1769,70 zł. Wpłata 3815,67 zł domyka należne w terminie."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-31", okres="2026")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    assert "CIT-8" in wynik.komunikat
+    assert "korekta" in wynik.komunikat
+    assert "zostaje w CIT" in wynik.komunikat
+    assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1

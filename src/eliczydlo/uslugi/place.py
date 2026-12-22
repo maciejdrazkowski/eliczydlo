@@ -75,6 +75,7 @@ from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.zus import kedu_platnika
 from eliczydlo.place import pfron as place_pfron
 from eliczydlo.place.pfron import WplataPfron as WplataPfron
@@ -6142,9 +6143,9 @@ def _zdejmij_nkup_zaplaconego_w_terminie(
     dopiero po terminie i tylko przy zerowej wpłacie do terminu (`_sprawdz_warunki_nkup_dra`),
     więc wpłata w terminie wpisana później czyni go błędnym: art. 15 ust. 4h CIT liczy składki
     w miesiącu należności, gdy są opłacone w terminie. Zdjęcie to usunięcie korekty z ewidencji
-    (`podatki.cit.usun_roznice`), jak przy błędnym wpisie. Gdy okres obrotowy nkup jest zamknięty,
-    korekta zostaje, a komunikat mówi, co zrobić poza programem. Zwraca zdanie do komunikatu albo
-    `None`, gdy nkup nie ma albo wpłaty w terminie nie domykają należnych."""
+    (`podatki.cit.usun_roznice`), jak przy błędnym wpisie. Gdy okres obrotowy nkup jest zamknięty albo za
+    jego rok złożono CIT-8, korekta zostaje, a komunikat mówi, co zrobić (korekta CIT-8, polecenie usunięcia).
+    Zwraca zdanie do komunikatu albo `None`, gdy nkup nie ma albo wpłaty w terminie nie domykają należnych."""
     termin = uslugi_zus.termin_dra(cfg, okres)
     if data > termin:
         return None
@@ -6162,7 +6163,24 @@ def _zdejmij_nkup_zaplaconego_w_terminie(
         )
     if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) < nalezne:
         return None
-    if ksiegi_zamkniecie.pieczec(conn, okres_id) is not None:
+    okres_obrotowy = ksiegi_model.okres_po_id(conn, okres_id)
+    rok = okres_obrotowy.data_od.year
+    zamkniety = ksiegi_zamkniecie.pieczec(conn, okres_id) is not None
+    cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
+    if zamkniety or cit8:
+        # Złożony CIT-8 za rok to zamknięcie: korekta jest już w zeznaniu, więc program jej nie zdejmuje.
+        if cit8 and not zamkniety:
+            return (
+                f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: składki zapłacono w terminie, a za {rok} rok "
+                f"złożono CIT-8, więc korekta weszła do zeznania. Potrzebna jest korekta CIT-8 za {rok} poza programem. "
+                f"Po jej złożeniu wpis usuwa polecenie `cit roznica usun --id {roznica_id}`."
+            )
+        if cit8:
+            return (
+                f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: składki zapłacono w terminie, a za {rok} rok "
+                "złożono CIT-8 i okres obrotowy jest zamknięty. Potrzebna jest korekta CIT-8 za "
+                f"{rok} i korekta dochodu poza programem; wpis zostaje, bo zamknięty okres go nie puszcza."
+            )
         return (
             f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: jego okres obrotowy jest zamknięty, "
             "a składki zapłacono w terminie. Korektę trzeba usunąć poza programem."
