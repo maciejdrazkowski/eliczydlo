@@ -582,6 +582,9 @@ def _dialogi() -> None:
     ulica, kod_miasto = adres_klienta.split(", ", 1)
     kreator._pole_miejsce.setText("Warszawa")
     kreator._combo_tryb_vat.setCurrentText("vat")
+    # Znaczniki JST i GV nie startują z domyślnej odpowiedzi; zrzut pokazuje fakturę bez Podmiot3.
+    kreator._combo_jst.setCurrentText("nie")
+    kreator._combo_gv.setCurrentText("nie")
     adres_firmy_ulica, adres_firmy_miasto = cfg.firma_adres.split(", ", 1)
     kreator._pole_sprzedawca_adres_l1.setText(adres_firmy_ulica)
     kreator._pole_sprzedawca_adres_l2.setText(adres_firmy_miasto)

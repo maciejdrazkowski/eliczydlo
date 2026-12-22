@@ -113,6 +113,9 @@ def _wypelnij_zaliczke(ekran: EkranFakturyZaliczkowej) -> None:
     ekran._kwota_zaplaty.setText("1230,00")
     ekran._stawka_zaliczki.setText("23")
     ekran._data_otrzymania.setText("2026-08-25")
+    # Znaczniki JST i GV dostają odpowiedź „nie” (indeks 2), żeby jedyną przyczyną odmowy był tryb VAT albo JST z testu.
+    ekran._combo_jst.setCurrentIndex(2)
+    ekran._combo_gv.setCurrentIndex(2)
 
 
 def test_pusty_tryb_vat_odmawia_w_oknie_przed_numerem(
@@ -129,6 +132,21 @@ def test_pusty_tryb_vat_odmawia_w_oknie_przed_numerem(
     assert "tryb VAT" in zapadka_okien_bledu[0].tekst
     assert ekran._przycisk_wystaw.isEnabled() is True
     # Odmowa pada przed `zarezerwuj_numer`, więc w bazie nie ma żadnego wiersza faktury.
+    assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_pusty_jst_odmawia_w_oknie_przed_numerem(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """C025#4: znacznik JST bez odpowiedzi odmawia w oknie przed rezerwacją numeru, a komunikat mówi, o który znacznik chodzi."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._combo_jst.setCurrentIndex(0)
+    assert ekran._combo_jst.currentText() == ""
+
+    ekran._przycisk_wystaw.click()
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    assert "JST" in zapadka_okien_bledu[0].tekst
     assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
 
 
@@ -608,6 +626,8 @@ def _zaliczka_w_bazie(cfg, sciezka_bazy) -> None:
                     "nabywca_adres_l2": "00-002 Testowo",
                     "tryb_vat": "vat",
                     "usluga_budowlana": False,
+                    "jst": False,
+                    "gv": False,
                 },
                 pozycje=[
                     {

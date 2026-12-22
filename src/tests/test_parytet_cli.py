@@ -427,6 +427,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "podziały zysku z ryczałtu za rok do wyboru przy dywidendzie na stronie; tylko odczyt, "
         "zapis dywidendy z numerem podziału idzie przez `place dywidenda --podzial`"
     ),
+    ("eliczydlo.uslugi.dywidenda", "wpis_dywidendy"): (
+        "wspólnik, kwota i data wpisu do pytania o potwierdzenie przed cofnięciem dywidendy w oknie; "
+        "tylko odczyt, cofnięcie idzie przez `place cofnij-dywidende`"
+    ),
 }
 
 
@@ -722,6 +726,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_zestawienia_ioss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
+        (_MODUL_ADAPTERA, "cofnij_dywidende"),
         # `faktury dokoncz-ksiegowanie`: adapter rozgalęzia tor KPiR i księg, a odmowy GTU i TP są w usługach.
         (_MODUL_ADAPTERA, "dokoncz_ksiegowanie"),
         (_MODUL_ADAPTERA, "zaplanuj_podobna"),
@@ -838,6 +843,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zatrzymaj_szablon_cykliczny"),
         (_MODUL_ADAPTERA, "wznow_szablon_cykliczny"),
         (_MODUL_ADAPTERA, "dodaj_szablon_cykliczny"),
+        (_MODUL_ADAPTERA, "ustaw_znaczniki_szablonu_cyklicznego"),
         (_MODUL_ADAPTERA, "dodaj_wyposazenie"),
         (_MODUL_ADAPTERA, "ustal_profil_cit"),
         (_MODUL_ADAPTERA, "dodaj_roznice_cit"),

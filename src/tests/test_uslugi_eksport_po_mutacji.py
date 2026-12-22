@@ -97,6 +97,7 @@ def _wstaw_fakture_zakupu(conn, *, faktura_id: int = 1) -> None:
 
 def _zbuduj_dane_offline(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),

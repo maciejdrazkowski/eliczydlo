@@ -55,6 +55,8 @@ def _formularz_zal(csrf: str, **zmiany: str) -> dict[str, str]:
         "miejsce": "Warszawa",
         "data_wystawienia": "2026-08-25",
         "tryb_vat": "vat",
+        "jst": "nie",
+        "gv": "nie",
         "pozycja_nazwa": "Projekt",
         "pozycja_ilosc": "1",
         "pozycja_jm": "szt",
@@ -313,6 +315,25 @@ def test_rozliczenie_z_pustym_terminem_dochodzi_do_kolejki(klient, csrf_sesji, u
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
+def test_brak_odpowiedzi_na_jst_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """C025#4: pusty wybór JST nie dostaje wartości z góry. Zadanie niesie pusty znacznik, worker odmawia
+    przed rezerwacją numeru, więc zero faktur i zadanie w stanie `blad`."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", jst="")
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    (zadanie,) = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert json.loads(zadanie[0])["pola"]["jst"] == ""
+    zadanie_bledu = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie_bledu is not None and zadanie_bledu.stan == "blad", zadanie_bledu
+    assert "JST" in zadanie_bledu.wynik["blad"], zadanie_bledu.wynik
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
 def test_brak_stawki_pozycji_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
     """Serwer nie dokłada stawki 23 %, gdy pola brakuje: odmowa idzie przed kolejką (400), bez zadania."""
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
@@ -353,6 +374,7 @@ def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str, nabywca
 
     def dane(numer: str) -> DaneFaktury:
         return DaneFaktury(
+            jst=False, gv=False,
             numer=numer,
             data_wystawienia=date(2026, 8, 25),
             data_sprzedazy=date(2026, 8, 25),

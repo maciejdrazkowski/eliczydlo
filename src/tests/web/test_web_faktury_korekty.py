@@ -12,9 +12,13 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
+from decimal import Decimal
 
 import pytest
 
+from eliczydlo.klienci import polecenia
+from eliczydlo.worker import petla
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
@@ -58,15 +62,20 @@ def test_korekta_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
     zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
     assert [(r, s) for r, s, _ in zadania] == [("faktura_korekta", "oczekuje")]
-    parametry = json.loads(zadania[0][2])
-    assert parametry["numer_korygowanej"] == NUMER
-    assert parametry["typ_korekty"] == 1
-    assert parametry["pozycje"] == ["1:900,00"]
-    # `srodowisko_ksef` zwraca wartość z SRODOWISKA ("test"/"prod"); strona pokazuje ją wielkimi literami
-    assert parametry["srodowisko"] == "test"
-    assert parametry["kwota_zaplaty"] is None
-    # pusta data przyczyny to null, tak jak trasa (`data_przyczyny.strip() or None`)
-    assert parametry["data_przyczyny"] is None
+    # Cały słownik parametrów, nie wybrane klucze. `srodowisko_ksef` zwraca "test"/"prod" (strona pokazuje wielkimi literami).
+    # Puste wybory i pusta data przyczyny to null, tak jak robi to trasa.
+    assert json.loads(zadania[0][2]) == {
+        "numer_korygowanej": NUMER,
+        "srodowisko": "test",
+        "pozycje": ["1:900,00"],
+        "kwota_zaplaty": None,
+        "przyczyna": "Błędna cena na fakturze pierwotnej",
+        "typ_korekty": 1,
+        "data_wystawienia": "2026-10-19",
+        "termin": None,
+        "przyczyna_od_wystawienia": None,
+        "data_przyczyny": None,
+    }
     # strona niczego nie wysłała: numer korekty rezerwuje dopiero worker
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
@@ -148,6 +157,64 @@ def test_przyczyna_od_wystawienia_spoza_wyboru_nie_zleca_zadania(klient, csrf_se
 
     assert odp.status_code == 400
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@DWA_TORY
+@pytest.mark.parametrize(
+    ("zmiany", "oczekiwane_netto", "oczekiwana_kwota", "oczekiwany_termin"),
+    [
+        # Korekta FV: pozycja LP 1 na 900,00 zł, termin 30.11.2026.
+        ({"termin": "2026-11-30"}, {1: Decimal("900.00")}, None, date(2026, 11, 30)),
+        # Korekta zaliczki: bez pozycji, kwota zapłaty 150,50 zł, bez terminu.
+        ({"pozycje": "", "kwota_zaplaty": "150,50"}, None, Decimal("150.50"), None),
+    ],
+)
+def test_zlecenie_korekty_dociera_do_koryguj_fakture_z_pelnymi_danymi(
+    klient,
+    csrf_sesji,
+    ustawienia,
+    baza_ksiegowa,
+    monkeypatch,
+    forma_prawna,
+    zmiany,
+    oczekiwane_netto,
+    oczekiwana_kwota,
+    oczekiwany_termin,
+):
+    """Worker przekazuje `koryguj_fakture` to, co strona zleciła: pozycje jako słownik LP→netto, kwotę jako
+    `Decimal`, datę i termin jako `date`. Atrapa KSeF tylko zapisuje argumenty i kończy zadanie błędem, więc
+    nic nie wychodzi do KSeF. Bez tego testu zgubiony termin albo zła kwota w adapterze są niewidoczne."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-korekty").text)
+    odp = klient.post(
+        "/faktury-korekty/koryguj",
+        data=_formularz_korekty(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NUMER}", **zmiany),
+    )
+    assert odp.status_code == 200, odp.text
+
+    wywolania: list[dict] = []
+
+    def atrapa_ksef(cfg, conn, **argumenty):
+        wywolania.append(argumenty)
+        raise RuntimeError("atrapa KSeF: argumenty zapisane")
+
+    monkeypatch.setattr(polecenia, "koryguj_fakture", atrapa_ksef)
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    assert len(wywolania) == 1
+    argumenty = wywolania[0]
+    argumenty.pop("kontekst")
+    assert argumenty == {
+        "numer_korygowanej": NUMER,
+        "nowe_netto": oczekiwane_netto,
+        "nowa_kwota_zaplaty": oczekiwana_kwota,
+        "przyczyna": "Błędna cena na fakturze pierwotnej",
+        "typ_korekty": 1,
+        "data_wystawienia": date(2026, 10, 19),
+        "termin_platnosci": oczekiwany_termin,
+        "srodowisko": "test",
+        "http": None,
+    }
 
 
 @DWA_TORY

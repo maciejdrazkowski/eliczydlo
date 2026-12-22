@@ -748,6 +748,7 @@ def _podmiot_jpk(nip: str, nazwa: str) -> Podmiot:
 
 def _zal_jpk(data_wystawienia: date) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="ZAL/2026/1",
         data_wystawienia=data_wystawienia,
         data_sprzedazy=_ZALICZKA_JPK.data_otrzymania,
@@ -762,6 +763,7 @@ def _zal_jpk(data_wystawienia: date) -> DaneFaktury:
 
 def _roz_jpk() -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="ROZ/2026/1",
         data_wystawienia=date(2026, 4, 30),
         data_sprzedazy=date(2026, 4, 30),

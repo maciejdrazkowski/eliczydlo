@@ -36,6 +36,7 @@ _NABYWCA = Podmiot(
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 29),
         data_sprzedazy=date(2026, 8, 29),

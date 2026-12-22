@@ -5136,6 +5136,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 vat_ue_posrednik=args.vat_ue_posrednik,
                 vat_ue_ostatni=args.vat_ue_ostatni,
                 faktura_do_paragonu=args.fp,
+                **_znaczniki_podmiotu(args),
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=lambda: cfg.data_rozpoczecia.year,
@@ -5266,6 +5267,38 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     conn.close()
     # Faktura w KSeF bez pełnego zapisu to nie jest sukces: skrypt wołający musi to zobaczyć w kodzie wyjścia.
     return 1 if wynik.odmowa_kpir is not None or wynik.nie_dokonczono is not None else 0
+
+
+def _dodaj_znaczniki_podmiotu(parser: argparse.ArgumentParser) -> None:
+    """Pytanie o znaczniki JST i GV (FA(3) `Podmiot2`) i ich Podmiot3. Bez wartości domyślnej: brak odpowiedzi
+    to odmowa w `klienci.formularze_faktury` przed rezerwacją numeru (reguła 5 AGENTS.md)."""
+    parser.add_argument(
+        "--jst", choices=["tak", "nie"], default=None,
+        help="czy faktura dotyczy jednostki podrzędnej JST (wymagane: tak albo nie); tak wymaga --jst-nip i --jst-nazwa",
+    )
+    parser.add_argument("--jst-nip", default=None, metavar="NIP", help="NIP jednostki podrzędnej JST (Podmiot3, rola 8)")
+    parser.add_argument("--jst-nazwa", default=None, metavar="NAZWA", help="nazwa jednostki podrzędnej JST (Podmiot3, rola 8)")
+    parser.add_argument(
+        "--gv", choices=["tak", "nie"], default=None,
+        help=(
+            "czy faktura dotyczy członka grupy VAT (nabywcą jest wtedy grupa VAT, a członek idzie do Podmiot3; "
+            "wymagane: tak albo nie); tak wymaga --gv-nip i --gv-nazwa"
+        ),
+    )
+    parser.add_argument("--gv-nip", default=None, metavar="NIP", help="NIP członka grupy VAT (Podmiot3, rola 10)")
+    parser.add_argument("--gv-nazwa", default=None, metavar="NAZWA", help="nazwa członka grupy VAT (Podmiot3, rola 10)")
+
+
+def _znaczniki_podmiotu(args: argparse.Namespace) -> dict[str, str | None]:
+    """Odpowiedzi z wiersza poleceń dla `PolaFaktury`, pod tymi samymi nazwami co w oknie i na stronie."""
+    return {
+        "jst": args.jst,
+        "jst_nip": args.jst_nip,
+        "jst_nazwa": args.jst_nazwa,
+        "gv": args.gv,
+        "gv_nip": args.gv_nip,
+        "gv_nazwa": args.gv_nazwa,
+    }
 
 
 def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
@@ -5427,6 +5460,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
                 usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
                 termin_platnosci=termin,
+                **_znaczniki_podmiotu(args),
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=lambda: cfg.data_rozpoczecia.year,
@@ -15609,7 +15643,7 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 
     # Domyślne daty jak w `faktury wystaw` („dziś”, sprzedaż =
-    # wystawienie); reszta treści przechodzi ze źródła. Zatwierdzenie
+    # wystawienie); treść przechodzi ze źródła, a JST i GV podaje właściciel. Zatwierdzenie
     # planu z datą inną niż dzisiejsza będzie i tak wymagać jawnego
     # --data-wystawienia przy `wystaw-z-planu`.
     try:
@@ -15630,6 +15664,7 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
             data_sprzedazy=data_sprzedazy,
             gtu=args.gtu or "",
             tp=args.tp,
+            **_znaczniki_podmiotu(args),
             kontekst=_kontekst(cfg, f"faktury podobna z {args.faktura}"),
         )
         plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
@@ -15656,7 +15691,7 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
         f"  wysyłka po zatwierdzeniu: faktury wystaw-z-planu --plan {plan_id} "
         "[--tryb offline]"
     )
-    print("  GTU i TP podaj przy zapisie planu (--gtu, --tp) albo szablonu cyklicznego — nie przechodzą ze źródła.")
+    print("  GTU, TP, JST i GV podaj przy zapisie planu (--gtu, --tp, --jst, --gv) albo szablonu cyklicznego — nie przechodzą ze źródła.")
     return 0
 
 
@@ -15864,6 +15899,7 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
                 co_ile_miesiecy=args.co_ile_miesiecy,
                 dzien_wystawienia=args.dzien,
                 od=od,
+                **_znaczniki_podmiotu(args),
                 kontekst=_kontekst(cfg, "faktury cykliczne dodaj"),
             )
         except (FakturyError, NieprawidloweDaneError) as e:
@@ -15880,6 +15916,35 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
           "przygotowuje plany w bazie, wysyłka biegnie przez "
           "`faktury wystaw-z-planu --plan <nr>`.")
     return 0
+
+
+def _polecenie_faktury_cykliczne_znaczniki(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        szablon = klienci_polecenia.ustaw_znaczniki_szablonu_cyklicznego(
+            cfg,
+            conn,
+            args.id,
+            kontekst=_kontekst(cfg, "faktury cykliczne znaczniki"),
+            **_znaczniki_podmiotu(args),
+        )
+    except (FakturyError, NieprawidloweDaneError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Szablon nr {szablon.id} ({szablon.nazwa}): JST {_odpowiedz_znacznika_tekst(szablon.jst)}, "
+        f"GV {_odpowiedz_znacznika_tekst(szablon.gv)}."
+    )
+    return 0
+
+
+def _odpowiedz_znacznika_tekst(odpowiedz: bool | None) -> str:
+    return "brak odpowiedzi" if odpowiedz is None else ("tak" if odpowiedz else "nie")
 
 
 def _polecenie_faktury_cykliczne_lista(args: argparse.Namespace) -> int:
@@ -16609,6 +16674,30 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_cofnij_dywidende(args: argparse.Namespace) -> int:
+    """`place cofnij-dywidende --nr N` — cofa wpis dywidendy albo zaliczki z dziennikiem; ten sam skutek co
+    `place wyplata-usun --tabela dywidenda` oraz przyciski w oknie i na stronie. Odmowa, gdy miesiąc wypłaty jest
+    zamknięty, wypłata jest w złożonym PIT-8AR albo IFT-1R albo z tego samego podziału są późniejsze wpisy."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.cofnij_dywidende(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place cofnij-dywidende"),
+            dywidenda_id=args.nr,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Cofnięto dywidendę nr {args.nr}: wpis usunięty, zapis w dzienniku.")
+    return 0
+
+
 def _polecenie_place_wyplaty_lista(args: argparse.Namespace) -> int:
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
@@ -16634,6 +16723,7 @@ def _polecenie_place_wyplaty_lista(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_wyplata_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import PodatkiError
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
@@ -16645,7 +16735,7 @@ def _polecenie_place_wyplata_usun(args: argparse.Namespace) -> int:
             tabela=args.tabela,
             wpis_id=args.id,
         )
-    except NieprawidloweDaneError as e:
+    except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
@@ -22215,6 +22305,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["nip", "vat_ue", "nr_id", "brak_id"],
         help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE; brak_id: krajowy nabywca bez NIP (BrakID)",
     )
+    _dodaj_znaczniki_podmiotu(wystaw_parser)
     wystaw_parser.add_argument(
         "--nabywca-rozlicza-podatek",
         default=None,
@@ -22326,6 +22417,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT) — oznaczenie TP w rejestrze VAT",
     )
+    _dodaj_znaczniki_podmiotu(podobna_parser)
 
     wystaw_z_planu_parser = faktury_sub.add_parser(
         "wystaw-z-planu",
@@ -22466,6 +22558,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cykliczne_dodaj_parser.add_argument(
         "--od", required=True, metavar="YYYY-MM-DD", help="data PIERWSZEGO terminu wystawienia"
     )
+
+    _dodaj_znaczniki_podmiotu(cykliczne_dodaj_parser)
+
+    cykliczne_znaczniki_parser = cykliczne_sub.add_parser(
+        "znaczniki",
+        help=(
+            "odpowiedzi szablonu na JST i GV (Podmiot3): wymagane przy zakładaniu, a stare szablony "
+            "dostają je tym poleceniem; bez nich wystawienie z szablonu odmawia"
+        ),
+    )
+    cykliczne_znaczniki_parser.add_argument("--id", type=int, required=True, metavar="NR")
+    _dodaj_znaczniki_podmiotu(cykliczne_znaczniki_parser)
 
     cykliczne_lista_parser = cykliczne_sub.add_parser(
         "lista", help="szablony cykliczne, od najnowszych"
@@ -22630,6 +22734,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zaliczka", help="wystaw fakturę zaliczkową ZAL (zapłata przed wykonaniem; KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(zaliczka_parser)
+    _dodaj_znaczniki_podmiotu(zaliczka_parser)
     zaliczka_parser.add_argument(
         "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
         help="w spółce wymagane: na które konto wpłynęła zaliczka (rachunek 130, kasa 100, mpp: VAT na 131, reszta na 130)",
@@ -22649,6 +22754,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "rozliczenie", help="wystaw fakturę rozliczeniową ROZ z odliczeniem zaliczek (KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(rozliczenie_parser)
+    _dodaj_znaczniki_podmiotu(rozliczenie_parser)
     rozliczenie_parser.add_argument(
         "--zaliczka",
         action="append",
@@ -25604,6 +25710,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "w liczniku niepełnosprawnych; przy wyłączeniach od progu wymagane (0, gdy takich nie było)"
         ),
     )
+    place_cofnij_dywidende = place_sub.add_parser(
+        "cofnij-dywidende",
+        help=(
+            "cofa błędnie wpisaną dywidendę albo zaliczkę nr N (wpis i dziennik); odmowa w zamkniętym miesiącu, "
+            "po złożonym PIT-8AR albo IFT-1R i przy późniejszych wpisach z tego podziału"
+        ),
+    )
+    place_cofnij_dywidende.add_argument("--nr", required=True, type=int, metavar="N", help="numer wpisu z zapisu dywidendy")
     place_ift1r_parser = place_sub.add_parser(
         "ift1r", help="IFT-1R: wypłaty dywidend i odsetek wspólników w roku, kwoty do przepisania (art. 42 ust. 2 pkt 2 PIT)"
     )
@@ -26164,7 +26278,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_wyplaty.add_argument("--rok", required=True, type=int, metavar="RRRR")
     place_wyplata_usun = place_sub.add_parser(
         "wyplata-usun",
-        help="usunięcie błędnego wpisu wypłaty wspólnikowi (nie w zamkniętym miesiącu, ze śladem w dzienniku)",
+        help=(
+            "usunięcie błędnego wpisu wypłaty wspólnikowi ze śladem w dzienniku; odmowa w zamkniętym miesiącu, "
+            "po złożonym PIT-8AR albo IFT-1R i przy późniejszych wpisach z tego podziału"
+        ),
     )
     place_wyplata_usun.add_argument("--tabela", required=True, choices=["dywidenda", "odsetki"])
     place_wyplata_usun.add_argument("--id", required=True, type=int, metavar="NR")
@@ -27354,6 +27471,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_faktury_cykliczne_stan(args, zatrzymaj=False)
         if args.cykliczne_polecenie == "uruchom":
             return _polecenie_faktury_cykliczne_uruchom(args)
+        if args.cykliczne_polecenie == "znaczniki":
+            return _polecenie_faktury_cykliczne_znaczniki(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "plan":
         if args.plan_polecenie == "lista":
@@ -27954,6 +28073,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_pit11_wniosek(args)
         if args.place_polecenie == "dywidenda":
             return _polecenie_place_dywidenda(args)
+        if args.place_polecenie == "cofnij-dywidende":
+            return _polecenie_place_cofnij_dywidende(args)
         if args.place_polecenie == "odsetki-wspolnika":
             return _polecenie_place_odsetki_wspolnika(args)
         if args.place_polecenie == "wyplaty-lista":

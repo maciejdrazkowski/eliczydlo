@@ -1692,6 +1692,7 @@ def _zbuduj_dane(
     numer: str, *, data_sprzedazy: date = _SPRZEDAZ, data_wystawienia: date = _SPRZEDAZ
 ) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=data_wystawienia,
         data_sprzedazy=data_sprzedazy,

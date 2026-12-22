@@ -826,6 +826,8 @@ def wystaw_fakture(
 #: konfiguracji, NIP nabywcy i termin płatności z osobnych argumentów.
 _POLA_NAGLOWKA_FAKTURY = frozenset(
     {
+        "jst",
+        "gv",
         "data_wystawienia",
         "data_sprzedazy",
         "miejsce_wystawienia",
@@ -860,7 +862,16 @@ _POLA_WALUTOWE_FAKTURY = frozenset(
 #: Pola opcjonalne: brak wpisu albo pusty napis znaczy zwykłą fakturę (bez oznaczenia FP, bez zwolnienia SME).
 #: Zwolnienie SME nie ma wartości domyślnej: państwo wpisuje człowiek, a program go nie zgaduje.
 _POLA_OPCJONALNE_FAKTURY = frozenset(
-    {"faktura_do_paragonu", "zwolnienie_sme_kraj", "usluga_art19a_5pkt4", "usluga_okresowa"}
+    {
+        "faktura_do_paragonu",
+        "zwolnienie_sme_kraj",
+        "usluga_art19a_5pkt4",
+        "usluga_okresowa",
+        "jst_nip",
+        "jst_nazwa",
+        "gv_nip",
+        "gv_nazwa",
+    }
 )
 _POLA_POZYCJI_FAKTURY = frozenset(
     {
@@ -947,6 +958,14 @@ def _przygotuj_dane_z_formularza(
     wymagane = (_POLA_NAGLOWKA_FAKTURY | {"waluta", "nabywca_kod_kraju", "nabywca_rodzaj_id"}) - {"usluga_budowlana"}
     brak = sorted(pole for pole in wymagane if pole not in pola)
     if brak:
+        if {"jst", "gv"} & set(brak):
+            # Szablon cykliczny i inne źródła bez formularza nie zapisują tych odpowiedzi (bez migracji),
+            # więc odmowa mówi, co zrobić, zamiast ogólnej listy pól.
+            raise BladFormularzaFakturyError(
+                "znaczniki JST i GV",
+                "brak odpowiedzi „tak” albo „nie” na pytanie o jednostkę JST i członka grupy VAT. Program tego "
+                "nie zgaduje: wskaż je w formularzu faktury.",
+            )
         raise BladFormularzaFakturyError(
             "faktura", f"brakuje pól nagłówka: {', '.join(brak)}."
         )
@@ -984,6 +1003,12 @@ def _przygotuj_dane_z_formularza(
             nabywca_rozlicza_podatek=pola.get("nabywca_rozlicza_podatek"),
             vat_ue_posrednik=pola.get("vat_ue_posrednik"),
             vat_ue_ostatni=_napis_opcjonalny(pola.get("vat_ue_ostatni")),
+            jst=pola.get("jst"),
+            jst_nip=_napis_opcjonalny(pola.get("jst_nip")),
+            jst_nazwa=_napis_opcjonalny(pola.get("jst_nazwa")),
+            gv=pola.get("gv"),
+            gv_nip=_napis_opcjonalny(pola.get("gv_nip")),
+            gv_nazwa=_napis_opcjonalny(pola.get("gv_nazwa")),
             faktura_do_paragonu=pola.get("faktura_do_paragonu", False),
             zwolnienie_sme_kraj=_napis_opcjonalny(pola.get("zwolnienie_sme_kraj")),
         ),
@@ -1759,6 +1784,21 @@ def wystaw_fakture_z_planu(
 
     if data_sprzedazy_nadpisana is not None:
         pola["data_sprzedazy"] = data_sprzedazy_nadpisana.isoformat()
+    if plan.szablon_id is not None:
+        # Plan cykliczny bierze odpowiedzi JST i GV z szablonu, gdy plan ich nie ma. Brak w obu miejscach to
+        # odmowa PRZED numerem, z miejscem, gdzie odpowiedź wpisać (szablon nie zgaduje, plan też nie).
+        pola = uslugi_kartoteka.znaczniki_planu(conn, plan.szablon_id, pola)
+        brak = [znacznik for znacznik in ("JST", "GV") if pola.get(znacznik.lower()) is None]
+        if brak:
+            raise BladFormularzaFakturyError(
+                "znaczniki JST i GV",
+                f"szablon cykliczny nr {plan.szablon_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, "
+                "a program tego nie zgaduje. Uzupełnij odpowiedzi w szablonie: `faktury cykliczne znaczniki "
+                f"--id {plan.szablon_id} --jst tak|nie --gv tak|nie` (dla „tak” podaj NIP i nazwę podmiotu: "
+                "--jst-nip, --jst-nazwa, --gv-nip, --gv-nazwa). W oknie: Szablony cykliczne, przycisk „Znaczniki JST i GV”. "
+                "Na stronie: szablon nr "
+                f"{plan.szablon_id}, „Znaczniki JST i GV”. Potem wystaw plan ponownie; plan nie zostaje zablokowany.",
+            )
     termin = uslugi_kartoteka.termin_z_planu(plan, data_planu)
     try:
         kody_gtu = rv_model.kody_gtu(plan.gtu or "")
@@ -2232,10 +2272,17 @@ def zaplanuj_podobna(
     data_sprzedazy: date,
     gtu: str,
     tp: bool,
+    jst: str | bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: str | bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
     kontekst: Kontekst,
 ) -> int:
     """Plan „wystaw podobną” z faktury źródłowej (okno, strona i CLI wołają ten
-    sam zapis). Nic nie wysyła i nie rezerwuje numeru."""
+    sam zapis). Nic nie wysyła i nie rezerwuje numeru. Odpowiedzi JST i GV (tak/nie, przy tak NIP i nazwa
+    podmiotu) podaje człowiek: stara faktura ich nie przenosi, a brak odpowiedzi to odmowa przed planem."""
     return uslugi_kartoteka.plan_podobnej(
         conn,
         numer_zrodlowy=numer_zrodlowy,
@@ -2243,6 +2290,12 @@ def zaplanuj_podobna(
         data_sprzedazy=data_sprzedazy,
         gtu=gtu,
         tp=tp,
+        jst=formularze_faktury._tak_nie("znacznik JST", jst),
+        jst_nip=jst_nip,
+        jst_nazwa=jst_nazwa,
+        gv=formularze_faktury._tak_nie("znacznik GV", gv),
+        gv_nip=gv_nip,
+        gv_nazwa=gv_nazwa,
         kontekst=kontekst,
     )
 
@@ -8057,6 +8110,21 @@ def zapisz_wniosek_pit11(
     )
 
 
+def cofnij_dywidende(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dywidenda_id: int
+) -> None:
+    """Cofnięcie błędnie wpisanej dywidendy: CLI `place cofnij-dywidende`, okno i strona. Te same odmowy co
+    `place wyplata-usun` (jedna usługa): zamknięty miesiąc, złożony PIT-8AR albo IFT-1R, późniejsze wpisy z podziału."""
+    uslugi_dywidenda.usun_wpis(cfg, conn, kontekst=kontekst, tabela="dywidenda", wpis_id=dywidenda_id)
+
+
+def wpis_dywidendy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dywidenda_id: int
+) -> uslugi_dywidenda.WpisWspolnika:
+    """Odczyt wpisu dywidendy do potwierdzenia cofnięcia w oknie. Czysty odczyt: zmiany nie robi."""
+    return uslugi_dywidenda.wpis_dywidendy(cfg, conn, dywidenda_id)
+
+
 def zapisz_dywidende(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -9768,6 +9836,12 @@ def dodaj_szablon_cykliczny(
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
+    jst: str | bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: str | bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
     gtu: str = "",
     tp: bool = False,
     usluga_budowlana: bool = False,
@@ -9775,7 +9849,8 @@ def dodaj_szablon_cykliczny(
     usluga_okresowa: bool = False,
 ) -> int:
     """`faktury cykliczne dodaj`: nowy szablon faktury powtarzanej. Pozycje przychodza gotowa lista
-    wierszy (CLI sklada je z `ID:ILOSC` albo `--pozycja`); odmowy robi usluga (np. kody GTU)."""
+    wierszy (CLI sklada je z `ID:ILOSC` albo `--pozycja`); odmowy robi usluga (np. kody GTU).
+    Odpowiedzi „tak”/„nie” na JST i GV sa wymagane, tak jak w formularzu faktury."""
     del cfg
     return uslugi_kartoteka.dodaj_szablon(
         conn,
@@ -9798,6 +9873,40 @@ def dodaj_szablon_cykliczny(
         co_ile_miesiecy=co_ile_miesiecy,
         dzien_wystawienia=dzien_wystawienia,
         od=od,
+        jst=formularze_faktury._tak_nie("znacznik JST", jst),
+        jst_nip=jst_nip,
+        jst_nazwa=jst_nazwa,
+        gv=formularze_faktury._tak_nie("znacznik GV", gv),
+        gv_nip=gv_nip,
+        gv_nazwa=gv_nazwa,
+        kontekst=kontekst,
+    )
+
+
+def ustaw_znaczniki_szablonu_cyklicznego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    szablon_id: int,
+    *,
+    kontekst: Kontekst,
+    jst: str | bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: str | bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
+) -> fak_kartoteka.SzablonCykliczny:
+    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu (CLI, okno i strona). Zakres i odmowy robi usluga."""
+    del cfg
+    return uslugi_kartoteka.ustaw_znaczniki_szablonu(
+        conn,
+        szablon_id,
+        jst=formularze_faktury._tak_nie("znacznik JST", jst),
+        jst_nip=jst_nip,
+        jst_nazwa=jst_nazwa,
+        gv=formularze_faktury._tak_nie("znacznik GV", gv),
+        gv_nip=gv_nip,
+        gv_nazwa=gv_nazwa,
         kontekst=kontekst,
     )
 

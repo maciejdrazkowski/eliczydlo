@@ -60,6 +60,7 @@ def cfg(tmp_path) -> Konfiguracja:
 
 def _zbuduj_dane(numer: str, sprzedawca_nip: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date.today(),
         data_sprzedazy=date.today(),

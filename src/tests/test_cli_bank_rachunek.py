@@ -145,7 +145,7 @@ def _wystaw_fakture_offline(repo: Path, *, nabywca_nip: str) -> int:
         "00-002 Warszawa",
         "--pozycja",
         "Usługa testowa:1:szt:1000.00:23",
-        "--tryb-vat",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat",
         "vat",
         "--tryb",
         "offline",

@@ -110,6 +110,7 @@ MAPA: dict[str, Wpis] = {
     # Zdjęcie wskazania zastępowanej faktury ze szkicu: kreator na stronie, okno i `faktury odepnij-zastepowana`.
     "odepnij_zastepowana_od_szkicu": Wpis("faktury_sprzedaz", "2"),
     "dodaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    "ustaw_znaczniki_szablonu_cyklicznego": Wpis("faktury_sprzedaz", "2"),
     # Kartoteka pozycji na stronie planów: dodanie, zmiana ceny, aktywacja (ta sama usługa co CLI `pozycje`).
     "dodaj_pozycje_kartoteki": Wpis("faktury_sprzedaz", "2"),
     "ustaw_cene_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
@@ -444,6 +445,7 @@ MAPA: dict[str, Wpis] = {
     "wystaw_pit11": Wpis("deklaracje_place", "5d"),
     "zapisz_wniosek_pit11": Wpis("deklaracje_place", "5d"),
     # Dywidenda i odsetki od pożyczki wspólnika (KSH art. 193-195, PIT art. 30a): ten sam ekran płatnika.
+    "cofnij_dywidende": Wpis("deklaracje_place", "5d"),
     "zapisz_dywidende": Wpis("deklaracje_place", "5d"),
     "zapisz_odsetki_wspolnika": Wpis("deklaracje_place", "5d"),
     "zapisz_rezydencje_odbiorcy": Wpis("deklaracje_place", "5d"),
