@@ -931,6 +931,21 @@ def terminy_z_wydruku_skrzynki(wydruk: str, dzis: date) -> set[date]:
     return daty
 
 
+def terminy_skrzynki_do_pulpitu(skrzynka: str, dzis: date) -> set[date]:
+    """Terminy Skrzynki, które ma nieść Pulpit podmiotu.
+
+    Dwie pozycje Skrzynki nie są terminem podmiotu i Pulpit ich nie niesie: dosyłka dzisiejszej, offline
+    wystawionej faktury (termin z dokumentu, dziś+1) oraz stawki podatkowe na następny rok (1 stycznia, data,
+    od której program przestaje znać stawki). Dosyłka musi być dokładnie jedna, żeby wykluczenie niczego
+    nie omijało po cichu.
+    """
+    bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
+    dosylki = [b for b in bloki if "Dosyłka faktury" in b.split("\n")[0]]
+    assert len(dosylki) == 1 and "czeka na wysłanie" in dosylki[0].split("\n")[0], dosylki
+    bloki = [b for b in bloki if b not in dosylki and "stawki podatkowe na" not in b.split("\n")[0]]
+    return terminy_z_wydruku_skrzynki("\n".join(bloki), dzis)
+
+
 def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
     """CAŁY łańcuch odbioru przez `main(argv)`, ogniwo po ogniwie.
 
@@ -1535,15 +1550,7 @@ def test_ogniwo09_pulpit_niesie_te_same_terminy_co_skrzynka(
     # to data, od której program przestaje znać stawki. Pulpit celowo jej
     # nie niesie (sama Skrzynka ją pokazuje), więc przy porównaniu ją
     # pomijamy; reszta terminów Skrzynki ma się zgadzać co do jednej.
-    bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
-    dosylki = [b for b in bloki if "Dosyłka faktury" in b.split("\n")[0]]
-    # Dosyłka faktury z dzisiejszej, offline wystawionej faktury to termin Skrzynki z dokumentu (dziś+1), nie
-    # termin podmiotu: Pulpit go nie niesie, tak jak nie niesie stawek na nowy rok. Musi być dokładnie jedna,
-    # żeby wykluczenie niczego nie omijało po cichu.
-    assert len(dosylki) == 1 and "czeka na wysłanie" in dosylki[0].split("\n")[0], dosylki
-    bloki = [b for b in bloki if b not in dosylki and "stawki podatkowe na" not in b.split("\n")[0]]
-    bez_stawek = "\n".join(bloki)
-    terminy_skrzynki = terminy_z_wydruku_skrzynki(bez_stawek, przebieg_cli.dzis)
+    terminy_skrzynki = terminy_skrzynki_do_pulpitu(skrzynka, przebieg_cli.dzis)
     assert terminy_pulpitu, f"Pulpit spółki bez ani jednego terminu:\n{pulpit}"
     assert terminy_pulpitu == terminy_skrzynki, (
         "Pulpit i Skrzynka spółki pokazują RÓŻNE terminy — "

@@ -104,6 +104,7 @@ def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_pe
     panel = ekran.panel_zgloszenia_zus
     qtbot.waitUntil(lambda: panel._wybor_osoby.count() >= 1, timeout=10000)
     assert panel._wybor_osoby.itemData(0) == "wlasciciel"
+    assert panel._wybor_rodzaju.findData("ZPA") == -1, "ZPA nie jest oferowane na tym ekranie"
     assert panel._wybor_przyczyny.isHidden()
     _uzupelnij_dane_osoby(sciezka_bazy)
 
