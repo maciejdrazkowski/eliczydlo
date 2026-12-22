@@ -161,6 +161,7 @@ ZAPISY_OKNA = frozenset(
         "usun_nieobecnosc_listy_plac",
         "usun_nieobecnosc_zus_rsa",
         "wylicz_strate_z_ksiag",
+        "uzupelnij_dowod_dekretu",
     }
 )
 

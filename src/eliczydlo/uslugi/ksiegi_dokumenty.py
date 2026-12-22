@@ -718,6 +718,13 @@ def dokoncz_dekretacje(
         wizualizacja = uslugi_faktury.odswiez_pdf_po_zatwierdzeniu(
             cfg, conn, faktura_id, slad="faktura_dokonczenie_dekretacji"
         )
+        # Odmowa PDF-u wynikiem to niedokończony zapis, tak jak wyjątek: kod wyjścia dokończenia to odnotowuje.
+        if wizualizacja.powod_odmowy is not None:
+            nie_dokonczono = (
+                wizualizacja.powod_odmowy
+                if nie_dokonczono is None
+                else f"{nie_dokonczono}\n{wizualizacja.powod_odmowy}"
+            )
 
     return WynikDokonczeniaDekretacji(
         faktura=faktura,
@@ -779,9 +786,16 @@ def wiersze_roku_z_brakami_w_ksiegach(
         f.faktura_id: _czego_brakuje_w_ksiegach(f)
         for f in niezaksiegowane_w_ksiegach(conn)
     }
+    wiersze = faktury_roku(conn, rok)
+    po_zatwierdzeniu = uslugi_faktury.braki_po_zatwierdzeniu(conn, [w.id for w in wiersze])
     return tuple(
-        replace(w, braki_ksiegowania=braki.get(w.id, ""))
-        for w in faktury_roku(conn, rok)
+        replace(
+            w,
+            braki_ksiegowania=", ".join(
+                z for z in (braki.get(w.id, ""), po_zatwierdzeniu.get(w.id, "")) if z
+            ),
+        )
+        for w in wiersze
     )
 
 

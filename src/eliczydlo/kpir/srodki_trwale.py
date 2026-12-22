@@ -1729,6 +1729,16 @@ def _miesiace_planu(
         r, m = _nastepny_miesiac(r, m)
 
 
+def da_sie_zaksiegowac_odpis(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Czy odpis za `miesiac` ('YYYY-MM') da się jeszcze zaksięgować: rok ma remanent początkowy (jest prowadzony
+    w KPiR) i miesiąc jest otwarty. To te same warunki, na których `odpis` odmawia (`wymagaj_remanent`,
+    `wymagaj_miesiac_otwarty`). Rata, dla której warunek nie zachodzi, nie wróci do księgi. Koniec KPiR
+    (zakończenie, przekształcenie) tej funkcji nie zna: bierze go wołający przez `podatki.cit.koniec_kpir`."""
+    return kpir_model.czy_remanent_istnieje(conn, int(miesiac[:4]), "poczatkowy") and not kpir_model.czy_miesiac_zamkniety(
+        conn, miesiac
+    )
+
+
 def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[PozycjaPlanuOdpisow, ...]:
     """Pełny harmonogram odpisów miesięcznych od miesiąca przyjęcia do
     pełnego zamortyzowania środka `srodek_trwaly_id`, z oznaczeniem,

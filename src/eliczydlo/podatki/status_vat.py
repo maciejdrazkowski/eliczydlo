@@ -177,10 +177,13 @@ def popraw_spolki(
     status_vat: str,
     podstawa: str,
     powod: str,
+    nowy_od: date | None = None,
 ) -> int:
     """Poprawia status i podstawę wpisu kartoteki spółki, którego okres zaczyna się
-    `obowiazuje_od`. Zakres dat zostaje bez zmian: korekta poprawia wpis, nie przesuwa
-    granic. Każda zmiana idzie do dziennika z wartością przed i po oraz z powodem.
+    `obowiazuje_od`. Zwykle zakres dat zostaje bez zmian. `nowy_od` przesuwa początek (błędną
+    datę) tylko w OSTATNIM okresie: poprzedni okres domyka się dniem przed nowym początkiem,
+    a nowy początek musi być po początku poprzedniego. Każda zmiana idzie do dziennika z
+    wartością przed i po oraz z powodem.
 
     Odmowę dla okresów już rozliczonych stawia `uslugi.vat_spolki.popraw`, przed tą funkcją."""
     _sprawdz_status_i_podstawe(status_vat, podstawa)
@@ -191,10 +194,11 @@ def popraw_spolki(
             kod="podatki.status_vat_spolki",
         )
     with transakcja(conn):
-        wiersz = conn.execute(
-            f"SELECT id, status_vat, podstawa FROM {_TABELA_SPOLKI} WHERE obowiazuje_od = ?",  # noqa: S608
-            (obowiazuje_od.isoformat(),),
-        ).fetchone()
+        okresy = conn.execute(
+            f"SELECT id, obowiazuje_od, obowiazuje_do, status_vat, podstawa FROM {_TABELA_SPOLKI} "  # noqa: S608
+            "ORDER BY obowiazuje_od"
+        ).fetchall()
+        wiersz = next((w for w in okresy if str(w[1]) == obowiazuje_od.isoformat()), None)
         if wiersz is None:
             raise NieprawidloweDaneError(
                 f"Kartoteka statusu VAT spółki nie ma okresu od {obowiazuje_od.isoformat()}. "
@@ -202,6 +206,50 @@ def popraw_spolki(
                 kod="podatki.status_vat_spolki",
             )
         kartoteka_id = int(wiersz[0])
+        dane_przed: dict[str, str] = {"status_vat": str(wiersz[3]), "podstawa": str(wiersz[4])}
+        dane_po: dict[str, str] = {
+            "status_vat": status_vat,
+            "podstawa": podstawa.strip(),
+            "powod": powod.strip(),
+        }
+        if nowy_od is not None and nowy_od != obowiazuje_od:
+            if int(okresy[-1][0]) != kartoteka_id:
+                raise NieprawidloweDaneError(
+                    "Początek okresu zmienia się tylko w ostatnim okresie kartoteki: wcześniejsze okresy "
+                    "mają sąsiadów, a ich zmiana przesunęłaby cudzy dzień.",
+                    kod="podatki.status_vat_spolki",
+                )
+            dane_przed["obowiazuje_od"] = str(wiersz[1])
+            poprzedni = okresy[-2] if len(okresy) > 1 else None
+            koniec_poprzedniego = nowy_od - timedelta(days=1)
+            if poprzedni is not None:
+                poprzedni_od = date.fromisoformat(str(poprzedni[1]))
+                if nowy_od <= poprzedni_od:
+                    raise NieprawidloweDaneError(
+                        f"Nowy początek {nowy_od.isoformat()} musi być po początku poprzedniego okresu "
+                        f"({poprzedni_od.isoformat()}).",
+                        kod="podatki.status_vat_spolki",
+                    )
+                dane_przed["poprzedni_obowiazuje_do"] = str(poprzedni[2])
+                dane_po["poprzedni_obowiazuje_do"] = koniec_poprzedniego.isoformat()
+                # Kolejność ma znaczenie: wyzwalacz nakładania (0093) odrzuca UPDATE, który nakłada
+                # okres na sąsiada. Przy cofnięciu początku najpierw domykamy poprzedni, przy przesunięciu
+                # w prawo najpierw otwieramy bieżący.
+                if nowy_od < obowiazuje_od:
+                    conn.execute(
+                        f"UPDATE {_TABELA_SPOLKI} SET obowiazuje_do = ? WHERE id = ?",  # noqa: S608
+                        (koniec_poprzedniego.isoformat(), int(poprzedni[0])),
+                    )
+            conn.execute(
+                f"UPDATE {_TABELA_SPOLKI} SET obowiazuje_od = ? WHERE id = ?",  # noqa: S608
+                (nowy_od.isoformat(), kartoteka_id),
+            )
+            if poprzedni is not None and nowy_od > obowiazuje_od:
+                conn.execute(
+                    f"UPDATE {_TABELA_SPOLKI} SET obowiazuje_do = ? WHERE id = ?",  # noqa: S608
+                    (koniec_poprzedniego.isoformat(), int(poprzedni[0])),
+                )
+            dane_po["obowiazuje_od"] = nowy_od.isoformat()
         conn.execute(
             f"UPDATE {_TABELA_SPOLKI} SET status_vat = ?, podstawa = ? WHERE id = ?",  # noqa: S608
             (status_vat, podstawa.strip(), kartoteka_id),
@@ -211,11 +259,7 @@ def popraw_spolki(
             operacja="korekta_statusu_vat_spolki",
             encja=_TABELA_SPOLKI,
             encja_id=kartoteka_id,
-            dane_przed={"status_vat": str(wiersz[1]), "podstawa": str(wiersz[2])},
-            dane_po={
-                "status_vat": status_vat,
-                "podstawa": podstawa.strip(),
-                "powod": powod.strip(),
-            },
+            dane_przed=dane_przed,
+            dane_po=dane_po,
         )
     return kartoteka_id

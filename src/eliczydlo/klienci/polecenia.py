@@ -2605,9 +2605,12 @@ def dzien_obowiazku_importu(data_wykonania: str, data_wystawienia: str, data_zap
     return uslugi_zakupy_zagraniczne.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
 
-def uzupelnij_adres_dostawcy_zakupu(conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, adres: str) -> None:
+def uzupelnij_adres_dostawcy_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, adres: str
+) -> None:
     """Adres dostawcy (K_5B) faktury spoza KSeF: ta sama funkcja, którą woła `kpir zaksieguj adres-dostawcy`
-    (reguła 4). Bez tego adresu JPK_PKPiR odmawia wiersza."""
+    (reguła 4). Bez tego adresu JPK_PKPiR odmawia wiersza. Sygnatura `(cfg, conn, ...)` jak u każdego
+    zapisu, bo wątek bazy i tryb zdalny wołają polecenie tak samo."""
     uslugi_zakupy_zagraniczne.uzupelnij_adres_dostawcy(conn, kontekst=kontekst, faktura_id=faktura_id, adres=adres)
 
 
@@ -3600,9 +3603,10 @@ def popraw_kartoteke_vat_spolki(
     status_vat: str,
     podstawa: str,
     powod: str,
+    nowy_od_tekst: str = "",
 ) -> int:
     """„Popraw wpis” z okna i strony: ta sama usługa co CLI `vat-spolki popraw`. Wpis wskazuje
-    dzień początku okresu (RRRR-MM-DD) z formularza."""
+    dzień początku okresu (RRRR-MM-DD) z formularza. Pusty `nowy_od_tekst` zostawia datę bez zmian."""
     try:
         obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst.strip())
     except ValueError:
@@ -3610,6 +3614,15 @@ def popraw_kartoteke_vat_spolki(
             "Data początku okresu musi mieć postać RRRR-MM-DD.",
             kod="podatki.status_vat_spolki",
         ) from None
+    nowy_od: date | None = None
+    if nowy_od_tekst.strip():
+        try:
+            nowy_od = date.fromisoformat(nowy_od_tekst.strip())
+        except ValueError:
+            raise NieprawidloweDaneError(
+                "Nowy początek okresu musi mieć postać RRRR-MM-DD.",
+                kod="podatki.status_vat_spolki",
+            ) from None
     return uslugi_vat_spolki.popraw(
         cfg,
         conn,
@@ -3618,6 +3631,7 @@ def popraw_kartoteke_vat_spolki(
         status_vat=status_vat,
         podstawa=podstawa,
         powod=powod,
+        nowy_od=nowy_od,
     )
 
 
@@ -9609,6 +9623,34 @@ def stornuj_dekret(
     return storno_id
 
 
+def uzupelnij_dowod_dekretu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id_tekst: str,
+    numer_dowodu: str,
+    data_dowodu_tekst: str,
+    typ_dowodu: str,
+) -> None:
+    """Uzupełnienie numeru, daty i typu dowodu zatwierdzonego dekretu; ten sam zapis co `ksiegi dekret uzupelnij-dowod`.
+
+    Wszystkie trzy pola są wymagane: pusty typ albo numer to odmowa, a nie wartość domyślna. Pole, które
+    dekret już ma, musi mieć tę samą wartość."""
+    uslugi_ksiegi.uzupelnij_dowod_dekretu_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        dekret_id=_liczba_ksiegi(dekret_id_tekst, "dekret"),
+        numer_dowodu=_wymagany(numer_dowodu, "numer dowodu"),
+        data_dowodu=_data_z_napisu(data_dowodu_tekst, "data dowodu"),
+        typ_dowodu=cast(
+            ksiegi_model.TypDowodu,
+            _wybor_z_listy("typ dowodu", _wymagany(typ_dowodu, "typ dowodu"), TYPY_DOWODU_DEKRETU),
+        ),
+    )
+
+
 def wprowadz_bilans_otwarcia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -11008,6 +11050,7 @@ def dodaj_strate(
     rok_powstania: int,
     kwota: str | None,
     odliczono_przed: str | None,
+    jednorazowe_przed_programem: str | None,
     uwagi: str | None,
     kontekst: Kontekst,
 ) -> int:
@@ -11019,6 +11062,7 @@ def dodaj_strate(
         rok_powstania=rok_powstania,
         kwota_tekst=kwota,
         odliczono_przed_tekst=odliczono_przed,
+        jednorazowe_przed_programem_tekst=jednorazowe_przed_programem,
         uwagi=uwagi,
     )
 
@@ -11029,6 +11073,7 @@ def wylicz_strate_z_ksiag(
     *,
     rok_powstania: int,
     odliczono_przed: str | None,
+    jednorazowe_przed_programem: str | None,
     kontekst: Kontekst,
 ) -> int:
     """Strata wyliczona z zamkniętych ksiąg roku: ta sama funkcja co `straty z-ksiag`."""
@@ -11038,6 +11083,7 @@ def wylicz_strate_z_ksiag(
         kontekst=kontekst,
         rok_powstania=rok_powstania,
         odliczono_przed_tekst=odliczono_przed,
+        jednorazowe_przed_programem_tekst=jednorazowe_przed_programem,
     )
 
 
@@ -11824,6 +11870,27 @@ def usun_nieobecnosc_zus_rsa(
     )
 
 
+def zloz_wniosek_wyrownania_macierzynskiego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    miesiac_naleznosci: str,
+    data_porodu_tekst: str,
+) -> int:
+    """Wniosek o wyrównanie do 100 % (art. 31 ust. 4) za miesiąc bez nowego zasiłku 311: ta sama funkcja co CLI
+    `place zasilek-zus wniosek-wyrownania`. Okno i strona przekazują napisy z formularza. Zwraca numer wniosku."""
+    return uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        miesiac_naleznosci=miesiac_naleznosci,
+        data_porodu_tekst=data_porodu_tekst,
+    )
+
+
 def nieobecnosci_miesiaca_dra(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> tuple[uslugi_place.WpisNieobecnosci, ...]:
@@ -12546,6 +12613,34 @@ def usun_nabycie_ue(
 ) -> str:
     """Usuwa nabycie z UE zapisane po błędzie (CLI, okno i strona). Zwraca okres, za który było."""
     return uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst, nabycie_id=nabycie_id)
+
+
+def wycofaj_nabycie_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nabycie_id: int,
+    uzasadnienie: str,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Wycofuje nabycie zapisane z błędem, z uzasadnieniem (CLI, okno i strona). Zwraca komunikat o wyniku."""
+    return uslugi_towary_ue.wycofaj_nabycie(
+        conn, kontekst=kontekst, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie
+    )
+
+
+def wycofaj_dowod_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    uzasadnienie: str,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Wycofuje dowód wywozu faktury, z uzasadnieniem (CLI, okno i strona). Zwraca komunikat o wyniku."""
+    return uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst, faktura_sprzedazy_id=faktura_id, uzasadnienie=uzasadnienie
+    )
 
 
 def zapisz_dowod_wdt_ue(

@@ -1405,9 +1405,10 @@ class EkranVatJpk(QWidget):
             if not isinstance(wynik, WynikGeneracjiST):
                 return
             self._panel_st.ustaw_pliki([wynik.sciezka_xml])
+            uwagi = "".join(f"\n{ostrzezenie}" for ostrzezenie in wynik.ostrzezenia)
             self._etykieta_st.setText(
                 f"Zapisano: {self._opis_pliku(wynik.sciezka_xml)} — {len(wynik.dane.wiersze)} "
-                "składników w ewidencji."
+                f"składników w ewidencji.{uwagi}"
             )
 
     def _zablokuj_przyjety_plik(self) -> None:

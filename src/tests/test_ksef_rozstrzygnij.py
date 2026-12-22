@@ -1046,6 +1046,44 @@ def test_brama_uslug_domyka_ksiege_tak_samo_jak_dosylka(cfg, conn, monkeypatch, 
     assert wynik.kpir.uzupelniono_teraz is False
     assert uslugi_ksef.otwarte_proby(conn) == []
 
+def test_rozstrzygniecie_doszlej_faktury_ryczaltowca_nie_alarmuje_brakiem_kpir(cfg, conn, monkeypatch, kontekst):
+    """Faktura podatnika na ryczałcie, która doszła po przerwanej wysyłce, nie ma wpisu KPiR z założenia: ryczałt KPiR
+    nie prowadzi, a przychód idzie do ewidencji. Ta sama faktura na skali dostaje `brak_wpisu_kpir=True`, bo
+    `niezaksiegowane` ja zgłasza. Przed poprawką ryczałtowiec dostawał zdanie „NIE MA w KPiR”, a
+    `dokoncz-ksiegowanie` i tak odmawiałoby, bo nie ma czego dokończyć."""
+    from eliczydlo.podatki import profil as podatki_profil
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+    from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
+
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+    with _klient_metadanych(
+        [
+            {
+                "invoiceNumber": "FV/2026/1",
+                "ksefNumber": _KSEF_NUMBER,
+                "seller": {"nip": _NASZ_NIP},
+            }
+        ]
+    ) as klient:
+        wynik = uslugi_ksef.rozstrzygnij_probe(cfg, conn, proba_id, http=klient, kontekst=kontekst)
+
+    assert wynik.rozstrzygniecie.wynik == "doszla"
+    assert wynik.kpir.brak_wpisu_kpir is False
+    assert wynik.kpir.brak_dekretu is False
+    assert opis_ksiegi_po_doszlej(wynik.kpir) == ""
+
+
 def test_opis_ksiegi_po_doszlej_mowi_co_zostalo_w_ksiedze():
     """Okno i strona dostają ten sam opis stanu księgi po „doszła”.
 

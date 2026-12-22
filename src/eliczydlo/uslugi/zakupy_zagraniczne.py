@@ -649,13 +649,21 @@ def uzupelnij_adres_dostawcy(
             "Podaj adres dostawcy: ulicę, kod i miejscowość (K_5B).", kod="rejestr_vat.zakup_poza_ksef"
         )
     with operacja(conn, kontekst), transakcja(conn):
-        wiersz = conn.execute("SELECT zrodlo FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
+        wiersz = conn.execute(
+            "SELECT zrodlo, sprzedawca_adres FROM faktura_zakupu WHERE id = ?", (faktura_id,)
+        ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Brak faktury zakupu id={faktura_id}.", kod="rejestr_vat.zakup_poza_ksef")
         if wiersz[0] != "poza_ksef":
             raise NieprawidloweDaneError(
                 f"Faktura zakupu id={faktura_id} pochodzi z KSeF, a adres takiej faktury nie wpisuje się ręcznie.",
                 kod="rejestr_vat.zakup_poza_ksef",
+            )
+        # Adres już zapisany jest faktem z dokumentu. Nadpisanie go cicho zmieniłoby to, co JPK wykazuje.
+        if wiersz[1] is not None and str(wiersz[1]).strip():
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_id} ma już adres dostawcy. Ta usługa uzupełnia tylko brakujący adres.",
+                kod="rejestr_vat.adres_dostawcy_jest",
             )
         conn.execute("UPDATE faktura_zakupu SET sprzedawca_adres = ? WHERE id = ?", (adres_n, faktura_id))
 

@@ -3906,6 +3906,20 @@ def _forma_ryczalt_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: st
         return False
 
 
+def _wplacono_zaliczke_ryczaltu(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """Ile zapłacono zaliczki ryczałtu (rodzaj PPE) za `okres`. Przy wpłatach kwartalnych wpłata to jeden wpis
+    na dowolny miesiąc kwartału (`podatki.wplaty`), a zaliczka należy się za cały kwartał, więc suma idzie po
+    trzech miesiącach kwartału. Wołać tylko dla okresów na ryczałcie (`wplaty_kwartalne` wymaga formy ryczałtu)."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    sumy = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok)
+    if not uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
+        return sumy.get(okres, Decimal("0"))
+    pierwszy = (miesiac - 1) // 3 * 3 + 1
+    return sum(
+        (sumy.get(f"{rok}-{m:02d}", Decimal("0")) for m in range(pierwszy, pierwszy + 3)), Decimal("0")
+    )
+
+
 def _zaliczka_ryczaltu_kroku6(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3922,9 +3936,7 @@ def _zaliczka_ryczaltu_kroku6(
     pozycji (`None`), bo wtedy nic nie jest należne. Kwotę liczy ta sama usługa co `ryczalt zaliczka` i
     `ryczalt zaliczka-kwartalna`. Odmowa idzie do pozycji z powodem, a nie zastępuje kwoty zerem."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
-    zaplacono = wplaty.sumy_po_okresach(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok
-    ).get(okres, Decimal("0"))
+    zaplacono = _wplacono_zaliczke_ryczaltu(conn, okres)
     if uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
         if miesiac % 3 != 0:
             return None
@@ -4064,9 +4076,11 @@ def _platnosci_miesiaca_jdg(
     ryczalt = _forma_ryczalt_okresu(cfg, conn, okres)
     # Wpłaty ryczałtu są rodzaju PPE, nie PIT-36L: suma musi czytać ten rodzaj, inaczej zapłacona
     # zaliczka nie trafia do „Zarejestrowano”.
-    wplacono_pit = wplaty.sumy_po_okresach(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU if ryczalt else wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
-    ).get(okres, Decimal("0"))
+    wplacono_pit = (
+        _wplacono_zaliczke_ryczaltu(conn, okres)
+        if ryczalt
+        else wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok).get(okres, Decimal("0"))
+    )
     pit: ZobowiazanieDoZaplaty | None
     if ryczalt:
         pit = _zaliczka_ryczaltu_kroku6(
