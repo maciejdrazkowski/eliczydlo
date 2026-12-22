@@ -1514,6 +1514,65 @@ def test_zapisz_odnosniki_z_literowka_w_poleceniu_nic_nie_zapisuje(tmp_path: Pat
     assert any("DU/2026/9999" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
 
 
+def test_zapisz_odnosniki_aktow_inicjuje_akt_spoza_pliku_bez_podawania(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Plik ma pierwszy akt, lista dwa. Drugi dostaje wpis z całym bieżącym stanem odnośników, bez podawania w poleceniu.
+
+    Dotąd jego odnośniki liczyły się jako nieprzyjęte, więc polecenie odmawiało zapisu, a czujka zalecała polecenie,
+    które się nie udawało. Pierwszy akt zostaje bez zmian.
+    """
+    eli_vat = "DU/2004/535"
+    plik = tmp_path / "przepisy_odnosniki.json"
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    sprawdz_przepisy.zapisz_odnosniki(
+        {ELI_PIT: sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset({"DU/2026/1800"}))}, plik
+    )
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800"]))
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szczegolow(eli_vat),
+        json.dumps(
+            {
+                "announcementDate": "2004-02-11",
+                "entryIntoForce": "2004-05-01",
+                "references": {
+                    "Akty zmieniające": [{"id": "DU/2026/1901"}],
+                    "Akty wykonawcze": [{"id": "DU/2026/1902"}],
+                },
+            }
+        ),
+    )
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.zapisz_odnosniki_aktow(
+        raport,
+        zrodla,
+        akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test"), eli_vat: sprawdz_przepisy.AktBazowy("test")},
+    )
+
+    stan = sprawdz_przepisy.wczytaj_odnosniki(plik)
+    assert stan[ELI_PIT] == sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset({"DU/2026/1800"}))
+    assert stan[eli_vat] == sprawdz_przepisy.StanAktu(
+        "2004-02-11", "2004-05-01", frozenset({"DU/2026/1901", "DU/2026/1902"})
+    )
+    assert raport.ostrzezenia == []
+    assert f"{eli_vat}: zainicjowano wpis aktu w przepisy_odnosniki.json, odnośników: 2" in raport.sprawdzone
+
+
+def test_zapisz_odnosniki_aktow_bez_pliku_nadal_odmawia(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Brakujący plik to brak pamięci, nie poprawnie wczytany stan: nowe odnośniki bez podania nadal odmawiają."""
+    plik = tmp_path / "brak.json"
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800"]))
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.zapisz_odnosniki_aktow(raport, zrodla, akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")})
+
+    assert not plik.exists()
+    assert any("DU/2026/1800" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
+    assert raport.sprawdzone == []
+
+
 def test_plik_odnosnikow_w_repo_ma_stan_kazdego_aktu_bazowego() -> None:
     """Plik zapisany `--zapisz-odnosniki`: bez wpisu aktu czujka ostrzega przy każdym biegu."""
     plik = Path(sprawdz_przepisy.__file__).resolve().parent / "przepisy_odnosniki.json"
