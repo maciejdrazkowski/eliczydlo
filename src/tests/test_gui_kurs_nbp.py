@@ -162,6 +162,21 @@ def test_zmiana_waluty_czysci_kurs_pobrany_z_nbp(qtbot, watek_gotowy, pomost_zad
     assert dialog._tabela.text() == ""
 
 
+def test_odpowiedz_nbp_cudzego_dialogu_nie_trafia_w_pola(qtbot, watek_gotowy, pomost_zadan):
+    """C104#6. Dwa dialogi zakupu zagranicznego. Zapytanie NBP zlecone przez pierwszy (zamknięty) dialog ma jego id.
+    Drugi dialog nie może go przyjąć jako swojego: id jest unikalny dla instancji, więc odpowiedź odrzucana
+    jest na wejściu. Gdyby id było wspólne, kurs dostałby się do pola i sprawdzenie wyniku ruszyłoby zamiast powrotu.
+    Dane: brak fałszywych kursów, wynik to zwykły obiekt, którego dialog nie powinien w ogóle dotknąć."""
+    pierwszy, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    drugi, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    assert pierwszy._id_kurs_nbp != drugi._id_kurs_nbp
+
+    drugi._wynik_gotowy(pierwszy._id_kurs_nbp, object())
+
+    assert drugi._kurs.text() == ""
+    assert drugi._tabela.text() == ""
+
+
 def test_bez_waluty_nic_nie_zleca(qtbot, watek_gotowy, pomost_zadan):
     dialog, pomost = _dialog(qtbot, watek_gotowy, pomost_zadan)
     dialog._waluta.setText("")
