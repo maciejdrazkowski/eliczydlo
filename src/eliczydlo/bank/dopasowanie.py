@@ -664,7 +664,8 @@ def waluta_wyciagu(conn: sqlite3.Connection, rachunek_wlasny: str) -> str | None
         "SELECT waluta FROM rachunek_bankowy WHERE iban_znormalizowany = ?",
         (_klucz_iban(rachunek_wlasny),),
     ).fetchone()
-    return None if wiersz is None else wiersz["waluta"]
+    # Jedyna kolumna zapytania; połączenie nie ma `row_factory = sqlite3.Row`, więc po pozycji.
+    return None if wiersz is None else wiersz[0]
 
 
 def _powod_braku_waluty(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
@@ -811,7 +812,6 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
             kandydat = dopasuj_pozycje(conn, p["id"])
             if (
                 kandydat is not None
-                and kandydat.pewnosc == "pewne"
                 and kandydat.typ == "zakup"
                 and _brak_odpowiedzi_mpp(conn, p, kandydat.faktura_id)
             ):
