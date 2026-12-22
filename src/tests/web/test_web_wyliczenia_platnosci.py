@@ -36,6 +36,10 @@ def test_wyliczenia_zgodne_z_adapterem_i_cli(
         # Krok 4 bez profilu VAT stoi, więc JDG dostaje profil przed przychodem.
         oznacz_profil_vat(baza_ksiegowa)
         zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+        # Nieznane P_39 za OKRES to odmowa, nie zero: deklaracja poza programem, wpisana jawnie jako zero.
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(
+            baza_ksiegowa, OKRES, "0", kontekst=kontekst_testowy("P_39 zero sceny wyliczen JDG")
+        )
     stan = polecenia.pobierz_stan_rozliczenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     odp = klient.get(f"/wyliczenia?okres={OKRES}")
     assert odp.status_code == 200
@@ -105,9 +109,11 @@ def test_wyliczenia_spolki_z_okresem_i_kartoteka_cit_nie_odmawiaja_kpir(
     assert dane.pozycje
     for pozycja in dane.pozycje:
         assert pozycja.nazwa in tekst and kwota_lub_tekst(pozycja.kwota, pozycja.kwota_tekst) in tekst
-    # Zaliczka CIT za wrzesień: dochód narastająco 1 000,00 zł (700 Ma), stawka 9 % = 90,00 zł, zapłacono 0,00 zł.
+    # Zaliczka CIT za wrzesień: scena zasiewu ma też marzec (700 Ma 1 000,00 zł) i kwiecień (402 Wn 400,00 zł),
+    # więc dochód narastająco to 1 600,00 zł, podatek 9 % = 144,00 zł. Różnica nie przekracza progu 1 000 zł
+    # z art. 25 ust. 18 ustawy o CIT (`podatki.cit`, `nalezna_za_miesiac`), więc zaliczka do wpłaty wynosi 0,00 zł.
     cit = [pozycja for pozycja in dane.pozycje if pozycja.nazwa == "Zaliczka CIT"]
-    assert [pozycja.kwota_tekst for pozycja in cit] == ["90,00 zł"]
+    assert [pozycja.kwota_tekst for pozycja in cit] == ["0,00 zł"]
     assert f"Razem do zapłaty: {kwota_lub_tekst(dane.razem, dane.razem_tekst)}" in tekst
 
 
@@ -159,6 +165,10 @@ def test_okres_domyslny_to_poprzedni_miesiac_wedlug_zegara_strony(klient, csrf_s
 def test_zrodla_wyliczen_pokazuja_zakup_towarow_i_koszty_uboczne(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     oznacz_profil_vat(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    # Nieznane P_39 za OKRES to odmowa, nie zero: deklaracja poza programem, wpisana jawnie jako zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        baza_ksiegowa, OKRES, "0", kontekst=kontekst_testowy("P_39 zero sceny zrodel wyliczen")
+    )
     # Fikcyjny zakup 10 000,00 zł i koszt uboczny 250,00 zł; kol. 16 zostaje zerem.
     baza_ksiegowa.execute(
         "UPDATE kpir_wpis SET kol12_zakup_towarow = '10000.00', kol13_koszty_uboczne_zakupu = '250.00' WHERE miesiac = ?",

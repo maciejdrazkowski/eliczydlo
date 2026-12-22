@@ -11,7 +11,16 @@ from datetime import date
 import pytest
 
 from eliczydlo.bledy import FakturyError
+from eliczydlo.core import db
 from eliczydlo.faktury import wystaw
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
 
 
 def _zawieszenie_luty_marzec(conn) -> None:

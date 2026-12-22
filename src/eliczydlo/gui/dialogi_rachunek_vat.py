@@ -251,7 +251,14 @@ class DialogRachunekVat(QDialog):
         uklad.addWidget(self._komunikat)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for pole in (_POL_LISTA_WNIOSKOW, _POL_LISTA_OBNIZEN, _POL_WNIOSEK, _POL_POSTANOWIENIE, _POL_OBNIZENIE):
+        for pole in (
+            _POL_LISTA_WNIOSKOW,
+            _POL_LISTA_OBNIZEN,
+            _POL_WNIOSEK,
+            _POL_POSTANOWIENIE,
+            _POL_OBNIZENIE,
+            _POL_USUN_OBNIZENIE,
+        ):
             self._watek.router_bledow.zarejestruj(pole, self._blad)
 
     @staticmethod
@@ -308,7 +315,7 @@ class DialogRachunekVat(QDialog):
         self._obnizenia.setRowCount(len(obnizenia))
         for indeks, o in enumerate(obnizenia):
             wartosci = (
-                o.okres if not o.nieaktualne else f"{o.okres} (do przeliczenia: P_51 {o.p_51_deklaracji} zł)",
+                o.okres if not o.nieaktualne else f"{o.okres} (do przeliczenia: P_51 {o.p_51_niezgodny} zł)",
                 str(o.zobowiazanie),
                 o.data_zaplaty.isoformat(),
                 o.termin.isoformat(),

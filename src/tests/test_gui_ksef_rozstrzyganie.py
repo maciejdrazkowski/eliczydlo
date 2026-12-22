@@ -17,9 +17,12 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+import base64
+import hashlib
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 import pytest
@@ -138,6 +141,15 @@ def _zasiej_otwarta_probe(
     )
     conn.commit()
     return int(szkic.id), int(kursor.lastrowid), szkic.numer
+
+def _zapisz_xml_faktury(conn: sqlite3.Connection, faktura_id: int, katalog: Path) -> str:
+    """Zapisuje XML faktury na dysk (rozstrzygnięcie porównuje skrót z naszym plikiem) i zwraca skrót SHA-256
+    base64, jaki KSeF podawałby w metadanych."""
+    sciezka = katalog / f"faktura-{faktura_id}.xml"
+    sciezka.write_bytes(b"<Faktura>test rozstrzygania</Faktura>")
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+    conn.commit()
+    return base64.b64encode(hashlib.sha256(sciezka.read_bytes()).digest()).decode("ascii")
 
 def _mock_auth_i_metadane(faktury_metadanych: list[dict]):
     """Mock WYŁĄCZNIE łańcucha `ksef.auth.uwierzytelnij` + zapytania o
@@ -305,11 +317,12 @@ def test_zapytaj_ksef_wynik_doszla(qtbot, tmp_path, watek_gotowy, pomost_zadan, 
     conn = watek.conn
     okna = _przechwyc_okna(monkeypatch)
 
-    _, proba_id, numer = _zasiej_otwarta_probe(
+    faktura_id, proba_id, numer = _zasiej_otwarta_probe(
         conn, 2026, rozpoczeto_ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     )
+    skrot = _zapisz_xml_faktury(conn, faktura_id, tmp_path)
     handler = _mock_auth_i_metadane(
-        [{"invoiceNumber": numer, "ksefNumber": "KSEF-MOCK-0001", "seller": {"nip": _FIRMA_NIP}}]
+        [{"invoiceNumber": numer, "ksefNumber": "KSEF-MOCK-0001", "seller": {"nip": _FIRMA_NIP}, "invoiceHash": skrot}]
     )
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as klient:
@@ -791,7 +804,7 @@ def test_zdanie_stanu_6_przezywa_automatyczne_odswiezenie_listy(
     assert dialog._tabela.rowCount() == 1, "Próba miała zostać otwarta."
 
 def test_stan_6_ustepuje_przy_ponownym_zapytaniu(
-    qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu, monkeypatch
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, zapadka_okien_bledu, monkeypatch
 ):
     """Jedyny gest zdejmujący zdanie stanu 6 to NOWE zapytanie. Bez tego
     komunikat zostawałby na ekranie do końca życia dialogu, także wtedy,
@@ -799,7 +812,7 @@ def test_stan_6_ustepuje_przy_ponownym_zapytaniu(
     cfg, watek = watek_gotowy
     conn = watek.conn
     _wycisz_okna(monkeypatch)
-    _, _, numer = _zasiej_otwarta_probe(
+    faktura_id, _, numer = _zasiej_otwarta_probe(
         conn, 2026, rozpoczeto_ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     )
 
@@ -821,8 +834,9 @@ def test_stan_6_ustepuje_przy_ponownym_zapytaniu(
     assert dialog._ksef_niedostepny is True
 
     # Łącze wraca: ten sam dialog, klient który odpowiada.
+    skrot = _zapisz_xml_faktury(conn, faktura_id, tmp_path)
     handler = _mock_auth_i_metadane(
-        [{"invoiceNumber": numer, "ksefNumber": "KSEF-MOCK-0001", "seller": {"nip": _FIRMA_NIP}}]
+        [{"invoiceNumber": numer, "ksefNumber": "KSEF-MOCK-0001", "seller": {"nip": _FIRMA_NIP}, "invoiceHash": skrot}]
     )
     with httpx.Client(transport=httpx.MockTransport(handler)) as klient:
         dialog._http = klient

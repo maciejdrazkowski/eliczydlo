@@ -150,7 +150,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
                 "okresy": [{"id": str(numer), "etykieta": opis} for numer, opis in z.okresy],
                 "token": operacje.nowy_token(),
             }
-            for z in polecenia.zaliczki_cit_bez_okresu(kon.conn, kontekst=kontekst)
+            for z in polecenia.zaliczki_cit_bez_okresu(kon.cfg, kon.conn, kontekst=kontekst)
         ],
         "wybory_statusu": list(polecenia.WYBORY_STATUSU_CIT.items()),
         "wybory_zaliczek": list(polecenia.WYBORY_ZALICZEK_CIT.items()),

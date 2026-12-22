@@ -589,7 +589,7 @@ class EkranDeklaracjePlace(QWidget):
             f"{opis_pliku(w.sciezka, tryb_zdalny=tryb)}, SHA-256 {w.sha256}" for w in wystawienie.wyniki
         )
         linie.extend(
-            f"Pominięto {w.imie} {w.nazwisko} (PESEL {w.pesel_zamaskowany}): PIT-11 już wydany."
+            f"Pominięto {w.imie} {w.nazwisko} (PESEL {w.pesel_zamaskowany}): informacja już wydana."
             for w in wystawienie.pominiete
         )
         linie.extend(
@@ -1303,7 +1303,8 @@ class EkranDeklaracjePlace(QWidget):
             self,
             "Wystawienie PIT-11",
             f"Wystawić PIT-11 za {rok} r. dla {zakres}? Partia z jednym brakiem adresu "
-            "albo urzędu nie wychodzi w całości.",
+            "albo urzędu nie wychodzi w całości. Osoba z pozycją bez rodzaju umowy albo dziełem z prawami "
+            "autorskimi zostanie pominięta i wymieniona w wyniku.",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return
