@@ -114,11 +114,10 @@ systemd-run --quiet --wait --pipe --collect --service-type=exec --expand-environ
 	-p "WorkingDirectory=$repo/src" \
 	"${srodowisko[@]}" \
 	/bin/sh -c 'mkdir -p "$TMPDIR" && "$0" -m pytest --version && exec "$0" scripts/bramka.py' "$venv/bin/python" \
-	2>&1 | tee "$log"
+	2>&1 | runuser -u eliczydlo -- tee "$log"
 kod="${PIPESTATUS[0]}"
 set -e
 rm -rf "$tmp"
-chown eliczydlo:eliczydlo "$log"
-pominiete="$(grep -Eo '[0-9]+ skipped' "$log" | tail -n 1 || true)"
+pominiete="$(runuser -u eliczydlo -- grep -Eo '[0-9]+ skipped' "$log" | tail -n 1 || true)"
 info "koniec: tryb=$tryb kod=$kod ${pominiete:+pominięte: $pominiete}"
 exit "$kod"

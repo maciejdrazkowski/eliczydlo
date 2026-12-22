@@ -1056,6 +1056,17 @@ def test_sprawdzenie_pyside6_i_znacznik_gotowe_nie_biegna_jako_root():
         assert not (wiersz.lstrip().startswith("touch") or "\"$venv/bin/python\" -c 'import PySide6'" in wiersz and "instalacja" not in wiersz), wiersz
 
 
+def test_log_bramki_zapisuje_i_czyta_uzytkownik_eliczydlo_a_root_nie_dotyka_sciezki_logu():
+    """Log biegu zapisuje `tee` i czyta `grep` jako eliczydlo, który ma prawo zapisu w swoim katalogu. Gdyby robił to
+    root, podłożone przez eliczydlo dowiązanie `$log` kierowałoby zapis (i `chown` roota) na dowolny plik. Dlatego
+    nie ma `chown` roota na `$log`, a potok idzie przez `runuser -u eliczydlo`."""
+    tekst = (DEPLOY / "bramka_serwer.sh").read_text(encoding="utf-8")
+    assert '2>&1 | runuser -u eliczydlo -- tee "$log"' in tekst
+    assert 'runuser -u eliczydlo -- grep -Eo' in tekst
+    assert 'chown eliczydlo:eliczydlo "$log"' not in tekst
+    assert '| tee "$log"' not in tekst
+
+
 def test_instalacja_venv_bramki_biegnie_jako_eliczydlo_w_izolacji():
     """`pip install -e` uruchamia backend budowania z commita, więc ten krok idzie jak bieg: jako
     eliczydlo, z tymi samymi ukryciami (`InaccessiblePaths`), nie jako root. Sieć zostaje tylko na czas
