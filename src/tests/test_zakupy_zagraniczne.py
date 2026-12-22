@@ -705,8 +705,13 @@ def test_faktura_sprzed_migracji_bez_prawa_blokuje_jpk_do_wyboru(cfg, conn):
     )
     assert jpk_dane.zbierz(conn, "2026-09").k_43 == Decimal("0")
 
+    # Zmiana z „brak” na „pelne” w innym miesiącu niż import to poprawa błędu (rodzaj wymagany od 362546fe).
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="pelne",
+        rodzaj_zmiany="poprawa_bledu",
     )
     dane = jpk_dane.zbierz(conn, "2026-09")
     assert (dane.k_29, dane.k_30, dane.k_42, dane.k_43) == (
@@ -746,7 +751,11 @@ def test_zmiana_prawa_faktury_sprzed_poprawki_nie_zdejmuje_vat_z_kosztu(cfg, con
     assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
 
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="pelne",
+        rodzaj_zmiany="poprawa_bledu",
     )
 
     assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
@@ -762,7 +771,11 @@ def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg
     assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
 
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="brak",
+        rodzaj_zmiany="poprawa_bledu",
     )
 
     assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
@@ -772,20 +785,29 @@ def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg
 def test_zmiana_prawa_po_zaksiegowaniu_w_tej_galezi_zdejmuje_i_dopisuje_vat(cfg, conn):
     # Zapis w tej gałęzi: "brak" daje koszt 12 300 zł (netto i cały VAT). Zmiana na "pełne" zdejmuje 2 300 zł,
     # a powrót na "brak" dopisuje je z powrotem. Druga zmiana czyta VAT po pierwszej korekcie, nie zapis sprzed niej.
-    # W grudniu 2026 nie ma kosztów, więc zdjęty VAT idzie do przychodu (kol. 10), a dopisany do kosztu (kol. 15).
+    # Korekta idzie w miesiąc importu (wrzesień 2026), a nie w miesiąc zmiany: tam są koszty, więc zdjęcie VAT
+    # zmniejsza kol. 15 (bez przychodu w kol. 10), a powrót na „brak” dopisuje go z powrotem do kol. 15.
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="brak")
     assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
 
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="pelne",
+        rodzaj_zmiany="poprawa_bledu",
     )
-    assert _wpisy_korekty_kosztu(conn) == [(Decimal("2300"), Decimal("0"))]
+    assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("-2300"))]
 
     zakupy_zagraniczne.ustaw_odliczenie(
-        conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="brak",
+        rodzaj_zmiany="poprawa_bledu",
     )
-    assert _wpisy_korekty_kosztu(conn) == [(Decimal("2300"), Decimal("0")), (Decimal("0"), Decimal("2300"))]
+    assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("-2300")), (Decimal("0"), Decimal("2300"))]
     assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
 
 

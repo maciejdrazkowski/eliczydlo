@@ -64,9 +64,10 @@ def _zakup_eur(
 
 
 def _wiersz_rejestru(conn: sqlite3.Connection, faktura_id: int) -> tuple:
-    return conn.execute(
+    # Usługi zostawiają `sqlite3.Row` w połączeniu (wyciek `row_factory`); asercja porównuje krotki.
+    return tuple(conn.execute(
         "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
-    ).fetchone()
+    ).fetchone())
 
 
 def test_rejestr_przelicza_netto_i_vat_kursem_vat(conn):
@@ -183,9 +184,9 @@ def test_uzupelnienie_dopisuje_kurs_vat_gdy_pit_jest_juz_w_fakturze(conn, monkey
 
     assert wynik.zrodlo == "zapisany"
     assert wynik.kurs_vat == Decimal("4.3000")
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT kurs_vat, data_obowiazku FROM faktura_zakupu WHERE id = ?", (fid,)
-    ).fetchone() == ("4,3000", "2026-09-01")
+    ).fetchone()) == ("4,3000", "2026-09-01")
     rv_model.zasilanie_zakup(conn, fid, prawo_do_odliczenia="pelne")
     assert _wiersz_rejestru(conn, fid) == ("4300.00", "989.00")
 
