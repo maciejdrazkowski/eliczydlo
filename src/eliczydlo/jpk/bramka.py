@@ -346,7 +346,14 @@ def _init_upload(
     )
     if odpowiedz.status_code >= 400:
         raise _blad_odpowiedzi(odpowiedz, "InitUpload", decyzja=True)
-    dane = odpowiedz.json()
+    # 2xx bez obiektu JSON (np. strona z proxy) to odpowiedź spoza kontraktu, a nie wyjątek dekodowania:
+    # `_przed_zgloszeniem` zamienia ją na `KOD_NIE_ZGLOSZONO`, bo FinishUpload nie doszedł.
+    try:
+        dane = odpowiedz.json()
+    except ValueError:
+        dane = None
+    if not isinstance(dane, dict):
+        raise _nieoczekiwana_odpowiedz("InitUpload", "treści JSON (obiektu)", odpowiedz)
     numer = dane.get("ReferenceNumber")
     if not isinstance(numer, str) or not numer.strip():
         raise _nieoczekiwana_odpowiedz("InitUpload", "ReferenceNumber", odpowiedz)

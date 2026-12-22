@@ -289,6 +289,11 @@ POWOD_CERTYFIKAT_NIESPRAWDZONY = (
     "nie został sprawdzony, bo ten odczyt idzie z kopii ksiąg, a certyfikat KSeF leży w sekretach serwera. "
     "Sprawdza go skrzynka czytana z serwera, czyli okno połączone z serwerem."
 )
+#: Powód w pasie źródeł i w `bledy_zrodel` dla korekty art. 89b liczonej z kopii (XML faktury zakupu leży na serwerze).
+POWOD_KOREKTA_NIESPRAWDZONA = (
+    "nie została policzona, bo termin faktury zakupu jest w XML na serwerze, a ten odczyt idzie z kopii ksiąg. "
+    "Korektę pokaże skrzynka czytana z serwera, czyli okno połączone z serwerem."
+)
 
 
 def _termin_tekst(termin: date, dzisiaj: date) -> str:
@@ -3394,7 +3399,7 @@ def _obowiazki_likwidacji_bez_terminu(otwarta: uslugi_likwidacja.Likwidacja) -> 
 
 
 def _pozycje_zaleglosci(
-    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, *, z_kopii: bool
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Obowiązki PO TERMINIE — z tej
     samej funkcji, co polecenie `rozliczenie zaleglosci` i karta Pulpitu
@@ -3404,7 +3409,7 @@ def _pozycje_zaleglosci(
     Okres, dla którego program nie umiał rozstrzygnąć, czy obowiązek
     istnieje (`nie_sprawdzono`), idzie jako pozycja `Do decyzji` BEZ
     daty — milczenie wyglądałoby jak „nic nie zalega” (reguła 5)."""
-    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj)
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj, z_kopii=z_kopii)
     koniec = _koniec_podmiotu(cfg, conn)
     pozycje = [
         PozycjaSkrzynki(
@@ -7128,6 +7133,8 @@ def skrzynka_pracy(
     `certyfikat_sprawdzony=False` to liczenie na kopii bez połączenia z serwerem: certyfikat KSeF
     leży w sekretach serwera, więc źródło „Certyfikat KSeF” się nie liczy, a jego brak trafia do
     `bledy_zrodel` z powodem. Nie ma wtedy ani pozycji certyfikatu, ani zapewnienia, że go nie ma.
+    Ta sama kopia nie ma XML faktur zakupu, więc korekta art. 89b też nie jest liczona i trafia do
+    `bledy_zrodel` jako niepoliczona, a nie znika po cichu.
 
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
@@ -7140,10 +7147,13 @@ def skrzynka_pracy(
     pozycje: list[PozycjaSkrzynki] = []
     bledy: list[tuple[str, str]] = []
     zrodla_certyfikatu: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = ()
+    zrodla_korekt_nabywcy: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = ()
     if certyfikat_sprawdzony:
         zrodla_certyfikatu = (("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),)
+        zrodla_korekt_nabywcy = (("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),)
     else:
         bledy.append(("Certyfikat KSeF", POWOD_CERTYFIKAT_NIESPRAWDZONY))
+        bledy.append(("Korekta art. 89b", POWOD_KOREKTA_NIESPRAWDZONA))
 
     zrodla: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = (
         ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, jawny=okres_jawny)),
@@ -7152,7 +7162,8 @@ def skrzynka_pracy(
         ("Likwidacja", lambda: _pozycje_likwidacji_bez_terminu(cfg, conn)),
         ("Zamknięcie okresu przed likwidacją", lambda: _pozycje_zamkniecia_przed_likwidacja(conn, dzisiaj)),
         ("Dosyłki offline24", lambda: _pozycje_offline_niedoslane(conn, dzisiaj)),
-        ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj)),
+        # Bez certyfikatu skrzynka liczy się z kopii laptopa; zaległości VAT bez XML zakupu idą wtedy do nie_sprawdzono.
+        ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj, z_kopii=not certyfikat_sprawdzony)),
         ("Raty decyzji", lambda: _pozycje_rat_decyzji(conn, dzisiaj)),
         ("Nadpłaty", lambda: _pozycje_nadplat(conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
@@ -7180,7 +7191,7 @@ def skrzynka_pracy(
         ("VAT-UE", lambda: _pozycje_vat_ue(cfg, conn, okres, dzisiaj)),
         ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),
         ("IOSS", lambda: _pozycje_ioss(conn, dzisiaj)),
-        ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),
+        *zrodla_korekt_nabywcy,
         ("Wyjaśnienia korekt VAT", lambda: _pozycje_wyjasnien_korekt(conn, okres, dzisiaj)),
         ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
         ("Call-off po terminie", lambda: _pozycje_call_off(conn, dzisiaj)),

@@ -1285,3 +1285,36 @@ def test_bez_certyfikatu_zrodlo_zglasza_niesprawdzone_i_nie_czyta_sekretow(cfg: 
 
     (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Certyfikat KSeF"]
     assert powod == skrzynka.POWOD_CERTYFIKAT_NIESPRAWDZONY
+
+
+def test_na_kopii_korekta_89b_zglasza_niepoliczona_zamiast_zniknac(cfg: Konfiguracja, conn):
+    """Kopia nie ma XML faktur zakupu, z których bierze się termin korekty art. 89b. Skrzynka czytana z kopii
+    nie liczy tej korekty i mówi to w `bledy_zrodel`, a nie milczy jak przy braku pliku na laptopie."""
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ, certyfikat_sprawdzony=False)
+
+    (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Korekta art. 89b"]
+    assert powod == skrzynka.POWOD_KOREKTA_NIESPRAWDZONA
+    assert not [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-89b:")]
+
+
+def test_zakup_bez_xml_na_kopii_nie_kladzie_skrzynki_a_pozostale_zrodla_sie_licza(cfg: Konfiguracja, conn, tmp_path):
+    """Reguła dla skrzynki z kopii: zakup, którego XML wpisany w bazie nie istnieje (tak jest na laptopie), nie
+    przerywa skrzynki. Źródło, które czyta XML, trafia do `bledy_zrodel` z nazwą i powodem, a pozostałe źródła
+    dalej zwracają wynik. Wynik to obiekt `Skrzynka`, a nie wyjątek."""
+    from eliczydlo.rejestr_vat import model as rv  # noqa: PLC0415 — test potrzebuje wpisu rejestru zakupu
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu  # noqa: PLC0415
+
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(tmp_path / "brak.xml"), faktura))
+    conn.commit()
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 4, 15), certyfikat_sprawdzony=False)
+
+    assert isinstance(wynik, skrzynka.Skrzynka)
+    nazwy_bledow = {nazwa for nazwa, _ in wynik.bledy_zrodel}
+    assert "Certyfikat KSeF" in nazwy_bledow
+    assert "Korekta art. 89b" in nazwy_bledow
+    assert not [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-89b:")]
+    assert wynik.liczniki[0][0] == "Wszystkie"
