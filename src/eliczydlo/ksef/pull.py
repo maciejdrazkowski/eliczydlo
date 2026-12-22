@@ -342,6 +342,10 @@ def _waliduj_xsd(walidator: WalidatorXSD, xml_bytes: bytes) -> tuple[str, list[s
     return ("ok", []) if wynik.ok else ("blad", wynik.bledy)
 
 
+def _skrot_b64(xml_bytes: bytes) -> str:
+    return b64encode(sha256(xml_bytes).digest()).decode("ascii")
+
+
 def _wstaw_fakture(
     conn: sqlite3.Connection,
     meta: dict,
@@ -355,7 +359,7 @@ def _wstaw_fakture(
     kurs: nbp.WynikKursu | None,
     istniejacy_dokument_id: int | None,
 ) -> None:
-    hash_lokalny = b64encode(sha256(xml_bytes).digest()).decode("ascii")
+    hash_lokalny = _skrot_b64(xml_bytes)
     hash_zgodny = None if hash_naglowek is None else int(hash_lokalny == hash_naglowek)
 
     seller = meta.get("seller", {})
@@ -616,6 +620,11 @@ def pull(
                         continue
                     sciezka_xml = _sciezka_xml(cfg, meta)
                     status_xsd, bledy_xsd = _waliduj_xsd(walidator, xml_bytes)
+                    if hash_naglowek is not None and hash_naglowek != _skrot_b64(xml_bytes):
+                        # Bajty nie zgadzają się z własnym skrótem KSeF, więc nie wiadomo, czy to to, co przyjęto.
+                        # Idą do kwarantanny (oryginał zapisany), a nie do `ok`, bez cichego przejścia.
+                        status_xsd = "blad"
+                        bledy_xsd = [*bledy_xsd, "skrót SHA-256 pobranego XML nie zgadza się z nagłówkiem KSeF"]
                     kurs = _kurs_dla_faktury(meta, kursy_client)
 
                     with transakcja(conn):

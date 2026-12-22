@@ -274,8 +274,9 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   Teraz" z `pobieranie-faktur/hwm.md` (CIRFMF/ksef-api) — duplikaty odfiltrowane po `nr_ksef`.
 - **Idempotencja**: `nr_ksef` jest kluczem naturalnym (`UNIQUE` w `faktura_zakupu`); faktura już
   obecna w bazie nigdy nie jest pobierana ponownie.
-- **Kwarantanna**: faktura niezgodna z XSD FA(3) jest mimo to zapisana (oryginał = dowód) i
-  oznaczona `status_walidacji_xsd='blad'` z listą błędów — nie przerywa reszty pull-a.
+- **Kwarantanna**: faktura niezgodna z XSD FA(3) albo z własnym skrótem SHA-256 z nagłówka KSeF
+  (`x-ms-meta-hash`) jest mimo to zapisana (oryginał = dowód) i oznaczona
+  `status_walidacji_xsd='blad'` z listą błędów — nie przerywa reszty pull-a.
 - **Kurs i okres**: faktura w walucie obcej dostaje przy odbiorze kurs średni NBP z ostatniego dnia
   roboczego przed wystawieniem (`kurs_nbp`, `tabela_nbp`, `netto_pln`, art. 11a ust. 2 PIT). Brak
   kursu (NBP nie odpowiedział) nie wycofuje odbioru; KPiR odmówi księgowania tej faktury, dopóki

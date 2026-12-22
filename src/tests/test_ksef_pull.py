@@ -494,6 +494,105 @@ def test_pull_niezgodna_ze_schema_trafia_do_kwarantanny_nie_przerywa(cfg):
     assert sciezka.read_bytes() == XML_ZLAMANY
 
 
+def test_pull_niezgodny_skrot_naglowka_trafia_do_kwarantanny_z_oryginalem(cfg):
+    """R105#5: XML przechodzi XSD, ale jego SHA-256 nie zgadza się z `x-ms-meta-hash` z KSeF. Faktura nie wchodzi
+    jako `ok` ani do `nowe`; oryginał zostaje na dysku, a `hash_sha256_zgodny` = 0."""
+    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    skrot_innego_pliku = base64.b64encode(hashlib.sha256(b"inny plik").digest()).decode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": "2026-08-02T00:00:00+00:00", "invoices": [meta]},
+            )
+        if request.url.path.endswith(f"/invoices/ksef/{KSEF_ZAKUPU}"):
+            return httpx.Response(
+                200, content=xml_bytes, headers={"content-type": "application/xml", "x-ms-meta-hash": skrot_innego_pliku}
+            )
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    wynik = _pull(cfg, srodowisko="test", client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+    assert wynik.nowe == []
+    assert wynik.kwarantanna == [KSEF_ZAKUPU]
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersz = conn.execute(
+            "SELECT status_walidacji_xsd, bledy_walidacji_xsd, hash_sha256_zgodny FROM faktura_zakupu WHERE nr_ksef = ?",
+            (KSEF_ZAKUPU,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert wiersz["status_walidacji_xsd"] == "blad"
+    assert "SHA-256" in wiersz["bledy_walidacji_xsd"]
+    assert wiersz["hash_sha256_zgodny"] == 0
+    sciezka = cfg.katalog_glowny / "20_BIEZACE" / "2026" / "koszty" / f"{KSEF_ZAKUPU}.xml"
+    assert sciezka.read_bytes() == xml_bytes
+
+
+def test_punkt_ciaglosci_nie_idzie_gdy_pobranie_w_oknie_padnie(cfg):
+    """R105#4: pobranie XML drugiej faktury w oknie pada na 500. Punkt ciągłości zostaje na poprzedniej wartości,
+    pierwsza faktura zostaje zapisana, a następny pull dociąga drugą i nie dubluje pierwszej."""
+    xml_a = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta_a = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    xml_b = _fa3_xml("2222222222", "FV/2/08/2026")
+    meta_b = _meta("2222222222-20260801-010080615740-B2", "FV/2/08/2026", "2222222222", "2026-08-02T00:00:00+00:00")
+    stan: dict = {"hwm": "2026-08-05T00:00:00+00:00", "faktury": [], "b_pada": True}
+
+    def z_naglowkiem(xml: bytes) -> httpx.Response:
+        skrot = base64.b64encode(hashlib.sha256(xml).digest()).decode()
+        return httpx.Response(200, content=xml, headers={"content-type": "application/xml", "x-ms-meta-hash": skrot})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": stan["hwm"], "invoices": stan["faktury"]},
+            )
+        if request.url.path.endswith(f"/invoices/ksef/{meta_a['ksefNumber']}"):
+            return z_naglowkiem(xml_a)
+        if request.url.path.endswith(f"/invoices/ksef/{meta_b['ksefNumber']}"):
+            if stan["b_pada"]:
+                return httpx.Response(500, json={"status": {"code": 500, "description": "awaria"}})
+            return z_naglowkiem(xml_b)
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    _pull(cfg, srodowisko="test", client=client)  # punkt 2026-08-05, bez faktur
+
+    stan["faktury"] = [meta_a, meta_b]
+    stan["hwm"] = "2026-08-10T00:00:00+00:00"
+    with pytest.raises(KsefError):
+        _pull(cfg, srodowisko="test", client=client)
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert ksef_pull._pobierz_stan(conn, "test") == datetime(2026, 8, 5, tzinfo=timezone.utc)
+        assert conn.execute("SELECT count(*) FROM faktura_zakupu WHERE nr_ksef = ?", (meta_a["ksefNumber"],)).fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM faktura_zakupu WHERE nr_ksef = ?", (meta_b["ksefNumber"],)).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+    stan["b_pada"] = False
+    wynik = _pull(cfg, srodowisko="test", client=client)
+    assert wynik.nowe == [meta_b["ksefNumber"]]
+    assert wynik.juz_znane_pominiete == 1
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert ksef_pull._pobierz_stan(conn, "test") == datetime(2026, 8, 10, tzinfo=timezone.utc)
+    finally:
+        conn.close()
+
+
 def test_pull_zapisuje_i_wznawia_od_punktu_ciaglosci(cfg):
     """Drugi pull startuje od `permanentStorageHwmDate` zapisanego przy
     pierwszym, nie od `data_rozpoczecia` z configu."""
@@ -659,6 +758,38 @@ def test_pull_od_daty_pozniejszy_niz_punkt_ciaglosci_nie_przesuwa_go(cfg):
     _pull(cfg, srodowisko="test", od_daty=date(2026, 8, 20), client=client)
 
     assert zapytane_od[1].startswith("2026-08-20")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        punkt = ksef_pull._pobierz_stan(conn, "test")
+    finally:
+        conn.close()
+    assert punkt == datetime(2026, 8, 10, tzinfo=timezone.utc)
+
+
+def test_pull_od_daty_wczesniejszy_niz_punkt_cofa_okno(cfg):
+    """R105#3. Zapisany punkt to 2026-08-10 (HWM pierwszego pobrania). Ręczny `od_daty` 2026-08-01 cofa okno: zapytanie
+    zaczyna się 1.08, a punkt zostaje na 10.08, bo HWM z KSeF go nie przesuwa. Zegar testu stoi na 2026-08-26."""
+    zapytane_od: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            import json
+
+            zapytane_od.append(json.loads(request.content)["dateRange"]["from"])
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": "2026-08-10T00:00:00+00:00", "invoices": []},
+            )
+        raise AssertionError(request.url)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    _pull(cfg, srodowisko="test", client=client)
+    _pull(cfg, srodowisko="test", od_daty=date(2026, 8, 1), client=client)
+
+    assert zapytane_od[1].startswith("2026-08-01")
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
         punkt = ksef_pull._pobierz_stan(conn, "test")
