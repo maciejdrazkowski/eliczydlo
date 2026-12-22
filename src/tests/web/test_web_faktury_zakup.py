@@ -2372,10 +2372,12 @@ def test_regula_z_zlym_nipem_zwalnia_token_i_poprawka_sie_uda(
         "srodek_trwaly": "nie",
     }
 
+    # Odmowa `odpowiedz_wyniku` ma status 200 jak w pulpicie (okres_miesiaca.py), a treść niesie `blad`.
     odmowa = klient.post("/faktury-zakup/regula-dodaj", data={**dane, "nip": "111"})
     poprawka = klient.post("/faktury-zakup/regula-dodaj", data={**dane, "nip": "1112223344"})
 
-    assert odmowa.status_code == 400, odmowa.text
+    assert odmowa.status_code == 200, odmowa.text
+    assert 'class="blad"' in odmowa.text
     assert "dziesięcioma cyframi" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
     assert poprawka.status_code == 200, poprawka.text
@@ -2388,6 +2390,18 @@ def test_regula_z_zlym_nipem_zwalnia_token_i_poprawka_sie_uda(
 def test_usuniecie_nieznanej_reguly_zwalnia_token_i_poprawka_sie_uda(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    """Usunięcie reguły, której nie ma, to odmowa przed zapisem. Poprawka to ten sam formularz z tym samym tokenem
+    i tymi samymi danymi, wysłany po utworzeniu reguły: wykonuje się tylko dlatego, że odmowa zwolniła token.
+    Odmowa ma status 200 (`odpowiedz_wyniku`)."""
+    dane = _podstawa(csrf_sesji, "token-regula-usun-poprawka")
+
+    odmowa = klient.post("/faktury-zakup/regula-usun", data={**dane, "regula_id": "1"})
+
+    assert odmowa.status_code == 200, odmowa.text
+    assert 'class="blad"' in odmowa.text
+    assert "Brak reguły księgowania zakupu id=1" in odmowa.text
+    assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
+
     polecenia.dodaj_regule_zakupu(
         ustawienia.cfg,
         baza_ksiegowa,
@@ -2396,15 +2410,11 @@ def test_usuniecie_nieznanej_reguly_zwalnia_token_i_poprawka_sie_uda(
         kolumna_kosztu="15",
         prawo_do_odliczenia="pelne",
     )
-    dane = _podstawa(csrf_sesji, "token-regula-usun-poprawka")
-
-    odmowa = klient.post("/faktury-zakup/regula-usun", data={**dane, "regula_id": "99"})
-    poprawka = klient.post("/faktury-zakup/regula-usun", data={**dane, "regula_id": "1"})
-
-    assert odmowa.status_code == 400, odmowa.text
-    assert "Brak reguły księgowania" in odmowa.text
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 1
+
+    poprawka = klient.post("/faktury-zakup/regula-usun", data={**dane, "regula_id": "1"})
     assert poprawka.status_code == 200, poprawka.text
+    assert "Reguła #1 usunięta" in poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
 
 
@@ -2413,8 +2423,19 @@ def test_usuniecie_nieznanej_reguly_zwalnia_token_i_poprawka_sie_uda(
 def test_odrzucenie_propozycji_bez_propozycji_zwalnia_token_i_poprawka_sie_uda(
     klient, csrf_sesji, baza_ksiegowa, ustawienia
 ):
+    """Odrzucenie propozycji, której jeszcze nie ma, to odmowa przed zapisem. Ten sam formularz z tym samym tokenem
+    i tymi samymi danymi wykonuje się po powstaniu propozycji: to dowód zwolnienia tokenu."""
     ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": 2}
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    dane = _podstawa(csrf_sesji, "token-propozycja-odrzuc-poprawka")
+
+    odmowa = klient.post("/faktury-zakup/propozycja-odrzuc", data={**dane, "nip": "1112223344"})
+
+    assert odmowa.status_code == 200, odmowa.text
+    assert 'class="blad"' in odmowa.text
+    assert "Brak propozycji reguły dla NIP 1112223344" in odmowa.text
+    assert liczba(ustawienia, "SELECT count(*) FROM odrzucona_propozycja_reguly") == 0
+
     for numer in (1, 2):
         faktura_id = wstaw_fakture_zakupu(
             baza_ksiegowa,
@@ -2431,14 +2452,8 @@ def test_odrzucenie_propozycji_bez_propozycji_zwalnia_token_i_poprawka_sie_uda(
             kolumna_kosztu="15",
             odliczenie="pelne",
         )
-    dane = _podstawa(csrf_sesji, "token-propozycja-odrzuc-poprawka")
 
-    odmowa = klient.post("/faktury-zakup/propozycja-odrzuc", data={**dane, "nip": "9999999999"})
     poprawka = klient.post("/faktury-zakup/propozycja-odrzuc", data={**dane, "nip": "1112223344"})
-
-    assert odmowa.status_code == 400, odmowa.text
-    assert "Brak propozycji reguły dla NIP 9999999999" in odmowa.text
-    assert liczba(ustawienia, "SELECT count(*) FROM odrzucona_propozycja_reguly") == 0
     assert poprawka.status_code == 200, poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM odrzucona_propozycja_reguly") == 1
 
