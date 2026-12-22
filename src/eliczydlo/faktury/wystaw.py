@@ -724,13 +724,16 @@ def _sprawdz_wejscie_wobec_szkicu_po_probie(
     zastepuje_fakture_id: int | None,
     zaliczki_ids: tuple[int, ...],
 ) -> None:
-    """Szkic tej serii i roku, którego próba wysyłki nie ma wyniku, wznawia się tylko tą samą operacją.
+    """Szkic tej serii i roku, który był już wysyłany do KSeF, wznawia się tylko tą samą operacją.
 
     Wystawienie podejmuje pierwszy niedokończony szkic roku i serii. Gdyby nowe wejście (korygowana faktura, typ
     korekty, zastępowana faktura, zaliczki ROZ) różniło się od zapisanego w szkicu, szkic zmieniłby operację po
     wysłaniu, a KSeF dostałby drugą korektę albo drugą fakturę tej samej sprzedaży. Odmowa stoi PRZED rezerwacją
     numeru i przed wysyłką, z id szkicu i numerem oraz z dwiema drogami: ponowienie tej samej treści albo zamknięcie
-    szkicu (`faktury zamknij-szkic`). Szkic bez próby nie ma czego pilnować i przyjmuje zmianę wejścia."""
+    szkicu (`faktury zamknij-szkic`). Szkic bez próby nie ma czego pilnować i przyjmuje zmianę wejścia.
+
+    Otwarta próba ma pierwszeństwo: faktura mogła dojść, a ponowienie i tak odmówi, więc odmowa każe najpierw
+    rozstrzygnąć próbę (`ksef.nierozstrzygnieta_wysylka`)."""
     szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
     if szkic is None or not ma_probe(conn, szkic.id):
         return
@@ -755,8 +758,9 @@ def _sprawdz_wejscie_wobec_szkicu_po_probie(
     )
     if zgodne:
         return
+    odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
     raise FakturyError(
-        f"Szkic {szkic.numer} (id={szkic.id}) był już wysyłany do KSeF w próbie bez wyniku, a nowe wystawienie "
+        f"Szkic {szkic.numer} (id={szkic.id}) był już wysyłany do KSeF, a nowe wystawienie "
         "ma inną operację (inna korygowana faktura, typ korekty, zastępowana faktura albo zaliczki). "
         "Nic nie wysłano i nie zarezerwowano nowego numeru.\n"
         f"CO ZROBIĆ: (1) ponowić tę samą operację: `python -m eliczydlo faktury ponow-wysylke --id {szkic.id}` "

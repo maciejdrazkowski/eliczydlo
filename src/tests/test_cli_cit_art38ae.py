@@ -111,13 +111,15 @@ def test_cli_kurs_art38ae_roku_konczacego_sie_w_weekend_pyta_o_dzien_roboczy(
     cfg = konfiguracja.wczytaj(sciezka_config=spolka)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
-        okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
-            conn,
-            kontekst=kontekst_testowy("przygotowanie ksiąg"),
-            nazwa=str(rok),
-            data_od=date(rok, 1, 1),
-            data_do=date(rok, 12, 31),
-        )
+        # Okresy przylegają bez luki, a scena ma otwarty 2027, więc otwiera się każdy rok do badanego.
+        for kolejny in range(2028, rok + 1):
+            okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+                conn,
+                kontekst=kontekst_testowy("przygotowanie ksiąg"),
+                nazwa=str(kolejny),
+                data_od=date(kolejny, 1, 1),
+                data_do=date(kolejny, 12, 31),
+            )
     finally:
         conn.close()
     zapytane: list[date] = []
