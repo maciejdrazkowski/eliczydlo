@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import BankError
@@ -348,9 +348,10 @@ def zaksieguj_pare(
 
 
 def _nbp_przed_zaplata(waluta: str, data_platnosci: date) -> nbp.WynikKursu:
-    """Kurs NBP z ostatniego dnia roboczego przed dniem zapłaty (art. 24c ust. 4). `pobierz` schodzi wstecz do
-    ostatniej tabeli, więc wystarczy dzień wcześniej. Brak tabeli albo awaria to odmowa: program nie zgaduje kursu."""
-    wynik = nbp.pobierz(waluta, data_platnosci - timedelta(days=1))
+    """Kurs NBP z ostatniego dnia roboczego przed dniem zapłaty (art. 24c ust. 4). `pobierz(waluta, dzien)` sam
+    bierze tabelę z dnia przed podanym i schodzi wstecz do ostatniej ogłoszonej, więc podaje się dzień zapłaty wprost.
+    Odjęcie dnia tutaj cofałoby kurs o dzień roboczy za daleko. Brak tabeli albo awaria to odmowa: program nie zgaduje kursu."""
+    wynik = nbp.pobierz(waluta, data_platnosci)
     if wynik.kurs is None:
         raise BankError(
             f"Nie ma kursu NBP {waluta} z ostatniego dnia roboczego przed {data_platnosci.isoformat()}"

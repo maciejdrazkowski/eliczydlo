@@ -13,10 +13,11 @@ Oczekiwane kwoty policzone RĘCZNIE z przepisu, nie funkcją programu:
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from eliczydlo.bank import dopasowanie as dop
@@ -25,6 +26,7 @@ from eliczydlo.bank import rozrachunki
 from eliczydlo.bledy import BankError, KpirError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kursy import nbp
 from tests.conftest import oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
@@ -708,15 +710,31 @@ def test_zaplata_zlotowa_bez_wiersza_roznicy_zostaje_na_liscie_z_uwaga(conn):
     assert raport.nieoplacone_faktury[0].uwaga_pokrycia is not None
 
 
+_POBIERZ_NBP = nbp.pobierz  # prawdziwa funkcja, zanim fixture `kurs_nbp` ją podmieni
+
+
+def _ostatni_dzien_roboczy_przed(dzien: date) -> date:
+    """Dzień roboczy przed `dzien`, bez weekendów (w testach nie ma świąt): z tej tabeli bierze się kurs."""
+    wstecz = dzien - timedelta(days=1)
+    while wstecz.weekday() >= 5:
+        wstecz -= timedelta(days=1)
+    return wstecz
+
+
 @pytest.fixture(autouse=True)
 def kurs_nbp(monkeypatch):
-    """Kurs NBP z ostatniego dnia roboczego przed zapłatą dla każdego testu: 4,2500, bez sieci. Test z innym kursem
+    """Kurs NBP z ostatniego dnia roboczego przed zapłatą dla każdego testu: 4,2500, bez sieci. Atrapa dostaje dzień
+    zapłaty, zapisuje go w `stan["dni"]` i zwraca tabelę z dnia roboczego przed nim. Test z innym kursem
     w tabeli ustawia `kurs_nbp["kurs"]`, a brak tabeli symuluje `kurs_nbp["kurs"] = None` z `kurs_nbp["blad"]`."""
-    stan = {"kurs": Decimal("4.2500"), "blad": None}
+    stan = {"kurs": Decimal("4.2500"), "blad": None, "dni": []}
 
     def pobierz(waluta, dzien, *args, **kwargs):
+        stan["dni"].append(dzien)
         return SimpleNamespace(
-            kurs=stan["kurs"], tabela="173/A/NBP/2026", data_publikacji=dzien, blad=stan["blad"]
+            kurs=stan["kurs"],
+            tabela="173/A/NBP/2026",
+            data_publikacji=_ostatni_dzien_roboczy_przed(dzien),
+            blad=stan["blad"],
         )
 
     monkeypatch.setattr("eliczydlo.kursy.nbp.pobierz", pobierz)
@@ -802,3 +820,106 @@ def test_wplata_z_rachunku_pln_nie_daje_ostrzezenia(conn):
     pozycja_id = _pozycja(conn, kwota="1230.00", data="2026-10-12", opis="FV/2026/4")
 
     assert dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz") == ()
+
+
+# Tabele fikcyjne (numery nie są z NBP): 30.11.2026 (poniedziałek) kurs EUR 4,4732, 27.11.2026 (piątek) 4,4673.
+_TABELE_NBP_GRUDZIEN = {
+    "2026-11-30": ("231/A/NBP/2026", 4.4732),
+    "2026-11-27": ("230/A/NBP/2026", 4.4673),
+}
+
+
+def _atrapa_nbp(monkeypatch, tabele: dict[str, tuple[str, float]], zapytania: list[str]) -> None:
+    """Prawdziwe `nbp.pobierz` na `httpx.MockTransport`. `tabele` to dzień publikacji -> (numer, kurs EUR); dzień bez
+    tabeli dostaje 404 jak API NBP. `zapytania` zbiera daty, o które pyta program, w kolejności."""
+
+    def odpowiedz(zadanie: httpx.Request) -> httpx.Response:
+        dzien = zadanie.url.path.rstrip("/").rsplit("/", 1)[-1]
+        zapytania.append(dzien)
+        if dzien not in tabele:
+            return httpx.Response(404)
+        numer, kurs = tabele[dzien]
+        return httpx.Response(200, json=[{"no": numer, "effectiveDate": dzien, "rates": [{"code": "EUR", "mid": kurs}]}])
+
+    klient = httpx.Client(transport=httpx.MockTransport(odpowiedz))
+    monkeypatch.setattr(nbp, "_dzis", lambda: date(2026, 12, 31))
+    monkeypatch.setattr(
+        "eliczydlo.kursy.nbp.pobierz",
+        lambda waluta, na_dzien, *args, **kwargs: _POBIERZ_NBP(waluta, na_dzien, client=klient),
+    )
+
+
+def test_zaplata_we_wtorek_1_12_bierze_kurs_z_poniedzialku_30_11(conn, monkeypatch):
+    """Zapłata we wtorek 1.12.2026 z rachunku w euro za fakturę 1 000,00 EUR (netto_pln 4 310,00 zł z dnia faktury).
+    Ostatni dzień roboczy przed zapłatą to poniedziałek 30.11, tabela z 30.11 podaje 4,4732: 1 000,00 x 4,4732 = 4 473,20 zł.
+    Koszt w KPiR: 4 473,20 - 4 310,00 = 163,20 zł w miesiącu zapłaty (art. 24c ust. 3 pkt 2). Program pyta API tylko o 30.11."""
+    zapytania: list[str] = []
+    _atrapa_nbp(monkeypatch, _TABELE_NBP_GRUDZIEN, zapytania)
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = _pozycja(conn, kwota="-1000.00", data="2026-12-01", rachunek="PL1")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert zapytania == ["2026-11-30"]
+    assert _roznice(conn) == [(pozycja_id, "2026-12-01", "4310.00", "4473.20", "4.4732")]
+    assert _kpir(conn) == [("2026-12", Decimal("0"), Decimal("163.20"), "dowod_wewnetrzny")]
+
+
+def test_zaplata_w_poniedzialek_30_11_bierze_kurs_z_piatku_27_11(conn, monkeypatch):
+    """Zapłata w poniedziałek 30.11: ostatni dzień roboczy przed nią to piątek 27.11, tabela podaje 4,4673.
+    1 000,00 x 4,4673 = 4 467,30 zł, koszt 4 467,30 - 4 310,00 = 157,30 zł. Program schodzi z 29.11 (niedziela) i 28.11 (sobota)."""
+    zapytania: list[str] = []
+    _atrapa_nbp(monkeypatch, _TABELE_NBP_GRUDZIEN, zapytania)
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = _pozycja(conn, kwota="-1000.00", data="2026-11-30", rachunek="PL1")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert zapytania == ["2026-11-29", "2026-11-28", "2026-11-27"]
+    assert _roznice(conn) == [(pozycja_id, "2026-11-30", "4310.00", "4467.30", "4.4673")]
+    assert _kpir(conn) == [("2026-11", Decimal("0"), Decimal("157.30"), "dowod_wewnetrzny")]
+
+
+def test_kurs_z_tabeli_30_11_przy_zaplacie_1_12_przechodzi(conn, monkeypatch):
+    """Kurs 4,4732 podany przy zapłacie 1.12 to kurs z tabeli z 30.11, więc przypisanie się zapisuje."""
+    _atrapa_nbp(monkeypatch, _TABELE_NBP_GRUDZIEN, [])
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = _pozycja(conn, kwota="-1000.00", data="2026-12-01", rachunek="PL1")
+
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.4732")
+    )
+
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert _roznice(conn) == [(pozycja_id, "2026-12-01", "4310.00", "4473.20", "4.4732")]
+
+
+def test_kurs_z_tabeli_sprzed_dnia_roboczego_odmawia_i_podaje_date_30_11(conn, monkeypatch):
+    """Kurs 4,4673 z tabeli 27.11 przy zapłacie 1.12 nie jest kursem z ostatniego dnia roboczego przed zapłatą: to
+    tabela z 30.11 (4,4732). Odmowa podaje datę tabeli 30.11, a nie 27.11, i nic nie zapisuje."""
+    _atrapa_nbp(monkeypatch, _TABELE_NBP_GRUDZIEN, [])
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = _pozycja(conn, kwota="-1000.00", data="2026-12-01", rachunek="PL1")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.4673")
+        )
+
+    assert blad.value.kod == "bank.roznica_kurs_nie_z_nbp"
+    assert "4.4732" in str(blad.value)
+    assert "z 2026-11-30" in str(blad.value)
+    assert "2026-11-27" not in str(blad.value)
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+
+def test_nbp_dostaje_dzien_zaplaty_a_nie_dzien_wczesniejszy(conn, kurs_nbp):
+    """Program podaje NBP dzień zapłaty (poniedziałek 12.10.2026); dzień roboczy przed nim wybiera już `pobierz`."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert kurs_nbp["dni"] and set(kurs_nbp["dni"]) == {date(2026, 10, 12)}
