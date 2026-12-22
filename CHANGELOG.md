@@ -9,7 +9,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
-- Rozrachunki w oknie dziennika: lista z rozliczeniami otwiera się w przewijanym oknie, więc zapisy do rozliczenia z jej dołu są widoczne i można przepisa ich id. Wcześniej okienko komunikatu obcinało listę za wysokością ekranu.
+- Rozrachunki w oknie dziennika: lista z rozliczeniami otwiera się w przewijanym oknie, więc zapisy do rozliczenia z jej dołu są widoczne i można przepisać ich id. Wcześniej okienko komunikatu obcinało listę za wysokością ekranu.
 - Podział wyniku finansowego: drugi podział z datą wcześniejszą niż poprzedni odmawia przed dekretem. Wcześniej zdejmował ten sam wynik z konta 860 drugi raz.
 - Korekta zaliczki od dostawcy (KOR_ZAL): komunikat podaje id dowodu tej faktury z rejestru dokumentów. Wcześniej odsyłał do listy dokumentów leżących, która tego dokumentu nie pokazuje.
 - Brutto z praw autorskich na liście płac: kwota mniejsza niż dwukrotność KUP twórcy jest odrzucana, a PIT-11 nie blokuje zlecenia z KUP bez tej kwoty. Okno obsługuje odmowę tego polecenia i odświeża listę po zapisie.
