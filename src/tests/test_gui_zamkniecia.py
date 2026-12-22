@@ -1485,6 +1485,110 @@ def test_pusty_formularz_bez_deklaracji_nie_otwiera_potwierdzenia(
         watek.wait()
 
 
+def test_anulowana_furtka_mimo_ostrzezen_nic_nie_zamyka(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """C305#3: „Anuluj” w dialogu uzasadnienia furtki „Zamknij mimo ostrzeżeń” nie zamyka miesiąca i nie
+    wysyła zlecenia. Ręcznie: jeden wpis w styczniu, jedna blokada obchodzalna; po anulowaniu zero zamknięć.
+
+    MUTACJA: usunięcie `if dialog.exec() != Accepted: return` w `_zamknij_miesiac_mimo_ostrzezen`."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        ekran._selektor_miesiaca.setCurrentText(f"{ROK}-01")
+        qtbot.waitUntil(
+            lambda: ekran._stan_miesiaca is not None and ekran._stan_miesiaca.okres == f"{ROK}-01",
+            timeout=5000,
+        )
+        ekran._stan_miesiaca = _stan_z_blokadami(
+            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),)
+        )
+        ekran._ustaw_stan_przyciskow()
+
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(
+            ekran_modul._ZamknijMimoOstrzezenDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Rejected,
+        )
+        wywolania: list[tuple] = []
+        monkeypatch.setattr(polecenia, "zamknij_miesiac", lambda *a, **k: wywolania.append(a))
+
+        ekran._przycisk_mimo_ostrzezen.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert len(pokazane) == 1
+        assert wywolania == []
+        assert (
+            _z_dysku(sciezka_bazy, lambda c: kpir_zamkniecie.czy_zamkniety(c, f"{ROK}-01"))
+            is False
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_furtka_mimo_ostrzezen_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C305#3: rozjazd selektora na ścieżce furtki. Wybrany jest styczeń, a w ekranie wisi stan grudnia:
+    strażnik `_stan_zgodny_z_selektorem` ostrzega i nie otwiera dialogu ani zlecenia. Ręcznie: bez strażnika
+    zamknięty byłby grudzień, którego selektor nie pokazuje.
+
+    MUTACJA: usunięcie `if not self._stan_zgodny_z_selektorem(stan): return` z `_zamknij_miesiac_mimo_ostrzezen`."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        ekran._selektor_miesiaca.setCurrentText(f"{ROK}-01")
+        qtbot.waitUntil(
+            lambda: ekran._stan_miesiaca is not None and ekran._stan_miesiaca.okres == f"{ROK}-01",
+            timeout=5000,
+        )
+        ekran._stan_miesiaca = _stan_z_blokadami(
+            f"{ROK}-12", (_problem_do_furtki(obchodzalna=True),)
+        )
+        ekran._ustaw_stan_przyciskow()
+
+        ostrzezenia: list[tuple] = []
+        monkeypatch.setattr(
+            ekran_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a)
+        )
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(
+            ekran_modul._ZamknijMimoOstrzezenDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Accepted,
+        )
+        wywolania: list[tuple] = []
+        monkeypatch.setattr(polecenia, "zamknij_miesiac", lambda *a, **k: wywolania.append(a))
+
+        ekran._przycisk_mimo_ostrzezen.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert [a[1] for a in ostrzezenia] == ["Dane nieaktualne"]
+        assert pokazane == []
+        assert wywolania == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def _zatwierdz_jedna_pozycje(self):
     """Formularz remanentu z jedną pozycją (1 szt. × 45 000,00 zł) zatwierdzony tak jak przez właściciela."""
     tabela = self._tabela_pozycji
