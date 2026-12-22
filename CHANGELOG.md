@@ -5,6 +5,15 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Bank: faktura w walucie obcej w KPiR nie przypisuje się automatycznie jako pewna. Pozycja idzie do rozstrzygnięcia z kursem NBP, a para zapisana wcześniej dostaje różnicę kursową poleceniem `bank roznica-kursowa uzupelnij`, raz.
+- Bank: znacznik MPP ustawia się poleceniem `bank mpp --tak` albo `bank mpp --nie`.
+- Bank: druga częściowa płatność za korektę z ujemnym brutto przechodzi, zarówno przy sprzedaży, jak i przy zakupie.
+- Bank: ręczne przypisanie odmawia, gdy waluta rachunku jest nieznana, i wskazuje dodanie rachunku albo ustawienie waluty.
+- Bank: profil CSV z konfiguracji wymaga w nagłówku każdej nazwanej kolumny, a separator ma jeden znak.
+- Bank: wyciąg bez waluty sprzed migracji nie rozdziela łańcucha sald. Ucięty wyciąg z pełnym odpowiednikiem znika z rozjazdów, a opis rozjazdu podaje polecenie rozstrzygnięcia.
+- Faktury cykliczne: szablon z ceną albo ilością o trzech miejscach po przecinku (np. 6,459) zapisuje się.
+- Wiersz poleceń: odmowa kwoty w argumencie pokazuje treść odmowy zamiast „invalid value”.
+- Kopia bazy: nazwa pliku roboczego zrzutu jest losowa, więc dwa zrzuty w tej samej sekundzie nie kasują sobie pliku.
 - Księgi spółki: faktura po zwykłej korekcie nie jest już na liście niezaksięgowanych i nie blokuje zamknięcia okresu. Jej dekret zdjęło storno korekty, a stan po korekcie niesie dekret korekty.
 - Księgi spółki: korekta zaliczki do 0,00 zł (KOR_ZAL) zwraca całą zaliczkę samym storno dekretu i wierszem rejestru VAT. Dawniej pusty dekret odmawiał dopiero po wysyłce do KSeF; teraz takiej korekty nie ma na liście niezaksięgowanych, nie blokuje zamknięcia okresu, a ręczne zadekretowanie jej odmawia.
 - Księgi spółki: korekta faktury do 0,00 zł zwraca całą fakturę tym samym sposobem. Korekta rozliczenia (ROZ) do 0,00 zł odmawia przed numerem i wysyłką, bo po odjęciu zaliczek nic nie zostaje do zapłaty.
