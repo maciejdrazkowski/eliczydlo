@@ -436,6 +436,7 @@ def dodaj_zagraniczna(
     towar_art17: str = Form(""),
     stawka_vat: str = Form(""),
     oswiadczenie_art17: str = Form(""),
+    potwierdzam_art_28b: str = Form(""),
 ) -> Response:
     """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
     co `kpir zaksieguj zakup-zagraniczny` i okno. Pola idą z formularza jako
@@ -488,6 +489,7 @@ def dodaj_zagraniczna(
                 towar_art17=towar_art17.strip() == "tak",
                 stawka_vat=stawka_vat.strip() or None,
                 oswiadczenie_art17=oswiadczenie_art17.strip() == "tak" if towar_art17.strip() == "tak" else None,
+                potwierdzam_art_28b=potwierdzam_art_28b.strip() == "tak",
             )
             return {
                 "wynik": (

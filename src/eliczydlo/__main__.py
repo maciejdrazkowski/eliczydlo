@@ -429,6 +429,8 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}")
     for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    for blad in wynik.zbiorcze_bledy:
+        print(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
 
     if args.raport:
         for nr in wynik.nowe:
@@ -865,6 +867,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             towar_art17=args.towar_art17,
             stawka_vat=args.stawka,
             oswiadczenie_art17=args.oswiadczenie_art17 if args.towar_art17 else None,
+            potwierdzam_art_28b=args.potwierdzam_art_28b,
         )
     except (
         ValueError,
@@ -1581,6 +1584,7 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"cit zle-dlugi ujmij {args.rozrachunek}"),
             rozrachunek_id=args.rozrachunek,
             na_dzien=date.fromisoformat(args.na_dzien) if args.na_dzien else date.today(),
+            dzisiaj=date.today(),
             potwierdzam_warunki=args.potwierdzam,
             koszt_tekst=args.koszt,
         )
@@ -6172,6 +6176,48 @@ def _polecenie_ksef_srodowisko_offline(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wypisz_pozycje_dosylki(pozycje: list) -> None:
+    """Wypisuje wynik partii dosyłki: ostrzeżenie o sekrecie, potem każda faktura z domknięciem księgi."""
+    # Ostrzeżenie o sekrecie użytym do CAŁEJ partii jedzie tylko na jednej pozycji
+    # (`ksef.dosylka.WynikDosylkiFaktury.ostrzezenia_bezpieczenstwa`), wypisane RAZ, przed pętlą.
+    for ostrzezenie in next(
+        (p.dosylka.ostrzezenia_bezpieczenstwa for p in pozycje if p.dosylka.ostrzezenia_bezpieczenstwa),
+        (),
+    ):
+        print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
+
+    for pozycja in pozycje:
+        wynik = pozycja.dosylka
+        if pozycja.nadrobienie:
+            print(
+                f"BŁĄD: faktura {wynik.numer} (id={wynik.faktura_id}) ma numer KSeF {wynik.nr_ksef}, "
+                f"ale księga NIE jest domknięta: {pozycja.blad_domkniecia}. Ponów `ksef dosyłka`."
+            )
+            continue
+        if wynik.status == "pominieta":
+            print(f"POMINIĘTO fakturę {wynik.numer} (id={wynik.faktura_id}): {wynik.powod_pominiecia}")
+            continue
+        print(f"Dosłano fakturę {wynik.numer} — status: {wynik.status}, numer KSeF: {wynik.nr_ksef}")
+        if wynik.powod_odrzucenia:
+            print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
+        _wypisz_wizualizacje(pozycja.wizualizacja)
+        if pozycja.blad_domkniecia:
+            print(
+                f"  BŁĄD: kolumna 3 KPiR i eksport NIE domknięte: {pozycja.blad_domkniecia}. Ponów `ksef dosyłka`."
+            )
+            continue
+        if not wynik.nr_ksef:
+            continue
+        if pozycja.brak_wpisu_kpir:
+            print(f"  UWAGA: brak wpisu KPIR ze zrodlo_id={wynik.faktura_id} — kolumna 3 NIE uzupełniona.")
+            continue
+        if pozycja.kolumna_juz_wypelniona:
+            print(f"  kolumna 3 już uzupełniona ({pozycja.kolumna_juz_wypelniona}) — pomijam.")
+            continue
+        print(f"  uzupełniono kolumnę 3 w kpir_wpis id={pozycja.kpir_wpis_id}: {wynik.nr_ksef}")
+        _wypisz_eksport(pozycja.eksport)
+
+
 def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
     """`ksef dosylka` — dosłanie faktur wystawionych w trybie offline24
 . Kompozycja (uzupełnienie kolumny 3 +
@@ -6193,6 +6239,12 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "ksef dosyłka"),
             srodowisko=args.srodowisko,
         )
+    except uslugi_ksef.DosylkaPrzerwanaError as e:
+        _wypisz_pozycje_dosylki(e.pozycje)
+        print(f"BŁĄD: {e}")
+        print("Faktury wypisane wyżej są już zapisane w bazie. Ponów `ksef dosyłka`, żeby dosłać resztę.")
+        conn.close()
+        return 1
     except KsefError as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -6207,32 +6259,7 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
         conn.close()
         return 0
 
-    # Ostrzeżenie o sekrecie użytym do CAŁEJ partii jedzie wyłącznie na
-    # pierwszej pozycji (`ksef.dosylka.WynikDosylkiFaktury.
-    # ostrzezenia_bezpieczenstwa`) — wypisane RAZ, przed pętlą, nie raz
-    # na fakturę.
-    for ostrzezenie in pozycje[0].dosylka.ostrzezenia_bezpieczenstwa:
-        print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
-
-    for pozycja in pozycje:
-        wynik = pozycja.dosylka
-        if wynik.status == "pominieta":
-            print(f"POMINIĘTO fakturę {wynik.numer} (id={wynik.faktura_id}): {wynik.powod_pominiecia}")
-            continue
-        print(f"Dosłano fakturę {wynik.numer} — status: {wynik.status}, numer KSeF: {wynik.nr_ksef}")
-        if wynik.powod_odrzucenia:
-            print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
-        _wypisz_wizualizacje(pozycja.wizualizacja)
-        if not wynik.nr_ksef:
-            continue
-        if pozycja.brak_wpisu_kpir:
-            print(f"  UWAGA: brak wpisu KPIR ze zrodlo_id={wynik.faktura_id} — kolumna 3 NIE uzupełniona.")
-            continue
-        if pozycja.kolumna_juz_wypelniona:
-            print(f"  kolumna 3 już uzupełniona ({pozycja.kolumna_juz_wypelniona}) — pomijam.")
-            continue
-        print(f"  uzupełniono kolumnę 3 w kpir_wpis id={pozycja.kpir_wpis_id}: {wynik.nr_ksef}")
-        _wypisz_eksport(pozycja.eksport)
+    _wypisz_pozycje_dosylki(pozycje)
 
     conn.close()
     return 0
@@ -8106,6 +8133,12 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
             )
             print(f"Usunięto wpis ({args.rodzaj}) za {args.rok}.")
             return 0
+        if args.rodzaj == "dziecko" and args.odlicza is None:
+            print("BŁĄD: dla dziecka wymagany --odlicza (podatnik albo malzonek). Program nie zgaduje, czyja to ulga.")
+            return 1
+        if args.rodzaj == "darowizna" and args.kraj is None:
+            print("BŁĄD: dla darowizny wymagany --kraj (kod kraju obdarowanego, np. PL). Program nie zgaduje kraju.")
+            return 1
         if args.rodzaj == "dziecko":
             dane = {
                 "imie": args.imie,
@@ -9339,6 +9372,7 @@ def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat przemieszczenie"),
             rodzaj=args.rodzaj,
@@ -9371,6 +9405,7 @@ def _polecenie_rejestr_vat_call_off_dodaj(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         id_wysylki = uslugi_rejestr_vat.zapisz_call_off(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off dodaj"),
             nazwa_nabywcy=args.nabywca,
@@ -9430,6 +9465,7 @@ def _polecenie_rejestr_vat_call_off_rozlicz(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off rozlicz"),
             call_off_id=args.id,
@@ -9481,6 +9517,7 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         _id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off ustanie"),
             call_off_id=args.id,
@@ -12036,7 +12073,7 @@ def _polecenie_backup_integralnosc(args: argparse.Namespace) -> int:
 
 def _polecenie_backup_pliki(args: argparse.Namespace) -> int:
     """`backup pliki` — kopia `20_BIEZACE` i `dane/eksport` do celów
-    szyfrowanych z weryfikacją `rclone check`. Ślad w dzienniku zostaje
+    szyfrowanych z weryfikacją `rclone cryptcheck`. Ślad w dzienniku zostaje
     także po niepowodzeniu."""
     from eliczydlo.core import backup
     from eliczydlo.uslugi import backup as uslugi_backup
@@ -15022,9 +15059,8 @@ def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
     if not wiersze:
         print("Nie ma wpisanej rezydencji żadnego odbiorcy wypłat.")
         return 0
-    for r in wiersze:
-        powiazanie = "" if r.ubezpieczony_id is None else f"  kartoteka nr {r.ubezpieczony_id}"
-        print(f"{r.odbiorca}  osoba {r.osoba}  kraj {r.kraj}  {uslugi_rezydencja.opis_certyfikatu(r)}{powiazanie}")
+    for linia in uslugi_rezydencja.linie_listy(wiersze):
+        print(linia)
     return 0
 
 
@@ -16028,6 +16064,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zagraniczny_parser.add_argument(
         "--usluga-zwolniona", default=None, choices=["tak", "nie"],
         help="zwolnienie u usługodawcy (art. 43 ust. 1, 113a); wymagane od obowiązku z 1.01.2027 (art. 17 ust. 1k)",
+    )
+    zagraniczny_parser.add_argument(
+        "--potwierdzam-art-28b",
+        action="store_true",
+        help="potwierdzam, że usługa ma miejsce świadczenia w Polsce (art. 28b); bez tej flagi import to odmowa",
     )
     zagraniczny_parser.add_argument(
         "--vat-do-kosztow",
@@ -18169,7 +18210,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_ulgi_parser.add_argument("--data-urodzenia", default=None, help="RRRR-MM-DD")
     pit36_ulgi_parser.add_argument("--pesel", default=None, help="gdy dziecko ma PESEL")
     pit36_ulgi_parser.add_argument("--miesiace", type=int, default=None, help="miesiące ulgi w roku, 1-12")
-    pit36_ulgi_parser.add_argument("--odlicza", choices=["podatnik", "malzonek"], default="podatnik")
+    pit36_ulgi_parser.add_argument(
+        "--odlicza", choices=["podatnik", "malzonek"], default=None,
+        help="dziecko: czyja jest ulga, podatnik albo malzonek (wymagane; art. 27f ust. 4 PIT, bez zgadywania)",
+    )
     pit36_ulgi_parser.add_argument(
         "--samotnie-wychowuje", choices=["tak", "nie"], default=None,
         help="dziecko: podatnik samotnie wychowuje dziecko (art. 6 ust. 4c); bez wpisu program nie zgaduje",
@@ -18183,7 +18227,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_ulgi_parser.add_argument("--rodzaj-darowizny", choices=["pozytku", "kultu", "krwiodawstwa", "ksztalcenia", "odbudowy", "odrebna"], default=None)
     pit36_ulgi_parser.add_argument("--nazwa", default=None, help="nazwa obdarowanego")
     pit36_ulgi_parser.add_argument("--identyfikator", default=None, help="KRS albo NIP obdarowanego")
-    pit36_ulgi_parser.add_argument("--kraj", default="PL", help="kod kraju obdarowanego")
+    pit36_ulgi_parser.add_argument("--kraj", default=None, help="darowizna: kod kraju obdarowanego, np. PL (wymagany)")
     pit36_ulgi_parser.add_argument("--wydatki", default=None, help="wydatki na internet za rok, zł")
     pit36_ulgi_parser.add_argument("--rok-pierwszego", type=int, default=None, help="rok pierwszego odliczenia ulgi internetowej")
 
@@ -21023,7 +21067,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     backup_sub.add_parser(
         "pliki",
-        help="kopia 20_BIEZACE i dane/eksport do celów crypt, weryfikacja rclone check",
+        help="kopia 20_BIEZACE i dane/eksport do celów crypt, weryfikacja rclone cryptcheck",
     )
 
     # --- ustawienia ---

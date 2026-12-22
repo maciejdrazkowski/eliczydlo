@@ -614,6 +614,7 @@ def _import_uslug(cfg, conn: sqlite3.Connection, dzien: str, numer: str) -> None
         stawka_vat="23",
         kurs_nbp="4,3000",
         tabela_nbp="233/A/NBP/2026",
+        potwierdzam_art_28b=True,
         kurs_vat="4,2000",
         tabela_vat="232/A/NBP/2026",
     )

@@ -128,6 +128,24 @@ def test_formularz_jawnie_wznawia_przerwany_szkic_trescia_z_bazy(
     assert re.search(r'name="zal15_[^"]+" value="tak" checked', html) #: przełącznik zamiast <select>
 
 
+@DWA_TORY
+def test_wznowienie_wstawia_date_wystawienia_ze_szkicu_a_nie_dzis(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """C228#4: szkic niesie datę wystawienia. Formularz wznowienia ma ją wstawić, a nie dzisiejszą datę zegara
+    strony (2026-10-01). Asercja na różność z dzisiejszą sprawia, że test jest czerwony bez poprawki."""
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    szkic = polecenia.pobierz_szkic_do_wznowienia(
+        ustawienia.cfg, baza_ksiegowa, 2026, kontekst=kontekst_testowy()
+    )
+    assert szkic is not None and szkic.data_wystawienia is not None
+    assert szkic.data_wystawienia != "2026-10-01"
+
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+
+    assert f'name="data_wystawienia" value="{szkic.data_wystawienia}"' in html
+
+
 # --- podsumowanie -------------------------------------------------------
 
 

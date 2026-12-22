@@ -61,6 +61,13 @@ class PodstawaEtatuDialog(QDialog):
         if not self._miesiac_od.text().strip() or not self._kwota.text().strip():
             QMessageBox.warning(self, "Brak danych", "Podaj miesiąc początku i kwotę.")
             return
+        if self._trwa.isChecked() and self._miesiac_do.text().strip():
+            QMessageBox.warning(
+                self,
+                "Sprzeczne dane",
+                "Wpisano miesiąc końca, a zaznaczono „Okno trwa (bez końca)”. Odznacz jedno z dwóch.",
+            )
+            return
         if not self._trwa.isChecked() and not self._miesiac_do.text().strip():
             QMessageBox.warning(
                 self,
