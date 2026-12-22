@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kontrahenci.bialalista import sprawdz_rachunek
@@ -278,6 +279,43 @@ def test_pozytywne_sprawdzenie_z_innego_dnia_nie_zdejmuje_faktury_z_do_zaplaty(c
         f.faktura_zakupu_id
         for f in uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn)
     ] == [duza]
+
+
+def test_rachunek_innego_nip_niz_sprzedawca_nie_zapisuje_dowodu(conn, cfg):
+    """Faktura 18 450,00 zł od NIP 1111111111. Sprawdzenie z NIP 2222222222 przy tej fakturze odmawia przed
+    zapytaniem do wykazu: zero zapytań, zero wierszy w `weryfikacja_rachunku`, faktura zostaje na liście.
+    Bez poprawki wykaz odpowiadałby TAK, a dowód zdejmowałby fakturę z listy (R027#2)."""
+    faktura_id = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/1")
+    zapytania: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        zapytania.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "accountAssigned": "TAK",
+                    "requestId": _REQUEST_ID,
+                    "requestDateTime": "27-08-2026 09:15:00",
+                }
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+                cfg, conn, "2222222222", _RACHUNEK,
+                na_dzien=date(2026, 8, 27), faktura_zakupu_id=faktura_id,
+                client=client, kontekst=kontekst_testowy("sprawdzenie"),
+            )
+
+    assert blad.value.kod == "rachunek.nip_nie_sprzedawcy"
+    assert zapytania == []
+    assert conn.execute("SELECT COUNT(*) FROM weryfikacja_rachunku").fetchone()[0] == 0
+    assert [
+        f.faktura_zakupu_id
+        for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
+    ] == [faktura_id]
 
 
 def test_odmowa_nie_zdejmuje_faktury_z_listy(conn, cfg):

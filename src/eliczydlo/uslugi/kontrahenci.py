@@ -132,6 +132,25 @@ def _znormalizuj(rachunek: str) -> str:
     return "".join(z for z in rachunek if z.isdigit())
 
 
+def _sprawdz_nip_sprzedawcy(conn: sqlite3.Connection, nip: str, faktura_zakupu_id: int) -> None:
+    """Rachunek sprawdza się u sprzedawcy faktury. Dowód z cudzym NIP-em zapisałby się przy fakturze, której
+    rachunku nie dotyczy, i zdjąłby ją z listy sprawdzeń (`faktury_wymagajace_sprawdzenia`). Odmowa idzie przed
+    zapytaniem do wykazu, więc przy złym NIP-ie nie ma ani zapytania, ani wiersza `weryfikacja_rachunku`."""
+    wiersz = conn.execute(
+        "SELECT sprzedawca_nip FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma faktury zakupu o id={faktura_zakupu_id}.", kod="rachunek.brak_faktury"
+        )
+    if _znormalizuj(wiersz[0]) != _znormalizuj(nip):
+        raise NieprawidloweDaneError(
+            f"NIP {nip} nie jest sprzedawcą faktury id={faktura_zakupu_id} "
+            f"(sprzedawca: NIP {wiersz[0]}). Sprawdź rachunek dostawcy tej faktury i podaj jego NIP.",
+            kod="rachunek.nip_nie_sprzedawcy",
+        )
+
+
 def sprawdz_rachunek_i_zapisz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -157,6 +176,8 @@ def sprawdz_rachunek_i_zapisz(
     historia sprawdzeń ma pokazywać, co program naprawdę wiedział w dniu
     przelewu, a nie tylko przypadki wygodne."""
     with operacja(conn, kontekst):
+        if faktura_zakupu_id is not None:
+            _sprawdz_nip_sprzedawcy(conn, nip, faktura_zakupu_id)
         dzien = na_dzien or date.today()
         wynik = bialalista.sprawdz_rachunek(nip, rachunek, dzien, client=client)
 

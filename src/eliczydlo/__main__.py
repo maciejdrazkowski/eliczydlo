@@ -5711,6 +5711,9 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
             if args.faktura is not None
             else None
         )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     finally:
         conn.close()
 
