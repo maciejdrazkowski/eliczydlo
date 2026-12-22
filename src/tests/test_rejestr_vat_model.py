@@ -443,8 +443,12 @@ def test_zakup_z_ksef_bez_pliku_xml_odmawia_z_poleceniem(conn, tmp_path):
         "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(tmp_path / "zniknal.xml"), faktura_id)
     )
     conn.commit()
-    with pytest.raises(ValueError, match="nie ma pliku XML.*ponownie z KSeF"):
+    from eliczydlo.bledy import VatJpkError
+
+    with pytest.raises(VatJpkError, match="nie ma pliku XML") as blad:
         rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert "przywróć ten plik XML" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
 
 

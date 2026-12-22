@@ -577,31 +577,21 @@ def termin_platnosci_z_xml(conn: sqlite3.Connection, faktura_id: int) -> date | 
             f"Faktura sprzedaży #{faktura_id} nie ma zapisanego XML "
             "(sciezka_xml jest pusta), więc nie ma z czego przeczytać terminu."
         )
-    return _termin_z_dokumentu(
-        Path(wiersz["sciezka_xml"]), f"faktury sprzedaży #{faktura_id}"
-    )
+    opis = f"faktury sprzedaży #{faktura_id}"
+    return _termin_z_fa(_fa_z_dokumentu(Path(wiersz["sciezka_xml"]), opis, "terminu"), opis)
 
 
 def termin_platnosci_zakupu_z_xml(
     conn: sqlite3.Connection, faktura_zakupu_id: int
 ) -> date | None:
     """Termin płatności z DOKUMENTU faktury zakupu (KSeF, FA(3)) — ten sam
-    odczyt co dla sprzedaży. Brak wiersza, pustej ścieżki, pliku albo
-    poprawnego XML to `ValueError` z powodem; brak elementu terminu to
-    `None`, a wołający nie podstawia wtedy daty."""
+    odczyt co dla sprzedaży. Brak wiersza to `ValueError`; brak pliku XML albo jego ścieżki to
+    `ZakupXmlError` (`faktury.zakup_bez_xml`), a plik, który nie czyta się jako FA(3), to `ZakupXmlError`
+    (`faktury.zakup_xml_nieczytelny`). Brak elementu terminu to `None`, a wołający nie podstawia wtedy daty."""
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
-        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-    ).fetchone()
-    if wiersz is None:
-        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
-    if not wiersz["sciezka_xml"]:
-        raise ValueError(
-            f"Faktura zakupu #{faktura_zakupu_id} nie ma zapisanego XML "
-            "(sciezka_xml jest pusta), więc nie ma z czego przeczytać terminu."
-        )
-    return _termin_z_dokumentu(
-        Path(wiersz["sciezka_xml"]), f"faktury zakupu #{faktura_zakupu_id}"
+    zakup = _zakup(conn, faktura_zakupu_id)
+    return _termin_z_fa(
+        _fa_zakupu(zakup, "jaki jest termin płatności"), f"faktury zakupu #{faktura_zakupu_id}"
     )
 
 
@@ -609,31 +599,11 @@ def nr_ksef_korygowanych_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int
     """Numery KSeF faktur, które koryguje korekta zakupu: `NrKSeFFaKorygowanej` z każdego `DaneFaKorygowanej`
     w XML FA(3). Korekta zbiorcza ma ich kilka (schemat: 1..50000). Element `DaneFaKorygowanej` bez
     `NrKSeFFaKorygowanej` (faktura spoza KSeF) daje `None` na jego miejscu, a pusta lista znaczy brak
-    wskazania faktury. Brak wiersza, pustej ścieżki, pliku albo poprawnego XML to `ValueError` z powodem:
-    bez dokumentu program nie wie, które faktury koryguje, i ich nie zgaduje."""
-    wiersz = conn.execute(
-        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-    ).fetchone()
-    if wiersz is None:
-        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
-    if not wiersz[0]:
-        raise ValueError(
-            f"Faktura zakupu #{faktura_zakupu_id} nie ma zapisanego XML (sciezka_xml jest pusta)."
-        )
-    sciezka = Path(wiersz[0])
-    if not sciezka.is_file():
-        raise ValueError(f"Plik XML faktury zakupu #{faktura_zakupu_id} ({sciezka}) nie istnieje.")
-    try:
-        root = etree.fromstring(sciezka.read_bytes())
-    except etree.XMLSyntaxError as blad:
-        raise ValueError(
-            f"Plik XML faktury zakupu #{faktura_zakupu_id} ({sciezka}) nie jest poprawnym XML: {blad}"
-        ) from blad
-    fa = root.find("f:Fa", _NS)
-    if fa is None:
-        raise ValueError(
-            f"Plik XML faktury zakupu #{faktura_zakupu_id} ({sciezka}) nie ma elementu Fa."
-        )
+    wskazania faktury. Brak pliku XML (także pustej ścieżki) to `ZakupXmlError` z kodem `faktury.zakup_bez_xml`,
+    plik, którego nie da się czytać jako FA(3), to `ZakupXmlError` z kodem `faktury.zakup_xml_nieczytelny`. Obie
+    są `ValueError`, więc wołający łapiący `ValueError` dostają tę samą odmowę. Bez dokumentu program nie wie,
+    które faktury koryguje, i ich nie zgaduje."""
+    fa = _fa_zakupu(_zakup(conn, faktura_zakupu_id), "którą fakturę ta korekta koryguje")
     return [
         _tekst_opcjonalny(dane, "f:NrKSeFFaKorygowanej")
         for dane in fa.findall("f:DaneFaKorygowanej", _NS)
@@ -652,24 +622,11 @@ class ZaplataXml(NamedTuple):
 def zaplaty_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, brutto: Decimal) -> list[ZaplataXml]:
     """Zapłaty zapisane w DOKUMENCIE faktury zakupu (KSeF, FA(3) `Platnosc`): `Zaplacono` z `DataZaplaty`
     (całe brutto z datą) albo `ZaplataCzesciowa` (kwota i data każdej części). Pusta lista, gdy dokument
-    nie mówi o zapłacie. Brak ścieżki, pliku albo poprawnego XML to `ValueError`, a `Zaplacono` bez daty
-    albo znacznik częściowy bez części to też `ValueError`: taki dokument nie dowodzi zapłaty."""
+    nie mówi o zapłacie. Brak pliku XML to `ZakupXmlError` (`faktury.zakup_bez_xml`), plik, którego nie da się
+    czytać jako FA(3), to `ZakupXmlError` (`faktury.zakup_xml_nieczytelny`). `Zaplacono` bez daty albo znacznik
+    częściowy bez części to zwykły `ValueError`: taki dokument nie dowodzi zapłaty."""
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
-        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-    ).fetchone()
-    if wiersz is None:
-        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
-    if not wiersz["sciezka_xml"]:
-        raise ValueError(
-            f"Faktura zakupu #{faktura_zakupu_id} nie ma zapisanego XML "
-            "(sciezka_xml jest pusta), więc nie ma z czego przeczytać płatności."
-        )
-    fa = _fa_z_dokumentu(
-        Path(wiersz["sciezka_xml"]),
-        f"faktury zakupu #{faktura_zakupu_id}",
-        "płatności",
-    )
+    fa = _fa_zakupu(_zakup(conn, faktura_zakupu_id), "czy i kiedy zapłacono")
     if _tekst_opcjonalny(fa, _SCIEZKA_ZAPLACONO) == "1":
         data = _tekst_opcjonalny(fa, _SCIEZKA_DATA_ZAPLATY)
         if data is None:
@@ -699,28 +656,17 @@ def zaplaty_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, brutt
 def metoda_kasowa_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
     """Czy sprzedawca w XML faktury zakupu zaznaczył metodę kasową (FA(3) `Adnotacje/P_16` = 1).
 
-    Zakup z KSeF bez pliku XML to `VatJpkError` z opisem, co przywrócić: bez XML nie wiadomo, czy odliczenie
-    idzie z zapłaty, więc program nie zgaduje. Zakup spoza KSeF nie ma XML z zasady (`sciezka_xml` pusta),
-    więc brak pliku to `False`. Plik, który jest, a nie czyta się jako FA(3), to też `ValueError`."""
-    wiersz = conn.execute(
-        "SELECT sciezka_xml, zrodlo, nr_ksef, numer_faktury FROM faktura_zakupu WHERE id = ?",
-        (faktura_zakupu_id,),
-    ).fetchone()
-    if wiersz is None:
-        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
-    sciezka, zrodlo, nr_ksef, numer = wiersz
-    if not sciezka or not Path(sciezka).is_file():
-        if zrodlo == "ksef":
-            raise VatJpkError(
-                f"Faktura zakupu {numer} z KSeF nie ma pliku XML ({sciezka or 'ścieżka pusta'}), więc nie wiadomo, "
-                "czy sprzedawca rozlicza VAT metodą kasową (P_16). Od tego zależy odliczenie, a program nie zgaduje.\n"
-                "CO ZROBIĆ: przywróć ten plik XML z własnej kopii katalogu faktur pod ścieżkę zapisaną w bazie "
-                "(`backup zrzut` kopiuje tylko bazę), potem powtórz zapis. Program nie ma polecenia, które pobierze "
-                f"jedną fakturę ponownie: `ksef pull` pomija numery już znane (numer KSeF {nr_ksef}).",
-                kod="faktury.zakup_bez_xml",
-            )
+    Zakup z KSeF bez pliku XML to `ZakupXmlError` (`faktury.zakup_bez_xml`) z opisem, co przywrócić: bez XML nie
+    wiadomo, czy odliczenie idzie z zapłaty, więc program nie zgaduje. Zakup spoza KSeF nie ma XML z zasady
+    (`sciezka_xml` pusta), więc brak pliku to `False`. Plik, który jest, a nie czyta się jako FA(3), to
+    `ZakupXmlError` z kodem `faktury.zakup_xml_nieczytelny`."""
+    zakup = _zakup(conn, faktura_zakupu_id)
+    cel = "czy sprzedawca rozlicza VAT metodą kasową (P_16)"
+    if not zakup.sciezka_xml or not Path(zakup.sciezka_xml).is_file():
+        if zakup.zrodlo == "ksef":
+            raise _brak_xml_zakupu(zakup, cel)
         return False
-    fa = _fa_z_dokumentu(Path(sciezka), f"faktury zakupu #{faktura_zakupu_id}", "metody kasowej")
+    fa = _fa_zakupu(zakup, cel)
     return _tekst_opcjonalny(fa, _SCIEZKA_METODA_KASOWA) == "1"
 
 
@@ -728,18 +674,12 @@ def korygowane_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
     """Numery KSeF faktur korygowanych z XML faktury zakupu, po jednym na każdy `DaneFaKorygowanej`. `None` tam,
     gdzie XML nie podaje `NrKSeFFaKorygowanej` (korekta bez numeru KSeF). Pusta lista, gdy dokument nie jest
     korektą (KOR, KOR_ZAL, KOR_ROZ) albo nie ma pliku XML: wtedy powiązania nie ma i wołający pyta. Plik, który
-    jest, ale nie czyta się jako FA(3), to `ValueError`."""
+    jest, ale nie czyta się jako FA(3), to `ZakupXmlError` z kodem `faktury.zakup_xml_nieczytelny`."""
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
-        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-    ).fetchone()
-    if wiersz is None:
-        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
-    if not wiersz["sciezka_xml"] or not Path(wiersz["sciezka_xml"]).is_file():
+    zakup = _zakup(conn, faktura_zakupu_id)
+    if not zakup.sciezka_xml or not Path(zakup.sciezka_xml).is_file():
         return []
-    fa = _fa_z_dokumentu(
-        Path(wiersz["sciezka_xml"]), f"faktury zakupu #{faktura_zakupu_id}", "faktury korygowanej"
-    )
+    fa = _fa_zakupu(zakup, "którą fakturę ta korekta koryguje")
     if _tekst_opcjonalny(fa, "f:RodzajFaktury") not in _RODZAJ_KOREKTY_Z_XML:
         return []
     return [
@@ -748,26 +688,101 @@ def korygowane_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
     ]
 
 
+class _Zakup(NamedTuple):
+    """Kolumny faktury zakupu potrzebne do odczytu XML: numer do komunikatów i pola, które mówią, co przywrócić."""
+
+    numer: str
+    zrodlo: str
+    nr_ksef: str | None
+    sciezka_xml: str | None
+
+
+def _zakup(conn: sqlite3.Connection, faktura_zakupu_id: int) -> _Zakup:
+    """Wiersz zakupu do odczytu XML. Brak wiersza to `ValueError`: nie ma faktury, o której można mówić."""
+    wiersz = conn.execute(
+        "SELECT numer_faktury, zrodlo, nr_ksef, sciezka_xml FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
+    return _Zakup(str(wiersz[0]), str(wiersz[1]), wiersz[2], wiersz[3])
+
+
+def _brak_xml_zakupu(zakup: _Zakup, cel: str) -> ZakupXmlError:
+    """Odmowa: zakup nie ma pliku XML (ścieżka pusta albo plik zniknął), więc nie wiadomo, `cel`. Zakup z KSeF ma
+    drogę wyjścia (przywrócenie pliku z własnej kopii katalogu faktur); zakup spoza KSeF nie ma XML z zasady."""
+    sciezka = zakup.sciezka_xml or "ścieżka pusta"
+    if zakup.zrodlo != "ksef":
+        return ZakupXmlError(
+            f"Zakup {zakup.numer} spoza KSeF nie ma pliku XML ({sciezka}), więc nie wiadomo, {cel}. "
+            "Program nie zgaduje tej wartości.",
+            kod="faktury.zakup_bez_xml",
+        )
+    return ZakupXmlError(
+        f"Faktura zakupu {zakup.numer} z KSeF nie ma pliku XML ({sciezka}), więc nie wiadomo, {cel}. "
+        "Program nie zgaduje.\n"
+        "CO ZROBIĆ: przywróć ten plik XML z własnej kopii katalogu faktur pod ścieżkę zapisaną w bazie "
+        "(`backup zrzut` kopiuje tylko bazę), potem ponów polecenie. Program nie ma polecenia, które pobierze "
+        f"jedną fakturę ponownie: `ksef pull` pomija numery już znane (numer KSeF {zakup.nr_ksef}).",
+        kod="faktury.zakup_bez_xml",
+    )
+
+
+def _nieczytelny_xml_zakupu(zakup: _Zakup, przyczyna: str, cel: str) -> ZakupXmlError:
+    """Odmowa: plik zakupu jest, ale nie czyta się jako FA(3). Droga to przywrócenie dobrej kopii, bo program
+    nie naprawia cudzego dokumentu."""
+    return ZakupXmlError(
+        f"Plik XML faktury zakupu {zakup.numer} ({zakup.sciezka_xml}) {przyczyna}. "
+        f"Nie wiadomo, {cel}, więc program nie zgaduje.\n"
+        "CO ZROBIĆ: plik jest uszkodzony albo to nie FA(3) tego programu: przywróć go z własnej kopii katalogu "
+        "faktur pod ścieżkę zapisaną w bazie (`backup zrzut` kopiuje tylko bazę), potem ponów polecenie.",
+        kod="faktury.zakup_xml_nieczytelny",
+    )
+
+
+def _fa_zakupu(zakup: _Zakup, cel: str) -> etree._Element:
+    """Element `Fa` z XML zakupu. Brak pliku to `ZakupXmlError` z kodem `faktury.zakup_bez_xml`, a plik, który nie
+    czyta się jako FA(3), to `ZakupXmlError` z kodem `faktury.zakup_xml_nieczytelny`."""
+    if not zakup.sciezka_xml or not Path(zakup.sciezka_xml).is_file():
+        raise _brak_xml_zakupu(zakup, cel)
+    try:
+        return _fa_z_pliku(Path(zakup.sciezka_xml))
+    except ValueError as blad:
+        raise _nieczytelny_xml_zakupu(zakup, str(blad), cel) from blad
+
+
+def _fa_z_pliku(sciezka: Path) -> etree._Element:
+    """Element `Fa` z pliku FA(3). Zły XML i brak `Fa` to `ValueError` z przyczyną; wołający dokleja kontekst."""
+    try:
+        root = etree.fromstring(sciezka.read_bytes())
+    except etree.XMLSyntaxError as blad:
+        raise ValueError(f"nie jest poprawnym XML: {blad}") from blad
+    fa = root.find("f:Fa", _NS)
+    if fa is None:
+        raise ValueError("nie ma elementu Fa, więc nie wygląda na FA(3) tego programu")
+    return fa
+
+
 def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
-    """Element `Fa` z pliku FA(3). `cel` to czego szukamy, dla komunikatu o braku pliku."""
+    """Element `Fa` z pliku FA(3) faktury sprzedaży. Brak pliku albo zły XML to `ValueError` z powodem."""
     if not sciezka.is_file():
         raise ValueError(
             f"Plik XML {opis} ({sciezka}) nie istnieje, "
             f"więc nie ma z czego przeczytać {cel}."
         )
     try:
-        root = etree.fromstring(sciezka.read_bytes())
-    except etree.XMLSyntaxError as blad:
-        raise ValueError(
-            f"Plik XML {opis} ({sciezka}) nie jest poprawnym XML: {blad}"
-        ) from blad
-    fa = root.find("f:Fa", _NS)
-    if fa is None:
-        raise ValueError(
-            f"Plik XML {opis} ({sciezka}) nie ma elementu Fa — to nie wygląda "
-            "na FA(3) tego programu."
-        )
-    return fa
+        return _fa_z_pliku(sciezka)
+    except ValueError as blad:
+        raise ValueError(f"Plik XML {opis} ({sciezka}) {blad}") from blad
+
+
+class ZakupXmlError(VatJpkError, ValueError):
+    """XML faktury zakupu nie daje się odczytać: pliku nie ma (`faktury.zakup_bez_xml`) albo plik nie czyta się jako
+    FA(3) (`faktury.zakup_xml_nieczytelny`). Kod mówi, który przypadek to był, a komunikat podaje drogę wyjścia.
+
+    ValueError zostaje drugim korzeniem wprost: `kpir`, `podatki.vat_kasowy`, `uslugi.prognoza_gotowki` i
+    `uslugi.korekty_vat` łapią ten odczyt przez `except ValueError`, więc ich zachowanie się nie zmienia.
+    `uslugi.korekty_vat._termin_zakupu` łapie tę klasę po nazwie, bo brak pliku tam nie jest odmową."""
 
 
 class WieleTerminowError(ValueError):
@@ -775,10 +790,9 @@ class WieleTerminowError(ValueError):
     więc program nie wybiera jednego terminu i nie liczy 90 dni od pierwszego."""
 
 
-def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
-    """Wspólny odczyt `Platnosc/TerminPlatnosci/Termin` z pliku FA(3). Brak elementu to `None`; kilka
+def _termin_z_fa(fa: etree._Element, opis: str) -> date | None:
+    """Wspólny odczyt `Platnosc/TerminPlatnosci/Termin` z elementu `Fa` FA(3). Brak elementu to `None`; kilka
     różnych dat to `WieleTerminowError`."""
-    fa = _fa_z_dokumentu(sciezka, opis, "terminu")
     daty = {(element.text or "").strip() for element in fa.findall(_SCIEZKA_TERMINU, _NS)} - {""}
     if not daty:
         return None

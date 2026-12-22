@@ -1666,6 +1666,23 @@ def test_zakup_uszkodzony_xml_to_odmowa_a_brak_pliku_nie_daje_korekty(conn, tmp_
     assert blad.value.kod == "korekty.brak_terminu_zakupu"
 
 
+def test_zakup_bez_pliku_xml_nie_daje_korekty_ani_odmowy(conn, tmp_path):
+    # Brak pliku to brak terminu w dokumencie: jak przed zmianą korekty nie ma, a JPK się nie zatrzymuje. Odmowa
+    # zostaje dla pliku, który jest, ale nie czyta się jako FA(3) (test wyżej).
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(tmp_path / "zniknal.xml"), faktura)
+    )
+    conn.commit()
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert [w for w in zakup_kwiecien if "k_46" in w.kwoty] == []
+
+
 def test_zakup_zaplacono_w_xml_i_przelew_o_dzien_pozniej_to_jedna_zaplata(conn, monkeypatch, tmp_path):
     oznacz_profil_vat(conn)
     # Dokument mówi 'zapłacono' 1.03.2027, a przelew z wyciągu z datą waluty 2.03 to ta sama wpłata 1230 zł.
