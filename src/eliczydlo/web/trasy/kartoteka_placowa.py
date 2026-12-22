@@ -1222,8 +1222,8 @@ def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
     umowy = polecenia.lista_umow_placowych(kon.cfg, kon.conn, kontekst=kon.kontekst("Osoby i umowy: zgłoszenia ZUS"))
     return {
         "rodzaje": [
-            ("ZUA", "ZUA (zgłoszenie do ubezpieczeń)"),
-            ("ZZA", "ZZA (zgłoszenie zmiany tytułu)"),
+            ("ZUA", "ZUA (ubezpieczenia społeczne i zdrowotne)"),
+            ("ZZA", "ZZA (tylko ubezpieczenie zdrowotne)"),
             ("ZWUA", "ZWUA (wyrejestrowanie)"),
             *([("ZPA", "ZPA (zgłoszenie płatnika spółki)")] if polecenia.zpa_dostepne(kon.cfg) else []),
         ],
