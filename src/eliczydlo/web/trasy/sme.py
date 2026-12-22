@@ -350,5 +350,7 @@ def informacja_kwartalna(
         # Klucz niesie rok i kwartał: pobranie innego kwartału tym samym tokenem oddaje jego plik, a nie zapisany
         # wynik poprzedniego. Surowe pola wystarczą: błędny rok albo kwartał kończy się odmową w `wykonaj`.
         operacja = f"sme_informacja:{rok.strip()}:{kwartal.strip()}"
-        wynik, stan = operacje.jednorazowo(kon.ust, operacja, token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, operacja, token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         return odpowiedz_wyniku_pliku(request, wynik, stan, "Informacja kwartalna SME", dozwolone_korzenie(kon.cfg))
