@@ -102,6 +102,8 @@ def test_nowa_regula_podpowiada_ulamek_ktory_przyjmuje_parser(qtbot) -> None:
     Oba zapisy z podpowiedzi (`0,5` i `50%`) dają 50 %."""
     dialog = RegulaZakupuDialog()
     qtbot.addWidget(dialog)
+    # Proporcja jest czytana tylko przy odliczeniu częściowym, więc test wybiera je tak jak użytkownik.
+    dialog._combo_odliczenie.setCurrentIndex(dialog._combo_odliczenie.findData("czesciowe"))
     podpowiedz = dialog._pole_proporcja.placeholderText()
     assert "0,5" in podpowiedz
     assert "50 (%)" not in podpowiedz
