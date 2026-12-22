@@ -271,7 +271,7 @@
     <h2 id="naglowek-sald"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Salda wyciągów</h2>
     {% if rozjazdy is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif rozjazdy %}<span class="plakietka plakietka-uwaga">{{ rozjazdy|length }} rozjazdów</span>{% else %}<span class="plakietka plakietka-ok">salda zgodne</span>{% endif %}
   </div>
-  <p class="przytlumiony">Kontrola łańcucha sald wyciągów (MT940): saldo otwarcia musi się zbiegać z saldem zamknięcia poprzedniego wyciągu tego samego rachunku. Zgodność salda zamknięcia z pozycjami sprawdza import i odmawia wyciągu, który się nie zgadza. Rozjazd łańcucha rozstrzyga użytkownik w oknie Bank albo poleceniem <code>bank salda rozstrzygnij</code>; pozycje nie są przepinane.</p>
+  <p class="przytlumiony">Kontrola łańcucha sald wyciągów (MT940): saldo otwarcia musi się zbiegać z saldem zamknięcia poprzedniego wyciągu tego samego rachunku. Zgodność salda zamknięcia z pozycjami sprawdza import i odmawia wyciągu, który się nie zgadza. Rozjazd łańcucha rozstrzyga użytkownik w oknie Bank albo poleceniem <code>bank salda rozstrzygnij</code>; pozycje nie są przepinane. Gdy poprzedni wyciąg nie ma salda zamknięcia (plik ucięty), para jest pozycją „nie sprawdzono”, a nie zgodnym saldem.</p>
   {% if odmowy.rozjazdy %}{{ komunikat("blad", "Nie udało się odczytać sald wyciągów: " ~ odmowy.rozjazdy) }}{% endif %}
   {% if rozjazdy %}
     <div class="tabela-przewijana">
@@ -282,7 +282,7 @@
           <tr>
             <td data-label="Wyciąg">#{{ r.wyciag_id }}</td>
             <td data-label="Rachunek">{{ r.rachunek }}</td>
-            <td data-label="Różnica" class="liczba">{{ r.roznica }} zł</td>
+            <td data-label="Różnica" class="liczba">{{ r.roznica }}</td>
           </tr>
           <tr>
             <td colspan="3">

@@ -220,7 +220,7 @@ def _strona(
             {
                 "wyciag_id": str(r.wyciag_id),
                 "rachunek": r.rachunek_wlasny,
-                "roznica": kwota(r.roznica),
+                "roznica": r.roznica_tekst,
                 "opis": r.opis,
                 "token": operacje.nowy_token(),
             }
@@ -378,6 +378,49 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/zaliczka-z-wyciagu")
+def zaliczka_z_wyciagu(
+    request: Request,
+    pozycja_id: str = Form(""),
+    faktura_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Zwrot nadpłaty zaliczki albo dopłata do niej z pozycji wyciągu (jak CLI
+    `ksiegi rozrachunki zaliczka-z-wyciagu`). Tor ksiąg handlowych: dla KPiR 404."""
+    if not pozycja_id.strip().isdigit() or not faktura_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu albo faktury.")
+    pozycja = int(pozycja_id)
+    faktura = int(faktura_id)
+    with otworz(request, EKRAN) as kon:
+        if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+            raise HTTPException(status_code=404, detail="Zwrot i dopłata zaliczki dotyczą ksiąg handlowych.")
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.ksieguj_ruch_zaliczki_z_wyciagu(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zwrot albo dopłata zaliczki, pozycja wyciągu #{pozycja}"),
+                pozycja_id=pozycja,
+                faktura_id=faktura,
+            )
+            rodzaj = "zwrot nadpłaty" if wynik.rodzaj == "zwrot" else "dopłata"
+            return {
+                "tekst": (
+                    f"Pozycja #{pozycja}: {rodzaj} {wynik.kwota} zł na zaliczkę #{wynik.faktura_id}, "
+                    f"dekret {wynik.dekret_id}."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_zaliczka_z_wyciagu:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Zwrot albo dopłata zaliczki", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/mt940")

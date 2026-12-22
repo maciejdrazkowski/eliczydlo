@@ -442,6 +442,10 @@ class RoznicaPodatkowa:
     opis: str
     podstawa_prawna: str
     dekret_id: int | None
+    #: Przychód niepodatkowy: `CHARAKTERY_PRZYCHODU`. Wiersze sprzed rozróżnienia: None.
+    charakter: str | None = None
+    #: Koszt spoza ksiąg ujęty w księgach lat ubiegłych: rok ujęcia (K_6). None = nieujęty (K_8).
+    rok_ujecia_w_ksiegach: int | None = None
 
     @property
     def kierunek(self) -> Kierunek:
@@ -460,7 +464,57 @@ def _roznica_z_wiersza(w: sqlite3.Row) -> RoznicaPodatkowa:
         opis=str(w["opis"]),
         podstawa_prawna=str(w["podstawa_prawna"]),
         dekret_id=None if w["dekret_id"] is None else int(w["dekret_id"]),
+        charakter=None if w["charakter"] is None else str(w["charakter"]),
+        rok_ujecia_w_ksiegach=(
+            None if w["rok_ujecia_w_ksiegach"] is None else int(w["rok_ujecia_w_ksiegach"])
+        ),
     )
+
+
+#: Charakter przychodu niepodatkowego: trwale zwolniony (K_1) albo przejściowy (K_2 w JPK_KR_PD).
+CHARAKTERY_PRZYCHODU: tuple[str, ...] = ("trwaly", "przejsciowy")
+
+
+def _sprawdz_charakter_i_rok(
+    conn: sqlite3.Connection,
+    *,
+    okres_id: int,
+    rodzaj: RodzajRoznicy,
+    charakter: str | None,
+    rok: int | None,
+) -> None:
+    """Charakter i rok ujęcia wpisywane do ewidencji.
+
+    Przychód niepodatkowy bez charakteru odmawia: program nie zgaduje, czy to K_1, czy K_2. Rok
+    ujęcia w księgach dotyczy tylko kosztu spoza ksiąg i musi być wcześniejszy niż rok początku
+    okresu, bo tylko wtedy koszt ujęty w księgach jest „lat ubiegłych” (K_6)."""
+    if rodzaj == "przychod_niepodatkowy":
+        if charakter not in CHARAKTERY_PRZYCHODU:
+            raise NieprawidloweDaneError(
+                "Przychód niepodatkowy trzeba oznaczyć: „trwaly” (przychód trwale zwolniony, pole K_1) "
+                "albo „przejsciowy” (przychód niepodlegający opodatkowaniu w roku bieżącym, pole K_2). "
+                "Program nie zgaduje, do którego pola należy.",
+                kod="podatki.cit_roznica",
+            )
+    elif charakter is not None:
+        raise NieprawidloweDaneError(
+            f"Charakter przychodu dotyczy tylko przychodu niepodatkowego, a rodzaj to „{rodzaj}”.",
+            kod="podatki.cit_roznica",
+        )
+    if rok is None:
+        return
+    if rodzaj != "koszt_podatkowy_spoza_ksiag":
+        raise NieprawidloweDaneError(
+            f"Rok ujęcia w księgach dotyczy tylko kosztu spoza ksiąg, a rodzaj to „{rodzaj}”.",
+            kod="podatki.cit_roznica",
+        )
+    rok_okresu = ksiegi_model.okres_po_id(conn, okres_id).data_od.year
+    if not 1990 <= rok < rok_okresu:
+        raise NieprawidloweDaneError(
+            f"Rok ujęcia w księgach ({rok}) musi być wcześniejszy niż rok początku okresu ({rok_okresu}): "
+            "koszt K_6 to koszt ujęty w księgach lat ubiegłych.",
+            kod="podatki.cit_roznica",
+        )
 
 
 def zapisz_roznice(
@@ -473,6 +527,8 @@ def zapisz_roznice(
     opis: str,
     podstawa_prawna: str,
     dekret_id: int | None = None,
+    charakter: str | None = None,
+    rok_ujecia_w_ksiegach: int | None = None,
 ) -> int:
     """Zapisuje jedną korektę dochodu i zwraca jej `id`.
 
@@ -503,6 +559,9 @@ def zapisz_roznice(
             + ", ".join(RODZAJE_ROZNIC)
             + ".", kod="podatki.cit_roznica"
         )
+    _sprawdz_charakter_i_rok(
+        conn, okres_id=okres_id, rodzaj=rodzaj, charakter=charakter, rok=rok_ujecia_w_ksiegach
+    )
     if kwota <= 0:
         raise NieprawidloweDaneError(
             f"Kwota korekty musi być dodatnia, podano {kwota} zł. Kierunek "
@@ -516,8 +575,8 @@ def zapisz_roznice(
             """
             INSERT INTO roznica_podatkowa (
                 okres_id, data_ujecia, rodzaj, kwota_grosze, opis,
-                podstawa_prawna, dekret_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                podstawa_prawna, dekret_id, charakter, rok_ujecia_w_ksiegach
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres_id,
@@ -527,6 +586,8 @@ def zapisz_roznice(
                 opis.strip(),
                 podstawa_prawna.strip(),
                 dekret_id,
+                charakter,
+                rok_ujecia_w_ksiegach,
             ),
         )
         roznica_id = db.wymagany_lastrowid(cur)
@@ -542,6 +603,8 @@ def zapisz_roznice(
                 "kwota": str(kwota),
                 "opis": opis.strip(),
                 "podstawa_prawna": podstawa_prawna.strip(),
+                "charakter": charakter,
+                "rok_ujecia_w_ksiegach": rok_ujecia_w_ksiegach,
             },
         )
     return roznica_id
@@ -630,6 +693,9 @@ class KorektaDochodu:
     opis: str
     podstawa_prawna: str
     roznica_id: int | None
+    #: Z ewidencji: charakter przychodu niepodatkowego i rok ujęcia kosztu spoza ksiąg. Korekty wyliczone: None.
+    charakter: str | None = None
+    rok_ujecia_w_ksiegach: int | None = None
 
     @property
     def kwota(self) -> Decimal:
@@ -928,6 +994,8 @@ def dochod_podatkowy(
             opis=r.opis,
             podstawa_prawna=r.podstawa_prawna,
             roznica_id=r.id,
+            charakter=r.charakter,
+            rok_ujecia_w_ksiegach=r.rok_ujecia_w_ksiegach,
         )
         for r in roznice(conn, okres_id=okres.id, do_dnia=dzien)
     ]
@@ -1480,20 +1548,37 @@ def stawka_9_wylaczona_przeksztalceniem(conn: sqlite3.Connection, na_dzien: date
     """Art. 19 ust. 1a pkt 2 ustawy o CIT: podatnik utworzony w wyniku przekształcenia przedsiębiorcy
     będącego osobą fizyczną nie stosuje stawki 9 % w roku podatkowym, w którym został utworzony, i w roku
     podatkowym bezpośrednio po nim. Rok podatkowy to okres obrotowy z ksiąg, a pierwszy bywa dłuższy niż
-    kalendarzowy (art. 8 ust. 2a). Bez założonych okresów rokiem jest rok kalendarzowy (art. 8 ust. 1).
+    kalendarzowy (art. 8 ust. 2a). Program nie przyjmuje roku kalendarzowego w zastępstwie okresów z ksiąg:
+    bez okresu od dnia wpisu odmawia (`koniec_wylaczenia_9_procent`).
     Wyłączenie działa samo, bez potwierdzenia człowieka, bo wynika z faktu wpisu, a nie z warunków,
     które program nie zna."""
     wpis = wpis_przeksztalcenia(conn)
-    if wpis is None or na_dzien < date(wpis.year, 1, 1):
+    if wpis is None or na_dzien < wpis:
         return False
+    koniec = koniec_wylaczenia_9_procent(conn, wpis)
+    if koniec is None:
+        raise PodatkiError(
+            "Wyłączenie stawki 9 % z art. 19 ust. 1a pkt 2 ustawy o CIT obejmuje dwa pierwsze lata podatkowe "
+            "spółki od wpisu do KRS, a program nie zna ich dat: nie ma założonego okresu obrotowego od tego dnia. "
+            "CO ZROBIĆ: załóż okres obrotowy od dnia wpisu (`python -m eliczydlo ksiegi okres otworz`).",
+            kod="podatki.przeksztalcenie_brak_okresu",
+        )
+    return na_dzien <= koniec
+
+
+def koniec_wylaczenia_9_procent(conn: sqlite3.Connection, wpis: date) -> date | None:
+    """Ostatni dzień wyłączenia stawki 9 % z art. 19 ust. 1a pkt 2 CIT: koniec drugiego roku podatkowego spółki
+    od wpisu. Lata to okresy obrotowe z ksiąg, nie lata kalendarzowe, bo pierwszy okres bywa dłuższy niż rok
+    albo zaczyna się w połowie roku. `None`, gdy od wpisu nie ma założonego okresu: program nie wie, które lata
+    są pierwsze, więc nie zgaduje."""
     okresy = [o for o in ksiegi_model.okresy(conn) if o.data_do >= wpis]
     if not okresy:
-        return na_dzien.year in (wpis.year, wpis.year + 1)
+        return None
     if len(okresy) > 1:
-        return okresy[0].data_od <= na_dzien <= okresy[1].data_do
+        return okresy[1].data_do
     # Drugi rok nie jest jeszcze założony: ma dwanaście miesięcy od dnia po końcu pierwszego.
     poczatek_drugiego = okresy[0].data_do + timedelta(days=1)
-    return okresy[0].data_od <= na_dzien < poczatek_drugiego.replace(year=poczatek_drugiego.year + 1)
+    return poczatek_drugiego.replace(year=poczatek_drugiego.year + 1) - timedelta(days=1)
 
 
 def stawka_cit(
@@ -1632,23 +1717,30 @@ class Zaliczka:
             return Decimal("0")
         return max(self.podatek_narastajaco - self.podatek_narastajaco_poprzedni, Decimal("0"))
 
-    @property
-    def do_zaplaty(self) -> Decimal:
-        """Kwota do wpłaty za ten okres. Nigdy ujemna — nadpłata
-        rozlicza się w kolejnych miesiącach albo w zeznaniu rocznym, a
-        nie ujemną zaliczką (wzorzec `obliczenia.zaliczka_pit_narastajaco`).
+    def nalezna_za_miesiac(self, zaplacono_przed: Decimal) -> Decimal:
+        """Zaliczka należna za ten miesiąc, gdy przed nią wpłacono `zaplacono_przed`
+        (wpłaty za miesiące okresu wcześniejsze niż `miesiac`). Nigdy ujemna — nadpłata
+        rozlicza się w kolejnych miesiącach albo w zeznaniu rocznym, a nie ujemną zaliczką
+        (wzorzec `obliczenia.zaliczka_pit_narastajaco`).
 
-        Różnica do progu z art. 25 ust. 18 nie jest wpłacana, gdy nie
-        przekracza progu. Porównanie idzie do różnicy NARASTAJĄCO, więc
-        niewpłacona kwota wraca w następnym miesiącu razem z nową zaliczką.
+        Różnica do progu z art. 25 ust. 18 nie jest wpłacana, gdy nie przekracza progu.
+        Porównanie idzie do różnicy NARASTAJĄCO, więc niewpłacona kwota wraca w następnym
+        miesiącu razem z nową zaliczką.
 
         Przy zwolnieniu z zaliczek na starcie zaliczka wynosi zero w całym roku."""
         if self.zwolniona_z_zaliczek:
             return Decimal("0")
-        roznica = max(self.podatek_narastajaco - self.zaplacono, Decimal("0"))
+        roznica = max(self.podatek_narastajaco - zaplacono_przed, Decimal("0"))
         if self.prog_nie_wplacania is not None and roznica <= self.prog_nie_wplacania:
             return Decimal("0")
         return roznica
+
+    @property
+    def do_zaplaty(self) -> Decimal:
+        """Kwota, która zostaje do wpłaty za ten miesiąc PO wpłatach do tego miesiąca włącznie
+        (`zaplacono`). Ten sam wzór co `nalezna_za_miesiac`, tylko z wpłatami tego miesiąca
+        odjętymi; kwota należna przed wpłatą tego miesiąca to `nalezna_za_miesiac(zaplacono - wplacono_w_miesiacu)`."""
+        return self.nalezna_za_miesiac(self.zaplacono)
 
 
 def _rrrr_mm(dzien: date) -> str:

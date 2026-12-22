@@ -4,7 +4,7 @@ Jedno miejsce reguł wpisu pozycji spisu dla okna (`gui/screens/zamkniecia.py`)
 i strony (`web/trasy/remanenty.py`), wzorem `formularze_faktury` z:
 walidacja i odmowa są tutaj, nie w widżecie ani w szablonie. Kwoty i ilości
 parsuje `core.kwoty.parsuj_kwote`; iloczyn `ilość × cena` liczy
-`kpir.model.PozycjaRemanentu.wartosc`, a sumę — ta funkcja (strona ani okno
+`kpir.model.PozycjaRemanentu.wartosc`, a sumę `kpir.model.wartosc_spisu` (strona ani okno
 nie dodają niczego same).
 
 Trzy stany spisu, te same co domena (`kpir.model.zapisz_pozycje_remanentu`):
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 from eliczydlo.bledy import NieprawidloweDaneError
 
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
-from eliczydlo.kpir.model import PozycjaRemanentu
+from eliczydlo.kpir.model import PozycjaRemanentu, wartosc_spisu
 
 # `Decimal` tylko dla adnotacji (reguła 3: `klienci/**` nie importuje `decimal` w czasie działania).
 if TYPE_CHECKING:
@@ -77,4 +77,4 @@ def zbierz_spis(wiersze: Sequence[WierszSpisu], *, spis_pusty: bool) -> SpisRema
             "Podaj co najmniej jedną pozycję spisu albo zaznacz „Spis wykonany — nic nie było do wymienienia”. "
             "Spis z natury wymienia towary, nie samą sumę (§ 21 ust. 2 rozporządzenia DU/2025/1299) — "
             "remanent bez żadnego z nich nie jest sporządzonym spisem.", kod="remanent.brak_pozycji_spisu")
-    return SpisRemanentu(pozycje=pozycje, wartosc=sum((p.wartosc for p in pozycje), parsuj_kwote("0")))
+    return SpisRemanentu(pozycje=pozycje, wartosc=wartosc_spisu(pozycje))

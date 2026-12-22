@@ -220,10 +220,11 @@ Propozycja niczego nie księguje.
   roczne: płatność z nich nie daje rodzaju wpłaty (okres `26R` też nie).
   `PIT` z okresem miesięcznym (`PIT 26M11`) to zaliczka przy skali, tak jak `PPL`
   przy podatku liniowym; goły `PIT` bez okresu i goły `CIT` to płatność z decyzji.
-  Okres kwartalny (`26K03` albo `26K3`) czytany jest z symbolem VAT i z `PPE`
-  (zaliczka ryczałtu za kwartał). Wpłata kwartału VAT jest jedyną wpłatą kwartału:
-  ewidencja dostaje miesiąc 3 kwartału (art. 103 ust. 2 ustawy o VAT), zaliczka
-  ryczałtu też. Z zaliczkami PIT/CIT okres kwartalny nie wnosi rodzaju wpłaty. `PIT-4R` i `CIT 6R` to inne formularze.
+  Okres kwartalny (`26K03` albo `26K3`) czytany jest z symbolem VAT, z `PPL` i `PIT`
+  (kwartalna zaliczka PIT) oraz z `PPE` (zaliczka ryczałtu za kwartał). Wpłata kwartału
+  VAT jest jedyną wpłatą kwartału: ewidencja dostaje miesiąc 3 kwartału (art. 103 ust. 2
+  ustawy o VAT), zaliczka PIT i ryczałtu też. Z zaliczką CIT okres kwartalny nie wnosi
+  rodzaju wpłaty. `PIT-4R` i `CIT 6R` to inne formularze.
 - ZUS: rodzaju składki nie daje tytuł. Zatwierdzenie wymaga rodzaju (JDG: składka zdrowotna,
   składki społeczne właściciela albo składki płatnika DRA; spółka tylko składki płatnika DRA), kwoty
   równej całemu przelewowi i okresu podanego przy zatwierdzeniu. Składki płatnika zapisuje
@@ -245,7 +246,7 @@ parser przy imporcie. Niezgodny plik jest odrzucany w całości przed zapisem
 = zamknięcie poprzednika) nie odrzuca importu: rozjazd widać w skrzynce i na ekranie
 Bank. Rozstrzyga go użytkownik poleceniem
 `bank salda rozstrzygnij --wyciag ID --uzasadnienie TEXT`, które zapisuje decyzję dla
-PARY (wyciąg, poprzednik). Pozycje nie są przepinane, a nowy import tworzy nową parę.
+PARY (wyciąg, poprzednik). Pozycje nie są przepinane, a nowy import tworzy nową parę. Gdy poprzedni wyciąg nie ma salda zamknięcia (plik ucięty przed `:62F:`), para nie jest uznawana za zgodną: daje pozycję „nie da się sprawdzić” bez kwoty, z prośbą o pełny plik.
 
 ## Polecenia CLI
 

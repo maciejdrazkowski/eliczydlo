@@ -473,6 +473,6 @@ def test_pole_dni_przepracowane_idzie_do_uslugi(klient, konto, csrf_sesji, ustaw
     assert "komunikat-blad" in odp.text, odp.text
     assert "obowiązuje w tym miesiącu 16 dni" in odp.text
     odp = _pozycja(klient, csrf_sesji, TOKEN + "d", lista_id, _id_umowy(ustawienia),
-                   brutto="2600,00", dni_przepracowane="16")
+                   brutto="2650,00", dni_przepracowane="16")
     assert "Dodano pozycję" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT dni_przepracowane FROM pozycja_listy_plac") == [(16,)]
