@@ -727,7 +727,13 @@ def _dzialalnosc_zakonczona_w_czerwcu(conn: sqlite3.Connection, rok: int, *, for
     for miesiac in range(1, 7):
         zamkniecie.zamknij_miesiac(conn, f"{rok}-{miesiac:02d}")
     zamkniecie_roku.zapisz_remanent_koncowy(
-        conn, rok=rok, data_spisu=date(rok, 6, 30), wartosc=Decimal("0")
+        conn,
+        rok=rok,
+        data_spisu=date(rok, 6, 30),
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({date(rok, 6, 30)}),
+        ze_spisu_zakonczenia=True,
     )
 
 
