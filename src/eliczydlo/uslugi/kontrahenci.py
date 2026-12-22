@@ -718,12 +718,14 @@ def rachunki_faktury_zakupu(
 def _najnowsze_sprawdzenie(
     conn: sqlite3.Connection, nip: str, rachunek: str
 ) -> sqlite3.Row | None:
+    """Najnowsze sprawdzenie z odpowiedzią wykazu. Wpis z awarii (`przypisany` NULL) nie mówi nic o rachunku,
+    więc nie przesłania wcześniejszej odmowy ani zgody."""
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
         wiersz: sqlite3.Row | None = conn.execute(
             "SELECT przypisany FROM weryfikacja_rachunku "
-            "WHERE nip = ? AND rachunek_znormalizowany = ? "
+            "WHERE nip = ? AND rachunek_znormalizowany = ? AND przypisany IS NOT NULL "
             "ORDER BY data_sprawdzenia DESC, id DESC LIMIT 1",
             (nip, rachunek),
         ).fetchone()

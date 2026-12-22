@@ -292,3 +292,34 @@ def test_odmowa_nie_zdejmuje_faktury_z_listy(conn, cfg):
         f.faktura_zakupu_id
         for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
     ] == [faktura_id]
+
+
+def test_awaria_po_odmowie_nie_zdejmuje_ostrzezenia_spoza_wykazu(conn, cfg, tmp_path):
+    """Odmowa 27.08.2026, potem awaria 28.08.2026 na ten sam rachunek. Wpis z awarii nie mówi nic o rachunku,
+    więc przed przelewem (1.09.2026) ostrzeżenie o rachunku spoza wykazu na fakturę 18 450,00 zł zostaje."""
+    faktura_id = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/1")
+    xml = tmp_path / "faktura.xml"
+    xml.write_text(
+        f"<Faktura><Platnosc><RachunekBankowy><NrRB>{_RACHUNEK_CYFRY}</NrRB></RachunekBankowy></Platnosc></Faktura>",
+        encoding="utf-8",
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(xml), faktura_id))
+    conn.commit()
+
+    with httpx.Client(transport=_mock("NIE")) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg, conn, _NIP_DOSTAWCY, _RACHUNEK,
+            na_dzien=date(2026, 8, 27), faktura_zakupu_id=faktura_id,
+            client=client, kontekst=kontekst_testowy("odmowa"),
+        )
+    with httpx.Client(transport=_mock_awaria()) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg, conn, _NIP_DOSTAWCY, _RACHUNEK,
+            na_dzien=date(2026, 8, 28), faktura_zakupu_id=faktura_id,
+            client=client, kontekst=kontekst_testowy("awaria"),
+        )
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 9, 1))
+    assert [(o.rodzaj, o.faktura_zakupu_id, o.brutto) for o in ostrzezenia] == [
+        ("spoza_wykazu", faktura_id, Decimal("18450.00"))
+    ]
