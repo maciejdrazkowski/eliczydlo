@@ -2472,7 +2472,7 @@ def _pozycja_jpk_vat(
     proba = _otwarta_proba(conn, okres, tabela_proby)
     if wiersz is not None and wiersz["status"] != "odrzucone":
         ma_upo = bool(wiersz["sciezka_upo"])
-        etapy = (
+        etapy: tuple[EtapWysylki, ...] = (
             etap_walidacji,
             EtapWysylki("Zatwierdzenie", "zakonczony", ""),
             EtapWysylki("Wysyłanie", "zakonczony", f"Wysłano {wiersz['wyslano_ts']}."),
