@@ -9149,7 +9149,7 @@ def pobierz_remanenty_roku(
         blokada_koncowy=blokada_koncowy,
         brak_eksportu=brak_eksportu,
         miesieczne=tuple(
-            (miesiac, formatuj_kwote(Decimal(wartosc)))
+            (miesiac, formatuj_kwote(wartosc))
             for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(conn, rok)
         ),
     )

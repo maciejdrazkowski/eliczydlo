@@ -24,6 +24,7 @@ import pytest
 from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import config as core_config, db
 from eliczydlo.podatki import mikrorachunek, przelew_qr
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
@@ -335,6 +336,8 @@ def test_generuj_vat_zapisuje_png_i_wpis_dziennika(tmp_path):
     cfg, conn = _config(tmp_path)
     try:
         _zasiej_vat(cfg, conn)
+        # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
         wynik = uslugi_przelew_qr.generuj(
             cfg, conn, OKRES, "vat", kontekst=kontekst_testowy(), dzisiaj=DZISIAJ
         )
@@ -472,6 +475,8 @@ def test_generuj_odmowa_gdy_nic_nie_zostalo_do_zaplaty(tmp_path):
     cfg, conn = _config(tmp_path)
     try:
         _zasiej_vat(cfg, conn)
+        # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
         uslugi_p.zapisz_wplate(
             cfg,
             conn,
@@ -590,6 +595,8 @@ def test_reszta_po_wplacie_czesciowej_niesie_kolumne_i_kod_qr(tmp_path):
     cfg, conn = _config(tmp_path)
     try:
         _zasiej_vat(cfg, conn)
+        # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
         uslugi_p.zapisz_wplate(
             cfg,
             conn,
