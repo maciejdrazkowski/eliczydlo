@@ -1634,7 +1634,8 @@ def test_podsumowanie_zakupu_w_walucie_pokazuje_kurs_i_zasilony_rejestr():
         },
     }
 
-    linie = podsumuj("faktura_zakup_zadekretuj", wynik)
+    # Zadanie w kolejce zapisuje wynik pod kluczem `wynik` (worker/petla.py), a `podsumuj` czyta ten klucz.
+    linie = podsumuj("faktura_zakup_zadekretuj", {"wynik": wynik})
 
     assert "Zadekretowano: dekret 41." in linie
     assert (
