@@ -86,6 +86,8 @@ _KODY_NIEZNANEJ: frozenset[str] = frozenset(
         "podatki.zaliczki_kwartalne_brak_odpowiedzi",
         "podatki.zaliczki_kwartalne_niedozwolone",
         "podatki.przychod_roku_nieznany",
+        # Przychód roku bez profilu na jego koniec: bramka nie wie, czy sprzedaż brutto, czy KPiR netto wchodzi do limitu.
+        "podatki.maly_podatnik_brak_profilu_roku",
         "podatki.maly_podatnik_brak_kursu",
     }
 )

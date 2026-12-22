@@ -20,6 +20,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kursy import nbp
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import rejestr_regul
@@ -300,6 +301,31 @@ def test_metoda_kasowa_bez_ewidencji_odmawia_przy_dzialalnosci_sprzed_roku(conn)
     with pytest.raises(PodatkiError) as blad:
         vat_kasowy.wymagaj_maly_podatnik_kasowa(conn, rok=2027)
     assert blad.value.kod == "podatki.maly_podatnik_brak_ewidencji"
+
+
+def test_przychod_roku_bez_profilu_na_koniec_roku_odmawia_z_powodem_w_kazdym_wywolaniu(conn):
+    # KPiR za 2026 (1000 zł netto w marcu), profil nie obejmuje 31.12.2026. Odczyt i zapis przychodu idą przez tę
+    # samą funkcję, więc obie odmowy niosą ten sam kod z powodem, a nie surowe `podatki.brak_profilu`.
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-03",
+        data_zdarzenia=date(2026, 3, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura 1",
+        kwota_netto=Decimal("1000"),
+        nip_pracodawcow=[],
+    )
+    with pytest.raises(PodatkiError) as odczyt:
+        podatki_maly.przychod_roku(conn, 2026)
+    assert odczyt.value.kod == "podatki.maly_podatnik_brak_profilu_roku"
+    assert "31.12.2026" in str(odczyt.value)
+    with pytest.raises(PodatkiError) as zapis:
+        podatki_maly.zapisz_przychod(conn, rok=2026, kwota=Decimal("1000"))
+    assert zapis.value.kod == "podatki.maly_podatnik_brak_profilu_roku"
 
 
 def test_v7k_spolka_na_ryczalcie_ma_limit_4_mln_euro(conn):

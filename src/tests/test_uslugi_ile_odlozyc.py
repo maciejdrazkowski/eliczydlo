@@ -254,6 +254,38 @@ def test_rezerwa_przy_odmowie_zaliczek_kwartalnych_pokazuje_powod(
     assert dane.razem.status == "nieznana"
 
 
+def test_profil_od_nowego_roku_bez_profilu_za_poprzedni_daje_powod_pit_a_vat_liczy_sie(tmp_path, conn):
+    """Profil od 1.01.2027 z zaliczkami kwartalnymi, a KPiR za 2026 bez profilu na 31.12.2026. Limit za 2026 nie da
+    się rozstrzygnąć (VAT czy bez VAT), więc PIT za marzec 2027 jest „nieznana” z powodem, a nie wyjątkiem. VAT za
+    marzec 2027 zostaje policzony: bez wpłat w tym miesiącu to 0,00 zł znane z wyciągów.
+
+    Ręcznie: przychód 2026 z KPiR to 1000 zł netto, więc gdyby profil był, limit by go nie zmienił. Liczby nie ma,
+    bo program nie wie, którą miarę wziąć."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn, od=date(2027, 1, 1), zaliczki_sposob="kwartalne")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-03",
+        data_zdarzenia=date(2026, 3, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura 1",
+        kwota_netto=Decimal("1000"),
+        nip_pracodawcow=[],
+    )
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2027-03", dzisiaj=date(2027, 3, 25))
+
+    assert dane.pit.status == "nieznana"
+    assert "31.12.2026" in dane.pit.powod, dane.pit.powod
+    assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("0")
+    assert dane.razem.status == "nieznana"
+
+
 def test_rezerwa_ryczalt_to_nieznana_z_powodem(tmp_path, conn):
     """Ryczałt: silnik zaliczki zna tylko liniowy i skalę, więc PIT i składka
     są „nieznana” z nazwą formy w powodzie, a VAT z faktury zostaje policzony."""

@@ -205,7 +205,20 @@ def przychod_z_ewidencji(conn: sqlite3.Connection, rok: int) -> Decimal | None:
     z KPiR daje dolną granicę, więc bierze się większą z tych dwóch kwot. `None`, gdy baza nie ma ewidencji za `rok`."""
     if not ma_dane_za_rok(conn, rok):
         return None
-    profil = podatki_profil.obowiazujacy(conn, date(rok, 12, 31))
+    try:
+        profil = podatki_profil.obowiazujacy(conn, date(rok, 12, 31))
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        # Bez profilu na koniec roku nie wiadomo, czy do limitu wchodzi sprzedaż brutto z VAT, czy KPiR netto.
+        # Odmowa z powodem zamiast surowego kodu profilu: każde wywołanie (bramka, odczyt, zapis) dostaje to samo zdanie.
+        raise PodatkiError(
+            f"Jest ewidencja za {rok} r., ale program nie zna profilu podatkowego na 31.12.{rok}, więc nie wie, "
+            f"czy przychód za {rok} r. do limitu małego podatnika liczy się z VAT (rejestr sprzedaży) czy bez VAT "
+            "(KPiR). Program nie zgaduje. Uzupełnij profil obejmujący "
+            f"31.12.{rok} w kartotece („Profile podatkowe”).",
+            kod="podatki.maly_podatnik_brak_profilu_roku",
+        ) from blad
     kpir = przychod_kpir_roku(conn, rok)
     if profil.status_vat == "zwolniony":
         return kpir
