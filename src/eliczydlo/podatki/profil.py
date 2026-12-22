@@ -962,10 +962,11 @@ def zaplanuj_zmiane_z_wynikiem(
         if forma_zmieniona:
             # Zmiana formy dotyczy każdego zmienionego profilu, więc kontrola roku idzie do najpóźniejszego końca z nich.
             konce = [_wczytaj(conn, n).obowiazuje_do, *(p.obowiazuje_do for p in zmienione_przed)]
+            daty_koncow = [k for k in konce if k is not None]
             _sprawdz_jedna_forma_roku(
                 conn,
                 od=obowiazuje_od,
-                do=None if None in konce else max(konce),
+                do=max(daty_koncow) if len(daty_koncow) == len(konce) else None,
                 forma=forma_opodatkowania,
                 od_dzialalnosci=od_dzialalnosci,
             )
