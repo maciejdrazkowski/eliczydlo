@@ -180,11 +180,15 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         raise HTTPException(status_code=404, detail="Nie ma takiego środka trwałego.")
     if cel is not None:
         plan = polecenia.pobierz_plan_odpisow(kon.cfg, kon.conn, cel.id, kontekst=kontekst)
+        # Karta pokazuje następną ratę do zaksięgowania z jej miesiącem. Pierwsza rata planu to miesiąc,
+        # który bywa już zaksięgowany, więc nie nadaje się na sugestię przy księgowaniu.
+        nastepna = next((p for p in plan if not p.zaksiegowany), None)
+        brak_raty = "wszystkie raty zaksięgowane" if plan else "brak raty w planie"
         widok["wybrany"] = {
             "id": str(cel.id),
             "nazwa": cel.nazwa,
-            # Pierwsza rata planu tego toru: KPiR ze stawki podatkowej, spółka z kwoty bilansowej.
-            "odpis_miesieczny": kwota_lub_tekst(plan[0].kwota if plan else None, "brak raty w planie"),
+            "odpis_miesieczny": kwota_lub_tekst(nastepna.kwota if nastepna else None, brak_raty),
+            "miesiac_odpisu": nastepna.miesiac if nastepna else "",
             "zbyty": cel.data_zbycia is not None,
             "data_zbycia": cel.data_zbycia or "",
             "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",

@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Środki trwałe: karta podaje następny odpis miesięczny, czyli kwotę i miesiąc pierwszej niezaksięgowanej raty planu. Wcześniej pokazywała pierwszą ratę planu, czyli najstarszy miesiąc, który po zaksięgowaniu nie jest już do zaksięgowania.
 - Środki trwałe: samochód osobowy z KŚT 745 i kategorią (art. 23 ust. 1 pkt 4 ustawy o PIT) dostaje na stronie formularz napędu i emisji CO2, tak jak KŚT 741. Odpis z takiego samochodu nie jest już odmawiany bez możliwości wpisania napędu na stronie.
 - Ordynacja: korzyść w MDR-3 nie przyjmuje już NaN ani Infinity (odmowa przed zapisem). Zmiana interpretacji datowana przed jej wydaniem jest odmawiana, a doręczenie po zmianie odmawia z komunikatem zamiast błędu bazy.
 - IOSS: usunięcie wpisu zestawienia zostawia ślad w dzienniku z pełnymi danymi wpisu. Komunikat usunięcia i wydruk zestawienia mówią, że korektę sprzedaży już zgłoszonej wpisuje się ręcznie w deklaracji za bieżący miesiąc (art. 138g ust. 5 ustawy o VAT).

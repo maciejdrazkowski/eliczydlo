@@ -363,6 +363,30 @@ def test_odpis_spolki_idzie_dekretem_a_nie_wpisem_kpir(klient, konto, zegar, ust
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dekret") == 1
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_karta_pokazuje_nastepny_nieksiegowany_odpis_z_miesiacem(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Po zaksięgowaniu stycznia karta ma podać ratę lutego z jej miesiącem, a nie pierwszą ratę planu (styczeń).
+    # Ręcznie: 6 000 zł × 20 % / 12 = 100,00 zł za miesiąc.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(ROK, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=_kontekst(ustawienia), obowiazuje_od=date(ROK, 1, 1))
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), srodek_trwaly_id=srodek, stawka=Decimal("0.20")
+    )
+    odp = klient.post(
+        "/srodki-trwale/odpis",
+        data=_dane(csrf, token=TOKEN + "3", id=str(srodek), miesiac=f"{ROK}-01", potwierdzenie=f"ODPIS {ROK}-01"),
+    )
+    assert odp.status_code == 200, odp.text[odp.text.find("<main"):][:900]
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    assert f"Następny odpis miesięczny za {ROK}-02:" in strona
+    assert f"za {ROK}-01:" not in strona
+
+
 @pokrywa_mutacje("oznacz_zakup_jako_nie_srodek")
 def test_nie_srodek_zamyka_pozycje_wpisem_w_dzienniku_i_nie_rusza_kosztu(
     klient, konto, zegar, ustawienia, baza_ksiegowa

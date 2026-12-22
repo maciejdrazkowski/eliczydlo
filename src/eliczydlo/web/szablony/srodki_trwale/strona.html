@@ -31,7 +31,7 @@
 
   <section aria-labelledby="naglowek-odpis">
     <div class="karta-naglowek"><h2 id="naglowek-odpis">Zaksięguj odpis</h2></div>
-    <p>Odpis miesięczny: <strong class="kwota-duza">{{ wybrany.odpis_miesieczny }}</strong></p>
+    <p>Następny odpis miesięczny{% if wybrany.miesiac_odpisu %} za {{ wybrany.miesiac_odpisu }}{% endif %}: <strong class="kwota-duza">{{ wybrany.odpis_miesieczny }}</strong></p>
     {% if wybrany.pokaz_naped_samochodu %}
     <h3>Samochód osobowy: napęd i emisja CO2</h3>
     <p class="przypis">Limit odpisu z art. 16 ust. 1 pkt 4 ustawy o CIT zależy od napędu i emisji silnika spalinowego. Bez tych danych odpis od samochodu nie zostanie zaksięgowany.</p>
