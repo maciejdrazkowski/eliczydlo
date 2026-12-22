@@ -216,7 +216,11 @@ async def zatwierdz(
             return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "import_historii_zatwierdz", token_operacji, wykonaj
+            kon.ust,
+            "import_historii_zatwierdz",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
         )
         wynik_widok = {
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),

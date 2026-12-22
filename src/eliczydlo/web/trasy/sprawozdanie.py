@@ -169,7 +169,9 @@ def _zapis_formularza(
                 return {"blad": str(blad)}
             return {"tekst": f"{tytul} zapisany."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, operacja, token, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, operacja, token, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         opis, _kod = widok_wyniku(wynik, stan, tytul)
         return _strona(request, kon, kurs_eur=kurs_eur, wynik=(opis["rodzaj"], opis["tekst"]), okres_id=okres_id)
 

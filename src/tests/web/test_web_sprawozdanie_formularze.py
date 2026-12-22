@@ -323,6 +323,27 @@ def test_teksty_i_strona_dotycza_wybranego_okresu_po_otwarciu_nastepnego_roku(
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ten_sam_token_z_innym_tekstem_zapisuje_nowa_wersje_tekstow(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    # Skrót danych wiąże wynik z formularzem: inny tekst pod tym samym tokenem to nowy zapis, a nie powtórka.
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "okres_id": str(_okres_id(spolka_z_okresem)),
+        "uproszczenia": "Nie stosowano uproszczeń.",
+        "kontynuacja": "tak",
+        "zagrozenie": "nie",
+        "zagrozenie_opis": "",
+        "informacja_dodatkowa": "Brak zdarzeń po dniu bilansowym.",
+    }
+    pierwszy = klient.post("/sprawozdanie/teksty", data=dane)
+    drugi = klient.post("/sprawozdanie/teksty", data={**dane, "informacja_dodatkowa": "Zdarzenie po dniu bilansowym."})
+
+    assert pierwszy.status_code == drugi.status_code == 200
+    assert "Teksty e-Sprawozdania zapisany." in drugi.text
+    assert _wiersze(spolka_z_okresem, "SELECT count(*) FROM sprawozdanie_teksty") == [(1,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_kazdy_formularz_post_strony_ma_csrf_z_sesji(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
     """Straż CSRF odrzuca POST bez pola `csrf` (403). Zwykły formularz bez `hx-post` nie dostaje nagłówka
     z `hx-headers`, więc pole musi stać w samym formularzu. Test sprawdza wyrenderowany HTML, nie dane
