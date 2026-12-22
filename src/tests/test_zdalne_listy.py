@@ -281,6 +281,8 @@ def test_odczyty_serwera_to_znany_zbior():
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
+        # PIT-11 czyta plik XML z `biezace/<rok>/pit11` na serwerze; okno zdalne bez tego odczytu odmawia.
+        "plik_pit11",
         # Patrz klienci/zdalne.py: podsumowanie zamknięcia czyta artefakty z dysku serwera.
         "pobierz_podsumowanie_zamkniecia",
         "zdarzenia_podmiotu_z_id",
@@ -297,6 +299,12 @@ def test_podsumowanie_zamkniecia_czyta_serwer():
     laptopa i pokazywał „Niedostępne” przy plikach, które istnieją na serwerze."""
     assert "pobierz_podsumowanie_zamkniecia" in ODCZYTY_SERWERA
     assert "pobierz_podsumowanie_zamkniecia" not in ODCZYTY_LOKALNE
+
+
+def test_plik_pit11_czyta_serwer():
+    """Plik PIT-11 leży w `biezace/<rok>/pit11` na serwerze, a kopia laptopa tego katalogu nie ma. Na
+    ODCZYTY_LOKALNE odczyt szukałby pliku na laptopie i odmawiał w oknie zdalnym za każdym razem."""
+    assert rodzaj_wywolania("plik_pit11") == "odczyt_serwera"
 
 
 def test_skrzynka_pracy_czyta_serwer():

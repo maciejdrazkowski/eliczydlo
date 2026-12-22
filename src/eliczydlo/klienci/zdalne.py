@@ -106,7 +106,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "nieobecnosci_miesiaca_dra",
         "lista_list_plac_ze_stanem",
         "lista_pit11",
-        "plik_pit11",
         "stan_ryczaltu_dywidendy",
         "wpisy_wspolnikow",
         "zestawienie_ift1r",
@@ -299,6 +298,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
+        # PIT-11 leży w `biezace/<rok>/pit11` na serwerze; kopia laptopa tego katalogu nie ma.
+        "plik_pit11",
         # Podsumowanie zamknięcia niesie artefakty (JPK, eksport KPiR), a `gotowy` sprawdza dysk serwera,
         # gdzie te pliki leżą; kopia laptopa ich nie ma, więc odczyt idzie na serwer.
         "pobierz_podsumowanie_zamkniecia",
