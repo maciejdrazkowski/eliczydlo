@@ -635,12 +635,18 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
     typ_dowodu = glowny["typ_dowodu"]
     numer_dowodu = glowny["numer_dowodu"]
     if numer_dowodu is not None:
-        # Numer wpisany przy księgowaniu to dowód (D_4). Dekret bez typu dowodu niesie dowód wewnętrzny,
-        # tak jak dekret bez numeru, więc tu nie ma wypełniacza.
+        # Numer wpisany przy księgowaniu to dowód (D_4). Typ jest jego źródłem w D_5: bez typu D_5 byłby
+        # wypełniaczem, więc dekret odmawia zamiast przyjmować dowód wewnętrzny.
+        if typ_dowodu is None:
+            raise _odmow(
+                f"Dekret nr {numer} ma numer dowodu „{numer_dowodu}” bez typu dowodu (D_5). Program nie zgaduje "
+                "typu z numeru: uzupełnij typ poleceniem `ksiegi dekret uzupelnij-dowod`.",
+                "dowod_bez_typu",
+            )
         data_dowodu = glowny["data_dowodu"] or glowny["data_operacji"]
         return (
             str(numer_dowodu).strip(),
-            _NAZWA_TYPU_DOWODU[typ_dowodu or "wewnetrzny"],
+            _NAZWA_TYPU_DOWODU[typ_dowodu],
             date.fromisoformat(str(data_dowodu)),
         )
     if typ_dowodu is not None and typ_dowodu != "wewnetrzny":

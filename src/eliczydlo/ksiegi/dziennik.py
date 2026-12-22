@@ -139,12 +139,14 @@ def _dowod_z_wpisu(
     dokument_id: int | None,
     numer_dowodu: str | None,
     data_dowodu: date | None,
+    typ_dowodu: TypDowodu | None,
 ) -> tuple[str | None, date | None]:
     """Numer i data dowodu wpisane przy księgowaniu: tylko dla dekretu bez dokumentu w kartotece.
 
     Dokument w kartotece niesie własny numer i datę, więc wpis ręczny obok niego jest odmową,
     a nie drugim numerem tego samego dowodu. Data bez numeru nie mówi, którego dowodu dotyczy,
-    więc też odmowa. Pusty numer znaczy brak wpisu, nie numer."""
+    więc też odmowa. Numer bez typu to odmowa: typ mówi, czym jest dowód (UoR art. 21 ust. 1 pkt 1),
+    a program nie zgaduje go z numeru. Pusty numer znaczy brak wpisu, nie numer."""
     numer = None if numer_dowodu is None or not numer_dowodu.strip() else numer_dowodu.strip()
     if dokument_id is not None and (numer is not None or data_dowodu is not None):
         raise KsiegiError(
@@ -154,9 +156,15 @@ def _dowod_z_wpisu(
         )
     if data_dowodu is not None and numer is None:
         raise KsiegiError(
-            "Podano datę dowodu bez numeru dowodu. Data bez numeru nie wskazuje, "
+            "Podano datę dowodu bez numeru dowodu. Data bez numeru nie wskazuje "
             "którego dowodu dotyczy: podaj numer albo zostaw datę pustą.",
             kod="ksiegi.dowod_data_bez_numeru",
+        )
+    if numer is not None and typ_dowodu is None:
+        raise KsiegiError(
+            "Podano numer dowodu bez typu dowodu. Typ mówi, czym jest dowód (zewnętrzny obcy, wewnętrzny itd.), "
+            "a program nie zgaduje go z numeru: wskaż typ.",
+            kod="ksiegi.dowod_numer_bez_typu",
         )
     return numer, data_dowodu
 
@@ -247,7 +255,7 @@ def utworz_dekret_roboczy(
             f"wcześniejsza niż data operacji ({data_operacji.isoformat()})."
         )
     _wymagaj_dowod(typ_dowodu, uzasadnienie_dowodu, wykaz_dowodow)
-    numer_wpisany, data_wpisana = _dowod_z_wpisu(dokument_id, numer_dowodu, data_dowodu)
+    numer_wpisany, data_wpisana = _dowod_z_wpisu(dokument_id, numer_dowodu, data_dowodu, typ_dowodu)
 
     with transakcja(conn):
         okres = model.wymagaj_okres_otwarty(conn, data_operacji)

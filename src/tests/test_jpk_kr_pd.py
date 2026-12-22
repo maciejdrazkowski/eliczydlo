@@ -1459,14 +1459,16 @@ def test_dekret_z_numerem_dowodu_niesie_numer_typ_i_date_dowodu():
     assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("FV/77", "Dowód zewnętrzny obcy", date(2026, 3, 8))
 
 
-def test_dekret_z_numerem_dowodu_bez_typu_nie_dostaje_numeru_dw():
-    # Ręcznie: numer FV/77 bez typu i bez daty dowodu. D_4 = FV/77, a nie "DW-17"; D_7 = data operacji 12.03.2026.
+def test_dekret_z_numerem_dowodu_bez_typu_odmawia_zamiast_wypelniacza():
+    # Numer FV/77 bez typu: D_5 bez typu byłby wypełniaczem (reguła 5), więc dekret odmawia.
+    # Bez poprawki ten dekret dostawał „Dowód wewnętrzny” i plik przechodził.
     wiersze = _wiersze_dekretu(
         {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300, "numer_dowodu": "FV/77"},
         {"lp": 2, "konto_numer": "700", "strona": "Ma", "kwota_grosze": 12300, "numer_dowodu": "FV/77"},
     )
-    dekret = _dekret(wiersze)
-    assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("FV/77", "Dowód wewnętrzny", date(2026, 3, 12))
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(wiersze)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_dowod_bez_typu"
 
 
 def test_dekret_bez_dokumentu_i_bez_wyciagu_zostaje_dowodem_wewnetrznym():

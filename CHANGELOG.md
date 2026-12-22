@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Numer dowodu bez typu nie dostaje w JPK_KR_PD domyślnego „Dowód wewnętrzny” w D_5. Księgowanie z numerem wymaga typu dowodu, a dekret zapisany bez typu dostaje odmowę wskazującą uzupełnienie typu.
 - Dekret zatwierdzony bez numeru, daty albo typu dowodu da się uzupełnić: `ksiegi dekret uzupelnij-dowod`, okno dziennika i strona. Wypełnia tylko puste pola, kwoty, konta i daty dekretu zostają, a wpis zostaje w dzienniku zdarzeń (migracja 0414).
 - Storno dekretu niesie typ, uzasadnienie i wykaz dowodu pierwotnego dekretu, więc dowody w JPK_KR_PD zgadzają się z zapisem, który storno koryguje.
 - JPK_KR_PD: dekret i storno na koncie syntetycznym, którego analityka ma ruch w roku, nie blokują już pliku. Odmowa `konto_syntetyczne_z_zapisami` dotyczy tylko konta z własnym ruchem.

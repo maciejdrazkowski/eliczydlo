@@ -201,7 +201,7 @@ def test_dekret_bez_dokumentu_niesie_numer_i_date_dowodu_z_wpisu(conn, okres):
     dekret_id = dziennik.zaksieguj(
         conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
         opis="paragon", pozycje=_sprzedaz(),
-        numer_dowodu="  KP 12/2027 ", data_dowodu=date(2027, 2, 27),
+        typ_dowodu="wewnetrzny", numer_dowodu="  KP 12/2027 ", data_dowodu=date(2027, 2, 27),
     )
     wiersz = dziennik.dekret(conn, dekret_id)
     assert wiersz["numer_dowodu"] == "KP 12/2027"
@@ -227,6 +227,17 @@ def test_numer_dowodu_przy_dokumencie_w_kartotece_jest_odmowa_bez_wiersza(conn, 
             data_dowodu=date(2027, 2, 27),
         )
     assert data_obca.value.kod == "ksiegi.dowod_numer_z_kartoteki"
+    assert _liczba_dekretow(conn) == 0
+
+
+def test_numer_dowodu_bez_typu_jest_odmowa_bez_wiersza(conn, okres):
+    """Typ mówi, czym jest dowód (UoR art. 21 ust. 1 pkt 1). Bez niego D_5 byłby wypełniaczem, więc odmowa."""
+    with pytest.raises(KsiegiError) as blad:
+        dziennik.zaksieguj(
+            conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+            opis="paragon", pozycje=_sprzedaz(), numer_dowodu="FV/77",
+        )
+    assert blad.value.kod == "ksiegi.dowod_numer_bez_typu"
     assert _liczba_dekretow(conn) == 0
 
 
@@ -259,7 +270,7 @@ def test_zatwierdzony_dekret_nie_zmienia_numeru_dowodu(conn, okres):
     dekret_id = dziennik.zaksieguj(
         conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
         opis="paragon", pozycje=_sprzedaz(),
-        numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
+        typ_dowodu="wewnetrzny", numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
     )
     with pytest.raises(sqlite3.IntegrityError, match="Zatwierdzonego dekretu"):
         conn.execute("UPDATE dekret SET numer_dowodu = 'KP 13/2027' WHERE id = ?", (dekret_id,))
@@ -275,7 +286,7 @@ def test_wydruk_dziennika_pokazuje_numer_dowodu_wpisany_przy_ksiegowaniu(conn, o
     dziennik.zaksieguj(
         conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
         opis="paragon", pozycje=_sprzedaz(),
-        numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
+        typ_dowodu="wewnetrzny", numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
     )
     wydruk = eksport.przygotuj_wydruk_dziennika(
         eksport.wiersze_dziennika(conn, okres),
@@ -294,7 +305,7 @@ def test_storno_dekretu_bez_dokumentu_niesie_ten_sam_dowod(conn, okres):
     dekret_id = dziennik.zaksieguj(
         conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
         opis="paragon", pozycje=_sprzedaz(),
-        numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
+        typ_dowodu="wewnetrzny", numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
     )
     storno_id = dziennik.stornuj_czerwonym(
         conn, dekret_id=dekret_id, data_zaksiegowania=_OPERACJA, opis="storno paragonu",
@@ -457,7 +468,7 @@ def test_baza_odmawia_zmiany_i_usuniecia_uzupelnienia(conn, okres):
 def test_baza_odmawia_uzupelnienia_pola_ktore_dekret_ma(conn, okres):
     dekret_id = dziennik.zaksieguj(
         conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA, opis="paragon", pozycje=_sprzedaz(),
-        numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
+        typ_dowodu="wewnetrzny", numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
     )
     with pytest.raises(sqlite3.IntegrityError, match="tylko puste pola"):
         conn.execute(
