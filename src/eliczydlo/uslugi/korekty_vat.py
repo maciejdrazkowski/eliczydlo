@@ -689,6 +689,25 @@ def _data_wyslania_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
     return date.fromisoformat(str(wiersz[0])[:10])
 
 
+RodzajWyjasnienia = Literal[
+    "nadwyzka",
+    "korekta_na_minus",
+    "data_w_xml",
+    "brak_zlozenia",
+    "wiele_terminow",
+    "brak_xml",
+    "korekta_po_uldze",
+    "zaplata_po_uldze",
+    "podstawa_nieznana",
+    "udzial_nieznany",
+    "zmiana_przeznaczenia",
+    "proporcja_roku_nieznana",
+    "srodek_nabycia",
+    "pojazd_86a_bez_wiersza",
+    "zbycie_w_okresie_korekty",
+]
+
+
 @dataclass(frozen=True)
 class WyjasnienieKorekty:
     """Pozycja do wyjaśnienia w ewidencji korekt: program nie rozstrzyga jej sam. Nie blokuje JPK; `kwota`
@@ -705,23 +724,7 @@ class WyjasnienieKorekty:
     (art. 90 ust. 3); reszta lat liczy się dalej."""
 
     okres: str
-    rodzaj: Literal[
-        "nadwyzka",
-        "korekta_na_minus",
-        "data_w_xml",
-        "brak_zlozenia",
-        "wiele_terminow",
-        "brak_xml",
-        "korekta_po_uldze",
-        "zaplata_po_uldze",
-        "podstawa_nieznana",
-        "udzial_nieznany",
-        "zmiana_przeznaczenia",
-        "proporcja_roku_nieznana",
-        "srodek_nabycia",
-        "pojazd_86a_bez_wiersza",
-        "zbycie_w_okresie_korekty",
-    ]
+    rodzaj: RodzajWyjasnienia
     strona: Literal["sprzedaz", "zakup", "nabycie"]
     faktura_id: int
     dowod: str
@@ -1058,18 +1061,21 @@ def _odmow_poprawki_srodka_nabycia(conn: sqlite3.Connection, roki: Sequence[int]
     _odmow_po_zlozeniu_jpk(conn, roki)
 
 
-def _nabycie_srodka(conn: sqlite3.Connection, nabycie_id: int) -> sqlite3.Row:
+def _nabycie_srodka(conn: sqlite3.Connection, nabycie_id: int, *, do_okresu: str | None = None) -> sqlite3.Row:
     """Wiersz nabycia WNT albo importu towarów, który jest środkiem trwałym z częściowym prawem. Inny wiersz to odmowa.
-    Netto i podatek obejmują niewycofane korekty nabycia, bo to one razem dają wartość środka i podatek do rozliczenia."""
+    Netto i podatek obejmują niewycofane korekty nabycia, bo to one razem dają wartość środka i podatek do rozliczenia.
+    `do_okresu` (RRRR-MM) bierze tylko korekty z okresem do tego miesiąca włącznie. Nota z późniejszego okresu nie
+    zmienia wartości środka za lata minione, bo korekta zmniejsza podatek naliczony w okresie otrzymania noty (art. 86 ust. 19a)."""
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
+    wiersz: sqlite3.Row | None = conn.execute(
         # Kwoty mają dwa miejsca po przecinku, więc suma w REAL zapisana z dwoma miejscami jest dokładna.
         "SELECT n.id, n.okres, n.dowod, printf('%.2f', SUM(CAST(k.netto_pln AS REAL))) AS netto_pln, "
         "printf('%.2f', SUM(CAST(k.podatek_pln AS REAL))) AS podatek_pln, n.prawo_do_odliczenia, n.proporcja_odliczenia, "
         "n.srodek_trwaly, n.udzial_pojazdu, n.wycofane_dnia, n.koryguje_id "
         "FROM rejestr_vat_nabycie_towarow n JOIN rejestr_vat_nabycie_towarow k "
-        "ON k.id = n.id OR (k.koryguje_id = n.id AND k.wycofane_dnia IS NULL) WHERE n.id = ? GROUP BY n.id",
-        (nabycie_id,),
+        "ON k.id = n.id OR (k.koryguje_id = n.id AND k.wycofane_dnia IS NULL AND (? IS NULL OR k.okres <= ?)) "
+        "WHERE n.id = ? GROUP BY n.id",
+        (do_okresu, do_okresu, nabycie_id),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(
@@ -2759,14 +2765,6 @@ def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | N
         return faktury_odtworz.termin_platnosci_zakupu_z_xml(conn, faktura_zakupu_id)
     except faktury_odtworz.WieleTerminowError:
         raise
-    except faktury_odtworz.ZakupXmlError as blad:
-        if blad.kod == "faktury.zakup_bez_xml":
-            return None
-        raise NieprawidloweDaneError(
-            f"Nie da się odczytać XML faktury zakupu #{faktura_zakupu_id}: {blad}. Bez terminu nie ma "
-            "90 dni (art. 89b ust. 1a), a program nie zgaduje.",
-            kod="korekty.brak_terminu_zakupu",
-        ) from blad
     except (ValueError, OSError) as blad:
         sciezka = conn.execute(
             "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
@@ -3606,14 +3604,20 @@ def _korekta_srodka_nabycia_w_roku(
         rok_nabycia = int(wiersz["okres"][:4])
         if not rok_nabycia < rok <= rok_nabycia + _NAJDLUZSZY_OKRES_KOREKTY:
             return None
-        if not _moze_byc_niezerowa(lambda rok_roznicy: _roznica_nabycia_za_rok(conn, wiersz, udzial, rok_roznicy), rok - 1):
+        if not _moze_byc_niezerowa(
+            lambda rok_roznicy: _roznica_nabycia_za_rok(
+                conn, _nabycie_srodka(conn, nabycie_id, do_okresu=f"{rok_roznicy}-12"), udzial, rok_roznicy
+            ),
+            rok - 1,
+        ):
             return None
         return _KorektaSrodkaZaRok(nabycie_id, None, _POWOD_SRODKA_NABYCIA_BEZ_DANYCH, "srodek_nabycia")
     rok_y = int(dane["rok_oddania"])
     rok_korygowany = rok - 1
     if rok_korygowany < rok_y:
         return None
-    wartosc = _wartosc_poczatkowa_nabycia(wiersz)
+    # Wartość i próg za `rok_korygowany` liczą się z korektami do końca tego roku: późniejsza nota ich nie zmienia.
+    wartosc = _wartosc_poczatkowa_nabycia(_nabycie_srodka(conn, nabycie_id, do_okresu=f"{rok_korygowany}-12"))
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date(rok_y, 1, 1))
     nieruchomosc = None if dane["nieruchomosc"] is None else bool(dane["nieruchomosc"])
     dane_srodka = DaneSrodkaKorekty(
@@ -3621,7 +3625,10 @@ def _korekta_srodka_nabycia_w_roku(
     )
 
     def roznica(rok_roznicy: int) -> Decimal | None:
-        return _roznica_nabycia_za_rok(conn, wiersz, udzial, rok_roznicy)
+        # Każdy rok liczy się od wartości z korektami do jego końca: lata następne od wartości po nocie, minione bez niej.
+        return _roznica_nabycia_za_rok(
+            conn, _nabycie_srodka(conn, nabycie_id, do_okresu=f"{rok_roznicy}-12"), udzial, rok_roznicy
+        )
 
     if wartosc <= prog:
         if rok_korygowany != rok_y:
@@ -3864,7 +3871,7 @@ def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: li
         return
     for faktura_id, podstawa in wiersze:
         faktura_id = int(faktura_id)
-        rodzaj = "podstawa_nieznana"
+        rodzaj: RodzajWyjasnienia = "podstawa_nieznana"
         if podstawa is None:
             powod = (
                 "Brak źródła proporcji przy częściowym odliczeniu: korekta nie jest policzona. "
@@ -3979,7 +3986,7 @@ def _srodki_bez_korekty_k44(conn: sqlite3.Connection, okres: str, wyjasnienia: l
         return
     rok = int(okres[:4]) - 1
     nabycia = conn.execute(
-        "SELECT n.id, n.podatek_pln FROM rejestr_vat_nabycie_towarow n "
+        "SELECT n.id FROM rejestr_vat_nabycie_towarow n "
         "WHERE n.okres >= ? AND n.okres <= ? AND n.srodek_trwaly = 1 AND n.prawo_do_odliczenia = 'czesciowe' "
         "AND n.wycofane_dnia IS NULL AND n.koryguje_id IS NULL AND n.udzial_pojazdu = 'nieznany' ORDER BY n.id",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
@@ -3995,8 +4002,13 @@ def _srodki_bez_korekty_k44(conn: sqlite3.Connection, okres: str, wyjasnienia: l
         )
     if okres[5:7] != ("03" if kwartalny else "01"):
         return
-    for nabycie_id, podatek in nabycia:
+    for (nabycie_id,) in nabycia:
         nabycie_id = int(nabycie_id)
+        # Kwota z korektami nabycia do końca roku, za który jest korekta, jak przy K_44. Nota zwracająca cały VAT nie
+        # zostaje w wyjaśnieniu z kwotą zero, a nota z późniejszego roku nie zmienia tej pozycji.
+        podatek = _dec(_nabycie_srodka(conn, nabycie_id, do_okresu=f"{rok:04d}-12")["podatek_pln"])
+        if podatek == _ZERO:
+            continue
         dowod = conn.execute("SELECT dowod FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)).fetchone()[0]
         wyjasnienia.append(
             WyjasnienieKorekty(

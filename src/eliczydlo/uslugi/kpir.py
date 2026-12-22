@@ -626,6 +626,7 @@ def _wymagaj_miesiaca_korekty(
                 "dotyczy tylko korekty zmniejszającej. Zaksięguj ją bez niego.",
                 kod="kpir.korekta_zwiekszajaca_z_potwierdzeniem",
             )
+        _wymagaj_oryginalu_kosztowego(conn, faktura_zakupu_id, numer)
     else:
         numery = _numery_korygowanych(conn, faktura_zakupu_id, numer)
         poza_programem = any(
@@ -792,6 +793,131 @@ def _prawo_zakupu(
             kod="kpir.prawo_rozni_sie_od_rejestru",
         )
     return prawo_wpisu, proporcja_wpisu, podstawa_wpisu
+
+
+def _wymagaj_oryginalu_kosztowego(conn: sqlite3.Connection, faktura_zakupu_id: int, numer: str) -> None:
+    """Korekta zwiększająca do faktury, która nie jest kosztem w KPiR (reprezentacja albo pominięta), nie wchodzi do
+    kosztu po cichu: art. 23 ust. 1 pkt 23 ustawy o PIT wyklucza z kosztu reprezentację, a pominiętej faktury KPiR nie
+    ma. Korekta sama oznaczona jako reprezentacja zeruje koszt, więc przechodzi. Bez czytelnego wskazania oryginału
+    (brak DaneFaKorygowanej albo nieczytelny XML) program nie wie, którą fakturę zwiększa, i tej kontroli nie robi."""
+    if conn.execute("SELECT reprezentacja FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()[0]:
+        return
+    try:
+        numery = nr_ksef_korygowanych_zakupu(conn, faktura_zakupu_id)
+    except ValueError:
+        return
+    for nr in numery:
+        if nr is None:
+            continue
+        oryginal = conn.execute(
+            "SELECT id, numer_faktury, reprezentacja FROM faktura_zakupu WHERE nr_ksef = ?", (nr,)
+        ).fetchone()
+        if oryginal is None:
+            continue
+        pominiety = (
+            conn.execute(
+                "SELECT 1 FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?", (oryginal[0],)
+            ).fetchone()
+            is not None
+        )
+        if not pominiety and not oryginal[2]:
+            continue
+        powod = "pominięta w programie" if pominiety else "reprezentacja"
+        raise KpirError(
+            f"Korekta {numer} zwiększa koszt faktury {oryginal[1]}, która nie jest kosztem w KPiR ({powod}). "
+            "Podwyżka weszłaby do kosztu po cichu, a program jej nie zalicza. Jeśli oryginał jest reprezentacją, "
+            f"oznacz korektę jako reprezentację (`kpir reprezentacja --faktura-id {faktura_zakupu_id}`), a koszt "
+            "zostanie zerowy. Jeśli oryginał był pominięty, pomiń korektę (`ksef pomin --faktura-id "
+            f"{faktura_zakupu_id} --powod '…'`).",
+            kod="kpir.korekta_zwieksza_oryginal_nie_kosztem",
+        )
+
+
+def _wymagaj_niepominietej_korekty(conn: sqlite3.Connection, faktura_zakupu_id: int, *, miesiac: str) -> None:
+    """Korekta tylko VAT wchodzi do rejestru i ustawia `zaksiegowana`, więc pominiętej nie wolno zaksięgować. Tor
+    zwykły odmawia takiej faktury w `kpir_model`; ta ścieżka odmawia tym samym kodem i zostawia ślad w dzienniku.
+    `zapisz_probe` zapisuje wpis `.nieudana` dopiero po wycofaniu transakcji odmowy."""
+    pominiecie = conn.execute(
+        "SELECT powod FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if pominiecie is None:
+        return
+    dziennik.zapisz_probe(
+        conn,
+        operacja="ksiegowanie_faktury_zakupu",
+        encja="faktura_zakupu",
+        dane_przed={"faktura_zakupu_id": faktura_zakupu_id, "miesiac": miesiac, "tryb": "tylko_vat"},
+        encja_id=faktura_zakupu_id,
+    )
+    raise KpirError(
+        f"Faktura zakupu id={faktura_zakupu_id} jest pominięta (powód: {pominiecie[0]}). Jedno pojęcie, jedna droga: "
+        "żeby ją zaksięgować, najpierw cofnij decyzję poleceniem "
+        f"`ksef cofnij-pominiecie --faktura-id {faktura_zakupu_id}`.",
+        kod="kpir.faktura_zakupu_pominieta",
+    )
+
+
+def _prawo_korekty_tylko_vat(
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    odliczenie: PrawoDoOdliczenia | None,
+    proporcja: Decimal | None,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None,
+) -> tuple[PrawoDoOdliczenia, Decimal | None, rv_model.PodstawaCzesciowego | None]:
+    """Prawo i proporcja korekty, która zmienia tylko VAT. Bierze je z aktywnego wiersza rejestru VAT oryginału,
+    bo to jego VAT naliczony korekta obniża (art. 86 ust. 19a zd. 2 ustawy o VAT). Domyślne prawo tu nie wchodzi:
+    oryginał bez wiersza nie miał VAT odliczonego, więc nie ma czego obniżyć, a ujemny VAT z domyślnym `pelne`
+    zawyżyłby odliczenie. Taka korekta to odmowa z drogą. Podany wybór przechodzi tylko wtedy, gdy zgadza się z
+    oryginałem."""
+    numer = str(conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()[0])
+    prawa: set[tuple[PrawoDoOdliczenia, Decimal | None, rv_model.PodstawaCzesciowego | None]] = set()
+    for nr in _numery_korygowanych(conn, faktura_zakupu_id, numer):
+        if nr is None:
+            continue
+        oryginal_id, numer_oryginalu = conn.execute(
+            "SELECT id, numer_faktury FROM faktura_zakupu WHERE nr_ksef = ?", (nr,)
+        ).fetchone()
+        wpis = conn.execute(
+            "SELECT prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego FROM rejestr_vat_zakup "
+            "WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
+            (oryginal_id,),
+        ).fetchone()
+        if wpis is None:
+            raise KpirError(
+                f"Korekta {numer} zmienia tylko VAT, a oryginał {numer_oryginalu} nie ma wiersza w rejestrze VAT, "
+                "czyli jego VAT naliczony nie był odliczony i korekta nie ma czego obniżyć. Program nie wpisuje "
+                "ujemnego VAT z domyślnym prawem do odliczenia (art. 86 ust. 19a zd. 2 ustawy o VAT). Jeśli VAT "
+                "oryginału ma być odliczony, zaksięguj oryginał z prawem do odliczenia przed korektą (pominięty: "
+                f"najpierw `ksef cofnij-pominiecie --faktura-id {oryginal_id}`). Jeśli ma zostać poza rejestrem, "
+                f"pomiń korektę: `ksef pomin --faktura-id {faktura_zakupu_id} --powod '…'`.",
+                kod="kpir.korekta_vat_bez_odliczenia_oryginalu",
+            )
+        prawa.add(
+            (
+                wpis[0],
+                Decimal(wpis[1]) if wpis[1] is not None else None,
+                wpis[2],
+            )
+        )
+    if len(prawa) != 1:
+        raise KpirError(
+            f"Faktury korygowane przez korektę {numer} mają w rejestrze VAT różne prawo do odliczenia albo "
+            "proporcję. Program nie wybiera jednego i nie wpisuje korekty.",
+            kod="kpir.korekta_vat_rozne_prawa_oryginalow",
+        )
+    prawo_oryginalu, proporcja_oryginalu, podstawa_oryginalu = prawa.pop()
+    podane = (odliczenie, proporcja, podstawa_czesciowego)
+    oryginal = (prawo_oryginalu, proporcja_oryginalu, podstawa_oryginalu)
+    if any(p is not None and p != o for p, o in zip(podane, oryginal)):
+        raise NieprawidloweDaneError(
+            f"Podane prawo do odliczenia ({odliczenie}, proporcja {proporcja}, źródło {podstawa_czesciowego}) nie "
+            f"zgadza się z rejestrem VAT oryginału ({prawo_oryginalu}, proporcja {proporcja_oryginalu}, źródło "
+            f"{podstawa_oryginalu}). Korekta zmniejsza VAT naliczony oryginału, więc prawo idzie z niego: zostaw "
+            "wybór pusty albo podaj to samo.",
+            kod="kpir.prawo_korekty_rozni_sie_od_oryginalu",
+        )
+    return prawo_oryginalu, proporcja_oryginalu, podstawa_oryginalu
 
 
 def _vat_nieodliczony_z_faktury(
@@ -1245,12 +1371,17 @@ def zaksieguj_zakup_i_eksportuj(
                 cfg, conn, faktura_zakupu_id, miesiac, przyczyna_korekty,
                 oryginal_spoza_programu=oryginal_spoza_programu,
             )
-            odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
-                cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego
-            )
             if decyzja is None:
                 # Oryginał nie był kosztem w KPiR: korekta zmienia tylko VAT w rejestrze, bez wpisu KPiR, więc limit
-                # kosztu samochodu się tu nie liczy.
+                # kosztu samochodu się tu nie liczy. Prawo idzie z oryginału, a nie z domyślnego (art. 86 ust. 19a zd. 2).
+                _wymagaj_niepominietej_korekty(conn, faktura_zakupu_id, miesiac=miesiac)
+                odliczenie, proporcja, podstawa_czesciowego = _prawo_korekty_tylko_vat(
+                    conn,
+                    faktura_zakupu_id,
+                    odliczenie=odliczenie,
+                    proporcja=proporcja,
+                    podstawa_czesciowego=podstawa_czesciowego,
+                )
                 rv_id = _zasil_rejestr_vat(
                     conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly, podstawa_czesciowego
                 )
@@ -1258,7 +1389,22 @@ def zaksieguj_zakup_i_eksportuj(
                     "UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?",
                     (faktura_zakupu_id,),
                 )
+                # Bez wpisu KPiR jedynym śladem jest dziennik: kto i kiedy zmienił VAT naliczony okresu.
+                dziennik.zapisz(
+                    conn,
+                    operacja="ksiegowanie_faktury_zakupu_tylko_vat",
+                    encja="faktura_zakupu",
+                    encja_id=faktura_zakupu_id,
+                    dane_po={
+                        "miesiac": miesiac,
+                        "rejestr_vat_id": rv_id,
+                        "powod": "oryginal nie byl kosztem w KPiR, wpisu KPiR nie ma",
+                    },
+                )
             else:
+                odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
+                    cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego
+                )
                 korekta_bledu, miesiac_zamkniety = decyzja
                 vat_nieodliczony = _vat_nieodliczony_z_faktury(
                     conn,
