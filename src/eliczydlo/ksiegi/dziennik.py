@@ -466,6 +466,12 @@ def stornuj_czerwonym(
                 f"Dekret {dekret_id} jest już stornowany. Drugie storno "
                 "zdjęłoby z kont kwoty, których tam nie ma.", kod="ksiegi.dekret_juz_stornowany"
             )
+        if wiersz["storno_do_dekretu_id"] is not None:
+            raise KsiegiError(
+                f"Dekret {dekret_id} jest stornem dekretu {wiersz['storno_do_dekretu_id']}. Storno storna "
+                "przywróciłoby kwoty do ksiąg i zostawiło dokument bez czynnego dekretu. Pomyłkę "
+                "poprawia się przez ponowne zaksięgowanie dokumentu.", kod="ksiegi.storno_storna"
+            )
 
         pierwotne = pozycje_dekretu(conn, dekret_id)
         odwrotne = [
