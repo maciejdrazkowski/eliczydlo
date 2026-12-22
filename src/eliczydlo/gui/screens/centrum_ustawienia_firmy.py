@@ -49,6 +49,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
+from eliczydlo.gui.uklady import napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
@@ -298,7 +299,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         self._przycisk_zmiana = QPushButton("Zapisz dzień zmiany")
         karta_zmiany = Karta("Zmiana danych w CEIDG i NIP-8")
         karta_zmiany.dodaj(
-            QLabel(
+            napis_zawijany(
                 f"Zmianę danych zgłasza się wnioskiem o zmianę wpisu w CEIDG w ciągu {rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, date.today())} dni od zmiany; "
                 "ten wniosek aktualizuje też dane zgłoszenia NIP. Wpisz dzień zmiany: program pokaże termin "
                 "w skrzynce pracy."

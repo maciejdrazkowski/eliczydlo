@@ -67,6 +67,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QInputDialog,
     QLabel,
+    QLayout,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -92,6 +93,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import RzadZawijany, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
@@ -296,6 +298,7 @@ class _ProfilDialog(QDialog):
         self._odswiez_wylaczenia_art113()
 
         uklad_formularza = QFormLayout()
+        uklad_formularza.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         if korekta is None:
             uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
         uklad_formularza.addRow("Forma opodatkowania:", self._forma)
@@ -305,7 +308,7 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow("Metoda kasowa (art. 21, przy kwartalnym JPK):", self._metoda_kasowa)
         uklad_formularza.addRow("Sposób wpłacania zaliczek PIT:", self._zaliczki_sposob)
         uklad_formularza.addRow(
-            "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):", self._posrednik
+            napis_zawijany("Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):"), self._posrednik
         )
         # Pytanie ma ok. 260 znaków: etykieta zawija się w szerokości okna, zamiast rozciągać okno poza ekran.
         etykieta_wczesniejsza = QLabel(f"{PYTANIE_WCZESNIEJSZA_DZIALALNOSC}:")
@@ -509,7 +512,7 @@ def _etykieta_urzedu(profil: ProfilPodatkowy) -> str:
 #: samego usunięcia i uzasadnienia.
 
 
-def _owin(uklad: QHBoxLayout) -> QWidget:
+def _owin(uklad: QLayout) -> QWidget:
     """Owija poziomy pasek kontrolek w `QWidget`, żeby dało się go dodać
     do `Karta.dodaj` — patrz `screens/kontrahenci._owin`, ten sam powód."""
     pojemnik = QWidget()
@@ -701,7 +704,8 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_zerowa_cofnij = QPushButton("Cofnij zerową sprzedaż VAT…")
         self._przycisk_zerowa_cofnij.clicked.connect(self._cofnij_zerowa_sprzedaz)
 
-        pasek_akcji = QHBoxLayout()
+        # Piętnaście przycisków z długimi napisami zawija się w kilka linii, zamiast żądać szerokości okna.
+        pasek_akcji = RzadZawijany()
         pasek_akcji.addWidget(self._przycisk_dodaj)
         pasek_akcji.addWidget(self._przycisk_zaplanuj)
         pasek_akcji.addWidget(self._przycisk_popraw)

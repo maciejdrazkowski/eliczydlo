@@ -86,6 +86,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.uklady import PoleWyboruZawijane
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_remanentu import (
@@ -489,7 +490,7 @@ class _RemanentPoczatkowyDialog(QDialog):
         pasek_pozycji.addWidget(self._przycisk_usun_pozycje)
         pasek_pozycji.addStretch()
 
-        self._pole_spis_pusty = QCheckBox(
+        self._pole_spis_pusty = PoleWyboruZawijane(
             "Spis wykonany — nic nie było do wymienienia"
         )
 
@@ -598,7 +599,7 @@ class _RemanentKoncowyDialog(QDialog):
         pasek_pozycji.addWidget(self._przycisk_usun_pozycje)
         pasek_pozycji.addStretch()
 
-        self._pole_spis_pusty = QCheckBox(
+        self._pole_spis_pusty = PoleWyboruZawijane(
             "Spis wykonany — nic nie było do wymienienia"
         )
 

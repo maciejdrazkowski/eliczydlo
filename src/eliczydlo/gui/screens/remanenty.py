@@ -140,6 +140,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.screens import zamkniecia as ekran_zamkniecia
+from eliczydlo.gui.uklady import uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.gui.zakonczenie_dzialalnosci import SekcjaPrzeksztalcenia, SekcjaZakonczenia
@@ -268,6 +269,8 @@ class EkranRemanenty(QWidget):
         naglowek_tabeli.resizeSection(2, 120)  # Liczba pozycji
         naglowek_tabeli.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self._tabela.itemSelectionChanged.connect(self._wiersz_wybrany)
+        # Ekran przewija się w pionie, a tabela bez minimum dostaje wtedy zbyt mało miejsca.
+        self._tabela.setMinimumHeight(200)
 
         #: Stan 3, wariant „ANI JEDEN remanent" (weryfikacja bram):
         #: zero wierszy oznacza brak OBU remanentów naraz (początkowy
@@ -358,6 +361,7 @@ class EkranRemanenty(QWidget):
         # wiersza jako wygląd wspólny, tu jest ono wyłączane z powrotem,
         # tak jak było przed ujednoliceniem.
         self._tabela_pozycji.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self._tabela_pozycji.setMinimumHeight(200)
         # panel prawy daje tej tabeli ~290 px
         # (2/5 `podzial`, zawężone marginesem `ramka_panel`) — `Interactive`
         # bez jawnej szerokości (domyślny `zastosuj_wyglad_tabeli`) zostawia
@@ -448,7 +452,8 @@ class EkranRemanenty(QWidget):
         podzial.addLayout(kolumna_lewa, 3)
         podzial.addWidget(ramka_panel, 2)
 
-        uklad = QVBoxLayout(self)
+        # Ekran jest wyższy niż okno (lista, panel pozycji i przyciski pod sobą), więc przewija się w pionie.
+        uklad = uklad_przewijany(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek_rok)
         # Eksport zapisany przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
