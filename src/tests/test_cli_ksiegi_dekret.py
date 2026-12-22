@@ -75,10 +75,10 @@ def _wstaw_fakture_zakupu(plik: Path, *, waluta: str = "PLN") -> int:
                 nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
                 nabywca_nip, data_wystawienia, data_przyjecia_ksef,
                 data_nadania_numeru, data_trwalego_zapisu, netto, vat,
-                brutto, waluta, sciezka_xml, hash_sha256_ksef
+                brutto, waluta, sciezka_xml, hash_sha256_ksef, status_walidacji_xsd
             ) VALUES ('KSEF-1', 'FZ 7/2027', ?, 'Dostawca sp. j.', ?, ?, ?,
                       ?, ?, '1000.00', '230.00', '1230.00', ?,
-                      'zakup.xml', 'hash-zakup')
+                      'zakup.xml', 'hash-zakup', 'ok')
             """,
             (
                 _NIP_ODBIORCY,
@@ -225,7 +225,7 @@ def test_zakup_bez_odliczenia_konczy_sie_bledem_argparse(
 
 
 def test_zakup_odliczenie_czesciowe_bez_proporcji_odmawia_przed_zapisem(
-    spolka: Path,
+    spolka: Path, capsys
 ) -> None:
     """`rejestr_vat.model.zasilanie_zakup` waliduje `proporcja` PRZED
     swoją własną transakcją (dokumentacja funkcji) — awaria propaguje się
@@ -233,13 +233,13 @@ def test_zakup_odliczenie_czesciowe_bez_proporcji_odmawia_przed_zapisem(
     więc wycofuje też już utworzony dekret. Zero wierszy w obu tabelach."""
     faktura_id = _wstaw_fakture_zakupu(spolka)
 
-    with pytest.raises(ValueError):
-        main([
-            "--config", str(spolka), "ksiegi", "dekret", "zakup",
-            "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
-            "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-            "--srodek-trwaly", "nie",
-        ])
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+        "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
+        "--podstawa-czesciowego", "art90", "--srodek-trwaly", "nie",
+    ]) == 1
+    assert "BŁĄD: prawo_do_odliczenia='czesciowe' wymaga 'proporcja'" in capsys.readouterr().out
 
     assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
     assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
@@ -253,7 +253,7 @@ def test_zakup_proporcja_z_przecinkiem_to_polowa_odliczenia(spolka: Path) -> Non
         "--config", str(spolka), "ksiegi", "dekret", "zakup",
         "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
         "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-        "--proporcja", "0,5", "--srodek-trwaly", "nie",
+        "--proporcja", "0,5", "--podstawa-czesciowego", "art90", "--srodek-trwaly", "nie",
     ]) == 0
 
     conn = db.polacz(_baza(spolka))
@@ -276,7 +276,7 @@ def test_zakup_proporcja_50_bez_procent_to_odmowa_bez_sladu_stosu(spolka: Path, 
         "--config", str(spolka), "ksiegi", "dekret", "zakup",
         "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
         "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-        "--proporcja", "50", "--srodek-trwaly", "nie",
+        "--podstawa-czesciowego", "art90", "--proporcja", "50", "--srodek-trwaly", "nie",
     ]) == 1
 
     assert "BŁĄD" in capsys.readouterr().out
@@ -570,10 +570,10 @@ def _wstaw_zakup_eur(plik: Path) -> int:
                 nabywca_nip, data_wystawienia, data_przyjecia_ksef,
                 data_nadania_numeru, data_trwalego_zapisu, netto, vat,
                 brutto, waluta, sciezka_xml, hash_sha256_ksef,
-                kurs_nbp, tabela_nbp
+                kurs_nbp, tabela_nbp, status_walidacji_xsd
             ) VALUES ('KSEF-EUR', 'FZ EUR/2027', ?, 'Dostawca sp. j.', ?, ?, ?,
                       ?, ?, '1000.00', '230.00', '1230.00', 'EUR',
-                      'zakup-eur.xml', 'hash-eur', '4,3100', '173/A/NBP/2027')
+                      'zakup-eur.xml', 'hash-eur', '4,3100', '173/A/NBP/2027', 'ok')
             """,
             (
                 _NIP_ODBIORCY,

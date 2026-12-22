@@ -72,18 +72,22 @@ def odpowiedz_operacji(
     stan: StanOperacji,
     *,
     klucz_tekstu: str = "wynik",
+    odswiez_widok: bool = False,
     odnow_token: str = "",
 ) -> Response:
     """Fragment `_wynik.html` z wyniku `operacje.jednorazowo`: odmowa
-    operacji (`blad`) to 400, operacja z formularza jeszcze trwającą 409. `odnow_token` (id ukrytego pola
-    `token_operacji` w formularzu) dostaje po każdej odpowiedzi, poza trwającą operacją, nowy token przez
-    `hx-swap-oob`: kolejny zapis z innymi danymi jest wtedy nowym zapisem, a nie powtórką."""
+    operacji (`blad`) to 400, operacja z formularza jeszcze trwająca 409.
+    `odswiez_widok` (domyślnie wyłączone) przeładowuje widok przez `HX-Refresh` po udanym wykonaniu; trasa
+    włącza go tylko wtedy, gdy wynik jest samym potwierdzeniem. Bez przeładowania formularz dostaje nowy token
+    przez `odnow_token`, a ze starym tokenem wracałby wynik pierwszego wykonania. `odnow_token` (id ukrytego pola `token_operacji`
+    w formularzu) dostaje po każdej odpowiedzi, poza trwającą operacją, nowy token przez `hx-swap-oob`,
+    więc także bez przeładowania (odmowa, powtórka) kolejny zapis z innymi danymi jest nowym zapisem."""
     blad = "blad" in wynik
     if stan == "w_toku":
         status = 409
     else:
         status = 400 if blad else 200
-    return SZABLONY.TemplateResponse(
+    odpowiedz = SZABLONY.TemplateResponse(
         request,
         "_wynik.html",
         {
@@ -95,3 +99,6 @@ def odpowiedz_operacji(
         },
         status_code=status,
     )
+    if odswiez_widok and not blad and stan == "wykonano":
+        odpowiedz.headers["HX-Refresh"] = "true"
+    return odpowiedz

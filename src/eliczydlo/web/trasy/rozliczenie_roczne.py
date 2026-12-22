@@ -234,6 +234,7 @@ def dodaj_strate(
     rok_powstania: str = Form(""),
     kwota: str = Form(""),
     odliczono_przed: str = Form(""),
+    jednorazowe_przed_programem: str = Form(""),
     uwagi: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
@@ -246,6 +247,7 @@ def dodaj_strate(
                 rok_powstania=_numer(rok_powstania, "Rok powstania"),
                 kwota=kwota,
                 odliczono_przed=odliczono_przed,
+                jednorazowe_przed_programem=jednorazowe_przed_programem,
                 uwagi=uwagi,
                 kontekst=kon.kontekst(f"strona: strata z {rok_powstania}, dodanie"),
             )
@@ -263,6 +265,7 @@ def wylicz_strate(
     rok: str = Form(""),
     rok_powstania: str = Form(""),
     odliczono_przed: str = Form(""),
+    jednorazowe_przed_programem: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         rok_i = rok_z_napisu(rok, kon.rok_biezacy)
@@ -273,6 +276,7 @@ def wylicz_strate(
                 kon.conn,
                 rok_powstania=_numer(rok_powstania, "Rok powstania"),
                 odliczono_przed=odliczono_przed,
+                jednorazowe_przed_programem=jednorazowe_przed_programem,
                 kontekst=kon.kontekst(f"strona: strata z ksiąg {rok_powstania}"),
             )
             return {"tekst": f"Zapisano stratę nr {id_nowy} wyliczoną z ksiąg roku {rok_powstania}."}

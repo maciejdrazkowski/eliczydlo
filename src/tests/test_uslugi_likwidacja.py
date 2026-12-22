@@ -494,6 +494,16 @@ def _pozycje_skrzynki(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
     return skrzynka.pozycje
 
 
+def _pozycje_skrzynki_za_horyzontem_stawek(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date):
+    """Jak `_pozycje_skrzynki`, dla dat w 2028 r., na które rejestr reguł nie ma stawek. Program odmawia wtedy
+    limitu zwolnienia z VAT (zamiast zgadywać wartość), a skrzynka pokazuje to w `bledy_zrodel`. Jedyny dopuszczalny
+    błąd źródła to ta odmowa na rok 2028; każdy inny błąd nadal wywraca asercję."""
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+    assert [zrodlo for zrodlo, _ in skrzynka.bledy_zrodel] == ["Limit zwolnienia VAT"], skrzynka.bledy_zrodel
+    assert "Brak limitu zwolnienia z VAT na 2028 r." in skrzynka.bledy_zrodel[0][1], skrzynka.bledy_zrodel
+    return skrzynka.pozycje
+
+
 def test_ogloszenie_15_10_2027_daje_podzial_16_04_2028(spolka):
     """Ogłoszenie 15.10.2027. Podział nie może nastąpić przed upływem sześciu miesięcy od ogłoszenia
     (KSH art. 286 § 1). Termin w miesiącach kończy się według art. 112 KC z upływem dnia odpowiadającego
@@ -599,9 +609,9 @@ def test_skrzynka_pokazuje_brak_ogloszenia_a_po_wpisie_termin_podzialu(spolka):
     assert [(p.termin, p.tytul) for p in podzial] == [
         (date(2028, 4, 16), "Podział majątku najwcześniej 16.04.2028 (art. 286 § 1 KSH)")
     ]
-    w_dniu_podzialu = _pozycje_skrzynki(cfg, conn, date(2028, 4, 16))
+    w_dniu_podzialu = _pozycje_skrzynki_za_horyzontem_stawek(cfg, conn, date(2028, 4, 16))
     assert [p for p in w_dniu_podzialu if p.tytul.startswith("Podział majątku")]
-    po_terminie = _pozycje_skrzynki(cfg, conn, date(2028, 4, 17))
+    po_terminie = _pozycje_skrzynki_za_horyzontem_stawek(cfg, conn, date(2028, 4, 17))
     assert not [p for p in po_terminie if p.tytul.startswith("Podział majątku")]
 
 
@@ -671,7 +681,7 @@ def test_otwarcie_w_roku_kwietniowym_konczy_likwidacje_na_koncu_przyjetego_roku(
 
 def test_otwarcie_bez_skracania_liczy_koniec_roku_od_dnia_przed_otwarciem(zaloz_spolke):
     """Rok obrotowy 1.04.2027 do 31.03.2028 kończy się dniem przed otwarciem 1.04.2028, więc nic nie
-    skracamy. Przyjęty rok kończy się 31.03.2028 + 12 miesięcy = 31.03.2029. Okres likwidacji od 1.04.2028
+    skracamy. Przyjęty rok od 1.04.2028 kończy się 31.03.2029 (dwanaście miesięcy). Okres likwidacji od 1.04.2028
     do 31.03.2029. Dawny kod wpisywał 31.12.2028."""
     cfg, conn = zaloz_spolke([("2027/2028", date(2027, 4, 1), date(2028, 3, 31))])
     wynik = _otworz(cfg, conn, data="2028-04-01")
@@ -685,7 +695,7 @@ def test_otwarcie_bez_skracania_liczy_koniec_roku_od_dnia_przed_otwarciem(zaloz_
 
 def test_otwarcie_przyjmuje_okres_likwidacji_juz_zalozony_dokladnie_od_dnia_otwarcia(zaloz_spolke):
     """Okresy 2027 i 2028 (kalendarzowe) są już założone. Otwarcie 1.01.2028: okres 2027 kończy się dniem
-    przed otwarciem, więc nie jest skracany. Przyjęty rok kończy się 31.12.2027 + 12 miesięcy = 31.12.2028.
+    przed otwarciem, więc nie jest skracany. Przyjęty rok od 1.01.2028 kończy się 31.12.2028.
     Okres 2028 leży dokładnie od 1.01.2028 do 31.12.2028, więc jest okresem likwidacji. Dawny kod próbował
     założyć drugi okres na tym przedziale i wpadał w wyzwalacz nakładania okresów."""
     cfg, conn = zaloz_spolke(
@@ -768,3 +778,162 @@ def test_otwarcie_1_03_koniec_okresu_likwidacji_w_roku_przestepnym_na_29_02(zalo
         ("2026/2027", "2026-03-01", "2027-02-28", "otwarty"),
         ("Likwidacja od 01.03.2027 do 29.02.2028", "2027-03-01", "2028-02-29", "otwarty"),
     ]
+
+
+def test_rok_kalendarzowy_okres_do_30_06_likwidacja_od_01_07_konczy_sie_31_12(zaloz_spolke):
+    """Rok kalendarzowy 2027 z okresem skróconym do 30.06 i likwidacją od 1.07.2027. Przyjęty rok
+    zaczyna się 1.01 (okres zaczyna się 1.01), więc rok z dniem otwarcia kończy się 31.12.2027 (CIT art. 8 ust. 6).
+    Dawny kod liczył 30.06 + 12 miesięcy = 30.06.2028."""
+    cfg, conn = zaloz_spolke([("2027/H1", date(2027, 1, 1), date(2027, 6, 30))])
+    wynik = _otworz(cfg, conn, data="2027-07-01")
+
+    assert wynik.koniec_okresu_likwidacji == date(2027, 12, 31)
+    assert _okresy(conn) == [
+        ("2027/H1", "2027-01-01", "2027-06-30", "otwarty"),
+        ("Likwidacja od 01.07.2027 do 31.12.2027", "2027-07-01", "2027-12-31", "otwarty"),
+    ]
+
+
+def test_istniejacy_okres_od_dnia_otwarcia_zgodny_z_rokiem_zostaje_przyjety(zaloz_spolke):
+    """Okres 1.07.2027 do 31.12.2027 zaktualizowany przed otwarciem jest tym samym rokiem, więc nie powstaje
+    drugi okres. Dawny kod szukał okresu do 30.06.2028 i odmawiał przez nakładanie."""
+    cfg, conn = zaloz_spolke(
+        [("2027/H1", date(2027, 1, 1), date(2027, 6, 30)), ("likwidacja 2027", date(2027, 7, 1), date(2027, 12, 31))]
+    )
+    okresy_przed = _okresy(conn)
+    wynik = _otworz(cfg, conn, data="2027-07-01")
+
+    assert wynik.okres_likwidacji_nazwa == "likwidacja 2027"
+    assert wynik.koniec_okresu_likwidacji == date(2027, 12, 31)
+    assert _okresy(conn) == okresy_przed
+
+
+def test_koniec_roku_z_zapisow_przy_przyjetym_roku_od_1_07_liczy_sie_od_tego_dnia(zaloz_spolke):
+    """Okres 1.07.2026 do 30.06.2027 trwa dokładnie dwanaście miesięcy, więc pokazuje początek roku 1.07.
+    Otwarcie 1.07.2027 to początek następnego roku: koniec 30.06.2028 (nie 31.12.2027)."""
+    cfg, conn = zaloz_spolke([("2026/2027", date(2026, 7, 1), date(2027, 6, 30))])
+    wynik = _otworz(cfg, conn, data="2027-07-01")
+
+    assert wynik.koniec_okresu_likwidacji == date(2028, 6, 30)
+    assert _okresy(conn) == [
+        ("2026/2027", "2026-07-01", "2027-06-30", "otwarty"),
+        ("Likwidacja od 01.07.2027 do 30.06.2028", "2027-07-01", "2028-06-30", "otwarty"),
+    ]
+
+
+def test_nieznany_poczatek_roku_odmawia_i_prosi_o_date_konca_roku(zaloz_spolke):
+    """Pierwszy okres spółki 15.03.2027 do 30.06.2027 nie ma zapisanego początku roku i nie zaczyna się
+    1 stycznia, więc program nie zgaduje końca roku: odmowa bez zapisu. Podany koniec 31.12.2027 obejmuje
+    dzień otwarcia 1.07.2027 (rok 1.01 do 31.12.2027), więc otwarcie przechodzi. Koniec 31.12.2026 go nie obejmuje."""
+    cfg, conn = zaloz_spolke([("2027/I", date(2027, 3, 15), date(2027, 6, 30))])
+    okresy_przed = _okresy(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _otworz(cfg, conn, data="2027-07-01")
+    assert blad.value.kod == "likwidacja.przyjety_rok_nieznany"
+    assert _okresy(conn) == okresy_przed
+    assert uslugi_likwidacja.stan(conn) is None
+
+    with pytest.raises(NieprawidloweDaneError) as zle:
+        uslugi_likwidacja.otworz(
+            cfg, conn, _kontekst(), data_tekst="2027-07-01", podstawa=_PODSTAWA,
+            koniec_roku_tekst="2026-12-31", dzis=_DZIS_TESTU,
+        )
+    assert zle.value.kod == "likwidacja.koniec_roku_nie_obejmuje_otwarcia"
+    assert _okresy(conn) == okresy_przed
+
+    wynik = uslugi_likwidacja.otworz(
+        cfg, conn, _kontekst(), data_tekst="2027-07-01", podstawa=_PODSTAWA,
+        koniec_roku_tekst="2027-12-31", dzis=_DZIS_TESTU,
+    )
+    assert wynik.koniec_okresu_likwidacji == date(2027, 12, 31)
+    assert _okresy(conn) == [
+        ("2027/I", "2027-03-15", "2027-06-30", "otwarty"),
+        ("Likwidacja od 01.07.2027 do 31.12.2027", "2027-07-01", "2027-12-31", "otwarty"),
+    ]
+
+
+def test_koniec_roku_sprzeczny_z_zapisami_odmawia_bez_zapisu(zaloz_spolke):
+    """Okres 1.01.2027 do 30.06.2027 wskazuje rok kalendarzowy, więc koniec 31.12.2027. Podany koniec 30.06.2028
+    jest sprzeczny z zapisami: program nie przyjmuje go po cichu."""
+    cfg, conn = zaloz_spolke([("2027/H1", date(2027, 1, 1), date(2027, 6, 30))])
+    okresy_przed = _okresy(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_likwidacja.otworz(
+            cfg, conn, _kontekst(), data_tekst="2027-07-01", podstawa=_PODSTAWA,
+            koniec_roku_tekst="2028-06-30", dzis=_DZIS_TESTU,
+        )
+    assert blad.value.kod == "likwidacja.koniec_roku_sprzeczny"
+    assert _okresy(conn) == okresy_przed
+    assert uslugi_likwidacja.stan(conn) is None
+
+
+def test_okres_konczacy_sie_po_dniu_przed_otwarciem_ma_koniec_przyjetego_roku_bez_podawania(zaloz_spolke):
+    """Pierwszy okres spółki 15.03.2027 do 31.12.2027 nie ma zapisanego początku roku i nie zaczyna się 1 stycznia,
+    ale sięga poza dzień przed otwarciem 1.10.2027, więc zostanie skrócony. Jego koniec 31.12.2027 jest końcem
+    przyjętego roku: otwarcie przechodzi bez `koniec_roku`, a likwidacja trwa 1.10 do 31.12.2027."""
+    cfg, conn = zaloz_spolke([("2027/I", date(2027, 3, 15), date(2027, 12, 31))])
+    wynik = _otworz(cfg, conn, data="2027-10-01")
+
+    assert wynik.koniec_okresu_likwidacji == date(2027, 12, 31)
+    assert _okresy(conn) == [
+        ("2027/I", "2027-03-15", "2027-09-30", "otwarty"),
+        ("Likwidacja od 01.10.2027 do 31.12.2027", "2027-10-01", "2027-12-31", "otwarty"),
+    ]
+
+
+def test_okres_konczacy_sie_po_dniu_przed_otwarciem_odrzuca_inny_koniec_roku(zaloz_spolke):
+    """Ten sam okres 15.03.2027 do 31.12.2027: podany koniec 30.06.2028 nie zgadza się z końcem zapisanym na okresie,
+    więc odmowa `likwidacja.koniec_roku_sprzeczny` bez zapisu. Okresy i brak likwidacji zostają jak były."""
+    cfg, conn = zaloz_spolke([("2027/I", date(2027, 3, 15), date(2027, 12, 31))])
+    okresy_przed = _okresy(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_likwidacja.otworz(
+            cfg, conn, _kontekst(), data_tekst="2027-10-01", podstawa=_PODSTAWA,
+            koniec_roku_tekst="2028-06-30", dzis=_DZIS_TESTU,
+        )
+    assert blad.value.kod == "likwidacja.koniec_roku_sprzeczny"
+    assert _okresy(conn) == okresy_przed
+    assert uslugi_likwidacja.stan(conn) is None
+
+
+def test_numeracja_dziennika_po_podziale_okresu_jest_ciagla_w_obu_okresach(spolka):
+    """Dekrety A (nr 1, 10.09), B (nr 2, 5.10, po otwarciu) i C (nr 3, 20.09). Otwarcie 30.09 przenosi B do
+    likwidacji. Zapisane numery zostają (1, 2, 3). Numer w dzienniku liczy się chronologicznie od 1 w każdym okresie:
+    2027 ma A=1, C=2, a likwidacja ma B=1, bez luki po B."""
+    cfg, conn = spolka
+    with operacja(conn, _kontekst()):
+        for dzien, opis in ((date(2027, 9, 10), "A"), (date(2027, 10, 5), "B"), (date(2027, 9, 20), "C")):
+            ksiegi_dziennik.zaksieguj(
+                conn,
+                data_operacji=dzien,
+                data_zaksiegowania=dzien,
+                opis=opis,
+                pozycje=[
+                    PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("100"), opis=None),
+                    PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("100"), opis=None),
+                ],
+                typ_dowodu="wewnetrzny",
+            )
+
+    okres_2027 = conn.execute(
+        "SELECT id FROM okres_obrotowy WHERE data_od <= '2027-09-10' AND data_do >= '2027-10-05'"
+    ).fetchone()[0]
+    # Przed podziałem numer liczy się po dacie zaksięgowania, a nie po zapisanym numerze: B (5.10) jest trzeci.
+    assert {w["opis"]: w["nr_w_dzienniku"] for w in ksiegi_dziennik.dekrety_okresu(conn, okres_2027)} == {
+        "A": 1,
+        "C": 2,
+        "B": 3,
+    }
+
+    wynik = _otworz(cfg, conn)
+
+    stary = {
+        w["opis"]: (w["numer"], w["nr_w_dzienniku"])
+        for w in ksiegi_dziennik.dekrety_okresu(conn, wynik.okres_przed_id)
+    }
+    nowy = {
+        w["opis"]: (w["numer"], w["nr_w_dzienniku"])
+        for w in ksiegi_dziennik.dekrety_okresu(conn, uslugi_likwidacja.stan(conn).okres_id)
+    }
+    assert stary == {"A": (1, 1), "C": (3, 2)}
+    assert nowy == {"B": (2, 1)}

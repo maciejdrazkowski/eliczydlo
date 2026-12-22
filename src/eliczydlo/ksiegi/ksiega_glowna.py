@@ -52,6 +52,7 @@ from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
     OkresObrotowy,
     Strona,
+    nr_w_dzienniku_sql,
     z_groszy,
 )
 from eliczydlo.ksiegi.plan_kont import Konto
@@ -72,7 +73,8 @@ class WierszKsiegi:
     ze znakiem (Wn dodatnie, Ma ujemne)."""
 
     dekret_id: int
-    numer_dekretu: int
+    #: Ciągły numer w dzienniku okresu; `None` dla bilansu otwarcia.
+    numer_dekretu: int | None
     data_operacji: date
     data_zaksiegowania: date
     opis_dekretu: str
@@ -275,13 +277,13 @@ def ksiega_konta(
         f"""
         SELECT
             d.id                     AS dekret_id,
-            d.numer                  AS numer_dekretu,
+            {nr_w_dzienniku_sql('d')} AS numer_dekretu,
             d.data_operacji          AS data_operacji,
             d.data_zaksiegowania     AS data_zaksiegowania,
             d.opis                   AS opis_dekretu,
             d.storno_do_dekretu_id   AS storno_do,
-            COALESCE(dk.numer_dokumentu, d.numer_dowodu) AS numer_dowodu,
-            COALESCE(dk.data_dokumentu, d.data_dowodu)   AS data_dowodu,
+            COALESCE(dk.numer_dokumentu, dd.numer_dowodu) AS numer_dowodu,
+            COALESCE(dk.data_dokumentu, dd.data_dowodu)   AS data_dowodu,
             d.wykaz_dowodow          AS wykaz_dowodow,
             z.konto_numer            AS konto_numer,
             z.strona                 AS strona,
@@ -289,6 +291,7 @@ def ksiega_konta(
             z.opis                   AS opis_zapisu
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dekret_dowod AS dd ON dd.dekret_id = d.id
           LEFT JOIN dokument AS dk ON dk.id = d.dokument_id
          WHERE d.status IN ({_STATUSY_SQL})
            AND d.data_operacji >= ?
@@ -313,7 +316,7 @@ def ksiega_konta(
         wiersze.append(
             WierszKsiegi(
                 dekret_id=int(w["dekret_id"]),
-                numer_dekretu=int(w["numer_dekretu"]),
+                numer_dekretu=None if w["numer_dekretu"] is None else int(w["numer_dekretu"]),
                 data_operacji=date.fromisoformat(str(w["data_operacji"])),
                 data_zaksiegowania=date.fromisoformat(str(w["data_zaksiegowania"])),
                 opis_dekretu=str(w["opis_dekretu"]),

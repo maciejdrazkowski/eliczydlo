@@ -139,12 +139,14 @@ def _dowod_z_wpisu(
     dokument_id: int | None,
     numer_dowodu: str | None,
     data_dowodu: date | None,
+    typ_dowodu: TypDowodu | None,
 ) -> tuple[str | None, date | None]:
     """Numer i data dowodu wpisane przy księgowaniu: tylko dla dekretu bez dokumentu w kartotece.
 
     Dokument w kartotece niesie własny numer i datę, więc wpis ręczny obok niego jest odmową,
     a nie drugim numerem tego samego dowodu. Data bez numeru nie mówi, którego dowodu dotyczy,
-    więc też odmowa. Pusty numer znaczy brak wpisu, nie numer."""
+    więc też odmowa. Numer bez typu to odmowa: typ mówi, czym jest dowód (UoR art. 21 ust. 1 pkt 1),
+    a program nie zgaduje go z numeru. Pusty numer znaczy brak wpisu, nie numer."""
     numer = None if numer_dowodu is None or not numer_dowodu.strip() else numer_dowodu.strip()
     if dokument_id is not None and (numer is not None or data_dowodu is not None):
         raise KsiegiError(
@@ -154,9 +156,15 @@ def _dowod_z_wpisu(
         )
     if data_dowodu is not None and numer is None:
         raise KsiegiError(
-            "Podano datę dowodu bez numeru dowodu. Data bez numeru nie wskazuje, "
+            "Podano datę dowodu bez numeru dowodu. Data bez numeru nie wskazuje "
             "którego dowodu dotyczy: podaj numer albo zostaw datę pustą.",
             kod="ksiegi.dowod_data_bez_numeru",
+        )
+    if numer is not None and typ_dowodu is None:
+        raise KsiegiError(
+            "Podano numer dowodu bez typu dowodu. Typ mówi, czym jest dowód (zewnętrzny obcy, wewnętrzny itd.), "
+            "a program nie zgaduje go z numeru: wskaż typ.",
+            kod="ksiegi.dowod_numer_bez_typu",
         )
     return numer, data_dowodu
 
@@ -247,7 +255,7 @@ def utworz_dekret_roboczy(
             f"wcześniejsza niż data operacji ({data_operacji.isoformat()})."
         )
     _wymagaj_dowod(typ_dowodu, uzasadnienie_dowodu, wykaz_dowodow)
-    numer_wpisany, data_wpisana = _dowod_z_wpisu(dokument_id, numer_dowodu, data_dowodu)
+    numer_wpisany, data_wpisana = _dowod_z_wpisu(dokument_id, numer_dowodu, data_dowodu, typ_dowodu)
 
     with transakcja(conn):
         okres = model.wymagaj_okres_otwarty(conn, data_operacji)
@@ -425,6 +433,32 @@ def _zwolnij_miesiac_odpisu(conn: sqlite3.Connection, dekret_id: int) -> None:
         )
 
 
+def _zwolnij_ruch_zaliczki_z_wyciagu(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu zwrotu albo dopłaty zdejmuje jego wiersz z `zaliczka_ruch_wyciagu`, w tej samej transakcji.
+
+    Pozycja wyciągu wiąże się z zaliczką tylko tym wierszem. Bez zdjęcia zostałaby „już zaksięgowana” na
+    zawsze, a nadpłata liczyłaby ruch, który storno już zdjęło z kont. Ślad zostaje w dzienniku zdarzeń.
+    """
+    wiersze = conn.execute(
+        "SELECT pozycja_id, faktura_id, rodzaj, kwota_grosze FROM zaliczka_ruch_wyciagu WHERE dekret_id = ?",
+        (dekret_id,),
+    ).fetchall()
+    for pozycja_id, faktura_id, rodzaj, kwota_grosze in wiersze:
+        conn.execute("DELETE FROM zaliczka_ruch_wyciagu WHERE pozycja_id = ?", (pozycja_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="zaliczka_ruch_wyciagu_storno",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={
+                "dekret_id": dekret_id,
+                "faktura_id": faktura_id,
+                "rodzaj": rodzaj,
+                "kwota": str((Decimal(kwota_grosze) / 100).quantize(Decimal("0.01"))),
+            },
+        )
+
+
 def _zwolnij_nkup_z_limitu(conn: sqlite3.Connection, dekret_id: int) -> None:
     """Storno dekretu odpisu zdejmuje nkup z limitu samochodu, który ten dekret wywołał.
 
@@ -474,6 +508,126 @@ def _jest_stornem_odpisu(conn: sqlite3.Connection, dekret_id: int) -> bool:
         ).fetchone()
         is not None
     )
+
+
+def _odepnij_liste_plac(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu listy płac odpina ten dekret od listy, w tej samej transakcji.
+
+    Lista wiąże się z dekretem przez `lista_plac.dekret_id` i to wiązanie jest jedynym, co ją
+    uznaje za zaksięgowaną (`place.czy_zaksiegowana`). Po stornie koszt wypada z ksiąg, więc
+    zostawione wiązanie odmawiałoby ponownego zaksięgowania listy. Lista wraca do stanu
+    zatwierdzonej, a ślad zostaje w dzienniku zdarzeń.
+    """
+    for wiersz in conn.execute(
+        "SELECT id FROM lista_plac WHERE dekret_id = ?", (dekret_id,)
+    ).fetchall():
+        lista_id = int(wiersz[0])
+        conn.execute("UPDATE lista_plac SET dekret_id = NULL WHERE id = ?", (lista_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="odpiecie_dekretu_listy",
+            encja="lista_plac",
+            encja_id=lista_id,
+            dane_przed={"dekret_id": dekret_id},
+        )
+
+
+#: Typy, których dekret wymaga uzasadnienia albo wykazu. Uzupełnienie tych pól nie niesie, więc takiego typu
+#: nie da się dopisać do dekretu: trzeba go stornować i zaksięgować ponownie z pełnym dowodem.
+_TYPY_Z_DODATKOWYMI_POLAMI: tuple[str, ...] = ("zastepczy", "zbiorczy")
+
+
+def uzupelnij_dowod(
+    conn: sqlite3.Connection,
+    dekret_id: int,
+    *,
+    numer_dowodu: str,
+    data_dowodu: date,
+    typ_dowodu: TypDowodu,
+) -> None:
+    """Uzupełnia numer, datę i typ dowodu zatwierdzonego dekretu (UoR art. 21 ust. 1 pkt 1, art. 23 ust. 2 pkt 2).
+
+    Wszystkie trzy pola są wymagane: brak typu albo numeru to odmowa, a nie wartość domyślna. Pole dekretu,
+    które ma już wartość, się nie zmienia: podana wartość musi być taka sama, inaczej odmowa. Zapis idzie do
+    `dekret_uzupelnienie_dowodu`, bo wyzwalacz zatwierdzonego dekretu nie przepuszcza zmiany pól dowodu.
+    Kwoty, konta i daty dekretu zostają takie, jakie były. Ślad to wpis w dzienniku zdarzeń."""
+    numer = numer_dowodu.strip()
+    if not numer:
+        raise KsiegiError("Podaj numer dowodu, który uzupełniasz.", kod="ksiegi.dowod_uzupelnienie_numer_pusty")
+    if typ_dowodu not in model.TYPY_DOWODU:
+        raise KsiegiError(f"Nie ma typu dowodu „{typ_dowodu}”.", kod="ksiegi.dowod_typ_nieznany")
+
+    with transakcja(conn):
+        wiersz = _wymagaj_dekret(conn, dekret_id)
+        if wiersz["status"] == "roboczy":
+            raise KsiegiError(
+                f"Dekret {dekret_id} jest roboczy. Dowód poprawia się wprost, a uzupełnienie dotyczy "
+                "tylko zatwierdzonego dekretu.",
+                kod="ksiegi.dowod_uzupelnienie_roboczy",
+            )
+        if wiersz["dokument_id"] is not None:
+            raise KsiegiError(
+                f"Dekret {dekret_id} ma dokument w kartotece, więc numer i datę dowodu bierze z kartoteki.",
+                kod="ksiegi.dowod_numer_z_kartoteki",
+            )
+        if conn.execute("SELECT 1 FROM dekret_uzupelnienie_dowodu WHERE dekret_id = ?", (dekret_id,)).fetchone():
+            raise KsiegiError(
+                f"Dekret {dekret_id} ma już uzupełnienie dowodu, a drugie nie zastąpi pierwszego.",
+                kod="ksiegi.dowod_uzupelnienie_juz_jest",
+            )
+
+        obecne = {
+            "numer_dowodu": wiersz["numer_dowodu"],
+            "data_dowodu": wiersz["data_dowodu"],
+            "typ_dowodu": wiersz["typ_dowodu"],
+        }
+        podane = {"numer_dowodu": numer, "data_dowodu": data_dowodu.isoformat(), "typ_dowodu": typ_dowodu}
+        nazwy = {"numer_dowodu": "numer dowodu", "data_dowodu": "datę dowodu", "typ_dowodu": "typ dowodu"}
+        for pole, wartosc in obecne.items():
+            if wartosc is not None and str(wartosc) != podane[pole]:
+                raise KsiegiError(
+                    f"Dekret {dekret_id} ma już {nazwy[pole]} „{wartosc}”. Uzupełnienie wypełnia tylko puste "
+                    "pola i tego nie zmienia.",
+                    kod="ksiegi.dowod_uzupelnienie_pole_zajete",
+                )
+        do_wpisu = {pole: (podane[pole] if obecne[pole] is None else None) for pole in podane}
+        if all(wartosc is None for wartosc in do_wpisu.values()):
+            raise KsiegiError(
+                f"Dekret {dekret_id} ma już kompletny dowód. Nie ma czego uzupełniać.",
+                kod="ksiegi.dowod_uzupelnienie_komplet",
+            )
+        if typ_dowodu in _TYPY_Z_DODATKOWYMI_POLAMI and do_wpisu["typ_dowodu"] is not None:
+            raise KsiegiError(
+                f"Dowód „{typ_dowodu}” wymaga uzasadnienia albo wykazu, a uzupełnienie ich nie niesie. "
+                "Dekret trzeba stornować i zaksięgować ponownie z pełnym dowodem.",
+                kod="ksiegi.dowod_uzupelnienie_typ_wymaga_pol",
+            )
+
+        zdarzenie_id = core_dziennik.zapisz(
+            conn,
+            operacja="uzupelnienie_dowodu",
+            encja="dekret",
+            encja_id=dekret_id,
+            dane_po={
+                "numer_dowodu": do_wpisu["numer_dowodu"],
+                "data_dowodu": do_wpisu["data_dowodu"],
+                "typ_dowodu": do_wpisu["typ_dowodu"],
+            },
+        )
+        conn.execute(
+            """
+            INSERT INTO dekret_uzupelnienie_dowodu
+                (dekret_id, numer_dowodu, data_dowodu, typ_dowodu, dziennik_zdarzen_id)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                dekret_id,
+                do_wpisu["numer_dowodu"],
+                do_wpisu["data_dowodu"],
+                do_wpisu["typ_dowodu"],
+                zdarzenie_id,
+            ),
+        )
 
 
 def stornuj_czerwonym(
@@ -527,6 +681,12 @@ def stornuj_czerwonym(
                 "zaksięguj ponownie, wtedy wiersz odpisu i nkup wrócą.",
                 kod="ksiegi.storno_storna_odpisu",
             )
+        if wiersz["storno_do_dekretu_id"] is not None:
+            raise KsiegiError(
+                f"Dekret {dekret_id} jest stornem dekretu {wiersz['storno_do_dekretu_id']}. Storno storna "
+                "przywróciłoby kwoty do ksiąg i zostawiło dokument bez czynnego dekretu. Pomyłkę "
+                "poprawia się przez ponowne zaksięgowanie dokumentu.", kod="ksiegi.storno_storna"
+            )
 
         pierwotne = pozycje_dekretu(conn, dekret_id)
         odwrotne = [
@@ -538,6 +698,10 @@ def stornuj_czerwonym(
             )
             for p in pierwotne
         ]
+        # Dowód czytany z widoku, bo uzupełnienie (migracja 0414) mogło dopełnić pola, których dekret nie ma.
+        dowod = conn.execute(
+            "SELECT numer_dowodu, data_dowodu, typ_dowodu FROM dekret_dowod WHERE dekret_id = ?", (dekret_id,)
+        ).fetchone()
         storno_id = utworz_dekret_roboczy(
             conn,
             data_operacji=date.fromisoformat(str(wiersz["data_operacji"])),
@@ -551,10 +715,15 @@ def stornuj_czerwonym(
             else "zwykly",
             # Dekret z dokumentem bierze numer z kartoteki, a ręczny niesie własny: storno
             # tego samego dowodu musi go nieść tak samo, bo kontrola łączy zapis z dowodem.
-            numer_dowodu=None if wiersz["dokument_id"] is not None else wiersz["numer_dowodu"],
+            numer_dowodu=None if wiersz["dokument_id"] is not None else dowod["numer_dowodu"],
             data_dowodu=None
-            if wiersz["dokument_id"] is not None or wiersz["data_dowodu"] is None
-            else date.fromisoformat(str(wiersz["data_dowodu"])),
+            if wiersz["dokument_id"] is not None or dowod["data_dowodu"] is None
+            else date.fromisoformat(str(dowod["data_dowodu"])),
+            # Storno niesie typ i uzasadnienie dowodu jak dekret pierwotny. Bez typu jego D_5 wypełniałby się
+            # domyślnie, a wyzwalacze z migracji 0183 wymagają uzasadnienia i wykazu razem z typem.
+            typ_dowodu=dowod["typ_dowodu"],
+            uzasadnienie_dowodu=wiersz["uzasadnienie_dowodu"],
+            wykaz_dowodow=wiersz["wykaz_dowodow"],
         )
         zatwierdz_dekret(conn, storno_id)
         conn.execute(
@@ -562,6 +731,8 @@ def stornuj_czerwonym(
         )
         _zwolnij_miesiac_odpisu(conn, dekret_id)
         _zwolnij_nkup_z_limitu(conn, dekret_id)
+        _odepnij_liste_plac(conn, dekret_id)
+        _zwolnij_ruch_zaliczki_z_wyciagu(conn, dekret_id)
         core_dziennik.zapisz(
             conn,
             operacja="storno_czerwone",
@@ -574,7 +745,11 @@ def stornuj_czerwonym(
 
 
 def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> list[sqlite3.Row]:
+    """Dekrety okresu w kolejności dziennika. `nr_w_dzienniku` to ciągła liczba z dziennika (NULL dla roboczego
+    i bilansu otwarcia), a `numer` zostaje zapisanym numerem dekretu."""
     _ustaw_row_factory(conn)
     return conn.execute(
-        "SELECT * FROM dekret WHERE okres_id = ? ORDER BY numer", (okres_id,)
+        f"SELECT d.*, {model.nr_w_dzienniku_sql('d')} AS nr_w_dzienniku FROM dekret AS d "
+        "WHERE d.okres_id = ? ORDER BY d.data_zaksiegowania, d.numer",
+        (okres_id,),
     ).fetchall()

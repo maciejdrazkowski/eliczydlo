@@ -17,6 +17,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -178,3 +179,78 @@ def test_rownolegle_uzupelnienie_nie_nadpisuje_kursu_i_nie_pisze_do_dziennika(co
         (fid,),
     ).fetchone()[0]
     assert zdarzenia == 0
+
+
+def test_reczny_kurs_vat_z_tabela_b_odblokowuje_zakup_w_walucie_spoza_tabeli_a(conn):
+    # Wykonanie 7.09.2026 (poniedziałek) przed wystawieniem 8.09.2026: obowiązek 7.09, więc kurs VAT z tabeli
+    # z 4.09 (piątek), a kurs PIT z 7.09. Tabela A tego nie ma dla waluty z tabeli B, więc kurs VAT wpisuje człowiek.
+    # Ręcznie: 100,00 EUR x 4,3100 = 431,00 zł netto (kurs PIT), VAT liczy kurs VAT 4,3000 z tabeli B.
+    fid = _faktura_zakupu(
+        conn, nr="EUR-VAT-B", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-07"
+    )
+
+    wynik = uslugi_kursy.uzupelnij_kurs_zakupu(
+        None,
+        conn,
+        fid,
+        kontekst=_kontekst(),
+        kurs=Decimal("4.31"),
+        tabela="173/A/NBP/2026",
+        kurs_vat_reczny=Decimal("4.30"),
+        tabela_vat_reczna="173/B/NBP/2026",
+    )
+
+    assert wynik.kurs_vat == Decimal("4.30")
+    assert wynik.tabela_vat == "173/B/NBP/2026"
+    assert wynik.data_publikacji_vat is None
+    assert wynik.netto_pln == Decimal("431.00")
+    wiersz = conn.execute(
+        "SELECT kurs_nbp, netto_pln, kurs_vat, tabela_vat, data_obowiazku FROM faktura_zakupu WHERE id = ?", (fid,)
+    ).fetchone()
+    assert tuple(wiersz) == ("4,31", "431.00", "4,30", "173/B/NBP/2026", "2026-09-07")
+
+    conn.row_factory = sqlite3.Row
+    zapisana = conn.execute("SELECT * FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
+    assert rv_model.kurs_vat_brakuje(zapisana) is False
+
+
+def test_reczny_kurs_vat_bez_kursu_pit_w_fakturze_dopisuje_tylko_vat(conn):
+    """PIT zapisany wcześniej (4,31), brakuje tylko kursu VAT: ręczny wpis VAT nie rusza kursu PIT ani netto."""
+    fid = _faktura_zakupu(
+        conn, nr="EUR-VAT-C", waluta="EUR", netto="100.00", kurs_nbp="4,31", tabela_nbp="173/A/NBP/2026",
+        netto_pln="431.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-07",
+    )
+
+    wynik = uslugi_kursy.uzupelnij_kurs_zakupu(
+        None, conn, fid, kontekst=_kontekst(), kurs_vat_reczny=Decimal("4.30"), tabela_vat_reczna="173/B/NBP/2026"
+    )
+
+    assert wynik.zrodlo == "zapisany"
+    assert wynik.kurs_vat == Decimal("4.30")
+    wiersz = conn.execute("SELECT kurs_nbp, netto_pln, kurs_vat FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
+    assert tuple(wiersz) == ("4,31", "431.00", "4,30")
+
+
+
+def test_reczny_kurs_vat_bez_potrzeby_jest_odmowa_bez_zapisu(conn):
+    """Wykonanie i wystawienie tego samego dnia: dzień tabeli VAT to dzień tabeli PIT, więc kurs VAT nie jest
+    potrzebny i ręczny wpis go nie dopisuje. Nie zmienia to ręcznego kursu PIT, bo tu go nie podano."""
+    fid = _faktura_zakupu(
+        conn, nr="EUR-VAT-ZBEDNY", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-08"
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kursy.uzupelnij_kurs_zakupu(
+            None,
+            conn,
+            fid,
+            kontekst=_kontekst(),
+            kurs=Decimal("4.31"),
+            tabela="173/A/NBP/2026",
+            kurs_vat_reczny=Decimal("4.30"),
+            tabela_vat_reczna="173/B/NBP/2026",
+        )
+
+    assert blad.value.kod == "kurs.vat_niepotrzebny"
+    wiersz = conn.execute("SELECT kurs_nbp, kurs_vat FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
+    assert tuple(wiersz) == (None, None)

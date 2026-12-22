@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
+from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog, ZamknijPodstaweEtatuDialog
 from eliczydlo.gui.dialogi_zgloszenia_zus import PanelZgloszeniaZus
 from eliczydlo.gui.powloka import (
     Karta,
@@ -75,6 +75,7 @@ _POL_SKORYGUJ_STOPE = "kartoteka_placowa_skoryguj_stope"
 _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 _POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
 _POL_DANE_OSOBY = "kartoteka_placowa_dane_osoby"
+_POL_DANE_OSOBY_STAN = "kartoteka_placowa_dane_osoby_stan"
 _POL_ZNACZNIK = "kartoteka_placowa_znacznik"
 _POL_ZNACZNIK_ZAMKNIJ = "kartoteka_placowa_znacznik_zamknij"
 _POL_ZNACZNIK_USUN = "kartoteka_placowa_znacznik_usun"
@@ -86,6 +87,7 @@ _POL_FEP = "kartoteka_placowa_znacznik_fep"
 _POL_FEP_ZAKONCZ = "kartoteka_placowa_zakoncz_fep"
 _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
 _POL_PODSTAWA_ETATU = "kartoteka_placowa_podstawa_etatu"
+_POL_ZAMKNIJ_PODSTAWE_ETATU = "kartoteka_placowa_zamknij_podstawe_etatu"
 _POL_PODSTAWY = "kartoteka_placowa_podstawy"
 
 _KOLUMNY_UMOW = (
@@ -219,6 +221,9 @@ class _DodajUmoweDialog(QDialog):
         self._ppk_rezygnacja.setPlaceholderText("RRRR-MM-DD, tylko przy „nie uczestniczy”")
         self._wymiar = QLineEdit()
         self._wymiar.setPlaceholderText("licznik/mianownik, np. 1/2 — tylko umowa o pracę")
+        self._naleznosc = QLineEdit()
+        self._naleznosc.setPlaceholderText("kwota w zł, np. 600,00 — zlecenie, dzieło i powołanie")
+        self._naleznosc_nieokreslona = QCheckBox("w umowie kwota należności nie jest określona")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Imię:", self._imie)
@@ -231,6 +236,8 @@ class _DodajUmoweDialog(QDialog):
         uklad_formularza.addRow("Obowiązuje do:", self._do)
         uklad_formularza.addRow("KUP:", self._kup)
         uklad_formularza.addRow("Wymiar etatu:", self._wymiar)
+        uklad_formularza.addRow("Kwota należności w umowie:", self._naleznosc)
+        uklad_formularza.addRow("", self._naleznosc_nieokreslona)
         uklad_formularza.addRow("Członek zarządu u innego płatnika:", self._zarzad_inny)
         uklad_formularza.addRow("Dzieło na rzecz własnego pracodawcy:", self._dzielo_na_rzecz)
         uklad_formularza.addRow("PIT-2:", self._pit2)
@@ -323,6 +330,8 @@ class _DodajUmoweDialog(QDialog):
             "oswiadczenie": _wybrane(self._oswiadczenie),
             "oswiadczenie_data_tekst": self._oswiadczenie_data.text().strip() or None,
             "wymiar_etatu": self._wymiar.text().strip() or None,
+            "naleznosc_umowy_tekst": self._naleznosc.text().strip() or None,
+            "naleznosc_nieokreslona": self._naleznosc_nieokreslona.isChecked(),
         }
 
 
@@ -359,6 +368,8 @@ class _SkorygujUmoweDialog(_DodajUmoweDialog):
         self._ustaw_combo(self._ppk, umowa.ppk)
         self._ppk_rezygnacja.setText(umowa.ppk_rezygnacja.isoformat() if umowa.ppk_rezygnacja else "")
         self._wymiar.setText(umowa.wymiar_etatu or "")
+        self._naleznosc.setText("" if umowa.naleznosc_umowy is None else str(umowa.naleznosc_umowy))
+        self._naleznosc_nieokreslona.setChecked(umowa.naleznosc_nieokreslona)
         self._chorobowe.setChecked("chorobowe" in umowa.zakres and umowa.rodzaj == "umowa_zlecenia")
         self._ustaw_combo(self._oswiadczenie, umowa.oswiadczenie or "")
         self._oswiadczenie_data.setText(
@@ -762,11 +773,14 @@ class _StatusOsobyDialog(QDialog):
         self._pesel.setPlaceholderText("PESEL osoby z umową w kartotece")
         self._prawo = _combo(_PRAWO_EMERYTURY_RENTY)
         self._stopien = _combo(_STOPIEN_NIEPELNOSPRAWNOSCI)
+        self._od = QLineEdit()
+        self._od.setPlaceholderText("RRRR-MM-DD, pierwszy dzień miesiąca")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("PESEL:", self._pesel)
         uklad_formularza.addRow("Emerytura lub renta:", self._prawo)
         uklad_formularza.addRow("Niepełnosprawność:", self._stopien)
+        uklad_formularza.addRow("Obowiązuje od:", self._od)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -786,6 +800,8 @@ class _StatusOsobyDialog(QDialog):
             brakujace.append("emerytura lub renta")
         if _wybrane(self._stopien) is None:
             brakujace.append("niepełnosprawność")
+        if not self._od.text().strip():
+            brakujace.append("obowiązuje od")
         if brakujace:
             QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
             return
@@ -796,6 +812,7 @@ class _StatusOsobyDialog(QDialog):
             "pesel_tekst": self._pesel.text().strip(),
             "prawo_emerytury_renty": _wybrane(self._prawo),
             "stopien_tekst": _wybrane(self._stopien),
+            "od_dnia_tekst": self._od.text().strip(),
         }
 
 
@@ -804,7 +821,7 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
     do ZUA i ZZA. Program ich nie zgaduje: wpisuje je człowiek z dokumentów osoby. Dotyczy pracownika z umową
     i właściciela. Adres zamieszkania i do korespondencji zostawia się pusty, gdy jest taki jak zameldowania."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, pesel: str, stan: dict[str, str], parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Dane osoby do zgłoszenia")
         self._pesel = QLineEdit()
@@ -837,6 +854,18 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
         )
         przyciski.accepted.connect(self._sprobuj_zaakceptowac)
         przyciski.rejected.connect(self.reject)
+
+        # Formularz startuje z zapisanymi danymi z kartoteki: pusty zapis kasuje pole tylko wtedy, gdy użytkownik je wyczyści.
+        self._pesel.setText(pesel)
+        for pole, klucz in (
+            (self._nazwisko_rodowe, "nazwisko_rodowe"),
+            (self._obywatelstwo, "obywatelstwo"),
+            (self._kod_zawodu, "kod_zawodu"),
+            (self._kod_oddzialu_nfz, "kod_oddzialu_nfz"),
+        ):
+            pole.setText(stan.get(klucz, ""))
+        for klucz, pole_adresu in self._pola_adresu.items():
+            pole_adresu.setText(stan.get(klucz, ""))
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_formularza)
@@ -1002,8 +1031,12 @@ class _ZwolnienieArt21Dialog(QDialog):
         super().accept()
 
     def dane(self) -> dict[str, object]:
+        rodzaj = self._rodzaj.currentData()
+        if rodzaj is None:
+            # Kasowanie nie przyjmuje danych: pola z zapisanego stanu nie mogą zostać w zapytaniu.
+            return {"rodzaj": None, "data_tekst": "", "rok_od_tekst": "", "dzieci_tekst": ""}
         return {
-            "rodzaj": self._rodzaj.currentData(),
+            "rodzaj": rodzaj,
             "data_tekst": self._data.text().strip(),
             "rok_od_tekst": self._rok_od.text().strip(),
             "dzieci_tekst": self._dzieci.text().strip(),
@@ -1015,7 +1048,9 @@ class EkranKartotekaPlacowa(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._watek = watek
-        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony, na_odswiezenie_kopii=self.odswiez
+        )
         self._umowy: tuple[UmowaPlacowa, ...] = ()
         self._stopy: tuple[StopaWypadkowa, ...] = ()
         self._zakres_stopy = ""
@@ -1088,6 +1123,9 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_podstawa_etatu = QPushButton("Podstawa z etatu…")
         self._przycisk_podstawa_etatu.setEnabled(False)
         self._przycisk_podstawa_etatu.clicked.connect(self._podstawa_etatu)
+        self._przycisk_zamknij_podstawe = QPushButton("Zamknij podstawę z etatu…")
+        self._przycisk_zamknij_podstawe.setEnabled(False)
+        self._przycisk_zamknij_podstawe.clicked.connect(self._zamknij_podstawe_etatu)
         self._przycisk_status_osoby = QPushButton("Status osoby…")
         self._przycisk_status_osoby.clicked.connect(self._status_osoby)
         self._przycisk_dane_osoby = QPushButton("Dane do zgłoszenia ZUS…")
@@ -1124,6 +1162,7 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_fep_zakoncz)
         pasek_umow.addWidget(self._przycisk_zwolnienie)
         pasek_umow.addWidget(self._przycisk_podstawa_etatu)
+        pasek_umow.addWidget(self._przycisk_zamknij_podstawe)
         pasek_umow.addWidget(self._przycisk_status_osoby)
         pasek_umow.addWidget(self._przycisk_dane_osoby)
         pasek_umow.addWidget(self._przycisk_znacznik)
@@ -1203,6 +1242,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZESTAWIENIE_PFRON,
             _POL_ZESTAWIENIE_ZFSS,
             _POL_PODSTAWA_ETATU,
+            _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_PODSTAWY,
             _POL_FEP,
             _POL_FEP_ZAKONCZ,
@@ -1249,6 +1289,10 @@ class EkranKartotekaPlacowa(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_DANE_OSOBY_STAN:
+            assert isinstance(wynik, dict), "odczyt danych osoby zwraca słownik tekstów"
+            self._pokaz_dane_osoby(wynik)
+            return
         if id_polecenia == _POL_ZESTAWIENIE_PFRON:
             assert isinstance(wynik, WplataPfron), "zestawienie PFRON zwraca WplataPfron"
             QMessageBox.information(self, "Wpłata na PFRON", _opis_pfron(wynik))
@@ -1280,18 +1324,24 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_PODSTAWA_ETATU,
+            _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_FEP,
             _POL_FEP_ZAKONCZ,
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
-            if id_polecenia == _POL_PODSTAWA_ETATU and self._osoba_podstaw is not None:
+            if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU) and self._osoba_podstaw is not None:
                 self._wczytaj_podstawy(self._osoba_podstaw)
+            if id_polecenia == _POL_ZAMKNIJ_PODSTAWE_ETATU:
+                # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
+                QMessageBox.information(self, "Zapisano", str(wynik))
             return
         if not self._oczekiwane:
             self._ustaw_zajety(False)
 
     def _pokaz_umowy(self, umowy: tuple[UmowaPlacowa, ...]) -> None:
+        zaznaczona = self._zaznaczona_umowa()
+        zaznaczone_id = zaznaczona.id if zaznaczona is not None else None
         self._umowy = umowy
         self._tabela_umow.setRowCount(len(umowy))
         for i, u in enumerate(umowy):
@@ -1323,6 +1373,17 @@ class EkranKartotekaPlacowa(QWidget):
                 "PESEL trafia do bazy, a na ekranie zostaje zamaskowany."
             )
         )
+        self._przywroc_zaznaczenie_umowy(zaznaczone_id)
+
+    def _przywroc_zaznaczenie_umowy(self, umowa_id: int | None) -> None:
+        """Zaznaczenie wraca do umowy o tym samym id, a nie do tego samego numeru wiersza. Po dodaniu osoby wcześniej
+        na liście numer wiersza wskazywałby inną osobę, a zakończenie, korekta czy zwolnienie poszłyby na jej umowę.
+        Gdy umowy już nie ma, zaznaczenie znika."""
+        for i, u in enumerate(self._umowy):
+            if u.id == umowa_id:
+                self._tabela_umow.selectRow(i)
+                return
+        self._tabela_umow.clearSelection()
         self._selekcja_zmieniona()
 
     def _pokaz_stopy(self, stan: StanStopWypadkowych) -> None:
@@ -1398,6 +1459,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_skoryguj_umowe.setEnabled(u is not None)
         self._przycisk_zwolnienie.setEnabled(u is not None)
         self._przycisk_podstawa_etatu.setEnabled(u is not None)
+        self._przycisk_zamknij_podstawe.setEnabled(u is not None)
         self._przycisk_fep.setEnabled(u is not None)
         self._przycisk_fep_zakoncz.setEnabled(u is not None)
         if u is None or mozna_zakonczyc:
@@ -1424,6 +1486,7 @@ class EkranKartotekaPlacowa(QWidget):
             self._przycisk_skoryguj_umowe.setEnabled(False)
             self._przycisk_zwolnienie.setEnabled(False)
             self._przycisk_podstawa_etatu.setEnabled(False)
+            self._przycisk_zamknij_podstawe.setEnabled(False)
             self._przycisk_fep.setEnabled(False)
             self._przycisk_fep_zakoncz.setEnabled(False)
             self._przycisk_zakoncz_stope.setEnabled(False)
@@ -1559,6 +1622,25 @@ class EkranKartotekaPlacowa(QWidget):
             kwota_tekst=dialog.kwota(),
         )
 
+    def _zamknij_podstawe_etatu(self) -> None:
+        # Program nie zgaduje końca okna: ostatni miesiąc podaje właściciel. Ta sama droga co okno profilu.
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = ZamknijPodstaweEtatuDialog(f"{u.imie} {u.nazwisko}", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_PODSTAWE_ETATU,
+            polecenia.zamknij_podstawe_etatu,
+            opis=f"Zamknięcie podstawy z etatu dla {u.imie} {u.nazwisko} na {dialog.miesiac_tekst()}.",
+            ubezpieczony_id=u.ubezpieczony_id,
+            miesiac_do=dialog.miesiac_tekst(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
+        )
+
     def _status_osoby(self) -> None:
         dialog = _StatusOsobyDialog(parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -1573,8 +1655,24 @@ class EkranKartotekaPlacowa(QWidget):
         )
 
     def _dane_osoby(self) -> None:
-        dialog = _DaneZgloszeniaOsobyDialog(parent=self)
+        pesel, ok = QInputDialog.getText(self, "Dane osoby do zgłoszenia", "PESEL osoby w kartotece:")
+        if not ok or not pesel.strip():
+            return
+        # Najpierw odczyt zapisanych danych: pusty formularz nie może skasować zapisanych adresów.
+        self._pesel_danych = pesel.strip()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DANE_OSOBY_STAN,
+            polecenia.dane_zgloszenia_osoby_stan,
+            opis="Odczyt zapisanych danych osoby do zgłoszenia ZUA i ZZA.",
+            pesel_tekst=self._pesel_danych,
+        )
+
+    def _pokaz_dane_osoby(self, stan: dict[str, str]) -> None:
+        dialog = _DaneZgloszeniaOsobyDialog(self._pesel_danych, stan, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
+            self._ustaw_zajety(False)
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(

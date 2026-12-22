@@ -49,6 +49,7 @@ def _dane(*, obroty_wn_konta_400: int = 12300) -> kr_pd.DaneKrPd:
     znacznik = sorted(kr_pd._enum_znacznikow(SCHEMAT))[0]
     dekret = kr_pd.DekretKr(
         numer=1,
+        nr_w_dzienniku=1,
         kontrahent=None,
         d_4="FV 1/01/2026",
         d_5="Zakup usług",
@@ -369,6 +370,81 @@ def test_sprzedaz_z_grudnia_zaksiegowana_w_styczniu_nie_blokuje_pliku(spolka_jpk
     assert "Przeksięgowanie" in dzienniki[0]["D_10"]
     assert "Sprzedaż grudniowa" in dzienniki[1]["D_10"]
     assert [d["D_11"] for d in dzienniki] == ["1000.00", "1000.00"]
+
+
+def test_konto_z_samym_dekretem_i_stornem_trafia_do_zois_i_dziennika(spolka_jpk):
+    # Ręcznie: 123,00 zł na konto 400 (Wn) i storno czerwone tego dekretu. Obroty 400 to 123,00 + (-123,00) = 0,00,
+    # więc samo zestawienie go nie pokazuje. Dziennik ma zapisy na 400 i 100, a każdy Z_3 musi być w S_1 ZOiS.
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    dekret_id = ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(_ROK, 3, 10),
+        data_zaksiegowania=date(_ROK, 3, 10),
+        opis="Zakup pomyłkowy",
+        pozycje=[
+            PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("123.00")),
+            PozycjaDekretu(konto_numer="100", strona="Ma", kwota=Decimal("123.00")),
+        ],
+    )
+    ksiegi.stornuj_dekret(
+        conn, kontekst=kontekst, dekret_id=dekret_id, data_zaksiegowania=date(_ROK, 3, 11),
+        opis="Storno pomyłkowego zakupu",
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    konta_zapisow = {el.text for el in etree.fromstring(wynik.xml_bytes).iter() if etree.QName(el).localname == "Z_3"}
+    assert "400" in konta_zapisow
+    assert konta_zapisow <= set(_wiersze_zois(wynik.xml_bytes))
+
+
+def test_numer_dowodu_z_dekretu_bez_dokumentu_idzie_do_pliku(spolka_jpk):
+    # Zakup 123,00 z dowodem FZ/77 z 8.03.2026 (typ zewnętrzny obcy, data operacji 10.03.2026) i sprzedaż 1000,00
+    # bez dokumentu. Ręcznie: D_4 zakupu = FZ/77, D_5 = "Dowód zewnętrzny obcy", D_7 = 2026-03-08.
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(_ROK, 3, 10),
+        data_zaksiegowania=date(_ROK, 3, 10),
+        opis="Zakup usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("123.00")),
+            PozycjaDekretu(konto_numer="100", strona="Ma", kwota=Decimal("123.00")),
+        ],
+        typ_dowodu="zewnetrzny_obcy",
+        numer_dowodu="FZ/77",
+        data_dowodu=date(_ROK, 3, 8),
+    )
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(_ROK, 4, 5),
+        data_zaksiegowania=date(_ROK, 4, 5),
+        opis="Sprzedaż usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000.00")),
+        ],
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    zakup = _dziennik_z_pliku(wynik.sciezka_xml.read_bytes())[0]
+    assert (zakup["D_4"], zakup["D_5"], zakup["D_7"]) == ("FZ/77", "Dowód zewnętrzny obcy", "2026-03-08")
 
 
 def test_sciezka_z_baza_generuje_plik_zgodny_z_xsd_i_podgladem(spolka_jpk):
@@ -1235,6 +1311,8 @@ def test_konto_syntetyczne_bez_ruchu_w_okresie_nie_blokuje_zois(monkeypatch):
     monkeypatch.setattr(
         kr_pd.obroty_salda, "zestawienie", lambda conn, *, okres, syntetycznie: _Zestawienie()
     )
+    # W tym okresie 201 nie ma zapisów (premisa testu), więc nie wchodzi też z zapisów.
+    monkeypatch.setattr(kr_pd, "_konta_z_zapisami", lambda conn, okres: frozenset())
     konta = {
         "201": {"numer_nadrzedny": None, "znacznik_jpk_kr": None},
         "201.1": {"numer_nadrzedny": "201", "znacznik_jpk_kr": "RPBVII"},
@@ -1246,6 +1324,75 @@ def test_konto_syntetyczne_bez_ruchu_w_okresie_nie_blokuje_zois(monkeypatch):
     assert zois[0].nadrzedne == "201"
     assert zois[0].obroty_wn_grosze == 12300
     assert zois[0].saldo_wn_grosze == 12300
+
+
+def _zestawienie_storna_na_analityce(
+    *, obroty_syntetyki: Decimal, zapisane: frozenset[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Konto 402 (syntetyka) i 402.1 (analityka). Koszt 123,00 zł zaksięgowano omyłkowo na 402, wystornowano
+    (Wn 402 -123,00 zł, więc obroty 402 zeszły do zera) i zaksięgowano na 402.1. `obroty_syntetyki` to
+    obroty 402 przed storno-zerowaniem: zero, gdy storno zeszło do zera, 123,00 zł, gdy 402 ma własny ruch."""
+    zero = Decimal("0")
+    wn_402 = Decimal("123.00") if obroty_syntetyki else zero
+
+    class _Zestawienie:
+        wiersze = (
+            obroty_salda.WierszZestawienia(
+                konto_numer="402", konto_nazwa="Koszty", bo_wn=zero, bo_ma=zero,
+                obroty_wn=wn_402, obroty_ma=wn_402 if wn_402 else zero,
+                saldo_wn=zero, saldo_ma=zero,
+                obroty_wn_okres=wn_402, obroty_ma_okres=wn_402 if wn_402 else zero,
+            ),
+            obroty_salda.WierszZestawienia(
+                konto_numer="402.1", konto_nazwa="Analityka", bo_wn=zero, bo_ma=zero,
+                obroty_wn=Decimal("123.00"), obroty_ma=zero,
+                saldo_wn=Decimal("123.00"), saldo_ma=zero,
+                obroty_wn_okres=Decimal("123.00"), obroty_ma_okres=zero,
+            ),
+        )
+
+        def sprawdz(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        kr_pd.obroty_salda, "zestawienie", lambda conn, *, okres, syntetycznie: _Zestawienie()
+    )
+    monkeypatch.setattr(kr_pd, "_konta_z_zapisami", lambda conn, okres: zapisane)
+
+
+def test_storno_na_syntetyce_z_analityka_nie_blokuje_zois(monkeypatch):
+    """Syntetyka 402 ma tylko dekret i jego storno (obroty zeszły do zera), a analityka 402.1 ma zapis.
+    ZOiS odmawiał przez `konto_syntetyczne_z_zapisami`, choć nic nie zostało do przeniesienia. Teraz 402 wchodzi
+    do ZOiS z zerami (Z_3 zapisu musi go wskazać), a 402.1 niesie saldo 123,00 zł = 12300 gr. Oba konta mają znacznik."""
+    _zestawienie_storna_na_analityce(
+        obroty_syntetyki=Decimal("0"), zapisane=frozenset({"402", "402.1"}), monkeypatch=monkeypatch
+    )
+    konta = {
+        "402": {"numer_nadrzedny": None, "znacznik_jpk_kr": "RPBVII"},
+        "402.1": {"numer_nadrzedny": "402", "znacznik_jpk_kr": None},
+    }
+
+    zois = kr_pd._zois(None, None, konta, frozenset({"RPBVII"}))
+
+    assert [w.konto for w in zois] == ["402", "402.1"]
+    assert [w.saldo_wn_grosze for w in zois] == [0, 12300]
+    assert zois[1].nadrzedne == "402"
+
+
+def test_syntetyka_z_wlasnym_ruchem_i_analityka_z_ruchem_nadal_odmawia(monkeypatch):
+    """Ten sam układ, ale 402 ma własny ruch 123,00 zł. Zapisy na syntetyce i analityce naraz to nadal
+    odmowa: ZOiS nie wie, na którym koncie zostaje saldo."""
+    _zestawienie_storna_na_analityce(
+        obroty_syntetyki=Decimal("123.00"), zapisane=frozenset({"402", "402.1"}), monkeypatch=monkeypatch
+    )
+    konta = {
+        "402": {"numer_nadrzedny": None, "znacznik_jpk_kr": "RPBVII"},
+        "402.1": {"numer_nadrzedny": "402", "znacznik_jpk_kr": None},
+    }
+
+    with pytest.raises(KsiegiError) as blad:
+        kr_pd._zois(None, None, konta, frozenset({"RPBVII"}))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_konto_syntetyczne_z_zapisami"
 
 
 def test_przychod_niepodatkowy_i_koszt_spoza_ksiag_maja_ostrzezenie_w_rpd(monkeypatch):
@@ -1369,6 +1516,7 @@ def test_okres_po_zmianie_roku_odmawia_poza_granicami_12_i_23_miesiecy(spolka_jp
 _KOLUMNY_DEKRETU: dict[str, object] = {
     "dekret_id": 1, "numer": 17, "data_operacji": "2026-03-12", "data_zaksiegowania": "2026-03-12",
     "dekret_opis": "Zapłata od odbiorcy", "dokument_id": None, "typ_dowodu": None,
+    "numer_dowodu": None, "data_dowodu": None,
     "dok_rodzaj": None, "numer_dokumentu": None, "data_dokumentu": None, "nr_ksef": None,
     "kontrahent_nip": None, "zrodlo": None, "wyciag_id": None, "wyciagi_n": 0,
     "wyciag_nr_ref": None, "wyciag_data": None,
@@ -1424,6 +1572,47 @@ def test_zaplata_z_wyciagu_bez_numeru_referencyjnego_odmawia():
     assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
 
 
+def test_zaplata_z_wyciagu_z_zaslepka_nonref_odmawia_jak_bez_numeru():
+    # Ręcznie: pozycja `:61:...NTRFNONREF//0001` nie ma referencji banku, więc "NONREF" nie może być D_4.
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(_zaplata_z_wyciagu(wyciag_nr_ref="NONREF"))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
+
+
+def test_zaplata_z_wyciagu_nonref_z_numerem_dowodu_idzie_numerem_dekretu():
+    # NONREF nie jest ścianą: numer dowodu wpisany na dekrecie jest D_4. Ręcznie: WB 9/2026 z 9.03.2026,
+    # zewnętrzny obcy; D_7 to data dowodu 9.03.2026, a nie data waluty pozycji 13.03.2026.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300,
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+        {"lp": 2, "konto_numer": "200", "strona": "Ma", "kwota_grosze": 12300,
+         "wyciag_id": 7, "wyciagi_n": 1, "wyciag_nr_ref": "NONREF", "wyciag_data": "2026-03-13",
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+    )
+    dekret = _dekret(wiersze)
+    assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("WB 9/2026", "Dowód zewnętrzny obcy", date(2026, 3, 9))
+
+
+def test_zaplata_z_wyciagu_z_numerem_dowodu_ma_pierwszenstwo_przed_referencja_banku():
+    # Księga pokazuje „WB 9/2026”, więc JPK ma ten sam numer, a nie referencję REF-0042 z wyciągu.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300,
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+        {"lp": 2, "konto_numer": "200", "strona": "Ma", "kwota_grosze": 12300,
+         "wyciag_id": 7, "wyciagi_n": 1, "wyciag_nr_ref": "REF-0042", "wyciag_data": "2026-03-13",
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+    )
+    dekret = _dekret(wiersze)
+    assert dekret.d_4 == "WB 9/2026"
+
+
+def test_zaplata_z_wyciagu_nonref_bez_numeru_dowodu_wskazuje_uzupelnienie():
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(_zaplata_z_wyciagu(wyciag_nr_ref="NONREF"))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
+    assert "ksiegi dekret uzupelnij-dowod --dekret 1 --numer-dowodu" in str(blad.value)
+
+
 def test_zaplata_wiazaca_wiele_pozycji_wyciagu_odmawia():
     with pytest.raises(KsiegiError) as blad:
         _dekret(_zaplata_z_wyciagu(wyciagi_n=2))
@@ -1438,6 +1627,31 @@ def test_dekret_z_zewnetrznym_typem_dowodu_bez_numeru_odmawia_zamiast_dw():
     with pytest.raises(KsiegiError) as blad:
         _dekret(wiersze)
     assert blad.value.kod == "ksiegi.jpk_kr_pd_dowod_bez_numeru"
+
+
+def test_dekret_z_numerem_dowodu_niesie_numer_typ_i_date_dowodu():
+    # Ręcznie: FV/77 z 8.03.2026 to zewnętrzny obcy dowód, więc D_4 = FV/77, D_5 = "Dowód zewnętrzny obcy",
+    # D_7 = 8.03.2026 (data dowodu, a nie data operacji 12.03.2026). Bez poprawki to odmowa dla całego roku.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300, "typ_dowodu": "zewnetrzny_obcy",
+         "numer_dowodu": "FV/77", "data_dowodu": "2026-03-08"},
+        {"lp": 2, "konto_numer": "700", "strona": "Ma", "kwota_grosze": 12300, "typ_dowodu": "zewnetrzny_obcy",
+         "numer_dowodu": "FV/77", "data_dowodu": "2026-03-08"},
+    )
+    dekret = _dekret(wiersze)
+    assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("FV/77", "Dowód zewnętrzny obcy", date(2026, 3, 8))
+
+
+def test_dekret_z_numerem_dowodu_bez_typu_odmawia_zamiast_wypelniacza():
+    # Numer FV/77 bez typu: D_5 bez typu byłby wypełniaczem (reguła 5), więc dekret odmawia.
+    # Bez poprawki ten dekret dostawał „Dowód wewnętrzny” i plik przechodził.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300, "numer_dowodu": "FV/77"},
+        {"lp": 2, "konto_numer": "700", "strona": "Ma", "kwota_grosze": 12300, "numer_dowodu": "FV/77"},
+    )
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(wiersze)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_dowod_bez_typu"
 
 
 def test_dekret_bez_dokumentu_i_bez_wyciagu_zostaje_dowodem_wewnetrznym():
@@ -1566,6 +1780,35 @@ def test_korekta_po_zapisanym_pliku_niesie_cel_zlozenia_2(spolka_jpk):
     cel = "//*[local-name()='CelZlozenia']/text()"
     assert etree.fromstring(pierwszy.xml_bytes).xpath(cel) == ["1"]
     assert etree.fromstring(korekta.xml_bytes).xpath(cel) == ["2"]
+
+
+def test_korekta_zapisuje_obok_zlozenia_bez_nadpisz_i_pobranie_wskazuje_najnowsza(spolka_jpk):
+    """Plik złożenia pierwotnego jest dowodem tego, co poszło do urzędu. Korekta idzie do osobnego pliku bez
+    `nadpisz`, kolejna dostaje `_korekta2`, a pobranie i podgląd wskazują ostatni plik. Plik złożenia zostaje bajt w bajt."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    pierwszy = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    bajty_zlozenia = pierwszy.sciezka_xml.read_bytes()
+    korekta = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+    )
+    korekta2 = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+    )
+
+    assert korekta.sciezka_xml.name.endswith("_korekta.xml")
+    assert korekta2.sciezka_xml.name.endswith("_korekta2.xml")
+    assert korekta.nadpisano is False
+    assert pierwszy.sciezka_xml.read_bytes() == bajty_zlozenia
+    assert korekta.sciezka_xml.exists() and korekta2.sciezka_xml.exists()
+    assert uslugi_jpk_kr_pd.sciezka_zapisanego(cfg, conn, okres_id) == korekta2.sciezka_xml
 
 
 def test_faktura_offline_komunikat_bez_dosylki_nie_ma_d_12():

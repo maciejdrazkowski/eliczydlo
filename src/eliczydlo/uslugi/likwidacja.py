@@ -168,15 +168,80 @@ def _wymagaj_nie_z_przyszlosci(data: date, dzis: date) -> None:
         )
 
 
-def _koniec_przyjetego_roku(okres_przed: ksiegi_model.OkresObrotowy, dzien_przed: date) -> date:
-    """Ostatni dzień pierwszego okresu likwidacji: koniec przyjętego roku podatkowego (CIT art. 8 ust. 6).
+def _wzor_przyjetego_roku(conn: sqlite3.Connection, okres_przed: ksiegi_model.OkresObrotowy) -> date | None:
+    """Dzień i miesiąc, od których zaczyna się przyjęty rok obrotowy, albo `None`, gdy zapisy tego nie wskazują.
 
-    Gdy okres obejmujący dzień przed otwarciem trzeba skrócić, jego pierwotny koniec jest końcem przyjętego
-    roku. Gdy już kończy się dniem przed otwarciem, okres likwidacji trwa dwanaście miesięcy od dnia otwarcia,
-    a koniec wypada na ostatni dzień miesiąca także w roku przestępnym: otwarcie 1.03.2027 daje 29.02.2028."""
-    if okres_przed.data_do > dzien_przed:
+    Kolejność od najmocniejszego znaku: początek zapisany na okresie przed otwarciem, początek zapisany na
+    wcześniejszym okresie, okres trwający dokładnie dwanaście miesięcy (jego pierwszy dzień to początek roku),
+    a dla okresu od 1 stycznia rok kalendarzowy, bo bez zapisanego początku rok zaczyna się 1 stycznia. Okres
+    zaczynający się w innym dniu, bez żadnego z tych znaków, nie mówi, kiedy zaczyna się rok: program nie zgaduje."""
+    if okres_przed.poczatek_roku_obrotowego is not None:
+        return okres_przed.poczatek_roku_obrotowego
+    wczesniejsze = [o for o in ksiegi_model.okresy(conn) if o.data_od < okres_przed.data_od]
+    for okres in reversed(wczesniejsze):
+        if okres.poczatek_roku_obrotowego is not None:
+            return okres.poczatek_roku_obrotowego
+    for okres in [okres_przed, *reversed(wczesniejsze)]:
+        if okres.data_do == ksiegi_model.koniec_okresu_miesiecy(okres.data_od, 12):
+            return okres.data_od
+    if okres_przed.data_od.month == 1 and okres_przed.data_od.day == 1:
+        return okres_przed.data_od
+    return None
+
+
+def _koniec_przyjetego_roku(
+    conn: sqlite3.Connection,
+    okres_przed: ksiegi_model.OkresObrotowy,
+    data: date,
+    koniec_roku: date | None,
+) -> date:
+    """Ostatni dzień pierwszego okresu likwidacji: koniec przyjętego roku obrotowego, w którym leży dzień otwarcia
+    (CIT art. 8 ust. 6). Rok zaczyna się w dniu z `_wzor_przyjetego_roku`, a jego koniec to dzień przed tym samym dniem
+    rok później. Nie jest to dzień przed otwarciem plus dwanaście miesięcy: ten dzień może wypadać w środku roku.
+
+    Gdy zapisy nie wskazują początku roku, a okres przed otwarciem sięga poza dzień przed otwarciem, jego zapisany
+    koniec jest końcem przyjętego roku: właściciel ustalił go przy zakładaniu okresu, a okres i tak zostanie skrócony.
+    Gdy okres kończy się dniem przed otwarciem, nie wskazuje on końca roku i koniec podaje człowiek (`koniec_roku`),
+    a program sprawdza, czy jego rok obejmuje dzień otwarcia. Gdy zapisy wskazują koniec, program nie przyjmuje innego."""
+    dzien_przed = data - timedelta(days=1)
+    wzor = _wzor_przyjetego_roku(conn, okres_przed)
+    if wzor is None and okres_przed.data_do > dzien_przed:
+        if koniec_roku is not None and koniec_roku != okres_przed.data_do:
+            raise NieprawidloweDaneError(
+                f"Okres „{okres_przed.nazwa}” kończy się {okres_przed.data_do.isoformat()} i sięga poza dzień przed "
+                f"otwarciem {data.isoformat()}, więc ten koniec jest końcem przyjętego roku obrotowego. Podano "
+                f"{koniec_roku.isoformat()}, a program nie przyjmuje innego końca niż ten z zapisów: popraw pole „Koniec "
+                "przyjętego roku obrotowego” (w wierszu poleceń `--koniec-roku`) albo zostaw je puste.",
+                kod="likwidacja.koniec_roku_sprzeczny",
+            )
         return okres_przed.data_do
-    return ksiegi_model.koniec_okresu_miesiecy(dzien_przed + timedelta(days=1), 12)
+    if wzor is None:
+        if koniec_roku is None:
+            raise NieprawidloweDaneError(
+                f"Nie wiadomo, kiedy zaczyna się przyjęty rok obrotowy: okres „{okres_przed.nazwa}” zaczyna się "
+                f"{okres_przed.data_od.isoformat()}, nie ma zapisanego początku roku, a wcześniejsze okresy go nie "
+                "wskazują. Program nie zgaduje końca roku. Podaj w polu „Koniec przyjętego roku obrotowego” ostatni "
+                "dzień przyjętego roku obrotowego, w którym leży dzień otwarcia (w wierszu poleceń `--koniec-roku RRRR-MM-DD`).",
+                kod="likwidacja.przyjety_rok_nieznany",
+            )
+        poczatek_podanego = dodaj_miesiace(koniec_roku + timedelta(days=1), -12)
+        if not poczatek_podanego <= data <= koniec_roku:
+            raise NieprawidloweDaneError(
+                f"Koniec roku {koniec_roku.isoformat()} nie obejmuje dnia otwarcia {data.isoformat()}: rok obrotowy "
+                f"kończący się {koniec_roku.isoformat()} zaczyna się {poczatek_podanego.isoformat()}. "
+                "Podaj w polu „Koniec przyjętego roku obrotowego” (w wierszu poleceń `--koniec-roku`) koniec roku, w którym leży dzień otwarcia.",
+                kod="likwidacja.koniec_roku_nie_obejmuje_otwarcia",
+            )
+        return koniec_roku
+    koniec = ksiegi_model.koniec_okresu_miesiecy(ksiegi_model.poczatek_przyjetego_roku(data, wzor), 12)
+    if koniec_roku is not None and koniec_roku != koniec:
+        raise NieprawidloweDaneError(
+            f"Zapisy wskazują, że przyjęty rok obrotowy, w którym leży dzień otwarcia {data.isoformat()}, kończy się "
+            f"{koniec.isoformat()}, a podano {koniec_roku.isoformat()}. Program nie przyjmuje innego końca roku niż ten "
+            "z zapisów: popraw pole „Koniec przyjętego roku obrotowego” (w wierszu poleceń `--koniec-roku`) albo zostaw je puste.",
+            kod="likwidacja.koniec_roku_sprzeczny",
+        )
+    return koniec
 
 
 def _okres_likwidacji_istniejacy(
@@ -215,6 +280,7 @@ def otworz(
     *,
     data_tekst: str,
     podstawa: str,
+    koniec_roku_tekst: str | None = None,
     dzis: date | None = None,
 ) -> WynikOtwarcia:
     """Wpisuje otwarcie likwidacji: skraca okres kończący się dniem przed `data_tekst` do tego
@@ -222,10 +288,15 @@ def otworz(
     likwidacji. Zapisuje też podstawę. Okresu przed otwarciem
     nie zamyka: przeksięgowanie wyniku i pieczęć to osobne polecenie `ksiegi zamknij`.
 
-    Data nie może być późniejsza niż `dzis` (bez niego dzisiejsza). Odmowy przychodzą
-    przed jakimkolwiek zapisem, a cała operacja idzie w jednej transakcji."""
+    `koniec_roku_tekst` (RRRR-MM-DD, pole „Koniec przyjętego roku obrotowego”) jest potrzebny tylko wtedy, gdy okres
+    przed otwarciem kończy się dniem przed nim, a zapisy nie pokazują, kiedy zaczyna się przyjęty rok obrotowy;
+    bez niego takie otwarcie jest odmową. Okres sięgający dalej ma swój koniec i pole nie jest potrzebne. Data nie może być późniejsza niż `dzis`
+    (bez niego dzisiejsza). Odmowy przychodzą przed jakimkolwiek zapisem, a cała operacja idzie w jednej transakcji."""
     _wymagaj_spolki(cfg)
     data = _parsuj_date(data_tekst)
+    koniec_roku = None
+    if koniec_roku_tekst is not None and koniec_roku_tekst.strip():
+        koniec_roku = _parsuj_date(koniec_roku_tekst, "końca przyjętego roku obrotowego")
     _wymagaj_nie_z_przyszlosci(data, dzis if dzis is not None else date.today())
     if not podstawa.strip():
         raise NieprawidloweDaneError(
@@ -258,7 +329,7 @@ def otworz(
                 f"{data.isoformat()} wymaga, żeby okres kończył się dniem przed otwarciem.",
                 kod="likwidacja.okres_zamkniety",
             )
-        koniec = _koniec_przyjetego_roku(okres, dzien_przed)
+        koniec = _koniec_przyjetego_roku(conn, okres, data, koniec_roku)
         nachodzace = [o for o in ksiegi_model.okresy_nachodzace(conn, data, koniec) if o.id != okres.id]
         okres_likwidacji_istniejacy = _okres_likwidacji_istniejacy(nachodzace, data, koniec)
         if okres.data_do > dzien_przed:
@@ -303,6 +374,7 @@ def otworz(
                 "okres_przed": okres.nazwa,
                 "okres_likwidacji": nazwa_likwidacji,
                 "przeniesione_dekrety": przeniesione,
+                "koniec_przyjetego_roku": koniec.isoformat(),
             },
         )
         okres_przed_id = okres.id

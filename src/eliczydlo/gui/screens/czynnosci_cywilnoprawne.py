@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
@@ -25,10 +26,12 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 
 _POL_STAN = "czynnosci_cywilnoprawne.stan"
 _POL_ZAPIS = "czynnosci_cywilnoprawne.zapis"
+_POL_WYCOFANIE = "czynnosci_cywilnoprawne.wycofanie"
 
 
 class EkranCzynnosciCywilnoprawne(QWidget):
@@ -71,6 +74,11 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         self._przycisk_zapisz = QPushButton("Zapisz czynność")
         self._przycisk_zapisz.setProperty("rola", "glowny")
 
+        # Numer czynności bierze się z tej listy, bo tekst wpisu nie pokazuje numeru. Pusta lista wyłącza przycisk.
+        self._wybor_wycofania = QComboBox()
+        self._przycisk_wycofaj = QPushButton("Wycofaj wybraną czynność")
+        self._przycisk_wycofaj.setEnabled(False)
+
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
 
@@ -81,13 +89,18 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         uklad.addWidget(self._przycisk_zapisz)
         uklad.addWidget(QLabel("Wpisane czynności:"))
         uklad.addWidget(self._wynik)
+        uklad.addWidget(QLabel("Wycofaj błędnie wpisaną czynność (usuwa ją z rejestru i ze skrzynki, ślad zostaje w dzienniku):"))
+        uklad.addWidget(self._wybor_wycofania)
+        uklad.addWidget(self._przycisk_wycofaj)
 
         self._przycisk_zapisz.clicked.connect(self._zapisz)
+        self._przycisk_wycofaj.clicked.connect(self._wycofaj)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_STAN, self._blad)
         router.zarejestruj(_POL_ZAPIS, self._blad)
+        router.zarejestruj(_POL_WYCOFANIE, self._blad)
 
     # --- zlecenia ---
 
@@ -112,6 +125,27 @@ class EkranCzynnosciCywilnoprawne(QWidget):
             opis="Czynność cywilnoprawna",
         )
 
+    def _wycofaj(self) -> None:
+        numer = self._wybor_wycofania.currentData()
+        if numer is None:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Wycofanie czynności",
+            f"Wycofać czynność nr {numer} z rejestru i ze skrzynki? Termin PCC znika, a ślad zostaje w dzienniku.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._zaslona.pokaz("Wycofywanie czynności…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYCOFANIE,
+            potwierdzone_w_dialogu(self._watek, polecenia.wycofaj_czynnosc_cywilnoprawna),
+            czynnosc_id=numer,
+            opis=f"Wycofanie czynności cywilnoprawnej nr {numer}",
+        )
+
     def _rodzaj_zmieniony(self, _indeks: int) -> None:
         # Pole kto pożycza dotyczy tylko pożyczki zaciągniętej: przy innych czynnościach
         # wybór jest zablokowany, żeby nie wyszła odmowa za pole, którego nie ma sens wpisywać.
@@ -131,8 +165,17 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         elif id_polecenia == _POL_ZAPIS:
             self._wartosc.clear()
             self.odswiez_stan()
+        elif id_polecenia == _POL_WYCOFANIE:
+            self.odswiez_stan()
 
     def _pokaz_stan(self, czynnosci: tuple[uslugi_czynnosci.Czynnosc, ...]) -> None:
+        self._wybor_wycofania.clear()
+        for czynnosc in czynnosci:
+            self._wybor_wycofania.addItem(
+                f"nr {czynnosc.id}: {czynnosc.data:%d.%m.%Y}, {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}",
+                userData=czynnosc.id,
+            )
+        self._przycisk_wycofaj.setEnabled(bool(czynnosci))
         if not czynnosci:
             self._wynik.setPlainText("Nie ma wpisanych czynności cywilnoprawnych.")
             return

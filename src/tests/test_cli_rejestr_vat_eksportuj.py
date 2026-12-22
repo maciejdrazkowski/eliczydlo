@@ -18,6 +18,7 @@ Testy jadą przez `main(argv)`, tą samą drogą co właściciel."""
 from __future__ import annotations
 
 import csv
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -71,10 +72,10 @@ def _wstaw_fakture_zakupu(repo: Path, *, faktura_id: int = 1) -> None:
             INSERT INTO faktura_zakupu (
                 id, nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
                 data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-                data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+                data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
             ) VALUES (?, 'NR-KSEF-ZAKUP-1', 'FV/ZAKUP/1', '1112223344', 'Dostawca Testowy',
                       ?, '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
-                      1000.00, 230.00, 1230.00, 'PLN', 'zakup.xml')
+                      1000.00, 230.00, 1230.00, 'PLN', 'zakup.xml', 'ok')
             """,
             (faktura_id, NIP_TESTOWY),
         )
@@ -155,6 +156,8 @@ def test_sprzedaz_reeksport_na_zadanie_bez_nowej_mutacji(repo, capsys):
 
     wiersze = _wiersze_csv(sciezka)
     assert [w["okres"] for w in wiersze] == ["2026-08"]
+    # Ręcznie: faktura netto 1000,00 zł i VAT 230,00 zł na 23 %. K_19 to netto, K_20 to VAT (jak w JPK).
+    assert [(Decimal(w["k_19"]), Decimal(w["k_20"])) for w in wiersze] == [(Decimal("1000"), Decimal("230"))]
 
     # Re-eksport na żądanie nie jest operacją księgową — nie zostawia
     # nowego wpisu w dzienniku, tak jak `uslugi.bank.eksportuj_wyciagi`.
@@ -195,6 +198,9 @@ def test_zakup_reeksport_na_zadanie_bez_nowej_mutacji(repo, capsys):
             "2026-08",
             "--odliczenie",
             "pelne",
+            # Kolumna KPIR to decyzja ksiegowa, bez domyślnej: test wskazuje 15 (pozostałe wydatki) wprost.
+            "--kolumna",
+            "15",
         )
         == 0
     )
@@ -212,4 +218,6 @@ def test_zakup_reeksport_na_zadanie_bez_nowej_mutacji(repo, capsys):
 
     wiersze = _wiersze_csv(sciezka)
     assert [w["okres"] for w in wiersze] == ["2026-08"]
+    # Ręcznie: faktura netto 1000,00 zł i VAT 230,00 zł, pełne odliczenie. K_42 to netto, K_43 to VAT.
+    assert [(Decimal(w["k_42"]), Decimal(w["k_43"])) for w in wiersze] == [(Decimal("1000"), Decimal("230"))]
     assert _liczba_wpisow_dziennika(repo) == wpisow_przed

@@ -98,15 +98,23 @@ wołający:
   do działalności potwierdzonego ewidencją przebiegu; bez tego program odmawia.
   Każdy wiersz niesie rodzaj: `nabycie` (zakup pojazdu; zmiana wykorzystania daje korektę z art. 90b)
   albo `wydatek` (np. paliwo; odliczenie z wejścia, bez tej korekty).
-  Pozostałe wydatki na pojazd idą z połową VAT. Tabela `rejestr_vat_pojazd`
+  Pozostałe wydatki na pojazd idą z udziałem z rejestru stawek (dziś połową VAT,
+  `VAT_UDZIAL_POJAZDU_MIESZANEGO`). Tabela `rejestr_vat_pojazd`
   (migracja 0164) przechowuje udział, a numer rejestracyjny albo VIN (migracja 0335) identyfikuje auto,
   bo wpis jest po fakturze. Obowiązek informacji VAT-26 (art. 86a ust. 12) ma tylko pojazd
   z udziałem 100 %, z ewidencją przebiegu i bez przewozu 10 osób (ust. 3 pkt 1 lit. b). Termin liczy `termin_vat26`,
   jeden na numer pojazdu, od pierwszego wydatku: do 25. dnia miesiąca po nim, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
-  `zasilanie_zakup_pojazdu` to ta sama reguła w postaci funkcji bez zapisu
-  pojazdu.
+  Ten sam udział biorą wybór „pojazd-50” w formularzach i zmiana przeznaczenia (art. 90b),
+  przez `uslugi.korekty_vat.udzial_pojazdu_mieszanego`. Wpis pojazdu i wybór „pojazd-50” liczą odliczenie
+  jako udział razy proporcja art. 90 (`uslugi.korekty_vat.odliczenie_pojazdu`); wybór z formularza zapisuje
+  źródło `pojazd_86a` i udział przy wierszu (`udzial_pojazdu`, migracja 0452), więc korekta roczna go liczy.
+  Szacunek proporcji z art. 90 ust. 8 podaje człowiek (`korekty-vat pojazd --szacunek`, przy wyborze z formularza
+  `--proporcja-szacunkowa`), tylko gdy program proporcji nie zna: obrotu roku poprzedniego nie ma albo jest
+  poniżej 30 000 zł, albo w roku poprzednim jest „np I” obok zwolnionej. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
+  dostaje je przez `korekty-vat zrodlo uzupelnij` (`uslugi.korekty_vat.uzupelnij_zrodlo_proporcji`), która zmienia
+  pole źródła (i zdejmuje udział `nieznany`): kwoty, proporcja i prawo zostają, a zapis idzie do dziennika zdarzeń.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
   `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
@@ -115,10 +123,11 @@ wołający:
   Bez prawa: K_10 (zw). „np I” to K_11 bez K_12: dawałoby prawo tylko przy
   czynności opodatkowanej w kraju (art. 86 ust. 8 pkt 1), a tego program nie wie.
   Bez zwolnień w roku wlicza się z prawem; przy zwolnieniach proporcji nie liczy
-  i odmawia z komunikatem. Sprzedaż SME (zwolnienie w innym państwie UE, art. 113b) nie ma żadnej kolumny K:
+  i odmawia z komunikatem. Gdy nie ma zwolnień ani w roku poprzednim, ani w bieżącym, proporcja to 100 %
+  z danych (art. 90 ust. 3), a nie szacunek z ust. 8: zwolnienie pojawiające się później w roku wyrówna korekta roczna. Sprzedaż SME (zwolnienie w innym państwie UE, art. 113b) nie ma żadnej kolumny K:
   wiersz zostaje bez kwot. Zw do nabywcy spoza Polski bez zapisanego XML odmawia zasilenia, bo nie wiadomo,
   czy to SME. Obrót poniżej
-  30 000 zł albo brak obrotu to prewspółczynnik szacunkowy z ust. 8 (zawiadomienie
+  30 000 zł albo brak obrotu to proporcja wyliczona szacunkowo z ust. 8 (zawiadomienie
   do 25. dnia następnego miesiąca): program go nie wylicza, a `korekty-vat proporcja`
   tylko to mówi. Wyłączenia z ust. 5 i 6 program nie zna, więc wchodzą do obrotu
   w pełnej wysokości. Ust. 10 pkt 1 (100 %: proporcja powyżej 98 %, nieodliczony
@@ -200,11 +209,29 @@ w KSeF. Jeden wiersz niesie obie strony rejestru:
 Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (`--odliczenie`):
 
 - `pelne`: cały VAT do K_43.
-- `pojazd-50`: połowa VAT, bo pojazd przy użyciu mieszanym (art. 86a ust. 1). Stawka 0,5.
-- `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy
-  obrotu nie ma albo jest poniżej 30 000 zł, prewspółczynnik szacunkowy podaje podatnik
-  (art. 90 ust. 8), więc program odmawia i wskazuje pozostałe wybory. Profil podatkowy nie
-  przechowuje proporcji, więc jedyne źródło to ten obrót.
+- `pojazd-50`: udział z rejestru stawek (dziś połowa VAT, bo pojazd przy użyciu mieszanym, art. 86a ust. 1) razy
+  proporcja z art. 90 roku odliczenia. Liczy to ta sama funkcja co wpis pojazdu (`uslugi.korekty_vat.odliczenie_pojazdu`).
+  Przy proporcji 80 % i VAT 230,00 zł odliczone jest 92,00 zł. Bez sprzedaży zwolnionej w obu latach proporcja to
+  100 %, więc odlicza się sam udział: VAT 230,00 zł daje 115,00 zł. Gdy program proporcji nie zna, czyli przy
+  sprzedaży zwolnionej i obrocie roku poprzedniego zerowym albo poniżej 30 000 zł, potrzebuje szacunku
+  (`--proporcja-szacunkowa`), bez niego odmawia.
+  Udział zapisuje się przy wierszu (`udzial_pojazdu` w `rejestr_vat_zakup` i `rejestr_vat_nabycie_towarow`,
+  migracja 0452), a korekta roczna art. 91 ust. 1 liczy od niego. Wiersz sprzed migracji z częściowym prawem bez
+  zapisanego udziału dostaje `nieznany`: korekta go nie liczy, tylko pokazuje przy korekcie jako pozycję do wyjaśnienia.
+  Źródło zapisu to `pojazd_86a`, także przy szacunku.
+- `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy obrotu nie ma albo jest
+  poniżej 30 000 zł i nie ma danych na 100 %, proporcję szacunkową (art. 90 ust. 8) podaje podatnik w
+  `--proporcja-szacunkowa`, np. 0,6 (źródło `szacunek_ust8`); bez niej program odmawia: nie zgaduje. Profil
+  podatkowy nie przechowuje proporcji, więc jedyne źródło to ten obrót.
+- Proporcja szacunkowa przy znanej proporcji odmawia (art. 90 ust. 9, obrót niereprezentatywny, program nie
+  obsługuje), a przy `pelne` i `brak` też.
+- Sprzedaż roku poprzedniego z „np I” obok zwolnionej: program nie zna proporcji i odmawia
+  (`korekty.np_bez_wskazania`). Odmowa mówi, co zrobić: poprawia się tylko faktura błędnie oznaczona
+  (usługa z art. 28b dla podatnika zidentyfikowanego do VAT UE, art. 100 ust. 1 pkt 4), a w pozostałych
+  przypadkach podaje się szacunek jako proporcję z obrotu roku poprzedniego, policzoną z art. 90 ust. 3,
+  z sprzedażą poza krajem w liczniku, jeżeli w kraju dawałaby prawo (art. 86 ust. 8 pkt 1). Ten szacunek
+  przyjmują `pojazd-50` i `proporcja-art90`. Bez szacunku odmowa trwa. Korekta roczna i odczyt
+  `korekty-vat proporcja` pokazują tę odmowę bez tej rady.
 - `brak`: nic do K_43 (art. 88).
 
 Netto idzie zawsze w pełnej wysokości, a do VAT naliczonego tylko odliczona część VAT, jak
@@ -281,14 +308,23 @@ wykazano ją ze stawką 0 %.
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`, `rejestr-vat nabycie-odliczenie`,
 `rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI. W oknie i na stronie „VAT-UE” są
 te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).
+
+Wycofanie wpisu z błędem: `rejestr-vat nabycie-wycofaj --id ID --uzasadnienie TEKST` i
+`rejestr-vat dowod-wycofaj --faktura ID --uzasadnienie TEKST` (okno i strona wołają te same funkcje).
+Wiersz zostaje w tabeli z `wycofane_dnia` i uzasadnieniem, a ślad idzie do dziennika w tej samej transakcji.
+Wycofany wpis nie wchodzi do VAT-UE, JPK, rejestru ani do listy brakujących dowodów; ten sam numer
+dokumentu można wpisać od nowa (częściowe UNIQUE na wiersze nieskreślone, migracja 0356). Działa także po
+złożeniu okresu: korektę VAT-UEK albo JPK składa się ręcznie, program jej nie wysyła. Data otrzymania
+dowodu nie może być z przyszłości. `nabycie-usun` zostaje dla pomyłki przed złożeniem i usuwa wiersz bez
+śladu w dzienniku.
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy
 
 - Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT; `podatki.momenty.data_obowiazku_vat`). Od niego zależy okres JPK_V7M (K_29/K_30 i K_42/K_43) i dzień kursu VAT: ostatni dzień roboczy przed nim (art. 31a ust. 1).
 - Kurs kosztu PIT to kurs z dnia roboczego przed wystawieniem (art. 11a ust. 2 ustawy o PIT), a wpis KPiR tego importu idzie w miesiącu wystawienia. Oba kursy są zapisane osobno: `faktura_zakupu.kurs_nbp` (PIT) oraz `kurs_vat` (VAT, także w obu wierszach rejestru VAT).
 - Od obowiązku z 1.01.2027 program pyta o zwolnienie u usługodawcy (art. 43 ust. 1 albo art. 113a ust. 1). „Tak” to art. 17 ust. 1k ustawy o VAT: nie ma wierszy importu w rejestrze ani w JPK_V7M, a koszt w KPiR zostaje.
 - Prawo do odliczenia VAT z importu wybiera się przy zapisie faktury: `pelne`, `pojazd-50`
-  (połowa VAT, art. 86a), `proporcja-art90` (proporcja z art. 90 podana przez użytkownika,
-  zaokrąglona w górę) albo `brak` (art. 88). Od tego zależy K_43 (VAT naliczony), a K_42 to
+  (udział z rejestru, dziś połowa VAT, razy proporcja z art. 90, art. 86a), `proporcja-art90` (proporcja z art. 90
+  z obrotu roku poprzedniego, zaokrąglona w górę) albo `brak` (art. 88). Od tego zależy K_43 (VAT naliczony), a K_42 to
   podstawa; przy `brak` K_42 i K_43 są puste. Należny VAT (K_29/K_30) się nie zmienia.
   Przykład: import 10 000 zł netto, 23 %, należny 2 300 zł; proporcja 40 % daje naliczony 920 zł.
 - Faktura zapisana bez prawa (sprzed migracji 0216) blokuje JPK za swój okres komunikatem odmowy.
@@ -317,7 +353,15 @@ SprzedazWiersz z `TypDokumentu` WEW, `BFK` i `NrKontrahenta` BRAK.
   ust. 2, gdy: w ewidencji, łącznie w roku tej osoby do 100 zł bez podatku
   (art. 7 ust. 4 pkt 1); albo poza ewidencją, jednostkowa cena nabycia do 20 zł
   (art. 7 ust. 4 pkt 2). Progi są w `podatki/rejestr_regul.py`. Wymaga prawa do
-  odliczenia i liczby sztuk.
+  odliczenia i liczby sztuk. Do sumy roku tej osoby liczą się nieanulowane prezenty
+  w ewidencji i przekazania z prawem do odliczenia. Gdy suma z bieżącym przekracza
+  100 zł, a są wcześniejsze prezenty zapisane bez VAT z powodu tego limitu, odmowa
+  wskazuje tylko je wraz z datami zdarzeń: trzeba je anulować, wpisać ponownie jako
+  przekazanie z prawem do odliczenia z tą samą datą zdarzenia (art. 19a ust. 1), a ten
+  prezent też jako przekazanie. Gdy takich nie ma, prezent wchodzi z VAT. Odmowę
+  wywołuje też przekazanie z prawem do odliczenia, gdy suma przekracza 100 zł, a są
+  zwolnione prezenty tej osoby; bez nich przekazanie dostaje VAT. Gdy JPK za ten
+  okres jest już złożony, trzeba złożyć jego korektę.
 - `uzycie`: użycie towaru z przedsiębiorstwa na cele inne niż działalność (art. 8
   ust. 2 pkt 1). Podstawa to koszt świadczenia (art. 29a ust. 5). Wymaga prawa do
   odliczenia.
@@ -338,14 +382,18 @@ a zdarzenie idzie do dziennika z danymi przed (w tym kwoty K) i po. Cofnięcia n
 wystawia się od nowa. Prezenty wpisane po anulowanym, których opodatkowanie zależało od jego kwoty,
 program nie przelicza.
 
-Odmowy, bez wartości domyślnej: brak prawa do odliczenia tam, gdzie jest wymagane;
-częściowe prawo do odliczenia (wyliczenie tej części nie jest w programie); prezent
+Częściowe prawo do odliczenia daje VAT od całej ceny (art. 7 ust. 2 „w całości lub w części”,
+art. 29a ust. 2) i zapisuje się jak pełne.
+
+Odmowy, bez wartości domyślnej: brak prawa do odliczenia tam, gdzie jest wymagane; prezent
 bez wskazania ewidencji albo liczby sztuk; brak progu w rejestrze reguł.
 
 Granice tej wersji: nie rozpoznaje pojazdów (art. 8 ust. 5), więc użycie pojazdu
-rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży
-(`rejestr-vat eksportuj-sprzedaz`) nie zawiera dokumentów wewnętrznych; kwota
-dokumentów nie wchodzi do limitu zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
+rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży i zakupu
+(`rejestr-vat eksportuj-sprzedaz`, `eksportuj-zakup`) zawiera dokumenty wewnętrzne, WNT z przemieszczeń i WDT z
+przemieszczeń w okresie, w którym JPK je wykazuje (`rejestr_vat.nabycie.wywoz_przemieszczen_do_okresu`): K_21 przy
+dowodzie w terminie, K_15 do K_20 przy stawce krajowej w późniejszym okresie. Kwota dokumentów nie wchodzi do limitu
+zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
 
 ## Raport kasy (RO) i faktura do paragonu (FP)
 
@@ -359,20 +407,34 @@ jako SprzedazWiersz z `TypDokumentu` RO, `BFK` i `NrKontrahenta` BRAK.
 
 Faktura do paragonu (`faktury wystaw --fp`, pole „faktura do paragonu” w kreatorze)
 dostaje w rejestrze `TypDokumentu` FP. Sprzedaż jest już w raporcie kasy, więc wiersz
-FP zostaje w ewidencji, ale nie wchodzi do sum K_xx ani P_38. Konsument bez NIP
-(`brak_id`) dostaje FP; nabywca zagraniczny (`vat_ue`, `nr_id`) to odmowa (art. 106b ust. 5 ustawy o VAT
-dotyczy faktury na rzecz podatnika).
+FP zostaje w ewidencji, ale nie wchodzi do sum K_xx ani P_38. FP dostaje nabywca z NIP, z numerem
+VAT UE albo z identyfikatorem spoza UE (`vat_ue`, `nr_id`), jeśli paragon niesie jego numer (art. 106b ust. 5
+ustawy o VAT), oraz konsument bez NIP (`brak_id`). Program nie sprawdza paragonu, tylko przyjmuje oznaczenie FP.
+FP w trybie `vat` tylko ze stawką 23, 8 albo 5 % (`STAWKI_RAPORTU_KASY`): inna stawka to odmowa przed numerem, bo
+raport kasy jej nie niesie, a wiersz FP nie wchodzi do sum K_xx. W zwolnieniu (`zwolniony_113`) FP niesie `zw`;
+zwolniony nie składa JPK_V7M, a raport kasy `zw` nie przyjmuje.
 
-Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł,
-DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) to ostrzeżenie
-przy zapisie raportu: suma sprzedaży konsumentom (raporty RO i faktury do nabywców
-bez NIP) z roku poprzedniego ponad próg oznacza, że zwolnienie w bieżącym roku nie
-przysługuje. Suma liczy tylko to, co wpisano w programie.
+Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł netto,
+DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) liczy się z netto
+sprzedaży konsumentom (raporty RO i faktury do nabywców bez NIP). Storno stoi w miesiącu
+raportu, którego dotyczy, i tam się wlicza.
+`pozycje_limitu` podaje pozycje o progu: ostrzeżenie przy zapisie raportu i skrzynka pokazują
+tę samą treść. Podatnik, który zaczął działalność w roku, ma próg w proporcji do dni od
+`[dzialalnosc] data_rozpoczecia` do 31 grudnia; bez tej daty pozycja to mówi. Przekroczenie w listopadzie albo
+grudniu daje jeden termin z § 5 i zdanie o bezpiecznej dacie 1 stycznia następnego roku.
+Suma liczy tylko to, co wpisano w programie.
 
 Błędny raport kasy: z otwartego miesiąca usuwa się go (`raport-kasy-usun`, ślad w dzienniku).
 Z zamkniętego miesiąca usunąć się go nie da, więc wpisuje się storno (`raport-kasy-storno NUMER --data`,
-migracja 0352): nowy wiersz RO z kwotami ze znakiem minus w miesiącu daty storna. Oryginał zostaje,
-a `koryguje_dowod` wiąże oba wiersze. Raport ma co najwyżej jedno storno, a storno nie da się stornować.
+migracja 0352): nowy wiersz RO z kwotami ze znakiem minus w okresie stornowanego raportu, także zamkniętym.
+To korekta ewidencji za okres błędu (art. 109 ust. 3e ustawy o VAT), więc wiersz nosi datę i okres raportu,
+a data storna idzie tylko do dziennika. Gdy JPK za ten okres jest złożony, komunikat wskazuje korektę w ciągu 14 dni.
+Oryginał zostaje, a `koryguje_dowod` wiąże oba wiersze. Raport ma co najwyżej jedno storno, a storno nie da się stornować.
+
+Zamknięty miesiąc nie przyjmuje nowego raportu, z jednym wyjątkiem: gdy z tego samego dnia jest stornowany raport,
+`raport-kasy` przyjmuje poprawny, bo inaczej JPK miesiąca straciłby tę sprzedaż. Gdy JPK za ten okres jest złożony,
+wynik wskazuje korektę. Każdy inny raport w zamkniętym miesiącu to odmowa, która podaje tę drogę.
+
 Zapis RO i storno idą do `dziennik_zdarzen` w tej samej transakcji.
 
 ## Dostawa towaru od podatnika bez siedziby w Polsce (art. 17 ust. 1 pkt 5, `rejestr_vat/towar_art17.py`)
@@ -384,9 +446,11 @@ Zakup towaru od podatnika bez siedziby i stałego miejsca prowadzenia działalno
 
 Koszt w KPiR to netto w złotych, a VAT nieodliczony (przy `brak` cały podatek) idzie do kosztu razem z netto.
 
-Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art. 19a ust. 1 i 8). Data zapłaty jest opcjonalna: faktura jeszcze niezapłacona ma obowiązek w dniu dostawy i zostaje bez daty zapłaty. Od niego zależy miesiąc JPK i kurs VAT (dzień przed obowiązkiem, art. 31a ust. 1).
+Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art. 19a ust. 1 i 8). Data zapłaty jest opcjonalna: faktura jeszcze niezapłacona ma obowiązek w dniu dostawy i zostaje bez daty zapłaty. Zapłata przed dniem dostawy przyjmuje się tylko z potwierdzeniem, że zapłacono całą fakturę (`--zaplata-calosc`, pole w oknie i na stronie): wtedy obowiązek przypada w dniu zapłaty dla całej kwoty. Zapłaty części przed dostawą program nie liczy (nie zna kwoty zaliczki), więc odmawia. Od niego zależy miesiąc JPK i kurs VAT (dzień przed obowiązkiem, art. 31a ust. 1).
 
 Program odmawia, gdy brakuje warunku, którego nie umie ustalić: stawki 23, 8 albo 5 (wpisuje człowiek), oświadczenia dostawcy (brak siedziby w Polsce, a stałe miejsce nie uczestniczy w dostawie, art. 17 ust. 1a; brak rejestracji VAT w Polsce; dostawa nie jest WDT ani sprzedażą na odległość; towar nie jest gazem, energią ani bonem w rozumieniu lit. a), prawa do odliczenia, kursów NBP w walucie obcej, a także gdy nabywca nie jest czynnym podatnikiem VAT, na fakturze jest polski VAT albo dostawca jest z Polski. Od 1.01.2027 w art. 17 ust. 1 pkt 5 lit. a i b zmieniają się wyrazy (DU/2026/1270, skreślenie wyrazów w tiret pierwszym); treść oświadczenia trzeba wtedy przejrzeć z nową wersją przepisu.
+
+Zapisanej dostawy program nie anuluje ani nie koryguje: nie ma ani usunięcia, ani faktury korygującej na minus (netto musi być dodatnie). Korektę wiersza K_31/K_32, wiersza K_42/K_43 i kosztu w KPiR wykonuje się ręcznie, a korekta JPK_V7M za okres dostawy składa się w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT).
 
 Dostawa z art. 17 wchodzi do limitu zwolnienia z art. 99 ust. 7a jako zdarzenie z art. 99 ust. 7b pkt 3 (`podatki.profil`).
 
@@ -416,7 +480,7 @@ przejęcia powstaje WDT z art. 13 ust. 3 dnia następnego po upływie terminu (a
 przez `call-off rozlicz`, którego dzień nie może być późniejszy niż dziś: WDT nie wpisuje się z wyprzedzeniem. Przejęcie może być częściowe (art. 13i), powrót (art. 13l ust. 2) i
 ustanie warunków przed terminem (art. 13k) mogą dotyczyć części wartości (`call-off powrot|ustanie --wartosc`, pusta kwota to cała pozostała wartość); reszta wysyłki zostaje otwarta i zamyka się dopiero, gdy pozostała wartość spadnie do zera. Bez rozliczenia JPK i VAT-UE za okres konwersji nie powstają
 (`sprawdz_zaleglosci`), a skrzynka pokazuje wysyłkę po terminie. Zastąpienie nabywcy (art. 13j) jest poza zakresem
-programu: wysyłka nie zmienia nabywcy, a zmianę rozlicza użytkownik poza programem, w tym w VAT-UE (P_Cc).
+programu: wysyłka nie zmienia nabywcy, a zmianę rozlicza użytkownik poza programem, w tym w VAT-UE (P_Cc). Numer VAT UE podatnika w kraju magazynu nie jest wymagany przy wysyłce (art. 13h ust. 2 go nie wymaga); WDT z ustania i rozliczenia go wymaga, gdy wysyłka go nie ma, i podaje się go wtedy w `call-off ustanie|rozlicz --nr-vat-wlasny`. Numery zdarzeń (przejęcie, powrót) podaje `call-off lista`, także dla wysyłek zamkniętych; są potrzebne do `call-off anuluj-zdarzenie`.
 
 Wysyłka do magazynu wchodzi do VAT-UE grupy 4 (schema VAT-UE(5) v2-0E) bez kwoty, z
 flagą 1 w miesiącu wysyłki. Powrót towaru to ta sama grupa z flagą 2 (P_Cd = 2) w miesiącu powrotu
@@ -425,6 +489,8 @@ Migracja 0243 przebudowuje `vat_ue_informacja_pozycja`, żeby CHECK przyjął gr
 a 0290 dopuszcza w niej flagę 2.
 
 Limit zwolnienia (art. 113 ust. 1a) liczy WDT z przemieszczenia od 1.01.2027 (`uslugi.zwolnienie_vat`).
+
+Dowód wywozu WDT z przemieszczenia (art. 13 ust. 3, art. 42 ust. 14 ustawy o VAT odsyła do ust. 12) wpisuje `rejestr-vat przemieszczenie-dowod --numer WEW/RRRR/NNNN --data-otrzymania RRRR-MM-DD --dokument TEKST` (migracja 0424, tabela `dowod_wywozu_przemieszczenia`, jeden dowód na przemieszczenie). To ta sama reguła co dla WDT z faktury (`nabycie.wykazania`): dowód przed terminem deklaracji daje 0 % w okresie obowiązku, dowód po terminie wykazuje się korektą (art. 42 ust. 12a), a bez dowodu WDT idzie ze stawką krajową w okresie z art. 42 ust. 12, czyli dwa okresy dalej dla miesięcznego rozliczenia. Stawkę krajową wpisuje `rejestr-vat przemieszczenie-stawka --numer WEW/RRRR/NNNN --stawka 23|8|5`; bez niej dostawa nie wchodzi do JPK. Informacja VAT-UE liczy taki WDT tylko w okresie, w którym wykazano go ze stawką 0 %; bez dowodu w terminie wypada z informacji i jest w wykluczeniach z podaniem komendy. Przemieszczenia zapisane przed migracją 0424 bez dowodu i stawki zostają przy 0 % (JPK nie zmienia ich po cichu), a skrzynka pokazuje je jako pozycję do uzupełnienia. Dowodu nie cofa się: błędny wpis wymaga anulowania przemieszczenia (`przemieszczenie-anuluj`) i wpisu od nowa. Lista pozycji bez dowodu jest w skrzynce (`brak_dowodu`, `brak_stawki`, `korekta`).
 
 Status VAT: WDT i WNT z przemieszczenia, wysyłka call-off oraz WDT z ustania i rozliczenia call-off wymagają statusu czynnego VAT na dzień zdarzenia (kartoteka `podatki.profil`). Dla podatnika zwolnionego z art. 113 program odmawia bez zapisu, także gdy WNT chce wpisać z prawem do odliczenia: progu WNT dla zwolnionego nie liczy. Wyłączenie z art. 13 ust. 4 nie jest WDT, więc status go nie blokuje.
 Dostawa towarów z art. 17 ust. 1 pkt 5 ma osobną ścieżkę (sekcja „Dostawa towaru od podatnika bez siedziby w Polsce”).

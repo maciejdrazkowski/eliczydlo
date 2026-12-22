@@ -196,31 +196,13 @@ def test_deklaracja_pokazuje_kwoty_w_euro(qtbot, watek_oss, pomost_zadan):
     assert "DE, stawka 19%: netto 2000.00 EUR, VAT 380.00 EUR" in tekst
 
 
-def _ioss_w_bazie(sciezka_bazy) -> None:
-    """Faktura IOSS do DE w EUR, 120,00 EUR netto 10.03.2027, stawka państwa 19 % ze źródłem."""
+def _zestawienie_ioss_w_bazie(sciezka_bazy) -> None:
+    """Wpis zestawienia za marzec 2027: DE, 19 %, 120,00 EUR netto."""
     conn = db.polacz(sciezka_bazy)
     try:
-        cur = conn.execute(
-            """
-            INSERT INTO faktura_sprzedazy (
-                numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
-                sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
-                tryb_vat, netto, vat, brutto, status, nr_ksef,
-                nabywca_kod_kraju, nabywca_rodzaj_id, waluta, kurs_nbp
-            ) VALUES ('FV/2027/1', 2027, 1, '2027-03-10', '2027-03-10', '1122003017', '', 'Klient',
-                      'Berlin 1', 'vat', '0', '0', '0', 'przyjeta', 'KSEF-IOSS-1', 'DE', 'brak_id', 'EUR', '4.25')
-            """
-        )
-        faktura_id = db.wymagany_lastrowid(cur)
         conn.execute(
-            """
-            INSERT INTO pozycja_faktury_sprzedazy (
-                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
-                stawka_vat, kwota_vat, wartosc_brutto, oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki
-            ) VALUES (?, 1, 'Towar', '1', 'szt', '120.00', '120.00', 'np I', '0', '120.00',
-                      'ioss', '19', 'DE: 19 %')
-            """,
-            (faktura_id,),
+            "INSERT INTO ioss_zestawienie (rok, miesiac, kraj, stawka_panstwa, netto, waluta) "
+            "VALUES (2027, 3, 'DE', '19', '120.00', 'EUR')"
         )
         conn.commit()
     finally:
@@ -231,7 +213,7 @@ def test_deklaracja_ioss_w_oknie_pokazuje_kwoty_za_marzec(qtbot, watek_oss, pomo
     from eliczydlo.gui.screens.oss import _POL_IOSS_DEKLARACJA
 
     cfg, watek, sciezka_bazy = watek_oss
-    _ioss_w_bazie(sciezka_bazy)
+    _zestawienie_ioss_w_bazie(sciezka_bazy)
     ekran = EkranOss(cfg, watek)
     qtbot.addWidget(ekran)
 

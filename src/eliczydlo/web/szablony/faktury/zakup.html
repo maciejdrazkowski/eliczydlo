@@ -62,6 +62,7 @@
     </select>
     <label><input type="checkbox" name="potwierdzam_art_28b" value="tak"> Potwierdzam: usługa ma miejsce świadczenia w Polsce (art. 28b); bez tego program odmówi</label>
     <label><input type="checkbox" name="oswiadczenie_art17" value="tak"> Dostawca ma oświadczenie: bez siedziby w Polsce (albo stałe miejsce nie uczestniczy, art. 17 ust. 1a), bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest gazem, energią ani bonem (wymagane przy art. 17)</label>
+    <label><input type="checkbox" name="zaplata_calosc" value="tak"> Zapłacono całą fakturę przed dniem dostawy (art. 19a ust. 8); bez tego program nie przyjmie daty zapłaty przed dostawą</label>
     <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
     <select id="z_zwolniona" name="usluga_zwolniona">
       <option value="" selected>— wybierz —</option>
@@ -82,6 +83,8 @@
       <option value="proporcja-art90">proporcja z art. 90</option>
       <option value="brak">brak prawa (art. 88)</option>
     </select>
+    <label for="z_proporcja">Proporcja szacunkowa (art. 90 ust. 8), ułamek; tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji</label>
+    <input type="text" id="z_proporcja" name="proporcja_szacunkowa" inputmode="decimal" placeholder="np. 0,6">
     {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, "15") }}
     <label><input type="checkbox" name="srodek_trwaly" value="tak"> Faktura dotyczy środka trwałego (powyżej 10 000 zł koszt odpisami)</label>
     <label for="z_opis">Opis (opcjonalnie)</label>
@@ -105,6 +108,8 @@
       <option value="proporcja-art90">proporcja z art. 90</option>
       <option value="brak">brak prawa (art. 88)</option>
     </select>
+    <label for="oi-proporcja">Proporcja szacunkowa (art. 90 ust. 8), ułamek; tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji</label>
+    <input type="text" id="oi-proporcja" name="proporcja_szacunkowa" inputmode="decimal" placeholder="np. 0,6">
     <label for="oi-rodzaj">Rodzaj zmiany (tylko gdy zmiana jest w innym miesiącu niż import)</label>
     <select id="oi-rodzaj" name="rodzaj">
       <option value="">nie dotyczy (ten sam miesiąc)</option>
@@ -180,6 +185,7 @@
                 <input type="hidden" name="kolumna_kosztu" value="{{ p.kolumna }}">
                 <input type="hidden" name="odliczenie" value="{{ p.odliczenie }}">
                 <input type="hidden" name="proporcja" value="{{ p.proporcja }}">
+                <input type="hidden" name="podstawa_czesciowego" value="{{ p.podstawa }}">
                 <input type="hidden" name="srodek_trwaly" value="{{ p.srodek_trwaly }}">
                 <button type="submit">Zapisz regułę</button>
               </form>
@@ -207,6 +213,14 @@
       {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, "") }}
       <label for="r_proporcja">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
       <input type="text" id="r_proporcja" name="proporcja" inputmode="decimal" placeholder="np. 0,5">
+      <label for="r_podstawa">Źródło proporcji (tylko dla odliczenia częściowego, wymagane przy nim)</label>
+      <select id="r_podstawa" name="podstawa_czesciowego">
+        <option value="" selected>— wybierz —</option>
+        <option value="art90">art. 90 ust. 4 (proporcja roku poprzedniego)</option>
+        <option value="szacunek_ust8">szacunek z art. 90 ust. 8 (podaje podatnik)</option>
+        <option value="pojazd_86a">pojazd, połowa VAT (art. 86a)</option>
+        <option value="prewspolczynnik_86_2a">prewspółczynnik z art. 86 ust. 2a</option>
+      </select>
       {{ wybor_segmentow("srodek_trwaly", "Środek trwały", tak_nie, "nie") }}
       <button type="submit">Zapisz regułę</button>
     </form>
@@ -287,6 +301,37 @@
     <button type="submit">Anuluj dokument</button>
   </form>
   <div id="wynik-anulowanie" aria-live="polite"></div>
+</section>
+
+<section>
+  <h2>Dowód wywozu i stawka krajowa przemieszczenia WDT</h2>
+  <p>Dowód wywozu z dnia, w którym przyszedł, przed terminem deklaracji daje 0 %, po terminie program wykazuje go korektą. Bez dowodu WDT idzie ze stawką krajową w okresie z art. 42 ust. 12, a stawkę wpisuje się tutaj.</p>
+  <form method="post" action="/faktury-zakup/przemieszczenie/dowod" hx-post="/faktury-zakup/przemieszczenie/dowod" hx-target="#wynik-dowod-przemieszczenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_dowod_przemieszczenia }}">
+    <label for="dp_numer">Numer przemieszczenia (WEW/RRRR/NNNN)</label>
+    <input type="text" id="dp_numer" name="numer" placeholder="WEW/2027/0001" required>
+    <label for="dp_data">Dzień otrzymania dowodu (RRRR-MM-DD)</label>
+    <input type="text" id="dp_data" name="data_otrzymania" required>
+    <label for="dp_dokument">Opis dowodu (np. numer CMR, MRN)</label>
+    <input type="text" id="dp_dokument" name="dokument" required>
+    <button type="submit">Zapisz dowód wywozu</button>
+  </form>
+  <form method="post" action="/faktury-zakup/przemieszczenie/stawka" hx-post="/faktury-zakup/przemieszczenie/stawka" hx-target="#wynik-dowod-przemieszczenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_stawka_przemieszczenia }}">
+    <label for="sp_numer">Numer przemieszczenia (WEW/RRRR/NNNN)</label>
+    <input type="text" id="sp_numer" name="numer" placeholder="WEW/2027/0001" required>
+    <label for="sp_stawka">Stawka krajowa</label>
+    <select id="sp_stawka" name="stawka_vat" required>
+      <option value="">— wybierz —</option>
+      <option value="23">23%</option>
+      <option value="8">8%</option>
+      <option value="5">5%</option>
+    </select>
+    <button type="submit">Zapisz stawkę krajową</button>
+  </form>
+  <div id="wynik-dowod-przemieszczenia" aria-live="polite"></div>
 </section>
 
 <section>
@@ -547,8 +592,8 @@
     <input type="text" id="c_nabywca" name="nazwa_nabywcy" required>
     <label for="c_nr_nabywcy">Numer VAT UE nabywcy (z prefiksem kraju)</label>
     <input type="text" id="c_nr_nabywcy" name="nr_vat_nabywcy" required>
-    <label for="c_nr_wlasny">Numer VAT UE podatnika w kraju magazynu</label>
-    <input type="text" id="c_nr_wlasny" name="nr_vat_wlasny" required>
+    <label for="c_nr_wlasny">Numer VAT UE podatnika w kraju magazynu (nieobowiązkowy przy wysyłce)</label>
+    <input type="text" id="c_nr_wlasny" name="nr_vat_wlasny">
     <label for="c_data_wysylki">Dzień wysyłki</label>
     <input type="date" id="c_data_wysylki" name="data_wysylki" required>
     <label for="c_data_wprowadzenia">Dzień wprowadzenia do magazynu (start terminu)</label>
@@ -586,6 +631,25 @@
   <p>Brak otwartych wysyłek call-off.</p>
   {% endif %}
 
+  <h3>Zdarzenia wysyłek (przejęcia i powroty, z numerami do anulowania)</h3>
+  {% if zdarzenia_call_off %}
+  <table class="tabela" id="tabela-zdarzen-call-off">
+    <thead><tr><th scope="col">Numer zdarzenia</th><th scope="col">Wysyłka</th><th scope="col">Rodzaj</th><th scope="col">Dzień</th><th scope="col" class="liczba">Wartość w zł</th></tr></thead>
+    <tbody>
+    {% for z in zdarzenia_call_off %}
+      <tr>
+        <td data-label="Numer zdarzenia">{{ z.id }}</td>
+        <td data-label="Wysyłka">{{ z.call_off_id }}</td>
+        <td data-label="Rodzaj">{{ z.rodzaj }}</td>
+        <td data-label="Dzień">{{ z.data.isoformat() }}</td>
+        <td data-label="Wartość w zł" class="liczba">{{ z.wartosc }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Brak przejęć i powrotów.</p>
+  {% endif %}
   <h3>Przejęcie albo rozliczenie wysyłki</h3>
   <form method="post" action="/faktury-zakup/call-off/przejecie" hx-post="/faktury-zakup/call-off/przejecie" hx-target="#wynik-call-off-akcja">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -620,6 +684,8 @@
     <input type="text" id="cu_powod" name="powod" required>
     <label for="cu_wartosc">Część towaru, której dotyczy, w zł (puste: cała pozostała wartość)</label>
     <input type="text" id="cu_wartosc" name="wartosc" inputmode="decimal">
+    <label for="cu_nr_wlasny">Numer VAT UE podatnika w kraju magazynu (gdy wysyłka go nie ma)</label>
+    <input type="text" id="cu_nr_wlasny" name="nr_vat_wlasny">
     <button type="submit">Zapisz ustanie warunków (WDT)</button>
   </form>
   <form method="post" action="/faktury-zakup/call-off/rozlicz" hx-post="/faktury-zakup/call-off/rozlicz" hx-target="#wynik-call-off-akcja">
@@ -629,6 +695,8 @@
     <input type="text" id="cr_id" name="call_off_id" inputmode="numeric" required>
     <label for="cr_dzien">Dzień rozliczenia (po terminie)</label>
     <input type="date" id="cr_dzien" name="na_dzien" required>
+    <label for="cr_nr_wlasny">Numer VAT UE podatnika w kraju magazynu (gdy wysyłka go nie ma)</label>
+    <input type="text" id="cr_nr_wlasny" name="nr_vat_wlasny">
     <button type="submit">Rozlicz wysyłkę</button>
   </form>
   <div id="wynik-call-off-akcja" aria-live="polite"></div>

@@ -17,7 +17,13 @@ import pytest
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.ksiegi.model import OkresObrotowy
-from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Progi, kategoria_jednostki, obowiazek_badania
+from eliczydlo.ksiegi.sprawozdanie import (
+    DaneProgow,
+    Progi,
+    kategoria_jednostki,
+    obowiazek_badania,
+    pewnie_co_najmniej_mala,
+)
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -92,6 +98,24 @@ def test_jeden_przekroczony_prog_nie_odbiera_statusu_mikro() -> None:
     biezacy = _dane("1500000", "3000000", "8")
     poprzedni = _dane("2500000", "3000000", "8")
     assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA, status_poprzedni="mikro") == "mikro"
+
+
+def test_e089_mikro_niepewne_a_mala_pewna() -> None:
+    # Rok 2027: aktywa 2,5 mln zł (> 2 mln), przychody 5 mln zł (> 4 mln), 8 etatów (≤ 10): dwa progi mikro.
+    # Rok 2026: 1,5 mln zł, 3 mln zł, 8 etatów: mikro nie przekroczona. Mikro niepewna, mała pewna.
+    biezacy = _dane("2500000", "5000000", "8")
+    poprzedni = _dane("1500000", "3000000", "8")
+    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "nieustalona"
+    assert pewnie_co_najmniej_mala(biezacy, poprzedni, mala=MALA) is True
+
+
+def test_mala_niepewna_nie_jest_pewna() -> None:
+    # Rok 2027: aktywa 40 mln zł (> 33 mln) i przychody 70 mln zł (> 66 mln): dwa progi małej w jednym roku.
+    # Rok 2026 bez przekroczeń. Status małej niepewny, więc nie ma pewnej podstawy do załącznika 5.
+    biezacy = _dane("40000000", "70000000", "10")
+    poprzedni = _dane("1000000", "1000000", "8")
+    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "nieustalona"
+    assert pewnie_co_najmniej_mala(biezacy, poprzedni, mala=MALA) is False
 
 
 def test_przekroczenie_malej_tylko_w_roku_biezacym_nie_odbiera_statusu() -> None:

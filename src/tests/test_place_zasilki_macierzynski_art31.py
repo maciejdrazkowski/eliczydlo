@@ -135,3 +135,12 @@ def test_311_standard_bez_pol_przechodzi():
         PODSTAWA, 30, "311", "standard", _pola(dni_czesci=None, wymiar=None, nie_wykorzystano=None),
         na_dzien=DZIEN,
     ) == Decimal("6000.00")
+
+
+def test_zmniejszenie_ust_4a_przy_wymiarze_jeden_czwarty_nie_jest_mnozeniem_przez_wymiar():
+    # Praca na 1/4 etatu przy urlopie rodzicielskim 70 % (4200,00): zasiłek zmniejsza się o wymiar pracy, czyli
+    # 4200 × (1 − 0,25) = 3150,00 (art. 31 ust. 4a). Mnożenie przez wymiar dałoby 1050,00.
+    kwota = zasilki.kwota_macierzynskiego(
+        PODSTAWA, 30, "319", "standard", _pola(dni_czesci=0, wymiar="0.25"), na_dzien=DZIEN
+    )
+    assert kwota == Decimal("3150.00")

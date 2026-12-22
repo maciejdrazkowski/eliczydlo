@@ -114,6 +114,21 @@ def test_nowa_regula_podpowiada_ulamek_ktory_przyjmuje_parser(qtbot) -> None:
         assert dialog.proporcja() == Decimal("0.5")
 
 
+def test_regula_czesciowa_w_oknie_nie_zapisuje_sie_bez_zrodla(qtbot) -> None:
+    """Odliczenie częściowe bez źródła proporcji: przycisk „Zapisz regułę” jest zablokowany, a wybór źródła
+    go odblokowuje i trafia do `podstawa_czesciowego()`. Program nie zgaduje źródła."""
+    dialog = RegulaZakupuDialog()
+    qtbot.addWidget(dialog)
+    dialog._pole_nip.setText(_NIP_SPRZEDAWCY)
+    dialog._combo_kolumna.setCurrentIndex(dialog._combo_kolumna.findData("15"))
+    dialog._combo_odliczenie.setCurrentIndex(dialog._combo_odliczenie.findData("czesciowe"))
+    dialog._pole_proporcja.setText("0,5")
+    assert not dialog._przycisk_zapisz.isEnabled()
+    dialog._combo_podstawa.setCurrentIndex(dialog._combo_podstawa.findData("pojazd_86a"))
+    assert dialog._przycisk_zapisz.isEnabled()
+    assert dialog.podstawa_czesciowego() == "pojazd_86a"
+
+
 def _ekran(qtbot, cfg, watek, pomost_zadan) -> EkranFakturyZakupu:
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test", entity_id=_NIP_FIRMY)
     ekran = EkranFakturyZakupu(cfg, watek, stan)
@@ -166,8 +181,9 @@ def test_zapisana_regula_wypelnia_pola_dialogu_ksiegowania(
 
 def test_bez_reguly_zaksieguj_czeka_na_wybor_odliczenia(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """C104#2. Bez reguly dialog nie wybiera prawa do odliczenia za firme: start na „— wybierz —”, a Zaksięguj jest
-    wyłączone, dopóki nie wybrano prawa. Faktura fikcyjna: netto 1000,00, VAT 230,00. Przed poprawką start był na
-    „z przepisu” (`None`), a kliknięcie bez zmian dawało 100 % odliczenia."""
+    wyłączone, dopóki nie wybrano prawa ORAZ kolumny kosztu (kolumna też startuje na „— wybierz —”). Faktura fikcyjna:
+    netto 1000,00, VAT 230,00. Przed poprawką start był na „z przepisu” (`None`), a kliknięcie bez zmian dawało 100 %
+    odliczenia."""
     cfg, watek = watek_gotowy
     _wstaw_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00")
     ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
@@ -188,6 +204,8 @@ def test_bez_reguly_zaksieguj_czeka_na_wybor_odliczenia(qtbot, watek_gotowy, pom
     assert dialog._combo_odliczenie.currentData() == "bez-wyboru"
     assert not dialog._przycisk_zaksieguj.isEnabled()
     dialog._combo_odliczenie.setCurrentIndex(dialog._combo_odliczenie.findData("pelne"))
+    assert not dialog._przycisk_zaksieguj.isEnabled(), "sama decyzja o prawie bez kolumny kosztu nie odblokowuje"
+    dialog._combo_kolumna.setCurrentIndex(dialog._combo_kolumna.findData("13"))
     assert dialog._przycisk_zaksieguj.isEnabled()
 
 

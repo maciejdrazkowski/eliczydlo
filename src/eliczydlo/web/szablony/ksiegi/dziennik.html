@@ -68,6 +68,17 @@
 
   {% if bilans_dostepny %}
   <details class="sekcja">
+    <summary>Uzupełnij dowód zatwierdzonego dekretu</summary>
+    <p class="przytlumiony">Dla dekretu bez numeru dowodu albo z typem bez numeru. Wszystkie trzy pola są wymagane. Pole, które dekret ma już wypełnione, musi mieć tę samą wartość. Kwoty, konta i daty zostają bez zmian.</p>
+    {% call formularz("/ksiegi/dziennik/dowod", "wynik-dowod", token_dowod, "Uzupełnij dowód") %}
+      {{ pole("dekret", "ID dekretu", typ="number", podpowiedz="z pierwszej kolumny tabeli") }}
+      {{ pole("numer_dowodu", "Numer dowodu", podpowiedz="np. FV/77") }}
+      {{ pole("data_dowodu_tekst", "Data dowodu", typ="date") }}
+      {{ wybor("typ_dowodu", "Typ dowodu", wybory_dowodu, radio_do=0, pusta="— wybierz —") }}
+    {% endcall %}
+  </details>
+
+  <details class="sekcja">
     <summary>Bilans otwarcia</summary>
     <p class="przytlumiony">Tylko w PIERWSZYM okresie spółki, jako pierwszy dekret: aktywa po Wn, pasywa po Ma. Suma musi się domykać, inaczej usługa odmawia. Puste wiersze są pomijane; „Dodaj pozycję” dokłada kolejną, gdy kont jest więcej niż sześć.</p>
     {% call formularz("/ksiegi/dziennik/bilans-otwarcia", "wynik-bilans", token_bilans, "Zaksięguj bilans otwarcia") %}

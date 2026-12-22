@@ -1139,7 +1139,7 @@ def kategoria_jednostki(
     lat status trwa taki, jaki był w roku poprzedzającym (`status_poprzedni`). Bez niego (albo gdy sam
     jest nieustalony) wynik to „nieustalona”: program nie zgaduje. Jednostka rozpoczynająca działalność
     (brak roku poprzedniego) ocenia się tylko według roku, w którym ją rozpoczęła."""
-    lata = (biezacy,) if poprzedni is None else (biezacy, poprzedni)
+    lata = _lata(biezacy, poprzedni)
     status_znany = status_poprzedni not in (None, "nieustalona")
     st_mikro = _status_progu(lata, mikro)
     if st_mikro == "spelnia" or (st_mikro == "mieszany" and status_poprzedni == "mikro"):
@@ -1155,6 +1155,19 @@ def kategoria_jednostki(
     if st_mala == "mieszany" and not status_znany:
         return "nieustalona"
     return "inna"
+
+
+def pewnie_co_najmniej_mala(biezacy: DaneProgow, poprzedni: DaneProgow | None, *, mala: Progi) -> bool:
+    """Czy status małej jednostki jest pewny, czyli progów małej nie przekroczono w sposób, który go odbiera.
+
+    Przy kategorii „nieustalona” bywa tak, że mikro jest niepewne, a mała pewna (aktywa przekraczają próg
+    mikro w jednym roku, a mała nie przekracza nic). Wtedy jednostka jest mała albo mikro, więc zał. 5 jest
+    właściwy, a zał. 4 nie ma pewnej podstawy. Dla niepewnej małej wynik to `False`."""
+    return _status_progu(_lata(biezacy, poprzedni), mala) == "spelnia"
+
+
+def _lata(biezacy: DaneProgow, poprzedni: DaneProgow | None) -> tuple[DaneProgow, ...]:
+    return (biezacy,) if poprzedni is None else (biezacy, poprzedni)
 
 
 def obowiazek_badania(poprzedni: DaneProgow | None, badanie: Progi) -> bool:

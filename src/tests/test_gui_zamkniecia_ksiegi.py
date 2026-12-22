@@ -33,6 +33,8 @@ from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oz
 
 ROK = 2026
 _WYNIK = Decimal("600.00")  # przychody 1000,00 netto minus usługa obca 400,00 netto
+_NIP_ODBIORCY = "1111111111"
+_NIP_DOSTAWCY = "2222222222"
 
 
 def _cfg(tmp_path, *, forma: str, nip: str) -> Konfiguracja:
@@ -53,8 +55,12 @@ def _cfg(tmp_path, *, forma: str, nip: str) -> Konfiguracja:
 
 
 def _zasiej_spolke(conn) -> None:
-    """Okres 2026 spółki z planem kont, polityką, bilansem otwarcia i trzema dekretami
-    (ten sam scenariusz co `test_ksiegi_zamkniecie.py::spolka`): wynik 600,00 zł na 860."""
+    """Okres 2026 spółki z planem kont, polityką, bilansem otwarcia i dwoma dekretami z rozrachunkami
+    (ten sam układ co CLI w `test_cli_ksiegi_zamkniecie.py::spolka`): wynik 600,00 zł na 860.
+
+    Należność i zobowiązanie idą na konta rozrachunkowe kontrahenta (200.NIP, 210.NIP) z otwartym rozrachunkiem:
+    zwykłe 200 i 210 bez rozrachunku dają rozjazd `rozrachunki_niezgodne_z_ksiega` w miesiącach od dekretu,
+    a bramka `polecenia.zamknij_okres` odmawia zamknięcia (w logu CI: 11 warunków)."""
     kontekst = kontekst_testowy("zasiew okresu spółki", nip=NIP_TESTOWY_SPOLKA)
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
@@ -99,9 +105,29 @@ def _zasiej_spolke(conn) -> None:
             pozycje=[PozycjaDekretu(konto_numer=k, strona=s, kwota=Decimal(kw)) for k, s, kw in pozycje],
         )
 
-    dekret(date(ROK, 3, 10), "Faktura sprzedaży 1/2026", [("200", "Wn", "1230.00"), ("700", "Ma", "1000.00"), ("221", "Ma", "230.00")])
-    dekret(date(ROK, 4, 5), "Faktura zakupu, usługa obca", [("402", "Wn", "400.00"), ("222", "Wn", "92.00"), ("210", "Ma", "492.00")])
-    dekret(date(ROK, 5, 20), "Wpłata odbiorcy", [("130", "Wn", "1230.00"), ("200", "Ma", "1230.00")])
+    konto_odbiorcy = uslugi_ksiegi.konto_rozrachunkowe_kontrahenta(
+        conn, kontekst=kontekst, nip=_NIP_ODBIORCY, obowiazuje_od=date(ROK, 1, 1)
+    )
+    konto_dostawcy = uslugi_ksiegi.konto_rozrachunkowe_kontrahenta(
+        conn, kontekst=kontekst, nip=_NIP_DOSTAWCY, obowiazuje_od=date(ROK, 1, 1), konto_syntetyczne="210"
+    )
+    dekret(
+        date(ROK, 3, 10), "Faktura sprzedaży 1/2026",
+        [(konto_odbiorcy, "Wn", "1230.00"), ("700", "Ma", "1000.00"), ("221", "Ma", "230.00")],
+    )
+    dekret(
+        date(ROK, 4, 5), "Faktura zakupu, usługa obca",
+        [("402", "Wn", "400.00"), ("222", "Wn", "92.00"), (konto_dostawcy, "Ma", "492.00")],
+    )
+    for konto, opis, termin in (
+        (konto_odbiorcy, "Faktura sprzedaży 1/2026", date(ROK, 4, 10)),
+        (konto_dostawcy, "Faktura zakupu, usługa obca", date(ROK, 5, 5)),
+    ):
+        zapis_id = int(conn.execute(
+            "SELECT z.id FROM zapis z JOIN dekret d ON d.id = z.dekret_id WHERE z.konto_numer = ? AND d.opis = ?",
+            (konto, opis),
+        ).fetchone()[0])
+        uslugi_ksiegi.otworz_rozrachunek(conn, kontekst=kontekst, zapis_id=zapis_id, termin=termin)
 
 
 def _uruchom_watek(qtbot, pomost_zadan, tmp_path, *, forma: str, nip: str, przygotuj=None):

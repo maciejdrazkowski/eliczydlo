@@ -78,6 +78,23 @@ def test_okno_zapisuje_podstawe_zaliczek_przez_watek_z_cfg(
     assert tuple(wiersz) == (2027, "120000.00", None)
 
 
+def test_okno_potwierdza_i_cofa_zerowa_sprzedaz_przez_watek(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Okno zapisuje zerową sprzedaż za rok przez wątek tą samą funkcją co CLI i cofa ją tak samo."""
+    ekran = _ekran(qtbot, watek_gotowy, pomost_zadan)
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2026, True))
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZEROWA, timeout=5000):
+        ekran._potwierdz_zerowa_sprzedaz()
+    lata = _z_dysku(tmp_path / "test.db", lambda c: c.execute("SELECT rok FROM zerowa_sprzedaz_vat").fetchall())
+    assert [tuple(wiersz) for wiersz in lata] == [(2026,)]
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZEROWA_COFNIJ, timeout=5000):
+        ekran._cofnij_zerowa_sprzedaz()
+    assert _z_dysku(tmp_path / "test.db", lambda c: c.execute("SELECT COUNT(*) FROM zerowa_sprzedaz_vat").fetchone()[0]) == 0
+
+
 def test_okno_pokazuje_zapisany_kurs_i_brak_kursu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # Odczyt kursu idzie przez wątek tą samą funkcją co CLI `maly-podatnik kurs pokaz`; brak wpisu to zdanie.
     ekran = _ekran(qtbot, watek_gotowy, pomost_zadan)
@@ -120,6 +137,7 @@ def test_okno_pokazuje_zapisana_podstawe_i_brak_podstawy(qtbot, tmp_path, watek_
 
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PODSTAWA_ODCZYT, timeout=5000):
         ekran._pokaz_podstawe()
+    # Ręcznie: wpisane 120000,00 to zeznanie złożone w 2026 (za 2025), a zeznania złożonego w 2025 (za 2024) brak.
     assert (
         "Podstawa za 2027 r.: dochód z zeznania złożonego w 2026 r. (za 2025 r.) 120000.00 zł; dochód z zeznania złożonego w 2025 r. (za 2024 r.) brak wpisu." in pokazane[-1]
     )

@@ -80,6 +80,18 @@ def _rok(rok: int, nazwa_pola: str) -> int:
     return rok
 
 
+def _tak_nie(tekst: str | None, nazwa_pola: str) -> bool:
+    """Odpowiedź „tak” albo „nie”. Brak albo inna odpowiedź to odmowa: program nie zgaduje."""
+    odpowiedz = (tekst or "").strip().lower()
+    if odpowiedz == "tak":
+        return True
+    if odpowiedz == "nie":
+        return False
+    raise NieprawidloweDaneError(
+        f"„{nazwa_pola}”: wpisz „tak” albo „nie”. Program nie zgaduje tej odpowiedzi.", kod=_KOD
+    )
+
+
 def dodaj_strate(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -88,6 +100,7 @@ def dodaj_strate(
     rok_powstania: int,
     kwota_tekst: str | None,
     odliczono_przed_tekst: str | None,
+    jednorazowe_przed_programem_tekst: str | None,
     uwagi: str | None = None,
 ) -> int:
     """Wpisuje stratę przepisaną z zeznania za `rok_powstania`. `odliczono_
@@ -102,6 +115,7 @@ def dodaj_strate(
             f"Odliczono przed programem {odliczono} zł, a strata to {kwota} zł: odliczenie nie może "
             "być większe od straty.", kod=_KOD,
         )
+    jednorazowe = _tak_nie(jednorazowe_przed_programem_tekst, "użyto odliczenia jednorazowego przed programem")
     uwagi_oczyszczone = (uwagi or "").strip() or None
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = straty.wstaw_strate(
@@ -110,6 +124,7 @@ def dodaj_strate(
             kwota=kwota,
             pochodzenie="reczne",
             odliczono_przed_programem=odliczono,
+            jednorazowe_przed_programem=jednorazowe,
             uwagi=uwagi_oczyszczone,
         )
         dziennik.zapisz(
@@ -122,6 +137,7 @@ def dodaj_strate(
                 "kwota": f"{kwota:.2f}",
                 "pochodzenie": "reczne",
                 "odliczono_przed_programem": f"{odliczono:.2f}",
+                "jednorazowe_przed_programem": jednorazowe,
                 "uwagi": uwagi_oczyszczone,
             },
         )
@@ -135,6 +151,7 @@ def wylicz_z_ksiag(
     kontekst: Kontekst,
     rok_powstania: int,
     odliczono_przed_tekst: str | None,
+    jednorazowe_przed_programem_tekst: str | None,
 ) -> int:
     """Wpisuje stratę wyliczoną z ZAMKNIĘTYCH ksiąg roku (dochód ujemny).
     Rok z dochodem dodatnim albo z niezamkniętymi miesiącami to odmowa
@@ -142,6 +159,7 @@ def wylicz_z_ksiag(
     uslugi_kpir.wymagaj_kpir(cfg)
     rok = _rok(rok_powstania, "rok powstania")
     odliczono = _kwota(odliczono_przed_tekst, "odliczono przed programem", dodatnia=False)
+    jednorazowe = _tak_nie(jednorazowe_przed_programem_tekst, "użyto odliczenia jednorazowego przed programem")
     with operacja(conn, kontekst), transakcja(conn):
         kwota = straty.strata_z_ksiag(conn, rok)
         if odliczono > kwota:
@@ -154,6 +172,7 @@ def wylicz_z_ksiag(
             kwota=kwota,
             pochodzenie="ksiegi",
             odliczono_przed_programem=odliczono,
+            jednorazowe_przed_programem=jednorazowe,
             uwagi=None,
         )
         dziennik.zapisz(
@@ -166,6 +185,7 @@ def wylicz_z_ksiag(
                 "kwota": f"{kwota:.2f}",
                 "pochodzenie": "ksiegi",
                 "odliczono_przed_programem": f"{odliczono:.2f}",
+                "jednorazowe_przed_programem": jednorazowe,
             },
         )
     return id_nowy
@@ -271,6 +291,7 @@ def usun_strate(
                 "kwota": f"{usunieta.kwota:.2f}",
                 "pochodzenie": usunieta.pochodzenie,
                 "odliczono_przed_programem": f"{usunieta.odliczono_przed_programem:.2f}",
+                "jednorazowe_przed_programem": usunieta.jednorazowe_przed_programem,
                 "uwagi": usunieta.uwagi,
             },
         )
@@ -293,7 +314,8 @@ def maks_dla_roku(
 ) -> Decimal:
     """Najwyższa kwota odliczenia tej straty za `rok` (okno i strona pokazują ją
     przy wyborze). Zero, gdy nic nie wolno. Dochód roku bez kompletnych ksiąg
-    to odmowa, nie zero."""
+    to odmowa, nie zero. Dochód pomniejsza się o odliczenia innych strat za ten
+    rok, tak jak przy zapisie w `odlicz`."""
     uslugi_kpir.wymagaj_kpir(cfg)
     strata = straty.wczytaj_strate(conn, strata_id)
     if strata is None:
@@ -304,7 +326,7 @@ def maks_dla_roku(
         istniejace,
         rok,
         jednorazowe=jednorazowe,
-        dochod_roku=straty.dochod_zrodla_roku(conn, rok),
+        dochod_roku=straty.dochod_po_innych_stratach(conn, rok, strata_id),
     )
 
 

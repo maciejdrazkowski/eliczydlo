@@ -19,7 +19,11 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import kontekst_testowy, oznacz_profil_vat
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_rejestr_vat_model import (
+    _dodaj_fakture_sprzedazy,
+    _dodaj_fakture_zakupu,
+    zasiej_obrot_roku_poprzedniego,
+)
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN
 
@@ -30,8 +34,50 @@ def _zakup_srodka(baza, netto: str, vat: str, data: str, prawo: str = "brak") ->
     return faktura
 
 
+def _zakup_bez_zrodla(baza, data: str) -> int:
+    # Zakup częściowy sprzed migracji 0407: źródło puste, zapis bez źródła odmawia, więc pusty wiersz robi UPDATE.
+    faktura = _dodaj_fakture_zakupu(baza, netto="1000.00", vat="230.00", data=data, przyjecie_ksef=data)
+    rv.zasilanie_zakup(
+        baza, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
+    baza.execute("UPDATE rejestr_vat_zakup SET podstawa_czesciowego = NULL WHERE faktura_zakupu_id = ?", (faktura,))
+    baza.commit()
+    return faktura
+
+
+def test_lista_zrodla_na_stronie_pokazuje_zakup_bez_zrodla(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _zakup_bez_zrodla(baza_ksiegowa, "2027-01-04")
+
+    odp = klient.get("/vat-jpk/korekty/zrodlo")
+
+    assert odp.status_code == 200
+    assert f"#{faktura}" in odp.text
+
+
+@pokrywa_mutacje("uzupelnij_zrodlo_proporcji_vat")
+def test_zrodlo_z_formularza_wpisuje_zrodlo_zakupu_bez_zrodla(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _zakup_bez_zrodla(baza_ksiegowa, "2027-01-04")
+
+    odp = klient.post(
+        "/vat-jpk/korekty/zrodlo",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "podstawa": "art90",
+        },
+    )
+
+    assert odp.status_code == 200
+    zrodla = baza_ksiegowa.execute(
+        "SELECT podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchall()
+    assert [tuple(z) for z in zrodla] == [("art90",)]
+
+
 @pokrywa_mutacje("wpisz_pojazd_vat")
 def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_ksiegowa):
+    zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
@@ -59,6 +105,7 @@ def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_k
 @pokrywa_mutacje("wpisz_pojazd_vat")
 def test_pojazd_100_procent_z_konstrukcja_z_formularza_zapisuje_podstawe(klient, csrf_sesji, baza_ksiegowa):
     """Zaznaczona „konstrukcja” daje 100 % bez przewozu i ewidencji. Wiersz niesie flagę, a odmowy nie ma."""
+    zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
@@ -126,6 +173,7 @@ def test_pojazd_z_formularza_bez_rodzaju_to_odmowa_bez_wiersza(klient, csrf_sesj
 def test_zapis_korekty_przeladowuje_widok_zeby_formularz_dostal_nowy_token(klient, csrf_sesji, baza_ksiegowa):
     """Po udanym zapisie odpowiedź niesie HX-Refresh: strona się przeładowuje i formularz ma nowy token operacji.
     Bez tego drugie wysłanie z tym samym tokenem i innymi danymi dostałoby wynik pierwszego zapisu."""
+    zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
@@ -145,6 +193,7 @@ def test_zapis_korekty_przeladowuje_widok_zeby_formularz_dostal_nowy_token(klien
 def test_odmowa_pojazdu_zwalnia_token_i_poprawione_dane_przechodza(klient, csrf_sesji, baza_ksiegowa):
     """Odmowa bez zapisu nie zużywa tokenu: 100 % bez podstawy jest odmawiane, a ten sam formularz z 50 % zapisuje
     pojazd (VAT 230 zł × 1/2 = 115 zł). Dawniej token zamknięty odmową dawał tę samą odmowę jako powtórkę."""
+    zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
     )
@@ -377,6 +426,7 @@ def test_terminy_vat26_na_stronie_bez_pojazdow_mowia_brak_terminow(klient, csrf_
 
 
 def test_terminy_vat26_na_stronie_pokazuja_termin_wpisanego_pojazdu(klient, csrf_sesji, baza_ksiegowa):
+    zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     # Ta sama usługa co CLI `korekty-vat vat26` i okno: termin z tej samej treści wiersza.
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
@@ -402,6 +452,7 @@ def test_terminy_vat26_na_stronie_pokazuja_termin_wpisanego_pojazdu(klient, csrf
 
 
 def test_terminy_vat26_na_stronie_nie_pokazuja_pojazdu_z_udzialem_50_procent(klient, csrf_sesji, baza_ksiegowa):
+    zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     # Auto w użytku mieszanym (50 %, bez ewidencji) nie ma obowiązku VAT-26 (art. 86a ust. 12): strona nie pokazuje terminu.
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
@@ -447,6 +498,31 @@ def test_harmonogram_k44_na_stronie_po_zmianie_przeznaczenia(klient, csrf_sesji,
     assert "K_44 920.00 zł w deklaracji za 2028-01" in odp.text
 
 
+def test_harmonogram_k44_nieznany_numer_to_odmowa_na_stronie(klient, csrf_sesji, baza_ksiegowa):
+    """Literówka w numerze faktury to odmowa domeny w fragmencie wyniku, nie 500: wyjątek z `wskaz_fakture`
+    nie był łapany na stronie."""
+    odp = klient.get("/vat-jpk/korekty/harmonogram", params={"faktura_zakupu": "FV/12/2026"})
+
+    assert odp.status_code == 200
+    assert "Nie ma faktury" in odp.text
+    assert "FV/12/2026" in odp.text
+
+
+def test_harmonogram_k44_niejednoznaczny_numer_to_odmowa_z_lista_faktur(klient, csrf_sesji, baza_ksiegowa):
+    """Numer „F/1” jest na dwóch fakturach zakupu (`numer_faktury` nie jest unikalny, `nr_ksef` tak): odmowa
+    wymienia obie i nie wybiera jednej."""
+    for nr_ksef in ("9999999999-20260905-ABCDEF123456-A1", "9999999999-20260905-ABCDEF123456-A2"):
+        faktura = _dodaj_fakture_zakupu(
+            baza_ksiegowa, nr_ksef=nr_ksef, netto="20000.00", vat="4600.00", data="2026-12-10", przyjecie_ksef="2026-12-10"
+        )
+        rv.zasilanie_zakup(baza_ksiegowa, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    odp = klient.get("/vat-jpk/korekty/harmonogram", params={"faktura_zakupu": "F/1"})
+
+    assert odp.status_code == 200
+    assert "pasuje do kilku faktur" in odp.text
+
+
 def test_trzy_wpisy_korekt_maja_formularze_na_stronie_vat_i_jpk(klient, csrf_sesji):
     strona = klient.get("/vat-jpk").text
 
@@ -457,3 +533,33 @@ def test_trzy_wpisy_korekt_maja_formularze_na_stronie_vat_i_jpk(klient, csrf_ses
     assert 'action="/vat-jpk/korekty/ulga"' in strona
     assert 'action="/vat-jpk/korekty/proporcja"' in strona
     assert 'action="/vat-jpk/korekty/harmonogram"' in strona
+
+
+def test_pojazd_z_faktury_w_kwarantannie_xsd_odmawia_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    """Faktura z KSeF ze statusem walidacji XSD 'blad' nie dostaje wpisu pojazdu: odliczenie z dokumentu
+    o błędnej strukturze trafiłoby do JPK. Odmowa idzie przed zapisem, a komunikat wskazuje wpis dziennika."""
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = ?", (faktura,))
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001",
+            "rodzaj_wiersza": "nabycie",
+            "udzial": "50",
+        },
+    )
+
+    assert "komunikat-blad" in odp.text
+    assert "kwarantannie" in odp.text
+    assert "ksef_pull_kwarantanna" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()[0] == 0

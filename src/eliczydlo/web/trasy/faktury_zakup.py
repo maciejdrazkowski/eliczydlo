@@ -36,7 +36,7 @@ from fastapi.responses import Response
 from markupsafe import Markup, escape
 
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
-from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_liste_id, parsuj_proporcje_ulamek
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
@@ -117,7 +117,9 @@ def _wiersz_reguly(r: Any) -> dict[str, str]:
     return {
         "id": str(r.regula_id),
         "nip": r.sprzedawca_nip,
-        "opis": opis_decyzji(r.kolumna_kosztu, r.prawo_do_odliczenia, r.proporcja, r.srodek_trwaly),
+        "opis": opis_decyzji(
+            r.kolumna_kosztu, r.prawo_do_odliczenia, r.proporcja, r.srodek_trwaly, r.podstawa_czesciowego
+        ),
         "token": operacje.nowy_token(),
     }
 
@@ -125,7 +127,9 @@ def _wiersz_reguly(r: Any) -> dict[str, str]:
 def _wiersz_propozycji_reguly(p: Any) -> dict[str, str]:
     """Wiersz propozycji reguły do szablonu: sprzedawca, treść decyzji,
     licznik jednakowych decyzji i pola do formularza zapisu reguły."""
-    opis = opis_decyzji(p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly)
+    opis = opis_decyzji(
+        p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly, p.podstawa_czesciowego
+    )
     return {
         "nip": p.sprzedawca_nip,
         "nazwa": tekst(p.sprzedawca_nazwa),
@@ -134,6 +138,7 @@ def _wiersz_propozycji_reguly(p: Any) -> dict[str, str]:
         "kolumna": p.kolumna_kosztu,
         "odliczenie": p.prawo_do_odliczenia,
         "proporcja": str(p.proporcja) if p.proporcja is not None else "",
+        "podstawa": p.podstawa_czesciowego or "",
         "srodek_trwaly": "tak" if p.srodek_trwaly else "nie",
         "token_zapisz": operacje.nowy_token(),
         "token_odrzuc": operacje.nowy_token(),
@@ -216,6 +221,9 @@ def faktury_zakup(request: Request) -> Response:
         otwarte_call_off = polecenia.otwarte_call_off(
             kon.cfg, kon.conn, kontekst=kon.kontekst("faktury zakupu: otwarte wysyłki call-off")
         )
+        zdarzenia_call_off = polecenia.zdarzenia_call_off(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("faktury zakupu: zdarzenia wysyłek call-off")
+        )
     return strona_ekranu(
         request,
         kon,
@@ -224,6 +232,7 @@ def faktury_zakup(request: Request) -> Response:
             "rok": str(rok),
             "punkty_wylaczen": OPISY_PUNKTOW_WYLACZEN,
             "otwarte_call_off": [_widok_otwartej_wysylki(w) for w in otwarte_call_off],
+            "zdarzenia_call_off": zdarzenia_call_off,
             "lata": lata_do_wyboru(kon.rok_biezacy, rok),
             "kolumny": KOLUMNY,
             "wiersze": widok,
@@ -245,6 +254,8 @@ def faktury_zakup(request: Request) -> Response:
             "token_call_off_powrot": operacje.nowy_token(),
             "token_call_off_ustanie": operacje.nowy_token(),
             "token_anulowania_przemieszczenia": operacje.nowy_token(),
+            "token_dowod_przemieszczenia": operacje.nowy_token(),
+            "token_stawka_przemieszczenia": operacje.nowy_token(),
             "token_anulowania_call_off": operacje.nowy_token(),
             "token_anulowania_zdarzenia": operacje.nowy_token(),
             "token_powrot_wylaczenia": operacje.nowy_token(),
@@ -372,9 +383,11 @@ def uzupelnij_kurs(
     tryb: str = Form(""),
     kurs: str = Form(""),
     tabela: str = Form(""),
+    kurs_vat: str = Form(""),
+    tabela_vat: str = Form(""),
 ) -> Response:
-    """Uzupełnienie kursu NBP faktury zakupu w walucie (K2.3). `tryb` = `reczny`: kurs i tabela
-    z formularza, zapis od razu jak w CLI. `tryb` = `nbp`: kurs z NBP idzie przez kolejkę
+    """Uzupełnienie kursu NBP faktury zakupu w walucie (K2.3). `tryb` = `reczny`: kurs PIT i tabela oraz
+    kurs VAT i tabela z formularza, zapis od razu jak w CLI. `tryb` = `nbp`: kurs z NBP idzie przez kolejkę
     (strona nie ma sieci), a zapis robi worker tą samą funkcją. Puste pole kursu nie jest zgadywane."""
     if tryb == "nbp":
         token = operacje.sprawdz_token(token_operacji)
@@ -395,6 +408,8 @@ def uzupelnij_kurs(
         raise HTTPException(status_code=400, detail="Kurs: wybierz tryb nbp albo reczny.")
     kurs_napis = kurs.strip() or None
     tabela_napis = tabela.strip() or None
+    kurs_vat_napis = kurs_vat.strip() or None
+    tabela_vat_napis = tabela_vat.strip() or None
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
@@ -405,11 +420,17 @@ def uzupelnij_kurs(
                 kontekst=kon.kontekst(f"strona: ręczny kurs faktury zakupu id {faktura_id}"),
                 kurs=kurs_napis,
                 tabela=tabela_napis,
+                kurs_vat=kurs_vat_napis,
+                tabela_vat=tabela_vat_napis,
             )
-            return {
-                "wynik": f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} (tabela {wynik.tabela}). "
-                f"Netto w złotych dla KPiR: {wynik.netto_pln} zł."
-            }
+            if wynik.zrodlo == "zapisany":
+                tekst = f"Kurs PIT był już zapisany ({wynik.kurs}, tabela {wynik.tabela})."
+            else:
+                tekst = f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} (tabela {wynik.tabela})."
+            tekst += f" Netto w złotych dla KPiR: {wynik.netto_pln} zł."
+            if wynik.kurs_vat is not None:
+                tekst += f" Kurs VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} (tabela {wynik.tabela_vat})."
+            return {"wynik": tekst}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, f"zakup_kurs:{faktura_id}", token_operacji, wykonaj, odmowa_zwalnia_token=True
@@ -444,8 +465,10 @@ def dodaj_zagraniczna(
     towar_art17: str = Form(""),
     stawka_vat: str = Form(""),
     oswiadczenie_art17: str = Form(""),
+    zaplata_calosc: str = Form(""),
     adres_dostawcy: str = Form(""),
     potwierdzam_art_28b: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
 ) -> Response:
     """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
     co `kpir zaksieguj zakup-zagraniczny` i okno. Pola idą z formularza jako
@@ -487,6 +510,7 @@ def dodaj_zagraniczna(
                 tabela_nbp=tabela_nbp.strip() or None,
                 kurs_vat=kurs_vat.strip() or None,
                 tabela_vat=tabela_vat.strip() or None,
+                proporcja_szacunkowa=proporcja_szacunkowa.strip() or None,
                 usluga_zwolniona=None if not zwolniona_napis else zwolniona_napis == "tak",
                 vat_do_kosztow=None if not vat_koszty else vat_koszty == "tak",
                 opis=opis.strip() or None,
@@ -498,6 +522,7 @@ def dodaj_zagraniczna(
                 towar_art17=towar_art17.strip() == "tak",
                 stawka_vat=stawka_vat.strip() or None,
                 oswiadczenie_art17=oswiadczenie_art17.strip() == "tak" if towar_art17.strip() == "tak" else None,
+                zaplata_calosc=zaplata_calosc.strip() == "tak" if towar_art17.strip() == "tak" else None,
                 adres_dostawcy=adres_dostawcy.strip() or None,
                 potwierdzam_art_28b=potwierdzam_art_28b.strip() == "tak",
             )
@@ -526,6 +551,7 @@ def odliczenie_importu(
     odliczenie: str = Form(""),
     rodzaj: str = Form(""),
     vat_zaksiegowany: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
 ) -> Response:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216).
     Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i okno. `rodzaj` idzie tylko przy zmianie
@@ -550,6 +576,7 @@ def odliczenie_importu(
                 kontekst=kon.kontekst(f"strona: prawo do odliczenia importu {faktura_id.strip()}"),
                 rodzaj_zmiany=rodzaj_zmiany,
                 vat_zaksiegowany=vat_zaksiegowany.strip() or None,
+                proporcja_szacunkowa=proporcja_szacunkowa.strip() or None,
             )
             return {"wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}."}
 
@@ -577,6 +604,7 @@ def adres_dostawcy_zakupu(
 
         def wykonaj() -> dict[str, Any]:
             polecenia.uzupelnij_adres_dostawcy_zakupu(
+                kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: adres dostawcy faktury {faktura_id.strip()}"),
                 faktura_id=int(faktura_id),
@@ -695,6 +723,56 @@ def anuluj_przemieszczenie(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_przemieszczenie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Anulowanie przemieszczenia", wynik, stan)
+
+
+@router.post("/faktury-zakup/przemieszczenie/dowod")
+def dowod_przemieszczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer: str = Form(""),
+    data_otrzymania: str = Form(""),
+    dokument: str = Form(""),
+) -> Response:
+    """Dowód wywozu WDT z przemieszczenia: ta sama funkcja co `rejestr-vat przemieszczenie-dowod` i okno."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.zapisz_dowod_przemieszczenia(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: dowód wywozu przemieszczenia {numer.strip()}"),
+                numer=numer,
+                data_otrzymania=data_otrzymania,
+                dokument=dokument,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "dowod_przemieszczenia", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Dowód wywozu przemieszczenia", wynik, stan)
+
+
+@router.post("/faktury-zakup/przemieszczenie/stawka")
+def stawka_przemieszczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer: str = Form(""),
+    stawka_vat: str = Form(""),
+) -> Response:
+    """Stawka krajowa dla WDT z przemieszczenia bez dowodu: ta sama funkcja co `rejestr-vat przemieszczenie-stawka`."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.zapisz_stawke_przemieszczenia(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: stawka krajowa przemieszczenia {numer.strip()}"),
+                numer=numer,
+                stawka_vat=stawka_vat,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "stawka_przemieszczenia", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Stawka krajowa przemieszczenia", wynik, stan)
 
 
 @router.get("/faktury-zakup/wylaczenia-otwarte")
@@ -915,7 +993,7 @@ def przejecie_call_off(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            polecenia.przejecie_call_off(
+            zdarzenie = polecenia.przejecie_call_off(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: call-off przejecie"),
@@ -923,7 +1001,9 @@ def przejecie_call_off(
                 data=data.strip(),
                 wartosc=wartosc.strip(),
             )
-            return {"wynik": f"Zapisano przejęcie wysyłki call-off id={numer}."}
+            return {
+                "wynik": f"Zapisano przejęcie wysyłki call-off id={numer}, numer zdarzenia {zdarzenie} (do anulowania)."
+            }
 
         wynik, stan = operacje.jednorazowo(kon.ust, "call_off_przejecie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Magazyn call-off (przejęcie)", wynik, stan)
@@ -943,7 +1023,7 @@ def powrot_call_off(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            polecenia.powrot_call_off(
+            zdarzenie = polecenia.powrot_call_off(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: call-off powrot"),
@@ -951,7 +1031,10 @@ def powrot_call_off(
                 data=data.strip(),
                 wartosc=wartosc.strip(),
             )
-            return {"wynik": f"Zapisano powrót towaru z wysyłki call-off id={numer}: bez WDT."}
+            return {
+                "wynik": f"Zapisano powrót towaru z wysyłki call-off id={numer}: bez WDT, numer zdarzenia {zdarzenie} "
+                "(do anulowania)."
+            }
 
         wynik, stan = operacje.jednorazowo(kon.ust, "call_off_powrot", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Magazyn call-off (powrót)", wynik, stan)
@@ -965,6 +1048,7 @@ def ustanie_call_off(
     data: str = Form(""),
     powod: str = Form(""),
     wartosc: str = Form(""),
+    nr_vat_wlasny: str = Form(""),
 ) -> Response:
     """Warunki call-off przestały być spełnione przed terminem dla całego albo części towaru (art. 13k):
     ta sama funkcja co `rejestr-vat call-off ustanie`."""
@@ -980,6 +1064,7 @@ def ustanie_call_off(
                 data=data.strip(),
                 powod=powod.strip(),
                 wartosc=wartosc.strip(),
+                nr_vat_wlasny=nr_vat_wlasny.strip(),
             )
             return {"wynik": f"Ustanie warunków wysyłki call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
 
@@ -993,6 +1078,7 @@ def rozlicz_call_off(
     token_operacji: str = Form(""),
     call_off_id: str = Form(""),
     na_dzien: str = Form(""),
+    nr_vat_wlasny: str = Form(""),
 ) -> Response:
     """Rozliczenie wysyłki po terminie: WDT z art. 13 ust. 3 (art. 13l). Ta sama funkcja co
     `rejestr-vat call-off rozlicz`."""
@@ -1006,6 +1092,7 @@ def rozlicz_call_off(
                 kontekst=kon.kontekst("strona: call-off rozlicz"),
                 call_off_id=numer,
                 na_dzien=na_dzien.strip(),
+                nr_vat_wlasny=nr_vat_wlasny.strip(),
             )
             return {"wynik": f"Rozliczono wysyłkę call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
 
@@ -1093,6 +1180,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
                 "odliczenie": regula.prawo_do_odliczenia,
                 "proporcja": str(regula.proporcja) if regula.proporcja is not None else "",
                 "srodek_trwaly": "tak" if regula.srodek_trwaly else "nie",
+                "podstawa": regula.podstawa_czesciowego or "",
                 "nip": regula.sprzedawca_nip,
             },
             "token_zaksieguj": operacje.nowy_token(),
@@ -1101,6 +1189,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "token_reprezentacja": operacje.nowy_token(),
             "token_cofnij": operacje.nowy_token(),
             "token_zaplata_kasowa": operacje.nowy_token(),
+            "token_podziel_korekte": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
         },
@@ -1126,6 +1215,14 @@ def _proporcja(odliczenie: str | None, napis: str) -> Any:
         return parsuj_proporcje_ulamek(napis)
     except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"Proporcja odliczenia: {blad}") from blad
+
+
+def _zaliczki(napis: str) -> tuple[int, ...]:
+    """Id zaliczek do rozliczenia z pola formularza; zły zapis to 400, zanim token zostanie zużyty."""
+    try:
+        return parsuj_liste_id(napis)
+    except NieprawidloweDaneError as blad:
+        raise HTTPException(status_code=400, detail=f"Zaliczki do rozliczenia: {blad}") from blad
 
 
 def _odliczenie(napis: str) -> str:
@@ -1192,6 +1289,24 @@ def _opis_zaksiegowania(wynik: Any) -> str:
     return f"{zdanie} {wynik.opis_kosztu}"
 
 
+#: Skąd wzięła się proporcja przy częściowym odliczeniu (migracja 0407): te same cztery kody co
+#: `rejestr_vat.model.PODSTAWY_CZESCIOWEGO`. Strona nie importuje modułów z sqlite3, więc lista leży tutaj.
+_ZRODLA_PROPORCJI = ("art90", "szacunek_ust8", "pojazd_86a", "prewspolczynnik_86_2a")
+
+
+def _podstawa(prawo: str, napis: str) -> str | None:
+    """Źródło proporcji tylko przy `czesciowe`. Brak albo obca wartość to odmowa przed zapisem: program nie zgaduje."""
+    if prawo != "czesciowe":
+        return None
+    kod = napis.strip()
+    if kod not in _ZRODLA_PROPORCJI:
+        raise HTTPException(
+            status_code=400,
+            detail="Wybierz źródło proporcji: art90, szacunek_ust8, pojazd_86a albo prewspolczynnik_86_2a.",
+        )
+    return kod
+
+
 @router.post("/faktury-zakup/{faktura_id}/zaksieguj")
 def zaksieguj(
     request: Request,
@@ -1201,6 +1316,7 @@ def zaksieguj(
     kolumna_kosztu: str = Form(""),
     odliczenie: str = Form(""),
     proporcja: str = Form(""),
+    podstawa_czesciowego: str = Form(""),
     srodek_trwaly: str = Form(""),
     leasing_wartosc_samochodu: str = Form(""),
     leasing_kategoria: str = Form(""),
@@ -1214,6 +1330,7 @@ def zaksieguj(
         raise HTTPException(status_code=400, detail="Wybierz kolumnę kosztu księgi (12–15).")
     prawo = _odliczenie(odliczenie)
     ulamek = _proporcja(prawo, proporcja)
+    zrodlo = _podstawa(prawo, podstawa_czesciowego)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
     leasing = _leasing_samochodu(leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem)
     with otworz(request, EKRAN) as kon:
@@ -1229,6 +1346,7 @@ def zaksieguj(
                 kolumna_kosztu=kolumna,
                 odliczenie=prawo,  # type: ignore[arg-type]
                 proporcja=ulamek,
+                podstawa_czesciowego=zrodlo,  # type: ignore[arg-type]
                 srodek_trwaly=trwaly,
                 leasing_wartosc_samochodu=leasing[0],
                 leasing_kategoria=leasing[1],
@@ -1445,33 +1563,52 @@ def zadekretuj(
     faktura_id: int,
     token_operacji: str = Form(""),
     konto_kosztu: str = Form(""),
+    konto_zaliczek: str = Form(""),
+    zaliczki: str = Form(""),
     termin: str = Form(""),
     odliczenie: str = Form(""),
     proporcja: str = Form(""),
+    podstawa_czesciowego: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     """Dekretacja zlecana workerowi (rodzaj `faktura_zakup_zadekretuj`): kurs NBP dnia operacji idzie przez
     sieć, a proces web jej nie ma. Trasa sprawdza pola formularza, reszta (kurs, dekret, rejestr VAT)
-    dzieje się w zadaniu, a fragment pokazuje jego stan."""
+    dzieje się w zadaniu, a fragment pokazuje jego stan.
+
+    Konto kosztu i konto zaliczek są wzajemnie zależne od rodzaju faktury (ZAL bierze konto zaliczek,
+    zwykła faktura konto kosztu, końcowa z zaliczkami oba), więc trasa zostawia wybór usłudze: wysyła tylko
+    pola niepuste, a brak konta odmawia usługa przed dekretem."""
     konto = konto_kosztu.strip()
-    if not konto:
-        raise HTTPException(status_code=400, detail="Podaj konto kosztu.")
+    konto_zal = konto_zaliczek.strip()
+    if not konto and not konto_zal and not zaliczki.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Podaj konto kosztu (zwykła faktura) albo konto zaliczek (faktura zaliczkowa ZAL).",
+        )
     if not termin.strip():
         raise HTTPException(status_code=400, detail="Podaj termin płatności — dekret zakłada rozrachunek z dostawcą.")
     termin_iso = data_iso(termin, "termin płatności")
     prawo = _odliczenie(odliczenie)
     _proporcja(prawo, proporcja)  # zły zapis odmawia tutaj, zanim token zostanie zużyty
+    zrodlo = _podstawa(prawo, podstawa_czesciowego)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
+    zaliczki_ids = _zaliczki(zaliczki)
     token = operacje.sprawdz_token(token_operacji)
     parametry: dict[str, Any] = {
         "faktura_zakupu_id": faktura_id,
-        "konto_kosztu": konto,
         "termin": termin_iso,
         "odliczenie": prawo,
         "srodek_trwaly": trwaly,
     }
+    if konto:
+        parametry["konto_kosztu"] = konto
+    if konto_zal:
+        parametry["konto_zaliczek"] = konto_zal
+    if zaliczki_ids:
+        parametry["zaliczki"] = list(zaliczki_ids)
     if prawo == "czesciowe":
         parametry["proporcja"] = proporcja.strip()
+        parametry["podstawa_czesciowego"] = zrodlo
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KSIEGI_HANDLOWE, "Dekretacja")
         try:
@@ -1585,6 +1722,33 @@ def zaplata_kasowa(
     return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
 
 
+@router.post("/faktury-zakup/{faktura_id}/podzial-korekty")
+def podzial_korekty(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    czesci: str = Form(""),
+) -> Response:
+    """Podział zbiorczej korekty zakupu między faktury pierwotne: ta sama funkcja co `podatki vat-kasowy
+    podziel-korekte` i okno (reguła 4). Strona nie liczy kwot; części idą tekstem do usługi, która je sprawdza."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.podziel_korekte_zakupu_kasowo(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: podział korekty zakupu id {faktura_id}"),
+                korekta_id=faktura_id,
+                czesci=czesci,
+            )
+            return {"wynik": f"Zapisano podział korekty id {faktura_id}. Dowód: wpis w dzienniku zdarzeń."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_podzial_korekty", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Podział korekty zakupu", wynik, stan)
+
+
 # --- Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061) ---
 #
 # Reguła podpowiada przy księgowaniu i nigdy nie księguje sama: zapis
@@ -1612,6 +1776,7 @@ def dodaj_regule(
     kolumna_kosztu: str = Form(""),
     odliczenie: str = Form(""),
     proporcja: str = Form(""),
+    podstawa_czesciowego: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     """Zapis reguły księgowania (ręcznie albo z propozycji — formularz z
@@ -1624,6 +1789,7 @@ def dodaj_regule(
         raise HTTPException(status_code=400, detail="Wybierz kolumnę kosztu księgi (12–15).")
     prawo = _odliczenie(odliczenie)
     ulamek = _proporcja_reguly(prawo, proporcja)
+    zrodlo = _podstawa(prawo, podstawa_czesciowego)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Reguły księgowania zakupu")
@@ -1637,6 +1803,7 @@ def dodaj_regule(
                 kolumna_kosztu=kolumna,
                 prawo_do_odliczenia=prawo,
                 proporcja=ulamek,
+                podstawa_czesciowego=zrodlo,
                 srodek_trwaly=trwaly,
             )
             return {"tekst": f"Reguła #{regula_id} zapisana — podpowie przy księgowaniu faktur NIP {nip_cyfry}."}

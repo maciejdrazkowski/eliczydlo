@@ -23,6 +23,8 @@ from eliczydlo.core import db
 from eliczydlo.jpk import pkpir
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
+from eliczydlo.podatki import skladka_roczna
+from eliczydlo.uslugi import os_podatkow
 from tests.conftest import oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_jpk_pkpir import _zapisz_config_pkpir
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY
@@ -245,3 +247,47 @@ def test_cli_kpir_natura_zapisuje_i_odmawia(tmp_path: Path, capsys):
         polaczenie.close()
     assert zostalo == 0
 
+def test_pieczec_miesiaca_odejmuje_nature(conn: sqlite3.Connection):
+    """Koszty w sumie kontrolnej miesiaca to koszty do dochodu: kol. 12 + 13 + 16 minus natura.
+    Marzec: 289288,56 + 10320,40 + (kol. 16 wpisu 14: 4826,00 - natura 4826,00 = 0,00) + 73502,09 = 373111,05.
+    Przychod (kol. 11) 455600,75. Bez odjecia natury koszty to 377937,05."""
+    wynagrodzenie = _rok_jak_w_objasnieniu_24(conn)
+    kpir_model.ustaw_wynagrodzenie_natura(conn, wynagrodzenie, Decimal("4826.00"))
+    zamkniecie.zamknij_miesiac(conn, f"{_ROK}-03")
+    (suma,) = conn.execute(
+        "SELECT suma_kontrolna_kpir FROM zamkniecie_miesiaca WHERE okres = ?", (f"{_ROK}-03",)
+    ).fetchone()
+    assert suma == "przychod=455600.75;koszty=373111.05"
+
+
+def test_sumy_miesiaca_dla_podatkow_odejmuja_nature(conn: sqlite3.Connection):
+    """Składka roczna i pit czytają `_sumy_miesiaca`: ten sam koszt miesiąca co pieczęć, 373111,05."""
+    wynagrodzenie = _rok_jak_w_objasnieniu_24(conn)
+    kpir_model.ustaw_wynagrodzenie_natura(conn, wynagrodzenie, Decimal("4826.00"))
+    assert os_podatkow._sumy_miesiaca(conn, f"{_ROK}-03") == (
+        Decimal("455600.75"),
+        Decimal("373111.05"),
+    )
+
+
+def test_koszt_wpisu_w_zawieszeniu_odejmuje_nature(conn: sqlite3.Connection):
+    """Okres zawieszenia z odpowiedzią „nie” wyłącza z podstawy przychód i koszt wpisu. Wpis z marca:
+    przychod 2000,00; koszt = kol. 12 500,00 + kol. 13 0,00 + kol. 16 1500,00 - natura 400,00 = 1600,00.
+    Bez odjęcia natury koszt to 2000,00."""
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa, przychody_kasowe) "
+        "VALUES ('2026-03-01', '2026-03-31', 'wniosek testowy', 0)"
+    )
+    wpis = _dodaj_wpis(
+        conn,
+        2,
+        kol11_razem_przychod="2000.00",
+        kol12_zakup_towarow="500.00",
+        kol14_wynagrodzenia="1500.00",
+        kol16_razem_wydatki="1500.00",
+    )
+    kpir_model.ustaw_wynagrodzenie_natura(conn, wpis, Decimal("400.00"))
+    assert skladka_roczna._przychod_i_koszt_zawieszony(conn, _ROK) == (
+        Decimal("2000.00"),
+        Decimal("1600.00"),
+    )
