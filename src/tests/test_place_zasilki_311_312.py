@@ -1059,6 +1059,62 @@ def test_wyrownanie_w_miesiacu_wyplaty_dra_odmawia_bez_pliku_zrodlo_nie_podaje_o
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2027-01").exists()
 
 
+def test_wniosek_bez_zasilku_311_w_miesiacu_idzie_na_liste_miesiaca_wniosku(tmp_path, conn, kontekst):
+    # Ten sam poród (20.11.2025) i zasiłek listopada 311 art. 30a co wyżej, ale w grudniu 2026 nie ma nowego zasiłku:
+    # wniosek składa się sam (`zloz_wniosek_wyrownania_macierzynskiego`). Wyrównanie 18,5 % z 4314,50 za 30 dni:
+    # 4314,50 × 30 × 0,185 / 30 = 798,1825 → 798,18, na liście grudnia 2026 (zasiłek płatnika w tej liście i suma
+    # zasiłku macierzyńskiego, z której liczy się PIT). Drugi wniosek za ten poród odmawia.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowy[0], "5000.00")])
+    uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowy[0],
+        miesiac_naleznosci="2026-12",
+        data_porodu_tekst="2025-11-20",
+    )
+    assert conn.execute(
+        "SELECT umowa_placowa_id, data_porodu, miesiac_naleznosci, zasilek_id FROM wniosek_wyrownania_macierzynskiego"
+    ).fetchall() == [(umowy[0], "2025-11-20", "2026-12", None)]
+    assert conn.execute(
+        "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
+    ).fetchall() == [("798.18", "2026-12")]
+    assert uslugi_place._zasilek_macierzynski_umowy(conn, umowy[0], "2026-12") == Decimal("798.18")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    zasilek_listy = conn.execute(
+        "SELECT p.zasilek_platnika FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.miesiac_naleznosci = '2026-12' AND p.umowa_placowa_id = ?",
+        (umowy[0],),
+    ).fetchone()[0]
+    assert Decimal(zasilek_listy) == Decimal("798.18")
+    with pytest.raises(NieprawidloweDaneError, match="już złożony"):
+        uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            umowa_id=umowy[0],
+            miesiac_naleznosci="2026-12",
+            data_porodu_tekst="2025-11-20",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 1
+
+
 def test_311_wyrownanie_przed_pierwszym_rokiem_zycia_odmawia_bez_wiersza(tmp_path, conn, kontekst):
     # Poród 1.06.2026: pierwszy rok kończy się 1.06.2027, a zasiłek jest w listopadzie 2026. Wyrównanie wcześniej odmawia.
     cfg = _cfg(tmp_path)

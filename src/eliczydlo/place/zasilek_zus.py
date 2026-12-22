@@ -188,6 +188,67 @@ def wyrownanie_do_wyplaty_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, mi
     return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
 
 
+@dataclass(frozen=True)
+class WniosekWyrownania:
+    """Wniosek o jednorazowe wyrównanie do 100 % (art. 31 ust. 4) jednej umowy za jeden poród."""
+
+    id: int
+    umowa_id: int
+    data_porodu: date
+    #: Miesiąc listy, na którą wchodzi wyrównanie.
+    miesiac_naleznosci: str
+    #: Wpis 311, z którym wniosek zapisano; None, gdy złożono go bez nowego zasiłku w miesiącu.
+    zasilek_id: int | None
+
+
+_KOLUMNY_WNIOSKU = "id, umowa_placowa_id, data_porodu, miesiac_naleznosci, zasilek_id"
+
+
+def _z_wniosku(w: tuple) -> WniosekWyrownania:
+    return WniosekWyrownania(
+        id=w[0],
+        umowa_id=w[1],
+        data_porodu=date.fromisoformat(w[2]),
+        miesiac_naleznosci=w[3],
+        zasilek_id=w[4],
+    )
+
+
+def wnioski_umowy(conn: sqlite3.Connection, umowa_id: int) -> tuple[WniosekWyrownania, ...]:
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY_WNIOSKU} FROM wniosek_wyrownania_macierzynskiego WHERE umowa_placowa_id = ? ORDER BY id",
+        (umowa_id,),
+    ).fetchall()
+    return tuple(_z_wniosku(w) for w in wiersze)
+
+
+def wniosek_dla_porodu(
+    conn: sqlite3.Connection, umowa_id: int, data_porodu: date
+) -> WniosekWyrownania | None:
+    w = conn.execute(
+        f"SELECT {_KOLUMNY_WNIOSKU} FROM wniosek_wyrownania_macierzynskiego "
+        "WHERE umowa_placowa_id = ? AND data_porodu = ?",
+        (umowa_id, data_porodu.isoformat()),
+    ).fetchone()
+    return None if w is None else _z_wniosku(w)
+
+
+def wstaw_wniosek(
+    conn: sqlite3.Connection,
+    *,
+    umowa_id: int,
+    data_porodu: date,
+    miesiac_naleznosci: str,
+    zasilek_id: int | None,
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO wniosek_wyrownania_macierzynskiego "
+        "(umowa_placowa_id, data_porodu, miesiac_naleznosci, zasilek_id) VALUES (?, ?, ?, ?)",
+        (umowa_id, data_porodu.isoformat(), miesiac_naleznosci, zasilek_id),
+    )
+    return int(kursor.lastrowid or 0)
+
+
 def wyrownania_w_miesiacu(conn: sqlite3.Connection, miesiac_naleznosci: str) -> tuple[tuple[int, Decimal], ...]:
     """Wyrównania do 100 % (art. 31 ust. 4), które idą na listę za `miesiac_naleznosci`, jako (umowa, kwota)."""
     wiersze = conn.execute(

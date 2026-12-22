@@ -7,3 +7,15 @@ ALTER TABLE nieobecnosc_zus_rsa ADD COLUMN wyrownanie_miesiac_naleznosci TEXT
         wyrownanie_miesiac_naleznosci IS NULL
         OR wyrownanie_miesiac_naleznosci GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'
     );
+
+-- Wniosek o wyrównanie złożony w miesiącu, w którym nie ma nowego zasiłku 311. Jeden wniosek na umowę i poród,
+-- bo wyrównuje wszystkie zasiłki 311 pierwszego roku naraz. `zasilek_id` to wpis 311, z którym wniosek zapisano
+-- (wniosek złożony przy zasiłku); NULL, gdy złożono bez wpisu. Usunięcie tego wpisu cofa wniosek.
+CREATE TABLE wniosek_wyrownania_macierzynskiego (
+    id INTEGER PRIMARY KEY,
+    umowa_placowa_id INTEGER NOT NULL REFERENCES umowa_placowa(id),
+    data_porodu TEXT NOT NULL CHECK (data_porodu GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    miesiac_naleznosci TEXT NOT NULL CHECK (miesiac_naleznosci GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'),
+    zasilek_id INTEGER REFERENCES nieobecnosc_zus_rsa(id),
+    UNIQUE (umowa_placowa_id, data_porodu)
+);
