@@ -148,9 +148,18 @@ def test_podglad_czyta_te_same_liczby_co_dane():
 def test_kazdy_rodzaj_roznicy_ma_pole_rpd():
     # Każdy rodzaj z katalogu CIT, poza amortyzacją (ta idzie po kierunku),
     # musi mieć pole RPD, a korekta z ewidencji musi dać pole, a nie wyjątek.
+    # Pary wpisane na sztywno z pozycji RPD (K_2, K_4, K_7, K_8), a nie ze słownika
+    # z modułu: porównanie ze słownikiem nie wykryje zamiany pól między sobą.
     katalog = set(podatki_cit.RODZAJE_ROZNIC) - {podatki_cit.RODZAJ_AMORTYZACJA}
+    oczekiwane = {
+        "nkup": "K_4",
+        "przychod_niepodatkowy": "K_2",
+        "koszt_podatkowy_spoza_ksiag": "K_8",
+        "przychod_podatkowy_spoza_ksiag": "K_7",
+    }
+    assert katalog == set(oczekiwane)
     assert set(kr_pd.POLE_RODZAJU_ROZNICY) == katalog
-    for rodzaj, pole in kr_pd.POLE_RODZAJU_ROZNICY.items():
+    for rodzaj, pole in oczekiwane.items():
         assert kr_pd._pole_korekty(rodzaj, "zwieksza") == pole
         assert kr_pd._pole_korekty(rodzaj, "zmniejsza") == pole
 
