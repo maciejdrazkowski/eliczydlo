@@ -2630,6 +2630,8 @@ def dodaj_pozycje_listy_plac(
                 dni_przepracowane=dni_przepracowane,
                 podstawa_zaliczki=podstawa,
                 stan_zatwierdzonych=stan,
+                # Punkt z karty zwolnienia liczony przy tej pozycji; PIT-11 bierze go z pozycji, nie z karty później.
+                rodzaj_152_154=umowa.zwolnienie_art21 if kwoty["zwolniony_152_154"] > 0 else None,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -3137,7 +3139,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
         _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, okres_od)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
-        _sprawdz_limit_opieki(conn, umowa_id, rodzaj_opieki, okres_od, okres_do)
+        _sprawdz_limit_opieki(conn, umowa.ubezpieczony_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
     platnik_wyplaca = place_zasilki.platnik_wyplaca_zasilki(zgloszonych, na_dzien=okres_od)
     liczba_dni: int | None = None
@@ -3230,6 +3232,13 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             "zasiłku. Zasiłek z kwotą wpisuje się przed pozycją, bo jego kwota wchodzi do zaliczki PIT.",
             kod="place.nieobecnosci",
         )
+    okres_zlozony = _zlozona_dra_niosaca(conn, miesiac_naleznosci)
+    if okres_zlozony is not None:
+        raise NieprawidloweDaneError(
+            f"DRA za {okres_zlozony} jest już złożona (rejestr złożeń) i niesie zasiłki za {miesiac_naleznosci}. "
+            "Nowy zasiłek nie trafi do złożonej deklaracji, a program nie składa korekty sam. Odmowa, bez zapisu.",
+            kod="place.zasilek",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = place_zasilek_zus.wstaw(
             conn,
@@ -3289,6 +3298,9 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 "czas_pracy_podstawy": czas_pracy_tekst if platnik_wyplaca else None,
             },
         )
+    # Plik DRA z tym miesiącem na dysku nie zawiera już pełnych sum: oznaczamy go tak jak przy usunięciu zasiłku.
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac_naleznosci)):
+        oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
     return id_nowy
 
 
@@ -3399,6 +3411,16 @@ def ustaw_znacznik_fep(
             "Znacznik FEP wymaga podstawy: tekstu, na jakiej podstawie praca jest szczególna. Bez podstawy program nie zapisuje.",
             kod="place.fep",
         )
+    zatwierdzone = lista_plac.zatwierdzone_miesiace_pracownika_od(
+        conn, umowa.ubezpieczony_id, od_dnia.strftime("%Y-%m")
+    )
+    if zatwierdzone:
+        raise NieprawidloweDaneError(
+            f"Zatwierdzona lista za {zatwierdzone[0]} ma pozycję tej osoby z umowy o pracę policzoną bez tego "
+            f"znacznika, a wpis od {od_dnia.isoformat()} nie zmienia zatwierdzonych list. Program ich nie koryguje: "
+            f"wpisz znacznik od miesiąca następnego po ostatniej zatwierdzonej liście (za {zatwierdzone[-1]}) albo popraw listę osobnym krokiem.",
+            kod="place.fep",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         place_fep.ustaw(
             conn, ubezpieczony_id=umowa.ubezpieczony_id, od_dnia=od_dnia, podstawa=podstawa.strip()
@@ -3477,8 +3499,9 @@ def _fep_za_miesiac(
     są za miesiąc (art. 36 ust. 2 i art. 37 ust. 1). Podstawę pozycji tworzą dni umowy w miesiącu, więc gdy
     znacznik obejmuje wszystkie te dni (zatrudnienie i FEP od 15. dnia), składka wchodzi w całości. Gdy obejmuje tylko
     ich część, przepisy nie mówią, jaką część podstawy przypisać do dni objętych FEP, więc program odmawia,
-    chyba że podstawa wynosi zero: wtedy nie ma czego dzielić."""
-    if znacznik is None:
+    chyba że podstawa wynosi zero: wtedy nie ma czego dzielić. Znacznik dotyczy tylko umowy o pracę tej osoby:
+    zlecenie i dzieło tej samej osoby nie mają tej składki (art. 36 ust. 1)."""
+    if znacznik is None or umowa.rodzaj != "umowa_o_prace":
         return False
     poczatek = max(pierwszy, umowa.obowiazuje_od)
     koniec = ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do)
@@ -3624,12 +3647,12 @@ def _sprawdz_okres_zasilkowy(
 
 
 def _sprawdz_limit_opieki(
-    conn: sqlite3.Connection, umowa_id: int, rodzaj_opieki: str, okres_od: date, okres_do: date
+    conn: sqlite3.Connection, ubezpieczony_id: int, rodzaj_opieki: str, okres_od: date, okres_do: date
 ) -> None:
-    """Art. 33: dni zasiłkowe 312 tej umowy w roku nowego zasiłku, z nim włącznie, nie przekraczają limitów.
-    Dni liczy się jak przy 313 (art. 11 ust. 4-5), z wpisów, także tych, których ZUS wypłaca."""
+    """Art. 33: dni zasiłkowe 312 tej osoby we wszystkich jej umowach w roku nowego zasiłku, z nim włącznie, nie
+    przekraczają limitów. Dni liczy się jak przy 313 (art. 11 ust. 4-5), z wpisów, także tych, których ZUS wypłaca."""
     dni: dict[str, int] = {}
-    for istniejacy in place_zasilek_zus.dla_umowy_w_roku(conn, umowa_id, okres_od.year):
+    for istniejacy in place_zasilek_zus.dla_osoby_w_roku(conn, ubezpieczony_id, okres_od.year):
         if istniejacy.kod_swiadczenia == "312" and istniejacy.rodzaj_opieki is not None:
             dni[istniejacy.rodzaj_opieki] = dni.get(istniejacy.rodzaj_opieki, 0) + place_zasilki.liczba_dni_zasilkowych(
                 istniejacy.okres_od, istniejacy.okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu("312", na_dzien=okres_od)
@@ -3660,16 +3683,24 @@ def _okresy_dra_niosace_zasilek(conn: sqlite3.Connection, miesiac: str) -> set[s
     return okresy
 
 
+def _zlozona_dra_niosaca(conn: sqlite3.Connection, miesiac: str) -> str | None:
+    """Okres DRA, która niesie zasiłki za `miesiac` i jest już złożona w rejestrze złożeń, albo None."""
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac)):
+        if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres):
+            return okres
+    return None
+
+
 def _powod_usuniecia_zasilku(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
     """Pusty napis, gdy zasiłek wolno usunąć; inaczej powód odmowy. Złożona DRA, która niesie
     zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej sumy po złożeniu."""
-    for okres in sorted(_okresy_dra_niosace_zasilek(conn, zasilek.miesiac_naleznosci)):
-        if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres):
-            return (
-                f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
-                f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
-            )
-    return ""
+    okres = _zlozona_dra_niosaca(conn, zasilek.miesiac_naleznosci)
+    if okres is None:
+        return ""
+    return (
+        f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
+        f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
+    )
 
 
 def _powod_usuniecia_nieobecnosci_listy(
