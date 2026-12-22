@@ -99,16 +99,20 @@ class WynikDokumentuWewnetrznego:
     kwoty: dict[str, Decimal]
     #: Dlaczego VAT nie powstaje; `None`, gdy powstaje.
     powod_braku_vat: str | None
+    #: Wcześniejsze prezenty tej osoby, których VAT nie został naliczony po przekroczeniu progu; `None`, gdy brak.
+    ostrzezenie: str | None = None
 
     @property
     def opis(self) -> str:
         """Jedno zdanie o wyniku dla wiersza poleceń, okna i strony (ten sam tekst wszędzie)."""
         if self.powod_braku_vat is not None:
-            return (
+            tekst = (
                 f"Zapisano {self.dowod} (okres {self.okres}): VAT należny nie powstaje. "
                 f"{self.powod_braku_vat}"
             )
-        return f"Zapisano {self.dowod} (okres {self.okres}): VAT należny {self.podatek} zł."
+        else:
+            tekst = f"Zapisano {self.dowod} (okres {self.okres}): VAT należny {self.podatek} zł."
+        return tekst if self.ostrzezenie is None else f"{tekst} {self.ostrzezenie}"
 
 
 def _wybor(tekst: str | None, pole: str, dozwolone: tuple[str, ...]) -> str | None:
@@ -402,6 +406,7 @@ def zapisz_dokument_wewnetrzny(
         podatek=dokument.podatek,
         kwoty=dokument.kwoty,
         powod_braku_vat=dokument.powod_braku_vat,
+        ostrzezenie=dokument.ostrzezenie,
     )
 
 

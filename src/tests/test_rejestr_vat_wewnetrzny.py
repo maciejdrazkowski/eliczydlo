@@ -159,6 +159,24 @@ def test_prezent_w_ewidencji_do_100_zl_w_roku_wyłaczony_a_ponad_opodatkowany(co
     assert trzeci.kwoty == {"k_19": Decimal("1.00"), "k_20": Decimal("0.23")}
 
 
+def test_przekroczenie_progu_wymienia_wczesniejsze_prezenty_z_brakujacym_vat(conn):
+    """Ręcznie: 60 zł × 23 % = 13,80 zł, 40 zł × 23 % = 9,20 zł, razem 23,00 zł VAT należnego, którego
+    program nie naliczył wcześniej. Ten 1 zł daje VAT 0,23 zł. Program ich nie koryguje, tylko ostrzega.
+    Przy 100 zł (60 + 40) próg jeszcze nie jest przekroczony, więc tam ostrzeżenia nie ma."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    pierwszy = _zapisz(conn, wartosc="60,00", **kw)
+    drugi = _zapisz(conn, wartosc="40,00", **kw)
+    assert "przekracza" not in drugi.opis
+    trzeci = _zapisz(conn, wartosc="1,00", **kw)
+
+    assert trzeci.kwoty == {"k_19": Decimal("1.00"), "k_20": Decimal("0.23")}
+    assert pierwszy.dowod == "WEW/2026/0001" and drugi.dowod == "WEW/2026/0002"
+    assert "WEW/2026/0001 (60,00 zł, VAT 13,80 zł)" in trzeci.opis
+    assert "WEW/2026/0002 (40,00 zł, VAT 9,20 zł)" in trzeci.opis
+    assert "razem 23,00 zł" in trzeci.opis
+    assert pierwszy.powod_braku_vat is not None, "wcześniejszy prezent zostaje bez VAT w swoim wierszu"
+
+
 def _anuluj(conn, dowod: str, powod: str = "pomyłka przy wpisie") -> str:
     return uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(
         conn, kontekst=_kontekst(), dowod=dowod, powod=powod

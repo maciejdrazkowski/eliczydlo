@@ -40,6 +40,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import okres_miesieczny
@@ -81,6 +82,9 @@ class DokumentWewnetrzny:
     podatek: Decimal = Decimal("0")
     kwoty: dict[str, Decimal] = field(default_factory=dict)
     powod_braku_vat: str | None = None
+    #: Zdanie o wcześniejszych prezentach tej osoby, których VAT nie został naliczony, gdy łączna
+    #: wartość w roku przekroczyła próg. `None`, gdy nie ma takich prezentów.
+    ostrzezenie: str | None = None
 
     @property
     def okres(self) -> str:
@@ -134,6 +138,35 @@ def _powod_prezentu(
             "(art. 7 ust. 4 pkt 2 ustawy o VAT): nie podlega art. 7 ust. 2."
         )
     return None
+
+
+def _ostrzezenie_przekroczenia(conn: sqlite3.Connection, odbiorca: str, dzien: date, limit: Decimal) -> str | None:
+    """Prezenty tej osoby z ewidencji, wyłączone z VAT przed tym dokumentem, gdy łączna wartość w roku
+    przekracza próg (art. 7 ust. 4 pkt 1). Po przekroczeniu prezent przestaje być prezentem o małej wartości,
+    więc wcześniejsze wyłączenia upadają. Program ich nie koryguje (zapisane dokumenty się nie zmieniają),
+    tylko podaje, ile VAT należnego z nich brakuje w JPK."""
+    wiersze = conn.execute(
+        "SELECT dowod_sprzedazy, wartosc, stawka FROM rejestr_vat_wewnetrzny "
+        "WHERE rodzaj = 'prezent' AND ewidencja = 1 AND nazwa_odbiorcy = ? AND okres LIKE ? "
+        "AND anulowany_powod IS NULL AND powod_braku_vat IS NOT NULL ORDER BY id",
+        (odbiorca, f"{dzien.year:04d}-%"),
+    ).fetchall()
+    if not wiersze:
+        return None
+    opisy: list[str] = []
+    brakujacy_vat = Decimal("0")
+    for dowod, wartosc, stawka in wiersze:
+        wartosc_pozycji = Decimal(wartosc)
+        podatek = _zaokr(wartosc_pozycji * Decimal(stawka) / Decimal("100"))
+        brakujacy_vat += podatek
+        opisy.append(f"{dowod} ({formatuj_kwote(wartosc_pozycji)} zł, VAT {formatuj_kwote(podatek)} zł)")
+    return (
+        f"Łączna wartość prezentów tej osoby w {dzien.year} roku przekracza {formatuj_kwote(limit)} zł "
+        "bez podatku, więc prezent z tego dokumentu podlega VAT. Wcześniejsze prezenty tej osoby przestają "
+        "być prezentami o małej wartości (art. 7 ust. 4 pkt 1 ustawy o VAT), a program ich nie koryguje. "
+        f"Brakuje VAT należnego: {'; '.join(opisy)}, razem {formatuj_kwote(brakujacy_vat)} zł. "
+        "Żeby VAT trafił do JPK, anuluj je i wpisz od nowa jako przekazanie."
+    )
 
 
 def przygotuj(
@@ -194,10 +227,14 @@ def przygotuj(
         raise _odmowa(f"Prawo do odliczenia {prawo_do_odliczenia!r} nie jest obsługiwane.")
 
     powod: str | None = None
+    ostrzezenie: str | None = None
     if rodzaj != "usluga" and prawo_do_odliczenia == "brak":
         powod = _POWOD_BRAK_ODLICZENIA
     elif rodzaj == "prezent" and ilosc is not None and ewidencja is not None:
         powod = _powod_prezentu(conn, odbiorca, data_zdarzenia, wartosc, ilosc, ewidencja)
+        if powod is None and ewidencja:
+            limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA, data_zdarzenia)
+            ostrzezenie = _ostrzezenie_przekroczenia(conn, odbiorca, data_zdarzenia, limit)
 
     if powod is not None:
         return DokumentWewnetrzny(
@@ -225,6 +262,7 @@ def przygotuj(
         ewidencja=ewidencja,
         podatek=podatek,
         kwoty={kolumna_podstawy: wartosc, kolumna_podatku: podatek},
+        ostrzezenie=ostrzezenie,
     )
 
 
