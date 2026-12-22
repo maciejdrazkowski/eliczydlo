@@ -1003,15 +1003,35 @@ def kategoria_jednostki(
     *,
     mikro: Progi,
     mala: Progi,
+    status_poprzedni: KategoriaJednostki | None = None,
 ) -> KategoriaJednostki:
-    """Status z art. 3 ust. 1 pkt 1a i 1b: jednostka mikro (odpowiednio mała),
-    jeżeli w roku bieżącym ORAZ w poprzedzającym nie przekroczyła co najmniej
-    dwóch z trzech wielkości. Jednostka rozpoczynająca działalność (brak roku
-    poprzedniego) ocenia się tylko według roku, w którym ją rozpoczęła."""
-    lata = (biezacy,) if poprzedni is None else (biezacy, poprzedni)
-    if all(przekroczenia(d, mikro) <= 1 for d in lata):
+    """Status z art. 3 ust. 1 pkt 1a i 1b ustawy o rachunkowości.
+
+    Jednostka mikro (odpowiednio mała) to taka, która w roku bieżącym ORAZ w poprzedzającym nie
+    przekroczyła co najmniej dwóch z trzech wielkości. Status traci się dopiero wtedy, gdy co najmniej
+    dwie wielkości przekroczono w roku bieżącym ORAZ w poprzedzającym. Przy przekroczeniu w jednym z tych
+    lat status trwa taki, jaki był w roku poprzedzającym, więc przy roku poprzedzającym `status_poprzedni`
+    jest wymagany. Jednostka rozpoczynająca działalność (brak roku poprzedniego) ocenia się tylko według
+    roku, w którym ją rozpoczęła."""
+    if poprzedni is None:
+        if przekroczenia(biezacy, mikro) <= 1:
+            return "mikro"
+        if przekroczenia(biezacy, mala) <= 1:
+            return "mala"
+        return "inna"
+    if status_poprzedni is None:
+        raise ValueError("kategoria_jednostki: przy roku poprzedzającym trzeba podać jego status")
+    if przekroczenia(biezacy, mikro) <= 1 and przekroczenia(poprzedni, mikro) <= 1:
         return "mikro"
-    if all(przekroczenia(d, mala) <= 1 for d in lata):
+    if status_poprzedni == "mikro" and not (
+        przekroczenia(biezacy, mikro) >= 2 and przekroczenia(poprzedni, mikro) >= 2
+    ):
+        return "mikro"
+    if przekroczenia(biezacy, mala) <= 1 and przekroczenia(poprzedni, mala) <= 1:
+        return "mala"
+    if status_poprzedni == "mala" and not (
+        przekroczenia(biezacy, mala) >= 2 and przekroczenia(poprzedni, mala) >= 2
+    ):
         return "mala"
     return "inna"
 

@@ -35,7 +35,7 @@ def test_mala_spolka_w_obu_latach_bez_przekroczen_dwoch_progow() -> None:
     # Rok bieżący i poprzedni: aktywa 30 mln zł (≤ 33 mln), przychody 60 mln zł (≤ 66 mln),
     # zatrudnienie 40 (≤ 50). Mikro przekroczona we wszystkich trzech, mała w żadnym.
     dane = _dane("30000000", "60000000", "40")
-    assert kategoria_jednostki(dane, dane, mikro=MIKRO, mala=MALA) == "mala"
+    assert kategoria_jednostki(dane, dane, mikro=MIKRO, mala=MALA, status_poprzedni="mala") == "mala"
 
 
 def test_prog_rowny_wartosci_to_nie_przekroczenie() -> None:
@@ -49,12 +49,13 @@ def test_trzy_przekroczenia_to_jednostka_inna() -> None:
     assert kategoria_jednostki(dane, None, mikro=MIKRO, mala=MALA) == "inna"
 
 
-def test_status_wymaga_obu_lat_rok_poprzedni_odbiera_mikro() -> None:
-    # Rok bieżący mieści się w progach mikro (1,5 mln zł, 3 mln zł, 8 osób), ale poprzedni
-    # przekracza je dwoma (5 mln zł aktywów, 5 mln zł przychodów): nie jest już mikro.
+def test_przekroczenie_w_roku_poprzednim_nie_odbiera_mikro() -> None:
+    # Rok poprzedni przekracza mikro dwoma progami (5 mln zł aktywów > 2 mln, 5 mln zł przychodów > 4 mln),
+    # rok bieżący mieści się w progach (1,5 mln zł, 3 mln zł, 8 osób). Status traci się dopiero, gdy
+    # przekroczenie zachodzi w obu latach; tu jest tylko w poprzednim, więc mikro trwa.
     biezacy = _dane("1500000", "3000000", "8")
     poprzedni = _dane("5000000", "5000000", "8")
-    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "mala"
+    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA, status_poprzedni="mikro") == "mikro"
 
 
 def test_jeden_przekroczony_prog_nie_odbiera_statusu_mikro() -> None:
@@ -62,7 +63,15 @@ def test_jeden_przekroczony_prog_nie_odbiera_statusu_mikro() -> None:
     # z trzech progów nie są przekroczone, więc mikro się utrzymuje.
     biezacy = _dane("1500000", "3000000", "8")
     poprzedni = _dane("2500000", "3000000", "8")
-    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "mikro"
+    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA, status_poprzedni="mikro") == "mikro"
+
+
+def test_przekroczenie_malej_tylko_w_roku_biezacym_nie_odbiera_statusu() -> None:
+    # Rok bieżący: 40 mln zł aktywów (> 33 mln) i 70 mln zł przychodów (> 66 mln), 40 etatów (≤ 50). Dwie wielkości
+    # ponad progami małej, ale w roku poprzedzającym (30 mln, 60 mln, 40) żadnej. Status małej trwa.
+    biezacy = _dane("40000000", "70000000", "40")
+    poprzedni = _dane("30000000", "60000000", "40")
+    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA, status_poprzedni="mala") == "mala"
 
 
 def test_eur_przeliczony_kursem_zaokragla_sie_do_tysiecy_zl() -> None:

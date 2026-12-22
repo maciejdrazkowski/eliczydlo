@@ -1269,7 +1269,7 @@ def sprawozdanie(
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
     # Załączniki nr 4 i 5 są uproszczeniem tylko dla jednostki mikro i małej. Spółka
     # ponad progami małej go nie dostaje, więc odmowa jest tu, a nie w kliencie.
-    if _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria == "inna":
+    if _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria == "inna":
         raise KsiegiError(
             f"Załącznik nr {spr.zalacznik} (jednostka mikro albo mała) nie dotyczy spółki ponad progami małej: "
             "według progów z art. 3 ust. 1 pkt 1b ustawy o rachunkowości okres "
@@ -1373,7 +1373,19 @@ def _dane_roku(
     return DaneProgow(aktywa, przychody, zatrudnienie), zrodlo
 
 
+def _kategoria_okresu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: OkresObrotowy
+) -> ksiegi_sprawozdanie.KategoriaJednostki:
+    """Kategoria roku obrotowego `okres`, od której zależy status roku bieżącego (art. 3 ust. 1 pkt 1a–1b).
+    Rok liczy się z własnych danych i własnego roku poprzedniego. Brak danych zatrzymuje się w
+    `_wymagaj_roku_poprzedniego`, nie zgadujemy statusu."""
+    spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
+    _wymagaj_roku_poprzedniego(cfg, conn, spr)
+    return _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=None).kategoria
+
+
 def _ocena(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     okres: OkresObrotowy,
@@ -1397,12 +1409,14 @@ def _ocena(
 
     poprzedni: DaneProgow | None = None
     zrodlo_poprzedni: str | None = None
+    status_poprzedni: ksiegi_sprawozdanie.KategoriaJednostki | None = None
     obowiazek: bool | None = False
     pozycje: list[str] = []
     if sprawozdanie.okres_poprzedni is not None:
         poprzedni, zrodlo_poprzedni = _dane_roku(
             conn, sprawozdanie.okres_poprzedni, sprawozdanie, poprzedni=True
         )
+        status_poprzedni = _kategoria_okresu(cfg, conn, sprawozdanie.okres_poprzedni)
         if kurs_eur is None:
             obowiazek = None
             pozycje.append(
@@ -1421,7 +1435,9 @@ def _ocena(
                 zatrudnienie=rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_ZATRUDNIENIE, dzien_poprz),
             )
             obowiazek = ksiegi_sprawozdanie.obowiazek_badania(poprzedni, badanie)
-    kategoria = ksiegi_sprawozdanie.kategoria_jednostki(biezacy, poprzedni, mikro=mikro, mala=mala)
+    kategoria = ksiegi_sprawozdanie.kategoria_jednostki(
+        biezacy, poprzedni, mikro=mikro, mala=mala, status_poprzedni=status_poprzedni
+    )
     return OcenaJednostki(
         kategoria=kategoria,
         biezacy=biezacy,
@@ -1447,7 +1463,7 @@ def progi_jednostki(
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
-    ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
+    ocena = _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
     pozycje = list(ocena.pozycje)
     podpis = conn.execute(
         "SELECT dzialalnosc_data, badanie_firma, zarzad_jednoosobowy FROM sprawozdanie_podpis "
@@ -1844,7 +1860,7 @@ def sprawozdanie_xml(
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
     spr.sprawdz()
-    ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
+    ocena = _ocena(cfg, conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
     if ocena.kategoria == "inna":
         raise KsiegiError(
             "Jednostka ponad progami małej nie składa e-Sprawozdania w zał. 4 ani 5. "
