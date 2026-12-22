@@ -37,7 +37,7 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _faktura_zakupu(conn, *, nr: str, brutto: str) -> int:
+def _faktura_zakupu(conn, *, nr: str, brutto: str, waluta: str = "PLN") -> int:
     kursor = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -45,9 +45,20 @@ def _faktura_zakupu(conn, *, nr: str, brutto: str) -> int:
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
         ) VALUES (?, ?, ?, 'Dostawca Testowy', '1122003017', '2026-09-01', '2026-09-01',
-                  '2026-09-01', '2026-09-01', ?, '0', ?, 'PLN', 'x.xml')
+                  '2026-09-01', '2026-09-01', ?, '0', ?, ?, 'x.xml')
         """,
-        (nr, f"FZ/{nr}", NIP_DOSTAWCY, brutto, brutto),
+        (nr, f"FZ/{nr}", NIP_DOSTAWCY, brutto, brutto, waluta),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
+
+
+def _wydatek_z_rachunku(conn, *, rachunek: str, kwota: str, hash_pozycji: str) -> int:
+    # Pozycja z dowolnego rachunku, także spoza kartoteki: rozdział ma to odrzucić, a nie zgadywać walutę.
+    kursor = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji) VALUES (?, '2026-09-05', ?, '', 'test.sta', 'mt940', ?)",
+        (rachunek, kwota, hash_pozycji),
     )
     conn.commit()
     return int(kursor.lastrowid or 0)
@@ -169,9 +180,9 @@ def test_rozdzial_odmawia_fakture_z_brutto_niedodatnim(conn):
 
 
 def test_przydzialy_ksieguja_reszte_brutto_i_nie_przekrocza_jej(conn):
-    # Faktura 1 000,00 zl. Przydzial 1 230,00 zl przekracza brutto: odmowa, zanim cokolwiek zapisze.
-    # Potem 400,00 zl, 601,00 zl (o zlotowke za duzo: odmowa) i 600,00 zl (dokladnie reszta 600,00 zl).
-    # Ostatnia zaplata 1,00 zl na oplacona w calosci fakture odmawia zatwierdzeniem przypisaniem.
+    # Faktura 1 000,00 zł. Przydział 1 230,00 zł przekracza brutto: odmowa, zanim cokolwiek zapisze.
+    # Potem 400,00 zł, 601,00 zł (o złotówkę za dużo: odmowa) i 600,00 zł (dokładnie reszta).
+    # Ostatnia zapłata 1,00 zł na opłaconą w całości fakturę odmawia zatwierdzeniem przypisania.
     faktura = _faktura_zakupu(conn, nr="K-1", brutto="1000.00")
     za_duzo = _wydatek(conn, kwota="-1230.00", data="2026-09-04")
     with pytest.raises(BankError) as nadplata:
@@ -197,6 +208,32 @@ def test_przydzialy_ksieguja_reszte_brutto_i_nie_przekrocza_jej(conn):
         dop.zatwierdz_dopasowanie(conn, jeszcze_grosz, faktura_id=faktura, typ="zakup")
     assert oplacona.value.kod == "bank.faktura_juz_oplacona"
     assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (jeszcze_grosz,)).fetchone()[0] is None
+
+
+def test_rozdzial_odmawia_gdy_rachunek_albo_faktura_nie_sa_w_zlotych(conn):
+    # Rachunek w EUR, rachunek spoza kartoteki i faktura w EUR: każda z tych dróg odmawia bez zapisu.
+    # Ostatni przypadek ma pierwszy przydział w złotych, więc sprawdza też, że zapis się cofa.
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+        "waluta, zrodlo, aktywny, domyslny) VALUES ('wlasny', NULL, 'Testowa firma', 'PL1', NULL, 'EUR', 'recznie', 1, 0)"
+    )
+    conn.commit()
+    faktura_pln = _faktura_zakupu(conn, nr="K-1", brutto="1000.00")
+    faktura_eur = _faktura_zakupu(conn, nr="K-EUR", brutto="230.00", waluta="EUR")
+    z_rachunku_eur = _wydatek_z_rachunku(conn, rachunek="PL1", kwota="-1000.00", hash_pozycji="waluta-eur")
+    z_rachunku_nieznanego = _wydatek_z_rachunku(conn, rachunek="PL9", kwota="-1000.00", hash_pozycji="waluta-brak")
+    z_rachunku_pln = _wydatek(conn, kwota="-1230.00")
+
+    proby = (
+        (z_rachunku_eur, [(faktura_pln, Decimal("1000.00"))]),
+        (z_rachunku_nieznanego, [(faktura_pln, Decimal("1000.00"))]),
+        (z_rachunku_pln, [(faktura_pln, Decimal("1000.00")), (faktura_eur, Decimal("230.00"))]),
+    )
+    for pozycja, przydzialy in proby:
+        with pytest.raises(BankError) as blad:
+            dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=przydzialy)
+        assert blad.value.kod == "bank.rozdzial_waluta_faktury"
+    assert _liczba_przydzialow(conn) == 0
 
 
 def test_rozdzielonej_zaplaty_nie_rozstrzyga_sie_drugi_raz(conn):
@@ -226,8 +263,8 @@ def test_rozdzielonej_zaplaty_nie_rozstrzyga_sie_drugi_raz(conn):
 
 
 def test_rozdzial_odmawia_kwoty_z_ulamkiem_grosza_i_niedodatniej(conn):
-    # 1000,005 zl da w groszach 100000,5: int() obcinaloby ulamek po cichu. Suma przydzialow (1230,000) zgadza sie
-    # z wydatkiem, wiec odmowe daje dopiero walidacja kwot. Przydzial 0,00 zl tez jest odmowa, zanim pada suma.
+    # 1000,005 zł to w groszach 100000,5: int() obcinałoby ułamek po cichu. Suma przydziałów (1230,000)
+    # zgadza się z wydatkiem, więc odmowę daje dopiero walidacja kwot. Przydział 0,00 zł też jest odmową.
     faktura_1 = _faktura_zakupu(conn, nr="K-1", brutto="1000.00")
     faktura_2 = _faktura_zakupu(conn, nr="K-2", brutto="230.00")
     pozycja = _wydatek(conn, kwota="-1230.00")

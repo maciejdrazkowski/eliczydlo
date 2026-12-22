@@ -1459,6 +1459,15 @@ def rozdziel_zaplate_zakupu(
                 f"Pozycja id={pozycja_id} nie jest wydatkiem, więc nie rozdziela się jej na faktury zakupu.",
                 kod="bank.rozdzial_nie_wydatek",
             )
+        # Rozdział działa tylko w złotych. Brak rachunku albo waluty w kartotece to odmowa z podpowiedzią, a nie PLN.
+        waluta_rachunku = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
+        if waluta_rachunku != _PLN:
+            powod = (
+                _powod_braku_waluty(conn, pozycja["rachunek_wlasny"])
+                if waluta_rachunku is None
+                else f"Rachunek wyciągu jest w walucie {waluta_rachunku}, a rozdział zapłaty działa tylko w złotych."
+            )
+            raise BankError(powod, kod="bank.rozdzial_waluta_faktury")
         suma = sum((kwota_przydzialu for _, kwota_przydzialu in przydzialy), Decimal("0"))
         if suma != kwota:
             raise BankError(
@@ -1468,14 +1477,20 @@ def rozdziel_zaplate_zakupu(
             )
         data_wydatku = date.fromisoformat(pozycja["data_waluty"])
         for faktura_id, kwota_przydzialu in przydzialy:
-            faktura = conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
+            faktura = conn.execute("SELECT brutto, waluta FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
             if faktura is not None and _dec(faktura[0]) <= 0:
                 raise BankError(
                     f"Faktura id={faktura_id} ma brutto {faktura[0]} zł, więc nie przyjmuje zapłaty z rozdziału.",
                     kod="bank.rozdzial_brutto_niedodatnie",
                 )
+            if faktura is not None and faktura[1] != _PLN:
+                raise BankError(
+                    f"Faktura id={faktura_id} jest w walucie {faktura[1]}. Rozdział obsługuje tylko faktury w złotych; "
+                    "taką fakturę przypisz pojedynczo.",
+                    kod="bank.rozdzial_waluta_faktury",
+                )
             # Wydatek z wyciągu jest ujemny, a `_sprawdz_fakture_dopasowania` pyta o kierunek kwoty z wyciągu.
-            _sprawdz_fakture_dopasowania(conn, "zakup", faktura_id, -kwota_przydzialu, pozycja_id, "PLN")
+            _sprawdz_fakture_dopasowania(conn, "zakup", faktura_id, -kwota_przydzialu, pozycja_id, waluta_rachunku)
             przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, "zakup", faktura_id, kwota_przydzialu)
             if przekroczenie is not None:
                 raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")
