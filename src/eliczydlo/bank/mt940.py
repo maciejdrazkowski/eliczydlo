@@ -160,7 +160,7 @@ def _rachunek_z_pola_25(tresc: str) -> str | None:
     if trafienie is not None:
         return "PL" + "".join(trafienie.group(1).split())
     kandydat = pierwsza.lstrip("/").split("/")[0].replace(" ", "").upper()
-    if _RE_IBAN_OBCY.fullmatch(kandydat):
+    if not kandydat.startswith("PL") and _RE_IBAN_OBCY.fullmatch(kandydat):
         return kandydat
     return None
 

@@ -287,9 +287,11 @@ def _wyciag(rachunek_wlasny: str, opis: str = "Zaplata FV/2026/1") -> str:
     )
 
 
-def test_nierozpoznany_rachunek_wlasny_odmawia_z_numerem_linii():
+@pytest.mark.parametrize("rachunek", ["ABC123", "PL6110901014000007121981287"])
+def test_nierozpoznany_rachunek_wlasny_odmawia_z_numerem_linii(rachunek):
+    # Polski numer z PL musi mieć 26 cyfr, obcy IBAN nie może zaczynać się od PL.
     with pytest.raises(NieprawidloweDaneError, match="rachunek własny :25:") as blad:
-        mt940.parsuj(_wyciag("ABC123"), "test.sta")
+        mt940.parsuj(_wyciag(rachunek), "test.sta")
     assert blad.value.kod == "bank.mt940_parsing"
     assert "linii 2" in str(blad.value)
 
