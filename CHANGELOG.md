@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Profil podatkowy: formularz dodania profilu ma zaznaczone „miesięcznie” przy wpłatach ryczałtu, jak okno i CLI. Przed zmianą pole było puste i wymagało wyboru, nawet przy skali albo podatku liniowym.
 - Profil ubezpieczeniowy: sekcja „Usuń błędnie zapisaną ulgę” pojawia się tylko wtedy, gdy osoba ma ulgi do usunięcia. Przy zerze ulg nie ma pustego wyboru, który wysyłał formularz bez numeru ulgi.
 - Podatki: wybór okresu obrotowego przy wpłacie zaliczki CIT zaczyna się od pustej opcji „wybierz”, a nie od okresu nr 1. Bez wyboru zapis odmawia i wpłata nie trafia do okresu, którego użytkownik nie wskazał.
 - IOSS: formularze zapisu zestawienia, braku sprzedaży, cofnięcia potwierdzenia i złożenia VIOSS-DO zaczynają się od pustego wyboru miesiąca. Bez wybranego miesiąca strona odmawia („Wybierz miesiąc (1-12).”) i nic nie zapisuje; wcześniej odnotowywała styczeń.
