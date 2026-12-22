@@ -1303,7 +1303,9 @@ def _nieobecnosci_zus_rsa(
                 f"Za {miesiac} jest wyrównanie do 100 % (art. 31 ust. 4) umowy nr {umowa_id} w kwocie {kwota} zł. "
                 "Program nie zbuduje wiersza RSA dla tego wyrównania: źródła podają kod 315 (rozporządzenie o wzorach "
                 "zgłoszeń, DU/2026/518, załącznik nr 24, pkt 3 „Rodzaj świadczenia i przerwy”), a okresu i liczby dni "
-                "wyrównania nie podają. Plik DRA nie powstaje.",
+                f"wyrównania nie podają. Plik DRA za miesiąc wypłaty listy za {miesiac} nie powstaje. Złóż DRA za ten "
+                "miesiąc w ePłatniku z kwotami z listy płac albo, gdy lista nie ma jeszcze pozycji tej umowy, cofnij "
+                "wniosek (`place zasilek-zus wniosek-wyrownania-usun`, numer z `place nieobecnosci`).",
                 kod="zus.wyrownanie_rsa",
             )
     wynik: list[kedu_platnika.NieobecnoscRsa] = []
