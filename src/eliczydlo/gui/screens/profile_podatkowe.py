@@ -425,10 +425,13 @@ class _ZawieszenieDialog(QDialog):
         self._do.setPlaceholderText("RRRR-MM-DD, puste = bezterminowo")
         self._podstawa = QLineEdit()
         self._podstawa.setPlaceholderText("np. numer wniosku CEIDG")
+        self._urlopy = QLineEdit()
+        self._urlopy.setPlaceholderText("nr umowy=rodzaj urlopu, np. 3=wychowawczy; puste, gdy nikogo nie ma w umowie")
         formularz = QFormLayout()
         formularz.addRow("Zawieszenie od", self._od)
         formularz.addRow("Zawieszenie do", self._do)
         formularz.addRow("Podstawa", self._podstawa)
+        formularz.addRow("Urlopy pracowników", self._urlopy)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -446,6 +449,9 @@ class _ZawieszenieDialog(QDialog):
 
     def podstawa(self) -> str:
         return self._podstawa.text().strip()
+
+    def urlopy(self) -> str:
+        return self._urlopy.text().strip()
 
 
 class _PostepowanieDialog(QDialog):
@@ -1077,6 +1083,7 @@ class EkranProfilePodatkowe(QWidget):
             od_tekst=dialog.od(),
             do_tekst=dialog.do(),
             podstawa=dialog.podstawa(),
+            urlopy_tekst=dialog.urlopy(),
         )
 
     def _usun_zawieszenie(self) -> None:

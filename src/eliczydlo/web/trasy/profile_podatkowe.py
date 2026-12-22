@@ -494,6 +494,7 @@ def dodaj_zawieszenie(
     od: str = Form(""),
     do: str = Form(""),
     podstawa: str = Form(""),
+    urlopy: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         nowy_id = polecenia.zapisz_zawieszenie(
@@ -503,6 +504,7 @@ def dodaj_zawieszenie(
             od_tekst=od,
             do_tekst=do,
             podstawa=podstawa,
+            urlopy_tekst=urlopy,
         )
         return f"Zapisano zawieszenie nr {nowy_id}."
 

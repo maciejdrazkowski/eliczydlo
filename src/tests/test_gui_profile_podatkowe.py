@@ -495,6 +495,9 @@ def test_zawieszenie_z_ekranu_zapisuje_okres(qtbot, watek_gotowy, monkeypatch):
         def podstawa(self) -> str:
             return "wniosek testowy"
 
+        def urlopy(self) -> str:
+            return ""
+
     monkeypatch.setattr(ekran_profili, "_ZawieszenieDialog", _Dialog)
     ekran._zawies_dzialalnosc()
 
@@ -1030,3 +1033,44 @@ def test_dialog_bez_formy_statusu_i_jpk_odmawia_z_lista_pol(qtbot, monkeypatch):
     dialog._sprobuj_zaakceptowac()
     assert ostrzezenia == ["Uzupełnij: forma opodatkowania, status VAT, częstotliwość JPK."]
     assert dialog.result() != QDialog.DialogCode.Accepted
+
+
+def test_zawieszenie_z_ekranu_przekazuje_urlopy_pracownikow(qtbot, watek_gotowy, monkeypatch):
+    """Drugi formularz zawieszenia ma pole „Urlopy pracowników” i przekazuje je do tej samej usługi co CLI.
+    Bez tego pola JDG z pracownikiem na urlopie dostawała odmowę, mimo że art. 22 ust. 2 na to pozwala."""
+    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    wywolania: list[dict] = []
+
+    def zapisz(cfg_, conn, *, kontekst, od_tekst, do_tekst, podstawa, urlopy_tekst=""):
+        wywolania.append({"urlopy_tekst": urlopy_tekst})
+        return 1
+
+    class _Dialog:
+        def __init__(self, parent=None) -> None:
+            pass
+
+        def exec(self) -> QDialog.DialogCode:
+            return QDialog.DialogCode.Accepted
+
+        def od(self) -> str:
+            return "2027-02-01"
+
+        def do(self) -> str | None:
+            return "2027-03-31"
+
+        def podstawa(self) -> str:
+            return "wniosek testowy"
+
+        def urlopy(self) -> str:
+            return "1=wychowawczy"
+
+    monkeypatch.setattr(ekran_profili, "_ZawieszenieDialog", _Dialog)
+    monkeypatch.setattr(polecenia, "zapisz_zawieszenie", zapisz)
+    ekran._zawies_dzialalnosc()
+    qtbot.waitUntil(lambda: len(wywolania) == 1, timeout=5000)
+    assert wywolania == [{"urlopy_tekst": "1=wychowawczy"}]

@@ -52,6 +52,7 @@
     {{ pole("od", "Zawieszenie od", dzisiaj, typ="date") }}
     {{ pole("do", "Zawieszenie do", "", wymagane=False, typ="date", podpowiedz="puste = bezterminowo") }}
     {{ pole("podstawa", "Podstawa (np. numer wniosku CEIDG)") }}
+    {{ pole("urlopy", "Urlopy pracowników (nr umowy=rodzaj, np. 3=wychowawczy)", "", wymagane=False, podpowiedz="puste, gdy nikogo nie ma w umowie") }}
   {% endcall %}
   {% if opcje_zawieszen %}
   {% call formularz("/profile-podatkowe/zawieszenie/usun", "wynik-usun-zawieszenie", token_usun_zawieszenie, "Usuń wybrany okres") %}

@@ -634,3 +634,63 @@ def test_doreczenie_z_zlym_formatem_daty_odmawia_bez_zapisu(klient, konto, csrf_
     )
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert wiersze(ustawienia, "SELECT data_doreczenia_zawiadomienia FROM postepowanie_podatkowe") == [(None,)]
+
+
+@pokrywa_mutacje("zapisz_zawieszenie")
+def test_strona_profili_przyjmuje_urlop_pracownika_w_zawieszeniu(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Drugi formularz zawieszenia na stronie profili ma pole „Urlopy pracowników”, jak okno Skrzynki i CLI.
+    Pracownica na urlopie wychowawczym (art. 22 ust. 2 Prawa przedsiębiorców) nie blokuje zawieszenia JDG.
+    Bez pola ta sama wartość kończyła się odmową z numerem umowy. Umowa z kartoteki to fikcyjna."""
+    from datetime import date
+    from types import SimpleNamespace
+
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    umowa = SimpleNamespace(
+        id=1,
+        imie="Anna",
+        nazwisko="Testowa",
+        rodzaj="umowa_o_prace",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+    )
+    monkeypatch.setattr(place_kartoteka, "lista_umow", lambda _conn: [umowa])
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "od": "2027-02-01",
+        "do": "2027-03-31",
+        "podstawa": "wniosek testowy",
+        "urlopy": "1=wychowawczy",
+    }
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=dane)
+    assert odp.status_code == 200 and "Zapisano zawieszenie" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]
+
+
+@pokrywa_mutacje("zapisz_zawieszenie")
+def test_strona_profili_bez_urlopu_pracownika_odmawia_z_numerem_umowy(klient, csrf_sesji, ustawienia, monkeypatch):
+    from datetime import date
+    from types import SimpleNamespace
+
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    umowa = SimpleNamespace(
+        id=1,
+        imie="Anna",
+        nazwisko="Testowa",
+        rodzaj="umowa_o_prace",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+    )
+    monkeypatch.setattr(place_kartoteka, "lista_umow", lambda _conn: [umowa])
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "od": "2027-02-01",
+        "do": "2027-03-31",
+        "podstawa": "wniosek testowy",
+    }
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=dane)
+    assert "nr 1 Anna Testowa" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == []
