@@ -13,6 +13,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 SKRYPT = REPO / "src" / "scripts" / "notka_wydania.py"
 CHANGELOG = REPO / "CHANGELOG.md"
+PYPROJECT = REPO / "src" / "pyproject.toml"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
@@ -101,6 +102,40 @@ def test_sha_inny_niz_czterdziesci_znakow_to_odmowa(sha: str) -> None:
         notka.zloz_notke(PRZYKLAD, "v0.2.0", sha)
 
 
+PYPROJECT_0_2_0 = '[project]\nname = "eliczydlo"\nversion = "0.2.0"\n'
+
+
+def _pyproject(tmp_path: Path, wersja: str) -> Path:
+    plik = tmp_path / "pyproject.toml"
+    plik.write_text(f'[project]\nname = "eliczydlo"\nversion = "{wersja}"\n', encoding="utf-8")
+    return plik
+
+
+def test_wersja_z_pyproject_to_pole_project_version() -> None:
+    assert notka.wersja_z_pyproject(PYPROJECT_0_2_0) == "0.2.0"
+
+
+def test_pyproject_bez_wersji_to_odmowa() -> None:
+    with pytest.raises(notka.BladNotki, match="nie ma czytelnej wersji"):
+        notka.wersja_z_pyproject('[project]\nname = "eliczydlo"\n')
+
+
+def test_tag_inny_niz_pyproject_to_odmowa() -> None:
+    # Tag v0.2.1 z własną sekcją w CHANGELOG, a pyproject nadal 0.2.0: wydanie nie może nazwać się cudzym numerem.
+    with pytest.raises(notka.BladNotki, match=r"nie zgadza się z wersją w pyproject.toml \(0.2.0\)"):
+        notka.sprawdz_zgodnosc_wersji("v0.2.1", PYPROJECT_0_2_0)
+
+
+def test_tag_zgodny_z_pyproject_przechodzi() -> None:
+    notka.sprawdz_zgodnosc_wersji("v0.2.0", PYPROJECT_0_2_0)
+
+
+def test_prawdziwy_pyproject_ma_sekcje_w_changelog() -> None:
+    wersja = notka.wersja_z_pyproject(PYPROJECT.read_text(encoding="utf-8"))
+
+    assert notka.wyciagnij_sekcje(CHANGELOG.read_text(encoding="utf-8"), wersja)
+
+
 def test_prawdziwy_changelog_ma_sekcje_wydania_0_2_0() -> None:
     tekst = CHANGELOG.read_text(encoding="utf-8")
 
@@ -113,7 +148,18 @@ def test_skrypt_z_wiersza_polecen_zwraca_kod_1_i_komunikat(tmp_path: Path) -> No
     plik.write_text(PRZYKLAD, encoding="utf-8")
 
     wynik = subprocess.run(
-        [sys.executable, str(SKRYPT), "--tag", "v0.9.0", "--sha", SHA, "--changelog", str(plik)],
+        [
+            sys.executable,
+            str(SKRYPT),
+            "--tag",
+            "v0.9.0",
+            "--sha",
+            SHA,
+            "--changelog",
+            str(plik),
+            "--pyproject",
+            str(_pyproject(tmp_path, "0.9.0")),
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -124,12 +170,51 @@ def test_skrypt_z_wiersza_polecen_zwraca_kod_1_i_komunikat(tmp_path: Path) -> No
     assert "w CHANGELOG nie ma sekcji ## 0.9.0" in wynik.stderr
 
 
+def test_skrypt_odmawia_tagu_z_wersja_inna_niz_pyproject(tmp_path: Path) -> None:
+    # Sekcja ## 0.2.1 istnieje, więc odmowa idzie z porównania z pyproject, a nie z braku sekcji.
+    plik = tmp_path / "CHANGELOG.md"
+    plik.write_text(PRZYKLAD + "\n## 0.2.1\n\n- poprawka\n", encoding="utf-8")
+
+    wynik = subprocess.run(
+        [
+            sys.executable,
+            str(SKRYPT),
+            "--tag",
+            "v0.2.1",
+            "--sha",
+            SHA,
+            "--changelog",
+            str(plik),
+            "--pyproject",
+            str(_pyproject(tmp_path, "0.2.0")),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert wynik.returncode == 1
+    assert wynik.stdout == ""
+    assert "nie zgadza się z wersją w pyproject.toml (0.2.0)" in wynik.stderr
+
+
 def test_skrypt_z_wiersza_polecen_drukuje_notke(tmp_path: Path) -> None:
     plik = tmp_path / "CHANGELOG.md"
     plik.write_text(PRZYKLAD, encoding="utf-8")
 
     wynik = subprocess.run(
-        [sys.executable, str(SKRYPT), "--tag", "v0.2.0", "--sha", SHA, "--changelog", str(plik)],
+        [
+            sys.executable,
+            str(SKRYPT),
+            "--tag",
+            "v0.2.0",
+            "--sha",
+            SHA,
+            "--changelog",
+            str(plik),
+            "--pyproject",
+            str(_pyproject(tmp_path, "0.2.0")),
+        ],
         capture_output=True,
         text=True,
         check=False,
