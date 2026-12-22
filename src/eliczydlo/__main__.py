@@ -1303,6 +1303,8 @@ def _polecenie_ksiegi_dekret_ksieguj(args: argparse.Namespace) -> int:
         typ_dowodu=args.typ_dowodu,
         uzasadnienie_dowodu=args.uzasadnienie_dowodu,
         wykaz_dowodow=args.wykaz_dowodow,
+        numer_dowodu=args.numer_dowodu,
+        data_dowodu=None if args.data_dowodu is None else date.fromisoformat(args.data_dowodu),
     )
     print(f"Dekret {dekret_id} zaksięgowany ({len(pozycje)} pozycji).")
     conn.close()
@@ -16396,6 +16398,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--wykaz-dowodow",
         default=None,
         help="dowody źródłowe objęte dowodem zbiorczym, każdy wymieniony pojedynczo (art. 20 ust. 3 pkt 1)",
+    )
+    ksiegi_dekret_ksieguj.add_argument(
+        "--numer-dowodu",
+        default=None,
+        help="numer dowodu księgowego, gdy dekret nie ma dokumentu w kartotece (UoR art. 23 ust. 2 pkt 2); z --dokument-id odmowa",
+    )
+    ksiegi_dekret_ksieguj.add_argument(
+        "--data-dowodu",
+        default=None,
+        help="data dowodu w RRRR-MM-DD, gdy jest inna niż data operacji; wymaga --numer-dowodu",
     )
 
     ksiegi_dekret_sprzedaz = ksiegi_dekret_sub.add_parser(
