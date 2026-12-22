@@ -205,17 +205,30 @@ def test_post_zapisuje_skladki_wspolnika_i_pokazuje_odliczenie(klient, csrf_sesj
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 def test_poprawka_pokazuje_dane_wybranego_wspolnika(klient, csrf_sesji, ustawienia):
-    # Wspólnik na skali: poprawka ma pokazać jego udział, datę i formę zamiast domyślnej wartości.
+    # Dwaj wspólnicy o różnym udziale, dacie i formie: poprawka z ?wybrany=2 ma pokazać dane drugiego,
+    # a nie pierwszego z listy. Wspólnik nr 1 to Anna (1/2, skala), nr 2 to Jan (1/3, liniowy, od 2027-02-01).
     assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2", forma="skala").status_code == 200
+    assert (
+        _dodaj(
+            klient,
+            csrf_sesji,
+            nazwa="Jan Testowy",
+            udzial="1/3",
+            forma="liniowy",
+            token="token-dodaj-jan-0123456789abcdef",
+            obowiazuje_od="2027-02-01",
+        ).status_code
+        == 200
+    )
 
-    odp = klient.get("/wspolnicy-spolki?wybrany=1")
+    odp = klient.get("/wspolnicy-spolki?wybrany=2")
 
     assert odp.status_code == 200
-    assert 'value="1/2"' in odp.text
-    assert 'value="2027-01-01"' in odp.text
-    assert '<option value="skala" selected>skala</option>' in odp.text
-    assert '<option value="" selected>wybierz formę</option>' in odp.text
-    assert "Anna Testowa, nr 1, od 2027-01-01, do bez końca" in odp.text
+    assert 'value="1/3"' in odp.text
+    assert 'value="2027-02-01"' in odp.text
+    assert '<option value="liniowy" selected>liniowy</option>' in odp.text
+    assert '<option value="2" selected>Jan Testowy, nr 2, od 2027-02-01, do bez końca</option>' in odp.text
+    assert '<option value="1" selected>' not in odp.text
 
 
 def test_odmowa_zwalnia_token_i_poprawiony_udzial_wykonuje_sie_tym_samym_formularzem(klient, csrf_sesji, ustawienia):
