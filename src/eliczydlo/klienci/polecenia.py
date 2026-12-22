@@ -2529,9 +2529,10 @@ def zapisz_raport_kasy(
     potwierdz_druga_kase: bool = False,
 ) -> uslugi_rejestr_vat.WynikRaportuKasy:
     """Raport dobowy z kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy`, okno i strona.
-    `cfg` stoi pierwszy jak przy pozostałych zleceniach okna; usluga go nie potrzebuje.
-    Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
+    `cfg` stoi pierwszy jak przy pozostałych zleceniach okna; usluga go potrzebuje, bo od rodzaju ksiąg
+    zależy, czy miesiąc jest zamknięty. Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
     return uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg,
         conn,
         kontekst=kontekst,
         data_raportu=data_raportu,
@@ -2545,7 +2546,7 @@ def usun_raport_kasy(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str
 ) -> str:
     """Usunięcie błędnego raportu kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy-usun`, okno i strona.
-    Zwraca numer usuniętego raportu."""
+    Zwraca komunikat z numerem usuniętego raportu (i zdaniem o korekcie, gdy JPK za miesiąc jest złożony)."""
     return uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=kontekst, dowod=dowod)
 
 

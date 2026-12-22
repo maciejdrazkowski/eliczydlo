@@ -171,6 +171,7 @@ class WynikRaportuKasy:
 
 
 def zapisz_raport_kasy(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -184,12 +185,16 @@ def zapisz_raport_kasy(
     Jedna funkcja dla wiersza polecenia, okna i strony: wszystkie wejścia idą jako napisy
     z formularza. Pusta stawka i pusta kwota to odmowa, nie wartość domyślna (reguła 5).
     Gdy sprzedaż konsumentów w roku poprzednim przekroczyła próg zwolnienia, wynik niesie
-    ostrzeżenie, bo zwolnienia z obowiązku kas na ten rok nie ma.
+    ostrzeżenie, bo zwolnienia z obowiązku kas na ten rok nie ma. Gdy JPK za miesiąc raportu jest
+    już złożony, wynik niesie zdanie o korekcie ewidencji (art. 109 ust. 3e ustawy o VAT).
+
+    Raport z zamkniętego miesiąca to odmowa: zapis zmieniłby rozliczony rejestr VAT, a program nie
+    ma wpisu korekty dla RO (`rejestr_vat.raport_kasy_zamkniety`).
 
     Ta sama data, stawka i kwota co wcześniejszy raport to odmowa, chyba że `potwierdz_druga_kase`
     mówi, że to druga kasa z tą samą kwotą (wtedy wpis przechodzi jako kolejny RO).
 
-    Odmowy: `rejestr_vat.raport_kasy` (dane), `NieprawidloweDaneError` (data, kwota)"""
+    Odmowy: `rejestr_vat.raport_kasy` (dane), `NieprawidloweDaneError` (data, kwota, zamknięty miesiąc)"""
     if not stawka.strip():
         raise NieprawidloweDaneError(
             "Podaj stawkę VAT raportu: 23, 8 albo 5.", kod="rejestr_vat.raport_kasy"
@@ -205,19 +210,29 @@ def zapisz_raport_kasy(
     with operacja(conn, kontekst):
         with transakcja(conn):
             raport = raport_kasy.przygotuj(data_raportu=dzien, stawka=stawka.strip(), brutto=kwota)
+            if czy_miesiac_zamkniety(cfg, conn, raport.okres):
+                raise NieprawidloweDaneError(
+                    f"Miesiąc {raport.okres} jest zamknięty, więc raport z {dzien.isoformat()} nie wchodzi do "
+                    "zamkniętego rejestru VAT. Nic nie zapisano: zapis zmieniłby rozliczony rejestr, a program "
+                    "nie wpisuje korekty raportu kasy.",
+                    kod="rejestr_vat.raport_kasy_zamkniety",
+                )
             rejestr_id, dowod = raport_kasy.zapisz(
                 conn, raport, potwierdzona_druga_kasa=potwierdz_druga_kase
             )
             przekroczenie = raport_kasy.sprzedaz_poza_zwolnieniem(conn, dzien.year)
+            jpk_zlozony = _jpk_zlozony_za_okres(conn, raport.okres)
 
-    uwaga = None
+    uwagi = []
     if przekroczenie is not None:
         prog = rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, date(dzien.year, 1, 1))
-        uwaga = (
+        uwagi.append(
             f"Zwolnienie z obowiązku prowadzenia ewidencji kasami nie przysługuje w {dzien.year} roku: "
             f"sprzedaż konsumentów w {dzien.year - 1} roku wyniosła {przekroczenie} zł, powyżej "
             f"{prog} zł (DU/2024/1902 § 3 ust. 1 pkt 1)."
         )
+    if jpk_zlozony:
+        uwagi.append(_KOREKTA_JPK)
     return WynikRaportuKasy(
         rejestr_id=rejestr_id,
         dowod=dowod,
@@ -226,8 +241,15 @@ def zapisz_raport_kasy(
         brutto=raport.brutto,
         netto=raport.netto,
         podatek=raport.podatek,
-        uwaga=uwaga,
+        uwaga=" ".join(uwagi) or None,
     )
+
+
+#: Zdanie dla okresu, za który JPK jest już złożony: zmiana ewidencji wymaga korekty (art. 109 ust. 3e).
+_KOREKTA_JPK = (
+    "Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
+    " (art. 109 ust. 3e ustawy o VAT)."
+)
 
 
 def _jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
@@ -269,10 +291,7 @@ def anuluj_dokument_wewnetrzny(
             jpk_zlozony = _jpk_zlozony_za_okres(conn, miesiac)
     komunikat = f"Anulowano {numer}. Poprawny dokument wystaw od nowa."
     if jpk_zlozony:
-        komunikat += (
-            " Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
-            " (art. 109 ust. 3e ustawy o VAT)."
-        )
+        komunikat += f" {_KOREKTA_JPK}"
     return komunikat
 
 
@@ -281,7 +300,8 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
 
     Odmawia, gdy numeru nie ma albo gdy miesiąc raportu jest zamknięty: raport z zamkniętego
     miesiąca wszedł już do rozliczenia VAT, więc jego usunięcie zmieniłoby zamknięty rejestr.
-    Wtedy błąd naprawia `storno_raportu_kasy`. Ślad zostaje w dzienniku zdarzeń. Zwraca numer usuniętego raportu."""
+    Wtedy błąd naprawia `storno_raportu_kasy`. Ślad zostaje w dzienniku zdarzeń. Gdy JPK za miesiąc
+    raportu jest już złożony, komunikat niesie zdanie o korekcie ewidencji. Zwraca komunikat z numerem raportu."""
     numer = dowod.strip()
     if not numer:
         raise NieprawidloweDaneError(
@@ -298,7 +318,11 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             raport_kasy.usun(conn, numer)
-    return numer
+            jpk_zlozony = _jpk_zlozony_za_okres(conn, okres)
+    komunikat = f"Usunięto raport {numer}. Ślad zostaje w dzienniku zdarzeń."
+    if jpk_zlozony:
+        komunikat += f" {_KOREKTA_JPK}"
+    return komunikat
 
 
 def storno_raportu_kasy(

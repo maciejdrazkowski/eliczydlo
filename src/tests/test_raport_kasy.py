@@ -25,6 +25,7 @@ from lxml import etree
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.jpk import dane, v7m
 from eliczydlo.rejestr_vat import raport_kasy
@@ -34,6 +35,8 @@ from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 _OKRES = "2026-12"
 _DATA = "2026-12-10"
+#: Podmiot JDG (KPiR) do zapisu RO: zamknięcie miesięcy sprawdza `cfg`, a te testy nie zamykają miesięcy.
+_CFG_JDG = Konfiguracja(katalog_glowny=Path("."), dane_surowe={"firma": {"forma_prawna": "jdg"}})
 
 
 @pytest.fixture
@@ -51,7 +54,7 @@ def _kontekst() -> Kontekst:
 
 def _zapisz(conn, **kwargs):
     domyslne = {"kontekst": _kontekst(), "data_raportu": _DATA, "brutto": "1230,00", "stawka": "23"}
-    return uslugi_rejestr_vat.zapisz_raport_kasy(conn, **(domyslne | kwargs))
+    return uslugi_rejestr_vat.zapisz_raport_kasy(_CFG_JDG, conn, **(domyslne | kwargs))
 
 
 def test_raport_1230_zl_brutto_23_procent_daje_netto_1000_i_vat_230():

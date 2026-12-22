@@ -64,7 +64,7 @@ def _zapisz(cfg, conn, **kwargs):
         "brutto": "1230,00",
         "stawka": "23",
     }
-    return uslugi_rejestr_vat.zapisz_raport_kasy(conn, **(domyslne | kwargs))
+    return uslugi_rejestr_vat.zapisz_raport_kasy(cfg, conn, **(domyslne | kwargs))
 
 
 def _liczba(conn, sql: str, *parametry: object) -> int:
