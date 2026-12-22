@@ -15,6 +15,7 @@ import hashlib
 import sqlite3
 import zipfile
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import teka as uslugi_teka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -434,4 +436,76 @@ def test_sprzedaz_kasowa_wpada_do_brakow_z_opisem_czesci_z_zaplat(
     assert wynik.braki == (
         "rejestr VAT za 2026-12, sprzedaż na metodzie kasowej: CSV ma całą kwotę w miesiącu wystawienia, "
         "JPK wykazuje części z zapłat (wierszy: 1).",
+    )
+
+
+def test_wnt_jest_na_liscie_z_kwotami_a_wycofane_nie(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
+) -> None:
+    """WNT 43 000 zł netto w grudniu, VAT 23 % = 9 890 zł (liczone ręcznie). CSV rejestru nabyć nie ma, więc teka
+    wymienia go z liczbą wierszy i kwotami. Wpis wycofany z tego samego miesiąca nie wchodzi ani do JPK, ani na listę."""
+    rv_nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-FV/2026/12/1",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 12, 10),
+        data_wystawienia=date(2026, 12, 10),
+        waluta="PLN",
+        kwota=Decimal("43000.00"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
+    )
+    wycofany = rv_nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-FV/2026/12/2",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 12, 11),
+        data_wystawienia=date(2026, 12, 11),
+        waluta="PLN",
+        kwota=Decimal("5000.00"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
+    )
+    rv_nabycie.wycofaj_nabycie(conn, nabycie_id=wycofany.id, uzasadnienie="zła kwota")
+    conn.commit()
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert wynik.braki == (
+        "rejestr VAT za 2026-12, WNT: w CSV rejestru ich nie ma, JPK zbiera je osobno "
+        "(wierszy: 1, netto 43000,00 zł, VAT 9890,00 zł).",
+    )
+
+
+def test_czesc_zaplaty_za_fakture_z_innego_okresu_jest_na_liscie(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
+) -> None:
+    """Faktura z listopada na metodzie kasowej, zapłacona 10.12 kwotą 615,00 zł brutto. JPK grudnia wykazuje tę część,
+    CSV grudnia nie ma jej wcale, więc teka wymienia ją z liczbą wierszy."""
+    id_faktury = _dodaj_fakture(
+        conn, tmp_path, numer="FV/2026/11/5", rok=2026, nr_w_roku=5, data="2026-11-25"
+    )
+    conn.execute("UPDATE rejestr_vat_sprzedaz SET kasowa = 1 WHERE faktura_sprzedazy_id = ?", (id_faktury,))
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2026-12-10', '615.00')",
+        (id_faktury,),
+    )
+    conn.commit()
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert wynik.braki == (
+        "rejestr VAT za 2026-12, części z zapłat metody kasowej za faktury sprzedaży z innych okresów: "
+        "w CSV rejestru ich nie ma, JPK zbiera je osobno (wierszy: 1).",
     )
