@@ -1485,3 +1485,30 @@ def test_spolka_wynagrodzenie_wyplacone_po_terminie_daje_nkup_i_koszt_w_dniu_wyp
         ("2026-11-30", "nkup", 600000),
         ("2026-12-18", "koszt_podatkowy_spoza_ksiag", 600000),
     ]
+
+
+def test_usuniecie_wplaty_domykajacej_wskazuje_tylko_pozniejsza_wplate(spolka_z_lista):
+    """Należne 3815,67. Wpłata 2000,00 (20.01) nie domyka. Wpłata 1815,67 (25.01) domyka, więc odwrócenie
+    jest z 25.01.2027 (2000,00 + 1815,67 = 3815,67). Wpłata 2000,00 (28.01) jest późniejsza.
+    Odmowa usunięcia domykającej wskazuje tylko późniejszą, bo wpłata z 20.01 do dnia odwrócenia nie domyka
+    należnych. Po usunięciu późniejszej i domykającej odwrócenie znika, a nkup 1769,70 (176970 gr) zostaje."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="2000,00")
+    domykajaca = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="1815,67")
+    pozniejsza = _zaplac(cfg, conn, data_tekst="2027-01-28", kwota_tekst="2000,00")
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-25", 176970)]
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.usun_wplate(
+            cfg, conn, domykajaca.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+        )
+    assert blad.value.kod == "podatki.wplata_odwrocenie_nkup_pozniejsze"
+    assert f"usuń wpłaty #{pozniejsza.wplata_id}, potem wpłatę {domykajaca.wplata_id}" in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 3
+
+    uslugi_podatki.usun_wplate(cfg, conn, pozniejsza.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"))
+    uslugi_podatki.usun_wplate(cfg, conn, domykajaca.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"))
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    assert _odwrocenia_nkup(conn) == []
+    assert _roznice_nkup(conn) == 1

@@ -68,12 +68,13 @@ def cofnij_przy_usunieciu_wplaty(
             kod="podatki.wplata_odwrocenie_zamkniety_okres",
         )
     if sum((kwota for _, kwota, _ in inne), Decimal("0")) >= nalezne:
-        inne_ids = ", ".join(f"#{id_}" for id_, _, _ in inne)
+        # Wpłaty do dnia odwrócenia nie domykają należnych (sprawdzono wyżej), więc przeszkadzają tylko późniejsze.
+        pozniejsze_ids = ", ".join(f"#{id_}" for id_, _, data in inne if data > data_ujecia)
         raise NieprawidloweDaneError(
-            f"Wpłata {wplata.id} wywołała odwrócenie nkup za DRA {wplata.okres} ({opis}). Należne "
-            f"domykają inne wpłaty tego okresu ({inne_ids}), więc program nie przenosi odwrócenia "
-            "na inną datę.\n"
-            f"CO ZROBIĆ: usuń wpłaty {inne_ids}, potem wpłatę {wplata.id}, a wpłaty {inne_ids} wpisz "
+            f"Wpłata {wplata.id} wywołała odwrócenie nkup za DRA {wplata.okres} ({opis}). Wpłaty tego okresu "
+            f"do dnia {data_ujecia:%d.%m.%Y} nie domykają należnych, a późniejsze ({pozniejsze_ids}) domykają, "
+            "więc program nie przenosi odwrócenia na inną datę.\n"
+            f"CO ZROBIĆ: usuń wpłaty {pozniejsze_ids}, potem wpłatę {wplata.id}, a wpłaty {pozniejsze_ids} wpisz "
             "ponownie. Zapis wpłaty, która domyka należne, odtwarza odwrócenie w jej dniu. Korekty "
             f"nr {roznica_id} nie usuwa się ręcznie, bo to usunięcie wpłaty zdejmuje ją razem z nkup.",
             kod="podatki.wplata_odwrocenie_nkup_pozniejsze",
