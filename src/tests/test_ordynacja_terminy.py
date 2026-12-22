@@ -140,18 +140,22 @@ def test_oplata_interpretacji_7_dni_od_zlozenia_art_14f():
 
 
 @pytest.mark.parametrize(
-    ("zmiana", "rozliczenie", "oczekiwany"),
+    ("zmiana", "rozliczenie", "koniec_roku", "oczekiwany"),
     [
-        # art. 14m § 2 pkt 1: koniec roku podatkowego, w którym doręczono zmienioną interpretację.
-        (date(2027, 5, 10), "roczne", date(2027, 12, 31)),
+        # art. 14m § 2 pkt 1: koniec roku podatkowego, w którym doręczono zmienioną interpretację (osoba fizyczna: 31.12).
+        (date(2027, 5, 10), "roczne", date(2027, 12, 31), date(2027, 12, 31)),
+        # Spółka z rokiem podatkowym 01.07.2026 do 30.06.2027: ochrona do 30.06.2027, nie do 31.12.2027.
+        (date(2027, 5, 10), "roczne", date(2027, 6, 30), date(2027, 6, 30)),
+        # Brak okresu obrotowego: koniec roku nieznany, więc ochrony nie liczy się z zgadniętej daty.
+        (date(2027, 5, 10), "roczne", None, None),
         # pkt 2: koniec kwartału (30.06.2027) i kwartał następny (30.09.2027).
-        (date(2027, 5, 10), "kwartalne", date(2027, 9, 30)),
+        (date(2027, 5, 10), "kwartalne", None, date(2027, 9, 30)),
         # pkt 3: koniec miesiąca (31.12.2027) i miesiąc następny (31.01.2028).
-        (date(2027, 12, 5), "miesieczne", date(2028, 1, 31)),
+        (date(2027, 12, 5), "miesieczne", None, date(2028, 1, 31)),
     ],
 )
-def test_ochrona_po_zmianie_interpretacji_art_14m(zmiana, rozliczenie, oczekiwany):
-    assert r.koniec_ochrony_interpretacji(zmiana, rozliczenie) == oczekiwany
+def test_ochrona_po_zmianie_interpretacji_art_14m(zmiana, rozliczenie, koniec_roku, oczekiwany):
+    assert r.koniec_ochrony_interpretacji(zmiana, rozliczenie, koniec_roku) == oczekiwany
 
 
 def test_mdr_stosowania_za_2026_do_konca_kwietnia_2027_art_86j():

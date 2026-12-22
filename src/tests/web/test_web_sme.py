@@ -16,6 +16,8 @@ from tests.web.test_web_faktury_sprzedaz_kreator import _dane_wystawienia, _form
 
 ADRES = "/sme"
 NUMER_EX = "PL123456EX"
+# Nabywca z DE z numerem VAT UE: usługa i WDT są opodatkowane w DE, więc zwolnienie SME w DE dotyczy tej sprzedaży.
+_NABYWCA_DE = {"nabywca_kod_kraju": "DE", "nabywca_rodzaj_id": "vat_ue", "vat_ue_posrednik": "nie", "nabywca_nip": "123456789"}
 
 
 def _zasiej_zwolnienie(ustawienia, baza_ksiegowa) -> None:
@@ -81,8 +83,13 @@ def test_zapis_numeru_ex_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesji, u
         numer_ex="pl123456ex", panstwa="de, cz", od="2026-01-01",
     )
     assert odp.status_code == 200 and "Zapisano numer EX PL123456EX" in odp.text
-    assert wiersze(ustawienia, "SELECT numer_ex, panstwa, od FROM zwolnienie_sme") == [
-        (NUMER_EX, "CZ,DE", "2026-01-01"),
+    # Numer EX z początkiem i końcem (migracja 0367), państwa z własnymi datami w `zwolnienie_sme_panstwo`.
+    assert wiersze(ustawienia, "SELECT numer_ex, numer_od, numer_do FROM zwolnienie_sme") == [
+        (NUMER_EX, "2026-01-01", None),
+    ]
+    assert wiersze(ustawienia, "SELECT panstwo, od, do FROM zwolnienie_sme_panstwo ORDER BY panstwo") == [
+        ("CZ", "2026-01-01", None),
+        ("DE", "2026-01-01", None),
     ]
     assert liczba_dziennika(ustawienia, "zwolnienie_sme_zapisane") == przed + 1
 
@@ -289,12 +296,14 @@ def test_faktura_z_panstwem_z_listy_trafia_do_kolejki(klient, konto, csrf_sesji,
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
     _zasiej_kurs(ustawienia, baza_ksiegowa)
 
-    podsumowanie = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, zwolnienie_sme_kraj="DE"))
+    podsumowanie = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, zwolnienie_sme_kraj="DE", **_NABYWCA_DE)
+    )
     assert podsumowanie.status_code == 200 and "nie jest na liście" not in podsumowanie.text
 
     wystawienie = klient.post(
         "/faktury-sprzedaz/nowa/wystaw",
-        data=_dane_wystawienia(csrf_sesji, podsumowanie.text, zwolnienie_sme_kraj="DE"),
+        data=_dane_wystawienia(csrf_sesji, podsumowanie.text, zwolnienie_sme_kraj="DE", **_NABYWCA_DE),
     )
     assert wystawienie.status_code == 200, wystawienie.text
     assert wiersze(ustawienia, "SELECT count(*) FROM kolejka_zadan") == [(1,)]

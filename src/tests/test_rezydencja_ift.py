@@ -19,6 +19,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.place import pit11 as place_pit11
@@ -34,10 +35,24 @@ from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 @pytest.fixture
 def spolka(dwa_podmioty_jdg_i_spolka):
+    """Spółka z rokiem kalendarzowym 2026 jako jedynym okresem obrotowym (IFT-2R liczy się po okresie)."""
     wynik = dwa_podmioty_jdg_i_spolka.spolka
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
     conn.row_factory = sqlite3.Row
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def spolka_rok_obrotowy_lipiec(dwa_podmioty_jdg_i_spolka):
+    """Spółka z rokiem obrotowym 01.07.2026–30.06.2027 zamiast roku kalendarzowego."""
+    wynik = dwa_podmioty_jdg_i_spolka.spolka
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    conn.row_factory = sqlite3.Row
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
     yield cfg, conn
     conn.close()
 
@@ -301,7 +316,7 @@ def test_nierezydent_osoba_prawna_daje_ift2r_z_terminem_31_marca(spolka):
 
 
 def test_ift2r_zostaje_w_skrzynce_po_terminie_ift1r(spolka):
-    """Po 1.03.2027 r. IFT-1R przepada, ale IFT-2R ma osobny termin 31.03.2027 r."""
+    """Po 1.03.2027 r. termin IFT-1R minął, ale IFT-2R ma osobny termin 31.03.2027 r.: 20.03 pozycja IFT-2R jest w skrzynce."""
     cfg, conn = spolka
     _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
     _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"))
@@ -897,7 +912,7 @@ def test_wyplata_z_umowy_po_samej_nazwie_zostaje_pytaniem_w_skrzynce(spolka):
 
 def test_ift2r_po_terminie_zostaje_do_zlozenia(spolka):
     """Dywidenda 50 000 zł dla spółki z DE za 2026 r., podatek 19 % = 9 500 zł. Termin IFT-2R to 31.03.2027 r.;
-    2.04.2027 r. w rejestrze złożeń nic nie ma, więc pozycja zostaje jako „Do decyzji” z 2 dniami po terminie.
+    2.04.2027 r. w rejestrze złożeń nic nie ma, więc pozycja zostaje w „Terminach” z 2 dniami po terminie.
     Przed poprawką po 31.03 znikała bez wzmianki, a obowiązek przepadał po cichu, tak jak przy IFT-1R."""
     cfg, conn = spolka
     _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
@@ -906,7 +921,7 @@ def test_ift2r_po_terminie_zostaje_do_zlozenia(spolka):
     pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 4, 2))
 
     assert [(p.identyfikator, p.termin, p.kategoria, p.termin_tekst) for p in pozycje] == [
-        ("placowe:ift2r:2026:nierezydent", date(2027, 3, 31), "Do decyzji", "Po terminie od 2 dni")
+        ("placowe:ift2r:2026:nierezydent", date(2027, 3, 31), "Terminy", "Po terminie od 2 dni")
     ]
     assert "9500" in pozycje[0].zdanie
     assert "--rodzaj IFT-2R --okres 2026" in pozycje[0].zdanie
@@ -930,3 +945,110 @@ def test_ift2r_znika_po_zlozeniu_w_rejestrze(spolka):
 
     assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 20)) == ()
     assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 4, 2)) == ()
+
+
+def test_ift2r_idzie_po_okresie_obrotowym_spolki_a_termin_3_miesiace_po_jego_koncu(spolka_rok_obrotowy_lipiec):
+    """Okres 01.07.2026–30.06.2027. Dywidenda 10 000 zł wypłacona 15.07.2026 r. dla spółki z DE: podatek 19 % = 1 900 zł.
+    Wypłata wchodzi do IFT-2R okresu 2026/2027, a nie roku kalendarzowego 2026. Termin to koniec trzeciego miesiąca po
+    30.06.2027 r., czyli 30.09.2027 r. (art. 26 ust. 3a CIT; rok podatkowy to 12 miesięcy, art. 8 ust. 1 CIT). Skrzynka
+    1.08.2027 r. pokazuje ten termin, a nie 31.03.2028 r."""
+    cfg, conn = spolka_rok_obrotowy_lipiec
+    _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
+    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka")
+
+    assert uslugi_ift.zestawienie(cfg, conn, 2026).ift2r == ()
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2027)
+    assert [(g.okres.data_od, g.okres.data_do, g.termin) for g in zestawienie.ift2r] == [
+        (date(2026, 7, 1), date(2027, 6, 30), date(2027, 9, 30))
+    ]
+    assert [(w.wspolnik, str(w.kwota), str(w.pit)) for w in zestawienie.ift2r[0].wyplaty] == [
+        ("Spółka Niemiecka", "10000", "1900")
+    ]
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 8, 1))
+    assert [(p.identyfikator, p.termin) for p in pozycje] == [
+        ("placowe:ift2r:2026-07-01:2027-06-30:nierezydent", date(2027, 9, 30))
+    ]
+
+
+def test_osoba_prawna_bez_okresu_obrotowego_dostaje_pytanie_zamiast_ift2r(spolka):
+    """Spółka ma okres 2026. Dywidenda 10 000 zł wypłacona 10.02.2027 r. dla spółki z DE nie ma okresu obejmującego
+    ten dzień, więc nie wiadomo, który rok podatkowy i który IFT-2R. Program nie zgaduje: wypłata trafia do `bez_okresu`,
+    a IFT-2R nie powstaje. Podatek 19 % = 1 900 zł."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
+    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", data_wyplaty=date(2027, 2, 10))
+
+    zestawienie = uslugi_ift.zestawienie(cfg, conn, 2027)
+    assert zestawienie.ift2r == ()
+    assert [(w.wspolnik, str(w.kwota), str(w.pit)) for w in zestawienie.bez_okresu] == [
+        ("Spółka Niemiecka", "10000", "1900")
+    ]
+    assert "bez okresu obrotowego" in uslugi_ift.linie_zestawienia(zestawienie)[0]
+
+
+def test_ift1r_osoby_fizycznej_po_terminie_zostaje_w_skrzynce(spolka):
+    """Osoba fizyczna nierezydent, dywidenda 10 000 zł, podatek 19 % = 1 900 zł (art. 30a ust. 1 pkt 4 PIT). IFT-1R za
+    2026 r. do 1.03.2027 r. Dnia 20.03.2027 r. termin minął 19 dni wcześniej: pozycja zostaje z etykietą po terminie,
+    bo program nie widzi złożenia IFT-1R i nie może uznać, że nic nie zalega."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn)
+    _dywidenda(cfg, conn)
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 20))
+
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift1r:2026:nierezydent"]
+    assert pozycje[0].termin == date(2027, 3, 1)
+    assert pozycje[0].kategoria == "Terminy"
+    assert pozycje[0].termin_tekst == "Po terminie od 19 dni"
+    assert "10000" in pozycje[0].zdanie and "1900" in pozycje[0].zdanie
+
+
+def test_pytanie_bez_rezydencji_zostaje_po_terminie_ift1r(spolka):
+    """Dywidenda 10 000 zł dla wspólnika bez wpisanej rezydencji. 2.03.2027 r. termin IFT-1R (1.03) minął wczoraj, a
+    pytanie zostaje: nie wiadomo, czy składać IFT-1R albo IFT-2R. Od 1.03 do 10.04.2027 r. to 40 dni, pytanie dalej jest."""
+    cfg, conn = spolka
+    _dywidenda(cfg, conn, wspolnik="Wspólnik Bez Odpowiedzi")
+
+    wczoraj = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2))
+    assert [p.identyfikator for p in wczoraj] == ["placowe:ift1r:2026:bez-rezydencji"]
+    assert wczoraj[0].kategoria == "Do decyzji"
+    assert wczoraj[0].termin_tekst == "Po terminie od wczoraj"
+
+    pozniej = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 4, 10))
+    assert [p.identyfikator for p in pozniej] == ["placowe:ift1r:2026:bez-rezydencji"]
+    assert pozniej[0].termin == date(2027, 3, 1)
+    assert pozniej[0].termin_tekst == "Po terminie od 40 dni"
+
+
+def test_ift2r_spolki_po_terminie_zostaje_w_skrzynce(spolka):
+    """Spółka nierezydent, dywidenda 50 000 zł, podatek 19 % = 9 500 zł. IFT-2R za 2026 r. do 31.03.2027 r. Dnia
+    10.04.2027 r. termin minął 10 dni wcześniej: pozycja zostaje z etykietą po terminie."""
+    cfg, conn = spolka
+    _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
+    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"))
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 4, 10))
+
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift2r:2026:nierezydent"]
+    assert pozycje[0].termin == date(2027, 3, 31)
+    assert pozycje[0].termin_tekst == "Po terminie od 10 dni"
+    assert "50000" in pozycje[0].zdanie and "9500" in pozycje[0].zdanie
+
+
+def test_rozbieznosc_po_terminie_ift1r_zostaje_w_skrzynce(spolka):
+    """Dzielo 3 000 zł z CZ zatwierdzone z ryczałtem 600 zł (3 000 x 20 %, art. 29 ust. 1 pkt 1 PIT), potem wpis PL: rozbieżność.
+    Dnia 20.03.2027 r. termin IFT-1R (1.03) minął 19 dni wcześniej, a rozbieżność zostaje w skrzynce jako po terminie."""
+    cfg, conn = spolka
+    umowa_id = _umowa_dzielo(cfg, conn)
+    osoba = _osoba_umowy(conn, umowa_id)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="CZ", ubezpieczony_id=osoba)
+    _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=osoba)
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 20))
+
+    assert [p.identyfikator for p in pozycje] == ["placowe:ift1r:2026:rozbiezne"]
+    assert pozycje[0].kategoria == "Do decyzji"
+    assert pozycje[0].termin == date(2027, 3, 1)
+    assert pozycje[0].termin_tekst == "Po terminie od 19 dni"
+    assert "600" in pozycje[0].zdanie

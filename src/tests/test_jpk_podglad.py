@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -512,6 +513,7 @@ def _zasiej_rejestry(conn: sqlite3.Connection) -> None:
 
 def test_plik_wygenerowany_przez_program_jest_zgodny(conn, cfg):
     _zasiej_rejestry(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     podglad_wynik = podglad.przejrz_jpk(wynik.xml_bytes, nazwa_pliku="JPK_V7M_2026-10.xml")
     assert podglad_wynik.zgodne is True, podglad_wynik.rozbieznosci
@@ -522,7 +524,7 @@ def test_plik_wygenerowany_przez_program_jest_zgodny(conn, cfg):
     assert dict(podglad_wynik.podmiot)["NIP"] == "1122003017"
     assert dict(podglad_wynik.naglowek)["Kod urzędu skarbowego"] == _KOD_URZEDU_TESTOWY
     tekst = podglad_wynik.tekst()
-    assert "Kontrola: pola P_ i sumy kontrolne zgadzają się z ewidencją." in tekst
+    assert "Kontrola: sprawdzone pola P_ i sumy kontrolne zgadzają się z ewidencją." in tekst
     assert "P_19 Wysokość podstawy opodatkowania" in tekst
     assert "P_51 Wysokość podatku podlegająca wpłacie do urzędu skarbowego: 2070" in tekst
 
@@ -637,6 +639,7 @@ def test_upo_bez_dowodu_zlozenia_to_odmowa(nazwa, fragment):
 def test_usluga_czyta_upo_z_dysku_i_z_wiersza_wysylki(conn, cfg, tmp_path: Path):
     # Wysyłka ma klucz obcy do deklaracji, więc najpierw plik wygenerowany.
     _zasiej_rejestry(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     plik = tmp_path / "upo.xml"
     plik.write_bytes(_UPO)
@@ -671,3 +674,25 @@ def test_usluga_czyta_upo_z_dysku_i_z_wiersza_wysylki(conn, cfg, tmp_path: Path)
     prod = uslugi_jpk.podglad_upo_wysylki(conn, _OKRES)
     assert prod is not None
     assert prod.uwaga is None
+
+
+def test_pole_bez_wzoru_jest_wymienione_zamiast_zgody_z_ewidencja():
+    """Plik z P_51 = 0, a podatek 2300 - 230 = 2070 zł (liczone ręcznie). P_51 nie ma wzoru w programie, więc
+    kontrola go nie obejmuje: komunikat ma go wymienić, a nie zakończyć samym „zgadzają się”.
+    Przed poprawką pola nie było na liście, bo lista nie istniała."""
+    bajty = _jpk(
+        pola={**_pola_rekeczne(), "P_51": "0"},
+        sprzedaz=[_SPRZEDAZ_23, _SPRZEDAZ_ZW],
+        zakup=[_ZAKUP],
+        podatek_nalezny="2300.00",
+        podatek_naliczony="230.00",
+    )
+    wynik = podglad.przejrz_jpk(bajty)
+
+    assert wynik.zgodne is True
+    kody = [linia.split(" ", 1)[0] for linia in wynik.nie_objete]
+    assert "P_51" in kody
+    assert any(linia.startswith("P_51 ") and linia.endswith(": 0 zł") for linia in wynik.nie_objete)
+    assert not {"P_19", "P_37", "P_38", "P_48"} & set(kody)
+    assert "Pola w pliku, których kontrola nie objęła" in wynik.tekst()
+    assert "Kontrola: sprawdzone pola P_ i sumy kontrolne zgadzają się z ewidencją." in wynik.tekst()

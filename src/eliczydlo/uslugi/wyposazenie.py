@@ -14,8 +14,10 @@ import sqlite3
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.wyposazenie import model
 from eliczydlo.wyposazenie.model import Wyposazenie
@@ -29,6 +31,7 @@ __all__ = [
 
 
 def dodaj(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -45,7 +48,12 @@ def dodaj(
     Brak któregokolwiek z pięciu pól obowiązkowych to
     `wyposazenie.zle_dane` z nazwą pola i flagą, którą je podać — PRZED
     jakimkolwiek zapisem, więc po odmowie nie zostaje ani wiersz, ani
-    wpis dziennika."""
+    wpis dziennika.
+
+    Ewidencja towarzyszy KPiR (kolumna 15 księgi), więc podmiot na księgach handlowych dostaje
+    odmowę PRZED zapisem. Ta sama brama stoi przed poleceniem CLI, a strona i okno pokazują to
+    pole tylko podmiotom z KPiR."""
+    uslugi_kpir.wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         with transakcja(conn):
             id_wiersza = model.zapisz(

@@ -25,7 +25,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.bledy import BladFormularzaFakturyError, KonfiguracjaError
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.fa3 import buduj_fa3
-from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury, dzien_kursu_vat
 from eliczydlo.klienci.formularze_faktury import (
     PolaFaktury,
     WierszPozycji,
@@ -271,6 +271,46 @@ def przechwyt(request, tmp_path, monkeypatch):
         return zlapane[0]("FS/7/2027")
 
     return uruchom
+
+def test_art19a_bez_terminu_platnosci_odmawia_przed_numerem() -> None:
+    """C075#3: usługa z art. 19a ust. 5 pkt 4 bez terminu płatności. Obowiązek VAT z upływu terminu
+    (ust. 7) nie ma wtedy daty, więc program odmawia przed rezerwacją numeru i nie zgaduje."""
+    pozycje = pozycje_z_wierszy([_WIERSZ])
+    with pytest.raises(BladFormularzaFakturyError):
+        przygotuj_dane_faktury(
+            _pola(usluga_art19a_5pkt4=True, termin_platnosci=None),
+            pozycje,
+            rok_rozpoczecia_dzialalnosci=2026,
+        )
+
+
+def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
+    """Najem wystawiony 28.09.2026 (poniedziałek), sprzedaż 31.10.2026 (sobota), termin 30.10.2026.
+    Art. 19a ust. 5 pkt 4: obowiązek VAT z wystawienia, czyli 28.09, a kurs z dnia roboczego przed nim,
+    czyli piątek 25.09. Bez flagi obowiązek to data sprzedaży 31.10 i kurs z 30.10. Bez poprawki
+    konstruktor `PolaFaktury` nie zna pola i test pada już na `_pola`."""
+    pozycje = pozycje_z_wierszy([_WIERSZ])
+    pola = _pola(
+        data_wystawienia="2026-09-28",
+        data_sprzedazy="2026-10-31",
+        usluga_art19a_5pkt4=True,
+        termin_platnosci="2026-10-30",
+    )
+    dane = przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=2026)("FS/1/2026")
+    assert dane.usluga_art19a_5pkt4 is True
+    assert dzien_kursu_vat(
+        dane.data_sprzedazy,
+        dane.data_wystawienia,
+        usluga_budowlana=False,
+        usluga_art19a_5pkt4=True,
+        termin_platnosci=dane.termin_platnosci,
+    ) == date(2026, 9, 25)
+    assert dzien_kursu_vat(
+        dane.data_sprzedazy,
+        dane.data_wystawienia,
+        usluga_budowlana=False,
+    ) == date(2026, 10, 30)
+
 
 def _dane_ze_wspolnej(*, termin: str | None) -> DaneFaktury:
     pozycje = pozycje_z_wierszy(

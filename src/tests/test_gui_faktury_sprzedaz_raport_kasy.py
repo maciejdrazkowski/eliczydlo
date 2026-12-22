@@ -167,3 +167,45 @@ def test_odmowa_uslugi_pokazuje_blad_i_odblokowuje_ekran(
     assert ekran._zajety is False
     assert ekran._zlecenia_w_locie == 0
     assert ekran._przycisk_raport_kasy.isEnabled()
+
+
+def test_storno_raportu_kasy_z_okna_pokazuje_komunikat_i_zapisuje_storno(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Storno z okna: numer raportu i dzień storna z dwóch okien tekstowych idą do usługi, a jej wynik
+    (napis z numerem storna) ląduje w oknie informacyjnym jako tekst. Raport 1230,00 zł brutto na 23 %
+    to netto 1000,00 zł i VAT 230,00 zł; storno z 11.12.2026 to RO/2026/0002 z kwotami ze znakiem minus."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran, _otwarte = _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_RAPORT_KASY,
+    ):
+        ekran._przycisk_raport_kasy.click()
+
+    odpowiedzi = iter([("RO/2026/0001", True), ("2026-12-11", True)])
+    monkeypatch.setattr(
+        ekran_modul.QInputDialog, "getText", staticmethod(lambda *_a, **_k: next(odpowiedzi))
+    )
+    assert ekran._przycisk_storno_raportu_kasy.isEnabled()
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_STORNO_RAPORT_KASY,
+    ):
+        ekran._przycisk_storno_raportu_kasy.click()
+
+    komunikat = zapadka_okien_bledu.statyczne[-1]
+    assert komunikat.metoda == "information"
+    assert komunikat.tekst.startswith("Storno RO/2026/0002 raportu RO/2026/0001 wpisane w okresie 2026-12")
+    stan = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT dowod_sprzedazy, k_19, k_20 FROM rejestr_vat_raport_kasy ORDER BY dowod_sprzedazy"
+        ).fetchall(),
+    )
+    assert [(n, Decimal(a), Decimal(b)) for n, a, b in stan] == [
+        ("RO/2026/0001", Decimal("1000.00"), Decimal("230.00")),
+        ("RO/2026/0002", Decimal("-1000.00"), Decimal("-230.00")),
+    ]
