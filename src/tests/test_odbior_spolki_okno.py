@@ -47,11 +47,11 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
 from eliczydlo.core import config as core_config
-from eliczydlo.core import db
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.okno_glowne import OknoGlowne
@@ -59,7 +59,6 @@ from eliczydlo.gui.screens.pulpit import EkranPulpit
 from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import KontekstPowloki, WatekBazy
-from eliczydlo.uslugi import cit as uslugi_cit
 from tests.test_odbior_spolki_end_to_end import (
     PrzebiegCli,
     terminy_skrzynki_do_pulpitu,
@@ -98,7 +97,28 @@ def test_okno_spolki_po_obiegu_pokazuje_zaliczke_cit_bez_okna_bledu(
     fakturą sprzedaży wystawioną przez `faktury wystaw`, dekretem zakupu,
     odpisem amortyzacyjnym i domkniętym miesiącem. To jest różnica, którą
     wnosi: krok 4 liczy się tu z ksiąg, które przeszły cały łańcuch,
-    a nie z jednego dekretu wstawionego pod test."""
+    a nie z jednego dekretu wstawionego pod test.
+
+    Kwoty liczone RĘCZNIE z dokumentów fixture (wydruk CLI ani usługa nie są źródłem):
+
+    CIT, dochód narastająco do miesiąca M, stawka 9% (art. 19 ust. 1 pkt 2 ustawy o CIT):
+      przychód: faktura sprzedaży z dnia M, netto 1 000,00 zł (VAT 230,00 zł nie jest przychodem);
+      koszt w księgach: odpis bilansowy 12 000,00 × 20% / 12 = 200,00 zł, zaksięgowany za luty;
+      koszt podatkowy: KŚT 491 przekodowany na 487, stawka 30%: 12 000,00 × 30% / 12 = 300,00 zł
+      za każdy miesiąc od lutego;
+      korekta (art. 16a–16m ustawy o CIT): za luty 200,00 − 300,00 = −100,00 zł; raty bilansowe od marca
+      nie są zaksięgowane, więc do korekty nie wchodzą;
+      dochód od lutego: 1 000,00 − 200,00 − 100,00 = 700,00 zł, podatek 9% = 63,00 zł;
+      styczeń: odpisu jeszcze nie ma, dochód 1 000,00 zł, podatek 9% = 90,00 zł.
+
+    VAT (art. 86 ust. 1 i art. 87 ust. 2 ustawy o VAT):
+      należny w miesiącu M: 23% × 1 000,00 = 230,00 zł (podstawa 1 000,00 zł);
+      naliczony w styczniu: zakup netto 12 000,00 zł, VAT 2 760,00 zł, odliczenie pełne (środek trwały);
+      od lutego P_39 = 2 760,00 zł (nadwyżka z stycznia przenosi się przez miesiące bez VAT); należny
+      230,00 zł jest mniejszy od nadwyżki, więc do zapłaty 0,00 zł, a nadwyżka 2 530,00 zł idzie dalej;
+      styczeń: P_39 = 0, naliczony 2 760,00 zł, należny 230,00 zł, do zapłaty 0,00 zł.
+
+    Razem = CIT + VAT: 63,00 zł od lutego, 90,00 zł w styczniu."""
     watek = _watek(spolka_po_obiegu)
     pomost_zadan.sledz(watek)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
@@ -138,17 +158,19 @@ def test_okno_spolki_po_obiegu_pokazuje_zaliczke_cit_bez_okna_bledu(
         assert [p.nazwa for p in wyliczenia.pozycje] == ["Zaliczka CIT", "VAT"]
         assert [k.title() for k in ekran._karty[:2]] == ["Zaliczka CIT", "VAT"]
         assert all(k.isVisibleTo(ekran) for k in ekran._karty[:2])
-        # Kwota CIT na karcie ma być zaliczką z usługi CIT za ten sam okres, a nie kreską. Porównanie idzie
-        # z `uslugi.cit.zaliczka` na tej samej bazie, nie z napisem składanym w teście.
-        cit = ekran._wyliczenia.pozycje[0]
-        conn = db.polacz(spolka_po_obiegu.sciezka_bazy)
-        try:
-            okres_id = int(conn.execute("SELECT id FROM okres_obrotowy").fetchone()[0])
-            zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac=spolka_po_obiegu.okres)
-        finally:
-            conn.close()
-        assert cit.kwota_tekst != "—"
-        assert cit.kwota_tekst == f"{formatuj_kwote(zaliczka.do_zaplaty)} zł"
+        # Oczekiwane kwoty z ręcznego rachunku w docstringu testu, nie z usługi CIT ani z wydruku CLI.
+        oczekiwany_cit = Decimal("90.00") if spolka_po_obiegu.okres.endswith("-01") else Decimal("63.00")
+        oczekiwany_vat = Decimal("0.00")
+        cit, vat = wyliczenia.pozycje
+        assert cit.kwota_tekst == f"{formatuj_kwote(oczekiwany_cit)} zł"
+        assert cit.kwota == oczekiwany_cit
+        assert vat.kwota_tekst == f"{formatuj_kwote(oczekiwany_vat)} zł"
+        assert vat.kwota == oczekiwany_vat
+        assert vat.podstawa == Decimal("1000.00")
+        assert vat.odliczenia == Decimal("230.00")
+        razem = oczekiwany_cit + oczekiwany_vat
+        assert wyliczenia.razem == razem
+        assert wyliczenia.razem_tekst == f"{formatuj_kwote(razem)} zł"
         # Trzeci slot SCHOWANY, nie pusty: puste miejsce po składce
         # zdrowotnej czytałoby się jak „program tego jeszcze nie policzył".
         assert not ekran._karty[2].isVisibleTo(ekran)

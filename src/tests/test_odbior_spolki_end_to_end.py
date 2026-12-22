@@ -859,6 +859,10 @@ _TERMIN_SPRZEDAZY_CLI = min(_DZIS_CLI + timedelta(days=14), _KONIEC_CLI)
 _ZAKUP_CLI = date(_ROK_CLI, 1, 15)
 _TERMIN_ZAKUPU_CLI = date(_ROK_CLI, 1, 29)
 _MIESIAC_ODPISU_CLI = f"{_ROK_CLI}-02"
+#: P_39 bieżącego okresu: program nie zgaduje nadwyżki, gdy za poprzedni miesiąc nie ma deklaracji w
+#: programie (`jpk nadwyzka-otwarcia`). Nadwyżka 2 760,00 zł z zakupu ze stycznia nie zmienia się w miesiącach
+#: bez VAT, więc od lutego ma tyle samo; w styczniu nie ma poprzedniego miesiąca.
+_NADWYZKA_OTWARCIA_CLI = Decimal("0.00") if _DZIS_CLI.month == 1 else Decimal("2760.00")
 
 _NIP_SPOLKI_CLI = "1122003075"
 _NIP_DOSTAWCY_CLI = "1111111111"
@@ -1212,6 +1216,10 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         )
 
     # --- 9. jpk v7m — BUDOWA pliku, bez wysyłki -----------------------
+    z_configiem(
+        "jpk nadwyzka-otwarcia",
+        "jpk", "nadwyzka-otwarcia", "--okres", _OKRES_CLI, "--kwota", str(_NADWYZKA_OTWARCIA_CLI),
+    )
     z_configiem("jpk v7m", "jpk", "v7m", "--okres", _OKRES_CLI)
 
     return PrzebiegCli(
