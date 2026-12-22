@@ -54,6 +54,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import place as uslugi_place
 from tests.test_place_lista import wpis_choroby_na_liscie
@@ -2102,7 +2103,7 @@ def test_jdg_z_dziewiecioma_pracownikami_bez_stopy_w_kartotece_odmawia(tmp_path,
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
-@pytest.mark.parametrize("kod", ["054000", "057000", "059000"])
+@pytest.mark.parametrize("kod", ["05 40 00", "05 70 00", "05 90 00"])
 def test_roczne_rozliczenie_zdrowotnej_z_dzialalnosci_nie_odmawia_przez_kod(tmp_path, conn, kontekst, kod):
     # Ulga na start (05 40), preferencyjne (05 70) i Mały ZUS Plus (05 90) płacą zdrowotną z działalności, więc kod
     # tytułu nie jest powodem odmowy. Kwoty czyta księga 2025 z kartoteki zbiegu tego testu, a nie kod, więc wynik jest ten
@@ -2111,21 +2112,47 @@ def test_roczne_rozliczenie_zdrowotnej_z_dzialalnosci_nie_odmawia_przez_kod(tmp_
     # 9 % × 41 994,00 = 3 779,46) = 3 779,46 zł.
     cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
     _wlasciciel_zbieg_od_2025(conn)
+    conn.execute("UPDATE okres_ubezpieczenia SET kod_tytulu = ? WHERE obowiazuje_od = '2025-01-01'", (kod,))
+    conn.commit()
     zasiej_ksiege_2025_z_nadplata(conn)
     _stopa(cfg, conn, kontekst)
 
-    wynik = uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, kod)
+    wynik = uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS)
 
     assert wynik.rok == 2025
     assert wynik.dochod == Decimal("60000.00")
     assert wynik.skladka_roczna == Decimal("3779.46")
 
 
-def test_roczne_rozliczenie_wspolnika_odmawia(tmp_path, conn):
-    # Wspólnik jednoosobowej spółki płaci zdrowotną z kodu 05 43, nie z działalności: jego rocznego rozliczenia program nie liczy.
+def test_roczne_rozliczenie_przy_zbiegu_ze_wspolnikiem_liczy_z_okresu_jdg(tmp_path, conn, kontekst):
+    # Wspólnik (05 43 00) od 1.04.2026 w kwietniowej DRA właściciela: tryb miesiąca to 054300, ale roczne rozliczenie
+    # składki z działalności (rok 2025) bierze kod z okresu JDG 05 10 00. Dawna odmowa `zus.dra_rca_roczne_kod` wynikała
+    # z kodu miesiąca. Kwoty jak w `test_roczne_rozliczenie_zdrowotnej_z_dzialalnosci_nie_odmawia_przez_kod`:
+    # dochód 60 000,00 zł; składka roczna 3 779,46 zł.
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
+    _wlasciciel_zbieg_od_2025(conn)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 4, 1), obowiazuje_do=None, tytul_skladek="wspolnik"
+    )
+    zasiej_ksiege_2025_z_nadplata(conn)
+    _stopa(cfg, conn, kontekst)
+
+    wynik = uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS)
+
+    assert wynik.rok == 2025
+    assert wynik.dochod == Decimal("60000.00")
+    assert wynik.skladka_roczna == Decimal("3779.46")
+
+
+def test_roczne_rozliczenie_bez_okresu_jdg_w_roku_odmawia(tmp_path, conn):
+    # Właściciel bez żadnego okresu ubezpieczenia w roku składkowym 2025/2026: nie wiadomo, który kod tytułu wpisać.
     cfg = _cfg(tmp_path, forma="jdg")
+    podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIEL, rola="wlasciciel"
+    )
+    conn.commit()
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, "054300")
+        uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS)
     assert blad.value.kod == "zus.dra_rca_roczne_kod"
 
 

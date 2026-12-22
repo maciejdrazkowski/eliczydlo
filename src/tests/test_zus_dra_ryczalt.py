@@ -139,7 +139,7 @@ def test_kwiecien_ryczaltu_bez_rocznego_rozliczenia_odmawia(tmp_path):
     cfg, conn = _zbuduj_baze(tmp_path)
     try:
         with pytest.raises(NieprawidloweDaneError) as blad:
-            uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", date(2026, 5, 10), "051000")
+            uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", date(2026, 5, 10))
     finally:
         conn.close()
     assert blad.value.kod == "zus.dra_roczne_ryczalt"

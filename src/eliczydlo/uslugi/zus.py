@@ -580,7 +580,7 @@ def _zbuduj_dra(
     )
     # Kwiecień niesie roczne rozliczenie w bloku XII (poradnik ZUS DRA); ta sama kwota co III.F w RCA.
     roczna = (
-        _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
+        _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis)
         if okres.endswith("-04")
         else None
     )
@@ -1104,7 +1104,7 @@ def _platnik_jdg(
         zdrowotna_e=_blok_e_wlasciciela(wynik, podstawa, przychod),
     )
     if okres.endswith("-04"):
-        wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
+        wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis)
     cz2 = _dra_cz2(conn, okres, platnik, tryb)
     return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp, cz2
 
@@ -1155,31 +1155,44 @@ def _brak_rocznego_rozliczenia(cfg: Konfiguracja, conn: sqlite3.Connection, rok_
     return formy is not None and formy <= {"karta"}
 
 
-def _roczne_rozliczenie_wlasciciela(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date, kod: str
-) -> kedu.RocznaSkladkaWlasciciela | None:
-    """Roczne rozliczenie składki zdrowotnej właściciela za rok składkowy zaczoęty w roku poprzedzającym
-    kwiecień. Wykazuje je DRA właściciela w bloku XII (poradnik ZUS DRA: „w ZUS DRA (blok XII), jeżeli prowadzisz
-    działalność gospodarczą jednoosobowo”) albo RCA III.F płatnika z osobami („w ZUS RCA (blok III.F), jeżeli
-    opłacasz składki za inne osoby”). Liczy je ta sama usługa co `podatki skladka-roczna` i okno (jedno źródło
-    kwot). Kod tytułu nie zmienia obowiązku: zdrowotna z działalności (05 10, 05 12, 05 40, 05 70, 05 90)
-    wykazuje się tym samym rozliczeniem. Odmawia tylko przy kodzie, którego zdrowotna nie jest składką z
-    działalności (05 43 wspólnika, 05 11 współpracującego): tego rozliczenia program nie liczy."""
+def _kod_jdg_z_dzialalnosci_w_roku(conn: sqlite3.Connection, rok_skladkowy: int) -> None:
+    """Roczne rozliczenie liczy zdrowotną z działalności, więc kod tytułu bierze z okresów JDG właściciela
+    nachodzących na rok składkowy, a nie z trybu składek miesiąca DRA. Tryb w miesiącu wspólnika (05 43 00)
+    mówi o składkach wspólnika, nie o zdrowotnej z działalności, więc nie może o tym rozstrzygać. Wymagany jest
+    co najmniej jeden okres JDG z kodem z działalności (art. 81 ust. 2e ustawy o świadczeniach). Brak takiego okresu odmawia."""
+    poczatek, koniec = skladka_roczna.granice_roku_skladkowego(rok_skladkowy)
+    okresy = [
+        o
+        for o in podatki_ubezpieczenie.okresy_osoby(conn, _platnik(conn).id)
+        if o.obowiazuje_od <= koniec and (o.obowiazuje_do is None or o.obowiazuje_do >= poczatek)
+    ]
     zdrowotna_z_dzialalnosci = (
         *podatki_skladki_spoleczne.KOD_STANDARADOWE,
         podatki_skladki_spoleczne.KOD_ULGA_NA_START,
         *podatki_skladki_spoleczne.KOD_PREFERENCYJNE,
         *podatki_skladki_spoleczne.KOD_MALY_ZUS_PLUS,
     )
+    if any(o.kod_tytulu.replace(" ", "")[:4] in zdrowotna_z_dzialalnosci for o in okresy):
+        return
+    raise NieprawidloweDaneError(
+        f"Roczne rozliczenie składki za rok {rok_skladkowy}/{rok_skladkowy + 1} nie ma okresu JDG z zdrowotną z "
+        "działalności w kartotece, więc program nie wie, czyj kod tytułu wpisać. Plik nie powstał.",
+        kod="zus.dra_rca_roczne_kod",
+    )
+
+
+def _roczne_rozliczenie_wlasciciela(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
+) -> kedu.RocznaSkladkaWlasciciela | None:
+    """Roczne rozliczenie składki zdrowotnej właściciela za rok składkowy zaczoęty w roku poprzedzającym
+    kwiecień. Wykazuje je DRA właściciela w bloku XII (poradnik ZUS DRA: „w ZUS DRA (blok XII), jeżeli prowadzisz
+    działalność gospodarczą jednoosobowo”) albo RCA III.F płatnika z osobami („w ZUS RCA (blok III.F), jeżeli
+    opłacasz składki za inne osoby”). Liczy je ta sama usługa co `podatki skladka-roczna` i okno (jedno źródło
+    kwot). Kod tytułu nie zmienia obowiązku: zdrowotna z działalności (05 10, 05 12, 05 40, 05 70, 05 90)
+    wykazuje się tym samym rozliczeniem. Kod sprawdza się na okresach JDG w roku (`_kod_jdg_z_dzialalnosci_w_roku`),
+    nie na kodzie miesiąca DRA, bo ten przy zbiegu ze wspólnikiem to 05 43."""
     if _brak_rocznego_rozliczenia(cfg, conn, int(okres[:4]) - 1):
         return None
-    if kod[:4] not in zdrowotna_z_dzialalnosci:
-        raise NieprawidloweDaneError(
-            f"Roczne rozliczenie składki za {okres} nie obejmuje tytułu {kod[:2]} {kod[2:4]} {kod[4:]}: "
-            "zdrowotna tego tytułu nie jest składką z działalności, więc program nie liczy jej rocznego "
-            "rozliczenia. Plik nie powstał.",
-            kod="zus.dra_rca_roczne_kod",
-        )
     formy = _formy_roku_skladkowego(cfg, conn, int(okres[:4]) - 1)
     if formy is not None and "ryczalt" in formy:
         raise NieprawidloweDaneError(
@@ -1188,6 +1201,7 @@ def _roczne_rozliczenie_wlasciciela(
             "być w bloku XII. Program tego rozliczenia jeszcze nie liczy, więc bez niego plik zaniżałby dopłatę.",
             kod="zus.dra_roczne_ryczalt",
         )
+    _kod_jdg_z_dzialalnosci_w_roku(conn, int(okres[:4]) - 1)
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     rozliczenie = uslugi_podatki.rozliczenie_roczne_skladki(
