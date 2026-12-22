@@ -210,6 +210,8 @@ def _widoki_obnizen(obnizenia: tuple[uslugi_rachunek_vat.ObnizenieVat, ...]) -> 
             "stopa": str(o.stopa_procent),
             "zrodlo": o.zrodlo_stopy,
             "obnizenie": str(o.obnizenie),
+            "id": o.id,
+            "token_usun": operacje.nowy_token(),
         }
         for o in obnizenia
     ]
@@ -494,6 +496,35 @@ def rachunek_obnizenie_dodaj(
 
         odpowiedz, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_rachunek_obnizenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(odpowiedz)
+
+
+@router.post(f"{EKRAN.sciezka}/rachunek/obnizenie/usun")
+def rachunek_obnizenie_usun(
+    request: Request,
+    token_operacji: str = Form(""),
+    obnizenie_id: str = Form(""),
+) -> Response:
+    """Usuwa błędny wpis obniżenia (art. 108d): TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.usun_obnizenie_zobowiazania_vat`)."""
+    if not obnizenie_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator wpisu obniżenia.")
+    identyfikator = int(obnizenie_id)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.usun_obnizenie_zobowiazania_vat(
+                kon.cfg,
+                kon.conn,
+                obnizenie_id=identyfikator,
+                kontekst=kon.kontekst("strona: usunięcie wpisu obniżenia z rachunku VAT"),
+            )
+            return {"tekst": f"Usunięto wpis obniżenia nr {identyfikator}. Plik JPK_V7M z P_67 trzeba wygenerować ponownie."}
+
+        odpowiedz, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_rachunek_obnizenie_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return _przekierowanie_albo_409(odpowiedz)
 

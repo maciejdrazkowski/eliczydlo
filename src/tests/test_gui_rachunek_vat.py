@@ -17,7 +17,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -181,3 +181,42 @@ def test_postanowienie_z_okna_zamyka_wniosek_w_tabeli(qtbot, tmp_path, pomost_za
 
     assert okno._wnioski.item(0, 7).text() == "4000"
     assert _zapytaj(cfg, "SELECT wynik FROM wniosek_rachunek_vat") == [("zgoda",)]
+
+
+def test_usuniecie_wpisu_obnizenia_z_okna_usuwa_go_z_bazy(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """Błędny wpis obniżenia (Z wpisane 100000 zamiast 10000) da się usunąć z okna: przycisk działa na
+    zaznaczonym wierszu, po potwierdzeniu woła tę samą usługę co CLI i wpis znika z bazy."""
+    cfg, watek = _watek(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    okno = DialogRachunekVat(cfg, watek)
+    qtbot.addWidget(okno)
+
+    def exec_dodaj(self: DialogObnizenie) -> QDialog.DialogCode:
+        self._okres.setText("2027-01")
+        self._zobowiazanie.setText("100000")
+        self._data_zaplaty.setText("2027-02-15")
+        self._stopa.setText("5,75")
+        self._zrodlo.setText("komunikat NBP z dnia wpisu")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(DialogObnizenie, "exec", exec_dodaj)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy, timeout=10000, check_params_cb=lambda i, _w: i == "rachunek_vat_obnizenie_dodaj"
+    ):
+        okno._przycisk_obnizenie.click()
+    qtbot.waitUntil(lambda: okno._obnizenia.rowCount() == 1, timeout=10000)
+    assert okno._przycisk_usun_obnizenie.isEnabled() is False
+
+    okno._obnizenia.setCurrentCell(0, 0)
+    assert okno._przycisk_usun_obnizenie.isEnabled() is True
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy, timeout=10000, check_params_cb=lambda i, _w: i == "rachunek_vat_obnizenie_usun"
+    ):
+        okno._przycisk_usun_obnizenie.click()
+    qtbot.waitUntil(lambda: okno._obnizenia.rowCount() == 0, timeout=10000)
+
+    assert _zapytaj(cfg, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(0,)]
