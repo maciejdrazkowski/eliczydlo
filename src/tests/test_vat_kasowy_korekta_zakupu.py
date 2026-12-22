@@ -60,8 +60,11 @@ def _faktura(
     netto: str,
     vat: str,
     data_nadania: str,
-    sciezka_xml: str = "zakup.xml",
+    sciezka_xml: str | None = None,
 ) -> int:
+    # Domyślnie zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
+    if sciezka_xml is None:
+        sciezka_xml = plik_xml_zakupu(conn, f"KSEF-{nr}")
     brutto = str(Decimal(netto) + Decimal(vat))
     cur = conn.execute(
         """
@@ -234,7 +237,6 @@ def test_korekta_bez_pliku_xml_odmawia(conn, tmp_path):
     zakup = _faktura(
         conn, nr="C073-9", data="2027-05-10", netto="1000.00", vat="230.00",
         data_nadania="2027-05-10T10:00:05+00:00",
-        sciezka_xml=plik_xml_zakupu(conn, "C073-9"),
     )
     conn.execute(
         "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
