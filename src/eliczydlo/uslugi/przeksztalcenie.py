@@ -119,6 +119,20 @@ def zapisz(
             f"({cfg.data_rozpoczecia.isoformat()}).",
             kod="przeksztalcenie.data_przed_startem",
         )
+    if cfg.rodzaj_ksiegi == "kpir":
+        # Księga JDG kończy się dzień przed wpisem do KRS. Wpis KPiR z tą datą albo późniejszy znaczy, że data jest
+        # za wczesna, a program nie przesuwa wpisów, więc odmawia, zamiast zostawiać księgę z wpisami po dacie wpisu.
+        pierwszy_po = conn.execute(
+            "SELECT MIN(data_zdarzenia) FROM kpir_wpis WHERE data_zdarzenia >= ?",
+            (data_wpisu.isoformat(),),
+        ).fetchone()[0]
+        if pierwszy_po is not None:
+            raise NieprawidloweDaneError(
+                f"Data wpisu {data_wpisu.isoformat()} jest za wczesna: w KPiR są wpisy z {pierwszy_po} i późniejsze, "
+                "a księga JDG kończy się dzień przed wpisem do KRS. Program nie przesuwa wpisów KPiR, "
+                "więc popraw datę albo najpierw wpisy.",
+                kod="przeksztalcenie.kpir_po_dacie",
+            )
     with operacja(conn, kontekst):
         with transakcja(conn):
             conn.execute(

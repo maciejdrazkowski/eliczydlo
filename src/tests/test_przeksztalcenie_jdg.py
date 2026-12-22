@@ -116,6 +116,35 @@ def test_data_przed_rozpoczeciem_dzialalnosci_to_odmowa_w_bazie_jdg(tmp_path, co
     assert podatki_cit.wpis_przeksztalcenia(conn) is None
 
 
+def test_data_wpisu_nie_moze_wypasc_na_wpis_kpir_ani_po_nim(tmp_path, conn: sqlite3.Connection):
+    """Przychód KPiR z 5.09.2027 odmawia wpisu z 1.07.2027 (`WPIS`): księga JDG kończy się dzień przed wpisem,
+    a ten wpis jest po dacie wpisu. Wpis z 6.09.2027, dzień po ostatnim przychodzie, już przechodzi."""
+    cfg = _cfg(tmp_path)
+    _remanent_poczatkowy(conn)
+    uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("przychod"),
+        rok=2027,
+        miesiac="2027-09",
+        data_zdarzenia=date(2027, 9, 5),
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Faktura 2",
+        kwota_netto=Decimal("500.50"),
+        nip_pracodawcow=[],
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_wpis(cfg, conn)
+    assert blad.value.kod == "przeksztalcenie.kpir_po_dacie"
+    assert "2027-09-05" in str(blad.value)
+    assert podatki_cit.wpis_przeksztalcenia(conn) is None
+
+    _zapisz_wpis(cfg, conn, date(2027, 9, 6))
+    assert podatki_cit.wpis_przeksztalcenia(conn) == date(2027, 9, 6)
+
+
 def test_spis_bez_wpisu_to_odmowa_z_kodem(tmp_path, conn: sqlite3.Connection):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_przeksztalcenie.zapisz_spis(
