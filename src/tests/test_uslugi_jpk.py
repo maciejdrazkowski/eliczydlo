@@ -34,6 +34,7 @@ from eliczydlo.rejestr_vat import model as rv
 from tests.test_oss import _sprzedaz
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
@@ -637,9 +638,7 @@ def test_v7m_przechodzi_gdy_odrzucona_ma_zastepstwo(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
 
 
-def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(
-    tmp_path, conn, kontekst, monkeypatch
-):
+def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(tmp_path, conn, kontekst):
     """Kwartalna do 14.08, miesięczna od 15.08 (obie czynne): sierpień ma dni
     obu metod, więc `jpk_kwartalny` daje `None` i generacja V7M odmawia. Komunikat
     ma nazywać zmianę częstotliwości, nie tylko kaść „dodaj profil” — profil
@@ -664,14 +663,21 @@ def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(
         conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 14),
         czestotliwosc_jpk="kwartalna", metoda_kasowa=False, **wspolne,
     )
-    # Stan ma być niespójny, więc zmiany metody od 15.08 nie wolno zapisać przez walidację (art. 99 ust. 3). Wiersze
-    # zakładam wprost: na czas zapisu wyłączam tylko granicę metody, reszta walidacji zostaje.
-    monkeypatch.setattr(podatki_profil, "_sprawdz_granice_zmiany_metody", lambda **_k: None)
-    podatki_profil.zapisz(
-        conn, obowiazuje_od=date(2026, 8, 15),
-        czestotliwosc_jpk="miesieczna", **wspolne,
+    # Stan ma być niespójny, więc zmiany metody od 15.08 `zapisz` nie przyjmuje (art. 99 ust. 3). Wiersz wchodzi
+    # wprost do bazy, a reguła odmowy zostaje po stronie generatora, który ten test bada.
+    conn.execute(
+        "INSERT INTO profil_podatkowy (obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, "
+        "czestotliwosc_jpk, kod_urzedu_skarbowego, nazwa_urzedu, adres_urzedu, wplaty_ryczaltu) "
+        "VALUES ('2026-08-15', NULL, ?, ?, 'miesieczna', ?, ?, ?, 'miesieczna')",
+        (
+            wspolne["forma_opodatkowania"],
+            wspolne["status_vat"],
+            wspolne["kod_urzedu_skarbowego"],
+            wspolne["nazwa_urzedu"],
+            wspolne["adres_urzedu"],
+        ),
     )
-    monkeypatch.undo()
+    conn.commit()
 
     with pytest.raises(VatJpkError) as info:
         uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
@@ -1456,10 +1462,15 @@ def test_v7m_ze_zwrotem_przechodzi_kontrole_zgodnosci_i_idzie(tmp_path, conn, ko
     )
     _ksieguj_sprzedaz(conn, f1, data=date(2026, 8, 5), netto="1000.00")
     rv.zasilanie_sprzedaz(conn, f1)
-    rv.zasilanie_zakup(
+    # Faktura zakupu pobrana z KSeF blokuje wysyłkę, dopóki nie wejdzie do KPiR (`zakup_niezaksiegowany`). Zaksięgowanie
+    # zasila też rejestr VAT, więc ręczne `zasilanie_zakup` tu nie jest potrzebne.
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
         conn,
         _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-08-10"),
-        prawo_do_odliczenia="pelne",
+        kontekst=kontekst,
+        miesiac="2026-08",
+        odliczenie="pelne",
     )
     uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7m(
@@ -2980,11 +2991,15 @@ def test_dopytanie_po_zmianie_kwoty_zostawia_kwote_i_upo_wyslanego_pliku(tmp_pat
     100,00 zł netto i 23,00 zł VAT bieżące P_51 to 253,00. Dopytanie zapisuje 230,00 z wysłanego pliku i nazwę UPO
     wysłanego pliku, a nie 253,00 z bieżącego wiersza."""
     _przygotuj_kpir(conn)
-    _ksieguj_i_zasil_sprzedaz(conn, "FV/2026/1", date(2026, 8, 5), "1000.00", "230.00", "NR-KSEF-1")
+    _ksieguj_i_zasil_sprzedaz(
+        conn, "FV/2026/1", date(2026, 8, 5), "1000.00", "230.00", "1122003017-20260805-A1B2C3-D4E5F6-A7"
+    )
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     _wyslij_przerwana("v7m", _cfg(tmp_path), conn, kontekst, monkeypatch)
 
-    _ksieguj_i_zasil_sprzedaz(conn, "FV/2026/2", date(2026, 8, 20), "100.00", "23.00", "NR-KSEF-2")
+    _ksieguj_i_zasil_sprzedaz(
+        conn, "FV/2026/2", date(2026, 8, 20), "100.00", "23.00", "1122003017-20260820-B1C2D3-E4F5A6-B7"
+    )
     cfg = _cfg(tmp_path)
     uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
     biezace = conn.execute("SELECT p_51_do_zaplaty FROM jpk_v7m_deklaracja").fetchone()[0]
@@ -3220,6 +3235,8 @@ def test_jpk_odmawia_gdy_wiersz_oss_czeka_na_przeliczenie(tmp_path, conn, kontek
         (faktura_id,),
     )
     conn.commit()
+    # Brak deklaracji za wrzesień w programie: P_39 za październik to wpis z deklaracji złożonej poza programem.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst)
 
     with pytest.raises(VatJpkError) as blad:
         uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
@@ -3292,6 +3309,11 @@ def _nieprzeliczony_wiersz_oss(conn: sqlite3.Connection, kontekst, *, data: str,
     czeka na `oss przelicz-wiersze`, więc jego okres nie może wyjść w JPK bez przeliczenia."""
     uslugi_oss.zarejestruj(conn, kontekst=kontekst, data_rejestracji=date(2026, 1, 1))
     faktura_id = _sprzedaz(conn, nr, data=data, netto="1000.00", kod="DE", stawka_panstwa="19", zrodlo="DE: 19 %")
+    # `_sprzedaz` z test_oss nadaje numer KSeF `KSEF-RRRR-N`, który nie pasuje do wzorca XSD; plik niesie go w wierszu.
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE id = ?",
+        (f"1122003017-{data.replace('-', '')}-A1B2C3-D4E5F6-A7", faktura_id),
+    )
     conn.execute("UPDATE faktura_sprzedazy SET gtu = '', tp = 0 WHERE id = ?", (faktura_id,))
     rv.zasilanie_sprzedaz(conn, faktura_id)
     conn.execute(
