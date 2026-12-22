@@ -47,6 +47,23 @@ def test_prog_liczy_sie_od_roznicy_narastajaco() -> None:
     assert za_lipiec.do_zaplaty == Decimal("1950")
 
 
+def test_wplaty_przed_zaliczka_odejmuja_sie_przed_progiem() -> None:
+    # Podatek narastająco 1500 zł, wpłacono 900 zł: różnica 600 zł ≤ 1000 zł, więc zaliczka do wpłaty wynosi zero.
+    # Próg działa na różnicy po wpłatach, a nie na samym podatku, który przekracza 1000 zł.
+    assert _zaliczka(podatek="1500", zaplacono="900", prog=Decimal("1000")).do_zaplaty == Decimal("0")
+
+
+def test_roznica_rowna_progowi_nie_jest_wplacana() -> None:
+    # Podatek 1500 zł, wpłacono 500 zł: różnica dokładnie 1000 zł. Próg jest włącznie („nie przekracza”), więc zero.
+    assert _zaliczka(podatek="1500", zaplacono="500", prog=Decimal("1000")).do_zaplaty == Decimal("0")
+
+
+def test_roznica_powyzej_progu_o_grosz_wplacana_w_calosci() -> None:
+    # Podatek 1500,01 zł, wpłacono 500 zł: różnica 1000,01 zł przekracza próg, więc wpłaca się całą różnicę,
+    # a nie nadwyżkę 0,01 zł ponad próg.
+    assert _zaliczka(podatek="1500.01", zaplacono="500", prog=Decimal("1000")).do_zaplaty == Decimal("1000.01")
+
+
 def test_bez_progu_zaliczka_liczy_sie_jak_dotad() -> None:
     # Przed oknem reguły nie ma zwolnienia: 900 zł idzie do wpłaty.
     assert _zaliczka(podatek="900", zaplacono="0", prog=None).do_zaplaty == Decimal("900")
