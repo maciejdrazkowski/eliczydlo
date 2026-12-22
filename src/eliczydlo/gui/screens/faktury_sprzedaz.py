@@ -523,8 +523,10 @@ class EkranFakturySprzedazy(QWidget):
             linie.append(zdanie)
             if pozycja.blad_domkniecia:
                 linie.append(
-                    f"  BŁĄD: kolumna 3 KPiR i eksport NIE domknięte: {pozycja.blad_domkniecia}. Ponów dosyłkę."
+                    f"  BŁĄD: kolumna 3 KPiR NIE uzupełniona: {pozycja.blad_domkniecia}. Ponów dosyłkę, nadrobi ją."
                 )
+            elif pozycja.blad_eksportu:
+                linie.append(f"  BŁĄD: {pozycja.blad_eksportu}")
             elif wynik.nr_ksef and pozycja.brak_wpisu_kpir:
                 linie.append(
                     "  UWAGA: brak wpisu KPiR — kolumna 3 NIE uzupełniona. "
