@@ -356,11 +356,12 @@ SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
 
 def czy_ryczalt_zlecenia(rodzaj: str, przychod: Decimal, prog: Decimal, *, pracownik_platnika: bool) -> bool:
     """Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT): zlecenie albo dzieło, którego
-    należność nie przekracza progu z rejestru, wypłacone osobie NIEBĘDĄCEJ pracownikiem płatnika.
+    należność jest większa od zera i nie przekracza progu z rejestru, wypłacone osobie NIEBĘDĄCEJ pracownikiem płatnika.
+    Zero to pozycja bez wynagrodzenia (sam zasiłek płatnika albo sam przychód PPK), a nie zlecenie idące ryczałtem.
     Osoba będąca pracownikiem płatnika (umowa o pracę u tego płatnika) ryczałtu nie dostaje: przepis to
     wyłącza wprost, więc jej zlecenie idzie skalą. Tę regułę czyta liczenie pozycji i wiersz 6 PIT-8AR z
     zapisanych kwot, więc zmiana progu i warunku działa w obu miejscach tak samo."""
-    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and przychod <= prog and not pracownik_platnika
+    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and ZERO < przychod <= prog and not pracownik_platnika
 
 
 def natura_samochodu(

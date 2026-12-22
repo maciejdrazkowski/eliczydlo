@@ -152,6 +152,40 @@ def test_okno_pokazuje_pozycje_i_wydruk_jak_usluga(qtbot, watek_z_lista):
     assert ekran._wydruk.toPlainText() == wydruk
 
 
+def test_nowa_lista_zaznacza_nowo_utworzona_a_nie_poprzednia(qtbot, monkeypatch, watek_z_lista):
+    """Zaznaczona jest robocza lista za listopad 2026. „+ Nowa lista…” za grudzień 2026 ma zaznaczyć nowo
+    utworzoną (miesiąc należności 2026-12), a nie zostawić listopadową: pozycja dopisana potem trafiłaby
+    do złego miesiąca. Bez poprawki po przeładowaniu zaznaczona zostaje lista z 2026-11."""
+    cfg, watek, _sciezka, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+
+    class _DialogNowejListy:
+        def __init__(self, parent=None) -> None:
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def dane(self):
+            return {
+                "miesiac_tekst": "2026-12",
+                "data_wyplaty_tekst": "2027-01-10",
+                "numer_tekst": "12/2026",
+                "nieobecnosci": "brak",
+            }
+
+    monkeypatch.setattr(modul_ekranu, "_NowaListaDialog", _DialogNowejListy)
+    ekran._nowa_lista()
+    qtbot.waitUntil(lambda: not ekran._oczekiwane and len(ekran._listy) == 2, timeout=5000)
+
+    zaznaczona = ekran._zaznaczona_lista()
+    assert zaznaczona is not None
+    assert zaznaczona.miesiac_naleznosci == "2026-12"
+
+
 def test_zaksieguj_nieaktywny_dla_roboczej_a_pozycja_aktywna(qtbot, watek_z_lista):
     cfg, watek, _sciezka, lista_id = watek_z_lista
     ekran = EkranListaPlac(cfg, watek)

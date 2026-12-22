@@ -197,6 +197,7 @@ class RaportPullDialog(QDialog):
             uklad.addWidget(QLabel(f"<b>Kwarantanna (błąd XSD): {len(wynik.kwarantanna)}</b>"))
 
         uklad.addWidget(QLabel(f"Pominięte (już znane): {wynik.juz_znane_pominiete}"))
+        uklad.addWidget(QLabel(f"Konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}"))
 
         #: bliźniak /, ten sam mechanizm — `ostrzezenia_bezpieczenstwa`
         # jedzie w `WynikPull` od (usunięty stamtąd `print` w
@@ -208,13 +209,15 @@ class RaportPullDialog(QDialog):
             etykieta.setWordWrap(True)
             uklad.addWidget(etykieta)
 
-        if wynik.nowe or wynik.kwarantanna:
+        if wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru:
             lista = QListWidget()
             lista.setObjectName("pull_raport_lista")
             for nr in wynik.nowe:
                 lista.addItem(f"NOWA        {nr}")
             for nr in wynik.kwarantanna:
                 lista.addItem(f"KWARANTANNA {nr}")
+            for opis in wynik.konflikty_rejestru:
+                lista.addItem(f"KONFLIKT    {opis}")
             uklad.addWidget(lista)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)

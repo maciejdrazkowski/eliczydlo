@@ -763,6 +763,7 @@ def ustaw_odliczenie(
             ),
         )
         po = _stan_zakupu_importu(conn, faktura_zakupu_id)
+        assert po is not None  # wiersz zmieniony wyżej w tej samej transakcji
         dziennik.zapisz(
             conn,
             operacja="rejestr_vat_import_uslug_odliczenie",
