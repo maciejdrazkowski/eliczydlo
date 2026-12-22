@@ -71,6 +71,13 @@ def _pokaz_ekran_awaryjny(wyjatek: BaseException, sciezka_log, uchwyty: dict[str
     ekran.show()
 
 
+def _pokaz_okno_glowne(okno: object) -> None:
+    """Pokazuje okno główne i zostawia ślad w gui.log. Sam żywy proces nie mówi,
+    że okno się pokazało, więc test dymny instalatora czyta ten wpis."""
+    okno.show()  # type: ignore[attr-defined]
+    logging.getLogger(logowanie.LOGGER_NAZWA).info("Okno główne pokazane.")
+
+
 def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
     """Start okna na wczytanym configu: wątek bazy, przełącznik podmiotu i
     sygnały, które pokażą okno główne albo ekran awaryjny."""
@@ -91,7 +98,7 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
 
     def _na_okno(okno: object) -> None:
         uchwyty["okno"] = okno
-        okno.show()  # type: ignore[attr-defined]
+        _pokaz_okno_glowne(okno)
 
     def _na_blad_startu(wyjatek: BaseException) -> None:
         _pokaz_ekran_awaryjny(wyjatek, sciezka_log, uchwyty)

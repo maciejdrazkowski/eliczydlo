@@ -219,6 +219,7 @@ krok_dymny() {
 	log="$(gui_log)"
 	wymagaj "okno założyło gui.log obok configu" test -n "$log"
 	wymagaj "gui.log nie ma wpisu CRITICAL" brak_w_pliku "$log" CRITICAL
+	wymagaj "gui.log ma wpis, że okno główne się pokazało (sam żywy proces to za mało)" zawiera "$log" "Okno główne pokazane"
 	echo "dymny dla $sha: OK"
 }
 
