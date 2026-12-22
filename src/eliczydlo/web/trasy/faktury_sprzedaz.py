@@ -57,6 +57,7 @@ from eliczydlo.faktury.model import (
     dzien_powstania_kursu_vat,
 )
 from eliczydlo.klienci import polecenia
+from eliczydlo.klienci.formularze_faktury import data_sprzedazy_z_formularza
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
@@ -509,12 +510,16 @@ async def pobierz_kurs_nbp(
         return fragment_zadania(request, None, blad="Nieznany rodzaj kursu.", status=400)
     try:
         wystawienie = date.fromisoformat(data_wystawienia.strip())
-        sprzedaz = date.fromisoformat(data_sprzedazy.strip())
+        sprzedaz = data_sprzedazy_z_formularza(
+            data_sprzedazy, wystawienie, okresowa=usluga_okresowa == "tak"
+        )
+    except BladFormularzaFakturyError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
     except ValueError:
         return fragment_zadania(
             request,
             None,
-            blad="Podaj datę wystawienia i datę sprzedaży, żeby wyznaczyć dzień kursu.",
+            blad="Podaj datę wystawienia, żeby wyznaczyć dzień kursu.",
             status=400,
         )
     if usluga_budowlana not in ("tak", "nie"):
@@ -1058,7 +1063,9 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "nabywca_adres_l2": "",
         "miejsce_wystawienia": "",
         "data_wystawienia": dzis,
-        "data_sprzedazy": dzis,
+        # Pusta: data sprzedaży to świadoma decyzja (usługa okresowa jej wymaga), a bez wpisu
+        # `data_sprzedazy_z_formularza` bierze datę wystawienia.
+        "data_sprzedazy": "",
         # Pusto: tryb VAT wybiera człowiek. Domena odmawia pustego trybu („tryb VAT”), a szkic go przywraca.
         "tryb_vat": "",
         "usluga_budowlana": "nie",
@@ -1302,7 +1309,7 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
             "waluta": waluta,
             "kurs": _kurs_widoku(f.pola),
             "data_wystawienia": f.pola.get("data_wystawienia", ""),
-            "data_sprzedazy": f.pola.get("data_sprzedazy", ""),
+            "data_sprzedazy": f.pola.get("data_sprzedazy") or f.pola.get("data_wystawienia", ""),
             "per_stawka": [
                 {"stawka": stawka, "netto": kwota(n, waluta), "vat": kwota(v, waluta), "brutto": kwota(b, waluta)}
                 for stawka, n, v, b in podsumowanie.per_stawka

@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Kreator faktury: przy usłudze rozliczanej w okresach okno i strona odmawiają przed wysyłką, dopóki nie wpisano daty sprzedaży, tak jak CLI. Dzisiejsza data nie wchodzi już za właściciela. Na stronie pusta data sprzedaży to data wystawienia dla zwykłej faktury.
 - Kreator faktury: gdy KPiR odmówił wpisu po wysyłce do KSeF, a okno zdalne straciło odpowiedź, sprawdzenie stanu polecenia mówi, że faktury nie ma w KPiR, a nie pokazuje zwykłego sukcesu.
 - Kreator faktury: ostrzeżenie o niezapisanym pliku UPO pokazuje się również w księgach spółki, a nie tylko w KPiR.
 - Bank, propozycje: pozycja, która pasowałaby do propozycji, ale jej rachunek własny nie jest w kartotece albo nie ma waluty PLN, nie znika bez słowa. Okno, strona i `bank propozycje lista` pokazują ją z powodem (np. brak rachunku w kartotece, waluta EUR).

@@ -394,6 +394,10 @@ class KreatorFakturyDialog(QDialog):
         self._data_wystawienia.setCalendarPopup(True)
         self._data_sprzedazy = QDateEdit(QDate.currentDate())
         self._data_sprzedazy.setCalendarPopup(True)
+        # Dzisiejsza data to tylko podpowiedź. Usługa okresowa wymaga, żeby właściciel ją ustawił sam,
+        # więc pamiętamy, czy ją ruszył (ręcznie albo przez szkic).
+        self._data_sprzedazy_ustawiona = False
+        self._data_sprzedazy.userDateChanged.connect(self._data_sprzedazy_zmieniona)
         # Termin płatności startuje PUSTY w obu torach. Dzisiejsza data
         # byłaby odpowiedzią za właściciela (reguła 5) i trafiałaby do FA(3)
         # i do KSeF jako „płatne natychmiast”, czego nie da się cofnąć.
@@ -803,7 +807,7 @@ class KreatorFakturyDialog(QDialog):
         return przygotuj_dane_faktury(
             PolaFaktury(
                 data_wystawienia=_data_z_pola(self._data_wystawienia),
-                data_sprzedazy=_data_z_pola(self._data_sprzedazy),
+                data_sprzedazy=self._data_sprzedazy_zlecenia(),
                 miejsce_wystawienia=self._pole_miejsce.text(),
                 sprzedawca_nip=sprzedawca_nip,
                 sprzedawca_nazwa=sprzedawca_nazwa,
@@ -871,6 +875,7 @@ class KreatorFakturyDialog(QDialog):
             self._data_wystawienia.setDate(QDate.fromString(szkic.data_wystawienia, "yyyy-MM-dd"))
         if szkic.data_sprzedazy:
             self._data_sprzedazy.setDate(QDate.fromString(szkic.data_sprzedazy, "yyyy-MM-dd"))
+            self._data_sprzedazy_ustawiona = True
         if szkic.waluta:
             self._pole_waluta.setText(szkic.waluta)
         if szkic.nabywca_kod_kraju:
@@ -937,6 +942,16 @@ class KreatorFakturyDialog(QDialog):
         )
 
     # --- wystawienie ---
+
+    def _data_sprzedazy_zmieniona(self, _nowa: QDate) -> None:
+        self._data_sprzedazy_ustawiona = True
+
+    def _data_sprzedazy_zlecenia(self) -> date | None:
+        """Data sprzedaży do formularza. Usługa okresowa bez daty ustawionej przez właściciela to `None`:
+        formularz odmawia przed numerem (ta sama reguła co CLI). Zwykła faktura bierze datę z pola jak dotąd."""
+        if self._checkbox_okresowa.isChecked() and not self._data_sprzedazy_ustawiona:
+            return None
+        return _data_z_pola(self._data_sprzedazy)
 
     def _termin_wybrany(self) -> date | None:
         """Termin płatności z formularza albo `None`, gdy pole nie ma wyboru (jak `--termin` w CLI)."""
@@ -1095,7 +1110,7 @@ class KreatorFakturyDialog(QDialog):
         i nazwa sprzedawcy idą z configu serwera, NIP nabywcy i termin osobno."""
         return {
             "data_wystawienia": _data_z_pola(self._data_wystawienia).isoformat(),
-            "data_sprzedazy": _data_z_pola(self._data_sprzedazy).isoformat(),
+            "data_sprzedazy": _data_z_pola(self._data_sprzedazy).isoformat() if self._data_sprzedazy_ustawiona else "",
             "miejsce_wystawienia": self._pole_miejsce.text(),
             "sprzedawca_adres_l1": self._pole_sprzedawca_adres_l1.text(),
             "sprzedawca_adres_l2": self._pole_sprzedawca_adres_l2.text(),
