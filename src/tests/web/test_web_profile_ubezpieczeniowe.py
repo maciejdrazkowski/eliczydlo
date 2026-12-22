@@ -560,3 +560,63 @@ def test_podstawa_mzp_na_rok_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesj
     poprawka = klient.post(f"{URL}/mzp", data={**dane, "kwota": "4100.00", "token_operacji": TOKEN + "m2"})
     assert "Zapisano podstawę" in poprawka.text
     assert wiersze(ustawienia, "SELECT kwota FROM podstawa_mzp_roku") == [("4100.00",)]
+
+
+def test_podstawa_deklarowana_widac_w_tabeli_okresow(klient, konto, csrf_sesji, ustawienia):
+    """C114#4: podstawa deklarowana okresu jest w kolumnie tabeli. Kwota zapisana w bazie kropką (7341.25)
+    wraca z przecinkiem. Przed poprawką kolumny nie było, a po zapisie nie widać jej nigdzie na stronie."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia), podstawa_deklarowana="7341.25")
+    strona = klient.get(URL).text
+    assert '<th scope="col">Podstawa deklarowana</th>' in strona
+    assert '<td data-label="Podstawa deklarowana">7341,25</td>' in strona
+
+
+def test_okres_bez_podstawy_deklarowanej_pokazuje_bez_deklaracji(klient, konto, csrf_sesji, ustawienia):
+    """C114#4: okres bez deklaracji mówi to wprost, a nie pustym polem, które wygląda na nie wczytane."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    assert '<td data-label="Podstawa deklarowana">bez deklaracji</td>' in klient.get(URL).text
+
+
+def test_historia_osoby_pokazuje_okresy_ulgi_i_podstawy(klient, konto, csrf_sesji, ustawienia):
+    """C114#5: „Pokaż pełną historię” pokazuje zapisy osoby, nie tylko jej założenie: okres, ulgę (także
+    usuniętą), podstawę z etatu i podstawę Małego ZUS Plus. Drugiej osoby zapisy nie wchodzą do historii.
+    Przed poprawką w historii było tylko `ubezpieczony_zapisany`."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    _okres(klient, csrf_sesji, osoba, obowiazuje_do="2026-12-31", bez_konca="")
+    okres_id = _id_okresu(ustawienia)
+    ulga = klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(okres_id),
+            "rodzaj": "maly_zus_plus",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-12-31",
+            "bez_konca": "",
+            "podstawa_prawna": "art. 18c ustawy o systemie ubezpieczeń",
+        },
+    )
+    assert "Zapisano ulgę składkową" in ulga.text, ulga.text
+    ulga_id = wiersze(ustawienia, "SELECT id FROM ulga_skladkowa")[0][0]
+    usuniecie = klient.post(f"{URL}/ulga-usun", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x", "ulga_id": str(ulga_id)})
+    assert "Usunięto ulgę" in usuniecie.text, usuniecie.text
+    assert _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "p").status_code == 200
+    klient.post(
+        f"{URL}/mzp",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "m", "ubezpieczony_id": str(osoba), "rok": "2027", "kwota": "4000.00"},
+    )
+    _osoba(klient, csrf_sesji, token=TOKEN + "o3", imie="Ewa", nazwisko="Druga", pesel="87010112349")
+    druga = wiersze(ustawienia, "SELECT id FROM ubezpieczony WHERE imie = 'Ewa'")[0][0]
+    _okres(klient, csrf_sesji, druga, token=TOKEN + "o4")
+
+    historia = klient.get(f"{URL}/historia?ubezpieczony_id={osoba}").text
+    assert historia.count("ubezpieczony_zapisany") == 1
+    assert historia.count("okres_ubezpieczenia_zapisany") == 1, historia
+    assert historia.count("ulga_skladkowa_zapisana") == 1
+    assert historia.count("ulga_skladkowa_usunieta") == 1
+    assert historia.count("podstawa_etatu_zapisana") == 1
+    assert historia.count("podstawa_mzp_zapisana") == 1

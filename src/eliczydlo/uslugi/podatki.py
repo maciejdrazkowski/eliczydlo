@@ -2447,10 +2447,21 @@ class OkresUbezpieczenia:
     obowiazuje_do: date | None
     zakres_skladek: tuple[str, ...]
     podstawa_zdrowotnej: str
+    #: Zadeklarowana podstawa składek społecznych (art. 18 ust. 8 u.s.u.s.) albo `None`,
+    #: gdy nie ma deklaracji. Kwota z bazy (zapis kropkowy) w postaci liczbowej.
+    podstawa_deklarowana: Decimal | None
     #: Czy ten okres OBEJMUJE dzień, na który liczono — jak `ProfilPodatkowy
     #: .biezacy`, nie „czy jest otwarty".
     biezacy: bool
     ulgi: tuple[UlgaSkladkowa, ...]
+
+    @property
+    def podstawa_deklarowana_tekst(self) -> str:
+        """Podstawa do pokazania w oknie i na stronie. Brak deklaracji jest napisany,
+        nie pusty: pusta komórka wygląda jak „nie wczytano"."""
+        if self.podstawa_deklarowana is None:
+            return "bez deklaracji"
+        return formatuj_kwote(self.podstawa_deklarowana)
 
 
 @dataclass(frozen=True)
@@ -2496,6 +2507,9 @@ def _widok_okresu_ubezpieczenia(
         obowiazuje_do=okres.obowiazuje_do,
         zakres_skladek=okres.zakres_skladek,
         podstawa_zdrowotnej=okres.podstawa_zdrowotnej,
+        podstawa_deklarowana=(
+            None if okres.podstawa_deklarowana is None else parsuj_kwote(okres.podstawa_deklarowana)
+        ),
         biezacy=okres.obowiazuje(na_dzien),
         ulgi=tuple(
             UlgaSkladkowa(

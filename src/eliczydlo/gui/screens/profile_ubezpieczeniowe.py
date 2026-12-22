@@ -114,6 +114,7 @@ _KOLUMNY_OKRESY = (
     "Opis",
     "Zakres składek",
     "Podstawa zdrowotnej",
+    "Podstawa deklarowana",
     "Obowiązuje od",
     "Obowiązuje do",
     "Bieżący",
@@ -1121,15 +1122,18 @@ class EkranProfileUbezpieczeniowe(QWidget):
                 wiersz, 3, QTableWidgetItem(okres.podstawa_zdrowotnej)
             )
             self._tabela_okresy.setItem(
-                wiersz, 4, QTableWidgetItem(okres.obowiazuje_od.isoformat())
+                wiersz, 4, QTableWidgetItem(okres.podstawa_deklarowana_tekst)
+            )
+            self._tabela_okresy.setItem(
+                wiersz, 5, QTableWidgetItem(okres.obowiazuje_od.isoformat())
             )
             self._tabela_okresy.setItem(
                 wiersz,
-                5,
+                6,
                 QTableWidgetItem(okres.obowiazuje_do.isoformat() if okres.obowiazuje_do else "nadal"),
             )
             self._tabela_okresy.setItem(
-                wiersz, 6, QTableWidgetItem("Bieżący" if okres.biezacy else "")
+                wiersz, 7, QTableWidgetItem("Bieżący" if okres.biezacy else "")
             )
 
         if not osoba.okresy:

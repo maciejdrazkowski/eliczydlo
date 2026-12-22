@@ -112,6 +112,7 @@ def _zapisz_okres_wprost(
     obowiazuje_do: date | None = None,
     podstawa_zdrowotnej: str = "dochod",
     zakres_skladek: tuple[str, ...] = ("emerytalne", "zdrowotne"),
+    podstawa_deklarowana: str | None = None,
 ) -> int:
     return podatki_ubezpieczenie.zapisz_okres(
         conn,
@@ -120,7 +121,7 @@ def _zapisz_okres_wprost(
         obowiazuje_od=obowiazuje_od,
         obowiazuje_do=obowiazuje_do,
         podstawa_zdrowotnej=podstawa_zdrowotnej,
-        podstawa_deklarowana=None,
+        podstawa_deklarowana=podstawa_deklarowana,
         zakres_skladek=zakres_skladek,
     )
 
@@ -427,10 +428,34 @@ def test_hierarchia_trzech_akcji_z_ekranu_mutuje_i_odswieza_na_kazdym_poziomie(
     conn.close()
 
 
+def test_tabela_okresow_pokazuje_podstawe_deklarowana(qtbot, watek_gotowy):
+    """C114#4: kolumna „Podstawa deklarowana” w tabeli okresów pokazuje kwotę z bazy z przecinkiem.
+    Ręcznie: 7341.25 zapisane w bazie to „7341,25” w oknie. Przed poprawką kolumny nie było."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    osoba_id = _zapisz_osobe_wprost(conn)
+    _zapisz_okres_wprost(conn, ubezpieczony_id=osoba_id, podstawa_deklarowana="7341.25")
+    conn.close()
+
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_okresy.rowCount() == 1, timeout=5000)
+
+    naglowki = [
+        ekran._tabela_okresy.horizontalHeaderItem(k).text() for k in range(ekran._tabela_okresy.columnCount())
+    ]
+    assert ekran._tabela_okresy.item(0, naglowki.index("Podstawa deklarowana")).text() == "7341,25"
+
+
 def test_historia_profilu_z_ekranu(qtbot, watek_gotowy, monkeypatch):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
-    _zapisz_osobe_wprost(conn)
+    polecenia.zapisz_profil_ubezpieczonego(
+        cfg, conn, kontekst=kontekst_testowy(), imie="Anna", nazwisko="Testowa",
+        pesel="87010112349", rola="wlasciciel",
+    )
     conn.close()
 
     ekran = EkranProfileUbezpieczeniowe(cfg, watek)
@@ -448,10 +473,8 @@ def test_historia_profilu_z_ekranu(qtbot, watek_gotowy, monkeypatch):
     )
     ekran._pokaz_historie()
     qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
-    # Osoba zasiana wprost przez `podatki_ubezpieczenie.zapisz_ubezpieczonego`
-    # (nie przez adapter `zapisz_profil_ubezpieczonego`), więc `core.dziennik`
-    # nie ma o niej wpisu — historia jest pusta, i TO jest dowodzone tutaj.
-    assert "Brak wpisów historii" in pokazane[0]
+    # Założenie przez adapter zapisuje wpis w dzienniku, więc okno pokazuje go, a nie „Brak wpisów historii”.
+    assert "ubezpieczony_zapisany" in pokazane[0]
 
 
 def test_podmiot_zmieniony_czysci_widok(qtbot, watek_gotowy):
