@@ -67,6 +67,8 @@ def test_wpis_wspolnika_w_panelu_zapisuje_okres_i_zua_z_kodem_wspolnika(
     kartoteka, zgloszenia = _zgloszenia_zus(qtbot, cfg, watek)
     qtbot.waitUntil(lambda: zgloszenia._wybor_osoby.findData("wspolnik") != -1, timeout=10000)
     zgloszenia._wybor_osoby.setCurrentIndex(zgloszenia._wybor_osoby.findData("wspolnik"))
+    # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
+    qtbot.waitUntil(zgloszenia._przycisk.isEnabled, timeout=10000)
     zgloszenia._przycisk.click()
     qtbot.waitUntil(lambda: zgloszenia.ostatni_plik is not None, timeout=10000)
 

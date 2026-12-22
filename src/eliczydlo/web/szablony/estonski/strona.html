@@ -89,5 +89,15 @@
     {{ pole("nazwisko", "Nazwisko osoby do kontaktu (P_225)", "") }}
     {{ pole("data_wypelnienia", "Data wypełnienia deklaracji (RRRR-MM-DD, po końcu roku)", "") }}
   {% endcall %}
+  <form method="post" action="/estonski/cit8e/pobierz">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ tokeny.cit8e }}">
+    <label>Rok podatkowy <input name="rok" type="number" required></label>
+    <label>Imię osoby do kontaktu <input name="imie" required></label>
+    <label>Nazwisko osoby do kontaktu <input name="nazwisko" required></label>
+    <label>Data wypełnienia (RRRR-MM-DD) <input name="data_wypelnienia" required></label>
+    <label>SHA-256 z wyniku przygotowania CIT-8E <input name="sha256" required></label>
+    <button type="submit">Pobierz plik XML CIT-8E</button>
+  </form>
 </section>
 {% endblock %}

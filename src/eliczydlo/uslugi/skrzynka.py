@@ -130,6 +130,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kontrole as uslugi_kontrole
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
@@ -165,6 +166,7 @@ from eliczydlo.place import zfss as place_zfss
 from eliczydlo.zus.kedu import termin_wyrejestrowania
 from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 
 __all__ = [
@@ -407,6 +409,32 @@ def _pozycje_rozliczenia(
     return tuple(pozycje)
 
 
+_MIESIECY_WSTECZ_ROZLICZENIA = 12
+
+
+def _pozycje_rozliczenia_wstecz(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, jawny: bool
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Problemy blokujące okresu i, gdy okres nie jest jawnie wybrany, także wcześniejszych
+    niezamkniętych miesięcy (do `_MIESIECY_WSTECZ_ROZLICZENIA` wstecz). Bez tego zablokowany
+    grudzień znika od 1 stycznia, a termin JPK (25.01) dalej obowiązuje i nikt tego nie widzi.
+    Miesiąc zamknięty pomija się: jego problemy nic już nie blokują. Wiersz wcześniejszego
+    miesiąca dostaje miesiąc w tytule, bo sam tego nie mówi."""
+    pozycje = list(_pozycje_rozliczenia(cfg, conn, okres))
+    if jawny:
+        return tuple(pozycje)
+    miesiac = okres
+    for _ in range(_MIESIECY_WSTECZ_ROZLICZENIA):
+        miesiac = _poprzedni_okres(miesiac)
+        if uslugi_zamkniecie.czy_miesiac_zamkniety(cfg, conn, miesiac):
+            continue
+        pozycje.extend(
+            replace(p, tytul=f"{p.tytul} ({miesiac})")
+            for p in _pozycje_rozliczenia(cfg, conn, miesiac)
+        )
+    return tuple(pozycje)
+
+
 # --- źródło 2: miesiące gotowe do zamknięcia, a niezamknięte ---------------
 
 
@@ -443,16 +471,21 @@ def _pozycje_domkniec_spolki(
     „Zakończone" (czyta ślad `rozliczenie_miesiac_domkniety`), a pozycja,
     która nie znika po wykonaniu czynności, uczy przewijania skrzynki bez
     czytania."""
-    pierwszy_dzien = date.fromisoformat(f"{okres_biezacy}-01")
-    okres_obrotowy = ksiegi_model.okres_dla_daty(conn, pierwszy_dzien)
-    if okres_obrotowy is None or okres_obrotowy.status != "otwarty":
-        return ()
-
+    # Wszystkie otwarte okresy, nie tylko ten z 1. dniem bieżącego miesiąca: po zmianie roku obrotowego
+    # miesiące poprzedniego, jeszcze niezapieczętowanego okresu nie mogą znikać ze skrzynki.
     koniec = _koniec_podmiotu(cfg, conn)
+    kandydaci = [
+        (miesiac, okres_obrotowy)
+        for okres_obrotowy in ksiegi_model.okresy(conn)
+        if okres_obrotowy.status == "otwarty"
+        for miesiac in _miesiace_z_dekretami(conn, okres_obrotowy.id)
+    ]
     pozycje: list[PozycjaSkrzynki] = []
-    for miesiac in _miesiace_z_dekretami(conn, okres_obrotowy.id):
-        if miesiac >= okres_biezacy or _okres_po_koncu(miesiac, koniec):
+    widziane: set[str] = set()
+    for miesiac, okres_obrotowy in kandydaci:
+        if miesiac in widziane or miesiac >= okres_biezacy or _okres_po_koncu(miesiac, koniec):
             continue
+        widziane.add(miesiac)
         stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, miesiac)
         if stan.poza_zakresem_ksiegi or not stan.mozna_zamknac:
             continue
@@ -577,11 +610,12 @@ def _pozycje_zamkniec(
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return _pozycje_domkniec_spolki(cfg, conn, okres_biezacy)
 
-    dane = uslugi_kpir.dane_zamkniec(cfg, conn, rok)
-    miesiace_z_wpisami = {m.miesiac for m in stan_ksiegi(conn, rok).miesiace}
+    # Poprzedni rok też: grudzień niezamkniętego roku nie może zniknąć 1 stycznia.
+    wiersze = [w for r in (rok - 1, rok) for w in uslugi_kpir.dane_zamkniec(cfg, conn, r).miesiace]
+    miesiace_z_wpisami = {m.miesiac for r in (rok - 1, rok) for m in stan_ksiegi(conn, r).miesiace}
     koniec = _koniec_podmiotu(cfg, conn)
     pozycje: list[PozycjaSkrzynki] = []
-    for wiersz in dane.miesiace:
+    for wiersz in wiersze:
         if wiersz.zamkniety or wiersz.okres >= okres_biezacy or _okres_po_koncu(wiersz.okres, koniec):
             continue
         if wiersz.okres not in miesiace_z_wpisami:
@@ -709,6 +743,26 @@ def _termin_crbr(data_zdarzenia: date) -> date | None:
     return dzien_roboczy_numer(data_zdarzenia, int(rejestr_regul.wartosc(klucz, data_zdarzenia)))
 
 
+def _brak_crbr_wpis_przed_rozdzialem_6(data_wpisu: date) -> _BrakTerminu:
+    """Wpis do KRS przed wejściem w życie rozdziału 6 zgłasza beneficjentów w 9 miesięcy od tego wejścia
+    (art. 195 ustawy o przeciwdziałaniu praniu pieniędzy), czyli do 13.07.2020. Ten dzień minął, więc lista
+    terminów go nie pokaże. Program nie prowadzi zapisu zgłoszeń do CRBR, więc nie wie, czy je złożono:
+    zostaje uwaga do sprawdzenia, a nie termin."""
+    poczatek = rejestr_regul.poczatek(rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH)
+    koniec = _o_miesiace(poczatek, 9)
+    return _BrakTerminu(
+        identyfikator=f"termin:crbr-przed-rozdzialem-6:{data_wpisu.isoformat()}",
+        tytul="Zgłoszenie beneficjentów do CRBR po wpisie sprzed rozdziału 6",
+        zdanie=(
+            f"Spółka wpisana do KRS {data_wpisu.isoformat()}, przed {poczatek.strftime('%d.%m.%Y')}, miała zgłosić "
+            f"beneficjentów rzeczywistych do CRBR do {koniec.strftime('%d.%m.%Y')} (art. 195 ustawy o przeciwdziałaniu "
+            "praniu pieniędzy). Program nie prowadzi zapisu zgłoszeń do CRBR, więc nie wie, czy je złożono."
+        ),
+        cel_nawigacji="",
+        naprawa="Sprawdź w CRBR, czy zgłoszenie jest. Program nie składa zgłoszeń do CRBR.",
+    )
+
+
 def _terminy_zdarzen(
     zdarzenia: tuple[uslugi_zdarzenia.Zdarzenie, ...],
     zakonczony: ksiegi_model.OkresObrotowy | None,
@@ -750,6 +804,8 @@ def _terminy_zdarzen(
                         f"Zgłoszenie do CRBR po wpisie do KRS z {zdarzenie.data.isoformat()}",
                     )
                 )
+            else:
+                braki.append(_brak_crbr_wpis_przed_rozdzialem_6(zdarzenie.data))
         elif zdarzenie.rodzaj == "zbycie_udzialow":
             termin_crbr = _termin_crbr(zdarzenie.data)
             if termin_crbr is not None:
@@ -4286,9 +4342,11 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
     # (`sme zlozenie`) znika ze Skrzynki.
     for rok_kwartalu in (rok - 1, rok):
         for kwartal in (1, 2, 3, 4):
-            koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)[1]
+            poczatek, koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)
             termin_kw = uslugi_sme.termin_informacji_kwartalnej(rok_kwartalu, kwartal)
-            if koniec < zw.od or koniec >= dzisiaj or termin_kw.year < rok:
+            # Informacja jest za kwartał, w którym korzystano ze zwolnienia w jakimkolwiek państwie (ust. 14).
+            korzystano = any(p.od <= koniec and (p.do is None or p.do >= poczatek) for p in zw.okresy)
+            if not korzystano or koniec >= dzisiaj or termin_kw.year < rok:
                 continue
             if uslugi_sme.informacja_zlozona(conn, rok=rok_kwartalu, kwartal=kwartal) is not None:
                 continue
@@ -4934,33 +4992,40 @@ def terminy_zapisow(conn: sqlite3.Connection, dzisiaj: date) -> list[terminarz_m
 
 
 def _pozycje_vat_ue(
-    conn: sqlite3.Connection, okres: str, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
-    """VAT-UE za miesiąc poprzedni: powstaje, gdy były WDT albo usługi art. 28b
-    na rzecz podatnika UE, a informacja nie jest odnotowana jako złożona.
-    Termin z terminarza (`terminarz.model.termin_vat_ue`), nie z tego modułu."""
+    """VAT-UE za każdy zakończony miesiąc (przed `okres`) od początku danych w programie, za który
+    informacja jest wymagana i nie odnotowano złożenia. Powstaje, gdy były WDT albo usługi art. 28b na rzecz
+    podatnika UE. Jedna pozycja na miesiąc: zaległa informacja sprzed kilku miesięcy nie znika po zmianie
+    miesiąca, bo żaden inny moduł jej nie pokazuje. Termin z terminarza (`terminarz.model.termin_vat_ue`)."""
+    wynik: list[PozycjaSkrzynki] = []
+    start = cfg.data_rozpoczecia.strftime("%Y-%m")
     za = _poprzedni_okres(okres)
-    if not _vat_ue_niezlozony(conn, za):
-        return ()
+    while za >= start:
+        if _vat_ue_niezlozony(conn, za):
+            wynik.append(_pozycja_vat_ue(za, dzisiaj))
+        za = _poprzedni_okres(za)
+    return tuple(wynik)
+
+
+def _pozycja_vat_ue(za: str, dzisiaj: date) -> PozycjaSkrzynki:
     termin = terminarz_model.termin_vat_ue(za).data
-    return (
-        PozycjaSkrzynki(
-            identyfikator=f"vat-ue:{za}",
-            kategoria="Do zatwierdzenia",
-            waga="Wysoki",
-            tytul=f"VAT-UE za {za} nie złożony",
-            zdanie=(
-                f"Za {za} są WDT albo usługi art. 28b na rzecz podatnika UE, a informacja "
-                "VAT-UE nie jest odnotowana jako złożona (art. 100 ust. 3 ustawy o VAT)."
-            ),
-            termin=termin,
-            termin_tekst=_termin_tekst(termin, dzisiaj),
-            zrodlo="VAT-UE",
-            cel_nawigacji="VAT i JPK",
-            naprawa=(
-                f"python -m eliczydlo vat-ue generuj --okres {za} --rodzaj VAT-UE; "
-                f"po złożeniu: python -m eliczydlo vat-ue zloz --okres {za} --sha256 <skrót>"
-            ),
+    return PozycjaSkrzynki(
+        identyfikator=f"vat-ue:{za}",
+        kategoria="Do zatwierdzenia",
+        waga="Wysoki",
+        tytul=f"VAT-UE za {za} nie złożony",
+        zdanie=(
+            f"Za {za} są WDT albo usługi art. 28b na rzecz podatnika UE, a informacja "
+            "VAT-UE nie jest odnotowana jako złożona (art. 100 ust. 3 ustawy o VAT)."
+        ),
+        termin=termin,
+        termin_tekst=_termin_tekst(termin, dzisiaj),
+        zrodlo="VAT-UE",
+        cel_nawigacji="VAT i JPK",
+        naprawa=(
+            f"python -m eliczydlo vat-ue generuj --okres {za} --rodzaj VAT-UE; "
+            f"po złożeniu: python -m eliczydlo vat-ue zloz --okres {za} --sha256 <skrót>"
         ),
     )
 
@@ -5197,75 +5262,130 @@ def _pozycje_ulgi_90_dni(
     terminu płatności — program nie liczy 90 dni z domysłu."""
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
-    pozycje: list[PozycjaSkrzynki] = []
-    for r in uslugi_kontrole.rozrachunki_po_terminie(conn, dzisiaj):
-        dni = r.dni_po_terminie(dzisiaj)
-        wspolne = (
-            f"{r.opis or 'rozrachunek'} ({r.pozostalo} zł, kontrahent "
-            f"NIP {r.kontrahent_nip}) jest niezapłacone {dni} dni po "
-            f"terminie ({r.termin.isoformat()})."
-        )
-        if r.rodzaj == "zobowiazanie":
-            pozycje.append(
-                PozycjaSkrzynki(
-                    identyfikator=f"kontrola:dluznik-90:{r.id}",
-                    kategoria="Do decyzji",
-                    waga="Wysoki",
-                    tytul="Zobowiązanie niezapłacone 90 dni po terminie",
-                    zdanie=(
-                        f"{wspolne} Po 90 dniach od terminu zwiększasz "
-                        "podstawę opodatkowania w zeznaniu (art. 18f ust. 1 pkt 2 "
-                        "ustawy o CIT) i w zaliczkach (art. 25 ust. 19 pkt 2), a odliczony "
-                        "VAT podlega korekcie (art. 89b ustawy o VAT). "
-                        "Wyjątki (np. podmioty powiązane) i decyzja — po "
-                        "stronie właściciela."
-                    ),
-                    termin=None,
-                    termin_tekst="",
-                    zrodlo="Ulga 90 dni",
-                    cel_nawigacji="Księgi",
-                    naprawa=(
-                        "Wpisz korektę na ekranie CIT („Ulga na złe długi”) "
-                        "albo poleceniem `cit zle-dlugi ujmij`, gdy warunki "
-                        "się potwierdzają; wyjątek możesz też udokumentować. "
-                        "Korektę VAT pokaż w deklaracji za miesiąc, w którym "
-                        "upłynął 90. dzień od terminu płatności (art. 89b ustawy o VAT)."
-                    ),
-                )
+    # Ulga z art. 18f CIT liczy się z kandydatów cit (ta sama lista co CLI i ekran CIT). Spółka na ryczałcie
+    # od dochodów spółek nie ma tej ulgi w zeznaniu (art. 18aa), więc dla niej CIT nie jest pozycją.
+    profil = uslugi_cit.profil_lub_brak(conn, na_dzien=dzisiaj)
+    ryczalt = profil is not None and profil.status_podatnika == "ryczalt"
+    kandydaci = (
+        {}
+        if ryczalt
+        else {k.rozrachunek_id: k for k in uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=dzisiaj)}
+    )
+    return tuple(_pozycja_ulgi_cit(k, dzisiaj) for k in kandydaci.values())
+
+
+def _pozycje_vat_90_dni(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Fakt VAT (art. 89a i 89b) dla każdego otwartego rozrachunku niezapłaconego 90 dni po terminie. Osobne źródło:
+    ulga CIT ma własne warunki (`_pozycje_ulgi_90_dni`) i może zawieść bez utraty tego faktu. Tor KPiR nie ma rozrachunków."""
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
+    return tuple(_pozycja_vat_90(r, dzisiaj) for r in uslugi_kontrole.rozrachunki_po_terminie(conn, dzisiaj))
+
+
+def _pozycja_ulgi_cit(k: uslugi_cit.KandydatZlegoDlugu, dzisiaj: date) -> PozycjaSkrzynki:
+    """Ulga z art. 18f CIT czekająca na wpis człowieka. Etap `dzien_90`: zwiększenie albo obniżenie podstawy
+    już teraz (zeznanie i zaliczki). Etap `rozliczenie`: po wpłacie korekta odwrotna za rok wpłaty."""
+    dluznik = k.rodzaj == "zobowiazanie"
+    wspolne = (
+        f"{k.opis or 'rozrachunek'} ({k.pozostalo} zł, kontrahent "
+        f"NIP {k.kontrahent_nip}) jest niezapłacone {(dzisiaj - k.termin).days} dni po "
+        f"terminie ({k.termin.isoformat()})."
+    )
+    if k.etap == "dzien_90":
+        if dluznik:
+            zdanie = (
+                f"{wspolne} Po 90 dniach od terminu zwiększasz "
+                "podstawę opodatkowania w zeznaniu (art. 18f ust. 1 pkt 2 "
+                "ustawy o CIT) i w zaliczkach (art. 25 ust. 19 pkt 2), a odliczony "
+                "VAT podlega korekcie (art. 89b ustawy o VAT). "
+                "Wyjątki (np. podmioty powiązane) i decyzja — po "
+                "stronie właściciela."
+            )
+            naprawa = (
+                "Wpisz korektę na ekranie CIT („Ulga na złe długi”) "
+                "albo poleceniem `cit zle-dlugi ujmij`, gdy warunki "
+                "się potwierdzają; wyjątek możesz też udokumentować. "
+                "Korektę VAT pokaż w deklaracji za miesiąc, w którym "
+                "uporał się 90. dzień od terminu płatności (art. 89b ustawy o VAT)."
             )
         else:
-            pozycje.append(
-                PozycjaSkrzynki(
-                    identyfikator=f"kontrola:wierzyciel-90:{r.id}",
-                    kategoria="Do decyzji",
-                    waga="Średni",
-                    tytul="Należność niezapłacona 90 dni po terminie",
-                    zdanie=(
-                        f"{wspolne} Po 90 dniach możesz obniżyć podstawę "
-                        "opodatkowania (art. 18f ust. 1 pkt 1 ustawy o CIT, w zaliczkach "
-                        "art. 25 ust. 19 pkt 1) i skorygować podatek należny o VAT od "
-                        "wierzytelności (art. 89a ustawy o VAT). Od "
-                        "1.01.2027 r. dochodzi art. 89a ust. 3a (Dz.U. "
-                        "2026 poz. 1270): mały podatnik rozliczający się "
-                        "metodą kasową skoryguje nie wcześniej niż w "
-                        "rozliczeniu za okres, w którym powstał "
-                        "obowiązek podatkowy; zasada 90 dni się nie "
-                        "zmienia. Warunki ulgi sprawdź z doradcą "
-                        "podatkowym."
-                    ),
-                    termin=None,
-                    termin_tekst="",
-                    zrodlo="Ulga 90 dni",
-                    cel_nawigacji="Księgi",
-                    naprawa=(
-                        "Skoryguj podatek należny i przychód albo "
-                        "podstawę opodatkowania dopiero po decyzji z "
-                        "doradcą podatkowym; program pokazuje fakt "
-                        "niezapłacenia, nie rekomendację."
-                    ),
-                )
+            zdanie = (
+                f"{wspolne} Po 90 dniach możesz obniżyć podstawę "
+                "opodatkowania (art. 18f ust. 1 pkt 1 ustawy o CIT, w zaliczkach "
+                "art. 25 ust. 19 pkt 1) i skorygować podatek należny o VAT od "
+                "wierzytelności (art. 89a ustawy o VAT). Od "
+                "1.01.2027 r. dochodzi art. 89a ust. 3a (Dz.U. "
+                "2026 poz. 1270): mały podatnik rozliczający się "
+                "metodą kasową skoryguje nie wcześniej niż w "
+                "rozliczeniu za okres, w którym powstał "
+                "obowiązek podatkowy; zasada 90 dni się nie "
+                "zmienia. Warunki ulgi sprawdź z doradcą "
+                "podatkowym."
             )
-    return tuple(pozycje)
+            naprawa = (
+                "Skoryguj podatek należny i przychód albo "
+                "podstawę opodatkowania dopiero po decyzji z "
+                "doradcą podatkowym; program pokazuje fakt "
+                "niezapłacenia, nie rekomendację."
+            )
+    else:
+        if dluznik:
+            zdanie = (
+                f"{k.opis or 'rozrachunek'} zostało zapłacone po ujęciu ulgi. Po zapłacie zobowiązania podstawę zmniejsza się "
+                "w zeznaniu za rok zapłaty (art. 18f ust. 8 ustawy o CIT), a w zaliczkach art. 25 ust. 24."
+            )
+        else:
+            zdanie = (
+                f"{k.opis or 'rozrachunek'} zostało uregulowane po ujęciu ulgi. Po uregulowaniu wierzytelności podstawę zwiększa się "
+                "w zeznaniu za rok uregulowania (art. 18f ust. 7 ustawy o CIT), a w zaliczkach art. 25 ust. 23."
+            )
+        naprawa = "Wpisz korektę odwrotną poleceniem `cit zle-dlugi ujmij` dla wpłaty po 90. dniu."
+    return PozycjaSkrzynki(
+        identyfikator=f"kontrola:{'dluznik' if dluznik else 'wierzyciel'}-90:{k.rozrachunek_id}",
+        kategoria="Do decyzji",
+        waga="Wysoki" if dluznik else "Średni",
+        tytul=(
+            "Zobowiązanie niezapłacone 90 dni po terminie"
+            if dluznik
+            else "Należność niezapłacona 90 dni po terminie"
+        ),
+        zdanie=zdanie,
+        termin=None,
+        termin_tekst="",
+        zrodlo="Ulga 90 dni",
+        cel_nawigacji="Księgi",
+        naprawa=naprawa,
+    )
+
+
+def _pozycja_vat_90(r: ksiegi_rozrachunki.Rozrachunek, dzisiaj: date) -> PozycjaSkrzynki:
+    """Korekta VAT od rozrachunku niezapłaconego 90 dni po terminie (art. 89b dla długu, art. 89a dla należności)."""
+    dluznik = r.rodzaj == "zobowiazanie"
+    dni = r.dni_po_terminie(dzisiaj)
+    return PozycjaSkrzynki(
+        identyfikator=f"kontrola:vat-{'dluznik' if dluznik else 'wierzyciel'}-90:{r.id}",
+        kategoria="Do decyzji",
+        waga="Wysoki" if dluznik else "Średni",
+        tytul="Korekta VAT: rozrachunek niezapłacony 90 dni po terminie",
+        zdanie=(
+            f"{r.opis or 'rozrachunek'} ({r.pozostalo} zł, kontrahent NIP {r.kontrahent_nip}) jest niezapłacone "
+            f"{dni} dni po terminie ({r.termin.isoformat()}). "
+            + (
+                "Odliczony VAT podlega korekcie (art. 89b ustawy o VAT)."
+                if dluznik
+                else "Podatek należny możesz skorygować o VAT od wierzytelności (art. 89a ustawy o VAT)."
+            )
+        ),
+        termin=None,
+        termin_tekst="",
+        zrodlo="Ulga 90 dni",
+        cel_nawigacji="Księgi",
+        naprawa=(
+            "Korektę VAT pokaż w deklaracji za miesiąc, w którym upłynął 90. dzień od terminu płatności."
+        ),
+    )
 
 
 def _pozycje_progu_skali(
@@ -6001,6 +6121,7 @@ def skrzynka_pracy(
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
     dzisiaj = dzisiaj or _dzis()
+    okres_jawny = okres is not None
     okres = okres or _okres_z_daty(dzisiaj)
     rok = rok if rok is not None else dzisiaj.year
     teraz = _teraz()
@@ -6009,8 +6130,8 @@ def skrzynka_pracy(
     bledy: list[tuple[str, str]] = []
 
     zrodla: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = (
-        ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia(cfg, conn, okres)),
-        ("Zamknięcia", lambda: _pozycje_zamkniec(cfg, conn, rok, okres)),
+        ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, jawny=okres_jawny)),
+        ("Zamknięcia", lambda: _pozycje_zamkniec(cfg, conn, rok, _okres_z_daty(dzisiaj))),
         ("Terminarz", lambda: _pozycje_terminow(cfg, conn, dzisiaj)),
         ("Zamknięcie okresu przed likwidacją", lambda: _pozycje_zamkniecia_przed_likwidacja(conn, dzisiaj)),
         ("Dosyłki offline24", lambda: _pozycje_offline_niedoslane(conn, dzisiaj)),
@@ -6036,7 +6157,7 @@ def skrzynka_pracy(
         ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
-        ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
+        ("VAT-UE", lambda: _pozycje_vat_ue(cfg, conn, okres, dzisiaj)),
         ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),
         ("IOSS", lambda: _pozycje_ioss(conn, dzisiaj)),
         ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),
@@ -6044,6 +6165,7 @@ def skrzynka_pracy(
         ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
         ("Call-off po terminie", lambda: _pozycje_call_off(conn, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
+        ("Korekta VAT 90 dni", lambda: _pozycje_vat_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),
         ("CIT na nowy rok", lambda: _pozycje_profilu_cit(cfg, conn, dzisiaj)),
