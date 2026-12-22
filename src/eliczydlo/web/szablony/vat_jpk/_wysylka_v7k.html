@@ -19,12 +19,13 @@
   <button type="submit" class="nieodwracalny">Zleć wysyłkę JPK_V7K</button>
 </form>
 <div id="zadanie-wysylki-v7k" aria-live="polite"></div>
-{#- Próba odrzucona JPK_V7K: ta sama usługa zamknięcia co dla V7M (wybiera tabelę prób V7K, gdy to ona jest otwarta). -#}
+{#- Próba nierozstrzygnięta JPK_V7K: ta sama usługa zamknięcia co dla V7M (wybiera tabelę prób V7K, gdy to ona jest otwarta). -#}
 <form method="post" action="/vat-jpk/zamknij-probe" class="nieodwracalne zamknij-probe">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token_zamknij_probe }}">
   <input type="hidden" name="okres" value="{{ okres }}">
-  <p>Zamknij nierozstrzygniętą próbę wysyłki JPK_V7K za {{ okres }} jako odrzuconą tylko wtedy, gdy w e-Urzędzie Skarbowym sprawdzono, że deklaracja NIE jest zarejestrowana.</p>
+  <p>Zamknij nierozstrzygniętą próbę wysyłki JPK_V7K za {{ okres }} tylko po sprawdzeniu w e-Urzędzie Skarbowym. Wpisz numer referencyjny, jeśli urząd deklarację przyjął; pozostaw pole puste, jeśli deklaracji za ten okres nie ma w urzędzie.</p>
+  <label>Numer referencyjny z e-US <input name="numer_referencyjny" autocomplete="off"></label>
   <label>Wpisz ZAMKNIJ PROBE JPK {{ okres }} <input name="potwierdzenie" required autocomplete="off"></label>
-  <button type="submit" id="przycisk-zamknij-probe">Zamknij próbę jako odrzuconą</button>
+  <button type="submit" id="przycisk-zamknij-probe">Zamknij próbę wysyłki</button>
 </form>

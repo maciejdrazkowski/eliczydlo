@@ -94,6 +94,16 @@ def test_dane_firmy_czyta_pola_ustawione(cfg):
     assert dane.data_rozpoczecia_tekst == "2020-01-15"
 
 
+def test_dane_firmy_zamienia_regon_liczbowy_z_toml_na_tekst(cfg):
+    # `regon = 112200301` bez cudzysłowu daje w TOML liczbę. Ekran wpisuje pola przez setText, a ten
+    # rzucał TypeError po nazwie i NIP, więc cały formularz zostawał pusty.
+    cfg.dane_surowe["firma"]["regon"] = 112200301
+    dane = uslugi_ustawienia.dane_firmy(cfg)
+    assert dane.regon == "112200301"
+    assert isinstance(dane.regon, str)
+    assert dane.nazwa == "Kowalski.example"
+
+
 def test_dane_firmy_pola_nieustawione_sa_puste_nie_zastepcze(cfg_pusta):
     """zasada programu: pole bez wartości w `config.toml` wraca jako
     `""`, nigdy jako zmyślona wartość zastępcza — kontrola pozytywna,
