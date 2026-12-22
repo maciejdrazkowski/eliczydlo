@@ -345,6 +345,8 @@ Okno ma ekrany: Pulpit, Faktury sprzedży i zakupu, Bank, Prognoza gotówki, Kon
 
 Spółka z o.o. otwiera i zamyka okres obrotowy na ekranie Zamknięcia (ta sama funkcja co `ksiegi okres otworz`, `ksiegi zamknij` i `ksiegi wynik-rozlicz`). Zamknięcie przeksięgowuje wynik na konto 860, pokazuje pieczęć okresu i jest nieodwracalne. Rozliczenie wyniku przenosi saldo 860 na konto 820 albo 801 pod datą uchwały; konto wybiera właściciel, program nie ma wartości domyślnej.
 
+Okres, który kończy się w połowie miesiąca (np. przy przekształceniu), wymaga podstawy zamknięcia ksiąg z art. 12 ust. 2 pkt 2–6 UoR: w oknie pole „Podstawa zamknięcia ksiąg”, w CLI `--podstawa-zamkniecia`. Bez niej program odmawia i nic nie zapisuje.
+
 **Strona**
 
 Ta sama logika jest dostępna przez przeglądarkę (FastAPI i HTMX, logowanie z hasłem, 2FA i kluczem dostępu). Aplikację tworzy fabryka `eliczydlo.web.aplikacja:utworz_aplikacje`:

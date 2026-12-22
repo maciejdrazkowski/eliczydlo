@@ -515,9 +515,11 @@ def test_rozrachunek_i_rozliczenie_dostaja_znacznik_podmiotu(
 
 
 def test_rozliczenie_zostawia_slad_w_dzienniku_zdarzen(gotowa: sqlite3.Connection):
+    """Rozliczenie wpłaty z rozrachunkiem zostawia wpis `rozliczenie_rozrachunku` z powodem i `command_id`
+    polecenia. Bez zapisu w `rozlicz_rozrachunek` zapłata domykała fakturę bez śladu, a test tego nie widział."""
     kontekst = kontekst_testowy("otwarcie rozrachunku")
-    _, zapis_id = _zapis_faktury(gotowa, kontekst)
-    uslugi_ksiegi.otworz_rozrachunek(
+    konto, zapis_id = _zapis_faktury(gotowa, kontekst)
+    rozrachunek_id = uslugi_ksiegi.otworz_rozrachunek(
         gotowa, kontekst=kontekst, zapis_id=zapis_id, termin=date(2027, 3, 15)
     )
     gotowa.row_factory = sqlite3.Row
@@ -526,6 +528,35 @@ def test_rozliczenie_zostawia_slad_w_dzienniku_zdarzen(gotowa: sqlite3.Connectio
     ).fetchall()
     assert [w["operacja"] for w in wpisy] == ["otwarcie_rozrachunku"]
     assert wpisy[0]["reason"] == "otwarcie rozrachunku"
+
+    kontekst_wplaty = kontekst_testowy("wpłata za FV 1/2027")
+    dekret_wplaty = uslugi_ksiegi.zaksieguj_dekret(
+        gotowa,
+        kontekst=kontekst_wplaty,
+        data_operacji=date(2027, 3, 20),
+        data_zaksiegowania=date(2027, 3, 20),
+        opis="Wpłata za FV 1/2027",
+        pozycje=[
+            PozycjaDekretu("130", "Wn", Decimal("1230.00")),
+            PozycjaDekretu(konto, "Ma", Decimal("1230.00")),
+        ],
+    )
+    zapis_wplaty = int(
+        gotowa.execute(
+            "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+            (dekret_wplaty, konto),
+        ).fetchone()[0]
+    )
+    uslugi_ksiegi.rozlicz_rozrachunek(
+        gotowa, kontekst=kontekst_wplaty, rozrachunek_id=rozrachunek_id, zapis_id=zapis_wplaty
+    )
+
+    wpisy = gotowa.execute(
+        "SELECT operacja, reason, command_id FROM dziennik_zdarzen WHERE encja = 'rozliczenie_rozrachunku'"
+    ).fetchall()
+    assert [tuple(w) for w in wpisy] == [
+        ("rozliczenie_rozrachunku", "wpłata za FV 1/2027", kontekst_wplaty.command_id)
+    ]
 
 
 def test_kotwica_rozrachunkow_dostepna_przez_uslugi(gotowa: sqlite3.Connection):
@@ -555,7 +586,7 @@ def test_okres_dluzszy_niz_23_miesiace_odmawia_bez_zapisu(conn: sqlite3.Connecti
     if data_do == date(2028, 11, 30):
         uslugi_ksiegi.otworz_okres_obrotowy(
             conn, kontekst=kontekst, nazwa="2027-2028", data_od=_START, data_do=data_do,
-            podstawa="okres po zmianie roku obrotowego (test)",
+            podstawa="okres po zmianie roku obrotowego (test)", pierwszy_po_zmianie_roku=True,
         )
         assert conn.execute("SELECT COUNT(*) FROM okres_obrotowy").fetchone()[0] == 1
         return

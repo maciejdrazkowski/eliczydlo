@@ -322,9 +322,31 @@ def ustaw_natura(
 
 
 @router.post("/ksiega/korekta-vat")
-def korekta_vat(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+def korekta_vat(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    potwierdz_korekte: str = Form(""),
+) -> Response:
     with otworz(request, EKRAN) as kon:
         rok_korekty = rok_z_napisu(rok, kon.rok_biezacy)
+        if potwierdz_korekte != "on":
+            # Przed tokenem: odmowa bez potwierdzenia nie zużywa tokenu, poprawione wysłanie idzie tym samym.
+            return SZABLONY.TemplateResponse(
+                request,
+                "_wynik.html",
+                {
+                    "tytul": "Korekta VAT po utracie zwolnienia",
+                    "tekst": tekst(
+                        "Korekta nie ma przeksięgowania: wpis trafi do KPiR w miesiącu po utracie zwolnienia "
+                        "i zmniejszy koszty roku, do którego należy ten miesiąc. "
+                        "Zaznacz potwierdzenie, zanim zapiszesz."
+                    ),
+                    "blad": True,
+                    "powtorka": False,
+                },
+                status_code=400,
+            )
 
         def wykonaj() -> dict[str, Any]:
             wynik = polecenia.korekta_vat_po_utracie(

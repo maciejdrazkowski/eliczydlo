@@ -26,10 +26,23 @@ _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
 
 
+#: Kroki właściciela po założeniu spółki, w kolejności listy czynności (`uslugi.inicjacja`).
+#: Głowa to początek polecenia na liście; argumenty to wartości, którymi test wypełnia
+#: miejsca `<...>` z listy.
+_KROKI_WLASCICIELA: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "ksiegi okres otworz",
+        ("--nazwa", "2027", "--od", _START.isoformat(), "--do", _KONIEC.isoformat()),
+    ),
+    ("ksiegi osoba ustal", ("--nazwa", "Anna Testowa", "--od", _START.isoformat())),
+    ("ksiegi konto zasiej", ("--od", _START.isoformat())),
+)
+
+
 @pytest.fixture
 def spolka(tmp_path: Path) -> Path:
-    """Spółka założona procedurą startu, z okresem obrotowym i planem
-    kont zasianym już przez CLI — żeby ścieżka polecenia była pełna."""
+    """Spółka założona procedurą startu, z okresem obrotowym, osobą odpowiedzialną i planem
+    kont zasianym przez CLI — kroki idą wprost z listy czynności, więc zmiana listy je zmienia."""
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie spółki"),
@@ -39,12 +52,14 @@ def spolka(tmp_path: Path) -> Path:
         forma_prawna="sp_zoo",
     )
     plik = wynik.plik_config
-    assert main(["--config", str(plik), "ksiegi", "okres", "otworz",
-                 "--nazwa", "2027", "--od", _START.isoformat(),
-                 "--do", _KONIEC.isoformat()]) == 0
-    main(["--config", str(plik), "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", _START.isoformat()])
-    assert main(["--config", str(plik), "ksiegi", "konto", "zasiej",
-                 "--od", _START.isoformat()]) == 0
+    pozycje: list[int] = []
+    for glowa, _argumenty in _KROKI_WLASCICIELA:
+        znalezione = [i for i, czynnosc in enumerate(wynik.czynnosci_wlasciciela) if glowa in czynnosc]
+        assert len(znalezione) == 1, f"lista czynności nie wymienia dokładnie jednego kroku: {glowa!r}"
+        pozycje.append(znalezione[0])
+    assert pozycje == sorted(pozycje), "kroki spółki idą na liście w złej kolejności"
+    for glowa, argumenty in _KROKI_WLASCICIELA:
+        assert main(["--config", str(plik), *glowa.split(), *argumenty]) == 0, glowa
     return plik
 
 
