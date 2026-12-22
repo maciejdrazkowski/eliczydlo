@@ -401,3 +401,30 @@ def test_cli_import_uslug_bez_wyboru_zaplaty_to_odmowa_bez_zapisu(cfg, tmp_path,
         assert _rzad(baza, "SELECT COUNT(*) FROM faktura_zakupu") == [(0,)]
     finally:
         baza.close()
+
+
+def test_cli_data_zaplaty_z_samych_spacji_to_odmowa_bez_zapisu(cfg, tmp_path, capsys):
+    # Same spacje to nie data: bez odcięcia białych znaków przechodziły jako niezapłacona.
+    kod = _cli_import_bez_zaplaty(cfg, tmp_path, "--data-zaplaty", "   ")
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wydruk and "--niezaplacona" in wydruk
+    assert "Traceback" not in wydruk
+    baza = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert _rzad(baza, "SELECT COUNT(*) FROM faktura_zakupu") == [(0,)]
+    finally:
+        baza.close()
+
+
+def test_cli_data_zaplaty_z_samych_spacji_nie_koliduje_z_niezaplacona(cfg, tmp_path, capsys):
+    # Pusta data (same spacje) razem z flagą to brak wyboru, więc zapis jak przy samym --niezaplacona.
+    kod = _cli_import_bez_zaplaty(cfg, tmp_path, "--niezaplacona", "--data-zaplaty", "  ")
+
+    assert kod == 0, capsys.readouterr().out
+    baza = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert _rzad(baza, "SELECT data_zaplaty, data_obowiazku FROM faktura_zakupu") == [(None, "2026-10-05")]
+    finally:
+        baza.close()

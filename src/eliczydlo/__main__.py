@@ -853,19 +853,21 @@ def _data_zaplaty_zakupu(args: argparse.Namespace) -> str:
 
     Program nie zgaduje: brak obu to odmowa, bo pominięta data zmieniłaby dzień obowiązku VAT bez wiedzy
     użytkownika. Obie naraz to odmowa."""
-    if args.niezaplacona and args.data_zaplaty:
+    # Białe znaki odcinamy przed kontrolą: sama spacja w `--data-zaplaty` to brak daty, a nie zapłata.
+    zaplata = (args.data_zaplaty or "").strip()
+    if args.niezaplacona and zaplata:
         raise NieprawidloweDaneError(
             "Podaj albo --data-zaplaty, albo --niezaplacona, nie oba naraz.", kod="rejestr_vat.zakup_poza_ksef"
         )
     if args.niezaplacona:
         return ""
-    if not args.data_zaplaty:
+    if not zaplata:
         raise NieprawidloweDaneError(
             "Podaj --data-zaplaty RRRR-MM-DD, a gdy faktura jeszcze nie jest zapłacona, --niezaplacona. "
             "Dzień obowiązku VAT zależy od tej decyzji (art. 19a ust. 1 i 8 ustawy o VAT).",
             kod="rejestr_vat.zakup_poza_ksef",
         )
-    return args.data_zaplaty
+    return zaplata
 
 
 def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int:
@@ -24756,7 +24758,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "dzialalnosc" and args.dzialalnosc_polecenie is not None:
         # Spis z natury na dzień zakończenia sporządza też spółka cywilna (art. 14 ust. 5 ustawy o VAT),
-        # więc idzie bramą księgi. Zakończenie, stan i wykaz (art. 24 ust. 3a ustawy o PIT) zostają przy PIT.
+        # a wykaz (art. 24 ust. 3a ustawy o PIT) też, więc oba idą bramą księgi KPiR. Zakończenie i stan
+        # zostają przy bramie PIT, która spółkę cywilną odmawia.
         brama = _brama_ksiege_kpir if args.dzialalnosc_polecenie in ("spis", "wykaz") else _brama_kpir
         odmowa = brama(args)
         if odmowa is not None:
