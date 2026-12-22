@@ -665,8 +665,8 @@ def zbierz(
 ) -> DaneOkresuJPK:
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
     danego okresu ('YYYY-MM') i P_39 (nadwyżka z poprzedniej deklaracji —
-    P_62 zapisany dla poprzedniego okresu w `jpk_v7m_deklaracja`, 0 gdy
-    brak wcześniejszej deklaracji).
+    P_62 najnowszej deklaracji przed okresem, zob. `_p62_poprzedniej_deklaracji`,
+    0 gdy takiej deklaracji w programie nie ma).
 
     `korekty` wyłącza z P_48 i ewidencji zakupy okresu i dopisuje zakupy z innych
     okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
