@@ -1225,3 +1225,66 @@ def test_trafienie_bez_numeru_ksef_zostaje_nierozstrzygniete(cfg, conn, monkeypa
     ).fetchone()
     assert faktura["nr_ksef"] is None
     assert faktura["status"] != "przyjeta"
+
+
+@pytest.mark.parametrize("sposob", ["automatycznie", "recznie"])
+def test_wpis_kpir_bez_kolumny_3_dostaje_numer_ksef(cfg, conn, monkeypatch, kontekst, sposob):
+    """C322#3. Faktura ma już wpis KPiR, a kolumna 3 jest pusta (księgowanie przed numerem KSeF). Rozstrzygnięcie
+    „doszla” ma wpisać numer do kolumny 3 i zgłosić to (`uzupelniono_teraz`). Test wcześniej sprawdzał tylko
+    brak wpisu, więc stały wynik `brak_wpisu_kpir=True` w bramie przechodził. Liczby: netto 500,00 zł, kolumna 11
+    wpisu = 500.00, przed rozstrzygnięciem kolumna 3 pusta, po nim numer KSeF."""
+    from eliczydlo.kpir import model as kpir_model
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_sprzedazy").fetchone()[0])
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 25),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Usługa testowa",
+        kwota_netto=Decimal("500.00"),
+        nip_pracodawcow=[],
+        zrodlo_id=faktura_id,
+    )
+    kolumna_3 = (
+        "SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?"
+    )
+    assert conn.execute(kolumna_3, (faktura_id,)).fetchone()[0] is None
+
+    if sposob == "automatycznie":
+        with _klient_metadanych(
+            [
+                {
+                    "invoiceNumber": "FV/2026/1",
+                    "ksefNumber": _KSEF_NUMBER,
+                    "seller": {"nip": _NASZ_NIP},
+                }
+            ]
+        ) as klient:
+            wynik = uslugi_ksef.rozstrzygnij_probe(
+                cfg, conn, proba_id, http=klient, kontekst=kontekst
+            )
+    else:
+        wynik = uslugi_ksef.rozstrzygnij_probe_recznie(
+            cfg,
+            conn,
+            proba_id,
+            kontekst=kontekst,
+            doszla=True,
+            uzasadnienie="Sprawdziłem w aplikacji KSeF.",
+            nr_ksef=_KSEF_NUMBER,
+            potwierdzono=True,
+        )
+
+    assert wynik.rozstrzygniecie.wynik == "doszla"
+    assert wynik.kpir.brak_wpisu_kpir is False
+    assert wynik.kpir.uzupelniono_teraz is True
+    assert conn.execute(kolumna_3, (faktura_id,)).fetchone()[0] == _KSEF_NUMBER
