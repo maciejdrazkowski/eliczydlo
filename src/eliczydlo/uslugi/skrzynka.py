@@ -3425,17 +3425,33 @@ def _pozycje_rat_decyzji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozyc
     return tuple(pozycje)
 
 
+#: Kanał, którym odnotowuje się złożenie korekty JPK z kwotą P_51 przez `zlozenia dodaj` (`ZLOZENIA_KANALY`).
+#: Kanał `jpk_v7m` nie jest w tej liście, więc korekty JPK_V7M odnotowuje się jako e-Deklaracje.
+_KANAL_KOREKTY_JPK: dict[str, str] = {"JPK_V7M": "edeklaracje", "JPK_V7K": "jpk_v7k"}
+
+
+def _naprawa_kwoty_korekty(nadplata: uslugi_nadplaty.Nadplata) -> str:
+    """Kwota P_51 korekty idzie przez rejestr złożeń, a nie przez deklarację: `jpk v7m` nie niesie kwoty złożenia
+    odnotowanego poza programem. Okres bez miesiąca (sam rok, brak) wymaga poprawnego okresu, więc podpowiedzi zostaje miejsce."""
+    okres = nadplata.okres if len(nadplata.okres) == 7 else "<RRRR-MM>"
+    return (
+        "Odnotuj złożenie korekty z kwotą P_51: python -m eliczydlo zlozenia dodaj "
+        f"--kanal {_KANAL_KOREKTY_JPK[nadplata.rodzaj]} --rodzaj {nadplata.rodzaj} --okres {okres} "
+        f"--zlozono {nadplata.korekta_zlozona.isoformat()} --kwota <P_51>."
+    )
+
+
 def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """Zwrot nadpłaty z korekty JPK_V7M (art. 77 § 1 OP) z terminem, po kwocie z deklaracji."""
     pozycje: list[PozycjaSkrzynki] = []
     for nadplata in uslugi_nadplaty.pozycje(conn):
         if nadplata.termin is None:
-            # Nieaktualne obniżenie naprawia się usunięciem wpisu; brak deklaracji po korekcie — jej złożeniem.
+            # Nieaktualne obniżenie naprawia się usunięciem wpisu; brak kwoty P_51 korekty — jej odnotowaniem z kwotą.
             naprawa = (
                 "Usuń nieaktualne obniżenie (podatki rachunek-vat obnizenie-usun --id z obnizenie-lista) i wpisz je "
                 "ponownie z bieżącą kwotą."
                 if nadplata.obnizenie_nieaktualne
-                else "Zapisz deklarację po korekcie (jpk v7m --okres), aby program znał kwotę."
+                else _naprawa_kwoty_korekty(nadplata)
             )
             pozycje.append(
                 PozycjaSkrzynki(

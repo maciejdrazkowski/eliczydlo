@@ -724,3 +724,21 @@ def test_naprawa_nieaktualnego_obnizenia_mowi_o_usunieciu_wpisu(conn):
     ]
     assert "obnizenie-usun --id" in pozycja.naprawa
     assert "jpk v7m" not in pozycja.naprawa
+
+
+def test_naprawa_nieustalonej_kwoty_korekty_wskazuje_zlozenia_dodaj_z_kwota(conn):
+    # Korekta JPK_V7M bez P_51 w złożeniu: naprawa to odnotowanie złożenia z kwotą (`zlozenia dodaj`) z kanałem
+    # i rodzajem, które CLI przyjmuje (JPK_V7M idzie jako e-Deklaracje), a nie `jpk v7m`, który kwoty złożenia nie niesie.
+    from eliczydlo.uslugi import skrzynka
+
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _zloz_jpk(conn, "2026-12", "2027-02-10")
+    (pozycja,) = [
+        p
+        for p in skrzynka._pozycje_nadplat(conn, date(2027, 4, 1))
+        if p.identyfikator == "nadplata-nieustalona:2026-12"
+    ]
+    assert pozycja.naprawa == (
+        "Odnotuj złożenie korekty z kwotą P_51: python -m eliczydlo zlozenia dodaj --kanal edeklaracje "
+        "--rodzaj JPK_V7M --okres 2026-12 --zlozono 2027-02-10 --kwota <P_51>."
+    )
