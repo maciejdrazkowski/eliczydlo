@@ -79,6 +79,7 @@ def test_faktura_z_kreatora_przechodzi_xsd_i_wraca_z_numerem_ksef_test(
         "data_wystawienia": "2026-10-01",
         "data_sprzedazy": "2026-10-01",
         "tryb_vat": "zwolniony_113",
+        "tryb": "online",
         "usluga_budowlana": "nie",
         "waluta": "PLN",
         "nabywca_kod_kraju": "PL",

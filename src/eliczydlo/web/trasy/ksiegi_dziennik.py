@@ -267,7 +267,6 @@ def wydruk(request: Request, token_operacji: str = Form("")) -> Response:
     return plik_po_operacji(
         request,
         EKRAN,
-        operacja="dziennik_wydruk",
         tytul="Wydruk dziennika",
         token=token_operacji,
         wykonaj=wykonaj,

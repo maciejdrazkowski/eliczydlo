@@ -3,7 +3,7 @@
 {% block tytul %}Potwierdź wysyłkę faktury{% endblock %}
 {% block tresc %}
 <section>
-  {{ dane([("Kontrahent", nabywca), ("Kwota netto", s.netto), ("VAT", s.vat), ("Kwota brutto", s.brutto), ("P_18A", s.p18a), ("TP (podmiot powiązany)", s.tp), ("GTU", s.gtu), ("Środowisko", srodowisko)]) }}
+  {{ dane([("Kontrahent", nabywca), ("Kwota netto", s.netto), ("VAT", s.vat), ("Kwota brutto", s.brutto), ("P_18A", s.p18a), ("TP (podmiot powiązany)", s.tp), ("GTU", s.gtu), ("Tryb wysyłki", s.tryb), ("Środowisko", srodowisko)]) }}
   {% if s.per_stawka %}
   <div class="tabela-przewijana">
     <table class="tabela" id="sumy-stawek">

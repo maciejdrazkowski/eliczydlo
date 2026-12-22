@@ -1103,9 +1103,10 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
             "ostrzezenie_9a": podsumowanie.ostrzezenie_9a or "",
             "tp": "tak" if f.tp else "nie",
             "gtu": ", ".join(f"GTU_{k}" for k in f.gtu) or "brak",
+            "tryb": "offline24" if f.tryb == "offline" else "online",
         }
         # Pola ukryte kroku 3: dokładnie to, co przyszło (strona nie zmienia ani znaku).
-        ukryte = [("rok", str(rok)), ("nabywca_nip", f.nabywca_nip), ("termin", f.termin)]
+        ukryte = [("rok", str(rok)), ("nabywca_nip", f.nabywca_nip), ("termin", f.termin), ("tryb", f.tryb)]
         ukryte += [(k, v) for k, v in f.pola_widoku.items()]
         ukryte += [("tp", "tak" if f.tp else "nie")] + [("gtu", k) for k in f.gtu]
         for w in f.wiersze_widoku:

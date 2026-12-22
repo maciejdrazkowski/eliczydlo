@@ -10,6 +10,7 @@ adaptera, tylko pilnuje drogi: tor księgowy (404), token operacji
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -20,8 +21,11 @@ from fastapi.responses import Response
 
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.formaty import BLAD_PROGRAMU, ODMOWY_DOMENOWE, opis_odmowy
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.strony import SZABLONY
+
+log = logging.getLogger(__name__)
 
 
 def data_z_napisu(tekst: str | None, domyslna: date, nazwa: str = "data") -> date:
@@ -144,27 +148,31 @@ def plik_po_operacji(
     request: Request,
     ekran: Ekran,
     *,
-    operacja: str,
     tytul: str,
     token: str,
     wykonaj: Callable[[KontekstEkranu], Path],
     wroc: str,
 ) -> Response:
-    """Operacja lokalna najwyżej raz na `token`, której wynikiem jest plik
-    (adapter zwraca jego ścieżkę): odpowiedź to załącznik. Ścieżka pochodzi
-    z adaptera (i jest zapamiętana pod tokenem, więc powtórka oddaje ten
-    sam plik bez ponownego generowania), nigdy z formularza; poza
-    katalogami danych podmiotu strona go nie odda (403). Odmowa operacji
-    to strona z komunikatem (409), nie załącznik."""
+    """Pobranie pliku wytworzonego przez adapter: odpowiedź to załącznik.
+
+    Plik budowany jest przy każdym żądaniu, bez zapamiętanej ścieżki pod tokenem.
+    Usługi nazywają plik skrótem treści i zapisują go tylko, gdy go jeszcze nie ma,
+    więc powtórka z tym samym tokenem nie oddaje starego pliku po zmianie danych.
+    Token jest tu tylko sprawdzany pod kątem formatu. Ścieżka pochodzi z adaptera,
+    nigdy z formularza; poza katalogami danych podmiotu strona go nie odda (403).
+    Odmowa domeny albo błąd programu to strona z komunikatem (409), nie załącznik."""
+    operacje.sprawdz_token(token)
     with otworz(request, ekran) as kon:
-
-        def zrob() -> dict[str, object]:
-            return {"sciezka": str(wykonaj(kon))}
-
-        wynik, _stan = operacje.jednorazowo(kon.ust, operacja, token, zrob)
-        korzenie = dozwolone_korzenie(kon.cfg)
-    if "blad" in wynik:
-        return strona_ekranu(
-            request, kon, "kartoteki/_blad_strony.html", {"tytul": tytul, "blad": wynik["blad"], "wroc": wroc}, status=409
-        )
-    return odpowiedz_plikiem(Path(str(wynik["sciezka"])), korzenie=korzenie)
+        try:
+            sciezka = wykonaj(kon)
+        except ODMOWY_DOMENOWE as blad:
+            blad_strony = opis_odmowy(blad)
+        except Exception:  # noqa: BLE001 — błąd programu nie idzie na ekran, tylko do logu
+            log.exception("Pobranie %s: błąd programu", tytul)
+            blad_strony = BLAD_PROGRAMU
+        else:
+            korzenie = dozwolone_korzenie(kon.cfg)
+            return odpowiedz_plikiem(sciezka, korzenie=korzenie)
+    return strona_ekranu(
+        request, kon, "kartoteki/_blad_strony.html", {"tytul": tytul, "blad": blad_strony, "wroc": wroc}, status=409
+    )

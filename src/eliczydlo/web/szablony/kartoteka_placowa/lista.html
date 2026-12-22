@@ -4,20 +4,22 @@
 {% block tytul %}Osoby i umowy{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Osoby zgłaszane przez płatnika, ich umowy i stopa wypadkowa. PESEL na stronie tylko zamaskowany.</p>{% endblock %}
-{% macro wybierz(nazwa, etykieta, opcje, prefiks="", wymagane=True) %}
+{% macro wybierz(nazwa, etykieta, opcje, prefiks="", wymagane=True, biezaca="") %}
 <p class="pole"><label for="{{ prefiks ~ nazwa }}">{{ etykieta }}</label>
 <select id="{{ prefiks ~ nazwa }}" name="{{ nazwa }}"{% if wymagane %} required{% endif %}>
   <option value="">— wybierz —</option>
-  {% for wartosc, napis in opcje %}<option value="{{ wartosc }}">{{ napis }}</option>{% endfor %}
+  {% for wartosc, napis in opcje %}<option value="{{ wartosc }}"{% if wartosc == biezaca %} selected{% endif %}>{{ napis }}</option>{% endfor %}
 </select></p>
 {% endmacro %}
-{# KUP: opcja niesie zestaw „rodzaj/odpłatność”, w którym usługa ją dopuszcza. Na starcie
-   wszystkie opcje są ukryte i wyłączone; skrypt w ui.js włącza je po wyborze rodzaju i odpłatności. #}
-{% macro wybierz_kup(opcje, prefiks="") %}
+{# KUP: opcja niesie zestaw „rodzaj/odpłatność”, w którym usługa ją dopuszcza (`data-dla`). Opcje spoza
+   `dozwolone` są ukryte i wyłączone. Formularz korekty podaje KUP dla zapisanego rodzaju i odpłatności, więc
+   każdy dopuszczony KUP da się wybrać od razu. Pusty formularz dodania ma `dozwolone` puste: skrypt w ui.js
+   włącza opcje dopiero po wyborze rodzaju i odpłatności. #}
+{% macro wybierz_kup(opcje, prefiks="", biezaca="", dozwolone=()) %}
 <p class="pole"><label for="{{ prefiks }}kup">KUP</label>
 <select id="{{ prefiks }}kup" name="kup" required>
   <option value="">— wybierz —</option>
-  {% for wartosc, napis, dla in opcje %}<option value="{{ wartosc }}" data-dla="{{ dla }}" hidden disabled>{{ napis }}</option>{% endfor %}
+  {% for wartosc, napis, dla in opcje %}<option value="{{ wartosc }}" data-dla="{{ dla }}"{% if wartosc != biezaca and wartosc not in dozwolone %} hidden disabled{% endif %}{% if wartosc == biezaca %} selected{% endif %}>{{ napis }}</option>{% endfor %}
 </select></p>
 {% endmacro %}
 {% block tresc %}
@@ -75,29 +77,38 @@
     {% endcall %}
   </details>
   {% if do_skorygowania %}
-  <details class="sekcja">
+  <details class="sekcja"{% if wartosci_umowy %} open{% endif %}>
     <summary>Skoryguj umowę</summary>
     <p class="przytlumiony">Korekta zmienia pola umowy; osoba i PESEL zostają. Zmiana okresu rozliczonego w DRA jest odmowana z nazwanym okresem.</p>
+    <form method="get" action="/kartoteka-placowa" class="formularz-akcji">
+      {{ wybierz("skoryguj", "Umowa do korekty", do_skorygowania, prefiks="wybor-", biezaca=wartosci_umowy.id if wartosci_umowy else "") }}
+      <button type="submit" class="drugorzedny">Pokaż obecne wartości</button>
+    </form>
+    {% if wartosci_umowy %}
     {% call formularz("/kartoteka-placowa/skoryguj", "wynik-skoryguj", token_skoryguj, "Zapisz korektę") %}
-      {{ wybierz("umowa_id", "Umowa", do_skorygowania, prefiks="skoryguj-") }}
-      {{ wybierz("rodzaj", "Rodzaj umowy", opcje_rodzaju, prefiks="skoryguj-") }}
-      {{ wybierz("odplatnosc", "Odpłatność", opcje_odplatnosci, prefiks="skoryguj-") }}
-      {{ wybierz("kod_tytulu", "Kod tytułu", opcje_kodu, prefiks="skoryguj-") }}
-      {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="skoryguj-") }}
-      {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa", prefiks="skoryguj-") }}
-      {{ wybierz_kup(opcje_kup, prefiks="skoryguj-") }}
-      {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wymagane=False, prefiks="skoryguj-", podpowiedz="licznik/mianownik, np. 1/2") }}
-      {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False) }}
-      {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, prefiks="skoryguj-", wymagane=False) }}
-      {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-") }}
-      {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow, prefiks="skoryguj-", wymagane=False) }}
-      {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c, prefiks="skoryguj-", wymagane=False) }}
-      {{ wybierz("ppk", "PPK", opcje_ppk, prefiks="skoryguj-") }}
-      {{ pole("ppk_rezygnacja", "Data rezygnacji z PPK", wymagane=False, podpowiedz="RRRR-MM-DD, tylko przy nie uczestniczy", prefiks="skoryguj-") }}
-      <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
-      {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia, prefiks="skoryguj-") }}
-      {{ pole("oswiadczenie_data", "Data oświadczenia", wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem", prefiks="skoryguj-") }}
+      <input type="hidden" name="umowa_id" value="{{ wartosci_umowy.id }}">
+      <p class="pole">Umowa: {{ wartosci_umowy.osoba }}, od {{ wartosci_umowy.obowiazuje_od }}</p>
+      {{ wybierz("rodzaj", "Rodzaj umowy", opcje_rodzaju, prefiks="skoryguj-", biezaca=wartosci_umowy.rodzaj) }}
+      {{ wybierz("odplatnosc", "Odpłatność", opcje_odplatnosci, prefiks="skoryguj-", biezaca=wartosci_umowy.odplatnosc) }}
+      {{ wybierz("kod_tytulu", "Kod tytułu", opcje_kodu, prefiks="skoryguj-", biezaca=wartosci_umowy.kod_tytulu) }}
+      {{ pole("obowiazuje_od", "Obowiązuje od", wartosc=wartosci_umowy.obowiazuje_od, podpowiedz="RRRR-MM-DD", prefiks="skoryguj-") }}
+      {{ pole("obowiazuje_do", "Obowiązuje do", wartosc=wartosci_umowy.obowiazuje_do, wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa", prefiks="skoryguj-") }}
+      {{ wybierz_kup(opcje_kup, prefiks="skoryguj-", biezaca=wartosci_umowy.kup, dozwolone=kup_korekty_umowy) }}
+      {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wartosc=wartosci_umowy.wymiar_etatu, wymagane=False, prefiks="skoryguj-", podpowiedz="licznik/mianownik, np. 1/2") }}
+      {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.zarzad_inny_platnik) }}
+      {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.dzielo_na_rzecz_pracodawcy) }}
+      {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-", biezaca=wartosci_umowy.pit2) }}
+      {{ wybierz("pit2_platnikow", "PIT-2: liczba płatników", opcje_pit2_platnikow, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.pit2_platnikow) }}
+      {{ wybierz("wniosek_31c", "Wniosek o niepobieranie zaliczek (art. 31c)", opcje_wniosek_31c, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.wniosek_31c) }}
+      {{ wybierz("ppk", "PPK", opcje_ppk, prefiks="skoryguj-", biezaca=wartosci_umowy.ppk) }}
+      {{ pole("ppk_rezygnacja", "Data rezygnacji z PPK", wartosc=wartosci_umowy.ppk_rezygnacja, wymagane=False, podpowiedz="RRRR-MM-DD, tylko przy nie uczestniczy", prefiks="skoryguj-") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="dobrowolne_chorobowe" value="1"{% if wartosci_umowy.chorobowe %} checked{% endif %}> Dobrowolne chorobowe (tylko umowa zlecenia)</label></p>
+      {{ wybierz("oswiadczenie", "Oświadczenie o innym tytule", opcje_oswiadczenia, prefiks="skoryguj-", biezaca=wartosci_umowy.oswiadczenie) }}
+      {{ pole("oswiadczenie_data", "Data oświadczenia", wartosc=wartosci_umowy.oswiadczenie_data, wymagane=False, podpowiedz="RRRR-MM-DD, tylko z oświadczeniem", prefiks="skoryguj-") }}
     {% endcall %}
+    {% else %}
+    <p class="przytlumiony">Wybierz umowę, a formularz pokaże jej obecne wartości.</p>
+    {% endif %}
   </details>
   {% endif %}
   {% if do_zakonczenia %}
@@ -121,16 +132,25 @@
   </details>
   {% endif %}
   {% if stopy_do_skorygowania %}
-  <details class="sekcja">
+  <details class="sekcja"{% if wartosci_stopy %} open{% endif %}>
     <summary>Skoryguj stopę wypadkową</summary>
     <p class="przytlumiony">Korekta zmienia okres, stopę albo źródło. Okres rozliczony w DRA jest odmowany z nazwanym okresem.</p>
+    <form method="get" action="/kartoteka-placowa" class="formularz-akcji">
+      {{ wybierz("skoryguj_stope", "Stopa do korekty", stopy_do_skorygowania, prefiks="wybor-stopa-", biezaca=wartosci_stopy.id if wartosci_stopy else "") }}
+      <button type="submit" class="drugorzedny">Pokaż obecne wartości</button>
+    </form>
+    {% if wartosci_stopy %}
     {% call formularz("/kartoteka-placowa/stopa/skoryguj", "wynik-stopa-skoryguj", token_stopa_skoryguj, "Zapisz korektę") %}
-      {{ wybierz("stopa_id", "Stopa", stopy_do_skorygowania, prefiks="stopa-skoryguj-") }}
-      {{ pole("obowiazuje_od", "Obowiązuje od", podpowiedz="RRRR-MM-DD", prefiks="stopa-skoryguj-") }}
-      {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy obowiązuje dalej", prefiks="stopa-skoryguj-") }}
-      {{ pole("stopa", "Stopa (%)", podpowiedz=zakres_stopy, prefiks="stopa-skoryguj-") }}
-      {{ pole("podstawa", "Źródło stopy", podpowiedz=podpowiedz_zrodla_stopy, prefiks="stopa-skoryguj-") }}
+      <input type="hidden" name="stopa_id" value="{{ wartosci_stopy.id }}">
+      <p class="pole">Stopa: {{ wartosci_stopy.stopa }} %, od {{ wartosci_stopy.obowiazuje_od }}</p>
+      {{ pole("obowiazuje_od", "Obowiązuje od", wartosc=wartosci_stopy.obowiazuje_od, podpowiedz="RRRR-MM-DD", prefiks="stopa-skoryguj-") }}
+      {{ pole("obowiazuje_do", "Obowiązuje do", wartosc=wartosci_stopy.obowiazuje_do, wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy obowiązuje dalej", prefiks="stopa-skoryguj-") }}
+      {{ pole("stopa", "Stopa (%)", wartosc=wartosci_stopy.stopa, podpowiedz=zakres_stopy, prefiks="stopa-skoryguj-") }}
+      {{ pole("podstawa", "Źródło stopy", wartosc=wartosci_stopy.podstawa, podpowiedz=podpowiedz_zrodla_stopy, prefiks="stopa-skoryguj-") }}
     {% endcall %}
+    {% else %}
+    <p class="przytlumiony">Wybierz stopę, a formularz pokaże jej obecne wartości.</p>
+    {% endif %}
   </details>
   {% endif %}
   <details class="sekcja">

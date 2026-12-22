@@ -199,7 +199,6 @@ def pobierz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = F
     return plik_po_operacji(
         request,
         EKRAN,
-        operacja="deklaracje_pit4r_pobierz",
         tytul="PIT-4R (XML)",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -314,7 +313,6 @@ def pobierz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = 
     return plik_po_operacji(
         request,
         EKRAN,
-        operacja="deklaracje_pit8ar_pobierz",
         tytul="PIT-8AR (XML)",
         token=token_operacji,
         wykonaj=wykonaj,

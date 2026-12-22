@@ -8,6 +8,7 @@ na początku) -> czerwony `test_korekta_okresu_w_dra_to_odmowa`. Po cofnięciu z
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 import pytest
@@ -46,6 +47,20 @@ def _umowa(klient, csrf, token=TOKEN, **zmiany):
 
 def _id_umowy(ustawienia) -> int:
     return int(wiersze(ustawienia, "SELECT id FROM umowa_placowa")[0][0])
+
+
+def _blok_select(html: str, id_pola: str) -> str:
+    """Jedno pole <select> po id, żeby asercje nie trafiały w pole z innego formularza na tej stronie."""
+    poczatek = html.index(f'<select id="{id_pola}"')
+    return html[poczatek : html.index("</select>", poczatek)]
+
+
+def _kup_w_korekcie(html: str) -> dict[str, bool]:
+    """KUP w formularzu korekty umowy: wartość -> czy da się ją wybrać (bez `hidden` i `disabled`)."""
+    return {
+        wartosc: not re.search(r"\b(hidden|disabled)\b", atrybuty)
+        for wartosc, atrybuty in re.findall(r'<option value="(\w+)"([^>]*)>', _blok_select(html, "skoryguj-kup"))
+    }
 
 
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
@@ -177,6 +192,173 @@ def test_stopa_bez_zrodla_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustaw
     )
     assert "komunikat-blad" in odp.text
     assert wiersze(ustawienia, "SELECT id FROM stopa_wypadkowa_platnika") == []
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_formularz_korekty_umowy_pokazuje_obecne_wartosci_i_korekta_ich_nie_kasuje(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Zlecenie z dobrowolnym chorobowym, końcem 2026-12-31 i PIT-2 u dwóch płatników. Formularz korekty
+    po wyborze umowy pokazuje te wartości (jak okno). Korekta wysłana z nimi nie kasuje końca, liczby
+    płatników ani chorobowego; pusty formularz kasowałby je cicho."""
+    _umowa(
+        klient, csrf_sesji, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", wymiar_etatu="",
+        obowiazuje_do="2026-12-31", pit2_platnikow="2", dobrowolne_chorobowe="1",
+    )
+    umowa_id = _id_umowy(ustawienia)
+
+    html = klient.get(f"{URL}?skoryguj={umowa_id}").text
+
+    assert f'<option value="{umowa_id}" selected>' in html
+    assert f'<input type="hidden" name="umowa_id" value="{umowa_id}">' in html
+    assert 'name="obowiazuje_do" value="2026-12-31"' in html
+    assert '<option value="2" selected>' in html
+    assert 'name="dobrowolne_chorobowe" value="1" checked' in html
+    assert re.search(r'<details class="sekcja" open>\s*<summary>Skoryguj umowę</summary>', html)
+
+    odp = klient.post(
+        f"{URL}/skoryguj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "skoryguj-wartosci",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "umowa_zlecenia",
+            "odplatnosc": "tak",
+            "kod_tytulu": "041100",
+            "kup": "procent20",
+            "pit2": "tak",
+            "pit2_platnikow": "2",
+            "wniosek_31c": "nie",
+            "ppk": "nie_uczestniczy",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-12-31",
+            "dobrowolne_chorobowe": "1",
+        },
+    )
+    assert "Skorygowano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT obowiazuje_do, pit2_platnikow FROM umowa_placowa") == [("2026-12-31", 2)]
+    assert ("chorobowe",) in wiersze(ustawienia, "SELECT skladka FROM zakres_skladek_umowy")
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+@pytest.mark.parametrize(
+    "rodzaj, kod, kup_zapisany, wybieralne",
+    [
+        # Ręcznie z art. 22 ust. 9 ustawy o PIT: umowa o pracę ma trzy KUP, zlecenie trzy inne.
+        ("umowa_o_prace", "011000", "podstawowe", {"podstawowe", "podwyzszone", "tworca"}),
+        ("umowa_zlecenia", "041100", "procent20", {"procent20", "brak", "tworca"}),
+    ],
+)
+def test_korekta_pokazuje_wybieralne_kup_dla_zapisanego_rodzaju(
+    klient, konto, csrf_sesji, ustawienia, rodzaj, kod, kup_zapisany, wybieralne
+):
+    """Wypełniony formularz korekty pokazuje jako wybieralne dokładnie KUP dopuszczone dla zapisanego rodzaju
+    i odpłatności. Nie trzeba przestawiać rodzaju ani odpłatności, żeby wybrać inny KUP."""
+    _umowa(klient, csrf_sesji, rodzaj=rodzaj, kod_tytulu=kod, kup=kup_zapisany)
+    umowa_id = _id_umowy(ustawienia)
+
+    html = klient.get(f"{URL}?skoryguj={umowa_id}").text
+
+    assert {wartosc for wartosc, ok in _kup_w_korekcie(html).items() if ok} == wybieralne
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_zlecenia_zapisuje_kup_tworcy_wybrany_z_formularza(klient, konto, csrf_sesji, ustawienia):
+    """Zlecenie z KUP 20 %: wybór „tworca” w formularzu korekty idzie do zapisu bez przestawiania rodzaju
+    i odpłatności. Zapis dostaje to, co wybrano, a KUP w wierszu zmienia się na „tworca”."""
+    _umowa(klient, csrf_sesji, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20")
+    umowa_id = _id_umowy(ustawienia)
+    assert _kup_w_korekcie(klient.get(f"{URL}?skoryguj={umowa_id}").text)["tworca"]
+
+    odp = klient.post(
+        f"{URL}/skoryguj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "skoryguj-tworca",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "umowa_zlecenia",
+            "odplatnosc": "tak",
+            "kod_tytulu": "041100",
+            "kup": "tworca",
+            "pit2": "tak",
+            "pit2_platnikow": "1",
+            "wniosek_31c": "nie",
+            "ppk": "nie_uczestniczy",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "",
+        },
+    )
+    assert "Skorygowano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT kup FROM umowa_placowa") == [("tworca",)]
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_umowy_bez_kodu_pokazuje_brak_i_zapis_z_brakiem_przechodzi(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Umowa o dzieło nie ma kodu tytułu. Formularz korekty pokazuje „brak”, jak przy dodaniu, więc korekta
+    bez ruszania kodu nie kończy się odmową „Uzupełnij: kod tytułu”."""
+    _umowa(
+        klient, csrf_sesji, rodzaj="umowa_o_dzielo", kup="tworca", kod_tytulu="brak",
+        pit2="nie", wymiar_etatu="", dzielo_na_rzecz_pracodawcy="nie",
+    )
+    umowa_id = _id_umowy(ustawienia)
+
+    html = klient.get(f"{URL}?skoryguj={umowa_id}").text
+    assert '<option value="brak" selected>' in _blok_select(html, "skoryguj-kod_tytulu")
+
+    odp = klient.post(
+        f"{URL}/skoryguj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "skoryguj-brak",
+            "umowa_id": str(umowa_id),
+            "rodzaj": "umowa_o_dzielo",
+            "odplatnosc": "tak",
+            "kod_tytulu": "brak",
+            "kup": "tworca",
+            "pit2": "nie",
+            "pit2_platnikow": "1",
+            "wniosek_31c": "nie",
+            "ppk": "nie_uczestniczy",
+            "wymiar_etatu": "",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "",
+            "dzielo_na_rzecz_pracodawcy": "nie",
+        },
+    )
+    assert "Skorygowano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT kod_tytulu FROM umowa_placowa") == [(None,)]
+
+
+@pokrywa_mutacje("skoryguj_stope_wypadkowa")
+def test_formularz_korekty_stopy_pokazuje_obecne_wartosci(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        f"{URL}/stopa",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "stopa-pokaz",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-06-30",
+            "stopa": "1,67",
+            "podstawa": "art. 28 ust. 1 ustawy wypadkowej",
+        },
+    )
+    stopa_id = int(wiersze(ustawienia, "SELECT id FROM stopa_wypadkowa_platnika")[0][0])
+
+    html = klient.get(f"{URL}?skoryguj_stope={stopa_id}").text
+
+    assert f'<option value="{stopa_id}" selected>' in html
+    assert f'<input type="hidden" name="stopa_id" value="{stopa_id}">' in html
+    assert 'name="obowiazuje_od" value="2026-01-01"' in html
+    assert 'name="obowiazuje_do" value="2026-06-30"' in html
+    assert 'name="stopa" value="1,67"' in html
+    assert 'name="podstawa" value="art. 28 ust. 1 ustawy wypadkowej"' in html
+    assert re.search(r'<details class="sekcja" open>\s*<summary>Skoryguj stopę wypadkową</summary>', html)
+
+
+def test_wybor_nieistniejacej_umowy_do_korekty_to_404(klient, konto, csrf_sesji, ustawienia):
+    assert klient.get(f"{URL}?skoryguj=999999").status_code == 404
 
 
 def _zasiej_zlozenie_dra(ustawienia) -> None:

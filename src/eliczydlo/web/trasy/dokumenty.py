@@ -376,7 +376,6 @@ def teka(
     return plik_po_operacji(
         request,
         EKRAN,
-        operacja="dokumenty_teka",
         tytul="Teka dla księgowej",
         token=token_operacji,
         wykonaj=wykonaj,

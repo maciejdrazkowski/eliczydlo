@@ -238,6 +238,12 @@ def test_porownanie_pokazuje_te_same_pola_co_adapter(klient, csrf_sesji, baza_ks
 # --- teka dla księgowej ---------------------------------------------------
 
 
+def _nazwy_i_spis(odpowiedz) -> tuple[list[str], str]:
+    """Lista nazw w ZIP-ie i `spis.csv`. Bajtów ZIP-a nie porównujemy: niosą czasy plików."""
+    with zipfile.ZipFile(io.BytesIO(odpowiedz.content)) as teka:
+        return sorted(teka.namelist()), teka.read("spis.csv").decode("utf-8")
+
+
 @pokrywa_mutacje("zbuduj_teke_ksiegowa")
 @DWA_TORY
 def test_teka_ze_strony_to_zip_adaptera_z_spisem_i_jednym_wpisem_w_dzienniku(
@@ -250,16 +256,15 @@ def test_teka_ze_strony_to_zip_adaptera_z_spisem_i_jednym_wpisem_w_dzienniku(
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
     assert pierwszy.headers["content-disposition"].startswith("attachment")
-    # Odpowiedź to bajty tego samego pliku, który leży w dane/eksport;
-    # powtórka na tym samym tokenie nie generuje ZIP-a drugi raz.
+    # Każdy POST buduje teke od nowa i zapisuje własny wpis w dzienniku, więc powtórka z tym
+    # samym tokenem to drugi wpis. Plik na dysku zostaje jeden (ten sam adres, nadpisany).
     na_dysku = ustawienia.cfg.sciezka("eksport") / f"teka-ksiegowa-{OKRES}.zip"
     assert na_dysku.is_file()
-    with zipfile.ZipFile(io.BytesIO(pierwszy.content)) as odpowiedz:
-        nazwy = odpowiedz.namelist()
+    nazwy, spis = _nazwy_i_spis(pierwszy)
     assert "spis.csv" in nazwy
-    assert drugi.content == pierwszy.content
+    assert _nazwy_i_spis(drugi) == (nazwy, spis)
     po = _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'teka_ksiegowa'")
-    assert po == przed + 1
+    assert po == przed + 2
 
 
 def test_teka_zly_okres_to_400_bez_pliku_i_bez_dziennika(klient, csrf_sesji, ustawienia):

@@ -126,10 +126,12 @@ def test_wydruk_sprawozdania_zapisuje_plik_i_wpis_dziennika(klient, konto, csrf_
     assert len(pliki) == 1
     assert pliki[0].read_bytes() == odp.content and len(odp.content) > 0
     assert liczba_dziennika(ustawienia, "sprawozdanie_eksport") == 1
-    #: ten sam token oddaje ten sam plik i nie generuje drugiego wpisu.
+    #: powtórka z tym samym tokenem buduje plik od nowa: zawartość CSV jest ta sama, a wpis w dzienniku
+    #: jest drugi. Plik na dysku zostaje jeden, bo nazwa jest stała i nadpisanie idzie do `dane_przed`.
     powtorka = klient.post("/sprawozdanie/eksport", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
     assert powtorka.status_code == 200 and powtorka.content == odp.content
-    assert liczba_dziennika(ustawienia, "sprawozdanie_eksport") == 1
+    assert len(list((ustawienia.cfg.sciezka("biezace") / "2026" / "sprawozdanie").glob("*"))) == 1
+    assert liczba_dziennika(ustawienia, "sprawozdanie_eksport") == 2
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
