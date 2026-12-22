@@ -165,6 +165,7 @@ from eliczydlo.place import zfss as place_zfss
 from eliczydlo.zus.kedu import termin_wyrejestrowania
 from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 
 __all__ = [
@@ -403,6 +404,32 @@ def _pozycje_rozliczenia(
                 cel_nawigacji="Ustawienia firmy",
                 naprawa="Uzupełnij pole w config.toml i uruchom program ponownie.",
             )
+        )
+    return tuple(pozycje)
+
+
+_MIESIECY_WSTECZ_ROZLICZENIA = 12
+
+
+def _pozycje_rozliczenia_wstecz(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, jawny: bool
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Problemy blokujące okresu i, gdy okres nie jest jawnie wybrany, także wcześniejszych
+    niezamkniętych miesięcy (do `_MIESIECY_WSTECZ_ROZLICZENIA` wstecz). Bez tego zablokowany
+    grudzień znika od 1 stycznia, a termin JPK (25.01) dalej obowiązuje i nikt tego nie widzi.
+    Miesiąc zamknięty pomija się: jego problemy nic już nie blokują. Wiersz wcześniejszego
+    miesiąca dostaje miesiąc w tytule, bo sam tego nie mówi."""
+    pozycje = list(_pozycje_rozliczenia(cfg, conn, okres))
+    if jawny:
+        return tuple(pozycje)
+    miesiac = okres
+    for _ in range(_MIESIECY_WSTECZ_ROZLICZENIA):
+        miesiac = _poprzedni_okres(miesiac)
+        if uslugi_zamkniecie.czy_miesiac_zamkniety(cfg, conn, miesiac):
+            continue
+        pozycje.extend(
+            replace(p, tytul=f"{p.tytul} ({miesiac})")
+            for p in _pozycje_rozliczenia(cfg, conn, miesiac)
         )
     return tuple(pozycje)
 
@@ -5999,6 +6026,7 @@ def skrzynka_pracy(
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
     dzisiaj = dzisiaj or _dzis()
+    okres_jawny = okres is not None
     okres = okres or _okres_z_daty(dzisiaj)
     rok = rok if rok is not None else dzisiaj.year
     teraz = _teraz()
@@ -6007,7 +6035,7 @@ def skrzynka_pracy(
     bledy: list[tuple[str, str]] = []
 
     zrodla: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = (
-        ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia(cfg, conn, okres)),
+        ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, jawny=okres_jawny)),
         ("Zamknięcia", lambda: _pozycje_zamkniec(cfg, conn, rok, okres)),
         ("Terminarz", lambda: _pozycje_terminow(cfg, conn, dzisiaj)),
         ("Zamknięcie okresu przed likwidacją", lambda: _pozycje_zamkniecia_przed_likwidacja(conn, dzisiaj)),

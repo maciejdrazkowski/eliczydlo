@@ -1006,3 +1006,40 @@ def test_rozliczenie_roczne_w_skrzynce_pyta_o_rok_zakonczony(cfg: Konfiguracja, 
     skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
     skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 2, 15), rok=2025)
     assert wywolania == [2026, 2025, 2025]
+
+
+def test_zablokowany_grudzien_widac_w_styczniu_bez_wybranego_okresu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
+):
+    """Atrapa wyniku `stan_miesiaca`: grudzień 2026 ma problem blokujący (np. faktura bez wpisu), styczeń nic.
+    Z 10.01.2027 bez wybranego okresu problem grudnia musi być na liście z miesiącem w tytule. Przy jawnie
+    wybranym stycznia już nie, bo ekran pokazuje wtedy tylko ten miesiąc. Problem w grudniu, już zamkniętym,
+    byłby pominięty; tu grudzień jest otwarty (brak wpisu w `zamkniecie_miesiaca`)."""
+
+    def problemy(_cfg, _conn, okres: str):
+        if okres != "2026-12":
+            return ()
+        return (
+            skrzynka.PozycjaSkrzynki(
+                identyfikator=f"problem:{okres}:faktura-bez-wpisu",
+                kategoria="Zablokowane",
+                waga="Wysoki",
+                tytul="Faktura bez wpisu",
+                zdanie="Faktura zakupu za grudzień nie jest zaksięgowana.",
+                termin=None,
+                termin_tekst="",
+                zrodlo="Rozliczenie miesiąca",
+                cel_nawigacji="Rozliczenie miesiąca",
+                naprawa="Zaksięguj fakture.",
+            ),
+        )
+
+    monkeypatch.setattr(skrzynka, "_pozycje_rozliczenia", problemy)
+    domyslna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    widoczne = [p for p in domyslna.pozycje if p.identyfikator == "problem:2026-12:faktura-bez-wpisu"]
+    assert len(widoczne) == 1
+    assert widoczne[0].tytul == "Faktura bez wpisu (2026-12)"
+    assert widoczne[0].kategoria == "Zablokowane"
+
+    jawna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2027-01")
+    assert not [p for p in jawna.pozycje if p.identyfikator == "problem:2026-12:faktura-bez-wpisu"]
