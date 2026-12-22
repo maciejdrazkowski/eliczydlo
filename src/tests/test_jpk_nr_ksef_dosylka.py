@@ -1,7 +1,8 @@
 """Faktura sprzedaży wystawiona offline dostaje numer KSeF dosyłką.
 
 Rejestr VAT zapisuje wiersz z chwili zasilenia, więc jego `nr_ksef` zostaje pusty. JPK
-ma brać numer z faktury: po dosyłce wiersz idzie z NrKSeF, a bez dosyłki nadal z OFF.
+ma brać numer z faktury: po dosyłce wiersz idzie z NrKSeF, a bez dosyłki znacznik z przypadku
+trybu offline: awaria to OFF, offline24 bez przypadku to DI.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ def test_dosylka_numeru_ksef_trafia_do_jpk_zamiast_off(conn):
     assert wiersze[0].nr_ksef == NR_KSEF
 
 
-def test_faktura_offline_bez_dosylki_nadal_idzie_z_off(conn):
+def test_faktura_offline24_bez_dosylki_idzie_z_znacznikiem_di(conn):
     faktura_id = _dodaj_fakture_sprzedazy(conn, status="offline", nr_ksef=None, data="2026-09-05")
     rv.zasilanie_sprzedaz(conn, faktura_id)
 
@@ -49,3 +50,17 @@ def test_faktura_offline_bez_dosylki_nadal_idzie_z_off(conn):
 
     assert len(wiersze) == 1
     assert wiersze[0].nr_ksef is None
+    assert wiersze[0].znacznik == "DI"
+
+
+def test_faktura_offline_w_awarii_bez_dosylki_idzie_z_off(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, status="offline", nr_ksef=None, data="2026-09-05")
+    conn.execute("UPDATE faktura_sprzedazy SET offline_przypadek = 'awaria' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    wiersze = jpk_dane.zbierz(conn, "2026-09").sprzedaz
+
+    assert len(wiersze) == 1
+    assert wiersze[0].nr_ksef is None
+    assert wiersze[0].znacznik == "OFF"
