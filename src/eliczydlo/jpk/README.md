@@ -97,7 +97,7 @@ rocznego. Za który rok, według art. 66 ust. 1 ustawy zmieniającej: od 2026 dl
 podatnika składającego JPK_V7M, od 2027 dla pozostałych. Termin i rok liczy
 `uslugi.skrzynka._termin_jpk_kpir`. `ZnacznikST=2`
 (ewidencja dla PKPiR); wariant `EWP` (`ZnacznikST=1`, ryczałt) nie jest
-obsługiwany.
+obsługiwany: podatnik na ryczałcie (forma na 31.12) dostaje odmowę `jpk.st_forma_ryczalt`, a nie plik z `ZnacznikST=2`.
 
 **Zwolnienie za lata 2026–2028.** JDG nie składa JPK_ST za te lata: rozporządzenia MFiG
 z Dz.U. 2026 poz. 1695 § 1 pkt 2 (księgi) i poz. 1697 § 1 (ryczałt), w rejestrze klucz

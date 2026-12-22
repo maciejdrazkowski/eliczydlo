@@ -130,9 +130,13 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/Definicje
 _ZERO = Decimal("0")
 _GROSZ = Decimal("0.01")
 
-#: `TZnacznikST` — 2 = ewidencja dla podmiotów prowadzących PKPiR.
-#: 1 byłoby wykazem dla ryczałtu (EWP); ta działalność jest na PKPiR.
+#: `TZnacznikST` — 2 = ewidencja dla podmiotów prowadzących PKPiR. Jedyna
+#: wartość, jaką ten generator wytwarza: wariant ryczałtu (1, EWP) odmawia
+#: `_wymagaj_pkpir`, bo jego treści program nie zna.
 ZNACZNIK_PKPIR = "2"
+
+#: `forma_opodatkowania` z `podatki.profil`, która idzie do wariantu EWP (ZnacznikST=1).
+_FORMA_RYCZALT = "ryczalt"
 
 #: `srodek_trwaly.metoda_amortyzacji` -> `TMetodaAmortyzacji` (G_9).
 #: Klucze to wartości CHECK z migracji 0124, wartości to kody słownika
@@ -480,6 +484,23 @@ class WynikGeneracjiST:
     xml_bytes: bytes
 
 
+def _wymagaj_pkpir(conn: sqlite3.Connection, rok: int) -> None:
+    """Odmowa dla ryczałtu. `ZnacznikST=2` to ewidencja podmiotu na PKPiR; podatnik
+    na ryczałcie ma wariant EWP (ZnacznikST=1), którego program nie wytwarza. Plik z
+    ZnacznikST=2 podatnikowi ryczałtowemu byłby zadeklarowany w złej ewidencji.
+    Forma liczy się na 31 grudnia roku, tak jak obowiązek JPK_EWP(4). Brak profilu
+    tej odmowy nie wywołuje: wtedy program nie wie o formie i nie zgaduje jej."""
+    profil = podatki_profil.na_dzien_albo_brak(conn, date(rok, 12, 31))
+    if profil is not None and profil.forma_opodatkowania == _FORMA_RYCZALT:
+        raise VatJpkError(
+            f"Podatnik na 31.12.{rok} ma formę opodatkowania ryczałt. JPK_ST(1) z "
+            "ZnacznikST=2 to ewidencja dla PKPiR; wariantu dla ryczałtu (ZnacznikST=1, "
+            "EWP) program nie wytwarza i nie zgaduje jego treści. Plik nie został zapisany. "
+            "CO ZROBIĆ: ten plik składa podatnik prowadzący PKPiR.",
+            kod="jpk.st_forma_ryczalt",
+        )
+
+
 def generuj(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -492,6 +513,7 @@ def generuj(
     lokalnie, bez sieci) i zwraca bajty wraz ze ścieżką `20_BIEZACE/{rok}/jpk/`.
     Niczego nie zapisuje na dysk: zapis robi `uslugi.jpk.generuj_st` przez
     `core.plik_wyniku`, z wpisem w dzienniku."""
+    _wymagaj_pkpir(conn, rok)
     dane = zbierz(conn, rok)
     wytworzenie = data_wytworzenia or zegar.teraz()
 

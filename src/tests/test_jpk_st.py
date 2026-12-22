@@ -36,6 +36,7 @@ from eliczydlo.jpk import st
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.podatki import amortyzacja_stawki
+from eliczydlo.podatki import profil as podatki_profil
 from tests.conftest import REPO_ROOT
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY, _zapisz_config
 
@@ -616,3 +617,44 @@ def test_kod_przyczyny_zbycia_spoza_slownika_blokuje_generowanie(conn, cfg):
 
     with pytest.raises(VatJpkError, match="TWykreslenie"):
         st.zbierz(conn, 2026)
+
+
+# --- forma opodatkowania: ZnacznikST=2 tylko dla PKPiR ---
+
+
+def _profil_z_forma(conn: sqlite3.Connection, forma: str) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        forma_opodatkowania=forma,
+        kod_urzedu_skarbowego=_KOD_URZEDU_TESTOWY,
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_ryczaltowiec_dostaje_odmowe_zamiast_znacznika_pkpir(conn, cfg):
+    """Forma ryczałt na 31.12.2026: program nie wytwarza wariantu EWP (ZnacznikST=1),
+    więc odmawia z kodem `jpk.st_forma_ryczalt`. Przed poprawką ta generacja
+    przechodziła i wypisywała ZnacznikST=2 (ewidencja PKPiR) podatnikowi na ryczałcie."""
+    _przyjmij_laptop(conn)
+    _profil_z_forma(conn, "ryczalt")
+
+    with pytest.raises(VatJpkError) as e:
+        st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert e.value.kod == "jpk.st_forma_ryczalt"
+    assert "ryczałt" in str(e.value)
+
+
+def test_podatnik_na_pkpir_dostaje_plik_z_znacznikiem_2(conn, cfg):
+    """Strażnik: forma liniowa na 31.12 nie odmawia i plik ma ZnacznikST=2."""
+    _przyjmij_laptop(conn)
+    _profil_z_forma(conn, "liniowy")
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
+    assert _tekst(etree.fromstring(wynik.xml_bytes), "jpk:Podmiot1/jpk:ZnacznikST") == "2"
