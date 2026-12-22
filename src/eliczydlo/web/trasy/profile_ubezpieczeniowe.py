@@ -346,7 +346,7 @@ def zamknij_okres(
     potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"obowiaząuje do": obowiazuje_do})
+        uzupelnij({"obowiązuje do": obowiazuje_do})
         if not obowiazuje_do.strip():
             raise ValueError("Podaj ostatni dzień okresu.")
         return polecenia.zamknij_okres_ubezpieczenia(

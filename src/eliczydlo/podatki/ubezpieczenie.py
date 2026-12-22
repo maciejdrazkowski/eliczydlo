@@ -544,7 +544,7 @@ def popraw_podstawe_okresu(
 ) -> tuple[OkresUbezpieczenia, OkresUbezpieczenia]:
     """Poprawia zadeklarowaną podstawę okresu (art. 18 ust. 8, 18a u.s.u.s.). Dla Małego ZUS Plus
     podstawa jest na rok, więc tu odmowa. Okres obejmujący miesiące rozliczone (wpłata albo złożona
-    DRA) też odmawia: poprawa wstecz zmieniłaby je po cichu. Zwraca (przed, po)."""
+    DRA) zmienia się tylko z `potwierdzam_korekte_dra`. Zwraca (przed, po)."""
     przed = okres_o_id(conn, okres_id)
     if przed.kod_tytulu[:4] in KODY_MZP:
         raise NieprawidloweDaneError(
