@@ -16,6 +16,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -384,6 +385,40 @@ def test_limit_pomija_najem_prywatny(kwartalna):
     _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
     wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
     assert "przychód 2026 r. 800000.00 zł nie przekracza" in wynik.podstawa
+
+
+def test_limit_z_kursem_potwierdzonym_bez_argumentu_jak_z_kursem_podanym(kwartalna):
+    cfg, conn = kwartalna
+    # Ta sama baza co `test_limit_pomija_najem_prywatny`: 800 000 zł z działalności w 2026 r. przy kursie 4 to limit
+    # 800 000 zł, więc zaliczka przechodzi. Kurs 4 zapisany na 2027 r. (dzień kursu 1.10.2026) ma dać ten sam wynik,
+    # gdy `kurs_euro` jest `None`, czyli tak jak krok 6 i CLI bez `--kurs-euro`.
+    uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 6, 10),
+        kwota=Decimal("800000"),
+        punkt="1",
+        numer_dowodu="FV/2026",
+        data_wpisu=date(2026, 6, 10),
+        dzisiaj=DZISIAJ,
+    )
+    _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
+    podatki_maly.zapisz_kurs(
+        conn, rok=2027, kurs=Decimal("4"), tabela="A/001/Z/26", data_publikacji=date(2026, 10, 1)
+    )
+    wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=None)
+    assert "przychód 2026 r. 800000.00 zł nie przekracza" in wynik.podstawa
+    assert "przy kursie 4)" in wynik.podstawa
+
+
+def test_kwartalna_bez_kursu_i_bez_potwierdzenia_odmawia_z_obiema_drogami(kwartalna):
+    cfg, conn = kwartalna
+    _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=None)
+    assert blad.value.kod == "ryczalt.kurs_wymagany"
+    assert "--kurs-euro" in str(blad.value)
+    assert "maly-podatnik kurs zapisz --rok 2027" in str(blad.value)
 
 
 def test_kwartalna_odmawia_gdy_pkt_4_roku_poprzedniego_nie_ma_cechy_najmu(kwartalna):
