@@ -7,7 +7,8 @@
 --   ust. 11-12), a także datą uprzedniego powiadomienia (`uprzednie_powiadomienie`, art. 113b ust. 16). Brak daty
 --   to stary profil: program jej nie zgaduje. Numer EX jest unikalny, bo dezaktywowanego nie wpisuje się ponownie.
 -- - `zwolnienie_sme_panstwo`: okresy państw należące do numeru (`numer_id`). Jedno państwo może mieć kilka okresów
---   (rezygnacja, potem ponowne zgłoszenie), które nie mogą się nakładać (UNIQUE na numer, państwo i dzień `od`).
+--   (rezygnacja, potem ponowne zgłoszenie), które nie mogą się nakładać. Nakładania pilnuje `uslugi.sme`; baza
+--   odrzuca tylko drugi okres z tym samym numerem, państwem i dniem `od`.
 --
 -- Istniejące wiersze przechodzą bez zmiany znaczenia: jedyny numer dostaje id 1, a każdy okres państwa dostaje
 -- ten numer. Przebudowa jak w 0367: nowa tabela, kopia, usunięcie starej, zmiana nazwy.
