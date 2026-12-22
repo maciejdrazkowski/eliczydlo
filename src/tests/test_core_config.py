@@ -56,3 +56,12 @@ def test_przykladowy_config_zostawia_dane_podatnika_i_urzedu_puste():
         cfg.kod_urzedu_skarbowego
     # Status VAT z przykładu to „niezarejestrowany”, bo przykład nie ma rejestracji VAT-R.
     assert cfg.status_vat == "niezarejestrowany"
+
+
+def test_config_bez_sekcji_dzialalnosc_odmawia_komunikatem_a_nie_keyerror(tmp_path):
+    # Config bez [dzialalnosc] to brak daty startu: odmowa z kodem i instrukcją, nie surowy KeyError.
+    cfg = config.Konfiguracja(katalog_glowny=tmp_path, dane_surowe={})
+    with pytest.raises(KonfiguracjaError) as blad:
+        cfg.data_rozpoczecia
+    assert blad.value.kod == "konfiguracja.data_rozpoczecia"
+    assert cfg.data_zakonczenia is None

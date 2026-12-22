@@ -49,7 +49,7 @@
     <input type="hidden" name="token_operacji" value="{{ token_zakres }}">
     <input type="hidden" name="okres_id" value="{{ okres_id }}">
     <fieldset class="pole wybor-segmenty"><legend>Zakres spółki, którego program nie wykrywa (wpis w dzienniku zdarzeń). Bez tego plik nie powstanie.</legend>
-    {% for zakres, opis in zakresy_niewykrywalne %}<label><input type="checkbox" name="zakresy" value="{{ zakres }}"><span>{{ opis }}</span></label>{% endfor %}
+    {% for zakres, etykieta in zakresy_niewykrywalne %}<label><input type="checkbox" name="zakresy" value="{{ zakres }}"><span>{{ etykieta }}</span></label>{% endfor %}
     </fieldset>
     <button type="submit">Potwierdź zakres w dzienniku</button>
   </form>

@@ -108,8 +108,8 @@ def test_strona_ma_formularz_potwierdzenia_zakresu(klient, csrf_sesji, ustawieni
     assert odp.status_code == 200
     assert 'action="/jpk-kr-pd/potwierdz-zakres"' in odp.text
     assert 'name="zakresy" value="zalacznik_3"' in odp.text
-    # Widoczna etykieta to opis po polsku, a nie kod z domeny (E124 medium).
-    assert "Załącznik nr 3 do KPiR" in odp.text
+    # Etykieta mówi wprost, co się potwierdza, jak okno, a nie surowy kod zakresu.
+    assert "Potwierdzam, że spółka NIE jest jednostką z Załącznika nr 3" in odp.text
     assert "<span>zalacznik_3</span>" not in odp.text
 
 

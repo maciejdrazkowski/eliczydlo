@@ -17,6 +17,8 @@ WZOR = WzorPit36L(
     pitb_kod_systemowy="PIT/B (23)",
     pitb_wariant="23",
     pitb_wersja_schemy="1-0E",
+    ordzu_przestrzen_nazw="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/28/eD/ORDZU/",
+    ordzu_wersja_schemy="12-0E",
     zrodlo="http://crd.gov.pl/wzor/2026/09/17/14379/",
     pozycje_straty_zweryfikowane=True,
 )

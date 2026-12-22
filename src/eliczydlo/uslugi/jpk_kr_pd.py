@@ -41,10 +41,6 @@ ENCJA_ZAKRESU = "jpk_kr_pd_zakres"
 #: podatkowym ani w planie kont. CIT estoński program wykrywa z kartoteki CIT
 #: (`Znacznik_EST`), więc nie wymaga potwierdzenia.
 ZAKRESY_NIEWYKRYWALNE: tuple[str, ...] = ("zalacznik_3",)
-#: Polska nazwa zakresu do formularza. Kod w dzienniku zostaje jak jest, a etykieta idzie tylko do ekranu.
-OPISY_ZAKRESOW: dict[str, str] = {
-    "zalacznik_3": "Załącznik nr 3 do KPiR (jednostki, które program nie wykrywa z kartoteki)",
-}
 
 
 @dataclass(frozen=True)

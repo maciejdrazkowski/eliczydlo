@@ -87,7 +87,7 @@ def zapisz(
         operacja="podatek_lokalny_zapisz",
         tytul="Podatki lokalne",
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-podatki-lokalne",
+        skrot_danych=True,
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

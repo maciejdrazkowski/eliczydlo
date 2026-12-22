@@ -336,11 +336,13 @@ def test_obowiazki_likwidatorow_bez_terminu_sa_na_skrzynce_bez_daty(spolka):
 
 
 def _zamkniecia_przed_likwidacja(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date):
-    return [
-        p
-        for p in _pozycje_skrzynki(cfg, conn, dzisiaj)
-        if p.identyfikator.startswith("termin:zamkniecie-okresu-przed-likwidacja:")
-    ]
+    # Od 2028 r. rejestr nie ma limitu zwolnienia z VAT, więc skrzynka zgłasza jego odmowę w `bledy_zrodel`.
+    pozycje = (
+        _pozycje_skrzynki_za_horyzontem_stawek(cfg, conn, dzisiaj)
+        if dzisiaj.year == 2028
+        else _pozycje_skrzynki(cfg, conn, dzisiaj)
+    )
+    return [p for p in pozycje if p.identyfikator.startswith("termin:zamkniecie-okresu-przed-likwidacja:")]
 
 
 def test_zamkniecie_okresu_przed_likwidacja_zostaje_na_skrzynce_do_zamkniecia(spolka):
@@ -495,12 +497,18 @@ def _pozycje_skrzynki(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 
 
 def _pozycje_skrzynki_za_horyzontem_stawek(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date):
-    """Jak `_pozycje_skrzynki`, dla dat w 2028 r., na które rejestr reguł nie ma stawek. Program odmawia wtedy
-    limitu zwolnienia z VAT (zamiast zgadywać wartość), a skrzynka pokazuje to w `bledy_zrodel`. Jedyny dopuszczalny
-    błąd źródła to ta odmowa na rok 2028; każdy inny błąd nadal wywraca asercję."""
+    """Jak `_pozycje_skrzynki`, dla dat w 2028 r., na które rejestr reguł nie ma limitu zwolnienia z VAT. Program odmawia
+    wtedy limitu (zamiast zgadywać wartość). Odmowę czytają trzy źródła, które korzystają z limitu: `Limit zwolnienia VAT`,
+    `Naliczony VAT przed utratą` i `Faktury zw po utracie`; każde zgłasza ją w `bledy_zrodel` tym samym komunikatem.
+    Dopuszczalne są tylko te trzy błędy z tą odmową na rok 2028; każdy inny błąd nadal wywraca asercję."""
     skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
-    assert [zrodlo for zrodlo, _ in skrzynka.bledy_zrodel] == ["Limit zwolnienia VAT"], skrzynka.bledy_zrodel
-    assert "Brak limitu zwolnienia z VAT na 2028 r." in skrzynka.bledy_zrodel[0][1], skrzynka.bledy_zrodel
+    assert [zrodlo for zrodlo, _ in skrzynka.bledy_zrodel] == [
+        "Limit zwolnienia VAT",
+        "Naliczony VAT przed utratą",
+        "Faktury zw po utracie",
+    ], skrzynka.bledy_zrodel
+    for _, komunikat in skrzynka.bledy_zrodel:
+        assert "Brak limitu zwolnienia z VAT na 2028 r." in komunikat, skrzynka.bledy_zrodel
     return skrzynka.pozycje
 
 

@@ -1479,6 +1479,8 @@ def koryguj_fakture(
     termin_platnosci: date | None = None,
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
+    przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: date | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """WYJĄTEK 9 z dziewięciu od zasady „zero decyzji" tego pliku (lista w nagłówku modułu).
 
@@ -1501,6 +1503,9 @@ def koryguj_fakture(
             termin_platnosci=termin_platnosci,
             srodowisko=srodowisko,
             http=http,
+            przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+            data_przyczyny=data_przyczyny,
+            dzisiaj=date.today(),
         )
     return uslugi_faktury.koryguj_i_zaksieguj(
         cfg,
@@ -1515,6 +1520,9 @@ def koryguj_fakture(
         termin_platnosci=termin_platnosci,
         srodowisko=srodowisko,
         http=http,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=data_przyczyny,
+        dzisiaj=date.today(),
     )
 
 
@@ -1532,6 +1540,8 @@ def koryguj_fakture_z_formularza(
     data_wystawienia: str,
     termin: str | None = None,
     http: httpx.Client | None = None,
+    przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: str | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Korekta z NAPISÓW (okno zdalne, strona i kolejka `faktura_korekta`): napisy zamienia na
     typy PRZED rezerwacją numeru, a potem woła `koryguj_fakture` — ta sama droga co CLI.
@@ -1542,6 +1552,12 @@ def koryguj_fakture_z_formularza(
         data = date.fromisoformat(data_wystawienia.strip())
     except ValueError as blad:
         raise BladFormularzaFakturyError("data_wystawienia", "data ma postać RRRR-MM-DD.") from blad
+    przyczyna_data: date | None = None
+    if data_przyczyny and data_przyczyny.strip():
+        try:
+            przyczyna_data = date.fromisoformat(data_przyczyny.strip())
+        except ValueError as blad:
+            raise BladFormularzaFakturyError("data_przyczyny", "data ma postać RRRR-MM-DD.") from blad
     return koryguj_fakture(
         cfg,
         conn,
@@ -1555,6 +1571,8 @@ def koryguj_fakture_z_formularza(
         termin_platnosci=_data_terminu(termin or ""),
         srodowisko=srodowisko,
         http=http,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=przyczyna_data,
     )
 
 
@@ -3395,6 +3413,7 @@ def zbadz_skladnik(
     przychod: Decimal,  # jak `wartosc_poczatkowa` wyżej
     przychod_z_kpir_wpisu_id: int | None = None,
     powod_innego: str | None = None,
+    ubezpieczony_dobrowolnie: bool | None = None,
 ) -> uslugi_kpir.WynikZbyciaSkladnika:
     return uslugi_kpir.zbadz_skladnik_i_eksportuj(
         cfg,
@@ -3407,6 +3426,7 @@ def zbadz_skladnik(
         przychod=przychod,
         przychod_z_kpir_wpisu_id=przychod_z_kpir_wpisu_id,
         powod_innego=powod_innego,
+        ubezpieczony_dobrowolnie=ubezpieczony_dobrowolnie,
     )
 
 
@@ -3549,6 +3569,7 @@ def zapisz_wydruk_zaliczki(
         miesiac_docelowy=miesiac,
         od_dzialalnosci=cfg.data_rozpoczecia,
         nip_firmy=cfg.firma_nip,
+        koniec_dzialalnosci=kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia),
     )
     rok = int(miesiac[:4])
     katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
@@ -4758,6 +4779,7 @@ def zapisz_informacje_pit11(
     zaliczka_tekst: str,
     skladki_tekst: str,
     uwagi: str | None = None,
+    osobna_za_inny_okres: bool = False,
 ) -> int:
     """Zapisuje informację od płatnika przepisaną z dokumentu. Kwoty idą
     napisami, bo parsuje je usługa: każdy klient odmawia tym samym
@@ -4777,6 +4799,7 @@ def zapisz_informacje_pit11(
         zaliczka_tekst=zaliczka_tekst,
         skladki_tekst=skladki_tekst,
         uwagi=uwagi,
+        osobna_za_inny_okres=osobna_za_inny_okres,
     )
 
 
@@ -4920,6 +4943,11 @@ def wpisz_pojazd_vat(
     return uslugi_korekty_vat.zdanie_pojazdu_vat(conn, faktura)
 
 
+#: Źródła proporcji zakupu z częściowym odliczeniem i ich opisy. Jedno miejsce to `rejestr_vat.model`; okno, strona
+#: i CLI czytają je stamtąd, a strona nie importuje modułów z sqlite3.
+OPISY_ZRODEL_PROPORCJI: dict[str, str] = rv_model.OPISY_PODSTAW_CZESCIOWEGO
+
+
 def zdania_zakupow_bez_zrodla_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[str, ...]:
@@ -4940,6 +4968,63 @@ def uzupelnij_zrodlo_proporcji_vat(
     usługa co CLI `korekty-vat zrodlo uzupelnij`, okno i strona. Zwraca zdanie o zapisie."""
     return uslugi_korekty_vat.uzupelnij_zrodlo_proporcji(
         conn, faktura_zakupu_id=faktura_zakupu_id, podstawa=podstawa, kontekst=kontekst
+    )
+
+
+def _rok_oddania_z_tekstu(tekst: str) -> int | None:
+    """Rok oddania z formularza: pusty to None (rok bierze się z ewidencji), liczba przechodzi, reszta to odmowa."""
+    if not tekst.strip():
+        return None
+    try:
+        return int(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Rok oddania musi być liczbą, jest {tekst!r}.", kod="korekty.rok_oddania_zly"
+        ) from blad
+
+
+def _miesiac_oddania_z_tekstu(tekst: str) -> int | None:
+    """Miesiąc oddania z formularza: pusty to None, liczba 1-12 przechodzi (zakres sprawdza usługa)."""
+    if not tekst.strip():
+        return None
+    try:
+        return int(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Miesiąc oddania musi być liczbą od 1 do 12, jest {tekst!r}.", kod="korekty.miesiac_oddania_zly"
+        ) from blad
+
+
+def _nieruchomosc_z_tekstu(tekst: str) -> bool | None:
+    """Rodzaj środka z formularza: pusty to None, `tak` albo `nie` to wartości, reszta to odmowa."""
+    rodzaj = tekst.strip()
+    if rodzaj not in ("", "tak", "nie"):
+        raise NieprawidloweDaneError(
+            f"Nieruchomość podaj jako tak albo nie, jest {tekst!r}.", kod="korekty.nieruchomosc_zla"
+        )
+    return None if not rodzaj else rodzaj == "tak"
+
+
+def zapisz_dane_srodka_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int | str,
+    rok_oddania_tekst: str,
+    miesiac_oddania_tekst: str,
+    nieruchomosc_tekst: str,
+    kontekst: Kontekst,
+) -> None:
+    """Rok oddania, miesiąc i rodzaj środka tej faktury zakupu (art. 91 ust. 1-3 i ust. 7a). Okno, strona i CLI
+    `korekty-vat dane-srodka` podają napisy z formularza i wołają tę funkcję. Rok i miesiąc są potrzebne, gdy
+    środka nie ma w ewidencji; rodzaj przy wartości powyżej 15 000 zł."""
+    uslugi_korekty_vat.zapisz_dane_srodka(
+        conn,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+        rok_oddania=_rok_oddania_z_tekstu(rok_oddania_tekst),
+        miesiac_oddania=_miesiac_oddania_z_tekstu(miesiac_oddania_tekst),
+        nieruchomosc=_nieruchomosc_z_tekstu(nieruchomosc_tekst),
+        kontekst=kontekst,
     )
 
 
@@ -4964,15 +5049,7 @@ def zmiana_przeznaczenia_vat(
     Okno i strona podają napisy z formularza, a CLI `korekty-vat zmiana-przeznaczenia` te same
     napisy; każdy z nich woła tę funkcję. Podstawa pełnego odliczenia z pojazdu (`ewidencja`, `konstrukcja`,
     `przewoz10`, `odprzedaz`) jest wymagana przy `pelne` dla pojazdu i nie dotyczy innych zmian."""
-    miesiac_oddania: int | None = None
-    if miesiac_oddania_tekst.strip():
-        try:
-            miesiac_oddania = int(miesiac_oddania_tekst.strip())
-        except ValueError as blad:
-            raise NieprawidloweDaneError(
-                f"Miesiąc oddania musi być liczbą od 1 do 12, jest {miesiac_oddania_tekst!r}.",
-                kod="korekty.miesiac_oddania_zly",
-            ) from blad
+    miesiac_oddania = _miesiac_oddania_z_tekstu(miesiac_oddania_tekst)
     try:
         data_zmiany = date.fromisoformat(data_zmiany_tekst.strip())
     except ValueError as blad:
@@ -4981,22 +5058,8 @@ def zmiana_przeznaczenia_vat(
             kod="korekty.data_zmiany_zla",
         ) from blad
     proporcja = parsuj_proporcje_procent(proporcja_tekst) if proporcja_tekst.strip() else None
-    rok_oddania: int | None = None
-    if rok_oddania_tekst.strip():
-        try:
-            rok_oddania = int(rok_oddania_tekst.strip())
-        except ValueError as blad:
-            raise NieprawidloweDaneError(
-                f"Rok oddania musi być liczbą, jest {rok_oddania_tekst!r}.",
-                kod="korekty.rok_oddania_zly",
-            ) from blad
-    rodzaj = nieruchomosc_tekst.strip()
-    if rodzaj not in ("", "tak", "nie"):
-        raise NieprawidloweDaneError(
-            f"Nieruchomość podaj jako tak albo nie, jest {nieruchomosc_tekst!r}.",
-            kod="korekty.nieruchomosc_zla",
-        )
-    nieruchomosc = None if not rodzaj else rodzaj == "tak"
+    rok_oddania = _rok_oddania_z_tekstu(rok_oddania_tekst)
+    nieruchomosc = _nieruchomosc_z_tekstu(nieruchomosc_tekst)
     return uslugi_korekty_vat.zmiana_przeznaczenia(
         conn,
         faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
@@ -11768,7 +11831,7 @@ def zapisz_dane_pit36(
     malzonek_osobno_skladki_spoleczne: str = "",
     usun_malzonka_osobno: str = "",
 ) -> None:
-    """Adres i małżonek do zeznania PIT-36 za `rok` z napisów formularza (okno, strona
+    """Adres, stan cywilny i małżonek do zeznania PIT-36 za `rok` z napisów formularza (okno, strona
     i CLI `podatki pit36-dane ustaw`). Liczby przychodzą jako napisy, parsuje je usługa."""
     uslugi_podatki.zapisz_dane_pit36_z_napisow(
         cfg,
@@ -11929,7 +11992,7 @@ ZDANIE_IMPORT_DRA_KEDU = uslugi_zus.ZDANIE_IMPORT_EPLATNIKA
 
 def zapisz_dra_kedu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst, korekta: bool = False
-) -> uslugi_zus.PlikDraKedu:
+) -> uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu:
     """Plik KEDU 5.7 z deklaracją ZUS DRA za `okres` ('RRRR-MM') dla okna i
     strony: ta sama funkcja co `eliczydlo.__main__._polecenie_zus_dra_kedu`
     (CLI `zus dra-kedu --okres`). Zapisuje plik w `20_BIEZACE/<rok>/zus/`,
@@ -11940,7 +12003,7 @@ def zapisz_dra_kedu(
     return uslugi_zus.dra_kedu(cfg, conn, okres, dzis=date.today(), korekta=korekta)
 
 
-def wydruk_kontrolny_dra_kedu(wynik: uslugi_zus.PlikDraKedu) -> str:
+def wydruk_kontrolny_dra_kedu(wynik: uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu) -> str:
     """Wydruk kontrolny pliku z `zapisz_dra_kedu` (kod tytułu, dochód,
     podstawa, składka, ścieżka, SHA-256) — ten sam tekst, który wypisuje CLI.
     Bez PESEL-u i nazwiska: idzie na ekran, do okna i na stronę."""
@@ -11965,9 +12028,22 @@ def odnotuj_zlozenie_dra_kedu(
     (`zlozenia.plik_zlozony_zmieniony`) bez wpisu. `zrodlo` na sztywno
     `'recznie'`: import i wysyłkę zrobił człowiek. Odmowa, gdy płatnik ma w tym miesiącu
     osoby zgłoszone albo plik DRA płatnika już leży na dysku: wtedy DRA składa płatnik
-    (ta sama kontrola co CLI: `uslugi.zus.sprawdz_reczne_zlozenie`), a odmowa nie zostawia wpisu."""
+    (ta sama kontrola co CLI: `uslugi.zus.sprawdz_reczne_zlozenie`), a odmowa nie zostawia wpisu.
+    W miesiącu wakacji składkowych (art. 17a) plik DRA to plik płatnika z dwoma raportami RCA (`dra_rca_kedu_platnika`),
+    więc złożenie idzie drogą DRA płatnika: `odnotuj_zlozenie_dra_rca`, z ujęciem V.02 i tym samym SHA-256."""
     # Data złożenia to pole wymagane: pusty tekst z okna to odmowa, a nie data domyślna.
     dzien_zlozenia = _data_z_napisu(zlozono, "data złożenia")
+    if uslugi_zus.wakacje_wlasciciela(cfg, conn, okres):
+        wynik = uslugi_wynagrodzenie.odnotuj_zlozenie_dra_rca(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            okres=okres,
+            zlozono=dzien_zlozenia.isoformat(),
+            identyfikator=identyfikator,
+            oczekiwany_sha256=oczekiwany_sha256,
+        )
+        return wynik.zlozenie_id
     uslugi_zus.sprawdz_reczne_zlozenie(
         cfg,
         conn,
@@ -12010,13 +12086,10 @@ def zapisz_zgloszenie_zus(
     rodzaj: str,
     umowa_id: int | None = None,
     kod_przyczyny: str = "",
-    data_wpisu_tekst: str = "",
-    organ: str = "",
-    data_skladek_tekst: str = "",
     wspolnik: bool = False,
     okres_id: int | None = None,
 ) -> uslugi_zus.PlikZgloszeniaKedu:
-    """Plik KEDU 5.7 ze zgłoszeniem ZUA, ZZA, ZWUA albo ZPA dla okna i strony. Woła tę samą usługę co CLI
+    """Plik KEDU 5.7 ze zgłoszeniem ZUA, ZZA albo ZWUA dla okna i strony. Woła tę samą usługę co CLI
     (`uslugi.zus.zgloszenie_zus`). Zapisuje plik w `dane/eksport/`, waliduje XSD i niczego nie wysyła.
     Odmowa wychodzi wyjątkiem domenowym bez pliku. Pola, których rodzaj nie używa, przychodzą puste.
     `wspolnik=True` zgłasza wspólnika jednoosobowej spółki z o.o. (ZUA, ZZA albo ZWUA, bez `umowa_id`). `okres_id` wskazuje
@@ -12027,9 +12100,6 @@ def zapisz_zgloszenie_zus(
         rodzaj=rodzaj,
         umowa_id=umowa_id,
         kod_przyczyny=kod_przyczyny,
-        data_wpisu_tekst=data_wpisu_tekst,
-        organ=organ,
-        data_skladek_tekst=data_skladek_tekst,
         dzis=date.today(),
         kontekst=kontekst,
         wspolnik=wspolnik,
@@ -12226,7 +12296,7 @@ def wymog_dra_rca_platnika(
 ) -> uslugi_zus.WymogDraRca:
     """Czy za `okres` płatnik składa DRA i RCA. `zdanie` (tekst z usługi) idzie na
     okno i stronę bez przeróbki; przy braku osób zgłoszonych podaje powód. Odczyt."""
-    return uslugi_zus.wymog_dra_rca(conn, okres)
+    return uslugi_zus.wymog_dra_rca(conn, okres, wakacje=uslugi_zus.wakacje_wlasciciela(cfg, conn, okres))
 
 
 def zapisz_dra_rca_kedu(
@@ -12329,12 +12399,15 @@ def wydruk_kontrolny_vat_ue(wynik: uslugi_vat_ue.WynikInformacji) -> str:
 
 
 def _opis_pozycji_vat_ue(grupa: str, kraj: str, nr: str, flaga: int) -> str:
-    """Flaga ma znaczenie tylko przy WDT (1 zwykła, 2 pośrednik)."""
+    """Flaga ma znaczenie przy WDT (1 zwykła, 2 pośrednik) i przy call-off (2 to powrót towaru)."""
     if grupa == "WDT":
         return f"WDT {kraj} {nr} (flaga {flaga})"
     if grupa == "WNT":
         return f"WNT {kraj} {nr}"
     if grupa == "CO":
+        # Flaga 2 w grupie 4 to powrót towaru z magazynu (P_Cd = 2), a nie kolejna wysyłka.
+        if flaga == 2:
+            return f"Powrót z call-off (grupa 4) {kraj} {nr}"
         return f"Wysyłka call-off (grupa 4) {kraj} {nr}"
     return f"USL {kraj} {nr}"
 
@@ -13603,10 +13676,12 @@ def zaplac_fakture_rr(
     forma: str,
     rachunek: str | None,
     tytul_przelewu: str | None,
+    dokument_zaplaty: str | None = None,
     kontekst: Kontekst,
 ) -> uslugi_vat_rr.WynikZaplatyRR:
     """Zapłata faktury RR: rejestr VAT zakupu i, gdy zwrot nie wchodzi do odliczenia, zwrot w KPiR.
-    `tytul_przelewu` niesie numer i datę faktury (art. 116 ust. 6 pkt 3); bez niego zapłata idzie bez odliczenia."""
+    `tytul_przelewu` niesie numer i datę faktury (art. 116 ust. 6 pkt 3); bez niego zapłata idzie bez odliczenia.
+    `dokument_zaplaty` to identyfikator dokumentu zapłaty, który drukuje się na fakturze (drugi wariant pkt 3)."""
     return uslugi_vat_rr.zaplac_fakture(
         cfg,
         conn,
@@ -13616,6 +13691,67 @@ def zaplac_fakture_rr(
         forma=forma,
         rachunek=rachunek,
         tytul_przelewu=tytul_przelewu,
+        dokument_zaplaty=dokument_zaplaty,
+    )
+
+
+def cofnij_zaplate_rr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_rr_id: int
+) -> uslugi_vat_rr.WynikCofnieciaZaplatyRR:
+    """Cofnięcie błędnie zapisanej zapłaty faktury VAT RR: ta sama usługa co `rr cofnij-zaplate`, okno i strona."""
+    return uslugi_vat_rr.cofnij_zaplate(cfg, conn, kontekst=kontekst, faktura_rr_id=faktura_rr_id)
+
+
+def skoryguj_fakture_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_rr_id: int,
+    data_wystawienia_korekty: date,
+    ilosc: str,
+    cena: str,
+    oczywista_omylka: bool | None,
+    przyczyna: str | None = None,
+) -> uslugi_vat_rr.WynikKorektyRR:
+    """Faktura VAT RR KOREKTA do faktury pierwotnej: ta sama usługa co `rr korekta`, okno i strona."""
+    return uslugi_vat_rr.skoryguj_fakture(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_rr_id=faktura_rr_id,
+        data_wystawienia_korekty=data_wystawienia_korekty,
+        ilosc=ilosc,
+        cena=cena,
+        oczywista_omylka=oczywista_omylka,
+        przyczyna=przyczyna,
+    )
+
+
+def rozlicz_korekte_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    korekta_id: int,
+    data_przeplywu: date,
+    rachunek: str | None,
+    tytul_przelewu: str | None,
+    dokument_zaplaty: str | None,
+    dokument_ma_numer_korekty: bool,
+) -> uslugi_vat_rr.WynikRozliczeniaKorektyRR:
+    """Zwrot albo dopłata różnicy zwrotu z korekty faktury zapłaconej z odliczeniem: ta sama usługa co
+    `rr rozlicz-korekte`, okno i strona."""
+    return uslugi_vat_rr.rozlicz_korekte(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        dokument_ma_numer_korekty=dokument_ma_numer_korekty,
+        korekta_id=korekta_id,
+        data_przeplywu=data_przeplywu,
+        rachunek=rachunek,
+        tytul_przelewu=tytul_przelewu,
+        dokument_zaplaty=dokument_zaplaty,
     )
 
 
@@ -13654,6 +13790,28 @@ def lista_faktur_rr(
     """Faktury VAT RR do tabeli w oknie i na stronie, najnowsze pierwsze. Odczyt, ta sama usługa co CLI `rr lista`."""
     del cfg, kontekst
     return uslugi_vat_rr.lista(conn, rok)
+
+
+def zmien_rolnika_rr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rolnik_id: int,
+    adres: str,
+    rachunek: str | None,
+    wskazany_w_ksef: bool,
+    kontekst: Kontekst,
+) -> None:
+    """Zmiana adresu, rachunku i flagi wskazania nabywcy w KSeF rolnika (art. 116 ust. 3i). Ta sama usługa co CLI i strona."""
+    del cfg
+    uslugi_vat_rr.zmien_rolnika(
+        conn,
+        kontekst=kontekst,
+        rolnik_id=rolnik_id,
+        adres=adres,
+        rachunek=rachunek,
+        wskazany_w_ksef=wskazany_w_ksef,
+    )
 
 
 def lista_rolnikow_rr(

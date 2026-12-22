@@ -1453,7 +1453,16 @@ def test_podmiot_zmieniony_czysci_wszystkie_listy_ekranu(qtbot, tmp_path, pomost
 
         ekran._podmiot_zmieniony(NIP_TESTOWY)
 
-        assert all(lista == () for lista in listy)
+        # `listy` to krotka wartości sprzed zmiany (tuple są niezmienne), więc czyta się atrybuty na nowo.
+        po_zmianie = (
+            ekran._do_przejrzenia,
+            ekran._propozycje,
+            ekran._decyzje,
+            ekran._reguly,
+            ekran._rozjazdy,
+            ekran._wiersze_roznic,
+        )
+        assert all(lista == () for lista in po_zmianie)
         assert all(tabela.rowCount() == 0 for tabela in tabele)
     finally:
         watek.zatrzymaj()

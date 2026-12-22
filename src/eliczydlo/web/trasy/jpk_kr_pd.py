@@ -16,7 +16,7 @@ from fastapi.responses import Response
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.klienci import polecenia
-from eliczydlo.uslugi.jpk_kr_pd import OPISY_ZAKRESOW, ZAKRESY_NIEWYKRYWALNE
+from eliczydlo.uslugi.jpk_kr_pd import ZAKRESY_NIEWYKRYWALNE
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import opis_odmowy
@@ -27,6 +27,12 @@ router = APIRouter()
 EKRAN = Ekran(klucz="jpk_kr_pd", sciezka="/jpk-kr-pd")
 
 _KOD_BRAK_PLIKU = "ksiegi.jpk_kr_pd_brak_pliku"
+
+#: Napis przy każdym zakresie, którego program nie wykrywa. Zaznaczenie to potwierdzenie, że spółka NIE jest
+#: w tym zakresie, więc napis mówi to wprost, tak jak okno. Kod zakresu zostaje w wartości pola.
+_ETYKIETY_ZAKRESOW = {
+    "zalacznik_3": "Potwierdzam, że spółka NIE jest jednostką z Załącznika nr 3 (PPP): ten zakres program nie wykrywa.",
+}
 
 
 def _okres_id(napis: str | None) -> int | None:
@@ -69,7 +75,7 @@ def _strona(
         "token_zera": operacje.nowy_token(),
         "token_zakres": operacje.nowy_token(),
         "token_pobierz": operacje.nowy_token(),
-        "zakresy_niewykrywalne": [(z, OPISY_ZAKRESOW.get(z, z)) for z in ZAKRESY_NIEWYKRYWALNE],
+        "zakresy_niewykrywalne": [(zakres, _ETYKIETY_ZAKRESOW[zakres]) for zakres in ZAKRESY_NIEWYKRYWALNE],
         "sukces": sukces,
         "ostrzezenia": list(ostrzezenia),
         "blad": blad,

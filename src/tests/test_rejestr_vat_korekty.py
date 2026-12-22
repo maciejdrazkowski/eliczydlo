@@ -1,5 +1,5 @@
-"""Testy `rejestr_vat.korekty`: proporcja z art. 90, pojazd z art. 86a, korekta
-środka trwałego z art. 91 ust. 7a, termin VAT-26 i ulga na złe długi.
+"""Testy `rejestr_vat.korekty`: proporcja z art. 90, korekta środka trwałego z art. 91 ust. 7a,
+termin VAT-26 i ulga na złe długi. Udział z pojazdu testuje `tests/test_korekty_vat_uslugi.py`, bo to ta droga zapisuje pojazd.
 
 Oczekiwane wartości liczone ręcznie z przepisu, w komentarzach rachunek."""
 

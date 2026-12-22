@@ -61,8 +61,8 @@ zgłoszeniem:
 Plik przechodzi walidację `kedu_5_7.xsd` przed zwróceniem. Niezgodny plik nie powstaje i funkcja
 zgłasza błąd z kodem `zus.zgloszenie_niezgodne_z_schematem`.
 
-Stopień niepełnosprawności i prawo do emerytury lub renty idą z karty osoby do kodu tytułu (V p1 p2 i p3,
-`place.kartoteka.kod_tytulu_dla_osoby`). Adresy, kod wykonywanego zawodu i kod oddziału NFZ idą z karty osoby do bloków wymienionych wyżej.
+Stopień niepełnosprawności i prawo do emerytury lub renty idą z historii statusu osoby do kodu tytułu (V p1 p2 i p3,
+`place.kartoteka.kod_tytulu_dla_osoby`), ze statusem z miesiąca, którego dotyczy pozycja, a nie z bieżącej karty. Adresy, kod wykonywanego zawodu i kod oddziału NFZ idą z karty osoby do bloków wymienionych wyżej.
 `opis_zgloszenia` (konsola, okno, strona) przy każdym ZUA i ZZA mówi tylko o drugim imieniu, którego
 kartoteka nie ma.
 
@@ -143,7 +143,7 @@ W obu przypadkach składka zdrowotna wspólnika (100 % przeciętnego wynagrodzen
 Zgłoszenia z kartoteki mają trzy wejścia, każde z tą samą usługą:
 
 - CLI: `zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`, `zus wyrejestrowanie --przyczyna KOD [--umowa ID] [--okres ID]`,
-  `zus zgloszenie-platnika --data-wpisu --organ --data-skladek` (odmowa: spółka z KRS), `zus zgloszenie-wspolnika --rodzaj ZUA|ZZA|ZWUA [--przyczyna KOD]`;
+  `zus zgloszenie-platnika` (odmowa: spółka z KRS), `zus zgloszenie-wspolnika --rodzaj ZUA|ZZA|ZWUA [--przyczyna KOD]`;
 - okno: panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie „Osoby i umowy”, w sekcji pod kartą stopy wypadkowej
   (`gui/dialogi_zgloszenia_zus.py`), z wyborem osoby „Wspólnik jednoosobowej spółki z o.o.”; na ekranie Podatki
   zostaje panel „Wspólnik jednoosobowej spółki z o.o.” (`gui/dialogi_wspolnik.py`): wpis i wykreślenie w KRS oraz

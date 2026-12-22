@@ -938,6 +938,7 @@ def test_korekta_zaliczki_przez_usluge_bez_kpir_z_roznica_w_rejestrze_i_pdf(conn
             przyczyna="Zwiekszenie zaliczki",
             typ_korekty=2,
             data_wystawienia=date(2026, 8, 25),
+            dzisiaj=date(2026, 8, 25),
             srodowisko="test",
             http=client,
         )
@@ -999,6 +1000,7 @@ def test_korekta_rozliczenia_przez_usluge_zmienia_kpir_i_rejestr_o_roznice_zamow
             przyczyna="Zmniejszenie zamowienia",
             typ_korekty=2,
             data_wystawienia=date(2026, 8, 25),
+            dzisiaj=date(2026, 8, 25),
             srodowisko="test",
             http=client,
         )

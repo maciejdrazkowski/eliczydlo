@@ -50,14 +50,14 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Salda wyciągów | `uslugi.bank.rozjazdy_sald` (`bank.salda`) | rozjazd łańcucha sald (migracje 0059 i 0060): saldo otwarcia wyciągu != saldo zamknięcia poprzednika tego rachunku, z kwotą różnicy; rozstrzygnięta para nie wraca |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi; grudzień 2027: stan prawny kar z art. 106ni od 1.01.2028 |
-| ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); znika po odnotowaniu złożonego pliku ZUA tej umowy. Po upływie terminu pozycja przechodzi do `uslugi.zaleglosci.zaleglosci` jako „Po terminie” |
+| ZUS ZUA albo ZZA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); rodzaj wynika z zakresu umowy (ZZA, gdy tylko zdrowotna); znika po odnotowaniu złożenia tego rodzaju tej umowy. Po upływie terminu pozycja przechodzi do `uslugi.zaleglosci.zaleglosci` jako „Po terminie” |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
 | Limit kas | `uslugi.skrzynka._pozycje_kasy_limitu` | sprzedaż konsumentów netto powyżej progu 20 000 zł (dla podatnika rozpoczętego w roku: w proporcji do dni): w roku następnym od 1 stycznia zwolnienie nie przysługuje; w roku narastająco powyżej progu zwolnienie traci moc po dwóch miesiącach od miesiąca przekroczenia (DU/2024/1902 § 3 ust. 1, § 5 ust. 1) |
 | Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko do 30 % podatku od pozycji z załącznika nr 15 (płatności od 1.11.2019) i korekta kosztu wg daty wystawienia faktury |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
-| CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
+| CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego albo status małego podatnika lub rozpoczynającego nie jest potwierdzony na ten rok |
 | Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, obwieszczenie o kwocie zdrowotnej) nie nadeszła, a rejestr reguł nie zna jej wartości: od 1 grudnia ostrzeżenie, po oknie brak; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu, które działa do dnia odmowy; spółka dostaje tylko klucze czytane przez listę płac (rozstrzyga usługa `monitoring`) |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
@@ -95,12 +95,13 @@ from typing import Literal
 
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
-from eliczydlo.bledy import BankError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import BankError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.stan import stan_ksiegi
 from eliczydlo.ksef.dosylka import (
     termin_dosylki_awarii,
@@ -324,6 +325,31 @@ def _miesiac_wstecz(okres: str, miesiace: int) -> str:
     """`RRRR-MM` cofnięty o `miesiace` miesięcy."""
     indeks = int(okres[:4]) * 12 + int(okres[5:7]) - 1 - miesiace
     return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
+
+
+#: Nazwy zaliczki PIT i kwartalnego ryczałtu właściciela w zaległościach (`zaleglosci`); bez „Zaliczka PIT-4” płatnika.
+_NAZWY_ZALICZKI_WLASCICIELA: frozenset[str] = frozenset(
+    {
+        "Zaliczka PIT",
+        *(terminarz_model.opis_formy(f).zaliczka for f in ("liniowy", "skala")),
+        f"{terminarz_model.opis_formy('ryczalt').zaliczka} (kwartał)",
+    }
+)
+
+
+def _zaliczka_kwartalu_po_koncu(okres: str, obowiazek: str, koniec: date | None) -> bool:
+    """Czy pozycja zaległości to zaliczka PIT albo ryczałtu za kwartał, w którym działalność się skończyła: jej
+    okres to miesiąc 3 kwartału, więc bywa późniejszy niż `koniec`, a zobowiązanie istnieje (art. 44 ust. 3g-3h
+    ustawy o PIT, art. 21 ust. 1a ustawy o ryczałcie). Zaległości dają pozycję za taki miesiąc tylko przy
+    wpłatach kwartalnych."""
+    return (
+        koniec is not None
+        and okres == zaliczki_sposob.miesiac_3_kwartalu(koniec)
+        and (
+            obowiazek in _NAZWY_ZALICZKI_WLASCICIELA
+            or obowiazek in ("składka zdrowotna i zaliczka PIT", "zaliczka ryczałtu")
+        )
+    )
 
 
 def _okresy_do_konca(
@@ -1351,16 +1377,14 @@ def _terminy_pit8ar_roczne(conn: sqlite3.Connection, koniec: date | None) -> lis
     return terminarz_model.pit8ar_roczny(lata)
 
 
-def _terminy_pit_przy_zaprzestaniu(
-    conn: sqlite3.Connection, koniec: date
-) -> list[terminarz_model.TerminJednorazowy]:
+def _terminy_pit_przy_zaprzestaniu(conn: sqlite3.Connection, koniec: date) -> list[tuple[date, str, str]]:
     """PIT-4R, PIT-11 i PIT-8AR przy zaprzestaniu działalności: nieprzesuwalne, z dnia zaprzestania.
 
     Art. 38 ust. 1b ustawy o PIT (PIT-4R, a przez art. 42 ust. 1a także PIT-8AR) i art. 42g ust. 2 (PIT-11): gdy
     zaprzestanie wypada przed terminem, obowiązek wykonuje się najpóźniej w dniu zaprzestania. Dla PIT-11 wpis powstaje
     tylko, gdy któryś z jego ustawowych terminów (po przesunięciu) wypada w dniu zaprzestania albo po nim. Złożony
     dokument nie ma wpisu. Niezłożony zostaje także po dniu zaprzestania (`_terminy_zaprzestania_po_terminie`)."""
-    wynik: list[terminarz_model.TerminJednorazowy] = []
+    wynik: list[tuple[date, str, str]] = []
     for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
         if _zaprzestanie_w_roku_pit4r(rok, koniec) and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
             data, opis = terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec)
@@ -1607,15 +1631,15 @@ def _terminy_spolki(
             and _spolka_ryczalt(conn, o.data_do)
         }
     )
-    for rok in lata_ryczaltu:
-        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8E, str(rok)):
+    for rok_ryczaltu in lata_ryczaltu:
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8E, str(rok_ryczaltu)):
             continue
-        termin, opis = terminarz_model.cit8e_roczny([rok])[0]
+        termin, opis = terminarz_model.cit8e_roczny([rok_ryczaltu])[0]
         polecenie = (
-            f"python -m eliczydlo estonski cit8e --rok {rok} --imie <imię> --nazwisko <nazwisko> "
+            f"python -m eliczydlo estonski cit8e --rok {rok_ryczaltu} --imie <imię> --nazwisko <nazwisko> "
             "--data-wypelnienia RRRR-MM-DD"
         )
-        przesuwane.append((termin, f"{opis}\n{_zdanie_z_generatorem(polecenie)}", _polecenie_zlozenia("CIT-8E", str(rok))))
+        przesuwane.append((termin, f"{opis}\n{_zdanie_z_generatorem(polecenie)}", _polecenie_zlozenia("CIT-8E", str(rok_ryczaltu))))
 
     zdarzeniowe_przesuwane, zdarzeniowe_nieprzesuwane, braki_zdarzen = _terminy_zdarzen(
         uslugi_zdarzenia.odczytaj(conn), zakonczony
@@ -2078,7 +2102,7 @@ def terminy_podmiotu(
     koniec = cfg.data_zakonczenia
     jpk_kpir, _brak = _termin_jpk_kpir(cfg, conn, dzisiaj)
     jpk_za_rok, jpk_uwaga = jpk_kpir if jpk_kpir is not None else (None, "")
-    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
+    przesuwane, nieprzesuwane_roczne = terminarz_model.roczne_kpir(
         dzisiaj,
         jpk_za_rok=jpk_za_rok,
         forma_zeznania=_forma_zeznania(cfg, conn, dzisiaj),
@@ -2086,6 +2110,7 @@ def terminy_podmiotu(
         jpk_st=jpk_za_rok is None or _jpk_st_za_rok(jpk_za_rok),
         po_zakonczeniu=koniec,
     )
+    nieprzesuwane: list[terminarz_model.TerminJednorazowy] = [*nieprzesuwane_roczne]
     reguly_cykliczne: tuple[tuple[str, str], ...] = (
         terminarz_model.REGULA_DRA,
         *_reguly_jpk(cfg, conn, dzisiaj),
@@ -2168,7 +2193,10 @@ def _profil_okresu(
 
 
 def _wplata_za_okres(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, profil: podatki_profil.ProfilPodatkowy
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    profil: podatki_profil.ProfilPodatkowy,
 ) -> tuple[str, str] | None:
     """`("miesieczna" albo "kwartalna", opis)` wpłaty zaliczki PIT albo ryczałtu płatnej w terminie za
     miesiąc `okres` (RRRR-MM); `None`, gdy za ten miesiąc wpłaty nie ma (kwartalne miesiące 1 i 2).
@@ -2215,19 +2243,31 @@ def _wplaty_pit_i_ryczaltu(
     profilu na pierwszy dzień swojego okresu. Zmiana formy albo sposobu wpłat od 1 stycznia zmienia
     więc terminy od tej daty, a wpłata za grudzień dalej należy się wg profilu grudnia.
 
+    Po końcu działalności zostaje jeszcze wpłata kwartalna za kwartał, w którym się skończyła: okres to
+    miesiąc 3 tego kwartału, termin jak za pełny kwartał, tak samo jak w widoku miesiąca i zaległościach.
+
     Zwraca terminy i dzień pierwszego okresu bez profilu, zanim obie wpłaty są znane (`None`, gdy
     wszystkie okresy mają profil). Taki okres to brak, nie wpłata z domyślną nazwą."""
-    koniec = cfg.data_zakonczenia
+    try:
+        koniec = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+    except KpirError:
+        # Rozjazd daty końca pokazuje `_brak_konca_dzialalnosci`; bez końca nie wiadomo, które miesiące są płatne.
+        return [], None
+    # Bez końca oba progi leżą poza każdym miesiącem, więc żadnego nie odcinają.
+    koniec_m = "9999-12" if koniec is None else _okres_z_daty(koniec)
+    ostatni_m = "9999-12" if koniec is None else zaliczki_sposob.miesiac_3_kwartalu(koniec)
     od = (dzisiaj.replace(day=1) - timedelta(days=1)).replace(day=1)
     wynik: dict[str, terminarz_model.Termin] = {}
     brak: date | None = None
     for okres, termin in terminarz_model.wystapienia(
         od, dzisiaj + timedelta(days=400), terminarz_model.REGULA_ZALICZKA_PIT
     ):
+        if okres > ostatni_m:
+            break
+        if koniec_m < okres < ostatni_m:
+            continue
         if termin.data < dzisiaj:
             continue
-        if koniec is not None and okres > f"{koniec.year:04d}-{koniec.month:02d}":
-            break
         # Miesiąc sprzed rozpoczęcia działalności nie ma wpłaty ani braku profilu. Bez tej odmowy profil
         # z dnia startu (przycięty `dni_okresu`) dokładałby zaliczkę za miesiąc, w którym firmy nie było.
         if okres < _okres_z_daty(cfg.data_rozpoczecia):
@@ -2242,6 +2282,8 @@ def _wplaty_pit_i_ryczaltu(
             brak = brak or blad.dzien
             continue
         if wplata is None or wplata[0] in wynik:
+            continue
+        if okres > koniec_m and wplata[0] != "kwartalna":
             continue
         rodzaj, opis = wplata
         wynik[rodzaj] = terminarz_model.Termin(
@@ -3147,12 +3189,29 @@ def _pozycje_likwidacji_bez_terminu(
     return () if otwarta is None else _obowiazki_likwidacji_bez_terminu(otwarta)
 
 
+def _brak_konca_dzialalnosci(cfg: Konfiguracja, conn: sqlite3.Connection) -> _BrakTerminu | None:
+    """Rozjazd daty końca JDG: config i wpis przekształcenia podają różne dni. Bez tej daty program nie
+    wie, które zaliczki są płatne, więc pozycja podaje obie daty i to, co poprawić, zamiast wywracać Skrzynkę."""
+    try:
+        kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+    except KpirError as blad:
+        return _BrakTerminu(
+            identyfikator="termin:koniec-dzialalnosci",
+            tytul="Koniec działalności: config i wpis przekształcenia nie zgadzają się",
+            zdanie=str(blad),
+            cel_nawigacji="Podatki i deklaracje",
+            naprawa="python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD",
+        )
+    return None
+
+
 def _braki_toru_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[_BrakTerminu]:
     """Terminy toru KPiR, których program nie umie policzyć: brak JPK_PKPiR za rok, brak statusu VAT dla JPK_V7,
-    brak profilu na
-    zeznanie roczne i brak profilu na wpłatę zaliczki albo ryczałtu."""
+    brak profilu na zeznanie roczne, brak profilu na wpłatę zaliczki albo ryczałtu i rozjazd daty końca
+    działalności."""
     brak_wplaty = _wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[1]
     braki = [
+        _brak_konca_dzialalnosci(cfg, conn),
         _termin_jpk_kpir(cfg, conn, dzisiaj)[1],
         _brak_jpk_vat(cfg, conn, dzisiaj, cfg.data_zakonczenia),
         _brak_zeznania(cfg, conn, dzisiaj, cfg.data_zakonczenia),
@@ -3279,7 +3338,7 @@ def _pozycje_zaleglosci(
             naprawa=z.naprawa,
         )
         for z in wynik.pozycje
-        if not _okres_po_koncu(z.okres, koniec)
+        if not _okres_po_koncu(z.okres, koniec) or _zaliczka_kwartalu_po_koncu(z.okres, z.obowiazek, koniec)
     ]
     pozycje.extend(
         PozycjaSkrzynki(
@@ -3297,7 +3356,7 @@ def _pozycje_zaleglosci(
             naprawa="Uzupełnij brakujące dane okresu (profil podatkowy, ewidencje).",
         )
         for n in wynik.nie_sprawdzono
-        if not _okres_po_koncu(n.okres, koniec)
+        if not _okres_po_koncu(n.okres, koniec) or _zaliczka_kwartalu_po_koncu(n.okres, n.obowiazek, koniec)
     )
     return tuple(pozycje)
 
@@ -4695,8 +4754,28 @@ def _pozycja_utraty_w_roku(
 def _pozycja_nieustalona(
     rok: int, nieustalona: uslugi_zwolnienie_vat.NieustalonaUtrata
 ) -> PozycjaSkrzynki:
-    """Przekroczenie bez pokrycia w profilach: program nie wie, czy w dniu
-    przekroczenia firma była zwolniona, i nie zgaduje tego."""
+    """Przekroczenie bez pokrycia w profilach albo zbycie składnika fakturą z kilkoma pozycjami:
+    program nie wie, czy zwolnienie działało, i nie zgaduje tego."""
+    if nieustalona.powod is not None:
+        return PozycjaSkrzynki(
+            identyfikator=f"vat-limit:{rok}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=(
+                "Zbycie składnika fakturą z kilkoma pozycjami: nie wiadomo, czy zwolnienie z VAT działa "
+                f"w {rok} r."
+            ),
+            zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(),
+            termin=None,
+            termin_tekst="",
+            zrodlo="VAT",
+            cel_nawigacji="VAT i JPK",
+            naprawa=(
+                "Ustal, ile z wartości faktury z kilkoma pozycjami to sama sprzedaż składnika majątkowego, "
+                "i sprawdź, czy suma bez tej kwoty przekracza limit. Program kwoty składnika nie zna "
+                "i nie wyłącza jej z sumy, więc sam tego nie rozstrzygnie."
+            ),
+        )
     dzien = nieustalona.przekroczenie.data.isoformat()
     return PozycjaSkrzynki(
         identyfikator=f"vat-limit:{rok}",
@@ -6278,6 +6357,23 @@ def _pozycja_oswiadczenia_ryczaltu(
     )
 
 
+def _naprawa_profilu_cit(conn: sqlite3.Connection, dzien: date) -> str:
+    """Polecenie zdjęcia pozycji: kartoteka od początku roku podatkowego, w którym leży pierwszy brakujący dzień.
+    Dzień poza okresami nie ma roku, więc najpierw trzeba założyć okres (program nie zgaduje jego granic)."""
+    rok_podatkowy = podatki_cit.rok_podatkowy_dla_dnia(conn, dzien)
+    if rok_podatkowy is None:
+        return (
+            f"najpierw załóż okres obrotowy obejmujący {dzien.isoformat()} "
+            "(`python -m eliczydlo ksiegi okres otworz`), potem kartotekę CIT"
+        )
+    od, _ = rok_podatkowy
+    return (
+        f"python -m eliczydlo cit profil ustal --od {od.isoformat()} "
+        "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
+        "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
+    )
+
+
 def _pozycje_profilu_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -6287,15 +6383,17 @@ def _pozycje_profilu_cit(
     przyjmuje go od człowieka, bo próg z art. 4a pkt 10 ustawy o CIT
     jest w euro i przeliczany kursem NBP z października, którego program
     nie pobiera (ta sama decyzja, co brak limitu w rejestrze reguł).
-    Kontrola pyta więc tylko o kompletność kartoteki na rok następny."""
+    Kontrola pyta o kompletność kartoteki na rok następny i o potwierdzenie statusu na ten rok:
+    status z poprzedniego roku nie wystarcza (`uslugi.kontrole.profil_cit_pokrywa_rok`)."""
     if dzisiaj.month != 12:
         return ()
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
     rok = dzisiaj.year + 1
-    pokrywa, powod = uslugi_kontrole.profil_cit_pokrywa_rok(conn, rok=rok)
-    if pokrywa or powod is None:
+    brak = uslugi_kontrole.pierwszy_brak_profilu_cit(conn, rok=rok)
+    if brak is None:
         return ()
+    dzien, powod = brak
     return (
         PozycjaSkrzynki(
             identyfikator=f"kontrola:profil-cit:{rok}",
@@ -6316,11 +6414,7 @@ def _pozycje_profilu_cit(
             termin_tekst="",
             zrodlo="CIT na nowy rok",
             cel_nawigacji="",
-            naprawa=(
-                f"python -m eliczydlo cit profil ustal --od {rok}-01-01 "
-                "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
-                "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
-            ),
+            naprawa=_naprawa_profilu_cit(conn, dzien),
         ),
     )
 
