@@ -101,6 +101,16 @@ def symbol_wykazu(kst: str) -> str:
     return PRZEKODOWANIA_KST_2010.get(oczyszczony, oczyszczony)
 
 
+def grunt_bez_wykazu(kst: str) -> bool:
+    """Grunt z grupy 0 KŚT, którego symbolu nie ma w Wykazie stawek. Art. 22c pkt 1 ustawy o PIT
+    wyłącza grunty z amortyzacji, więc przyjęcie z jakąkolwiek stawką jest odmową. Pozycje Wykazu
+    w grupie 0 (plantacje) są amortyzowane i do tej odmowy nie wchodzą."""
+    symbol = symbol_wykazu(kst)
+    if not symbol.startswith("0"):
+        return False
+    return not any(symbol.startswith(w.symbol_kst) for w in rejestr_regul.WYKAZ_STAWEK_AMORTYZACYJNYCH)
+
+
 def jest_samochod_osobowy(kst: str, kategoria_samochodu: str | None = None) -> bool:
     """Czy składnik to samochód osobowy (art. 23 ust. 1 pkt 4 ustawy o PIT): rodzaj 741 zawsze, a rodzaj 745
     wtedy, gdy przy przyjęciu podano kategorię samochodu osobowego."""
@@ -130,6 +140,17 @@ def _pasujace_wiersze(kst: str, na_dzien: date) -> list[rejestr_regul.WierszWyka
             kod="kpir.kst_bez_stawki",
         )
     return pasujace
+
+
+def wiersze_wykazu(kst: str, na_dzien: date) -> list[rejestr_regul.WierszWykazu]:
+    """Wiersze Wykazu pasujące do symbolu, a pusta lista, gdy Wykaz symbolu nie zna albo nie
+    obowiązuje na dzień. Wtedy nie ma z czym porównać stawki podanej wprost, więc to nie odmowa."""
+    try:
+        return _pasujace_wiersze(kst, na_dzien)
+    except KpirError as blad:
+        if blad.kod == "kpir.kst_bez_stawki":
+            return []
+        raise
 
 
 def _zwezony(w: rejestr_regul.WierszWykazu, symbol: str) -> bool:

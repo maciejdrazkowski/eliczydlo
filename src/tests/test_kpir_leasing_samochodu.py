@@ -156,6 +156,34 @@ def test_przyjecie_jednorazowe_pobiera_kurs_z_nbp(monkeypatch, conn: sqlite3.Con
     assert wynik.srodek_trwaly_id > 0
 
 
+def test_jednorazowy_bez_uprawnienia_odmawia_bez_pytania_nbp(monkeypatch, conn: sqlite3.Connection, cfg: Konfiguracja):
+    # Art. 22k ust. 7: bez potwierdzenia uprawnienia odmowa pada przed kursem. NBP jest zepsuty (brak sieci),
+    # więc gdyby był pytany, odmowa wyszłaby jako brak kursu, a nie jako brak uprawnienia. Kwota 120 000 zł
+    # jest poniżej limitu 50 000 euro (219 000 zł przy kursie 4,3770), więc o odmowie decyduje sam brak uprawnienia.
+    pytane: list[date] = []
+
+    def brak_sieci(waluta: str, dzien: date, client=None) -> nbp.WynikKursu:
+        pytane.append(dzien)
+        return nbp.WynikKursu(waluta=waluta, na_dzien=dzien, blad="brak sieci")
+
+    monkeypatch.setattr(nbp, "kurs_dnia", brak_sieci)
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            nazwa="Maszyna",
+            kst="491",
+            data_przyjecia=date(2026, 7, 15),
+            wartosc_poczatkowa=Decimal("120000"),
+            metoda="jednorazowa",
+            uprawnienie_jednorazowe=False,
+        )
+    assert blad.value.kod == "kpir.jednorazowy_bez_uprawnienia"
+    assert pytane == []
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
 def test_cli_zaksieguj_zakup_z_limitem_leasingu(tmp_path, capsys):
     # Ta sama droga, którą uruchamia właściciel: `kpir zaksieguj zakup` z polami leasingu.
     from eliczydlo.__main__ import main

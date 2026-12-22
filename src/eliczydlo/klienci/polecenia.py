@@ -2910,6 +2910,20 @@ def pobierz_plan_odpisow(
     *,
     kontekst: Kontekst,
 ) -> tuple[PozycjaPlanuOdpisow, ...]:
+    """Plan odpisów dla okna i strony. Spółka księguje odpis w księgach handlowych (kwota bilansowa,
+    `uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny`), więc jej plan niesie raty bilansowe. KPiR liczy plan ze
+    stawki podatkowej. Tor wybiera forma podmiotu, nie ekran."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return tuple(
+            PozycjaPlanuOdpisow(
+                miesiac=rata.miesiac,
+                kwota=rata.kwota_bilansowa,
+                zaksiegowany=rata.zaksiegowany,
+                kpir_wpis_id=None,
+            )
+            for rata in uslugi_ksiegi.plan_amortyzacji(conn, srodek_trwaly_id)
+            if rata.kwota_bilansowa > 0 or rata.zaksiegowany
+        )
     return kpir_plan_odpisow(conn, srodek_trwaly_id)
 
 
@@ -2930,6 +2944,9 @@ def przyjmij_srodek_trwaly(
     uzywany: bool = False,
     uprawnienie_jednorazowe: bool = False,
     rodzaj_stawki: str | None = None,
+    potwierdzam_niemieszkalny: bool = False,
+    rodzaj_skladnika: str | None = None,
+    rodzaj_wnip: str | None = None,
 ) -> int:
     return uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
         cfg,
@@ -2946,6 +2963,9 @@ def przyjmij_srodek_trwaly(
         uzywany=uzywany,
         uprawnienie_jednorazowe=uprawnienie_jednorazowe,
         rodzaj_stawki=rodzaj_stawki,
+        potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
+        rodzaj_skladnika=rodzaj_skladnika,
+        rodzaj_wnip=rodzaj_wnip,
     ).srodek_trwaly_id
 
 
@@ -3051,6 +3071,27 @@ def zaksieguj_odpis(
     )
 
 
+def stornuj_odpis(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    srodek_trwaly_id: int,
+    miesiac: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_kpir.WynikOdpisu:
+    """Storno odpisu KPiR za `miesiac`: ten sam adapter w oknie, na stronie i w CLI (`srodki-trwale odpis-storno`).
+
+    Spółka z księgami handlowymi nie ma odpisu w KPiR, więc storno jej odpisu idzie przez storno dekretu.
+    Program nie zgaduje numeru dekretu i odmawia z drogą."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        raise NieprawidloweDaneError(
+            "Odpis spółki jest dekretem w księgach, a nie wpisem KPiR, więc nie stornuje go ta droga.\n"
+            "CO ZROBIĆ: storno dekretu odpisu poleceniem `ksiegi dekret storno` (numer dekretu jest w dzienniku).",
+            kod="ksiegi.odpis_storno_przez_dekret",
+        )
+    return uslugi_kpir.stornuj_odpis_i_eksportuj(cfg, conn, srodek_trwaly_id, miesiac, kontekst=kontekst)
+
+
 @dataclass(frozen=True)
 class PrzypadekStawki:
     """Przypadek podwyższenia z art. 22i ust. 2 dla okna i strony: kod do zapisu i opis."""
@@ -3144,6 +3185,7 @@ def uzupelnij_dane_jpk_st(
     data_nabycia: date | None = None,
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
+    wydatki_nabycia: Decimal | None = None,
 ) -> list[Path]:
     return uslugi_kpir.uzupelnij_dane_jpk_st_i_eksportuj(
         cfg,
@@ -3155,6 +3197,7 @@ def uzupelnij_dane_jpk_st(
         data_nabycia=data_nabycia,
         sposob_nabycia=sposob_nabycia,
         dokument_przyjecia=dokument_przyjecia,
+        wydatki_nabycia=wydatki_nabycia,
     )
 
 
@@ -8566,8 +8609,8 @@ def dodaj_wyposazenie(
 ) -> Wyposazenie:
     """`wyposazenie dodaj`: ewidencja wyposazenia. Zadne pole nie ma wartosci domyslnej; brak pola
     to odmowa uslugi z nazwa pola (ten sam wymog dla okna, strony i CLI)."""
-    del cfg
     return uslugi_wyposazenie.dodaj(
+        cfg,
         conn,
         kontekst=kontekst,
         data_nabycia=data_nabycia,
