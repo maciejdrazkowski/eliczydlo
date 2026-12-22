@@ -246,6 +246,9 @@ class WynikGeneracjiV7K:
     #: z profilu minęło. Okno i CLI pokazują je razem z potwierdzeniem
     #: generacji; odmowy to nie jest.
     ostrzezenie: str = ""
+    #: Tylko ostrzeżenie o korekcie pliku za ostatni miesiąc kwartału (`ostrzezenie_zmiany_po_deklaracji`), bez
+    #: zdania o 12 miesiącach. Strona WWW odróżnia je od ostrzeżenia z ekranu, które ma już przed generacją.
+    ostrzezenie_po_deklaracji: str = ""
 
 
 def budowniczy_xml(cfg: Konfiguracja) -> Callable[..., bytes]:
@@ -538,6 +541,7 @@ def generuj(
             ),
         )
 
+    ostrzezenie_po_deklaracji = ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty)
     return WynikGeneracjiV7K(
         okres=okres,
         kwartal=dane.kwartal,
@@ -549,8 +553,9 @@ def generuj(
             uwaga
             for uwaga in (
                 ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia),
-                ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty),
+                ostrzezenie_po_deklaracji,
             )
             if uwaga
         ),
+        ostrzezenie_po_deklaracji=ostrzezenie_po_deklaracji,
     )

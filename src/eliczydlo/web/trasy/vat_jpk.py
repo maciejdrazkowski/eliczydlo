@@ -181,6 +181,7 @@ def _widok(
     uzgodnienie: bool = False,
     odmowy: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
+    ostrzezenie_pliku: str = "",
 ) -> dict[str, Any]:
     kontekst = kon.kontekst("VAT i JPK: odczyt")
     status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kontekst)
@@ -197,6 +198,7 @@ def _widok(
         "blad": blad,
         "odmowy_pozycji": odmowy,
         "sciezka_zapisu": sciezka_zapisu,
+        "ostrzezenie_pliku": ostrzezenie_pliku,
         "status_vat": status,
         "baner": _BANER_VAT.get(status, _BANER_VAT_INNY),
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
@@ -393,6 +395,7 @@ def _strona(
     odmowy: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
     zapisany_rodzaj: str = "",
+    ostrzezenie_pliku: str = "",
 ) -> Response:
     widok = _widok(
         kon,
@@ -402,6 +405,7 @@ def _strona(
         uzgodnienie=uzgodnienie,
         odmowy=odmowy,
         sciezka_zapisu=sciezka_zapisu,
+        ostrzezenie_pliku=ostrzezenie_pliku,
     )
     widok["zapisany_rodzaj"] = zapisany_rodzaj
     # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
@@ -441,10 +445,11 @@ def _wynik_albo_blad(
     wygeneruj: Any,
     odmowy_z: Callable[[Any], tuple[str, ...]],
     rodzaj: str,
+    ostrzezenie_z: Callable[[Any], str] | None = None,
 ) -> Response:
-    """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`),
-    plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast pobrania:
-    użytkownik widzi, czego w pliku nie ma."""
+    """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`) albo
+    zwrócił ostrzeżenie (`ostrzezenie_z`), plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu
+    zamiast pobrania: użytkownik widzi, czego w pliku nie ma i na co zwrócić uwagę."""
     try:
         wynik = wygeneruj()
     except HTTPException:
@@ -452,7 +457,8 @@ def _wynik_albo_blad(
     except Exception as blad:  # noqa: BLE001, odmowa generatora jest wynikiem, nie awarią strony
         return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
     odmowy = odmowy_z(wynik)
-    if odmowy:
+    ostrzezenie = ostrzezenie_z(wynik) if ostrzezenie_z is not None else ""
+    if odmowy or ostrzezenie:
         return _strona(
             request,
             kon,
@@ -461,6 +467,7 @@ def _wynik_albo_blad(
             odmowy=odmowy,
             sciezka_zapisu=str(wynik.sciezka_xml),
             zapisany_rodzaj=rodzaj,
+            ostrzezenie_pliku=ostrzezenie,
         )
     return odpowiedz_plikiem(wynik.sciezka_xml, korzenie=dozwolone_korzenie(kon.cfg))
 
@@ -883,6 +890,7 @@ def generuj_v7k(
             ),
             lambda wynik: wynik.dane.odmowy_pliku,
             "JPK_V7K",
+            ostrzezenie_z=lambda wynik: wynik.ostrzezenie_po_deklaracji,
         )
 
 
