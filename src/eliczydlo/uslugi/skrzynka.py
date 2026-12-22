@@ -2767,6 +2767,11 @@ def _pozycja_ift_bez_rezydencji(
     wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...], rok: int, termin: date, dzisiaj: date
 ) -> PozycjaSkrzynki:
     kwota, _pit = _kwoty_wyplat(wyplaty)
+    # Pytanie obejmuje wypłaty z roku kalendarzowego i z okresu obrotowego kończącego się w tym roku, więc rok
+    # kalendarzowy w zdaniu bywa nieprawdziwy. Zdanie podaje zakres dat wypłat, a nie rok.
+    od = min(w.data_wyplaty for w in wyplaty)
+    do = max(w.data_wyplaty for w in wyplaty)
+    zakres = f"z dnia {od:%d.%m.%Y}" if od == do else f"z dat od {od:%d.%m.%Y} do {do:%d.%m.%Y}"
     wspolnicy = [w for w in wyplaty if w.rodzaj not in uslugi_ift.RODZAJE_CYWILNE]
     z_umow = [w for w in wyplaty if w.rodzaj in uslugi_ift.RODZAJE_CYWILNE]
     czesci: list[str] = []
@@ -2788,7 +2793,7 @@ def _pozycja_ift_bez_rezydencji(
         waga="Wysoki",
         tytul=f"IFT za {rok}: wypłaty bez wpisanej rezydencji odbiorcy",
         zdanie=(
-            f"W {rok} r. było {' i '.join(czesci)} bez wpisanej rezydencji na łączną kwotę {kwota} zł. "
+            f"Wypłaty {zakres} bez wpisanej rezydencji to {' i '.join(czesci)} na łączną kwotę {kwota} zł. "
             + " ".join(wskazowki)
             + " Bez tego nie wiadomo, czy trzeba złożyć IFT-1R albo IFT-2R, a program nie zgaduje."
         ),

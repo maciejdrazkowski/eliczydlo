@@ -1027,3 +1027,41 @@ def test_rozbieznosc_po_terminie_ift1r_zostaje_w_skrzynce(spolka):
     assert pozycje[0].termin == date(2027, 3, 1)
     assert pozycje[0].termin_tekst == "Po terminie od 19 dni"
     assert "600" in pozycje[0].zdanie
+
+
+@pytest.fixture
+def spolka_okres_2025_2026(dwa_podmioty_jdg_i_spolka):
+    """Spółka z okresem obrotowym 01.07.2025–30.06.2026, który kończy się w 2026 r. inaczej niż rok kalendarzowy."""
+    wynik = dwa_podmioty_jdg_i_spolka.spolka
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    conn.row_factory = sqlite3.Row
+    ksiegi_model.otworz_okres(conn, nazwa="2025/2026", data_od=date(2025, 7, 1), data_do=date(2026, 6, 30))
+    yield cfg, conn
+    conn.close()
+
+
+def test_pytanie_bez_rezydencji_przy_okresie_obrotowym_podaje_zakres_dat_nie_rok(spolka_okres_2025_2026):
+    """Okres 01.07.2025–30.06.2026. Dywidenda 5 000 zł wypłacona 15.10.2025 r. bez wpisanej rezydencji wchodzi do pytania
+    za 2026 r., bo okres obrotowy kończy się w 2026 r. Zdanie nie może mówić „W 2026 r. było”, bo wypłata jest z 2025 r.
+    Podatek 19 % = 950 zł, kwota 5 000 zł (art. 30a ust. 1 pkt 4 PIT). Dywidenda za rok obrotowy 2024, uchwała
+    10.07.2025 r., dzień dywidendy 11.07.2025 r., więc warunki zapisu są spełnione."""
+    cfg, conn = spolka_okres_2025_2026
+    _dywidenda(
+        cfg,
+        conn,
+        wspolnik="Wspólnik Bez Odpowiedzi",
+        rok_obrotowy=2024,
+        uchwala=date(2025, 7, 10),
+        dzien_dywidendy=date(2025, 7, 11),
+        kwota=Decimal("5000"),
+        data_wyplaty=date(2025, 10, 15),
+    )
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2))
+    bez = [p for p in pozycje if p.identyfikator == "placowe:ift1r:2026:bez-rezydencji"]
+
+    assert len(bez) == 1
+    assert "z dnia 15.10.2025" in bez[0].zdanie
+    assert "W 2026 r." not in bez[0].zdanie
+    assert "5000" in bez[0].zdanie
