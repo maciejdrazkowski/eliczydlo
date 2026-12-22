@@ -15946,9 +15946,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zagraniczny_parser.add_argument("--data-wystawienia", required=True, metavar="YYYY-MM-DD")
     zagraniczny_parser.add_argument(
         "--data-zaplaty",
-        required=True,
+        default="",
         metavar="YYYY-MM-DD",
-        help="data zapłaty; wcześniejsza z nią i datą wykonania to dzień obowiązku VAT",
+        help=(
+            "data zapłaty; wcześniejsza z nią i datą wykonania to dzień obowiązku VAT. Przy dostawie towaru "
+            "(--towar-art17) można ją pominąć, gdy faktura jeszcze nie jest zapłacona; import usług ją wymaga"
+        ),
     )
     zagraniczny_parser.add_argument(
         "--data-wykonania",
