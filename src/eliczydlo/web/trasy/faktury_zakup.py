@@ -485,6 +485,8 @@ def dodaj_zagraniczna(
     adres_dostawcy: str = Form(""),
     potwierdzam_art_28b: str = Form(""),
     proporcja_szacunkowa: str = Form(""),
+    samochod_rodzaj: str = Form(""),
+    samochod_wartosc_ubezpieczenia: str = Form(""),
 ) -> Response:
     """Faktura zagranicznego usługodawcy spoza KSeF: ta sama funkcja usługowa
     co `kpir zaksieguj zakup-zagraniczny` i okno. Pola idą z formularza jako
@@ -507,6 +509,7 @@ def dodaj_zagraniczna(
     zwolniona_napis = usluga_zwolniona.strip()
     if zwolniona_napis not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Pole „usługa zwolniona u dostawcy”: wybierz tak albo nie.")
+    samochod = _samochod_zakupu(samochod_rodzaj, samochod_wartosc_ubezpieczenia)
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Import usług")
 
@@ -544,6 +547,8 @@ def dodaj_zagraniczna(
                 zaplata_calosc=zaplata_calosc.strip() == "tak" if towar_art17.strip() == "tak" else None,
                 adres_dostawcy=adres_dostawcy.strip() or None,
                 potwierdzam_art_28b=potwierdzam_art_28b.strip() == "tak",
+                samochod_rodzaj=samochod[0],
+                samochod_wartosc_ubezpieczenia=samochod[1],
             )
             return {
                 "wynik": (
