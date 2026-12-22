@@ -459,6 +459,31 @@ def zloz_zawiadomienie(
     return Zawiadomienie(id=id_zaw, okres_od=okres_od, data_zlozenia=data_zlozenia)
 
 
+def _wymagaj_roku_uchwaly_kalendarzowego(conn: sqlite3.Connection, zaw: Zawiadomienie, data: date) -> None:
+    """Termin podziału liczy się od końca roku podatkowego uchwały (art. 28t ust. 1 pkt 1), a `termin_podzialu`
+    zna tylko 31 grudnia. Koniec roku bierze się z okresu ksiąg obejmującego dzień uchwały, a nie z dnia startu
+    ryczałtu: społka rozpoczynająca w połowie roku ma pierwszy rok do 31 grudnia, a późniejsze lata są kalendarzowe.
+    Okres kończący się w innym dniu to rok niekalendarzowy: odmowa. Bez okresu program zna koniec roku tylko, gdy
+    ryczałt zaczyna się 1 stycznia (art. 8 ust. 1 CIT); w pozostałych przypadkach nie zgaduje."""
+    okres = ksiegi_model.okres_dla_daty(conn, data)
+    if okres is not None:
+        if okres.data_do == date(data.year, 12, 31):
+            return
+        raise PodatkiError(
+            f"Okres ksiąg {okres.nazwa} kończy się {okres.data_do.isoformat()}, a nie 31 grudnia {data.year}: rok "
+            "podatkowy uchwały jest niekalendarzowy. Termin podziału nie jest liczony przez program, więc pozycja "
+            "nie jest zapisywana (art. 28t ust. 1 pkt 1 ustawy o CIT). Ukryte zyski i wydatki zapisuje się bez zmian.",
+            kod="podatki.estonski_rok_niekalendarzowy",
+        )
+    if (zaw.okres_od.month, zaw.okres_od.day) == (1, 1):
+        return
+    raise PodatkiError(
+        f"Nie ma okresu ksiąg za {data.isoformat()}, więc koniec roku podatkowego uchwały nie jest znany, a ryczałt "
+        f"zaczyna się {zaw.okres_od.isoformat()}. Wpisz okres ksiąg za ten rok (`ksiegi okres`), a potem zapisz podział.",
+        kod="podatki.estonski_rok_niekalendarzowy",
+    )
+
+
 def _ostrzezenie_zysku(conn: sqlite3.Connection, rok_zysku: int, kwota_grosze: int) -> tuple[str, ...]:
     """Zysk netto podziału z bilansu roku zysku (art. 28m ust. 1 pkt 1). Brak ksiąg to ostrzeżenie, nie zgoda."""
     okres = ksiegi_model.okres_dla_daty(conn, date(rok_zysku, 12, 31))
@@ -553,16 +578,8 @@ def dodaj_podstawe(
             kod="podatki.estonski_opis",
         )
     zaw = _wymagaj_ryczalt(conn, data)
-    if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA and (zaw.okres_od.month, zaw.okres_od.day) != (1, 1):
-        # Termin podziału liczy się od końca roku podatkowego (art. 28t ust. 1 pkt 1). Program zna ten koniec tylko
-        # dla roku kalendarzowego, więc rok od innego dnia nie dostaje terminu, tylko odmowę przed zapisem.
-        raise PodatkiError(
-            f"Podział zysku i pokrycie straty z roku ryczałtu od {zaw.okres_od.isoformat()} nie są zapisywane: "
-            "program liczy termin wpłaty do końca trzeciego miesiąca roku podatkowego następującego po uchwale "
-            "(art. 28t ust. 1 pkt 1 ustawy o CIT), a granic roku obrotowego nie zna. Ukryte zyski i wydatki "
-            "zapisuje się bez zmian.",
-            kod="podatki.estonski_rok_niekalendarzowy",
-        )
+    if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA:
+        _wymagaj_roku_uchwaly_kalendarzowego(conn, zaw, data)
     ostrzezenia: tuple[str, ...] = ()
     if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA:
         if rok_zysku is None:

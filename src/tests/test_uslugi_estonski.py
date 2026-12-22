@@ -23,6 +23,7 @@ from types import SimpleNamespace
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import estonski as uslugi_estonski
@@ -1007,8 +1008,8 @@ def test_ryczalt_miesiaca_liczony_od_sumy_zaokraglonej_do_zlotych(conn):
 
 
 def test_podzial_z_roku_niekalendarzowego_odmawia_przed_zapisem(conn):
-    # Rozpoczęcie 1.07.2027, rok ryczałtu od tego dnia. Termin podziału liczony jak dla roku kalendarzowego
-    # (31.03.2028) byłby błędny, więc program odmawia przed zapisem; ukryte zyski zostają dostępne.
+    # Ryczałt od 1.07.2027 bez okresu ksiąg: koniec roku podatkowego uchwały nie jest znany, więc program
+    # odmawia przed zapisem (nie zgaduje terminu 31.03.2028). Ukryte zyski zostają dostępne.
     uslugi_estonski.zapisz_oswiadczenia(
         conn, kontekst=kontekst_testowy("owiadczenia"), okres_od=date(2027, 7, 1), odpowiedzi=dict(_WSZYSTKIE_TAK),
     )
@@ -1027,5 +1028,60 @@ def test_podzial_z_roku_niekalendarzowego_odmawia_przed_zapisem(conn):
             conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 10, 10),
             kwota=Decimal("100000"), rok_zysku=2027, opis="Uchwała nr 1/2027",
         )
+    assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
+
+
+def _ryczalt_od_startu_w_marcu_2027(conn):
+    # Start 15.03.2027: ryczałt od dnia rozpoczęcia, status rozpoczynający (art. 28o ust. 1 pkt 1 CIT).
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=date(2027, 3, 15), odpowiedzi=dict(_WSZYSTKIE_TAK),
+    )
+    uslugi_estonski.zloz_zawiadomienie(
+        conn,
+        kontekst=kontekst_testowy("ZAW-RD"),
+        okres_od=date(2027, 3, 15),
+        data_zlozenia=date(2027, 3, 20),
+        status_stawki="rozpoczynajacy",
+        data_rozpoczecia=date(2027, 3, 15),
+        dzisiaj=date(2027, 3, 25),
+    )
+
+
+def test_podzial_spolki_od_startu_w_polowie_roku_ma_termin_z_roku_kalendarzowego(conn):
+    # Pierwszy rok od 15.03.2027 do 31.12.2027 (art. 8 ust. 2 CIT), późniejsze lata kalendarzowe. Uchwała 10.06.2029
+    # w okresie ksiąg 1.01–31.12.2029: rok kalendarzowy, więc termin do 31.03.2030. To niedziela, więc 1.04.2030
+    # (art. 12 § 5 OP). Ryczałt 20 % z 100 000 zł = 20 000 zł (stawka za 2029: pozostały).
+    _ryczalt_od_startu_w_marcu_2027(conn)
+    ksiegi_model.otworz_okres(conn, nazwa="2029", data_od=date(2029, 1, 1), data_do=date(2029, 12, 31))
+    uslugi_estonski.zapisz_status_roku(
+        conn,
+        kontekst=kontekst_testowy("status 2029"),
+        rok=2029,
+        status_stawki="pozostaly",
+        data_rozpoczecia=date(2027, 3, 15),
+    )
+
+    wynik = uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2029, 6, 10),
+        kwota=Decimal("100000"), rok_zysku=2028, opis="Uchwała nr 1/2029",
+    )
+
+    assert wynik.podstawa.termin_wplaty == date(2030, 4, 1)
+    assert wynik.podstawa.ryczalt_grosze == 2_000_000
+
+
+def test_podzial_w_niekalendarzowym_roku_ksiag_odmawia_przed_zapisem(conn):
+    # Okres ksiąg 1.03.2029–28.02.2030 obejmuje uchwałę 10.06.2029 i kończy się 28.02, więc rok nie jest kalendarzowy:
+    # termin 31.03.2030 byłby błędny, a program go nie liczy.
+    _ryczalt_od_startu_w_marcu_2027(conn)
+    ksiegi_model.otworz_okres(conn, nazwa="2029/2030", data_od=date(2029, 3, 1), data_do=date(2030, 2, 28))
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2029, 6, 10),
+            kwota=Decimal("100000"), rok_zysku=2028, opis="Uchwała nr 1/2029",
+        )
+
     assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
