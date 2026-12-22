@@ -8099,7 +8099,14 @@ def _polecenie_podatki_pit36_xml(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_podatki.zeznanie_pit36_xml(cfg, conn, args.rok, dzis=date.today())
+        wynik = uslugi_podatki.zeznanie_pit36_xml(
+            cfg,
+            conn,
+            args.rok,
+            dzis=date.today(),
+            cel_zlozenia=2 if args.korekta else 1,
+            uzasadnienie=args.uzasadnienie,
+        )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         for notatka in getattr(e, "__notes__", ()):
@@ -18176,6 +18183,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     pit36_xml_parser.add_argument("--rok", type=int, required=True)
+    pit36_xml_parser.add_argument(
+        "--korekta",
+        action="store_true",
+        help="korekta zeznania, które za ten rok jest już złożone (CelZlozenia 2); plik idzie obok złożonego",
+    )
+    pit36_xml_parser.add_argument(
+        "--uzasadnienie",
+        default=None,
+        metavar="TEKST",
+        help="uzasadnienie korekty (art. 81 § 2b OP); wymagane powyżej progu z rejestru; do dołączenia na piśmie",
+    )
 
     pit36_dane_parser = podatki_sub.add_parser(
         "pit36-dane",

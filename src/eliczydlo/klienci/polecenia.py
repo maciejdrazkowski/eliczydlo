@@ -10527,12 +10527,21 @@ def wydruk_kontrolny_xml_pit36l(wynik: uslugi_podatki.ZeznaniePit36LXml) -> str:
 
 
 def zapisz_xml_pit36(
-    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    kontekst: Kontekst,
+    cel_zlozenia: int = 1,
+    uzasadnienie: str | None = None,
 ) -> uslugi_podatki.ZeznaniePit36Xml:
     """Zeznanie PIT-36 w XML za `rok` (okno i strona): ta sama funkcja co CLI
     `podatki pit36-xml --rok`. Plik trafia do `20_BIEZACE/<rok>/deklaracje/`, przechodzi
-    walidację XSD przed zapisem i niczego nie wysyła. Odmowa wychodzi wyjątkiem domenowym."""
-    return uslugi_podatki.zeznanie_pit36_xml(cfg, conn, rok, dzis=date.today())
+    walidację XSD przed zapisem i niczego nie wysyła. Korekta (`cel_zlozenia` 2) idzie
+    obok złożonego pliku. Odmowa wychodzi wyjątkiem domenowym."""
+    return uslugi_podatki.zeznanie_pit36_xml(
+        cfg, conn, rok, dzis=date.today(), cel_zlozenia=cel_zlozenia, uzasadnienie=uzasadnienie
+    )
 
 
 def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst) -> str:
