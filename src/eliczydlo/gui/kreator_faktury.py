@@ -144,7 +144,8 @@ _ZDANIE_WYSTAWIONA_BEZ_NUMERU = (
 )
 _ZDANIE_BEZ_WPISU_O_WYSTAWIENIU = (
     "Serwer zakończył to polecenie, ale nie ma wpisu o wystawieniu faktury — faktury NIE "
-    "potwierdzono. Sprawdź listę faktur sprzedaży, zanim wystawisz ją ponownie."
+    "potwierdzono. Sprawdź listę faktur sprzedaży i „Przerwane wysyłki” na ekranie faktur, "
+    "zanim wystawisz ją ponownie. Wysyłka mogła zostać przerwana po otwarciu próby."
 )
 
 _KOLUMNY_POZYCJI = (

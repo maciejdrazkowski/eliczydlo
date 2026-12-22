@@ -442,6 +442,10 @@ class RoznicaPodatkowa:
     opis: str
     podstawa_prawna: str
     dekret_id: int | None
+    #: Przychód niepodatkowy: `CHARAKTERY_PRZYCHODU`. Wiersze sprzed rozróżnienia: None.
+    charakter: str | None = None
+    #: Koszt spoza ksiąg ujęty w księgach lat ubiegłych: rok ujęcia (K_6). None = nieujęty (K_8).
+    rok_ujecia_w_ksiegach: int | None = None
 
     @property
     def kierunek(self) -> Kierunek:
@@ -460,7 +464,57 @@ def _roznica_z_wiersza(w: sqlite3.Row) -> RoznicaPodatkowa:
         opis=str(w["opis"]),
         podstawa_prawna=str(w["podstawa_prawna"]),
         dekret_id=None if w["dekret_id"] is None else int(w["dekret_id"]),
+        charakter=None if w["charakter"] is None else str(w["charakter"]),
+        rok_ujecia_w_ksiegach=(
+            None if w["rok_ujecia_w_ksiegach"] is None else int(w["rok_ujecia_w_ksiegach"])
+        ),
     )
+
+
+#: Charakter przychodu niepodatkowego: trwale zwolniony (K_1) albo przejściowy (K_2 w JPK_KR_PD).
+CHARAKTERY_PRZYCHODU: tuple[str, ...] = ("trwaly", "przejsciowy")
+
+
+def _sprawdz_charakter_i_rok(
+    conn: sqlite3.Connection,
+    *,
+    okres_id: int,
+    rodzaj: RodzajRoznicy,
+    charakter: str | None,
+    rok: int | None,
+) -> None:
+    """Charakter i rok ujęcia wpisywane do ewidencji.
+
+    Przychód niepodatkowy bez charakteru odmawia: program nie zgaduje, czy to K_1, czy K_2. Rok
+    ujęcia w księgach dotyczy tylko kosztu spoza ksiąg i musi być wcześniejszy niż rok początku
+    okresu, bo tylko wtedy koszt ujęty w księgach jest „lat ubiegłych” (K_6)."""
+    if rodzaj == "przychod_niepodatkowy":
+        if charakter not in CHARAKTERY_PRZYCHODU:
+            raise NieprawidloweDaneError(
+                "Przychód niepodatkowy trzeba oznaczyć: „trwaly” (przychód trwale zwolniony, pole K_1) "
+                "albo „przejsciowy” (przychód niepodlegający opodatkowaniu w roku bieżącym, pole K_2). "
+                "Program nie zgaduje, do którego pola należy.",
+                kod="podatki.cit_roznica",
+            )
+    elif charakter is not None:
+        raise NieprawidloweDaneError(
+            f"Charakter przychodu dotyczy tylko przychodu niepodatkowego, a rodzaj to „{rodzaj}”.",
+            kod="podatki.cit_roznica",
+        )
+    if rok is None:
+        return
+    if rodzaj != "koszt_podatkowy_spoza_ksiag":
+        raise NieprawidloweDaneError(
+            f"Rok ujęcia w księgach dotyczy tylko kosztu spoza ksiąg, a rodzaj to „{rodzaj}”.",
+            kod="podatki.cit_roznica",
+        )
+    rok_okresu = ksiegi_model.okres_po_id(conn, okres_id).data_od.year
+    if not 1990 <= rok < rok_okresu:
+        raise NieprawidloweDaneError(
+            f"Rok ujęcia w księgach ({rok}) musi być wcześniejszy niż rok początku okresu ({rok_okresu}): "
+            "koszt K_6 to koszt ujęty w księgach lat ubiegłych.",
+            kod="podatki.cit_roznica",
+        )
 
 
 def zapisz_roznice(
@@ -473,6 +527,8 @@ def zapisz_roznice(
     opis: str,
     podstawa_prawna: str,
     dekret_id: int | None = None,
+    charakter: str | None = None,
+    rok_ujecia_w_ksiegach: int | None = None,
 ) -> int:
     """Zapisuje jedną korektę dochodu i zwraca jej `id`.
 
@@ -503,6 +559,9 @@ def zapisz_roznice(
             + ", ".join(RODZAJE_ROZNIC)
             + ".", kod="podatki.cit_roznica"
         )
+    _sprawdz_charakter_i_rok(
+        conn, okres_id=okres_id, rodzaj=rodzaj, charakter=charakter, rok=rok_ujecia_w_ksiegach
+    )
     if kwota <= 0:
         raise NieprawidloweDaneError(
             f"Kwota korekty musi być dodatnia, podano {kwota} zł. Kierunek "
@@ -516,8 +575,8 @@ def zapisz_roznice(
             """
             INSERT INTO roznica_podatkowa (
                 okres_id, data_ujecia, rodzaj, kwota_grosze, opis,
-                podstawa_prawna, dekret_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                podstawa_prawna, dekret_id, charakter, rok_ujecia_w_ksiegach
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres_id,
@@ -527,6 +586,8 @@ def zapisz_roznice(
                 opis.strip(),
                 podstawa_prawna.strip(),
                 dekret_id,
+                charakter,
+                rok_ujecia_w_ksiegach,
             ),
         )
         roznica_id = db.wymagany_lastrowid(cur)
@@ -542,6 +603,8 @@ def zapisz_roznice(
                 "kwota": str(kwota),
                 "opis": opis.strip(),
                 "podstawa_prawna": podstawa_prawna.strip(),
+                "charakter": charakter,
+                "rok_ujecia_w_ksiegach": rok_ujecia_w_ksiegach,
             },
         )
     return roznica_id
@@ -630,6 +693,9 @@ class KorektaDochodu:
     opis: str
     podstawa_prawna: str
     roznica_id: int | None
+    #: Z ewidencji: charakter przychodu niepodatkowego i rok ujęcia kosztu spoza ksiąg. Korekty wyliczone: None.
+    charakter: str | None = None
+    rok_ujecia_w_ksiegach: int | None = None
 
     @property
     def kwota(self) -> Decimal:
@@ -928,6 +994,8 @@ def dochod_podatkowy(
             opis=r.opis,
             podstawa_prawna=r.podstawa_prawna,
             roznica_id=r.id,
+            charakter=r.charakter,
+            rok_ujecia_w_ksiegach=r.rok_ujecia_w_ksiegach,
         )
         for r in roznice(conn, okres_id=okres.id, do_dnia=dzien)
     ]

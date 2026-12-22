@@ -1119,6 +1119,10 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
         data_od=date.fromisoformat(args.od),
         data_do=date.fromisoformat(args.do),
         podstawa=args.podstawa_dluzszego_okresu,
+        pierwszy_po_zmianie_roku=args.pierwszy_po_zmianie_roku,
+        poczatek_roku_obrotowego=(
+            None if args.poczatek_roku_obrotowego is None else date.fromisoformat(args.poczatek_roku_obrotowego)
+        ),
     )
     dni = (date.fromisoformat(args.do) - date.fromisoformat(args.od)).days + 1
     print(f"Okres obrotowy „{args.nazwa}” (id {okres_id}) otwarty: {args.od} — {args.do} ({dni} dni).")
@@ -2617,6 +2621,8 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
             dra=args.dra,
             dzisiaj=date.today(),
             dekret_id=args.dekret,
+            charakter=args.charakter,
+            rok_ujecia_w_ksiegach=args.rok_ujecia_w_ksiegach,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -16635,6 +16641,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "„pierwszy okres spółki od 1.07.2026”. Trafia do dziennika zdarzeń"
         ),
     )
+    ksiegi_okres_otworz.add_argument(
+        "--pierwszy-po-zmianie-roku", action="store_true",
+        help=(
+            "pierwszy okres po zmianie roku obrotowego: wolno dłuższy niż 12 miesięcy, najwyżej 23 "
+            "(art. 3 ust. 1 pkt 9 UoR, art. 8 ust. 3 CIT); wymaga --podstawa-dluzszego-okresu"
+        ),
+    )
+    ksiegi_okres_otworz.add_argument(
+        "--poczatek-roku-obrotowego", default=None, metavar="YYYY-MM-DD",
+        help=(
+            "początek przyjętego roku obrotowego, gdy nie jest 1 stycznia; od niego liczy się „drugą połowę "
+            "roku” pierwszego okresu społki"
+        ),
+    )
 
     ksiegi_okres_sub.add_parser("lista", help="pokaż okresy obrotowe")
 
@@ -17430,6 +17450,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="podstawa_prawna",
         required=True,
         help="przepis, z którego korekta wynika — pierwsze pytanie kontroli",
+    )
+    cit_roznica_dodaj.add_argument(
+        "--charakter", choices=["trwaly", "przejsciowy"], default=None,
+        help=(
+            "wymagany dla przychod_niepodatkowy: trwaly (trwale zwolniony, pole K_1) albo przejsciowy "
+            "(niepodlegający opodatkowaniu w roku bieżącym, pole K_2)"
+        ),
+    )
+    cit_roznica_dodaj.add_argument(
+        "--rok-ujecia-w-ksiegach", type=int, default=None, metavar="RRRR",
+        help=(
+            "dla koszt_podatkowy_spoza_ksiag ujętego w księgach lat ubiegłych: rok ujęcia (pole K_6); "
+            "bez niego koszt idzie do K_8"
+        ),
     )
     cit_roznica_dodaj.add_argument(
         "--dekret",

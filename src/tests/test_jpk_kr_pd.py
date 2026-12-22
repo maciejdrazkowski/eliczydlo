@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 from lxml import etree
 
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import obroty_salda, osoba
 from eliczydlo.bledy import BazaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
@@ -627,7 +628,7 @@ def test_rpd_z_ewidencji_trafia_do_pol_xml_z_reczna_suma(spolka_jpk):
     #   przychód niepodatkowy 2500,50 -> K_2
     #   przychód podatkowy spoza ksiąg 750,25 -> K_7
     #   koszt podatkowy spoza ksiąg 400,00 -> K_8
-    #   K_1, K_3, K_5, K_6 bez źródła w ewidencji: zero, potwierdzone w dzienniku.
+    #   K_1, K_3, K_5, K_6 bez wpisów w ewidencji: zero, potwierdzone w dzienniku.
     cfg, conn, okres_id = spolka_jpk
     kontekst = kontekst_testowy(_KONTEKST_TESTU)
     _dodaj_dekrety_testowe(conn, kontekst)
@@ -641,6 +642,7 @@ def test_rpd_z_ewidencji_trafia_do_pol_xml_z_reczna_suma(spolka_jpk):
         podatki_cit.zapisz_roznice(
             conn, okres_id=okres_id, data_ujecia=date(_ROK, 6, 30), rodzaj=rodzaj,
             kwota=Decimal(kwota), opis=f"Wpis testowy: {rodzaj}",
+            charakter="przejsciowy" if rodzaj == "przychod_niepodatkowy" else None,
             podstawa_prawna="art. 16 ust. 1 ustawy o CIT (dane testowe)",
         )
     ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
@@ -1103,8 +1105,14 @@ def test_przychod_niepodatkowy_i_koszt_spoza_ksiag_maja_ostrzezenie_w_rpd(monkey
     ostrzeżenie, bo trwale zwolniony przychód należy do K_1, a koszt ujęty w księgach lat ubiegłych do K_6.
     Kwoty ręcznie: dywidenda zwolniona 500,00 zł = 50000 gr w K_2; koszt spoza ksiąg 123,00 zł = 12300 gr w K_8."""
     korekty = (
-        SimpleNamespace(rodzaj="przychod_niepodatkowy", kierunek="zmniejsza", kwota_grosze=50000),
-        SimpleNamespace(rodzaj="koszt_podatkowy_spoza_ksiag", kierunek="zwieksza", kwota_grosze=12300),
+        SimpleNamespace(
+            rodzaj="przychod_niepodatkowy", kierunek="zmniejsza", kwota_grosze=50000,
+            charakter=None, rok_ujecia_w_ksiegach=None,
+        ),
+        SimpleNamespace(
+            rodzaj="koszt_podatkowy_spoza_ksiag", kierunek="zwieksza", kwota_grosze=12300,
+            charakter=None, rok_ujecia_w_ksiegach=None,
+        ),
     )
     monkeypatch.setattr(
         kr_pd.podatki_cit,
@@ -1116,6 +1124,98 @@ def test_przychod_niepodatkowy_i_koszt_spoza_ksiag_maja_ostrzezenie_w_rpd(monkey
 
     assert rpd["K_2"] == 50000 and rpd["K_8"] == 12300
     assert [o.split(" ")[0] for o in ostrzezenia] == ["K_2", "K_8"]
+
+
+def test_rpd_przychod_trwaly_idzie_do_k_1_a_koszt_z_rokiem_do_k_6_bez_ostrzezen():
+    """C030#6: przychód trwale zwolniony to K_1, koszt ujęty w księgach lat ubiegłych to K_6, a obie pozycje
+    mają charakter, więc nie ma ostrzeżeń. Bez poprawki idą do K_2 i K_8 z ostrzeżeniami.
+    Kwoty ręcznie: dywidenda 500,00 zł = 50000 gr w K_1; koszt 123,00 zł = 12300 gr w K_6 (rok ujęcia 2025)."""
+    korekty = (
+        SimpleNamespace(
+            rodzaj="przychod_niepodatkowy", kierunek="zmniejsza", kwota_grosze=50000,
+            charakter="trwaly", rok_ujecia_w_ksiegach=None,
+        ),
+        SimpleNamespace(
+            rodzaj="koszt_podatkowy_spoza_ksiag", kierunek="zmniejsza", kwota_grosze=12300,
+            charakter=None, rok_ujecia_w_ksiegach=2025,
+        ),
+    )
+    pierwotna = kr_pd.podatki_cit.dochod_podatkowy
+    kr_pd.podatki_cit.dochod_podatkowy = lambda conn, *, okres, na_dzien: SimpleNamespace(korekty=korekty)
+    try:
+        rpd, ostrzezenia = kr_pd._rpd(None, SimpleNamespace(data_do=date(_ROK, 12, 31)))
+    finally:
+        kr_pd.podatki_cit.dochod_podatkowy = pierwotna
+
+    assert rpd["K_1"] == 50000 and rpd["K_6"] == 12300
+    assert rpd["K_2"] == 0 and rpd["K_8"] == 0
+    assert ostrzezenia == []
+
+
+def test_pole_korekty_rozdziela_k_1_i_k_6_wedlug_charakteru_i_roku():
+    assert kr_pd._pole_korekty("przychod_niepodatkowy", "zmniejsza", "trwaly") == "K_1"
+    assert kr_pd._pole_korekty("przychod_niepodatkowy", "zmniejsza", "przejsciowy") == "K_2"
+    assert kr_pd._pole_korekty("przychod_niepodatkowy", "zmniejsza", None) == "K_2"
+    assert kr_pd._pole_korekty("koszt_podatkowy_spoza_ksiag", "zmniejsza", None, 2025) == "K_6"
+    assert kr_pd._pole_korekty("koszt_podatkowy_spoza_ksiag", "zmniejsza", None, None) == "K_8"
+
+
+def test_najdalszy_koniec_okresu_po_zmianie_roku_i_przyjety_rok_od_poczatku():
+    # Ręcznie: po zmianie roku od 1.01.2027 okres trwa najwyżej 23 miesiące, do 30.11.2028 (art. 8 ust. 3 CIT).
+    assert kr_pd._najdalszy_koniec_okresu(date(2027, 1, 1), pierwszy=False, po_zmianie=True) == date(2028, 11, 30)
+    # Okres 1.01.2027–31.03.2028 (15 miesięcy) mieści się w tym limicie.
+    assert date(2028, 3, 31) <= kr_pd._najdalszy_koniec_okresu(date(2027, 1, 1), pierwszy=False, po_zmianie=True)
+    # Przyjęty rok od 1.04: pierwszy okres od 1.10.2026 (druga połowa roku) łączy się z rokiem do 31.03.2028.
+    assert kr_pd._najdalszy_koniec_okresu(
+        date(2026, 10, 1), pierwszy=True, poczatek_roku=date(2026, 4, 1)
+    ) == date(2028, 3, 31)
+    # Od 1.07.2026 to pierwsza połowa przyjętego roku (od 1.04): zwykłe 12 miesięcy, do 30.06.2027.
+    assert kr_pd._najdalszy_koniec_okresu(
+        date(2026, 7, 1), pierwszy=True, poczatek_roku=date(2026, 4, 1)
+    ) == date(2027, 6, 30)
+
+
+def test_dodaj_miesiace_obcina_dzien_do_dlugosci_miesiaca():
+    # Ręcznie: 31.01 + 1 miesiąc = 28.02.2027 (rok nieprzestępny); 29.02.2028 + 12 miesięcy = 28.02.2029.
+    assert ksiegi_model.dodaj_miesiace(date(2027, 1, 31), 1) == date(2027, 2, 28)
+    assert ksiegi_model.dodaj_miesiace(date(2028, 2, 29), 12) == date(2029, 2, 28)
+
+
+def test_przychod_niepodatkowy_bez_charakteru_odmawia_bez_wiersza(spolka_jpk):
+    _cfg, conn, okres_id = spolka_jpk
+    with pytest.raises(NieprawidloweDaneError, match="trwaly"):
+        podatki_cit.zapisz_roznice(
+            conn, okres_id=okres_id, data_ujecia=date(_ROK, 6, 30), rodzaj="przychod_niepodatkowy",
+            kwota=Decimal("500.00"), opis="Dywidenda",
+            podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == 0
+
+
+def test_rok_ujecia_w_ksiegach_musi_byc_wczesniejszy_niz_okres(spolka_jpk):
+    # Okres spółki zaczyna się 1 stycznia roku _ROK: rok ujęcia tego samego roku nie jest rokiem lat ubiegłych.
+    _cfg, conn, okres_id = spolka_jpk
+    with pytest.raises(NieprawidloweDaneError, match="musi być wcześniejszy"):
+        podatki_cit.zapisz_roznice(
+            conn, okres_id=okres_id, data_ujecia=date(_ROK, 6, 30), rodzaj="koszt_podatkowy_spoza_ksiag",
+            kwota=Decimal("123.00"), opis="Koszt", podstawa_prawna="art. 15 ust. 1 ustawy o CIT",
+            rok_ujecia_w_ksiegach=_ROK,
+        )
+
+
+def test_okres_po_zmianie_roku_odmawia_poza_granicami_12_i_23_miesiecy(spolka_jpk):
+    # Ręcznie: 1.01.2027–30.06.2027 to 6 miesięcy (nie więcej niż 12); 1.01.2027–31.12.2028 to 24 miesiące (ponad 23).
+    _cfg, conn, _okres_id = spolka_jpk
+    with pytest.raises(KsiegiError, match="najwyżej 23"):
+        ksiegi_model.otworz_okres(
+            conn, nazwa="po zmianie", data_od=date(2027, 1, 1), data_do=date(2027, 6, 30),
+            podstawa="zmiana roku obrotowego", pierwszy_po_zmianie_roku=True,
+        )
+    with pytest.raises(KsiegiError, match="najwyżej 23"):
+        ksiegi_model.otworz_okres(
+            conn, nazwa="po zmianie", data_od=date(2027, 1, 1), data_do=date(2028, 12, 31),
+            podstawa="zmiana roku obrotowego", pierwszy_po_zmianie_roku=True,
+        )
 
 
 _KOLUMNY_DEKRETU: dict[str, object] = {
@@ -1278,6 +1378,46 @@ def test_faktura_odrzucona_przez_ksef_nie_ma_d_12_i_nie_odmawia():
     dekret = _faktura_wystawiona(fs_status="odrzucona", nr_ksef=None)
     assert dekret.d_12_ksef is None
     assert dekret.d_11_grosze == 100000
+
+
+def test_korekta_bez_pierwszego_pliku_odmawia_i_nie_zapisuje_dziennika(spolka_jpk):
+    """C030#7: CelZlozenia 2 wymaga zapisanego pliku za okres. Bez niego program odmawia, a nie
+    wypuszcza korektę bez złożenia pierwszego. Bez poprawki generowanie przechodzi, więc test jest czerwony."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+        )
+
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_korekta_bez_pliku"
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
+
+
+def test_korekta_po_zapisanym_pliku_niesie_cel_zlozenia_2(spolka_jpk):
+    """C030#7: po zapisanym pierwszym pliku korekta z `nadpisz` daje CelZlozenia 2 w pliku, a pierwszy plik
+    ma 1. Znacznik sprawdzam w XML wynikowym, nie w parametrze."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    pierwszy = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    korekta = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA, nadpisz=True, korekta=True,
+    )
+
+    cel = "//*[local-name()='CelZlozenia']/text()"
+    assert etree.fromstring(pierwszy.xml_bytes).xpath(cel) == ["1"]
+    assert etree.fromstring(korekta.xml_bytes).xpath(cel) == ["2"]
 
 
 def test_faktura_offline_komunikat_bez_dosylki_nie_ma_d_12():
