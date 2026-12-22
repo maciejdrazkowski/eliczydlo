@@ -441,7 +441,7 @@ def test_dekret_listy_wysyla_skladke_emerytalna_na_analityke() -> None:
     pozycja = SimpleNamespace(
         brutto=Decimal("1000"), netto=Decimal("1000"), emerytalne_platnika=Decimal("300"),
         rentowe_platnika=Decimal("50"), wypadkowe_platnika=Decimal("10"), fp_fs=Decimal("5"),
-        fgsp=Decimal("2"), emerytalne_ubezpieczonego=zero, rentowe_ubezpieczonego=zero,
+        fgsp=Decimal("2"), fep=zero, emerytalne_ubezpieczonego=zero, rentowe_ubezpieczonego=zero,
         chorobowe_ubezpieczonego=zero, zdrowotna=zero, ppk_pracodawcy=zero, ppk_uczestnika=zero,
         zasilek_platnika=zero, zaliczka=zero,
     )

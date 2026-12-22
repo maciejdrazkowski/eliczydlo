@@ -59,7 +59,10 @@ def test_otwarcie_okresu_zapisuje_wiersz_raz(klient, konto, zegar, ustawienia, b
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa = ? AND status = 'otwarty'", str(ROK + 1)) == 1
 
     # Ponowne wysłanie tym samym tokenem to powtórka wyniku, nie drugi okres.
-    klient.post("/zamkniecia/okres-otworz", data=dane)
+    powtorka = klient.post("/zamkniecia/okres-otworz", data=dane)
+    assert powtorka.status_code == 200
+    assert f"Okres „{ROK + 1}” (id 2) otwarty" in powtorka.text
+    assert "wykonana drugi raz" in powtorka.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy") == 2
 
 

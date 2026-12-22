@@ -472,10 +472,10 @@ def udzial_mpp_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -
     try:
         if kwartalny:
             dane = jpk_dane.zbierz_kwartal(
-                conn, klucz, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, klucz)
+                conn, klucz, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, klucz)
             ).kwartal_dane
         else:
-            dane = jpk_dane.zbierz(conn, klucz, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, klucz))
+            dane = jpk_dane.zbierz(conn, klucz, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, klucz))
     except NieprawidloweDaneError:
         return None
     # Podstawa mianownika, art. 108c ust. 2 ustawy o VAT: „Do zaległości w podatku powstałej za okres rozliczeniowy, za

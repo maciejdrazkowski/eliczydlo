@@ -1407,6 +1407,12 @@ def _stan_kroku_wyliczen_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, okres
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
     if dane is None:
         return "Zablokowane", powod_pit
+    return _stan_kroku_wyliczen_vat(cfg, conn, okres)
+
+
+def _stan_kroku_wyliczen_vat(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Status, str]:
+    """Krok 4 bez PIT: sam VAT z `_kwoty_vat_wg_metody`. Spółka cywilna ma tylko ten składnik, bo PIT
+    i składkę płacą wspólnicy (art. 8 ust. 1 ustawy o PIT)."""
     kwota_vat, _, _, zastrzezenie = _kwoty_vat_wg_metody(conn, cfg, okres)
     if kwota_vat is None:
         return "Zablokowane", zastrzezenie
@@ -1519,6 +1525,9 @@ def stan_miesiaca(
     powod_4: str
     if ksiegi_handlowe:
         status_4, powod_4 = _stan_kroku_wyliczen_ksiegi(cfg, conn, okres, okres_obrotowy)
+    elif uslugi_spolka.jest_spolka_cywilna(cfg):
+        # Tak jak `_wyliczenia_miesiaca_spolki_cywilnej`: brak KPiR w miesiącu nie dotyczy VAT spółki.
+        status_4, powod_4 = _stan_kroku_wyliczen_vat(cfg, conn, okres)
     elif not stawki.czy_dostepne(rok):
         status_4 = "Zablokowane"
         powod_4 = (
@@ -2138,7 +2147,7 @@ def _kwoty_vat_wg_metody(
         )
     if metoda:
         kwartal = jpk_dane.zbierz_kwartal(
-            conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+            conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
         )
         if int(okres[5:7]) % 3 == 0:
             return (
@@ -2484,7 +2493,7 @@ def _pozycja_jpk_vat(
     proba = _otwarta_proba(conn, okres, tabela_proby)
     if wiersz is not None and wiersz["status"] != "odrzucone":
         ma_upo = bool(wiersz["sciezka_upo"])
-        etapy = (
+        etapy: tuple[EtapWysylki, ...] = (
             etap_walidacji,
             EtapWysylki("Zatwierdzenie", "zakonczony", ""),
             EtapWysylki("Wysyłanie", "zakonczony", f"Wysłano {wiersz['wyslano_ts']}."),
@@ -2652,9 +2661,12 @@ def _pozycja_ksef(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
         odrzucone = sum(1 for s in statusy if s == "odrzucona")
         bez_upo = sum(1 for s in statusy if s == "wyslana")
         if not statusy:
-            etapy = tuple(
-                EtapWysylki(nazwa, "oczekuje", "Nie dotyczy: w tym okresie nie ma faktur sprzedaży.")
-                for nazwa in ("Walidacja", "Zatwierdzenie", "Wysłanie", "UPO / poświadczenie")
+            brak = "Nie dotyczy: w tym okresie nie ma faktur sprzedaży."
+            etapy = (
+                EtapWysylki("Walidacja", "oczekuje", brak),
+                EtapWysylki("Zatwierdzenie", "oczekuje", brak),
+                EtapWysylki("Wysłanie", "oczekuje", brak),
+                EtapWysylki("UPO / poświadczenie", "oczekuje", brak),
             )
             mozna_wyslac = False
             powod_odmowy = "W tym okresie nie ma faktur sprzedaży, więc nie ma czego wysyłać do KSeF."
@@ -3049,7 +3061,7 @@ def _dane_jpk_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
     """Ewidencja miesiąca tak, jak trafi do P_48, P_51 i pliku JPK_V7M: bez zakupów
     wyłączonych z odliczenia przez utratę zwolnienia (art. 86 ust. 1 ustawy o VAT)."""
     return jpk_dane.zbierz(
-        conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+        conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
     )
 
 

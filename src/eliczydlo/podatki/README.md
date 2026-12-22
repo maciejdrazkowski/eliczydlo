@@ -71,7 +71,7 @@ zapłacony przed 90. dniem (`cit.zly_dlug_zaplacony`); okres zamknięty
 
 Każdy wpis to wiersz `roznica_podatkowa` plus wiersz w `zly_dlug_cit`
 (migracja 0196), który wiąże go z rozrachunkiem i etapem. Jeden rozrachunek ma
-co najwyżej jeden wpis na etap. Wiersz `zly_dlug_cit` nie zmienia się po zapisie.
+co najwyżej jeden wpis na etap. Wiersz `zly_dlug_cit` nie zmienia się po zapisie, z jednym wyjątkiem: pusty znacznik podmiotu (`entity_id`) może zostać uzupełniony (migracja 0372).
 
 ### Wybory za właściciela
 

@@ -348,6 +348,7 @@ def test_eksport_za_rok_ze_strony_zapisuje_plik_pokazuje_skrot_i_wpis_w_dziennik
     assert odp.status_code == 200, odp.text
     xml = (ustawienia.cfg.sciezka("eksport") / f"{ROK}-cit8.xml").read_bytes()
     assert hashlib.sha256(xml).hexdigest() in odp.text
+    assert f"{ROK}-cit8.xml" in odp.text
     ns = {"d": wzor_dla_roku(ROK).przestrzen_nazw}
     (podatek,) = etree.fromstring(xml).xpath("//d:PozycjeSzczegolowe/d:P_146", namespaces=ns)
     assert podatek.text == "3600.00"
