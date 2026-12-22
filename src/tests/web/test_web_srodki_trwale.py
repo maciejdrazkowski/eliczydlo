@@ -582,9 +582,9 @@ def test_formularz_napedu_pokazuje_sie_dla_745_z_kategoria(klient, konto, zegar,
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_formularz_napedu_nie_pokazuje_sie_dla_745_bez_kategorii(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
-    # KŚT 745 bez kategorii to pojazd spoza limitu osobowego: przy stawce 14 % (trolejbusy i ciężarowe) nie jest
+    # KŚT 745 z odpowiedzią „nie_osobowy” to pojazd spoza limitu osobowego: ciężarówka (stawka 14 %) nie jest
     # samochodem osobowym, więc formularza napędu nie ma. Dane fikcyjne: 6 000 zł.
-    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Ciężarówka elektryczna", kst="745", stawka="14")
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Ciężarówka elektryczna", kst="745", stawka="14", kategoria="nie_osobowy")
     zaloguj(klient, zegar)
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
     assert 'action="/srodki-trwale/samochod"' not in strona
