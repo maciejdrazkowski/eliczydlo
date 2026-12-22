@@ -786,7 +786,7 @@ def test_odrzucenie_przy_zamknietym_miesiacu_zostawia_ujecie_i_pozycje_w_skrzync
 
 def test_wyslany_jpk_przy_dosylce_zostawia_ujecie_w_kpir_i_rejestrze(baza_ksiegowa, ustawienia, monkeypatch):
     """A-1 JDG: faktura offline (500,00 zł netto, zwolniona) w okresie 08.2026, za który JPK_V7M jest już wysłany.
-    KSeF odrzuca ją przy dosyłce: odrzucenie zostaje, storno odmawia z okresem i statusem JPK, wpis KPiR na 500,00 zł
+    KSeF odrzuca ją przy dosyłce: odrzucenie zostaje, storno odmawia z okresem i złożonym JPK, wpis KPiR na 500,00 zł
     i wiersz rejestru zostają, a Skrzynka pokazuje pozycję. Bez poprawki storno zdejmowało ujęcie, więc test jest czerwony."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
     (okres,) = wiersze(baza_ksiegowa, "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", faktura_id)[0]
@@ -813,7 +813,8 @@ def test_wyslany_jpk_przy_dosylce_zostawia_ujecie_w_kpir_i_rejestrze(baza_ksiego
     assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
     assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("odrzucona",)]
     powod = pozycje[0].dosylka.storno_nieudane
-    assert powod is not None and "JPK_V7M" in powod and okres in powod and "przetworzone" in powod
+    # Wspólna reguła `okres_zamkniety_jpk` wymienia okres i złożenie JPK, a nie typ pliku ani status.
+    assert powod is not None and f"JPK obejmujący {okres}" in powod and "jest złożony" in powod
     assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")
     assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(1,)]
     assert wiersze(
