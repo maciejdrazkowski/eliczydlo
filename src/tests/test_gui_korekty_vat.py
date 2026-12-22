@@ -102,7 +102,7 @@ def test_zrodlo_z_panelu_zapisuje_pojazd_86a_tak_jak_usluga(qtbot, tmp_path, pom
     finally:
         conn.close()
     assert podstawa == "pojazd_86a"
-    assert "nie wchodzi do K_45 ani do wyjaśnień" in panel._wynik.text()
+    assert "trafia do wyjaśnień" in panel._wynik.text()
 
 
 def test_lista_zrodla_z_panelu_pokazuje_zakup_bez_zrodla(qtbot, tmp_path, pomost_zadan, zamknij_watek):
