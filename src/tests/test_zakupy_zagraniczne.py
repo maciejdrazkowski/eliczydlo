@@ -171,6 +171,21 @@ def _koszty_kpir(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     return sum((Decimal(w[0]) for w in wiersze), Decimal("0"))
 
 
+def _vat_importu_z_bazy(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """VAT importu usług za okres z bazy: K_28 albo K_30 w `rejestr_vat_import_uslug` (okres dnia obowiązku).
+    Ten sam VAT wchodzi też do K_43 po stronie zakupu (`rejestr_vat_zakup`), więc sumujemy jedną stron
+    i sprawdzamy, że druga ma tę samą kwotę dla każdego wiersza, a nie dodajemy obu."""
+    import_k = conn.execute(
+        "SELECT COALESCE(k_28, k_30) FROM rejestr_vat_import_uslug WHERE okres = ?", (okres,)
+    ).fetchall()
+    zakup_k = conn.execute(
+        "SELECT k_43 FROM rejestr_vat_zakup WHERE okres = ? AND k_43 IS NOT NULL", (okres,)
+    ).fetchall()
+    suma_import = sum((Decimal(w[0]) for w in import_k), Decimal("0"))
+    assert sorted(Decimal(w[0]) for w in zakup_k) == sorted(Decimal(w[0]) for w in import_k)
+    return suma_import
+
+
 def _jpk(conn, cfg, okres, uzasadnienie=None):
     return v7m.generuj(
         conn, cfg, okres, data_wytworzenia=datetime(2026, 12, 20, 8, 0, 0), uzasadnienie=uzasadnienie
@@ -237,12 +252,10 @@ def test_sumy_miesiecy_z_wyboru_wlasciciela(cfg, conn):
 
     for miesiac, oczekiwany in _KOSZTY_MIESIECY.items():
         assert _koszty_kpir(conn, miesiac) == Decimal(oczekiwany), miesiac
-    vat_importu = {
-        miesiac: sum(
-            Decimal(f[8]) for f in _FAKTURY if f[0].startswith(miesiac)
-        )
-        for miesiac in _KOSZTY_MIESIECY
-    }
+    # VAT importu z bazy: K_28/K_30 (import usług, okres obowiązku) i K_43 (zakup, okres prawa do odliczenia).
+    # Ręcznie z faktur po okresie obowiązku: wrzesień 178,43 + 168,10 = 346,53; październik 168,10 (DA-0003)
+    # + 17,89 (DA-0004) + 168,10 (DA-0005) + 4,68 (DB-0001) + 9,03 (DB-0002) = 367,80; listopad 536,29.
+    vat_importu = {miesiac: _vat_importu_z_bazy(conn, miesiac) for miesiac in _KOSZTY_MIESIECY}
     assert vat_importu == {
         "2026-09": Decimal("346.53"),
         "2026-10": Decimal("367.80"),
