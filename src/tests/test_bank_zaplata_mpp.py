@@ -611,3 +611,24 @@ def test_platnosc_w_euro_ponad_brutto_nie_daje_kolejnej_sankcji_ani_kosztu(conn,
         f"zaplata-poza-mpp-koszt:{przelewy[0]}",
         f"zaplata-poza-mpp-koszt:{przelewy[1]}",
     ]
+
+
+def test_wycofana_faktura_po_stornie_nie_daje_pozycji_kosztu(conn, cfg, tmp_path):
+    """Zakup 20 000,00 zł netto w grudniu 2026, zapłata 5.01.2027 zwykłym przelewem poza MPP, a potem wycofanie.
+    Storno w grudniu zdejmuje cały koszt z KPiR (kol. 13 = 0), więc skrzynka nie podaje kosztu do zmniejszenia.
+    Przypisanie zapłaty zostaje, bo tak zostawiały je wycofania sprzed rozpinania zapłat: wtedy pozycja wisiała
+    przy wycofanej fakturze i pokazywała koszt, którego już nie ma."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-9", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+    kpir_model.zaksieguj_storno_zakupu(conn, faktura_zakupu_id=faktura, data_zdarzenia=date(2026, 12, 28))
+    conn.execute(
+        "UPDATE faktura_zakupu SET anulowany_powod = 'błędna faktura', anulowano_data = '2026-12-28' WHERE id = ?",
+        (faktura,),
+    )
+    conn.commit()
+
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
+
+    assert koszt == []

@@ -3165,13 +3165,14 @@ def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]
 
 
 def _koszt_zaksiegowany_z_faktury(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal | None:
-    """Koszt, który KPiR zaksięgował z faktury zakupu: suma kolumn 12–15 wpisów o `zrodlo_id` równym id tej
-    faktury. Korekta zakupu ma własny wpis pod własnym id, więc tu się nie liczy. Brak wpisu daje None, bo wtedy
-    program nie zna kosztu i nie podaje kwoty."""
+    """Koszt, który KPiR ma z faktury zakupu netto: suma kolumn 12–15 wpisów o `zrodlo_id` równym id tej
+    faktury i wpisów storna tej faktury (`storno_faktury_zakupu_id`), które wchodzą z minusem. Storno wycofania
+    zdejmuje więc koszt, a wycofana faktura nie wygląda na dalej kosztowną. Korekta zakupu ma własny wpis pod
+    własnym id, więc tu się nie liczy. Brak wpisu daje None, bo wtedy program nie zna kosztu i nie podaje kwoty."""
     wiersze = conn.execute(
         "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki "
-        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
-        (faktura_zakupu_id,),
+        "FROM kpir_wpis WHERE (zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?) OR storno_faktury_zakupu_id = ?",
+        (faktura_zakupu_id, faktura_zakupu_id),
     ).fetchall()
     if not wiersze:
         return None
@@ -3212,7 +3213,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     sankcja_wydana: set[int] = set()
     wiersze = conn.execute(
         "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, "
-        "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, p.rachunek_wlasny "
+        "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, f.anulowano_data, p.rachunek_wlasny "
         "FROM wyciag_pozycja AS p "
         "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
         "WHERE p.zaplata_mpp = 0 ORDER BY p.id"
@@ -3301,6 +3302,9 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                 # więc płatność poza MPP nie ma czego wyłączać.
                 continue
             koszt_zaksiegowany = _koszt_zaksiegowany_z_faktury(conn, wiersz["faktura_id"])
+            # Wycofana faktura, z kosztem zdjętym przez storno albo bez wpisu w KPiR, nie ma kosztu do zmniejszenia.
+            if wiersz["anulowano_data"] is not None and (koszt_zaksiegowany is None or koszt_zaksiegowany <= 0):
+                continue
             miesiac = f"{platnosc.month:02d}.{platnosc.year}"
             zaplata_w_brutto = min(zaplata_koszt, brutto)
             # Środek rozpoznaje flaga w rejestrze VAT, a nie zerowy koszt w KPiR: zeruje go też decyzja „to nie środek”.
