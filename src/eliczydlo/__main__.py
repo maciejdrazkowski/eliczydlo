@@ -6971,8 +6971,6 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     if wynik.rejestr_vat_id is not None:
         print(f"  rejestr VAT sprzedaży: id={wynik.rejestr_vat_id}")
     _wypisz_wizualizacje(wynik.wizualizacja)
-    if wynik.nie_dokonczono is not None:
-        print(f"  NIE DOKOŃCZONO: {wynik.nie_dokonczono}")
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
     return 1 if wynik.odmowa_kpir is not None or wynik.nie_dokonczono is not None else 0
