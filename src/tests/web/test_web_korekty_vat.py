@@ -328,8 +328,9 @@ def test_ulga_na_zle_dlugi_z_formularza_zapisuje_wiersz_w_okresie_z_terminu(klie
     wiersze = baza_ksiegowa.execute(
         "SELECT stawka, okres, netto, vat FROM rejestr_vat_zle_dlugi WHERE faktura_sprzedazy_id = ?", (faktura,)
     ).fetchall()
+    # Tabela trzyma wartości bezwzględne ulgi; minus wchodzi do deklaracji przy odczycie (`_sprzedaz_zle_dlugi`).
     assert [(w[0], w[1], Decimal(w[2]), Decimal(w[3])) for w in wiersze] == [
-        ("23", "2026-05", Decimal("-1000.00"), Decimal("-230.00")),
+        ("23", "2026-05", Decimal("1000.00"), Decimal("230.00")),
     ]
 
 
