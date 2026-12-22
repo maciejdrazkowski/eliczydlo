@@ -7,6 +7,7 @@ Kwoty oczekiwane policzone ręcznie: dochód 150 000 zł na skali 2026 daje poda
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -113,6 +114,43 @@ def test_usluga_zapisuje_plik_przechodzacy_xsd_i_zwraca_podatek(jdg):
     korzen = etree.fromstring(bajty)
     assert korzen.find(f".//{NS_PIT36}P_306").text == "20400"
     assert not (wynik.sciezka.parent / "2026-pit36.xml.tmp").exists()
+
+
+def test_zmiana_adresu_nie_kasuje_malzonka_i_zapisuje_stan_przed_i_po(jdg):
+    # Małżonek 2026: PESEL 80010100109 (suma kontrolna zgodna), przychód 12000,00 zł, koszty 500,00 zł, zaliczka
+    # 1500 zł, składki 1645,20 zł. Formularz otwiera się z zapisanych pól, więc poprawka numeru domu wysyła te same
+    # wartości i małżonek zostaje. Dziennik ma stan przed zmianą (nr domu 1) i po niej (nr domu 2).
+    cfg, conn = jdg
+    pesel_malzonka = "80010100109"
+    adres = dict(
+        wojewodztwo="mazowieckie", powiat="Testowy", gmina="Testowo", miejscowosc="Testowo",
+        kod_pocztowy="00-001", ulica="Testowa", nr_lokalu="",
+    )
+    malzonek = dict(
+        malzonek_nip=pesel_malzonka, malzonek_imie="Anna", malzonek_nazwisko="Testowa",
+        malzonek_data_urodzenia="1982-03-04", malzonek_przychod="12000,00", malzonek_koszty="500,00",
+        malzonek_zaliczka="1500", malzonek_skladki_spoleczne="1645,20",
+    )
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(cfg, conn, 2026, nr_domu="1", **adres, **malzonek)
+
+    pola = uslugi_podatki.pola_danych_pit36(cfg, conn, 2026)
+    assert {k: pola[k] for k in malzonek} == malzonek
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(cfg, conn, 2026, nr_domu="2", **adres, **pola_malzonka(pola))
+
+    assert uslugi_podatki.pola_danych_pit36(cfg, conn, 2026)["malzonek_nip"] == pesel_malzonka
+    wpisy = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id",
+        ("dane_pit36_zapisane",),
+    ).fetchall()
+    assert len(wpisy) == 2
+    assert wpisy[0][0] is None
+    przed, po = json.loads(wpisy[1][0]), json.loads(wpisy[1][1])
+    assert (przed["nr_domu"], po["nr_domu"]) == ("1", "2")
+    assert przed["malzonek_nip"] == po["malzonek_nip"] == pesel_malzonka
+
+
+def pola_malzonka(pola: dict[str, str]) -> dict[str, str]:
+    return {k: v for k, v in pola.items() if k.startswith("malzonek_")}
 
 
 def test_bez_danych_adresowych_odmawia_i_nie_zapisuje_pliku(jdg):

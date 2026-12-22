@@ -81,6 +81,20 @@ def test_dane_pit36_zapisuja_wiersz_i_pokazuja_potwierdzenie(klient, csrf_sesji,
 
 
 @pokrywa_mutacje("zapisz_dane_pit36")
+def test_formularz_strony_otwiera_sie_z_zapisanym_malzonkiem(klient, csrf_sesji, baza_ksiegowa):
+    # Po zapisie strona pokazuje formularz z zapisanymi danymi, więc poprawka adresu nie wyśle między pustymi polami.
+    odp = _dane(
+        klient, csrf_sesji, token="pit36-dane-prefill",
+        malzonek_nip="80010100109", malzonek_imie="Anna", malzonek_nazwisko="Testowa",
+        malzonek_data_urodzenia="1982-03-04", malzonek_przychod="12000,00", malzonek_koszty="500,00",
+        malzonek_zaliczka="1500", malzonek_skladki_spoleczne="1645,20",
+    )
+    assert odp.status_code == 200
+    assert 'name="malzonek_imie" value="Anna"' in odp.text
+    assert 'name="malzonek_skladki_spoleczne" value="1645,20"' in odp.text
+    assert 'name="nr_domu" value="1"' in odp.text
+
+
 def test_malzonek_w_polowie_odmawia_bez_zapisu(klient, csrf_sesji, baza_ksiegowa):
     odp = _dane(klient, csrf_sesji, token="pit36-dane-malzonek-polowa", malzonek_nip="1112223334")
 

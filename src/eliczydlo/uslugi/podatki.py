@@ -4387,7 +4387,18 @@ def zapisz_dane_pit36(
             kod="podatki.zeznanie_nieobslugiwane",
         )
     with transakcja(conn):
+        przed = _pola_zapisanych_pit36(conn, rok)
         pit36_dane.zapisz(conn, rok, pit36_dane.DanePitZeznania(adres=adres, malzonek=malzonek))
+        # Zapis zastępuje cały wiersz roku. Dziennik trzyma stan sprzed zmiany i po niej, żeby zmiana adresu
+        # nie kasowała małżonka bez śladu.
+        dziennik.zapisz(
+            conn,
+            operacja="dane_pit36_zapisane",
+            encja="zeznanie_pit36_dane",
+            encja_id=rok,
+            dane_przed=przed or None,
+            dane_po=_pola_zapisanych_pit36(conn, rok),
+        )
 
 
 def zapisz_dane_pit36_z_napisow(
@@ -4508,8 +4519,13 @@ def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> st
 
 
 def pola_danych_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> dict[str, str]:
-    """Zapisane dane zeznania za `rok` pod nazwami pól `zapisz_dane_pit36_z_napisow`; bez wiersza pusto."""
+    """Zapisane dane zeznania za `rok` pod nazwami pól `zapisz_dane_pit36_z_napisow`; bez wiersza pusto.
+    Okno i strona otwierają formularz z tych wartości, więc zapis samego adresu nie kasuje małżonka."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    return _pola_zapisanych_pit36(conn, rok)
+
+
+def _pola_zapisanych_pit36(conn: sqlite3.Connection, rok: int) -> dict[str, str]:
     if conn.execute("SELECT 1 FROM zeznanie_pit36_dane WHERE rok = ?", (rok,)).fetchone() is None:
         return {}
     dane = pit36_dane.wczytaj(conn, rok)
