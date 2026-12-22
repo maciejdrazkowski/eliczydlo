@@ -1781,6 +1781,29 @@ def test_zakup_z_ratami_zaplacony_w_calosci_nie_jest_pozycja_do_wyjasnienia(conn
     assert [w for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04") if w.rodzaj == "wiele_terminow"] == []
 
 
+def test_zakup_z_trzema_ratami_wchodzi_do_wyjasnien_tylko_w_okresach_90_dnia(conn, tmp_path):
+    # Raty 10.01, 10.02 i 10.03.2027 z brutto 1230 zł (VAT 230 zł). 90. dzień każdej raty wypada: 10.01 + 90 dni to
+    # 10.04.2027 (04), 10.02 + 90 to 11.05.2027 (05), 10.03 + 90 to 8.06.2027 (06). Pozycja 'wiele_terminow' na 230 zł
+    # wchodzi tylko w te trzy okresy, a w 03.2027 i 07.2027 nie ma jej wcale.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_z_xml(
+        conn,
+        tmp_path,
+        "<Platnosc><TerminPlatnosci><Termin>2027-01-10</Termin></TerminPlatnosci>"
+        "<TerminPlatnosci><Termin>2027-02-10</Termin></TerminPlatnosci>"
+        "<TerminPlatnosci><Termin>2027-03-10</Termin></TerminPlatnosci></Platnosc>",
+    )
+
+    for okres in ("2027-03", "2027-04", "2027-05", "2027-06", "2027-07"):
+        wiele = [
+            (w.rodzaj, w.faktura_id, w.kwota)
+            for w in korekty_vat.wyjasnienia_okresu(conn, okres)
+            if w.rodzaj == "wiele_terminow"
+        ]
+        oczekiwane = [("wiele_terminow", faktura, Decimal("230.00"))] if okres in ("2027-04", "2027-05", "2027-06") else []
+        assert wiele == oczekiwane, okres
+
+
 def test_kor_zerujaca_brutto_z_innym_vat_to_pozycja_a_nie_odmowa(conn, monkeypatch, tmp_path):
     # Zakup 1230 zł brutto (VAT 230). Korekta na minus zeruje brutto (netto -1070, VAT -160, brutto -1230), ale VAT po niej
     # to 70 zł. Odmowa blokowałaby cały JPK: program zgłasza różnicę jako pozycję do wyjaśnienia w 04.2027, bez K_46.

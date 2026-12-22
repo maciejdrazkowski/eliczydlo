@@ -415,7 +415,7 @@ def zasilanie_sprzedaz(
 def okres_zamkniety_jpk(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy JPK za `okres` (albo za późniejszy, który go niesie) jest już złożony albo wysłany bez znanego
     wyniku. Taki okres nie przyjmie zmiany wiersza, bo urząd ma albo może mieć ten plik."""
-    return jpk_zlozony_od(conn, okres) or _wysylka_w_drodze_od(conn, okres)
+    return jpk_zlozony_od(conn, okres) or wysylka_w_drodze_od(conn, okres)
 
 
 def okres_wiersza_zamkniety_jpk(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> str | None:
@@ -727,10 +727,10 @@ def _odmow_przy_sprzecznym_wierszu(
         f"{'tak' if srodek_trwaly else 'nie'}, źródło {podstawa_czesciowego or 'brak'}.{uwaga_o_kwotach} "
         "Program nie nadpisuje wiersza rejestru, więc nie zapisuje ani dekretu, ani wiersza. Gdy chcesz zostawić "
         "wiersz, podaj prawo, proporcję, środek trwały i źródło jak w wierszu. Wiersz bez źródła (sprzed "
-        "migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego`. Zmiana prawa albo kwot wymaga storna "
-        "(`ksiegi dekret storno`) i ponownego zadekretowania: wiersz zmieni się wtedy sam, o ile nie ma wpisu KPiR, "
-        "środka trwałego, korekty przeznaczenia, wiersza pojazdu ani złożonego JPK albo nierozstrzygniętej wysyłki "
-        "za okres wiersza.",
+        "migracji 0407) dostaje je poleceniem `korekty-vat zrodlo uzupelnij --faktura-zakup NR --podstawa ŹRÓDŁO`. "
+        "Zmiana prawa albo kwot wymaga storna (`ksiegi dekret storno`) i ponownego zadekretowania: wiersz zmieni się "
+        "wtedy sam, o ile nie ma wpisu KPiR, środka trwałego, korekty przeznaczenia, wiersza pojazdu ani złożonego "
+        "JPK albo nierozstrzygniętej wysyłki za okres wiersza.",
         kod="rejestr_vat.sprzeczny_wiersz",
     )
 
@@ -836,7 +836,7 @@ def _koniec_kwartalu(okres: str) -> str:
     return f"{rok}-{miesiac + (-miesiac) % 3:02d}"
 
 
-def _wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
+def wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy wysyłka na bramkę produkcyjną, której wynik nie jest znany, może już być w urzędzie z tym
     wierszem. Próba bez `zakonczono_ts` znaczy „wyszliśmy i nie wiemy, co się stało” (migracje 0015 i
     0057), więc liczy się tak samo jak złożony plik: ta sama reguła okresów."""
@@ -866,7 +866,7 @@ def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row
     if jpk_zlozony_od(conn, okres):
         powod = f"za okres {okres} (albo jego kwartał) złożono już JPK"
         dalej = "Program nie zmienia wiersza, który jest już w złożonym pliku. Korekta idzie poza programem."
-    elif _wysylka_w_drodze_od(conn, okres):
+    elif wysylka_w_drodze_od(conn, okres):
         powod = f"za okres {okres} (albo jego kwartał) wysyłka JPK na bramkę produkcyjną nie ma wyniku"
         dalej = (
             "Program nie zmienia wiersza, dopóki wysyłka nie ma wyniku. Sprawdź w e-Urzędzie Skarbowym, czy "
