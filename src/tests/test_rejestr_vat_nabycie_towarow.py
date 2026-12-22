@@ -25,6 +25,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import v7k
 from eliczydlo.jpk import v7m
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
@@ -688,6 +689,42 @@ def test_stawka_do_potwierdzenia_wdt_zostaje_uwaga_w_vat_ue_bez_slowa_o_jpk(cfg_
     assert len(uwagi_vat_ue) == 1
     assert "nie wchodzi do informacji VAT-UE za 2026-11" in uwagi_vat_ue[0]
     assert "JPK" not in uwagi_vat_ue[0]
+
+
+def test_eksport_kwartalny_bez_dowodu_odmawia_tylko_pliku_z_deklaracja(cfg_i_baza):
+    # Eksport 2000,00 zł z 15.09.2026, bez dowodu, stawka do potwierdzenia. Kwartalnie dostawa bez dowodu wchodzi ze
+    # stawką krajową w następnym kwartale, czyli za grudzień (`wykazania`). Plik za październik i listopad niesie tylko
+    # własną ewidencję, w której eksportu nie ma, więc powstaje. Plik za grudzień niesie deklarację kwartalną, a ta
+    # sumuje cały kwartał, więc odmawia z poleceniem potwierdzenia. VAT-UE za grudzień nie wspomina eksportu.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
+    conn.commit()
+    dowod = conn.execute(
+        "SELECT dowod_sprzedazy FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura,)
+    ).fetchone()[0]
+
+    # Po jednej krajowej sprzedaży 500,00 zł w październiku i listopadzie: ewidencja każdego pliku ma własny wiersz.
+    _faktura(conn, 4, data="2026-10-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    _faktura(conn, 5, data="2026-11-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    for okres in ("2026-10", "2026-11"):
+        _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
+        wynik = v7k.generuj(conn, cfg, okres, data_wytworzenia=datetime(2027, 1, 20, 8, 0, 0))
+        assert WalidatorXSD(_XSD / "JPK_V7K(3)_schemat.xsd").waliduj(wynik.xml_bytes).ok is True
+        assert wynik.z_deklaracja is False
+        assert wynik.dane.miesiac.k_19 == Decimal("500.00")
+        assert wynik.dane.miesiac.k_22 == Decimal("0")
+        assert wynik.dane.odmowy_pliku == ()
+
+    with pytest.raises(NieprawidloweDaneError, match="Za 2026-12 nie można złożyć JPK") as blad:
+        v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=datetime(2027, 1, 20, 8, 0, 0))
+    assert blad.value.kod == "rejestr_vat.stawka_do_potwierdzenia_okres"
+    assert dowod in str(blad.value)
+
+    stan = vat_dane.zbierz(conn, "2026-12")
+    assert not any(dowod in o for o in stan.ostrzezenia)
 
 
 def _bez_migracji_od_0285(_katalog, nazwy):

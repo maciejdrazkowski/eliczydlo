@@ -1514,19 +1514,23 @@ def zbierz_kwartal(
     (CelZlozenia 2): za okres istnieje złożenie JPK_V7K przyjęte przez
     urząd (`v_zlozenie`: wysyłka produkcyjna programu albo złożenie
     odnotowane ręcznie, ten sam warunek na rodzaj co w `uslugi
-    .zaleglosci`)."""
+    .zaleglosci`). Plik za miesiąc 1 albo 2 nie ma deklaracji: zbiera tylko własny miesiąc, a jego `kwartal_dane`
+    nie jest sumą kwartału."""
     conn.row_factory = sqlite3.Row
 
     miesiace = _miesiace_kwartalu(okres)
     korekty_miesiecy = korekty or {}
-    dane_miesiecy = [
-        zbierz(conn, m, korekty=korekty_miesiecy.get(m, BRAK_KOREKT), z_nadwyzka=False) for m in miesiace
-    ]
-    miesiac_dane = dane_miesiecy[miesiace.index(okres)]
-
     rok, miesiac = (int(x) for x in okres.split("-"))
     kwartal = (miesiac - 1) // 3 + 1
     z_deklaracja = miesiac in _MIESIACE_DEKLARACJI
+    # Deklaracja (miesiąc 3) sumuje trzy miesiące, więc odmowa z każdego z nich jest odmową deklaracji. Plik za miesiąc 1
+    # albo 2 niesie tylko własną ewidencję (`DaneKwartaluV7K.odmowy_pliku`), więc odmowa miesiąca, którego ten plik nie
+    # niesie (np. dostawa wchodząca w miesiącu 3), nie może go odmówić.
+    miesiace_pliku: tuple[str, ...] = miesiace if z_deklaracja else (okres,)
+    dane_miesiecy = [
+        zbierz(conn, m, korekty=korekty_miesiecy.get(m, BRAK_KOREKT), z_nadwyzka=False) for m in miesiace_pliku
+    ]
+    miesiac_dane = dane_miesiecy[miesiace_pliku.index(okres)]
 
     # Deklaracja kwartalna niesie P_39 z poprzedniego kwartału (art. 99 ust. 3 i 4): z V7K z_deklaracja = 1,
     # a po przejściu z metody miesięcznej z V7M za ostatni miesiąc tego kwartału. Brak obu: wpis, a bez wpisu P_39
@@ -1551,6 +1555,8 @@ def zbierz_kwartal(
     )
 
     # Wiersz spisu z natury (K_33) każdego miesiąca wchodzi do ewidencji kwartału razem z pozostałymi wierszami.
+    # Bez deklaracji zostaje sam miesiąc `okres`, więc `kwartal_dane` nie jest sumą kwartału.
+    # Czytają ją tylko wywołania dla miesiąca 3 (deklaracja).
     kwartal_dane = DaneOkresuJPK(
         okres=okres,
         sprzedaz=tuple(w for d in dane_miesiecy for w in d.sprzedaz),
