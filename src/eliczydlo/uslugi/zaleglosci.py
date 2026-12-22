@@ -1097,7 +1097,8 @@ def _zalegle_zgloszenia_zus(
                 f"odnotuj: `zlozenia dodaj --kanal inny --rodzaj {rodzaj} --identyfikator {identyfikator} --zlozono <data>`.",
             )
         )
-    koniec = cfg.data_zakonczenia
+    # Jeden koniec podmiotu z `koniec_podmiotu` (wpis przekształcenia albo KPiR), nie z configu: tak jak okresy zaległości.
+    koniec = koniec_podmiotu(cfg, conn)
     if wlasciciel and koniec is not None:
         ustawowy, opis = kedu.termin_wyrejestrowania(koniec, "ZWUA")
         termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)

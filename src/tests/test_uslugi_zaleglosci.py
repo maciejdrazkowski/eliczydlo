@@ -2312,6 +2312,21 @@ def test_rozjazd_daty_konca_nie_daje_skladki_ani_zaliczki_ryczaltu_i_powod_stoi_
     assert OB_ZALICZKA_RYCZALTU not in [n.obowiazek for n in wynik.nie_sprawdzono]
 
 
+def test_zwua_wlasciciela_liczy_sie_od_konca_z_wpisu_przeksztalcenia_nie_z_configu(tmp_path, conn, monkeypatch):
+    # ZK3: jeden koniec podmiotu. Config podaje koniec 30.09.2026, a koniec JDG (podmieniony odczyt, jak wpis przekształcenia)
+    # to 30.06.2026. ZWUA idzie od 30.06.2026: okres pozycji to 2026-06, a termin to 7 dni od ostatniego dnia tytułu, czyli
+    # 30.06 + 7 = 07.07.2026 (wtorek). Przed poprawką `_zalegle_zgloszenia_zus` czytał config i dawał 2026-09.
+    monkeypatch.setattr(
+        uslugi_zaleglosci.uslugi_okres_dzialalnosci, "koniec_jdg", lambda _cfg, _conn: date(2026, 6, 30)
+    )
+    cfg = _cfg_od_do(tmp_path, date(2026, 1, 1), date(2026, 9, 30))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 25))
+
+    zwua = [z for z in wynik.pozycje if z.obowiazek == "ZUS ZWUA właściciela"]
+    assert [(z.okres, z.termin) for z in zwua] == [("2026-06", date(2026, 7, 7))]
+
+
 def test_okresy_po_zakonczeniu_nie_daja_skladki_ani_zaliczki(tmp_path, conn):
     # Działalność od 14.07.2026 do 30.09.2026 (config). Ryczałt miesięczny, przychód 1 000 zł w lipcu, sierpniu i wrześniu.
     # Dzisiaj 25.11.2026: październik i później są po zakończeniu, więc nie ma dla nich składki ani zaliczki (U4). Lipiec–wrzesień
