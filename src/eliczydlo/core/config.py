@@ -713,6 +713,12 @@ class Konfiguracja:
         return wartosc
 
     @property
+    def status_vat_do_uzupelnienia(self) -> bool:
+        """Czy właściciel nie podał jeszcze statusu VAT. Taki config zakłada program przy tworzeniu
+        firmy: pusty napis zamiast zgadniętej wartości."""
+        return self.dane_surowe.get("dzialalnosc", {}).get("status_vat") == ""
+
+    @property
     def status_vat(self) -> str:
         """Status VAT firmy NA DZIŚ (nie: decyzja docelowa) — czyta go
         ekran "VAT i JPK". Firma bez rejestracji VAT ma puste rejestry VAT
