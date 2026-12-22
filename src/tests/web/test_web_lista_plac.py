@@ -8,6 +8,7 @@ umowa o pracę, PIT-2, KUP 250, stopa 1,67%).
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -230,6 +231,46 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
     ) == [
         (anna, "331", "2026-11-01", "2026-11-10", 10, "1600.00"),
         (jan, "331", "2026-11-01", "2026-11-10", 10, "1600.00"),
+    ]
+
+
+def test_zwykla_choroba_z_pustym_polem_podstawy_zapisuje_sie_bez_wymagania(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """„Podstawa przejęta od płatnika” jest potrzebna tylko przy kontynuacji. Zwykła choroba zostawia pole puste:
+    przeglądarka go nie wymaga (w znaczniku nie ma `required`), a nieobecność zapisuje się z podstawą z 12 list."""
+    _umowa(klient, csrf_sesji, od="2025-01-01")
+    _stopa(klient, csrf_sesji)
+    kontekst = kontekst_testowy("zwykla choroba bez podstawy przejetej")
+    anna = _id_umowy(ustawienia)
+    _historia_12(ustawienia.cfg, baza_ksiegowa, kontekst, anna)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia, nieobecnosci="wystepuja")
+    _ewidencja_uslugi(ustawienia.cfg, baza_ksiegowa, kontekst, lista_id, anna)
+    baza_ksiegowa.commit()
+
+    html = klient.get(f"{URL}?lista={lista_id}").text
+    znacznik = re.search(r'<input[^>]*name="podstawa_przejeta"[^>]*>', html)
+    assert znacznik is not None
+    assert "required" not in znacznik.group(0)
+
+    odp = klient.post(
+        f"{URL}/nieobecnosc",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "n",
+            "lista_id": str(lista_id),
+            "umowa_id": str(anna),
+            "okres_od": "2026-11-01",
+            "okres_do": "2026-11-10",
+            "przyczyna": "brak",
+            "czas_pracy": czas_pracy_tak("2026-11"),
+            "dni_u_innych": "0",
+            "podstawa_przejeta": "",
+        },
+    )
+    assert "Dopisano nieobecność" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT kod_swiadczenia, liczba_dni, kwota FROM nieobecnosc_listy_plac") == [
+        ("331", 10, "1600.00")
     ]
 
 
