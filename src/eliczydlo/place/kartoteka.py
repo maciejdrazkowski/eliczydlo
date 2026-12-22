@@ -707,7 +707,9 @@ def przychod_ppk_po_ustaniu_umowy(
     )
 
 
-def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bool = False) -> bool:
+def czy_platnik_skladek(
+    conn: sqlite3.Connection, okres: str, *, z_roboczymi: bool = False, tylko_wyplaty: bool = False
+) -> bool:
     """Czy w tym miesiącu płatnik ma kogoś do zgłoszenia w DRA.
 
     True, gdy umowa z kodem tytułu nachodzi na miesiąc albo zatwierdzona lista z pozycją z kodem
@@ -715,6 +717,8 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bo
     DRA za ten miesiąc wymaga osoby także wtedy, gdy jej umowa już się skończyła (wypłata po końcu
     umowy). Nieodpłatne powołanie (bez kodu) nie liczy się. Właściciel JDG też się nie liczy: jego
     tytuł żyje w `okres_ubezpieczenia`, nie tutaj.
+
+    `tylko_wyplaty=True` (spółka po wykreśleniu z KRS) liczy wyłącznie zatwierdzoną wypłatę w tym miesiącu, bez umowy.
 
     Pozycja z samym przychodem PPK po ustaniu umowy (`przychod_ppk_po_ustaniu_umowy`) nie czyni płatnikiem.
     Listy robocze liczą się tylko z `z_roboczymi=True`: tak liczy termin DRA w Skrzynce i odmowę DRA z powodem,
@@ -725,7 +729,7 @@ def czy_platnik_skladek(conn: sqlite3.Connection, okres: str, *, z_roboczymi: bo
     właściciela (art. 36a ust. 3 ustawy o systemie ubezpieczeń), a osoby z umową z kodem tytułu
     dalej są zgłaszane przez płatnika."""
     pierwszy, ostatni = granice_miesiaca(okres)
-    umowa = conn.execute(
+    umowa = None if tylko_wyplaty else conn.execute(
         "SELECT 1 FROM umowa_placowa WHERE kod_tytulu IS NOT NULL "
         "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, ?) >= ? LIMIT 1",
         (ostatni.isoformat(), _KONIEC_SWIATA, pierwszy.isoformat()),

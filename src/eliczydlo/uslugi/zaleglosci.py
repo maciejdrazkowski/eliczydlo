@@ -869,9 +869,11 @@ def _zalegle_dra_platnika(
     """Złożenie DRA płatnika za miesiące, w których płatnik ma kogoś do zgłoszenia (`place.kartoteka.czy_platnik_skladek`).
     Płatnik bez osób nie składa DRA (art. 4 pkt 2 u.s.u.s.), więc miesiąc bez nich nie ma pozycji."""
     pozycje: list[Zaleglosc] = []
-    # Płatnik składa DRA także po zakończeniu działalności, za miesiące z wypłatą, więc bez filtra końca.
+    # Spółka wykreślona z KRS: po wykreśleniu zostają tylko miesiące z zatwierdzoną wypłatą, bez umowy (składki
+    # z listy płaci się za miesiąc wypłaty). JDG i s.c. nie mają tu końca, więc idzie wyłącznie o spółkę.
+    koniec = koniec_podmiotu(cfg, conn) if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg) else None
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
-        if not place_kartoteka.czy_platnik_skladek(conn, okres):
+        if not place_kartoteka.czy_platnik_skladek(conn, okres, tylko_wyplaty=okres_po_koncu(okres, koniec)):
             continue
         if zlozono_warunkiem(conn, WARUNEK_DRA, okres):
             continue

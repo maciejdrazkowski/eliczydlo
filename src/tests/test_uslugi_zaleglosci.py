@@ -2463,6 +2463,26 @@ def test_dzialalnosc_trwa_ostatnia_umowa_do_30_09_wyplata_pazdziernik_daje_zloze
     assert _dra_za(wynik, "2026-11") == set()
 
 
+def test_wykreslona_spolka_po_koncu_dra_tylko_za_miesiac_z_wyplata(tmp_path, conn, kontekst, monkeypatch):
+    # Społka wykreślona z KRS 30.09.2026. Umowa z kodem nachodzi na wrzesień i październik, zatwierdzona wypłata jest
+    # tylko za wrzesień. Po wykreśleniu DRA za październik zostaje tylko z wypłatą, więc go nie ma; wrzesień zostaje.
+    # Predykat płatnika podstawiony: test pilnuje, że po wykreśleniu idzie `tylko_wyplaty=True`; regułę listy liczy kartoteka.
+    oznacz_podmiot(conn)
+    cfg = _cfg_platnika(tmp_path, forma="sp_zoo", koniec=date(2026, 9, 30))
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wykreslenie", data=date(2026, 9, 30), kontekst=kontekst)
+
+    def platnik(_conn, okres, *, z_roboczymi=False, tylko_wyplaty=False):
+        if tylko_wyplaty:
+            return okres == "2026-09"
+        return okres in ("2026-09", "2026-10")
+
+    monkeypatch.setattr(place_kartoteka, "czy_platnik_skladek", platnik)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16))
+
+    assert [okres for obowiazek, okres in _klucze(wynik, "złożenie") if obowiazek == "ZUS DRA"] == ["2026-09"]
+
+
 def test_spolka_konczy_sie_wykresleniem_z_krs_a_nie_data_zakonczenia(tmp_path, conn, kontekst):
     # Spółka VAT czynna od 1.01.2026, data zakończenia działalności 30.09.2026, dzień 16.12.2026. Do wykreślenia z KRS
     # spółka istnieje, więc JPK_V7M za październik (termin 25.11.2026) jest zaległy. Po wpisaniu wykreślenia z
