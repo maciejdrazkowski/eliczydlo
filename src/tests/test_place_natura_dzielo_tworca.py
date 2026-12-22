@@ -323,9 +323,11 @@ def test_pit2_u_dwoch_platnikow_pomniejsza_o_polowe(jdg, rejestr_2027):
 
 
 def test_wniosek_31c_zaliczka_zero_do_30000_potem_pobierana(jdg, rejestr_2027):
-    """Wniosek z art. 31c: zaliczka 0, dopóki dochód narastająco nie przekroczy 30 000 zł; potem pobierana."""
+    """Wniosek z art. 31c przy PIT-2 (1 płatnik, 300 zł miesięcznie): zaliczka 0, dopóki dochód narastająco nie
+    przekroczy 30 000 zł. Piąta lista (podstawa 6653 zł, 12 %) płaci 798 zł bez pomniejszenia z art. 31b, bo 31c
+    wyłącza je w zaliczce. Gdyby pomniejszenie weszło, byłoby 798 − 300 = 498 zł."""
     cfg, conn = jdg
-    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, wniosek_31c=True)
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, pit2=True, wniosek_31c=True)
     zaliczki = []
     for miesiac in range(1, 6):
         lista = _lista(cfg, conn, miesiac=f"2027-{miesiac:02d}", data_wyplaty=f"2027-{miesiac + 1:02d}-10")
@@ -333,7 +335,7 @@ def test_wniosek_31c_zaliczka_zero_do_30000_potem_pobierana(jdg, rejestr_2027):
         zaliczki.append(_pozycja_wiersz(conn, pozycja)["zaliczka"])
         _zatwierdz(cfg, conn, lista, date(2027, miesiac + 1, 10))
     assert zaliczki[:4] == [Decimal("0")] * 4
-    assert zaliczki[4] > Decimal("0")
+    assert zaliczki[4] == Decimal("798")
 
 
 def _pit11(zwolnione: podatki_pit11.ZwolnieniePit11 | None) -> bytes:
