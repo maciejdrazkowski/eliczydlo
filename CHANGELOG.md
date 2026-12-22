@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- VAT i JPK: zakładki miesięcy na stronie po zapisie formularza (nadwyżka otwarcia, zamknięcie, zmiana związku zakupu) prowadzą na ekran, a nie na adres POST-a, który dał 405.
 - Sprawozdanie: stary albo ręcznie zmieniony numer okresu w adresie daje odmowę na stronie zamiast błędu 500.
 - Sprawozdanie: wybór okresu na liście od razu przeładowuje stronę z tym okresem, jak w oknie. Wcześniej podpis i wydruk szły z okresem pokazanym przed zmianą, aż do przycisku "Pokaż okres i oceń progi".
 - Środki trwałe: karta podaje następny odpis miesięczny, czyli kwotę i miesiąc pierwszej niezaksięgowanej raty planu. Wcześniej pokazywała pierwszą ratę planu, czyli najstarszy miesiąc, który po zaksięgowaniu nie jest już do zaksięgowania.

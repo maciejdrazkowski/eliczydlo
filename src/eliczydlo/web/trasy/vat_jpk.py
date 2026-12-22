@@ -219,7 +219,10 @@ def _widok(
         "okres_nazwa": nazwa_miesiaca(okres) if okres else "",
         # Zakładki miesięcy: bez wybranego okresu pokazują rok poprzedniego miesiąca, bez zaznaczenia.
         "okres_nawigacji": okres or poprzedni_miesiac(kon.teraz),
-        "nawigacja_miesiaca": nawigacja_okresu(okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres)),
+        # Strona wraca też pod adresem POST-a, więc odsyłacze idą od adresu ekranu, nie względnego `?okres=`.
+        "nawigacja_miesiaca": nawigacja_okresu(
+            okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres), sciezka=EKRAN.sciezka
+        ),
         "blad": blad,
         "odmowy_pozycji": odmowy,
         "sciezka_zapisu": sciezka_zapisu,
