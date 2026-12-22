@@ -325,7 +325,6 @@ def test_korekta_pit36_nadplata_ponad_prog_bez_uzasadnienia_odmowa_z_uzasadnieni
     assert "Pomyłka w ulgach" in uslugi_podatki.wydruk_zeznania_pit36(wynik)
 
 
-<<<<<<< HEAD
 def test_nazwa_korekty_omija_zlozony_plik(tmp_path):
     """Korekta złożona nie jest nadpisywana: kolejna dostaje numer 2, a potem 3. Plik roboczy
     (niezłożony) z wolną nazwą zostaje pod nazwą bazową, bo nadpisanie roboczego jest zwykłym zapisem."""
@@ -343,7 +342,8 @@ def test_nazwa_korekty_omija_zlozony_plik(tmp_path):
     assert _nazwa_korekty(tmp_path, baza, frozenset({skrot_pierwszej, skrot_drugiej})) == "2026-pit36l_korekta3.xml"
     assert _nazwa_korekty(tmp_path, baza, frozenset()) == baza
     assert _nazwa_korekty(tmp_path / "pusty", baza, frozenset({skrot_pierwszej})) == baza
-=======
+
+
 # --- sposób zaliczek małżonka (P_53 kwartalny, P_55 uproszczony) przez usługę i CLI ---
 #
 # Dochód podatnika 150 000 zł (fixture `jdg`), małżonek bez dochodu. Wspólne rozliczenie: połowa 75 000 zł,
@@ -504,4 +504,3 @@ def test_polecenie_pit36_dane_kwartalny_malzonek_daje_p_53(jdg, tmp_path: Path, 
     korzen = etree.fromstring((cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml").read_bytes())
     assert _pozycja_xml(korzen, "P_53") == "1"
     assert _pozycja_xml(korzen, "P_55") is None
->>>>>>> naprawa-08u

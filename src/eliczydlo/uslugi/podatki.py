@@ -4684,7 +4684,6 @@ def _suma_kontrolna_pesel_ok(pesel: str) -> bool:
     return kontrolna == int(pesel[10])
 
 
-<<<<<<< HEAD
 _CYFRY = "0123456789"
 
 
@@ -4710,18 +4709,20 @@ def _sprawdz_dane_pit36(adres: pit36_xml.AdresPolski, malzonek: pit36_xml.DaneMa
             continue
         if kwota < 0:
             raise NieprawidloweDaneError(
-                f"Kwota {nazwa} małżośnka nie może być ujemna.", kod="podatki.pit36_malzonek_kwota"
+                f"Kwota {nazwa} małżonka nie może być ujemna.", kod="podatki.pit36_malzonek_kwota"
             )
         if kwota != kwota.quantize(Decimal("0.01")):
             raise NieprawidloweDaneError(
-                f"Kwota {nazwa} małżonśnka ma więcej niż dwa miejsca po przecinku.",
+                f"Kwota {nazwa} małżonka ma więcej niż dwa miejsca po przecinku.",
                 kod="podatki.pit36_malzonek_kwota",
             )
     if malzonek.koszty > malzonek.przychod:
         raise NieprawidloweDaneError(
-            "Koszty uzyskania małżośnka nie mogą być większe niż jego przychód ze stosunku pracy.",
+            "Koszty uzyskania małżonka nie mogą być większe niż jego przychód ze stosunku pracy.",
             kod="podatki.pit36_malzonek_koszty",
-=======
+        )
+
+
 def _sprawdz_sposob_malzonka(sposob: str) -> None:
     """Sposób zaliczek małżonka to jedna z form z `zaliczki_sposob`: kwartalne idzie do P_53, uproszczone do
     P_55, miesięczne nie ma pozycji. Inną wartość odmawia tu, przed zapisem, a nie baza przy wstawieniu."""
@@ -4729,7 +4730,6 @@ def _sprawdz_sposob_malzonka(sposob: str) -> None:
         raise NieprawidloweDaneError(
             "Sposób wpłacania zaliczek małżonka: miesieczne, kwartalne albo uproszczone.",
             kod="podatki.pit36_malzonek_sposob",
->>>>>>> naprawa-08u
         )
 
 
