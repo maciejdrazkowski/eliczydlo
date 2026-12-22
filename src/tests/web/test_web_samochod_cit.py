@@ -169,6 +169,7 @@ def test_dane_samochodu_nieistniejacego_skladnika_404_i_nic_nie_zapisuje(
     )
     assert odp.status_code == 404
     assert "Nie ma takiego środka trwałego." in html.unescape(odp.text)
+    assert "Zapisano" not in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly WHERE naped_samochodu IS NOT NULL") == 0
     assert liczba(
         baza_ksiegowa,

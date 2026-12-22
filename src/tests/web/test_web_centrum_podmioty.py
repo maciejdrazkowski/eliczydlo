@@ -127,19 +127,20 @@ def test_formularz_otwarty_przed_przelaczeniem_nie_zapisuje_pod_nowym_podmiotem(
 
 
 def test_przelaczenie_dotyczy_tylko_jednej_sesji(klient, konto, csrf_sesji, dwa_podmioty_jdg_i_spolka, web_db):
-    _przelacz(klient, csrf_sesji, NIP_TESTOWY_SPOLKA)
-    podmioty = [w[0] for w in web_db.execute("SELECT entity_id FROM sesja WHERE stan = 'zalogowana'").fetchall()]
-    assert podmioty == [NIP_TESTOWY_SPOLKA]
-    # Dodatkowa sesja innego użytkownika zostaje na swoim podmiocie.
+    # Obca sesja na JDG jest wstawiona PRZED przełączeniem bieżącej na spółkę. Zbyt szeroki UPDATE
+    # przepisałby ją na spółkę i asercja by to wykryła; poprzednia wersja wstawiała obcą sesję już po
+    # przełączeniu na spółkę i wracała na JDG, więc wynik był taki sam przy poprawnym i złym UPDATE.
     web_db.execute(
         "INSERT INTO sesja (skrot_tokenu, konto_id, stan, entity_id, csrf, utworzono_ts, ostatnia_aktywnosc_ts, wygasa_ts) "
         "VALUES ('inna-sesja-0123456789', 1, 'zalogowana', ?, 'c' || hex(randomblob(10)), 't', 't', 't')",
         (NIP_TESTOWY,),
     )
     web_db.commit()
-    _przelacz(klient, csrf_z_strony(klient.get(URL).text), NIP_TESTOWY)
+    assert _przelacz(klient, csrf_sesji, NIP_TESTOWY_SPOLKA).status_code == 303
     wynik = dict(web_db.execute("SELECT skrot_tokenu, entity_id FROM sesja WHERE stan = 'zalogowana'").fetchall())
-    assert wynik["inna-sesja-0123456789"] == NIP_TESTOWY and sorted(set(wynik.values())) == [NIP_TESTOWY]
+    # Obca sesja zostaje na JDG, a bieżąca (jedyna pozostała) przechodzi na spółkę.
+    assert wynik["inna-sesja-0123456789"] == NIP_TESTOWY
+    assert sorted(wynik.values()) == sorted([NIP_TESTOWY, NIP_TESTOWY_SPOLKA])
 
 
 def test_srodowisko_ksef_jest_osobne_dla_kazdego_podmiotu(klient, konto, csrf_sesji, dwa_podmioty_jdg_i_spolka, ustawienia):

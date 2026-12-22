@@ -379,3 +379,21 @@ def test_cli_zapisuje_skladki_spoleczne_wlasciciela(repo: Path, capsys):
     finally:
         conn.close()
     assert [(w.okres, w.kwota) for w in zapisane] == [("2026-01", Decimal("1788.29"))]
+
+
+def test_podstawa_skladki_zdrowotnej_odejmuje_zaplacone_a_nie_nalezne(tmp_path: Path):
+    """Składka za styczeń (1 788,29 zł) nie jest zapłacona, przychód stycznia 10 000 zł, bez kosztów.
+    Art. 81 ust. 2c pkt 2 ustawy o świadczeniach opieki zdrowotnej odejmuje składkę opłaconą w miesiącu,
+    więc dochód stycznia to 10 000 zł i jest podstawą składki za luty: 10 000 × 4,9 % = 490,00 zł.
+    Przed poprawką odejmowano należne 1 788,29 zł, podstawa 8 211,71 zł, a składka 402,37 zł (albo minimum)."""
+    conn = _baza(tmp_path)
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, "2026-01", "10000", 1)
+    miesiac_podstawy, dochod_podstawy, skladka = deklaracja.skladka_za_miesiac(
+        conn, "2026-02", od_dzialalnosci=date(2020, 1, 1)
+    )
+    conn.close()
+    assert miesiac_podstawy == "2026-01"
+    assert dochod_podstawy == Decimal("10000")
+    assert skladka == Decimal("490.00")

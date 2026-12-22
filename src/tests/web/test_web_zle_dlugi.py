@@ -35,7 +35,7 @@ def test_wpis_bez_potwierdzenia_warunkow_nic_nie_zapisuje(
             "potwierdzam": "",
         },
     )
-    assert odp.status_code == 200
+    assert odp.status_code == 409  # odmowa usługi zwraca 409 bez zapisu (`_odpowiedz_zapisu`)
     assert "warunk" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zly_dlug_cit") == 0
 
@@ -64,7 +64,7 @@ def test_kwota_kosztowa_z_formularza_idzie_do_uslugi_bez_zmiany(
             "koszt": "1000,00",
         },
     )
-    assert odp.status_code == 200
+    assert odp.status_code == 409  # odmowa usługi zwraca 409 bez zapisu (`_odpowiedz_zapisu`)
     assert wolania == [{"rozrachunek_id": 7, "potwierdzam_warunki": True, "koszt_tekst": "1000,00"}]
     assert "Podaj kwotę kosztową." in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zly_dlug_cit") == 0
@@ -111,7 +111,7 @@ def test_wpis_nieistniejacego_rozrachunku_odmawia_bez_zapisu(
             "potwierdzam": "tak",
         },
     )
-    assert odp.status_code == 200
+    assert odp.status_code == 409  # odmowa usługi zwraca 409 bez zapisu (`_odpowiedz_zapisu`)
     assert "Nie ma rozrachunku o identyfikatorze 999" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj IN ('nkup', 'przychod_niepodatkowy')") == 0
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zly_dlug_cit") == 0

@@ -609,6 +609,19 @@ def test_pobierz_xml_cit8_zly_skrot_to_400(
 
 
 @SPOLKA
+def test_pobierz_xml_cit8_bez_odpowiedzi_odmawia_i_nie_zapisuje_pliku(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Pobranie odtwarza plik tą samą funkcją co zapis: bez odpowiedzi człowieka odmawia (409), zanim cokolwiek zapisze."""
+    odp = klient.post(
+        "/cit/cit8/pobierz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": str(ROK), "sha256": "0" * 64},
+    )
+    assert odp.status_code == 409
+    assert not list(ustawienia.cfg.sciezka("eksport").glob("*-cit8.xml"))
+
+
+@SPOLKA
 @pokrywa_mutacje("zapisz_kurs_roku_art38ae_cit")
 def test_kurs_art38ae_na_stronie_zleca_zadanie_do_kolejki(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
