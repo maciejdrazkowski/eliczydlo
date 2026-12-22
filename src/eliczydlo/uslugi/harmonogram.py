@@ -692,6 +692,19 @@ def ostrzezenie_dla_pulpitu(
     return None
 
 
+def _program_zadania(python: Path | None) -> tuple[Path, str]:
+    """Interpreter zadania i to, co w `argumenty` stoi przed poleceniem CLI.
+
+    Zwykle interpreter to `sys.executable` (albo jawny `python`), a argumenty zaczynają się od
+    `-m eliczydlo`. Pod PyInstallerem `sys.executable` to sam program CLI (albo okno), więc
+    `-m eliczydlo` dałby argparse kod 2 i zadanie nigdy nie pobrałoby faktur ani nie zrobiło kopii.
+    Wtedy zadanie wskazuje konsolowy `eliczydlo.exe` obok: `eliczydlo-okno.exe` nie ma konsoli,
+    więc zadanie otworzyłoby okno zamiast wykonać polecenie."""
+    if python is None and getattr(sys, "frozen", False):
+        return Path(sys.executable).with_name("eliczydlo.exe"), ""
+    return python or Path(sys.executable), "-m eliczydlo "
+
+
 def polecenie_rejestracji(
     cfg: Konfiguracja,
     *,
@@ -736,7 +749,8 @@ def polecenie_rejestracji(
     Przy `[harmonogram] system = "systemd"` zamiast PowerShella wychodzą
     gotowe unity (`_blok_systemd`) z poświadczeniami KSeF środowiska
     `srodowisko` (albo domyślnego z configu)."""
-    argumenty = f'-m eliczydlo --config "{cfg.plik_config}" ksef pull --raport'
+    interpreter, prefiks = _program_zadania(python)
+    argumenty = f'{prefiks}--config "{cfg.plik_config}" ksef pull --raport'
     if srodowisko:
         argumenty += f" --srodowisko {srodowisko}"
 
@@ -748,7 +762,7 @@ def polecenie_rejestracji(
             argumenty=argumenty,
             godzina=godzina,
             opis=f"Codzienne pobranie faktur zakupowych z KSeF ({cfg.firma_nip})",
-            python=python,
+            interpreter=interpreter,
             poswiadczenia=(
                 f"{cfg.firma_nip}.ksef-{srodowisko_poswiadczen}.p12",
                 f"{cfg.firma_nip}.haslo_p12_{srodowisko_poswiadczen}",
@@ -767,7 +781,7 @@ def polecenie_rejestracji(
                 "Codzienne pobranie faktur zakupowych z KSeF "
                 f"({cfg.firma_nip})"
             ),
-            python=python,
+            interpreter=interpreter,
         )
     )
 
@@ -779,7 +793,7 @@ def _blok_powershell(
     argumenty: str,
     godzina: str,
     opis: str,
-    python: Path | None,
+    interpreter: Path,
 ) -> str:
     """Trzy linijki PowerShella wspólne dla obu zadań.
 
@@ -793,7 +807,6 @@ def _blok_powershell(
     cytowanego `-Argument`: katalog podmiotu potrafi mieć spację w nazwie
     (ma ją instalacja właściciela), a bez cudzysłowu argparse zobaczyłby
     dwa argumenty."""
-    interpreter = python or Path(sys.executable)
     return (
         f"$akcja = New-ScheduledTaskAction -Execute '{interpreter}' `\n"
         f"    -Argument '{argumenty}' `\n"
@@ -820,7 +833,7 @@ def _blok_systemd(
     argumenty: str,
     godzina: str,
     opis: str,
-    python: Path | None,
+    interpreter: Path,
     poswiadczenia: tuple[str, ...],
 ) -> str:
     """Para jednostek `<nazwa>.service` + `<nazwa>.timer` dla `[harmonogram]
@@ -835,7 +848,6 @@ def _blok_systemd(
     usługi, zamiast pobierać faktury bez certyfikatu. Utwardzenie
     (`ProtectSystem=`, `IPAddressDeny=` itd.) przychodzi z `deploy/`
     (krok), nie z tego wydruku."""
-    interpreter = python or Path(sys.executable)
     linie_poswiadczen = "".join(
         f"LoadCredentialEncrypted={p}:{KATALOG_POSWIADCZEN_SERWERA}/{p}.cred\n"
         for p in poswiadczenia
@@ -891,7 +903,8 @@ def polecenie_rejestracji_backupu(
 
     Godzina domyślna 03:00, czyli dwie godziny przed `ksef pull` — kopia
     ma być sprzed pobrania nowych faktur, a nie w jego trakcie."""
-    argumenty = f'-m eliczydlo --config "{cfg.plik_config}" backup zrzut'
+    interpreter, prefiks = _program_zadania(python)
+    argumenty = f'{prefiks}--config "{cfg.plik_config}" backup zrzut'
     if wyslij:
         argumenty += " --wyslij"
     if system_harmonogramu(cfg) == SYSTEM_SYSTEMD:
@@ -901,7 +914,7 @@ def polecenie_rejestracji_backupu(
             argumenty=argumenty,
             godzina=godzina,
             opis=f"Nocna kopia zapasowa księgi ({cfg.firma_nip})",
-            python=python,
+            interpreter=interpreter,
             poswiadczenia=(),
         )
     return _blok_powershell(
@@ -910,5 +923,5 @@ def polecenie_rejestracji_backupu(
         argumenty=argumenty,
         godzina=godzina,
         opis=f"Nocna kopia zapasowa księgi ({cfg.firma_nip})",
-        python=python,
+        interpreter=interpreter,
     )

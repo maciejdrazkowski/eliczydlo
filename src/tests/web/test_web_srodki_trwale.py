@@ -495,7 +495,6 @@ def test_pole_przychodu_nie_ma_wstepnej_kwoty(klient, konto, zegar, ustawienia, 
     pole = _znacznik_przed(strona, 'name="przychod"')
     assert "value=" not in pole, pole
 
-
 @pokrywa_mutacje("dodaj_wyposazenie")
 def test_wyposazenie_zapisuje_pozycje_ewidencji(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     """Wyposażenie ze strony: pozycja w ewidencji z datą przyjęcia i ceną. Ta sama usługa co CLI

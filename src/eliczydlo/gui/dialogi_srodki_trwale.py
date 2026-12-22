@@ -84,6 +84,10 @@ class PrzyjmijSrodekDialog(QDialog):
         self._pole_wartosc.setPlaceholderText("np. 12 000,00")
         self._pole_stawka = QLineEdit()
         self._pole_stawka.setPlaceholderText("puste = z Wykazu stawek, np. 20 (% rocznie)")
+        self._rodzaj_stawki = QComboBox()
+        self._rodzaj_stawki.addItem("bez podanego rodzaju (stawka z Wykazu)", None)
+        self._rodzaj_stawki.addItem("obniżona (art. 22i ust. 5)", "obnizona")
+        self._rodzaj_stawki.addItem("indywidualna (art. 22j)", "indywidualna")
         self._metoda = QComboBox()
         self._metoda.addItem("liniowa (art. 22i)", "liniowa")
         self._metoda.addItem("degresywna (art. 22k ust. 1)", "degresywna")
@@ -117,6 +121,7 @@ class PrzyjmijSrodekDialog(QDialog):
         formularz.addRow("Data przyjęcia:", self._data_przyjecia)
         formularz.addRow("Wartość początkowa:", self._pole_wartosc)
         formularz.addRow("Stawka amortyzacji roczna (%):", self._pole_stawka)
+        formularz.addRow("Rodzaj stawki (przy stawce podanej wprost):", self._rodzaj_stawki)
         formularz.addRow("Metoda amortyzacji:", self._metoda)
         formularz.addRow("Kategoria samochodu osobowego:", self._kategoria)
         formularz.addRow("", self._uzywany)
@@ -158,6 +163,10 @@ class PrzyjmijSrodekDialog(QDialog):
         if not self._pole_stawka.text().strip():
             return None
         return parsuj_procent(self._pole_stawka.text())
+
+    def rodzaj_stawki(self) -> str | None:
+        """`obnizona` albo `indywidualna`, gdy użytkownik wybrał; `None` = bez podanego rodzaju."""
+        return self._rodzaj_stawki.currentData()
 
     def metoda(self) -> str:
         return self._metoda.currentData()

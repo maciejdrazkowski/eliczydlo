@@ -8,7 +8,8 @@
 
 {#- Wybór z listy. `opcje` = lista par (wartość, etykieta). Do 6 opcji: przełącznik
     segmentowy (radio, bez rozwijanej listy; `required`, żeby brak wyboru nie wysłał
-    pola w ogóle); więcej: <select>.
+    pola w ogóle). Bez zapisanej wartości (`wybrana`) żadna pozycja nie jest zaznaczona, bo program
+    nie zgaduje odpowiedzi; więcej: <select>.
     `pusta` = napis pierwszej opcji o pustej wartości („wybierz z listy”); bez niej
     select startuje z PIERWSZĄ opcją listy, co przy polu wymaganym wysłałoby ją
     cicho jako wybór. Z `pusta` i `wymagane` select dostaje `required`: przeglądarka
@@ -18,7 +19,7 @@
 {% if opcje|length <= radio_do %}
 <fieldset class="pole wybor-segmenty"><legend>{{ etykieta }}</legend>
   <div class="segmenty-radio">
-    {% for wartosc, napis in opcje %}<label><input type="radio" name="{{ nazwa }}" value="{{ wartosc }}"{% if wymagane %} required{% endif %}{% if wartosc == wybrana or (not wybrana and loop.first) %} checked{% endif %}><span>{{ napis }}</span></label>{% endfor %}
+    {% for wartosc, napis in opcje %}<label><input type="radio" name="{{ nazwa }}" value="{{ wartosc }}"{% if wymagane %} required{% endif %}{% if wybrana and wartosc == wybrana %} checked{% endif %}><span>{{ napis }}</span></label>{% endfor %}
   </div>
 </fieldset>
 {% else %}
@@ -43,7 +44,7 @@
 {% macro formularz(akcja, cel, token, przycisk) %}
 <form method="post" action="{{ akcja }}" hx-post="{{ akcja }}" hx-target="#{{ cel }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="token_operacji" value="{{ token }}">
+  <input type="hidden" id="tok-{{ cel }}" name="token_operacji" value="{{ token }}">
   {{ caller() }}
   <button type="submit">{{ przycisk }}</button>
 </form>

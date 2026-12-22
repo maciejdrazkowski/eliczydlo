@@ -1,9 +1,10 @@
 """Okres obrotowy jest PARĄ DAT, a nie rokiem jako liczbą.
 
 Test broni jednej konsekwencji, która kosztuje migrację, jeżeli ktoś ją
-kiedyś „uprości": okres dłuższy niż dwanaście miesięcy ma przejść bez
-oporu, bo pierwszy rok obrotowy spółki rozpoczętej w drugiej połowie
-roku kalendarzowego wolno połączyć z rokiem następnym.
+kiedyś „uprości”: model przyjmuje okres dłuższy niż dwanaście miesięcy (pierwszy rok
+obrotowy spółki rozpoczętej w drugiej połowie roku wolno połączyć z rokiem następnym,
+a likwidacja zakłada okres wprost). Odmowa okresu ponad 23 miesięcy leży w usłudze,
+która jest wejściem użytkownika.
 """
 
 from __future__ import annotations
@@ -15,9 +16,12 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.ksiegi import osoba
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
+from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.ksiegi import model
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture
@@ -104,3 +108,64 @@ def test_zamkniety_okres_nie_przyjmuje_ksiegowan(conn: sqlite3.Connection):
     with pytest.raises(KsiegiError) as exc:
         model.wymagaj_okres_otwarty(conn, date(2027, 3, 1))
     assert exc.value.kod == "ksiegi.okres_zamkniety"
+
+
+def test_uslugi_odmawia_okresu_dluzszego_niz_23_miesiace(conn: sqlite3.Connection):
+    """Literówka w roku: 1.01.2026–31.12.2028 to (2028−2026)·12 + 12 − 1 + 1 = 36 miesięcy. Odmowa przed zapisem."""
+    oznacz_podmiot(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), nazwa="literówka",
+            data_od=date(2026, 1, 1), data_do=date(2028, 12, 31),
+        )
+    assert blad.value.kod == "ksiegi.okres_za_dlugi"
+    assert model.okresy(conn) == []
+
+
+def test_uslugi_przyjmuje_23_miesiace_a_24_odmawia(conn: sqlite3.Connection):
+    """1.01.2026–30.11.2027: (2027−2026)·12 + 11 − 1 + 1 = 23 miesiące, przechodzi.
+    1.01.2028–31.12.2029: (2029−2028)·12 + 12 − 1 + 1 = 24 miesiące, odmowa przed zapisem."""
+    oznacz_podmiot(conn)
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="23 miesiące",
+        data_od=date(2026, 1, 1), data_do=date(2027, 11, 30), podstawa="pierwszy okres spolki od 1.07.2026",
+    )
+    assert model.okres_po_id(conn, okres_id).data_do == date(2027, 11, 30)
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), nazwa="24 miesiące",
+            data_od=date(2028, 1, 1), data_do=date(2029, 12, 31),
+        )
+    assert blad.value.kod == "ksiegi.okres_za_dlugi"
+    assert [o.nazwa for o in model.okresy(conn)] == ["23 miesiące"]
+
+
+def test_okres_ponad_12_miesiecy_bez_podstawy_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """1.01.2026–31.01.2027: (2027−2026)·12 + 1 − 1 + 1 = 13 miesięcy, czyli więcej niż 12. Podstawa z samych
+    spacji to brak podstawy. Program nie sprawdza warunku z art. 3 ust. 1 pkt 9 UoR, więc odmowa przed zapisem."""
+    oznacz_podmiot(conn)
+    for podstawa in (None, "   "):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_ksiegi.otworz_okres_obrotowy(
+                conn, kontekst=kontekst_testowy("okres"), nazwa="13 miesięcy",
+                data_od=date(2026, 1, 1), data_do=date(2027, 1, 31), podstawa=podstawa,
+            )
+        assert blad.value.kod == "ksiegi.okres_dlugi_bez_podstawy"
+    assert model.okresy(conn) == []
+
+
+def test_okres_13_miesiecy_z_podstawa_zapisuje_ja_w_dzienniku(conn: sqlite3.Connection):
+    """Ta sama para dat z podstawą: 13 miesięcy przechodzi, a podstawa (bez spacji na brzegach) zostaje
+    w dzienniku otwarcia okresu jako deklaracja człowieka."""
+    oznacz_podmiot(conn)
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="13 miesięcy",
+        data_od=date(2026, 1, 1), data_do=date(2027, 1, 31), podstawa="  pierwszy okres spolki od 1.07.2026  ",
+    )
+    assert model.okres_po_id(conn, okres_id).data_do == date(2027, 1, 31)
+    (wpis,) = [
+        w for w in core_dziennik.wpisy_encji(conn, encja="okres_obrotowy", encja_id=okres_id)
+        if w["operacja"] == "otwarcie_okresu_obrotowego"
+    ]
+    assert '"podstawa_dluzszego_okresu": "pierwszy okres spolki od 1.07.2026"' in wpis["dane_po"]

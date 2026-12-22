@@ -21,6 +21,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo.bledy import KpirError, KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import nip as nip_core
 from eliczydlo.core import dziennik, zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -42,6 +43,7 @@ from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import wydruk as kpir_wydruk
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.momenty import dzien_w_polsce, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
@@ -951,7 +953,29 @@ def zaksieguj_przychod_i_eksportuj(
     przychod --faktura-id N`) podaje ten argument, kiedy odsyła tu z
     bramki."""
     wymagaj_ksiege_podatkowej(cfg)
+    # Wpis bez faktury niesie dowód w kolumnie 4 KPiR. Odmowa stoi tutaj, a nie w adapterze,
+    # żeby każdy wołający (CLI, okno, strona) dostał ją z tą samą treścią.
+    if zrodlo_id is None and not (nr_dowodu or "").strip():
+        raise NieprawidloweDaneError(
+            "Podaj numer dowodu sprzedaży albo fakturę z programu (--faktura-id).", kod="kpir.brak_dowodu"
+        )
     wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
+    # Numer KSeF trafia do K_3B JPK_PKPiR, a walidacja XSD odrzuca wtedy cały plik roczny. Program
+    # odmawia przed zapisem, bo wpisu z błędnym numerem nie da się poprawić poleceniem.
+    if nr_ksef is not None and not WZOR_NUMERU_KSEF.fullmatch(nr_ksef):
+        raise NieprawidloweDaneError(
+            f"„{nr_ksef}” nie jest numerem KSeF. Numer ma postać NIP-RRRRMMDD-XXXXXX-XXXXXX-XX; "
+            "bez poprawnego numeru zostaw --nr-ksef pusty.",
+            kod="kpir.nr_ksef",
+        )
+    # NIP kontrahenta jest opcjonalny (raport kasy: brak kontrahenta). Podany musi przejść sumę kontrolną,
+    # bo program nie zapisuje cudzego numeru z literówką.
+    nip = nip_core.oczysc(nip_kontrahenta)
+    if nip and not nip_core.suma_kontrolna_ok(nip):
+        raise NieprawidloweDaneError(
+            "NIP kontrahenta ma błędną sumę kontrolną (dziesięć cyfr, bez kresek).",
+            kod="kpir.nip_kontrahenta",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         if zrodlo_id is not None:
             nr_dowodu = _sprawdz_fakture_przychodu(conn, zrodlo_id, nr_dowodu)
@@ -960,9 +984,9 @@ def zaksieguj_przychod_i_eksportuj(
             rok=rok,
             miesiac=miesiac,
             data_zdarzenia=data_zdarzenia,
-            # Ręczny wpis przychodu przyjmuje tylko NIP (CLI `--nip`): kontrahent krajowy.
+            # Ręczny wpis przychodu przyjmuje NIP kontrahenta krajowego (CLI `--nip`, opcjonalny).
             kraj_kontrahenta="PL",
-            nip_kontrahenta=nip_kontrahenta,
+            nip_kontrahenta=nip,
             nazwa_kontrahenta=nazwa_kontrahenta,
             opis=opis,
             kwota_netto=kwota_netto,
@@ -1279,6 +1303,7 @@ def zmien_stawke_roku(
             stawka_wykazu=stawka_wykazu,
             stawka_skladnika=stawka_skladnika,
             grupa_kst=kst_slownik.symbol_wykazu(kst)[:1],
+            rodzaj_stawki=srodek["rodzaj_stawki"],
         )
 
         if not w_ksiegach:
@@ -1363,7 +1388,7 @@ class WynikRemanentuKoncowego:
     ciaglosc: kpir_model.CiaglaoscRemanentow
 
 
-def _dni_spisow_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> frozenset[date]:
+def dni_spisow_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> frozenset[date]:
     """Dni, na które spis z natury idzie drogą spisu zakończenia: koniec działalności z configu
     i wpis przekształcenia. Na te dni remanent roczny odmawia przed zapisem."""
     dni: set[date] = set()
@@ -1410,7 +1435,7 @@ def zapisz_remanent_koncowy_i_eksportuj(
             sciezka_dokumentu=sciezka_dokumentu,
             pierwszy_rok_dzialalnosci=cfg.data_rozpoczecia.year,
             pozycje=pozycje,
-            dni_spisu_zakonczenia=_dni_spisow_zakonczenia(cfg, conn),
+            dni_spisu_zakonczenia=dni_spisow_zakonczenia(cfg, conn),
             ze_spisu_zakonczenia=ze_spisu_zakonczenia,
         )
         # Jw. `zapisz_remanent_i_eksportuj` — czysty odczyt, ślad (jeśli
@@ -1557,6 +1582,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     uzywany: bool = False,
     uprawnienie_jednorazowe: bool = False,
     rodzaj_wnip: str | None = None,
+    rodzaj_stawki: str | None = None,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1622,6 +1648,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             uzywany=uzywany,
             uprawnienie_jednorazowe=uprawnienie_jednorazowe,
             rodzaj_wnip=rodzaj_wnip,
+            rodzaj_stawki=rodzaj_stawki,
             kurs_euro=kurs_euro,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)

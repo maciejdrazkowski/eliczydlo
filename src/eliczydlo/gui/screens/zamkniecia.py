@@ -1278,6 +1278,8 @@ class EkranZamkniecia(QWidget):
         self._pole_nazwa_okresu.setMaxLength(40)
         self._pole_od = PoleDatyBezWartosciPoczatkowej()
         self._pole_do = PoleDatyBezWartosciPoczatkowej()
+        self._pole_podstawa_okresu = QLineEdit()
+        self._pole_podstawa_okresu.setPlaceholderText("podstawa, gdy okres > 12 miesięcy")
         self._przycisk_otworz_okres = QPushButton("Otwórz okres")
         self._przycisk_otworz_okres.clicked.connect(self._otworz_okres)
         pasek_otwarcia = QHBoxLayout()
@@ -1287,6 +1289,8 @@ class EkranZamkniecia(QWidget):
         pasek_otwarcia.addWidget(self._pole_od)
         pasek_otwarcia.addWidget(QLabel("Do:"))
         pasek_otwarcia.addWidget(self._pole_do)
+        pasek_otwarcia.addWidget(QLabel("Podstawa:"))
+        pasek_otwarcia.addWidget(self._pole_podstawa_okresu)
         pasek_otwarcia.addStretch()
         pasek_otwarcia.addWidget(self._przycisk_otworz_okres)
 
@@ -1361,6 +1365,7 @@ class EkranZamkniecia(QWidget):
             nazwa,
             data_od,
             data_do,
+            podstawa=self._pole_podstawa_okresu.text().strip() or None,
             opis=f"Otwarcie okresu {nazwa}.",
         )
 

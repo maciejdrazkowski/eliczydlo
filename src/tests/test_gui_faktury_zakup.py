@@ -22,10 +22,10 @@ from decimal import Decimal
 import httpx
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QListWidget
+from PySide6.QtWidgets import QDialog, QLabel, QListWidget
 
 from eliczydlo.core import db
-from eliczydlo.bledy import KsefError
+from eliczydlo.bledy import KsefError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
@@ -165,6 +165,41 @@ def test_model_koloruje_kwarantanne(qtbot):
     tlo = model.data(model.index(0, 0), Qt.ItemDataRole.BackgroundRole)
     assert tlo is not None
 
+
+def test_kwoty_faktury_w_walucie_maja_kod_waluty(qtbot):
+    """Faktura 1000 USD i faktura w PLN z tymi samymi kwotami. W kolumnach netto, VAT i brutto
+    (indeksy 5, 6, 7) pierwsza ma kod USD, druga nie. Napisy wpisane ręcznie: przecinek i dwa
+    miejsca po nim. Bez poprawki wiersz USD dawał „1000,00”, czyli test czerwony."""
+    from eliczydlo.ksef.widok import WierszFakturyZakupu
+
+    def wiersz(numer: int, waluta: str) -> WierszFakturyZakupu:
+        return WierszFakturyZakupu(
+            id=numer,
+            nr_ksef=f"KSEF-{numer}",
+            numer_faktury=f"INV/{numer}",
+            sprzedawca_nip="1112223344",
+            sprzedawca_nazwa="Dostawca",
+            data_wystawienia="2026-08-01",
+            data_trwalego_zapisu="2026-08-01",
+            netto=Decimal("1000.00"),
+            vat=Decimal("0.00"),
+            brutto=Decimal("1000.00"),
+            status_walidacji_xsd="ok",
+            status_ksiegowania="niezaksiegowana",
+            status_opis="niezaksięgowana",
+            sciezka_xml="x.xml",
+            mozna_zaksiegowac=True,
+            waluta=waluta,
+        )
+
+    model = ModelFakturZakupu((wiersz(1, "USD"), wiersz(2, "PLN")))
+
+    def kwoty(numer_wiersza: int) -> list[str]:
+        return [model.data(model.index(numer_wiersza, k), Qt.ItemDataRole.DisplayRole) for k in (5, 6, 7)]
+
+    assert kwoty(0) == ["1000,00 USD", "0,00 USD", "1000,00 USD"]
+    assert kwoty(1) == ["1000,00", "0,00", "1000,00"]
+
 def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
     # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na
@@ -295,6 +330,18 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
     assert lista.count() == 2
     assert lista.item(0).text() == "NOWA        KSEF-NOWA-1"
     assert lista.item(1).text() == "KWARANTANNA KSEF-KWAR-1"
+
+def test_raport_pull_pokazuje_bledy_identyfikatorow_zbiorczych(qtbot):
+    """C104#4. Błąd sprawdzania identyfikatorów zbiorczych zostaje na raporcie pobrania, a nie znika po cichu.
+    Czyta prawdziwą, zbudowaną instancję dialogu (bez atrapy `__init__`)."""
+    wynik = _wynik_pull_stub()
+    wynik.zbiorcze_bledy = ["KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403"]
+    dialog = dialogi_ksef_modul.RaportPullDialog(wynik)
+    qtbot.addWidget(dialog)
+
+    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
+    assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403" in etykiety
+
 
 def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Połowa druga: DOWÓD ODŚWIEŻENIA.
@@ -580,3 +627,53 @@ def test_podmiot_zmieniony_czysci_etykiety_pusto_i_siec(qtbot, watek_gotowy, pom
     assert not ekran._pusty_stan_siec.isVisibleTo(ekran)
     assert ekran._siec_niedostepna is False
     assert ekran._przycisk_pobierz.isEnabled() is True
+
+
+@pytest.mark.parametrize("id_polecenia", sorted(ekran_modul._POLECENIA_ZAJMUJACE))
+def test_odmowa_kazdego_polecenia_zajmujacego_ekran_zdejmuje_zaslone(
+    qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu, id_polecenia
+):
+    """Każde polecenie, które zajmuje ekran, zwalnia go po odmowie usługi: zasłona „Wczytywanie danych…” znika
+    i ekran wraca do stanu z wiersza. Przed poprawką pomin, reprezentacja, odliczenie importu, dokument
+    wewnętrzny, przemieszczenie i call-off nie zdejmowały zajętości po odmowie (albo nie miały właściciela
+    w routerze), więc zasłona zostawała do restartu albo zmiany podmiotu."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    # Tak jak handler przed zleceniem: ekran zajęty, zasłona pokazana.
+    ekran._ustaw_zajety(True)
+    assert not ekran._zaslona.isHidden()
+
+    def _odmowa():
+        raise NieprawidloweDaneError("Odmowa testowa: usługa nie przyjmuje tego zapisu.", kod="test.odmowa")
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._kontekst.wyslij(watek, id_polecenia, _odmowa, opis="odmowa testowa")
+
+    assert len(zapadka_okien_bledu) == 1
+    assert ekran._zajety is False
+    assert ekran._zaslona.isHidden()
+    # Przyciski wracają: odświeżanie nie zależy od zaznaczenia, więc po odmowie jest włączone.
+    assert ekran._przycisk_odswiez.isEnabled() is True
+
+
+def test_reprezentacja_jest_ukryta_na_ksiegach_handlowych(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """`oznacz_zakup_jako_reprezentacje` odmawia dla ksiąg handlowych (`wymagaj_ksiege_podatkowej`), więc
+    na spółce oba przyciski reprezentacji są ukryte, a nie wyszarzone jako oferta."""
+    cfg, watek = watek_gotowy
+    monkeypatch.setattr(ekran_modul, "prowadzi_ksiegi_handlowe", lambda _cfg: True)
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    assert ekran._przycisk_reprezentacja.isHidden()
+    assert ekran._przycisk_cofnij_reprezentacje.isHidden()
+
+
+def test_reprezentacja_jest_widoczna_w_jdg(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    assert not ekran._przycisk_reprezentacja.isHidden()
+    assert not ekran._przycisk_cofnij_reprezentacje.isHidden()

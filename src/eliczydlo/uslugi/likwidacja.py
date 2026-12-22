@@ -168,6 +168,46 @@ def _wymagaj_nie_z_przyszlosci(data: date, dzis: date) -> None:
         )
 
 
+def _koniec_przyjetego_roku(okres_przed: ksiegi_model.OkresObrotowy, dzien_przed: date) -> date:
+    """Ostatni dzień pierwszego okresu likwidacji: koniec przyjętego roku podatkowego (CIT art. 8 ust. 6).
+
+    Gdy okres obejmujący dzień przed otwarciem trzeba skrócić, jego pierwotny koniec jest końcem przyjętego
+    roku. Gdy już kończy się dniem przed otwarciem, przyjęty rok kończy się tego samego dnia i miesiąca rok
+    później: rok podatkowy trwa co do zasady dwanaście miesięcy, więc okres likwidacji jest jednym rokiem."""
+    if okres_przed.data_do > dzien_przed:
+        return okres_przed.data_do
+    return dodaj_miesiace(dzien_przed, 12)
+
+
+def _okres_likwidacji_istniejacy(
+    nachodzace: list[ksiegi_model.OkresObrotowy], data: date, koniec: date
+) -> ksiegi_model.OkresObrotowy | None:
+    """Okres likwidacji, który już leży dokładnie od dnia otwarcia do końca roku, albo `None`, gdy
+    przedział od otwarcia do końca roku nie nachodzi na żaden okres.
+
+    Każdy inny nachodzący okres to odmowa przed zapisem: bez niej wpis kończyłby się wyjątkiem bazy
+    z wyzwalacza nakładania okresów. Program nie zmienia ani nie usuwa istniejących okresów."""
+    if not nachodzace:
+        return None
+    if len(nachodzace) == 1 and nachodzace[0].data_od == data and nachodzace[0].data_do == koniec:
+        okres = nachodzace[0]
+        if okres.status == "zamkniety":
+            raise NieprawidloweDaneError(
+                f"Okres „{okres.nazwa}” ({okres.data_od.isoformat()}–{okres.data_do.isoformat()}), który "
+                "miałby być okresem likwidacji, jest zamknięty. Nie da się w nim zaksięgować likwidacji.",
+                kod="likwidacja.okres_likwidacji_zamkniety",
+            )
+        return okres
+    okres = nachodzace[0]
+    raise NieprawidloweDaneError(
+        f"Okres likwidacji od {data.isoformat()} do {koniec.isoformat()} nachodzi na okres „{okres.nazwa}” "
+        f"({okres.data_od.isoformat()}–{okres.data_do.isoformat()}). Otwarcie nie zmienia istniejących okresów. "
+        "Wpisz otwarcie, gdy ten przedział będzie wolny albo będzie jednym okresem dokładnie od "
+        f"{data.isoformat()} do {koniec.isoformat()} (`ksiegi okres lista` pokazuje okresy).",
+        kod="likwidacja.okres_nachodzi",
+    )
+
+
 def otworz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -194,7 +234,6 @@ def otworz(
             kod="likwidacja.brak_podstawy",
         )
     dzien_przed = data - timedelta(days=1)
-    koniec = date(data.year, 12, 31)
 
     with operacja(conn, kontekst), transakcja(conn):
         otwarta = stan(conn)
@@ -219,6 +258,9 @@ def otworz(
                 f"{data.isoformat()} wymaga, żeby okres kończył się dniem przed otwarciem.",
                 kod="likwidacja.okres_zamkniety",
             )
+        koniec = _koniec_przyjetego_roku(okres, dzien_przed)
+        nachodzace = [o for o in ksiegi_model.okresy_nachodzace(conn, data, koniec) if o.id != okres.id]
+        okres_likwidacji_istniejacy = _okres_likwidacji_istniejacy(nachodzace, data, koniec)
         if okres.data_do > dzien_przed:
             _wymagaj_zapisow_do_konca(conn, okres, koniec)
             conn.execute("UPDATE okres_obrotowy SET data_do = ? WHERE id = ?", (dzien_przed.isoformat(), okres.id))
@@ -231,10 +273,14 @@ def otworz(
                 dane_po={"data_do": dzien_przed.isoformat(), "powod": "otwarcie likwidacji"},
             )
 
-        nazwa_likwidacji = f"Likwidacja od {data.strftime('%d.%m.%Y')} do {koniec.strftime('%d.%m.%Y')}"
-        okres_likwidacji_id = ksiegi_model.otworz_okres(
-            conn, nazwa=nazwa_likwidacji, data_od=data, data_do=koniec
-        )
+        if okres_likwidacji_istniejacy is None:
+            nazwa_likwidacji = f"Likwidacja od {data.strftime('%d.%m.%Y')} do {koniec.strftime('%d.%m.%Y')}"
+            okres_likwidacji_id = ksiegi_model.otworz_okres(
+                conn, nazwa=nazwa_likwidacji, data_od=data, data_do=koniec
+            )
+        else:
+            nazwa_likwidacji = okres_likwidacji_istniejacy.nazwa
+            okres_likwidacji_id = okres_likwidacji_istniejacy.id
         przeniesione = _przenies_zapisy(conn, z_okresu=okres.id, do_okresu=okres_likwidacji_id, od=data)
         likwidacja_id = wymagany_lastrowid(
             conn.execute(

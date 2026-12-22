@@ -133,10 +133,12 @@ class Przekroczenie:
 
     `data` to dzień obowiązku podatkowego (art. 19a). Od tego dnia zwolnienie
     traci moc i cała czynność podlega VAT. `numer` wskazuje ją w rejestrze,
-    `netto` to jej podstawa, `suma` to suma narastająco po niej, `limit` to
+    `id` to id wiersza rejestru w porządku `_wiersze_roku` (w tym samym dniu wiersz o mniejszym id jest przed
+    przekroczeniem), `netto` to jej podstawa, `suma` to suma narastająco po niej, `limit` to
     limit roku po proporcji z art. 113 ust. 9."""
 
     numer: str
+    id: int
     data: date
     netto: Decimal
     suma: Decimal
@@ -448,6 +450,7 @@ def _pierwsze_przekroczenie(wiersze: tuple[_Wiersz, ...], limit: Decimal) -> Prz
         if suma > limit:
             return Przekroczenie(
                 numer=wiersz.numer,
+                id=wiersz.id,
                 data=wiersz.dzien,
                 netto=wiersz.netto,
                 suma=suma.quantize(_GROSZ),
@@ -559,6 +562,12 @@ def _limit_roku_poprzedniego(cfg: Konfiguracja, rok: int) -> Decimal:
     return _limit_w_proporcji(limit_roku(rok), cfg.data_rozpoczecia, rok)
 
 
+def _czynny_od_poczatku_roku(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy profil albo kartoteka mówi, że VAT obowiązywał 1 stycznia `rok`."""
+    okres = podatki_status_vat.na_dzien(conn, date(rok, 1, 1))
+    return okres is not None and okres.status_vat == "czynny"
+
+
 def utrata_z_roku_poprzedniego(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int
 ) -> UtrataPrawaWRoku | None:
@@ -571,6 +580,10 @@ def utrata_z_roku_poprzedniego(
     dni sprzed rejestracji. Brak stawek roku poprzedniego też `None`, a nie
     zgadywany wynik."""
     if cfg.data_rozpoczecia.year > rok - 1:
+        return None
+    # VAT obowiązywał już 1 stycznia roku poprzedniego: zwolnienia w tym roku nie było,
+    # więc nie ma czego utracić. Ta sama zasada co w `_ocena_w_roku` dla roku bieżącego.
+    if _czynny_od_poczatku_roku(conn, rok - 1):
         return None
     try:
         limit_poprzedni = _limit_roku_poprzedniego(cfg, rok - 1)
@@ -887,14 +900,19 @@ class ZwPoUtracie:
         return f"{self.numer} z dnia {self.dzien.isoformat()} ({formatuj_kwote(self.netto)} zł netto)"
 
 
-def _dzien_bez_zwolnienia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date | None:
-    """Dzień, od którego w `rok` zwolnienia z art. 113 nie ma. `None`: w roku nie
+def _granica_bez_zwolnienia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> tuple[date, int] | None:
+    """(dzień, id wiersza) czynności, od której w `rok` zwolnienia z art. 113 nie ma. `None`: w roku nie
     ma utraty, a rok nie ma limitu w rejestrze wtedy, gdy firma jest czynna na
     koniec roku (wtedy żadna sprzedaż nie była zwolniona, więc nie ma czego
     wyłączać). Utrata z roku poprzedniego: zwolnienia nie ma od 1 stycznia
-    (art. 113 ust. 1 i 11)."""
+    (art. 113 ust. 1 i 11), id 0 jest przed każdym wierszem roku.
+
+    Granica to para, nie sama data: w dniu przekroczenia sprzedaż zarejestrowana wcześniej (mniejsze id,
+    ten sam porządek co `_wiersze_roku`) była przed czynnością przekraczającą i zwolnienie na niej zostaje."""
     if utrata_z_roku_poprzedniego(cfg, conn, rok=rok) is not None:
-        return date(rok, 1, 1)
+        return (date(rok, 1, 1), 0)
     try:
         dane = _rok(cfg, conn, rok)
     except PodatkiError as blad:
@@ -908,7 +926,13 @@ def _dzien_bez_zwolnienia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
         # był już od początku miesiąca przekroczenia albo od 1 stycznia): nie ma
         # okresu zwolnionego do wyłączania.
         return None
-    return dane.przekroczenie.data
+    return (dane.przekroczenie.data, dane.przekroczenie.id)
+
+
+def _dzien_bez_zwolnienia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date | None:
+    """Dzień z `_granica_bez_zwolnienia`, gdy wystarcza sama data (zakupy według dnia wpływu)."""
+    granica = _granica_bez_zwolnienia(cfg, conn, rok)
+    return None if granica is None else granica[0]
 
 
 def naliczony_przed_utrata(
@@ -1185,32 +1209,49 @@ def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tupl
     „zwolnienie traci moc począwszy od czynności, którą przekroczono tę kwotę”).
     Taka sprzedaż podlega VAT, więc wymaga korekty z VAT (art. 106j ust. 1 pkt 1).
     Program tych faktur nie koryguje; lista trafia do skrzynki."""
-    dzien_utraty = _dzien_bez_zwolnienia(cfg, conn, rok)
-    if dzien_utraty is None:
+    granica = _granica_bez_zwolnienia(cfg, conn, rok)
+    if granica is None:
         return ()
+    dzien_utraty, id_utraty = granica
+    # Korekta (seria FK) dziedziczy tryb i datę czynności z faktury korygowanej i niesie różnicę ze znakiem minus.
+    # Lista pokazuje więc oryginał razem z jego korektami, datowany dniem czynności oryginału. Grupa o sumie
+    # zero to faktura skorygowana w całości: nie wymaga korekty z VAT. Suma ujemna też nie jest sprzedażą.
+    korekty: dict[int, Decimal] = {}
+    for korygowana_id, netto_korekty in conn.execute(
+        "SELECT f.koryguje_fakture_id, r.k_10 FROM rejestr_vat_sprzedaz r "
+        "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
+        "WHERE f.koryguje_fakture_id IS NOT NULL AND r.k_10 IS NOT NULL"
+    ).fetchall():
+        korekty[korygowana_id] = korekty.get(korygowana_id, _ZERO) + Decimal(str(netto_korekty))
     wiersze = conn.execute(
-        "SELECT r.dowod_sprzedazy, r.data_wystawienia, r.data_sprzedazy, r.k_10, f.usluga_budowlana "
+        "SELECT r.id, r.faktura_sprzedazy_id, r.dowod_sprzedazy, r.data_wystawienia, r.data_sprzedazy, "
+        "r.k_10, f.usluga_budowlana "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
         "WHERE r.okres LIKE ? AND r.k_10 IS NOT NULL AND f.tryb_vat = 'zwolniony_113' "
-        "ORDER BY r.id",
+        "AND f.koryguje_fakture_id IS NULL ORDER BY r.id",
         (f"{rok:04d}-%",),
     ).fetchall()
     wynik: list[ZwPoUtracie] = []
-    for dowod, wystawienie, sprzedaz, netto, usluga_budowlana in wiersze:
+    for wiersz_id, faktura_id, dowod, wystawienie, sprzedaz, netto, usluga_budowlana in wiersze:
         wykonanie = date.fromisoformat(sprzedaz or wystawienie)
         dzien = podatki_momenty.data_obowiazku_vat(
             wykonanie,
             date.fromisoformat(wystawienie),
             usluga_budowlana=bool(usluga_budowlana),
         )
-        if dzien >= dzien_utraty:
-            wynik.append(
-                ZwPoUtracie(
-                    numer=str(dowod),
-                    dzien=dzien,
-                    netto=Decimal(str(netto)).quantize(_GROSZ),
-                    dzien_utraty=dzien_utraty,
-                )
+        # Ten sam porządek co `_wiersze_roku`: w dniu przekroczenia wiersz o mniejszym id był przed nim.
+        if (dzien, wiersz_id) < (dzien_utraty, id_utraty):
+            continue
+        suma = Decimal(str(netto)) + korekty.get(faktura_id, _ZERO)
+        if suma <= _ZERO:
+            continue
+        wynik.append(
+            ZwPoUtracie(
+                numer=str(dowod),
+                dzien=dzien,
+                netto=suma.quantize(_GROSZ),
+                dzien_utraty=dzien_utraty,
             )
+        )
     return tuple(sorted(wynik, key=lambda z: (z.dzien, z.numer)))

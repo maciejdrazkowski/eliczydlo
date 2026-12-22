@@ -336,6 +336,8 @@ def test_zatwierdzenie_odmawia_gdy_zarzad_zmieniony_na_tak_po_pozycji(tmp_path, 
         obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
         kod_tytulu="225000", kup="podstawowe", pit2=False, ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False, zarzad_inny_platnik=True,
+        pit2_platnikow=1,
+        wniosek_31c=False,
     )
     with pytest.raises(NieprawidloweDaneError, match="4500 zł za rok podatkowy"):
         uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
@@ -1245,6 +1247,36 @@ def test_nieobecnosc_odmowa_na_liscie_z_brak(tmp_path, conn, kontekst):
     assert _liczba_nieobecnosci(conn) == 0
 
 
+def test_limit_chorobowego_liczy_sie_na_osobe_nie_na_umowe(tmp_path, conn, kontekst):
+    # Limit 33 dni w roku na pracownika (art. 92 § 1 pkt 1 KP); osoba z 1990 r. ma 33. Umowa A do 30.11.2026:
+    # 30 dni choroby w listopadzie. Umowa B tej samej osoby od 1.12.2026: zostaje 33 − 30 = 3 dni płatnika,
+    # a 10 − 3 = 7 dni idzie na zasiłek. Przed poprawką licznik był na umowę, więc B dostawała 10 dni.
+    cfg = _cfg(tmp_path)
+    umowa_a = _umowa(cfg, conn, kontekst, od="2025-01-01", do="2026-11-30")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_a)
+    lista_nov = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_nov, umowa_a)
+    _chorobowe(cfg, conn, kontekst, lista_nov, umowa_a, od="2026-11-01", do="2026-11-30")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_nov, umowa_id=umowa_a, brutto_tekst="6000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_nov)
+
+    umowa_b = _umowa(cfg, conn, kontekst, od="2026-12-01")
+    lista_dec = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-12", data_wyplaty_tekst="2027-01-10",
+        numer_tekst="12/2026", nieobecnosci="wystepuja",
+    )
+    _ewidencja(cfg, conn, kontekst, lista_dec, umowa_b)
+    wynik = uslugi_place.dodaj_nieobecnosc_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_dec, umowa_id=umowa_b, rodzaj="choroba",
+        okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-10", przyczyna="brak",
+        czas_pracy_tekst=czas_pracy_tak("2026-12"),
+    )
+    assert (wynik.dni_platnika, wynik.dni_zasilku) == (3, 7)
+
+
 def test_usuniecie_nieobecnosci_z_roboczej_listy_przed_pozycja(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
@@ -1421,3 +1453,34 @@ def wpis_choroby_na_liscie(cfg, conn, kontekst, umowa_id: int, *, od: str = "202
     lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
     _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
     return _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od=od, do=do, przyczyna=przyczyna).id
+
+
+def test_zatwierdzenie_odmawia_pozycji_liczonej_przed_zatwierdzeniem_innej_listy_osoby(tmp_path, conn, kontekst):
+    """Ta sama osoba ma listę za styczeń (wypłata 10.02) i za luty (wypłata 10.03). Pozycję lutego dopisano,
+    zanim zatwierdzono styczeń, więc jej narastanie liczyło się bez zatwierdzonego brutto 6000 zł ze stycznia.
+    Zatwierdzenie nie przelicza pozycji, więc lista lutego się nie zatwierdzi, dopóki pozycji nie usunie się
+    i nie doda ponownie. Bez tej odmowy lista lutego przeszłaby z kwotami policzonymi bez stycznia."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    _stopa(cfg, conn, kontekst)
+    lista_sty = _lista(cfg, conn, kontekst, miesiac="2026-01", data_wyplaty="2026-02-10", numer="1/2026")
+    lista_lut = _lista(cfg, conn, kontekst, miesiac="2026-02", data_wyplaty="2026-03-10", numer="2/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_sty, umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    pozycja_lut = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_lut, umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_sty, dzisiaj=date(2026, 3, 10))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_lut, dzisiaj=date(2026, 3, 10))
+    assert blad.value.kod == "place.stan_listy"
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_lut,)).fetchone()[0] != "zatwierdzona"
+
+    uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_lut)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_lut, umowa_id=umowa_id, brutto_tekst="6000",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_lut, dzisiaj=date(2026, 3, 10))
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_lut,)).fetchone()[0] == "zatwierdzona"

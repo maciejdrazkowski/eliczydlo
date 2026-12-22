@@ -108,6 +108,45 @@ def _waliduj_dane_jpk_st(
         raise ValueError(f"Nieznany sposób nabycia {sposob_nabycia!r}. Dozwolone: {opis}.")
 
 
+#: Rodzaje stawki podanej wprost przy przyjęciu (migracja 0318): `obnizona` to stawka niższa
+#: od Wykazu (art. 22i ust. 5), `indywidualna` to stawka art. 22j. Bez podania stawka jest
+#: z Wykazu albo, dla składnika sprzed migracji, oceniana po wartości.
+RODZAJE_STAWKI: dict[str, str] = {
+    "obnizona": "obniżona (art. 22i ust. 5)",
+    "indywidualna": "indywidualna (art. 22j)",
+}
+
+
+def _sprawdz_rodzaj_stawki(
+    rodzaj: str,
+    kst: str,
+    data_przyjecia: date,
+    stawka: Decimal,
+    podana: Decimal | None,
+    rodzaj_skladnika: str | None,
+    metoda: str,
+) -> None:
+    """Odmawia rodzaju stawki, którego program nie może poprawnie zapisać: bez stawki podanej
+    wprost, przy WNiP albo przy odpisie jednorazowym. Obniżona musi być niższa od Wykazu,
+    bo inaczej nie jest obniżeniem z art. 22i ust. 5."""
+    if rodzaj not in RODZAJE_STAWKI:
+        raise ValueError(f"Nieznany rodzaj stawki {rodzaj!r}. Dozwolone: {', '.join(RODZAJE_STAWKI)}.")
+    if podana is None or rodzaj_skladnika == "wnip" or metoda == "jednorazowa":
+        raise KpirError(
+            "Rodzaj stawki dotyczy stawki podanej wprost przy środku liniowym, nie WNiP ani "
+            "odpisie jednorazowym.",
+            kod="kpir.rodzaj_stawki_bez_stawki",
+        )
+    if rodzaj == "obnizona":
+        wykaz = kst_slownik.stawka_z_wykazu(kst, data_przyjecia)
+        if not stawka < wykaz:
+            raise KpirError(
+                f"Stawka obniżona ({stawka}) musi być niższa od stawki z Wykazu ({wykaz}) "
+                "(art. 22i ust. 5 ustawy o PIT).",
+                kod="kpir.stawka_nie_obnizona",
+            )
+
+
 def przyjmij_srodek_trwaly(
     conn: sqlite3.Connection,
     nazwa: str,
@@ -126,6 +165,7 @@ def przyjmij_srodek_trwaly(
     uzywany: bool = False,
     uprawnienie_jednorazowe: bool = False,
     rodzaj_wnip: str | None = None,
+    rodzaj_stawki: str | None = None,
     kurs_euro: Decimal | None = None,
 ) -> int:
     """Przyjmuje środek trwały albo WNiP do ewidencji.
@@ -228,6 +268,16 @@ def przyjmij_srodek_trwaly(
         _sprawdz_limit_jednorazowy(conn, data_przyjecia.year, wartosc_poczatkowa, kurs_euro)
     # Okres z art. 22m dotyczy każdej WNiP, także używanej, więc WNiP idzie tą drogą zamiast
     # art. 22j, który dotyczy wyłącznie środków trwałych.
+    if rodzaj_stawki is not None:
+        _sprawdz_rodzaj_stawki(
+            rodzaj_stawki,
+            kst,
+            data_przyjecia,
+            stawka,
+            stawka_amortyzacji_roczna,
+            rodzaj_skladnika,
+            metoda,
+        )
     if rodzaj_skladnika == "wnip":
         _sprawdz_okres_wnip(rodzaj_wnip, stawka, data_przyjecia)
     elif uzywany:
@@ -239,8 +289,9 @@ def przyjmij_srodek_trwaly(
             INSERT INTO srodek_trwaly (
                 nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna,
                 rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia,
-                faktura_zakupu_id, metoda_amortyzacji, kategoria_samochodu, uzywany, rodzaj_wnip
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                faktura_zakupu_id, metoda_amortyzacji, kategoria_samochodu, uzywany, rodzaj_wnip,
+                rodzaj_stawki
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 nazwa,
@@ -257,6 +308,7 @@ def przyjmij_srodek_trwaly(
                 kategoria_samochodu,
                 int(uzywany),
                 rodzaj_wnip,
+                rodzaj_stawki,
             ),
         )
         srodek_id = db.wymagany_lastrowid(cur)
@@ -772,7 +824,7 @@ PRZYCZYNA_ODPLATNE_ZBYCIE = "S"
 
 #: Kod „I” obejmuje likwidację i wycofanie na cele osobiste, a los wartości niezamortyzowanej jest przy nich
 #: różny. Strata z likwidacji jest kosztem, chyba że środek stracił przydatność gospodarczą przez zmianę
-#: rodzaju działalności (art. 23 ust. 1 pkt 5 ustawy o PIT). Wycofanie na cele osobiste kosztu nie daje.
+#: rodzaju działalności (art. 23 ust. 1 pkt 6 ustawy o PIT). Wycofanie na cele osobiste kosztu nie daje.
 POWODY_INNEGO_ZBYCIA = {
     "likwidacja": "likwidacja, np. zużycie albo zniszczenie",
     "likwidacja_zmiana_dzialalnosci": "likwidacja przez zmianę rodzaju działalności",
@@ -933,7 +985,7 @@ def zbadz_skladnik(
     2. Przy ODPŁATNYM zbyciu wartość niezamortyzowana jest kosztem —
        art. 23 ust. 1 pkt 1 in fine. Jest kosztem także przy likwidacji,
        chyba że wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1
-       pkt 5). Kod „I” tego nie rozróżnia, więc przy niezamortyzowanej
+       pkt 6). Kod „I” tego nie rozróżnia, więc przy niezamortyzowanej
        wartości trzeba podać `powod_innego` z `POWODY_INNEGO_ZBYCIA`.
        Przy pozostałych przyczynach program kosztu NIE KSIĘGUJE i mówi o
        tym wprost.
@@ -1058,7 +1110,7 @@ def zbadz_skladnik(
         if przyczyna == "I" and powod_innego is None and wartosc_niezamortyzowana > 0:
             raise KpirError(
                 f"Składnik ma niezamortyzowane {wartosc_niezamortyzowana} zł. Przy likwidacji to koszt, chyba że "
-                "wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1 pkt 5 ustawy o PIT), a przy wycofaniu na "
+                "wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1 pkt 6 ustawy o PIT), a przy wycofaniu na "
                 "cele osobiste kosztu nie ma. Wskaż powód: likwidacja, likwidacja przez zmianę rodzaju "
                 "działalności albo cele osobiste. Zbycia nie da się cofnąć, więc nic nie zapisano.",
                 kod="kpir.zbycie_bez_powodu",
@@ -1116,7 +1168,7 @@ def zbadz_skladnik(
             koszt_pominiety_powod = (
                 f"Przyczyna zbycia to „{opis_przyczyny}”. Program księguje wartość niezamortyzowaną jako koszt przy "
                 "odpłatnym zbyciu (art. 23 ust. 1 pkt 1 ustawy o PIT) i przy likwidacji, której nie wymusiła "
-                "zmiana rodzaju działalności (art. 23 ust. 1 pkt 5). "
+                "zmiana rodzaju działalności (art. 23 ust. 1 pkt 6). "
                 f"Wartość niezamortyzowana {wartosc_niezamortyzowana} zł została zapisana w ewidencji, ale nie "
                 "trafiła do księgi. Czy przy tej przyczynie jest kosztem, rozstrzyga właściciel."
             )

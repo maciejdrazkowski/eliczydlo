@@ -64,9 +64,19 @@ def test_koniec_pierwszego_miesiaca_lutego_2027():
     assert podatki_estonski.koniec_pierwszego_miesiaca(date(2027, 2, 1)) == date(2027, 2, 28)
 
 
-def test_zawiadomienie_po_koncu_pierwszego_miesiaca_odmawia():
+def test_termin_zawiadomienia_z_niedzieli_przesuwa_sie_na_poniedzialek():
+    # 31.01.2027 to niedziela: art. 12 § 5 OP przenosi termin na poniedziałek 1.02.2027.
+    assert podatki_estonski.termin_zawiadomienia(date(2027, 1, 1)) == date(2027, 2, 1)
+
+
+def test_zawiadomienie_z_pierwszego_dnia_roboczego_po_weekendzie_przechodzi():
+    podatki_estonski.sprawdz_termin_zawiadomienia(date(2027, 1, 1), date(2027, 2, 1))
+
+
+def test_zawiadomienie_po_przesunietym_terminie_odmawia():
+    # Termin to 1.02.2027, więc 2.02.2027 (wtorek) jest po terminie.
     with pytest.raises(PodatkiError) as blad:
-        podatki_estonski.sprawdz_termin_zawiadomienia(date(2027, 1, 1), date(2027, 2, 1))
+        podatki_estonski.sprawdz_termin_zawiadomienia(date(2027, 1, 1), date(2027, 2, 2))
     assert blad.value.kod == "podatki.estonski_zaw_po_terminie"
 
 
