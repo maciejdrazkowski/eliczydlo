@@ -3410,11 +3410,9 @@ def _tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str,
     z formą spoza wykazu symbolu nie ma: tytuł zostaje pusty, a nie zgadywany, i kod QR
     tej pozycji odmawia tym samym powodem."""
     try:
-        symbol = uslugi_podatki.symbol_zaliczki_pit(cfg, conn, okres)
+        return uslugi_podatki.tytul_zaliczki_pit(cfg, conn, okres, nip)
     except PodatkiError:
         return ""
-    rok, miesiac = int(okres[:4]), int(okres[5:7])
-    return podatki_mikrorachunek.tytul_przelewu(symbol, rok=rok, miesiac=miesiac, nip=nip)
 
 
 def _forma_ryczalt_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:

@@ -71,6 +71,7 @@ from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki_sposob
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.podatki import urzedy as podatki_urzedy
@@ -304,6 +305,21 @@ def symbol_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
         f"Forma opodatkowania „{forma}” za {okres} nie ma zaliczki PIT w wykazie: "
         "symbol obsługuje podatek liniowy (PPL) i skalę (PIT).",
         kod="podatki.forma_bez_zaliczki_pit",
+    )
+
+
+def tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, nip: str) -> str:
+    """Tytuł przelewu zaliczki PIT za `okres`: ten sam symbol co kod QR i krok 6 (`symbol_zaliczki_pit`),
+    a przy kwartalnym sposobie wpłacania okres kwartału (`RRKk`) za miesiąc koniący kwartał. Bez tej jednej
+    funkcji QR i krok 6 mogłyby złożyć tytuł różnie."""
+    symbol = symbol_zaliczki_pit(cfg, conn, okres)
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    kwartalna = (
+        podatki_zaliczki_sposob.sposob_na_dzien(conn, date(rok, miesiac, 1))
+        == podatki_zaliczki_sposob.SPOSOB_KWARTALNE
+    )
+    return podatki_mikrorachunek.tytul_zaliczki(
+        symbol, rok=rok, miesiac=miesiac, kwartalna=kwartalna, nip=nip
     )
 
 

@@ -77,6 +77,9 @@ _OKRES_MIESIECZNY = re.compile(r"\b(\d{2})m(\d{2})\b")
 #: Ten sam okres miesięczny jako cały token tytułu (po podziale na tokeny).
 _TOKEN_OKRES_MIESIECZNY = re.compile(r"\d{2}m\d{2}")
 
+#: Okres kwartalny `RRKk` jako cały token tytułu: zaliczka PIT skali płatna kwartalnie (`PIT 26K01`).
+_TOKEN_OKRES_KWARTALNY = re.compile(r"\d{2}k(?:0[1-4]|[1-4])")
+
 #: Pauzy i minusy Unicode, którymi tytuły zastępują łącznik ("PIT–4R").
 #: Zamieniane na zwykły łącznik przed podziałem na tokeny.
 _LACZNIKI_UNICODE = re.compile(r"[\u2010-\u2015\u2212]")
@@ -133,6 +136,7 @@ def _klasy_symboli(tytul_znorm: str) -> set[str]:
             or token == "pit-36l"
             or (token == "pit" and nastepny == "36l")
             or (token == "pit" and _TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny))
+            or (token == "pit" and _TOKEN_OKRES_KWARTALNY.fullmatch(nastepny))
         ):
             klasy.add("zaliczka_pit")
         elif token == "cit-8" or (token == "cit" and nastepny == "8"):
@@ -340,7 +344,7 @@ def _z_tytulu(tytul: str | None, *, podatek: bool) -> tuple[str | None, str | No
     """Klasy symbolów i okres odczytane z tytułu: (rodzaj_wplaty, okres,
     opis). KAŻDY z dwóch składników wraca tylko, gdy odczyt jest
     jednoznaczny — jeden symbol i jeden okres (`RRM M`, dla kwartalnika
-    VAT `RRKk`) w tytule; dwa symbole albo dwa okresy to brak odczytu, bo
+    VAT i kwartalnej zaliczki PIT `RRKk`) w tytule; dwa symbole albo dwa okresy to brak odczytu, bo
     wybranie jednego z nich byłoby zgadywaniem."""
     # Tylko podatek ma rodzaj i okres z tytułu; ZUS (stały rodzaj, bez okresu)
     # i prowizja (bez rodzaju wpłaty) nie dostają zdania o tytule.
@@ -367,13 +371,12 @@ def _z_tytulu(tytul: str | None, *, podatek: bool) -> tuple[str | None, str | No
     niemiesieczny = _OKRES_NIEMIESIECZNY.search(znorm) is not None
     rodzaj_wplaty: str | None
     okres: str | None
-    if klasy == {"vat"} and len(kwartaly) == 1 and not okresy:
-        # Kwartalny VAT (symbol JPK-V7K albo VAT-7K z okresem kwartału) to
-        # poprawny tytuł kwartalnika, nie dopłata zapisana jako zaliczka
-        # miesięczna — rodzaj i okres idą do propozycji tak samo jak przy
-        # miesięcznym JPK-V7M. Bez klasy `vat` okres kwartału niczego nie
-        # wnosi: zaliczki PIT i CIT są miesięczne.
-        rodzaj_wplaty = "vat"
+    if klasy in ({"vat"}, {"zaliczka_pit"}) and len(kwartaly) == 1 and not okresy:
+        # Kwartalny VAT (symbol JPK-V7K albo VAT-7K z okresem kwartału) i kwartalna zaliczka PIT (`PPL 26K01`,
+        # `PIT 26K01`) to poprawne tytuły, nie zaliczka miesięczna: rodzaj i okres idą do propozycji tak samo
+        # jak przy miesięcznym tytule. Okres to miesiąc 3, 6, 9 albo 12 kwartału, za który płatna jest zaliczka
+        # (art. 44 ust. 6 ustawy o PIT). Zaliczka CIT jest tylko miesięczna, bo program nie liczy kwartalnej.
+        rodzaj_wplaty = next(iter(klasy))
         okres = next(iter(kwartaly))
     else:
         rodzaj_wplaty = next(iter(klasy)) if len(klasy) == 1 and not niemiesieczny else None

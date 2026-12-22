@@ -192,6 +192,8 @@ def _tytul_kodu(
             kwartal=(miesiac - 1) // 3 + 1,
             nip=cfg.firma_nip,
         )
+    if rodzaj == wplaty.RODZAJ_ZALICZKA_PIT:
+        return uslugi_podatki.tytul_zaliczki_pit(cfg, conn, okres, cfg.firma_nip)
     return podatki_mikrorachunek.tytul_przelewu(
         symbol, rok=rok, miesiac=miesiac, nip=cfg.firma_nip
     )
