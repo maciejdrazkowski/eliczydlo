@@ -1653,6 +1653,43 @@ def test_anulowanie_przemieszczenia_na_stronie_zdejmuje_wpis_z_jpk(
     ) == 1
 
 
+@pokrywa_mutacje("zapisz_przemieszczenie", "zapisz_dowod_przemieszczenia")
+@JDG
+def test_dowod_wywozu_na_stronie_wpisuje_sie_w_wiersz_wdt(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    oznacz_profil_vat(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji)).status_code == 200
+    assert wiersz(ustawienia, "SELECT dowod_wywozu_data FROM rejestr_vat_przemieszczenie") == (None,)
+
+    # Pusty dokument to odmowa przed zapisem: wiersz zostaje bez dowodu.
+    klient.post(
+        "/faktury-zakup/przemieszczenie/dowod",
+        data={
+            **_podstawa(csrf_sesji, "token-dowod-przemieszczenia-zle"),
+            "dowod": "WEW/2027/0001",
+            "data_otrzymania": "2027-05-10",
+            "dokument": "  ",
+        },
+    )
+    assert wiersz(ustawienia, "SELECT dowod_wywozu_data FROM rejestr_vat_przemieszczenie") == (None,)
+
+    odp = klient.post(
+        "/faktury-zakup/przemieszczenie/dowod",
+        data={
+            **_podstawa(csrf_sesji, "token-dowod-przemieszczenia"),
+            "dowod": "WEW/2027/0001",
+            "data_otrzymania": "2027-05-10",
+            "dokument": "CMR 2027/05/0042",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano dowód wywozu do WEW/2027/0001" in odp.text
+    assert wiersz(
+        ustawienia, "SELECT dowod_wywozu_data, dowod_wywozu_dokument FROM rejestr_vat_przemieszczenie"
+    ) == ("2027-05-10", "CMR 2027/05/0042")
+
+
 @pokrywa_mutacje("zapisz_call_off", "powrot_call_off", "anuluj_call_off", "anuluj_zdarzenie_call_off")
 @JDG
 def test_anulowanie_powrotu_i_wysylki_na_stronie_zostaje_w_bazie(
