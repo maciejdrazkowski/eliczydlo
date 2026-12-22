@@ -342,7 +342,10 @@ def test_nip_z_myslnikami_w_polu_jest_zgodny_z_fraza_bez_myslnikow(klient, csrf_
 
 def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str, nabywca_nip: str = NIP) -> int:
     """ZAL offline na zamówienie 1 000,00 zł netto, czyli 1 230,00 zł brutto."""
-    wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
+    # Domyślny rachunek jest tylko jeden (unikalny indeks `uq_rachunek_bankowy_domyslny`), więc drugie wywołanie
+    # w tej samej bazie go nie wstawia.
+    if baza_ksiegowa.execute("SELECT 1 FROM rachunek_bankowy WHERE domyslny = 1").fetchone() is None:
+        wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
     if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026, "poczatkowy"):
         kpir_model.zapisz_remanent_poczatkowy(
             baza_ksiegowa, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")

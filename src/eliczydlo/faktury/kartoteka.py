@@ -33,7 +33,7 @@ from typing import Any
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.faktury.model import PozycjaFaktury, podsumuj_pozycje, sprawdz_tryb_stawek
+from eliczydlo.faktury.model import STAWKI_ZAGRANICZNE, PozycjaFaktury, podsumuj_pozycje, sprawdz_tryb_stawek
 
 #: Klucze jednego wiersza pozycji w kształcie formularza (`klienci
 #: .formularze_faktury.WierszPozycji`); taka lista idzie do JSON-a
@@ -313,7 +313,8 @@ def wiersz_pozycji(pozycja: PozycjaKartoteki, ilosc: str) -> dict[str, Any]:
         "nazwa": pozycja.nazwa,
         "ilosc": ilosc,
         "jm": pozycja.jm,
-        "cena_netto": str(pozycja.cena_netto),
+        # Przecinek, jak w formularzu: zapis z kropką (6.459) czytany jako tysiące odmawiałby szablonu.
+        "cena_netto": str(pozycja.cena_netto).replace(".", ","),
         "stawka_vat": pozycja.stawka_vat,
         "zalacznik_15": pozycja.zalacznik_15,
     }
@@ -419,12 +420,6 @@ def _pozycje_szablonu_z_tekstu(tekst: str) -> tuple[dict[str, Any], ...]:
     return tuple(wiersze)
 
 
-#: Stawki, które przy każdej fakturze wymagają odpowiedzi człowieka (np I: czy nabywca rozlicza podatek;
-#: 0 WDT: czy wystawiający jest pośrednikiem). Szablon takiej odpowiedzi nie przechowuje, więc plan z szablonu
-#: zawsze odmówiłby przy zatwierdzeniu. Odmowa przy zapisie szablonu, a nie dopiero przy każdym terminie.
-STAWKI_WYMAGAJACE_ODPOWIEDZI = ("np I", "0 WDT")
-
-
 def _pozycje_szablonu_do_tekstu(pozycje: tuple[dict[str, Any], ...] | list[dict[str, Any]]) -> str:
     if not pozycje:
         raise NieprawidloweDaneError(
@@ -438,12 +433,13 @@ def _pozycje_szablonu_do_tekstu(pozycje: tuple[dict[str, Any], ...] | list[dict[
                 kod="kartoteka.zle_dane",
             )
         stawka = str(wiersz.get("stawka_vat", ""))
-        if stawka in STAWKI_WYMAGAJACE_ODPOWIEDZI:
+        # Plan z szablonu zawsze idzie do nabywcy z Polski (NIP). Stawka zagraniczna wymaga nabywcy spoza kraju,
+        # którego szablon nie niesie, więc zatwierdzenie takiego planu zawsze by odmówiło. Odmowa przy zapisie.
+        if stawka in STAWKI_ZAGRANICZNE:
             raise NieprawidloweDaneError(
-                f"Pozycja {numer} szablonu: stawka „{stawka}” wymaga odpowiedzi przy każdej fakturze "
-                "(np I: czy nabywca rozlicza podatek; 0 WDT: czy wystawiający jest pośrednikiem), "
-                "a szablon jej nie przechowa. Taką fakturę wystaw zwykłym formularzem (`faktury wystaw`) "
-                "albo z planu „podobnej”.",
+                f"Pozycja {numer} szablonu: stawka „{stawka}” jest zagraniczna. Szablon cykliczny jest tylko "
+                "krajowy (nabywca z NIP), a taka stawka wymaga nabywcy spoza kraju. Taką fakturę wystaw "
+                "zwykłym formularzem (`faktury wystaw`).",
                 kod="kartoteka.zle_dane",
             )
         _napis("nazwa pozycji", wiersz.get("nazwa"), maks=512)

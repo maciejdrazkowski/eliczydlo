@@ -20,8 +20,9 @@ from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from types import SimpleNamespace
@@ -236,6 +237,7 @@ def test_zakup_zagraniczny_bez_wyboru_odliczenia_zwraca_none_do_uslugi(qtbot, wa
     cfg, watek, _sciezka = watek_gotowy
     dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
     qtbot.addWidget(dialog)
+    dialog._niezaplacona.setChecked(True)  # bez daty zapłaty i bez znacznika parametry() odmawiają
     assert dialog.parametry()["odliczenie"] is None
     dialog._odliczenie.setCurrentIndex(dialog._odliczenie.findData("proporcja-art90"))
     assert dialog.parametry()["odliczenie"] == "proporcja-art90"
@@ -246,6 +248,7 @@ def test_dialog_zakupu_zagranicznego_nie_zgaduje_potwierdzenia_art_28b(qtbot, wa
     cfg, watek, _sciezka = watek_gotowy
     dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
     qtbot.addWidget(dialog)
+    dialog._niezaplacona.setChecked(True)
     assert dialog.parametry()["potwierdzam_art_28b"] is False
     dialog._potwierdz_art_28b.setChecked(True)
     assert dialog.parametry()["potwierdzam_art_28b"] is True
@@ -257,6 +260,7 @@ def test_dialog_dostawy_art17_nie_zgaduje_stawki_ani_oswiadczenia(qtbot, watek_g
     cfg, watek, _sciezka = watek_gotowy
     dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
     qtbot.addWidget(dialog)
+    dialog._niezaplacona.setChecked(True)
     assert dialog.parametry()["towar_art17"] is False
     assert dialog.parametry()["stawka_vat"] is None
     assert dialog.parametry()["oswiadczenie_art17"] is None
@@ -667,3 +671,69 @@ def test_przycisk_magazynu_call_off_zapisuje_wysylke(
     assert [(*w[:6], Decimal(w[6])) for w in wiersze] == [
         ("Muster GmbH", "DE987654321", "DE", "2027-01-10", "2027-01-10", "2028-01-10", Decimal("15000"))
     ]
+
+
+def test_dialog_zakupu_zagranicznego_bez_daty_i_znacznika_odmawia(qtbot, watek_gotowy):
+    """Pusta data zapłaty bez znacznika „niezapłacona” to odmowa, a nie domyślna data (reguła 5). Data albo
+    znacznik przepuszczają pole, a zaznaczony znacznik czyści datę zapłaty."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    with pytest.raises(NieprawidloweDaneError, match="zapłaty"):
+        dialog.parametry()
+    dialog._data_zaplaty.setDate(QDate(2026, 9, 8))
+    assert dialog.parametry()["data_zaplaty"] == "2026-09-08"
+    dialog._niezaplacona.setChecked(True)
+    assert dialog.parametry()["data_zaplaty"] == ""
+
+
+def test_dialog_zakupu_zagranicznego_accept_bez_daty_zostawia_okno_z_danymi(qtbot, watek_gotowy, monkeypatch):
+    """Odmowa przy braku daty zapłaty i znacznika idzie w `accept()`: okno nie zamyka się, a wpisane pola zostają."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    _wypelnij_dialog(dialog, z_kursem=False)
+    dialog._data_zaplaty.wyczysc_wybor()
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: komunikaty.append(a[2]))
+
+    dialog.accept()
+
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert len(komunikaty) == 1
+    assert "zapłaty" in komunikaty[0]
+    assert dialog._numer.text() == _NUMER
+    assert dialog._netto.text() == "180,00"
+
+
+def test_dialog_zakupu_zagranicznego_accept_z_data_albo_znacznikiem_zamyka_okno(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek, _sciezka = watek_gotowy
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: komunikaty.append(a[2]))
+
+    z_data = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(z_data)
+    _wypelnij_dialog(z_data, z_kursem=False)
+    z_data.accept()
+    assert z_data.result() == QDialog.DialogCode.Accepted
+
+    z_znacznikiem = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(z_znacznikiem)
+    _wypelnij_dialog(z_znacznikiem, z_kursem=False)
+    z_znacznikiem._data_zaplaty.wyczysc_wybor()
+    z_znacznikiem._niezaplacona.setChecked(True)
+    z_znacznikiem.accept()
+    assert z_znacznikiem.result() == QDialog.DialogCode.Accepted
+    assert komunikaty == []
+
+
+def test_opis_okna_zakupu_zagranicznego_nie_podaje_stalej_stawki_23(qtbot, watek_gotowy):
+    """Opis okna mówi, że podatek liczy się stawką wybraną w formularzu (23, 8 albo 5 %), a nie zapowiada stałej
+    23 %. Stawki nie wolno podać za właściciela: import usług i dostawa towaru z art. 17 wymagają wyboru."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    opis = " ".join(etykieta.text() for etykieta in dialog.findChildren(QLabel) if "Import usług" in etykieta.text())
+
+    assert "stawką wybraną niżej" in opis
+    assert "23" not in opis

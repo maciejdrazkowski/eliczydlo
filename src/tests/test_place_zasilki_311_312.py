@@ -538,13 +538,9 @@ def test_312_limit_art_33_liczy_dni_po_osobie_a_nie_po_umowie(tmp_path, conn, ko
     # drugiej umowie tej samej osoby to 60 dni, czyli wolno. Sierpień 1 dzień daje 61: odmowa. Na umowie B
     # są tylko 31 dni, więc liczenie po umowie przepuściłoby ten zasiłek.
     cfg = _cfg(tmp_path)
-    umowa_a = _opiekun(cfg, conn, kontekst)
-    osoba = conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_a,)).fetchone()[0]
-    umowa_b = conn.execute(
-        "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, kod_tytulu, kup, pit2, ppk) "
-        "VALUES (?, 'umowa_o_prace', '2026-07-01', '011000', 'podstawowe', 0, 'nie_uczestniczy')",
-        (osoba,),
-    ).lastrowid
+    # Umowy u tego samego płatnika nie mogą na siebie nachodzić (migracja 0268), więc są następujące po sobie.
+    umowa_a = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Opiekun", obowiazuje_do_tekst="2026-06-30")
+    umowa_b = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Opiekun", obowiazuje_od_tekst="2026-07-01")
     kwargs = dict(kod_swiadczenia="312", rodzaj_opieki="dziecko_do_8", inni_czlonkowie_moga_opiekowac=False)
     uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg, conn, kontekst=kontekst, umowa_id=umowa_a, miesiac_naleznosci="2026-03",
@@ -1096,7 +1092,8 @@ def test_wyrownanie_w_miesiacu_wyplaty_dra_odmawia_bez_pliku_zrodlo_nie_podaje_o
             wyrownanie_do_100=True,
         ),
     )
-    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    # DRA odmawia za umowę z kodem, której nie ma na zatwierdzonej liście za grudzień, więc lista ma wszystkie 21 osób.
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")] + [(u, "5000.00") for u in umowy[1:]])
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=DZIS)
     assert blad.value.kod == "zus.wyrownanie_rsa"
@@ -1315,7 +1312,7 @@ def test_wyrownanie_798_18_ta_sama_kwota_w_liscie_pit_i_odmowie_rsa_dra(tmp_path
         miesiac_naleznosci="2026-12",
         data_porodu_tekst="2025-11-20",
     )
-    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")] + [(u, "5000.00") for u in umowy[1:]])
     zasilek_listy = conn.execute(
         "SELECT p.zasilek_platnika FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "WHERE l.miesiac_naleznosci = '2026-12' AND p.umowa_placowa_id = ?",
@@ -1416,7 +1413,7 @@ def test_cofniecie_wniosku_bez_wpisu_zeruje_wyrownanie_i_odblokowuje_dra(tmp_pat
         "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
     ).fetchall() == [(None, None)]
     assert uslugi_place.nieobecnosci_miesiaca_dra(conn, "2027-01") == ()
-    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")] + [(u, "5000.00") for u in umowy[1:]])
     wynik_dra = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=DZIS)
     assert wynik_dra.okres == "2027-01"
     assert wynik_dra.sciezka.exists()

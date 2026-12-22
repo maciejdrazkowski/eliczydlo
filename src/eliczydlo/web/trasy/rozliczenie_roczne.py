@@ -13,7 +13,7 @@ formularza; Caddy ma osobny `handle` z 12 MiB), rozszerzenia z
 `polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH`; bajty i nazwę oddajemy
 adapterowi `zarejestruj_zalacznik_roczny_z_bajtow`, który decyduje, gdzie
 plik ląduje i czy zawartość zgadza się z rozszerzeniem. Dokument dostaje
-datę roku, więc pojawia się na liście „Załączniki roczne” tego roku.
+podaną w formularzu datę z wybranego roku, więc pojawia się na liście „Załączniki roczne” tego roku.
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.bledy import DuplikatDokumentuError
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
     LIMIT_ZALACZNIK_ROCZNY,
@@ -202,6 +201,7 @@ async def dodaj_zalacznik(
     plik: UploadFile = File(...),
     token_operacji: str = Form(""),
     rok: str = Form(""),
+    data_dokumentu: str = Form(""),
 ) -> Response:
     nazwa, bajty = await wczytaj_plik(
         plik, limit=LIMIT_ZALACZNIK_ROCZNY, rozszerzenia=set(polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH)
@@ -212,20 +212,20 @@ async def dodaj_zalacznik(
             rok_i = rok_z_napisu(rok, kon.rok_biezacy)
 
             def wykonaj() -> dict[str, Any]:
-                try:
-                    polecenia.zarejestruj_zalacznik_roczny_z_bajtow(
-                        kon.cfg,
-                        kon.conn,
-                        rok_i,
-                        nazwa,
-                        bajty,
-                        kontekst=kon.kontekst(f"strona: załącznik roczny {rok_i}: {nazwa}"),
-                    )
-                except DuplikatDokumentuError as duplikat:
-                    return {"tekst": f"Ten plik już jest w rejestrze: {duplikat}"}
+                # Duplikat (DuplikatDokumentuError) jest odmową domeny: `operacje.jednorazowo`
+                # pokaże go jako blad, nie jako sukces.
+                polecenia.zarejestruj_zalacznik_roczny_z_bajtow(
+                    kon.cfg,
+                    kon.conn,
+                    rok_i,
+                    nazwa,
+                    bajty,
+                    data_dokumentu,
+                    kontekst=kon.kontekst(f"strona: załącznik roczny {rok_i}: {nazwa}"),
+                )
                 return {
-                    "tekst": f"Plik „{nazwa}” skopiowano do katalogu roku i wpisano do rejestru dokumentów z datą roku. "
-                    "Pojawi się na liście „Załączniki roczne”."
+                    "tekst": f"Plik „{nazwa}” wszedł do rejestru dokumentów z datą {data_dokumentu.strip()}. "
+                    f"Pojawi się na liście „Załączniki roczne” roku {rok_i}."
                 }
 
             # Odmowa zwalnia token: adapter sprawdza rozszerzenie, pusty plik i sygnaturę, zanim zapisze bajty,

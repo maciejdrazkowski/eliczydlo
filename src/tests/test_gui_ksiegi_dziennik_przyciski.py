@@ -89,6 +89,55 @@ def test_przycisk_wydruk_zapisuje_plik_dziennika(qtbot, spolka, pomost_zadan):
         watek.wait()
 
 
+def test_osoba_idzie_do_okresu_wybranego_na_liscie(qtbot, spolka, pomost_zadan, monkeypatch):
+    """Dwa okresy, na liście wybrany starszy (2027): osoba zapisuje się od 2027-01-01, a nie od początku
+    ostatniego okresu (2028). Pytanie pokazuje daty wybranego okresu."""
+    conn = db.polacz(spolka.sciezka("baza_danych"))
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy(reason="drugi okres w oknie", nip=NIP_TESTOWY),
+            nazwa="2028",
+            data_od=date(2028, 1, 1),
+            data_do=date(2028, 12, 31),
+        )
+        okres_2027 = next(o for o in uslugi_ksiegi.okresy(conn) if o.data_od == _START)
+    finally:
+        conn.close()
+
+    pytania: list[str] = []
+
+    class _OknoNazwy:
+        @staticmethod
+        def getText(_rodzic: object, _tytul: str, tekst: str, *_a: object, **_k: object) -> tuple[str, bool]:
+            pytania.append(tekst)
+            return ("Jan Próbny", True)
+
+    monkeypatch.setattr(dziennik_modul, "QInputDialog", _OknoNazwy)
+    ekran, watek = _ekran(qtbot, pomost_zadan, spolka)
+    try:
+        ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._lista_okresow.count() == 2, timeout=10000)
+        ekran._lista_okresow.setCurrentIndex(ekran._lista_okresow.findData(okres_2027.id))
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=10000,
+            check_params_cb=_wynik_zlecenia(dziennik_modul._POL_OSOBA),
+        ):
+            ekran._przycisk_osoba.click()
+
+        assert "2027-01-01" in pytania[0]
+        conn = db.polacz(spolka.sciezka("baza_danych"))
+        try:
+            wskazania = uslugi_ksiegi.osoby_ksiag(conn)
+        finally:
+            conn.close()
+        assert [(w.nazwa, w.od) for w in wskazania] == [("Jan Próbny", _START)]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_przycisk_osoba_zapisuje_wskazanie_od_poczatku_okresu(
     qtbot, spolka, pomost_zadan, monkeypatch
 ):

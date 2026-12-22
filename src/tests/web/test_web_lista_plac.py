@@ -12,6 +12,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.core import db
 from eliczydlo.web.formaty import kwota_do_przelewu
 from eliczydlo.kpir import model as kpir_model
 from tests.conftest import czas_pracy_tak, kontekst_testowy
@@ -20,7 +21,7 @@ from tests.test_place_lista import _historia_12
 from tests.test_zus_kedu_platnika import _osoba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tabele
-from tests.web.pomocnicze_ekranow import TOKEN, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
 from tests.web.pomocnicze_miesiaca import uruchom_cli
 
 PESEL = "90010100009"
@@ -428,6 +429,23 @@ def test_usuniecie_pozycji_roboczej_listy_i_odmowa_dla_zatwierdzonej(klient, kon
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [(1,)]
 
 
+@pokrywa_mutacje("ustaw_rodzaj_pozycji_listy_plac")
+def test_rodzaj_pozycji_z_strony_odmawia_gdy_rodzaj_jest_zapisany(klient, konto, csrf_sesji, ustawienia):
+    """Pozycja ma rodzaj z chwili naliczenia, więc strona go nie nadpisuje: odmowa, a rodzaj w bazie zostaje."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    # Pozycja z `_przygotuj_liste` jest jedyna: druga pozycja tej samej umowy na tej liście to odmowa (UNIQUE).
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    rodzaj_przed = wiersze(ustawienia, "SELECT rodzaj_umowy FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,))
+
+    odp = klient.post(
+        f"{URL}/pozycja-rodzaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "rp2", "pozycja_id": str(pozycja_id), "rodzaj": "umowa_zlecenia"},
+    )
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "ma już rodzaj" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj_umowy FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == rodzaj_przed
+
+
 @pokrywa_mutacje("usun_liste_plac")
 def test_usuniecie_roboczej_listy_w_bazie_i_odmowa_zatwierdzonej(klient, konto, csrf_sesji, ustawienia):
     lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
@@ -740,6 +758,26 @@ def test_przycisk_zatwierdzenia_nazywa_liste_numerem_i_miesiacem(klient, konto, 
     odp = klient.get(f"{URL}?lista={lista_id}")
 
     assert "Zatwierdź listę nr 11/2026 za 2026-11" in odp.text
+
+
+def test_strona_pokazuje_rodzaj_pozycji_a_brak_z_numerem_i_osobne_pole_numeru(klient, konto, csrf_sesji, ustawienia):
+    """Uwagi 14 i 18 (strona). Kolumna „Rodzaj” pokazuje rodzaj pozycji. Pozycja bez rodzaju (sprzed migracji 0343)
+    pokazuje „brak (wpisz), pozycja nr N”. Formularz wpisu rodzaju ma pole numeru z prefiksem `rodzaj-`, a na stronie
+    jest jedno pole o id `pozycja_id` (formularz usuwania), nie dwa."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
+    try:
+        polaczenie.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL WHERE id = ?", (pozycja_id,))
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+
+    strona = klient.get(f"{URL}?lista={lista_id}")
+
+    assert f"brak (wpisz), pozycja nr {pozycja_id}" in strona.text
+    assert strona.text.count('id="pozycja_id"') == 1, strona.text
+    assert 'id="rodzaj-pozycja_id"' in strona.text
 
 
 def test_przycisk_zaksiegowania_nazywa_zatwierdzona_liste_numerem_i_miesiacem(klient, konto, csrf_sesji, ustawienia):

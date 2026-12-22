@@ -84,6 +84,8 @@ def test_okno_potwierdza_i_cofa_zerowa_sprzedaz_przez_watek(
     """Okno zapisuje zerową sprzedaż za rok przez wątek tą samą funkcją co CLI i cofa ją tak samo."""
     ekran = _ekran(qtbot, watek_gotowy, pomost_zadan)
     monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2026, True))
+    # Po zapisie okno pokazuje komunikat z rokiem; prawdziwe okno modalne zatrzymałoby test.
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
 
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZEROWA, timeout=5000):
         ekran._potwierdz_zerowa_sprzedaz()
@@ -93,6 +95,29 @@ def test_okno_potwierdza_i_cofa_zerowa_sprzedaz_przez_watek(
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZEROWA_COFNIJ, timeout=5000):
         ekran._cofnij_zerowa_sprzedaz()
     assert _z_dysku(tmp_path / "test.db", lambda c: c.execute("SELECT COUNT(*) FROM zerowa_sprzedaz_vat").fetchone()[0]) == 0
+
+
+def test_okno_mowi_za_ktory_rok_zapisano_i_cofnieto_zerowa_sprzedaz(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Po zapisaniu i cofnięciu zerowej sprzedaży okno mówi, za który rok, jak CLI. Ekran nie ma tabeli
+    ani kafelka, który by to pokazał, więc bez komunikatu nie widać, czy i za jaki rok zapisano potwierdzenie.
+
+    MUTACJA-DOWÓD: usunięcie gałęzi `_POL_ZEROWA` w `_wynik_gotowy` zostawia `pokazane` puste i asercja czerwieni się."""
+    ekran = _ekran(qtbot, watek_gotowy, pomost_zadan)
+    pokazane: list[str] = []
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2026, True))
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: pokazane.append(a[2]))
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZEROWA, timeout=5000):
+        ekran._potwierdz_zerowa_sprzedaz()
+    qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
+    assert pokazane[-1] == "Zerowa sprzedaż VAT za 2026 r. zapisana. Rozliczenie kwartalne liczy ją jako zero."
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZEROWA_COFNIJ, timeout=5000):
+        ekran._cofnij_zerowa_sprzedaz()
+    qtbot.waitUntil(lambda: len(pokazane) == 2, timeout=5000)
+    assert pokazane[-1] == "Potwierdzenie zerowej sprzedaży za 2026 r. cofnięte."
 
 
 def test_okno_pokazuje_zapisany_kurs_i_brak_kursu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):

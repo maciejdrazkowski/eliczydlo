@@ -507,6 +507,45 @@ def test_formularz_wplaty_przyjmuje_doplate_z_zeznania(klient, csrf_sesji, baza_
     assert wiersze(baza_ksiegowa, "SELECT rodzaj, okres FROM wplata") == [("doplata_z_zeznania", "2026-12")]
 
 
+def test_poprawiona_wplata_po_odmowie_zapisuje_sie_tym_samym_tokenem(klient, csrf_sesji, baza_ksiegowa):
+    """Odmowa sprzed zapisu (dopłata z zeznania w okresie miesięcznym) zwalnia token. Poprawiony formularz z tym
+    samym tokenem zapisuje wpłatę. Bez zwolnienia dostawał starą odmowę i wpłaty nie było."""
+    zla = klient.post(
+        "/podatki/wplata",
+        data=_wplata(csrf_sesji, rodzaj="doplata_z_zeznania", okres="2026-08", kwota_wplaty="1234,56"),
+    )
+    assert zla.status_code == 200 and 'class="blad"' in zla.text
+
+    dobra = klient.post(
+        "/podatki/wplata",
+        data=_wplata(
+            csrf_sesji,
+            rodzaj="doplata_z_zeznania",
+            okres="2026-12",
+            data_wplaty="2027-04-20",
+            kwota_wplaty="1234,56",
+        ),
+    )
+    assert dobra.status_code == 200 and "Zapisano wpłatę" in dobra.text
+    assert "nic nie zapisano drugi raz" not in dobra.text
+    assert wiersze(baza_ksiegowa, "SELECT rodzaj, okres FROM wplata") == [("doplata_z_zeznania", "2026-12")]
+
+
+@pokrywa_mutacje("ustal_okres_wplaty_cit")
+def test_odmowa_wskazania_okresu_zwalnia_token_i_drugie_wyslanie_to_nowa_proba(klient, csrf_sesji, baza_ksiegowa):
+    """Odmowa wskazania okresu (wpłata PIT nie jest zaliczką CIT) zwalnia token. Drugie wysłanie z tym samym
+    tokenem i innym okresem to nowa próba, a nie powtórka starej odmowy."""
+    assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji)).status_code == 200
+    (id_wplaty,) = wiersze(baza_ksiegowa, "SELECT id FROM wplata")[0]
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "o", "id_wplaty": str(id_wplaty)}
+
+    pierwsza = klient.post("/podatki/wplata/okres", data={**dane, "okres_obrotowy": "1"})
+    druga = klient.post("/podatki/wplata/okres", data={**dane, "okres_obrotowy": "2"})
+
+    assert "tylko przy zaliczce CIT" in pierwsza.text and "tylko przy zaliczce CIT" in druga.text
+    assert "nic nie zapisano drugi raz" not in druga.text
+
+
 def test_zapis_doplaty_pokazuje_tytul_przelewu_wg_formy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Po zapisie dopłaty strona pokazuje tytuł przelewu z formularzem zależnym od formy na
     koniec roku (liniowy: PIT-36L, okres RRR), ten sam co CLI i okno."""

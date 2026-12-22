@@ -387,3 +387,213 @@ def test_rozjazd_pokazuje_walute_wyciagu_a_nie_zlote(conn, waluta, tekst, zl_w_o
     assert rozjazdy[0].roznica_tekst == tekst
     assert tekst in rozjazdy[0].opis
     assert ("zł" in rozjazdy[0].opis) is zl_w_opisie
+
+
+def test_ciag_liczy_sie_osobno_dla_kazdej_waluty_i_wykrywa_rozjazd_w_pln(conn):
+    """PLN, EUR, PLN na jednym rachunku. Ciąg w PLN to wyciąg 1 i 3: zamknięcie 1 100,00 zł, otwarcie 1 150,00 zł,
+    więc rozjazd 1 150,00 - 1 100,00 = 50,00 zł. Wyciąg w EUR stoi między nimi, ale jest jedynym w swoim ciągu,
+    więc nie daje rozjazdu. Przed poprawką każda zmiana waluty zrywała ciąg i rozjazd znikał."""
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT1",
+        data_zamkniecia="2026-08-31",
+        saldo_otwarcia=Decimal("1000.00"),
+        saldo_zamkniecia=Decimal("1100.00"),
+        waluta="PLN",
+    )
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT2",
+        data_zamkniecia="2026-09-15",
+        saldo_otwarcia=Decimal("500.00"),
+        saldo_zamkniecia=Decimal("600.00"),
+        waluta="EUR",
+    )
+    pln_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT3",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("1150.00"),
+        saldo_zamkniecia=Decimal("1200.00"),
+        kwoty=(Decimal("50.00"),),
+        waluta="PLN",
+    )
+
+    rozjazdy = bank_salda.rozjazdy(conn)
+
+    assert len(rozjazdy) == 1
+    assert rozjazdy[0].wyciag_id == pln_id
+    assert rozjazdy[0].roznica == Decimal("50.00")
+    assert rozjazdy[0].poprzedni_wyciag_id is not None
+
+
+def test_wyciag_bez_waluty_na_rachunku_z_jedna_waluta_nie_daje_rozjazdu_przy_zgodnych_saldach(conn):
+    """NULL, PLN, NULL na jednym rachunku. Wyciąg bez waluty dołącza do jedynej znanej waluty rachunku, więc ciąg to
+    0 -> 600 (wyciąg 1), 600 -> 700 (PLN), 700 -> 800 (wyciąg 3). Każde otwarcie zgadza się z zamknięciem poprzednika."""
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT1",
+        data_zamkniecia="2026-08-31",
+        saldo_otwarcia=Decimal("500.00"),
+        saldo_zamkniecia=Decimal("600.00"),
+    )
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT2",
+        data_zamkniecia="2026-09-15",
+        saldo_otwarcia=Decimal("600.00"),
+        saldo_zamkniecia=Decimal("700.00"),
+        waluta="PLN",
+    )
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT3",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("700.00"),
+        saldo_zamkniecia=Decimal("800.00"),
+    )
+
+    assert bank_salda.rozjazdy(conn) == ()
+
+
+def test_wyciag_bez_waluty_z_niezgodnym_otwarciem_daje_rozjazd_wobec_jedynej_waluty(conn):
+    """Ten sam rachunek co wyżej, ale wyciąg 3 otwiera się na 750,00 zamiast 700,00. Ciąg to NULL, PLN, NULL, więc
+    rozjazd 750,00 - 700,00 = 50,00 jest na wyciągu 3 wobec wyciągu PLN."""
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT1",
+        data_zamkniecia="2026-08-31",
+        saldo_otwarcia=Decimal("500.00"),
+        saldo_zamkniecia=Decimal("600.00"),
+    )
+    pln_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT2",
+        data_zamkniecia="2026-09-15",
+        saldo_otwarcia=Decimal("600.00"),
+        saldo_zamkniecia=Decimal("700.00"),
+        waluta="PLN",
+    )
+    niezgodny_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT3",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("750.00"),
+        saldo_zamkniecia=Decimal("800.00"),
+        kwoty=(Decimal("50.00"),),
+    )
+
+    rozjazdy = bank_salda.rozjazdy(conn)
+
+    assert len(rozjazdy) == 1
+    assert (rozjazdy[0].wyciag_id, rozjazdy[0].poprzedni_wyciag_id) == (niezgodny_id, pln_id)
+    assert rozjazdy[0].roznica == Decimal("50.00")
+
+
+def test_wyciag_bez_waluty_przy_dwoch_walutach_jest_niesprawdzony_i_nie_dopinany(conn):
+    """Rachunek z wyciągiem w PLN i w EUR oraz wyciągiem bez waluty. Wyciąg bez waluty ma otwarcie 600,00, zgodne
+    z zamknięciem PLN, ale program nie wie, że to PLN, więc nie zgaduje. Pokazuje go jako niesprawdzony bez poprzednika."""
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT1",
+        data_zamkniecia="2026-08-31",
+        saldo_otwarcia=Decimal("500.00"),
+        saldo_zamkniecia=Decimal("600.00"),
+        waluta="PLN",
+    )
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT2",
+        data_zamkniecia="2026-09-15",
+        saldo_otwarcia=Decimal("100.00"),
+        saldo_zamkniecia=Decimal("150.00"),
+        kwoty=(Decimal("60.00"),),
+        waluta="EUR",
+    )
+    bez_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT3",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("600.00"),
+        saldo_zamkniecia=Decimal("650.00"),
+        kwoty=(Decimal("50.00"),),
+    )
+
+    rozjazdy = bank_salda.rozjazdy(conn)
+
+    assert len(rozjazdy) == 1
+    assert rozjazdy[0].wyciag_id == bez_id
+    assert rozjazdy[0].poprzedni_wyciag_id is None
+    assert rozjazdy[0].roznica is None
+    assert rozjazdy[0].roznica_tekst == "nie sprawdzono"
+    assert "PLN" in rozjazdy[0].opis and "EUR" in rozjazdy[0].opis
+    assert "nie dopina" in rozjazdy[0].opis
+
+
+def test_niesprawdzonego_wyciagu_bez_poprzednika_nie_da_sie_rozstrzygnac_para(conn):
+    """Brak pary oznacza, że tabela decyzji nie ma gdzie zapisać rozstrzygnięcia. Usługa odmawia czytelnie,
+    zamiast próbować zapisać wiersz z pustym poprzednikiem (kolumna jest NOT NULL)."""
+    oznacz_podmiot(conn)
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT1",
+        data_zamkniecia="2026-08-31",
+        saldo_otwarcia=Decimal("500.00"),
+        saldo_zamkniecia=Decimal("600.00"),
+        waluta="PLN",
+    )
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT2",
+        data_zamkniecia="2026-09-15",
+        saldo_otwarcia=Decimal("100.00"),
+        saldo_zamkniecia=Decimal("150.00"),
+        kwoty=(Decimal("60.00"),),
+        waluta="EUR",
+    )
+    bez_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT3",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("600.00"),
+        saldo_zamkniecia=Decimal("650.00"),
+        kwoty=(Decimal("50.00"),),
+    )
+
+    with pytest.raises(BankError) as wyjatek:
+        uslugi_bank.rozstrzygnij_rozjazd_salda(
+            conn, bez_id, uzasadnienie="test", kontekst=kontekst_testowy("salda bez poprzednika")
+        )
+    assert wyjatek.value.kod == "bank.rozjazd_bez_poprzednika"
+    assert conn.execute("SELECT COUNT(*) FROM bank_rozjazd_decyzja").fetchone()[0] == 0
+
+
+def test_naprawa_w_skrzynce_rozni_trzy_przypadki_rozjazdu():
+    """Skrzynka podaje inną drogę naprawy w zależności od rodzaju rozjazdu. Wyciąg bez poprzednika (plik bez waluty
+    na rachunku z kilkoma walutami) nie ma czego importować ani rozstrzygać poleceniem, więc wskazówka mówi o walucie.
+    Uścięty poprzednik (`roznica` None) potrzebuje pełnego pliku, a rozjazd kwoty brakującego wyciągu albo rozstrzygnięcia.
+    Każda wskazówka z poleceniem rozstrzygnięcia podaje je dla właściwego wyciągu."""
+    from eliczydlo.uslugi import skrzynka
+
+    bez_poprzednika = bank_salda.RozjazdSalda(
+        wyciag_id=7, poprzedni_wyciag_id=None, rachunek_wlasny="PL0", numer=None, data_zamkniecia=None,
+        saldo_otwarcia=Decimal("600.00"), saldo_zamkniecia=None, roznica=None, opis="", waluta=None,
+        roznica_tekst="nie sprawdzono",
+    )
+    uciety = bank_salda.RozjazdSalda(
+        wyciag_id=8, poprzedni_wyciag_id=3, rachunek_wlasny="PL0", numer=None, data_zamkniecia=None,
+        saldo_otwarcia=Decimal("600.00"), saldo_zamkniecia=None, roznica=None, opis="", waluta="PLN",
+        roznica_tekst="nie sprawdzono",
+    )
+    kwota = bank_salda.RozjazdSalda(
+        wyciag_id=9, poprzedni_wyciag_id=3, rachunek_wlasny="PL0", numer=None, data_zamkniecia=None,
+        saldo_otwarcia=Decimal("750.00"), saldo_zamkniecia=Decimal("700.00"), roznica=Decimal("50.00"), opis="",
+        waluta="PLN", roznica_tekst="50,00 zł",
+    )
+
+    assert "salda rozstrzygnij" not in skrzynka._naprawa_salda(bez_poprzednika)
+    assert "walut" in skrzynka._naprawa_salda(bez_poprzednika)
+    assert "pełny plik poprzedniego wyciągu" in skrzynka._naprawa_salda(uciety)
+    assert "--wyciag 8 " in skrzynka._naprawa_salda(uciety)
+    assert "Brakujący wyciąg" in skrzynka._naprawa_salda(kwota)
+    assert "--wyciag 9 " in skrzynka._naprawa_salda(kwota)

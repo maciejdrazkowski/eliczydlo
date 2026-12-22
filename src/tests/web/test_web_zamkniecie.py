@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import pytest
 
+from dataclasses import replace
 from datetime import date
+from types import SimpleNamespace
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
@@ -186,6 +188,28 @@ def test_zly_okres_albo_token_zamkniecia_to_400(klient, csrf_sesji):
     assert _zamknij(klient, csrf_sesji, "ZAMKNIJ x", okres="x").status_code == 400
     assert _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}", token="krotki").status_code == 400
     assert klient.post("/zamkniecie/zamknij", data={"csrf": csrf_sesji, "token_operacji": TOKEN}).status_code == 400
+
+def test_furtka_kpir_nazywa_zamkniecie_i_mowi_o_nieodwracalnosci(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Furtka w torze KPiR zamyka miesiąc nieodwracalnie: strona nazywa ją „Zamknij mimo ostrzeżeń” i przed
+    przyciskiem podaje to samo ostrzeżenie co zwykłe zamknięcie. Podsumowanie z furtką jest prawdziwym odczytem
+    z podmienionymi polami blokad, bo miesiąc z duplikatem dokumentu buduje się w osobnym teście.
+
+    MUTACJA-DOWOD: szablon z jednym napisem „Domknij mimo ostrzeżeń” i bez zdania o nieodwracalności czerwieni asercje."""
+    prawdziwe = polecenia.pobierz_podsumowanie_zamkniecia(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    obchodzalny = SimpleNamespace(opis="Dwa dokumenty z tym samym numerem.")
+    podmienione = replace(
+        prawdziwe,
+        mozna_zamknac=False,
+        powod_odmowy="Ostrzeżenie: duplikat dokumentu.",
+        furtka=True,
+        problemy_obchodzalne=(obchodzalny,),
+    )
+    monkeypatch.setattr(polecenia, "pobierz_podsumowanie_zamkniecia", lambda *a, **k: podmienione)
+    tekst = tekst_strony(klient.get(f"/zamkniecie?okres={OKRES}"))
+    assert "Zamknij mimo ostrzeżeń" in tekst
+    assert "Domknij mimo ostrzeżeń" not in tekst
+    assert f"Zamknięcie miesiąca {OKRES} jest NIEODWRACALNE." in tekst
+
 
 def test_pobranie_artefaktu_oddaje_plik_z_adaptera_a_nie_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)

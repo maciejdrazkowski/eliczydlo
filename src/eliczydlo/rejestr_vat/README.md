@@ -31,8 +31,12 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
 - Zakup (`TDowoduZakupu`): `MK`, `VAT_RR`, `WEW`.
 - Procedury sprzedaży w schemie: `WSTO_EE`, `IED`, `TP`, `TT_WNT`, `TT_D`,
   `MR_T`, `MR_UZ`, `I_42`, `I_63`, `B_SPV`, `B_SPV_DOSTAWA`, `B_MPV_PROWIZJA`.
-  Sprzedaż OSS (WSTO, TBE) w kraju konsumenta wpada do K_11 jak `np I` (dostawa poza
-  terytorium kraju); deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`.
+  `WSTO_EE` niesie wiersz z WSTO/TBE, który zostaje w ewidencji po polskiej stawce (§ 10 ust. 4 pkt 2a
+  rozporządzenia). Sprzedaż OSS (WSTO, TBE) w kraju konsumenta nie wchodzi do K_11 (§ 10 ust. 1 pkt 3
+  rozporządzenia, od 1.01.2022 z wyłączeniem procedur z działu XII rozdziału 6a): wiersz zostaje bez kwot K
+  (`oss_procedura`), a JPK go pomija. „W procedurze" znaczy WSTO/TBE ze stawką państwa z dnia sprzedaży
+  w rejestracji OSS (`oss.sprzedaz.rejestracja_na`); sprzedaż przed rejestracją albo po jej zakończeniu idzie do K_11
+  jak `np I`. Deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`. Wiersz niesie `oss_netto`: netto w złotych pozycji OSS wyjęte z K przy zasileniu (wiersze sprzed migracji 0343 mają 0). Uzgodnienie KPiR z JPK i proporcja art. 90 czytają ją z wiersza, a nie z dat rejestracji.
   Poza zakresem tej wersji (bez marży i bonów) jest tylko `TP` (powiązania,
   art. 32 ust. 2 pkt 1 ustawy o VAT) — kolumna `tp` istnieje, domyślnie `0`
   (nabywca będący podmiotem powiązanym ze sprzedawcą dostaje fakturę
@@ -160,8 +164,11 @@ wołający:
   i 3): za każdy rok k od roku oddania Y do Y+4 (do Y+9 dla nieruchomości) liczy się różnicę odliczenia tego roku, czyli
   nieodliczony VAT przy proporcji roku k minus przy proporcji zakupu, a w pierwszym okresie roku k+1 wchodzi jej jedna
   piąta (dziesiąta). Ostatni rok bierze resztę zaokrągleń, więc przy stałej proporcji suma części równa się całości co do
-  grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Środek z udziałem
-  pojazdu `nieznany` (migracja 0452) nie dostaje kwoty, tylko pozycję do wyjaśnień w pierwszym okresie roku po zakupie.
+  grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Samochód będący środkiem trwałym
+  (wpis pojazdu w `rejestr_vat_pojazd` albo źródło `pojazd_86a` z zapisanym udziałem) liczy się z udziałem: proporcja roku razy
+  udział z art. 86a ust. 1, także przy prawie pełnym 100 %. Art. 90b tu nie wchodzi, bo dotyczy zmiany wykorzystania, a nie
+  proporcji. Środek z udziałem pojazdu `nieznany` (migracja 0452) albo `pojazd_86a` bez zapisanego udziału nie dostaje kwoty,
+  tylko pozycję do wyjaśnień w pierwszym okresie roku po zakupie.
   Korekta roczna K_45 bierze wyłącznie zakupy bez środków trwałych, a ta wyłącznie środki trwałe. Poprawka
   danych (`korekty-vat dane-srodka` przy wpisanych danych) przechodzi, dopóki JPK od tego okresu nie jest złożony, nie
   ma wysyłki bez wyniku i faktura nie ma zmiany przeznaczenia; ślad w dzienniku ma dane przed i po.

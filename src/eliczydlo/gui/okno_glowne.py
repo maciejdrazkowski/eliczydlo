@@ -685,6 +685,7 @@ class OknoGlowne(QMainWindow):
             else ((cfg.firma_nip, f"NIP {cfg.firma_nip}"),),
             stan.ksef_srodowisko,
             stan.rok_podatkowy,
+            rok_rozpoczecia=cfg.data_rozpoczecia.year,
         )
         self._naglowek.podmiot_wybrany.connect(self._podmiot_wybrany_w_naglowku)
         self._naglowek.rok_zmieniony.connect(self._rok_z_naglowka)
@@ -1171,6 +1172,8 @@ class OknoGlowne(QMainWindow):
             )
         self._ekran_zamkniecia.odswiez()
         # Rok remanentów bierze się z nagłówka, nie z zegara: ekran dostaje go przy każdym odświeżeniu.
+        # To samo odświeżenie wczytuje sekcję zakończenia działalności, która czyta stan z configu i bazy. Bez niego
+        # zostaje napis „Wczytywanie stanu…” i wyszarzone przyciski, aż właściciel naciśnie „Pokaż” (C120#3).
         if self._ekran_remanenty is not None:
             self._ekran_remanenty.ustaw_rok(rok)
             self._ekran_remanenty.odswiez()

@@ -139,6 +139,97 @@
   {% endif %}
 </section>
 
+<section aria-labelledby="naglowek-bez-mpp">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-bez-mpp"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Zapłaty za faktury zakupu bez znacznika MPP</h2>
+    {% if zaplaty_bez_mpp is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif zaplaty_bez_mpp %}<span class="plakietka plakietka-uwaga">{{ zaplaty_bez_mpp|length }} bez znacznika</span>{% else %}<span class="plakietka plakietka-ok">wszystkie oznaczone</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Dopasowanie automatyczne zostawia znacznik MPP pusty, gdy opis nie mówi o MPP. Bez znacznika JPK nie rozstrzyga progu 95 %. Ustaw go tu: tak, jeśli zapłacono w mechanizmie podzielonej płatności, nie, jeśli zwykłym przelewem.</p>
+  {% if odmowy.bez_mpp %}{{ komunikat("blad", "Nie udało się odczytać zapłat bez znacznika MPP: " ~ odmowy.bez_mpp) }}{% endif %}
+  {% if zaplaty_bez_mpp %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="zaplaty-bez-mpp">
+        <thead><tr><th scope="col">Data waluty</th><th scope="col">Opis</th><th scope="col" class="liczba">Kwota</th><th scope="col">Faktura zakupu</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        <tbody>
+        {% for z in zaplaty_bez_mpp %}
+          <tr>
+            <td>{{ z.data }}</td>
+            <td>{{ z.opis }}</td>
+            <td class="liczba">{{ z.kwota }} zł</td>
+            <td>#{{ z.faktura }}</td>
+            <td>
+              <form method="post" action="/bank/znacznik-mpp" hx-post="/bank/znacznik-mpp" hx-target="#wynik-mpp-{{ z.id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ z.token }}">
+                <input type="hidden" name="pozycja_id" value="{{ z.id }}">
+                <fieldset>
+                  <legend>Zapłacono w MPP?</legend>
+                  <label><input type="radio" name="zaplata_mpp" value="tak" required> tak</label>
+                  <label><input type="radio" name="zaplata_mpp" value="nie"> nie</label>
+                </fieldset>
+                <button type="submit">Ustaw znacznik</button>
+              </form>
+              <div id="wynik-mpp-{{ z.id }}" aria-live="polite"></div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif zaplaty_bez_mpp is none %}
+    <p class="pusty-stan">Nie udało się odczytać zapłat bez znacznika MPP, więc nie wiadomo, czy któraś czeka na znacznik.</p>
+  {% else %}
+    <p class="pusty-stan">Wszystkie zapłaty za faktury zakupu mają znacznik MPP.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-pary-bez-roznicy">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-pary-bez-roznicy"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Pary z automatu bez różnicy kursowej</h2>
+    {% if pary_bez_roznicy is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif pary_bez_roznicy %}<span class="plakietka plakietka-uwaga">{{ pary_bez_roznicy|length }} bez różnicy</span>{% else %}<span class="plakietka plakietka-ok">brak</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Automat zapisuje parę z faktury w walucie obcej bez wpisu różnicy kursowej (art. 24c). Różnicę uzupełnia się tutaj: kurs NBP przy rachunku w walucie faktury albo kwota w walucie faktury przy rachunku w złotych.</p>
+  {% if odmowy.pary_bez_roznicy %}{{ komunikat("blad", "Nie udało się odczytać par bez różnicy kursowej: " ~ odmowy.pary_bez_roznicy) }}{% endif %}
+  {% if pary_bez_roznicy %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="pary-bez-roznicy">
+        <thead><tr><th scope="col">Pozycja</th><th scope="col">Data waluty</th><th scope="col" class="liczba">Kwota</th><th scope="col">Faktura</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        <tbody>
+        {% for p in pary_bez_roznicy %}
+          <tr>
+            <td>#{{ p.id }}</td>
+            <td>{{ p.data }}</td>
+            <td class="liczba">{{ p.kwota }} {{ p.waluta }}</td>
+            <td>{{ p.faktura }}</td>
+            <td>
+              <form method="post" action="/bank/roznica-uzupelnij" hx-post="/bank/roznica-uzupelnij" hx-target="#wynik-pary-{{ p.id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ p.token }}">
+                <input type="hidden" name="pozycja_id" value="{{ p.id }}">
+                <div class="pole">
+                  <label for="ur-kurs-{{ p.id }}">Kurs NBP (rachunek w walucie faktury)</label>
+                  <input type="text" id="ur-kurs-{{ p.id }}" name="kurs" inputmode="decimal" placeholder="np. 4,2500">
+                </div>
+                <div class="pole">
+                  <label for="ur-kwota-{{ p.id }}">Kwota w walucie faktury (rachunek w złotych)</label>
+                  <input type="text" id="ur-kwota-{{ p.id }}" name="kwota_waluty" inputmode="decimal" placeholder="np. 1000,00">
+                </div>
+                <button type="submit">Uzupełnij różnicę</button>
+              </form>
+              <div id="wynik-pary-{{ p.id }}" aria-live="polite"></div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif pary_bez_roznicy is none %}
+    <p class="pusty-stan">Nie udało się odczytać par bez różnicy kursowej, więc nie wiadomo, czy któraś czeka na uzupełnienie.</p>
+  {% else %}
+    <p class="pusty-stan">Brak par z automatu bez różnicy kursowej.</p>
+  {% endif %}
+</section>
+
 <section aria-labelledby="naglowek-propozycji">
   <div class="karta-naglowek">
     <h2 id="naglowek-propozycji"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Propozycje wpisów — pozycje bez faktury</h2>
@@ -146,6 +237,7 @@
   </div>
   <p class="przytlumiony">Pozycje bez dopasowanej faktury rozpoznane po twardych cechach: mikrorachunek podatkowy z NIP, rachunek składkowy ZUS albo reguła tytułu. Program niczego tu nie księguje — zatwierdzenie tworzy wpłatę w ewidencji wpłat (dla prowizji samą klasyfikację), odrzucenie zdejmuje pozycję z listy.</p>
   {% if odmowy.propozycje %}{{ komunikat("blad", "Nie udało się odczytać propozycji wpisów: " ~ odmowy.propozycje) }}{% endif %}
+  {% if odmowy.pominiete %}{{ komunikat("blad", "Nie udało się odczytać pominiętych propozycji: " ~ odmowy.pominiete) }}{% endif %}
   {% if propozycje %}
     <div class="tabela-przewijana">
       <table class="tabela tabela-rozwijana" id="propozycje-wpisow">
@@ -222,6 +314,14 @@
     <p class="pusty-stan">Nie udało się odczytać propozycji wpisów, więc nie wiadomo, czy jakieś są.</p>
   {% else %}
     <p class="pusty-stan">Brak propozycji: pozycje bez faktury nie pasują do mikrorachunku podatkowego, rachunku składkowego ani żadnej reguły tytułu.</p>
+  {% endif %}
+  {% if pominiete %}
+    <h3>Pominięte, bo rachunek własny nie daje złotych ({{ pominiete|length }})</h3>
+    <ul id="pominiete-propozycje">
+      {% for m in pominiete %}
+      <li>pozycja #{{ m.id }} z {{ m.data }}, kwota {{ m.kwota }}: {{ m.opis }}. Powód: {{ m.powod }}</li>
+      {% endfor %}
+    </ul>
   {% endif %}
 </section>
 
@@ -467,6 +567,55 @@
         <button type="submit">Zwrot albo dopłata zaliczki</button>
       </form>
       <div id="wynik-zaliczki" aria-live="polite"></div>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="naglowek-przypisan">
+    <div class="karta-naglowek"><h2 id="naglowek-przypisan">Rozdział i cofnięcie przypisania</h2></div>
+    <p>Rozdział jednej wpłaty z wyciągu na kilka faktur sprzedaży w złotych. Przydziały to pary ID:KWOTA oddzielone średnikiem; ich suma musi równać się kwocie pozycji.</p>
+    <form method="post" action="/bank/rozdziel" hx-post="/bank/rozdziel" hx-target="#wynik-rozdzialu">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_rozdziel }}">
+      <label for="rozdziel-pozycja">Id pozycji wyciągu</label>
+      <input type="text" id="rozdziel-pozycja" name="pozycja_id" inputmode="numeric" autocomplete="off" required>
+      <label for="rozdziel-przydzialy">Przydziały (ID:KWOTA;…), np. 12:1230,00; 13:100,00</label>
+      <input type="text" id="rozdziel-przydzialy" name="przydzialy" autocomplete="off" required>
+      <button type="submit">Rozdziel wpłatę</button>
+    </form>
+    <div id="wynik-rozdzialu" aria-live="polite"></div>
+    <form method="post" action="/bank/cofnij-przypisanie" hx-post="/bank/cofnij-przypisanie" hx-target="#wynik-cofniecia-przypisania">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_cofnij_przypisanie }}">
+      <label for="cofnij-przypisanie-pozycja">Id pozycji wyciągu, której przypisanie cofasz</label>
+      <input type="text" id="cofnij-przypisanie-pozycja" name="pozycja_id" inputmode="numeric" autocomplete="off" required>
+      <button type="submit">Cofnij przypisanie</button>
+    </form>
+    <div id="wynik-cofniecia-przypisania" aria-live="polite"></div>
+    {% if ksiegi_handlowe %}
+      <h3>Rozliczenie rozrachunku</h3>
+      <p>Zdejmuje rozrachunek zapisem wpłaty z ksiąg (jak <code>ksiegi rozrachunki rozlicz</code>). Pusta kwota znaczy „ile się da”.</p>
+      <form method="post" action="/bank/rozlicz-rozrachunek" hx-post="/bank/rozlicz-rozrachunek" hx-target="#wynik-rozliczenia">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_rozlicz }}">
+        <label for="rozlicz-rozrachunek">Id rozrachunku</label>
+        <input type="text" id="rozlicz-rozrachunek" name="rozrachunek_id" inputmode="numeric" autocomplete="off" required>
+        <label for="rozlicz-zapis">Id zapisu wpłaty z ksiąg</label>
+        <input type="text" id="rozlicz-zapis" name="zapis_id" inputmode="numeric" autocomplete="off" required>
+        <label for="rozlicz-kwota">Kwota (puste: ile się da)</label>
+        <input type="text" id="rozlicz-kwota" name="kwota" autocomplete="off">
+        <label for="rozlicz-pozycja">Id pozycji wyciągu, jeśli wpłata z wyciągu (puste: brak)</label>
+        <input type="text" id="rozlicz-pozycja" name="pozycja_id" inputmode="numeric" autocomplete="off">
+        <button type="submit">Rozlicz rozrachunek</button>
+      </form>
+      <div id="wynik-rozliczenia" aria-live="polite"></div>
+      <form method="post" action="/bank/cofnij-rozliczenie" hx-post="/bank/cofnij-rozliczenie" hx-target="#wynik-cofniecia-rozliczenia">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_cofnij_rozliczenie }}">
+        <label for="cofnij-rozliczenie-id">Id rozliczenia, którego powiązanie cofasz (zapisy zostają)</label>
+        <input type="text" id="cofnij-rozliczenie-id" name="rozliczenie_id" inputmode="numeric" autocomplete="off" required>
+        <button type="submit">Cofnij rozliczenie</button>
+      </form>
+      <div id="wynik-cofniecia-rozliczenia" aria-live="polite"></div>
     {% endif %}
   </section>
 </div>

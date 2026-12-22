@@ -287,6 +287,94 @@ def test_konto_405_bez_analityki_emerytalnej_jest_odmowa(tmp_path: Path) -> None
     conn.close()
 
 
+def test_kwota_na_samym_405_przy_polityce_jest_odmowa(tmp_path: Path) -> None:
+    """Polityka wskazuje 405.EMER, ale kwota 500 zł leży na samym 405: nie wiadomo, która jej część to składka,
+    więc wiersz „w tym: emerytalne” nie ma czym się wypełnić. Sprawozdanie odmawia."""
+    conn, kontekst, okres_2026, okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _ksieguj_2026(conn, kontekst)
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2026)
+    _dekret(conn, kontekst, date(2027, 4, 10), "ZUS 2027 bez analityki", [
+        ("405", "Wn", "500.00"), ("130", "Ma", "500.00"),
+    ])
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
+    assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
+    assert "405.EMER" in str(blad.value)
+    conn.close()
+
+
+def test_405_na_innej_analityce_bez_skladki_daje_sprawozdanie_bez_wiersza_w_tym(tmp_path: Path) -> None:
+    """Badania i szkolenia BHP księgowane na 405.BHP (500 zł), bez składki na analityce emerytalnej 405.EMER.
+
+    Ręcznie: B.V = 500,00 zł, „w tym: emerytalne” = 0 zł. Zero w obu kolumnach znika (art. 50 ust. 3), więc
+    wiersza nie ma, a sprawozdanie się wydaje. Przed poprawką odmawiało `ksiegi.sprawozdanie_niepelne`,
+    bo kwota B.V nie miała wiersza „w tym” z analityki emerytalnej, choć nie leżała na samym 405."""
+    conn, kontekst, okres_2026, okres_2027 = _zaloz(tmp_path, "405.EMER")
+    uslugi_ksiegi.dodaj_konto(
+        conn,
+        kontekst=kontekst,
+        numer="405.BHP",
+        nazwa="Badania i szkolenia BHP",
+        rodzaj="wynikowe",
+        typ_salda="Wn",
+        obowiazuje_od=_START_2026,
+    )
+    _ksieguj_2026(conn, kontekst)
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2026)
+    _dekret(conn, kontekst, date(2027, 4, 10), "Badania BHP 2027", [
+        ("405.BHP", "Wn", "500.00"), ("130", "Ma", "500.00"),
+    ])
+
+    try:
+        sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
+    finally:
+        conn.close()
+    rzis = _rzis(sprawozdanie)
+    assert rzis["B.V"].kwota == Decimal("500.00")
+    assert "B.V w tym" not in rzis
+    sprawozdanie.sprawdz()
+
+
+def test_konto_wlasne_jak_130_z_wierszem_w_tym_liczy_sie_w_obu_latach(tmp_path: Path) -> None:
+    """Konto własne 132 (rachunek walutowy) przypisane jak 130, które ma wiersze „w tym”.
+
+    Ręcznie: w 2026 na 132 wchodzi 500,00 zł (Wn), a 130 maleje o tę kwotę (Ma). Saldo 130 na koniec 2026:
+    5 000 + 1 230 − 2 000 − 150 − 500 = 3 580 zł; razem z 132 B.III 2026 = 4 080 zł. W 2027 nie ma ruchu na 132,
+    a 130 = 3 580 − 300 − 2 000 − 500 − 500 − 230 = 50 zł; razem B.III 2027 = 550 zł. Kwota 132 idzie do B.III
+    i do obu wierszy „w tym” (B.III.A i B.III.A.1) w obu kolumnach. Przed poprawką przypisanie odmawiało,
+    bo 130 ma wiersz „w tym”."""
+    conn, kontekst, okres_2026, okres_2027 = _zaloz(tmp_path, "405.EMER")
+    uslugi_ksiegi.dodaj_konto(
+        conn,
+        kontekst=kontekst,
+        numer="132",
+        nazwa="Rachunek walutowy",
+        rodzaj="bilansowe",
+        typ_salda="Wn",
+        obowiazuje_od=_START_2026,
+    )
+    _ksieguj_2026(conn, kontekst)
+    _dekret(conn, kontekst, date(2026, 11, 20), "Przelew na rachunek walutowy 2026", [
+        ("132", "Wn", "500.00"), ("130", "Ma", "500.00"),
+    ])
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2026)
+    _ksieguj_2027(conn, kontekst)
+    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="132", jak="130")
+
+    try:
+        sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
+    finally:
+        conn.close()
+    aktywa = {w.pozycja: w for w in sprawozdanie.aktywa}
+    assert aktywa["B.III"].kwota == Decimal("550.00")
+    assert aktywa["B.III"].kwota_poprzedni == Decimal("4080.00")
+    for oznaczenie in ("B.III.A w tym", "B.III.A.1 w tym"):
+        assert aktywa[oznaczenie].kwota == Decimal("550.00")
+        assert aktywa[oznaczenie].kwota_poprzedni == Decimal("4080.00")
+    sprawozdanie.sprawdz()
+
+
 def test_wskazanie_analityki_jest_zapisane_w_polityce(spolka) -> None:
     conn, _, _ = spolka
     polityka = ksiegi_polityka.obowiazujaca(conn, _KONIEC_2027)
@@ -432,8 +520,8 @@ def test_wiersze_wtym_istnieja_tylko_z_kwota(spolka, tmp_path: Path) -> None:
 
 
 def test_skladka_emerytalna_bez_analityki_to_odmowa_sprawozdania(tmp_path: Path) -> None:
-    """Polityka wskazuje 405.EMER, a składka 500 zł leży na 405 bez analityki. Wiersz „w tym: emerytalne"
-    musiałby wyjść zerowy przy B.V 500 zł, więc sprawozdanie odmawia."""
+    """Polityka wskazuje 405.EMER, a składka 500 zł leży na samym 405 bez analityki. Nie wiadomo, która jej część
+    jest składką, więc sprawozdanie odmawia zamiast podać zero w wierszu „w tym: emerytalne”."""
     conn, kontekst, okres_2026, okres_2027 = _zaloz(tmp_path, "405.EMER")
     _ksieguj_2026(conn, kontekst)
     uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2026)
@@ -461,7 +549,7 @@ def test_dekret_listy_wysyla_skladke_emerytalna_na_analityke() -> None:
         rentowe_platnika=Decimal("50"), wypadkowe_platnika=Decimal("10"), fp_fs=Decimal("5"),
         fgsp=Decimal("2"), fep=zero, emerytalne_ubezpieczonego=zero, rentowe_ubezpieczonego=zero,
         chorobowe_ubezpieczonego=zero, zdrowotna=zero, ppk_pracodawcy=zero, ppk_uczestnika=zero,
-        zasilek_platnika=zero, zaliczka=zero,
+        naleznosc_od_uczestnika=zero, zasilek_platnika=zero, zaliczka=zero,
     )
 
     dekret = place._pozycje_dekretu([pozycja], konto_emerytalne="405.EMER")
@@ -476,3 +564,145 @@ def test_dekret_listy_wysyla_skladke_emerytalna_na_analityke() -> None:
     bez = [(d.konto_numer, d.strona, d.kwota) for d in place._pozycje_dekretu([pozycja])]
     assert ("405.EMER", "Wn") not in {(konto, strona) for konto, strona, _ in bez}
     assert sum(kwota for konto, strona, kwota in bez if (konto, strona) == ("405", "Wn")) == Decimal("367")
+
+
+def test_odpis_i_naleznosc_kapitalu_maja_wlasne_pozycje(tmp_path: Path) -> None:
+    """Zaliczka na dywidendę w ciągu roku idzie na 821 (A.VII, wielkość ujemna), a należna wpłata na kapitał
+    na 246 (C aktywów). Ręcznie, rok 2026: bilans otwarcia 130 Wn 5 000 i 800 Ma 5 000; 246 Wn 1 000 i 800 Ma 1 000;
+    821 Wn 500 i 130 Ma 500; 130 Wn 300 i 820 Ma 300; 130 Wn 200 i 700 Ma 200.
+    Saldo 130 = 5 000 − 500 + 300 + 200 = 5 000 (B.III). Aktywa = 5 000 + 1 000 (C) = 6 000.
+    Pasywa: A.I (800) 6 000, A.V (820 Ma) +300, A.VI wynik +200, A.VII (821 Wn) −500; razem 6 000.
+    Wynik netto stoi przed odpisami z zysku, bo A.VII jest za A.VI w załączniku."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _dekret(conn, kontekst, date(2026, 3, 1), "Należna wpłata na kapitał", [
+        ("246", "Wn", "1000.00"), ("800", "Ma", "1000.00"),
+    ])
+    _dekret(conn, kontekst, date(2026, 3, 5), "Zaliczka na dywidendę", [
+        ("821", "Wn", "500.00"), ("130", "Ma", "500.00"),
+    ])
+    _dekret(conn, kontekst, date(2026, 3, 10), "Zysk z lat ubiegłych", [
+        ("130", "Wn", "300.00"), ("820", "Ma", "300.00"),
+    ])
+    _dekret(conn, kontekst, date(2026, 3, 15), "Sprzedaż", [
+        ("130", "Wn", "200.00"), ("700", "Ma", "200.00"),
+    ])
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    aktywa = {w.pozycja: w.kwota for w in spr.aktywa}
+    pasywa = {w.pozycja: w.kwota for w in spr.pasywa}
+
+    assert [w.pozycja for w in spr.pasywa] == ["A.I", "A.V", "A.VI", "A.VII"]
+    assert aktywa["B.III"] == Decimal("5000.00")
+    assert aktywa["C"] == Decimal("1000.00")
+    assert pasywa["A.I"] == Decimal("6000.00")
+    assert pasywa["A.V"] == Decimal("300.00")
+    assert pasywa["A.VI"] == Decimal("200.00")
+    assert pasywa["A.VII"] == Decimal("-500.00")
+    assert spr.suma_aktywow == Decimal("6000.00")
+    assert spr.suma_pasywow == Decimal("6000.00")
+    spr.sprawdz()
+    conn.close()
+
+
+def _wlasne_konto_o_numerze_wzorcowym(conn, numer: str, nazwa: str) -> None:
+    """Konto założone przez jednostkę pod numerem, który plan wzorcowy ma dla innego znaczenia. Migracja
+    (np. 0355) nie zastępuje istniejącego konta, więc ma ono własną nazwę. Symulacja: zmiana nazwy wiersza."""
+    conn.execute("UPDATE konto SET nazwa = ? WHERE numer = ?", (nazwa, numer))
+    conn.commit()
+
+
+def test_konto_wlasne_o_zajetym_numerze_bez_wskazania_odmawia(tmp_path: Path) -> None:
+    """Konto 246 „Pożyczki dla pracowników” z pożyczką 1 000 zł. Plik mapuje numer 246 na należne wpłaty na
+    kapitał (C aktywów). Bez wskazania program nie przejmuje konta po cichu: odmawia i podaje, jak je wskazać.
+    Bez poprawki pożyczka 1 000 zł weszłaby do C i sprawozdanie zgodziłoby się z błędną pozycją."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _wlasne_konto_o_numerze_wzorcowym(conn, "246", "Pożyczki dla pracowników")
+    _dekret(conn, kontekst, date(2026, 3, 1), "Pożyczka pracownikowi", [
+        ("246", "Wn", "1000.00"), ("800", "Ma", "1000.00"),
+    ])
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    assert blad.value.kod == "ksiegi.numer_zajety"
+    assert "ksiegi konto sprawozdanie --numer 246 --jak <konto wzorcowe tej pozycji>" in str(blad.value)
+    assert "--jak 246" in str(blad.value)
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    "jak, pozycja, pozostala",
+    [("245", "B.II", "C"), ("246", "C", "B.II")],
+)
+def test_konto_wlasne_z_zajetym_numerem_idzie_tylko_na_wskazana_pozycje(
+    tmp_path: Path, jak: str, pozycja: str, pozostala: str
+) -> None:
+    """Konto 246 „Pożyczki dla pracowników” wskazane `jak 245` idzie do B.II (należności, Wn), a `jak 246` zostaje
+    w C, bo jednostka wskazuje, że to jej należna wpłata. Ręcznie: 130 Wn 5 000 (B.III); 246 Wn 1 000 i 800 Ma 1 000.
+    Aktywa = 5 000 + 1 000 = 6 000 = pasywa A.I 6 000. Numer 246 nie wchodzi do pozycji z pliku drugi raz.
+    Bez poprawki `przypisz_konto` odmawia, bo numer jest w pliku."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _wlasne_konto_o_numerze_wzorcowym(conn, "246", "Pożyczki dla pracowników")
+    _dekret(conn, kontekst, date(2026, 3, 1), "Pożyczka pracownikowi", [
+        ("246", "Wn", "1000.00"), ("800", "Ma", "1000.00"),
+    ])
+    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="246", jak=jak)
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    aktywa = {w.pozycja: w.kwota for w in spr.aktywa}
+    assert aktywa[pozycja] == Decimal("1000.00")
+    assert aktywa.get(pozostala, Decimal("0")) == Decimal("0")
+    assert aktywa["B.III"] == Decimal("5000.00")
+    assert spr.suma_aktywow == Decimal("6000.00")
+    assert spr.suma_pasywow == Decimal("6000.00")
+    spr.sprawdz()
+    conn.close()
+
+
+def test_konto_wlasne_821_bez_wskazania_odmawia_a_ze_wskazaniem_jest_w_a_vii(tmp_path: Path) -> None:
+    """Konto 821 „Zaliczka własna” z wypłatą 500 zł. Bez wskazania odmowa. Ze wskazaniem `jak 821` ta sama
+    pozycja co konto wzorcowe: A.VII = −500, bilans 4 500 = 4 500 (A.I 5 000 − 500). Ręcznie: 130 Wn 5 000,
+    800 Ma 5 000, 821 Wn 500 i 130 Ma 500."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _wlasne_konto_o_numerze_wzorcowym(conn, "821", "Zaliczka własna")
+    _dekret(conn, kontekst, date(2026, 3, 5), "Wypłata zaliczki", [
+        ("821", "Wn", "500.00"), ("130", "Ma", "500.00"),
+    ])
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    assert blad.value.kod == "ksiegi.numer_zajety"
+
+    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="821", jak="821")
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    pasywa = {w.pozycja: w.kwota for w in spr.pasywa}
+    assert pasywa["A.VII"] == Decimal("-500.00")
+    assert pasywa["A.I"] == Decimal("5000.00")
+    assert spr.suma_aktywow == Decimal("4500.00")
+    assert spr.suma_pasywow == Decimal("4500.00")
+    spr.sprawdz()
+    conn.close()
+
+
+def test_wzorcowe_konto_nie_przenosi_sie_na_inna_pozycje(tmp_path: Path) -> None:
+    """Konto 246 z planu wzorcowego (ta sama nazwa) ma już pozycję C. Wskazanie go na B.II odmawia."""
+    conn, _kontekst, _okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=_kontekst, numer="246", jak="245")
+    assert blad.value.kod == "ksiegi.mapowanie_niepoprawne"
+    conn.close()
+
+
+def test_konto_139_ze_stara_nazwa_sporzadza_sprawozdanie(tmp_path: Path) -> None:
+    """Konto 139 miało w planie wzorcowym nazwę „Kredyty bankowe”, a teraz ma „Kredyty i pożyczki długoterminowe”.
+    Baza ze starym planem ma 139 pod starą nazwą. Nazwa nie rozstrzyga o numerach spoza 246 i 821, więc kredyt
+    idzie do B.II pasywów po numerze i sprawozdanie się sporządza. Ręcznie: zakładanie spółki daje kapitał 5 000
+    (130 Wn 5 000 = 800 Ma 5 000, A.I), a kredyt 130 Wn 1 500 = 139 Ma 1 500 (B.II). Aktywa B.III 6 500 = pasywa
+    A.I 5 000 + B.II 1 500. Bez poprawki odmowa `ksiegi.numer_zajety`."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _wlasne_konto_o_numerze_wzorcowym(conn, "139", "Kredyty bankowe")
+    _dekret(conn, kontekst, date(2026, 3, 6), "Kredyt długoterminowy", [
+        ("130", "Wn", "1500.00"), ("139", "Ma", "1500.00"),
+    ])
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    pasywa = {w.pozycja: w.kwota for w in spr.pasywa}
+    assert pasywa["B.II"] == Decimal("1500.00")
+    assert spr.suma_aktywow == Decimal("6500.00")
+    assert spr.suma_pasywow == Decimal("6500.00")
+    spr.sprawdz()
+    conn.close()

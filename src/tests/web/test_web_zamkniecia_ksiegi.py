@@ -294,3 +294,81 @@ def test_zamkniecie_okresu_bierze_numer_potwierdzenia_z_tresci_strony(klient, ko
     )
     assert odp.status_code == 200
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND status = 'zamkniety'", okres_id) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("wycen_zobowiazania_walutowe")
+def test_wycena_zleca_zadanie_kolejki_z_numerem_okresu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Strona nie ma sieci: wycena idzie zadaniem `wycena_zobowiazan_walutowych` z numerem okresu, a nie wołaniem adaptera."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK))
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/zamkniecia/wycena",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id)},
+    )
+    assert odp.status_code == 200, odp.text
+    zadania = baza_ksiegowa.execute("SELECT rodzaj, parametry FROM kolejka_zadan").fetchall()
+    assert [(r, p) for r, p in zadania] == [("wycena_zobowiazan_walutowych", f'{{"okres_id": {okres_id}}}')]
+    # Zadanie niczego jeszcze nie zapisało: wycena to zapis dopiero w workerze.
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM wycena_zobowiazania") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("wycen_zobowiazania_walutowe")
+def test_wycena_bez_okresu_odmawia_bez_zadania(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/zamkniecia/wycena", data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": ""})
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_lista_wycen_okresu_jest_na_stronie_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Wybór okresu na stronie pokazuje listę wycen (pustą, bo nic nie wyceniono) i nic nie zapisuje."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK))
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/zamkniecia?rok={ROK}&okres_wycen={okres_id}")
+    assert odp.status_code == 200
+    assert "Brak wycen na dzień bilansowy tego okresu." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM wycena_zobowiazania") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("cofnij_wycene_zobowiazania")
+def test_cofniecie_wyceny_bez_numeru_odmawia_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Cofnięcie bierze numer wyceny z listy: pusty numer nie przechodzi, a odmowa domeny nie zostawia śladu."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/zamkniecia/wycena-cofnij",
+        data={"csrf": csrf, "token_operacji": TOKEN_2, "wycena_id": ""},
+    )
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM wycena_zobowiazania") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("cofnij_wycene_zobowiazania")
+def test_cofniecie_nieistniejacej_wyceny_daje_odmowe_domeny_i_zwalnia_token(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Odmowa domeny (brak wyceny o tym numerze) zwalnia token: poprawione wysłanie tym samym tokenem się wykona."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/zamkniecia/wycena-cofnij",
+        data={"csrf": csrf, "token_operacji": TOKEN_2, "wycena_id": "999"},
+    )
+    assert odp.status_code == 200
+    assert "Nie ma wyceny o numerze 999" in odp.text
+    # Token zwolniony: ten sam token z tym samym numerem nie trafia w „wynik zakończony”, tylko znów odmawia domeny.
+    ponownie = klient.post(
+        "/zamkniecia/wycena-cofnij",
+        data={"csrf": csrf, "token_operacji": TOKEN_2, "wycena_id": "999"},
+    )
+    assert "Nie ma wyceny o numerze 999" in ponownie.text
+    assert "nic nie zapisano drugi raz" not in ponownie.text

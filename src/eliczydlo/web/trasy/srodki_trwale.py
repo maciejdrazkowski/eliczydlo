@@ -158,6 +158,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "token_wyposazenie": operacje.nowy_token(),
         # Ewidencja wyposażenia towarzyszy KPiR, więc spółka na księgach handlowych jej nie widzi.
         "pokaz_wyposazenie": not prowadzi_ksiegi_handlowe(kon.cfg),
+        # Storno odpisu to tor KPiR. Na księgach handlowych usługa zawsze odmawia, więc formularza nie ma.
+        "pokaz_storno": not prowadzi_ksiegi_handlowe(kon.cfg),
         "wyposazenie": [
             {"id": str(w.id), "nazwa": w.nazwa, "data_przyjecia": w.data_przyjecia or "", "cena": str(w.cena_nabycia)}
             for w in polecenia.lista_wyposazenia(kon.cfg, kon.conn, kontekst=kontekst)
@@ -343,6 +345,7 @@ def przyjmij(
                         "uzywany": bool(uzywany),
                         "uprawnienie_jednorazowe": bool(potwierdzam_uprawnienie_jednorazowe),
                         "potwierdzam_niemieszkalny": bool(potwierdzam_niemieszkalny),
+                        "potwierdzam_placowke": bool(potwierdzam_placowke),
                         "rodzaj_skladnika": rodzaj_skladnika_wybor,
                         "rodzaj_wnip": rodzaj_wnip_wybor,
                     },

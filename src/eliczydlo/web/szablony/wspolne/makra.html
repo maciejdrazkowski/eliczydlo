@@ -97,11 +97,12 @@
     Pole pliku ma zawsze nazwę `plik`, bo tak czyta je każda trasa wgrywania; `pole` to tylko id pola i etykiety,
     więc jedna strona może mieć kilka formularzy wgrywania.
     Limit egzekwuje aplikacja (web.limity / web.wgrywanie), nie atrybut formularza. -#}
-{% macro formularz_wgrywania(akcja, token, pole, akceptuj, limit_tekst, przycisk, pola=[]) %}
+{% macro formularz_wgrywania(akcja, token, pole, akceptuj, limit_tekst, przycisk, pola=[], pola_daty=[]) %}
 <form method="post" action="{{ akcja }}" enctype="multipart/form-data">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token }}">
   {% for nazwa, wartosc in pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
+  {% for nazwa, etykieta in pola_daty %}<label>{{ etykieta }}<input type="date" name="{{ nazwa }}" required></label>{% endfor %}
   <label for="{{ pole }}">Plik ({{ akceptuj }}, do {{ limit_tekst }})</label>
   <input type="file" id="{{ pole }}" name="plik" accept="{{ akceptuj }}" required>
   <button type="submit">{{ przycisk }}</button>

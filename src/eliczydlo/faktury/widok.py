@@ -67,7 +67,11 @@ class WierszFaktury:
     #: Czy przy fakturze nie zapisano GTU albo TP (NULL: wystawiona przed migracją 0316). Okno i strona
     #: pytają o oznaczenia przy dokończeniu tylko wtedy, bez podsuwania wartości domyślnej.
     oznaczenia_brak: bool = False
+    #: Faktura w walucie bez kursu KPiR: usługa okresowa wystawiona przed końcem okresu. Okno i strona pokazują
+    #: uzupełnienie tylko wtedy; ta sama reguła co usługa `uslugi.kursy.uzupelnij_kurs_sprzedazy`.
+    potrzebuje_kursu: bool = False
     #: Środowisko KSeF zapisane przy fakturze offline (`srodowisko_offline`, migracja 0277). None, gdy go nie ma.
+    #: Okno i strona pokazują je przed zmianą, żeby człowiek widział stare i nowe środowisko.
     srodowisko_offline: str | None = None
 
 
@@ -94,6 +98,12 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             sciezka_pdf=w["sciezka_pdf"],
             waluta=w["waluta"],
             oznaczenia_brak=w["gtu"] is None or w["tp"] is None,
+            potrzebuje_kursu=bool(
+                w["waluta"] != "PLN"
+                and w["kurs_pit_nbp"] is None
+                and w["usluga_okresowa"]
+                and w["status"] in ("wyslana", "przyjeta", "offline")
+            ),
             srodowisko_offline=w["srodowisko_offline"],
         )
         for w in wiersze
@@ -164,6 +174,9 @@ class SzkicDoWznowienia:
     vat_ue_ostatni: str | None
     zwolnienie_sme_kraj: str | None
     tryb_wystawienia: str | None
+    #: Faktura odrzucona, którą szkic zastępuje (wskazanie zapisane w szkicu). `None`, gdy szkic nikogo nie zastępuje.
+    zastepuje_numer: str | None
+    zastepuje_nabywca_nazwa: str | None
 
 
 def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia | None:
@@ -212,6 +225,12 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         for p in wiersze_pozycji
     )
 
+    zastepowana = conn.execute(
+        "SELECT z.numer, z.nabywca_nazwa FROM faktura_sprzedazy AS s "
+        "JOIN faktura_sprzedazy AS z ON z.id = s.zastepuje_fakture_id WHERE s.id = ?",
+        (szkic.id,),
+    ).fetchone()
+
     return SzkicDoWznowienia(
         id=szkic.id,
         numer=szkic.numer,
@@ -238,4 +257,6 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         vat_ue_ostatni=naglowek["vat_ue_ostatni"],
         zwolnienie_sme_kraj=naglowek["zwolnienie_sme_kraj"],
         tryb_wystawienia=naglowek["tryb_wystawienia"],
+        zastepuje_numer=None if zastepowana is None else zastepowana[0],
+        zastepuje_nabywca_nazwa=None if zastepowana is None else zastepowana[1],
     )

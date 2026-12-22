@@ -246,7 +246,7 @@ def test_srodowisko_offline_okno_nie_zaznacza_testu(qtbot, watek_offline, pomost
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
-        id=faktura_id, numer="FV/2026/1", status="offline"))
+        id=faktura_id, numer="FV/2026/1", status="offline", srodowisko_offline=None))
     _wycisz_okna(monkeypatch)
 
     zlecenia: list[tuple[tuple, dict]] = []
@@ -276,6 +276,40 @@ def test_srodowisko_offline_okno_nie_zaznacza_testu(qtbot, watek_offline, pomost
     assert args[2] is polecenia.ustaw_srodowisko_offline
     assert kwargs["faktura_id"] == faktura_id
     assert kwargs["srodowisko"] == "prod"
+
+
+@pytest.mark.parametrize(
+    ("zapisane", "oczekiwany_napis"),
+    [("test", "Obecnie zapisane środowisko: test."), (None, "Obecnie zapisane środowisko: brak.")],
+)
+def test_srodowisko_offline_dialog_pokazuje_zapisane_srodowisko(
+    qtbot, watek_offline, pomost_zadan, monkeypatch, zapisane, oczekiwany_napis
+):
+    """Dialog pokazuje środowisko zapisane przy fakturze, zanim użytkownik wybierze nowe, i mówi, że zapis
+    można poprawić tylko przed pierwszą próbą wysyłki. Bez etykiety wybór szedł w ciemno. Wiersz bez zapisu
+    (sprzed migracji 0277) pokazuje „brak”."""
+    cfg, watek, sciezka_bazy = watek_offline
+    faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
+        id=faktura_id, numer="FV/2026/1", status="offline", srodowisko_offline=zapisane))
+    _wycisz_okna(monkeypatch)
+
+    etykiety: list[str] = []
+
+    def _get_item(rodzic, tytul, tekst, pozycje, biezacy, edytowalny):
+        etykiety.append(tekst)
+        return ("(wybierz środowisko)", False)
+
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getItem", _get_item)
+    ekran._srodowisko_offline()
+
+    assert len(etykiety) == 1
+    assert oczekiwany_napis in etykiety[0]
+    assert "poprawić tylko przed pierwszą próbą wysyłki" in etykiety[0]
 
 
 def test_przycisk_przypadku_zapisuje_przypadek_i_date_zakonczenia_z_dialogu(
@@ -312,6 +346,10 @@ def test_przycisk_przypadku_zapisuje_przypadek_i_date_zakonczenia_z_dialogu(
         def zakonczono(self):
             return date(2026, 8, 20)
 
+        def poczatek(self):
+            # Przy „awaria” data początku nie jest dozwolona (`uslugi.ksef`: tylko dla niedostępności).
+            return None
+
     monkeypatch.setattr(ekran_modul, "PrzypadekOfflineDialog", _DialogWypelniony)
     zlecenia: list[tuple[tuple, dict]] = []
     monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append((a, k)))
@@ -347,6 +385,7 @@ def _pozycja_dosylki(**zmiany) -> SimpleNamespace:
             ostrzezenia_bezpieczenstwa=(),
         ),
         blad_domkniecia=None,
+        blad_eksportu=None,
         nadrobienie=False,
         brak_wpisu_kpir=False,
         brak_dekretu=False,

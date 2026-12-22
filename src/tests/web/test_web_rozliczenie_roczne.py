@@ -32,9 +32,10 @@ from eliczydlo.kpir import zamkniecie_roku
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.web import ekrany
 from eliczydlo.web.ekrany import LIMIT_ZALACZNIK_ROCZNY
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, zasiej_zbieg_tytulow
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia, wpis_kosztowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -67,7 +68,7 @@ RACINE = Path(__file__).resolve().parents[3]
 
 
 def _dane(csrf: str, token: str = TOKEN) -> dict[str, str]:
-    return {"csrf": csrf, "token_operacji": token, "rok": str(ROK)}
+    return {"csrf": csrf, "token_operacji": token, "rok": str(ROK), "data_dokumentu": f"{ROK}-03-15"}
 
 
 def _wgraj(klient, csrf, nazwa, zawartosc, token=TOKEN):
@@ -76,6 +77,42 @@ def _wgraj(klient, csrf, nazwa, zawartosc, token=TOKEN):
         data=_dane(csrf, token),
         files={"plik": (nazwa, zawartosc, "application/octet-stream")},
     )
+
+
+def test_data_dokumentu_trafia_do_rejestru_i_wyznacza_rok_listy(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = _wgraj(klient, csrf, "zestawienie 2026.pdf", PDF)
+    assert odp.status_code == 200, odp.text
+    (data,) = baza_ksiegowa.execute("SELECT data_dokumentu FROM dokument").fetchone()
+    assert data == f"{ROK}-03-15"
+
+
+def test_data_spoza_roku_ekranu_jest_odrzucona_i_nic_nie_zostaje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Załącznik z datą spoza roku ekranu nie trafiłby na jego listę, więc adapter odmawia przed zapisem."""
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/rozliczenie-roczne/zalacznik",
+        data={**_dane(csrf), "data_dokumentu": f"{ROK - 1}-12-31"},
+        files={"plik": ("zestawienie.pdf", PDF, "application/pdf")},
+    )
+    assert odp.status_code != 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 0
+    assert _pliki(ustawienia) == []
+
+
+def test_okno_lokalne_kopiuje_zalacznik_jak_strona(tmp_path, konto, ustawienia, baza_ksiegowa):
+    """Okno wskazuje plik z dowolnego katalogu. Rejestr dostaje kopię w katalogu roku, więc skasowanie
+    oryginału nic nie zabiera. Przed poprawką okno rejestrowało ścieżkę oryginału."""
+    zrodlo = tmp_path / "Pobrane" / "zestawienie.pdf"
+    zrodlo.parent.mkdir()
+    zrodlo.write_bytes(PDF)
+    polecenia.zarejestruj_zalacznik_roczny(
+        ustawienia.cfg, baza_ksiegowa, str(zrodlo), ROK, f"{ROK}-03-15", kontekst=kontekst_testowy("okno")
+    )
+    zrodlo.unlink()
+    pliki = _pliki(ustawienia)
+    assert len(pliki) == 1 and pliki[0].read_bytes() == PDF
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
 
 
 def _katalog(ustawienia) -> Path:
@@ -152,6 +189,35 @@ def test_odmowa_zamkniecia_roku_zwalnia_token_a_poprawka_tym_samym_tokenem_zamyk
     assert wiersz is not None and wiersz[0] in poprawka.text
 
 
+def test_zamkniecie_roku_w_trakcie_roku_odmawia_i_nie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """R204#2: 22.12.2026 rok z remanentem końcowym na 31.12 i zamkniętymi miesiącami nie może się zamknąć przed
+    swoim końcem. POST odmawia komunikatem „jeszcze trwa” i nie zostawia wiersza w `zamkniecie_roku`. Zegar ustawia test,
+    bo fixture w conftest stawia go po końcu roku."""
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(ROK, 12, 22))
+    rok_gotowy_do_zamkniecia(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/rozliczenie-roczne/zamknij", data={**_dane(csrf), "potwierdzenie": f"ZAMKNIJ ROK {ROK}"})
+    assert odp.status_code == 409, odp.text
+    assert "jeszcze trwa" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_roku") == 0
+
+
+def test_gotowosc_roku_w_trakcie_roku_niesie_powod_jeszcze_trwa(ustawienia, baza_ksiegowa, monkeypatch):
+    """R204#2: strona i okno biorą gotowość z `pobierz_gotowosc_roku`. W trakcie roku niesie ona powód „jeszcze trwa”
+    i nie pozwala zamknąć roku, nawet gdy remanent i miesiące są gotowe."""
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(ROK, 12, 22))
+    rok_gotowy_do_zamkniecia(baza_ksiegowa)
+
+    gotowosc = polecenia.pobierz_gotowosc_roku(
+        ustawienia.cfg, baza_ksiegowa, ROK, kontekst=kontekst_testowy("gotowość roku w trakcie roku")
+    )
+
+    assert "jeszcze trwa" in gotowosc.powod_niegotowosci
+    assert gotowosc.mozna_zamknac is False
+
+
 @pokrywa_mutacje("zarejestruj_zalacznik_roczny_z_bajtow")
 def test_zalacznik_laduje_na_dysku_w_rejestrze_i_w_dzienniku(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
@@ -178,7 +244,8 @@ def test_zalacznik_jeden_wiersz_a_ta_sama_tresc_pod_nowym_tokenem_to_duplikat(
     assert "nic nie zapisano drugi raz" in drugi.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
     trzeci = _wgraj(klient, csrf, "inna-nazwa.pdf", PDF, token=TOKEN + "x")
-    assert trzeci.status_code == 200 and "już jest w rejestrze" in trzeci.text
+    # Duplikat to odmowa (409 z `blad`), a nie sukces z komunikatem.
+    assert trzeci.status_code == 409 and "już jest w rejestrze" in trzeci.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
     assert len(_pliki(ustawienia)) == 1  # plik z odrzuconego duplikatu nie został na dysku
 

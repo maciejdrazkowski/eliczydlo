@@ -87,13 +87,13 @@
       <fieldset class="pole wybor-segmenty">
         <legend>Kanał</legend>
         <div class="segmenty-radio">
-          {% for k in kanaly %}<label><input type="radio" name="kanal" value="{{ k.kod }}"{% if loop.first %} checked{% endif %} required><span>{{ k.etykieta }}</span></label>{% endfor %}
+          {% for k in kanaly %}<label><input type="radio" name="kanal" value="{{ k.kod }}" required><span>{{ k.etykieta }}</span></label>{% endfor %}
         </div>
       </fieldset>
       <fieldset class="pole wybor-segmenty">
         <legend>Status</legend>
         <div class="segmenty-radio">
-          {% for s in statusy %}<label><input type="radio" name="status" value="{{ s.kod }}"{% if loop.first %} checked{% endif %} required><span>{{ s.etykieta }}</span></label>{% endfor %}
+          {% for s in statusy %}<label><input type="radio" name="status" value="{{ s.kod }}" required><span>{{ s.etykieta }}</span></label>{% endfor %}
         </div>
       </fieldset>
       <div class="siatka-pol">

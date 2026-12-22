@@ -16,14 +16,24 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
+from eliczydlo.faktury import odtworz as faktury_odtworz
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla adaptera okna)
 
 _NR_KSEF_A = "9999999999-20260905-ABCDEF123456-A1"
 _NR_KSEF_B = "9999999999-20260905-ABCDEF123456-B2"
+
+
+@pytest.fixture(autouse=True)
+def _bez_terminu_platnosci(monkeypatch):
+    # Zakupy w tych testach nie mają pliku XML, więc każdy niezapłacony dostałby pozycję `brak_xml` (art. 89b).
+    # Testy sprawdzają wyjaśnienia korekt rocznych: dokument bez terminu płatności nie daje korekty art. 89b.
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: None)
 
 
 @pytest.fixture
@@ -762,3 +772,143 @@ def test_np_bez_wskazania_pojazd_z_szacunkiem_zapisuje_zrodlo_szacunek(conn):
     assert Decimal(proporcja) == Decimal("0.8")
     assert Decimal(k_43) == Decimal("184.00")
     assert podstawa == "szacunek_ust8"
+
+
+# --- adapter okna: napis z formularza to numer z faktury albo numer w programie ---
+
+
+def test_okno_zrodlo_numer_z_faktury_z_odstepami_trafia_do_wlasciwego_zakupu(cfg, conn):
+    # Zakup z numerem „F/1” (domyślny numer testowej faktury). Okno podaje napis z odstępami; `wskaz_fakture`
+    # go przycina i szuka po numerze faktury. Źródło ma trafić na ten zakup, a napis nie może trafić do SQL jako id.
+    faktura = _zakup_bez_zrodla(conn)
+    polecenia.uzupelnij_zrodlo_proporcji_vat(
+        cfg, conn, faktura_zakupu_id=" F/1 ", podstawa="art90", kontekst=kontekst_testowy()
+    )
+    assert _podstawa(conn, faktura) == "art90"
+
+
+def test_okno_zrodlo_cyfry_pasujace_do_id_i_do_numeru_odmawiaja_bez_zapisu(cfg, conn):
+    # Napis z samych cyfr (id pierwszej faktury) jest jednocześnie jej numerem w programie i numerem faktury drugiej.
+    # Program ma odmówić i nie zapisać źródła żadnej z nich. Samo id nie rozstrzyga, bo wtedy źródło trafiłoby do
+    # pierwszej faktury bez pytania.
+    pierwsza = _zakup_bez_zrodla(conn)
+    druga = _zakup_bez_zrodla(conn, nr_ksef=_NR_KSEF_B, netto="500.00", vat="115.00", data="2026-07-02")
+    conn.execute("UPDATE faktura_zakupu SET numer_faktury = ? WHERE id = ?", (str(pierwsza), druga))
+    conn.commit()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        polecenia.uzupelnij_zrodlo_proporcji_vat(
+            cfg, conn, faktura_zakupu_id=str(pierwsza), podstawa="art90", kontekst=kontekst_testowy()
+        )
+    assert blad.value.kod == "korekty.faktura_niejednoznaczna"
+    assert _podstawa(conn, pierwsza) is None
+    assert _podstawa(conn, druga) is None
+
+
+# --- samochód będący środkiem trwałym: korekta z proporcji (art. 91 ust. 1 i 2), nie z art. 90b ---
+# Udział 50 % (art. 86a ust. 1) i proporcja roku z obrotu roku poprzedniego. Zakup 2026, proporcja 2025 = 80 %,
+# więc odliczenie wstępne to 0,5 × 0,8 = 0,4. Kwoty liczone ręcznie w komentarzach, nie funkcją testowaną.
+
+
+def _samochod_srodek(
+    conn, *, netto: str, vat: str, udzial_procent: int, ewidencja: bool = False, rok_oddania: int = 2026
+) -> int:
+    """Samochód-środek z zakupu 2026 wpisany przez `wejscie_pojazdu` (wiersz `rejestr_vat_pojazd`) z danymi oddania."""
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef=_NR_KSEF_A, netto=netto, vat=vat, data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00001",
+        udzial_procent=udzial_procent,
+        ewidencja_przebiegu=ewidencja,
+        przewoz_10_osob=False,
+        srodek_trwaly=True,
+        rodzaj_wiersza="nabycie",
+        kontekst=kontekst_testowy(),
+    )
+    _zapisz_dane(conn, faktura, rok=rok_oddania, nieruchomosc=False)
+    return faktura
+
+
+def test_samochod_srodek_proporcja_roku_rosnie_daje_plus_w_k44(conn):
+    # Samochód 10 000 zł netto, VAT 2 300 zł, udział 50 %. Wstępnie 0,5 × 0,8 = 0,4: odliczone 920 zł, nieodliczony
+    # 2 300 × 0,6 = 1 380 zł. Proporcja 2026 = 100 %: nieodliczony 2 300 × (1 − 0,5) = 1 150 zł. Różnica 1 380 − 1 150
+    # = +230 zł w 01.2027. Wartość początkowa 10 000 + 1 380 = 11 380 zł ≤ 15 000 zł, więc jedna kwota po roku oddania.
+    oznacz_profil_vat(conn)
+    _sprzedaz_proporcja(conn, 2025, 80)
+    _samochod_srodek(conn, netto="10000.00", vat="2300.00", udzial_procent=50)
+    _sprzedaz_proporcja(conn, 2026, 100)
+
+    assert _k44_w_okresie(conn, "2027-01") == [Decimal("230.00")]
+    assert _k44_w_okresie(conn, "2027-02") == []
+
+
+def test_samochod_srodek_proporcja_roku_maleje_daje_minus_w_k44(conn):
+    # Ten sam samochód, proporcja 2026 = 60 %: nieodliczony 2 300 × (1 − 0,5 × 0,6) = 2 300 × 0,7 = 1 610 zł.
+    # Różnica 1 380 − 1 610 = −230 zł w 01.2027 (mniej odliczenia).
+    oznacz_profil_vat(conn)
+    _sprzedaz_proporcja(conn, 2025, 80)
+    _samochod_srodek(conn, netto="10000.00", vat="2300.00", udzial_procent=50)
+    _sprzedaz_proporcja(conn, 2026, 60)
+
+    assert _k44_w_okresie(conn, "2027-01") == [Decimal("-230.00")]
+
+
+def test_samochod_srodek_proporcja_roku_bez_zmiany_nie_daje_korekty(conn):
+    # Proporcja 2026 = 80 %: 2 300 × (1 − 0,5 × 0,8) = 1 380 zł, tyle samo co przy zakupie. Różnica 0, więc ani
+    # pozycji K_44, ani pozycji do wyjaśnień.
+    oznacz_profil_vat(conn)
+    _sprzedaz_proporcja(conn, 2025, 80)
+    _samochod_srodek(conn, netto="10000.00", vat="2300.00", udzial_procent=50)
+    _sprzedaz_proporcja(conn, 2026, 80)
+
+    assert _k44_w_okresie(conn, "2027-01") == []
+    assert list(korekty_vat.wyjasnienia_okresu(conn, "2027-01")) == []
+
+
+def test_samochod_srodek_powyzej_15000_korekta_w_piatych_czesciach(conn):
+    # Samochód 50 000 zł netto, VAT 11 500 zł, udział 50 %: wstępnie 0,4, nieodliczony 11 500 × 0,6 = 6 900 zł.
+    # Wartość początkowa 50 000 + 6 900 = 56 900 zł > 15 000 zł, okres 5 lat. Proporcja 2026 i 2027 = 60 %:
+    # nieodliczony 11 500 × (1 − 0,3) = 8 050 zł, różnica 6 900 − 8 050 = −1 150 zł, a jedna piąta to −230 zł w każdym roku.
+    oznacz_profil_vat(conn)
+    _sprzedaz_proporcja(conn, 2025, 80)
+    _samochod_srodek(conn, netto="50000.00", vat="11500.00", udzial_procent=50)
+    _sprzedaz_proporcja(conn, 2026, 60)
+    _sprzedaz_proporcja(conn, 2027, 60)
+
+    assert _k44_w_okresie(conn, "2027-01") == [Decimal("-230.00")]
+    assert _k44_w_okresie(conn, "2028-01") == [Decimal("-230.00")]
+    assert _k44_w_okresie(conn, "2027-02") == []
+
+
+def test_samochod_srodek_bez_udzialu_to_wyjasnienie_a_nie_k44(conn):
+    # Środek 10 000 zł netto, VAT 2 300 zł, źródło pojazd_86a bez zapisanego udziału (wiersz nie niesie 50 %): nie wiadomo,
+    # czy to pojazd-50, więc K_44 nie ma, a w 01.2027 jest pozycja do wyjaśnień na cały VAT z faktury.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_z_proporcja(conn, netto="10000.00", vat="2300.00", nieruchomosc=False)
+    conn.execute(
+        "UPDATE rejestr_vat_zakup SET podstawa_czesciowego = 'pojazd_86a' WHERE faktura_zakupu_id = ?", (faktura,)
+    )
+    conn.commit()
+    _sprzedaz_proporcja(conn, 2026, 60)
+
+    assert _k44_w_okresie(conn, "2027-01") == []
+    wyjasnienia = list(korekty_vat.wyjasnienia_okresu(conn, "2027-01"))
+    assert [(w.rodzaj, w.faktura_id, w.kwota) for w in wyjasnienia] == [
+        ("udzial_nieznany", faktura, Decimal("2300.00"))
+    ]
+    assert "pojazd" in wyjasnienia[0].powod
+
+
+def test_samochod_100_procent_srodek_spadek_proporcji_daje_minus_w_k44(conn):
+    # Samochód 100 % z ewidencją, 10 000 zł netto, VAT 2 300 zł. Rok 2025 bez sprzedaży zwolnionej: proporcja 100 %,
+    # odliczenie pełne, wiersz bez proporcji. Proporcja 2026 = 60 %: nieodliczony 2 300 × (1 − 0,6) = 920 zł,
+    # różnica 0 − 920 = −920 zł w 01.2027. Wartość początkowa 10 000 zł, więc jedna kwota.
+    oznacz_profil_vat(conn)
+    _sprzedaz_proporcja(conn, 2025, 100)
+    faktura = _samochod_srodek(conn, netto="10000.00", vat="2300.00", udzial_procent=100, ewidencja=True)
+    assert _wiersz(conn, faktura)["prawo_do_odliczenia"] == "pelne"
+    _sprzedaz_proporcja(conn, 2026, 60)
+
+    assert _k44_w_okresie(conn, "2027-01") == [Decimal("-920.00")]

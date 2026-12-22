@@ -1308,6 +1308,13 @@ def generuj_wydruk(
         )
     )
 
+    # Dobrowolne składki wspólnika przy etacie: to samo wyjaśnienie co na ekranie i na stronie zaliczki.
+    akapit_wspolnika = ""
+    if not po_koncu:
+        wyjasnienie_wspolnika = podatki_skladki_spoleczne.zdanie_o_dobrowolnych_skladkach_wspolnika(
+            conn, w.miesiac, w.kod_tytulu_skladek
+        ).strip()
+        akapit_wspolnika = f"{wyjasnienie_wspolnika}\n\n" if wyjasnienie_wspolnika else ""
     if po_koncu:
         skladki_wiersz = f"{w.skladki_spoleczne_miesiac} zł (po zakończeniu działalności nie ma składek)"
         sekcja_dra = f"""## Składka zdrowotna i DRA
@@ -1364,7 +1371,7 @@ wypełnienia deklaracji.
 | Zaliczki ZAPŁACONE za okresy do {w.miesiac} (ewidencja wpłat) | {w.zaliczki_zaplacone_narastajaco} zł |
 | **Zaliczka do zapłaty za {w.miesiac}** | **{w.zaliczka_biezaca} zł** |
 
-Wpłata: przelew na **mikrorachunek podatkowy** (generowany na
+{akapit_wspolnika}Wpłata: przelew na **mikrorachunek podatkowy** (generowany na
 podatki.gov.pl z NIP {nip_firmy}) — **bez żadnej deklaracji** (PIT-5/PIT-5L
 zniesione w 2007 r., zaliczkę się tylko wylicza i wpłaca).
 

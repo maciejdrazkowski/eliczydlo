@@ -249,6 +249,18 @@ class PropozycjaWpisu:
     uzasadnienie: str
 
 
+@dataclass(frozen=True)
+class PominietaPozycja:
+    """Pozycja, która pasowałaby do propozycji, ale jej rachunek własny nie daje złotych (brak w kartotece,
+    brak waluty albo obca waluta). Program nie zgaduje PLN, więc pokazuje powód, a nie cichą nieobecność."""
+
+    pozycja_id: int
+    data_waluty: str  # 'YYYY-MM-DD'
+    kwota: Decimal  # z wyciągu: ujemna = wypływ
+    opis: str
+    powod: str
+
+
 def normalizuj_tekst(tekst: str | None) -> str:
     """Białe znaki do pojedynczych spacji + `casefold` — wspólna
     normalizacja wzorca reguły, tytułu pozycji i porównania."""
@@ -634,6 +646,7 @@ def _pozycje_bez_faktury(
         WHERE faktura_sprzedazy_id IS NULL
           AND faktura_zakupu_id IS NULL
           AND id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)
+          AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie)
     """
     parametry: list[str] = []
     if okres is not None:
@@ -660,3 +673,27 @@ def propozycje(
         if prop is not None:
             do_przejrzenia.append(prop)
     return tuple(do_przejrzenia)
+
+
+def pominiete(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str | None = None
+) -> tuple[PominietaPozycja, ...]:
+    """Pozycje, których propozycja odpadła przez rachunek bez złotych, z powodem. Lista obejmuje tylko te,
+    które pasowałyby do reguły, bo reszta pozycji bez faktury nie jest niczym, co trzeba pokazać właścicielowi.
+    Czysty odczyt, ten sam zakres i ta sama reguła co `propozycje`."""
+    reguly_list = reguly(conn)
+    wynik: list[PominietaPozycja] = []
+    for wiersz in _pozycje_bez_faktury(conn, okres=okres):
+        powod = powod_braku_pln(conn, wiersz["rachunek_wlasny"])
+        if not powod or zbadaj(cfg, wiersz, reguly_list, conn=conn) is None:
+            continue
+        wynik.append(
+            PominietaPozycja(
+                pozycja_id=int(wiersz["id"]),
+                data_waluty=str(wiersz["data_waluty"]),
+                kwota=_dec(wiersz["kwota"]),
+                opis=str(wiersz["opis"] or ""),
+                powod=powod,
+            )
+        )
+    return tuple(wynik)

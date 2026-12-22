@@ -126,6 +126,7 @@ def _strona(
             "token_eksportu": operacje.nowy_token(),
             "token_dokumentacji": operacje.nowy_token(),
             "token_zatrudnienia": operacje.nowy_token(),
+            "token_statusu": operacje.nowy_token(),
             "token_podpisu": operacje.nowy_token(),
             "token_xml": operacje.nowy_token(),
             "token_tekstow": operacje.nowy_token(),
@@ -203,6 +204,34 @@ def zatrudnienie(
         )
 
     return _zapis_formularza(request, "sprawozdanie_zatrudnienie", token_operacji, kurs_eur, zapis, "Zatrudnienie", okres)
+
+
+@router.post(f"{EKRAN.sciezka}/status-roku")
+def status_roku(
+    request: Request,
+    token_operacji: str = Form(""),
+    kurs_eur: str = Form(""),
+    okres_id: str = Form(""),
+    kategoria: str = Form(""),
+    osoba: str = Form(""),
+    dzien: str = Form(""),
+) -> Response:
+    okres = _numer_okresu(okres_id)
+
+    def zapis(kon: KontekstEkranu) -> None:
+        polecenia.ustaw_status_roku_poprzedniego(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: status roku poprzedniego do sprawozdania"),
+            okres_id=okres,
+            kategoria=kategoria,
+            osoba=osoba,
+            dzien=dzien,
+        )
+
+    return _zapis_formularza(
+        request, "sprawozdanie_status_roku", token_operacji, kurs_eur, zapis, "Status roku poprzedniego", okres
+    )
 
 
 @router.post(f"{EKRAN.sciezka}/podpis")

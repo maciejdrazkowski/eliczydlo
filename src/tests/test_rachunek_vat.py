@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -441,6 +442,7 @@ def test_brak_wlasnego_rachunku_daje_pozycje_przy_fakturze_z_zalacznikiem_15(con
     assert len(pozycje) == 1
     assert pozycje[0].kategoria == "Do decyzji"
     assert "art. 108e" in pozycje[0].zdanie
+    assert pozycje[0].cel_nawigacji == "Rachunki bankowe"
 
     conn.execute(
         "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
@@ -1053,6 +1055,28 @@ def test_cli_wniosek_postanowienie_i_lista(sciezka, capsys):
     wyjscie = capsys.readouterr().out
     assert "Wniosek nr 1: 5000 zł" in wyjscie
     assert "przekazano 4000 zł" in wyjscie
+
+
+def test_cli_obnizenie_lista_wypisuje_numer_wpisu_do_usuniecia(sciezka, capsys, monkeypatch):
+    # `obnizenie-usun --id` bierze numer z tej listy. Wpis jest atrapą, bo test sprawdza wiersz wyjścia, nie wyliczenie S.
+    from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
+
+    wpis = SimpleNamespace(
+        id=7,
+        okres="2027-01",
+        zobowiazanie=Decimal("10000"),
+        data_zaplaty=date(2027, 2, 15),
+        termin=date(2027, 2, 25),
+        dni=10,
+        stopa_procent=Decimal("5.75"),
+        zrodlo_stopy="test",
+        obnizenie=Decimal("16.00"),
+        nieaktualne=False,
+        p_51_deklaracji=None,
+    )
+    monkeypatch.setattr(uslugi_rachunek_vat, "obnizenia", lambda _cfg, _conn: (wpis,))
+    assert _cli(sciezka, "obnizenie-lista") == 0
+    assert "Wpis nr 7: okres 2027-01" in capsys.readouterr().out
 
 
 def test_cli_obnizenie_odmawia_zaplaty_po_terminie(sciezka, capsys):

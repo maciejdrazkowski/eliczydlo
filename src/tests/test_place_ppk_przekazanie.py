@@ -294,15 +294,17 @@ def test_przekazanie_w_miesiacu_z_istniejaca_lista_odmowa_chyba_ze_to_miesiac_do
 
 
 def test_druga_lista_tego_samego_miesiaca_nie_dostaje_przychodu_ppk(jdg, rejestr_2027):
-    """Przychód z jednej wpłaty wchodzi do jednej listy: druga pozycja tej umowy z wypłatą w styczniu liczy się
-    z przychodem PPK 0 (przychod 150 zł zostaje na pierwszej liście). Przed poprawką odmawiała całej pozycji.
-    Druga wpłata pracodawcy: 1,5 % × 1 000 zł = 15 zł."""
+    """Przychód z jednej wpłaty wchodzi do jednej, zatwierdzonej listy: gdy pierwsza lista z wypłatą w styczniu
+    jest zatwierdzona, druga pozycja tej umowy liczy się z przychodem PPK 0 (przychód 150 zł zostaje na pierwszej
+    liście). Druga wpłata pracodawcy: 1,5 % × 1 000 zł = 15 zł. Przy roboczej pierwszej liście przychód zostaje przy
+    drugiej, patrz test_robocza_lista_nie_zeruje_przychodu_ppk_drugiej_listy."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     uczestnik, bez_ppk = _umowy(cfg, conn)
     grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
     _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
     styczen = _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, styczen, date(2027, 1, 29))
     druga = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-30", numer="1b/2027")
     _pozycja(cfg, conn, lista_id=druga, umowa_id=uczestnik, brutto="1000")
 
@@ -578,7 +580,8 @@ def test_przekazanie_z_literowka_w_roku_odmowa(jdg, rejestr_2027):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _przekaz(cfg, conn, grudzien, "2036-01-15")
     assert blad.value.kod == "place.ppk"
-    assert conn.execute("SELECT data_przekazania_ppk FROM lista_plac WHERE id = ?", (grudzien,)).fetchone() == (None,)
+    wiersz = conn.execute("SELECT data_przekazania_ppk FROM lista_plac WHERE id = ?", (grudzien,)).fetchone()
+    assert tuple(wiersz) == (None,)
 
 
 def test_wydruk_pokazuje_nature_i_wlacza_ja_do_sumy(jdg, rejestr_2027):

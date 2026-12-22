@@ -149,9 +149,10 @@ def test_storno_w_zamknietym_miesiacu_raportu_wymaga_korekty_gdy_jpk_zlozony(spo
         "(art. 109 ust. 3e ustawy o VAT)."
     )
     # Ręcznie: storno 1230,00 zł brutto na 23 % to K_19 −1000,00 i K_20 −230,00, w okresie 2026-12.
-    assert conn.execute(
+    wiersz = conn.execute(
         "SELECT okres, k_19, k_20 FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = 'RO/2026/0002'"
-    ).fetchone() == ("2026-12", "-1000.00", "-230.00")
+    ).fetchone()
+    assert tuple(wiersz) == ("2026-12", "-1000.00", "-230.00")
 
 
 def test_po_stornie_w_zamknietym_miesiacu_przechodzi_tylko_poprawny_raport_z_tego_dnia(spolka) -> None:

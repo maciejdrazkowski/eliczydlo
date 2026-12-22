@@ -859,6 +859,18 @@ def test_szablon_drugi_z_innymi_danymi_tym_samym_tokenem_sie_zapisuje(klient, cs
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 2
 
 
+def test_strona_planow_z_usluga_art19a_pokazuje_plan_bez_bledu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Plan usługi z art. 19a ust. 5 pkt 4 (najem) ma podgląd na stronie. Podgląd nie sprawdza progu OSS,
+    bo plan nie niesie potwierdzenia OSS. Przed poprawką podgląd budował fakturę bez terminu i wywracał
+    całą stronę planów: `DaneFaktury` odrzuca usługę z art. 19a bez terminu płatności (`faktury/model.py`)."""
+    _wstaw_plan(baza_ksiegowa, pola={"usluga_art19a_5pkt4": True})
+
+    odp = klient.get("/faktury-sprzedaz/plany")
+
+    assert odp.status_code == 200, odp.text
+    assert "Plan nr 1" in odp.text and "Najemca Sp. z o.o." in odp.text
+
+
 def test_karta_planu_pokazuje_znaczniki_art19a_i_okresowej_jak_cli_i_okno(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Karta planu niesie oba znaczniki usług tak jak `plan podglad` i okno: ustawione pokazuje jako tak.
     Bez tych pól na karcie użytkownik widzi tylko usługę budowlaną i nie wie, że plan niesie art. 19a albo okres."""

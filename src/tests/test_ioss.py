@@ -125,6 +125,18 @@ def test_prog_150_euro_po_kursie_ebc_zaokraglony_do_pelnego_zlotego():
     assert oss_model.prog_ioss_pln(Decimal("4.2567")) == Decimal("639")  # 638,505: powyżej 50 gr
 
 
+def test_dzien_kursu_progu_to_pierwszy_dzien_roboczy_pazdziernika_roku_poprzedniego():
+    """Próg na 2029 r. bierze kurs EBC z pierwszego dnia roboczego października 2028. 1.10.2028 to niedziela
+    (2028-01-01 to sobota, dzień 275 roku wypada w niedzielę), więc dzień kursu to poniedziałek 2.10.2028.
+    Komunikat o braku kursu ma podawać tę samą datę co próg, a nie samo 1 października."""
+    from datetime import date
+
+    from eliczydlo.uslugi import oss as uslugi_oss
+
+    assert date(2028, 10, 1).weekday() == 6
+    assert uslugi_oss.dzien_kursu_progu_ioss(2029) == date(2028, 10, 2)
+
+
 def test_numer_im_ma_dwanascie_znakow_wielkie_litery():
     assert oss_model.czy_numer_im("IM123456789K")
     assert not oss_model.czy_numer_im("IM12345678K")  # 11 znaków
@@ -684,7 +696,9 @@ def test_zestawienie_w_zlotych_bez_kursu_ebc_w_tabeli_to_odmowa(cfg_i_baza):
         uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     assert blad.value.kod == "oss.brak_kursu_ebc"
     _kurs_ebc_dnia(conn, date(2027, 3, 31), "4,25")
-    assert uslugi_oss.deklaracja_ioss(conn, 2027, 3).kurs_pln == Decimal("4.25")
+    dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
+    assert dekl.kurs_ebc_dzien == date(2027, 3, 31)
+    assert dekl.kurs_pln == Decimal("4.25")
 
 
 @pytest.mark.parametrize(

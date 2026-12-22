@@ -875,6 +875,118 @@ def test_cofniecie_wplaty_przed_wpisem_odmowa_gdy_ulga_ujeta(spolka) -> None:
     assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 1
 
 
+def _wpis_90_dnia_koszt_1000(cfg: Konfiguracja, conn: sqlite3.Connection, rozrachunek_id: int) -> None:
+    """Wpis 90. dnia z kosztem 1000,00 zł, dzień wpisu 01.07.2027, korekta od 29.06.2027."""
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+
+
+def test_wplata_po_wpisie_w_zamknietym_roku_daje_sie_cofnac(spolka) -> None:
+    """Wpis 90. dnia w 2027 (korekta 1000,00 zł). Wpłata 615,00 zł 05.07.2027 jest po wpisie, więc nie należy do
+    jego podstawy i nie ma odwrócenia. Ręcznie: granica 0, bez odwrócenia żaden wiersz ulgi nie wskazuje tej wpłaty.
+    Po zamknięciu 2027 cofnięcie przechodzi, a wpis 90. dnia zostaje bez zmian (100 000 gr)."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    _wpis_90_dnia_koszt_1000(cfg, conn, rozrachunek_id)
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2027, 7, 5), hash_pozycji="hash-18f-po-wpisie-zamknieta",
+        faktura_zakupu_id=faktura_id,
+    )
+    (rozliczenie_id,) = [w.id for w in ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)]
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE nazwa = '2027'")
+    conn.commit()
+
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
+
+    assert ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id) == []
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [("nkup", "2027-06-29", 100000)]
+
+
+def test_wplata_przed_wpisem_w_zamknietym_roku_odmowa_z_nazwana_droga(spolka) -> None:
+    """Wpłata 615,00 zł przed wpisem należy do podstawy (saldo 615,00 zł), więc jej cofnięcie odmawia. Wpis leży
+    w zamkniętym 2027, więc odmowa nazywa korektę zeznania za ten rok i nie kasuje różnicy: ewidencja zostaje."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2027, 6, 1), hash_pozycji="hash-18f-przed-wpisem-zamkniety",
+        faktura_zakupu_id=faktura_id,
+    )
+    _wpis_90_dnia_koszt_1000(cfg, conn, rozrachunek_id)
+    (rozliczenie_id,) = [w.id for w in ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)]
+    przed = _roznice(conn)
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE nazwa = '2027'")
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
+    assert blad.value.kod == "ksiegi.rozliczenie_objete_ulga"
+    assert "korekty zeznania za ten rok" in str(blad.value)
+    assert "cit roznica usun" not in str(blad.value)
+    assert _roznice(conn) == przed
+    assert len(ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)) == 1
+
+
+def test_odwrocenie_pozniejszej_wplaty_blokuje_cofniecie_wczesniejszej(spolka) -> None:
+    """Wpis 90. dnia 1000,00 zł, dwie wpłaty po 615,00 zł po wpisie (A 05.07.2027, B 05.08.2027), obie z odwróceniem.
+    Ręcznie: każda odwraca 615 × 1000 / 1230 = 500,00 zł. Odwrócenia liczą się narastająco, więc cofnięcie A
+    jest blokowane przez jej własne odwrócenie i przez odwrócenie B. Po usunięciu obu odwróceń A daje się cofnąć,
+    B zostaje powiązana bez odwrócenia; sam wpis 90. dnia nie jest ruszany."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    _wpis_90_dnia_koszt_1000(cfg, conn, rozrachunek_id)
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2027, 7, 5), hash_pozycji="hash-18f-a-odwrocenie",
+        faktura_zakupu_id=faktura_id,
+    )
+    uslugi_cit.ujmij_zly_dlug(
+        cfg, conn, kontekst=kontekst_testowy("ulga po A"), rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ, na_dzien=date(2027, 7, 6), potwierdzam_warunki=True,
+    )
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2027, 8, 5), hash_pozycji="hash-18f-b-odwrocenie",
+        faktura_zakupu_id=faktura_id,
+    )
+    uslugi_cit.ujmij_zly_dlug(
+        cfg, conn, kontekst=kontekst_testowy("ulga po B"), rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ, na_dzien=date(2027, 8, 6), potwierdzam_warunki=True,
+    )
+    id_a, id_b = [w.id for w in ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)]
+    roznica_a = int(conn.execute(
+        "SELECT roznica_id FROM zly_dlug_cit WHERE rozliczenie_id = ?", (id_a,)).fetchone()[0])
+    roznica_b = int(conn.execute(
+        "SELECT roznica_id FROM zly_dlug_cit WHERE rozliczenie_id = ?", (id_b,)).fetchone()[0])
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [
+        ("nkup", "2027-06-29", 100000),
+        ("koszt_podatkowy_spoza_ksiag", "2027-06-29", 50000),
+        ("koszt_podatkowy_spoza_ksiag", "2027-08-05", 50000),
+    ]
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=id_a)
+    assert blad.value.kod == "ksiegi.rozliczenie_objete_ulga"
+    assert f"numer {roznica_a}" in str(blad.value)
+
+    uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usuniecie odwrocenia B"), roznica_id=roznica_b)
+    with pytest.raises(KsiegiError):
+        ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=id_a)
+
+    uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usuniecie odwrocenia A"), roznica_id=roznica_a)
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=id_a)
+    assert [w.id for w in ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)] == [id_b]
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [("nkup", "2027-06-29", 100000)]
+
+
 def test_usun_korekte_90_dnia_odmowa_dopoki_sa_odwrocenia(spolka) -> None:
     cfg, conn, _okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)

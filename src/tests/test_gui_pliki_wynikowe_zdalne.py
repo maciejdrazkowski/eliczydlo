@@ -199,14 +199,14 @@ def test_upo_edeklaracji_ma_przycisk_pobrania_tylko_gdy_bramka_je_wydala(qtbot, 
         przyjete=True, odrzucone=False, sciezka_upo=upo, odnotowano_zlozenie=False,
     )
 
-    ekran._pokaz_wynik_edeklaracji(wynik)
+    ekran._pokaz_wynik_edeklaracji(wynik, None)
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_upo, upo, b"<UPO/>")
 
     odrzucone = WynikWyslania(
         srodowisko="test", ref_id="REF2", status=400, status_opis="Odrzucone",
         przyjete=False, odrzucone=True, sciezka_upo=None, odnotowano_zlozenie=False,
     )
-    ekran._pokaz_wynik_edeklaracji(odrzucone)
+    ekran._pokaz_wynik_edeklaracji(odrzucone, None)
     assert ekran._panel_upo.isHidden()
 
 
@@ -252,7 +252,7 @@ def test_jpk_v7m_pkpir_st_i_upo_maja_przyciski_pobrania(qtbot, okno, otwarte):
 
     ekran._wynik_gotowy(
         vat_jpk_modul._POL_GENERUJ_ST,
-        _wynik(WynikGeneracjiST, rok=2026, sciezka_xml=st, dane=SimpleNamespace(wiersze=[1, 2])),
+        _wynik(WynikGeneracjiST, rok=2026, sciezka_xml=st, dane=SimpleNamespace(wiersze=[1, 2]), ostrzezenia=()),
     )
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_st, st, b"<JPK st/>")
 

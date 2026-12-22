@@ -55,7 +55,7 @@ KOD_TYTUL_PO_OKRESIE = "podatki.wspolnik_tytul_po_okresie"
 KOD_OKRES_ZGLOSZONY = "podatki.wspolnik_okres_zgloszony"
 KOD_CHOROBOWA_NIEUSTALONA = "podatki.wspolnik_chorobowa_nieustalona"
 KOD_CHOROBOWA_WARTOSC = "podatki.wspolnik_chorobowa_wartosc"
-#: Składki społeczne z tytułu wspólnika przy etacie co najmniej minimalnym: dobrowolne (art. 9 ust. 1 u.s.u.s.).
+#: Odmowa ZUA przy etacie co najmniej minimalnym: składki społeczne wspólnika są dobrowolne (art. 9 ust. 1 u.s.u.s.), zgłasza się tylko zdrowotną (ZZA).
 KOD_WSPOLNIK_DOBROWOLNY = "podatki.wspolnik_dobrowolny_przy_etacie"
 KOD_CHOROBOWA_OD = "podatki.wspolnik_chorobowa_od"
 KOD_CHOROBOWA_DATA_PRZESZLA = "podatki.wspolnik_chorobowa_data_przeszla"
