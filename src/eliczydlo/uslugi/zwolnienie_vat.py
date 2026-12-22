@@ -628,9 +628,10 @@ def utrata_z_roku_poprzedniego(
     zgadywany wynik."""
     if cfg.data_rozpoczecia.year > rok - 1:
         return None
-    # VAT obowiązywał już 1 stycznia roku poprzedniego: zwolnienia w tym roku nie było,
-    # więc nie ma czego utracić. Ta sama zasada co w `_ocena_w_roku` dla roku bieżącego.
-    if _czynny_od_poczatku_roku(conn, rok - 1):
+    # VAT obowiązywał już 1 stycznia `rok`: zwolnienia w tym roku nie ma, więc nie ma czego utracić.
+    # Liczy się profil roku `rok`, a nie roku poprzedniego: sprzedaż ponad limit odbiera zwolnienie,
+    # jeśli od 1 stycznia `rok` firma jest zwolniona (art. 113 ust. 1 ustawy o VAT).
+    if _czynny_od_poczatku_roku(conn, rok):
         return None
     try:
         limit_poprzedni = _limit_roku_poprzedniego(cfg, rok - 1)
