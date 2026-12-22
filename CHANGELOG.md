@@ -4,7 +4,13 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
+### Dodano
+- Wycena zobowiązań w walucie obcej na dzień bilansowy: `ksiegi wycena zobowiazania --okres N`, przycisk w oknie Zamknięcie i formularz na stronie. Kurs średni NBP z ostatniej tabeli ogłoszonej nie później niż dzień bilansowy, z numerem tabeli. Różnica idzie na 755 (strata) albo 750 (zysk) na dzień bilansowy, a pierwszego dnia następnego okresu wraca dekretem odwracającym. Brak kursu odmawia bez zapisu. Błędną wycenę cofa `ksiegi wycena cofnij --wycena N` stornem.
+- Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
+
 ### Naprawiono
+- Zamknięcie roku odmawia tylko przy zobowiązaniach w walucie obcej bez wyceny na dzień bilansowy. Odmowa podaje numery rozrachunków i polecenie wyceny. Wyceniona pozycja nie blokuje zamknięcia, a kontrola zgodności z księgą widzi zapisaną wycenę. Zapłata wpisana po wycenie, z datą przed dniem bilansowym, zmienia resztę na ten dzień: zamknięcie odmawia, aż wycena zostanie cofnięta i wyceniona ponownie.
+- Wycena zobowiązań ze strony idzie przez kolejkę do workera, bo kursy NBP pobiera worker. Kursy są pobierane przed transakcją zapisu, więc baza nie czeka na NBP. Okno i strona pokazują listę wycen wybranego okresu i cofają wycenę wybraną z listy.
 - Etykieta adresu usługodawcy na formularzu zakupu zagranicznego mówi, że bez adresu JPK odmawia wiersza przy imporcie usług, a przy dostawie z art. 17 adres idzie do faktury.
 - Szczegóły faktury zakupu pokazują „Nie”, a nie „Tak”, dla reguły bez środka trwałego. Wcześniej zaznaczenie zamieniało napis „nie” na prawdę, więc wiersz idzie do K_40/K_41 zamiast K_42/K_43.
 - Faktura zagraniczna spoza KSeF jeszcze niezapłacona (import usług i dostawa towaru z art. 17) ma znacznik „niezapłacona” w oknie i na stronie oraz `--niezaplacona` w CLI. Obowiązek VAT przypada wtedy z wykonaniem usługi albo dostawą i kurs VAT da się pobrać. Pusta data zapłaty bez znacznika to odmowa. Wcześniej import usług bez zapłaty nie dawał się zapisać.

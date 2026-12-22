@@ -181,13 +181,14 @@ from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
+from eliczydlo.ksiegi.wycena_zobowiazan import Wycena, WynikWyceny
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
-from eliczydlo.kursy.nbp import WynikKursu
+from eliczydlo.kursy.nbp import WynikKursu, kurs_obowiazujacy
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import ordynacja as podatki_ordynacja
 from eliczydlo.podatki import pit37 as podatki_pit37
@@ -11151,6 +11152,32 @@ def zamknij_okres(
         okres = ksiegi_model.okres_po_id(conn, okres_id)
         uslugi_rozliczenie.waliduj_gotowosc_okresu_obrotowego(cfg, conn, okres)
         return uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+
+
+def wycen_zobowiazania_walutowe(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+) -> WynikWyceny:
+    """„Wyceń zobowiązania walutowe” (okno, strona, CLI): ta sama funkcja co `ksiegi wycena zobowiazania`.
+
+    Kurs średni NBP obowiązujący na dzień bilansowy okresu (ostatnia tabela ogłoszona nie później niż ten
+    dzień) pobiera się tu, na polecenie. Brak kursu odmawia bez zapisu."""
+    return uslugi_ksiegi.wycen_zobowiazania_walutowe(
+        conn, kontekst=kontekst, okres_id=okres_id, pobierz_kurs=kurs_obowiazujacy
+    )
+
+
+def cofnij_wycene_zobowiazania(
+    cfg: Konfiguracja, conn: sqlite3.Connection, wycena_id: int, *, kontekst: Kontekst
+) -> Wycena:
+    """„Cofnij wycenę” (okno, strona, CLI): storno wyceny razem z jej odwróceniem i ewidencją CIT."""
+    return uslugi_ksiegi.cofnij_wycene_zobowiazania(conn, kontekst=kontekst, wycena_id=wycena_id)
+
+
+def wyceny_zobowiazan(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+) -> list[Wycena]:
+    """Wyceny zapisane na dzień bilansowy okresu (okno, strona, CLI). Odczyt bez zapisu."""
+    return uslugi_ksiegi.wyceny_zobowiazan(conn, kontekst=kontekst, okres_id=okres_id)
 
 
 def rozlicz_wynik_finansowy(

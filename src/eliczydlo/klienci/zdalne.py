@@ -82,6 +82,7 @@ class OpisZapisu:
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
+        "wyceny_zobowiazan",
         "dzien_obowiazku_importu",
         # Skrzynka bez połączenia z serwerem: te same pozycje z kopii, bez certyfikatu KSeF (leży na serwerze).
         "pobierz_skrzynke_pracy_z_kopii",
@@ -611,6 +612,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "otworz_okres_obrotowy",
     "rozlicz_wynik_finansowy",
     "zamknij_okres",
+    "wycen_zobowiazania_walutowe",
+    "cofnij_wycene_zobowiazania",
     "zapisz_profil_ubezpieczonego",
     "zapisz_remanent_koncowy",
     "zapisz_remanent_miesieczny",
@@ -827,6 +830,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zamknij_miesiac",
         "zamknij_rok",
         "zamknij_okres",
+        "wycen_zobowiazania_walutowe",
+        "cofnij_wycene_zobowiazania",
         "rozstrzygnij_probe_ksef_recznie",
         "zamknij_probe_jpk",
         "wyslij_fakture_email",

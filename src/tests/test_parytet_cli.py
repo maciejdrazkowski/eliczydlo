@@ -725,6 +725,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "dopytaj_status_jpk"),
         (_MODUL_ADAPTERA, "ustaw_nadwyzke_otwarcia_jpk"),
         (_MODUL_ADAPTERA, "zamknij_okres"),
+        (_MODUL_ADAPTERA, "wycen_zobowiazania_walutowe"),
+        (_MODUL_ADAPTERA, "wyceny_zobowiazan"),
+        (_MODUL_ADAPTERA, "cofnij_wycene_zobowiazania"),
         # `podatki podstawa-etatu-zamknij` woła adapter wprost; odmowa bez potwierdzenia korekty DRA jest w usłudze, przed zapisem.
         (_MODUL_ADAPTERA, "zamknij_podstawe_etatu"),
         # `zdarzenia lista`: CLI czyta daty z id wpisu przez ten adapter, a on woła `odczytaj_z_id`.

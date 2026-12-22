@@ -1935,6 +1935,79 @@ def _polecenie_ksiegi_zamknij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_wycena_zobowiazania(args: argparse.Namespace) -> int:
+    """Wycena zobowiązań w walucie obcej na dzień bilansowy okresu: kurs NBP z tego dnia, różnica i jej odwrócenie.
+
+    Brak kursu, brak okresu od dnia po bilansowym i okres zamknięty odmawiają wyjątkiem domenowym, zanim cokolwiek zostanie zapisane."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    wynik = polecenia.wycen_zobowiazania_walutowe(
+        cfg,
+        conn,
+        args.okres,
+        kontekst=_kontekst(cfg, f"ksiegi wycena zobowiazania okres {args.okres}"),
+    )
+    conn.close()
+    print(f"Wycena na dzień bilansowy {wynik.dzien.isoformat()}: pozycji {len(wynik.wyceny)}.")
+    for w in wynik.wyceny:
+        if w.roznica == 0:
+            skutek = "różnicy nie ma, dekretów nie ma"
+        else:
+            czym = "strata" if w.roznica > 0 else "zysk"
+            skutek = (
+                f"{czym} {formatuj_kwote(abs(w.roznica))}, dekret {w.dekret_wyceny_id}, "
+                f"odwrócenie dekretem {w.dekret_odwrocenia_id} z dnia {w.odwrocenie_dzien.isoformat()}"
+            )
+        print(
+            f"  wycena {w.id}, rozrachunek {w.rozrachunek_id}: {w.kwota_waluty} {w.waluta} x kurs {w.kurs} "
+            f"(tabela {w.tabela_nbp} z dnia {w.data_kursu.isoformat()}) = {formatuj_kwote(w.wartosc_bilansowa)}, "
+            f"w księdze {formatuj_kwote(w.wartosc_ksiegi)}; {skutek}"
+        )
+    for rozrachunek_id in wynik.juz_wycenione:
+        print(f"  pominięto rozrachunek {rozrachunek_id}: już wyceniony")
+    return 0
+
+
+def _polecenie_ksiegi_wycena_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    wyceny = polecenia.wyceny_zobowiazan(
+        cfg, conn, args.okres, kontekst=_kontekst(cfg, f"ksiegi wycena lista okres {args.okres}")
+    )
+    conn.close()
+    if not wyceny:
+        print("Brak wycen na dzień bilansowy tego okresu.")
+        return 0
+    for w in wyceny:
+        print(
+            f"wycena {w.id}, rozrachunek {w.rozrachunek_id}, {w.waluta}, różnica "
+            f"{formatuj_kwote(w.roznica)} (dodatnia: strata)"
+        )
+    return 0
+
+
+def _polecenie_ksiegi_wycena_cofnij(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    cofnieta = polecenia.cofnij_wycene_zobowiazania(
+        cfg,
+        conn,
+        args.wycena,
+        kontekst=_kontekst(cfg, f"ksiegi wycena cofnij {args.wycena}"),
+    )
+    conn.close()
+    print(
+        f"Wycena {cofnieta.id} (rozrachunek {cofnieta.rozrachunek_id}) cofnięta stornem wraz z odwróceniem "
+        "i ewidencją CIT; pozycja jest znowu niewyceniona."
+    )
+    return 0
+
+
 def _polecenie_ksiegi_wynik_rozlicz(args: argparse.Namespace) -> int:
     """Przeniesienie salda 860 na 820 albo 801 pod datą uchwały.
 
@@ -18873,6 +18946,40 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="identyfikator okresu obrotowego (pokazuje go `ksiegi okres lista`)",
     )
 
+    ksiegi_wycena_parser = ksiegi_sub.add_parser(
+        "wycena",
+        help=(
+            "wycena zobowiązań w walucie obcej na dzień bilansowy: kurs NBP z tego dnia, "
+            "różnica i jej odwrócenie"
+        ),
+    )
+    ksiegi_wycena_sub = ksiegi_wycena_parser.add_subparsers(
+        dest="ksiegi_wycena_polecenie", required=True
+    )
+    ksiegi_wycena_zob = ksiegi_wycena_sub.add_parser(
+        "zobowiazania",
+        help="wyceń zobowiązania w walucie otwarte na dzień bilansowy okresu",
+    )
+    ksiegi_wycena_zob.add_argument(
+        "--okres", type=int, required=True,
+        help="identyfikator okresu obrotowego (pokazuje go `ksiegi okres lista`)",
+    )
+    ksiegi_wycena_lista = ksiegi_wycena_sub.add_parser(
+        "lista", help="wyceny zapisane na dzień bilansowy okresu"
+    )
+    ksiegi_wycena_lista.add_argument(
+        "--okres", type=int, required=True,
+        help="identyfikator okresu obrotowego (pokazuje go `ksiegi okres lista`)",
+    )
+    ksiegi_wycena_cofnij = ksiegi_wycena_sub.add_parser(
+        "cofnij",
+        help="cofnij wycenę stornem wraz z odwróceniem i ewidencją CIT",
+    )
+    ksiegi_wycena_cofnij.add_argument(
+        "--wycena", type=int, required=True,
+        help="numer wyceny (pokazuje go `ksiegi wycena lista`)",
+    )
+
     ksiegi_wynik = ksiegi_sub.add_parser(
         "wynik-rozlicz",
         help=(
@@ -25784,6 +25891,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_polityka_pokaz(args)
             if args.ksiegi_polityka_polecenie == "dokumentacja":
                 return _polecenie_ksiegi_polityka_dokumentacja(args)
+        if args.ksiegi_polecenie == "wycena":
+            if args.ksiegi_wycena_polecenie == "zobowiazania":
+                return _polecenie_ksiegi_wycena_zobowiazania(args)
+            if args.ksiegi_wycena_polecenie == "cofnij":
+                return _polecenie_ksiegi_wycena_cofnij(args)
+            return _polecenie_ksiegi_wycena_lista(args)
         if args.ksiegi_polecenie == "zamknij":
             return _polecenie_ksiegi_zamknij(args)
         if args.ksiegi_polecenie == "wynik-rozlicz":

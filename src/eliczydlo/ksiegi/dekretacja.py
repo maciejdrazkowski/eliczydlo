@@ -268,6 +268,40 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             WierszSchematu(rola="srodki_pieniezne", strona="Ma", zrodlo="brutto", konto="130"),
         ),
     ),
+    # Wycena zobowiązania w walucie na dzień bilansowy, gdy kurs bilansowy podnosi złotowy
+    # ciężar zobowiązania: strata na 755 po stronie Wn, zobowiązanie wobec dostawcy po Ma.
+    # Wiersz dostawcy NIE otwiera rozrachunku (`rozrachunek="nie"`): rozrachunek faktury jest jeden
+    # i zostaje ten, który otworzyła faktura; wycena jest tylko różnicą na tym samym koncie.
+    "wycena_zobowiazania_strata": SchematDekretu(
+        nazwa="wycena_zobowiazania_strata",
+        opis="Wycena zobowiązania w walucie na dzień bilansowy: strata kursowa",
+        wiersze=(
+            WierszSchematu(rola="koszt", strona="Wn", zrodlo="brutto", konto="755"),
+            WierszSchematu(
+                rola="zobowiazanie",
+                strona="Ma",
+                zrodlo="brutto",
+                konto=rozrachunki.KONTO_DOSTAWCY,
+                analityka_nip=True,
+            ),
+        ),
+    ),
+    # Wycena zobowiązania w walucie na dzień bilansowy, gdy kurs bilansowy obniża złotowy
+    # ciężar zobowiązania: zysk na 750 po stronie Ma, zobowiązanie wobec dostawcy po Wn.
+    "wycena_zobowiazania_zysk": SchematDekretu(
+        nazwa="wycena_zobowiazania_zysk",
+        opis="Wycena zobowiązania w walucie na dzień bilansowy: zysk kursowy",
+        wiersze=(
+            WierszSchematu(
+                rola="zobowiazanie",
+                strona="Wn",
+                zrodlo="brutto",
+                konto=rozrachunki.KONTO_DOSTAWCY,
+                analityka_nip=True,
+            ),
+            WierszSchematu(rola="przychod", strona="Ma", zrodlo="brutto", konto="750"),
+        ),
+    ),
     "zaliczka_wplata": SchematDekretu(
         nazwa="zaliczka_wplata",
         opis="Wpłata zaliczki od odbiorcy na rachunek, do kasy albo na rachunek VAT",
@@ -815,6 +849,18 @@ def stornuj_dekret(
     Zwraca identyfikator dekretu storna.
     """
     with transakcja(conn):
+        # Dekret wyceny zobowiązania ma swój odwracający dekret w następnym okresie i wiersz
+        # wyceny. Storno samego jednego zostawiłoby wycenę bez pary, więc cofa się go wyłącznie
+        # poleceniem wyceny, które kasuje wiersz i oba dekrety razem.
+        if conn.execute(
+            "SELECT 1 FROM wycena_zobowiazania WHERE dekret_wyceny_id = ? OR dekret_odwrocenia_id = ?",
+            (dekret_id, dekret_id),
+        ).fetchone() is not None:
+            raise KsiegiError(
+                f"Dekret {dekret_id} jest dekretem wyceny zobowiązania w walucie. Storno samego dekretu "
+                "zostawiłoby wycenę bez pary, więc wycenę cofa się całą poleceniem wyceny cofnij.",
+                kod="ksiegi.dekret_wyceny_zobowiazania",
+            )
         otwarte = _rozrachunki_dekretu(conn, dekret_id)
         for rozrachunek_id, _konto in otwarte:
             if _rozliczony_wplata(conn, rozrachunek_id=rozrachunek_id, dekret_id=dekret_id):

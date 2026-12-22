@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -49,6 +50,7 @@ from eliczydlo.ksiegi import obroty_salda as ksiegi_obroty_salda
 from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.ksiegi import wycena_zobowiazan as ksiegi_wycena
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.ksiegi import sprawozdanie_xml as ksiegi_sprawozdanie_xml
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
@@ -72,7 +74,7 @@ from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Sprawozdanie, WierszSprawo
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.kpir import kst as kpir_kst
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
-from eliczydlo.kursy.nbp import przelicz_euro
+from eliczydlo.kursy.nbp import WynikKursu, przelicz_euro
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
@@ -1424,6 +1426,135 @@ def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -
                 "zaksięgowane (`srodki-trwale odpis`); po pieczęci nie da się ich już wpisać.",
                 kod="ksiegi.okres_brak_raty_amortyzacji",
             )
+
+
+def wycen_zobowiazania_walutowe(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    pobierz_kurs: Callable[[str, date], WynikKursu],
+) -> ksiegi_wycena.WynikWyceny:
+    """Wycena zobowiązań w walucie obcej na dzień bilansowy okresu (`ksiegi wycena zobowiazania`).
+
+    Jedna funkcja dla CLI, okna, strony i zadania workera. Kursy NBP idą przez sieć, więc pobiera się je
+    PRZED transakcją zapisu: transakcja nie może czekać na NBP i blokować bazy. Pozycje czyta się ponownie
+    w transakcji (`ksiegi_wycena.wycen`). Dekret odwracający, wiersz wyceny i wpisy ewidencji CIT są w tej
+    samej transakcji: albo wszystkie, albo żadne. Art. 15a ust. 2 i 3 ustawy o CIT uznaje różnicę dopiero
+    przy zapłacie, więc wycena i jej odwrócenie są poza podstawą w obu latach.
+    """
+    with operacja(conn, kontekst):
+        okres = ksiegi_model.okres_po_id(conn, okres_id)
+        if ksiegi_zamkniecie.czy_zamkniety(conn, okres_id):
+            raise KsiegiError(
+                f"Okres „{okres.nazwa}” jest zamknięty, więc wyceny nie da się już wpisać: "
+                "pieczęć zamknięcia odcina dekrety tego okresu.",
+                kod="ksiegi.wycena_okres_zamkniety",
+            )
+        waluty = ksiegi_wycena.waluty_do_wyceny(conn, dzien=okres.data_do)
+        if waluty:
+            ksiegi_wycena.wymagaj_okresu_nastepnego(conn, dzien=okres.data_do)
+        kursy = {waluta: pobierz_kurs(waluta, okres.data_do) for waluta in waluty}
+        with transakcja(conn):
+            wynik = ksiegi_wycena.wycen(conn, dzien=okres.data_do, kursy=kursy)
+            for w in wynik.wyceny:
+                if w.roznica == 0 or w.dekret_wyceny_id is None or w.dekret_odwrocenia_id is None:
+                    continue
+                _ewidencja_cit_wyceny(
+                    conn,
+                    w,
+                    okres_id=okres.id,
+                    okres_odwrocenia_id=_okres_od(conn, w.odwrocenie_dzien),
+                )
+    return wynik
+
+
+def _okres_od(conn: sqlite3.Connection, data_od: date) -> int:
+    """Identyfikator okresu zaczynającego się tego dnia. Wyceń sprawdza jego istnienie przed zapisem."""
+    wiersz = conn.execute("SELECT id FROM okres_obrotowy WHERE data_od = ?", (data_od.isoformat(),)).fetchone()
+    if wiersz is None:
+        raise KsiegiError(
+            f"Brak okresu obrotowego od {data_od.isoformat()}.", kod="ksiegi.wycena_brak_okresu_nastepnego"
+        )
+    return int(wiersz[0])
+
+
+def _ewidencja_cit_wyceny(
+    conn: sqlite3.Connection,
+    w: ksiegi_wycena.Wycena,
+    *,
+    okres_id: int,
+    okres_odwrocenia_id: int,
+) -> None:
+    """Dwa wiersze ewidencji różnic: wycena i jej odwrócenie, z tym samym kierunkiem co w księgach.
+
+    Strata na 755 to koszt, którego podatek nie uznaje, więc dodaje się go do dochodu (nkup), a jej
+    odwrócenie to przychód księgowy, który nie jest przychodem podatkowym (przychód niepodatkowy,
+    charakter przejściowy). Zysk na 750 idzie odwrotnie. Stąd każda para znosi się w podstawie.
+    """
+    kwota = abs(w.roznica)
+    podstawa = "art. 15a ust. 2 i 3 ustawy o CIT"
+    if w.roznica > 0:
+        rodzaj_wyceny: podatki_cit.RodzajRoznicy = "nkup"
+        charakter_wyceny: str | None = None
+        rodzaj_odwrocenia: podatki_cit.RodzajRoznicy = "przychod_niepodatkowy"
+        charakter_odwrocenia: str | None = "przejsciowy"
+    else:
+        rodzaj_wyceny = "przychod_niepodatkowy"
+        charakter_wyceny = "przejsciowy"
+        rodzaj_odwrocenia = "nkup"
+        charakter_odwrocenia = None
+    podatki_cit.zapisz_roznice(
+        conn,
+        okres_id=okres_id,
+        data_ujecia=w.dzien,
+        rodzaj=rodzaj_wyceny,
+        kwota=kwota,
+        opis=f"Wycena zobowiązania w {w.waluta} na dzień bilansowy {w.dzien.isoformat()} "
+        f"(kurs NBP {w.kurs}, tabela {w.tabela_nbp}): różnica niezrealizowana",
+        podstawa_prawna=podstawa,
+        dekret_id=w.dekret_wyceny_id,
+        charakter=charakter_wyceny,
+    )
+    podatki_cit.zapisz_roznice(
+        conn,
+        okres_id=okres_odwrocenia_id,
+        data_ujecia=w.odwrocenie_dzien,
+        rodzaj=rodzaj_odwrocenia,
+        kwota=kwota,
+        opis=f"Odwrócenie wyceny zobowiązania w {w.waluta} z dnia {w.dzien.isoformat()}: różnica niezrealizowana",
+        podstawa_prawna=podstawa,
+        dekret_id=w.dekret_odwrocenia_id,
+        charakter=charakter_odwrocenia,
+    )
+
+
+def cofnij_wycene_zobowiazania(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wycena_id: int,
+) -> ksiegi_wycena.Wycena:
+    """Cofa wycenę stornem (`ksiegi wycena cofnij`): kasuje wpisy ewidencji CIT obu dekretów, potem
+    wiersz wyceny i storno dekretów, w jednej transakcji."""
+    with operacja(conn, kontekst):
+        w = ksiegi_wycena.wycena_po_id(conn, wycena_id)
+        for dekret_id in (w.dekret_wyceny_id, w.dekret_odwrocenia_id):
+            if dekret_id is None:
+                continue
+            for wiersz in conn.execute(
+                "SELECT id FROM roznica_podatkowa WHERE dekret_id = ?", (dekret_id,)
+            ).fetchall():
+                podatki_cit.usun_roznice(conn, int(wiersz[0]))
+        return ksiegi_wycena.cofnij(conn, wycena_id=wycena_id)
+
+
+def wyceny_zobowiazan(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
+) -> list[ksiegi_wycena.Wycena]:
+    """Wyceny zapisane na dzień bilansowy okresu (odczyt dla CLI, okna i strony, bez zapisu)."""
+    with operacja(conn, kontekst):
+        return ksiegi_wycena.wyceny_na_dzien(conn, ksiegi_model.okres_po_id(conn, okres_id).data_do)
 
 
 def rozlicz_wynik_finansowy(
