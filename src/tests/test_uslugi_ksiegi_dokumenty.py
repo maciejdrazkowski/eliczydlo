@@ -503,6 +503,40 @@ def test_poprawa_po_stornie_odmawia_gdy_jpk_za_okres_zlozony(
     assert wiersz["k_43"] == "2300.00"
 
 
+def test_poprawa_po_stornie_odmawia_gdy_wysylka_prod_bez_wyniku(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """JPK_V7M za 2027-03 poszedł na bramkę produkcyjną, a odpytywanie o status się przerwało: próba zostaje
+    bez `zakonczono_ts`, więc deklaracja mogła dojść do urzędu. Program nie zmienia wiersza: zero nowych
+    dekretów, K_43 bez zmian."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2027-03', 'jpk.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
+        "VALUES ('2027-03', 'prod', 'dane_autoryzujace')"
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(VatJpkError, match="nie ma wyniku"):
+        _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz["prawo_do_odliczenia"] == "pelne"
+    assert wiersz["k_43"] == "2300.00"
+
+
 def test_poprawa_po_stornie_odmawia_dla_wiersza_pojazdu(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

@@ -492,14 +492,59 @@ def _jpk_zlozony_od(conn: sqlite3.Connection, okres: str) -> bool:
     return wiersz is not None
 
 
+#: Plik JPK_V7K za miesiąc niesie ewidencję tego miesiąca, a deklarację za kwartał tylko w pliku za
+#: ostatni miesiąc kwartału (`jpk.v7k`). Wiersz za `okres` trafia więc do pliku za własny miesiąc i do
+#: plików z deklaracją kwartalną od kwartału wiersza wzwyż (metoda kasowa przenosi VAT na późniejsze
+#: zapłaty). Pliki za pozostałe miesiące kwartału go nie niosą. Parametry: okres wiersza, koniec
+#: kwartału wiersza.
+_V7K_NIESIE_WIERSZ = "(okres = ? OR (okres >= ? AND substr(okres, 6, 2) IN ('03', '06', '09', '12')))"
+_OSOBNY_ZAPIS_KORYGUJE = (
+    "Program nie zmienia tego wiersza, bo ma osobny zapis, którego nie przelicza. Korekta idzie poza programem."
+)
+
+
+def _koniec_kwartalu(okres: str) -> str:
+    rok, miesiac = (int(czesc) for czesc in okres.split("-"))
+    return f"{rok}-{miesiac + (-miesiac) % 3:02d}"
+
+
+def _wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy wysyłka na bramkę produkcyjną, której wynik nie jest znany, może już być w urzędzie z tym
+    wierszem. Próba bez `zakonczono_ts` znaczy „wyszliśmy i nie wiemy, co się stało” (migracje 0015 i
+    0057), więc liczy się tak samo jak złożony plik: ta sama reguła okresów."""
+    v7m = conn.execute(
+        "SELECT 1 FROM proba_wysylki_jpk WHERE srodowisko = 'prod' AND zakonczono_ts IS NULL "
+        "AND okres >= ? LIMIT 1",
+        (okres,),
+    ).fetchone()
+    if v7m is not None:
+        return True
+    v7k = conn.execute(
+        "SELECT 1 FROM proba_wysylki_jpk_v7k WHERE srodowisko = 'prod' AND zakonczono_ts IS NULL "
+        f"AND {_V7K_NIESIE_WIERSZ} LIMIT 1",
+        (okres, okres, _koniec_kwartalu(okres)),
+    ).fetchone()
+    return v7k is not None
+
+
 def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row, okres: str) -> None:
-    """Wiersz, którego nie wolno poprawić po stornie: JPK już poszedł, faktura jest w KPiR, ma środek
-    trwały w ewidencji, korektę przeznaczenia albo wiersz pojazdu. Każdy z tych przypadków ma własny
-    zapis, którego program nie przelicza, więc zmiana prawa tutaj rozjechałaby go po cichu."""
+    """Wiersz, którego nie wolno poprawić po stornie: JPK już poszedł albo jego wysyłka nie ma wyniku,
+    faktura jest w KPiR, ma środek trwały w ewidencji, korektę przeznaczenia albo wiersz pojazdu. Każdy
+    z tych przypadków ma własny zapis albo własny stan, którego program nie przelicza, więc zmiana
+    prawa tutaj rozjechałaby go po cichu."""
     id_faktury = faktura["id"]
     numer = faktura["numer_faktury"]
+    dalej = _OSOBNY_ZAPIS_KORYGUJE
     if _jpk_zlozony_od(conn, okres):
         powod = f"za okres {okres} (albo jego kwartał) złożono już JPK"
+        dalej = "Program nie zmienia wiersza, który jest już w złożonym pliku. Korekta idzie poza programem."
+    elif _wysylka_w_drodze_od(conn, okres):
+        powod = f"za okres {okres} (albo jego kwartał) wysyłka JPK na bramkę produkcyjną nie ma wyniku"
+        dalej = (
+            "Program nie zmienia wiersza, dopóki wysyłka nie ma wyniku. Sprawdź w e-Urzędzie Skarbowym, czy "
+            "deklaracja za ten okres jest zarejestrowana; gdy nie jest, zamknij próbę poleceniem "
+            "`jpk zamknij-probe`."
+        )
     elif conn.execute(
         "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? LIMIT 1", (id_faktury,)
     ).fetchone():
@@ -515,8 +560,7 @@ def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row
     else:
         return
     raise VatJpkError(
-        f"Faktury {numer} nie wolno poprawić w wierszu rejestru VAT: {powod}. Program nie zmienia tego "
-        "wiersza, bo ma osobny zapis, którego nie przelicza. Korekta idzie poza programem.",
+        f"Faktury {numer} nie wolno poprawić w wierszu rejestru VAT: {powod}. {dalej}",
         kod="rejestr_vat.wiersz_nie_do_poprawy",
     )
 
