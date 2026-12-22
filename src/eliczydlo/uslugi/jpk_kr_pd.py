@@ -191,6 +191,12 @@ def generuj(
 
         sciezka = _sciezka_pliku(cfg, okres)
         istnieje = sciezka.exists()
+        if korekta and not istnieje:
+            raise KsiegiError(
+                "Korekta wymaga pliku za ten okres, który już zapisano. Za okres nie ma pliku, więc to "
+                "złożenie pierwsze: uruchom bez korekty.",
+                kod="ksiegi.jpk_kr_pd_korekta_bez_pliku",
+            )
         if istnieje and not nadpisz:
             raise KsiegiError(
                 f"Plik {sciezka.name} już istnieje. Nie nadpisuję go po cichu: "

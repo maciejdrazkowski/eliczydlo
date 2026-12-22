@@ -28,6 +28,7 @@ TYTUL_2027 = "Zapłata faktury VAT RR/2027/0001 z 15.04.2027"
 def sciezka(tmp_path):
     plik = _zapisz_config(tmp_path)
     tekst = plik.read_text(encoding="utf-8")
+    tekst = tekst.replace("[dzialalnosc]\n", '[dzialalnosc]\nstatus_vat = "czynny"\n', 1)
     plik.write_text(tekst.replace("[firma]\n", '[firma]\nadres = "ul. Testowa 1, 00-001 Testowo"\n', 1), encoding="utf-8")
     polaczenie = db.polacz(_cfg(plik).sciezka("baza_danych"))
     db.migruj(polaczenie)
@@ -79,7 +80,7 @@ def _wystaw_cli(sciezka, rolnik_id: int, data: str = "2027-04-15") -> int:
     assert _cli(
         sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", data,
         "--data-wystawienia", data, "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I", "--jednostka", "t", "--ilosc", "10",
-        "--cena", "1000,00",
+        "--cena", "1000,00", "--zwiazane-z-dostawa", "tak", "--dostawa-ciagla", "nie",
     ) == 0
     baza = _baza(sciezka)
     try:
@@ -157,7 +158,7 @@ def test_cli_wystawienie_po_7_dniu_zwraca_blad(sciezka, capsys):
     assert _cli(
         sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2027-04-15",
         "--data-wystawienia", "2027-04-23", "--produkt", "Pszenica", "--klasa-jakosc", "klasa I", "--jednostka", "t",
-        "--ilosc", "10", "--cena", "1000,00",
+        "--ilosc", "10", "--cena", "1000,00", "--zwiazane-z-dostawa", "tak", "--dostawa-ciagla", "nie",
     ) == 1
     assert "7. dnia" in capsys.readouterr().out
 
@@ -210,6 +211,7 @@ def test_adapter_zaplaty_jest_ta_sama_usluga_co_cli(sciezka):
             ilosc="10",
             cena="1000,00",
             zwiazane_z_dostawa=True,
+            dostawa_ciagla=False,
             kontekst=_kontekst(),
         )
         assert wystawiona.koszt_kpir == Decimal("10000.00")
@@ -258,6 +260,7 @@ def test_adapter_zaplaty_bez_tytulu_zwrot_w_kpir(sciezka):
             ilosc="10",
             cena="1000,00",
             zwiazane_z_dostawa=True,
+            dostawa_ciagla=False,
             kontekst=_kontekst(),
         )
         zaplata = adaptery.zaplac_fakture_rr(
@@ -322,7 +325,7 @@ def test_rr_wystaw_bez_data_wystawienia_odmawia_zamiast_zgadywac(sciezka):
         _cli(
             sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2026-12-30",
             "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I", "--jednostka", "t",
-            "--ilosc", "10", "--cena", "1000,00",
+            "--ilosc", "10", "--cena", "1000,00", "--zwiazane-z-dostawa", "tak", "--dostawa-ciagla", "nie",
         )
     assert blad.value.code == 2
 
@@ -334,10 +337,28 @@ def test_rr_wystaw_seria_numeru_idzie_z_daty_wystawienia(sciezka, capsys):
     assert _cli(
         sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2026-12-30",
         "--data-wystawienia", "2027-01-04", "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I",
-        "--jednostka", "t", "--ilosc", "10", "--cena", "1000,00",
+        "--jednostka", "t", "--ilosc", "10", "--cena", "1000,00", "--zwiazane-z-dostawa", "tak", "--dostawa-ciagla", "nie",
     ) == 0
     assert "Wystawiono fakturę VAT RR RR/2027/0001 " in capsys.readouterr().out
 
 
 def _baza_otwarta(sciezka):
     return db.polacz(_cfg(sciezka).sciezka("baza_danych"))
+
+
+def test_rr_wystaw_bez_wyboru_zwiazku_z_dostawa_odmawia_zamiast_zgadywac(sciezka):
+    # Związek z dostawą decyduje o prawie do odliczenia zwrotu (art. 116 ust. 6 pkt 1). Bez wyboru tak albo nie
+    # to błąd argumentu: dawniej flaga domyślnie znaczyła „związane” i program zgadywał.
+    rolnik_id = _rolnik_cli(sciezka)
+    with pytest.raises(SystemExit) as blad:
+        _cli(
+            sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2027-04-15",
+            "--data-wystawienia", "2027-04-15", "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I",
+            "--jednostka", "t", "--ilosc", "10", "--cena", "1000,00",
+        )
+    assert blad.value.code == 2
+    baza = _baza(sciezka)
+    try:
+        assert baza.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+    finally:
+        baza.close()

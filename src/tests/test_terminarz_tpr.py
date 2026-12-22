@@ -120,9 +120,10 @@ def test_spolka_rok_kalendarzowy_z_tp_ma_termin_30_11_za_rok_plus_dwa(conn):
     okresy = [_okres("2027", date(2027, 1, 1), date(2027, 12, 31))]
     terminy, bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
     assert bez_okresu is None
-    assert [d for d, _ in terminy] == [date(2028, 11, 30)]
+    # Rok okresu wchodzi do polecenia odnotowania (`zlozenia dodaj --okres`), więc niesie go każdy termin.
+    assert [(d, rok) for d, _, rok in terminy] == [(date(2028, 11, 30), "2027")]
     assert date(2028, 11, 30).weekday() == 3
-    wynik = _tpr(date(2028, 1, 10), terminy)
+    wynik = _tpr(date(2028, 1, 10), [(d, opis) for d, opis, _rok in terminy])
     assert wynik[0].data == date(2028, 11, 30)
     assert "Informacja TPR za okres obrotowy 2027" in wynik[0].opis
     assert "przekroczono progi dokumentacyjne (art. 11k ust. 2 i 2a" in wynik[0].opis
@@ -135,7 +136,7 @@ def test_spolka_rok_obrotowy_1_07_do_30_06_ma_termin_31_05(conn):
     okresy = [_okres("2027/2028", date(2027, 7, 1), date(2028, 6, 30))]
     terminy, bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
     assert bez_okresu is None
-    assert [d for d, _ in terminy] == [date(2029, 5, 31)]
+    assert [d for d, *_ in terminy] == [date(2029, 5, 31)]
     assert date(2029, 5, 31).weekday() == 3
 
 
@@ -166,7 +167,7 @@ def test_spolka_okres_wedlug_daty_sprzedazy_nie_wystawienia(conn):
     ]
     terminy, bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
     assert bez_okresu is None
-    assert [d for d, _ in terminy] == [date(2029, 11, 30)]
+    assert [d for d, *_ in terminy] == [date(2029, 11, 30)]
 
 
 def test_spolka_korekta_z_tp_w_kolejnym_okresie_nie_daje_terminu_za_ten_okres(conn):
@@ -178,7 +179,7 @@ def test_spolka_korekta_z_tp_w_kolejnym_okresie_nie_daje_terminu_za_ten_okres(co
     ]
     terminy, bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
     assert bez_okresu is None
-    assert [d for d, _ in terminy] == [date(2028, 11, 30)]
+    assert [d for d, *_ in terminy] == [date(2028, 11, 30)]
 
 
 def test_spolka_termin_w_sobote_przesuwany_na_poniedzialek():
