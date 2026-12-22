@@ -124,12 +124,24 @@ END;
 
 -- Istniejące domknięcia (wyciąg dopasowany do faktury, rozliczenie z wyciągu) dostają powiązanie od razu, inaczej
 -- ich `cofnij` i ponowne domknięcie zaksięgowałyby wpłatę drugi raz. Bierze się najwcześniejsze rozliczenie pozycji.
+-- Różnica kursowa dawnego domknięcia walutowego (zakup w walucie obcej, zapłata z rachunku w złotych) to dekret
+-- o opisie "Różnica kursowa przy zapłacie: <opis pozycji>" i dacie waluty pozycji. Wskazujemy go tylko wtedy, gdy
+-- pasuje dokładnie jeden dekret; przy większej liczbie zostaje NULL, czyli blokada czynnej różnicy nie zadziała.
 INSERT OR IGNORE INTO wyciag_pozycja_dekret_wplaty
-    (pozycja_id, typ, faktura_id, rozrachunek_id, zapis_rozrachunkowy_id, dekret_id, kwota_grosze)
+    (pozycja_id, typ, faktura_id, rozrachunek_id, zapis_rozrachunkowy_id, dekret_id, dekret_roznicy_id, kwota_grosze)
 SELECT w.id,
        CASE WHEN w.faktura_sprzedazy_id IS NOT NULL THEN 'sprzedaz' ELSE 'zakup' END,
        COALESCE(w.faktura_sprzedazy_id, w.faktura_zakupu_id),
-       rr.rozrachunek_id, rr.zapis_id, z.dekret_id, rr.kwota_grosze
+       rr.rozrachunek_id, rr.zapis_id, z.dekret_id,
+       CASE WHEN w.faktura_zakupu_id IS NOT NULL
+             AND (SELECT fz.waluta FROM faktura_zakupu AS fz WHERE fz.id = w.faktura_zakupu_id) <> 'PLN'
+            THEN (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(dr.id) END
+                    FROM dekret AS dr
+                   WHERE dr.storno_do_dekretu_id IS NULL
+                     AND dr.data_zaksiegowania = w.data_waluty
+                     AND dr.opis = TRIM('Różnica kursowa przy zapłacie: ' || COALESCE(w.opis, '')))
+       END,
+       rr.kwota_grosze
   FROM rozliczenie_rozrachunku AS rr
   JOIN wyciag_pozycja AS w ON w.id = rr.wyciag_pozycja_id
   JOIN zapis AS z ON z.id = rr.zapis_id
