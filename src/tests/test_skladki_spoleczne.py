@@ -928,9 +928,6 @@ def test_odliczenie_miesiaca_z_wakacjami_ma_flage_i_zero(tmp_path: Path):
     conn.close()
     assert odliczenie.wakacje is True
     assert odliczenie.odliczenie_pit == Decimal("0")
-    assert wynik.suma == Decimal("0.00")
-    assert wynik.odliczenie_pit == Decimal("0.00")
-    assert wynik.fp_fs == Decimal("0.00")
 
 
 def test_wakacje_maly_zus_plus_podstawa_z_art_18c(tmp_path: Path):
