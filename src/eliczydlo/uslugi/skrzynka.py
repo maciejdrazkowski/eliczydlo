@@ -2007,6 +2007,10 @@ def _wplaty_pit_i_ryczaltu(
             continue
         if koniec is not None and okres > f"{koniec.year:04d}-{koniec.month:02d}":
             break
+        # Miesiąc sprzed rozpoczęcia działalności nie ma wpłaty ani braku profilu. Bez tej odmowy profil
+        # z dnia startu (przycięty `dni_okresu`) dokładałby zaliczkę za miesiąc, w którym firmy nie było.
+        if okres < _okres_z_daty(cfg.data_rozpoczecia):
+            continue
         profil = _profil_okresu(cfg, conn, okres)
         if profil is None:
             brak = brak or date(int(okres[:4]), int(okres[5:7]), 1)

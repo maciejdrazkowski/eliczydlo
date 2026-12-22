@@ -1163,3 +1163,19 @@ def test_nadplata_z_korekty_jest_w_skrzynce_z_kwota_i_terminem(
     assert pozycja.identyfikator == "nadplata:2026-12:2027-02-10"
     assert pozycja.tytul == "Zwrot nadpłaty VAT za 2026-12: 1200,00 zł"
     assert pozycja.termin == date(2027, 4, 26)
+
+
+def test_wplata_pit_nie_wstawia_miesiaca_sprzed_rozpoczecia_dzialalnosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, tmp_path: Path
+):
+    """Działalność zaczyna się 1.12.2026, dziś 10.12.2026. Zaliczka za listopad (termin 21.12.2026, bo
+    20.12.2026 to niedziela) nie istnieje, bo firmy wtedy nie było. Jedyna wpłata to zaliczka za grudzień
+    z terminem 20.01.2027 (sroda, dzień roboczy, bez przesunięcia). Profil z 1.01.2026 w fixture jest
+    liniowy, więc zaliczka idzie z trybem miesięcznym."""
+    cfg_start = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={**cfg.dane_surowe, "dzialalnosc": {"data_rozpoczecia": date(2026, 12, 1)}},
+    )
+    terminy, brak = skrzynka._wplaty_pit_i_ryczaltu(cfg_start, conn, date(2026, 12, 10))
+    assert brak is None
+    assert [t.data for t in terminy] == [date(2027, 1, 20)]
