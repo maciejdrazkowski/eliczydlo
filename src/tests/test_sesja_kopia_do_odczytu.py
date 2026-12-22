@@ -504,6 +504,17 @@ def test_zapisana_kopia_z_rozjechanymi_plikami_to_odmowa(tmp_path, plik):
         sesja.otworz_zapisana_kopie(_cfg_laptopa(tmp_path), entity_id=NIP)
 
 
+def test_zapisana_kopia_z_podmienionym_bajtem_o_tym_samym_rozmiarze_to_odmowa(tmp_path):
+    """Jeden bajt zmieniony w `kopia.sqlite3` bez zmiany rozmiaru: rozmiar się zgadza, więc odmowę daje tylko suma SHA-256."""
+    _otworz(tmp_path).conn.close()
+    cel = _katalog_kopii(tmp_path) / sesja.PLIK_KOPII
+    bajty = bytearray(cel.read_bytes())
+    bajty[len(bajty) // 2] ^= 0x01
+    cel.write_bytes(bytes(bajty))
+    with pytest.raises(OknoError, match="nie zgadza się z metadanymi"):
+        sesja.otworz_zapisana_kopie(_cfg_laptopa(tmp_path), entity_id=NIP)
+
+
 def test_zapisana_kopia_z_uszkodzonymi_metadanymi_to_odmowa(tmp_path):
     _otworz(tmp_path).conn.close()
     (_katalog_kopii(tmp_path) / sesja.PLIK_METADANYCH).write_text("{", encoding="utf-8")
