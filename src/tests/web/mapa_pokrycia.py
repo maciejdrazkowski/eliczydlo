@@ -197,6 +197,7 @@ MAPA: dict[str, Wpis] = {
     "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),
     "ustaw_date_dokumentu": Wpis("dokumenty", "2"),
     "powiaz_dokument_z_encja": Wpis("dokumenty", "2"),
+    "odwiaz_dokument_z_encja": Wpis("dokumenty", "2"),
     # Rejestr umów i polis na stronie Dokumenty: skan bajtami, zamknięcie po numerze (ta sama usługa co CLI `umowy`).
     "dodaj_umowe": Wpis("dokumenty", "2"),
     "dodaj_umowe_z_bajtow": Wpis("dokumenty", "2"),
@@ -254,6 +255,9 @@ MAPA: dict[str, Wpis] = {
     # Poprawka kwoty w walucie faktury wiersza różnicy kursowej: okno, strona i CLI wołają tę samą usługę.
     "popraw_kwote_roznicy": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
+    "rozdziel_zaplate_zakupu": Wpis("bank", "3"),
+    "cofnij_rozdzial_zakupu": Wpis("bank", "3"),
+    "cofnij_brak_dopasowania": Wpis("bank", "3"),
     "ustaw_date_zlecenia": Wpis("bank", "3"),
     # Znacznik MPP i uzupełnienie różnicy kursowej: okno, strona i CLI wołają te same usługi.
     "ustaw_znacznik_mpp": Wpis("bank", "3"),
@@ -319,6 +323,7 @@ MAPA: dict[str, Wpis] = {
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
     "uzupelnij_zrodlo_proporcji_vat": Wpis("vat_jpk", "4"),
     "zapisz_dane_srodka_vat": Wpis("vat_jpk", "4"),
+    "zapisz_dane_srodka_nabycia_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
     "popraw_oddanie_korekty_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
@@ -517,6 +522,8 @@ MAPA: dict[str, Wpis] = {
     # Dziennik spółki: dekret, storno czerwone i bilans otwarcia; okno i strona wołają te same adaptery co CLI.
     "zaksieguj_dekret": Wpis("ksiegi_dziennik", "5"),
     "stornuj_dekret": Wpis("ksiegi_dziennik", "5"),
+    # Wycofanie wiersza VAT zakupu po stornie dekretu: ten sam ekran co storno, okno, strona i CLI `ksiegi dekret wycofaj-vat`.
+    "wycofaj_wiersz_vat_zakupu": Wpis("ksiegi_dziennik", "5"),
     "uzupelnij_dowod_dekretu": Wpis("ksiegi_dziennik", "5"),
     "wprowadz_bilans_otwarcia": Wpis("ksiegi_dziennik", "5"),
     # Rozrachunki spółki: otwarcie zapisu jako rozrachunku. Okno, strona i CLI wołają te same adaptery;

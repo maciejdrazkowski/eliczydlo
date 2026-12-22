@@ -376,6 +376,7 @@ def _ocena_sprzedazy_kasowej(
     data_wystawienia: str | None,
     data_sprzedazy: str | None,
     usluga_budowlana: int | None,
+    nabywca_rodzaj_id: str,
     podmiot_powiazany: int | None,
 ) -> tuple[str, str]:
     """Czy sprzedaż dla przedsiębiorcy z NIP wchodzi do metody kasowej (art. 14c ust. 4 i 5 PIT).
@@ -400,7 +401,9 @@ def _ocena_sprzedazy_kasowej(
     if data_wystawienia is None or data_sprzedazy is None:
         return "brak_daty", "brak daty wystawienia albo sprzedaży na fakturze"
     termin = momenty.termin_wystawienia_faktury(
-        date.fromisoformat(data_sprzedazy), usluga_budowlana=bool(usluga_budowlana)
+        date.fromisoformat(data_sprzedazy),
+        usluga_budowlana=bool(usluga_budowlana),
+        nabywca_rodzaj_id=nabywca_rodzaj_id,
     )
     if date.fromisoformat(data_wystawienia) > termin:
         return "wychodzi", ""
@@ -457,7 +460,7 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
         "EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
         "WHERE w.data_zdarzenia BETWEEN z.od AND COALESCE(z.do, '9999-12-31') "
         "AND z.przychody_kasowe IS NULL) AS bez_odpowiedzi, "
-        "f.seria, f.data_wystawienia, f.data_sprzedazy, f.usluga_budowlana, "
+        "f.seria, f.data_wystawienia, f.data_sprzedazy, f.usluga_budowlana, f.nabywca_rodzaj_id, "
         "kp.podmiot_powiazany "
         "FROM kpir_wpis AS w "
         "LEFT JOIN faktura_sprzedazy AS f ON w.zrodlo_typ = 'faktura_sprzedazy' AND f.id = w.zrodlo_id "
@@ -487,6 +490,7 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
         data_wystawienia,
         data_sprzedazy,
         usluga_budowlana,
+        nabywca_rodzaj_id,
         podmiot_powiazany,
     ) in wiersze:
         przychod_wpisu = Decimal(kol11) - przychod_wyl.get(wpis_id, Decimal("0"))
@@ -534,6 +538,7 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
                 data_wystawienia=data_wystawienia,
                 data_sprzedazy=data_sprzedazy,
                 usluga_budowlana=usluga_budowlana,
+                nabywca_rodzaj_id=nabywca_rodzaj_id,
                 podmiot_powiazany=podmiot_powiazany,
             )
             if ocena == "wychodzi":

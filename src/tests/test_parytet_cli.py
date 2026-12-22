@@ -763,6 +763,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "uzupelnij_zrodlo_proporcji_vat"),
         # `korekty-vat dane-srodka` woła adapter wprost; odmowy rodzaju i roku są w usłudze, przed zapisem.
         (_MODUL_ADAPTERA, "zapisz_dane_srodka_vat"),
+        (_MODUL_ADAPTERA, "zapisz_dane_srodka_nabycia_vat"),
         (_MODUL_ADAPTERA, "zdania_zakupow_bez_zrodla_vat"),
         (_MODUL_ADAPTERA, "zmiana_przeznaczenia_vat"),
         (_MODUL_ADAPTERA, "popraw_oddanie_korekty_vat"),
@@ -975,6 +976,14 @@ def test_wznowienie_planu_domyka_droge_z_cli_przez_adapter():
     assert ("eliczydlo.ksef.wyslij", "wyslij_fakture") not in _wolane_w_funkcji(
         (_MODUL_ADAPTERA, "wznow_plan_faktury")
     )
+
+
+def test_wycofanie_wiersza_vat_ma_ta_sama_usluge_w_cli_i_w_adapterze():
+    """`ksiegi dekret wycofaj-vat` (CLI) i okno/strona (adapter `wycofaj_wiersz_vat_zakupu`) wołają tę samą usługę.
+    Gdyby któraś z dróg wołała coś innego, wiersz VAT zdejmowałby się inaczej zależnie od powłoki."""
+    usluga = ("eliczydlo.uslugi.ksiegi_dokumenty", "wycofaj_wiersz_vat_zakupu_i_eksportuj")
+    assert usluga in _wolane_w_pliku(CLI)
+    assert usluga in _wolane_w_funkcji((_MODUL_ADAPTERA, "wycofaj_wiersz_vat_zakupu"))
 
 
 def test_kazda_funkcja_domenowa_adaptera_ma_droge_z_cli():

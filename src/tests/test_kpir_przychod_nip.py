@@ -136,3 +136,56 @@ def test_przychod_z_poprawnym_numerem_ksef_zapisuje_go_w_kol3(conn, cfg, przed_t
 
     wiersz = kpir_widok.wiersze_roku(conn, 2026)[-1]
     assert wiersz.kol3_nr_ksef == "1111111111-20260701-0A1B2C-3D4E5F-01"
+
+
+def _przychod_reczny(conn, cfg, *, kwota: Decimal, opis: str = "Sprzedaż bez faktury", nr_dowodu: str = "PAR/2026/7"):
+    return uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 10),
+        nip_kontrahenta="",
+        nazwa_kontrahenta="",
+        opis=opis,
+        kwota_netto=kwota,
+        nip_pracodawcow=[],
+        nr_dowodu=nr_dowodu,
+    )
+
+
+def test_przychod_z_kwota_o_trzech_miejscach_po_przecinku_odmawia_bez_wiersza(conn, cfg, przed_terminem):
+    # "1.234" to 1,234 zł: trzy miejsca po przecinku, a K_7 przyjmuje grosze. Odmowa przed zapisem,
+    # zostaje wiersz remanentu (lp 1), bez przychodu.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przychod_reczny(conn, cfg, kwota=Decimal("1.234"))
+
+    assert blad.value.kod == "kpir.kwota_dokladnosc"
+    assert len(kpir_widok.wiersze_roku(conn, 2026)) == 1
+
+
+def test_przychod_z_opisem_dluzszym_niz_256_znakow_odmawia_bez_wiersza(conn, cfg, przed_terminem):
+    # Opis 257 znaków przekracza K_6 (256). Odmowa przed zapisem, zostaje wiersz remanentu.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przychod_reczny(conn, cfg, kwota=Decimal("1234.50"), opis="A" * 257)
+
+    assert blad.value.kod == "kpir.dlugosc_pola"
+    assert len(kpir_widok.wiersze_roku(conn, 2026)) == 1
+
+
+def test_przychod_z_numerem_dowodu_dluzszym_niz_256_znakow_odmawia_bez_wiersza(conn, cfg, przed_terminem):
+    # Numer dowodu 257 znaków trafia do K_4, który ma tę samą granicę 256.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przychod_reczny(conn, cfg, kwota=Decimal("1234.50"), nr_dowodu="D" * 257)
+
+    assert blad.value.kod == "kpir.dlugosc_pola"
+    assert len(kpir_widok.wiersze_roku(conn, 2026)) == 1
+
+
+def test_przychod_z_opisem_i_dowodem_po_256_znakow_przechodzi(conn, cfg, przed_terminem):
+    # Granica: 256 znaków to jeszcze poprawny wpis. Kwota 1234,50 zł idzie do kol. 11 bez zmian.
+    _przychod_reczny(conn, cfg, kwota=Decimal("1234.50"), opis="A" * 256, nr_dowodu="D" * 256)
+
+    wiersz = kpir_widok.wiersze_roku(conn, 2026)[-1]
+    assert wiersz.kol11_razem_przychod == Decimal("1234.50")

@@ -969,22 +969,21 @@ def _korekty_zakupu(conn: sqlite3.Connection, wiersze: list[sqlite3.Row]) -> dic
 def _zakupy_prognozy(
     conn: sqlite3.Connection, na_dzien: date
 ) -> tuple[ZakupNieoplaccony, ...]:
-    """Nieopłacone faktury zakupu: bez dopasowanej pozycji wyciągu i bez
-    pominięcia. Faktura wycofana (art. 17) nie jest zobowiązaniem i nie wchodzi do prognozy. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak
-    raport rozrachunków czyta termin sprzedaży; bez terminu nie ma daty.
+    """Nieopłacone faktury zakupu: bez pominięcia i z resztą do zapłaty po wpłatach z wyciągu, przydziałach
+    rozdziału, gotówce i ręcznych zapłatach kasowych (`bank.rozrachunki.reszta_zakupu_do_zaplaty`). Częściowo
+    zapłacona faktura w złotych zostaje z resztą, a znika dopiero przy zerze. Faktura wycofana (art. 17) nie jest
+    zobowiązaniem i nie wchodzi do prognozy. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak raport
+    rozrachunków czyta termin sprzedaży; bez terminu nie ma daty.
     Korekta bez własnej płatności wchodzi w należność faktury, którą koryguje, tak jak w sprzedaży
-    (`bank.rozrachunki`): jedna pozycja z kwotą brutto obu dokumentów i terminem pierwotnej. Korekta zerująca
-    należność znika z prognozy; korekta większa od faktury zostaje osobno, jak nadpłata."""
+    (`bank.rozrachunki`): jedna pozycja z kwotą obu dokumentów (po zapłatach pierwotnej) i terminem pierwotnej.
+    Korekta zerująca należność niezapłaconej faktury znika z prognozy; korekta większa od faktury zostaje osobno,
+    jak nadpłata."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
         SELECT id, nr_ksef, numer_faktury, sprzedawca_nazwa, waluta
           FROM faktura_zakupu AS f
          WHERE f.anulowany_powod IS NULL
-           AND NOT EXISTS (
-                   SELECT 1 FROM wyciag_pozycja AS w
-                    WHERE w.faktura_zakupu_id = f.id
-               )
            AND NOT EXISTS (
                    SELECT 1 FROM pominiecie_faktury_zakupu AS p
                     WHERE p.faktura_zakupu_id = f.id
@@ -995,21 +994,35 @@ def _zakupy_prognozy(
     # Kwota wiersza (`kwota_wiersza_zakupu`): wiersz RR z kwotą z chwili zapłaty. Rozliczona korekta wchodzi
     # osobnym wierszem VATRRK, więc kwota nie zawiera jej drugi raz.
     brutto_po_id = {int(w["id"]): rv_model.kwota_wiersza_zakupu(conn, int(w["id"])) for w in wiersze}
+    waluty = {int(w["id"]): str(w["waluta"]) for w in wiersze}
     wlaczone: dict[int, Decimal] = {}
     pominiete: set[int] = set()
-    for pierwotna_id, korekty in _korekty_zakupu(conn, wiersze).items():
+    for pierwotna_id, wszystkie in _korekty_zakupu(conn, wiersze).items():
+        # Korekta z własną zapłatą liczy się osobno.
+        korekty = [k for k in wszystkie if not bank_rozrachunki.ma_zaplate_zakupu(conn, k)]
+        if not korekty:
+            continue
         naleznosc = brutto_po_id[pierwotna_id] + sum((brutto_po_id[k] for k in korekty), Decimal("0"))
-        if naleznosc == 0:
+        reszta = bank_rozrachunki.reszta_zakupu_do_zaplaty(conn, pierwotna_id, naleznosc, waluty[pierwotna_id])
+        # `reszta` bez zapłat pierwotnej to sama należność. Gdy po zapłatach nie zostaje nic dodatniego, korekta
+        # zostaje osobną pozycją, żeby zwrot od sprzedawcy nie zniknął razem z zapłaconą fakturą.
+        if reszta == 0:
             pominiete.update({pierwotna_id, *korekty})
-        elif (naleznosc > 0) == (brutto_po_id[pierwotna_id] > 0):
-            wlaczone[pierwotna_id] = naleznosc
+        elif reszta is not None and (reszta > 0) == (brutto_po_id[pierwotna_id] > 0):
+            wlaczone[pierwotna_id] = reszta
             pominiete.update(korekty)
     wynik: list[ZakupNieoplaccony] = []
     for w in wiersze:
         if int(w["id"]) in pominiete:
             continue
+        brutto = wlaczone.get(int(w["id"]))
+        if brutto is None:
+            brutto = bank_rozrachunki.reszta_zakupu_do_zaplaty(
+                conn, int(w["id"]), brutto_po_id[int(w["id"])], str(w["waluta"])
+            )
+        if brutto is None:
+            continue
         termin, powod = _termin_zakupu(conn, int(w["id"]))
-        brutto = wlaczone.get(int(w["id"]), brutto_po_id[int(w["id"])])
         wynik.append(
             ZakupNieoplaccony(
                 numer=str(w["numer_faktury"]),

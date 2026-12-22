@@ -4566,12 +4566,15 @@ def _pozycja_kompletnosc_dokumentow(
         if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
         else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
-    # Ten sam warunek co krok 1 zamknięcia miesiąca: załącznik roczny (rodzaj `inny`) nie ma wpisu w księdze
-    # z definicji, więc nie jest brakiem; liczą się tylko dokumenty, które księga powinna była przyjąć.
+    # Te same warunki co krok 1 kontroli miesiąca (`uslugi.rozliczenie._problemy_dokumenty`), inaczej pozycji nie da
+    # się domknąć. Załącznik roczny (rodzaj `inny`) nie ma wpisu w księdze z definicji, więc nie jest brakiem; liczą
+    # się tylko dokumenty, które księga powinna była przyjąć. Kopia rozstrzygnięta jako duplikat zaksięgowanej
+    # faktury nie jest dokumentem leżącym.
     dokumenty_lezace = [
         dokument
         for dokument in uslugi_dokumenty.lezace_bez_ksiegowania(conn)
         if dokument.rodzaj in uslugi_dokumenty.RODZAJE_WYMAGAJACE_KSIEGOWANIA
+        and not uslugi_dokumenty.kopia_zaksiegowanego_duplikatu(conn, dokument.id)
     ]
 
     braki: list[str] = []

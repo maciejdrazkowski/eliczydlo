@@ -655,6 +655,17 @@ def test_roczne_terminy_po_30_kwietnia_ida_na_nastepny_rok():
     assert [d for d, _ in przesuwane] == [date(2028, 4, 30), date(2027, 5, 20), date(2027, 5, 31)]
 
 
+def test_roczne_terminy_21_maja_wniosek_za_poprzedni_rok_nie_znika():
+    # 21.05.2027: rok DRA przeskakuje na 2028, ale wniosek RZS-R za 2026 wypada 31.05.2027 i ma być na liście.
+    # Ręcznie: zeznanie za 2027 30.04.2028 (nieprzesuwane w liście), DRA 20.05.2028, RZS-R za 2026: zeznanie za 2026
+    # 30.04.2027 (piątek), miesiąc później 30.05.2027 (niedziela), więc 31.05.2027 (poniedziałek).
+    # Stara wersja liczyła wniosek z roku DRA minus 1 i dawała 2.06.2028 zamiast 31.05.2027.
+    przesuwane, _ = terminarz_model.roczne_kpir(date(2027, 5, 21), jpk_za_rok=None, forma_zeznania="liniowy")
+
+    assert [d for d, _ in przesuwane] == [date(2028, 4, 30), date(2028, 5, 20), date(2027, 5, 31)]
+    assert "za 2026" in przesuwane[2][1]
+
+
 def test_pit36l_za_2027_wypada_2_05_2028():
     """30.04.2028 to niedziela, 1.05 to święto, więc zeznanie upływa 2.05.2028 (wtorek)."""
     przesuwane, _ = terminarz_model.roczne_kpir(

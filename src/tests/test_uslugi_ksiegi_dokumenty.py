@@ -26,6 +26,7 @@ Cztery rzeczy pod pomiarem:
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date, timedelta
 from decimal import Decimal
@@ -61,6 +62,7 @@ from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
 from tests.conftest import (
@@ -69,6 +71,7 @@ from tests.conftest import (
     kontekst_testowy,
     wstaw_rachunek_wlasny_domyslny,
 )
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -188,6 +191,17 @@ def _wstaw_fakture_sprzedazy(
         )
     conn.commit()
     return faktura_id
+
+
+def _wstaw_rachunek_wyciagu_pln(conn: sqlite3.Connection) -> None:
+    """Rachunek z `_wstaw_pozycje_wyciagu` w kartotece, w złotych. Bez waluty rachunku program nie wie, w czym jest
+    kwota wyciągu, i odmawia przypisania oraz ruchu zaliczki."""
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+        "waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL61109010140000071219812874', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    conn.commit()
 
 
 def _wstaw_pozycje_wyciagu(
@@ -324,7 +338,7 @@ def _wstaw_fakture_zakupu(
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             hash_sha256_ksef, status_walidacji_xsd
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
-                  ?, ?, ?, ?, 'zakup.xml', ?, 'ok')
+                  ?, ?, ?, ?, ?, ?, 'ok')
         """,
         (
             nr_ksef,
@@ -340,6 +354,7 @@ def _wstaw_fakture_zakupu(
             vat,
             brutto,
             waluta,
+            plik_xml_zakupu(conn, nr_ksef),
             f"hash-{nr_ksef}",
         ),
     )
@@ -1437,6 +1452,53 @@ def test_storno_faktury_zdejmuje_naleznosc_i_pozwala_zadekretowac_od_nowa(
 # ---------------------------------------------------------------------
 # Domknięcie rozrachunku po dopasowaniu bankowym
 # ---------------------------------------------------------------------
+
+
+def test_zaplata_rozdzielona_na_dwie_faktury_zakupu_zamyka_oba_rozrachunki(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Wydatek 1 460,00 zł rozdzielony na FZ 7/2027 (1 230,00 zł) i FZ 8/2027 (230,00 zł). Domknięcie z wyciągu
+    zdejmuje oba rozrachunki po kwocie przydziału i nie zgaduje jednej faktury z całej kwoty pozycji. Przed poprawką
+    pozycja bez FK na fakturę była pomijana, więc `domkniete` było puste."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    cfg, conn = spolka
+    faktura_1 = _wstaw_fakture_zakupu(conn)
+    faktura_2 = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-2", numer="FZ 8/2027", netto="190.24", vat="39.76", brutto="230.00"
+    )
+    _dekret_zakupu(cfg, conn, faktura_1, odliczenie="pelne", proporcja=None)
+    _dekret_zakupu(cfg, conn, faktura_2, odliczenie="pelne", proporcja=None)
+    iban = "PL61109010140000071219812874"
+    if conn.execute("SELECT 1 FROM rachunek_bankowy WHERE iban = ?", (iban,)).fetchone() is None:
+        conn.execute(
+            "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+            "waluta, zrodlo, aktywny, domyslny) VALUES ('wlasny', NULL, 'Testowa spółka', ?, NULL, 'PLN', 'recznie', 1, 0)",
+            (iban,),
+        )
+    kursor = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji) VALUES (?, ?, '-1460.00', 'Przelew za FZ 7/2027 i FZ 8/2027', 'wyciag.mt940', 'mt940', "
+        "'hash-rozdzial-1460')",
+        (iban, _ZAPLATA.isoformat()),
+    )
+    conn.commit()
+    pozycja_id = int(kursor.lastrowid or 0)
+    bank_dopasowanie.rozdziel_zaplate_zakupu(
+        conn, pozycja_id, przydzialy=[(faktura_1, Decimal("1230.00")), (faktura_2, Decimal("230.00"))]
+    )
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie z wyciągu")
+    )
+
+    assert wynik.pominiete == ()
+    assert sorted((d.faktura_id, d.kwota) for d in wynik.domkniete) == [
+        (faktura_1, Decimal("1230.00")),
+        (faktura_2, Decimal("230.00")),
+    ]
+    assert {d.pozycja_id for d in wynik.domkniete} == {pozycja_id}
+    assert all(ksiegi_rozrachunki.rozrachunek(conn, d.rozrachunek_id).rozliczony for d in wynik.domkniete)
 
 
 def test_dopasowanie_bankowe_domyka_rozrachunek_bez_udzialu_czlowieka(
@@ -2990,7 +3052,7 @@ def test_faktura_koncowa_rozlicza_zaliczke_dostawcy(
     assert _saldo_konta(conn, "402") == 1000000
     assert _saldo_konta(conn, "222") == 230000
     assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
     zal_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (zal_id,)).fetchone()
     fv_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)).fetchone()
     assert (Decimal(str(zal_rej[0])), Decimal(str(zal_rej[1]))) == (Decimal("3000.00"), Decimal("690.00"))
@@ -3028,7 +3090,7 @@ def test_zaliczka_z_czesciowym_odliczeniem_zgadza_222_z_rejestrem(
     assert _saldo_konta(conn, "222") == 115000
     assert _saldo_konta(conn, "402") == 1115000
     assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
 
 
 def test_zaliczka_7000_i_koncowa_3000_ksieguje_te_same_konta(
@@ -3062,7 +3124,7 @@ def test_zaliczka_7000_i_koncowa_3000_ksieguje_te_same_konta(
     fv_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)).fetchone()
     assert (Decimal(str(zal_rej[0])), Decimal(str(zal_rej[1]))) == (Decimal("7000.00"), Decimal("1610.00"))
     assert (Decimal(str(fv_rej[0])), Decimal(str(fv_rej[1]))) == (Decimal("3000.00"), Decimal("690.00"))
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
 
 
 def test_zaplata_zaliczki_zamyka_jej_rozrachunek_a_koncowa_zostaje_do_zaplaty(
@@ -3092,7 +3154,7 @@ def test_zaplata_zaliczki_zamyka_jej_rozrachunek_a_koncowa_zostaje_do_zaplaty(
     ksiegi_rozrachunki.rozlicz(conn, rozrachunek_id=wynik_zal.rozrachunek_id, zapis_id=zapis_zaplaty, kwota=None)
     assert ksiegi_rozrachunki.rozrachunek(conn, wynik_zal.rozrachunek_id).rozliczony
     assert ksiegi_rozrachunki.rozrachunek(conn, wynik_fv.rozrachunek_id).pozostalo == Decimal("8610.00")
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
 
 
 def test_zaliczka_i_koncowa_z_roznymi_proporcjami_licza_sie_swoimi(
@@ -3131,7 +3193,7 @@ def test_zaliczka_i_koncowa_z_roznymi_proporcjami_licza_sie_swoimi(
         for i in (zal_id, fv_id)
     ]
     assert [Decimal(str(x)) for x in k43] == [Decimal("345.00"), Decimal("1288.00")]
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
 
 
 def test_zaliczka_i_koncowa_bez_odliczenia_daja_koszt_12300_bez_222(
@@ -3154,7 +3216,7 @@ def test_zaliczka_i_koncowa_bez_odliczenia_daja_koszt_12300_bez_222(
     assert _saldo_konta(conn, "402") == 1230000
     assert _saldo_konta(conn, "222") == 0
     assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
 
 
 def test_powtorzona_zaliczka_na_liscie_odmawia(
@@ -3557,6 +3619,186 @@ def test_storno_odmawia_gdy_rozrachunek_dostawcy_rozliczony_zaplata(
     assert conn.execute("SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL").fetchone()[0] == 0
 
 
+# --- G-1: wycofanie wiersza rejestru VAT zakupu po stornie dekretu -----------------------------------------------
+#
+# Kwoty liczone ręcznie: faktura netto 1 000,00, VAT 230,00, brutto 1 230,00, prawo pełne, więc K_42 = 1 000,00,
+# K_43 = 230,00. Dwie takie faktury w marcu 2027 dają VAT w okresie 460,00 zł.
+
+
+def _wycofaj_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dekret_id: int) -> int:
+    wiersz_id, _eksport = ksiegi_dokumenty.wycofaj_wiersz_vat_zakupu_i_eksportuj(
+        cfg, conn, kontekst=kontekst_testowy("wycofanie wiersza VAT"), dekret_id=dekret_id
+    )
+    return wiersz_id
+
+
+def _stornuj(conn: sqlite3.Connection, dekret_id: int) -> None:
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("korekta"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2027, 3, 25),
+        opis="Storno FZ 7/2027",
+    )
+
+
+def _wiersze_vat(conn: sqlite3.Connection, faktura_id: int) -> int:
+    return int(
+        conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchone()[0]
+    )
+
+
+def _vat_w_okresie(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """Suma K_43 wierszy rejestru zakupu za okres, czytana z bazy (bez funkcji, którą testujemy)."""
+    suma = Decimal("0")
+    for (k_43,) in conn.execute("SELECT k_43 FROM rejestr_vat_zakup WHERE okres = ?", (okres,)).fetchall():
+        if k_43 is not None:
+            suma += Decimal(k_43)
+    return suma
+
+
+def test_samo_storno_zostawia_blokade_a_wycofanie_wiersza_ja_zdejmuje(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """G-1. Dwie faktury po 1 230,00 zł zadekretowane przez pomyłkę podwójnie, werdykt `duplikat`. Storno jednego
+    dekretu nie zdejmuje blokady: jego wiersz VAT zostaje, więc w marcu VAT to 460,00 zł. Dopiero wycofanie wiersza
+    zdejmuje blokadę i zostawia 230,00 zł."""
+    cfg, conn = spolka
+    fa = _wstaw_fakture_zakupu(conn, nr_ksef="KSEF-G1-A", numer="FZ 9/2027")
+    fb = _wstaw_fakture_zakupu(conn, nr_ksef="KSEF-G1-B", numer="FZ 9/2027")
+    dok_a, dok_b = (
+        int(conn.execute("SELECT id FROM dokument WHERE encja_typ = 'faktura_zakupu' AND encja_id = ?", (f,)).fetchone()[0])
+        for f in (fa, fb)
+    )
+    for dok in (dok_a, dok_b):
+        conn.execute(
+            "UPDATE dokument SET kontrahent_nip = ?, data_dokumentu = ? WHERE id = ?",
+            (_NIP_ODBIORCY, _SPRZEDAZ.isoformat(), dok),
+        )
+    conn.commit()
+    dek_a = _dekret_zakupu(cfg, conn, fa, odliczenie="pelne", proporcja=None).dekret_id
+    _dekret_zakupu(cfg, conn, fb, odliczenie="pelne", proporcja=None)
+    uslugi_dokumenty.oznacz_duplikat(conn, dok_a, dok_b, kontekst=kontekst_testowy("werdykt duplikat"))
+    assert len(uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(conn, okres="2027-03")) == 1
+    assert _vat_w_okresie(conn, "2027-03") == Decimal("460.00")
+
+    _stornuj(conn, dek_a)
+
+    assert len(uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(conn, okres="2027-03")) == 1
+    assert _wiersze_vat(conn, fa) == 1
+    assert _vat_w_okresie(conn, "2027-03") == Decimal("460.00")
+
+    _wycofaj_vat(cfg, conn, dek_a)
+
+    assert uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(conn, okres="2027-03") == []
+    assert _wiersze_vat(conn, fa) == 0
+    assert _vat_w_okresie(conn, "2027-03") == Decimal("230.00")
+
+
+def test_wycofanie_zapisuje_tresc_wiersza_w_dzienniku_i_eksport_bez_niego(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """G-1. Treść wiersza sprzed usunięcia idzie do dziennika (`dane_przed`), a eksport rejestru za rok nie zawiera
+    już faktury."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, numer="FZ 11/2027")
+    dekret = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _stornuj(conn, dekret.dekret_id)
+    wiersz_id = _wycofaj_vat(cfg, conn, dekret.dekret_id)
+
+    assert _wiersze_vat(conn, faktura_id) == 0
+    slad = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_zakup_wycofany'"
+    ).fetchall()
+    assert len(slad) == 1
+    tresc = json.loads(slad[0][0])
+    assert tresc["id"] == wiersz_id
+    assert tresc["faktura_zakupu_id"] == faktura_id
+    assert tresc["okres"] == "2027-03"
+    assert tresc["prawo_do_odliczenia"] == "pelne"
+    assert tresc["k_43"] == "230.00"
+    eksport = (cfg.sciezka("eksport") / "rejestr-vat-zakup-2027.csv").read_text(encoding="utf-8")
+    assert len(eksport.splitlines()) == 1, "plik ma zostać sam nagłówek: jedyny wiersz wycofany"
+
+
+def test_wycofanie_bez_storna_odmawia_i_nic_nie_zmienia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    dekret = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+
+    with pytest.raises(KsiegiError) as blad:
+        _wycofaj_vat(cfg, conn, dekret.dekret_id)
+
+    assert blad.value.kod == "ksiegi.wycofanie_vat_bez_storna"
+    assert _wiersze_vat(conn, faktura_id) == 1
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_zakup_wycofany'"
+    ).fetchone()[0] == 0
+
+
+def test_wycofanie_odmawia_gdy_faktura_ma_czynny_dekret(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """G-1. Po stornie zadekretowano fakturę ponownie (czynny dekret z częściowym odliczeniem). Wycofanie
+    stornowanego dekretu odmawia, bo faktura ma czynny dekret, a wiersz VAT zostaje."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    pierwszy = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _stornuj(conn, pierwszy.dekret_id)
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+
+    with pytest.raises(KsiegiError) as blad:
+        _wycofaj_vat(cfg, conn, pierwszy.dekret_id)
+
+    assert blad.value.kod == "ksiegi.wycofanie_vat_dekret_czynny"
+    assert _wiersze_vat(conn, faktura_id) == 1
+
+
+def test_wycofanie_odmawia_gdy_jpk_za_okres_zlozony(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """G-1. JPK_V7M za marzec przyjęty przez urząd: wiersz się nie usuwa, a odmowa idzie przed zapisem."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    dekret = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _stornuj(conn, dekret.dekret_id)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('inny', 'JPK_V7M', '2027-03', '2027-04-25', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    with pytest.raises(VatJpkError) as blad:
+        _wycofaj_vat(cfg, conn, dekret.dekret_id)
+
+    assert blad.value.kod == "rejestr_vat.wiersz_nie_do_poprawy"
+    assert _wiersze_vat(conn, faktura_id) == 1
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_zakup_wycofany'"
+    ).fetchone()[0] == 0
+
+
+def test_ponowne_zadekretowanie_po_wycofaniu_tworzy_wiersz_od_nowa(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """G-1. Po wycofaniu zwykłe ponowne zadekretowanie (ten sam `zadekretuj_fakture_zakupu`) zakłada wiersz od nowa,
+    z prawem z nowego dekretu, a VAT w okresie wraca do 230,00 zł."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    dekret = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _stornuj(conn, dekret.dekret_id)
+    _wycofaj_vat(cfg, conn, dekret.dekret_id)
+    assert _wiersze_vat(conn, faktura_id) == 0
+
+    nowy = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+
+    assert nowy.dekret_id != dekret.dekret_id
+    assert _wiersze_vat(conn, faktura_id) == 1
+    assert _vat_w_okresie(conn, "2027-03") == Decimal("230.00")
+
+
 def _saldo_konta_grosze(conn: sqlite3.Connection, konto: str) -> int:
     """Wn minus Ma konta syntetycznego w groszach, z zapisów (nie z rozrachunków)."""
     return int(
@@ -3654,6 +3896,7 @@ def test_cofniecie_przypisania_odmawia_przy_czynnym_dekrecie_do_storna(
     Bez poprawki cofnięcie przechodziło przy czynnym dekrecie, a ponowne domknięcie księgowało drugi raz: saldo 2460,00 zł.
     """
     cfg, conn = spolka
+    _wstaw_rachunek_wyciagu_pln(conn)
     faktura_id = _wstaw_fakture_sprzedazy(conn)
     ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
         cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
@@ -3793,8 +4036,8 @@ def test_przydzial_zmieniony_po_zaksiegowaniu_odmawia_bez_nowego_dekretu(
 ) -> None:
     """Wpłata 1000,00 zł rozdzielona przydziałem 1000,00 zł na fakturę 1230,00 zł (brutto),
     więc na fakturze zostaje 230,00 zł. Pierwsze domknięcie księguje 1000,00 zł (dekret wpłaty), a rozrachunek ma
-    jeszcze 230,00 zł. Przydział zmieniony po zaksięgowaniu na 800,00 zł to już inna kwota niż ta, którą dekret
-    zdjął. Domknięcie odmawia w gałęzi „innej kwoty”: pozycja w `pominiete` z poleceniem storna tego dekretu, zero
+    jeszcze 230,00 zł. Po cofnięciu rozliczenia dekret zostaje czynny, a dług wraca na rozrachunek. Przydział zmieniony
+    wtedy na 800,00 zł to już inna kwota niż ta, którą dekret zdjął. Domknięcie odmawia w gałęzi „innej kwoty”: pozycja w `pominiete` z poleceniem storna tego dekretu, zero
     nowych dekretów, saldo konta 130 bez zmian. Pozycję wstawiam bez `faktura_sprzedazy_id`, bo rozdzielona
     wpłata ma przydział w `wyciag_pozycja_przypisanie`.
     """
@@ -3825,6 +4068,7 @@ def test_przydzial_zmieniony_po_zaksiegowaniu_odmawia_bez_nowego_dekretu(
     dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
     assert _saldo_konta_grosze(conn, "130") == 100000
 
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=pierwszy.domkniete[0].rozliczenie_id)
     conn.execute(
         "UPDATE wyciag_pozycja_przypisanie SET kwota_grosze = 80000 WHERE pozycja_id = ?", (pozycja_id,)
     )
@@ -3847,6 +4091,7 @@ def test_zaliczka_odmawia_pozycji_przypisanej_do_faktury(
     ani ruch zaliczki. Bez poprawki odmowa pada dopiero przy szukaniu korzenia zaliczki, innym kodem.
     """
     cfg, conn = spolka
+    _wstaw_rachunek_wyciagu_pln(conn)
     faktura_id = _wstaw_fakture_sprzedazy(conn)
     pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
     dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
@@ -3935,14 +4180,18 @@ def test_rozliczenie_pozniejszej_pozycji_nie_zamyka_faktury_na_dzien_kontrolny(
     pozycja_b = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id, kwota="730.00")
     conn.execute("UPDATE wyciag_pozycja SET data_waluty = '2027-03-01' WHERE id = ?", (pozycja_a,))
     conn.commit()
-    wplata = ksiegi_dekretacja.zadekretuj(
-        conn,
-        wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
-        kwoty=ksiegi_dekretacja.KwotyDokumentu(netto=Decimal("0.00"), vat=Decimal("0.00"), brutto=Decimal("1230.00")),
-        data_operacji=_ZAPLATA,
-        data_zaksiegowania=_ZAPLATA,
-        opis="Wpłata ręczna za FV/2027/1",
-        nip=_NIP_ODBIORCY,
+    # Jeden zapis rozlicza dany rozrachunek najwyżej raz (UNIQUE), więc każda wpłata ma własny dekret.
+    wplata_a, wplata_b = (
+        ksiegi_dekretacja.zadekretuj(
+            conn,
+            wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
+            kwoty=ksiegi_dekretacja.KwotyDokumentu(netto=Decimal("0.00"), vat=Decimal("0.00"), brutto=kwota),
+            data_operacji=_ZAPLATA,
+            data_zaksiegowania=_ZAPLATA,
+            opis=f"Wpłata {kwota} zł za FV/2027/1",
+            nip=_NIP_ODBIORCY,
+        )
+        for kwota in (Decimal("500.00"), Decimal("730.00"))
     )
     rozrachunek_id = conn.execute(
         """
@@ -3958,14 +4207,14 @@ def test_rozliczenie_pozniejszej_pozycji_nie_zamyka_faktury_na_dzien_kontrolny(
     ksiegi_rozrachunki.rozlicz(
         conn,
         rozrachunek_id=rozrachunek_id,
-        zapis_id=wplata.zapis_rozrachunkowy_id,
+        zapis_id=wplata_a.zapis_rozrachunkowy_id,
         kwota=Decimal("500.00"),
         wyciag_pozycja_id=pozycja_a,
     )
     ksiegi_rozrachunki.rozlicz(
         conn,
         rozrachunek_id=rozrachunek_id,
-        zapis_id=wplata.zapis_rozrachunkowy_id,
+        zapis_id=wplata_b.zapis_rozrachunkowy_id,
         kwota=Decimal("730.00"),
         wyciag_pozycja_id=pozycja_b,
     )

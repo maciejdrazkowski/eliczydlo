@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, get_args
@@ -27,7 +27,7 @@ TrybVAT = Literal["vat", "zwolniony_113"]
 #: Rodzaj identyfikatora nabywcy w `Podmiot2/DaneIdentyfikacyjne` FA(3):
 #: `nip` (krajowy NIP), `vat_ue` (`KodUE` + `NrVatUE`, nabywca z UE),
 #: `nr_id` (`KodKraju` + `NrID`, nabywca spoza UE albo bez numeru VAT UE),
-#: `brak_id` (`BrakID`, nabywca krajowy bez NIP, np. osoba fizyczna nieprowadząca działalności).
+#: `brak_id` (`BrakID`, nabywca bez identyfikatora, krajowy albo spoza UE, np. osoba fizyczna nieprowadząca działalności).
 RodzajIdentyfikatora = Literal["nip", "vat_ue", "nr_id", "brak_id"]
 RODZAJE_IDENTYFIKATORA: tuple[str, ...] = ("nip", "vat_ue", "nr_id", "brak_id")
 
@@ -212,7 +212,7 @@ class PozycjaFaktury:
 
 
 def _czy_mpp_obowiazkowy(
-    pozycje: tuple["PozycjaFaktury", ...],
+    zalacznik_15: bool,
     brutto: Decimal,
     na_dzien: date,
     *,
@@ -222,14 +222,25 @@ def _czy_mpp_obowiazkowy(
     """Jedyne miejsce liczące regułę obowiązkowego MPP (art. 106e ust. 1
     pkt 18a ustawy o VAT). P_18A dotyczy dostawy na rzecz podatnika, więc dla nabywcy bez
     identyfikatora (konsumenta, `brak_id`) wynik to zawsze „nie”: `nabywca_podatnik=False`.
+    `zalacznik_15` mówi, czy dokument obejmuje pozycję z załącznika nr 15, a `brutto` to kwota należności
+    tego dokumentu (po korekcie, przy zaliczce jej kwota, przy rozliczeniu kwota pozostała do zapłaty).
     Próg z art. 108a ust. 1a ustawy o VAT czyta się z rejestru
-    reguł na dzień P_6 — `DaneFaktury.czy_mpp_obowiazkowy` i `podsumuj_pozycje` wołają
+    reguł na dzień P_6 — wszystkie sumy (`podsumuj_*`, `DaneFaktury._sumy`) wołają
     WYŁĄCZNIE tę funkcję („nie duplikuj reguły
     MPP"), żeby próg nie miał dwóch niezależnych implementacji. `kurs` przelicza brutto faktury w walucie
     obcej: próg 15 000 zł dotyczy też równowartości w walucie, liczonej jak podstawa opodatkowania."""
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, na_dzien)
     brutto_pln = brutto if kurs is None else przelicz_na_pln(brutto, kurs)
-    return nabywca_podatnik and any(p.zalacznik_15 for p in pozycje) and brutto_pln > prog
+    return nabywca_podatnik and zalacznik_15 and brutto_pln > prog
+
+
+def _opis_mpp(obowiazkowy: bool) -> str:
+    """Tekst P_18A dla okna potwierdzenia i PDF (ten sam dla wszystkich rodzajów faktur)."""
+    return (
+        "obowiązkowy mechanizm podzielonej płatności (MPP)"
+        if obowiazkowy
+        else "mechanizm podzielonej płatności nieobowiązkowy"
+    )
 
 
 @dataclass(frozen=True)
@@ -310,14 +321,15 @@ def podsumuj_pozycje(
     vat_panstwa = sum((p.vat_panstwa for p in pozycje), Decimal("0.00"))
     brutto = netto + vat + vat_panstwa
 
+    # MPP liczy się od kwoty należności PO korekcie, jak przy ZAL i ROZ, a nie od różnicy sum: wiersze
+    # „stan przed” nie są należnością faktury. Dla faktury podstawowej to ta sama kwota co `brutto`.
+    brutto_po = sum(
+        (p.wartosc_brutto(na_dzien) for p in pozycje if not p.stan_przed), Decimal("0.00")
+    )
     mpp_obowiazkowy = _czy_mpp_obowiazkowy(
-        pozycje, brutto, na_dzien, nabywca_podatnik=nabywca_podatnik, kurs=kurs
+        any(p.zalacznik_15 for p in pozycje), brutto_po, na_dzien, nabywca_podatnik=nabywca_podatnik, kurs=kurs
     )
-    mpp_obowiazkowy_opis = (
-        "obowiązkowy mechanizm podzielonej płatności (MPP)"
-        if mpp_obowiazkowy
-        else "mechanizm podzielonej płatności nieobowiązkowy"
-    )
+    mpp_obowiazkowy_opis = _opis_mpp(mpp_obowiazkowy)
 
     return Sumy(
         per_stawka=per_stawka,
@@ -335,6 +347,7 @@ def dzien_powstania_kursu_vat(
     data_wystawienia: date,
     *,
     usluga_budowlana: bool,
+    nabywca_rodzaj_id: str,
     wdt: bool = False,
     usluga_art19a_5pkt4: bool = False,
     termin_platnosci: date | None = None,
@@ -351,6 +364,7 @@ def dzien_powstania_kursu_vat(
         data_sprzedazy,
         data_wystawienia,
         usluga_budowlana=usluga_budowlana,
+        nabywca_rodzaj_id=nabywca_rodzaj_id,
         wewnatrzwspolnotowa_dostawa=wdt,
         usluga_art19a_5pkt4=usluga_art19a_5pkt4,
         termin_platnosci=termin_platnosci,
@@ -363,6 +377,7 @@ def dzien_kursu_vat(
     data_wystawienia: date,
     *,
     usluga_budowlana: bool,
+    nabywca_rodzaj_id: str,
     wdt: bool = False,
     usluga_art19a_5pkt4: bool = False,
     termin_platnosci: date | None = None,
@@ -374,6 +389,7 @@ def dzien_kursu_vat(
             data_sprzedazy,
             data_wystawienia,
             usluga_budowlana=usluga_budowlana,
+            nabywca_rodzaj_id=nabywca_rodzaj_id,
             wdt=wdt,
             usluga_art19a_5pkt4=usluga_art19a_5pkt4,
             termin_platnosci=termin_platnosci,
@@ -486,8 +502,11 @@ class ZaliczkaRozliczana:
 _ZERO3: tuple[Decimal, Decimal, Decimal] = (Decimal("0.00"),) * 3
 
 
-def _sumy_z_stawek(per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]]) -> Sumy:
-    """Sumy dokumentu z gotowych kwot per stawka (netto, VAT, brutto)."""
+def _sumy_z_stawek(
+    per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]], *, mpp_obowiazkowy: bool = False
+) -> Sumy:
+    """Sumy dokumentu z gotowych kwot per stawka (netto, VAT, brutto). `mpp_obowiazkowy` podaje
+    wołający, bo to on zna kwotę należności tego dokumentu (zaliczka, pozostało do zapłaty)."""
     netto = sum((n for n, _v, _b in per_stawka.values()), Decimal("0.00"))
     vat = sum((v for _n, v, _b in per_stawka.values()), Decimal("0.00"))
     return Sumy(
@@ -495,13 +514,18 @@ def _sumy_z_stawek(per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]]) -> S
         netto=netto,
         vat=vat,
         brutto=netto + vat,
-        mpp_obowiazkowy=False,
-        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+        mpp_obowiazkowy=mpp_obowiazkowy,
+        mpp_obowiazkowy_opis=_opis_mpp(mpp_obowiazkowy),
     )
 
 
 def podsumuj_rozliczenie(
-    pozycje: tuple["PozycjaFaktury", ...], zaliczki: tuple[ZaliczkaRozliczana, ...], na_dzien: date
+    pozycje: tuple["PozycjaFaktury", ...],
+    zaliczki: tuple[ZaliczkaRozliczana, ...],
+    na_dzien: date,
+    *,
+    nabywca_podatnik: bool,
+    kurs: Decimal | None = None,
 ) -> Sumy:
     """Sumy faktury rozliczeniowej (ROZ, art. 106f ust. 3 ustawy o VAT): kwota pozostała do zapłaty.
 
@@ -568,17 +592,30 @@ def podsumuj_rozliczenie(
                 "Wybierz zaliczki z tej stawki, które mieszczą się w zamówieniu."
             )
         per_stawka[stawka] = wynik
-    return _sumy_z_stawek(per_stawka)
+    # MPP liczy się od należności TEJ faktury (art. 106e ust. 1 pkt 18a: kwota należności ogółem
+    # wynikająca z faktury), czyli od pozostało do zapłaty, a nie od zamówienia.
+    mpp = _czy_mpp_obowiazkowy(
+        any(p.zalacznik_15 for p in pozycje), pozostalo, na_dzien, nabywca_podatnik=nabywca_podatnik, kurs=kurs
+    )
+    return _sumy_z_stawek(per_stawka, mpp_obowiazkowy=mpp)
 
 
-def podsumuj_korekte_zaliczki(po: DaneZaliczki, przed: DaneZaliczki) -> Sumy:
+def podsumuj_korekte_zaliczki(
+    po: DaneZaliczki,
+    przed: DaneZaliczki,
+    pozycje: tuple["PozycjaFaktury", ...],
+    na_dzien: date,
+    *,
+    nabywca_podatnik: bool,
+    kurs: Decimal | None = None,
+) -> Sumy:
     """Sumy korekty zaliczki (KOR_ZAL): różnica sum zaliczki po i przed korektą. Każda strona
     liczy K_P ze wzoru na już zaokrąglonych kwotach, więc P_13 + P_14 = P_15 dokładnie, a VAT po
     korekcie zgadza się z tym, co trafia do rejestru."""
     if po.stawka != przed.stawka:
         raise ValueError(f"Korekta zaliczki nie może zmienić stawki ({przed.stawka!r} na {po.stawka!r}).")
-    s_po = podsumuj_zaliczke(po)
-    s_przed = podsumuj_zaliczke(przed)
+    s_po = podsumuj_zaliczke(po, pozycje, na_dzien, nabywca_podatnik=nabywca_podatnik, kurs=kurs)
+    s_przed = podsumuj_zaliczke(przed, pozycje, na_dzien, nabywca_podatnik=nabywca_podatnik, kurs=kurs)
     netto = s_po.netto - s_przed.netto
     vat = s_po.vat - s_przed.vat
     brutto = s_po.brutto - s_przed.brutto
@@ -587,25 +624,36 @@ def podsumuj_korekte_zaliczki(po: DaneZaliczki, przed: DaneZaliczki) -> Sumy:
         netto=netto,
         vat=vat,
         brutto=brutto,
-        mpp_obowiazkowy=False,
-        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+        mpp_obowiazkowy=s_po.mpp_obowiazkowy,
+        mpp_obowiazkowy_opis=s_po.mpp_obowiazkowy_opis,
     )
 
 
-def podsumuj_zaliczke(zaliczka: DaneZaliczki) -> Sumy:
+def podsumuj_zaliczke(
+    zaliczka: DaneZaliczki,
+    pozycje: tuple["PozycjaFaktury", ...],
+    na_dzien: date,
+    *,
+    nabywca_podatnik: bool,
+    kurs: Decimal | None = None,
+) -> Sumy:
     """Sumy faktury zaliczkowej: kwoty ZALICZKI, nie zamówienia. Netto to
     Z_B minus K_P, podatek to K_P, brutto to Z_B. Pozycje zamówienia są
-    tylko opisem (art. 106f ust. 1 pkt 4) i do sum nie wchodzą."""
+    tylko opisem (art. 106f ust. 1 pkt 4) i do sum nie wchodzą, ale złączone z
+    zaliczką decydują o MPP: próg liczy się od Z_B tej zaliczki, nie od zamówienia."""
     netto = zaliczka.netto
     vat = zaliczka.kwota_podatku
     brutto = zaliczka.kwota_zaplaty
+    mpp = _czy_mpp_obowiazkowy(
+        any(p.zalacznik_15 for p in pozycje), brutto, na_dzien, nabywca_podatnik=nabywca_podatnik, kurs=kurs
+    )
     return Sumy(
         per_stawka={zaliczka.stawka: (netto, vat, brutto)},
         netto=netto,
         vat=vat,
         brutto=brutto,
-        mpp_obowiazkowy=False,
-        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+        mpp_obowiazkowy=mpp,
+        mpp_obowiazkowy_opis=_opis_mpp(mpp),
     )
 
 
@@ -625,13 +673,8 @@ class Podmiot:
         if self.rodzaj_id not in RODZAJE_IDENTYFIKATORA:
             raise ValueError(f"Nieznany rodzaj identyfikatora {self.rodzaj_id!r}.")
         if self.rodzaj_id == "brak_id":
-            # Konsument z państwa UE nie ma numeru VAT UE, a sprzedaż do niego w procedurze OSS
-            # niesie BrakID (art. 22a i 28k ustawy o VAT). Spoza UE identyfikator podaje się zawsze.
-            if self.kod_kraju not in KRAJE_UE:
-                raise ValueError(
-                    "Brak identyfikatora (BrakID) dotyczy nabywcy z Polski albo z państwa UE. "
-                    "Nabywca spoza UE podaje identyfikator podatkowy."
-                )
+            # Nabywca bez identyfikatora: z państwa UE (OSS, art. 22a i 28k ustawy o VAT) albo spoza UE, gdy
+            # użytkownik jawnie wybrał rodzaj „brak_id”. Program nie wpisuje wypełniacza w miejsce numeru.
             if self.nip:
                 raise ValueError("Nabywca bez identyfikatora (BrakID) nie ma NIP. Wybierz rodzaj „nip” albo wyczyść pole.")
         elif self.kod_kraju == "PL" and self.rodzaj_id != "nip":
@@ -731,6 +774,9 @@ class DaneKorekty:
     #: KOR_ROZ: kwota pozostała do zapłaty przed korektą, czyli brutto całej faktury rozliczeniowej (`P_15ZK`).
     #: Korekta niesie tylko zmienione wiersze, więc kwotę bierze wołający z dokumentu korygowanego. Inne korekty: None.
     kwota_przed: Decimal | None = None
+    #: KOR_ROZ: czy CAŁE zamówienie ma pozycję z załącznika nr 15 (art. 106e ust. 1 pkt 18a ustawy o VAT). Korekta
+    #: niesie tylko zmienione wiersze, więc bez tego P_18A liczyłoby się z części zamówienia. Inne korekty: False.
+    zalacznik_15_zamowienia: bool = False
 
     def __post_init__(self) -> None:
         if not self.przyczyna.strip():
@@ -815,16 +861,30 @@ class DaneFaktury:
     #: to, co nie jest usługą budowlaną w rozumieniu art. 19a.
     #: Domyślnie `False`, czyli zasada ogólna — bezpiecznie wstecz.
     usluga_budowlana: bool = False
-    #: Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, leasing, stała obsługa prawna i biurowa,
-    #: telekomunikacja, ochrona, dystrybucja). Obowiązek VAT powstaje z wystawieniem faktury, a przy spóźnieniu
-    #: z upływem terminu płatności (art. 19a ust. 7). Wymaga `termin_platnosci`; program nie zgaduje daty.
+    #: Usługa lub dostawa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, leasing, media, telekomunikacja, ochrona,
+    #: stała obsługa prawna i biurowa, dystrybucja, energia i gaz). Obowiązek VAT powstaje z wystawieniem faktury,
+    #: a przy spóźnieniu z upływem terminu płatności (art. 19a ust. 7). Faktura niesie wtedy okres rozliczeniowy
+    #: (`OkresFa`), co wyłącza odmowę z art. 106i ust. 7 (ust. 8). Wymaga `termin_platnosci`; program nie zgaduje daty.
     usluga_art19a_5pkt4: bool = False
+    #: Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 (`OkresFa/P_6_Od` i `P_6_Do`, art. 106i ust. 8 ustawy o VAT).
+    #: Wymagany przy usłudze z art. 19a ust. 5 pkt 4 albo ust. 3 i 4 (`usluga_art19a_ust3_4`), i tylko przy nich.
+    #: Program nie wyprowadza go z daty sprzedaży; koniec okresu musi być datą sprzedaży.
+    okres_od: date | None = None
+    okres_do: date | None = None
+    #: Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami: człowiek wskazuje to jawnie, program nie
+    #: zgaduje tego z faktury. Art. 106i ust. 8 ustawy o VAT zwalnia wtedy z limitu 60 dni przed dostawą. Obowiązek
+    #: podatkowy zostaje na zasadzie ogólnej (upływ okresu, czyli data sprzedaży), a nie z terminu płatności.
+    #: Wymaga okresu od i do; wyklucza się z `usluga_art19a_5pkt4`.
+    usluga_art19a_ust3_4: bool = False
     #: Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT): przychód powstaje na koniec okresu,
     #: czyli w dniu sprzedaży na fakturze, a nie z wystawienia.
     usluga_okresowa: bool = False
     #: Metoda kasowa (art. 21 ust. 1 ustawy o VAT): `P_16` = 1 w FA(3). Ustala ją
     #: `faktury.wystaw` z profilu, a nie wpisuje wołający.
     metoda_kasowa: bool = False
+    #: Potwierdzenie wywozu towaru poza UE dla nabywcy z UE (art. 2 pkt 8 lit. a ustawy o VAT): eksport 0 EX
+    #: do takiego nabywcy wymaga go, bo program nie zgaduje miejsca wysyłki. Dla innych stawek musi być `False`.
+    potwierdzenie_wywozu: bool = False
     # Rachunek bankowy do zapłaty — SNAPSHOT z kartoteki
     #: `rachunek_bankowy` (migracja 0026) wzięty w chwili wystawienia
     #: przez `faktury.wystaw.wystaw`, nie żywe wskazanie na kartotekę
@@ -915,11 +975,20 @@ class DaneFaktury:
             raise ValueError(
                 "Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 to różne rodzaje: wybierz jeden znacznik."
             )
+        if self.usluga_art19a_ust3_4 and self.usluga_art19a_5pkt4:
+            raise ValueError(
+                "Usługa z art. 19a ust. 3 i 4 i usługa z art. 19a ust. 5 pkt 4 to różne podstawy: wybierz jedną flagę."
+            )
         if self.zaliczka is not None and self.usluga_art19a_5pkt4:
             raise ValueError(
                 "Faktura zaliczkowa nie obsługuje znacznika art. 19a ust. 5 pkt 4: zaliczka nie rodzi obowiązku "
                 "dla tych usług (art. 19a ust. 8 pkt 2), a ZAL nie ma terminu płatności, od którego program liczy "
                 "obowiązek przy wystawieniu faktury. Znacznik ustawia się na fakturze podstawowej albo ROZ."
+            )
+        if self.zaliczka is not None and self.usluga_art19a_ust3_4:
+            raise ValueError(
+                "Faktura zaliczkowa nie obsługuje znacznika art. 19a ust. 3 i 4: niesie datę otrzymania zapłaty "
+                "(P_6), a nie okres rozliczeniowy usługi. Znacznik ustawia się na fakturze za usługę albo ROZ."
             )
         if self.zaliczka is not None and self.usluga_okresowa:
             raise ValueError(
@@ -934,6 +1003,7 @@ class DaneFaktury:
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
         self._sprawdz_adnotacje()
+        self._sprawdz_okres()
         self._sprawdz_znaczniki_podmiotow()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
@@ -945,11 +1015,6 @@ class DaneFaktury:
                 raise ValueError("Faktura rozliczeniowa wymaga trybu VAT (nie zwolnienia art. 113).")
             if not kor_roz and any(p.stan_przed for p in self.pozycje):
                 raise ValueError("Faktura rozliczeniowa nie ma wierszy stanu przed korektą.")
-            if any(p.zalacznik_15 for p in self.pozycje):
-                raise ValueError(
-                    "Faktura rozliczeniowa z pozycją z załącznika nr 15 wymaga obsługi MPP, "
-                    "której program jeszcze nie prowadzi."
-                )
             # Odmowa (zaliczki przekraczają zamówienie, nic nie zostaje) pada przy budowie treści ROZ, a nie przy
             # pierwszym odczycie sum. KOR_ROZ niesie tylko zmienione wiersze, więc jej sumy są różnicą wierszy, a stan
             # po korekcie na pełnym zamówieniu sprawdza `faktury.korekta`. Dokument z zapisanymi sumami nie liczy się od nowa.
@@ -975,11 +1040,6 @@ class DaneFaktury:
                 raise ValueError(
                     f"Zaliczka ma stawkę {self.zaliczka.stawka}, a zamówienie: {', '.join(sorted(stawki_zamowienia))}. "
                     "Zaliczkę opodatkowuje się stawką towaru albo usługi, na którą wpłynęła."
-                )
-            if any(p.zalacznik_15 for p in self.pozycje):
-                raise ValueError(
-                    "Faktura zaliczkowa z pozycją z załącznika nr 15 wymaga obsługi MPP, "
-                    "której program jeszcze nie prowadzi."
                 )
         if self.korekta is not None and (self.korekta.rodzaj_korygowanej == "ZAL") != (self.zaliczka is not None):
             raise ValueError("Korekta zaliczki (KOR_ZAL) niesie nową zaliczkę, a inna korekta nie.")
@@ -1044,7 +1104,11 @@ class DaneFaktury:
         if self.usluga_art19a_5pkt4:
             termin = self.termin_platnosci
         else:
-            termin = termin_wystawienia_faktury(self.data_sprzedazy, usluga_budowlana=self.usluga_budowlana)
+            termin = termin_wystawienia_faktury(
+                self.data_sprzedazy,
+                usluga_budowlana=self.usluga_budowlana,
+                nabywca_rodzaj_id=self.nabywca.rodzaj_id,
+            )
         if termin is None or self.data_wystawienia <= termin:
             return ()
         return (
@@ -1067,7 +1131,7 @@ class DaneFaktury:
                 "faktura z 0 WDT: stawka 0% wymaga, że sprzedawca jest zarejestrowany jako podatnik VAT UE "
                 "i nabywca ma ważny numer VAT UE (art. 42 ust. 1 ustawy o VAT). Program tego nie sprawdza w VIES."
             )
-        if self.czy_odwrotne_obciazenie:
+        if any(p.stawka_vat == "np II" for p in self.pozycje):
             ostrzezenia.append(
                 "faktura z np II (usługa z art. 28b): podatek rozlicza nabywca, a program nie sprawdza rejestracji."
             )
@@ -1151,6 +1215,55 @@ class DaneFaktury:
             if len(self.zwolnienie_sme_kraj) != 2 or not self.zwolnienie_sme_kraj.isupper():
                 raise ValueError(f"Kod państwa SME {self.zwolnienie_sme_kraj!r} to dwie wielkie litery.")
 
+    def _sprawdz_okres(self) -> None:
+        """Okres rozliczeniowy (`OkresFa`) dotyczy wyłącznie usługi z art. 19a ust. 5 pkt 4 (art. 106i ust. 8
+        ustawy o VAT). Przy tej usłudze program nie zgaduje okresu: musi być jawny początek i koniec, a koniec to
+        data sprzedaży, bo XML niesie okres zamiast `P_6` i schemat FA(3) nie łączy obu. Początek nie może być
+        później niż koniec."""
+        okresowa = self.usluga_art19a_5pkt4 or self.usluga_art19a_ust3_4
+        if self.okres_od is None and self.okres_do is None:
+            if okresowa:
+                raise ValueError(
+                    "Usługa z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 wymaga okresu rozliczeniowego: podaj początek "
+                    "i koniec okresu. Program nie zgaduje okresu z daty sprzedaży."
+                )
+            return
+        if not okresowa:
+            raise ValueError(
+                "Okres rozliczeniowy (OkresFa) dotyczy wyłącznie usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 "
+                "ustawy o VAT."
+            )
+        if self.okres_od is None or self.okres_do is None:
+            raise ValueError("Okres rozliczeniowy wymaga początku i końca: podaj oba.")
+        if self.okres_od > self.okres_do:
+            raise ValueError(
+                f"Początek okresu {self.okres_od.isoformat()} jest później niż koniec "
+                f"{self.okres_do.isoformat()}."
+            )
+        if self.okres_do != self.data_sprzedazy:
+            raise ValueError(
+                f"Koniec okresu {self.okres_do.isoformat()} musi być datą sprzedaży "
+                f"{self.data_sprzedazy.isoformat()}: przy usłudze okresowej z art. 19a okres zastępuje P_6."
+            )
+
+    def sprawdz_wyprzedzenie_wystawienia(self) -> None:
+        """Art. 106i ust. 7 ustawy o VAT: faktury nie wystawia się wcześniej niż 60. dnia przed dostawą
+        albo przed otrzymaniem zapłaty. Wyjątek z ust. 8: usługa z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 niesie okres
+        rozliczeniowy, a bez okresu nie ma wyjątku (`_sprawdz_okres` każe go podawać). Kontrola idzie PRZY
+        WYSTAWIANIU (`faktury.wystaw`, przed rezerwacją numeru), a nie przy odtwarzaniu faktury z XML: stara
+        faktura zostaje taka, jaką wystawiono. Literówka w roku daty sprzedaży to właśnie ten przypadek:
+        bez tej kontroli faktura trafia do KSeF."""
+        if self.usluga_art19a_5pkt4 or self.usluga_art19a_ust3_4:
+            return
+        dni = (self.data_sprzedazy - self.data_wystawienia).days
+        if dni > 60:
+            raise ValueError(
+                f"Data sprzedaży {self.data_sprzedazy.isoformat()} jest {dni} dni po dacie wystawienia "
+                f"{self.data_wystawienia.isoformat()}. Faktury nie wystawia się wcześniej niż 60. dnia przed "
+                "dostawą albo otrzymaniem zapłaty (art. 106i ust. 7 ustawy o VAT). Sprawdź datę sprzedaży "
+                "albo datę wystawienia."
+            )
+
     def _sprawdz_walute(self) -> None:
         if not re.fullmatch(r"[A-Z]{3}", self.waluta):
             raise ValueError(f"Kod waluty {self.waluta!r} nie jest trzyliterowym kodem ISO 4217.")
@@ -1188,6 +1301,7 @@ class DaneFaktury:
             self.data_sprzedazy,
             self.data_wystawienia,
             usluga_budowlana=self.usluga_budowlana,
+            nabywca_rodzaj_id=self.nabywca.rodzaj_id,
             wdt=wdt,
             usluga_art19a_5pkt4=self.usluga_art19a_5pkt4,
             termin_platnosci=self.termin_platnosci,
@@ -1235,13 +1349,24 @@ class DaneFaktury:
             raise ValueError(
                 "WDT (stawka 0 WDT, art. 42 ustawy o VAT) wymaga nabywcy z numerem VAT UE."
             )
-        if "0 EX" in stawki and (
-            nabywca.kod_kraju in KRAJE_UE or nabywca.rodzaj_id != "nr_id"
-        ):
+        if self.potwierdzenie_wywozu and "0 EX" not in stawki:
             raise ValueError(
-                "Eksport (stawka 0 EX, art. 41 ust. 4 ustawy o VAT) wymaga nabywcy spoza UE "
-                "z identyfikatorem podatkowym (NrID)."
+                "Potwierdzenie wywozu dotyczy tylko stawki 0 EX (eksport poza UE). Bez niej flaga nie ma "
+                "czego potwierdzać, więc zostaje odrzucona."
             )
+        if "0 EX" in stawki:
+            # Eksport to dostawa wysyłana poza UE przez dostawcę albo na jego rzecz (art. 2 pkt 8 lit. a ustawy
+            # o VAT), więc nabywca z UE też może go mieć. Program nie zgaduje wywozu: bez flagi odmawia.
+            if nabywca.kod_kraju not in KRAJE_UE:
+                poprawny = nabywca.rodzaj_id == "nr_id"
+            else:
+                poprawny = self.potwierdzenie_wywozu and nabywca.rodzaj_id == "vat_ue"
+            if not poprawny:
+                raise ValueError(
+                    "Eksport (stawka 0 EX, art. 41 ust. 4 ustawy o VAT) wymaga nabywcy spoza UE "
+                    "z identyfikatorem podatkowym (NrID) albo nabywcy z UE z numerem VAT UE i potwierdzeniem "
+                    "wywozu poza UE (art. 2 pkt 8 lit. a ustawy o VAT)."
+                )
         if {"np I", "np II"} & stawki and nabywca.kod_kraju == "PL":
             raise ValueError("Stawki np I i np II dotyczą nabywcy spoza Polski.")
         if "np II" in stawki and (nabywca.rodzaj_id != "vat_ue" or nabywca.kod_kraju not in KRAJE_UE):
@@ -1314,24 +1439,47 @@ class DaneFaktury:
         niezależnych implementacji tej samej arytmetyki."""
         if self.sumy_zapisane is not None:
             return self.sumy_zapisane
+        # Kurs VAT przelicza brutto z waluty na złote tylko do progu MPP. Waluta obca bez kursu
+        # odrzucana jest w `_sprawdz_walute`, więc tu `kurs` bywa `None` tylko dla PLN.
+        kurs = None if self.kurs is None else self.kurs.kurs
+        # Nabywca bez identyfikatora (`brak_id`) nie jest podatnikiem: P_18A = "2" przy każdym rodzaju faktury.
+        podatnik = self.nabywca.czy_podatnik
         if self.korekta is not None and self.korekta.rodzaj_korygowanej == "ZAL":
             assert self.zaliczka is not None and self.korekta.zaliczka_przed is not None
-            return podsumuj_korekte_zaliczki(self.zaliczka, self.korekta.zaliczka_przed)
+            return podsumuj_korekte_zaliczki(
+                self.zaliczka,
+                self.korekta.zaliczka_przed,
+                self.pozycje,
+                self.data_sprzedazy,
+                nabywca_podatnik=podatnik,
+                kurs=kurs,
+            )
         if self.rozliczone_zaliczki:
             if self.korekta is not None:
                 # KOR_ROZ: zaliczki są te same przed i po, więc ich różnica to zero. Sumy to różnica zmienionych
                 # wierszy (po minus przed, `stan_przed`), bez przeliczania zaliczek, które zmieniają tylko część wierszy.
-                return podsumuj_pozycje(
-                    self.pozycje, self.data_sprzedazy, nabywca_podatnik=self.nabywca.czy_podatnik
+                # P_18A liczy się od kwoty pozostałej do zapłaty PO korekcie (`P_15ZK` plus różnica), jak przy ROZ.
+                assert self.korekta.kwota_przed is not None
+                roznica = podsumuj_pozycje(self.pozycje, self.data_sprzedazy, nabywca_podatnik=podatnik)
+                mpp = _czy_mpp_obowiazkowy(
+                    self.korekta.zalacznik_15_zamowienia,
+                    self.korekta.kwota_przed + roznica.brutto,
+                    self.data_sprzedazy,
+                    nabywca_podatnik=podatnik,
                 )
-            return podsumuj_rozliczenie(self.pozycje, self.rozliczone_zaliczki, self.data_sprzedazy)
+                return replace(roznica, mpp_obowiazkowy=mpp, mpp_obowiazkowy_opis=_opis_mpp(mpp))
+            return podsumuj_rozliczenie(
+                self.pozycje, self.rozliczone_zaliczki, self.data_sprzedazy, nabywca_podatnik=podatnik, kurs=kurs
+            )
         if self.zaliczka is not None:
-            return podsumuj_zaliczke(self.zaliczka)
+            return podsumuj_zaliczke(
+                self.zaliczka, self.pozycje, self.data_sprzedazy, nabywca_podatnik=podatnik, kurs=kurs
+            )
         return podsumuj_pozycje(
             self.pozycje,
             self.data_sprzedazy,
-            nabywca_podatnik=self.nabywca.czy_podatnik,
-            kurs=None if self.kurs is None else self.kurs.kurs,
+            nabywca_podatnik=podatnik,
+            kurs=kurs,
         )
 
     @property

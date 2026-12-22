@@ -55,6 +55,8 @@ _RODZAJE_ZAL15 = {"towar": True, "usluga": False}
 #: Stany planu (`plan_faktury.status`). `wystawiana` bez wyniku BLOKUJE
 #: ponowne wystawienie do jawnego rozstrzygnięcia (`porzucona`), wzorem
 #: otwartej próby KSeF — nigdy druga taka sama faktura.
+#: Reguły okresu szablonu z usługą z art. 19a ust. 5 pkt 4. Użytkownik wybiera jedną; program nie zgaduje.
+OKRESY_SZABLONU: tuple[str, ...] = ("miesiac_sprzedazy",)
 STANY_PLANU = ("czeka", "wystawiana", "wystawiona", "odrzucona", "porzucona")
 
 
@@ -107,6 +109,10 @@ class SzablonCykliczny:
     usluga_budowlana: bool
     usluga_art19a_5pkt4: bool
     usluga_okresowa: bool
+    #: Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami; plan i faktura z szablonu nie gubią flagi.
+    usluga_art19a_ust3_4: bool
+    #: Jawna reguła okresu usługi z art. 19a ust. 5 pkt 4 albo ust. 3 i 4 (`miesiac_sprzedazy`); `None` poza tym.
+    okres_regula: str | None
     #: Odpowiedzi na znaczniki JST i GV (FA(3) `Podmiot2`) i ich Podmiot3, tak jak w formularzu faktury.
     #: `None` = brak odpowiedzi: szablon sprzed migracji 0426 albo odpowiedź do uzupełnienia; wystawienie
     #: z takiego szablonu odmawia. NIP i nazwa są tylko przy „tak”, rola Podmiot3 wynika ze znacznika.
@@ -594,6 +600,8 @@ def _szablon_z_wiersza(wiersz: sqlite3.Row) -> SzablonCykliczny:
         usluga_budowlana=bool(wiersz["usluga_budowlana"]),
         usluga_art19a_5pkt4=bool(wiersz["usluga_art19a_5pkt4"]),
         usluga_okresowa=bool(wiersz["usluga_okresowa"]),
+        usluga_art19a_ust3_4=bool(wiersz["usluga_art19a_ust3_4"]),
+        okres_regula=wiersz["okres_regula"],
         jst=_odpowiedz_z_wiersza(wiersz["jst"]),
         jst_nip=wiersz["jst_nip"],
         jst_nazwa=wiersz["jst_nazwa"],
@@ -628,6 +636,8 @@ def dodaj_szablon(
     usluga_budowlana: bool,
     usluga_art19a_5pkt4: bool,
     usluga_okresowa: bool,
+    usluga_art19a_ust3_4: bool = False,
+    okres_regula: str | None = None,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
@@ -685,10 +695,37 @@ def dodaj_szablon(
             "Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 to różne rodzaje: wybierz jeden znacznik.",
             kod="kartoteka.zle_dane",
         )
+    if usluga_art19a_ust3_4 and usluga_art19a_5pkt4:
+        raise NieprawidloweDaneError(
+            "Usługa z art. 19a ust. 3 i 4 i usługa z art. 19a ust. 5 pkt 4 to różne podstawy: wybierz jedną flagę.",
+            kod="kartoteka.zle_dane",
+        )
     if usluga_art19a_5pkt4 and termin_platnosci_dni is None:
         raise NieprawidloweDaneError(
             "Usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek VAT, "
             "a program nie zgaduje daty. Podaj termin płatności w dniach.",
+            kod="kartoteka.zle_dane",
+        )
+    if okres_regula is not None and okres_regula not in OKRESY_SZABLONU:
+        raise NieprawidloweDaneError(
+            f"Reguła okresu {okres_regula!r} nie istnieje. Dostępna: {', '.join(OKRESY_SZABLONU)}.",
+            kod="kartoteka.zle_dane",
+        )
+    if usluga_art19a_ust3_4 and okres_regula is None:
+        raise NieprawidloweDaneError(
+            "Szablon z usługą z art. 19a ust. 3 i 4 wymaga reguły okresu: wybierz `miesiac_sprzedazy` "
+            "(okres od 1. dnia miesiąca daty sprzedaży do tej daty). Program nie zgaduje okresu.",
+            kod="kartoteka.okres_brak",
+        )
+    if usluga_art19a_5pkt4 and okres_regula is None:
+        raise NieprawidloweDaneError(
+            "Szablon z usługą z art. 19a ust. 5 pkt 4 wymaga reguły okresu: wybierz `miesiac_sprzedazy` "
+            "(okres od 1. dnia miesiąca daty sprzedaży do tej daty). Program nie zgaduje okresu.",
+            kod="kartoteka.okres_brak",
+        )
+    if okres_regula is not None and not (usluga_art19a_5pkt4 or usluga_art19a_ust3_4):
+        raise NieprawidloweDaneError(
+            "Reguła okresu dotyczy wyłącznie usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 ustawy o VAT.",
             kod="kartoteka.zle_dane",
         )
     znaczniki = _znaczniki_szablonu(
@@ -706,11 +743,11 @@ def dodaj_szablon(
             nazwa, nabywca_nip, nabywca_nazwa, nabywca_adres_l1, nabywca_adres_l2,
             tryb_vat, miejsce_wystawienia, sprzedawca_adres_l1, sprzedawca_adres_l2,
             termin_platnosci_dni, pozycje, gtu, tp, usluga_budowlana,
-            usluga_art19a_5pkt4, usluga_okresowa,
+            usluga_art19a_5pkt4, usluga_okresowa, usluga_art19a_ust3_4, okres_regula,
             co_ile_miesiecy, dzien_wystawienia, od,
             jst, jst_nip, jst_nazwa, gv, gv_nip, gv_nazwa
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             nazwa_wzor,
@@ -729,6 +766,8 @@ def dodaj_szablon(
             1 if usluga_budowlana else 0,
             1 if usluga_art19a_5pkt4 else 0,
             1 if usluga_okresowa else 0,
+            1 if usluga_art19a_ust3_4 else 0,
+            okres_regula,
             co_ile_miesiecy,
             dzien_wystawienia,
             od.isoformat(),

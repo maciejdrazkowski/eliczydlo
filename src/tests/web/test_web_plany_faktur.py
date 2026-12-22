@@ -669,6 +669,7 @@ def _dane_szablonu(csrf: str, token: str, **zmiany) -> dict:
         "tp": "nie",
         "usluga_budowlana": "nie",
         "usluga_art19a_5pkt4": "nie",
+        "usluga_art19a_ust3_4": "nie",
         "usluga_okresowa": "nie",
         "jst": "nie",
         "jst_nip": "",
@@ -774,7 +775,7 @@ def test_szablon_na_stronie_odmawia_ilosci_zero_i_ujemnej_bez_wiersza(
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0
 
 
-@pytest.mark.parametrize("pole", ["tp", "usluga_budowlana", "usluga_art19a_5pkt4", "usluga_okresowa"])
+@pytest.mark.parametrize("pole", ["tp", "usluga_budowlana", "usluga_art19a_5pkt4", "usluga_art19a_ust3_4", "usluga_okresowa"])
 def test_szablon_na_stronie_bez_wyboru_tak_nie_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia, baza_ksiegowa, pole):
     """Pusty wybór TP albo usługi budowlanej to odmowa, nie cicha wartość „nie”."""
     odp = klient.post(
@@ -804,6 +805,23 @@ def test_szablon_na_stronie_zapisuje_znaczniki_art19a_i_okresowej(klient, csrf_s
     )
     assert odp.status_code == 200, odp.text
     assert wiersze(ustawienia, "SELECT usluga_art19a_5pkt4, usluga_okresowa FROM szablon_cykliczny") == [(1, 1)]
+
+
+@pokrywa_mutacje("dodaj_szablon_cykliczny")
+def test_szablon_na_stronie_zapisuje_flage_art19a_ust3_4_z_regula_okresu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Flaga usługi z art. 19a ust. 3 i 4 idzie ze strony do szablonu razem z regułą okresu, bez ust. 5 pkt 4.
+    Wiersz: flaga 1, ust. 5 pkt 4 0, reguła `miesiac_sprzedazy`. Okno i CLI wołają tę samą funkcję."""
+    odp = klient.post(
+        "/faktury-sprzedaz/szablony",
+        data=_dane_szablonu(
+            csrf_sesji, TOKEN + "s34",
+            usluga_art19a_ust3_4="tak", okres="miesiac-sprzedazy", termin_platnosci_dni="",
+        ),
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(
+        ustawienia, "SELECT usluga_art19a_ust3_4, usluga_art19a_5pkt4, okres_regula FROM szablon_cykliczny"
+    ) == [(1, 0, "miesiac_sprzedazy")]
 
 
 @pokrywa_mutacje("dodaj_szablon_cykliczny")

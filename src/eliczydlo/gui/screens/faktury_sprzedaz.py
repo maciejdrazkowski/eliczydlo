@@ -596,6 +596,8 @@ class EkranFakturySprzedazy(QWidget):
                 zdanie += f", numer KSeF {wynik.nr_ksef}"
             if wynik.powod_odrzucenia:
                 zdanie += f" (odrzucona przez KSeF: {wynik.powod_odrzucenia})"
+            if wynik.storno_nieudane:
+                zdanie += f"; NIE UDAŁO SIĘ zdjąć ujęcia: {wynik.storno_nieudane}"
             linie.append(zdanie)
             if pozycja.blad_domkniecia:
                 linie.append(

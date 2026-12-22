@@ -390,6 +390,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("httpx:ProxyError", "komunikat"),
     ("httpx:UnsupportedProtocol", "komunikat"),
     ("eliczydlo.bledy:BackupError", "atrybuty"),
+    ("eliczydlo.bledy:BankError", "atrybuty"),
     ("eliczydlo.bledy:BazaError", "atrybuty"),
     ("eliczydlo.bledy:BladFormularzaFakturyError", "atrybuty"),
     ("eliczydlo.bledy:DeklaracjeError", "atrybuty"),
@@ -411,6 +412,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:FakturyError", "atrybuty"),
     ("eliczydlo.bledy:KsefError", "atrybuty"),
     ("eliczydlo.podatki.skladki_spoleczne:OdmowaMiesiacaRecznego", "atrybuty"),
+    ("eliczydlo.faktury.odtworz:ZakupXmlError", "atrybuty"),
     ("eliczydlo.bledy:RozliczenieError", "atrybuty"),
     ("eliczydlo.core.plik_wyniku:PlikWynikuError", "atrybuty"),
     # Okno sprawdza ją `isinstance` (kreator faktury), więc test rejestru wymaga jej tu tak samo jak
