@@ -190,6 +190,8 @@ def test_okres_konczacy_sie_w_polowie_miesiaca_odmawia_bez_zapisu(conn: sqlite3.
             data_od=date(2027, 1, 1), data_do=date(2027, 12, 30),
         )
     assert blad.value.kod == "ksiegi.okres_nie_konczy_miesiaca"
+    # Komunikat wskazuje istniejącą drogę na koniec w środku miesiąca (likwidacja), a nie tylko odmawia.
+    assert "ksiegi likwidacja otworz" in str(blad.value)
     assert model.okresy(conn) == []
 
 
@@ -226,3 +228,22 @@ def test_dlugi_okres_bez_zmiany_roku_odmawia_nawet_z_podstawa(conn: sqlite3.Conn
         )
     assert blad.value.kod == "ksiegi.okres_dlugi_bez_zmiany_roku"
     assert [o.nazwa for o in model.okresy(conn)] == ["2026"]
+
+
+def test_dlugi_okres_przechodzi_gdy_przed_nim_nie_ma_okresu_mimo_pozniejszego(conn: sqlite3.Connection):
+    """Okres 2028 leży PO pierwszym okresie spółki 1.07.2026–31.12.2027. Warunek długiego okresu patrzy na
+    okres poprzedzający (tu go nie ma), a nie na jakikolwiek, więc 18 miesięcy z podstawą przechodzi.
+    Ręcznie: 1.07.2026–31.12.2027 to 18 pełnych miesięcy. Bez poprawki (warunek na `okresy`) test jest czerwony."""
+    oznacz_podmiot(conn)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="2028",
+        data_od=date(2028, 1, 1), data_do=date(2028, 12, 31),
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="pierwszy",
+        data_od=date(2026, 7, 1), data_do=date(2027, 12, 31), podstawa="pierwszy okres spółki od 1.07.2026",
+    )
+    assert sorted((o.data_od, o.data_do) for o in model.okresy(conn)) == [
+        (date(2026, 7, 1), date(2027, 12, 31)),
+        (date(2028, 1, 1), date(2028, 12, 31)),
+    ]

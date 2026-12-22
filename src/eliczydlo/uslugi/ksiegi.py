@@ -196,8 +196,12 @@ def _wymagaj_granic_okresu(
     bez tych reguł, bo likwidacja (`uslugi/likwidacja.py`) zakłada własny okres do dnia przed otwarciem."""
     if data_do.day != calendar.monthrange(data_do.year, data_do.month)[1]:
         raise NieprawidloweDaneError(
-            f"Okres „{nazwa}” kończy się {data_do.isoformat()}, a okres obrotowy kończy się ostatnim dniem "
-            "miesiąca (art. 3 ust. 1 pkt 9 UoR). Sprawdź dzień końca.",
+            f"Okres „{nazwa}” kończy się {data_do.isoformat()}, w środku miesiąca. Zwykły okres obrotowy to "
+            "12 pełnych miesięcy kalendarzowych i kończy się ostatnim dniem miesiąca (art. 3 ust. 1 pkt 9 UoR). "
+            "Inny dzień końca daje tylko art. 12 ust. 2 UoR. Na otwarcie likwidacji program ma drogę: "
+            "`ksiegi likwidacja otworz --data RRRR-MM-DD` sam skraca okres do dnia poprzedzającego. "
+            "Zakończenia działalności bez likwidacji, zmiany formy prawnej, połączenia i podziału tym sposobem "
+            "program nie zamyka: uzgodnij z biurem, zanim wpiszesz okres.",
             kod="ksiegi.okres_nie_konczy_miesiaca",
         )
     okresy = ksiegi_model.okresy(conn)
@@ -220,7 +224,7 @@ def _wymagaj_granic_okresu(
                 f"zaczyna się {pierwszy.data_od.isoformat()}. Okresy mają przylegać bez luki.",
                 kod="ksiegi.okres_luka",
             )
-    if miesiace > 12 and not pierwszy_po_zmianie_roku and okresy:
+    if miesiace > 12 and not pierwszy_po_zmianie_roku and poprzedni:
         raise NieprawidloweDaneError(
             f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy. "
             "Dłuższy niż 12 miesięcy wolno założyć tylko jako pierwszy okres spółki albo pierwszy okres po "
