@@ -395,7 +395,8 @@ def test_odpis_spolki_idzie_dekretem_a_nie_wpisem_kpir(klient, konto, zegar, ust
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_karta_pokazuje_nastepny_nieksiegowany_odpis_z_miesiacem(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
-    # Po zaksięgowaniu stycznia karta ma podać ratę lutego z jej miesiącem, a nie pierwszą ratę planu (styczeń).
+    # Pierwszy odpis wolno za miesiąc NASTĘPUJĄCY po przyjęciu (10.01, więc luty, art. 22h ust. 1 pkt 1 PIT).
+    # Po zaksięgowaniu lutego karta ma podać ratę marca z jej miesiącem, a nie pierwszą ratę planu (luty).
     # Ręcznie: 6 000 zł × 20 % / 12 = 100,00 zł za miesiąc.
     srodek = _przyjmij(ustawienia, baza_ksiegowa)
     csrf = zaloguj(klient, zegar)
@@ -409,12 +410,12 @@ def test_karta_pokazuje_nastepny_nieksiegowany_odpis_z_miesiacem(klient, konto, 
     )
     odp = klient.post(
         "/srodki-trwale/odpis",
-        data=_dane(csrf, token=TOKEN + "3", id=str(srodek), miesiac=f"{ROK}-01", potwierdzenie=f"ODPIS {ROK}-01"),
+        data=_dane(csrf, token=TOKEN + "3", id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=f"ODPIS {ROK}-02"),
     )
     assert odp.status_code == 200, odp.text[odp.text.find("<main"):][:900]
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
-    assert f"Następny odpis miesięczny za {ROK}-02:" in strona
-    assert f"za {ROK}-01:" not in strona
+    assert f"Następny odpis miesięczny za {ROK}-03:" in strona
+    assert f"za {ROK}-02:" not in strona
 
 
 @pokrywa_mutacje("oznacz_zakup_jako_nie_srodek")
