@@ -801,3 +801,28 @@ def test_stan_6_ustepuje_przy_ponownym_zapytaniu(
 
     assert dialog._ksef_niedostepny is False
     assert dialog._etykieta_siec.text() == ""
+
+
+def test_akapit_o_ksiedze_mowi_co_zostalo_w_ksiedze():
+    """Po „doszła” okno mówi, czy faktura jest w księdze, tak jak CLI.
+
+    Ręcznie: wpis KPiR bez kolumny 3 (JDG, brak wpisu), brak dekretu (spółka) i wpis z
+    uzupełnioną kolumną 3 dają trzy różne komunikaty; pusty stan nie dokłada zdania.
+    Bez funkcji `akapit_o_ksiedze` okno nie mówiło nic o księdze (test czerwony)."""
+    from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
+
+    brak_kpir = proby_modul.akapit_o_ksiedze(UzupelnienieKolumny3(brak_wpisu_kpir=True))
+    assert "NIE MA w KPiR" in brak_kpir
+    assert "Dokończ księgowanie" in brak_kpir
+
+    brak_dekretu = proby_modul.akapit_o_ksiedze(UzupelnienieKolumny3(brak_dekretu=True))
+    assert "NIE MA w księgach" in brak_dekretu
+    assert "KPiR" not in brak_dekretu
+
+    uzupelniona = proby_modul.akapit_o_ksiedze(
+        UzupelnienieKolumny3(kpir_wpis_id=7, uzupelniono_teraz=True)
+    )
+    assert "uzupełniona numerem KSeF" in uzupelniona
+    assert "NIE MA" not in uzupelniona
+
+    assert proby_modul.akapit_o_ksiedze(UzupelnienieKolumny3()) == ""

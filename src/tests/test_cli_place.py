@@ -824,21 +824,18 @@ def test_rezydencja_nierezydenta_przez_cli_daje_ift1r_z_certyfikatem(repo, monke
         "--kraj", "DE", "--certyfikat-data", "2026-01-10", "--certyfikat-wazny-do", "2027-01-09",
     ) == 0
     capsys.readouterr()
-    baza = sqlite3.connect(repo / "dane" / "k.db")
-    try:
-        baza.execute(
-            "INSERT INTO odsetki_wspolnika (wspolnik, kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty) "
-            "VALUES ('Jan Nierezydent', 1000000, '2026-03-10', 190000, '2026-03-10')"
-        )
-        baza.commit()
-    finally:
-        baza.close()
+    # Odsetki idą poleceniem, nie surowym INSERT-em: rezydencja trafia na wiersz wypłaty przy zapisie.
+    assert _uruchom(
+        repo, "place", "odsetki-wspolnika", "--wspolnik", "Jan Nierezydent", "--kwota", "10000",
+        "--wyplata", "2026-03-10",
+    ) == 0
+    capsys.readouterr()
     assert _uruchom(repo, "place", "ift1r", "zestawienie", "--rok", "2026") == 0
     wyjscie = capsys.readouterr().out
     assert "IFT-1R za 2026 r." in wyjscie
     assert "Jan Nierezydent  kraj DE  kwota 10000 zł  podatek 1900 zł" in wyjscie
     assert "certyfikat od 2026-01-10 do 2027-01-09" in wyjscie
-    assert "Wypłaty bez wpisanej rezydencji" not in wyjscie
+    assert "bez wpisanej rezydencji" not in wyjscie
     assert _uruchom(repo, "place", "rezydencja", "lista") == 0
     assert "Jan Nierezydent  osoba fizyczna  kraj DE" in capsys.readouterr().out
 

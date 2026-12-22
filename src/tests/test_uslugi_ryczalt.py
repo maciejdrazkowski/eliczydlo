@@ -1003,6 +1003,7 @@ def test_zaliczka_na_skali_nie_odlicza_skladki_zdrowotnej(tmp_path):
     # Skala: zaliczka za sierpień 2026 nie odlicza składki z ewidencji (art. 30c ust. 2 dotyczy liniowca),
     # więc odliczenie to 0,00 zł, a zastrzeżenie o odliczaniu nie wchodzi.
     cfg, conn = _zbuduj_baze(tmp_path, forma="skala", obowiazuje_od=date(2026, 1, 1))
+    zasiej_zus_wlasciciela(conn, rok=2026)
     try:
         kpir_model.zapisz_remanent_poczatkowy(
             conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
@@ -1020,6 +1021,7 @@ def test_zaliczka_na_skali_nie_odlicza_skladki_zdrowotnej(tmp_path):
 def test_zaliczka_na_liniowym_odlicza_zaplacona_skladke_zdrowotna(tmp_path):
     # Ten sam przypadek na liniowym: zapłacone 300,00 zł mieści się w rocznym limicie, więc odlicza się w całości.
     cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy", obowiazuje_od=date(2026, 1, 1))
+    zasiej_zus_wlasciciela(conn, rok=2026)
     try:
         kpir_model.zapisz_remanent_poczatkowy(
             conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
