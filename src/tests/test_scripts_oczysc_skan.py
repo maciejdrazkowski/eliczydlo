@@ -11,6 +11,7 @@ from pathlib import Path
 from types import ModuleType
 
 import numpy as np
+import pytest
 
 SCIEZKA_SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
@@ -67,3 +68,18 @@ def test_cien_krawedzi_skanera_nie_zostaje_szara_plama():
     assert int(wynik[500, 20, 0]) == 255
     assert liczby["krawedz"] == 1
     assert int(wynik[500, 500, 0]) == 43
+
+
+def test_uszkodzony_obraz_konczy_sie_komunikatem_z_nazwa_pliku(tmp_path: Path):
+    # Plik z rozszerzeniem PNG, ale bez danych obrazu. Skrypt ma zakończyć się komunikatem z nazwą
+    # pliku, a nie wyjątkiem bez treści. `sys.exit` z tekstem daje kod wyjścia 1, PDF nie powstaje.
+    zepsuty = tmp_path / "zepsuty.png"
+    zepsuty.write_bytes(b"to nie jest obraz")
+    wyjscie = tmp_path / "wynik.pdf"
+
+    with pytest.raises(SystemExit) as wyjatek:
+        oczysc_skan.main([str(zepsuty), "-o", str(wyjscie)])
+
+    assert isinstance(wyjatek.value.code, str)
+    assert "zepsuty.png" in wyjatek.value.code
+    assert not wyjscie.exists()

@@ -233,10 +233,13 @@ def wczytaj_strony_bgr(sciezka: Path) -> list[np.ndarray]:
     to podgląd tego samego ujęcia) daje jedną stronę z pierwszej klatki. `cv2.imdecode` czyta tylko pierwszą
     klatkę, więc klatki czytamy przez Pillow."""
     strony: list[np.ndarray] = []
-    with Image.open(sciezka) as obraz:
-        klatki: Iterable[Image.Image] = ImageSequence.Iterator(obraz) if obraz.format == "TIFF" else [obraz]
-        for klatka in klatki:
-            strony.append(cv2.cvtColor(np.array(klatka.convert("RGB")), cv2.COLOR_RGB2BGR))
+    try:
+        with Image.open(sciezka) as obraz:
+            klatki: Iterable[Image.Image] = ImageSequence.Iterator(obraz) if obraz.format == "TIFF" else [obraz]
+            for klatka in klatki:
+                strony.append(cv2.cvtColor(np.array(klatka.convert("RGB")), cv2.COLOR_RGB2BGR))
+    except Exception as exc:  # Pillow zgłasza dla uszkodzonych plików różne wyjątki
+        sys.exit(f"Nie da się wczytać obrazu {sciezka}: {exc}")
     if not strony:
         sys.exit(f"Nie da się wczytać obrazu: {sciezka}")
     return strony
