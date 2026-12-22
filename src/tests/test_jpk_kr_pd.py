@@ -1071,11 +1071,13 @@ def test_konto_syntetyczne_bez_ruchu_w_okresie_nie_blokuje_zois(monkeypatch):
             obroty_salda.WierszZestawienia(
                 konto_numer="201", konto_nazwa="Rozrachunki", bo_wn=zero, bo_ma=zero,
                 obroty_wn=zero, obroty_ma=zero, saldo_wn=zero, saldo_ma=zero,
+                obroty_wn_okres=zero, obroty_ma_okres=zero,
             ),
             obroty_salda.WierszZestawienia(
                 konto_numer="201.1", konto_nazwa="Dostawca", bo_wn=zero, bo_ma=zero,
                 obroty_wn=Decimal("123.00"), obroty_ma=zero,
                 saldo_wn=Decimal("123.00"), saldo_ma=zero,
+                obroty_wn_okres=Decimal("123.00"), obroty_ma_okres=zero,
             ),
         )
 

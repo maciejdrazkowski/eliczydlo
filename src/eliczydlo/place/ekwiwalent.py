@@ -46,6 +46,24 @@ def dni_robocze_roku(rok: int) -> int:
     return liczba
 
 
+def godziny_wymiaru_w_okresie(od: date, do: date) -> int:
+    """Godziny wymiaru czasu pracy przypadające na `[od, do]`: 8 godzin za każdy dzień pon.–pt. bez świąt,
+    pomniejszone o 8 godzin za każde święto w sobotę (art. 130 § 2 KP), tak jak `dni_robocze_roku`.
+
+    Za miesiąc to godziny, do których przepracowania pracownik jest zobowiązany w tym miesiącu (§ 12 ust. 1
+    rozporządzenia z 29.05.1996), a dla części miesiąca godziny z dat zatrudnienia w tym miesiącu."""
+    swieta = swieta_ustawowe(od.year) | swieta_ustawowe(do.year)
+    liczba = 0
+    dzien = od
+    while dzien <= do:
+        if dzien.weekday() < 5 and dzien not in swieta:
+            liczba += 1
+        elif dzien.weekday() == 5 and dzien in swieta:
+            liczba -= 1
+        dzien += timedelta(days=1)
+    return max(liczba, 0) * 8
+
+
 def wspolczynnik_ekwiwalentu(rok: int, wymiar_etatu: Decimal) -> Decimal:
     """Współczynnik z § 19 ust. 2 i 3 dla roku `rok` i wymiaru etatu z kartoteki (ułamek z przedziału (0, 1]).
 

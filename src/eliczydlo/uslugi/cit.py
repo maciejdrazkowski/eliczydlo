@@ -40,7 +40,6 @@ pozostałe, a robi to samo.
 
 from __future__ import annotations
 
-import csv
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -53,6 +52,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kursy import nbp
@@ -1120,6 +1120,13 @@ def miesiace_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, 
     return podatki_cit.miesiace_zaliczek(okres, karta.czestotliwosc_zaliczek)
 
 
+def czestotliwosc_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> str:
+    """`miesieczna` albo `kwartalna` z kartoteki podatkowej obowiązującej na koniec okresu, tej samej co
+    w `miesiace_zaliczek`. Odmawia, gdy kartoteki nie ma."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    return podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek
+
+
 def ewidencja_roczna(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int
 ) -> EwidencjaRoczna:
@@ -1178,7 +1185,7 @@ def eksportuj_ewidencje_roczna(
     sciezka = katalog / nazwa
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerow(podatki_cit.POLA_EWIDENCJI)
         for wiersz in podatki_cit.wiersze_ewidencji(ewidencja):
             writer.writerow(wiersz)

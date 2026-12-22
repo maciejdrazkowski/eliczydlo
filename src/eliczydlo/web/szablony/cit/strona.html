@@ -221,6 +221,29 @@
 </section>
 {% endif %}
 
+<section aria-labelledby="naglowek-zaliczki-okres">
+  <div class="karta-naglowek"><h2 id="naglowek-zaliczki-okres">Zaliczki CIT czekające na okres obrotowy</h2></div>
+  {% if zaliczki_bez_okresu %}
+  <p class="przypis">Zaliczka za miesiąc, w którym zmienił się okres obrotowy, stoi, dopóki nie wskażesz, do którego okresu należy.</p>
+  {% for z in zaliczki_bez_okresu %}
+  <form method="post" action="/cit/zaliczka/okres" hx-post="/cit/zaliczka/okres" hx-target="#wynik-zaliczki-{{ z.id }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ z.token }}">
+    <input type="hidden" name="id_wplaty" value="{{ z.id }}">
+    <p>Wpłata #{{ z.id }} z {{ z.data }}, za {{ z.okres }}, {{ z.kwota }} zł</p>
+    <div class="pole"><label for="okres-zaliczki-{{ z.id }}">Okres obrotowy</label>
+    <select id="okres-zaliczki-{{ z.id }}" name="okres_obrotowy" required>
+      {% for o in z.okresy %}<option value="{{ o.id }}">nr {{ o.id }}: {{ o.etykieta }}</option>{% endfor %}
+    </select></div>
+    <button type="submit">Wskaż okres</button>
+  </form>
+  <div id="wynik-zaliczki-{{ z.id }}" aria-live="polite"></div>
+  {% endfor %}
+  {% else %}
+  <p class="przypis">Nie ma zaliczek CIT czekających na wskazanie okresu.</p>
+  {% endif %}
+</section>
+
 {% from "wspolne/makra.html" import przycisk_pobrania with context %}
 <section aria-labelledby="naglowek-roczne">
   <div class="karta-naglowek"><h2 id="naglowek-roczne"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Zestawienie roczne (dane do CIT-8)</h2></div>

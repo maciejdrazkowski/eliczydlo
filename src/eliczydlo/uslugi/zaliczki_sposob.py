@@ -62,9 +62,10 @@ def zdanie_podstawy(podstawa: PodstawaUproszczona | None, rok: int) -> str:
     if podstawa is None:
         return f"Nie ma wpisanej podstawy za {rok} r. Zaliczki uproszczone bez niej nie liczą się."
     return (
-        f"Podstawa za {podstawa.rok_podatkowy} r.: dochód z zeznania za {podstawa.rok_podatkowy - 1} r. "
-        f"{_kwota_albo_brak(podstawa.dochod_r1)}, za {podstawa.rok_podatkowy - 2} r. "
-        f"{_kwota_albo_brak(podstawa.dochod_r2)}."
+        f"Podstawa za {podstawa.rok_podatkowy} r.: dochód z zeznania złożonego w {podstawa.rok_podatkowy - 1} r. "
+        f"(za {podstawa.rok_podatkowy - 2} r.) {_kwota_albo_brak(podstawa.dochod_r1)}; "
+        f"dochód z zeznania złożonego w {podstawa.rok_podatkowy - 2} r. "
+        f"(za {podstawa.rok_podatkowy - 3} r.) {_kwota_albo_brak(podstawa.dochod_r2)}."
     )
 
 

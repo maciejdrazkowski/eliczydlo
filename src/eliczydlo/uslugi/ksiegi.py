@@ -85,6 +85,7 @@ from eliczydlo.ksiegi.rozrachunki import (
     ZgodnoscZKsiega,
 )
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -141,6 +142,8 @@ __all__ = [
     "saldo_konta",
     "sprawozdanie",
     "stornuj_dekret",
+    "stornuj_dekret_i_eksportuj",
+    "zaksieguj_dekret_i_eksportuj",
     "progi_jednostki",
     "ustal_polityke_rachunkowosci",
     "CzlonekZarzadu",
@@ -341,11 +344,15 @@ def zapisz_dekret_roboczy(
 
 
 def zatwierdz_dekret(
-    conn: sqlite3.Connection, *, kontekst: Kontekst, dekret_id: int
-) -> None:
-    """Zatwierdza dekret roboczy. Niezbilansowany zostaje ODMÓWIONY."""
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dekret_id: int
+) -> list[Path]:
+    """Zatwierdza dekret roboczy. Niezbilansowany zostaje ODMÓWIONY.
+
+    Zwraca pliki eksportu po zmianie. Zatwierdzenie zmienia dziennik i zestawienie okresu, więc
+    eksport idzie tutaj, a nie do wołającego, który mógłby o nim zapomnieć."""
     with operacja(conn, kontekst):
         ksiegi_dziennik.zatwierdz_dekret(conn, dekret_id)
+        return _eksport_po_dekrecie(cfg, conn, dekret_id)
 
 
 def zaksieguj_dekret(
@@ -407,6 +414,74 @@ def stornuj_dekret(
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
         )
+
+
+def zaksieguj_dekret_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_operacji: date,
+    data_zaksiegowania: date,
+    opis: str,
+    pozycje: list[PozycjaDekretu],
+    dokument_id: int | None = None,
+    typ_dowodu: TypDowodu | None = None,
+    uzasadnienie_dowodu: str | None = None,
+    wykaz_dowodow: str | None = None,
+    numer_dowodu: str | None = None,
+    data_dowodu: date | None = None,
+) -> tuple[int, list[Path]]:
+    """`zaksieguj_dekret` i eksport po zmianie: drogą klientów (CLI, okno, strona, zdalne).
+
+    Zwykłe `zaksieguj_dekret` nie eksportuje, bo wołają je testy i skrypty zasiewu, które składają
+    własny zapis. Zapis dekretu od klienta zostawia `dane/eksport/` z księgą sprzed zapisu, więc klient
+    woła tę funkcję."""
+    dekret_id = zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=data_operacji,
+        data_zaksiegowania=data_zaksiegowania,
+        opis=opis,
+        pozycje=pozycje,
+        dokument_id=dokument_id,
+        typ_dowodu=typ_dowodu,
+        uzasadnienie_dowodu=uzasadnienie_dowodu,
+        wykaz_dowodow=wykaz_dowodow,
+        numer_dowodu=numer_dowodu,
+        data_dowodu=data_dowodu,
+    )
+    return dekret_id, _eksport_po_dekrecie(cfg, conn, dekret_id)
+
+
+def stornuj_dekret_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id: int,
+    data_zaksiegowania: date,
+    opis: str,
+) -> tuple[int, list[Path]]:
+    """`stornuj_dekret` i eksport po zmianie; ta sama droga klientów co `zaksieguj_dekret_i_eksportuj`.
+
+    Storno dziedziczy datę operacji po dekrecie, więc leży w tym samym okresie i jeden eksport wystarcza."""
+    storno_id = stornuj_dekret(
+        conn,
+        kontekst=kontekst,
+        dekret_id=dekret_id,
+        data_zaksiegowania=data_zaksiegowania,
+        opis=opis,
+    )
+    return storno_id, _eksport_po_dekrecie(cfg, conn, storno_id)
+
+
+def _eksport_po_dekrecie(cfg: Konfiguracja, conn: sqlite3.Connection, dekret_id: int) -> list[Path]:
+    """Eksport roku `data_operacji` dekretu. Okres obrotowy dekretu wyznacza ta data (`dziennik.zaksieguj`),
+    a `eksportuj_po_zmianie` zapisuje każdy okres obejmujący dany rok, więc dziennik i zestawienie okresu
+    dekretu trafiają do `dane/eksport/`."""
+    wiersz = conn.execute("SELECT data_operacji FROM dekret WHERE id = ?", (dekret_id,)).fetchone()
+    return eksportuj_po_zmianie(cfg, conn, date.fromisoformat(wiersz[0]).year)
 
 
 def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> list[sqlite3.Row]:
@@ -1122,7 +1197,9 @@ def zamknij_okres(
     """Zamyka okres obrotowy: przeksięgowuje wynik na konto 860,
     pieczętuje zestawieniem obrotów i sald, blokuje dalsze księgowanie.
 
-    Jedyna droga do zamknięcia okresu z CLI i z okna — tak samo jak
+    Okno, strona i CLI zamykają okres przez `klienci.polecenia.zamknij_okres`, która najpierw
+    sprawdza bramkę `uslugi.rozliczenie.waliduj_gotowosc_okresu_obrotowego`. Ta funkcja jest
+    zamknięciem bez bramki i nie wolno jej wołać z klienta. Tak samo jak
     `uslugi.kpir.zamknij_miesiac_i_eksportuj` jest jedyną drogą do
     zamknięcia miesiąca KPiR. Sama nieodwracalność stoi jednak niżej, w
     wyzwalaczach migracji 0036: warstwa usług pilnuje koperty i
@@ -1843,10 +1920,26 @@ def sprawozdanie_xml(
             "istnieje. Otwórz okres (`ksiegi okres otworz`).",
             kod="ksiegi.brak_okresu_roku",
         )
+    # Sprawozdanie sporządza się na dzień bilansowy, który już nastąpił (art. 52 ust. 1 ustawy o rachunkowości).
+    # Rok, który trwa, ma księgi do bieżącego dnia, nie sprawozdanie: ten sam plik za niedokonczony rok byłby zgadywaniem.
+    if _dzis() <= okres.data_do:
+        raise KsiegiError(
+            f"Rok obrotowy „{okres.nazwa}” kończy się {okres.data_do.isoformat()}, a e-Sprawozdanie "
+            "sporządza się po dniu bilansowym. Bieżący rok ma bilans próbny (ekran sprawozdania, "
+            "`ksiegi sprawozdanie`), nie e-Sprawozdanie.",
+            kod="ksiegi.xml_rok_niezakonczony",
+        )
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
     spr.sprawdz()
     ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
+    if ocena.kategoria == "nieustalona":
+        raise KsiegiError(
+            "Nie da się ustalić, czy jednostka jest mikro czy mała: w roku obrotowym i w roku poprzedzającym "
+            "wielkości przekraczają progi w różnym stopniu, a o statusie decyduje rok wcześniejszy, którego "
+            "program nie ma w księgach. Program nie zgaduje, więc e-Sprawozdania XML nie zapisuje.",
+            kod="ksiegi.xml_status_nieustalony",
+        )
     if ocena.kategoria == "inna":
         raise KsiegiError(
             "Jednostka ponad progami małej nie składa e-Sprawozdania w zał. 4 ani 5. "

@@ -49,12 +49,29 @@ def test_trzy_przekroczenia_to_jednostka_inna() -> None:
     assert kategoria_jednostki(dane, None, mikro=MIKRO, mala=MALA) == "inna"
 
 
-def test_status_wymaga_obu_lat_rok_poprzedni_odbiera_mikro() -> None:
-    # Rok bieżący mieści się w progach mikro (1,5 mln zł, 3 mln zł, 8 osób), ale poprzedni
-    # przekracza je dwoma (5 mln zł aktywów, 5 mln zł przychodów): nie jest już mikro.
+def test_wynik_mieszany_z_dwoch_lat_nie_zgaduje_statusu() -> None:
+    # Rok bieżący mieści się w progach mikro (1,5 mln zł, 3 mln zł, 8 osób), a poprzedni
+    # przekracza dwie wielkości mikro (5 mln zł aktywów, 5 mln zł przychodów). Utrata statusu
+    # wymaga przekroczenia w OBU latach, więc o statusie decyduje rok wcześniejszy, którego program
+    # nie ma: wynik to "nieustalona", a nie "mala".
     biezacy = _dane("1500000", "3000000", "8")
     poprzedni = _dane("5000000", "5000000", "8")
-    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "mala"
+    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "nieustalona"
+
+
+def test_obie_lata_ponad_mikro_daja_mala() -> None:
+    # Mikro: 3 mln zł aktywów > 2 mln i 5 mln zł przychodów > 4 mln w obu latach, czyli status mikro
+    # utracony. Mała: 3 mln < 33 mln, 5 mln < 66 mln, 8 < 50, czyli status mały utrzymany.
+    dane = _dane("3000000", "5000000", "8")
+    assert kategoria_jednostki(dane, dane, mikro=MIKRO, mala=MALA) == "mala"
+
+
+def test_wynik_mieszany_odwrotny_daje_nieustalona() -> None:
+    # Poprzedni rok w progach mikro (1,5 mln zł, 3 mln zł, 8 osób), bieżący przekracza dwie
+    # wielkości mikro (5 mln zł aktywów, 5 mln zł przychodów): status zależy od roku wcześniejszego.
+    biezacy = _dane("5000000", "5000000", "8")
+    poprzedni = _dane("1500000", "3000000", "8")
+    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "nieustalona"
 
 
 def test_jeden_przekroczony_prog_nie_odbiera_statusu_mikro() -> None:

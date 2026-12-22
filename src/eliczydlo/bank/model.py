@@ -270,8 +270,8 @@ def zapisz_wyciagi(conn: sqlite3.Connection, wyciagi: list[WyciagBankowy]) -> tu
                     """
                     INSERT INTO bank_wyciag (
                         rachunek_wlasny, numer, saldo_otwarcia, saldo_zamkniecia,
-                        data_otwarcia, data_zamkniecia, zrodlo_pliku, hash_wyciagu
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        data_otwarcia, data_zamkniecia, zrodlo_pliku, hash_wyciagu, waluta
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         wyciag.rachunek_wlasny,
@@ -286,6 +286,7 @@ def zapisz_wyciagi(conn: sqlite3.Connection, wyciagi: list[WyciagBankowy]) -> tu
                         wyciag.data_zamkniecia,
                         wyciag.zrodlo_pliku,
                         hash_w,
+                        wyciag.waluta,
                     ),
                 )
                 wyciag_id = wymagany_lastrowid(cur)
@@ -303,6 +304,7 @@ def zapisz_wyciagi(conn: sqlite3.Connection, wyciagi: list[WyciagBankowy]) -> tu
                             if wyciag.saldo_zamkniecia is not None
                             else None
                         ),
+                        "waluta": wyciag.waluta,
                         "liczba_pozycji": len(wyciag.pozycje),
                     },
                 )

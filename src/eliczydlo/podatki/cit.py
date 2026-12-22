@@ -1548,20 +1548,37 @@ def stawka_9_wylaczona_przeksztalceniem(conn: sqlite3.Connection, na_dzien: date
     """Art. 19 ust. 1a pkt 2 ustawy o CIT: podatnik utworzony w wyniku przekształcenia przedsiębiorcy
     będącego osobą fizyczną nie stosuje stawki 9 % w roku podatkowym, w którym został utworzony, i w roku
     podatkowym bezpośrednio po nim. Rok podatkowy to okres obrotowy z ksiąg, a pierwszy bywa dłuższy niż
-    kalendarzowy (art. 8 ust. 2a). Bez założonych okresów rokiem jest rok kalendarzowy (art. 8 ust. 1).
+    kalendarzowy (art. 8 ust. 2a). Program nie przyjmuje roku kalendarzowego w zastępstwie okresów z ksiąg:
+    bez okresu od dnia wpisu odmawia (`koniec_wylaczenia_9_procent`).
     Wyłączenie działa samo, bez potwierdzenia człowieka, bo wynika z faktu wpisu, a nie z warunków,
     które program nie zna."""
     wpis = wpis_przeksztalcenia(conn)
-    if wpis is None or na_dzien < date(wpis.year, 1, 1):
+    if wpis is None or na_dzien < wpis:
         return False
+    koniec = koniec_wylaczenia_9_procent(conn, wpis)
+    if koniec is None:
+        raise PodatkiError(
+            "Wyłączenie stawki 9 % z art. 19 ust. 1a pkt 2 ustawy o CIT obejmuje dwa pierwsze lata podatkowe "
+            "spółki od wpisu do KRS, a program nie zna ich dat: nie ma założonego okresu obrotowego od tego dnia. "
+            "CO ZROBIĆ: załóż okres obrotowy od dnia wpisu (`python -m eliczydlo ksiegi okres otworz`).",
+            kod="podatki.przeksztalcenie_brak_okresu",
+        )
+    return na_dzien <= koniec
+
+
+def koniec_wylaczenia_9_procent(conn: sqlite3.Connection, wpis: date) -> date | None:
+    """Ostatni dzień wyłączenia stawki 9 % z art. 19 ust. 1a pkt 2 CIT: koniec drugiego roku podatkowego spółki
+    od wpisu. Lata to okresy obrotowe z ksiąg, nie lata kalendarzowe, bo pierwszy okres bywa dłuższy niż rok
+    albo zaczyna się w połowie roku. `None`, gdy od wpisu nie ma założonego okresu: program nie wie, które lata
+    są pierwsze, więc nie zgaduje."""
     okresy = [o for o in ksiegi_model.okresy(conn) if o.data_do >= wpis]
     if not okresy:
-        return na_dzien.year in (wpis.year, wpis.year + 1)
+        return None
     if len(okresy) > 1:
-        return okresy[0].data_od <= na_dzien <= okresy[1].data_do
+        return okresy[1].data_do
     # Drugi rok nie jest jeszcze założony: ma dwanaście miesięcy od dnia po końcu pierwszego.
     poczatek_drugiego = okresy[0].data_do + timedelta(days=1)
-    return okresy[0].data_od <= na_dzien < poczatek_drugiego.replace(year=poczatek_drugiego.year + 1)
+    return poczatek_drugiego.replace(year=poczatek_drugiego.year + 1) - timedelta(days=1)
 
 
 def stawka_cit(
@@ -1700,23 +1717,30 @@ class Zaliczka:
             return Decimal("0")
         return max(self.podatek_narastajaco - self.podatek_narastajaco_poprzedni, Decimal("0"))
 
-    @property
-    def do_zaplaty(self) -> Decimal:
-        """Kwota do wpłaty za ten okres. Nigdy ujemna — nadpłata
-        rozlicza się w kolejnych miesiącach albo w zeznaniu rocznym, a
-        nie ujemną zaliczką (wzorzec `obliczenia.zaliczka_pit_narastajaco`).
+    def nalezna_za_miesiac(self, zaplacono_przed: Decimal) -> Decimal:
+        """Zaliczka należna za ten miesiąc, gdy przed nią wpłacono `zaplacono_przed`
+        (wpłaty za miesiące okresu wcześniejsze niż `miesiac`). Nigdy ujemna — nadpłata
+        rozlicza się w kolejnych miesiącach albo w zeznaniu rocznym, a nie ujemną zaliczką
+        (wzorzec `obliczenia.zaliczka_pit_narastajaco`).
 
-        Różnica do progu z art. 25 ust. 18 nie jest wpłacana, gdy nie
-        przekracza progu. Porównanie idzie do różnicy NARASTAJĄCO, więc
-        niewpłacona kwota wraca w następnym miesiącu razem z nową zaliczką.
+        Różnica do progu z art. 25 ust. 18 nie jest wpłacana, gdy nie przekracza progu.
+        Porównanie idzie do różnicy NARASTAJĄCO, więc niewpłacona kwota wraca w następnym
+        miesiącu razem z nową zaliczką.
 
         Przy zwolnieniu z zaliczek na starcie zaliczka wynosi zero w całym roku."""
         if self.zwolniona_z_zaliczek:
             return Decimal("0")
-        roznica = max(self.podatek_narastajaco - self.zaplacono, Decimal("0"))
+        roznica = max(self.podatek_narastajaco - zaplacono_przed, Decimal("0"))
         if self.prog_nie_wplacania is not None and roznica <= self.prog_nie_wplacania:
             return Decimal("0")
         return roznica
+
+    @property
+    def do_zaplaty(self) -> Decimal:
+        """Kwota, która zostaje do wpłaty za ten miesiąc PO wpłatach do tego miesiąca włącznie
+        (`zaplacono`). Ten sam wzór co `nalezna_za_miesiac`, tylko z wpłatami tego miesiąca
+        odjętymi; kwota należna przed wpłatą tego miesiąca to `nalezna_za_miesiac(zaplacono - wplacono_w_miesiacu)`."""
+        return self.nalezna_za_miesiac(self.zaplacono)
 
 
 def _rrrr_mm(dzien: date) -> str:
