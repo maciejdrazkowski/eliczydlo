@@ -2025,8 +2025,8 @@ def wznow_plan_faktury(
     1. plan bez faktury: przerwanie przed numerem, nic nie wyszło, plan wraca do `czeka`;
     2. otwarta próba KSeF: pytamy KSeF po numerze (`rozstrzygnij`). „doszła” domyka
        księgi, „nierozstrzygnięte” odmawia i zostawia plan. „nie doszła” nie zmienia
-       faktury, więc decyduje jej status poniżej: `robocza` wraca do `czeka`, a `offline`
-       domyka księgi jak każda wystawiona offline;
+       faktury, więc decyduje jej status poniżej: `robocza` z próbą zostaje `wystawiana` (ponowienie wysyłki
+       domyka go), a `offline` domyka księgi jak każda wystawiona offline;
     3. faktura `robocza` bez otwartej próby: nie wyszła, plan wraca do `czeka`;
     4. faktura `odrzucona`: KSeF odmówił albo szkic zamknięto po próbie (`faktury zamknij-szkic`, wpis
        `faktura_szkic_zamkniety`); plan dostaje `odrzucona`, a komunikat mówi, które z tych dwóch było;
