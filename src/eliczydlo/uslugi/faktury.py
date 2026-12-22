@@ -999,6 +999,19 @@ def _sprawdz_nowy_miesiac_zastepczej(conn: sqlite3.Connection, odrzucona_id: int
         )
 
 
+def _wymagaj_niewyslanego_jpk(conn: sqlite3.Connection, faktura_id: int, *, kod: str) -> None:
+    """Odmowa, gdy JPK_V7M za okres wiersza rejestru tej faktury jest już wysłany: zdjęcie ujęcia zmieniłoby
+    okres, który urząd ma. Jedna funkcja dla zastępczej i dosyłki, żeby komunikat i warunek były te same."""
+    wyslany = rv_model.jpk_wyslany_za_okres(conn, faktura_id)
+    if wyslany is not None:
+        okres, status = wyslany
+        raise FakturyError(
+            f"JPK_V7M za {okres} jest już wysłany (status {status!r}), a zdjęcie ujęcia odrzuconej "
+            "faktury zmieniłoby ten okres. Wymagałoby to korekty JPK_V7M, której program nie robi.",
+            kod=kod,
+        )
+
+
 def _sprawdz_zastapienie_przed_numerem(conn: sqlite3.Connection, odrzucona_id: int) -> None:
     """Odmowa PRZED rezerwacją numeru zastępczej, gdy ujęcia odrzuconej (albo którejś z faktur,
     które zastąpiła) nie da się zdjąć: miesiąc jej wpisu KPiR jest zamknięty albo JPK_V7M za okres
@@ -1015,14 +1028,7 @@ def _sprawdz_zastapienie_przed_numerem(conn: sqlite3.Connection, odrzucona_id: i
                     "CO ZROBIĆ: nie wystawiaj zastępczej, dopóki miesiąc jest zamknięty, albo uzgodnij z biurem sposób ujęcia.",
                     kod="faktury.zastepcza_w_zamknietym_miesiacu",
                 )
-        wyslany = rv_model.jpk_wyslany_za_okres(conn, id_odrzuconej)
-        if wyslany is not None:
-            okres, status = wyslany
-            raise FakturyError(
-                f"JPK_V7M za {okres} jest już wysłany (status {status!r}), a zdjęcie ujęcia odrzuconej "
-                "faktury zmieniłoby ten okres. Wymagałoby to korekty JPK_V7M, której program nie robi.",
-                kod="faktury.zastepcza_po_wyslanym_jpk",
-            )
+        _wymagaj_niewyslanego_jpk(conn, id_odrzuconej, kod="faktury.zastepcza_po_wyslanym_jpk")
 
 
 def _wycofaj_ujecie_odrzuconej(cfg: Konfiguracja, conn: sqlite3.Connection, zastepcza_id: int) -> None:
@@ -1101,8 +1107,10 @@ def _zdejmij_ujecie(
 
 def wycofaj_ujecie_odrzuconej_dosylki(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
     """Zdejmuje ujęcie faktury offline, którą KSeF odrzucił przy dosyłce: ujemny wpis KPiR w jej miesiącu i
-    usunięcie wiersza rejestru VAT. Wołane w transakcji odrzucenia. Idempotentne, bo saldo wpisów KPiR wychodzi
-    zero i wiersz rejestru już nie istnieje."""
+    usunięcie wiersza rejestru VAT. Wołane w osobnej transakcji po zapisie odrzucenia (`ksef.dosylka`), a odmowa
+    (wysłany JPK_V7M) pada przed pierwszym zapisem. Idempotentne, bo saldo wpisów KPiR wychodzi zero i wiersz
+    rejestru już nie istnieje."""
+    _wymagaj_niewyslanego_jpk(conn, faktura_id, kod="faktury.odrzucona_po_wyslanym_jpk")
     conn.row_factory = sqlite3.Row
     odrzucona = conn.execute(
         "SELECT id, numer, nabywca_kod_kraju, nabywca_nip, nabywca_nazwa, potwierdzono_9a "

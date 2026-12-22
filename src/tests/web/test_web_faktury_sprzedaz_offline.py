@@ -592,3 +592,38 @@ def test_odrzucenie_przy_zamknietym_miesiacu_zostawia_ujecie_i_pozycje_w_skrzync
     assert [p.identyfikator for p in uslugi_skrzynka._pozycje_odrzuconych_w_ksiegach(baza_ksiegowa)] == [
         f"odrzucona-w-ksiegach:{faktura_id}"
     ]
+
+
+def test_wyslany_jpk_przy_dosylce_zostawia_ujecie_w_kpir_i_rejestrze(baza_ksiegowa, ustawienia, monkeypatch):
+    """A-1 JDG: faktura offline (500,00 zł netto, zwolniona) w okresie 08.2026, za który JPK_V7M jest już wysłany.
+    KSeF odrzuca ją przy dosyłce: odrzucenie zostaje, storno odmawia z okresem i statusem JPK, wpis KPiR na 500,00 zł
+    i wiersz rejestru zostają, a Skrzynka pokazuje pozycję. Bez poprawki storno zdejmowało ujęcie, więc test jest czerwony."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    (okres,) = wiersze(baza_ksiegowa, "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", faktura_id)[0]
+    baza_ksiegowa.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
+        "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone')",
+        (okres,),
+    )
+    baza_ksiegowa.commit()
+    _podstaw_ksef(monkeypatch)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikOdrzucony())
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("odrzucona",)]
+    powod = pozycje[0].dosylka.storno_nieudane
+    assert powod is not None and "JPK_V7M" in powod and okres in powod and "przetworzone" in powod
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")
+    assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(1,)]
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?",
+        "faktura_storno_odrzuconej_nieudane",
+    ) == [(1,)]
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_odrzuconych_w_ksiegach(baza_ksiegowa)] == [
+        f"odrzucona-w-ksiegach:{faktura_id}"
+    ]
