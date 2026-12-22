@@ -990,6 +990,9 @@ class EkranSkrzynka(QWidget):
         formularz = QFormLayout(grupa)
         # Ani rodzaj, ani data nie są zgadywane: start z pustą pozycją, a zapis bez obu odmawia.
         self._zdarzenie_rodzaj = QComboBox()
+        # Opisy rodzajów są długie; minimum liczone z 20 znakami nie pozwala im rozpychać formularza.
+        self._zdarzenie_rodzaj.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._zdarzenie_rodzaj.setMinimumContentsLength(20)
         self._zdarzenie_rodzaj.addItem("— wybierz rodzaj —", "")
         for kod, opis in uslugi_zdarzenia.RODZAJE.items():
             self._zdarzenie_rodzaj.addItem(opis, kod)
