@@ -570,6 +570,21 @@ def test_pozycja_spoza_wzoru_to_odmowa_a_nie_plik_bez_niej(tmp_path: Path, monke
     conn.close()
 
 
+def test_kurs_eur_zerowy_albo_ujemny_odmawia_xml_bez_pliku(tmp_path: Path) -> None:
+    """Kurs 0 albo -4,30 wyzerowałby albo odwróciłby progi badania w złotych, więc e-Sprawozdanie odmawia przed zapisem
+    pliku. Kurs wchodzi do progów dopiero przy roku poprzednim, więc spółka z dwoma okresami ma go tu potrzebny."""
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    for kurs in (Decimal("0"), Decimal("-4.3")):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=kurs)
+        assert blad.value.kod == "ksiegi.kurs_nieprawidlowy"
+    assert not (cfg.sciezka("eksport") / "e-sprawozdanie-SFJMAZ-2027.xml").exists()
+    conn.close()
+
+
 def test_xml_za_rok_ktory_sie_nie_skonczyl_to_odmowa(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
     monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 6, 1))

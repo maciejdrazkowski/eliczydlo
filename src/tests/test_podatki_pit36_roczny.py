@@ -17,7 +17,16 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil, stawki, ubezpieczenie, wplaty
+from eliczydlo.podatki import (
+    pit36_roczny,
+    pit36l_roczny,
+    pit36l_xml,
+    pit37,
+    profil as podatki_profil,
+    stawki,
+    ubezpieczenie,
+    wplaty,
+)
 from tests.conftest import (
     PESEL_WLASCICIELA_TESTOWY,
     SKLADKA_SPOLECZNA_MIESIECZNA,
@@ -761,20 +770,43 @@ def test_liniowy_rok_zamkniety_w_czerwcu_odlicza_tylko_szesc_skladek(conn_bez_zb
     assert dane.odliczenie_skladek_spolecznych == Decimal("10729.74")
 
 
-@pytest.mark.parametrize("wpis", [date(2026, 7, 1), date(2026, 6, 15)])
-def test_skala_wpis_przeksztalcenia_bez_configu_liczy_szesc_miesiecy(conn_bez_zbiegu, wpis):
-    """Wpis 1.07 (koniec 30.06) i wpis 15.06 (koniec 14.06), config pusty: PIT liczy sześć miesięcy, bez lipca.
-    Ręcznie jak w `test_skala_rok_zamknięty_w_czerwcu...`: 50 729,74 zł − 6 × 1 788,29 zł = 40 000 zł;
-    12 % × 40 000 − 3 600 = 1 200 zł. Przed poprawką remanent na 1.07 dawał miesiąc końcowy lipiec i `wylicz` padał na
-    brak okresu ubezpieczenia dla lipca (wpis 15.06 przechodził już wcześniej: czerwiec to ten sam miesiąc)."""
+@pytest.mark.parametrize(
+    ("wpis", "odliczenie", "podatek"),
+    [
+        # Wpis 1.07 (koniec 30.06): sześć pełnych składek. Ręcznie: 50 729,74 zł − 6 × 1 788,29 zł = 40 000 zł;
+        # 12 % × 40 000 − 3 600 = 1 200 zł.
+        (date(2026, 7, 1), Decimal("10729.74"), Decimal("1200")),
+        # Wpis 15.06 (koniec 14.06): czerwiec tylko do 14.06, składka w proporcji 14/30 (art. 18 ust. 9 i 10 u.s.u.s.).
+        # Podstawa 5 652 zł × 14/30 = 2 637,60 zł; emerytalna 19,52 % = 514,86 zł, rentowa 8 % = 211,01 zł,
+        # chorobowa 2,45 % = 64,62 zł, wypadkowa 1,67 % = 44,05 zł; razem czerwiec 834,54 zł.
+        # Pełny miesiąc na 5 652 zł: 1 103,27 + 452,16 + 138,47 + 94,39 = 1 788,29 zł.
+        # Odliczenie: 5 × 1 788,29 + 834,54 = 9 775,99 zł. Dochód 50 729,74 − 9 775,99 = 40 953,75 zł,
+        # podstawa 40 954 zł; 12 % × 40 954 − 3 600 = 1 314,48 zł, podatek 1 314 zł.
+        (date(2026, 6, 15), Decimal("9775.99"), Decimal("1314")),
+    ],
+)
+def test_skala_wpis_przeksztalcenia_bez_configu_liczy_szesc_miesiecy(conn_bez_zbiegu, wpis, odliczenie, podatek):
+    """Wpis przekształcenia bez daty w configu wyznacza koniec działalności (dzień przed wpisem). Składka za
+    miesiąc końca liczy się do tego dnia, nie za cały miesiąc, a remanent na dzień wpisu zamyka działalność."""
     rok = 2026
     _dzialalnosc_zakonczona_w_czerwcu(conn_bez_zbiegu, rok, forma="skala", wpis=wpis)
 
     dane = pit36_roczny.wylicz(conn_bez_zbiegu, rok)
 
-    assert dane.odliczenie_skladek_spolecznych == Decimal("10729.74")
-    assert dane.podatek_nalezny_roczny == Decimal("1200")
-    assert dane.kwota_do_doplaty == Decimal("1200")
+    assert dane.odliczenie_skladek_spolecznych == odliczenie
+    assert dane.podatek_nalezny_roczny == podatek
+    assert dane.kwota_do_doplaty == podatek
+
+
+def test_wpis_bez_configu_i_ta_sama_data_w_configu_daja_ten_sam_wynik(conn_bez_zbiegu):
+    """Koniec z wpisu i ta sama data w configu to jeden koniec: wynik PIT-36 nie zależy od miejsca zapisu daty."""
+    rok = 2026
+    _dzialalnosc_zakonczona_w_czerwcu(conn_bez_zbiegu, rok, forma="skala", wpis=date(2026, 6, 15))
+
+    bez_configu = pit36_roczny.wylicz(conn_bez_zbiegu, rok)
+    z_configu = pit36_roczny.wylicz(conn_bez_zbiegu, rok, data_zakonczenia=date(2026, 6, 14))
+
+    assert z_configu == bez_configu
 
 
 def test_liniowy_wpis_przeksztalcenia_1_07_odlicza_tylko_szesc_skladek(conn_bez_zbiegu):
@@ -786,6 +818,24 @@ def test_liniowy_wpis_przeksztalcenia_1_07_odlicza_tylko_szesc_skladek(conn_bez_
     dane = pit36l_roczny.wylicz(conn_bez_zbiegu, rok)
 
     assert dane.odliczenie_skladek_spolecznych == Decimal("10729.74")
+
+
+def test_liniowy_wpis_przeksztalcenia_15_06_odlicza_skladke_za_czerwiec_w_proporcji(conn_bez_zbiegu):
+    """Wpis 15.06 dla PIT-36L (koniec 14.06, config pusty): składka za czerwiec w proporcji 14/30, jak na skali.
+    Ręcznie: 5 × 1 788,29 zł + 834,54 zł = 9 775,99 zł odliczenia; dochód 50 729,74 − 9 775,99 = 40 953,75 zł,
+    podstawa 40 954 zł; 19 % × 40 954 = 7 781,26 zł, podatek 7 781 zł. Zaliczki XML mają ten sam koniec co wydruk."""
+    rok = 2026
+    _dzialalnosc_zakonczona_w_czerwcu(conn_bez_zbiegu, rok, forma="liniowy", wpis=date(2026, 6, 15))
+
+    dane = pit36l_roczny.wylicz(conn_bez_zbiegu, rok)
+
+    assert dane.odliczenie_skladek_spolecznych == Decimal("9775.99")
+    assert dane.podatek_nalezny_roczny == Decimal("7781")
+    assert dane.kwota_do_doplaty == Decimal("7781")
+    assert pit36l_roczny.wylicz(conn_bez_zbiegu, rok, data_zakonczenia=date(2026, 6, 14)) == dane
+    assert pit36l_xml.zaliczki_miesieczne(conn_bez_zbiegu, rok) == pit36l_xml.zaliczki_miesieczne(
+        conn_bez_zbiegu, rok, data_zakonczenia=date(2026, 6, 14)
+    )
 
 
 def test_zdrowotna_za_czerwiec_zaplacona_w_lipcu_wchodzi_do_skladek_zaplaconych_w_roku(conn_bez_zbiegu):
@@ -826,6 +876,7 @@ def test_kwartalne_skala_zaliczka_za_niepelny_kwartal_i_wplata_w_lipcu_wchodzi_d
         nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Marszałkowska 100/102",
         zaliczki_sposob="kwartalne",
+        wczesniejsza_dzialalnosc=False,
     )
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
     _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)

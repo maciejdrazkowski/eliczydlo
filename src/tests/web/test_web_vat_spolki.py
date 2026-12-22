@@ -172,18 +172,18 @@ def test_poprawa_po_odmowie_bez_powodu_poprawiony_wpis_z_tym_samym_tokenem_zmien
     odmowa = klient.post("/vat-jpk/spolka/popraw", data={**dane, "powod": ""})
     assert "komunikat-blad" in odmowa.text, odmowa.text
     assert _cli(podmiot_web, "vat-spolki", "lista") == 0
-    assert capsys.readouterr().out.strip().splitlines()[0] == "2026-01-01 — nadal: czynny"
+    assert capsys.readouterr().out.strip().splitlines()[0] == "2026-01-01 — nadal: czynny, JPK miesięczna, metoda kasowa: nie"
 
     poprawka = klient.post(
         "/vat-jpk/spolka/popraw", data={**dane, "powod": "wpisano czynny zamiast zwolnionego"}
     )
     assert poprawka.status_code == 200 and "komunikat-blad" not in poprawka.text, poprawka.text
     assert _cli(podmiot_web, "vat-spolki", "lista") == 0
-    assert capsys.readouterr().out.strip().splitlines()[0] == "2026-01-01 — nadal: zwolniony"
+    assert capsys.readouterr().out.strip().splitlines()[0] == "2026-01-01 — nadal: zwolniony, JPK —, metoda kasowa: —"
 
     klient.post("/vat-jpk/spolka/popraw", data={**dane, "powod": "wpisano czynny zamiast zwolnionego"})
     assert _cli(podmiot_web, "vat-spolki", "lista") == 0
-    assert capsys.readouterr().out.strip().splitlines()[0] == "2026-01-01 — nadal: zwolniony"
+    assert capsys.readouterr().out.strip().splitlines()[0] == "2026-01-01 — nadal: zwolniony, JPK —, metoda kasowa: —"
 
 
 def test_poprawa_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, podmiot_web, capsys):
@@ -205,7 +205,7 @@ def test_poprawa_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, p
     assert dobra.status_code == 200 and "Poprawiono wpis kartoteki" in dobra.text
     capsys.readouterr()
     assert _cli(podmiot_web, "vat-spolki", "lista") == 0
-    assert capsys.readouterr().out.splitlines()[0] == "2026-01-01 — nadal: zwolniony"
+    assert capsys.readouterr().out.splitlines()[0] == "2026-01-01 — nadal: zwolniony, JPK —, metoda kasowa: —"
 
 
 def test_cli_popraw_zmienia_wiersz_kartoteki(podmiot_web, capsys):

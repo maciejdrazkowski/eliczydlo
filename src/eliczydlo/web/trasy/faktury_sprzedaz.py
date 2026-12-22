@@ -703,8 +703,11 @@ def odrzuc_numer_zajety(
                 )
             }
 
+        # Zapis jest lokalny i idzie w jednej transakcji, a każda odmowa pada przed jej zatwierdzeniem. Odmowa zależy od
+        # stanu próby, który może się zmienić (dosyłka dostaje 440), więc to samo wysłanie ma się wtedy wykonać.
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, "ksef_odrzuc_numer_zajety", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_operacji(request, "Odrzucenie numeru zajętego", wynik, stan_operacji)
 
@@ -738,6 +741,8 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         "id": str(plan.id),
         "zrodlo": _zrodlo_planu(plan),
         "nabywca": f"{plan.pola['nabywca_nazwa']} (NIP {plan.nabywca_nip})",
+        "jst": podglad.jst.opis(),
+        "gv": podglad.gv.opis(),
         "data_wystawienia": plan.pola["data_wystawienia"],
         "data_sprzedazy": plan.pola["data_sprzedazy"],
         "termin": (
@@ -826,8 +831,8 @@ def plany_faktur(request: Request) -> Response:
                 "stan": "aktywny" if s.aktywny else "zatrzymany",
                 "token": operacje.nowy_token(),
                 "token_znaczniki": operacje.nowy_token(),
-                "jst": s.jst,
-                "gv": s.gv,
+                "jst": polecenia.opis_odpowiedzi(s.jst, s.jst_nip, s.jst_nazwa),
+                "gv": polecenia.opis_odpowiedzi(s.gv, s.gv_nip, s.gv_nazwa),
             }
             for s in polecenia.lista_szablonow_cyklicznych(kon.cfg, kon.conn, kontekst=kon.kontekst("plany: szablony"))
         ]
@@ -2242,7 +2247,7 @@ def ustaw_znaczniki_szablonu_cyklicznego(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            szablon = polecenia.ustaw_znaczniki_szablonu_cyklicznego(
+            wynik_zapisu = polecenia.ustaw_znaczniki_szablonu_cyklicznego(
                 kon.cfg,
                 kon.conn,
                 identyfikator,
@@ -2254,7 +2259,7 @@ def ustaw_znaczniki_szablonu_cyklicznego(
                 gv_nip=gv_nip.strip(),
                 gv_nazwa=gv_nazwa.strip(),
             )
-            return {"wynik": f"Zapisano odpowiedzi JST i GV szablonu nr {szablon.id} ({szablon.nazwa})."}
+            return {"wynik": polecenia.opis_zapisu_znacznikow(wynik_zapisu)}
 
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, f"szablon_znaczniki:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,

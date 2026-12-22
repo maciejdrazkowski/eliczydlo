@@ -755,7 +755,7 @@ def _problemy_dokumenty(
                 blokuje_wysylke=True,
                 obchodzalna=False,
                 rozwiazanie=(
-                    uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(faktura.id)
+                    uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)
                     if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
                     else (
                     (
@@ -997,32 +997,47 @@ def _problemy_rozrachunkow(conn: sqlite3.Connection, okres: str) -> list[Problem
     `bank.dopasowanie`, który nie pisze do `wyciag_pozycja` ani jednej
     kolumny (`ksiegi.rozrachunki`, reguła 6 architektury)."""
     od, do = _granice_miesiaca(okres)
-    return [
-        Problem(
-            kod="rozrachunek_nierozliczony",
-            krok=2,
-            priorytet="Średni",
-            numer_dokumentu=f"pozycja wyciągu #{pozycja.pozycja_id}",
-            opis=(
-                f"Pozycja wyciągu z {pozycja.data_waluty.isoformat()} dopasowana "
-                f"do faktury, bez rozliczenia rozrachunku: {pozycja.opis}"
-            ),
-            etykieta_akcji="Domknij rozrachunki",
-            cel_nawigacji="Bank",
-            blokuje_zamkniecie=False,
-            blokuje_wysylke=False,
-            obchodzalna=False,
-            rozwiazanie=(
+    problemy: list[Problem] = []
+    for pozycja in uslugi_ksiegi.pozycje_wyciagu_bez_rozliczenia(conn, od=od, do=do):
+        # Domknięcie odmawia pozycji z rachunku w walucie obcej (nie przelicza kursu), więc podgląd każe ją
+        # rozliczyć ręcznie zamiast puszczać domknięcie, które jej nie zamknie.
+        waluta = uslugi_ksiegi_dokumenty.waluta_pozycji_wyciagu(conn, pozycja.pozycja_id)
+        if waluta not in (None, "PLN"):
+            etykieta, rozwiazanie = (
+                "Rozlicz ręcznie",
+                "pozycja z rachunku w walucie "
+                f"{waluta} nie idzie do domknięcia (program nie przelicza kursu): zadekretuj wpłatę "
+                "w złotych po kursie z dnia zapłaty i rozlicz ją ręcznie:\n"
+                "        python -m eliczydlo ksiegi rozrachunki rozlicz "
+                f"--pozycja {pozycja.pozycja_id}",
+            )
+        else:
+            etykieta, rozwiazanie = (
+                "Domknij rozrachunki",
                 "zamień dopasowania bankowe tego miesiąca na dekrety wpłat "
                 "i rozliczenia rozrachunków:\n"
                 "        python -m eliczydlo ksiegi rozrachunki domknij "
-                f"--od {od.isoformat()} --do {do.isoformat()}"
-            ),
+                f"--od {od.isoformat()} --do {do.isoformat()}",
+            )
+        problemy.append(
+            Problem(
+                kod="rozrachunek_nierozliczony",
+                krok=2,
+                priorytet="Średni",
+                numer_dokumentu=f"pozycja wyciągu #{pozycja.pozycja_id}",
+                opis=(
+                    f"Pozycja wyciągu z {pozycja.data_waluty.isoformat()} dopasowana "
+                    f"do faktury, bez rozliczenia rozrachunku: {pozycja.opis}"
+                ),
+                etykieta_akcji=etykieta,
+                cel_nawigacji="Bank",
+                blokuje_zamkniecie=False,
+                blokuje_wysylke=False,
+                obchodzalna=False,
+                rozwiazanie=rozwiazanie,
+            )
         )
-        for pozycja in uslugi_ksiegi.pozycje_wyciagu_bez_rozliczenia(
-            conn, od=od, do=do
-        )
-    ]
+    return problemy
 
 
 def _problemy_ksiag(
@@ -2566,7 +2581,7 @@ def _koniec_przed_okresem_albo_brak(cfg: Konfiguracja, conn: sqlite3.Connection,
         return None
 
 
-def _kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
+def kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
     """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu na ryczałcie z wpłatami kwartalnymi."""
     if zakonczenie_przed_okresem(cfg, conn, okres) is None or not _forma_ryczalt_okresu(cfg, conn, okres):
         return None
@@ -2585,7 +2600,7 @@ def _pozycje_kwartalne_po_zakonczeniu(
         return ()
     if uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is not None:
         return (_pit_kwartalny_wyliczenie(cfg, conn, koniec),)
-    if _kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) is not None:
+    if kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) is not None:
         return (_ryczalt_kwartalny_wyliczenie(cfg, conn, okres),)
     return ()
 
@@ -4498,7 +4513,7 @@ def _platnosci_miesiaca_jdg(
         uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
     )
     kwartal_ryczalt = (
-        _kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
+        kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
     )
     kwartal_zaliczki = kwartal_pit is not None or kwartal_ryczalt is not None
     if koniec_dzialalnosci is None:

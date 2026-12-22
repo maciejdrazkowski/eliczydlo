@@ -117,6 +117,9 @@ def conn(tmp_path):
     db.migruj(polaczenie)
     zasiej_zbieg_tytulow(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Nazwa pozycji PIT idzie z formy profilu (`nazwa_i_symbol_zaliczki_pit`): bez profilu byłaby to „Zaliczka PIT”.
+    # Scena jest liniowa, jak w teście oczekuje „PIT-36L”.
+    oznacz_profil_vat(polaczenie)
     yield polaczenie
     polaczenie.close()
 

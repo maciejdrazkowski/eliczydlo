@@ -24,13 +24,14 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.place import zasilki as place_zasilki
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
 
 PESEL_MLODY = "05261500209"  # 2005-06-15, kobieta: 22 lata w 2027 r., do 26. roku życia
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna: powyżej 26 lat
@@ -395,6 +396,57 @@ def test_oswiadczenie_152_154_dla_dziela_odmowa(jdg, rejestr_2027):
             data_tekst="2027-01-05",
             rok_od_tekst="2027",
         )
+    assert conn.execute(
+        "SELECT COUNT(*) FROM umowa_zwolnienie_art21 WHERE umowa_placowa_id = ?", (umowa,)
+    ).fetchone()[0] == 0
+
+
+@pytest.fixture
+def spolka(dwa_podmioty_jdg_i_spolka):
+    """Spółka z fikstury `dwa_podmioty_jdg_i_spolka`: powołanie członka zarządu zapisze się tylko tu (w JDG odmawia usługa)."""
+    wynik = dwa_podmioty_jdg_i_spolka.spolka
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    yield cfg, conn
+    conn.close()
+
+
+def test_powolanie_z_oswiadczeniem_152_154_odmawia_bez_wzmianki_o_dziele(spolka):
+    """Oświadczenie z pkt 152–154 przy powołaniu członka zarządu to odmowa, a komunikat mówi o pracy i zleceniu.
+    Przepis wymienia stosunek pracy, pracę nakładczą, zlecenie z art. 13 pkt 8, zasiłek macierzyński i pozarolniczą
+    działalność, a dzieła ani powołania nie. Przed poprawką komunikat wymieniał dzieło, więc test był czerwony.
+    Nic nie zostaje zapisane."""
+    cfg, conn = spolka
+    umowa = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa", nip=NIP_TESTOWY_SPOLKA),
+        imie="Pawel",
+        nazwisko="Zarzadzajacy",
+        pesel=PESEL_PRACOWNIK,
+        rodzaj="powolanie",
+        obowiazuje_od_tekst="2027-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="225000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        zarzad_inny_platnik=False,
+        wymiar_etatu=None,
+    )
+    with pytest.raises(NieprawidloweDaneError, match="dotyczą pracy i zlecenia") as blad:
+        uslugi_place.ustaw_zwolnienie_art21(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zwolnienie", nip=NIP_TESTOWY_SPOLKA),
+            umowa_id=umowa,
+            rodzaj="powrot_152",
+            data_tekst="2027-01-05",
+            rok_od_tekst="2027",
+        )
+    assert "dzieł" not in str(blad.value)
     assert conn.execute(
         "SELECT COUNT(*) FROM umowa_zwolnienie_art21 WHERE umowa_placowa_id = ?", (umowa,)
     ).fetchone()[0] == 0

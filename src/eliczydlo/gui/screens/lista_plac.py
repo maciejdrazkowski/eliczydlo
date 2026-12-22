@@ -669,6 +669,7 @@ class EkranListaPlac(QWidget):
             _POL_USUN_LISTE,
             _POL_USUN_POZYCJE,
             _POL_RODZAJ_POZYCJI,
+            _POL_AUTORSKIE_POZYCJI,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -767,6 +768,7 @@ class EkranListaPlac(QWidget):
             _POL_USUN_LISTE,
             _POL_USUN_POZYCJE,
             _POL_RODZAJ_POZYCJI,
+            _POL_AUTORSKIE_POZYCJI,
         ):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
             if id_polecenia == _POL_DODAJ_POZYCJE:
