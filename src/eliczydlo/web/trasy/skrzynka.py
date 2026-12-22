@@ -656,6 +656,7 @@ def zawieszenie_dodaj(
     od: str = Form(""),
     do: str = Form(""),
     podstawa: str = Form(""),
+    urlopy: str = Form(""),
 ) -> Response:
     """Wpisuje zawieszenie działalności: TA SAMA usługa co okno i CLI
     (`klienci.polecenia.zapisz_zawieszenie`). Spółka wpisuje je do KRS z datą końca,
@@ -680,6 +681,7 @@ def zawieszenie_dodaj(
                 od_tekst=od,
                 do_tekst=do,
                 podstawa=podstawa,
+                urlopy_tekst=urlopy,
             )
             return {"tekst": f"Zapisano zawieszenie od dnia {od.strip()}."}
 

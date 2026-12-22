@@ -1201,9 +1201,12 @@ class EkranSkrzynka(QWidget):
         self._zawieszenie_do.setPlaceholderText("RRRR-MM-DD, puste = bezterminowo (tylko JDG)")
         self._zawieszenie_podstawa = QLineEdit()
         self._zawieszenie_podstawa.setPlaceholderText("np. wpis do KRS albo wniosek CEIDG")
+        self._zawieszenie_urlopy = QLineEdit()
+        self._zawieszenie_urlopy.setPlaceholderText("nr umowy=rodzaj urlopu, np. 3=wychowawczy; puste, gdy nikogo nie ma w umowie")
         formularz.addRow("Zawieszenie od", self._zawieszenie_od)
         formularz.addRow("Zawieszenie do", self._zawieszenie_do)
         formularz.addRow("Podstawa", self._zawieszenie_podstawa)
+        formularz.addRow("Urlopy pracowników", self._zawieszenie_urlopy)
         self._przycisk_zawieszenie = QPushButton("Zapisz zawieszenie")
         self._przycisk_zawieszenie.clicked.connect(self._zapisz_zawieszenie)
         formularz.addRow(self._przycisk_zawieszenie)
@@ -1220,6 +1223,7 @@ class EkranSkrzynka(QWidget):
             od_tekst=self._zawieszenie_od.text(),
             do_tekst=self._zawieszenie_do.text(),
             podstawa=self._zawieszenie_podstawa.text(),
+            urlopy_tekst=self._zawieszenie_urlopy.text(),
         )
 
     def _otworz_decyzje(self) -> None:

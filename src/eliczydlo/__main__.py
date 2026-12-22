@@ -3675,6 +3675,7 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
                 od_tekst=args.od,
                 do_tekst=args.do,
                 podstawa=args.podstawa,
+                urlopy_tekst=args.urlopy,
             )
             print(
                 f"Zapisano zawieszenie nr {id_nowy} od {args.od} do "
@@ -18374,6 +18375,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zawieszenie_dodaj.add_argument(
         "--podstawa", required=True, help="skąd wiadomo o zawieszeniu, np. numer wniosku CEIDG"
+    )
+    from eliczydlo.uslugi.zawieszenie import URLOPY_ART_22
+
+    zawieszenie_dodaj.add_argument(
+        "--urlopy",
+        default="",
+        metavar="UMOWA=RODZAJ[,...]",
+        help=(
+            "potwierdzenie art. 22 ust. 2: każdy pracownik w okresie na urlopie, np. 3=wychowawczy; "
+            "rodzaje: " + ", ".join(URLOPY_ART_22)
+        ),
     )
     zawieszenie_sub.add_parser("lista", help="pokaż wpisane okresy zawieszenia")
     zawieszenie_usun = zawieszenie_sub.add_parser("usun", help="usuń błędnie wpisany okres")

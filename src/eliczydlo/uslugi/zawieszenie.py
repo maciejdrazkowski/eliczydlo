@@ -5,7 +5,7 @@ Ta warstwa zapisuje i odczytuje okresy oraz odmawia zapisu, gdy program
 wie, że zawieszenie byłoby nieważne: krótsze niż 30 dni (art. 23 ust. 1
 ustawy Prawo przedsiębiorców; wyjątek dla pełnego lutego z art. 23 ust. 3),
 nakładające się na inny okres, albo w czasie, gdy przedsiębiorca ma pracownika
-w umowie placowej (art. 22 tej ustawy).
+w umowie placowej bez potwierdzonego urlopu z art. 22 ust. 2 tej ustawy.
 Skutki zawieszenia (JPK, składki, zaliczki, faktury, odpis) liczą moduły
 domenowe przez `podatki.profil.czy_zawieszona` i `zawieszony_caly_okres`.
 """
@@ -53,6 +53,15 @@ MAKSYMALNY_OKRES_KRS_MIESIECY = 24
 
 REJESTR_CEIDG = "ceidg"
 REJESTR_KRS = "krs"
+
+#: Urlopy z art. 22 ust. 2 ustawy Prawo przedsiębiorców, po których przedsiębiorca zatrudniający
+#: wyłącznie pracowników na takim urlopie może zawiesić działalność. Klucz wpisuje się w CLI i w oknie.
+URLOPY_ART_22 = {
+    "macierzynski": "urlop macierzyński, na warunkach urlopu macierzyńskiego albo uzupełniający urlop macierzyński",
+    "wychowawczy": "urlop wychowawczy",
+    "opiekunczy": "urlop opiekuńczy",
+    "rodzicielski": "urlop rodzicielski, gdy pracownik nie łączy go z pracą u tego pracodawcy",
+}
 
 
 @dataclass(frozen=True)
@@ -158,7 +167,12 @@ def _wymagaj_rejestru(cfg: Konfiguracja) -> str:
 
 
 def sprawdz(
-    conn: sqlite3.Connection, od: date, do: date | None, podstawa: str, rejestr: str = REJESTR_CEIDG
+    conn: sqlite3.Connection,
+    od: date,
+    do: date | None,
+    podstawa: str,
+    rejestr: str = REJESTR_CEIDG,
+    urlopy: dict[int, str] | None = None,
 ) -> None:
     """Odmowy przed wpisem. Każda nazywa przyczynę i to, co zrobić.
 
@@ -214,19 +228,54 @@ def sprawdz(
             "Okresy zawieszenia nie mogą się nakładać."
         )
     umowy = _pracownicy_w_okresie(conn, od, do)
-    if umowy:
-        u = umowy[0]
+    potwierdzone = urlopy or {}
+    nieznane = [id_umowy for id_umowy in potwierdzone if id_umowy not in {u.id for u in umowy}]
+    if nieznane:
         raise NieprawidloweDaneError(
-            f"W tym okresie jest zatrudniony pracownik ({u.imie} {u.nazwisko}, umowa "
-            f"od {u.obowiazuje_od.isoformat()}). Przedsiębiorca zatrudniający "
-            "pracowników nie może zawiesić działalności (art. 22 ustawy Prawo "
-            "przedsiębiorców). Zakończ umowę w kartotece placowej albo wybierz "
-            "okres, w którym nikogo nie ma w umowie."
+            f"Potwierdzono urlop dla umowy nr {nieznane[0]}, a w tym okresie nie ma takiej umowy o pracę. "
+            "Wpisz numer umowy z listy pracowników z komunikatu albo usuń to potwierdzenie."
+        )
+    bez_potwierdzenia = [u for u in umowy if u.id not in potwierdzone]
+    if bez_potwierdzenia:
+        opis = ", ".join(
+            f"nr {u.id} {u.imie} {u.nazwisko} (umowa od {u.obowiazuje_od.isoformat()})"
+            for u in bez_potwierdzenia
+        )
+        raise NieprawidloweDaneError(
+            f"W tym okresie są zatrudnieni pracownicy: {opis}. Przedsiębiorca zatrudniający "
+            "pracowników może zawiesić działalność tylko wtedy, gdy każdy z nich przebywa "
+            "na urlopie z art. 22 ust. 2 ustawy Prawo przedsiębiorców. Dla każdego podaj "
+            "numer umowy i rodzaj urlopu, np. 3=wychowawczy (rodzaje: "
+            f"{', '.join(URLOPY_ART_22)}). Pracownik bez takiego urlopu blokuje zawieszenie: "
+            "wtedy zakończ umowę w kartotece placowej albo wybierz okres bez zatrudnienia."
         )
 
 
 def _nazwa_rejestru(rejestr: str) -> str:
     return "KRS" if rejestr == REJESTR_KRS else "CEIDG"
+
+
+def parsuj_urlopy(tekst: str) -> dict[int, str]:
+    """Potwierdzenia urlopów z art. 22 ust. 2: `numer umowy=rodzaj`, rozdzielone przecinkami,
+    np. `3=wychowawczy,4=rodzicielski`. Pusty tekst to brak potwierdzeń."""
+    wynik: dict[int, str] = {}
+    for czesc in tekst.split(","):
+        czesc = czesc.strip()
+        if not czesc:
+            continue
+        numer, znak, rodzaj = czesc.partition("=")
+        numer = numer.strip()
+        rodzaj = rodzaj.strip()
+        if not znak or not numer.isdigit() or rodzaj not in URLOPY_ART_22:
+            raise NieprawidloweDaneError(
+                f"„{czesc}” nie jest potwierdzeniem urlopu. Wpisz numer umowy, znak = i rodzaj "
+                f"urlopu, np. 3=wychowawczy. Rodzaje: {', '.join(URLOPY_ART_22)}."
+            )
+        id_umowy = int(numer)
+        if id_umowy in wynik:
+            raise NieprawidloweDaneError(f"Umowa nr {id_umowy} jest potwierdzona dwa razy.")
+        wynik[id_umowy] = rodzaj
+    return wynik
 
 
 def dodaj(
@@ -237,15 +286,18 @@ def dodaj(
     od_tekst: str,
     do_tekst: str | None,
     podstawa: str,
+    urlopy_tekst: str = "",
 ) -> int:
     """Wpisuje zawieszenie do CEIDG albo KRS i zwraca jego id. `do_tekst` to ostatni
     dzień zawieszenia, włącznie; dzień wznowienia do niego się nie wlicza. Pusty `do_tekst`
-    znaczy zawieszenie bezterminowe (tylko JDG; spółka musi podać koniec)."""
+    znaczy zawieszenie bezterminowe (tylko JDG; spółka musi podać koniec). `urlopy_tekst`
+    to potwierdzenia urlopów pracowników (`parsuj_urlopy`); bez nich zatrudnienie blokuje zawieszenie."""
     rejestr = _wymagaj_rejestru(cfg)
     od = _parsuj_date(od_tekst, "Od")
     do = _parsuj_date(do_tekst, "Do") if do_tekst and do_tekst.strip() else None
+    urlopy = parsuj_urlopy(urlopy_tekst)
     with operacja(conn, kontekst), transakcja(conn):
-        sprawdz(conn, od, do, podstawa, rejestr)
+        sprawdz(conn, od, do, podstawa, rejestr, urlopy)
         id_nowy = wymagany_lastrowid(
             conn.execute(
                 "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES (?, ?, ?, ?)",
@@ -262,6 +314,8 @@ def dodaj(
                 "do": do.isoformat() if do else None,
                 "podstawa": podstawa.strip(),
                 "rejestr": rejestr,
+                # Potwierdzenie z art. 22 ust. 2 zapisane wprost: kto i na jakim urlopie.
+                "urlopy": {str(id_umowy): rodzaj for id_umowy, rodzaj in urlopy.items()},
             },
         )
     return id_nowy

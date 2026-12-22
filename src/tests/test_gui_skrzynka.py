@@ -1367,8 +1367,8 @@ def test_zawieszenie_wola_usluge_z_datami_i_podstawa(qtbot, monkeypatch, watek_g
     cfg, watek, _ = watek_gotowy
     wywolania: list[tuple[object, ...]] = []
 
-    def zapisz(cfg_, conn, *, kontekst, od_tekst, do_tekst, podstawa):
-        wywolania.append((od_tekst, do_tekst, podstawa))
+    def zapisz(cfg_, conn, *, kontekst, od_tekst, do_tekst, podstawa, urlopy_tekst):
+        wywolania.append((od_tekst, do_tekst, podstawa, urlopy_tekst))
         return 1
 
     monkeypatch.setattr(polecenia, "zapisz_zawieszenie", zapisz)
@@ -1376,9 +1376,13 @@ def test_zawieszenie_wola_usluge_z_datami_i_podstawa(qtbot, monkeypatch, watek_g
     ekran._zawieszenie_od.setText("2027-02-01")
     ekran._zawieszenie_do.setText("2027-03-31")
     ekran._zawieszenie_podstawa.setText("wpis KRS 1/2027")
+    ekran._zawieszenie_urlopy.setText("3=wychowawczy")
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_zawieszenie.click()
-    qtbot.waitUntil(lambda: wywolania == [("2027-02-01", "2027-03-31", "wpis KRS 1/2027")], timeout=5000)
+    qtbot.waitUntil(
+        lambda: wywolania == [("2027-02-01", "2027-03-31", "wpis KRS 1/2027", "3=wychowawczy")],
+        timeout=5000,
+    )
 
 
 def test_okno_pokazuje_tytul_zeznania_z_formy_jak_podaje_usluga(

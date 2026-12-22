@@ -3597,10 +3597,11 @@ def zapisz_zawieszenie(
     od_tekst: str,
     do_tekst: str | None,
     podstawa: str,
+    urlopy_tekst: str = "",
 ) -> int:
-    """„+ Zawieszenie działalności” (ekran profili podatkowych, strona): ta sama
-    funkcja co CLI `podatki zawieszenie dodaj`, `uslugi.zawieszenie.dodaj`. Zwraca
-    id nowego okresu; odmowa przychodzi jako wyjątek z komunikatem dla użytkownika."""
+    """„+ Zawieszenie działalności” (okno Skrzynka, strona): ta sama funkcja co CLI
+    `podatki zawieszenie dodaj`, `uslugi.zawieszenie.dodaj`. Zwraca id nowego okresu;
+    odmowa przychodzi jako wyjątek z komunikatem dla użytkownika."""
     return uslugi_zawieszenie.dodaj(
         cfg,
         conn,
@@ -3608,6 +3609,7 @@ def zapisz_zawieszenie(
         od_tekst=od_tekst,
         do_tekst=do_tekst,
         podstawa=podstawa,
+        urlopy_tekst=urlopy_tekst,
     )
 
 
