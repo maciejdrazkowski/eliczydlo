@@ -448,6 +448,8 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Historia": "historia",
     "Osoby i umowy": "kartoteka_placowa",
     "Podatki i deklaracje": "podatki",
+    "Podatki lokalne": "podatki_lokalne",
+    "Rozliczenie miesiąca": "zamkniecie_krok7",
     "VAT i JPK": "vat_jpk",
     "Rozliczenie roczne": "rozliczenie_roczne",
     "Środki trwałe": "srodki_trwale",
@@ -464,6 +466,10 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
+    "Księgi": "obroty_salda",
+    "Dziennik": "dziennik",
+    "Księgi rachunkowe": "plan_kont",
+    "Podatki lokalne": None,
 }
 
 #: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`
@@ -939,6 +945,7 @@ class OknoGlowne(QMainWindow):
         # kliknięciu: literówka w kluczu daje inaczej przycisk, który po
         # naciśnięciu nie robi nic, i nikt się o tym nie dowie.
         self._cele_skrzynki = cele_skrzynki(self._rodzaj_ksiegi, forma_prawna)
+        self._ekran_skrzynka.ustaw_cele_otwieralne(frozenset(self._cele_skrzynki))
         cele_bez_ekranu = sorted(
             klucz
             for klucz in self._cele_skrzynki.values()
