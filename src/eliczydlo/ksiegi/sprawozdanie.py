@@ -596,6 +596,15 @@ def _dopasuj(
     if len(pasujace) == 1:
         return pasujace[0]
     strona = "Wn" if wartosc_groszy > 0 else "Ma"
+    if not pasujace and konto_syntetyczne(konto) in {k for r in reguly for k in r.konta}:
+        # Konto jest w planie wzorcowym albo przypisane do konta wzorcowego, więc przypisanie już jest. Saldo po
+        # stronie, której pozycja nie bierze, pochodzi z zapisów: przypisanie konta go nie usunie.
+        raise KsiegiError(
+            f"Konto {konto} ma saldo {z_groszy(wartosc_groszy)} po stronie {strona}, a jego pozycja sprawozdania "
+            "bierze saldo po stronie przeciwnej. Przypisanie konta nic tu nie zmieni: popraw zapisy, które dały "
+            "to saldo (dekret albo storno), a potem sprawdź, czy saldo stoi po właściwej stronie.",
+            kod="ksiegi.sprawozdanie_niepelne",
+        )
     if not pasujace:
         raise KsiegiError(
             f"Konto {konto} ma saldo {z_groszy(wartosc_groszy)} po stronie "
