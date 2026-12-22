@@ -302,6 +302,23 @@ def test_v7k_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_k
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7k_deklaracja") == przed + 1
 
 
+def test_v7m_bez_pliku_na_dysku_to_odmowa_na_ekranie_a_nie_500(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
+):
+    """Wiersz `jpk_v7m_deklaracja` wskazuje plik, którego nie ma: ekran okresu ma się otworzyć i pokazać odmowę
+    z instrukcją ponownej generacji. Wcześniej `OSError` z odczytu pliku nie był odmową domenową i kończył się 500."""
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES)).status_code == 200
+    sciezka = baza_ksiegowa.execute(
+        "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (OKRES,)
+    ).fetchone()[0]
+    Path(sciezka).unlink()
+    odp = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert odp.status_code == 200, odp.text[:300]
+    assert "nie jest na dysku" in odp.text
+    assert f"Wygeneruj JPK_V7M za {OKRES} ponownie" in odp.text
+
+
 @pytest.mark.parametrize(("od", "widac"), [(date(2026, 1, 1), True), (date(2025, 1, 1), False)])
 def test_strona_v7k_ostrzega_o_12_miesiacach_od_rejestracji(
     klient, konto, zegar, ustawienia, baza_ksiegowa, od, widac
