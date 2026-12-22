@@ -197,14 +197,16 @@ def test_uzywcie_pozycji_z_kartoteki_to_migawka_ceny(conn):
 
     wiersz = fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")
 
+    # Cena idzie w formacie formularza z przecinkiem: str(Decimal("50.00")) = "50.00", po zamianie kropki na przecinek "50,00".
     assert wiersz == {
         "nazwa": "Hosting", "ilosc": "3", "jm": "mies",
-        "cena_netto": "50.00", "stawka_vat": "23", "zalacznik_15": False,
+        "cena_netto": "50,00", "stawka_vat": "23", "zalacznik_15": False,
     }
     # Nowe odczytanie bierze cenę z kartoteki. Migawkę w szablonie i w planie sprawdza
     # `test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu`.
     uslugi_kartoteka.ustaw_cene(conn, pozycja_id, "99.00", kontekst=kontekst_testowy("cena"))
-    assert fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")["cena_netto"] == "99.00"
+    # 99.00 zapisane jako 99,00 (przecinek, jak w formularzu): str(Decimal("99.00")) = "99.00" -> "99,00".
+    assert fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")["cena_netto"] == "99,00"
 
     uslugi_kartoteka.zmien_stan_pozycji(
         conn, pozycja_id, aktywna=False, kontekst=kontekst_testowy("stan")
