@@ -119,7 +119,8 @@ def _wysylka(cfg, conn, **kwargs):
 
 
 def _dowod(conn, numer: str = "WEW/2027/0001", data: date = date(2027, 5, 10)) -> str:
-    """Dowód wywozu do WDT z przemieszczenia (art. 42 ust. 14 ustawy o VAT). Bez niego JPK i VAT-UE za okres WDT nie wychodzą."""
+    """Dowód wywozu do WDT z przemieszczenia (art. 42 ust. 14 ustawy o VAT). Bez niego WDT nie wchodzi do JPK ani VAT-UE
+    za miesiąc obowiązku, a do JPK wchodzi ze stawką krajową w późniejszym okresie."""
     return rv_przemieszczenia.zapisz_dowod_wywozu(conn, dowod=numer, data_otrzymania=data, dokument="CMR 2027/05/0042")
 
 
