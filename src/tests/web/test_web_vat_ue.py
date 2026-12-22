@@ -125,6 +125,7 @@ def _pola_wnt(**zmiany: str) -> dict[str, str]:
         "odliczenie": "pelne",
         "kurs": "4,30",
         "tabela": "173/A/NBP/2026",
+        "srodek_trwaly": "nie",
     }
     pola.update(zmiany)
     return pola
@@ -180,6 +181,7 @@ def test_import_z_formularza_zapisuje_k25_k26(klient, konto, zegar, ustawienia, 
             "kwota": "7400",
             "stawka": "23",
             "odliczenie": "pelne",
+            "srodek_trwaly": "nie",
         },
     )
     # Podstawa 7400,00 zł z dokumentu celnego; 23 % = 1702,00 zł.
@@ -295,7 +297,7 @@ def test_odliczenie_nabycia_z_formularza_uzupelnia_wiersz_bez_prawa(
 
     odp = klient.post(
         "/vat-ue/nabycie-odliczenie",
-        data={"csrf": csrf, "token_operacji": "token-odliczenie-0123456789abcdef", "nabycie_id": "1", "odliczenie": "brak"},
+        data={"csrf": csrf, "token_operacji": "token-odliczenie-0123456789abcdef", "nabycie_id": "1", "odliczenie": "brak", "srodek_trwaly": "nie"},
     )
     assert "Prawo do odliczenia zapisane dla nabycia 1." in odp.text
     wiersz = baza_ksiegowa.execute(
@@ -308,7 +310,7 @@ def test_odliczenie_nabycia_bez_numeru_to_odmowa(klient, konto, zegar, ustawieni
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/vat-ue/nabycie-odliczenie",
-        data={"csrf": csrf, "token_operacji": "token-odliczenie-0123456789abcdef", "nabycie_id": "", "odliczenie": "pelne"},
+        data={"csrf": csrf, "token_operacji": "token-odliczenie-0123456789abcdef", "nabycie_id": "", "odliczenie": "pelne", "srodek_trwaly": "nie"},
     )
     assert "Podaj id nabycia" in odp.text
 

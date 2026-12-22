@@ -252,8 +252,11 @@ def test_terminy_po_zakonczeniu(tmp_path, conn: sqlite3.Connection):
     assert any(t.opis.startswith("Wycena spisu") and t.data == date(2027, 10, 14) for t in na_pazdziernik)
     # Zaliczka za 09.2027 zostaje (20.10.2027, środa); za 10.2027 nie ma żadnej zaliczki.
     assert any(t.opis.startswith("Zaliczka PIT-36L") and t.data == date(2027, 10, 20) for t in na_pazdziernik)
-    assert not any(t.opis.startswith("Zaliczka PIT-36L") and t.data.month == 11 for t in na_pazdziernik)
     assert not any(t.opis.startswith("Spis z natury") for t in na_pazdziernik)
+    # Terminy są od dnia 21.10.2027: zaliczka za 09.2027 (20.10) już minęła, a za 10.2027 (termin 20.11) nie ma,
+    # bo KONIEC to 30.09.2027. Bez odcięcia po zakończeniu program pokazałby tę zaliczkę jako najbliższą.
+    po_terminie = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 10, 21))
+    assert not any(t.opis.startswith("Zaliczka PIT-36L") for t in po_terminie)
 
 
 def test_pit36l_i_jpk_pkpir_za_rok_zakonczenia_do_2_maja_2028(tmp_path, conn: sqlite3.Connection):
@@ -276,8 +279,9 @@ def test_pit36l_i_jpk_pkpir_za_rok_zakonczenia_do_2_maja_2028(tmp_path, conn: sq
 def test_wykaz_skladnikow_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connection, kontekst):
     cfg = _cfg(tmp_path, zakonczenie=KONIEC)
     conn.execute(
-        "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna)"
-        " VALUES ('Samochód', '320', '2026-07-20', '2026-08-01', '50000', '0.20')"
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna,"
+        " wydatki_nabycia)"
+        " VALUES ('Samochód', '320', '2026-07-20', '2026-08-01', '50000', '0.20', '50000')"
     )
     conn.execute(
         "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna)"
@@ -305,7 +309,8 @@ def test_wykaz_skladnikow_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connectio
     assert [(w.lp, w.nazwa) for w in wiersze] == [(1, "Samochód")]
     assert wiersze[0].wartosc_poczatkowa == Decimal("50000")
     assert wiersze[0].suma_odpisow == Decimal("833.33")  # odpis z października nie wchodzi
-    assert wiersze[0].zaliczone_do_kosztow <= wiersze[0].suma_odpisow
+    # Jedyny odpis objęty wykazem (wrzesień) wskazuje wpis KPiR z kol15 = 833,33, a październik odpada z wykazu.
+    assert wiersze[0].zaliczone_do_kosztow == Decimal("833.33")
 
 
 def test_wpis_kpir_z_data_po_zakonczeniu_odmawia_z_kodem(tmp_path, conn: sqlite3.Connection, kontekst):

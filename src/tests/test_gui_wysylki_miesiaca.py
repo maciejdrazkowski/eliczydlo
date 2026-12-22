@@ -25,6 +25,7 @@ pytestmark = pytest.mark.gui
 import sqlite3
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -39,6 +40,7 @@ from eliczydlo.gui.screens import wysylki_miesiaca as ekran_wysylek
 from eliczydlo.gui.screens.wysylki_miesiaca import EkranWysylkiMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
@@ -679,6 +681,7 @@ def _przygotuj_deklaracje_ze_zwrotem(tmp_path):
             _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-08-10"),
             prawo_do_odliczenia="pelne",
         )
+        _zapisz_nadwyzke_otwarcia_testu(conn, OKRES, Decimal("0"))
         uslugi_jpk.generuj_v7m(
             cfg, conn, OKRES, kontekst=kontekst_testowy(), zwrot_termin="rozliczeniowy-25"
         )
@@ -740,6 +743,7 @@ def _przygotuj_kwartal_ze_zwrotem(tmp_path):
             _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-12-10"),
             prawo_do_odliczenia="pelne",
         )
+        _zapisz_nadwyzke_otwarcia_testu(conn, OKRES_KWARTALU, Decimal("0"))
         uslugi_jpk.generuj_v7k(
             cfg, conn, OKRES_KWARTALU, kontekst=kontekst_testowy(), zwrot_termin="rozliczeniowy-25"
         )
