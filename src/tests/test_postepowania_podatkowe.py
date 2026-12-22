@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
@@ -237,6 +238,7 @@ def test_jpk_v7m_korekta_09_2026_odmowa_10_2026_przechodzi_po_zakonczeniu(jdg, m
 
     _dane_okresu(monkeypatch, "2026-09")
     with pytest.raises(PodatkiError) as odmowa:
+        _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
         v7m.generuj(
             conn, cfg, "2026-09", uzasadnienie="Pomyłka w poz. 47", data_wytworzenia=_WYTWORZONO_MARZEC
         )
@@ -244,11 +246,13 @@ def test_jpk_v7m_korekta_09_2026_odmowa_10_2026_przechodzi_po_zakonczeniu(jdg, m
     assert not (katalog / "JPK_V7M_2026-09_korekta.xml").exists()
 
     _dane_okresu(monkeypatch, "2026-10")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     v7m.generuj(conn, cfg, "2026-10", uzasadnienie="Pomyłka w poz. 47", data_wytworzenia=_WYTWORZONO_MARZEC)
     assert (katalog / "JPK_V7M_2026-10_korekta.xml").exists()
 
     conn.execute("UPDATE postepowanie_podatkowe SET data_zakonczenia = '2027-04-30'")
     _dane_okresu(monkeypatch, "2026-09")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
     v7m.generuj(
         conn, cfg, "2026-09", uzasadnienie="Pomyłka w poz. 47", data_wytworzenia=datetime(2027, 5, 2, 8, 0, 0)
     )

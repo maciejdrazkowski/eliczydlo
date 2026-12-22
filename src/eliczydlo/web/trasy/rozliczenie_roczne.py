@@ -220,7 +220,7 @@ async def dodaj_zalacznik(
                 except DuplikatDokumentuError as duplikat:
                     return {"tekst": f"Ten plik już jest w rejestrze: {duplikat}"}
                 return {
-                    "tekst": f"Plik „{nazwa}” wszedł do rejestru dokumentów z datą {data} i jest na liście "
+                    "tekst": f"Plik „{nazwa}” skopiowano do katalogu roku. Dokument wszedł do rejestru dokumentów z datą {data} i jest na liście "
                     f"„Załączniki roczne {rok_i}”."
                 }
 

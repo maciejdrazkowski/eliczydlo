@@ -30,6 +30,7 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+from tests.test_korekty_vat_uslugi import _wejscie_pojazdu
 
 
 @pytest.fixture
@@ -375,7 +376,7 @@ def test_terminy_vat26_pokazuje_termin_wpisanego_pojazdu(qtbot, tmp_path, pomost
         faktura = _dodaj_fakture_zakupu(
             conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
         )
-        korekty_vat.wejscie_pojazdu(
+        _wejscie_pojazdu(
             conn,
             faktura_zakupu_id=faktura,
             numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,

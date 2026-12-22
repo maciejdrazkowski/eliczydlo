@@ -524,10 +524,11 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
     odświeżenia zostaje na 1 i `waitUntil` kończy się realnym
     `TimeoutError`, a nie cichym przejściem.
 
-    Plik z datą podaną w oknie wraca na listę „Załączniki roczne” po
-    rejestracji, bo lista roku czyta `data_dokumentu`. Datę podaje
-    użytkownik w `QInputDialog`; test podmienia ten dialog na datę w roku
-    panelu."""
+    Po rejestracji plik ma wiersz w panelu „Załączniki roczne” tego
+    roku: adapter zapisuje go z `data_dokumentu`, a
+    `uslugi.dokumenty.zalaczniki_roku` przypisuje dokumenty do roku po tej
+    kolumnie. Datę podaje użytkownik w `QInputDialog`; test podmienia ten
+    dialog na datę w roku panelu."""
     _wymagaj_ze_rok_minal()
     cfg, watek, sciezka_bazy = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
@@ -617,6 +618,11 @@ def test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria(
             ekran_modul.QFileDialog,
             "getOpenFileName",
             staticmethod(lambda *a, **k: (str(plik), "")),
+        )
+        monkeypatch.setattr(
+            ekran_modul.QInputDialog,
+            "getText",
+            staticmethod(lambda *a, **k: (f"{ROK}-07-31", True)),
         )
 
         _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)

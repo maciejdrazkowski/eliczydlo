@@ -57,15 +57,11 @@ modułu (jedna implementacja, dwa wejścia).
 ## Załącznik roczny: data dokumentu z ekranu
 
 `⊕ Dodaj załącznik` pyta o datę dokumentu RRRR-MM-DD i przekazuje ją do
-`polecenia.zarejestruj_zalacznik_roczny`. Lista „Załączniki roczne” przypisuje
-dokument do roku po `data_dokumentu` (`uslugi.dokumenty.zalaczniki_roku`), więc bez
-tej daty plik nie wracałby na listę. Datę podaje człowiek; program jej nie
-zgaduje, a data w innym roku niż panel to odmowa.
-
-**Otwarta kwestia projektowa:** czy przycisk «Dodaj załącznik» ma pytać
-o datę dokumentu (i wtedy plik wchodzi do listy roku), czy załączniki
-roczne mają być przypisywane do roku wybranego w selektorze, niezależnie
-od tego, co jest w pliku.
+`polecenia.zarejestruj_zalacznik_roczny`, który kopiuje plik do katalogu roku.
+Lista „Załączniki roczne” przypisuje dokument do roku po `data_dokumentu`
+(`uslugi.dokumenty.zalaczniki_roku`), więc bez tej daty plik nie wracałby na listę.
+Datę podaje człowiek; program jej nie zgaduje, a data w innym roku niż panel to
+odmowa.
 
 ## Dziewięć stanów
 
@@ -710,10 +706,8 @@ class EkranRozliczenieRoczne(QWidget):
             QMessageBox.information(
                 self,
                 "Załącznik zarejestrowany",
-                "Plik wszedł do rejestru dokumentów. Na liście „Załączniki "
-                "roczne” się NIE pojawi: został zarejestrowany bez daty "
-                "dokumentu, a lista roku przypisuje dokumenty wyłącznie po "
-                "niej.",
+                "Plik skopiowano do katalogu roku i wpisano do rejestru dokumentów z podaną datą. "
+                "Pojawi się na liście „Załączniki roczne”.",
             )
             self._odswiez_po_mutacji()
 

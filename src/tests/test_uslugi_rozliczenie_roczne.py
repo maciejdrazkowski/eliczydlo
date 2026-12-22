@@ -61,7 +61,7 @@ def _cfg(tmp_path, *, data_rozpoczecia: date = date(ROK, 1, 1)) -> Konfiguracja:
             "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
             "dzialalnosc": {"data_rozpoczecia": data_rozpoczecia},
-            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
             "jpk": {},
@@ -240,7 +240,7 @@ def test_zalacznik_z_panelu_z_data_w_roku_wraca_na_liste_roku(tmp_path, conn):
     """Załącznik dodany z panelu (`klienci.polecenia.zarejestruj_zalacznik_roczny`) z datą w roku panelu
     jest na liście tego roku. Przed poprawką adapter nie przyjmował daty, więc plik wypadał z listy."""
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
-    plik = _plik(tmp_path, "remanent.pdf", b"R")
+    plik = _plik(tmp_path, "remanent.pdf", b"%PDF-R")
 
     wynik = polecenia.zarejestruj_zalacznik_roczny(
         _cfg(tmp_path),
@@ -283,8 +283,9 @@ def test_zalaczniki_roku_pomija_dokument_bez_daty(tmp_path, conn):
     program twierdziłby „to jest załącznik roku 2026”, nie mając na to
     danych.
 
-    Taki dokument nie powstaje z panelu: adapter
-    `klienci.polecenia.zarejestruj_zalacznik_roczny` wymaga daty w roku panelu."""
+    Dokument bez daty da się dostać tylko przez rejestrację bez
+    `data_dokumentu`; załącznik roczny z okna i ze strony takiej daty zawsze
+    dostaje (`klienci.polecenia.zarejestruj_zalacznik_roczny_z_bajtow`)."""
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     _zarejestruj(conn, _plik(tmp_path, "bez-daty.pdf", b"C"), data_dokumentu=None)
 

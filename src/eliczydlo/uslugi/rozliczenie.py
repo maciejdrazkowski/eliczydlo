@@ -1472,6 +1472,11 @@ def _miesiac_trwa(okres: str) -> bool:
     return okres >= f"{_dzis():%Y-%m}"
 
 
+def _poza_zakresem(cfg: Konfiguracja, okres: str) -> bool:
+    """`True`, gdy miesiąc `okres` ('RRRR-MM') leży przed początkiem prowadzonej księgi."""
+    return okres < cfg.data_rozpoczecia.strftime("%Y-%m")
+
+
 def stan_miesiaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> StanRozliczenia:
@@ -1521,7 +1526,7 @@ def stan_miesiaca(
         okres_obrotowy_miesiaca(conn, okres) if ksiegi_handlowe else None
     )
     zamkniety = czy_miesiac_zamkniety(cfg, conn, okres)
-    poza_zakresem = okres < cfg.data_rozpoczecia.strftime("%Y-%m")
+    poza_zakresem = _poza_zakresem(cfg, okres)
 
     problemy_1 = _problemy_dokumenty(cfg, conn, okres, rok)
     problemy_2 = _problemy_bank(conn, okres)
@@ -1723,6 +1728,13 @@ def waliduj_gotowosc_miesiaca(
             f"Miesiąc {okres} jeszcze trwa. Zamknięcie pieczętuje księgę za cały miesiąc, więc "
             "możliwe jest dopiero po jego końcu. Tej odmowy nie obchodzi nawet `--mimo-ostrzezen`.",
             kod="rozliczenie.miesiac_trwa",
+        )
+    if _poza_zakresem(cfg, okres):
+        # Jak wyżej: poza podziałem na blokady, bo księgi za ten miesiąc nie ma i nie ma czego pieczętować.
+        raise RozliczenieError(
+            f"Miesiąc {okres} jest przed początkiem prowadzonej księgi ({cfg.data_rozpoczecia.isoformat()}). "
+            "Nie ma w nim czego zamknąć, a pieczęci nie da się cofnąć. Tej odmowy nie obchodzi `--mimo-ostrzezen`.",
+            kod="rozliczenie.miesiac_poza_zakresem",
         )
     blokujace = tuple(
         p for p in stan_miesiaca(cfg, conn, okres).problemy if p.blokuje_zamkniecie
@@ -2381,11 +2393,11 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
         wynik = dane.wynik
         pit = PozycjaWyliczenia(
             nazwa="PIT-36L",
-            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
+            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_do_zaplaty)} zł",
             podstawa_tekst=f"{formatuj_kwote(wynik.dochod_narastajaco)} zł",
             odliczenia_tekst=f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł",
             zastrzezenie=dane.zastrzezenie_zaliczki,
-            kwota=wynik.zaliczka_biezaca,
+            kwota=wynik.zaliczka_do_zaplaty,
             podstawa=wynik.dochod_narastajaco,
             odliczenia=dane.odliczenie_skladki_zdrowotnej,
         )
@@ -2404,7 +2416,7 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     razem: Decimal | None = None
     kwota_vat = kwoty_vat[0]
     if dane is not None and kwota_vat is not None:
-        razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + kwota_vat
+        razem = dane.wynik.zaliczka_do_zaplaty + dane.wynik.skladka_zdrowotna + kwota_vat
     razem_tekst = _KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł"
     wersja = rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01"))
 
@@ -4019,14 +4031,14 @@ def _platnosci_miesiaca_jdg(
         pit = ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
             nazwa="PIT-36L",
-            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
+            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_do_zaplaty)} zł",
             termin=termin_pit_zus,
             odbiorca=odbiorca_urzedu,
             rachunek=mikrorachunek,
             tytul_przelewu=_tytul_zaliczki_pit(cfg, conn, okres, nip),
             zaplacono_tekst=f"{formatuj_kwote(wplacono_pit)} zł",
-            status=_status_zobowiazania(wynik.zaliczka_biezaca, wplacono_pit),
-            kwota=wynik.zaliczka_biezaca,
+            status=_status_zobowiazania(wynik.zaliczka_do_zaplaty, wplacono_pit),
+            kwota=wynik.zaliczka_do_zaplaty,
             zaplacono=wplacono_pit,
         )
 
@@ -4107,9 +4119,9 @@ def _platnosci_miesiaca_jdg(
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     else:
-        razem = wynik.zaliczka_biezaca + skladka_kwota + kwota_vat + kwota_zus + kwota_spolecznie
+        razem = wynik.zaliczka_do_zaplaty + skladka_kwota + kwota_vat + kwota_zus + kwota_spolecznie
         pozostalo = (
-            max(wynik.zaliczka_biezaca - wplacono_pit, Decimal("0"))
+            max(wynik.zaliczka_do_zaplaty - wplacono_pit, Decimal("0"))
             + max(skladka_kwota - wplacono_skladka, Decimal("0"))
             + max(kwota_vat - wplacono_vat, Decimal("0"))
             + max(kwota_zus - wplacono_zus, Decimal("0"))
@@ -4233,6 +4245,10 @@ class PodsumowanieZamkniecia:
     #: wartości nie ma, zostawia napis usługi — nieznane nie staje się zerem.
     kwoty_dec: tuple[Decimal | None, ...] = ()
     razem: Decimal | None = None
+    #: Furtka „Domknij mimo ostrzeżeń”: blokady są, a WSZYSTKIE są obchodzalne. Obliczona tutaj, bo
+    #: ekran nie sprawdza obchodzalności sam. `problemy_obchodzalne` to te blokady; pusta, gdy furtki nie ma.
+    furtka: bool = False
+    problemy_obchodzalne: tuple[Problem, ...] = ()
 
 
 def _katalog_konfiguracji(cfg: Konfiguracja, klucz: str) -> Path | None:
@@ -4627,6 +4643,16 @@ def podsumowanie_zamkniecia(
         pusty = okres not in kpir_widok.miesiace_dostepne(conn, rok)
         wersja_regul = rejestr_regul.wersja_regul(date(rok, miesiac, 1))
 
+    blokujace = tuple(p for p in stan.problemy if p.blokuje_zamkniecie)
+    furtka = (
+        bool(blokujace)
+        and not stan.mozna_zamknac
+        and not stan.zamkniety
+        and not stan.poza_zakresem_ksiegi
+        and not _miesiac_trwa(okres)
+        and all(p.obchodzalna for p in blokujace)
+    )
+
     return PodsumowanieZamkniecia(
         okres=okres,
         okres_obrotowy_id=None if okres_obrotowy is None else okres_obrotowy.id,
@@ -4646,6 +4672,8 @@ def podsumowanie_zamkniecia(
         ostrzezenie_regul=ostrzezenie_regul,
         kwoty_dec=kwoty_dec,
         razem=razem,
+        furtka=furtka,
+        problemy_obchodzalne=blokujace if furtka else (),
     )
 
 

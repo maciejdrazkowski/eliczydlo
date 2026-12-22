@@ -246,9 +246,9 @@ def zapomnij_o_encji(
 ) -> None:
     """Usuwa wpis rejestru dla WŁASNEGO dokumentu faktury sprzedaży.
 
-    Zgłoszenie robocze (szkic, który nie wyszedł z programu) usuwa się bez
-    ograniczeń: wznowienie przerwanego szkicu buduje XML na nowo i ma inne
-    bajty. Ten sam kompromis, co DELETE+INSERT na pozycjach faktury w
+    Szkic bez otwartej próby wysyłki usuwa się bez ograniczeń: wznowienie
+    przerwanego szkicu buduje XML na nowo i ma inne bajty. Szkic z otwartą
+    próbą mógł dojść do KSeF, więc bramka traktuje go jak wysłany. Ten sam kompromis, co DELETE+INSERT na pozycjach faktury w
     `faktury/wystaw.py`. Faktura, która ma już numer i weszła do ksiąg albo
     JPK, nie znika przed przedawnieniem zobowiązania: bramka
     `podatki.przechowywanie` odmawia z przepisem i datą, od której wolno.

@@ -1135,9 +1135,9 @@ def zalaczniki_roku(
     dopuszczenie go znaczyłoby „na pewno dokument tego roku”, czyli
     dokładnie ten sam błąd, tylko z drugiej strony.
 
-    Plik dorzucony przyciskiem `⊕ Dodaj załącznik` dostaje datę podaną
-    przez człowieka w roku panelu (`klienci.polecenia
-    .zarejestruj_zalacznik_roczny`), więc na tę listę wraca. Dokument
+    Załącznik roczny dorzucony przyciskiem `⊕ Dodaj załącznik` dostaje
+    datę podaną przez człowieka w roku panelu (`klienci.polecenia
+    .zarejestruj_zalacznik_roczny_z_bajtow`), więc tę listę zasila. Dokument
     dodany bez daty ląduje w rejestrze z `data_dokumentu IS NULL` i tej
     listy nie zasila.
 

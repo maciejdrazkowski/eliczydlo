@@ -257,6 +257,12 @@ def dopasuj_i_eksportuj(
         )
 
 
+@dataclass(frozen=True)
+class WynikRozstrzygniecia:
+    eksport: list[Path]  # pliki wyciągów po regeneracji eksportu
+    uwagi: str  # dopiski kontroli zakupu (art. 108g, 105a) dla wskazanej faktury; "" gdy nie ma czego pokazać
+
+
 def zatwierdz_dopasowanie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -268,7 +274,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: Decimal | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
-) -> tuple[list[Path], str]:
+) -> WynikRozstrzygniecia:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
     Bank/CLI `bank rozstrzygnij --pozycja ... --faktura-sprzedaz/-zakup
@@ -297,8 +303,12 @@ def zatwierdz_dopasowanie(
             kwota_waluty=kwota_waluty,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
         )
-        uwagi = bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id) if typ == "zakup" else ""
-        return eksportuj_wyciagi(cfg, conn), uwagi
+        uwagi = (
+            bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id)
+            if typ == "zakup"
+            else ""
+        )
+        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi=uwagi)
 
 
 def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> list[Path]:
@@ -756,24 +766,42 @@ def _pozycja_do_decyzji(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Ro
     return wiersz
 
 
-def _kwota_zdrowotnej(tekst: str | None, przelew: Decimal) -> Decimal:
-    """Składka zdrowotna z przelewu na rachunek składkowy ZUS. Bez wartości
-    domyślnej: przelew zwykle obejmuje też składki społeczne, więc cała jego
-    kwota nie jest zdrowotną. Dodatnia i nie większa od przelewu; równa
-    całemu przelewowi jest dozwolona."""
+def _rodzaj_zus(cfg: Konfiguracja, korekta_rodzaju: str | None) -> str:
+    """Rodzaj wpłaty z przelewu na rachunek składkowy ZUS. Program nie zna płatnika, więc rodzaju nie zgaduje:
+    podaje go właściciel, a spisu dopuszczalnych rodzajów pilnuje forma podmiotu."""
+    from eliczydlo.bank import reguly as bank_reguly
+
+    dozwolone = bank_reguly.rodzaje_zus_dla_formy(cfg.forma_prawna)
+    if korekta_rodzaju is None:
+        raise BankError(
+            "Przelew na rachunek składkowy ZUS może obejmować składki różnych rodzajów. Podaj rodzaj: "
+            f"{', '.join(dozwolone)}.",
+            kod="bank.propozycja_rodzaj_wplaty",
+        )
+    if korekta_rodzaju not in dozwolone:
+        raise BankError(
+            f"Rodzaj {korekta_rodzaju} nie idzie na rachunek składkowy ZUS tej formy podmiotu. "
+            f"Dopuszczalne: {', '.join(dozwolone)}.",
+            kod="bank.propozycja_rodzaj_wplaty",
+        )
+    return korekta_rodzaju
+
+
+def _kwota_skladki(tekst: str | None, przelew: Decimal) -> Decimal:
+    """Kwota składki wskazanego rodzaju z przelewu na rachunek składkowy ZUS. Wpłata obejmuje cały przelew,
+    więc kwota musi być równa przelewowi: przy kilku składkach w jednym przelewie reszta nie miałaby gdzie się
+    zapisać, a program nie zgaduje podziału."""
     if tekst is None:
         raise BankError(
-            "Przelew na rachunek składkowy ZUS może obejmować kilka składek. Podaj kwotę "
-            "składki zdrowotnej — program nie przyjmuje za nią całego przelewu.",
+            "Podaj kwotę składki tego rodzaju z przelewu. Program nie przyjmuje kwoty za nią ani nie zgaduje podziału.",
             kod="bank.propozycja_brak_kwoty_zdrowotnej",
         )
     kwota = parsuj_kwote(tekst)
-    if kwota <= 0:
-        raise BankError("Kwota składki zdrowotnej musi być dodatnia.", kod="bank.propozycja_kwota_zdrowotnej")
-    if kwota > przelew:
+    if kwota != przelew:
         raise BankError(
-            f"Składka zdrowotna ({kwota} zł) nie może być większa niż cały przelew ({przelew} zł).",
-            kod="bank.propozycja_kwota_zdrowotnej",
+            f"Kwota składki ({kwota} zł) różni się od przelewu ({przelew} zł). Przelew z kilkoma składkami "
+            "tą drogą nie wchodzi do ewidencji: program nie dzieli go i nie zostawia reszty bez wpłaty.",
+            kod="bank.propozycja_kwota_skladki",
         )
     return kwota
 
@@ -959,15 +987,8 @@ def zatwierdz_propozycje(
                         kod="bank.propozycja_waluta",
                     )
                 if propozycja.rodzaj == "zus":
-                    if korekta_rodzaju not in (None, "skladka_zdrowotna"):
-                        raise BankError(
-                            "Wpłata na rachunek składkowy proponowana jest jako "
-                            "składka zdrowotna; innego rodzaju wpłaty program na "
-                            "ten rachunek nie prowadzi.",
-                            kod="bank.propozycja_rodzaj_wplaty",
-                        )
-                    rodzaj_wplaty_koncowy = "skladka_zdrowotna"
-                    kwota_wplaty = _kwota_zdrowotnej(kwota_zdrowotnej_tekst, propozycja.kwota)
+                    rodzaj_wplaty_koncowy = _rodzaj_zus(cfg, korekta_rodzaju)
+                    kwota_wplaty = _kwota_skladki(kwota_zdrowotnej_tekst, propozycja.kwota)
                 else:
                     if kwota_zdrowotnej_tekst is not None:
                         raise BankError(
@@ -976,11 +997,12 @@ def zatwierdz_propozycje(
                             kod="bank.kwota_zdrowotnej_niepotrzebna",
                         )
                     rodzaj_wplaty_koncowy = korekta_rodzaju or propozycja.rodzaj_wplaty
-                    if rodzaj_wplaty_koncowy not in bank_reguly.RODZAJE_WPLAT_PODATKU:
+                    dozwolone = bank_reguly.rodzaje_podatku_dla_formy(cfg.forma_prawna)
+                    if rodzaj_wplaty_koncowy not in dozwolone:
                         raise BankError(
-                            "Rodzaj wpłaty podatku nie da się odczytać z tytułu przelewu. "
-                            "Podaj go przy zatwierdzeniu — dopuszczalne: "
-                            f"{', '.join(bank_reguly.RODZAJE_WPLAT_PODATKU)}.",
+                            "Rodzaj wpłaty podatku nie da się odczytać z tytułu przelewu albo nie pasuje do formy "
+                            "podmiotu. Podaj go przy zatwierdzeniu — dopuszczalne: "
+                            f"{', '.join(dozwolone)}.",
                             kod="bank.propozycja_rodzaj_wplaty",
                         )
                     kwota_wplaty = propozycja.kwota
@@ -1009,17 +1031,32 @@ def zatwierdz_propozycje(
                 else:
                     uwagi = f"propozycja bankowa — pozycja wyciągu #{pozycja_id}: {propozycja.opis}"
                     if propozycja.rodzaj == "zus":
-                        uwagi += f"; przelew {propozycja.kwota} zł, składka zdrowotna {kwota_wplaty} zł"
-                    wplata_id = uslugi_podatki.zapisz_wplate(
-                        cfg,
-                        conn,
-                        kontekst=kontekst,
-                        rodzaj=rodzaj_wplaty_koncowy,
-                        data_tekst=data_koncowa,
-                        okres=okres_koncowy,
-                        kwota_tekst=str(kwota_wplaty),
-                        uwagi=uwagi,
-                    )
+                        uwagi += f"; przelew {propozycja.kwota} zł, {rodzaj_wplaty_koncowy} {kwota_wplaty} zł"
+                    if rodzaj_wplaty_koncowy == "skladki_zus_platnika":
+                        # Składki płatnika zapisuje ta sama usługa co ekran DRA: wpłata z okresem DRA, rejestrem
+                        # składek i, gdzie zasady tego wymagają, dekretem (spółka) albo kol. 15 (JDG).
+                        from eliczydlo.uslugi import place as uslugi_place
+
+                        wplata_id = uslugi_place.zaplac_skladki_platnika(
+                            cfg,
+                            conn,
+                            kontekst=kontekst,
+                            okres=okres_koncowy,
+                            data_tekst=data_koncowa,
+                            kwota_tekst=str(kwota_wplaty),
+                            uwagi=uwagi,
+                        ).wplata_id
+                    else:
+                        wplata_id = uslugi_podatki.zapisz_wplate(
+                            cfg,
+                            conn,
+                            kontekst=kontekst,
+                            rodzaj=rodzaj_wplaty_koncowy,
+                            data_tekst=data_koncowa,
+                            okres=okres_koncowy,
+                            kwota_tekst=str(kwota_wplaty),
+                            uwagi=uwagi,
+                        )
                 _powiaz_wplate(conn, wplata_id, pozycja_id)
 
             bank_reguly.zapisz_decyzje(

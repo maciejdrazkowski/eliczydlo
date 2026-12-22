@@ -97,10 +97,15 @@ def test_nabywca_czynny_dostaje_ostrzezenie_z_gotowym_tytulem(conn):
     _wykaz(conn, NIP_A, "Czynny")
     pozycja = _przelew(conn, "-24600.00", "Przelew za FZ/1")
 
+    obowiazek = dop.obowiazek_108g(conn, nip=NIP_A, nr_ksef="KSEF-A", data_platnosci=DZIEN)
     kandydat = dop.dopasuj_pozycje(conn, pozycja)
 
+    # Stan „tak” daje konkretne zdanie o obowiązku; „nieustalony” też zawiera „art. 108g”, więc
+    # sama obecność tej frazy nie dowodzi stanu „tak”.
+    assert obowiazek.stan == "tak"
     assert kandydat is not None
-    assert "art. 108g" in kandydat.powod
+    assert "musi zawierać numer KSeF (art. 108g ustawy o VAT)" in kandydat.powod
+    assert "Nie wiadomo" not in kandydat.powod
     assert f"tytuł: {TYTUL_FZ1}" in kandydat.powod
 
 
@@ -270,7 +275,10 @@ def test_wpis_wykazu_na_dzien_zapisuje_sie_z_request_id(tmp_path):
     db.migruj(conn)
     oznacz_podmiot(conn)
 
+    zapytania: list[httpx.Request] = []
+
     def odpowiedz(request: httpx.Request) -> httpx.Response:
+        zapytania.append(request)
         return httpx.Response(
             200,
             json={
@@ -292,6 +300,8 @@ def test_wpis_wykazu_na_dzien_zapisuje_sie_z_request_id(tmp_path):
             cfg, conn, NIP_A, DZIEN, kontekst=kontekst_testowy("test 108g"), client=client
         )
 
+    # Wykaz pyta na dzień płatności (parametr `date`), nie na dzisiejszy dzień.
+    assert [z.url.params["date"] for z in zapytania] == ["2027-01-04"]
     assert kontrahenci_cache.status_na_dzien(conn, NIP_A, DZIEN) == "Zwolniony"
     (request_id,) = conn.execute(
         "SELECT request_id FROM status_vat_dostawcy_na_dzien WHERE nip = ?", (NIP_A,)
@@ -322,10 +332,51 @@ def test_usluga_rozstrzygniecia_zwraca_uwage_108g_dla_recznie_wskazanej_faktury(
     _wykaz(conn, NIP_A, "Czynny")
     pozycja = _przelew(conn, "-24600.00", "Przelew bez numeru")
 
-    eksport, uwagi = uslugi_bank.zatwierdz_dopasowanie(
+    wynik = uslugi_bank.zatwierdz_dopasowanie(
         cfg, conn, pozycja, faktura_id=faktura, typ="zakup", kontekst=kontekst
     )
 
-    assert eksport == []
-    assert "art. 108g" in uwagi
-    assert f"tytuł: {TYTUL_FZ1}" in uwagi
+    assert wynik.eksport == []
+    assert "art. 108g" in wynik.uwagi
+    assert f"tytuł: {TYTUL_FZ1}" in wynik.uwagi
+
+
+def _cfg_eksportu(tmp_path: Path):
+    from eliczydlo.core.config import Konfiguracja
+
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "Testowa", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+        },
+    )
+
+
+def test_rozstrzygniecie_zakupu_zwraca_uwage_108g_dla_klientow(conn, tmp_path):
+    # Usługa oddaje dopisek kontroli zakupu po zapisie; CLI, strona i okno pokazują ten sam tekst.
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _wykaz(conn, NIP_A, "Czynny")
+    pozycja = _przelew(conn, "-24600.00", "Przelew bez numeru")
+
+    wynik = uslugi_bank.zatwierdz_dopasowanie(
+        _cfg_eksportu(tmp_path),
+        conn,
+        pozycja,
+        faktura_id=faktura,
+        typ="zakup",
+        kontekst=kontekst_testowy("test 108g"),
+    )
+
+    # Ręcznie: płatność 24 600,00 zł = brutto faktury 24 600,00 zł, zapłata 4.01.2027, wykaz „Czynny” na ten dzień,
+    # więc obowiązek art. 108g wychodzi „tak” i tytuł bez numeru KSeF dostaje dopisek.
+    assert "musi zawierać numer KSeF (art. 108g ustawy o VAT)" in wynik.uwagi
+    assert f"tytuł: {TYTUL_FZ1}" in wynik.uwagi
+    assert not wynik.uwagi.startswith("; ")
