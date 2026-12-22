@@ -13702,9 +13702,14 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     rachunek=args.rachunek,
                     tytul_przelewu=args.tytul,
                     dokument_zaplaty=args.dokument_zaplaty,
+                    dokument_ma_numer_korekty=args.dokument_ma_numer_korekty,
                 )
                 if rozliczenie.ma_prawo_odliczenia:
-                    skutek = f"odliczenie w okresie {rozliczenie.okres_vat}, wiersz rejestru {rozliczenie.rejestr_zakup_id}"
+                    skutek = (
+                        f"odliczenie w okresie {rozliczenie.okres_vat}, wiersz rejestru {rozliczenie.rejestr_zakup_id}"
+                        if rozliczenie.rejestr_zakup_id is not None
+                        else "korekty po zapłacie znoszą się nawzajem, bez wiersza rejestru"
+                    )
                 else:
                     skutek = f"bez odliczenia, koszt w KPiR, wpis {rozliczenie.kpir_wpis_id}"
                 print(
@@ -24586,6 +24591,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="zwrot albo dopłata różnicy zwrotu z korekty faktury zapłaconej z odliczeniem (wiersz rejestru VAT w okresie przepływu)",
     )
     rr_rozlicz.add_argument("--id", required=True, type=int, help="numer korekty RR (`rr lista`)")
+    rr_rozlicz.add_argument(
+        "--dokument-ma-numer-korekty",
+        action="store_true",
+        help="potwierdzam, że dokument dopłaty albo zwrotu niesie numer i datę korekty (art. 116 ust. 6c ustawy o VAT)",
+    )
     rr_rozlicz.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień zwrotu przez rolnika albo dopłaty")
     rr_rozlicz.add_argument(
         "--rachunek", default=None, help="numer NRB, na który poszła dopłata (bez rachunku rolnika dopłata nie daje odliczenia)"

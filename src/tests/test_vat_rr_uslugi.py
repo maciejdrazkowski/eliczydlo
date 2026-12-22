@@ -887,6 +887,7 @@ def _rozlicz(cfg, conn, korekta_id: int, **zmiany):
         rachunek=None,
         tytul_przelewu=None,
         dokument_zaplaty=None,
+        dokument_ma_numer_korekty=False,
         dzisiaj=date(2027, 6, 1),
     )
     dane.update(zmiany)

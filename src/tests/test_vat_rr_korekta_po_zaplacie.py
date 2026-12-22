@@ -119,6 +119,7 @@ def _rozlicz(cfg, conn, korekta_id: int, **zmiany):
         rachunek=None,
         tytul_przelewu=None,
         dokument_zaplaty=None,
+        dokument_ma_numer_korekty=False,
         dzisiaj=date(2027, 6, 1),
     )
     dane.update(zmiany)
@@ -271,12 +272,48 @@ def test_faktura_bez_odliczenia_nie_ma_zwrotu_do_rozliczenia(cfg, conn):
         _rozlicz(cfg, conn, korekta.id, tytul_przelewu=_tytul_korekty("RR/2027/0002", date(2027, 4, 25)))
 
 
-def test_druga_korekta_po_zaplacie_czeka_na_rozliczenie_pierwszej(cfg, conn):
+def test_druga_korekta_po_zaplacie_nie_czeka_na_rozliczenie_pierwszej(cfg, conn):
+    # Każda korekta ma własne rozliczenie, więc druga przechodzi bez rozliczenia pierwszej (brak odmowy).
     wynik = _zaplacona_z_odliczeniem(cfg, conn)
     _korekta(cfg, conn, wynik.id, ilosc="6")
+    druga = _korekta(cfg, conn, wynik.id, ilosc="7", data=date(2027, 4, 26))
+    assert druga.netto_po == Decimal("7000.00")
 
-    with pytest.raises(NieprawidloweDaneError, match="nie ma jeszcze rozliczenia"):
-        _korekta(cfg, conn, wynik.id, ilosc="7", data=date(2027, 4, 26))
+
+def test_korekty_znoszace_sie_nawzajem_zamykaja_sie_bez_wiersza_rejestru(cfg, conn):
+    # Ręcznie: zapłata z odliczeniem, netto 10 000 zł, zwrot 700 zł. Korekta do 8 szt. (netto 8 000, zwrot 560) i potem
+    # do 10 szt. (netto 10 000, zwrot 700): zmiany −2 000 / −140 i +2 000 / +140 znoszą się. Bez przepływu rejestr
+    # zostaje 10 000 / 700. Wspólne rozliczenie drugiej korekty zamyka obie bez wiersza rejestru.
+    wynik = _zaplacona_z_odliczeniem(cfg, conn)
+    _korekta(cfg, conn, wynik.id, ilosc="8")
+    druga = _korekta(cfg, conn, wynik.id, ilosc="10", data=date(2027, 4, 26))
+    assert [tuple(w) for w in conn.execute(
+        "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = ?", ("RR/2027/0001",)
+    ).fetchall()] == [("10000.00", "700.00")]
+
+    rozliczenie = _rozlicz(cfg, conn, druga.id)
+    assert rozliczenie.rejestr_zakup_id is None
+    assert [tuple(w) for w in conn.execute(
+        "SELECT data_przeplywu FROM faktura_rr WHERE korygowana_id = ?", (wynik.id,)
+    ).fetchall()] == [("2027-05-03",), ("2027-05-03",)]
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup WHERE dowod_zakupu LIKE 'RR/2027/000%'").fetchone()[0] == 1
+
+
+def test_zwrot_gotowka_zdejmuje_z_kpir_dopłate_gotowka_bez_zmiany_odliczenia(cfg, conn):
+    # Ręcznie (N2): zapłata z odliczeniem, netto 10 000, zwrot 700, rejestr 10 000 / 700. Dopłata gotówką do 11 000 zł
+    # netto (zwrot 770): +1 000 / +70. Rozliczona bez rachunku, więc bez odliczenia: 70 zł wchodzi w koszt KPiR.
+    # Zwrot do 10 000 zł netto (zwrot 700): −1 000 / −70. Nieodliczona część zwrotu (70 zł) schodzi z kosztu KPiR,
+    # a rejestr zostaje 10 000 / 700. KPiR w kwietniu: 10 000 + 1 000 + 70 − 1 000 − 70 = 10 000 zł.
+    wynik = _zaplacona_z_odliczeniem(cfg, conn)
+    doplata = _korekta(cfg, conn, wynik.id, ilosc="11")
+    _rozlicz(cfg, conn, doplata.id, data_przeplywu=date(2027, 4, 30))
+    zwrot = _korekta(cfg, conn, wynik.id, ilosc="10", data=date(2027, 4, 26))
+    _rozlicz(cfg, conn, zwrot.id, data_przeplywu=date(2027, 5, 3))
+
+    assert [tuple(w) for w in conn.execute(
+        "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = ?", ("RR/2027/0001",)
+    ).fetchall()] == [("10000.00", "700.00")]
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10000")
 
 
 def test_korekta_rolnika_wskazanego_w_ksef_odmawia(cfg, conn):

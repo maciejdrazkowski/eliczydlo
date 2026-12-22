@@ -13422,6 +13422,7 @@ def rozlicz_korekte_rr(
     rachunek: str | None,
     tytul_przelewu: str | None,
     dokument_zaplaty: str | None,
+    dokument_ma_numer_korekty: bool,
 ) -> uslugi_vat_rr.WynikRozliczeniaKorektyRR:
     """Zwrot albo dopłata różnicy zwrotu z korekty faktury zapłaconej z odliczeniem: ta sama usługa co
     `rr rozlicz-korekte`, okno i strona."""
@@ -13429,6 +13430,7 @@ def rozlicz_korekte_rr(
         cfg,
         conn,
         kontekst=kontekst,
+        dokument_ma_numer_korekty=dokument_ma_numer_korekty,
         korekta_id=korekta_id,
         data_przeplywu=data_przeplywu,
         rachunek=rachunek,
