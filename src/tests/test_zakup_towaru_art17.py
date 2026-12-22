@@ -359,6 +359,35 @@ def _wycofaj(cfg, conn, faktura_id, *, data="2026-11-03", powod="błędna kwota 
     )
 
 
+def test_wycofanie_dostawy_przyjetej_jako_srodek_to_odmowa_bez_zapisu(cfg, conn):
+    """Zakup przyjęty jako środek trwały nie ma storna: program nie cofa odpisów amortyzacyjnych, więc odmawia
+    i nic nie zapisuje. Liczby ręcznie: netto 10 000,00 zł, VAT 2 300,00 zł, środek 12 300,00 zł (netto + VAT nieodliczony)."""
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    wynik = _dodaj(cfg, conn)
+    conn.execute(
+        "UPDATE rejestr_vat_zakup SET srodek_trwaly = 1 WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,)
+    )
+    uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        nazwa="Ploter",
+        kst="491",
+        data_przyjecia=date(2026, 10, 5),
+        wartosc_poczatkowa=Decimal("12300.00"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="jest w ewidencji środków trwałych"):
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+    assert conn.execute(
+        "SELECT anulowany_powod FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone() == (None,)
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
+
+
 def test_wycofanie_dostawy_znakuje_wiersze_i_stornuje_koszt_w_kpir(cfg, conn):
     wynik = _dodaj(cfg, conn)
 

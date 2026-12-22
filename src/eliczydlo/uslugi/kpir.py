@@ -299,6 +299,7 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
           JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
           JOIN kpir_wpis k ON k.zrodlo_typ = 'faktura_zakupu' AND k.zrodlo_id = f.id
          WHERE r.srodek_trwaly = 1
+           AND r.anulowany_powod IS NULL
            AND CAST(f.netto AS REAL) > 0
            AND CAST(k.kol12_zakup_towarow AS REAL) = 0
            AND CAST(k.kol13_koszty_uboczne_zakupu AS REAL) = 0
@@ -1612,7 +1613,7 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
         """
         SELECT r.prawo_do_odliczenia, r.proporcja_odliczenia
           FROM rejestr_vat_zakup r
-         WHERE r.faktura_zakupu_id = ? AND r.srodek_trwaly = 1
+         WHERE r.faktura_zakupu_id = ? AND r.srodek_trwaly = 1 AND r.anulowany_powod IS NULL
         """,
         (faktura_zakupu_id,),
     ).fetchone()
