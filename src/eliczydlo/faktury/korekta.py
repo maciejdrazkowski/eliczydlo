@@ -29,6 +29,7 @@ from eliczydlo.faktury.model import (
     PozycjaFaktury,
     RodzajKorygowanej,
     TypKorekty,
+    podsumuj_rozliczenie,
 )
 
 _GROSZ = Decimal("0.01")
@@ -123,6 +124,21 @@ def _sprawdz_naglowek(
     return 1 if typ_korekty == 1 else 2
 
 
+def _sprawdz_rozliczenie_po_korekcie(korygowana: DaneFaktury, nowe_netto: Mapping[int, Decimal]) -> Decimal:
+    """Odmowa, gdy zaliczki przekraczają CAŁE zamówienie po korekcie. KOR_ROZ niesie same zmienione wiersze, więc
+    na nich zaliczek nie wolno sprawdzać: stawka bez zmienionego wiersza wyglądałaby na przekroczoną. Zwraca kwotę
+    pozostałą do zapłaty przed korektą (`P_15ZK`), czyli brutto całej faktury rozliczeniowej."""
+    po_pelne = tuple(
+        replace(pozycja, cena_netto=nowe_netto[lp] / pozycja.ilosc) if lp in nowe_netto else pozycja
+        for lp, pozycja in enumerate(korygowana.pozycje, start=1)
+    )
+    try:
+        podsumuj_rozliczenie(po_pelne, korygowana.rozliczone_zaliczki, korygowana.data_sprzedazy)
+    except ValueError as blad:
+        raise FakturyError(str(blad), kod="faktury.korekta_niedozwolona") from blad
+    return korygowana.brutto
+
+
 def _dane_korekty(
     korygowana: DaneFaktury,
     *,
@@ -131,6 +147,7 @@ def _dane_korekty(
     typ: TypKorekty,
     rodzaj: RodzajKorygowanej,
     zaliczka_przed: DaneZaliczki | None,
+    kwota_przed: Decimal | None = None,
 ) -> DaneKorekty:
     try:
         return DaneKorekty(
@@ -141,6 +158,7 @@ def _dane_korekty(
             nr_ksef_korygowanej=nr_ksef_korygowanej,
             rodzaj_korygowanej=rodzaj,
             zaliczka_przed=zaliczka_przed,
+            kwota_przed=kwota_przed,
         )
     except ValueError as blad:
         raise FakturyError(str(blad), kod="faktury.korekta_niedozwolona") from blad
@@ -378,6 +396,7 @@ def przygotuj_korekte(
         okres_obowiazku=okres_obowiazku,
         typ_1_mozliwy=typ_1_mozliwy,
     )
+    kwota_przed = _sprawdz_rozliczenie_po_korekcie(korygowana, nowe_netto) if rodzaj == "ROZ" else None
     korekta = _dane_korekty(
         korygowana,
         nr_ksef_korygowanej=nr_ksef_korygowanej,
@@ -385,6 +404,7 @@ def przygotuj_korekte(
         typ=typ,
         rodzaj=rodzaj,
         zaliczka_przed=None,
+        kwota_przed=kwota_przed,
     )
 
     def zbuduj_dane(numer: str) -> DaneFaktury:

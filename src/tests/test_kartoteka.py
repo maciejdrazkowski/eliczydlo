@@ -269,11 +269,11 @@ def test_szablon_pozycje_wymagaja_ksztaltu_formularza(conn):
     assert [w["cena_netto"] for w in szablon.pozycje] == ["3000.00", "150,00"]
 
 
-@pytest.mark.parametrize("stawka", ["np I", "0 WDT"])
-def test_szablon_odmawia_stawki_z_pytaniem_ktorego_szablon_nie_niesie(conn, stawka):
-    """np I pyta, czy nabywca rozlicza podatek, a 0 WDT, czy wystawiający jest pośrednikiem. Szablon nie
-    ma na to pól, więc plan z niego odmówiłby przy każdym terminie. Odmowa przy zapisie szablonu, bez zapisu.
-    Bez poprawki szablon z tą stawką przechodzi i zapisuje się."""
+@pytest.mark.parametrize("stawka", ["0 WDT", "0 EX", "np I", "np II"])
+def test_szablon_odmawia_wszystkich_stawek_zagranicznych(conn, stawka):
+    """Plan z szablonu idzie zawsze do nabywcy z Polski (NIP), a stawka zagraniczna wymaga nabywcy spoza kraju,
+    więc każdy taki plan odmówiłby przy zatwierdzeniu. Odmowa przy zapisie szablonu, bez zapisu. Bez poprawki
+    szablon z `0 EX` albo `np II` przechodzi i zapisuje się."""
     with pytest.raises(ValueError, match="Pozycja 2 szablonu: stawka"):
         _szablon(conn, pozycje=(_wiersz(), _wiersz(nazwa="Eksport", stawka=stawka)))
     assert conn.execute("SELECT count(*) FROM szablon_cykliczny").fetchone()[0] == 0
