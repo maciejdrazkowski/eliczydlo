@@ -1853,7 +1853,7 @@ def odbiorca_urzedu_skarbowego(
     return nazwa if nazwa is not None else komunikat
 
 
-def _nazwa_i_symbol_zaliczki_pit(
+def nazwa_i_symbol_zaliczki_pit(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, sp_cywilna: bool
 ) -> tuple[str, str]:
     """Nazwa i symbol wiersza zaliczki PIT z formy profilu za `okres`: liniowy PIT-36L i PPL, skala PIT-36 i PIT.
@@ -2020,7 +2020,7 @@ def dane_platnosci(
         symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
         instrukcja_vat = powod_vat or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
 
-    nazwa_pit, symbol_pit = _nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=sp_cywilna)
+    nazwa_pit, symbol_pit = nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=sp_cywilna)
     kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(
         kwota_pit, wplacono_pit, termin_us
     )

@@ -2353,13 +2353,14 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     if _prowadzi_ksiegi(cfg):
         return _wyliczenia_miesiaca_ksiegi(cfg, conn, okres)
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
+    nazwa_pit, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=False)
     kwoty_vat = _kwoty_vat_wg_metody(conn, cfg, okres)
 
     if dane is None:
         # Odmowa `dane_zaliczki` zostaje w obu kartach jako myślnik z powodem: karta bez
         # kwoty nie może wyglądać jak karta z zerem ani zniknąć z listy.
         pit = PozycjaWyliczenia(
-            nazwa="PIT-36L",
+            nazwa=nazwa_pit,
             kwota_tekst=_KWOTA_NIEZNANA,
             podstawa_tekst=_KWOTA_NIEZNANA,
             odliczenia_tekst=_KWOTA_NIEZNANA,
@@ -2375,7 +2376,7 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     else:
         wynik = dane.wynik
         pit = PozycjaWyliczenia(
-            nazwa="PIT-36L",
+            nazwa=nazwa_pit,
             kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
             podstawa_tekst=f"{formatuj_kwote(wynik.dochod_narastajaco)} zł",
             odliczenia_tekst=f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł",
@@ -4081,17 +4082,18 @@ def _platnosci_miesiaca_jdg(
         if ryczalt
         else wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok).get(okres, Decimal("0"))
     )
+    nazwa_pit, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=False)
     pit: ZobowiazanieDoZaplaty | None
     if ryczalt:
         pit = _zaliczka_ryczaltu_kroku6(
             cfg, conn, okres, termin=termin_pit_zus, odbiorca=odbiorca_urzedu, rachunek=mikrorachunek
         )
     elif wynik is None:
-        pit = _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod_pit, wplacono_pit)
+        pit = _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_PIT, nazwa_pit, powod_pit, wplacono_pit)
     else:
         pit = ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
-            nazwa="PIT-36L",
+            nazwa=nazwa_pit,
             kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
             termin=termin_pit_zus,
             odbiorca=odbiorca_urzedu,
