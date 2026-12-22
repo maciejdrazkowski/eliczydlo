@@ -727,7 +727,7 @@ class EkranCit(QWidget):
         pytania = [("data_tekst", "Data ujęcia (RRRR-MM-DD)"), ("kwota_tekst", "Koszt: netto z VAT nieodliczonym (zł)"),
                    ("opis", "Opis")]
         if rodzaj == "leasing":
-            pytania += [("wartosc_tekst", "Wartość samochodu (zł)"),
+            pytania += [("wartosc_tekst", "Wartość samochodu z VAT nieodliczonym (zł)"),
                         ("czesc_tekst", "Część opłaty objęta limitem (zł)")]
         for klucz, pytanie in pytania:
             tekst, ok = QInputDialog.getText(self, "Nkup z limitu samochodu", pytanie)

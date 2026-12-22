@@ -17044,7 +17044,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="leasing spalinowego: emisja CO2 silnika w g/km",
     )
     cit_samochod_nkup.add_argument(
-        "--wartosc", default=None, help="leasing: wartość samochodu w złotych"
+        "--wartosc", default=None, help="leasing: wartość samochodu z VAT nieodliczonym w złotych"
     )
     cit_samochod_nkup.add_argument(
         "--czesc", default=None,
