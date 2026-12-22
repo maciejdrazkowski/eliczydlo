@@ -96,20 +96,26 @@ def _liczba_wierszy(napis: str | None) -> int:
     return int(napis)
 
 
-def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]:
-    """Stan zakończenia z configu i wykaz składników (tylko gdy data jest w configu i podmiot płaci PIT:
-    wykaz z art. 24 ust. 3a ustawy o PIT nie dotyczy spółki cywilnej). Czyta wyłącznie gotowe odczyty
-    `polecenia`; zapis idzie osobnymi trasami."""
+def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any, wyplacone_wspolnikom: str) -> dict[str, Any]:
+    """Stan zakończenia z configu i wykaz składników (tylko gdy data jest w configu i wykaz dotyczy podmiotu).
+    Spółka cywilna dostaje wykaz dopiero z kwotą wypłaconą wspólnikom z zapytania (art. 24 ust. 3a): program jej nie zna.
+    Czyta wyłącznie gotowe odczyty `polecenia`; zapis idzie osobnymi trasami."""
     stan = polecenia.pobierz_stan_zakonczenia(kon.cfg, kon.conn, kontekst=kontekst)
-    wykaz = (
-        polecenia.pobierz_wykaz_zakonczenia(kon.cfg, kon.conn, kontekst=kontekst)
-        if stan.data_zakonczenia is not None and stan.placi_pit
-        else ()
-    )
+    odczyt = None
+    kwota_podana = bool(wyplacone_wspolnikom.strip())
+    if stan.data_zakonczenia is not None and stan.wykaz_dotyczy and (kwota_podana or not stan.wymaga_kwoty_wspolnikom):
+        odczyt = polecenia.pobierz_wykaz_zakonczenia(
+            kon.cfg, kon.conn, kontekst=kontekst, wyplacone_wspolnikom=wyplacone_wspolnikom
+        )
+    wykaz = odczyt.skladniki if odczyt is not None else ()
     return {
         "data": stan.data_zakonczenia.isoformat() if stan.data_zakonczenia is not None else "",
         "konsekwencje": list(stan.konsekwencje),
-        "placi_pit": stan.placi_pit,
+        "wykaz_dotyczy": stan.wykaz_dotyczy,
+        "wymaga_kwoty_wspolnikom": stan.wymaga_kwoty_wspolnikom,
+        "wyplacone_wspolnikom_pole": wyplacone_wspolnikom,
+        "wykaz_gotowy": odczyt is not None,
+        "wyplacone_wspolnikom": odczyt.wyplacone_wspolnikom_zl if odczyt is not None else None,
         "kolumny_wykazu": _KOLUMNY_WYKAZU,
         "wykaz": [
             {
@@ -174,6 +180,7 @@ def _widok(
     liczba_wierszy: int = _WIERSZE_DOMYSLNIE,
     wynik: dict[str, str] | None = None,
     blad_formularza: dict[str, str] | None = None,
+    wyplacone_wspolnikom: str = "",
 ) -> dict[str, Any]:
     kontekst = kon.kontekst("remanenty: odczyt")
     dane = polecenia.pobierz_remanenty_roku(kon.cfg, kon.conn, rok, kontekst=kontekst)
@@ -239,7 +246,7 @@ def _widok(
         ],
         "liczba_wierszy": liczba_wierszy,
         "wiecej_wierszy": liczba_wierszy < _WIERSZE_MAKS,
-        "zakonczenie": _widok_zakonczenia(kon, kontekst),
+        "zakonczenie": _widok_zakonczenia(kon, kontekst, wyplacone_wspolnikom),
         "przeksztalcenie": _widok_przeksztalcenia(kon, kontekst),
     }
 
@@ -257,6 +264,7 @@ def remanenty(request: Request) -> Response:
             rok,
             remanent_id=request.query_params.get("remanent"),
             liczba_wierszy=_liczba_wierszy(request.query_params.get("wiersze")),
+            wyplacone_wspolnikom=request.query_params.get("wyplacone", ""),
         )
         return _strona(request, kon, "remanenty/strona.html", widok)
 

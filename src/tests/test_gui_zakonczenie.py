@@ -17,7 +17,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox, QPushButton  # noqa: E402
 
 from eliczydlo.core import config as core_config  # noqa: E402
 from eliczydlo.core import db  # noqa: E402
@@ -218,12 +218,12 @@ def test_zapis_spisu_zapisuje_remanent_koncowy_i_pokazuje_wartosc_i_vat(
     assert stawki == ["23", "8"]
 
 
-def test_spolka_cywilna_z_data_zapisuje_spis_a_wykaz_jest_wylaczony(
+def test_spolka_cywilna_z_data_zapisuje_spis_i_wykaz_pyta_o_kwote_wspolnikom(
     qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
 ):
     # Ręcznie: towar 1 000 zł przy VAT 23 % daje 230 zł; narzędzie 300 zł bez VAT wchodzi tylko do remanentu.
-    # Remanent 1 000 + 300 = 1 300 zł. Wykaz z art. 24 ust. 3a PIT dotyczy podmiotu płacącego PIT, więc
-    # dla spółki cywilnej przycisk jest wyłączony, a spis działa.
+    # Remanent 1 000 + 300 = 1 300 zł. Wykaz z art. 24 ust. 3a PIT dotyczy też spółki cywilnej, więc przycisk
+    # jest włączony, a spis działa.
     cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True, forma="sp_cywilna")
     conn = db.polacz(tmp_path / "test.db")
     try:
@@ -236,7 +236,7 @@ def test_spolka_cywilna_z_data_zapisuje_spis_a_wykaz_jest_wylaczony(
 
     przyciski = _przyciski(ekran)
     assert przyciski["spis"].isEnabled()
-    assert not przyciski["wykaz"].isEnabled()
+    assert przyciski["wykaz"].isEnabled()
 
     monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", lambda self: QDialog.DialogCode.Accepted)
     monkeypatch.setattr(
@@ -264,6 +264,29 @@ def test_spolka_cywilna_z_data_zapisuje_spis_a_wykaz_jest_wylaczony(
         conn.close()
     assert remanent[0] == KONIEC.isoformat()
     assert Decimal(remanent[1]) == Decimal("1300")
+
+
+def test_wykaz_spolki_pyta_o_wyplate_wspolnikom_i_wypisuje_kwote(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    """Wykaz spółki cywilnej (art. 24 ust. 3a PIT) pyta o kwotę wypłaconą wspólnikom, bo program jej nie zna.
+    Bez środków trwałych w ewidencji wykaz to zdanie o braku składników, a pod nim kwota wpisana w oknie: 250,50 zł."""
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True, forma="sp_cywilna")
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("250,50", True))
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2]))
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_WYKAZ):
+        ekran._zakonczenie._pokaz_wykaz()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty == [
+        "Na dzień zakończenia nie ma składników majątku w ewidencji.\n"
+        "Wypłacone środki pieniężne należe wspólnikom na dzień zakończenia: 250,50 zł."
+    ]
 
 
 def test_okno_wczytuje_zakonczenie_na_remanentach_bez_recznego_odswiez(

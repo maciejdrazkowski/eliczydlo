@@ -1514,6 +1514,8 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "wymagaj_kpir": "to JEST brama, nie funkcja pod nią",
     "wymagaj_ksiege_podatkowej": "to JEST brama KPiR, nie funkcja pod nią",
     "placi_pit_osoby_fizycznej": "predykat formy prawnej dla nawigacji: nic nie czyta z bazy ani nie zapisuje",
+    "wykaz_zakonczenia_dotyczy": "predykat formy prawnej dla wykazu z art. 24 ust. 3a: nic nie czyta z bazy ani nie zapisuje",
+    "wykaz_wymaga_kwoty_wspolnikom": "predykat formy prawnej dla kwoty wspólnikom: nic nie czyta z bazy ani nie zapisuje",
     "wymagaj_przed_zakonczeniem": (
         "brama daty zakończenia: odmawia wpisowi z datą po dniu zakończenia i sama niczego nie "
         "zapisuje; wołający sprawdzają ją przed zapisem KPiR, a `wymagaj_kpir` stoi obok"

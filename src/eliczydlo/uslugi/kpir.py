@@ -92,6 +92,18 @@ def placi_pit_osoby_fizycznej(cfg: Konfiguracja) -> bool:
     return cfg.forma_prawna == "jdg"
 
 
+def wykaz_zakonczenia_dotyczy(cfg: Konfiguracja) -> bool:
+    """Czy likwidacja działalności niesie wykaz składników majątku (art. 24 ust. 3a ustawy o PIT): JDG i spółka
+    cywilna. Spółka z o.o. i inne podmioty na księgach handlowych wykazu nie mają."""
+    return cfg.forma_prawna in ("jdg", "sp_cywilna")
+
+
+def wykaz_wymaga_kwoty_wspolnikom(cfg: Konfiguracja) -> bool:
+    """Czy wykaz niesie wysokość środków pieniężnych należnych wspólnikom (art. 24 ust. 3a, ostatnia część zdania).
+    Dotyczy tylko spółki cywilnej: program nie zna tej wypłaty, więc podaje ją użytkownik."""
+    return cfg.forma_prawna == "sp_cywilna"
+
+
 def wymagaj_ksiege_podatkowej(cfg: Konfiguracja) -> None:
     """Odmawia wpisu do KPiR podmiotowi, który prowadzi księgi rachunkowe.
 

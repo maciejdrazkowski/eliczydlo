@@ -197,13 +197,27 @@ def test_spolka_cywilna_spis_zapisuje_remanent_przez_cli(tmp_path, capsys):
     assert stawki == ["23", None]
 
 
-@pytest.mark.parametrize("argv", [("zakonczenie", "--data", "2027-09-30"), ("stan",), ("wykaz",)])
-def test_spolka_cywilna_dalej_odmawia_zakonczenia_stanu_i_wykazu(tmp_path, capsys, argv):
-    """Tylko spis otwiera się dla spółki cywilnej. Zakończenie, stan i wykaz (art. 24 ust. 3a PIT) są PIT-owe."""
+@pytest.mark.parametrize("argv", [("zakonczenie", "--data", "2027-09-30"), ("stan",)])
+def test_spolka_cywilna_dalej_odmawia_zakonczenia_i_stanu(tmp_path, capsys, argv):
+    """Tylko spis i wykaz otwierają się dla spółki cywilnej. Zakończenie i stan są PIT-owe."""
     repo = _zaloz_spolke(tmp_path, "2027-09-30")
 
     assert _uruchom(repo, "dzialalnosc", *argv) == 1
     assert "sp_cywilna" in capsys.readouterr().out
+
+
+def test_wykaz_spolki_cywilnej_wymaga_kwoty_wyplaconej_wspolnikom(tmp_path, capsys):
+    """Wykaz spółki cywilnej (art. 24 ust. 3a PIT) niesie kwotę wypłaconą wspólnikom. Program jej nie zna,
+    więc bez `--wyplacone-wspolnikom` odmawia, a z kwotą 1 wiersz CSV kończy `wyplacone_wspolnikom;250.5`."""
+    repo = _zaloz_spolke(tmp_path, "2027-09-30")
+
+    assert _uruchom(repo, "dzialalnosc", "wykaz") == 1
+    assert "--wyplacone-wspolnikom" in capsys.readouterr().out
+
+    assert _uruchom(repo, "dzialalnosc", "wykaz", "--wyplacone-wspolnikom", "250,50") == 0
+    ostatnia = capsys.readouterr().out.splitlines()[-1]
+    assert ostatnia.startswith("wyplacone_wspolnikom;")
+    assert float(ostatnia.split(";")[1]) == 250.5
 
 
 def test_spolka_cywilna_bez_daty_w_configu_wskazuje_wpis_reczny(tmp_path, capsys):

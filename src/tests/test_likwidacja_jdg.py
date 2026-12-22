@@ -296,7 +296,7 @@ def test_wykaz_skladnikow_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connectio
         (wpis_id,),
     )
 
-    wiersze = uslugi_zakonczenie.wykaz_skladnikow(cfg, conn)
+    wiersze = uslugi_zakonczenie.wykaz_skladnikow(cfg, conn).skladniki
 
     assert [(w.lp, w.nazwa) for w in wiersze] == [(1, "Samochód")]
     assert wiersze[0].wartosc_poczatkowa == Decimal("50000")

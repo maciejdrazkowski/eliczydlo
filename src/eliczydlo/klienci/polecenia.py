@@ -7686,9 +7686,20 @@ def zapisz_spis_zakonczenia(
 
 
 def pobierz_wykaz_zakonczenia(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
-) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:
-    return uslugi_zakonczenie.wykaz_skladnikow(cfg, conn)
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wyplacone_wspolnikom: str | None = None,
+) -> uslugi_zakonczenie.WykazZakonczenia:
+    """Kwota wypłaconych wspólnikom przychodzi tekstem z pola okna, strony albo CLI i jest zamieniana
+    tu, tak jak kwoty w pozostałych adapterach. Pusty tekst to brak kwoty."""
+    kwota = (
+        parsuj_kwote(wyplacone_wspolnikom)
+        if wyplacone_wspolnikom is not None and wyplacone_wspolnikom.strip()
+        else None
+    )
+    return uslugi_zakonczenie.wykaz_skladnikow(cfg, conn, wyplacone_wspolnikom=kwota)
 
 
 def pobierz_stan_przeksztalcenia(

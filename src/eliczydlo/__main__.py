@@ -7820,21 +7820,25 @@ def _polecenie_dzialalnosc_stan(args: argparse.Namespace) -> int:
 def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
     """`dzialalnosc wykaz`: wykaz składników majątku na dzień zakończenia, średnik CSV."""
     from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 
     cfg, conn = _otworz_baze(args)
     try:
-        wiersze = uslugi_zakonczenie.wykaz_skladnikow(cfg, conn)
+        kwota = parsuj_kwote(args.wyplacone_wspolnikom) if args.wyplacone_wspolnikom is not None else None
+        wykaz = uslugi_zakonczenie.wykaz_skladnikow(cfg, conn, wyplacone_wspolnikom=kwota)
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
     print("lp;nazwa;data_nabycia;wydatki;zaliczone_do_kosztow;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
-    for w in wiersze:
+    for w in wykaz.skladniki:
         print(
             f"{w.lp};{w.nazwa};{w.data_nabycia.isoformat()};{w.wydatki};{w.zaliczone_do_kosztow};"
             f"{w.wartosc_poczatkowa};{w.metoda_amortyzacji};{w.suma_odpisow}"
         )
+    if wykaz.wyplacone_wspolnikom is not None:
+        print(f"wyplacone_wspolnikom;{wykaz.wyplacone_wspolnikom}")
     conn.close()
     return 0
 
@@ -22026,9 +22030,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "stan",
         help="czy działalność ma datę zakończenia w configu i jakie z niej wynikają skutki (tylko odczyt)",
     )
-    dzialalnosc_sub.add_parser(
+    dzialalnosc_wykaz_parser = dzialalnosc_sub.add_parser(
         "wykaz",
         help="wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT)",
+    )
+    dzialalnosc_wykaz_parser.add_argument(
+        "--wyplacone-wspolnikom",
+        default=None,
+        metavar="KWOTA",
+        help=(
+            "spółka cywilna: środki pieniężne wypłacone wspólnikom na dzień zakończenia, w zł (art. 24 ust. 3a); "
+            "program jej nie zna, więc podajesz ją sam"
+        ),
     )
 
     przeksztalcenie_parser = subparsers.add_parser(
@@ -23379,7 +23392,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "dzialalnosc" and args.dzialalnosc_polecenie is not None:
         # Spis z natury na dzień zakończenia sporządza też spółka cywilna (art. 14 ust. 5 ustawy o VAT),
         # więc idzie bramą księgi. Zakończenie, stan i wykaz (art. 24 ust. 3a ustawy o PIT) zostają przy PIT.
-        brama = _brama_ksiege_kpir if args.dzialalnosc_polecenie == "spis" else _brama_kpir
+        brama = _brama_ksiege_kpir if args.dzialalnosc_polecenie in ("spis", "wykaz") else _brama_kpir
         odmowa = brama(args)
         if odmowa is not None:
             return odmowa

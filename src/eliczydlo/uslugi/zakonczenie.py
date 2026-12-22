@@ -18,6 +18,7 @@ from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
@@ -52,8 +53,25 @@ class StanZakonczenia:
 
     data_zakonczenia: date | None
     konsekwencje: tuple[str, ...]
-    #: Czy podmiot płaci PIT osoby fizycznej. Wykaz składników (art. 24 ust. 3a ustawy o PIT) jest tylko dla niego.
-    placi_pit: bool
+    #: Czy zakończenie niesie wykaz składników (art. 24 ust. 3a ustawy o PIT): JDG i spółka cywilna.
+    wykaz_dotyczy: bool
+    #: Czy wykaz spółki cywilnej wymaga kwoty wypłaconej wspólnikom, której program nie zna.
+    wymaga_kwoty_wspolnikom: bool
+
+
+@dataclass(frozen=True)
+class WykazZakonczenia:
+    """Wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT)."""
+
+    skladniki: tuple[kpir_srodki_trwale.WierszWykazu, ...]
+    #: Środki pieniężne wypłacone wspólnikom na dzień zakończenia: tylko spółka cywilna, `None` dla JDG.
+    wyplacone_wspolnikom: Decimal | None
+
+    @property
+    def wyplacone_wspolnikom_zl(self) -> str | None:
+        if self.wyplacone_wspolnikom is None:
+            return None
+        return f"{formatuj_kwote(self.wyplacone_wspolnikom)} zł"
 
 
 @dataclass(frozen=True)
@@ -188,7 +206,8 @@ def stan_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> StanZakoncz
     return StanZakonczenia(
         data_zakonczenia=koniec,
         konsekwencje=konsekwencje_zakonczenia(cfg, conn, koniec) if koniec is not None else (),
-        placi_pit=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
+        wykaz_dotyczy=uslugi_kpir.wykaz_zakonczenia_dotyczy(cfg),
+        wymaga_kwoty_wspolnikom=uslugi_kpir.wykaz_wymaga_kwoty_wspolnikom(cfg),
     )
 
 
@@ -334,7 +353,31 @@ def zapisz_spis_na_dzien(
     )
 
 
-def wykaz_skladnikow(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:
-    """Wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT). Czysty odczyt."""
-    wymagaj_kpir(cfg)
-    return kpir_srodki_trwale.wykaz_skladnikow_na_dzien(conn, _wymagaj_zakonczenia(cfg))
+def wykaz_skladnikow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, wyplacone_wspolnikom: Decimal | None = None
+) -> WykazZakonczenia:
+    """Wykaz składników majątku na dzień zakończenia (art. 24 ust. 3a ustawy o PIT). Czysty odczyt.
+
+    Dotyczy JDG i spółki cywilnej. Spółka cywilna podaje kwotę wypłaconą wspólnikom, bo program jej nie zna:
+    bez niej wykaz nie powstaje, a kwota dla JDG jest odmową (JDG nie ma wspólników)."""
+    if not uslugi_kpir.wykaz_zakonczenia_dotyczy(cfg):
+        raise KonfiguracjaError(
+            "Wykaz składników (art. 24 ust. 3a ustawy o PIT) dotyczy działalności JDG i spółki cywilnej, "
+            f"a forma_prawna = {cfg.forma_prawna!r} go nie ma.",
+            kod="konfiguracja.wykaz_bez_pit",
+        )
+    if uslugi_kpir.wykaz_wymaga_kwoty_wspolnikom(cfg):
+        if wyplacone_wspolnikom is None:
+            raise NieprawidloweDaneError(
+                "Wykaz spółki cywilnej wymaga wysokości środków pieniężnych wypłaconych wspólnikom na dzień "
+                "zakończenia (art. 24 ust. 3a ustawy o PIT). Podaj ją kwotą w zł, np. `dzialalnosc wykaz "
+                "--wyplacone-wspolnikom 0,00`."
+            )
+        if wyplacone_wspolnikom < 0:
+            raise NieprawidloweDaneError("Wypłacone wspólnikom środki nie mogą być ujemne.")
+    elif wyplacone_wspolnikom is not None:
+        raise NieprawidloweDaneError(
+            "Kwota wypłaconych wspólnikom środków dotyczy tylko spółki cywilnej; JDG nie ma wspólników."
+        )
+    skladniki = kpir_srodki_trwale.wykaz_skladnikow_na_dzien(conn, _wymagaj_zakonczenia(cfg))
+    return WykazZakonczenia(skladniki=skladniki, wyplacone_wspolnikom=wyplacone_wspolnikom)
