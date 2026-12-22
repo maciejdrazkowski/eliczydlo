@@ -1290,7 +1290,7 @@ def test_zaliczka_cit_nieznana_nie_dostaje_terminu_ani_tytulu(spolka, monkeypatc
 
 
 def test_zaliczka_cit_kwartalna_ma_tytul_z_numerem_kwartalu(spolka_kwartalna) -> None:
-    """C187#7: społka na zaliczkach kwartalnych płaci za wrzesień zaliczkę za III kwartał (art. 25 ust. 1b ustawy o CIT).
+    """C187#7: spółka na zaliczkach kwartalnych płaci za wrzesień zaliczkę za III kwartał (art. 25 ust. 1b ustawy o CIT).
     Okres przelewu to `26K03`. Przed poprawką tytuł był miesięczny, `CIT 26M09 / NIP …`, czyli opisywał zaliczkę jako miesięczną."""
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
         spolka_kwartalna.cfg, spolka_kwartalna.conn, "2026-09", dzisiaj=date(2026, 10, 1)
