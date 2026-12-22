@@ -159,6 +159,7 @@ def zbuduj_spolke(
     od: date = START_SPOLKI,
     do: date = KONIEC_SPOLKI,
     nazwa_okresu: str = "2027",
+    podstawa: str | None = None,
 ) -> Connection:
     """Spółka z o.o. z okresem obrotowym `od`..`do` (domyślnie 2027), planem
     kont, polityką, bilansem otwarcia i JEDNĄ sprzedażą: 10 000 zł netto
@@ -179,7 +180,7 @@ def zbuduj_spolke(
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa=nazwa_okresu, data_od=od, data_do=do
+        conn, kontekst=kontekst, nazwa=nazwa_okresu, data_od=od, data_do=do, podstawa=podstawa
     )
     osoba.ustal(conn, nazwa="Anna Testowa", od=od)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=od)
