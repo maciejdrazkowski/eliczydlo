@@ -357,7 +357,7 @@ oprogramowania z 10.12.2026 wskazuje CIT-8(35) dla lat podatkowych od 1.01.2026.
 
 Import: główny schemat importuje wszystkie załączniki CIT (`CIT-8_O`, `CIT_BR`, `CIT-D`, `CIT_KW`,
 `CIT_M`, `CIT_MIT`, `CIT_NZI`, `CIT_PD`, `CIT_PM`, `CIT_WW`, `CIT_IP`, `CIT_F`, `CIT_8S`,
-`CIT_8SP`, `CIT_WOT`, `SSE-R`, `SSE-R(5)` i `SSE-R_A`, `ORD-ZU`, `KodyKrajow`,
+`CIT_8SP`, `CIT_WOT`, `SSE-R(5)`, `SSE-R_A` i `SSE_A`, `ORD-ZU`, `KodyKrajow`,
 `KodyUrzedowSkarbowych`, `StrukturyDanych`, `KodyKrajowUE`) i ich zależności, więc wszystkie są
 w tym katalogu, a `WalidatorXSD` ładuje schemat bez sieci (zero ostrzeżeń). Pięć plików już tu
 było i jest bajt w bajt tych samych (`KodyKrajowUE_v3-0E.xsd`, `KodyKrajow_v14-0E.xsd`,
