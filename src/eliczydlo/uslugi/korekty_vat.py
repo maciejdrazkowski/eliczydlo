@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import odtworz as faktury_odtworz
@@ -887,6 +888,35 @@ def _dane_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int) -> DaneSrodka
     )
 
 
+def _odmow_poprawki_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int, roki: Sequence[int]) -> None:
+    """Poprawka roku oddania albo rodzaju przepisuje K_44 tego środka, bo korekta idzie w każdym roku po roku oddania
+    przez okres (art. 91 ust. 2 i 3). Przechodzi tylko przed złożeniem: odmawia, gdy faktura ma zmianę przeznaczenia,
+    gdy JPK za pierwszy okres roku po najwcześniejszym z `roki` albo późniejszy jest złożony, albo gdy wysyłka za
+    ten okres nie ma wyniku. Kontrole to te same funkcje co przy wierszu zamkniętym. Komunikat podaje okres."""
+    if conn.execute(
+        "SELECT 1 FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ? LIMIT 1", (faktura_zakupu_id,)
+    ).fetchone() is not None:
+        raise NieprawidloweDaneError(
+            "Faktura ma zmianę przeznaczenia, więc jej korekta liczy się ze zmiany. Poprawka danych środka zmieniłaby ją "
+            "po cichu, dlatego odmawia.",
+            kod="korekty.dane_srodka_zablokowane",
+        )
+    okres = _pierwszy_okres_roku(conn, min(roki) + 1)
+    if rv.jpk_zlozony_od(conn, okres):
+        raise NieprawidloweDaneError(
+            f"Złożono JPK za {okres} albo późniejszy, a w okresie {okres} wchodzi korekta K_44 tego środka. "
+            "Poprawka danych odmawia, a korekta idzie poza programem.",
+            kod="korekty.dane_srodka_zablokowane",
+        )
+    if rv.wysylka_w_drodze_od(conn, okres):
+        raise NieprawidloweDaneError(
+            f"Wysyłka JPK za {okres} na bramkę produkcyjną nie ma wyniku, a w tym okresie wchodzi korekta K_44 tego "
+            "środka. Sprawdź w e-Urzędzie Skarbowym, czy deklaracja jest zarejestrowana; gdy nie, zamknij próbę "
+            "poleceniem `jpk zamknij-probe`, a potem wpisz dane.",
+            kod="korekty.dane_srodka_zablokowane",
+        )
+
+
 def zapisz_dane_srodka(
     conn: sqlite3.Connection,
     *,
@@ -898,8 +928,8 @@ def zapisz_dane_srodka(
 ) -> None:
     """Zapisuje rok oddania, miesiąc i rodzaj środka tej faktury: to, czego ewidencja nie niesie. Korekta z proporcji
     (K_44, art. 91 ust. 1 i 3) i zmiana przeznaczenia czytają te dane stąd. Rok i miesiąc z ewidencji nie są
-    przepisywane do wiersza, bo bierze je ewidencja. Istniejący wpis z innymi danymi to odmowa: korekty już liczone
-    z niego nie mogą się po cichu zmienić."""
+    przepisywane do wiersza, bo bierze je ewidencja. Zmiana zapisanych danych to poprawka: przechodzi tylko przed
+    złożeniem JPK za okres korekty i bez zmiany przeznaczenia, zostawia ślad w dzienniku z danymi przed i po."""
     with operacja(conn, kontekst), transakcja(conn):
         zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
         if not zakup["srodek_trwaly"]:
@@ -971,22 +1001,54 @@ def zapisz_dane_srodka(
             "WHERE faktura_zakupu_id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
-        if zapisane is not None:
-            if (zapisane["rok_oddania"], zapisane["miesiac_oddania"], zapisane["nieruchomosc"]) == (
-                rok_zapis,
-                miesiac_zapis,
-                nieruchomosc_zapis,
-            ):
-                return
-            raise NieprawidloweDaneError(
-                "Dane środka tej faktury są już zapisane inaczej (rok oddania, miesiąc albo rodzaj). Program ich "
-                "nie nadpisuje, bo korekty liczą się z jednych danych.",
-                kod="korekty.dane_srodka_inne",
+        rok_skuteczny = data_ewidencji.year if data_ewidencji is not None else rok_zapis
+        miesiac_skuteczny = data_ewidencji.month if data_ewidencji is not None else miesiac_zapis
+        po = {
+            "faktura_zakupu_id": faktura_zakupu_id,
+            "rok_oddania": rok_skuteczny,
+            "miesiac_oddania": miesiac_skuteczny,
+            "nieruchomosc": nieruchomosc,
+        }
+        if zapisane is None:
+            conn.execute(
+                "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, rok_oddania, miesiac_oddania, nieruchomosc) "
+                "VALUES (?, ?, ?, ?)",
+                (faktura_zakupu_id, rok_zapis, miesiac_zapis, nieruchomosc_zapis),
             )
+            dziennik.zapisz(
+                conn,
+                operacja="rejestr_vat_srodek_korekty_zapisany",
+                encja="rejestr_vat_srodek_korekty",
+                encja_id=faktura_zakupu_id,
+                dane_po=po,
+            )
+            return
+        if (zapisane["rok_oddania"], zapisane["miesiac_oddania"], zapisane["nieruchomosc"]) == (
+            rok_zapis,
+            miesiac_zapis,
+            nieruchomosc_zapis,
+        ):
+            return
+        przed = {
+            "faktura_zakupu_id": faktura_zakupu_id,
+            "rok_oddania": rok_skuteczny if data_ewidencji is not None else zapisane["rok_oddania"],
+            "miesiac_oddania": miesiac_skuteczny if data_ewidencji is not None else zapisane["miesiac_oddania"],
+            "nieruchomosc": None if zapisane["nieruchomosc"] is None else bool(zapisane["nieruchomosc"]),
+        }
+        roki = [rok_skuteczny] + ([przed["rok_oddania"]] if przed["rok_oddania"] is not None else [])
+        _odmow_poprawki_srodka(conn, faktura_zakupu_id, roki)
         conn.execute(
-            "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, rok_oddania, miesiac_oddania, nieruchomosc) "
-            "VALUES (?, ?, ?, ?)",
-            (faktura_zakupu_id, rok_zapis, miesiac_zapis, nieruchomosc_zapis),
+            "UPDATE rejestr_vat_srodek_korekty SET rok_oddania = ?, miesiac_oddania = ?, nieruchomosc = ? "
+            "WHERE faktura_zakupu_id = ?",
+            (rok_zapis, miesiac_zapis, nieruchomosc_zapis, faktura_zakupu_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_srodek_korekty_poprawiony",
+            encja="rejestr_vat_srodek_korekty",
+            encja_id=faktura_zakupu_id,
+            dane_przed=przed,
+            dane_po=po,
         )
 
 

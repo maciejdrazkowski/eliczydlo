@@ -788,7 +788,7 @@ def _koniec_kwartalu(okres: str) -> str:
     return f"{rok}-{miesiac + (-miesiac) % 3:02d}"
 
 
-def _wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
+def wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy wysyłka na bramkę produkcyjną, której wynik nie jest znany, może już być w urzędzie z tym
     wierszem. Próba bez `zakonczono_ts` znaczy „wyszliśmy i nie wiemy, co się stało” (migracje 0015 i
     0057), więc liczy się tak samo jak złożony plik: ta sama reguła okresów."""
@@ -818,7 +818,7 @@ def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row
     if jpk_zlozony_od(conn, okres):
         powod = f"za okres {okres} (albo jego kwartał) złożono już JPK"
         dalej = "Program nie zmienia wiersza, który jest już w złożonym pliku. Korekta idzie poza programem."
-    elif _wysylka_w_drodze_od(conn, okres):
+    elif wysylka_w_drodze_od(conn, okres):
         powod = f"za okres {okres} (albo jego kwartał) wysyłka JPK na bramkę produkcyjną nie ma wyniku"
         dalej = (
             "Program nie zmienia wiersza, dopóki wysyłka nie ma wyniku. Sprawdź w e-Urzędzie Skarbowym, czy "

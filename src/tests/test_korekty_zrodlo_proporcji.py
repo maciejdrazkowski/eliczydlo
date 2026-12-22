@@ -524,18 +524,64 @@ def test_dane_srodka_rodzaj_przy_wartosci_do_15000_to_odmowa(conn):
     assert blad.value.kod == "korekty.nieruchomosc_zbedna"
 
 
-def test_dane_srodka_innych_niz_zapisane_nie_nadpisuja_a_takie_same_przechodza(conn):
+def _zlozony_jpk(conn, okres: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', ?, ?, 'przyjete', 'recznie')",
+        (okres, f"{okres}-10"),
+    )
+    conn.commit()
+
+
+def _slady_srodka(conn, operacja: str) -> list[dict]:
+    return [
+        json.loads(w["dane_po"]) | {"_przed": json.loads(w["dane_przed"]) if w["dane_przed"] else None}
+        for w in dziennik.wpisy(conn, encja="rejestr_vat_srodek_korekty")
+        if w["operacja"] == operacja
+    ]
+
+
+def test_poprawka_roku_przed_zlozeniem_zmienia_korekte_i_zostawia_slad(conn):
+    # Zakup 100 000 zł netto, VAT 23 000 zł, odliczenie 50 %, wpisany rok 2026. Proporcja 2026 to 60 %, 2027 to 40 %.
+    # Rok 2026 daje +460 zł w 01.2027 (2 300 / 5). Poprawka roku na 2027 zdejmuje tę korektę: w 01.2027 nic,
+    # a rok 2027 daje −460 zł w 01.2028 (−2 300 / 5).
+    oznacz_profil_vat(conn)
     faktura = _srodek_bez_danych(conn, netto="100000.00", vat="23000.00", proporcja="0.5")
     _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=False)
+    _sprzedaz_proporcja(conn, 2026, 60)
+    _sprzedaz_proporcja(conn, 2027, 40)
+    assert _k44_w_okresie(conn, "2027-01") == [Decimal("460.00")]
+
+    _zapisz_dane(conn, faktura, rok=2027, nieruchomosc=False)
+
+    assert _k44_w_okresie(conn, "2027-01") == []
+    assert _k44_w_okresie(conn, "2028-01") == [Decimal("-460.00")]
+    assert len(_slady_srodka(conn, "rejestr_vat_srodek_korekty_zapisany")) == 1
+    poprawki = _slady_srodka(conn, "rejestr_vat_srodek_korekty_poprawiony")
+    assert len(poprawki) == 1
+    assert poprawki[0]["_przed"]["rok_oddania"] == 2026
+    assert poprawki[0]["rok_oddania"] == 2027
+    assert poprawki[0]["faktura_zakupu_id"] == faktura
+
+
+def test_poprawka_po_zlozeniu_jpk_odmawia_i_zostawia_dane_bez_zmian(conn):
+    # Ta sama faktura co wyżej, ale JPK za 01.2027 (okres korekty za 2026) jest już złożony. Poprawka roku odmawia,
+    # komunikat podaje ten okres, wiersz zostaje z rokiem 2026 i nie ma wpisu poprawki.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_bez_danych(conn, netto="100000.00", vat="23000.00", proporcja="0.5")
     _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=False)
+    _sprzedaz_proporcja(conn, 2026, 60)
+    _zlozony_jpk(conn, "2027-01")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=True)
+        _zapisz_dane(conn, faktura, rok=2027, nieruchomosc=False)
 
-    assert blad.value.kod == "korekty.dane_srodka_inne"
+    assert blad.value.kod == "korekty.dane_srodka_zablokowane"
+    assert "2027-01" in str(blad.value)
     assert conn.execute(
         "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
     ).fetchone() == (2026, 0)
+    assert _slady_srodka(conn, "rejestr_vat_srodek_korekty_poprawiony") == []
 
 
 def test_dane_srodka_zakupu_bez_srodka_trwalego_to_odmowa(conn):
