@@ -42,7 +42,7 @@ def test_dawne_domkniecie_walutowe_wskazuje_jedyny_pasujacy_dekret_roznicy(spolk
     Wiersz zapisany przez bieżący kod ma ten dekret, a po odtworzeniu stanu sprzed 0353 migracja ma go wskazać."""
     cfg, conn = spolka
     faktura_id, _ = _zadekretuj(cfg, conn)
-    _zaplac_z_wyciagu(cfg, conn, faktura_id, "5350.00")
+    _zaplac_z_wyciagu(cfg, conn, faktura_id, "-5350.00")
     roznica_id = conn.execute("SELECT dekret_roznicy_id FROM wyciag_pozycja_dekret_wplaty").fetchone()[0]
     assert roznica_id is not None
 
@@ -57,7 +57,7 @@ def test_dawne_domkniecie_z_dwoma_pasujacymi_dekretami_zostawia_null(spolka) -> 
     zgaduje, który z dwóch dekretów to różnica tej pozycji, więc `dekret_roznicy_id` zostaje NULL."""
     cfg, conn = spolka
     faktura_id, _ = _zadekretuj(cfg, conn)
-    _zaplac_z_wyciagu(cfg, conn, faktura_id, "5350.00")
+    _zaplac_z_wyciagu(cfg, conn, faktura_id, "-5350.00")
     ksiegi_dekretacja.zadekretuj(
         conn,
         wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),

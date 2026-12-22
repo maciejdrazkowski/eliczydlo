@@ -1,7 +1,7 @@
 """Korekta FK w spółce po nieudanej próbie nie ma ponowienia.
 
 Dekretacja spółki nie księguje FK, więc ponowienie wysłałoby korektę do KSeF bez storna. Przycisk znika z listy
-(`ponowienie_mozliwe = False`), a usługa odmawia PRZED wysyłką: atrapa KSeF ma jedno żądanie (pierwsza, zerwana próba).
+(`ponowienie_mozliwe = False`), a usługa odmawia PRZED wysyłką: atrapa KSeF przyjmuje korygowaną i zrywa drugie żądanie, z którego powstaje szkic FK.
 
 Stan korekty tworzy się przez przepisanie serii szkicu po próbie na FK, który wskazuje fakturę przyjętą w księgach
 spółki. Ta faktura ma wiersz rejestru VAT zapisany dokończeniem dekretacji, tak jak robi to program, bo jej okres czyta
@@ -20,10 +20,12 @@ from eliczydlo.faktury import fa3 as faktury_fa3
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny, zegar_fa3
 from tests.test_ksef_ponowienie_ksiegowanie import (  # noqa: F401  (fixtury pytest)
+    _NR_KSEF,
     _ProcesZabityWTrakcieZadania,
     wysylki,
 )
@@ -52,6 +54,26 @@ def szkic_fk(spolka, monkeypatch, wysylki) -> tuple:
     cfg, conn = spolka
     wstaw_rachunek_wlasny_domyslny(conn)
     monkeypatch.setattr(faktury_fa3, "datetime", zegar_fa3(datetime(2027, 3, 1, 10, 0, 0, tzinfo=timezone.utc)))
+
+    # Atrapa z `wysylki` zrywa pierwsze żądanie, więc tu pierwsze przyjmuje KSeF (korygowana), a zrywa się drugie,
+    # z którego powstaje szkic FK. Odwrotna kolejność oddałaby korygowaną zerwanemu szkicowi: wystawienie wznawia
+    # jedyny niedokończony szkic roku i serii, więc korygowana byłaby tym samym szkicem.
+    def _wyslij(_base_url, _sesja, xml_bytes, client=None, conn=None):
+        wysylki.append(xml_bytes)
+        if len(wysylki) == 2:
+            raise _ProcesZabityWTrakcieZadania("połączenie z KSeF zerwane")
+        return ksef_wyslij.WynikWysylki(
+            session_ref="SESJA-1", nr_ksef=_NR_KSEF, upo_ref=None, upo_xml=None, status_kod=200, status_opis="OK"
+        )
+
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij)
+    korygowana_id = faktury_wystaw.wystaw(
+        cfg, conn, _dane_spolka, rok=2027, nabywca_nip="1111111111", tryb="online", srodowisko="test"
+    ).faktura_id
+    # Dokończenie dekretacji zapisuje wiersz rejestru VAT korygowanej, czyli to samo, co zrobiłby program po wysyłce.
+    ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg, conn, korygowana_id, kontekst=kontekst_testowy("księgowanie korygowanej"), termin=_TERMIN
+    )
     with pytest.raises(_ProcesZabityWTrakcieZadania):
         faktury_wystaw.wystaw(cfg, conn, _dane_spolka, rok=2027, nabywca_nip="1111111111", tryb="online", srodowisko="test")
     proba_id = conn.execute("SELECT id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0]
@@ -59,14 +81,6 @@ def szkic_fk(spolka, monkeypatch, wysylki) -> tuple:
         conn, proba_id, doszla=False, uzasadnienie="sprawdzono w aplikacji KSeF", potwierdzono=True
     )
     faktura_id = int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
-    # Korygowana jest osobną fakturą przyjętą przez KSeF (druga wysyłka atrapy). Dokończenie dekretacji zapisuje jej
-    # wiersz rejestru VAT, czyli to samo, co zrobiłby program po wysyłce.
-    korygowana_id = faktury_wystaw.wystaw(
-        cfg, conn, _dane_spolka, rok=2027, nabywca_nip="1111111111", tryb="online", srodowisko="test"
-    ).faktura_id
-    ksiegi_dokumenty.dokoncz_dekretacje(
-        cfg, conn, korygowana_id, kontekst=kontekst_testowy("księgowanie korygowanej"), termin=_TERMIN
-    )
     conn.execute(
         "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
         (korygowana_id, faktura_id),

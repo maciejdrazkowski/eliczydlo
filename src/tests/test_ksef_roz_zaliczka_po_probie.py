@@ -7,13 +7,16 @@ PRZED wysyłką. Atrapa KSeF ma jedno żądanie, a w KPiR zostaje tylko wpis z w
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
 from eliczydlo.bledy import BladProgramuError
 from eliczydlo.faktury import wystaw as faktury_wystaw
-from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests.conftest import kontekst_testowy
@@ -31,9 +34,24 @@ from tests.test_uslugi_faktury_kpir_odmowy import (  # noqa: F401  (fixtury pyte
 )
 
 
-def _roz_dane(numer: str) -> DaneFaktury:
-    """Faktura rozliczeniowa na pełne netto zamówienia (1000,00 zł), rozliczająca zaliczkę 615,00 zł brutto."""
-    return _dane(numer, "1000.00")
+def _roz_dane(conn, zaliczki_ids: tuple[int, ...]) -> Callable[[str], DaneFaktury]:
+    """Treść ROZ tak jak buduje ją klient: zamówienie zaliczki (1000,00 zł netto, 23 %, 1230,00 zł brutto)
+    i zaliczki do rozliczenia z bazy. Reszta do zapłaty (615,00 zł brutto) wychodzi z sum programu."""
+    rozliczane = uslugi_faktury.zaliczki_do_rozliczenia(conn, zaliczki_ids)
+
+    def zbuduj(numer: str) -> DaneFaktury:
+        return replace(
+            _dane(numer, "1000.00"),
+            tryb_vat="vat",
+            pozycje=(
+                PozycjaFaktury(
+                    nazwa="Strona", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000.00"), stawka_vat="23"
+                ),
+            ),
+            rozliczone_zaliczki=rozliczane,
+        )
+
+    return zbuduj
 
 
 def test_zaliczka_zaksiegowana_po_probie_roz_blokuje_ponowienie_przed_wysylka(cfg, conn, kontekst, wysylki, monkeypatch):
@@ -44,7 +62,7 @@ def test_zaliczka_zaksiegowana_po_probie_roz_blokuje_ponowienie_przed_wysylka(cf
         faktury_wystaw.wystaw(
             cfg,
             conn,
-            _roz_dane,
+            _roz_dane(conn, (zal_id,)),
             rok=2026,
             nabywca_nip="1111111111",
             tryb="online",
