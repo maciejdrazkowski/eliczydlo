@@ -1011,6 +1011,8 @@ def test_zaplanuj_bez_formy_bez_zastepowanego_profilu_odmawia(conn):
         profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), **{**_ZMIANA, "forma_opodatkowania": None})
 
     assert _wiersze(conn) == []
+
+
 def test_zmiana_od_dnia_poczatku_otwartego_odmawia_i_radzi_popraw(conn):
     # Profil kwartalny od 1.10.2026 (np. nowy urząd). Zmiana na miesięczną od tego samego dnia nie może założyć nowego
     # profilu, bo ten dzień jest początkiem bieżącego. Odmowa wskazuje `popraw`, które zmienia dane od początku profilu.

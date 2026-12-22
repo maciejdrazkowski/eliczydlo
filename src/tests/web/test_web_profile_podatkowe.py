@@ -1178,7 +1178,7 @@ def test_formularz_dodania_profilu_ma_wplaty_ryczaltu_miesieczne_zaznaczone(klie
 
 def _formularz_bez_zmian(csrf, token, **odpowiedz):
     """Dane, jakie przeglądarka wysyła z formularza korekty albo zmiany, gdy podatnik wpisuje tylko jedno pole: reszta
-    to pusta opcja „bez zmian” albo pusty tekst (przechął nie wysyła wcale)."""
+    to pusta opcja „bez zmian” albo pusty tekst (niezaznaczonego przełącznika przeglądarka nie wysyła wcale)."""
     pola = {
         "csrf": csrf, "token_operacji": token, "forma_opodatkowania": "", "status_vat": "", "czestotliwosc_jpk": "",
         "kod_urzedu_skarbowego": "", "nazwa_urzedu": "", "adres_urzedu": "", "nip_urzedu": "",

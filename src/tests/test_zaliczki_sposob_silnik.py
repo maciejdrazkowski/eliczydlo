@@ -358,7 +358,7 @@ def test_uproszczone_w_roku_startu_odmawia(conn):
     tresc = str(blad.value)
     assert "Za rok 2027 wybór poprawia" in tresc
     assert "podatki profil popraw --id N --zaliczki miesieczne" in tresc
-    assert "podatki profil zaplanuj-zmiane --od RRRR-01-01 --zaliczki miesieczne dotyczy dopiero następnego roku" in tresc
+    assert "podatki profil zaplanuj-zmiane --od RRRR-01-01 --zaliczki miesieczne` dotyczy dopiero następnego roku" in tresc
 
 
 def test_uproszczone_w_roku_poprzedzajacym_start_odmawia(conn):
