@@ -219,6 +219,50 @@ def test_zlozenie_przed_koncem_kwartalu_odmawia_bez_wiersza(klient, konto, csrf_
     assert wiersze(ustawienia, "SELECT count(*) FROM sme_informacja_zlozona") == [(0,)]
 
 
+def test_formularz_kwartalu_nie_zaznacza_zadnego_kwartalu(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Kwartał nie ma wartości startowej: bez wyboru zapis nie może cicho dotyczyć I kwartału. Obie listy
+    (informacja i złożenie) to wybieralne pola z pustą pozycją „— wybierz —”, więc żadna opcja nie jest zaznaczona."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    strona = klient.get(ADRES)
+    assert strona.status_code == 200
+    assert 'value="1" required checked' not in strona.text
+    assert 'value="1" selected' not in strona.text
+    assert strona.text.count('<option value="" selected>— wybierz —</option>') == 2
+
+
+@pokrywa_mutacje("rezygnuj_zwolnienie_sme")
+def test_rezygnacja_z_jednego_panstwa_zapisuje_koniec_i_dziennik(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Zgłoszone 10.05.2026 w DE: skuteczne od 1.07.2026, więc DE działa do 30.06.2026 włącznie. CZ zostaje.
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    przed = liczba_dziennika(ustawienia, "zwolnienie_sme_rezygnacja")
+    odp = _post(klient, csrf_sesji, f"{ADRES}/rezygnacja", TOKEN, panstwa="DE", zlozono="2026-05-10")
+    assert odp.status_code == 200 and "Rezygnacja zapisana dla państw DE" in odp.text
+    assert wiersze(ustawienia, "SELECT panstwo, do FROM zwolnienie_sme_panstwo ORDER BY panstwo") == [
+        ("CZ", None), ("DE", "2026-06-30")
+    ]
+    assert wiersze(ustawienia, "SELECT numer_do FROM zwolnienie_sme") == [(None,)]
+    assert liczba_dziennika(ustawienia, "zwolnienie_sme_rezygnacja") == przed + 1
+
+
+@pokrywa_mutacje("popraw_kurs_waluty_sme")
+def test_korekta_kursu_waluty_zmienia_wiersz_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Błąd wpisu: 112,3450 zamiast 11,3450 SEK. Korekta na 11,2345 zapisuje powod i stary oraz nowy kurs w dzienniku.
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(
+        klient, csrf_sesji, f"{ADRES}/kurs-waluty", TOKEN,
+        rok="2026", waluta="SEK", dzien_kursu="2026-01-02", kurs="112,3450", zrodlo="kurs EBC SEK z 2.01.2026",
+    )
+    assert odp.status_code == 200
+    odp = _post(
+        klient, csrf_sesji, f"{ADRES}/kurs-waluty-popraw", TOKEN + "p",
+        rok="2026", waluta="SEK", dzien_kursu="2026-01-02", kurs="11,2345", zrodlo="kurs EBC SEK z 2.01.2026",
+        powod="literowka w kursie",
+    )
+    assert odp.status_code == 200 and "Skorygowano kurs EBC SEK na rok 2026: 11,2345" in odp.text
+    assert wiersze(ustawienia, "SELECT kurs FROM kurs_ebc_waluty WHERE waluta = 'SEK'") == [("11.2345",)]
+    assert liczba_dziennika(ustawienia, "kurs_ebc_waluty_skorygowany") == 1
+
+
 def test_formularz_faktury_ma_pole_sme_bez_wartosci_domyslnej(klient, konto, csrf_sesji):
     strona = klient.get("/faktury-sprzedaz/nowa")
     assert strona.status_code == 200

@@ -29,9 +29,10 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku
-from eliczydlo.podatki import skladka_roczna
+from eliczydlo.podatki import skladka_roczna, wplaty
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 ROK = 2026
@@ -510,3 +511,49 @@ def test_rozmiar_zalacznika_pusty_gdy_pliku_nie_ma_na_dysku(tmp_path, conn):
 
     assert len(dane.zalaczniki) == 1
     assert dane.zalaczniki[0].rozmiar == ""
+
+
+def test_zaplacone_zaliczki_liczy_po_okresie_a_nie_po_dacie_wplaty(conn):
+    """Zaliczka za grudzień 2025 zapłacona 20.01.2026 należy do roku 2025, a zaliczka za
+    grudzień 2026 zapłacona 20.01.2027 należy do roku 2026. Ręcznie: w 2026 r. jest jedna
+    zaliczka za okres 2026, 7000,00 zł; 5000,00 zł za 2025-12 do 2026 r. nie wchodzi."""
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 1, 20),
+        okres="2025-12",
+        kwota=Decimal("5000"),
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2027, 1, 20),
+        okres="2026-12",
+        kwota=Decimal("7000"),
+    )
+
+    pozycja = uslugi_podatki._pozycja_zaplacone_zaliczki(conn, ROK)
+
+    assert "jest 1 wpłat zaliczki PIT za okresy roku 2026, razem 7000,00 zł." in pozycja.powod
+
+
+def test_krok_6_grudzien_liczy_wplaty_zrobione_w_styczniu(tmp_path, conn):
+    """Krok 6 miesiąca 2026-12 liczy wpłaty ZA ten okres, a nie te z 2026 r. wpłaty. Składka
+    zdrowotna i zaliczka PIT zapłacone 20.01.2027 za grudzień 2026 są w pozycjach tego okresu.
+    Bez KPiR pozycje nie mają kwoty należnej, więc o statusie kroku ten test nie rozstrzyga."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    for rodzaj in (wplaty.RODZAJ_SKLADKA_ZDROWOTNA, wplaty.RODZAJ_ZALICZKA_PIT):
+        wplaty.zapisz(
+            conn,
+            rodzaj=rodzaj,
+            data_wplaty=date(2027, 1, 20),
+            okres="2026-12",
+            kwota=Decimal("100"),
+        )
+
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-12", dzisiaj=date(2027, 1, 25))
+
+    zaplacono = {p.rodzaj: p.zaplacono for p in platnosci.pozycje}
+    assert zaplacono[wplaty.RODZAJ_SKLADKA_ZDROWOTNA] == Decimal("100")
+    assert zaplacono[wplaty.RODZAJ_ZALICZKA_PIT] == Decimal("100")

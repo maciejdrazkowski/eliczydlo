@@ -166,6 +166,24 @@ def test_dokonczenie_w_ksiegach_wymaga_terminu_i_zaklada_dekret(
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
 
 
+@pokrywa_mutacje("dokoncz_ksiegowanie")
+@JDG
+def test_odmowa_dokonczenia_zwalnia_token(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Szkic nie ma niedokończonego księgowania, więc dokończenie odmawia przed zapisem. Odmowa zwalnia token:
+    druga próba tym samym tokenem odmawia jeszcze raz, zamiast wrócić jako powtórka."""
+    _przyjeta, szkic = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    adres = f"/faktury-sprzedaz/{szkic}/dokoncz"
+    token = "odmowa-dokonczenia-0001"
+
+    pierwsza = klient.post(adres, data=_podstawa(csrf_sesji, token=token))
+    druga = klient.post(adres, data=_podstawa(csrf_sesji, token=token))
+
+    assert "nie ma niedokończonego księgowania" in pierwsza.text
+    assert "nie ma niedokończonego księgowania" in druga.text
+    assert "nie została wykonana drugi raz" not in druga.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == 0
+
+
 # --- zadekretuj ---------------------------------------------------------
 
 
@@ -205,6 +223,28 @@ def test_jdg_nie_ma_dekretacji_sprzedazy(klient, csrf_sesji, ustawienia, baza_ks
     przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
     dane = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2026-09-04"}
     assert klient.post(f"/faktury-sprzedaz/{przyjeta}/zadekretuj", data=dane).status_code == 404
+
+
+@pokrywa_mutacje("zadekretuj_fakture_sprzedazy")
+@SPOLKA
+def test_odmowa_dekretacji_zwalnia_token_i_poprawiony_termin_wykonuje_sie_tym_samym_tokenem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Termin przed datą sprzedaży odmawia przed zapisem (`ksiegi.termin_przed_sprzedaza`), więc zwalnia token.
+    Poprawiony termin tym samym tokenem zadekretuje fakturę; bez zwolnienia druga próba wróciłaby jako powtórka odmowy."""
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    adres = f"/faktury-sprzedaz/{przyjeta}/zadekretuj"
+
+    zly = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2000-01-01"}
+    odmowa = klient.post(adres, data=zly)
+    assert "jest wcześniejszy niż data sprzedaży" in odmowa.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
+
+    poprawiony = {**_podstawa(csrf_sesji), "konto_przychodu": "700", "termin": "2026-09-04"}
+    odp = klient.post(adres, data=poprawiony)
+    assert "Zadekretowano: dekret" in odp.text
+    assert "nie została wykonana drugi raz" not in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
 
 
 # --- przerwane wysyłki --------------------------------------------------
@@ -411,7 +451,6 @@ def test_email_bez_odbiorcow_to_400_bez_zadania(klient, csrf_sesji, ustawienia, 
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
-@DWA_TORY
 def test_email_nieznanej_faktury_to_404_bez_zadania(klient, csrf_sesji, ustawienia):
     assert klient.post("/faktury-sprzedaz/999/email", data=_email(csrf_sesji)).status_code == 404
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
@@ -446,6 +485,24 @@ def test_raport_kasy_bez_stawki_to_odmowa_i_brak_zapisu(klient, csrf_sesji, usta
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 0
 
 
+@JDG
+def test_raport_kasy_poprawiony_formularz_tym_samym_tokenem_zapisuje_raport(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """C228#2: odmowa domeny przed zapisem zwalnia token, wiec poprawiony formularz tym samym tokenem sie wykonuje.
+    Brutto 1230,00 przy 23 % to netto 1000,00 i VAT 230,00. Bez poprawki powtorka zwraca stara odmowe."""
+    dane = {**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1230,00"}
+
+    odmowa = klient.post("/faktury-sprzedaz/raport-kasy", data={**dane, "stawka": ""})
+    assert "Podaj stawkę" in odmowa.text
+
+    poprawka = klient.post("/faktury-sprzedaz/raport-kasy", data={**dane, "stawka": "23"})
+    assert poprawka.status_code == 200, poprawka.text
+    assert "RO/2026/0001" in poprawka.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 1
+    assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_raport_kasy") == ("1000.00", "230.00")
+
+
 @pokrywa_mutacje("usun_raport_kasy")
 @JDG
 def test_usuniecie_raportu_kasy_zdejmuje_wiersz_i_zostawia_slad(
@@ -468,6 +525,32 @@ def test_usuniecie_raportu_kasy_zdejmuje_wiersz_i_zostawia_slad(
     assert "Usunięto raport RO/2026/0001" in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy'") == 1
+
+
+@pokrywa_mutacje("storno_raportu_kasy")
+@JDG
+def test_storno_raportu_kasy_wpisuje_ujemny_ro_w_miesiacu_storna(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """RO 1230,00 zł brutto na 23 % (netto 1000,00, VAT 230,00) storno z 11.12.2026 to RO/2026/0002 z kwotami
+    ze znakiem minus: K_19 −1000,00, K_20 −230,00. Oryginał zostaje w rejestrze, a numer storna idzie z roku storna."""
+    klient.post(
+        "/faktury-sprzedaz/raport-kasy",
+        data={**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1230,00", "stawka": "23"},
+    )
+
+    odp = klient.post(
+        "/faktury-sprzedaz/raport-kasy/storno",
+        data={**_podstawa(csrf_sesji), "numer": "RO/2026/0001", "data_storna": "2026-12-11", "potwierdzenie": "RO/2026/0001"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Storno RO/2026/0002" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 2
+    assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = 'RO/2026/0002'") == (
+        "-1000.00",
+        "-230.00",
+    )
 
 
 @JDG

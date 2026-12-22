@@ -66,6 +66,23 @@
 </section>
 
 <section>
+  <h2>Storno raportu kasy (RO)</h2>
+  <p>Dla raportu z zamkniętego miesiąca, którego nie wolno usunąć. Program wpisuje nowy RO z kwotami ze znakiem minus w miesiącu podanego dnia storna; oryginał zostaje w rejestrze, a storno go równoważy. Dzień storna musi być w otwartym miesiącu i nie może być wcześniej niż dzień raportu.</p>
+  <form method="post" action="/faktury-sprzedaz/raport-kasy/storno" hx-post="/faktury-sprzedaz/raport-kasy/storno" hx-target="#wynik-storna-raportu-kasy">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_storno_raportu_kasy }}">
+    <label for="rk_storno_numer">Numer raportu do storna, np. RO/2026/0003</label>
+    <input type="text" id="rk_storno_numer" name="numer" required>
+    <label for="rk_storno_data">Dzień storna</label>
+    <input type="date" id="rk_storno_data" name="data_storna" required>
+    <label for="rk_storno_potwierdzenie">Wpisz ten sam numer, aby potwierdzić storno</label>
+    <input type="text" id="rk_storno_potwierdzenie" name="potwierdzenie" required>
+    <button type="submit">Wpisz storno raportu kasy</button>
+  </form>
+  <div id="wynik-storna-raportu-kasy" aria-live="polite"></div>
+</section>
+
+<section>
   <h2>Zapłata na metodzie kasowej</h2>
   <p>Zapłata spoza wyciągu bankowego za fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT). Zapłata z dopasowanego wyciągu wchodzi do rozliczenia sama. Żadne pole nie ma wartości domyślnej: brak id, dnia albo kwoty to odmowa.</p>
   <form method="post" action="/faktury-sprzedaz/zaplata-kasowa" hx-post="/faktury-sprzedaz/zaplata-kasowa" hx-target="#wynik-zaplaty-kasowej">
@@ -80,5 +97,42 @@
     <button type="submit">Zapisz zapłatę</button>
   </form>
   <div id="wynik-zaplaty-kasowej" aria-live="polite"></div>
+</section>
+
+<section>
+  <h2>Zapłaty wpisane ręcznie</h2>
+  <p>Zapłaty spoza wyciągu za faktury sprzedaży i zakupów na metodzie kasowej. Cofnięcie usuwa zapłatę z JPK, a ślad zostaje w dzienniku zdarzeń. Potwierdza się je wpisaniem frazy z tego samego wiersza.</p>
+  {% if zaplaty %}
+  <table>
+    <thead>
+      <tr><th scope="col">Rodzaj</th><th scope="col">Nr zapłaty</th><th scope="col">Dzień zapłaty</th><th scope="col">Kwota brutto</th><th scope="col">Faktura</th><th scope="col">Cofnięcie</th></tr>
+    </thead>
+    <tbody>
+    {% for z in zaplaty %}
+      <tr>
+        <td>{{ z.rodzaj_opis }}</td>
+        <td>{{ z.id }}</td>
+        <td>{{ z.data }}</td>
+        <td>{{ z.kwota }}</td>
+        <td>{{ z.faktura }}</td>
+        <td>
+          <form method="post" action="/faktury-sprzedaz/zaplata-kasowa/cofnij" hx-post="/faktury-sprzedaz/zaplata-kasowa/cofnij" hx-target="#wynik-cofniecia-zaplaty">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="token_operacji" value="{{ z.token }}">
+            <input type="hidden" name="rodzaj" value="{{ z.rodzaj }}">
+            <input type="hidden" name="zaplata_id" value="{{ z.id }}">
+            <label for="cofnij_{{ z.rodzaj }}_{{ z.id }}">Wpisz <code>{{ z.fraza }}</code></label>
+            <input type="text" id="cofnij_{{ z.rodzaj }}_{{ z.id }}" name="potwierdzenie" required autocomplete="off" spellcheck="false">
+            <button type="submit">Cofnij zapłatę</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Brak zapłat wpisanych ręcznie.</p>
+  {% endif %}
+  <div id="wynik-cofniecia-zaplaty" aria-live="polite"></div>
 </section>
 {% endblock %}

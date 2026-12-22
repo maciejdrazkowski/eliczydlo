@@ -847,6 +847,46 @@ def test_jdg_bez_zatwierdzonej_listy_odmowa_bez_pliku(tmp_path, conn, kontekst):
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
+def test_jdg_pierwszy_miesiac_bez_wyplaty_dra_wlasciciela_przechodzi(tmp_path, conn, kontekst):
+    # Anna zatrudniona od 1.12.2026, płaca za grudzień przychodzi w styczniu: za grudzień nie ma listy, a w listopadzie
+    # (miesiąc należności) nie było żadnej umowy. Właściciel JDG płaci składki za siebie także wtedy, więc DRA za
+    # grudzień idzie z jego blokiem, a nie odmową `zus.dra_rca_brak_listy`.
+    # Ręcznie (podstawa 5652,00, stopa 1,67 %, zdrowotna 9 % z minimum 4806,00 zł): składki społeczne
+    # 5652 × 31,64 % = 1788,29 zł; zdrowotna 4806 × 9 % = 432,54 zł; FP i FS 5652 × 2,45 % = 138,47 zł.
+    # IX.02 = 1788,29 + 432,54 + 138,47 = 2359,30 zł; do wpłaty z DRA bez składki zdrowotnej właściciela 1926,76 zł.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
+
+    assert uslugi_zus.dra_za_okres(cfg, conn, "2026-12") is True
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("1926.76")
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("1788.29")
+    assert wynik.zdrowotna == Decimal("432.54")
+    assert wynik.fp_fs_fgsp == Decimal("138.47")
+    assert wynik.ix02 == Decimal("2359.30")
+    assert wynik.do_zaplaty == Decimal("1926.76")
+    assert uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_spolka_bez_wyplaty_i_bez_umowy_za_naleznosci_dalej_odmawia(tmp_path, conn, kontekst):
+    # Ta sama kartoteka co wyżej, ale spółka: bez listy i bez umowy za listopad program nie składa DRA bez
+    # blokiem właściciela, bo spółka nie płaci składek za siebie. Odmowa przed zapisem pliku, jak dotąd.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
+
+    assert uslugi_zus.dra_za_okres(cfg, conn, "2026-12") is False
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_listy"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
 def test_wymog_z_osobami_jest_wymagany(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _trzy_osoby_zatwierdzone(cfg, conn, kontekst)
@@ -2235,3 +2275,79 @@ def przygotuj_mzp_styczen_2027(cfg, conn, kontekst, *, rok_zamkniety: bool = Tru
     _stopa(cfg, conn, kontekst)
     umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-01-01")
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowa_id, "6000.00")])
+
+
+# --- okres zasiłkowy: art. 8 ust. 1 i art. 9 ustawy zasiłkowej ----------------------------------
+
+
+def _zasilki_chorobowe_miesiac_po_miesiacu(cfg, conn, kontekst, jan, zakresy, *, przyczyna_100: str = "brak") -> None:
+    for miesiac, od, do in zakresy:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                jan,
+                miesiac_naleznosci=miesiac,
+                okres_od_tekst=od,
+                okres_do_tekst=do,
+                przyczyna_100=przyczyna_100,
+            ),
+        )
+
+
+def test_chorobowy_ponad_182_dni_okresu_zasilkowego_odmawia_przed_zapisem(tmp_path, conn, kontekst):
+    # Ręcznie: marzec 31 + kwiecień 30 + maj 31 + czerwiec 30 + lipiec 31 = 153 dni, sierpień 1–29 to 29 dni,
+    # razem 182 (dopuszczalne). Wrzesień 1 dzień daje 182 + 1 = 183 > 182, a przerwa od 29.08 do 1.09 to 2 dni (≤ 60).
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-01-01")
+    _zasilki_chorobowe_miesiac_po_miesiacu(
+        cfg,
+        conn,
+        kontekst,
+        jan,
+        [
+            ("2026-03", "2026-03-01", "2026-03-31"),
+            ("2026-04", "2026-04-01", "2026-04-30"),
+            ("2026-05", "2026-05-01", "2026-05-31"),
+            ("2026-06", "2026-06-01", "2026-06-30"),
+            ("2026-07", "2026-07-01", "2026-07-31"),
+            ("2026-08", "2026-08-01", "2026-08-29"),
+        ],
+    )
+    assert _liczba_zasilkow(conn) == 6
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zasilki_chorobowe_miesiac_po_miesiacu(
+            cfg, conn, kontekst, jan, [("2026-09", "2026-09-01", "2026-09-01")]
+        )
+    assert blad.value.kod == "place.okres_zasilkowy"
+    assert _liczba_zasilkow(conn) == 6
+
+
+def test_chorobowy_w_ciazy_limit_270_dni_odmawia_przy_275(tmp_path, conn, kontekst):
+    # Ręcznie: marzec–październik to 31+30+31+30+31+31+30+31 = 245 dni (wszystkie zasiłki w ciąży, bez przerw),
+    # więc listopad 1–30 daje 245 + 30 = 275 > 270 (art. 8 ust. 1, niezdolność w trakcie ciąży).
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-01-01")
+    miesiace = [
+        ("2026-03", "2026-03-01", "2026-03-31"),
+        ("2026-04", "2026-04-01", "2026-04-30"),
+        ("2026-05", "2026-05-01", "2026-05-31"),
+        ("2026-06", "2026-06-01", "2026-06-30"),
+        ("2026-07", "2026-07-01", "2026-07-31"),
+        ("2026-08", "2026-08-01", "2026-08-31"),
+        ("2026-09", "2026-09-01", "2026-09-30"),
+        ("2026-10", "2026-10-01", "2026-10-31"),
+    ]
+    _zasilki_chorobowe_miesiac_po_miesiacu(cfg, conn, kontekst, jan, miesiace, przyczyna_100="ciaza")
+    assert _liczba_zasilkow(conn) == 8
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zasilki_chorobowe_miesiac_po_miesiacu(
+            cfg, conn, kontekst, jan, [("2026-11", "2026-11-01", "2026-11-30")], przyczyna_100="ciaza"
+        )
+    assert blad.value.kod == "place.okres_zasilkowy"
+    assert _liczba_zasilkow(conn) == 8

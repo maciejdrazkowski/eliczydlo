@@ -23,10 +23,12 @@ from __future__ import annotations
 import csv
 import io
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 from eliczydlo.bank.model import PozycjaWyciagu
+from eliczydlo.bank.rachunki import znormalizuj_rachunek_wlasny
 from eliczydlo.bledy import NieprawidloweDaneError
 
 #: ISO-8859-2 jest kodowaniem "totalnym" — każdy bajt 0x00-0xFF ma w nim
@@ -110,6 +112,42 @@ PROFIL_DOMYSLNY = ProfilCSV(
     kolumna_referencja="Nr referencyjny",
     separator=";",
 )
+
+
+_POLA_PROFILU_Z_KONFIGURACJI = frozenset(f.name for f in fields(ProfilCSV) if f.name != "nazwa")
+_WYMAGANE_POLA_PROFILU = ("kolumna_data_waluty", "kolumna_opis")
+
+
+def profil_z_sekcji(sekcja: dict[str, Any] | None) -> ProfilCSV:
+    """Profil z sekcji `[bank_csv]` config.toml; bez sekcji — `PROFIL_DOMYSLNY`.
+
+    Nieznany klucz, zły typ wartości albo układ kolumn, którego `ProfilCSV` nie przyjmuje, to
+    odmowa z nazwą klucza (kod `bank.csv_profil`). Cicha zmiana na profil domyślny nie wchodzi w grę:
+    wyciąg z innymi kolumnami i tak byłby odrzucony, ale z mylniejszym komunikatem."""
+    if sekcja is None:
+        return PROFIL_DOMYSLNY
+    nieznane = sorted(set(sekcja) - _POLA_PROFILU_Z_KONFIGURACJI)
+    if nieznane:
+        raise NieprawidloweDaneError(
+            f"config.toml [bank_csv]: nieznane klucze {nieznane}. "
+            f"Dozwolone: {sorted(_POLA_PROFILU_Z_KONFIGURACJI)}.", kod="bank.csv_profil",
+        )
+    brakujace = [k for k in _WYMAGANE_POLA_PROFILU if k not in sekcja]
+    if brakujace:
+        raise NieprawidloweDaneError(
+            f"config.toml [bank_csv]: brak wymaganych kluczy {brakujace}.", kod="bank.csv_profil",
+        )
+    for klucz, wartosc in sekcja.items():
+        poprawny = isinstance(wartosc, bool) if klucz == "format_kwoty_przecinek" else isinstance(wartosc, str)
+        if not poprawny:
+            raise NieprawidloweDaneError(
+                f"config.toml [bank_csv] {klucz}: zły typ wartości {wartosc!r}.", kod="bank.csv_profil",
+            )
+    kwargs: dict[str, Any] = dict(sekcja)
+    try:
+        return ProfilCSV(nazwa="konfiguracja", **kwargs)
+    except ValueError as exc:
+        raise NieprawidloweDaneError(f"config.toml [bank_csv]: {exc}", kod="bank.csv_profil") from exc
 
 
 def _dekoduj(zawartosc: bytes | str) -> str:
@@ -217,6 +255,20 @@ def parsuj(
     pozycje: list[PozycjaWyciagu] = []
     for nr_wiersza, wiersz in enumerate(czytnik, start=2):  # wiersz 1 = nagłówek
         surowy = ",".join(f"{k}={v}" for k, v in wiersz.items())
+        # DictReader wkłada pola ponad nagłówek pod kluczem None, a brakujące
+        # pola ustawia na None. Oba przypadki to wiersz, którego kolumn nie da
+        # się pewnie przypisać (np. niezacytowany średnik w opisie), więc odmowa
+        # z numerem wiersza, a nie AttributeError ani cicho zgubione pole.
+        if None in wiersz:
+            raise NieprawidloweDaneError(
+                f"Wiersz {nr_wiersza}: więcej pól niż kolumn w nagłówku (niezacytowany separator?). "
+                f"Treść wiersza: {surowy!r}", kod="bank.csv_zly_wiersz"
+            )
+        if any(v is None for v in wiersz.values()):
+            raise NieprawidloweDaneError(
+                f"Wiersz {nr_wiersza}: mniej pól niż kolumn w nagłówku (wiersz podsumowania albo ucięty eksport?). "
+                f"Treść wiersza: {surowy!r}", kod="bank.csv_zly_wiersz"
+            )
 
         if profil.kolumna_kwota:
             kwota = _parsuj_kwote(wiersz[profil.kolumna_kwota], profil.format_kwoty_przecinek, nr_wiersza, surowy)
@@ -230,6 +282,14 @@ def parsuj(
                 raise NieprawidloweDaneError(
                     f"Wiersz {nr_wiersza}: wypełnione ZARÓWNO kolumna wpływu jak i wypływu — "
                     f"niejednoznaczne. Treść wiersza: {surowy!r}", kod="bank.csv_zly_wiersz"
+                )
+            # Obie kolumny są z definicji nieujemne: obciążenie zapisane jako -50,00 w kolumnie
+            # wypływu dałoby wpływ +50 przy kwota = wplyw - wyplyw.
+            if wplyw < 0 or wyplyw < 0:
+                raise NieprawidloweDaneError(
+                    f"Wiersz {nr_wiersza}: kwota w kolumnie wpływu albo wypływu jest ujemna. "
+                    f"W tym wariancie kierunek daje kolumna, a nie znak. Treść wiersza: {surowy!r}",
+                    kod="bank.csv_zly_wiersz",
                 )
             kwota = wplyw - wyplyw
 
@@ -258,7 +318,7 @@ def parsuj(
 
         pozycje.append(
             PozycjaWyciagu(
-                rachunek_wlasny=re.sub(r"[\s-]", "", rachunek_wlasny).upper(),
+                rachunek_wlasny=znormalizuj_rachunek_wlasny(rachunek_wlasny),
                 data_waluty=data_waluty,
                 data_ksiegowania=data_ksiegowania,
                 kwota=kwota,

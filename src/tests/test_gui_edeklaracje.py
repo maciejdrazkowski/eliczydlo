@@ -297,6 +297,34 @@ def test_dokument_w_toku_wlacza_sprawdzenie_statusu_ktore_odbiera_upo(
     assert not ekran._przycisk_edeklaracje_status.isEnabled()
 
 
+def test_blad_odpytywania_upo_zostawia_numer_do_sprawdzenia_statusu(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, plik_xml
+):
+    """Bramka przyjmuje dokument, a `requestUPO` pada na sieci. Numer z wyjątku ma zostać w stanie
+    „w toku”, żeby „Sprawdź status” działał. Bez poprawki przycisk zostaje wyłączony, a numer przepada."""
+    cfg, watek = watek_gotowy
+    _formularz(monkeypatch, plik_xml)
+    przyjecie = Atrapa((301, "w trakcie"), [])
+
+    def pada_przy_upo(request: httpx.Request) -> httpx.Response:
+        if "requestUPO" in request.headers["SOAPAction"]:
+            raise httpx.ConnectError("brak sieci")
+        return przyjecie(request)
+
+    _bramka(monkeypatch, pada_przy_upo)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(podatki_modul, "pokaz_blad_domenowy", lambda _r, wyjatek: komunikaty.append(str(wyjatek)))
+    ekran = _ekran(qtbot, cfg, watek)
+
+    # Odpowiedź to błąd (`blad`), a `czekaj_na` czeka tylko na wynik, więc czekamy na komunikat.
+    ekran._przycisk_edeklaracje_wyslij.click()
+    qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=10000)
+
+    assert len(komunikaty) == 1
+    assert ekran._edeklaracje_w_toku is not None and ekran._edeklaracje_w_toku[0] == _REF
+    assert ekran._przycisk_edeklaracje_status.isEnabled()
+
+
 # --- sam dialog ---------------------------------------------------------
 
 

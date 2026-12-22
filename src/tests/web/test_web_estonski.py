@@ -6,6 +6,7 @@ wiersza. Zegar strony to 1.10.2026 (`web/pomocnicze.py`), więc ZAW-RD za 2026 r
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 import pytest
@@ -82,6 +83,19 @@ def test_ekran_pokazuje_cztery_czesci_i_nic_nie_zapisuje(klient, csrf_sesji, ust
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") == przed
 
 
+@SPOLKA
+def test_selecty_stawki_i_rodzaju_zaczynaja_od_pustego_wyboru(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Bez pustej pozycji przeglądarka wysyła pierwszą opcję: 'maly' dla stawki ZAW-RD, 'podzielony_zysk' dla rodzaju.
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+
+    odp = klient.get("/estonski")
+
+    assert re.search(r'<select id="stawka"[^>]*>\s*<option value="" selected disabled>', odp.text)
+    assert re.search(r'<select id="rodzaj"[^>]*>\s*<option value="" selected disabled>', odp.text)
+
+
 def test_jdg_nie_ma_ekranu_estonski(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
     assert klient.get("/estonski").status_code == 404
@@ -137,7 +151,8 @@ def test_zawiadomienie_po_terminie_odmawia_bez_wiersza(klient, csrf_sesji, ustaw
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji)
 
-    odp = _zloz_zawiadomienie(klient, csrf_sesji, data_zlozenia="2026-02-01")
+    # Termin za 2026 r.: 31.01.2026 to sobota, więc przesuwa się na poniedziałek 02.02 (art. 12 § 5 OP).
+    odp = _zloz_zawiadomienie(klient, csrf_sesji, data_zlozenia="2026-02-03")
 
     assert "jest po terminie" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 0
@@ -217,6 +232,42 @@ def test_pozycja_podstawy_liczy_ryczalt_i_zostaje_w_bazie(
 
 
 @SPOLKA
+@pokrywa_mutacje("cofnij_wplate_estonski")
+def test_cofniecie_wplaty_odmawia_ponad_wplacone_i_zeruje_zaplacone(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Ukryte zyski 5 000 zł: ryczałt 500 zł. Wpłacono 10 zł (1 000 gr), cofnięcie 11 zł odmawia, 10 zł zeruje.
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
+    _status_2027(ustawienia, baza_ksiegowa)
+    klient.post(
+        "/estonski/podstawa",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "poz", "rodzaj": "ukryte_zyski",
+            "data": "2026-03-15", "kwota": "5000", "rok_zysku": "", "opis": "x",
+        },
+    )
+    klient.post(
+        "/estonski/zaplata",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "wp", "podstawa_id": "1", "kwota": "10"},
+    )
+
+    odmowa = klient.post(
+        "/estonski/wplata/cofnij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c1", "podstawa_id": "1", "kwota": "11"},
+    )
+    assert "Nie cofa się więcej" in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT zaplacono_grosze FROM estonski_podstawa WHERE id = 1") == 1000
+
+    klient.post(
+        "/estonski/wplata/cofnij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c2", "podstawa_id": "1", "kwota": "10"},
+    )
+    assert liczba(baza_ksiegowa, "SELECT zaplacono_grosze FROM estonski_podstawa WHERE id = 1") == 0
+
+
+@SPOLKA
 @pokrywa_mutacje("zaplac_podstawe_estonski")
 def test_wplata_zapisuje_zaplacone_i_odmawia_nadplaty(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
@@ -292,6 +343,19 @@ def test_usuniecie_pozycji_bez_wplaty_zostaje_w_dzienniku_a_z_wplata_odmawia(
 
     assert "wpłacono już" in odmowa.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_podstawa WHERE id = 2") == 1
+
+
+@SPOLKA
+def test_cit8e_pobierz_zly_skrot_to_400(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Plik CIT-8E oddaje się tylko z SHA-256 z wyniku przygotowania; zły skrót to 400."""
+    odp = klient.post(
+        "/estonski/cit8e/pobierz",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "p", "rok": "2027",
+            "imie": "Jan", "nazwisko": "Kowalski", "data_wypelnienia": "2028-02-01", "sha256": "nie-skrot",
+        },
+    )
+    assert odp.status_code == 400
 
 
 @SPOLKA

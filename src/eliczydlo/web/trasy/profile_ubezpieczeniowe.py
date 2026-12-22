@@ -78,8 +78,12 @@ KOLUMNY_PODSTAW = (
 
 def _koniec(obowiazuje_do: str, bez_konca: str) -> str | None:
     """Data końca albo świadome „bez daty końca”; puste pole bez zaznaczenia
-    to odmowa, nie okres bezterminowy."""
+    to odmowa, nie okres bezterminowy. Data wpisana przy zaznaczonym „bez daty końca” to też odmowa."""
     if bez_konca:
+        if obowiazuje_do.strip():
+            raise ValueError(
+                "Wpisano datę końca, a zaznaczono „Bez daty końca (okres otwarty)”. Odznacz jedno z dwóch."
+            )
         return None
     if not obowiazuje_do.strip():
         raise ValueError("Podaj datę końca albo zaznacz „Bez daty końca (okres otwarty)”.")
@@ -96,6 +100,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
         )
         osoby = []
         okresy_do_ulg: list[tuple[str, str]] = []
+        ulgi_do_usuniecia: list[tuple[str, str]] = []
         for osoba in profile:
             okresy = []
             for okres in osoba.okresy:
@@ -118,6 +123,14 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
                             for u in okres.ulgi
                         ],
                     }
+                )
+                ulgi_do_usuniecia.extend(
+                    (
+                        str(u.id),
+                        f"nr {u.id}: {u.rodzaj}, od {u.obowiazuje_od.isoformat()}, "
+                        f"do {u.obowiazuje_do.isoformat() if u.obowiazuje_do else 'bez końca'}",
+                    )
+                    for u in okres.ulgi
                 )
                 okresy_do_ulg.append(
                     (str(okres.id), f"{osoba.imie} {osoba.nazwisko} — {okres.kod_tytulu}, od {okres.obowiazuje_od.isoformat()}")
@@ -152,6 +165,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "osoby": osoby,
             "osoby_do_wyboru": osoby_do_wyboru,
             "okresy_do_ulg": okresy_do_ulg,
+            "ulgi_do_usuniecia": ulgi_do_usuniecia,
             "kafelki": kafelki,
             "na_dzien": na_dzien.isoformat(),
             "dzisiaj": dzisiaj.isoformat(),
@@ -166,6 +180,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "token_osoba": operacje.nowy_token(),
             "token_okres": operacje.nowy_token(),
             "token_ulga": operacje.nowy_token(),
+            "token_ulga_usun": operacje.nowy_token(),
             "token_skladka_reczna": operacje.nowy_token(),
             "token_podstawa_etatu": operacje.nowy_token(),
             "token_zamknij": operacje.nowy_token(),
@@ -331,6 +346,33 @@ def dodaj_ulge(
         EKRAN,
         operacja="ulga_skladkowa_dodaj",
         tytul="Dodanie ulgi składkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/ulga-usun")
+def usun_ulge_skladkowa(
+    request: Request,
+    token_operacji: str = Form(""),
+    ulga_id: int = Form(...),
+    potwierdzam_korekte_dra: bool = Form(False),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.usun_ulge_skladkowa(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie ulgi składkowej nr {ulga_id}"),
+            ulga_id=ulga_id,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ulga_skladkowa_usun",
+        tytul="Usunięcie ulgi składkowej",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

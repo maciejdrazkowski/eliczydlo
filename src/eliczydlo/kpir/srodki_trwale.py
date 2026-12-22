@@ -11,10 +11,10 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bledy import KpirError
+from eliczydlo.bledy import KpirError, PodatkiError
 
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.transakcja import transakcja
@@ -108,6 +108,45 @@ def _waliduj_dane_jpk_st(
         raise ValueError(f"Nieznany sposób nabycia {sposob_nabycia!r}. Dozwolone: {opis}.")
 
 
+#: Rodzaje stawki podanej wprost przy przyjęciu (migracja 0318): `obnizona` to stawka niższa
+#: od Wykazu (art. 22i ust. 5), `indywidualna` to stawka art. 22j. Bez podania stawka jest
+#: z Wykazu albo, dla składnika sprzed migracji, oceniana po wartości.
+RODZAJE_STAWKI: dict[str, str] = {
+    "obnizona": "obniżona (art. 22i ust. 5)",
+    "indywidualna": "indywidualna (art. 22j)",
+}
+
+
+def _sprawdz_rodzaj_stawki(
+    rodzaj: str,
+    kst: str,
+    data_przyjecia: date,
+    stawka: Decimal,
+    podana: Decimal | None,
+    rodzaj_skladnika: str | None,
+    metoda: str,
+) -> None:
+    """Odmawia rodzaju stawki, którego program nie może poprawnie zapisać: bez stawki podanej
+    wprost, przy WNiP albo przy odpisie jednorazowym. Obniżona musi być niższa od Wykazu,
+    bo inaczej nie jest obniżeniem z art. 22i ust. 5."""
+    if rodzaj not in RODZAJE_STAWKI:
+        raise ValueError(f"Nieznany rodzaj stawki {rodzaj!r}. Dozwolone: {', '.join(RODZAJE_STAWKI)}.")
+    if podana is None or rodzaj_skladnika == "wnip" or metoda == "jednorazowa":
+        raise KpirError(
+            "Rodzaj stawki dotyczy stawki podanej wprost przy środku liniowym, nie WNiP ani "
+            "odpisie jednorazowym.",
+            kod="kpir.rodzaj_stawki_bez_stawki",
+        )
+    if rodzaj == "obnizona":
+        wykaz = kst_slownik.stawka_z_wykazu(kst, data_przyjecia)
+        if not stawka < wykaz:
+            raise KpirError(
+                f"Stawka obniżona ({stawka}) musi być niższa od stawki z Wykazu ({wykaz}) "
+                "(art. 22i ust. 5 ustawy o PIT).",
+                kod="kpir.stawka_nie_obnizona",
+            )
+
+
 def przyjmij_srodek_trwaly(
     conn: sqlite3.Connection,
     nazwa: str,
@@ -126,6 +165,7 @@ def przyjmij_srodek_trwaly(
     uzywany: bool = False,
     uprawnienie_jednorazowe: bool = False,
     rodzaj_wnip: str | None = None,
+    rodzaj_stawki: str | None = None,
     kurs_euro: Decimal | None = None,
 ) -> int:
     """Przyjmuje środek trwały albo WNiP do ewidencji.
@@ -222,10 +262,22 @@ def przyjmij_srodek_trwaly(
             kod="kpir.metoda_niedozwolona",
         )
     _sprawdz_metode(metoda, kst, samochod, uprawnienie_jednorazowe)
+    if metoda == "degresywna":
+        _sprawdz_wspolczynnik_degresywny(data_przyjecia)
     if metoda == "jednorazowa":
         _sprawdz_limit_jednorazowy(conn, data_przyjecia.year, wartosc_poczatkowa, kurs_euro)
     # Okres z art. 22m dotyczy każdej WNiP, także używanej, więc WNiP idzie tą drogą zamiast
     # art. 22j, który dotyczy wyłącznie środków trwałych.
+    if rodzaj_stawki is not None:
+        _sprawdz_rodzaj_stawki(
+            rodzaj_stawki,
+            kst,
+            data_przyjecia,
+            stawka,
+            stawka_amortyzacji_roczna,
+            rodzaj_skladnika,
+            metoda,
+        )
     if rodzaj_skladnika == "wnip":
         _sprawdz_okres_wnip(rodzaj_wnip, stawka, data_przyjecia)
     elif uzywany:
@@ -237,8 +289,9 @@ def przyjmij_srodek_trwaly(
             INSERT INTO srodek_trwaly (
                 nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna,
                 rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia,
-                faktura_zakupu_id, metoda_amortyzacji, kategoria_samochodu, uzywany, rodzaj_wnip
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                faktura_zakupu_id, metoda_amortyzacji, kategoria_samochodu, uzywany, rodzaj_wnip,
+                rodzaj_stawki
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 nazwa,
@@ -255,6 +308,7 @@ def przyjmij_srodek_trwaly(
                 kategoria_samochodu,
                 int(uzywany),
                 rodzaj_wnip,
+                rodzaj_stawki,
             ),
         )
         srodek_id = db.wymagany_lastrowid(cur)
@@ -455,6 +509,23 @@ def koszt_leasingu_samochodu(
         _GROSZ, rounding=ROUND_HALF_UP
     )
     return kwota - poza_kosztem
+
+
+def _sprawdz_wspolczynnik_degresywny(data_przyjecia: date) -> None:
+    """Współczynnik degresywny z art. 22k ust. 1 (rejestr: 2,0 od 1.01.2026) musi istnieć dla roku
+    pierwszego odpisu. Bez niego plan rzuca `podatki.brak_reguly`, a składnik już zapisany psuje
+    listę wszystkich środków, więc odmowa idzie przed INSERT-em. Program nie zgaduje współczynnika."""
+    rok = int(miesiac_pierwszego_odpisu(data_przyjecia)[:4])
+    klucz = rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK
+    try:
+        rejestr_regul.wartosc(klucz, date(rok, 1, 1))
+    except PodatkiError as blad:
+        raise KpirError(
+            f"Odpis degresywny za {rok} rok wymaga współczynnika z art. 22k ust. 1 ustawy o PIT, "
+            f"a program zna go od {rejestr_regul.poczatek(klucz).isoformat()}, więc za ten rok nie zgaduje go. "
+            "Przy tej dacie przyjęcia wybierz metodę liniową.",
+            kod="kpir.degresywna_brak_wspolczynnika",
+        ) from blad
 
 
 def _sprawdz_limit_jednorazowy(
@@ -747,7 +818,7 @@ PRZYCZYNA_ODPLATNE_ZBYCIE = "S"
 
 #: Kod „I” obejmuje likwidację i wycofanie na cele osobiste, a los wartości niezamortyzowanej jest przy nich
 #: różny. Strata z likwidacji jest kosztem, chyba że środek stracił przydatność gospodarczą przez zmianę
-#: rodzaju działalności (art. 23 ust. 1 pkt 5 ustawy o PIT). Wycofanie na cele osobiste kosztu nie daje.
+#: rodzaju działalności (art. 23 ust. 1 pkt 6 ustawy o PIT). Wycofanie na cele osobiste kosztu nie daje.
 POWODY_INNEGO_ZBYCIA = {
     "likwidacja": "likwidacja, np. zużycie albo zniszczenie",
     "likwidacja_zmiana_dzialalnosci": "likwidacja przez zmianę rodzaju działalności",
@@ -900,13 +971,15 @@ def zbadz_skladnik(
 
     1. Amortyzacja kończy się z miesiącem zbycia WŁĄCZNIE — art. 22h
        ust. 1 pkt 1 ustawy o PIT („do końca tego miesiąca, w którym
-       [...] zbyto"). Dlatego funkcja odmawia, dopóki wszystkie raty do
-       tego miesiąca nie są zaksięgowane: policzona wcześniej wartość
-       niezamortyzowana byłaby zawyżona o brakujące odpisy.
+       [...] zbyto"). Dlatego funkcja odmawia, dopóki raty za OTWARTE
+       miesiące do tego miesiąca nie są zaksięgowane: policzona wcześniej wartość
+       niezamortyzowana byłaby zawyżona o brakujące odpisy. Raty za miesiące ZAMKNIĘTE
+       nie blokują, bo ich już nie da się zaksięgować; koszt liczy odpisy dokonane, a
+       dziennik zbycia wymienia takie raty.
     2. Przy ODPŁATNYM zbyciu wartość niezamortyzowana jest kosztem —
        art. 23 ust. 1 pkt 1 in fine. Jest kosztem także przy likwidacji,
        chyba że wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1
-       pkt 5). Kod „I” tego nie rozróżnia, więc przy niezamortyzowanej
+       pkt 6). Kod „I” tego nie rozróżnia, więc przy niezamortyzowanej
        wartości trzeba podać `powod_innego` z `POWODY_INNEGO_ZBYCIA`.
        Przy pozostałych przyczynach program kosztu NIE KSIĘGUJE i mówi o
        tym wprost.
@@ -972,17 +1045,23 @@ def zbadz_skladnik(
         kpir_model.wymagaj_remanent(conn, data_zbycia.year)
         kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
 
-        brakujace = [
+        niezaksiegowane = [
             p.miesiac
             for p in plan_odpisow(conn, srodek_trwaly_id)
             if p.miesiac <= miesiac and not p.zaksiegowany
         ]
+        # Rata za miesiąc otwarty jeszcze da się zaksięgować, więc zbycie na nią czeka. Rata za miesiąc
+        # zamknięty już nie wróci do księgi, a zamknięcie miesiąca jeszcze nie sprawdza, czy rata jest
+        # zaksięgowana, więc luka w zamkniętym miesiącu jest możliwa. Wtedy zbycie idzie dalej, bo koszt liczy
+        # odpisy DOKONANE (art. 23 ust. 1 pkt 1 in fine), a lukę zapisuje dziennik zbycia.
+        brakujace = [m for m in niezaksiegowane if not kpir_model.czy_miesiac_zamkniety(conn, m)]
+        luki_w_zamknietych = [m for m in niezaksiegowane if m not in brakujace]
         if brakujace:
             raise KpirError(
-                f"Do miesiąca zbycia ({miesiac}) brakuje odpisów za: "
-                f"{', '.join(brakujace)}. Amortyzacja biegnie do końca miesiąca "
-                "zbycia włącznie (art. 22h ust. 1 pkt 1), więc bez tych rat "
-                "wartość niezamortyzowana wyszłaby zawyżona.", kod="kpir.zbycie_niemozliwe")
+                f"Do miesiąca zbycia ({miesiac}) brakuje odpisów za otwarte miesiące: "
+                f"{', '.join(brakujace)}. Zaksięguj je przed zbyciem: amortyzacja biegnie do końca miesiąca "
+                "zbycia włącznie (art. 22h ust. 1 pkt 1), więc bez tych rat wartość niezamortyzowana "
+                "wyszłaby zawyżona.", kod="kpir.zbycie_niemozliwe")
 
         # Straż symetryczna do `brakujace`: odpis za miesiąc PO zbyciu jest
         # kosztem składnika, którego w firmie już nie ma. Nic go wcześniej nie
@@ -1025,7 +1104,7 @@ def zbadz_skladnik(
         if przyczyna == "I" and powod_innego is None and wartosc_niezamortyzowana > 0:
             raise KpirError(
                 f"Składnik ma niezamortyzowane {wartosc_niezamortyzowana} zł. Przy likwidacji to koszt, chyba że "
-                "wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1 pkt 5 ustawy o PIT), a przy wycofaniu na "
+                "wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1 pkt 6 ustawy o PIT), a przy wycofaniu na "
                 "cele osobiste kosztu nie ma. Wskaż powód: likwidacja, likwidacja przez zmianę rodzaju "
                 "działalności albo cele osobiste. Zbycia nie da się cofnąć, więc nic nie zapisano.",
                 kod="kpir.zbycie_bez_powodu",
@@ -1083,7 +1162,7 @@ def zbadz_skladnik(
             koszt_pominiety_powod = (
                 f"Przyczyna zbycia to „{opis_przyczyny}”. Program księguje wartość niezamortyzowaną jako koszt przy "
                 "odpłatnym zbyciu (art. 23 ust. 1 pkt 1 ustawy o PIT) i przy likwidacji, której nie wymusiła "
-                "zmiana rodzaju działalności (art. 23 ust. 1 pkt 5). "
+                "zmiana rodzaju działalności (art. 23 ust. 1 pkt 6). "
                 f"Wartość niezamortyzowana {wartosc_niezamortyzowana} zł została zapisana w ewidencji, ale nie "
                 "trafiła do księgi. Czy przy tej przyczynie jest kosztem, rozstrzyga właściciel."
             )
@@ -1219,6 +1298,7 @@ def zbadz_skladnik(
                 "koszt_zaksiegowany": str(koszt),
                 "kpir_wpis_id": kpir_wpis_id,
                 "wylaczenie_id": wylaczenie_id,
+                "raty_niezaksiegowane_w_zamknietych": luki_w_zamknietych,
             },
         )
 
@@ -1363,6 +1443,24 @@ class PozycjaPlanuOdpisow:
     kpir_wpis_id: int | None
 
 
+def _miesiace_planu(
+    conn: sqlite3.Connection, rok: int, miesiac: int, zaksiegowane: Iterable[str]
+) -> Iterator[str]:
+    """Kolejne miesiące, za które plan ma ratę: pomija te, za które odpis jest zakazany przez
+    zawieszenie (art. 22c pkt 5 ustawy o PIT), chyba że odpis już jest w księdze. Rata z pominiętego
+    miesiąca przechodzi na następny, więc suma planu nadal zrównuje się z wartością początkową
+    (art. 22h ust. 1 pkt 1). Zawieszenie bez końca nie daje nieskończonego planu: po
+    `MAKS_MIESIECY_PLANU` miesiącach kalendarzowych generator się kończy, a reszta rat wraca,
+    gdy zawieszenie dostanie koniec."""
+    zaksiegowane_zbior = set(zaksiegowane)
+    r, m = rok, miesiac
+    for _ in range(amortyzacja_stawki.MAKS_MIESIECY_PLANU):
+        miesiac_str = f"{r:04d}-{m:02d}"
+        if miesiac_str in zaksiegowane_zbior or not podatki_profil.odpis_zawieszony(conn, date(r, m, 1)):
+            yield miesiac_str
+        r, m = _nastepny_miesiac(r, m)
+
+
 def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[PozycjaPlanuOdpisow, ...]:
     """Pełny harmonogram odpisów miesięcznych od miesiąca przyjęcia do
     pełnego zamortyzowania środka `srodek_trwaly_id`, z oznaczeniem,
@@ -1408,8 +1506,10 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
         rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
     )
 
+    miesiace = _miesiace_planu(conn, rok, miesiac_nr, juz_zaksiegowane)
     pozycje: list[PozycjaPlanuOdpisow] = []
-    for miesiac_str, kwota_planowana in rozklad:
+    # Miesiąc z rozkładu niesie tylko kolejność kwot; właściwy miesiąc daje `_miesiace_planu`.
+    for miesiac_str, (_, kwota_planowana) in zip(miesiace, rozklad):
 
         wpis = juz_zaksiegowane.get(miesiac_str)
         if wpis is not None:
@@ -1475,10 +1575,12 @@ class WierszWykazu:
 def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[WierszWykazu, ...]:
     """Wykaz składników majątku na dzień `dzien` (zakończenie działalności): środki trwałe
     przyjęte do tego dnia i nie zbyte przed nim ani w tym dniu, z sumą odpisów zaksięgowanych do końca miesiąca `dzien`.
-    Składniki liczone z ewidencji środków trwałych, a nie z tekstu; kolejność po dacie przyjęcia.
+    Składniki liczone z ewidencji środków trwałych, a nie z tekstu; kolejność po dacie nabycia.
 
     Wyposażenie (ewidencja, art. 24 ust. 3a) też wchodzi: przyjęte do dnia wykazu i nieskreślone
-    przed tym dniem. Koszt poszedł w koszty, więc odpisów nie ma, a metoda to napis wprost."""
+    przed tym dniem. Koszt poszedł w koszty, więc odpisów nie ma, a metoda to napis wprost.
+
+    Składnik ewidencji bez daty nabycia odmawia całym wykazem (`kpir.wykaz_brak_daty_nabycia`)."""
     odpisy: dict[int, Decimal] = {}
     koszty: dict[int, Decimal] = {}
     for srodek_id, kwota, koszt in conn.execute(
@@ -1488,20 +1590,31 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
     ).fetchall():
         odpisy[srodek_id] = odpisy.get(srodek_id, Decimal("0")) + Decimal(kwota)
         koszty[srodek_id] = koszty.get(srodek_id, Decimal("0")) + Decimal(koszt)
-    # (data przyjęcia, nazwa, wartość, metoda, suma odpisów, koszty podatkowe); sortowanie po dacie przyjęcia.
+    # (data nabycia, nazwa, wartość, metoda, suma odpisów, koszty podatkowe); sortowanie po dacie nabycia.
     pozycje: list[tuple[str, str, Decimal, str, Decimal, Decimal]] = []
-    # Data nabycia bywa wcześniejsza niż przyjęcie do ewidencji. Składnik sprzed migracji 0022 jej nie ma,
-    # a wtedy zostaje dzień przyjęcia, jedyna data, którą program zna.
-    for srodek_id, nazwa, data_przyjecia, wartosc, metoda in conn.execute(
-        "SELECT id, nazwa, COALESCE(data_nabycia, data_przyjecia), wartosc_poczatkowa, metoda_amortyzacji "
+    # Data nabycia bywa wcześniejsza niż przyjęcie do ewidencji. Składnik bez niej (np. sprzed migracji
+    # 0022) nie wchodzi do wykazu: data przyjęcia to nie data nabycia, więc program nie zgaduje.
+    bez_daty: list[str] = []
+    for srodek_id, nazwa, data_nabycia, wartosc, metoda in conn.execute(
+        "SELECT id, nazwa, data_nabycia, wartosc_poczatkowa, metoda_amortyzacji "
         "FROM srodek_trwaly WHERE data_przyjecia <= ? AND (data_zbycia IS NULL OR data_zbycia > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
+        if data_nabycia is None:
+            bez_daty.append(nazwa)
+            continue
         pozycje.append(
             (
-                data_przyjecia, nazwa, Decimal(wartosc), metoda,
+                data_nabycia, nazwa, Decimal(wartosc), metoda,
                 odpisy.get(srodek_id, Decimal("0")), koszty.get(srodek_id, Decimal("0")),
             )
+        )
+    if bez_daty:
+        raise KpirError(
+            "Wykaz nie może podać daty nabycia dla składników: "
+            f"{', '.join(repr(n) for n in bez_daty)}. Podaj ją poleceniem `srodki-trwale uzupelnij --data-nabycia` "
+            "(art. 24 ust. 3a ustawy o PIT wymaga daty nabycia, a nie daty przyjęcia do ewidencji).",
+            kod="kpir.wykaz_brak_daty_nabycia",
         )
     for nazwa, data_przyjecia, cena in conn.execute(
         "SELECT nazwa, COALESCE(data_nabycia, data_przyjecia), cena_nabycia FROM wyposazenie "

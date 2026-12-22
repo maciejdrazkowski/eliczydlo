@@ -28,9 +28,16 @@ from eliczydlo.podatki.momenty import okres_miesieczny
 
 _GROSZ = Decimal("0.01")
 
+#: Stawki faktury, które metoda kasowa rozkłada na zapłaty (23, 8, 5, 0 i zw). `faktury.wystaw` odmawia przed
+#: rezerwacją numeru faktury z innymi stawkami, a `wiersze_okresu` odmawia wierszom, które je już nioszą.
+STAWKI_KASOWE: tuple[str, ...] = ("23", "8", "5", "0", "zw")
+
+#: Kolumny rejestru sprzedaży poza `PARY_KOLUMN`: WDT (K_21), eksport (K_22), np I (K_11) i np II (K_11, K_12).
+#: Kwota w nich na metodzie kasowej to odmowa, bo zapłaty by ją pominęły, a `calosc` by jej nie liczył.
+_KOLUMNY_BEZ_METODY_KASOWEJ: tuple[str, ...] = ("k_11", "k_12", "k_21", "k_22")
+
 #: Pary kolumn rejestru sprzedaży objęte metodą kasową: (kolumna podstawy, kolumna VAT).
-#: Stawki 0 % i zw nie mają kolumny VAT. Faktury z innymi stawkami (np I, np II, 0 WDT,
-#: 0 EX) nie wchodzą na metodę kasową, bo `faktury.wystaw` ich nie wystawia w tym trybie.
+#: Stawki 0 % i zw nie mają kolumny VAT.
 PARY_KOLUMN: tuple[tuple[str, str | None], ...] = (
     ("k_10", None),
     ("k_13", None),
@@ -191,15 +198,28 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dic
     ).fetchall()
     wynik: list[tuple[dict, dict]] = []
     for faktura in faktury:
+        for kolumna in _KOLUMNY_BEZ_METODY_KASOWEJ:
+            if faktura[kolumna] is not None and Decimal(str(faktura[kolumna])) != Decimal("0"):
+                raise NieprawidloweDaneError(
+                    f"Faktura {faktura['dowod_sprzedazy']} na metodzie kasowej ma kwotę w {kolumna.upper()}, a metoda "
+                    "kasowa nie rozkłada tej stawki (np I, np II, WDT, eksport). JPK nie powstaje, dopóki faktura "
+                    "nie zostanie poprawiona.",
+                    kod="podatki.vat_kasowy_stawka",
+                )
         zaplaty = zaplaty_sprzedazy(conn, faktura["faktura_sprzedazy_id"])
         data_wykonania = date.fromisoformat(faktura["data_sprzedazy"] or faktura["data_wystawienia"])
         kwoty_faktury = {k: Decimal(faktura[k]) for k in KOLUMNY_KWOT if faktura[k] is not None}
-        for zdarzenie in rozloz(
-            kwoty_faktury,
-            zaplaty,
-            data_wykonania=data_wykonania,
-            czynny_nabywca=bool(faktura["nabywca_czynny"]),
-        ):
+        try:
+            zdarzenia = rozloz(
+                kwoty_faktury,
+                zaplaty,
+                data_wykonania=data_wykonania,
+                czynny_nabywca=bool(faktura["nabywca_czynny"]),
+            )
+        except NieprawidloweDaneError as blad:
+            # Błąd rozkładu blokuje JPK za wszystkie okresy, więc musi wskazać fakturę, którą trzeba poprawić.
+            raise NieprawidloweDaneError(f"Faktura {faktura['dowod_sprzedazy']}: {blad}", kod=blad.kod) from blad
+        for zdarzenie in zdarzenia:
             if zdarzenie.okres != okres:
                 continue
             kwoty = {k: v for k, v in zdarzenie.kwoty.items() if v != 0}
@@ -272,6 +292,60 @@ def zaplaty_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> list[tup
     ):
         zaplaty.append((date.fromisoformat(data_zaplaty), Decimal(kwota)))
     return zaplaty
+
+
+def przekroczenie_brutto(conn: sqlite3.Connection, typ: str, faktura_id: int, kwota: Decimal) -> str | None:
+    """Zapłata `kwota` dopisana do już zapisanych (z wyciągu i ręcznie) przekroczyłaby brutto faktury na metodzie
+    kasowej. Zwraca komunikat z numerem faktury albo `None`. Poza metodą kasową zapłaty nie wchodzą do rozkładu,
+    więc nie ma tam czego przekraczać. Nadpłata na metodzie kasowej blokuje JPK za wszystkie okresy, więc
+    odmowa idzie przed zapisem dopasowania."""
+    if typ == "sprzedaz":
+        wiersz = conn.execute(
+            "SELECT w.kasowa, f.brutto, f.numer FROM rejestr_vat_sprzedaz w "
+            "JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id WHERE w.faktura_sprzedazy_id = ?",
+            (faktura_id,),
+        ).fetchone()
+        zaplacone = sum((k for _, k in zaplaty_sprzedazy(conn, faktura_id)), Decimal("0"))
+    else:
+        wiersz = conn.execute(
+            "SELECT z.kasowa, f.brutto, f.numer_faktury FROM rejestr_vat_zakup z "
+            "JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id WHERE z.faktura_zakupu_id = ?",
+            (faktura_id,),
+        ).fetchone()
+        zaplacone = sum((k for _, k in zaplaty_zakupu(conn, faktura_id)), Decimal("0"))
+    if wiersz is None or wiersz[0] != 1:
+        return None
+    brutto = Decimal(wiersz[1])
+    if zaplacone + kwota <= brutto:
+        return None
+    return (
+        f"Faktura {wiersz[2]}: brutto {brutto} zł, zapłacone już {zaplacone} zł. Wpłata {kwota} zł przekroczy "
+        "brutto, a na metodzie kasowej nadpłata nie daje obowiązku podatkowego. Cofnij błędną zapłatę "
+        "(`podatki vat-kasowy cofnij`) albo sprawdź dopasowanie."
+    )
+
+
+def reczna_ta_sama_wplata(
+    conn: sqlite3.Connection, typ: str, faktura_id: int, data_wplywu: date, kwota: Decimal
+) -> str | None:
+    """Ręczna zapłata tej faktury o tej samej kwocie i dniu co pozycja wyciągu: to prawdopodobnie ta sama wpłata,
+    policzona dwa razy (raz ręcznie, raz z wyciągu). Program nie rozstrzyga, który zapis jest prawdziwy: zwraca
+    odmowę z numerem zapłaty do cofnięcia. `kwota` bez znaku. Inny dzień albo inna kwota to inna wpłata."""
+    tabela, klucz = (
+        ("vat_kasowy_zaplata", "faktura_sprzedazy_id")
+        if typ == "sprzedaz"
+        else ("vat_kasowy_zaplata_zakup", "faktura_zakupu_id")
+    )
+    for zaplata_id, data_zaplaty, kwota_zaplaty in conn.execute(
+        f"SELECT id, data_zaplaty, kwota_brutto FROM {tabela} WHERE {klucz} = ?", (faktura_id,)
+    ).fetchall():
+        if date.fromisoformat(data_zaplaty) == data_wplywu and Decimal(kwota_zaplaty) == kwota:
+            return (
+                f"Ręczna zapłata nr {zaplata_id} tej faktury ({kwota_zaplaty} zł z dnia {data_zaplaty}) "
+                "jest tą samą wpłatą, co pozycja wyciągu: usuń ręczny wpis (`podatki vat-kasowy cofnij`) "
+                "i dopasuj wyciąg ponownie, bo inaczej JPK liczy ją dwa razy"
+            )
+    return None
 
 
 def _wiersze(conn: sqlite3.Connection, sql: str) -> list[dict]:

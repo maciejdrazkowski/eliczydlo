@@ -87,7 +87,7 @@ Rachunek kontrahenta (IBAN) **nie jest** samodzielnym kryterium — obecny
 model danych nie przechowuje rachunku kontrahenta per fakturę (tylko
 NIP), więc nie ma z czym go porównać. Pole `kontrahent_rachunek` jest
 mimo to zapisywane na pozycji wyciągu (rozpoznawane w opisie MT940
-prostym wzorcem IBAN PL), na przyszłość — gdy powstanie rejestr
+wzorcem rachunku: numer z PL albo goły 26-cyfrowy, bez rachunku własnego; gdy numerów jest kilka, pole zostaje puste), na przyszłość — gdy powstanie rejestr
 kontrahentów z ich rachunkami (tabela `kontrahent` ,
 jeszcze niezaimplementowana).
 
@@ -216,13 +216,14 @@ Propozycja niczego nie księguje.
 
 - Podatek: rodzaj wpłaty i okres z tytułu, tylko gdy odczyt jest jednoznaczny
   (jeden symbol formularza, jeden okres RRMM albo RRKk). Symbol to cały token:
-  `PIT-36L`, `PIT 36L`, `PPL`, `CIT-8`, `VAT-7`, `JPK-V7M`, `JPK-V7K`, `VAT-7K`.
+  `PPL`, `PPE`, `VAT-7`, `JPK-V7M`, `JPK-V7K`, `VAT-7K`. `PIT-36L` i `CIT-8` to zeznania
+  roczne: płatność z nich nie daje rodzaju wpłaty (okres `26R` też nie).
   `PIT` z okresem miesięcznym (`PIT 26M11`) to zaliczka przy skali, tak jak `PPL`
   przy podatku liniowym; goły `PIT` bez okresu i goły `CIT` to płatność z decyzji.
-  Okres kwartalny (`26K03` albo `26K3`) czytany jest wyłącznie z symbolem VAT
-  i oznacza jedyną wpłatę kwartału: ewidencja dostaje miesiąc 3 kwartału
-  (art. 103 ust. 2 ustawy o VAT). Z zaliczkami PIT/CIT okres kwartalny nie
-  wnosi rodzaju wpłaty. `PIT-4R` i `CIT 6R` to inne formularze.
+  Okres kwartalny (`26K03` albo `26K3`) czytany jest z symbolem VAT i z `PPE`
+  (zaliczka ryczałtu za kwartał). Wpłata kwartału VAT jest jedyną wpłatą kwartału:
+  ewidencja dostaje miesiąc 3 kwartału (art. 103 ust. 2 ustawy o VAT), zaliczka
+  ryczałtu też. Z zaliczkami PIT/CIT okres kwartalny nie wnosi rodzaju wpłaty. `PIT-4R` i `CIT 6R` to inne formularze.
 - ZUS: przelew może obejmować kilka składek, więc zatwierdzenie wymaga kwoty
   składki zdrowotnej z tego przelewu (bez wartości domyślnej, dodatniej, nie większej
   od przelewu) i okresu podanego przy zatwierdzeniu. Tytuł ZUS nie daje okresu.
@@ -271,10 +272,13 @@ python -m eliczydlo kontrahenci do-zaplaty [--data RRRR-MM-DD]
 
 python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     Jak wyżej, dla CSV (`bank.csv_import.parsuj`, profil
-    `PROFIL_DOMYSLNY`). `--rachunek` uzupełnia numer rachunku własnego,
-    bo eksporty z bankowości internetowej zwykle nie mają go w kolumnie.
-    Kolejne profile dochodzą, gdy poznamy realny format banku — dziś
-    istnieje jeden, syntetyczny (patrz sekcja o formacie CSV wyżej).
+    `PROFIL_DOMYSLNY`, albo profil z sekcji `[bank_csv]` config.toml). `--rachunek` uzupełnia numer
+    rachunku własnego, bo eksporty z bankowości internetowej zwykle nie mają go w kolumnie.
+    Sekcja `[bank_csv]` nazywa kolumny własnego banku (klucze jak pola `ProfilCSV`, bez `nazwa`:
+    `kolumna_data_waluty`, `kolumna_opis` i jedna z `kolumna_kwota` albo para `kolumna_kwota_wplyw`
+    i `kolumna_kwota_wyplyw`; opcjonalnie `separator`, `format_daty`, `format_kwoty_przecinek`).
+    Nieznany klucz albo zły układ to odmowa z nazwą klucza (`bank.csv_profil`), a brak sekcji
+    oznacza profil domyślny. Okno i strona czytają ten sam config, więc działają tak samo.
     To samo robi okno Bank („Importuj wyciąg CSV…”) i strona Bank („Wgraj wyciąg CSV”):
     wszystkie trzy wołają jedną usługę (`uslugi.bank.importuj_csv_i_eksportuj`).
     Wyciąg MT940 ma ten sam układ: `bank import-mt940`, okno Bank („Importuj wyciąg MT940…”) i strona
@@ -303,7 +307,7 @@ python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --fa
     podzielonej płatności, w kolumnie `wyciag_pozycja.zaplata_mpp` (migracja 0232).
     Przy fakturze z P_18A = 1 i kwotą powyżej progu bez podpola `/VAT/` w opisie
     wyciągu odpowiedź jest wymagana, bez wartości domyślnej. Zapłata poza MPP
-    trafia do skrzynki z ryzykiem 30 % podatku (art. 108a ust. 7 ustawy o VAT).
+    trafia do skrzynki z ryzykiem do 30 % podatku od pozycji z załącznika nr 15 (art. 108a ust. 7 ustawy o VAT).
 
 python -m eliczydlo bank eksportuj
     Regeneruje `dane/eksport/wyciagi-{rok}.csv` dla każdego roku obecnego
