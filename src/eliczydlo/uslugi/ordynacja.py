@@ -590,7 +590,7 @@ def zapisz_pismo_organu(
                 kod="ordynacja.dowod_nie_dla_sposobu",
             )
         wezwanie = conn.execute(
-            "SELECT kierunek, termin_rodzaj, uniewazniono, zalatwione FROM pismo_organu WHERE id = ?",
+            "SELECT kierunek, termin_rodzaj, uniewazniono, zalatwione, data_zdarzenia FROM pismo_organu WHERE id = ?",
             (odpowiedz_na,),
         ).fetchone()
         if wezwanie is None or wezwanie[0] != "od_organu" or wezwanie[1] is None:
@@ -599,6 +599,12 @@ def zapisz_pismo_organu(
                 kod="ordynacja.brak_terminu_w_wezwaniu",
             )
         _uniewazniony_lub_zalatwiony(odpowiedz_na, wezwanie[2], wezwanie[3])
+        if zdarzenie < date.fromisoformat(str(wezwanie[4])):
+            raise NieprawidloweDaneError(
+                f"Odpowiedź z {zdarzenie.isoformat()} jest przed wezwaniem nr {odpowiedz_na} z {wezwanie[4]}: "
+                "nie odpowiada się na pismo, którego jeszcze nie było. Sprawdź datę nadania i rok.",
+                kod="ordynacja.odpowiedz_przed_wezwaniem",
+            )
         odpowiedz_wartosc = odpowiedz_na
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = wymagany_lastrowid(
