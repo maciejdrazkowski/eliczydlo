@@ -110,6 +110,12 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import widok as kpir_widok
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
+from eliczydlo.uslugi.okres_dzialalnosci import (
+    kwartal_zakonczenia_platny_po_koncu,
+    okres_po_zakonczeniu,
+    sprawdz_okres_nie_po_zakonczeniu,
+    trzeci_miesiac_kwartalu_po_koncu,
+)
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -119,6 +125,7 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, stawki, wplaty
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import bank as uslugi_bank
@@ -3155,6 +3162,10 @@ def _zobowiazanie_vat(
     (metody nie wolno wybrać) dostaje `_KWOTA_NIEZNANA` i tytuł-zdanie o
     tym, co uzupełnić — nigdy miesięczną liczbę ani tytuł „JPK-V7M
     RRmm" sklejony z założenia."""
+    # Po zakończeniu płaci się VAT tylko za 3. miesiąc kwartału zakończenia: należność kwartalna. Miesięczny VAT
+    # kończy się w miesiącu zakończenia, więc inne miesiące po końcu nie mają pozycji.
+    if okres_po_zakonczeniu(cfg, okres) and okres != trzeci_miesiac_kwartalu_po_koncu(cfg):
+        return None
     if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
         rok = int(okres[:4])
         miesiac = int(okres[5:7])
@@ -3186,8 +3197,11 @@ def _zobowiazanie_vat(
                 zaplacono=wplacono,
             )
         return None
-    kwota, _, _, powod_kwoty = _kwoty_vat_wg_metody(conn, cfg, okres)
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if okres_po_zakonczeniu(cfg, okres) and metoda is False:
+        # Miesięczny płatnik po zakończeniu nie ma VAT za 3. miesiąc: sprzedaży już nie ma.
+        return None
+    kwota, _, _, powod_kwoty = _kwoty_vat_wg_metody(conn, cfg, okres)
     if metoda is True:
         if int(okres[5:7]) % 3 != 0:
             return None
@@ -3729,13 +3743,17 @@ def _zobowiazanie_skladek_spolecznych_jdg(
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
+    # Po miesiącu zakończenia tytuł do ubezpieczenia ustał, więc składek społecznych właściciela nie ma: pozycji
+    # nie ma nawet wtedy, gdy kartoteka ma otwarty okres.
+    if podatki_skladki_spoleczne.po_zakonczeniu(okres, cfg.data_zakonczenia):
+        return None
     if not skladki_spoleczne_jdg_poza_dra(cfg, conn, okres):
         return None
     zaplacono = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, rok=int(okres[:4])
     ).get(okres, Decimal("0"))
     try:
-        nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(conn, okres)
+        nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(conn, okres, data_zakonczenia=cfg.data_zakonczenia)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA, str(blad), zaplacono
@@ -4084,7 +4102,16 @@ def _platnosci_miesiaca_jdg(
     rok = int(okres[:4])
     miesiac = int(okres[5:7])
     # Płatności pokazują kwartalną zaliczkę PIT za kwartał zakończenia (ta sama funkcja i flaga co „Ile odłożyć”).
-    dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres, zaliczka_kwartalna_po_koncu=True)
+    ryczalt = _forma_ryczalt_okresu(cfg, conn, okres)
+    po_koncu = okres_po_zakonczeniu(cfg, okres)
+    # Po zakończeniu PIT-36L płaci się tylko jako kwartalna zaliczka za 3. miesiąc kwartału zakończenia. Pozostałe
+    # miesiące po końcu nie czytają wyliczenia PIT.
+    pit_po_koncu = po_koncu and not ryczalt and kwartal_zakonczenia_platny_po_koncu(cfg, conn) == okres
+    dane, powod_pit = (
+        _dane_pit_lub_powod(cfg, conn, okres, zaliczka_kwartalna_po_koncu=True)
+        if not po_koncu or pit_po_koncu
+        else (None, "")
+    )
     wynik = dane.wynik if dane is not None else None
     nip = cfg.firma_nip
     rzymski = _RZYMSKIE_MIESIACE[miesiac]
@@ -4115,7 +4142,6 @@ def _platnosci_miesiaca_jdg(
     termin_pit_zus = _termin_kolejnego_miesiaca(rok, miesiac, 20).isoformat()
     termin_vat = _termin_kolejnego_miesiaca(rok, miesiac, 25).isoformat()
 
-    ryczalt = _forma_ryczalt_okresu(cfg, conn, okres)
     # Wpłaty ryczałtu są rodzaju PPE, nie PIT-36L: suma musi czytać ten rodzaj, inaczej zapłacona
     # zaliczka nie trafia do „Zarejestrowano”.
     wplacono_pit = (
@@ -4124,10 +4150,13 @@ def _platnosci_miesiaca_jdg(
         else wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok).get(okres, Decimal("0"))
     )
     pit: ZobowiazanieDoZaplaty | None
-    if ryczalt:
+    if ryczalt and (not po_koncu or uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres)):
+        # Po zakończeniu ryczałt idzie tylko kwartalnie: `_zaliczka_ryczaltu_kroku6` daje pozycję tylko za 3. miesiąc.
         pit = _zaliczka_ryczaltu_kroku6(
             cfg, conn, okres, termin=termin_pit_zus, odbiorca=odbiorca_urzedu, rachunek=mikrorachunek
         )
+    elif ryczalt or (po_koncu and not pit_po_koncu):
+        pit = None
     elif wynik is None:
         pit = _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod_pit, wplacono_pit)
     else:
@@ -4150,10 +4179,9 @@ def _platnosci_miesiaca_jdg(
     ).get(okres, Decimal("0"))
     # Składka zdrowotna za miesiąc po zakończeniu działalności nie należy się, także za 3. miesiąc kwartału,
     # w którym płatna jest kwartalna zaliczka PIT (jak w „Ile odłożyć”): pozycji nie ma, a zero nie jest zobowiązaniem.
-    po_zakonczeniu = cfg.data_zakonczenia is not None and okres > cfg.data_zakonczenia.strftime("%Y-%m")
     skladka_kwota, powod_skladki = (
         (Decimal("0"), "")
-        if po_zakonczeniu
+        if po_koncu
         else _skladka_zdrowotna_jdg(
             cfg,
             conn,
@@ -4164,7 +4192,7 @@ def _platnosci_miesiaca_jdg(
         )
     )
     skladka: ZobowiazanieDoZaplaty | None
-    if po_zakonczeniu:
+    if po_koncu:
         skladka = None
     elif skladka_kwota is None:
         skladka = _zobowiazanie_bez_kwoty(
@@ -4245,6 +4273,11 @@ def _platnosci_miesiaca_jdg(
         )
         razem_tekst = f"{formatuj_kwote(razem)} zł"
         pozostalo_tekst = f"{formatuj_kwote(pozostalo)} zł"
+    if po_koncu:
+        # Po zakończeniu odmowa, gdy ten miesiąc nie ma żadnej należności (kwartalnej PIT, ryczałtu albo VAT, ani
+        # składek wspólnika). Miesiąc z częściową należnością pokazuje tylko ją.
+        naleznosc = pit is not None or vat is not None or zus is not None
+        sprawdz_okres_nie_po_zakonczeniu(cfg, okres, platny_po_koncu=okres if naleznosc else None)
     zarejestrowano = wplacono_pit + wplacono_skladka + wplacono_vat + wplacono_zus + wplacono_spolecznie
 
     return PlatnosciMiesiaca(

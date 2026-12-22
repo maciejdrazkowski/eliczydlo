@@ -57,8 +57,16 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.okres_dzialalnosci import kwartal_zakonczenia_platny_po_koncu
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.ksiegi import PozycjaDekretu
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.conftest import (
+    NIP_TESTOWY,
+    PESEL_ZBIEGU_TYTULOW,
+    kontekst_testowy,
+    oznacz_podmiot,
+    zasiej_zbieg_tytulow,
+    zasiej_zus_wlasciciela,
+)
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_ryczalt_kwartalne import _wpis as _wpis_ryczaltu
 from tests.test_vat_utrata_cd import _sprzedaz, cfg_conn  # noqa: F401 (fixture)
 from tests.pomocnicze_ile_odlozyc import (
     RACHUNEK_EUR,
@@ -1631,6 +1639,9 @@ def test_zestawienie_status_vat_nieustalony_daje_odmowe_a_nie_zera(tmp_path, con
     """Profil zaczyna się 1.03.2026, a config nie ma statusu VAT. Za styczeń status VAT jest nieustalony,
     więc zestawienie pokazuje VAT „nieznana” z powodem, a nie 0,00 zł ani miesięczną liczbę."""
     cfg = _cfg(tmp_path)
+    # Brak klucza `status_vat` w configu to domyślne „niezarejestrowany” (core/config.py), a nie brak wiedzy.
+    # Pusty napis to właściwe „nie podano”, więc status za miesiąc bez profilu jest nieustalony.
+    cfg.dane_surowe["dzialalnosc"]["status_vat"] = ""
     zapisz_profil(conn, od=date(2026, 3, 1))
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 3, 25))
@@ -1639,3 +1650,155 @@ def test_zestawienie_status_vat_nieustalony_daje_odmowe_a_nie_zera(tmp_path, con
     assert vat.status == "nieznana"
     assert vat.kwota is None
     assert "Nie wiadomo, czy podatnik był czynny w 2026-01" in vat.powod
+
+
+@pytest.fixture
+def baza_bez_zbiegu(tmp_path):
+    """Baza z właścicielem bez okresu 05 10 z `zasiej_zbieg_tytulow`: test zakłada kartotekę ubezpieczeń sam."""
+    polaczenie = db.polacz(tmp_path / "bez_zbiegu.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _zbieg_zamkniety_28_02(conn) -> None:
+    """Okres 05 10 00 jak w `zasiej_zbieg_tytulow`, tyle że kończy się 28.02.2026, w dniu zakończenia działalności."""
+    from eliczydlo.podatki import ubezpieczenie
+
+    uid = ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_ZBIEGU_TYTULOW, rola="wlasciciel"
+    )
+    ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2020, 1, 1),
+        obowiazuje_do=date(2026, 2, 28),
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("zdrowotne",),
+        podstawa_deklarowana=None,
+    )
+    ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2020-01", miesiac_do=None, kwota=Decimal("5000.00")
+    )
+
+
+def _pozycje_marca(cfg, conn):
+    return uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=_DZISIAJ).pozycje
+
+
+def test_platnosci_po_koncu_marzec_bez_skladek_spolecznych_przy_pelnym_zus(tmp_path, baza_bez_zbiegu):
+    """Koniec 28.02.2026, pełny ZUS właściciela (podstawa 5 652,00 zł, okres 05 10 00 otwarty). Za marzec składki
+    społeczne nie są należne, bo po zakończeniu nie ma tytułu do ubezpieczenia. Zaliczka PIT jest miesięczna, więc za
+    marzec nie ma jej wcale, a VAT kwartalny za marzec (art. 103 ust. 2 ustawy o VAT) jest jedynym zobowiązaniem."""
+    conn = baza_bez_zbiegu
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zasiej_zus_wlasciciela(conn, rok=2026)
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna")
+    _ksiegi_sprzedaz_styczen(conn)
+
+    pozycje = _pozycje_marca(cfg, conn)
+
+    assert [p.rodzaj for p in pozycje] == [wplaty.RODZAJ_VAT]
+
+
+def test_zaliczka_kwartalna_po_koncu_gdy_okres_ubezpieczenia_zamkniety_w_dniu_zakonczenia(
+    tmp_path, baza_bez_zbiegu
+):
+    """Okres 05 10 00 kończy się 28.02.2026, w dniu zakończenia. Zaliczka kwartalna za I kwartał to 1000 zł × 19 % = 190,00 zł
+    (ręcznie). Ta kwota jest w rezerwie „Ile odłoży”, w zestawieniu rocznym i w Płatnościach za marzec, nie „nieznana”."""
+    conn = baza_bez_zbiegu
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    _zbieg_zamkniety_28_02(conn)
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna", zaliczki_sposob="kwartalne")
+    _ksiegi_sprzedaz_styczen(conn)
+
+    dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-03", zaliczka_kwartalna_po_koncu=True)
+    (pit,) = [p for p in _pozycje_marca(cfg, conn) if p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT]
+    rezerwa = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+    zestawienie = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert dane.wynik.zaliczka_biezaca == Decimal("190.00")
+    assert pit.kwota == Decimal("190.00")
+    assert rezerwa.pit.status == "kwota"
+    assert rezerwa.pit.kwota == Decimal("190.00")
+    assert zestawienie.wiersze[1].nalezne.kwota == Decimal("190.00")
+
+
+def test_platnosci_po_koncu_marzec_pit_kwartalny_z_vat_kwartalnym(tmp_path, conn):
+    """Zaliczki i VAT kwartalne, koniec 28.02.2026. Za marzec są obie należności: PIT 190,00 zł (1000 zł × 19 %) i VAT
+    230,00 zł (sprzedaż 1000 zł netto × 23 %, ręcznie). Składki zdrowotnej i społecznej nie ma."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna", zaliczki_sposob="kwartalne")
+    _ksiegi_sprzedaz_styczen(conn)
+
+    pozycje = _pozycje_marca(cfg, conn)
+
+    assert [p.rodzaj for p in pozycje] == [wplaty.RODZAJ_ZALICZKA_PIT, wplaty.RODZAJ_VAT]
+    assert [p.kwota for p in pozycje] == [Decimal("190.00"), Decimal("230.00")]
+
+
+def test_platnosci_po_koncu_marzec_pit_miesieczny_z_vat_kwartalnym(tmp_path, conn):
+    """Zaliczki PIT miesięczne, VAT kwartalny, koniec 28.02.2026. Miesięczna zaliczka za marzec nie jest należna, więc
+    pozycji PIT-36L nie ma. VAT kwartalny za marzec, 230,00 zł (ręcznie), zostaje."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna")
+    _ksiegi_sprzedaz_styczen(conn)
+
+    pozycje = _pozycje_marca(cfg, conn)
+
+    assert [p.rodzaj for p in pozycje] == [wplaty.RODZAJ_VAT]
+    assert pozycje[0].kwota == Decimal("230.00")
+
+
+def test_platnosci_po_koncu_marzec_ryczalt_kwartalny_bez_pit_i_skladek(tmp_path, conn):
+    """Ryczałt z wpłatami kwartalnymi, koniec 28.02.2026. Zaliczka za I kwartał przypada na marzec: sprzedaż 1000 zł
+    w styczniu i 2000 zł w lutym po 17 % (ręcznie, jak w `test_ryczalt_kwartalne`): 170,00 zł + 340,00 zł = 510,00 zł,
+    termin 20.04.2026. Nie ma PIT-36L, składki zdrowotnej ani VAT miesięcznego, bo ten kończy się w lutym."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu="kwartalna",
+    )
+    _wpis_ryczaltu(conn, date(2026, 1, 10), "1000", "FV/1")
+    _wpis_ryczaltu(conn, date(2026, 2, 10), "2000", "FV/2")
+
+    (ryczalt,) = _pozycje_marca(cfg, conn)
+
+    assert ryczalt.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU
+    assert ryczalt.kwota == Decimal("510.00")
+    assert ryczalt.termin == "2026-04-20"
+
+
+def test_zakladka_platnosci_po_koncu_pokazuje_pit_i_vat_kwartalny_bez_zdrowotnej(tmp_path, conn):
+    """Zakładka Płatności ekranu Podatki za marzec po zakończeniu: PIT kwartalny 190,00 zł i VAT kwartalny 230,00 zł
+    (ręcznie), bez składki zdrowotnej, jak Płatności tego miesiąca."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna", zaliczki_sposob="kwartalne")
+    _ksiegi_sprzedaz_styczen(conn)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert [z.rodzaj for z in dane.zobowiazania] == [wplaty.RODZAJ_ZALICZKA_PIT, wplaty.RODZAJ_VAT]
+    assert dane.zobowiazania[0].kwota_dec == Decimal("190.00")
+    assert dane.zobowiazania[1].kwota_dec == Decimal("230.00")
+
+
+def test_zakladka_platnosci_po_koncu_bez_naleznosci_odmawia(tmp_path, conn):
+    """Zaliczki i VAT miesięczne: za marzec po zakończeniu nic nie jest należne, więc zakładka odmawia jak dotąd."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn)
+    _ksiegi_sprzedaz_styczen(conn)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        uslugi_podatki.dane_platnosci(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+    assert blad.value.kod == "konfiguracja.okres_po_zakonczeniu"

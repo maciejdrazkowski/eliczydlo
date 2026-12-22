@@ -1660,10 +1660,15 @@ def _dane_platnika(
     return dane, uwaga_roczna
 
 
-def skladki_spoleczne_jdg_do_zaplaty(conn: sqlite3.Connection, okres: str) -> Decimal:
+def skladki_spoleczne_jdg_do_zaplaty(
+    conn: sqlite3.Connection, okres: str, *, data_zakonczenia: date | None = None
+) -> Decimal:
     """Składki społeczne właściciela JDG za `okres` poza DRA: kwota z `tryb_skladek_w_miesiacu` bez częścią z budżetu,
-    plus FP i FS (`suma_do_zaplaty`). To ta sama kwota, co składki właściciela w IX.02 DRA. Odmowa kartoteki wychodzi wyjątkiem."""
-    return podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres).suma_do_zaplaty
+    plus FP i FS (`suma_do_zaplaty`). To ta sama kwota, co składki właściciela w IX.02 DRA. Odmowa kartoteki wychodzi wyjątkiem.
+    Miesiąc po `data_zakonczenia` nie ma składek (zero), bez czytania kartoteki, tak jak w DRA."""
+    return podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(
+        conn, okres, data_zakonczenia=data_zakonczenia
+    ).suma_do_zaplaty
 
 
 def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:

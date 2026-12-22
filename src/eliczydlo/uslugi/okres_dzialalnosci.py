@@ -45,6 +45,27 @@ def kwartal_zakonczenia_platny_po_koncu(cfg: Konfiguracja, conn: sqlite3.Connect
     return f"{koniec.year:04d}-{(koniec.month - 1) // 3 * 3 + 3:02d}"
 
 
+def okres_po_zakonczeniu(cfg: Konfiguracja, okres: str) -> bool:
+    """Czy `okres` ('RRRR-MM') przypada PO miesiącu zakończenia działalności z configu. Brak końca to `False`."""
+    koniec = cfg.data_zakonczenia
+    return koniec is not None and okres > koniec.strftime("%Y-%m")
+
+
+def trzeci_miesiac_kwartalu_po_koncu(cfg: Konfiguracja) -> str | None:
+    """'RRRR-MM' trzeciego miesiąca kwartału, w którym leży koniec działalności, gdy ten miesiąc przypada PO końcu.
+
+    Należności kwartalne (zaliczka PIT, ryczałt, VAT) płatne są w tym miesiącu, więc tylko on po zakończeniu ma
+    jeszcze pozycję. Gdy koniec przypada na 3. miesiąc kwartału, to on sam jest miesiącem zakończenia, a nie po nim,
+    więc wynik to `None`. Brak końca też daje `None`."""
+    koniec = cfg.data_zakonczenia
+    if koniec is None:
+        return None
+    koniec_kwartalu = (koniec.month - 1) // 3 * 3 + 3
+    if koniec.month == koniec_kwartalu:
+        return None
+    return f"{koniec.year:04d}-{koniec_kwartalu:02d}"
+
+
 def sprawdz_okres_nie_po_zakonczeniu(
     cfg: Konfiguracja, okres: str, *, platny_po_koncu: str | None = None
 ) -> None:

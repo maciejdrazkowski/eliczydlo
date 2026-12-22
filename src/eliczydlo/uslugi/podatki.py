@@ -41,8 +41,10 @@ from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.uslugi.okres_dzialalnosci import (
     kwartal_zakonczenia_platny_po_koncu,
+    okres_po_zakonczeniu,
     sprawdz_okres_nie_po_zakonczeniu,
     sprawdz_okres_w_zakresie_dzialalnosci,
+    trzeci_miesiac_kwartalu_po_koncu,
 )
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
@@ -300,8 +302,14 @@ def dane_zaliczki(
             kwartal_zakonczenia_platny_po_koncu(cfg, conn) if zaliczka_kwartalna_po_koncu else None
         ),
     )
+    # Koniec działalności idzie do silnika: miesiąc po nim nie ma kartoteki ubezpieczeń, więc bez daty odliczenie
+    # składek za ten miesiąc odmawiało i zaliczka kwartalna z 3. miesiąca wychodziła „nieznana”.
     wynik = deklaracja.wylicz_narastajaco(
-        conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=cfg.data_rozpoczecia
+        conn,
+        miesiac_startowy,
+        miesiac_docelowy,
+        od_dzialalnosci=cfg.data_rozpoczecia,
+        data_zakonczenia=cfg.data_zakonczenia,
     )
     # Odliczeniu podlega składka ZAPŁACONA (art. 30c ust. 2 ustawy o PIT),
     # czyli suma z ewidencji wpłat, nie składka należna z księgi — ta sama
@@ -1923,13 +1931,31 @@ def dane_platnosci(
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     miesiac_3_kwartalu = metoda is True and int(okres[5:7]) % 3 == 0
 
+    # Po zakończeniu zakładka pokazuje to samo co Płatności miesiąca (`uslugi.rozliczenie._platnosci_miesiaca_jdg`):
+    # kwartalną zaliczkę PIT i kwartalny VAT za 3. miesiąc kwartału zakończenia, bez składki zdrowotnej. Miesiąc
+    # bez takiej należności to odmowa, jak dotąd. Ryczałt liczy PIT-28 osobno, więc tu nie wchodzi.
+    po_koncu = okres_po_zakonczeniu(cfg, okres)
+    pit_po_koncu = (
+        po_koncu
+        and not sp_cywilna
+        and not _miesiac_na_ryczalcie(conn, okres, cfg.data_rozpoczecia)
+        and kwartal_zakonczenia_platny_po_koncu(cfg, conn) == okres
+    )
+    vat_po_koncu = (
+        trzeci_miesiac_kwartalu_po_koncu(cfg) == okres and dotyczy is not False and metoda is not False
+    )
+    if po_koncu:
+        sprawdz_okres_nie_po_zakonczeniu(
+            cfg, okres, platny_po_koncu=okres if pit_po_koncu or vat_po_koncu else None
+        )
+
     kwota_pit: Decimal | None = None
     kwota_skladka: Decimal | None = None
     #: Powód odmowy PIT i składki (ich kwota zostaje „—”). Pusty, gdy wyliczenie się udało.
     powod_pit_skladki = ""
-    if not sp_cywilna:
+    if not sp_cywilna and (not po_koncu or pit_po_koncu):
         try:
-            wynik = dane_zaliczki(cfg, conn, okres).wynik
+            wynik = dane_zaliczki(cfg, conn, okres, zaliczka_kwartalna_po_koncu=pit_po_koncu).wynik
             kwota_pit = wynik.zaliczka_biezaca
             kwota_skladka = wynik.skladka_zdrowotna
         except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
@@ -2083,6 +2109,12 @@ def dane_platnosci(
         ),
     )
 
+    if po_koncu:
+        zobowiazania = tuple(
+            z
+            for z in zobowiazania
+            if (z.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT and pit_po_koncu) or (z.rodzaj == "vat" and vat_po_koncu)
+        )
     if sp_cywilna:
         # PIT-36L i składka zdrowotna to zobowiązania wspólników (art. 8 ust. 1 ustawy o PIT),
         # więc zostaje VAT spółki; zaliczki wspólników idą do `informacje`, bez kodu QR.
@@ -2092,10 +2124,12 @@ def dane_platnosci(
     # wspólników). Kwota nieznana nie jest zerem, więc gdy którejś brakuje, obie sumy są „—”
     # z nazwą brakującej kwoty, a nie cichą sumą reszty.
     naleznosci: list[tuple[str, Decimal | None, Decimal, date]] = []
-    if not sp_cywilna:
+    if not sp_cywilna and (not po_koncu or pit_po_koncu):
         naleznosci.append(("PIT", kwota_pit, wplacono_pit, termin_us))
+    if not sp_cywilna and not po_koncu:
         naleznosci.append(("składka zdrowotna", kwota_skladka, wplacono_skladka, termin_us))
-    naleznosci.append(("VAT", kwota_vat, wplacono_vat, termin_vat))
+    if not po_koncu or vat_po_koncu:
+        naleznosci.append(("VAT", kwota_vat, wplacono_vat, termin_vat))
     nieznane = [nazwa for nazwa, kwota, _wplacono, _termin in naleznosci if kwota is None]
 
     do_zaplaty_razem = Decimal("0")
