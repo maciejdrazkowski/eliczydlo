@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import sqlite3
 import sys
 from datetime import date
@@ -8061,6 +8062,28 @@ def _polecenie_dzialalnosc_stan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wypisz_wykaz_skladnikow(wiersze) -> None:
+    """Wykaz składników majątku jako CSV ze średnikiem. Pola pisze moduł `csv`, więc średnik w nazwie
+    składnika trafia w cudzysłów zamiast rozsuwać kolumny. Wspólne dla `dzialalnosc` i `przeksztalcenie`."""
+    pisarz = csv.writer(sys.stdout, delimiter=";", lineterminator="\n")
+    pisarz.writerow(
+        ["lp", "nazwa", "data_nabycia", "wydatki", "zaliczone_do_kosztow", "wartosc_poczatkowa", "metoda_amortyzacji", "suma_odpisow"]
+    )
+    for w in wiersze:
+        pisarz.writerow(
+            [
+                w.lp,
+                w.nazwa,
+                w.data_nabycia.isoformat(),
+                w.wydatki,
+                w.zaliczone_do_kosztow,
+                w.wartosc_poczatkowa,
+                w.metoda_amortyzacji,
+                w.suma_odpisow,
+            ]
+        )
+
+
 def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
     """`dzialalnosc wykaz`: wykaz składników majątku na dzień zakończenia, średnik CSV."""
     from eliczydlo.bledy import BladProgramuError
@@ -8073,12 +8096,7 @@ def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    print("lp;nazwa;data_nabycia;wydatki;zaliczone_do_kosztow;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
-    for w in wiersze:
-        print(
-            f"{w.lp};{w.nazwa};{w.data_nabycia.isoformat()};{w.wydatki};{w.zaliczone_do_kosztow};"
-            f"{w.wartosc_poczatkowa};{w.metoda_amortyzacji};{w.suma_odpisow}"
-        )
+    _wypisz_wykaz_skladnikow(wiersze)
     conn.close()
     return 0
 
@@ -8132,12 +8150,7 @@ def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
             _wypisz_pozycje_spisu(cfg, conn, wynik_spisu.remanent_id, "przeksztalcenie spis: odczyt pozycji")
             return 0
         wiersze = uslugi_przeksztalcenie.wykaz(cfg, conn)
-        print("lp;nazwa;data_nabycia;wydatki;zaliczone_do_kosztow;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow")
-        for w in wiersze:
-            print(
-                f"{w.lp};{w.nazwa};{w.data_nabycia.isoformat()};{w.wydatki};{w.zaliczone_do_kosztow};"
-                f"{w.wartosc_poczatkowa};{w.metoda_amortyzacji};{w.suma_odpisow}"
-            )
+        _wypisz_wykaz_skladnikow(wiersze)
         return 0
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
