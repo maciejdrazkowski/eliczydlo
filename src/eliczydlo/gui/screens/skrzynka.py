@@ -69,6 +69,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -125,6 +126,7 @@ _POL_LIKWIDACJA = "skrzynka_otworz_likwidacje"
 _POL_ZAWIESZENIE = "skrzynka_zawieszenie"
 _POL_ZAWIESZENIA = "skrzynka_zawieszenia"
 _POL_USUN_ZAWIESZENIE = "skrzynka_usun_zawieszenie"
+_POL_WZNOW_ZAWIESZENIE = "skrzynka_wznow_zawieszenie"
 _KOLUMNY_ZAWIESZEN = ("Nr", "Od", "Do", "Podstawa")
 _BRAK_ZAWIESZEN = "Brak wpisanych zawieszeń działalności."
 _POL_OGLOSZENIE = "skrzynka_ogloszenie_likwidacji"
@@ -432,6 +434,7 @@ class EkranSkrzynka(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_WYCOFANIE, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIA, self._blad_zawieszen)
         self._watek.router_bledow.zarejestruj(_POL_USUN_ZAWIESZENIE, self._blad_potwierdzenia)
+        self._watek.router_bledow.zarejestruj(_POL_WZNOW_ZAWIESZENIE, self._blad_potwierdzenia)
 
         self._ustaw_szczegoly(None)
         self._ustaw_zajety(False)
@@ -688,6 +691,7 @@ class EkranSkrzynka(QWidget):
             _POL_PKD,
             _POL_ZAWIESZENIE,
             _POL_USUN_ZAWIESZENIE,
+            _POL_WZNOW_ZAWIESZENIE,
         ):
             self._potwierdzono()
 
@@ -1202,9 +1206,13 @@ class EkranSkrzynka(QWidget):
         self._przycisk_usun_zawieszenie = QPushButton("Usuń zaznaczony okres…")
         self._przycisk_usun_zawieszenie.setEnabled(False)
         self._przycisk_usun_zawieszenie.clicked.connect(self._usun_zawieszenie)
+        self._przycisk_wznow_zawieszenie = QPushButton("Wznów zaznaczony okres…")
+        self._przycisk_wznow_zawieszenie.setEnabled(False)
+        self._przycisk_wznow_zawieszenie.clicked.connect(self._wznow_zawieszenie)
         uklad.addWidget(self._tabela_zawieszen)
         uklad.addWidget(self._zawieszenia_puste)
         uklad.addWidget(self._przycisk_usun_zawieszenie)
+        uklad.addWidget(self._przycisk_wznow_zawieszenie)
         # Warunek z art. 22 ust. 2 stoi nad polami, a nie tylko w odmowie: bez niego pole urlopów nie mówi, po co jest.
         warunek = QLabel(WARUNEK_ART_22)
         warunek.setWordWrap(True)
@@ -1335,6 +1343,30 @@ class EkranSkrzynka(QWidget):
     def _zawieszenie_zaznaczone(self, *_: object) -> None:
         zaznaczone = self._zaznaczone_zawieszenie() is not None
         self._przycisk_usun_zawieszenie.setEnabled(zaznaczone and not self._zajety)
+        self._przycisk_wznow_zawieszenie.setEnabled(zaznaczone and not self._zajety)
+
+    def _wznow_zawieszenie(self) -> None:
+        # Wznowienie kończy okres dzień przed datą wpisaną przez człowieka; ta sama funkcja co CLI
+        # `podatki zawieszenie wznow` i strona. Program nie zgaduje daty wznowienia.
+        zawieszenie = self._zaznaczone_zawieszenie()
+        if self._zajety or zawieszenie is None:
+            return
+        data, ok = QInputDialog.getText(
+            self,
+            "Wznowienie działalności",
+            "Pierwszy dzień wykonywania działalności, RRRR-MM-DD. Okres kończy się dzień przed nim.",
+        )
+        if not ok or not data.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WZNOW_ZAWIESZENIE,
+            polecenia.wznow_zawieszenie,
+            opis=f"Wznowienie działalności w zawieszeniu nr {zawieszenie.id}.",
+            zawieszenie_id=zawieszenie.id,
+            data_wznowienia_tekst=data.strip(),
+        )
 
     def _usun_zawieszenie(self) -> None:
         # Usunięcie okresu zmienia to, co program wie o zawieszeniu, więc idzie po potwierdzeniu.
@@ -1387,6 +1419,7 @@ class EkranSkrzynka(QWidget):
         self._przycisk_pkd.setEnabled(not zajety and self._zaznaczona_pkd())
         self._przycisk_zdarzenie.setEnabled(not zajety)
         self._przycisk_usun_zawieszenie.setEnabled(not zajety and self._zaznaczone_zawieszenie() is not None)
+        self._przycisk_wznow_zawieszenie.setEnabled(not zajety and self._zaznaczone_zawieszenie() is not None)
         if zajety:
             self._zdanie_stanu.setText(_TEKST_LADOWANIA)
             self._zaslona.pokaz("Wczytywanie danych…")

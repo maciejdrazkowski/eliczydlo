@@ -319,6 +319,7 @@ MAPA: dict[str, Wpis] = {
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),
+    "wznow_zawieszenie": Wpis("profile_podatkowe", "5"),
     "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
     "zapisz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
     "zakoncz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),

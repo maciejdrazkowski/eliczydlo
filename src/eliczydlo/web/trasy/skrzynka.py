@@ -338,6 +338,7 @@ def skrzynka(request: Request) -> Response:
                 (z["nr"], f"{z['nr']}: od {z['od']} do {z['do']}") for z in zawieszenia
             ],
             "token_usun_zawieszenia": operacje.nowy_token(),
+            "token_wznow_zawieszenia": operacje.nowy_token(),
             "fraza_usun_zawieszenia": FRAZA_USUNIECIA_ZAWIESZENIA,
             "kalendarz_od": date(kon.teraz.year, 1, 1).isoformat(),
             "kalendarz_do": date(kon.teraz.year, 12, 31).isoformat(),
@@ -797,6 +798,36 @@ def zawieszenie_usun(
 
         wynik, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_usun_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/zawieszenie/wznow")
+def zawieszenie_wznow(
+    request: Request,
+    token_operacji: str = Form(""),
+    zawieszenie_id: str = Form(""),
+    data_wznowienia: str = Form(""),
+) -> Response:
+    """Wznawia działalność w zawieszeniu: TA SAMĄ usługą co okno i CLI (`klienci.polecenia.wznow_zawieszenie`).
+    Zły numer to 400 przed zapisem; odmowa usługi (wznowienie poza okresem, za krótki okres, zła data) to
+    409 bez zmiany i zwalnia token."""
+    operacje.sprawdz_token(token_operacji)
+    numer = _liczba_formularza(zawieszenie_id, "Numer okresu zawieszenia")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.wznow_zawieszenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: wznowienie zawieszenia nr {numer}"),
+                zawieszenie_id=numer,
+                data_wznowienia_tekst=data_wznowienia,
+            )
+            return {"tekst": f"Wznowiono działalność w zawieszeniu nr {numer} od {data_wznowienia.strip()}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_wznow_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return _przekierowanie_albo_409(wynik)
 

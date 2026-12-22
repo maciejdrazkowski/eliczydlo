@@ -1074,3 +1074,29 @@ def test_zawieszenie_z_ekranu_przekazuje_urlopy_pracownikow(qtbot, watek_gotowy,
     ekran._zawies_dzialalnosc()
     qtbot.waitUntil(lambda: len(wywolania) == 1, timeout=5000)
     assert wywolania == [{"urlopy_tekst": "1=wychowawczy"}]
+
+
+def test_okno_wznawia_zaznaczony_okres_datą_wpisaną_przez_czlowieka(qtbot, watek_gotowy, monkeypatch):
+    """„Wznów zaznaczony okres…” pyta o pierwszy dzień wykonywania działalności i wysyła go do tej samej
+    usługi co CLI i strona. Program nie zgaduje daty wznowienia."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    _zawieszenie_wprost(conn, "2027-02-01", "2027-06-30")
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_zawieszen.selectRow(0)
+    assert ekran._przycisk_wznow_zawieszenie.isEnabled()
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_kw: ("2027-04-01", True))
+    ekran._wznow_zawieszenie()
+    qtbot.waitUntil(lambda: ekran._tabela_zawieszen.item(0, 2).text() == "2027-03-31", timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    assert [(z.od, z.do) for z in uslugi_zawieszenie.lista(conn)] == [
+        (date(2027, 2, 1), date(2027, 3, 31))
+    ]
+    conn.close()

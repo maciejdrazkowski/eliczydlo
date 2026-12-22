@@ -120,6 +120,7 @@ _POL_HISTORIA = "profile_podatkowe_historia"
 _POL_METODA = "profile_podatkowe_metoda_kasowa"
 _POL_ZAWIESZENIE = "profile_podatkowe_zawieszenie"
 _POL_USUN_ZAWIESZENIE = "profile_podatkowe_usun_zawieszenie"
+_POL_WZNOW_ZAWIESZENIE = "profile_podatkowe_wznow_zawieszenie"
 _POL_KURS = "profile_podatkowe_kurs_malego"
 _POL_PODSTAWA = "profile_podatkowe_podstawa_uproszczona"
 _POL_KURS_ODCZYT = "profile_podatkowe_kurs_odczyt"
@@ -616,6 +617,9 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_usun_zawieszenie = QPushButton("Usuń zaznaczony okres…")
         self._przycisk_usun_zawieszenie.setEnabled(False)
         self._przycisk_usun_zawieszenie.clicked.connect(self._usun_zawieszenie)
+        self._przycisk_wznow_zawieszenie = QPushButton("Wznów zaznaczony okres…")
+        self._przycisk_wznow_zawieszenie.setEnabled(False)
+        self._przycisk_wznow_zawieszenie.clicked.connect(self._wznow_zawieszenie)
         self._przycisk_kurs = QPushButton("Kurs euro małego podatnika…")
         self._przycisk_kurs.clicked.connect(self._potwierdz_kurs)
         self._przycisk_podstawa = QPushButton("Podstawa zaliczek uproszczonych…")
@@ -644,6 +648,7 @@ class EkranProfilePodatkowe(QWidget):
 
         pasek_zawieszenia = QHBoxLayout()
         pasek_zawieszenia.addWidget(self._przycisk_usun_zawieszenie)
+        pasek_zawieszenia.addWidget(self._przycisk_wznow_zawieszenie)
         pasek_zawieszenia.addWidget(self._przycisk_kasowe_zawieszenia)
         pasek_zawieszenia.addStretch()
 
@@ -742,6 +747,7 @@ class EkranProfilePodatkowe(QWidget):
             _POL_METODA,
             _POL_ZAWIESZENIE,
             _POL_USUN_ZAWIESZENIE,
+            _POL_WZNOW_ZAWIESZENIE,
             _POL_KASOWE_ZAWIESZENIA,
             _POL_POSTEPOWANIA,
             _POL_POSTEPOWANIE,
@@ -827,6 +833,7 @@ class EkranProfilePodatkowe(QWidget):
             _POL_METODA,
             _POL_ZAWIESZENIE,
             _POL_USUN_ZAWIESZENIE,
+            _POL_WZNOW_ZAWIESZENIE,
             _POL_KASOWE_ZAWIESZENIA,
             _POL_POSTEPOWANIE,
             _POL_ZAKONCZ_POSTEPOWANIE,
@@ -972,6 +979,7 @@ class EkranProfilePodatkowe(QWidget):
     def _zawieszenie_zaznaczone(self, *_: object) -> None:
         zaznaczone = self._zaznaczone_zawieszenie() is not None
         self._przycisk_usun_zawieszenie.setEnabled(zaznaczone)
+        self._przycisk_wznow_zawieszenie.setEnabled(zaznaczone)
         self._przycisk_kasowe_zawieszenia.setEnabled(zaznaczone)
 
     def _selekcja_zmieniona(self) -> None:
@@ -1016,6 +1024,9 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_zawieszenie.setEnabled(not zajety)
         self._przycisk_podmiot_powiazany.setEnabled(not zajety)
         self._przycisk_usun_zawieszenie.setEnabled(
+            not zajety and self._zaznaczone_zawieszenie() is not None
+        )
+        self._przycisk_wznow_zawieszenie.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
         self._przycisk_kurs.setEnabled(not zajety)
@@ -1101,6 +1112,29 @@ class EkranProfilePodatkowe(QWidget):
             polecenia.usun_zawieszenie,
             opis=f"Usunięcie zawieszenia nr {zawieszenie.id}.",
             zawieszenie_id=zawieszenie.id,
+        )
+
+    def _wznow_zawieszenie(self) -> None:
+        # Wznowienie kończy okres dzień przed datą wpisaną przez człowieka; ta sama funkcja co CLI
+        # `podatki zawieszenie wznow` i strona. Program nie zgaduje daty wznowienia.
+        zawieszenie = self._zaznaczone_zawieszenie()
+        if zawieszenie is None:
+            return
+        data, ok = QInputDialog.getText(
+            self,
+            "Wznowienie działalności",
+            "Pierwszy dzień wykonywania działalności, RRRR-MM-DD. Okres kończy się dzień przed nim.",
+        )
+        if not ok or not data.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WZNOW_ZAWIESZENIE,
+            polecenia.wznow_zawieszenie,
+            opis=f"Wznowienie działalności w zawieszeniu nr {zawieszenie.id}.",
+            zawieszenie_id=zawieszenie.id,
+            data_wznowienia_tekst=data.strip(),
         )
 
     def _ustaw_kasowe_zawieszenia(self) -> None:

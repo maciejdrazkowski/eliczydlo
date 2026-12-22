@@ -197,6 +197,7 @@ def profile_podatkowe(request: Request) -> Response:
             "token_zawieszenie": operacje.nowy_token(),
             "warunek_art_22": uslugi_zawieszenie.WARUNEK_ART_22,
             "token_usun_zawieszenie": operacje.nowy_token(),
+            "token_wznow_zawieszenie": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_podstawa": operacje.nowy_token(),
             "sposoby_zaliczek": SPOSOBY_ZALICZEK,
@@ -713,6 +714,34 @@ def usun_zawieszenie(
         EKRAN,
         operacja="zawieszenie_usun",
         tytul="Usunięcie zawieszenia działalności",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zawieszenie/wznow")
+def wznow_zawieszenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    zawieszenie_id: int = Form(...),
+    data_wznowienia: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.wznow_zawieszenie(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: wznowienie zawieszenia nr {zawieszenie_id}"),
+            zawieszenie_id=zawieszenie_id,
+            data_wznowienia_tekst=data_wznowienia,
+        )
+        return f"Wznowiono działalność w zawieszeniu nr {zawieszenie_id} od {data_wznowienia.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zawieszenie_wznow",
+        tytul="Wznowienie działalności",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

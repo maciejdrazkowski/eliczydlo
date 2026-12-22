@@ -3736,6 +3736,22 @@ def usun_zawieszenie(
     uslugi_zawieszenie.usun(cfg, conn, kontekst, zawieszenie_id)
 
 
+def wznow_zawieszenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zawieszenie_id: int,
+    data_wznowienia_tekst: str,
+) -> None:
+    """„Wznów działalność” (okno Skrzynka i profili, strona): ta sama funkcja co CLI
+    `podatki zawieszenie wznow`, `uslugi.zawieszenie.wznow`. Okres kończy się dzień przed wznowieniem.
+    Odmowa (wznowienie przed początkiem, po końcu albo za krótki okres) przychodzi jako wyjątek z komunikatem."""
+    uslugi_zawieszenie.wznow(
+        cfg, conn, kontekst, zawieszenie_id, data_wznowienia_tekst=data_wznowienia_tekst
+    )
+
+
 def otworz_likwidacje(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, data_tekst: str, podstawa: str
 ) -> uslugi_likwidacja.WynikOtwarcia:

@@ -694,3 +694,24 @@ def test_strona_profili_bez_urlopu_pracownika_odmawia_z_numerem_umowy(klient, cs
     odp = klient.post("/profile-podatkowe/zawieszenie", data=dane)
     assert "nr 1 Anna Testowa" in odp.text
     assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == []
+
+
+@pokrywa_mutacje("wznow_zawieszenie")
+def test_strona_profili_wznawia_zawieszenie_dniem_przed_wznowieniem(klient, csrf_sesji, ustawienia):
+    """„Wznów wybrany okres” na stronie profili woła tę samą usługę co CLI `podatki zawieszenie wznow`. Okres
+    1.02-30.06.2027 wznowiony 1.04.2027 kończy się 31.03.2027 (59 dni, ponad minimum 30). Odpowiedź o odmowie
+    z tej samej usługi zostaje w komunikacie, a tu jej nie ma, więc wiersz ma nowy koniec."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "2027-06-30", "podstawa": "wniosek testowy"}
+    assert klient.post("/profile-podatkowe/zawieszenie", data=dane).status_code == 200
+    numer = wiersze(ustawienia, "SELECT id FROM okres_zawieszenia")[0][0]
+    odp = klient.post(
+        "/profile-podatkowe/zawieszenie/wznow",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "zawieszenie_id": str(numer),
+            "data_wznowienia": "2027-04-01",
+        },
+    )
+    assert odp.status_code == 200 and "Wznowiono działalność" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]

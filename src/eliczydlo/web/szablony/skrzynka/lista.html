@@ -116,6 +116,15 @@
     <button class="przycisk" type="submit">Usuń wybrany okres</button>
   </form>
   {% endif %}
+  {% if opcje_zawieszen %}
+  <form method="post" action="/skrzynka/zawieszenie/wznow" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wznow_zawieszenia }}">
+    {{ wybor("zawieszenie_id", "Okres do wznowienia", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
+    <label>Pierwszy dzień wykonywania działalności <input type="date" name="data_wznowienia" required></label>
+    <button class="przycisk" type="submit">Wznów wybrany okres</button>
+  </form>
+  {% endif %}
   <form method="post" action="/skrzynka/zawieszenie" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zawieszenie }}">
