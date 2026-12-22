@@ -277,10 +277,11 @@ class Skrzynka:
     bledy_zrodel: tuple[tuple[str, str], ...]
 
 
-#: Powód w pasie źródeł, gdy skrzynka liczy się na kopii bez połączenia z serwerem.
+#: Powód w pasie źródeł i w `bledy_zrodel`, gdy skrzynka liczy się z kopii ksiąg (okno bez połączenia, MCP).
+#: Ten sam tekst w obu klientach, więc musi być prawdziwy w obu: obaj czytają kopię.
 POWOD_CERTYFIKAT_NIESPRAWDZONY = (
-    "nie został sprawdzony, bo okno pracuje bez połączenia z serwerem, a certyfikat KSeF leży "
-    "w sekretach serwera. Po przywróceniu połączenia skrzynka czyta go z serwera."
+    "nie został sprawdzony, bo ten odczyt idzie z kopii ksiąg, a certyfikat KSeF leży w sekretach serwera. "
+    "Sprawdza go skrzynka czytana z serwera, czyli okno połączone z serwerem."
 )
 
 

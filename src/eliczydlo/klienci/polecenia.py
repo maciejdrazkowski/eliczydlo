@@ -8895,10 +8895,10 @@ def pobierz_skrzynke_pracy_z_kopii(
     *,
     kontekst: Kontekst,
 ) -> uslugi_skrzynka.Skrzynka:
-    """Skrzynka bez połączenia z serwerem: okno liczy ją z kopii ksiąg, tak jak `pobierz_skrzynke_pracy`,
-    ale bez certyfikatu KSeF, który leży w sekretach serwera. Źródło certyfikatu wraca w `bledy_zrodel`
-    jako niesprawdzone, więc ekran pokazuje to zdanie zamiast okna błędu. Odczyt kopii, więc stoi na
-    `ODCZYTY_LOKALNE`; po przywróceniu połączenia okno wraca do `pobierz_skrzynke_pracy`."""
+    """Skrzynka z kopii ksiąg: okno bez połączenia z serwerem i serwer MCP (działa na tym komputerze) liczą ją
+    tak jak `pobierz_skrzynke_pracy`, ale bez certyfikatu KSeF, który leży w sekretach serwera.
+    Źródło certyfikatu wraca w `bledy_zrodel` jako niesprawdzone, więc ekran pokazuje to zdanie zamiast okna błędu.
+    Odczyt kopii, więc stoi na `ODCZYTY_LOKALNE`; po przywróceniu połączenia okno wraca do `pobierz_skrzynke_pracy`."""
     return _skrzynka_pracy(cfg, conn, okres, certyfikat_sprawdzony=False)
 
 
