@@ -151,6 +151,7 @@ class Przebieg:
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=_SPRZEDAZ,
         data_sprzedazy=_SPRZEDAZ,
@@ -193,7 +194,7 @@ def _wstaw_fakture_zakupu(conn: sqlite3.Connection) -> int:
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             hash_sha256_ksef, status_walidacji_xsd
-        ) VALUES ('KSEF-ODB-1', 'FZ 1/2027', ?, 'Dostawca Serwerów sp. j.', ?,
+        ) VALUES ('1111111111-20270115-A1B2C3-D4E5F6-A7', 'FZ 1/2027', ?, 'Dostawca Serwerów sp. j.', ?,
                   ?, ?, ?, ?, ?, ?, ?, 'PLN', 'zakup-odbior.xml', 'hash-odbior', 'ok')
         """,
         (
@@ -1078,15 +1079,17 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "ksiegi konto zasiej",
         "ksiegi", "konto", "zasiej", "--od", _START_CLI.isoformat(),
     )
-    # Profil VAT społki zakłada się wprost w bazie, jak `oznacz_profil_vat` w conftest:
-    # CLI `podatki profil zapisz` odmawia podmiotom bez KPiR (`uslugi.kpir.wymagaj_kpir`),
-    # a spółka KPiR nie ma. Brama JPK_V7M rozstrzyga metodę z profilu, więc bez
-    # tego wiersza generacja za okres odmawia.
-    konto_profilu = db.polacz(sciezka_bazy)
-    try:
-        oznacz_profil_vat(konto_profilu)
-    finally:
-        konto_profilu.close()
+    # Kartoteka VAT spółki zakłada się poleceniem kartoteki, tak jak robi to właściciel. Brama
+    # JPK_V7M rozstrzyga metodę z tej kartoteki, więc bez wpisu generacja za okres odmawia.
+    z_configiem(
+        "vat-spolki ustal",
+        "vat-spolki", "ustal",
+        "--od", _START_CLI.isoformat(),
+        "--status-vat", "czynny",
+        "--podstawa", "zgłoszenie VAT-R",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--metoda-kasowa", "nie",
+    )
 
     # --- 3. cit profil ustal ------------------------------------------
     z_configiem(
@@ -1137,7 +1140,7 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "--adres-l1", "ul. Urzędowa 5",
         "--adres-l2", "80-002 Testowo",
         "--pozycja", "Usługa testowa:1:szt:1000.00:23",
-        "--tryb-vat", "vat",
+        "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
         "--tryb", "offline",
         "--termin", _TERMIN_SPRZEDAZY_CLI.isoformat(),
     )

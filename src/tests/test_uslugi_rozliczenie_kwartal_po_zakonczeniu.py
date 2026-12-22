@@ -44,6 +44,16 @@ def conn(tmp_path):
     polaczenie.close()
 
 
+# Dziś tej sceny: po końcu działalności (15.02.2027), w zakresie profilu od 1.01.2027. Zegar CI stoi w 2026 r.,
+# więc bez zamrożenia dziś nie miałoby profilu i stan miesiąca odmawiałby już przy wejściu, zanim test coś sprawdzi.
+DZIS = date(2027, 4, 21)
+
+
+@pytest.fixture(autouse=True)
+def _dzis_sceny(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis", lambda: DZIS)
+
+
 def _cfg(tmp_path, *, od: date = date(2027, 1, 1), koniec: date = KONIEC) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
@@ -98,7 +108,7 @@ def _pit(wynik: uslugi_rozliczenie.PlatnosciMiesiaca):
 def test_platnosci_marzec_po_koncu_pokazuje_zaliczke_za_kwartal_z_terminem_20_04(tmp_path, conn):
     _przygotuj(conn, zaliczki_sposob="kwartalne")
 
-    wynik = uslugi_rozliczenie.platnosci_miesiaca(_cfg(tmp_path), conn, "2027-03")
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(_cfg(tmp_path), conn, "2027-03", dzisiaj=DZIS)
 
     pit = _pit(wynik)
     assert pit.kwota == Decimal("1520")
@@ -137,7 +147,7 @@ def test_skrzynka_pokazuje_zaliczke_za_kwartal_po_koncu_jako_termin_i_zaleglosc_
 def test_platnosci_czerwiec_po_koncu_jest_nie_dotyczy(tmp_path, conn):
     _przygotuj(conn, zaliczki_sposob="kwartalne")
 
-    wynik = uslugi_rozliczenie.platnosci_miesiaca(_cfg(tmp_path), conn, "2027-06")
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(_cfg(tmp_path), conn, "2027-06", dzisiaj=DZIS)
 
     assert wplaty.RODZAJ_ZALICZKA_PIT not in [p.rodzaj for p in wynik.pozycje]
     assert wynik.informacje[0] == uslugi_okres.tekst_po_zakonczeniu(KONIEC, "2027-06")
@@ -146,7 +156,7 @@ def test_platnosci_czerwiec_po_koncu_jest_nie_dotyczy(tmp_path, conn):
 def test_platnosci_marzec_przy_wplatach_miesiecznych_jest_nie_dotyczy(tmp_path, conn):
     _przygotuj(conn, zaliczki_sposob=None)
 
-    wynik = uslugi_rozliczenie.platnosci_miesiaca(_cfg(tmp_path), conn, "2027-03")
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(_cfg(tmp_path), conn, "2027-03", dzisiaj=DZIS)
 
     assert wplaty.RODZAJ_ZALICZKA_PIT not in [p.rodzaj for p in wynik.pozycje]
     assert wynik.informacje[0] == uslugi_okres.tekst_po_zakonczeniu(KONIEC, "2027-03")
@@ -222,7 +232,7 @@ def test_odmowa_ewidencji_vat_nie_chowa_pozycji_pit_w_wyliczeniach_i_platnosciac
     assert wyliczenia.razem is None
     assert wyliczenia.razem_tekst == "—"
 
-    platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2027-01")
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2027-01", dzisiaj=DZIS)
     assert _pit(platnosci).kwota == Decimal("1900")
     vat_platnosci = next(p for p in platnosci.pozycje if p.rodzaj == "vat")
     assert vat_platnosci.kwota is None

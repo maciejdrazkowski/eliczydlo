@@ -129,6 +129,14 @@ python -m eliczydlo ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadni
   numeru KSeF. Ta sama usługa jest w oknie („Numer zajęty przez inny dokument”) i na stronie.
   W dosyłce taka faktura zostaje offline z powodem, a reszta partii idzie dalej.
 
+- **Ponowienie szkicu po próbie zamkniętej jako „nie doszła”** (`faktury.wystaw.ponow_wysylke_zapisanej`):
+  szkic (`robocza`) z zamkniętą próbą (wynik `blad`, `proba.WYNIK_NIE_DOSZLA`) wysyła się DOKŁADNIE tym samym
+  zapisanym XML, bez formularza. Trzy drogi tej samej funkcji: `python -m eliczydlo faktury ponow-wysylke --id N`,
+  przycisk „Ponów wysyłkę…” w oknie (zaznaczony szkic) i „Ponów wysyłkę” na karcie faktury na stronie. Strona
+  zleca ją przez kolejkę (rodzaj `ksef_ponow_wysylke`). Szkic bez próby albo z otwartą próbą takiej akcji nie ma.
+  Po przyjęciu księgowanie domyka `faktury dokoncz-ksiegowanie`. Szkic bez wpisu `faktura_zbudowana` wznawia się
+  tylko, gdy skrót wiersza `dokument` zgadza się z plikiem pod `sciezka_xml` (`proba._zapisana_tresc_z_dokumentu`).
+
 - **`rozstrzygnij`** pyta `POST /invoices/query/metadata` z `subjectType=Subject1` (podmiot 1 =
   sprzedawca, czyli my — `pull` używa `Subject2`, bo tam chodzi o zakupy), w oknie ±48 h wokół
   `rozpoczeto_ts`, po `dateType=Invoicing`. Naszą fakturę rozpoznaje po `invoiceNumber` (numer
@@ -322,7 +330,8 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   kurs, tabelę i netto w złotych tak samo jak odbiór. Z XML zapisywana jest data wykonania (`data_wykonania`): P_6, a przy
   OkresFa jego koniec (P_6_Do); bez obu zostaje pusta, czyli wykonanie w dniu wystawienia.
 - **Wyjście**: XML w `20_BIEZACE/{rok}/koszty/{nr_ksef}.xml`, rekord w `faktura_zakupu`, indeks w
-  `dane/eksport/faktury-zakup.csv` (deterministyczny, regenerowany po każdym pull-u), wpisy w
+  `dane/eksport/faktury-zakup.csv` (deterministyczny, regenerowany po każdym pull-u i po wycofaniu dostawy art. 17,
+  która ma w `status_ksiegowania` znacznik `wycofana`), wpisy w
   `dziennik_zdarzen` (`ksef_pull_start`, `ksef_pull_faktura`/`ksef_pull_kwarantanna`,
   `ksef_pull_skrot_niezgodny` (dowód), `ksef_pull_naprawa_skrotu`, `ksef_pull_koniec`).
 

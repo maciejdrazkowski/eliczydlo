@@ -611,6 +611,26 @@ class PotwierdzenieDosylkiDialog(OknoPotwierdzenia):
         )
 
 
+class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
+    """Potwierdzenie ponowienia wysyłki szkicu, którego próba została zamknięta jako nie doszła. Do KSeF idzie
+    dokładnie ten sam zapisany XML (bez formularza), w środowisku tej próby. Wysyłka jest nieodwracalna, więc dialog mówi to wprost."""
+
+    def __init__(self, numer: str, srodowisko: str, parent: QWidget | None = None) -> None:
+        skutki = (
+            f"Faktura {numer}: do KSeF pójdzie dokładnie ta sama treść XML, która była w przerwanej próbie.\n"
+            f"Środowisko próby: {srodowisko.upper()}.\n"
+            "Numer KSeF trafi do faktury, a dowód do dziennika zdarzeń."
+        )
+        if srodowisko == "prod":
+            skutki += "\nŚrodowisko produkcyjne: faktura trafi do KSeF nieodwracalnie."
+        super().__init__(
+            parent,
+            "Ponowienie wysyłki faktury",
+            skutki=skutki,
+            napis_potwierdzenia="Ponów wysyłkę",
+        )
+
+
 #: Przypadki trybu offline, które okno proponuje (art. 106ne, 106ng, 106nh ustawy o VAT);
 #: usługa sprawdza wybór i odmawia zamiast zgadywać.
 _PRZYPADKI_OFFLINE_OKNO: tuple[tuple[str, str], ...] = (
@@ -1837,7 +1857,7 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         self._pole_zaliczki.setPlaceholderText("id zaliczek tego dostawcy, po przecinku (tylko faktura końcowa)")
         self._checkbox_nie_rozlicza = QCheckBox("Ta faktura nie rozlicza zaliczek tego dostawcy (dotyczy innej dostawy)")
         self._checkbox_w_biezacym_okresie = QCheckBox(
-            "Dzień wykonania leży w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym (tylko faktura w złotych)"
+            "Dzień wykonania leży w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym"
         )
 
         self._data_termin = PoleDatyBezWartosciPoczatkowej()

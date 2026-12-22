@@ -81,6 +81,8 @@ def _formularz(csrf: str, **zmiany) -> dict:
         "poz_cena_netto": ["500,00", ""],
         "poz_stawka_vat": ["zw", "zw"],
         "poz_zalacznik_15": ["nie", "nie"],
+        "jst": "nie",
+        "gv": "nie",
     }
     dane.update(zmiany)
     return dane

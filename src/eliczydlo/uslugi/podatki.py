@@ -1069,14 +1069,20 @@ def usun_wplate(
     id_wplaty: int,
     *,
     kontekst: Kontekst,
-) -> None:
+    dzisiaj: date | None = None,
+) -> str | None:
     """Usuwa wpłatę z rejestru. Usunięcie jest GORSZYM przypadkiem
     niż zapis, nie lżejszym: po zapisie zostaje wiersz, który widać, po
     usunięciu nie zostaje nic — wpłata, która zniknęła bez śladu, jest
     nieodróżnialna od wpłaty, której nigdy nie było. Dlatego `dane_przed`
     niesie PEŁNY stan sprzed usunięcia — to jedyny egzemplarz tej
     informacji, jaki przetrwa (`podatki.wplaty.usun` kasuje wiersz bez
-    stornowania, patrz docstring tamtego modułu)."""
+    stornowania, patrz docstring tamtego modułu).
+
+    Nkup zdjęty przez wpłatę w terminie wraca w tej samej transakcji, gdy po usunięciu składki nie są opłacone
+    w terminie. Zwraca zdanie o nkup (przywrócony albo co zrobić), a `None`, gdy nie ma czego przywracać. `dzisiaj`
+    to dzień przywrócenia, domyślnie dziś."""
+    zdanie: str | None = None
     with operacja(conn, kontekst), transakcja(conn):
         # Odczyt wewnątrz transakcji: stan, który trafia do `dane_przed`,
         # to stan z chwili usunięcia, nie sprzed `BEGIN IMMEDIATE`.
@@ -1124,6 +1130,14 @@ def usun_wplate(
                 else None
             ),
         )
+        if istniejaca is not None:
+            # Import leniwy: `uslugi.place` importuje ten moduł.
+            from eliczydlo.uslugi import place as uslugi_place
+
+            zdanie = uslugi_place.przywroc_nkup_po_usunieciu_wplaty(
+                cfg, conn, kontekst=kontekst, wplata=istniejaca, dzisiaj=dzisiaj or date.today()
+            )
+    return zdanie
 
 
 @dataclass(frozen=True)
@@ -5487,15 +5501,21 @@ _DANE_OSOB_W_PIT36 = frozenset(
     {"malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia"}
 )
 
+#: Pola adresu zamieszkania w zeznaniu PIT-36. Dziennik ich nie bierze: adres zostaje w tabeli zeznania, a ślad mówi
+#: tylko, czy się zmienił (`adres_zmieniony`), tak jak przy małżonku.
+_POLA_ADRESU_PIT36 = frozenset(
+    {"wojewodztwo", "powiat", "gmina", "miejscowosc", "kod_pocztowy", "ulica", "nr_domu", "nr_lokalu"}
+)
+
 
 def _do_dziennika_pit36(pola: dict[str, str]) -> dict[str, str]:
-    """Pola zeznania do dziennika: bez danych osób (zob. `_DANE_OSOB_W_PIT36`). Znacznik `malzonek`
-    (`jest` albo `brak`) mówi, czy małżonek jest wpisany; pusty stan to pusty wpis."""
+    """Pola zeznania do dziennika: bez danych osób i bez adresu (zob. `_DANE_OSOB_W_PIT36`, `_POLA_ADRESU_PIT36`).
+    Znacznik `malzonek` (`jest` albo `brak`) mówi, czy małżonek jest wpisany; pusty stan to pusty wpis."""
     if not pola:
         return {}
-    bez_osob = {k: v for k, v in pola.items() if k not in _DANE_OSOB_W_PIT36}
-    bez_osob["malzonek"] = "jest" if "malzonek_przychod" in pola else "brak"
-    return bez_osob
+    bez_danych = {k: v for k, v in pola.items() if k not in _DANE_OSOB_W_PIT36 | _POLA_ADRESU_PIT36}
+    bez_danych["malzonek"] = "jest" if "malzonek_przychod" in pola else "brak"
+    return bez_danych
 
 
 def _zapisz_dziennik_pit36(
@@ -5509,6 +5529,11 @@ def _zapisz_dziennik_pit36(
     dane_po = _do_dziennika_pit36(po)
     if zmieniony:
         dane_po["malzonek_zmieniony"] = "tak"
+    # Adres jest w zeznaniu, nie w dzienniku: ślad mówi tylko, czy się zmienił. Przy pierwszym zapisie nie ma czego
+    # porównywać, więc znacznika nie ma.
+    if przed:
+        adres_zmieniony = any(przed.get(k) != po.get(k) for k in _POLA_ADRESU_PIT36)
+        dane_po["adres_zmieniony"] = "tak" if adres_zmieniony else "nie"
     dziennik.zapisz(
         conn,
         operacja="dane_pit36_zapisane",
@@ -5551,6 +5576,7 @@ def zapisz_dane_pit36_z_napisow(
     conn: sqlite3.Connection,
     rok: int,
     *,
+    kontekst: Kontekst,
     wojewodztwo: str,
     powiat: str,
     gmina: str,
@@ -5641,11 +5667,15 @@ def zapisz_dane_pit36_z_napisow(
             skladki_spoleczne=parsuj_kwote(malzonek_skladki_spoleczne),
             sposob_zaliczek=sposob,
         )
-    elif malzonek_sposob_zaliczek.strip():
-        raise NieprawidloweDaneError(
-            "Sposób wpłacania zaliczek małżonka podano bez danych małżonka. Wpisz dane małżonka albo zostaw pole puste.",
-            kod="podatki.pit36_malzonek_niepelny",
-        )
+    else:
+        # Lista sposobu zaliczek pokazuje zapisaną wartość, więc po wyczyszczeniu pól małżonka wraca ona w formularzu.
+        # Ta sama wartość to rozliczenie indywidualne (wszystkie pola puste), a inna bez danych małżonka to odmowa.
+        sposob_bez_malzonka = malzonek_sposob_zaliczek.strip()
+        if sposob_bez_malzonka and sposob_bez_malzonka != pit36_dane.zapisany_sposob_malzonka(conn, rok):
+            raise NieprawidloweDaneError(
+                "Sposób wpłacania zaliczek małżonka podano bez danych małżonka. Wpisz dane małżonka albo zostaw pole puste.",
+                kod="podatki.pit36_malzonek_niepelny",
+            )
     adres = pit36_xml.AdresPolski(
         wojewodztwo=wojewodztwo.strip(),
         powiat=powiat.strip(),
@@ -5665,7 +5695,9 @@ def zapisz_dane_pit36_z_napisow(
         malzonek_osobno_skladki_spoleczne=malzonek_osobno_skladki_spoleczne,
         usun_malzonka_osobno=usun_malzonka_osobno,
     )
-    with transakcja(conn):
+    # Zapis idzie w jednej operacji z kopertą polecenia: wpis w dzienniku dostaje `command_id`, `source` i `reason`,
+    # a kontrola zgodności podmiotu działa tak samo jak przy innych zapisach.
+    with operacja(conn, kontekst), transakcja(conn):
         przed = _pola_zapisanych_pit36(conn, rok)
         zapisz_dane_pit36(cfg, conn, rok, adres=adres, malzonek=malzonek)
         pit36_dane.zapisz_rozliczenie(conn, rok, stan_cywilny=stan, malzonek_osobno=osobno)

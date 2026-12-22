@@ -49,6 +49,8 @@ POLA = {
     "nabywca_adres_l2": "00-002 Testowo",
     "tryb_vat": "vat",
     "usluga_budowlana": False,
+    "jst": False,
+    "gv": False,
 }
 POZYCJE = [
     # Pozycje to OPIS zamówienia (art. 106f ust. 1 pkt 4); sumy liczy się z zaliczki.

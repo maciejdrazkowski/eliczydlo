@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
@@ -223,8 +224,14 @@ class EkranSme(QWidget):
         przewijanie.setWidgetResizable(True)
         przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
 
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i odśwież ekran, a stan SME wróci z serwera.",
+            parent=self,
+        )
+
         uklad = QVBoxLayout(self)
         uklad.setContentsMargins(0, 0, 0, 0)
+        uklad.addWidget(self._banner_polaczenia)
         uklad.addWidget(przewijanie)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -269,6 +276,7 @@ class EkranSme(QWidget):
             return
         self._ustaw_zajety(False)
         if id_polecenia == _SME_STAN:
+            self._banner_polaczenia.hide()
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _SME_ZWOLNIENIE:
             QMessageBox.information(self, "Numer EX zapisany", "Zapisano numer EX i państwa SME.")
@@ -314,6 +322,15 @@ class EkranSme(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._ustaw_zajety(False)
+        if id_polecenia == _SME_STAN:
+            # Obrót i kurs poprzedniego roku nie mogą zostać pod nowo wybranym rokiem: stan jest nieznany.
+            self._etykieta_profil.setText("NIE WIADOMO: nie wczytano stanu zwolnienia SME.")
+            self._etykieta_kurs.setText("")
+            self._etykieta_obrot.setText("")
+            self._etykieta_przekroczenie.setText("")
+        # Odczyt stanu bez połączenia to baner, nie okno błędu. Zapis numeru EX zostaje oknem: odpowiada na czynność użytkownika.
+        if id_polecenia == _SME_STAN and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     def _pokaz_stan(self, stan: uslugi_sme.StanRoku) -> None:

@@ -57,8 +57,8 @@ def jednorazowo(
     token: str,
     wykonaj: Callable[[], dict[str, Any]],
     *,
+    skrot_danych: str,
     odmowa_zwalnia_token: bool = False,
-    skrot_danych: str = "",
 ) -> tuple[dict[str, Any], StanOperacji]:
     """Wykonuje operację lokalną najwyżej raz na token.
 
@@ -67,6 +67,8 @@ def jednorazowo(
     pierwszego wysłania. Inne dane z tym samym tokenem to nowy zapis, chyba że poprzednia próba z tego tokenu
     trwa albo skończyła się niepewnie: wtedy operacja się nie wykonuje, a odpowiedź każe odświeżyć stronę
     (stan `w_toku`, 409). Odmowa operacji (wyjątek) też jest wynikiem i powtórka dostaje tę samą odmowę.
+    `skrot_danych` nie ma wartości domyślnej, żeby każda trasa podała go świadomie: trasa lokalna
+    `request.state.skrot_danych`, a trasa ze skutkiem na zewnątrz albo nieodwracalnym pusty napis.
     Treść odmowy pokazuje tylko wyjątek domenowy (`ODMOWY_DOMENOWE`); inny wyjątek to „Błąd programu”,
     a jego ślad trafia do logu.
 

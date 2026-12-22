@@ -99,6 +99,7 @@ def _faktura(
     # Przy np I wskazanie, kto rozlicza podatek, jest obowiązkowe; test podaje je jawnie.
     np_i = any(p.stawka_vat == "np I" for p in pozycje)
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/1",
         data_wystawienia=data,
         data_sprzedazy=data if data_sprzedazy is None else data_sprzedazy,
@@ -339,7 +340,7 @@ def _pola(**nadpisania: Any) -> PolaFaktury:
         data_publikacji_pit="2026-08-24",
     )
     domyslne.update(nadpisania)
-    return PolaFaktury(**domyslne)
+    return PolaFaktury(jst="nie", gv="nie", **domyslne)
 
 
 def _pozycje_wdt() -> tuple[PozycjaFaktury, ...]:

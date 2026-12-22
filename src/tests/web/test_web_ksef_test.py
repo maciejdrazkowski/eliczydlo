@@ -84,6 +84,8 @@ def test_faktura_z_kreatora_przechodzi_xsd_i_wraca_z_numerem_ksef_test(
         "waluta": "PLN",
         "nabywca_kod_kraju": "PL",
         "nabywca_rodzaj_id": "nip",
+        "jst": "nie",
+        "gv": "nie",
         "sprzedawca_adres_l1": "ul. Testowa WWW E2E 1",
         "sprzedawca_adres_l2": "00-001 Warszawa",
         "poz_nazwa": ["Usługa testowa WWW E2E"],

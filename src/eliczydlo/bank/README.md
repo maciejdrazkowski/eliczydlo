@@ -277,10 +277,15 @@ python -m eliczydlo bank import-mt940 <plik.sta>
     Drukuje: liczbę pozycji w pliku, zaimportowanych, pominiętych duplikatów.
 
 python -m eliczydlo kontrahenci do-zaplaty [--data RRRR-MM-DD]
-    Lista faktur zakupu powyżej 15 000 zł bez potwierdzonego rachunku
-    w wykazie. Przy fakturze z P_18A = 1 wypisuje komunikat MPP (art. 108a
-    ust. 3). `--data` to dzień planowanej zapłaty (domyślnie dziś): od
+    Lista „Do zapłaty”: każda faktura zakupu do zapłaty z oznaczeniem progu 15 000 zł i stanem
+    sprawdzenia rachunku w wykazie, także ta poniżej progu. Przy fakturze z P_18A = 1 wypisuje
+    komunikat MPP (art. 108a ust. 3). `--data` to dzień planowanej zapłaty (domyślnie dziś): od
     1.01.2027 r. komunikat podaje numer KSeF zamiast numeru faktury.
+
+python -m eliczydlo kontrahenci zaplata-bez-rachunku-cofnij --faktura ID --wpis ID --powod TEKST
+    Cofa zapłatę gotówką wpisu `--wpis` (`kontrahenci zaplata-bez-rachunku`) tej faktury zakupu; wpis musi być ostatni, inaczej program odmawia. Wpis znika
+    z zapłat bez rachunku, a w dzienniku zostają jego dawny stan (data, kwota) i powód. Powód jest
+    obowiązkowy: bez niego program odmawia i nic nie cofa.
 
 python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     Jak wyżej, dla CSV (`bank.csv_import.parsuj`, profil
@@ -386,7 +391,7 @@ python -m eliczydlo bank propozycje cofnij --pozycja ID
     tych deklaracji. Odpięcie wpłaty dowiązanej nie jest blokowane: wpłata zostaje z tą
     samą kwotą, okresem i datą. Skutek uboczny: pozycja wraca do nierozliczonych także w
     zamkniętym miesiącu (krok Bank wraca do „Wymaga uwagi”), a ponowne zatwierdzenie z inną
-    kwotą lub datą może utworzyć drugą wpłatę.
+    kwotą lub datą może utworzyć drugą wpłatę. Gdy usunięcie takiej wpłaty składek płatnika przywraca nkup za DRA po terminie, cofnięcie zwraca zdanie „Nkup nr …” i CLI je wypisuje.
 
 python -m eliczydlo bank propozycje decyzje [--okres RRRR-MM]
     Wypisuje rozstrzygnięte propozycje (zatwierdzone i odrzucone) z numerem pozycji

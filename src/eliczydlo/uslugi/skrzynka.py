@@ -96,7 +96,7 @@ from typing import Literal
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
-from eliczydlo.bledy import BankError, KpirError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import BankError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
@@ -116,12 +116,14 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki import stawki as podatki_stawki
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.podatki import ordynacja as podatki_ordynacja
 from eliczydlo.podatki import ordynacja_terminy as podatki_ordynacja_terminy
 from eliczydlo.podatki import pcc as podatki_pcc
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
+from eliczydlo.podatki.momenty import dzien_w_polsce
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 from eliczydlo.terminarz.model import najblizsze
@@ -286,6 +288,11 @@ class Skrzynka:
 POWOD_CERTYFIKAT_NIESPRAWDZONY = (
     "nie został sprawdzony, bo ten odczyt idzie z kopii ksiąg, a certyfikat KSeF leży w sekretach serwera. "
     "Sprawdza go skrzynka czytana z serwera, czyli okno połączone z serwerem."
+)
+#: Powód w pasie źródeł i w `bledy_zrodel` dla korekty art. 89b liczonej z kopii (XML faktury zakupu leży na serwerze).
+POWOD_KOREKTA_NIESPRAWDZONA = (
+    "nie została policzona, bo termin faktury zakupu jest w XML na serwerze, a ten odczyt idzie z kopii ksiąg. "
+    "Korektę pokaże skrzynka czytana z serwera, czyli okno połączone z serwerem."
 )
 
 
@@ -463,8 +470,16 @@ def _pozycje_rozliczenia_wstecz(
     if jawny:
         return tuple(pozycje)
     miesiac = okres
+    try:
+        miesiac_startowy: str | None = cfg.data_rozpoczecia.strftime("%Y-%m")
+    except KonfiguracjaError:
+        # Brak daty startu to braki konfiguracji, już wypisane w pozycjach; wtedy cofanie idzie jak dotąd.
+        miesiac_startowy = None
     for _ in range(_MIESIECY_WSTECZ_ROZLICZENIA):
         miesiac = _poprzedni_okres(miesiac)
+        if miesiac_startowy is not None and miesiac < miesiac_startowy:
+            # Przed startem działalności nie ma zobowiązań ani profilu do sprawdzenia, więc nie ma czego blokować.
+            break
         if uslugi_zamkniecie.czy_miesiac_zamkniety(cfg, conn, miesiac):
             continue
         pozycje.extend(
@@ -1358,7 +1373,7 @@ def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list
 def _lata_pit8ar(conn: sqlite3.Connection) -> list[int]:
     """Lata z podatkiem zryczałtowanym, za które płatnik składa roczny PIT-8AR: zlecenia i dzieła 12 %, nierezydenci
     z list płac oraz dywidendy i odsetki wspólnika z pobranym PIT. Rok bez takiego podatku nie ma deklaracji."""
-    lata = {int(okres[:4]) for okres in uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn)}
+    lata = set(place_lista.lata_ryczaltu(conn))
     return sorted(lata | uslugi_dywidenda.lata_z_pit(conn))
 
 
@@ -2076,9 +2091,9 @@ def _terminy_vat_r(conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
         if nowy.status_vat == "czynny" and poprzedni.status_vat != "czynny"
     )
 
-def _kwartalny_bez_kasowej(profil: podatki_profil.ProfilPodatkowy) -> bool:
-    """Profil czynnego podatnika na deklaracjach kwartalnych bez metody kasowej: ten, którego wejście rodzi zawiadomienie."""
-    return profil.status_vat == "czynny" and profil.czestotliwosc_jpk == "kwartalna" and profil.metoda_kasowa is False
+def _kwartalny_bez_kasowej(okres: kartoteka_vat.OkresVat) -> bool:
+    """Okres czynnego podatnika na deklaracjach kwartalnych bez metody kasowej: ten, którego wejście rodzi zawiadomienie."""
+    return okres.status_vat == "czynny" and okres.czestotliwosc_jpk == "kwartalna" and okres.metoda_kasowa is False
 
 
 def _terminy_zawiadomienia_kwartalnego(
@@ -2089,16 +2104,16 @@ def _terminy_zawiadomienia_kwartalnego(
     kasowej składają kwartalnie bez zawiadomienia (art. 99 ust. 2), a przy braku odpowiedzi
     o metodę termin nie powstaje, bo odmowa właśnie wymaga tej odpowiedzi."""
     wynik: list[terminarz_model.Termin] = []
-    profile = sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od)
-    poprzedni: podatki_profil.ProfilPodatkowy | None = None
-    for profil in profile:
+    okresy = kartoteka_vat.okresy(conn)
+    poprzedni: kartoteka_vat.OkresVat | None = None
+    for okres in okresy:
         # Zawiadomienie idzie przy WEJŚCIU w kwartalne bez metody kasowej. Zmiana danych w tym samym
         # rejimie (adres urzędu, forma PIT) nie jest pierwszym kwartałem i nie rodzi terminu.
-        wchodzi = _kwartalny_bez_kasowej(profil) and not (poprzedni is not None and _kwartalny_bez_kasowej(poprzedni))
-        poprzedni = profil
+        wchodzi = _kwartalny_bez_kasowej(okres) and not (poprzedni is not None and _kwartalny_bez_kasowej(poprzedni))
+        poprzedni = okres
         if not wchodzi:
             continue
-        poczatek = profil.obowiazuje_od
+        poczatek = okres.obowiazuje_od
         if poczatek.day != 1 or poczatek.month not in (1, 4, 7, 10):
             continue
         termin = terminarz_model.termin_zawiadomienia_kwartalnego(poczatek)
@@ -3415,7 +3430,7 @@ def _obowiazki_likwidacji_bez_terminu(otwarta: uslugi_likwidacja.Likwidacja) -> 
 
 
 def _pozycje_zaleglosci(
-    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, *, z_kopii: bool
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Obowiązki PO TERMINIE — z tej
     samej funkcji, co polecenie `rozliczenie zaleglosci` i karta Pulpitu
@@ -3425,7 +3440,7 @@ def _pozycje_zaleglosci(
     Okres, dla którego program nie umiał rozstrzygnąć, czy obowiązek
     istnieje (`nie_sprawdzono`), idzie jako pozycja `Do decyzji` BEZ
     daty — milczenie wyglądałoby jak „nic nie zalega” (reguła 5)."""
-    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj)
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj, z_kopii=z_kopii)
     koniec = _koniec_podmiotu(cfg, conn)
     pozycje = [
         PozycjaSkrzynki(
@@ -3620,13 +3635,14 @@ def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]
 
 
 def _koszt_zaksiegowany_z_faktury(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal | None:
-    """Koszt, który KPiR zaksięgował z faktury zakupu: suma kolumn 12–15 wpisów o `zrodlo_id` równym id tej
-    faktury. Korekta zakupu ma własny wpis pod własnym id, więc tu się nie liczy. Brak wpisu daje None, bo wtedy
-    program nie zna kosztu i nie podaje kwoty."""
+    """Koszt, który KPiR ma z faktury zakupu netto: suma kolumn 12–15 wpisów o `zrodlo_id` równym id tej
+    faktury i wpisów storna tej faktury (`storno_faktury_zakupu_id`), które wchodzą z minusem. Storno wycofania
+    zdejmuje więc koszt, a wycofana faktura nie wygląda na dalej kosztowną. Korekta zakupu ma własny wpis pod
+    własnym id, więc tu się nie liczy. Brak wpisu daje None, bo wtedy program nie zna kosztu i nie podaje kwoty."""
     wiersze = conn.execute(
         "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki "
-        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
-        (faktura_zakupu_id,),
+        "FROM kpir_wpis WHERE (zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?) OR storno_faktury_zakupu_id = ?",
+        (faktura_zakupu_id, faktura_zakupu_id),
     ).fetchall()
     if not wiersze:
         return None
@@ -3667,7 +3683,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     sankcja_wydana: set[int] = set()
     wiersze = conn.execute(
         "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, "
-        "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, p.rachunek_wlasny "
+        "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, f.anulowano_data, p.rachunek_wlasny "
         "FROM wyciag_pozycja AS p "
         "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
         "WHERE p.zaplata_mpp = 0 ORDER BY p.id"
@@ -3756,6 +3772,9 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                 # więc płatność poza MPP nie ma czego wyłączać.
                 continue
             koszt_zaksiegowany = _koszt_zaksiegowany_z_faktury(conn, wiersz["faktura_id"])
+            # Wycofana faktura, z kosztem zdjętym przez storno albo bez wpisu w KPiR, nie ma kosztu do zmniejszenia.
+            if wiersz["anulowano_data"] is not None and (koszt_zaksiegowany is None or koszt_zaksiegowany <= 0):
+                continue
             miesiac = f"{platnosc.month:02d}.{platnosc.year}"
             zaplata_w_brutto = min(zaplata_koszt, brutto)
             # Środek rozpoznaje flaga w rejestrze VAT, a nie zerowy koszt w KPiR: zeruje go też decyzja „to nie środek”.
@@ -5166,8 +5185,8 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                             "Kwartał od uprzedniego powiadomienia do nadania numeru EX. Składa się go razem z informacją "
                             "za kwartał nadania numeru, w jego terminie (art. 113b ust. 16 ustawy o VAT)."
                         )
-                        + (_UWAGA_PO_TERMINIE if przeterminowana else "")
-                    ),
+                    )
+                    + (_UWAGA_PO_TERMINIE if przeterminowana else ""),
                     termin=termin_kw,
                     termin_tekst=termin_kw.strftime("%d.%m.%Y"),
                     zrodlo="VAT",
@@ -5510,12 +5529,12 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
                 kategoria="Do decyzji",
                 waga="Średni",
                 tytul=(
-                    f"Zapłata {_kwota_z_waluty(f.brutto, f.waluta)} — rachunek dostawcy "
+                    f"Zapłata {f.opis_brutto} — rachunek dostawcy "
                     "niesprawdzony na białej liście"
                 ),
                 zdanie=(
                     f"Faktura zakupu {f.numer_faktury} ({f.sprzedawca_nazwa}, "
-                    f"NIP {f.sprzedawca_nip}, {_kwota_z_waluty(f.brutto, f.waluta)} brutto, z "
+                    f"NIP {f.sprzedawca_nip}, {f.opis_brutto} brutto, z "
                     f"{f.data_wystawienia}) nie ma potwierdzenia rachunku w "
                     "wykazie MF. "
                     f"{ZDANIE_SKUTKU_SPOZA_WYKAZU} "
@@ -6134,7 +6153,8 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
                 f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}"
                 if b.numer_przemieszczenia is None
                 else f"wywoz:{b.numer_przemieszczenia}:{b.rodzaj_pozycji}"
-            ),
+            )
+            + ("" if b.okres_stawki_krajowej is None else f":{b.okres_stawki_krajowej}"),
             kategoria="Do zatwierdzenia",
             waga="Wysoki",
             tytul=_TYTUL_WYWOZU[b.rodzaj_pozycji],
@@ -6149,6 +6169,73 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
             *rv_nabycie.brakujace_wywozu(conn, dzisiaj),
             *rv_nabycie.brakujace_wywozu_przemieszczen(conn, dzisiaj),
         )
+    ) + _pozycje_korekt_ewidencji_wdt(conn)
+
+
+def _chwila_wpisu_dowodu(conn: sqlite3.Connection, numer: str) -> str | None:
+    """Chwila (UTC), w której dowód wywozu WEW `numer` wpisano do programu (dziennik `rejestr_vat.przemieszczenie.dowod`).
+    Brak wpisu to None: program nie zgaduje, kiedy dowód do niego trafił, więc pozycja zostaje."""
+    wiersz = conn.execute(
+        "SELECT d.ts FROM dziennik_zdarzen d "
+        "JOIN dowod_wywozu_przemieszczenia w ON w.id = d.encja_id "
+        "JOIN rejestr_vat_przemieszczenie p ON p.id = w.przemieszczenie_id "
+        "WHERE d.operacja = 'rejestr_vat.przemieszczenie.dowod' AND d.encja = 'dowod_wywozu_przemieszczenia' "
+        "AND p.dowod_sprzedazy = ? ORDER BY d.id DESC LIMIT 1",
+        (numer,),
+    ).fetchone()
+    return None if wiersz is None else str(wiersz[0])
+
+
+def _zlozono_po_wpisie(zlozono: str, wpis: str) -> bool:
+    """Czy złożenie jest późniejsze niż chwila `wpis`. Wysyłka programu ma chwilę w UTC, więc porównuje się chwile, także
+    tego samego dnia. Wpis ręczny ma dzień albo dzień z godziną bez strefy, więc liczy się dopiero dzień po wpisie dowodu."""
+    if not zlozono.endswith("Z"):
+        return date.fromisoformat(zlozono[:10]) > dzien_w_polsce(wpis)
+    return datetime.fromisoformat(zlozono) > datetime.fromisoformat(wpis)
+
+
+def _korekta_ewidencji_zlozona(conn: sqlite3.Connection, korekta: rv_nabycie.KorektaEwidencjiWdt) -> bool:
+    """Czy po wpisie dowodu do programu złożono JPK_V7K za miesiąc obowiązku, czyli czy korekta ewidencji już poszła do urzędu.
+    Plik niesie ewidencję tylko swojego miesiąca, więc złożenie za inny miesiąc kwartału nic tu nie zamyka. Porównanie
+    idzie z chwilą WPISU dowodu w dzienniku, nie z datą otrzymania: plik wysłany po otrzymaniu, ale przed wpisem, dowodu nie
+    niesie. Złożenie wpisane ręcznie z dniem wpisu dowodu nie zamyka pozycji, bo program nie wie, co było pierwsze.
+    Bez wpisu w dzienniku pozycja zostaje."""
+    wpis = _chwila_wpisu_dowodu(conn, korekta.dowod_sprzedazy)
+    if wpis is None:
+        return False
+    wiersze = conn.execute(
+        f"SELECT zlozono FROM v_zlozenie WHERE ({zlozenia_model.WARUNEK_JPK_V7K}) AND okres = ? "
+        "AND status <> 'odrzucone'",
+        (korekta.okres,),
+    ).fetchall()
+    return any(_zlozono_po_wpisie(str(zlozono), wpis) for (zlozono,) in wiersze)
+
+
+def _pozycje_korekt_ewidencji_wdt(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Kwartalnik: WDT z przemieszczenia, dowód po terminie ewidencji za miesiąc obowiązku, przed terminem deklaracji
+    kwartału. Pozycja jak korekta faktury z `brakujace_wywozu`; znika po złożeniu JPK_V7K za ten miesiąc po dowodzie."""
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"korekta-ewidencji-wdt:{k.okres}:{k.dowod_sprzedazy}",
+            kategoria="Do zatwierdzenia",
+            waga="Wysoki",
+            tytul=f"Korekta ewidencji JPK_V7K za {k.okres}: {k.dowod_sprzedazy}",
+            zdanie=(
+                f"WDT {k.dowod_sprzedazy} ({k.wartosc} zł) z {k.okres}: dowód wywozu przyszedł po terminie ewidencji "
+                f"za {k.okres}, a przed terminem deklaracji kwartału. Kwota {k.wartosc} zł wchodzi do JPK_V7K za "
+                f"{k.okres} korektą."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="JPK",
+            cel_nawigacji="VAT i JPK",
+            naprawa=(
+                f"złóż korektę JPK_V7K za {k.okres} (jeśli plik już poszedł); złóż VAT-UE za {k.okres}, "
+                f"a jeśli była już złożona, korektę VAT-UEK za {k.okres}"
+            ),
+        )
+        for k in rv_nabycie.korekty_ewidencji_wdt(conn)
+        if not _korekta_ewidencji_zlozona(conn, k)
     )
 
 
@@ -7130,6 +7217,8 @@ def skrzynka_pracy(
     `certyfikat_sprawdzony=False` to liczenie na kopii bez połączenia z serwerem: certyfikat KSeF
     leży w sekretach serwera, więc źródło „Certyfikat KSeF” się nie liczy, a jego brak trafia do
     `bledy_zrodel` z powodem. Nie ma wtedy ani pozycji certyfikatu, ani zapewnienia, że go nie ma.
+    Ta sama kopia nie ma XML faktur zakupu, więc korekta art. 89b też nie jest liczona i trafia do
+    `bledy_zrodel` jako niepoliczona, a nie znika po cichu.
 
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
@@ -7142,10 +7231,13 @@ def skrzynka_pracy(
     pozycje: list[PozycjaSkrzynki] = []
     bledy: list[tuple[str, str]] = []
     zrodla_certyfikatu: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = ()
+    zrodla_korekt_nabywcy: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = ()
     if certyfikat_sprawdzony:
         zrodla_certyfikatu = (("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),)
+        zrodla_korekt_nabywcy = (("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),)
     else:
         bledy.append(("Certyfikat KSeF", POWOD_CERTYFIKAT_NIESPRAWDZONY))
+        bledy.append(("Korekta art. 89b", POWOD_KOREKTA_NIESPRAWDZONA))
 
     zrodla: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = (
         ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, jawny=okres_jawny)),
@@ -7154,7 +7246,8 @@ def skrzynka_pracy(
         ("Likwidacja", lambda: _pozycje_likwidacji_bez_terminu(cfg, conn)),
         ("Zamknięcie okresu przed likwidacją", lambda: _pozycje_zamkniecia_przed_likwidacja(conn, dzisiaj)),
         ("Dosyłki offline24", lambda: _pozycje_offline_niedoslane(conn, dzisiaj)),
-        ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj)),
+        # Bez certyfikatu skrzynka liczy się z kopii laptopa; zaległości VAT bez XML zakupu idą wtedy do nie_sprawdzono.
+        ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj, z_kopii=not certyfikat_sprawdzony)),
         ("Raty decyzji", lambda: _pozycje_rat_decyzji(conn, dzisiaj)),
         ("Nadpłaty", lambda: _pozycje_nadplat(conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
@@ -7182,7 +7275,7 @@ def skrzynka_pracy(
         ("VAT-UE", lambda: _pozycje_vat_ue(cfg, conn, okres, dzisiaj)),
         ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),
         ("IOSS", lambda: _pozycje_ioss(conn, dzisiaj)),
-        ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),
+        *zrodla_korekt_nabywcy,
         ("Wyjaśnienia korekt VAT", lambda: _pozycje_wyjasnien_korekt(conn, okres, dzisiaj)),
         ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
         ("Call-off po terminie", lambda: _pozycje_call_off(conn, dzisiaj)),

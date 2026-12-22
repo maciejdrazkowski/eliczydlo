@@ -80,6 +80,8 @@ MAPA: dict[str, Wpis] = {
     "odrzuc_numer_zajety": Wpis("faktury_sprzedaz", "2"),
     # Dosłanie faktur offline: strona zleca przez kolejkę (rodzaj `ksef_dosylka`), CLI woła tę samą funkcję.
     "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
+    # Ponowienie wysyłki szkicu z zamkniętą próbą: okno, strona i CLI wołają tę samą funkcję (rodzaj `ksef_ponow_wysylke`).
+    "ponow_wysylke_zapisanej": Wpis("faktury_sprzedaz", "2"),
     # Identyfikator zbiorczy KSeF dla faktur zakupu z listy „Do zapłaty”: okno, strona i CLI wołają tę samą usługę.
     "wykonaj_ksef_identyfikator_zbiorczy": Wpis("kontrahenci", "2"),
     # Przypadek trybu offline i data zakończenia przyczyny: okno, strona i CLI wołają tę samą funkcję.
@@ -110,6 +112,7 @@ MAPA: dict[str, Wpis] = {
     # Zdjęcie wskazania zastępowanej faktury ze szkicu: kreator na stronie, okno i `faktury odepnij-zastepowana`.
     "odepnij_zastepowana_od_szkicu": Wpis("faktury_sprzedaz", "2"),
     "dodaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    "ustaw_znaczniki_szablonu_cyklicznego": Wpis("faktury_sprzedaz", "2"),
     # Kartoteka pozycji na stronie planów: dodanie, zmiana ceny, aktywacja (ta sama usługa co CLI `pozycje`).
     "dodaj_pozycje_kartoteki": Wpis("faktury_sprzedaz", "2"),
     "ustaw_cene_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
@@ -136,6 +139,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_stawke_przemieszczenia": Wpis("faktury_zakup", "2"),
     "anuluj_call_off": Wpis("faktury_zakup", "2"),
     "anuluj_zdarzenie_call_off": Wpis("faktury_zakup", "2"),
+    "wycofaj_dostawe_art17": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     # Usunięcie błędnego raportu kasy (RO): okno, strona i CLI wołają tę samą funkcję.
     "usun_raport_kasy": Wpis("faktury_sprzedaz", "2"),
@@ -185,6 +189,8 @@ MAPA: dict[str, Wpis] = {
     # ZAW-NR i zapłata gotówką z listy „Do zapłaty” (okno i strona, ta sama usługa co `kontrahenci zaw-nr` i `zaplata-bez-rachunku`).
     "zapisz_zawiadomienie_zaw_nr": Wpis("kontrahenci", "2"),
     "zapisz_zaplate_bez_rachunku": Wpis("kontrahenci", "2"),
+    # Cofnięcie ostatniej zapłaty gotówką (z powodem w dzienniku): okno, strona i CLI wołają tę samą usługę.
+    "cofnij_zaplate_bez_rachunku": Wpis("kontrahenci", "2"),
     "oznacz_dokument_duplikatem": Wpis("dokumenty", "2"),
     "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),
     "ustaw_date_dokumentu": Wpis("dokumenty", "2"),
@@ -269,6 +275,8 @@ MAPA: dict[str, Wpis] = {
     # Okres obrotowy spółki (księgi handlowe): ta sama funkcja co `ksiegi okres otworz`, `ksiegi zamknij`, `ksiegi wynik-rozlicz`.
     "otworz_okres_obrotowy": Wpis("zamkniecia", "4"),
     "zamknij_okres": Wpis("zamkniecia", "4"),
+    "popraw_okres_obrotowy": Wpis("zamkniecia", "4"),
+    "usun_okres_obrotowy": Wpis("zamkniecia", "4"),
     "rozlicz_wynik_finansowy": Wpis("zamkniecia", "4"),
     "wycen_zobowiazania_walutowe": Wpis("zamkniecia", "4"),
     "cofnij_wycene_zobowiazania": Wpis("zamkniecia", "4"),
@@ -422,6 +430,8 @@ MAPA: dict[str, Wpis] = {
     "usun_pozycje_listy_plac": Wpis("lista_plac", "5b"),
     # Wpis rodzaju umowy pozycji sprzed migracji 0343 (okno, strona i CLI `place lista pozycja-rodzaj` wołają tę usługę).
     "ustaw_rodzaj_pozycji_listy_plac": Wpis("lista_plac", "5b"),
+    # Brutto z praw autorskich pozycji sprzed migracji 0343 (okno, strona i CLI `place lista pozycja-autorskie`).
+    "ustaw_autorskie_pozycji_listy_plac": Wpis("lista_plac", "5b"),
     "usun_liste_plac": Wpis("lista_plac", "5b"),
     # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
     "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),
@@ -439,6 +449,7 @@ MAPA: dict[str, Wpis] = {
     "wystaw_pit11": Wpis("deklaracje_place", "5d"),
     "zapisz_wniosek_pit11": Wpis("deklaracje_place", "5d"),
     # Dywidenda i odsetki od pożyczki wspólnika (KSH art. 193-195, PIT art. 30a): ten sam ekran płatnika.
+    "cofnij_dywidende": Wpis("deklaracje_place", "5d"),
     "zapisz_dywidende": Wpis("deklaracje_place", "5d"),
     "zapisz_odsetki_wspolnika": Wpis("deklaracje_place", "5d"),
     "zapisz_rezydencje_odbiorcy": Wpis("deklaracje_place", "5d"),
@@ -506,6 +517,9 @@ MAPA: dict[str, Wpis] = {
     "stornuj_dekret": Wpis("ksiegi_dziennik", "5"),
     "uzupelnij_dowod_dekretu": Wpis("ksiegi_dziennik", "5"),
     "wprowadz_bilans_otwarcia": Wpis("ksiegi_dziennik", "5"),
+    # Rozrachunki spółki: otwarcie zapisu jako rozrachunku. Okno, strona i CLI wołają te same adaptery;
+    # `rozlicz_rozrachunek` i `cofnij_rozliczenie` mają wpisy przy banku, a woła je też dziennik.
+    "otworz_rozrachunek": Wpis("ksiegi_dziennik", "5"),
     # Stawka bilansowa składnika: ekran dziennika spółki, pole ID składnika (ten sam zapis co CLI).
     "ustal_stawke_amortyzacji_bilansowej": Wpis("ksiegi_dziennik", "5"),
     # Plan kont spółki: okno, strona i CLI `ksiegi konto …` wołają te same adaptery.

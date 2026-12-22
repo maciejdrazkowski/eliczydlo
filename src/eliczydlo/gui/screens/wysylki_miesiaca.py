@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
@@ -83,6 +84,8 @@ _POL_WYSLIJ = "wysylki_wyslij"
 _POL_ZLOZENIA = "wysylki_zlozenia"
 _POL_ODNOTUJ = "wysylki_odnotuj_zlozenie"
 _POL_ZMIEN_STATUS = "wysylki_zmien_status_zlozenia"
+#: Odczyty stanu wysyłek (bez zapisu): błąd połączenia przy nich to baner, nie okno błędu.
+_ODCZYTY_WYSYLEK = frozenset({_POL_STAN, _POL_WYSYLKI, _POL_DANE_JPK, _POL_DANE_KWARTAL, _POL_ZLOZENIA})
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Przejdź do")
 _KOLUMNY_ZLOZEN = (
@@ -447,8 +450,14 @@ class EkranWysylkiMiesiaca(QWidget):
         przycisk_pusty_cta.clicked.connect(self._pole_okres.setFocus)
         self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
 
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i odśwież ekran, a stan wysyłek wróci z serwera.",
+            parent=self,
+        )
+
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
+        uklad.addWidget(self._banner_polaczenia)
         uklad.addLayout(pasek_okres)
         uklad.addWidget(self._pusty_stan)
         uklad.addWidget(self._karta_wysylki, 1)
@@ -550,6 +559,8 @@ class EkranWysylkiMiesiaca(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia in _ODCZYTY_WYSYLEK:
+            self._banner_polaczenia.hide()
         if id_polecenia == _POL_STAN:
             self._odebrano(id_polecenia)
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
@@ -752,6 +763,9 @@ class EkranWysylkiMiesiaca(QWidget):
             )
             self._ustaw_stan_przyciskow()
 
+        # Odczyty stanu wysyłek bez połączenia to baner, nie okno błędu. Zapisy (wysyłka, odnotowanie) zostają oknem.
+        if id_polecenia in _ODCZYTY_WYSYLEK and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     # --- stan przycisków ---
@@ -874,7 +888,10 @@ class EkranWysylkiMiesiaca(QWidget):
             return
         dane_kwartalu = self._dane_kwartalu
         dane_do_wysylki = dane_kwartalu.kwartal_dane if kwartalna and dane_kwartalu is not None else self._dane_jpk
-        if dane_do_wysylki.p_39_nadwyzka_z_poprzedniej is None:
+        # P_39 niesie tylko plik z deklaracją: V7M za każdy miesiąc, V7K za ostatni miesiąc kwartału. Plik za
+        # miesiąc 1 albo 2 kwartału go nie potrzebuje, więc jego brak nie może blokować wysyłki.
+        niesie_deklaracje = not kwartalna or (dane_kwartalu is not None and dane_kwartalu.z_deklaracja)
+        if niesie_deklaracje and dane_do_wysylki.p_39_nadwyzka_z_poprzedniej is None:
             # Bez znanej nadwyżki plik się nie wygenerował, a okno potwierdzenia czyta P_39 i rzucałoby wyjątek
             # w slocie Qt. Odmowa niesie powód z programu, tak jak generator.
             QMessageBox.warning(self, "Wysyłka JPK", dane_do_wysylki.p_39_powod)

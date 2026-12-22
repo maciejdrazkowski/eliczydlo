@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from eliczydlo.faktury import numeracja
+from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.oss.model import OssPozycja
 
 #: status w `faktura_sprzedazy` -> opis dla użytkownika („robocza /
@@ -73,6 +74,12 @@ class WierszFaktury:
     #: Środowisko KSeF zapisane przy fakturze offline (`srodowisko_offline`, migracja 0277). None, gdy go nie ma.
     #: Okno i strona pokazują je przed zmianą, żeby człowiek widział stare i nowe środowisko.
     srodowisko_offline: str | None = None
+    #: Szkic, którego ostatnia próba wysyłki została zamknięta jako „nie doszła” (wynik `WYNIK_NIE_DOSZLA`).
+    #: Tylko taki szkic można wysłać ponownie tą samą treścią. Okno i strona pokazują akcję wyłącznie wtedy.
+    ponowienie_mozliwe: bool = False
+    #: Środowisko ostatniej próby tej faktury (`proba_wysylki_ksef.srodowisko`). Ponowienie idzie tam, a potwierdzenie
+    #: na stronie i w oknie je nazywa. None, gdy faktura nie była wysyłana.
+    srodowisko_proby: str | None = None
 
 
 def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:
@@ -81,8 +88,23 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
     górze, w tym ewentualny przerwany szkic, który wymaga uwagi)."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT * FROM faktura_sprzedazy WHERE rok = ? ORDER BY nr_w_roku DESC",
-        (rok,),
+        """
+        SELECT f.*, (
+            f.status = 'robocza'
+            AND (
+                SELECT p.wynik FROM proba_wysylki_ksef AS p
+                WHERE p.faktura_id = f.id ORDER BY p.id DESC LIMIT 1
+            ) = ?
+        ) AS ponowienie_mozliwe,
+        (
+            SELECT p.srodowisko FROM proba_wysylki_ksef AS p
+            WHERE p.faktura_id = f.id ORDER BY p.id DESC LIMIT 1
+        ) AS srodowisko_proby
+        FROM faktura_sprzedazy AS f
+        WHERE f.rok = ?
+        ORDER BY f.nr_w_roku DESC
+        """,
+        (ksef_proba.WYNIK_NIE_DOSZLA, rok),
     ).fetchall()
     return tuple(
         WierszFaktury(
@@ -105,6 +127,8 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
                 and w["status"] in ("wyslana", "przyjeta", "offline")
             ),
             srodowisko_offline=w["srodowisko_offline"],
+            ponowienie_mozliwe=bool(w["ponowienie_mozliwe"]),
+            srodowisko_proby=w["srodowisko_proby"],
         )
         for w in wiersze
     )

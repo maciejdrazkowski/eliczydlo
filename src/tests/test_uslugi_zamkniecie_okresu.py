@@ -17,9 +17,12 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import httpx
 import pytest
 
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.bledy import DokumentyError, KsiegiError, UstawieniaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
@@ -27,7 +30,9 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -201,10 +206,15 @@ def test_spolka_miesiac_przeciety_granica_okresow_nalezy_do_okresu_konczacego(sp
     należy do okresu, w którym się KOŃCZY (II, otwartego), nie do I (zamkniętego).
     Gdyby predykat patrzył na pierwszy dzień miesiąca, czerwiec byłby zamknięty."""
     _zamknij_okres_2026(spolka)
-    from eliczydlo.ksiegi import model as ksiegi_model
-
-    # Granica w połowie czerwca wymaga modelu: usługa przyjmuje okres tylko od końca miesiąca.
-    ksiegi_model.otworz_okres(spolka.conn, nazwa="2027-I", data_od=date(2027, 1, 1), data_do=date(2027, 6, 15))
+    # Okres I kończy się dniem przed otwarciem likwidacji, więc zamknięcie ksiąg jest znane i koniec wypada w połowie
+    # miesiąca. Użytkownik takiego końca nie wpisze (`otworz_okres_obrotowy` odmawia), stąd model z flagą.
+    ksiegi_model.otworz_okres(
+        spolka.conn,
+        nazwa="2027-I",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 6, 15),
+        zamkniecie_znane=True,
+    )
     osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     uslugi_ksiegi.zamknij_okres(
         spolka.conn,
@@ -548,6 +558,7 @@ def test_po_zaksiegowaniu_w_biezacym_okresie_zamkniecie_2027_nie_odmawia(spolka,
     faktura_id = spolka.conn.execute(
         "SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", ("FZ/2027/11",)
     ).fetchone()[0]
+    _dowod_zakupu(spolka.conn, numer="FZ/2027/11", faktura_id=faktura_id)
     wynik = uslugi_ksiegi_dokumenty.zadekretuj_fakture_zakupu(
         spolka.cfg,
         spolka.conn,
@@ -601,3 +612,206 @@ def test_zamkniecie_przechodzi_po_zaksiegowaniu_wszystkich_rat(spolka, monkeypat
         )
     _zamknij_okres_2026(spolka)
     assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "zamkniety"
+
+
+def _zakup_w_walucie(
+    conn: sqlite3.Connection, *, numer: str, wystawienie: str, wykonanie: str, rodzaj: str = ""
+) -> int:
+    """Faktura zakupu w EUR: netto 1000,00 i VAT 230,00 EUR, bez dekretu, z dowodem w rejestrze dokumentów (tak jak
+    po pobraniu z KSeF; bez dowodu dekret odmawia). Zwraca id faktury."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, data_wykonania, netto, vat, brutto,
+             waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania,
+             sprzedawca_nip, sprzedawca_nazwa, rodzaj_faktury)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1000.0, 230.0, 1230.0, 'EUR', 'x.xml', 'ok',
+                'niezaksiegowana', '9999999999', 'Dostawca Testowy', ?)
+        """,
+        (f"KSEF-{numer}", numer, wystawienie, wystawienie, wystawienie, wystawienie, wykonanie, rodzaj),
+    )
+    faktura_id = int(cur.lastrowid or 0)
+    _dowod_zakupu(conn, numer=numer, faktura_id=faktura_id)
+    return faktura_id
+
+
+def _dowod_zakupu(conn: sqlite3.Connection, *, numer: str, faktura_id: int) -> int:
+    """Dowód faktury zakupu w rejestrze dokumentów, jak po pobraniu z KSeF. Bez niego dekret odmawia."""
+    cur = conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id) "
+        "VALUES ('faktura_zakupu', ?, 'zakup.xml', 'ksef', 'faktura_zakupu', ?)",
+        (numer, faktura_id),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+def _klient_nbp_eur(*, dzien: str, kurs: str) -> httpx.Client:
+    """Atrapa api.nbp.pl: dla `dzien` podaje `kurs`, dla innych dni roboczych inny kurs, a w weekend 404 jak NBP."""
+
+    def odpowiedz(request: httpx.Request) -> httpx.Response:
+        dzien_zapytania = date.fromisoformat(request.url.path.rstrip("/").rsplit("/", 1)[-1])
+        if dzien_zapytania.weekday() >= 5:
+            return httpx.Response(404)
+        kurs_dnia = kurs if dzien_zapytania.isoformat() == dzien else "9.9999"
+        tresc = (
+            f'[{{"table": "A", "no": "001/A/NBP/2026", "effectiveDate": "{dzien_zapytania.isoformat()}", '
+            f'"rates": [{{"code": "EUR", "mid": {kurs_dnia}}}]}}]'
+        )
+        return httpx.Response(200, content=tresc, headers={"content-type": "application/json"})
+
+    return httpx.Client(transport=httpx.MockTransport(odpowiedz))
+
+
+def test_zamkniecie_2027_odmawia_faktury_w_walucie_wykonanej_w_zamknietym_2026(spolka, monkeypatch):
+    """Faktura w EUR wykonana 22.12.2026 (okres 2026 zamknięty), wystawiona 5.01.2027 bez dekretu. Dekret datuje ją
+    wystawieniem, więc zamknięcie 2027 musi ją wymienić i odmówić. Przed poprawką predykat wykluczał walutę, kontrola
+    liczyła dzień operacji w zamkniętym 2026 i faktura znikała bez odmowy."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+    _zamknij_okres_2026(spolka)
+    _otworz_okres_2027(spolka)
+    _zakup_w_walucie(spolka.conn, numer="FZ/2027/20", wystawienie="2027-01-05", wykonanie="2026-12-22")
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2028, 1, 2))
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2027(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
+    assert "FZ/2027/20" in str(blad.value)
+    assert _okres_po_nazwie(spolka, "2027").status == "otwarty"
+
+
+def test_bramka_stycznia_2027_pokazuje_faktury_w_walucie_wykonanej_w_zamknietym_2026(spolka, monkeypatch):
+    """Ta sama faktura w EUR wchodzi do stycznia 2027 (dniem wystawienia), więc bramka stycznia ją pokazuje."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+    _zamknij_okres_2026(spolka)
+    _otworz_okres_2027(spolka)
+    _zakup_w_walucie(spolka.conn, numer="FZ/2027/21", wystawienie="2027-01-05", wykonanie="2026-12-22")
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2027-01")
+    assert _numery_zakupow_w_bramce(stan, "zakup_niezaksiegowany") == ["FZ/2027/21"]
+
+
+def test_dekret_zakupu_w_walucie_z_zamknietego_okresu_idzie_wystawieniem_z_kursem_dnia_operacji(
+    spolka, monkeypatch
+):
+    """Ta sama faktura w EUR z decyzją `w_biezacym_okresie`: dekret datą wystawienia 5.01.2027, a kurs NBP z dnia
+    operacji (wtorek 22.12.2026, więc dzień kursu to poniedziałek 21.12.2026). Ręcznie: 1000,00 x 4,2950 = 4295,00 zł;
+    230,00 x 4,2950 = 987,85 zł."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+    monkeypatch.setattr(kursy_nbp, "_dzis", lambda: date(2027, 1, 2))
+    _zamknij_okres_2026(spolka)
+    _otworz_okres_2027(spolka)
+    faktura_id = _zakup_w_walucie(spolka.conn, numer="FZ/2027/23", wystawienie="2027-01-05", wykonanie="2026-12-22")
+    wynik = uslugi_ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        spolka.cfg,
+        spolka.conn,
+        kontekst=kontekst_testowy("zakup w walucie z zamkniętego okresu"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=date(2027, 2, 10),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+        w_biezacym_okresie=True,
+        kursy_client=_klient_nbp_eur(dzien="2026-12-21", kurs="4.2950"),
+    )
+    data_operacji = spolka.conn.execute(
+        "SELECT data_operacji FROM dekret WHERE id = ?", (wynik.dekret_id,)
+    ).fetchone()[0]
+    assert data_operacji == "2027-01-05"
+    assert (wynik.kurs.zrodlo, wynik.kurs.data_kursu) == ("nbp", date(2026, 12, 21))
+    kwoty = {
+        (konto, strona): grosze
+        for konto, strona, grosze in spolka.conn.execute(
+            "SELECT konto_numer, strona, kwota_grosze FROM zapis WHERE dekret_id = ?", (wynik.dekret_id,)
+        )
+    }
+    assert kwoty[("402", "Wn")] == 429500
+    assert kwoty[("222", "Wn")] == 98785
+
+
+def test_dekret_zakupu_w_walucie_z_zamknietego_okresu_bez_decyzji_odmawia(spolka, monkeypatch):
+    """Bez `w_biezacym_okresie` odmowa kodem okresu wykonania i zero dekretów: przesunięcie wymaga decyzji."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+    _zamknij_okres_2026(spolka)
+    _otworz_okres_2027(spolka)
+    faktura_id = _zakup_w_walucie(spolka.conn, numer="FZ/2027/24", wystawienie="2027-01-05", wykonanie="2026-12-22")
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            spolka.cfg,
+            spolka.conn,
+            kontekst=kontekst_testowy("zakup w walucie bez decyzji"),
+            faktura_id=faktura_id,
+            konto_kosztu="402",
+            termin=date(2027, 2, 10),
+            odliczenie="pelne",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+    assert blad.value.kod == "ksiegi.okres_wykonania_zamkniety"
+    assert spolka.conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def _korekta_zaliczki_2026(spolka: Spolka) -> int:
+    """Korekta zaliczki (KOR_ZAL) od dostawcy z 20.12.2026, bez dekretu: program nie zadekretuje tego rodzaju."""
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2026/30", wystawienie="2026-12-20", wykonanie="2026-12-20")
+    spolka.conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR_ZAL' WHERE numer_faktury = ?", ("FZ/2026/30",))
+    spolka.conn.commit()
+    return spolka.conn.execute("SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", ("FZ/2026/30",)).fetchone()[0]
+
+
+def test_zamkniecie_odmawia_korekty_zaliczki_i_nazywa_droge_reczna(spolka, monkeypatch):
+    """Kontrola zamknięcia odmawia korekty zaliczki i podaje obie drogi ręczne. Bramka miesiąca podaje tę samą
+    drogę zamiast polecenia `ksiegi dekret zakup`, które dla KOR_ZAL odmawia."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    _korekta_zaliczki_2026(spolka)
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
+    assert "FZ/2026/30" in str(blad.value)
+    assert "ksiegi dekret ksieguj --dokument-id" in str(blad.value)
+    assert "ksef pomin --faktura-id" in str(blad.value)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2026-12")
+    rozwiazanie = next(p.rozwiazanie for p in stan.problemy if p.kod == "zakup_niezaksiegowany")
+    assert "ksef pomin --faktura-id" in rozwiazanie
+    assert "ksiegi dekret zakup" not in rozwiazanie
+
+
+def test_rok_z_korekta_zaliczki_zamyka_sie_po_dekrecie_recznym_na_dowod_faktury(spolka, monkeypatch):
+    """Droga ręczna z komunikatu: własny dekret na dowód tej faktury. Ręcznie: 100,00 netto i 23,00 VAT na 402 i 222,
+    123,00 zł na rozrachunku z dostawcą 210. Zatwierdzony dekret wiąże fakturę z księgami, więc rok się zamyka."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    faktura_id = _korekta_zaliczki_2026(spolka)
+    dokument_id = _dowod_zakupu(spolka.conn, numer="FZ/2026/30", faktura_id=faktura_id)
+    uslugi_ksiegi.zaksieguj_dekret(
+        spolka.conn,
+        kontekst=kontekst_testowy("korekta zaliczki ręcznym dekretem"),
+        data_operacji=date(2026, 12, 20),
+        data_zaksiegowania=date(2026, 12, 20),
+        opis="Korekta zaliczki FZ/2026/30",
+        pozycje=[
+            PozycjaDekretu("402", "Wn", Decimal("100.00")),
+            PozycjaDekretu("222", "Wn", Decimal("23.00")),
+            PozycjaDekretu("210", "Ma", Decimal("123.00")),
+        ],
+        dokument_id=dokument_id,
+    )
+    _zamknij_okres_2026(spolka)
+    assert _okres_po_nazwie(spolka, "2026").status == "zamkniety"
+
+
+def test_rok_z_korekta_zaliczki_zamyka_sie_po_pominieciu_z_powodem(spolka, monkeypatch):
+    """Druga droga z komunikatu: odnotowana decyzja „nie księguję" z powodem. Pominięcie nie księguje kwoty,
+    więc test sprawdza zamknięcie i to, że faktura zostaje w bazie."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    faktura_id = _korekta_zaliczki_2026(spolka)
+    uslugi_ksef.pomin_fakture_zakupu(
+        spolka.cfg,
+        spolka.conn,
+        faktura_id,
+        powod="korekta zaliczki, decyzja właściciela: nie księguję jej w programie",
+        kontekst=kontekst_testowy("pominięcie korekty zaliczki"),
+    )
+    _zamknij_okres_2026(spolka)
+    assert _okres_po_nazwie(spolka, "2026").status == "zamkniety"
+    assert spolka.conn.execute("SELECT COUNT(*) FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0] == 1

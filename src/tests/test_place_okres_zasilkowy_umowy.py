@@ -35,6 +35,8 @@ def conn(tmp_path):
 
 
 def _zasilek_313(cfg, conn, kontekst, umowa_id: int, miesiac: str, od: str, do: str) -> None:
+    # Decyzja o wynagrodzeniu płatnika za czas zasiłku (DRA V.02) jest w scenie, bo bez niej program odmawia
+    # (reguła 5). Wybrano false: scena nie zakłada wypłaty wynagrodzenia za ten okres.
     uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg,
         conn,
@@ -45,6 +47,7 @@ def _zasilek_313(cfg, conn, kontekst, umowa_id: int, miesiac: str, od: str, do: 
             okres_od_tekst=od,
             okres_do_tekst=do,
         ),
+        pobiera_wynagrodzenie=False,
     )
 
 

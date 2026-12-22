@@ -1302,12 +1302,13 @@ def uzupelnij_podstawe_czesciowego(conn: sqlite3.Connection, faktura_zakupu_id: 
     with transakcja(conn):
         wiersz = conn.execute(
             "SELECT id, prawo_do_odliczenia, podstawa_czesciowego, udzial_pojazdu FROM rejestr_vat_zakup "
-            "WHERE faktura_zakupu_id = ?",
+            "WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
             (faktura_zakupu_id,),
         ).fetchone()
         if wiersz is None:
             raise VatJpkError(
-                f"Faktura zakupu #{faktura_zakupu_id} nie ma wpisu w rejestrze VAT.", kod="rejestr_vat.brak_wiersza"
+                f"Faktura zakupu #{faktura_zakupu_id} nie ma aktywnego wpisu w rejestrze VAT.",
+                kod="rejestr_vat.brak_wiersza",
             )
         if wiersz[1] != "czesciowe":
             raise VatJpkError(

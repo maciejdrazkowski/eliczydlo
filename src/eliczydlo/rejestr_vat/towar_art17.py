@@ -31,6 +31,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import procent_stawki
@@ -224,8 +225,8 @@ def przygotuj(
         )
     if kwota_netto <= 0:
         raise NieprawidloweDaneError(
-            "Kwota netto musi być większa od zera. Zapisanej dostawy program nie koryguje ani nie anuluje: "
-            "korektę rejestru VAT i kosztu KPiR po dostawie art. 17 wykonuje się ręcznie.",
+            "Kwota netto musi być większa od zera. Zapisanej dostawy program nie koryguje kwotą: błędną dostawę "
+            "wycofuje się poleceniem `rejestr-vat dostawa-art17-anuluj` i wpisuje od nowa.",
             kod=_KOD,
         )
     if kwota_vat_obcego != 0:
@@ -481,3 +482,32 @@ def zasilanie(
             ),
         )
         return wymagany_lastrowid(cur_sprzedaz), wymagany_lastrowid(cur_zakup)
+
+
+def anuluj_dostawe(conn: sqlite3.Connection, *, faktura_zakupu_id: int, powod: str, data: date) -> None:
+    """Wycofuje dostawę z art. 17 po zapisie: oba wiersze rejestru VAT i faktura dostają znacznik anulowania
+    z powodem i datą. Wiersze zostają, bo JPK mógł już pójść, więc nic się nie kasuje ani nie przelicza.
+    Faktura traci klucz `nr_ksef` (zostaje ślad z jej id), dzięki czemu ta sama faktura da się wpisać ponownie.
+
+    Wołający otwiera transakcję, sprawdza, że dostawa nie jest już wycofana, i podaje niepusty powód."""
+    tekst = powod.strip()
+    wiersz = conn.execute("SELECT nr_ksef FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+    stary_nr = wiersz[0]
+    slad_nr = f"{stary_nr} (anulowana, id {faktura_zakupu_id})"
+    for tabela in ("rejestr_vat_dostawa_art17", "rejestr_vat_zakup"):
+        conn.execute(
+            f"UPDATE {tabela} SET anulowany_powod = ?, anulowano_data = ? WHERE faktura_zakupu_id = ?",
+            (tekst, data.isoformat(), faktura_zakupu_id),
+        )
+    conn.execute(
+        "UPDATE faktura_zakupu SET anulowany_powod = ?, anulowano_data = ?, nr_ksef = ? WHERE id = ?",
+        (tekst, data.isoformat(), slad_nr, faktura_zakupu_id),
+    )
+    dziennik.zapisz(
+        conn,
+        operacja="rejestr_vat.dostawa_art17_anulowanie",
+        encja="faktura_zakupu",
+        encja_id=faktura_zakupu_id,
+        dane_przed={"nr_ksef": stary_nr},
+        dane_po={"anulowany_powod": tekst, "anulowano_data": data.isoformat(), "nr_ksef": slad_nr},
+    )
