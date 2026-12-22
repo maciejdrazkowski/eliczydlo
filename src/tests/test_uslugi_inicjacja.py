@@ -617,13 +617,19 @@ def test_cli_zla_data_rozpoczecia_konczy_sie_komunikatem_nie_tracebackiem(
             NIP_NOWY,
             "--nazwa",
             "Nowa Spółka",
+            "--forma",
+            "jdg",
             "--data-rozpoczecia",
             "01.09.2026",
         ]
     )
 
+    wyjscie = capsys.readouterr().out
     assert kod == 1
-    assert capsys.readouterr().out.startswith("BŁĄD: ")
+    assert wyjscie.startswith("BŁĄD: ")
+    assert "--data-rozpoczecia" in wyjscie
+    assert not (tmp_path / "podmioty" / "spolka").exists()
+    assert rejestr_podmiotow.wczytaj(rejestr) == ()
 
 
 def test_cli_lista_pustego_rejestru_mowi_co_zrobic(
