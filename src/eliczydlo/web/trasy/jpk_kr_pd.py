@@ -119,6 +119,7 @@ def generuj(
     token_operacji: str = Form(""),
     okres_id: str = Form(""),
     nadpisz: str = Form(""),
+    korekta: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     id_okresu = _okres_id_wymagany(okres_id)
@@ -130,6 +131,7 @@ def generuj(
                 id_okresu,
                 kontekst=kon.kontekst(f"strona: JPK_KR_PD za okres {id_okresu}"),
                 nadpisz=nadpisz == "1",
+                korekta=korekta == "1",
             )
         except Exception as blad:  # noqa: BLE001 — odmowa generatora jest wynikiem strony
             return _strona(request, kon, id_okresu, blad=opis_odmowy(blad), status=409)

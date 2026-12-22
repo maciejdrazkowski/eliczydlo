@@ -67,6 +67,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import roznice_kursowe
 from eliczydlo.podatki import status_vat as podatki_status_vat
+from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 
 _GROSZ = Decimal("0.01")
 
@@ -664,7 +665,8 @@ def waluta_wyciagu(conn: sqlite3.Connection, rachunek_wlasny: str) -> str | None
         "SELECT waluta FROM rachunek_bankowy WHERE iban_znormalizowany = ?",
         (_klucz_iban(rachunek_wlasny),),
     ).fetchone()
-    return None if wiersz is None else wiersz["waluta"]
+    # Jedyna kolumna zapytania; połączenie nie ma `row_factory = sqlite3.Row`, więc po pozycji.
+    return None if wiersz is None else wiersz[0]
 
 
 def _powod_braku_waluty(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
@@ -811,7 +813,6 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
             kandydat = dopasuj_pozycje(conn, p["id"])
             if (
                 kandydat is not None
-                and kandydat.pewnosc == "pewne"
                 and kandydat.typ == "zakup"
                 and _brak_odpowiedzi_mpp(conn, p, kandydat.faktura_id)
             ):
@@ -821,6 +822,24 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
                     pewnosc="niepewne",
                     powod=f"{kandydat.powod}; faktura podlega MPP, a opis wyciągu nie mówi, jak zapłacono",
                 )
+            if kandydat is not None and kandydat.pewnosc == "pewne":
+                # Ta sama odmowa co w ręcznym zatwierdzeniu: nadpłata na metodzie kasowej blokuje JPK.
+                przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(
+                    conn, kandydat.typ, kandydat.faktura_id, abs(_dec(p["kwota"]))
+                )
+                if przekroczenie is not None:
+                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {przekroczenie}")
+            if kandydat is not None and kandydat.pewnosc == "pewne":
+                # Ta sama wpłata ręcznie i z wyciągu liczy się w JPK dwa razy: zostaje do przejrzenia.
+                duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+                    conn,
+                    kandydat.typ,
+                    kandydat.faktura_id,
+                    date.fromisoformat(p["data_waluty"]),
+                    abs(_dec(p["kwota"])),
+                )
+                if duplikat is not None:
+                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {duplikat}")
             if kandydat is not None and kandydat.pewnosc == "pewne":
                 kolumna = "faktura_sprzedazy_id" if kandydat.typ == "sprzedaz" else "faktura_zakupu_id"
                 if kandydat.typ == "zakup":
@@ -1081,6 +1100,14 @@ def zatwierdz_dopasowanie(
             pozycja_id,
             waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
         )
+        przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, typ, faktura_id, abs(_dec(pozycja["kwota"])))
+        if przekroczenie is not None:
+            raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")
+        duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+            conn, typ, faktura_id, date.fromisoformat(pozycja["data_waluty"]), abs(_dec(pozycja["kwota"]))
+        )
+        if duplikat is not None:
+            raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
         kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
         if typ == "zakup":
             znacznik_mpp = _ustal_zaplate_mpp(conn, pozycja, faktura_id, zaplata_mpp)

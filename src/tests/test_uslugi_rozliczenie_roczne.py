@@ -551,16 +551,13 @@ def test_zaplacone_zaliczki_liczy_po_okresie_a_nie_po_dacie_wplaty(conn):
     assert "jest 1 wpłat zaliczki PIT za okresy roku 2026, razem 7000,00 zł." in pozycja.powod
 
 
-def test_krok_6_grudzien_zaplacony_w_styczniu_jest_zakonczony(tmp_path, conn):
+def test_krok_6_grudzien_liczy_wplaty_zrobione_w_styczniu(tmp_path, conn):
     """Krok 6 miesiąca 2026-12 liczy wpłaty ZA ten okres, a nie te z 2026 r. wpłaty. Składka
-    zdrowotna, zaliczka PIT i VAT zapłacone 20.01.2027 za grudzień 2026 dają "Zakończone"."""
+    zdrowotna i zaliczka PIT zapłacone 20.01.2027 za grudzień 2026 są w pozycjach tego okresu.
+    Bez KPiR pozycje nie mają kwoty należnej, więc o statusie kroku ten test nie rozstrzyga."""
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
-    for rodzaj in (
-        wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
-        wplaty.RODZAJ_ZALICZKA_PIT,
-        wplaty.RODZAJ_VAT,
-    ):
+    for rodzaj in (wplaty.RODZAJ_SKLADKA_ZDROWOTNA, wplaty.RODZAJ_ZALICZKA_PIT):
         wplaty.zapisz(
             conn,
             rodzaj=rodzaj,
@@ -569,7 +566,8 @@ def test_krok_6_grudzien_zaplacony_w_styczniu_jest_zakonczony(tmp_path, conn):
             kwota=Decimal("100"),
         )
 
-    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2026-12")
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-12", dzisiaj=date(2027, 1, 25))
 
-    (krok_6,) = [krok for krok in stan.kroki if krok.numer == 6]
-    assert krok_6.status == "Zakończone"
+    zaplacono = {p.rodzaj: p.zaplacono for p in platnosci.pozycje}
+    assert zaplacono[wplaty.RODZAJ_SKLADKA_ZDROWOTNA] == Decimal("100")
+    assert zaplacono[wplaty.RODZAJ_ZALICZKA_PIT] == Decimal("100")

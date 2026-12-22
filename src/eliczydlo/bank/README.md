@@ -272,10 +272,13 @@ python -m eliczydlo kontrahenci do-zaplaty [--data RRRR-MM-DD]
 
 python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     Jak wyżej, dla CSV (`bank.csv_import.parsuj`, profil
-    `PROFIL_DOMYSLNY`). `--rachunek` uzupełnia numer rachunku własnego,
-    bo eksporty z bankowości internetowej zwykle nie mają go w kolumnie.
-    Kolejne profile dochodzą, gdy poznamy realny format banku — dziś
-    istnieje jeden, syntetyczny (patrz sekcja o formacie CSV wyżej).
+    `PROFIL_DOMYSLNY`, albo profil z sekcji `[bank_csv]` config.toml). `--rachunek` uzupełnia numer
+    rachunku własnego, bo eksporty z bankowości internetowej zwykle nie mają go w kolumnie.
+    Sekcja `[bank_csv]` nazywa kolumny własnego banku (klucze jak pola `ProfilCSV`, bez `nazwa`:
+    `kolumna_data_waluty`, `kolumna_opis` i jedna z `kolumna_kwota` albo para `kolumna_kwota_wplyw`
+    i `kolumna_kwota_wyplyw`; opcjonalnie `separator`, `format_daty`, `format_kwoty_przecinek`).
+    Nieznany klucz albo zły układ to odmowa z nazwą klucza (`bank.csv_profil`), a brak sekcji
+    oznacza profil domyślny. Okno i strona czytają ten sam config, więc działają tak samo.
     To samo robi okno Bank („Importuj wyciąg CSV…”) i strona Bank („Wgraj wyciąg CSV”):
     wszystkie trzy wołają jedną usługę (`uslugi.bank.importuj_csv_i_eksportuj`).
     Wyciąg MT940 ma ten sam układ: `bank import-mt940`, okno Bank („Importuj wyciąg MT940…”) i strona
@@ -318,8 +321,8 @@ python -m eliczydlo bank rozrachunki [--dzien YYYY-MM-DD]
     dokumencie stoją na liście jako BEZ TERMINU, z powodem, bez
     liczby dni po terminie (patrz `rozrachunki.py`). Reszta do zapłaty liczy się w walucie faktury:
     wpłata z rachunku w tej walucie kwotą wyciągu, wpłata z rachunku w złotych za fakturę w walucie obcej
-    kwotą w walucie faktury z wiersza `roznica_kursowa`. Gdy takiego wiersza brak, faktura zostaje z pełnym
-    brutto i uwagą (`UWAGA:`), a nie znika z listy.
+    kwotą w walucie faktury z wiersza `roznica_kursowa`. Gdy takiego wiersza brak, faktura zostaje z pełną należnością
+    (brutto z korektami) i uwagą (`UWAGA:`), a nie znika z listy.
 
 python -m eliczydlo bank propozycje lista
     Wypisuje aktualne propozycje wpisów dla pozycji bez faktury
