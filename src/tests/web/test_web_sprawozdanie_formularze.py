@@ -187,8 +187,10 @@ def test_teksty_zapisuja_wiersz_roku_przez_wspolna_usluge(
 @pokrywa_mutacje("eksportuj_sprawozdanie_xml")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_xml_bez_podpisu_odmawia_zamiast_zapisu_pliku(
-    klient, konto, csrf_sesji, spolka_z_okresem, ustawienia, forma_prawna
+    klient, konto, csrf_sesji, spolka_z_okresem, ustawienia, forma_prawna, monkeypatch
 ):
+    # Rok 2027 kończy się 31.12.2027: zegar po dniu bilansowym, żeby odmowa dotyczyła podpisu.
+    monkeypatch.setattr("eliczydlo.uslugi.ksiegi._dzis", lambda: date(2028, 1, 10))
     # Podpis jest sprawdzany przed tekstami, więc bez podpisu odmowa mówi o podpisie.
     odp = klient.post(
         "/sprawozdanie/xml",

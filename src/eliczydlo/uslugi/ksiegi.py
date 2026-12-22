@@ -1702,6 +1702,15 @@ def sprawozdanie_xml(
             "istnieje. Otwórz okres (`ksiegi okres otworz`).",
             kod="ksiegi.brak_okresu_roku",
         )
+    # Sprawozdanie sporządza się na dzień bilansowy, który już nastąpił (art. 52 ust. 1 ustawy o rachunkowości).
+    # Rok, który trwa, ma księgi do bieżącego dnia, nie sprawozdanie: ten sam plik za niedokonczony rok byłby zgadywaniem.
+    if _dzis() <= okres.data_do:
+        raise KsiegiError(
+            f"Rok obrotowy „{okres.nazwa}” kończy się {okres.data_do.isoformat()}, a e-Sprawozdanie "
+            "sporządza się po dniu bilansowym. Bieżący rok ma bilans próbny (ekran sprawozdania, "
+            "`ksiegi sprawozdanie`), nie e-Sprawozdanie.",
+            kod="ksiegi.xml_rok_niezakonczony",
+        )
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
     spr.sprawdz()
