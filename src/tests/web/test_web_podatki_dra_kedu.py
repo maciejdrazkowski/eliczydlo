@@ -425,18 +425,20 @@ def test_korekta_zlozonej_dra_numer_02_i_zmiana_bez_korekty_odmowa(
 # --- zgłoszenia ZUS z kartoteki (ZUA, ZWUA, ZPA) jako pliki KEDU w dane/eksport ---
 
 
-def test_zgloszenie_zua_wlasciciela_z_okresu_i_termin_7_dni(podmiot_web, baza_ksiegowa, ustawienia, capsys):
+def test_zgloszenie_zza_wlasciciela_z_etatu_i_termin_7_dni(podmiot_web, baza_ksiegowa, ustawienia, capsys):
+    # Właściciel ma etat ponad minimum (`_platnik`), więc składki społeczne płaci z etatu, a z działalności zostaje
+    # sama zdrowotna: ZZA. ZUA bez żadnego ubezpieczenia społecznego odmawia (b3297ba60, kedu.buduj_zgloszenie_xml).
     _platnik(baza_ksiegowa, od=date(2026, 7, 14))
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
 
-    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "zgloszenie", "--rodzaj", "ZUA")
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "zgloszenie", "--rodzaj", "ZZA")
 
     assert kod == 0, wyjscie
     # Okres od 14.07.2026: termin 7 dni bez przesunięcia na dzień roboczy (21.07.2026 to wtorek).
-    assert "ZUA (KEDU 5.7)" in wyjscie and "kod tytułu 05 10 00" in wyjscie
+    assert "ZZA (KEDU 5.7)" in wyjscie and "kod tytułu 05 10 00" in wyjscie
     assert "termin zgłoszenia: 2026-07-21" in wyjscie
-    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14-051000.xml"
+    plik = ustawienia.cfg.sciezka("eksport") / "ZZA-wlasciciel-2026-07-14-051000.xml"
     assert plik.is_file() and f"SHA-256: {hashlib.sha256(plik.read_bytes()).hexdigest()}" in wyjscie
     _bez_danych_osobowych(wyjscie)
 
