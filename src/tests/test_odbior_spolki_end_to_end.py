@@ -1183,6 +1183,17 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "--miesiac", _MIESIAC_ODPISU_CLI,
     )
 
+    # Spółka istnieje od 1.01 tego roku, a w programie nie ma deklaracji za poprzedni miesiąc, więc P_39
+    # okresu (nadwyżka do przeniesienia) nie jest znana. Program nie zgaduje: wpisuje ją człowiek z deklaracji
+    # złożonej poza programem. Tu wpis jawny, zero, bo spółka nie miała nadwyżki. Bez tego `jpk v7m` odmawia.
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(
+            conn, _OKRES_CLI, "0", kontekst=kontekst_testowy("nadwyżka otwarcia", nip=_NIP_SPOLKI_CLI)
+        )
+    finally:
+        conn.close()
+
     # --- 7. rozliczenie status / skrzynka / pulpit --------------------
     with pytest.MonkeyPatch.context() as zegar:
         zegar.setattr(uslugi_rozliczenie, "_dzis", lambda: _PO_MIESIACU_CLI)

@@ -8,8 +8,10 @@ umowa o pracę, PIT-2, KUP 250, stopa 1,67%).
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
+from eliczydlo.kpir import model as kpir_model
 from tests.conftest import czas_pracy_tak, kontekst_testowy
 from tests.test_place_lista import _ewidencja as _ewidencja_uslugi
 from tests.test_place_lista import _historia_12
@@ -390,10 +392,12 @@ def test_zaksieguj_robocza_lista_to_odmowa_bez_dekretu_i_wpisu(klient, konto, cs
 
 
 @pokrywa_mutacje("zaksieguj_liste_plac")
-def test_zaksieguj_zatwierdzona_lista_zapisuje_wpis_kpir_z_brutto(klient, konto, csrf_sesji, ustawienia):
+def test_zaksieguj_zatwierdzona_lista_zapisuje_wpis_kpir_z_brutto(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     """Udane księgowanie ze strony w torze KPiR (`forma_prawna` = jdg). Pracownik 6000,00 z wypłatą 2026-12-10
     mieści się w terminie, więc wpis idzie na miesiąc należności (art. 22 ust. 6ba u.p.d.o.f.), z datą
     2026-11-30. Kol. 14 to brutto pozycji: 6000,00, bez liczenia. Zły argument adaptera nie zapisałby tego wiersza."""
+    # Księgowanie listy wymaga remanentu początkowego roku (pozycja 1 księgi). Remanent zerowy jest dopuszczalny.
+    kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=2026, data_spisu=date(2026, 1, 4), wartosc=Decimal("0"))
     lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
     odp = klient.post(
         f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "zz"}
