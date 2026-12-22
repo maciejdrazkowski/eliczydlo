@@ -91,6 +91,9 @@ zaliczka PIT: na rok przypada jedna pozycja z kwotą z ostatniego miesiąca, kt�
 termin minął, a miesiące i próg bierze się z kartoteki podatkowej i z rejestru reguł.
 Odnotowanie CIT-8 nie zdejmuje zaległych zaliczek: odsetki liczą się do dnia złożenia CIT-8, a bez złożenia do końca jego terminu (art. 53a OP).
 
+Ryczałt z wpłatami kwartalnymi: zaliczkę za kwartał liczy `uslugi.ryczalt.zaliczka_kwartalna`, także za kwartał
+zakończenia działalności. Właściciel nie ma DRA za miesiąc po końcu działalności, bo po końcu nie ma składek za ten miesiąc.
+
 Odsetki za zwłokę (`Zaleglosc.odsetki`) liczy ten sam moduł od każdej pozycji z
 kwotą: od dnia po terminie do dziś, według stawki z dnia. Składki mają próg z 1%
 minimalnego wynagrodzenia, podatki trójkrotność opłaty za polecenie."""
