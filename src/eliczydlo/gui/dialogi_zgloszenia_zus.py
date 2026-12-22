@@ -84,7 +84,6 @@ class PanelZgloszeniaZus(QGroupBox):
             "Numer okresu właściciela z kartoteki ubezpieczeń (ZWUA). Podaj go, gdy najnowszy zakończony tytuł ma już złożone ZWUA."
         )
 
-
         self._przycisk = QPushButton("Zapisz plik zgłoszenia")
         self._przycisk.setObjectName("zgloszenie_zus_przycisk")
 
@@ -177,7 +176,8 @@ class PanelZgloszeniaZus(QGroupBox):
             umowa_id=None if osoba in (None, _OSOBA_WLASCICIEL, _OSOBA_WSPOLNIK) else int(osoba),
             wspolnik=osoba == _OSOBA_WSPOLNIK,
             kod_przyczyny=str(self._wybor_przyczyny.currentData() or ""),
-            okres_id=self._okres_id.value() or None,
+            # Pole jest ukryte poza ZWUA, więc numer wpisany wcześniej nie może iść z ZUA, ZZA ani ZPA.
+            okres_id=(self._okres_id.value() or None) if rodzaj == "ZWUA" else None,
             opis=f"Zgłoszenie ZUS {rodzaj}",
         )
 
