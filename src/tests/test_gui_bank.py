@@ -1755,6 +1755,46 @@ def test_rozlicz_rozrachunek_z_okna_zapisuje_wiersz_po_cofnieciu(qtbot, tmp_path
         watek.wait()
 
 
+def test_rozlicz_rozrachunek_z_okna_przekazuje_pozycje_wyciagu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Rozlicz rozrachunek…” pyta o id pozycji wyciągu, tak jak strona i CLI, i przekazuje je do usługi.
+    Podana pozycja idzie jako `wyciag_pozycja_id = 77`. Bez pytania domknięcie z wyciągu zaksięgowałoby tę
+    wpłatę drugi raz."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg_spolki = _cfg(tmp_path, "sp_zoo")
+    cfg, watek, _sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _zobowiazanie_eur_w_spolce(cfg_spolki, conn, "-5350.00"),
+        forma_prawna="sp_zoo",
+    )
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, **kwargs):
+        przekazane.update(kwargs)
+        return 1
+
+    monkeypatch.setattr(gui_polecenia, "rozlicz_rozrachunek", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    odpowiedzi_liczb = iter([(5, True), (9, True)])
+    odpowiedzi_tekstu = iter([("77", True), ("", True)])
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: next(odpowiedzi_liczb))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: next(odpowiedzi_tekstu))
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        ekran._rozlicz_rozrachunek()
+        qtbot.waitUntil(lambda: przekazane.get("wyciag_pozycja_id") == 77, timeout=5000)
+        assert przekazane["rozrachunek_id"] == 5 and przekazane["zapis_id"] == 9
+        assert przekazane["kwota"] is None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_cofniecie_rozliczenia_z_okna_zdejmuje_wiersz(qtbot, tmp_path, pomost_zadan, monkeypatch):
     """Sukces „Cofnij rozliczenie…” z okna. Po domknięciu z wyciągu wiersz `rozliczenie_rozrachunku` istnieje;
     po cofnięciu znika, rozrachunek wraca do otwartych, a zapisy w księgach zostają (ich liczba bez zmian)."""

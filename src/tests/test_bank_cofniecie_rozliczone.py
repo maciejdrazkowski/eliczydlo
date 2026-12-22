@@ -6,6 +6,8 @@ pozycja wyglądałaby na nierozliczoną, a wpłata księgowałaby się drugi raz
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 from eliczydlo.bank import dopasowanie as dop
@@ -15,6 +17,7 @@ from tests.conftest import kontekst_testowy
 from tests.test_uslugi_ksiegi_dokumenty import (  # noqa: F401 (fikstura spolka)
     _TERMIN,
     _wstaw_fakture_sprzedazy,
+    _wstaw_fakture_zakupu,
     _wstaw_pozycje_wyciagu,
     spolka,
 )
@@ -39,3 +42,70 @@ def test_cofniecie_odmawia_pozycji_rozliczonej_w_ksiegach(spolka):
         faktura_id
     )
     assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == rozliczen_przed
+
+
+def test_rozdzial_wplaty_odmawia_pozycji_rozliczonej_w_ksiegach(spolka):
+    """Rozdział to druga droga, która mogłaby zapisać tę samą wpłatę drugi raz: zdejmuje dług z wyciągu, a księgi już
+    go zdjęły rozliczeniem. Pozycja z rozliczeniem nie może przejść przez `rozdziel_wplate`."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
+    ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy("domknięcie z wyciągu"))
+    # Domknięcie zapisało rozliczenie na tej pozycji i zostawiło FK. Zdejmujemy FK wprost, żeby odmowa była tą z
+    # rozdziału (rozliczenie), a nie „pozycja już przypisana”.
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = NULL, pewnosc_dopasowania = 'niepewne' WHERE id = ?",
+        (pozycja_id,),
+    )
+    conn.commit()
+
+    with pytest.raises(BankError) as blad:
+        dop.rozdziel_wplate(conn, pozycja_id, przydzialy=[(faktura_id, Decimal("1230.00"))])
+
+    assert blad.value.kod == "bank.rozdzial_rozliczona"
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie").fetchone()[0] == 0
+
+
+def test_rozdzial_wydatku_odmawia_pozycji_rozliczonej_w_ksiegach(spolka):
+    """Rozdział wydatku na faktury zakupu zdjąłby dług z wyciągu, który księgi już zdjęły rozliczeniem. Pozycja z
+    rozliczeniem nie może przejść przez `rozdziel_zaplate_zakupu`. Kwoty fikcyjne: faktura zakupu 1230,00 zł (1000,00
+    netto + 230,00 VAT), wydatek -1230,00 zł, przydział 1230,00 zł."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja zakupu"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+    rozrachunek_id = conn.execute("SELECT id FROM rozrachunek ORDER BY id LIMIT 1").fetchone()[0]
+    zapis_id = conn.execute("SELECT id FROM zapis ORDER BY id LIMIT 1").fetchone()[0]
+    kursor = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji) VALUES ('PL61109010140000071219812874', ?, '-1230.00', 'Przelew za FZ 7/2027', "
+        "'wyciag.mt940', 'mt940', 'hash-rozdzial-zakupu-ksiegi')",
+        (_TERMIN.isoformat(),),
+    )
+    pozycja_id = int(kursor.lastrowid or 0)
+    conn.execute(
+        "INSERT INTO rozliczenie_rozrachunku (rozrachunek_id, zapis_id, kwota_grosze, wyciag_pozycja_id) "
+        "VALUES (?, ?, 123000, ?)",
+        (rozrachunek_id, zapis_id, pozycja_id),
+    )
+    conn.commit()
+
+    with pytest.raises(BankError) as blad:
+        dop.rozdziel_zaplate_zakupu(
+            conn, pozycja_id, przydzialy=[(faktura_id, Decimal("1230.00"))]
+        )
+
+    assert blad.value.kod == "bank.rozdzial_rozliczona"
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup").fetchone()[0] == 0

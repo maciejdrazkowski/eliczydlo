@@ -427,9 +427,10 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
                 f"Dopasowano automatycznie: {len(wynik.dopasowane_automatycznie)}. "
                 f"Do ręcznego rozstrzygnięcia: {len(wynik.do_przejrzenia)}."
             )
+            ostrzezenia = " ".join(f"Ostrzeżenie: {o}" for o in wynik.ostrzezenia)
             return {
-                "tekst": f"{tekst} {przejrzenie}".strip(),
-                "zostaje_na_ekranie": bool(wynik.do_przejrzenia),
+                "tekst": f"{tekst} {przejrzenie} {ostrzezenia}".strip(),
+                "zostaje_na_ekranie": bool(wynik.do_przejrzenia or wynik.ostrzezenia),
             }
 
         # Przebieg dopasowania idzie w jednej transakcji: odmowa cofa wszystko, więc ponowienie nie dubluje zapisu.
@@ -454,6 +455,7 @@ def rozstrzygnij(
     kwota_waluty: str = Form(""),
     mpp: str = Form(""),
     data_zlecenia: str = Form(""),
+    zgoda_na_nadplate: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
@@ -494,6 +496,7 @@ def rozstrzygnij(
                 zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
                 kwota_waluty=kwota_waluty.strip() or None,
                 data_zlecenia=data_zlecenia.strip() or None,
+                zgoda_na_nadplate=zgoda_na_nadplate.strip() == "tak",
             )
             tekst = f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."
             if rozstrzygniecie.uwagi:
@@ -690,10 +693,12 @@ def rozdziel(
     request: Request,
     pozycja_id: str = Form(""),
     przydzialy: str = Form(""),
+    zgoda_na_nadplate: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Rozdział JEDNEJ wpłaty z wyciągu na kilka faktur sprzedaży w złotych (jak CLI `bank rozdziel`). Pole
-    `przydzialy` to pary `ID:KWOTA` rozdzielone średnikiem. Zły kształt to 400 przed zużyciem tokenu."""
+    `przydzialy` to pary `ID:KWOTA` rozdzielone średnikiem. Pole `zgoda_na_nadplate` (`tak`) zgadza się na przydział
+    większy niż reszta faktury. Zły kształt to 400 przed zużyciem tokenu."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     pary = [czesc.strip() for czesc in przydzialy.split(";") if czesc.strip()]
@@ -713,6 +718,7 @@ def rozdziel(
                 pozycja,
                 przydzialy=podzial,
                 kontekst=kon.kontekst(f"strona: rozdział wpłaty #{pozycja} na faktury sprzedaży"),
+                zgoda_na_nadplate=zgoda_na_nadplate.strip() == "tak",
             )
             return {"tekst": f"Pozycja #{pozycja}: wpłata rozdzielona na {len(podzial)} faktur."}
 
@@ -819,7 +825,10 @@ def rozlicz_rozrachunek(
                 kwota=kwota.strip() or None,
                 wyciag_pozycja_id=int(pozycja_id) if pozycja_id.strip() else None,
             )
-            return {"tekst": f"Rozliczenie #{rozliczenie} zapisane: rozrachunek {rozrachunek}, zapis {zapis_id}."}
+            return {
+                "tekst": f"Rozliczenie #{rozliczenie} zapisane: rozrachunek {rozrachunek}, zapis {zapis_id}.",
+                "zostaje_na_ekranie": True,
+            }
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -829,7 +838,8 @@ def rozlicz_rozrachunek(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Rozliczenie rozrachunku", wynik, stan, odswiez_widok=True)
+    # Numer rozliczenia jest potrzebny do cofnięcia pomyłki, więc wynik zostaje na ekranie, a przeładowania nie ma.
+    return _odpowiedz_akcji(request, "Rozliczenie rozrachunku", wynik, stan)
 
 
 @router.post("/bank/cofnij-rozliczenie")
@@ -1144,11 +1154,13 @@ def rozdziel_zakupu(
     pozycja_id: str = Form(""),
     przydzialy: str = Form(""),
     mpp: str = Form(""),
+    zgoda_na_nadplate: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Rozdział JEDNEGO wydatku z wyciągu na kilka faktur zakupu w złotych (jak CLI `bank rozdziel-zakupu`). Pole
     `przydzialy` to pary `ID:KWOTA` rozdzielone średników. Pole `mpp` to odpowiedź na przelew (`tak`, `nie`, pusta
-    znaczy brak odpowiedzi, bez wartości domyślnej). Zły kształt to 400 przed zużyciem tokenu."""
+    znaczy brak odpowiedzi, bez wartości domyślnej). Pole `zgoda_na_nadplate` (`tak`) zgadza się na przydział większy
+    niż reszta faktury. Zły kształt to 400 przed zużyciem tokenu."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     podzial: list[tuple[int, str]] = []
@@ -1173,6 +1185,7 @@ def rozdziel_zakupu(
                 przydzialy=podzial,
                 kontekst=kon.kontekst(f"strona: rozdział zapłaty zakupu #{pozycja} na faktury zakupu"),
                 zaplata_mpp=zaplata_mpp,
+                zgoda_na_nadplate=zgoda_na_nadplate.strip() == "tak",
             )
             return {"tekst": f"Pozycja #{pozycja}: wydatek rozdzielony na {len(podzial)} faktur zakupu."}
 

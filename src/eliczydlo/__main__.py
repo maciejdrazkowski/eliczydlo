@@ -10798,6 +10798,8 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
 
     print(f"Dopasowane automatycznie: {len(wynik.dopasowane_automatycznie)}")
     print(f"Do ręcznego przejrzenia:  {len(wynik.do_przejrzenia)}")
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
     for wiersz in wynik.do_przejrzenia:
         if wiersz.kandydat is None:
             powod = wiersz.powod_braku or "brak propozycji"
@@ -10880,6 +10882,7 @@ def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
             args.pozycja,
             przydzialy=przydzialy,
             kontekst=_kontekst(cfg, f"bank rozdziel --pozycja {args.pozycja}"),
+            zgoda_na_nadplate=args.zgoda_na_nadplate,
         )
     except (BankError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -10963,6 +10966,7 @@ def _polecenie_bank_rozdziel_zakupu(args: argparse.Namespace) -> int:
             przydzialy=przydzialy,
             kontekst=_kontekst(cfg, f"bank rozdziel-zakupu --pozycja {args.pozycja}"),
             zaplata_mpp=None if args.mpp is None else args.mpp == "tak",
+            zgoda_na_nadplate=args.zgoda_na_nadplate,
         )
     except BankError as e:
         print(f"ODMOWA: {e}")
@@ -11025,6 +11029,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             zaplata_mpp=None if args.mpp is None else args.mpp == "tak",
             kwota_waluty=None if args.kwota_waluty is None else parsuj_kwote(args.kwota_waluty),
             data_zlecenia=args.data_zlecenia,
+            zgoda_na_nadplate=args.zgoda_na_nadplate,
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -24096,9 +24101,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         choices=("tak", "nie"),
         help=(
-            "czy zapłacono w mechanizmie podzielonej płatności: jedna odpowiedź na cały przelew, stosowana tylko do "
-            "faktur, które jej wymagają (P_18A = 1 powyżej progu albo P_18A nieodczytany); bez wartości domyślnej"
+            "czy zapłacono w mechanizmie podzielonej płatności: jedna odpowiedź na cały przelew; „tak” dotyczy każdej "
+            "faktury przelewu, „nie” tylko faktur, które jej wymagają (P_18A = 1 powyżej progu albo P_18A nieodczytany); "
+            "bez wartości domyślnej"
         ),
+    )
+    bank_rozdziel_zakupu_parser.add_argument(
+        "--zgoda-na-nadplate",
+        action="store_true",
+        help="zgoda na nadpłatę ponad resztę faktury; raport rozrachunków pokazuje kwotę do zwrotu",
     )
     bank_cofnij_rozdzial_parser = bank_sub.add_parser(
         "cofnij-rozdzial-zakupu",
@@ -24168,9 +24179,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    bank_rozstrzygnij_parser.add_argument(
+        "--zgoda-na-nadplate",
+        action="store_true",
+        help=(
+            "zgoda na nadpłatę: płatność większa niż reszta do zapłaty zostaje przypisana, a raport rozrachunków "
+            "pokazuje kwotę do zwrotu"
+        ),
+    )
+
     bank_rozdziel_parser = bank_sub.add_parser(
         "rozdziel",
-        help="rozdziel JEDNĄ wpłatę z wyciągu na kilka faktur sprzedaży w złotych (suma musi równać się wpłacie)",
+        help=(
+            "rozdziel JEDNĄ wpłatę z wyciągu na kilka faktur sprzedaży w złotych (suma musi równać się wpłacie); "
+            "wypłatę rozdziela `bank rozdziel-zakupu`"
+        ),
     )
     bank_rozdziel_parser.add_argument(
         "--pozycja", type=int, required=True, metavar="ID", help="id wpłaty na wyciągu"
@@ -24182,6 +24205,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="ID:KWOTA",
         help="faktura sprzedaży i kwota z wpłaty, np. 12:1230,00; opcję podaje się kilka razy",
+    )
+    bank_rozdziel_parser.add_argument(
+        "--zgoda-na-nadplate",
+        action="store_true",
+        help="zgoda na nadpłatę ponad resztę faktury; raport rozrachunków pokazuje kwotę do zwrotu",
     )
 
     bank_cofnij_przypisanie_parser = bank_sub.add_parser(
