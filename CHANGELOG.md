@@ -402,6 +402,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - KOR_ROZ z kilkoma zaliczkami: korekta zapisuje zaliczki w kolejności ROZ, a nie posortowane po numerze. Wcześniej odtworzenie korekty mogło przypiąć numer KSeF jednej zaliczki do drugiej, gdy ROZ podał zaliczki w innej kolejności.
 - Faktura do paragonu z terminem płatności: PDF pokazuje termin i rachunek tak jak XML i mówi „DO ZAPŁATY”. Wcześniej mówił „ZAPŁACONO” i ukrywał termin, a XML go niesie.
 - Sprzedaż OSS dla konsumenta z UE: PDF da się odtworzyć i uzupełnić o numer KSeF. Wcześniej nabywca z `BrakID` i kodem kraju innym niż PL kończył się odmową. Faktury OSS w walucie obcej program nadal nie odtwarza i mówi to wprost, bo nie czyta z XML waluty ani kursu.
+- OSS: `oss przelicz-wiersze` nie zamyka już wiersza rejestru VAT za kwartał ze złożonym VIU-DO. Wiersz zostaje na liście tylko przy złożonym JPK za jego okres albo przy wysyłce bez wyniku.
+- JPK_V7M i JPK_V7K za otwarty okres nie powstają, dopóki wiersz OSS z poprzednią datą rejestracji czeka na przeliczenie. Program podaje wiersze i polecenie `oss przelicz-wiersze`; wcześniej plik wykazywał sprzedaż z procedury OSS w K_11.
+- Uzgodnienie KPiR z JPK: część OSS w korekcie faktury w walucie obcej liczy się ze znakiem wiersza. Korekta 1000 na 900 EUR przy kursach 4,30 i 4,20 daje -430,00 zł zamiast 22,63 zł.
+- Okno OSS: zgoda na zmianę dat przy zamkniętym okresie odznacza się po udanym zapisie, więc następny zapis bez zgody dostaje odmowę z listą wierszy.
+- PIT-36: dziennik zmian zeznania nie zawiera już adresu zamieszkania, tylko znacznik zmiany adresu. Wpis niesie polecenie, z którego pochodzi (źródło i powód).
+- PIT-36: wyczyszczenie wszystkich pól małżonka przy sposobie zaliczek równym zapisanemu zapisuje rozliczenie indywidualne zamiast odmowy.
 
 ## 0.2.0 (2026-12-XX)
 
