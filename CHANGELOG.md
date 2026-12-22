@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Ulga na złe długi (art. 18f CIT): cofnięcie wpłaty odmawia tylko wtedy, gdy wpłata weszła do wpisu (podstawa wpisu 90. dnia) albo ma ujęte odwrócenie, którego nie da się pominąć. Wpłata po wpisie bez odwrócenia cofa się także w zamkniętym roku. Gdy wpis leży w zamkniętym roku, odmowa mówi, że jedyną drogą jest korekta zeznania za ten rok, a program jej nie wystawia.
 - Księgi spółki: faktura po zwykłej korekcie nie jest już na liście niezaksięgowanych i nie blokuje zamknięcia okresu. Jej dekret zdjęło storno korekty, a stan po korekcie niesie dekret korekty.
 - Księgi spółki: korekta zaliczki do 0,00 zł (KOR_ZAL) zwraca całą zaliczkę samym storno dekretu i wierszem rejestru VAT. Dawniej pusty dekret odmawiał dopiero po wysyłce do KSeF; teraz takiej korekty nie ma na liście niezaksięgowanych, nie blokuje zamknięcia okresu, a ręczne zadekretowanie jej odmawia.
 - Księgi spółki: korekta faktury do 0,00 zł zwraca całą fakturę tym samym sposobem. Korekta rozliczenia (ROZ) do 0,00 zł odmawia przed numerem i wysyłką, bo po odjęciu zaliczek nic nie zostaje do zapłaty.
