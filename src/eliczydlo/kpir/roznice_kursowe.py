@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -123,6 +124,7 @@ def zaksieguj_pare(
     waluta_rachunku: str | None,
     kurs_platnosci: Decimal | None,
     kwota_waluty: Decimal | None,
+    bramka_daty: Callable[[date], None] | None = None,
 ) -> None:
     """Liczy różnicę kursową dla pary i wpisuje ją do KPiR w miesiącu zapłaty albo
     wpływu. Faktura w złotych nie ma różnicy: wtedy nic się nie liczy i nic się nie
@@ -288,6 +290,10 @@ def zaksieguj_pare(
     # a bez niego kolejna zapłata nie widziałaby, ile już pokryto.
     wpis_id = None
     if koszt != 0 or przychod != 0:
+        # Bramka końca działalności stoi przed wpisem KPiR, a nie przed całym przypisaniem: zerowa
+        # różnica nie zapisuje nic w KPiR, więc nie ma czego odmawiać.
+        if bramka_daty is not None:
+            bramka_daty(data_platnosci)
         wpis_id = kpir_model.zaksieguj_roznice_kursowa(
             conn,
             rok=data_platnosci.year,

@@ -137,7 +137,8 @@ Skutki w KPiR:
 - Wpis KPiR z datą po dniu zakończenia nie powstaje. Odmowa ma kod `kpir.po_zakonczeniu`.
   Bramka `uslugi.kpir.wymagaj_przed_zakonczeniem` stoi przed każdym zapisem wpisu: przychód,
   zakup z faktury (data wystawienia), korekta, remanent początkowy, wynagrodzenia i składki z list
-  płac oraz składki z DRA. Dzień zakończenia sam jest dopuszczalny.
+  płac, składki z DRA oraz różnica kursowa z przypisania płatności (data zapłaty, art. 24c PIT).
+  Dzień zakończenia sam jest dopuszczalny.
 - Spis z natury na dzień zakończenia nie jest wpisem KPiR, więc bramka go nie dotyczy. Zapisuje się
   w tabeli remanentów: `python -m eliczydlo dzialalnosc spis --pozycja NAZWA:ILOSC:JM:CENA:STAWKA_VAT:ZBIOR`.
   Każda pozycja niesie zbiór: `remanent` (składnik remanentu KPiR, § 20 rozporządzenia DU/2025/1299,

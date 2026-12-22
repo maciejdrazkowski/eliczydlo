@@ -281,6 +281,7 @@ def zatwierdz_dopasowanie(
     `wyciagi-{rok}.csv` (kolumny `faktura_*_id`/`pewnosc_dopasowania`
     są w eksporcie)."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.uslugi import kpir as uslugi_kpir
 
     with operacja(conn, kontekst):
         bank_dopasowanie.zatwierdz_dopasowanie(
@@ -292,6 +293,8 @@ def zatwierdz_dopasowanie(
             zaplata_mpp=zaplata_mpp,
             kwota_waluty=kwota_waluty,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
+            # Bramka końca działalności przy wpisie różnicy kursowej: odmowa cofa całe przypisanie.
+            bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
         )
         return eksportuj_wyciagi(cfg, conn)
 

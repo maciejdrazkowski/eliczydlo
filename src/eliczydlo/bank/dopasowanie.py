@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -1064,6 +1065,7 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
     roznica_w_kpir: bool = True,
+    bramka_daty_kpir: Callable[[date], None] | None = None,
 ) -> None:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
@@ -1135,6 +1137,7 @@ def zatwierdz_dopasowanie(
                 waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
                 kurs_platnosci=kurs_platnosci,
                 kwota_waluty=kwota_waluty,
+                bramka_daty=bramka_daty_kpir,
             )
         elif kurs_platnosci is not None or kwota_waluty is not None:
             raise BankError(
