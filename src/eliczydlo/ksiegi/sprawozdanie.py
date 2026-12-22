@@ -84,7 +84,7 @@ poprzedniego liczy się przy tym jak zero.
 
 Wiersze „w tym" są częścią pozycji nadrzędnej, nie osobną pozycją: nie
 wchodzą do sumy. Ich konta są w `_wtym_dla`, nie w pliku mapowania (ta sama kwota,
-tylko z podziału konta). Część emerytalną
+tylko z podziału konta), a konto własne wskazane jako konto wzorcowe z wierszem „w tym” dostaje wiersz razem z nim. Część emerytalna
 konta 405 wskazuje polityka rachunkowości, bo to spółka wybiera
 analitykę składki; bez takiego wskazania przy kwocie na koncie 405
 sprawozdanie odmawia.
@@ -147,20 +147,6 @@ KONTO_UBEZPIECZEN = "405"
 KONTO_WARTOSC_SPRZEDANYCH = "730"
 
 _ZERO = Decimal("0")
-#: Konta syntetyczne, których kwota ma wiersz „w tym”. Nowe konto wzorcowe mapowane jak
-#: jedno z nich zostałoby poza wierszem „w tym”, więc przypisanie odmawia (wskazuje analitykę).
-_KONTA_Z_WTYM: tuple[str, ...] = (
-    KONTO_UBEZPIECZEN,
-    KONTO_WARTOSC_SPRZEDANYCH,
-    KONTO_KREDYTY_KROTKOTERMINOWE,
-    KONTO_KREDYTY_DLUGOTERMINOWE,
-    KONTO_NALEZNOSCI_DOSTAWY,
-    KONTO_ZOBOWIAZANIA_DOSTAWY,
-    "010",
-    "070",
-    "080",
-    *KONTA_SRODKI_PIENIEZNE,
-)
 #: Końcówka oznaczenia wiersza, który jest częścią pozycji nadrzędnej.
 _W_TYM = " w tym"
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
@@ -444,12 +430,6 @@ def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
                 f"Konto {numer} ma już pozycję w sprawozdaniu, bo należy do planu wzorcowego.",
                 kod="ksiegi.mapowanie_niepoprawne",
             )
-        if jak in _KONTA_Z_WTYM:
-            raise KsiegiError(
-                f"Konto {jak} ma w sprawozdaniu osobny wiersz „w tym”, liczony z jego analityki. "
-                f"Zamiast nowego konta syntetycznego załóż analitykę „{jak}.<nazwa>”.",
-                kod="ksiegi.mapowanie_niepoprawne",
-            )
         czesci = {r.czesc for r in reguly if jak in r.konta}
         if not czesci:
             raise KsiegiError(
@@ -474,14 +454,31 @@ def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
         )
 
 
+def _konta_jednostki(conn: sqlite3.Connection) -> dict[str, str]:
+    """Konto własne jednostki -> konto wzorcowe, z którym idzie w sprawozdaniu."""
+    return {k.numer: k.sprawozdanie_jak for k in plan_kont.konta(conn) if k.sprawozdanie_jak is not None}
+
+
 def _z_kontami_jednostki(
     conn: sqlite3.Connection, reguly: tuple[ReguleMapowania, ...]
 ) -> tuple[ReguleMapowania, ...]:
     """Reguły z pliku poszerzone o konta, którym jednostka wskazała konto wzorcowe."""
-    jak = {k.numer: k.sprawozdanie_jak for k in plan_kont.konta(conn) if k.sprawozdanie_jak is not None}
+    jak = _konta_jednostki(conn)
     return tuple(
         replace(r, konta=r.konta + tuple(numer for numer, wzor in jak.items() if wzor in r.konta))
         for r in reguly
+    )
+
+
+def _wtym_z_kontami_jednostki(conn: sqlite3.Connection, wtym: tuple[_WTym, ...]) -> tuple[_WTym, ...]:
+    """Wiersze „w tym” poszerzone o konta własne, których konto wzorcowe ma wiersz „w tym”.
+
+    Konto własne liczy się do wiersza tak samo jak konto wzorcowe: jego kwota trafia i do pozycji
+    nadrzędnej, i do wiersza „w tym”, więc przypisanie konta z wierszem „w tym” nie wymaga osobnej drogi."""
+    jak = _konta_jednostki(conn)
+    return tuple(
+        replace(w, konta=w.konta + tuple(numer for numer, wzor in jak.items() if wzor in w.konta))
+        for w in wtym
     )
 
 
@@ -717,13 +714,14 @@ def _kolumna(
         else int(pieczec_okresu["dekret_wyniku_id"])
     )
     salda = _salda(conn, okres=okres, na_dzien=koniec, pomin_dekret_id=pomin)
-    wtym = _wtym_dla(polityka_okresu)
+    wtym = _wtym_z_kontami_jednostki(conn, _wtym_dla(polityka_okresu))
 
     pozycje: dict[tuple[str, str], int] = {}
     w_tym: dict[str, int] = {}
     przychody_groszy = 0
     koszty_groszy = 0
     wynikowe_groszy = 0
+    na_samym_405_groszy = 0
     for saldo in salda:
         if saldo.rodzaj == "pozabilansowe":
             # Konta pozabilansowe nie należą ani do bilansu, ani do RZiS
@@ -750,6 +748,8 @@ def _kolumna(
                 "nieprawdą. Ustal politykę z `--konto-emerytalne 405.<analityka>`.",
                 kod="ksiegi.brak_analityki_emerytalnej",
             )
+        if saldo.numer == KONTO_UBEZPIECZEN:
+            na_samym_405_groszy += wartosc
         regula = _dopasuj(
             reguly, konto=saldo.numer, wartosc_groszy=wartosc, czesci=czesci
         )
@@ -765,18 +765,16 @@ def _kolumna(
             if (w.czesc, w.pozycja) == klucz and any(_obejmuje(saldo.numer, k) for k in w.konta):
                 w_tym[w.oznaczenie] = w_tym.get(w.oznaczenie, 0) + regula.znak * wartosc
 
-    # Składka emerytalna jest w „w tym” tylko z analityki z polityki. Gdy B.V ma kwotę, a tej
-    # analityki nie ma, program nie pokazuje zera: odmawia (program nie zgaduje podziału).
-    if polityka_okresu.konto_emerytalne is not None:
-        b_v = pozycje.get(("rzis", "B.V"), 0)
-        if b_v != 0 and w_tym.get("B.V w tym", 0) == 0:
-            raise KsiegiError(
-                f"Pozycja B.V (ubezpieczenia społeczne) ma kwotę {z_groszy(b_v)}, a na analityce "
-                f"emerytalnej {polityka_okresu.konto_emerytalne} nie ma nic. Wiersz „w tym: emerytalne” "
-                "nie może wyjść zerowy, gdy składka leży na 405 bez analityki. Składki listy płac "
-                "zaksięgowane przed tą zmianą przeksięguj z 405 na analitykę z polityki.",
-                kod="ksiegi.sprawozdanie_niepelne",
-            )
+    # Składka emerytalna jest w „w tym” tylko z analityki z polityki. Kwota na samym koncie 405 nie wie,
+    # która jej część jest składką, więc program odmawia. Kwota na innych analitykach 405 nie jest składką
+    # emerytalną i wiersz „w tym” pokazuje zero.
+    if polityka_okresu.konto_emerytalne is not None and na_samym_405_groszy != 0:
+        raise KsiegiError(
+            f"Konto {KONTO_UBEZPIECZEN} bez analityki ma kwotę {z_groszy(na_samym_405_groszy)}, a wiersz „w tym: "
+            "emerytalne” nie wie, która jej część jest składką. Przeksięguj tę kwotę z 405 na analitykę: "
+            f"składkę emerytalną na {polityka_okresu.konto_emerytalne}, resztkę na inną analitykę.",
+            kod="ksiegi.sprawozdanie_niepelne",
+        )
 
     return _Kolumna(
         pozycje=pozycje,
