@@ -4685,7 +4685,7 @@ def _pozycje_dekretu(pozycje: list[PozycjaListy]) -> list[PozycjaDekretu]:
     instytucji (pracodawcy i uczestnika). Netto już jest pomniejszone o wpłatę uczestnika, więc
     dekret się równoważy bez dodatkowego Wn. Zerowe konta pomijane (zapis na zero nie jest operacją)."""
     platnik = _suma(pozycje, lambda p: p.emerytalne_platnika + p.rentowe_platnika)
-    platnik += _suma(pozycje, lambda p: p.wypadkowe_platnika + p.fp_fs + p.fgsp)
+    platnik += _suma(pozycje, lambda p: p.wypadkowe_platnika + p.fp_fs + p.fgsp + p.fep)
     spoleczne = _suma(
         pozycje,
         lambda p: p.emerytalne_ubezpieczonego + p.rentowe_ubezpieczonego + p.chorobowe_ubezpieczonego,
@@ -4919,13 +4919,14 @@ def _skladki_do_kpir(
                 + pozycja.wypadkowe_platnika
                 + pozycja.fp_fs
                 + pozycja.fgsp
+                + pozycja.fep
             )
             wynik[miesiac] = wynik.get(miesiac, Decimal("0")) + kwota
     return {miesiac: kwota for miesiac, kwota in sorted(wynik.items()) if kwota}
 
 
 def _skladki_platnika_listy(conn: sqlite3.Connection, listy: list[ListaPlac]) -> Decimal:
-    """Składki płatnika z pozycji list: E_p, R_p, W, FP+FS i FGŚP. Składek ubezpieczonego
+    """Składki płatnika z pozycji list: E_p, R_p, W, FP+FS, FGŚP i FEP. Składek ubezpieczonego
     i zdrowotnej tu nie ma: nie są kosztem płatnika, więc nie wchodzą do kol. 15."""
     return sum(
         (
@@ -4935,7 +4936,8 @@ def _skladki_platnika_listy(conn: sqlite3.Connection, listy: list[ListaPlac]) ->
                 + p.rentowe_platnika
                 + p.wypadkowe_platnika
                 + p.fp_fs
-                + p.fgsp,
+                + p.fgsp
+                + p.fep,
             )
             for lista in listy
         ),
