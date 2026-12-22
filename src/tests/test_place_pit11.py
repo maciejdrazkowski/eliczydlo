@@ -1654,11 +1654,12 @@ def test_zbiorcze_wystawienie_blokuje_osobe_ze_starym_ekwiwalentem_tylko_jej(tmp
 # ustawia na zero. Pozycja ma więc `kup_autorski` > 0 i `autorskie` = 0; PIT-11 nie wolno wystawić z P_35 bez P_34.
 
 
-def _pozycja_sprzed_0343(cfg, conn, kontekst, umowa, lista) -> int:
-    """Pozycja 8000,00 z 2000,00 z praw autorskich, potem `autorskie` ustawione na zero jak po migracji 0343."""
+def _pozycja_sprzed_0343(cfg, conn, kontekst, umowa, lista, *, godziny: str | None = None) -> int:
+    """Pozycja 8000,00 z 2000,00 z praw autorskich, potem `autorskie` ustawione na zero jak po migracji 0343.
+    `godziny` podaje tylko zlecenie: wymaga ich art. 8a ustawy o minimalnym wynagrodzeniu, a inne umowy ich nie mają."""
     pozycja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
-        brutto_tekst="8000,00", autorskie_tekst="2000,00",
+        brutto_tekst="8000,00", autorskie_tekst="2000,00", godziny_tekst=godziny,
     ).id
     conn.execute("UPDATE pozycja_listy_plac SET autorskie = '0' WHERE id = ?", (pozycja,))
     assert Decimal(conn.execute("SELECT kup_autorski FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone()[0]) > 0
@@ -1719,9 +1720,12 @@ def test_zlecenie_z_kup_bez_kwoty_autorskiej_nie_blokuje_pit11(tmp_path, conn, k
     Blokada dotyczy tylko umowy o pracę, której KUP idzie do wiersza 1."""
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
-    zleceniobiorca = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
+    zleceniobiorca = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca",
+        naleznosc_umowy_tekst="8000,00",
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
-    _pozycja_sprzed_0343(cfg, conn, kontekst, zleceniobiorca, lista)
+    _pozycja_sprzed_0343(cfg, conn, kontekst, zleceniobiorca, lista, godziny="160")
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
 
     blokady = uslugi_place._blokady_pit11(conn, 2026, dzis=_PO_ROKU)
@@ -1733,9 +1737,12 @@ def test_zlecenie_sprzed_0343_bez_brutta_nie_blokuje_pit11(tmp_path, conn, konte
     # wiersza 1, więc zlecenie nie wymaga jej do PIT-11: wiersz 6 nie ma P_34 ani P_35, a przychód 8000,00 idzie do P_58.
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
-    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
+    umowa = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca",
+        naleznosc_umowy_tekst="8000,00",
+    )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
-    _pozycja_sprzed_0343(cfg, conn, kontekst, umowa, lista)
+    _pozycja_sprzed_0343(cfg, conn, kontekst, umowa, lista, godziny="160")
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
 
