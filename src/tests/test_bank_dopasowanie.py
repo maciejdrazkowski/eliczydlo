@@ -898,6 +898,41 @@ def test_zatwierdz_odmawia_wplaty_z_wyciagu_ktora_jest_juz_reczna_zaplata_tego_d
 # --- ręczne zatwierdzenie: waluta rachunku i druga zapłata za fakturę w złotych ---
 
 
+def test_dwie_faktury_zakupu_ta_sama_kwota_z_nip_w_opisie_sa_niepewne_bez_zapisu(conn):
+    # Dwie faktury zakupu po 1000,00 + 230,00 = 1230,00 zł od tego samego dostawcy (NIP 1112223344, inne numery KSeF).
+    # Opis potwierdza NIP obu, więc program nie wie, która faktura jest zapłacona: kandydat niepewny, bez zapisu.
+    _dodaj_fakture_zakupu(conn, nr_ksef="9999999999-20260905-ABCDEF123456-A1", netto="1000.00", vat="230.00")
+    _dodaj_fakture_zakupu(conn, nr_ksef="9999999999-20260905-ABCDEF654321-A1", netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="Platnosc dla dostawcy NIP 1112223344")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert "2 faktur zakupu pasuje kwotą I mają potwierdzenie" in kandydat.powod
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    assert wiersz["faktura_zakupu_id"] is None
+
+
+def test_zakup_w_euro_nie_jest_kandydatem_dla_wyplaty_z_rachunku_pln(conn):
+    # Faktura 1000,00 + 230,00 = 1230,00 EUR i wypływ 1230,00 zł z rachunku w złotych: ta sama liczba, inna waluta.
+    # Bez faktury w złotych program nie ma kandydata. Po przestawieniu faktury na PLN ta sama pozycja dostaje kandydata,
+    # więc brak kandydata wynika z waluty, a nie z innego błędu.
+    faktura_id = _dodaj_fakture_zakupu(conn, nr_ksef="9999999999-20260905-ABCDEF123456-A1", netto="1000.00", vat="230.00")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="przelew wychodzacy")
+    assert dop.dopasuj_pozycje(conn, pozycja_id) is None
+
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'PLN' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.faktura_id == faktura_id
+    assert kandydat.pewnosc == "niepewne"
+
+
 def test_zatwierdz_zakup_w_zlotych_z_rachunku_eur_odmowa_bez_zapisu(conn):
     # Faktura zakupu 1000,00 + 230,00 = 1230,00 zł i wypłata 1230,00 z rachunku w euro. Kwoty zgadzają się
     # co do liczby, ale waluta nie, a automat takiej pary nie łączy. Ręcznie też nie wolno.
