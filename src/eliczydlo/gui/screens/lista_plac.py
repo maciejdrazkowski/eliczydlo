@@ -57,6 +57,7 @@ from eliczydlo.uslugi.place import (
     ListaPlac,
     PozycjaListy,
     UmowaPlacowa,
+    WynikEkwiwalentu,
     WynikNieobecnosci,
     czy_zaksiegowana,
 )
@@ -479,6 +480,18 @@ def _pokaz_wynik_nieobecnosci(parent: QWidget, wynik: WynikNieobecnosci) -> None
     QMessageBox.information(parent, "Nieobecność na liście płac", tekst)
 
 
+def _pokaz_wynik_ekwiwalentu(parent: QWidget, wynik: WynikEkwiwalentu) -> None:
+    """Komunikat usługi po zapisie ekwiwalentu: dni, współczynnik i kwota. Program sam dolicza kwotę do brutto
+    pozycji tej umowy, więc wpisanie tam brutta z ekwiwalentem zapłaciłoby go dwa razy."""
+    QMessageBox.information(
+        parent,
+        "Ekwiwalent za urlop",
+        f"Zapisano ekwiwalent: {wynik.dni} dni, współczynnik {formatuj_kwote(wynik.wspolczynnik)}, "
+        f"kwota {formatuj_kwote(wynik.kwota)} zł.\n"
+        "Ta kwota wchodzi do brutto pozycji tej umowy sama. W polu brutto wpisz wynagrodzenie bez ekwiwalentu.",
+    )
+
+
 class EkranListaPlac(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -719,6 +732,14 @@ class EkranListaPlac(QWidget):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
                 _pokaz_wynik_nieobecnosci(self, wynik)  # type: ignore[arg-type]
+            if id_polecenia == _POL_DODAJ_EKWIWALENT:
+                _pokaz_wynik_ekwiwalentu(self, wynik)  # type: ignore[arg-type]
+            if id_polecenia == _POL_DODAJ_EWIDENCJE:
+                QMessageBox.information(
+                    self,
+                    "Ewidencja czasu pracy",
+                    "Ewidencja czasu pracy zapisana na tej liście. Godziny wpisuje płatnik, program ich nie wylicza.",
+                )
             if id_polecenia == _POL_UTWORZ and isinstance(wynik, int):
                 self._zaznacz_po_utworzeniu = wynik
             self._pokaz()

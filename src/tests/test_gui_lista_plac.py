@@ -550,3 +550,57 @@ def test_pokazanie_ekranu_doczytuje_umowe_dopisana_po_starcie(qtbot, watek_z_lis
     ekran.show()
     _czekaj_na_odczyt(qtbot, ekran)
     assert len(ekran._umowy) == 2
+
+
+@pytest.fixture
+def watek_bez_pozycji(qtbot, tmp_path, pomost_zadan):
+    """Robocza lista bez pozycji: ekwiwalent i nieobecność wpisuje się przed pozycją tej umowy."""
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    lista_id = _zasiej(cfg, sciezka_bazy, z_pozycja=False)
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek, sciezka_bazy, lista_id
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def test_ekwiwalent_pokazuje_dni_wspolczynnik_i_kwote_do_brutto(qtbot, monkeypatch, watek_bez_pozycji):
+    """Ręcznie: rok 2026, współczynnik 251 / 12 = 20,9166… -> 20,92; 5 dni × 6000,00 zł / 20,92 = 1434,03 zł
+    (te same liczby co w test_place_chorobowe.py::test_ekwiwalent_wchodzi_do_brutto_pozycji). Bez komunikatu
+    użytkownik nie wie, ile program doliczy do brutto, i może wpisać je drugi raz."""
+    cfg, watek, sciezka_bazy, lista_id = watek_bez_pozycji
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    umowa_id = ekran._umowy[0].id
+
+    class _DialogEkwiwalentu:
+        def __init__(self, umowy, parent=None, *, opis_listy: str = "") -> None:
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def dane(self):
+            return {"umowa_id": umowa_id, "dni_tekst": "5", "podstawa_miesieczna_tekst": "6000,00"}
+
+    komunikaty: list = []
+    monkeypatch.setattr(modul_ekranu, "_DodajEkwiwalentDialog", _DialogEkwiwalentu)
+    monkeypatch.setattr(QMessageBox, "information", lambda *argumenty, **_: komunikaty.append(argumenty))
+    ekran._dodaj_ekwiwalent()
+    qtbot.waitUntil(lambda: len(komunikaty) == 1 and not ekran._oczekiwane, timeout=5000)
+
+    tekst = komunikaty[0][2]
+    assert "5 dni" in tekst
+    assert "współczynnik 20,92" in tekst
+    assert "kwota 1434,03 zł" in tekst
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zapis = conn.execute("SELECT dni, kwota FROM ekwiwalent_urlopu_listy").fetchone()
+    finally:
+        conn.close()
+    assert tuple(zapis) == (5, "1434.03")
