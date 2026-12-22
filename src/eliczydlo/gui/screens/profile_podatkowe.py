@@ -123,6 +123,8 @@ _POL_KURS = "profile_podatkowe_kurs_malego"
 _POL_PODSTAWA = "profile_podatkowe_podstawa_uproszczona"
 _POL_KURS_ODCZYT = "profile_podatkowe_kurs_odczyt"
 _POL_PODSTAWA_ODCZYT = "profile_podatkowe_podstawa_odczyt"
+_POL_ZEROWA = "profile_podatkowe_zerowa_sprzedaz"
+_POL_ZEROWA_COFNIJ = "profile_podatkowe_zerowa_sprzedaz_cofnij"
 _POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
 _POL_PODMIOT_POWIAZANY = "profile_podatkowe_podmiot_powiazany"
 
@@ -647,6 +649,10 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_kasowe_zawieszenia.clicked.connect(self._ustaw_kasowe_zawieszenia)
         self._przycisk_podmiot_powiazany = QPushButton("Podmiot powiązany kontrahenta…")
         self._przycisk_podmiot_powiazany.clicked.connect(self._ustaw_podmiot_powiazany)
+        self._przycisk_zerowa = QPushButton("Zerowa sprzedaż VAT za rok…")
+        self._przycisk_zerowa.clicked.connect(self._potwierdz_zerowa_sprzedaz)
+        self._przycisk_zerowa_cofnij = QPushButton("Cofnij zerową sprzedaż VAT…")
+        self._przycisk_zerowa_cofnij.clicked.connect(self._cofnij_zerowa_sprzedaz)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_dodaj)
@@ -660,6 +666,8 @@ class EkranProfilePodatkowe(QWidget):
         pasek_akcji.addWidget(self._przycisk_kurs_odczyt)
         pasek_akcji.addWidget(self._przycisk_podstawa_odczyt)
         pasek_akcji.addWidget(self._przycisk_podmiot_powiazany)
+        pasek_akcji.addWidget(self._przycisk_zerowa)
+        pasek_akcji.addWidget(self._przycisk_zerowa_cofnij)
         pasek_akcji.addStretch()
 
         pasek_zawieszenia = QHBoxLayout()
@@ -739,6 +747,8 @@ class EkranProfilePodatkowe(QWidget):
             _POL_KURS,
             _POL_PODSTAWA,
             _POL_PODMIOT_POWIAZANY,
+            _POL_ZEROWA,
+            _POL_ZEROWA_COFNIJ,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -815,6 +825,8 @@ class EkranProfilePodatkowe(QWidget):
             _POL_WZNOW_ZAWIESZENIE,
             _POL_KASOWE_ZAWIESZENIA,
             _POL_PODMIOT_POWIAZANY,
+            _POL_ZEROWA,
+            _POL_ZEROWA_COFNIJ,
         ):
             self._ustaw_zajety(False)
             self._pokaz()
@@ -1010,6 +1022,8 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_podstawa.setEnabled(not zajety)
         self._przycisk_kurs_odczyt.setEnabled(not zajety)
         self._przycisk_podstawa_odczyt.setEnabled(not zajety)
+        self._przycisk_zerowa.setEnabled(not zajety)
+        self._przycisk_zerowa_cofnij.setEnabled(not zajety)
         self._przycisk_kasowe_zawieszenia.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
@@ -1338,6 +1352,38 @@ class EkranProfilePodatkowe(QWidget):
             rok=rok,
             dochod_r1=dochod_r1 or None,
             dochod_r2=dochod_r2 or None,
+        )
+
+    def _potwierdz_zerowa_sprzedaz(self) -> None:
+        # Zerowa sprzedaż wpisuje człowiek; ta sama funkcja co `maly-podatnik zerowa-sprzedaz potwierdz` i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Zerowa sprzedaż VAT", "Rok, za który sprzedaż była zerowa:", date.today().year - 1, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZEROWA,
+            polecenia.potwierdz_zerowa_sprzedaz_vat,
+            opis=f"Zerowa sprzedaż VAT za {rok} r.",
+            rok=rok,
+        )
+
+    def _cofnij_zerowa_sprzedaz(self) -> None:
+        # Cofnięcie tej samej funkcją co `maly-podatnik zerowa-sprzedaz cofnij` i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Zerowa sprzedaż VAT", "Rok, którego potwierdzenie cofasz:", date.today().year - 1, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZEROWA_COFNIJ,
+            polecenia.cofnij_zerowa_sprzedaz_vat,
+            opis=f"Cofnięcie zerowej sprzedaży VAT za {rok} r.",
+            rok=rok,
         )
 
     def _ustaw_metode_kasowa(self) -> None:

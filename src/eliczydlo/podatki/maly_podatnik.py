@@ -248,28 +248,47 @@ def obrot_roku_poprzedniego_pewny(
     Zero przyjmuje się tylko wtedy, gdy program prowadził ewidencję za `rok - 1` (wiersz w rejestrze
     sprzedaży albo w raporcie kasy). Działalność rozpoczęta przed `rok` bez ewidencji daje pusty rejestr,
     który nie odróżnia zerowej sprzedaży od brakujących danych, więc program nie zgaduje. Działalność
-    rozpoczęta w roku `rok` zero za `rok - 1` zna naturalnie. Start bierze się z konfiguracji albo z profilu."""
+    rozpoczęta w roku `rok` zero za `rok - 1` zna naturalnie. Start bierze się z konfiguracji albo z profilu.
+
+    Zero potwierdzone przez podatnika (`zerowa_sprzedaz_vat`) też wystarcza, ale tylko przy braku jakiegokolwiek wpisu
+    sprzedaży za `rok - 1`: gdy wpis się pojawi, liczy się ewidencja, a potwierdzenie przestaje działać."""
     obrot = obrot_sprzedazy_vat_roku(conn, rok - 1)
     if obrot != 0:
         return obrot
     start = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     if start >= date(rok, 1, 1):
         return obrot
-    wzor = f"{rok - 1:04d}-%"
-    ewidencja = conn.execute(
-        "SELECT EXISTS(SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ?) "
-        "OR EXISTS(SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres LIKE ?)",
-        (wzor, wzor),
-    ).fetchone()[0]
-    if not ewidencja:
-        raise PodatkiError(
-            f"Działalność zaczęła się przed {rok} r., a program nie ma ewidencji sprzedaży VAT za "
-            f"{rok - 1} r. Zerowy obrót nie jest tu pewny, więc nie wiadomo, czy limit małego podatnika "
-            f"jest dotrzymany. Wpisz sprzedaż za {rok - 1} r. w rejestrze sprzedaży VAT albo w raportach "
-            "kasy, a potem ponów polecenie.",
-            kod="podatki.maly_podatnik_brak_ewidencji",
-        )
-    return obrot
+    if ewidencja_sprzedazy_roku(conn, rok - 1):
+        return obrot
+    if zerowa_sprzedaz_potwierdzona(conn, rok - 1):
+        return obrot
+    raise PodatkiError(
+        f"Działalność zaczęła się przed {rok} r., a program nie ma ewidencji sprzedaży VAT za "
+        f"{rok - 1} r. Zerowy obrót nie jest tu pewny, więc nie wiadomo, czy limit małego podatnika "
+        f"jest dotrzymany. Wpisz sprzedaż za {rok - 1} r. w rejestrze sprzedaży VAT albo w raportach "
+        f"kasy, albo potwierdź zerową sprzedaż za {rok - 1} r. poleceniem `maly-podatnik zerowa-sprzedaz "
+        "potwierdz`, a potem ponów polecenie.",
+        kod="podatki.maly_podatnik_brak_ewidencji",
+    )
+
+
+def ewidencja_sprzedazy_roku(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy program ma jakikolwiek wpis sprzedaży VAT za `rok`: wiersz rejestru sprzedaży albo raportu kasy. Czysty odczyt."""
+    wzor = f"{rok:04d}-%"
+    return bool(
+        conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ?) "
+            "OR EXISTS(SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres LIKE ?)",
+            (wzor, wzor),
+        ).fetchone()[0]
+    )
+
+
+def zerowa_sprzedaz_potwierdzona(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy podatnik potwierdził, że sprzedaż VAT za `rok` była zerowa (migracja 0427). Czysty odczyt."""
+    return bool(
+        conn.execute("SELECT EXISTS(SELECT 1 FROM zerowa_sprzedaz_vat WHERE rok = ?)", (rok,)).fetchone()[0]
+    )
 
 
 def obrot_sprzedazy_vat_roku(conn: sqlite3.Connection, rok: int) -> Decimal:

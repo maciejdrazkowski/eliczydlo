@@ -274,13 +274,15 @@ def odpowiedz_wyniku(
     stan: str,
     *,
     odswiez_widok: bool = False,
+    odswiez: str = "",
     odnow_token: str = "",
 ) -> Response:
     """Fragment `_wynik.html` dla operacji lokalnej z tokenem:
     odmowa (`blad` w wyniku) ma status 200 jak w pulpicie, a trwająca
     operacja (`w_toku`) 409. `odswiez_widok` (domyślnie wyłączone) po udanej
     zmianie przeładowuje widok przez `HX-Refresh`; włącza go tylko trasa, której wynik jest samym potwierdzeniem,
-    bez kwoty, pliku, skrótu i ostrzeżenia.
+    bez kwoty, pliku, skrótu i ostrzeżenia. `odswiez` to adres widoku dla odsyłacza „Odśwież widok”, gdy wynik
+    ma zostać na ekranie (przeładowanie zgubiłoby jego treść); bez tego adresu odsyłacza nie ma.
     `odnow_token` (id pola `token_operacji` formularza) dostaje nowy token po każdym wyniku, poza `w_toku`:
     token zużyty przez operację lokalną daje przy kolejnym wysłaniu powtórkę, a nie nowy zapis."""
     odpowiedz = SZABLONY.TemplateResponse(
@@ -291,6 +293,7 @@ def odpowiedz_wyniku(
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
             "blad": "blad" in wynik,
             "powtorka": stan == "powtorka",
+            "odswiez": odswiez if "blad" not in wynik else "",
             "odnow": {"id": odnow_token, "token": operacje.nowy_token()}
             if odnow_token and stan != "w_toku"
             else None,

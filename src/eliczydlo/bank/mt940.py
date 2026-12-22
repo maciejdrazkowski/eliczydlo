@@ -77,6 +77,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bank.model import PozycjaWyciagu, WyciagBankowy
+from eliczydlo.bank.rachunki import rachunek_z_pola_25
 from eliczydlo.bank.reguly import _RE_RACHUNEK_W_OPISIE
 from eliczydlo.bledy import NieprawidloweDaneError
 
@@ -171,29 +172,6 @@ def _kwota(tekst: str) -> Decimal:
 
 def _normalizuj_opis(tresc: str) -> str:
     return re.sub(r"\s+", " ", tresc).strip()
-
-
-#: Polski numer rachunku (26 cyfr) z opcjonalnym PL, także ze spacjami.
-_RE_RACHUNEK_PL = re.compile(r"(?<![0-9A-Z])(?:PL)?\s*(\d{2}(?:\s?\d{4}){6})(?!\d)")
-
-
-#: Kształt obcego IBAN-u: kod kraju, dwie cyfry kontrolne i BBAN. Sufiks po ukośniku odcinamy wcześniej.
-_RE_IBAN_OBCY = re.compile(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}")
-
-
-def _rachunek_z_pola_25(tresc: str) -> str | None:
-    """Rachunek własny z pola `:25:`, w postaci, z jaką rachunek leży w kartotece. Polski numer wraca
-    jako `PL` + 26 cyfr, obcy IBAN bez spacji i sufiksu. Banki dopisują ukośnik na początku, walutę po
-    ukośniku albo drugą linię z nazwą. Zapis, którego nie da się rozpoznać, wraca jako None,
-    a wołający go odrzuca z numerem linii."""
-    pierwsza = (tresc.strip().splitlines() or [""])[0].strip()
-    trafienie = _RE_RACHUNEK_PL.search(pierwsza.upper())
-    if trafienie is not None:
-        return "PL" + "".join(trafienie.group(1).split())
-    kandydat = pierwsza.lstrip("/").split("/")[0].replace(" ", "").upper()
-    if not kandydat.startswith("PL") and _RE_IBAN_OBCY.fullmatch(kandydat):
-        return kandydat
-    return None
 
 
 def _rachunki_kontrahenta(opis: str, wlasny: str | None) -> set[str]:
@@ -292,7 +270,7 @@ class _ParserMT940:
             self._numer = tresc.strip() or None
             return
         if tag == "25":
-            rachunek = _rachunek_z_pola_25(tresc)
+            rachunek = rachunek_z_pola_25(tresc)
             if rachunek is None:
                 raise self._blad(nr_linii, tresc_linii, "rachunek własny :25:")
             self._rachunek = rachunek

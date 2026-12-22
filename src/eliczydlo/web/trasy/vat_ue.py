@@ -1,9 +1,9 @@
 """Ekran „VAT-UE” na stronie: informacja podsumowująca i korekta VAT-UEK za
-miesiąc z rejestru sprzedaży, rejestr złożeń i flaga pośrednika na WDT.
+miesiąc z rejestru sprzedaży, rejestr złożeń, nabycia WNT i importu usług oraz dowody WDT.
 
 Ekran niczego nie liczy: stan i wydruk przychodzą z tych samych funkcji co
-okno i CLI `vat-ue` (`polecenia.*_vat_ue`). Trzy operacje zapisu (generowanie
-pliku, odnotowanie złożenia, flaga pośrednika) są lokalne: jednorazowy token i
+okno i CLI `vat-ue` (`polecenia.*_vat_ue`). Operacje zapisu (generowanie
+pliku, odnotowanie złożenia, nabycia, stawka krajowa, dowody WDT) są lokalne: jednorazowy token i
 `uruchom`, bez sieci i bez kolejki. Program niczego nie wysyła do urzędu; plik
 składa się w e-formularzu MF albo w e-Urzędzie Skarbowym.
 """

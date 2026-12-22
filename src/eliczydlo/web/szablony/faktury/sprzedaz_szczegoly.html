@@ -123,6 +123,8 @@
     <input type="text" id="konto_przychodu" name="konto_przychodu" placeholder="np. 700" required>
     <label for="termin_zadekretuj">Termin płatności</label>
     <input type="date" id="termin_zadekretuj" name="termin" required>
+    <label for="forma_zaplaty">Forma zapłaty zaliczki (tylko faktura ZAL; wymagana)</label>
+    <select id="forma_zaplaty" name="forma_zaplaty"><option value="" selected>— wybierz —</option><option value="rachunek">rachunek bieżący (130)</option><option value="kasa">kasa (100)</option><option value="mpp">mechanizm podzielonej płatności (VAT na 131, reszta na 130)</option></select>
     <button type="submit">Zadekretuj</button>
   </form>
   <div id="wynik-zadekretuj" aria-live="polite"></div>

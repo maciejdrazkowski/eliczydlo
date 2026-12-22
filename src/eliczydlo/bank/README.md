@@ -51,6 +51,10 @@ referencja_banku_znorm)`.
 Wiersz zapisany przed tą normalizacją ma hash z numerem w postaci z pliku. Ponowny import tego pliku rozpoznaje
 go po treści (`model._istnieje_pod_starym_kluczem`) i nie dopisuje pozycji; hashów w bazie się nie przelicza.
 
+To samo dotyczy wyciągu (`bank_wyciag`, `model._id_wyciagu_pod_starym_kluczem`): wiersz ze starym rachunkiem wraca
+zamiast drugiego wiersza, gdy po normalizacji `:25:` (`rachunki.rachunek_z_pola_25`) mają ten sam numer, salda i datę
+zamknięcia. Wyciąg z innym saldem zamknięcia to osobna wersja i dostaje własny wiersz.
+
 Numer referencyjny banku **nie wystarcza sam** jako klucz — bywa
 unikalny wyłącznie w obrębie jednego wyciągu (niektóre banki zerują
 liczniki referencji co miesiąc). Zamiast tego klucz opiera się na
@@ -346,9 +350,12 @@ python -m eliczydlo bank propozycje lista
     więc pozycja z rachunku własnego w innej walucie albo bez waluty w kartotece nie ma
     propozycji; zatwierdzenie i odrzucenie takiej pozycji odmawiają z powodem.
 
-python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--rodzaj R] [--data YYYY-MM-DD] [--kwota-zdrowotnej KWOTA]
-    Zatwierdza propozycję: wpłata (podatek albo składka ZUS) albo
-    klasyfikacja prowizji. Przelew ZUS wymaga `--rodzaj` i `--kwota-zdrowotnej` równej przelewowi. Wpłata
+python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--rodzaj R] [--data YYYY-MM-DD] [--skladka RODZAJ=KWOTA]...
+    Zatwierdza propozycję: wpłata (podatek) albo klasyfikacja prowizji. Przelew na rachunek składkowy ZUS
+    wymaga podziału: `--skladka` raz na każdy rodzaj składki z przelewu (np. `--skladka skladki_spoleczne_wlasciciela=1500,00
+    --skladka skladka_zdrowotna=500,00`). Suma kwot musi równać się całemu przelewowi co do grosza, inaczej odmowa bez zapisu.
+    Każdy rodzaj daje osobną wpłatę w ewidencji, a wszystkie należą do jednej decyzji. Odmowa podaje podpowiedź
+    z DRA za okres, jeśli DRA za ten miesiąc jest złożona. Wpłata
     ręczna o tym samym rodzaju, kwocie, dacie i okresie zostaje dowiązana, nie
     dublowana. Odmowę `bank.wplata_bliska` daje wpłata tego samego rodzaju, która
     zgadza się kwotą i datą naraz przy innym okresie, albo ma ten sam okres i zgadza

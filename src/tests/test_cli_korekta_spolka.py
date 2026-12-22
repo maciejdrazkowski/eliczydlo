@@ -180,6 +180,28 @@ def test_cli_koryguj_blad_ksiegowania_po_wysylce_wskazuje_domkniecie(spolka_plik
     assert "ODMOWA" not in wyjscie
 
 
+def _wstaw_zal_do_druku(sciezka_bazy: Path) -> int:
+    """Wystawiona ZAL w bazie, bo druk czyta z niej termin dosyłki po `faktura_id` (brak wiersza to odmowa)."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO faktura_sprzedazy (
+                numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+                sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
+                netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+            ) VALUES ('ZAL/2027/9', 2027, 9, '2027-03-10', '2027-03-10', ?, ?, 'Gmina Testowa', 'vat',
+                      '1000.00', '230.00', '1230.00', 'przyjeta', 'online',
+                      '20_BIEZACE/2027/sprzedaz/ZAL_2027_9.xml')
+            """,
+            (NIP_TESTOWY, _NIP_ODBIORCY),
+        )
+        conn.commit()
+        return int(cur.lastrowid or 0)
+    finally:
+        conn.close()
+
+
 def test_druk_wystawienia_zal_pokazuje_ostrzezenia_jak_faktura(spolka_pliki, capsys):
     """C157#4: `faktury zaliczka` i `faktury rozliczenie` drukują te same ostrzeżenia z wystawienia co
     `faktury wystaw`: biała lista, sekrety, VAT UE, termin wystawienia i limit zwolnienia. Przed poprawką
@@ -189,11 +211,12 @@ def test_druk_wystawienia_zal_pokazuje_ostrzezenia_jak_faktura(spolka_pliki, cap
     from eliczydlo.__main__ import _wypisz_naglowek_wystawienia
 
     _plik, sciezka_bazy = spolka_pliki
+    faktura_id = _wstaw_zal_do_druku(sciezka_bazy)
     wystawienie = SimpleNamespace(
         numer="ZAL/2027/9",
         status="przyjeta",
         nr_ksef=None,
-        faktura_id=999,
+        faktura_id=faktura_id,
         sciezka_upo=None,
         ostrzezenia_bialej_listy=("rachunek spoza białej listy",),
         ostrzezenia_bezpieczenstwa=("sekret w treści",),

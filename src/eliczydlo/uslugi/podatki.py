@@ -1079,7 +1079,7 @@ def usun_wplate(
         # jej usunąć, a surowy błąd SQLite nie mówi, co zrobić. Jedyną drogą jest
         # cofnięcie decyzji, które usuwa wpłatę utworzoną albo tylko odpina dowiązaną.
         z_decyzji = conn.execute(
-            "SELECT pozycja_id FROM bank_propozycja_decyzja WHERE wplata_id = ?", (id_wplaty,)
+            "SELECT pozycja_id FROM bank_propozycja_wplata WHERE wplata_id = ?", (id_wplaty,)
         ).fetchone()
         if z_decyzji is not None:
             raise NieprawidloweDaneError(
@@ -1177,15 +1177,7 @@ def przeklasyfikuj_zaliczke_na_ryczalt(
                 "CO ZROBIĆ: zmiana podstawy zeznania wymaga korekty zeznania poza programem.",
                 kod="podatki.wplata_zlozone_zeznanie",
             )
-        decyzja = conn.execute(
-            "SELECT rodzaj_wplaty FROM bank_propozycja_decyzja WHERE wplata_id = ?", (id_wplaty,)
-        ).fetchone()
         wplaty.zmien_rodzaj(conn, id_wplaty, wplaty.RODZAJ_ZALICZKA_RYCZALTU)
-        if decyzja is not None:
-            conn.execute(
-                "UPDATE bank_propozycja_decyzja SET rodzaj_wplaty = ? WHERE wplata_id = ?",
-                (wplaty.RODZAJ_ZALICZKA_RYCZALTU, id_wplaty),
-            )
         stan_przed = _stan_wplaty_dziennika(wplata)
         stan_po = {**stan_przed, "rodzaj": wplaty.RODZAJ_ZALICZKA_RYCZALTU}
         dziennik.zapisz(

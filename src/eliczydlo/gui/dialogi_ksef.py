@@ -1759,6 +1759,10 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         self._pole_konto_zaliczek.setPlaceholderText("np. 221 (tylko faktura zaliczkowa ZAL)")
         self._pole_zaliczki = QLineEdit()
         self._pole_zaliczki.setPlaceholderText("id zaliczek tego dostawcy, po przecinku (tylko faktura końcowa)")
+        self._checkbox_nie_rozlicza = QCheckBox("Ta faktura nie rozlicza zaliczek tego dostawcy (dotyczy innej dostawy)")
+        self._checkbox_w_biezacym_okresie = QCheckBox(
+            "Dzień wykonania leży w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym (tylko faktura w złotych)"
+        )
 
         self._data_termin = PoleDatyBezWartosciPoczatkowej()
 
@@ -1784,6 +1788,8 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         formularz.addRow("Konto kosztu:", self._pole_konto_kosztu)
         formularz.addRow("Konto zaliczek:", self._pole_konto_zaliczek)
         formularz.addRow("Zaliczki do rozliczenia (id):", self._pole_zaliczki)
+        formularz.addRow("Nie rozlicza zaliczek:", self._checkbox_nie_rozlicza)
+        formularz.addRow("Okres bieżący:", self._checkbox_w_biezacym_okresie)
         formularz.addRow("Termin płatności:", self._data_termin)
         formularz.addRow("Prawo do odliczenia VAT:", self._combo_odliczenie)
         formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
@@ -1846,6 +1852,14 @@ class ZadekretujFaktureZakupuDialog(QDialog):
     def konto_zaliczek(self) -> str | None:
         return self._pole_konto_zaliczek.text().strip() or None
 
+    def nie_rozlicza_zaliczek(self) -> bool:
+        """Decyzja, że ta faktura nie rozlicza zaliczek. Usługa odmawia, gdy zaliczki są też wskazane."""
+        return self._checkbox_nie_rozlicza.isChecked()
+
+    def w_biezacym_okresie(self) -> bool:
+        """Decyzja, że dzień wykonania w zamkniętym okresie zaksięguje się datą wystawienia w okresie bieżącym."""
+        return self._checkbox_w_biezacym_okresie.isChecked()
+
     def zaliczki(self) -> tuple[int, ...]:
         """Id zaliczek do rozliczenia. Zły zapis to `NieprawidloweDaneError`, jak przy proporcji."""
         return parsuj_liste_id(self._pole_zaliczki.text())
@@ -1892,10 +1906,13 @@ class ZadekretujFaktureSprzedazyDialog(QDialog):
         self._pole_konto_przychodu.setPlaceholderText("np. 700")
 
         self._data_termin = PoleDatyBezWartosciPoczatkowej()
+        self._forma_zaplaty = QComboBox()
+        self._forma_zaplaty.addItems(["", "rachunek", "kasa", "mpp"])
 
         formularz = QFormLayout()
         formularz.addRow("Konto przychodu:", self._pole_konto_przychodu)
         formularz.addRow("Termin płatności:", self._data_termin)
+        formularz.addRow("Forma zapłaty zaliczki (tylko ZAL):", self._forma_zaplaty)
 
         self._przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -1924,6 +1941,10 @@ class ZadekretujFaktureSprzedazyDialog(QDialog):
 
     def konto_przychodu(self) -> str:
         return self._pole_konto_przychodu.text().strip()
+
+    def forma_zaplaty(self) -> str:
+        """Forma zapłaty zaliczki; pusta dla faktur innych niż ZAL. Przy ZAL usługa odmawia pustej."""
+        return self._forma_zaplaty.currentText()
 
     def termin(self) -> date:
         wybrany = self._data_termin.wartosc()
