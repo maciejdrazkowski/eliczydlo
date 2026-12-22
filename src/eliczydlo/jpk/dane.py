@@ -749,7 +749,7 @@ def zbierz(
                 tp=False,
                 kwoty=kwoty,
                 kod_kraju_tin=w["kod_kraju_tin"],
-                bfk=True,
+                znacznik="BFK",
             )
         )
 
@@ -812,7 +812,7 @@ def zbierz(
                 tp=False,
                 kwoty=kwoty_sprzedazy,
                 kod_kraju_tin=p["kraj"] if p["rodzaj"] == "wnt" else None,
-                bfk=True,
+                znacznik="DI",
             )
         )
         if p["rodzaj"] == "wnt" and p["prawo_do_odliczenia"] == "pelne":
@@ -830,7 +830,7 @@ def zbierz(
                     srodek_trwaly=False,
                     kwoty={"k_42": _dec(p["k_42"]), "k_43": _dec(p["k_43"])},
                     kod_kraju_tin=p["kraj"],
-                    bfk=True,
+                    znacznik="DI",
                 )
             )
 
