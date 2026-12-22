@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- PIT-36: stan cywilny `slub_w_trakcie_roku` (okno, strona, CLI) dla małżeństwa zawartego w trakcie roku zamiast odmowy: ulga na jedno dziecko liczy się z progu 56 000 zł od dochodu podatnika, rozliczenie osobne nie wymaga dochodu małżonka, a wspólne zeznanie nadal wymaga jego danych (migracja 0411).
 - Spółka cywilna: zmiana wspólnika (koniec udziału, poprawka udziału albo daty) odmawia tylko, gdy dotyka miesięcy już policzonych zaliczek. Koniec 30.06 po zaliczkach za styczeń-maj przechodzi, a odmowa podaje polecenie `spolka zaliczki cofnij --miesiac RRRR-MM`, od którego zaczyna się cofanie.
 - Składki wspólnika w miesiącu po zakończeniu JDG, który obejmuje okres wspólnika, liczą się jak przy tytule `wspolnik` (także przy tytule `jdg` albo bez tytułu). Wcześniej zbiega już nie ma, a odliczenie dawało zero albo odmowę.
 - e-Sprawozdanie w załączniku nr 5 powstaje, gdy status małej jednostki jest pewny, a niepewne jest tylko to, czy jednostka jest mikro (np. aktywa przekraczają próg mikro w jednym roku). Załącznik nr 4 i niepewna mała nadal odmawiają z podaniem przyczyny.

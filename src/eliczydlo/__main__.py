@@ -19488,14 +19488,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ma pozycji; bez flagi zostaje wartość zapisana wcześniej, a brak wartości to odmowa zeznania",
     )
     pit36_dane_parser.add_argument(
-        "--stan-cywilny", choices=["malzenstwo_caly_rok", "inny"], default=None,
-        help="stan cywilny za rok: malzenstwo_caly_rok (w małżeństwie przez cały rok) albo inny; bez flagi "
-        "zostaje wartość zapisana wcześniej, a ulga na dzieci bez stanu odmawia",
+        "--stan-cywilny", choices=["malzenstwo_caly_rok", "slub_w_trakcie_roku", "inny"], default=None,
+        help="stan cywilny za rok: malzenstwo_caly_rok (w małżeństwie przez cały rok), slub_w_trakcie_roku "
+        "(małżeństwo zawarte w trakcie roku) albo inny; bez flagi zostaje wartość zapisana wcześniej, "
+        "a ulga na dzieci bez stanu odmawia",
     )
     pit36_dane_parser.add_argument(
         "--malzonek-osobno-dochod", default=None,
         help="dochód przed składkami małżonka rozliczającego się osobno, zł z groszami (wymaga stanu "
-        "malzenstwo_caly_rok i bez wspólnego małżonka)",
+        "malzenstwo_caly_rok albo slub_w_trakcie_roku i bez wspólnego małżonka; do progu wchodzi tylko przy "
+        "malzenstwo_caly_rok)",
     )
     pit36_dane_parser.add_argument(
         "--malzonek-osobno-skladki-spoleczne", default=None,
