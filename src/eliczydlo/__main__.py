@@ -13352,7 +13352,7 @@ def _polecenie_ryczalt_skoryguj(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
-        korekta = uslugi_ryczalt.skoryguj_przychod(
+        korekty = uslugi_ryczalt.skoryguj_przychod(
             conn,
             kontekst=_kontekst(cfg, f"ryczalt: korekta wpisu {args.id}"),
             id_wpisu=args.id,
@@ -13367,11 +13367,12 @@ def _polecenie_ryczalt_skoryguj(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(
-        f"Zapisano korektę {korekta.id} wpisu {korekta.korygowany_id}: uzyskanie "
-        f"{korekta.data_uzyskania.isoformat()}, punkt {korekta.punkt}, kwota {korekta.kwota}, "
-        f"dowód {korekta.numer_dowodu}."
-    )
+    print(uslugi_ryczalt.tekst_korekty(korekty))
+    for w in korekty:
+        print(
+            f"  nr {w.id}: uzyskanie {w.data_uzyskania.isoformat()}, punkt {w.punkt}, "
+            f"stawka {w.stawka_procent} %, kwota {w.kwota}, dowód {w.numer_dowodu}."
+        )
     return 0
 
 

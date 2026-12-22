@@ -497,9 +497,10 @@ def skoryguj_przychod(
     data_uzyskania: date,
     data_wpisu: date,
     dzisiaj: date,
-) -> PrzychodRyczaltu:
+) -> tuple[PrzychodRyczaltu, ...]:
     """Wpis korygujący `id_wpisu`. Kwotę podaje się dodatnią, a program zapisuje ją ze
-    znakiem minus, z punktem i stawką wpisu korygowanego. Korekta może mieć datę uzyskania
+    znakiem minus, z punktem i stawką wpisu korygowanego. Przy podziale punktu 4 zwraca wiersz na każdą stawkę,
+    z której zeszła kwota. Korekta może mieć datę uzyskania
     w dowolnym roku (wiersz trafia do pliku roku swojej daty uzyskania), ale nie wcześniejszą niż
     wpis korygowany. Odmawia przed zapisem, gdy: wpisu nie ma albo jest korektą, data uzyskania
     jest przed datą wpisu, korekta przekroczyłaby to, co zostało z wpisu po wcześniejszych
@@ -604,8 +605,25 @@ def skoryguj_przychod(
                         bez_kontrahenta=dane_wpisu.bez_kontrahenta,
                     )
                 )
-    # Wszystkie wiersze podziału niosą wpis korygowany, więc pierwszy zapisany wiersz wystarcza jako wynik.
-    return zapisane[0]
+    return tuple(zapisane)
+
+
+def tekst_korekty(zapisane: tuple[PrzychodRyczaltu, ...]) -> str:
+    """Komunikat po korekcie, ten sam w CLI, oknie i na stronie. Korekta punktu 4 rozkłada się na wiersze stawek
+    (art. 12 ust. 1 pkt 4), więc komunikat podaje łączną kwotę i rozbicie na stawki, a nie pojedynczy wiersz."""
+    wpis = zapisane[0].korygowany_id
+    razem = -_suma_kwot(zapisane)
+    if len(zapisane) == 1:
+        return f"Zapisano korektę nr {zapisane[0].id} wpisu nr {wpis} na kwotę {formatuj_kwote(razem)}."
+    po_stawkach: dict[str, Decimal] = {}
+    for w in zapisane:
+        po_stawkach[w.stawka_procent] = po_stawkach.get(w.stawka_procent, Decimal("0")) - w.kwota
+    rozbicie = "; ".join(f"{stawka.replace('.', ',')} % z {formatuj_kwote(kwota)}" for stawka, kwota in po_stawkach.items())
+    numery = ", ".join(str(w.id) for w in zapisane)
+    return (
+        f"Zapisano korektę wpisu nr {wpis} na kwotę {formatuj_kwote(razem)}, podzieloną między stawki punktu 4: "
+        f"{rozbicie} (wiersze korekty nr {numery})."
+    )
 
 
 def _dane_kontrahenta(

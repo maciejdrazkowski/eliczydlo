@@ -161,7 +161,8 @@ def _skoryguj(
     data_wpisu=date(2026, 3, 5),
     dzisiaj=DZISIAJ,
 ):
-    return uslugi_ryczalt.skoryguj_przychod(
+    # Te testy korygują wpis bez podziału punktu 4, więc korekta to dokładnie jeden wiersz.
+    (wiersz,) = uslugi_ryczalt.skoryguj_przychod(
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=id_wpisu,
@@ -171,6 +172,7 @@ def _skoryguj(
         data_wpisu=data_wpisu,
         dzisiaj=dzisiaj,
     )
+    return wiersz
 
 
 def _cel_w_pliku(sciezka) -> str:

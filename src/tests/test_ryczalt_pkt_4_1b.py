@@ -186,7 +186,7 @@ def test_korekta_dziedziczy_flage_i_stawke_punktu_4(baza):
     _cfg, conn = baza
     oryginal = _wpisz(conn, data=date(2027, 1, 5), kwota="100000", punkt="4", dowod="FV/a")
     wpis = _wpisz(conn, data=date(2027, 2, 5), kwota="10000", punkt="4", dowod="FV/b", powiazany=True)
-    korekta = uslugi_ryczalt.skoryguj_przychod(
+    (korekta,) = uslugi_ryczalt.skoryguj_przychod(
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=wpis.id,
@@ -294,6 +294,34 @@ def test_korekta_pkt_4_limit_liczy_sie_od_wpisu_i_od_wiersza_zdjecia(baza):
         (wpis_a.id, wpis_b.id, Decimal("-30000"), "12.5"),
         (wpis_b.id, wpis_b.id, Decimal("-20000"), "12.5"),
     }
+
+
+def test_korekta_pkt_4_komunikat_podaje_kwote_lacznie_i_rozbicie_na_stawki(baza):
+    # Ręcznie: 90 000 zł (8,5 %), 10 000 zł (8,5 %), 20 000 zł (12,5 %, nadwyżka). Korekta pierwszego o 50 000 zł:
+    # 20 000 zł zdejmuje wiersz 12,5 %, 30 000 zł wiersz 8,5 %. Komunikat podaje 50 000 zł łącznie i oba rozbicia.
+    _cfg, conn = baza
+    pierwszy = _wpisz(conn, data=date(2026, 1, 10), kwota="90000", punkt="4", dowod="FV/a")
+    _wpisz(conn, data=date(2026, 2, 5), kwota="10000", punkt="4", dowod="FV/b")
+    _wpisz(conn, data=date(2026, 2, 20), kwota="20000", punkt="4", dowod="FV/c")
+
+    korekty = uslugi_ryczalt.skoryguj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=pierwszy.id,
+        kwota=Decimal("50000"),
+        numer_dowodu="FV/a-k",
+        data_uzyskania=date(2026, 3, 5),
+        data_wpisu=date(2026, 3, 5),
+        dzisiaj=DZISIAJ_2027,
+    )
+    assert [(w.kwota, w.stawka_procent) for w in korekty] == [(Decimal("-20000"), "12.5"), (Decimal("-30000"), "8.5")]
+    assert uslugi_ryczalt.tekst_korekty(korekty) == (
+        f"Zapisano korektę wpisu nr {pierwszy.id} na kwotę 50000,00, podzieloną między stawki punktu 4: "
+        f"12,5 % z 20000,00; 8,5 % z 30000,00 (wiersze korekty nr {korekty[0].id}, {korekty[1].id})."
+    )
+    assert uslugi_ryczalt.tekst_korekty((korekty[1],)) == (
+        f"Zapisano korektę nr {korekty[1].id} wpisu nr {pierwszy.id} na kwotę 30000,00."
+    )
 
 
 def test_korekta_pkt_4_w_pozniejszym_roku_schodzi_ze_stawki_wpisu(baza):

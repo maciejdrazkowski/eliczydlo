@@ -12294,8 +12294,8 @@ def skoryguj_przychod_ryczalt(
     data_uzyskania: date,
     data_wpisu: date | None = None,
     kontekst: Kontekst,
-) -> uslugi_ryczalt.PrzychodRyczaltu:
-    """Korekta wpisu ewidencji: osobny wiersz z kwotą ujemną, wskazujący `id_wpisu`.
+) -> tuple[uslugi_ryczalt.PrzychodRyczaltu, ...]:
+    """Korekta wpisu ewidencji: wiersze z kwotą ujemną, wskazujące `id_wpisu` (przy podziale punktu 4 jeden na stawkę).
     `kwota` to dodatnia kwota korekty jako tekst z formularza; program zapisuje ją
     ze znakiem minus. Okno, strona i CLI `ryczalt przychod skoryguj` wołają tę samą usługę."""
     dzisiaj = date.today()
