@@ -12,6 +12,7 @@ MUTACJA-DOWOD: w `web/trasy/vat_jpk.py::korekty_pojazd` usunięcie `bool(przebie
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -130,8 +131,8 @@ def test_pojazd_z_formularza_z_szacunkiem_zapisuje_zrodlo_szacunku(klient, csrf_
 
 @pokrywa_mutacje("zapisz_dane_srodka_vat")
 def test_dwa_kolejne_zapisy_danych_srodka_z_nowym_tokenem_oba_zapisane(klient, csrf_sesji, baza_ksiegowa):
-    # Dwa środki z dwoma różnymi zestawami danych. Po pierwszym zapisie odpowiedź niesie nowy token (hx-swap-oob)
-    # i drugi zapis idzie tym tokenem. Bez odnowienia drugi zapis dostałby stary wynik i nic by nie zapisał.
+    # Dwa środki z dwoma różnymi zestawami danych. Po pierwszym zapisie strona jest wczytywana ponownie i drugi
+    # zapis idzie tokenem z tej strony, nie z odpowiedzi. Stary token został zużyty pierwszym zapisem.
     # Ręcznie: 100 000 zł netto i 23 000 zł VAT to nieruchomość (tak), a 5 000 zł netto i 1 150 zł VAT poniżej
     # progu 15 000 zł, bez rodzaju i z samym rokiem.
     pierwsza = _dodaj_fakture_zakupu(
@@ -156,9 +157,11 @@ def test_dwa_kolejne_zapisy_danych_srodka_z_nowym_tokenem_oba_zapisane(klient, c
     )
     assert pierwszy.status_code == 200, pierwszy.text
     assert "Dane środka zapisane" in pierwszy.text
-    znacznik = 'id="tok-wynik-korekty-dane" name="token_operacji" value="'
-    assert znacznik in pierwszy.text and 'hx-swap-oob="true"' in pierwszy.text
-    nowy_token = pierwszy.text.split(znacznik, 1)[1].split('"', 1)[0]
+    strona = klient.get("/vat-jpk")
+    assert strona.status_code == 200
+    token = re.search(r'id="tok-wynik-korekty-dane" name="token_operacji" value="([^"]+)"', strona.text)
+    assert token is not None
+    nowy_token = token.group(1)
     assert nowy_token != TOKEN
 
     drugi = klient.post(

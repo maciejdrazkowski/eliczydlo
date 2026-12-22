@@ -726,7 +726,6 @@ def korekty_dane_srodka(
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-korekty-dane",
     )
 
 
