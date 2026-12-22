@@ -306,7 +306,8 @@ def test_ulga_na_zle_dlugi_bez_terminu_nie_zapisuje_korekty(klient, csrf_sesji, 
 def test_ulga_na_zle_dlugi_z_formularza_zapisuje_wiersz_w_okresie_z_terminu(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
     # Faktura z 29.01.2026: netto 1 000,00 zł, VAT 230,00 zł (23 %), brutto 1 230,00 zł, nabywca NIP czynny na wykazie.
     # Termin płatności 2.02.2026 z XML. 90 dni od terminu: luty 26 dni (do 28.02), marzec 31, kwiecień 30, maj 3,
-    # czyli koniec 3.05.2026, więc ulga wchodzi w deklaracji za 2026-05: netto -1 000,00 zł, VAT -230,00 zł.
+    # czyli koniec 3.05.2026, więc ulga wchodzi w deklaracji za 2026-05: netto 1 000,00 zł, VAT 230,00 zł w rejestrze
+    # (minus nadaje dopiero deklaracja, `_sprzedaz_zle_dlugi`).
     # Test zakłada uruchomienie po 3.05.2026 (strona podaje dzień dzisiejszy).
     monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 2, 2))
     faktura = _dodaj_fakture_sprzedazy(baza_ksiegowa, data="2026-01-29")
@@ -328,8 +329,9 @@ def test_ulga_na_zle_dlugi_z_formularza_zapisuje_wiersz_w_okresie_z_terminu(klie
     wiersze = baza_ksiegowa.execute(
         "SELECT stawka, okres, netto, vat FROM rejestr_vat_zle_dlugi WHERE faktura_sprzedazy_id = ?", (faktura,)
     ).fetchall()
+    # Tabela trzyma wartości bezwzględne ulgi; minus wchodzi do deklaracji przy odczycie (`_sprzedaz_zle_dlugi`).
     assert [(w[0], w[1], Decimal(w[2]), Decimal(w[3])) for w in wiersze] == [
-        ("23", "2026-05", Decimal("-1000.00"), Decimal("-230.00")),
+        ("23", "2026-05", Decimal("1000.00"), Decimal("230.00")),
     ]
 
 

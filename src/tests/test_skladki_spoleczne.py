@@ -1242,6 +1242,7 @@ def test_cli_mzp_podstawa_od_uzytkownika(tmp_path: Path, capsys):
             "--dochod", "60000",
             "--przychod", "100000",
             "--dni", "365",
+            "--skladki-w-kup", "0",
         ]
     )
 
@@ -1283,6 +1284,7 @@ def test_cli_mzp_podstawa_rok_niezamkniety_odmowa(tmp_path: Path, capsys):
             "podatki", "mzp-podstawa",
             "--rok", "2026",
             "--forma", "skala",
+            "--skladki-w-kup", "0",
         ]
     )
 

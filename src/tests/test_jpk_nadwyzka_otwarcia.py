@@ -5,13 +5,16 @@ wpis kwartalny 2 500 zł. Bez poprawki (stary `_p62_poprzedniej_deklaracji`, P_3
 deklaracja w programie) każdy test poniżej jest czerwony: brak wyjątku, brak funkcji zapisu albo zła kwota.
 """
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.podatki import profil as podatki_profil
 
 
 @pytest.fixture
@@ -74,3 +77,61 @@ def test_zly_okres_i_kwota_ujemna_odmawiaja_przed_zapisem(conn):
     with pytest.raises(NieprawidloweDaneError):
         jpk_dane.zapisz_nadwyzke_otwarcia(conn, "2026-04", Decimal("-1"))
     assert jpk_dane.nadwyzka_otwarcia(conn, "2026-04") is None
+
+
+class _CfgStartu:
+    """Konfiguracja z samą datą startu działalności. Profil podatkowy pokrywa okresy testu,
+    więc status VAT z configu nie jest czytany."""
+
+    def __init__(self, data_rozpoczecia):
+        self._data = data_rozpoczecia
+
+    @property
+    def data_rozpoczecia(self):
+        if self._data is None:
+            raise KonfiguracjaError(
+                "config.toml [dzialalnosc] data_rozpoczecia nie jest ustawiona.", kod="konfiguracja.data_rozpoczecia"
+            )
+        return self._data
+
+
+def _profil_czynny_od(conn, od):
+    with transakcja(conn):
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=od,
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            metoda_kasowa=False,
+            kod_urzedu_skarbowego="1471",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
+
+
+def test_firma_od_pierwszego_dnia_okresu_ma_p39_zero_bez_wpisu(conn):
+    _profil_czynny_od(conn, date(2026, 4, 1))
+    dane = jpk_dane.zbierz(conn, "2026-04", cfg=_CfgStartu(date(2026, 4, 1)))
+    assert dane.p_39_nadwyzka_z_poprzedniej == Decimal("0")
+    assert jpk_dane.nadwyzka_otwarcia(conn, "2026-04") is None
+
+
+def test_firma_od_pierwszego_kwartalu_ma_p39_zero_w_deklaracji_kwartalnej(conn):
+    _profil_czynny_od(conn, date(2026, 4, 1))
+    dane = jpk_dane.zbierz_kwartal(conn, "2026-06", cfg=_CfgStartu(date(2026, 4, 1)))
+    assert dane.kwartal_dane.p_39_nadwyzka_z_poprzedniej == Decimal("0")
+
+
+def test_firma_starsza_bez_deklaracji_odmawia_jpk_bez_zgadywania(conn):
+    _profil_czynny_od(conn, date(2026, 1, 1))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        jpk_dane.zbierz(conn, "2026-04", cfg=_CfgStartu(date(2026, 1, 1)))
+    assert blad.value.kod == "jpk.brak_nadwyzki_otwarcia"
+
+
+def test_nieznana_data_startu_nie_daje_zera(conn):
+    _profil_czynny_od(conn, date(2026, 4, 1))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        jpk_dane.zbierz(conn, "2026-04", cfg=_CfgStartu(None))
+    assert blad.value.kod == "jpk.brak_nadwyzki_otwarcia"

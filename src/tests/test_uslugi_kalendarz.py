@@ -283,8 +283,10 @@ def test_zapisz_kalendarz_odmawia_bez_pliku(
 def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) -> None:
     """Spółka założona procedurą startu (jak w
     `test_uslugi_skrzynka_spolka.py`): bez okresu obrotowego i bez
-    kartoteki CIT. Config startu mówi „niezarejestrowany", więc VAT nie
-    dotyczy i reguły JPK nie ma; DRA i PIT-36L spółka nie ma z natury.
+    kartoteki CIT. Szablon startu zostawia status VAT pusty (do uzupełnienia,
+    `uslugi.inicjacja`), więc test ustawia w configu „niezarejestrowany”: dopiero
+    wtedy VAT nie dotyczy i reguły JPK nie ma. Pusty status to nieznany
+    obowiązek, a program go nie zgaduje (reguła JPK zostaje). DRA i PIT-36L spółka nie ma z natury.
     Reguła KSeF z 31.12 (`_terminy_zmian_ksef`) jest uwiązana na grudzień,
     więc pętla musi próbkować każdy miesiąc okresu, żeby ją zobaczyć.
 
@@ -300,7 +302,12 @@ def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) 
         data_rozpoczecia=date(2026, 1, 1),
         forma_prawna="sp_zoo",
     )
-    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    plik = wynik.plik_config
+    plik.write_text(
+        plik.read_text(encoding="utf-8").replace('status_vat = ""', 'status_vat = "niezarejestrowany"', 1),
+        encoding="utf-8",
+    )
+    cfg = core_config.wczytaj(sciezka_config=plik)
     assert cfg.rodzaj_ksiegi == "ksiegi_handlowe"
     conn = db.polacz(wynik.sciezka_bazy)
     try:

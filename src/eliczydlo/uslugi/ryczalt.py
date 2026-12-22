@@ -435,7 +435,8 @@ def _podzial_korekty_pkt_4(
     (wpis pierwotny, kwota dodatnia do zdjęcia)."""
     rok = data_uzyskania.year
     prog = podatki_ryczalt.prog_pkt_4(data_uzyskania)
-    niska = podatki_ryczalt.stawka_niska_pkt_4(data_uzyskania)
+    # Stawka z rejestru to ułamek (0,085), a `stawka_procent` wiersza to procent ("8.5"): porównujemy w procentach.
+    niska = podatki_ryczalt.stawka_niska_pkt_4(data_uzyskania) * 100
     suma = _suma_pkt_4_roku(conn, rok, date(rok, 12, 31))
     ponad_przed = max(suma - prog, Decimal("0"))
     ponad_po = max(suma - kwota - prog, Decimal("0"))
@@ -534,6 +535,8 @@ def skoryguj_przychod(
                 czesci = [(wpis, kwota)]
             # Kolumny 5-7 opisują dowód korygujący, ten sam dla każdego wiersza podziału, a wystawiony
             # do faktury wpisu korygowanego. Dlatego niosą jego deklarację, nie wiersza, z którego schodzi stawka.
+            # Cecha najmu idzie z wpisu korygowanego: korekta zmniejsza ten przychód, a stawka z podziału tylko
+            # wskazuje pasmo progu, z którego schodzi kwota.
             dane_wpisu = DaneKontrahenta(
                 nr_ksef=wpis.nr_ksef,
                 kraj=wpis.kontrahent_kraj,
@@ -552,7 +555,7 @@ def skoryguj_przychod(
                     stawka_procent=pierwotny.stawka_procent,
                     korygowany_id=pierwotny.id,
                     podmiot_powiazany=pierwotny.podmiot_powiazany,
-                    najem_prywatny=pierwotny.najem_prywatny,
+                    najem_prywatny=wpis.najem_prywatny,
                     dane_kontrahenta=dane_wpisu,
                 )
                 dziennik.zapisz(
@@ -578,7 +581,7 @@ def skoryguj_przychod(
                         stawka_procent=pierwotny.stawka_procent,
                         korygowany_id=pierwotny.id,
                         podmiot_powiazany=pierwotny.podmiot_powiazany,
-                        najem_prywatny=pierwotny.najem_prywatny,
+                        najem_prywatny=wpis.najem_prywatny,
                         nr_ksef=dane_wpisu.nr_ksef,
                         kontrahent_kraj=dane_wpisu.kraj,
                         kontrahent_id=dane_wpisu.identyfikator,
@@ -1208,16 +1211,16 @@ def _termin_zaliczki_kwartalnej(rok: int, kwartal: int) -> date:
     return date(rok, 3 * kwartal + 1, 20)
 
 
-def _przychod_roku_bez_korekt(conn: sqlite3.Connection, rok: int) -> Decimal:
-    """Przychód roku przed zmniejszeniami: wpisy bez korekt. Limit z art. 21 ust. 1b nie
-    uwzględnia kwot, o które przychody zmniejszono, a program nie rozróżnia korekt według
-    art. 11 ust. 4, 5, 8 i 9, więc żaden zapis korekty nie obniża sumy. Wynik jest wyższy albo
-    równy prawdziwemu, czyli odmowa pada częściej, nigdy wbrew przepisowi."""
-    rows = conn.execute(
-        "SELECT kwota FROM ryczalt_przychod WHERE korygowany_id IS NULL AND data_uzyskania BETWEEN ? AND ?",
-        (date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
-    ).fetchall()
-    return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
+def _przychod_roku_do_limitu(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Przychód roku z działalności do limitu z art. 21 ust. 1b: wpisy minus korekty wpisami (korekta niesie
+    kwotę ujemną). Najem prywatny (punkt 4 z cechą najmu, art. 6 ust. 1a) odpada, bo limit dotyczy przychodów
+    z działalności prowadzonej samodzielnie, a najem prywatny to najem składników majątku niezwiązanych
+    z działalnością gospodarczą. Punkt 4 bez ustalonej cechy odmawia (`_podzial_najmu`), bo bez niej nie wiadomo,
+    co odjąć od limitu.
+    Kwot zmniejszeń z art. 11 ust. 4, 5, 8 i 9 ustawa nie uwzględnia w limicie, a program nie prowadzi ich jako
+    osobnego rodzaju wpisu: korekta wpisem to zwykła korekta i obniża przychód roku."""
+    dzialalnosc, _najem = _podzial_najmu(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
+    return _suma_kwot(dzialalnosc)
 
 
 def _dzien_formy(conn: sqlite3.Connection, okres: str) -> date:
@@ -1271,12 +1274,12 @@ def _podstawa_wplat_kwartalnych(
     if not _przychod_roku_znany(conn, rok - 1):
         raise PodatkiError(
             f"Program nie zna całego przychodu za {rok - 1} r.: rok nie był w całości na ryczałcie z ewidencją "
-            "w programie. Limit 200 000 euro liczy przychody ze wszystkich źródeł (art. 21 ust. 1b), więc program "
-            "nie zgaduje sumy. Wpłaty kwartalne nie są przyznane, zostają miesięczne.",
+            "w programie. Limit 200 000 euro liczy przychody z działalności prowadzonej samodzielnie "
+            "(art. 21 ust. 1b), więc program nie zgaduje sumy. Wpłaty kwartalne nie są przyznane, zostają miesięczne.",
             kod="ryczalt.przychod_roku_poprzedniego_nieznany",
         )
     limit_zl = przelicz_na_zlote(_LIMIT_WPLAT_KWARTALNYCH_EURO, kurs_euro)
-    przychod = _przychod_roku_bez_korekt(conn, rok - 1)
+    przychod = _przychod_roku_do_limitu(conn, rok - 1)
     if przychod > limit_zl:
         raise PodatkiError(
             f"Przychód ryczałtu za {rok - 1} r. ({przychod} zł) przekracza 200 000 euro, czyli {limit_zl} zł "

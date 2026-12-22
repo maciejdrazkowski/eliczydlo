@@ -75,10 +75,36 @@ _POLA_FORMULARZA = (
     "zapisane wartości podstawiane do formularza, żeby ponowny zapis nie skasował pól pustych na ekranie; "
     "tylko odczyt, CLI nie ma formularza"
 )
+#: Zapis bajtów wgranych z okna albo strony do katalogu wejścia. CLI dostaje
+#: ścieżkę pliku, który już jest na dysku, i woła tę samą operację domenową,
+#: więc osobnego polecenia nie ma. To zapis, dlatego nie należy do `_TYLKO_OKNO`.
+_ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.eksport", "zapisz_wejscie_atomowo"): (
+        "zapis bajtów wgranych z okna i strony; CLI podaje ścieżkę do tej samej operacji domenowej"
+    ),
+}
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.kpir", "blokada_remanentu_koncowego"): (
+        "odczyt powodu blokady przycisku remanentu końcowego; tylko odczyt. "
+        "CLI dostaje tę samą odmowę przy zapisie remanentu."
+    ),
+    ("eliczydlo.uslugi.zamkniecie_okresu", "okres_obrotowy_miesiaca"): (
+        "odczyt okresu obrotowego, z którego adapter liczy zaliczkę CIT; tylko odczyt"
+    ),
+    ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
+        "lista wpłat zaliczki CIT do wskazania okresu na stronie; tylko odczyt. "
+        "CLI wskazuje okres po numerze wpłaty tą samą usługą `ustal_okres_wplaty_cit`."
+    ),
+    ("eliczydlo.uslugi.ksiegi", "miesiace_okresu"): (
+        "liczba miesięcy okresu w potwierdzeniu okna; rachunek na dwóch datach, bez bazy"
+    ),
     ("eliczydlo.uslugi.jpk", "sciezka_zapisanego_pliku"): (
         "odczyt ścieżki zapisanego pliku JPK z wiersza deklaracji (SELECT); tylko odczyt. Strona oddaje ten plik "
         "po odmowie generatora. CLI `jpk v7m` i `jpk v7k` podają tę samą ścieżkę w wyniku generacji."
+    ),
+    ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
+        "odczyt wpłat zaliczki CIT czekających na wskazanie okresu (SELECT). Okno i strona czytają ją przed "
+        "`ustal_okres_wplaty_cit`; CLI tej listy nie ma, więc ten wpis to jawny brak, a nie cicha dziura."
     ),
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
@@ -244,7 +270,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.ksef.widok", "faktury_zakupu_roku"): (
         "tabela faktur zakupu w oknie; CLI daje `rejestr-vat eksportuj-zakup`"
     ),
-    ("eliczydlo.ksiegi.model", "okres_dla_daty"): _POMOCNIK,
     ("eliczydlo.uslugi.backup", "stan_kopii"): (
         "kafle ekranu Backup; stan kopii sprawdza `backup sprawdz`, a "
         "gotowość crypt `backup zrzut --wyslij`"
@@ -661,8 +686,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przychody_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit4r"),
-        # `place pit11-pobierz` kopiuje wystawiony plik do wskazanego miejsca; okno ma ten sam przycisk.
-        (_MODUL_ADAPTERA, "plik_pit11"),
+        # `place pit11-pobierz` kopiuje wystawiony plik do wskazanego miejsca (zapis w adapterze, nie w CLI).
+        (_MODUL_ADAPTERA, "zapisz_plik_pit11"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_zaliczki"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36l"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36"),
@@ -824,7 +849,8 @@ def test_wznowienie_planu_domyka_droge_z_cli_przez_adapter():
 
 
 def test_kazda_funkcja_domenowa_adaptera_ma_droge_z_cli():
-    brak = {k: linia for k, linia in _brakujace_w_cli().items() if k not in _TYLKO_OKNO}
+    wyjatki = _TYLKO_OKNO.keys() | _ZAPIS_WEJSCIA_Z_BAJTOW.keys()
+    brak = {k: linia for k, linia in _brakujace_w_cli().items() if k not in wyjatki}
     assert not brak, (
         f"{len(brak)} funkcji domenowych woła okno (`{ADAPTER.name}`), a "
         "`__main__.py` nie woła ich wcale. Dopisz podpolecenie (reguła 9: z "
@@ -854,7 +880,7 @@ def test_wyjatki_nie_sa_nieaktualne():
     """Wpis w `_TYLKO_OKNO` dla funkcji, którą CLI już woła albo której
     okno już nie woła, to martwy wyjątek: lista ma nie kłamać."""
     brak = _brakujace_w_cli()
-    nieaktualne = sorted(k for k in _TYLKO_OKNO if k not in brak)
+    nieaktualne = sorted(k for k in (*_TYLKO_OKNO, *_ZAPIS_WEJSCIA_Z_BAJTOW) if k not in brak)
     assert not nieaktualne, nieaktualne
     assert all(powod.strip() for powod in _TYLKO_OKNO.values())
 
