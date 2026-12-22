@@ -2,7 +2,7 @@
 
 Każdy POST woła ten sam adapter co okno i CLI `ksiegi konto …`. Test sprawdza skutek w
 bazie (wiersz `konto`) i wpis w dzienniku zdarzeń; odmowa (brak daty, zły rodzaj) zostawia
-plan bez zmian. Każde kolejne zgłoszenie dostaje nowy token: ten sam oddałby wynik pierwszego.
+plan bez zmian. Kolejne zgłoszenie z innymi danymi tym samym tokenem to nowy zapis (skrót danych), a nie wynik pierwszego.
 """
 
 from __future__ import annotations

@@ -953,7 +953,7 @@ def test_jdg_lista_przed_rezydencja_pokazuje_pytanie_o_wyplate_z_umowy(
 
 
 # Wynik z wydrukiem, SHA-256 albo podatkiem nie przeładowuje widoku (inaczej ginie w odpowiedzi), a formularz
-# dostaje nowy token przez `odnow_token`, więc kolejne wysłanie z innymi danymi jest nowym zapisem.
+# zostaje przy tym samym tokenie, a kolejne wysłanie z innymi danymi jest nowym zapisem (skrót danych).
 
 
 @pokrywa_mutacje("zapisz_pit4r")

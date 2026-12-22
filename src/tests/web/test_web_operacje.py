@@ -118,7 +118,8 @@ def test_jednorazowo_odmowa_domeny_pokazuje_tresc(ustawienia):
 
     wynik, stan = operacje.jednorazowo(ustawienia, "test_odmowa", TOKEN, odmow)
     assert stan == "wykonano"
-    assert wynik == {"blad": "Miesiąc jest zamknięty."}
+    # Odmowa bez zwolnienia tokenu jest niepewna: zmienione dane z tym tokenem czekają na odświeżenie strony.
+    assert wynik == {"blad": "Miesiąc jest zamknięty.", "niepewny": True}
     # Powtórka dostaje tę samą odmowę.
     assert operacje.jednorazowo(ustawienia, "test_odmowa", TOKEN, odmow) == (wynik, "powtorka")
 
@@ -160,7 +161,105 @@ def test_jednorazowo_blad_programu_bez_tresci_wyjatku_i_z_logiem(ustawienia, cap
     with caplog.at_level(logging.ERROR):
         wynik, stan = operacje.jednorazowo(ustawienia, "test_blad", TOKEN, zepsuj)
     assert stan == "wykonano"
-    assert wynik == {"blad": "Błąd programu — szczegóły w logu."}
+    assert wynik == {"blad": "Błąd programu — szczegóły w logu.", "niepewny": True}
     assert "brak-klucza-tajny" not in wynik["blad"] and "KeyError" not in wynik["blad"]
     zapis = next(r for r in caplog.records if r.levelno == logging.ERROR)
     assert zapis.exc_info is not None and zapis.exc_info[0] is KeyError
+
+
+def test_blad_w_polowie_zmienione_dane_czekaja_na_odswiezenie(ustawienia):
+    """Operacja padła w połowie (`BazaError` może zostawić częściowy zapis). Zmienione dane z tym samym
+    tokenem nie wykonują się: odpowiedź każe odświeżyć stronę, a usługa nie jest wywołana drugi raz."""
+    from eliczydlo.bledy import BazaError
+
+    wywolania: list[str] = []
+
+    def baza():
+        wywolania.append("a")
+        raise BazaError("Zapis zatrzymany w połowie.")
+
+    wynik, stan = operacje.jednorazowo(ustawienia, "test_polowa", TOKEN, baza, skrot_danych="a" * 64)
+    assert stan == "wykonano" and wynik["niepewny"] is True
+
+    def nowa():
+        wywolania.append("b")
+        return {"tekst": "nie powinno się wykonać"}
+
+    odp, stan_drugi = operacje.jednorazowo(ustawienia, "test_polowa", TOKEN, nowa, skrot_danych="b" * 64)
+    assert stan_drugi == "w_toku"
+    assert odp == {"blad": operacje.BLOKADA_ZMIENIONYCH_DANYCH}
+    assert "Odśwież stronę" in odp["blad"]
+    assert wywolania == ["a"]
+
+
+def test_proba_w_toku_zmienione_dane_nie_wykonuja_sie(ustawienia):
+    """Pierwsza próba jeszcze trwa (rezerwacja bez zakończenia). Zmienione dane z tym samym tokenem dostają
+    409 z komunikatem o sprawdzeniu skutku, a usługa nie jest wywołana."""
+    from eliczydlo.konta import magazyn
+
+    rodzina = f"test_w_toku:{TOKEN}"
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        assert magazyn.zarezerwuj_token(conn, f"{rodzina}:{'a' * 64}", rodzina).stan == "nowy"
+    finally:
+        conn.close()
+
+    wywolania: list[str] = []
+
+    def nowa():
+        wywolania.append("b")
+        return {"tekst": "nie powinno się wykonać"}
+
+    odp, stan = operacje.jednorazowo(ustawienia, "test_w_toku", TOKEN, nowa, skrot_danych="b" * 64)
+    assert stan == "w_toku"
+    assert "Odśwież stronę" in odp["blad"]
+    assert wywolania == []
+
+
+def test_wystawienie_faktury_ze_zmieniona_trescia_nie_idzie_drugi_raz(ustawienia):
+    """Skutek w KSeF jest zewnętrzny, więc taka trasa nie przekazuje skrótu danych: sam token zamyka operację.
+    Zmieniona treść z tym tokenem to wtedy powtórka wyniku pierwszej próby, a usługa nie jest wołana."""
+    wywolania: list[str] = []
+
+    def wyslij():
+        wywolania.append("ksef")
+        return {"tekst": "Faktura przyjęta przez KSeF."}
+
+    pierwszy = operacje.jednorazowo(ustawienia, "test_ksef", TOKEN, wyslij)
+    assert pierwszy == ({"tekst": "Faktura przyjęta przez KSeF."}, "wykonano")
+
+    def wyslij_inna_tresc():
+        wywolania.append("ksef-2")
+        return {"tekst": "druga faktura"}
+
+    drugi = operacje.jednorazowo(ustawienia, "test_ksef", TOKEN, wyslij_inna_tresc)
+    assert drugi == (pierwszy[0], "powtorka")
+    assert wywolania == ["ksef"]
+
+
+def test_skrot_danych_plik_i_pole_wielokrotne_zmieniaja_skrot_a_csrf_i_token_nie():
+    """Skrót danych formularza (`zaleznosci._skrot_danych`): zmiana treści pliku i zmiana jednej wartości pola
+    wielokrotnego zmieniają skrót. Zmiana `csrf` i `token_operacji` go nie zmienia. Każde wywołanie dostaje
+    świeży plik, bo `_skrot_danych` czyta go do końca i przewija z powrotem na początek."""
+    import asyncio
+    import io
+
+    from starlette.datastructures import FormData, UploadFile
+    from starlette.requests import Request
+
+    from eliczydlo.web import zaleznosci
+
+    zakres = {"type": "http", "method": "POST", "path": "/test", "headers": [], "query_string": b""}
+
+    def skrot(pola_bez_pliku, bajty: bytes) -> str:
+        pola = [*pola_bez_pliku, ("plik", UploadFile(file=io.BytesIO(bajty), filename="zeznanie.xml"))]
+        return asyncio.run(zaleznosci._skrot_danych(Request(zakres), FormData(pola)))
+
+    def pola(csrf: str = "c1", token: str = TOKEN, zakres_skladek: tuple[str, ...] = ("emerytalne", "zdrowotne")):
+        return [("csrf", csrf), ("token_operacji", token), *(("zakres", z) for z in zakres_skladek)]
+
+    bazowy = skrot(pola(), b"<a/>")
+    assert skrot(pola(csrf="c2", token=TOKEN + "x"), b"<a/>") == bazowy
+    assert skrot(pola(zakres_skladek=("emerytalne", "inne")), b"<a/>") != bazowy
+    assert skrot(pola(), b"<b/>") != bazowy
+    assert skrot(pola(), b"<a/>") == bazowy

@@ -270,7 +270,7 @@ def test_wysylka_plikow_bez_potwierdzenia_nie_woła_adaptera(
 
 
 # Nazwa kopii, SHA-256, wynik PRAGMA i komunikat odtworzenia są tylko w odpowiedzi. Bez przeładowania
-# widok ich nie gubi, a formularz dostaje nowy token przez `odnow_token`.
+# widok ich nie gubi, a formularz zostaje przy tym samym tokenie (nowy zapis daje skrót danych).
 
 
 @pytest.mark.parametrize("ustawienia", ["cel_z_szyfrowaniem"], indirect=True)
