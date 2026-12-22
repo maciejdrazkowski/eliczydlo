@@ -91,6 +91,7 @@ if TYPE_CHECKING:
     from eliczydlo.uslugi.podatki import DaneEwidencjiWplat
     from eliczydlo.podatki.maly_podatnik import KursMalego
     from eliczydlo.podatki.zaliczki_sposob import PodstawaUproszczona
+    from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
 
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
@@ -5649,6 +5650,20 @@ def zatwierdz_dopasowanie(
         zaplata_mpp=zaplata_mpp,
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
     )
+
+
+def wiersze_roznic_do_poprawy(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[WierszDoPoprawy, ...]:
+    """Czytane przez okno, stronę i `bank roznica-kursowa lista`: ta sama lista wierszy. `cfg` nieużywane
+    (sygnatura jednolita z resztową ekranu Bank)."""
+    return uslugi_bank.wiersze_roznic_do_poprawy(conn)
+
+
+def popraw_kwote_roznicy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, roznica_id: int, *, kwota_waluty: str, kontekst: Kontekst
+) -> None:
+    """Poprawia kwotę w walucie faktury wiersza różnicy kursowej: CLI `bank roznica-kursowa popraw`,
+    okno i strona wołają tę samą usługę `uslugi.bank.popraw_kwote_roznicy`."""
+    uslugi_bank.popraw_kwote_roznicy(conn, roznica_id, parsuj_kwote(kwota_waluty), kontekst=kontekst)
 
 
 def oznacz_bez_dopasowania(

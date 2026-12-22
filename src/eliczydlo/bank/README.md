@@ -296,6 +296,17 @@ python -m eliczydlo bank dopasuj
     listę do ręcznego przejrzenia z uzasadnieniem każdego wiersza
     (`Kandydat.powod` albo "brak propozycji").
 
+python -m eliczydlo bank roznica-kursowa lista
+    Wiersze różnic kursowych z zapłat z rachunku w złotych (`kurs_platnosci IS NULL`): id wiersza, faktura,
+    data, kwota w walucie faktury. Ten sam odczyt co okno Bank i strona (`polecenia.wiersze_roznic_do_poprawy`).
+
+python -m eliczydlo bank roznica-kursowa popraw --wiersz ID --kwota-waluty KWOTA
+    Ustawia, ile w walucie faktury pokrywa zapłata (`uslugi.bank.popraw_kwote_roznicy`, ten sam zapis co okno
+    i strona). Migracja 0280 wpisała w tej kolumnie całe brutto faktury, więc starsze wiersze trzeba poprawić
+    kwotą z przelewu; program jej nie zgaduje. Poprawić można tylko ostatni wiersz faktury, a kwota nie może
+    przekroczyć tego, co zostało z faktury. Poprawka przelicza różnicę, storno starego wpisu KPiR i nowy wpis
+    w jednej transakcji; zerowa różnica zostawia samo storno. Zamknięty miesiąc odmawia bez zmiany.
+
 python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--kwota-waluty KWOTA] [--mpp tak|nie]
     Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     opcje wzajemnie wykluczające się. `--faktura-sprzedaz`/`--faktura-zakup`

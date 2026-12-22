@@ -99,6 +99,7 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.bank import (
     DecyzjaPropozycji,
+    WierszDoPoprawy,
     WynikDopasowania,
     WynikImportu,
     WynikRozstrzygniecia,
@@ -126,9 +127,12 @@ _POL_REGULA_USUN = "bank_regula_usun"
 _POL_IMPORT_CSV = "bank_import_csv"
 _POL_IMPORT_MT940 = "bank_import_mt940"
 _POL_EKSPORT_WYCIAGOW = "bank_eksport_wyciagow"
+_POL_ROZNICE = "bank_roznice"
+_POL_ROZNICA_POPRAW = "bank_roznica_popraw"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
 _KOLUMNY_NIEROZLICZONE = ("Data waluty", "Kwota", "Opis")
+_KOLUMNY_ROZNIC = ("Wiersz", "Faktura", "Data zapłaty", "Pokryte w walucie faktury")
 _KOLUMNY_DO_PRZEJRZENIA = ("Kwota", "Opis", "Podpowiedź programu")
 _KOLUMNY_PROPOZYCJI = ("Data", "Kwota", "Opis", "Propozycja")
 _KOLUMNY_DECYZJI = ("Data", "Kwota", "Opis", "Decyzja", "Wpłata")
@@ -710,6 +714,23 @@ class EkranBank(QWidget):
         pasek_regul.addStretch()
         karta_regul.uklad.addLayout(pasek_regul)
 
+        # --- różnice kursowe: kwota w walucie faktury (poprawka wierszy po migracji 0280) ---
+        self._wiersze_roznic: tuple[WierszDoPoprawy, ...] = ()
+        self._tabela_roznic = QTableWidget(0, len(_KOLUMNY_ROZNIC))
+        self._tabela_roznic.setHorizontalHeaderLabels(_KOLUMNY_ROZNIC)
+        zastosuj_wyglad_tabeli(self._tabela_roznic)
+        self._tabela_roznic.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._tabela_roznic.itemSelectionChanged.connect(self._selekcja_roznic_zmieniona)
+        self._przycisk_popraw_roznice = QPushButton("Popraw kwotę…")
+        self._przycisk_popraw_roznice.setEnabled(False)
+        self._przycisk_popraw_roznice.clicked.connect(self._popraw_roznice)
+        karta_roznic = Karta("Różnice kursowe: kwota w walucie faktury")
+        karta_roznic.dodaj(self._tabela_roznic)
+        pasek_roznic = QHBoxLayout()
+        pasek_roznic.addWidget(self._przycisk_popraw_roznice)
+        pasek_roznic.addStretch()
+        karta_roznic.uklad.addLayout(pasek_roznic)
+
         # ---: rozjazdy sald wyciągów ---
         self._tabela_sald = QTableWidget(0, len(_KOLUMNY_SALD))
         self._tabela_sald.setHorizontalHeaderLabels(_KOLUMNY_SALD)
@@ -765,6 +786,7 @@ class EkranBank(QWidget):
         uklad.addWidget(karta_decyzji)
         uklad.addWidget(karta_regul)
         uklad.addWidget(karta_sald)
+        uklad.addWidget(karta_roznic)
 
         # Rodzic jest `self` (żyje tak długo, jak ekran) — patrz pułapka
         # opisana przy `NakladkaZajetosci` w `powloka.py`.
@@ -790,6 +812,8 @@ class EkranBank(QWidget):
             _POL_REGULY,
             _POL_REGULA_DODAJ,
             _POL_REGULA_USUN,
+            _POL_ROZNICE,
+            _POL_ROZNICA_POPRAW,
             _POL_IMPORT_CSV,
             _POL_IMPORT_MT940,
         ):
@@ -803,6 +827,7 @@ class EkranBank(QWidget):
             karta_decyzji,
             karta_regul,
             karta_sald,
+            karta_roznic,
         )
         self._pokazano_wyniki(False)
 
@@ -854,6 +879,7 @@ class EkranBank(QWidget):
         )
         self._kontekst.wyslij(self._watek, _POL_SALDA, polecenia.pobierz_rozjazdy_sald)
         self._kontekst.wyslij(self._watek, _POL_REGULY, polecenia.pobierz_reguly_bankowe)
+        self._kontekst.wyslij(self._watek, _POL_ROZNICE, polecenia.wiersze_roznic_do_poprawy)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._stan = None
@@ -862,6 +888,8 @@ class EkranBank(QWidget):
         self._propozycje = ()
         self._decyzje = ()
         self._rozjazdy = ()
+        self._wiersze_roznic = ()
+        self._tabela_roznic.setRowCount(0)
         self._reguly = ()
         self._tabela_problemow.setRowCount(0)
         self._tabela_nierozliczone.setRowCount(0)
@@ -934,6 +962,12 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_ROZSTRZYGNIJ_SALDA:
             self._ustaw_zajety(False)
             self._po_rozstrzygnieciu_salda()
+        elif id_polecenia == _POL_ROZNICE:
+            self._ustaw_zajety(False)
+            self._ustaw_roznice(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ROZNICA_POPRAW:
+            self._ustaw_zajety(False)
+            self._pokaz()
         elif id_polecenia == _POL_SALDA:
             self._ustaw_zajety(False)
             self._ustaw_salda(wynik)  # type: ignore[arg-type]
@@ -1156,6 +1190,50 @@ class EkranBank(QWidget):
             self, "Rozjazd sald", "Rozjazd rozstrzygnięty — pozycje nie zostały przepięte."
         )
         self._pokaz()
+
+    def _ustaw_roznice(self, wiersze: tuple[WierszDoPoprawy, ...]) -> None:
+        self._wiersze_roznic = wiersze
+        self._tabela_roznic.setRowCount(len(wiersze))
+        for w, r in enumerate(wiersze):
+            rodzaj = "zakupu" if r.typ == "zakup" else "sprzedaży"
+            self._tabela_roznic.setItem(w, 0, QTableWidgetItem(f"#{r.roznica_id}"))
+            self._tabela_roznic.setItem(
+                w, 1, QTableWidgetItem(f"faktura {rodzaj} {r.numer_faktury}, brutto {r.brutto} {r.waluta}")
+            )
+            self._tabela_roznic.setItem(w, 2, QTableWidgetItem(r.data_platnosci.isoformat()))
+            self._tabela_roznic.setItem(w, 3, QTableWidgetItem(f"{r.kwota_waluty} {r.waluta}"))
+        self._selekcja_roznic_zmieniona()
+
+    def _selekcja_roznic_zmieniona(self) -> None:
+        indeksy = self._tabela_roznic.selectionModel().selectedRows()
+        self._przycisk_popraw_roznice.setEnabled(
+            bool(indeksy)
+            and indeksy[0].row() < len(self._wiersze_roznic)
+            and self._wiersze_roznic[indeksy[0].row()].poprawialny
+        )
+
+    def _popraw_roznice(self) -> None:
+        indeksy = self._tabela_roznic.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._wiersze_roznic):
+            return
+        wiersz = self._wiersze_roznic[indeksy[0].row()]
+        kwota, zatwierdzono = QInputDialog.getText(
+            self,
+            "Popraw kwotę w walucie faktury",
+            f"Ile w walucie faktury {wiersz.numer_faktury} pokrywa ta zapłata z rachunku w złotych? "
+            "Wpisz kwotę z przelewu, program jej nie zgaduje.",
+        )
+        if not zatwierdzono or not kwota.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ROZNICA_POPRAW,
+            polecenia.popraw_kwote_roznicy,
+            wiersz.roznica_id,
+            kwota_waluty=kwota.strip(),
+            opis=f"Poprawka kwoty w walucie faktury, wiersz różnicy #{wiersz.roznica_id}.",
+        )
 
     def _ustaw_salda(self, rozjazdy: tuple[RozjazdSalda, ...]) -> None:
         self._rozjazdy = rozjazdy

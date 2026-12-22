@@ -46,6 +46,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
 from eliczydlo.uslugi.wejscie import operacja
 
 if TYPE_CHECKING:
@@ -321,6 +322,23 @@ def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, konteks
 
     with operacja(conn, kontekst):
         bank_dopasowanie.oznacz_bez_dopasowania(conn, pozycja_id)
+
+
+def wiersze_roznic_do_poprawy(conn: sqlite3.Connection) -> tuple["WierszDoPoprawy", ...]:
+    """Czysty ODCZYT: zapłaty z rachunku w złotych, w których kwotę w walucie faktury można poprawić
+    (okno, strona i `bank roznica-kursowa lista` czytają tę samą listę)."""
+    from eliczydlo.kpir import roznice_kursowe
+
+    return roznice_kursowe.wiersze_do_poprawy(conn)
+
+
+def popraw_kwote_roznicy(conn: sqlite3.Connection, roznica_id: int, kwota_waluty: Decimal, *, kontekst: Kontekst) -> None:
+    """Poprawia kwotę w walucie faktury wiersza różnicy kursowej (migracja 0280 wpisała brutto) i przelicza
+    KPiR stornem i nowym wpisem w jednej transakcji. Szczegóły i odmowy w `kpir.roznice_kursowe`."""
+    from eliczydlo.kpir import roznice_kursowe
+
+    with operacja(conn, kontekst):
+        roznice_kursowe.popraw_kwote_waluty(conn, roznica_id=roznica_id, kwota_waluty=kwota_waluty)
 
 
 def dodaj_rachunek(

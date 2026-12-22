@@ -1097,6 +1097,65 @@ def test_rozstrzygniecie_zaplaty_z_rachunku_pln_bierze_kwote_waluty_z_formularza
     assert Decimal(kol15) == Decimal("3.60")
 
 
+@pokrywa_mutacje("popraw_kwote_roznicy")
+def test_poprawka_roznicy_kursowej_na_stronie_zmienia_wiersz_i_kpir(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """POST `/bank/roznica/popraw` woła tę samą usługę co CLI. Zapłata 2100,00 zł z konta w złotych za fakturę
+    1000,00 EUR zapisana z kwotą 1000,00 EUR (jak wiersz po migracji 0280). Poprawka na 500,00 EUR: storno
+    2210,00 zł i nowy wpis 55,00 zł, suma kol. 10 to 55,00 zł. Kwota 1000,01 EUR to odmowa bez zmiany."""
+    from eliczydlo.bank import dopasowanie as dop
+    from eliczydlo.bank import model as bank_model
+    from eliczydlo.kpir import model as kpir_model
+    from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna
+
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL9', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026):
+        kpir_model.zapisz_remanent_poczatkowy(
+            baza_ksiegowa, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+        )
+    faktura_id = _faktura_zakupu_zagraniczna(baza_ksiegowa, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = bank_model.importuj(
+        baza_ksiegowa,
+        [
+            bank_model.PozycjaWyciagu(
+                rachunek_wlasny="PL9",
+                data_waluty="2026-10-12",
+                kwota=Decimal("-2100.00"),
+                opis="zaplata DA-0001",
+                zrodlo_pliku="test.sta",
+                typ_zrodla="mt940",
+            )
+        ],
+    ).zaimportowane[0]
+    dop.zatwierdz_dopasowanie(
+        baza_ksiegowa, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("1000.00")
+    )
+    roznica_id = baza_ksiegowa.execute(
+        "SELECT id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0]
+    dane = {"csrf": csrf_sesji, "roznica_id": str(roznica_id)}
+
+    odmowa = klient.post("/bank/roznica/popraw", data={**dane, "kwota_waluty": "1000,01", "token_operacji": TOKEN + "r1"})
+
+    assert "nie mieści się" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0] == "1000.00"
+
+    ok = klient.post("/bank/roznica/popraw", data={**dane, "kwota_waluty": "500,00", "token_operacji": TOKEN + "r2"})
+
+    assert ok.status_code == 200 and "ustawiona na 500,00" in ok.text
+    assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0] == "500.00"
+    suma_kol10 = baza_ksiegowa.execute(
+        "SELECT SUM(CAST(kol10_pozostale_przychody AS REAL)) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'"
+    ).fetchone()[0]
+    assert round(suma_kol10, 2) == 55.00
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'roznica_kursowa_popraw_kwote_waluty'"
+    ).fetchone()[0] == 1
+
+
 def test_odmowa_odczytu_pozycji_nie_pokazuje_stanu_rozliczonego(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
     """Odmowa odczytu pozycji wyciągu: strona mówi „stan nieznany”, a nie „wszystko dopasowane” ani
     „Wszystkie pozycje są rozliczone”. Odmowa nie znaczy, że pozycji nie ma."""

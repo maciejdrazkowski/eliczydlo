@@ -160,6 +160,9 @@ def _strona(
             kon.cfg, kon.conn, kontekst=kon.kontekst("bank: reguły tytułów")
         )
     )
+    roznice, odmowa_roznic = odczyt_lub_odmowa(
+        lambda: polecenia.wiersze_roznic_do_poprawy(kon.cfg, kon.conn)
+    )
     kontekst: dict[str, Any] = {
         "okres": okres,
         "okres_nazwa": nazwa_miesiaca(okres),
@@ -171,6 +174,7 @@ def _strona(
             "decyzje": odmowa_decyzji,
             "rozjazdy": odmowa_sald,
             "reguly": odmowa_regul,
+            "roznice": odmowa_roznic,
         },
         "stan": None,
         "nawigacja_miesiaca": nawigacja_okresu(okres, sciezka=EKRAN.sciezka),
@@ -181,6 +185,7 @@ def _strona(
         "decyzje": None,
         "rozjazdy": None,
         "reguly": None,
+        "roznice": None,
         "rodzaje_wplat": _RODZAJE_WPLAT_FORMULARZ,
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
@@ -236,6 +241,20 @@ def _strona(
                 "token": operacje.nowy_token(),
             }
             for r in reguly
+        ]
+    if roznice is not None:
+        kontekst["roznice"] = [
+            {
+                "id": str(w.roznica_id),
+                "faktura": w.numer_faktury,
+                "typ": "zakupu" if w.typ == "zakup" else "sprzedaży",
+                "data": w.data_platnosci.isoformat(),
+                "kwota_waluty": f"{w.kwota_waluty} {w.waluta}",
+                "brutto": f"{w.brutto} {w.waluta}",
+                "poprawialny": w.poprawialny,
+                "token": operacje.nowy_token(),
+            }
+            for w in roznice
         ]
     kontekst["token_eksportu"] = operacje.nowy_token()
     return strona_ekranu(request, kon, "bank/bank.html", kontekst, status=status)
@@ -360,6 +379,40 @@ def rozstrzygnij(
             odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/roznica/popraw")
+def popraw_roznice(
+    request: Request,
+    roznica_id: str = Form(""),
+    kwota_waluty: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Poprawia kwotę w walucie faktury wiersza różnicy kursowej (jak CLI `bank roznica-kursowa popraw`):
+    ta sama usługa co okno. Odmowa domeny nic nie zapisuje, więc token zostaje otwarty."""
+    if not roznica_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator wiersza różnicy.")
+    wiersz = int(roznica_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.popraw_kwote_roznicy(
+                kon.cfg,
+                kon.conn,
+                wiersz,
+                kwota_waluty=kwota_waluty.strip(),
+                kontekst=kon.kontekst(f"strona: różnica kursowa wiersz #{wiersz}, kwota w walucie"),
+            )
+            return {"tekst": f"Wiersz różnicy #{wiersz}: kwota w walucie faktury ustawiona na {kwota_waluty.strip()}; KPiR przeliczony."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_roznica:{wiersz}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Poprawka różnicy kursowej", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/domknij-rozrachunki")
