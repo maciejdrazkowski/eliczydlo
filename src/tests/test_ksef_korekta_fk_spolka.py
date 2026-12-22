@@ -22,7 +22,7 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny, zegar_fa3
 from tests.test_ksef_ponowienie_ksiegowanie import (  # noqa: F401  (fixtury pytest)
     _ProcesZabityWTrakcieZadania,
     wysylki,
@@ -51,14 +51,7 @@ def szkic_fk(spolka, monkeypatch, wysylki) -> tuple:
     """Szkic po próbie bez wyniku (zamkniętej jako „nie doszła”), przepisany na serię FK w spółce."""
     cfg, conn = spolka
     wstaw_rachunek_wlasny_domyslny(conn)
-    rzeczywisty = datetime
-
-    class _Zegar(type):
-        @classmethod
-        def now(cls, tz=None):
-            return rzeczywisty(2027, 3, 1, 10, 0, 0, tzinfo=timezone.utc)
-
-    monkeypatch.setattr(faktury_fa3, "datetime", _Zegar)
+    monkeypatch.setattr(faktury_fa3, "datetime", zegar_fa3(datetime(2027, 3, 1, 10, 0, 0, tzinfo=timezone.utc)))
     with pytest.raises(_ProcesZabityWTrakcieZadania):
         faktury_wystaw.wystaw(cfg, conn, _dane_spolka, rok=2027, nabywca_nip="1111111111", tryb="online", srodowisko="test")
     proba_id = conn.execute("SELECT id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0]

@@ -27,7 +27,7 @@ from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny, zegar_fa3
 from tests.test_uslugi_ksiegi_dokumenty import _TERMIN, spolka
 
 _NR_KSEF = "1122003017-270320-ABCDEF123456-01"
@@ -59,14 +59,7 @@ def _biala_lista_bez_sieci(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _zegar(monkeypatch: pytest.MonkeyPatch) -> None:
     """Zegar stoi w dniu zaplaty zaliczki, żeby wystawienie i dekret nie zależały od dnia uruchomienia."""
-    rzeczywisty = datetime
-
-    class _Zegar(type):
-        @classmethod
-        def now(cls, tz=None):
-            return rzeczywisty(2027, 3, 20, 10, 0, 0, tzinfo=timezone.utc)
-
-    monkeypatch.setattr(faktury_fa3, "datetime", _Zegar)
+    monkeypatch.setattr(faktury_fa3, "datetime", zegar_fa3(datetime(2027, 3, 20, 10, 0, 0, tzinfo=timezone.utc)))
 
 
 @pytest.fixture

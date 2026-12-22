@@ -30,7 +30,7 @@ from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty
-from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny, zegar_fa3
 from tests.test_uslugi_ksiegi_dokumenty import _TERMIN, spolka
 
 _NR_KSEF = "1122003017-260825-ABCDEF123456-01"
@@ -60,14 +60,7 @@ def _biala_lista_bez_sieci(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _zegar(monkeypatch: pytest.MonkeyPatch) -> None:
     """Zegar programu stoi na jednym dniu, żeby numer i miesiąc KPiR były stałe."""
-    rzeczywisty = datetime
-
-    class _Zegar(type):
-        @classmethod
-        def now(cls, tz=None):
-            return rzeczywisty(2026, 8, 25, 10, 0, 0, tzinfo=timezone.utc)
-
-    monkeypatch.setattr(faktury_fa3, "datetime", _Zegar)
+    monkeypatch.setattr(faktury_fa3, "datetime", zegar_fa3(datetime(2026, 8, 25, 10, 0, 0, tzinfo=timezone.utc)))
 
 
 @pytest.fixture
@@ -167,6 +160,7 @@ def test_jdg_po_ponowieniu_dokoncz_dopisuje_kpir_i_vat_bez_drugiej_wysylki(cfg, 
     assert len(wysylki) == 2 and wysylki[1] == wysylki[0]
 
     wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst_testowy())
+    assert uslugi_faktury.zastrzezenie_po_wysylce(wynik) is None, "księgi i PDF mają być domknięte bez zastrzeżenia"
     assert wynik.kpir_wpis_id is not None
     assert wynik.rejestr_vat_id is not None
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?", faktura_id) == 1
@@ -247,14 +241,7 @@ def test_spolka_po_ponowieniu_dekretacja_zasila_dekret_i_vat_bez_kpir(spolka, mo
     """Tor spółki: spółka nie pisze do KPiR. Po ponowieniu domyka ją `dokoncz_dekretacje`: dekret i wiersz rejestru VAT."""
     cfg, conn = spolka
     wstaw_rachunek_wlasny_domyslny(conn)
-    rzeczywisty = datetime
-
-    class _Zegar2027(type):
-        @classmethod
-        def now(cls, tz=None):
-            return rzeczywisty(2027, 3, 1, 10, 0, 0, tzinfo=timezone.utc)
-
-    monkeypatch.setattr(faktury_fa3, "datetime", _Zegar2027)
+    monkeypatch.setattr(faktury_fa3, "datetime", zegar_fa3(datetime(2027, 3, 1, 10, 0, 0, tzinfo=timezone.utc)))
 
     def _dane_spolka(numer: str) -> DaneFaktury:
         return DaneFaktury(
