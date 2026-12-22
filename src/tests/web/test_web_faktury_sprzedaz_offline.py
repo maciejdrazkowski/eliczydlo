@@ -234,6 +234,31 @@ def test_srodowisko_offline_ze_strony_zapisuje_kolumne_i_dziennik(klient, csrf_s
         baza_ksiegowa,
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'",
     ) == [(1,)]
+    # Formularz idzie zwykłym POST-em. Z `hx-post` htmx wstawiłby całą stronę w środek strony.
+    assert f'hx-post="/faktury-sprzedaz/{faktura_id}/srodowisko-offline"' not in odp.text
+    assert f'action="/faktury-sprzedaz/{faktura_id}/srodowisko-offline"' in odp.text
+
+
+def test_podsumowanie_dosylki_pokazuje_pominiete_faktury():
+    """Partia dosyłki z fakturą bez środowiska: strona pokazuje `POMINIĘTO` z powodem i pozycję wysłaną,
+    a nie samo „wykonane” z JSON-em. Przed poprawką rodzaj `ksef_dosylka` nie miał podsumowania.
+
+    MUTACJA-DOWOD: bez wpisu `ksef_dosylka` w PODSUMOWANIA `podsumuj` zwraca pustą listę."""
+    from eliczydlo.web.podsumowania_zadan import podsumuj
+
+    wynik = {"wynik": [
+        {"dosylka": {"faktura_id": 1, "numer": "FV/2026/1", "nr_ksef": None, "status": "pominieta",
+                     "powod_odrzucenia": None, "powod_pominiecia": "nie ma zapisanego środowiska KSeF",
+                     "ostrzezenia_bezpieczenstwa": []}},
+        {"dosylka": {"faktura_id": 2, "numer": "FV/2026/2", "nr_ksef": "KSEF-2", "status": "przyjeta",
+                     "powod_odrzucenia": None, "powod_pominiecia": None,
+                     "ostrzezenia_bezpieczenstwa": []}},
+    ]}
+
+    assert podsumuj("ksef_dosylka", wynik) == [
+        "POMINIĘTO fakturę FV/2026/1 (id=1): nie ma zapisanego środowiska KSeF",
+        "Faktura FV/2026/2: status przyjeta, numer KSeF: KSEF-2.",
+    ]
 
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")
