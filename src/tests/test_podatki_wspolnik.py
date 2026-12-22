@@ -121,7 +121,9 @@ def test_wspolnik_bez_jdg_odmawia_z_kodem_i_nie_zapisuje_okresu(tmp_path, conn):
 def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
-    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_WSPOLNIK
+    )
     conn.execute(SQL_DANE_OSOBY)
     conn.commit()
 
@@ -143,6 +145,52 @@ def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_pat
     assert root.find("k:ZUSZUA/k:VI/k:p4", NS) is None
     assert root.find("k:ZUSZUA/k:VIII", NS) is None
     assert root.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0543"
+
+
+def test_zua_wspolnika_przy_zbiegu_z_jdg_bez_tytulu_odmawia_bez_pliku(tmp_path, conn, kontekst):
+    """Wpis 1.03.2027 nakłada się na JDG od 14.07.2026 i nie ma wybranego tytułu składek. ZUA nie wie, czy zgłosić
+    składki społeczne z tytułu wspólnika, więc odmawia tym samym kodem co DRA i nie zapisuje pliku."""
+    cfg = _cfg(tmp_path)
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.execute(SQL_DANE_OSOBY)
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
+            data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+        )
+
+    assert odmowa.value.kod == podatki_wspolnik.KOD_TYTUL_NIEUSTALONY
+    assert "--tytul-skladek" in str(odmowa.value)
+    assert not (cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01.xml").exists()
+
+
+def test_zua_wspolnika_z_tytulem_jdg_niesie_tylko_zdrowotna(tmp_path, conn, kontekst):
+    """`tytul_skladek = jdg`: składki społeczne płaci JDG, a wspólnik zgłasza tylko zdrowotną (README zus, sekcja
+    „Wspólnik w DRA właściciela”). W pliku ZUA nie ma VI p2 (emerytalne), p3 (rentowe), p4 (chorobowe) i p5
+    (wypadkowe), a blok VII (zdrowotne) jest. Data powstania 1.03.2027 zostaje w VI p1, termin 8.03.2027."""
+    cfg = _cfg(tmp_path)
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_JDG
+    )
+    conn.execute(SQL_DANE_OSOBY)
+    conn.commit()
+
+    wynik = uslugi_zus.zgloszenie_zus(
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+    )
+
+    assert wynik.kod_tytulu == "054300" and wynik.termin == date(2027, 3, 8)
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.sciezka.read_bytes())
+    assert root.findtext("k:ZUSZUA/k:VI/k:p1", namespaces=NS) == "2027-03-01"
+    for pole in ("p2", "p3", "p4", "p5"):
+        assert root.find(f"k:ZUSZUA/k:VI/k:{pole}", NS) is None, pole
+    assert root.find("k:ZUSZUA/k:VII", NS) is not None
 
 
 def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn, kontekst):
