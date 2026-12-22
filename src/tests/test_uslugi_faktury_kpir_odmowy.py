@@ -965,3 +965,37 @@ def test_wykonanie_zaliczki_po_przejsciu_na_ryczalt_odmawia_bez_wpisu_kpir(conn,
         )
     assert blad.value.kod == "faktury.forma_ryczalt"
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == przed
+
+
+def test_blad_eksportu_przy_dokonczeniu_wraca_wynikiem_a_zapis_zostaje(conn, cfg, monkeypatch, kontekst):
+    """Awaria po wysyłce zostawia księgi puste. Dokończenie zapisuje KPiR i rejestr VAT, a potem eksport
+    pada (plik zablokowany). Zapis jest już zatwierdzony, więc błąd wraca wynikiem z numerem KSeF i poleceniem,
+    a nie wyjątkiem, który zachęca do drugiego wysłania (AGENTS, reguła 8). Kwota policzona ręcznie:
+    zwolnienie, netto 1234,56 zł, więc przychód w KPiR 1234,56 zł."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+
+    def zablokowany(*_a, **_kw):
+        raise PermissionError("plik eksportu otwarty w Excelu")
+
+    monkeypatch.setattr(uslugi_faktury, "eksportuj_po_zmianie", zablokowany)
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert wynik.nie_dokonczono is not None
+    assert _KSEF_NUMBER in wynik.nie_dokonczono
+    assert "PermissionError" in wynik.nie_dokonczono
+    assert "NIE WYSTAWIAJ" in wynik.nie_dokonczono
+    assert "dokoncz-ksiegowanie" in wynik.nie_dokonczono
+    assert wynik.eksport == []
+    assert wynik.kpir_wpis_id is not None and wynik.rejestr_vat_id is not None
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_dokonczenie_ksiegowania.nie_dokonczono'"
+    ) == 1
+    conn.row_factory = sqlite3.Row
+    wpisy = conn.execute("SELECT kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'").fetchall()
+    assert [w["kol11_razem_przychod"] for w in wpisy] == ["1234.56"]
+
+    monkeypatch.undo()
+    powtorka = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+    assert powtorka.nie_dokonczono is None, "komenda dokończenia domyka eksport bez drugiego wpisu KPiR"
+    assert powtorka.kpir_wpis_id is None and powtorka.rejestr_vat_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1

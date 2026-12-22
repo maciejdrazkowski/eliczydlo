@@ -1687,6 +1687,9 @@ def _opis_dokonczenia(wynik: Any) -> str:
     odmowa = getattr(wynik, "odmowa_kpir", None)
     if odmowa:
         tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst
+    niedokonczone = getattr(wynik, "nie_dokonczono", None)
+    if niedokonczone:
+        tekst = f"NIE domknięto w całości: zapis po wysyłce nie jest pełny. {niedokonczone} " + tekst
     return tekst
 
 

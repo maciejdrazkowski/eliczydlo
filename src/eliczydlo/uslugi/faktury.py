@@ -486,6 +486,9 @@ class WynikDokonczenia:
     #: Pełny tekst odmowy wpisu KPiR, gdy faktura jest już w KSeF. Rejestr VAT i PDF zapisano mimo odmowy;
     #: `None`, gdy KPiR przyjął wpis.
     odmowa_kpir: str | None = None
+    #: Zdanie o zapisie po wysyłce, który nie został dokończony (błąd eksportu). KPiR i rejestr VAT są wtedy
+    #: zapisane; `None`, gdy eksport przeszedł.
+    nie_dokonczono: str | None = None
 
 
 def dokoncz_ksiegowanie(
@@ -644,9 +647,23 @@ def dokoncz_ksiegowanie(
                 encja_id=faktura.faktura_id,
             )
 
+        # Zapis jest zatwierdzony wyżej: błąd eksportu nie cofa KPiR ani rejestru VAT, wraca w `nie_dokonczono`
+        # (AGENTS, reguła 8). PDF odświeża się mimo to, bo eksport go nie blokuje.
         # Wpis KPiR idzie w roku dnia przychodu, a numer faktury niesie rok wystawienia: eksport obu lat.
         lata = sorted({faktura.rok, dzien_przychodu.year})
-        eksport = [plik for rok_pliku in lata for plik in eksportuj_po_zmianie(cfg, conn, rok_pliku)]
+        eksport: list[Path] = []
+        nie_dokonczono: str | None = None
+        try:
+            eksport = [plik for rok_pliku in lata for plik in eksportuj_po_zmianie(cfg, conn, rok_pliku)]
+        except Exception as blad_eksportu:
+            nie_dokonczono = nie_dokonczono_po_wysylce(
+                conn,
+                faktura_id=faktura.faktura_id,
+                numer=faktura.numer,
+                nr_ksef=faktura.nr_ksef,
+                slad="faktura_dokonczenie_ksiegowania",
+                blad=blad_eksportu,
+            )
 
         return WynikDokonczenia(
             faktura=faktura,
@@ -655,6 +672,7 @@ def dokoncz_ksiegowanie(
             eksport=eksport,
             wizualizacja=odswiez_pdf_po_zatwierdzeniu(cfg, conn, faktura_id),
             odmowa_kpir=odmowa_kpir,
+            nie_dokonczono=nie_dokonczono,
         )
 
 
