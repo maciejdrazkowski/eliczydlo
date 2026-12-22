@@ -964,3 +964,17 @@ def test_nadplata_za_fakture_w_zlotych_odmowa_bez_zapisu(conn):
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (nadplata,)).fetchone()
     assert wiersz["faktura_zakupu_id"] is None
+
+
+def test_data_w_tytule_nie_czyta_sie_jako_numer_faktury(conn):
+    """Stały abonament z tytułem „Zaplata za FV 2026-11-30” wpłaca 1230,00 zł (1000,00 + 230,00 VAT).
+    „2026-11-30” to data, nie numer FV/2026/11. Bez prawej granicy numer FV/2026/11 stoi w opisie,
+    więc wpłata przechodzi automatycznie jako „pewne”. Po poprawce numeru w opisie nie ma, a jedyna faktura
+    z tą kwotą idzie do przejrzenia jako „niepewne”."""
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/11", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV 2026-11-30")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == ()
+    assert [w.kandydat.pewnosc for w in raport.do_przejrzenia] == ["niepewne"]

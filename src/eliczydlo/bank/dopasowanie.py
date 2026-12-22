@@ -80,7 +80,11 @@ _PLN = "PLN"
 #: Seria FK to faktury korygujące (migracja 0041, `faktury koryguj`) —
 #: ta sama tolerancja zapisu: "FK/2026/1", "fk 2026-1". Lewa granica
 #: odrzuca serię sklejoną z poprzedzającym znakiem ("XFV/2026/1").
-_RE_NUMER_FAKTURY_SPRZEDAZY = re.compile(r"(?<![A-Za-z0-9])(FV|FK)[\s/._-]*(\d{4})[\s/._-]+(\d+)", re.IGNORECASE)
+#: Prawa granica odrzuca trafienie, po którym stoi kolejna cyfra albo separator i cyfra: "FV 2026-11-30"
+#: to data faktury, a nie numer FV/2026/11, i nie może przypisać wpłaty do tej faktury.
+_RE_NUMER_FAKTURY_SPRZEDAZY = re.compile(
+    r"(?<![A-Za-z0-9])(FV|FK)[\s/._-]*(\d{4})[\s/._-]+(\d+)(?!\d)(?![\s/._-]\d)", re.IGNORECASE
+)
 
 _STATUSY_FAKTURY_WYSTAWIONEJ = ("przyjeta", "wyslana", "offline")
 
