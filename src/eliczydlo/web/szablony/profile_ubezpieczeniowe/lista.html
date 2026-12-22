@@ -162,7 +162,7 @@
     <summary>Usuń błędnie zapisaną ulgę</summary>
     <p class="przytlumiony">Usuwa wpis ulgi składkowej, np. drugi miesiąc wakacji składkowych w roku. Numer ulgi jest na liście poniżej.</p>
     {% call formularz("/profile-ubezpieczeniowe/ulga-usun", "wynik-ulga-usun", token_ulga_usun, "Usuń ulgę") %}
-      {{ wybor("ulga_id", "Ulga", ulgi_do_usuniecia) }}
+      {{ wybor("ulga_id", "Ulga", ulgi_do_usuniecia, pusta="wybierz") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które usunięcie przelicza (bez zaznaczenia usunięcie odmawia)</label></p>
     {% endcall %}
   </details>

@@ -243,6 +243,22 @@ def test_podglad_okresu_bez_wygenerowanego_pliku_odmawia(repo, capsys):
     assert "2026-12" in wyjscie
 
 
+def test_podglad_wygenerowanego_bez_pliku_na_dysku_odmawia(repo, capsys):
+    _zasiej_i_wygeneruj(repo)
+    polaczenie = _polacz(repo)
+    sciezka = Path(
+        polaczenie.execute("SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (_OKRES,)).fetchone()[0]
+    )
+    polaczenie.close()
+    sciezka.unlink()
+    kod = _uruchom(repo, "jpk", "podglad", "--okres", _OKRES)
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wyjscie
+    assert "nie jest na dysku" in wyjscie
+    assert "jpk v7m --okres 2026-10" in wyjscie
+
+
 def test_podglad_upo_z_pliku(repo, capsys):
     plik = repo / "upo.xml"
     plik.write_bytes(_UPO)
