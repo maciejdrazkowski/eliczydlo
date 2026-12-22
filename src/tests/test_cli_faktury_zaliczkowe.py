@@ -92,7 +92,8 @@ def test_rozliczenie_okresowe_bez_data_sprzedazy_odmawia_przed_numerem(spolka, c
 @pytest.mark.parametrize("termin", [[], ["--termin", "2027-04-10"]])
 def test_zaliczka_z_usluga_art19a_odmawia_przed_numerem(spolka, capsys, termin):
     """ZAL ze znacznikiem art. 19a ust. 5 pkt 4 to odmowa z wyjaśnieniem (art. 19a ust. 8 pkt 2), także z terminem.
-    Bez poprawki z terminem odpowiadał model (ValueError), a bez terminu brak terminu, nie ta odmowa."""
+    Bez poprawki z terminem odmawiał warunek „Faktura ZAL nie ma terminu płatności” (`wystaw_zaliczke_lub_rozliczenie`),
+    bez wyjaśnienia o art. 19a. Bez terminu odmawiało przygotowanie danych: `DaneFaktury` wymaga terminu dla art. 19a."""
     kod = main([
         "--config", str(spolka), "faktury", "zaliczka", *_WSPOLNE,
         "--kwota-zaplaty", "123.00", "--stawka", "23", "--data-otrzymania", "2027-03-10",
@@ -122,7 +123,9 @@ def test_rozliczenie_okresowe_z_data_sprzedazy_wpisuje_przychod_na_koniec_okresu
     VAT 23,00) wystawiona 28.09.2026. ROZ 28.09.2026 z datą sprzedaży 31.10.2026 (koniec okresu, art. 14 ust. 1e PIT)
     i pozycją 1000,00 zł netto: przychód to pełne netto zamówienia, bo zaliczka nie jest przychodem (art. 14 ust. 3
     pkt 1 ustawy o PIT). Wpis KPiR: miesiąc 2026-10, data zdarzenia 2026-10-31, kol. 9 = 1000,00 zł.
-    Bez `--usluga-okresowa` argparse nie zna flagi (kod 2), a bez `--data-sprzedazy` wpis szedłby w 2026-09."""
+    Bez `--usluga-okresowa` przychód ROZ idzie z min(data sprzedaży, data wystawienia), czyli 28.09 i wpis w 2026-09
+    (`podatki.momenty.dzien_przychodu_faktury`), więc test pada bez tej flagi. Z flagą bez `--data-sprzedazy` odmowa
+    jest przed numerem (test wyżej)."""
     assert main([
         "--config", str(jdg), "faktury", "zaliczka", "--rok", "2026", "--data", "2026-09-28",
         "--kwota-zaplaty", "123.00", "--stawka", "23", "--data-otrzymania", "2026-09-28",

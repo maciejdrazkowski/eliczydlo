@@ -370,8 +370,9 @@ def test_rozliczenie_okresowe_przychod_w_koncu_okresu_a_nie_w_dacie_wystawienia(
 
 def test_zal_z_art19a_odmawia_przed_numeracja_takze_z_terminem(cfg, conn):
     """Zaliczka nie przyjmuje usługi z art. 19a ust. 5 pkt 4 (art. 19a ust. 8 pkt 2): odmowa wychodzi
-    przed numerem, a komunikat mówi, że wystawia się fakturę za usługę. Z terminem wcześniej odpowiadał
-    model (ValueError, nie odmowa formularza), a bez terminu przygotowanie danych zgłaszało brak terminu.
+    przed numerem, a komunikat mówi, że wystawia się fakturę za usługę. Z terminem wcześniej odmawiał warunek
+    „Faktura ZAL nie ma terminu płatności” (`wystaw_zaliczke_lub_rozliczenie`), bez wyjaśnienia o art. 19a.
+    Bez terminu przygotowanie danych zgłaszało brak terminu (`DaneFaktury`).
     Bez poprawki więc test jest czerwony w obu wariantach."""
     for termin in ("", "2026-10-15"):
         with pytest.raises(BladFormularzaFakturyError, match="art. 19a ust. 8 pkt 2"):
