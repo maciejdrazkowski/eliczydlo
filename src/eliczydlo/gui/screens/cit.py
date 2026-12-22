@@ -312,6 +312,7 @@ class EkranCit(QWidget):
             _POL_PROFIL_USTAL,
             _POL_ROZNICA_DODAJ,
             _POL_ROZNICA_USUN,
+            _POL_ROZNICA_UZUPELNIJ,
             _POL_ART38AE,
             _POL_KURS_38AE,
             _POL_NKUP_SAMOCHODU,

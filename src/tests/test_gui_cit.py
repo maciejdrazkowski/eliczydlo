@@ -1520,6 +1520,47 @@ def test_usuniecie_korekty_po_tak_wola_adapter_z_numerem_zaznaczonego_wiersza(
         watek.wait()
 
 
+def test_odmowa_uzupelnienia_roznicy_zdejmuje_zaslone_i_zostaje_pod_przyciskiem(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Odmowa odpowiedzi na wpis sprzed rozróżnienia zdejmuje zasłonę i zostaje pod przyciskiem. Bez trasy błędu
+    szła do okna głównego, a ekran CIT zostawał zablokowany napisem „Zapisywanie odpowiedzi…”."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+
+    def _odmowa_adaptera(*_a, **_k):
+        raise RuntimeError("Ten wpis ma już odpowiedź.")
+
+    monkeypatch.setattr(polecenia, "uzupelnij_roznice_cit", _odmowa_adaptera)
+    monkeypatch.setattr(cit_modul, "_wybierz_z_listy", lambda *_a, **_k: "trwaly")
+    monkeypatch.setattr(
+        cit_modul.QMessageBox, "question", staticmethod(lambda *_a, **_k: cit_modul.QMessageBox.StandardButton.Yes)
+    )
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        ekran._wiersze_roznic = (
+            polecenia.WierszRoznicyCit(
+                id=5, data_ujecia="2027-05-12", kwota="500,00", kierunek="zmniejsza",
+                rodzaj="przychod_niepodatkowy", opis="Dywidenda", podstawa_prawna="art. 12 ust. 1",
+                czego_brakuje="charakter",
+            ),
+        )
+        ekran._tabela_roznice.setRowCount(1)
+        ekran._tabela_roznice.setCurrentCell(0, 0)
+
+        ekran._uzupelnij_roznice()
+        qtbot.waitUntil(lambda: "Odmowa:" in ekran._etykieta_roznica_stan.text(), timeout=10000)
+
+        assert "Ten wpis ma już odpowiedź." in ekran._etykieta_roznica_stan.text()
+        assert not ekran._zaslona.isVisibleTo(ekran)
+        assert ekran._przycisk_uzupelnij_roznice.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_wydruk_zestawienia_rocznego_wola_adapter_z_okresem_z_listy(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):
