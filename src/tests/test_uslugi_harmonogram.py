@@ -399,9 +399,18 @@ def test_ostatni_wynik_zadania_dociera_do_stanu(conn):
     assert "0 (sukces)" in stan.komunikat
 
 
-def test_bez_pytania_o_backup_pola_backupu_sa_puste(conn):
+def test_bez_pytania_o_backup_pola_backupu_sa_puste(conn, monkeypatch):
     """Wołający, którzy pytają wyłącznie o KSeF (pulpit, Diagnostyka), nie
-    mają zacząć uruchamiać drugiego `schtasks` na każdym odświeżeniu."""
+    mają zacząć uruchamiać drugiego `schtasks` na każdym odświeżeniu.
+
+    Pusta nazwa zadania backupu nie może dojść do `zapytaj_schtasks_szczegoly`:
+    atrapa rzuca AssertionError, więc bez strażnika `if not nazwa_zadania_backupu_podmiotu`
+    test pada zamiast przechodzić przez `OSError` bez `schtasks` na Linuksie."""
+
+    def nie_pytaj_o_pusta_nazwe(nazwa: str) -> harmonogram.WynikZadaniaSystemu:
+        raise AssertionError(f"pytano o zadanie backupu z nazwą {nazwa!r}, a nazwy nie ma")
+
+    monkeypatch.setattr(harmonogram, "zapytaj_schtasks_szczegoly", nie_pytaj_o_pusta_nazwe)
     stan = _stan(conn)
 
     assert stan.nazwa_zadania_backupu == ""
@@ -437,6 +446,50 @@ def test_nieznany_uklad_wyjscia_daje_none_a_nie_zero():
     dokładnie tym fałszywym zielonym, który ten moduł ma likwidować."""
     assert harmonogram._ostatni_wynik_z_listy(b"Status: Ready\r\n") is None
     assert harmonogram._ostatni_wynik_z_listy(b"Last Result: brak\r\n") is None
+
+
+def test_pulpit_ostrzega_o_pobraniu_starszym_niz_prog(conn):
+    """Ostatni udany pull 4 dni przed `_TERAZ` (27.08.2026 09:00Z) to 23.08.2026 09:00Z.
+    Ręcznie: od 23.08 do 27.08 jest 4 dni, a to więcej niż PROG_MILCZENIA_DNI (3), więc pulpit podaje liczbę dni i datę."""
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(days=4))
+    _zdarzenie(conn, "ksef_pull_koniec", _TERAZ - timedelta(days=4))
+
+    ostrzezenie = harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ)
+
+    assert ostrzezenie == (
+        "Faktury kosztowe nie pobrały się od 4 dni (ostatnio 2026-08-23)."
+    )
+
+
+def test_pulpit_ostrzega_o_pobraniu_przerwanym_w_trakcie(conn):
+    """`ksef_pull_start` bez `ksef_pull_koniec`: proces padł w rozmowie z KSeF. Pulpit mówi o przerwaniu,
+    a nie o braku pobrań od dni, bo sam start jest świeży."""
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(hours=1))
+
+    ostrzezenie = harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ)
+
+    assert ostrzezenie == (
+        "Pobieranie faktur z KSeF przerwało się w trakcie — uruchom "
+        "`ksef pull` i sprawdź, na czym staje."
+    )
+
+
+def test_pulpit_bez_zadnego_pobrania_mowi_nigdy(conn):
+    """Pusty dziennik pulla to gałąź NIGDY, nie „brak ostrzeżenia”."""
+    ostrzezenie = harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ)
+
+    assert ostrzezenie == (
+        "Faktury kosztowe NIGDY nie były pobrane z KSeF. Niepobrana "
+        "faktura to nieodliczony VAT i niezaksięgowany koszt."
+    )
+
+
+def test_pulpit_przy_swiezym_pobraniu_milczy(conn):
+    """Zdrowy stan (pull 2 godziny temu, bez przerwania) to brak ostrzeżenia: `None`."""
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(hours=2))
+    _zdarzenie(conn, "ksef_pull_koniec", _TERAZ - timedelta(hours=2))
+
+    assert harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ) is None
 
 
 def test_zamrozony_program_zadania_wola_konsolowe_cli_bez_m(tmp_path: Path, monkeypatch):
