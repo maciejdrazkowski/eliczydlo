@@ -41,6 +41,13 @@ from eliczydlo.vat_ue.model import zmiany as roznica_stanow
 
 _RE_OKRES = re.compile(r"(\d{4})-(\d{2})")
 
+#: Zapowiedź w wyniku, gdy WDT bez dowodu wywozu wypadły z pliku: po dowodzie wchodzą korektą VAT-UEK za
+#: okres powstania obowiązku (art. 42 ust. 12a ustawy o VAT), a nie za miesiąc, w którym dowód wpisano.
+_ZAPOWIEDZ_KOREKTY_WDT = (
+    "Dostawy WDT bez dowodu wywozu nie weszły do informacji za {okres}. Po wpisaniu dowodu wejdą korektą "
+    "VAT-UEK za ten okres (art. 42 ust. 12a ustawy o VAT)."
+)
+
 
 @dataclass(frozen=True)
 class WynikInformacji:
@@ -177,6 +184,9 @@ def generuj(
             dane_po={"okres": okres, "rodzaj": rodzaj},
         )
 
+    ostrzezenia = jest.ostrzezenia
+    if jest.wykluczone:
+        ostrzezenia = (_ZAPOWIEDZ_KOREKTY_WDT.format(okres=okres), *ostrzezenia)
     return WynikInformacji(
         okres=okres,
         rodzaj=rodzaj,
@@ -184,7 +194,7 @@ def generuj(
         sha256=sha,
         stan=tuple(sorted(jest.pozycje.items(), key=lambda p: klucz_sortowania(p[0]))),
         zmiany=zmiany,
-        ostrzezenia=jest.ostrzezenia,
+        ostrzezenia=ostrzezenia,
     )
 
 

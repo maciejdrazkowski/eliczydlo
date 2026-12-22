@@ -216,10 +216,11 @@ def test_wdt_bez_dowodu_nie_blokuje_informacji_z_dowodem(cfg_i_baza):
     )
 
     assert wynik.stan == ((("WDT", "DE", "123456789", 1), 20000),)
-    assert len(wynik.ostrzezenia) == 1
-    assert "FV/2026/2" in wynik.ostrzezenia[0]
-    assert "5000" in wynik.ostrzezenia[0]
-    assert "VAT-UEK" in wynik.ostrzezenia[0]
+    assert len(wynik.ostrzezenia) == 2
+    zapowiedz, wdt_bez_dowodu = wynik.ostrzezenia
+    assert "VAT-UEK" in zapowiedz and "2026-09" in zapowiedz
+    assert "FV/2026/2" in wdt_bez_dowodu
+    assert "5000" in wdt_bez_dowodu
     xml = wynik.sciezka_xml.read_bytes()
     assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UE).waliduj(xml).ok
     assert b"20000" in xml
