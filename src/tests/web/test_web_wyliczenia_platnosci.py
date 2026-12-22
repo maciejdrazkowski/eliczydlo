@@ -32,6 +32,8 @@ def test_wyliczenia_zgodne_z_adapterem_i_cli(
     klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys, forma_prawna, status
 ):
     if forma_prawna == "jdg":
+        # Krok 4 bez profilu VAT stoi, więc JDG dostaje profil przed przychodem.
+        oznacz_profil_vat(baza_ksiegowa)
         zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
     stan = polecenia.pobierz_stan_rozliczenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     odp = klient.get(f"/wyliczenia?okres={OKRES}")
@@ -152,6 +154,7 @@ def test_okres_domyslny_to_poprzedni_miesiac_wedlug_zegara_strony(klient, csrf_s
 
 
 def test_zrodla_wyliczen_pokazuja_zakup_towarow_i_koszty_uboczne(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    oznacz_profil_vat(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
     # Fikcyjny zakup 10 000,00 zł i koszt uboczny 250,00 zł; kol. 16 zostaje zerem.
     baza_ksiegowa.execute(
