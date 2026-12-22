@@ -14713,6 +14713,8 @@ def _polecenie_place_pit11_wniosek(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_pit11_pobierz(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
     from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.place import kartoteka as place_kartoteka
 
