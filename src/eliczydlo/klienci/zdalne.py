@@ -81,11 +81,9 @@ class OpisZapisu:
 
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
-        "rozrachunki_lista",
-        "rozliczenia_rozrachunku",
-        "wiekowanie_rozrachunkow",
         "dzien_dokumentacji_polityki",
         # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
+        # Pojedynczych odczytów rozrachunków (lista, rozliczenia, wiekowanie) okno nie woła, więc nie stoją na liście.
         "rozrachunki_i_zapisy",
         "wyceny_zobowiazan",
         "dzien_obowiazku_importu",
