@@ -219,7 +219,7 @@ Kurs przy zapłacie z rachunku w walucie faktury to kurs NBP z ostatniego dnia r
 
 Ostrzeżenie: wypłata z rachunku w walucie obcej zmniejsza środki własne w tej walucie. Program nie liczy różnicy od tych środków (art. 24c ust. 3 pkt 3), więc przypisanie zwraca ostrzeżenie, które CLI, okno i strona pokazują. Tę różnicę trzeba rozliczyć poza programem.
 
-Zapłata bez rachunku (gotówka) za fakturę w walucie obcej nie idzie przez rachunek ani wyciąg, więc program nie liczy od niej różnicy kursowej. Komunikat kosztu tej faktury (`uslugi.kontrahenci.komunikat_kosztu_faktury`) dopisuje wtedy ostrzeżenie, a CLI, okno i strona pokazują ten komunikat zaraz po zapisie zapłaty. Tę różnicę trzeba rozliczyć poza programem.
+Zapłata bez rachunku (gotówka) za fakturę w walucie obcej nie idzie przez rachunek ani wyciąg, więc program nie liczy od niej różnicy kursowej. Komunikat kosztu tej faktury (`uslugi.kontrahenci.komunikat_kosztu_faktury`) dopisuje wtedy ostrzeżenie, a CLI, okno i strona pokazują ten komunikat zaraz po zapisie zapłaty. Tę różnicę trzeba rozliczyć poza programem: dzień zapłaty to dzień uregulowania zobowiązania w jakiejkolwiek formie (art. 24c ust. 7 PIT).
 
 ## Spółka cywilna (`forma_prawna = "sp_cywilna"`, art. 24a i art. 8 ust. 1 ustawy o PIT)
 

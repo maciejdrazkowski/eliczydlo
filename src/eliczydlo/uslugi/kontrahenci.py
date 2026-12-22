@@ -955,7 +955,7 @@ def _ostrzezenie_zaplaty_bez_rachunku(conn: sqlite3.Connection, faktura_zakupu_i
         return None
     return (
         f"Zapłata bez rachunku za fakturę w walucie {wiersz[0]}: program nie liczy różnicy kursowej od tej zapłaty, "
-        "bo nie przechodzi przez rachunek ani wyciąg. Tę różnicę rozlicz poza programem (art. 24c ustawy o PIT)."
+        "bo nie przechodzi przez rachunek ani wyciąg. Tę różnicę rozlicz poza programem: dzień zapłaty to dzień uregulowania zobowiązania w jakiejkolwiek formie (art. 24c ust. 7 ustawy o PIT)."
     )
 
 
