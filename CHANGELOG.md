@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Kod QR przelewu dla zaliczki ryczałtu (symbol PPE) powstaje zamiast odmowy „rodzaj jest nieznany”; tytuł i kwota idą z kroku 6, w tym kwartalny tytuł RRKk.
 - Ryczałt z wpłatami kwartalnymi w roku startu: zaliczka za kwartał pomija miesiące sprzed rozpoczęcia działalności, zamiast odmawiać brakiem profilu. Kwartał cały przed startem jest odmawiany, bo nie ma za niego zaliczki.
 - Korekta wpisu punktu 4 ryczałtu: korekta schodząca pod próg 100 000 zł nie jest już odmawiana, korekta w późniejszym roku niż wpis schodzi ze stawki wpisu, a wiersze podziału wskazują wpis, który korygujesz (migracja 0410). Komunikat podaje łączną kwotę i rozbicie na stawki 8,5 % i 12,5 %, a nie jeden wiersz.
 - Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
