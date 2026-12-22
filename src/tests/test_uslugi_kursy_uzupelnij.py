@@ -35,10 +35,14 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _nbp(status: int = 200) -> httpx.Client:
-    """Tabela A z kursem EUR 4,31 dla każdego dnia; `status` 503 to NBP, który nie odpowiada."""
+def _nbp(status: int = 200, zapytania: list[str] | None = None) -> httpx.Client:
+    """Tabela A z kursem EUR 4,31 dla każdego dnia; `status` 503 to NBP, który nie odpowiada.
+    `zapytania` zbiera adresy, o które pyta program. Atrapa oddaje tabelę z 2026-09-07 bez względu na dzień
+    w adresie, więc tylko adres pokazuje, za który dzień kurs został pobrany."""
 
     def odpowiedz(request: httpx.Request) -> httpx.Response:
+        if zapytania is not None:
+            zapytania.append(str(request.url))
         if status != 200:
             return httpx.Response(status)
         tabela = [{"table": "A", "no": "173/A/NBP/2026", "effectiveDate": "2026-09-07",
@@ -72,12 +76,19 @@ def test_wpis_czlowieka_zapisuje_kurs_tabele_i_netto_pln(conn):
 
 
 def test_z_nbp_pobiera_kurs_z_dnia_przed_wystawieniem(conn):
-    fid = _faktura_zakupu(conn, nr="EUR-2", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08")
+    # Wystawienie 8.09.2026, wykonanie 10.09. Kurs z ostatniego dnia roboczego przed wystawieniem to 7.09.
+    # Data wykonania jest inna, żeby pomyłka programu (wykonanie zamiast wystawienia albo dzisiaj) dała inny adres.
+    fid = _faktura_zakupu(
+        conn, nr="EUR-2", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-10"
+    )
+    zapytania: list[str] = []
 
     wynik = uslugi_kursy.uzupelnij_kurs_zakupu(
-        None, conn, fid, kontekst=_kontekst(), z_nbp=True, client=_nbp()
+        None, conn, fid, kontekst=_kontekst(), z_nbp=True, client=_nbp(zapytania=zapytania)
     )
 
+    # Pierwsze zapytanie to kurs PIT; kurs VAT (jeśli potrzebny) idzie po nim.
+    assert zapytania[0].split("/tables/A/")[1].split("/")[0] == "2026-09-07"
     assert wynik.zrodlo == "nbp"
     assert wynik.kurs == Decimal("4.31")
     assert wynik.data_publikacji == date(2026, 9, 7)
