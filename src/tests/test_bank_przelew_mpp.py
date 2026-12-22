@@ -298,7 +298,7 @@ def _zakup_w_euro(
         """,
         (
             f"KSEF-{numer}", numer, _NIP, "2026-12-15", "2026-12-15", "2026-12-15", "2026-12-15",
-            "2026-12-15", netto, vat, brutto, kurs, "114/A/NBP/2026" if kurs else None, _xml(tmp_path, f"{numer}.xml", "1"),
+            "2026-12-15", netto, vat, brutto, kurs, "114/A/NBP/2026" if kurs else None, _xml(tmp_path, f"{numer.replace('/', '_')}.xml", "1"),
         ),
     )
     conn.commit()
