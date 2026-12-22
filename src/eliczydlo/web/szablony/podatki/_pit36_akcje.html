@@ -26,10 +26,6 @@
       <label>Nr lokalu (puste, gdy brak) <input name="nr_lokalu"></label>
     </fieldset>
     <fieldset>
-      <legend>Stan cywilny do progu ulgi na dzieci</legend>
-      <label>Stan cywilny: malzenstwo_caly_rok (w związku małżeńskim przez cały rok) albo inny (wymagany przy ulgach na dzieci) <input name="stan_cywilny"></label>
-    </fieldset>
-    <fieldset>
       <legend>Małżonek przy wspólnym rozliczeniu (wszystkie pola puste to rozliczenie indywidualne)</legend>
       <label>NIP małżonka <input name="malzonek_nip" inputmode="numeric"></label>
       <label>Imię małżonka <input name="malzonek_imie"></label>
@@ -44,9 +40,13 @@
       </label>
     </fieldset>
     <fieldset>
-      <legend>Małżonek rozliczający się osobno (do progu ulgi na dzieci; wypełnij oba pola albo żadne)</legend>
-      <label>Dochód małżonka przed składkami (zł) <input name="malzonek_osobno_dochod" inputmode="decimal"></label>
-      <label>Składki na ubezpieczenia społeczne małżonka (zł, z groszami) <input name="malzonek_osobno_skladki" inputmode="decimal"></label>
+      <legend>Stan cywilny i małżonek rozliczający się osobno (puste zostawia zapisaną wartość)</legend>
+      <label>Stan cywilny za {{ rok }} (ulga na dzieci go wymaga)
+        <select name="stan_cywilny"><option value="">bez zmiany (zostaje zapisana wartość)</option><option value="malzenstwo_caly_rok">w małżeństwie przez cały rok</option><option value="inny">inny</option></select>
+      </label>
+      <label>Dochód małżonka rozliczającego się osobno przed składkami (zł, z groszami) <input name="malzonek_osobno_dochod" inputmode="decimal"></label>
+      <label>Składki społeczne małżonka rozliczającego się osobno (zł, z groszami) <input name="malzonek_osobno_skladki_spoleczne" inputmode="decimal"></label>
+      <label><input type="checkbox" name="usun_malzonka_osobno" value="tak"> Usuń zapisany dochód małżonka rozliczającego się osobno</label>
     </fieldset>
     <button type="submit" id="przycisk-pit36-dane">Zapisz dane zeznania PIT-36</button>
   </form>

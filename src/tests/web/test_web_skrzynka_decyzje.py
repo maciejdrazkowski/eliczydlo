@@ -226,3 +226,17 @@ def test_strona_pokazuje_raty_i_przyciski_wplaty(klient, csrf_sesji, ustawienia:
     assert "Decyzje organu o ratach" in strona.text
     assert "2027-03-22" in strona.text
     assert "Zapłać ratę" in strona.text
+
+
+def test_token_formularza_nie_bierze_tokenu_z_nastepnego_formularza() -> None:
+    """Formularz wpłaty raty bez tokenu nie może dostać tokenu z formularza usunięcia, który stoi
+    za nim na stronie. Taki token przechodziłby test HTTP, a przeglądarka dostałaby 400."""
+    html = (
+        f'<form method="post" action="{_AKCJA_ZAPLAC}"><input type="hidden" name="csrf" value="x"></form>'
+        f'<form method="post" action="{_AKCJA_USUN}">'
+        '<input type="hidden" name="token_operacji" value="token-usun-0123456789abcdef"></form>'
+    )
+
+    with pytest.raises(AssertionError, match="bez token_operacji"):
+        token_formularza(html, _AKCJA_ZAPLAC)
+    assert token_formularza(html, _AKCJA_USUN) == "token-usun-0123456789abcdef"

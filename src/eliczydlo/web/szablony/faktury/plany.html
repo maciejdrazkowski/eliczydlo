@@ -54,7 +54,7 @@
     <h3>Plan nr {{ p.id }} — {{ p.zrodlo }} (stan: {{ p.status }})</h3>
     <p>{{ p.nabywca }}. Data wystawienia: {{ p.data_wystawienia }}, data
     sprzedaży: {{ p.data_sprzedazy }}, termin płatności: {{ p.termin }}.
-    GTU: {{ p.gtu }}, TP: {{ p.tp }}, usługa budowlana: {{ p.budowlana }}.</p>
+    GTU: {{ p.gtu }}, TP: {{ p.tp }}, usługa budowlana: {{ p.budowlana }}, usługa z art. 19a ust. 5 pkt 4: {{ p.art19a }}, usługa okresowa: {{ p.okresowa }}.</p>
     <div class="tabela-przewijana">
       <table class="tabela" id="pozycje-plan-{{ p.id }}">
         <thead><tr><th scope="col">Lp.</th><th scope="col">Nazwa</th><th scope="col">Ilość</th><th scope="col">J.m.</th><th scope="col">Cena netto</th><th scope="col">Stawka VAT</th><th scope="col">Załącznik 15</th></tr></thead>
@@ -206,6 +206,18 @@
     </select>
     <label for="sz-usluga">Usługa budowlana lub budowlano-montażowa</label>
     <select id="sz-usluga" name="usluga_budowlana" required>
+      <option value="">wybierz</option>
+      <option value="tak">tak</option>
+      <option value="nie">nie</option>
+    </select>
+    <label for="sz-art19a">Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa prawna i biurowa, telekomunikacja)</label>
+    <select id="sz-art19a" name="usluga_art19a_5pkt4" required>
+      <option value="">wybierz</option>
+      <option value="tak">tak</option>
+      <option value="nie">nie</option>
+    </select>
+    <label for="sz-okresowa">Usługa rozliczana w okresach (art. 14 ust. 1e PIT)</label>
+    <select id="sz-okresowa" name="usluga_okresowa" required>
       <option value="">wybierz</option>
       <option value="tak">tak</option>
       <option value="nie">nie</option>

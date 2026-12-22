@@ -151,7 +151,7 @@ def wylicz(
     modul = stawki.pobierz_modul_stawek(rok)
     kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
 
-    formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
+    formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok, od_dzialalnosci=od_dzialalnosci)
     if formy != {"liniowy"}:
         segmenty: list[str] = []
         forma_segmentu: str | None = None

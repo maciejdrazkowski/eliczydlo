@@ -1,23 +1,6 @@
--- Migracja 0344: stan cywilny podatnika i dochód małżonka rozliczającego się osobno w zeznaniu PIT-36
--- (tabela `zeznanie_pit36_dane`, migracja 0120).
+-- Migracja 0344: źródło `dzialalnosc_osobista` w informacjach PIT-11 (PIT-37). Kolumny stanu cywilnego
+-- i małżonka rozliczającego się osobno w PIT-36 dodaje migracja 0374.
 --
--- Próg ulgi na dzieci (art. 27f ust. 2 pkt 1 lit. a) to 112 000 zł łącznie dla podatnika i małżonka
--- pozostających w związku małżeńskim przez cały rok, także wtedy, gdy rozliczają się osobno. Program musi
--- więc znać stan cywilny oraz dochód i składki małżonka przy każdym rozliczeniu. Sposób zaliczek małżonka
--- dodaje migracja 0373.
---
--- Nowe kolumny są NULL dla istniejących wierszy. Program nie zgaduje: zeznanie z ulgą na dzieci odmawia,
--- dopóki stan cywilny nie zostanie wpisany.
-
-ALTER TABLE zeznanie_pit36_dane ADD COLUMN stan_cywilny TEXT
-    CHECK (stan_cywilny IS NULL OR stan_cywilny IN ('malzenstwo_caly_rok', 'inny'));
-
-ALTER TABLE zeznanie_pit36_dane ADD COLUMN malzonek_osobno_dochod_grosze INTEGER
-    CHECK (malzonek_osobno_dochod_grosze IS NULL OR malzonek_osobno_dochod_grosze >= 0);
-
-ALTER TABLE zeznanie_pit36_dane ADD COLUMN malzonek_osobno_skladki_grosze INTEGER
-    CHECK (malzonek_osobno_skladki_grosze IS NULL OR malzonek_osobno_skladki_grosze >= 0);
-
 -- Nowe źródło PIT-37 `dzialalnosc_osobista` (umowa zlecenia, dzieło). CHECK na `zrodlo` w tabeli
 -- `informacja_pit` (migracja 0046) nie da się rozszerzyć przez ALTER, więc tabela jest przebudowywana.
 -- Przepisanie zachowuje id, kwoty i znaczniki czasu wszystkich wierszy. Indeksy i wyzwalacz `entity_id`

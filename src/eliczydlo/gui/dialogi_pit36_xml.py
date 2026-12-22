@@ -144,13 +144,6 @@ _POLA_MALZONKA: tuple[tuple[str, str], ...] = (
     ("malzonek_zaliczka", "Zaliczka pobrana przez płatnika małżonka (zł, pełne złote)"),
     ("malzonek_skladki_spoleczne", "Składki na ubezpieczenia społeczne małżonka (zł, z groszami)"),
 )
-_POLA_STAN: tuple[tuple[str, str], ...] = (
-    ("stan_cywilny", "Stan cywilny: malzenstwo_caly_rok (w związku małżeńskim przez cały rok) albo inny (wymagany przy ulgach na dzieci)"),
-)
-_POLA_MALZONKA_OSOBNO: tuple[tuple[str, str], ...] = (
-    ("malzonek_osobno_dochod", "Dochód małżonka rozliczającego się osobno przed składkami (zł)"),
-    ("malzonek_osobno_skladki", "Składki społeczne małżonka rozliczającego się osobno (zł, z groszami)"),
-)
 #: Sposób zaliczek małżonka (`podatki.zaliczki_sposob`). Pusty wybór nie jest wartością: zostawia zapisaną
 #: wcześniej, a gdy jej nie ma, zeznanie odmawia. Nie ma wyboru domyślnego.
 _SPOSOBY_MALZONKA: tuple[tuple[str, str], ...] = (
@@ -158,6 +151,18 @@ _SPOSOBY_MALZONKA: tuple[tuple[str, str], ...] = (
     ("miesieczne", "miesięczne (bez pozycji w zeznaniu)"),
     ("kwartalne", "kwartalne (pozycja P_53)"),
     ("uproszczone", "uproszczone (pozycja P_55)"),
+)
+
+
+#: Pola dochodu małżonka rozliczającego się osobno; klucze to parametry usługi (bez wartości domyślnej).
+_POLA_MALZONKA_OSOBNO: tuple[tuple[str, str], ...] = (
+    ("malzonek_osobno_dochod", "Dochód małżonka osobno przed składkami (zł, z groszami)"),
+    ("malzonek_osobno_skladki_spoleczne", "Składki społeczne małżonka osobno (zł, z groszami)"),
+)
+#: Stan cywilny za rok; pierwsza pozycja to „bez zmiany”, czyli zostaje zapisana wartość.
+_STANY_CYWILNE_OPCJE: tuple[tuple[str, str], ...] = (
+    ("malzenstwo_caly_rok", "w małżeństwie przez cały rok"),
+    ("inny", "inny"),
 )
 
 
@@ -174,8 +179,6 @@ class DialogDanePit36(QDialog):
         formularz = QFormLayout()
         for klucz, etykieta in _POLA_ADRESU:
             formularz.addRow(etykieta, self._pole(klucz))
-        for klucz, etykieta in _POLA_STAN:
-            formularz.addRow(etykieta, self._pole(klucz))
         formularz.addRow(QLabel("Małżonek przy wspólnym rozliczeniu (wszystkie pola puste = rozliczenie indywidualne):"))
         for klucz, etykieta in _POLA_MALZONKA:
             formularz.addRow(etykieta, self._pole(klucz))
@@ -185,9 +188,19 @@ class DialogDanePit36(QDialog):
             self._sposob.addItem(etykieta, wartosc)
         self._sposob.setCurrentIndex(max(self._sposob.findData(self._zapisane.get("malzonek_sposob_zaliczek", "")), 0))
         formularz.addRow("Sposób wpłacania zaliczek małżonka", self._sposob)
-        formularz.addRow(QLabel("Małżonek rozliczający się osobno (do progu ulgi na dzieci; wypełnij oba pola albo żaden):"))
+        self._stan = QComboBox()
+        self._stan.setObjectName("pit36_dane_stan_cywilny")
+        self._stan.addItem("bez zmiany (zostaje zapisana wartość)", "")
+        for wartosc, etykieta in _STANY_CYWILNE_OPCJE:
+            self._stan.addItem(etykieta, wartosc)
+        self._stan.setCurrentIndex(max(self._stan.findData(self._zapisane.get("stan_cywilny", "")), 0))
+        formularz.addRow("Stan cywilny za rok (ulga na dzieci go wymaga)", self._stan)
+        formularz.addRow(QLabel("Małżonek rozliczający się osobno (wszystkie pola puste = bez zmiany):"))
         for klucz, etykieta in _POLA_MALZONKA_OSOBNO:
             formularz.addRow(etykieta, self._pole(klucz))
+        self._usun_osobno = QCheckBox("Usuń zapisany dochód małżonka rozliczającego się osobno")
+        self._usun_osobno.setObjectName("pit36_dane_usun_malzonka_osobno")
+        formularz.addRow(self._usun_osobno)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
@@ -207,6 +220,8 @@ class DialogDanePit36(QDialog):
         """Wpisane napisy (bez spacji na brzegach) pod nazwami parametrów usługi."""
         wartosci = {klucz: pole.text().strip() for klucz, pole in self._pola.items()}
         wartosci["malzonek_sposob_zaliczek"] = self._sposob.currentData() or ""
+        wartosci["stan_cywilny"] = self._stan.currentData() or ""
+        wartosci["usun_malzonka_osobno"] = "tak" if self._usun_osobno.isChecked() else ""
         return wartosci
 
 
