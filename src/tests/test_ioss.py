@@ -12,6 +12,7 @@ Wartości oczekiwane policzono ręcznie z przepisów, nie z kodu:
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -87,8 +88,9 @@ def _kurs_pazdziernika(conn, kurs: str = "4,20") -> None:
 
 
 def _ioss_eur(conn, nr: int, *, data: str, netto: str, kod: str = "DE", stawka: str = "19", status: str = "przyjeta") -> None:
-    """Wiersz IOSS jak z wersji sprzed odmowy `faktura_poza_programem` (565a773fe). Dziś program takiego wiersza
-    nie wystawia; test używa go tylko do pokazania, że deklaracja go nie czyta."""
+    """Wiersz IOSS z pozycją `np I` i rodzajem `ioss`, jak z wersji sprzed odmowy `faktura_poza_programem`
+    (565a773fe). Dziś program takiego wiersza nie wystawia; testy używają go do sprawdzenia bazy i tego,
+    że deklaracja go nie czyta."""
     _sprzedaz(
         conn,
         nr,
@@ -190,6 +192,14 @@ def test_zgloszenie_z_posrednikiem_odmowa_bez_zapisu(cfg_i_baza):
         )
     assert blad.value.kod == "ioss.posrednik"
     assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+
+
+def test_rodzaj_ioss_przechodzi_w_bazie_a_obcy_rodzaj_odrzuca_baza(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _ioss_eur(conn, 1, data="2027-03-10", netto="120.00")
+    assert conn.execute("SELECT oss_rodzaj FROM pozycja_faktury_sprzedazy").fetchall() == [("ioss",)]
+    with pytest.raises(sqlite3.IntegrityError):
+        _sprzedaz(conn, 2, data="2027-03-11", netto="1.00", oss_rodzaj="towar", waluta="EUR", kurs_nbp="4.25")
 
 
 # --- odmowa przed numerem (sprawdz_sprzedaz) --------------------------------------------------
