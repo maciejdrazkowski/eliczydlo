@@ -48,3 +48,22 @@ def test_duze_szare_pole_zostaje_atramentem_a_napis_w_nim_bialy():
     assert int(wynik[800, 800, 0]) == 255
     # Papier poza polem: tło 255, poza maską.
     assert int(wynik[50, 50, 0]) == 255
+
+
+def test_cien_krawedzi_skanera_nie_zostaje_szara_plama():
+    # Strona 1000 x 1000 px w bieli. Cień skanera: pas 40 px (4 %) przy lewej krawędzi, szarość 180.
+    # Pas ma 5 px w skali 1/8, mniej niż jądro 25 px, więc zamknięcie go wypełnia: tło = 255,
+    # norma = 180 / 255 * 255 = 180, po punkcie bieli 180 / 0,92 = 195,65, czyli 195. Bez poprawki pas
+    # zostaje na wyniku jako szara plama. Pas dotyka brzegu i ma 40 px <= 5 % z 1000 px = 50 px, więc
+    # jest cieniem krawędzi i zostaje usunięty: 255.
+    # Napis: ciemny pas 40 px (rządy 480:520, kolumny 300:700) nie dotyka brzegu, zostaje atramentem:
+    # tło 255 (pas 5 px w skali 1/8 jest zamknięty), norma 40, po punkcie bieli 40 / 0,92 = 43,48, czyli 43.
+    bgr = np.full((1000, 1000, 3), 255, dtype=np.uint8)
+    bgr[:, :40] = 180
+    bgr[480:520, 300:700] = 40
+
+    wynik, liczby = oczysc_skan.oczysc_strone(bgr, oczysc_skan.Parametry())
+
+    assert int(wynik[500, 20, 0]) == 255
+    assert liczby["krawedz"] == 1
+    assert int(wynik[500, 500, 0]) == 43

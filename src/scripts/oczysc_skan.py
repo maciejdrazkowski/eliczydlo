@@ -161,14 +161,15 @@ def oczysc_strone(bgr: np.ndarray, p: Parametry) -> tuple[np.ndarray, dict]:
     min_lum = np.full(n, 255.0, dtype=np.float32)
     np.minimum.at(min_lum, etykiety.ravel(), np.asarray(lum, dtype=np.float32).ravel())
     zachowaj = (pola >= p.min_plamka) | ((pola >= p.min_kropka) & (min_lum < p.prog_ciemny))
-    # Cień krawędzi skanera: składowa dotyka brzegu strony i jest cienka
-    # (szerokość albo wysokość obwiedni <= 1% wymiaru strony).
+    # Cień krawędzi skanera: składowa dotyka brzegu strony i jest pasem przy nim
+    # (szerokość albo wysokość obwiedni <= 5% wymiaru strony, czyli ok. 1 cm na A4 przy 300 dpi).
+    # Przy 1% cień kilkumilimetrowy zostawał na wyniku jako szara plama.
     x0 = staty[:, cv2.CC_STAT_LEFT]
     y0 = staty[:, cv2.CC_STAT_TOP]
     sw = staty[:, cv2.CC_STAT_WIDTH]
     sh = staty[:, cv2.CC_STAT_HEIGHT]
     dotyka = (x0 == 0) | (y0 == 0) | (x0 + sw == w) | (y0 + sh == h)
-    cienka = (sw <= max(w // 100, 1)) | (sh <= max(h // 100, 1))
+    cienka = (sw <= max(w * 5 // 100, 1)) | (sh <= max(h * 5 // 100, 1))
     krawedz = dotyka & cienka
     zachowaj &= ~krawedz
     zachowaj[0] = False
