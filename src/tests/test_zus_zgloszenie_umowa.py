@@ -2,10 +2,11 @@
 
 Umowa z kartoteki płacowej daje osobę, kod tytułu i datę powstania obowiązku; plik przechodzi
 `kedu_5_7.xsd` sprawdzony tu niezależnie od generatora. Termin 7 dni liczy się ręcznie z art. 36 ust. 4
-ustawy o systemie ubezpieczeń społecznych i nie przesuwa się na dzień roboczy:
+ustawy o systemie ubezpieczeń społecznych, przesunięty na dzień roboczy, gdy wypada w sobotę (art. 57 § 4 KPA przez art. 123
+ustawy o systemie ubezpieczeń społecznych):
 
 * umowa od 4.01.2027 (poniedziałek): 4.01 + 7 dni = 11.01.2027 (poniedziałek);
-* umowa od 2.01.2027 (sobota): 2.01 + 7 dni = 9.01.2027, sobota, bez przesunięcia na poniedziałek.
+* umowa od 2.01.2027 (sobota): 2.01 + 7 dni = 9.01.2027, sobota, przesunięte na poniedziałek 11.01.2027.
 
 Kod tytułu z umowy: 011000 (01 10 00, pracownik). Osoba: PESEL testowy 90010100009 (ur. 1.01.1990).
 """
@@ -132,14 +133,18 @@ def test_umowa_bez_nazwiska_rodowego_odmawia_z_nazwa_pola_i_bez_pliku(tmp_path, 
     assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
 
 
-def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_bez_przesuniecia(tmp_path, conn, kontekst):
+def test_umowa_od_2_stycznia_termin_przesuniety_z_soboty_na_poniedzialek(tmp_path, conn, kontekst):
+    """Termin 2.01 + 7 dni = 9.01.2027 (sobota). Koniec terminu w sobotę przechodzi na dzień roboczy (art. 57 § 4 KPA,
+    art. 123 u.s.u.s.), więc to poniedziałek 11.01.2027. Zapis na 9.01 zostałby w rejestrze jako termin minął."""
     cfg = _cfg(tmp_path)
     assert date(2027, 1, 2).weekday() == 5 and date(2027, 1, 9).weekday() == 5
+    assert date(2027, 1, 11).weekday() == 0
 
     _umowa_id, wynik = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-02", dzis=date(2027, 1, 2))
 
     assert wynik.data == date(2027, 1, 2)
-    assert wynik.termin == date(2027, 1, 9) and wynik.termin.weekday() == 5
+    assert wynik.termin == date(2027, 1, 11)
+    assert not wynik.po_terminie
     _zxsd_ok(cfg, wynik.sciezka)
 
 

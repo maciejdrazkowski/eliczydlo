@@ -994,17 +994,18 @@ def test_data_urodzenia_z_peselu_testowego():
     assert kedu.data_urodzenia_z_pesel(PESEL_TESTOWY) == date(1944, 5, 14)
 
 
-def test_termin_zgloszenia_nie_przesuwa_sie_z_soboty_na_poniedzialek():
-    # 2.01.2027 + 7 dni = 9.01.2027, sobota: termin nieprzesuwalny zostaje w sobotę.
+def test_termin_zgloszenia_ustawowy_w_sobote_przesuwa_terminarz_na_poniedzialek():
+    """2.01.2027 + 7 dni = 9.01.2027, sobota. `kedu` zwraca datę ustawową; przesunięcie na poniedziałek 11.01
+    (art. 57 § 4 KPA przez art. 123 u.s.u.s.) robi `najblizsze`, a `data_ustawowa` zostaje 9.01."""
     assert date(2027, 1, 9).weekday() == 5
     termin = kedu.termin_zgloszenia(date(2027, 1, 2), "ZUA")
+    assert termin == (date(2027, 1, 9), "ZUA")
     wynik = najblizsze(
         date(2027, 1, 1),
         reguly_cykliczne=(),
-        terminy_jednorazowe=(),
-        terminy_jednorazowe_nieprzesuwane=[termin],
+        terminy_jednorazowe=[termin],
     )
-    assert [(t.data, t.opis) for t in wynik] == [(date(2027, 1, 9), "ZUA")]
+    assert [(t.data, t.data_ustawowa, t.opis) for t in wynik] == [(date(2027, 1, 11), date(2027, 1, 9), "ZUA")]
 
 
 def test_termin_zgloszenia_7_dni_od_umowy_od_4_stycznia():

@@ -1954,7 +1954,7 @@ def zgloszenie_do_ubezpieczen(
     zakres: tuple[str, ...] | None = None,
 ) -> PlikZgloszeniaKedu:
     """Plik ZUA albo ZZA dla właściciela (bez `umowa_id`) albo osoby z umowy (`umowa_id`). Data powstania
-    obowiązku to początek okresu albo umowy; termin 7 dni nie przesuwa się na dzień roboczy (`kedu.termin_zgloszenia`).
+    obowiązku to początek okresu albo umowy; termin 7 dni przesuwa się na dzień roboczy (`kedu.termin_zgloszenia`).
     Podane `kod_tytulu` i `data` (razem) zastępują kartotekę tytułu. `klucz_pliku` zmienia tylko nazwę pliku,
     żeby tytuł wspólnika nie nadpisał ZUA właściciela z tej samej daty. Odmowa bez pliku: brak kodu tytułu,
     brak osoby, rodzaj spoza ZUA/ZZA, dane osoby albo kod poza wzorem."""
@@ -1963,7 +1963,8 @@ def zgloszenie_do_ubezpieczen(
             f"Rodzaj zgłoszenia {rodzaj!r} to nie ZUA ani ZZA.", kod="zus.zgloszenie_dane"
         )
     zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data, zakres)
-    termin, _opis = kedu.termin_zgloszenia(zg.od, rodzaj)
+    ustawowy, _opis = kedu.termin_zgloszenia(zg.od, rodzaj)
+    termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
     # Wniosek o dobrowolne chorobowe idzie tylko do ZUA. Zgłoszenie w terminie obejmuje chorobowym od dnia wskazanego
     # we wniosku, także wcześniejszego niż złożenie (art. 14 ust. 1a u.s.u.s.), więc od powstania obowiązku. Po terminie
     # nie wcześniej niż od dnia złożenia (ust. 1); plik powstaje dziś, więc za dzień złożenia bierze się dziś.
@@ -2078,7 +2079,8 @@ def wyrejestrowanie_zwua(
         wersja=__version__,
         katalog_xsd=cfg.sciezka("xsd"),
     )
-    termin, _opis = kedu.termin_wyrejestrowania(do, "ZWUA")
+    ustawowy, _opis = kedu.termin_wyrejestrowania(do, "ZWUA")
+    termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
     return _zapisz_zgloszenie(
         cfg, conn,
         rodzaj="ZWUA",
@@ -2231,12 +2233,13 @@ def _plik_zgloszenia(
 
 
 def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
-    """Terminy ZUA z umów płacowych z kodem tytułu, w postaci dla `terminy_jednorazowe_nieprzesuwane`.
+    """Terminy ZUA z umów płacowych z kodem tytułu, w postaci dla `terminy_jednorazowe` (przesuwalne).
 
-    Termin to 7 dni od dnia powstania obowiązku (`obowiazuje_od` umowy, art. 36 ust. 4 u.s.u.s.) i nie przesuwa się na
-    dzień roboczy. Pozycja znika, gdy plik ZUA tej umowy jest odnotowany jako złożony. Umowa bez kodu tytułu (nieodpłatne
-    powołanie, umowa o dzieło) nie ma ZUA. ZUA właściciela JDG nie wchodzi: jego zgłoszenie idzie przez wpis do CEIDG.
-    Terminy minione odpada `najblizsze`, więc stare umowy nie wracają na listę."""
+    Termin ustawowy to 7 dni od dnia powstania obowiązku (`obowiazuje_od` umowy, art. 36 ust. 4 u.s.u.s.). `najblizsze`
+    przesuwa go na dzień roboczy, gdy wypada w sobotę albo dzień wolny (art. 57 § 4 KPA przez art. 123 u.s.u.s.), i zachowuje
+    obie daty: `data` po przesunięciu, `data_ustawowa` sprzed niego. Pozycja znika, gdy plik ZUA tej umowy jest odnotowany
+    jako złożony. Umowa bez kodu tytułu (nieodpłatne powołanie, umowa o dzieło) nie ma ZUA. ZUA właściciela JDG nie wchodzi:
+    jego zgłoszenie idzie przez wpis do CEIDG. Terminy minione odpada `najblizsze`, więc stare umowy nie wracają na listę."""
     wynik: list[tuple[date, str]] = []
     for umowa in place_kartoteka.lista_umow(conn):
         if umowa.kod_tytulu is None:

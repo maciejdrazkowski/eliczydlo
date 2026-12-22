@@ -107,10 +107,11 @@ zgłoszenie z tego modułu jest potrzebne tylko wtedy, gdy płatnik składa je s
 ## Termin zgłoszenia
 
 `termin_zgloszenia(data_powstania, opis)` zwraca parę `(data, opis)`: 7 dni od daty powstania
-obowiązku (art. 36 ust. 4 ustawy o systemie ubezpieczeń społecznych). Termin nie przesuwa się na
-dzień roboczy, więc para idzie do `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`.
-Przykład: umowa od 4.01.2027 daje termin 11.01.2027; od 2.01.2027 daje 9.01.2027, sobota, która
-zostaje bez przesunięcia.
+obowiązku (art. 36 ust. 4 ustawy o systemie ubezpieczeń społecznych). Termin przesuwa się na dzień roboczy
+(art. 123 ustawy o systemie ubezpieczeń społecznych odsyła do art. 57 § 4 KPA), więc para idzie do
+`terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)` z już przesuniętą datą.
+Przykład: umowa od 4.01.2027 daje termin 11.01.2027; od 2.01.2027 daje 9.01.2027, sobota, więc termin
+przypada na poniedziałek 11.01.2027.
 
 ## Wspólnik jednoosobowej spółki z o.o.
 

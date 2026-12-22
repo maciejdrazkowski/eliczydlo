@@ -787,8 +787,8 @@ _RUD_BRAK_WZORU = (
     "albo wypełnia na eZUS, gdzie jest dostępny."
 )
 #: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
-#: systemie ubezpieczeń społecznych). Termin ustawowy nie podlega przesunięciu na dzień roboczy,
-#: więc idzie przez `terminy_jednorazowe_nieprzesuwane`, a nie przez zasadę art. 12 Ordynacji.
+#: systemie ubezpieczeń społecznych). To termin ustawowy; przesunięcie z dnia wolnego na dzień roboczy
+#: (art. 123 u.s.u.s. w zw. z art. 57 § 4 KPA) robi wołający przez `terminarz.przesun_na_dzien_roboczy`.
 DNI_NA_ZGLOSZENIE = 7
 #: Termin zgłoszenia wyrejestrowania: 7 dni od zaistnienia faktu wygaśnięcia tytułu (art. 36 ust. 11
 #: ustawy o systemie ubezpieczeń społecznych).
@@ -858,20 +858,20 @@ class DaneZgloszenia:
 
 
 def termin_zgloszenia(data_powstania: date, opis: str) -> tuple[date, str]:
-    """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia.
+    """Ustawowy termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia. Bez przesunięcia.
 
-    Zwraca parę `(data, opis)` wprost dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`.
-    Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
+    Zwraca parę `(data_ustawowa, opis)`. Wołający podaje ją jako termin przesuwalny (`terminy_jednorazowe`) albo
+    przesuwa sam przez `terminarz.przesun_na_dzien_roboczy`, żeby mieć datę efektywną. Opis podaje wołający.
     """
     return data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE), opis
 
 
 def termin_wyrejestrowania(ostatni_dzien_tytulu: date, opis: str) -> tuple[date, str]:
-    """Termin zgłoszenia wyrejestrowania ZWUA: 7 dni od ostatniego dnia tytułu do ubezpieczeń.
+    """Ustawowy termin zgłoszenia wyrejestrowania ZWUA: 7 dni od ostatniego dnia tytułu do ubezpieczeń. Bez przesunięcia.
 
     Ustawa liczy od zaistnienia faktu wygaśnięcia tytułu, nie podaje dnia, w którym ten fakt ma być
     liczony. Liczenie od ostatniego dnia tytułu daje wcześniejszy z dopuszczalnych terminów, więc jest
-    bezpieczne. Zwraca parę `(data, opis)` jak `termin_zgloszenia`.
+    bezpieczne. Zwraca parę `(data_ustawowa, opis)` jak `termin_zgloszenia`; przesunięcie robi wołający.
     """
     return ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE), opis
 
