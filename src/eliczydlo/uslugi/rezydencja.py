@@ -141,11 +141,14 @@ def ustaw(
     certyfikat bez pary dat, certyfikat dla Polski, ważność przed wystawieniem, powiązanie z osobą
     z kartoteki, która nie istnieje, nie jest fizyczna, ma inną nazwę albo ma już wpis pod inną nazwą,
     albo gdy nazwa ma już powiązanie z inną osobą albo wpis bez powiązania o innych danych.
-    Brak `ubezpieczony_id` nie zdejmuje istniejącego powiązania; zdjęcie jest jawne: `odlacz=True`."""
-    wymagaj_spolki_wspolnika(cfg)
+    Brak `ubezpieczony_id` nie zdejmuje istniejącego powiązania; zdjęcie jest jawne: `odlacz=True`.
+    Wpis bez powiązania z kartoteką (wspólnik) jest tylko dla spółki z o.o.; JDG wpisuje osobę z umowy przez `ubezpieczony_id`."""
     odbiorca_n = _odbiorca(odbiorca)
     osoba_n = _osoba(osoba)
     kraj_n = _kraj(kraj)
+    if ubezpieczony_id is None and _powiazanie_odbiorcy(conn, odbiorca_n) is None:
+        # Dywidenda i odsetki wspólnika są tylko spółki. JDG wpisuje rezydencję osoby z kartoteki płacowej (umowa).
+        wymagaj_spolki_wspolnika(cfg)
     if odlacz and ubezpieczony_id is not None:
         raise NieprawidloweDaneError(
             "Podaj numer osoby albo zdjęcie powiązania (--odlacz), nie oba naraz.",
@@ -227,6 +230,17 @@ def ustaw(
                 ).fetchone()
             )
         )
+        # Wypłaty zapisane bez rezydencji dostają właśnie wpisaną (odpowiedź na pytanie zestawienia). Wypłaty z
+        # zapisaną rezydencją zostają z nią: zmiana kraju nie przenosi ich do innej deklaracji.
+        migawka_zapisanej = migawka(zapisana)
+        uzupelnione = sum(
+            conn.execute(
+                f"UPDATE {tabela} SET rezydencja_osoba = ?, rezydencja_kraj = ?, rezydencja_cert_data = ?, "
+                "rezydencja_cert_wazny_do = ? WHERE wspolnik = ? AND rezydencja_kraj IS NULL",
+                (*migawka_zapisanej, odbiorca_n),
+            ).rowcount
+            for tabela in ("dywidenda", "odsetki_wspolnika")
+        )
         dziennik.zapisz(
             conn,
             operacja="rezydencja_odbiorcy_ustaw",
@@ -239,6 +253,7 @@ def ustaw(
                 "cert_data": None if cert_data is None else cert_data.isoformat(),
                 "cert_wazny_do": None if cert_wazny_do is None else cert_wazny_do.isoformat(),
                 "ubezpieczony_id": zapisana.ubezpieczony_id,
+                "wyplaty_bez_rezydencji_uzupelnione": uzupelnione,
             },
         )
     return zapisana
@@ -332,13 +347,41 @@ def nierezydent_ubezpieczonego(conn: sqlite3.Connection, ubezpieczony_id: int) -
     return rezydencja is not None and rezydencja.nierezydent
 
 
-def wszystkie(conn: sqlite3.Connection) -> dict[str, Rezydencja]:
-    """Rezydencje po nazwie odbiorcy: czytają je wypłaty przy zestawieniu, bez zapytania na każdą wypłatę."""
-    wiersze = conn.execute(f"SELECT {_KOLUMNY} FROM rezydencja_odbiorcy").fetchall()
-    return {r.odbiorca: r for r in (_z_wiersza(tuple(w)) for w in wiersze)}
+MigawkaRezydencji = tuple[str | None, str | None, str | None, str | None]
 
 
-def lista(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[Rezydencja, ...]:
-    wymagaj_spolki_wspolnika(cfg)
+def migawka(rezydencja: Rezydencja | None) -> MigawkaRezydencji:
+    """Rezydencja zapisywana na wierszu wypłaty (osoba, kraj, certyfikat z dnia wypłaty). `None` to wypłata
+    bez rezydencji: zestawienie o nią pyta, dopóki człowiek nie wpisze rezydencji odbiorcy."""
+    if rezydencja is None:
+        return (None, None, None, None)
+    return (
+        rezydencja.osoba,
+        rezydencja.kraj,
+        None if rezydencja.cert_data is None else rezydencja.cert_data.isoformat(),
+        None if rezydencja.cert_wazny_do is None else rezydencja.cert_wazny_do.isoformat(),
+    )
+
+
+def z_migawki(
+    odbiorca: str,
+    osoba: str | None,
+    kraj: str | None,
+    cert_data: str | None,
+    cert_wazny_do: str | None,
+) -> Rezydencja | None:
+    """Rezydencja z wiersza wypłaty. Bez kraju wypłata jest bez rezydencji."""
+    if osoba is None or kraj is None:
+        return None
+    return Rezydencja(
+        odbiorca=odbiorca,
+        osoba=osoba,
+        kraj=kraj,
+        cert_data=None if cert_data is None else date.fromisoformat(cert_data),
+        cert_wazny_do=None if cert_wazny_do is None else date.fromisoformat(cert_wazny_do),
+    )
+
+
+def lista(conn: sqlite3.Connection) -> tuple[Rezydencja, ...]:
     wiersze = conn.execute(f"SELECT {_KOLUMNY} FROM rezydencja_odbiorcy ORDER BY odbiorca").fetchall()
     return tuple(_z_wiersza(tuple(w)) for w in wiersze)

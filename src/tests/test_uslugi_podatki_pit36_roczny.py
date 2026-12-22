@@ -52,7 +52,7 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _profil_skala(conn: sqlite3.Connection) -> int:
+def _profil_skala(conn: sqlite3.Connection, *, zaliczki_sposob: str | None = None) -> int:
     return podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2026, 1, 1),
@@ -63,11 +63,12 @@ def _profil_skala(conn: sqlite3.Connection) -> int:
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Marszałkowska 100/102",
+        zaliczki_sposob=zaliczki_sposob,
     )
 
 
-def _rok_2026_skala_gotowy(conn: sqlite3.Connection) -> None:
-    _profil_skala(conn)
+def _rok_2026_skala_gotowy(conn: sqlite3.Connection, *, zaliczki_sposob: str | None = None) -> None:
+    _profil_skala(conn, zaliczki_sposob=zaliczki_sposob)
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
     )
@@ -96,6 +97,18 @@ def test_pobierz_dane_pit36_roczny_deleguje_do_modulu_domenowego(tmp_path, conn)
     dane = uslugi_podatki.pobierz_dane_pit36_roczny(_cfg(tmp_path), conn, 2026)
 
     assert isinstance(dane, pit36_roczny.DaneRoczneP36)
+    assert dane.dochod_roczny == Decimal("50000.00")
+    assert dane.podatek_nalezny_roczny == Decimal("2400")
+
+
+def test_zaliczki_kwartalne_nie_blokuja_pit36_roczny(tmp_path, conn):
+    """Skala z zaliczkami kwartalnymi, rok startu 2026 = rok zeznania, więc kwartalne przysługują bez limitu.
+    Ręcznie: dochód 50 000 zł, 12% × 50 000 − 3 600 = 2 400 zł. Przed poprawką usługa odmawiała
+    `podatki.zaliczki_brak_roku_startu`, bo nie przekazywała daty rozpoczęcia z configu."""
+    _rok_2026_skala_gotowy(conn, zaliczki_sposob="kwartalne")
+
+    dane = uslugi_podatki.pobierz_dane_pit36_roczny(_cfg(tmp_path), conn, 2026)
+
     assert dane.dochod_roczny == Decimal("50000.00")
     assert dane.podatek_nalezny_roczny == Decimal("2400")
 

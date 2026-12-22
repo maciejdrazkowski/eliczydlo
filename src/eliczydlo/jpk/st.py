@@ -72,7 +72,8 @@ Migracja 0024 dołożyła do `srodek_trwaly` kolumny `data_zbycia`,
 `kpir.srodki_trwale.zbadz_skladnik`. Generator wypełnia nimi G_18 (data),
 G_19 (przyczyna — kod `TWykreslenie`: S/X/K/D/N/I, TE SAME kody co w
 kolumnie `przyczyna_zbycia`, bez tłumaczenia) i G_20 (numer dokumentu)
-dla środków, które mają wypełnione `data_zbycia`. Dla pozostałych ta
+dla środków, których `data_zbycia` przypada do 31 grudnia roku pliku
+(zbycie w następnym roku wykazuje dopiero plik tego roku). Dla pozostałych ta
 trójka jest w XML-u NIEOBECNA (opcjonalna sekwencja), nie pusta.
 
 * **G_21 (numer KSeF dokumentu zbycia) NIE jest wypełniany.**
@@ -85,17 +86,19 @@ trójka jest w XML-u NIEOBECNA (opcjonalna sekwencja), nie pusta.
 
 ## Czego ten generator NIE robi
 
-* **Nie wypełnia G_11, G_13, G_16, G_17** (stawka po korekcie,
-  zaktualizowana wartość początkowa, zaktualizowane odpisy, zmiana
-  wartości początkowej). Wszystkie opcjonalne; program nie zna
-  aktualizacji wyceny ani korekt stawki.
+* **Nie wypełnia G_13, G_16, G_17** (zaktualizowana wartość początkowa,
+  zaktualizowane odpisy, zmiana wartości początkowej). Wszystkie
+  opcjonalne; program nie zna aktualizacji wyceny.
+* **G_10 to stawka bazowa środka, G_11 to stawka roku zmiany** (art. 22i
+  ust. 9 PIT). G_11 jest w pliku tylko za rok, w którym stawka została
+  zmieniona; poza tym rokiem pola nie ma.
 * **G_22 (reklasyfikacja) zawsze `2` — NIE.** To jest wartość domyślna
   schemy i jedyna, którą program potrafi uzasadnić: reklasyfikacji
   środka trwałego nie prowadzi.
-* **Nie zna metody amortyzacji innej niż liniowa.** Tabela
-  `srodek_trwaly` ma `CHECK (metoda_amortyzacji = 'liniowa')`, więc G_9
-  jest zawsze `L`. Gdyby w bazie pojawiła się inna wartość, generator
-  odmawia zamiast zgadywać kod ze słownika `TMetodaAmortyzacji`.
+* **Nie zgaduje metody amortyzacji spoza trzech, które program przyjmuje.**
+  Liniowa, degresywna i jednorazowa (CHECK z migracji 0124) trafiają do G_9
+  jako `L`, `D` i `J`. Inna wartość w bazie kończy się odmową zamiast
+  zgadywania kodu ze słownika `TMetodaAmortyzacji`.
 """
 
 from __future__ import annotations
@@ -127,13 +130,19 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/Definicje
 _ZERO = Decimal("0")
 _GROSZ = Decimal("0.01")
 
-#: `TZnacznikST` — 2 = ewidencja dla podmiotów prowadzących PKPiR.
-#: 1 byłoby wykazem dla ryczałtu (EWP); ta działalność jest na PKPiR.
+#: `TZnacznikST` — 2 = ewidencja dla podmiotów prowadzących PKPiR. Jedyna
+#: wartość, jaką ten generator wytwarza: wariant ryczałtu (1, EWP) odmawia
+#: `_wymagaj_pkpir`, bo jego treści program nie zna.
 ZNACZNIK_PKPIR = "2"
 
+#: `forma_opodatkowania` z `podatki.profil`, która idzie do wariantu EWP (ZnacznikST=1).
+_FORMA_RYCZALT = "ryczalt"
+
 #: `srodek_trwaly.metoda_amortyzacji` -> `TMetodaAmortyzacji` (G_9).
-#: Tabela dopuszcza dziś wyłącznie 'liniowa' (CHECK w migracji 0003).
-_METODY_AMORTYZACJI = {"liniowa": "L"}
+#: Klucze to wartości CHECK z migracji 0124, wartości to kody słownika
+#: `TMetodaAmortyzacji` w `JPK_ST(1)_v1-2.xsd`: D degresywna, L liniowa,
+#: J jednorazowa.
+_METODY_AMORTYZACJI = {"liniowa": "L", "degresywna": "D", "jednorazowa": "J"}
 
 #: `srodek_trwaly.rodzaj_skladnika` -> nazwa elementu z `xsd:choice`.
 _ELEMENT_DATY_NABYCIA = {"srodek_trwaly": "G_2", "wnip": "G_3"}
@@ -141,7 +150,7 @@ _ELEMENT_DATY_NABYCIA = {"srodek_trwaly": "G_2", "wnip": "G_3"}
 #: `TWykreslenie` (G_19) — te same kody, co w CHECK migracji 0024 na
 #: `srodek_trwaly.przyczyna_zbycia`; sprawdzane tu ponownie defensywnie,
 #: na wypadek gdyby CHECK obszedł ktoś tak jak w
-#: `test_nieznana_metoda_amortyzacji_konczy_sie_odmowa`.
+#: `test_metoda_spoza_przyjmowanych_konczy_sie_odmowa`.
 _KODY_WYKRESLENIA = frozenset({"S", "X", "K", "D", "N", "I"})
 
 
@@ -168,6 +177,9 @@ class WierszST:
     kst: str | None
     metoda_amortyzacji: str
     stawka_amortyzacji_roczna: Decimal
+    # G_11 — stawka roku zmiany (art. 22i ust. 9). `None` = rok bez zmiany,
+    # pola G_11 nie ma w XML-u.
+    stawka_po_korekcie: Decimal | None
     wartosc_poczatkowa: Decimal
     odpisy_za_rok: Decimal
     odpisy_narastajaco: Decimal
@@ -256,8 +268,8 @@ def _metoda(w: sqlite3.Row) -> str:
             f"amortyzacji {w['metoda_amortyzacji']!r}, której program nie "
             "umie przełożyć na słownik TMetodaAmortyzacji ze schemy "
             "JPK_ST(1) (D degresywna, L liniowa, J jednorazowa, I inna, "
-            "X brak amortyzacji). Program obsługuje wyłącznie amortyzację "
-            "liniową i nie zgaduje kodu.", kod="jpk.brak_danych_srodka_trwalego"
+            "X brak amortyzacji). Program przekłada liniową, degresywną i "
+            "jednorazową i nie zgaduje kodu dla pozostałych.", kod="jpk.brak_danych_srodka_trwalego"
         )
     return metoda
 
@@ -270,23 +282,29 @@ def zbierz(conn: sqlite3.Connection, rok: int) -> DaneRokuST:
     ewidencji, więc nie ma go w ewidencji za ten rok. Dolnej granicy nie
     ma: ewidencja jest narastająca — zbyty środek zostaje w pliku dalej,
     tylko z wypełnionym G_18/G_19/G_20 (patrz „G_18–G_20" w docstringu
-    modułu).
+    modułu). Wykreślenie z datą po 31 grudnia `rok` do tego pliku nie
+    wchodzi: plik za 2026 r. nie może deklarować zbycia z 2027 r.
 
     `ORDER BY data_przyjecia, id` — ta sama kolejność, co w
     `kpir.srodki_trwale.wszystkie_srodki_trwale`, więc numeracja G_1 w
     pliku zgadza się z kolejnością na ekranie ewidencji."""
     conn.row_factory = sqlite3.Row
 
+    koniec_roku = f"{rok}-12-31"
     srodki = conn.execute(
         "SELECT * FROM srodek_trwaly WHERE data_przyjecia <= ? "
         "ORDER BY data_przyjecia, id",
-        (f"{rok}-12-31",),
+        (koniec_roku,),
     ).fetchall()
 
     wiersze: list[WierszST] = []
     for lp, s in enumerate(srodki, start=1):
         _wymagaj_dane(s)
-        _wymagaj_zbycie_kompletne(s)
+        # Wykreślenie po 31 grudnia roku pliku należy do pliku za rok, w którym
+        # nastąpiło: tu środek jest zwykłym składnikiem bez G_18/G_19/G_20.
+        zbyty = bool(s["data_zbycia"]) and s["data_zbycia"] <= koniec_roku
+        if zbyty:
+            _wymagaj_zbycie_kompletne(s)
 
         odpisy = conn.execute(
             "SELECT miesiac, kwota FROM odpis_amortyzacyjny "
@@ -305,6 +323,7 @@ def zbierz(conn: sqlite3.Connection, rok: int) -> DaneRokuST:
             _ZERO,
         )
 
+        stawki_lat = amortyzacja_stawki.stawki_roczne(conn, int(s["id"]))
         wiersze.append(
             WierszST(
                 lp=lp,
@@ -317,16 +336,15 @@ def zbierz(conn: sqlite3.Connection, rok: int) -> DaneRokuST:
                 nazwa=s["nazwa"],
                 kst=s["kst"],
                 metoda_amortyzacji=_metoda(s),
-                # G_10 pokazuje stawkę ROKU: po zmianie na rok (art. 22i ust. 9 PIT) to nie stawka bazowa.
-                stawka_amortyzacji_roczna=amortyzacja_stawki.stawki_roczne(conn, int(s["id"])).get(
-                    rok, _dec(s["stawka_amortyzacji_roczna"])
-                ),
+                # G_10 to stawka BAZOWA środka; stawka roku zmiany idzie do G_11.
+                stawka_amortyzacji_roczna=_dec(s["stawka_amortyzacji_roczna"]),
+                stawka_po_korekcie=stawki_lat.get(rok),
                 wartosc_poczatkowa=_dec(s["wartosc_poczatkowa"]),
                 odpisy_za_rok=za_rok,
                 odpisy_narastajaco=narastajaco,
-                data_zbycia=s["data_zbycia"],
-                przyczyna_zbycia=s["przyczyna_zbycia"],
-                dokument_zbycia=s["dokument_zbycia"],
+                data_zbycia=s["data_zbycia"] if zbyty else None,
+                przyczyna_zbycia=s["przyczyna_zbycia"] if zbyty else None,
+                dokument_zbycia=s["dokument_zbycia"] if zbyty else None,
             )
         )
 
@@ -410,6 +428,8 @@ def _wiersz(parent: etree._Element, w: WierszST) -> None:
         _el(el, "G_8", w.kst)
     _el(el, "G_9", w.metoda_amortyzacji)
     _el(el, "G_10", _procent(w.stawka_amortyzacji_roczna))
+    if w.stawka_po_korekcie is not None:
+        _el(el, "G_11", _procent(w.stawka_po_korekcie))
     _el(el, "G_12", str(w.wartosc_poczatkowa))
     _el(el, "G_14", str(w.odpisy_za_rok))
     _el(el, "G_15", str(w.odpisy_narastajaco))
@@ -464,6 +484,23 @@ class WynikGeneracjiST:
     xml_bytes: bytes
 
 
+def _wymagaj_pkpir(conn: sqlite3.Connection, rok: int) -> None:
+    """Odmowa dla ryczałtu. `ZnacznikST=2` to ewidencja podmiotu na PKPiR; podatnik
+    na ryczałcie ma wariant EWP (ZnacznikST=1), którego program nie wytwarza. Plik z
+    ZnacznikST=2 podatnikowi ryczałtowemu byłby zadeklarowany w złej ewidencji.
+    Forma liczy się na 31 grudnia roku, tak jak obowiązek JPK_EWP(4). Brak profilu
+    tej odmowy nie wywołuje: wtedy program nie wie o formie i nie zgaduje jej."""
+    profil = podatki_profil.na_dzien_albo_brak(conn, date(rok, 12, 31))
+    if profil is not None and profil.forma_opodatkowania == _FORMA_RYCZALT:
+        raise VatJpkError(
+            f"Podatnik na 31.12.{rok} ma formę opodatkowania ryczałt. JPK_ST(1) z "
+            "ZnacznikST=2 to ewidencja dla PKPiR; wariantu dla ryczałtu (ZnacznikST=1, "
+            "EWP) program nie wytwarza i nie zgaduje jego treści. Plik nie został zapisany. "
+            "CO ZROBIĆ: ten plik składa podatnik prowadzący PKPiR.",
+            kod="jpk.st_forma_ryczalt",
+        )
+
+
 def generuj(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -476,6 +513,7 @@ def generuj(
     lokalnie, bez sieci) i zwraca bajty wraz ze ścieżką `20_BIEZACE/{rok}/jpk/`.
     Niczego nie zapisuje na dysk: zapis robi `uslugi.jpk.generuj_st` przez
     `core.plik_wyniku`, z wpisem w dzienniku."""
+    _wymagaj_pkpir(conn, rok)
     dane = zbierz(conn, rok)
     wytworzenie = data_wytworzenia or zegar.teraz()
 

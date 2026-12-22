@@ -654,7 +654,8 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     `towar_art17=True`: dostawa towaru od podatnika bez siedziby w Polsce, dla której nabywca
     rozlicza VAT (art. 17 ust. 1 pkt 5). Wtedy `stawka_vat` (23, 8 albo 5) i `oswiadczenie_art17`
     (`True` po złożeniu oświadczenia dostawcy) są wymagane, `usluga_zwolniona` i `vat_do_kosztow`
-    zostają puste, a `kwota_vat` to 0 albo puste.
+    zostają puste, a `kwota_vat` to 0 albo puste. `data_zaplaty` może być pusta, gdy faktura jeszcze
+    nie jest zapłacona: obowiązek wtedy przypada w dniu dostawy.
 
     Kwoty i kursy przychodzą jako napisy z formularza (przecinek albo kropka);
     `core.kwoty.parsuj_kwote` jest jedynym parserem, więc okno, strona i CLI
@@ -670,7 +671,8 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     `usluga_zwolniona`: od 1.01.2027 obowiązkowe (art. 17 ust. 1k), wcześniej
     musi być puste. `odliczenie`: prawo do odliczenia VAT z importu (`pelne`,
     `pojazd-50`, `proporcja-art90`, `brak`); wymagane, gdy import ma VAT, i zbędne
-    przy usłudze zwolnionej.
+    przy usłudze zwolnionej. `stawka_vat`: stawka importu usługi (`23`, `8` albo `5`);
+    wymagana, gdy import ma VAT, i nie ma domyślnej (program nie zgaduje stawki).
 
     Odmowy: `rejestr_vat.zakup_poza_ksef` (dane faktury),
     `rejestr_vat.import_uslug_odliczenie` (prawo do odliczenia),
@@ -705,6 +707,12 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
             stawka_vat=stawka_vat,
             oswiadczenie_art17=oswiadczenie_art17,
         )
+    if not (data_zaplaty or "").strip():
+        raise NieprawidloweDaneError(
+            "Podaj datę zapłaty: przy imporcie usług dzień obowiązku liczy się z wcześniejszej z dat wykonania "
+            "i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT). Pusta zapłata jest dopuszczona tylko przy dostawie towaru.",
+            kod="rejestr_vat.zakup_poza_ksef",
+        )
     netto = parsuj_kwote(kwota_netto)
     vat = _opcjonalna_kwota(kwota_vat) or Decimal("0")
     kurs = _opcjonalna_kwota(kurs_nbp)
@@ -733,6 +741,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         opis=opis,
         prawo_do_odliczenia=prawo,
         proporcja_odliczenia=proporcja,
+        stawka=stawka_vat,
     )
     wymagaj_przed_zakonczeniem(cfg, conn, zakup.data_wystawienia)
     okres = zakup.data_wystawienia.strftime("%Y-%m")

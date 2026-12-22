@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
-from eliczydlo.bledy import BankError
+from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     # jest wciąż importowany leniwie wewnątrz funkcji (patrz
     # `dopasuj_i_eksportuj`) — ten warunek niczego w tym nie zmienia.
     from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
+    from eliczydlo.bank.model import WyciagBankowy
 
 
 def _lata_w_wyciagach(conn: sqlite3.Connection) -> list[int]:
@@ -119,6 +120,24 @@ def _wynik_po_imporcie(
     )
 
 
+def sprawdz_walute_wyciagu(conn: sqlite3.Connection, wyciag: "WyciagBankowy") -> None:
+    """Waluta salda w pliku MT940 musi być walutą rachunku z kartoteki. Rachunek bez waluty
+    w kartotece nie daje porównania, bo program nie zgaduje PLN. Rozjazd odmawia importu
+    przed zapisem, zanim kwoty w euro trafią do dopasowania z fakturami w złotych."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if wyciag.waluta is None:
+        return
+    znana = bank_dopasowanie.waluta_wyciagu(conn, wyciag.rachunek_wlasny)
+    if znana is not None and znana != wyciag.waluta:
+        raise NieprawidloweDaneError(
+            f"Wyciąg w walucie {wyciag.waluta} dla rachunku {wyciag.rachunek_wlasny}, "
+            f"a w kartotece rachunek ma walutę {znana}. Plik nie został zaimportowany: "
+            "popraw walutę rachunku w kartotece albo wybierz właściwy wyciąg.",
+            kod="bank.waluta_rachunku",
+        )
+
+
 def importuj_mt940_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -146,6 +165,8 @@ def importuj_mt940_i_eksportuj(
             wyciagi = mt940.parsuj_wyciagi(
                 sciezka_pliku.read_bytes(), zrodlo_pliku=sciezka_pliku.name
             )
+            for wyciag in wyciagi:
+                sprawdz_walute_wyciagu(conn, wyciag)
             pozycje = [p for wyciag in wyciagi for p in wyciag.pozycje]
             raport = bank_model.importuj(conn, pozycje)
             bank_model.zapisz_wyciagi(conn, wyciagi)
@@ -169,7 +190,11 @@ def importuj_csv_i_eksportuj(
     """Jak wyżej, dla wyciągu w CSV. `rachunek_wlasny` uzupełnia numer
     rachunku, gdy profil nie ma kolumny z nim — a nie ma jej żaden
     znany dziś format eksportu z bankowości internetowej."""
-    from eliczydlo.bank import csv_import, model as bank_model
+    from eliczydlo.bank import csv_import, model as bank_model, rachunki
+
+    if rachunek_wlasny:
+        rachunek_wlasny = rachunki.znormalizuj_rachunek_wlasny(rachunek_wlasny)
+        rachunki.waliduj_iban(rachunek_wlasny)
 
     with operacja(conn, kontekst):
         pozycje = csv_import.parsuj(

@@ -22,6 +22,7 @@ from eliczydlo.bank import przelew_mpp
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
 from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny
 
@@ -160,6 +161,30 @@ def test_dwie_faktury_ksef_w_jednym_przelewie_ostrzegaja_i_nie_sa_pewne(conn, tm
     assert "art. 108g" in kandydat.powod
 
 
+def test_zakup_mpp_bez_vat_w_opisie_nie_jest_pewny_w_automacie(conn, tmp_path):
+    """Faktura z P_18A = 1 i brutto 24 600,00 zł (powyżej progu) zapłacona zwykłym przelewem z numerem faktury
+    w tytule, bez /VAT/. Automat nie uznaje dopasowania za pewne, więc znacznik MPP zostaje NULL i rozstrzyga
+    człowiek (`bank rozstrzygnij`). Bez tego zapłata poszłaby do KPiR bez sankcji i bez kosztu do wyłączenia."""
+    faktura = _zakup(
+        conn, nr_ksef="KSEF-M", numer="FZ/MPP", sciezka=_xml(tmp_path, "mpp.xml", "1"), data="2027-01-04"
+    )
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-24600.00"), opis="Przelew za FZ/MPP", data_waluty="2027-01-05"
+    )
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == ()
+    do_przejrzenia = [w for w in raport.do_przejrzenia if w.pozycja_id == pozycja_id]
+    assert len(do_przejrzenia) == 1
+    assert do_przejrzenia[0].kandydat is not None and do_przejrzenia[0].kandydat.faktura_id == faktura
+    assert "podlega MPP" in do_przejrzenia[0].kandydat.powod
+    wiersz = conn.execute(
+        "SELECT faktura_zakupu_id, zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    assert wiersz[0] is None and wiersz[1] is None
+
+
 def test_dostawca_zwolniony_bez_ostrzezenia_108g(conn):
     faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/5", brutto="1230.00", vat="230.00")
     _status_dostawcy(conn, "Zwolniony")
@@ -292,3 +317,94 @@ def test_do_zaplaty_podaje_komunikat_mpp_dla_p18a_1(repo, tmp_path, capsys):
     assert "kwota podatku 4600,00 zł" in wyjscie
     assert "kwota brutto 24600,00 zł" in wyjscie
     assert "numer KSeF KSEF-A" in wyjscie
+
+
+# --- waluta obca: kwoty i próg w złotych (art. 108a ust. 1a i 3 ustawy o VAT) ---
+
+
+def _zakup_w_euro(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    *,
+    numer: str,
+    netto: str,
+    vat: str,
+    brutto: str,
+    kurs: str | None,
+) -> int:
+    """Zakup w EUR z P_18A = 1, wystawiony i wykonany 15.12.2026 (wtorek). Kurs PIT i kurs VAT pochodzą z tego
+    samego dnia tabeli (14.12.2026), więc wystarczy `kurs_nbp`. `kurs=None` to brak kursu w bazie."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, data_wykonania, netto, vat, brutto, waluta,
+            kurs_nbp, tabela_nbp, sciezka_xml
+        ) VALUES (?, ?, ?, 'Dostawca GmbH', '1122003017', ?, ?, ?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?)
+        """,
+        (
+            f"KSEF-{numer}", numer, _NIP, "2026-12-15", "2026-12-15", "2026-12-15", "2026-12-15",
+            "2026-12-15", netto, vat, brutto, kurs, "114/A/NBP/2026" if kurs else None, _xml(tmp_path, f"{numer}.xml", "1"),
+        ),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def test_komunikat_mpp_w_euro_podaje_kwoty_w_zlotych(conn, tmp_path):
+    # Netto 4 000,00 EUR, VAT 920,00 EUR, brutto 4 920,00 EUR, kurs 4,2000 (ręcznie):
+    # VAT 920 × 4,2 = 3 864,00 zł; netto 4 000 × 4,2 = 16 800,00 zł; brutto 16 800 + 3 864 = 20 664,00 zł.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/E1", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
+    )
+
+    komunikat = przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, date(2027, 1, 4))
+
+    assert komunikat is not None
+    assert "kwota podatku 3864,00 zł" in komunikat
+    assert "kwota brutto 20664,00 zł" in komunikat
+    assert "920,00 zł" not in komunikat
+
+
+def test_komunikat_mpp_w_euro_bez_kursu_odmawia(conn, tmp_path):
+    # Bez kursu nie ma kwoty w złotych: komunikat z liczbą w euro podpisaną jako złote byłby błędem.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/E2", netto="4000.00", vat="920.00", brutto="4920.00", kurs=None
+    )
+
+    with pytest.raises(BankError) as blad:
+        przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, date(2027, 1, 4))
+
+    assert blad.value.kod == "bank.mpp_brak_kursu"
+
+
+def test_faktura_w_euro_przekracza_prog_w_zlotych(conn, tmp_path):
+    # 3 700,00 EUR × 4,2000 = 15 540,00 zł: powyżej 15 000 zł, choć liczba 3 700 jest poniżej progu.
+    # VAT 700 × 4,2 = 2 940,00 zł; netto 3 000 × 4,2 = 12 600,00 zł; suma 15 540,00 zł.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/E3", netto="3000.00", vat="700.00", brutto="3700.00", kurs="4,2000"
+    )
+
+    lista = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("15000"))
+
+    assert [f.faktura_zakupu_id for f in lista] == [faktura]
+
+
+def test_licznik_bialej_listy_w_miesiacu_liczy_prog_w_zlotych(conn, tmp_path):
+    # Ta sama faktura co wyżej: 3 700,00 EUR × 4,2000 = 15 540,00 zł, czyli w grudniu 2026 jedna faktura ponad próg.
+    # Nie sprawdzona, więc (sprawdzone, ostrzeżenie, niesprawdzone) = (0, 0, 1).
+    _zakup_w_euro(conn, tmp_path, numer="FZ/E5", netto="3000.00", vat="700.00", brutto="3700.00", kurs="4,2000")
+
+    assert uslugi_kontrahenci.liczniki_bialej_listy(conn, okres="2026-12") == (0, 0, 1)
+
+
+def test_faktura_w_euro_bez_kursu_zostaje_na_liscie_sprawdzenia(conn, tmp_path):
+    # Bez kursu nie wiadomo, czy próg przekroczono, więc faktura zostaje na liście, zamiast zniknąć jako niska.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/E4", netto="8.00", vat="2.00", brutto="10.00", kurs=None
+    )
+
+    lista = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("15000"))
+
+    assert [f.faktura_zakupu_id for f in lista] == [faktura]

@@ -58,6 +58,7 @@ from eliczydlo.bank.przelew_mpp import (
     kwota_vat_w_opisie,
     numer_ksef_w_komunikacie,
     obowiazek_mpp,
+    vat_pln_zakupu_lub_none,
 )
 from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
@@ -387,14 +388,17 @@ def _uwaga_mpp_105a(conn: sqlite3.Connection, wiersz: sqlite3.Row, data_waluty: 
     Wtedy obowiązek jest nieustalony, nie wykluczony."""
     if not numer_ksef_w_komunikacie(data_waluty):
         return ""
-    # Indeksy, nie nazwy kolumn: wołający bywa po `uwagi_zakupu_przy_rozstrzygnieciu` z innym row_factory.
-    faktura = conn.execute("SELECT brutto, vat, sciezka_xml FROM faktura_zakupu WHERE id = ?", (wiersz["id"],)).fetchone()
-    if faktura is None:
-        return ""
-    if obowiazek_mpp(_dec(faktura[0]), faktura[2], data_waluty):
+    try:
+        ponad_prog = obowiazek_mpp(conn, wiersz["id"], data_waluty)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        # Bez kursu nie wiadomo, czy próg przekroczono, więc wyłączenia z pkt 5 nie da się stwierdzić.
+        ponad_prog = None
+    if ponad_prog:
         return ""
     kwota_z_opisu = kwota_vat_w_opisie(opis)
-    if kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura[1]):
+    if kwota_z_opisu is not None and kwota_z_opisu == vat_pln_zakupu_lub_none(conn, wiersz["id"]):
         return ""
     return (
         "; UWAGA: obowiązek z art. 105a ust. 1 ustawy o VAT jest nieustalony: program nie wie, czy "
@@ -905,14 +909,15 @@ def _ustal_zaplate_mpp(
     przyjmuje odpowiedzi domyślnej: gdy faktura podlega MPP, brak i odpowiedzi, i opisu to odmowa.
     Opis z kwotą innej faktury nie świadczy o tej, więc się go nie bierze."""
     faktura = conn.execute(
-        "SELECT numer_faktury, brutto, vat, sciezka_xml FROM faktura_zakupu WHERE id = ?",
+        "SELECT numer_faktury FROM faktura_zakupu WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if faktura is None:
         raise BankError(f"Brak faktury zakupu id={faktura_id}", kod="bank.nieznana_faktura")
     data_platnosci = date.fromisoformat(pozycja["data_waluty"])
     kwota_z_opisu = kwota_vat_w_opisie(pozycja["opis"] or "")
-    if kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura["vat"]):
+    vat_pln = vat_pln_zakupu_lub_none(conn, faktura_id)
+    if kwota_z_opisu is not None and vat_pln is not None and kwota_z_opisu == vat_pln:
         if odpowiedz is False:
             raise BankError(
                 "Opis wyciągu niesie podpole /VAT/ z kwotą podatku tej faktury, czyli zapłatę w MPP, "
@@ -921,7 +926,17 @@ def _ustal_zaplate_mpp(
             )
         return 1
     if odpowiedz is None:
-        if obowiazek_mpp(_dec(faktura["brutto"]), faktura["sciezka_xml"], data_platnosci):
+        try:
+            podlega = obowiazek_mpp(conn, faktura_id, data_platnosci)
+        except BankError as blad:
+            if blad.kod != "bank.mpp_brak_kursu":
+                raise
+            raise BankError(
+                f"Faktura {faktura['numer_faktury'] or faktura_id} jest w walucie bez kursu, więc nie wiadomo, "
+                f"czy przekracza próg MPP. {blad} Bez tego wskaż: `--mpp tak` albo `--mpp nie`.",
+                kod="bank.mpp_brak_odpowiedzi",
+            ) from blad
+        if podlega:
             raise BankError(
                 f"Faktura {faktura['numer_faktury'] or faktura_id} podlega MPP (P_18A = 1, kwota "
                 "powyżej progu), a opis wyciągu nie mówi, jak zapłacono. Wskaż: `--mpp tak` albo `--mpp nie`.",
@@ -941,16 +956,25 @@ def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura
     return False
 
 
-def _sprawdz_fakture_dopasowania(conn: sqlite3.Connection, typ: str, faktura_id: int, kwota: Decimal) -> None:
+def _sprawdz_fakture_dopasowania(
+    conn: sqlite3.Connection,
+    typ: str,
+    faktura_id: int,
+    kwota: Decimal,
+    pozycja_id: int,
+    waluta_rachunku: str | None,
+) -> None:
     """Faktura wskazana ręcznie: istnieje, jest wystawiona, a wpływ i wypłata zgadzają się z jej kierunkiem.
-    Korekta zmniejszająca ma brutto ujemne, więc jej zwrot idzie w drugą stronę."""
+    Korekta zmniejszająca ma brutto ujemne, więc jej zwrot idzie w drugą stronę. Faktura w złotych
+    nie zamyka się płatnością z rachunku w innej walucie (automat wymaga tej samej waluty) i nie
+    przyjmuje drugiej płatności: program uznaje taką fakturę za opłaconą, a nie sumuje wpłat."""
     if typ == "sprzedaz":
         faktura = conn.execute(
-            "SELECT numer, brutto, status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+            "SELECT numer, brutto, status, waluta FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
         ).fetchone()
     else:
         faktura = conn.execute(
-            "SELECT COALESCE(numer_faktury, 'id ' || id) AS numer, brutto, 'przyjeta' AS status "
+            "SELECT COALESCE(numer_faktury, 'id ' || id) AS numer, brutto, 'przyjeta' AS status, waluta "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_id,),
         ).fetchone()
@@ -967,6 +991,23 @@ def _sprawdz_fakture_dopasowania(conn: sqlite3.Connection, typ: str, faktura_id:
             f"Pozycja wyciągu na {kwota} to {'wpływ' if kwota > 0 else 'wypłata'}, a faktura {faktura['numer']} "
             f"wymaga {'wpływu' if wplyw else 'wypłaty'}. Sprawdź numer faktury.",
             kod="bank.kierunek_platnosci",
+        )
+    if faktura["waluta"] == "PLN" and waluta_rachunku not in (None, "PLN"):
+        raise BankError(
+            f"Faktura {faktura['numer']} jest w złotych, a wyciąg idzie z rachunku w walucie {waluta_rachunku}. "
+            "Przypisanie nie zostało zapisane.",
+            kod="bank.waluta_nie_zgadza",
+        )
+    kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
+    oplacona = conn.execute(
+        f"SELECT id FROM wyciag_pozycja WHERE {kolumna} = ? AND id <> ? LIMIT 1",
+        (faktura_id, pozycja_id),
+    ).fetchone()
+    if faktura["waluta"] == "PLN" and oplacona is not None:
+        raise BankError(
+            f"Faktura {faktura['numer']} w złotych ma już przypisaną pozycję wyciągu id={oplacona[0]}. "
+            "Druga płatność za nią nie jest modelowana, więc przypisanie nie zostało zapisane.",
+            kod="bank.faktura_juz_oplacona",
         )
 
 
@@ -1007,7 +1048,14 @@ def zatwierdz_dopasowanie(
 
     with transakcja(conn):
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
-        _sprawdz_fakture_dopasowania(conn, typ, faktura_id, _dec(pozycja["kwota"]))
+        _sprawdz_fakture_dopasowania(
+            conn,
+            typ,
+            faktura_id,
+            _dec(pozycja["kwota"]),
+            pozycja_id,
+            waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
+        )
         kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
         if typ == "zakup":
             znacznik_mpp = _ustal_zaplate_mpp(conn, pozycja, faktura_id, zaplata_mpp)
@@ -1061,9 +1109,8 @@ def zatwierdz_dopasowanie(
 def _znacznik_mpp_z_opisu(conn: sqlite3.Connection, opis: str, faktura_id: int) -> int | None:
     """Znacznik MPP wynikający z samego opisu: podpole /VAT/ z kwotą VAT tej faktury. Gdy opis nie rozstrzyga,
     zostaje NULL (nie wiadomo), a nie 0: program nie orzeka, że zapłata była zwykła."""
-    faktura = conn.execute("SELECT vat FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
     kwota_z_opisu = kwota_vat_w_opisie(opis)
-    if faktura is not None and kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura[0]):
+    if kwota_z_opisu is not None and kwota_z_opisu == vat_pln_zakupu_lub_none(conn, faktura_id):
         return 1
     return None
 

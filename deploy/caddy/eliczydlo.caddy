@@ -49,6 +49,33 @@ eliczydlo.kowalski.example {
 			header_up X-Real-IP {remote_host}
 		}
 	}
+	# wgrywanie CSV wyciągu (limit aplikacji 1 MiB, `Ekran.limity_wgrywania` w web/trasy/bank.py).
+	handle /bank/csv {
+		request_body {
+			max_size 2MiB
+		}
+		reverse_proxy unix//run/eliczydlo-sock/web.sock {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+	# wgrywanie umowy do rejestru dokumentów (limit aplikacji 1 MiB, `Ekran.limity_wgrywania` w web/trasy/dokumenty.py).
+	handle /dokumenty/umowa {
+		request_body {
+			max_size 2MiB
+		}
+		reverse_proxy unix//run/eliczydlo-sock/web.sock {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+	# podgląd wgranego JPK (limit aplikacji 8 MiB, `Ekran.limity_wgrywania` w web/trasy/vat_jpk.py).
+	handle /vat-jpk/podglad-plik {
+		request_body {
+			max_size 9MiB
+		}
+		reverse_proxy unix//run/eliczydlo-sock/web.sock {
+			header_up X-Real-IP {remote_host}
+		}
+	}
 	# potwierdzenie przelewu składek (limit aplikacji 10 MiB, `Ekran.limity_wgrywania` w web/trasy/dra_rca_platnika.py).
 	handle /dra-rca-platnika/wplata {
 		request_body {
