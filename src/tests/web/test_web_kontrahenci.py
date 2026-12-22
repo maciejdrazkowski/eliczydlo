@@ -725,3 +725,59 @@ def test_kafle_bialej_listy_licza_faktury_z_okresu_w_trzech_stanach(klient, csrf
     assert 'id="kafel-sprawdzone">1<' in odp.text
     assert 'id="kafel-ostrzezenie">2<' in odp.text
     assert 'id="kafel-niesprawdzone">3<' in odp.text
+
+
+@DWA_TORY
+def test_faktura_ponizej_progu_z_listy_strony_dostaje_zaplate_i_sprawdzenie_rachunku(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Faktura 14 999,99 zł jest poniżej progu 15 000 zł, ale strona ją pokazuje (`pobierz_do_zaplaty`), więc zapłata
+    gotówką i sprawdzenie rachunku z tej strony muszą dać 200 i zostawić wpis: `zaplata_bez_rachunku` i zadanie
+    `rachunek_dostawcy_sprawdz`. Trasy szukały faktury w liście progowej, więc przed poprawką dawały 404."""
+    _zasiej(baza_ksiegowa)
+    wstaw_fakture_zakupu(
+        baza_ksiegowa,
+        faktura_id=8,
+        nr_ksef="KSEF-ZAKUP-8",
+        numer="FV/ZAKUP/MALA",
+        netto="14999.99",
+        vat="0.00",
+        brutto="14999.99",
+        data_wystawienia="2026-10-05",
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO rejestr_vat_zakup (okres, faktura_zakupu_id, nazwa_dostawcy, dowod_zakupu, data_zakupu, "
+        "prawo_do_odliczenia) VALUES ('2026-10', 8, 'Dostawca Testowy', 'FV/ZAKUP/MALA', '2026-10-05', 'pelne')"
+    )
+    baza_ksiegowa.commit()
+
+    # Sprawdzenie najpierw: po pełnej gotówce faktura poniżej progu znika z listy, bo nie ma już czego sprawdzać.
+    sprawdzenie = klient.post(
+        "/kontrahenci/sprawdz-rachunek",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "8",
+            "rachunek": _RACHUNEK_FAKTURY,
+        },
+    )
+    assert sprawdzenie.status_code == 200, sprawdzenie.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, parametry FROM kolejka_zadan")
+    assert [rodzaj for rodzaj, _ in zadania] == ["rachunek_dostawcy_sprawdz"]
+    assert json.loads(zadania[0][1])["faktura_zakupu_id"] == 8
+
+    zaplata = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "tok-zaplata-ponizej-0001",
+            "faktura_zakupu_id": "8",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "14999,99",
+        },
+    )
+    assert zaplata.status_code == 200, zaplata.text
+    assert "Zapisano zapłatę bez rachunku" in zaplata.text
+    assert wiersze(ustawienia, "SELECT faktura_zakupu_id, data, kwota FROM zaplata_bez_rachunku") == [
+        (8, "2026-10-05", "14999.99")
+    ]

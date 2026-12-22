@@ -8,7 +8,7 @@ trasa tylko ZLECA zadanie kolejki (`kontrahent_sprawdz`,
 `rachunek_dostawcy_sprawdz`, `kontrahent_gus_sprawdz`,
 `kontrahent_vies_sprawdz`) z jednorazowym tokenem, a stan zadania odpytuje
 `GET /zadania/{token}`. Dane do zlecenia „rachunek” (NIP dostawcy, kwota
-brutto) trasa bierze z listy faktur do sprawdzenia, nigdy z formularza:
+brutto) trasa bierze z listy „Do zapłaty”, nigdy z formularza:
 formularz podaje tylko numer faktury i numer rachunku z dokumentu.
 
 Brak łączności z MF, GUS albo VIES nie zasłania reszty ekranu: lista
@@ -19,7 +19,7 @@ bazy.
 from __future__ import annotations
 
 from datetime import date
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
@@ -262,17 +262,9 @@ def sprawdz_rachunek(
         # Wykaz odpowiada o KONKRETNY numer, na który ma iść przelew.
         return fragment_zadania(request, None, blad="Wpisz numer rachunku z faktury.", status=400)
     with otworz(request, EKRAN) as kon:
-        do_sprawdzenia: dict[int, Any] = {
-            f.faktura_zakupu_id: f
-            for f in polecenia.pobierz_faktury_do_sprawdzenia_rachunku(
-                kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: faktura do sprawdzenia rachunku")
-            )
-        }
-        faktura = do_sprawdzenia.get(faktura_id)
+        faktura = _faktura_z_listy(kon, faktura_id)
         if faktura is None:
-            return fragment_zadania(
-                request, None, blad="Tej faktury nie ma na liście do sprawdzenia rachunku.", status=404
-            )
+            return fragment_zadania(request, None, blad="Tej faktury nie ma na liście do zapłaty.", status=404)
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
@@ -293,16 +285,26 @@ def sprawdz_rachunek(
             return _blad_zlecenia(request, blad)
     return fragment_zadania(request, zadanie)
 
+
+def _faktury_do_zaplaty(kon: KontekstEkranu) -> dict[int, FakturaDoSprawdzenia]:
+    """Faktury z tej samej listy „Do zapłaty”, którą pokazuje strona (`pobierz_do_zaplaty`), po id.
+    Lista nie ma progu: faktura poniżej 15 000 zł też jest na stronie, więc też dostaje akcje."""
+    return {
+        p.faktura.faktura_zakupu_id: p.faktura
+        for p in polecenia.pobierz_do_zaplaty(
+            kon.cfg,
+            kon.conn,
+            data_platnosci=kon.teraz.date(),
+            kontekst=kon.kontekst("kontrahenci: faktury do zapłaty"),
+        )
+    }
+
+
 def _faktura_z_listy(kon: KontekstEkranu, faktura_id: int) -> FakturaDoSprawdzenia | None:
-    """Faktura z listy „Do zapłaty” albo `None`. ZAW-NR, zapłata gotówką i komunikat
+    """Faktura z listy „Do zapłaty” albo `None`. ZAW-NR, zapłata gotówką, cofnięcie i komunikat
     kosztu idą tylko z tej listy, tak samo jak w oknie: numer i NIP sprzedawcy biorą się
     z danych faktury, nie z formularza."""
-    for f in polecenia.pobierz_faktury_do_sprawdzenia_rachunku(
-        kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: faktury do zapłaty")
-    ):
-        if f.faktura_zakupu_id == faktura_id:
-            return f
-    return None
+    return _faktury_do_zaplaty(kon).get(faktura_id)
 
 
 @router.post("/kontrahenci/dodaj")
