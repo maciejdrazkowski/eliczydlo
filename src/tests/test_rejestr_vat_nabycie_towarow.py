@@ -531,6 +531,19 @@ def test_stawka_podana_dwa_razy_albo_wcale_odmawia(cfg_i_baza):
     assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
 
 
+def test_brak_stawki_krajowej_mowi_co_wpisac_i_nic_nie_zapisuje(cfg_i_baza):
+    # Pusty wybór w oknie i na stronie przechodzi do usługi bez stawki. Komunikat ma mówić, czego brakuje,
+    # a nie to, że podano dwa wejścia naraz.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura)
+    assert blad.value.kod == "rejestr_vat.stawka_krajowa_wejscie"
+    assert "Brak stawki krajowej" in str(blad.value)
+    assert "nie oba naraz" not in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
+
+
 def _ustaw_wiersz_k22(conn, faktura: int, kwota: str) -> None:
     """Wiersz faktury rozliczeniowej (ROZ) niesie resztę po zaliczkach. Rejestr liczy ją z XML faktury; tu wpisuję
     tę samą liczbę wprost, żeby test sprawdzał, co program robi z wierszem."""
