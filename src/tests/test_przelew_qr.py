@@ -617,6 +617,29 @@ def test_reszta_po_wplacie_czesciowej_niesie_kolumne_i_kod_qr(tmp_path):
         conn.close()
 
 
+def test_zaliczka_cit_reszta_nie_odejmuje_wplat_drugi_raz():
+    """Zaliczka CIT: należność za miesiąc przed wpłatami tego miesiąca to 1000,00 zł w `kwota`. Wpłacono
+    200,00 zł, zostaje 800,00 zł (nie 600,00 zł, jak przy odejmowaniu wpłat drugi raz).
+
+    Pozycję składa `_zobowiazanie_cit`, ta sama funkcja co krok 6, okno i kod QR. Test sprawdza jej wynik,
+    a nie dataklasę złożoną ręcznie w teście, która by przeszła przy każdej zmianie usługi."""
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+    from tests.test_uslugi_rozliczenie_spolka import _zaliczka_cit_testowa
+
+    pozycja = uslugi_rozliczenie._zobowiazanie_cit(
+        _zaliczka_cit_testowa(podatek_narastajaco="1000", zaplacono="200"),
+        tytul="",
+        termin="2026-09-20",
+        odbiorca="",
+        rachunek="",
+        wplacono=Decimal("200"),
+        powod="",
+        kwartalna=False,
+    )
+    assert pozycja.kwota == Decimal("1000")
+    assert pozycja.zaplacono == Decimal("200")
+    assert pozycja.pozostalo == Decimal("800.00")
+
 def _uruchom(repo: Path, *argv: str) -> int:
     from eliczydlo.__main__ import main
 

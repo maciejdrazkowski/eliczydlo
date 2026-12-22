@@ -4222,6 +4222,38 @@ def zapisz_okres_ubezpieczenia(
     )
 
 
+def dezaktywuj_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+) -> str:
+    """Dezaktywacja osoby ubezpieczonej (CLI `podatki osoba-dezaktywuj`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.dezaktywuj_osobe_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ubezpieczony_id=ubezpieczony_id,
+    )
+
+
+def przywroc_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+) -> str:
+    """Przywrócenie dezaktywowanej osoby (CLI `podatki osoba-przywroc`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.przywroc_osobe_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ubezpieczony_id=ubezpieczony_id,
+    )
+
+
 def zamknij_okres_ubezpieczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4323,6 +4355,27 @@ def zapisz_podstawe_etatu(
         miesiac_od=miesiac_od,
         miesiac_do=miesiac_do,
         kwota_tekst=kwota_tekst,
+    )
+
+
+def zamknij_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    miesiac_do: str,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Zamknięcie otwartej podstawy z etatu: okno profilu, strona i CLI `podatki podstawa-etatu-zamknij`
+    przechodzą przez ten adapter. Rozliczone miesiące po końcu okna zmienia tylko z `potwierdzam_korekte_dra`."""
+    return uslugi_podatki.zamknij_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ubezpieczony_id=ubezpieczony_id,
+        miesiac_do=miesiac_do,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
