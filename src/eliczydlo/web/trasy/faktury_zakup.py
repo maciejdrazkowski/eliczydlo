@@ -544,14 +544,14 @@ def anuluj_dokument_wewnetrzny(
         sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ {numer}")
 
         def wykonaj() -> dict[str, Any]:
-            zanulowany = polecenia.anuluj_dokument_wewnetrzny(
+            komunikat = polecenia.anuluj_dokument_wewnetrzny(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: anulowanie dokumentu wewnętrznego {numer}"),
                 dowod=numer,
                 powod=powod,
             )
-            return {"wynik": f"Anulowano {zanulowany}. Poprawny dokument wystaw od nowa."}
+            return {"wynik": komunikat}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_dokument_wewnetrzny", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Anulowanie dokumentu wewnętrznego", wynik, stan)

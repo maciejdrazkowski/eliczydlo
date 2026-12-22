@@ -156,7 +156,7 @@ def test_anulowany_dokument_wypada_z_jpk_a_numer_sie_nie_zwalnia(conn):
         "WEW/2026/0001"
     ]
 
-    assert _anuluj(conn, pomylka.dowod) == "WEW/2026/0001"
+    assert _anuluj(conn, pomylka.dowod) == "Anulowano WEW/2026/0001. Poprawny dokument wystaw od nowa."
 
     okres = dane.zbierz(conn, _OKRES)
     assert [w.dowod_sprzedazy for w in okres.sprzedaz if w.typ_dokumentu == "WEW"] == []
@@ -220,6 +220,39 @@ def test_anulowanie_zostawia_slad_w_dzienniku_z_kwotami_i_powodem(conn):
     assert przed["anulowany_powod"] is None
     assert (przed["k_19"], przed["k_20"]) == ("5000.00", "1150.00")
     assert json.loads(po) == {"dowod_sprzedazy": "WEW/2026/0001", "anulowany_powod": "pomyłka: 5000 zamiast 500"}
+
+
+def _zloz_jpk(conn, rodzaj: str, okres: str, status: str = "przyjete") -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', ?, ?, '2027-01-20', ?, 'recznie')",
+        (rodzaj, okres, status),
+    )
+    conn.commit()
+
+
+def test_anulowanie_bez_przyjetego_jpk_nie_przypomina_o_korekcie(conn):
+    pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    _zloz_jpk(conn, "JPK_V7M", _OKRES, status="odrzucone")
+
+    assert _anuluj(conn, pomylka.dowod) == "Anulowano WEW/2026/0001. Poprawny dokument wystaw od nowa."
+
+
+def test_anulowanie_za_miesiac_z_przyjetym_jpk_przypomina_o_korekcie(conn):
+    pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    _zloz_jpk(conn, "JPK_V7M", _OKRES)
+
+    assert _anuluj(conn, pomylka.dowod).endswith(
+        "trzeba wysłać korektę ewidencji w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT)."
+    )
+
+
+def test_anulowanie_za_kwartal_z_przyjetym_jpk_v7k_przypomina_o_korekcie(conn):
+    """Złożenie V7K zapisane na listopadzie obejmuje grudniowy dokument, bo kwartał to październik-grudzień."""
+    pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    _zloz_jpk(conn, "JPK_V7K", "2026-11")
+
+    assert "14 dni" in _anuluj(conn, pomylka.dowod)
 
 
 def test_limit_roczny_liczy_tylko_te_osobe(conn):

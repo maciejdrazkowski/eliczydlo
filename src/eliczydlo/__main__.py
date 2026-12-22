@@ -942,7 +942,7 @@ def _polecenie_kpir_natura(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_kpir.ustaw_wynagrodzenie_natura(
+        usunieto = uslugi_kpir.ustaw_wynagrodzenie_natura(
             cfg,
             conn,
             wpis_id=args.wpis,
@@ -954,7 +954,10 @@ def _polecenie_kpir_natura(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    print(f"Wpis KPiR id={args.wpis}: wynagrodzenie w naturze {args.kwota} zł zapisane.")
+    if usunieto:
+        print(f"Wpis KPiR id={args.wpis}: wynagrodzenie w naturze usunięte (kwota 0 zdejmuje wpis).")
+    else:
+        print(f"Wpis KPiR id={args.wpis}: wynagrodzenie w naturze {args.kwota} zł zapisane.")
     conn.close()
     return 0
 
@@ -8374,7 +8377,7 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args: argparse.Namespace) 
 
     cfg, conn = _otworz_baze(args)
     try:
-        dowod = polecenia.anuluj_dokument_wewnetrzny(
+        komunikat = polecenia.anuluj_dokument_wewnetrzny(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny-anuluj"),
@@ -8386,7 +8389,7 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args: argparse.Namespace) 
         conn.close()
         return 1
 
-    print(f"Anulowano {dowod}. Poprawny dokument wystaw od nowa poleceniem dokument-wewnetrzny.")
+    print(komunikat)
     conn.close()
     return 0
 
@@ -14255,7 +14258,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="wynagrodzenie w naturze wpisu: część kol. 14, której koszt jest też w innej kolumnie",
     )
     natura_parser.add_argument("--wpis", type=int, required=True, metavar="ID")
-    natura_parser.add_argument("--kwota", required=True, metavar="KWOTA", help="np. 4826,00")
+    natura_parser.add_argument(
+        "--kwota", required=True, metavar="KWOTA", help="np. 4826,00; 0 zdejmuje wynagrodzenie w naturze z wpisu"
+    )
 
     # Do środki trwałe dało się obsłużyć WYŁĄCZNIE z okna —
     # wiersz poleceń nie miał ich wcale. Rozjazd między dwiema drogami do
@@ -15974,7 +15979,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_dane_parser.add_argument("--ulica", default=None)
     pit36_dane_parser.add_argument("--nr-domu", default=None)
     pit36_dane_parser.add_argument("--nr-lokalu", default=None)
-    pit36_dane_parser.add_argument("--malzonek-nip", default=None)
+    pit36_dane_parser.add_argument(
+        "--malzonek-nip", default=None, help="NIP albo PESEL małżonka (10 albo 11 cyfr z poprawną sumą kontrolną)"
+    )
     pit36_dane_parser.add_argument("--malzonek-imie", default=None)
     pit36_dane_parser.add_argument("--malzonek-nazwisko", default=None)
     pit36_dane_parser.add_argument("--malzonek-data-urodzenia", default=None, help="RRRR-MM-DD")
@@ -17633,7 +17640,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     anuluj_wewnetrzny_parser.add_argument(
         "--numer", dest="dowod", required=True, metavar="WEW/RRRR/NNNN",
-        help="numer dokumentu z komunikatu dokument-wewnetrzny albo z listy w oknie",
+        help="numer dokumentu z komunikatu dokument-wewnetrzny, np. WEW/2026/0001",
     )
     anuluj_wewnetrzny_parser.add_argument("--powod", required=True, help="dlaczego dokument jest błędny")
 

@@ -234,3 +234,14 @@ def test_cli_kpir_natura_zapisuje_i_odmawia(tmp_path: Path, capsys):
         polaczenie.close()
     assert kwota == "4826.00"
 
+    assert main(
+        ["--config", str(sciezka_config), "kpir", "natura", "--wpis", str(wynagrodzenie), "--kwota", "0"]
+    ) == 0
+    assert "usunięte" in capsys.readouterr().out
+    polaczenie = db.polacz(tmp_path / "dane" / "eliczydlo.db")
+    try:
+        zostalo = polaczenie.execute("SELECT COUNT(*) FROM wynagrodzenie_natura").fetchone()[0]
+    finally:
+        polaczenie.close()
+    assert zostalo == 0
+

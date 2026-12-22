@@ -1525,13 +1525,16 @@ def ustaw_wynagrodzenie_natura(
     wpis_id: int,
     kwota: str,
     kontekst: Kontekst,
-) -> None:
+) -> bool:
     """Zapisuje wynagrodzenie w naturze wpisu KPiR, którego koszt jest też w innej kolumnie
     (objaśnienie 22 pkt 2 lit. b). `kwota` to tekst z formularza (przecinek albo kropka), bo
-    klienci nie importują `decimal`. Zasady i odmowy robi `kpir.model.ustaw_wynagrodzenie_natura`."""
+    klienci nie importują `decimal`. Zasady i odmowy robi `kpir.model.ustaw_wynagrodzenie_natura`.
+    Zwraca `True`, gdy kwota 0 zdjęła wpis, a `False`, gdy zapisano kwotę, żeby klient napisał właściwe."""
     wymagaj_ksiege_podatkowej(cfg)
+    kwota_dec = parsuj_kwote(kwota)
     with operacja(conn, kontekst):
-        kpir_model.ustaw_wynagrodzenie_natura(conn, wpis_id, parsuj_kwote(kwota))
+        kpir_model.ustaw_wynagrodzenie_natura(conn, wpis_id, kwota_dec)
+    return kwota_dec == 0
 
 
 def eksportuj_srodki_trwale(cfg: Konfiguracja, conn: sqlite3.Connection) -> Path | None:

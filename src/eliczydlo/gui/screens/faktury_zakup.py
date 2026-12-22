@@ -667,7 +667,7 @@ class EkranFakturyZakupu(QWidget):
             self._pokaz_wynik_wewnetrzny(wynik)
         elif id_polecenia == _POL_ANULUJ_WEWNETRZNY:
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "Anulowano", f"Anulowano {wynik}. Poprawny dokument wystaw od nowa.")
+            QMessageBox.information(self, "Anulowano", wynik)
         elif id_polecenia == _POL_REPREZENTACJA:
             self._ustaw_zajety(False)
             self.odswiez()
