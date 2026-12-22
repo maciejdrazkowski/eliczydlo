@@ -12,7 +12,6 @@ from __future__ import annotations
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QHBoxLayout,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
@@ -27,6 +26,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.uslugi.jpk_kr_pd import ZAKRESY_NIEWYKRYWALNE
 
 _POL_OKRESY = "jpk_kr_pd.okresy"
@@ -52,6 +52,9 @@ class EkranJpkKrPd(QWidget):
 
         self._naglowek = naglowek_ekranu("JPK_KR_PD")
         self._wybor_okresu = QComboBox()
+        # Pozycje to pełne etykiety okresów: bez tego minimum combo rośnie do najdłuższej z nich.
+        self._wybor_okresu.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._wybor_okresu.setMinimumContentsLength(20)
         self._wybor_okresu.currentIndexChanged.connect(self._okres_wybrany)
         self._etykieta_zer = QLabel("Wybierz zamknięty okres obrotowy.")
         self._etykieta_zer.setWordWrap(True)
@@ -71,7 +74,7 @@ class EkranJpkKrPd(QWidget):
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
 
-        pasek = QHBoxLayout()
+        pasek = RzadZawijany()
         pasek.addWidget(QLabel("Okres obrotowy:"))
         pasek.addWidget(self._wybor_okresu)
         pasek.addStretch()
