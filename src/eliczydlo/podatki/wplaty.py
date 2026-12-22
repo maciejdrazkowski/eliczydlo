@@ -108,6 +108,10 @@ RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA = "skladki_spoleczne_wlasciciela"
 #: wpłacona na mikrorachunek. Okres to miesiąc, za który zaliczka się należy: wpłata kwartalna to jeden
 #: wpis na dowolny miesiąc kwartału, a PIT-28 sumuje kwartał do poz. 241, 244, 247 i 250. Migracja 0252.
 RODZAJ_ZALICZKA_RYCZALTU = "zaliczka_ryczaltu"
+#: Odsetki za zwłokę od zaliczek PIT niezapłaconych w terminie, wpłacone po złożeniu zeznania (art. 53a OP, art. 55 § 1 OP).
+#: Nie wchodzą ani do zeznania (`_zeznanie_obejmujace_wplate` ich nie liczy), ani do sumy zaliczek PIT, bo są odsetkami, nie podatkiem.
+#: Okres to rok zaliczek, zapisany jako `RRRR-12`, tak jak dopłata: odsetki nie należą do miesiąca.
+RODZAJ_ODSETKI_ZALICZEK_PIT = "odsetki_zaliczek_pit"
 
 RODZAJE = (
     RODZAJ_SKLADKA_ZDROWOTNA,
@@ -120,6 +124,7 @@ RODZAJE = (
     RODZAJ_DOPLATA_Z_ZEZNANIA,
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
     RODZAJ_ZALICZKA_RYCZALTU,
+    RODZAJ_ODSETKI_ZALICZEK_PIT,
 )
 
 #: Rodzaje należące do TORU PIT — czyli te, o które w ogóle może
