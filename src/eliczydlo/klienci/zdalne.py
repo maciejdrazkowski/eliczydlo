@@ -378,6 +378,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dokoncz_ksiegowanie",
     "domknij_miesiac",
     "domknij_rozrachunki_z_wyciagu",
+    "ksieguj_ruch_zaliczki_z_wyciagu",
     "dopasuj_wyciag_i_eksportuj",
     "importuj_csv_wyciagu_z_bajtow",
     "eksportuj_ksiege",

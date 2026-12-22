@@ -2252,3 +2252,170 @@ def domknij_rozrachunki_z_wyciagu(
     return WynikDomkniecia(
         domkniete=tuple(domkniete), pominiete=tuple(pominiete)
     )
+
+
+# ---------------------------------------------------------------------
+# Zwrot nadpłaty zaliczki i dopłata do zaliczki z wyciągu
+# ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RuchZaliczkiZWyciagu:
+    """Pozycja wyciągu zaksięgowana jako zwrot nadpłaty albo dopłata do zaliczki."""
+
+    pozycja_id: int
+    #: Faktura ZAL, na której wpisano ruch (korzeń łańcucha korekt, nie korekta).
+    faktura_id: int
+    rodzaj: str
+    kwota: Decimal
+    dekret_id: int
+
+
+def _korzen_zaliczki(conn: sqlite3.Connection, faktura_id: int) -> int:
+    """Pierwsza faktura ZAL łańcucha korekt, do którego należy `faktura_id`.
+
+    Wpłata i jej zwroty wiążą się z korzeniem, bo korekta ZAL nie przenosi wpłaty na nową
+    fakturę (`koryguj_zadekretuj_i_zasil_rejestr`)."""
+    biezaca = faktura_id
+    while True:
+        wiersz = conn.execute(
+            "SELECT seria, koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (biezaca,)
+        ).fetchone()
+        if wiersz is None:
+            raise KsiegiError(f"Nie ma faktury sprzedaży #{biezaca}.", kod="ksiegi.dokument_niespojny")
+        if wiersz[1] is None:
+            if wiersz[0] != "ZAL":
+                raise KsiegiError(
+                    f"Faktura #{faktura_id} nie należy do łańcucha faktury zaliczkowej (seria {wiersz[0]}). "
+                    "Zwrot i dopłata dotyczą tylko zaliczek.",
+                    kod="ksiegi.zaliczka_nie_zal",
+                )
+            return biezaca
+        biezaca = int(wiersz[1])
+
+
+def nadplata_zaliczki(conn: sqlite3.Connection, korzen_id: int) -> Decimal:
+    """Ile odbiorca wpłacił na zaliczkę ponad jej stan po korektach. Dodatnie to nadpłata do zwrotu,
+    ujemne to dopłata, której jeszcze nie ma na rachunku.
+
+    Wpłaty to wpłata przy wystawieniu (rola `wplata_zaliczki`) i dopłaty z wyciągu, zwroty z wyciągu
+    się od nich odejmują. Stan zaliczki to kwota brutto po przyjętych korektach KOR_ZAL."""
+    wplata_przy_wystawieniu = conn.execute(
+        """
+        SELECT COALESCE(SUM(z.kwota_grosze), 0)
+          FROM dekret_pomocniczy_faktury AS p
+          JOIN dekret AS d ON d.id = p.dekret_id
+          JOIN zapis AS z ON z.dekret_id = d.id
+         WHERE p.faktura_id = ?
+           AND p.rola = 'wplata_zaliczki'
+           AND z.konto_numer = '130' AND z.strona = 'Wn'
+           AND d.status IN ('roboczy', 'zatwierdzony')
+           AND d.storno_do_dekretu_id IS NULL
+        """,
+        (korzen_id,),
+    ).fetchone()[0]
+    ruchy = {
+        str(rodzaj): int(suma)
+        for rodzaj, suma in conn.execute(
+            "SELECT rodzaj, COALESCE(SUM(kwota_grosze), 0) FROM zaliczka_ruch_wyciagu "
+            "WHERE faktura_id = ? GROUP BY rodzaj",
+            (korzen_id,),
+        ).fetchall()
+    }
+    wplacone_grosze = int(wplata_przy_wystawieniu) + ruchy.get("doplata", 0) - ruchy.get("zwrot", 0)
+    stan_zaliczki = uslugi_faktury.zaliczki_do_rozliczenia(conn, (korzen_id,))[0].zaliczka.kwota_zaplaty
+    return Decimal(wplacone_grosze) / Decimal(100) - stan_zaliczki
+
+
+def ksieguj_ruch_zaliczki_z_wyciagu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    faktura_id: int,
+    konta: Mapping[str, str] | None = None,
+) -> RuchZaliczkiZWyciagu:
+    """Pozycja wyciągu jako zwrot nadpłaty zaliczki (kwota ujemna) albo dopłata do niej (dodatnia).
+
+    Program nie zgaduje, którą zaliczkę wpłata dotyczy: wskazuje ją wołający (`faktura_id`, ZAL albo jej
+    korekta). Zwrot większy od nadpłaty oddaje pieniądze, których odbiorca nie wpłacił, a dopłata większa
+    od niedopłaty przekracza stan zaliczki: obie odmowy padają przed zapisem. Dekret datuje się dniem
+    waluty pozycji, jak domknięcie rozrachunków."""
+    wymagaj_ksiegi_handlowe(cfg)
+    pozycja = conn.execute(
+        "SELECT id, data_waluty, kwota, opis FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    if pozycja is None:
+        raise KsiegiError(f"Nie ma pozycji wyciągu #{pozycja_id}.", kod="ksiegi.pozycja_nieznana")
+    uzyta = conn.execute(
+        """
+        SELECT 1 FROM zaliczka_ruch_wyciagu WHERE pozycja_id = ?
+        UNION ALL
+        SELECT 1 FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?
+        """,
+        (pozycja_id, pozycja_id),
+    ).fetchone()
+    if uzyta is not None:
+        raise KsiegiError(
+            f"Pozycja wyciągu #{pozycja_id} jest już zaksięgowana (zwrot, dopłata albo rozliczenie rozrachunku).",
+            kod="ksiegi.pozycja_uzyta",
+        )
+    kwota = Decimal(str(pozycja[2]))
+    if kwota == 0:
+        raise KsiegiError(
+            f"Pozycja wyciągu #{pozycja_id} ma kwotę zerową, więc nie ma czego zaksięgować.",
+            kod="ksiegi.zaliczka_kwota_zerowa",
+        )
+    dzien = date.fromisoformat(str(pozycja[1])[:10])
+    korzen = _korzen_zaliczki(conn, faktura_id)
+    nadplata = nadplata_zaliczki(conn, korzen)
+    if kwota < 0:
+        rodzaj = "zwrot"
+        if nadplata <= 0 or -kwota > nadplata:
+            raise KsiegiError(
+                f"Zwrot {-kwota} zł na zaliczkę #{korzen} przekracza nadpłatę. Nadpłata wynosi {nadplata} zł "
+                "(wpłaty ponad stan zaliczki po korektach). Zwrot większy od nadpłaty oddałby pieniądze, "
+                "których odbiorca nie wpłacił. Dekret NIE POWSTAŁ.",
+                kod="ksiegi.zaliczka_zwrot_ponad_nadplate",
+            )
+        wzor = ksiegi_dekretacja.schemat("zwrot_zaliczki")
+    else:
+        rodzaj = "doplata"
+        if nadplata >= 0 or kwota > -nadplata:
+            raise KsiegiError(
+                f"Wpływ {kwota} zł na zaliczkę #{korzen} nie jest dopłatą: "
+                f"niedopłata wynosi {-nadplata if nadplata < 0 else Decimal('0.00')} zł, a nadpłata "
+                f"{nadplata if nadplata > 0 else Decimal('0.00')} zł. Dekret NIE POWSTAŁ.",
+                kod="ksiegi.zaliczka_doplata_ponad_niedoplate",
+            )
+        wzor = ksiegi_dekretacja.schemat("zaliczka_wplata")
+    ksiegi_model.wymagaj_okres_otwarty(conn, dzien)
+    kwota_zapisu = abs(kwota)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wynik = ksiegi_dekretacja.zadekretuj(
+                conn,
+                wzor=wzor,
+                kwoty=KwotyDokumentu(netto=Decimal("0"), vat=Decimal("0"), brutto=kwota_zapisu),
+                data_operacji=dzien,
+                data_zaksiegowania=dzien,
+                opis=(
+                    ("Zwrot zaliczki z wyciągu: " if rodzaj == "zwrot" else "Dopłata do zaliczki z wyciągu: ")
+                    + str(pozycja[3])
+                ).strip(),
+                dokument_id=None,
+                konta=konta,
+            )
+            conn.execute(
+                "INSERT INTO zaliczka_ruch_wyciagu (pozycja_id, dekret_id, faktura_id, rodzaj, kwota_grosze) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (pozycja_id, wynik.dekret_id, korzen, rodzaj, int(kwota_zapisu * 100)),
+            )
+    return RuchZaliczkiZWyciagu(
+        pozycja_id=pozycja_id,
+        faktura_id=korzen,
+        rodzaj=rodzaj,
+        kwota=kwota_zapisu,
+        dekret_id=wynik.dekret_id,
+    )
