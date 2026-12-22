@@ -875,6 +875,30 @@ def _bez_zer(wiersze: list[WierszSprawozdania]) -> tuple[WierszSprawozdania, ...
     )
 
 
+def _wymagaj_wyniku_poprzedniego_zamknietego(
+    conn: sqlite3.Connection, poprzedni: OkresObrotowy, *, reguly: tuple[ReguleMapowania, ...]
+) -> None:
+    """Okres wcześniejszy bez pieczęci nie ma wyniku przeksięgowanego na 860. Bilans okresu
+    następnego wtedy nie wykazuje tego wyniku i nie domyka się o jego kwotę, więc program
+    odmawia zamiast wydać bilans, który wygląda na uszkodzony."""
+    wynik = _kolumna(
+        conn,
+        okres=poprzedni,
+        koniec=poprzedni.data_do,
+        reguly=reguly,
+        polityka_okresu=_polityka_sprawozdania(conn, poprzedni.data_do),
+    ).wynik_netto
+    if wynik == 0:
+        return
+    raise KsiegiError(
+        f"Wynik okresu „{poprzedni.nazwa}” ({wynik} zł) nie jest jeszcze przeniesiony "
+        "na konto 860, bo ten okres nie jest zamknięty. Bilans okresu następnego bez tego wyniku "
+        "nie domyka się o tę kwotę, więc sprawozdania nie wydaję. Zamknij poprzedni okres "
+        f"(`ksiegi zamknij --okres {poprzedni.id}`), a potem sporządź sprawozdanie.",
+        kod="ksiegi.poprzedni_okres_niezamkniety",
+    )
+
+
 def sporzadz(
     conn: sqlite3.Connection,
     *,
@@ -900,6 +924,9 @@ def sporzadz(
         )
     polityka_okresu = _polityka_sprawozdania(conn, koniec)
     reguly = _z_kontami_jednostki(conn, wczytaj_mapowanie(sciezka_mapowania))
+    poprzedni = okres_dla_daty(conn, okres.data_od - timedelta(days=1))
+    if poprzedni is not None and not zamkniecie.czy_zamkniety(conn, poprzedni.id):
+        _wymagaj_wyniku_poprzedniego_zamknietego(conn, poprzedni, reguly=reguly)
     biezaca = _kolumna(
         conn,
         okres=okres,
@@ -911,7 +938,7 @@ def sporzadz(
     okres_poprzedni: OkresObrotowy | None = None
     poprzednia: _Kolumna | None = None
     if koniec == okres.data_do:
-        okres_poprzedni = okres_dla_daty(conn, okres.data_od - timedelta(days=1))
+        okres_poprzedni = poprzedni
     polityka_poprzednia: polityka.PolitykaRachunkowosci | None = None
     if okres_poprzedni is not None:
         polityka_poprzednia = _polityka_sprawozdania(conn, okres_poprzedni.data_do)
