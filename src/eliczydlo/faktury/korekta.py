@@ -133,32 +133,55 @@ def _dane_korekty(
 
 
 def _sprawdz_podwyzke_z_innego_miesiaca(
-    data_korygowanej: date,
+    korygowana: DaneFaktury,
     data_korekty: date,
     *,
     typ: int,
     podwyzka: bool,
     przyczyna_od_wystawienia: bool | None,
+    data_przyczyny: date | None,
 ) -> None:
-    """Podwyższenie wartości w innym miesiącu niż wystawienie faktury (TypKorekty=2) wymaga wskazania przyczyny.
-    Przyczyna istniejąca od wystawienia należy do okresu faktury pierwotnej (art. 29a ust. 17 ustawy o VAT), więc
-    program nie księguje jej w miesiącu korekty: odmowa z instrukcją korekty JPK. Przyczyna nowa idzie TypKorekty=2.
-    Brak wskazania to odmowa, bo program nie zgaduje (reguła 5)."""
+    """Podwyższenie wartości w miesiącu innym niż obowiązek podatkowy faktury (TypKorekty=2) wymaga wskazania,
+    kiedy powstała przyczyna. Obowiązek to data sprzedaży (P_6); przy zaliczce to data otrzymania zapłaty.
+    Przyczyna istniejąca od wystawienia należy do okresu obowiązku faktury pierwotnej (art. 29a ust. 17 ustawy
+    o VAT), więc odmowa wskazuje TypKorekty=1. Przyczyna powstała później należy do okresu, w którym powstała:
+    program nie zgaduje tego okresu, pyta o datę i odmawia, gdy to miesiąc inny niż korekty (reguła 5)."""
     if typ != 2 or not podwyzka:
         return
-    if (data_korekty.year, data_korekty.month) == (data_korygowanej.year, data_korygowanej.month):
+    obowiazek = korygowana.data_sprzedazy
+    if (data_korekty.year, data_korekty.month) == (obowiazek.year, obowiazek.month):
         return
     if przyczyna_od_wystawienia is None:
         raise FakturyError(
-            "Korekta podwyższa wartość w innym miesiącu niż data faktury korygowanej. Program nie zgaduje, kiedy "
-            "powstała przyczyna: podaj, czy istniała już przy wystawieniu faktury (wtedy korekta idzie w JPK za "
-            "miesiąc faktury, poza programem), czy powstała później (wtedy TypKorekty=2 jest właściwy).",
+            f"Korekta podwyższa wartość w innym miesiącu niż obowiązek podatkowy faktury ({obowiazek:%Y-%m}). "
+            "Program nie zgaduje, kiedy powstała przyczyna: podaj, czy istniała już przy wystawieniu faktury, a jeśli "
+            "nie, datę, w której powstała.",
             kod="faktury.korekta_niedozwolona")
     if przyczyna_od_wystawienia:
         raise FakturyError(
             "Przyczyna podwyższenia istniała od wystawienia faktury, więc zwiększenie podstawy należy do okresu "
-            "faktury pierwotnej (art. 29a ust. 17 ustawy o VAT). Program nie księguje tego w innym miesiącu: "
-            "złóż korektę deklaracji JPK_V7 za miesiąc faktury poza programem.",
+            "obowiązku faktury pierwotnej (art. 29a ust. 17 ustawy o VAT). Użyj TypKorekty=1 (w dacie ujęcia "
+            "faktury pierwotnej), a nie TypKorekty=2.",
+            kod="faktury.korekta_niedozwolona")
+    if data_przyczyny is None:
+        raise FakturyError(
+            "Podaj datę, w której przyczyna podwyższenia powstała (RRRR-MM-DD). Program nie zgaduje okresu.",
+            kod="faktury.korekta_niedozwolona")
+    if not korygowana.data_wystawienia <= data_przyczyny <= data_korekty:
+        raise FakturyError(
+            f"Data przyczyny {data_przyczyny.isoformat()} musi mieścić się między wystawieniem faktury "
+            f"({korygowana.data_wystawienia.isoformat()}) a wystawieniem korekty ({data_korekty.isoformat()}).",
+            kod="faktury.korekta_niedozwolona")
+    if (data_przyczyny.year, data_przyczyny.month) != (data_korekty.year, data_korekty.month):
+        if (data_przyczyny.year, data_przyczyny.month) == (obowiazek.year, obowiazek.month):
+            co = "przyczyna powstała w miesiącu obowiązku faktury, więc wystaw korektę z TypKorekty=1."
+        else:
+            co = (f"rozlicz podwyżkę w deklaracji za {data_przyczyny:%Y-%m} poza programem "
+                  f"(korekta JPK_V7 za {data_przyczyny:%Y-%m}).")
+        raise FakturyError(
+            f"Przyczyna powstała {data_przyczyny.isoformat()}, a ta korekta ujmuje podwyżkę w miesiącu "
+            f"{data_korekty:%Y-%m}. Podwyżka należy do okresu, w którym przyczyna powstała (art. 29a ust. 17 ustawy "
+            f"o VAT), a program nie wybiera okresu za ciebie. CO ZROBIĆ: {co} Nic nie zostało wysłane.",
             kod="faktury.korekta_niedozwolona")
 
 
@@ -183,6 +206,7 @@ def przygotuj_korekte_zaliczki(
     data_wystawienia: date,
     termin_platnosci: date | None,
     przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: date | None = None,
 ) -> Callable[[str], DaneFaktury]:
     """Sprawdza korektę faktury zaliczkowej (KOR_ZAL) i zwraca `zbuduj_dane(numer)`.
 
@@ -214,11 +238,12 @@ def przygotuj_korekte_zaliczki(
             "pierwotnej): obniżenie podstawy rozlicza się za okres przesłania korekty do KSeF "
             "(art. 29a ust. 13 ustawy o VAT). Użyj TypKorekty=2.", kod="faktury.korekta_niedozwolona")
     _sprawdz_podwyzke_z_innego_miesiaca(
-        korygowana.data_wystawienia,
+        korygowana,
         data_wystawienia,
         typ=typ,
         podwyzka=nowa_kwota_zaplaty > przed.kwota_zaplaty,
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=data_przyczyny,
     )
     zaliczka_po = replace(przed, kwota_zaplaty=nowa_kwota_zaplaty)
     korekta = _dane_korekty(
@@ -273,6 +298,7 @@ def przygotuj_korekte(
     data_wystawienia: date,
     termin_platnosci: date | None,
     przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: date | None = None,
 ) -> Callable[[str], DaneFaktury]:
     """Sprawdza treść korekty i zwraca `zbuduj_dane(numer)` dla
     `faktury.wystaw.wystaw(..., seria="FK")`.
@@ -303,11 +329,12 @@ def przygotuj_korekte(
             "przesłania korekty do KSeF (art. 29a ust. 13 ustawy o VAT). Użyj "
             "TypKorekty=2.", kod="faktury.korekta_niedozwolona")
     _sprawdz_podwyzke_z_innego_miesiaca(
-        korygowana.data_wystawienia,
+        korygowana,
         data_wystawienia,
         typ=typ,
         podwyzka=any(nowe_netto[lp] > korygowana.pozycje[lp - 1].wartosc_netto for lp in nowe_netto),
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=data_przyczyny,
     )
     korekta = _dane_korekty(
         korygowana,

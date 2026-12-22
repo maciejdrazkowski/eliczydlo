@@ -58,7 +58,10 @@ class EkranFakturyKorekty(QWidget):
         self._przyczyna_od_wystawienia = QComboBox()
         self._przyczyna_od_wystawienia.addItem("nie dotyczy (korekta nie podwyższa w innym miesiącu)", "")
         self._przyczyna_od_wystawienia.addItem("nie: przyczyna powstała później (TypKorekty 2)", "nie")
-        self._przyczyna_od_wystawienia.addItem("tak: przyczyna istniała od wystawienia (korekta JPK, poza programem)", "tak")
+        self._przyczyna_od_wystawienia.addItem("tak: przyczyna istniała od wystawienia (korekta z TypKorekty 1)", "tak")
+        # Data, w której przyczyna powstała: tylko przy "nie" i innym miesiącu niż korekta (program nie zgaduje).
+        self._data_przyczyny = QLineEdit()
+        self._data_przyczyny.setPlaceholderText("RRRR-MM-DD (przy „nie”: kiedy przyczyna powstała)")
         self._data_wystawienia = QLineEdit()
         self._data_wystawienia.setPlaceholderText("RRRR-MM-DD")
         self._termin = QLineEdit()
@@ -73,6 +76,7 @@ class EkranFakturyKorekty(QWidget):
         formularz.addRow("Typ korekty", self._typ)
         formularz.addRow("Przyczyna korekty", self._przyczyna)
         formularz.addRow("Podwyżka w innym miesiącu: przyczyna od wystawienia", self._przyczyna_od_wystawienia)
+        formularz.addRow("Data powstania przyczyny (przy „nie”)", self._data_przyczyny)
         formularz.addRow("Data wystawienia korekty", self._data_wystawienia)
         formularz.addRow("Termin płatności", self._termin)
         formularz.addRow("Pozycje do korekty", self._pozycje)
@@ -126,6 +130,7 @@ class EkranFakturyKorekty(QWidget):
             data_wystawienia=self._data_wystawienia.text(),
             termin=self._termin.text() or None,
             przyczyna_od_wystawienia={"nie": False, "tak": True}.get(self._przyczyna_od_wystawienia.currentData()),
+            data_przyczyny=self._data_przyczyny.text() or None,
             opis=f"Korekta faktury {numer}.",
         )
 

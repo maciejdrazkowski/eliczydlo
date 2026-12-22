@@ -1631,6 +1631,7 @@ def _przygotuj_korekte(
     dzisiaj: date,
     kpir: bool = True,
     przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: date | None = None,
     srodowisko: str | None = None,
 ) -> _PlanKorekty:
     """Wszystkie odmowy korekty — przed rezerwacją numeru (reguła 8).
@@ -1791,6 +1792,7 @@ def _przygotuj_korekte(
             data_wystawienia=data_wystawienia,
             termin_platnosci=termin_platnosci,
             przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+            data_przyczyny=data_przyczyny,
         )
     else:
         assert nowe_netto is not None
@@ -1803,6 +1805,7 @@ def _przygotuj_korekte(
             data_wystawienia=data_wystawienia,
             termin_platnosci=termin_platnosci,
             przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+            data_przyczyny=data_przyczyny,
         )
 
     # Ryczałt nie prowadzi KPiR: korekta jego faktury nie ma wpisu do odtworzenia ani miesiąca do sprawdzenia.
@@ -1898,6 +1901,7 @@ def koryguj_i_zaksieguj(
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
     przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: date | None = None,
     dzisiaj: date,
 ) -> WynikWystawieniaIZaksiegowania:
     """Faktura korygująca sprzedaży FA(3) (`RodzajFaktury=KOR`, seria
@@ -1909,8 +1913,10 @@ def koryguj_i_zaksieguj(
     pozycji (`NrWierszaFa` faktury korygowanej). Ilość, jednostka, nazwa i
     stawka zostają; cena jednostkowa wynika z nowej wartości.
 
-    `przyczyna_od_wystawienia` — przy podwyżce w innym miesiącu niż faktura korygowana (TypKorekty=2)
-    obowiązkowe: True, gdy przyczyna istniała już przy wystawieniu (odmowa), False, gdy powstała później.
+    `przyczyna_od_wystawienia` — przy podwyżce w innym miesiącu niż obowiązek podatkowy faktury (TypKorekty=2)
+    obowiązkowe: True, gdy przyczyna istniała już przy wystawieniu (odmowa, wskazuje TypKorekty=1), False, gdy
+    powstała później. Wtedy `data_przyczyny` to dzień, w którym powstała, i musi być w miesiącu korekty.
+    Inny miesiąc to odmowa z instrukcją (`faktury.korekta._sprawdz_podwyzke_z_innego_miesiaca`).
 
     `dzisiaj` — dzień wysyłki (wołający podaje dzisiejszą datę): korekta online ma datę wystawienia równą dzisiejszej.
 
@@ -1934,6 +1940,7 @@ def koryguj_i_zaksieguj(
         data_wystawienia=data_wystawienia,
         termin_platnosci=termin_platnosci,
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=data_przyczyny,
         dzisiaj=dzisiaj,
         srodowisko=srodowisko,
     )

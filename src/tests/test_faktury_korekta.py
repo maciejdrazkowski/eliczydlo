@@ -1040,7 +1040,8 @@ def test_korekta_bez_odpowiedzi_ksef_nie_idzie_drugi_raz_po_zmianie_roku(cfg, co
         with pytest.raises(httpx.ReadTimeout):
             _koryguj(cfg, conn, client, typ_korekty=2, nowe_netto={1: Decimal("900.00")},
                      data_wystawienia=date(2026, 12, 31), termin_platnosci=date(2026, 12, 31),
-                     przyczyna_od_wystawienia=False)
+                     przyczyna_od_wystawienia=False,
+                     data_przyczyny=date(2026, 12, 31))
         przed = len(zadania)
 
         with pytest.raises(KsefError) as blad:

@@ -4954,6 +4954,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
             termin_platnosci=args.termin,
             srodowisko=args.srodowisko,
             przyczyna_od_wystawienia={"tak": True, "nie": False}.get(args.przyczyna_od_wystawienia),
+            data_przyczyny=args.data_przyczyny,
         )
     except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
@@ -20114,7 +20115,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         help=(
             "przy podwyżce w innym miesiącu niż faktura korygowana (TypKorekty=2) wymagane: "
-            "`tak`, gdy przyczyna istniała przy wystawieniu (odmowa), `nie`, gdy powstała później"
+            "`tak`, gdy przyczyna istniała przy wystawieniu (odmowa z TypKorekty=1), `nie`, gdy powstała później"
+        ),
+    )
+    koryguj_parser.add_argument(
+        "--data-przyczyny",
+        dest="data_przyczyny",
+        type=date.fromisoformat,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help=(
+            "przy `--przyczyna-od-wystawienia nie` w miesiącu innym niż korekta: dzień, w którym przyczyna "
+            "powstała; program nie zgaduje okresu, a inny miesiąc niż korekty odmawia z instrukcją"
         ),
     )
     koryguj_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)

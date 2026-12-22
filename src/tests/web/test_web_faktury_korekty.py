@@ -120,6 +120,24 @@ def test_przyczyna_od_wystawienia_trafia_do_zadania_jako_wartosc_logiczna(
 
 
 @DWA_TORY
+def test_data_przyczyny_trafia_do_zadania_jako_tekst_iso(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Data, w której przyczyna powstała (przy `nie`), idzie do zadania jako tekst ISO, a pusta jako null."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-korekty").text)
+    dane = _formularz_korekty(
+        csrf_sesji,
+        potwierdzenie=f"WYSLIJ {srodowisko} {NUMER}",
+        przyczyna_od_wystawienia="nie",
+        data_przyczyny="2026-04-05",
+    )
+
+    odp = klient.post("/faktury-korekty/koryguj", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert json.loads(zadania[0][2])["data_przyczyny"] == "2026-04-05"
+
+
+@DWA_TORY
 def test_przyczyna_od_wystawienia_spoza_wyboru_nie_zleca_zadania(klient, csrf_sesji, ustawienia, forma_prawna):
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-korekty").text)
     dane = _formularz_korekty(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NUMER}", przyczyna_od_wystawienia="moze")
