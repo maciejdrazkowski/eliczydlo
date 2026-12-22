@@ -547,7 +547,9 @@ def test_rezydencja_odbiorcy_w_oknie_zapisuje_wiersz_i_zestawienie_ift(qtbot, wa
     ekran._zestawienie_ift()
     _czekaj(qtbot, ekran)
 
-    assert "nie ma wypłat" in ekran._werdykt_wyniku.text()
+    # Zestawienie nie czyta płatności dla kontrahentów, więc tekst mówi, że ich trzeba sprawdzić osobno.
+    assert "nie znalazło wypłat" in ekran._werdykt_wyniku.text()
+    assert "sprawdź je osobno" in ekran._werdykt_wyniku.text()
 
 
 def test_rezydencja_odbiorcy_w_oknie_odrzuca_numer_kartoteki_bez_liczby(qtbot, watek, monkeypatch):

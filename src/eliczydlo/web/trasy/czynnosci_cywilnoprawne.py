@@ -92,4 +92,7 @@ def zapisz(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        # Odmowa przed zapisem (zla data, wartosc) zwalnia token; po kazdej odpowiedzi nowy token trafia do formularza.
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-czynnosci-cywilnoprawne",
     )

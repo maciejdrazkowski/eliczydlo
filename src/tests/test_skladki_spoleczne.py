@@ -2076,3 +2076,94 @@ def test_wyliczenie_dwoch_miesiecy_wakacji_w_roku_odmawia(tmp_path: Path):
     conn.close()
     assert marzec.value.kod == "podatki.ulga_wakacje_drugi_miesiac"
     assert (luty.podstawa, luty.emerytalne) == (Decimal("5652.00"), Decimal("1103.27"))
+
+
+def test_dwie_ulgi_preferencyjne_na_jednym_okresie_licza_od_pierwszej(tmp_path: Path):
+    """C064#8: jeden okres z dwiema ulgami preferencyjnymi, od 1.01.2025 i od 1.01.2026. Licznik idzie od
+    1.01.2025 (art. 18a ust. 1 u.s.u.s.): grudzień 2026 to miesiąc nr 24 i przechodzi, styczeń 2027 to nr 25
+    i odmawia. Podstawa 1 441,80 zł = 30% minimalnego 2026 (4 806 zł x 30%). Zerowanie licznika przez późniejszą
+    ulgę przepuściłoby styczeń 2027 jako miesiąc nr 13."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), podstawa="1441.80")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 1, 1), do=None)
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2026, 1, 1), do=None)
+
+    grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    with pytest.raises(PodatkiError, match="miesiąc nr 25") as styczen:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    conn.close()
+    assert grudzien.podstawa == Decimal("1441.80")
+    assert styczen.value.kod == "podatki.preferencja_24_miesiace"
+
+
+def test_roczna_podstawa_ponad_limit_przycina_emerytalne_i_rentowe(tmp_path: Path):
+    """C064#10: podstawa 30 000 zł przez cały 2026 rok (05 10). Kwota ograniczenia rocznej podstawy 2026 to
+    282 600 zł (30 x 9 420 zł, rejestr reguł). Wrzesień: 9 x 30 000 = 270 000 zł, wszystko w limicie: E 5 856,00,
+    R 2 400,00. Październik: zostało 282 600 - 270 000 = 12 600 zł, więc E 12 600 x 19,52% = 2 459,52 i
+    R 12 600 x 8% = 1 008,00. Listopad i grudzień: limit wyczerpany, E i R zero. Wypadkowa idzie od pełnej
+    podstawy w każdym miesiącu (art. 19 ust. 1 i 3 u.s.u.s. obejmują tylko emerytalne i rentowe), więc jest taka sama w listopadzie i we wrześniu."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="30000.00")
+
+    wrzesien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    pazdziernik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-10")
+    listopad = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert (wrzesien.emerytalne, wrzesien.rentowe) == (Decimal("5856.00"), Decimal("2400.00"))
+    assert (pazdziernik.emerytalne, pazdziernik.rentowe) == (Decimal("2459.52"), Decimal("1008.00"))
+    assert (listopad.emerytalne, listopad.rentowe) == (Decimal("0.00"), Decimal("0.00"))
+    assert (grudzien.emerytalne, grudzien.rentowe) == (Decimal("0.00"), Decimal("0.00"))
+    assert listopad.wypadkowe == wrzesien.wypadkowe > Decimal("0.00")
+
+
+def test_etat_z_kartoteki_wlicza_sie_do_rocznej_podstawy(tmp_path: Path):
+    """C064#10: w rocznej podstawie liczy się też etat z kartoteki podstaw z etatu (art. 19 ust. 1 u.s.u.s.,
+    osoba, nie płatnik). Jan-wrzesień po 30 000 zł = 270 000 zł. Październik to zbieg z etatem 12 600 zł: z
+    działalności zdrowotna, a etat wchodzi do sumy. Listopad 30 000 zł ma wtedy 282 600 - 282 600 = 0 zł
+    do limitu, więc emerytalne i rentowe zero. Bez etatu w sumie zostałoby 12 600 zł: E 2 459,52."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 9, 30), podstawa="30000.00")
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 10, 1), do=date(2026, 10, 31),
+        zakres=("zdrowotne",), podstawa_er_z_etatu="12600.00",
+    )
+    _okres(conn, uid, "05 10 00", od=date(2026, 11, 1), podstawa="30000.00")
+
+    zbieg = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-10")
+    listopad = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    conn.close()
+    assert zbieg.emerytalne == Decimal("0.00")
+    assert (listopad.emerytalne, listopad.rentowe) == (Decimal("0.00"), Decimal("0.00"))
+
+
+def test_usuniecie_blednej_ulgi_wakacji_odblokowuje_miesiac(tmp_path: Path):
+    """C064#9 i C065#9: wpisy wakacji za marzec i listopad 2026 odmawiają obu miesięcy. Usunięcie wpisu
+    listopadowego (`usun_ulge`, bez rozliczonego miesiąca, więc bez potwierdzenia) przywraca liczenie. Marzec
+    idzie na budżet z podstawą 60% prognozy 5 652 zł: E 5 652 x 19,52% = 1 103,27 zł, suma 0,00 zł. Listopad
+    bez wakacji liczy się zwykle: E 1 103,27 zł, z budżetu 0,00 zł. Usunięcie ulgi, której nie ma, to odmowa."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    ids: dict[str, int] = {}
+    for miesiac, (od, do) in (
+        ("marzec", (date(2026, 3, 1), date(2026, 3, 31))),
+        ("listopad", (date(2026, 11, 1), date(2026, 11, 30))),
+    ):
+        kursor = conn.execute(
+            "INSERT INTO ulga_skladkowa (okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
+            "podstawa_prawna, byly_pracodawca) VALUES (?, 'wakacje_skladkowe', ?, ?, 'test', NULL)",
+            (okres, od.isoformat(), do.isoformat()),
+        )
+        ids[miesiac] = kursor.lastrowid
+    with pytest.raises(PodatkiError, match="2026-03, 2026-11"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+
+    usunieta = podatki_ubezpieczenie.usun_ulge(conn, ulga_id=ids["listopad"])
+    marzec = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    listopad = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    with pytest.raises(NieprawidloweDaneError, match="nie istnieje"):
+        podatki_ubezpieczenie.usun_ulge(conn, ulga_id=ids["listopad"])
+    conn.close()
+    assert usunieta.obowiazuje_od == date(2026, 11, 1)
+    assert (marzec.budzet_emerytalne, marzec.suma) == (Decimal("1103.27"), Decimal("0.00"))
+    assert (listopad.emerytalne, listopad.budzet_emerytalne) == (Decimal("1103.27"), Decimal("0.00"))
