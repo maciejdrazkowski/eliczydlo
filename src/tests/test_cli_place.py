@@ -177,7 +177,7 @@ def test_umowa_skoryguj_przez_cli_zmienia_wiersz(repo, monkeypatch):
         repo, "place", "umowa", "skoryguj",
         "--id", str(umowa_id), "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/1", "--od", "2026-01-01",
         "--do", "2026-06-30", "--kod", "011000", "--kup", "podwyzszone",
-        "--pit2", "tak", "--ppk", "nie_uczestniczy",
+        "--pit2", "tak", "--pit2-platnikow", "1", "--ppk", "nie_uczestniczy",
     ) == 0
     assert [tuple(w) for w in _zapytaj(repo, "SELECT kup, pit2, obowiazuje_do FROM umowa_placowa")] == [
         ("podwyzszone", 1, "2026-06-30")

@@ -25,6 +25,7 @@ from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 ZERO = Decimal("0")
 
@@ -76,11 +77,14 @@ def _wstaw_fakture(
     data_przyjecia_ksef: str,
     rodzaj_faktury: str | None = None,
     data_nadania: str | None = None,
-    sciezka_xml: str = "x.xml",
+    sciezka_xml: str | None = None,
 ) -> int:
     """Faktura zakupu z KSeF. VAT nie wchodzi do kosztu (prawo do odliczenia
     pełne w domyślnym wywołaniu), więc koszt równa się `netto`. Dzień nadania numeru KSeF
     domyślnie równa się dacie wystawienia; od niego zależy miesiąc korekty."""
+    if sciezka_xml is None:
+        # Zakup z KSeF ma plik FA(3) na dysku: bez niego zasilanie odmawia (`faktury.zakup_bez_xml`). P_16 = 2.
+        sciezka_xml = plik_xml_zakupu(conn, f"zakup-{nr_ksef.replace('/', '_')}")
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -625,6 +629,30 @@ def test_korekta_bledu_bez_xml_wskazujacego_fakture_odmowa(
         data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
         data_nadania="2027-03-10T08:00:00+00:00",
     )
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.korekta_bez_oryginalu"
+
+
+def test_korekta_wskazujaca_fakture_spoza_programu_odmawia_bez_bledu_typu(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, monkeypatch
+):
+    # XML korekty wskazuje fakturę, której nie ma w bazie. Dawniej `int(None[0])` wywracał się wyjątkiem typu
+    # TypeError zamiast odmowy; teraz odmowa KPiR przed zapisem. Ręcznie: korekta -300,00 zł, oryginał nieznany.
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2026, data_spisu=date(2026, 7, 14), wartosc=ZERO, kontekst=kontekst
+    )
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-BRAK-ORYG", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+    )
+    monkeypatch.setattr(uslugi_kpir, "nr_ksef_korygowanych_zakupu", lambda _conn, _id: ["NIE-MA-W-PROGRAMIE"])
 
     with pytest.raises(KpirError) as blad:
         uslugi_kpir.zaksieguj_zakup_i_eksportuj(
