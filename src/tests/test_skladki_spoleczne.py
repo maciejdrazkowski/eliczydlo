@@ -2041,3 +2041,26 @@ def test_wakacje_przy_skladkach_preferencyjnych_z_budzetu(tmp_path: Path):
     assert wynik.podstawa == Decimal("1441.80")
     assert (wynik.budzet_emerytalne, wynik.budzet_rentowe) == (Decimal("281.44"), Decimal("115.34"))
     assert (wynik.suma, wynik.fp_fs) == (Decimal("0.00"), Decimal("0.00"))
+
+
+def test_wyliczenie_dwoch_miesiecy_wakacji_w_roku_odmawia(tmp_path: Path):
+    """C064#9: wpisy wakacji za marzec i listopad 2026 sprzed kontroli zapisu (wstawione wprost do bazy)
+    za pełny ZUS 05 10 00, podstawa 5 652 zł. Marzec i listopad odmawiają, zanim zwolnienie trafi na budżet.
+    Luty 2026 bez wakacji liczy się normalnie: E 5 652,00 x 19,52% = 1 103,27 zł."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    for od, do in ((date(2026, 3, 1), date(2026, 3, 31)), (date(2026, 11, 1), date(2026, 11, 30))):
+        conn.execute(
+            "INSERT INTO ulga_skladkowa (okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
+            "podstawa_prawna, byly_pracodawca) VALUES (?, 'wakacje_skladkowe', ?, ?, 'test', NULL)",
+            (okres, od.isoformat(), do.isoformat()),
+        )
+
+    with pytest.raises(PodatkiError, match="2026-03, 2026-11") as marzec:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    with pytest.raises(PodatkiError, match="2026-03, 2026-11"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    luty = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-02")
+    conn.close()
+    assert marzec.value.kod == "podatki.ulga_wakacje_drugi_miesiac"
+    assert (luty.podstawa, luty.emerytalne) == (Decimal("5652.00"), Decimal("1103.27"))

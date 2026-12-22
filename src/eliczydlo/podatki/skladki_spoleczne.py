@@ -1148,6 +1148,8 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     tryb = tryby.pop()
     okres = okresy[0]
     wakacje = _wakacje_w_miesiacu(conn, okresy, poczatek, koniec)
+    if wakacje:
+        _wymagaj_jednych_wakacji_w_roku(conn, wlasciciel, miesiac)
     dni_podlegania = _dni_podlegania_w_miesiacu(conn, okresy, poczatek, koniec)
     dni_miesiaca = (koniec - poczatek).days + 1
     if wakacje and tryb not in (*KOD_STANDARADOWE, *KOD_MALY_ZUS_PLUS, *KOD_PREFERENCYJNE):
@@ -1414,6 +1416,28 @@ def _skladki_wspolnika(conn: sqlite3.Connection, poczatek: date) -> SkladkiSpole
         chorobowe_oplacana=False,
     )
     return replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
+def _wymagaj_jednych_wakacji_w_roku(conn: sqlite3.Connection, wlasciciel: int, miesiac: str) -> None:
+    """Zwolnienie z art. 17a przysługuje za jeden miesiąc kalendarzowy w roku (art. 17b ust. 1 u.s.u.s.).
+    Zapis odmawia drugiego miesiąca, ale wpisy sprzed tej kontroli mogą go mieć. Program nie wybiera, który
+    wpis jest błędny, więc odmawia za każdy miesiąc wakacji tego roku, zanim kwota trafi do budżetu."""
+    rok = miesiac[:4]
+    miesiace = sorted(
+        {
+            ulga.obowiazuje_od.strftime("%Y-%m")
+            for o in podatki_ubezpieczenie.okresy_osoby(conn, wlasciciel)
+            for ulga in podatki_ubezpieczenie.ulgi_okresu(conn, o.id)
+            if ulga.rodzaj == "wakacje_skladkowe" and ulga.obowiazuje_od.strftime("%Y") == rok
+        }
+    )
+    if len(miesiace) > 1:
+        raise PodatkiError(
+            f"Wakacje składkowe są zapisane za {', '.join(miesiace)} w roku {rok}. Zwolnienie przysługuje "
+            "za jeden miesiąc kalendarzowy w roku (art. 17b ust. 1 u.s.u.s.), a program nie wybiera, "
+            "który wpis jest błędny. Składki tego roku nie są liczone, dopóki kartoteka ma dwa miesiące wakacji.",
+            kod="podatki.ulga_wakacje_drugi_miesiac",
+        )
+
+
 def _wakacje_w_miesiacu(
     conn: sqlite3.Connection,
     okresy: tuple[podatki_ubezpieczenie.OkresUbezpieczenia, ...],
