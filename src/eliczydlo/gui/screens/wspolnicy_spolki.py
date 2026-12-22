@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -23,6 +22,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
+from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 
 _POL_WSPOLNICY = "wspolnicy_spolki.lista"
@@ -71,7 +71,10 @@ class EkranWspolnicySpolki(QWidget):
         self._nazwa.setPlaceholderText("Imię i nazwisko albo nazwa wspólnika")
         self._udzial = QLineEdit()
         self._udzial.setPlaceholderText("np. 1/2")
+        # Długie nazwy form i wspólników: minimum listy to 20 znaków, a nie najdłuższa pozycja.
         self._forma = QComboBox()
+        self._forma.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._forma.setMinimumContentsLength(20)
         self._forma.addItem("wybierz formę", userData="")
         for forma in uslugi_spolka.FORMY_OPODATKOWANIA:
             self._forma.addItem(forma, userData=forma)
@@ -82,10 +85,14 @@ class EkranWspolnicySpolki(QWidget):
         self._przycisk_dodaj.setProperty("rola", "glowny")
 
         self._wybor = QComboBox()
+        self._wybor.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._wybor.setMinimumContentsLength(20)
         self._wybor.setObjectName("wspolnik_wybor")
         self._popraw_udzial = QLineEdit()
         self._popraw_udzial.setPlaceholderText("np. 1/3")
         self._popraw_forma = QComboBox()
+        self._popraw_forma.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._popraw_forma.setMinimumContentsLength(20)
         self._popraw_forma.addItem("wybierz formę", userData="")
         for forma in uslugi_spolka.FORMY_OPODATKOWANIA:
             self._popraw_forma.addItem(forma, userData=forma)
@@ -116,7 +123,7 @@ class EkranWspolnicySpolki(QWidget):
         self._zaliczki = QPlainTextEdit()
         self._zaliczki.setReadOnly(True)
 
-        wpis = QHBoxLayout()
+        wpis = RzadZawijany()
         wpis.addWidget(QLabel("Nazwa:"))
         wpis.addWidget(self._nazwa)
         wpis.addWidget(QLabel("Udział:"))
@@ -127,7 +134,7 @@ class EkranWspolnicySpolki(QWidget):
         wpis.addWidget(self._od)
         wpis.addWidget(self._przycisk_dodaj)
 
-        poprawka = QHBoxLayout()
+        poprawka = RzadZawijany()
         poprawka.addWidget(QLabel("Wspólnik:"))
         poprawka.addWidget(self._wybor)
         poprawka.addWidget(QLabel("Udział:"))
@@ -149,14 +156,14 @@ class EkranWspolnicySpolki(QWidget):
         miesiac.addWidget(self._przycisk_policz)
         miesiac.addWidget(self._przycisk_cofnij)
 
-        skladki = QHBoxLayout()
+        skladki = RzadZawijany()
         skladki.addWidget(QLabel("Składki wspólnika (wybrany powyżej, miesiąc z pola Miesiąc):"))
         skladki.addWidget(self._skladki_spoleczne)
         skladki.addWidget(self._skladki_zdrowotna)
         skladki.addWidget(self._przycisk_skladki_zapisz)
         skladki.addWidget(self._przycisk_skladki_lista)
 
-        uklad = QVBoxLayout(self)
+        uklad = uklad_przewijany(self)
         uklad.addWidget(self._naglowek)
         uklad.addWidget(self._etykieta)
         uklad.addWidget(QLabel("Wspólnicy:"))
