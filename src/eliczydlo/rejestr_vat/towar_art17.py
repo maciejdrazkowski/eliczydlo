@@ -37,7 +37,12 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import procent_stawki
 from eliczydlo.podatki.momenty import data_obowiazku_vat
 from eliczydlo.rejestr_vat import model as rv
-from eliczydlo.rejestr_vat.import_uslug import Dostawca, buduj_nr_ksef_techniczny, klasyfikuj_dostawce
+from eliczydlo.rejestr_vat.import_uslug import (
+    Dostawca,
+    buduj_nr_ksef_techniczny,
+    klasyfikuj_dostawce,
+    sprawdz_kasowy_zakup_faktury,
+)
 
 _GROSZ = Decimal("0.01")
 _KOD = "rejestr_vat.zakup_towaru_art17"
@@ -426,6 +431,8 @@ def zasilanie(
         podatek = str(_zaokr(Decimal(f["podatek_import_pln"])))
         prawo = f["prawo_do_odliczenia_importu"]
         proporcja = None if f["proporcja_odliczenia_importu"] is None else Decimal(f["proporcja_odliczenia_importu"])
+        # K_42/K_43 idzie tu przed zapisem wierszy, więc reguła metody kasowej stoi przed nimi.
+        sprawdz_kasowy_zakup_faktury(conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo)
         rv.waliduj_podstawe(prawo, podstawa_czesciowego)
         vat_do_odliczenia = None if prawo == "brak" else Decimal(podatek) - rv.vat_nieodliczony(
             Decimal(podatek), prawo, proporcja

@@ -40,7 +40,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import obowiazek_wdt, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv
-from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
+from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce, sprawdz_kasowy_zakup
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 RodzajNabycia = Literal["WNT", "IMP"]
@@ -263,6 +263,11 @@ def _sprawdz_dokument_z_innymi_stawkami(
         )
 
 
+def _pola_naleznego(rodzaj: str) -> str:
+    """Pola JPK z należnym nabycia: WNT w K_23/K_24, import towarów w K_25/K_26 (jak w sprzedażowej stronie JPK)."""
+    return "K_23/K_24" if rodzaj == "WNT" else "K_25/K_26"
+
+
 def _zapisz(
     conn: sqlite3.Connection,
     *,
@@ -326,6 +331,16 @@ def _zapisz(
             prawo_do_odliczenia=prawo_do_odliczenia,
             proporcja=proporcja,
             udzial_pojazdu=udzial_pojazdu,
+        )
+        # Nabycie nie ma daty zapłaty w programie, więc przy metodzie kasowej z prawem innym niż `brak` odmawia.
+        # Korekta tylko zmniejsza VAT wiersza pierwotnego, więc tej reguły nie dotyczy.
+        sprawdz_kasowy_zakup(
+            conn,
+            prawo=prawo_do_odliczenia,
+            dzien_obowiazku=data_obowiazku,
+            data_zaplaty=None,
+            pola_naleznego=_pola_naleznego(rodzaj),
+            zaplata_w_programie=False,
         )
 
     with transakcja(conn):
@@ -562,6 +577,20 @@ def ustaw_odliczenie(
     fakturze może być maszyna i materiały. Zwraca okresy zmienionych wierszy, rosnąco."""
     with transakcja(conn):
         sprawdz_aktywne(conn, nabycie_id=nabycie_id)
+        # Reguła idzie za dokumentem pierwotnym: korekty dziedziczą prawo, więc jego dzień obowiązku decyduje.
+        korzen = conn.execute(
+            "SELECT p.data_obowiazku, p.rodzaj FROM rejestr_vat_nabycie_towarow n "
+            "JOIN rejestr_vat_nabycie_towarow p ON p.id = COALESCE(n.koryguje_id, n.id) WHERE n.id = ?",
+            (nabycie_id,),
+        ).fetchone()
+        sprawdz_kasowy_zakup(
+            conn,
+            prawo=prawo_do_odliczenia,
+            dzien_obowiazku=date.fromisoformat(korzen[0]),
+            data_zaplaty=None,
+            pola_naleznego=_pola_naleznego(korzen[1]),
+            zaplata_w_programie=False,
+        )
         objete = _rodzina_nabycia(conn, nabycie_id)
         wiersze = conn.execute(
             "SELECT id, podatek_pln, koryguje_id, srodek_trwaly, prawo_do_odliczenia, proporcja_odliczenia, "

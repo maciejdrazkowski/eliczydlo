@@ -32,7 +32,7 @@ mutacje łączy w jednej transakcji `uslugi.zakupy_zagraniczne`."""
 
 from __future__ import annotations
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -43,6 +43,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import procent_stawki
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import data_obowiazku_vat
 from eliczydlo.rejestr_vat import model as rv
 
@@ -543,6 +544,120 @@ def _vat_do_odliczenia(
     return podatek - rv.vat_nieodliczony(podatek, prawo, proporcja)
 
 
+#: Kod odmowy zakupu z prawem do odliczenia, którego VAT przypadłby przed zapłatą na metodzie kasowej.
+KOD_KASOWY = "rejestr_vat.kasowy_import"
+
+
+def _kwartal(dzien: date) -> tuple[int, int]:
+    return dzien.year, (dzien.month - 1) // 3
+
+
+def kasowy_bez_zaplaty(
+    conn: sqlite3.Connection,
+    *,
+    prawo: rv.PrawoDoOdliczenia | None,
+    dzien_obowiazku: date,
+    data_zaplaty: date | None,
+) -> bool:
+    """Czy zakup z tym prawem do odliczenia narusza art. 86 ust. 10e ustawy o VAT. Narusza, gdy podatnik jest na
+    metodzie kasowej w dniu obowiązku (`True`; brak odpowiedzi `None` program nie zgaduje) i odliczenie powstałoby
+    przed zapłatą: zapłaty nie ma albo leży w późniejszym kwartale. Metoda kasowa rozlicza się kwartalnie, więc
+    porównuje się kwartały. Predykat czysto czyta bazę; odmowę przy zapisie i ostrzeżenie JPK opiera się na nim."""
+    if prawo is None or prawo == "brak":
+        return False
+    if podatki_profil.metoda_kasowa_w_dniach(conn, [dzien_obowiazku]) is not True:
+        return False
+    return data_zaplaty is None or _kwartal(data_zaplaty) > _kwartal(dzien_obowiazku)
+
+
+def _komunikat_kasowy(
+    *, dzien: date, data_zaplaty: date | None, pola_naleznego: str, zaplata_w_programie: bool
+) -> str:
+    """Odmowa mówi, co się nie wpisze (zakup i VAT należny), dlaczego (art. 86 ust. 10e) i co zrobić. Nie podpowiada
+    prawa `brak`: wtedy VAT wszedłby do kosztu, a to inna decyzja podatkowa."""
+    if not zaplata_w_programie:
+        powod = "Nabycie nie ma daty zapłaty w programie, więc program nie wie, kiedy VAT jest odliczalny."
+        co = "Rozlicz ten zakup poza programem, w rozliczeniu za kwartał, w którym go zapłacisz."
+    elif data_zaplaty is None:
+        powod = "Faktura nie ma daty zapłaty."
+        co = (
+            "Gdy faktura jest już zapłacona, podaj datę zapłaty: program wpisze zakup, jeśli zapłata przypada "
+            "w kwartale dnia obowiązku albo wcześniej. Gdy nie jest zapłacona, rozlicz ten zakup poza programem."
+        )
+    else:
+        powod = f"Data zapłaty {data_zaplaty.isoformat()} przypada w późniejszym kwartale niż dzień obowiązku."
+        co = "Rozlicz ten zakup poza programem, w rozliczeniu za kwartał zapłaty."
+    return (
+        f"Nie wpisuję tego zakupu z prawem do odliczenia VAT: podatnik jest na metodzie kasowej, a dzień obowiązku "
+        f"to {dzien.isoformat()}. Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia powstaje najwcześniej "
+        f"w rozliczeniu za okres zapłaty, a program odlicza w okresie dnia obowiązku. {powod} "
+        f"Przez to program nie wpisuje do rejestru VAT ani do JPK także VAT należnego z tego dokumentu ({pola_naleznego}), "
+        f"bo należny i naliczony idą razem. VAT należny trzeba wykazać na czas w rozliczeniu za okres obowiązku "
+        f"{dzien.strftime('%Y-%m')}, niezależnie od zapłaty, poza programem. {co} Nic nie zapisano."
+    )
+
+
+def sprawdz_kasowy_zakup(
+    conn: sqlite3.Connection,
+    *,
+    prawo: rv.PrawoDoOdliczenia | None,
+    dzien_obowiazku: date | None,
+    data_zaplaty: date | None,
+    pola_naleznego: str,
+    zaplata_w_programie: bool = True,
+) -> None:
+    """Odmowa przed zapisem: zakup z prawem do odliczenia, którego VAT przypadłby przed zapłatą na metodzie kasowej.
+    Ta sama reguła dla importu usług, dostawy z art. 17, WNT i importu towarów: zapis, zmiana prawa i ponowne
+    zasilenie idą tędy. Odmowa to `VatJpkError` z kodem `KOD_KASOWY`; nic jeszcze nie zapisano."""
+    if prawo is None or prawo == "brak":
+        return
+    if dzien_obowiazku is None:
+        raise VatJpkError(
+            "Zakup nie ma dnia obowiązku podatkowego, więc program nie sprawdzi, czy podatnik jest na metodzie "
+            "kasowej (art. 86 ust. 10e ustawy o VAT). Nic nie zapisano.",
+            kod=KOD_KASOWY,
+        )
+    if kasowy_bez_zaplaty(conn, prawo=prawo, dzien_obowiazku=dzien_obowiazku, data_zaplaty=data_zaplaty):
+        raise VatJpkError(
+            _komunikat_kasowy(
+                dzien=dzien_obowiazku,
+                data_zaplaty=data_zaplaty,
+                pola_naleznego=pola_naleznego,
+                zaplata_w_programie=zaplata_w_programie,
+            ),
+            kod=KOD_KASOWY,
+        )
+
+
+def sprawdz_kasowy_zakup_faktury(
+    conn: sqlite3.Connection, *, faktura_zakupu_id: int, prawo: rv.PrawoDoOdliczenia | None
+) -> None:
+    """`sprawdz_kasowy_zakup` dla faktury już zapisanej: dzień obowiązku, zapłata, kraj dostawcy i flaga art. 17
+    biorą się z jej wiersza. Woła ją zasilenie (import i art. 17) oraz zmiana prawa, zanim zapisze cokolwiek."""
+    if prawo is None or prawo == "brak":
+        return
+    f = conn.execute(
+        "SELECT data_obowiazku, data_zaplaty, kraj_dostawcy, dostawca_nr_vat, art17_dostawa "
+        "FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if f is None:
+        raise NieprawidloweDaneError(
+            f"Brak faktury zakupu id={faktura_zakupu_id}.", kod="rejestr_vat.zakup_poza_ksef"
+        )
+    if f[4] == 1:
+        pola = "K_31/K_32"
+    else:
+        pola = "K_29/K_30" if _klasyfikuj_dostawce_importu(f[2], f[3]).z_ue else "K_27/K_28"
+    sprawdz_kasowy_zakup(
+        conn,
+        prawo=prawo,
+        dzien_obowiazku=None if f[0] is None else date.fromisoformat(f[0]),
+        data_zaplaty=None if f[1] is None else date.fromisoformat(f[1]),
+        pola_naleznego=pola,
+    )
+
+
 def zapisz_fakture(
     conn: sqlite3.Connection, zakup: ZakupPozaKSeF, *, nabywca_nip: str | None
 ) -> int:
@@ -657,6 +772,8 @@ def zasilanie_import_uslug(
                 "rejestr-vat import-uslug-odliczenie.",
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
+        # Zapis K_42/K_43 idzie tu w każdej drodze (zapis faktury i zmiana prawa), więc reguła stoi przed nim.
+        sprawdz_kasowy_zakup_faktury(conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo)
         proporcja = None if f["proporcja_odliczenia_importu"] is None else Decimal(f["proporcja_odliczenia_importu"])
         rv.waliduj_podstawe(prawo, podstawa_czesciowego)
         vat_do_odliczenia = _vat_do_odliczenia(prawo, proporcja, Decimal(podatek))
@@ -809,6 +926,7 @@ def ustaw_odliczenie(
             )
         _sprawdz_odliczenie(prawo_do_odliczenia, proporcja, ma_vat=True)
         rv.waliduj_podstawe(prawo_do_odliczenia, podstawa_czesciowego)
+        sprawdz_kasowy_zakup_faktury(conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo_do_odliczenia)
         zakup = _stan_zakupu_importu(conn, faktura_zakupu_id)
         if zakup is None:
             # Import zapisany, gdy podatnik był nieczynny, nie ma wierszy rejestru. Skoro status na dzień obowiązku jest

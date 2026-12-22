@@ -52,6 +52,7 @@ from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import status_vat as kartoteka_vat
+from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.zlozenia.model import WARUNEK_JPK_V7K
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
@@ -425,6 +426,49 @@ def budowniczy_xml(cfg: Konfiguracja) -> Callable[..., bytes]:
     )
 
 
+def ostrzezenie_kasowe_bez_zaplaty(conn: sqlite3.Connection, okres: str) -> str:
+    """Zakupy już zapisane w kwartale, których odliczenie wyprzedza zapłatę na metodzie kasowej (art. 86 ust. 10e ustawy
+    o VAT). Odmowa przy zapisie obejmuje tylko nowe wpisy, więc wiersze sprzed reguły albo z metodą ustawioną później
+    zostają w rejestrze. Plik za kwartał nie jest odrzucany ani przeliczany: ostrzeżenie podaje numery dokumentów,
+    żeby człowiek je sprawdził przed złożeniem. Zakupy z VAT RR (kraj PL, bez dnia obowiązku) są poza tą regułą."""
+    pierwszy, ostatni = podatki_postepowania.okres_kwartalu(okres)
+    numery: list[str] = []
+    for numer, dzien, zaplata, prawo in conn.execute(
+        "SELECT f.numer_faktury, f.data_obowiazku, f.data_zaplaty, z.prawo_do_odliczenia "
+        "FROM rejestr_vat_zakup z JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id "
+        "WHERE z.okres BETWEEN ? AND ? AND z.anulowany_powod IS NULL AND z.prawo_do_odliczenia IS NOT NULL "
+        "AND z.prawo_do_odliczenia <> 'brak' AND f.zrodlo = 'poza_ksef' AND f.kraj_dostawcy <> 'PL' "
+        "AND f.data_obowiazku IS NOT NULL ORDER BY z.id",
+        (pierwszy, ostatni),
+    ).fetchall():
+        if import_uslug.kasowy_bez_zaplaty(
+            conn,
+            prawo=prawo,
+            dzien_obowiazku=date.fromisoformat(dzien),
+            data_zaplaty=None if zaplata is None else date.fromisoformat(zaplata),
+        ):
+            numery.append(numer)
+    # Nabycie WNT i importu towarów nie ma daty zapłaty w programie, więc każde z prawem innym niż `brak` na metodzie
+    # kasowej jest naruszeniem. Korekta nie dokłada odliczenia, więc liczy się tylko wiersz pierwotny.
+    for dowod, dzien, prawo in conn.execute(
+        "SELECT n.dowod, n.data_obowiazku, n.prawo_do_odliczenia FROM rejestr_vat_nabycie_towarow n "
+        "WHERE n.okres BETWEEN ? AND ? AND n.koryguje_id IS NULL AND n.wycofane_dnia IS NULL "
+        "AND n.prawo_do_odliczenia IS NOT NULL AND n.prawo_do_odliczenia <> 'brak' ORDER BY n.id",
+        (pierwszy, ostatni),
+    ).fetchall():
+        if import_uslug.kasowy_bez_zaplaty(
+            conn, prawo=prawo, dzien_obowiazku=date.fromisoformat(dzien), data_zaplaty=None
+        ):
+            numery.append(f"{dowod} (nabycie)")
+    if not numery:
+        return ""
+    return (
+        f"UWAGA: w kwartale {pierwszy} do {ostatni} zakupy z prawem do odliczenia odliczone przed zapłatą na metodzie "
+        f"kasowej (art. 86 ust. 10e ustawy o VAT): {', '.join(numery)}. Program ich nie zmienia i nie przelicza; "
+        "sprawdź je przed złożeniem pliku, a korektę rozlicz poza programem."
+    )
+
+
 def ostrzezenie_zmiany_po_deklaracji(
     conn: sqlite3.Connection,
     okres: str,
@@ -709,6 +753,7 @@ def generuj(
             for uwaga in (
                 ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia),
                 ostrzezenie_po_deklaracji,
+                ostrzezenie_kasowe_bez_zaplaty(conn, okres),
             )
             if uwaga
         ),
