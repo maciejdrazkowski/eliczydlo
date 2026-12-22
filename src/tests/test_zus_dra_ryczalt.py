@@ -11,12 +11,15 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu
 from tests.conftest import XSD_DIR
@@ -132,22 +135,50 @@ def test_skladka_ryczaltu_w_dra_przy_braku_przychodu_jest_minimalna_podstawa_zer
     assert wynik.skladka == Decimal("498.35")
 
 
-def test_kwiecien_ryczaltu_bez_rocznego_rozliczenia_nie_odmawia(tmp_path):
-    # Ryczałt nie ma rocznego rozliczenia w art. 81 ust. 2 (tylko art. 27, 30c, 30ca), więc
-    # `_roczne_rozliczenie_wlasciciela` zwraca None zamiast odmowy. Bez poprawki woła
-    # `rozliczenie_roczne_skladki` i pada na formie ryczałtu, a kwiecień traci całą DRA.
+def test_kwiecien_ryczaltu_bez_rocznego_rozliczenia_odmawia(tmp_path):
+    # Ryczałt ma roczne rozliczenie składki zdrowotnej (art. 81 ust. 2e, 2j i 2ka ustawy o świadczeniach), a program
+    # go jeszcze nie liczy. Profil ryczałtu od 1.01.2025 daje rok składkowy 2025/2026 na ryczałcie, więc DRA za
+    # kwiecień 2026 odmawia i nie zbiera pliku bez bloku XII, który zaniżałby dopłatę. Bez poprawki zwracało None.
     cfg, conn = _zbuduj_baze(tmp_path)
     try:
-        roczna = uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", date(2026, 5, 10), "051000")
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", date(2026, 5, 10))
     finally:
         conn.close()
-    assert roczna is None
-    dane = _dane_dra(
-        okres="2026-04", forma="ryczalt", dochod_podstawy=Decimal("0"), przychod_roku=Decimal("10000"),
-        podstawa=Decimal("5537.18"), skladka=Decimal("498.35"), roczna=None,
+    assert blad.value.kod == "zus.dra_roczne_ryczalt"
+
+
+def test_kwiecien_po_zmianie_na_ryczalt_od_stycznia_ma_wlasna_odmowe(tmp_path, monkeypatch):
+    """Liniowy od 14.07.2026 do 31.12.2026, ryczałt od 1.01.2027. Rok składkowy 2026/2027 nie był na ryczałcie, na
+    ryczałcie jest tylko jego ostatni miesiąc, styczeń 2027. DRA za kwiecień 2027 odmawia, ale z powodem o styczniu,
+    a nie o całym roku na ryczałcie. Rozliczenie jest podstawione, bo jego kwoty sprawdza test_podatki_skladka_roczna."""
+    _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None)
+    for od, do, forma in (
+        (date(2026, 7, 14), date(2026, 12, 31), "liniowy"),
+        (date(2027, 1, 1), None, "ryczalt"),
+    ):
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=od,
+            obowiazuje_do=do,
+            forma_opodatkowania=forma,
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="US Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+        )
+    monkeypatch.setattr(
+        uslugi_podatki,
+        "rozliczenie_roczne_skladki",
+        lambda *_a, **_k: SimpleNamespace(styczen_na_ryczalcie=True, rok_skladkowy=2026),
     )
-    xml = kedu.buduj_xml(dane, katalog_xsd=XSD_DIR)
-    assert etree.fromstring(xml).xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces={"k": kedu.PRZESTRZEN_NAZW}) == []
+    try:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2027-04", date(2027, 5, 10))
+    finally:
+        conn.close()
+    assert blad.value.kod == "zus.dra_roczne_zmiana_na_ryczalt"
 
 
 def test_dra_kedu_wlasciciela_na_ryczalcie_powyzej_60_tys_niesie_plik_z_kwotami(tmp_path):

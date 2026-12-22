@@ -39,6 +39,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podsumowanie
@@ -1125,6 +1126,9 @@ def test_porownania_zobowiazan_liczone_tymi_samymi_wywolaniami(cfg_conn):
     _wpis(conn, okres=LIPCIE, przychod="1000.00")
     _wpis(conn, okres=OKRES, przychod="700.00")
     _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
+    # Firma działa od 14.07.2026, więc sierpień nie ma poprzedniej deklaracji w całości przed startem:
+    # P_39 sierpnia wpisuje człowiek (zero). Lipiec ma zerową nadwyżkę sam (czerwiec był przed startem).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
 
     dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
     lipiec = uslugi_podatki.dane_zaliczki(cfg, conn, LIPCIE).wynik

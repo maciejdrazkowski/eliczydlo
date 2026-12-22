@@ -91,6 +91,8 @@ _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
         "podatki.cit_art38ae_poza_programem",
         "podatki.cit_stawka_bilansowa_nieustalona",
         "podatki.cit_wplata_na_granicy_okresow",
+        "podatki.cit_zyski_kapitalowe",
+        "podatki.cit_rozpoczynajacy_poza_rokiem",
         *ksiegi_zamkniecie.KODY_ODMOWY_PRZYCHODU_CIT,
     }
 )
@@ -645,9 +647,7 @@ def _cit_wiersz(
             Decimal("0"),
         )
     try:
-        miesiace = uslugi_cit.miesiace_zaliczek(
-            conn, okres_id=okres_obrotowy.id
-        )
+        miesiace = uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres_obrotowy.id)
         zaliczka_months = [m for m in miesiace if m <= ostatni_miesiac]
         if not zaliczka_months:
             return Skladnik.kwota_z(Decimal("0")), Decimal("0")

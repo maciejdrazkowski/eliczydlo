@@ -471,6 +471,8 @@ def test_dekret_listy_wysyla_skladke_emerytalna_na_analityke() -> None:
     assert kwoty[("225", "Ma")] == Decimal("367")
     assert sum(d.kwota for d in dekret if d.strona == "Wn") == sum(d.kwota for d in dekret if d.strona == "Ma")
 
-    bez = {(d.konto_numer, d.strona): d.kwota for d in place._pozycje_dekretu([pozycja])}
-    assert ("405.EMER", "Wn") not in bez
-    assert bez[("405", "Wn")] == Decimal("367")
+    # Bez analityki składka emerytalna i reszta składek płatnika idą osobnymi wierszami na 405. Są dwa wiersze
+    # Wn 405, więc słownik po (konto, strona) zostawiałby tylko ostatni: sumujemy wszystkie wiersze 405 Wn.
+    bez = [(d.konto_numer, d.strona, d.kwota) for d in place._pozycje_dekretu([pozycja])]
+    assert ("405.EMER", "Wn") not in {(konto, strona) for konto, strona, _ in bez}
+    assert sum(kwota for konto, strona, kwota in bez if (konto, strona) == ("405", "Wn")) == Decimal("367")

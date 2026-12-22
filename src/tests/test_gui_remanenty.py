@@ -882,3 +882,42 @@ def test_zatwierdzony_zapis_koncowego_trafia_do_bazy_z_data_31_12_i_pozycja(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_okno_zapisuje_i_wycofuje_remanent_miesieczny_przez_usluge(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno ma ten sam skutek co CLI i stronę: zapis remanentu na koniec czerwca zostawia wiersz, a wycofanie go
+    usuwa i lista wyboru gaśnie. Potwierdzenie dialogu przepuszczone."""
+
+    def przygotuj(conn):
+        _wstaw_remanent(conn, typ="poczatkowy", data="2025-12-31", wartosc="0")
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+    monkeypatch.setattr(
+        ekran_remanenty.QMessageBox, "question",
+        lambda *a, **k: ekran_remanenty.QMessageBox.StandardButton.Yes,
+    )
+
+    ekran._pole_miesiac.setText("2026-06")
+    ekran._pole_wartosc_miesieczna.setText("50000")
+    with pomost_zadan.czekaj_na(qtbot, ekran_remanenty._POL_ZAPISZ_MIESIECZNY):
+        ekran._zapisz_miesieczny()
+    _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+    assert ekran._wybor_miesieczny.count() == 1
+    assert ekran._wybor_miesieczny.itemText(0).startswith("2026-06: ")
+    assert ekran._wybor_miesieczny.itemText(0).endswith(" zł")
+    assert ekran._przycisk_wycofaj_miesieczny.isEnabled()
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_remanenty._POL_WYCOFAJ_MIESIECZNY):
+        ekran._wycofaj_miesieczny()
+    _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+    assert ekran._wybor_miesieczny.count() == 0
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT count(*) FROM remanent_miesieczny").fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'remanent_miesieczny_wycofanie'"
+        ).fetchone()[0] == 1
+    finally:
+        conn.close()

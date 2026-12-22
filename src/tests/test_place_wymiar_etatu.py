@@ -412,6 +412,53 @@ def test_korekta_bez_wymiaru_z_inna_zmiana_przy_zlozonej_dra_odmawia(tmp_path, c
     assert conn.execute("SELECT wymiar_etatu, pit2 FROM umowa_placowa").fetchone() == (None, 0)
 
 
+def _lista_z_wyplata(cfg, conn, kontekst, miesiac: str, data_wyplaty: str, pozycje: list[tuple[int, str]]) -> None:
+    """Lista za `miesiac` z jawnym dniem wypłaty (inaczej niż `_lista_zatwierdzona`, która wylicza termin z art. 85 KP)."""
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst=miesiac,
+        data_wyplaty_tekst=data_wyplaty,
+        numer_tekst=f"{miesiac[5:]}/{miesiac[:4]}",
+    )
+    for umowa_id, brutto in pozycje:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst=brutto
+        )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def test_uzupelnienie_wymiaru_nie_sprawdza_dra_z_lista_innej_osoby(tmp_path, conn, kontekst):
+    """Umowa A od 15.03.2026 bez wymiaru (wiersz sprzed migracji 0104). Na liście za marzec 2026 jest też osoba B,
+    której lista jest wypłacona 31.03, więc DRA za marzec niesie B, a nie A. Lista A jest wypłacona 10.04 i to DRA
+    za kwiecień wykazuje A z wymiarem 1/1. Uzupełnienie 1/1 dla A sprawdza więc tylko DRA za kwiecień. DRA za marzec,
+    w której A nie ma bloku, nie dotyczy tego uzupełnienia. Przed poprawką lista B wchodziła do sprawdzenia i odmawiałoby."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_a = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-03-15", wymiar_etatu="1/1")
+    umowa_b = _osoba(cfg, conn, kontekst, 2, obowiazuje_od_tekst="2025-01-01", wymiar_etatu="1/1")
+    _lista_z_wyplata(cfg, conn, kontekst, "2026-03", "2026-03-31", [(umowa_b, "5000.00")])
+    _lista_z_wyplata(cfg, conn, kontekst, "2026-03", "2026-04-10", [(umowa_a, "5000.00")])
+    for miesiac, zlozono in (("2026-03", "2026-04-15"), ("2026-04", "2026-05-15")):
+        wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, miesiac, dzis=DZIS)
+        uslugi_zlozenia.odnotuj(
+            conn,
+            kontekst=kontekst,
+            kanal="zus_dra",
+            rodzaj="ZUS DRA",
+            okres=miesiac,
+            zlozono=zlozono,
+            plik_zlozony=wynik.sciezka,
+        )
+    conn.execute("UPDATE umowa_placowa SET wymiar_etatu = NULL WHERE id = ?", (umowa_a,))
+    conn.commit()
+
+    _skoryguj(cfg, conn, kontekst, umowa_a, obowiazuje_od_tekst="2026-03-15", wymiar_etatu="1/1")
+
+    assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa WHERE id = ?", (umowa_a,)).fetchone() == ("1/1",)
+
+
 def test_korekta_wymiaru_1_2_bez_blokady_gdy_okres_nie_jest_rozliczony(tmp_path, conn, kontekst):
     # Umowa od 1.01.2026 bez złożonej DRA: zmiana wymiaru na 1/2 jest zwykłą korektą.
     cfg = _cfg(tmp_path)

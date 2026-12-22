@@ -1920,6 +1920,7 @@ def test_odliczenie_importu_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(
     assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup") == ("pelne", "775.80", "178.43")
 
 
+@pokrywa_mutacje("uzupelnij_adres_dostawcy_zakupu")
 @JDG
 def test_adres_dostawcy_po_odmowie_przyjmuje_poprawke_i_daje_nowy_token(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna

@@ -64,9 +64,8 @@
   <form method="post" action="/faktury-zaliczkowe/wykonanie" hx-post="/faktury-zaliczkowe/wykonanie" hx-target="#wynik-wykonanie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wykonania }}">
-    <p class="pole"><label for="wykonanie_zaliczka">Faktura zaliczkowa</label>
-    <select id="wykonanie_zaliczka" name="zaliczka" required>
-      <option value="" selected>— wybierz —</option>
+    <p class="pole"><label for="wykonanie_zaliczka">Faktury zaliczkowe (zaznacz jedną albo kilka tego samego zamówienia, Ctrl lub Cmd przy wyborze kilku)</label>
+    <select id="wykonanie_zaliczka" name="zaliczka" multiple size="4" required>
       {% for z in zaliczki_bez_przychodu %}<option value="{{ z.faktura_id }}">{{ z.numer }}{% if z.data_wystawienia %} z {{ z.data_wystawienia }}{% endif %}</option>{% endfor %}
     </select></p>
     {{ pole("data_wykonania", "Dzień wykonania zamówienia", typ="date") }}

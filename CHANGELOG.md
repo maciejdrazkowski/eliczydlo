@@ -5,20 +5,75 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Kreator faktury, okno i strona: „Sprawdź NIP” sprawdza kontrahenta na datę sprzedaży z pola „Data sprzedaży”, a nie na dzisiaj, więc status potrzebny przy metodzie kasowej trafia pod właściwy dzień. Dla daty z przyszłości program nie pyta wykazu i mówi, w którym dniu sprawdzić.
+- Okres ubezpieczenia: zamknięty okres z błędną datą końca można poprawić (okno, strona, CLI). Zmiana przelicza tylko miesiące w poprawianym zakresie, a rozliczony miesiąc wymaga potwierdzenia korekty DRA, tak jak przy zamknięciu.
+- Okres ubezpieczenia: zamknięcie okresu z DRA za rozliczone miesiące wymaga potwierdzenia korekty DRA, a nie odmawia bezwarunkowo; program nie cofa złożonej DRA.
+- Metoda kasowa: odmowa JPK przy zbiorczej korekcie zakupu z niezapłaconą częścią faktur nie każe już rozliczać korekty ręcznie, bo program takiej drogi nie ma; komunikat mówi wprost, że JPK za ten okres nie powstaje.
+- Metoda kasowa: zwrot od dostawcy za korektę zakupu z ujemnym brutto przypisuje się do tej korekty w dopasowaniu wyciągu. Program odmawia dopiero, gdy zwroty przekroczą wartość korekty.
+- Propozycja bankowa: przelew PIT-8AR (zryczałtowany podatek od zlecenia) da się zatwierdzić jako PIT-8AR w oknie, na stronie i w CLI (`--rodzaj zaliczka_pit8ar`), zarówno dla JDG, jak i dla spółki płatnika.
+- Kod QR przelewu dla zaliczki ryczałtu (symbol PPE) powstaje zamiast odmowy „rodzaj jest nieznany”; tytuł i kwota idą z kroku 6, w tym kwartalny tytuł RRKk.
+- Ryczałt z wpłatami kwartalnymi w roku startu: zaliczka za kwartał pomija miesiące sprzed rozpoczęcia działalności, zamiast odmawiać brakiem profilu. Kwartał cały przed startem jest odmawiany, bo nie ma za niego zaliczki.
+- Korekta wpisu punktu 4 ryczałtu: korekta schodząca pod próg 100 000 zł nie jest już odmawiana, korekta w późniejszym roku niż wpis schodzi ze stawki wpisu, a wiersze podziału wskazują wpis, który korygujesz (migracja 0410). Komunikat podaje łączną kwotę i rozbicie na stawki 8,5 % i 12,5 %, a nie jeden wiersz.
+- Roczne rozliczenie składki zdrowotnej w roku, w którym działalność zaczęła się w połowie miesiąca, czyta profil od dnia rozpoczęcia, a nie od pierwszego dnia miesiąca. Program nie odmawia już `podatki.brak_profilu` na pierwszy miesiąc.
+- Roczne rozliczenie składki zdrowotnej na skali nie pokazuje wariantu z art. 79a ust. 1 pkt 2 ani rozstrzygnięcia dla właściciela, bo ten przepis dotyczy podatku liniowego; wydruk podaje podstawę stawki właściwą dla formy.
+- Roczne rozliczenie składki zdrowotnej po zakończeniu działalności nie żąda wpłat składek społecznych za miesiące po jej końcu, bo tytuł do składki już ustał.
+- JPK w zawieszonym miesiącu: zapłata faktury na metodzie kasowej w tym miesiącu znosi zwolnienie z art. 99 ust. 7a, więc JPK_V7M za ten miesiąc się składa, a podatek należny z zapłaty trafia do deklaracji.
+- Roczne rozliczenie składki zdrowotnej za rok, w którym stała się ryczałt od 1 stycznia następnego roku, nie odmawia już z powodu formy: styczeń na ryczałcie wypada z sumy roku składkowego, a wydruk mówi, że jego składkę liczy rozliczenie ryczałtu, i że minimum może dać inną dopłatę.
+- ZUA Małego ZUS Plus (05 90, 05 92) z początkiem w stycznia ma termin późniejszy z dwóch: koniec stycznia albo 7 dni od powstania obowiązku (art. 36 ust. 4b u.s.u.s.), zamiast samych 7 dni.
+- Roczne rozliczenie składki zdrowotnej wspólnika z JDG w kwietniowej DRA nie odmawia: kod tytułu bierze się z okresów JDG właściciela, a nie z tytułu wspólnika (05 43) w miesiącu DRA.
+- Poprawione zgłoszenie ZUS nie jest blokowane przez odrzucony plik o tej samej nazwie: blokada nadpisania liczy tylko złożone zgłoszenia.
+- ZUA wspólnika bierze dobrowolne chorobowe z odpowiedzi obowiązującej od dnia początku okresu, tak jak składka DRA za ten miesiąc, a zmiana odpowiedzi w trakcie okresu nie rozjeżdża wniosku z DRA.
+- DRA płatnika JDG za miesiąc zawieszenia w całości (bez tytułu wspólnika) z osobą na zleceniu nie odmawia: blok właściciela z minimum zdrowotnej nie wchodzi do pliku, a osoby na listach idą z własnymi kwotami.
+- ZWUA właściciela bez podanego tytułu nie wyrejestrowuje tytułu, który trwa dalej (zmiana podstawy w tym samym kodzie), i nie schodzi do starszych okresów po złożonym ZWUA.
+- DRA z osobami (RCA) za miesiąc z wypłatami w różnych terminach: pozycja umowy za miesiąc należności szuka się na zatwierdzonych listach tego miesiąca, bez względu na datę wypłaty, zamiast odmawiać.
+- DRA z osobami bez zatwierdzonej listy odmawia, gdy umowa z obowiązkiem jest też za miesiąc DRA i nie jest cały czas na zasiłku. Program nie przyjmuje już założenia, że płaca idzie z dołu.
+- Korekta DRA, gdy złożona deklaracja odnotowana bez pliku (wysłana z ePlatnika), nie jest już blokowana: powstaje z ostrzeżeniem, że nie została porównana z tą deklaracją.
+- DRA za miesiąc zawieszenia JDG w całości, gdy wspólnik ma tytuł składek wspólnika, nie odmawia i nie liczy zdrowotnej JDG: niesie samą składkę wspólnika, a przy tytule jdg odmawia z podaniem przyczyny.
+- ZUA wspólnika niesie wniosek o dobrowolne chorobowe (VIII), gdy w okresie wybrano chorobową; bez odpowiedzi o chorobową zgłoszenie odmawia. Wspólnik z tytułem jdg zgłasza się ZZA (sama zdrowotna), a ZUA bez żadnego ubezpieczenia społecznego odmawia.
+- DRA za kwiecień na ryczałcie nie powstaje bez rocznego rozliczenia składki zdrowotnej (blok XII): rok składkowy na ryczałcie odmawia z podaniem przyczyny, zamiast zbierać plik bez dopłaty.
 - Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
 - Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.
+- PIT-11: wniosek pracownika złożony po końcu roku (np. w stycznia) jest przyjmowany, a 14 dni z art. 39 ust. 2 liczy się od jego daty. Wcześniejszy termin z art. 42g pozostaje widoczny w skrzynce.
+- Księgi: wynagrodzenie wypłacone w późniejszym roku niż dekret trafia do korekty K_6 z rokiem ujęcia w księgach (koszt lat ubiegłych), a nie do K_8, w JPK_KR_PD.
+- Płace: ryczałt 12 % zlecenia i dzieła jest zapisany przy pozycji w chwili liczenia listy. Umowa o pracę dopisana później nie przenosi już pobranego podatku z PIT-8AR do PIT-4R ani do PIT-11 (migracja 0404).
+- Płace: zatwierdzenie listy nie odmawia już z powodu progu skali, gdy osoba ma zlecenie albo dzieło obok jednej umowy o pracę; do progu liczą się tylko umowy o pracę.
+- Zmiana odpowiedzi o dobrowolną chorobową wspólnika obowiązuje od pierwszego dnia miesiąca z wniosku złożonego w ZUS (art. 14 ust. 1 ustawy o systemie ubezpieczeń społecznych); miesiące wcześniejsze zostają przy poprzedniej odpowiedzi. Data przeszła wymaga potwierdzenia, że to dzień z wniosku, a zmiana w środku miesiąca jest odmawiana, bo program nie liczy chorobowej za część miesiąca. Zmiana przelicza opłacone albo zgłoszone w DRA miesiące tylko po potwierdzeniu korekty DRA, a program wymienia te miesiące (`podatki wspolnik-okres --chorobowa tak|nie --chorobowa-od RRRR-MM-DD`). Migracja 0406.
+- Ewidencja wpłat podmiotu prowadzącego księgi handlowe oferuje rodzaj zaliczka CIT, więc pole okresu obrotowego w oknie i na stronie działa.
+- Rok w całości na ryczałcie bez wpisów KPiR nie jest już pokazywany jako pusty księgowo; lista kontrolna wskazuje PIT-28.
+- Zaliczka ryczałtu za rok po złożeniu PIT-28 nie da się usunąć ani dopisać, a miesiąc startu w połowie miesiąca dostaje formę i sposób zaliczek z dnia startu, jak składka i krok 6.
+- Składka zdrowotna za miesiąc po zakończeniu działalności kończyła się błędem strony; teraz program odmawia czytelnie, a zaliczka PIT za taki miesiąc też nie jest liczona.
+- Faktura podatnika na ryczałcie (FV, ROZ, korekta) nie jest już odmawiana: idzie do KSeF i rejestru VAT, a przychód wpisuje się w ewidencji ryczałtu, nie w KPiR; wynik wystawienia o tym przypomina.
+- Zdjęcie ujęcia odrzuconej faktury nie omija JPK: wiersz rejestru, którego okres niesie złożony albo wysłany bez wyniku JPK, blokuje zastępczą i dokończenie przed zapisem.
+- Wykonanie zaliczki: kilka zaliczek jednego zamówienia pokrywa je razem, gdy suma brutto równa się brutto zamówienia; w CLI podajesz je jako `--zaliczka ID [ID ...]`, w oknie i na stronie zaznaczasz je na liście. Zaliczka z otwartą wysyłką korekty albo ROZ jest odmawiana.
+- Dokończenie księgowania: błąd eksportu albo PDF-u zostaje w dzienniku, więc kolejne `faktury dokoncz-ksiegowanie` go domyka; okno i strona pokazują błąd PDF-u i eksportu, a nie tylko odmowę KPiR.
+- Zapis śladu po wysyłce do KSeF nie wyrzuca wyjątku, gdy sama baza jest przyczyną; zdanie z numerem KSeF zawsze wraca.
+- Korekta JPK: zmiana faktury nie przechodzi, gdy wysyłka JPK za jej okres nie ma wyniku (tak jak złożony plik).
 - Korekta PIT-36 (CelZlozenia 2) kończyła się błędem zamiast zeznania; teraz program składa ją obok złożonego pliku, a blokadę z kontroli albo postępowania sprawdza tak samo jak przy PIT-36L (art. 81b Ordynacji).
 - Okno: dokończenie księgowania faktury sprzedaży, gdy faktura nie ma zapisanych GTU albo TP, nie wysyłało się do serwera; zbiór kodów GTU przechodzi łączem.
 - Strona skrzynki: ekran z listą zdarzeń podmiotu do wycofania nie otwierał się po błędzie bazy (zamknięte połączenie).
 - Okno i serwer: wynik zapisu zwolnienia SME z państwami oraz podgląd JPK_KR_PD z zagranicznym kontrahentem są przesyłane przez łącze.
 - Płatności, krok 6 na ryczałcie: składka zdrowotna JDG pokazuje kwotę z ewidencji ryczałtu (art. 81 ust. 2f), a nie odmowę PIT-36L. Krok 6 staje się „Zakończone” po zapłaceniu zaliczki ryczałtu i składki, a zaliczka PIT wpisana za miesiąc na ryczałcie go nie zamyka.
 - Wznowienie planu faktury spółki, której dekretacja odmówiła w zamkniętym okresie, nie podpowiada już polecenia z `--termin`. Wynik mówi, że dokończenie odmówi także z terminem, a plan zostaje `wystawiana`.
+- Korekta umowy, w której zmienia się tylko data końca, nie jest już odrzucana przez złożoną DRA za miesiące, których ta zmiana nie dotyczy.
+- Uczestnik PPK, który po rezygnacji skończył 55 lat, a nie złożył wniosku, dostaje listę bez wpłat zamiast odmowy całej listy (art. 23 ust. 9 ustawy o PPK). Program pokazuje wtedy uwagę, że wniosek wpisuje się zmianą umowy na uczestnictwo.
+- Dane osoby do zgłoszenia ZUA i ZZA: zapis bez pola zostawia zapisaną wartość (CLI pomija nie podane pola, `--lokal ""` czyści jawnie). Okno i strona wczytują zapisane dane przed zmianą, więc pusty formularz nie kasuje adresów.
+- Stopa wypadkowa: właściciel JDG wchodzi do liczby ubezpieczonych tylko w miesiącach, w których podlega ubezpieczeniu wypadkowemu, i tylko raz (nie stałe +1 w każdym roku).
+- Lista: druga wypłata w miesiącu, gdy art. 83 obniża składkę zdrowotną za cały miesiąc, dostaje resztę miesiąca, a nie własne 9 %; składka miesięczna nie jest już za niska.
+- Lista: minimalne wynagrodzenie za część miesiąca pomniejsza się o dni choroby z listy (1/30 stawki za dzień, jak przy progu FP), a program porównuje z nim brutto bez wynagrodzenia chorobowego (§ 11 rozporządzenia z 29.05.1996).
+- Okno: kasowanie zwolnienia z art. 21 ust. 1 pkt 152–154 („brak”) nie wysyła już zapisanej daty, roku ani liczby dzieci, więc nie kończy się odmową usługi.
 - Miesiąc sprzed rozpoczęcia działalności nie przerywa już stanu miesiąca (kontrola, skrzynka, zamknięcie): krok 6 pokazuje „Oczekuje”, a wyliczenie płatności tego miesiąca odmawia z powodem zamiast wyjątku programu.
 - JPK: zamknięcie nierozstrzygniętej próby numerem referencyjnym zapisuje przyjętą wysyłkę w rejestrze złożeń. Kolejny plik za ten okres idzie jako korekta (CelZlozenia 2), a ponowna wysyłka tego samego pliku odmawia. Próba sprzed tej zmiany nie ma zapisanego skrótu pliku, więc wpis w rejestrze też go nie ma.
 - JPK: `jpk przenies-upo` przenosi testowe UPO z wysyłki V7K tak samo jak z V7M.
 - JPK_KR_PD: korekta zapisuje się obok złożonego pliku (`_korekta`, `_korekta2`) i nie nadpisuje go. Flaga nadpisania dotyczy tylko pliku złożenia.
 - JPK_V7M: WNT z częściowym prawem do odliczenia trafia do ewidencji zakupu, a kod kraju Grecji w JPK to EL.
+- Płatności: gdy kwota VAT, PIT albo składki za miesiąc jest nieznana, „Do zapłaty razem” i „Po terminie razem” pokazują „—” z nazwą nieznanej kwoty, a nie sumę reszty, która wyglądała na pełną. Spółka cywilna liczy w sumie tylko VAT.
+- Okno Faktur zakupu: ustanie wyłączenia (WDT do JPK_V7M i VAT-UE) pyta o potwierdzenie przed zapisem, tak jak w trybie zdalnym; wcześniej zapis szedł bez pytania, a zdalny odmawiał bez potwierdzenia.
+- Wysyłka JPK w oknie: gdy nadwyżka z poprzedniej deklaracji (P_39) nie jest znana, wysyłka odmawia z powodem w oknie, zamiast błędu programu przy otwieraniu potwierdzenia.
+- Płace: uzupełnienie wymiaru 1/1 w umowie sprzed migracji 0104 sprawdza tylko DRA, w których ta umowa ma pozycję na liście. Wcześniej odmawiało z powodu DRA, w której figurowała inna osoba.
+- Okno JPK: „Zapisz nadwyżkę” zapisuje P_39 za okres z pola okresu, a nie za okres nierozstrzygniętej próby wysyłki, która została zamknięta. Wcześniej kwota mogła pójść za inny miesiąc.
+- PIT-36, okno: „Usuń zapisany dochód małżonka rozliczającego się osobno” działa od pierwszego użycia. Zaznaczenie czyści pola dochodu i składek, więc program ich nie odrzuca jako dwóch sprzecznych wpisów.
+- PIT-36: przy rozliczeniu osobnym dziecko z ulgą odliczaną przez małżonka nie odmawia zeznania. Wpis liczy się do liczby dzieci i progu, a ulga zostaje w zeznaniu małżonka. Odmowa przy braku danych małżonka nie podpowiada już przepisania ulgi na podatnika.
 - Płatności kwartalnika: drugi i trzeci miesiąc kwartału nie wymagają nadwyżki z poprzedniej deklaracji, więc status i zakładka Płatności nie kończą się wyjątkiem.
 - Zaległości: odmowa obniżenia w kwartale zostaje w pozycji „nie sprawdzono” dla tego okresu, zamiast przerywać całą listę.
 - JPK_KR_PD: dekret bez dokumentu z numerem dowodu wpisanym przy księgowaniu niesie ten numer, rodzaj z typu dowodu i datę dowodu, a nie „DW-<numer>”. Wcześniej taki dekret odmawiał całego pliku za rok.

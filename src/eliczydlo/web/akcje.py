@@ -81,10 +81,14 @@ def potwierdz(wpisane: str, fraza: str) -> None:
 @dataclass(frozen=True)
 class Wynik:
     """Wynik operacji z blokiem tekstu do skopiowania (np. tekst do ręcznego
-    wklejenia do config.toml), pokazywanym w `<pre>`."""
+    wklejenia do config.toml), pokazywanym w `<pre>`.
+
+    `ostrzezenia` mówi, że wynik niesie ostrzeżenia z zapisu. Widok wtedy nie przeładowuje się sam,
+    bo `HX-Refresh` zgubiłby ostrzeżenia, zanim ktoś je przeczyta."""
 
     linie: tuple[str, ...]
     blok: str = ""
+    ostrzezenia: bool = False
 
 
 def uruchom(
@@ -104,21 +108,24 @@ def uruchom(
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
     a nie 500. `odswiez` = adres widoku do przeładowania po zmianie.
     `odswiez_sam` (domyślnie wyłączone) przeładowuje widok sam, przez `HX-Refresh`, zamiast linku, ale tylko
-    po udanej zmianie, gdy trasa podaje też `odswiez`. Trasa włącza je wtedy, gdy wynik jest samym potwierdzeniem:
-    z kwotą, plikiem, skrótem albo ostrzeżeniem przeładowanie zgubiłoby wynik, który istnieje tylko w tej odpowiedzi.
-    Taka trasa dostaje nowy token przez `odnow_token`, a nie przez przeładowanie.
+    po udanej zmianie, gdy trasa podaje też `odswiez`, a wynik nie niesie ostrzeżeń z zapisu (`Wynik.ostrzezenia`).
+    Trasa włącza je wtedy, gdy wynik jest samym potwierdzeniem: z kwotą, plikiem, skrótem albo ostrzeżeniem
+    przeładowanie zgubiłoby wynik, który istnieje tylko w tej odpowiedzi. Taka trasa dostaje nowy token przez
+    `odnow_token`, a nie przez przeładowanie.
     `odmowa_zwalnia_token` tylko dla tras, których odmowy padają przed pierwszym zapisem (patrz
     `operacje.jednorazowo`): poprawiony formularz z tym samym tokenem wtedy wykonuje się bez przeładowania,
     a nie wraca stara odmowa. `odnow_token` (id ukrytego pola `token_operacji` w formularzu, np. `tok-<cel>`)
-    dostaje w odpowiedzi nowy token przez `hx-swap-oob`, więc także bez przeładowania (odmowa, powtórka)
-    następne wysłanie idzie nowym tokenem, a nie powtórką poprzedniego."""
+    dostaje w odpowiedzi nowy token przez `hx-swap-oob` po każdej odpowiedzi poza `w_toku`: następne wysłanie
+    idzie nowym tokenem, a nie powtórką poprzedniego. Przy `w_toku` (operacja jeszcze trwa albo się przerwała)
+    formularz zostaje przy tokenie, więc ponowne kliknięcie trafia w tę samą rezerwację i nie wykonuje operacji
+    drugi raz."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
             wynik = wykonaj(kon)
             if isinstance(wynik, Wynik):
-                return {"linie": list(wynik.linie), "blok": wynik.blok}
-            return {"linie": [wynik] if isinstance(wynik, str) else list(wynik)}
+                return {"linie": list(wynik.linie), "blok": wynik.blok, "ostrzezenia": wynik.ostrzezenia}
+            return {"linie": [wynik] if isinstance(wynik, str) else list(wynik), "ostrzezenia": False}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, operacja, token, zrob, odmowa_zwalnia_token=odmowa_zwalnia_token
@@ -133,11 +140,13 @@ def uruchom(
             "blad": wynik.get("blad", ""),
             "powtorka": stan == "powtorka",
             "odswiez": odswiez if "blad" not in wynik else "",
-            "odnow": {"id": odnow_token, "token": operacje.nowy_token()} if odnow_token else None,
+            "odnow": {"id": odnow_token, "token": operacje.nowy_token()}
+            if odnow_token and stan != "w_toku"
+            else None,
         },
         status_code=409 if stan == "w_toku" else 200,
     )
-    if odswiez_sam and odswiez and "blad" not in wynik and stan == "wykonano":
+    if odswiez_sam and odswiez and "blad" not in wynik and stan == "wykonano" and not wynik.get("ostrzezenia"):
         odpowiedz.headers["HX-Refresh"] = "true"
     return odpowiedz
 

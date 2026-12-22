@@ -494,6 +494,16 @@ def _pozycje_skrzynki(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
     return skrzynka.pozycje
 
 
+def _pozycje_skrzynki_za_horyzontem_stawek(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date):
+    """Jak `_pozycje_skrzynki`, dla dat w 2028 r., na które rejestr reguł nie ma stawek. Program odmawia wtedy
+    limitu zwolnienia z VAT (zamiast zgadywać wartość), a skrzynka pokazuje to w `bledy_zrodel`. Jedyny dopuszczalny
+    błąd źródła to ta odmowa na rok 2028; każdy inny błąd nadal wywraca asercję."""
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+    assert [zrodlo for zrodlo, _ in skrzynka.bledy_zrodel] == ["Limit zwolnienia VAT"], skrzynka.bledy_zrodel
+    assert "Brak limitu zwolnienia z VAT na 2028 r." in skrzynka.bledy_zrodel[0][1], skrzynka.bledy_zrodel
+    return skrzynka.pozycje
+
+
 def test_ogloszenie_15_10_2027_daje_podzial_16_04_2028(spolka):
     """Ogłoszenie 15.10.2027. Podział nie może nastąpić przed upływem sześciu miesięcy od ogłoszenia
     (KSH art. 286 § 1). Termin w miesiącach kończy się według art. 112 KC z upływem dnia odpowiadającego
@@ -599,9 +609,9 @@ def test_skrzynka_pokazuje_brak_ogloszenia_a_po_wpisie_termin_podzialu(spolka):
     assert [(p.termin, p.tytul) for p in podzial] == [
         (date(2028, 4, 16), "Podział majątku najwcześniej 16.04.2028 (art. 286 § 1 KSH)")
     ]
-    w_dniu_podzialu = _pozycje_skrzynki(cfg, conn, date(2028, 4, 16))
+    w_dniu_podzialu = _pozycje_skrzynki_za_horyzontem_stawek(cfg, conn, date(2028, 4, 16))
     assert [p for p in w_dniu_podzialu if p.tytul.startswith("Podział majątku")]
-    po_terminie = _pozycje_skrzynki(cfg, conn, date(2028, 4, 17))
+    po_terminie = _pozycje_skrzynki_za_horyzontem_stawek(cfg, conn, date(2028, 4, 17))
     assert not [p for p in po_terminie if p.tytul.startswith("Podział majątku")]
 
 

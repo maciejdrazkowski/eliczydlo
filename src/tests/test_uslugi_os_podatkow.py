@@ -993,21 +993,23 @@ def test_skladka_spoleczna_z_pelnego_zus_odejmowana_za_kazdy_zamkniety_miesiac(t
     # Pełny ZUS właściciela (05 10 00, podstawa 5 652,00 zł) z kartoteki: odliczenie PIT za miesiąc
     # 1 788,29 zł (E 1 103,27 + R 452,16 + C 138,47 + W 94,39; FP/FS nie wchodzą). Trzy zamknięte
     # miesiące po 20 000,00 zł przychodu dają dochód 3 × (20 000,00 − 1 788,29) = 54 635,13 zł.
-    # Bez składki dochód byłby 60 000,00 zł.
+    # Pozycja skali zaokrągla dochód z księgi do pełnych złotych (ROUND_HALF_UP, `_pozycja_z_prog`, d822e7fe8),
+    # więc pokazuje 54 635 zł. Bez składki dochód byłby 60 000,00 zł.
     _rok_skala(conn, przychod="20000.00")
     _wyczysc_kartoteke(conn)
     zasiej_zus_wlasciciela(conn, rok=ROK)
 
     skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
 
-    assert skala.uzycie == Decimal("54635.13")
+    assert skala.uzycie == Decimal("54635.00")
 
 
 def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, conn):
     # Przedsiębiorca na składkach preferencyjnych (05 70, podstawa 1 441,80 zł) nie ma zbiegu 05 10,
     # więc bramka zbiegu nie może odmawiać mu pozycji dochodowych. Składka za miesiąc z kartoteki:
-    # E 281,44 + R 115,34 + C 35,32 + W 24,07 = 456,17 zł (19,52%, 8%, 2,45%, 1,67% z 1 441,80 zł).
-    # Dochód 3 × (20 000,00 − 456,17) = 58 631,49 zł.
+    # E 281,44 + R 115,34 + C 35,32 + W 24,08 = 456,18 zł (19,52%, 8%, 2,45%, 1,67% z 1 441,80 zł).
+    # Dochód 3 × (20 000,00 − 456,18) = 58 631,46 zł. Dochód z księgi program zaokrągla do pełnych złotych
+    # (ROUND_HALF_UP, `_pozycja_z_prog`, jak podstawę w rocznym silniku PIT), więc pozycja pokazuje 58 631 zł.
     _rok_skala(conn, przychod="20000.00")
     _wyczysc_kartoteke(conn)
     _zasiej_skladki_preferencyjne(conn)
@@ -1016,7 +1018,7 @@ def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, con
 
     assert skala.status != os_podatkow.STATUS_NIEZNANY
     assert not skala.powod
-    assert skala.uzycie == Decimal("58631.49")
+    assert skala.uzycie == Decimal("58631.00")
 
 
 @pytest.mark.parametrize(
