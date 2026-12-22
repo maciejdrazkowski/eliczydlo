@@ -308,6 +308,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Faktury zakupu spoza KSeF: etykieta adresu dostawcy mówi, że przy dostawie towaru z art. 17 pole zostaje puste, a adres wpisuje się niżej, po zapisie faktury.
 - JPK_V7K na stronie: nagłówek sum mówi „Deklaracja kwartalna według bieżącej ewidencji”, bo kwoty nie pochodzą z zapisanego pliku.
 - KOR_ROZ z kilkoma zaliczkami: korekta zapisuje zaliczki w kolejności ROZ, a nie posortowane po numerze. Wcześniej odtworzenie korekty mogło przypiąć numer KSeF jednej zaliczki do drugiej, gdy ROZ podał zaliczki w innej kolejności.
+- Faktura do paragonu z terminem płatności: PDF pokazuje termin i rachunek tak jak XML i mówi „DO ZAPŁATY”. Wcześniej mówił „ZAPŁACONO” i ukrywał termin, a XML go niesie.
 
 ## 0.2.0 (2026-12-XX)
 
