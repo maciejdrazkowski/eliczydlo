@@ -40,9 +40,9 @@ class BannerBezPolaczenia(Banner):
         self.hide()
 
     def pokaz_gdy_brak_polaczenia(self, wyjatek: BaseException) -> bool:
-        """Pokazuje banner, gdy odczyt ekranu padl na braku polaczenia z
-        serwerem, i zwraca `True` (ekran nie pokazuje wtedy okna bledu).
-        Inny wyjatek zostawia banner bez zmian i zwraca `False`."""
+        """Pokazuje banner, gdy odczyt ekranu padł na braku połączenia z
+        serwerem, i zwraca `True` (ekran nie pokazuje wtedy okna błędu).
+        Inny wyjątek zostawia banner bez zmian i zwraca `False`."""
         if not isinstance(wyjatek, OknoError) or wyjatek.kod != KOD_BRAK_POLACZENIA:
             return False
         self.show()

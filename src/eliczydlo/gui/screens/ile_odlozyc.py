@@ -305,11 +305,6 @@ class EkranIleOdlozyc(QWidget):
     def _blad_wplat(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        # Odczyt bez połączenia nie jest czynnością użytkownika: baner mówi, czego brakuje, bez okna błędu.
-        if self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
-            self._dane = None
-            self._zakoncz_odczyt()
-            return
         self._dane = None
         self._tabela_wplat.setRowCount(0)
         self._etykieta_vat.setText("VAT z dopasowanych wpłat: NIE WIADOMO — błąd wczytywania.")
@@ -318,14 +313,13 @@ class EkranIleOdlozyc(QWidget):
         self._etykieta_razem.setText("Odłóż razem: NIE WIADOMO — błąd wczytywania.")
         self._etykieta_uwagi.setText("")
         self._zakoncz_odczyt()
+        # Odczyt bez połączenia to baner, nie okno błędu. Kwoty poprzedniego okresu są już wyczyszczone.
+        if self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     def _blad_zestawienia(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
-            return
-        if self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
-            self._zestawienie = None
-            self._zakoncz_odczyt()
             return
         self._zestawienie = None
         self._tabela_zestawienia.setRowCount(0)
@@ -333,6 +327,8 @@ class EkranIleOdlozyc(QWidget):
             "NIE WIADOMO — błąd wczytywania zestawienia. Zmień okres albo spróbuj ponownie."
         )
         self._zakoncz_odczyt()
+        if self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     # --- stan przycisków ---

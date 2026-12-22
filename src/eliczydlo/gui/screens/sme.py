@@ -322,6 +322,12 @@ class EkranSme(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._ustaw_zajety(False)
+        if id_polecenia == _SME_STAN:
+            # Obrót i kurs poprzedniego roku nie mogą zostać pod nowo wybranym rokiem: stan jest nieznany.
+            self._etykieta_profil.setText("NIE WIADOMO: nie wczytano stanu zwolnienia SME.")
+            self._etykieta_kurs.setText("")
+            self._etykieta_obrot.setText("")
+            self._etykieta_przekroczenie.setText("")
         # Odczyt stanu bez połączenia to baner, nie okno błędu. Zapis numeru EX zostaje oknem: odpowiada na czynność użytkownika.
         if id_polecenia == _SME_STAN and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
             return
