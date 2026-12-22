@@ -312,9 +312,17 @@ def test_regula_innej_decyzji_nie_odwoluje_odrzucenia(conn):
     for numer in range(2):
         _zaksieguj(conn, nr_ksef=f"K{numer}")
     kpir_reguly.odrzuc(conn, NIP_DOSTAWCY, prog=2)
-    kpir_reguly.wstaw_regule(
+    regula_id = kpir_reguly.wstaw_regule(
         conn, sprzedawca_nip=NIP_DOSTAWCY, kolumna_kosztu="12", prawo_do_odliczenia="brak"
     )
+    # R097#1: sama reguła 12/brak nie może skasować odrzucenia 15/pelne (jeden wiersz zostaje).
+    odrzucone = conn.execute(
+        "SELECT COUNT(*) FROM odrzucona_propozycja_reguly WHERE sprzedawca_nip = ?",
+        (NIP_DOSTAWCY,),
+    ).fetchone()[0]
+    assert odrzucone == 1
+    # Po usunięciu reguły 12/brak odrzucenie nadal blokuje propozycję 15/pelne (2 decyzje >= prog 2).
+    kpir_reguly.usun_regule(conn, regula_id)
     assert kpir_reguly.propozycje(conn, 2) == ()
     _zaksieguj(conn, nr_ksef="K9")
     assert kpir_reguly.propozycje(conn, 2) == ()
