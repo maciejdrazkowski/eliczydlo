@@ -3414,7 +3414,7 @@ def _pozycje_call_off(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaS
             zrodlo="VAT",
             cel_nawigacji="VAT i JPK",
             naprawa=(
-                f"Jeśli towar wrócił albo warunki ustanęły, wpisz to z datą w terminie: `rejestr-vat call-off powrot` "
+                f"Jeśli towar wrócił albo warunki ustąły, wpisz to z datą w terminie: `rejestr-vat call-off powrot` "
                 "albo `rejestr-vat call-off ustanie`, z `--wartosc` przy części towaru. Resztę rozlicz poleceniem "
                 f"`rejestr-vat call-off rozlicz --id {w.id}`: powstanie dokument WEW z WDT. Bez tego JPK i VAT-UE "
                 "za ten okres nie powstaną."

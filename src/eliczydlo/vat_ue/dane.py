@@ -154,7 +154,8 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
         _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_ZWYKLA), Decimal(1))
 
     # Powrót towaru z magazynu call-off (art. 13l ust. 2) to osobna pozycja grupy 4 z P_Cd = 2 za miesiąc
-    # powrotu (art. 100 ust. 3 pkt 2): wysyłka zamknięta bez WDT nie zostawia po sobie pozycji wysyłki.
+    # powrotu (art. 100 ust. 3 pkt 2). Pozycja wysyłki z jej miesiąca zostaje bez zmian, bo powrot dotyczy
+    # tylko części wartości, a reszta wysyłki nadal jest otwarta.
     for kraj, nr_nabywcy in conn.execute(
         "SELECT c.kraj, c.nr_vat_nabywcy FROM rejestr_vat_call_off_zdarzenie z "
         "JOIN rejestr_vat_call_off c ON c.id = z.call_off_id "

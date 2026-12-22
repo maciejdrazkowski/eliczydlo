@@ -17892,7 +17892,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--wartosc", default="", metavar="KWOTA", help="część przejęta; pusta to cała pozostała wartość"
     )
     call_off_powrot = call_off_sub.add_parser(
-        "powrot", help="towar wrócił do Polski i jest w ewidencji: wysyłka zamknięta bez WDT (art. 13l ust. 2)"
+        "powrot", help="towar (cały albo część) wrócił do Polski i jest w ewidencji: bez WDT, reszta wysyłki zostaje otwarta (art. 13l ust. 2)"
     )
     call_off_powrot.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
     call_off_powrot.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień powrotu do Polski")
