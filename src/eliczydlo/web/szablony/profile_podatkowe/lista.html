@@ -100,7 +100,7 @@
 <section aria-labelledby="naglowek-historia">
   <div class="karta-naglowek"><h2 id="naglowek-historia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Historia zmian profilu</h2></div>
   <form hx-get="/profile-podatkowe/historia" hx-target="#historia-profilu" method="get" action="/profile-podatkowe/historia">
-    {{ wybor("profil_id", "Profil", profile_do_historii) }}
+    {{ wybor("profil_id", "Profil", profile_do_historii, pusta="— wybierz profil —") }}
     <button type="submit" class="drugorzedny">Pokaż pełną historię zmian</button>
   </form>
   <div id="historia-profilu" aria-live="polite"></div>
@@ -128,7 +128,7 @@
     <summary>Metoda kasowa w istniejącym profilu</summary>
     <p class="przytlumiony">Odpowiedź „tak” albo „nie” wpisuje podatnik. Profil kwartalny bez odpowiedzi nie wystawi faktury i nie wygeneruje JPK za swój okres; profil miesięczny jej nie wymaga.</p>
     {% call formularz("/profile-podatkowe/metoda-kasowa", "wynik-metoda", token_metoda, "Zapisz metodę kasową") %}
-      {{ wybor("profil_id", "Profil", profile_do_historii) }}
+      {{ wybor("profil_id", "Profil", profile_do_historii, pusta="— wybierz profil —") }}
       {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21)", metody_kasowe, radio_do=0, pusta="— wybierz —") }}
     {% endcall %}
   </details>

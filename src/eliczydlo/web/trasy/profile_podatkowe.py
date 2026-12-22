@@ -318,7 +318,7 @@ def dodaj(
         tytul="Dodanie profilu podatkowego",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -392,7 +392,7 @@ def zaliczka_uproszczona(
         tytul="Podstawa zaliczek uproszczonych",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -426,7 +426,7 @@ def metoda_kasowa(
         tytul="Metoda kasowa w profilu",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -483,7 +483,7 @@ def zaplanuj(
         tytul="Zmiana profilu podatkowego",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -513,7 +513,7 @@ def dodaj_zawieszenie(
         tytul="Zawieszenie działalności",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -542,7 +542,7 @@ def kasowe_zawieszenie(
         tytul="Metoda kasowa w okresie zawieszenia",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -588,7 +588,7 @@ def dodaj_postepowanie(
         tytul="Kontrola albo postępowanie podatkowe",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -623,7 +623,7 @@ def zakoncz_postepowanie(
         tytul="Zakończenie kontroli albo postępowania",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -652,7 +652,7 @@ def doreczenie_postepowania(
         tytul="Doręczenie zawiadomienia z art. 200 § 3",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -686,7 +686,7 @@ def kontrahent_powiazany(
         tytul="Podmiot powiązany kontrahenta",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )
 
 
@@ -712,5 +712,5 @@ def usun_zawieszenie(
         tytul="Usunięcie zawieszenia działalności",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
     )

@@ -447,7 +447,7 @@ def zlec(
             if istniejace.rodzaj != rodzaj or _json(istniejace.parametry) != parametry_json:
                 raise KolejkaError(
                     f"Token operacji użyty już dla zadania nr {istniejace.id} "
-                    f"({istniejace.rodzaj}) z innymi danymi.", kod="kolejka.konflikt_tokenu"
+                    f"({istniejace.rodzaj}) z innymi danymi. Odśwież stronę, żeby formularz dostał nowy token.", kod="kolejka.konflikt_tokenu"
                 )
             return istniejace
         kursor = conn.execute(

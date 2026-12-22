@@ -634,3 +634,41 @@ def test_doreczenie_z_zlym_formatem_daty_odmawia_bez_zapisu(klient, konto, csrf_
     )
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert wiersze(ustawienia, "SELECT data_doreczenia_zawiadomienia FROM postepowanie_podatkowe") == [(None,)]
+
+
+@pokrywa_mutacje("zapisz_profil_podatkowy")
+def test_odmowa_dodania_zwalnia_token_do_poprawionego_zapisu(klient, konto, csrf_sesji, ustawienia):
+    """Zwolniony bez odpowiedzi o art. 113 ust. 13 jest odmową bez zapisu, więc token wraca do użycia:
+    poprawiony formularz z tym samym tokenem zapisuje profil. Przed poprawką ten sam token dawał tę
+    samą odmowę ("nie została wykonana drugi raz"), a dane się nie zapisywały."""
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", status_vat="zwolniony")
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, PROFILE) == []
+
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", status_vat="niezarejestrowany")
+    assert "Zapisano profil podatkowy" in odp.text
+    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "liniowy")]
+
+
+@pokrywa_mutacje("zapisz_profil_podatkowy")
+def test_sukces_dodania_przeladowuje_strone_zeby_formularz_dostal_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    """Po udanym zapisie strona się przeładowuje (HX-Refresh), więc kolejne wysłanie z innymi danymi
+    jest nowym zapisem, a nie powtórką pierwszego wyniku."""
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    assert odp.status_code == 200 and odp.headers.get("HX-Refresh") == "true"
+
+
+@pokrywa_mutacje("zaplanuj_zmiane_profilu_podatkowego")
+def test_wybor_profilu_do_metody_kasowej_nie_zaznacza_najnowszego(klient, konto, csrf_sesji, ustawienia):
+    """Siedem profili to lista na select, nie na przełączniki. Bez pustej opcji przeglądarka
+    wybierze pierwszy wiersz, czyli najnowszy (może przyszły) profil. Pusta opcja zostaje zaznaczona
+    w formularzu metody kasowej i w formularzu historii."""
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    for dzien in ("2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01", "2026-07-01"):
+        odp = _post(
+            klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(),
+            obowiazuje_od=dzien, forma_opodatkowania="skala",
+        )
+        assert "Zaplanowano zmianę profilu" in odp.text
+    strona = klient.get("/profile-podatkowe").text
+    assert strona.count('value="" selected>— wybierz profil —</option>') == 2
