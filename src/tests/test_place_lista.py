@@ -950,8 +950,8 @@ def test_zlecenie_200_zl_w_progu_ryczalt_24_zl(tmp_path, conn, kontekst):
 
 def test_zlecenie_1200_w_ratach_po_200_nie_idzie_ryczaltem(tmp_path, conn, kontekst):
     # Art. 30 ust. 1 pkt 5a PIT: o ryczałcie decyduje kwota należności z umowy, a nie kwota raty. Umowa na 1200 zł
-    # płatna w sześciu ratach po 200 zł przekracza próg, więc każda rata idzie zasadami ogólnymi: KUP 20 % z 200 zł
-    # to 40 zł, a ryczałt (KUP 0) się nie wlicza.
+    # płatna w sześciu ratach po 200 zł przekracza próg, więc każda rata idzie zasadami ogólnymi. KUP 20 % liczy się
+    # po składkach: 200 − 19,52 (emerytalne) − 3,00 (rentowe) = 177,48, a 20 % z tego to 35,50 zł. Ryczałt (KUP 0) się nie wlicza.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
                       od="2026-01-01", do="2026-06-30", kwota_naleznosci_tekst="1200,00")
@@ -963,13 +963,13 @@ def test_zlecenie_1200_w_ratach_po_200_nie_idzie_ryczaltem(tmp_path, conn, konte
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
             brutto_tekst="200", godziny_tekst="4",
         ).id
-        assert _kwoty(conn, pozycja_id)["kup"] == "40.00"
+        assert _kwoty(conn, pozycja_id)["kup"] == "35.50"
         assert conn.execute("SELECT ryczalt_zlecenia FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()[0] == 0
 
 
 def test_zlecenie_nie_okresla_kwoty_150_zl_zasady_ogolne(tmp_path, conn, kontekst):
-    # „Umowa nie określa kwoty” (np. stawka godzinowa): zasady ogólne także przy pozycji w progu. KUP 20 % z 150 zł
-    # to 30 zł, a ryczałtu nie ma.
+    # „Umowa nie określa kwoty” (np. stawka godzinowa): zasady ogólne także przy pozycji w progu. KUP 20 % liczy się
+    # po składkach: 150 − 14,64 (emerytalne) − 2,25 (rentowe) = 133,11, a 20 % z tego to 26,62 zł. Ryczałtu nie ma.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
                       nie_okresla_kwoty=True)
@@ -979,7 +979,7 @@ def test_zlecenie_nie_okresla_kwoty_150_zl_zasady_ogolne(tmp_path, conn, konteks
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="150", godziny_tekst="4",
     ).id
-    assert _kwoty(conn, pozycja_id)["kup"] == "30.00"
+    assert _kwoty(conn, pozycja_id)["kup"] == "26.62"
     assert conn.execute("SELECT ryczalt_zlecenia FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()[0] == 0
 
 
