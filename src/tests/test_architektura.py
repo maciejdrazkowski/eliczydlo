@@ -2234,8 +2234,8 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     ),
     "limit_kosztu_zakupu_nowego": (
         "czysta funkcja: liczy limit i rodzaj kosztu zakupu z podanych pól, nic nie czyta ani nie zapisuje; "
-        "wołają ją zakupy zagraniczne, bez bramy toru, i KPiR; zakres art. 23 PIT wobec spółki jest do "
-        "rozstrzygnięcia przez właściciela (raport N08dw)"
+        "spółka do niej nie dochodzi, bo wołający odmawia jej wcześniej: zakupy zagraniczne przez "
+        "`wymagaj_ksiege_podatkowej`, a księgowanie zakupu przez bramę KPiR"
     ),
 }
 
