@@ -908,6 +908,7 @@ def _data_zaplaty_zakupu(args: argparse.Namespace) -> str:
 
 
 def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int:
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.uslugi import kpir as uslugi_kpir
     from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
@@ -945,6 +946,10 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             adres_dostawcy=args.adres,
             potwierdzam_art_28b=args.potwierdzam_art_28b,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
+            samochod=uslugi_kpir.samochod_zakupu_z_pol(
+                args.samochod,
+                parsuj_kwote(args.wartosc_samochodu_ubezpieczenia) if args.wartosc_samochodu_ubezpieczenia else None,
+            ),
         )
     except (
         ValueError,
@@ -18961,12 +18966,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     zakup_parser.add_argument(
         "--samochod",
-        choices=["ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem"],
+        choices=["ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem", "bez_limitu"],
         default=None,
         help=(
             "zakup samochodu osobowego z limitem kosztu: ubezpieczenie (składka, pkt 47; wymaga "
             "--wartosc-samochodu-ubezpieczenia), uzywanie_mieszane (koszt używania w użytku także prywatnym, pkt 46a, "
-            "25 %% poza kosztem), poza_majatkiem (samochód spoza majątku firmy, koszty w 20 %%, pkt 46)"
+            "25 %% poza kosztem), poza_majatkiem (samochód spoza majątku firmy, koszty w 20 %%, pkt 46), bez_limitu "
+            "(zakup, którego limit nie dotyczy; wymagany przy podstawie pojazd_86a bez samochodu)"
         ),
     )
     zakup_parser.add_argument(
@@ -19126,6 +19132,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="czy obcy VAT wliczyć do kosztów PIT (wymagane, gdy --vat > 0)",
     )
     zagraniczny_parser.add_argument("--opis", default=None)
+    zagraniczny_parser.add_argument(
+        "--samochod",
+        choices=["ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem", "bez_limitu"],
+        default=None,
+        help=(
+            "limit kosztu samochodu (pkt 46, 46a, 47) przy --odliczenie pojazd-50: ubezpieczenie (wymaga "
+            "--wartosc-samochodu-ubezpieczenia), uzywanie_mieszane, poza_majatkiem, bez_limitu (limit nie dotyczy zakupu)"
+        ),
+    )
+    zagraniczny_parser.add_argument(
+        "--wartosc-samochodu-ubezpieczenia",
+        default=None,
+        metavar="ZL",
+        help="przy --samochod ubezpieczenie: wartość samochodu przyjęta dla celów ubezpieczenia w złotych",
+    )
     zagraniczny_parser.add_argument(
         "--adres", default=None, help="adres dostawcy z faktury (K_5B w JPK_PKPiR): ulica, kod i miejscowość"
     )

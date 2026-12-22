@@ -85,7 +85,10 @@ def _ksieguj(
     proporcja: Decimal | None = None,
     podstawa_czesciowego: str | None = None,
     srodek: bool = False,
+    rodzaj_samochodu: str | None = None,
 ) -> uslugi_kpir.WynikZaksiegowaniaZakupu:
+    # `rodzaj_samochodu`: rodzaj limitu podany wprost. Przy pojazd_86a bez niego program odmawia, chyba że koszt nie
+    # wchodzi do KPiR (środek powyżej progu).
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
         conn,
@@ -97,6 +100,7 @@ def _ksieguj(
         proporcja=proporcja,
         podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek,
+        samochod=None if rodzaj_samochodu is None else uslugi_kpir.samochod_zakupu_z_pol(rodzaj_samochodu, None),
     )
 
 
@@ -153,9 +157,40 @@ def test_zwykly_zakup_brak_wchodzi_do_kpir_bez_informacji(conn, cfg):
     assert wynik.informacja is None
 
 
+def test_pojazd_86a_bez_rodzaju_samochodu_odmawia_a_bez_limitu_ksieguje_pelny_koszt(conn, cfg):
+    # Podstawa pojazd_86a bez wyboru rodzaju: program nie wie, czy limit z pkt 46, 46a albo 47 dotyczy zakupu, więc
+    # odmawia przed zapisem. Z wyborem `bez_limitu` zakup nie ma limitu: 1000 + połowa VAT 115 = 1115 zł w kol. 13.
+    f = _faktura(conn, nr="K12", netto="1000.00", vat="230.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a")
+    assert blad.value.kod == "kpir.pojazd_86a_bez_rodzaju_samochodu"
+    assert "bez_limitu" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (f,)).fetchone()[0] == 0
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        f,
+        kontekst=kontekst_testowy(),
+        miesiac="2026-08",
+        kolumna_kosztu="13",
+        odliczenie="czesciowe",
+        proporcja=POLOWA,
+        podstawa_czesciowego="pojazd_86a",
+        samochod=uslugi_kpir.samochod_zakupu_z_pol("bez_limitu", None),
+    )
+    assert _kol13(conn, f) == Decimal("1115.00")
+    assert conn.execute("SELECT samochod_rodzaj FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()[0] == (
+        "bez_limitu"
+    )
+
+
 def test_art_86a_polowa_vat_w_koszcie_polowa_w_odliczeniu(conn, cfg):
     f = _faktura(conn, nr="K2", netto="1000.00", vat="230.00")
-    _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a")
+    _ksieguj(
+        conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a",
+        rodzaj_samochodu="bez_limitu",
+    )
     assert _rejestr(conn, f) == (None, None, Decimal("1000.00"), Decimal("115.00"))
     assert _kol13(conn, f) == Decimal("1115.00")
 
@@ -163,7 +198,10 @@ def test_art_86a_polowa_vat_w_koszcie_polowa_w_odliczeniu(conn, cfg):
 def test_koszt_plus_odliczenie_daje_caly_vat_z_grosza_zaokraglonego(conn, cfg):
     # 0,03 zł × 0,5 = 0,015 → 0,02 (ROUND_HALF_UP): do odliczenia 0,02, w koszcie 0,01.
     f = _faktura(conn, nr="K3", netto="1000.00", vat="0.03")
-    _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a")
+    _ksieguj(
+        conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a",
+        rodzaj_samochodu="bez_limitu",
+    )
     k_42, k_43 = _rejestr(conn, f)[2:]
     assert k_43 == Decimal("0.02")
     assert _kol13(conn, f) - Decimal("1000.00") == Decimal("0.03") - k_43
@@ -184,7 +222,11 @@ def test_srodek_do_progu_brak_vat_nieodliczony_wchodzi_do_kpir(conn, cfg):
 def test_srodek_do_progu_czesciowe_netto_i_nieodliczony_w_kpir(conn, cfg):
     # 1000,00 + nieodliczone 115,00 = 1115,00 (połowa z 230,00 odliczona w K_41).
     f = _faktura(conn, nr="K5", netto="1000.00", vat="230.00")
-    wynik = _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a", srodek=True)
+    # 1115 zł ≤ 10 000 zł: próg nie zdejmuje limitu, więc rodzaj podaje się wprost (`bez_limitu`).
+    wynik = _ksieguj(
+        conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a", srodek=True,
+        rodzaj_samochodu="bez_limitu",
+    )
     assert _kol13(conn, f) == Decimal("1115.00")
     assert _rejestr(conn, f) == (Decimal("1000.00"), Decimal("115.00"), None, None)
     assert wynik.informacja is None
@@ -407,3 +449,42 @@ def test_srodek_netto_powyzej_progu_nie_wchodzi_do_kpir_jako_koszt(conn, cfg):
     f = _faktura(conn, nr="K7", netto="20000.00", vat="4600.00")
     _ksieguj(conn, cfg, f, odliczenie="pelne", srodek=True)
     assert _kol13(conn, f) == Decimal("0")
+
+
+def test_srodek_powyzej_progu_pojazd_86a_bez_rodzaju_ksieguje_bez_odmowy(conn, cfg):
+    # Środek trwały powyżej progu: netto 12 300 zł, VAT 2 829 zł, połowa VAT nieodliczona (1 414,50 zł). Wartość
+    # początkowa 13 714,50 zł przekracza 10 000 zł, więc koszt w KPiR to zero (odpisy z ewidencji). Limit z pkt 46,
+    # 46a i 47 nie ma tu czego ograniczać: brak rodzaju nie odmawia, a wpis dostaje `bez_limitu`.
+    f = _faktura(conn, nr="SP1", netto="12300.00", vat="2829.00")
+    _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a", srodek=True)
+    assert _kol13(conn, f) == Decimal("0")
+    assert conn.execute(
+        "SELECT samochod_rodzaj FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (f,)
+    ).fetchone()[0] == "bez_limitu"
+
+
+def test_srodek_powyzej_progu_z_jawnym_rodzajem_samochodu_odmawia(conn, cfg):
+    # Ten sam środek powyżej progu: rodzaj podany wprost (poza majątkiem) nie ma skutku w KPiR, więc program odmawia
+    # zamiast go zignorować. Bez wpisu KPiR.
+    f = _faktura(conn, nr="SP2", netto="12300.00", vat="2829.00")
+    with pytest.raises(KpirError) as blad:
+        _ksieguj(
+            conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a", srodek=True,
+            rodzaj_samochodu="poza_majatkiem",
+        )
+    assert blad.value.kod == "kpir.samochod_srodek_powyzej_progu"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (f,)
+    ).fetchone()[0] == 0
+
+
+def test_srodek_ponizej_progu_pojazd_86a_bez_rodzaju_nadal_odmawia(conn, cfg):
+    # Netto 1 000 zł + nieodliczone 115 zł = 1 115 zł, poniżej progu: koszt wchodzi do KPiR, więc limit działa i bez
+    # rodzaju program odmawia. Brak progu nie zdejmuje limitu z kosztu, który w KPiR zostaje.
+    f = _faktura(conn, nr="SP3", netto="1000.00", vat="230.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=POLOWA, podstawa_czesciowego="pojazd_86a", srodek=True)
+    assert blad.value.kod == "kpir.pojazd_86a_bez_rodzaju_samochodu"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (f,)
+    ).fetchone()[0] == 0

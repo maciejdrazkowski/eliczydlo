@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from eliczydlo.bledy import KpirError, KonfiguracjaError, VatJpkError
+from eliczydlo.bledy import KpirError, KonfiguracjaError, NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
@@ -673,3 +673,38 @@ def test_regula_sprzed_zrodla_podpowiada_proporcje_i_wymaga_wyboru(conn, cfg):
     assert conn.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (faktura_id,)
     ).fetchone()[0] == 0
+
+
+def test_zakup_z_reguly_pojazd_86a_bez_rodzaju_odmawia_tylko_te_jedna_fakture(conn, cfg):
+    # Reguła niesie prawo „częściowe” z podstawą pojazd_86a, ale nie niesie rodzaju samochodu (rodzaj jest przy
+    # samochodzie, nie przy sprzedawcy). Zakup z reguły bez rodzaju odmawia kodem z czytelnym komunikatem i nie
+    # zostawia wpisu. Kolejny zakup z tej samej reguły, z rodzajem `bez_limitu`, się księguje: jedna odmowa nie
+    # wywraca serii. Ręcznie: netto 1 000 zł, VAT 230 zł, połowa VAT odliczona, nieodliczona 115 zł: koszt 1 115 zł.
+    kpir_reguly.wstaw_regule(
+        conn,
+        sprzedawca_nip=NIP_DOSTAWCY,
+        kolumna_kosztu="15",
+        prawo_do_odliczenia="czesciowe",
+        proporcja=Decimal("0.5"),
+        podstawa_czesciowego="pojazd_86a",
+        srodek_trwaly=False,
+    )
+    bez_rodzaju = _wstaw_fakture_zakupu(conn, nr_ksef="RG-BEZ")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, bez_rodzaju, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15",
+        )
+    assert blad.value.kod == "kpir.pojazd_86a_bez_rodzaju_samochodu"
+    assert "Samochód osobowy" in str(blad.value)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (bez_rodzaju,)
+    ).fetchone()[0] == 0
+
+    z_rodzajem = _wstaw_fakture_zakupu(conn, nr_ksef="RG-Z")
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, z_rodzajem, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15",
+        samochod=uslugi_kpir.samochod_zakupu_z_pol("bez_limitu", None),
+    )
+    assert wynik.wpis_id is not None
+    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()[0]
+    assert Decimal(kol15) == Decimal("1115.00")

@@ -50,6 +50,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.kwoty import formatuj_kwote
 
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
@@ -232,10 +233,13 @@ def _suma_kosztow_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
         "WHERE k.miesiac = ?",
         (miesiac,),
     ).fetchall()
-    return sum(
+    koszty = sum(
         (Decimal(r[0]) + Decimal(r[1]) + Decimal(r[2]) - Decimal(r[3]) for r in rows),
         Decimal("0"),
     )
+    # Zmiana kosztu z korekty błędu rachunkowego do zamkniętego miesiąca wchodzi tu, bo zaliczka liczy
+    # narastająco koszty miesięcy (migracja 0473).
+    return koszty + kpir_model.suma_poprawy_kosztu(conn, miesiac, miesiac)
 
 
 def dochod_miesiaca(
