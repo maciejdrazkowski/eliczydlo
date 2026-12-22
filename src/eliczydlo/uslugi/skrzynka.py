@@ -1109,16 +1109,21 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
 def _okresy_zlozone(conn: sqlite3.Connection, warunek: str) -> frozenset[int]:
     """Id okresów obrotowych, za które jest złożenie spełniające `warunek`.
 
-    Rejestr złożeń trzyma tylko rok okresu (`RRRR`, rok początku), a dwa okresy tego samego roku, np. przed
-    i po otwarciu likwidacji, mają ten sam klucz. Dlatego złożenia danego roku paruje się z okresami po kolei,
-    od najwcześniejszego końca: złożenie zalicza się do okresu, jeśli jego data jest późniejsza niż koniec
-    tego okresu. Złożenie przed końcem okresu nie może go zamknąć, bo CIT-8 i sprawozdanie składa się po dniu
-    bilansowym."""
+    Rejestr złożeń trzyma tylko rok okresu (`RRRR`, rok początku). Gdy w tym roku jest jeden okres, każde złożenie
+    za rok dotyczy jego. Gdy są dwa albo więcej okresów o tym samym kluczu, np. przed i po otwarciu likwidacji,
+    złożenia paruje się z okresami po kolei, od najwcześniejszego końca: złożenie zalicza się do okresu, jeśli jego
+    data jest późniejsza niż koniec tego okresu. Złożenie przed końcem okresu nie może go zamknąć, bo CIT-8 i
+    sprawozdanie składa się po dniu bilansowym."""
     okresy = ksiegi_model.okresy(conn)
     zlozone: set[int] = set()
     for rok in {o.data_od.year for o in okresy}:
+        grupa = sorted((o for o in okresy if o.data_od.year == rok), key=lambda o: o.data_do)
         daty = zlozenia_model.daty_zlozen_warunkiem(conn, warunek, str(rok))
-        for okres in sorted((o for o in okresy if o.data_od.year == rok), key=lambda o: o.data_do):
+        if len(grupa) == 1:
+            if daty:
+                zlozone.add(grupa[0].id)
+            continue
+        for okres in grupa:
             dopasowana = next((d for d in daty if d > okres.data_do), None)
             if dopasowana is not None:
                 daty.remove(dopasowana)
