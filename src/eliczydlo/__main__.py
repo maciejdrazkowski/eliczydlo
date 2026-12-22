@@ -1440,6 +1440,7 @@ def _polecenie_ksiegi_dekret_sprzedaz(args: argparse.Namespace) -> int:
         faktura_id=args.faktura_id,
         termin=date.fromisoformat(args.termin),
         konta={"przychod": args.konto_przychodu},
+        forma_zaplaty=args.forma_zaplaty,
     )
     print(
         f"Faktura sprzedaży id={args.faktura_id} zadekretowana: dekret "
@@ -18215,6 +18216,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_dekret_sprzedaz.add_argument(
         "--termin", required=True, metavar="YYYY-MM-DD"
+    )
+    ksiegi_dekret_sprzedaz.add_argument(
+        "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
+        help="wymagane dla faktury zaliczkowej (ZAL): na które konto wpłynęła zaliczka (rachunek 130, kasa 100, "
+        "mpp: VAT na 131, reszta na 130)",
     )
 
     ksiegi_dekret_zakup = ksiegi_dekret_sub.add_parser(

@@ -985,14 +985,6 @@ def _data_terminu(napis: str) -> date | None:
         raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
-#: Forma zapłaty zaliczki w księgach spółki i konto, na które wpływa wpłata (plan wzorcowy). Brak formy to
-#: odmowa: program nie zgaduje, czy pieniądze weszły na rachunek, do kasy, czy na rachunek VAT (MPP).
-FORMY_ZAPLATY_ZALICZKI: dict[str, str] = {"rachunek": "130", "kasa": "100"}
-#: Forma MPP nie ma jednego konta: VAT zaliczki idzie na rachunek VAT (131), reszta na bieżący (130), więc
-#: wybiera osobny schemat wpłaty `zaliczka_wplata_mpp`, a nie podstawienie konta.
-FORMA_ZAPLATY_MPP = "mpp"
-
-
 def _sprawdz_zestaw_zaliczkowy(
     rodzaj: str,
     termin: date | None,
@@ -1093,16 +1085,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     konta: dict[str, str] | None = None
     schemat_wplaty = "zaliczka_wplata"
     if rodzaj == "ZAL" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        if forma is None or (forma not in FORMY_ZAPLATY_ZALICZKI and forma != FORMA_ZAPLATY_MPP):
-            raise FakturyError(
-                "Wpłata zaliczki w księgach spółki wymaga formy zapłaty, na którą wpłynęły pieniądze: "
-                "rachunek (130), kasa (100) albo mpp (VAT na 131, reszta na 130). Program nie zgaduje konta.",
-                kod="faktury.forma_zaplaty_brak",
-            )
-        if forma == FORMA_ZAPLATY_MPP:
-            schemat_wplaty = "zaliczka_wplata_mpp"
-        else:
-            konta = {"srodki_pieniezne": FORMY_ZAPLATY_ZALICZKI[forma]}
+        konta, schemat_wplaty = uslugi_ksiegi_dokumenty.konta_i_schemat_wplaty_zaliczki(forma)
     _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
@@ -2291,6 +2274,7 @@ def zadekretuj_fakture_sprzedazy(
     kontekst: Kontekst,
     konto_przychodu: str,
     termin: date,
+    forma_zaplaty: str | None = None,
 ) -> WynikDekretacjiFaktury:
     """Ta sama funkcja usługowa, którą woła `ksiegi dekret sprzedaz`
     w wierszu poleceń (reguła 4) — tor ksiąg handlowych, sklejka faktury
@@ -2303,6 +2287,7 @@ def zadekretuj_fakture_sprzedazy(
         faktura_id=faktura_id,
         termin=termin,
         konta={"przychod": konto_przychodu},
+        forma_zaplaty=(forma_zaplaty or "").strip() or None,
     )
 
 

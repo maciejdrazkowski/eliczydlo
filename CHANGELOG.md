@@ -6,6 +6,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 - Faktura końcowa od dostawcy z zaliczką niesie resztę po zaliczkach: rejestr VAT dostaje netto i VAT z faktury, a koszt to reszta plus netto zaliczek. Zaliczka rozlicza się bez odejmowania od długu, więc dług to brutto faktury końcowej. Zwykła faktura za inną dostawę wymaga decyzji „nie rozlicza zaliczek” albo wskazania zaliczki. Ręczne zadekretowanie faktury ZAL i ROZ idzie tym samym ujęciem co wystawienie, a korekta odmawia. Dzień wykonania w zamkniętym okresie wymaga jawnej decyzji `--w-biezacym-okresie`.
+- Ręczne „Zadekretuj” faktury ZAL w spółce pyta o formę zapłaty zaliczki (rachunek, kasa, MPP; CLI `ksiegi dekret sprzedaz --forma-zaplaty`), tak jak wystawienie, i nie księguje drugi raz wpłaty ani rozliczenia, które zostały po stornie samego dekretu faktury. Dokończenie księgowania faktury ZAL bez dekretu odmawia i każe ją najpierw zadekretować.
 - Faktury zakupu od usługodawców bez numeru VAT (wpis BRAK) nie kolidują ze sobą: dwie różne firmy z tą samą fakturą trafiają do rejestru, a duplikat tej samej firmy nadal jest odrzucany.
 - Złożona informacja VAT-UE blokuje usunięcie tylko nabycia WNT, a nie importu. Odmowa usunięcia po złożeniu wskazuje wycofanie nabycia z uzasadnieniem i korektę.
 - Usunięcie nabycia w rejestrze VAT zostawia pełny wiersz w dzienniku zdarzeń, a sprawdzenia i usunięcie idą w jednej transakcji.

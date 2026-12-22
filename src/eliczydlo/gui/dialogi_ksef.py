@@ -1884,10 +1884,13 @@ class ZadekretujFaktureSprzedazyDialog(QDialog):
         self._pole_konto_przychodu.setPlaceholderText("np. 700")
 
         self._data_termin = PoleDatyBezWartosciPoczatkowej()
+        self._forma_zaplaty = QComboBox()
+        self._forma_zaplaty.addItems(["", "rachunek", "kasa", "mpp"])
 
         formularz = QFormLayout()
         formularz.addRow("Konto przychodu:", self._pole_konto_przychodu)
         formularz.addRow("Termin płatności:", self._data_termin)
+        formularz.addRow("Forma zapłaty zaliczki (tylko ZAL):", self._forma_zaplaty)
 
         self._przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -1916,6 +1919,10 @@ class ZadekretujFaktureSprzedazyDialog(QDialog):
 
     def konto_przychodu(self) -> str:
         return self._pole_konto_przychodu.text().strip()
+
+    def forma_zaplaty(self) -> str:
+        """Forma zapłaty zaliczki; pusta dla faktur innych niż ZAL. Przy ZAL usługa odmawia pustej."""
+        return self._forma_zaplaty.currentText()
 
     def termin(self) -> date:
         wybrany = self._data_termin.wartosc()

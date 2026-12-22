@@ -283,6 +283,31 @@ def wymagaj_terminu_roz(seria: str, termin: date | None) -> None:
         )
 
 
+#: Forma zapłaty zaliczki w księgach spółki i konto, na które wpływa wpłata (plan wzorcowy). Brak formy to
+#: odmowa: program nie zgaduje, czy pieniądze weszły na rachunek, do kasy, czy na rachunek VAT (MPP).
+FORMY_ZAPLATY_ZALICZKI: dict[str, str] = {"rachunek": "130", "kasa": "100"}
+#: Forma MPP nie ma jednego konta: VAT zaliczki idzie na rachunek VAT (131), reszta na bieżący (130), więc
+#: wybiera osobny schemat wpłaty `zaliczka_wplata_mpp`, a nie podstawienie konta.
+FORMA_ZAPLATY_MPP = "mpp"
+
+
+def konta_i_schemat_wplaty_zaliczki(forma: str | None) -> tuple[dict[str, str], str]:
+    """Konta i schemat wpłaty zaliczki dla formy zapłaty. Woła to wystawienie ZAL i ręczne dekretowanie ZAL,
+    więc forma i odmowa są jedne."""
+    if forma == FORMA_ZAPLATY_MPP:
+        return {}, "zaliczka_wplata_mpp"
+    if forma is None or forma not in FORMY_ZAPLATY_ZALICZKI:
+        raise FakturyError(
+            "Wpłata zaliczki w księgach spółki wymaga formy zapłaty, na którą wpłynęły pieniądze: "
+            "rachunek (130), kasa (100) albo mpp (VAT na 131, reszta na 130). Program nie zgaduje konta. "
+            "CO ZROBIĆ: podaj formę zapłaty. Przy dokończeniu księgowania najpierw zadekretuj fakturę z formą "
+            "(`ksiegi dekret sprzedaz --forma-zaplaty` albo „Zadekretuj” w oknie i na stronie), potem ponów "
+            "dokończenie.",
+            kod="faktury.forma_zaplaty_brak",
+        )
+    return {"srodki_pieniezne": FORMY_ZAPLATY_ZALICZKI[forma]}, "zaliczka_wplata"
+
+
 def _wymagaj_termin_nie_przed_sprzedaza(termin: date | None, data_sprzedazy: date) -> None:
     """Termin płatności nie może być wcześniejszy niż data sprzedaży, która jest datą operacji rozrachunku.
 
@@ -401,6 +426,7 @@ def zadekretuj_fakture_sprzedazy(
     faktura_id: int,
     termin: date,
     konta: Mapping[str, str] | None = None,
+    forma_zaplaty: str | None = None,
 ) -> WynikDekretacjiFaktury:
     """Sklejka `faktury` -> `ksiegi`, lustro
     `uslugi.faktury.zaksieguj_przychod_z_faktury` (tam: wpis KPiR).
@@ -412,7 +438,10 @@ def zadekretuj_fakture_sprzedazy(
     zaliczkowa bywa wystawiona przed sprzedażą.
 
     `konta` podmienia numery ze schematu (np. `{"przychod": "701"}` dla
-    sprzedaży towarów zamiast usług)."""
+    sprzedaży towarów zamiast usług).
+
+    `forma_zaplaty` dotyczy tylko ZAL i jest przy niej wymagana: dekret ZAL zapisuje też wpłatę zaliczki, a konta
+    wpłaty faktura nie niesie (patrz `konta_i_schemat_wplaty_zaliczki`)."""
     wymagaj_ksiegi_handlowe(cfg)
     with operacja(conn, kontekst):
         faktura = _wiersz_faktury(
@@ -439,6 +468,23 @@ def zadekretuj_fakture_sprzedazy(
         dokument_id = _dowod_faktury(
             conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id
         )
+        # ZAL i ROZ niosą dekret pomocniczy (wpłata albo rozliczenie zaliczek). Gdy czynny został po stornie
+        # samego dekretu faktury, ponowny dekret zaksięgowałby go drugi raz.
+        rola = _ROLA_POMOCNICZA.get(seria)
+        if rola is not None:
+            pomocniczy_id = ksiegi_dekretacja.pomocniczy_czynny(conn, faktura_id=faktura_id, rola=rola)
+            if pomocniczy_id is not None:
+                raise KsiegiError(
+                    f"Faktura {faktura['numer']} ma czynny dekret pomocniczy {pomocniczy_id} ({rola}), więc ponowny "
+                    "dekret zaksięgowałby go drugi raz. Dekret NIE POWSTAŁ. CO ZROBIĆ: stornuj go "
+                    f"(`ksiegi dekret storno --dekret {pomocniczy_id}`) i zadekretuj fakturę ponownie.",
+                    kod="ksiegi.dekret_pomocniczy_czynny",
+                )
+        konta_dekretu = konta
+        schemat_wplaty = "zaliczka_wplata"
+        if seria == "ZAL":
+            konta_wplaty, schemat_wplaty = konta_i_schemat_wplaty_zaliczki(forma_zaplaty)
+            konta_dekretu = {**(konta or {}), **konta_wplaty}
         data_sprzedazy = _data(faktura["data_sprzedazy"] or faktura["data_wystawienia"])
         data_wystawienia = _data(faktura["data_wystawienia"] or faktura["data_sprzedazy"])
         _wymagaj_termin_nie_przed_sprzedaza(termin, data_sprzedazy)
@@ -479,7 +525,8 @@ def zadekretuj_fakture_sprzedazy(
                     dane=dane,
                     dokument_id=dokument_id,
                     termin=termin,
-                    konta=konta,
+                    konta=konta_dekretu,
+                    schemat_wplaty=schemat_wplaty,
                 )
                 _zapisz_pomocnicze(
                     conn,
