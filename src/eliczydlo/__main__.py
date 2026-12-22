@@ -9567,6 +9567,22 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_nabycie_usun(args: argparse.Namespace) -> int:
+    """`rejestr-vat nabycie-usun`: usuwa nabycie z UE zapisane po błędzie, z numerem spoza XSD. Ta sama funkcja co
+    okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        okres = uslugi_towary_ue.usun_nabycie(
+            conn, kontekst=_kontekst(cfg, f"rejestr-vat nabycie-usun {args.id}"), nabycie_id=args.id
+        )
+        print(f"Usunięto nabycie id={args.id} za {okres}.")
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat import-uslug-odliczenie`: prawo do odliczenia importu usług z faktury spoza KSeF
     zapisanej bez niego (sprzed migracji 0216). Ta sama funkcja co okno i strona (`uslugi.zakupy_zagraniczne`)."""
@@ -20044,6 +20060,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT (jak przy nabycie-wnt)",
     )
+    nabycie_usun_parser = rejestr_vat_sub.add_parser(
+        "nabycie-usun",
+        help="usuwa nabycie z UE zapisane po błędzie (np. z numerem VAT UE spoza XSD); odmawia, gdy VAT-UE albo JPK za okres złożone",
+    )
+    nabycie_usun_parser.add_argument(
+        "--id", required=True, type=int, metavar="ID", help="id nabycia z komunikatu odmowy"
+    )
     import_uslug_odliczenie_parser = rejestr_vat_sub.add_parser(
         "import-uslug-odliczenie",
         help="prawo do odliczenia importu usług z faktury spoza KSeF zapisanej bez niego: bez tego JPK za jej okres odmawia",
@@ -23141,6 +23164,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_nabycie_import(args)
         if args.rejestr_vat_polecenie == "nabycie-odliczenie":
             return _polecenie_rejestr_vat_nabycie_odliczenie(args)
+        if args.rejestr_vat_polecenie == "nabycie-usun":
+            return _polecenie_rejestr_vat_nabycie_usun(args)
         if args.rejestr_vat_polecenie == "import-uslug-odliczenie":
             return _polecenie_rejestr_vat_import_uslug_odliczenie(args)
         if args.rejestr_vat_polecenie == "dowod-wdt":
