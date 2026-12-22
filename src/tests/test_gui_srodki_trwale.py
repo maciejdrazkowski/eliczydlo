@@ -663,6 +663,7 @@ def test_uzupelnij_metadane_jpk_st_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
         self._rodzaj.setCurrentIndex(1)  # "środek trwały"
         self._sposob.setCurrentIndex(1)  # pierwszy kod realny po "— nie zmieniaj —"
         self._pole_dokument.setText("Faktura VAT nr 5/2026")
+        self._pole_wydatki.setText("0,00")  # darowizna: wydatki na nabycie zero
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogi_modul.UzupelnijDaneJpkStDialog, "exec", _exec_wypelniony)
@@ -689,6 +690,7 @@ def test_uzupelnij_metadane_jpk_st_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
     srodek = _z_dysku(sciezka_bazy, _odczyt)
     assert srodek["rodzaj_skladnika"] == "srodek_trwaly"
     assert srodek["dokument_przyjecia"] == "Faktura VAT nr 5/2026"
+    assert srodek["wydatki_nabycia"] == "0.00"
 
 def test_uzupelnij_metadane_jpk_st_odmawia_pustego_formularza(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch

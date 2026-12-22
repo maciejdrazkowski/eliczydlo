@@ -10249,12 +10249,13 @@ def _ostrzez_o_brakach_jpk_st(args: argparse.Namespace) -> None:
 
 
 def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
-    if not (args.rodzaj or args.data_nabycia or args.sposob_nabycia or args.dokument):
+    if not (args.rodzaj or args.data_nabycia or args.sposob_nabycia or args.dokument or args.wydatki_nabycia):
         print(
             "BŁĄD: nie podano żadnej danej do uzupełnienia (--rodzaj, "
-            "--data-nabycia, --sposob-nabycia, --dokument)."
+            "--data-nabycia, --sposob-nabycia, --dokument, --wydatki-nabycia)."
         )
         return 1
 
@@ -10272,6 +10273,7 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
             ),
             sposob_nabycia=args.sposob_nabycia,
             dokument_przyjecia=args.dokument,
+            wydatki_nabycia=parsuj_kwote(args.wydatki_nabycia) if args.wydatki_nabycia is not None else None,
         )
     except ValueError as e:
         print(f"BŁĄD: {e}")
@@ -10941,6 +10943,11 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     srodek_uzupelnij.add_argument("--data-nabycia", metavar="YYYY-MM-DD")
     srodek_uzupelnij.add_argument("--sposob-nabycia", choices=["S", "D", "N", "W", "F", "I"])
     srodek_uzupelnij.add_argument("--dokument", help="numer dokumentu przyjęcia (G_5)")
+    srodek_uzupelnij.add_argument(
+        "--wydatki-nabycia",
+        metavar="ZL",
+        help="wydatki na nabycie w zł (art. 24 ust. 3a PIT); 0 dla darowizny. Wykaz bez nich odmawia",
+    )
     srodek_uzupelnij.add_argument(
         "--rok-eksportu",
         type=int,

@@ -41,7 +41,7 @@ from pathlib import Path
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import parsuj_procent
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_srodki_trwale import (
@@ -735,7 +735,13 @@ class EkranSrodkiTrwale(QWidget):
                 )
                 return
 
-        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None:
+        try:
+            wydatki = parsuj_kwote(dialog.wydatki_nabycia_tekst()) if dialog.wydatki_nabycia_tekst() else None
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
+            return
+
+        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None and wydatki is None:
             QMessageBox.warning(
                 self, "Brak danych", "Wypełnij choć jedno pole do uzupełnienia."
             )
@@ -752,5 +758,6 @@ class EkranSrodkiTrwale(QWidget):
             data_nabycia=data_nabycia,
             sposob_nabycia=sposob,
             dokument_przyjecia=dokument,
-            opis=f"Uzupełnienie metadanych JPK_ST środka (id {wiersz.id}): {wiersz.nazwa}.",
+            wydatki_nabycia=wydatki,
+            opis=f"Uzupełnienie kartoteki środka (id {wiersz.id}): {wiersz.nazwa}.",
         )

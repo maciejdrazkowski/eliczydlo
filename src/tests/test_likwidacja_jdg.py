@@ -271,8 +271,9 @@ def test_pit36l_i_jpk_pkpir_za_rok_zakonczenia_do_2_maja_2028(tmp_path, conn: sq
 def test_wykaz_skladnikow_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connection, kontekst):
     cfg = _cfg(tmp_path, zakonczenie=KONIEC)
     conn.execute(
-        "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna)"
-        " VALUES ('Samochód', '320', '2026-07-20', '2026-08-01', '50000', '0.20')"
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna,"
+        " wydatki_nabycia)"
+        " VALUES ('Samochód', '320', '2026-07-20', '2026-08-01', '50000', '0.20', '50000')"
     )
     conn.execute(
         "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna)"

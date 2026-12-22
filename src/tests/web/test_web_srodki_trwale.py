@@ -284,6 +284,16 @@ def test_metadane_jpk_st_zapisuja_wiersz_i_eksport(klient, konto, zegar, ustawie
     assert klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, token=TOKEN + "r", id=str(srodek), sposob="Z")).status_code == 400
 
 
+@pokrywa_mutacje("uzupelnij_dane_jpk_st")
+def test_wydatki_nabycia_z_formularza_zapisuja_sie_w_kartotece(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Darowizna: wydatki na nabycie 0,00 zł zapisują się jako 0.00, a nie jako wartość początkowa 6000.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, id=str(srodek), wydatki_nabycia="0,00"))
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT wydatki_nabycia FROM srodek_trwaly") == [("0.00",)]
+
+
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odpis_spolki_idzie_dekretem_a_nie_wpisem_kpir(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     srodek = _przyjmij(ustawienia, baza_ksiegowa)

@@ -270,3 +270,48 @@ def test_ostatnia_rata_jest_reszta_a_nie_pelnym_odpisem(conn: sqlite3.Connection
     conn.row_factory = sqlite3.Row
     wpis = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
     assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("41.63")
+
+
+def test_wykaz_darowizny_podaje_zero_wydatkow_a_nie_wartosc_poczatkowa(conn: sqlite3.Connection):
+    # Ręcznie: darowizna składnika o wartości początkowej (rynkowej) 40 000 zł, wydatki na nabycie 0 zł.
+    # Wykaz ma podać wydatki 0, a nie 40 000: wartość początkowa nie jest wydatkiem (art. 24 ust. 3a PIT).
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Darowany ciągnik", "491", date(2026, 3, 1), Decimal("40000"), Decimal("0.20"),
+        data_nabycia=date(2026, 2, 20), sposob_nabycia="D",
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, wydatki_nabycia=Decimal("0"))
+
+    wykaz = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 12, 31))
+
+    assert [(w.nazwa, w.wydatki, w.wartosc_poczatkowa) for w in wykaz] == [
+        ("Darowany ciągnik", Decimal("0"), Decimal("40000")),
+    ]
+
+
+def test_wykaz_bez_wydatkow_nabycia_odmawia_zamiast_podstawiac_wartosc(conn: sqlite3.Connection):
+    # Składnik bez wpisanych wydatków: program nie wie, czy był kupiony, więc nie zgaduje z wartości początkowej.
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Laptop", "491", date(2026, 3, 1), Decimal("12000"), Decimal("0.20"),
+        data_nabycia=date(2026, 2, 20),
+    )
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 12, 31))
+    assert blad.value.kod == "kpir.wykaz_brak_wydatkow_nabycia"
+    assert "'Laptop'" in str(blad.value)
+
+
+def test_uzupelnienie_wydatkow_odblokowuje_wykaz(conn: sqlite3.Connection):
+    # Ręcznie: zakup za 12 000 zł plus 300 zł transportu, wydatki na nabycie 12 300 zł.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Laptop", "491", date(2026, 3, 1), Decimal("12300"), Decimal("0.20"),
+        data_nabycia=date(2026, 2, 20),
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, wydatki_nabycia=Decimal("12300"))
+
+    wykaz = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 12, 31))
+
+    assert [w.wydatki for w in wykaz] == [Decimal("12300")]
+    wpis = conn.execute(
+        "SELECT wydatki_nabycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+    ).fetchone()
+    assert wpis[0] == "12300"

@@ -555,21 +555,25 @@ def uzupelnij_dane_jpk_st(
     data_nabycia: date | None = None,
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
+    wydatki_nabycia: Decimal | None = None,
 ) -> None:
-    """Uzupełnia dane wymagane przez `JPK_ST(1)` dla środka już
-    przyjętego — środki przyjęte przed migracją 0022 mają je puste, bo
-    ewidencja ich wtedy nie zbierała.
+    """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez
+    `JPK_ST(1)` (środki przyjęte przed migracją 0022 mają je puste, bo ewidencja ich
+    wtedy nie zbierała) i wydatki na nabycie (migracja 0309), których wykaz wymaga.
 
-    Zmienia WYŁĄCZNIE te pola, które podano; `None` znaczy „nie ruszaj",
-    nie „wyczyść". Nie da się tym poleceniem zmienić wartości
+    Zmienia WYŁĄCZNIE te pola, które podano; `None` znaczy „nie ruszaj”,
+    nie „wyczyść”. Nie da się tym poleceniem zmienić wartości
     początkowej, stawki ani daty przyjęcia — to są dane, na których
     stoją już zaksięgowane odpisy, a ich cicha zmiana rozjechałaby
-    księgę z ewidencją.
+    księgę z ewidencją. Wydatki na nabycie nie są wartścią początkową: `0`
+    znaczy „nic nie wydano” (darowizna), a brak wpisu wykaz odmawia.
 
     Każda zmiana idzie do dziennika ze stanem PRZED i PO: uzupełnienie
     danych deklaracji po fakcie musi zostawiać ślad, kto i kiedy je
     wpisał."""
     _waliduj_dane_jpk_st(rodzaj_skladnika, sposob_nabycia)
+    if wydatki_nabycia is not None and wydatki_nabycia < 0:
+        raise ValueError("Wydatki na nabycie nie mogą być ujemne.")
 
     zmiany: dict[str, str | None] = {}
     if rodzaj_skladnika is not None:
@@ -580,13 +584,15 @@ def uzupelnij_dane_jpk_st(
         zmiany["sposob_nabycia"] = sposob_nabycia
     if dokument_przyjecia is not None:
         zmiany["dokument_przyjecia"] = dokument_przyjecia
+    if wydatki_nabycia is not None:
+        zmiany["wydatki_nabycia"] = str(wydatki_nabycia)
     if not zmiany:
         raise ValueError("Nie podano żadnej danej do uzupełnienia.")
 
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         przed = conn.execute(
-            "SELECT rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia "
+            "SELECT rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia, wydatki_nabycia "
             "FROM srodek_trwaly WHERE id = ?",
             (srodek_trwaly_id,),
         ).fetchone()
@@ -1509,7 +1515,7 @@ class WierszWykazu:
     lp: int
     nazwa: str
     data_nabycia: date
-    #: Wydatki na nabycie: program nie zapisuje ich osobno od wartości początkowej.
+    #: Wydatki na nabycie z kartoteki (migracja 0309), nie wartość początkowa: darowizna ma 0.
     wydatki: Decimal
     #: Część wydatków, która jest już w kosztach podatkowych: kwoty z wpisów KPiR (przy drogim samochodzie
     #: osobowym mniejsza niż suma odpisów), a dla wyposażenia cała cena.
@@ -1528,7 +1534,8 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
     Wyposażenie (ewidencja, art. 24 ust. 3a) też wchodzi: przyjęte do dnia wykazu i nieskreślone
     przed tym dniem. Koszt poszedł w koszty, więc odpisów nie ma, a metoda to napis wprost.
 
-    Składnik ewidencji bez daty nabycia odmawia całym wykazem (`kpir.wykaz_brak_daty_nabycia`)."""
+    Składnik ewidencji bez daty nabycia odmawia całym wykazem (`kpir.wykaz_brak_daty_nabycia`),
+    a bez wydatków na nabycie (`kpir.wykaz_brak_wydatkow_nabycia`), bo wartość początkowa nie jest wydatkiem."""
     odpisy: dict[int, Decimal] = {}
     koszty: dict[int, Decimal] = {}
     for srodek_id, kwota, koszt in conn.execute(
@@ -1539,22 +1546,28 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
         odpisy[srodek_id] = odpisy.get(srodek_id, Decimal("0")) + Decimal(kwota)
         koszty[srodek_id] = koszty.get(srodek_id, Decimal("0")) + Decimal(koszt)
     # (data nabycia, nazwa, wartość, metoda, suma odpisów, koszty podatkowe); sortowanie po dacie nabycia.
-    pozycje: list[tuple[str, str, Decimal, str, Decimal, Decimal]] = []
+    pozycje: list[tuple[str, str, Decimal, str, Decimal, Decimal, Decimal]] = []
     # Data nabycia bywa wcześniejsza niż przyjęcie do ewidencji. Składnik bez niej (np. sprzed migracji
     # 0022) nie wchodzi do wykazu: data przyjęcia to nie data nabycia, więc program nie zgaduje.
     bez_daty: list[str] = []
-    for srodek_id, nazwa, data_nabycia, wartosc, metoda in conn.execute(
-        "SELECT id, nazwa, data_nabycia, wartosc_poczatkowa, metoda_amortyzacji "
+    # Wydatki na nabycie to osobna dana (migracja 0309), nie wartość początkowa: darowizna ma 0.
+    # Brak wpisu odmawia, a nie podstawia wartości początkowej.
+    bez_wydatkow: list[str] = []
+    for srodek_id, nazwa, data_nabycia, wartosc, metoda, wydatki in conn.execute(
+        "SELECT id, nazwa, data_nabycia, wartosc_poczatkowa, metoda_amortyzacji, wydatki_nabycia "
         "FROM srodek_trwaly WHERE data_przyjecia <= ? AND (data_zbycia IS NULL OR data_zbycia > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
         if data_nabycia is None:
             bez_daty.append(nazwa)
             continue
+        if wydatki is None:
+            bez_wydatkow.append(nazwa)
+            continue
         pozycje.append(
             (
                 data_nabycia, nazwa, Decimal(wartosc), metoda,
-                odpisy.get(srodek_id, Decimal("0")), koszty.get(srodek_id, Decimal("0")),
+                odpisy.get(srodek_id, Decimal("0")), koszty.get(srodek_id, Decimal("0")), Decimal(wydatki),
             )
         )
     if bez_daty:
@@ -1564,25 +1577,34 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
             "(art. 24 ust. 3a ustawy o PIT wymaga daty nabycia, a nie daty przyjęcia do ewidencji).",
             kod="kpir.wykaz_brak_daty_nabycia",
         )
+    if bez_wydatkow:
+        raise KpirError(
+            "Wykaz nie może podać wydatków na nabycie dla składników: "
+            f"{', '.join(repr(n) for n in bez_wydatkow)}. Podaj je poleceniem `srodki-trwale uzupelnij "
+            "--wydatki-nabycia` (kwota 0 dla darowizny), bo wartość początkowa nie jest wydatkiem.",
+            kod="kpir.wykaz_brak_wydatkow_nabycia",
+        )
     for nazwa, data_przyjecia, cena in conn.execute(
         "SELECT nazwa, COALESCE(data_nabycia, data_przyjecia), cena_nabycia FROM wyposazenie "
         "WHERE data_przyjecia <= ? AND (data_likwidacji IS NULL OR data_likwidacji > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
-        pozycje.append((data_przyjecia, nazwa, Decimal(cena), _METODA_WYPOSAZENIA, Decimal("0"), Decimal(cena)))
+        pozycje.append(
+            (data_przyjecia, nazwa, Decimal(cena), _METODA_WYPOSAZENIA, Decimal("0"), Decimal(cena), Decimal(cena))
+        )
     pozycje.sort(key=lambda pozycja: pozycja[0])
     return tuple(
         WierszWykazu(
             lp=lp,
             nazwa=nazwa,
             data_nabycia=date.fromisoformat(data_przyjecia),
-            wydatki=wartosc,
+            wydatki=wydatki,
             zaliczone_do_kosztow=koszt,
             wartosc_poczatkowa=wartosc,
             metoda_amortyzacji=metoda,
             suma_odpisow=suma,
         )
-        for lp, (data_przyjecia, nazwa, wartosc, metoda, suma, koszt) in enumerate(pozycje, start=1)
+        for lp, (data_przyjecia, nazwa, wartosc, metoda, suma, koszt, wydatki) in enumerate(pozycje, start=1)
     )
 
 

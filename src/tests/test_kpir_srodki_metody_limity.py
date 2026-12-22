@@ -580,10 +580,12 @@ def test_wykaz_pomija_zbyte_i_podaje_date_nabycia(conn: sqlite3.Connection):
         "UPDATE srodek_trwaly SET data_zbycia = '2027-03-15', przyczyna_zbycia = 'S' WHERE id = ?",
         (zbyty,),
     )
-    srodki_trwale.przyjmij_srodek_trwaly(
+    komputer = srodki_trwale.przyjmij_srodek_trwaly(
         conn, "Komputer", "491", date(2026, 1, 5), Decimal("6000"), Decimal("0.20"),
         data_nabycia=date(2025, 11, 28),
     )
+    # Wykaz wymaga wydatków na nabycie (migracja 0309): kupiony za 6 000 zł, bez innych kosztów.
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, komputer, wydatki_nabycia=Decimal("6000"))
 
     wykaz = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2027, 9, 30))
 

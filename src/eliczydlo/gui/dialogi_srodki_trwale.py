@@ -472,7 +472,7 @@ class UzupelnijDaneJpkStDialog(QDialog):
 
     def __init__(self, srodek: WierszSrodkaTrwalego, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"Metadane JPK_ST — {srodek.nazwa}")
+        self.setWindowTitle(f"Uzupełnij kartotekę — {srodek.nazwa}")
 
         self._rodzaj = QComboBox()
         self._rodzaj.addItem(self._BRAK, None)
@@ -490,11 +490,15 @@ class UzupelnijDaneJpkStDialog(QDialog):
         self._pole_dokument = QLineEdit()
         self._pole_dokument.setPlaceholderText("np. Faktura VAT nr … (opcjonalnie)")
 
+        self._pole_wydatki = QLineEdit()
+        self._pole_wydatki.setPlaceholderText("np. 12 000,00; 0,00 dla darowizny")
+
         formularz = QFormLayout()
         formularz.addRow("Rodzaj składnika:", self._rodzaj)
         formularz.addRow("Sposób nabycia:", self._sposob)
         formularz.addRow("Data nabycia:", self._pole_data_nabycia)
         formularz.addRow("Dokument przyjęcia:", self._pole_dokument)
+        formularz.addRow("Wydatki na nabycie (zł):", self._pole_wydatki)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -527,6 +531,10 @@ class UzupelnijDaneJpkStDialog(QDialog):
 
     def dokument_przyjecia(self) -> str:
         return self._pole_dokument.text().strip()
+
+    def wydatki_nabycia_tekst(self) -> str:
+        """Kwota z pola; zamianę na `Decimal` robi ekran przez `core.kwoty.parsuj_kwote`. Pusta = nie zmieniaj."""
+        return self._pole_wydatki.text().strip()
 
 
 _POL_WYPOSAZENIE_LISTA = "wyposazenie_lista"

@@ -1639,9 +1639,10 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     data_nabycia: date | None = None,
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
+    wydatki_nabycia: Decimal | None = None,
 ) -> list[Path]:
-    """Uzupełnia dane wymagane przez JPK_ST(1) dla środka już przyjętego
-    (migracja 0022) i odświeża eksport audytowy.
+    """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
+    (migracja 0022) i wydatki na nabycie (migracja 0309), od których zależy wykaz; odświeża eksport audytowy.
 
     `rok_eksportu` jest osobnym parametrem, a nie rokiem przyjęcia
     środka: uzupełnienie robi się zwykle przy generowaniu JPK_ST za rok
@@ -1659,6 +1660,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             data_nabycia=data_nabycia,
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
+            wydatki_nabycia=wydatki_nabycia,
         )
         return eksportuj_po_zmianie(cfg, conn, rok_eksportu)
 
