@@ -67,6 +67,7 @@ from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dziennik, model, obroty_salda, polityka
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.ksiegi import wycena_zobowiazan as ksiegi_wycena
 from eliczydlo.ksiegi.bilans_otwarcia import (
     KONTO_ROZLICZENIE_WYNIKU,
     KONTO_WYNIK_FINANSOWY,
@@ -329,26 +330,30 @@ def hash_tresci_okresu(
 def _wymagaj_brak_zobowiazan_walutowych(
     conn: sqlite3.Connection, okres: model.OkresObrotowy
 ) -> None:
-    """Odmowa zamknięcia, gdy zostały nierozliczone zobowiązania w walucie obcej.
+    """Odmowa zamknięcia, gdy zobowiązanie w walucie obcej otwarte na dzień bilansowy nie ma wyceny.
 
-    UoR art. 30 ust. 1 każe wycenić je na dzień bilansowy po kursie NBP. Program tej wyceny
-    nie prowadzi, więc nie wpisze różnicy za księgowego: zobowiązanie zapłacone przed
-    zamknięciem rozlicza się różnicą kursową przy zapłacie (art. 15a CIT), a nie wyceną.
+    UoR art. 30 ust. 1 każe wycenić je na dzień bilansowy po kursie NBP. Wycenę wykonuje osobne
+    polecenie (`ksiegi.wycena_zobowiazan`), które zapisuje różnicę i jej odwrócenie. Wyceniona pozycja
+    nie blokuje zamknięcia, a niewyceniona blokuje, bo program nie zgaduje kursu ani różnicy. Zapłata po
+    dniu bilansowym nie zmienia stanu na ten dzień, więc nie zwalnia pozycji.
     """
-    otwarte = [
+    niewycenione = [
         r
         for r in ksiegi_rozrachunki.rozrachunki(conn, na_dzien=okres.data_do, tylko_otwarte=True)
         if r.rodzaj == "zobowiazanie"
         and ksiegi_rozrachunki.waluta_dekretu(conn, r.dekret_id) is not None
+        and not ksiegi_wycena.wyceniony(conn, rozrachunek_id=r.id, dzien=okres.data_do)
     ]
-    if otwarte:
+    if niewycenione:
+        numery = ", ".join(str(r.id) for r in niewycenione)
         raise KsiegiError(
             f"Na dzień bilansowy {okres.data_do.isoformat()} (koniec okresu „{okres.nazwa}”) "
-            f"zostało {len(otwarte)} zobowiązań w walucie obcej, których nie rozliczono do tego dnia. "
-            "Wycena takich zobowiązań na dzień bilansowy (UoR art. 30 ust. 1) nie jest w programie, "
-            "więc zamknięcie odmawia i nie zgaduje różnicy. Zapłata po dniu bilansowym tego nie "
-            "zmienia: stan na ten dzień liczy się bez niej. Okres da się zamknąć dopiero wtedy, gdy na ten "
-            "dzień takich zobowiązań nie ma.",
+            f"zostało {len(niewycenione)} zobowiązań w walucie obcej bez wyceny (rozrachunki {numery}). "
+            f"Wyceń je poleceniem `ksiegi wycena zobowiazania --okres {okres.id}` "
+            "(okno: ekran Zamknięcie, sekcja „Okres obrotowy (księgi handlowe)”, przycisk „Wyceń zobowiązania "
+            "walutowe…”; strona: „Zamknięcie”, sekcja „Wycena zobowiązań w walucie”), "
+            "a potem zamknij okres. Wycena zapisuje różnicę kursową i jej odwrócenie, więc zamknięcie "
+            "nie zgaduje kursu.",
             kod="ksiegi.zamkniecie_waluta",
         )
 

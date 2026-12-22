@@ -805,10 +805,13 @@ class ZgodnoscZKsiega:
     na_dzien: date
     saldo_ksiegi: Decimal
     suma_rozrachunkow: Decimal
+    #: Zapisana wycena zobowiązań w walucie (zapisy na koncie, które nie są rozrachunkiem). Ma ten
+    #: sam znak co saldo: Ma minus. Zero, gdy nie ma wyceny na ten dzień.
+    wycena: Decimal = Decimal("0")
 
     @property
     def roznica(self) -> Decimal:
-        return self.saldo_ksiegi - self.suma_rozrachunkow
+        return self.saldo_ksiegi - (self.suma_rozrachunkow + self.wycena)
 
     @property
     def zgodne(self) -> bool:
@@ -832,6 +835,37 @@ class ZgodnoscZKsiega:
         )
 
 
+def wycena_na_koncie(
+    conn: sqlite3.Connection, *, konto_syntetyczne: str, na_dzien: date
+) -> Decimal:
+    """Zapisana wycena zobowiązań w walucie na kontach analitycznych `konto_syntetyczne`, ze znakiem salda.
+
+    Wycena to zapisy na koncie rozrachunkowym, które nie są rozrachunkiem (`ksiegi.wycena_zobowiazan`).
+    Wchodzą do salda konta i wypadają z sumy rozrachunków, więc kotwica musi je dodać. Dekret
+    odwracający ma datę pierwszego dnia kolejnego okresu, więc do `na_dzien` włącznie jest tylko
+    wycena, a od dnia odwrócenia obie pozycje się znoszą. Liczy się z zapisów, nie z kwoty w wierszu,
+    więc każdy zapis na koncie ma swój znak."""
+    statusy_sql = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
+    wiersze = conn.execute(
+        f"""
+        SELECT z.strona AS strona, z.kwota_grosze AS kwota_grosze
+          FROM wycena_zobowiazania AS w
+          JOIN rozrachunek AS r ON r.id = w.rozrachunek_id
+          JOIN dekret AS d ON d.id IN (w.dekret_wyceny_id, w.dekret_odwrocenia_id)
+          JOIN zapis AS z ON z.dekret_id = d.id AND z.konto_numer = r.konto_numer
+         WHERE d.status IN ({statusy_sql})
+           AND d.data_operacji <= ?
+           AND (r.konto_numer = ? OR r.konto_numer LIKE ?)
+        """,
+        (*STATUSY_W_KSIEGACH, na_dzien.isoformat(), konto_syntetyczne, f"{konto_syntetyczne}.%"),
+    ).fetchall()
+    suma = Decimal("0")
+    for w in wiersze:
+        grosze = int(w["kwota_grosze"])
+        suma += z_groszy(grosze if w["strona"] == "Wn" else -grosze)
+    return suma
+
+
 def zgodnosc_z_ksiega(
     conn: sqlite3.Connection,
     *,
@@ -841,9 +875,13 @@ def zgodnosc_z_ksiega(
     """Liczy obie strony kotwicy NIEZALEŻNIE i porównuje.
 
     Saldo idzie przez `ksiega_glowna.saldo_konta` — czyli przez ten sam
-    odczyt, którym liczy je zestawienie obrotów i sald. Suma rozrachunków
+    odczyt, którym liczy je zestawienie obrótów i sald. Suma rozrachunków
     idzie przez `rozrachunki`. Gdyby ta funkcja liczyła obie strony tym
     samym zapytaniem, zgadzałyby się zawsze i nie dowodziłyby niczego.
+
+    Zapisana wycena zobowiązań w walucie (`wycena_na_koncie`) jest trzecią składową: to zapisy
+    na tym samym koncie, które nie są rozrachunkiem. Bez niej zgodność pokazywałaby rozjazd
+    między dniem bilansowym a odwróceniem wyceny.
     """
     saldo = saldo_konta(
         conn, konto_numer=konto_syntetyczne, na_dzien=na_dzien, z_analityka=True
@@ -866,6 +904,7 @@ def zgodnosc_z_ksiega(
         na_dzien=na_dzien,
         saldo_ksiegi=saldo,
         suma_rozrachunkow=suma,
+        wycena=wycena_na_koncie(conn, konto_syntetyczne=konto_syntetyczne, na_dzien=na_dzien),
     )
 
 
