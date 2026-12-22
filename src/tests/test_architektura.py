@@ -1345,6 +1345,11 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     ),
     "dane_zaliczki": lambda cfg, conn: uslugi_podatki.dane_zaliczki(cfg, conn, _R8_OKRES),
     "symbol_zaliczki_pit": lambda cfg, conn: uslugi_podatki.symbol_zaliczki_pit(cfg, conn, _R8_OKRES),
+    # Nazwa i symbol zaliczki PIT z formy profilu. Dla `sp_cywilna=False` symbol idzie przez `symbol_zaliczki_pit`,
+    # czyli brama `wymagaj_kpir`, która odmawia spółce z o.o. i spółce cywilnej, zanim cokolwiek przeczyta.
+    "nazwa_i_symbol_zaliczki_pit": lambda cfg, conn: uslugi_podatki.nazwa_i_symbol_zaliczki_pit(
+        cfg, conn, _R8_OKRES, sp_cywilna=False
+    ),
     # Zmienia zaliczkę PIT za miesiąc na ryczałcie na zaliczkę ryczałtu: rodzaj PIT przedsiębiorcy, więc brama JDG.
     "przeklasyfikuj_zaliczke_na_ryczalt": lambda cfg, conn: uslugi_podatki.przeklasyfikuj_zaliczke_na_ryczalt(
         cfg, conn, 1, kontekst=kontekst_testowy("reguła 8"), potwierdzono=True
@@ -1991,8 +1996,10 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 51 and len(_R8_JAWNIE_WSPOLNE) == 20, (
-        "Zestawienie wylicza 51 funkcji pod bramą i 20 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 52 and len(_R8_JAWNIE_WSPOLNE) == 20, (
+        "Zestawienie wylicza 52 funkcje pod bramą i 20 jawnie wspólnych; "
+        "nazwa i symbol zaliczki PIT z formy profilu (`nazwa_i_symbol_zaliczki_pit`) jest pod bramą, "
+        "bo symbol zaliczki bierze z `symbol_zaliczki_pit`, a ta odmawia spółce; "
         "dochodzą pod bramę: `pit_kwartal_po_zakonczeniu` (kwartalna zaliczka PIT osoby fizycznej) "
         "oraz `lista_okresow_wspolnika`, `popraw_okres_wspolnika`, `usun_okres_wspolnika` (okresy wspólnika JDG); "
         "jawnie wspólna `zaliczka_kwartalu_po_zakonczeniu` (arytmetyka na gotowym wyniku miesiąca); "
@@ -2269,6 +2276,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
     "odepnij_zastepowana_od_szkicu": (
         "zdejmuje ze szkicu wskazanie zastępowanej faktury; nie dotyka KPiR ani ksiąg, a szkic i numer są "
         "wspólne dla obu torów"
+    ),
+    "ustaw_rodzaj_zal15": (
+        "oznacza pozycję z załącznika nr 15 jako towar albo usługę na wystawionej fakturze: flaga progu JPK_V7K "
+        "(VAT), wspólna dla obu form; nie dotyka KPiR ani ksiąg, więc bramy toru nie ma"
     ),
     "odswiez_wizualizacje": "PDF faktury; wystawienie jest wspólne dla obu form",
     "zaksieguj_przychod_z_faktury": (

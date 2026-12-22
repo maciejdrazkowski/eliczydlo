@@ -22,7 +22,7 @@ import sqlite3
 from datetime import date
 
 import pytest
-from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -39,6 +39,7 @@ from eliczydlo.gui.screens.profile_podatkowe import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.podatki.zaliczki_sposob import PYTANIE_WCZESNIEJSZA_DZIALALNOSC
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -679,6 +680,7 @@ def test_korekta_profilu_startuje_wartosciami_zapisanego_profilu(qtbot, watek_go
         metoda_kasowa=True,
         zaliczki_sposob="kwartalne",
         posrednik_art2pkt25b=False,
+        wczesniejsza_dzialalnosc=False,
     )
     (profil,) = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1)).profile
     conn.close()
@@ -691,6 +693,7 @@ def test_korekta_profilu_startuje_wartosciami_zapisanego_profilu(qtbot, watek_go
     assert dialog.zaliczki_sposob() == "kwartalne"
     assert dialog.posrednik() is False
     assert dialog.metoda_kasowa() is True
+    assert dialog.wczesniejsza_dzialalnosc() is False
 
 
 def test_dialog_nowe_wybory_startuja_bez_odpowiedzi(qtbot):
@@ -1261,6 +1264,27 @@ def test_zaplanuj_zmiane_przekazuje_odpowiedzi_sposobu_zaliczek_posrednika_i_wpl
     ]
 
 
+def test_popraw_z_ekranu_przekazuje_wczesniejsza_dzialalnosc(qtbot, watek_gotowy, monkeypatch):
+    """Korekta z okna wysyła odpowiedź o wcześniejszej działalności do tej samej funkcji co CLI i strona.
+    Dialog startuje zapisaną odpowiedzią, a tu sprawdzamy, że jego getter trafia do wysyłki."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    (profil,) = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1)).profile
+    conn.close()
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran, "_zaznaczony_profil", lambda: profil)
+    _monkeypatch_dialog(monkeypatch, wynik=QDialog.DialogCode.Accepted, wczesniejsza_dzialalnosc=False)
+    wyslane: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *_a, **k: wyslane.append(k))
+
+    ekran._popraw_profil()
+
+    assert len(wyslane) == 1
+    assert wyslane[0]["wczesniejsza_dzialalnosc"] is False
+
+
 def test_okno_zakonczenia_anuluj_nic_nie_zapisuje(qtbot, watek_gotowy, monkeypatch):
     """Anuluj w pytaniu o decyzję nie zamyka wpisu: data zakończenia zostaje pusta."""
     from eliczydlo.gui.screens import postepowania_podatkowe as ekran_postepowan
@@ -1294,6 +1318,15 @@ def test_okno_zakonczenia_anuluj_nic_nie_zapisuje(qtbot, watek_gotowy, monkeypat
     conn = db.polacz(sciezka_bazy)
     assert [w.data_zakonczenia for w in uslugi_postepowania.lista(conn)] == [None]
     conn.close()
+
+
+def test_okno_pyta_o_wczesniejsza_dzialalnosc_w_jednym_brzmieniu(qtbot):
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    etykiety = [etykieta for etykieta in dialog.findChildren(QLabel) if etykieta.text().startswith("Czy w roku")]
+    assert [etykieta.text() for etykieta in etykiety] == [PYTANIE_WCZESNIEJSZA_DZIALALNOSC + ":"]
+    # Etykieta zawija się w oknie: bez tego pytanie ok. 260 znaków rozciąga okno poza ekran.
+    assert etykiety[0].wordWrap()
 
 
 def test_dialog_poczatek_profilu_startuje_bez_daty(qtbot):

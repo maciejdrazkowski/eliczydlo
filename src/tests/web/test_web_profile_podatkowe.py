@@ -459,6 +459,42 @@ def test_podstawa_uproszczona_zapisuje_dochod_i_odmawia_nieczytelnej_kwoty(
     assert [(Decimal(str(r1)), r2) for r1, r2 in wiersz] == [(Decimal("120000.00"), None)]
 
 
+@pokrywa_mutacje("zapisz_przychod_roku_malego_podatnika")
+def test_przychod_malego_ze_strony_zapisuje_kwote_i_odmawia_pustej(klient, konto, csrf_sesji, ustawienia):
+    # Strona ma formularz z polem przychodu za rok poprzedni; ta sama funkcja co okno i CLI.
+    assert 'id="wynik-przychod" aria-live="polite"' in klient.get("/profile-podatkowe").text
+
+    odp = klient.post(
+        "/profile-podatkowe/przychod-malego",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "p", "rok": "2025", "kwota": "5000000,00"},
+    )
+    assert odp.status_code == 200
+    assert "Zapisano przychód za 2025 r. dla małego podatnika" in odp.text
+
+    odp_pusta = klient.post(
+        "/profile-podatkowe/przychod-malego",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "q", "rok": "2025", "kwota": ""},
+    )
+    assert "Zapisano przychód" not in odp_pusta.text
+    # Skutek w bazie: jeden wiersz za 2025 z kwotą pierwszego zapisu; pusta kwota niczego nie nadpisuje.
+    assert wiersze(ustawienia, "SELECT rok, kwota FROM maly_podatnik_przychod") == [(2025, "5000000.00")]
+
+
+def test_przychod_odczyt_ze_strony_pokazuje_kwote_i_zrodlo(klient, konto, csrf_sesji, ustawienia):
+    # Odczyt przychodu do limitu: ta sama funkcja co okno i CLI, czyli kwota, jej źródło i obie wartości.
+    assert 'id="wynik-przychod-odczyt" aria-live="polite"' in klient.get("/profile-podatkowe").text
+    assert "Nie ma przychodu za 2025 r." in klient.get("/profile-podatkowe/przychod-odczyt", params={"rok": "2025"}).text
+
+    klient.post(
+        "/profile-podatkowe/przychod-malego",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "r", "rok": "2025", "kwota": "5000000,00"},
+    )
+    odp = klient.get("/profile-podatkowe/przychod-odczyt", params={"rok": "2025"})
+    assert odp.status_code == 200
+    assert "5000000,00 zł, pochodzi z wpisu ręcznego" in odp.text
+    assert klient.get("/profile-podatkowe/przychod-odczyt", params={"rok": "dwa"}).status_code == 400
+
+
 @pokrywa_mutacje("ustaw_przychody_kasowe_zawieszenia")
 def test_metoda_kasowa_okresu_ze_strony_zapisuje_odpowiedz_i_dziennik(klient, konto, csrf_sesji, ustawienia):
     """Art. 81 ust. 2zd pkt 1 ustawy o świadczeniach: odpowiedź o metodzie kasowej (art. 14c PIT) zapisuje się
@@ -891,6 +927,43 @@ def test_popraw_zmienia_profil_w_miejscu_i_zapisuje_dziennik(klient, konto, csrf
     # Jeden wiersz, ten sam okres (od 2026-01-01, otwarty), zmieniona tylko forma.
     assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "skala")]
     assert liczba_dziennika(ustawienia, "profil_podatkowy_poprawiony") == 1
+
+
+@pokrywa_mutacje("popraw_profil_podatkowy")
+def test_popraw_ze_strony_zapisuje_wczesniejsza_dzialalnosc_i_pokazuje_ja(klient, konto, csrf_sesji, ustawienia):
+    """Korekta ze strony wpisuje odpowiedź o wcześniejszej działalności, a wybór profilu ją pokazuje.
+    Zapisany profil ma NULL, więc etykieta mówi „nie podano”; puste pole w korekcie zostawia już zapisaną odpowiedź."""
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", czestotliwosc_jpk="kwartalna", metoda_kasowa="nie")
+    (pid,) = wiersze(ustawienia, "SELECT id FROM profil_podatkowy")[0]
+    assert "wcześniejsza działalność: nie podano" in klient.get("/profile-podatkowe").text
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), status_vat="czynny", czestotliwosc_jpk="kwartalna", wczesniejsza_dzialalnosc="nie",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, "SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy") == [(0,)]
+    strona = klient.get("/profile-podatkowe").text
+    assert "wcześniejsza działalność: nie" in strona
+    assert "wcześniejsza działalność: nie podano" not in strona
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), status_vat="czynny", czestotliwosc_jpk="kwartalna", wczesniejsza_dzialalnosc="",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, "SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy") == [(0,)]
+    strona = klient.get("/profile-podatkowe").text
+    assert "wcześniejsza działalność: nie podano" not in strona
+
+
+def test_strona_pyta_o_wczesniejsza_dzialalnosc_w_jednym_brzmieniu(klient, konto):
+    strona = klient.get("/profile-podatkowe").text
+    assert (
+        "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, "
+        "wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki "
+        "niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT)"
+    ) in strona
 
 
 def test_daty_o_skutku_prawnym_sa_puste_i_wymagane(klient, konto, csrf_sesji, ustawienia):

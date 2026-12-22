@@ -647,6 +647,10 @@ def _pozycje_bez_faktury(
           AND faktura_zakupu_id IS NULL
           AND id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)
           AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie)
+          AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie_zakup)
+          -- Ruch zaliczki zajmuje wpłatę tylko, dopóki jego dekret jest czynny (jak w `dopasowanie`).
+          AND id NOT IN (SELECT z.pozycja_id FROM zaliczka_ruch_wyciagu AS z JOIN dekret AS d ON d.id = z.dekret_id
+                         WHERE d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL)
     """
     parametry: list[str] = []
     if okres is not None:

@@ -80,6 +80,8 @@ def _przygotuj(
         status_vat=status_vat,
         czestotliwosc_jpk="miesieczna",
         zaliczki_sposob=zaliczki_sposob,
+        # Bramka art. 22k ust. 11 pyta o wcześniejszą działalność przy kwartalnych w roku startu (2027).
+        wczesniejsza_dzialalnosc=False,
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Marszałkowska 100/102",
@@ -135,10 +137,10 @@ def test_skrzynka_pokazuje_zaliczke_za_kwartal_po_koncu_jako_termin_i_zaleglosc_
     _przygotuj(conn, zaliczki_sposob="kwartalne")
     cfg = _cfg(tmp_path)
 
-    terminy, _brak = uslugi_skrzynka._wplaty_pit_i_ryczaltu(cfg, conn, date(2027, 3, 1))
+    terminy, _brak, _odmowa = uslugi_skrzynka._wplaty_pit_i_ryczaltu(cfg, conn, date(2027, 3, 1))
     zalegle = uslugi_skrzynka._pozycje_zaleglosci(cfg, conn, date(2027, 4, 21))
 
-    assert [(t.data, t.opis) for t in terminy] == [(date(2027, 4, 20), "Zaliczka PIT-36L za kwartał")]
+    assert [(t.data, t.opis) for t in terminy] == [(date(2027, 4, 20), "Zaliczka PIT-36L za I kwartał 2027")]
     assert [p.identyfikator for p in zalegle if p.identyfikator.startswith("zalegle:Zaliczka PIT")] == [
         "zalegle:Zaliczka PIT-36L:2027-03:wpłata"
     ]

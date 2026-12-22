@@ -105,6 +105,27 @@ def reszta_zakupu_do_zaplaty(conn: sqlite3.Connection, faktura_id: int, brutto: 
     return reszta if reszta > 0 else None
 
 
+def saldo_zakupu_do_zaplaty(
+    conn: sqlite3.Connection, faktura_id: int, brutto: Decimal, waluta: str
+) -> tuple[Decimal | None, str | None]:
+    """Saldo faktury zakupu ze znakiem, w złotych, na bazie `reszta_zakupu_do_zaplaty`. Dodatnie: jeszcze do zapłaty.
+    Zero: nic nie zostało (gotówką, korektą, wpłatą z wyciągu albo przydziałem). Ujemne: nadpłata, czyli zapłaty ponad
+    brutto. `None` z uwagą znaczy brak danych: faktura w walucie obcej z zapłatą, której program nie przelicza. Sam
+    `reszta_zakupu_do_zaplaty` zwraca `None` także dla zera i nadpłaty, więc tu zapłaty liczy się ponownie, żeby je odróżnić."""
+    if (waluta or "").strip().upper() != "PLN":
+        if not ma_zaplate_zakupu(conn, faktura_id):
+            return _dec(brutto), None
+        return None, "zapłata zakupu w walucie obcej: program nie przelicza, ile pokryła"
+    wplacone = [abs(_dec(w[0])) for w in conn.execute(
+        "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)
+    )]
+    rozdzielone = [_dec(w[0]).scaleb(-2) for w in conn.execute(
+        "SELECT kwota_grosze FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
+    )]
+    reczne = _reczne_zaplaty_zakupu(conn, faktura_id)
+    return _dec(brutto) - sum(wplacone + rozdzielone + reczne, Decimal("0")), None
+
+
 def _reczne_zaplaty_zakupu(conn: sqlite3.Connection, faktura_id: int) -> list[Decimal]:
     """Kwoty zapłat spoza wyciągu za fakturę zakupu w złotych: gotówka z `zaplata_bez_rachunku` i ręczne zapłaty
     z `vat_kasowy_zaplata_zakup`. Bez deduplikacji, bo obie tabele zapisuje się bez wzajemnej blokady, a JPK i
@@ -141,6 +162,20 @@ def reszta_do_zaplaty(
     bez granicy: limit nadpłaty przy nowej wpłacie liczy korekty wystawione do jej daty waluty, a nie późniejsze."""
     reszta, _, _, uwaga = _naleznosc_faktury(conn, faktura, dzien, korekty_do)
     return reszta, uwaga
+
+
+def saldo_faktury_sprzedazy(
+    conn: sqlite3.Connection, faktura: sqlite3.Row, *, korekty_do: date | None = None
+) -> tuple[Decimal | None, str | None]:
+    """Saldo faktury sprzedaży ze znakiem, w jej walucie, liczone jak `reszta_do_zaplaty` (wszystkie wpłaty, korekty do
+    `korekty_do`). Dodatnie: jeszcze do zapłaty. Zero: nic nie zostało. Ujemne: nadpłata. `None` z uwagą znaczy, że program
+    nie wie, ile pokryła wcześniejsza zapłata, więc nie ma z czym porównać nowej."""
+    reszta, _, nadplata, uwaga = _naleznosc_faktury(conn, faktura, None, korekty_do)
+    if uwaga is not None:
+        return None, uwaga
+    if nadplata is not None:
+        return -nadplata, None
+    return (Decimal("0") if reszta is None else reszta), None
 
 
 def _naleznosc_faktury(
@@ -337,8 +372,14 @@ def zbuduj_raport(
         "SELECT id, data_waluty, kwota, opis, rachunek_wlasny FROM wyciag_pozycja "
         "WHERE faktura_sprzedazy_id IS NULL AND CAST(kwota AS REAL) > 0 AND data_waluty <= ? "
         "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie) "
+        # Ruch zaliczki zajmuje wpłatę od dnia, w którym jego dekret jest czynny, a storno zwalnia ją od dnia storna.
+        # Dzień kontrolny decyduje więc o tym, co było na liście w tym dniu, a nie stan dzisiejszy.
+        "AND id NOT IN (SELECT z.pozycja_id FROM zaliczka_ruch_wyciagu AS z JOIN dekret AS d ON d.id = z.dekret_id "
+        "WHERE d.status IN ('zatwierdzony', 'stornowany') AND d.storno_do_dekretu_id IS NULL "
+        "AND d.data_zaksiegowania <= ? "
+        "AND NOT EXISTS (SELECT 1 FROM dekret AS s WHERE s.storno_do_dekretu_id = d.id AND s.data_zaksiegowania <= ?)) "
         "ORDER BY data_waluty, id",
-        (dzien_kontrolny.isoformat(),),
+        (dzien_kontrolny.isoformat(), dzien_kontrolny.isoformat(), dzien_kontrolny.isoformat()),
     ).fetchall()
     wplaty_bez_faktury = tuple(
         WplataBezFaktury(

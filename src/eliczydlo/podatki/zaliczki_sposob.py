@@ -23,6 +23,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
@@ -35,6 +36,14 @@ SPOSOBY: tuple[str, ...] = (SPOSOB_MIESIECZNE, SPOSOB_KWARTALNE, SPOSOB_UPROSZCZ
 
 OPERACJA_PODSTAWA_UPROSZCZONA = "zaliczka_uproszczona_podstawa"
 ENCJA_ROK = "rok_podatkowy"
+
+#: Pytanie o wcześniejszą działalność (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h). Okno, strona, CLI
+#: i komunikaty biorą je stąd, żeby brzmienie było jedno w każdym miejscu, gdzie człowiek na nie odpowiada.
+PYTANIE_WCZESNIEJSZA_DZIALALNOSC = (
+    "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, wcześniejszą niż "
+    "rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także "
+    "małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT)"
+)
 
 
 @dataclass(frozen=True)
@@ -61,18 +70,20 @@ def sposob_na_dzien(conn: sqlite3.Connection, dzien: date) -> str:
 
 
 def sposob_za_okres(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date | None = None) -> str:
-    """Sposób zaliczek PIT za miesiąc `okres` (RRRR-MM). Sposób rozstrzyga ten sam dzień co forma opodatkowania
-    (`dzien_profilu_w_okresie`), więc miesiąc startu w połowie miesiąca bierze profil z dnia startu."""
+    """Sposób zaliczek PIT zapisany w profilu za miesiąc `okres` (RRRR-MM), bez bramki art. 22k ust. 11: tylko flaga
+    dla prognozy. Kwoty i terminy bierz z `podatki.deklaracja.sposob_zaliczek_za_okres`. Sposób rozstrzyga ten sam dzień
+    co forma opodatkowania (`dzien_profilu_w_okresie`), więc miesiąc startu w połowie miesiąca bierze profil z dnia
+    startu."""
     od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     return sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(okres, od))
 
 
-def zaliczka_platna_za_okres(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date | None = None) -> bool:
-    """Czy za miesiąc `okres` (RRRR-MM) płatna jest zaliczka PIT.
+def zaliczka_platna_za_okres(sposob: str, okres: str) -> bool:
+    """Czy za miesiąc `okres` (RRRR-MM) płatna jest zaliczka PIT przy `sposob` już rozstrzygniętym przez
+    `podatki.deklaracja.sposob_zaliczek_za_okres` (z bramką art. 22k ust. 11).
 
-    Przy zaliczkach kwartalnych płatna jest tylko za ostatni miesiąc kwartału, a miesięczne
-    i uproszczone płatne są co miesiąc. Terminarz i zaległości pytają o każdy okres z osobna."""
-    sposob = sposob_za_okres(conn, okres, od_dzialalnosci)
+    Przy zaliczkach kwartalnych płatna jest tylko za ostatni miesiąc kwartału, a miesięczne i uproszczone
+    płatne są co miesiąc."""
     return sposob != SPOSOB_KWARTALNE or koniec_kwartalu(okres)
 
 
@@ -86,20 +97,107 @@ def miesiac_3_kwartalu(dzien: date) -> str:
     return f"{dzien.year:04d}-{(dzien.month - 1) // 3 * 3 + 3:02d}"
 
 
+def wczesniejsza_dzialalnosc_na_dzien(conn: sqlite3.Connection, dzien: date) -> bool | None:
+    """Odpowiedź z profilu obowiązującego `dzien`: `True`/`False`, a `None` to brak odpowiedzi albo brak profilu."""
+    profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
+    return None if profil is None else profil.wczesniejsza_dzialalnosc
+
+
+#: Flagi, bez których `podatki profil popraw` i `zaplanuj-zmiane` odmówią zapisu: komplet pól profilu.
+_FLAGI_KOMPLETU_PROFILU = (
+    "--forma-opodatkowania, --status-vat, --czestotliwosc-jpk, --kod-urzedu-skarbowego, --nazwa-urzedu, "
+    "--adres-urzedu"
+)
+
+
+def _brak_odpowiedzi(rok: int) -> PodatkiError:
+    return PodatkiError(
+        f"Zaliczki kwartalne za {rok} rok w roku rozpoczęcia działalności wymagają odpowiedzi na pytanie: "
+        f"{PYTANIE_WCZESNIEJSZA_DZIALALNOSC}? "
+        "Program nie zgaduje tego. Odpowiedź wpisz poleceniem `podatki profil popraw --id N "
+        "--wczesniejsza-dzialalnosc tak|nie` z kompletem pól profilu ("
+        f"{_FLAGI_KOMPLETU_PROFILU}); N podaje `podatki profil pokaz`. "
+        "Odpowiedź przechodzi także po złożeniu pliku, bo nie wchodzi do żadnego złożonego JPK ani PIT.",
+        kod="podatki.zaliczki_kwartalne_brak_odpowiedzi",
+    )
+
+
+def _wskazowka_na_miesieczne(rok: int, rok_startu: int) -> str:
+    """Polecenie ustawienia zaliczek miesięcznych. Zmiana od nowego roku idzie przez `zaplanuj-zmiane` od 1 stycznia,
+    bo `popraw` zmienia cały profil, także za okresy już rozliczone. `popraw` zostaje dla błędnego wpisu.
+    W roku rozpoczęcia działalności profil zaczyna się w tym roku, więc zmiany od 1 stycznia nie ma i zostaje `popraw`."""
+    if rok_startu == rok:
+        return (
+            "Jeśli profil wpisano błędnie, ustaw zaliczki miesięczne poleceniem `podatki profil popraw --id N "
+            f"--zaliczki miesieczne` z kompletem pól ({_FLAGI_KOMPLETU_PROFILU}); N podaje `podatki profil pokaz`."
+        )
+    return (
+        f"Zaliczki miesięczne od 1 stycznia {rok} ustawia `podatki profil zaplanuj-zmiane --od {rok}-01-01 "
+        f"--zaliczki miesieczne` z kompletem pól ({_FLAGI_KOMPLETU_PROFILU}). "
+        "`popraw --id N` służy tylko do błędnego wpisu: zmienia cały profil, także za lata już rozliczone."
+    )
+
+
+def _przychod_do_odmowy(conn: sqlite3.Connection, rok: int, kwota: Decimal) -> str:
+    """Przychód, który odmawia zaliczek: kwota, jej źródło i polecenie poprawy. Źródło czyta ta sama reguła co próg
+    (`podatki_maly.przychod_roku`), więc odmowa nie podaje innej kwoty niż ta, która weszła do limitu."""
+    odczyt = podatki_maly.przychod_roku(conn, rok)
+    opis = f"Przychód za {rok} r. do limitu małego podatnika: {formatuj_kwote(kwota)} zł"
+    if odczyt.zrodlo is None:
+        return opis + ". "
+    zdanie = f"{opis}, pochodzi z {podatki_maly.zrodlo_zdaniem(odczyt.zrodlo)}. "
+    if odczyt.zrodlo == podatki_maly.ZRODLO_WPIS:
+        dolna = (
+            ""
+            if odczyt.ewidencja is None
+            else f", nie niżej niż ewidencja {formatuj_kwote(odczyt.ewidencja)} zł"
+        )
+        return zdanie + (
+            f"Poprawa: `maly-podatnik przychod zapisz --rok {rok} --kwota KWOTA`, gdzie KWOTA to rzeczywisty "
+            f"przychód wraz z VAT{dolna}. "
+        )
+    return zdanie + (
+        "Potwierdzenie kwotą tego nie zmniejszy, bo ewidencja wchodzi do limitu. "
+        f"Poprawa to wpisy za {rok} r. w KPiR albo w rejestrze VAT."
+    )
+
+
 def kwartalne_dopuszczone(
     conn: sqlite3.Connection,
     *,
     rok: int,
     rok_startu: int,
-    przychod_roku_poprzedniego: Decimal,
+    przychod_roku_poprzedniego: Decimal | None,
+    wczesniejsza_dzialalnosc: bool | None,
 ) -> None:
     """Odmowa, gdy zaliczki kwartalne nie przysługują za rok `rok`.
 
     Przysługują małemu podatnikowi (limit PIT z rejestru, przeliczony kursem potwierdzonym
-    przez człowieka) albo podatnikowi w pierwszym roku działalności. Status małego podatnika
-    ustala przychód roku poprzedniego, a brak kursu zatrzymuje liczenie zamiast zgadywać."""
-    if rok_startu == rok:
+    przez człowieka) oraz nowemu przedsiębiorcy z art. 22k ust. 11 w roku rozpoczęcia. Ten nowy
+    przedsiębiorca to ktoś, kto na pytanie „Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim
+    podatnik prowadził inną, wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik
+    spółki niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy
+    o PIT)” odpowiedział „nie”. Tę odpowiedź daje tylko człowiek: `None` (brak odpowiedzi)
+    nie przysługuje nowemu przedsiębiorcy, więc program nie zakłada „nie”.
+
+    `przychod_roku_poprzedniego` to `None`, gdy baza nie zna przychodu za rok `rok - 1` ani nie ma jego
+    potwierdzenia kwotą. Brak odpowiedzi w roku startu jest wtedy pierwszym błędem, zanim program
+    poprosi o przychód. Kurs zatrzymuje liczenie, gdy go nie ma, zamiast zgadywać."""
+    nowy_przedsiebiorca = rok_startu == rok and wczesniejsza_dzialalnosc is False
+    if nowy_przedsiebiorca:
         return
+    if przychod_roku_poprzedniego is None:
+        if rok_startu == rok and wczesniejsza_dzialalnosc is None:
+            raise _brak_odpowiedzi(rok)
+        raise PodatkiError(
+            f"Zaliczki kwartalne za {rok} rok wymagają przychodu za {rok - 1} r. (limit małego podatnika), a "
+            f"program go nie zna: brak KPiR, zamknięcia roku i rejestru VAT za {rok - 1} r. Program nie zgaduje "
+            "limitu. CO ZROBIĆ: wpisz przychód za "
+            f"{rok - 1} r. kwotą poleceniem `maly-podatnik przychod zapisz --rok {rok - 1} --kwota KWOTA` "
+            "(wartość sprzedaży wraz z należnym VAT, a przy zwolnieniu z VAT bez VAT) albo wpisz księgę za "
+            f"{rok - 1} r.",
+            kod="podatki.przychod_roku_nieznany",
+        )
     if podatki_maly.czy_maly_podatnik(
         conn,
         klucz=rejestr_regul.MALY_PODATNIK_PIT_EURO,
@@ -107,11 +205,22 @@ def kwartalne_dopuszczone(
         obrot_roku_poprzedniego=przychod_roku_poprzedniego,
     ):
         return
+    if rok_startu == rok and wczesniejsza_dzialalnosc is None:
+        raise _brak_odpowiedzi(rok)
+    if rok_startu == rok:
+        przyczyna = (
+            "W roku rozpoczęcia działalności przysługują tylko małemu podatnikowi albo nowemu przedsiębiorcy, "
+            "a podatnik prowadził wcześniej działalność (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h)."
+        )
+    else:
+        przyczyna = (
+            "Przysługują tylko małemu podatnikowi (art. 44 ust. 3g ustawy o PIT), a przychód za "
+            f"{rok - 1} przekracza limit małego podatnika."
+        )
     raise PodatkiError(
-        f"Zaliczki kwartalne za {rok} rok przysługują tylko małemu podatnikowi albo podatnikowi "
-        f"w pierwszym roku działalności (art. 44 ust. 3g i 3h ustawy o PIT). Przychód za {rok - 1} "
-        "przekracza limit małego podatnika, więc profil nie może mieć zaliczek kwartalnych. "
-        "Ustaw zaliczki miesięczne poleceniem `podatki profil zapisz --zaliczki miesieczne`.",
+        f"Zaliczki kwartalne za {rok} rok nie przysługują. {przyczyna} "
+        + _przychod_do_odmowy(conn, rok - 1, przychod_roku_poprzedniego)
+        + _wskazowka_na_miesieczne(rok, rok_startu),
         kod="podatki.zaliczki_kwartalne_niedozwolone",
     )
 

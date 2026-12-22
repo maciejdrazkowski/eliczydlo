@@ -784,7 +784,7 @@ def _zeznanie_z_bazy(
         dane,
         zaliczki,
         stawka_pit=stawka,
-        sposob_zaliczek=pit36l_xml.sposob_zaliczek_roku(conn, 2026),
+        sposob_zaliczek=pit36l_xml.sposob_zaliczek_roku(conn, 2026, od_dzialalnosci),
     )
     xml = pit36l_xml.buduj_xml(
         poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE
@@ -931,7 +931,7 @@ def test_strata_roku_z_ksiag_zeznanie_powstaje_ze_strata_w_poz_31(conn):
 # --- sposób zaliczek w zeznaniu (art. 44 ust. 3i i 6d ustawy o PIT) ----------------------
 
 
-def _profil_sposob(conn: sqlite3.Connection, sposob: str | None) -> None:
+def _profil_sposob(conn: sqlite3.Connection, sposob: str | None, wczesniejsza_dzialalnosc: bool | None = None) -> None:
     # Profil obejmujący 1.01.2026 zakłada już fixtura; drugi profil na ten sam dzień odrzuca
     # trigger nakładania, więc sposob zaliczek ustawia się w istniejącym wierszu.
     obejmujace = conn.execute(
@@ -940,9 +940,9 @@ def _profil_sposob(conn: sqlite3.Connection, sposob: str | None) -> None:
     ).fetchone()[0]
     if obejmujace:
         conn.execute(
-            "UPDATE profil_podatkowy SET zaliczki_sposob = ? "
+            "UPDATE profil_podatkowy SET zaliczki_sposob = ?, wczesniejsza_dzialalnosc = ? "
             "WHERE obowiazuje_od <= '2026-01-01' AND (obowiazuje_do IS NULL OR obowiazuje_do >= '2026-01-01')",
-            (sposob,),
+            (sposob, None if wczesniejsza_dzialalnosc is None else int(wczesniejsza_dzialalnosc)),
         )
         return
     podatki_profil.zapisz(
@@ -956,6 +956,7 @@ def _profil_sposob(conn: sqlite3.Connection, sposob: str | None) -> None:
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1",
         zaliczki_sposob=sposob,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
     )
 
 
@@ -970,7 +971,7 @@ def test_zaliczki_kwartalne_zaznaczone_w_p17_przed_poz_28_i_raty_za_kwartaly(con
     # Pierwszy rok działalności, więc kwartalne przysługują bez badania limitu. Dochód 5 000 zł
     # co miesiąc: narastająco 10 000 zł w IX i 25 000 zł w XII. Podatek 19 %: 1 900 zł i 4 750 zł,
     # czyli raty kwartalne 1 900 zł za IX i 4 750 − 1 900 = 2 850 zł za XII.
-    _profil_sposob(conn, "kwartalne")
+    _profil_sposob(conn, "kwartalne", wczesniejsza_dzialalnosc=False)
     _ksiega_sierpien_grudzien(conn)
 
     dane, zaliczki, xml = _zeznanie_z_bazy(conn)
@@ -1053,7 +1054,7 @@ def test_zaliczki_miesieczne_nie_zglaszaja_sposobu_w_zeznaniu(conn):
 def test_usluga_zeznanie_kwartalne_przekazuje_rok_startu_z_konfiguracji(jdg):
     cfg, conn = jdg
     _zbuduj_rok_2026(conn)
-    _profil_sposob(conn, "kwartalne")
+    _profil_sposob(conn, "kwartalne", wczesniejsza_dzialalnosc=False)
 
     wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
@@ -1154,7 +1155,7 @@ def test_zbycie_za_fakture_bez_kosztu_jest_w_bramie(jdg):
         nip_pracodawcow=[],
     )
     wpis_faktury = conn.execute(
-        "SELECT id FROM kpir_wpis WHERE rok = 2026 AND miesiac = '2026-07'"
+        "SELECT id FROM kpir_wpis WHERE rok = 2026 AND miesiac = '2026-07' AND zrodlo_typ != 'remanent_poczatkowy'"
     ).fetchone()[0]
 
     srodki_trwale.zbadz_skladnik(
