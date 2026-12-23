@@ -30,7 +30,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from eliczydlo import __version__ as wersja_programu
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
@@ -67,6 +67,7 @@ from eliczydlo.ksiegi.model import (
     PODSTAWA_NKUP_LIMIT_ODPISU,
     TEKST_POTWIERDZENIA_INNEGO_KOSZTU,
     OkresObrotowy,
+    RecznyNkup,
     RodzajKonta,
     TypDowodu,
     TypSalda,
@@ -102,10 +103,6 @@ from eliczydlo.ksiegi.rozrachunki import (
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
-
-if TYPE_CHECKING:
-    # Tylko dla adnotacji: `uslugi.cit` ciągnie łańcuch, który wraca do tego modułu.
-    from eliczydlo.uslugi.cit import RecznyNkup
 
 __all__ = [
     "AmortyzacjaBilansowa",

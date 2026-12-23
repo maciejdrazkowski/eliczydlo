@@ -242,6 +242,17 @@ def nr_w_dzienniku_sql(alias: str) -> str:
 
 
 @dataclass(frozen=True)
+class RecznyNkup:
+    """Ręczny nkup bez numeru dekretu w okresie obrotowym. Taki wiersz może być tą samą nadwyżką ponad limit samochodu,
+    co nkup z limitu odpisu, więc program pokazuje go przy odpisie i przy naprawie limitu."""
+
+    roznica_id: int
+    data_ujecia: date
+    kwota: Decimal
+    opis: str
+
+
+@dataclass(frozen=True)
 class OkresObrotowy:
     id: int
     nazwa: str

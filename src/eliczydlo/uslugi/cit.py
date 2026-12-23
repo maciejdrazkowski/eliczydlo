@@ -61,7 +61,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
-from eliczydlo.ksiegi.model import OkresObrotowy
+from eliczydlo.ksiegi.model import OkresObrotowy, RecznyNkup
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki.cit import (
     CzestotliwoscZaliczek,
@@ -1224,17 +1224,6 @@ def roznice(
 ) -> list[RoznicaPodatkowa]:
     """Wpisy ewidencji różnic okresu. Czysty odczyt."""
     return podatki_cit.roznice(conn, okres_id=okres_id, do_dnia=do_dnia)
-
-
-@dataclass(frozen=True)
-class RecznyNkup:
-    """Ręczny nkup bez numeru dekretu w okresie obrotowym. Taki wiersz może być tą samą nadwyżką ponad limit samochodu,
-    co nkup z limitu odpisu, więc program pokazuje go przy odpisie i przy naprawie limitu."""
-
-    roznica_id: int
-    data_ujecia: date
-    kwota: Decimal
-    opis: str
 
 
 def reczne_nkupy_bez_dekretu(conn: sqlite3.Connection, *, okres_id: int) -> tuple[RecznyNkup, ...]:
