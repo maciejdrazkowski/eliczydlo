@@ -113,7 +113,7 @@ QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdi
     border: 2px solid {AKCENT};
 }
 
-QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QDateEdit:disabled {
     color: {TEKST_WYGASZONY};
     background-color: {POWIERZCHNIA};
     border-color: {OBRAMOWANIE};
