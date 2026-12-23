@@ -3422,6 +3422,61 @@ def test_zaliczka_z_p6_w_grudniu_liczy_okres_vat_z_wykonania(
     ).fetchone()[0] == "2026-12"
 
 
+def test_zaliczka_bez_daty_wykonania_po_wycofaniu_dostaje_okres_z_p6(
+    spolka_2026: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
+) -> None:
+    """Zaliczka wystawiona 25.11.2026 z P_6 = 10.12.2026. Stan sprzed wydania: wiersz rejestru ma okres
+    z daty wystawienia (2026-11), a `data_wykonania` jest pusta. Droga naprawy: storno dekretu, `ksiegi dekret wycofaj-vat`,
+    ponowne zadekretowanie. Zadekretowanie utrwala datę z P_6 przed zapisem wiersza, więc okres wiersza to 2026-12."""
+    cfg, conn = spolka_2026
+    fv_id = _zaliczka_z_ksef_2026(conn, sciezka_xml=_plik_p6(tmp_path, "2026-12-10"))
+
+    pierwszy = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zaliczka przed wydaniem"),
+        faktura_id=fv_id,
+        konto_kosztu=None,
+        konto_zaliczek=_KONTO_ZALICZEK,
+        termin=date(2026, 12, 24),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+    conn.execute("UPDATE faktura_zakupu SET data_wykonania = NULL WHERE id = ?", (fv_id,))
+    conn.execute("UPDATE rejestr_vat_zakup SET okres = '2026-11' WHERE faktura_zakupu_id = ?", (fv_id,))
+    conn.commit()
+    assert conn.execute("SELECT okres FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)).fetchone()[0] == "2026-11"
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("korekta zaliczki"),
+        dekret_id=pierwszy.dekret_id,
+        data_zaksiegowania=date(2026, 12, 28),
+        opis="Storno zaliczki FZ 1/2026",
+    )
+    _wycofaj_vat(cfg, conn, pierwszy.dekret_id)
+    assert _wiersze_vat(conn, fv_id) == 0
+
+    ponowny = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zaliczka po wycofaniu"),
+        faktura_id=fv_id,
+        konto_kosztu=None,
+        konto_zaliczek=_KONTO_ZALICZEK,
+        termin=date(2026, 12, 24),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+
+    assert ponowny.dekret_id != pierwszy.dekret_id
+    assert conn.execute("SELECT data_wykonania FROM faktura_zakupu WHERE id = ?", (fv_id,)).fetchone()[0] == "2026-12-10"
+    assert conn.execute("SELECT okres FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)).fetchone()[0] == "2026-12"
+    assert _wiersze_vat(conn, fv_id) == 1
+
+
 def test_zaliczka_z_prawem_bez_pliku_xml_odmawia_bez_dekretu_rejestru_i_daty(
     spolka_2026: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
 ) -> None:
