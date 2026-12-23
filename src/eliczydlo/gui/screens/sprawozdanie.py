@@ -540,6 +540,7 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_wynik.setText("")
         self._etykieta_stan.setText("")
         self._etykieta_werdykt.setText("")
+        self._etykieta_odmowy.setText("")
         self._etykieta_progi.setText("Kategoria jednostki: —")
         self._etykieta_pozycje.setText("")
         self._przycisk_odswiez.setEnabled(True)
