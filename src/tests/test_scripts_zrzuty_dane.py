@@ -377,24 +377,94 @@ def test_saldo_kasy_spolki_nigdy_nie_jest_ujemne(dane: ModuleType) -> None:
     assert saldo == Decimal("690.00")
 
 
-def test_ewidencja_wplat_i_pit36l_maja_rozne_kadry() -> None:
-    """Kadry ekranu Podatki: ewidencja wpłat przewija się do swojej sekcji, PIT-36L do swojego wyboru roku. Przewijanie
-    na dół ekranu dawało ten sam kadr dla obu, bo PIT-36L stoi w dolnej części ekranu, pod ewidencją."""
+@pytest.mark.parametrize(
+    ("nazwa_pliku", "funkcja", "ekran"),
+    (
+        ("zrzuty_gui.py", "_podatki_wypelnione", "Podatki"),
+        ("zrzuty_gui.py", "_vat_rejestry", "VAT i JPK"),
+        ("zrzuty_gui_spolka.py", "_czekaj_na_sprawozdanie", "Sprawozdanie finansowe"),
+    ),
+)
+def test_krok_okna_czeka_na_skutek_z_nazwa_ekranu(nazwa_pliku: str, funkcja: str, ekran: str) -> None:
+    """Po kliknięciu albo wejściu na ekran skrypt okna czeka na widoczny skutek przez `czekaj_na_ekran`, który przerywa
+    bieg błędem z nazwą ekranu. Stałe `_mieli` przed odczytem wyniku dawałoby kadr sprzed odpowiedzi wątku bazy."""
     funkcje = {
         wezel.name: wezel
-        for wezel in _drzewo_skryptu("zrzuty_gui.py").body
+        for wezel in _drzewo_skryptu(nazwa_pliku).body
         if isinstance(wezel, ast.FunctionDef)
     }
-    for nazwa, kotwica in (
-        ("_podatki_wypelnione", "ekran._wybor_rodzaju_wplaty"),
-        ("_podatki_pit36l", "ekran._selektor_rok_pit36l"),
-    ):
-        wywolania = [
-            wezel
-            for wezel in ast.walk(funkcje[nazwa])
-            if isinstance(wezel, ast.Call) and isinstance(wezel.func, ast.Name)
-        ]
-        assert "_przewin_na_dol" not in {w.func.id for w in wywolania}, nazwa
-        przewiniecia = [w for w in wywolania if w.func.id == "_przewin_do_widgetu"]
-        assert len(przewiniecia) == 1, nazwa
-        assert ast.unparse(przewiniecia[0].args[1]) == kotwica, nazwa
+    wywolania = [
+        wezel
+        for wezel in ast.walk(funkcje[funkcja])
+        if isinstance(wezel, ast.Call)
+        and isinstance(wezel.func, ast.Attribute)
+        and wezel.func.attr == "czekaj_na_ekran"
+    ]
+    assert len(wywolania) == 1, funkcja
+    assert ast.literal_eval(wywolania[0].args[0]) == ekran, funkcja
+    # Odmowa programu przerywa czekanie od razu. Bez przekazanego `odmowa=` każda odmowa czekałaby do limitu.
+    assert "odmowa" in {slowo.arg for slowo in wywolania[0].keywords}, funkcja
+
+
+def _funkcje(nazwa_pliku: str) -> dict[str, ast.FunctionDef]:
+    return {
+        wezel.name: wezel
+        for wezel in _drzewo_skryptu(nazwa_pliku).body
+        if isinstance(wezel, ast.FunctionDef)
+    }
+
+
+def test_podatki_przewija_do_ewidencji_wplat() -> None:
+    """Kadr ewidencji wpłat przewija się do jej pierwszego pola. Przewinięcie na sam dół ekranu pokazałoby sekcję
+    PIT-36L zamiast ewidencji, czyli kadr, który wyglądałby jak poprzedni."""
+    wywolania = [
+        wezel
+        for wezel in ast.walk(_funkcje("zrzuty_gui.py")["_podatki_wypelnione"])
+        if isinstance(wezel, ast.Call) and isinstance(wezel.func, ast.Name)
+    ]
+    assert "_przewin_na_dol" not in {w.func.id for w in wywolania}
+    przewiniecia = [w for w in wywolania if w.func.id == "_przewin_do_widgetu"]
+    assert len(przewiniecia) == 1
+    assert ast.unparse(przewiniecia[0].args[1]) == "ekran._wybor_rodzaju_wplaty"
+
+
+def test_ekrany_spolki_czeka_na_sprawozdanie_przed_zrzutem() -> None:
+    """Zrzut Sprawozdania powstaje dopiero po czekaniu. Czekanie dostaje listy odmów od chwili nawigacji (`odmowy`), więc
+    odmowa z okna dialogowego po kliknięciu też przerwie bieg."""
+    wywolania = [
+        wezel
+        for wezel in ast.walk(_funkcje("zrzuty_gui_spolka.py")["_ekrany"])
+        if isinstance(wezel, ast.Call) and isinstance(wezel.func, ast.Name)
+    ]
+    czekania = [w for w in wywolania if w.func.id == "_czekaj_na_sprawozdanie"]
+    zrzuty = [w for w in wywolania if w.func.id == "_zrzut"]
+    assert len(czekania) == 1
+    assert len(czekania[0].args) == 2
+    assert ast.unparse(czekania[0].args[1]) == "odmowy"
+    assert czekania[0].lineno < min(w.lineno for w in zrzuty)
+
+
+def test_skrypt_spolki_podmienia_okno_bledu_w_obu_modulach() -> None:
+    """`pokaz_blad_domenowy` jest podmieniony w `gui.dialogi` i w `gui.screens.sprawozdanie`. Ekran importuje funkcję po
+    nazwie, więc sama podmiana w `gui.dialogi` nie wystarcza, a jej brak zostawiałby modalne okno na offscreen."""
+    podmiany = sorted(
+        ast.unparse(wezel.targets[0])
+        for wezel in ast.walk(_funkcje("zrzuty_gui_spolka.py")["_wylacz_okna_bledow"])
+        if isinstance(wezel, ast.Assign) and isinstance(wezel.targets[0], ast.Attribute)
+    )
+    assert podmiany == [
+        "gui_dialogi.pokaz_blad_domenowy",
+        "modul_ekranu_sprawozdanie.pokaz_blad_domenowy",
+    ]
+    cialo = _drzewo_skryptu("zrzuty_gui_spolka.py").body
+    wywolanie_podmiany = next(
+        indeks
+        for indeks, wezel in enumerate(cialo)
+        if isinstance(wezel, ast.Expr) and ast.unparse(wezel.value) == "_wylacz_okna_bledow()"
+    )
+    start = next(
+        indeks
+        for indeks, wezel in enumerate(cialo)
+        if isinstance(wezel, ast.Expr) and ast.unparse(wezel.value) == "watek.start()"
+    )
+    assert wywolanie_podmiany < start

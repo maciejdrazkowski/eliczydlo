@@ -175,6 +175,11 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_polityka = QLabel("")
         self._etykieta_polityka.setProperty("rola", "podpis")
         self._etykieta_polityka.setWordWrap(True)
+        #: Powód odmowy wczytania, nad tabelami, tuż pod wyborem okresu. Pod tabelami odmowa była widoczna dopiero
+        #: po przewinięciu, a pusta tabela nie mówi, dlaczego jest pusta.
+        self._etykieta_odmowy = QLabel("")
+        self._etykieta_odmowy.setObjectName("sprawozdanie_odmowa")
+        self._etykieta_odmowy.setWordWrap(True)
 
         self._tabela_aktywa = _nowa_tabela()
         self._tabela_pasywa = _nowa_tabela()
@@ -258,6 +263,7 @@ class EkranSprawozdanie(QWidget):
         karta_glowna.dodaj(self._wybor_okresu)
         karta_glowna.dodaj(self._etykieta_okres)
         karta_glowna.dodaj(self._etykieta_polityka)
+        karta_glowna.dodaj(self._etykieta_odmowy)
         karta_glowna.dodaj(self._stos, 1)
         karta_glowna.dodaj(self._etykieta_wynik)
         karta_glowna.dodaj(self._etykieta_stan)
@@ -336,6 +342,7 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_wynik.setText("")
         self._etykieta_stan.setText("")
         self._etykieta_werdykt.setText("")
+        self._etykieta_odmowy.setText("")
         for tabela in (self._tabela_aktywa, self._tabela_pasywa, self._tabela_rzis):
             tabela.setRowCount(0)
 
@@ -372,6 +379,7 @@ class EkranSprawozdanie(QWidget):
         self._ustaw_wydruki(False)
         self._ustaw_dokumentacje(False)
         self._etykieta_werdykt.setText("")
+        self._etykieta_odmowy.setText("")
         self._zaslona.pokaz("Wczytywanie sprawozdania…")
         self._tryb_sprawozdania.append(reczne)
         self._kontekst.wyslij(
@@ -532,6 +540,7 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_wynik.setText("")
         self._etykieta_stan.setText("")
         self._etykieta_werdykt.setText("")
+        self._etykieta_odmowy.setText("")
         self._etykieta_progi.setText("Kategoria jednostki: —")
         self._etykieta_pozycje.setText("")
         self._przycisk_odswiez.setEnabled(True)
@@ -627,6 +636,9 @@ class EkranSprawozdanie(QWidget):
 
     def _pokaz(self, dane: DaneSprawozdania) -> None:
         self._dane = dane
+        # Udane wczytanie kasuje powód poprzedniej odmowy, także gdy okres jest pusty. Inaczej powód stałby nad
+        # tabelami, które właśnie się wypełniły.
+        self._etykieta_odmowy.setText("")
         if not dane.okres_nazwa:
             self._etykieta_okres.setText("Okres obrotowy: —")
             self._etykieta_polityka.setText("")
@@ -680,7 +692,11 @@ class EkranSprawozdanie(QWidget):
         if id_polecenia == _POL_SPRAWOZDANIE:
             # Kwoty z poprzedniego wczytania nie zostają pod powodem odmowy: ekran pokazuje tylko to, co wczytano.
             self._wyczysc_wynik()
-            self._etykieta_stan.setText(f"Nie udało się wczytać sprawozdania: {wyjatek}")
+            # Eksport i XML działają na `_dane`. Odmowa zostawia je wyłączone, bo sprawozdanie, na które by wskazywały,
+            # stoi już pod powodem odmowy.
+            self._dane = None
+            self._ustaw_wydruki(False)
+            self._etykieta_odmowy.setText(f"Nie udało się wczytać sprawozdania: {wyjatek}")
             # Powód odmowy ma stać sam: „Nie ma żadnego okresu” z wcześniejszego wejścia może być już nieprawdą.
             self._stos.setCurrentWidget(self._przewijanie)
         elif id_polecenia in (_POL_EKSPORT, _POL_XML):

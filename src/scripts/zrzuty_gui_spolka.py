@@ -49,6 +49,7 @@ import os
 import shutil
 import sys
 import tempfile
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -75,6 +76,8 @@ from eliczydlo.core import config as core_config  # noqa: E402
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core import kontekst as core_kontekst  # noqa: E402
 from eliczydlo.gui import styl  # noqa: E402
+import eliczydlo.gui.dialogi as gui_dialogi  # noqa: E402
+import eliczydlo.gui.screens.sprawozdanie as modul_ekranu_sprawozdanie  # noqa: E402
 from eliczydlo.gui.okno_glowne import OknoGlowne  # noqa: E402
 from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
@@ -84,6 +87,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi  # noqa: E402
 
 # Import bez kropki: `scripts/` nie jest pakietem (patrz `_zrzuty_stany.py`).
 import _zrzuty_dane  # noqa: E402
+import _zrzuty_kontrola  # noqa: E402
 import _zrzuty_sprzatanie  # noqa: E402
 
 ROK = _zrzuty_dane.ROK_SPOLKI
@@ -118,7 +122,7 @@ wynik = inicjacja.zaloz_podmiot(
 conn = db.polacz(wynik.sciezka_bazy)
 try:
     kontekst_zasiewu = _kontekst("zasiew ksiąg do zrzutu")
-    uslugi_ksiegi.otworz_okres_obrotowy(
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
         kontekst=kontekst_zasiewu,
         nazwa=f"Rok obrotowy {ROK}",
@@ -132,6 +136,31 @@ try:
     )
     uslugi_ksiegi.zasiej_plan_kont(
         conn, kontekst=kontekst_zasiewu, obowiazuje_od=date(ROK, 1, 1)
+    )
+    # Sprawozdanie i jego załącznik wymagają polityki rachunkowości (uchwała organu zatwierdzającego) i
+    # średniorocznego zatrudnienia: spółka nie ma kartoteki płac, więc liczy się oświadczenie kierownika. Obie
+    # rzeczy wpisuje ta sama usługa co okno i CLI; program ich nie zgaduje.
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_zasiewu,
+        obowiazuje_od=date(ROK, 1, 1),
+        uchwala_data=date(ROK - 1, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        conn,
+        kontekst=kontekst_zasiewu,
+        okres_id=okres_id,
+        zatrudnienie=Decimal("2"),
+        oswiadczyl=OSOBA_ODPOWIEDZIALNA,
+        dzien=date(ROK, 12, 31),
     )
     for dzien, opis, pozycje in _zrzuty_dane.DEKRETY_SPOLKI:
         uslugi_ksiegi.zaksieguj_dekret(
@@ -182,6 +211,40 @@ def _mieli(razy: int = 30) -> None:
         app.processEvents()
 
 
+#: Odmowy domenowe, które `_wylacz_okna_bledow` zamiast okna zapisało. Czekanie po kroku czyta z tej listy tylko to,
+#: co przyszło po jego otwarciu (patrz `_odmowy_od_teraz`).
+_ODMOWY: list[str] = []
+
+
+def _wylacz_okna_bledow() -> None:
+    """Odmowy domenowe nie otwierają okna modalnego. `QMessageBox.exec` w trybie offscreen nigdy nie wraca, więc bez tej
+    podmiany krok z odmową zawieszałby bieg do limitu zlecenia. Ten sam mechanizm co w `zrzuty_gui.py`. `gui.screens.
+    sprawozdanie` importuje `pokaz_blad_domenowy` po nazwie, więc podmiana w `gui.dialogi` go nie dosięga: podmieniamy oba."""
+
+    def _wypisz(rodzic: QWidget | None, wyjatek: BaseException) -> None:
+        # Nazwa parametru MUSI się zgadzać z `pokaz_blad_domenowy`, tak jak w `zrzuty_gui.py`.
+        del rodzic
+        _ODMOWY.append(str(wyjatek))
+        print(f"  (komunikat pominięty) {type(wyjatek).__name__}: {wyjatek}")
+
+    gui_dialogi.pokaz_blad_domenowy = _wypisz
+    modul_ekranu_sprawozdanie.pokaz_blad_domenowy = _wypisz
+
+
+def _odmowy_od_teraz() -> Callable[[], str]:
+    """Odmowy, które przyjdą od tego miejsca, jako jeden tekst. Licznik zapisany przed zleceniem, żeby odmowa z
+    wcześniejszego kroku nie trafiła do czekania na ten krok."""
+    poczatek = len(_ODMOWY)
+    return lambda: "; ".join(_ODMOWY[poczatek:])
+
+
+def _przerwij(blad: RuntimeError) -> None:
+    """Krok bez skutku przerywa bieg. Kadr bez treści nie może trafić do katalogu wyjściowego, więc pętla
+    zdarzeń kończy się kodem 1, a sprzątanie na końcu modułu nie rusza katalogu."""
+    print(f"PRZERWANE: {blad}", file=sys.stderr)
+    app.exit(1)
+
+
 def _zrzut(widget, nazwa: str) -> None:
     plik = WYJSCIE / f"{nazwa}.png"
     widget.grab().save(str(plik))
@@ -218,12 +281,49 @@ def _gotowy() -> None:
     QTimer.singleShot(1500, lambda: _ekrany(okno))
 
 
+def _odmowa_sprawozdania(ekran) -> str:
+    """Powód, dla którego ekran nie ma okresu: odmowa usługi (`_etykieta_odmowy`) albo brak okresu obrotowego, który
+    ekran pokazuje na `_etykieta_stan` przy pustym stanie. Pusty tekst to brak odmowy."""
+    if ekran._dane is not None and not ekran._dane.okres_nazwa:
+        return ekran._etykieta_stan.text()
+    return ekran._etykieta_odmowy.text()
+
+
+def _czekaj_na_sprawozdanie(okno, odmowy_zlecenia: Callable[[], str]) -> None:
+    """Ekran Sprawozdanie czeka, aż wczytanie da okres obrotowy i aż włączą się przyciski, które od niego zależą: lista
+    okresów i dokumentacja polityki. Oba wyniki przychodzą osobno, więc sam bilans to za mało. `_dane` zeruje każde
+    wczytanie, więc nie łapie starego wyniku. Odmowa, która przyszła po otwarciu ekranu, przerywa czekanie od razu,
+    z treścią i nazwą ekranu."""
+    ekran = next(w for w in okno.findChildren(QWidget) if type(w).__name__ == "EkranSprawozdanie")
+
+    def odmowa() -> str:
+        return "; ".join(t for t in (odmowy_zlecenia(), _odmowa_sprawozdania(ekran)) if t)
+
+    _zrzuty_kontrola.czekaj_na_ekran(
+        "Sprawozdanie finansowe",
+        "wczytywanie sprawozdania nie dało okresu obrotowego",
+        lambda: ekran._dane is not None
+        and bool(ekran._dane.okres_nazwa)
+        and ekran._wybor_okresu.count() > 0
+        and ekran._przycisk_dokumentacja.isEnabled(),
+        app.processEvents,
+        odmowa=odmowa,
+    )
+
+
 def _ekrany(okno) -> None:
     global _SUKCES
     for numer in range(okno._nawigacja.count()):
         nazwa = okno._nawigacja.item(numer).text()
+        odmowy = _odmowy_od_teraz()
         okno._nawigacja.setCurrentRow(numer)
         _mieli(40)
+        if nazwa == "Sprawozdanie finansowe":
+            try:
+                _czekaj_na_sprawozdanie(okno, odmowy)
+            except RuntimeError as blad:
+                _przerwij(blad)
+                return
         if nazwa == "Plan kont":
             _plan_kont_od_rozrachunkow(okno)
         bezpieczna = nazwa.lower().replace(" ", "-").translate(_BEZ_OGONKOW)
@@ -253,6 +353,7 @@ def _blad_startu(wyjatek: object) -> None:
     app.quit()
 
 
+_wylacz_okna_bledow()
 watek.gotowy.connect(_gotowy)
 watek.blad_startu.connect(_blad_startu)
 watek.start()
