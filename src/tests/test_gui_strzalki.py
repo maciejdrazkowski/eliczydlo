@@ -30,6 +30,9 @@ import re
 from pathlib import Path
 
 import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+
 from PySide6.QtCore import QDate, QRect, QSize
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import (
