@@ -57,6 +57,7 @@ from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kursy import nbp
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi.model import OkresObrotowy
@@ -256,6 +257,52 @@ def zapisz_nkup_bez_dra(
         podstawa_prawna=podstawa_prawna,
         dekret_id=dekret_id,
     )
+
+
+def sprawdz_dekret_reczny(
+    conn: sqlite3.Connection,
+    *,
+    okres_id: int,
+    rodzaj: RodzajRoznicy,
+    dekret_id: int | None,
+    podstawa_prawna: str,
+) -> None:
+    """Odmowa ręcznej korekty z numerem dekretu, zanim cokolwiek trafi do ewidencji. Numer dotyczy wyłącznie nkup
+    z odpisu samochodu, więc przy innym rodzaju odmawia. Dekret musi istnieć, nie może być stornowany ani sam stornem,
+    musi należeć do podanego okresu, a przy podstawie limitu odpisu nie może mieć już takiego nkup (drugi dodałby tę
+    samą kwotę do dochodu). Automatyczne ścieżki (odpis, płace, DRA) tej funkcji nie wołają."""
+    if dekret_id is None:
+        return
+    if rodzaj != "nkup":
+        raise NieprawidloweDaneError(
+            "Numer dekretu odpisu dotyczy wyłącznie rodzaju nkup: tylko nkup z limitu odpisu wiąże się z dekretem. "
+            "Dla innego rodzaju pole dekretu zostaje puste.",
+            kod="cit.roznica",
+        )
+    dekret = ksiegi_dziennik.dekret(conn, dekret_id)
+    if dekret is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma dekretu o numerze {dekret_id}, więc nkup nie ma do czego się wiązać.", kod="cit.roznica"
+        )
+    if dekret["status"] == "stornowany" or dekret["storno_do_dekretu_id"] is not None:
+        raise NieprawidloweDaneError(
+            f"Dekret nr {dekret_id} jest stornowany albo sam jest stornem, więc nkup nie ma do czego się wiązać.",
+            kod="cit.roznica",
+        )
+    if dekret["okres_id"] != okres_id:
+        raise NieprawidloweDaneError(
+            f"Dekret nr {dekret_id} należy do innego okresu obrotowego niż wybrany, a nkup wchodzi do ewidencji "
+            "okresu, w którym jest dekret.",
+            kod="cit.roznica",
+        )
+    if podstawa_prawna == ksiegi_model.PODSTAWA_NKUP_LIMIT_ODPISU and conn.execute(
+        "SELECT 1 FROM roznica_podatkowa WHERE dekret_id = ? AND rodzaj = 'nkup' AND podstawa_prawna = ? LIMIT 1",
+        (dekret_id, podstawa_prawna),
+    ).fetchone() is not None:
+        raise NieprawidloweDaneError(
+            f"Dekret nr {dekret_id} ma już nkup z limitu odpisu. Drugi dodałby tę samą kwotę do dochodu dwa razy.",
+            kod="cit.roznica",
+        )
 
 
 #: Rodzaje kosztu samochodu osobowego, którego program nie policzy bez danych człowieka:

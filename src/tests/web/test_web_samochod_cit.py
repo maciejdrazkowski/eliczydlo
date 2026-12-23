@@ -71,15 +71,15 @@ def test_leasing_bez_danych_na_stronie_odmawia_bez_wiersza(
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
 
 
-def _zasiej_skladnik(conn, *, kst: str) -> int:
-    """Składnik przyjęty wprost (jak w `test_cit_samochod_limit`): wartość 100 000 zł, stawka 20 %."""
+def _zasiej_skladnik(conn, *, kst: str, wartosc: str = "100000") -> int:
+    """Składnik przyjęty wprost (jak w `test_cit_samochod_limit`): domyślnie wartość 100 000 zł, stawka 20 %."""
     cur = conn.execute(
         """
         INSERT INTO srodek_trwaly (
             nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna, rodzaj_skladnika
         ) VALUES (?, ?, ?, ?, ?, 'srodek_trwaly')
         """,
-        ("Składnik testowy", kst, f"{ROK}-03-01", "100000", "0.20"),
+        ("Składnik testowy", kst, f"{ROK}-03-01", wartosc, "0.20"),
     )
     conn.commit()
     srodek_id = int(cur.lastrowid or 0)
@@ -141,7 +141,10 @@ def test_dane_samochodu_na_innym_skladniku_odmawiaja_409_i_nic_nie_zapisuja(
         },
     )
     assert odp.status_code == 409
-    assert f"Składnik {srodek_id} nie jest samochodem osobowym (KŚT 741)" in html.unescape(odp.text)
+    assert (
+        f"Napęd dotyczy samochodu osobowego (KŚT 741 albo 745 z odpowiedzią osobowy). Składnik {srodek_id} nim nie jest."
+        in html.unescape(odp.text)
+    )
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly WHERE naped_samochodu IS NOT NULL") == 0
     assert liczba(
         baza_ksiegowa,
@@ -175,3 +178,53 @@ def test_dane_samochodu_nieistniejacego_skladnika_404_i_nic_nie_zapisuje(
         baza_ksiegowa,
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ustawienie_danych_samochodu'",
     ) == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("ustaw_dane_samochodu")
+def test_naped_na_karcie_pokazuje_zdanie_o_odpisach_sprzed_limitu(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Składnik KŚT 745 za 300 000 zł z odpisem sprzed limitu (bez nkup i bez napędu): po zapisie napędu strona
+    pokazuje zdanie z miesiącem i kwotą do dopisania. Ręcznie: 300 000 × 0,20 / 12 = 5 000 zł; udział 225 000 / 300 000
+    = 0,75; koszt 3 750 zł; nkup 1 250 zł."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    srodek_id = _zasiej_skladnik(baza_ksiegowa, kst="745", wartosc="300000")
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("dane samochodu"),
+        srodek_trwaly_id=srodek_id,
+        emisja_co2=None,
+        naped="elektryczny",
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("odpis"),
+        srodek_trwaly_id=srodek_id,
+        miesiac=f"{ROK}-04",
+    )
+    # Stan 0.1.0: napęd i odpowiedź wracają do NULL, nkup nie istnieje.
+    baza_ksiegowa.execute(
+        "UPDATE srodek_trwaly SET naped_samochodu = NULL, emisja_co2 = NULL, samochod_osobowy = NULL WHERE id = ?",
+        (srodek_id,),
+    )
+    baza_ksiegowa.execute("DELETE FROM roznica_podatkowa WHERE rodzaj = 'nkup'")
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/srodki-trwale/samochod",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "id": str(srodek_id),
+            "naped": "elektryczny",
+            "emisja_co2": "",
+        },
+    )
+
+    assert odp.status_code == 200
+    tekst = html.unescape(odp.text)
+    assert "Zapisano napęd elektryczny i emisję CO2 samochodu." in tekst
+    assert f"Odpisy za {ROK}-04 (1250,00 zł)" in tekst
+    assert "łącznie 1250,00 zł" in tekst
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0

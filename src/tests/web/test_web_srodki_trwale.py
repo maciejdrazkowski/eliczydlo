@@ -680,13 +680,40 @@ def test_formularz_napedu_pokazuje_sie_dla_745_z_kategoria(klient, konto, zegar,
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
     assert 'action="/srodki-trwale/samochod"' in strona
     _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
+    assert "Bez tych danych odpis od samochodu nie zostanie zaksięgowany" in strona
+    assert "takiej zmiany nie da się cofnąć" not in strona
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_formularz_napedu_nie_pokazuje_sie_dla_745_bez_kategorii(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
-    # KŚT 745 z odpowiedzią „nie_osobowy” to pojazd spoza limitu osobowego: ciężarówka (stawka 14 %) nie jest
-    # samochodem osobowym, więc formularza napędu nie ma. Dane fikcyjne: 6 000 zł.
+def test_formularz_napedu_pokazuje_sie_dla_745_nieosobowy_bez_odpisow(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # KŚT 745 z odpowiedzią „nie_osobowy” bez odpisów: zmiana odpowiedzi na osobowy nie cofa żadnego kosztu w księgach,
+    # więc formularz napędu ma się pokazać (ta sama reguła co odmowa zapisu, `naped_samochodu_do_wpisu`). Dane fikcyjne: 6 000 zł.
     srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Ciężarówka elektryczna", kst="745", stawka="14", kategoria="nie_osobowy")
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    assert 'action="/srodki-trwale/samochod"' in strona
+    _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
+    # Przy „nieosobowy” zdanie nad formularzem mówi, że zapis jest nieodwracalny, a nie to, że bez danych odpisu nie ma.
+    assert "Ten formularz wypełnia się tylko, gdy samochód jest jednak osobowy" in strona
+    assert "takiej zmiany nie da się cofnąć" in strona
+    assert "Bez tych danych odpis od samochodu nie zostanie zaksięgowany" not in strona
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_formularz_napedu_nie_pokazuje_sie_dla_745_nieosobowy_z_odpisami(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Odpis od „nie_osobowy” nie ma limitu, więc księguje się bez napędu. Gdy odpis jest w księgach, zmiana odpowiedzi
+    # zmieniłaby koszt odpisu, a storno nie ma, więc formularza napędu nie ma. Dane fikcyjne: 6 000 zł, odpis luty.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Ciężarówka elektryczna", kst="745", stawka="14", kategoria="nie_osobowy")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(ROK, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=_kontekst(ustawienia), obowiazuje_od=date(ROK, 1, 1))
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), srodek_trwaly_id=srodek, stawka=Decimal("0.14")
+    )
+    polecenia.zaksieguj_odpis(ustawienia.cfg, baza_ksiegowa, srodek, f"{ROK}-02", kontekst=_kontekst(ustawienia))
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
     zaloguj(klient, zegar)
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
     assert 'action="/srodki-trwale/samochod"' not in strona

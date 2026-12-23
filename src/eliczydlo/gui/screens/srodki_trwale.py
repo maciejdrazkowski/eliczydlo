@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
 
     QDialog,
@@ -433,11 +434,13 @@ class EkranSrodkiTrwale(QWidget):
             self.odswiez()
         elif id_polecenia == _POL_SAMOCHOD:
             self._ustaw_zajety(False)
-            QMessageBox.information(
-                self,
-                "Dane samochodu",
-                "Zapisano rodzaj napędu i emisję CO2. Odpis od samochodu liczy się z tych danych.",
-            )
+            komunikat = "Zapisano rodzaj napędu i emisję CO2. Odpis od samochodu liczy się z tych danych."
+            if isinstance(wynik, str):
+                # Zdanie z usługi: odpisy zaksięgowane przed napędem, których nadwyżka wymaga dopisania.
+                komunikat = f"{komunikat} {wynik}"
+            okno = QMessageBox(QMessageBox.Icon.Information, "Dane samochodu", komunikat, QMessageBox.StandardButton.Ok, self)
+            okno.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            okno.exec()
         elif id_polecenia == _POL_ZMIEN_STAWKE:
             self._ustaw_zajety(False)
             QMessageBox.information(

@@ -26,7 +26,6 @@ from fastapi.responses import Response
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
-from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir.srodki_trwale import (
     POWODY_INNEGO_ZBYCIA,
     PRZYCZYNY_ZBYCIA,
@@ -195,6 +194,11 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         # który bywa już zaksięgowany, więc nie nadaje się na sugestię przy księgowaniu.
         nastepna = next((p for p in plan if not p.zaksiegowany), None)
         brak_raty = "wszystkie raty zaksięgowane" if plan else "brak raty w planie"
+        # Napęd i CO2 są danymi samochodu osobowego tylko w księgach handlowych (CIT, art. 16 ust. 1 pkt 4).
+        # Tor rozstrzyga tu strona, a o tym, czy składnik przyjmuje napęd i co o nim napisać, rozstrzyga usługa.
+        przypis_napedu = (
+            polecenia.przypis_naped_samochodu(kon.conn, cel.id) if prowadzi_ksiegi_handlowe(kon.cfg) else None
+        )
         widok["wybrany"] = {
             "id": str(cel.id),
             "nazwa": cel.nazwa,
@@ -203,13 +207,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
             "zbyty": cel.data_zbycia is not None,
             "data_zbycia": cel.data_zbycia or "",
             "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",
-            # Napęd i CO2 są danymi samochodu osobowego tylko w księgach handlowych (CIT, art. 16 ust. 1 pkt 4).
-            # Ta sama funkcja co usługa odpisu: KŚT 741 zawsze, KŚT 745 z kategorią albo z odpowiedzią „osobowy”.
-            # Bez odpowiedzi (None) formularz też się pokazuje, bo odmowa odpisu właśnie prosi o podanie napędu.
-            "pokaz_naped_samochodu": (
-                kst_slownik.odpowiedz_samochod_osobowy(cel.kst, cel.kategoria_samochodu, cel.samochod_osobowy) is not False
-                and prowadzi_ksiegi_handlowe(kon.cfg)
-            ),
+            "pokaz_naped_samochodu": przypis_napedu is not None,
+            "przypis_naped_samochodu": przypis_napedu or "",
         }
         widok["plan"] = [
             {
@@ -465,7 +464,7 @@ def ustaw_dane_samochodu(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            polecenia.ustaw_dane_samochodu(
+            zdanie = polecenia.ustaw_dane_samochodu(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: dane samochodu środka {srodek}"),
@@ -473,7 +472,8 @@ def ustaw_dane_samochodu(
                 emisja_co2_tekst=emisja_co2,
                 naped=naped,
             )
-            return {"tekst": f"Zapisano napęd {naped} i emisję CO2 samochodu."}
+            tekst = f"Zapisano napęd {naped} i emisję CO2 samochodu."
+            return {"tekst": tekst if zdanie is None else f"{tekst} {zdanie}"}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

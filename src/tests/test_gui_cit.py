@@ -739,6 +739,67 @@ def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_
         watek.wait()
 
 
+def test_korekta_z_okna_przekazuje_numer_dekretu_odpisu(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Pole „Numer dekretu odpisu” idzie do adaptera jako `dekret_id`, a puste pole daje `None`. Ten sam numer
+    wypisuje zdanie po zapisie napędu, więc okno nie zgaduje dekretu, tylko przekazuje to, co wpisał właściciel."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
+        _wypelnij_nkup(ekran, data="2027-01-15", dra="")
+
+        wolania: list[dict] = []
+
+        def _spy_adapter(cfg, conn, *, kontekst, **kwargs):
+            wolania.append(kwargs)
+            return 78
+
+        monkeypatch.setattr(polecenia, "dodaj_roznice_cit", _spy_adapter)
+
+        ekran._pole_dekret_odpisu.setText("123")
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_ROZNICA_DODAJ, cit_modul._POL_ROZNICE, timeout=10000
+        ):
+            ekran._ujmij_korekte()
+        assert wolania[-1]["dekret_id"] == 123
+
+        # Po udanym zapisie okno czyści formularz, więc drugi zapis wymaga ponownego wypełnienia; pole dekretu zostaje puste.
+        _wypelnij_nkup(ekran, data="2027-01-15", dra="")
+        ekran._pole_dekret_odpisu.clear()
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_ROZNICA_DODAJ, cit_modul._POL_ROZNICE, timeout=10000
+        ):
+            ekran._ujmij_korekte()
+        assert wolania[-1]["dekret_id"] is None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_pole_dekretu_odpisu_dziala_tylko_przy_nkup(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Pole „Numer dekretu odpisu” jest aktywne tylko przy rodzaju nkup, tak jak pole DRA. Przy innym rodzaju
+    nie idzie do adaptera, więc okno nie wysyła numeru, którego nie widać jako ważnego."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
+        ekran._wybor_rodzaju.setCurrentIndex(ekran._wybor_rodzaju.findData("nkup"))
+        assert ekran._pole_dekret_odpisu.isEnabled()
+        ekran._wybor_rodzaju.setCurrentIndex(ekran._wybor_rodzaju.findData("koszt_podatkowy_spoza_ksiag"))
+        assert not ekran._pole_dekret_odpisu.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_roznice_pokazuja_okres_wybrany_na_liscie(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):
@@ -825,6 +886,8 @@ def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
             # Pola z formularza korekty (charakter przychodu, rok ujęcia K_6) bez wyboru są puste.
             "charakter": None,
             "rok_ujecia_w_ksiegach": None,
+            # Pole numeru dekretu odpisu jest puste, więc adapter dostaje None.
+            "dekret_id": None,
         }
         assert "nr 42" in ekran._etykieta_roznica_stan.text()
         assert ekran._pole_roznica_data.text() == ""

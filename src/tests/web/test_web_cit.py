@@ -310,6 +310,71 @@ def test_nkup_bez_dra_na_stronie_zapisuje_zwykla_korekte(
 
 @SPOLKA
 @pokrywa_mutacje("dodaj_roznice_cit")
+def test_nkup_z_numerem_dekretu_na_stronie_wiaze_wiersz_z_dekretem(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Pole „Numer dekretu odpisu” idzie do `dekret_id` wiersza nkup, ten sam numer, który wypisuje zdanie po zapisie
+    napędu. Dekret testowy: 1 000,00 zł, 200 Wn / 700 Ma, bo wiersz różnicy tylko wskazuje dekret, nie liczy go."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    uslugi_ksiegi.zaksieguj_dekret(
+        baza_ksiegowa,
+        kontekst=_kontekst(ustawienia),
+        data_operacji=date(ROK, 3, 10),
+        data_zaksiegowania=date(ROK, 3, 10),
+        opis="Dekret testowy",
+        pozycje=[
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("1000")),
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000")),
+        ],
+    )
+    dekret_id = baza_ksiegowa.execute("SELECT max(id) FROM dekret").fetchone()[0]
+    odp = klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(okres_id, csrf=csrf_sesji, dekret=str(dekret_id)),
+    )
+    assert odp.status_code == 200
+    assert liczba(
+        baza_ksiegowa,
+        f"SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup' AND dekret_id = {dekret_id}",
+    ) == 1
+
+
+@SPOLKA
+@pokrywa_mutacje("dodaj_roznice_cit")
+@pytest.mark.parametrize("dekret", ["0", "-3", "abc"])
+def test_numer_dekretu_nie_dodatni_na_stronie_odmawia_400_bez_wiersza(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, dekret
+):
+    """Numer dekretu musi być dodatnią liczbą całkowitą albo pusty. Inne wartości odrzuca strona, zanim dotknie tokenu
+    i bazy, więc nie zostaje ani wiersz, ani zużyty token."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(okres_id, csrf=csrf_sesji, dekret=dekret),
+    )
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("dodaj_roznice_cit")
+def test_nkup_z_nieistniejacym_dekretem_na_stronie_odmawia_zdaniem_bez_wiersza(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Literówka w numerze dekretu odpisu to odmowa z czytelnym zdaniem pod formularzem, a nie „Błąd programu”. Nic się
+    nie zapisuje: ani wiersz nkup, ani zużyty token."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(okres_id, csrf=csrf_sesji, dekret="999999"),
+    )
+    assert odp.status_code == 409
+    assert "Nie ma dekretu o numerze 999999" in html.unescape(odp.text)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("dodaj_roznice_cit")
 def test_korekta_na_stronie_zapisuje_wiersz_i_dziennik(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):

@@ -8285,6 +8285,13 @@ def dodaj_roznice_cit(
         ) from None
     kwota = parsuj_kwote(kwota_tekst)
     numer_dra = (dra or "").strip() or None
+    uslugi_cit.sprawdz_dekret_reczny(
+        conn,
+        okres_id=okres_obrotowy_id,
+        rodzaj=rodzaj_roznicy,
+        dekret_id=dekret_id,
+        podstawa_prawna=podstawa_prawna.strip(),
+    )
     if numer_dra is not None and rodzaj_roznicy != "nkup":
         raise NieprawidloweDaneError(
             "Okres DRA dotyczy wyłącznie rodzaju nkup: wiąże się tylko z nkup składek płatnika.",
@@ -8346,6 +8353,12 @@ def _emisja_co2(tekst: str) -> int | None:
     return int(surowy)
 
 
+def przypis_naped_samochodu(conn: sqlite3.Connection, srodek_trwaly_id: int) -> str | None:
+    """Zdanie nad formularzem napędu na karcie składnika, `None` bez formularza. Reguła i treść są w usłudze
+    (`uslugi.ksiegi.przypis_formularza_napedu`), a ten adapter tylko je przekazuje."""
+    return uslugi_ksiegi.przypis_formularza_napedu(conn, srodek_trwaly_id)
+
+
 def ustaw_dane_samochodu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -8354,10 +8367,11 @@ def ustaw_dane_samochodu(
     srodek_trwaly_id: int,
     emisja_co2_tekst: str,
     naped: str,
-) -> None:
+) -> str | None:
     """Rodzaj napędu i emisja CO2 samochodu spółki dla okna i strony (CLI woła tę samą
-    funkcję domenową wprost). Emisja przychodzi jako napis i jest parsowana tutaj."""
-    uslugi_ksiegi.ustaw_dane_samochodu(
+    funkcję domenową wprost). Emisja przychodzi jako napis i jest parsowana tutaj. Zwraca gotowe
+    zdanie o odpisach do dopisania w ewidencji różnic albo `None`."""
+    return uslugi_ksiegi.ustaw_dane_samochodu(
         conn,
         kontekst=kontekst,
         srodek_trwaly_id=srodek_trwaly_id,

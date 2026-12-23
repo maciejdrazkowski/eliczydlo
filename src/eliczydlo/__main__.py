@@ -1981,7 +1981,7 @@ def _polecenie_ksiegi_amortyzacja_samochod(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_ksiegi.ustaw_dane_samochodu(
+        zdanie = uslugi_ksiegi.ustaw_dane_samochodu(
             conn,
             kontekst=_kontekst(cfg, f"ksiegi amortyzacja samochod {args.srodek}"),
             srodek_trwaly_id=args.srodek,
@@ -1994,6 +1994,8 @@ def _polecenie_ksiegi_amortyzacja_samochod(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Składnik {args.srodek}: napęd {args.naped}, emisja CO2 {args.emisja_co2 or 'brak'} g/km.")
+    if zdanie is not None:
+        print(zdanie)
     return 0
 
 
