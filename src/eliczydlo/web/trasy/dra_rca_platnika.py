@@ -22,7 +22,7 @@ from fastapi.responses import Response
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import uruchom
+from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, SKROT_SHA256, odmowa_xml
 from eliczydlo.web.okres_miesiaca import (
@@ -391,7 +391,7 @@ def zasilek_zus_platnika(
     """Zasiłek do ZUSRSA za miesiąc choroby (zasiłek płatnika: za miesiąc należności): ta sama usługa co `place zasilek-zus dodaj`
     i okno. Kod domyślnie 313; pola 312, wariant 311/319 i przypadek art. 31 idą z formularza. Napisy idą
     prosto do usługi; odmowa wraca jako komunikat."""
-    okres_formularza(okres)
+    okres_napis = okres_formularza(okres)
     id_umowy = _id_umowy(umowa_id)
     operacje.sprawdz_token(token_operacji)
     kod = kod_swiadczenia.strip() or polecenia.KOD_ZASILKU_ZUS
@@ -399,7 +399,7 @@ def zasilek_zus_platnika(
     bezrobotny = _tak_nie_albo_brak(pobiera_zasilek_bezrobotnych)
     with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             zapis = polecenia.dodaj_nieobecnosc_zus_rsa(
                 kon.cfg,
                 kon.conn,
@@ -437,7 +437,7 @@ def zasilek_zus_platnika(
                 if wpis.zrodlo == "zus" and wpis.id == id_zasilku and wpis.korekta
             ]
             tekst = f"Dopisano zasiłek ZUS nr {id_zasilku} za {miesiac}." + "".join(f" KOREKTA: {k}" for k in korekty)
-            return {"tekst": " ".join([tekst, *zapis.uwagi])}
+            return {"tekst": " ".join([tekst, *zapis.uwagi]), "ostrzezenia": bool(korekty or zapis.uwagi)}
 
         # Odmowa przed zapisem zwalnia token, więc poprawione pole wysłane tym samym tokenem się wykonuje.
         wynik, stan = operacje.jednorazowo(
@@ -448,7 +448,7 @@ def zasilek_zus_platnika(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Zasiłek ZUS płatnika", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_zapisu(request, "Zasiłek ZUS płatnika", okres_napis, wynik, stan)
 
 
 @router.post(f"{EKRAN.sciezka}/wniosek-wyrownania")
@@ -462,12 +462,12 @@ def wniosek_wyrownania_platnika(
 ) -> Response:
     """Wniosek o wyrównanie do 100 % za miesiąc bez nowego zasiłku 311: ta sama usługa co `place zasilek-zus
     wniosek-wyrownania` i okno. Napisy idą prosto do usługi; odmowa wraca jako komunikat."""
-    okres_formularza(okres)
+    okres_napis = okres_formularza(okres)
     id_umowy = _id_umowy(umowa_id)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             wynik = polecenia.zloz_wniosek_wyrownania_macierzynskiego(
                 kon.cfg,
                 kon.conn,
@@ -476,7 +476,7 @@ def wniosek_wyrownania_platnika(
                 data_porodu_tekst=data_porodu.strip(),
                 kontekst=kon.kontekst(f"strona: wniosek o wyrównanie za {miesiac_naleznosci.strip()}"),
             )
-            return {"tekst": " ".join([wynik.komunikat, *wynik.uwagi])}
+            return {"tekst": " ".join([wynik.komunikat, *wynik.uwagi]), "ostrzezenia": bool(wynik.uwagi)}
 
         # Odmowa przed zapisem zwalnia token, jak przy zasiłku: poprawione pole wysłane tym tokenem się wykonuje.
         wynik, stan = operacje.jednorazowo(
@@ -487,7 +487,7 @@ def wniosek_wyrownania_platnika(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Wniosek o wyrównanie do 100 %", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_zapisu(request, "Wniosek o wyrównanie do 100 %", okres_napis, wynik, stan)
 
 
 @router.post(f"{EKRAN.sciezka}/wniosek-wyrownania/usun")
@@ -502,14 +502,15 @@ def usun_wniosek_wyrownania_platnika(
     okres_napis = okres_formularza(okres)
     id_wniosku = _id_wpisu(nieobecnosc_id)
 
-    def wykonaj(kon: KontekstEkranu) -> str:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         zapis = polecenia.usun_wniosek_wyrownania(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: cofnięcie wniosku o wyrównanie nr {id_wniosku}"),
             wniosek_id=id_wniosku,
         )
-        return " ".join([f"Cofnięto wniosek o wyrównanie nr {id_wniosku}.", *zapis.uwagi])
+        linia = " ".join([f"Cofnięto wniosek o wyrównanie nr {id_wniosku}.", *zapis.uwagi])
+        return Wynik(linie=(linia,), ostrzezenia=bool(zapis.uwagi))
 
     return uruchom(
         request,
@@ -521,6 +522,21 @@ def usun_wniosek_wyrownania_platnika(
         odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
         odswiez_sam=True,
         odmowa_zwalnia_token=True,
+    )
+
+
+def _odpowiedz_zapisu(request: Request, tytul: str, okres: str, wynik: dict[str, Any], stan: str) -> Response:
+    """Wynik zapisu na tym ekranie. Ostrzeżenie (plik DRA, którego nazwy nie udało się zmienić, albo KOREKTA)
+    zostaje na ekranie z odsyłaczem „Odśwież widok”, bo `HX-Refresh` zgubiłby je przed przeczytaniem.
+    Czyste potwierdzenie przeładowuje widok, jak dotąd."""
+    ostrzezenia = bool(wynik.get("ostrzezenia"))
+    return odpowiedz_wyniku(
+        request,
+        tytul,
+        wynik,
+        stan,
+        odswiez_widok=not ostrzezenia,
+        odswiez=f"{EKRAN.sciezka}?okres={okres}" if ostrzezenia else "",
     )
 
 
@@ -577,7 +593,7 @@ def usun_nieobecnosc_zus(
     okres_napis = okres_formularza(okres)
     id_wpisu = _id_wpisu(nieobecnosc_id)
 
-    def wykonaj(kon: KontekstEkranu) -> str:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         sprawdzenia = [
             wpis.po_usunieciu
             for wpis in polecenia.nieobecnosci_miesiaca_dra(
@@ -591,7 +607,9 @@ def usun_nieobecnosc_zus(
             kontekst=kon.kontekst(f"strona: usunięcie zasiłku ZUS nr {id_wpisu}"),
             nieobecnosc_id=id_wpisu,
         )
-        return " ".join([f"Usunięto zasiłek ZUS nr {id_wpisu} z ZUSRSA.", *sprawdzenia, *zapis.uwagi])
+        linia = " ".join([f"Usunięto zasiłek ZUS nr {id_wpisu} z ZUSRSA.", *sprawdzenia, *zapis.uwagi])
+        # Sprawdzenie po usunięciu (np. DRA złożona poza programem) i uwagi o plikach to ostrzeżenia z zapisu.
+        return Wynik(linie=(linia,), ostrzezenia=bool(sprawdzenia or zapis.uwagi))
 
     return uruchom(
         request,

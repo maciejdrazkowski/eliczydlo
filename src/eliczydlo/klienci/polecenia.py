@@ -8082,7 +8082,7 @@ def usun_liste_plac(
     kontekst: Kontekst,
     lista_id: int,
 ) -> uslugi_place.WynikZmiany:
-    """Usuwa robącą listę płac: ta sama funkcja co CLI `place lista usun`, okno i strona."""
+    """Usuwa roboczą listę płac: ta sama funkcja co CLI `place lista usun`, okno i strona."""
     return uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 

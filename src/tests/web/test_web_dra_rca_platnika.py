@@ -454,6 +454,8 @@ def test_strona_zasilek_zus_po_zlozeniu_dra_pokazuje_korekte(klient, csrf_sesji,
     tekst = tekst_strony(odp)
     assert "KOREKTA: Anna Testowa" in tekst
     assert "Skoryguj w ePłatniku DRA i RSA za 2026-11" in tekst
+    # KOREKTA to ostrzeżenie: strona nie przeładowuje się sama, bo przeładowanie zgubiłoby ją przed przeczytaniem.
+    assert odp.headers.get("HX-Refresh") is None
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
 
 
@@ -934,7 +936,9 @@ def test_zasilek_zus_z_plikiem_bez_zmiany_nazwy_to_zapis_z_ostrzezeniem_na_stron
     assert "Zmiana jest zapisana w bazie, ale nie udało się zmienić nazwy pliku DRA" in tekst
     assert sciezka.name in tekst
     assert "plik jest otwarty w innym programie" in tekst
-    assert odp.headers.get("HX-Refresh") == "true"
+    # Ostrzeżenie zostaje na ekranie: `HX-Refresh` zgubiłby je przed przeczytaniem, więc jest odsyłacz do widoku.
+    assert odp.headers.get("HX-Refresh") is None
+    assert "Odśwież widok" in tekst
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
     assert sciezka.exists()
 
