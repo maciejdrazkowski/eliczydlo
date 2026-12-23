@@ -76,7 +76,7 @@ from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 #: (`uslugi.podatki.DaneZaliczki.zastrzezenie_skladka_zdrowotna`), żeby
 #: ostrzeżenie nie rozjechało się między powłokami.
 ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA = (
-    "Odliczenie liczone jest z ewidencji wpłat (`podatki wplata`), nie ze "
+    "Odliczenie liczone jest z ewidencji wpłat, nie ze "
     "składki należnej — odliczyć wolno wyłącznie składkę faktycznie "
     "zapłaconą (art. 30c ust. 2 ustawy o PIT), a liczy się DZIEŃ obciążenia "
     "rachunku: składka za grudzień zapłacona w styczniu odlicza się dopiero "

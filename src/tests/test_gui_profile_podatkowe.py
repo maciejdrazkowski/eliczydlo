@@ -272,7 +272,24 @@ def test_ekran_pokazuje_profil_i_oznacza_biezacy(qtbot, watek_gotowy):
     assert ekran._tabela_profili.item(0, 0).text() == "Bieżący"
     assert ekran._tabela_profili.item(0, 1).text() == "2026-01-01"
     assert ekran._tabela_profili.item(0, 3).text() == "PIT liniowy 19,00%"
+    # Wartości zapisane w bazie są kodowe (`miesieczna`), na ekranie idą polskie nazwy.
+    assert ekran._tabela_profili.item(0, 4).text() == "Czynny"
+    assert ekran._tabela_profili.item(0, 5).text() == "Miesięczna"
     assert ekran._stos_profile.currentWidget() is ekran._tabela_profili
+    conn = db.polacz(sciezka_bazy)
+    try:
+        czestotliwosc = conn.execute("SELECT czestotliwosc_jpk FROM profil_podatkowy").fetchone()[0]
+    finally:
+        conn.close()
+    assert czestotliwosc == "miesieczna"
+
+
+def test_etykiety_profilu_nieznana_wartosc_zostaje_bez_zmian():
+    """Wartość spoza słownika pokazuje się dokładnie tak, jak zapisano: nie zgadujemy napisu."""
+    from eliczydlo.gui.screens.profile_podatkowe import _CZESTOTLIWOSCI_JPK, _etykieta
+
+    assert _etykieta(_CZESTOTLIWOSCI_JPK, "roczna") == "roczna"
+    assert _etykieta(_CZESTOTLIWOSCI_JPK, "kwartalna") == "Kwartalna"
 
 
 def test_dodaj_profil_z_ekranu_mutuje_i_odswieza(qtbot, watek_gotowy, monkeypatch):

@@ -279,6 +279,9 @@ def test_wydruk_nie_nazywa_skladki_zaplacona_i_ostrzega_o_odliczeniu(
     # Kasowy charakter odliczenia musi być powiedziany wprost — to jest
     # pułapka przełomu roku, nie szczegół redakcyjny.
     assert "w roku następnym" in deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA
+    # Zdanie czyta się w oknie, na stronie i w CLI, więc nie niesie polecenia CLI (to było w oknie surowo).
+    assert "podatki wplata" not in deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA
+    assert "ewidencji wpłat" in deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA
 
 
 def test_wydruk_nie_nazywa_zaliczek_zaplaconymi(conn: sqlite3.Connection):
