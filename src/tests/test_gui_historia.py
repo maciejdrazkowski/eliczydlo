@@ -568,7 +568,7 @@ def test_nazwy_polskie_w_tabeli_i_filtrze_a_wartosc_filtra_zostaje(qtbot, watek_
 
     operacje = [ekran._tabela.item(n, 1).text() for n in range(ekran._tabela.rowCount())]
     encje = [ekran._tabela.item(n, 2).text() for n in range(ekran._tabela.rowCount())]
-    assert "Zamknięcie miesiąca" in operacje
+    assert "Zamknięto miesiąc" in operacje
     assert "wysylka_jpk.nieudana" in operacje
     assert "Wpis KPiR" in encje
     assert "kpir_wpis" not in encje

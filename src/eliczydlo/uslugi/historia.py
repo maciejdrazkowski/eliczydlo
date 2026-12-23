@@ -93,7 +93,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "aktualizacja_sprawdz": "Sprawdzono dostępność aktualizacji",
     "backup_pliki": "Zapisano pliki kopii zapasowej",
     "backup_retencja": "Usunięto stare kopie zapasowe (retencja)",
-    "backup_sprawdz_integralnosc": "Sprawdzono integralność kopii zapasowej",
+    "backup_sprawdz_integralnosc": "Sprawdzono integralność bazy danych",
     "backup_testuj_odtworzenie": "Sprawdzono odtwarzanie z kopii zapasowej",
     "backup_wyslij": "Wysłano kopię zapasową",
     "backup_zrzut": "Wykonano zrzut kopii zapasowej",
@@ -139,7 +139,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "dzialalnosc_zakonczenie": "Zakończono działalność",
     "dziennik_wydruk": "Wydrukowano dziennik księgowań",
     "edeklaracje_numer_referencyjny": "Zapisano numer referencyjny e-Deklaracji",
-    "edeklaracje_odpytywanie_przerwane": "Przerwano odpytywanie o wynik e-Deklaracji",
+    "edeklaracje_odpytywanie_przerwane": "Przerwano odpytywanie o wynik e-Deklaracji (wynik nieznany)",
     "edeklaracje_wynik": "Zapisano wynik e-Deklaracji",
     "edeklaracje_wysylka_rozpoczeta": "Rozpoczęto wysyłkę e-Deklaracji",
     "ekwiwalent_urlopu_zapisany": "Zapisano ekwiwalent za urlop",
@@ -183,13 +183,13 @@ OPISY_OPERACJI: dict[str, str] = {
     "faktura_wyslana_ksef": "Wysłano fakturę do KSeF",
     "faktura_zaksiegowanie": "Księgowanie faktury sprzedaży",
     "faktura_zaksiegowanie.odmowa_kpir": "KPiR odmówił wpisu przy księgowaniu faktury",
-    "faktura_zaksiegowanie.nie_dokonczono": "Nie dokończono księgowania faktury",
+    "faktura_zaksiegowanie.nie_dokonczono": "Po wysyłce faktury nie dokończono zapisów (księgowanie)",
     "faktura_dokonczenie_ksiegowania.odmowa_kpir": "KPiR odmówił wpisu przy dokończeniu księgowania faktury",
     "faktura_dokonczenie_ksiegowania.nie_dokonczono": "Nie dokończono księgowania faktury po wysyłce",
     "faktura_korygujaca_zaksiegowanie.odmowa_kpir": "KPiR odmówił wpisu przy księgowaniu faktury korygującej",
     "faktura_korygujaca_zaksiegowanie.nie_dokonczono": "Nie dokończono księgowania faktury korygującej",
-    "faktura_dosylka_ksef.nie_dokonczono": "Nie dokończono dosyłki faktury do KSeF",
-    "faktura_dekretacja.nie_dokonczono": "Nie dokończono dekretacji faktury",
+    "faktura_dosylka_ksef.nie_dokonczono": "Po dosłaniu faktury do KSeF nie dokończono zapisów",
+    "faktura_dekretacja.nie_dokonczono": "Po wysyłce faktury nie dokończono zapisów (dekretacja)",
     "faktura_dokonczenie_dekretacji.nie_dokonczono": "Nie dokończono zapisu przy dokańczaniu dekretacji faktury",
     "faktura_zakupu_kurs_uzupelniony": "Uzupełniono kurs faktury zakupu",
     "faktura_zakupu_kurs_vat_uzupelniony": "Uzupełniono kurs VAT faktury zakupu",
@@ -373,8 +373,8 @@ OPISY_OPERACJI: dict[str, str] = {
     "regula_zakupu_dodana": "Dodano regułę zakupu",
     "regula_zakupu_propozycja_odrzucona": "Odrzucono propozycję reguły zakupu",
     "regula_zakupu_usunieta": "Usunięto regułę zakupu",
-    "rejestr_vat.call_off.anulowanie": "Anulowano wysyłkę do magazynu (rejestr VAT)",
-    "rejestr_vat.call_off_zdarzenie.anulowanie": "Anulowano zdarzenie wysyłki do magazynu (rejestr VAT)",
+    "rejestr_vat.call_off.anulowanie": "Anulowano wysyłkę do magazynu call-off",
+    "rejestr_vat.call_off_zdarzenie.anulowanie": "Anulowano zdarzenie wysyłki call-off",
     "rejestr_vat.dokument_wewnetrzny.anulowanie": "Anulowano dokument wewnętrzny rejestru VAT",
     "rejestr_vat.dokument_wewnetrzny.zapis": "Zapisano dokument wewnętrzny rejestru VAT",
     "rejestr_vat.dostawa_art17_anulowanie": "Anulowano dostawę z art. 17 w rejestrze VAT",
@@ -486,7 +486,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "vat_kasowy_zaplata_cofnieta": "Cofnięto zapłatę w VAT kasowym",
     "vat_kasowy_zaplata_zakup": "Zapisano zapłatę zakupu w VAT kasowym",
     "vat_ue_wygenerowana": "Wygenerowano deklarację VAT UE",
-    "weryfikacja_rachunku": "Sprawdzono rachunek w wykazie podatników VAT",
+    "weryfikacja_rachunku": "Zapytano wykaz podatników VAT o rachunek",
     "wezwanie_wystawiono": "Wystawiono wezwanie",
     "wniosek_rachunek_vat_dodany": "Dodano wniosek o rachunek VAT",
     "wniosek_rachunek_vat_postanowienie": "Zapisano postanowienie w sprawie rachunku VAT",
@@ -563,6 +563,22 @@ OPISY_OPERACJI: dict[str, str] = {
     "zwolnienie_sme_uprzednie_powiadomienie": "Zapisano uprzednie powiadomienie o zwolnieniu SME",
     "zwolnienie_sme_zapisane": "Zapisano zwolnienie SME",
     "zwrot_rr_w_koszcie": "Ujęto zwrot RR w kosztach",
+}
+
+#: Pełne zdania dla nieudanych prób (`.nieudana`), klucz to podstawa bez sufiksu. Nazwa z sufiksem, której tu nie ma,
+#: dostaje w `opis_operacji` przedrostek „Nieudana próba: ” przed zwykły opis. Test pilnuje wpisów dla baz zapisu.
+OPISY_NIEUDANYCH: dict[str, str] = {
+    "backup_pliki": "Nie udało się wysłać plików kopii zapasowej",
+    "backup_testuj_odtworzenie": "Próba odtworzenia z kopii zapasowej nie powiodła się",
+    "backup_wyslij": "Nie udało się wysłać kopii zapasowej",
+    "faktura_dekretacja": "Nie udało się zadekretować faktury",
+    "faktura_dokonczenie_dekretacji": "Nie udało się dokończyć dekretacji faktury",
+    "faktura_dokonczenie_ksiegowania": "Nie udało się dokończyć księgowania faktury",
+    "faktura_email_wyslana": "Wysyłka faktury e-mailem nieudana albo niepotwierdzona",
+    "faktura_korygujaca_zaksiegowanie": "Nie udało się zaksięgować faktury korygującej",
+    "faktura_zaksiegowanie": "Nie udało się zaksięgować faktury sprzedaży",
+    "ksiegowanie_faktury_zakupu": "Nie udało się zaksięgować faktury zakupu w KPiR",
+    "podsumowanie_email_wyslane": "Wysyłka podsumowania e-mailem nieudana albo niepotwierdzona",
 }
 
 #: Encje dziennika (kolumna „Typ — czego dotyczy” i filtr) po polsku. Jedna mapa dla okna, strony i listy „Powiązane”
@@ -674,8 +690,8 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "przelew": "Przelew",
     "rachunek_bankowy": "Rachunek bankowy",
     "regula_zakupu": "Reguła zakupu",
-    "rejestr_vat_call_off": "Wysyłka do magazynu (rejestr VAT)",
-    "rejestr_vat_call_off_zdarzenie": "Zdarzenie wysyłki do magazynu (rejestr VAT)",
+    "rejestr_vat_call_off": "Wysyłka call-off (rejestr VAT)",
+    "rejestr_vat_call_off_zdarzenie": "Zdarzenie wysyłki call-off (rejestr VAT)",
     "rejestr_vat_nabycie_towarow": "Nabycie towarów (rejestr VAT)",
     "rejestr_vat_przemieszczenie": "Przemieszczenie (rejestr VAT)",
     "rejestr_vat_raport_kasy": "Raport kasy (rejestr VAT)",
@@ -790,8 +806,11 @@ NAZWY_POL_DANYCH: dict[str, str] = {
 
 def opis_operacji(operacja: str) -> str:
     """Operacja z dziennika po polsku, z opisem tego, co się stało; nieznana zostaje bez zmian.
-    Sufiks `.nieudana` (wpis nieudanej próby) idzie przed opis jako „Nieudana próba: ”."""
+    Sufiks `.nieudana` (wpis nieudanej próby) bierze pełne zdanie z `OPISY_NIEUDANYCH`, a gdy go tam nie ma,
+    idzie przed zwykły opis jako „Nieudana próba: ”."""
     podstawa, kropka, sufiks = operacja.partition(".nieudana")
+    if kropka and not sufiks and podstawa in OPISY_NIEUDANYCH:
+        return OPISY_NIEUDANYCH[podstawa]
     opis = OPISY_OPERACJI.get(podstawa)
     if opis is None:
         return operacja
@@ -1011,15 +1030,40 @@ _ZAKONCZENIE_ZDALNE = "zdalne.zakonczenie"
 #: Sufiksy nazw operacji oznaczające krok, który się nie udał: próbę (`.nieudana`), odrzucenie przez bramkę
 #: (`.odrzucona`), odmowę wpisu w KPiR (`.odmowa_kpir`) i zapis niedokończony po wysyłce (`.nie_dokonczono`).
 _SUFIKSY_NIEUDANYCH = (".nieudana", ".odrzucona", ".odmowa_kpir", ".nie_dokonczono")
-#: Nazwy bez sufiksu, które same nioszą nieudany wynik: błąd zadania w kolejce i storno odrzuconej faktury.
-_NAZWY_NIEUDANYCH = ("kolejka_blad", "faktura_storno_odrzuconej_nieudane")
+#: Nazwy bez sufiksu, które same niosą nieudany wynik: błąd i porzucenie zadania w kolejce, naprawa skrótu z KSeF,
+#: odrzucona przez KSeF faktura i storno odrzuconej faktury.
+_NAZWY_NIEUDANYCH = (
+    "kolejka_blad",
+    "kolejka_porzucono",
+    "ksef_pull_naprawa_blad",
+    "faktura_odrzucona_ksef",
+    "faktura_storno_odrzuconej_nieudane",
+)
+#: Operacje, których wpis bywa nieudany przez wynik zapisany w `dane_po`: nazwa -> (klucz, wartość porażki).
+#: Wpis bez tego klucza (stare zapisy) zostaje udany. JSON `false` w SQLite to 0, stąd `_sql_wartosci`.
+_WARUNKI_BLEDU: dict[str, tuple[str, object]] = {
+    _ZAKONCZENIE_ZDALNE: ("wynik", "blad"),
+    "weryfikacja_rachunku": ("wynik", "blad"),
+    "backup_sprawdz_integralnosc": ("wynik", "blad"),
+    "edeklaracje_wynik": ("przyjete", False),
+}
+
+
+def _sql_wartosci(wartosc: object) -> str:
+    return "0" if wartosc is False else f"'{wartosc}'"
+
+
 _NIEUDANA_SQL = (
     "("
     + " OR ".join(f"operacja GLOB '*{sufiks}'" for sufiks in _SUFIKSY_NIEUDANYCH)
     + " OR operacja IN ("
     + ", ".join(f"'{nazwa}'" for nazwa in _NAZWY_NIEUDANYCH)
-    + f") OR (operacja = '{_ZAKONCZENIE_ZDALNE}' "
-    "AND COALESCE(json_extract(dane_po, '$.wynik'), '') = 'blad'))"
+    + ")"
+    + "".join(
+        f" OR (operacja = '{operacja}' AND COALESCE(json_extract(dane_po, '$.{klucz}'), '') = {_sql_wartosci(zle)})"
+        for operacja, (klucz, zle) in _WARUNKI_BLEDU.items()
+    )
+    + ")"
 )
 
 
@@ -1027,13 +1071,17 @@ def _udana(operacja: str, dane_po: str) -> bool:
     """Ta sama reguła co `_NIEUDANA_SQL`, liczona po stronie Pythona."""
     if operacja.endswith(_SUFIKSY_NIEUDANYCH) or operacja in _NAZWY_NIEUDANYCH:
         return False
-    if operacja != _ZAKONCZENIE_ZDALNE or not dane_po:
+    warunek = _WARUNKI_BLEDU.get(operacja)
+    if warunek is None or not dane_po:
         return True
     try:
         dane = json.loads(dane_po)
     except json.JSONDecodeError:
         return True
-    return not (isinstance(dane, dict) and dane.get("wynik") == "blad")
+    if not isinstance(dane, dict):
+        return True
+    klucz, zle = warunek
+    return not (klucz in dane and dane[klucz] == zle)
 
 
 def _data_tekst(ts: str) -> str:
