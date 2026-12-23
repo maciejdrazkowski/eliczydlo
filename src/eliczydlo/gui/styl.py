@@ -210,9 +210,9 @@ ROZMIAR_KWOTA = 23
 # siatki, są oznaczone przy stałej słowem DECYZJA.
 # ---------------------------------------------------------------------------
 
-#: Szerokość paska bocznego. Przy 23 ekranach w 8 grupach najdłuższe
-#: etykiety („Profile ubezpieczeniowe") w 238 px ledwie się mieszczą,
-#: stąd 252.
+#: Szerokość paska bocznego. Tekst pozycji podrzędnej ma na zrzutach 1180 px
+#: ok. 150 px (po wcięciu i ikonie), więc etykiety podrzędne muszą się w tym
+#: mieścić: „Polityka rachunkowości” mieści się, „Postępowania podatkowe” już nie.
 SZEROKOSC_NAWIGACJI = 252
 #: Grubość paska przewijania i promień jego uchwytu.
 #:

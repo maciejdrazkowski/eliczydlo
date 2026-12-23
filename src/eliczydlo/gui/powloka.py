@@ -1406,6 +1406,7 @@ class NawigacjaBoczna(QWidget):
         przewijanie.setWidgetResizable(True)
         przewijanie.setFrameShape(QFrame.Shape.NoFrame)
         przewijanie.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._przewijanie = przewijanie
 
         uklad = QVBoxLayout(self)
         uklad.setContentsMargins(0, styl.ODSTEP_S, 0, styl.ODSTEP_S)
@@ -1577,10 +1578,33 @@ class NawigacjaBoczna(QWidget):
         self._ustaw_biezacy(numer)
 
     def _ustaw_biezacy(self, numer: int) -> None:
-        if numer == self._biezacy:
+        if numer != self._biezacy:
+            self._biezacy = numer
+            self.currentRowChanged.emit(numer)
+        # Poza warunkiem zmiany: ekran może zostać otwarty ponownie przyciskiem,
+        # gdy jego pozycja już jest bieżąca, a użytkownik w międzyczasie
+        # przewinął pasek. Wtedy też ma wrócić do widoku.
+        self._pokaz_biezacy()
+
+    def _pokaz_biezacy(self) -> None:
+        """Przewija obszar wokół górnego drzewa tak, by bieżąca pozycja była w widoku.
+
+        Qt tego nie zrobi sam. Górne drzewo ma wysokość równą zawartości
+        (`_dopasuj_wysokosci`), więc własnego przewijania nie ma, a
+        `setCurrentItem` przewija tylko wnętrze drzewa. Przewinięcie obszaru,
+        w którym drzewo leży, trzeba zlecić jawnie. Bez tego pozycja otwarta
+        przyciskiem z innego ekranu zostaje pod dolną krawędzią paska. Dolne
+        drzewo jest przypięte poza obszarem, więc tu nie trzeba nic robić."""
+        if not 0 <= self._biezacy < len(self._elementy):
             return
-        self._biezacy = numer
-        self.currentRowChanged.emit(numer)
+        element = self._elementy[self._biezacy]
+        if element.treeWidget() is not self._gorne:
+            return
+        self._gorne.scrollToItem(element)
+        prostokat = self._gorne.visualItemRect(element)
+        # Współrzędne w układzie drzewa, bo to ono jest widżetem obszaru przewijanego.
+        srodek = self._gorne.viewport().mapTo(self._gorne, prostokat.center())
+        self._przewijanie.ensureVisible(srodek.x(), srodek.y(), 0, prostokat.height() // 2 + 1)
 
 
 class WyborPodmiotu(QWidget):

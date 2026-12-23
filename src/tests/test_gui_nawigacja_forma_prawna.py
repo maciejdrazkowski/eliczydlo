@@ -96,10 +96,10 @@ POZYCJE_TYLKO_KPIR = (
     "Rozliczenie roczne",
     "PIT-11 i danina",
     "Profile podatkowe",
-    "Profile ubezpieczeniowe",
+    "Ubezpieczenia",
 )
 
-# Pozycje, które dokłada, plus „Sprawozdanie finansowe"
+# Pozycje, które dokłada, plus „Sprawozdanie"
 # z. Do ta ostatnia była tu świadomie POMINIĘTA —
 #: usługa bilansu i RZiS jeszcze nie istniała, a pozycja przed usługą
 # byłaby obietnicą funkcji, której nie ma. usługę dołożyła
@@ -110,7 +110,7 @@ POZYCJE_TYLKO_KSIEGI = (
     "Plan kont",
     "Dziennik",
     "Obroty i salda",
-    "Sprawozdanie finansowe",
+    "Sprawozdanie",
 )
 
 
@@ -484,7 +484,7 @@ def test_podatki_lokalne_i_pcc_sa_w_oknie_spolki_cywilnej(qtbot, dwie_formy, pom
     try:
         etykiety = _etykiety(okno)
         assert "Podatki lokalne" in etykiety
-        assert "Czynności cywilnoprawne (PCC)" in etykiety
+        assert "Podatek PCC" in etykiety
         assert okno._ekran_podatki_lokalne is not None
         assert okno._ekran_czynnosci_cywilnoprawne is not None
     finally:
@@ -495,7 +495,7 @@ def test_podatki_lokalne_i_pcc_sa_w_oknie_spolki_cywilnej(qtbot, dwie_formy, pom
     try:
         etykiety = _etykiety(okno_zoo)
         assert "Podatki lokalne" not in etykiety
-        assert "Czynności cywilnoprawne (PCC)" not in etykiety
+        assert "Podatek PCC" not in etykiety
         assert okno_zoo._ekran_podatki_lokalne is None
         assert okno_zoo._ekran_czynnosci_cywilnoprawne is None
     finally:
