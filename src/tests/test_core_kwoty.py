@@ -10,6 +10,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kwoty import (
 
+    forma_liczebnika,
     formatuj_kwote,
     formatuj_procent,
     kwota_slownie,
@@ -211,6 +212,22 @@ def test_proporcja_ulamek_bez_znaku_procent_odmawia(tekst):
 )
 def test_kwota_slownie(kwota, slownie):
     assert kwota_slownie(kwota) == slownie
+
+
+def test_forma_liczebnika_trzy_klasy():
+    # 1 -> formy[0]; 2-4 (poza 12-14) -> formy[1]; reszta, w tym 11, 12, 14 -> formy[2].
+    # 22 ma ostatnią cyfrę 2 i poza 12-14, więc wraca do drugiej klasy.
+    formy = ("jednakowa decyzja", "jednakowe decyzje", "jednakowych decyzji")
+    assert [forma_liczebnika(n, formy) for n in (1, 2, 4, 5, 11, 12, 14, 22)] == [
+        "jednakowa decyzja",
+        "jednakowe decyzje",
+        "jednakowe decyzje",
+        "jednakowych decyzji",
+        "jednakowych decyzji",
+        "jednakowych decyzji",
+        "jednakowych decyzji",
+        "jednakowe decyzje",
+    ]
 
 
 def test_kwota_slownie_poza_zakresem_to_odmowa():

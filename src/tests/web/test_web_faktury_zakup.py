@@ -2605,6 +2605,82 @@ def test_formularz_reguly_pokazuje_trzy_kody_i_nic_nie_zaznacza(
 
 
 @JDG
+@pytest.mark.parametrize(
+    ("kpir", "zdanie"),
+    [
+        ({"prog_reguly_zakupu": 3}, "Próg propozycji: 3 jednakowe decyzje dla tego samego NIP sprzedawcy."),
+        ({"prog_reguly_zakupu": 1}, "Próg propozycji: 1 jednakowa decyzja dla tego samego NIP sprzedawcy."),
+        ({}, "Propozycje są wyłączone: config.toml nie ma klucza [kpir] prog_reguly_zakupu. Regułę można dodać ręcznie."),
+    ],
+)
+def test_strona_zakupu_pokazuje_prog_z_configu_w_odmianie_albo_wylaczenie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, kpir, zdanie
+):
+    """Zdanie pod nagłówkiem reguł składa trasa z configu: próg z odmianą, a bez progu informacja o wyłączeniu."""
+    ustawienia.cfg.dane_surowe["kpir"] = kpir
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+
+    odp = klient.get("/faktury-zakup?rok=2026")
+
+    assert odp.status_code == 200, odp.text[:300]
+    assert zdanie in odp.text
+
+
+@JDG
+@pytest.mark.parametrize(
+    ("prog", "poczatek_tresci_odmowy"),
+    [
+        ("3", "Propozycje są wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą całkowitą bez cudzysłowu"),
+        (0, "Propozycje są wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą dodatnią"),
+    ],
+)
+def test_strona_zakupu_z_blednym_progiem_sie_wyswietla_i_mowi_co_poprawic(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, prog, poczatek_tresci_odmowy
+):
+    """Błędny próg nie wywraca strony: odpowiedź to 200, a zdanie pod nagłówkiem niesie treść odmowy z configu."""
+    ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": prog}
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+
+    odp = klient.get("/faktury-zakup?rok=2026")
+
+    assert odp.status_code == 200, odp.text[:300]
+    assert poczatek_tresci_odmowy in odp.text
+
+
+@JDG
+@pytest.mark.parametrize("prog", ["3", 0])
+def test_zaksieguj_z_blednym_progiem_pokazuje_potwierdzenie_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, prog
+):
+    """Użytkownik z błędnym progiem w configu dostaje potwierdzenie zapisu: zakup jest w KPiR i w rejestrze VAT,
+    a odpowiedź strony mówi też, co poprawić w configu."""
+    ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": prog}
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'")
+
+    odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji))
+
+    assert odp.status_code == 200, odp.text
+    assert "Zaksięgowano jako kpir_wpis id=" in odp.text
+    assert "Propozycje reguł wyłączone, bo config.toml [kpir] prog_reguly_zakupu" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'") == przed + 1
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") == 1
+
+
+@SPOLKA
+def test_strona_zakupu_spolki_nie_czyta_progu(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Spółka nie prowadzi reguł KPiR, więc zły próg w configu jej nie dotyczy: strona zakupów odpowiada
+    i nie ma w niej zdania o progu."""
+    ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": "3"}
+
+    odp = klient.get("/faktury-zakup?rok=2026")
+
+    assert odp.status_code == 200, odp.text[:300]
+    assert "Propozycje są wyłączone" not in odp.text
+    assert "Próg propozycji" not in odp.text
+
+
+@JDG
 def test_formularz_leasingu_na_fakturze_zakupu_nie_podaje_limitu_sprzed_2026(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):

@@ -440,6 +440,60 @@ def test_zaksieguj_zakup_bez_progu_w_configu_nie_proponuje(conn, tmp_path):
     assert wynik.propozycja_reguly is None
 
 
+@pytest.mark.parametrize(
+    ("prog", "poczatek_tresci_odmowy"),
+    [
+        (
+            "3",
+            "Propozycje reguł wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą całkowitą bez cudzysłowu",
+        ),
+        (0, "Propozycje reguł wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą dodatnią"),
+    ],
+)
+def test_zaksieguj_zakup_z_blednym_progiem_zapisuje_i_mowi_o_configu(conn, cfg, prog, poczatek_tresci_odmowy):
+    """Błędny próg w configu nie cofa księgowania: wpis KPiR i wiersz VAT powstają, wyniku nie zastępuje wyjątek,
+    a treść odmowy wraca w informacji o księgowaniu. Propozycji nie ma, a lista propozycji po zapisie jest pusta."""
+    cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": prog}
+    faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef="K-PROG")
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy(),
+        miesiac="2026-08",
+        kolumna_kosztu="15",
+        odliczenie="pelne",
+    )
+
+    assert wynik.wpis_id is not None
+    assert wynik.rejestr_vat_id is not None
+    assert wynik.propozycja_reguly is None
+    assert wynik.informacja is not None
+    assert poczatek_tresci_odmowy in wynik.informacja
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()[0] == 1
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
+        ).fetchone()[0]
+        == 1
+    )
+    assert uslugi_kpir.propozycje_regul_zakupu(cfg, conn) == ()
+
+
+def test_jednakowe_decyzje_odmieniaja_liczbe_dla_okna_strony_i_cli():
+    # Ta sama odmiana idzie do nagłówka okna, zdania na stronie, CLI i zdania propozycji. 2 i 22 wpadają w drugą klasę,
+    # 12 i 14 w trzecią.
+    assert [kpir_reguly.jednakowe_decyzje(n) for n in (1, 2, 4, 5, 12, 22)] == [
+        "1 jednakowa decyzja",
+        "2 jednakowe decyzje",
+        "4 jednakowe decyzje",
+        "5 jednakowych decyzji",
+        "12 jednakowych decyzji",
+        "22 jednakowe decyzje",
+    ]
+
+
 def test_prog_reguly_zakupu_odczyt_configu(tmp_path):
     dane = {"sciezki": {}}
 

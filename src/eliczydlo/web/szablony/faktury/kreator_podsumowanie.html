@@ -24,7 +24,7 @@
 <section>
   <form method="post" action="/faktury-sprzedaz/nowa/wystaw" hx-post="/faktury-sprzedaz/nowa/wystaw" hx-target="#zadanie-wystawienia" class="nieodwracalne">
     <h3>Wysyłka do KSeF jest nieodwracalna</h3>
-    <p>Co zrobi program: zleci workerowi wystawienie faktury i wysyłkę do KSeF ({{ srodowisko }}). Faktury nie da się wycofać z rejestru urzędowego.</p>
+    <p>Co zrobi program: wystawi fakturę i wyśle ją do KSeF ({{ srodowisko }}) w tle. Faktury nie da się wycofać z rejestru urzędowego.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wystawienia }}">
     {% for nazwa, wartosc in ukryte %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}

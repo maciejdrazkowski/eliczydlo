@@ -24,7 +24,7 @@
   <section id="proba-{{ p.id }}">
     <h3>Faktura {{ p.numer }}</h3>
     <h4>Zapytaj KSeF</h4>
-    <p class="przytlumiony">Pyta KSeF, czy faktura z tej próby u niego jest (przez worker). Gdy KSeF nie odpowie jednoznacznie, próba zostaje otwarta — nic nie jest zapisywane.</p>
+    <p class="przytlumiony">Pyta KSeF, czy faktura z tej próby u niego jest (w tle). Gdy KSeF nie odpowie jednoznacznie, próba zostaje otwarta — nic nie jest zapisywane.</p>
     <form method="post" action="/faktury-sprzedaz/proby/{{ p.id }}/zapytaj" hx-post="/faktury-sprzedaz/proby/{{ p.id }}/zapytaj" hx-target="#zapytanie-{{ p.id }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ p.token_zapytaj }}">

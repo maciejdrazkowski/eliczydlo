@@ -193,6 +193,22 @@ def test_widok_okresu_zgadza_sie_z_adapterem_a_wysylka_nie_dotyczy(klient, konto
     assert "WYSLIJ JPK" not in odp.text
 
 
+def test_strona_statusu_nieustalonego_prosi_o_profil_i_nie_zgaduje_limitu(
+    klient, konto, zegar, ustawienia, monkeypatch
+):
+    """Status `nieustalony` na stronie: baner mówi, że program nie wie, czy firma jest czynnym podatnikiem,
+    i prosi o profil. Zdanie o przekroczeniu limitu jest tylko warunkowe, bo sam status go nie stwierdza.
+    Status podmieniony, bo test pilnuje tekstu banera, a nie odczytu profilu (ten jest w testach okna i w `uslugi`)."""
+    zaloguj(klient, zegar)
+    monkeypatch.setattr(polecenia, "pobierz_status_vat_biezacy", lambda *a, **k: "nieustalony")
+    odp = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert odp.status_code == 200
+    assert "Status VAT firmy na dziś jest nieustalony" in odp.text
+    assert "Jeśli brakuje profilu podatkowego, uzupełnij go." in odp.text
+    assert "Jeśli Skrzynka pracy pokazuje pozycję „Do decyzji” ze źródłem VAT" in odp.text
+    assert "w dniu przekroczenia" not in odp.text
+
+
 @pytest.mark.parametrize("status_vat", ["zwolniony", "niezarejestrowany"])
 def test_strona_zwolnionego_i_niezarejestrowanego_obie_karty_mowia_vat_nie_dotyczy(
     klient, konto, zegar, ustawienia, baza_ksiegowa, status_vat

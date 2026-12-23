@@ -35,10 +35,11 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 from markupsafe import Markup, escape
 
-from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
+from eliczydlo.bledy import KolejkaError, KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_liste_id, parsuj_proporcje_ulamek
 from eliczydlo.klienci import polecenia
-from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
+from eliczydlo.kpir.reguly import jednakowe_decyzje, opis_decyzji, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi import kolejka
@@ -195,6 +196,21 @@ def _widok_otwartej_wysylki(w: Any) -> dict[str, str]:
     }
 
 
+def _zdanie_progu_regul(cfg: Konfiguracja) -> str:
+    """Zdanie pod nagłówkiem reguł zakupu. Próg z configu w odmianie, bez progu informacja o wyłączeniu,
+    błędny próg to treść odmowy. Strona ma się wyświetlić, a nie wywrócić."""
+    try:
+        prog = cfg.prog_reguly_zakupu
+    except KonfiguracjaError as e:
+        return f"Propozycje są wyłączone, bo {e}"
+    if prog is None:
+        return (
+            "Propozycje są wyłączone: config.toml nie ma klucza [kpir] prog_reguly_zakupu. "
+            "Regułę można dodać ręcznie."
+        )
+    return f"Próg propozycji: {jednakowe_decyzje(prog)} dla tego samego NIP sprzedawcy."
+
+
 @router.get(EKRAN.sciezka)
 def faktury_zakup(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
@@ -216,6 +232,7 @@ def faktury_zakup(request: Request) -> Response:
             if kpir
             else ()
         )
+        # Błędny próg nie zamyka listy: lista zostaje pusta, a treść odmowy jest w zdaniu pod nagłówkiem.
         propozycje_regul = (
             polecenia.pobierz_propozycje_regul_zakupu(
                 kon.cfg, kon.conn, kontekst=kon.kontekst("faktury zakupu: propozycje reguł")
@@ -275,6 +292,7 @@ def faktury_zakup(request: Request) -> Response:
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "reguly_zakupow": [_wiersz_reguly(r) for r in reguly_zakupow],
             "propozycje_regul": [_wiersz_propozycji_reguly(p) for p in propozycje_regul],
+            "zdanie_progu_regul": _zdanie_progu_regul(kon.cfg) if kpir else "",
             "token_regula": operacje.nowy_token(),
             "rr_faktury": rr_faktury,
             "rr_rolnicy": rr_rolnicy,

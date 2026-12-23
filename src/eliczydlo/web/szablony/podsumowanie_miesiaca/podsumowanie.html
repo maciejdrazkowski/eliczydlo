@@ -25,7 +25,7 @@
     </form>
     <form method="post" action="/podsumowanie/email" hx-post="/podsumowanie/email" hx-target="#wynik-email">
       <h3>Wyślij e-mailem</h3>
-      <p class="przytlumiony">List z PDF w załączniku idzie przez kolejkę workera; odmowy (zły adres, brak konfiguracji albo hasła SMTP) pokażą się poniżej po sprawdzeniu stanu zadania.</p>
+      <p class="przytlumiony">List z PDF w załączniku wysyła się w tle; odmowy (zły adres, brak konfiguracji albo hasła SMTP) pokażą się poniżej po sprawdzeniu stanu zadania.</p>
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="okres" value="{{ okres }}">
       <input type="hidden" name="token_operacji" value="{{ token_email }}">

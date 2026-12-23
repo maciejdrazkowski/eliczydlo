@@ -1971,6 +1971,22 @@ TEKST_VAT_NIEUSTALONY = (
     "(ekran „Profile podatkowe”), obejmujący cały okres."
 )
 
+#: Baner statusu VAT „nieustalony” firmy na dziś. Okno i strona biorą go stąd, więc mówią to samo.
+#: Rada wskazuje tylko pozycje, które Skrzynka pracy faktycznie pokazuje: zadania „Do decyzji” ze źródłem VAT
+#: (zbycie składnika fakturą z kilkoma pozycjami, brak pokrycia w profilach). Bez takich pozycji nie ma czego wskazać.
+TEKST_STATUS_NIEUSTALONY_FIRMY = (
+    "Status VAT firmy na dziś jest nieustalony: program nie wie, czy firma jest czynnym podatnikiem VAT. "
+    "Jeśli brakuje profilu podatkowego, uzupełnij go. Jeśli Skrzynka pracy pokazuje pozycję „Do decyzji” "
+    "ze źródłem VAT z tytułem „Zbycie składnika fakturą z kilkoma pozycjami” albo „Nie wiadomo, od kiedy "
+    "firma jest czynnym podatnikiem VAT”, tam widać, czego brakuje do rozstrzygnięcia."
+)
+#: Ten sam baner dla spółki. Jej status bierze się z kartoteki statusu VAT, nie z profilu, więc rada wskazuje kartotekę.
+TEKST_STATUS_NIEUSTALONY_SPOLKI = (
+    "Status VAT spółki jest nieustalony: program nie umie go rozstrzygnąć. Jeśli żaden wpis kartoteki nie obejmuje "
+    "dziś, uzupełnij „Kartotekę statusu VAT spółki” niżej na tym ekranie. Jeśli wpis obejmuje dziś, nierozstrzygnięty "
+    "jest limit zwolnienia z VAT: sprawdź w Skrzynce pracy pozycje „Do decyzji” ze źródłem VAT."
+)
+
 
 
 

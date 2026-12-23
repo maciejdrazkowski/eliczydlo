@@ -15,7 +15,7 @@
 {% if f.bez_kursu %}
 <section>
   <h3>Uzupełnij kurs NBP ({{ f.waluta }})</h3>
-  <p class="przytlumiony">Faktura w walucie bez kursu NBP nie wejdzie do KPiR. Kurs z NBP pobiera worker; wpis ręczny zapisuje się od razu.</p>
+  <p class="przytlumiony">Faktura w walucie bez kursu NBP nie wejdzie do KPiR. Kurs z NBP pobiera się w tle; wpis ręczny zapisuje się od razu.</p>
   <form method="post" action="/faktury-zakup/{{ f.id }}/kurs" hx-post="/faktury-zakup/{{ f.id }}/kurs" hx-target="#wynik-kurs">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kurs_nbp }}">

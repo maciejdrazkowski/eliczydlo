@@ -36,7 +36,7 @@ from eliczydlo.bledy import (
     VatJpkError,
 )
 from eliczydlo import __version__
-from eliczydlo.kpir.reguly import RegulaZakupu, zdanie_propozycji
+from eliczydlo.kpir.reguly import RegulaZakupu, jednakowe_decyzje, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
@@ -789,7 +789,7 @@ def _polecenie_kpir_reguly_zakupu_lista(args: argparse.Namespace) -> int:
     else:
         propozycje = uslugi_kpir.propozycje_regul_zakupu(cfg, conn)
         if not propozycje:
-            print(f"Brak nowych propozycji (próg: {prog} jednakowych decyzji).")
+            print(f"Brak nowych propozycji (próg: {jednakowe_decyzje(prog)}).")
         for propozycja in propozycje:
             print(zdanie_propozycji(propozycja))
     conn.close()

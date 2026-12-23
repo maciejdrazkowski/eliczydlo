@@ -734,16 +734,9 @@ class EkranVatJpk(QWidget):
                 "obowiązuje VAT. Szczegóły są w Skrzynce pracy."
             )
         elif self._status_vat == "nieustalony" and prowadzi_ksiegi_handlowe(self._cfg):
-            tekst = (
-                "<b>Status VAT spółki jest nieustalony</b>: żaden wpis nie obejmuje dzisiejszego dnia. Uzupełnij "
-                "„Kartotekę statusu VAT spółki” niżej na tym ekranie."
-            )
+            tekst = podatki_profil.TEKST_STATUS_NIEUSTALONY_SPOLKI
         elif self._status_vat == "nieustalony":
-            tekst = (
-                "<b>Nie wiadomo, czy firma była czynnym podatnikiem VAT w dniu przekroczenia "
-                "limitu</b>: profil podatkowy tego dnia nie obejmuje. Uzupełnij profil. "
-                "Szczegóły są w Skrzynce pracy."
-            )
+            tekst = podatki_profil.TEKST_STATUS_NIEUSTALONY_FIRMY
         else:
             tekst = (
                 "<b>Firma NIE jest zarejestrowana jako czynny podatnik VAT</b>. Rejestry "

@@ -220,8 +220,9 @@ _RZEDY = (
 )
 
 
-def _forma(n: int, formy: tuple[str, str, str]) -> str:
-    """„1 złoty”, „2–4 złote” (ale „12–14 złotych”), reszta „złotych”."""
+def forma_liczebnika(n: int, formy: tuple[str, str, str]) -> str:
+    """Forma rzeczownika dla liczby `n`: `formy` to (1, 2–4, 5 i więcej). Dla złotych:
+    „1 złoty”, „2–4 złote” (ale „12–14 złotych”), reszta „złotych”."""
     if n == 1:
         return formy[0]
     if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
@@ -262,9 +263,9 @@ def kwota_slownie(kwota: Decimal) -> str:
             continue
         slowa += _do_tysiaca(grupa)
         if rzad > 0:
-            slowa.append(_forma(grupa, _RZEDY[rzad]))
+            slowa.append(forma_liczebnika(grupa, _RZEDY[rzad]))
     slowa = slowa or ["zero"]
-    return f"{' '.join(slowa)} {_forma(zlote, _RZEDY[0])} {grosze:02d}/100"
+    return f"{' '.join(slowa)} {forma_liczebnika(zlote, _RZEDY[0])} {grosze:02d}/100"
 
 
 def liczba_dziesietna(tekst: str, pole: str) -> Decimal:

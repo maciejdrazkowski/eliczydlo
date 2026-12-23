@@ -108,7 +108,7 @@
 
   <form method="post" action="/zamkniecia/wycena" class="formularz" hx-post="/zamkniecia/wycena" hx-target="#wynik-wycena">
     <h3>Wycena zobowiązań w walucie</h3>
-    <p>Wycenia zobowiązania w walucie obcej otwarte na dzień bilansowy okresu kursem średnim NBP z tego dnia. Zapisuje dekret różnicy i dekret odwracający pierwszego dnia następnego okresu. Kursy pobiera worker, więc wynik pojawi się po chwili. Zamknięcie roku odmawia, dopóki takie zobowiązania nie mają wyceny.</p>
+    <p>Wycenia zobowiązania w walucie obcej otwarte na dzień bilansowy okresu kursem średnim NBP z tego dnia. Zapisuje dekret różnicy i dekret odwracający pierwszego dnia następnego okresu. Kursy pobiera się w tle, więc wynik pojawi się po chwili. Zamknięcie roku odmawia, dopóki takie zobowiązania nie mają wyceny.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" id="token-wycena" name="token_operacji" value="{{ token_wycena }}">
     <label for="okres-wycena">Okres (dzień bilansowy)</label>

@@ -1,6 +1,6 @@
 {% from "wspolne/makra.html" import komunikat, formularz_wgrywania with context %}
 {#- Wysyłka JPK_V7K: tylko dla czynnego podatnika VAT. Zlecenie trafia do kolejki, sieć ma worker. Odpowiednik _wysylka.html dla podatnika kwartalnego (art. 99 ust. 2 i 3 ustawy o VAT). -#}
-<p>Środowisko bramki JPK tej wysyłki (z `[jpk]`): <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i idzie przez kolejkę workera.</p>
+<p>Środowisko bramki JPK tej wysyłki (z `[jpk]`): <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i wykonuje się w tle.</p>
 {% if odmowa_v7k %}
 {{ komunikat("blad", odmowa_v7k) }}
 {% elif sumy_v7k %}

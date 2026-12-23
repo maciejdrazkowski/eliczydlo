@@ -266,7 +266,8 @@ class WynikZaksiegowaniaZakupu:
     #: już istnieje albo propozycję odrzucono. Czysty odczyt po transakcji.
     propozycja_reguly: PropozycjaReguly | None = None
     #: Zdanie o VAT nieodliczonym, który przy środku powyżej progu idzie do
-    #: wartości początkowej, a nie do kosztu KPiR. `None`, gdy nie ma czego pokazać.
+    #: wartości początkowej, a nie do kosztu KPiR, oraz treść błędu progu reguł zakupu, gdy config go nie ma.
+    #: `None`, gdy nie ma czego pokazać.
     informacja: str | None = None
 
 
@@ -1545,14 +1546,17 @@ def zaksieguj_zakup_i_eksportuj(
         # decyzji czyta stan PO zapisie tego księgowania, a sama propozycja
         # niczego nie zapisuje — zapisanie reguły to osobna decyzja
         # użytkownika. NIP sprzedawcy bierze stąd, z faktury; zakup spoza
-        # KSeF nie ma NIP i propozycji nie ma.
+        # KSeF nie ma NIP i propozycji nie ma. Błędny próg w configu nie cofa
+        # tego księgowania, więc jego treść wraca w `informacja`.
         nip_sprzedawcy = conn.execute(
             "SELECT sprzedawca_nip FROM faktura_zakupu WHERE id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
-        propozycja = _propozycja_po_decyzji(
+        propozycja, blad_progu = _propozycja_po_decyzji(
             cfg, conn, nip_sprzedawcy[0] if nip_sprzedawcy is not None else None
         )
+        if blad_progu is not None:
+            informacja = blad_progu if informacja is None else f"{informacja} {blad_progu}"
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
             faktura_zakupu_id=faktura_zakupu_id,
@@ -1582,20 +1586,24 @@ def zaksieguj_zakup_i_eksportuj(
 
 def _propozycja_po_decyzji(
     cfg: Konfiguracja, conn: sqlite3.Connection, sprzedawca_nip: str | None
-) -> PropozycjaReguly | None:
+) -> tuple[PropozycjaReguly | None, str | None]:
     """Propozycja reguły dla sprzedawcy właśnie zaksięgowanej faktury —
-    czysty odczyt PO transakcji. `None`, gdy config nie ma progu (bez
-    `[kpir] prog_reguly_zakupu` propozycji nie ma nigdy), NIP nie da się
-    odczytać (zakup spoza KSeF nie ma polskiego NIP sprzedawcy) albo
-    licznik nie osiągnął progu. Odczyt propozycji nigdy nie przerywa
-    księgowania, które już się wydarzyło."""
-    prog = cfg.prog_reguly_zakupu
-    if prog is None or sprzedawca_nip is None or not sprzedawca_nip.strip():
-        return None
+    czysty odczyt PO transakcji — i treść błędu progu z configu. Propozycji
+    nie ma (`None`), gdy config nie ma progu (bez `[kpir] prog_reguly_zakupu`
+    propozycji nie ma nigdy), NIP nie da się odczytać (zakup spoza KSeF nie ma
+    polskiego NIP sprzedawcy) albo licznik nie osiągnął progu. Błędny próg nie
+    rzuca: wywołany po zapisie, księgowanie już się wydarzyło, więc odmowa
+    wraca jako drugi element wyniku i trafia do informacji o księgowaniu."""
     try:
-        return kpir_reguly.propozycja_dla(conn, sprzedawca_nip, prog)
+        prog = cfg.prog_reguly_zakupu
+    except KonfiguracjaError as e:
+        return None, f"Propozycje reguł wyłączone, bo {e}"
+    if prog is None or sprzedawca_nip is None or not sprzedawca_nip.strip():
+        return None, None
+    try:
+        return kpir_reguly.propozycja_dla(conn, sprzedawca_nip, prog), None
     except KpirError:
-        return None
+        return None, None
 
 
 def reguly_zakupow(conn: sqlite3.Connection) -> tuple[RegulaZakupu, ...]:
@@ -1624,8 +1632,15 @@ def propozycje_regul_zakupu(
 ) -> tuple[PropozycjaReguly, ...]:
     """Aktualne propozycje reguł — sprzedawcy, których jednakowe decyzje
     osiągnęły próg z configu. Bez `[kpir] prog_reguly_zakupu` lista jest
-    zawsze pusta. Czysty ODCZYT."""
-    return kpir_reguly.propozycje(conn, cfg.prog_reguly_zakupu)
+    zawsze pusta. Czysty ODCZYT, który nie rzuca przy błędnym progu: wołany
+    po zaksięgowaniu (odświeżenie okna), więc lista zostaje pusta, a treść
+    odmowy pokazują tytuł okna i zdanie na stronie. CLI `reguly-zakupu lista`
+    czyta próg sam i zgłasza błąd."""
+    try:
+        prog = cfg.prog_reguly_zakupu
+    except KonfiguracjaError:
+        return ()
+    return kpir_reguly.propozycje(conn, prog)
 
 
 def dodaj_regule_zakupu(

@@ -118,6 +118,64 @@ def _wstaw_fakture_zakupu(
     )
     conn.commit()
 
+
+def test_naglowek_propozycji_odmienia_prog_z_configu():
+    """Próg z configu w mianowniku po dwukropku: 1 jednakowa decyzja, 2–4 jednakowe decyzje, 5 i więcej
+    jednakowych decyzji. Liczenie: 2 i 4 wpadają w 2–4; 5 wpada w 5+; 12 też w 5+, bo 12–14 idą do trzeciej klasy.
+    Bez progu nagłówek mówi, że propozycje są wyłączone, a nie pokazuje „N”."""
+    assert ekran_modul.tytul_propozycji_regul(1) == "Propozycje reguł (próg: 1 jednakowa decyzja)"
+    assert ekran_modul.tytul_propozycji_regul(2) == "Propozycje reguł (próg: 2 jednakowe decyzje)"
+    assert ekran_modul.tytul_propozycji_regul(4) == "Propozycje reguł (próg: 4 jednakowe decyzje)"
+    assert ekran_modul.tytul_propozycji_regul(5) == "Propozycje reguł (próg: 5 jednakowych decyzji)"
+    assert ekran_modul.tytul_propozycji_regul(12) == "Propozycje reguł (próg: 12 jednakowych decyzji)"
+    assert ekran_modul.tytul_propozycji_regul(None) == "Propozycje reguł (wyłączone: brak progu w config.toml)"
+
+
+@pytest.mark.parametrize(
+    ("prog", "poczatek_tresci_odmowy"),
+    [
+        (
+            "3",
+            "Propozycje reguł wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą całkowitą bez cudzysłowu",
+        ),
+        (0, "Propozycje reguł wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą dodatnią"),
+    ],
+)
+def test_ekran_z_blednym_progiem_powstaje_i_mowi_co_poprawic(
+    qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu, prog, poczatek_tresci_odmowy
+):
+    """Błędny `[kpir] prog_reguly_zakupu` (napis „3” albo 0) nie zatrzymuje budowy okna. Nagłówek propozycji
+    niesie treść odmowy z configu, czyli to, co właściciel ma poprawić. Odczyt propozycji nie zgłasza błędu,
+    bo odświeżenie po księgowaniu nie może wyskoczyć z błędem po udanym zapisie: lista jest pusta."""
+    cfg, watek = watek_gotowy
+    cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": prog}
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    napisy = [etykieta.text() for etykieta in ekran.findChildren(QLabel)]
+    assert any(napis.startswith(poczatek_tresci_odmowy) for napis in napisy), napisy
+
+
+def test_naglowek_propozycji_spolki_nie_czyta_progu(
+    qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu, monkeypatch
+):
+    """Spółka nie ma panelu reguł i nie czyta progu, więc zły próg w configu jej nie dotyczy. Gdyby ekran czytał próg
+    dla spółki, zły próg wywróciłby budowę okna, a spółka nie ma z reguł nic do zrobienia."""
+    cfg, watek = watek_gotowy
+    cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": "3"}
+    monkeypatch.setattr(ekran_modul, "prowadzi_ksiegi_handlowe", lambda _cfg: True)
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    napisy = [etykieta.text() for etykieta in ekran.findChildren(QLabel)]
+    assert "Propozycje reguł" in napisy
+    assert not any("wyłączone, bo" in napis for napis in napisy)
+
+
 def test_lista_pokazuje_faktury_zakupu_i_status(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
     _wstaw_fakture_zakupu(watek.conn)
