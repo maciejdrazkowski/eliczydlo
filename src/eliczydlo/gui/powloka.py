@@ -1351,6 +1351,13 @@ def zastosuj_wyglad_tabeli(widok: QTableView) -> None:
     widok.setItemDelegate(_DelegatKomorek(widok))
 
 
+#: Odstęp między ikoną pozycji nawigacji a jej tekstem, w pikselach. Widok Qt
+#: dokłada go sam, a tu jest potrzebny, żeby przewidzieć, gdzie tekst się
+#: kończy. Zmierzone na zrzucie: tekst pozycji podrzędnej zaczyna się 73 px od
+#: lewego brzegu paska przy wcięciu 24, marginesie 12, paddingu 12 i ikonie 18.
+_ODSTEP_IKONY_OD_TEKSTU = 7
+
+
 @dataclass(frozen=True)
 class PozycjaNawigacji:
     """Jedna pozycja nawigacji widziana Z ZEWNĄTRZ — przez
@@ -1457,6 +1464,7 @@ class NawigacjaBoczna(QWidget):
         przewijanie.setWidgetResizable(True)
         przewijanie.setFrameShape(QFrame.Shape.NoFrame)
         przewijanie.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._przewijanie = przewijanie
 
         uklad = QVBoxLayout(self)
         uklad.setContentsMargins(0, styl.ODSTEP_S, 0, styl.ODSTEP_S)
@@ -1466,6 +1474,7 @@ class NawigacjaBoczna(QWidget):
         uklad.addWidget(self._dolne)
 
         self._dopasuj_wysokosci()
+        self._podpowiedzi_ucietych()
 
     # --- budowa ---
 
@@ -1475,7 +1484,7 @@ class NawigacjaBoczna(QWidget):
         drzewo.setProperty("rola", "nawigacja-drzewo")
         drzewo.setHeaderHidden(True)
         drzewo.setRootIsDecorated(False)
-        drzewo.setIndentation(styl.ODSTEP_XL)
+        drzewo.setIndentation(styl.ODSTEP_M)
         drzewo.setUniformRowHeights(False)
         drzewo.setFrameShape(QFrame.Shape.NoFrame)
         drzewo.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1553,6 +1562,33 @@ class NawigacjaBoczna(QWidget):
             # grupa, w której stoi bieżący ekran (`setCurrentRow`).
             galaz.setExpanded(False)
 
+    def _szerokosc_tekstu(self, element: QTreeWidgetItem) -> int:
+        """Ile pikseli zostaje na tekst pozycji, licząc od jej ikony do prawej
+        krawędzi pozycji.
+
+        Składa się z tego, co arkusz i widok odejmują od szerokości paska:
+        obszar przewijania (tylko w górnym drzewie, bo dolne się nie przewija),
+        margines prawy pozycji, wcięcie gałęzi (tylko dla ekranu w grupie),
+        margines lewy i padding pozycji, ikona i odstęp do tekstu."""
+        drzewo = element.treeWidget()
+        przewijanie = styl.SZEROKOSC_PASKA_PRZEWIJANIA if drzewo is self._gorne else 0
+        wciecie = styl.ODSTEP_M if element.parent() is not None else 0
+        od_lewej = wciecie + 2 * styl.ODSTEP_S + styl.ROZMIAR_IKONY + _ODSTEP_IKONY_OD_TEKSTU
+        return styl.SZEROKOSC_NAWIGACJI - przewijanie - styl.ODSTEP_S - od_lewej
+
+    def _podpowiedzi_ucietych(self) -> None:
+        """Pełna nazwa w podpowiedzi, ale tylko przy nazwach, które się nie mieszczą.
+
+        Ucięty tekst pozycji widok skraca wielokropkiem i bez podpowiedzi nie da
+        się odczytać nazwy. Podpowiedź przy każdej pozycji zaśmiecałaby pasek,
+        więc dostaje ją tylko ta, która faktycznie została skrócona."""
+        self.ensurePolished()
+        for element in self._elementy:
+            tekst = element.text(0)
+            metryka = QFontMetrics(element.treeWidget().font())
+            mieści = metryka.horizontalAdvance(tekst) <= self._szerokosc_tekstu(element)
+            element.setToolTip(0, "" if mieści else tekst)
+
     def _zarejestruj(self, element: QTreeWidgetItem, tekst: str, grupa: str) -> None:
         element.setData(0, Qt.ItemDataRole.UserRole, len(self._elementy))
         self._elementy.append(element)
@@ -1628,10 +1664,33 @@ class NawigacjaBoczna(QWidget):
         self._ustaw_biezacy(numer)
 
     def _ustaw_biezacy(self, numer: int) -> None:
-        if numer == self._biezacy:
+        if numer != self._biezacy:
+            self._biezacy = numer
+            self.currentRowChanged.emit(numer)
+        # Poza warunkiem zmiany: ekran może zostać otwarty ponownie przyciskiem,
+        # gdy jego pozycja już jest bieżąca, a użytkownik w międzyczasie
+        # przewinął pasek. Wtedy też ma wrócić do widoku.
+        self._pokaz_biezacy()
+
+    def _pokaz_biezacy(self) -> None:
+        """Przewija obszar wokół górnego drzewa tak, by bieżąca pozycja była w widoku.
+
+        Qt tego nie zrobi sam. Górne drzewo ma wysokość równą zawartości
+        (`_dopasuj_wysokosci`), więc własnego przewijania nie ma, a
+        `setCurrentItem` przewija tylko wnętrze drzewa. Przewinięcie obszaru,
+        w którym drzewo leży, trzeba zlecić jawnie. Bez tego pozycja otwarta
+        przyciskiem z innego ekranu zostaje pod dolną krawędzią paska. Dolne
+        drzewo jest przypięte poza obszarem, więc tu nie trzeba nic robić."""
+        if not 0 <= self._biezacy < len(self._elementy):
             return
-        self._biezacy = numer
-        self.currentRowChanged.emit(numer)
+        element = self._elementy[self._biezacy]
+        if element.treeWidget() is not self._gorne:
+            return
+        self._gorne.scrollToItem(element)
+        prostokat = self._gorne.visualItemRect(element)
+        # Współrzędne w układzie drzewa, bo to ono jest widżetem obszaru przewijanego.
+        srodek = self._gorne.viewport().mapTo(self._gorne, prostokat.center())
+        self._przewijanie.ensureVisible(srodek.x(), srodek.y(), 0, prostokat.height() // 2 + 1)
 
 
 class WyborPodmiotu(QWidget):

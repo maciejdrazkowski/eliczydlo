@@ -530,8 +530,8 @@ QTreeWidget[rola="nawigacja-drzewo"]::branch:hover {
 }
 
 QTreeWidget[rola="nawigacja-drzewo"]::item {
-    padding-left: {ODSTEP_M}px;
-    margin: 0 {ODSTEP_M}px;
+    padding-left: {ODSTEP_S}px;
+    margin: 0 {ODSTEP_S}px;
     border-radius: {PROMIEN_KONTROLKI}px;
     color: {TEKST_TRESCI};
 }

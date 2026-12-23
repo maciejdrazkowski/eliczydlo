@@ -73,7 +73,8 @@ class PanelKorektVat(QGroupBox):
         self._pojazd_faktura.setPlaceholderText("numer faktury zakupu")
         self._pojazd_numer = QLineEdit()
         self._pojazd_numer.setObjectName("korekty_pojazd_numer")
-        self._pojazd_numer.setPlaceholderText("numer rejestracyjny albo VIN")
+        self._pojazd_numer.setPlaceholderText("numer rejestracyjny")
+        self._pojazd_numer.setToolTip("Numer rejestracyjny albo VIN pojazdu.")
         self._pojazd_udzial = QComboBox()
         self._pojazd_udzial.setObjectName("korekty_pojazd_udzial")
         for wartosc, napis in _udzialy(date.today()):
@@ -99,7 +100,10 @@ class PanelKorektVat(QGroupBox):
         self._pojazd_srodek.setObjectName("korekty_pojazd_srodek")
         self._pojazd_szacunek = QLineEdit()
         self._pojazd_szacunek.setObjectName("korekty_pojazd_szacunek")
-        self._pojazd_szacunek.setPlaceholderText("np. 0,8 albo 80%; tylko gdy program nie zna proporcji (bez obrotu roku poprzedniego albo przy np I obok zwolnionej)")
+        self._pojazd_szacunek.setPlaceholderText("np. 0,8 albo 80%; tylko gdy program nie zna proporcji")
+        self._pojazd_szacunek.setToolTip(
+            "np. 0,8 albo 80%; tylko gdy program nie zna proporcji (bez obrotu roku poprzedniego albo przy np I obok zwolnionej)"
+        )
         self._przycisk_pojazd = QPushButton("Zapisz pojazd")
         self._przycisk_pojazd.setObjectName("korekty_pojazd_zapisz")
 
@@ -126,7 +130,8 @@ class PanelKorektVat(QGroupBox):
             self._zmiana_podstawa.addItem(napis, podstawa)
         self._zmiana_proporcja = QLineEdit()
         self._zmiana_proporcja.setObjectName("korekty_zmiana_proporcja")
-        self._zmiana_proporcja.setPlaceholderText("tylko przy częściowym, np. 80 %")
+        self._zmiana_proporcja.setPlaceholderText("np. 80 %")
+        self._zmiana_proporcja.setToolTip("Tylko przy częściowym odliczeniu, np. 80 %.")
         self._zmiana_rok = QLineEdit()
         self._zmiana_rok.setObjectName("korekty_zmiana_rok_oddania")
         self._zmiana_rok.setPlaceholderText("RRRR, tylko gdy środka nie ma w ewidencji")
@@ -136,7 +141,8 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_miesiac.setPlaceholderText(f"MM, tylko do {prog_korygowania} zł bez ewidencji")
         self._zmiana_vat26 = QLineEdit()
         self._zmiana_vat26.setObjectName("korekty_zmiana_data_vat26")
-        self._zmiana_vat26.setPlaceholderText("RRRR-MM-DD, tylko pojazd na pełne z ewidencją")
+        self._zmiana_vat26.setPlaceholderText("RRRR-MM-DD")
+        self._zmiana_vat26.setToolTip("Tylko pojazd na pełne z ewidencją.")
         self._zmiana_nieruchomosc = QComboBox()
         self._zmiana_nieruchomosc.setObjectName("korekty_zmiana_nieruchomosc")
         self._zmiana_nieruchomosc.addItem("wybierz", "")

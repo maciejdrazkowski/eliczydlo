@@ -210,9 +210,10 @@ ROZMIAR_KWOTA = 23
 # siatki, są oznaczone przy stałej słowem DECYZJA.
 # ---------------------------------------------------------------------------
 
-#: Szerokość paska bocznego. Przy 23 ekranach w 8 grupach najdłuższe
-#: etykiety („Profile ubezpieczeniowe") w 238 px ledwie się mieszczą,
-#: stąd 252.
+#: Szerokość paska bocznego. Stała, bo z niej liczy się budżet szerokości
+#: okna (1180 px). Ile tekstu pozycji się mieści, liczy
+#: `powloka.NawigacjaBoczna._szerokosc_tekstu`, a nazwa, która się nie mieści,
+#: dostaje pełną podpowiedź.
 SZEROKOSC_NAWIGACJI = 252
 #: Grubość paska przewijania i promień jego uchwytu.
 #:

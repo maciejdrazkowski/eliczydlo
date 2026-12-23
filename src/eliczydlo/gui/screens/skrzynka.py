@@ -325,7 +325,10 @@ class EkranSkrzynka(QWidget):
         self._naglowek = naglowek_ekranu("Skrzynka pracy")
 
         self._pole_okres = QLineEdit()
-        self._pole_okres.setPlaceholderText("RRRR-MM (puste = miesiąc bieżący)")
+        # Placeholder w tym polu jest ucinany przy szerokości z paska (ok. 165 px), więc
+        # zostaje sam format, a reguła pustego pola idzie do podpowiedzi.
+        self._pole_okres.setPlaceholderText("RRRR-MM")
+        self._pole_okres.setToolTip("Puste pole oznacza miesiąc bieżący.")
         self._pole_okres.setMaximumWidth(240)
         self._przycisk_pokaz = QPushButton("Pokaż")
         self._przycisk_pokaz.clicked.connect(self.odswiez)
