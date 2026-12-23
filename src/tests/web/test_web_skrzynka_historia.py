@@ -281,17 +281,24 @@ def test_historia_nazwy_polskie_filtr_na_surowej_wartosci_i_nieznana_zostaje(kli
     baza_ksiegowa.execute(
         "INSERT INTO dziennik_zdarzen (operacja, encja, source) VALUES ('nieznana.operacja.xyz', 'nieznana_encja', 'web')"
     )
+    baza_ksiegowa.execute(
+        "INSERT INTO dziennik_zdarzen (operacja, encja, source) VALUES ('generacja_jpk_v7m', 'jpk_v7m', 'web')"
+    )
     baza_ksiegowa.commit()
 
     (tabela,) = tabele(klient.get("/historia").text)
     wiersze = tabela[1:]
-    assert ["Zamknięcie miesiąca", "Zamknięcie miesiąca"] in [[w[1], w[2]] for w in wiersze]
+    assert ["Zamknięto miesiąc", "Zamknięcie miesiąca"] in [[w[1], w[2]] for w in wiersze]
     assert ["nieznana.operacja.xyz", "nieznana_encja"] in [[w[1], w[2]] for w in wiersze]
+    # Źródło „web” ma napis „strona”, dosłownie, nie tylko przez funkcję opisu.
+    assert [w[4] for w in wiersze if w[1] == "Zamknięto miesiąc"] == ["strona"]
 
     odp = klient.get("/historia?operacja=zamkniecie_miesiaca")
     assert odp.status_code == 200
     (tabela_filtrowana,) = tabele(odp.text)
-    assert {w[1] for w in tabela_filtrowana[1:]} == {"Zamknięcie miesiąca"}
+    assert {w[1] for w in tabela_filtrowana[1:]} == {"Zamknięto miesiąc"}
     assert 'value="zamkniecie_miesiaca" checked' in odp.text
     assert "<span>Wszystkie</span>" in odp.text
-    assert odp.text.index('value="nieznana.operacja.xyz"') < odp.text.index('value="zamkniecie_miesiaca"')
+    # Lista jest po napisie: „Wygenerowano…” (generacja) idzie po „nieznana.…”, choć surowo „generacja_…” jest pierwsza.
+    # Wartość `nieznana.operacja.xyz` pojawia się tylko w filtrze operacji, więc indeks jest jednoznaczny.
+    assert odp.text.index('value="nieznana.operacja.xyz"') < odp.text.index('value="generacja_jpk_v7m"')

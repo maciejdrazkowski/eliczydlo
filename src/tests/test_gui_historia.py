@@ -198,7 +198,8 @@ def test_listy_filtrow_biora_zawartosc_ze_stanu_dziennika(
         "kpir_wpis",
         "zamkniecie_miesiaca",
     ]
-    assert _wartosci(ekran._filtr_zrodlo) == ["", "cli", "gui"]
+    # Źródła idą po napisie: „okno” (gui) przed „wiersz poleceń” (cli).
+    assert _wartosci(ekran._filtr_zrodlo) == ["", "gui", "cli"]
     assert "wysylka_jpk.nieudana" in _wartosci(ekran._filtr_operacja)
 
 

@@ -474,11 +474,12 @@ def test_opcje_filtru_sortuja_po_napisie_a_wszystkie_sa_na_poczatku():
     """Pozycje idą po napisie, nie po surowej nazwie; polskie litery liczą się jak podstawowe. Pusta wartość to
     „Wszystkie”, zawsze pierwsza, a surowa wartość zostaje w parze, bo to ona idzie do `FiltrHistorii`."""
     opcje = historia.opcje_filtru(["zamkniecie_miesiaca", "backup_zrzut", "storno_czerwone"], historia.opis_operacji)
+    # Kolejność po napisie: „Wykonano…” przed „Wystornowano…”, a „Zamknięto…” na końcu.
     assert opcje == (
         ("", "Wszystkie"),
-        ("storno_czerwone", "Storno dekretu"),
         ("backup_zrzut", "Wykonano zrzut kopii zapasowej"),
-        ("zamkniecie_miesiaca", "Zamknięcie miesiąca"),
+        ("storno_czerwone", "Wystornowano dekret"),
+        ("zamkniecie_miesiaca", "Zamknięto miesiąc"),
     )
     assert historia.opcje_filtru(["zeta", "łódź", "alfa"], lambda w: w) == (
         ("", "Wszystkie"),
@@ -497,7 +498,8 @@ def test_opcje_okresu_zostawiaja_kolejnosc_od_najnowszego():
 
 
 def test_opis_operacji_nazywa_nieudane_i_zostawia_nieznana_surowa():
-    assert historia.opis_operacji("backup_pliki.nieudana") == "Zapisano pliki kopii zapasowej (nieudane)"
+    assert historia.opis_operacji("backup_pliki.nieudana") == "Nieudana próba: Zapisano pliki kopii zapasowej"
+    assert historia.opis_operacji("faktura_zaksiegowanie.nieudana") == "Nieudana próba: Księgowanie faktury sprzedaży"
     assert historia.opis_operacji("zdalne.rezerwacja") == "Zlecenie z okna: przyjęte do wykonania"
     assert historia.opis_operacji("nieznana.operacja.xyz") == "nieznana.operacja.xyz"
     assert historia.opis_encji("nieznana_encja") == "nieznana_encja"

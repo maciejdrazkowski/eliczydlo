@@ -1116,7 +1116,7 @@ def zestawienie_roczne(
     uwagi = [
         "Należne liczone za miesiące od rozpoczęcia działalności do "
         f"{do_miesiaca}; miesiące późniejsze nie są jeszcze należne.",
-        "Wpłacone to suma z ewidencji wpłat ZA miesiące tego roku "
+        "Wpłacone to suma z ewidencji wpłat ZA miesiące tego roku, "
         "bez odczytu mikrorachunku.",
     ]
     try:
