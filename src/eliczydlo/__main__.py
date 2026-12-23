@@ -10826,7 +10826,7 @@ def _polecenie_rozliczenie_skrzynka(args: argparse.Namespace) -> int:
     )
     for pozycja in skrzynka.pozycje:
         print()
-        print(f"  [{pozycja.waga}] {pozycja.kategoria}: {pozycja.tytul}")
+        print(f"  [{pozycja.waga_napis}] {pozycja.kategoria}: {pozycja.tytul}")
         print(f"    {pozycja.zdanie}")
         if pozycja.termin_tekst:
             print(f"    termin:  {pozycja.termin_tekst}")

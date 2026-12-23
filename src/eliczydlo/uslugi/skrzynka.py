@@ -207,6 +207,10 @@ Waga = Literal["Wysoki", "Średni", "Niski"]
 
 _PORZADEK_WAGI: dict[str, int] = {"Wysoki": 0, "Średni": 1, "Niski": 2}
 
+#: Napis wagi dla człowieka. „Waga” jest rodzaju żeńskiego, więc przymiotnik też. Wartości
+#: typu `Waga` zostają męskie: po nich sortuje się i dobiera kolor, a testy je czytają.
+_ETYKIETA_WAGI: dict[str, str] = {"Wysoki": "Wysoka", "Średni": "Średnia", "Niski": "Niska"}
+
 #: Ile dni przed terminem ustawowym termin przestaje być „w tle" i staje
 #: się pozycją o wadze `Wysoki`. Siedem, bo tyle wynosi odstęp między
 #: dwoma cyklicznymi terminami miesiąca (20. i 25.) — próg krótszy
@@ -272,6 +276,11 @@ class PozycjaSkrzynki:
     #: `naprawa` działa też bez okna (ten sam podział co
     #: `Problem.rozwiazanie` a `Problem.etykieta_akcji`).
     naprawa: str
+
+    @property
+    def waga_napis(self) -> str:
+        """Waga do pokazania na ekranie, na stronie i w wierszu poleceń: „Wysoka”, „Średnia”, „Niska”."""
+        return _ETYKIETA_WAGI[self.waga]
 
 
 @dataclass(frozen=True)

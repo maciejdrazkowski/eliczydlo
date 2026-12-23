@@ -1373,3 +1373,26 @@ def test_liczba_pozycji_czeka_odmienia_sie_po_polsku(ile, oczekiwane):
     """Zdanie nad listą skrzynki. Liczba 22 bierze formy mnogie („22 pozycje czekają”), a 12 i 25
     dopełniacz mnogi („pozycji czeka”), więc sama ostatnia cyfra nie rozstrzyga o formie."""
     assert skrzynka.liczba_pozycji_czeka(ile) == oczekiwane
+
+
+@pytest.mark.parametrize(
+    ("waga", "napis"),
+    [("Wysoki", "Wysoka"), ("Średni", "Średnia"), ("Niski", "Niska")],
+)
+def test_waga_napis_idzie_w_rodzaju_slowa_waga(waga, napis):
+    """Ekran, strona i CLI pokazują `waga_napis`, a klucz `waga` zostaje męski: po nim sortuje się i
+    dobiera kolor. „Waga” jest rodzaju żeńskiego, więc napis też."""
+    pozycja = skrzynka.PozycjaSkrzynki(
+        identyfikator="test:waga",
+        kategoria="Do decyzji",
+        waga=waga,
+        tytul="Sztuczna pozycja",
+        zdanie="Zdanie.",
+        termin=None,
+        termin_tekst="",
+        zrodlo="Bank",
+        cel_nawigacji="Bank",
+        naprawa="",
+    )
+    assert pozycja.waga_napis == napis
+    assert pozycja.waga == waga

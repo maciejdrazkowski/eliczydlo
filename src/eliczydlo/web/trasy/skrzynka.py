@@ -295,7 +295,7 @@ def skrzynka(request: Request) -> Response:
                     "zdanie": p.zdanie,
                     "zrodlo": p.zrodlo,
                     "kategoria": p.kategoria,
-                    "waga": p.waga,
+                    "waga_napis": p.waga_napis,
                     "waga_rodzaj": RODZAJE_WAGI.get(p.waga, "neutralny"),
                     "naprawa": p.naprawa,
                     "cel": p.cel_nawigacji,

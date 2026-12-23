@@ -195,8 +195,8 @@ _KOLUMNY = ("Termin", "Zadanie", "Źródło", "Kategoria", "Waga")
 #:   zastępczy na maszynie bez Segoe UI (fixture w `conftest.py` NIE
 #:   wywraca wtedy bramki, tylko cicho zostawia krój systemu — może być
 #:   szerszy niż Segoe UI).
-#: - Waga: „Wysoki” (najszersza z trzech wartości) = 41 px treści,
-#:   +24 px padding = 65 px potrzebne → 85 px, ten sam zapas.
+#: - Waga: „Średnia” (najszersza z trzech napisów wagi, `PozycjaSkrzynki.waga_napis`),
+#:   +24 px padding → 85 px, ten sam zapas; pilnuje tego asercja w `tests/test_gui_skrzynka.py`.
 #: - Kategoria: „Do zatwierdzenia” = 100 px treści, +24 px padding =
 #:   124 px potrzebne → 140 px, z marginesem; pilnuje tego asercja w
 #:   `tests/test_gui_skrzynka.py`.
@@ -213,7 +213,7 @@ _SZEROKOSC_KOLUMNY: dict[int, int] = {
     # rozmysłem, patrz akapit o priorytecie wyżej.
     3: 140,  # Kategoria — mieści „Do zatwierdzenia" (najdłuższa wartość,
     # zmierzone i sprawdzane testem, patrz akapit wyżej)
-    4: 85,  # Waga — „Wysoki”/„Średni”/„Niski” w całości, zmierzone
+    4: 85,  # Waga — „Średnia” (najdłuższa) w całości, zmierzone
     # krojem testów GUI (patrz akapit „Kalibracja na realnym foncie” wyżej)
 }
 
@@ -828,7 +828,7 @@ class EkranSkrzynka(QWidget):
                     pozycja.tytul,
                     pozycja.zrodlo,
                     pozycja.kategoria,
-                    pozycja.waga,
+                    pozycja.waga_napis,
                 )
             ):
                 element = QTableWidgetItem(tekst)
@@ -929,7 +929,7 @@ class EkranSkrzynka(QWidget):
         )
         self._szczegoly_zdanie.setText(pozycja.zdanie)
         self._szczegoly_fakty.setText(
-            f"Źródło: {pozycja.zrodlo} · Waga: {pozycja.waga} · Termin: "
+            f"Źródło: {pozycja.zrodlo} · Waga: {pozycja.waga_napis} · Termin: "
             + (pozycja.termin_tekst or "bez terminu")
         )
         self._szczegoly_naprawa.setText(

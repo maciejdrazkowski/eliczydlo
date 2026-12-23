@@ -424,12 +424,12 @@ def test_kolumna_zadanie_ma_priorytet_szerokosci_w_realnym_oknie(
             f"potrzebuje {potrzebne_na_kategorie} px — ucina się mimo "
             "komentarza, który twierdzi inaczej"
         )
-        # „Wysoki" (6 znaków) ma się zmieścić W CAŁOŚCI — mierzone
+        # „Średnia" (najdłuższa z trzech wag, 7 znaków) ma się zmieścić W CAŁOŚCI — mierzone
         # czcionką tabeli, nie zgadywane stałą pikselową.
-        potrzebne_na_wysoki = metryki.horizontalAdvance("Wysoki") + padding_komorki
-        assert szerokosc_waga >= potrzebne_na_wysoki, (
-            f"Waga ma {szerokosc_waga} px, Wysoki potrzebuje "
-            f"{potrzebne_na_wysoki} px — ucina się do Wys..."
+        potrzebne_na_srednia = metryki.horizontalAdvance("Średnia") + padding_komorki
+        assert szerokosc_waga >= potrzebne_na_srednia, (
+            f"Waga ma {szerokosc_waga} px, Średnia potrzebuje "
+            f"{potrzebne_na_srednia} px — ucina się do Średn..."
         )
         #: projekt tej tabeli opiera się na zdaniu „gdy
         # suma kolumn przerasta widok, jest poziomy suwak, nie ucięcie"
