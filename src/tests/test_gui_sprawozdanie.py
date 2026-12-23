@@ -125,7 +125,35 @@ def dwie_formy(tmp_path, _rejestr_podmiotow_pod_tmp):
     return jdg, spolka
 
 
-def _zasiej_sprawozdanie(sciezka_bazy: Path) -> int:
+def _polityka_i_zatrudnienie(conn, kontekst, okres_id: int) -> None:
+    """Polityka rachunkowości (załącznik nr 5, wariant porównawczy, uchwała) i zatrudnienie z oświadczenia kierownika.
+    To jest to, czego sprawozdanie spółki wymaga i czego zasiew bez nich nie zapisuje."""
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=_START,
+        uchwala_data=date(ROK - 1, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    # Załącznik nr 5 wymaga zatrudnienia do progów; kartoteka tej spółki nie ma umów o pracę.
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        zatrudnienie=Decimal("3"),
+        oswiadczyl="Testowy Kierownik",
+        dzien=date(ROK, 1, 20),
+    )
+
+
+def _zasiej_sprawozdanie(sciezka_bazy: Path, *, z_polityka: bool = True) -> int:
     """Ten sam scenariusz, co fixture `spolka` w
     `test_ksiegi_sprawozdanie.py`: okres, wzorcowy plan kont, polityka
     (załącznik nr 5, wariant porównawczy), bilans otwarcia i trzy
@@ -138,29 +166,8 @@ def _zasiej_sprawozdanie(sciezka_bazy: Path) -> int:
         )
         osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
         uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
-        uslugi_ksiegi.ustal_polityke_rachunkowosci(
-            conn,
-            kontekst=kontekst,
-            obowiazuje_od=_START,
-            uchwala_data=date(ROK - 1, 12, 15),
-            uchwala_oznaczenie="Uchwała nr 1 Zgromadzenia Wspólników",
-            zalacznik_sprawozdania="5",
-            wariant_rzis="porownawczy",
-            odroczony_podatek="pominiety",
-            amortyzacja_bilansowa="wlasna",
-            prog_istotnosci_rmk=Decimal("500.00"),
-            leasing="podatkowy",
-            rachunek_przeplywow="pominiety",
-        )
-        # Załącznik nr 5 wymaga zatrudnienia do progów; kartoteka tej spółki nie ma umów o pracę.
-        uslugi_ksiegi.zapisz_zatrudnienie(
-            conn,
-            kontekst=kontekst,
-            okres_id=okres_id,
-            zatrudnienie=Decimal("3"),
-            oswiadczyl="Testowy Kierownik",
-            dzien=date(ROK, 1, 20),
-        )
+        if z_polityka:
+            _polityka_i_zatrudnienie(conn, kontekst, okres_id)
         uslugi_ksiegi.wprowadz_bilans_otwarcia(
             conn,
             kontekst=kontekst,
@@ -957,6 +964,65 @@ def test_odmowa_po_pustym_stanie_zdejmuje_napis_o_braku_okresu(qtbot, dwie_formy
         watek.wait()
 
 
+def test_udane_wczytanie_po_odmowie_czysci_napis_odmowy(qtbot, dwie_formy, pomost_zadan):
+    """Odmowa (okres bez polityki i zatrudnienia), potem uzupełnienie obu: udane wczytanie zdejmuje napis odmowy,
+    a tabele i wydruki wracają. Powód odmowy nie może stać nad bilansem, który już się wczytał."""
+    _jdg, spolka = dwie_formy
+    okres_id = _zasiej_sprawozdanie(spolka.sciezka_bazy, z_polityka=False)
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        ekran.odswiez()
+        qtbot.waitUntil(
+            lambda: "nie ma ustalonej polityki rachunkowości" in ekran._etykieta_odmowy.text(),
+            timeout=10000,
+        )
+
+        conn = db.polacz(spolka.sciezka_bazy)
+        try:
+            _polityka_i_zatrudnienie(
+                conn, kontekst_testowy(reason="uzupełnienie polityki", nip=NIP_SPOLKA), okres_id
+            )
+        finally:
+            conn.close()
+        ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._dane is not None and bool(ekran._dane.okres_nazwa), timeout=10000)
+        assert ekran._etykieta_odmowy.text() == ""
+        assert ekran._tabela_pasywa.rowCount() > 0
+        assert ekran._przycisk_eksport.isEnabled()
+        assert ekran._przycisk_xml.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zmiana_firmy_i_ponowne_wczytanie_czysca_napis_odmowy(qtbot, dwie_formy, pomost_zadan):
+    """Po odmowie zmiana firmy zdejmuje napis odmowy poprzedniej firmy, a ponowne wczytanie zdejmuje go od razu,
+    zanim przyjdzie odpowiedź. Ta druga część jest synchroniczna: wynik z wątku trafia do ekranu dopiero przy obrócie pętli zdarzeń."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy, z_polityka=False)
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._etykieta_odmowy.text() != "", timeout=10000)
+
+        ekran._podmiot_zmieniony("podmiot-drugi")
+        assert ekran._etykieta_odmowy.text() == ""
+
+        ekran.odswiez()
+        assert ekran._etykieta_odmowy.text() == ""
+        qtbot.waitUntil(
+            lambda: "nie ma ustalonej polityki rachunkowości" in ekran._etykieta_odmowy.text(),
+            timeout=10000,
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_odmowa_po_dobrym_wczytaniu_czysci_kwoty_i_nie_wyskakuje_oknem(
     qtbot, dwie_formy, pomost_zadan, zapadka_okien_bledu
 ):
@@ -983,6 +1049,10 @@ def test_odmowa_po_dobrym_wczytaniu_czysci_kwoty_i_nie_wyskakuje_oknem(
         assert ekran._etykieta_werdykt.text() == ""
         for tabela in (ekran._tabela_aktywa, ekran._tabela_pasywa, ekran._tabela_rzis):
             assert tabela.rowCount() == 0
+        # Eksport i XML działałyby na poprzednim sprawozdaniu, które stoi już pod powodem odmowy.
+        assert ekran._dane is None
+        assert not ekran._przycisk_eksport.isEnabled()
+        assert not ekran._przycisk_xml.isEnabled()
         assert list(zapadka_okien_bledu) == []
     finally:
         watek.zatrzymaj()

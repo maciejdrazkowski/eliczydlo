@@ -636,6 +636,9 @@ class EkranSprawozdanie(QWidget):
 
     def _pokaz(self, dane: DaneSprawozdania) -> None:
         self._dane = dane
+        # Udane wczytanie kasuje powód poprzedniej odmowy, także gdy okres jest pusty. Inaczej powód stałby nad
+        # tabelami, które właśnie się wypełniły.
+        self._etykieta_odmowy.setText("")
         if not dane.okres_nazwa:
             self._etykieta_okres.setText("Okres obrotowy: —")
             self._etykieta_polityka.setText("")
@@ -689,6 +692,10 @@ class EkranSprawozdanie(QWidget):
         if id_polecenia == _POL_SPRAWOZDANIE:
             # Kwoty z poprzedniego wczytania nie zostają pod powodem odmowy: ekran pokazuje tylko to, co wczytano.
             self._wyczysc_wynik()
+            # Eksport i XML działają na `_dane`. Odmowa zostawia je wyłączone, bo sprawozdanie, na które by wskazywały,
+            # stoi już pod powodem odmowy.
+            self._dane = None
+            self._ustaw_wydruki(False)
             self._etykieta_odmowy.setText(f"Nie udało się wczytać sprawozdania: {wyjatek}")
             # Powód odmowy ma stać sam: „Nie ma żadnego okresu” z wcześniejszego wejścia może być już nieprawdą.
             self._stos.setCurrentWidget(self._przewijanie)
