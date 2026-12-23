@@ -24,7 +24,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zakupy_zagraniczne
 from tests.conftest import oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
-from tests.test_zakupy_zagraniczne import _DOSTAWCA_A, _dodaj, _koszty_kpir, _kontekst, cfg, conn  # noqa: F401 (fixtury)
+from tests.test_zakupy_zagraniczne import _DOSTAWCA_A, _dodaj, _koszty_kpir, _kontekst, _zegar_2027, cfg, conn  # noqa: F401 (fixtury)
 
 _REKLAMA = ("2026-09-08", "DA-NCZ-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1230.00", "230.00")
 #: Dzień testów ustalony na sztywno: bieg w innym dniu (także w 2027, gdy bramka „usługa zwolniona” wchodzi
@@ -156,6 +156,7 @@ def test_status_z_configu_wystarcza_gdy_nie_ma_profilu(tmp_path, conn):
     assert conn.execute("SELECT k_29, k_30 FROM rejestr_vat_import_uslug").fetchall() == [("1000.00", "230.00")]
 
 
+@pytest.mark.usefixtures("_zegar_2027")
 def test_import_od_2027_bez_odpowiedzi_o_zwolnieniu_wymienia_art_82(cfg, conn):
     """Od 1.01.2027 pytanie o zwolnienie u dostawcy obejmuje też przepisy wydane na podstawie art. 82 ust. 3, bo ust. 1k
     wyłącza pkt 4 i 5 również dla nich. Pytanie i odmowa mają to mówić wprost. Obowiązek 10.03.2027."""

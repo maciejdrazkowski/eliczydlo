@@ -832,6 +832,56 @@ def test_po_nabycie_odliczenia_z_data_druga_stawka_wnt_przechodzi(cfg, conn):
     ]
 
 
+@pytest.mark.parametrize(
+    ("srodek_pierwszej", "srodek_drugiej", "znacznik_rady", "k_40_41", "k_42_43"),
+    [
+        # Pierwsza to środek trwały: 1 000,00 zł x 23 % = 230,00 zł do K_40/K_41. Druga to zwykły zakup:
+        # 500,00 zł x 8 % = 40,00 zł do K_42/K_43.
+        (True, False, "tak", (Decimal("1000.00"), Decimal("230.00")), (Decimal("500.00"), Decimal("40.00"))),
+        # Odwrotnie: pierwsza to zwykły zakup (K_42/K_43 = 1 000,00 zł i 230,00 zł), druga środek (K_40/K_41 = 500,00 zł i 40,00 zł).
+        (False, True, "nie", (Decimal("500.00"), Decimal("40.00")), (Decimal("1000.00"), Decimal("230.00"))),
+    ],
+    ids=["pierwsza-srodek", "druga-srodek"],
+)
+def test_rada_nabycia_odliczenia_podaje_znacznik_pierwszej_stawki(
+    cfg, conn, srodek_pierwszej, srodek_drugiej, znacznik_rady, k_40_41, k_42_43
+):
+    # Pierwsza stawka bez daty zapłaty, druga bez daty przy włączonej metodzie kasowej: odmowa podaje znacznik pierwszej
+    # stawki, a nie drugiej. Wykonanie rady nie przestawia pierwszej stawki między K_40/K_41 a K_42/K_43 i przepuszcza drugą.
+    _metoda_kasowa(conn, False)
+    pierwsza = _wnt(conn, srodek_trwaly=srodek_pierwszej)
+    _metoda_kasowa(conn, True)
+    przed = _liczniki(conn)
+
+    with pytest.raises(VatJpkError) as blad:
+        _wnt(conn, stawka_vat="8", kwota=Decimal("500"), srodek_trwaly=srodek_drugiej)
+
+    assert blad.value.kod == _KOD
+    assert f"--id {pierwsza.id} --odliczenie pelne --srodek-trwaly {znacznik_rady} --data-zaplaty RRRR-MM-DD" in str(blad.value)
+    assert _liczniki(conn) == przed
+
+    uslugi_towary_ue.ustaw_odliczenie(
+        conn,
+        kontekst=_kontekst(),
+        nabycie_id=pierwsza.id,
+        odliczenie="pelne",
+        srodek_trwaly=znacznik_rady,
+        data_zaplaty="2027-03-20",
+    )
+    _wnt(conn, stawka_vat="8", kwota=Decimal("500"), srodek_trwaly=srodek_drugiej)
+
+    wiersze = conn.execute(
+        "SELECT srodek_trwaly, stawka_vat, data_zaplaty FROM rejestr_vat_nabycie_towarow ORDER BY id"
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [
+        (int(srodek_pierwszej), "23", "2027-03-20"),
+        (int(srodek_drugiej), "8", "2027-03-20"),
+    ]
+    dane = jpk_dane.zbierz(conn, "2027-02")
+    assert (dane.k_40, dane.k_41) == k_40_41
+    assert (dane.k_42, dane.k_43) == k_42_43
+
+
 def test_import_sprzed_0216_z_tym_samym_pelnym_prawem_nie_jest_wzrostem(cfg, conn):
     # Faktura sprzed migracji 0216 nie niesie prawa do odliczenia, a jej wiersz zakupu ma już K_43 = 230,00 zł (wybór `pelne`
     # przy zapisie). Ten sam wybór nie zwiększa odliczenia, więc metoda kasowa nie odmawia. Ręcznie: 1 000,00 x 23 % = 230,00.

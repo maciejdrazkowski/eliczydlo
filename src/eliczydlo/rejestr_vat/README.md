@@ -311,6 +311,8 @@ walutę, kurs i prawo do odliczenia, inaczej odmowa (`rejestr_vat.nabycie_dokume
 jednego dokumentu w jeden wiersz z sumami (`nabycie.zgrupuj_dokumenty`); VAT-UE sumuje je po kontrahencie.
 Zmiana prawa do odliczenia obejmuje cały dokument, a znacznik środka trwałego tylko wskazany wiersz z jego korektami.
 Stawki będące środkiem trwałym i pozostałe mają w ewidencji zakupu osobne wiersze (K_40/K_41 i K_42/K_43).
+Gdy pierwsza stawka nie ma daty zapłaty, odmowa podaje polecenie `nabycie-odliczenie` z prawem, znacznikiem środka
+trwałego i udziałem z jej wiersza, a nie z drugiej stawki. Ten sam wybór jest na ekranie VAT-UE w oknie i na stronie.
 
 Korekta nabycia (`rejestr-vat nabycie-korekta --id N --dowod NOTA --data-wystawienia RRRR-MM-DD --kwota K
 --przyczyna-od-wystawienia tak|nie [--data-przyczyny RRRR-MM-DD]`, to samo w oknie i na stronie): wiersz z kwotami

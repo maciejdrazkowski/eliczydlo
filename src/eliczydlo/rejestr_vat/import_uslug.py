@@ -209,9 +209,10 @@ def _data_wykonania(tekst: str) -> date:
 def zaplata_z_tekstu(tekst: str) -> date | None:
     """Pusta data zapłaty to faktura jeszcze niezapłacona: wtedy obowiązek przypada z wykonaniem usługi
     (art. 19a ust. 1), a nie z datą faktury. Wpisanie daty wystawienia w to pole dałoby zły dzień."""
-    if not (tekst or "").strip():
+    czysty = (tekst or "").strip()
+    if not czysty:
         return None
-    return _data("Data zapłaty", tekst)
+    return _data("Data zapłaty", czysty)
 
 
 def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: str) -> date:
