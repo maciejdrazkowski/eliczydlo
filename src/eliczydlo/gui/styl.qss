@@ -85,12 +85,18 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
     padding: {ODSTEP_XS}px {ODSTEP_M}px;
 }
 
-/* Miejsce po prawej na szewron `QComboBox` i na strzałki `QSpinBox` —
-   bez tego napis wchodzi pod nie (patrz komentarz przy regułach
-   `::up-button` niżej).
+/* Miejsce po prawej na szewron `QComboBox` i pola daty oraz na strzałki
+   `QSpinBox` — bez tego napis wchodzi pod nie (patrz komentarz przy
+   regułach `::up-button` niżej).
+
+   Pole daty dostaje szewron tej samej szerokości co lista, bo z kalendarzem
+   (`setCalendarPopup(True)`, wymagane w każdym miejscu programu) Qt rysuje
+   je jak listę rozwijaną: sam przycisk `::drop-down`, bez strzałek krokowych.
+   Dlatego reguły `::up-button`, `::down-button` i `::up-arrow` nie obejmują
+   `QDateEdit`: nie miałyby co narysować, a zostawiałyby puste miejsce.
 
    Dwie różne wartości, bo to dwie różne szerokości: szewron listy
-   rozwijanej ma {ODSTEP_XL}px, strzałki krokowe {ODSTEP_L}px. Jedna
+   rozwijanej i daty ma {ODSTEP_XL}px, strzałki krokowe {ODSTEP_L}px. Jedna
    wspólna wartość {ODSTEP_XL} kosztowałaby `QSpinBox` roku 8 px
    minimalnej szerokości, których pasek górny nie ma (pasek 1189 px
    przy celu 1180). */
@@ -107,54 +113,43 @@ QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdi
     border: 2px solid {AKCENT};
 }
 
-QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QDateEdit:disabled {
     color: {TEKST_WYGASZONY};
     background-color: {POWIERZCHNIA};
     border-color: {OBRAMOWANIE};
 }
 
-QComboBox::drop-down {
+QComboBox::drop-down, QDateEdit::drop-down {
     border: none;
     width: {ODSTEP_XL}px;
 }
 
-/* Strzałki `QSpinBox` — reguła DOPISANA po obejrzeniu zrzutu.
+/* Szewron listy rozwijanej — obrazek z pliku SVG, bo sama zmiana
+   `drop-down` bez `::down-arrow` zostawia kontrolkę bez grota. Pole daty
+   ma ten sam szewron. */
 
-   Powód: z chwilą, gdy pole
-   dostało własne `border` i `border-radius` z tokenów, Qt przestało
-   rysować przyciski krokowe swoim stylem natywnym i wystawiło je jako
-   dwie czarne, kanciaste kreski STERCZĄCE poza zaokrągloną ramką
-   selektora roku — najbardziej rzucający się w oczy element paska
-   górnego wyglądał jak uszkodzony. To ta sama rodzina usterki, co przy
-   `QListWidget::item:selected` opisana niżej: reguła QSS nadpisuje
-   część rysowania kontrolki i trzeba dokończyć resztę, bo Qt nie
-   dopowiada za nas.
+QComboBox::down-arrow, QDateEdit::down-arrow {
+    image: url("{KATALOG_ZASOBOW}/strzalka-dol.svg");
+    width: {ODSTEP_S}px;
+    height: {ODSTEP_S}px;
+}
 
-   Droga do naprawy miała trzy przystanki i warto je znać, bo dwa
-   pierwsze wyglądały na skończone:
+QComboBox::down-arrow:disabled, QDateEdit::down-arrow:disabled {
+    image: url("{KATALOG_ZASOBOW}/strzalka-dol-wygaszona.svg");
+}
 
-   1. Samo przesunięcie przycisków do środka ramki
-      (`subcontrol-origin: padding` + marginesy) przy szerokim polu
-      wyglądało dobrze. Po zwężeniu selektora roku do
-      `SZEROKOSC_SELEKTORA_OKRESU` czarny nawias wrócił: to nie strzałki
-      sterczały, tylko WŁASNA RAMKA przycisku, rysowana prostokątem,
-      który nie zna promienia pola.
-   2. Zdjęcie przyciskom `border` i tła nawias usuwało — razem z GROTAMI.
-      `QStyleSheetStyle` uznaje wtedy podkontrolkę za w pełni ostylowaną
-      i przestaje rysować prymityw systemowy, a selektor roku zostaje
-      polem bez żadnej afordancji krokowania.
-   3. Groty rysowane W ARKUSZU zbiegającymi się obramowaniami (klasyczny
-      trójkąt CSS: dwa boki przezroczyste, trzeci kolorowy). ODRZUCONE po
-      obejrzeniu zrzutu: Qt nie zwija pudełka o zerowym rozmiarze tak jak
-      przeglądarka, więc zamiast grotów wychodzą dwie małe KRESKI.
-      Wygląda to na usterkę i nią jest.
+/* Strzałki krokowe `QSpinBox` i `QDoubleSpinBox`.
 
-   Zostaje przystanek 1 dla spinboksów w formularzach, gdzie pole jest
-   szerokie i przycisk nie dochodzi do łuku rogu. Selektor roku w pasku
-   górnym — najciaśniejszy spinbox w programie — dostaje osobne
-   rozwiązanie w kodzie: `ButtonSymbols.NoButtons`
-   (`powloka.NaglowekAplikacji`), czyli brak przycisków w ogóle; rok
-   zmienia się kółkiem myszy i klawiaturą.
+   Przycisk bez własnego obramowania, tła i obrazka Qt rysuje systemowym
+   stylem: ramką 3D i grotem o kilku pikselach, który przy 100% skali
+   wychodzi jako kreska.
+   Sam `border: none` zostawia przycisk bez grota, a sam obrazek zostawia
+   ramkę, więc potrzebne są oba, plus obrazek strzałki z `gui/zasoby/`.
+
+   Strzałka ma kolor tekstu. Najechany przycisk dostaje tło akcentu,
+   wygaszony (`:disabled`, a na granicy zakresu `:off`) strzałkę w kolorze
+   wygaszonym. Kolory plików SVG są wartościami tokenów z `styl.py`;
+   `tests/test_gui_strzalki.py` pilnuje, żeby się nie rozjechały.
 
    Prawy padding pola wyżej robi strzałkom miejsce, żeby wartość nie
    wchodziła pod nie. */
@@ -163,6 +158,7 @@ QSpinBox::up-button, QSpinBox::down-button,
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
     subcontrol-origin: padding;
     width: {ODSTEP_L}px;
+    border: none;
 }
 
 QSpinBox::up-button, QDoubleSpinBox::up-button {
@@ -179,6 +175,28 @@ QSpinBox::up-button:hover, QSpinBox::down-button:hover,
 QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
     background-color: {AKCENT_TLO};
     border-radius: {ODSTEP_XS}px;
+}
+
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
+    image: url("{KATALOG_ZASOBOW}/strzalka-gora.svg");
+    width: {ODSTEP_S}px;
+    height: {ODSTEP_S}px;
+}
+
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
+    image: url("{KATALOG_ZASOBOW}/strzalka-dol.svg");
+    width: {ODSTEP_S}px;
+    height: {ODSTEP_S}px;
+}
+
+QSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off,
+QDoubleSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:off {
+    image: url("{KATALOG_ZASOBOW}/strzalka-gora-wygaszona.svg");
+}
+
+QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off,
+QDoubleSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:off {
+    image: url("{KATALOG_ZASOBOW}/strzalka-dol-wygaszona.svg");
 }
 
 /* Tabela. Wiersz ma {WYSOKOSC_WIERSZA_TABELI}px, nagłówek

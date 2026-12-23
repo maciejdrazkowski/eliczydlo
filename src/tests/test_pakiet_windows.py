@@ -44,6 +44,9 @@ def _zbuduj_dist(katalog_dist: Path, *, katalog_danych: str = "_internal") -> No
         cel = korzen / "eliczydlo" / sciezka
         cel.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(KATALOG_SRC / "eliczydlo" / sciezka, cel)
+    wtyczka = korzen / "PySide6" / "plugins" / dp.WTYCZKA_SVG
+    wtyczka.parent.mkdir(parents=True, exist_ok=True)
+    wtyczka.write_bytes(b"DLL")
 
 
 def test_lista_to_dokladnie_package_data_bez_strony() -> None:
@@ -76,6 +79,28 @@ def test_dane_dla_spec_powtarzaja_uklad_pakietu() -> None:
     assert dane[zrodlo] == "eliczydlo/core/migrations"
     assert dane[str(KATALOG_SRC / "eliczydlo/gui/styl.qss")] == "eliczydlo/gui"
     assert len(dane) == len(dp.pliki_okna(KATALOG_SRC))
+
+
+def test_strzalki_svg_sa_w_package_data_i_w_pakiecie_okna() -> None:
+    with (KATALOG_SRC / "pyproject.toml").open("rb") as f:
+        wzorce = tomllib.load(f)["tool"]["setuptools"]["package-data"]["eliczydlo"]
+    assert "gui/zasoby/*.svg" in wzorce
+    pliki = dp.pliki_okna(KATALOG_SRC)
+    for nazwa in (
+        "strzalka-gora.svg",
+        "strzalka-dol.svg",
+        "strzalka-gora-wygaszona.svg",
+        "strzalka-dol-wygaszona.svg",
+    ):
+        assert f"gui/zasoby/{nazwa}" in pliki
+
+
+def test_brak_wtyczki_svg_w_dist_jest_wskazany(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    _zbuduj_dist(dist)
+    (dist / "_internal" / "PySide6" / "plugins" / dp.WTYCZKA_SVG).unlink()
+    assert dp.brakujace_w_dist(KATALOG_SRC, dist) == [dp.WTYCZKA_SVG]
+    assert dp.uruchom([str(KATALOG_SRC), str(dist)]) == 1
 
 
 @pytest.mark.parametrize("katalog_danych", ["_internal", "."])

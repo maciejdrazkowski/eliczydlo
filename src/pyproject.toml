@@ -246,6 +246,9 @@ eliczydlo = [
     # puste stany BEZ ilustracji — a `gui/zasoby.py` rzuca wtedy
     # `FileNotFoundError` z komunikatem wskazującym dokładnie tę linię.
     "gui/zasoby/*.png",
+    # Strzałki krokowe i szewron w `styl.qss` (`image: url(...svg)`): bez tego
+    # wpisu strzałki znikają po instalacji z koła, bo plik nie jest spakowany.
+    "gui/zasoby/*.svg",
     "core/migrations/*.sql",
     "core/schematy_xsd/*.xsd",
     "core/schematy_xsd/README.md",

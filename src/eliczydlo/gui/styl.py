@@ -414,6 +414,14 @@ SZEROKOSC_ILUSTRACJI_STANU = 390
 #: przekracza, niezależnie od tego, która z sześciu bitmap stoi w karcie.
 WYSOKOSC_ILUSTRACJI_STANU = 330
 
+# --- zasoby wektorowe ---------------------------------------------------
+
+#: Katalog z plikami SVG strzałek w arkuszu (`gui/zasoby/`). BEZWZGLĘDNA
+#: ścieżka z położenia tego modułu, nie z katalogu roboczego: program
+#: skrótem albo z instalatora startuje z innego katalogu. Zapis z `/` działa
+#: też w `url(...)` na Windows, a `resolve()` rozwiązuje ewentualne dowiązania.
+KATALOG_ZASOBOW = (Path(__file__).resolve().parent / "zasoby").as_posix()
+
 #: Wzorzec placeholdera tokenu w `styl.qss`: `{NAZWA_TOKENU}` z samych
 #: wielkich liter i podkreślników — dokładnie taki, jaki mają nazwy stałych
 #: w tym module.

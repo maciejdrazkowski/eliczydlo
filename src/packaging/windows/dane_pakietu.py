@@ -11,7 +11,7 @@ Okno nie potrzebuje szablonów i statyki strony, więc wzorce z `web/` są tu
 pominięte; reszta wpisów obowiązuje bez wyjątków.
 
 Użycie po budowie: `python dane_pakietu.py <katalog_src> <katalog_dist>`.
-Kod wyjścia 1, gdy brakuje pliku danych albo pliku wykonywalnego."""
+Kod wyjścia 1, gdy brakuje pliku danych, pliku wykonywalnego albo wtyczki SVG Qt."""
 
 from __future__ import annotations
 
@@ -28,6 +28,15 @@ PREFIKSY_POMINIETE = ("web/",)
 #: Pliki wykonywalne, które muszą leżeć w korzeniu `dist` (bez rozszerzenia).
 DOMYSLNA_NAZWA_CLI = "eliczydlo"
 DOMYSLNA_NAZWA_OKNA = "eliczydlo-okno"
+
+#: Wtyczka formatu SVG Qt. Strzałki pól liczbowych i szewrony są plikami `.svg`
+#: wczytywanymi przez arkusz (`image: url(...)`), a Qt czyta je tylko przez tę
+#: wtyczkę. Bez niej strzałka znika bez błędu, więc brak w `dist` to błąd budowy.
+#: Miejsce wtyczki zależy od układu PyInstallera, stąd szukanie po nazwie.
+WTYCZKA_SVG = "imageformats/qsvg.dll"
+
+#: Liczba plików spoza pakietu danych, których kontrola wymaga: oba `.exe` i wtyczka SVG.
+LICZBA_WYMAGANYCH_SPOZA_DANYCH = 3
 
 
 class DanePakietuError(RuntimeError):
@@ -95,12 +104,14 @@ def brakujace_w_dist(
     nazwa_cli: str = DOMYSLNA_NAZWA_CLI,
     nazwa_okna: str = DOMYSLNA_NAZWA_OKNA,
 ) -> list[str]:
-    """Pliki wymagane, których nie ma w `dist`: dane pakietu i oba `.exe`."""
+    """Pliki wymagane, których nie ma w `dist`: dane pakietu, oba `.exe` i wtyczka SVG."""
     brakujace: list[str] = []
     for nazwa in (nazwa_cli, nazwa_okna):
         plik = f"{nazwa}.exe"
         if not (katalog_dist / plik).is_file():
             brakujace.append(plik)
+    if not any(p.parent.name == "imageformats" for p in katalog_dist.rglob("qsvg.dll")):
+        brakujace.append(WTYCZKA_SVG)
     korzen_danych = katalog_danych_dist(katalog_dist)
     for sciezka in pliki_okna(katalog_src):
         if not (korzen_danych / NAZWA_PAKIETU / sciezka).is_file():
@@ -116,7 +127,7 @@ def uruchom(argumenty: list[str]) -> int:
     if not katalog_dist.is_dir():
         print(f"Brak katalogu dist: {katalog_dist}", file=sys.stderr)
         return 2
-    wymagane = len(pliki_okna(katalog_src)) + 2
+    wymagane = len(pliki_okna(katalog_src)) + LICZBA_WYMAGANYCH_SPOZA_DANYCH
     brakujace = brakujace_w_dist(katalog_src, katalog_dist)
     if brakujace:
         print(f"BRAKUJE {len(brakujace)} z {wymagane} wymaganych plików w {katalog_dist}:")
