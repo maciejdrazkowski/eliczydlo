@@ -506,6 +506,8 @@ MAPA: dict[str, Wpis] = {
     "ujmij_koszt_samochodu": Wpis("cit", "5c"),
     "ujmij_zly_dlug": Wpis("cit", "5c"),
     "ustaw_dane_samochodu": Wpis("srodki_trwale", "4"),
+    # Zatwierdzenie naprawy limitu z podglądu: okno, strona i CLI wołają tę samą usługę (`ksiegi amortyzacja limit-samochodu --zatwierdz`).
+    "zatwierdz_naprawe_limitu_samochodu": Wpis("srodki_trwale", "4"),
     "potwierdz_stawke_cit": Wpis("cit", "5c"),
     "ustaw_dzialalnosc_art38ae_cit": Wpis("cit", "5c"),
     "zapisz_kurs_roku_art38ae_cit": Wpis("cit", "5c"),

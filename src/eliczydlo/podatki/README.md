@@ -29,6 +29,9 @@ Polecenie `cit samochod nkup` (`--rodzaj leasing` albo `uzywanie`) liczy nkup ty
 
 Napęd i emisję CO2 wpisujesz w karcie środka (okno: „Dane samochodu…”) albo
 poleceniem `ksiegi amortyzacja samochod --srodek ID --naped ... --emisja-co2 ...`.
+Odpisy zaksięgowane przed takim wpisem albo po jego zmianie poprawia się poleceniem
+`ksiegi amortyzacja limit-samochodu --srodek ID`: bez `--zatwierdz` pokazuje podgląd, a z kodem z podglądu zapisuje wszystkie
+poprawki naraz. Okres z innym tytułem na dekrecie odpisu i okres zamknięty program zostawia człowiekowi.
 Samochód spalinowy bez emisji dostaje odmowę: limit zależy od emisji, a program
 nie zgaduje jej z dokumentu. Leasing bez danych też jest odmawiany, bez wiersza.
 

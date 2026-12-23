@@ -8390,6 +8390,24 @@ def ustaw_dane_samochodu(
     )
 
 
+def plan_naprawy_limitu_samochodu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, srodek_trwaly_id: int
+) -> uslugi_ksiegi.PlanNaprawyLimitu:
+    """Podgląd naprawy nkup z limitu samochodu dla okna i strony: ta sama usługa co `ksiegi amortyzacja limit-samochodu`
+    bez `--zatwierdz`. Czysty odczyt; zapis idzie przez `zatwierdz_naprawe_limitu_samochodu` z kodem z tego podglądu."""
+    return uslugi_ksiegi.plan_naprawy_limitu_samochodu(conn, srodek_trwaly_id=srodek_trwaly_id)
+
+
+def zatwierdz_naprawe_limitu_samochodu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, srodek_trwaly_id: int, kod: str
+) -> uslugi_ksiegi.WynikNaprawyLimitu:
+    """Zatwierdzenie naprawy z podglądu dla okna i strony: ta sama usługa co `ksiegi amortyzacja limit-samochodu --zatwierdz`.
+    Gdy stan zmienił się od podglądu, usługa odmawia bez zapisu."""
+    return uslugi_ksiegi.zatwierdz_naprawe_limitu_samochodu(
+        conn, kontekst=kontekst, srodek_trwaly_id=srodek_trwaly_id, kod=kod
+    )
+
+
 def pobierz_kandydatow_zlych_dlugow(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[uslugi_cit.KandydatZlegoDlugu, ...]:

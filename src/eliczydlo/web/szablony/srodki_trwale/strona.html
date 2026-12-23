@@ -79,6 +79,21 @@
   </section>
 </div>
 
+{% if wybrany.naprawa %}
+<section aria-labelledby="naglowek-naprawa">
+  <div class="karta-naglowek"><h2 id="naglowek-naprawa">Napraw limit samochodu</h2></div>
+  <p class="przypis">Podgląd niczego nie zapisuje. Zatwierdzenie zapisuje ten sam plan, o ile stan składnika nie zmienił się od podglądu.</p>
+  <pre>{{ wybrany.naprawa.tekst }}</pre>
+  <form method="post" action="/srodki-trwale/naprawa-limitu">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ wybrany.naprawa.token }}">
+    <input type="hidden" name="id" value="{{ wybrany.id }}">
+    <input type="hidden" name="kod" value="{{ wybrany.naprawa.kod }}">
+    <button type="submit"{% if not wybrany.naprawa.mozna %} disabled{% endif %}>Zatwierdź naprawę</button>
+  </form>
+</section>
+{% endif %}
+
 <section aria-labelledby="naglowek-zbycie">
   <div class="karta-naglowek"><h2 id="naglowek-zbycie"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#usun"/></svg>Zbycie składnika</h2></div>
   {% if wybrany.zbyty %}

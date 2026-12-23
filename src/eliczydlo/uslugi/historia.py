@@ -274,6 +274,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "mdr_stosowanie_dodane": "Dodano informację o stosowaniu schematu MDR",
     "mdr_uniewazniono": "Unieważniono wpis MDR",
     "monitoring_potwierdzony": "Potwierdzono monitoring",
+    "naprawa_limitu_odpisu_samochodu": "Naprawiono nkup z limitu odpisu samochodu",
     "nieobecnosc_listy_plac_dodana": "Dodano nieobecność na liście płac",
     "nieobecnosc_listy_plac_usunieta": "Usunięto nieobecność z listy płac",
     "nieobecnosc_zus_rsa_dodana": "Dodano nieobecność ZUS RSA",

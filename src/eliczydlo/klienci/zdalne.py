@@ -288,6 +288,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wiersze_roznic_do_poprawy",
         "przypadki_podwyzszenia_stawki",
         "fraza_zamkniecia_szkicu",
+        # Podgląd naprawy limitu czyta kopię i niczego nie zapisuje; zatwierdzenie idzie na serwer jako zapis.
+        "plan_naprawy_limitu_samochodu",
     }
 )
 
@@ -535,6 +537,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "uzupelnij_roznice_cit",
     "ujmij_koszt_samochodu",
     "ustaw_dane_samochodu",
+    "zatwierdz_naprawe_limitu_samochodu",
     "ujmij_zly_dlug",
     "ustaw_adres_pit11",
     "ustaw_date_dokumentu",
