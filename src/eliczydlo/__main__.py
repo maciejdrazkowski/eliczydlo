@@ -18752,8 +18752,8 @@ def _polecenie_place_lista_przelicz(args: argparse.Namespace) -> int:
             )
             for zmiana in plan.zmiany:
                 print(f"Pozycja nr {zmiana.pozycja_id} (umowa nr {zmiana.umowa_id}): {'; '.join(zmiana.powody)}")
-                for pole in sorted(zmiana.przed):
-                    print(f"  {pole}: {zmiana.przed[pole]} -> {zmiana.po[pole]}")
+                for pole in zmiana.pola:
+                    print(f"  {pole.etykieta}: {pole.przed} → {pole.po}")
                 for uwaga in zmiana.uwagi:
                     print(f"  UWAGA: {uwaga}")
             if plan.bez_zmian:
@@ -18763,7 +18763,13 @@ def _polecenie_place_lista_przelicz(args: argparse.Namespace) -> int:
                     f"Nie wchodzi do planu: pozycja nr {nie_wchodzi.pozycja_id} "
                     f"(umowa nr {nie_wchodzi.umowa_id}): {nie_wchodzi.powod}"
                 )
-            print(f"Zatwierdzenie: place lista przelicz --lista {args.lista} --zatwierdz {plan.kod}")
+            if plan.zmiany:
+                print(f"Zatwierdzenie: place lista przelicz --lista {args.lista} --zatwierdz {plan.kod}")
+            else:
+                print(
+                    f"Nie ma czego przeliczać na liście nr {args.lista}: żadna pozycja nie zmienia kwot ani zapisanego stanu. "
+                    "Zatwierdzenia nie ma."
+                )
             return 0
         wynik = uslugi_place.zatwierdz_przeliczenie_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=args.lista, kod=args.zatwierdz

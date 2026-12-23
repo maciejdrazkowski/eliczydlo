@@ -4890,13 +4890,25 @@ _POLA_PRZELICZENIA: tuple[str, ...] = (
 
 
 @dataclass(frozen=True)
+class ZmianaPolaPozycji:
+    """Jedno pole pozycji, które się zmienia: nazwa kolumny, etykieta po polsku i wartości przed i po, tak jak je pokazuje człowiek."""
+
+    pole: str
+    etykieta: str
+    przed: str
+    po: str
+
+
+@dataclass(frozen=True)
 class ZmianaPozycjiListy:
-    """Pozycja, którą przeliczenie usuwa i dodaje od nowa: przed i po w polach, które się różnią, z powodami."""
+    """Pozycja, którą przeliczenie usuwa i dodaje od nowa: przed i po w polach, które się różnią, z powodami.
+    `przed` i `po` to surowe wartości (do kodu planu), `pola` to te same pola z etykietami i tekstem do pokazania."""
 
     pozycja_id: int
     umowa_id: int
     przed: dict[str, str | None]
     po: dict[str, str | None]
+    pola: tuple[ZmianaPolaPozycji, ...]
     powody: tuple[str, ...]
     uwagi: tuple[str, ...]
 
@@ -4981,7 +4993,7 @@ class _BladPozycji(Exception):
 
 
 class _NieodtwarzalnaPozycja(Exception):
-    """Wejścć pozycji nie da się odtworzyć jednoznacznie. Wiadomość to powód, który widzi podgląd."""
+    """Wejście pozycji nie da się odtworzyć jednoznacznie. Wiadomość to powód, który widzi podgląd."""
 
 
 def _stan_pozycji(conn: sqlite3.Connection, pozycja_id: int) -> dict[str, str | None]:
@@ -5011,18 +5023,122 @@ def _zmienione_pola(przed: dict[str, str | None], po: dict[str, str | None]) -> 
     return tuple(pole for pole in _POLA_PRZELICZENIA if not _taka_sama(przed[pole], po[pole]))
 
 
-def _powod_pola(pole: str) -> str:
+#: Polskie nazwy pól pozycji w podglądzie przeliczenia. Okno, strona i CLI biorą je stąd, żeby pokazywały to samo.
+ETYKIETY_POL_POZYCJI: dict[str, str] = {
+    "brutto": "Brutto",
+    "podstawa_spoeczna": "Podstawa składek społecznych",
+    "podstawa_er": "Podstawa emerytalna i rentowa",
+    "emerytalne_ubezpieczonego": "Emerytalne ubezpieczonego",
+    "rentowe_ubezpieczonego": "Rentowe ubezpieczonego",
+    "chorobowe_ubezpieczonego": "Chorobowe ubezpieczonego",
+    "podstawa_zdrowotnej": "Podstawa zdrowotnej",
+    "zdrowotna": "Zdrowotna",
+    "kup": "KUP",
+    "podstawa_pit": "Podstawa PIT",
+    "zaliczka": "Zaliczka",
+    "netto": "Netto",
+    "emerytalne_platnika": "Emerytalne płatnika",
+    "rentowe_platnika": "Rentowe płatnika",
+    "wypadkowe_platnika": "Wypadkowe płatnika",
+    "fp_fs": "FP i FS",
+    "fgsp": "FGŚP",
+    "fep": "FEP",
+    "koszt_pracodawcy": "Koszt pracodawcy",
+    "zasilek_platnika": "Zasiłek płatnika",
+    "zwolniony_art21": "Przychód zwolniony z art. 21 pkt 148",
+    "zwolniony_152_154": "Przychód zwolniony z art. 21 pkt 152–154",
+    "zwolniony_zasilek_148": "Zwolnienie zasiłku macierzyńskiego, pkt 148",
+    "zwolniony_zasilek_152_154": "Zwolnienie zasiłku macierzyńskiego, pkt 152–154",
+    "natura": "Natura",
+    "autorskie": "Brutto z praw autorskich",
+    "kup_autorski": "KUP z praw autorskich",
+    "ppk_pracodawcy": "PPK pracodawcy",
+    "ppk_uczestnika": "PPK uczestnika",
+    "ppk_przychod": "Przychód PPK",
+    "kup_staly": "Stały KUP",
+    "pomniejszenie_pit2": "Pomniejszenie z PIT-2",
+    "podstawa_zaliczki": "Podstawa zaliczki",
+    "rodzaj_umowy": "Rodzaj umowy",
+    "rodzaj_152_154": "Punkt zwolnienia (art. 21)",
+    "ryczalt_zlecenia": "Ryczałt 12 %",
+    "naleznosc_od_uczestnika": "Należność od uczestnika",
+    "podstawa_chorobowa": "Podstawa chorobowa",
+    "zwolniona_fp": "Zwolnienie z FP i FGŚP",
+    "stan_zatwierdzonych": "Stan zatwierdzonych list osoby",
+    "data_rachunku": "Data rachunku",
+    "godziny": "Godziny",
+    "dni_przepracowane": "Dni przepracowane",
+}
+
+#: Pola, które są flagami albo podstawami, a nie kwotami: ich zmiana ma swój powód.
+_POLA_FLAG_I_PODSTAW: frozenset[str] = frozenset(
+    {"stan_zatwierdzonych", "zwolniona_fp", "podstawa_zaliczki", "rodzaj_umowy", "rodzaj_152_154", "ryczalt_zlecenia"}
+)
+_KWOTOWE_POLA: frozenset[str] = frozenset(
+    (*lista_plac.KWOTY_POZYCJI, *lista_plac.KWOTY_MIESIECZNE, "naleznosc_od_uczestnika", "podstawa_chorobowa")
+)
+_PODSTAWY_ZALICZKI_TEKST: dict[str, str] = {"rezydent": "zaliczka ze skali", "ryczalt_20": "ryczałt 20 % nierezydenta"}
+_RODZAJE_UMOWY_TEKST: dict[str, str] = {
+    "umowa_o_prace": "umowa o pracę",
+    "umowa_zlecenia": "umowa zlecenia",
+    "umowa_o_dzielo": "umowa o dzieło",
+    "powolanie": "powołanie (członek zarządu)",
+}
+
+
+def _tekst_wartosci(pole: str, wartosc: str | None) -> str:
+    """Wartość pola tak, jak ją pokazuje człowiek: kwota z `formatuj_kwote` i złotymi, flagi jako tak albo nie, brak jako „brak”."""
+    if wartosc is None:
+        return "brak"
+    if pole in _KWOTOWE_POLA:
+        return f"{formatuj_kwote(Decimal(wartosc))} zł"
+    if pole in ("zwolniona_fp", "ryczalt_zlecenia"):
+        return "tak" if wartosc == "1" else "nie"
+    if pole == "godziny":
+        return f"{formatuj_kwote(Decimal(wartosc))} godz."
+    if pole == "dni_przepracowane":
+        return f"{wartosc} dni"
+    if pole == "podstawa_zaliczki":
+        return _PODSTAWY_ZALICZKI_TEKST.get(wartosc, wartosc)
+    if pole == "rodzaj_umowy":
+        return _RODZAJE_UMOWY_TEKST.get(wartosc, wartosc)
     if pole == "stan_zatwierdzonych":
-        return "zapisany stan zatwierdzonych list tej osoby (od dodania zatwierdzono inną listę)"
-    if pole == "zwolniona_fp":
-        return "zwolnienie z FP i FGŚP (zmieniło się zwolnienie umowy)"
-    if pole in lista_plac.KWOTY_POZYCJI or pole in lista_plac.KWOTY_MIESIECZNE:
-        return f"kwota {pole}"
-    return f"pole {pole}"
+        return ("zatwierdzone pozycje " + wartosc.replace(",", ", ")) if wartosc else "brak"
+    return wartosc
+
+
+def _pola_zmiany(
+    stan_przed: dict[str, str | None], stan_po: dict[str, str | None], pola: tuple[str, ...]
+) -> tuple[ZmianaPolaPozycji, ...]:
+    return tuple(
+        ZmianaPolaPozycji(
+            pole=pole,
+            etykieta=ETYKIETY_POL_POZYCJI[pole],
+            przed=_tekst_wartosci(pole, stan_przed[pole]),
+            po=_tekst_wartosci(pole, stan_po[pole]),
+        )
+        for pole in pola
+    )
+
+
+def _powody_zmiany(zmienione: tuple[str, ...]) -> tuple[str, ...]:
+    """Powody zmiany pozycji po polsku, z pól, które się różnią. Pusta lista pól to pozycja, która zmienia się tylko przez wcześniejszą pozycję tej osoby."""
+    if not zmienione:
+        return ("przeliczana po zmianie wcześniejszej pozycji tej osoby (KUP i pomniejszenie z niej)",)
+    powody: list[str] = []
+    if "stan_zatwierdzonych" in zmienione:
+        powody.append("od dodania pozycji zatwierdzono inną listę tej osoby, więc zapisany stan się nie zgadza")
+    if "zwolniona_fp" in zmienione:
+        powody.append("zmieniło się zwolnienie z FP i FGŚP tej umowy")
+    if {"podstawa_zaliczki", "rodzaj_umowy", "rodzaj_152_154", "ryczalt_zlecenia"} & set(zmienione):
+        powody.append("zmieniły się podstawa zaliczki, rodzaj umowy albo ryczałt 12 % z karty umowy")
+    if any(pole not in _POLA_FLAG_I_PODSTAW for pole in zmienione):
+        powody.append("kwoty przy dzisiejszych danych wychodzą inaczej niż przy dodaniu pozycji")
+    return tuple(powody)
 
 
 def _wejscia_z_zapisu(
-    conn: sqlite3.Connection, lista_id: int, pozycja: PozycjaListy, umowa: UmowaPlacowa
+    conn: sqlite3.Connection, lista: ListaPlac, pozycja: PozycjaListy, umowa: UmowaPlacowa
 ) -> _WejsciaPozycji:
     """Odtwarza wejścia z zapisanej pozycji albo mówi, której danej brakuje. Program nie zgaduje.
 
@@ -5035,9 +5151,35 @@ def _wejscia_z_zapisu(
             f"rodzaj umowy zapisany przy pozycji ({zapisany}) nie zgadza się z kartą ({umowa.rodzaj}), a rodzaj "
             "wpisany poleceniem `place lista pozycja-rodzaj` albo sprzed migracji 0343 nie ma skąd się odtworzyć"
         )
-    if lista_plac.ekwiwalent_listy(conn, lista_id, umowa.id) is not None:
+    if lista_plac.ekwiwalent_listy(conn, lista.id, umowa.id) is not None:
         raise _NieodtwarzalnaPozycja(
             "na liście jest ekwiwalent za urlop tej umowy, a zapis nie mówi, czy wszedł do brutto pozycji"
+        )
+    # Wpis dziennika z poleceniem znaczy, że pole zmieniono po naliczeniu. Zapisane kwoty liczono bez tej zmiany,
+    # więc odtworzenie policzyłoby je inaczej mimo braku zmiany danych: pozycja nie wchodzi do planu.
+    if _wpisano_poleceniem(conn, pozycja.id, OPERACJA_RODZAJ_POZYCJI):
+        raise _NieodtwarzalnaPozycja(
+            "rodzaj umowy wpisano poleceniem `place lista pozycja-rodzaj` po naliczeniu, a zapisane kwoty liczono bez niego"
+        )
+    if _wpisano_poleceniem(conn, pozycja.id, OPERACJA_AUTORSKIE_POZYCJI):
+        raise _NieodtwarzalnaPozycja(
+            "brutto z praw autorskich wpisano poleceniem `place lista pozycja-autorskie` po naliczeniu, a zapisane kwoty "
+            "liczono bez tej kwoty"
+        )
+    if Decimal(pozycja.kup_autorski) != 0 and pozycja.autorskie == 0:
+        raise _NieodtwarzalnaPozycja(
+            "pozycja ma KUP z praw autorskich bez kwoty brutto z tych praw (sprzed migracji 0343); program nie wylicza "
+            "tej kwoty z KUP, a kwota wpisana poleceniem `place lista pozycja-autorskie` nie wraca do planu"
+        )
+    # Przychód PPK po ustaniu umowy zależy od samochodu służbowego, którego zapis nie pokazuje, gdy natura jest zero.
+    # Przy samochodzie odtworzenie daje inny wynik niż przy dodaniu, więc bez tej wiedzy pozycja nie wchodzi do planu.
+    pierwszy, _ = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+    if pozycja.natura == 0 and kartoteka.przychod_ppk_po_ustaniu_umowy(
+        umowa.obowiazuje_do, pierwszy, brutto=pozycja.brutto, natura=Decimal(0), ppk_przychod=pozycja.ppk_przychod
+    ):
+        raise _NieodtwarzalnaPozycja(
+            "pozycja niesie tylko przychód PPK po ustaniu umowy, a zapis nie mówi, czy przy niej był samochód służbowy "
+            "(od tego zależy przychód PPK po ustaniu umowy, art. 31a ust. 7 ustawy o PIT)"
         )
     godziny = conn.execute("SELECT godziny FROM pozycja_listy_plac WHERE id = ?", (pozycja.id,)).fetchone()[0]
     return _WejsciaPozycji(
@@ -5185,7 +5327,7 @@ def _plan_listy(
         blokady: dict[int, str] = {}
         for pozycja in lancuch:
             try:
-                wejscia = _wejscia_z_zapisu(conn, lista.id, pozycja, umowy[pozycja.id])
+                wejscia = _wejscia_z_zapisu(conn, lista, pozycja, umowy[pozycja.id])
             except _NieodtwarzalnaPozycja as blad:
                 blokady[pozycja.id] = str(blad)
                 continue
@@ -5240,8 +5382,8 @@ def _plan_listy(
                     umowa_id=d.pozycja.umowa_id,
                     przed={pole: stan_przed[pole] for pole in pola},
                     po={pole: stan_po[pole] for pole in pola},
-                    powody=tuple(_powod_pola(pole) for pole in pola)
-                    or ("przeliczana po zmianie wcześniejszej pozycji tej osoby (KUP i pomniejszenie z niej)",),
+                    pola=_pola_zmiany(stan_przed, stan_po, pola),
+                    powody=_powody_zmiany(pola),
                     uwagi=uwagi,
                 )
             )
@@ -5293,7 +5435,8 @@ def zatwierdz_przeliczenie_listy_plac(
             )
         if not plan.publiczny.zmiany:
             raise NieprawidloweDaneError(
-                f"Przeliczenie listy nr {lista_id} nie zmienia żadnej pozycji: nie ma czego zatwierdzić.",
+                f"Nie ma czego przeliczać na liście nr {lista_id}: żadna pozycja nie zmienia kwot ani zapisanego stanu, "
+                "więc zatwierdzenia nie ma.",
                 kod="place.przeliczenie",
             )
         for lancuch in plan.do_przeliczenia:
