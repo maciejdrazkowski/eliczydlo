@@ -25468,7 +25468,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--rodzaj",
         choices=["poprawa-bledu", "zmiana-przeznaczenia"],
         default=None,
-        help="tylko gdy zmiana jest w innym miesiącu niż import i nie dopisuje daty zapłaty przy metodzie kasowej: "
+        help="tylko gdy zmiana jest w innym miesiącu niż import i nie dopisuje daty zapłaty do prawa „brak” przy metodzie kasowej: "
         "poprawa błędu (rejestr VAT w miesiącu "
         "importu, KPiR w miesiącu kosztu) albo zmiana przeznaczenia (art. 91, program jej nie obsługuje i odmawia)",
     )

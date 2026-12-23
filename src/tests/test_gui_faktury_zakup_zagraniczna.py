@@ -313,6 +313,14 @@ def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy,
     }
 
 
+def test_okno_prawa_do_odliczenia_importu_zawija_opis_i_miesci_sie_na_laptopie(qtbot):
+    """Długi opis okna zawija się w etykiecie, więc okno nie wymusza szerokości większej niż ekran laptopa (1366 px)."""
+    dialog = dialogi_ksef_modul.OdliczenieImportuDialog(_NUMER)
+    qtbot.addWidget(dialog)
+
+    assert dialog.minimumSizeHint().width() <= 900
+
+
 def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """R058#3: rodzaj zmiany i kwota VAT z pól dialogu idą do tej samej funkcji co CLI. Import 180,00 EUR x 4,3100
     = 775,80 zł, VAT 23 % = 178,43 zł (ręcznie). Poprawa błędu w innym miesiącu potrzebuje obu pól."""

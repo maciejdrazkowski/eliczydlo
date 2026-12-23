@@ -762,6 +762,19 @@ def sprawdz_kasowy_zakup_faktury(
     )
 
 
+_RZYMSKIE_KWARTALY = {1: "I", 2: "II", 3: "III", 4: "IV"}
+
+
+def okres_rozliczeniowy(conn: sqlite3.Connection, dzien: date) -> tuple[str, str]:
+    """Okres JPK, w którym wypada `dzien`: (klucz, etykieta). Przy JPK kwartalnym to kwartał, inaczej miesiąc, bo tak
+    liczy go plik JPK (`jpk_kwartalny_na_dzien`). Porównanie okresów ma więc zgadzać się z plikiem, a nie z miesiącem."""
+    if podatki_profil.jpk_kwartalny_na_dzien(conn, dzien) is True:
+        kwartal = (dzien.month - 1) // 3 + 1
+        return f"{dzien.year}-K{kwartal}", f"{_RZYMSKIE_KWARTALY[kwartal]} kwartał {dzien.year}"
+    miesiac = dzien.strftime("%Y-%m")
+    return miesiac, miesiac
+
+
 def sprawdz_zmiane_zaplaty(conn: sqlite3.Connection, *, faktura_zakupu_id: int, data_zaplaty: date) -> None:
     """Data zapłaty dopisana albo zmieniona po zapisie faktury (zmiana prawa do odliczenia importu usług). Jak przy WNT
     nowa data zastępuje zapisaną, a stara zostaje w dzienniku (`_ustaw_zaplate`). Odmowa pada tylko wtedy, gdy data
@@ -782,21 +795,26 @@ def sprawdz_zmiane_zaplaty(conn: sqlite3.Connection, *, faktura_zakupu_id: int, 
     nowy = dzien_obowiazku(f[0], f[1], data_zaplaty.isoformat())
     if nowy == obowiazek:
         return
-    okres_wiersza = obowiazek.strftime("%Y-%m")
-    if nowy < obowiazek:
-        raise NieprawidloweDaneError(
-            f"Zapłata {data_zaplaty.isoformat()} przypada przed dniem obowiązku {obowiazek.isoformat()} i przesunęłaby "
-            "okres VAT oraz kurs wiersza rejestru. Program takiego wiersza po zapisie nie przelicza, więc nic nie zapisano. "
-            "Drogę poza programem: VAT należny za okres dnia zapłaty "
-            f"({nowy.strftime('%Y-%m')}) skoryguj i wykaż poza programem, a wiersz z późniejszego okresu "
-            f"{okres_wiersza} nie wykazuj drugi raz, bo program go nie przenosi. Odliczenie rozlicz poza programem "
-            f"w okresie zapłaty.{_VAT_W_KOSZCIE}",
-            kod="rejestr_vat.import_uslug_odliczenie",
+    klucz_stary, etykieta_stary = okres_rozliczeniowy(conn, obowiazek)
+    klucz_nowy, etykieta_nowy = okres_rozliczeniowy(conn, nowy)
+    przypadek, forma_dnia = ("przed", "dniem") if nowy < obowiazek else ("po", "dniu")
+    poczatek = (
+        f"Zapłata {data_zaplaty.isoformat()} przypada {przypadek} {forma_dnia} obowiązku {obowiazek.isoformat()}, "
+        f"więc dzień obowiązku przesunąłby się na {nowy.isoformat()}. "
+    )
+    if klucz_stary == klucz_nowy:
+        # Ten sam okres VAT: zmienia się co najwyżej kurs z dnia obowiązku, a wiersz nie trafia do innego okresu.
+        dalej = (
+            f"Okres VAT się nie zmienia ({etykieta_stary}), więc VAT nie trzeba wykazywać ponownie. "
+            "Kurs VAT z nowego dnia obowiązku może być jednak inny, a program po zapisie go nie przelicza. "
+        )
+    else:
+        dalej = (
+            f"Okres VAT się zmienia: JPK za {etykieta_stary} nadal zawiera ten wiersz, więc trzeba go w pliku poprawić "
+            f"poza programem, a VAT należny wykazać za {etykieta_nowy}. "
         )
     raise NieprawidloweDaneError(
-        f"Zapłata {data_zaplaty.isoformat()} przesunęłaby dzień obowiązku z {obowiazek.isoformat()} na "
-        f"{nowy.isoformat()}, a z nim okres VAT i kurs wiersza rejestru, których program po zapisie nie przelicza. "
-        "Program nie przenosi wiersza do innego okresu, więc nic nie zapisano; ten skutek rozlicza się poza programem.",
+        poczatek + dalej + "Program wiersza nie przenosi, więc nic nie zapisano.",
         kod="rejestr_vat.import_uslug_odliczenie",
     )
 

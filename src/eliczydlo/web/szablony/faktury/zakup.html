@@ -121,9 +121,9 @@
     </select>
     <label for="oi-proporcja">Proporcja szacunkowa (art. 90 ust. 8), ułamek; tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji</label>
     <input type="text" id="oi-proporcja" name="proporcja_szacunkowa" inputmode="decimal" placeholder="np. 0,6">
-    <label for="oi-rodzaj">Rodzaj zmiany (tylko gdy zmiana jest w innym miesiącu niż import i nie dopisujesz daty zapłaty na metodzie kasowej)</label>
+    <label for="oi-rodzaj">Rodzaj zmiany (tylko gdy zmiana jest w innym miesiącu niż import; nie dotyczy dopisanej zapłaty przy zapisanym „brak” na metodzie kasowej)</label>
     <select id="oi-rodzaj" name="rodzaj">
-      <option value="">nie dotyczy (ten sam miesiąc)</option>
+      <option value="">nie dotyczy (ten sam miesiąc albo dopisana zapłata przy „brak”)</option>
       <option value="poprawa-bledu">poprawa błędu (rejestr VAT w miesiącu importu, KPiR w miesiącu kosztu)</option>
       <option value="zmiana-przeznaczenia">zmiana przeznaczenia (art. 91, program odmawia)</option>
     </select>
