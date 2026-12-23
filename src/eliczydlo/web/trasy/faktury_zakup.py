@@ -39,7 +39,13 @@ from eliczydlo.bledy import KolejkaError, KonfiguracjaError, NieprawidloweDaneEr
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_liste_id, parsuj_proporcje_ulamek
 from eliczydlo.klienci import polecenia
-from eliczydlo.kpir.reguly import jednakowe_decyzje, opis_decyzji, zdanie_propozycji
+from eliczydlo.kpir.reguly import (
+    POWOD_BRAK_PROGU,
+    jednakowe_decyzje,
+    opis_decyzji,
+    zdanie_propozycji,
+    zdanie_wylaczenia_propozycji,
+)
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi import kolejka
@@ -202,12 +208,9 @@ def _zdanie_progu_regul(cfg: Konfiguracja) -> str:
     try:
         prog = cfg.prog_reguly_zakupu
     except KonfiguracjaError as e:
-        return f"Propozycje są wyłączone, bo {e}"
+        return zdanie_wylaczenia_propozycji(str(e))
     if prog is None:
-        return (
-            "Propozycje są wyłączone: config.toml nie ma klucza [kpir] prog_reguly_zakupu. "
-            "Regułę można dodać ręcznie."
-        )
+        return f"{zdanie_wylaczenia_propozycji(POWOD_BRAK_PROGU)} Regułę można dodać ręcznie."
     return f"Próg propozycji: {jednakowe_decyzje(prog)} dla tego samego NIP sprzedawcy."
 
 

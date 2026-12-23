@@ -722,32 +722,32 @@ def _profil_od(conn, *, obowiazuje_od: date, status_vat: str = "czynny") -> None
     )
 
 
-def test_ostrzezenie_nie_pada_przy_rejestracji_przed_oknem_miesiecznym(conn):
+def test_ostrzezenie_nie_pada_przy_rejestracji_przed_oknem_miesiecznym(conn, cfg):
     """Rejestracja w tym samym miesiącu co 12 miesięcy przed kwartałem
     (15.10.2025 wobec października 2026) leży POZA wyłączeniem: okno R..R+11
     kończy się przed kwartałem. Porównanie dzienne dałoby tu fałszywe ostrzeżenie."""
     _profil_od(conn, obowiazuje_od=date(2025, 10, 15))
-    assert v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 10, 15)) == ""
+    assert v7k.ostrzezenie_kwartalne(cfg, conn, "2026-10", date(2025, 10, 15)) == ""
 
 
-def test_ostrzezenie_przy_rejestracji_w_oknie_12_miesiecy(conn):
+def test_ostrzezenie_przy_rejestracji_w_oknie_12_miesiecy(conn, cfg):
     _profil_od(conn, obowiazuje_od=date(2025, 11, 1))
-    tekst = v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 11, 1))
+    tekst = v7k.ostrzezenie_kwartalne(cfg, conn, "2026-10", date(2025, 11, 1))
     assert "12 miesięcy" in tekst
     assert "2025-11-01" in tekst
 
 
-def test_ostrzezenie_przy_profilu_nieczynnym_nie_zwraca_pustego_napisu(conn):
+def test_ostrzezenie_przy_profilu_nieczynnym_nie_zwraca_pustego_napisu(conn, cfg):
     """Profil nieczynny na początku kwartału: program nie wie, od kiedy podatnik jest
     czynny, więc ma to powiedzieć wprost. Pusty napis oznaczałby "sprawdzono, jest w porządku"."""
     _profil_od(conn, obowiazuje_od=date(2025, 1, 1), status_vat="niezarejestrowany")
-    tekst = v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 1, 1))
+    tekst = v7k.ostrzezenie_kwartalne(cfg, conn, "2026-10", date(2025, 1, 1))
     assert tekst != ""
     assert "niezarejestrowany" in tekst
 
 
-def test_ostrzezenie_bez_profilu_mowi_o_profilu(conn):
-    tekst = v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 1, 1))
+def test_ostrzezenie_bez_profilu_mowi_o_profilu(conn, cfg):
+    tekst = v7k.ostrzezenie_kwartalne(cfg, conn, "2026-10", date(2025, 1, 1))
     assert "żadna kartoteka VAT nie obejmuje dnia 2026-10-01" in tekst
     assert "Uzupełnij profil" in tekst
 

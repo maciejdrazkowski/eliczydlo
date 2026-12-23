@@ -8,7 +8,8 @@ strona pokazuje je razem ze ścieżką zapisu; walidacja XSD dzieje się w gener
 
 WYSYŁKA: gdy VAT w okresie nie dotyczy firmy (profil zwolniony albo
 niezarejestrowany), wysyłka JPK jej nie dotyczy. Strona pokazuje to wprost,
-jednym tekstem z `podatki.profil.TEKST_VAT_NIE_DOTYCZY` (ten sam co okno), bez formularza;
+jednym tekstem z `podatki.profil` (firma: `TEKST_VAT_NIE_DOTYCZY`, spółka: `TEKST_VAT_NIE_DOTYCZY_SPOLKI`;
+ten sam co okno), bez formularza;
 trasa wysyłki istnieje wyłącznie jako zlecenie do kolejki workera
 (`jpk_wyslij_v7m`, sieć nie wychodzi z procesu strony) i odmawia (409), gdy za
 wybrany okres metoda nie jest miesięczna albo VAT nie dotyczy okresu (dzisiejszy status
@@ -32,7 +33,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU, ZDANIE_BRAKU_TERMINOW_VAT26, zdanie_terminu_vat26
-from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe, tekst_vat_nie_dotyczy
 from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web import ekrany, ekrany_gui, operacje
 from eliczydlo.web.ekrany import (
@@ -110,7 +111,6 @@ _BANER_VAT_INNY = (
     "Firma NIE jest zarejestrowana jako czynny podatnik VAT. Rejestry poniżej są puste dlatego, "
     "że VAT nie jest naliczany — nie dlatego, że nie było sprzedaży."
 )
-NIE_DOTYCZY_WYSYLKI = podatki_profil.TEKST_VAT_NIE_DOTYCZY
 
 
 def _baner_vat(status: str, cfg: Konfiguracja) -> str:
@@ -121,14 +121,14 @@ def _baner_vat(status: str, cfg: Konfiguracja) -> str:
     return _BANER_VAT.get(status, _BANER_VAT_INNY)
 
 
-def _brak_metody_wysylki(cfg: Konfiguracja) -> str:
-    """Tekst braku metody za okres. JDG dostaje dotychczasowy tekst z profilem podatkowym, spółka wskazanie
-    kartoteki statusu VAT (ekran „VAT i JPK”, `vat-spolki popraw` albo `vat-spolki ustal`)."""
-    if prowadzi_ksiegi_handlowe(cfg):
+def _brak_metody_wysylki(kon: KontekstEkranu, okres: str, *, kwartalna: bool) -> str:
+    """Tekst braku metody za `okres`. JDG dostaje wskazanie profilu podatkowego, a spółka radę z kartoteki statusu
+    VAT za ten okres (`polecenia.rada_braku_metody_spolki`), bo sama odmowa nie mówi, który wpis poprawić."""
+    if prowadzi_ksiegi_handlowe(kon.cfg):
+        rada = polecenia.rada_braku_metody_spolki(kon.cfg, kon.conn, okres=okres, kwartalna=kwartalna)
         return (
-            "Metoda rozliczenia VAT nieznana (brak profilu obejmującego cały okres) — "
-            "wysyłka JPK jest wyłączona. Uzupełnij kartotekę statusu VAT spółki na ekranie „VAT i JPK” "
-            "(`vat-spolki popraw` albo `vat-spolki ustal`). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
+            "Metoda rozliczenia VAT nieznana: kartoteka statusu VAT spółki nie rozstrzyga metody JPK za wybrany okres "
+            "— wysyłka JPK jest wyłączona. " + rada + " " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
         )
     return (
         "Metoda rozliczenia VAT nieznana (brak profilu obejmującego cały okres) — "
@@ -137,25 +137,25 @@ def _brak_metody_wysylki(cfg: Konfiguracja) -> str:
     )
 
 
-def _blad_wysylki(stan: str, cfg: Konfiguracja) -> str:
+def _blad_wysylki(stan: str, kon: KontekstEkranu, okres: str) -> str:
     """Zdanie odmowy wysyłki JPK_V7M, gdy stan metody z okresu nie jest `miesieczna`:
     tekst z profilu dla VAT nie dotyczy, ostrzeżenie o brakującym profilu, a dla
     kwartalnika wskazanie toru JPK_V7K."""
     if stan == "nie_dotyczy":
-        return NIE_DOTYCZY_WYSYLKI
+        return tekst_vat_nie_dotyczy(kon.cfg)
     if stan == "kwartalna":
         return "Za ten okres program składa JPK_V7K (metoda kwartalna): wyślij go z ekranu JPK_V7K."
-    return _brak_metody_wysylki(cfg)
+    return _brak_metody_wysylki(kon, okres, kwartalna=False)
 
 
-def _blad_wysylki_v7k(stan: str, cfg: Konfiguracja) -> str:
+def _blad_wysylki_v7k(stan: str, kon: KontekstEkranu, okres: str) -> str:
     """Odmowa wysyłki JPK_V7K, gdy stan z okresu nie jest `kwartalna`: odwrotny tor
     wobec `_blad_wysylki`, ta sama treść o VAT nie dotyczy i o braku profilu."""
     if stan == "nie_dotyczy":
-        return NIE_DOTYCZY_WYSYLKI
+        return tekst_vat_nie_dotyczy(kon.cfg)
     if stan == "miesieczna":
         return "Za ten okres program składa JPK_V7M (metoda miesięczna): wyślij go z ekranu JPK_V7M."
-    return _brak_metody_wysylki(cfg)
+    return _brak_metody_wysylki(kon, okres, kwartalna=True)
 
 
 def _sumy_okresu(dane: Any, *, kwartalna: bool) -> list[tuple[str, str]]:
@@ -246,8 +246,8 @@ def _widok(
         "status_vat": status,
         "baner": _baner_vat(status, kon.cfg),
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
-        "nie_dotyczy_wysylki": NIE_DOTYCZY_WYSYLKI,
-        "brak_metody": _brak_metody_wysylki(kon.cfg),
+        "nie_dotyczy_wysylki": tekst_vat_nie_dotyczy(kon.cfg),
+        "brak_metody": "",
         "pkpir": dostepny(ekrany_gui.TOR_KPIR, kon.cfg),
         "kolumny_sprzedazy": _KOLUMNY_SPRZEDAZY,
         "kolumny_zakupu": _KOLUMNY_ZAKUPU,
@@ -319,6 +319,10 @@ def _widok(
         widok["stan_metody"] = stan
         widok["kwartalna"] = {"kwartalna": True, "miesieczna": False}.get(stan)
         widok["wysylka_dotyczy"] = stan not in ("nie_dotyczy", "nieznana")
+        if stan == "nieznana":
+            # Rada liczy się tylko dla okresu bez metody, a nie przy każdym otwarciu strony. Zakres to miesiąc,
+            # bo domyślna sekcja strony to JPK_V7M, a metodę rozstrzyga najpierw dzień miesiąca.
+            widok["brak_metody"] = _brak_metody_wysylki(kon, okres, kwartalna=False)
         if dane is not None:
             widok["sumy"] = _sumy_okresu(dane, kwartalna=widok["kwartalna"] is True)
         if widok["kwartalna"]:
@@ -1228,7 +1232,7 @@ def wyslij(
             kon.cfg, kon.conn, napis, kontekst=kon.kontekst(f"VAT i JPK: metoda za {napis}")
         )
         if stan != "miesieczna":
-            return fragment_zadania(request, None, blad=_blad_wysylki(stan, kon.cfg), status=409)
+            return fragment_zadania(request, None, blad=_blad_wysylki(stan, kon, napis), status=409)
         sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK {napis}")
         try:
             zadanie = kolejka.zlec(
@@ -1351,7 +1355,7 @@ def wyslij_v7k(
             kon.cfg, kon.conn, napis, kontekst=kon.kontekst(f"VAT i JPK: metoda za {napis}")
         )
         if stan != "kwartalna":
-            return fragment_zadania(request, None, blad=_blad_wysylki_v7k(stan, kon.cfg), status=409)
+            return fragment_zadania(request, None, blad=_blad_wysylki_v7k(stan, kon, napis), status=409)
         sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK_V7K {napis}")
         try:
             zadanie = kolejka.zlec(

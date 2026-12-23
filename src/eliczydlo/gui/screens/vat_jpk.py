@@ -149,11 +149,30 @@ _BRAK_METODY_HTML = (
 #: To samo dla spółki: ekranu „Profile podatkowe” nie ma w jej menu, a status VAT i częstotliwość JPK trzyma
 #: kartoteka na tym ekranie (jak `uslugi.jpk._co_uzupelnic`).
 _BRAK_METODY_SPOLKI_HTML = (
-    "<br><b>Program nie może rozstrzygnąć metody JPK</b>: żaden wpis kartoteki statusu VAT spółki obejmujący cały "
-    "wybrany okres nie mówi „czynny” z częstotliwością (miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT). "
-    "Generowanie, podgląd i wysyłka JPK są wyłączone. CO UZUPEŁNIĆ: „Kartoteka statusu VAT spółki” niżej na tym "
-    "ekranie, wpis czynnego podatnika obejmujący ten okres."
+    "<br><b>Kartoteka statusu VAT spółki nie rozstrzyga metody JPK za wybrany okres</b>: żaden wpis nie obejmuje "
+    "całego okresu jako czynny z częstotliwością (miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT). "
+    "Generowanie, podgląd i wysyłka JPK są wyłączone. CO UZUPEŁNIĆ: zapisz wpis czynnego podatnika obejmujący ten "
+    "okres albo, gdy wpis już jest, uzupełnij go przyciskiem „Popraw wpis od tej daty”."
 )
+
+
+def _brak_metody_okno(cfg: Konfiguracja) -> str:
+    """Komunikat przycisku, gdy metody JPK za wybrany okres nie ma. Spółka wskazuje panel kartoteki na tym ekranie,
+    firma swój profil podatkowy."""
+    if prowadzi_ksiegi_handlowe(cfg):
+        return (
+            "Kartoteka statusu VAT spółki nie rozstrzyga metody JPK za wybrany okres — program "
+            "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
+            "ust. 2 i 3 ustawy o VAT). CO UZUPEŁNIĆ: zapisz wpis czynnego podatnika obejmujący ten okres "
+            "albo, gdy wpis już jest, uzupełnij go przyciskiem „Popraw wpis od tej daty”."
+        )
+    return (
+        "Brak profilu podatkowego obejmującego cały wybrany okres — program "
+        "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
+        "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartotece (ekran "
+        "„Profile podatkowe”)."
+    )
+
 
 #: Metody JPK za wybrany okres jeszcze nie czytano (otwarcie ekranu, zmiana okresu albo firmy). To nie jest
 #: „brak profilu”: o profilu ekran mówi dopiero po odpowiedzi z bazy.
@@ -167,6 +186,11 @@ _NIESPRAWDZONA_HTML = (
 #: niezarejestrowany: to samo zdanie co Płatności i Wyliczenia, bez prośby o profil.
 _NIE_DOTYCZY_HTML = (
     "<br>" + podatki_profil.TEKST_VAT_NIE_DOTYCZY + " Generowanie, podgląd i "
+    "wysyłka JPK są wyłączone."
+)
+#: To samo dla spółki: zwolnienie albo brak rejestracji bierze się z kartoteki statusu VAT, nie z profilu.
+_NIE_DOTYCZY_SPOLKI_HTML = (
+    "<br>" + podatki_profil.TEKST_VAT_NIE_DOTYCZY_SPOLKI + " Generowanie, podgląd i "
     "wysyłka JPK są wyłączone."
 )
 
@@ -804,7 +828,8 @@ class EkranVatJpk(QWidget):
             nie_dotyczy = stan == "nie_dotyczy"
             if nie_dotyczy:
                 powod = "Wyłączony: VAT za ten okres nie dotyczy podatnika."
-                self._dodatek_metody = _NIE_DOTYCZY_HTML
+                spolka = prowadzi_ksiegi_handlowe(self._cfg)
+                self._dodatek_metody = _NIE_DOTYCZY_SPOLKI_HTML if spolka else _NIE_DOTYCZY_HTML
                 tytul = "Rejestry VAT za okres (VAT nie dotyczy)"
             elif stan == _METODA_NIESPRAWDZONA:
                 powod = "Wyłączony: najpierw kliknij „Pokaż rejestry” dla wybranego okresu."
@@ -858,10 +883,7 @@ class EkranVatJpk(QWidget):
             QMessageBox.warning(
                 self,
                 "Metoda JPK nieznana",
-                "Brak profilu podatkowego obejmującego cały wybrany okres — program "
-                "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
-                "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
-                "„Profile podatkowe”).",
+                _brak_metody_okno(self._cfg),
             )
             return
         self._przycisk_generuj_v7m.setEnabled(False)
@@ -966,10 +988,7 @@ class EkranVatJpk(QWidget):
             QMessageBox.warning(
                 self,
                 "Metoda JPK nieznana",
-                "Brak profilu podatkowego obejmującego cały wybrany okres — program "
-                "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
-                "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
-                "„Profile podatkowe”).",
+                _brak_metody_okno(self._cfg),
             )
             return
         self._przycisk_podglad_jpk.setEnabled(False)
@@ -1058,10 +1077,7 @@ class EkranVatJpk(QWidget):
             QMessageBox.warning(
                 self,
                 "Metoda JPK nieznana",
-                "Brak profilu podatkowego obejmującego cały wybrany okres — program "
-                "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
-                "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
-                "„Profile podatkowe”).",
+                _brak_metody_okno(self._cfg),
             )
             return
         if self._kwartalna:

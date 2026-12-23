@@ -68,6 +68,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz.model import Termin
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
 __all__ = [
@@ -1100,7 +1101,10 @@ def _pozycja_vat(
             klucz=klucz,
             przepis=przepis,
             miesiace=miesiace,
-            powod=licznik.zdanie(),
+            powod=licznik.zdanie(
+                spolka=uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg),
+                status_w_configu=not cfg.status_vat_do_uzupelnienia,
+            ),
         )
     baza = uslugi_zwolnienie_vat.sprzedaz_okresow(conn, zamkniete)
     ostatni_wpisany = max(

@@ -53,6 +53,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -174,23 +175,33 @@ class UtrataWRoku:
 class NieustalonaUtrata:
     """Przekroczenie w roku, ale program nie wie, czym firma była w dniu utraty.
 
-    Konfiguracja mówi „czynny", a żaden profil podatkowy nie obejmuje dnia
-    przekroczenia. Program nie zgaduje „czynny od 1 stycznia", tylko pokazuje
-    to jako pozycję do rozstrzygnięcia."""
+    Konfiguracja mówi „czynny", a żaden wpis obejmujący dzień przekroczenia nie
+    istnieje: u firmy profil podatkowy, u spółki wpis kartoteki statusu VAT. Program
+    nie zgaduje „czynny od 1 stycznia", tylko pokazuje to jako pozycję do rozstrzygnięcia."""
 
     przekroczenie: Przekroczenie
     #: Powód, gdy niepewność nie wynika z profilu, tylko z danych sprzedaży (`_niepewna_sprzedaz_skladnika`).
     powod: str | None = None
 
-    def zdanie(self) -> str:
-        """Przekroczenie i brak profilu obejmującego dzień: program nie orzeka o utracie."""
+    def zdanie(self, *, spolka: bool, status_w_configu: bool) -> str:
+        """Przekroczenie i brak wpisu obejmującego dzień: program nie orzeka o utracie.
+
+        `spolka` mówi, czym jest ten wpis. Spółka nie ma profilu podatkowego (`zapisz_profil_podatkowy`
+        odmawia), tylko kartotekę statusu VAT, więc zdanie wskazuje kartotekę i nie wspomina o profilu."""
         if self.powod is not None:
             return self.przekroczenie.zdanie() + ". " + self.powod
         dzien = self.przekroczenie.data.isoformat()
+        if spolka:
+            return (
+                self.przekroczenie.zdanie()
+                + f". Żaden wpis kartoteki statusu VAT spółki nie obejmuje dnia {dzien}, a "
+                f"{_zdanie_o_statusie_z_configu(status_w_configu)}. Bez wpisu nie wiadomo, czy zwolnienie działało "
+                "w tym dniu, więc program nie orzeka o utracie."
+            )
         return (
             self.przekroczenie.zdanie()
-            + f". Żaden profil podatkowy nie obejmuje dnia {dzien}, a w konfiguracji "
-            "jest status „czynny”. Bez profilu nie wiadomo, czy zwolnienie działało "
+            + f". Żaden profil podatkowy nie obejmuje dnia {dzien}, a "
+            f"{_zdanie_o_statusie_z_configu(status_w_configu)}. Bez profilu nie wiadomo, czy zwolnienie działało "
             "w tym dniu, więc program nie orzeka o utracie."
         )
 
@@ -799,7 +810,7 @@ def _dzien_obowiazku_faktury(dane: DaneFaktury) -> date:
 
 
 def _ostrzezenie_nieustalone_po_utracie(
-    conn: sqlite3.Connection, dzien: date, utrata: UtrataPrawaWRoku | NieustalonaUtrata
+    conn: sqlite3.Connection, dzien: date, utrata: UtrataPrawaWRoku | NieustalonaUtrata, *, spolka: bool
 ) -> tuple[str, ...]:
     """Ostrzeżenie dla faktury zwolnionej w roku po przekroczeniu limitu w roku poprzednim, gdy program
     nie wie, czy zwolnienie działa tego dnia. Znany status daje odmowę (`odmowa_zw_po_przekroczeniu`),
@@ -808,6 +819,12 @@ def _ostrzezenie_nieustalone_po_utracie(
         return ()
     if isinstance(utrata, NieustalonaUtrata) and utrata.powod is not None:
         return (f"{utrata.powod} Sprawdź przed wystawieniem faktury bez VAT.",)
+    if spolka:
+        return (
+            f"Nie wiadomo, czym firma była 1 stycznia {dzien.year} r.: suma {dzien.year - 1} r. "
+            "przekroczyła limit, a żaden wpis kartoteki statusu VAT spółki nie obejmuje tego dnia. "
+            "Sprawdź „Kartotekę statusu VAT spółki”, zanim uznasz fakturę bez VAT za poprawną.",
+        )
     return (
         f"Nie wiadomo, czym firma była 1 stycznia {dzien.year} r.: suma {dzien.year - 1} r. "
         "przekroczyła limit, a żaden profil nie obejmuje tego dnia. Sprawdź profil, "
@@ -831,7 +848,8 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
     dzien = _dzien_obowiazku_faktury(dane)
     utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)
     if utrata_poprzednia is not None:
-        return _ostrzezenie_nieustalone_po_utracie(conn, dzien, utrata_poprzednia)
+        spolka = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+        return _ostrzezenie_nieustalone_po_utracie(conn, dzien, utrata_poprzednia, spolka=spolka)
     try:
         rok = _rok(cfg, conn, dzien.year)
     except PodatkiError as blad:
@@ -847,12 +865,26 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
         if dzien >= ocena.przekroczenie.data:
             return (f"{ocena.powod} Sprawdź przed wystawieniem faktury bez VAT.",)
     if status == "nieustalony":
+        if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+            return (
+                f"Nie wiadomo, czym firma była w dniu {dzien.isoformat()}: wpis kartoteki statusu VAT spółki "
+                f"tego dnia nie obejmuje, a {_zdanie_o_statusie_z_configu(not cfg.status_vat_do_uzupelnienia)}. Sprawdź „Kartotekę statusu "
+                "VAT spółki” przed wystawieniem faktury bez VAT.",
+            )
         return (
             f"Nie wiadomo, czym firma była w dniu {dzien.isoformat()}: profil podatkowy "
-            "tego dnia nie obejmuje, a w konfiguracji jest status „czynny”. Sprawdź "
+            f"tego dnia nie obejmuje, a {_zdanie_o_statusie_z_configu(not cfg.status_vat_do_uzupelnienia)}. Sprawdź "
             "profil przed wystawieniem faktury bez VAT.",
         )
     return ()
+
+
+def _zdanie_o_statusie_z_configu(status_w_configu: bool) -> str:
+    """Zdanie o statusie z configu w ostrzeżeniu o nieustalonej utracie. Pusty status (nowa firma albo spółka, zanim
+    właściciel go poda) nie jest statusem „czynny”, więc program nie może go tak opisać."""
+    if status_w_configu:
+        return "w konfiguracji jest status „czynny”"
+    return "w konfiguracji statusu VAT nie ma"
 
 
 def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane: DaneFaktury) -> str | None:
@@ -903,9 +935,14 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
         if ocena.zadeklarowany_od == ocena.przekroczenie.data:
             # Zgłoszenie z dniem równym dniu utraty nie dowodzi terminu: art. 96 ust. 5 pkt 2
             # każe złożyć VAT-R PRZED dniem utraty.
+            wpis = (
+                "wpis kartoteki statusu VAT spółki"
+                if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+                else "profil podatkowy"
+            )
             return (
                 f"Zwolnienie z VAT straciło moc od {ocena.przekroczenie.data.isoformat()} "
-                "(art. 113 ust. 5 ustawy o VAT), a profil podatkowy zaczyna VAT od tego "
+                f"(art. 113 ust. 5 ustawy o VAT), a {wpis} zaczyna VAT od tego "
                 "samego dnia: art. 96 ust. 5 pkt 2 wymaga zgłoszenia aktualizacji VAT-R "
                 "PRZED dniem utraty, więc sprawdź, czy została złożona w terminie. Sprzedaż "
                 f"z dnia {dzien.isoformat()} podlega VAT, więc nie wystawia się jej jako zwolnionej."

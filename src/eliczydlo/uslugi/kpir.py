@@ -1597,7 +1597,7 @@ def _propozycja_po_decyzji(
     try:
         prog = cfg.prog_reguly_zakupu
     except KonfiguracjaError as e:
-        return None, f"Propozycje reguł wyłączone, bo {e}"
+        return None, kpir_reguly.zdanie_wylaczenia_propozycji(str(e))
     if prog is None or sprzedawca_nip is None or not sprzedawca_nip.strip():
         return None, None
     try:

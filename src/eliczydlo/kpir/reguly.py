@@ -106,6 +106,16 @@ def informacja_vat_w_wartosci_poczatkowej(vat_nieodliczony: Decimal) -> str:
 _FORMY_JEDNAKOWEJ_DECYZJI = ("jednakowa decyzja", "jednakowe decyzje", "jednakowych decyzji")
 
 
+#: Powód wyłączenia propozycji, gdy config nie ma `[kpir] prog_reguly_zakupu`.
+POWOD_BRAK_PROGU = "config.toml nie ma klucza [kpir] prog_reguly_zakupu"
+
+
+def zdanie_wylaczenia_propozycji(powod: str) -> str:
+    """Jedno zdanie o wyłączonych propozycjach reguł: brak progu albo treść odmowy z configu.
+    Nagłówek okna, strona, CLI i potwierdzenie księgowania biorą je stąd, więc mówią to samo."""
+    return f"Propozycje reguł są wyłączone, bo {powod.rstrip('.')}."
+
+
 def jednakowe_decyzje(n: int) -> str:
     """Liczba razem z rzeczownikiem: „1 jednakowa decyzja”, „3 jednakowe decyzje”, „5 jednakowych decyzji”."""
     return f"{n} {forma_liczebnika(n, _FORMY_JEDNAKOWEJ_DECYZJI)}"

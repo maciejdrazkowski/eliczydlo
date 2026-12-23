@@ -53,6 +53,7 @@ from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -144,9 +145,15 @@ def _nieczynny_na(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> b
     odmowa: program nie zgaduje, czy VAT z importu się odlicza."""
     status = podatki_profil.status_vat_biezacy(cfg, conn, dzien)
     if status == "nieustalony":
+        # Spółka nie ma profilu podatkowego: status na dzień idzie z kartoteki statusu VAT spółki.
+        uzupelnij = (
+            "Uzupełnij kartotekę statusu VAT spółki (ekran „VAT i JPK”) dla tego dnia."
+            if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+            else "Uzupełnij profil podatkowy dla tego dnia."
+        )
         raise NieprawidloweDaneError(
             f"Brak statusu VAT na dzień obowiązku {dzien.isoformat()}. Bez niego nie wiadomo, czy VAT z importu "
-            "usługi odlicza się (art. 88 ust. 4 ustawy o VAT). Uzupełnij profil podatkowy dla tego dnia.",
+            "usługi odlicza się (art. 88 ust. 4 ustawy o VAT). " + uzupelnij,
             kod="rejestr_vat.status_vat_brak",
         )
     return status != "czynny"

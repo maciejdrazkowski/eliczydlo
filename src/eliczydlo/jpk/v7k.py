@@ -38,7 +38,7 @@ from lxml import etree
 
 from eliczydlo.bledy import PodatkiError, VatJpkError
 from eliczydlo.core import zegar
-from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.config import RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
@@ -234,18 +234,18 @@ def opis_naruszenia_zal15(naruszenie: NaruszenieProguZal15, okres: str) -> str:
 
 
 def ostrzezenie_kwartalne(
-    conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
 ) -> str:
     """Zdanie ostrzegawcze o art. 99 ust. 3a pkt 1 albo napis pusty.
 
     Przepisów o kwartalnych okresach nie stosuje się do podatników
     zarejestrowanych jako czynni VAT „przez okres 12 miesięcy począwszy od
     miesiąca, w którym dokonana została rejestracja” (ustawa o VAT, t.j.
-    Dz.U. 2026 poz. 1263). Program zna rejestrację TYLKO z profilu
-    podatkowym (`obowiazuje_od` wiersza czynnego obejmującego początek
-    kwartału) — to deklaracja podatnika, nie dowód rejestracji, więc stan
-    „mniej niż 12 miesięcy” jest OSTRZEŻENIEM do sprawdzenia w CEIDG/urzędzie,
-    a nie odmową: odmowę programu stać tylko na to, co wie na pewno.
+    Dz.U. 2026 poz. 1263). Program zna rejestrację TYLKO z wpisu czynnego
+    obejmującego początek kwartału (`obowiazuje_od`): u JDG to profil podatkowy,
+    u spółki kartoteka statusu VAT. To deklaracja podatnika, nie dowód rejestracji,
+    więc stan „mniej niż 12 miesięcy” jest OSTRZEŻENIEM do sprawdzenia w urzędzie
+    (u JDG także w CEIDG), a nie odmową: odmowę programu stać tylko na to, co wie na pewno.
 
     `od_dzialalnosci` ogranicza dzień, od którego szukamy profilu: początek
     kwartału, a gdy działalność zaczęła się później, dzień jej rozpoczęcia.
@@ -255,7 +255,18 @@ def ostrzezenie_kwartalne(
     pierwszy_miesiac_kwartalu = ((miesiac - 1) // 3) * 3 + 1
     pierwszy = date(rok, pierwszy_miesiac_kwartalu, 1)
     dzien = max(pierwszy, od_dzialalnosci)
+    # Surowy odczyt, bo `cfg.rodzaj_ksiegi` odmawia przy configu bez formy prawnej, a to tylko wybór słów ostrzeżenia.
+    spolka = RODZAJ_KSIEGI.get(cfg.dane_surowe.get("firma", {}).get("forma_prawna", "")) == "ksiegi_handlowe"
+    miejsce_rejestracji = "w urzędzie skarbowym" if spolka else "w CEIDG albo w urzędzie skarbowym"
     kartoteka = kartoteka_vat.na_dzien(conn, dzien)
+    if kartoteka is None and spolka:
+        return (
+            f"UWAGA: kartoteka statusu VAT spółki nie obejmuje dnia {dzien.isoformat()}, "
+            "więc program nie może sprawdzić, czy 12 miesięcy od rejestracji jako "
+            "czynny podatnik VAT minęło (art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. "
+            "Dz.U. 2026 poz. 1263). Sprawdź datę rejestracji VAT w urzędzie skarbowym, a jeżeli kartoteka "
+            "jest niepełna albo ma błędną datę, popraw ją na ekranie „VAT i JPK”."
+        )
     if kartoteka is None:
         return (
             f"UWAGA: żadna kartoteka VAT nie obejmuje dnia {dzien.isoformat()}, "
@@ -270,7 +281,7 @@ def ostrzezenie_kwartalne(
             f"czynnego podatnika VAT (status: {kartoteka.status_vat}). Program nie wie, od "
             "kiedy podatnik jest czynny, więc nie może sprawdzić, czy 12 miesięcy od "
             "rejestracji (art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263) "
-            "minęło. Sprawdź datę rejestracji w CEIDG albo w urzędzie skarbowym."
+            f"minęło. Sprawdź datę rejestracji {miejsce_rejestracji}."
         )
     # Rejestracja liczy się od MIESIĄCA rejestracji: 12 miesięcy to miesiące
     # R..R+11, więc wyłączenie nie dotyka kwartału, który zaczyna się co najmniej
@@ -282,11 +293,17 @@ def ostrzezenie_kwartalne(
     return (
         f"UWAGA: wiersz kartoteki czynnego podatnika obejmujący dzień {dzien.isoformat()} zaczyna się "
         f"{kartoteka.obowiazuje_od.isoformat()}, czyli mniej niż 12 miesięcy przed pierwszym "
-        f"dniem kwartału ({pierwszy.isoformat()}). Profil to deklaracja podatnika, a nowy "
-        "wiersz profilu powstaje też przy zmianie profilu (np. urzędu), więc to może "
-        "nie być rejestracja VAT. Wyłączenie z art. 99 ust. 3a pkt 1 ustawy o VAT (t.j. "
-        "Dz.U. 2026 poz. 1263) sprawdź w CEIDG albo w urzędzie skarbowym, zanim złożysz "
-        "deklaracje kwartalne."
+        f"dniem kwartału ({pierwszy.isoformat()}). "
+        + (
+            "Wpis kartoteki to deklaracja, a nowy wpis powstaje też przy zmianie metody JPK albo metody kasowej, "
+            "więc to może nie być rejestracja VAT. Wyłączenie z art. 99 ust. 3a pkt 1 ustawy o VAT (t.j. "
+            "Dz.U. 2026 poz. 1263) sprawdź w urzędzie skarbowym, zanim złożysz deklaracje kwartalne."
+            if spolka
+            else "Profil to deklaracja podatnika, a nowy wiersz profilu powstaje też przy zmianie profilu "
+            "(np. urzędu), więc to może nie być rejestracja VAT. Wyłączenie z art. 99 ust. 3a pkt 1 ustawy "
+            "o VAT (t.j. Dz.U. 2026 poz. 1263) sprawdź w CEIDG albo w urzędzie skarbowym, zanim złożysz "
+            "deklaracje kwartalne."
+        )
     )
 
 
@@ -776,7 +793,7 @@ def generuj(
         ostrzezenie=" ".join(
             uwaga
             for uwaga in (
-                ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia),
+                ostrzezenie_kwartalne(cfg, conn, okres, cfg.data_rozpoczecia),
                 ostrzezenie_po_deklaracji,
                 ostrzezenie_kasowe,
             )

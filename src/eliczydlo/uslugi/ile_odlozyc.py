@@ -60,6 +60,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.okres_dzialalnosci import (
     sprawdz_okres_w_zakresie_dzialalnosci,
@@ -866,7 +867,8 @@ def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: in
     Po zakończeniu działalności VAT liczy się dalej z rejestrów, jak w Płatnościach (faktura wystawiona po końcu,
     deklaracja za kwartał zakończenia), a status i metodę bierze się z miesiąca zakończenia, bo profil bywa
     zamknięty razem z firmą. Utrata zwolnienia (art. 113 ust. 5 ustawy o VAT) idzie torem miesięcznym, jak w
-    Płatnościach. Status nieustalony to odmowa, a nie zero."""
+    Płatnościach. Status nieustalony to odmowa, a nie zero. Spółka nie ma profilu, więc jej odmowa wskazuje kartotekę
+    statusu VAT spółki i niesie radę z `uslugi.vat_spolki`, a nie ekran profilu."""
     suma = Decimal("0")
     for m in range(1, do_m + 1):
         okres = f"{rok}-{m:02d}"
@@ -881,6 +883,14 @@ def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: in
         okres_profilu = okres if koniec is None else koniec.strftime("%Y-%m")
         status = uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, ostatni if koniec is None else koniec)
         if status == "nieustalony":
+            if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+                dzien = ostatni if koniec is None else koniec
+                rada = uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=dzien, ostatni=dzien)
+                raise PodatkiError(
+                    f"Nie wiadomo, czy spółka była czynnym podatnikiem VAT w {okres}: żaden wpis kartoteki statusu "
+                    f"VAT spółki nie obejmuje tego dnia. {rada}",
+                    kod="ile_odlozyc.status_vat_nieustalony",
+                )
             raise PodatkiError(
                 f"Nie wiadomo, czy podatnik był czynny w {okres}: brak profilu obejmującego ten dzień. "
                 "Uzupełnij profil w kartotece („Profile podatkowe”).",
@@ -892,6 +902,16 @@ def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: in
             if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres_profilu, cfg.data_rozpoczecia) is False:
                 continue
             kwartalna_z_profilu = podatki_profil.jpk_kwartalny(conn, okres_profilu, cfg.data_rozpoczecia)
+            if kwartalna_z_profilu is None and ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+                pierwszy_d, ostatni_d = uslugi_vat_spolki.zakres_jpk(
+                    okres_profilu, kwartalna=True, od_dzialalnosci=cfg.data_rozpoczecia
+                )
+                rada = uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=pierwszy_d, ostatni=ostatni_d)
+                raise PodatkiError(
+                    f"Kartoteka statusu VAT spółki nie rozstrzyga metody JPK za okres {okres_profilu} "
+                    f"(miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT). {rada}",
+                    kod="ile_odlozyc.metoda_vat_nieustalona",
+                )
             if kwartalna_z_profilu is None:
                 raise PodatkiError(
                     f"Brak profilu podatkowego obejmującego okres {okres_profilu} — program nie może "

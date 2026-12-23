@@ -19,6 +19,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import profil as podatki_profil
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN
 
@@ -231,3 +232,64 @@ def test_cli_popraw_zmienia_wiersz_kartoteki(podmiot_web, capsys):
     capsys.readouterr()
     assert _cli(podmiot_web, "vat-spolki", "lista") == 0
     assert capsys.readouterr().out.splitlines()[0] == "2026-01-01 — nadal: zwolniony, JPK —, metoda kasowa: —"
+
+
+@pytest.fixture
+def spolka_czynna_bez_kartoteki(podmiot_web: Path) -> Path:
+    """Config spółki ze statusem „czynny” i bez kartoteki statusu VAT: JPK się należy, a metody nie ma skąd wziąć.
+
+    Z „niezarejestrowany” program mówi „VAT nie dotyczy” i nie ma czego radzić. Config czyta się przy budowie klienta,
+    więc fixture musi stać przed `klient` w argumentach testu."""
+    tekst = podmiot_web.read_text(encoding="utf-8")
+    nowy = tekst.replace('status_vat = "niezarejestrowany"', 'status_vat = "czynny"')
+    assert nowy != tekst
+    podmiot_web.write_text(nowy, encoding="utf-8")
+    return podmiot_web
+
+
+def test_strona_spolki_bez_kartoteki_pokazuje_rade_z_kartoteki(spolka_czynna_bez_kartoteki, klient, csrf_sesji):
+    """Spółka bez kartoteki za miesiąc bez metody: strona odpowiada 200, a wysyłka dostaje radę z kartoteki statusu VAT
+    spółki. Profilu podatkowego spółka nie ma, więc strona go nie wymienia."""
+    odp = klient.get("/vat-jpk", params={"okres": "2026-03"})
+
+    assert odp.status_code == 200
+    assert "Metoda rozliczenia VAT nieznana: kartoteka statusu VAT spółki nie rozstrzyga metody JPK za wybrany okres" in odp.text
+    assert "vat-spolki ustal" in odp.text
+    assert "profil podatkowy" not in odp.text
+
+
+def test_strona_spolki_z_metoda_za_okres_nie_liczy_rady(klient, csrf_sesji, monkeypatch):
+    """Kartoteka z metodą miesięczną obejmuje okres: strona odpowiada 200, nie pokazuje braku metody i nie liczy rady.
+
+    Rada jest podmieniona na funkcję rzucającą wyjątek, więc test pada, gdy trasa woła ją także przy okresie z metodą.
+    MUTACJA-DOWOD: usunięcie warunku `stan == "nieznana"` przed `brak_metody` w `web/trasy/vat_jpk.py` zaczerwienia ten test."""
+    assert _post(klient, csrf_sesji).status_code == 200
+
+    def rada_nie_powinna_byc_liczona(*args, **kwargs):
+        raise AssertionError("rada braku metody policzona za okres z metodą")
+
+    monkeypatch.setattr(polecenia, "rada_braku_metody_spolki", rada_nie_powinna_byc_liczona)
+    odp = klient.get("/vat-jpk", params={"okres": "2026-03"})
+
+    assert odp.status_code == 200
+    assert "Metoda rozliczenia VAT nieznana" not in odp.text
+
+
+def test_strona_spolki_bez_vat_mowi_o_kartotece_a_nie_o_profilu(klient, csrf_sesji):
+    """Spółka niezarejestrowana w VAT: zdanie „VAT nie dotyczy” wskazuje kartotekę statusu VAT spółki, a profilu
+    podatkowego spółka nie ma.
+
+    MUTACJA-DOWOD: `tekst_vat_nie_dotyczy` zwracające `TEKST_VAT_NIE_DOTYCZY` także dla spółki daje zdanie o profilu i test jest czerwony."""
+    odp = klient.get("/vat-jpk", params={"okres": "2026-03"})
+
+    assert odp.status_code == 200
+    assert podatki_profil.TEKST_VAT_NIE_DOTYCZY_SPOLKI in odp.text
+    assert "profil podatkowy" not in odp.text
+
+
+@pytest.mark.parametrize("okres", ["2026-13", "2026-00", "rok-miesiac"])
+def test_strona_spolki_zly_okres_nie_konczy_sie_bledem_500(klient, csrf_sesji, okres):
+    """Zły okres w zapytaniu to odmowa 400 z komunikatem, nie wyjątek serwera (500)."""
+    odp = klient.get("/vat-jpk", params={"okres": okres})
+
+    assert odp.status_code == 400

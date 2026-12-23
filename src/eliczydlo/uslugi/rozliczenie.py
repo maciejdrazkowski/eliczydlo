@@ -135,6 +135,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.okres_dzialalnosci import (
     kwartal_po_zakonczeniu,
@@ -2380,7 +2381,7 @@ def _kwoty_vat_wg_metody(
             Decimal("0"),
             Decimal("0"),
             Decimal("0"),
-            podatki_profil.TEKST_VAT_NIE_DOTYCZY,
+            uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg),
         )
     # Po utracie zwolnienia deklaracją miesiąca jest JPK_V7M, więc metoda kwartalna z profilu nie obowiązuje.
     metoda = False if utrata else podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
@@ -2391,10 +2392,7 @@ def _kwoty_vat_wg_metody(
             dane_miesiaca.p_37_suma_podstaw,
             dane_miesiaca.p_38_podatek_nalezny,
             (
-                f"Brak profilu podatkowego obejmującego cały okres {okres} — program "
-                "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
-                "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
-                "„Profile podatkowe”). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
+                _brak_metody_za_okres(cfg, conn, okres)
             ),
         )
     # Przekroczenie progu z załącznika nr 15 zamyka kwartalną metodę od miesiąca `od_miesiaca`, więc ten miesiąc
@@ -3026,7 +3024,7 @@ def _pozycja_jpk(
                 EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
             ),
             mozna_wyslac=False,
-            powod_odmowy=TEKST_VAT_UTRATA if utrata else podatki_profil.TEKST_VAT_NIE_DOTYCZY,
+            powod_odmowy=tekst_vat_utrata(cfg) if utrata else uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg),
         )
     if metoda is None:
         return PozycjaWysylki(
@@ -3040,10 +3038,7 @@ def _pozycja_jpk(
             ),
             mozna_wyslac=False,
             powod_odmowy=(
-                f"Brak profilu podatkowego obejmującego cały okres {okres} — program "
-                "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
-                "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
-                "„Profile podatkowe”). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
+                _brak_metody_za_okres(cfg, conn, okres)
             ),
         )
     return _pozycja_jpk_vat(conn, okres, kwartalna=metoda)
@@ -3260,6 +3255,46 @@ TEKST_VAT_UTRATA = (
     "Dz.U. 2026 poz. 1263). Trzeba złożyć VAT-R i uzupełnić profil podatkowy (czynny, metoda "
     "miesięczna), żeby program wygenerował JPK_V7M za ten miesiąc."
 )
+#: To samo zdanie dla spółki: nie ma profilu podatkowego, a status VAT i metodę trzyma kartoteka statusu VAT spółki.
+_TEKST_VAT_UTRATA_SPOLKI = (
+    "VAT należny: w tym miesiącu zwolnienie z VAT straciło moc (art. 113 ust. 5 ustawy o VAT, "
+    "Dz.U. 2026 poz. 1263). Trzeba złożyć VAT-R i uzupełnić kartotekę statusu VAT spółki na ekranie „VAT i JPK” "
+    "(status czynny, metoda miesięczna), żeby program wygenerował JPK_V7M za ten miesiąc."
+)
+
+
+def tekst_vat_utrata(cfg: Konfiguracja) -> str:
+    """Zdanie o utracie zwolnienia z VAT: firma wskazuje profil podatkowy, spółka kartotekę statusu VAT."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return _TEKST_VAT_UTRATA_SPOLKI
+    return TEKST_VAT_UTRATA
+
+
+def _uzupelnij_metode(cfg: Konfiguracja) -> str:
+    """Miejsce, w którym podmiot uzupełnia metodę JPK, do zdania w tytule przelewu."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return "uzupełnij kartotekę statusu VAT spółki (ekran „VAT i JPK”)"
+    return "uzupełnij profil podatkowy (ekran „Profile podatkowe”)"
+
+
+def _brak_metody_za_okres(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
+    """Zdanie odmowy, gdy metody JPK za miesiąc `okres` nie da się ustalić. Spółka dostaje radę z kartoteki statusu
+    VAT (`uslugi.vat_spolki.rada_metody_jpk`), firma wskazanie profilu, jak dotychczas."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        pierwszy, ostatni = uslugi_vat_spolki.zakres_jpk(okres, kwartalna=True, od_dzialalnosci=cfg.data_rozpoczecia)
+        return (
+            f"Kartoteka statusu VAT spółki nie rozstrzyga metody JPK za okres {okres} "
+            "(miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT). "
+            + uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=pierwszy, ostatni=ostatni)
+            + " "
+            + podatki_profil.ZDANIE_O_ZMIANIE_METODY
+        )
+    return (
+        f"Brak profilu podatkowego obejmującego cały okres {okres} — program "
+        "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
+        "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartotece (ekran "
+        "„Profile podatkowe”). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
+    )
 
 
 def _vat_utracony_w_miesiacu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
@@ -3288,8 +3323,8 @@ def _informacja_vat(
     pkt 1 ustawy o VAT) dochodzi dla kwartalnika w każdym jego miesiącu."""
     if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
         if _vat_utracony_w_miesiacu(cfg, conn, okres):
-            return (TEKST_VAT_UTRATA,)
-        return (podatki_profil.TEKST_VAT_NIE_DOTYCZY,)
+            return (tekst_vat_utrata(cfg),)
+        return (uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg),)
     if podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is not True:
         return ()
     rok = int(okres[:4])
@@ -3304,7 +3339,7 @@ def _informacja_vat(
             f"{termin:%d.%m.%Y} (JPK-V7K {podatki_mikrorachunek.okres_przelewu_kwartalny(rok, kwartal)}), "
             f"kwota w deklaracji za {_NAZWY_MIESIECY_PELNE[koniec - 1]} {rok}."
         )
-    ostrzezenie = jpk_v7k.ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia)
+    ostrzezenie = jpk_v7k.ostrzezenie_kwartalne(cfg, conn, okres, cfg.data_rozpoczecia)
     if ostrzezenie:
         zdania.append(ostrzezenie)
     return tuple(zdania)
@@ -3476,7 +3511,7 @@ def _tytul_przelewu_vat(
                 podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY, rok=rok, miesiac=miesiac, nip=nip
             )
         return (
-            f"VAT za {okres}: uzupełnij profil podatkowy (ekran „Profile podatkowe”), "
+            f"VAT za {okres}: {_uzupelnij_metode(cfg)}, "
             "żeby program mógł złożyć tytuł przelewu — symbol i okres zależą od "
             "metody rozliczenia (JPK-V7M miesięcznie albo JPK-V7K za kwartał)."
         )

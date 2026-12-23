@@ -1705,6 +1705,12 @@ TEKST_METODA_KASOWA_TAK = (
     "kwartalnego: mały podatnik na tej metodzie składa deklaracje kwartalne (art. 99 ust. 2). "
     "Profil miesięczny nie może mieć odpowiedzi „tak”: ustaw profil kwartalny albo odpowiedz „nie”."
 )
+#: Ta sama odmowa dla spółki: jej odpowiedzi są w kartotece statusu VAT, a nie w profilu.
+TEKST_METODA_KASOWA_TAK_SPOLKI = (
+    "Metoda kasowa (art. 21 ust. 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263) wymaga rozliczania "
+    "kwartalnego: mały podatnik na tej metodzie składa deklaracje kwartalne (art. 99 ust. 2). "
+    "Podaj --czestotliwosc-jpk kwartalna albo --metoda-kasowa nie."
+)
 
 
 def sprawdz_metode_kasowa_profilu(
@@ -1737,7 +1743,7 @@ def komunikat_metody_kasowej(conn: sqlite3.Connection, metoda: bool | None) -> s
     """Zdanie odmowy dla `metoda_kasowa_w_dniach`; `None`, gdy metoda nie blokuje. Brak odpowiedzi z kartoteki
     spółki wskazuje wpis `vat-spolki popraw` i ekran „VAT i JPK”, bo spółka nie ma profilu podatkowego."""
     if metoda is True:
-        return TEKST_METODA_KASOWA_TAK
+        return TEKST_METODA_KASOWA_TAK_SPOLKI if kartoteka_vat.z_kartoteki_spolki(conn) else TEKST_METODA_KASOWA_TAK
     if metoda is None and kartoteka_vat.z_kartoteki_spolki(conn):
         return (
             "Nie wiadomo, czy podatnik rozlicza się metodą kasową (art. 21 ust. 1 ustawy o VAT): "
@@ -1948,6 +1954,11 @@ TEKST_VAT_NIE_DOTYCZY = (
     "profil podatkowy mówi „zwolniony” albo „niezarejestrowany”, więc nie ma "
     "wpłaty VAT ani deklaracji JPK."
 )
+#: Ta sama odmowa dla spółki: nie ma profilu podatkowego, a status VAT bierze się z kartoteki statusu VAT spółki.
+TEKST_VAT_NIE_DOTYCZY_SPOLKI = (
+    "VAT nie dotyczy: kartoteka statusu VAT spółki mówi „zwolniony” albo „niezarejestrowany”, więc nie ma "
+    "wpłaty VAT ani deklaracji JPK."
+)
 
 #: Zdanie doklejane do komunikatów „metoda nieznana” (`None` z
 #: `jpk_kwartalny`): rozróżnia brak profilu od zmiany częstotliwości
@@ -1967,7 +1978,7 @@ ZDANIE_O_ZMIANIE_METODY = (
 TEKST_VAT_NIEUSTALONY = (
     "Stan VAT w tym okresie program rozstrzygnął na „nie wiem”: część dni "
     "okresu nie ma profilu podatkowego, a przy dniach z profilem program "
-    "nie czyta statusu z config.toml. Uzupełnij profil w kartoteki "
+    "nie czyta statusu z config.toml. Uzupełnij profil w kartotece "
     "(ekran „Profile podatkowe”), obejmujący cały okres."
 )
 

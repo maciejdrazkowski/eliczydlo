@@ -2101,7 +2101,7 @@ def dane_platnosci(
         # że wpłaty nie ma. `_pozycja_kwotowa` pokaże status „Nie dotyczy”.
         kwota_vat = Decimal("0")
         symbol_vat = "—"
-        instrukcja_vat = podatki_profil.TEKST_VAT_NIE_DOTYCZY
+        instrukcja_vat = uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg)
     elif metoda is None:
         # Metody nie wolno wybrać — kwota zostaje nieznana, wiersz niesie
         # powód i to, co uzupełnić; miesięczna liczba byłaby zgadywaniem.
@@ -2110,7 +2110,7 @@ def dane_platnosci(
         instrukcja_vat = (
             f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
-            "ustawy o VAT). Uzupełnij profil w kartoteki (ekran „Profile podatkowe”)."
+            "ustawy o VAT). Uzupełnij profil w kartotece (ekran „Profile podatkowe”)."
         )
     elif powod_zal15 is not None or (naruszenie_zal15 is not None and not naruszenie_zal15.pewne):
         kwota_vat = None

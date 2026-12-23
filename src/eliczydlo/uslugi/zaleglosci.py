@@ -160,6 +160,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -1952,7 +1953,13 @@ def zaleglosci(
                         okres,
                         "JPK_V7M",
                         f"JPK_V7M za {okres} (miesiąc 3 kwartału po końcu działalności): program nie umiał ustalić, "
-                        f"czy podatnik składał JPK w miesiącu końca {koniec:%m.%Y}, bo profil nie rozstrzyga tego dnia.",
+                        f"czy podatnik składał JPK w miesiącu końca {koniec:%m.%Y}, bo "
+                        + (
+                            "kartoteka statusu VAT spółki"
+                            if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+                            else "profil"
+                        )
+                        + " nie rozstrzyga tego dnia.",
                     )
                 )
                 continue
@@ -1964,11 +1971,17 @@ def zaleglosci(
                     okres,
                     "JPK_V7M",
                     powod
-                    or "JPK_V7M: program nie umiał rozstrzygnąć stanu VAT tego "
-                    "okresu — część dni nie ma profilu podatkowego, a przy "
-                    "dniach z profilem program nie czyta statusu z configu "
-                    "(ekran „Profile podatkowe”: profil obejmujący cały "
-                    "okres).",
+                    or (
+                        "JPK_V7M: program nie umiał rozstrzygnąć stanu VAT tego okresu — część dni nie ma wpisu "
+                        "kartoteki statusu VAT spółki, a przy dniach z wpisem program nie czyta statusu z configu "
+                        "(ekran „VAT i JPK”: kartoteka obejmująca cały okres)."
+                        if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+                        else "JPK_V7M: program nie umiał rozstrzygnąć stanu VAT tego "
+                        "okresu — część dni nie ma profilu podatkowego, a przy "
+                        "dniach z profilem program nie czyta statusu z configu "
+                        "(ekran „Profile podatkowe”: profil obejmujący cały "
+                        "okres)."
+                    ),
                 )
             )
             continue
@@ -1984,17 +1997,29 @@ def zaleglosci(
             else podatki_profil.jpk_kwartalny(conn, okres, start)
         )
         if metoda is None:
-            nie_sprawdzono.append(
-                Nieustalone(
-                    okres,
-                    "JPK_V7M",
+            if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+                # Metodę rozstrzyga dzień, który program zna: dzień końca przy zaległości po końcu, a poza tym cały okres.
+                if koniec is not None and po_koncu:
+                    pierwszy_d, ostatni_d = koniec, koniec
+                else:
+                    pierwszy_d, ostatni_d = uslugi_vat_spolki.zakres_jpk(okres, kwartalna=True, od_dzialalnosci=start)
+                powod_metody = (
+                    "JPK_V7M: żaden wpis kartoteki statusu VAT spółki obejmujący cały okres nie mówi „czynny” "
+                    "z częstotliwością — program nie może wybrać metody JPK (miesięczna albo kwartalna, "
+                    "art. 99 ust. 2 i 3 ustawy o VAT). "
+                    + uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=pierwszy_d, ostatni=ostatni_d)
+                    + " "
+                    + podatki_profil.ZDANIE_O_ZMIANIE_METODY
+                )
+            else:
+                powod_metody = (
                     "JPK_V7M: żaden profil podatkowy obejmujący cały okres nie "
                     "mówi „czynny” — program nie może wybrać metody JPK (miesięczna "
                     "albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT). Uzupełnij "
-                    "profil w kartoteki (ekran „Profile podatkowe”) i sprawdź "
-                    "ponownie. " + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
+                    "profil w kartotece (ekran „Profile podatkowe”) i sprawdź "
+                    "ponownie. " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
                 )
-            )
+            nie_sprawdzono.append(Nieustalone(okres, "JPK_V7M", powod_metody))
             continue
         if po_koncu and not metoda:
             # Miesięczny podatnik po końcu nie składa JPK za miesiąc 3: ostatnim jest miesiąc końca.

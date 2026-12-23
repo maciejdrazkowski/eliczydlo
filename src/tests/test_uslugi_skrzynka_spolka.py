@@ -469,8 +469,8 @@ def test_miesiecznik_dostaje_termin_zaliczki_za_lipiec(spolka: Podmiot) -> None:
 def test_spolka_bez_statusu_vat_nie_ma_zgadnietego_terminu_jpk_v7_jest_brak(
     spolka_bez_kartoteki: Podmiot,
 ) -> None:
-    """Status VAT w configu pusty, profilu brak: JPK_V7 nie dostaje zgadniętego terminu, tylko jeden
-    brak z naprawą profilu. Najbliższy termin JPK_V7 to 25.08.2026, więc okres to lipiec 2026."""
+    """Status VAT w configu pusty, kartoteki brak: JPK_V7 nie dostaje zgadniętego terminu, tylko jeden
+    brak z naprawą kartoteki spółki. Najbliższy termin JPK_V7 to 25.08.2026, więc okres to lipiec 2026."""
     assert not any("JPK_V7" in t.opis for t in _terminy(spolka_bez_kartoteki, _DZISIAJ))
     pozycje = _skrzynka(spolka_bez_kartoteki).pozycje
     assert [p for p in pozycje if p.termin is not None and "JPK_V7" in p.tytul] == []
@@ -478,7 +478,26 @@ def test_spolka_bez_statusu_vat_nie_ma_zgadnietego_terminu_jpk_v7_jest_brak(
     assert len(braki) == 1, [p.identyfikator for p in pozycje]
     assert braki[0].kategoria == "Zablokowane"
     assert braki[0].termin is None
-    assert "podatki profil zapisz" in braki[0].naprawa, braki[0].naprawa
+    assert "vat-spolki ustal" in braki[0].naprawa, braki[0].naprawa
+    assert "podatki profil" not in braki[0].naprawa
+    assert braki[0].zdanie.startswith("Kartoteka statusu VAT spółki nie mówi")
+
+
+def test_spolka_z_przyczyna_w_opisie_dostaje_usun_przyczyne_a_nie_rade_kartoteki(
+    spolka_bez_kartoteki: Podmiot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Brak JPK_V7 z przyczyną w opisie (`powod` z `jpk_dotyczy_okresu_z_powodem`, tu podstawiony): przyczyna
+    siedzi w danych korekt, więc naprawa każe ją usunąć, a nie wpisywać kartotekę przez `vat-spolki ustal`.
+    Rada kartoteki zostaje tam, gdzie przyczyny nie ma (test wyżej)."""
+    przyczyna = "test: korekta bez daty wpisu"
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu_z_powodem", lambda *_a, **_k: (None, przyczyna))
+
+    pozycje = _skrzynka(spolka_bez_kartoteki).pozycje
+
+    braki = [p for p in pozycje if p.identyfikator == "termin:jpk-vat-nieustalony:2026-07"]
+    assert len(braki) == 1, [p.identyfikator for p in pozycje]
+    assert braki[0].naprawa == "Usuń przyczynę podaną w opisie i sprawdź ponownie."
+    assert przyczyna in braki[0].zdanie
 
 
 def test_bez_kartoteki_zaden_termin_zaliczki_tylko_powod(

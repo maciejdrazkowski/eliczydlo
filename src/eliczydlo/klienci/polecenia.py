@@ -4127,6 +4127,14 @@ def pobierz_kartoteke_vat_spolki(
     return uslugi_vat_spolki.dane(cfg, conn, dzisiaj=dzisiaj or date.today())
 
 
+def rada_braku_metody_spolki(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str, kwartalna: bool) -> str:
+    """Rada „CO UZUPEŁNIĆ” spółki za `okres` dla strony: ta sama usługa co odmowa JPK w generatorze,
+    więc strona i plik mówią to samo. Okno tej rady nie czyta, ma własny tekst o kartotece. `kwartalna` wybiera
+    zakres: kwartał dla JPK_V7K, miesiąc dla JPK_V7M."""
+    pierwszy, ostatni = uslugi_vat_spolki.zakres_jpk(okres, kwartalna=kwartalna, od_dzialalnosci=cfg.data_rozpoczecia)
+    return uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=pierwszy, ostatni=ostatni)
+
+
 def ustal_kartoteke_vat_spolki(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -5861,7 +5869,7 @@ def ostrzezenie_jpk_v7k(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     za `okres`, albo napis pusty. Strona pokazuje je na ekranie, bo plik idzie
     do pobrania jako załącznik i zdanie by w nim nie dotarło. Odczyt,
     niczego nie zapisuje."""
-    return ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia)
+    return ostrzezenie_kwartalne(cfg, conn, okres, cfg.data_rozpoczecia)
 
 
 def wykluczenia_jpk_v7k() -> str:

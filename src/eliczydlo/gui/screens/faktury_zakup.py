@@ -66,7 +66,14 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
-from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, jednakowe_decyzje, opis_decyzji
+from eliczydlo.kpir.reguly import (
+    POWOD_BRAK_PROGU,
+    PropozycjaReguly,
+    RegulaZakupu,
+    jednakowe_decyzje,
+    opis_decyzji,
+    zdanie_wylaczenia_propozycji,
+)
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.vat_rr import (
     WierszRolnika,
@@ -181,7 +188,7 @@ _KOLUMNY_RR = ("Numer", "Wystawiona", "Rolnik", "Netto", "Zwrot", "Brutto", "Zap
 def tytul_propozycji_regul(prog: int | None) -> str:
     """Nagłówek tabeli propozycji. Liczba po dwukropku stoi w mianowniku, więc odmiana jest w `jednakowe_decyzje`."""
     if prog is None:
-        return "Propozycje reguł (wyłączone: brak progu w config.toml)"
+        return zdanie_wylaczenia_propozycji(POWOD_BRAK_PROGU)
     return f"Propozycje reguł (próg: {jednakowe_decyzje(prog)})"
 
 
@@ -531,13 +538,13 @@ class EkranFakturyZakupu(QWidget):
 
     def _tytul_propozycji_regul(self) -> str:
         """Nagłówek propozycji. Spółka nie ma tego panelu, więc progu nie czyta. Błędny próg w configu nie
-        zatrzymuje budowy okna: treść odmowy idzie w nagłówek, a odczyt propozycji zgłasza ten sam błąd."""
+        zatrzymuje budowy okna: treść odmowy idzie w nagłówek, a lista propozycji zostaje pusta, bez zgłaszania błędu."""
         if self._ksiegi_handlowe:
             return "Propozycje reguł"
         try:
             prog = self._cfg.prog_reguly_zakupu
         except KonfiguracjaError as e:
-            return f"Propozycje reguł wyłączone, bo {e}"
+            return zdanie_wylaczenia_propozycji(str(e))
         return tytul_propozycji_regul(prog)
 
     def _buduj_panel_regul(self) -> QWidget:

@@ -18,11 +18,13 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui.dialogi_vat_spolki import PanelKartotekiVatSpolki
 from eliczydlo.gui.screens.podatki import EkranPodatki
+from eliczydlo.gui.screens import vat_jpk as ekran_vat_jpk
 from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import inicjacja
 from PySide6.QtWidgets import QWidget
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
@@ -97,11 +99,29 @@ def test_spolka_bez_wpisu_vat_dostaje_kartoteke_z_tego_ekranu(qtbot, tmp_path, p
     ekran._ustaw_metode(None)
 
     tekst = ekran._etykieta_status_vat.text()
-    assert "nie może rozstrzygnąć metody JPK" in tekst
-    assert "Kartoteka statusu VAT spółki" in tekst
+    assert "Kartoteka statusu VAT spółki nie rozstrzyga metody JPK za wybrany okres" in tekst
+    assert "CO UZUPEŁNIĆ: zapisz wpis czynnego podatnika" in tekst
+    assert "Popraw wpis od tej daty" in tekst
     assert "Status VAT spółki jest nieustalony" in tekst
     assert "Profile podatkowe" not in tekst and "przekroczenia limitu" not in tekst
     assert "kartoteka statusu VAT spółki" in ekran._przycisk_generuj_v7m.toolTip()
+
+
+def test_spolka_bez_vat_dostaje_zdanie_o_kartotece_bez_profilu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """VAT nie dotyczy spółki: zdanie wskazuje kartotekę statusu VAT spółki, a profilu podatkowego spółka nie ma.
+
+    MUTACJA-DOWOD: przywrócenie `_NIE_DOTYCZY_HTML` w gałęzi `nie_dotyczy` daje zdanie o profilu i test jest czerwony."""
+    cfg, sciezka_bazy = _podmiot(tmp_path, "sp_zoo")
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    ekran = EkranVatJpk(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
+
+    ekran._ustaw_metode("nie_dotyczy")
+
+    tekst = ekran._etykieta_status_vat.text()
+    assert podatki_profil.TEKST_VAT_NIE_DOTYCZY_SPOLKI in tekst
+    assert "profil" not in tekst.lower()
 
 
 def test_zapis_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
@@ -276,3 +296,38 @@ def test_selektory_roku_vat_i_podatkow_zaczynaja_sie_od_roku_rozpoczecia_firmy(
         assert selektor.minimum() == 2018, "dolna granica nie zna roku rozpoczęcia firmy"
         selektor.setValue(2018)
         assert selektor.value() == 2018
+
+
+def test_metoda_nieznana_w_oknie_spolki_wskazuje_panel_kartoteki(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """„Generuj JPK” bez metody za okres pokazuje komunikat „Metoda JPK nieznana”, który odsyła do panelu kartoteki
+    statusu VAT spółki na tym samym ekranie. Spółka nie ma ekranu „Profile podatkowe”, więc słowo „profil” tu nie wraca.
+
+    MUTACJA-DOWOD: powrót do komunikatu firmy (`profil`) w `_brak_metody_okno` daje tekst z profilem i test jest czerwony."""
+    cfg, sciezka_bazy = _podmiot(tmp_path, "sp_zoo")
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    kontener = QWidget()
+    qtbot.addWidget(kontener)
+    ekran = EkranVatJpk(cfg, watek, _stan(), kontener)
+    qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
+
+    ekran._pole_okres.setText("2026-03")
+    ekran._ustaw_metode(None)
+
+    komunikaty = []
+
+    class _PodmienionyQMessageBox:
+        @staticmethod
+        def warning(rodzic, tytul, tekst):
+            komunikaty.append((rodzic, tytul, tekst))
+
+    monkeypatch.setattr(ekran_vat_jpk, "QMessageBox", _PodmienionyQMessageBox)
+    ekran._generuj_v7m()
+
+    assert len(komunikaty) == 1
+    rodzic, tytul, tekst = komunikaty[0]
+    assert rodzic is ekran
+    assert tytul == "Metoda JPK nieznana"
+    assert "Kartoteka statusu VAT spółki" in tekst
+    assert "profil" not in tekst.lower()

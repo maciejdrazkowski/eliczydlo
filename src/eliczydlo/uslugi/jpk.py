@@ -48,6 +48,8 @@ from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.podatki import postepowania as podatki_postepowania
@@ -393,6 +395,11 @@ def _wymagaj_metody_kasowej_jpk(
             ) from blad
         return
     zdanie = podatki_profil.komunikat_metody_kasowej(conn, metoda)
+    if metoda is None and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        # Spółka: brak odpowiedzi o metodę kasową jest w kartotece, a rada podaje polecenie z datami wpisu,
+        # które uzupełnia obie odpowiedzi naraz (zdanie profilu ma tylko symbole do podstawienia).
+        zdanie = "Nie wiadomo, czy spółka rozlicza VAT metodą kasową (art. 21 ust. 1 ustawy o VAT). "
+        zdanie += _co_uzupelnic(conn, cfg, f"JPK_{nazwa}", okres, kwartalna=nazwa == "V7K").rstrip("\n")
     if zdanie is not None:
         raise VatJpkError(
             f"JPK_{nazwa} za {okres} nie powstaje. {zdanie}",
@@ -453,26 +460,61 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, cfg: Konfiguracja, ok
 def _miejsce_metody_jpk(cfg: Konfiguracja) -> str:
     """Ekran, na którym podmiot uzupełnia częstotliwość JPK i metodę kasową. Spółka z o.o. ma je
     w kartotece statusu VAT spółki (`uslugi.vat_spolki`), a JDG w profilu podatkowym."""
-    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return "kartoteka statusu VAT spółki (CLI `vat-spolki ustal`, ekran „VAT i JPK”)"
     return "ekran kartoteki „Profile podatkowe”"
 
 
-def _co_uzupelnic(cfg: Konfiguracja, nazwa: str, *, kwartalna: bool) -> str:
-    """Zdanie „CO UZUPEŁNIĆ” odmowy JPK za `nazwa` (V7M albo V7K). Spółka uzupełnia kartotekę statusu VAT: wpis
-    bez odpowiedzi poprawia `vat-spolki popraw` z częstotliwością JPK i metodą kasową, a okres bez wpisu dodaje
-    `vat-spolki ustal`. Profilu podatkowego spółka nie ma, więc tekst o nim zostaje tylko dla JDG."""
-    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+def _brak_obejmujacego(cfg: Konfiguracja, okres: str) -> str:
+    """Początek odmowy, gdy żadne źródło nie rozstrzyga metody za `okres`: firma ma profil, spółka kartotekę statusu VAT."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return f"Brak kartoteki statusu VAT spółki obejmującej cały okres {okres}"
+    return f"Brak profilu podatkowego obejmującego cały okres {okres}"
+
+
+def _zrodlo_dla_okresu(cfg: Konfiguracja, okres: str) -> str:
+    """Podmiot źródła metody w odmowie o niezgodności rodzaju pliku z metodą: spółka kartoteka, firma profil."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return f"Kartoteka statusu VAT spółki dla okresu {okres}"
+    return f"Profil podatkowy dla okresu {okres}"
+
+
+def _nie_rozstrzyga(cfg: Konfiguracja) -> str:
+    """Powód, gdy źródło statusu VAT nie rozstrzyga okresu, a generator nie ma własnego powodu."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return "kartoteka statusu VAT spółki nie rozstrzyga statusu VAT tego okresu"
+    return "profil nie rozstrzyga statusu VAT tego okresu"
+
+
+def _co_uzupelnic(
+    conn: sqlite3.Connection, cfg: Konfiguracja, nazwa: str, okres: str, *, kwartalna: bool
+) -> str:
+    """Zdanie „CO UZUPEŁNIĆ” odmowy JPK za `nazwa` (V7M albo V7K). Spółka dostaje radę z kartoteki statusu VAT
+    (`uslugi.vat_spolki.rada_metody_jpk`), bo nie ma profilu podatkowego; JDG wskazuje swój profil."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        pierwszy, ostatni = uslugi_vat_spolki.zakres_jpk(
+            okres, kwartalna=kwartalna, od_dzialalnosci=cfg.data_rozpoczecia
+        )
         return (
-            "CO UZUPEŁNIĆ: kartoteka statusu VAT spółki na ekranie „VAT i JPK”: `vat-spolki popraw` z częstotliwością "
-            "JPK i metodą kasową dla wpisu bez odpowiedzi albo `vat-spolki ustal` dla okresu bez wpisu, "
-            f"po czym wygeneruj {nazwa} ponownie.\n"
+            "CO UZUPEŁNIĆ: "
+            + uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=pierwszy, ostatni=ostatni, nazwa=nazwa)
+            + "\n"
         )
     czestotliwosc = " „kwartalna”" if kwartalna else ""
     return (
         "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj wpis czynnego podatnika VAT "
         f"z częstotliwością JPK{czestotliwosc}, obejmujący ten okres, po czym wygeneruj {nazwa} ponownie.\n"
     )
+
+
+def _rada_braku_wpisu(
+    conn: sqlite3.Connection, cfg: Konfiguracja, nazwa: str, okres: str, *, kwartalna: bool, powod: str
+) -> str:
+    """Rada dla spółki, gdy kartoteka nie obejmuje okresu, a dane nie dają powodu (art. 89a i 89b nie wchodzą). Samo zdanie
+    odmowy nie mówi, który wpis dodać. JDG dostaje tylko zdanie odmowy, bo tekst firmy zostaje bez zmian."""
+    if powod or not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ""
+    return "\n" + _co_uzupelnic(conn, cfg, nazwa, okres, kwartalna=kwartalna)
 
 
 def _wymagaj_metody_kwartalnej(
@@ -491,30 +533,31 @@ def _wymagaj_metody_kwartalnej(
     odczytem pliku i wierszem próby, bo nic jeszcze nie wyszło."""
     dotyczy, powod_nieustalone = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, cfg.data_rozpoczecia)
     if dotyczy is None:
+        dopisek = _rada_braku_wpisu(conn, cfg, "JPK_V7K", okres, kwartalna=True, powod=powod_nieustalone)
         raise VatJpkError(
             f"JPK_V7K za {okres} nie da się wygenerować: "
-            f"{powod_nieustalone or 'profil nie rozstrzyga statusu VAT tego okresu'}",
+            f"{powod_nieustalone or _nie_rozstrzyga(cfg)}{dopisek}",
             kod="jpk.v7k_nieustalony",
         )
     if dotyczy is False:
         raise VatJpkError(
-            f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7K za {okres} nie powstaje.",
+            f"{uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg)} JPK_V7K za {okres} nie powstaje.",
             kod="jpk.v7k_vat_nie_dotyczy",
         )
     _wymagaj_metody_kasowej_jpk(conn, cfg, okres, "V7K")
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is None:
         raise VatJpkError(
-            f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
+            f"{_brak_obejmujacego(cfg, okres)} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
-            + _co_uzupelnic(cfg, "JPK_V7K", kwartalna=True)
+            + _co_uzupelnic(conn, cfg, "JPK_V7K", okres, kwartalna=True)
             + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7k_brak_profilu",
         )
     if not metoda:
         raise VatJpkError(
-            f"Profil podatkowy dla okresu {okres} mówi „miesięczna” — deklaracje "
+            f"{_zrodlo_dla_okresu(cfg, okres)} mówi „miesięczna” — deklaracje "
             "kwartalne JPK_V7K nie przysługują (art. 99 ust. 3 ustawy o VAT, t.j. "
             "Dz.U. 2026 poz. 1263: kwartalne okresy tylko po zawiadomieniu "
             "naczelnika urzędu skarbowego, najpóźniej do 25. dnia drugiego "
@@ -540,30 +583,31 @@ def _wymagaj_metody_miesiecznej(
     profil był inny (art. 99 ust. 2 i 3 ustawy o VAT)."""
     dotyczy, powod_nieustalone = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, cfg.data_rozpoczecia)
     if dotyczy is None:
+        dopisek = _rada_braku_wpisu(conn, cfg, "JPK_V7M", okres, kwartalna=False, powod=powod_nieustalone)
         raise VatJpkError(
             f"JPK_V7M za {okres} nie da się wygenerować: "
-            f"{powod_nieustalone or 'profil nie rozstrzyga statusu VAT tego okresu'}",
+            f"{powod_nieustalone or _nie_rozstrzyga(cfg)}{dopisek}",
             kod="jpk.v7m_nieustalony",
         )
     if dotyczy is False:
         raise VatJpkError(
-            f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7M za {okres} nie powstaje.",
+            f"{uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg)} JPK_V7M za {okres} nie powstaje.",
             kod="jpk.v7m_vat_nie_dotyczy",
         )
     _wymagaj_metody_kasowej_jpk(conn, cfg, okres, "V7M")
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is None:
         raise VatJpkError(
-            f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
+            f"{_brak_obejmujacego(cfg, okres)} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
-            + _co_uzupelnic(cfg, "JPK_V7M", kwartalna=False)
+            + _co_uzupelnic(conn, cfg, "JPK_V7M", okres, kwartalna=False)
             + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7m_brak_profilu",
         )
     if metoda:
         raise VatJpkError(
-            f"Profil podatkowy dla okresu {okres} mówi „kwartalna” — za ten okres "
+            f"{_zrodlo_dla_okresu(cfg, okres)} mówi „kwartalna” — za ten okres "
             "program składa JPK_V7K, a nie JPK_V7M (art. 99 ust. 2 i 3 ustawy o VAT, "
             "t.j. Dz.U. 2026 poz. 1263). Użyj `jpk v7k --okres` albo przycisku "
             "„Wygeneruj JPK_V7K”.",
