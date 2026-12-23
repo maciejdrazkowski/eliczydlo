@@ -4983,7 +4983,15 @@ _KLUCZE_POZYCJI = (*_KLUCZE_POZYCJI_WYMAGANE, "zalacznik15", "rodzaj", "oss-rodz
 _KLUCZE_OSS = ("oss-rodzaj", "oss-stawka", "oss-zrodlo")
 #: Nowy zapis rozpoznaje się po pierwszym członie: zaczyna się od znanego klucza i `=`. Krótki zapis zaczyna
 #: się od nazwy, więc nazwa z `=` albo cudzysłowem (`Kabel 3=1`) tej reguły nie łamie.
-_WZORZEC_NOWEGO_ZAPISU = re.compile(r"\s*(?:" + "|".join(_KLUCZE_POZYCJI) + r")=")
+_WZORZEC_NOWEGO_ZAPISU = re.compile(r" *(?:" + "|".join(_KLUCZE_POZYCJI) + r")=")
+#: Pierwszy człon `X=`, gdy X nie jest znanym kluczem (bez odstępu i dwukropka przed `=`). Taki wpis to odmowa
+#: z nazwą klucza.
+_WZORZEC_KLUCZA = re.compile(r"([^ =:]+)=")
+#: Człon liczbowy dawnego zapisu: `1`, `100`, `100,00`, `1000.00`.
+_WZORZEC_LICZBY = re.compile(r"\d+(?:[.,]\d+)?")
+#: Znaki, które powłoka (bash, PowerShell, cmd) może zjeść albo zinterpretować w cudzysłowie. Gdy wartość
+#: ma taki znak, podpowiedź idzie w postaci cytowanej dla bash.
+_ZNAKI_POWLOKI = "'\"$`\\%!"
 #: Pole błędu z `klienci.formularze_faktury` -> klucz nowego zapisu, którym człowiek je poprawia.
 _KLUCZ_Z_POLA_FORMULARZA = {
     "nazwa": "nazwa",
@@ -5000,39 +5008,91 @@ _KLUCZ_Z_POLA_FORMULARZA = {
 _METAVAR_POZYCJI = "NAZWA:ILOSC:JM:CENA:VAT|KLUCZ=WARTOSC"
 _POMOC_POZYCJI = (
     "powtórz --pozycja dla każdej kolejnej. Krótki zapis NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT, "
-    "np. 'Usługa:1:szt:1000.00:23' (nazwa bez dwukropka). Nowy zapis: pary klucz=wartość rozdzielone spacjami, "
-    "wartość ze spacją w cudzysłowie, np. 'nazwa=\"Audyt strony, etap 1\" ilosc=1 jm=usł. cena=5200,00 vat=23 "
-    "zalacznik15=tak rodzaj=usluga'. Klucze: nazwa, ilosc, jm, cena (netto), vat (wymagane); zalacznik15=tak albo nie "
-    "(załącznik nr 15, domyślnie nie); rodzaj=towar albo usluga (przy zalacznik15=tak); oss-rodzaj (wsto, tbe, "
-    "poza_oss), oss-stawka (stawka państwa konsumenta, pusta przy sprzedaży krajowej), oss-zrodlo (podstawa stawki, "
-    "może zawierać dwukropek): wszystkie trzy albo żaden."
+    "np. \"Usługa:1:szt:1000.00:23\" (nazwa bez dwukropka). Nowy zapis: pary klucz=wartość rozdzielone spacjami, "
+    "wartość ze spacją w apostrofach albo cudzysłowie, np. \"nazwa='Audyt strony, etap 1' ilosc=1 jm=usł. "
+    "cena=5200,00 vat=23 zalacznik15=tak rodzaj=usluga\". Klucze: nazwa, ilosc, jm, cena (netto), vat (wymagane); "
+    "zalacznik15=tak albo nie (załącznik nr 15, domyślnie nie); rodzaj=towar albo usluga (przy zalacznik15=tak); "
+    "oss-rodzaj (wsto, tbe, poza_oss), oss-stawka (stawka państwa konsumenta, pusta przy sprzedaży krajowej), "
+    "oss-zrodlo (podstawa stawki, może zawierać dwukropek): wszystkie trzy albo żaden. "
+    "Przy sprzedaży za granicą stawka VAT pozycji to 'np I'. Przykład OSS: \"nazwa=Ebook ilosc=1 jm=szt cena=100.00 "
+    "vat='np I' oss-rodzaj=wsto oss-stawka=21 oss-zrodlo='tabela stawek państwa konsumenta'\"."
 )
 
 
 def _zacytuj_wartosc(wartosc: str) -> str:
-    """Wartość w nowym zapisie: bez cudzysłowu, gdy to jedno słowo; inaczej w cudzysłowie, z ucieczkami
-    dla znaku ucieczki i cudzysłowu, tak jak je czyta `shlex`."""
-    if wartosc and not re.search(r"[\s\"'\\]", wartosc):
+    """Wartość w nowym zapisie. Bez cudzysłowu, gdy to ciąg bez odstępów, który nie zaczyna się od apostrofu
+    ani cudzysłowu (czyta się dosłownie). Inaczej w apostrofach albo cudzysłowie, z podwojonym znakiem wewnątrz."""
+    if " " not in wartosc and (not wartosc or wartosc[0] not in ("'", '"')):
         return wartosc
-    return '"' + wartosc.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    znak = "'" if "'" not in wartosc else ('"' if '"' not in wartosc else "'")
+    return znak + wartosc.replace(znak, znak * 2) + znak
+
+
+def _pary_nowego_zapisu(wpis: str) -> list[tuple[str, str]]:
+    """Rozbija nowy zapis na pary `(klucz, wartość)` bez `shlex`. Pary oddziela zwykły odstęp. Wartość w apostrofach
+    albo cudzysłowie może mieć odstępy, a ten sam znak wewnątrz podaje się podwojony. Wartość bez cudzysłowu to ciąg
+    bez odstępów, przyjmowany dosłownie: nic w niej nie znika ani się nie zamienia."""
+    pary: list[tuple[str, str]] = []
+    i = 0
+    while i < len(wpis):
+        if wpis[i] == " ":
+            i += 1
+            continue
+        koniec_klucza = i
+        while koniec_klucza < len(wpis) and wpis[koniec_klucza] not in " =":
+            koniec_klucza += 1
+        if koniec_klucza == len(wpis) or wpis[koniec_klucza] != "=":
+            raise ValueError(
+                f"--pozycja {wpis!r}: człon {wpis[i:koniec_klucza]!r} nie ma znaku „=” (oczekiwano klucz=wartość)."
+            )
+        klucz = wpis[i:koniec_klucza]
+        i = koniec_klucza + 1
+        if i < len(wpis) and wpis[i] in ("'", '"'):
+            wartosc, i = _wartosc_w_cudzyslowie(wpis, i, klucz)
+        else:
+            koniec = i
+            while koniec < len(wpis) and wpis[koniec] != " ":
+                koniec += 1
+            wartosc = wpis[i:koniec]
+            i = koniec
+        pary.append((klucz, wartosc))
+    return pary
+
+
+def _wartosc_w_cudzyslowie(wpis: str, poczatek: int, klucz: str) -> tuple[str, int]:
+    """Wartość zaczynająca się apostrofem albo cudzysłowem na pozycji `poczatek`. Zwraca wartość i indeks za
+    zamykającym znakiem. Za zamykającym znakiem musi być odstęp albo koniec wpisu, inaczej to odmowa."""
+    znak = wpis[poczatek]
+    bufor: list[str] = []
+    i = poczatek + 1
+    while i < len(wpis):
+        if wpis[i] != znak:
+            bufor.append(wpis[i])
+            i += 1
+        elif i + 1 < len(wpis) and wpis[i + 1] == znak:
+            bufor.append(znak)
+            i += 2
+        else:
+            i += 1
+            if i < len(wpis) and wpis[i] != " ":
+                raise ValueError(
+                    f"--pozycja {wpis!r}, klucz {klucz!r}: za zamykającym znakiem {znak} stoi {wpis[i]!r}, a po wartości "
+                    f"musi być odstęp albo koniec. Znak {znak} w środku wartości podwój ({znak * 2}) albo ujmij "
+                    "wartość w drugi rodzaj cudzysłowu."
+                )
+            return "".join(bufor), i
+    raise ValueError(
+        f"--pozycja {wpis!r}, klucz {klucz!r}: niedomknięty cudzysłów {znak}, wartość nie kończy się tym znakiem. "
+        f"Znak {znak} w środku wartości podwój ({znak * 2})."
+    )
 
 
 def _pola_nowego_zapisu(wpis: str) -> dict[str, str]:
-    """Rozbija nowy zapis na pary klucz=wartość. Cudzysłowy czyta `shlex.split` z biblioteki standardowej,
-    więc wartość ze spacją idzie w cudzysłowie, a dwukropek w wartości przechodzi bez zmian. Każda odmowa
-    nazywa pozycję i klucz: nieznany klucz, powtórzony klucz, brak wymaganego, człon bez `=`, niedomknięty
-    cudzysłów i niepełne OSS (trzy klucze razem albo żaden)."""
-    try:
-        tokeny = shlex.split(wpis)
-    except ValueError as e:
-        raise ValueError(
-            f"--pozycja {wpis!r}: niedomknięty cudzysłów ({e}). Wartość ze spacją ujmij w cudzysłów z obu stron."
-        ) from e
+    """Pary klucz=wartość nowego zapisu jako słownik. Każda odmowa nazywa pozycję i klucz: nieznany klucz,
+    powtórzony klucz, brak wymaganego, człon bez `=`, niedomknięty cudzysłów i niepełne OSS (trzy klucze razem
+    albo żaden)."""
     pola: dict[str, str] = {}
-    for token in tokeny:
-        klucz, znak, wartosc = token.partition("=")
-        if not znak:
-            raise ValueError(f"--pozycja {wpis!r}: człon {token!r} nie ma znaku „=” (oczekiwano klucz=wartość).")
+    for klucz, wartosc in _pary_nowego_zapisu(wpis):
         if klucz not in _KLUCZE_POZYCJI:
             raise ValueError(
                 f"--pozycja {wpis!r}: nieznany klucz {klucz!r}; dozwolone: {', '.join(_KLUCZE_POZYCJI)}."
@@ -5052,16 +5112,39 @@ def _pola_nowego_zapisu(wpis: str) -> dict[str, str]:
     return pola
 
 
-def _nowy_zapis_z_dawnego(czesci: list[str]) -> str:
-    """Dawne człony (nazwa, ilość, jm, cena, stawka, załącznik 15, rodzaj, trzy OSS) jako pary klucz=wartość.
-    Pusty człon zostaje pustą wartością, więc każdy klucz znaczy dokładnie to, co dawny człon."""
+def _wyglada_na_dawny_zapis(czesci: list[str]) -> bool:
+    """Człony rozkładają się jak dawny zapis: ilość i cena są liczbami, stawka VAT jest znana programowi, a szósty
+    człon to znacznik załącznika nr 15 albo pusty. Inny kształt (np. nazwa z dwukropkiem) to zwykły zły format."""
+    from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
+    from eliczydlo.klienci import formularze_faktury
+
+    return (
+        _WZORZEC_LICZBY.fullmatch(czesci[1]) is not None
+        and _WZORZEC_LICZBY.fullmatch(czesci[3]) is not None
+        and czesci[4] in STAWKI_DOPUSZCZONE
+        and formularze_faktury.znacznik_zalacznika_15_znany(czesci[5])
+    )
+
+
+def _podpowiedz_nowego_zapisu(czesci: list[str]) -> str:
+    """Ta sama pozycja z dawnego zapisu w nowym zapisie, do wklejenia. Cudzysłów na zewnątrz działa w bash, PowerShell
+    i cmd. Gdy wartość ma znak, który którejś z tych powłok coś znaczy, podpowiedź idzie w postaci cytowanej dla bash i
+    tak jest nazwana. Pusty człon zostaje pustą wartością, więc każdy klucz znaczy dokładnie to, co dawny człon."""
     klucze = (*_KLUCZE_POZYCJI_WYMAGANE, "zalacznik15", "rodzaj", *_KLUCZE_OSS)
-    return " ".join(f"{klucz}={_zacytuj_wartosc(wartosc)}" for klucz, wartosc in zip(klucze, czesci))
+    pary = list(zip(klucze, czesci))
+    zapis = " ".join(f"{klucz}={_zacytuj_wartosc(wartosc)}" for klucz, wartosc in pary)
+    if any(znak in wartosc for _, wartosc in pary for znak in _ZNAKI_POWLOKI):
+        return (
+            "Ta sama pozycja w nowym zapisie, postać cytowana dla bash (wartość ma znak, który powłoka czyta): "
+            f"--pozycja {shlex.quote(zapis)}"
+        )
+    return f'Ta sama pozycja w nowym zapisie, do wklejenia: --pozycja "{zapis}"'
 
 
 def _wiersz_pozycji(wpis: str):
-    """Jeden `--pozycja` jako wiersz formularza: nowy zapis, krótki zapis (pięć członów) albo odmowa.
-    Dawny długi zapis z dwukropkami (6, 7 albo 10 członów) odmawia i podaje tę samą pozycję w nowym zapisie."""
+    """Jeden `--pozycja` jako wiersz formularza. Kolejno: nowy zapis (znany pierwszy klucz), krótki zapis (pięć
+    członów), nieznany klucz (odmowa z jego nazwą), dawny zapis z dwukropkami (odmowa z tą samą pozycją w nowym
+    zapisie), zły format."""
     from eliczydlo.klienci import formularze_faktury
 
     if _WZORZEC_NOWEGO_ZAPISU.match(wpis):
@@ -5072,7 +5155,7 @@ def _wiersz_pozycji(wpis: str):
             jm=pola["jm"],
             cena_netto=pola["cena"],
             stawka_vat=pola["vat"],
-            zalacznik_15=pola.get("zalacznik15"),
+            zalacznik_15=pola.get("zalacznik15") or None,
             towar_zal15=pola.get("rodzaj"),
             oss_rodzaj=pola.get("oss-rodzaj"),
             oss_stawka_panstwa=pola.get("oss-stawka"),
@@ -5084,16 +5167,20 @@ def _wiersz_pozycji(wpis: str):
         return formularze_faktury.WierszPozycji(
             nazwa=nazwa, ilosc=ilosc, jm=jm, cena_netto=cena_netto, stawka_vat=stawka
         )
-    if len(czesci) in (6, 7, 10):
-        zapis = _nowy_zapis_z_dawnego(czesci)
+    nieznany = _WZORZEC_KLUCZA.match(wpis)
+    if nieznany:
         raise ValueError(
-            f"--pozycja {wpis!r}: dawny zapis z dwukropkami zniknął. Ta sama pozycja w nowym zapisie, do wklejenia: "
-            f"--pozycja {shlex.quote(zapis)}"
+            f"--pozycja {wpis!r}: nieznany pierwszy klucz {nieznany.group(1)!r}; dozwolone: "
+            f"{', '.join(_KLUCZE_POZYCJI)}. Krótki zapis to pięć członów NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT, "
+            "bez `klucz=` na początku."
         )
+    if len(czesci) in (6, 7, 10) and _wyglada_na_dawny_zapis(czesci):
+        raise ValueError(f"--pozycja {wpis!r}: dawny zapis z dwukropkami zniknął. {_podpowiedz_nowego_zapisu(czesci)}")
     raise ValueError(
         f"--pozycja {wpis!r} ma zły format. Krótki zapis: NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT, np. "
-        "'Usługa:1:szt:1000.00:23'. Nowy zapis: pary klucz=wartość, np. "
-        "'nazwa=\"Usługa\" ilosc=1 jm=szt cena=1000.00 vat=23'."
+        "\"Usługa:1:szt:1000.00:23\". Nowy zapis: pary klucz=wartość, np. "
+        "\"nazwa='Usługa' ilosc=1 jm=szt cena=1000.00 vat=23\". Nazwę z dwukropkiem podaje się w nowym zapisie, "
+        "np. nazwa='Szkolenie: BHP'."
     )
 
 
@@ -5102,10 +5189,10 @@ def _parsuj_pozycje(wpisy: list[str]):
 
     Dwa zapisy. Krótki: `NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT`, pięć członów oddzielonych dwukropkiem (nazwa nie
     może zawierać dwukropka, ale może zawierać `=` i cudzysłów). Nowy: pary `klucz=wartość` oddzielone spacjami,
-    wartość ze spacją w cudzysłowie, rozbijane przez `shlex.split`. Nowy zapis to wpis, którego pierwszy człon
-    zaczyna się od znanego klucza i znaku `=` (nazwa, ilosc, jm, cena, vat, zalacznik15, rodzaj, oss-rodzaj,
-    oss-stawka, oss-zrodlo); każdy inny wpis jest krótkim zapisem. Dawny długi zapis z dwukropkami (6, 7 i 10
-    członów) odmawia i podaje tę samą pozycję w nowym zapisie.
+    wartość ze spacją w apostrofach albo cudzysłowie, rozbijane przez `_pary_nowego_zapisu`. Nowy zapis to wpis,
+    którego pierwszy człon zaczyna się od znanego klucza i znaku `=` (nazwa, ilosc, jm, cena, vat, zalacznik15,
+    rodzaj, oss-rodzaj, oss-stawka, oss-zrodlo); każdy inny wpis jest krótkim zapisem. Dawny długi zapis z dwukropkami (6, 7 i 10
+    członów), gdy człony wyglądają jak dawne, odmawia i podaje tę samą pozycję w nowym zapisie.
 
     Klucz `zalacznik15` (tak albo nie, domyślnie nie) oznacza załącznik nr 15 ustawy o VAT: decyzja podatnika,
     program ją zapamiętuje i wylicza z niej obowiązkowy MPP (P_18A). `rodzaj` (towar albo usluga) obowiązuje
@@ -23597,7 +23684,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         metavar=_METAVAR_POZYCJI,
-        help=f"pozycja szablonu; {_POMOC_POZYCJI} Szablon nie przyjmuje oznaczenia OSS.",
+        help=f"pozycja szablonu; {_POMOC_POZYCJI} Szablon nie przyjmuje oznaczenia OSS ani stawek zagranicznych.",
     )
     cykliczne_dodaj_parser.add_argument(
         "--z-kartoteki",

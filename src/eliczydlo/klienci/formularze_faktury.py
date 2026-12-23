@@ -91,7 +91,7 @@ class WierszPozycji:
     `0/nie/false` (wiersz poleceń); `None` = nie zaznaczono (domyślnie
     nie — to decyzja podatnika, program jej nie podpowiada).
 
-    `towar_zal15`: `"towar"` albo `"usluga"` (wiersz poleceń: 7. człon `--pozycja`; okno, strona:
+    `towar_zal15`: `"towar"` albo `"usluga"` (wiersz poleceń: klucz `rodzaj` w `--pozycja`; okno, strona:
     wybór), puste albo `None` = nie podano. Program nie zgaduje rodzaju."""
 
     nazwa: str
@@ -287,15 +287,22 @@ def _liczba(pole: str, tekst: str, *, pozycja: int) -> Decimal:
     except NieprawidloweDaneError as e:
         raise BladFormularzaFakturyError(
             pole,
-            f"„{tekst}” nie jest liczbą — ilość i cena netto muszą być liczbami, "
+            f"„{tekst}” nie jest liczbą — pole „{pole}” musi być liczbą, "
             "np. „1 234,56” albo „1234.56”.",
             pozycja=pozycja,) from e
     if not wartosc.is_finite():
         raise BladFormularzaFakturyError(
             pole,
-            f"„{tekst}” nie jest liczbą skończoną — ilość i cena netto muszą być liczbami.",
+            f"„{tekst}” nie jest liczbą skończoną — pole „{pole}” musi być liczbą skończoną.",
             pozycja=pozycja,)
     return wartosc
+
+
+def znacznik_zalacznika_15_znany(tekst: str) -> bool:
+    """Czy napis to znacznik załącznika nr 15, który formularz zna (`tak`, `nie`, `1`, `0`, `true`, `false`),
+    albo pusty znacznik, czyli załącznik nie podany. Wiersz poleceń tym rozpoznaje dawny zapis z dwukropkami."""
+    znormalizowany = tekst.strip().lower()
+    return not znormalizowany or znormalizowany in _ZALACZNIK_15_TAK or znormalizowany in _ZALACZNIK_15_NIE
 
 
 def _zalacznik_15(wartosc: bool | str | None, *, pozycja: int) -> bool:
@@ -311,8 +318,7 @@ def _zalacznik_15(wartosc: bool | str | None, *, pozycja: int) -> bool:
             return False
     raise BladFormularzaFakturyError(
         "załącznik 15",
-        f"znacznik załącznika nr 15 (ZALACZNIK_15) musi być jedną z "
-        f"{sorted(_ZALACZNIK_15_TAK | _ZALACZNIK_15_NIE)}, otrzymano {wartosc!r}.",
+        f"znacznik załącznika nr 15 musi być „tak” albo „nie” (także 1, 0, true, false), otrzymano {wartosc!r}.",
         pozycja=pozycja,)
 
 
@@ -361,7 +367,8 @@ def _wiersz_pusty(wiersz: WierszPozycji) -> bool:
 
 def _oss_pozycji(wiersz: WierszPozycji, *, pozycja: int) -> OssPozycja | None:
     """Oznaczenie OSS z trzech pól wiersza. Brak wszystkich to pozycja poza OSS (`None`).
-    Stawka albo źródło bez rodzaju to odmowa, nie zgadywanie rodzaju."""
+    Stawka albo źródło bez rodzaju to odmowa, nie zgadywanie rodzaju. Stawka i źródło odmawiają pod własnym
+    polem, żeby wiersz poleceń wskazał właściwy klucz, a nie `oss-rodzaj`."""
     rodzaj = _napis_lub_brak(wiersz.oss_rodzaj)
     stawka = _napis_lub_brak(wiersz.oss_stawka_panstwa)
     zrodlo = _napis_lub_brak(wiersz.oss_zrodlo_stawki)
@@ -371,12 +378,15 @@ def _oss_pozycji(wiersz: WierszPozycji, *, pozycja: int) -> OssPozycja | None:
                 "oss", "stawka państwa albo źródło bez rodzaju sprzedaży (wsto, tbe, poza_oss, ioss, ioss_akcyza).", pozycja=pozycja
             )
         return None
-    try:
-        return OssPozycja(
-            rodzaj=rodzaj,
-            stawka_panstwa=None if stawka is None else _liczba("stawka państwa", stawka, pozycja=pozycja),
-            zrodlo=None if zrodlo is None else _tekst("źródło stawki", zrodlo, maks=_MAKS_512, pozycja=pozycja),
+    stawka_panstwa = None if stawka is None else _liczba("stawka państwa", stawka, pozycja=pozycja)
+    if stawka_panstwa is not None and not 0 < stawka_panstwa <= 100:
+        # Ta sama granica pilnuje `OssPozycja`, ale tu odmowa idzie pod pole stawki, a nie pod `oss`.
+        raise BladFormularzaFakturyError(
+            "stawka państwa", "musi być procentem większym od zera i nie większym od 100.", pozycja=pozycja
         )
+    zrodlo_stawki = None if zrodlo is None else _tekst("źródło stawki", zrodlo, maks=_MAKS_512, pozycja=pozycja)
+    try:
+        return OssPozycja(rodzaj=rodzaj, stawka_panstwa=stawka_panstwa, zrodlo=zrodlo_stawki)
     except ValueError as e:
         raise BladFormularzaFakturyError("oss", str(e), pozycja=pozycja) from e
 

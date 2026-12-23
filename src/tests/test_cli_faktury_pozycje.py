@@ -1,7 +1,7 @@
 """Testy `eliczydlo.__main__._parsuj_pozycje` — `--pozycja` w dwóch zapisach.
 
 Krótki zapis `NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT` zostaje dla prostych pozycji. Nowy zapis to pary
-`klucz=wartość` rozbijane przez `shlex`. Dawny długi zapis z dwukropkami odmawia i podaje tę samą pozycję
+`klucz=wartość` rozbijane bez `shlex`. Dawny długi zapis z dwukropkami odmawia i podaje tę samą pozycję
 w nowym zapisie, gotową do wklejenia. Oczekiwane wartości wpisane są ręcznie, nie wyliczone przez testowaną
 funkcję."""
 
@@ -49,7 +49,7 @@ def test_zly_format_rzuca_czytelny_blad():
 
 
 def test_nieliczbowa_ilosc_rzuca_czytelny_blad():
-    with pytest.raises(ValueError, match="liczbami"):
+    with pytest.raises(ValueError, match="liczbą"):
         cli._parsuj_pozycje(["Usługa:abc:szt:100.00:23"])
 
 
@@ -229,6 +229,20 @@ def test_stawka_panstwa_bez_rodzaju_oss_odmawia():
                 stawka_vat="23", zalacznik_15=False,
             ),
         ),
+        (
+            "Ksero $1:1:szt:10,00:23:nie",
+            PozycjaFaktury(
+                nazwa="Ksero $1", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("10.00"),
+                stawka_vat="23", zalacznik_15=False,
+            ),
+        ),
+        (
+            "L'Or/D'Or:1:szt:10,00:23:nie",
+            PozycjaFaktury(
+                nazwa="L'Or/D'Or", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("10.00"),
+                stawka_vat="23", zalacznik_15=False,
+            ),
+        ),
     ],
 )
 def test_dlugi_zapis_odmawia_a_wklejona_podpowiedz_daje_ta_sama_pozycje(stary, oczekiwana):
@@ -266,3 +280,152 @@ def test_pomoc_pozycji_podaje_oba_zapisy_i_przyklad(sciezka, capsys):
     assert "NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT" in pomoc
     assert "zalacznik15=tak" in pomoc
     assert "rodzaj=usluga" in pomoc
+
+
+# Cytowanie wartości: bez cudzysłowu dosłownie, w apostrofach albo cudzysłowie z odstępami, podwojony znak w środku.
+
+
+@pytest.mark.parametrize(
+    ("wpis", "nazwa"),
+    [
+        ("nazwa='Audyt strony, etap 1' ilosc=1 jm=szt cena=1 vat=23", "Audyt strony, etap 1"),
+        ('nazwa="Usługa ""Premium"" roczna" ilosc=1 jm=szt cena=1 vat=23', 'Usługa "Premium" roczna'),
+        ("nazwa='It''s ok' ilosc=1 jm=szt cena=1 vat=23", "It's ok"),
+        ("nazwa=Profil\\40 ilosc=1 jm=szt cena=1 vat=23", "Profil\\40"),
+        ("nazwa=L'Or/D'Or ilosc=1 jm=szt cena=1 vat=23", "L'Or/D'Or"),
+        ('nazwa="Ksero \'A4\'" ilosc=1 jm=szt cena=1 vat=23', "Ksero 'A4'"),
+    ],
+)
+def test_wartosc_nowego_zapisu_doslownie_albo_podwojony_znak(wpis, nazwa):
+    (poz,) = cli._parsuj_pozycje([wpis])
+    assert poz.nazwa == nazwa
+
+
+def test_zamykajacy_cudzyslow_bez_odstepu_odmawia_i_podaje_podwojenie() -> None:
+    wpis = 'nazwa="Usługa "Premium" roczna" ilosc=1 jm=szt cena=1 vat=23'
+    with pytest.raises(ValueError, match="klucz 'nazwa'") as blad:
+        cli._parsuj_pozycje([wpis])
+    assert "podwój" in str(blad.value)
+    assert "drugi rodzaj cudzysłowu" in str(blad.value)
+
+
+def test_niedomkniety_apostrof_odmawia_osobno() -> None:
+    with pytest.raises(ValueError, match="niedomknięty cudzysłów '") as blad:
+        cli._parsuj_pozycje(["nazwa='Audyt ilosc=1 jm=szt cena=1 vat=23"])
+    assert "klucz 'nazwa'" in str(blad.value)
+
+
+# Podpowiedź w odmowie i przykłady w pomocy wklejone w powłokę (cudzysłów na zewnątrz, apostrofy w środku).
+
+
+def test_przyklad_z_pomocy_wklejony_w_cudzyslowy_daje_pozycje() -> None:
+    przyklad = "nazwa='Audyt strony, etap 1' ilosc=1 jm=usł. cena=5200,00 vat=23 zalacznik15=tak rodzaj=usluga"
+    assert przyklad in cli._POMOC_POZYCJI
+    (wpis,) = shlex.split(f'--pozycja "{przyklad}"')[1:]
+    (poz,) = cli._parsuj_pozycje([wpis])
+    assert poz == PozycjaFaktury(
+        nazwa="Audyt strony, etap 1", ilosc=Decimal("1"), jm="usł.", cena_netto=Decimal("5200.00"),
+        stawka_vat="23", zalacznik_15=True, towar_zal15=False,
+    )
+
+
+def test_przyklad_oss_z_pomocy_daje_pozycje_wsto() -> None:
+    przyklad = (
+        "nazwa=Ebook ilosc=1 jm=szt cena=100.00 vat='np I' oss-rodzaj=wsto oss-stawka=21 "
+        "oss-zrodlo='tabela stawek państwa konsumenta'"
+    )
+    assert przyklad in cli._POMOC_POZYCJI
+    (poz,) = cli._parsuj_pozycje([przyklad])
+    assert poz == PozycjaFaktury(
+        nazwa="Ebook", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("100.00"), stawka_vat="np I",
+        zalacznik_15=False, oss=OssPozycja("wsto", Decimal("21"), "tabela stawek państwa konsumenta"),
+    )
+
+
+def test_pomoc_zdanie_o_np_I_wraca() -> None:
+    assert "Przy sprzedaży za granicą stawka VAT pozycji to 'np I'" in cli._POMOC_POZYCJI
+
+
+def test_podpowiedz_bez_znakow_powloki_jest_w_cudzyslowie_na_zewnatrz() -> None:
+    with pytest.raises(ValueError) as blad:
+        cli._parsuj_pozycje(["Audyt strony, etap 1:1:usł.:5200,00:23:nie"])
+    assert (
+        "--pozycja \"nazwa='Audyt strony, etap 1' ilosc=1 jm=usł. cena=5200,00 vat=23 zalacznik15=nie\""
+        in str(blad.value)
+    )
+    assert "dla bash" not in str(blad.value)
+
+
+@pytest.mark.parametrize("stary", ["Ksero $1:1:szt:10,00:23:nie", "L'Or/D'Or:1:szt:10,00:23:nie"])
+def test_podpowiedz_ze_znakiem_powloki_jest_opisana_jako_dla_bash(stary) -> None:
+    with pytest.raises(ValueError, match="postać cytowana dla bash") as blad:
+        cli._parsuj_pozycje([stary])
+    assert "--pozycja '" in str(blad.value)
+
+
+# Dawny zapis rozpoznaje się po kształcie członów, reszta to zwykły zły format z przykładem nazwy z dwukropkiem.
+
+
+@pytest.mark.parametrize(
+    "wpis",
+    [
+        "Szkolenie: BHP:1:szt:300.00:23",
+        "Usługa:1:szt:100.00:50:tak",
+        "Usługa:1:szt:100.00:23:moze",
+        "Usługa:1:szt:100.00:23:tak:towar:wsto:21",
+    ],
+)
+def test_wpis_bez_ksztaltu_dawnego_zapisu_to_zly_format(wpis) -> None:
+    with pytest.raises(ValueError, match="zły format") as blad:
+        cli._parsuj_pozycje([wpis])
+    assert "nazwa='Szkolenie: BHP'" in str(blad.value)
+    assert "dawny zapis" not in str(blad.value)
+
+
+# Nieznany pierwszy klucz: odmowa nazywa klucz i wymienia znane, a pięć członów to zwykły zapis krótki.
+
+
+@pytest.mark.parametrize(
+    ("wpis", "klucz"),
+    [
+        ("Nazwa=Usługa", "Nazwa"),
+        ("nazw=Usługa ilosc=1 jm=szt cena=1 vat=23", "nazw"),
+        ("Nazwa=Laptop:1:szt:2000.00:23:tak", "Nazwa"),
+    ],
+)
+def test_nieznany_pierwszy_klucz_przy_zlej_dlugosci_nazywa_klucz(wpis, klucz) -> None:
+    with pytest.raises(ValueError) as blad:
+        cli._parsuj_pozycje([wpis])
+    assert f"nieznany pierwszy klucz {klucz!r}" in str(blad.value)
+    assert "nazwa, ilosc, jm, cena, vat" in str(blad.value)
+
+
+def test_piec_czlonow_z_nazwa_ze_znakiem_rownosci_to_krotki_zapis() -> None:
+    (poz,) = cli._parsuj_pozycje(["Nazwa=Usługa:1:szt:100.00:23"])
+    assert poz.nazwa == "Nazwa=Usługa"
+
+
+# Stawka i źródło OSS odmawiają pod własnym kluczem, nie pod `oss-rodzaj`.
+
+
+def test_bledna_stawka_oss_wskazuje_klucz_oss_stawka() -> None:
+    wpis = "nazwa=Ebook ilosc=1 jm=szt cena=100.00 vat='np I' oss-rodzaj=wsto oss-stawka=abc oss-zrodlo='art. 1'"
+    with pytest.raises(ValueError) as blad:
+        cli._parsuj_pozycje([wpis])
+    assert "klucz 'oss-stawka'" in str(blad.value)
+    assert "klucz 'oss-rodzaj'" not in str(blad.value)
+
+
+def test_stawka_oss_poza_zakresem_wskazuje_klucz_oss_stawka() -> None:
+    wpis = "nazwa=Ebook ilosc=1 jm=szt cena=100.00 vat='np I' oss-rodzaj=wsto oss-stawka=150 oss-zrodlo='art. 1'"
+    with pytest.raises(ValueError) as blad:
+        cli._parsuj_pozycje([wpis])
+    assert "klucz 'oss-stawka'" in str(blad.value)
+
+
+def test_zrodlo_oss_za_dlugie_wskazuje_klucz_oss_zrodlo() -> None:
+    zrodlo = "x" * 513
+    wpis = f"nazwa=Ebook ilosc=1 jm=szt cena=100.00 vat='np I' oss-rodzaj=wsto oss-stawka=21 oss-zrodlo='{zrodlo}'"
+    with pytest.raises(ValueError) as blad:
+        cli._parsuj_pozycje([wpis])
+    assert "klucz 'oss-zrodlo'" in str(blad.value)
