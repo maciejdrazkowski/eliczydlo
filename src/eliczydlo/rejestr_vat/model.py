@@ -1472,25 +1472,71 @@ def _polecenia_okresu(okres: str, *, wysylka_z_programu: bool) -> str:
     return f"`jpk v7m --okres {okres}`, a przy rozliczeniu kwartalnym `jpk v7k --okres {okres}`"
 
 
-def _zdanie_o_zamknietych_okresach(okresy: list[str], *, wysylka_z_programu: bool, kasowa: bool) -> str:
+def _polecenie_deklaracji(okres: str, *, wysylka_z_programu: bool) -> str:
+    """Korekta pliku za ostatni miesiąc kwartału, który niesie deklarację kwartalną (art. 99 ust. 2 ustawy o VAT)."""
+    if wysylka_z_programu:
+        return f"`jpk v7k --okres {okres}` i `jpk wyslij-v7k --okres {okres}`"
+    return f"`jpk v7k --okres {okres}`"
+
+
+def _deklaracje_zamkniete(conn: sqlite3.Connection, okresy: list[str]) -> list[str]:
+    """Ostatnie miesiące kwartałów, za które złożono albo wysłano bez wyniku plik z deklaracją kwartalną.
+
+    Deklaracja kwartalna jest tylko w pliku za ostatni miesiąc kwartału, więc wiersz z okresu tego kwartału wchodzi też
+    do tego pliku. Miesiąc już na liście okresów pomija się, bo jego polecenia są w zdaniu osobno."""
+    deklaracje: set[str] = set()
+    for okres in okresy:
+        ostatni = podatki_postepowania.okres_kwartalu(okres)[1]
+        if ostatni not in okresy and jpk_blokuje_wiersz(conn, ostatni):
+            deklaracje.add(ostatni)
+    return sorted(deklaracje)
+
+
+def _zdanie_o_deklaracji(deklaracje: list[str], *, wysylka_z_programu: bool) -> str:
+    """Dopisek o deklaracji kwartalnej w pliku za ostatni miesiąc kwartału, gdy ten plik jest już złożony."""
+    if len(deklaracje) == 1:
+        opis = f"deklaracja jest w pliku za {deklaracje[0]}, który też jest już złożony albo wysłany bez wyniku"
+        korekta = "jego korekty"
+    else:
+        opis = (
+            f"deklaracje są w plikach za {_lista_okresow(deklaracje)}, "
+            "które też są już złożone albo wysłane bez wyniku"
+        )
+        korekta = "ich korekt"
+    polecenia = "; ".join(
+        _polecenie_deklaracji(okres, wysylka_z_programu=wysylka_z_programu) for okres in deklaracje
+    )
+    return f" Przy rozliczeniu kwartalnym {opis}, więc zakup wejdzie też do {korekta}: {polecenia}."
+
+
+def _zdanie_o_zamknietych_okresach(
+    okresy: list[str], *, wysylka_z_programu: bool, kasowa: bool, korekta_zakupu: bool, deklaracje: list[str]
+) -> str:
     """Zdanie dla okresów, za które JPK jest już złożony albo wysłany bez wyniku. Każdy okres dostaje swoje polecenia.
 
-    `kasowa` mówi, że okresy to okresy zapłaty zakupu na metodzie kasowej, a nie okres wpływu. `wysylka_z_programu`
-    mówi, czy program może wysłać korektę sam: bramka JPK (`jpk.bramka.sprawdz_tryb_autoryzacji`) przyjmuje dane
-    autoryzujące tylko od osoby fizycznej. Tam, gdzie tego nie ma, zdanie podaje tylko plik do podpisania i wysłania poza
-    programem, bo polecenie `jpk wyslij` odmówiłoby."""
+    `kasowa` mówi, że okresy to okresy zapłaty zakupu na metodzie kasowej, a nie okres wpływu. `korekta_zakupu` (przy
+    `kasowa`) mówi, że wiersz ma ujemne brutto: korekta zmniejsza odliczenie od okresu swojego otrzymania i tylko w części
+    zapłaconej, więc zdanie nie mówi o okresie zapłaty. `deklaracje` to ostatnie miesiące kwartałów z już złożonym plikiem
+    deklaracji (`_deklaracje_zamkniete`). `wysylka_z_programu` mówi, czy program może wysłać korektę sam: bramka JPK
+    (`jpk.bramka.sprawdz_tryb_autoryzacji`) przyjmuje dane autoryzujące tylko od osoby fizycznej. Tam, gdzie tego nie ma,
+    zdanie podaje tylko plik do podpisania i wysłania poza programem, bo polecenie `jpk wyslij` odmówiłoby."""
     pojedynczy = len(okresy) == 1
     lista = _lista_okresow(okresy)
-    if kasowa and pojedynczy:
-        poczatek = (
-            f"Zakup na metodzie kasowej wchodzi do JPK w okresie zapłaty, a JPK za {lista} albo późniejszy jest "
-            "już złożony albo wysłany bez wyniku."
+    if kasowa:
+        poczatek_kasowy = (
+            "Korekta zakupu na metodzie kasowej zmniejsza odliczenie nie wcześniej niż w okresie jej otrzymania "
+            "i tylko w części już zapłaconej"
+            if korekta_zakupu
+            else "Zakup na metodzie kasowej wchodzi do JPK w okresie zapłaty"
         )
-    elif kasowa:
-        poczatek = (
-            f"Zakup na metodzie kasowej wchodzi do JPK w okresie zapłaty, a JPK za {lista} są już złożone albo "
-            "wysłane bez wyniku."
-        )
+        if pojedynczy:
+            poczatek = (
+                f"{poczatek_kasowy}, a JPK za {lista} albo późniejszy jest już złożony albo wysłany bez wyniku."
+            )
+        else:
+            poczatek = (
+                f"{poczatek_kasowy}, a JPK za {lista} albo późniejsze są już złożone albo wysłane bez wyniku."
+            )
     else:
         poczatek = (
             f"Okres odliczenia zakupu to {lista}, a JPK za ten okres albo późniejszy jest już złożony albo wysłany bez "
@@ -1503,6 +1549,8 @@ def _zdanie_o_zamknietych_okresach(okresy: list[str], *, wysylka_z_programu: boo
         f"{poczatek} Wysłanego pliku program nie zmienia. Gdy urząd przyjął już {plik}, zakup wejdzie do "
         f"{korekta}: {polecenia}."
     )
+    if deklaracje:
+        zdanie += _zdanie_o_deklaracji(deklaracje, wysylka_z_programu=wysylka_z_programu)
     if not wysylka_z_programu:
         zdanie += " Plik korekty podpisuje się i wysyła poza programem."
     return zdanie
@@ -1528,7 +1576,13 @@ def _ostrzezenie_kasowe(conn: sqlite3.Connection, faktura_zakupu_id: int, *, wys
             zamkniete.append(okres)
     if not zamkniete:
         return None
-    return _zdanie_o_zamknietych_okresach(zamkniete, wysylka_z_programu=wysylka_z_programu, kasowa=True)
+    return _zdanie_o_zamknietych_okresach(
+        zamkniete,
+        wysylka_z_programu=wysylka_z_programu,
+        kasowa=True,
+        korekta_zakupu=Decimal(wiersz["brutto_faktury"]) < 0,
+        deklaracje=_deklaracje_zamkniete(conn, zamkniete),
+    )
 
 
 def ostrzezenie_okresu_zakupu(
@@ -1556,7 +1610,13 @@ def ostrzezenie_okresu_zakupu(
     okres = okres_odliczenia_zakupu(conn, faktura_zakupu_id)
     if not jpk_blokuje_wiersz(conn, okres):
         return None
-    return _zdanie_o_zamknietych_okresach([okres], wysylka_z_programu=wysylka_z_programu, kasowa=False)
+    return _zdanie_o_zamknietych_okresach(
+        [okres],
+        wysylka_z_programu=wysylka_z_programu,
+        kasowa=False,
+        korekta_zakupu=False,
+        deklaracje=_deklaracje_zamkniete(conn, [okres]),
+    )
 
 
 #: Źródła proporcji częściowego odliczenia (migracja 0407). Bez źródła korekta roczna nie wie, czy proporcja
