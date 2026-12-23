@@ -34,6 +34,7 @@ from eliczydlo.kpir.srodki_trwale import (
     KATEGORIE_SAMOCHODU,
     SAMOCHOD_NIEOSOBOWY,
     RODZAJE_STAWKI,
+    podstawa_limitu_samochodu,
     SPOSOBY_NABYCIA,
     opis_zapisu_zbycia,
 )
@@ -163,6 +164,7 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "pokaz_wyposazenie": not prowadzi_ksiegi_handlowe(kon.cfg),
         # Storno odpisu to tor KPiR. Na księgach handlowych usługa zawsze odmawia, więc formularza nie ma.
         "pokaz_storno": not prowadzi_ksiegi_handlowe(kon.cfg),
+        "podstawa_limitu_samochodu": podstawa_limitu_samochodu(prowadzi_ksiegi_handlowe(kon.cfg)),
         "wyposazenie": [
             {"id": str(w.id), "nazwa": w.nazwa, "data_przyjecia": w.data_przyjecia or "", "cena": str(w.cena_nabycia)}
             for w in polecenia.lista_wyposazenia(kon.cfg, kon.conn, kontekst=kontekst)

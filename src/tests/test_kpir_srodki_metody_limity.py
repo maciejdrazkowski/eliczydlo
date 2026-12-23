@@ -623,6 +623,11 @@ def test_745_bez_odpowiedzi_odmawia_odpisu_przed_zapisem(conn: sqlite3.Connectio
         srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
     assert blad.value.kod == "kpir.samochod_bez_kategorii"
     assert "--kategoria-samochodu <a|b|c|nie_osobowy>" in str(blad.value)
+    # Odmowa mówi też, gdzie odpowiedzieć bez CLI: w oknie i na stronie, a nie tylko w poleceniu.
+    assert (
+        "W oknie: przycisk „Uzupełnij metadane JPK_ST…” na ekranie Środki trwałe. "
+        "Na stronie: sekcja „Metadane JPK_ST”, pole o samochód osobowy."
+    ) in str(blad.value)
     assert conn.execute(
         "SELECT COUNT(*) FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)
     ).fetchone()[0] == 0
@@ -667,7 +672,8 @@ def test_przyjecie_zapisuje_odpowiedz_o_samochodzie_osobowym(conn: sqlite3.Conne
 
 def test_uzupelnienie_nieosobowy_po_odpisach_bez_odpowiedzi(conn: sqlite3.Connection):
     # Odpis za sierpień poszedł w pełnej kwocie, zanim była odpowiedź (3 500,00 zł, patrz wyżej). Odpowiedź
-    # „nie_osobowy” ją przyjmuje: odpisy nie zmieniają się, a dziennik podaje miesiące z pełnym kosztem.
+    # „nie_osobowy” ją przyjmuje i jest to poprawny koszt, bo samochodu osobowego nie ma: lista do sprawdzenia
+    # w dzienniku jest pusta.
     srodek_id = _przyjmij_745(conn, "nie_osobowy")
     srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
     _bez_odpowiedzi(conn, srodek_id)
@@ -677,11 +683,35 @@ def test_uzupelnienie_nieosobowy_po_odpisach_bez_odpowiedzi(conn: sqlite3.Connec
     assert tuple(conn.execute(
         "SELECT samochod_osobowy, kategoria_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_id,)
     ).fetchone()) == (0, None)
-    assert _ostatni_dziennik_uzupelnienia(conn)["odpisy_w_pelnej_kwocie"] == ["2026-08"]
+    assert "odpisy_w_pelnej_kwocie" not in _ostatni_dziennik_uzupelnienia(conn)
     # Przy zapisanej odpowiedzi „nieosobowy” kategoria po odpisach nadal odmawia.
     with pytest.raises(KpirError) as blad:
         srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
     assert blad.value.kod == "kpir.kategoria_po_odpisach_nieosobowego"
+
+
+def test_uzupelnienie_osobowy_ponizej_limitu_nie_wymienia_odpisu_na_liste(conn: sqlite3.Connection):
+    # Ręcznie: 90 000 zł, 14 %: odpis 90 000 × 14 % / 12 = 1 050,00 zł. Lit. c od 2026 r. to 100 000 zł, więc wartość
+    # jest w limicie: odpowiedź „a” nie zmienia kosztu tego odpisu, więc nie idzie na listę do sprawdzenia.
+    srodek_id = _przyjmij_745(conn, "nie_osobowy", wartosc=Decimal("90000"))
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    _bez_odpowiedzi(conn, srodek_id)
+
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
+
+    assert "odpisy_w_pelnej_kwocie" not in _ostatni_dziennik_uzupelnienia(conn)
+
+
+def test_uzupelnienie_kategorii_a_liczy_prog_wybranej_kategorii(conn: sqlite3.Connection):
+    # Ręcznie: 150 000 zł, 14 %: odpis 150 000 × 14 % / 12 = 1 750,00 zł. Elektryk z odpowiedzią „a” ma limit 225 000 zł,
+    # więc 150 000 zł go nie przekracza i odpis nie idzie na listę. Próg lit. c (100 000 zł) nie ma tu znaczenia.
+    srodek_id = _przyjmij_745(conn, "nie_osobowy", wartosc=Decimal("150000"))
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    _bez_odpowiedzi(conn, srodek_id)
+
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
+
+    assert "odpisy_w_pelnej_kwocie" not in _ostatni_dziennik_uzupelnienia(conn)
 
 
 def test_uzupelnienie_kategorii_po_odpisach_bez_odpowiedzi_i_ponowna_zmiana(conn: sqlite3.Connection):

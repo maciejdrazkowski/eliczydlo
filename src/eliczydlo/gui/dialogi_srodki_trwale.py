@@ -56,6 +56,7 @@ from eliczydlo.kpir.srodki_trwale import (
 
     POWODY_INNEGO_ZBYCIA,
     PRZYCZYNY_ZBYCIA,
+    podstawa_limitu_samochodu,
     OPISY_RODZAJOW_WNIP,
     RODZAJE_SKLADNIKA,
     SPOSOBY_NABYCIA,
@@ -603,14 +604,16 @@ class UzupelnijDaneJpkStDialog(QDialog):
         self._pole_wydatki.setPlaceholderText("np. 12 000,00; 0,00 dla darowizny")
 
         self._placowka = PoleWyboruZawijane(
-            "KST 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki "
+            "KŚT 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki "
             "społecznej bez opieki medycznej (bez tego potwierdzenia odpis nie jest księgowany)"
         )
 
         formularz = QFormLayout()
         formularz.addRow("Rodzaj składnika:", self._rodzaj)
         formularz.addRow("Sposób nabycia:", self._sposob)
-        formularz.addRow("Kategoria samochodu osobowego (art. 23 ust. 1 pkt 4):", self._kategoria)
+        formularz.addRow(
+            f"Kategoria samochodu osobowego ({podstawa_limitu_samochodu(not tor_jdg)}):", self._kategoria
+        )
         formularz.addRow("Data nabycia:", self._pole_data_nabycia)
         formularz.addRow("Dokument przyjęcia:", self._pole_dokument)
         formularz.addRow("Wydatki na nabycie (zł):", self._pole_wydatki)
@@ -657,7 +660,7 @@ class UzupelnijDaneJpkStDialog(QDialog):
         return self._pole_wydatki.text().strip()
 
     def potwierdzam_placowke(self) -> bool:
-        """Odznaczone = nie zmieniaj; zaznaczone zapisuje potwierdzenie placówki dla KST 110."""
+        """Odznaczone = nie zmieniaj; zaznaczone zapisuje potwierdzenie placówki dla KŚT 110."""
         return self._placowka.isChecked()
 
 
