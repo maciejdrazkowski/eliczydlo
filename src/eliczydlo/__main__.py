@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
+import shlex
 import sqlite3
 import sys
 from datetime import date
@@ -4975,65 +4977,157 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
     return 0
 
 
+#: Klucze nowego zapisu `--pozycja` (pary klucz=wartość). Pierwsze pięć są wymagane; trzy OSS idą razem.
+_KLUCZE_POZYCJI_WYMAGANE = ("nazwa", "ilosc", "jm", "cena", "vat")
+_KLUCZE_POZYCJI = (*_KLUCZE_POZYCJI_WYMAGANE, "zalacznik15", "rodzaj", "oss-rodzaj", "oss-stawka", "oss-zrodlo")
+_KLUCZE_OSS = ("oss-rodzaj", "oss-stawka", "oss-zrodlo")
+#: Nowy zapis rozpoznaje się po pierwszym członie: zaczyna się od znanego klucza i `=`. Krótki zapis zaczyna
+#: się od nazwy, więc nazwa z `=` albo cudzysłowem (`Kabel 3=1`) tej reguły nie łamie.
+_WZORZEC_NOWEGO_ZAPISU = re.compile(r"\s*(?:" + "|".join(_KLUCZE_POZYCJI) + r")=")
+#: Pole błędu z `klienci.formularze_faktury` -> klucz nowego zapisu, którym człowiek je poprawia.
+_KLUCZ_Z_POLA_FORMULARZA = {
+    "nazwa": "nazwa",
+    "jednostka miary": "jm",
+    "ilość": "ilosc",
+    "cena netto": "cena",
+    "załącznik 15": "zalacznik15",
+    "towar/usługa": "rodzaj",
+    "oss": "oss-rodzaj",
+    "stawka państwa": "oss-stawka",
+    "źródło stawki": "oss-zrodlo",
+}
+#: Jedno metavar i jeden opis `--pozycja` dla wszystkich poleceń, które czytają `_parsuj_pozycje`.
+_METAVAR_POZYCJI = "NAZWA:ILOSC:JM:CENA:VAT|KLUCZ=WARTOSC"
+_POMOC_POZYCJI = (
+    "powtórz --pozycja dla każdej kolejnej. Krótki zapis NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT, "
+    "np. 'Usługa:1:szt:1000.00:23' (nazwa bez dwukropka). Nowy zapis: pary klucz=wartość rozdzielone spacjami, "
+    "wartość ze spacją w cudzysłowie, np. 'nazwa=\"Audyt strony, etap 1\" ilosc=1 jm=usł. cena=5200,00 vat=23 "
+    "zalacznik15=tak rodzaj=usluga'. Klucze: nazwa, ilosc, jm, cena (netto), vat (wymagane); zalacznik15=tak albo nie "
+    "(załącznik nr 15, domyślnie nie); rodzaj=towar albo usluga (przy zalacznik15=tak); oss-rodzaj (wsto, tbe, "
+    "poza_oss), oss-stawka (stawka państwa konsumenta, pusta przy sprzedaży krajowej), oss-zrodlo (podstawa stawki, "
+    "może zawierać dwukropek): wszystkie trzy albo żaden."
+)
+
+
+def _zacytuj_wartosc(wartosc: str) -> str:
+    """Wartość w nowym zapisie: bez cudzysłowu, gdy to jedno słowo; inaczej w cudzysłowie, z ucieczkami
+    dla znaku ucieczki i cudzysłowu, tak jak je czyta `shlex`."""
+    if wartosc and not re.search(r"[\s\"'\\]", wartosc):
+        return wartosc
+    return '"' + wartosc.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _pola_nowego_zapisu(wpis: str) -> dict[str, str]:
+    """Rozbija nowy zapis na pary klucz=wartość. Cudzysłowy czyta `shlex.split` z biblioteki standardowej,
+    więc wartość ze spacją idzie w cudzysłowie, a dwukropek w wartości przechodzi bez zmian. Każda odmowa
+    nazywa pozycję i klucz: nieznany klucz, powtórzony klucz, brak wymaganego, człon bez `=`, niedomknięty
+    cudzysłów i niepełne OSS (trzy klucze razem albo żaden)."""
+    try:
+        tokeny = shlex.split(wpis)
+    except ValueError as e:
+        raise ValueError(
+            f"--pozycja {wpis!r}: niedomknięty cudzysłów ({e}). Wartość ze spacją ujmij w cudzysłów z obu stron."
+        ) from e
+    pola: dict[str, str] = {}
+    for token in tokeny:
+        klucz, znak, wartosc = token.partition("=")
+        if not znak:
+            raise ValueError(f"--pozycja {wpis!r}: człon {token!r} nie ma znaku „=” (oczekiwano klucz=wartość).")
+        if klucz not in _KLUCZE_POZYCJI:
+            raise ValueError(
+                f"--pozycja {wpis!r}: nieznany klucz {klucz!r}; dozwolone: {', '.join(_KLUCZE_POZYCJI)}."
+            )
+        if klucz in pola:
+            raise ValueError(f"--pozycja {wpis!r}: klucz {klucz!r} podano dwa razy.")
+        pola[klucz] = wartosc
+    for klucz in _KLUCZE_POZYCJI_WYMAGANE:
+        if not pola.get(klucz, "").strip():
+            raise ValueError(f"--pozycja {wpis!r}: brak wymaganego klucza {klucz!r} (albo pusta wartość).")
+    brak = [klucz for klucz in _KLUCZE_OSS if klucz not in pola]
+    if 0 < len(brak) < len(_KLUCZE_OSS):
+        raise ValueError(
+            f"--pozycja {wpis!r}: oznaczenie OSS podaje się w całości (oss-rodzaj, oss-stawka, oss-zrodlo) "
+            f"albo wcale; brak: {', '.join(brak)}."
+        )
+    return pola
+
+
+def _nowy_zapis_z_dawnego(czesci: list[str]) -> str:
+    """Dawne człony (nazwa, ilość, jm, cena, stawka, załącznik 15, rodzaj, trzy OSS) jako pary klucz=wartość.
+    Pusty człon zostaje pustą wartością, więc każdy klucz znaczy dokładnie to, co dawny człon."""
+    klucze = (*_KLUCZE_POZYCJI_WYMAGANE, "zalacznik15", "rodzaj", *_KLUCZE_OSS)
+    return " ".join(f"{klucz}={_zacytuj_wartosc(wartosc)}" for klucz, wartosc in zip(klucze, czesci))
+
+
+def _wiersz_pozycji(wpis: str):
+    """Jeden `--pozycja` jako wiersz formularza: nowy zapis, krótki zapis (pięć członów) albo odmowa.
+    Dawny długi zapis z dwukropkami (6, 7 albo 10 członów) odmawia i podaje tę samą pozycję w nowym zapisie."""
+    from eliczydlo.klienci import formularze_faktury
+
+    if _WZORZEC_NOWEGO_ZAPISU.match(wpis):
+        pola = _pola_nowego_zapisu(wpis)
+        return formularze_faktury.WierszPozycji(
+            nazwa=pola["nazwa"],
+            ilosc=pola["ilosc"],
+            jm=pola["jm"],
+            cena_netto=pola["cena"],
+            stawka_vat=pola["vat"],
+            zalacznik_15=pola.get("zalacznik15"),
+            towar_zal15=pola.get("rodzaj"),
+            oss_rodzaj=pola.get("oss-rodzaj"),
+            oss_stawka_panstwa=pola.get("oss-stawka"),
+            oss_zrodlo_stawki=pola.get("oss-zrodlo"),
+        )
+    czesci = wpis.split(":", 9)
+    if len(czesci) == 5:
+        nazwa, ilosc, jm, cena_netto, stawka = czesci
+        return formularze_faktury.WierszPozycji(
+            nazwa=nazwa, ilosc=ilosc, jm=jm, cena_netto=cena_netto, stawka_vat=stawka
+        )
+    if len(czesci) in (6, 7, 10):
+        zapis = _nowy_zapis_z_dawnego(czesci)
+        raise ValueError(
+            f"--pozycja {wpis!r}: dawny zapis z dwukropkami zniknął. Ta sama pozycja w nowym zapisie, do wklejenia: "
+            f"--pozycja {shlex.quote(zapis)}"
+        )
+    raise ValueError(
+        f"--pozycja {wpis!r} ma zły format. Krótki zapis: NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT, np. "
+        "'Usługa:1:szt:1000.00:23'. Nowy zapis: pary klucz=wartość, np. "
+        "'nazwa=\"Usługa\" ilosc=1 jm=szt cena=1000.00 vat=23'."
+    )
+
+
 def _parsuj_pozycje(wpisy: list[str]):
-    """Parsuje `--pozycja NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR[:RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO]]]`
-    (jedno wystąpienie na pozycję, `action="append"` w argparse) na krotkę
-    `PozycjaFaktury`. Rzeczywista faktura to zwykle rozbicie na kilka
-    pozycji (np. usługa, licencja, szkolenie) —
-    jedna pozycja na fakturę byłaby wyjątkiem, nie regułą, więc CLI
-    przyjmuje `--pozycja` wielokrotnie, nie tylko raz.
+    """Parsuje `--pozycja` (jedno wystąpienie na pozycję, `action="append"` w argparse) na krotkę `PozycjaFaktury`.
 
-    Szósty, opcjonalny człon (`ZALACZNIK_15` — 1/tak/true albo 0/nie/false,
-    domyślnie 0/nie) oznacza przynależność pozycji do załącznika nr 15
-    ustawy o VAT — decyzja podatnika, program tylko
-    ją zapamiętuje i wylicza z niej obowiązkowy MPP (P_18A).
+    Dwa zapisy. Krótki: `NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT`, pięć członów oddzielonych dwukropkiem (nazwa nie
+    może zawierać dwukropka, ale może zawierać `=` i cudzysłów). Nowy: pary `klucz=wartość` oddzielone spacjami,
+    wartość ze spacją w cudzysłowie, rozbijane przez `shlex.split`. Nowy zapis to wpis, którego pierwszy człon
+    zaczyna się od znanego klucza i znaku `=` (nazwa, ilosc, jm, cena, vat, zalacznik15, rodzaj, oss-rodzaj,
+    oss-stawka, oss-zrodlo); każdy inny wpis jest krótkim zapisem. Dawny długi zapis z dwukropkami (6, 7 i 10
+    członów) odmawia i podaje tę samą pozycję w nowym zapisie.
 
-    Siódmy człon TOWAR (`towar` albo `usluga`) mówi, czy pozycja z załącznika nr 15 to towar, czy usługa.
-    Ten sam zapis przyjmują wystawienie, szablon, plan, faktura zaliczkowa i rozliczeniowa. Bez członu
-    rodzaj zostaje nieznany, a rodzaj przy pozycji bez załącznika nr 15 odmawia konstruktor pozycji.
-    Człony 8-10 (`RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO`) to oznaczenie OSS; wszystkie trzy puste to pozycja
-    poza OSS. Przy OSS bez towaru zostaje pusty człon, czyli `::`.
+    Klucz `zalacznik15` (tak albo nie, domyślnie nie) oznacza załącznik nr 15 ustawy o VAT: decyzja podatnika,
+    program ją zapamiętuje i wylicza z niej obowiązkowy MPP (P_18A). `rodzaj` (towar albo usluga) obowiązuje
+    tylko przy załączniku nr 15; bez niego rodzaj zostaje nieznany. Klucze `oss-rodzaj`, `oss-stawka` i
+    `oss-zrodlo` to oznaczenie OSS: wszystkie trzy albo żaden, a pusta wartość to pole puste; `oss-zrodlo`
+    może zawierać dwukropek.
 
-    Tu zostaje tylko rozbicie zapisu `--pozycja` na człony; konwersję na
-    `PozycjaFaktury` (liczby, przycinanie, odmowy) robi
-    `klienci.formularze_faktury` — to samo miejsce co w oknie i na stronie.
+    Tu zostaje tylko rozbicie zapisu `--pozycja` na człony; konwersję na `PozycjaFaktury` (liczby, przycinanie,
+    odmowy reguł) robi `klienci.formularze_faktury` — to samo miejsce co w oknie i na stronie.
     """
     from eliczydlo.klienci import formularze_faktury
 
-    wiersze = []
-    for wpis in wpisy:
-        czesci = wpis.split(":", 9)
-        if len(czesci) not in (5, 6, 7, 10):
-            raise ValueError(
-                f"--pozycja {wpis!r} ma zły format — oczekiwano "
-                "'NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR[:RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO]]]' "
-                "(nazwa nie może zawierać ':', źródło stawki OSS może)."
-            )
-        nazwa, ilosc, jm, cena_netto, stawka = czesci[:5]
-        reszta = czesci[5:]
-        zalacznik = reszta[0] if reszta else None
-        towar = reszta[1] if len(reszta) > 1 else None
-        rodzaj_oss, stawka_panstwa, zrodlo = reszta[2:5] if len(reszta) == 5 else (None, None, None)
-        wiersze.append(
-            formularze_faktury.WierszPozycji(
-                nazwa=nazwa,
-                ilosc=ilosc,
-                jm=jm,
-                cena_netto=cena_netto,
-                stawka_vat=stawka,
-                zalacznik_15=zalacznik,
-                towar_zal15=towar,
-                oss_rodzaj=rodzaj_oss,
-                oss_stawka_panstwa=stawka_panstwa,
-                oss_zrodlo_stawki=zrodlo,
-            )
-        )
+    wiersze = [_wiersz_pozycji(wpis) for wpis in wpisy]
     try:
         return formularze_faktury.pozycje_z_wierszy(wiersze)
     except BladFormularzaFakturyError as e:
         if e.pozycja is None:
             raise
-        raise ValueError(f"--pozycja {wpisy[e.pozycja - 1]!r}: {e.komunikat}") from e
+        wpis = wpisy[e.pozycja - 1]
+        klucz = _KLUCZ_Z_POLA_FORMULARZA.get(e.pole) if _WZORZEC_NOWEGO_ZAPISU.match(wpis) else None
+        etykieta = f"--pozycja {wpis!r}" + (f", klucz {klucz!r}" if klucz else "")
+        raise ValueError(f"{etykieta}: {e.komunikat}") from e
 
 
 def _parsuj_pozycje_remanentu(wpisy: list[str]) -> list[kpir_model.PozycjaRemanentu]:
@@ -5552,12 +5646,8 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         "--pozycja",
         action="append",
         required=True,
-        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR[:RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO]]]",
-        help=(
-            "pozycja ZAMÓWIENIA (art. 106f ust. 1 pkt 4), powtórz --pozycja dla każdej kolejnej; "
-            "siódmy człon TOWAR (`towar` albo `usluga`) przy załączniku nr 15; "
-            "oznaczenie OSS jak w `faktury wystaw` (trzy ostatnie człony)"
-        ),
+        metavar=_METAVAR_POZYCJI,
+        help=f"pozycja ZAMÓWIENIA (art. 106f ust. 1 pkt 4); {_POMOC_POZYCJI}",
     )
     parser.add_argument("--tryb-vat", required=True, choices=["vat", "zwolniony_113"])
     parser.add_argument(
@@ -16515,7 +16605,7 @@ def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace
     ]
     if not uzycia:
         raise ValueError(
-            "Podaj co najmniej jedną pozycję: --pozycja NAZWA:ILOSC:JM:CENA:STAWKA[:ZALACZNIK] "
+            "Podaj co najmniej jedną pozycję: --pozycja (zapis krótki albo nowy, jak w `faktury cykliczne dodaj --help`) "
             "albo --z-kartoteki ID:ILOSC."
         )
     for wpis_kartoteki, wpis_pozycji in uzycia:
@@ -23114,21 +23204,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--pozycja",
         action="append",
         required=True,
-        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR[:RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO]]]",
+        metavar=_METAVAR_POZYCJI,
         help=(
-            "jedna pozycja faktury, powtórz --pozycja dla każdej kolejnej "
-            "(np. usługa, licencja i szkolenie to zwykle "
-            "trzy osobne pozycje, nie jedna). Format: "
-            "'Laptop:1:szt:2000.00:23:tak' — szósty, opcjonalny "
-            "człon (domyślnie 'nie') oznacza przynależność do załącznika "
-            "nr 15 ustawy o VAT (obowiązkowy MPP powyżej 15 000 zł brutto "
-            "faktury, art. 106e ust. 1 pkt 18a ustawy o VAT). "
-            "Siódmy człon TOWAR (`towar` albo `usluga`) podajesz tylko przy załączniku nr 15; bez niego rodzaj zostaje nieznany. "
-            "Sprzedaż OSS (konsument z innego państwa UE bez numeru VAT UE) to trzy kolejne człony po TOWAR (może być pusty): "
-            "RODZAJ_OSS (wsto albo tbe: liczą się do progu; poza_oss: bez stawki i źródła), "
-            "STAWKA_PANSTWA (stawka VAT państwa konsumenta w procentach, np. 21; przy sprzedaży krajowej pusta), "
-            "ZRODLO (podstawa tej stawki; ostatni człon, może zawierać ':'). Stawka VAT pozycji przy sprzedaży "
-            "za granicą to 'np I'. Przykład: 'Ebook:1:szt:100.00:np I:nie::wsto:21:tabela stawek państwa konsumenta'."
+            "jedna pozycja faktury (np. usługa, licencja i szkolenie to zwykle trzy osobne pozycje, nie jedna); "
+            f"{_POMOC_POZYCJI} Załącznik nr 15 ustawy o VAT (obowiązkowy MPP powyżej 15 000 zł brutto "
+            "faktury, art. 106e ust. 1 pkt 18a ustawy o VAT). Rodzaj bez zalacznik15=tak odmawia."
         ),
     )
     wystaw_parser.add_argument(
@@ -23316,7 +23396,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
             " — obowiązek podatkowy w VAT powstaje wtedy z chwilą "
             "WYSTAWIENIA faktury (art. 19a ust. 5 pkt 3 lit. a ustawy o VAT), "
             "a nie z chwilą wykonania. Bez tej flagi obowiązuje zasada ogólna. "
-            "To NIE jest to samo co człon ZALACZNIK_15 w --pozycja, który "
+            "To NIE jest to samo co klucz zalacznik15 w --pozycja, który "
             "dotyczy podzielonej płatności."
         ),
     )
@@ -23516,8 +23596,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--pozycja",
         action="append",
         default=[],
-        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]",
-        help="pozycja szablonu, ten sam format co `faktury wystaw --pozycja`; powtarzaj",
+        metavar=_METAVAR_POZYCJI,
+        help=f"pozycja szablonu; {_POMOC_POZYCJI} Szablon nie przyjmuje oznaczenia OSS.",
     )
     cykliczne_dodaj_parser.add_argument(
         "--z-kartoteki",

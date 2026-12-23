@@ -2556,12 +2556,12 @@ def test_szablon_odmawia_rodzaju_spoza_towar_usluga_z_numerem_pozycji(conn):
     assert conn.execute("SELECT COUNT(*) FROM szablon_cykliczny").fetchone()[0] == 0
 
 
-def test_siodmy_czlon_rodzaju_przyjmuja_szablon_i_zaliczka_w_wierszu_polecen():
-    """Siódmy człon `usluga` w `--pozycja` działa tak samo poza wystawieniem (szablon, zaliczka, rozliczenie).
+def test_rodzaj_usluga_w_zapisie_pozycji_przyjmuja_szablon_i_zaliczka_w_wierszu_polecen():
+    """Klucz `rodzaj=usluga` w `--pozycja` działa tak samo poza wystawieniem (szablon, zaliczka, rozliczenie).
     Bez poprawki `_parsuj_pozycje` odmawia go, gdy nie wystawia faktury (`z_rodzajem=False`)."""
     from eliczydlo.__main__ import _parsuj_pozycje
 
-    (pozycja,) = _parsuj_pozycje(["Doradztwo:2:godz:100,00:23:tak:usluga"])
+    (pozycja,) = _parsuj_pozycje(["nazwa=Doradztwo ilosc=2 jm=godz cena=100,00 vat=23 zalacznik15=tak rodzaj=usluga"])
     assert pozycja.zalacznik_15 is True
     assert pozycja.towar_zal15 is False
     assert pozycja.wartosc_netto == Decimal("200.00")

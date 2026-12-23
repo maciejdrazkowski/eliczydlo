@@ -240,7 +240,7 @@ _NAGLOWEK_CLI = (
     "--nazwa", "Kontrahent Testowy",
     "--adres-l1", "ul. Nabywcy 2",
     "--adres-l2", "80-002 Gdańsk",
-    "--pozycja", "Roboty:2:godz:80.00:23:tak",
+    "--pozycja", 'nazwa=Roboty ilosc=2 jm=godz cena=80.00 vat=23 zalacznik15=tak',
     "--pozycja", "Materiał:1:kpl:5000.50:23",
     "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
     "--usluga-budowlana",

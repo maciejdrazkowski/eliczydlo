@@ -79,7 +79,7 @@ def _ile(plik: Path, tabela: str) -> int:
     finally:
         conn.close()
 
-def _wystaw(plik: Path, *dodatkowe: str) -> int:
+def _wystaw(plik: Path, *dodatkowe: str, pozycja: str = "Usługa testowa:1:szt:1000.00:23") -> int:
     return main([
         "--config", str(plik), "faktury", "wystaw",
         "--rok", "2027",
@@ -91,7 +91,7 @@ def _wystaw(plik: Path, *dodatkowe: str) -> int:
         "--nazwa", "Kontrahent Testowy",
         "--adres-l1", "ul. Nabywcy 2",
         "--adres-l2", "80-002 Gdańsk",
-        "--pozycja", "Usługa testowa:1:szt:1000.00:23",
+        "--pozycja", pozycja,
         "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
         "--tryb", "offline",
         # Od 1.01.2027 tryb offline z jawnym przypadkiem awaryjnym:
@@ -159,6 +159,39 @@ def test_wystawienie_z_terminem_daje_dekret_a_kpir_zostaje_pusty(spolka: Path, c
     assert _ile(spolka, "kpir_wpis") == 0
     assert _ile(spolka, "dekret") >= 1
     assert _ile(spolka, "rejestr_vat_sprzedaz") == 1
+
+
+def test_wystawienie_w_nowym_zapisie_pozycji_zapisuje_pozycje_w_bazie(spolka: Path, capsys) -> None:
+    """Jedno pełne wystawienie CLI w nowym zapisie `--pozycja`: pozycja z załącznikiem nr 15 i rodzajem usługi
+    trafia do bazy z tymi wartościami (liczby i flagi wpisane ręcznie)."""
+    kod = _wystaw(
+        spolka,
+        "--termin", _TERMIN,
+        pozycja='nazwa="Audyt strony, etap 1" ilosc=1 jm=usł. cena=1000,00 vat=23 zalacznik15=tak rodzaj=usluga',
+    )
+
+    assert kod == 0
+    assert "zadekretowano w dzienniku księgowań" in capsys.readouterr().out
+    assert _ile(spolka, "faktura_sprzedazy") == 1
+    conn = _baza(spolka)
+    try:
+        pozycje = [tuple(w) for w in conn.execute(
+            "SELECT nazwa, jm, stawka_vat, zalacznik_15, towar_zal15 FROM pozycja_faktury_sprzedazy"
+        )]
+    finally:
+        conn.close()
+    assert pozycje == [("Audyt strony, etap 1", "usł.", "23", 1, 0)]
+
+
+def test_dawny_dlugi_zapis_w_cli_odmawia_bez_faktury(spolka: Path, capsys) -> None:
+    """Dawny zapis z dwukropkami nie zostawia faktury i odmowa podaje tę samą pozycję w nowym zapisie."""
+    kod = _wystaw(spolka, "--termin", _TERMIN, pozycja="Usługa testowa:1:szt:1000.00:23:tak")
+
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert "dawny zapis z dwukropkami" in wyjscie
+    assert "nazwa=" in wyjscie
+    assert _ile(spolka, "faktura_sprzedazy") == 0
 
 # ---------------------------------------------------------------------
 # Dwa braki toru ksiąg, których nie mierzyła
