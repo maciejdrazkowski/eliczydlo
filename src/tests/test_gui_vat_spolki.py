@@ -310,7 +310,6 @@ def test_metoda_nieznana_w_oknie_spolki_wskazuje_panel_kartoteki(
     kontener = QWidget()
     qtbot.addWidget(kontener)
     ekran = EkranVatJpk(cfg, watek, _stan(), kontener)
-    qtbot.addWidget(ekran)
     qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
 
     ekran._pole_okres.setText("2026-03")
