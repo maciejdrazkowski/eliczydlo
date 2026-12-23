@@ -897,13 +897,13 @@ def _terminy_zdarzen(
     nieprzesuwane.append(
         (
             _termin_zestawienia_obrotow(zakonczony.data_do),
-            f"Zestawienie obrotów i sald za okres obrotowy {zakonczony.nazwa}",
+            f"Zestawienie obrotów i sald za okres obrotowy „{zakonczony.nazwa}”",
         )
     )
     nieprzesuwane.append(
         (
             _termin_zatwierdzenia(zakonczony.data_do),
-            f"Zatwierdzenie sprawozdania za okres obrotowy {zakonczony.nazwa} przez zgromadzenie",
+            f"Zatwierdzenie sprawozdania za okres obrotowy „{zakonczony.nazwa}” przez zgromadzenie",
         )
     )
     if uchwaly:
@@ -911,7 +911,7 @@ def _terminy_zdarzen(
         nieprzesuwane.append(
             (
                 ostatnia.data + timedelta(days=15),
-                f"Złożenie sprawozdania w KRS za okres obrotowy {zakonczony.nazwa}, 15 dni od uchwały",
+                f"Złożenie sprawozdania w KRS za okres obrotowy „{zakonczony.nazwa}”, 15 dni od uchwały",
             )
         )
     else:
@@ -1629,7 +1629,7 @@ def _terminy_spolki(
             przesuwane.append(
                 (
                     _termin_cit8(zamkniety.data_do),
-                    f"CIT-8 za okres obrotowy {zamkniety.nazwa} — złożenie do "
+                    f"CIT-8 za okres obrotowy „{zamkniety.nazwa}” — złożenie do "
                     f"urzędu skarbowego\n{_zdanie_z_generatorem(f'python -m eliczydlo cit cit8 eksport --rok {zamkniety.data_do.year}')}",
                     _polecenie_zlozenia("CIT-8", rok),
                 )
@@ -1638,7 +1638,7 @@ def _terminy_spolki(
             nieprzesuwane.append(
                 (
                     _termin_sprawozdania(zamkniety.data_do),
-                    f"Sprawozdanie finansowe za okres obrotowy {zamkniety.nazwa} — "
+                    f"Sprawozdanie finansowe za okres obrotowy „{zamkniety.nazwa}” — "
                     f"sporządzenie i podpisanie\n{_zdanie_sprawozdania(zamkniety)}",
                     _polecenie_zlozenia("'Sprawozdanie finansowe'", rok),
                 )
