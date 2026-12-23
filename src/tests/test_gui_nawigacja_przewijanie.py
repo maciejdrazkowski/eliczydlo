@@ -235,9 +235,10 @@ def test_podpowiedz_pola_miesci_sie_w_polu_przy_1180(qtbot, okno_1180, klucz, na
     okno = okno_1180
     okno._nawigacja.setCurrentRow(okno._numer_ekranu[klucz])
     qtbot.wait(10)
-    pole = okno.findChild(QLineEdit, nazwa)
-    assert pole is not None and pole.isVisible(), nazwa
-    _podpowiedz_miesci_sie(pole)
+    # Panel DRA i RCA stoi na dwóch ekranach (Płace i Podatki), więc nazwa pola się powtarza: liczy się widoczne.
+    widoczne = [pole for pole in okno.findChildren(QLineEdit, nazwa) if pole.isVisible()]
+    assert len(widoczne) == 1, nazwa
+    _podpowiedz_miesci_sie(widoczne[0])
 
 
 def test_podpowiedz_leasingu_w_zaksieguj_zakup_miesci_sie_w_polu(qtbot, arkusz):

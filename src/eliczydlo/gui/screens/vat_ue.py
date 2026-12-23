@@ -265,7 +265,7 @@ class EkranVatUe(QWidget):
         self._zlozono.setPlaceholderText("RRRR-MM-DD")
         self._identyfikator = QLineEdit()
         self._identyfikator.setObjectName("vat_ue_identyfikator")
-        self._identyfikator.setPlaceholderText("identyfikator z UPO")
+        self._identyfikator.setPlaceholderText("numer z UPO")
         self._identyfikator.setToolTip("Identyfikator z UPO po złożeniu. Pole nieobowiązkowe.")
         self._przycisk_odnotuj = QPushButton("Odnotuj złożenie")
         self._przycisk_odnotuj.clicked.connect(self.odnotuj)
