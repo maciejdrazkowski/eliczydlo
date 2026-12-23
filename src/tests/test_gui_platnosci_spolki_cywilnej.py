@@ -17,7 +17,7 @@ pytestmark = pytest.mark.gui
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.gui.screens.platnosci_miesiaca import EkranPlatnosciMiesiaca
+from eliczydlo.gui.screens.platnosci_miesiaca import _POL_PLATNOSCI, EkranPlatnosciMiesiaca
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import kontekst_testowy, oznacz_profil_vat
@@ -62,7 +62,7 @@ def test_ekran_platnosci_spolki_cywilnej_vat_bez_pit_i_zaliczki_w_banerze(qtbot,
         ekran = EkranPlatnosciMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
         ekran._pole_okres.setText(OKRES)
-        with qtbot.waitSignal(watek.wynik_gotowy, timeout=5000):
+        with pomost_zadan.czekaj_na(qtbot, _POL_PLATNOSCI, timeout=5000):
             ekran._pokaz()
         qtbot.waitUntil(lambda: ekran._tabela.rowCount() > 0, timeout=5000)
 

@@ -1423,7 +1423,7 @@ def test_wynik_remanentu_poczatkowego_pokazuje_niezgodnosc_ciaglosci(
     assert "różnica -36000.00 zł" in komunikaty[0]
 
 
-def _oproznij_kolejke(qtbot, watek) -> None:
+def _oproznij_kolejke(qtbot, pomost_zadan, watek) -> None:
     """Znacznik na końcu kolejki `WatekBazy` (FIFO): jego wynik przychodzi po wszystkich zleceniach
     wrzuconych wcześniej, więc po nim stan bazy jest już ostateczny. Ekran nie ma gałęzi dla obcego
     identyfikatora, więc odpowiedź znacznika nic nie pokazuje."""
@@ -1431,11 +1431,7 @@ def _oproznij_kolejke(qtbot, watek) -> None:
     def _nic(cfg, conn, *, kontekst):
         return None
 
-    with qtbot.waitSignal(
-        watek.wynik_gotowy,
-        check_params_cb=lambda id_, _wynik: id_ == "znacznik_kolejki",
-        timeout=5000,
-    ):
+    with pomost_zadan.czekaj_na(qtbot, "znacznik_kolejki", timeout=5000):
         watek.wykonaj("znacznik_kolejki", _nic)
 
 
@@ -1479,7 +1475,7 @@ def test_pusty_formularz_bez_deklaracji_nie_otwiera_potwierdzenia(
         )
 
         ekran._przycisk_remanent_koncowy.click()
-        _oproznij_kolejke(qtbot, watek)
+        _oproznij_kolejke(qtbot, pomost_zadan, watek)
 
         assert [a[1] for a in ostrzezenia] == ["Brak pozycji"]
         assert pokazane == []
@@ -1532,7 +1528,7 @@ def test_anulowana_furtka_mimo_ostrzezen_nic_nie_zamyka(qtbot, tmp_path, pomost_
         monkeypatch.setattr(polecenia, "zamknij_miesiac", lambda *a, **k: wywolania.append(a))
 
         ekran._przycisk_mimo_ostrzezen.click()
-        _oproznij_kolejke(qtbot, watek)
+        _oproznij_kolejke(qtbot, pomost_zadan, watek)
 
         assert len(pokazane) == 1
         assert wywolania == []
@@ -1589,7 +1585,7 @@ def test_furtka_mimo_ostrzezen_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
         monkeypatch.setattr(polecenia, "zamknij_miesiac", lambda *a, **k: wywolania.append(a))
 
         ekran._przycisk_mimo_ostrzezen.click()
-        _oproznij_kolejke(qtbot, watek)
+        _oproznij_kolejke(qtbot, pomost_zadan, watek)
 
         assert [a[1] for a in ostrzezenia] == ["Dane nieaktualne"]
         assert pokazane == []
@@ -1641,7 +1637,7 @@ def test_anulowane_zamkniecie_miesiaca_nic_nie_zamyka(qtbot, tmp_path, pomost_za
         )
 
         ekran._przycisk_zamknij_miesiac.click()
-        _oproznij_kolejke(qtbot, watek)
+        _oproznij_kolejke(qtbot, pomost_zadan, watek)
 
         assert len(pokazane) == 1
         assert (
@@ -1681,7 +1677,7 @@ def test_anulowany_remanent_poczatkowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_
         )
 
         ekran._przycisk_remanent_poczatkowy.click()
-        _oproznij_kolejke(qtbot, watek)
+        _oproznij_kolejke(qtbot, pomost_zadan, watek)
 
         assert len(pokazane) == 1
         assert (
@@ -1724,7 +1720,7 @@ def test_anulowany_remanent_koncowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_zad
         )
 
         ekran._przycisk_remanent_koncowy.click()
-        _oproznij_kolejke(qtbot, watek)
+        _oproznij_kolejke(qtbot, pomost_zadan, watek)
 
         assert len(pokazane) == 1
         assert (

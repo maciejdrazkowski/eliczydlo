@@ -23,7 +23,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.screens import wspolnicy_spolki as wspolnicy_modul
-from eliczydlo.gui.screens.wspolnicy_spolki import _POL_DODAJ, EkranWspolnicySpolki
+from eliczydlo.gui.screens.wspolnicy_spolki import _POL_DODAJ, _POL_WSPOLNICY, EkranWspolnicySpolki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
@@ -135,12 +135,8 @@ def test_dopisanie_wspolnika_z_ekranu_zapisuje_wiersz_i_pokazuje_liste(qtbot, po
         ekran._udzial.setText("1/2")
         ekran._od.setText("2027-01-01")
         ekran._forma.setCurrentIndex(ekran._forma.findData("liniowy"))
-        # Pierwsza odpowiedź po starcie ekranu to odczyt listy, więc czekamy na odpowiedź na dopisanie.
-        with qtbot.waitSignal(
-            watek.wynik_gotowy,
-            check_params_cb=lambda id_polecenia, _wynik: id_polecenia == _POL_DODAJ,
-            timeout=5000,
-        ):
+        # Dopisanie zleca odczyt listy po swoim wyniku, więc czekamy na oba: lista ma pokazać wspólnika.
+        with pomost_zadan.czekaj_na(qtbot, _POL_DODAJ, _POL_WSPOLNICY, timeout=5000):
             ekran._dodaj()
         qtbot.waitUntil(lambda: "Anna Testowa" in ekran._lista.toPlainText(), timeout=5000)
         assert "1/2" in ekran._lista.toPlainText()
@@ -166,11 +162,7 @@ def test_po_dopisaniu_forma_wraca_do_wybierz_formy(qtbot, podmioty, pomost_zadan
         ekran._udzial.setText("1/2")
         ekran._od.setText("2027-01-01")
         ekran._forma.setCurrentIndex(ekran._forma.findData("skala"))
-        with qtbot.waitSignal(
-            watek.wynik_gotowy,
-            check_params_cb=lambda id_polecenia, _wynik: id_polecenia == _POL_DODAJ,
-            timeout=5000,
-        ):
+        with pomost_zadan.czekaj_na(qtbot, _POL_DODAJ, _POL_WSPOLNICY, timeout=5000):
             ekran._dodaj()
         qtbot.waitUntil(lambda: "Anna Testowa" in ekran._lista.toPlainText(), timeout=5000)
         assert ekran._forma.currentIndex() == 0

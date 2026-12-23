@@ -115,8 +115,8 @@ def _przechwyc_odmowy(monkeypatch) -> list[str]:
     return odmowy
 
 
-def _czekaj_na_odczyt(qtbot, watek: WatekBazy, ekran: EkranDokumenty, oczekiwane: int) -> None:
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=5000):
+def _czekaj_na_odczyt(qtbot, pomost_zadan, ekran: EkranDokumenty, oczekiwane: int) -> None:
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_UMOWY, timeout=5000):
         ekran._odswiez_umowy()
     qtbot.waitUntil(lambda: ekran._tabela_umow.rowCount() == oczekiwane, timeout=5000)
 
@@ -151,11 +151,11 @@ def test_pusty_formularz_umowy_zatrzymuje_sie_na_wymaganych_polach(qtbot, monkey
 # --- ekran: zapisy i odczyt przez WatekBazy ---
 
 
-def test_odczyt_pokazuje_umowy_z_rejestru(qtbot, przygotuj):
+def test_odczyt_pokazuje_umowy_z_rejestru(qtbot, przygotuj, pomost_zadan):
     cfg, watek, _ = przygotuj(z_umowa=True)
     ekran = EkranDokumenty(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran, 1)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran, 1)
 
     assert ekran._tabela_umow.item(0, 1).text() == "umowa"
     assert ekran._tabela_umow.item(0, 2).text() == "OC działalności"
@@ -173,11 +173,11 @@ def test_pokazanie_ekranu_czyta_rejestr_bez_przycisku(qtbot, przygotuj):
     qtbot.waitUntil(lambda: ekran._tabela_umow.rowCount() == 1, timeout=5000)
 
 
-def test_dodanie_umowy_zapisuje_wiersz_i_wpis_dziennika(qtbot, przygotuj, monkeypatch):
+def test_dodanie_umowy_zapisuje_wiersz_i_wpis_dziennika(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj()
     ekran = EkranDokumenty(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran, 0)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran, 0)
 
     _formularz_zaakceptowany(
         monkeypatch,
@@ -208,11 +208,11 @@ def test_dodanie_umowy_zapisuje_wiersz_i_wpis_dziennika(qtbot, przygotuj, monkey
     qtbot.waitUntil(lambda: ekran._tabela_umow.rowCount() == 1, timeout=5000)
 
 
-def test_umowa_bezterminowa_zapisuje_sie_bez_daty(qtbot, przygotuj, monkeypatch):
+def test_umowa_bezterminowa_zapisuje_sie_bez_daty(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj()
     ekran = EkranDokumenty(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran, 0)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran, 0)
 
     _formularz_zaakceptowany(
         monkeypatch,
@@ -235,11 +235,11 @@ def test_umowa_bezterminowa_zapisuje_sie_bez_daty(qtbot, przygotuj, monkeypatch)
     ]
 
 
-def test_umowa_bez_terminu_i_bez_bezterminowej_jest_odmowa_bez_zapisu(qtbot, przygotuj, monkeypatch):
+def test_umowa_bez_terminu_i_bez_bezterminowej_jest_odmowa_bez_zapisu(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj()
     ekran = EkranDokumenty(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran, 0)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran, 0)
 
     _formularz_zaakceptowany(
         monkeypatch,
@@ -261,11 +261,11 @@ def test_umowa_bez_terminu_i_bez_bezterminowej_jest_odmowa_bez_zapisu(qtbot, prz
     assert _zapytanie(sciezka_bazy, "SELECT count(*) FROM umowa") == [(0,)]
 
 
-def test_umowa_z_data_i_bezterminowa_naraz_jest_odmowa(qtbot, przygotuj, monkeypatch):
+def test_umowa_z_data_i_bezterminowa_naraz_jest_odmowa(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj()
     ekran = EkranDokumenty(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran, 0)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran, 0)
 
     _formularz_zaakceptowany(
         monkeypatch,
@@ -287,11 +287,11 @@ def test_umowa_z_data_i_bezterminowa_naraz_jest_odmowa(qtbot, przygotuj, monkeyp
     assert _zapytanie(sciezka_bazy, "SELECT count(*) FROM umowa") == [(0,)]
 
 
-def test_skan_umowy_trafia_do_rejestru_dokumentow(qtbot, przygotuj, monkeypatch, tmp_path):
+def test_skan_umowy_trafia_do_rejestru_dokumentow(qtbot, przygotuj, pomost_zadan, monkeypatch, tmp_path):
     cfg, watek, sciezka_bazy = przygotuj()
     ekran = EkranDokumenty(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran, 0)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran, 0)
 
     skan = tmp_path / "umowa-skan.pdf"
     skan.write_bytes(b"%PDF-1.4\n%skan testowy\n%%EOF\n")
@@ -324,7 +324,7 @@ def test_skan_umowy_trafia_do_rejestru_dokumentow(qtbot, przygotuj, monkeypatch,
     assert encja_id == _zapytanie(sciezka_bazy, "SELECT id FROM umowa")[0][0]
 
 
-def test_zamkniecie_zaznaczonej_umowy_zmienia_tylko_te_umowe(qtbot, przygotuj, monkeypatch):
+def test_zamkniecie_zaznaczonej_umowy_zmienia_tylko_te_umowe(qtbot, przygotuj, pomost_zadan, monkeypatch):
     """Dwie umowy, zaznaczona jest druga (wiersz 1). Zamknięcie ma zmienić tylko ją. Gdyby `_zaznaczona_umowa`
     zwracała zawsze wiersz 0, zamknięta byłaby POL-1, a testy z jedną umową tego nie wykryją."""
     cfg, watek, sciezka_bazy = przygotuj(z_umowa=True)
@@ -343,7 +343,7 @@ def test_zamkniecie_zaznaczonej_umowy_zmienia_tylko_te_umowe(qtbot, przygotuj, m
     conn.close()
     ekran = EkranDokumenty(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran, 2)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran, 2)
 
     ekran._tabela_umow.selectRow(1)
     assert ekran._przycisk_umowa_zamknij.isEnabled()
@@ -362,11 +362,11 @@ def test_zamkniecie_zaznaczonej_umowy_zmienia_tylko_te_umowe(qtbot, przygotuj, m
     assert zamkniecia[1][1] is not None
 
 
-def test_zamkniecie_umowy_zapisuje_dzien_i_wpis_dziennika(qtbot, przygotuj, monkeypatch):
+def test_zamkniecie_umowy_zapisuje_dzien_i_wpis_dziennika(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_umowa=True)
     ekran = EkranDokumenty(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran, 1)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran, 1)
 
     ekran._tabela_umow.selectRow(0)
     assert ekran._przycisk_umowa_zamknij.isEnabled()
@@ -394,11 +394,11 @@ def test_zamkniecie_umowy_zapisuje_dzien_i_wpis_dziennika(qtbot, przygotuj, monk
     assert not ekran._przycisk_umowa_zamknij.isEnabled()
 
 
-def test_zamkniecie_umowy_bez_potwierdzenia_nic_nie_zmienia(qtbot, przygotuj, monkeypatch):
+def test_zamkniecie_umowy_bez_potwierdzenia_nic_nie_zmienia(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_umowa=True)
     ekran = EkranDokumenty(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran, 1)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran, 1)
 
     ekran._tabela_umow.selectRow(0)
     pytania: list[str] = []

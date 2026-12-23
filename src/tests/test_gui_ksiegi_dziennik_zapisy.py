@@ -92,8 +92,10 @@ def _zapytaj(sciezka_bazy: Path, zapytanie: str, parametry: tuple = ()) -> list[
         conn.close()
 
 
-def _czekaj_na_odczyt(qtbot, watek: WatekBazy, ekran: EkranDziennik) -> None:
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=5000):
+def _czekaj_na_odczyt(qtbot, pomost_zadan, ekran: EkranDziennik) -> None:
+    # `odswiez` zleca okresy, a ich wynik zleca dziennik. Czekanie na oba zapobiega temu, by drugi
+    # wynik został w kolejce i wrócił w trakcie kolejnego oczekiwania.
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_OKRESY, ekran_modul._POL_DZIENNIK, timeout=5000):
         ekran.odswiez()
     qtbot.waitUntil(lambda: ekran._przycisk_odswiez.isEnabled(), timeout=5000)
 
@@ -198,11 +200,11 @@ def test_dekret_otwiera_sie_z_naglowkiem_i_pierwszymi_pozycjami_bez_resize(qtbot
 # --- ekran: zapisy przez WatekBazy ---
 
 
-def test_zaksieguj_dekret_z_okna_zapisuje_zapisy(qtbot, przygotuj, monkeypatch):
+def test_zaksieguj_dekret_z_okna_zapisuje_zapisy(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     dekrety_przed = _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0]
 
     _formularz_dekretu_zaakceptowany(
@@ -226,11 +228,11 @@ def test_zaksieguj_dekret_z_okna_zapisuje_zapisy(qtbot, przygotuj, monkeypatch):
     ) == [("130", "Wn", 10000), ("700", "Ma", 10000)]
 
 
-def test_niezbilansowany_dekret_odmawia_bez_zapisu(qtbot, przygotuj, monkeypatch):
+def test_niezbilansowany_dekret_odmawia_bez_zapisu(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     dekrety_przed = _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0]
 
     _formularz_dekretu_zaakceptowany(
@@ -256,7 +258,7 @@ def test_niezbilansowany_dekret_odmawia_bez_zapisu(qtbot, przygotuj, monkeypatch
     ids=["os_error", "runtime_jako_baza_error"],
 )
 def test_blad_eksportu_po_zapisie_nie_otwiera_formularza_drugi_raz(
-    qtbot, przygotuj, monkeypatch, wyjatek_eksportu
+    qtbot, przygotuj, pomost_zadan, monkeypatch, wyjatek_eksportu
 ):
     """Dekret zapisany, a eksport po zapisie pada (plik otwarty w Excelu). Dekret jest w dzienniku raz, a formularz
     się nie otwiera ponownie: drugie OK zaksięgowałoby ten sam dekret drugi raz. Komunikat każe sprawdzić dziennik.
@@ -264,7 +266,7 @@ def test_blad_eksportu_po_zapisie_nie_otwiera_formularza_drugi_raz(
     cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     dekrety_przed = _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0]
 
     otwarcia: list[int] = []
@@ -298,11 +300,11 @@ def test_blad_eksportu_po_zapisie_nie_otwiera_formularza_drugi_raz(
     assert ekran._ostatnia_proba is None
 
 
-def test_storno_zaznaczonego_dekretu_zapisuje_storno(qtbot, przygotuj, monkeypatch):
+def test_storno_zaznaczonego_dekretu_zapisuje_storno(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     assert ekran._przycisk_storno.isEnabled() is False  # nic nie zaznaczono
     # Wiersz 0 to bilans otwarcia; storno idzie z trzeciego wiersza (Faktura zakupu z 2026-04-05).
     ekran._tabela.selectRow(2)
@@ -331,13 +333,13 @@ def test_storno_zaznaczonego_dekretu_zapisuje_storno(qtbot, przygotuj, monkeypat
     ) == [("402", "Wn", -40000), ("222", "Wn", -9200), ("210.2222222222", "Ma", -49200)]
 
 
-def test_uzupelnij_dowod_zaznaczonego_dekretu_zapisuje_pola(qtbot, przygotuj, monkeypatch):
+def test_uzupelnij_dowod_zaznaczonego_dekretu_zapisuje_pola(qtbot, przygotuj, pomost_zadan, monkeypatch):
     """Przycisk „Uzupełnij dowód…” jest aktywny przy zaznaczonym dekrecie i zapisuje numer, datę i typ przez
     `polecenia.uzupelnij_dowod_dekretu`. Kwoty dekretu zostają bez zmian (tabela uzupełnień ma jeden wiersz)."""
     cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     assert ekran._przycisk_dowod.isEnabled() is False  # nic nie zaznaczono
     ekran._tabela.selectRow(0)
     assert ekran._przycisk_dowod.isEnabled()
@@ -370,7 +372,7 @@ def test_storno_z_okna_zdalnego_idzie_z_potwierdzeniem(qtbot, przygotuj, pomost_
     try:
         ekran = EkranDziennik(cfg, watek)
         qtbot.addWidget(ekran)
-        _czekaj_na_odczyt(qtbot, watek, ekran)
+        _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
         ekran._tabela.selectRow(0)
         _formularz_zaakceptowany(monkeypatch, {"data_zaksiegowania_tekst": f"{ROK}-06-30", "opis_storna": "Storno zdalne"})
         komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
@@ -448,7 +450,7 @@ def test_rozrachunki_z_okna_zdalnego_pokazuja_dane_z_kopii(qtbot, przygotuj, pom
     try:
         ekran = EkranDziennik(cfg, watek)
         qtbot.addWidget(ekran)
-        _czekaj_na_odczyt(qtbot, watek, ekran)
+        _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
         # Okno pokazuje listę w dialogu z przewijanym polem tylko do odczytu; test czyta tekst z tego pola.
         teksty: list[str] = []
         monkeypatch.setattr(
@@ -469,16 +471,16 @@ def test_rozrachunki_z_okna_zdalnego_pokazuja_dane_z_kopii(qtbot, przygotuj, pom
     assert "Nie ma zapisów do rozliczenia." not in tekst
 
 
-def test_bilans_otwarcia_bez_okresu_nie_jest_dostepny(qtbot, przygotuj):
+def test_bilans_otwarcia_bez_okresu_nie_jest_dostepny(qtbot, przygotuj, pomost_zadan):
     cfg, watek, _sciezka = przygotuj(z_ksiegami=False)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     assert ekran._przycisk_bilans.isEnabled() is False
     assert ekran._przycisk_zaksieguj.isEnabled() is False
 
 
-def test_stawka_bilansowa_zapisuje_sie_w_skladniku(qtbot, przygotuj, monkeypatch):
+def test_stawka_bilansowa_zapisuje_sie_w_skladniku(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
     conn = db.polacz(sciezka_bazy)
     conn.execute(
@@ -491,7 +493,7 @@ def test_stawka_bilansowa_zapisuje_sie_w_skladniku(qtbot, przygotuj, monkeypatch
 
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     _formularz_zaakceptowany(monkeypatch, {"srodek_trwaly_id_tekst": str(srodek_id), "stawka_tekst": "0,30"})
     komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
     ekran.stawka()
@@ -519,32 +521,32 @@ def _otworz_drugi_okres(sciezka_bazy: Path) -> None:
         conn.close()
 
 
-def test_bilans_otwarcia_w_pierwszym_okresie_jest_dostepny(qtbot, przygotuj):
+def test_bilans_otwarcia_w_pierwszym_okresie_jest_dostepny(qtbot, przygotuj, pomost_zadan):
     cfg, watek, _sciezka = przygotuj(z_ksiegami=True)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     assert ekran._przycisk_bilans.isEnabled() is True
 
 
-def test_bilans_otwarcia_w_drugim_okresie_jest_wylaczony(qtbot, przygotuj):
+def test_bilans_otwarcia_w_drugim_okresie_jest_wylaczony(qtbot, przygotuj, pomost_zadan):
     """Pokazany okres to ostatni (2027), a nie pierwszy: przycisk bilansu jest wyłączony, zapisy zostają."""
     cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
     _otworz_drugi_okres(sciezka_bazy)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     assert ekran._przycisk_bilans.isEnabled() is False
     assert ekran._przycisk_zaksieguj.isEnabled() is True
 
 
-def test_odmowa_dekretu_otwiera_formularz_z_tymi_samymi_wartosciami(qtbot, przygotuj, monkeypatch):
+def test_odmowa_dekretu_otwiera_formularz_z_tymi_samymi_wartosciami(qtbot, przygotuj, pomost_zadan, monkeypatch):
     """Użytkownik wpisuje dekret 100,00 Wn i 90,00 Ma. Usługa odmawia (niezbilansowany, różnica 10,00).
     Formularz nie zamyka się bez śladu: wraca z tymi samymi polami i pozycjami, żeby poprawić jedną kwotę."""
     cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     pozycje_zle = [
         {"konto": "130", "strona": "Wn", "kwota": "100,00", "opis": ""},
         {"konto": "700", "strona": "Ma", "kwota": "90,00", "opis": ""},
@@ -575,13 +577,13 @@ def test_odmowa_dekretu_otwiera_formularz_z_tymi_samymi_wartosciami(qtbot, przyg
     assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0] == dekrety_przed
 
 
-def test_odmowa_bilansu_otwiera_formularz_z_tymi_samymi_wartosciami(qtbot, przygotuj, monkeypatch):
+def test_odmowa_bilansu_otwiera_formularz_z_tymi_samymi_wartosciami(qtbot, przygotuj, pomost_zadan, monkeypatch):
     """Bilans 130 Wn 100,00 i 800 Ma 90,00: usługa odmawia, różnica 10,00. Formularz wraca z pozycjami."""
     cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=False)
     _otworz_okres_pierwszy(sciezka_bazy)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     pozycje_zle = [
         {"konto": "130", "strona": "Wn", "kwota": "100,00"},
         {"konto": "800", "strona": "Ma", "kwota": "90,00"},
@@ -609,7 +611,7 @@ def test_odmowa_bilansu_otwiera_formularz_z_tymi_samymi_wartosciami(qtbot, przyg
     assert pozycje == pozycje_zle
 
 
-def test_bilans_otwarcia_w_pierwszym_okresie_zapisuje_zapisy(qtbot, przygotuj, monkeypatch):
+def test_bilans_otwarcia_w_pierwszym_okresie_zapisuje_zapisy(qtbot, przygotuj, pomost_zadan, monkeypatch):
     """Udany bilans z okna: 130 Wn i 800 Ma po 5000,00 zł (500 000 groszy na każdej stronie). Dekret ma
     rodzaj `bilans_otwarcia`, datę pierwszego dnia okresu i opis z formularza. Program nie wpisuje kont ani
     kwot za użytkownika, więc zapisy muszą wyjść dokładnie z pozycji formularza."""
@@ -617,7 +619,7 @@ def test_bilans_otwarcia_w_pierwszym_okresie_zapisuje_zapisy(qtbot, przygotuj, m
     _otworz_okres_pierwszy(sciezka_bazy)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     _formularz_dekretu_zaakceptowany(
         monkeypatch,
         {"opis_bilansu": "Bilans testowy"},
