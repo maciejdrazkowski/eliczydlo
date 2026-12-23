@@ -1408,9 +1408,10 @@ def test_waga_napis_idzie_w_rodzaju_slowa_waga(waga, napis):
 def test_zdanie_o_okresie_cytuje_nazwe_zamiast_wplatac_ja_w_zdanie(nazwa, zdanie):
     """Nazwa okresu to tekst wpisany przez użytkownika. Wplecona w zdanie bez cudzysłowu
     daje „Okres Rok obrotowy 2026 zaczyna się”, czyli zdanie nie po polsku."""
-    brak = skrzynka._brak_metody_vat_jpk_kr_pd(nazwa)
+    brak = skrzynka._brak_metody_vat_jpk_kr_pd(nazwa, "Uzupełnij kartotekę.")
     assert brak.zdanie.startswith(zdanie)
     assert brak.tytul == f"Nie wiadomo, czy okres „{nazwa}” ma przesłać JPK_KR_PD"
+    assert brak.naprawa == "Uzupełnij kartotekę."
 
 
 def test_config_bez_ksef_nie_ma_pozycji_certyfikatu(tmp_path):
