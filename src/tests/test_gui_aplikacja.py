@@ -169,7 +169,7 @@ def test_config_nieistniejacy_konczy_sie_odmowa_i_ekranem_awaryjnym(
         ekran = _zaloguj_i_zbuduj_ekran_awaryjny(e, sciezka_log)
     qtbot.addWidget(ekran)
 
-    assert "niedostępna" in ekran.windowTitle().lower()
+    assert ekran.windowTitle() == "Brak ustawień programu"
     tresc = sciezka_log.read_text(encoding="utf-8")
     assert "--config wskazuje na nieistniejący plik" in tresc
 

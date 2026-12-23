@@ -9,12 +9,15 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+import re
 import sqlite3
 from datetime import date
 
 import pytest
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QLabel, QTextEdit
 
+from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import ZMIENNA_ZALOZ_NOWA_BAZE_MIMO_SLADOW
 from eliczydlo.gui.ekran_awaryjny import _KROKI_ODTWORZENIA, EkranAwaryjny, _rozpoznaj_przyczyne
@@ -145,3 +148,127 @@ def test_zablokowana_baza_nie_jest_opisana_jako_uszkodzona():
     opis = _rozpoznaj_przyczyne(sqlite3.OperationalError("database is locked"))
     assert "uszkodzon" not in opis
     assert "zablokowany" in opis
+
+
+def _napisy_roli(ekran: EkranAwaryjny, rola: str) -> list[str]:
+    return [
+        etykieta.text()
+        for etykieta in ekran.findChildren(QLabel)
+        if etykieta.property("rola") == rola
+    ]
+
+
+def _tekst_krokow(ekran: EkranAwaryjny) -> str:
+    return "\n".join(pole.toPlainText() for pole in ekran.findChildren(QTextEdit))
+
+
+def test_brak_pliku_ustawien_mowi_ze_program_nie_ma_jeszcze_ustawien(qtbot, tmp_path, monkeypatch):
+    """Brak config.toml to pierwszy start, a nie niedostępna baza. Odmowy idą z prawdziwego
+    `core.config.wczytaj` w obu drogach, które wskazują brakujący plik (zmienna i flaga),
+    więc test sprawdza też kody, po których ekran rozpoznaje brak pliku."""
+    brakujacy = tmp_path / "nie-ma" / "config.toml"
+    monkeypatch.setenv(core_config.ZMIENNA_SRODOWISKOWA_CONFIG, str(brakujacy))
+    with pytest.raises(KonfiguracjaError) as zmienna:
+        core_config.wczytaj()
+    with pytest.raises(KonfiguracjaError) as flaga:
+        core_config.wczytaj(sciezka_config=brakujacy)
+
+    for odmowa in (zmienna.value, flaga.value):
+        ekran = EkranAwaryjny(odmowa, tmp_path / "gui.log")
+        qtbot.addWidget(ekran)
+
+        assert ekran.windowTitle() == "Brak ustawień programu"
+        assert _napisy_roli(ekran, "pusty-stan-naglowek") == [
+            "Aplikacja nie może wystartować — program nie ma jeszcze ustawień."
+        ]
+        tekst = _tekst_krokow(ekran)
+        assert "Jak zacząć:" in [etykieta.text() for etykieta in ekran.findChildren(QLabel)]
+        assert "Załóż nowy podmiot" in tekst
+        assert "Wskaż istniejący config.toml" in tekst
+        # Kroki odtworzenia bazy nie mają tu nic do roboty.
+        assert "dane/eksport" not in tekst
+        assert "eliczydlo.db" not in tekst
+        assert ekran.przycisk_nowy.text() == "Załóż nowy podmiot…"
+        assert ekran.przycisk_wskaz.text() == "Wskaż istniejący config.toml…"
+
+
+def test_niedostepna_baza_zostaje_przy_swoim_naglowku_i_krokach(qtbot, tmp_path):
+    ekran = EkranAwaryjny(sqlite3.DatabaseError("file is not a database"), tmp_path / "gui.log")
+    qtbot.addWidget(ekran)
+
+    assert ekran.windowTitle() == "Baza danych niedostępna"
+    assert _napisy_roli(ekran, "pusty-stan-naglowek") == [
+        "Aplikacja nie może wystartować — baza danych jest niedostępna."
+    ]
+    tekst = _tekst_krokow(ekran)
+    assert "dane/eksport" in tekst
+    assert "Załóż nowy podmiot" not in tekst
+    assert not hasattr(ekran, "przycisk_nowy")
+    # Tekst dla użytkownika nie odsyła do gita: eksport to pliki, które człowiek otwiera.
+    assert not re.search(r"\bgit", tekst, re.IGNORECASE)
+
+
+def test_zepsuty_config_nie_jest_opisany_jako_brak_ustawien(qtbot, tmp_path):
+    """Plik, który istnieje, ale nie jest TOML-em, ma być poprawiony, a nie zastąpiony nowym
+    podmiotem: nie może dostać nagłówka o braku ustawień."""
+    odmowa = KonfiguracjaError("Nie da się odczytać config.toml", kod="konfiguracja.zly_toml")
+    ekran = EkranAwaryjny(odmowa, tmp_path / "gui.log")
+    qtbot.addWidget(ekran)
+
+    assert ekran.windowTitle() != "Brak ustawień programu"
+    naglowki = _napisy_roli(ekran, "pusty-stan-naglowek")
+    assert all("nie ma jeszcze ustawień" not in naglowek for naglowek in naglowki)
+
+
+def test_zly_toml_prawdziwa_odmowa_daje_ekran_bledu_configu(qtbot, tmp_path):
+    """Prawdziwa odmowa `konfiguracja.zly_toml` z `core.config.wczytaj`. Błąd jest w
+    config.toml, więc ekran ma własny tytuł i kroki: nie oferuje założenia podmiotu
+    i nie każe odtwarzać bazy."""
+    plik = tmp_path / "config.toml"
+    plik.write_text('[firma]\nnazwa = "Testowa\n', encoding="utf-8")
+    with pytest.raises(KonfiguracjaError) as odmowa:
+        core_config.wczytaj(sciezka_config=plik)
+    assert odmowa.value.kod == "konfiguracja.zly_toml"
+
+    ekran = EkranAwaryjny(odmowa.value, tmp_path / "gui.log")
+    qtbot.addWidget(ekran)
+
+    assert ekran.windowTitle() == "Błąd w config.toml"
+    assert _napisy_roli(ekran, "pusty-stan-naglowek") == [
+        "Aplikacja nie może wystartować — config.toml zawiera błąd."
+    ]
+    assert str(plik) in _rozpoznaj_przyczyne(odmowa.value)
+    etykiety = [etykieta.text() for etykieta in ekran.findChildren(QLabel)]
+    assert "Co poprawić:" in etykiety
+    assert "Jak zacząć:" not in etykiety
+    assert "Kroki odtworzenia:" not in etykiety
+    tekst = _tekst_krokow(ekran)
+    assert "Nie ruszaj bazy i nie przywracaj kopii." in tekst
+    assert "dane/eksport" not in tekst
+    assert "Załóż nowy podmiot" not in tekst
+    assert not hasattr(ekran, "przycisk_nowy")
+    assert not hasattr(ekran, "przycisk_wskaz")
+
+
+def test_brak_config_prawdziwa_odmowa_z_szukania_w_gore_daje_pierwszy_start(qtbot, tmp_path):
+    """Prawdziwa odmowa `konfiguracja.brak_pliku` z `znajdz_katalog_glowny(start=tmp_path)`.
+    Kroki mówią o zmiennej ELICZYDLO_CONFIG, o pustym katalogu, o przycisku uruchomienia
+    i o tym, żeby przy już działającym programie nie zakładać nowego podmiotu."""
+    with pytest.raises(KonfiguracjaError) as odmowa:
+        core_config.znajdz_katalog_glowny(start=tmp_path)
+    assert odmowa.value.kod == "konfiguracja.brak_pliku"
+
+    ekran = EkranAwaryjny(odmowa.value, tmp_path / "gui.log")
+    qtbot.addWidget(ekran)
+
+    assert ekran.windowTitle() == "Brak ustawień programu"
+    assert "Nie znaleziono config.toml" in _rozpoznaj_przyczyne(odmowa.value)
+    assert ekran.przycisk_uruchom.text() == "Uruchom program z tym configiem"
+    tekst = _tekst_krokow(ekran)
+    assert "tylko na to uruchomienie" in tekst
+    assert "ELICZYDLO_CONFIG" in tekst
+    assert "pytanie o pusty katalog" in tekst
+    assert "„Uruchom program z tym configiem”" in tekst
+    assert "nie zakładaj nowego podmiotu" in tekst
+    assert "przywróć config.toml" in tekst
+    assert "dane/eksport" not in tekst
