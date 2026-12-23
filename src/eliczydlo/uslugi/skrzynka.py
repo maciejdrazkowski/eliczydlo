@@ -596,9 +596,9 @@ def _pozycje_zamkniecia_przed_likwidacja(
             identyfikator=f"termin:zamkniecie-okresu-przed-likwidacja:{okres.id}",
             kategoria="Terminy",
             waga="Wysoki" if dni <= DNI_TERMIN_PILNY else "Niski",
-            tytul=f"Zamknięcie okresu {okres.nazwa} przed likwidacją",
+            tytul=f"Zamknięcie okresu „{okres.nazwa}” przed likwidacją",
             zdanie=(
-                f"Okres {okres.nazwa} kończy się dniem przed otwarciem likwidacji i jest nadal otwarty; "
+                f"Okres „{okres.nazwa}” kończy się dniem przed otwarciem likwidacji i jest nadal otwarty; "
                 "zamknięcie (przeksięgowanie wyniku i pieczęć) to osobna czynność, a termin to 3 miesiące "
                 "od otwarcia (UoR art. 12 ust. 2 pkt 6)."
             ),
@@ -1123,7 +1123,7 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
         identyfikator="termin:zaliczki-cit-po-terminie",
         tytul="Brak kolejnej zaliczki CIT w tym okresie obrotowym",
         zdanie=(
-            f"Okres obrotowy {nazwa_okresu} nie ma już zaliczki CIT, której "
+            f"Okres obrotowy „{nazwa_okresu}” nie ma już zaliczki CIT, której "
             "termin by nie minął — rozliczenie okresu zamyka CIT-8."
         ),
         cel_nawigacji="Podatek CIT",
@@ -1715,9 +1715,9 @@ def _czy_jpk_v7m(cfg: Konfiguracja, conn: sqlite3.Connection, okres: ksiegi_mode
 def _brak_metody_vat_jpk_kr_pd(nazwa_okresu: str) -> _BrakTerminu:
     return _BrakTerminu(
         identyfikator=f"termin:jpk-kr-pd-metoda-vat:{nazwa_okresu}",
-        tytul=f"Nie wiadomo, czy okres {nazwa_okresu} ma przesłać JPK_KR_PD",
+        tytul=f"Nie wiadomo, czy okres „{nazwa_okresu}” ma przesłać JPK_KR_PD",
         zdanie=(
-            f"Okres {nazwa_okresu} zaczyna się w 2026 r. Przesłanie ksiąg (JPK_KR_PD) "
+            f"Okres „{nazwa_okresu}” zaczyna się w 2026 r. Przesłanie ksiąg (JPK_KR_PD) "
             "dotyczy spółki w tym okresie tylko wtedy, gdy płaci VAT miesięcznie "
             "(JPK_V7M, art. 66 ust. 2 pkt 2 ustawy z 29.10.2021 w brzmieniu DU/2023/1059). "
             "Profil podatkowy tego nie rozstrzyga, więc program nie wpisuje terminu."
@@ -1768,7 +1768,7 @@ def _terminy_jpk_kr_pd(
         rok_t = okres.data_do.year + (1 if okres.data_do.month > 5 else 0)
         miesiac_t = (okres.data_do.month + 7 - 1) % 12 + 1
         opis = (
-            f"JPK_KR_PD za okres obrotowy {okres.nazwa}: przesłanie ksiąg do "
+            f"JPK_KR_PD za okres obrotowy „{okres.nazwa}”: przesłanie ksiąg do "
             "urzędu skarbowego (art. 9 ust. 1c ustawy o CIT)"
         )
         if rejestr_regul.zwolnienie_na_dzien(rejestr_regul.KSIEGI_ST_CIT_ZWOLNIENIE, okres.data_od):

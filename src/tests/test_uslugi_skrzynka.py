@@ -1396,3 +1396,18 @@ def test_waga_napis_idzie_w_rodzaju_slowa_waga(waga, napis):
     )
     assert pozycja.waga_napis == napis
     assert pozycja.waga == waga
+
+
+@pytest.mark.parametrize(
+    ("nazwa", "zdanie"),
+    [
+        ("2026", "Okres „2026” zaczyna się w 2026 r."),
+        ("Rok obrotowy 2026", "Okres „Rok obrotowy 2026” zaczyna się w 2026 r."),
+    ],
+)
+def test_zdanie_o_okresie_cytuje_nazwe_zamiast_wplatac_ja_w_zdanie(nazwa, zdanie):
+    """Nazwa okresu to tekst wpisany przez użytkownika. Wplecona w zdanie bez cudzłowu
+    daje „Okres Rok obrotowy 2026 zaczyna się”, czyli zdanie nie po polsku."""
+    brak = skrzynka._brak_metody_vat_jpk_kr_pd(nazwa)
+    assert brak.zdanie.startswith(zdanie)
+    assert brak.tytul == f"Nie wiadomo, czy okres „{nazwa}” ma przesłać JPK_KR_PD"

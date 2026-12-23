@@ -576,7 +576,7 @@ def test_jpk_kr_pd_v7m_2026_termin_przesuniety_na_poniedzialek(spolka: Podmiot) 
     # Ręcznie: okres 2026 kończy się 31.12.2026, koniec 7. miesiąca to 31.07.2027
     # (sobota), więc przesunięcie na poniedziałek 2.08.2027 (art. 12 Ordynacji podatkowej).
     _profil_vat_spolki(spolka, "miesieczna")
-    assert _terminy_jpk_kr_pd(spolka) == [(date(2027, 8, 2), "JPK_KR_PD za okres obrotowy 2026")]
+    assert _terminy_jpk_kr_pd(spolka) == [(date(2027, 8, 2), "JPK_KR_PD za okres obrotowy „2026”")]
 
 
 def test_jpk_kr_pd_kwartalna_2026_bez_terminu_a_2027_do_31_07_2028(spolka: Podmiot) -> None:
@@ -591,7 +591,7 @@ def test_jpk_kr_pd_kwartalna_2026_bez_terminu_a_2027_do_31_07_2028(spolka: Podmi
         data_do=date(2027, 12, 31),
     )
     osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
-    assert _terminy_jpk_kr_pd(spolka) == [(date(2028, 7, 31), "JPK_KR_PD za okres obrotowy 2027")]
+    assert _terminy_jpk_kr_pd(spolka) == [(date(2028, 7, 31), "JPK_KR_PD za okres obrotowy „2027”")]
 
 
 def test_jpk_kr_pd_za_2026_zostaje_z_dopiskiem_o_zwolnieniu_z_ewidencji_st(spolka: Podmiot) -> None:
