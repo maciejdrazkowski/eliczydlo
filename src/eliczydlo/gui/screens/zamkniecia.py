@@ -314,7 +314,7 @@ def _nowa_tabela_pozycji_remanentu() -> QTableWidget:
     # przywracamy jawnie domyślne zachowanie Qt.
     tabela.setEditTriggers(QAbstractItemView.EditTrigger.AllEditTriggers)
     tabela.horizontalHeader().setSectionResizeMode(
-        _INDEKS_REM_NAZWA, QHeaderView.ResizeMode.Stretch
+        _INDEKS_REM_NAZWA, QHeaderView.ResizeMode.ResizeToContents
     )
     return tabela
 
@@ -726,7 +726,7 @@ class EkranZamkniecia(QWidget):
         naglowek_miesiac = self._tabela_miesiac.horizontalHeader()
         naglowek_miesiac.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_miesiac.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_miesiac.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_miesiac.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
 
         # Rok bez żadnego wpisu KPIR (`_pokaz_miesiace`
         # z pustą listą) nie pokazuje szarego zdania NAD
@@ -767,7 +767,7 @@ class EkranZamkniecia(QWidget):
         zastosuj_wyglad_tabeli(self._tabela_rok)
         self._tabela_rok.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         naglowek_rok = self._tabela_rok.horizontalHeader()
-        naglowek_rok.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        naglowek_rok.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_rok.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
 
         self._werdykt_rok = QLabel()

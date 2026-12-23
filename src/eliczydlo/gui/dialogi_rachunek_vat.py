@@ -270,8 +270,9 @@ class DialogRachunekVat(QDialog):
         tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         tabela.verticalHeader().setVisible(False)
+        # Bez kolumny rozciągania: rozciągnięta ostatnia kolumna mogłaby zwinąć się do zera
+        # w wąskim oknie. Nadmiar przewija się w bok, jak w Historii.
         tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        tabela.horizontalHeader().setStretchLastSection(True)
         return tabela
 
     # --- odczyt i stan -------------------------------------------------

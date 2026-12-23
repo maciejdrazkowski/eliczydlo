@@ -295,7 +295,7 @@ class PrzerwaneWysylkiDialog(QDialog):
         self._tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela.horizontalHeader().setSectionResizeMode(
-            3, QHeaderView.ResizeMode.Stretch
+            3, QHeaderView.ResizeMode.ResizeToContents
         )
 
         # Stan 6 — zdanie zamiast okna błędu. Osobne od `_etykieta_status`,

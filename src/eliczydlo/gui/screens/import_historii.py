@@ -67,9 +67,6 @@ _NAGLOWKI_REJESTRU = (
     "Waluta",
 )
 
-_ROZCIAGANA_PODGLAD = 8
-_ROZCIAGANA_REJESTR = 3
-
 _PODPISEK = (
     "Podgląd czyta pliki i rejestr, niczego nie zapisuje. Duplikat (ten sam plik "
     "już w rejestrze) zostaje przy zatwierdzeniu pominięty; ten sam numer, nabywca "
@@ -78,16 +75,17 @@ _PODPISEK = (
 )
 
 
-def _tabela(naglowki: tuple[str, ...], rozciagana: int) -> QTableWidget:
+def _tabela(naglowki: tuple[str, ...]) -> QTableWidget:
     tabela = QTableWidget(0, len(naglowki))
     tabela.setHorizontalHeaderLabels(naglowki)
     tabela.verticalHeader().setVisible(False)
     tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
     tabela.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-    naglowek = tabela.horizontalHeader()
-    naglowek.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-    naglowek.setSectionResizeMode(rozciagana, QHeaderView.ResizeMode.Stretch)
+    # `zastosuj_wyglad_tabeli` ustawia tryb WSZYSTKICH sekcji, więc idzie PRZED trybem kolumn.
     zastosuj_wyglad_tabeli(tabela)
+    # Bez kolumny rozciągania: każda kolumna ma szerokość swojej treści, a nadmiar przewija się w bok.
+    # Rozciągnięta kolumna zwijałaby się do zera w wąskim panelu, jak w Historii.
+    tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
     return tabela
 
 
@@ -129,9 +127,9 @@ class EkranImportHistorii(QWidget):
 
         self._etykieta_podglad = QLabel("Podglądu nie ma — wybierz pliki.")
         self._etykieta_podglad.setWordWrap(True)
-        self._tabela_podglad = _tabela(_NAGLOWKI_PODGLADU, _ROZCIAGANA_PODGLAD)
+        self._tabela_podglad = _tabela(_NAGLOWKI_PODGLADU)
         self._etykieta_rejestr = QLabel("Rejestr: —")
-        self._tabela_rejestr = _tabela(_NAGLOWKI_REJESTRU, _ROZCIAGANA_REJESTR)
+        self._tabela_rejestr = _tabela(_NAGLOWKI_REJESTRU)
 
         self._tresc = QWidget()
         uklad_tresci = QVBoxLayout(self._tresc)

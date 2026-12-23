@@ -1124,7 +1124,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._tabela_umow.setMinimumHeight(200)
         self._tabela_umow.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela_umow.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.Stretch
+            0, QHeaderView.ResizeMode.ResizeToContents
         )
         self._tabela_umow.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
@@ -1133,7 +1133,7 @@ class EkranKartotekaPlacowa(QWidget):
         zastosuj_wyglad_tabeli(self._tabela_stop)
         self._tabela_stop.setMinimumHeight(200)
         self._tabela_stop.horizontalHeader().setSectionResizeMode(
-            3, QHeaderView.ResizeMode.Stretch
+            3, QHeaderView.ResizeMode.ResizeToContents
         )
 
         self._werdykt_umow = QLabel()

@@ -217,13 +217,13 @@ _ROZNICE_PUSTE = (
 )
 
 
-def _nowa_tabela(naglowki: tuple[str, ...], kolumna_rozciagliwa: int) -> QTableWidget:
+def _nowa_tabela(naglowki: tuple[str, ...]) -> QTableWidget:
     tabela = QTableWidget(0, len(naglowki))
     tabela.setHorizontalHeaderLabels(naglowki)
     zastosuj_wyglad_tabeli(tabela)
-    tabela.horizontalHeader().setSectionResizeMode(
-        kolumna_rozciagliwa, QHeaderView.ResizeMode.Stretch
-    )
+    # Każda kolumna ma szerokość treści, a nadmiar przewija się w bok. Kolumna rozciągana
+    # w wąskim panelu zwijałaby się do zera, a wraz z nią jej treść.
+    tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
     return tabela
 
 
@@ -348,7 +348,7 @@ class EkranCit(QWidget):
         self._stos_profil.addWidget(self._panel_profil)
         self._stos_profil.addWidget(self._pusty_profil)
 
-        self._tabela_historia = _nowa_tabela(_NAGLOWKI_HISTORIA, kolumna_rozciagliwa=4)
+        self._tabela_historia = _nowa_tabela(_NAGLOWKI_HISTORIA)
 
         self._przycisk_odswiez_profil = QPushButton("Odśwież")
         self._przycisk_odswiez_profil.clicked.connect(self.odswiez_profil)
@@ -487,7 +487,7 @@ class EkranCit(QWidget):
         self._lista_okresow_roznice = QComboBox()
         self._lista_okresow_roznice.addItem(_NAPIS_OKRES_PUSTY, None)
         self._lista_okresow_roznice.currentIndexChanged.connect(self._okres_roznice_zmieniony)
-        self._tabela_roznice = _nowa_tabela(_NAGLOWKI_ROZNICE, kolumna_rozciagliwa=4)
+        self._tabela_roznice = _nowa_tabela(_NAGLOWKI_ROZNICE)
         self._pusty_roznice = PustyStan(
             stan=STAN_INFORMACJA,
             ilustracja="pusty-dokumenty",
@@ -1040,7 +1040,7 @@ class EkranCit(QWidget):
         self._przycisk_wydruk_roczne.setEnabled(False)
         self._przycisk_wydruk_roczne.clicked.connect(self._zapisz_wydruk_roczne)
         self._panel_roczne = PanelSzczegolow()
-        self._tabela_roczne = _nowa_tabela(_NAGLOWKI_ROCZNE, kolumna_rozciagliwa=1)
+        self._tabela_roczne = _nowa_tabela(_NAGLOWKI_ROCZNE)
 
         naglowek_roczne = RzadZawijany()
         tytul_roczne = QLabel("Zestawienie roczne (dane do CIT-8)")
@@ -1281,7 +1281,7 @@ class EkranCit(QWidget):
         self._etykieta_zaliczki_bez_okresu = QLabel(_ZALICZKI_BEZ_OKRESU_CZYTANIE)
         self._etykieta_zaliczki_bez_okresu.setProperty("rola", "podpis")
         self._etykieta_zaliczki_bez_okresu.setWordWrap(True)
-        self._tabela_zaliczek_bez_okresu = _nowa_tabela(_NAGLOWKI_ZALICZKI_BEZ_OKRESU, kolumna_rozciagliwa=3)
+        self._tabela_zaliczek_bez_okresu = _nowa_tabela(_NAGLOWKI_ZALICZKI_BEZ_OKRESU)
         self._tabela_zaliczek_bez_okresu.itemSelectionChanged.connect(self._zaliczka_zaznaczona)
 
         # Okres wybiera właściciel z listy tej wpłaty; pozycja „nie wybrano” jest pierwsza.

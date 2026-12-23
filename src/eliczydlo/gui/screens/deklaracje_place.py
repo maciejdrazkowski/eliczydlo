@@ -199,7 +199,7 @@ class EkranDeklaracjePlace(QWidget):
         # Zaznaczony wiersz to osoba, dla której przycisk zapisze PIT-11, więc zaznaczenie jest pojedyncze i całe.
         self._tabela_pit11.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela_pit11.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self._tabela_pit11.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._tabela_pit11.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
 
         self._przycisk_zapisz = QPushButton("Zapisz PIT-4R…")
         self._przycisk_zapisz.setProperty("rola", "glowny")

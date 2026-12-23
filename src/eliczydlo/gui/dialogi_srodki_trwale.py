@@ -308,13 +308,13 @@ class PlanOdpisowDialog(QDialog):
         tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         naglowek_tabeli = tabela.horizontalHeader()
         # "Status" (kolumna 2) ma treść zmiennej i czasem długiej
-        # szerokości ("zaksięgowany (kpir_wpis id=N)") — to ona się
-        # rozciąga, "Miesiąc" i "Kwota" dopasowują szerokość do
-        # zawartości. Bez tego "Status" obcinał się w połowie słowa
+        # szerokości ("zaksięgowany (kpir_wpis id=N)"). Każda kolumna
+        # dopasowuje szerokość do zawartości, a nadmiar przewija się w bok:
+        # rozciągnięty "Status" w wąskim oknie zwijał się do zera i ginął.
         #
         naglowek_tabeli.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_tabeli.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_tabeli.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_tabeli.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
 
         for wiersz_nr, pozycja in enumerate(plan):
             tabela.setItem(wiersz_nr, 0, QTableWidgetItem(pozycja.miesiac))

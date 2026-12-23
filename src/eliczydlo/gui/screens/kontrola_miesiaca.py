@@ -106,7 +106,7 @@ class EkranKontrolaMiesiaca(QWidget):
         naglowek_tabeli = self._tabela_problemow.horizontalHeader()
         naglowek_tabeli.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_tabeli.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_tabeli.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_tabeli.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_tabeli.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
 
         self._werdykt = QLabel()

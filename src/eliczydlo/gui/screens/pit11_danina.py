@@ -196,7 +196,7 @@ class EkranPit11Danina(QWidget):
         self._tabela.setHorizontalHeaderLabels(_KOLUMNY)
         zastosuj_wyglad_tabeli(self._tabela)
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self._tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
         self._werdykt_informacji = QLabel()

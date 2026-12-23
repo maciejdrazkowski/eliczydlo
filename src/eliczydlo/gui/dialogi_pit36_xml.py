@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -381,7 +382,7 @@ class PanelXmlPit36(QGroupBox):
         self._tabela_ulg = QTableWidget(0, 3)
         self._tabela_ulg.setObjectName("pit36_ulgi_tabela")
         self._tabela_ulg.setHorizontalHeaderLabels(["Rodzaj", "Nr", "Szczegóły"])
-        self._tabela_ulg.horizontalHeader().setStretchLastSection(True)
+        self._tabela_ulg.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         # W przewijaniu ekranu tabela bez minimum ściska się do kilku pikseli, gdy okno jest niskie.
         self._tabela_ulg.setMinimumHeight(200)
         self._tabela_ulg.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

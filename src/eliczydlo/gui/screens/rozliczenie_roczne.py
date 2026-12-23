@@ -281,9 +281,12 @@ class _FormularzStratyDialog(QDialog):
         return self._wybor is not None and self._wybor.isChecked()
 
 
-def _tabela(kolumny: tuple[str, ...], rozciagana: int) -> QTableWidget:
-    """Tabela tylko do odczytu, wzorem `screens/kontrola_miesiaca.py` —
-    `rozciagana` to indeks kolumny, która ma zabrać resztę szerokości."""
+def _tabela(kolumny: tuple[str, ...]) -> QTableWidget:
+    """Tabela tylko do odczytu, wzorem `screens/kontrola_miesiaca.py`.
+
+    Każda kolumna ma szerokość swojej treści (lub nagłówka, jeśli jest szerszy),
+    a nadmiar przewija się w bok. Kolumna rozciągana zwinęłaby się do zera, gdy dziewięć kolumn
+    strat nie mieści się w panelu, i zabrałaby treść ostatniej kolumny."""
     tabela = QTableWidget(0, len(kolumny))
     tabela.setHorizontalHeaderLabels(list(kolumny))
     # Wygląd wspólny dla wszystkich tabel programu (wiersz 44 px, wyraźny
@@ -293,14 +296,7 @@ def _tabela(kolumny: tuple[str, ...], rozciagana: int) -> QTableWidget:
     # z powrotem, jak przed ujednoliceniem.
     zastosuj_wyglad_tabeli(tabela)
     tabela.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
-    naglowek = tabela.horizontalHeader()
-    for indeks in range(len(kolumny)):
-        naglowek.setSectionResizeMode(
-            indeks,
-            QHeaderView.ResizeMode.Stretch
-            if indeks == rozciagana
-            else QHeaderView.ResizeMode.ResizeToContents,
-        )
+    tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
     return tabela
 
 
@@ -358,7 +354,7 @@ class EkranRozliczenieRoczne(QWidget):
         self._komunikat = QLabel()
         self._komunikat.setWordWrap(True)
 
-        self._tabela_pozycji = _tabela(_KOLUMNY_POZYCJI, rozciagana=3)
+        self._tabela_pozycji = _tabela(_KOLUMNY_POZYCJI)
 
         # Stan „poza zakresem” (stan 4 tego ekranu — rok wcześniejszy
         # niż rozpoczęcie
@@ -391,7 +387,7 @@ class EkranRozliczenieRoczne(QWidget):
         # tego ekranu, nie „Dodaj załącznik" (czynność pomocnicza).
         self._przycisk_przygotuj.setProperty("rola", "glowny")
 
-        self._tabela_brakujacych = _tabela(_KOLUMNY_BRAKUJACYCH, rozciagana=1)
+        self._tabela_brakujacych = _tabela(_KOLUMNY_BRAKUJACYCH)
         self._wskazowka_brakujacych = QLabel(_WSKAZOWKA_REMANENTU)
         self._wskazowka_brakujacych.setWordWrap(True)
 
@@ -417,9 +413,7 @@ class EkranRozliczenieRoczne(QWidget):
         kolumna_lewa.addWidget(grupa_brama)
         kolumna_lewa.addWidget(grupa_brakujacych)
 
-        self._tabela_zalacznikow = _tabela(_KOLUMNY_ZALACZNIKOW, rozciagana=0)
-        # W wąskim panelu kolumna rozciągana zwija się do zera, a to nazwa załącznika: ma szerokość treści.
-        self._tabela_zalacznikow.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self._tabela_zalacznikow = _tabela(_KOLUMNY_ZALACZNIKOW)
         self._pusty_zalaczniki = QLabel(_PUSTE_ZALACZNIKI)
         self._pusty_zalaczniki.setWordWrap(True)
         self._przycisk_zalacznik = QPushButton("⊕ Dodaj załącznik")
@@ -466,7 +460,7 @@ class EkranRozliczenieRoczne(QWidget):
         uklad.addWidget(self._panel_eksportu)
         uklad.addLayout(korpus)
 
-        self._tabela_strat = _tabela(_KOLUMNY_STRAT, rozciagana=8)
+        self._tabela_strat = _tabela(_KOLUMNY_STRAT)
         self._tabela_strat.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._tabela_strat.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._tabela_strat.itemSelectionChanged.connect(self._ustaw_stan_przyciskow)

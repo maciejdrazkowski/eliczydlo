@@ -165,7 +165,7 @@ def test_tabela_problemow_zachowuje_noselection_i_tryby_kolumn(qtbot, watek_goto
     naglowek = tabela.horizontalHeader()
     assert naglowek.sectionResizeMode(0) == QHeaderView.ResizeMode.ResizeToContents
     assert naglowek.sectionResizeMode(1) == QHeaderView.ResizeMode.ResizeToContents
-    assert naglowek.sectionResizeMode(2) == QHeaderView.ResizeMode.Stretch
+    assert naglowek.sectionResizeMode(2) == QHeaderView.ResizeMode.ResizeToContents
     assert naglowek.sectionResizeMode(3) == QHeaderView.ResizeMode.ResizeToContents
 
 def test_brak_okresu_pokazuje_ostrzezenie_nie_wysyla_zlecenia(

@@ -138,7 +138,7 @@ class EkranCentrumDiagnostyka(QWidget):
         # zależnego od zaznaczenia), więc nic tu nie ma czego zaznaczać.
         self._tabela_wyniki.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self._tabela_wyniki.horizontalHeader().setSectionResizeMode(
-            2, QHeaderView.ResizeMode.Stretch
+            2, QHeaderView.ResizeMode.ResizeToContents
         )
 
         # Stan 3

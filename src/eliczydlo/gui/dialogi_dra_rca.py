@@ -360,7 +360,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         # W przewijaniu ekranu tabela bez minimum ściska się do kilku pikseli, gdy okno jest niskie.
         self._tabela_nieobecnosci.setMinimumHeight(200)
         self._tabela_nieobecnosci.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self._tabela_nieobecnosci.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._tabela_nieobecnosci.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self._przycisk_usun_nieobecnosc = QPushButton("Usuń zaznaczoną nieobecność")
         self._przycisk_usun_nieobecnosc.setObjectName("dra_rca_usun_nieobecnosc")
         self._przycisk_usun_nieobecnosc.setEnabled(False)

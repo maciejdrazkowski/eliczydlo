@@ -74,7 +74,7 @@ class PanelKartotekiVatSpolki(QGroupBox):
         self._tabela.setHorizontalHeaderLabels(list(_KOLUMNY))
         self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._tabela.verticalHeader().setVisible(False)
-        self._tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self._tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
 
         self._pole_od = QLineEdit(date.today().isoformat())
         self._pole_od.setObjectName("vat_spolki_od")

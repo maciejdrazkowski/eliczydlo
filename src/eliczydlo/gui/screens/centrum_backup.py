@@ -63,11 +63,6 @@ _POL_ODTWORZENIE = "centrum_backup_odtworzenie"
 _POL_WYSLIJ = "centrum_backup_wyslij"
 _POL_PLIKI = "centrum_backup_pliki"
 
-#: Kolumna „Plik" (indeks 0) rozciąga się; reszta dopasowuje szerokość do
-#: zawartości — ten sam wzorzec co pozostałe ekrany tabelaryczne.
-_KOLUMNA_ROZCIAGANA = 0
-
-
 #: Treść bannera „Co zrobi program" dla `Testuj odtworzenie`. Kopia
 #: sprawdzana przez program zawiera dane firmy, więc baner mówi, że
 #: program ją usunie, zanim użytkownik potwierdzi.
@@ -150,14 +145,9 @@ class EkranCentrumBackup(QWidget):
         self._tabela = QTableView()
         self._tabela.setModel(self._model)
         zastosuj_wyglad_tabeli(self._tabela)
-        naglowek_tabeli = self._tabela.horizontalHeader()
-        for kolumna in range(self._model.columnCount()):
-            naglowek_tabeli.setSectionResizeMode(
-                kolumna,
-                QHeaderView.ResizeMode.Stretch
-                if kolumna == _KOLUMNA_ROZCIAGANA
-                else QHeaderView.ResizeMode.ResizeToContents,
-            )
+        # Bez kolumny rozciągania: skrót SHA-256 ma 64 znaki, więc kolumna "Plik" rozciągana
+        # zwijałaby się do zera. Każda kolumna ma szerokość treści, nadmiar przewija się w bok.
+        self._tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
 
         # Brak zrzutów lokalnych pokazuje `_pusty_stan` zamiast pustej
         # tabeli (`powloka.PustyStan`).

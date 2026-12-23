@@ -578,7 +578,7 @@ class EkranDokumenty(QWidget):
         naglowek_problemow = self._tabela_problemow.horizontalHeader()
         naglowek_problemow.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_problemow.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_problemow.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_problemow.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_problemow.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self._werdykt = QLabel()
         self._werdykt.setWordWrap(True)

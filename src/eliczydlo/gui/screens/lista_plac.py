@@ -549,7 +549,7 @@ class EkranListaPlac(QWidget):
         self._tabela_list.setMinimumHeight(200)
         self._tabela_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela_list.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.Stretch
+            0, QHeaderView.ResizeMode.ResizeToContents
         )
         self._tabela_list.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
@@ -561,7 +561,7 @@ class EkranListaPlac(QWidget):
         self._tabela_pozycji.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela_pozycji.selectionModel().selectionChanged.connect(self._odswiez_przyciski)
         self._tabela_pozycji.horizontalHeader().setSectionResizeMode(
-            1, QHeaderView.ResizeMode.Stretch
+            1, QHeaderView.ResizeMode.ResizeToContents
         )
 
         self._werdykt_list = QLabel()

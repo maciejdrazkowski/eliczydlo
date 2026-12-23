@@ -197,8 +197,9 @@ class DialogDecyzjeOrganu(QDialog):
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._tabela.verticalHeader().setVisible(False)
+        # Każda kolumna ma szerokość treści, a nadmiar przewija się w bok. Rozciągnięta ostatnia
+        # kolumna mogłaby zwinąć się do zera w wąskim oknie, jak w Historii.
         self._tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self._tabela.horizontalHeader().setStretchLastSection(True)
         self._tabela.itemSelectionChanged.connect(self._zaznaczenie_zmienione)
 
         self._przycisk_dodaj = QPushButton("Dodaj decyzję…")
