@@ -5020,6 +5020,11 @@ class _BladPozycji(Exception):
 class _NieodtwarzalnaPozycja(Exception):
     """Wejście pozycji nie da się odtworzyć jednoznacznie. Wiadomość to powód, który widzi podgląd."""
 
+    def __init__(self, komunikat: str, *, rodzaj_nie_usuwaj: bool = False) -> None:
+        super().__init__(komunikat)
+        #: Rodzaj wpisany poleceniem różni się od karty: usunięcie pozycji da rodzaj z karty, więc ręczna droga odpada.
+        self.rodzaj_nie_usuwaj = rodzaj_nie_usuwaj
+
 
 def _stan_pozycji(conn: sqlite3.Connection, pozycja_id: int) -> dict[str, str | None]:
     """Zapisane wartości pól przeliczenia jednej pozycji, jako tekst albo `None`."""
@@ -5197,8 +5202,10 @@ def _wejscia_z_zapisu(
     if _wpisano_poleceniem(conn, pozycja.id, OPERACJA_RODZAJ_POZYCJI):
         raise _NieodtwarzalnaPozycja(
             "rodzaj umowy wpisano poleceniem `place lista pozycja-rodzaj` po naliczeniu, a zapisane kwoty liczono bez niego. "
-            "Po dodaniu pozycji sprawdź rodzaj: polecenie dodania bierze rodzaj z karty umowy, więc ręczny wpis trzeba "
-            "powtórzyć poleceniem `place lista pozycja-rodzaj` dla nowej pozycji"
+            "Nowa pozycja weźmie rodzaj z karty umowy, a tym poleceniem się go potem nie zmieni. Gdy karta ma inny rodzaj "
+            "niż wpisany ręcznie, nie usuwaj tej pozycji: po usunięciu dostanie rodzaj z karty, a od rodzaju zależy, "
+            "czy idzie w PIT-4R i PIT-11, czy w PIT-8AR",
+            rodzaj_nie_usuwaj=pozycja.rodzaj_umowy != umowa.rodzaj,
         )
     if _wpisano_poleceniem(conn, pozycja.id, OPERACJA_AUTORSKIE_POZYCJI):
         raise _NieodtwarzalnaPozycja(
@@ -5220,9 +5227,8 @@ def _wejscia_z_zapisu(
     ):
         raise _NieodtwarzalnaPozycja(
             "pozycja niesie tylko przychód PPK po ustaniu umowy, a zapis nie mówi, czy przy niej był samochód służbowy "
-            "(od tego zależy przychód PPK po ustaniu umowy, art. 31a ust. 7 ustawy o PIT). Przed wklejeniem sprawdź "
-            "w karcie tej pozycji, czy przy umowie był samochód służbowy: polecenia go nie zawierają. Jeśli był, "
-            "dopisz `--samochod` z rodzajem silnika oraz `--samochod-dni` i `--samochod-odplatnosc`, gdy były"
+            "(od tego zależy przychód PPK po ustaniu umowy, art. 31a ust. 7 ustawy o PIT). Jeżeli przy tej umowie był "
+            "samochód służbowy, nie usuwaj pozycji, bo program nie doda jej z tym samym wynikiem"
         )
     godziny = conn.execute("SELECT godziny FROM pozycja_listy_plac WHERE id = ?", (pozycja.id,)).fetchone()[0]
     gotowka = pozycja.brutto - pozycja.natura
@@ -5321,10 +5327,40 @@ def _symuluj_osobe(
 
 
 #: Plan i odmowa zatwierdzenia mówią tę samą frazą o pozycjach poza planem.
-ZDANIE_POZA_PLANEM = "Pozycji poza planem program nie przelicza. Jeżeli ich dane się zmieniły, przejdź drogę ręczną, raz na osobę."
+ZDANIE_POZA_PLANEM = "Pozycji poza planem program nie przelicza."
+#: Dopisywane do zdania wyżej, gdy któraś pozycja ma drogę ręczną z poleceniami (zob. `_zdanie_poza_planem`).
+ZDANIE_O_DROGI_RECZNEJ = "Jeżeli ich dane się zmieniły, przejdź drogę ręczną, raz na osobę."
+#: Początek drogi ręcznej z poleceniami. Po nim `_zdanie_poza_planem` poznaje, że zdanie o drodze ręcznej ma sens.
+_POCZATEK_DROGI_RECZNEJ = "Ręcznie:"
+#: Wskazówka po odmowie symulacji. Odmowa idzie z tymi samymi danymi, więc usunięcie i dodanie bez zmiany danych odmówiłoby tak samo.
+#: Program nie podaje gotowych poleceń: co zrobić, zależy od tego, czy dane są błędne, czy prawdziwe.
+DROGA_PO_ODMOWIE = (
+    "Jeżeli powód odmowy to błąd w karcie umowy albo w kartotece osoby, popraw go i przelicz listę jeszcze raz. "
+    "Jeżeli dane są prawdziwe, np. umowa skończyła się w trakcie miesiąca, usuń pozycję z listy i dodaj ją z wartościami, "
+    "których wymaga powód odmowy (np. dni przepracowane i nowa kwota). Gdy osobie nic się na tej liście nie należy, "
+    "nie dodawaj jej ponownie. Nie zmieniaj prawdziwych danych tylko po to, by przeliczenie przeszło."
+)
 
-#: Droga po odmowie symulacji: te same wejścia odmówiłyby też po usunięciu, więc polecenia usunięcia i dodania nie padają.
-DROGA_PO_ODMOWIE = "Usuń przyczynę odmowy i przelicz listę jeszcze raz. Nie usuwaj pozycji: dodanie z tymi samymi danymi też odmówi."
+
+def _wskazowka_osoby(lancuch: list[PozycjaListy], tresc: str) -> str:
+    """Wskazówka dla jednej osoby z numerami jej pozycji. Numery są w tekście, więc dwie osoby z tym samym powodem
+    dostają różne wskazówki, a jedna osoba z kilkoma pozycjami w łańcuchu dostaje jedną."""
+    return f"Pozycje nr {', '.join(str(p.id) for p in lancuch)}: {tresc}"
+
+
+#: Droga osoby, której pozycja ma rodzaj wpisany poleceniem, a karta ma inny. Usunięcie i dodanie dałoby rodzaj z karty,
+#: więc ręcznej drogi nie ma.
+_BEZ_DROGI_RECZNEJ_RODZAJ = (
+    "Drogi ręcznej dla tej osoby nie ma: pozycja z rodzajem wpisanym ręcznie po usunięciu dostanie rodzaj z karty, "
+    "a od rodzaju zależy, czy idzie w PIT-4R i PIT-11, czy w PIT-8AR. Tej pozycji nie usuwaj."
+)
+
+
+def _zdanie_poza_planem(nie_wchodza: tuple[NieWchodziPozycja, ...]) -> str:
+    """Zdanie na końcu planu i w odmowie zatwierdzenia. Zdanie o drodze ręcznej tylko wtedy, gdy któraś pozycja ją ma."""
+    if any(n.droga_reczna.startswith(_POCZATEK_DROGI_RECZNEJ) for n in nie_wchodza):
+        return f"{ZDANIE_POZA_PLANEM} {ZDANIE_O_DROGI_RECZNEJ}"
+    return ZDANIE_POZA_PLANEM
 
 
 def _osoba_i_opis(umowa: UmowaPlacowa) -> tuple[str, str]:
@@ -5377,18 +5413,19 @@ def _tekst_planu(
         linie.extend(f"  {pole.etykieta}: {pole.przed} → {pole.po}" for pole in zmiana.pola)
         linie.extend(f"  UWAGA: {uwaga}" for uwaga in zmiana.uwagi)
     linie.extend(f"Bez zmian: pozycja nr {b.pozycja_id}, {b.osoba}, {b.umowa_opis}" for b in bez_zmian)
-    wypisane_drogi: set[str] = set()
+    wypisane_wskazowki: set[str] = set()
     for nie_wchodzi in nie_wchodza:
         linie.append(
             f"Poza planem: pozycja nr {nie_wchodzi.pozycja_id}, {nie_wchodzi.osoba}, {nie_wchodzi.umowa_opis}: "
             f"{nie_wchodzi.powod}"
         )
-        # Droga dotyczy osoby, a nie pozycji: wypisana raz, przy pierwszej pozycji tej osoby.
-        if nie_wchodzi.droga_reczna not in wypisane_drogi:
-            wypisane_drogi.add(nie_wchodzi.droga_reczna)
-            linie.append(f"  {nie_wchodzi.droga_reczna}")
+        # Wskazówka niesie numery pozycji osoby, więc różni się między osobami. Jedna osoba dostaje ją raz, przy
+        # pierwszej swojej pozycji, a każda nazwana osoba z odmową ma własną.
+        if nie_wchodzi.droga_reczna not in wypisane_wskazowki:
+            wypisane_wskazowki.add(nie_wchodzi.droga_reczna)
+            linie.append(f"  Wskazówka dla {nie_wchodzi.osoba}: {nie_wchodzi.droga_reczna}")
     if nie_wchodza:
-        linie.append(ZDANIE_POZA_PLANEM)
+        linie.append(_zdanie_poza_planem(nie_wchodza))
     if not zmiany and not nie_wchodza:
         linie.append(
             f"Nie ma czego przeliczać na liście nr {lista_id}: żadna pozycja nie zmienia kwot ani zapisanego "
@@ -5440,32 +5477,39 @@ def _droga_reczna(conn: sqlite3.Connection, lista: ListaPlac, lancuch: list[Pozy
         + f", polecenie `{_polecenie_dodania(conn, lista.id, p, gotowki[p.id])}`"
         for p in lancuch
     )
+    # Ekwiwalent sprzed 0267 wpisuje się między usunięciem a dodaniem: zapis przyjmuje tylko umowę bez pozycji na liście.
     return (
-        f"Ręcznie: usuń pozycje tej osoby od ostatniej ({usuniecie}; w oknie zaznacz pozycję i kliknij „Usuń pozycję…”, "
-        "na stronie wpisz jej numer w sekcji „Usuń pozycję z roboczej listy”), potem dodaj je od nowa w tej kolejności "
-        f"w roboczej liście nr {lista.id} (w oknie „+ Dodaj pozycję…”, na stronie sekcja „Dodaj pozycję”: {dodanie})"
-        f".{_zdanie_o_ekwiwalentach(conn, lista, lancuch)}"
+        f"{_POCZATEK_DROGI_RECZNEJ} usuń pozycje tej osoby od ostatniej ({usuniecie}; w oknie zaznacz pozycję i kliknij "
+        "„Usuń pozycję…”, na stronie wpisz jej numer w sekcji „Usuń pozycję z roboczej listy”)."
+        f"{_krok_ekwiwalentu_sprzed_0267(conn, lista, lancuch)} Potem dodaj je od nowa w tej kolejności w roboczej liście "
+        f"nr {lista.id} (w oknie „+ Dodaj pozycję…”, na stronie sekcja „Dodaj pozycję”: {dodanie})."
+        f"{_zdanie_o_ekwiwalentach(conn, lista, lancuch)}"
+    )
+
+
+def _krok_ekwiwalentu_sprzed_0267(conn: sqlite3.Connection, lista: ListaPlac, lancuch: list[PozycjaListy]) -> str:
+    """Krok drogi ręcznej dla ekwiwalentu bez podstawy miesięcznej (wpis sprzed migracji 0267). `place lista ekwiwalent`
+    przyjmuje zapis tylko, gdy umowa nie ma pozycji na liście, więc wpis wpisuje się po usunięciu pozycji i przed jej
+    dodaniem. Ponowny zapis poprawia istniejący wpis."""
+    umowy = {p.umowa_id for p in lancuch}
+    return "".join(
+        f" Ekwiwalent umowy nr {wpis.umowa_id} sprzed migracji 0267 nie ma podstawy miesięcznej. Po usunięciu pozycji, "
+        f"a przed jej dodaniem, wpisz go od nowa: `place lista ekwiwalent --lista {lista.id} --umowa {wpis.umowa_id} "
+        f"--dni {wpis.dni} --podstawa-miesieczna KWOTA` (w oknie „+ Ekwiwalent za urlop…”, na stronie sekcja "
+        "„Ekwiwalent za niewykorzystany urlop (art. 171 KP)”); podstawę policz z § 15-17 rozporządzenia urlopowego."
+        for wpis in lista_plac.ekwiwalenty_listy(conn, lista.id)
+        if wpis.umowa_id in umowy and wpis.podstawa_miesieczna is None
     )
 
 
 def _zdanie_o_ekwiwalentach(conn: sqlite3.Connection, lista: ListaPlac, lancuch: list[PozycjaListy]) -> str:
-    """Co zrobić z ekwiwalentem tej osoby na liście. Wpis zostaje po usunięciu pozycji, więc zwykle nie wpisuje się go
-    ponownie. Wpis sprzed migracji 0267 nie ma podstawy miesięcznej i trzeba go wpisać od nowa."""
+    """Ekwiwalent z podstawą miesięczną zostaje na liście po usunięciu pozycji, więc nie wpisuje się go ponownie."""
     umowy = {p.umowa_id for p in lancuch}
-    zdania: list[str] = []
-    for wpis in lista_plac.ekwiwalenty_listy(conn, lista.id):
-        if wpis.umowa_id not in umowy:
-            continue
-        if wpis.podstawa_miesieczna is not None:
-            zdania.append(f"Ekwiwalent umowy nr {wpis.umowa_id} zostaje na liście, nie wpisuj go ponownie.")
-        else:
-            zdania.append(
-                f"Ekwiwalent umowy nr {wpis.umowa_id} jest sprzed migracji 0267 i nie ma podstawy miesięcznej, więc "
-                f"wpisz go od nowa: `place lista ekwiwalent --lista {lista.id} --umowa {wpis.umowa_id} --dni {wpis.dni} "
-                "--podstawa-miesieczna KWOTA` (w oknie „+ Ekwiwalent za urlop…”, na stronie sekcja „Ekwiwalent za "
-                "niewykorzystany urlop (art. 171 KP)”); podstawę policz z § 15-17 rozporządzenia urlopowego."
-            )
-    return "".join(f" {zdanie}" for zdanie in zdania)
+    return "".join(
+        f" Ekwiwalent umowy nr {wpis.umowa_id} zostaje na liście, nie wpisuj go ponownie."
+        for wpis in lista_plac.ekwiwalenty_listy(conn, lista.id)
+        if wpis.umowa_id in umowy and wpis.podstawa_miesieczna is not None
+    )
 
 
 def _plan_listy(
@@ -5492,16 +5536,22 @@ def _plan_listy(
     for lancuch in osoby.values():
         odtworzone: list[_DoPrzeliczenia] = []
         blokady: dict[int, str] = {}
+        rodzaj_nie_usuwaj = False
         for pozycja in lancuch:
             try:
                 wejscia = _wejscia_z_zapisu(conn, lista, pozycja, umowy[pozycja.id])
             except _NieodtwarzalnaPozycja as blad:
                 blokady[pozycja.id] = str(blad)
+                rodzaj_nie_usuwaj = rodzaj_nie_usuwaj or blad.rodzaj_nie_usuwaj
                 continue
             odtworzone.append(_DoPrzeliczenia(pozycja=pozycja, wejscia=wejscia))
         if blokady:
             pierwsza, pierwszy_powod = next(iter(blokady.items()))
-            droga = _droga_reczna(conn, lista, lancuch)
+            droga = (
+                _wskazowka_osoby(lancuch, _BEZ_DROGI_RECZNEJ_RODZAJ)
+                if rodzaj_nie_usuwaj
+                else _droga_reczna(conn, lista, lancuch)
+            )
             for pozycja in lancuch:
                 if pozycja.id in blokady:
                     powod = blokady[pozycja.id]
@@ -5528,8 +5578,9 @@ def _plan_listy(
         except (_BladPozycji, NieprawidloweDaneError) as blad:
             sprawca = blad.pozycja_id if isinstance(blad, _BladPozycji) else None
             komunikat = blad.komunikat if isinstance(blad, _BladPozycji) else str(blad)
-            # Odmowa symulacji dotyczy wejść, które po usunięciu i dodaniu odmówiłyby tak samo, więc bez poleceń.
-            droga = DROGA_PO_ODMOWIE
+            # Odmowa symulacji idzie bez poleceń: po usunięciu i dodaniu wejścia odmówiłyby tak samo, a co zrobić,
+            # zależy od tego, czy dane są błędne, czy prawdziwe. Wskazówka idzie do całego łańcucha osoby.
+            droga = _wskazowka_osoby(lancuch, DROGA_PO_ODMOWIE)
             for pozycja in lancuch:
                 if sprawca is None or sprawca == pozycja.id:
                     powod = f"przeliczenie odmawia: {komunikat}"
@@ -5627,7 +5678,8 @@ def zatwierdz_przeliczenie_listy_plac(
         if not plan.publiczny.zmiany:
             if plan.publiczny.nie_wchodza:
                 raise NieprawidloweDaneError(
-                    f"Na liście nr {lista_id} nie ma zmian do zatwierdzenia. {ZDANIE_POZA_PLANEM}",
+                    f"Na liście nr {lista_id} nie ma zmian do zatwierdzenia. "
+                    f"{_zdanie_poza_planem(plan.publiczny.nie_wchodza)}",
                     kod="place.przeliczenie",
                 )
             raise NieprawidloweDaneError(

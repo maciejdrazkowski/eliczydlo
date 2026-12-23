@@ -75,14 +75,14 @@ _DOMYSLNE = {
 
 
 def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", od="2026-01-01", kup=None,
-           ppk="nie_uczestniczy") -> int:
+           ppk="nie_uczestniczy", imie="Anna", nazwisko="Testowa") -> int:
     domyslne = _DOMYSLNE[rodzaj]
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
         kontekst=kontekst,
-        imie="Anna",
-        nazwisko="Testowa",
+        imie=imie,
+        nazwisko=nazwisko,
         pesel=pesel,
         rodzaj=rodzaj,
         obowiazuje_od_tekst=od,
@@ -157,6 +157,36 @@ def _wiersz(conn, pozycja_id: int) -> dict[str, str | None]:
         f"SELECT {', '.join(KOLUMNY_POZYCJI)} FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
     ).fetchone()
     return {nazwa: None if wartosc is None else str(wartosc) for nazwa, wartosc in zip(KOLUMNY_POZYCJI, wiersz)}
+
+
+def _skroc_umowe_o_prace(cfg, conn, kontekst, umowa_id: int, *, do: str) -> None:
+    """Karta umowy o pracę z końcem `do` w trakcie miesiąca; pozostałe pola takie jak przy zapisie umowy."""
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=do,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+        pit2_platnikow=1,
+        wniosek_31c=False,
+    )
+
+
+def _stan_listy(conn, lista_id: int) -> list[tuple]:
+    """Wszystkie pozycje listy jako krotki: do porównania przed podglądem i po nim."""
+    return [
+        tuple(w)
+        for w in conn.execute("SELECT * FROM pozycja_listy_plac WHERE lista_plac_id = ? ORDER BY id", (lista_id,))
+    ]
 
 
 # Osoba A: umowa o pracę (etat 1/1), osoba B: zlecenie z KUP twórcy, osoba C: powołanie obok etatu osoby A.
@@ -348,11 +378,14 @@ def test_ekwiwalent_w_lancuchu_blokuje_wszystkie_pozycje_osoby(tmp_path, conn, k
     # Osoba i opis umowy niesie każda pozycja planu; opis to rodzaj i okres z kartoteki.
     assert all(n.osoba and n.umowa_opis.startswith("umowa o pracę, od 01.01.2025") for n in plan.nie_wchodza[:1])
     assert uslugi_place.ZDANIE_POZA_PLANEM in plan.tekst
+    # Pozycje mają drogę ręczną z poleceniami, więc zdanie o niej stoi za zdaniem o planie.
+    assert uslugi_place.ZDANIE_O_DROGI_RECZNEJ in plan.tekst
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen") == dziennik_przed
 
     with pytest.raises(NieprawidloweDaneError, match="nie ma zmian do zatwierdzenia") as blad:
         uslugi_place.zatwierdz_przeliczenie_listy_plac(cfg, conn, kontekst=kontekst, lista_id=lista, kod=plan.kod)
     assert uslugi_place.ZDANIE_POZA_PLANEM in str(blad.value)
+    assert uslugi_place.ZDANIE_O_DROGI_RECZNEJ in str(blad.value)
     assert _liczba(conn, "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", lista) == 2
 
 
@@ -691,8 +724,9 @@ def _zmien_kup(cfg, conn, kontekst, umowa_id: int, kup: str) -> None:
 
 
 def test_odmowa_symulacji_nie_podaje_drogi_z_poleceniami(tmp_path, conn, kontekst):
-    """Zlecenie twórcy z kwotą z praw autorskich, potem karta zmieniona na KUP 20 %. Te same wejścia odmówiłyby po
-    usunięciu i dodaniu, więc droga nie podaje poleceń usunięcia ani dodania: każe usunąć przyczynę i przeliczyć jeszcze raz."""
+    """Zlecenie twórcy z kwotą z praw autorskich, potem karta zmieniona na KUP 20 %: błąd w karcie. Te same wejścia
+    odmówiłyby po usunięciu i dodaniu, więc wskazówka nie podaje poleceń usunięcia ani dodania i każe poprawić kartę,
+    a potem przeliczyć jeszcze raz."""
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
@@ -709,8 +743,130 @@ def test_odmowa_symulacji_nie_podaje_drogi_z_poleceniami(tmp_path, conn, konteks
     (nie_wchodzi,) = plan.nie_wchodza
     assert nie_wchodzi.pozycja_id == pozycja
     assert "przeliczenie odmawia" in nie_wchodzi.powod
-    assert nie_wchodzi.droga_reczna == uslugi_place.DROGA_PO_ODMOWIE
+    assert nie_wchodzi.droga_reczna.endswith(uslugi_place.DROGA_PO_ODMOWIE)
+    assert "popraw go i przelicz" in nie_wchodzi.droga_reczna
     assert "pozycja-usun" not in nie_wchodzi.droga_reczna
+
+
+def test_dwie_osoby_z_odmowa_z_tego_samego_powodu_maja_swoje_wskazowki(tmp_path, conn, kontekst):
+    """Anna ma umowę o pracę i powołanie (jedna osoba, dwie pozycje w łańcuchu), Bogdan ma umowę o pracę. Obie umowy
+    o pracę kończą się 15.11.2026 w trakcie miesiąca listy, więc odmowa idzie z tym samym powodem. Każda osoba dostaje
+    wskazówkę z numerami własnych pozycji, a Anna, mimo dwóch pozycji, jedną."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_anny = _umowa(cfg, conn, kontekst)
+    umowa_powolania = _umowa(cfg, conn, kontekst, rodzaj="powolanie")
+    umowa_bogdana = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, imie="Bogdan", nazwisko="Drugi")
+    lista = _lista(cfg, conn, kontekst)
+    pozycja_anny = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_anny, brutto_tekst="5000"
+    ).id
+    pozycja_powolania = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_powolania, brutto_tekst="1000"
+    ).id
+    pozycja_bogdana = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_bogdana, brutto_tekst="5000"
+    ).id
+    _skroc_umowe_o_prace(cfg, conn, kontekst, umowa_anny, do="2026-11-15")
+    _skroc_umowe_o_prace(cfg, conn, kontekst, umowa_bogdana, do="2026-11-15")
+
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+    assert plan.zmiany == ()
+    assert sorted(n.pozycja_id for n in plan.nie_wchodza) == sorted([pozycja_anny, pozycja_powolania, pozycja_bogdana])
+    assert {n.osoba for n in plan.nie_wchodza} == {"Anna Testowa", "Bogdan Drugi"}
+    # Trzy pozycje, dwie osoby: dwie wskazówki, każda przypisana do nazwanej osoby i jej numerów pozycji.
+    assert plan.tekst.count("Wskazówka dla ") == 2
+    assert f"Wskazówka dla Anna Testowa: Pozycje nr {pozycja_anny}, {pozycja_powolania}: " in plan.tekst
+    assert f"Wskazówka dla Bogdan Drugi: Pozycje nr {pozycja_bogdana}: " in plan.tekst
+
+
+def test_umowa_zakonczona_w_trakcie_miesiaca_podaje_usuniecie_i_dodanie_bez_zmiany_bazy(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst)
+    lista = _lista(cfg, conn, kontekst)
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+    ).id
+    # Umowa kończy się 15.11.2026, w trakcie miesiąca listy: pozycja za cały miesiąc już się nie zgadza.
+    _skroc_umowe_o_prace(cfg, conn, kontekst, umowa, do="2026-11-15")
+    stan_przed = _stan_listy(conn, lista)
+    dziennik_przed = _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen")
+
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+    assert plan.zmiany == ()
+    (nie_wchodzi,) = plan.nie_wchodza
+    assert nie_wchodzi.pozycja_id == pozycja
+    assert "nie obejmuje całego miesiąca" in nie_wchodzi.powod
+    # Dane prawdziwe: droga to usunięcie pozycji i dodanie jej z dniami i nową kwotą, bez gotowych poleceń.
+    assert "usuń pozycję z listy i dodaj ją" in nie_wchodzi.droga_reczna
+    assert "dni przepracowane" in nie_wchodzi.droga_reczna
+    assert "pozycja-usun" not in nie_wchodzi.droga_reczna
+    assert "usuń pozycję z listy i dodaj ją" in plan.tekst
+    assert "Nie usuwaj" not in plan.tekst
+    assert "przejdź drogę ręczną" not in plan.tekst
+    assert uslugi_place.ZDANIE_O_DROGI_RECZNEJ not in plan.tekst
+    # Podgląd nic nie zapisuje: pozycje z kwotami i dziennik wracają do stanu sprzed wywołania.
+    assert _stan_listy(conn, lista) == stan_przed
+    assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen") == dziennik_przed
+
+
+def test_rodzaj_wpisany_poleceniem_nie_radzi_powtarzac_polecenia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst)
+    lista = _lista(cfg, conn, kontekst)
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+    ).id
+    # Pozycja bez rodzaju w zapisie, potem rodzaj wpisany poleceniem inny niż karta (umowa o pracę).
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL WHERE id = ?", (pozycja,))
+    uslugi_place.ustaw_rodzaj_pozycji_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja, rodzaj="umowa_zlecenia")
+
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+    assert plan.zmiany == ()
+    (nie_wchodzi,) = plan.nie_wchodza
+    assert "rodzaju umowy wpisano poleceniem" in nie_wchodzi.powod
+    # Nowa pozycja bierze rodzaj z karty, a polecenie się go nie zmieni: tekst nie radzi go powtarzać.
+    assert "powtórz" not in plan.tekst
+    assert "nie usuwaj tej pozycji" in nie_wchodzi.powod
+    # Usunięcie tej pozycji dałoby rodzaj z karty, więc droga ręczna nie podaje usunięcia ani dodania.
+    assert "pozycja-usun" not in nie_wchodzi.droga_reczna
+    assert "Drogi ręcznej dla tej osoby nie ma" in nie_wchodzi.droga_reczna
+
+
+def test_ekwiwalent_sprzed_0267_wpisuje_sie_po_usunieciu_a_przed_dodaniem(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    lista = _lista(cfg, conn, kontekst)
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
+        dni_tekst="2", podstawa_miesieczna_tekst="6000,00",
+    )
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+    ).id
+    # Wpis sprzed migracji 0267 nie ma podstawy miesięcznej: zerujemy ją po zapisie, jak zostawiła go migracja.
+    conn.execute("UPDATE ekwiwalent_urlopu_listy SET podstawa_miesieczna = NULL WHERE lista_plac_id = ?", (lista,))
+
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+    assert plan.zmiany == ()
+    (nie_wchodzi,) = plan.nie_wchodza
+    assert nie_wchodzi.pozycja_id == pozycja
+    droga = nie_wchodzi.droga_reczna
+    # Kolejność: usunięcie pozycji, potem ekwiwalent od nowa, dopiero potem dodanie pozycji.
+    usuniecie = droga.index("place lista pozycja-usun")
+    ekwiwalent = droga.index(f"place lista ekwiwalent --lista {lista} --umowa {umowa} --dni 2 ")
+    dodanie = droga.index(f"place lista pozycja --lista {lista} --umowa {umowa}")
+    assert usuniecie < ekwiwalent < dodanie
+    assert "Po usunięciu pozycji, a przed jej dodaniem, wpisz go od nowa" in droga
+    # Wpis z podstawą zostaje na liście, a ten bez podstawy trzeba wpisać, więc zdania o zostaniu tu nie ma.
+    assert "nie wpisuj go ponownie" not in droga
 
 
 # --- przeliczenie bez zmiany danych przy cechach z 2027 r.: zwolnienia i zasiłek ----------------------------
