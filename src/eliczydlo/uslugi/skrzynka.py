@@ -1881,11 +1881,14 @@ def _brak_jpk_vat(
         return None
     spolka = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
     zrodlo = _ZRODLO_STATUSU_SPOLKI if spolka else _ZRODLO_STATUSU_FIRMY
-    if spolka:
+    if not spolka:
+        naprawa = _NAPRAWA_PROFILU
+    elif powod:
+        # Przyczyna siedzi w danych korekt, a nie w kartotece: rada o wpisie kartoteki wskazałaby zły krok.
+        naprawa = _NAPRAWA_PRZYCZYNY
+    else:
         pierwszy, ostatni = uslugi_vat_spolki.zakres_jpk(okres, kwartalna=True, od_dzialalnosci=cfg.data_rozpoczecia)
         naprawa = uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=pierwszy, ostatni=ostatni)
-    else:
-        naprawa = _NAPRAWA_PROFILU
     return _BrakTerminu(
         identyfikator=f"termin:jpk-vat-nieustalony:{okres}",
         tytul=f"JPK_V7 za {okres} niepoliczalny: {zrodlo.nazwa_tytul} nie rozstrzyga statusu VAT",
@@ -2185,6 +2188,8 @@ def _forma_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) 
     return podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia)
 
 
+#: Naprawa, gdy brak JPK_V7 ma przyczynę w opisie (błąd danych korekt): kartoteka i profil nie są przyczyną, więc nie wskazują ich.
+_NAPRAWA_PRZYCZYNY = "Usuń przyczynę podaną w opisie i sprawdź ponownie."
 #: Naprawa braku profilu podatkowego: zapis profilu z formą. Wspólna dla braku zeznania i wpłat.
 _NAPRAWA_PROFILU = (
     "python -m eliczydlo podatki profil zapisz --od <RRRR-MM-DD> "

@@ -1720,6 +1720,45 @@ def test_zestawienie_status_vat_nieustalony_daje_odmowe_a_nie_zera(tmp_path, con
     assert "Nie wiadomo, czy podatnik był czynny w 2026-01" in vat.powod
 
 
+@pytest.mark.parametrize("status_w_configu", ["", "czynny"])
+def test_zestawienie_spolki_bez_kartoteki_vat_wskazuje_kartoteke_a_nie_profil(tmp_path, status_w_configu):
+    """Nowa spółka bez wpisu kartoteki statusu VAT: status w configu (pusty albo „czynny”) nie zastępuje kartoteki,
+    więc VAT za styczeń jest „nieznana”. Powód wskazuje kartotekę statusu VAT spółki i niesie radę z
+    `uslugi.vat_spolki`, bez słowa „profil”, bo spółka nie ma ekranu profilu."""
+    katalog = tmp_path / "spolka"
+    conn = zbuduj_spolke(katalog)
+    try:
+        ustal_kartoteke_cit(conn)
+        cfg = _cfg_spolki(katalog)
+        cfg.dane_surowe["dzialalnosc"]["status_vat"] = status_w_configu
+
+        dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2027, dzisiaj=date(2027, 3, 25))
+
+        vat = dane.wiersze[0].nalezne
+        assert vat.status == "nieznana"
+        assert vat.kwota is None
+        assert "profil" not in vat.powod.lower()
+        assert "kartotek" in vat.powod
+        assert "`vat-spolki ustal" in vat.powod
+    finally:
+        conn.close()
+
+
+def test_zestawienie_jdg_bez_profilu_zostaje_przy_swoim_tekscie(tmp_path, conn):
+    """Ta sama sytuacja co w spółce (brak wpisu, status w configu pusty) dla JDG: tekst o profilu zostaje bez zmian,
+    bo JDG ma profil i ekran „Profile podatkowe”."""
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["dzialalnosc"]["status_vat"] = ""
+    zapisz_profil(conn, od=date(2026, 3, 1))
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 3, 25))
+
+    assert dane.wiersze[0].nalezne.powod == (
+        "Nie wiadomo, czy podatnik był czynny w 2026-01: brak profilu obejmującego ten dzień. "
+        "Uzupełnij profil w kartotece („Profile podatkowe”)."
+    )
+
+
 @pytest.fixture
 def baza_bez_zbiegu(tmp_path):
     """Baza z właścicielem bez okresu 05 10 z `zasiej_zbieg_tytulow`: test zakłada kartotekę ubezpieczeń sam."""

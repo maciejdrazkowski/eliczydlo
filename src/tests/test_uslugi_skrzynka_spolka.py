@@ -483,6 +483,23 @@ def test_spolka_bez_statusu_vat_nie_ma_zgadnietego_terminu_jpk_v7_jest_brak(
     assert braki[0].zdanie.startswith("Kartoteka statusu VAT spółki nie mówi")
 
 
+def test_spolka_z_przyczyna_w_opisie_dostaje_usun_przyczyne_a_nie_rade_kartoteki(
+    spolka_bez_kartoteki: Podmiot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Brak JPK_V7 z przyczyną w opisie (`powod` z `jpk_dotyczy_okresu_z_powodem`, tu podstawiony): przyczyna
+    siedzi w danych korekt, więc naprawa każe ją usunąć, a nie wpisywać kartotekę przez `vat-spolki ustal`.
+    Rada kartoteki zostaje tam, gdzie przyczyny nie ma (test wyżej)."""
+    przyczyna = "test: korekta bez daty wpisu"
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu_z_powodem", lambda *_a, **_k: (None, przyczyna))
+
+    pozycje = _skrzynka(spolka_bez_kartoteki).pozycje
+
+    braki = [p for p in pozycje if p.identyfikator == "termin:jpk-vat-nieustalony:2026-07"]
+    assert len(braki) == 1, [p.identyfikator for p in pozycje]
+    assert braki[0].naprawa == "Usuń przyczynę podaną w opisie i sprawdź ponownie."
+    assert przyczyna in braki[0].zdanie
+
+
 def test_bez_kartoteki_zaden_termin_zaliczki_tylko_powod(
     spolka_bez_kartoteki: Podmiot,
 ) -> None:
