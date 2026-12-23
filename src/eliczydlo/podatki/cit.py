@@ -511,6 +511,13 @@ class RoznicaPodatkowa:
             return self.charakter is None
         return self.rodzaj == "koszt_podatkowy_spoza_ksiag" and self.rok_ujecia_w_ksiegach is None
 
+    @property
+    def czego_brakuje(self) -> str:
+        """Jaka odpowiedź czeka na wpis: „charakter” albo „rok”. Pusty napis, gdy nic nie czeka."""
+        if not self.brak_odpowiedzi:
+            return ""
+        return "charakter" if self.rodzaj == "przychod_niepodatkowy" else "rok"
+
 
 def _roznica_z_wiersza(w: sqlite3.Row) -> RoznicaPodatkowa:
     return RoznicaPodatkowa(
@@ -775,8 +782,14 @@ def uzupelnij_roznice(
                 kod="podatki.roznica_bez_pytania",
             )
         if stary_charakter is not None or stary_rok is not None:
+            # Komunikat nazywa tylko wypełnione pole: wpis przychodu nie ma roku, a wpis kosztu nie ma charakteru.
+            wypelnione: list[str] = []
+            if stary_charakter is not None:
+                wypelnione.append(f"charakter „{stary_charakter}”")
+            if stary_rok is not None:
+                wypelnione.append(f"rok {stary_rok}")
             raise NieprawidloweDaneError(
-                f"Korekta {roznica_id} ma już odpowiedź (charakter „{stary_charakter}”, rok {stary_rok}). "
+                f"Korekta {roznica_id} ma już odpowiedź ({', '.join(wypelnione)}). "
                 "Odpowiedzi nie podmienia się, więc nic nie zmieniono.",
                 kod="podatki.roznica_odpowiedziana",
             )

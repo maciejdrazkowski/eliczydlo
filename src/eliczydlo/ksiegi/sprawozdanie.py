@@ -418,7 +418,7 @@ _NUMERY_Z_NAZWA: frozenset[str] = frozenset({"138", "246", "802", "821"})
 
 def _jest_wzorcowe(konto: plan_kont.Konto) -> bool:
     """Czy konto jest wzorcowe, czyli wiąże je plik mapowania. Dla numerów spoza `_NUMERY_Z_NAZWA` liczy się sam
-    numer. Dla 246 i 821 liczy się też nazwa: konto własne o tym numerze nie idzie tam po numerze."""
+    numer. Dla 138, 246, 802 i 821 liczy się też nazwa: konto własne o tym numerze nie idzie tam po numerze."""
     if konto.numer not in _NUMERY_Z_NAZWA:
         return True
     return _nazwy_wzorcowe().get(konto.numer) == konto.nazwa
