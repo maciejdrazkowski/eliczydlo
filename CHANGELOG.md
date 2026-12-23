@@ -4,14 +4,14 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
-### Dodane
+### Nowe
 
 - Prawo do odliczenia importu usług: datę zapłaty faktury z importu usług można dopisać albo zmienić po zapisie poleceniem `rejestr-vat import-uslug-odliczenie --faktura ID --odliczenie PRAWO --data-zaplaty RRRR-MM-DD`, w oknie „Prawo do odliczenia importu usług” (pole „Data zapłaty całości (metoda kasowa)”) i na stronie faktur zakupu. Inna data zastępuje zapisaną, a stara zostaje w dzienniku. Data, która przesuwa dzień obowiązku podatkowego, jest odrzucana i nic nie zostaje zapisane.
 
 ### Zmienione
 
 - VAT, nabycia z UE na metodzie kasowej: gdy druga stawka dokumentu ma datę zapłaty, a pierwsza jej nie ma, odmowa podaje polecenie `rejestr-vat nabycie-odliczenie` z `--data-zaplaty` dla pierwszej stawki, bo data idzie na cały dokument. Data zapłaty późniejsza niż dziś jest odrzucana także przy `kpir zaksieguj zakup-zagraniczny --data-zaplaty`.
-- VAT, zakupy na metodzie kasowej w zamkniętym okresie: ostrzeżenie mówi, za które okresy JPK jest już złożony albo wysłany, a przy rozliczeniu kwartalnym wskazuje też deklarację w pliku za ostatni miesiąc kwartału, z poleceniem `jpk v7k --okres` (i `jpk wyslij-v7k --okres`, gdy program wysyła sam). Korekta zakupu zmniejszająca odliczenie idzie od okresu jej otrzymania, a nie od okresu zapłaty.
+- VAT, zakupy na metodzie kasowej w zamkniętym okresie: ostrzeżenie mówi, za które okresy JPK jest już złożony albo wysłany, a przy rozliczeniu kwartalnym wskazuje też deklarację w pliku za ostatni miesiąc kwartału, z poleceniem `jpk v7k --okres` (i `jpk wyslij-v7k --okres`, gdy program wysyła sam). Przy korekcie zakupu, która zmniejsza odliczenie, komunikat wyjaśnia, że liczy się ona nie wcześniej niż w okresie jej otrzymania.
 - KSeF, zakupy bez czytelnego pliku XML: zamknięcie okresu i bramka miesiąca wymieniają takie zakupy z opisem „bez czytelnego pliku XML” i nie zamykają okresu, w którym mogą leżeć. Odmowa podaje drogę: przywrócić plik i zadekretować, a gdy kopii nie ma, `ksiegi dekret zakup --odliczenie brak` albo `ksef pomin`.
 - KPiR, korekta kosztu VAT po dopisaniu zapłaty: na metodzie kasowej korekta idzie w miesiąc zapłaty, gdy jest późniejszy niż miesiąc kosztu, bo przyczyną jest dokument zapłaty, a nie błąd. Zamknięty miesiąc korekty odmawia i nic nie zapisuje.
 - CIT i JPK_KR_PD: plik JPK_KR_PD za okres z wpisem ewidencji różnic bez odpowiedzi się nie generuje, a odmowa podaje miejsce odpowiedzi: okno „Podatek CIT”, zakładka „Różnice”, przycisk „Uzupełnij odpowiedź…”, na stronie sekcja „Odpowiedź na wpis sprzed rozróżnienia” albo polecenie `cit roznica uzupelnij --id ID`.
@@ -20,8 +20,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - DRA i RCA płatnika: zasiłek płatnika przypisany do wcześniejszej złożonej DRA, która nie ma go w pliku albo nie ma pliku, pokazuje się w wykazie nieobecności z uwagą, ale do bieżącej DRA nie wchodzi. Zasiłek bez pozycji na liście zostaje na wykazie w każdej kolejnej DRA, aż dostanie pozycję albo zostanie usunięty.
 - Płace i ZUS: `place zasilek-zus` i `place lista zatwierdz` wypisują `UWAGA:`, gdy nie udało się oznaczyć pliku DRA jako nieaktualnego albo zmienić jego nazwy; zapis wtedy się udaje.
 - VAT spółki z o.o.: rady o braku metody JPK, nieustalonym statusie i utracie zwolnienia wskazują kartotekę statusu VAT spółki, bo spółka nie ma profilu podatkowego. Przy wpisie bez odpowiedzi rada podaje `vat-spolki popraw`, a przy pustej kartotece `vat-spolki ustal`, z datą i statusem, które wpisuje właściciel.
-- Samochód osobowy w spółce: limit odpisu liczy się z art. 16 ust. 1 pkt 4 ustawy o CIT, a etykiety i odmowy tak to podają zamiast art. 23 PIT. Odpowiedź „osobowy” zapisuje w dzienniku miesiące odpisów ponad limit.
-- Start programu: bez `config.toml` okno „Brak ustawień programu” podaje dwie drogi: wskazać istniejący plik albo założyć nowy podmiot poleceniem `eliczydlo podmiot zaloz`. Błędny plik daje ekran „Błąd w config.toml” z krokami: poprawić plik i nie ruszać bazy.
+- Samochód osobowy w spółce: po podaniu albo zmianie napędu program wymienia miesiące, w których w ewidencji różnic brakuje kosztu ponad limit albo jego kwota jest inna niż powinna, z numerami wierszy i poleceniami naprawy. Dekret odpisu samochodu przyjmuje jeden koszt niepodatkowy (nkup), więc tego samego limitu nie da się wpisać dwa razy. Etykiety podają art. 16 ust. 1 pkt 4 ustawy o CIT zamiast przepisu z ustawy o PIT.
+- Start programu: bez `config.toml` okno „Brak ustawień programu” podaje dwie drogi: „Wskaż istniejący config.toml…” albo „Załóż nowy podmiot…”. Błędny plik daje ekran „Błąd w config.toml” z krokami: poprawić plik i nie ruszać bazy.
 - Historia: operacje, encje i źródła w oknie i na stronie mają polskie nazwy, np. „Zamknięcie miesiąca” i „wiersz poleceń”, a pola stanu przed i po zmianie są wypisane jako „nazwa: wartość”. Dopisanie daty zapłaty faktury zakupu ma nazwę „Ustawiono datę zapłaty faktury zakupu”.
 - Profile podatkowe i wniosek o certyfikat KSeF: statusy VAT i częstotliwość JPK są po polsku, a wybór typu certyfikatu pokazuje etykiety „Authentication (certyfikat do logowania)” i „Offline (podpis KOD II przy fakturach offline24)”.
 - Sprawozdanie: wczytuje się przy każdym wejściu, a gdy nie może powstać, napis nad tabelami mówi dlaczego; obok są przyciski „Odśwież” i „Eksportuj”. Stopka pulpitu i pigułka kopii pokazują czas polski.
