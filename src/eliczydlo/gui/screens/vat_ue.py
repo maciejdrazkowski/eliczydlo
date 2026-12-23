@@ -258,11 +258,15 @@ class EkranVatUe(QWidget):
 
         # --- odnotowanie złożenia ---
         self._sha = QLineEdit()
-        self._sha.setPlaceholderText("SHA-256 z wydruku kontrolnego")
+        self._sha.setObjectName("vat_ue_sha")
+        self._sha.setPlaceholderText("SHA-256 z wydruku")
+        self._sha.setToolTip("SHA-256 z wydruku kontrolnego.")
         self._zlozono = QLineEdit()
         self._zlozono.setPlaceholderText("RRRR-MM-DD")
         self._identyfikator = QLineEdit()
-        self._identyfikator.setPlaceholderText("identyfikator z UPO (nieobowiązkowy)")
+        self._identyfikator.setObjectName("vat_ue_identyfikator")
+        self._identyfikator.setPlaceholderText("identyfikator z UPO")
+        self._identyfikator.setToolTip("Identyfikator z UPO po złożeniu. Pole nieobowiązkowe.")
         self._przycisk_odnotuj = QPushButton("Odnotuj złożenie")
         self._przycisk_odnotuj.clicked.connect(self.odnotuj)
         pasek_odnotuj = QHBoxLayout()

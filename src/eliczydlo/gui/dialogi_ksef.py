@@ -341,7 +341,8 @@ class ZaksiegujZakupDialog(QDialog):
         for kod, etykieta in _kategorie_leasingu(date.today()):
             self._combo_leasing_kategoria.addItem(etykieta, kod)
         self._pole_leasing_czesc = QLineEdit()
-        self._pole_leasing_czesc.setPlaceholderText(
+        self._pole_leasing_czesc.setPlaceholderText("zł z VAT nieodliczonym z tej faktury")
+        self._pole_leasing_czesc.setToolTip(
             "zł z VAT nieodliczonym z tej faktury: spłata wartości samochodu (leasing) albo cała opłata (najem)"
         )
         self._checkbox_leasing.toggled.connect(self._leasing_zmienione)

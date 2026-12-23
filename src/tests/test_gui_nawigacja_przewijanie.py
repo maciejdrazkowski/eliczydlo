@@ -1,6 +1,6 @@
 """Okno 1180x820 z nałożonym arkuszem: pozycja otwartego ekranu jest w widoku
-paska nawigacji, podpowiedź pola „Okres” w Skrzynce nie jest ucinana, a podpowiedź
-pozycji menu ma tylko ta nazwa, która się nie mieści.
+paska nawigacji, podpowiedzi pól (w tym „Okres” w Skrzynce) mieszczą się w polu,
+a podpowiedź pozycji menu ma tylko ta nazwa, która się nie mieści.
 
 Przed poprawką `NawigacjaBoczna` zaznaczała pozycję, ale nie przewijała
 obszaru, w którym leży górne drzewo (jego wysokość jest równa zawartości, więc
@@ -17,6 +17,7 @@ pytestmark = pytest.mark.gui
 
 import shutil
 from datetime import date
+from decimal import Decimal
 
 from PySide6.QtCore import QRect
 from PySide6.QtGui import QFontMetrics
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import QLineEdit, QStyle, QStyleOptionFrame
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import styl
+from eliczydlo.gui.dialogi_ksef import ZaksiegujZakupDialog
 from eliczydlo.gui.okno_glowne import (
     KPIR,
     KSIEGI_HANDLOWE,
@@ -35,6 +37,7 @@ from eliczydlo.gui.okno_glowne import (
 from eliczydlo.gui.powloka import NawigacjaBoczna
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.ksef.widok import WierszFakturyZakupu
 
 
 @pytest.fixture
@@ -153,7 +156,7 @@ def _sprawdz_podpowiedzi(nawigacja: NawigacjaBoczna) -> list[str]:
     której tekst się NIE mieści, nie ma podpowiedzi równej pełnej nazwie.
 
     Miejsce na tekst liczy sam widget (`_szerokosc_tekstu`) z stałych arkusza, więc
-    test sprawdza spójńność z tym rachunkiem, a nie wygląd na pikselach."""
+    test sprawdza spójność z tym rachunkiem, a nie wygląd na pikselach."""
     naruszenia = []
     for element in nawigacja._elementy:
         tekst = element.text(0)
@@ -195,3 +198,71 @@ def test_podpowiedz_tylko_przy_nazwie_ktora_sie_nie_miesci_przy_1180(qtbot, arku
 
 def test_podpowiedzi_okna_jdg_zgodne_z_szerokoscia_pozycji(okno_1180):
     assert _sprawdz_podpowiedzi(okno_1180._nawigacja) == []
+
+
+# Pola, których podpowiedź ucinała się przy 1180 px (zrzuty z po-20c): klucz ekranu
+# z `OknoGlowne._numer_ekranu` i `objectName` pola.
+POLA_Z_PODPOWIEDZIA = [
+    ("oss", "oss_korekta_rejestracji"),
+    ("oss", "oss_korekta_zakonczenia"),
+    ("oss", "oss_identyfikator"),
+    ("oss", "oss_identyfikator_ioss"),
+    ("vat_ue", "vat_ue_sha"),
+    ("vat_ue", "vat_ue_identyfikator"),
+    ("vat_jpk", "korekty_pojazd_numer"),
+    ("vat_jpk", "korekty_pojazd_szacunek"),
+    ("vat_jpk", "korekty_zmiana_proporcja"),
+    ("vat_jpk", "korekty_zmiana_data_vat26"),
+    ("dra_rca_platnika", "dra_rca_kwota_wplaty"),
+    ("dra_rca_platnika", "dra_rca_uwagi_wplaty"),
+    ("dra_rca_platnika", "dra_rca_plik_wplaty"),
+    ("remanenty", "remanent_wartosc_miesieczna"),
+]
+
+
+def _podpowiedz_miesci_sie(pole: QLineEdit) -> None:
+    tekst = pole.placeholderText()
+    assert tekst, f"{pole.objectName()}: pole ma mieć podpowiedź"
+    szerokosc_tekstu = QFontMetrics(pole.font()).horizontalAdvance(tekst)
+    miejsce = _miejsce_na_tekst_w_polu(pole)
+    assert szerokosc_tekstu <= miejsce, (
+        f"{pole.objectName()}: podpowiedź {tekst!r} ma {szerokosc_tekstu} px, pole zostawia {miejsce} px"
+    )
+
+
+@pytest.mark.parametrize("klucz,nazwa", POLA_Z_PODPOWIEDZIA)
+def test_podpowiedz_pola_miesci_sie_w_polu_przy_1180(qtbot, okno_1180, klucz, nazwa):
+    okno = okno_1180
+    okno._nawigacja.setCurrentRow(okno._numer_ekranu[klucz])
+    qtbot.wait(10)
+    pole = okno.findChild(QLineEdit, nazwa)
+    assert pole is not None and pole.isVisible(), nazwa
+    _podpowiedz_miesci_sie(pole)
+
+
+def test_podpowiedz_leasingu_w_zaksieguj_zakup_miesci_sie_w_polu(qtbot, arkusz):
+    """Dialog zaksięgowania zakupu pokazany w 900 px szerokości, jak na zrzucie okno-09.
+    Pole leasingu jest wyłączone, ale rysowane, więc podpowiedź da się zmierzyć."""
+    wiersz = WierszFakturyZakupu(
+        id=1,
+        nr_ksef="KSEF-X",
+        numer_faktury="FV/1",
+        sprzedawca_nip="1112223344",
+        sprzedawca_nazwa="Dostawca",
+        data_wystawienia="2026-08-01",
+        data_trwalego_zapisu="2026-08-01",
+        netto=Decimal("100.00"),
+        vat=Decimal("23.00"),
+        brutto=Decimal("123.00"),
+        status_walidacji_xsd="ok",
+        status_ksiegowania="niezaksiegowana",
+        status_opis="niezaksięgowana",
+        sciezka_xml="x.xml",
+        mozna_zaksiegowac=True,
+    )
+    dialog = ZaksiegujZakupDialog(wiersz)
+    qtbot.addWidget(dialog)
+    dialog.resize(900, 820)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    _podpowiedz_miesci_sie(dialog._pole_leasing_czesc)
