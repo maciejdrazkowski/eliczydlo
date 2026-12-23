@@ -1480,16 +1480,34 @@ def _polecenie_deklaracji(okres: str, *, wysylka_z_programu: bool) -> str:
 
 
 def _deklaracje_zamkniete(conn: sqlite3.Connection, okresy: list[str]) -> list[str]:
-    """Ostatnie miesiące kwartałów, za które złożono albo wysłano bez wyniku plik z deklaracją kwartalną.
+    """Ostatnie miesiące kwartałów, za które złożono albo wysłano bez wyniku plik JPK_V7K z deklaracją kwartalną.
 
-    Deklaracja kwartalna jest tylko w pliku za ostatni miesiąc kwartału, więc wiersz z okresu tego kwartału wchodzi też
-    do tego pliku. Miesiąc już na liście okresów pomija się, bo jego polecenia są w zdaniu osobno."""
+    Deklaracja kwartalna jest tylko w pliku V7K za ostatni miesiąc kwartału, więc sam plik V7M albo plik za inny miesiąc
+    jej nie wywołuje. Miesiąc już na liście okresów pomija się, bo jego polecenia są w zdaniu osobno."""
     deklaracje: set[str] = set()
     for okres in okresy:
         ostatni = podatki_postepowania.okres_kwartalu(okres)[1]
-        if ostatni not in okresy and jpk_blokuje_wiersz(conn, ostatni):
+        if ostatni not in okresy and _plik_v7k_zamkniety(conn, ostatni):
             deklaracje.add(ostatni)
     return sorted(deklaracje)
+
+
+def _plik_v7k_zamkniety(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Czy plik JPK_V7K za `miesiac` jest złożony albo wysłany bez wyniku. Złożenie czyta się z `v_zlozenie` tym samym
+    warunkiem co reszta programu. Wysyłka bez wyniku to próba produkcyjna bez `zakonczono_ts`, jak w
+    `wysylka_w_drodze_od`."""
+    zlozony = conn.execute(
+        f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK_V7K}) AND okres = ? AND status <> 'odrzucone' LIMIT 1",
+        (miesiac,),
+    ).fetchone()
+    if zlozony is not None:
+        return True
+    proba = conn.execute(
+        "SELECT 1 FROM proba_wysylki_jpk_v7k WHERE srodowisko = 'prod' AND zakonczono_ts IS NULL "
+        "AND okres = ? LIMIT 1",
+        (miesiac,),
+    ).fetchone()
+    return proba is not None
 
 
 def _zdanie_o_deklaracji(deklaracje: list[str], *, wysylka_z_programu: bool) -> str:
@@ -1515,9 +1533,9 @@ def _zdanie_o_zamknietych_okresach(
     """Zdanie dla okresów, za które JPK jest już złożony albo wysłany bez wyniku. Każdy okres dostaje swoje polecenia.
 
     `kasowa` mówi, że okresy to okresy zapłaty zakupu na metodzie kasowej, a nie okres wpływu. `korekta_zakupu` (przy
-    `kasowa`) mówi, że wiersz ma ujemne brutto: korekta zmniejsza odliczenie od okresu swojego otrzymania i tylko w części
-    zapłaconej, więc zdanie nie mówi o okresie zapłaty. `deklaracje` to ostatnie miesiące kwartałów z już złożonym plikiem
-    deklaracji (`_deklaracje_zamkniete`). `wysylka_z_programu` mówi, czy program może wysłać korektę sam: bramka JPK
+    `kasowa`) mówi, że wiersz ma ujemne brutto: korekta zmniejsza odliczenie od okresu swojego otrzymania i tylko
+    o tyle, o ile odliczono więcej, niż wynosi należność po korekcie, więc zdanie nie mówi o okresie zapłaty.
+    `deklaracje` to ostatnie miesiące kwartałów z już złożonym plikiem deklaracji (`_deklaracje_zamkniete`). `wysylka_z_programu` mówi, czy program może wysłać korektę sam: bramka JPK
     (`jpk.bramka.sprawdz_tryb_autoryzacji`) przyjmuje dane autoryzujące tylko od osoby fizycznej. Tam, gdzie tego nie ma,
     zdanie podaje tylko plik do podpisania i wysłania poza programem, bo polecenie `jpk wyslij` odmówiłoby."""
     pojedynczy = len(okresy) == 1
@@ -1525,7 +1543,7 @@ def _zdanie_o_zamknietych_okresach(
     if kasowa:
         poczatek_kasowy = (
             "Korekta zakupu na metodzie kasowej zmniejsza odliczenie nie wcześniej niż w okresie jej otrzymania "
-            "i tylko w części już zapłaconej"
+            "i tylko o tyle, o ile odliczono już więcej, niż wynosi należność po korekcie"
             if korekta_zakupu
             else "Zakup na metodzie kasowej wchodzi do JPK w okresie zapłaty"
         )

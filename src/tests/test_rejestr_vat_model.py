@@ -884,6 +884,58 @@ def test_kwartalny_zakup_bez_zlozonego_pliku_za_kwartal_nie_podaje_deklaracji(co
     assert "2027-03" not in zdanie
 
 
+def test_v7m_za_marzec_i_kwiecien_nie_daje_dopisku_o_deklaracji(conn):
+    # Ręcznie: wpływ 10.01.2027 (okres 2027-01), wiersz `pelne`, bez zapłat. Złożone JPK_V7M za marzec i kwiecień, a plik
+    # V7K za marzec nie jest złożony. Plik V7M nie niesie deklaracji kwartalnej, więc zdanie nie wspomina o niej ani
+    # o plikach za marzec i kwiecień.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-01-10", przyjecie_ksef="2027-01-10")
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    _zloz_jpk_recznie(conn, "2027-03")
+    _zloz_jpk_recznie(conn, "2027-04")
+
+    zdanie = rv.ostrzezenie_okresu_zakupu(conn, faktura_id, wysylka_z_programu=True)
+    assert zdanie is not None
+    assert "2027-01" in zdanie
+    assert "Przy rozliczeniu kwartalnym" not in zdanie
+    assert "2027-03" not in zdanie and "2027-04" not in zdanie
+
+
+def test_v7k_za_grudzien_daje_dopisek_przez_granice_roku(conn):
+    # Ręcznie: wpływ 10.11.2026 (okres 2026-11), wiersz `pelne`. Złożony JPK_V7K za grudzień 2026 (ostatni miesiąc
+    # kwartału październik-grudzień) niesie deklarację za ten kwartał, więc zdanie o listopadzie dopisuje grudzień 2026.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2026-11-10", przyjecie_ksef="2026-11-10")
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    _zloz_jpk_v7k_recznie(conn, "2026-12")
+
+    zdanie = rv.ostrzezenie_okresu_zakupu(conn, faktura_id, wysylka_z_programu=True)
+    assert zdanie is not None
+    assert "2026-11" in zdanie
+    assert "deklaracja jest w pliku za 2026-12" in zdanie
+    assert "jpk v7k --okres 2026-12" in zdanie and "jpk wyslij-v7k --okres 2026-12" in zdanie
+
+
+def test_dwa_kwartaly_naraz_daja_dwa_pliki_deklaracji(conn):
+    # Ręcznie: zakup 1000,00 + 230,00 zł (brutto 1230,00 zł) na metodzie kasowej, wpływ 10.02.2027 (okres 2027-02).
+    # Zapłaty po 615,00 zł: 15.02.2027 (luty) i 10.05.2027 (maj). Złożone JPK_V7K za marzec i czerwiec: każdy niesie
+    # deklarację swojego kwartału, więc zdanie wymienia oba pliki, a luty i maj są zamknięte przez nie.
+    faktura_id = _zakup_kasowy(conn, nr_ksef="KAS-DWA-KW", data="2027-02-10", netto="1000.00", vat="230.00")
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    for data in ("2027-02-15", "2027-05-10"):
+        conn.execute(
+            "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) VALUES (?, ?, '615.00')",
+            (faktura_id, data),
+        )
+    conn.commit()
+    _zloz_jpk_v7k_recznie(conn, "2027-03")
+    _zloz_jpk_v7k_recznie(conn, "2027-06")
+
+    zdanie = rv.ostrzezenie_okresu_zakupu(conn, faktura_id, wysylka_z_programu=True)
+    assert zdanie is not None
+    assert "JPK za 2027-02 i 2027-05 albo późniejsze" in zdanie
+    assert "deklaracje są w plikach za 2027-03 i 2027-06" in zdanie
+    assert "jpk v7k --okres 2027-03" in zdanie and "jpk v7k --okres 2027-06" in zdanie
+
+
 def test_kasowy_zakup_z_pozniejszym_plikiem_mowi_albo_pozniejsze(conn):
     # Ręcznie: zakup 1000,00 + 230,00 zł (brutto 1230,00 zł), wpływ 10.02.2027. Zapłaty po 615,00 zł: 10.03.2027 (marzec)
     # i 10.04.2027 (kwiecień). Złożony tylko JPK za kwiecień. Marzec jest zamknięty, bo późniejszy plik go niesie, więc
@@ -928,6 +980,7 @@ def test_kasowa_korekta_podaje_tylko_okres_zaplaty_pierwotnej_z_realnym_zmniejsz
     assert zdanie is not None
     assert "jpk v7m --okres 2027-04" in zdanie and "jpk wyslij --okres 2027-04" in zdanie
     assert "2027-03" not in zdanie
+    assert "i tylko o tyle, o ile odliczono już więcej, niż wynosi należność po korekcie" in zdanie
 
 
 def test_kasowa_korekta_z_wlasna_zaplata_mowi_zamiast_wyjatku(conn):
