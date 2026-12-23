@@ -4915,11 +4915,12 @@ class ZmianaPozycjiListy:
 
 @dataclass(frozen=True)
 class NieWchodziPozycja:
-    """Pozycja, której przeliczenie nie rusza, z powodem i drogą ręczną."""
+    """Pozycja, której przeliczenie nie rusza: powód i osobno droga ręczna, którą trzeba przejść samemu."""
 
     pozycja_id: int
     umowa_id: int
     powod: str
+    droga_reczna: str
 
 
 @dataclass(frozen=True)
@@ -5078,6 +5079,11 @@ _KWOTOWE_POLA: frozenset[str] = frozenset(
     (*lista_plac.KWOTY_POZYCJI, *lista_plac.KWOTY_MIESIECZNE, "naleznosc_od_uczestnika", "podstawa_chorobowa")
 )
 _PODSTAWY_ZALICZKI_TEKST: dict[str, str] = {"rezydent": "zaliczka ze skali", "ryczalt_20": "ryczałt 20 % nierezydenta"}
+_PUNKTY_152_154_TEKST: dict[str, str] = {
+    "powrot_152": "pkt 152: powrót z zagranicy",
+    "rodzina_153": "pkt 153: rodzina 4+",
+    "emeryt_154": "pkt 154: praca po wieku emerytalnym",
+}
 _RODZAJE_UMOWY_TEKST: dict[str, str] = {
     "umowa_o_prace": "umowa o pracę",
     "umowa_zlecenia": "umowa zlecenia",
@@ -5100,6 +5106,8 @@ def _tekst_wartosci(pole: str, wartosc: str | None) -> str:
         return f"{wartosc} dni"
     if pole == "podstawa_zaliczki":
         return _PODSTAWY_ZALICZKI_TEKST.get(wartosc, wartosc)
+    if pole == "rodzaj_152_154":
+        return _PUNKTY_152_154_TEKST.get(wartosc, wartosc)
     if pole == "rodzaj_umowy":
         return _RODZAJE_UMOWY_TEKST.get(wartosc, wartosc)
     if pole == "stan_zatwierdzonych":
@@ -5121,7 +5129,7 @@ def _pola_zmiany(
     )
 
 
-def _powody_zmiany(zmienione: tuple[str, ...]) -> tuple[str, ...]:
+def _powody_zmiany(zmienione: tuple[str, ...], przed: dict[str, str | None]) -> tuple[str, ...]:
     """Powody zmiany pozycji po polsku, z pól, które się różnią. Pusta lista pól to pozycja, która zmienia się tylko przez wcześniejszą pozycję tej osoby."""
     if not zmienione:
         return ("przeliczana po zmianie wcześniejszej pozycji tej osoby (KUP i pomniejszenie z niej)",)
@@ -5129,7 +5137,10 @@ def _powody_zmiany(zmienione: tuple[str, ...]) -> tuple[str, ...]:
     if "stan_zatwierdzonych" in zmienione:
         powody.append("od dodania pozycji zatwierdzono inną listę tej osoby, więc zapisany stan się nie zgadza")
     if "zwolniona_fp" in zmienione:
-        powody.append("zmieniło się zwolnienie z FP i FGŚP tej umowy")
+        if przed.get("zwolniona_fp") is None:
+            powody.append("pozycja sprzed aktualizacji, bez zapisanej wartości zwolnienia z FP i FGŚP; przeliczenie ją uzupełnia")
+        else:
+            powody.append("zmieniło się zwolnienie z FP i FGŚP tej umowy")
     if {"podstawa_zaliczki", "rodzaj_umowy", "rodzaj_152_154", "ryczalt_zlecenia"} & set(zmienione):
         powody.append("zmieniły się podstawa zaliczki, rodzaj umowy albo ryczałt 12 % z karty umowy")
     if any(pole not in _POLA_FLAG_I_PODSTAW for pole in zmienione):
@@ -5142,18 +5153,20 @@ def _wejscia_z_zapisu(
 ) -> _WejsciaPozycji:
     """Odtwarza wejścia z zapisanej pozycji albo mówi, której danej brakuje. Program nie zgaduje.
 
-    `brutto` w zapisie to gotówka razem z ekwiwalentem, a zapis nie mówi, czy ekwiwalent wszedł do pozycji, więc pozycja
-    z ekwiwalentem na liście nie wchodzi do planu. `natura` w zapisie zawiera już wartość samochodu służbowego: podaje się
-    ją jako naturę bez samochodu. Kwota przychodu wychodzi ta sama, a samochodu nie trzeba znosić z zapisu."""
-    if pozycja.rodzaj_umowy != umowa.rodzaj:
-        zapisany = "brak" if pozycja.rodzaj_umowy is None else pozycja.rodzaj_umowy
+    Zapis trzyma WYNIKI, nie wejścia: `brutto` to przychód, czyli gotówka plus natura (`przychod = brutto + natura` przy
+    dodaniu), a `natura` to natura bez samochodu plus wartość samochodu służbowego. Gotówkę odtwarza się więc jako
+    `brutto - natura`, a całą naturę podaje jako naturę bez samochodu. Przychod, składki, zaliczka i netto wychodzą wtedy
+    takie same, bo program liczy je z przychodu. Samochód i jego odpłatność nie są potrzebne do odtworzenia kwot, dopóki
+    przychód PPK po ustaniu umowy nie zależy od samochodu (warunek niżej). Ekwiwalent blokuje, bo jego kwota jest w brutto,
+    a wpisu ekwiwalentu przeliczenie nie odtwarza."""
+    if pozycja.rodzaj_umowy is None:
         raise _NieodtwarzalnaPozycja(
-            f"rodzaj umowy zapisany przy pozycji ({zapisany}) nie zgadza się z kartą ({umowa.rodzaj}), a rodzaj "
-            "wpisany poleceniem `place lista pozycja-rodzaj` albo sprzed migracji 0343 nie ma skąd się odtworzyć"
+            "pozycja sprzed migracji 0343 nie ma zapisanego rodzaju umowy, więc nie wiadomo, jaki rodzaj liczono"
         )
     if lista_plac.ekwiwalent_listy(conn, lista.id, umowa.id) is not None:
         raise _NieodtwarzalnaPozycja(
-            "na liście jest ekwiwalent za urlop tej umowy, a zapis nie mówi, czy wszedł do brutto pozycji"
+            "na liście jest ekwiwalent za urlop tej umowy: jego kwota wchodzi do brutto, a przeliczenie nie odtwarza "
+            "wpisu ekwiwalentu"
         )
     # Wpis dziennika z poleceniem znaczy, że pole zmieniono po naliczeniu. Zapisane kwoty liczono bez tej zmiany,
     # więc odtworzenie policzyłoby je inaczej mimo braku zmiany danych: pozycja nie wchodzi do planu.
@@ -5182,8 +5195,11 @@ def _wejscia_z_zapisu(
             "(od tego zależy przychód PPK po ustaniu umowy, art. 31a ust. 7 ustawy o PIT)"
         )
     godziny = conn.execute("SELECT godziny FROM pozycja_listy_plac WHERE id = ?", (pozycja.id,)).fetchone()[0]
+    gotowka = pozycja.brutto - pozycja.natura
+    if gotowka < 0:
+        raise _NieodtwarzalnaPozycja("zapisana natura jest większa od brutto pozycji, więc gotówka nie ma sensu")
     return _WejsciaPozycji(
-        brutto=str(pozycja.brutto),
+        brutto=str(gotowka),
         natura=str(pozycja.natura) if pozycja.natura != 0 else "",
         autorskie=str(pozycja.autorskie) if pozycja.autorskie != 0 else "",
         data_rachunku=None if pozycja.data_rachunku is None else pozycja.data_rachunku.isoformat(),
@@ -5292,13 +5308,35 @@ def _kanoniczny_plan(
             for zmiana in zmiany
         ],
         "bez_zmian": list(bez_zmian),
-        "nie_wchodza": [{"pozycja": n.pozycja_id, "umowa": n.umowa_id, "powod": n.powod} for n in nie_wchodza],
+        "nie_wchodza": [
+            {"pozycja": n.pozycja_id, "umowa": n.umowa_id, "powod": n.powod, "droga": n.droga_reczna}
+            for n in nie_wchodza
+        ],
     }
 
 
 def _kod_planu(kanoniczny: dict[str, object]) -> str:
     kanon = json.dumps(kanoniczny, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(kanon.encode("utf-8")).hexdigest()[:12]
+
+
+def _droga_reczna(conn: sqlite3.Connection, lista: ListaPlac, lancuch: list[PozycjaListy]) -> str:
+    """Ręczna droga dla całej osoby: usunąć jej pozycje od ostatniej, potem dodać je od nowa w kolejności zapisu.
+    Gotówka do wpisania to brutto bez natury i bez ekwiwalentu, bo zapisane brutto zawiera oba."""
+    ekwiwalenty = {e.umowa_id: e.kwota for e in lista_plac.ekwiwalenty_listy(conn, lista.id)}
+    usuniecie = ", ".join(f"`place lista pozycja-usun --id {p.id}`" for p in reversed(lancuch))
+    dodanie = "; ".join(
+        f"pozycja nr {p.id}: gotówka {_kwota_tekst(p.brutto - p.natura - ekwiwalenty.get(p.umowa_id, Decimal(0)))} zł"
+        + (f", natura {_kwota_tekst(p.natura)} zł" if p.natura else "")
+        for p in lancuch
+    )
+    ekwiwalent = " ekwiwalent za urlop wpisz przed pozycją tej umowy (`place lista ekwiwalent`)." if any(
+        p.umowa_id in ekwiwalenty for p in lancuch
+    ) else ""
+    return (
+        f"ręcznie: usuń pozycje tej osoby od ostatniej ({usuniecie}), potem dodaj je od nowa w tej kolejności "
+        f"w roboczej liście nr {lista.id} ({dodanie}).{ekwiwalent}"
+    )
 
 
 def _plan_listy(
@@ -5334,15 +5372,15 @@ def _plan_listy(
             odtworzone.append(_DoPrzeliczenia(pozycja=pozycja, wejscia=wejscia))
         if blokady:
             pierwsza, pierwszy_powod = next(iter(blokady.items()))
+            droga = _droga_reczna(conn, lista, lancuch)
             for pozycja in lancuch:
                 if pozycja.id in blokady:
-                    powod = (
-                        f"{blokady[pozycja.id]}; ręcznie: `place lista pozycja-usun --id {pozycja.id}` "
-                        "i dodaj pozycję od nowa"
-                    )
+                    powod = blokady[pozycja.id]
                 else:
-                    powod = f"osoba ma pozycję nr {pierwsza}, której wejść nie da się odtworzyć: {pierwszy_powod}"
-                nie_wchodza.append(NieWchodziPozycja(pozycja_id=pozycja.id, umowa_id=pozycja.umowa_id, powod=powod))
+                    powod = f"osoba ma pozycję nr {pierwsza}, której wejścia nie da się odtworzyć: {pierwszy_powod}"
+                nie_wchodza.append(
+                    NieWchodziPozycja(pozycja_id=pozycja.id, umowa_id=pozycja.umowa_id, powod=powod, droga_reczna=droga)
+                )
             continue
 
         przed = {pozycja.id: _stan_pozycji(conn, pozycja.id) for pozycja in lancuch}
@@ -5353,12 +5391,15 @@ def _plan_listy(
         except (_BladPozycji, NieprawidloweDaneError) as blad:
             sprawca = blad.pozycja_id if isinstance(blad, _BladPozycji) else None
             komunikat = blad.komunikat if isinstance(blad, _BladPozycji) else str(blad)
+            droga = _droga_reczna(conn, lista, lancuch)
             for pozycja in lancuch:
                 if sprawca is None or sprawca == pozycja.id:
                     powod = f"przeliczenie odmawia: {komunikat}"
                 else:
                     powod = f"osoba ma pozycję nr {sprawca}, której przeliczenie odmawia: {komunikat}"
-                nie_wchodza.append(NieWchodziPozycja(pozycja_id=pozycja.id, umowa_id=pozycja.umowa_id, powod=powod))
+                nie_wchodza.append(
+                    NieWchodziPozycja(pozycja_id=pozycja.id, umowa_id=pozycja.umowa_id, powod=powod, droga_reczna=droga)
+                )
             continue
 
         pierwsza_zmiana = next(
@@ -5383,7 +5424,7 @@ def _plan_listy(
                     przed={pole: stan_przed[pole] for pole in pola},
                     po={pole: stan_po[pole] for pole in pola},
                     pola=_pola_zmiany(stan_przed, stan_po, pola),
-                    powody=_powody_zmiany(pola),
+                    powody=_powody_zmiany(pola, stan_przed),
                     uwagi=uwagi,
                 )
             )
@@ -5408,9 +5449,9 @@ def przelicz_liste_plac(
 ) -> PlanPrzeliczeniaListy:
     """Podgląd przeliczenia roboczej listy: każdą pozycję liczy od nowa tym samym kodem co dodanie, a nic nie zapisuje.
     Cały przebieg idzie w bloku, który się wycofuje, więc dziennik i wiersze wracają do stanu sprzed wywołania."""
-    lista = _robocza_lista(conn, lista_id)
     try:
         with transakcja(conn):
+            lista = _robocza_lista(conn, lista_id)
             plan = _plan_listy(cfg, conn, kontekst=kontekst, lista=lista)
             raise _WycofajPodglad(plan)
     except _WycofajPodglad as koniec:
@@ -5434,9 +5475,14 @@ def zatwierdz_przeliczenie_listy_plac(
                 kod="place.przeliczenie",
             )
         if not plan.publiczny.zmiany:
+            if plan.publiczny.nie_wchodza:
+                raise NieprawidloweDaneError(
+                    f"Na liście nr {lista_id} nie ma zmian do zatwierdzenia: wszystkie pozycje, które dałoby się przeliczać, "
+                    "są bez zmian, a reszta wymaga ręcznej drogi z podglądu.",
+                    kod="place.przeliczenie",
+                )
             raise NieprawidloweDaneError(
-                f"Nie ma czego przeliczać na liście nr {lista_id}: żadna pozycja nie zmienia kwot ani zapisanego stanu, "
-                "więc zatwierdzenia nie ma.",
+                f"Nie ma czego przeliczać na liście nr {lista_id}: żadna pozycja nie zmienia kwot ani zapisanego stanu.",
                 kod="place.przeliczenie",
             )
         for lancuch in plan.do_przeliczenia:

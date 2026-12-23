@@ -18763,8 +18763,14 @@ def _polecenie_place_lista_przelicz(args: argparse.Namespace) -> int:
                     f"Nie wchodzi do planu: pozycja nr {nie_wchodzi.pozycja_id} "
                     f"(umowa nr {nie_wchodzi.umowa_id}): {nie_wchodzi.powod}"
                 )
+                print(f"  {nie_wchodzi.droga_reczna}")
             if plan.zmiany:
                 print(f"Zatwierdzenie: place lista przelicz --lista {args.lista} --zatwierdz {plan.kod}")
+            elif plan.nie_wchodza:
+                print(
+                    f"Nie ma czego zatwierdzić na liście nr {args.lista}: poza planem są wszystkie pozycje, "
+                    "które dałoby się przeliczać. Przejdź drogą ręczną z wiersza wyżej."
+                )
             else:
                 print(
                     f"Nie ma czego przeliczać na liście nr {args.lista}: żadna pozycja nie zmienia kwot ani zapisanego stanu. "

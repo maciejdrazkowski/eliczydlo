@@ -1,6 +1,8 @@
 """Przeliczenie roboczej listy płac: podgląd bez zapisu i jedno zatwierdzenie z kodem (`uslugi.place`, CLI).
 
 Liczby oczekiwane policzone ręcznie w komentarzach. Dane fikcyjne: PESEL-e mają poprawną cyfrę kontrolną.
+Osoba może mieć na jednej liście umowę o pracę i powołanie (jedyna dopuszczalna para nakładania), a nie
+zlecenie obok etatu: `zapisz_umowe_placowa` odmawia takiej pary.
 """
 
 from __future__ import annotations
@@ -21,6 +23,21 @@ from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
+PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna
+
+KOLUMNY_POZYCJI = (
+    "brutto",
+    "natura",
+    "emerytalne_ubezpieczonego",
+    "rentowe_ubezpieczonego",
+    "chorobowe_ubezpieczonego",
+    "zaliczka",
+    "netto",
+    "fp_fs",
+    "fgsp",
+    "koszt_pracodawcy",
+    "zwolniona_fp",
+)
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -45,11 +62,16 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", od="2026-01-01", kup=None) -> int:
-    domyslne = {
-        "umowa_o_prace": {"kod_tytulu": "011000", "kup": "podstawowe", "wymiar_etatu": "1/1"},
-        "umowa_zlecenia": {"kod_tytulu": "041100", "kup": "procent20", "wymiar_etatu": None},
-    }[rodzaj]
+_DOMYSLNE = {
+    "umowa_o_prace": {"kod_tytulu": "011000", "kup": "podstawowe", "wymiar_etatu": "1/1"},
+    "umowa_zlecenia": {"kod_tytulu": "041100", "kup": "procent20", "wymiar_etatu": None},
+    "powolanie": {"kod_tytulu": "225000", "kup": "podstawowe", "wymiar_etatu": None},
+}
+
+
+def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", od="2026-01-01", kup=None,
+           ppk="nie_uczestniczy") -> int:
+    domyslne = _DOMYSLNE[rodzaj]
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -63,9 +85,9 @@ def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace"
         wynagradzany=True,
         kod_tytulu=domyslne["kod_tytulu"],
         kup=kup or domyslne["kup"],
-        zarzad_inny_platnik=None,
+        zarzad_inny_platnik=False if rodzaj == "powolanie" else None,
         pit2=False,
-        ppk="nie_uczestniczy",
+        ppk=ppk,
         dobrowolne_chorobowe=False,
         wymiar_etatu=domyslne["wymiar_etatu"],
         dzielo_na_rzecz_pracodawcy=None,
@@ -95,15 +117,16 @@ def _lista(cfg, conn, kontekst) -> int:
     )
 
 
-def _zwolnij_fp_pracownika(cfg, conn, kontekst, umowa_id: int) -> None:
-    """Zwolnienie z FP i FGŚP od powrotu z urlopu w czerwcu 2026: działa od lipca 2026 przez 36 miesięcy."""
+def _zwolnij_fp(cfg, conn, kontekst, umowa_id: int, *, od: str = "2026-01-01",
+                zdarzenie: date = date(2026, 6, 1)) -> None:
+    """Zwolnienie z FP i FGŚP od powrotu z urlopu: działa przez 36 miesięcy od pierwszego miesiąca po zdarzeniu."""
     uslugi_place.skoryguj_umowe_placowa(
         cfg,
         conn,
         kontekst=kontekst,
         umowa_id=umowa_id,
         rodzaj="umowa_o_prace",
-        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_od_tekst=od,
         obowiazuje_do_tekst=None,
         wynagradzany=True,
         kod_tytulu="011000",
@@ -115,12 +138,205 @@ def _zwolnij_fp_pracownika(cfg, conn, kontekst, umowa_id: int) -> None:
         pit2_platnikow=1,
         wniosek_31c=False,
         zwolnienie_fp="powrot_z_urlopu",
-        zwolnienie_fp_data=date(2026, 6, 1),
+        zwolnienie_fp_data=zdarzenie,
     )
 
 
 def _liczba(conn, sql: str, *parametry) -> int:
     return conn.execute(sql, parametry).fetchone()[0]
+
+
+def _wiersz(conn, pozycja_id: int) -> dict[str, str | None]:
+    wiersz = conn.execute(
+        f"SELECT {', '.join(KOLUMNY_POZYCJI)} FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    return {nazwa: None if wartosc is None else str(wartosc) for nazwa, wartosc in zip(KOLUMNY_POZYCJI, wiersz)}
+
+
+# Osoba A: umowa o pracę (etat 1/1), osoba B: zlecenie z KUP twórcy, osoba C: powołanie obok etatu osoby A.
+# Każdy przypadek dodaje pozycje tymi samymi funkcjami co ręcznie, a potem przelicza BEZ zmiany danych.
+UMOWY_PRZYPADKOW = {
+    "pracownik": dict(rodzaj="umowa_o_prace"),
+    "pracownik_od_16": dict(rodzaj="umowa_o_prace", od="2026-11-16"),
+    "pracownik_ppk": dict(rodzaj="umowa_o_prace", ppk="uczestniczy"),
+    "powolanie": dict(rodzaj="powolanie"),
+    "zleceniobiorca": dict(rodzaj="umowa_zlecenia", pesel=PESEL_ZLECENIUSZ),
+    "zleceniobiorca_tworca": dict(rodzaj="umowa_zlecenia", pesel=PESEL_ZLECENIUSZ, kup="tworca"),
+}
+
+
+@pytest.mark.parametrize(
+    "pozycje",
+    [
+        pytest.param([("pracownik", {"brutto_tekst": "5000"})], id="gotowka"),
+        # Zapisane brutto to 5300 (gotówka 5000 plus natura 300); odtworzenie nie może dodać natury drugi raz.
+        pytest.param([("pracownik", {"brutto_tekst": "5000", "natura_tekst": "300"})], id="natura"),
+        pytest.param(
+            [("pracownik", {"brutto_tekst": "5000", "samochod": "do_60kw"})], id="samochod_bez_odplatnosci"
+        ),
+        pytest.param(
+            [("pracownik", {"brutto_tekst": "5000", "samochod": "do_60kw", "samochod_odplatnosc_tekst": "100"})],
+            id="samochod_z_odplatnoscia",
+        ),
+        pytest.param(
+            [("zleceniobiorca_tworca", {"brutto_tekst": "500", "godziny_tekst": "10", "autorskie_tekst": "300"})],
+            id="autorskie",
+        ),
+        pytest.param([("pracownik_ppk", {"brutto_tekst": "5000"})], id="ppk"),
+        pytest.param([("zleceniobiorca", {"brutto_tekst": "500", "godziny_tekst": "10"})], id="godziny_zlecenia"),
+        pytest.param(
+            [("pracownik_od_16", {"brutto_tekst": "5000", "dni_przepracowane_tekst": "15"})], id="dni_przepracowane"
+        ),
+        pytest.param(
+            [
+                ("pracownik", {"brutto_tekst": "5000", "natura_tekst": "300"}),
+                ("powolanie", {"brutto_tekst": "1000"}),
+            ],
+            id="dwie_pozycje_natura_w_pierwszej",
+        ),
+    ],
+)
+def test_przeliczenie_bez_zmiany_danych_daje_pusty_plan(tmp_path, conn, kontekst, pozycje):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    lista = _lista(cfg, conn, kontekst)
+    umowy: dict[str, int] = {}
+    ids: list[int] = []
+    for klucz, wejscia in pozycje:
+        if klucz not in umowy:
+            umowy[klucz] = _umowa(cfg, conn, kontekst, **UMOWY_PRZYPADKOW[klucz])
+        ids.append(
+            uslugi_place.dodaj_pozycje_listy_plac(
+                cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowy[klucz], **wejscia
+            ).id
+        )
+
+    dziennik_przed = _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen")
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+    assert plan.zmiany == ()
+    assert plan.nie_wchodza == ()
+    assert plan.bez_zmian == tuple(ids)
+    assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen") == dziennik_przed
+    with pytest.raises(NieprawidloweDaneError, match="nie zmienia|zmian do zatwierdzenia|Nie ma czego") as blad:
+        uslugi_place.zatwierdz_przeliczenie_listy_plac(cfg, conn, kontekst=kontekst, lista_id=lista, kod=plan.kod)
+    assert blad.value.kod == "place.przeliczenie"
+
+
+def test_zmiana_zwolnienia_przy_pozycji_z_natura_zmienia_tylko_fp_i_fgsp(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst)
+    lista = _lista(cfg, conn, kontekst)
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000", natura_tekst="300"
+    ).id
+    przed = _wiersz(conn, pozycja)
+    # Przychód = gotówka 5000 + natura 300 = 5300 (zapis trzyma przychód w `brutto`).
+    # Składki od przychodu: emerytalne 9,76 % × 5300 = 517,28; rentowe 1,5 % × 5300 = 79,50; chorobowe 2,45 % × 5300 = 129,85.
+    # FGŚP 0,10 % × 5300 = 5,30 przed zwolnieniem, 0 po nim.
+    assert Decimal(przed["brutto"]) == Decimal("5300.00")
+    assert Decimal(przed["natura"]) == Decimal("300.00")
+    assert Decimal(przed["emerytalne_ubezpieczonego"]) == Decimal("517.28")
+    assert Decimal(przed["rentowe_ubezpieczonego"]) == Decimal("79.50")
+    assert Decimal(przed["chorobowe_ubezpieczonego"]) == Decimal("129.85")
+    assert Decimal(przed["fgsp"]) == Decimal("5.30")
+
+    _zwolnij_fp(cfg, conn, kontekst, umowa)
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    assert plan.nie_wchodza == ()
+    assert [z.pozycja_id for z in plan.zmiany] == [pozycja]
+    zmiana = plan.zmiany[0]
+    pola = {p.pole: p for p in zmiana.pola}
+    assert set(pola) <= {"fgsp", "fp_fs", "koszt_pracodawcy", "zwolniona_fp"}
+    assert "fgsp" in pola
+    assert pola["fgsp"].przed == "5,30 zł"
+    assert pola["fgsp"].po == "0,00 zł"
+
+    wynik = uslugi_place.zatwierdz_przeliczenie_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, kod=plan.kod
+    )
+    po = _wiersz(conn, wynik.przeliczone[0][1])
+    # Przychód, składki, zaliczka i netto zostają te same: zwolnienie zmienia tylko koszty płatnika.
+    for pole in ("brutto", "natura", "emerytalne_ubezpieczonego", "rentowe_ubezpieczonego", "chorobowe_ubezpieczonego",
+                 "zaliczka", "netto"):
+        assert Decimal(po[pole]) == Decimal(przed[pole]), pole
+    assert Decimal(po["fgsp"]) == Decimal("0")
+    assert Decimal(po["fp_fs"]) == Decimal("0")
+    # Koszt płatnika traci dokładnie dotychczasowe FP i FS oraz FGŚP 5,30.
+    assert Decimal(po["koszt_pracodawcy"]) == (
+        Decimal(przed["koszt_pracodawcy"]) - Decimal(przed["fp_fs"]) - Decimal("5.30")
+    )
+
+
+def test_stary_kod_po_zmianie_karty_miedzy_podgladem_a_zatwierdzeniem(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, od="2023-01-01")
+    lista = _lista(cfg, conn, kontekst)
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+    ).id
+    _zwolnij_fp(cfg, conn, kontekst, umowa, od="2023-01-01", zdarzenie=date(2026, 6, 1))
+    stary = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    assert stary.zmiany, "podgląd ma zmianę, na której sprawdzamy stary kod"
+
+    # Drugie połączenie zmienia kartę po podglądzie: zwolnienie z października 2023 kończy się przed listopadem 2026.
+    drugie = db.polacz(tmp_path / "test.db")
+    try:
+        _zwolnij_fp(cfg, drugie, kontekst, umowa, od="2023-01-01", zdarzenie=date(2023, 10, 1))
+    finally:
+        drugie.close()
+
+    with pytest.raises(NieprawidloweDaneError, match="Stan zmienił się od podglądu") as blad:
+        uslugi_place.zatwierdz_przeliczenie_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista, kod=stary.kod
+        )
+    assert blad.value.kod == "place.przeliczenie"
+    assert _liczba(conn, "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", lista) == 1
+    assert _wiersz(conn, pozycja)["zwolniona_fp"] == "0"
+
+    swiezy = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    assert swiezy.zmiany == ()
+    assert swiezy.bez_zmian == (pozycja,)
+    assert swiezy.kod != stary.kod
+
+
+def test_ekwiwalent_w_lancuchu_blokuje_wszystkie_pozycje_osoby(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_pracy = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    umowa_powolania = _umowa(cfg, conn, kontekst, rodzaj="powolanie")
+    lista = _lista(cfg, conn, kontekst)
+    # Ekwiwalent wchodzi przed pozycją etatu: 2 dni × 6000 zł / 20,92 = 573,61 zł, w brutto pozycji tej umowy.
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_pracy,
+        dni_tekst="2", podstawa_miesieczna_tekst="6000,00",
+    )
+    pracy = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_pracy, brutto_tekst="5000"
+    ).id
+    powolania = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_powolania, brutto_tekst="1000"
+    ).id
+
+    dziennik_przed = _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen")
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    assert plan.zmiany == ()
+    assert [n.pozycja_id for n in plan.nie_wchodza] == [pracy, powolania]
+    powody = {n.pozycja_id: n.powod for n in plan.nie_wchodza}
+    assert "ekwiwalent" in powody[pracy]
+    assert f"nr {pracy}" in powody[powolania]
+    for nie_wchodzi in plan.nie_wchodza:
+        assert "pozycja-usun" in nie_wchodzi.droga_reczna
+    # Gotówka w drodze ręcznej to brutto bez ekwiwalentu: zapisane 5573,61 zł minus 573,61 zł daje 5000,00 zł.
+    assert "gotówka 5000,00 zł" in plan.nie_wchodza[0].droga_reczna
+    assert "place lista ekwiwalent" in plan.nie_wchodza[0].droga_reczna
+    assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen") == dziennik_przed
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma zmian do zatwierdzenia"):
+        uslugi_place.zatwierdz_przeliczenie_listy_plac(cfg, conn, kontekst=kontekst, lista_id=lista, kod=plan.kod)
+    assert _liczba(conn, "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", lista) == 2
 
 
 def test_zmiana_zwolnienia_fp_odmawia_podglad_pokazuje_kwoty_bez_zapisu_i_zatwierdzenie_przelicza(
@@ -133,7 +349,7 @@ def test_zmiana_zwolnienia_fp_odmawia_podglad_pokazuje_kwoty_bez_zapisu_i_zatwie
     pozycja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
     ).id
-    _zwolnij_fp_pracownika(cfg, conn, kontekst, umowa)
+    _zwolnij_fp(cfg, conn, kontekst, umowa)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
@@ -147,7 +363,7 @@ def test_zmiana_zwolnienia_fp_odmawia_podglad_pokazuje_kwoty_bez_zapisu_i_zatwie
     assert [z.pozycja_id for z in plan.zmiany] == [pozycja]
     zmiana = plan.zmiany[0]
     etykiety = {p.etykieta: p for p in zmiana.pola}
-    # FGŚP 0,10 % z 5000 zł brutto = 5,00 zł przed zwolnieniem; po zwolnieniu 0. Zwolnienie zdejmuje też FP i FS.
+    # FGŚP 0,10 % z 5000 zł brutto = 5,00 zł przed zwolnieniem; po zwolnieniu 0.
     assert etykiety["FGŚP"].przed == "5,00 zł"
     assert etykiety["FGŚP"].po == "0,00 zł"
     assert etykiety["FP i FS"].przed != "0,00 zł"
@@ -178,7 +394,7 @@ def test_stary_kod_odmawia_i_nic_nie_zmienia(tmp_path, conn, kontekst):
     pozycja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
     ).id
-    _zwolnij_fp_pracownika(cfg, conn, kontekst, umowa)
+    _zwolnij_fp(cfg, conn, kontekst, umowa)
     plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -190,128 +406,19 @@ def test_stary_kod_odmawia_i_nic_nie_zmienia(tmp_path, conn, kontekst):
     assert plan.zmiany
 
 
-def test_bez_zmiany_danych_pozycja_z_natura_daje_pusty_plan(tmp_path, conn, kontekst):
-    cfg = _cfg(tmp_path)
-    _stopa(cfg, conn, kontekst)
-    umowa = _umowa(cfg, conn, kontekst)
-    lista = _lista(cfg, conn, kontekst)
-    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000", natura_tekst="300"
-    ).id
-
-    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
-    assert plan.zmiany == ()
-    assert plan.bez_zmian == (pozycja,)
-    assert plan.nie_wchodza == ()
-    with pytest.raises(NieprawidloweDaneError, match="Nie ma czego przeliczać") as blad:
-        uslugi_place.zatwierdz_przeliczenie_listy_plac(cfg, conn, kontekst=kontekst, lista_id=lista, kod=plan.kod)
-    assert blad.value.kod == "place.przeliczenie"
-
-
-def test_pozycja_zlecenia_z_godzinami_bez_zmian_daje_pusty_plan(tmp_path, conn, kontekst):
-    cfg = _cfg(tmp_path)
-    _stopa(cfg, conn, kontekst)
-    umowa = _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia")
-    lista = _lista(cfg, conn, kontekst)
-    # 10 godzin × 31,40 zł (minimalna stawka godzinowa 2026) = 314 zł; 500 zł to 50 zł za godzinę, odmowy nie ma.
-    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="500", godziny_tekst="10"
-    ).id
-
-    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
-    assert plan.zmiany == ()
-    assert plan.bez_zmian == (pozycja,)
-    assert plan.nie_wchodza == ()
-
-
-def test_pozycja_z_dniami_przepracowanymi_bez_zmian_daje_pusty_plan(tmp_path, conn, kontekst):
-    cfg = _cfg(tmp_path)
-    _stopa(cfg, conn, kontekst)
-    # Umowa obowiązuje od 16 listopada: 15 dni (16–30). Pozycja podaje 15 dni, więc przechodzi walidację dni.
-    umowa = _umowa(cfg, conn, kontekst, od="2026-11-16")
-    lista = _lista(cfg, conn, kontekst)
-    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        lista_id=lista,
-        umowa_id=umowa,
-        brutto_tekst="5000",
-        dni_przepracowane_tekst="15",
-    ).id
-
-    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
-    assert plan.zmiany == ()
-    assert plan.bez_zmian == (pozycja,)
-    assert plan.nie_wchodza == ()
-
-
-def test_autorskie_wpisane_przy_dodaniu_daja_pusty_plan(tmp_path, conn, kontekst):
-    cfg = _cfg(tmp_path)
-    _stopa(cfg, conn, kontekst)
-    umowa = _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia", kup="tworca")
-    lista = _lista(cfg, conn, kontekst)
-    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        lista_id=lista,
-        umowa_id=umowa,
-        brutto_tekst="500",
-        godziny_tekst="10",
-        autorskie_tekst="300",
-    ).id
-
-    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
-    assert plan.zmiany == ()
-    assert plan.bez_zmian == (pozycja,)
-    assert plan.nie_wchodza == ()
-
-
-def test_brutto_z_praw_autorskich_wpisane_po_naliczeniu_nie_wchodzi_do_planu(tmp_path, conn, kontekst):
-    cfg = _cfg(tmp_path)
-    _stopa(cfg, conn, kontekst)
-    umowa = _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia", kup="tworca")
-    lista = _lista(cfg, conn, kontekst)
-    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="500", godziny_tekst="10"
-    ).id
-    # Pozycja sprzed migracji 0343: KUP 50 % z praw autorskich jest zapisany, a kwoty brutto z tych praw nie ma.
-    conn.execute("UPDATE pozycja_listy_plac SET kup_autorski = '150.00' WHERE id = ?", (pozycja,))
-
-    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
-    assert plan.zmiany == ()
-    assert [n.pozycja_id for n in plan.nie_wchodza] == [pozycja]
-    assert "pozycja-autorskie" in plan.nie_wchodza[0].powod
-
-    # Kwota 300 zł z 500 zł brutto: KUP 150 zł to 50 % z 300 zł, czyli zgodnie z zapisem.
-    uslugi_place.ustaw_autorskie_pozycji_listy_plac(
-        cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="300"
-    )
-    autorskie = conn.execute("SELECT autorskie FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone()[0]
-    assert Decimal(str(autorskie)) == Decimal("300")
-
-    # Kwota wpisana poleceniem nie jest w kwotach zapisanych przy naliczeniu: odtworzenie policzyłoby je inaczej,
-    # więc pozycja zostaje poza planem z powodem, a nie w zmianach.
-    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
-    assert plan.zmiany == ()
-    assert [n.pozycja_id for n in plan.nie_wchodza] == [pozycja]
-    assert "pozycja-autorskie" in plan.nie_wchodza[0].powod
-
-
 def test_dwie_pozycje_jednej_osoby_przeliczaja_sie_od_pierwszej(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     umowa_pracy = _umowa(cfg, conn, kontekst)
-    umowa_zlecenia = _umowa(cfg, conn, kontekst, pesel=PESEL_PRACOWNIK, rodzaj="umowa_zlecenia")
+    umowa_powolania = _umowa(cfg, conn, kontekst, rodzaj="powolanie")
     lista = _lista(cfg, conn, kontekst)
     pierwsza = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_pracy, brutto_tekst="5000"
     ).id
     druga = uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_zlecenia, brutto_tekst="500", godziny_tekst="10"
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_powolania, brutto_tekst="1000"
     ).id
-    _zwolnij_fp_pracownika(cfg, conn, kontekst, umowa_pracy)
+    _zwolnij_fp(cfg, conn, kontekst, umowa_pracy)
 
     plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     # Pierwsza się zmienia, a druga tej samej osoby idzie za nią: obie w planie, w kolejności zapisu.
@@ -334,39 +441,75 @@ def test_pozycja_nie_do_odtworzenia_jest_wymieniona_z_powodem_i_nietknieta(tmp_p
     pozycja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
     ).id
-    # Pozycja sprzed migracji 0343: rodzaju umowy nie ma w zapisie, więc przeliczenie go nie odtworzy.
+    # Pozycja sprzed migracji 0343: rodzaju umowy nie ma w zapisie, więc przeliczenie nie wie, jaki rodzaj liczono.
     conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL WHERE id = ?", (pozycja,))
 
     plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     assert plan.zmiany == ()
     assert [n.pozycja_id for n in plan.nie_wchodza] == [pozycja]
-    assert "rodzaj umowy" in plan.nie_wchodza[0].powod
-    assert "pozycja-usun" in plan.nie_wchodza[0].powod
+    assert "rodzaju umowy" in plan.nie_wchodza[0].powod
+    assert "pozycja-usun" in plan.nie_wchodza[0].droga_reczna
     assert _liczba(conn, "SELECT COUNT(*) FROM pozycja_listy_plac WHERE id = ? AND rodzaj_umowy IS NULL", pozycja) == 1
+
+
+def test_rodzaj_zmieniony_na_karcie_przelicza_sie_z_karty(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst)
+    lista = _lista(cfg, conn, kontekst)
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+    ).id
+    # Karta przeszła z umowy o pracę na powołanie po naliczeniu: pozycja nie jest zablokowana, idzie z rodzajem z karty.
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa,
+        rodzaj="powolanie",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="225000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu=None,
+        pit2_platnikow=1,
+        wniosek_31c=False,
+        zarzad_inny_platnik=False,
+    )
+
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    assert plan.nie_wchodza == ()
+    assert [z.pozycja_id for z in plan.zmiany] == [pozycja]
+    pola = {p.pole: p for p in plan.zmiany[0].pola}
+    assert pola["rodzaj_umowy"].przed == "umowa o pracę"
+    assert pola["rodzaj_umowy"].po == "powołanie (członek zarządu)"
 
 
 def test_blad_w_drugim_kroku_wycofuje_cala_zmiane(tmp_path, conn, kontekst, monkeypatch):
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     umowa_pracy = _umowa(cfg, conn, kontekst)
-    umowa_zlecenia = _umowa(cfg, conn, kontekst, pesel=PESEL_PRACOWNIK, rodzaj="umowa_zlecenia")
+    umowa_powolania = _umowa(cfg, conn, kontekst, rodzaj="powolanie")
     lista = _lista(cfg, conn, kontekst)
     pierwsza = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_pracy, brutto_tekst="5000"
     ).id
     druga = uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_zlecenia, brutto_tekst="500", godziny_tekst="10"
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_powolania, brutto_tekst="1000"
     ).id
-    _zwolnij_fp_pracownika(cfg, conn, kontekst, umowa_pracy)
+    _zwolnij_fp(cfg, conn, kontekst, umowa_pracy)
     ids_przed = [
         w[0] for w in conn.execute("SELECT id FROM pozycja_listy_plac WHERE lista_plac_id = ? ORDER BY id", (lista,))
     ]
     dziennik_przed = _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen")
     kod = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista).kod
 
-    # Od tej chwili liczy się tylko zatwierdzenie: plan dodaje każdą pozycję raz (2 wywołania), a zapis dodaje je
-    # ponownie (kolejne 2). Czwarte wywołanie to drugi krok zapisu: wtedy wszystko ma się wycofać, także pierwsze
-    # usunięcie i dodanie.
+    # Od tej chwili liczy się tylko zatwierdzenie. Podgląd już wywołał dodawanie dwa razy (symulacja), więc
+    # zatwierdzenie zaczyna od wywołań 3 i 4: czwarte to drugi krok zapisu, po którym wszystko ma się wycofać.
     oryginalne_dodanie = uslugi_place._dodaj_pozycje_bez_plikow
     wywolania = {"n": 0}
 
@@ -435,7 +578,7 @@ def test_cli_przeliczenie_od_podgladu_do_zatwierdzenia_z_kodem_z_wydruku(tmp_pat
         pozycja = uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
         ).id
-        _zwolnij_fp_pracownika(cfg, conn, kontekst, umowa)
+        _zwolnij_fp(cfg, conn, kontekst, umowa)
     finally:
         conn.close()
 
