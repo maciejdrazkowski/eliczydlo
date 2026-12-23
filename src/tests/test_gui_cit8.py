@@ -17,7 +17,15 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi_cit8 import _POL_ODCZYT, _POL_ODLICZENIE, _POL_ODPOWIEDZ, _POL_PLIK, _POL_STRATA, PanelCit8
+from eliczydlo.gui.dialogi_cit8 import (
+    _POL_ODCZYT,
+    _POL_ODLICZENIE,
+    _POL_ODPOWIEDZ,
+    _POL_PLIK,
+    _POL_STRATA,
+    _POL_STRATY_ODCZYT,
+    PanelCit8,
+)
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi.cit8 import Cit8Wynik
@@ -234,12 +242,12 @@ def test_usuniecie_odliczenia_potwierdzone_zdejmuje_wiersz_i_zostawia_strate(
     cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     panel._rok_straty.setValue(2026)
     panel._kwota_straty.setText("100000,00")
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_STRATA, _POL_STRATY_ODCZYT, timeout=10000):
         panel._zapisz_strate()
     panel._rok.setValue(2027)
     panel._strata_odliczenia.setValue(2026)
     panel._kwota_odliczenia.setText("50000,00")
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODLICZENIE, _POL_STRATY_ODCZYT, timeout=10000):
         panel._zapisz_odliczenie()
 
     # Potwierdzenie w dialogu zastępujemy zgodą; sam przycisk idzie tą samą drogą co u użytkownika.
@@ -262,12 +270,12 @@ def test_usuniecie_odliczenia_za_inny_rok_odmawia_i_nic_nie_usuwa(
     cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     panel._rok_straty.setValue(2026)
     panel._kwota_straty.setText("100000,00")
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_STRATA, _POL_STRATY_ODCZYT, timeout=10000):
         panel._zapisz_strate()
     panel._rok.setValue(2027)
     panel._strata_odliczenia.setValue(2026)
     panel._kwota_odliczenia.setText("50000,00")
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODLICZENIE, _POL_STRATY_ODCZYT, timeout=10000):
         panel._zapisz_odliczenie()
 
     # Za 2028 r. odliczenia nie ma: odmowa z komunikatem, odliczenie za 2027 r. zostaje.
@@ -495,12 +503,12 @@ def test_anulowanie_usuniecia_odliczenia_nic_nie_wysyla(qtbot, tmp_path, pomost_
     cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     panel._rok_straty.setValue(2026)
     panel._kwota_straty.setText("100000,00")
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_STRATA, _POL_STRATY_ODCZYT, timeout=10000):
         panel._zapisz_strate()
     panel._rok.setValue(2027)
     panel._strata_odliczenia.setValue(2026)
     panel._kwota_odliczenia.setText("50000,00")
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODLICZENIE, _POL_STRATY_ODCZYT, timeout=10000):
         panel._zapisz_odliczenie()
 
     pytania: list[tuple] = []

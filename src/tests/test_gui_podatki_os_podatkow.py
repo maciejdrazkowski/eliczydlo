@@ -255,7 +255,7 @@ def test_blad_osi_pokazuje_okno_i_odblokowuje_przycisk(
     try:
         ekran = _ekran(qtbot, cfg, watek)
         ekran._pole_rok_os.setText(str(ROK))
-        with qtbot.waitSignal(watek.blad, timeout=5000):
+        with pomost_zadan.czekaj_na_blad(qtbot, ekran_modul._POL_OS_PODATKOW, timeout=5000):
             ekran._przycisk_os.click()
         qtbot.waitUntil(lambda: ekran._przycisk_os.isEnabled(), timeout=5000)
 

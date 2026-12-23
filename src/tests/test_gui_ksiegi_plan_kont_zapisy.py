@@ -100,8 +100,8 @@ def _wiersz_konta(sciezka_bazy: Path, numer: str) -> tuple | None:
         conn.close()
 
 
-def _czekaj_na_odczyt(qtbot, watek: WatekBazy, ekran: EkranPlanKont) -> None:
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=5000):
+def _czekaj_na_odczyt(qtbot, pomost_zadan, ekran: EkranPlanKont) -> None:
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PLAN_KONT, timeout=5000):
         ekran.odswiez()
     qtbot.waitUntil(lambda: ekran._przycisk_odswiez.isEnabled(), timeout=5000)
 
@@ -161,11 +161,11 @@ def test_pusty_formularz_zatrzymuje_sie_na_pierwszym_wymaganym_polu(qtbot, monke
 # --- ekran: zapisy przez WatekBazy ---
 
 
-def test_zasiej_z_ekranu_zaklada_wzorcowy_plan(qtbot, przygotuj, monkeypatch):
+def test_zasiej_z_ekranu_zaklada_wzorcowy_plan(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_planem=False)
     ekran = EkranPlanKont(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     assert ekran._przycisk_zasiej.isEnabled()
 
     _formularz_zaakceptowany(monkeypatch, {"obowiazuje_od_tekst": f"{ROK}-01-01"})
@@ -179,11 +179,11 @@ def test_zasiej_z_ekranu_zaklada_wzorcowy_plan(qtbot, przygotuj, monkeypatch):
     assert not ekran._przycisk_zasiej.isEnabled()
 
 
-def test_dodaj_konto_z_ekranu_zapisuje_wiersz(qtbot, przygotuj, monkeypatch):
+def test_dodaj_konto_z_ekranu_zapisuje_wiersz(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_planem=True)
     ekran = EkranPlanKont(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
 
     _formularz_zaakceptowany(
         monkeypatch,
@@ -205,11 +205,11 @@ def test_dodaj_konto_z_ekranu_zapisuje_wiersz(qtbot, przygotuj, monkeypatch):
     qtbot.waitUntil(lambda: any(w.numer == "130.1" for w in ekran._wiersze), timeout=5000)
 
 
-def test_zamknij_i_znacznik_zaznaczonego_konta(qtbot, przygotuj, monkeypatch):
+def test_zamknij_i_znacznik_zaznaczonego_konta(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_planem=True)
     ekran = EkranPlanKont(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     indeks = [w.numer for w in ekran._wiersze].index("130")
     ekran._tabela.selectRow(indeks)
     assert ekran._przycisk_zamknij.isEnabled()
@@ -233,7 +233,7 @@ def test_zamknij_i_znacznik_zaznaczonego_konta(qtbot, przygotuj, monkeypatch):
     assert _wiersz_konta(sciezka_bazy, "130")[3] == "Kasa"
 
 
-def test_konto_dodane_dostaje_miejsce_w_sprawozdaniu(qtbot, przygotuj, monkeypatch):
+def test_konto_dodane_dostaje_miejsce_w_sprawozdaniu(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_planem=True)
     with sqlite3.connect(sciezka_bazy) as conn:
         conn.execute(
@@ -242,7 +242,7 @@ def test_konto_dodane_dostaje_miejsce_w_sprawozdaniu(qtbot, przygotuj, monkeypat
         )
     ekran = EkranPlanKont(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     ekran._tabela.selectRow([w.numer for w in ekran._wiersze].index("410"))
     assert ekran._przycisk_sprawozdanie.isEnabled()
 
@@ -255,11 +255,11 @@ def test_konto_dodane_dostaje_miejsce_w_sprawozdaniu(qtbot, przygotuj, monkeypat
     )
 
 
-def test_odmowa_uslugi_pokazuje_komunikat_i_nie_zmienia_planu(qtbot, przygotuj, monkeypatch):
+def test_odmowa_uslugi_pokazuje_komunikat_i_nie_zmienia_planu(qtbot, przygotuj, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_planem=True)
     ekran = EkranPlanKont(cfg, watek)
     qtbot.addWidget(ekran)
-    _czekaj_na_odczyt(qtbot, watek, ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
     kont_przed = _liczba_kont(sciezka_bazy)
 
     odmowy = _przechwyc_odmowy(monkeypatch)
