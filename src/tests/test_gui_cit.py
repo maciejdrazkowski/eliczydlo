@@ -50,6 +50,7 @@ from eliczydlo.gui.screens import cit as cit_modul
 from eliczydlo.gui.screens.cit import EkranCit
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import kontekst_testowy, potwierdz_stawke_cit_testowo
 
@@ -1619,6 +1620,50 @@ def test_odmowa_uzupelnienia_roznicy_zdejmuje_zaslone_i_zostaje_pod_przyciskiem(
         assert "Ten wpis ma już odpowiedź." in ekran._etykieta_roznica_stan.text()
         assert not ekran._zaslona.isVisibleTo(ekran)
         assert ekran._przycisk_uzupelnij_roznice.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_tabela_roznic_pokazuje_nr_i_brakuje_z_wiersza(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Tabela „Ewidencja różnic” ma kolumnę „Nr” (id wpisu) i „Brakuje” (`czego_brakuje`). Wpis sprzed rozróżnienia
+    bez charakteru pokazuje „charakter”, a wpis z odpowiedzią ma puste pole. Okno tego nie liczy, tylko pokazuje."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okres_id = _id_okresu(dwa.spolka.sciezka_bazy, "2027")
+    conn = db.polacz(dwa.spolka.sciezka_bazy)
+    try:
+        # Wpis sprzed migracji 0336: charakter wyzerowany, znacznik pytania zostaje (tak jak w test_jpk_kr_pd).
+        bez_odpowiedzi = podatki_cit.zapisz_roznice(
+            conn, okres_id=okres_id, data_ujecia=date(2027, 3, 10), rodzaj="przychod_niepodatkowy",
+            kwota=Decimal("500.00"), opis="Dywidenda bez odpowiedzi",
+            podstawa_prawna="art. 12 ust. 1 (dane testowe)", charakter="przejsciowy",
+        )
+        conn.execute(
+            "UPDATE roznica_podatkowa SET charakter = NULL, wymaga_odpowiedzi = 1 WHERE id = ?", (bez_odpowiedzi,)
+        )
+        z_odpowiedzia = podatki_cit.zapisz_roznice(
+            conn, okres_id=okres_id, data_ujecia=date(2027, 4, 10), rodzaj="przychod_niepodatkowy",
+            kwota=Decimal("200.00"), opis="Dywidenda z odpowiedzią",
+            podstawa_prawna="art. 12 ust. 1 (dane testowe)", charakter="trwaly",
+        )
+    finally:
+        conn.close()
+
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
+
+        tabela = ekran._tabela_roznice
+        assert tabela.rowCount() == 2
+        naglowki = [tabela.horizontalHeaderItem(k).text() for k in range(tabela.columnCount())]
+        kol_nr = naglowki.index("Nr")
+        kol_brakuje = naglowki.index("Brakuje")
+        wiersz_po_nr = {tabela.item(r, kol_nr).text(): r for r in range(tabela.rowCount())}
+        assert tabela.item(wiersz_po_nr[str(bez_odpowiedzi)], kol_brakuje).text() == "charakter"
+        assert tabela.item(wiersz_po_nr[str(z_odpowiedzia)], kol_brakuje).text() == ""
     finally:
         watek.zatrzymaj()
         watek.wait()

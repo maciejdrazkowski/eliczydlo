@@ -1553,6 +1553,10 @@ def test_wpis_bez_charakteru_zatrzymuje_rpd_zamiast_zgadywac_pola(monkeypatch):
     assert "cit roznica uzupelnij --id 7 --charakter trwaly" in str(blad.value)
     assert "„Uzupełnij odpowiedź…”" in str(blad.value)
     assert "„Zapisz odpowiedź”" in str(blad.value)
+    assert "„Różnice”" in str(blad.value)
+    assert "„Zestawienie roczne (dane do CIT-8)”" in str(blad.value)
+    assert "„Pobierz zestawienie roczne”" in str(blad.value)
+    assert "„Odpowiedź na wpis sprzed rozróżnienia”" in str(blad.value)
 
 
 def test_komunikat_kosztu_bez_roku_podaje_oba_polecenia(monkeypatch):
@@ -1951,6 +1955,11 @@ def test_wpis_bez_odpowiedzi_zatrzymuje_plik_i_nic_nie_zapisuje(spolka_jpk):
     # Komunikat podaje też drogę przez okno i stronę, bo użytkownik zwykle tam klika, a nie w terminalu.
     assert "„Uzupełnij odpowiedź…”" in str(blad.value)
     assert "„Zapisz odpowiedź”" in str(blad.value)
+    # Nowa droga jest pełna: zakładka w oknie, wybór okresu na stronie, potem sekcja z odpowiedzią.
+    assert "„Różnice”" in str(blad.value)
+    assert "„Zestawienie roczne (dane do CIT-8)”" in str(blad.value)
+    assert "„Pobierz zestawienie roczne”" in str(blad.value)
+    assert "„Odpowiedź na wpis sprzed rozróżnienia”" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
 
 

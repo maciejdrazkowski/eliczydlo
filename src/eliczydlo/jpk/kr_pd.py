@@ -831,9 +831,11 @@ def _komunikat_bez_odpowiedzi(okres: OkresObrotowy, wpisy: list[podatki_cit.Rozn
         f"W okresie „{okres.nazwa}” są wpisy ewidencji różnic sprzed rozróżnienia bez odpowiedzi. "
         "Bez niej nie wiadomo, które pole pliku je niesie. Odpowiedz na każdy wpis: "
         + "; ".join(linie)
-        + ". Ten sam wpis robi się też w oknie i na stronie: w oknie Podatek CIT, wybierz okres obrotowy, "
-        "Ewidencja różnic, zaznacz wpis i przycisk „Uzupełnij odpowiedź…”; na stronie Podatek CIT, wybierz okres "
-        "obrotowy, sekcja „Odpowiedź na wpis sprzed rozróżnienia”, przycisk „Zapisz odpowiedź”."
+        + ". Tę samą odpowiedź można wpisać też w oknie: Podatek CIT, zakładka „Różnice”, "
+        "wybierz okres obrotowy na liście, zaznacz wpis w tabeli „Ewidencja różnic” i naciśnij "
+        "„Uzupełnij odpowiedź…”. Na stronie: Podatek CIT, w sekcji „Zestawienie roczne (dane do CIT-8)” "
+        "wybierz okres obrotowy i naciśnij „Pobierz zestawienie roczne”; pod tabelą w sekcji „Ewidencja różnic” "
+        "jest „Odpowiedź na wpis sprzed rozróżnienia” z przyciskiem „Zapisz odpowiedź”."
     )
 
 
