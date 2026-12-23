@@ -341,7 +341,7 @@ po stronie proxy, czyli zmiany poza tym wdrożeniem.
 
 ## Aktualizacja
 
-Dotyczy aktualizacji z wydania 0.1.0 oraz z wersji z repozytorium sprzed 0.2.0. Kroki wykonuj po kolei, w jednej sesji roota, w podanej kolejności. Bloki `bash` wykonuje też test instalacji (`.github/workflows/serwer.yml`, kroki 13 i 14). Bloki `sh` robisz ręcznie, bo zależzą od Twoich danych.
+Dotyczy aktualizacji z wydania 0.1.0 oraz z wersji z repozytorium sprzed 0.2.0. Kroki wykonuj po kolei, w jednej sesji roota, w podanej kolejności. Bloki `bash` wykonuje też test instalacji (`.github/workflows/serwer.yml`, kroki 13 i 14). Bloki `sh` robisz ręcznie, bo zależą od Twoich danych.
 
 W nowej sesji ustaw zmienne. `NIP` czytasz z configu, jak w punkcie 4. Bez `NIP` nazwy timerów wyjdą puste i `systemctl` nie znajdzie jednostek:
 
@@ -396,6 +396,7 @@ nano /var/lib/eliczydlo/config.toml
 - `[dzialalnosc]`: `data_rozpoczecia` w postaci `RRRR-MM-DD` (bez niej pulpit odmawia) i `status_vat` (`"czynny"` albo `"niezarejestrowany"`).
 - `[firma] adres` jest wypełniony.
 - `[podatki] brak_pracodawcow`: ustaw `true` tylko wtedy, gdy podatnik nigdy nie miał pracodawcy, a lista `nip_pracodawcow` jest pusta. W przeciwnym razie wpisz NIP-y pracodawców. Brak klucza znaczy `false`. To decyzja właściciela, program jej nie zgaduje.
+- `[zus] nazwa_skrocona_platnika`: nazwa skrócona z ePłatnika, do 31 znaków. Wymaga jej każda DRA, także właściciela bez pracowników. Bez niej program odmawia.
 - `[zus] rachunek_skladkowy`: numer rachunku składkowego z decyzji ZUS. Config z 0.1.0 nie ma sekcji `[zus]`, więc ją dopisz. Bez numeru kod QR składki odmawia.
 - `[mail]`: potrzebna tylko przy wysyłce faktur e-mailem. Config z 0.1.0 jej nie ma.
 

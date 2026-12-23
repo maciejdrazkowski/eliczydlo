@@ -4,7 +4,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
-## 0.2.0 (2026-12-XX)
+## 0.2.0 (2026-12-23)
 
 ### Najważniejsze zmiany
 
@@ -27,6 +27,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - **Kopia w chmurze.** Wysyłka odmawia, gdy żaden cel nie jest aktywny (0.1.0 pomijała nieaktywny cel bez błędu), gdy aktywny cel nie szyfruje albo jego ścieżka nie zaczyna się od `rclone_remote_crypt`. Sprawdź cele w `config.toml`. Domyślny cel ze wzorca przechodzi bez zmian.
 - **Serwer i bramka JPK.** Po aktualizacji dopisz w `config.toml` klucz `[jpk] srodowisko_domyslne = "test"` albo `"prod"`. Bez niego wysyłka JPK odmawia. Z 0.1.0 zmień też adresy `[jpk.bramka]` na te z szablonu: `base_url_test = "https://test-e-dokumenty.mf.gov.pl"` i `base_url_prod = "https://e-dokumenty.mf.gov.pl"`, bez `/api` na końcu. Przy starych adresach program odmawia wysyłki i podaje nowe, ale sam ich nie zmieni. Wersja 0.1.0 nie miała klucza `[jpk] srodowisko_domyslne`: środowisko JPK brała z `[ksef]`, więc po przejściu KSeF na produkcję JPK też szło na produkcję. Środowisko JPK wybierasz teraz osobno.
 - **Wysyłka JPK bez tokenu e-US.** Wersja 0.1.0 wysyłała JPK tokenem e-US. Nowa wersja tego trybu nie ma. Wysyłka JDG idzie na dane autoryzujące osoby fizycznej: NIP z `[firma]`, imię, nazwisko i datę urodzenia z `[podatnik]` oraz `[jpk] kwota_przychodu_RRRR`. Kwota to przychód z zeznania PIT za rok o dwa lata wcześniejszy niż rok wysyłki, np. `kwota_przychodu_2025` w 2027 r., zapisany w cudzysłowie. Brak kwoty to odmowa z nazwą klucza. Dla spółki z o.o. program odmawia tego trybu; bramka wymaga pliku podpisanego podpisem kwalifikowanym albo pieczęcią elektroniczną spółki.
+- **Nazwa skrócona płatnika.** Każda DRA, także właściciela bez pracowników, wymaga `[zus] nazwa_skrocona_platnika` w `config.toml`: nazwy z ePłatnika, do 31 znaków. Bez niej program odmawia.
 - **Spółka z o.o.: osoba odpowiedzialna i samochody.** Przed pierwszym księgowaniem wskaż osobę odpowiedzialną za księgi: `ksiegi osoba ustal --nazwa NAZWA --od RRRR-MM-DD`. Dekret bez osoby obowiązującej w dniu księgowania program odmawia. Każdemu samochodowi osobowemu z 0.1.0 wpisz napęd poleceniem `ksiegi amortyzacja samochod --srodek N --naped spalinowy|elektryczny|wodorowy`, a przy napędzie spalinowym także `--emisja-co2 G`. Bez tego program odmawia odpisu, także poniżej limitu.
 - **Faktury offline z 0.1.0.** Nie mają zapisanego środowiska KSeF, więc dosyłka je pomija. Wpisz je przed dosyłką: `ksef srodowisko-offline --faktura-id ID --srodowisko test|prod`, w oknie albo na stronie.
 - **Zakupy z KSeF w walucie obcej.** 0.1.0 zapisywała ich kwoty w KPiR i rejestrze VAT tak, jakby były w złotych. Program nie przelicza dawnych wpisów, sprawdź je ręcznie.
