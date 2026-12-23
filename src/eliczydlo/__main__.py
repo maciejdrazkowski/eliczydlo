@@ -25468,7 +25468,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--rodzaj",
         choices=["poprawa-bledu", "zmiana-przeznaczenia"],
         default=None,
-        help="tylko gdy zmiana jest w innym miesiącu niż import: poprawa błędu (rejestr VAT w miesiącu "
+        help="tylko gdy zmiana jest w innym miesiącu niż import i nie dopisuje daty zapłaty przy metodzie kasowej: "
+        "poprawa błędu (rejestr VAT w miesiącu "
         "importu, KPiR w miesiącu kosztu) albo zmiana przeznaczenia (art. 91, program jej nie obsługuje i odmawia)",
     )
     import_uslug_odliczenie_parser.add_argument(
@@ -25484,7 +25485,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="RRRR-MM-DD",
         help="data zapłaty faktury, gdy nie podano jej przy zapisie (metoda kasowa, art. 86 ust. 10e ustawy o VAT); "
         "zwiększenie odliczenia wymaga jej, gdy zapłata przypada w kwartale dnia obowiązku albo wcześniej. "
-        "Inna data niż zapisana albo przesuwająca dzień obowiązku odmawia",
+        "Inna data zastępuje zapisaną (stara zostaje w dzienniku), chyba że przesuwa dzień obowiązku: wtedy odmawia",
     )
     _dodaj_proporcje_szacunkowa(import_uslug_odliczenie_parser)
     dowod_wdt_parser = rejestr_vat_sub.add_parser(

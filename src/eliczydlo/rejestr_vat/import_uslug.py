@@ -626,7 +626,7 @@ def _komunikat_zmiany_prawa(dzien: date, data_zaplaty: date | None, opcja_daty: 
         return (
             powod
             + f"Zapłaty nie podano, więc nie wiadomo, czy przypada w kwartale dnia obowiązku albo wcześniej. "
-            + f"Gdy zapłata jest już znana, {opcja_daty} "
+            + f"{opcja_daty} "
             + dotychczas
             + "Nic nie zapisano."
         )
@@ -640,20 +640,26 @@ def _komunikat_zmiany_prawa(dzien: date, data_zaplaty: date | None, opcja_daty: 
 
 
 def _komunikat_bez_wiersza(dzien: date, data_zaplaty: date | None, opcja_daty: str) -> str:
-    """Import zapisany, gdy podatnik był nieczynny, nie ma wierszy rejestru, więc VAT należnego też tam nie ma."""
+    """Import zapisany, gdy podatnik był nieczynny, nie ma wierszy rejestru, więc VAT należnego też tam nie ma.
+    Bez daty odmowa mówi, jak ją podać, a z datą z późniejszego kwartału zakup rozlicza się poza programem."""
     okres = dzien.strftime("%Y-%m")
     if data_zaplaty is None:
-        powod = "Zapłaty nie podano, więc nie wiadomo, czy przypada w kwartale dnia obowiązku albo wcześniej. "
-        dalej = f"Gdy zapłata jest już znana, {opcja_daty} "
+        zdanie = (
+            "Zapłaty nie podano, więc nie wiadomo, czy przypada w kwartale dnia obowiązku albo wcześniej. "
+            f"{opcja_daty} Gdy przypada w późniejszym kwartale, należny wykaż na czas w rozliczeniu za {okres}, "
+            "niezależnie od zapłaty, a odliczenie w rozliczeniu za kwartał zapłaty; oba poza programem. "
+        )
     else:
-        powod = f"Podana zapłata {data_zaplaty.isoformat()} przypada w późniejszym kwartale. "
-        dalej = ""
+        zdanie = (
+            f"Podana zapłata {data_zaplaty.isoformat()} przypada w późniejszym kwartale. "
+            f"Należny wykaż na czas w rozliczeniu za {okres}, niezależnie od zapłaty, a odliczenie w rozliczeniu "
+            "za kwartał zapłaty; oba poza programem. "
+        )
     return (
         f"Nie zapisuję prawa do odliczenia: podatnik jest na metodzie kasowej, dzień obowiązku to {dzien.isoformat()}. "
         "Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia powstaje najwcześniej w rozliczeniu za okres zapłaty. "
-        f"{powod}{dalej}Tego zakupu nie ma w rejestrze VAT, więc bez "
-        f"zapisanego prawa JPK za {okres} z programu nie powstanie. Należny wykaż na czas w rozliczeniu za {okres}, "
-        f"niezależnie od zapłaty, a odliczenie w rozliczeniu za kwartał zapłaty; oba poza programem.{_VAT_W_KOSZCIE} Nic nie zapisano."
+        f"{zdanie}Tego zakupu nie ma w rejestrze VAT, więc bez zapisanego prawa JPK za {okres} z programu nie powstanie."
+        f"{_VAT_W_KOSZCIE} Nic nie zapisano."
     )
 
 
@@ -664,7 +670,7 @@ def opcja_daty_zakupu_importu(*, art17: bool, zmiana: bool, polecenie_zmiany: st
     wykonać dosłownie."""
     if zmiana:
         polecenie = polecenie_zmiany or "rejestr-vat import-uslug-odliczenie --data-zaplaty RRRR-MM-DD"
-        return f"podaj ją w poleceniu: {polecenie}, także w oknie i na stronie."
+        return f"Gdy zapłata jest już znana, podaj ją w poleceniu: {polecenie}, także w oknie i na stronie."
     polecenie = "kpir zaksieguj zakup-zagraniczny" + (" --towar-art17" if art17 else "")
     return (
         f"podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu {polecenie}, "
@@ -757,37 +763,42 @@ def sprawdz_kasowy_zakup_faktury(
 
 
 def sprawdz_zmiane_zaplaty(conn: sqlite3.Connection, *, faktura_zakupu_id: int, data_zaplaty: date) -> None:
-    """Data zapłaty dopisana po zapisie faktury (zmiana prawa do odliczenia importu usług). Odmowa przed każdym zapisem:
-    inna data już zapisana, albo data, która przesuwa dzień obowiązku. Taki dzień zmieniłby okres i kurs wiersza
-    rejestru, a program po zapisie tego nie przelicza. Ta sama data co zapisana to brak zmiany."""
+    """Data zapłaty dopisana albo zmieniona po zapisie faktury (zmiana prawa do odliczenia importu usług). Jak przy WNT
+    nowa data zastępuje zapisaną, a stara zostaje w dzienniku (`_ustaw_zaplate`). Odmowa pada tylko wtedy, gdy data
+    przesuwa dzień obowiązku: wtedy okres VAT i kurs wiersza rejestru zmieniłyby się, a program po zapisie ich nie przelicza."""
     f = conn.execute(
-        "SELECT data_zaplaty, data_wykonania, data_wystawienia, data_obowiazku FROM faktura_zakupu WHERE id = ?",
+        "SELECT data_wykonania, data_wystawienia, data_obowiazku FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if f is None:
         raise NieprawidloweDaneError(f"Brak faktury zakupu id={faktura_zakupu_id}.", kod="rejestr_vat.zakup_poza_ksef")
-    zapisana = None if f[0] is None else date.fromisoformat(f[0])
-    if zapisana is not None:
-        if zapisana == data_zaplaty:
-            return
-        raise NieprawidloweDaneError(
-            f"Faktura zakupu id={faktura_zakupu_id} ma już datę zapłaty {zapisana.isoformat()}. Innej daty "
-            f"{data_zaplaty.isoformat()} program nie nadpisuje po cichu. Nic nie zapisano.",
-            kod="rejestr_vat.import_uslug_odliczenie",
-        )
-    if f[1] is None or f[2] is None or f[3] is None:
+    if f[0] is None or f[1] is None or f[2] is None:
         raise NieprawidloweDaneError(
             f"Faktura zakupu id={faktura_zakupu_id} nie ma dnia obowiązku, więc data zapłaty nie ma do czego się "
             "odnieść. Dodaj fakturę ponownie. Nic nie zapisano.",
             kod="rejestr_vat.import_uslug_odliczenie",
         )
-    nowy = dzien_obowiazku(f[1], f[2], data_zaplaty.isoformat())
-    if nowy.isoformat() != f[3]:
+    obowiazek = date.fromisoformat(f[2])
+    nowy = dzien_obowiazku(f[0], f[1], data_zaplaty.isoformat())
+    if nowy == obowiazek:
+        return
+    okres_wiersza = obowiazek.strftime("%Y-%m")
+    if nowy < obowiazek:
         raise NieprawidloweDaneError(
-            f"Zapłata {data_zaplaty.isoformat()} przypada przed dniem obowiązku {f[3]} i przesunęłaby okres VAT oraz kurs "
-            "wiersza rejestru. Program takiego wiersza po zapisie nie przelicza, więc nic nie zapisano.",
+            f"Zapłata {data_zaplaty.isoformat()} przypada przed dniem obowiązku {obowiazek.isoformat()} i przesunęłaby "
+            "okres VAT oraz kurs wiersza rejestru. Program takiego wiersza po zapisie nie przelicza, więc nic nie zapisano. "
+            "Drogę poza programem: VAT należny za okres dnia zapłaty "
+            f"({nowy.strftime('%Y-%m')}) skoryguj i wykaż poza programem, a wiersz z późniejszego okresu "
+            f"{okres_wiersza} nie wykazuj drugi raz, bo program go nie przenosi. Odliczenie rozlicz poza programem "
+            f"w okresie zapłaty.{_VAT_W_KOSZCIE}",
             kod="rejestr_vat.import_uslug_odliczenie",
         )
+    raise NieprawidloweDaneError(
+        f"Zapłata {data_zaplaty.isoformat()} przesunęłaby dzień obowiązku z {obowiazek.isoformat()} na "
+        f"{nowy.isoformat()}, a z nim okres VAT i kurs wiersza rejestru, których program po zapisie nie przelicza. "
+        "Program nie przenosi wiersza do innego okresu, więc nic nie zapisano; ten skutek rozlicza się poza programem.",
+        kod="rejestr_vat.import_uslug_odliczenie",
+    )
 
 
 def _ustaw_zaplate(conn: sqlite3.Connection, *, faktura_zakupu_id: int, zapisana: str | None, data_zaplaty: date) -> None:

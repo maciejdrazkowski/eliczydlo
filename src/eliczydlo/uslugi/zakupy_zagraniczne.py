@@ -28,6 +28,7 @@ nabywca jest podatnikiem (art. 17 ust. 1 pkt 5, `towar_art17=True`). Wtedy faktu
 
 from __future__ import annotations
 
+import shlex
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -431,6 +432,28 @@ def _korekta_kosztu_po_zmianie(
     return rok
 
 
+def _polecenie_odliczenia(
+    faktura_zakupu_id: int,
+    odliczenie: str | None,
+    rodzaj_zmiany: str | None,
+    proporcja_szacunkowa: str | None,
+    vat_zaksiegowany: str | None,
+) -> str:
+    """Polecenie `rejestr-vat import-uslug-odliczenie`, które odmowa podaje do wpisania dosłownie. Niesie każdy parametr,
+    który podał użytkownik, tak jak go wpisał, a datę zapłaty jako miejsce do uzupełnienia."""
+    czesci = [f"--faktura {faktura_zakupu_id}"]
+    if odliczenie is not None:
+        czesci.append(f"--odliczenie {shlex.quote(odliczenie)}")
+    if rodzaj_zmiany is not None:
+        czesci.append(f"--rodzaj {rodzaj_zmiany.replace('_', '-')}")
+    if proporcja_szacunkowa is not None:
+        czesci.append(f"--proporcja-szacunkowa {shlex.quote(proporcja_szacunkowa)}")
+    if vat_zaksiegowany is not None:
+        czesci.append(f"--vat-zaksiegowany {shlex.quote(vat_zaksiegowany)}")
+    czesci.append("--data-zaplaty RRRR-MM-DD")
+    return "rejestr-vat import-uslug-odliczenie " + " ".join(czesci)
+
+
 def _kwoty_zakupu_importu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[object, ...] | None:
     """Okres i K_40..K_43 wiersza zakupu importu usług; `None`, gdy wiersza rejestru jeszcze nie ma."""
     wiersz = conn.execute(
@@ -444,8 +467,9 @@ def _zdanie_o_zlozonym_jpk(
     conn: sqlite3.Connection, przed: tuple[object, ...] | None, po: tuple[object, ...] | None
 ) -> str:
     """Zmiana K_40..K_43 w okresie ze złożonym JPK nie dotrze do pliku bez korekty. Sama data zapłaty kwot nie zmienia,
-    więc zdanie pada tylko przy zmianie kwot. Tekst jak przy WNT w `uslugi.towary_ue`."""
-    if przed is None or po is None or przed[1:] == po[1:]:
+    więc zdanie pada tylko przy zmianie kwot. Wiersz, który dopiero powstaje (`przed` None), też zmienia plik, więc zdanie
+    pada także wtedy. Tekst jak przy WNT w `uslugi.towary_ue`."""
+    if po is None or (przed is not None and przed[1:] == po[1:]):
         return ""
     okres = str(po[0])
     if not rv_model.jpk_blokuje_wiersz(conn, okres):
@@ -490,11 +514,15 @@ def ustaw_odliczenie(
     rok_korekty: int | None = None
     uwaga = ""
     nowa_zaplata = prawo_odliczenia.data_zaplaty_nie_z_przyszlosci(import_uslug.zaplata_z_tekstu(data_zaplaty or ""))
+    # Odmowa podaje to polecenie do wpisania dosłownie, więc niesie każdy parametr, który podał użytkownik.
+    polecenie = _polecenie_odliczenia(
+        faktura_zakupu_id, odliczenie, rodzaj_zmiany, proporcja_szacunkowa, vat_zaksiegowany
+    )
     with operacja(conn, kontekst), transakcja(conn):
-        czy_art17 = conn.execute(
-            "SELECT art17_dostawa FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        faktura = conn.execute(
+            "SELECT art17_dostawa, data_zaplaty FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()
-        if czy_art17 is not None and czy_art17[0] == 1:
+        if faktura is not None and faktura[0] == 1:
             # Zmiana po zapisie ruszyłaby K_43, a K_32 po stronie sprzedaży zostałaby stara.
             raise NieprawidloweDaneError(
                 "Prawo do odliczenia dostawy z art. 17 ust. 1 pkt 5 wybiera się przy zapisie faktury. "
@@ -507,10 +535,15 @@ def ustaw_odliczenie(
         okres_wiersza = conn.execute(
             "SELECT okres FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
         ).fetchone()
+        # Zapłata dopisana przy metodzie kasowej to powstanie prawa po zapłacie, a nie poprawa błędu (jak przy WNT),
+        # więc pytania o rodzaj zmiany nie ma, gdy go nie podano. Metodę sprawdza się w dniu obowiązku.
+        dopisuje_zaplate = nowa_zaplata is not None and faktura is not None and faktura[1] is None
+        dopisanie_kasowe = False
         if wiersz is not None and wiersz[0] is not None:
             dzien = date.fromisoformat(wiersz[0])
             rok = dzien.year
             okres_importu = wiersz[0][:7]
+            dopisanie_kasowe = dopisuje_zaplate and podatki_profil.metoda_kasowa_w_dniach(conn, [dzien]) is True
             # Status VAT na dzień obowiązku: nieczynny nie odlicza, więc zapisane prawo musi być „brak”.
             if _nieczynny_na(cfg, conn, dzien):
                 _odrzuc_odliczenie_nieczynnego(odliczenie)
@@ -547,13 +580,10 @@ def ustaw_odliczenie(
         # Ta sama kategoria przy innej proporcji (pojazd-50 z 50 % na 40 %) też zmienia K_43 w zamkniętym okresie,
         # więc pilnuje ją ten sam warunek co zmiana prawa.
         zmiana = zapisane_prawo != prawo or _proporcja_inna(zapisana_proporcja, proporcja)
-        if zapisane_prawo is not None and zmiana and okres_importu != biezacy:
+        # Bez nowej daty na metodzie kasowej pytanie o rodzaj zostaje; `rodzaj_zmiany` podany wprost działa jak dotąd.
+        bez_pytania_o_rodzaj = dopisanie_kasowe and rodzaj_zmiany is None
+        if zapisane_prawo is not None and zmiana and okres_importu != biezacy and not bez_pytania_o_rodzaj:
             _rozstrzygnij_zmiane_w_innym_okresie(okres_importu, biezacy, rodzaj_zmiany)
-        # Odmowa podaje polecenie do wpisania dosłownie, więc `--odliczenie` ma wartość z formularza, którą przyjął CLI, okno i strona.
-        polecenie = (
-            f"rejestr-vat import-uslug-odliczenie --faktura {faktura_zakupu_id} --odliczenie {odliczenie} "
-            "--data-zaplaty RRRR-MM-DD"
-        )
         if nowa_zaplata is not None:
             import_uslug.sprawdz_zmiane_zaplaty(conn, faktura_zakupu_id=faktura_zakupu_id, data_zaplaty=nowa_zaplata)
         # Przed korektą KPiR: korekta idzie do księgi pierwsza, więc odmowa ma być przed nią, a nie tylko wycofana.

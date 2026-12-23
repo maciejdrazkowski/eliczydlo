@@ -1894,8 +1894,9 @@ class OdliczenieImportuDialog(QDialog):
         uklad = QVBoxLayout(self)
         uklad.addWidget(
             QLabel(
-                f"Faktura {numer_faktury} zapisana bez prawa do odliczenia: JPK za jej okres odmawia, "
-                "dopóki go nie wybierzesz."
+                f"Faktura {numer_faktury}: ustawiasz albo zmieniasz prawo do odliczenia VAT z importu usług i dopisujesz "
+                "datę zapłaty, gdy nie była znana przy zapisie. Faktura zapisana bez prawa (sprzed migracji 0216) "
+                "blokuje JPK za swój okres, dopóki go nie wybierzesz."
             )
         )
         formularz = QFormLayout()
@@ -1907,7 +1908,7 @@ class OdliczenieImportuDialog(QDialog):
         # Rodzaj zmiany jest potrzebny tylko, gdy zmiana wypada w innym miesiącu niż import. Pusty wybór to brak
         # odpowiedzi, a usługa wtedy pyta odmową.
         self._rodzaj = QComboBox()
-        self._rodzaj.addItem("nie dotyczy (ten sam miesiąc)", None)
+        self._rodzaj.addItem("nie dotyczy (ten sam miesiąc, albo dopisujesz datę zapłaty przy metodzie kasowej)", None)
         self._rodzaj.addItem("poprawa błędu (rejestr VAT w miesiącu importu, KPiR w miesiącu kosztu)", "poprawa_bledu")
         self._rodzaj.addItem("zmiana przeznaczenia (art. 91, program odmawia)", "zmiana_przeznaczenia")
         formularz.addRow("Rodzaj zmiany:", self._rodzaj)

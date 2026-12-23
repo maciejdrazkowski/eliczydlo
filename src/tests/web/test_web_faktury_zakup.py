@@ -2996,8 +2996,11 @@ def test_odliczenie_importu_z_data_zaplaty_dwa_wyslania_zapisuja_raz(
     dwa razy zapisuje datę raz: składnik skrótu danych obejmuje pole daty, a powtórka dostaje wynik pierwszego wysłania."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
-    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, data_zaplaty="")).status_code == 200
-    _zmien_baze(ustawienia, "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL WHERE zrodlo = 'poza_ksef'")
+    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
+    _zmien_baze(
+        ustawienia,
+        "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL, data_zaplaty = NULL WHERE zrodlo = 'poza_ksef'",
+    )
     dane = {
         **_podstawa(csrf_sesji, "token-odliczenie-importu-zaplata"),
         "faktura_id": "1",
@@ -3014,6 +3017,40 @@ def test_odliczenie_importu_z_data_zaplaty_dwa_wyslania_zapisuja_raz(
     assert wiersz(
         ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_zaplata_ustawiona'"
     ) == (1,)
+    # Ponowne wysłanie nie dopisuje drugiego wpisu odliczenia: token zwraca wynik pierwszego zapisu.
+    assert wiersz(
+        ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_import_uslug_odliczenie'"
+    ) == (1,)
+
+
+@JDG
+def test_odliczenie_importu_zmiana_kwot_w_zlozonym_jpk_pokazuje_zdanie_na_stronie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Zmiana „pełne” na „brak” zmienia K_42/K_43 w okresie września 2026, za który złożono JPK. Strona pokazuje
+    zdanie o korekcie tak samo jak CLI. Ręcznie: 775,80 zł netto, VAT 23 % = 178,43 zł, ten VAT wypada z K_43."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
+    _zmien_baze(
+        ustawienia,
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-09', '2026-10-20', 'przyjete', 'recznie')",
+    )
+
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna-odliczenie",
+        data={
+            **_podstawa(csrf_sesji, "token-odliczenie-importu-zlozony-jpk"),
+            "faktura_id": "1",
+            "odliczenie": "brak",
+            "rodzaj": "poprawa-bledu",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "JPK za 2026-09 jest już złożony albo wysłany" in odp.text
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup") == ("brak", None, None)
 
 
 @pokrywa_mutacje("uzupelnij_adres_dostawcy_zakupu")

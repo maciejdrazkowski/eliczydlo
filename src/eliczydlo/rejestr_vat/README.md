@@ -432,8 +432,7 @@ wiersz z rejestru, a jego pełna treść zostaje w dzienniku (`rejestr_vat_nabyc
   podstawa; przy `brak` K_42 i K_43 są puste. Należny VAT (K_29/K_30) się nie zmienia.
   Przykład: import 10 000 zł netto, 23 %, należny 2 300 zł; proporcja 40 % daje naliczony 920 zł.
 - Faktura zapisana bez prawa (sprzed migracji 0216) blokuje JPK za swój okres komunikatem odmowy.
-  Uzupełnia się ją przez `rejestr-vat import-uslug-odliczenie --faktura ID --odliczenie …`, a gdy zapłata nie była znana przy zapisie, z `--data-zaplaty RRRR-MM-DD` (ta sama droga w oknie i na stronie), w oknie
-  („Prawo do odliczenia importu”) albo na stronie „Faktury zakupu”. Rok do proporcji z art. 90 to rok
+  Uzupełnia się ją przez `rejestr-vat import-uslug-odliczenie --faktura ID --odliczenie …`, w oknie („Prawo do odliczenia importu”) albo na stronie „Faktury zakupu”. Gdy zapłata nie była znana przy zapisie, dopisuje się ją w tym samym poleceniu z `--data-zaplaty RRRR-MM-DD`. Rok do proporcji z art. 90 to rok
   dnia obowiązku; faktura sprzed migracji 0144, która go nie ma, bierze rok z okresu swojego wiersza
   w rejestrze VAT (miesiąc, w którym import wykazano). K_42/K_43 idą z wiersza sprzedaży importu.
 - Brak daty wykonania, kursu VAT dla waluty obcej albo odpowiedzi o zwolnieniu (od 2027) to odmowa z podaniem daty, dla której trzeba kursu.
