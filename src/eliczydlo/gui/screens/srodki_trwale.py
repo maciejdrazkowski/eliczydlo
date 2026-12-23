@@ -667,7 +667,7 @@ class EkranSrodkiTrwale(QWidget):
         naped, ok = QInputDialog.getItem(
             self,
             "Dane samochodu",
-            "Rodzaj napędu (samochód osobowy, KŚT 741)",
+            "Rodzaj napędu (samochód osobowy, KŚT 741 albo 745)",
             ["spalinowy", "elektryczny", "wodorowy"],
             0,
             False,

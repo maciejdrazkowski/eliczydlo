@@ -51,8 +51,9 @@ import httpx
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import kwota_groszy, parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote
 from eliczydlo.core.pliki import pisarz_csv
+from eliczydlo.kpir import kst as kpir_kst
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kursy import nbp
@@ -269,8 +270,10 @@ def sprawdz_dekret_reczny(
 ) -> None:
     """Odmowa ręcznej korekty z numerem dekretu, zanim cokolwiek trafi do ewidencji. Numer dotyczy wyłącznie nkup
     z odpisu samochodu, więc przy innym rodzaju odmawia. Dekret musi istnieć, nie może być stornowany ani sam stornem,
-    musi należeć do podanego okresu, a przy podstawie limitu odpisu nie może mieć już takiego nkup (drugi dodałby tę
-    samą kwotę do dochodu). Automatyczne ścieżki (odpis, płace, DRA) tej funkcji nie wołają."""
+    musi należeć do podanego okresu. Gdy dekret jest odpisem samochodu osobowego (także takiego, którego napęd jeszcze
+    nie znamy), przyjmuje jeden nkup: drugi, z tą samą albo inną podstawą, dodałby koszt ponad limit drugi raz.
+    Inny tytuł wpisuje się bez numeru dekretu, wtedy nie wiąże się z odpisem i nie jest blokowany. Automatyczne ścieżki
+    (odpis, płace, DRA) tej funkcji nie wołają."""
     if dekret_id is None:
         return
     if rodzaj != "nkup":
@@ -295,14 +298,50 @@ def sprawdz_dekret_reczny(
             "okresu, w którym jest dekret.",
             kod="cit.roznica",
         )
-    if podstawa_prawna == ksiegi_model.PODSTAWA_NKUP_LIMIT_ODPISU and conn.execute(
-        "SELECT 1 FROM roznica_podatkowa WHERE dekret_id = ? AND rodzaj = 'nkup' AND podstawa_prawna = ? LIMIT 1",
-        (dekret_id, podstawa_prawna),
-    ).fetchone() is not None:
-        raise NieprawidloweDaneError(
-            f"Dekret nr {dekret_id} ma już nkup z limitu odpisu. Drugi dodałby tę samą kwotę do dochodu dwa razy.",
-            kod="cit.roznica",
+    if not _dekret_odpisu_samochodu_osobowego(conn, dekret_id):
+        return
+    istniejacy = conn.execute(
+        "SELECT id, kwota_grosze, podstawa_prawna FROM roznica_podatkowa "
+        "WHERE dekret_id = ? AND rodzaj = 'nkup' ORDER BY id LIMIT 1",
+        (dekret_id,),
+    ).fetchone()
+    if istniejacy is None:
+        return
+    id_roznicy, kwota_grosze, podstawa_istniejacego = istniejacy
+    kwota = formatuj_kwote(Decimal(int(kwota_grosze)) / 100)
+    poczatek = f"Dekret nr {dekret_id} to odpis samochodu i ma już nkup"
+    # Zdanie zależy od tego, co już jest na dekrecie i czym jest nowy wpis, bo dwa różne błędy wymagają innej kolejności.
+    if podstawa_istniejacego == ksiegi_model.PODSTAWA_NKUP_LIMIT_ODPISU:
+        zdanie = (
+            f"{poczatek} z limitu odpisu (wiersz {id_roznicy}, {kwota} zł). "
+            "Limitu nie wpisuj drugi raz. Koszt z innego tytułu wpisz bez numeru dekretu."
         )
+    elif podstawa_prawna == ksiegi_model.PODSTAWA_NKUP_LIMIT_ODPISU:
+        zdanie = (
+            f"{poczatek} z innym tytułem (wiersz {id_roznicy}, {kwota} zł). Limit z numerem dekretu wpisz w tej "
+            f"kolejności: usuń wiersz {id_roznicy} (`cit roznica usun --id {id_roznicy}`), wpisz ten koszt ponownie "
+            "bez numeru dekretu, a potem dopisz limit z numerem dekretu."
+        )
+    else:
+        zdanie = (
+            f"{poczatek} z innym tytułem (wiersz {id_roznicy}, {kwota} zł). "
+            "Kolejny koszt z innego tytułu wpisz bez numeru dekretu."
+        )
+    raise NieprawidloweDaneError(zdanie, kod="cit.roznica")
+
+
+def _dekret_odpisu_samochodu_osobowego(conn: sqlite3.Connection, dekret_id: int) -> bool:
+    """Czy dekret jest odpisem samochodu, który ma limit albo może go mieć. Odpowiedź `None` (KŚT 745 bez napędu)
+    liczy się jak „osobowy”: napęd można podać po odpisie, a wtedy limit obowiązuje. Sam `odpis_amortyzacyjny` nie
+    wystarcza, bo o samochodzie mówi `srodek_trwaly`, a o tym, czy to osobowy, odpowiedź z symbolu KŚT."""
+    return any(
+        kpir_kst.odpowiedz_samochod_osobowy(kst, kategoria, odpowiedz) is not False
+        for kst, kategoria, odpowiedz in conn.execute(
+            "SELECT s.kst, s.kategoria_samochodu, s.samochod_osobowy FROM odpis_amortyzacyjny o "
+            "JOIN srodek_trwaly s ON s.id = o.srodek_trwaly_id WHERE o.dekret_id = ?",
+            (dekret_id,),
+        ).fetchall()
+    )
 
 
 #: Rodzaje kosztu samochodu osobowego, którego program nie policzy bez danych człowieka:

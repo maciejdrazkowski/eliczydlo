@@ -8,6 +8,7 @@ spisu z natury. To dwie różne ewidencje."
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -70,6 +71,12 @@ SYMBOLE_SAMOCHODOW_UBEZPIECZENIE = ("741", "742", "743", "744", "745")
 def samochod_wymaga_ubezpieczenia(kst: str) -> bool:
     """Czy składnik o tym symbolu KŚT jest samochodem, którego likwidacja wymaga odpowiedzi o ubezpieczeniu."""
     return kst_slownik.symbol_wykazu(kst).startswith(SYMBOLE_SAMOCHODOW_UBEZPIECZENIE)
+
+
+def podstawa_limitu_samochodu(ksiegi_handlowe: bool) -> str:
+    """Przepis, z którego liczy się limit samochodu osobowego, do etykiet ekranu: spółka z art. 16 ust. 1 pkt 4 CIT,
+    JDG z art. 23 ust. 1 pkt 4 PIT. Odpowiedź o samochód osobowy jest ta sama, zmienia się tylko przepis w napisie."""
+    return "art. 16 ust. 1 pkt 4 ustawy o CIT" if ksiegi_handlowe else "art. 23 ust. 1 pkt 4"
 
 
 def klucz_limitu_kategorii(kategoria: str, data_przyjecia: date) -> str:
@@ -929,6 +936,11 @@ def wymagaj_kategorii_samochodu(
                 "Podaj kategorię samochodu: `srodki-trwale uzupelnij --id "
                 f"{srodek_trwaly_id} --kategoria-samochodu <a|b|c> --rok-eksportu {na_dzien.year}`."
             )
+        if srodek_trwaly_id is not None:
+            podaj += (
+                " W oknie: przycisk „Uzupełnij metadane JPK_ST…” na ekranie Środki trwałe. "
+                "Na stronie: sekcja „Metadane JPK_ST”, pole o samochód osobowy."
+            )
         if miesiace_w_pelnej_kwocie:
             podaj += (
                 f" Odpisy już zaksięgowane w pełnej kwocie, bez odpowiedzi: {', '.join(miesiace_w_pelnej_kwocie)}. "
@@ -1049,8 +1061,8 @@ def uzupelnij_dane_jpk_st(
         conn.row_factory = sqlite3.Row
         przed = conn.execute(
             "SELECT kst, stawka_amortyzacji_roczna, rodzaj_skladnika, data_nabycia, sposob_nabycia, "
-            "dokument_przyjecia, wydatki_nabycia, potwierdzenie_placowki, kategoria_samochodu, samochod_osobowy "
-            "FROM srodek_trwaly WHERE id = ?",
+            "dokument_przyjecia, wydatki_nabycia, potwierdzenie_placowki, kategoria_samochodu, samochod_osobowy, "
+            "wartosc_poczatkowa, data_przyjecia FROM srodek_trwaly WHERE id = ?",
             (srodek_trwaly_id,),
         ).fetchone()
         if przed is None:
@@ -1104,10 +1116,11 @@ def uzupelnij_dane_jpk_st(
             )
 
         # Odpowiedź z NULL przechodzi w 0 albo 1: odpisy zaksięgowane przed nią poszły w pełnej kwocie. Program ich nie
-        # przelicza, więc ich miesiące idzą do dziennika jako lista do sprawdzenia.
+        # przelicza, więc ich miesiące idą do dziennika jako lista do sprawdzenia. Lista powstaje tylko przy odpowiedzi
+        # „osobowy”: przy „nieosobowy” pełna kwota jest poprawna, a przy wartości w limicie też.
         odpisy_w_pelnej_kwocie = (
-            _miesiace_odpisow_w_pelnej_kwocie(conn, srodek_trwaly_id)
-            if przed["samochod_osobowy"] is None and "samochod_osobowy" in zmiany
+            _miesiace_odpisow_ponad_limit(conn, srodek_trwaly_id, przed, zmiany["kategoria_samochodu"])
+            if przed["samochod_osobowy"] is None and zmiany.get("samochod_osobowy") == 1
             else ()
         )
         ustawienia = ", ".join(f"{kolumna} = ?" for kolumna in zmiany)
@@ -1152,6 +1165,23 @@ def _miesiace_odpisow_w_pelnej_kwocie(conn: sqlite3.Connection, srodek_trwaly_id
             (srodek_trwaly_id,),
         ).fetchall()
     )
+
+
+def _miesiace_odpisow_ponad_limit(
+    conn: sqlite3.Connection, srodek_trwaly_id: int, przed: sqlite3.Row, kategoria: str
+) -> tuple[str, ...]:
+    """Miesiące odpisów, których pełna kwota przekracza limit wybranej kategorii a–c dla daty wprowadzenia. Miesiące
+    bez reguły tej kategorii trafiają na listę zawsze, bo nie wiadomo, czy limit przekroczono. Wartość równa limitowi albo
+    niżej daje pełny koszt, więc nie idzie na listę."""
+    wartosc = Decimal(str(przed["wartosc_poczatkowa"]))
+    klucz = klucz_limitu_kategorii(kategoria, date.fromisoformat(przed["data_przyjecia"]))
+    miesiace: list[str] = []
+    for miesiac in _miesiace_odpisow_w_pelnej_kwocie(conn, srodek_trwaly_id):
+        rok, numer = int(miesiac[:4]), int(miesiac[5:7])
+        dzien = date(rok, numer, calendar.monthrange(rok, numer)[1])
+        if not rejestr_regul.obowiazuje_klucz(klucz, dzien) or wartosc > rejestr_regul.wartosc(klucz, dzien):
+            miesiace.append(miesiac)
+    return tuple(miesiace)
 
 
 def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str) -> int:

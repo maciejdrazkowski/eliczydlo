@@ -21164,7 +21164,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--dekret",
         type=int,
         default=None,
-        help="dekret, którego korekta dotyczy (opcjonalny)",
+        help=("dekret odpisu samochodu, z którego wynika nkup z limitu (opcjonalny); dekret odpisu przyjmuje jeden nkup, "
+              "więc inny tytuł wpisuje się bez tego numeru"),
     )
 
     cit_roznica_usun = cit_roznica_sub.add_parser("usun", help="usuń błędny wpis")

@@ -329,7 +329,7 @@ niezwiązanych z działalnością) program liczy, gdy przy księgowaniu zakupu w
 z VAT nieodliczonym. Bez wybranego ograniczenia do kosztu wchodzi w całości także VAT nieodliczony
 z art. 86a: połowa VAT przy proporcji 100 %, a przy niższej proporcji z art. 90 więcej.
 
-## Samochód osobowy (KŚT 741)
+## Samochód osobowy (KŚT 741 i 745)
 
 Samochód osobowy o wartości początkowej powyżej najniższego limitu z art. 23 ust. 1 pkt 4 wymaga
 kategorii lit. a–c (`kategoria_samochodu`). Najniższy limit to 100 000 zł, a dla samochodu wprowadzonego
@@ -341,7 +341,7 @@ Samochód wprowadzony do ewidencji przed 1.01.2026 ma w lit. c dotychczasowe 150
 z 2.12.2021, Dz.U. 2021 poz. 2269): klucz wybiera `srodki_trwale.klucz_limitu_kategorii` po dacie
 przyjęcia z ewidencji, nie po miesiącu odpisu.
 
-KST 745 bez kategorii nie jest ani osobowy, ani nieosobowy, dopóki nikt nie odpowie: kolumna `samochod_osobowy` jest NULL. Odpis powyżej najniższego limitu takiego składnika odmawia przed zapisem, a odpowiedź „nie_osobowy” przyjmuje także po zaksięgowanych odpisach, bez ich przeliczania (lista miesięcy idzie do dziennika).
+KŚT 745 bez kategorii nie jest ani osobowy, ani nieosobowy, dopóki nikt nie odpowie: kolumna `samochod_osobowy` jest NULL. Odpis powyżej najniższego limitu takiego składnika odmawia przed zapisem, a odpowiedź „nie_osobowy” przyjmuje także po zaksięgowanych odpisach, bez ich przeliczania. Lista miesięcy odpisów w pełnej kwocie idzie do dziennika tylko przy odpowiedzi „osobowy”, gdy odpis był ponad limit kategorii albo miesiąc nie ma reguły limitu.
 
 Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje własne klucze):
 
