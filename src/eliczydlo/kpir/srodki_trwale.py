@@ -1120,8 +1120,8 @@ def uzupelnij_dane_jpk_st(
         # przelicza, więc ich miesiące idą do dziennika jako lista do sprawdzenia. Lista powstaje tylko przy odpowiedzi
         # „osobowy”: przy „nieosobowy” pełna kwota jest poprawna, a przy wartości w limicie też.
         odpisy_w_pelnej_kwocie = (
-            _miesiace_odpisow_ponad_limit(conn, srodek_trwaly_id, przed, zmiany["kategoria_samochodu"])
-            if przed["samochod_osobowy"] is None and zmiany.get("samochod_osobowy") == 1
+            _miesiace_odpisow_ponad_limit(conn, srodek_trwaly_id, przed, kategoria_samochodu)
+            if kategoria_samochodu is not None and przed["samochod_osobowy"] is None and zmiany.get("samochod_osobowy") == 1
             else ()
         )
         ustawienia = ", ".join(f"{kolumna} = ?" for kolumna in zmiany)

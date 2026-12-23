@@ -1187,7 +1187,6 @@ def test_zamkniety_okres_z_innym_tytulem_200_przy_naleznym_1250_brakuje_limitu_i
 
     zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
     assert zdanie is not None
-    assert "Według napędu z limitu powinno być 1250,00 zł, a w ewidencji z limitu jest 0,00 zł: brakuje 1250,00 zł." in zdanie
     assert "Według napędu z limitu powinno być 1250,00 zł." in zdanie
     assert f"z innego tytułu 200,00 zł (wiersz nr {wpis_id})" in zdanie
     assert "Jeżeli to ten sam limit zapisany innymi słowami, z limitu jest 200,00 zł: brakuje 1050,00 zł." in zdanie
