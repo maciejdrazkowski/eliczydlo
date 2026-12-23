@@ -2422,16 +2422,18 @@ def test_zasilek_z_listy_za_listopad_w_zlozonej_dra_bez_pliku_jest_w_wykazie_a_n
 
 
 def test_zasilek_w_programie_przed_zlozeniem_a_nie_w_pliku_ma_korekte_w_wykazie_grudnia(tmp_path, conn, kontekst):
-    # DRA za listopad zbudowana bez zasiłku i złożona z tym plikiem. Potem zasiłek wpisano w programie (przed złożeniem),
-    # a lista B z wypłatą 30.11 kieruje go do DRA za listopad. Plik na dysku go nie niesie, więc program wie to na pewno:
-    # zdanie jest korektą. DRA za grudzień z 20 osobami po 5000,00 nie niesie zasiłku: 20 × 2097,81 = 41956,20.
+    # Plik DRA za listopad powstał, gdy lista B z wypłatą 10.12 kierowała zasiłek do DRA za grudzień, i z tym plikiem DRA
+    # złożono. Przed złożeniem wypłatę listy B zmieniono na 30.11, więc zasiłek należy do DRA za listopad, a plik na dysku
+    # go nie niesie. Program wie to na pewno: zdanie jest korektą. DRA za grudzień z 20 osobami po 5000,00 nie niesie zasiłku: 20 × 2097,81 = 41956,20.
     cfg = _cfg(tmp_path)
-    chory, pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst, zasilek=False)
+    chory, pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    lista_grudniowa, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
     listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
-    _zasilek_za_caly_listopad(cfg, conn, kontekst, chory)
+    assert _okresy_rsa(etree.fromstring(listopad.xml)) == []
+    uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_grudniowa)
     lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory, wyplata="2026-11-30")
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
-    # Dopisanie zasiłku odsunęło niezłożony plik na `.nieaktualny`. Do ePłatnika poszedł plik sprzed zasiłku, więc wraca
+    # Zmiana wypłaty odsunęła niezłożony plik na `.nieaktualny`. Do ePłatnika poszedł plik sprzed zmiany, więc wraca
     # pod swoją nazwę i dopiero teraz odnotowuje się jego złożenie.
     listopad.sciezka.write_bytes(listopad.xml)
     _zloz_dra(cfg, conn, kontekst, "2026-11", "2026-12-15", listopad.sha256)
