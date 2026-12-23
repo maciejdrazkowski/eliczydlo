@@ -1613,7 +1613,10 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Numer VAT:", self._nr_vat)
         formularz.addRow("Adres dostawcy (K_5B):", self._adres)
         formularz.addRow("Data wystawienia:", self._data_wystawienia)
-        formularz.addRow("Data zapłaty:", self._data_zaplaty)
+        self._data_zaplaty.setToolTip(
+            "Dzień, w którym zapłacono całość. Przy metodzie kasowej VAT zapłatę w częściach rozlicz poza programem."
+        )
+        formularz.addRow("Data zapłaty całości:", self._data_zaplaty)
         formularz.addRow("", self._niezaplacona)
         formularz.addRow("Data wykonania usługi:", self._data_wykonania)
         formularz.addRow("Waluta:", self._waluta)

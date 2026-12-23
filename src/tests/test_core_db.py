@@ -372,6 +372,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0483_zeznanie_zaliczki_platnikow_i_odsetki_wplata",
         "0484_roznica_uzupelnienie_odpowiedzi",
         "0485_samochod_osobowy_odpowiedz",
+        "0486_nabycie_data_zaplaty",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1354,6 +1355,37 @@ def test_migracja_0485_odpowiedz_samochodu_z_dziennika_przyjecia(tmp_path):
         z_kluczem_null: None,
         bez_klucza: None,
     }
+
+
+def test_migracja_0486_data_zaplaty_nabycia_zostaje_pusta_i_przyjmuje_tylko_date(tmp_path):
+    """0486 dodaje `data_zaplaty` do nabycia z UE. Wiersz zapisany przed nią dostaje NULL: jego zapłaty program nie zna
+    i nie zgaduje jej z dat dokumentu. CHECK odrzuca datę, której nie ma w kalendarzu (13. miesiąc), a RRRR-MM-DD przechodzi.
+    Ręcznie: WNT 1 000,00 zł netto, 23 % = 230,00 zł VAT, prawo pełne."""
+    katalog = tmp_path / "przed0486"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0486":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0486.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod, data_wystawienia, data_obowiazku, waluta, kwota_waluty, netto_pln, stawka_vat, podatek_pln, "
+        "prawo_do_odliczenia, vat_do_odliczenia_pln) VALUES ('2027-02', 'WNT', 'DE', '123456789', 'Muster GmbH', "
+        "'DE-FV/2027/1', '2027-02-15', '2027-02-15', 'PLN', '1000.00', '1000.00', '23', '230.00', 'pelne', '230.00')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT dowod, data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall() == [
+        ("DE-FV/2027/1", None)
+    ]
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE rejestr_vat_nabycie_towarow SET data_zaplaty = '2027-13-01'")
+    conn.execute("UPDATE rejestr_vat_nabycie_towarow SET data_zaplaty = '2027-03-20'")
+    assert conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchone()[0] == "2027-03-20"
+    conn.close()
 
 
 def test_migracja_0344_nie_oddaje_id_usunietej_informacji_pit(tmp_path):

@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -575,6 +576,78 @@ def test_odliczenie_nabycia_bez_numeru_to_odmowa(klient, konto, zegar, ustawieni
     assert "Podaj id nabycia" in odp.text
 
 
+@pokrywa_mutacje("zapisz_wnt_ue")
+def test_wnt_z_formularza_zapisuje_date_zaplaty(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-ue/nabycie-wnt",
+        data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt(data_zaplaty="2026-09-30")},
+    )
+    assert "WNT zapisany w okresie 2026-09" in odp.text
+    wiersz = baza_ksiegowa.execute("SELECT rodzaj, data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchone()
+    assert tuple(wiersz) == ("WNT", "2026-09-30")
+
+
+@pokrywa_mutacje("zapisz_wnt_ue")
+def test_wnt_z_pusta_data_zaplaty_zapisuje_null(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-ue/nabycie-wnt",
+        data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt(data_zaplaty="")},
+    )
+    assert "WNT zapisany w okresie 2026-09" in odp.text
+    assert baza_ksiegowa.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchone()[0] is None
+
+
+@pokrywa_mutacje("zapisz_import_ue")
+def test_import_z_formularza_zapisuje_date_zaplaty(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/vat-ue/nabycie-import",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "dowod": "23PL123456789012ABC",
+            "dostawca": "Shenzhen Parts Ltd",
+            "data_dopuszczenia": "2026-09-05",
+            "kwota": "7400",
+            "stawka": "23",
+            "odliczenie": "pelne",
+            "srodek_trwaly": "nie",
+            "data_zaplaty": "2026-09-30",
+        },
+    )
+    assert "Import zapisany w okresie 2026-09" in odp.text
+    wiersz = baza_ksiegowa.execute("SELECT rodzaj, data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchone()
+    assert tuple(wiersz) == ("IMP", "2026-09-30")
+
+
+@pokrywa_mutacje("ustaw_odliczenie_nabycia_ue")
+def test_zmiana_prawa_z_formularza_dopisuje_date_zaplaty(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    # Wiersz bez prawa do odliczenia (kolumny NULL, jak po migracji 0206), zmieniany formularzem.
+    baza_ksiegowa.execute(
+        "UPDATE rejestr_vat_nabycie_towarow SET prawo_do_odliczenia = NULL, vat_do_odliczenia_pln = NULL"
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-ue/nabycie-odliczenie",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-odliczenie-0123456789abcdef",
+            "nabycie_id": "1",
+            "odliczenie": "pelne",
+            "srodek_trwaly": "nie",
+            "data_zaplaty": "2026-09-30",
+        },
+    )
+    assert "Prawo do odliczenia zapisane dla nabycia 1." in odp.text
+    wiersz = baza_ksiegowa.execute("SELECT prawo_do_odliczenia, data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchone()
+    assert tuple(wiersz) == ("pelne", "2026-09-30")
+
+
 @pokrywa_mutacje("zapisz_korekte_nabycia_ue")
 def test_korekta_nabycia_z_formularza_zapisuje_wiersz_ujemny_w_okresie_nabycia(
     klient, konto, zegar, ustawienia, baza_ksiegowa
@@ -787,3 +860,35 @@ def test_stawka_po_odmowie_zapisuje_jeden_wiersz_tym_samym_tokenem(klient, konto
     poprawne = klient.post("/vat-ue/stawka-krajowa", data={**pola, "cena": "netto"})
     assert f"Stawka krajowa 8 zapisana dla faktury {faktura_id}." in poprawne.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 1
+
+
+@pokrywa_mutacje("zapisz_wnt_ue")
+def test_wnt_bez_daty_na_metodzie_kasowej_po_odmowie_zapisuje_jeden_wiersz_z_data(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Metoda kasowa: WNT bez daty zapłaty jest odmawiany i nic nie zapisuje, a token wraca. Ponowienie tym samym tokenem
+    z datą zapłaty w tym samym kwartale (30.09.2026 przy WNT z 10.09.2026) zapisuje dokładnie jeden wiersz z tą datą."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=True,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    csrf = zaloguj(klient, zegar)
+
+    odmowa = klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    assert "Nie wpisuję tego zakupu" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+    poprawne = klient.post(
+        "/vat-ue/nabycie-wnt",
+        data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt(data_zaplaty="2026-09-30")},
+    )
+    assert "WNT zapisany w okresie 2026-09" in poprawne.text
+    wiersze = baza_ksiegowa.execute("SELECT rodzaj, data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall()
+    assert [tuple(w) for w in wiersze] == [("WNT", "2026-09-30")]

@@ -503,6 +503,13 @@ def ustaw_odliczenie(
         zmiana = zapisane_prawo != prawo or _proporcja_inna(zapisana_proporcja, proporcja)
         if zapisane_prawo is not None and zmiana and okres_importu != biezacy:
             _rozstrzygnij_zmiane_w_innym_okresie(okres_importu, biezacy, rodzaj_zmiany)
+        # Przed korektą KPiR: korekta idzie do księgi pierwsza, więc odmowa ma być przed nią, a nie tylko wycofana.
+        if import_uslug.zwieksza_odliczenie_importu(
+            conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo, proporcja=proporcja
+        ):
+            import_uslug.sprawdz_kasowy_zakup_faktury(
+                conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo, zmiana_prawa=True
+            )
         rok_korekty = _korekta_kosztu_po_zmianie(
             conn,
             faktura_zakupu_id,
@@ -646,6 +653,15 @@ def _dodaj_towar_art17(
         prawo_do_odliczenia=prawo,
         proporcja_odliczenia=proporcja,
         adres_dostawcy=adres_dostawcy,
+    )
+    # Odmowa przed zapisem faktury, KPiR i rejestru, jak przy imporcie usług (art. 86 ust. 10e).
+    import_uslug.sprawdz_kasowy_zakup(
+        conn,
+        prawo=zakup.prawo_do_odliczenia,
+        dzien_obowiazku=zakup.data_obowiazku,
+        data_zaplaty=zakup.data_zaplaty,
+        pola_naleznego="K_31/K_32",
+        opcja_daty=import_uslug.opcja_daty_zakupu_importu(art17=True, zmiana=False),
     )
     _wymagaj_czynnego_vat(cfg, conn, zakup.data_obowiazku)
     wymagaj_przed_zakonczeniem(cfg, conn, zakup.data_wystawienia)
@@ -881,6 +897,15 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         proporcja_odliczenia=proporcja,
         stawka=stawka_vat,
         potwierdzenie_art_28b=potwierdzam_art_28b,
+    )
+    # Odmowa przed jakimkolwiek zapisem: bez faktury, KPiR, rejestru i pliku (art. 86 ust. 10e).
+    import_uslug.sprawdz_kasowy_zakup(
+        conn,
+        prawo=zakup.prawo_do_odliczenia,
+        dzien_obowiazku=zakup.data_obowiazku,
+        data_zaplaty=zakup.data_zaplaty,
+        pola_naleznego="K_29/K_30" if zakup.dostawca.z_ue else "K_27/K_28",
+        opcja_daty=import_uslug.opcja_daty_zakupu_importu(art17=False, zmiana=False),
     )
     wymagaj_przed_zakonczeniem(cfg, conn, zakup.data_wystawienia)
     okres = zakup.data_wystawienia.strftime("%Y-%m")

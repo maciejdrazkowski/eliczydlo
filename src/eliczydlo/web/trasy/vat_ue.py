@@ -174,6 +174,7 @@ def nabycie_wnt(
     proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
     potwierdzam_korekte_jpk: str = Form(""),
+    data_zaplaty: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         wynik = polecenia.zapisz_wnt_ue(
@@ -195,6 +196,7 @@ def nabycie_wnt(
             kontekst=kon.kontekst("vat-ue: WNT"),
             proporcja_szacunkowa=proporcja_szacunkowa or None,
             potwierdzono_korekte_jpk=potwierdzam_korekte_jpk == "tak",
+            data_zaplaty=data_zaplaty or None,
         )
         return [
             f"WNT zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
@@ -228,6 +230,7 @@ def nabycie_import(
     proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
     potwierdzam_korekte_jpk: str = Form(""),
+    data_zaplaty: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         wynik = polecenia.zapisz_import_ue(
@@ -243,6 +246,7 @@ def nabycie_import(
             kontekst=kon.kontekst("vat-ue: import art. 33a"),
             proporcja_szacunkowa=proporcja_szacunkowa or None,
             potwierdzono_korekte_jpk=potwierdzam_korekte_jpk == "tak",
+            data_zaplaty=data_zaplaty or None,
         )
         return [
             f"Import zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
@@ -420,6 +424,7 @@ def nabycie_odliczenie(
     odliczenie: str = Form(""),
     proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
+    data_zaplaty: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         if not nabycie_id.strip().isdigit():
@@ -435,6 +440,7 @@ def nabycie_odliczenie(
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: prawo do odliczenia"),
             proporcja_szacunkowa=proporcja_szacunkowa or None,
+            data_zaplaty=data_zaplaty or None,
         )
         return [f"Prawo do odliczenia zapisane dla nabycia {nabycie_id.strip()}.{uwaga}"]
 
