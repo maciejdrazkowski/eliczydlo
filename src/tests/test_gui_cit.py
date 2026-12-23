@@ -801,6 +801,53 @@ def test_pole_dekretu_odpisu_dziala_tylko_przy_nkup(qtbot, dwa_podmioty_jdg_i_sp
         watek.wait()
 
 
+def test_potwierdzenie_innego_kosztu_widoczne_tylko_przy_nkup_i_idzie_do_uslugi(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Pole „To inny koszt niż limit odpisu samochodu” jest widoczne tylko przy nkup. Zaznaczone idzie do adaptera jako
+    `inny_koszt_niz_limit_samochodu`. Przy innym rodzaju pole chowa się razem z zaznaczeniem, więc usługa go nie dostaje."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        okres_id = _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
+
+        ekran._wybor_rodzaju.setCurrentIndex(ekran._wybor_rodzaju.findData("koszt_podatkowy_spoza_ksiag"))
+        assert ekran._potwierdzenie_inny_koszt.isHidden()
+
+        ekran._wybor_rodzaju.setCurrentIndex(ekran._wybor_rodzaju.findData("nkup"))
+        assert not ekran._potwierdzenie_inny_koszt.isHidden()
+        ekran._potwierdzenie_inny_koszt.setChecked(True)
+
+        ekran._wybor_rodzaju.setCurrentIndex(ekran._wybor_rodzaju.findData("koszt_podatkowy_spoza_ksiag"))
+        assert ekran._potwierdzenie_inny_koszt.isHidden()
+        assert not ekran._potwierdzenie_inny_koszt.isChecked()
+
+        ekran._wybor_rodzaju.setCurrentIndex(ekran._wybor_rodzaju.findData("nkup"))
+        ekran._potwierdzenie_inny_koszt.setChecked(True)
+        _wypelnij_nkup(ekran, data="2027-01-15", dra="")
+
+        wolania: list[dict] = []
+
+        def _spy_adapter(cfg, conn, *, kontekst, **kwargs):
+            wolania.append(kwargs)
+            return 43
+
+        monkeypatch.setattr(polecenia, "dodaj_roznice_cit", _spy_adapter)
+        with pomost_zadan.czekaj_na(
+            qtbot, cit_modul._POL_ROZNICA_DODAJ, cit_modul._POL_ROZNICE, timeout=10000
+        ):
+            ekran._ujmij_korekte()
+        assert wolania[-1]["okres_obrotowy_id"] == okres_id
+        assert wolania[-1]["inny_koszt_niz_limit_samochodu"] is True
+        assert not ekran._potwierdzenie_inny_koszt.isChecked()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_roznice_pokazuja_okres_wybrany_na_liscie(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):
@@ -889,6 +936,8 @@ def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
             "rok_ujecia_w_ksiegach": None,
             # Pole numeru dekretu odpisu jest puste, więc adapter dostaje None.
             "dekret_id": None,
+            # Pole potwierdzenia innego kosztu nie jest zaznaczone.
+            "inny_koszt_niz_limit_samochodu": False,
         }
         assert "nr 42" in ekran._etykieta_roznica_stan.text()
         assert ekran._pole_roznica_data.text() == ""

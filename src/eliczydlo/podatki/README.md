@@ -32,6 +32,11 @@ poleceniem `ksiegi amortyzacja samochod --srodek ID --naped ... --emisja-co2 ...
 Samochód spalinowy bez emisji dostaje odmowę: limit zależy od emisji, a program
 nie zgaduje jej z dokumentu. Leasing bez danych też jest odmawiany, bez wiersza.
 
+Ręczny nkup (`cit roznica dodaj --rodzaj nkup`) bez `--dekret` i bez `--dra`: podstawa z limitem odpisu bez numeru
+dekretu jest odmową. W okresie z odpisem samochodu osobowego program pyta wprost: koszt ponad limit podajesz z
+numerem dekretu odpisu, inny koszt potwierdzasz flagą `--inny-koszt-niz-limit-samochodu`, która trafia do dziennika
+zdarzeń wpisu. Bez odpisu w okresie nic się nie zmienia.
+
 ## Ulga na złe długi (art. 18f CIT)
 
 Rozrachunek z terminem płatności, niezapłacony po 90 dniach, zmienia podstawę

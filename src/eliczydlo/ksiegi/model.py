@@ -92,6 +92,13 @@ PODSTAWA_NKUP_LIMIT_ODPISU = (
     "limit z lit. a–c nie jest kosztem uzyskania przychodów"
 )
 
+#: Potwierdzenie, że ręczny nkup bez numeru dekretu to inny koszt niż limit odpisu samochodu. Ten napis mówi to samo
+#: w odmowach i radach CLI, okna i strony, bo każda z nich wskazuje tę samą drogę.
+TEKST_POTWIERDZENIA_INNEGO_KOSZTU = (
+    "potwierdź to flagą `--inny-koszt-niz-limit-samochodu` (w oknie i na stronie pole "
+    "„To inny koszt niż limit odpisu samochodu”)"
+)
+
 #: Wynagrodzenie pracownika jest kosztem miesiąca należności tylko przy wypłacie w terminie (art. 15 ust. 4g), a
 #: niewypłacone nie jest kosztem (art. 16 ust. 1 pkt 57, także zlecenie, dzieło i zarząd z art. 13 ustawy o PIT).
 #: Literał przepisu, a nie wartość. Stoi w `ksiegi`, bo storno dekretu listy czyta ją z dziennika, a moduł

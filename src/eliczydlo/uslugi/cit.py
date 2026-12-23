@@ -208,9 +208,12 @@ def zapisz_roznice(
     dekret_id: int | None = None,
     charakter: str | None = None,
     rok_ujecia_w_ksiegach: int | None = None,
+    potwierdzenie_innego_kosztu: bool = False,
 ) -> int:
     """Zapisuje jedną korektę dochodu podatkowego i zwraca jej `id`. Przychód niepodatkowy wymaga
-    `charakter`, a rok ujęcia w księgach dotyczy kosztu spoza ksiąg (`podatki.cit.zapisz_roznice`)."""
+    `charakter`, a rok ujęcia w księgach dotyczy kosztu spoza ksiąg (`podatki.cit.zapisz_roznice`).
+    `potwierdzenie_innego_kosztu` trafia do dziennika zdarzeń wpisu, gdy człowiek potwierdził, że nkup bez numeru
+    dekretu to inny koszt niż limit odpisu samochodu."""
     with operacja(conn, kontekst):
         return podatki_cit.zapisz_roznice(
             conn,
@@ -223,6 +226,7 @@ def zapisz_roznice(
             dekret_id=dekret_id,
             charakter=charakter,
             rok_ujecia_w_ksiegach=rok_ujecia_w_ksiegach,
+            potwierdzenie_innego_kosztu=potwierdzenie_innego_kosztu,
         )
 
 
@@ -236,6 +240,7 @@ def zapisz_nkup_bez_dra(
     opis: str,
     podstawa_prawna: str,
     dekret_id: int | None = None,
+    potwierdzenie_innego_kosztu: bool = False,
 ) -> int:
     """Nkup spółki spoza składek płatnika (np. kara, mandat, reprezentacja zaliczona w koszty w
     księgach): zwykła korekta dochodu, bez wiązania z DRA. `zapisz_roznice` nie sprawdza daty
@@ -257,6 +262,70 @@ def zapisz_nkup_bez_dra(
         opis=opis,
         podstawa_prawna=podstawa_prawna,
         dekret_id=dekret_id,
+        potwierdzenie_innego_kosztu=potwierdzenie_innego_kosztu,
+    )
+
+
+#: Ile dekretów odpisów odmowa wymienia z numerem i miesiącem; reszta idzie liczbą, żeby zdanie nie rosło z każdym miesiącem.
+_ILE_DEKRETOW_ODPISU_W_ODMOWIE = 5
+
+
+def _dekrety_odpisow_samochodu(conn: sqlite3.Connection, okres_id: int) -> list[tuple[int, str]]:
+    """Dekrety odpisów samochodu osobowego okresu z miesiącem odpisu, od najwcześniejszego. Dekret stornowany i storno
+    odpadają, bo po stornie odpisu w księgach go nie ma. Rodzaj składnika sprawdza `_dekret_odpisu_samochodu_osobowego`."""
+    wiersze = conn.execute(
+        "SELECT DISTINCT o.dekret_id, o.miesiac FROM odpis_amortyzacyjny o "
+        "JOIN dekret d ON d.id = o.dekret_id "
+        "WHERE d.okres_id = ? AND d.status <> 'stornowany' AND d.storno_do_dekretu_id IS NULL "
+        "ORDER BY o.miesiac, o.dekret_id",
+        (okres_id,),
+    ).fetchall()
+    return [
+        (int(dekret_id), str(miesiac))
+        for dekret_id, miesiac in wiersze
+        if _dekret_odpisu_samochodu_osobowego(conn, int(dekret_id))
+    ]
+
+
+def _wymien_odpisy(odpisy: list[tuple[int, str]]) -> str:
+    """Numery dekretów odpisów z miesiącami. Przy wielu pierwsze kilka, a liczba reszty."""
+    pokazane = ", ".join(
+        f"nr {dekret_id} ({miesiac})" for dekret_id, miesiac in odpisy[:_ILE_DEKRETOW_ODPISU_W_ODMOWIE]
+    )
+    reszta = len(odpisy) - _ILE_DEKRETOW_ODPISU_W_ODMOWIE
+    if reszta > 0:
+        pokazane += f" i {reszta} innych"
+    return pokazane
+
+
+def _sprawdz_nkup_bez_dekretu(
+    conn: sqlite3.Connection, *, okres_id: int, podstawa_prawna: str, inny_koszt: bool
+) -> None:
+    """Ręczny nkup bez numeru dekretu i bez DRA. Limit odpisu bez dekretu nie ma do czego się wiązać, a w okresie
+    z odpisem samochodu osobowego program nie zgaduje po opisie, czy wpis jest kosztem tego odpisu."""
+    if podstawa_prawna == ksiegi_model.PODSTAWA_NKUP_LIMIT_ODPISU:
+        raise NieprawidloweDaneError(
+            "Nkup z limitu odpisu samochodu wiąże się z dekretem odpisu: podaj jego numer (`--dekret`). "
+            "Bez numeru program nie wie, którego odpisu dotyczy limit, więc nic nie zapisuje.",
+            kod="cit.roznica",
+        )
+    odpisy = _dekrety_odpisow_samochodu(conn, okres_id)
+    if not odpisy:
+        if inny_koszt:
+            raise NieprawidloweDaneError(
+                "W tym okresie obrotowym nie ma odpisu samochodu osobowego, więc nie ma czego potwierdzać. "
+                "Flagę `--inny-koszt-niz-limit-samochodu` pomiń.",
+                kod="cit.roznica",
+            )
+        return
+    if inny_koszt:
+        return
+    raise NieprawidloweDaneError(
+        f"Dekrety odpisów samochodu osobowego w tym okresie: {_wymien_odpisy(odpisy)}. Program nie rozstrzyga nkup "
+        "po opisie, więc odpowiedz wprost. Jeżeli to koszt ponad limit samochodu, podaj numer dekretu odpisu "
+        "(`--dekret`), który go dotyczy. Jeżeli to inny koszt, "
+        f"{ksiegi_model.TEKST_POTWIERDZENIA_INNEGO_KOSZTU}.",
+        kod="cit.roznica",
     )
 
 
@@ -267,14 +336,42 @@ def sprawdz_dekret_reczny(
     rodzaj: RodzajRoznicy,
     dekret_id: int | None,
     podstawa_prawna: str,
+    dra: bool,
+    inny_koszt_niz_limit_samochodu: bool,
 ) -> None:
-    """Odmowa ręcznej korekty z numerem dekretu, zanim cokolwiek trafi do ewidencji. Numer dotyczy wyłącznie nkup
-    z odpisu samochodu, więc przy innym rodzaju odmawia. Dekret musi istnieć, nie może być stornowany ani sam stornem,
-    musi należeć do podanego okresu. Gdy dekret jest odpisem samochodu osobowego (także takiego, którego napęd jeszcze
-    nie znamy), przyjmuje jeden nkup: drugi, z tą samą albo inną podstawą, dodałby koszt ponad limit drugi raz.
-    Inny tytuł wpisuje się bez numeru dekretu, wtedy nie wiąże się z odpisem i nie jest blokowany. Automatyczne ścieżki
+    """Odmowa ręcznej korekty, zanim cokolwiek trafi do ewidencji. Są dwie drogi.
+
+    Z numerem dekretu: numer dotyczy wyłącznie nkup z odpisu samochodu, więc przy innym rodzaju odmawia. Dekret musi
+    istnieć, nie może być stornowany ani sam stornem, musi należeć do podanego okresu. Gdy dekret jest odpisem samochodu
+    osobowego (także takiego, którego napęd jeszcze nie znamy), przyjmuje jeden nkup: drugi, z tą samą albo inną
+    podstawą, dodałby koszt ponad limit drugi raz.
+
+    Bez numeru dekretu, dla ręcznego nkup bez DRA: podstawa limitu odmawia, a w okresie z odpisem samochodu osobowego
+    program wymaga jawnej odpowiedzi, czy to koszt ponad limit (wtedy numer dekretu), czy inny koszt (wtedy potwierdzenie
+    `inny_koszt_niz_limit_samochodu`). Bez takiego odpisu w okresie nic się nie zmienia.
+
+    Potwierdzenie nie idzie razem z numerem dekretu, z innym rodzajem ani z DRA, bo sobie przeczy. Automatyczne ścieżki
     (odpis, płace, DRA) tej funkcji nie wołają."""
+    if inny_koszt_niz_limit_samochodu and dekret_id is not None:
+        raise NieprawidloweDaneError(
+            "Numer dekretu odpisu i potwierdzenie innego kosztu wykluczają się: z numerem dekretu nkup jest limitem "
+            "odpisu, a potwierdzenie mówi, że to inny koszt. Wpisz jedno z nich.",
+            kod="cit.roznica",
+        )
+    if inny_koszt_niz_limit_samochodu and (rodzaj != "nkup" or dra):
+        raise NieprawidloweDaneError(
+            "Potwierdzenie innego kosztu dotyczy wyłącznie ręcznego nkup bez DRA: tylko taki wpis może być kosztem "
+            "spoza limitu odpisu. Dla innego rodzaju albo okresu DRA tej flagi nie ustawiaj.",
+            kod="cit.roznica",
+        )
     if dekret_id is None:
+        if rodzaj == "nkup" and not dra:
+            _sprawdz_nkup_bez_dekretu(
+                conn,
+                okres_id=okres_id,
+                podstawa_prawna=podstawa_prawna,
+                inny_koszt=inny_koszt_niz_limit_samochodu,
+            )
         return
     if rodzaj != "nkup":
         raise NieprawidloweDaneError(
@@ -314,7 +411,8 @@ def sprawdz_dekret_reczny(
     if podstawa_istniejacego == ksiegi_model.PODSTAWA_NKUP_LIMIT_ODPISU:
         zdanie = (
             f"{poczatek} z limitu odpisu (wiersz nr {id_roznicy}, {kwota} zł). "
-            "Limitu nie wpisuj drugi raz. Koszt z innego tytułu wpisz bez numeru dekretu."
+            "Limitu nie wpisuj drugi raz. Koszt z innego tytułu wpisz bez numeru dekretu, "
+            f"{ksiegi_model.TEKST_POTWIERDZENIA_INNEGO_KOSZTU}."
         )
     elif podstawa_prawna == ksiegi_model.PODSTAWA_NKUP_LIMIT_ODPISU:
         zdanie = (
@@ -322,12 +420,13 @@ def sprawdz_dekret_reczny(
             f"Jeżeli wiersz nr {id_roznicy} to ten sam limit zapisany innymi słowami, usuń go "
             f"(`cit roznica usun --id {id_roznicy}`) i wpisz limit tylko raz, z numerem dekretu. "
             f"Jeżeli to inny koszt, po usunięciu (`cit roznica usun --id {id_roznicy}`) wpisz go ponownie bez numeru "
-            "dekretu, a limit z numerem dekretu dopisz po nim."
+            f"dekretu, {ksiegi_model.TEKST_POTWIERDZENIA_INNEGO_KOSZTU}, a limit z numerem dekretu dopisz po nim."
         )
     else:
         zdanie = (
             f"{poczatek} z innym tytułem (wiersz nr {id_roznicy}, {kwota} zł). "
-            "Kolejny koszt z innego tytułu wpisz bez numeru dekretu."
+            "Kolejny koszt z innego tytułu wpisz bez numeru dekretu, "
+            f"{ksiegi_model.TEKST_POTWIERDZENIA_INNEGO_KOSZTU}."
         )
     raise NieprawidloweDaneError(zdanie, kod="cit.roznica")
 

@@ -8280,6 +8280,7 @@ def dodaj_roznice_cit(
     dekret_id: int | None = None,
     charakter: str | None = None,
     rok_ujecia_w_ksiegach: int | None = None,
+    inny_koszt_niz_limit_samochodu: bool = False,
 ) -> int:
     """Korekta dochodu podatkowego spółki: CLI `cit roznica dodaj`, okno i strona wołają tę samą
     funkcję. Rodzaj wybiera drogę: `nkup` z okresem DRA wiąże się z DRA w jednej transakcji
@@ -8301,6 +8302,8 @@ def dodaj_roznice_cit(
         rodzaj=rodzaj_roznicy,
         dekret_id=dekret_id,
         podstawa_prawna=podstawa_prawna.strip(),
+        dra=numer_dra is not None,
+        inny_koszt_niz_limit_samochodu=inny_koszt_niz_limit_samochodu,
     )
     if numer_dra is not None and rodzaj_roznicy != "nkup":
         raise NieprawidloweDaneError(
@@ -8321,6 +8324,7 @@ def dodaj_roznice_cit(
             opis=opis,
             podstawa_prawna=podstawa_prawna,
             dekret_id=dekret_id,
+            potwierdzenie_innego_kosztu=inny_koszt_niz_limit_samochodu,
         )
     if rodzaj_roznicy == "nkup":
         return uslugi_place.dodaj_nkup_reczny(

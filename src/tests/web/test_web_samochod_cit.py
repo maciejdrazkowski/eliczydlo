@@ -228,3 +228,90 @@ def test_naped_na_karcie_pokazuje_zdanie_o_odpisach_sprzed_limitu(
     assert f"Odpisy za {ROK}-04 (1250,00 zł)" in tekst
     assert "łącznie 1250,00 zł" in tekst
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
+
+
+def _odpis_samochodu_bez_nkup(baza_ksiegowa) -> None:
+    """Odpis kwietnia samochodu osobowego za 60 000 zł z napędem spalinowym 120 g/km: rata 1 000 zł mieści się
+    w limicie 100 000 zł, więc nkup nie powstaje, a w okresie jest dekret odpisu samochodu."""
+    srodek_id = _zasiej_skladnik(baza_ksiegowa, kst="741", wartosc="60000")
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("dane samochodu"),
+        srodek_trwaly_id=srodek_id,
+        emisja_co2=120,
+        naped="spalinowy",
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("odpis"),
+        srodek_trwaly_id=srodek_id,
+        miesiac=f"{ROK}-04",
+    )
+
+
+@SPOLKA
+@pokrywa_mutacje("dodaj_roznice_cit")
+def test_nkup_bez_dekretu_w_okresie_z_odpisem_odmawia_a_potwierdzenie_tym_tokenem_przechodzi(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Nkup bez numeru dekretu w okresie z odpisem samochodu osobowego: pierwsze wysłanie odmawia i zostawia zero
+    wierszy. Ten sam formularz z tym samym tokenem, poprawiony o pole „To inny koszt”, zapisuje jeden wiersz bez dekretu
+    i ten zapis ma ślad potwierdzenia w dzienniku."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    _odpis_samochodu_bez_nkup(baza_ksiegowa)
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "okres_id": str(okres_id),
+        "rodzaj": "nkup",
+        "data_ujecia": f"{ROK}-11-30",
+        "kwota": "200,00",
+        "opis": "Mandat zapłacony z firmowego konta",
+        "podstawa_prawna": "art. 16 ust. 1 pkt 18 ustawy o CIT",
+        "dra": "",
+        "dekret": "",
+    }
+    odp = klient.post("/cit/roznica/dodaj", data=dane)
+    assert odp.status_code == 409
+    assert "podaj numer dekretu odpisu" in html.unescape(odp.text)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa") == 0
+
+    odp = klient.post("/cit/roznica/dodaj", data={**dane, "inny_koszt_niz_limit_samochodu": "1"})
+    assert odp.status_code == 200
+    assert "Ujęto nkup" in html.unescape(odp.text)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE dekret_id IS NULL") == 1
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zapis_roznicy_podatkowej' "
+        "AND dane_po LIKE '%potwierdzenie_innego_kosztu%'",
+    ) == 1
+
+
+@SPOLKA
+@pokrywa_mutacje("dodaj_roznice_cit")
+def test_numer_dekretu_razem_z_potwierdzeniem_na_stronie_odmawia_409(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Numer dekretu odpisu i pole „To inny koszt” wykluczają się: strona odmawia 409 bez zapisu."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    _odpis_samochodu_bez_nkup(baza_ksiegowa)
+    dekret_id = baza_ksiegowa.execute("SELECT dekret_id FROM odpis_amortyzacyjny").fetchone()[0]
+    odp = klient.post(
+        "/cit/roznica/dodaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "rodzaj": "nkup",
+            "data_ujecia": f"{ROK}-04-30",
+            "kwota": "200,00",
+            "opis": "Nkup z limitu odpisu",
+            "podstawa_prawna": "art. 16 ust. 1 pkt 4 ustawy o CIT",
+            "dra": "",
+            "dekret": str(dekret_id),
+            "inny_koszt_niz_limit_samochodu": "1",
+        },
+    )
+    assert odp.status_code == 409
+    assert "wykluczają się" in html.unescape(odp.text)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa") == 0

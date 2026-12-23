@@ -597,6 +597,7 @@ def zapisz_roznice(
     dekret_id: int | None = None,
     charakter: str | None = None,
     rok_ujecia_w_ksiegach: int | None = None,
+    potwierdzenie_innego_kosztu: bool = False,
 ) -> int:
     """Zapisuje jedną korektę dochodu i zwraca jej `id`.
 
@@ -665,21 +666,25 @@ def zapisz_roznice(
             ),
         )
         roznica_id = db.wymagany_lastrowid(cur)
+        dane_po: dict[str, object] = {
+            "okres_id": okres_id,
+            "data_ujecia": data_ujecia.isoformat(),
+            "rodzaj": rodzaj,
+            "kwota": str(kwota),
+            "opis": opis.strip(),
+            "podstawa_prawna": podstawa_prawna.strip(),
+            "charakter": charakter,
+            "rok_ujecia_w_ksiegach": rok_ujecia_w_ksiegach,
+        }
+        # Klucz pojawia się tylko przy potwierdzeniu: brak klucza znaczy, że pytania nie było albo nikt na nie nie odpowiedział.
+        if potwierdzenie_innego_kosztu:
+            dane_po["potwierdzenie_innego_kosztu"] = True
         core_dziennik.zapisz(
             conn,
             operacja="zapis_roznicy_podatkowej",
             encja="roznica_podatkowa",
             encja_id=roznica_id,
-            dane_po={
-                "okres_id": okres_id,
-                "data_ujecia": data_ujecia.isoformat(),
-                "rodzaj": rodzaj,
-                "kwota": str(kwota),
-                "opis": opis.strip(),
-                "podstawa_prawna": podstawa_prawna.strip(),
-                "charakter": charakter,
-                "rok_ujecia_w_ksiegach": rok_ujecia_w_ksiegach,
-            },
+            dane_po=dane_po,
         )
     return roznica_id
 

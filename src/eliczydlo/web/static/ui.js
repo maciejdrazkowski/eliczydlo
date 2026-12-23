@@ -122,9 +122,28 @@
   document.addEventListener("change", function (e) {
     if (e.target.name === "status_vat" && e.target.form) odswiezPrzyStatusie(e.target.form);
   });
+
+  // Pole z data-przy-rodzaju="<wartość>" jest widoczne tylko przy tym rodzaju w tym samym formularzu, a ukryte pole
+  // nie idzie w żądaniu. Bez skryptu pole zostaje widoczne i aktywne, więc usługa odmówi, gdy rodzaj nie pasuje.
+  function odswiezPrzyRodzaju(formularz) {
+    var rodzaj = formularz.querySelector('select[name="rodzaj"]');
+    var wybrany = rodzaj ? rodzaj.value : "";
+    var pola = formularz.querySelectorAll("[data-przy-rodzaju]");
+    for (var i = 0; i < pola.length; i++) {
+      var pasuje = pola[i].getAttribute("data-przy-rodzaju") === wybrany;
+      pola[i].hidden = !pasuje;
+      var kontrolka = pola[i].querySelector("input, select");
+      if (kontrolka) kontrolka.disabled = !pasuje;
+    }
+  }
+  document.addEventListener("change", function (e) {
+    if (e.target.name === "rodzaj" && e.target.form) odswiezPrzyRodzaju(e.target.form);
+  });
+
   var formularze = document.querySelectorAll("form");
   for (var f = 0; f < formularze.length; f++) {
     if (formularze[f].querySelector("[data-przy-statusie]")) odswiezPrzyStatusie(formularze[f]);
+    if (formularze[f].querySelector("[data-przy-rodzaju]")) odswiezPrzyRodzaju(formularze[f]);
   }
 
   // Formularz z data-nowy-token (wydruk, który oddaje plik i nie odświeża strony) dostaje po wysłaniu nowy token
