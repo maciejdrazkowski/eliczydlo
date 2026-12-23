@@ -447,6 +447,9 @@ MAPA: dict[str, Wpis] = {
     # Podstawa chorobowa pozycji sprzed migracji 0476 (okno, strona i CLI `place lista podstawa-chorobowa` wołają tę usługę).
     "ustaw_podstawe_chorobowej_pozycji": Wpis("lista_plac", "5b"),
     "usun_liste_plac": Wpis("lista_plac", "5b"),
+    # Podgląd i jedno zatwierdzenie przeliczenia roboczej listy: na razie CLI (`place lista przelicz`); okno i strona w osobnym kroku.
+    "przelicz_liste_plac": Wpis("lista_plac", "5b"),
+    "zatwierdz_przeliczenie_listy_plac": Wpis("lista_plac", "5b"),
     # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
     "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),
     "zapisz_ewidencje_czasu_pracy_listy": Wpis("lista_plac", "5b"),
