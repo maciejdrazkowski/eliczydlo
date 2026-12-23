@@ -4,9 +4,9 @@
 
 `uslugi.rozliczenie.platnosci_miesiaca` (samo wyliczenie, odbiorca
 urzędu, wykaz kodów, ostrzeżenie o rozjeździe nazwy urzędu) jest
-wołana przez `gui.polecenia.pobierz_platnosci_miesiaca`,
-tak samo jak `pobierz_wyliczenia_miesiaca`/`pobierz_wysylki_miesiaca` dla
-kroków 4 i 5.
+wołana przez `gui.polecenia.pobierz_platnosci_miesiaca_z_kodem` (odczyt
+z powodami braku kodu QR), tak samo jak `pobierz_wyliczenia_miesiaca`
+/`pobierz_wysylki_miesiaca` dla kroków 4 i 5.
 
 ## Odczyt plus jedna akcja: „Kod QR" w wierszu
 
@@ -30,6 +30,10 @@ qr-przelew`) funkcję `uslugi.przelew_qr.generuj` wprost: plik w
 `qr_przelew_zapisany` w dzienniku zdarzeń i tekst wyniku
 (`uslugi.przelew_qr.opis_wyniku`) są te same niezależnie od powłoki.
 Ekran podaje tylko okres z pola i rodzaj pozycji z klikniętego wiersza.
+Tam, gdzie kodu nie ma (brak rachunku składkowego, kwota wyrównana, składki
+społeczne właściciela), komórka pokazuje krótkie „Brak kodu” zamiast przycisku,
+a pełny powód stoi pod tabelą, z nazwą pozycji; powód daje
+`klienci.polecenia.pobierz_platnosci_miesiaca_z_kodem`, ta sama odmowa co zapis.
 Podgląd to dialog z obrazem zapisanego pliku; w trybie zdalnym plik leży
 na serwerze, więc obraz przychodzi przez `PobieraczPlikow` (katalog
 podręczny), a ścieżka w tekście dostaje dopisek „na serwerze”
@@ -49,11 +53,13 @@ usług tak, jak przyszedł.
 ## Dziewięć stanów na tym ekranie
 
 **Stan 6 (usługa zewnętrzna niedostępna) NIE DOTYCZY tego ekranu — to
-sprawdzone, nie założone.** `gui.polecenia.pobierz_platnosci_miesiaca`
+sprawdzone, nie założone.** `gui.polecenia.pobierz_platnosci_miesiaca_z_kodem`
 i cała ścieżka pod nim (`uslugi.rozliczenie.platnosci_miesiaca`,
-`uslugi.podatki.odbiorca_urzedu_skarbowego`) czytają wyłącznie lokalną
-bazę i stały słownik `podatki.urzedy.WYKAZ` — żadnego wywołania KSeF,
-e-US ani białej listy. Nie ma tu nic, co mogłoby „nie odpowiedzieć".
+`uslugi.podatki.odbiorca_urzedu_skarbowego`) czytają wyłącznie bazę podmiotu
+i stały słownik `podatki.urzedy.WYKAZ` — żadnego wywołania KSeF, e-US ani białej
+listy. W trybie zdalnym ten odczyt liczy serwer (`ODCZYTY_SERWERA`, bo XML
+faktur leży na serwerze), a brak łączności z serwerem to baner, nie okno
+błędu (`_blad`). Nie ma tu nic, co mogłoby „nie odpowiedzieć".
 
 **Stan 5 (Błąd odczytu) miał lukę: `_blad` nie odróżniał bieżącego
 zlecenia od zaległego (brak `self._kontekst.przyjmij`, w
@@ -101,6 +107,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi.rozliczenie import PlatnosciMiesiaca, ZobowiazanieDoZaplaty
@@ -121,6 +128,8 @@ _KOLUMNY = (
 _INDEKS_NAZWA, _INDEKS_KWOTA, _INDEKS_ZAPLACONO, _INDEKS_TERMIN, \
     _INDEKS_ODBIORCA, _INDEKS_RACHUNEK, _INDEKS_TYTUL, _INDEKS_STATUS = range(8)
 _INDEKS_KOD_QR = 8
+#: Krótki napis w komórce „Kod QR”, gdy kodu nie ma; pełny powód stoi pod tabelą.
+_TEKST_BRAK_KODU = "Brak kodu"
 
 #: Pole zlecenia generowania kodu QR — osobne od `_POL_PLATNOSCI`, bo
 #: odmowa kodu NIE czyści tabeli zobowiązań (patrz `_blad_kodu_qr` niżej).
@@ -182,6 +191,14 @@ class EkranPlatnosciMiesiaca(QWidget):
         naglowek.setSectionResizeMode(_INDEKS_TYTUL, QHeaderView.ResizeMode.Stretch)
         zastosuj_wyglad_tabeli(self._tabela)
 
+        # Pełne powody braku kodu, pod tabelą: zawijane i do zaznaczenia, bo komórka mieści
+        # tylko „Brak kodu”. Chowana, gdy żadnego powodu nie ma (`_pokaz_powody_qr`).
+        self._powody_qr = QLabel()
+        self._powody_qr.setWordWrap(True)
+        self._powody_qr.setTextFormat(Qt.TextFormat.PlainText)
+        self._powody_qr.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._powody_qr.hide()
+
         self._etykieta_razem = QLabel("Razem do zapłaty: —")
         self._etykieta_zarejestrowano = QLabel("Zarejestrowano: —")
         self._etykieta_pozostalo = QLabel("Pozostało do rozliczenia: —")
@@ -197,6 +214,7 @@ class EkranPlatnosciMiesiaca(QWidget):
         self._karta_platnosci = Karta("Płatności")
         self._karta_platnosci.dodaj(self._baner)
         self._karta_platnosci.dodaj(self._tabela, 1)
+        self._karta_platnosci.dodaj(self._powody_qr)
         self._karta_platnosci.dodaj(self._etykieta_razem)
         self._karta_platnosci.dodaj(self._etykieta_zarejestrowano)
         self._karta_platnosci.dodaj(self._etykieta_pozostalo)
@@ -222,7 +240,8 @@ class EkranPlatnosciMiesiaca(QWidget):
             parent=self,
         )
 
-        uklad = QVBoxLayout(self)
+        # Ekran wyższy niż okno przewija się w pionie: pole zawijanego powodu nie może rozpychać okna 1180 x 820.
+        uklad = uklad_przewijany(self)
         uklad.addWidget(self._naglowek)
         uklad.addWidget(self._banner_polaczenia)
         uklad.addLayout(pasek_okres)
@@ -265,7 +284,7 @@ class EkranPlatnosciMiesiaca(QWidget):
         # samo jak zaraz po błędzie albo przed pierwszym wpisaniem okresu.
         self._baner.setText(f"Wczytywanie płatności za {okres}…")
         self._kontekst.wyslij(
-            self._watek, _POL_PLATNOSCI, polecenia.pobierz_platnosci_miesiaca, okres
+            self._watek, _POL_PLATNOSCI, polecenia.pobierz_platnosci_miesiaca_z_kodem, okres
         )
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
@@ -274,9 +293,8 @@ class EkranPlatnosciMiesiaca(QWidget):
         # puste" o danych, które jeszcze nie przyszły dla nowego
         # podmiotu. Ten sam neutralny tekst co przy starcie ekranu.
         self._platnosci = None
-        self._przyciski_qr.clear()
         self._baner.setText("Podaj okres (RRRR-MM) i kliknij „Pokaż”.")
-        self._tabela.setRowCount(0)
+        self._wyczysc_tabele()
         self._etykieta_razem.setText("Razem do zapłaty: —")
         self._etykieta_zarejestrowano.setText("Zarejestrowano: —")
         self._etykieta_pozostalo.setText("Pozostało do rozliczenia: —")
@@ -299,9 +317,10 @@ class EkranPlatnosciMiesiaca(QWidget):
         elif id_polecenia == _POL_KOD_QR:
             self._pokaz_kod_qr(wynik)  # type: ignore[arg-type]
 
-    def _pokaz_platnosci(self, platnosci: PlatnosciMiesiaca) -> None:
+    def _pokaz_platnosci(self, wynik: tuple[PlatnosciMiesiaca, dict[str, str]]) -> None:
+        platnosci, powody = wynik
         self._platnosci = platnosci
-        self._wypelnij_tabele(platnosci.pozycje)
+        self._wypelnij_tabele(platnosci.pozycje, powody)
         self._etykieta_razem.setText(f"Razem do zapłaty: {platnosci.razem_tekst}")
         self._etykieta_zarejestrowano.setText(f"Zarejestrowano: {platnosci.zarejestrowano_tekst}")
         self._etykieta_pozostalo.setText(
@@ -322,9 +341,14 @@ class EkranPlatnosciMiesiaca(QWidget):
         self._baner.setText(" ".join((baner, *platnosci.informacje)))
         self._ustaw_stan_przyciskow()
 
-    def _wypelnij_tabele(self, pozycje: tuple[ZobowiazanieDoZaplaty, ...]) -> None:
+    def _wypelnij_tabele(
+        self, pozycje: tuple[ZobowiazanieDoZaplaty, ...], powody: dict[str, str]
+    ) -> None:
+        # Tabela zaczyna od zera, nie od poprzednich wierszy: przy tej samej liczbie wierszy Qt zostawia
+        # komórki poprzedniego wyniku, więc przycisk i powód z innego okresu wisiałyby w odzyskanym wierszu.
+        self._wyczysc_tabele()
         self._tabela.setRowCount(len(pozycje))
-        self._przyciski_qr.clear()
+        wiersze_powodow: list[str] = []
         for wiersz, pozycja in enumerate(pozycje):
             self._tabela.setItem(wiersz, _INDEKS_NAZWA, QTableWidgetItem(pozycja.nazwa))
             # Kolumna niesie resztę po wpłatach, tak jak strona i kod QR (`ZobowiazanieDoZaplaty.pozostalo`).
@@ -346,6 +370,15 @@ class EkranPlatnosciMiesiaca(QWidget):
                 _INDEKS_STATUS,
                 QTableWidgetItem(_ETYKIETY_STATUSU.get(pozycja.status, pozycja.status)),
             )
+            powod = powody.get(pozycja.rodzaj, "")
+            if powod:
+                # Bez kodu komórka niesie krótki napis, a pełny powód — ten sam tekst, który odmawia `generuj` —
+                # idzie pod tabelę i do podpowiedzi komórki.
+                powod_komorki = QTableWidgetItem(_TEKST_BRAK_KODU)
+                powod_komorki.setToolTip(powod)
+                self._tabela.setItem(wiersz, _INDEKS_KOD_QR, powod_komorki)
+                wiersze_powodow.append(f"{pozycja.nazwa}: {powod}")
+                continue
             # `setCellWidget`, nie `QTableWidgetItem` — jedyny sposób
             # osadzenia przycisku w wierszu tabeli (wzorzec ekranu
             # „Podatki", „Pokaż źródła ›"). Zamknięcie przechwytuje rodzaj
@@ -357,6 +390,16 @@ class EkranPlatnosciMiesiaca(QWidget):
             )
             self._tabela.setCellWidget(wiersz, _INDEKS_KOD_QR, przycisk_qr)
             self._przyciski_qr.append(przycisk_qr)
+        self._pokaz_powody_qr(wiersze_powodow)
+
+    def _wyczysc_tabele(self) -> None:
+        self._przyciski_qr.clear()
+        self._tabela.setRowCount(0)
+        self._pokaz_powody_qr([])
+
+    def _pokaz_powody_qr(self, wiersze: list[str]) -> None:
+        self._powody_qr.setText("\n".join(wiersze))
+        self._powody_qr.setVisible(bool(wiersze))
 
     # --- kod QR przelewu ---------------------------------------------------
 
@@ -418,7 +461,7 @@ class EkranPlatnosciMiesiaca(QWidget):
         # etykiety zostawały z WYNIKIEM POPRZEDNIEGO okresu — właściciel
         # widziałby liczby, które nie opisują okresu właśnie wpisanego.
         self._platnosci = None
-        self._tabela.setRowCount(0)
+        self._wyczysc_tabele()
         self._baner.setText(
             "Błąd — nie udało się wczytać płatności za ten okres. Treść błędu: "
             "patrz okno komunikatu. Zmień okres albo spróbuj ponownie."

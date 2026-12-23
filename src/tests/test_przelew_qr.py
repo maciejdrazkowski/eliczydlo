@@ -12,6 +12,7 @@ kontrolną."""
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -23,10 +24,11 @@ import pytest
 
 from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import config as core_config, db
-from eliczydlo.podatki import mikrorachunek, przelew_qr
+from eliczydlo.podatki import mikrorachunek, przelew_qr, wplaty
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 
 OKRES = "2026-08"
@@ -538,6 +540,61 @@ def test_odmowa_nie_zostawia_pliku(tmp_path):
             tmp_path / "biezace" / "2026" / "przelewy"
             / f"{OKRES}-qr-przelew-skladka_zdrowotna.png"
         ).exists()
+    finally:
+        conn.close()
+
+
+def test_powod_braku_kodu_to_ten_sam_tekst_co_odmowa_zapisu(tmp_path):
+    """Okno i strona pokazują powód z `powody_braku_kodu`, a zapis odmawia tym samym tekstem. Składka zdrowotna
+    bez rachunku składkowego w configu: powód to treść `KonfiguracjaError` z `generuj`, nie osobne zdanie."""
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_profil_miesieczny(conn)
+        platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES, dzisiaj=DZISIAJ)
+        powody = uslugi_przelew_qr.powody_braku_kodu(cfg, conn, platnosci, dzisiaj=DZISIAJ)
+        assert "rachunek_skladkowy" in powody[wplaty.RODZAJ_SKLADKA_ZDROWOTNA]
+        with pytest.raises(KonfiguracjaError) as odmowa:
+            uslugi_przelew_qr.generuj(
+                cfg,
+                conn,
+                OKRES,
+                wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+                kontekst=kontekst_testowy(),
+                dzisiaj=DZISIAJ,
+            )
+        assert str(odmowa.value) == powody[wplaty.RODZAJ_SKLADKA_ZDROWOTNA]
+    finally:
+        conn.close()
+
+
+def test_skladki_spoleczne_wlasciciela_nie_maja_kodu_a_vat_z_kwota_ma(tmp_path):
+    """Składki społeczne właściciela nie mają kodu: rodzaj odmawia przed czytaniem kwoty, więc odmowa dotyczy
+    także pozycji z kwotą. VAT z kwotą 230,00 zł ma pusty powód, czyli kod powstaje."""
+    cfg, conn = _config(tmp_path)
+    try:
+        _zasiej_vat(cfg, conn)
+        # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
+        platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES, dzisiaj=DZISIAJ)
+        vat = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_VAT)
+        skladki = dataclasses.replace(vat, rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA)
+        powody = uslugi_przelew_qr.powody_braku_kodu(
+            cfg, conn, dataclasses.replace(platnosci, pozycje=(vat, skladki)), dzisiaj=DZISIAJ
+        )
+        assert powody[wplaty.RODZAJ_VAT] == ""
+        assert "nie mają kodu QR" in powody[wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA]
+
+        with pytest.raises(PodatkiError) as odmowa:
+            uslugi_przelew_qr.generuj(
+                cfg,
+                conn,
+                OKRES,
+                wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+                kontekst=kontekst_testowy(),
+                dzisiaj=DZISIAJ,
+            )
+        assert odmowa.value.kod == "przelew_qr.skladki_spoleczne"
+        assert str(odmowa.value) == powody[wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA]
     finally:
         conn.close()
 

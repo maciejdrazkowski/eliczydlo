@@ -50,7 +50,7 @@
             <td data-label="Rachunek / mikrorachunek">{{ w.rachunek }}</td>
             <td data-label="Tytuł przelewu">{{ w.tytul }}</td>
             <td data-label="Status"><span class="plakietka plakietka-{{ w.status_rodzaj }}">{{ w.status }}</span></td>
-            <td data-label="Kod QR">{{ przycisk_pobrania("/platnosci/qr-przelew", w.token_qr, "Kod QR (PNG)", [("okres", okres), ("rodzaj", w.rodzaj)]) }}</td>
+            <td data-label="Kod QR">{% if w.powod_kodu %}<span class="przytlumiony">{{ w.powod_kodu }}</span>{% else %}{{ przycisk_pobrania("/platnosci/qr-przelew", w.token_qr, "Kod QR (PNG)", [("okres", okres), ("rodzaj", w.rodzaj)]) }}{% endif %}</td>
           </tr>
         {% endfor %}
         </tbody>

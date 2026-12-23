@@ -401,6 +401,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.podmiot", "opis_srodowiska"): (
         "opis środowiska podmiotu na ekranie Podmioty; CLI daje `podmiot lista`"
     ),
+    ("eliczydlo.uslugi.przelew_qr", "powody_braku_kodu"): (
+        "powód, przy którym pozycja kroku 6 nie ma kodu QR: odczyt do okna i strony, które pokazują go zamiast "
+        "przycisku; zapis kodu CLI daje `podatki qr-przelew`"
+    ),
     ("eliczydlo.uslugi.rozliczenie", "platnosci_miesiaca"): (
         "krok płatności procesu miesięcznego; CLI daje `rozliczenie status`"
     ),

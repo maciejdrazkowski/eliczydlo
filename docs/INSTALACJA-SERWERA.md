@@ -397,7 +397,7 @@ nano /var/lib/eliczydlo/config.toml
 - `[firma] adres` jest wypełniony.
 - `[podatki] brak_pracodawcow`: ustaw `true` tylko wtedy, gdy podatnik nigdy nie miał pracodawcy, a lista `nip_pracodawcow` jest pusta. W przeciwnym razie wpisz NIP-y pracodawców. Brak klucza znaczy `false`. To decyzja właściciela, program jej nie zgaduje.
 - `[zus] nazwa_skrocona_platnika`: nazwa skrócona z ePłatnika, do 31 znaków. Wymaga jej każda DRA, także właściciela bez pracowników. Bez niej program odmawia.
-- `[zus] rachunek_skladkowy`: numer rachunku składkowego z decyzji ZUS. Config z 0.1.0 nie ma sekcji `[zus]`, więc ją dopisz. Bez numeru kod QR składki odmawia.
+- `[zus] rachunek_skladkowy`: numer rachunku składkowego z decyzji ZUS. Config z 0.1.0 nie ma sekcji `[zus]`, więc ją dopisz. Bez numeru kod QR składki nie powstaje: na stronie przy tym wierszu stoi powód zamiast przycisku, a w oknie komórka pokazuje „Brak kodu” i pełny powód pod tabelą.
 - `[mail]`: potrzebna tylko przy wysyłce faktur e-mailem. Config z 0.1.0 jej nie ma.
 
 Dane autoryzujące JPK to NIP z `[firma]`, imię, nazwisko i data urodzenia z `[podatnik]` oraz kwota z `[jpk]`. Osobnego tokena nie ma. Token e-US nie jest już używany: program nie ma trybu `token_eus`, a ta nazwa została tylko w starych migracjach. Nie wpisujesz więc żadnego sekretu, ani do configu, ani do poświadczeń. Spółka (`forma_prawna = "sp_zoo"`) nie wysyła JPK z programu: program odmawia przed wysyłką, bo dane autoryzujące pochodzą z PIT-u osoby fizycznej. Droga dla spółki (podpis kwalifikowany albo pieczęć elektroniczna) w programie nie istnieje.

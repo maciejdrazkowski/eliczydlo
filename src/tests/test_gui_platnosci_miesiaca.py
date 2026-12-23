@@ -400,7 +400,7 @@ def _zasiej_vat_okresu(sciezka_bazy) -> None:
 
 def _zasiej_przychod_okresu(sciezka_bazy) -> None:
     """Przychód w `OKRES`: bez dochodu zaliczka PIT wychodzi 0 zł, a kod QR zaliczki odmawia
-    („nic nie zostało do zapłaty”), więc przycisk nie pokazałby podglądu."""
+    („nie ma kwoty do zapłaty”), więc przycisk nie pokazałby podglądu."""
     from eliczydlo.kpir import model as kpir_model
 
     conn = db.polacz(sciezka_bazy)
@@ -493,8 +493,8 @@ def test_przycisk_kod_qr_zapisuje_png_i_pokazuje_podglad(qtbot, tmp_path, pomost
         watek.wait()
 
 
-def _wplac_vat_okresu(cfg, sciezka_bazy) -> None:
-    """Wpłata VAT 80,00 zł za `OKRES` przez tę samą usługę co okno (reszta: 230,00 − 80,00 = 150,00 zł)."""
+def _wplac_vat_okresu(cfg, sciezka_bazy, kwota: str = "80") -> None:
+    """Wpłata VAT za `OKRES` przez tę samą usługę co okno; domyślnie 80,00 zł (reszta: 230,00 − 80,00 = 150,00 zł)."""
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     conn = db.polacz(sciezka_bazy)
@@ -506,7 +506,7 @@ def _wplac_vat_okresu(cfg, sciezka_bazy) -> None:
             rodzaj="vat",
             data_tekst="2026-09-25",
             okres=OKRES,
-            kwota_tekst="80",
+            kwota_tekst=kwota,
             uwagi="",
         )
     finally:
@@ -586,35 +586,189 @@ def test_kod_qr_zaliczki_pit_niesie_tytul_z_symbolu_formy(qtbot, tmp_path, pomos
         watek.wait()
 
 
-def test_odmowa_kodu_qr_nie_czysci_tabeli_i_zwraca_przycisk(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Brak rachunku składkowego w configu to odmowa JEDNEJ pozycji: okno
-    komunikatu to pokazuje, ale tabela zobowiązań kroku 6 zostaje, a
-    przyciski „Kod QR" wracają — odmowa nie kasuje wyniku odczytu."""
-    from PySide6.QtCore import Qt
+def test_bez_kodu_wiersz_ma_powod_zamiast_przycisku(qtbot, tmp_path, pomost_zadan):
+    """Składka zdrowotna bez rachunku składkowego w configu nie ma kodu: komórka niesie
+    „Brak kodu”, a pełny powód (ten sam tekst, który odmawia zapisem, `powody_braku_kodu`)
+    stoi pod tabelą, i nie ma przycisku. VAT z kwotą przycisk ma. Odmowa w usłudze zostaje,
+    pilnuje jej `test_przelew_qr.py`."""
+    from PySide6.QtWidgets import QPushButton
 
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
+        _zasiej_vat_okresu(sciezka_bazy)
         ekran = EkranPlatnosciMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
         _pokaz_i_czekaj(qtbot, ekran)
+
+        wiersze = {
+            ekran._tabela.item(w, _INDEKS_NAZWA).text(): w for w in range(ekran._tabela.rowCount())
+        }
+        wiersz_skladki = wiersze["Składka zdrowotna"]
+        assert ekran._tabela.item(wiersz_skladki, _INDEKS_KOD_QR).text() == "Brak kodu"
+        powod = ekran._tabela.item(wiersz_skladki, _INDEKS_KOD_QR).toolTip()
+        assert "rachunek_skladkowy" in powod
+        assert f"Składka zdrowotna: {powod}" in ekran._powody_qr.text()
+        assert ekran._tabela.cellWidget(wiersz_skladki, _INDEKS_KOD_QR) is None
+
+        przycisk = ekran._tabela.cellWidget(wiersze["VAT"], _INDEKS_KOD_QR)
+        assert isinstance(przycisk, QPushButton)
+        assert przycisk.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_skladki_spoleczne_wlasciciela_maja_powod_i_nie_maja_przycisku(qtbot, tmp_path, pomost_zadan):
+    """Składki społeczne właściciela nie mają kodu: `generuj` odmawia po samym rodzaju, zanim sięgnie
+    po kwotę. Wiersz tego rodzaju dostaje powód z usługi, a nie przycisk. Wiersz podmieniony z prawdziwej
+    pozycji VAT, bo prawdziwy wiersz składek wymaga kartoteki ZUS właściciela, której fixtura okna nie zakłada."""
+    import dataclasses
+
+    from eliczydlo.podatki import wplaty
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        _zasiej_vat_okresu(sciezka_bazy)
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        vat = next(p for p in ekran._platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_VAT)
+        skladki = dataclasses.replace(
+            vat,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            nazwa=uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA,
+        )
+        platnosci = dataclasses.replace(ekran._platnosci, pozycje=(skladki,))
+        conn = db.polacz(sciezka_bazy)
+        try:
+            powody = uslugi_przelew_qr.powody_braku_kodu(cfg, conn, platnosci)
+        finally:
+            conn.close()
+        ekran._wypelnij_tabele(platnosci.pozycje, powody)
+
+        assert ekran._tabela.rowCount() == 1
+        assert ekran._tabela.cellWidget(0, _INDEKS_KOD_QR) is None
+        assert ekran._tabela.item(0, _INDEKS_KOD_QR).text() == "Brak kodu"
+        assert ekran._powody_qr.text().startswith(f"{skladki.nazwa}: ")
+        assert "nie mają kodu QR" in ekran._powody_qr.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_wiersz_ktory_odzyskal_przycisk_nie_trzyma_starego_powodu(qtbot, tmp_path, pomost_zadan):
+    """Dwa kolejne wypełnienia tej samej tabeli: najpierw z powodem (składka bez rachunku składkowego),
+    potem bez powodu, czyli wiersz składki odzyskuje przycisk. Przy tej samej liczbie wierszy Qt zostawia
+    komórki, więc tekst „Brak kodu” i jego podpowiedź wisiałyby pod przyciskiem."""
+    from PySide6.QtWidgets import QPushButton
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        _zasiej_vat_okresu(sciezka_bazy)
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        pozycje = ekran._platnosci.pozycje
+        wiersz_skladki = next(
+            w
+            for w in range(ekran._tabela.rowCount())
+            if ekran._tabela.item(w, _INDEKS_NAZWA).text() == "Składka zdrowotna"
+        )
+        # Pierwsze wypełnienie (z powodem): składka bez kodu.
+        assert ekran._tabela.item(wiersz_skladki, _INDEKS_KOD_QR).text() == "Brak kodu"
+        assert not ekran._powody_qr.isHidden()
+
+        # Drugie wypełnienie tych samych pozycji bez powodów: składka ma przycisk.
+        ekran._wypelnij_tabele(pozycje, {})
+
+        assert ekran._tabela.rowCount() == 3
+        assert ekran._tabela.item(wiersz_skladki, _INDEKS_KOD_QR) is None
+        przycisk = ekran._tabela.cellWidget(wiersz_skladki, _INDEKS_KOD_QR)
+        assert isinstance(przycisk, QPushButton)
+        assert przycisk.isEnabled()
+        assert ekran._powody_qr.isHidden()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_pelny_powod_braku_kodu_jest_pod_tabela_zawijany_i_zaznaczalny(qtbot, tmp_path, pomost_zadan):
+    """Powód odmowy kodu jest za długi na komórkę (kończy się odesłaniem do „PUE/eZUS”), więc pełny tekst
+    stoi pod tabelą z nazwą pozycji. Etykieta zawija wiersze i pozwala zaznaczyć tekst, a w komórce zostaje
+    tylko „Brak kodu”."""
+    from PySide6.QtCore import Qt
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        _zasiej_vat_okresu(sciezka_bazy)
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        wiersz_skladki = next(
+            w
+            for w in range(ekran._tabela.rowCount())
+            if ekran._tabela.item(w, _INDEKS_NAZWA).text() == "Składka zdrowotna"
+        )
+        powod = ekran._tabela.item(wiersz_skladki, _INDEKS_KOD_QR).toolTip()
+        etykieta = ekran._powody_qr
+        assert not etykieta.isHidden()
+        # Bez dochodu zaliczka PIT wynosi 0 zł i żadnej wpłaty nie było, więc jej powód nie mówi o wpłatach.
+        assert etykieta.text().splitlines() == [
+            f"PIT-36L: W pozycji „PIT-36L” za {OKRES} nie ma kwoty do zapłaty, więc kod QR nie powstanie.",
+            f"Składka zdrowotna: {powod}",
+        ]
+        assert "rachunek_skladkowy" in etykieta.text()
+        assert "PUE/eZUS" in etykieta.text()
+        assert etykieta.wordWrap()
+        assert bool(etykieta.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_kodu_qr_po_wyrownaniu_nie_czysci_tabeli_i_zwraca_przycisk(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """VAT wczytany z przyciskiem, potem zapłacony w całości tą samą usługą co okno (już po wczytaniu tabeli).
+    Klik odmawia („jest wyrównane”): okno pokazuje komunikat, tabela zobowiązań zostaje bez zmian,
+    a przycisk „Kod QR” wraca do stanu włączonego. Odmowa jednej pozycji nie kasuje wyniku odczytu."""
+    from PySide6.QtCore import Qt
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        _zasiej_vat_okresu(sciezka_bazy)
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        wiersz_vat = next(
+            w for w in range(ekran._tabela.rowCount()) if ekran._tabela.item(w, _INDEKS_NAZWA).text() == "VAT"
+        )
+        przycisk = ekran._tabela.cellWidget(wiersz_vat, _INDEKS_KOD_QR)
+        assert przycisk is not None
+        nazwy_przed = [ekran._tabela.item(w, _INDEKS_NAZWA).text() for w in range(ekran._tabela.rowCount())]
+        kwoty_przed = [ekran._tabela.item(w, _INDEKS_KWOTA).text() for w in range(ekran._tabela.rowCount())]
+
+        # VAT 230,00 zł zapłacony w całości po wczytaniu tabeli: przycisk nadal wisi, a usługa odmówi.
+        _wplac_vat_okresu(cfg, sciezka_bazy, kwota="230")
 
         komunikaty = []
         monkeypatch.setattr(
             "eliczydlo.gui.screens.platnosci_miesiaca.pokaz_blad_domenowy",
             lambda rodzic, wyjatek: komunikaty.append(wyjatek),
         )
-        wiersz_skladki = next(
-            w
-            for w in range(ekran._tabela.rowCount())
-            if ekran._tabela.item(w, _INDEKS_NAZWA).text() == "Składka zdrowotna"
-        )
-        przycisk = ekran._tabela.cellWidget(wiersz_skladki, _INDEKS_KOD_QR)
-        assert przycisk is not None
         qtbot.mouseClick(przycisk, Qt.MouseButton.LeftButton)
         qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
 
-        assert "rachunek_skladkowy" in str(komunikaty[0])
+        assert "jest wyrównane" in str(komunikaty[0])
         assert ekran._tabela.rowCount() == 3
+        assert [ekran._tabela.item(w, _INDEKS_NAZWA).text() for w in range(3)] == nazwy_przed
+        assert [ekran._tabela.item(w, _INDEKS_KWOTA).text() for w in range(3)] == kwoty_przed
+        assert ekran._tabela.cellWidget(wiersz_vat, _INDEKS_KOD_QR) is not None
         assert przycisk.isEnabled()
     finally:
         watek.zatrzymaj()

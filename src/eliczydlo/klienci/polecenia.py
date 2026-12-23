@@ -9454,6 +9454,17 @@ def pobierz_zestawienie_nalezne_wplacone(
     return uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, rok, dzisiaj=dzisiaj)
 
 
+def pobierz_platnosci_miesiaca_z_kodem(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> tuple[uslugi_rozliczenie.PlatnosciMiesiaca, dict[str, str]]:
+    """Krok 6 i przy każdej pozycji powód, dla którego kodu QR nie ma: wynik
+    `pobierz_platnosci_miesiaca` i `uslugi.przelew_qr.powody_braku_kodu` (rodzaj
+    → powód, pusty, gdy kod powstanie). Okno i strona pokazują przycisk „Kod QR”
+    tylko przy pustym powodzie, więc o przycisku nie decydują same."""
+    platnosci = pobierz_platnosci_miesiaca(cfg, conn, okres, kontekst=kontekst)
+    return platnosci, uslugi_przelew_qr.powody_braku_kodu(cfg, conn, platnosci)
+
+
 def zapisz_kod_qr_przelewu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
