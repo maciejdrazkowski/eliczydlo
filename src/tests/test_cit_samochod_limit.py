@@ -581,7 +581,7 @@ def test_naped_po_odpisach_sprzed_limitu_wymienia_miesiace_i_kwoty(spolka) -> No
     for miesiac in ("2027-02", "2027-03", "2027-04"):
         assert f"{miesiac} (1250,00 zł)" in zdanie
     assert "łącznie 3750,00 zł" in zdanie
-    assert "`cit roznica dodaj --okres" in zdanie
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`" in zdanie
     dane_po = _dane_po_ostatniego_ustawienia(conn)
     assert [o["miesiac"] for o in dane_po["odpisy_ponad_limit"]] == ["2027-02", "2027-03", "2027-04"]
     assert [o["kwota"] for o in dane_po["odpisy_ponad_limit"]] == ["1250.00"] * 3
@@ -809,9 +809,10 @@ def test_zdanie_po_koncu_okresu_dopisuje_wskazowke_o_korekcie_cit8(spolka_2025, 
     monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
     po_koncu = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
 
-    assert przed_koncem is not None and "`cit roznica dodaj" in przed_koncem
+    polecenie = f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`"
+    assert przed_koncem is not None and polecenie in przed_koncem
     assert "jeżeli CIT-8" not in przed_koncem
-    assert po_koncu is not None and "`cit roznica dodaj" in po_koncu
+    assert po_koncu is not None and polecenie in po_koncu
     assert "Okres obrotowy „2026” (do 31.12.2026) już się skończył: jeżeli CIT-8 za ten rok jest już złożony, złóż jego korektę." in po_koncu
 
 
@@ -1106,8 +1107,8 @@ def test_napęd_po_zmianie_pokazuje_roznice_nkup_zamiast_zgadzac_sie_z_dawna_kwo
     )
     assert zdanie is not None
     assert "1250,00" in zdanie
-    assert "3333,33" in zdanie
-    assert "`cit roznica usun --id " in zdanie
+    assert "2027-02 (3333,33 zł)" in zdanie
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`" in zdanie
     assert [r.kwota for r in _nkupy(conn, okres_id)] == [Decimal("1250.00")]
 
 
@@ -1259,14 +1260,13 @@ def test_otwarty_okres_naleznie_zero_przy_wpisie_z_limitu_tylko_usuwa(spolka, tm
     srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
     _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
     _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="1250,00")
-    wpis_id = conn.execute("SELECT id FROM roznica_podatkowa").fetchone()[0]
 
     zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
     assert zdanie is not None
-    assert f"`cit roznica usun --id {wpis_id}`" in zdanie
-    assert "Według napędu nkup za ten miesiąc wynosi zero." in zdanie
-    assert "`cit roznica dodaj" not in zdanie
-    assert "W oknie i na stronie: usuń wiersz nr " in zdanie
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`" in zdanie
+    assert "2027-02 (0,00 zł)" in zdanie
+    assert "`cit roznica" not in zdanie
+    assert _liczba_roznic(conn) == 1
 
 
 def test_ponowny_zapis_napedu_po_poprawce_usun_dodaj_nic_nie_zglasza(spolka, tmp_path) -> None:
@@ -1519,3 +1519,261 @@ def test_miesiac_bez_reguly_z_samym_innym_tytulem_zostaje_na_liscie(spolka_2025)
     assert "Za 2025-11 program nie ma limitu samochodu osobowego" in zdanie
     assert "2025-12" not in zdanie
     assert _dane_po_ostatniego_ustawienia(conn)["miesiace_bez_reguly"] == ["2025-11"]
+
+
+# ---------------------------------------------------------------------
+# Naprawa nkup z limitu: podgląd nic nie zapisuje, zatwierdzenie zapisuje cały plan albo nic.
+# Ręcznie: wartość 300 000 zł, stawka 20 %: rata 5 000,00 zł. Elektryczny, limit 225 000 zł: udział 0,75,
+# koszt 3 750,00 zł, nkup 1 250,00 zł za każdy miesiąc z odpisem bez nkup.
+# ---------------------------------------------------------------------
+
+
+def _podglad_naprawy(conn: sqlite3.Connection, srodek_id: int) -> uslugi_ksiegi.PlanNaprawyLimitu:
+    return uslugi_ksiegi.plan_naprawy_limitu_samochodu(conn, srodek_trwaly_id=srodek_id)
+
+
+def _zatwierdz_naprawe(conn: sqlite3.Connection, srodek_id: int, kod: str) -> uslugi_ksiegi.WynikNaprawyLimitu:
+    return uslugi_ksiegi.zatwierdz_naprawe_limitu_samochodu(
+        conn, kontekst=kontekst_testowy("naprawa nkup z limitu"), srodek_trwaly_id=srodek_id, kod=kod
+    )
+
+
+def _liczba_zdarzen(conn: sqlite3.Connection, operacja: str | None = None) -> int:
+    if operacja is None:
+        return conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+    return conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+
+
+def _dekrety_odpisow(conn: sqlite3.Connection, srodek_id: int) -> dict[str, int]:
+    return {
+        miesiac: dekret
+        for miesiac, dekret in conn.execute(
+            "SELECT miesiac, dekret_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)
+        ).fetchall()
+    }
+
+
+def test_naprawa_dwa_miesiace_bez_nkup_podglad_nic_nie_zapisuje_a_zatwierdzenie_dopisuje_dwa_wiersze(spolka) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    for miesiac in ("2027-02", "2027-03"):
+        _odpis_przed_napedem(conn, srodek_id, miesiac)
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    dekrety = _dekrety_odpisow(conn, srodek_id)
+    wierszy_przed = _liczba_roznic(conn)
+    zdarzen_przed = _liczba_zdarzen(conn)
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    assert _liczba_roznic(conn) == wierszy_przed
+    assert _liczba_zdarzen(conn) == zdarzen_przed
+    assert [(o.miesiac, o.nkup) for o in podglad.naprawy] == [
+        ("2027-02", Decimal("1250.00")),
+        ("2027-03", Decimal("1250.00")),
+    ]
+    assert f"2027-02, dekret nr {dekrety['2027-02']}: teraz brak nkup na dekrecie, po naprawie 1250,00 zł." in podglad.tekst
+    assert podglad.kod == _podglad_naprawy(conn, srodek_id).kod
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert wynik.usuniete == ()
+    assert [m for _, m, _ in wynik.dopisane] == ["2027-02", "2027-03"]
+    nkupy = _nkupy(conn, okres_id)
+    assert sorted((n.dekret_id, n.kwota) for n in nkupy) == sorted(
+        [(dekrety["2027-02"], Decimal("1250.00")), (dekrety["2027-03"], Decimal("1250.00"))]
+    )
+    assert {n.podstawa_prawna for n in nkupy} == {PODSTAWA_NKUP_LIMIT_ODPISU}
+    assert _liczba_roznic(conn) == 2
+    assert _liczba_zdarzen(conn, "naprawa_limitu_odpisu_samochodu") == 1
+    kolejny = _podglad_naprawy(conn, srodek_id)
+    assert kolejny.naprawy == ()
+    assert "--zatwierdz" not in kolejny.tekst
+
+
+def test_naprawa_wiersz_z_limitem_o_zlej_kwocie_zostaje_jednym_wierszem_z_wlasciwa_kwota(spolka) -> None:
+    # Na dekrecie lutego jest limit 1 000 zł, a należne 1 250 zł: jeden wiersz z limitem zastępuje się jednym właściwym.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    stary = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota="1000", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert [o.wpisane for o in podglad.naprawy] == [((stary, Decimal("1000")),)]
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert wynik.usuniete == (stary,)
+    assert [(n.kwota, n.dekret_id) for n in _nkupy(conn, okres_id)] == [(Decimal("1250.00"), dekret_id)]
+    assert _liczba_roznic(conn) == 1
+
+
+def test_naprawa_naleznie_zero_zdejmuje_wiersz_i_nic_nie_dopisuje(spolka) -> None:
+    # Elektryczny 200 000 zł: limit 225 000 zł nie jest przekroczony, więc cała rata 3 333,33 zł jest kosztem i nkup
+    # należy się w zerze. Wiersz z limitem 1 250 zł znika, a nic w jego miejsce nie wchodzi.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    stary = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota="1250", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert [(o.miesiac, o.nkup) for o in podglad.naprawy] == [(_MIESIAC, Decimal("0"))]
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert wynik.usuniete == (stary,)
+    assert wynik.dopisane == ()
+    assert _nkupy(conn, okres_id) == []
+
+
+def test_inny_tytul_zostaje_decyzja_czlowieka_a_naprawa_zapisuje_tylko_reszte(spolka, tmp_path) -> None:
+    # Luty: na dekrecie wpis z innym tytułem 200 zł, bo program nie wie, czy to ten sam limit innymi słowami.
+    # Marzec: sam odpis, więc nkup 1 250 zł do dopisania. Podgląd wymienia luty z powodem, zatwierdzenie zapisuje marzec.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    _odpis_przed_napedem(conn, srodek_id, "2027-03")
+    dekrety = _dekrety_odpisow(conn, srodek_id)
+    _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=dekrety[_MIESIAC], podstawa=_PODSTAWA_INNA, kwota="200,00")
+    wpis_id = conn.execute("SELECT id FROM roznica_podatkowa").fetchone()[0]
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    assert [o.miesiac for o in podglad.decyzje] == [_MIESIAC]
+    assert [(o.miesiac, o.nkup) for o in podglad.naprawy] == [("2027-03", Decimal("1250.00"))]
+    assert f"z innego tytułu 200,00 zł (wiersz nr {wpis_id})" in podglad.tekst
+    assert "Do decyzji człowieka, program ich nie rusza:" in podglad.tekst
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert wynik.usuniete == ()
+    assert [m for _, m, _ in wynik.dopisane] == ["2027-03"]
+    assert tuple(conn.execute("SELECT kwota_grosze, podstawa_prawna FROM roznica_podatkowa WHERE id = ?", (wpis_id,)).fetchone()) == (
+        20000,
+        _PODSTAWA_INNA,
+    )
+    assert _liczba_roznic(conn) == 2
+
+
+def test_okres_zamkniety_nie_jest_naprawiany_a_podglad_podaje_powod(spolka) -> None:
+    # Luty w zamkniętym okresie z limitem 1 000 zł przy należnych 1 250 zł: program nie zmienia ewidencji, podgląd
+    # mówi, że różnicę poprawia się poza programem. Zatwierdzenie bez niczego do naprawy odmawia i nic nie zapisuje.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    stary = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="1000", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    assert podglad.naprawy == ()
+    assert [o.miesiac for o in podglad.zamkniete] == [_MIESIAC]
+    assert "okres obrotowy „2027” jest zamknięty" in podglad.tekst
+    assert "--zatwierdz" not in podglad.tekst
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert blad.value.kod == "ksiegi.naprawa_pusta"
+    assert _liczba_roznic(conn) == 1
+    assert tuple(conn.execute("SELECT kwota_grosze FROM roznica_podatkowa WHERE id = ?", (stary,)).fetchone()) == (100000,)
+
+
+def test_stary_kod_po_zmianie_w_ewidencji_odmawia_bez_zapisu(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    for miesiac in ("2027-02", "2027-03"):
+        _odpis_przed_napedem(conn, srodek_id, miesiac)
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    podglad = _podglad_naprawy(conn, srodek_id)
+    # Ktoś dopisuje ręcznie wpis z innym tytułem na marcu, więc kod z podglądu nie pasuje do stanu.
+    _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=_dekrety_odpisow(conn, srodek_id)["2027-03"],
+        data="2027-03-31", podstawa=_PODSTAWA_INNA, kwota="200,00",
+    )
+    wierszy = _liczba_roznic(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert blad.value.kod == "ksiegi.naprawa_kod"
+    assert "pokaż podgląd jeszcze raz" in str(blad.value)
+    assert _liczba_roznic(conn) == wierszy
+    assert [n.podstawa_prawna for n in _nkupy(conn, okres_id)] == [_PODSTAWA_INNA]
+
+
+def test_blad_w_drugim_kroku_wycofuje_tez_usuniecie_pierwszego(spolka, monkeypatch) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    stary = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="1000", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    def awaria(*_args: object, **_kwargs: object) -> int:
+        raise RuntimeError("awaria w drugim kroku")
+
+    monkeypatch.setattr(uslugi_cit, "zapisz_nkup_bez_dra", awaria)
+    with pytest.raises(RuntimeError, match="awaria w drugim kroku"):
+        _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert [(n.id, n.kwota) for n in _nkupy(conn, okres_id)] == [(stary, Decimal("1000.00"))]
+    assert _liczba_zdarzen(conn, "naprawa_limitu_odpisu_samochodu") == 0
+
+
+def test_podglad_bez_napedu_odmawia_ze_wskazaniem_polecenia_napedu(spolka) -> None:
+    conn, _okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _podglad_naprawy(conn, srodek_id)
+    assert blad.value.kod == "ksiegi.naped_brak"
+    assert f"ksiegi amortyzacja samochod --srodek {srodek_id} --naped" in str(blad.value)
+
+
+def test_podglad_po_koncu_okresu_pokazuje_wskazowke_cit8(spolka_2025, monkeypatch) -> None:
+    conn, _, _, _ = spolka_2025
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=_ZAKUP_2025)
+    _odpis_przed_napedem(conn, srodek_id, "2026-01")
+    _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    assert "Okres obrotowy „2026” (do 31.12.2026) już się skończył" in podglad.tekst
+
+
+def test_cli_podglad_i_zatwierdzenie_kodem_z_wydruku(spolka_2025, capsys) -> None:
+    # Luty 2026 bez nkup, rata 200 000 × 0,20 / 12 = 3 333,33 zł, spalinowy 120 g/km: limit lit. c 100 000 zł,
+    # udział 0,5, koszt 1 666,67 zł, nkup 1 666,66 zł (jak w teście zdania z poleceniem).
+    conn, plik_config, _, okres_2026 = spolka_2025
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=date(2026, 1, 15))
+    _odpis_przed_napedem(conn, srodek_id, "2026-02")
+    _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+    capsys.readouterr()
+    polecenie = ["--config", str(plik_config), "ksiegi", "amortyzacja", "limit-samochodu", "--srodek", str(srodek_id)]
+
+    assert main(polecenie) == 0
+    podglad_wydruk = capsys.readouterr().out
+    assert "2026-02, dekret nr" in podglad_wydruk
+    kod = re.search(r"--zatwierdz ([0-9a-f]{12})`", podglad_wydruk)
+    assert kod is not None
+
+    assert main([*polecenie, "--zatwierdz", kod.group(1)]) == 0
+    assert "Dopisano nkup 1666,66 zł za 2026-02" in capsys.readouterr().out
+    assert [(n.kwota, n.podstawa_prawna) for n in _nkupy(conn, okres_2026)] == [
+        (Decimal("1666.66"), PODSTAWA_NKUP_LIMIT_ODPISU)
+    ]
+
+    assert main(polecenie) == 0
+    assert "--zatwierdz" not in capsys.readouterr().out
