@@ -168,7 +168,7 @@ def _brak_metody_okno(cfg: Konfiguracja) -> str:
     return (
         "Brak profilu podatkowego obejmującego cały wybrany okres — program "
         "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
-        "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
+        "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartotece (ekran "
         "„Profile podatkowe”)."
     )
 

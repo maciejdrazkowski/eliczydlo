@@ -373,7 +373,8 @@ def rada_metody_jpk(
     Gdy każdy dzień ma wpis, pierwszy obejmujący go wpis dostaje `popraw` z powodem, bo wpis bez odpowiedzi albo
     sprzeczny z resztą okresu wymaga korekty. `nazwa` (np. JPK_V7M) dopisuje koniec „po czym wygeneruj … ponownie”."""
     if pierwszy > ostatni:
-        raise ValueError("zakres okresu JPK jest pusty: rada wymaga dni, które okres obejmuje")
+        # Okres przed rozpoczęciem działalności nie ma dni z VAT, więc nie ma czego rozstrzygać i nie ma rady.
+        return "Za ten okres nie ma dni, które obejmuje VAT: kartoteka statusu VAT spółki nie rozstrzyga metody JPK."
     okresy = podatki_status_vat.kartoteka_spolki(conn)
     luka = _pierwszy_dzien_bez_wpisu(okresy, pierwszy, ostatni)
     if luka is not None:

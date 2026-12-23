@@ -247,7 +247,7 @@ def _widok(
         "baner": _baner_vat(status, kon.cfg),
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
         "nie_dotyczy_wysylki": NIE_DOTYCZY_WYSYLKI,
-        "brak_metody": _brak_metody_wysylki(kon, okres, kwartalna=True) if okres else "",
+        "brak_metody": "",
         "pkpir": dostepny(ekrany_gui.TOR_KPIR, kon.cfg),
         "kolumny_sprzedazy": _KOLUMNY_SPRZEDAZY,
         "kolumny_zakupu": _KOLUMNY_ZAKUPU,
@@ -319,6 +319,10 @@ def _widok(
         widok["stan_metody"] = stan
         widok["kwartalna"] = {"kwartalna": True, "miesieczna": False}.get(stan)
         widok["wysylka_dotyczy"] = stan not in ("nie_dotyczy", "nieznana")
+        if stan == "nieznana":
+            # Rada liczy się tylko dla okresu bez metody, a nie przy każdym otwarciu strony. Zakres to miesiąc,
+            # bo domyślna sekcja strony to JPK_V7M, a metodę rozstrzyga najpierw dzień miesiąca.
+            widok["brak_metody"] = _brak_metody_wysylki(kon, okres, kwartalna=False)
         if dane is not None:
             widok["sumy"] = _sumy_okresu(dane, kwartalna=widok["kwartalna"] is True)
         if widok["kwartalna"]:

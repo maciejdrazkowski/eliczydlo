@@ -1967,7 +1967,7 @@ ZDANIE_O_ZMIANIE_METODY = (
 TEKST_VAT_NIEUSTALONY = (
     "Stan VAT w tym okresie program rozstrzygnął na „nie wiem”: część dni "
     "okresu nie ma profilu podatkowego, a przy dniach z profilem program "
-    "nie czyta statusu z config.toml. Uzupełnij profil w kartoteki "
+    "nie czyta statusu z config.toml. Uzupełnij profil w kartotece "
     "(ekran „Profile podatkowe”), obejmujący cały okres."
 )
 

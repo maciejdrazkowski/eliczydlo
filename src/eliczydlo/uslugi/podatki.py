@@ -2110,7 +2110,7 @@ def dane_platnosci(
         instrukcja_vat = (
             f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
-            "ustawy o VAT). Uzupełnij profil w kartoteki (ekran „Profile podatkowe”)."
+            "ustawy o VAT). Uzupełnij profil w kartotece (ekran „Profile podatkowe”)."
         )
     elif powod_zal15 is not None or (naruszenie_zal15 is not None and not naruszenie_zal15.pewne):
         kwota_vat = None

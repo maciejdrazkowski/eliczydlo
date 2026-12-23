@@ -3252,7 +3252,7 @@ def _brak_metody_za_okres(cfg: Konfiguracja, conn: sqlite3.Connection, okres: st
     return (
         f"Brak profilu podatkowego obejmującego cały okres {okres} — program "
         "nie może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 "
-        "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartoteki (ekran "
+        "ust. 2 i 3 ustawy o VAT). Uzupełnij profil w kartotece (ekran "
         "„Profile podatkowe”). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
     )
 
@@ -3299,7 +3299,7 @@ def _informacja_vat(
             f"{termin:%d.%m.%Y} (JPK-V7K {podatki_mikrorachunek.okres_przelewu_kwartalny(rok, kwartal)}), "
             f"kwota w deklaracji za {_NAZWY_MIESIECY_PELNE[koniec - 1]} {rok}."
         )
-    ostrzezenie = jpk_v7k.ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia)
+    ostrzezenie = jpk_v7k.ostrzezenie_kwartalne(cfg, conn, okres, cfg.data_rozpoczecia)
     if ostrzezenie:
         zdania.append(ostrzezenie)
     return tuple(zdania)

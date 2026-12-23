@@ -5865,7 +5865,7 @@ def ostrzezenie_jpk_v7k(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     za `okres`, albo napis pusty. Strona pokazuje je na ekranie, bo plik idzie
     do pobrania jako załącznik i zdanie by w nim nie dotarło. Odczyt,
     niczego nie zapisuje."""
-    return ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia)
+    return ostrzezenie_kwartalne(cfg, conn, okres, cfg.data_rozpoczecia)
 
 
 def wykluczenia_jpk_v7k() -> str:
