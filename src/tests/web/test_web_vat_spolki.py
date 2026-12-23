@@ -279,7 +279,7 @@ def test_strona_spolki_bez_vat_mowi_o_kartotece_a_nie_o_profilu(klient, csrf_ses
     """Spółka niezarejestrowana w VAT: zdanie „VAT nie dotyczy” wskazuje kartotekę statusu VAT spółki, a profilu
     podatkowego spółka nie ma.
 
-    MUTACJA-DOWOD: `_nie_dotyczy_wysylki` zwracające `TEKST_VAT_NIE_DOTYCZY` także dla spółki daje zdanie o profilu i test jest czerwony."""
+    MUTACJA-DOWOD: `tekst_vat_nie_dotyczy` zwracające `TEKST_VAT_NIE_DOTYCZY` także dla spółki daje zdanie o profilu i test jest czerwony."""
     odp = klient.get("/vat-jpk", params={"okres": "2026-03"})
 
     assert odp.status_code == 200

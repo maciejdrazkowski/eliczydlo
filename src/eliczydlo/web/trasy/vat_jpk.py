@@ -33,7 +33,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU, ZDANIE_BRAKU_TERMINOW_VAT26, zdanie_terminu_vat26
-from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe, tekst_vat_nie_dotyczy
 from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web import ekrany, ekrany_gui, operacje
 from eliczydlo.web.ekrany import (
@@ -113,13 +113,6 @@ _BANER_VAT_INNY = (
 )
 
 
-def _nie_dotyczy_wysylki(cfg: Konfiguracja) -> str:
-    """Zdanie „VAT nie dotyczy” dla strony: spółka czyta o kartotece statusu VAT, firma o swoim profilu."""
-    if prowadzi_ksiegi_handlowe(cfg):
-        return podatki_profil.TEKST_VAT_NIE_DOTYCZY_SPOLKI
-    return podatki_profil.TEKST_VAT_NIE_DOTYCZY
-
-
 def _baner_vat(status: str, cfg: Konfiguracja) -> str:
     """Baner statusu VAT. Nieustalony status spółki ma radę o kartotece statusu VAT (jej status nie bierze się
     z profilu), firmy o profilu albo Skrzynce. Te same teksty co okno."""
@@ -149,7 +142,7 @@ def _blad_wysylki(stan: str, kon: KontekstEkranu, okres: str) -> str:
     tekst z profilu dla VAT nie dotyczy, ostrzeżenie o brakującym profilu, a dla
     kwartalnika wskazanie toru JPK_V7K."""
     if stan == "nie_dotyczy":
-        return _nie_dotyczy_wysylki(kon.cfg)
+        return tekst_vat_nie_dotyczy(kon.cfg)
     if stan == "kwartalna":
         return "Za ten okres program składa JPK_V7K (metoda kwartalna): wyślij go z ekranu JPK_V7K."
     return _brak_metody_wysylki(kon, okres, kwartalna=False)
@@ -159,7 +152,7 @@ def _blad_wysylki_v7k(stan: str, kon: KontekstEkranu, okres: str) -> str:
     """Odmowa wysyłki JPK_V7K, gdy stan z okresu nie jest `kwartalna`: odwrotny tor
     wobec `_blad_wysylki`, ta sama treść o VAT nie dotyczy i o braku profilu."""
     if stan == "nie_dotyczy":
-        return _nie_dotyczy_wysylki(kon.cfg)
+        return tekst_vat_nie_dotyczy(kon.cfg)
     if stan == "miesieczna":
         return "Za ten okres program składa JPK_V7M (metoda miesięczna): wyślij go z ekranu JPK_V7M."
     return _brak_metody_wysylki(kon, okres, kwartalna=True)
@@ -253,7 +246,7 @@ def _widok(
         "status_vat": status,
         "baner": _baner_vat(status, kon.cfg),
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
-        "nie_dotyczy_wysylki": _nie_dotyczy_wysylki(kon.cfg),
+        "nie_dotyczy_wysylki": tekst_vat_nie_dotyczy(kon.cfg),
         "brak_metody": "",
         "pkpir": dostepny(ekrany_gui.TOR_KPIR, kon.cfg),
         "kolumny_sprzedazy": _KOLUMNY_SPRZEDAZY,

@@ -541,7 +541,7 @@ def _wymagaj_metody_kwartalnej(
         )
     if dotyczy is False:
         raise VatJpkError(
-            f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7K za {okres} nie powstaje.",
+            f"{uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg)} JPK_V7K za {okres} nie powstaje.",
             kod="jpk.v7k_vat_nie_dotyczy",
         )
     _wymagaj_metody_kasowej_jpk(conn, cfg, okres, "V7K")
@@ -591,7 +591,7 @@ def _wymagaj_metody_miesiecznej(
         )
     if dotyczy is False:
         raise VatJpkError(
-            f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7M za {okres} nie powstaje.",
+            f"{uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg)} JPK_V7M za {okres} nie powstaje.",
             kod="jpk.v7m_vat_nie_dotyczy",
         )
     _wymagaj_metody_kasowej_jpk(conn, cfg, okres, "V7M")
