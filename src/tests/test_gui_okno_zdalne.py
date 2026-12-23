@@ -322,12 +322,13 @@ def _licz_proby_lacza(watek: WatekZdalnyTestowy) -> list[str]:
 
 
 def _czekaj_na_dane_startowe(serwer: Serwer, okno: OknoGlowne) -> None:
-    """Wszystkie trzy odczyty serwera ze startu okna wróciły (test zmienia
+    """Wszystkie odczyty serwera ze startu okna wróciły, także Skrzynki pracy (test zmienia
     łącze dopiero po nich, żeby żaden nie trafił na zmienione łącze)."""
     serwer.qtbot.waitUntil(
         lambda: okno._ekran_centrum_podmioty._tabela.rowCount() == 1
         and okno._ekran_centrum_ustawienia_firmy._dane_biezace is not None
-        and okno._ekran_centrum_backup._stan_biezacy is not None,
+        and okno._ekran_centrum_backup._stan_biezacy is not None
+        and not okno._ekran_skrzynka._zajety,
         timeout=60000,
     )
 
