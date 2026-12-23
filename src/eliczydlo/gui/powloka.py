@@ -2227,19 +2227,9 @@ class NaglowekAplikacji(QWidget):
 
         self.wybor_roku = QSpinBox()
         self.wybor_roku.setProperty("rola", "okres")
-        # Bez strzałek krokowych — i to jest wierność makiecie, nie
-        # ustępstwo: `.context.period` rysuje pole z wartością i niczego
-        # poza tym. Praktycznie rozstrzyga to samo, co widać na zrzucie:
-        # selektor roku jest najciaśniejszym spinboksem w programie, a
-        # natywny przycisk krokowy rysuje własną prostokątną ramkę, która
-        # nie zna promienia pola i przy tej szerokości sterczy poza
-        # zaokrąglony róg (pełna historia trzech podejść w komentarzu przy
-        # `QSpinBox::up-button` w `styl.qss`).
-        #
-        # Rok zmienia się dalej z klawiatury (strzałki, Page Up/Down,
-        # wpisanie wprost) i kółkiem myszy — `QSpinBox` obsługuje to
-        # niezależnie od tego, czy rysuje przyciski. Znika cel do
-        # KLIKNIĘCIA, nie sposób zmiany wartości.
+        # Bez strzałek krokowych: rok zmienia się klawiaturą (strzałki,
+        # Page Up/Down, wpisanie wprost) i kółkiem myszy, a `QSpinBox`
+        # obsługuje to bez przycisków. Znika tylko cel do klikania.
         self.wybor_roku.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         # Dolna granica zależy od roku, który pasek ma pokazać, i od roku rozpoczęcia działalności: firma
         # zaczęta przed 2020 musi móc wybrać swój rok (C090#1). Ten sam zakres ma

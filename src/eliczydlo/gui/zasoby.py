@@ -15,8 +15,8 @@ Zasada interfejsu pozwala na bitmapę WYŁĄCZNIE w
 czterech sytuacjach: pusty stan, awaria startu i odtworzenie, usługa
 zewnętrzna chwilowo niedostępna, bezpiecznie zamknięty okres. Poza nimi
 grafika w tym programie jest KODOWA (`ikony.py`, QPainter).
-Jedyny wyjątek to strzałki pól liczbowych, pola daty i szewron listy rozwijanej:
-to pliki SVG w tym katalogu, ładowane przez arkusz (`styl.KATALOG_ZASOBOW`), bo Qt
+Jedyny wyjątek to strzałki kroku pól liczbowych oraz szewrony list rozwijanych
+i pola daty z kalendarzem: to pliki SVG w tym katalogu, ładowane przez arkusz (`styl.KATALOG_ZASOBOW`), bo Qt
 rysuje grot w arkuszu tylko z obrazu. Nie są to ilustracje, więc nie wchodzą do
 `ILUSTRACJE` i nie podlegają regule bitmapy.
 

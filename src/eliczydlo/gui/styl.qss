@@ -85,25 +85,24 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
     padding: {ODSTEP_XS}px {ODSTEP_M}px;
 }
 
-/* Miejsce po prawej na szewron `QComboBox` i na strzałki `QSpinBox` —
-   bez tego napis wchodzi pod nie (patrz komentarz przy regułach
-   `::up-button` niżej).
+/* Miejsce po prawej na szewron `QComboBox` i pola daty oraz na strzałki
+   `QSpinBox` — bez tego napis wchodzi pod nie (patrz komentarz przy
+   regułach `::up-button` niżej).
+
+   Pole daty dostaje szewron tej samej szerokości co lista, bo z kalendarzem
+   (`setCalendarPopup(True)`, wymagane w każdym miejscu programu) Qt rysuje
+   je jak listę rozwijaną: sam przycisk `::drop-down`, bez strzałek krokowych.
+   Dlatego reguły `::up-button`, `::down-button` i `::up-arrow` nie obejmują
+   `QDateEdit`: nie miałyby co narysować, a zostawiałyby puste miejsce.
 
    Dwie różne wartości, bo to dwie różne szerokości: szewron listy
-   rozwijanej ma {ODSTEP_XL}px, strzałki krokowe {ODSTEP_L}px. Jedna
+   rozwijanej i daty ma {ODSTEP_XL}px, strzałki krokowe {ODSTEP_L}px. Jedna
    wspólna wartość {ODSTEP_XL} kosztowałaby `QSpinBox` roku 8 px
    minimalnej szerokości, których pasek górny nie ma (pasek 1189 px
    przy celu 1180). */
 
-QComboBox {
+QComboBox, QDateEdit {
     padding-right: {ODSTEP_XL}px;
-}
-
-/* Pole daty ma strzałki krokowe i przycisk kalendarza naraz, więc
-   miejsca po prawej jest więcej — patrz `PRAWY_PAS_DATY` w `styl.py`. */
-
-QDateEdit {
-    padding-right: {PRAWY_PAS_DATY}px;
 }
 
 QSpinBox, QDoubleSpinBox {
@@ -120,41 +119,30 @@ QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabl
     border-color: {OBRAMOWANIE};
 }
 
-QComboBox::drop-down {
+QComboBox::drop-down, QDateEdit::drop-down {
     border: none;
     width: {ODSTEP_XL}px;
-}
-
-/* Przycisk kalendarza pola daty stoi na lewo od strzałek krokowych
-   (`margin-right` odsuwa go o ich szerokość). */
-
-QDateEdit::drop-down {
-    subcontrol-origin: padding;
-    subcontrol-position: center right;
-    margin-right: {PRAWY_PAS_STRZALEK}px;
-    width: {ODSTEP_XL}px;
-    border: none;
 }
 
 /* Szewron listy rozwijanej — obrazek z pliku SVG, bo sama zmiana
    `drop-down` bez `::down-arrow` zostawia kontrolkę bez grota. Pole daty
-   ma swój szewron w `::down-arrow` z bloku strzałek krokowych niżej. */
+   ma ten sam szewron. */
 
-QComboBox::down-arrow {
+QComboBox::down-arrow, QDateEdit::down-arrow {
     image: url("{KATALOG_ZASOBOW}/strzalka-dol.svg");
     width: {ODSTEP_S}px;
     height: {ODSTEP_S}px;
 }
 
-QComboBox::down-arrow:disabled {
+QComboBox::down-arrow:disabled, QDateEdit::down-arrow:disabled {
     image: url("{KATALOG_ZASOBOW}/strzalka-dol-wygaszona.svg");
 }
 
-/* Strzałki krokowe `QSpinBox`, `QDoubleSpinBox` i `QDateEdit`.
+/* Strzałki krokowe `QSpinBox` i `QDoubleSpinBox`.
 
    Przycisk bez własnego obramowania, tła i obrazka Qt rysuje systemowym
    stylem: ramką 3D i grotem o kilku pikselach, który przy 100% skali
-   wychodzi jako kreska (tak wyglądał selektor roku w pasku górnym).
+   wychodzi jako kreska.
    Sam `border: none` zostawia przycisk bez grota, a sam obrazek zostawia
    ramkę, więc potrzebne są oba, plus obrazek strzałki z `gui/zasoby/`.
 
@@ -167,51 +155,47 @@ QComboBox::down-arrow:disabled {
    wchodziła pod nie. */
 
 QSpinBox::up-button, QSpinBox::down-button,
-QDoubleSpinBox::up-button, QDoubleSpinBox::down-button,
-QDateEdit::up-button, QDateEdit::down-button {
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
     subcontrol-origin: padding;
     width: {ODSTEP_L}px;
     border: none;
 }
 
-QSpinBox::up-button, QDoubleSpinBox::up-button, QDateEdit::up-button {
+QSpinBox::up-button, QDoubleSpinBox::up-button {
     subcontrol-position: top right;
     margin: 1px {ODSTEP_XS}px 0 0;
 }
 
-QSpinBox::down-button, QDoubleSpinBox::down-button, QDateEdit::down-button {
+QSpinBox::down-button, QDoubleSpinBox::down-button {
     subcontrol-position: bottom right;
     margin: 0 {ODSTEP_XS}px 1px 0;
 }
 
 QSpinBox::up-button:hover, QSpinBox::down-button:hover,
-QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover,
-QDateEdit::up-button:hover, QDateEdit::down-button:hover {
+QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
     background-color: {AKCENT_TLO};
     border-radius: {ODSTEP_XS}px;
 }
 
-QSpinBox::up-arrow, QDoubleSpinBox::up-arrow, QDateEdit::up-arrow {
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
     image: url("{KATALOG_ZASOBOW}/strzalka-gora.svg");
     width: {ODSTEP_S}px;
     height: {ODSTEP_S}px;
 }
 
-QSpinBox::down-arrow, QDoubleSpinBox::down-arrow, QDateEdit::down-arrow {
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
     image: url("{KATALOG_ZASOBOW}/strzalka-dol.svg");
     width: {ODSTEP_S}px;
     height: {ODSTEP_S}px;
 }
 
 QSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off,
-QDoubleSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:off,
-QDateEdit::up-arrow:disabled, QDateEdit::up-arrow:off {
+QDoubleSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:off {
     image: url("{KATALOG_ZASOBOW}/strzalka-gora-wygaszona.svg");
 }
 
 QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off,
-QDoubleSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:off,
-QDateEdit::down-arrow:disabled, QDateEdit::down-arrow:off {
+QDoubleSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:off {
     image: url("{KATALOG_ZASOBOW}/strzalka-dol-wygaszona.svg");
 }
 

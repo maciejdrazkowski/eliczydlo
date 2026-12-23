@@ -163,11 +163,6 @@ ODSTEP_L = 16
 ODSTEP_STRONY_PION = 20
 #: Lewy i prawy margines płótna treści.
 ODSTEP_XL = 24
-#: Miejsce po prawej w polu daty z kalendarzem: strzałki krokowe stoją
-#: na `ODSTEP_XS` marginesu i `ODSTEP_L` szerokości, przycisk kalendarza
-#: tuż na lewo od nich, o `ODSTEP_XL`. Tekst daty ma nie wejść pod żaden z nich.
-PRAWY_PAS_STRZALEK = ODSTEP_XS + ODSTEP_L
-PRAWY_PAS_DATY = PRAWY_PAS_STRZALEK + ODSTEP_XL
 
 # ---------------------------------------------------------------------------
 # Skala typografii — DECYZJA.
