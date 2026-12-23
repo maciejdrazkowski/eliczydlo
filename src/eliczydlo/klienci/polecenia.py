@@ -343,7 +343,6 @@ from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.uslugi import import_historii as uslugi_import_historii
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty

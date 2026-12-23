@@ -20,7 +20,6 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import httpx
-import pytest
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import QDialog, QLabel, QListWidget
 
