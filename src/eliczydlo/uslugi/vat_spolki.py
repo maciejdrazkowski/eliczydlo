@@ -301,9 +301,23 @@ def _pierwszy_dzien_bez_wpisu(
     return None
 
 
-def _polecenie_ustal(od: date) -> str:
-    """Nowy wpis od `od`. Okres, za który JPK się należy, ma status czynny, więc flagi odpowiedzi są wymagane."""
-    return f"vat-spolki ustal --od {od.isoformat()} --status-vat czynny {_PODSTAWA_RADY} {_METODA_RADY}"
+_LISTA_STATUSOW = "|".join(podatki_status_vat.STATUSY_VAT_SPOLKI)
+
+
+def _polecenie_ustal(od: date, status: str | None) -> tuple[str, str]:
+    """Nowy wpis od `od` i dopisek do zdania. `status` to wartość z configu albo z sąsiedniego wpisu. Gdy jej nie ma,
+    rada podaje wartości z parsera i nie zgaduje: właściciel wybiera status. Flagi odpowiedzi JPK i metody są
+    potrzebne tylko przy statusie czynnym, bo CLI odrzuca je przy innym."""
+    if status is None:
+        polecenie = f"vat-spolki ustal --od {od.isoformat()} --status-vat <{_LISTA_STATUSOW}> {_PODSTAWA_RADY}"
+        dopisek = (
+            f" Status wybiera właściciel: program nie wie, jaki był, a od wyboru zależy, czy JPK się należy. "
+            f"Flagi `{_METODA_RADY}` podaje się tylko przy statusie czynnym."
+        )
+        return polecenie, dopisek
+    if status == "czynny":
+        return f"vat-spolki ustal --od {od.isoformat()} --status-vat czynny {_PODSTAWA_RADY} {_METODA_RADY}", ""
+    return f"vat-spolki ustal --od {od.isoformat()} --status-vat {status} {_PODSTAWA_RADY}", ""
 
 
 def _polecenie_popraw(wpis: podatki_status_vat.OkresVat, *, nowy_od: date | None = None) -> str:
@@ -317,32 +331,40 @@ def _polecenie_popraw(wpis: podatki_status_vat.OkresVat, *, nowy_od: date | None
     )
 
 
-def _zdanie_rady(polecenie: str, nazwa: str | None) -> str:
+def _zdanie_rady(polecenie: str, nazwa: str | None, dopisek: str = "") -> str:
     wskazowka = f"Uzupełnij kartotekę statusu VAT spółki (ekran „VAT i JPK”): `{polecenie}`"
-    return wskazowka + (f", po czym wygeneruj {nazwa} ponownie." if nazwa is not None else ".")
+    return wskazowka + (f", po czym wygeneruj {nazwa} ponownie." if nazwa is not None else ".") + dopisek
 
 
 def _rada_luki(
-    okresy: tuple[podatki_status_vat.OkresVat, ...], luka: date, *, nazwa: str | None
+    cfg: Konfiguracja,
+    okresy: tuple[podatki_status_vat.OkresVat, ...],
+    luka: date,
+    *,
+    nazwa: str | None,
 ) -> str:
-    """Rada dla dnia `luka` bez wpisu. Po ostatnim wpisie (albo bez żadnego) zakłada się nowy wpis. Przed ostatnim
-    przesuwa się jego początek, bo tylko ostatni wpis ma granicę, którą program przesuwa. Gdy sąsiad przed nim
-    zaczyna się nie wcześniej niż `luka`, przesunięcie nie ma dokąd pójść i tego nie rozstrzyga żadne polecenie."""
+    """Rada dla dnia `luka` bez wpisu. Po ostatnim wpisie (albo bez żadnego) zakłada się nowy wpis. Status tego
+    wpisu bierze się z sąsiada (ostatniego wpisu), a gdy go nie ma, z configu. Przed ostatnim wpisem przesuwa się
+    jego początek, ale tylko wtedy, gdy poprzedni wpis zaczyna się przed `luka`. W pozostałych przypadkach żaden
+    wpis nie da się przesunąć tak, by przerwa została zamknięta, więc rada mówi to wprost."""
     if not okresy or (okresy[-1].obowiazuje_do is not None and luka > okresy[-1].obowiazuje_do):
-        return _zdanie_rady(_polecenie_ustal(luka), nazwa)
+        status = okresy[-1].status_vat if okresy else podatki_profil.status_vat_z_configu(cfg)
+        polecenie, dopisek = _polecenie_ustal(luka, status)
+        return _zdanie_rady(polecenie, nazwa, dopisek)
     ostatni = okresy[-1]
     poprzedni_od = okresy[-2].obowiazuje_od if len(okresy) > 1 else None
     if poprzedni_od is None or luka > poprzedni_od:
         return _zdanie_rady(_polecenie_popraw(ostatni, nowy_od=luka), nazwa)
     return (
-        f"Kartoteka statusu VAT spółki nie ma wpisu od {luka.isoformat()}, a wpis przed nim zaczyna się nie wcześniej "
-        f"niż ten dzień. Program przesuwa początek tylko ostatniego wpisu, więc tej przerwy nie zamknie: popraw "
-        "kartotekę poza programem i zgłoś to właścicielowi."
+        f"Kartoteka statusu VAT spółki nie ma wpisu od {luka.isoformat()}, a przerwa nie leży przy ostatnim wpisie. "
+        "Program tej przerwy nie zamyka: nie ma polecenia, które wstawia okres między wpisami ani wycofuje wpis "
+        "(`vat-spolki` ma tylko `ustal`, `popraw` i `lista`), a `popraw --nowy-od` przesuwa wyłącznie początek "
+        "ostatniego okresu. JPK za ten okres trzeba przygotować poza programem."
     )
 
 
 def rada_metody_jpk(
-    conn: sqlite3.Connection, *, pierwszy: date, ostatni: date, nazwa: str | None = None
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, pierwszy: date, ostatni: date, nazwa: str | None = None
 ) -> str:
     """Zdanie „CO UZUPEŁNIĆ” dla spółki, gdy kartoteka nie rozstrzyga metody JPK za dni od `pierwszy` do `ostatni`
     (`pierwszy <= ostatni`). Jedno miejsce dla wszystkich rad spółki: JPK, wysyłka, rozliczenie i skrzynka.
@@ -355,7 +377,7 @@ def rada_metody_jpk(
     okresy = podatki_status_vat.kartoteka_spolki(conn)
     luka = _pierwszy_dzien_bez_wpisu(okresy, pierwszy, ostatni)
     if luka is not None:
-        return _rada_luki(okresy, luka, nazwa=nazwa)
+        return _rada_luki(cfg, okresy, luka, nazwa=nazwa)
     wpis = next(
         okres
         for okres in okresy

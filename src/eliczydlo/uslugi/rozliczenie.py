@@ -3245,7 +3245,7 @@ def _brak_metody_za_okres(cfg: Konfiguracja, conn: sqlite3.Connection, okres: st
         return (
             f"Brak kartoteki statusu VAT spółki obejmującej cały okres {okres} — program nie może rozstrzygnąć metody "
             "(miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT). "
-            + uslugi_vat_spolki.rada_metody_jpk(conn, pierwszy=pierwszy, ostatni=ostatni)
+            + uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=pierwszy, ostatni=ostatni)
             + " "
             + podatki_profil.ZDANIE_O_ZMIANIE_METODY
         )

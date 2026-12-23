@@ -491,7 +491,7 @@ def _co_uzupelnic(
         )
         return (
             "CO UZUPEŁNIĆ: "
-            + uslugi_vat_spolki.rada_metody_jpk(conn, pierwszy=pierwszy, ostatni=ostatni, nazwa=nazwa)
+            + uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=pierwszy, ostatni=ostatni, nazwa=nazwa)
             + "\n"
         )
     czestotliwosc = " „kwartalna”" if kwartalna else ""

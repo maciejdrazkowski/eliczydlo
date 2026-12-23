@@ -1742,7 +1742,7 @@ def _terminy_jpk_kr_pd(
                 pierwszy, ostatni = uslugi_vat_spolki.zakres_jpk(
                     klucz, kwartalna=True, od_dzialalnosci=cfg.data_rozpoczecia
                 )
-                naprawa = uslugi_vat_spolki.rada_metody_jpk(conn, pierwszy=pierwszy, ostatni=ostatni)
+                naprawa = uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=pierwszy, ostatni=ostatni)
                 braki.append(_brak_metody_vat_jpk_kr_pd(okres.nazwa, naprawa))
                 continue
             if not v7m:
@@ -1883,7 +1883,7 @@ def _brak_jpk_vat(
     zrodlo = _ZRODLO_STATUSU_SPOLKI if spolka else _ZRODLO_STATUSU_FIRMY
     if spolka:
         pierwszy, ostatni = uslugi_vat_spolki.zakres_jpk(okres, kwartalna=True, od_dzialalnosci=cfg.data_rozpoczecia)
-        naprawa = uslugi_vat_spolki.rada_metody_jpk(conn, pierwszy=pierwszy, ostatni=ostatni)
+        naprawa = uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=pierwszy, ostatni=ostatni)
     else:
         naprawa = _NAPRAWA_PROFILU
     return _BrakTerminu(
@@ -5396,7 +5396,7 @@ def _pozycje_limitu_vat(
     if isinstance(licznik, uslugi_zwolnienie_vat.NieustalonaUtrata):
         spolka = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
         dzien = licznik.przekroczenie.data
-        rada = uslugi_vat_spolki.rada_metody_jpk(conn, pierwszy=dzien, ostatni=dzien) if spolka else ""
+        rada = uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=dzien, ostatni=dzien) if spolka else ""
         return (
             _pozycja_nieustalona(
                 rok,
