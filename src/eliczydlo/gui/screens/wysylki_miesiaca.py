@@ -334,7 +334,7 @@ class EkranWysylkiMiesiaca(QWidget):
         naglowek_problemow = self._tabela_problemow.horizontalHeader()
         naglowek_problemow.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_problemow.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_problemow.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_problemow.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         naglowek_problemow.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self._tabela_problemow.selectionModel().selectionChanged.connect(
             self._selekcja_problemu_zmieniona

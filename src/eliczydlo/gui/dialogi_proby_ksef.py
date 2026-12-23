@@ -288,8 +288,8 @@ class PrzerwaneWysylkiDialog(QDialog):
         self._tabela.setHorizontalHeaderLabels(_NAGLOWKI)
         # PRZED trybem per kolumna niżej — `zastosuj_wyglad_tabeli`
         # ustawia tryb WSZYSTKICH sekcji nagłówka na `Interactive`
-        # (`powloka.py`), więc wołane po nadpisałoby kolumnę "Szczegóły
-        # błędu" z powrotem z `Stretch` na `Interactive`.
+        # (`powloka.py`), więc wołane po nadpisałoby tryb kolumny "Szczegóły
+        # błędu".
         powloka.zastosuj_wyglad_tabeli(self._tabela)
         self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

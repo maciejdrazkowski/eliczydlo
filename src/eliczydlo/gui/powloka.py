@@ -66,8 +66,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 
-from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFontMetrics, QPaintEvent
+from PySide6.QtCore import QEvent, QModelIndex, QObject, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QFontMetrics, QHelpEvent, QPaintEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -85,10 +85,13 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSpinBox,
     QStyle,
+    QStyledItemDelegate,
     QStyleOptionComboBox,
+    QStyleOptionViewItem,
     QStylePainter,
     QTableView,
     QToolButton,
+    QToolTip,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -1242,6 +1245,40 @@ class NakladkaZajetosci(QWidget):
         return super().eventFilter(obiekt, zdarzenie)
 
 
+def podpowiedz_obcietej_komorki(widok: QAbstractItemView, indeks: QModelIndex) -> str | None:
+    """Pełny tekst komórki, jeśli widok go ucina; w innym razie None.
+
+    Komórka z własną podpowiedzią (`ToolTipRole`) zachowuje ją, więc dostaje None.
+    Szerokość dostępna to kolumna minus odstęp komórki z arkusza (`QTableView::item`)."""
+    if indeks.data(Qt.ItemDataRole.ToolTipRole):
+        return None
+    tekst = indeks.data(Qt.ItemDataRole.DisplayRole)
+    if not tekst:
+        return None
+    tekst = str(tekst)
+    dostepne = widok.visualRect(indeks).width() - 2 * styl.ODSTEP_M
+    if widok.fontMetrics().horizontalAdvance(tekst) <= dostepne:
+        return None
+    return tekst
+
+
+class _DelegatKomorek(QStyledItemDelegate):
+    """Podpowiedź z pełnym tekstem dla komórki uciętej przez granicę kolumny."""
+
+    def helpEvent(  # noqa: N802
+        self,
+        zdarzenie: QHelpEvent,
+        widok: QAbstractItemView,
+        opcja: QStyleOptionViewItem,
+        indeks: QModelIndex,
+    ) -> bool:
+        pelny = podpowiedz_obcietej_komorki(widok, indeks)
+        if pelny is None:
+            return super().helpEvent(zdarzenie, widok, opcja, indeks)
+        QToolTip.showText(zdarzenie.globalPos(), pelny, widok)
+        return True
+
+
 def zastosuj_wyglad_tabeli(widok: QTableView) -> None:
     """Jedno miejsce, w którym ustawia się wygląd KAŻDEJ tabeli w
     programie.
@@ -1258,6 +1295,11 @@ def zastosuj_wyglad_tabeli(widok: QTableView) -> None:
     nie komórkami), brak siatki pionowej (wiersze rozdziela
     pozioma kreska i nic więcej) i nagłówek bez podświetlania pod
     kursorem (nagłówek tu nie jest przyciskiem).
+
+    Granica szerokości kolumn (`SZEROKOSC_KOLUMNY_TABELI_MAKS`) i podpowiedź
+    ucinanego tekstu są tu, bo dotyczą każdej tabeli. Kolumna `Stretch`
+    nie ma granicy, bo Qt jej nie stosuje: zabiera resztę panelu, a jej szerokość
+    zależy od szerokości panelu i kolumn za nią.
     """
     widok.setProperty("rola", "tabela")
     widok.verticalHeader().setVisible(False)
@@ -1297,6 +1339,10 @@ def zastosuj_wyglad_tabeli(widok: QTableView) -> None:
     # nazwanym poleceniem. Interfejs, który pozwala kliknąć rzecz
     # zabronioną i dopiero potem pokazuje błąd, uczy ignorować komunikaty.
     widok.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    # Qt honoruje granicę we wszystkich trybach poza Stretch. Dłuższa treść jest ucinana,
+    # a pełny tekst pokazuje podpowiedź komórki (`_DelegatKomorek`).
+    naglowek.setMaximumSectionSize(styl.SZEROKOSC_KOLUMNY_TABELI_MAKS)
+    widok.setItemDelegate(_DelegatKomorek(widok))
 
 
 @dataclass(frozen=True)

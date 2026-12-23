@@ -26,7 +26,7 @@ import sqlite3
 from datetime import date
 
 import pytest
-from PySide6.QtWidgets import QHeaderView, QMessageBox, QTableWidget
+from PySide6.QtWidgets import QHeaderView, QMessageBox, QTableWidget, QTableWidgetItem
 
 from eliczydlo.core import db
 from eliczydlo.bledy import RozliczenieError
@@ -165,8 +165,39 @@ def test_tabela_problemow_zachowuje_noselection_i_tryby_kolumn(qtbot, watek_goto
     naglowek = tabela.horizontalHeader()
     assert naglowek.sectionResizeMode(0) == QHeaderView.ResizeMode.ResizeToContents
     assert naglowek.sectionResizeMode(1) == QHeaderView.ResizeMode.ResizeToContents
-    assert naglowek.sectionResizeMode(2) == QHeaderView.ResizeMode.ResizeToContents
+    assert naglowek.sectionResizeMode(2) == QHeaderView.ResizeMode.Stretch
     assert naglowek.sectionResizeMode(3) == QHeaderView.ResizeMode.ResizeToContents
+
+def test_dzialanie_zostaje_w_polu_przy_928_px_i_dlugim_problemie(qtbot, watek_gotowy):
+    """Stos ekranów 928 px, długi „Problem”: kolumna „Działanie” (ostatnia) mieści się w polu
+    tabeli. „Problem” jest rozciągany i bierze resztę panelu, a „Działanie” ma granicę z
+    `zastosuj_wyglad_tabeli`. Test sprawdza skutek (kolumna w polu), a nie tryb kolumny."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranKontrolaMiesiaca(cfg, watek)
+    qtbot.addWidget(ekran)
+    ekran._pokaz()
+    qtbot.waitUntil(lambda: ekran._stan is not None, timeout=5000)
+
+    tabela = ekran._tabela_problemow
+    tabela.setRowCount(1)
+    wartosci = (
+        "Wysoki",
+        "FV/2026/12/000123",
+        "Faktura zakupu pobrana z KSeF, jeszcze niezaksięgowana, sprzedawca Przykładowa Spółka, "
+        "brutto 1 230,00 zł, wystawiona 2026-12-10",
+        "Przejdź do ekranu Zakupy i zaksięguj fakturę przed zamknięciem miesiąca",
+    )
+    for kolumna, tekst in enumerate(wartosci):
+        tabela.setItem(0, kolumna, QTableWidgetItem(tekst))
+
+    ekran.resize(928, 700)
+    ekran.show()
+    qtbot.waitExposed(ekran)
+
+    kolumna = 3
+    prawa = tabela.columnViewportPosition(kolumna) + tabela.horizontalHeader().sectionSize(kolumna)
+    pole = tabela.viewport().width()
+    assert prawa <= pole, f"Działanie kończy się na {prawa} px, a pole tabeli ma {pole} px"
 
 def test_brak_okresu_pokazuje_ostrzezenie_nie_wysyla_zlecenia(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch

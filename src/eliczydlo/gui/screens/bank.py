@@ -635,7 +635,7 @@ class EkranBank(QWidget):
         naglowek_problemow = self._tabela_problemow.horizontalHeader()
         naglowek_problemow.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_problemow.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_problemow.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_problemow.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         naglowek_problemow.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self._werdykt = QLabel()
         self._werdykt.setWordWrap(True)
@@ -704,8 +704,8 @@ class EkranBank(QWidget):
         zastosuj_wyglad_tabeli(self._tabela_do_przejrzenia)
         naglowek_do_przejrzenia = self._tabela_do_przejrzenia.horizontalHeader()
         naglowek_do_przejrzenia.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_do_przejrzenia.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_do_przejrzenia.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_do_przejrzenia.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        naglowek_do_przejrzenia.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self._tabela_do_przejrzenia.selectionModel().selectionChanged.connect(
             self._selekcja_do_przejrzenia_zmieniona
         )
@@ -754,7 +754,7 @@ class EkranBank(QWidget):
         naglowek_bez_daty = self._tabela_bez_daty.horizontalHeader()
         naglowek_bez_daty.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_bez_daty.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_bez_daty.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_bez_daty.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         naglowek_bez_daty.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self._tabela_bez_daty.selectionModel().selectionChanged.connect(
             self._selekcja_bez_daty_zmieniona
@@ -782,7 +782,7 @@ class EkranBank(QWidget):
         naglowek_bez_mpp = self._tabela_bez_mpp.horizontalHeader()
         naglowek_bez_mpp.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_bez_mpp.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_bez_mpp.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_bez_mpp.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         naglowek_bez_mpp.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self._tabela_bez_mpp.selectionModel().selectionChanged.connect(self._selekcja_bez_mpp_zmieniona)
         self._przycisk_znacznik_mpp = QPushButton("Ustaw znacznik MPP…")
@@ -833,8 +833,8 @@ class EkranBank(QWidget):
         naglowek_propozycji = self._tabela_propozycji.horizontalHeader()
         naglowek_propozycji.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_propozycji.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_propozycji.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_propozycji.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_propozycji.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_propozycji.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self._tabela_propozycji.selectionModel().selectionChanged.connect(
             self._selekcja_propozycji_zmieniona
         )
@@ -869,9 +869,9 @@ class EkranBank(QWidget):
         naglowek_decyzji = self._tabela_decyzji.horizontalHeader()
         naglowek_decyzji.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_decyzji.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_decyzji.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_decyzji.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_decyzji.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_decyzji.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_decyzji.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        naglowek_decyzji.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         self._tabela_decyzji.selectionModel().selectionChanged.connect(
             self._selekcja_decyzji_zmieniona
         )

@@ -260,6 +260,10 @@ WYSOKOSC_WIERSZA_TABELI = 44
 #: 44 px). Odwrotnie, niż podpowiada odruch — i celowo: nagłówek
 #: niesie krótką etykietę, dane niosą liczbę do przeczytania.
 WYSOKOSC_NAGLOWKA_TABELI = 40
+#: Górna granica szerokości kolumny w każdej tabeli (`powloka.zastosuj_wyglad_tabeli`).
+#: Dłuższa treść ucina się w komórce, a pełny tekst pokazuje podpowiedź komórki.
+#: Granica nie dotyczy kolumny rozciąganej (`Stretch`): Qt jej nie stosuje.
+SZEROKOSC_KOLUMNY_TABELI_MAKS = 360
 
 # --- wysokości kontrolek ----------------------------------------------------
 
