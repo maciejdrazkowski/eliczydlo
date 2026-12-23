@@ -1603,6 +1603,10 @@ def _przeglad_odpisow(
         karta = podatki_cit.profil_lub_brak(conn, dzien)
         if karta is not None and karta.status_podatnika == "ryczalt":
             continue
+        # Odpis na stornowanym dekrecie nie jest już w księgach, więc nic się na nim nie naprawia.
+        dekret = ksiegi_dziennik.dekret(conn, dekret_id)
+        if dekret is not None and dekret["status"] == "stornowany":
+            continue
         # Nkup z limitu (ta sama podstawa, którą wpisuje odpis i polecenie) liczy się do sumy. Wpis z inną podstawą
         # na tym dekrecie nie jest nkup z limitu, ale dekret odpisu przyjmuje jeden nkup, więc trzeba go usunąć.
         wpisane_lista: list[tuple[int, Decimal]] = []
@@ -1660,15 +1664,20 @@ def _opis_nkupu_odpisu(o: _OdpisPonadLimit, srodek_trwaly_id: int) -> str:
     return f"Odpis {o.miesiac} powyżej limitu samochodu osobowego (składnik {srodek_trwaly_id})"
 
 
+def _argumenty_nkupu_odpisu(o: _OdpisPonadLimit, srodek_trwaly_id: int, kwota: Decimal) -> str:
+    """Argumenty `cit roznica dodaj` z numerem dekretu odpisu, bez backticków: ten sam zapis w zdaniu i w poleceniu."""
+    return (
+        f"cit roznica dodaj --okres {o.okres_id} --data {o.dzien.isoformat()} --rodzaj nkup "
+        f"--kwota {formatuj_kwote(kwota)} --dekret {o.dekret_id} "
+        f'--opis "{_opis_nkupu_odpisu(o, srodek_trwaly_id)}" '
+        f'--podstawa-prawna "{PODSTAWA_NKUP_LIMIT_ODPISU}"'
+    )
+
+
 def _polecenie_nkupu_odpisu(o: _OdpisPonadLimit, srodek_trwaly_id: int, kwota: Decimal) -> str:
     """Polecenie `cit roznica dodaj` z numerem dekretu odpisu: storno odpisu zdejmuje wtedy ten nkup, a ponowne liczenie
     nie zgłosi miesiąca, który już go ma."""
-    return (
-        f"`cit roznica dodaj --okres {o.okres_id} --data {o.dzien.isoformat()} --rodzaj nkup "
-        f"--kwota {formatuj_kwote(kwota)} --dekret {o.dekret_id} "
-        f'--opis "{_opis_nkupu_odpisu(o, srodek_trwaly_id)}" '
-        f'--podstawa-prawna "{PODSTAWA_NKUP_LIMIT_ODPISU}"`.'
-    )
+    return f"`{_argumenty_nkupu_odpisu(o, srodek_trwaly_id, kwota)}`."
 
 
 def _wiersz(ids: list[int]) -> str:
@@ -1771,16 +1780,35 @@ def _podzial_odpisow(
     return naprawy, decyzje, zamkniete
 
 
+def _reczna_droga_naprawy(o: _OdpisPonadLimit, srodek_trwaly_id: int) -> str:
+    """Jeden miesiąc drogą ręczną: wiersze z limitu do usunięcia (numery, okno i strona oraz polecenia), potem nkup
+    z numerem dekretu i kwotą. Bez backticków, bo zdanie niesie tylko jedno polecenie do skopiowania."""
+    kroki: list[str] = []
+    if o.wpisane:
+        ids = [i for i, _ in o.wpisane]
+        usun = "; ".join(f"cit roznica usun --id {i}" for i in ids)
+        kroki.append(f"W oknie i na stronie: usuń {_wiersz(ids)} z ewidencji różnic ({usun})")
+    if o.nkup > 0:
+        kroki.append(
+            f"dopisz nkup {formatuj_kwote(o.nkup)} zł na dekret nr {o.dekret_id} "
+            f"({_argumenty_nkupu_odpisu(o, srodek_trwaly_id, o.nkup)})"
+        )
+    return f"{o.miesiac}: " + ", potem ".join(kroki) + "."
+
+
 def _zdanie_naprawy(srodek_trwaly_id: int, naprawy: tuple[_OdpisPonadLimit, ...]) -> str:
-    """Miesiące z nkup do naprawy: kwoty, suma i jedno polecenie. Zdanie nic nie zapisuje; ewidencję zmienia dopiero
-    zatwierdzenie podglądu."""
+    """Miesiące z nkup do naprawy: kwoty, suma, polecenie naprawy jednym zatwierdzeniem, droga w oknie i na stronie
+    oraz droga ręczna z numerami wierszy, dekretami i kwotami. Zdanie nic nie zapisuje."""
     miesiace = ", ".join(f"{o.miesiac} ({formatuj_kwote(o.nkup)} zł)" for o in naprawy)
     razem = sum((o.nkup for o in naprawy), Decimal("0"))
+    reczna = "; ".join(_reczna_droga_naprawy(o, srodek_trwaly_id) for o in naprawy)
     return (
         f"Odpisy za {miesiace}: według napędu nadwyżka ponad limit samochodu osobowego ma wynieść łącznie "
-        f"{formatuj_kwote(razem)} zł, a ewidencja jeszcze tego nie pokazuje. Ewidencję poprawia jedno polecenie "
-        f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id}`: najpierw podgląd, potem zatwierdzenie "
-        "kodem z podglądu."
+        f"{formatuj_kwote(razem)} zł, a ewidencja jeszcze tego nie pokazuje. Naprawa jednym zatwierdzeniem: "
+        f"podgląd `ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id}`, potem to samo z opcją "
+        "--zatwierdz KOD, kodem z podglądu. W oknie i na stronie ta sama naprawa to przycisk „Napraw limit "
+        "samochodu…” na karcie składnika. Ręcznie, miesiąc po miesiącu: "
+        f"{reczna}"
     )
 
 
@@ -1974,7 +2002,7 @@ def _powod_braku_naprawy(
     decyzje: tuple[_OdpisPonadLimit, ...], zamkniete: tuple[_OdpisPonadLimit, ...], bez_reguly: tuple[str, ...]
 ) -> str:
     if decyzje or zamkniete or bez_reguly:
-        return "Pozostałe pozycje wymagają decyzji człowieka albo leżą poza programem, patrz niżej."
+        return "Pozostałe pozycje wymagają decyzji człowieka albo leżą poza programem; podgląd wymienia je z powodem."
     return "Ewidencja odpisów samochodu zgadza się z napędem albo nie ma odpisów z różnicą."
 
 
@@ -2077,6 +2105,21 @@ def _tekst_wyniku(
     return "\n".join(linie)
 
 
+def _samochod_osobowy_do_naprawy(conn: sqlite3.Connection, srodek_trwaly_id: int) -> bool:
+    """Czy składnik jest samochodem osobowym w rozumieniu limitu. Reguła napędu decyduje o składnikach innych niż
+    samochód; odpowiedź „nieosobowy” wyłącza KŚT 745 także wtedy, gdy odpisów jeszcze nie ma."""
+    if not naped_samochodu_do_wpisu(conn, srodek_trwaly_id):
+        return False
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT kst, kategoria_samochodu, samochod_osobowy FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
+    ).fetchone()
+    return (
+        kpir_kst.odpowiedz_samochod_osobowy(wiersz["kst"], wiersz["kategoria_samochodu"], wiersz["samochod_osobowy"])
+        is not False
+    )
+
+
 def _plan_naprawy_limitu(conn: sqlite3.Connection, *, srodek_trwaly_id: int) -> PlanNaprawyLimitu:
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
@@ -2086,6 +2129,12 @@ def _plan_naprawy_limitu(conn: sqlite3.Connection, *, srodek_trwaly_id: int) -> 
         raise KsiegiError(
             f"Nie ma składnika majątku o identyfikatorze {srodek_trwaly_id}.",
             kod="ksiegi.skladnik_nieznany",
+        )
+    if not _samochod_osobowy_do_naprawy(conn, srodek_trwaly_id):
+        raise NieprawidloweDaneError(
+            f"Składnik {srodek_trwaly_id} nie jest samochodem osobowym, więc limit odpisu go nie dotyczy i naprawy nie ma. "
+            "Podgląd i zatwierdzenie dotyczą wyłącznie samochodu osobowego.",
+            kod="ksiegi.nie_samochod_osobowy",
         )
     naped: str | None = wiersz["naped_samochodu"]
     if naped is None:
@@ -2134,7 +2183,8 @@ def zatwierdz_naprawe_limitu_samochodu(
         if not plan.naprawy:
             raise NieprawidloweDaneError(
                 "Nie ma nkup do naprawy, więc nie ma czego zatwierdzić. "
-                f"{_powod_braku_naprawy(plan.decyzje, plan.zamkniete, plan.bez_reguly)} Nic nie zapisano.",
+                f"{_powod_braku_naprawy(plan.decyzje, plan.zamkniete, plan.bez_reguly)} Nic nie zapisano. "
+                f"Podgląd: `ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id}`.",
                 kod="ksiegi.naprawa_pusta",
             )
         if kod.strip() != plan.kod:

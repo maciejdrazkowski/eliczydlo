@@ -23,7 +23,7 @@ from typing import Any
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
-from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
+from eliczydlo.bledy import KolejkaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.srodki_trwale import (
@@ -111,6 +111,19 @@ def _slad_odpisu(wynik: Any) -> str:
         f"Dekret {wynik.dekret_id}: Wn 400, Ma {wynik.konto_umorzenia} — "
         f"{kwota(wynik.kwota)} za {wynik.miesiac}. Bez wpisu w KPiR."
     )
+
+
+def _naprawa_limitu(kon: KontekstEkranu, srodek: int, kontekst: Any) -> dict[str, Any] | None:
+    """Podgląd naprawy nkup z limitu na karcie składnika: czysty odczyt usługi, który niczego nie zapisuje. Składnik
+    bez napiędu albo spoza samochodów osobowych nie ma naprawy, więc karty nie pokazuje. Pozostałe odmowy usługi
+    są treścią sekcji, a strona nie liczy nic sama."""
+    try:
+        plan = polecenia.plan_naprawy_limitu_samochodu(kon.cfg, kon.conn, kontekst=kontekst, srodek_trwaly_id=srodek)
+    except (KsiegiError, NieprawidloweDaneError) as blad:
+        if getattr(blad, "kod", "") in ("ksiegi.naped_brak", "ksiegi.nie_samochod_osobowy"):
+            return None
+        return {"tekst": str(blad), "kod": "", "mozna": False, "token": operacje.nowy_token()}
+    return {"tekst": plan.tekst, "kod": plan.kod, "mozna": bool(plan.naprawy), "token": operacje.nowy_token()}
 
 
 def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | None = None) -> dict[str, Any]:
@@ -212,6 +225,10 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
             "pokaz_naped_samochodu": przypis_napedu is not None,
             "przypis_naped_samochodu": przypis_napedu or "",
         }
+        # Naprawa limitu odpisów samochodu to tor spółki, jak napis i „Dane samochodu”.
+        widok["wybrany"]["naprawa"] = (
+            _naprawa_limitu(kon, cel.id, kontekst) if prowadzi_ksiegi_handlowe(kon.cfg) else None
+        )
         widok["plan"] = [
             {
                 "miesiac": p.miesiac,
@@ -487,6 +504,41 @@ def ustaw_dane_samochodu(
         )
         opis, kod = widok_wyniku(wynik, stan, "Dane samochodu")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
+
+
+@router.post("/srodki-trwale/naprawa-limitu")
+def zatwierdz_naprawe_limitu(
+    request: Request,
+    token_operacji: str = Form(""),
+    id: str = Form(""),  # noqa: A002 — nazwa pola formularza
+    kod: str = Form(""),
+) -> Response:
+    srodek = _id(id)
+    if srodek is None:
+        raise HTTPException(status_code=400, detail="Wskaż środek trwały.")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            zapis = polecenia.zatwierdz_naprawe_limitu_samochodu(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: naprawa limitu samochodu środka {srodek}"),
+                srodek_trwaly_id=srodek,
+                kod=kod,
+            )
+            return {"tekst": zapis.tekst}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "srodek_naprawa_limitu",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
+        opis, status_odpowiedzi = widok_wyniku(wynik, stan, "Naprawa limitu samochodu")
+        # Po odmowie ze starym kodem karta pokazuje świeży podgląd, bo `_strona` liczy go od nowa.
+        return _strona(request, kon, srodek, wynik=opis, status=status_odpowiedzi)
 
 
 @router.post("/srodki-trwale/odpis")

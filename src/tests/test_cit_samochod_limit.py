@@ -883,7 +883,7 @@ def test_745_bez_odpowiedzi_rowna_limitowi_ksieguje_bez_nkup(spolka_2025, data_p
     assert _nkupy(conn, okres_2026) == []
 
 
-def test_polecenie_z_zdania_dopisuje_nkup_i_ponowny_zapis_napedu_nie_ma_co_wymienic(spolka_2025) -> None:
+def test_polecenie_z_zdania_dopisuje_nkup_i_ponowny_zapis_napedu_nie_ma_co_wymienic(spolka_2025, capsys) -> None:
     # KŚT 741 za 200 000 zł przyjęty 15.01.2026, stawka 20 %, odpis luty 2026 (rata 3 333,33 zł) bez napędu.
     # Limit lit. c od 2026 r. to 100 000 zł, udział 100 000 / 200 000 = 0,5, koszt 3 333,33 × 0,5 = 1 666,665 zł,
     # zaokrąglone do grosza: 1 666,67 zł, nkup 3 333,33 − 1 666,67 = 1 666,66 zł.
@@ -894,10 +894,14 @@ def test_polecenie_z_zdania_dopisuje_nkup_i_ponowny_zapis_napedu_nie_ma_co_wymie
     zdanie = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
 
     assert zdanie is not None and "2026-02 (1666,66 zł)" in zdanie
-    komendy = re.findall(r"`([^`]+)`", zdanie)
+    komendy = [k for k in re.findall(r"`([^`]+)`", zdanie) if k.startswith("ksiegi amortyzacja limit-samochodu")]
     assert len(komendy) == 1
-    kod = main(["--config", str(plik_config), *shlex.split(komendy[0])])
-    assert kod == 0
+    # Polecenie ze zdania pokazuje tylko podgląd z kodem i niczego nie zapisuje.
+    assert main(["--config", str(plik_config), *shlex.split(komendy[0])]) == 0
+    assert _nkupy(conn, okres_2026) == []
+    kod_podgladu = re.search(r"--zatwierdz ([0-9a-f]{12})", capsys.readouterr().out)
+    assert kod_podgladu is not None
+    assert main(["--config", str(plik_config), *shlex.split(komendy[0]), "--zatwierdz", kod_podgladu.group(1)]) == 0
 
     nkupy = _nkupy(conn, okres_2026)
     dekret_odpisu = conn.execute(
@@ -1265,6 +1269,7 @@ def test_otwarty_okres_naleznie_zero_przy_wpisie_z_limitu_tylko_usuwa(spolka, tm
     assert zdanie is not None
     assert f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`" in zdanie
     assert "2027-02 (0,00 zł)" in zdanie
+    assert "W oknie i na stronie: usuń wiersz nr " in zdanie
     assert "`cit roznica" not in zdanie
     assert _liczba_roznic(conn) == 1
 
@@ -1777,3 +1782,89 @@ def test_cli_podglad_i_zatwierdzenie_kodem_z_wydruku(spolka_2025, capsys) -> Non
 
     assert main(polecenie) == 0
     assert "--zatwierdz" not in capsys.readouterr().out
+
+
+def test_dwa_wiersze_z_limitem_na_jednym_dekrecie_zastepuje_je_jeden_nkup(spolka) -> None:
+    # Elektryczny 300 000 zł, rata luty 5 000 zł, udział 225 000 / 300 000 = 0,75, koszt 3 750 zł, nkup 1 250 zł.
+    # Na dekrecie są dwa wpisy z limitem, 600 zł i 300 zł, razem 900 zł: za mało. Naprawa zdejmuje oba i dopisuje jeden.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    stary_1 = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota="600", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    stary_2 = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota="300", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert [(o.miesiac, o.nkup) for o in podglad.naprawy] == [(_MIESIAC, Decimal("1250.00"))]
+    assert f"z limitu 900,00 zł (wiersze nr {stary_1}, {stary_2})" in podglad.tekst
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert sorted(wynik.usuniete) == sorted([stary_1, stary_2])
+    assert [(n.dekret_id, n.kwota) for n in _nkupy(conn, okres_id)] == [(dekret_id, Decimal("1250.00"))]
+    assert _liczba_roznic(conn) == 1
+
+
+def test_okres_zamkniety_miedzy_podgladem_a_zatwierdzeniem_odmawia_bez_zapisu(spolka) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert [o.miesiac for o in podglad.naprawy] == [_MIESIAC]
+    wierszy_przed = _liczba_roznic(conn)
+
+    _zamknij_okres_jako_pieczec(conn, okres_id)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert blad.value.kod == "ksiegi.naprawa_pusta"
+    assert "Nic nie zapisano." in str(blad.value)
+    assert _liczba_roznic(conn) == wierszy_przed
+
+
+def test_odpis_stornowany_po_podgladzie_odmawia_zatwierdzenia_bez_zapisu(spolka) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert [o.miesiac for o in podglad.naprawy] == [_MIESIAC]
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu lutego"),
+        dekret_id=_dekret_odpisu(conn, srodek_id),
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="storno odpisu lutego",
+    )
+    wierszy_przed = _liczba_roznic(conn)
+
+    assert _podglad_naprawy(conn, srodek_id).naprawy == ()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert blad.value.kod == "ksiegi.naprawa_pusta"
+    assert _liczba_roznic(conn) == wierszy_przed
+    assert _nkupy(conn, okres_id) == []
+
+
+@pytest.mark.parametrize(("kst", "osobowy"), [(_KST_SERWER, None), ("745", 0)])
+def test_naprawa_odmawia_wprost_dla_skladnika_nieosobowego_bez_rady_o_napedzie(spolka, kst: str, osobowy: int | None) -> None:
+    # Komputer (KŚT 491) i samochód KŚT 745 z odpowiedzią „nieosobowy” nie są samochodem osobowym. Podgląd odmawia
+    # wprost i nie radzi wpisać napędu, bo napęd nie ma tu znaczenia.
+    conn, _okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=kst, wartosc="200000", stawka="0.20")
+    if osobowy is not None:
+        conn.execute("UPDATE srodek_trwaly SET samochod_osobowy = ? WHERE id = ?", (osobowy, srodek_id))
+        conn.commit()
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _podglad_naprawy(conn, srodek_id)
+    assert blad.value.kod == "ksiegi.nie_samochod_osobowy"
+    assert "nie jest samochodem osobowym" in str(blad.value)
+    assert "--naped" not in str(blad.value)

@@ -736,6 +736,38 @@ def test_zapis_napedu_dla_745_z_kategoria_przechodzi(klient, konto, zegar, ustaw
     assert naped == "elektryczny"
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_naprawa_limitu_nie_pokazuje_sie_bez_napedu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Samochód bez napędu nie ma planu naprawy: usługa odmawia podglądu, a karta nie pokazuje sekcji ani formularza.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Samochód bez napędu", kst="741", stawka="20")
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    assert "naglowek-naprawa" not in strona
+    assert 'action="/srodki-trwale/naprawa-limitu"' not in strona
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("zatwierdz_naprawe_limitu_samochodu")
+def test_zatwierdzenie_naprawy_ze_starym_kodem_odmawia_bez_zapisu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Kod z podglądu, którego nie ma w stanie składnika, to odmowa: nic nie zapisuje się w ewidencji różnic.
+    csrf = zaloguj(klient, zegar)
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Samochód z napędem", kst="741", stawka="20")
+    przed = baza_ksiegowa.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0]
+    odp = klient.post(
+        "/srodki-trwale/naprawa-limitu",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-naprawa-0123456789",
+            "id": str(srodek),
+            "kod": "000000000000",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == przed
+
+
 def test_pole_przychodu_nie_ma_wstepnej_kwoty(klient, konto, zegar, ustawienia, baza_ksiegowa):
     # Wstępne „0,00” zgadywało przychód: sprzedaż bez wpisu KPiR mogła pójść z zerem. Pole jest puste,
     # a wpisanie 0,00 to świadoma decyzja (przy wpisie z listy: cały wpis).

@@ -1203,6 +1203,128 @@ def test_storno_odpisu_nie_wisi_na_ksiegach_handlowych(qtbot, tmp_path):
         watek.wait()
 
 
+def _spolka_watek(qtbot, tmp_path):
+    """Spółka z księgami handlowymi i działający wątek bazy, do testów przycisków tylko spółki."""
+    from eliczydlo.core import config as core_config
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki dla ekranu naprawy"),
+        nip=NIP_TESTOWY,
+        nazwa="Okno naprawy sp. z o.o.",
+        data_rozpoczecia=date(2027, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    return cfg, watek
+
+
+def _plan_naprawy_fikcyjny(*, naprawy: tuple = (), tekst: str = "Plan z usługi."):
+    """Plan z prawdziwej klasy usługi, bez odpisów w bazie: okno tylko pokazuje tekst i przekazuje kod."""
+    from eliczydlo.uslugi.ksiegi import PlanNaprawyLimitu
+
+    return PlanNaprawyLimitu(
+        srodek_trwaly_id=1,
+        naprawy=naprawy,
+        decyzje=(),
+        zamkniete=(),
+        bez_reguly=(),
+        kod="0123456789ab",
+        dane={},
+        tekst=tekst,
+    )
+
+
+def test_naprawa_limitu_przycisk_jest_tylko_w_spolce(qtbot, tmp_path):
+    cfg, watek = _spolka_watek(qtbot, tmp_path)
+    try:
+        ekran = EkranSrodkiTrwale(cfg, watek)
+        qtbot.addWidget(ekran)
+        assert not ekran._przycisk_naprawa.isHidden()
+        assert not ekran._przycisk_naprawa.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_podglad_naprawy_pokazuje_tekst_uslugi_a_anulowanie_nic_nie_zapisuje(qtbot, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    cfg, watek = _spolka_watek(qtbot, tmp_path)
+    try:
+        ekran = EkranSrodkiTrwale(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._zaznaczony_wiersz = lambda: SimpleNamespace(id=1)
+        ekran._ustaw_zajety(False)
+        plan = _plan_naprawy_fikcyjny(naprawy=(object(),), tekst="Do naprawy programem: miesiąc 2027-02.")
+        monkeypatch.setattr(ekran_modul.polecenia, "plan_naprawy_limitu_samochodu", lambda *a, **k: plan)
+        zapisy = []
+        monkeypatch.setattr(
+            ekran_modul.polecenia,
+            "zatwierdz_naprawe_limitu_samochodu",
+            lambda *a, **k: zapisy.append(k) or SimpleNamespace(tekst=""),
+        )
+        pokazane = []
+
+        def _anuluj(self):
+            pokazane.append(self.tekst_planu.toPlainText())
+            return QDialog.DialogCode.Rejected
+
+        monkeypatch.setattr(dialogi_modul.NaprawaLimituDialog, "exec", _anuluj)
+        ekran._przycisk_naprawa.click()
+        qtbot.waitUntil(lambda: pokazane, timeout=5000)
+
+        assert pokazane == [plan.tekst]
+        assert zapisy == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zatwierdzenie_naprawy_wysyla_kod_z_podgladu(qtbot, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    cfg, watek = _spolka_watek(qtbot, tmp_path)
+    try:
+        ekran = EkranSrodkiTrwale(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._zaznaczony_wiersz = lambda: SimpleNamespace(id=1)
+        ekran._ustaw_zajety(False)
+        plan = _plan_naprawy_fikcyjny(naprawy=(object(),))
+        monkeypatch.setattr(ekran_modul.polecenia, "plan_naprawy_limitu_samochodu", lambda *a, **k: plan)
+        zapisy = []
+        monkeypatch.setattr(
+            ekran_modul.polecenia,
+            "zatwierdz_naprawe_limitu_samochodu",
+            lambda *a, **k: zapisy.append(k) or SimpleNamespace(tekst="Naprawa zapisana."),
+        )
+        monkeypatch.setattr(dialogi_modul.NaprawaLimituDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+        monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
+        ekran._przycisk_naprawa.click()
+        qtbot.waitUntil(lambda: zapisy, timeout=5000)
+
+        assert len(zapisy) == 1
+        assert zapisy[0]["srodek_trwaly_id"] == 1
+        assert zapisy[0]["kod"] == plan.kod
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_dialog_naprawy_bez_napraw_blokuje_zatwierdzenie_i_pokazuje_powod(qtbot):
+    plan = _plan_naprawy_fikcyjny(tekst="Do naprawy programem nic. Ewidencja zgadza się z napędem.")
+    dialog = dialogi_modul.NaprawaLimituDialog(plan)
+    qtbot.addWidget(dialog)
+
+    assert dialog.tekst_planu.toPlainText() == plan.tekst
+    assert not dialog.przycisk_zatwierdz.isEnabled()
+
+
 def test_model_pokazuje_kolumne_zbycia_z_data_i_przyczyna(qtbot):
     """Zbyty składnik ma w oknie datę zbycia i kod przyczyny, a czynny pustą komórkę.
     Bez tej kolumny sprzedany samochód wygląda jak czynny składnik (C137#6)."""
