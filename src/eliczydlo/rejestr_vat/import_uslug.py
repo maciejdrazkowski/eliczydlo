@@ -580,10 +580,10 @@ def _komunikat_kasowy(*, dzien: date, data_zaplaty: date | None, pola_naleznego:
     """Odmowa mówi, co się nie wpisze (zakup i VAT należny), dlaczego (art. 86 ust. 10e) i co zrobić. Nie podpowiada
     prawa `brak`: wtedy VAT wszedłby do kosztu, a to inna decyzja podatkowa."""
     if data_zaplaty is None:
-        powod = "Zakup nie ma daty zapłaty."
+        powod = f"Zakup nie ma daty zapłaty. {opcja_daty}"
         co = (
-            f"Gdy jest już zapłacony, {opcja_daty}: program wpisze zakup, jeśli całość zapłacono w kwartale dnia "
-            "obowiązku albo wcześniej. Gdy nie jest zapłacony albo zapłacono tylko część, rozlicz ten zakup poza programem."
+            "Program wpisze zakup, jeśli całość zapłacono w kwartale dnia obowiązku albo wcześniej. "
+            "Gdy nie jest zapłacony albo zapłacono tylko część, rozlicz ten zakup poza programem."
         )
     else:
         powod = f"Data zapłaty {data_zaplaty.isoformat()} przypada w późniejszym kwartale niż dzień obowiązku."
@@ -646,8 +646,8 @@ def opcja_daty_zakupu_importu(*, art17: bool, zmiana: bool) -> str:
         return "Po zapisie faktury daty zapłaty nie da się dopisać."
     polecenie = "kpir zaksieguj zakup-zagraniczny" + (" --towar-art17" if art17 else "")
     return (
-        f"podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu {polecenie}, "
-        "albo pole daty zapłaty w oknie i na stronie"
+        f"Gdy zakup jest już zapłacony, podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu {polecenie}, "
+        "albo pole daty zapłaty w oknie i na stronie."
     )
 
 

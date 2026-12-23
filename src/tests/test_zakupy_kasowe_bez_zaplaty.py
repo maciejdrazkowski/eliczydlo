@@ -24,6 +24,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import zakupy_zagraniczne
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
@@ -794,9 +795,13 @@ def test_druga_stawka_wnt_bez_daty_w_pierwszej_odsyla_do_nabycia_odliczenia(cfg,
 
     assert blad.value.kod == _KOD
     tekst = str(blad.value)
-    assert f"najpierw podaj datę zapłaty pierwszej stawki: rejestr-vat nabycie-odliczenie --id {pierwsza.id} " in tekst
-    assert "--data-zaplaty RRRR-MM-DD" in tekst
+    assert (
+        f"Najpierw podaj datę zapłaty pierwszej stawki poleceniem: rejestr-vat nabycie-odliczenie --id {pierwsza.id} "
+        "--odliczenie pelne --srodek-trwaly nie --data-zaplaty RRRR-MM-DD."
+    ) in tekst
+    assert "Zakup nie ma daty zapłaty." in tekst
     assert "nabycie-wnt" not in tekst
+    assert ".:" not in tekst and ".." not in tekst
     assert _liczniki(conn) == przed
 
 
@@ -812,6 +817,7 @@ def test_druga_stawka_wnt_z_data_przy_pierwszej_bez_daty_odmawia_bez_zapisu(cfg,
     assert blad.value.kod == "rejestr_vat.nabycie_dokument"
     assert f"rejestr-vat nabycie-odliczenie --id {pierwsza.id} " in str(blad.value)
     assert "Nic nie zapisano." in str(blad.value)
+    assert ".:" not in str(blad.value) and ".." not in str(blad.value)
     assert _liczniki(conn) == przed
 
 
@@ -880,6 +886,125 @@ def test_rada_nabycia_odliczenia_podaje_znacznik_pierwszej_stawki(
     dane = jpk_dane.zbierz(conn, "2027-02")
     assert (dane.k_40, dane.k_41) == k_40_41
     assert (dane.k_42, dane.k_43) == k_42_43
+
+
+@pytest.mark.parametrize(
+    ("odliczenie", "szacunek", "prawo", "udzial", "vat_pierwszej", "vat_drugiej"),
+    [
+        # Częściowe z udziałem 0,5 i proporcją szacunkową 0,6: VAT do odliczenia 230,00 zł x 0,5 x 0,6 = 69,00 zł,
+        # a 40,00 zł x 0,5 x 0,6 = 12,00 zł.
+        ("pojazd-50", "0,6", "czesciowe", "0.5", Decimal("69.00"), Decimal("12.00")),
+        # Częściowe bez udziału, proporcja 0,6: 230,00 zł x 0,6 = 138,00 zł, 40,00 zł x 0,6 = 24,00 zł.
+        ("proporcja-art90", "0,6", "czesciowe", None, Decimal("138.00"), Decimal("24.00")),
+    ],
+    ids=["pojazd-50-czesciowe", "proporcja-art90"],
+)
+def test_rada_wskazuje_odliczenie_pierwszej_stawki_i_wykonana_przepuszcza_druga(
+    cfg, conn, odliczenie, szacunek, prawo, udzial, vat_pierwszej, vat_drugiej
+):
+    # Rada czyta wybór z wiersza pierwszej stawki (udział pojazdu przed prawem), a po jej wykonaniu druga stawka
+    # z tym samym wyborem przechodzi. Odmowa to błąd daty z drugiej drogi (`rejestr_vat.nabycie_dokument`).
+    _metoda_kasowa(conn, False)
+    pierwsza = _wnt_przez_usluge(conn, odliczenie=odliczenie, proporcja_szacunkowa=szacunek, srodek_trwaly="tak")
+    _metoda_kasowa(conn, True)
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt_przez_usluge(
+            conn,
+            stawka_vat="8",
+            kwota="500",
+            odliczenie=odliczenie,
+            proporcja_szacunkowa=szacunek,
+            srodek_trwaly="nie",
+            data_zaplaty="2027-03-20",
+        )
+
+    tekst = str(blad.value)
+    assert blad.value.kod == "rejestr_vat.nabycie_dokument"
+    assert f"--id {pierwsza.id} --odliczenie {odliczenie} --srodek-trwaly tak --data-zaplaty RRRR-MM-DD." in tekst
+    assert "--proporcja-szacunkowa tej samej wartości." in tekst
+    assert "--odliczenie brak" not in tekst
+    assert ".:" not in tekst and ".." not in tekst
+    assert "Nic nie zapisano." in tekst
+    assert _liczniki(conn) == przed
+
+    uslugi_towary_ue.ustaw_odliczenie(
+        conn,
+        kontekst=_kontekst(),
+        nabycie_id=pierwsza.id,
+        odliczenie=odliczenie,
+        proporcja_szacunkowa=szacunek,
+        srodek_trwaly="tak",
+        data_zaplaty="2027-03-20",
+    )
+    _wnt_przez_usluge(
+        conn, stawka_vat="8", kwota="500", odliczenie=odliczenie, proporcja_szacunkowa=szacunek, srodek_trwaly="nie"
+    )
+
+    wiersze = conn.execute(
+        "SELECT srodek_trwaly, stawka_vat, prawo_do_odliczenia, udzial_pojazdu, data_zaplaty "
+        "FROM rejestr_vat_nabycie_towarow ORDER BY id"
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [
+        (1, "23", prawo, udzial, "2027-03-20"),
+        (0, "8", prawo, udzial, "2027-03-20"),
+    ]
+    assert _kwoty(conn, "SELECT vat_do_odliczenia_pln FROM rejestr_vat_nabycie_towarow") == [
+        (vat_pierwszej,),
+        (vat_drugiej,),
+    ]
+
+
+def test_rada_dla_pojazdu_z_proporcja_zero_nie_gubi_udzialu(cfg, conn, monkeypatch):
+    # Obrót roku poprzedniego cały zwolniony (proporcja z danych 0 %): odliczenie z pojazdu daje prawo `brak`,
+    # ale wiersz niesie udział 0,5. Rada ma mówić `pojazd-50`, a nie `brak`, bo inaczej gubi udział.
+    # Druga stawka z tym samym wyborem przechodzi dopiero po wykonaniu rady.
+    monkeypatch.setattr(korekty_vat, "_obroty_roku", lambda _conn, _rok: (Decimal("0"), Decimal("100000")))
+    _metoda_kasowa(conn, False)
+    pierwsza = _wnt_przez_usluge(conn, odliczenie="pojazd-50", srodek_trwaly="tak")
+    assert _kwoty(conn, "SELECT vat_do_odliczenia_pln, udzial_pojazdu FROM rejestr_vat_nabycie_towarow") == [
+        (None, Decimal("0.5"))
+    ]
+    _metoda_kasowa(conn, True)
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt_przez_usluge(
+            conn,
+            stawka_vat="8",
+            kwota="500",
+            odliczenie="pojazd-50",
+            srodek_trwaly="nie",
+            data_zaplaty="2027-03-20",
+        )
+
+    tekst = str(blad.value)
+    assert f"--id {pierwsza.id} --odliczenie pojazd-50 --srodek-trwaly tak --data-zaplaty RRRR-MM-DD." in tekst
+    assert "--odliczenie brak" not in tekst
+    assert ".:" not in tekst and ".." not in tekst
+    assert _liczniki(conn) == przed
+
+    uslugi_towary_ue.ustaw_odliczenie(
+        conn,
+        kontekst=_kontekst(),
+        nabycie_id=pierwsza.id,
+        odliczenie="pojazd-50",
+        srodek_trwaly="tak",
+        data_zaplaty="2027-03-20",
+    )
+    _wnt_przez_usluge(conn, stawka_vat="8", kwota="500", odliczenie="pojazd-50", srodek_trwaly="nie")
+
+    wiersze = conn.execute(
+        "SELECT srodek_trwaly, stawka_vat, prawo_do_odliczenia, udzial_pojazdu, data_zaplaty "
+        "FROM rejestr_vat_nabycie_towarow ORDER BY id"
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [(1, "23", "brak", "0.5", "2027-03-20"), (0, "8", "brak", "0.5", "2027-03-20")]
+    # Brak prawa: VAT należny zostaje w podatku (230,00 zł i 40,00 zł), do odliczenia nic.
+    assert _kwoty(conn, "SELECT podatek_pln, vat_do_odliczenia_pln FROM rejestr_vat_nabycie_towarow") == [
+        (Decimal("230.00"), None),
+        (Decimal("40.00"), None),
+    ]
 
 
 def test_import_sprzed_0216_z_tym_samym_pelnym_prawem_nie_jest_wzrostem(cfg, conn):
