@@ -27132,7 +27132,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=("tak", "nie"),
         help=(
             "tylko 311, 319, 327 przy podwyższeniu (art. 31 ust. 3a): czy matka pobiera zasiłek dla bezrobotnych "
-            "(art. 17c ust. 6); tak i brak odpowiedzi odmawiają"
+            "(art. 17c ust. 6); bez odpowiedzi przy podwyższeniu odmawia, a „tak” wymaga kwoty z `--kwota-zasilku-bezrobotnego`"
         ),
     )
     place_zasilek_dodaj.add_argument(

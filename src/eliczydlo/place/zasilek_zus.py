@@ -179,6 +179,16 @@ def z_zus_do_miesiaca(conn: sqlite3.Connection, *, od: str, do: str) -> tuple[Za
     return tuple(_z_wiersza(w) for w in wiersze)
 
 
+def platnika_przed_miesiacem(conn: sqlite3.Connection, miesiac_naleznosci: str) -> tuple[ZasilekZus, ...]:
+    """Zasiłki wypłacane przez płatnika (z kwotą) za miesiące przed `miesiac_naleznosci`."""
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY} FROM nieobecnosc_zus_rsa "
+        "WHERE kwota IS NOT NULL AND miesiac_naleznosci < ? ORDER BY miesiac_naleznosci, id",
+        (miesiac_naleznosci,),
+    ).fetchall()
+    return tuple(_z_wiersza(w) for w in wiersze)
+
+
 def dla_umowy_w_miesiacu(
     conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str
 ) -> tuple[ZasilekZus, ...]:

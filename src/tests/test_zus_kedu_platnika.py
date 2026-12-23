@@ -2280,6 +2280,73 @@ def _dra_za_listopad_ze_zgadnietym_zasilkiem(cfg, conn, monkeypatch):
     return wynik
 
 
+def test_zasilek_wchodzi_do_dra_bez_wiersza_w_pliku_oznacza_plik(tmp_path, conn, kontekst):
+    # Plik DRA za listopad powstał, gdy zasiłek chorego szedł do DRA za grudzień (lista B, wypłata 10.12).
+    # Potem lista B znika, a chory dostaje pozycję na liście za listopad wypłaconej 29.11. Zasiłek wchodzi teraz do DRA za
+    # listopad, więc plik bez jego wiersza jest nieaktualny. Bez tej zmiany zostawał pod bieżącą nazwą i dałby się
+    # zaimportować bez zasiłku. Ręcznie: 20 osób po 2097,81 = 41956,20 (na osobę 976 + 400 + 122,50 + 83,50 + 388,31 + 127,50).
+    cfg = _cfg(tmp_path)
+    chory, _pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
+    listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    assert listopad.do_zaplaty == Decimal("41956.20")
+    assert listopad.sciezka.exists()
+
+    uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
+    lista_c = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-11-29", numer_tekst="11c/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_c, umowa_id=chory, brutto_tekst="0"
+    )
+
+    assert not listopad.sciezka.exists()
+    assert listopad.sciezka.with_name(listopad.sciezka.name + ".nieaktualny").exists()
+
+
+def test_nieudana_zmiana_nazwy_po_zapisie_pozycji_mowi_ktory_plik_zmienic(tmp_path, conn, kontekst, monkeypatch):
+    # Pozycja jest już zapisana w bazie, a zmiana nazwy pliku DRA się nie udaje. Wyjątek nie może wyglądać jak
+    # nieudany zapis: pozycja zostaje, a komunikat mówi, że zapis jest w bazie i który plik zmienić ręcznie.
+    cfg = _cfg(tmp_path)
+    chory, _pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
+    listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
+    lista_c = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-11-29", numer_tekst="11c/2026",
+    )
+    _podstaw_blad_nazwy(monkeypatch, listopad.sciezka.name)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_c, umowa_id=chory, brutto_tekst="0"
+        )
+    assert blad.value.kod == "zus.dra_plik_nieaktualny"
+    assert "zapisana w bazie" in str(blad.value)
+    assert listopad.sciezka.name in str(blad.value)
+    assert tuple(
+        conn.execute(
+            "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ? AND umowa_placowa_id = ?", (lista_c, chory)
+        ).fetchone()
+    ) == (1,)
+    assert listopad.sciezka.exists()
+
+
+def test_zasilek_platnika_bez_pozycji_starszy_niz_poprzedni_miesiac_wraca_w_panelu(tmp_path, conn, kontekst):
+    # Zasiłek za listopad bez pozycji. Panel DRA za grudzień pokazuje go, bo miesiąc M-1 to listopad. Panel DRA za
+    # styczeń już nie, bo bierze tylko listy z wypłatą w styczniu i w grudniu. Bez poprawki wpis znikał z panelu, a zasiłek
+    # dalej nie miał pozycji. Za grudzień wpis jest jeden, bez duplikatu.
+    cfg = _cfg(tmp_path)
+    _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+
+    (w_grudniu,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-12")
+    (w_styczniu,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2027-01")
+    for wpis in (w_grudniu, w_styczniu):
+        assert wpis.zrodlo == "zus"
+        assert wpis.usuwalny
+        assert "zasiłek płatnika za należności 2026-11, bez pozycji na liście płac" in wpis.opis
+
+
 def test_zasilek_platnika_bez_pozycji_zatrzymuje_dra_az_do_wpisania_na_liste(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     chory, pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
@@ -2287,6 +2354,11 @@ def test_zasilek_platnika_bez_pozycji_zatrzymuje_dra_az_do_wpisania_na_liste(tmp
     with pytest.raises(NieprawidloweDaneError, match="brutto 0") as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
     assert blad.value.kod == "zus.dra_rca_zasilek_bez_pozycji"
+    # Zdanie to samo, co w panelu DRA (`web/szablony/dra_rca_platnika/_panel.html`).
+    assert (
+        "Dopisz pozycję tej umowy z zasiłkiem (brutto 0, gdy osoba nie ma wynagrodzenia) na liście, którą go wypłacasz, "
+        "także roboczej z późniejszą wypłatą."
+    ) in str(blad.value)
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-11").exists()
     (wpis,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-11")
     assert wpis.usuwalny

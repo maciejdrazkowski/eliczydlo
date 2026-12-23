@@ -4618,7 +4618,8 @@ def nieobecnosci_miesiaca_dra(
 ) -> tuple[WpisNieobecnosci, ...]:
     """Nieobecności, które DRA płatnika za `okres` niesie: wpisy list z wypłatą w `okres`, zasiłki płatnika
     z `uslugi.zus.zasilki_platnika_w_dra` i zasiłki z ZUS za `okres`. Zasiłek płatnika bez pozycji na liście jest tu, bo
-    zatrzymuje tę DRA. Zasiłek z ZUS za wcześniejszy miesiąc
+    bez pozycji DRA go nie rozlicza i może odmówić (`zus.dra_rca_zasilek_bez_pozycji`); starszy taki zasiłek wraca w każdej
+    późniejszej DRA, aż dostanie pozycję albo zostanie usunięty. Zasiłek z ZUS za wcześniejszy miesiąc
     jest tu tylko wtedy, gdy złożona DRA wymaga jego korekty; `opis` mówi, co skorygować.
     Odczyt dla panelu DRA i RCA w oknie i na stronie; usuwalność liczy ta sama reguła co usuwanie."""
     wpisy: list[WpisNieobecnosci] = []
@@ -4646,6 +4647,7 @@ def nieobecnosci_miesiaca_dra(
     for zasilki, dopisek in (
         (uslugi_zus.zasilki_platnika_w_dra(cfg, conn, okres), ""),
         (uslugi_zus.zasilki_platnika_bez_pozycji(cfg, conn, okres), ", bez pozycji na liście płac"),
+        (uslugi_zus.zasilki_platnika_bez_pozycji_wczesniej(cfg, conn, okres), ", bez pozycji na liście płac"),
     ):
         for zasilek in zasilki:
             opis = f"zasiłek płatnika za należności {zasilek.miesiac_naleznosci}{dopisek}"

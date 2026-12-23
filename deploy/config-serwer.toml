@@ -12,7 +12,8 @@
 # [[backup.cele]] są przepisane z config.toml laptopa bez zmian wartości (reguła 5: program ich nie zgaduje),
 # z wyjątkiem pól oznaczonych niżej `DO UZUPEŁNIENIA`: firma.adres, podatnik.imie, podatnik.nazwisko,
 # podatnik.data_urodzenia, podatnik.email, podatnik.adres_zamieszkania, dzialalnosc.data_rozpoczecia,
-# dzialalnosc.status_vat, jpk.kwota_przychodu_2024, jpk.kwota_przychodu_2025 i jpk.kod_urzedu_skarbowego; faktura.logo i znak_wodny są
+# dzialalnosc.status_vat, jpk.kwota_przychodu_2024, jpk.kwota_przychodu_2025, jpk.kod_urzedu_skarbowego, zus.nazwa_skrocona_platnika
+# i zus.rachunek_skladkowy; faktura.logo i znak_wodny są
 # nieobowiązkowe. Te zostają puste, bo plik
 # wdrożeniowy w repo nie nosi tych danych; uzupełnia się je na serwerze, w configu powstałym z tego wzoru
 # (docs/INSTALACJA-SERWERA.md). Zgodność z laptopem pole po polu oraz pusty stan i znacznik przy tych polach
@@ -160,6 +161,10 @@ brak_pracodawcow = false
 # do 1-64 znaków, a wartość zła albo za długa to odmowa przy odczycie
 # configu, zanim plik DRA powstanie).
 # producent_programu = "kowalski.example"
+
+# DO UZUPEŁNIENIA przy wdrożeniu — nazwa skrócona płatnika tak, jak figuruje w ePpłatniku (do 31 znaków).
+# Wymaga jej każda DRA i RCA (II.p6), także JDG bez pracowników. Pusta wartość to odmowa, nie domyślna nazwa.
+nazwa_skrocona_platnika = ""
 
 # DO UZUPEŁNIENIA przy wdrożeniu — numer rachunku składkowego (NRS), który ZUS nadaje
 # płatnikowi indywidualnie; jeden rachunek na wszystkie składki, także zdrowotną.

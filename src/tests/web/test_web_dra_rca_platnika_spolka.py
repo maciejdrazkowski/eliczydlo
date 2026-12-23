@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
-from tests.test_zus_kedu_platnika import _anna_zatwierdzona
+from tests.test_zus_kedu_platnika import _anna_zatwierdzona, _chory_caly_listopad_poza_lista_a
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
@@ -23,6 +24,12 @@ from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, wiersze
 OKRES = "2026-12"
 PLIK = f"{OKRES}-dra-platnika-kedu.xml"
 NAZWA_SKROCONA = "TESTOWA SPOLKA"
+# Ta sama treść, co odmowa `zus.dra_rca_zasilek_bez_pozycji` (`uslugi/zus.py`) i co zdanie w panelu DRA
+# (`web/szablony/dra_rca_platnika/_panel.html`): test wiąże oba miejsca z jednym tekstem.
+ZDANIE_ZASILKU_BEZ_POZYCJI = (
+    "Dopisz pozycję tej umowy z zasiłkiem (brutto 0, gdy osoba nie ma wynagrodzenia) na liście, którą go wypłacasz, "
+    "także roboczej z późniejszą wypłatą."
+)
 
 
 @pytest.fixture
@@ -65,6 +72,25 @@ def test_spolka_widzi_wymog_i_przyciski_na_ekranie_dra_rca(klient, csrf_sesji, u
     assert "DRA i RCA płatnika za 2026-12 jest wymagana" in tekst
     assert 'action="/dra-rca-platnika/plik"' in odp.text
     assert 'action="/dra-rca-platnika/wplata"' in odp.text
+
+
+def test_zasilek_platnika_bez_pozycji_panel_i_odmowa_maja_to_samo_zdanie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Zasiłek płatnika za listopad bez pozycji na żadnej liście, przy 21 osobach (scenariusz odmowy z
+    `test_zus_kedu_platnika.py`). Panel DRA za listopad i odmowa pliku na stronie mówią to samo: co dopisać."""
+    _chory_caly_listopad_poza_lista_a(ustawienia.cfg, baza_ksiegowa, kontekst_testowy("zasiłek bez pozycji na stronie"))
+    baza_ksiegowa.commit()
+
+    panel = klient.get("/dra-rca-platnika?okres=2026-11")
+
+    assert panel.status_code == 200
+    assert ZDANIE_ZASILKU_BEZ_POZYCJI in tekst_strony(panel)
+
+    odmowa = _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres="2026-11")
+
+    assert ZDANIE_ZASILKU_BEZ_POZYCJI in tekst_strony(odmowa)
+    assert not uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, "2026-11").exists()
 
 
 def test_podatki_odpowiadaja_spolce_404_a_ekran_dra_rca_jest_dostepny(klient, csrf_sesji):

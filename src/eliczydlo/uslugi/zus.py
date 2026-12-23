@@ -1883,6 +1883,19 @@ def zasilki_platnika_bez_pozycji(
     return tuple(z for z in _zasilki_platnika_przy_dra(conn, okres) if okres_dra_zasilku_platnika(cfg, conn, z) is None)
 
 
+def zasilki_platnika_bez_pozycji_wczesniej(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[place_zasilek_zus.ZasilekZus, ...]:
+    """Zasiłki płatnika za miesiące sprzed `miesiac_naleznosci_dla_dra(okres)`, których nie ma na żadnej liście. DRA za
+    późniejszy okres ich nie rozlicza, więc bez tej funkcji wpis znikałby z panelu, a zasiłek dalej czeka na pozycję."""
+    pokazane = {z.id for z in zasilki_platnika_bez_pozycji(cfg, conn, okres)}
+    return tuple(
+        z
+        for z in place_zasilek_zus.platnika_przed_miesiacem(conn, miesiac_naleznosci_dla_dra(okres))
+        if z.id not in pokazane and okres_dra_zasilku_platnika(cfg, conn, z) is None
+    )
+
+
 def _sprawdz_zasilki_bez_pozycji(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, bez_listy: bool) -> None:
     """Zasiłek płatnika bez pozycji na liście zatrzymuje DRA: nie wiadomo, w którym miesiącu się wypłaci, więc nie wiadomo,
     która DRA go potrąca."""
@@ -1944,26 +1957,46 @@ def uwagi_zasilku_przy_pozycji(
 
 
 def oznacz_niezlozone_pliki(cfg: Konfiguracja, conn: sqlite3.Connection, okresy: set[str]) -> None:
-    """Niezłożone pliki DRA płatnika za `okresy` dostają nazwę `.nieaktualny`. Złożone zostają nietknięte."""
+    """Niezłożone pliki DRA płatnika za `okresy` dostają nazwę `.nieaktualny`. Złożone zostają nietknięte.
+    Wołający zapisał już zmianę w bazie, więc nieudana zmiana nazwy jej nie cofa: błąd mówi, które pliki zmienić ręcznie."""
+    nieudane: list[str] = []
     for okres in sorted(okresy):
-        if not _dra_zlozona(conn, okres):
-            oznacz_plik_nieaktualny(sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
+        if _dra_zlozona(conn, okres):
+            continue
+        sciezka = sciezka_pliku_platnika(cfg, okres)
+        try:
+            oznacz_plik_nieaktualny(sciezka, nadpisz_poprzedni=False)
+        except OSError as blad:
+            nieudane.append(f"{sciezka.name} ({blad})")
+    if nieudane:
+        raise NieprawidloweDaneError(
+            "Zmiana jest zapisana w bazie, ale nie udało się zmienić nazwy plików DRA płatnika na `.nieaktualny`: "
+            + "; ".join(nieudane)
+            + ". Nie składaj ani nie importuj tych plików do ePłatnika.",
+            kod="zus.dra_plik_nieaktualny",
+        )
 
 
 def oznacz_pliki_bez_zasilku_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, okres_wyplaty: str
 ) -> None:
     """Po zmianie pozycji albo listy za `miesiac` z wypłatą w `okres_wyplaty`: niezłożony plik DRA z zasiłkiem płatnika,
-    który idzie teraz do innej DRA albo do żadnej, jest nieaktualny."""
+    który idzie teraz do innej DRA albo do żadnej, jest nieaktualny. Niezłożony plik DRA, do której zasiłek teraz wchodzi,
+    bez jego wiersza też jest nieaktualny: powstał przed tą pozycją."""
     okresy = okresy_dra_za_naleznosci(conn, miesiac) | {okres_wyplaty}
-    nieaktualne = {
-        okres
-        for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac)
-        if zasilek.kwota is not None
-        for okres in okresy - {okres_dra_zasilku_platnika(cfg, conn, zasilek)}
-        if sciezka_pliku_platnika(cfg, okres).is_file()
-        and _wiersz_zasilku_w_pliku(conn, zasilek, sciezka_pliku_platnika(cfg, okres))
-    }
+    nieaktualne: set[str] = set()
+    for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac):
+        if zasilek.kwota is None:
+            continue
+        okres_zasilku = okres_dra_zasilku_platnika(cfg, conn, zasilek)
+        for okres in okresy - {okres_zasilku}:
+            sciezka = sciezka_pliku_platnika(cfg, okres)
+            if sciezka.is_file() and _wiersz_zasilku_w_pliku(conn, zasilek, sciezka):
+                nieaktualne.add(okres)
+        if okres_zasilku is not None:
+            sciezka = sciezka_pliku_platnika(cfg, okres_zasilku)
+            if sciezka.is_file() and _wiersz_zasilku_w_pliku(conn, zasilek, sciezka) is False:
+                nieaktualne.add(okres_zasilku)
     oznacz_niezlozone_pliki(cfg, conn, nieaktualne)
 
 

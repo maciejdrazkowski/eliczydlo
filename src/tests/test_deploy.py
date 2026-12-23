@@ -312,6 +312,7 @@ POLA_UZUPELNIANE_NA_SERWERZE = frozenset(
         ("jpk", "kwota_przychodu_2024"),
         ("jpk", "kwota_przychodu_2025"),
         ("jpk", "kod_urzedu_skarbowego"),
+        ("zus", "nazwa_skrocona_platnika"),
         ("zus", "rachunek_skladkowy"),
     }
 )
@@ -367,8 +368,8 @@ def test_pola_firmy_przepisane_z_configu_laptopa(cfg_serwera, sekcja):
 
 
 def test_wzor_serwera_nie_nosi_cudzych_danych_urzedu_i_firmy(cfg_serwera):
-    # Imię, nazwisko, data rozpoczęcia i status VAT we wzorze są puste: program odmawia, zamiast wysłać do urzędu
-    # dane z przykładowego configu (AGENTS.md, reguła 5).
+    # Imię, nazwisko, data rozpoczęcia, status VAT i nazwa skrócona płatnika we wzorze są puste: program odmawia,
+    # zamiast wysłać do urzędu dane z przykładowego configu (AGENTS.md, reguła 5).
     with pytest.raises(core_config.KonfiguracjaError, match="imie"):
         cfg_serwera.podatnik_imie
     with pytest.raises(core_config.KonfiguracjaError, match="nazwisko"):
@@ -377,6 +378,8 @@ def test_wzor_serwera_nie_nosi_cudzych_danych_urzedu_i_firmy(cfg_serwera):
         cfg_serwera.data_rozpoczecia
     with pytest.raises(core_config.KonfiguracjaError, match="status_vat"):
         cfg_serwera.status_vat
+    with pytest.raises(core_config.KonfiguracjaError, match="nazwa_skrocona_platnika"):
+        cfg_serwera.zus_nazwa_skrocona_platnika
 
 
 @pytest.mark.parametrize("sekcja, klucz", sorted(POLA_UZUPELNIANE_NA_SERWERZE))
