@@ -2336,7 +2336,7 @@ def test_nieudana_zmiana_nazwy_po_zapisie_pozycji_to_ostrzezenie_nie_odmowa(tmp_
 
 
 def test_swiezy_plik_dra_z_zasilkiem_zostaje_pod_swoja_nazwa_po_drugiej_liscie_tego_miesiaca(tmp_path, conn, kontekst):
-    # Uwaga RecPo06 7: świeża, poprawna DRA za grudzień niesie wiersz zasiłku listopadowego z listy B (wypłata 10.12).
+    # Świeża, poprawna DRA za grudzień niesie wiersz zasiłku listopadowego z listy B (wypłata 10.12).
     # Druga lista listopadowa z inną datą wypłaty (28.01.2027) zmienia zbiór DRA za listopad, ale nie zasiłek, więc plik
     # za grudzień zostaje pod swoją nazwą z tymi samymi bajtami. Kod, który zawsze oznacza okres zasiłku, zmieniłby mu nazwę.
     cfg = _cfg(tmp_path)
@@ -2358,7 +2358,7 @@ def test_swiezy_plik_dra_z_zasilkiem_zostaje_pod_swoja_nazwa_po_drugiej_liscie_t
 
 
 def test_zdanie_zasilku_bez_pozycji_radzi_nie_dopisywac_pozycji_zamiast_zakazu(tmp_path, conn, kontekst):
-    # Uwaga RecPo06d 4: zdanie o zasiłku bez pozycji nie zakazuje składania DRA, tylko radzi nie dopisywać pozycji,
+    # Zdanie o zasiłku bez pozycji nie zakazuje składania DRA, tylko radzi nie dopisywać pozycji,
     # gdy RSA złożonej DRA już go niesie. DRA za listopad jest złożona, a jej pliku nie ma, więc program nie wie.
     cfg = _cfg(tmp_path)
     _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
@@ -2378,7 +2378,7 @@ def test_zdanie_zasilku_bez_pozycji_radzi_nie_dopisywac_pozycji_zamiast_zakazu(t
 
 
 def test_plik_niezlozonej_dra_nieczytelny_po_dopisaniu_zasilku_to_ostrzezenie(tmp_path, conn, kontekst, monkeypatch):
-    # Uwaga RecPo06d 4: niezamknięty plik DRA, którego nie da się przeczytać po dopisaniu zasiłku, daje ostrzeżenie
+    # Plik niezłożonej DRA, którego nie da się przeczytać po dopisaniu zasiłku, daje ostrzeżenie
     # w wyniku, a nie wyjątek. Zasiłek jest już zapisany, więc plik zostaje pod swoją nazwą.
     cfg = _cfg(tmp_path)
     jan = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
@@ -2404,7 +2404,7 @@ def test_plik_niezlozonej_dra_nieczytelny_po_dopisaniu_zasilku_to_ostrzezenie(tm
 
 
 def test_nieczytelny_zlozony_plik_przy_zmianie_listy_to_ostrzezenie_a_nie_wyjatek(tmp_path, conn, kontekst, monkeypatch):
-    # Uwaga RecPo06d 1: zmiana listy zapisuje się w bazie, a złożona DRA z zasiłkiem nie daje się przeczytać. Wynikiem jest
+    # Zmiana listy zapisuje się w bazie, a złożona DRA z zasiłkiem nie daje się przeczytać. Wynikiem jest
     # ostrzeżenie z nazwą pliku, a nie wyjątek. Program nie zgaduje okresu, więc ten zasiłek nie zmienia nazw plików.
     cfg = _cfg(tmp_path)
     _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
@@ -2424,7 +2424,7 @@ def test_nieczytelny_zlozony_plik_przy_zmianie_listy_to_ostrzezenie_a_nie_wyjate
 
 
 def test_korekta_z_nieczytelnym_zlozonym_plikiem_to_zdanie_a_nie_wyjatek(tmp_path, conn, kontekst, monkeypatch):
-    # Uwaga RecPo06d 1: dopisany zasiłek z ZUS jest zapisany. Korekta z nieczytelnym złożonym plikiem to zdanie dla
+    # Dopisany zasiłek z ZUS jest zapisany. Korekta z nieczytelnym złożonym plikiem to zdanie dla
     # CLI, okna i strony, a nie wyjątek, i nie wskazuje, która DRA niesie zasiłek.
     cfg = _cfg(tmp_path)
     jan = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
