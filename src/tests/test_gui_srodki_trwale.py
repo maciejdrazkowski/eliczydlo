@@ -36,6 +36,12 @@ from eliczydlo.ksiegi.amortyzacja import WynikOdpisu as WynikOdpisuBilansowego
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.kpir.srodki_trwale import WierszSrodkaTrwalego
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
+from eliczydlo.klienci import polecenia
+from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import kontekst_testowy
 
 def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(
@@ -1252,23 +1258,59 @@ def test_naprawa_limitu_przycisk_jest_tylko_w_spolce(qtbot, tmp_path):
         watek.wait()
 
 
-def test_podglad_naprawy_pokazuje_tekst_uslugi_a_anulowanie_nic_nie_zapisuje(qtbot, tmp_path, monkeypatch):
-    from types import SimpleNamespace
+def _skladnik_z_odpisem_bez_nkup(cfg, conn, *, bez_napedu: bool = False) -> int:
+    """Spółka z okresem 2027, planem kont i osobą odpowiedzialną. Składnik KWŚT 741 za 300 000 zł, stawka 20 %,
+    napęd elektryczny, odpis lutego 2027 zaksięgowany z nkup, a nkup usuwa się wprost, jak przy odpisie sprzed napędu.
+    Ręcznie: rata 300 000 × 0,20 / 12 = 5 000 zł; udział 225 000 / 300 000 = 0,75; koszt 3 750 zł; nkup 1 250 zł.
+    `bez_napedu` zdejmuje napęd i odpowiedź o samochodzie osobowym."""
+    kontekst = kontekst_testowy("przygotowanie ksiąg okna naprawy")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2027, 1, 1))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
+    srodek = polecenia.przyjmij_srodek_trwaly(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        nazwa="Samochód",
+        kst="741",
+        data_przyjecia=date(2027, 1, 15),
+        wartosc_poczatkowa=parsuj_kwote("300000"),
+        stawka_amortyzacji_roczna=parsuj_procent("20"),
+        kategoria_samochodu=None,
+    )
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        conn, kontekst=kontekst, srodek_trwaly_id=srodek, emisja_co2=None, naped="elektryczny"
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(conn, kontekst=kontekst, srodek_trwaly_id=srodek, miesiac="2027-02")
+    conn.execute("DELETE FROM roznica_podatkowa WHERE rodzaj = 'nkup'")
+    if bez_napedu:
+        conn.execute(
+            "UPDATE srodek_trwaly SET naped_samochodu = NULL, emisja_co2 = NULL, samochod_osobowy = NULL WHERE id = ?",
+            (srodek,),
+        )
+    conn.commit()
+    return srodek
 
+
+def _ekran_z_wierszem(qtbot, cfg, watek, pomost_zadan) -> EkranSrodkiTrwale:
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+    ekran._tabela.selectRow(0)
+    return ekran
+
+
+def test_podglad_naprawy_pokazuje_tekst_uslugi_a_anulowanie_nic_nie_zapisuje(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
     cfg, watek = _spolka_watek(qtbot, tmp_path)
     try:
-        ekran = EkranSrodkiTrwale(cfg, watek)
-        qtbot.addWidget(ekran)
-        ekran._zaznaczony_wiersz = lambda: SimpleNamespace(id=1)
-        ekran._ustaw_zajety(False)
-        plan = _plan_naprawy_fikcyjny(naprawy=(object(),), tekst="Do naprawy programem: miesiąc 2027-02.")
-        monkeypatch.setattr(ekran_modul.polecenia, "plan_naprawy_limitu_samochodu", lambda *a, **k: plan)
-        zapisy = []
-        monkeypatch.setattr(
-            ekran_modul.polecenia,
-            "zatwierdz_naprawe_limitu_samochodu",
-            lambda *a, **k: zapisy.append(k) or SimpleNamespace(tekst=""),
-        )
+        srodek = _skladnik_z_odpisem_bez_nkup(cfg, watek.conn)
+        ekran = _ekran_z_wierszem(qtbot, cfg, watek, pomost_zadan)
+        oczekiwany = uslugi_ksiegi.plan_naprawy_limitu_samochodu(watek.conn, srodek_trwaly_id=srodek).tekst
         pokazane = []
 
         def _anuluj(self):
@@ -1279,38 +1321,84 @@ def test_podglad_naprawy_pokazuje_tekst_uslugi_a_anulowanie_nic_nie_zapisuje(qtb
         ekran._przycisk_naprawa.click()
         qtbot.waitUntil(lambda: pokazane, timeout=5000)
 
-        assert pokazane == [plan.tekst]
-        assert zapisy == []
+        assert pokazane == [oczekiwany]
+        assert "Do naprawy programem" in oczekiwany
+        assert watek.conn.execute("SELECT COUNT(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'").fetchone()[0] == 0
     finally:
         watek.zatrzymaj()
         watek.wait()
 
 
-def test_zatwierdzenie_naprawy_wysyla_kod_z_podgladu(qtbot, tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
+def test_zatwierdzenie_naprawy_zapisuje_nkup_z_podgladu_na_bazie(qtbot, tmp_path, pomost_zadan, monkeypatch):
     cfg, watek = _spolka_watek(qtbot, tmp_path)
     try:
-        ekran = EkranSrodkiTrwale(cfg, watek)
-        qtbot.addWidget(ekran)
-        ekran._zaznaczony_wiersz = lambda: SimpleNamespace(id=1)
-        ekran._ustaw_zajety(False)
-        plan = _plan_naprawy_fikcyjny(naprawy=(object(),))
-        monkeypatch.setattr(ekran_modul.polecenia, "plan_naprawy_limitu_samochodu", lambda *a, **k: plan)
-        zapisy = []
-        monkeypatch.setattr(
-            ekran_modul.polecenia,
-            "zatwierdz_naprawe_limitu_samochodu",
-            lambda *a, **k: zapisy.append(k) or SimpleNamespace(tekst="Naprawa zapisana."),
-        )
+        srodek = _skladnik_z_odpisem_bez_nkup(cfg, watek.conn)
+        ekran = _ekran_z_wierszem(qtbot, cfg, watek, pomost_zadan)
         monkeypatch.setattr(dialogi_modul.NaprawaLimituDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
-        monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
+        komunikaty = []
+        monkeypatch.setattr(
+            "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information",
+            lambda *a, **k: komunikaty.append(a),
+        )
         ekran._przycisk_naprawa.click()
-        qtbot.waitUntil(lambda: zapisy, timeout=5000)
+        qtbot.waitUntil(lambda: komunikaty, timeout=5000)
 
-        assert len(zapisy) == 1
-        assert zapisy[0]["srodek_trwaly_id"] == 1
-        assert zapisy[0]["kod"] == plan.kod
+        assert komunikaty[0][1] == "Naprawa limitu zapisana"
+        dekret = watek.conn.execute(
+            "SELECT dekret_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek,)
+        ).fetchone()[0]
+        nkupy = watek.conn.execute(
+            "SELECT kwota_grosze, dekret_id, podstawa_prawna FROM roznica_podatkowa WHERE rodzaj = 'nkup'"
+        ).fetchall()
+        # Ręcznie: 1 250,00 zł to 125000 groszy, na dekrecie odpisu, z podstawą limitu.
+        assert [tuple(n) for n in nkupy] == [(125000, dekret, PODSTAWA_NKUP_LIMIT_ODPISU)]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_podgladu_zdejmuje_zaslone(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    cfg, watek = _spolka_watek(qtbot, tmp_path)
+    try:
+        _skladnik_z_odpisem_bez_nkup(cfg, watek.conn, bez_napedu=True)
+        ekran = _ekran_z_wierszem(qtbot, cfg, watek, pomost_zadan)
+        bledy = []
+        monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda okno, wyjatek: bledy.append(wyjatek))
+        ekran._przycisk_naprawa.click()
+        qtbot.waitUntil(lambda: bledy, timeout=5000)
+
+        assert bledy[0].kod == "ksiegi.naped_brak"
+        assert ekran._przycisk_naprawa.isEnabled()
+        assert ekran._przycisk_przyjmij.isEnabled()
+        assert ekran._przycisk_odswiez.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_zatwierdzenia_zdejmuje_zaslone_i_nic_nie_zapisuje(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    cfg, watek = _spolka_watek(qtbot, tmp_path)
+    try:
+        srodek = _skladnik_z_odpisem_bez_nkup(cfg, watek.conn)
+        ekran = _ekran_z_wierszem(qtbot, cfg, watek, pomost_zadan)
+
+        def _zmien_stan_i_zatwierdz(self):
+            # Między podglądem a zatwierdzeniem wartość składnika spada do 200 000 zł, czyli poniżej limitu 225 000 zł:
+            # nkup znika z planu i zatwierdzenie odmawia bez zapisu.
+            watek.conn.execute("UPDATE srodek_trwaly SET wartosc_poczatkowa = '200000' WHERE id = ?", (srodek,))
+            watek.conn.commit()
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(dialogi_modul.NaprawaLimituDialog, "exec", _zmien_stan_i_zatwierdz)
+        bledy = []
+        monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda okno, wyjatek: bledy.append(wyjatek))
+        ekran._przycisk_naprawa.click()
+        qtbot.waitUntil(lambda: bledy, timeout=5000)
+
+        assert bledy[0].kod == "ksiegi.naprawa_pusta"
+        assert ekran._przycisk_naprawa.isEnabled()
+        assert ekran._przycisk_przyjmij.isEnabled()
+        assert watek.conn.execute("SELECT COUNT(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'").fetchone()[0] == 0
     finally:
         watek.zatrzymaj()
         watek.wait()

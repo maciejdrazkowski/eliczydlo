@@ -21,7 +21,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
 
     QDialog,
@@ -52,6 +51,7 @@ from eliczydlo.gui.dialogi_srodki_trwale import (
     ZaksiegujOdpisDialog,
     ZbadzSkladnikDialog,
     WyposazenieDialog,
+    TekstDoOdczytuDialog,
     ZmienStawkeDialog,
 )
 from eliczydlo.gui.model_srodki_trwale import ModelSrodkiTrwale
@@ -85,7 +85,6 @@ _POL_ZMIEN_STAWKE = "srodki_trwale_zmien_stawke"
 _POL_SAMOCHOD = "srodki_trwale_samochod"
 _POL_NAPRAWA_PODGLAD = "srodki_trwale_naprawa_podglad"
 _POL_NAPRAWA_ZATWIERDZ = "srodki_trwale_naprawa_zatwierdz"
-_POL_NAPRAWA_PO_SAMOCHODZIE = "srodki_trwale_naprawa_po_samochodzie"
 _POL_EKSPORT = "srodki_trwale_eksport"
 
 
@@ -317,7 +316,6 @@ class EkranSrodkiTrwale(QWidget):
         router.zarejestruj(_POL_SAMOCHOD, self._blad)
         router.zarejestruj(_POL_NAPRAWA_PODGLAD, self._blad)
         router.zarejestruj(_POL_NAPRAWA_ZATWIERDZ, self._blad)
-        router.zarejestruj(_POL_NAPRAWA_PO_SAMOCHODZIE, self._blad)
 
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_srodki_trwale)
@@ -455,11 +453,7 @@ class EkranSrodkiTrwale(QWidget):
             if isinstance(wynik, str):
                 # Zdanie z usługi: odpisy zaksięgowane przed napędem, których nadwyżka wymaga dopisania.
                 komunikat = f"{komunikat} {wynik}"
-            okno = QMessageBox(QMessageBox.Icon.Information, "Dane samochodu", komunikat, QMessageBox.StandardButton.Ok, self)
-            okno.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            okno.exec()
-            if isinstance(wynik, str):
-                self._sprawdz_naprawe_po_samochodzie()
+            TekstDoOdczytuDialog("Dane samochodu", komunikat, parent=self).exec()
         elif id_polecenia == _POL_NAPRAWA_PODGLAD:
             self._ustaw_zajety(False)
             dialog = NaprawaLimituDialog(wynik, parent=self)  # type: ignore[arg-type]
@@ -469,15 +463,6 @@ class EkranSrodkiTrwale(QWidget):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Naprawa limitu zapisana", wynik.tekst)  # type: ignore[attr-defined]
             self.odswiez()
-        elif id_polecenia == _POL_NAPRAWA_PO_SAMOCHODZIE:
-            self._ustaw_zajety(False)
-            if wynik.naprawy:  # type: ignore[attr-defined]
-                QMessageBox.information(
-                    self,
-                    "Dane samochodu",
-                    "Odpisy tego samochodu wymagają naprawy nkup z limitu. Przycisk „Napraw limit samochodu…” "
-                    "pokaże plan przed zapisem.",
-                )
         elif id_polecenia == _POL_ZMIEN_STAWKE:
             self._ustaw_zajety(False)
             QMessageBox.information(
@@ -509,18 +494,6 @@ class EkranSrodkiTrwale(QWidget):
             srodek_trwaly_id=plan.srodek_trwaly_id,
             kod=plan.kod,
             opis=f"Naprawa limitu odpisów samochodu (składnik {plan.srodek_trwaly_id}), kod {plan.kod}",
-        )
-
-    def _sprawdz_naprawe_po_samochodzie(self) -> None:
-        wiersz = self._zaznaczony_wiersz()
-        if wiersz is None:
-            return
-        self._ustaw_zajety(True)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_NAPRAWA_PO_SAMOCHODZIE,
-            polecenia.plan_naprawy_limitu_samochodu,
-            srodek_trwaly_id=wiersz.id,
         )
 
     def _pokaz_wynik_zbycia(self, wynik: WynikZbyciaSkladnika) -> None:
@@ -562,6 +535,8 @@ class EkranSrodkiTrwale(QWidget):
             _POL_JPK_ST,
             _POL_ZMIEN_STAWKE,
             _POL_SAMOCHOD,
+            _POL_NAPRAWA_PODGLAD,
+            _POL_NAPRAWA_ZATWIERDZ,
         ):
             self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)

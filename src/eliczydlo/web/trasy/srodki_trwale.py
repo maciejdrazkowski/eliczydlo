@@ -115,7 +115,7 @@ def _slad_odpisu(wynik: Any) -> str:
 
 def _naprawa_limitu(kon: KontekstEkranu, srodek: int, kontekst: Any) -> dict[str, Any] | None:
     """Podgląd naprawy nkup z limitu na karcie składnika: czysty odczyt usługi, który niczego nie zapisuje. Składnik
-    bez napiędu albo spoza samochodów osobowych nie ma naprawy, więc karty nie pokazuje. Pozostałe odmowy usługi
+    bez napędu albo spoza samochodów osobowych nie ma naprawy, więc karty nie pokazuje. Pozostałe odmowy usługi
     są treścią sekcji, a strona nie liczy nic sama."""
     try:
         plan = polecenia.plan_naprawy_limitu_samochodu(kon.cfg, kon.conn, kontekst=kontekst, srodek_trwaly_id=srodek)
@@ -519,6 +519,12 @@ def zatwierdz_naprawe_limitu(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
+            if not prowadzi_ksiegi_handlowe(kon.cfg):
+                raise NieprawidloweDaneError(
+                    "Naprawa limitu odpisów samochodu dotyczy ksiąg handlowych spółki. W KPiR odpis nie ma dekretu, "
+                    "więc nie ma czego naprawiać.",
+                    kod="ksiegi.naprawa_tor_kpir",
+                )
             zapis = polecenia.zatwierdz_naprawe_limitu_samochodu(
                 kon.cfg,
                 kon.conn,

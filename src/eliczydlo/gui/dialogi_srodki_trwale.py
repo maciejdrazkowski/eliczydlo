@@ -375,6 +375,27 @@ class NaprawaLimituDialog(QDialog):
         uklad.addWidget(przyciski)
 
 
+class TekstDoOdczytuDialog(QDialog):
+    """Komunikat z tekstem do przeczytania i zaznaczenia. Pole tylko do odczytu przewija się, więc dłuższe zdanie
+    usługi mieści się w oknie 820 px."""
+
+    def __init__(self, tytul: str, tekst: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tytul)
+        self.setMinimumSize(640, 240)
+
+        pole = QPlainTextEdit()
+        pole.setReadOnly(True)
+        pole.setPlainText(tekst)
+
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        przyciski.accepted.connect(self.accept)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(pole)
+        uklad.addWidget(przyciski)
+
+
 class ZaksiegujOdpisDialog(QDialog):
     def __init__(self, srodek: WierszSrodkaTrwalego, parent: QWidget | None = None) -> None:
         super().__init__(parent)

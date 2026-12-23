@@ -30,6 +30,8 @@ from eliczydlo.gui.screens.srodki_trwale import (
     _POL_LISTA_DO_NIE_SRODEK,
     _POL_LISTA_FAKTUR,
     _POL_LISTA_WPISOW_ZBYCIA,
+    _POL_NAPRAWA_PODGLAD,
+    _POL_NAPRAWA_ZATWIERDZ,
     _POL_NIE_SRODEK,
     _POL_PLAN,
     _POL_PRZYJMIJ,
@@ -194,6 +196,8 @@ _ZAJMUJACE_EKRAN = (
     _POL_JPK_ST,
     _POL_ZMIEN_STAWKE,
     _POL_SAMOCHOD,
+    _POL_NAPRAWA_PODGLAD,
+    _POL_NAPRAWA_ZATWIERDZ,
 )
 
 

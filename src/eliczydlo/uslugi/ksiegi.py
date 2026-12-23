@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 from eliczydlo import __version__ as wersja_programu
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
@@ -1603,10 +1604,6 @@ def _przeglad_odpisow(
         karta = podatki_cit.profil_lub_brak(conn, dzien)
         if karta is not None and karta.status_podatnika == "ryczalt":
             continue
-        # Odpis na stornowanym dekrecie nie jest już w księgach, więc nic się na nim nie naprawia.
-        dekret = ksiegi_dziennik.dekret(conn, dekret_id)
-        if dekret is not None and dekret["status"] == "stornowany":
-            continue
         # Nkup z limitu (ta sama podstawa, którą wpisuje odpis i polecenie) liczy się do sumy. Wpis z inną podstawą
         # na tym dekrecie nie jest nkup z limitu, ale dekret odpisu przyjmuje jeden nkup, więc trzeba go usunąć.
         wpisane_lista: list[tuple[int, Decimal]] = []
@@ -1966,7 +1963,7 @@ class PlanNaprawyLimitu:
     zamkniete: tuple[_OdpisPonadLimit, ...]
     bez_reguly: tuple[str, ...]
     kod: str
-    dane: dict[str, object]
+    dane: dict[str, Any]
     tekst: str
 
 
@@ -2140,7 +2137,7 @@ def _plan_naprawy_limitu(conn: sqlite3.Connection, *, srodek_trwaly_id: int) -> 
     if naped is None:
         raise NieprawidloweDaneError(
             f"Składnik {srodek_trwaly_id} nie ma wpisanego napędu, więc limitu odpisów nie da się policzyć. "
-            f"Wpisz napęd poleceniem `ksiegi amortyzacja samochod --srodek {srodek_trwaly_id} --naped ...`.",
+            f"Wpisz napęd poleceniem `ksiegi amortyzacja samochod --srodek {srodek_trwaly_id} --naped ...` albo w oknie przyciskiem „Dane samochodu…”, a na stronie w sekcji napędu na karcie składnika.",
             kod="ksiegi.naped_brak",
         )
     emisja_co2: int | None = wiersz["emisja_co2"]
