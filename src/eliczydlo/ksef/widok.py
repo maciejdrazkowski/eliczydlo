@@ -224,8 +224,71 @@ def _kwoty_zakupu_widoku(conn: sqlite3.Connection, w: sqlite3.Row) -> tuple[Deci
     return stan.netto, stan.zwrot, stan.brutto
 
 
+def wykonanie_nieustalone(faktura: WierszFakturyZakupu) -> bool:
+    """Zakup z KSeF, którego dnia wykonania nie da się odczytać (brak pliku XML albo plik nieczytelny), jeszcze w księgach.
+
+    Dzień operacji takiego zakupu nie jest znany, więc nie wiadomo, w którym okresie leży koszt. Dzień wystawienia to
+    tylko górna granica (`data_operacji_zakupu`), więc zakup może leżeć w każdym okresie zaczynającym się nie później
+    niż wystawienie. Kontrole zamknięcia zgłaszają go, zamiast datować go wystawieniem.
+
+    Zaliczka (ZAL) nie należy tu: jej dekret datuje ją zawsze dniem wystawienia (`data_ksiegowa_zakupu`), więc brak
+    XML nie zmienia okresu, do którego wchodzi."""
+    return (
+        faktura.zrodlo == "ksef"
+        and faktura.data_wykonania is None
+        and not faktura.ujeta_w_ksiegach
+        and faktura.rodzaj_faktury != "ZAL"
+    )
+
+
+def zakupy_bez_wykonania_od(conn: sqlite3.Connection, od: date) -> tuple[WierszFakturyZakupu, ...]:
+    """Zakupy z `wykonanie_nieustalone` i `mozna_zaksiegowac`, wystawione nie wcześniej niż `od`.
+
+    Wstępny SELECT bierze numery tylko kandydatów (z KSeF, bez daty wykonania w kolumnie, wystawionych nie wcześniej niż
+    `od`), a wiersze czyta tylko dla nich. Pełne listy lat nie są ładowane, więc zamknięcie okresu nie czyta każdego roku
+    od `od` osobno. Zegar systemowy nie wchodzi do wyniku."""
+    kandydaci = [
+        int(w[0])
+        for w in conn.execute(
+            "SELECT id FROM faktura_zakupu "
+            "WHERE zrodlo = 'ksef' AND data_wykonania IS NULL AND substr(data_wystawienia, 1, 10) >= ? ORDER BY id",
+            (od.isoformat(),),
+        ).fetchall()
+    ]
+    if not kandydaci:
+        return ()
+    znaki = ", ".join("?" for _ in kandydaci)
+    return tuple(
+        z
+        for z in _wiersze_zakupu(conn, f"f.id IN ({znaki})", tuple(kandydaci))
+        if z.mozna_zaksiegowac and wykonanie_nieustalone(z)
+    )
+
+
+def _opis_wiersza(w: sqlite3.Row, wykonanie: str | None) -> str:
+    """Opis statusu wiersza listy. Niezaksięgowany zakup z KSeF bez daty wykonania dostaje to w opisie, bo jego dzień
+    wykonania nie jest znany: lista nie może pokazać go jak zwykły niezaksięgowany zakup z pełnymi danymi."""
+    opis = _opis_statusu(
+        w["status_walidacji_xsd"],
+        _status_ksiegowania(w),
+        w["powod_pominiecia"] or "",
+        w["zrodlo"],
+        wycofana=w["anulowany_powod"] is not None,
+    )
+    if opis == _OPIS_KSIEGOWANIA["niezaksiegowana"] and w["zrodlo"] == "ksef" and wykonanie is None and not w["w_ksiegach"]:
+        return f"{opis}, bez daty wykonania: plik XML nie daje się odczytać"
+    return opis
+
+
 def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFakturyZakupu, ...]:
-    """Wszystkie faktury zakupu wystawione w `rok` (wg `data_wystawienia`
+    """Wszystkie faktury zakupu wystawione w `rok`, najnowsza data trwałego zapisu pierwsza (wiersze z `_wiersze_zakupu`)."""
+    return _wiersze_zakupu(conn, "substr(f.data_wystawienia, 1, 4) = ?", (str(rok),))
+
+
+def _wiersze_zakupu(
+    conn: sqlite3.Connection, warunek: str, parametry: tuple[object, ...]
+) -> tuple[WierszFakturyZakupu, ...]:
+    """Wiersze listy zakupów dla `warunek` (SQL na aliasie `f`) wg `data_wystawienia`
     — `faktura_zakupu` nie ma kolumny `rok`, w przeciwieństwie do
     `faktura_sprzedazy`, bo numeracja dostawcy nie jest naszą numeracją),
     najnowsza data trwałego zapisu pierwsza — świeżo pobrane na górze,
@@ -255,7 +318,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
         ).fetchall()
     }
     wiersze = conn.execute(
-        """
+        f"""
         SELECT f.id AS id, f.nr_ksef, f.numer_faktury, f.sprzedawca_nip,
                f.sprzedawca_nazwa, f.data_wystawienia, f.data_trwalego_zapisu,
                f.netto, f.vat, f.brutto, f.status_walidacji_xsd,
@@ -275,10 +338,10 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
           FROM faktura_zakupu AS f
           LEFT JOIN pominiecie_faktury_zakupu AS p
                  ON p.faktura_zakupu_id = f.id
-         WHERE substr(f.data_wystawienia, 1, 4) = ?
+         WHERE {warunek}
          ORDER BY f.data_trwalego_zapisu DESC, f.id DESC
         """,
-        (str(rok),),
+        parametry,
     ).fetchall()
     kwoty = {w["id"]: _kwoty_zakupu_widoku(conn, w) for w in wiersze}
     wykonania = {w["id"]: _data_wykonania_do_listy(conn, w) for w in wiersze}
@@ -296,13 +359,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             brutto=kwoty[w["id"]][2],
             status_walidacji_xsd=w["status_walidacji_xsd"],
             status_ksiegowania=_status_ksiegowania(w),
-            status_opis=_opis_statusu(
-                w["status_walidacji_xsd"],
-                _status_ksiegowania(w),
-                w["powod_pominiecia"] or "",
-                w["zrodlo"],
-                wycofana=w["anulowany_powod"] is not None,
-            ),
+            status_opis=_opis_wiersza(w, wykonania[w["id"]]),
             sciezka_xml=w["sciezka_xml"],
             wycofana=w["anulowany_powod"] is not None,
             mozna_zaksiegowac=(

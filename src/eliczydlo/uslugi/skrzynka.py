@@ -97,6 +97,7 @@ from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
 from eliczydlo.bledy import BankError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
@@ -3718,6 +3719,17 @@ def _procent(udzial: Decimal) -> str:
     return f"{formatuj_kwote(udzial * 100)} %"
 
 
+def _naprawa_braku_kwoty_pln(blad: BankError) -> str:
+    """Co uzupełnić, gdy nie wiadomo kwoty faktury w złotych. Przyczyna jest w `__cause__` błędu z `kwoty_pln_zakupu`:
+    nieczytelny albo brakujący XML naprawia się przywróceniem pliku, a brak kursu uzupełnieniem kursu. Tekst nie zgaduje."""
+    if isinstance(blad.__cause__, ZakupXmlError):
+        return (
+            "Przywróć plik XML tej faktury z własnej kopii katalogu faktur albo pobierz go z aplikacji KSeF po numerze KSeF; "
+            "wtedy program policzy próg i sankcję w złotych."
+        )
+    return "Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych."
+
+
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zapłata za fakturę zakupu, która podlegała MPP, a poszła zwykłym przelewem. Znacznik
     `zaplata_mpp = 0` ustawia zatwierdzenie dopasowania, więc pozycja nie powstaje z domysłu.
@@ -3773,7 +3785,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     termin_tekst="",
                     zrodlo="Bank",
                     cel_nawigacji="Bank",
-                    naprawa="Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych.",
+                    naprawa=_naprawa_braku_kwoty_pln(blad),
                 )
             )
             continue

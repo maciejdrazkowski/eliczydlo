@@ -131,6 +131,36 @@ def test_zaplata_czesciowa_z_rachunku_eur_zostawia_3000_eur(conn):
     assert blad.value.kod == "zaplata.nadplata"
 
 
+def _faktura_eur_bez_daty_wykonania(conn, numer: str) -> int:
+    """Faktura w EUR z zapisanym kursem NBP, bez daty wykonania i bez pliku XML (`x.xml` nie istnieje). Kurs VAT, a z nim
+    kwota w złotych, da się odczytać tylko z tego pliku, więc brakuje go, a nie kursu."""
+    faktura = _faktura_w_walucie(conn, numer, "EUR", "1000.00", "4.3000")
+    conn.execute("UPDATE faktura_zakupu SET data_wykonania = NULL WHERE id = ?", (faktura,))
+    conn.commit()
+    return faktura
+
+
+def test_zaplata_gotowka_bez_xml_odmawia_kodem_xml_a_nie_kursu(conn):
+    """Kurs jest zapisany, brakuje pliku XML. Odmowa nadpłaty ma kod `zaplata.brak_xml_zakupu`, a nie `bank.mpp_brak_kursu`,
+    nazywa XML i nic nie zapisuje: bez kwoty w złotych nie wiadomo, czy zapłata nie przekroczy brutto."""
+    faktura = _faktura_eur_bez_daty_wykonania(conn, "FZ/XML1")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _gotowka(conn, faktura, "100.00")
+    assert blad.value.kod == "zaplata.brak_xml_zakupu"
+    assert "przywróć ten plik XML" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+
+
+def test_komunikat_kosztu_bez_xml_nazywa_xml_a_nie_kurs(conn):
+    """Ten sam zakup: komunikat kosztu mówi o braku czytelnego pliku XML. Kurs NBP jest zapisany, więc zdanie o kursie
+    byłoby nieprawdziwe."""
+    faktura = _faktura_eur_bez_daty_wykonania(conn, "FZ/XML2")
+    komunikat = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
+    assert komunikat.tekst.startswith("Nie ustalono kosztu")
+    assert "bez czytelnego pliku XML" in komunikat.tekst
+    assert "bez kursu NBP" not in komunikat.tekst
+
+
 def _zaplata_z_rachunku_pln(
     conn, faktura: int, *, kwota: str, kwota_waluty: str, dzien: str, hash_: str
 ) -> None:

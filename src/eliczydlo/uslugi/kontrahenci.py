@@ -24,6 +24,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.kontrahenci import bialalista, gus, vies
 from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
@@ -1182,7 +1183,7 @@ def _zapisz_zaplate_bez_rachunku(
             try:
                 _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
             except BankError as blad:
-                raise NieprawidloweDaneError(str(blad), kod=blad.kod) from blad
+                raise NieprawidloweDaneError(str(blad), kod=_kod_braku_kwoty_pln(blad)) from blad
             try:
                 zaplacone = _zaplacono_w_zlotych(conn, faktura_zakupu_id, waluta, faktura[1])
             except BankError as blad:
@@ -1385,6 +1386,18 @@ def _dostawca_czynny(conn: sqlite3.Connection, nip: str, dzien: date) -> bool | 
     """Czy wykaz podał dostawcę jako czynnego podatnika VAT na `dzien`; `None`, gdy nikt o ten dzień nie pytał."""
     status = kontrahenci_cache.status_na_dzien(conn, nip, dzien)
     return None if status is None else status.casefold() == "czynny"
+
+
+def _brak_xml_przy_kwocie_pln(blad: Exception) -> bool:
+    """Czy brak kwoty faktury w złotych wynika z pliku XML, a nie z kursu. `kwoty_pln_zakupu` zachowuje przyczynę w
+    `__cause__`, więc ten odczyt nie porusza kodów, na których polegają listy i dopasowanie wyciągu."""
+    return isinstance(blad.__cause__, ZakupXmlError)
+
+
+def _kod_braku_kwoty_pln(blad: BankError) -> str:
+    """Kod odmowy zapisu, gdy faktury nie wyliczy się w złotych. Brak XML to `zaplata.brak_xml_zakupu`, nie brak
+    kursu: kursu użytkownik uzupełnia poleceniem, a pliku XML przywraca z kopii, więc kod może to rozróżnić."""
+    return "zaplata.brak_xml_zakupu" if _brak_xml_przy_kwocie_pln(blad) else blad.kod
 
 
 def _kurs_faktury(waluta: str, kurs_nbp: str | None) -> Decimal | None:
@@ -1658,12 +1671,14 @@ def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Komunikat
         except (BankError, NieprawidloweDaneError) as blad:
             if blad.kod not in ("bank.mpp_brak_kursu", "zaplata.brak_kursu_nbp"):
                 raise
+            # Brak pliku XML i brak kursu to dwie różne przyczyny: tekst nazywa tę, która zachodzi.
+            przyczyna = "bez czytelnego pliku XML" if _brak_xml_przy_kwocie_pln(blad) else "bez kursu NBP"
             return KomunikatKosztu(
                 wylaczenia=(),
                 nieustalone=(),
                 ostrzezenia=(),
                 tekst=(
-                    "Nie ustalono kosztu: faktura jest w walucie obcej bez kursu NBP, więc nie wiadomo, "
+                    f"Nie ustalono kosztu: faktura jest w walucie obcej {przyczyna}, więc nie wiadomo, "
                     f"czy transakcja przekracza 15 000 zł. {blad}"
                 ),
             )
