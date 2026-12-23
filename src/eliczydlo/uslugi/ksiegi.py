@@ -63,7 +63,14 @@ from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji, WynikOdpisu
 from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.ksiega_glowna import KsiegaKonta
-from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU, OkresObrotowy, RodzajKonta, TypDowodu, TypSalda
+from eliczydlo.ksiegi.model import (
+    PODSTAWA_NKUP_LIMIT_ODPISU,
+    TEKST_POTWIERDZENIA_INNEGO_KOSZTU,
+    OkresObrotowy,
+    RodzajKonta,
+    TypDowodu,
+    TypSalda,
+)
 from eliczydlo.ksiegi.obroty_salda import ZestawienieObrotowISald
 from eliczydlo.ksiegi.plan_kont import Konto
 from eliczydlo.ksiegi.polityka import (
@@ -1734,7 +1741,7 @@ def _zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id: int, o: _OdpisPonadLimit) 
         inny_koszt = (
             f"Jeżeli to inny koszt, usuń je poleceniami {_usun_polecenia(ids_wszystkie)}, "
             f"wpisz inny koszt {formatuj_kwote(z_innego)} zł ponownie bez numeru dekretu, "
-            f"potem dopisz {formatuj_kwote(o.nkup)} zł z limitu: {polecenie}."
+            f"{TEKST_POTWIERDZENIA_INNEGO_KOSZTU}, potem dopisz {formatuj_kwote(o.nkup)} zł z limitu: {polecenie}."
         )
     else:
         ids_z_limitem = [i for i, _ in o.wpisane]
@@ -2203,6 +2210,9 @@ def zatwierdz_naprawe_limitu_samochodu(
                     rodzaj="nkup",
                     dekret_id=o.dekret_id,
                     podstawa_prawna=PODSTAWA_NKUP_LIMIT_ODPISU,
+                    dra=False,
+                    inny_koszt_niz_limit_samochodu=False,
+                    data_ujecia=o.dzien,
                 )
                 id_nowy = uslugi_cit.zapisz_nkup_bez_dra(
                     conn,

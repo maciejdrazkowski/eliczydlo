@@ -59,7 +59,7 @@
     {% endif %}
     {% if okresy %}
     <h3>Korekta dochodu podatkowego (ręcznie)</h3>
-    <p class="przypis">Rodzaj wybiera drogę. Okres DRA podajesz tylko dla nkup składek płatnika: wtedy program sprawdza warunki DRA i przy ich naruszeniu odmawia bez zapisu. Nkup bez DRA (np. kara, mandat, reprezentacja zaliczona w koszty) to zwykła korekta z datą w okresie obrotowym. Pozostałe rodzaje nie przyjmują DRA.</p>
+    <p class="przypis">Rodzaj wybiera drogę. Okres DRA podajesz tylko dla nkup składek płatnika: wtedy program sprawdza warunki DRA i przy ich naruszeniu odmawia bez zapisu. Nkup bez DRA (np. kara, mandat, reprezentacja zaliczona w koszty) to zwykła korekta z datą w okresie obrotowym. Pozostałe rodzaje nie przyjmują DRA. Gdy w okresie jest odpis samochodu osobowego, nkup bez numeru dekretu wymaga odpowiedzi: numer dekretu odpisu, jeżeli to koszt ponad limit, albo zaznaczenie „To inny koszt niż limit odpisu samochodu”, jeżeli to inny koszt.</p>
     <form method="post" action="/cit/roznica/dodaj" hx-post="/cit/roznica/dodaj" hx-target="#wynik-roznica">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_roznica }}">
@@ -93,6 +93,7 @@
       <input type="text" id="roznica-rok" name="rok_ujecia" pattern="[0-9]{4}" placeholder="RRRR"></div>
       <div class="pole"><label for="roznica-dekret">Numer dekretu odpisu, tylko nkup z odpisu samochodu osobowego (puste, gdy nie dotyczy)</label>
       <input type="text" id="roznica-dekret" name="dekret" pattern="[0-9]*" placeholder="np. 123"></div>
+      <div class="pole" data-przy-rodzaju="nkup"><label class="zaznacz"><input type="checkbox" name="inny_koszt_niz_limit_samochodu" value="1"> To inny koszt niż limit odpisu samochodu (nkup bez numeru dekretu w okresie z odpisem samochodu osobowego)</label></div>
       <button type="submit">Ujmij korektę</button>
     </form>
     <div id="wynik-roznica" aria-live="polite"></div>

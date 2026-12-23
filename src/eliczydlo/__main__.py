@@ -3230,6 +3230,7 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
             dekret_id=args.dekret,
             charakter=args.charakter,
             rok_ujecia_w_ksiegach=args.rok_ujecia_w_ksiegach,
+            inny_koszt_niz_limit_samochodu=args.inny_koszt_niz_limit_samochodu,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -21231,7 +21232,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         type=int,
         default=None,
         help=("dekret odpisu samochodu, z którego wynika nkup z limitu (opcjonalny); dekret odpisu przyjmuje jeden nkup, "
-              "więc inny tytuł wpisuje się bez tego numeru"),
+              "więc inny koszt wpisuje się bez tego numeru z flagą --inny-koszt-niz-limit-samochodu"),
+    )
+    cit_roznica_dodaj.add_argument(
+        "--inny-koszt-niz-limit-samochodu",
+        action="store_true",
+        help=("potwierdzenie, że nkup bez numeru dekretu to inny koszt, a nie limit odpisu samochodu; "
+              "wymagane, gdy w okresie jest odpis samochodu osobowego, a nkup nie ma --dekret"),
     )
 
     cit_roznica_usun = cit_roznica_sub.add_parser("usun", help="usuń błędny wpis")

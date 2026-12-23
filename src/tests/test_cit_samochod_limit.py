@@ -28,7 +28,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji
-from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU
+from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU, TEKST_POTWIERDZENIA_INNEGO_KOSZTU
 from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import cit as podatki_cit
@@ -954,6 +954,9 @@ def _reczna_korekta(
     data: str = "2027-02-28",
     podstawa: str = PODSTAWA_NKUP_LIMIT_ODPISU,
     kwota: str = "833,33",
+    inny_koszt: bool = False,
+    dra: str = "",
+    opis: str = "Ręczna korekta odpisu",
 ) -> int:
     """Wywołanie ręcznej korekty tą samą funkcją, którą wołają CLI, okno i strona (`polecenia.dodaj_roznice_cit`)."""
     cfg = core_config.wczytaj(sciezka_config=tmp_path / "spolka" / "config.toml")
@@ -965,11 +968,12 @@ def _reczna_korekta(
         data_tekst=data,
         rodzaj=rodzaj,
         kwota_tekst=kwota,
-        opis="Ręczna korekta odpisu",
+        opis=opis,
         podstawa_prawna=podstawa,
-        dra="",
+        dra=dra,
         dzisiaj=date(2027, 6, 10),
         dekret_id=dekret_id,
+        inny_koszt_niz_limit_samochodu=inny_koszt,
     )
 
 
@@ -1049,6 +1053,9 @@ def test_reczna_korekta_drugi_nkup_z_limitu_na_tym_samym_dekrecie_odmawia(spolka
 
 #: Podstawa wpisana innymi słowami, ale na ten sam odpis samochodu: program jej nie zna jako limitu odpisu.
 _PODSTAWA_INNA = "podstawa testowa: nkup od odpisu samochodu, zapisany innymi słowami"
+#: Inny tytuł kosztu, który nie ma nic wspólnego z samochodem: mandat wpisany bez numeru dekretu.
+_PODSTAWA_MANDAT = "art. 16 ust. 1 pkt 18 ustawy o CIT"
+_OPIS_MANDATU = "Mandat zapłacony z firmowego konta"
 
 
 def test_drugi_nkup_z_inna_podstawa_na_dekrecie_odpisu_odmawia_bez_wiersza(spolka, tmp_path) -> None:
@@ -1091,7 +1098,10 @@ def test_nkup_z_inna_podstawa_bez_numeru_dekretu_nie_jest_blokowany(spolka, tmp_
     _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
     dekret_id = _dekret_odpisu(conn, srodek_id)
     _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=dekret_id)
-    _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_INNA)
+    _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        kwota="200,00", inny_koszt=True,
+    )
     assert _liczba_roznic(conn) == 2
 
 
@@ -1139,7 +1149,10 @@ def test_wpis_z_inna_podstawa_na_dekrecie_odpisu_trzeba_usunac_zanim_dopisze_sie
     uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usuniecie"), roznica_id=wpis_id)
     _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=dekret_id, kwota="1250,00")
     assert [r.kwota for r in _nkupy(conn, okres_id)] == [Decimal("1250.00")]
-    _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_INNA)
+    _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        kwota="200,00", inny_koszt=True,
+    )
     assert _liczba_roznic(conn) == 2
 
 
@@ -1251,7 +1264,7 @@ def test_otwarty_okres_inny_tytul_rowny_naleznej_pokazuje_obie_drogi(spolka, tmp
     assert "Jeżeli to ten sam limit zapisany innymi słowami w kwocie 1250,00 zł, nic nie zmieniaj." in zdanie
     assert (
         f"Jeżeli to inny koszt, usuń je poleceniami `cit roznica usun --id {wpis_id}`, wpisz inny koszt 1250,00 zł "
-        "ponownie bez numeru dekretu, potem dopisz 1250,00 zł z limitu:"
+        f"ponownie bez numeru dekretu, {TEKST_POTWIERDZENIA_INNEGO_KOSZTU}, potem dopisz 1250,00 zł z limitu:"
     ) in zdanie
     assert "--kwota 1250,00 --dekret " in zdanie
     assert _liczba_roznic(conn) == 1
@@ -1381,7 +1394,7 @@ def test_otwarty_okres_limit_i_inny_tytul_podaje_osobno_obie_kwoty(
     assert (
         f"Jeżeli to inny koszt, usuń je poleceniami `cit roznica usun --id {limit_id}`, "
         f"`cit roznica usun --id {inne_id}`, wpisz inny koszt {tekst_innego} zł ponownie bez numeru dekretu, "
-        "potem dopisz 1250,00 zł z limitu:"
+        f"{TEKST_POTWIERDZENIA_INNEGO_KOSZTU}, potem dopisz 1250,00 zł z limitu:"
     ) in zdanie
     assert "--kwota 1250,00 --dekret " in zdanie
     assert _liczba_roznic(conn) == 2
@@ -1868,3 +1881,254 @@ def test_naprawa_odmawia_wprost_dla_skladnika_nieosobowego_bez_rady_o_napedzie(s
     assert blad.value.kod == "ksiegi.nie_samochod_osobowy"
     assert "nie jest samochodem osobowym" in str(blad.value)
     assert "--naped" not in str(blad.value)
+
+
+# ---------------------------------------------------------------------
+# Ręczny nkup bez numeru dekretu: w okresie z odpisem samochodu program wymaga jawnej odpowiedzi
+# ---------------------------------------------------------------------
+
+
+def _dane_po_roznicy(conn: sqlite3.Connection, roznica_id: int) -> dict[str, object]:
+    """Dane wpisu dziennika zdarzeń dla jednej korekty. Brak klucza znaczy, że nikt nie potwierdzał innego kosztu."""
+    wiersz = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'zapis_roznicy_podatkowej' AND encja_id = ?",
+        (roznica_id,),
+    ).fetchone()
+    return json.loads(wiersz[0])
+
+
+def test_nkup_z_limitu_bez_dekretu_odmawia_bez_odpisu_w_okresie(spolka, tmp_path) -> None:
+    # Podstawa limitu bez numeru dekretu odmawia: program nie wie, którego odpisu dotyczy limit. Stan okresu tu nie gra roli.
+    conn, okres_id = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None)
+    assert blad.value.kod == "cit.roznica"
+    assert "podaj jego numer (`--dekret`)" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_nkup_z_limitu_bez_dekretu_odmawia_takze_z_potwierdzeniem_i_przy_odpisie(spolka, tmp_path) -> None:
+    # Potwierdzenie innego kosztu nie omija odmowy o numer dekretu: podstawa limitu zostaje bez dekretu niezapisana.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    for inny in (False, True):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, inny_koszt=inny)
+        assert "podaj jego numer (`--dekret`)" in str(blad.value)
+        assert _liczba_roznic(conn) == 0
+
+
+def test_inny_nkup_bez_dekretu_w_okresie_z_odpisem_pyta_i_nic_nie_zapisuje(spolka, tmp_path) -> None:
+    # Odpis lutego 2027 jest w okresie. Nkup bez numeru dekretu z innym tytułem nie jest rozstrzygany po opisie:
+    # odmowa podaje numer dekretu odpisu z miesiącem, a liczba wierszy zostaje na zero.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    assert _liczba_roznic(conn) == 0
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_INNA)
+    assert blad.value.kod == "cit.roznica"
+    komunikat = str(blad.value)
+    assert f"nr {dekret_id} ({_MIESIAC}, Składnik testowy)" in komunikat
+    assert "podaj numer dekretu odpisu" in komunikat
+    assert TEKST_POTWIERDZENIA_INNEGO_KOSZTU in komunikat
+    assert _liczba_roznic(conn) == 0
+
+
+@pytest.mark.parametrize(
+    ("data", "kolejnosc"),
+    [
+        # Ujęcie w czerwcu: najpierw odpis czerwca, potem najnowsze. Pięć pokazanych, zostają marzec i luty.
+        ("2027-06-30", ["2027-06", "2027-08", "2027-07", "2027-05", "2027-04"]),
+        # Ujęcie w lutym: najpierw odpis lutego, potem najnowsze. Pięć pokazanych, zostają kwiecień i marzec.
+        ("2027-02-28", ["2027-02", "2027-08", "2027-07", "2027-06", "2027-05"]),
+    ],
+)
+def test_pytanie_o_odpisy_wymienia_najpierw_miesiac_ujecia_potem_najnowsze(
+    spolka, tmp_path, data: str, kolejnosc: list[str]
+) -> None:
+    # Siedem odpisów (luty–sierpień 2027). Odmowa wymienia najwyżej pięć dekretów z miesiącem i nazwą składnika,
+    # a resztę liczbą z podaniem miejsca w programie.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    for miesiac in ("2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07", "2027-08"):
+        _odpis_przed_napedem(conn, srodek_id, miesiac)
+    dekrety = {
+        str(r[0]): int(r[1])
+        for r in conn.execute(
+            "SELECT miesiac, dekret_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)
+        ).fetchall()
+    }
+    assert len(dekrety) == 7
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+            data=data,
+        )
+    pokazane = "; ".join(f"nr {dekrety[m]} ({m}, Składnik testowy)" for m in kolejnosc)
+    assert f"{pokazane} i jeszcze 2. " in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_bez_odpisu_w_okresie_nkup_bez_dekretu_zapisuje_sie_bez_pytania(spolka, tmp_path) -> None:
+    # Okres bez odpisu samochodu: wpis z innym tytułem zapisuje się bez pytania i bez śladu potwierdzenia w dzienniku.
+    conn, okres_id = spolka
+    wpis_id = _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU)
+    assert _liczba_roznic(conn) == 1
+    assert "potwierdzenie_innego_kosztu" not in _dane_po_roznicy(conn, wpis_id)
+    # Potwierdzenie też przechodzi: w okresie bez odpisu nie ma pytania, a wola człowieka zostaje w dzienniku.
+    potwierdzony_id = _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        kwota="200,00", inny_koszt=True,
+    )
+    assert _liczba_roznic(conn) == 2
+    assert _dane_po_roznicy(conn, potwierdzony_id)["potwierdzenie_innego_kosztu"] is True
+
+
+def test_potwierdzenie_innego_kosztu_zapisuje_dokladnie_jeden_wiersz_bez_dekretu(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    assert _liczba_roznic(conn) == 0
+    wpis_id = _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        kwota="200,00", inny_koszt=True
+    )
+    assert _liczba_roznic(conn) == 1
+    wiersz = tuple(conn.execute("SELECT id, dekret_id, rodzaj, kwota_grosze FROM roznica_podatkowa").fetchone())
+    assert wiersz == (wpis_id, None, "nkup", 20000)
+    assert _dane_po_roznicy(conn, wpis_id)["potwierdzenie_innego_kosztu"] is True
+
+
+def test_limit_z_numerem_dekretu_wchodzi_obok_potwierdzonego_innego_kosztu(spolka, tmp_path) -> None:
+    # Po potwierdzeniu inny koszt zostaje, a limit z numerem dekretu wchodzi obok: dwa wiersze, każdy z własnym skutkiem.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    inne_id = _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        kwota="200,00", inny_koszt=True
+    )
+    limit_id = _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id))
+    assert _liczba_roznic(conn) == 2
+    assert "potwierdzenie_innego_kosztu" in _dane_po_roznicy(conn, inne_id)
+    assert "potwierdzenie_innego_kosztu" not in _dane_po_roznicy(conn, limit_id)
+
+
+def test_numer_dekretu_razem_z_potwierdzeniem_odmawia_bez_wiersza(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id),
+            podstawa=_PODSTAWA_INNA, inny_koszt=True,
+        )
+    assert blad.value.kod == "cit.roznica"
+    assert "wykluczaj" in str(blad.value)
+    assert "odznacz pole „To inny koszt niż limit odpisu samochodu”" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_potwierdzenie_przy_innym_rodzaju_i_przy_dra_odmawia_bez_wiersza(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_id, dekret_id=None, rodzaj="koszt_podatkowy_spoza_ksiag",
+            podstawa="podstawa testowa", inny_koszt=True,
+        )
+    assert "wyłącznie ręcznego nkup bez DRA" in str(blad.value)
+    assert "odznacz pole „To inny koszt niż limit odpisu samochodu”" in str(blad.value)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_INNA,
+            inny_koszt=True, dra="2027-01",
+        )
+    assert "wyłącznie ręcznego nkup bez DRA" in str(blad.value)
+    assert "odznacz pole „To inny koszt niż limit odpisu samochodu”" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_nkup_z_numerem_zwyklego_dekretu_odmawia_bez_wiersza(spolka, tmp_path) -> None:
+    # Dekret zwykłego zakupu w tym samym okresie, w którym jest odpis: numer nkup ma wskazywać odpis samochodu osobowego,
+    # więc zwykły dekret odmawia. Dzięki temu literówka w numerze nie omija kontroli dubla.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    zwykly_id = uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("zwykły zakup"),
+        data_operacji=date(2027, 3, 10),
+        data_zaksiegowania=date(2027, 3, 10),
+        opis="Dekret zwykłego zakupu",
+        pozycje=[
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("1000")),
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000")),
+        ],
+    )
+    assert zwykly_id != _dekret_odpisu(conn, srodek_id)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_id, dekret_id=zwykly_id, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        )
+    assert blad.value.kod == "cit.roznica"
+    assert f"Dekret nr {zwykly_id} nie jest odpisem samochodu osobowego" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_stornowany_odpis_nie_wymusza_pytania(spolka, tmp_path) -> None:
+    # Odpis lutego, potem jego storno: dekret stornowany i storno nie są odpisem w okresie, więc nkup bez dekretu wchodzi.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu lutego"),
+        dekret_id=_dekret_odpisu(conn, srodek_id),
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="storno odpisu lutego",
+    )
+    _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_INNA)
+    assert _liczba_roznic(conn) == 1
+
+
+def test_automatyczny_odpis_i_leasing_w_okresie_z_odpisem_zapisuja_bez_pytania(spolka, tmp_path) -> None:
+    # Napęd znany przed odpisem: nkup z limitu ujmuje się sam przy księgowaniu, a leasing z danymi idzie bez pytania.
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis lutego"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis marca"), srodek_trwaly_id=srodek_id, miesiac="2027-03"
+    )
+    assert [r.kwota for r in _nkupy(conn, okres_id)] == [Decimal("1250.00"), Decimal("1250.00")]
+    uslugi_cit.ujmij_nkup_samochodu(
+        conn, kontekst=kontekst_testowy("leasing"), okres_id=okres_id, data_ujecia=_DZIEN,
+        rodzaj="leasing", kwota=Decimal("4000"), opis="Leasing samochodu",
+        naped="elektryczny", emisja_co2=None, wartosc_samochodu=Decimal("300000"),
+        czesc_objeta_limitem=Decimal("3000"),
+    )
+    # Leasing: udział 225 000 / 300 000 = 0,75, opłata 4 000 zł minus koszt (3 000 × 0,75 + 1 000) = 750 zł nkup.
+    assert sorted(r.kwota for r in _nkupy(conn, okres_id)) == [Decimal("750.00"), Decimal("1250.00"), Decimal("1250.00")]
+
+
+def test_cli_potwierdzenie_innego_kosztu_zapisuje_wiersz_a_bez_flagi_odmawia(spolka, tmp_path, capsys) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    conn.commit()
+    polecenie = [
+        "--config", str(tmp_path / "spolka" / "config.toml"), "cit", "roznica", "dodaj",
+        "--okres", str(okres_id), "--data", "2027-02-28", "--rodzaj", "nkup", "--kwota", "200,00",
+        "--opis", "Mandat zaksięgowany w kosztach", "--podstawa-prawna", _PODSTAWA_INNA,
+    ]
+    assert main(polecenie) == 1
+    assert "ODMOWA" in capsys.readouterr().out
+    assert _liczba_roznic(conn) == 0
+    assert main([*polecenie, "--inny-koszt-niz-limit-samochodu"]) == 0
+    assert _liczba_roznic(conn) == 1
