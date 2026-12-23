@@ -442,9 +442,18 @@ def test_baner_pokazuje_status_czynny_gdy_skonfigurowany(qtbot, tmp_path):
 _DZIS_SKRZYNKI = date(2026, 9, 20)
 
 
-def _baner_nieustalonego_statusu(qtbot, tmp_path, *, status_vat: str, przygotuj):
+def _baner_nieustalonego_statusu(qtbot, tmp_path, monkeypatch, *, status_vat: str, przygotuj):
     """Baner ekranu VAT i JPK na świeżej bazie. `przygotuj(conn)` zasila bazę przed startem wątku.
-    Zwraca tekst banera, konfigurację i ścieżkę bazy, żeby test mógł zapytać skrzynkę."""
+    Zwraca tekst banera, konfigurację i ścieżkę bazy, żeby test mógł zapytać skrzynkę.
+
+    Okno liczy status na dziś z zegara, więc baner dostaje ten sam zamrożony dzień co Skrzynka w teście.
+    Bez tego test porównywałby dwa różne dni i zrobiłby się czerwony po zmianie roku."""
+    oryginal_status = polecenia.pobierz_status_vat_biezacy
+    monkeypatch.setattr(
+        polecenia,
+        "pobierz_status_vat_biezacy",
+        lambda cfg, conn, *, kontekst: oryginal_status(cfg, conn, kontekst=kontekst, dzisiaj=_DZIS_SKRZYNKI),
+    )
     cfg = _cfg(tmp_path, status_vat=status_vat)
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
@@ -480,16 +489,16 @@ def _pozycje_limitu_skrzynki(cfg, sciezka_bazy) -> list:
     return [p for p in wynik.pozycje if p.identyfikator.startswith("vat-limit")]
 
 
-def test_nieustalony_bez_przekroczenia_prosi_o_profil_i_nie_mowi_o_limicie(qtbot, tmp_path):
+def test_nieustalony_bez_przekroczenia_prosi_o_profil_i_nie_mowi_o_limicie(qtbot, tmp_path, monkeypatch):
     """Config bez statusu, profilu brak, sprzedaży brak: usługa nie wie, czym firma jest, ale niczego
     nie stwierdziła. Baner prosi o profil, a zdanie o przekroczeniu jest tylko warunkowe. Skrzynka nie ma
     pozycji limitu, więc nie ma czego wskazać."""
     tekst, cfg, sciezka = _baner_nieustalonego_statusu(
-        qtbot, tmp_path, status_vat="", przygotuj=lambda conn: None
+        qtbot, tmp_path, monkeypatch, status_vat="", przygotuj=lambda conn: None
     )
     assert "Status VAT firmy na dziś jest nieustalony" in tekst
-    assert "Uzupełnij profil podatkowy." in tekst
-    assert "Jeśli program stwierdził przekroczenie limitu zwolnienia, opis jest w Skrzynce pracy." in tekst
+    assert "Jeśli brakuje profilu podatkowego, uzupełnij go." in tekst
+    assert "sprawdź w Skrzynce pracy pozycje „Limit zwolnienia VAT”" in tekst
     assert "w dniu przekroczenia" not in tekst
     # Bez stwierdzonego przekroczenia Skrzynka nie ma pozycji o przekroczeniu (ani tej dla nieustalonej utraty).
     assert not [
@@ -498,18 +507,18 @@ def test_nieustalony_bez_przekroczenia_prosi_o_profil_i_nie_mowi_o_limicie(qtbot
     ]
 
 
-def test_nieustalony_z_przekroczeniem_wskazuje_pozycje_skrzynki(qtbot, tmp_path):
+def test_nieustalony_z_przekroczeniem_wskazuje_pozycje_skrzynki(qtbot, tmp_path, monkeypatch):
     """Config mówi „czynny”, ale żaden profil nie obejmuje dnia utraty, a sprzedaż 2026 przekracza limit
     (FV/2026/1 z 20.08.2026 na 200 000 zł). Limit po proporcji od 14.07.2026: 240 000 × 171 / 365 = 112 438,36 zł
     (171 dni od 14.07 do 31.12 włącznie, 365 dni roku), więc 200 000 zł go przekracza. Usługa stwierdziła
     przekroczenie, więc Skrzynka ma pozycję `vat-limit:2026`, a baner ją wskazuje. Status ten sam co bez
     przekroczenia, więc tekst też."""
     tekst, cfg, sciezka = _baner_nieustalonego_statusu(
-        qtbot, tmp_path, status_vat="czynny", przygotuj=_sprzedaz_przed_i_po_15_wrzesnia
+        qtbot, tmp_path, monkeypatch, status_vat="czynny", przygotuj=_sprzedaz_przed_i_po_15_wrzesnia
     )
     assert "Status VAT firmy na dziś jest nieustalony" in tekst
-    assert "Uzupełnij profil podatkowy." in tekst
-    assert "Jeśli program stwierdził przekroczenie limitu zwolnienia, opis jest w Skrzynce pracy." in tekst
+    assert "Jeśli brakuje profilu podatkowego, uzupełnij go." in tekst
+    assert "sprawdź w Skrzynce pracy pozycje „Limit zwolnienia VAT”" in tekst
     pozycja = next(p for p in _pozycje_limitu_skrzynki(cfg, sciezka) if p.identyfikator == "vat-limit:2026")
     assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
 

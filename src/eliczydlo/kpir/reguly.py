@@ -26,7 +26,7 @@ from typing import cast, get_args
 
 from eliczydlo.bledy import KpirError
 from eliczydlo.core import db
-from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
+from eliczydlo.core.kwoty import forma_liczebnika, formatuj_kwote, formatuj_procent
 from eliczydlo.kpir.kolumny import KOLUMNY_KOSZTU
 from eliczydlo.kpir.model import PROG_SRODKA_TRWALEGO
 from eliczydlo.rejestr_vat.model import (
@@ -101,6 +101,16 @@ def informacja_vat_w_wartosci_poczatkowej(vat_nieodliczony: Decimal) -> str:
     )
 
 
+#: Odmiana „jednakowych decyzji” dla liczby 1 / 2–4 / 5 i więcej. Okno, strona i CLI biorą ją stąd,
+#: żeby nie było trzech kopii tej samej tabelki form.
+_FORMY_JEDNAKOWEJ_DECYZJI = ("jednakowa decyzja", "jednakowe decyzje", "jednakowych decyzji")
+
+
+def jednakowe_decyzje(n: int) -> str:
+    """Liczba razem z rzeczownikiem: „1 jednakowa decyzja”, „3 jednakowe decyzje”, „5 jednakowych decyzji”."""
+    return f"{n} {forma_liczebnika(n, _FORMY_JEDNAKOWEJ_DECYZJI)}"
+
+
 def zdanie_propozycji(propozycja: PropozycjaReguly) -> str:
     """Propozycja reguły z gotowym poleceniem zapisu. Jeden tekst dla CLI,
     okna i strony. Decyzję podejmuje użytkownik; program niczego nie zapisuje sam."""
@@ -123,7 +133,7 @@ def zdanie_propozycji(propozycja: PropozycjaReguly) -> str:
         propozycja.podstawa_czesciowego,
     )
     return (
-        f"PROPOZYCJA: {propozycja.liczba_decyzji} jednakowych decyzji dla NIP "
+        f"PROPOZYCJA: {jednakowe_decyzje(propozycja.liczba_decyzji)} dla NIP "
         f"{propozycja.sprzedawca_nip} ({opis}). Zapisać regułę (podpowie przy "
         f"kolejnych fakturach tego sprzedawcy): {polecenie}"
     )

@@ -440,6 +440,19 @@ def test_zaksieguj_zakup_bez_progu_w_configu_nie_proponuje(conn, tmp_path):
     assert wynik.propozycja_reguly is None
 
 
+def test_jednakowe_decyzje_odmieniaja_liczbe_dla_okna_strony_i_cli():
+    # Ta sama odmiana idzie do nagłówka okna, zdania na stronie, CLI i zdania propozycji. 2 i 22 wpadają w drugą klasę,
+    # 12 i 14 w trzecią.
+    assert [kpir_reguly.jednakowe_decyzje(n) for n in (1, 2, 4, 5, 12, 22)] == [
+        "1 jednakowa decyzja",
+        "2 jednakowe decyzje",
+        "4 jednakowe decyzje",
+        "5 jednakowych decyzji",
+        "12 jednakowych decyzji",
+        "22 jednakowe decyzje",
+    ]
+
+
 def test_prog_reguly_zakupu_odczyt_configu(tmp_path):
     dane = {"sciezki": {}}
 

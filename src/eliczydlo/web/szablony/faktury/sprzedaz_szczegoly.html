@@ -18,7 +18,7 @@
 
 <section>
   <h3>Wyślij e-mailem</h3>
-  <p class="przytlumiony">List z kompletem PDF+XML idzie przez kolejkę workera; odmowy (szkic, odrzucona przez KSeF, brak plików lub hasła SMTP) pokażą się tu po sprawdzeniu stanu zadania.</p>
+  <p class="przytlumiony">List z kompletem PDF+XML wysyła się w tle; odmowy (szkic, odrzucona przez KSeF, brak plików lub hasła SMTP) pokażą się tu po sprawdzeniu stanu zadania.</p>
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/email" hx-post="/faktury-sprzedaz/{{ f.id }}/email" hx-target="#wynik-email">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_email }}">
@@ -146,7 +146,7 @@
 {% if f.bez_kursu %}
 <section>
   <h3>Uzupełnij kurs</h3>
-  <p class="przytlumiony">Usługa okresowa w walucie wystawiona przed końcem okresu nie ma kursu KPiR. Po końcu okresu kurs z NBP pobiera worker, a potem „Dokończ księgowanie” dopisuje wpis do KPiR.</p>
+  <p class="przytlumiony">Usługa okresowa w walucie wystawiona przed końcem okresu nie ma kursu KPiR. Po końcu okresu kurs z NBP pobiera się w tle, a potem „Dokończ księgowanie” dopisuje wpis do KPiR.</p>
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/kurs" hx-post="/faktury-sprzedaz/{{ f.id }}/kurs" hx-target="#wynik-kurs">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kurs }}">

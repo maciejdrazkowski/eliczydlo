@@ -100,10 +100,7 @@ _BANER_VAT = {
     "Zwolnienie z VAT straciło moc od dnia przekroczenia limitu, a VAT-R nie była zgłoszona "
     "przed tym dniem (art. 96 ust. 5 pkt 2). Od tego dnia obowiązuje VAT. Szczegóły są w Skrzynce pracy."
     ),
-    "nieustalony": (
-    "Status VAT firmy na dziś jest nieustalony: program nie wie, czy firma jest czynnym podatnikiem VAT. "
-    "Uzupełnij profil podatkowy. Jeśli program stwierdził przekroczenie limitu zwolnienia, opis jest w Skrzynce pracy."
-    ),
+    "nieustalony": podatki_profil.TEKST_STATUS_NIEUSTALONY_FIRMY,
 }
 #: Statusy, przy których wysyłka JPK_V7M dotyczy firmy. `utrata` i `nieustalony`
 #: nie blokują wysyłki: od dnia utraty VAT obowiązuje z mocy ustawy, a przy
@@ -114,6 +111,14 @@ _BANER_VAT_INNY = (
     "że VAT nie jest naliczany — nie dlatego, że nie było sprzedaży."
 )
 NIE_DOTYCZY_WYSYLKI = podatki_profil.TEKST_VAT_NIE_DOTYCZY
+
+
+def _baner_vat(status: str, cfg: Konfiguracja) -> str:
+    """Baner statusu VAT. Nieustalony status spółki ma radę o kartotece statusu VAT (jej status nie bierze się
+    z profilu), firmy o profilu albo Skrzynce. Te same teksty co okno."""
+    if status == "nieustalony" and prowadzi_ksiegi_handlowe(cfg):
+        return podatki_profil.TEKST_STATUS_NIEUSTALONY_SPOLKI
+    return _BANER_VAT.get(status, _BANER_VAT_INNY)
 
 
 def _brak_metody_wysylki(cfg: Konfiguracja) -> str:
@@ -239,7 +244,7 @@ def _widok(
         "sciezka_zapisu": sciezka_zapisu,
         "ostrzezenie_pliku": ostrzezenie_pliku,
         "status_vat": status,
-        "baner": _BANER_VAT.get(status, _BANER_VAT_INNY),
+        "baner": _baner_vat(status, kon.cfg),
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
         "nie_dotyczy_wysylki": NIE_DOTYCZY_WYSYLKI,
         "brak_metody": _brak_metody_wysylki(kon.cfg),

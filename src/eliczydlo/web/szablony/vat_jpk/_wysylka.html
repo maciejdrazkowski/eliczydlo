@@ -1,6 +1,6 @@
 {% from "wspolne/makra.html" import formularz_wgrywania, komunikat with context %}
 {#- Wysyłka JPK_V7M: tylko dla czynnego podatnika VAT. Zlecenie trafia do kolejki, sieć ma worker. -#}
-<p>Bramka JPK (e-Dokumenty MF): <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i idzie przez kolejkę workera.</p>
+<p>Bramka JPK (e-Dokumenty MF): <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i wykonuje się w tle.</p>
 {% if zapisany_plik %}
 <section id="zapisany-plik-v7m">
   <p>Zapisany plik za {{ okres }}: wygenerowano {{ zapisany_plik.data_wytworzenia }}. Wysyłka pośle ten plik. Gdy jego kwoty nie zgadzają się z bieżącą ewidencją, program odmówi i nic nie wyśle.</p>

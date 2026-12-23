@@ -29,9 +29,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import forma_liczebnika
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_vat_kasowy import ZaplataKasowaDialog
@@ -67,7 +66,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
-from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, opis_decyzji
+from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, jednakowe_decyzje, opis_decyzji
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.vat_rr import (
     WierszRolnika,
@@ -180,12 +179,10 @@ _KOLUMNY_RR = ("Numer", "Wystawiona", "Rolnik", "Netto", "Zwrot", "Brutto", "Zap
 
 
 def tytul_propozycji_regul(prog: int | None) -> str:
-    """Nagłówek tabeli propozycji. Liczba po dwukropku stoi w mianowniku, więc odmiana to:
-    1 „jednakowa decyzja”, 2–4 „jednakowe decyzje”, 5 i więcej „jednakowych decyzji”."""
+    """Nagłówek tabeli propozycji. Liczba po dwukropku stoi w mianowniku, więc odmiana jest w `jednakowe_decyzje`."""
     if prog is None:
         return "Propozycje reguł (wyłączone: brak progu w config.toml)"
-    formy = ("jednakowa decyzja", "jednakowe decyzje", "jednakowych decyzji")
-    return f"Propozycje reguł (próg: {prog} {forma_liczebnika(prog, formy)})"
+    return f"Propozycje reguł (próg: {jednakowe_decyzje(prog)})"
 
 
 _ETYKIETA_COFNIJ = "Jednak księguję"
@@ -532,6 +529,17 @@ class EkranFakturyZakupu(QWidget):
         uklad_panelu.addLayout(pasek_rr)
         return panel
 
+    def _tytul_propozycji_regul(self) -> str:
+        """Nagłówek propozycji. Spółka nie ma tego panelu, więc progu nie czyta. Błędny próg w configu nie
+        zatrzymuje budowy okna: treść odmowy idzie w nagłówek, a odczyt propozycji zgłasza ten sam błąd."""
+        if self._ksiegi_handlowe:
+            return "Propozycje reguł"
+        try:
+            prog = self._cfg.prog_reguly_zakupu
+        except KonfiguracjaError as e:
+            return f"Propozycje reguł wyłączone, bo {e}"
+        return tytul_propozycji_regul(prog)
+
     def _buduj_panel_regul(self) -> QWidget:
         """Panel reguł księgowania zakupu (migracja 0061): tabela reguł
         z usuwaniem i ręcznym dodaniem, tabela propozycji (pojawiają się,
@@ -559,7 +567,8 @@ class EkranFakturyZakupu(QWidget):
         pasek_regul.addWidget(self._przycisk_regula_usun)
         pasek_regul.addStretch()
 
-        tytul_propozycji = QLabel(tytul_propozycji_regul(self._cfg.prog_reguly_zakupu))
+        tytul_propozycji = QLabel(self._tytul_propozycji_regul())
+        tytul_propozycji.setWordWrap(True)
         self._tabela_propozycji = QTableWidget(0, len(_KOLUMNY_PROPOZYCJI_REGUL))
         self._tabela_propozycji.setHorizontalHeaderLabels(_KOLUMNY_PROPOZYCJI_REGUL)
         self._tabela_propozycji.setMinimumHeight(200)
@@ -1784,7 +1793,7 @@ class EkranFakturyZakupu(QWidget):
         pytanie = QMessageBox(self)
         pytanie.setWindowTitle("Propozycja reguły księgowania zakupu")
         pytanie.setText(
-            f"{p.liczba_decyzji} jednakowych decyzji księgowania dla NIP "
+            f"{jednakowe_decyzje(p.liczba_decyzji)} księgowania dla NIP "
             f"{p.sprzedawca_nip} ({opis_decyzji(p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly, p.podstawa_czesciowego)}).\n\n"
             "Zapisać regułę? Podpowie te wartości przy kolejnych fakturach "
             "tego sprzedawcy (i nigdy nie księguje sama)."

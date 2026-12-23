@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.klienci import polecenia
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN
 
@@ -92,6 +93,18 @@ def test_bez_kartoteki_strona_mowi_ze_obowiazuje_status_z_configu(klient, csrf_s
         in strona
     )
     assert "Status VAT na dziś: niezarejestrowany." in strona
+
+
+def test_strona_spolki_ze_statusem_nieustalonym_mowi_to_samo_co_okno(klient, monkeypatch):
+    """Spółka bez wpisu obejmującego dziś: baner ma ten sam tekst co okno i odsyła do kartoteki statusu VAT spółki,
+    która leży na tej stronie. Rady o profilu podatkowym spółka nie dostaje, bo tego ekranu nie ma."""
+    monkeypatch.setattr(polecenia, "pobierz_status_vat_biezacy", lambda *a, **k: "nieustalony")
+
+    strona = klient.get("/vat-jpk").text
+
+    assert "Status VAT spółki jest nieustalony" in strona
+    assert "„Kartotekę statusu VAT spółki” niżej na tym ekranie." in strona
+    assert "Jeśli brakuje profilu podatkowego, uzupełnij go." not in strona
 
 
 def test_formularz_statusu_ma_wymagane_przelaczniki(klient, csrf_sesji):

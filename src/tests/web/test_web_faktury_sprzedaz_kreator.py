@@ -266,6 +266,37 @@ def test_kreator_opisuje_prace_w_tle_zamiast_nazwy_procesu():
     assert "Pobranie wykonuje się w tle, bo strona nie ma łączności z NBP." in kreator
 
 
+#: Szablony strony, w których tekst dla właściciela nie nazywa procesu „worker”. Komentarze Jinja zostają w plikach,
+#: więc test zdejmuje je przed szukaniem.
+@pytest.mark.parametrize(
+    "szablon",
+    [
+        "faktury/kreator.html",
+        "faktury/kreator_podsumowanie.html",
+        "faktury/zakup.html",
+        "faktury/zakup_szczegoly.html",
+        "faktury/proby.html",
+        "faktury/plany.html",
+        "faktury/sprzedaz_szczegoly.html",
+        "kontrahenci/lista.html",
+        "vat_jpk/_wysylka.html",
+        "vat_jpk/_wysylka_v7k.html",
+        "centrum/backup.html",
+        "zamkniecia/strona.html",
+        "podsumowanie_miesiaca/podsumowanie.html",
+    ],
+)
+def test_szablony_nie_nazywaja_procesu_worker_w_tekscie(szablon):
+    import re
+    from pathlib import Path
+
+    import eliczydlo.web as pakiet_web
+
+    tekst = (Path(pakiet_web.__file__).parent / "szablony" / szablon).read_text(encoding="utf-8")
+    bez_komentarzy = re.sub(r"\{#.*?#\}", "", tekst, flags=re.DOTALL)
+    assert "worker" not in bez_komentarzy.lower(), szablon
+
+
 @DWA_TORY
 def test_kurs_nbp_przyciski_odswiezaja_token_po_odpowiedzi(klient, csrf_sesji, forma_prawna):
     """Oba przyciski kursu NBP idą z jednym polem `token_kurs_nbp`. Po odpowiedzi ui.js daje nowy token

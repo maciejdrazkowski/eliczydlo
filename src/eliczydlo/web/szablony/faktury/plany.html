@@ -109,7 +109,7 @@
     <form method="post" action="/faktury-sprzedaz/plany/{{ p.id }}/wystaw" hx-post="/faktury-sprzedaz/plany/{{ p.id }}/wystaw" hx-target="#wystawienie-{{ p.id }}" class="nieodwracalne">
       <h4>Wystaw i wyślij</h4>
       <p>Wysyłka idzie do KSeF w środowisku <strong>{{ p.srodowisko }}</strong>
-      przez worker; numer rezerwuje dopiero worker.</p>
+      przez pracę w tle; numer rezerwuje dopiero ta praca.</p>
       <label for="data-wystawienia-{{ p.id }}">Data wystawienia (RRRR-MM-DD; wymagana, gdy plan ma datę inną niż dziś)</label>
       <input type="text" id="data-wystawienia-{{ p.id }}" name="data_wystawienia" autocomplete="off" placeholder="{{ p.data_wystawienia }}">
       <label for="data-sprzedazy-{{ p.id }}">Data sprzedaży: RRRR-MM-DD; puste = data z planu. Ta data decyduje o przychodzie PIT i okresie VAT.</label>
