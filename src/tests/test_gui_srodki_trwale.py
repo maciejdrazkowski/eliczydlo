@@ -1240,6 +1240,7 @@ def _plan_naprawy_fikcyjny(*, naprawy: tuple = (), tekst: str = "Plan z usługi.
         decyzje=(),
         zamkniete=(),
         bez_reguly=(),
+        reczne=(),
         kod="0123456789ab",
         dane={},
         tekst=tekst,
@@ -1259,7 +1260,7 @@ def test_naprawa_limitu_przycisk_jest_tylko_w_spolce(qtbot, tmp_path):
 
 
 def _skladnik_z_odpisem_bez_nkup(cfg, conn, *, bez_napedu: bool = False) -> int:
-    """Spółka z okresem 2027, planem kont i osobą odpowiedzialną. Składnik KWŚT 741 za 300 000 zł, stawka 20 %,
+    """Spółka z okresem 2027, planem kont i osobą odpowiedzialną. Składnik KŚT 741 za 300 000 zł, stawka 20 %,
     napęd elektryczny, odpis lutego 2027 zaksięgowany z nkup, a nkup usuwa się wprost, jak przy odpisie sprzed napędu.
     Ręcznie: rata 300 000 × 0,20 / 12 = 5 000 zł; udział 225 000 / 300 000 = 0,75; koszt 3 750 zł; nkup 1 250 zł.
     `bez_napedu` zdejmuje napęd i odpowiedź o samochodzie osobowym."""
@@ -1279,6 +1280,9 @@ def _skladnik_z_odpisem_bez_nkup(cfg, conn, *, bez_napedu: bool = False) -> int:
         wartosc_poczatkowa=parsuj_kwote("300000"),
         stawka_amortyzacji_roczna=parsuj_procent("20"),
         kategoria_samochodu=None,
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn, kontekst=kontekst, srodek_trwaly_id=srodek, stawka=Decimal("0.20")
     )
     uslugi_ksiegi.ustaw_dane_samochodu(
         conn, kontekst=kontekst, srodek_trwaly_id=srodek, emisja_co2=None, naped="elektryczny"
@@ -1319,7 +1323,7 @@ def test_podglad_naprawy_pokazuje_tekst_uslugi_a_anulowanie_nic_nie_zapisuje(
 
         monkeypatch.setattr(dialogi_modul.NaprawaLimituDialog, "exec", _anuluj)
         ekran._przycisk_naprawa.click()
-        qtbot.waitUntil(lambda: pokazane, timeout=5000)
+        qtbot.waitUntil(lambda: bool(pokazane), timeout=5000)
 
         assert pokazane == [oczekiwany]
         assert "Do naprawy programem" in oczekiwany
@@ -1341,7 +1345,7 @@ def test_zatwierdzenie_naprawy_zapisuje_nkup_z_podgladu_na_bazie(qtbot, tmp_path
             lambda *a, **k: komunikaty.append(a),
         )
         ekran._przycisk_naprawa.click()
-        qtbot.waitUntil(lambda: komunikaty, timeout=5000)
+        qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
 
         assert komunikaty[0][1] == "Naprawa limitu zapisana"
         dekret = watek.conn.execute(
@@ -1365,7 +1369,7 @@ def test_odmowa_podgladu_zdejmuje_zaslone(qtbot, tmp_path, pomost_zadan, monkeyp
         bledy = []
         monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda okno, wyjatek: bledy.append(wyjatek))
         ekran._przycisk_naprawa.click()
-        qtbot.waitUntil(lambda: bledy, timeout=5000)
+        qtbot.waitUntil(lambda: bool(bledy), timeout=5000)
 
         assert bledy[0].kod == "ksiegi.naped_brak"
         assert ekran._przycisk_naprawa.isEnabled()
@@ -1393,7 +1397,7 @@ def test_odmowa_zatwierdzenia_zdejmuje_zaslone_i_nic_nie_zapisuje(qtbot, tmp_pat
         bledy = []
         monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda okno, wyjatek: bledy.append(wyjatek))
         ekran._przycisk_naprawa.click()
-        qtbot.waitUntil(lambda: bledy, timeout=5000)
+        qtbot.waitUntil(lambda: bool(bledy), timeout=5000)
 
         assert bledy[0].kod == "ksiegi.naprawa_pusta"
         assert ekran._przycisk_naprawa.isEnabled()
