@@ -1398,6 +1398,11 @@ def test_mapa_celow_okna_obejmuje_wszystkie_etykiety_uslug():
     assert sorted(emitowane - mapowane) == []
 
 
+def test_korespondencja_prowadzi_do_ekranu_korespondencji():
+    """Ta sama etykieta celu co w `web.trasy.skrzynka.CELE_SKRZYNKI`, którą sprawdza `test_uslugi_skrzynka_korespondencja.py`."""
+    assert okno_glowne._CELE_SKRZYNKI["Korespondencja z urzędem"] == "korespondencja_urzedu"
+
+
 def test_ogloszenie_likwidacji_wola_usluge(qtbot, monkeypatch, watek_gotowy):
     """„Wpisz datę ogłoszenia” przekazuje dzień do tej samej funkcji co CLI i strona
     (`klienci.polecenia.wpisz_ogloszenie_likwidacji`)."""

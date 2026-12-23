@@ -17,6 +17,7 @@ from decimal import Decimal
 import pytest
 
 pytest.importorskip("PySide6", reason="test okna wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
 
 from PySide6.QtCore import Qt  # noqa: E402
 

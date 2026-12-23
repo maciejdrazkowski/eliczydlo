@@ -160,9 +160,9 @@ def test_wezwanie_z_odpowiedzia_nie_ma_pozycji(cfg, conn):
     assert not [k for k in _pozycje(cfg, conn, dzisiaj=date(2027, 3, 18)) if k.endswith(":odpowiedz")]
 
 
-def test_cel_nawigacji_korespondencji_ma_ekran_w_oknie_i_na_stronie(cfg, conn):
-    # Pozycje Skrzynki z korespondencji mają cel „Korespondencja z urzędem”. Gdy słownik okna albo strony
-    # nie zna tej etykiety, przycisk jest włączony i po kliknięciu nic się nie dzieje (uwagi KORESP-3#4 i KORESP-4#1).
+def test_cel_nawigacji_korespondencji_ma_ekran_na_stronie(cfg, conn):
+    # Pozycje Skrzynki z korespondencji mają cel „Korespondencja z urzędem”. Słownik okna sprawdza
+    # `test_gui_skrzynka.py`, bo wymaga PySide6. Gdy słownik nie zna tej etykiety, przycisk jest włączony i po kliknięciu nic się nie dzieje (uwagi KORESP-3#4 i KORESP-4#1).
     uslugi_ordynacja.zapisz_interpretacje(conn, kontekst_testowy(), znak="DKIS-1", zakres="x", data_zlozenia="2027-01-15")
     uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd",
                                          znak="WSO.1", sposob="bezposrednio", data_zdarzenia="2027-03-10",
@@ -174,11 +174,6 @@ def test_cel_nawigacji_korespondencji_ma_ekran_w_oknie_i_na_stronie(cfg, conn):
     from eliczydlo.web.trasy.skrzynka import CELE_SKRZYNKI
 
     assert CELE_SKRZYNKI["Korespondencja z urzędem"] == "korespondencja_urzedu"
-
-    pytest.importorskip("PySide6")
-    from eliczydlo.gui.okno_glowne import _CELE_SKRZYNKI
-
-    assert _CELE_SKRZYNKI["Korespondencja z urzędem"] == "korespondencja_urzedu"
 
 
 def test_odpowiedz_elektroniczna_bez_dowodu_nie_zdejmuje_terminu(cfg, conn):

@@ -447,6 +447,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "próg nadpłaty z art. 81 § 2b Ordynacji podatkowej jako napis przy polu uzasadnienia korekty "
         "(okno i strona); tylko odczyt. Odmowę przy zapisie korekty liczy się z tego samego klucza rejestru"
     ),
+    ("eliczydlo.uslugi.ksiegi", "przypis_formularza_napedu"): (
+        "zdanie nad formularzem napędu samochodu na karcie składnika (strona); tylko odczyt, "
+        "zapis napędu idzie przez `ksiegi amortyzacja samochod`"
+    ),
     ("eliczydlo.uslugi.dywidenda", "stan_ryczaltu"): (
         "kartoteka CIT na dzień wypłaty i pola podziału z ryczałtu do wyboru w formularzu dywidendy "
         "w oknie; tylko odczyt, zapis dywidendy idzie przez `place dywidenda`"

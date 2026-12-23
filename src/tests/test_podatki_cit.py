@@ -815,8 +815,8 @@ def test_wynik_rachunkowy_po_zamknieciu_rowna_sie_wynikowi_przed_zamknieciem(spo
 
 def test_zamkniety_okres_nie_przyjmuje_nowej_korekty(spolka) -> None:
     """Dochód roku zamkniętego wszedł do zeznania; korekta dopisana po
-    fakcie zmieniałaby liczbę już złożoną. Pilnuje tego WYZWALACZ
-    migracji 0037, nie warstwa usług — więc test wchodzi też surowym
+    fakcie zmieniałaby liczbę już złożoną. Usługa odmawia zdaniem, a ostatnią
+    linią jest WYZWALACZ migracji 0037, więc test wchodzi też surowym
     SQL-em, którego Python nie widzi."""
     cfg, conn, okres_id, srodek_id = spolka
     nkup_id, _ = _wpisz_roznice(conn, okres_id)
@@ -825,7 +825,8 @@ def test_zamkniety_okres_nie_przyjmuje_nowej_korekty(spolka) -> None:
         conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id
     )
 
-    with pytest.raises(sqlite3.IntegrityError):
+    przed = conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.zapisz_roznice(
             conn,
             kontekst=kontekst_testowy("korekta po zamknięciu"),
@@ -836,6 +837,15 @@ def test_zamkniety_okres_nie_przyjmuje_nowej_korekty(spolka) -> None:
             opis="Dopisana po zamknięciu",
             podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
         )
+    assert blad.value.kod == "podatki.cit_roznica_okres_zamkniety"
+    # Kopia istniejącego wiersza spełnia pozostałe warunki tabeli, więc zatrzymuje ją tylko wyzwalacz.
+    with pytest.raises(sqlite3.IntegrityError, match="zamkni"):
+        conn.execute(
+            "INSERT INTO roznica_podatkowa (okres_id, data_ujecia, rodzaj, kwota_grosze, opis, podstawa_prawna) "
+            "SELECT okres_id, data_ujecia, rodzaj, kwota_grosze, opis, podstawa_prawna FROM roznica_podatkowa WHERE id = ?",
+            (nkup_id,),
+        )
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == przed
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("DELETE FROM roznica_podatkowa WHERE id = ?", (nkup_id,))
     conn.rollback()
