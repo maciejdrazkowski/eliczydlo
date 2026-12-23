@@ -3425,7 +3425,7 @@ def test_zaliczka_z_p6_w_grudniu_liczy_okres_vat_z_wykonania(
 def test_zaliczka_bez_daty_wykonania_po_wycofaniu_dostaje_okres_z_p6(
     spolka_2026: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
 ) -> None:
-    """N5 recenzji RecPo09. Zaliczka wystawiona 25.11.2026 z P_6 = 10.12.2026. Stan sprzed wydania: wiersz rejestru ma okres
+    """Zaliczka wystawiona 25.11.2026 z P_6 = 10.12.2026. Stan sprzed wydania: wiersz rejestru ma okres
     z daty wystawienia (2026-11), a `data_wykonania` jest pusta. Droga naprawy: storno dekretu, `ksiegi dekret wycofaj-vat`,
     ponowne zadekretowanie. Zadekretowanie utrwala datę z P_6 przed zapisem wiersza, więc okres wiersza to 2026-12."""
     cfg, conn = spolka_2026
