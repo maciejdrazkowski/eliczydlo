@@ -162,7 +162,7 @@ brak_pracodawcow = false
 # configu, zanim plik DRA powstanie).
 # producent_programu = "kowalski.example"
 
-# DO UZUPEŁNIENIA przy wdrożeniu — nazwa skrócona płatnika tak, jak figuruje w ePpłatniku (do 31 znaków).
+# DO UZUPEŁNIENIA przy wdrożeniu — nazwa skrócona płatnika tak, jak figuruje w ePłatniku (do 31 znaków).
 # Wymaga jej każda DRA i RCA (II.p6), także JDG bez pracowników. Pusta wartość to odmowa, nie domyślna nazwa.
 nazwa_skrocona_platnika = ""
 
