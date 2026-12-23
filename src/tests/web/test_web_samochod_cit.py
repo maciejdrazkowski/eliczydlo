@@ -314,4 +314,5 @@ def test_numer_dekretu_razem_z_potwierdzeniem_na_stronie_odmawia_409(
     )
     assert odp.status_code == 409
     assert "wykluczają się" in html.unescape(odp.text)
+    assert "odznacz pole „To inny koszt niż limit odpisu samochodu”" in html.unescape(odp.text)
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa") == 0

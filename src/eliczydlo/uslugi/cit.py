@@ -266,40 +266,53 @@ def zapisz_nkup_bez_dra(
     )
 
 
-#: Ile dekretów odpisów odmowa wymienia z numerem i miesiącem; reszta idzie liczbą, żeby zdanie nie rosło z każdym miesiącem.
+#: Ile dekretów odpisów odmowa wymienia z numerem, miesiącem i nazwą składnika. Reszta idzie liczbą,
+#: żeby zdanie nie rosło z każdym miesiącem.
 _ILE_DEKRETOW_ODPISU_W_ODMOWIE = 5
 
 
-def _dekrety_odpisow_samochodu(conn: sqlite3.Connection, okres_id: int) -> list[tuple[int, str]]:
-    """Dekrety odpisów samochodu osobowego okresu z miesiącem odpisu, od najwcześniejszego. Dekret stornowany i storno
-    odpadają, bo po stornie odpisu w księgach go nie ma. Rodzaj składnika sprawdza `_dekret_odpisu_samochodu_osobowego`."""
+def _dekrety_odpisow_samochodu(
+    conn: sqlite3.Connection, okres_id: int, data_ujecia: date
+) -> list[tuple[int, str, str]]:
+    """Dekrety odpisów samochodu osobowego okresu jako (numer dekretu, miesiąc odpisu, nazwa składnika).
+    Dekret stornowany i storno odpadają, bo po stornie odpisu w księgach go nie ma. Rodzaj składnika sprawdza
+    `_dekret_odpisu_samochodu_osobowego`. Kolejność: najpierw odpisy z miesiąca daty ujęcia, potem najnowsze."""
     wiersze = conn.execute(
-        "SELECT DISTINCT o.dekret_id, o.miesiac FROM odpis_amortyzacyjny o "
+        "SELECT DISTINCT o.dekret_id, o.miesiac, s.nazwa FROM odpis_amortyzacyjny o "
+        "JOIN srodek_trwaly s ON s.id = o.srodek_trwaly_id "
         "JOIN dekret d ON d.id = o.dekret_id "
-        "WHERE d.okres_id = ? AND d.status <> 'stornowany' AND d.storno_do_dekretu_id IS NULL "
-        "ORDER BY o.miesiac, o.dekret_id",
+        "WHERE d.okres_id = ? AND d.status <> 'stornowany' AND d.storno_do_dekretu_id IS NULL",
         (okres_id,),
     ).fetchall()
-    return [
-        (int(dekret_id), str(miesiac))
-        for dekret_id, miesiac in wiersze
+    odpisy = [
+        (int(dekret_id), str(miesiac), str(nazwa))
+        for dekret_id, miesiac, nazwa in wiersze
         if _dekret_odpisu_samochodu_osobowego(conn, int(dekret_id))
     ]
+    najnowsze = sorted(odpisy, key=lambda o: (o[1], o[0]), reverse=True)
+    # Sortowanie jest stabilne: odpisy z miesiąca daty ujęcia idą przed resztą,
+    # a w obu grupach zostaje kolejność najnowszych.
+    return sorted(najnowsze, key=lambda o: o[1] != data_ujecia.strftime("%Y-%m"))
 
 
-def _wymien_odpisy(odpisy: list[tuple[int, str]]) -> str:
-    """Numery dekretów odpisów z miesiącami. Przy wielu pierwsze kilka, a liczba reszty."""
-    pokazane = ", ".join(
-        f"nr {dekret_id} ({miesiac})" for dekret_id, miesiac in odpisy[:_ILE_DEKRETOW_ODPISU_W_ODMOWIE]
+def _wymien_odpisy(odpisy: list[tuple[int, str, str]]) -> str:
+    """Numery dekretów odpisów z miesiącem i nazwą składnika, najwyżej `_ILE_DEKRETOW_ODPISU_W_ODMOWIE`.
+    Reszta idzie liczbą i wskazaniem, gdzie jej szukać."""
+    pokazane = "; ".join(
+        f"nr {dekret_id} ({miesiac}, {nazwa})"
+        for dekret_id, miesiac, nazwa in odpisy[:_ILE_DEKRETOW_ODPISU_W_ODMOWIE]
     )
     reszta = len(odpisy) - _ILE_DEKRETOW_ODPISU_W_ODMOWIE
     if reszta > 0:
-        pokazane += f" i {reszta} innych"
+        pokazane += (
+            f" i jeszcze {reszta}. Pozostałe są na karcie składnika w ekranie „Środki trwałe” "
+            "i w ekranie „Dziennik” (Księgowość)"
+        )
     return pokazane
 
 
 def _sprawdz_nkup_bez_dekretu(
-    conn: sqlite3.Connection, *, okres_id: int, podstawa_prawna: str, inny_koszt: bool
+    conn: sqlite3.Connection, *, okres_id: int, data_ujecia: date, podstawa_prawna: str, inny_koszt: bool
 ) -> None:
     """Ręczny nkup bez numeru dekretu i bez DRA. Limit odpisu bez dekretu nie ma do czego się wiązać, a w okresie
     z odpisem samochodu osobowego program nie zgaduje po opisie, czy wpis jest kosztem tego odpisu."""
@@ -309,16 +322,9 @@ def _sprawdz_nkup_bez_dekretu(
             "Bez numeru program nie wie, którego odpisu dotyczy limit, więc nic nie zapisuje.",
             kod="cit.roznica",
         )
-    odpisy = _dekrety_odpisow_samochodu(conn, okres_id)
-    if not odpisy:
-        if inny_koszt:
-            raise NieprawidloweDaneError(
-                "W tym okresie obrotowym nie ma odpisu samochodu osobowego, więc nie ma czego potwierdzać. "
-                "Flagę `--inny-koszt-niz-limit-samochodu` pomiń.",
-                kod="cit.roznica",
-            )
-        return
-    if inny_koszt:
+    odpisy = _dekrety_odpisow_samochodu(conn, okres_id, data_ujecia)
+    # Bez odpisu w okresie nie ma pytania, a potwierdzenie innego kosztu zapisuje się w dzienniku jak każde inne.
+    if not odpisy or inny_koszt:
         return
     raise NieprawidloweDaneError(
         f"Dekrety odpisów samochodu osobowego w tym okresie: {_wymien_odpisy(odpisy)}. Program nie rozstrzyga nkup "
@@ -338,30 +344,33 @@ def sprawdz_dekret_reczny(
     podstawa_prawna: str,
     dra: bool,
     inny_koszt_niz_limit_samochodu: bool,
+    data_ujecia: date,
 ) -> None:
     """Odmowa ręcznej korekty, zanim cokolwiek trafi do ewidencji. Są dwie drogi.
 
-    Z numerem dekretu: numer dotyczy wyłącznie nkup z odpisu samochodu, więc przy innym rodzaju odmawia. Dekret musi
-    istnieć, nie może być stornowany ani sam stornem, musi należeć do podanego okresu. Gdy dekret jest odpisem samochodu
-    osobowego (także takiego, którego napęd jeszcze nie znamy), przyjmuje jeden nkup: drugi, z tą samą albo inną
-    podstawą, dodałby koszt ponad limit drugi raz.
+    Z numerem dekretu: nkup musi wskazywać dekret odpisu samochodu osobowego (także takiego, którego napęd jeszcze nie
+    znamy). Zwykły dekret, stornowany, storno, z innego okresu albo nieistniejący odmawiają. Dekret odpisu przyjmuje jeden
+    nkup: drugi, z tą samą albo inną podstawą, dodałby koszt ponad limit drugi raz.
 
     Bez numeru dekretu, dla ręcznego nkup bez DRA: podstawa limitu odmawia, a w okresie z odpisem samochodu osobowego
     program wymaga jawnej odpowiedzi, czy to koszt ponad limit (wtedy numer dekretu), czy inny koszt (wtedy potwierdzenie
-    `inny_koszt_niz_limit_samochodu`). Bez takiego odpisu w okresie nic się nie zmienia.
+    `inny_koszt_niz_limit_samochodu`). Bez takiego odpisu w okresie potwierdzenie jest przyjmowane i zapisywane w dzienniku.
 
     Potwierdzenie nie idzie razem z numerem dekretu, z innym rodzajem ani z DRA, bo sobie przeczy. Automatyczne ścieżki
-    (odpis, płace, DRA) tej funkcji nie wołają."""
+    (odpis, płace, DRA) tej funkcji nie wołają. `data_ujecia` decyduje, które odpisy odmowa wymienia najpierw."""
     if inny_koszt_niz_limit_samochodu and dekret_id is not None:
         raise NieprawidloweDaneError(
             "Numer dekretu odpisu i potwierdzenie innego kosztu wykluczają się: z numerem dekretu nkup jest limitem "
-            "odpisu, a potwierdzenie mówi, że to inny koszt. Wpisz jedno z nich.",
+            "odpisu, a potwierdzenie mówi, że to inny koszt. Wpisz jedno z nich: numer dekretu albo, dla innego kosztu, "
+            "odznacz pole „To inny koszt niż limit odpisu samochodu” (w CLI usuń flagę "
+            "`--inny-koszt-niz-limit-samochodu`).",
             kod="cit.roznica",
         )
     if inny_koszt_niz_limit_samochodu and (rodzaj != "nkup" or dra):
         raise NieprawidloweDaneError(
             "Potwierdzenie innego kosztu dotyczy wyłącznie ręcznego nkup bez DRA: tylko taki wpis może być kosztem "
-            "spoza limitu odpisu. Dla innego rodzaju albo okresu DRA tej flagi nie ustawiaj.",
+            "spoza limitu odpisu. Dla innego rodzaju albo okresu DRA odznacz pole „To inny koszt niż limit odpisu samochodu” "
+            "(w CLI usuń flagę `--inny-koszt-niz-limit-samochodu`).",
             kod="cit.roznica",
         )
     if dekret_id is None:
@@ -369,6 +378,7 @@ def sprawdz_dekret_reczny(
             _sprawdz_nkup_bez_dekretu(
                 conn,
                 okres_id=okres_id,
+                data_ujecia=data_ujecia,
                 podstawa_prawna=podstawa_prawna,
                 inny_koszt=inny_koszt_niz_limit_samochodu,
             )
@@ -396,7 +406,12 @@ def sprawdz_dekret_reczny(
             kod="cit.roznica",
         )
     if not _dekret_odpisu_samochodu_osobowego(conn, dekret_id):
-        return
+        raise NieprawidloweDaneError(
+            f"Dekret nr {dekret_id} nie jest odpisem samochodu osobowego, więc nkup nie ma do czego się wiązać. "
+            "Podaj numer dekretu odpisu albo wpisz koszt bez numeru dekretu; gdy w okresie jest odpis samochodu osobowego, "
+            f"{ksiegi_model.TEKST_POTWIERDZENIA_INNEGO_KOSZTU}.",
+            kod="cit.roznica",
+        )
     istniejacy = conn.execute(
         "SELECT id, kwota_grosze, podstawa_prawna FROM roznica_podatkowa "
         "WHERE dekret_id = ? AND rodzaj = 'nkup' ORDER BY id LIMIT 1",

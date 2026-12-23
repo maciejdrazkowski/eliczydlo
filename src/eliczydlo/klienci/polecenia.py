@@ -8304,6 +8304,7 @@ def dodaj_roznice_cit(
         podstawa_prawna=podstawa_prawna.strip(),
         dra=numer_dra is not None,
         inny_koszt_niz_limit_samochodu=inny_koszt_niz_limit_samochodu,
+        data_ujecia=data_ujecia,
     )
     if numer_dra is not None and rodzaj_roznicy != "nkup":
         raise NieprawidloweDaneError(
