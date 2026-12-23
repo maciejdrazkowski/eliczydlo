@@ -1865,6 +1865,53 @@ def test_odpis_stornowany_po_podgladzie_odmawia_zatwierdzenia_bez_zapisu(spolka)
     assert _nkupy(conn, okres_id) == []
 
 
+def test_naprawa_pomija_miesiac_z_odpisem_na_stornowanym_dekrecie(spolka) -> None:
+    # Odpisy lutego i marca bez nkup. Storno lutego zdejmuje jego wiersz odpisu, a wersja 0.1.0 tego wiersza nie zdejmowała,
+    # więc wiersz wstawiamy z powrotem wprost. Plan nie wymienia lutego w żadnej grupie, a marzec jest naprawiany.
+    # Marzec: rata 300 000 × 0,20 / 12 = 5 000 zł; elektryczny, limit 225 000 zł: udział 225 000 / 300 000 = 0,75,
+    # koszt 5 000 × 0,75 = 3 750 zł, nkup 5 000 − 3 750 = 1 250 zł.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    for miesiac in (_MIESIAC, "2027-03"):
+        _odpis_przed_napedem(conn, srodek_id, miesiac)
+    dekrety = _dekrety_odpisow(conn, srodek_id)
+    wiersz_0_1_0 = conn.execute(
+        "SELECT srodek_trwaly_id, miesiac, kwota, dekret_id FROM odpis_amortyzacyjny WHERE dekret_id = ?",
+        (dekrety[_MIESIAC],),
+    ).fetchone()
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu lutego"),
+        dekret_id=dekrety[_MIESIAC],
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="storno odpisu lutego",
+    )
+    assert _dekrety_odpisow(conn, srodek_id) == {"2027-03": dekrety["2027-03"]}
+    conn.execute(
+        "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota, dekret_id) VALUES (?, ?, ?, ?)",
+        tuple(wiersz_0_1_0),
+    )
+    conn.commit()
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    assert [o.miesiac for o in podglad.naprawy] == ["2027-03"]
+    assert podglad.decyzje == ()
+    assert podglad.zamkniete == ()
+    assert podglad.bez_reguly == ()
+    assert podglad.reczne == ()
+    assert "2027-02" not in podglad.tekst
+    assert [(o.miesiac, o.nkup) for o in podglad.naprawy] == [("2027-03", Decimal("1250.00"))]
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert wynik.usuniete == ()
+    assert [(miesiac, kwota) for _, miesiac, kwota in wynik.dopisane] == [("2027-03", Decimal("1250.00"))]
+    assert [(n.dekret_id, n.kwota) for n in _nkupy(conn, okres_id)] == [(dekrety["2027-03"], Decimal("1250.00"))]
+    assert _liczba_roznic(conn) == 1
+
+
 @pytest.mark.parametrize(("kst", "osobowy"), [(_KST_SERWER, None), ("745", 0)])
 def test_naprawa_odmawia_wprost_dla_skladnika_nieosobowego_bez_rady_o_napedzie(spolka, kst: str, osobowy: int | None) -> None:
     # Komputer (KŚT 491) i samochód KŚT 745 z odpowiedzią „nieosobowy” nie są samochodem osobowym. Podgląd odmawia

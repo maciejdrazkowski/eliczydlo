@@ -1730,7 +1730,7 @@ def _przeglad_odpisow(
     napędu jeszcze ich nie ma w bazie; plan i daty nie zależą od napędu). Porównuje nadwyżkę z sumą nkup z limitu już zapisanych na dekrecie
     odpisu: miesiąc, w którym obie są równe, pomija się, a inną sumę (także zerową przy innym napędzie) wymienia z
     wpisami do poprawienia. Wpis z innym tytułem na tym dekrecie nie pozwala pominąć miesiąca, bo trzeba go sprawdzić. Miesiąc bez reguły nie dostaje kwoty ani polecenia: program nie ma limitu za ten dzień, a gdy na dekrecie już jest wpis z limitem, miesiąc nie idzie też na listę bez reguły.
-    Miesiąc w kartotece CIT w ryczałcie też pomija się: nkup nie zmienia tam podatku. Odpisy bez dekretu (KPiR) nie
+    Miesiąc w kartotece CIT w ryczałcie też pomija się: nkup nie zmienia tam podatku. Wiersz odpisu na dekrecie stornowanym albo na stornie się pomija: po stornie odpisu nie ma go w księgach, a wiersz zostawiony przez starsze storno zablokowałby całą naprawę, bo zatwierdzenie odmawia transakcji z takim dekretem. Odpisy bez dekretu (KPiR) nie
     mają czego wiązać z nkup, więc tu ich nie ma."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
@@ -1739,8 +1739,10 @@ def _przeglad_odpisow(
     wartosc = Decimal(str(wiersz["wartosc_poczatkowa"]))
     klucz = podatki_cit.klucz_limitu_samochodu(naped, emisja_co2, date.fromisoformat(wiersz["data_przyjecia"]))
     odpisy = conn.execute(
-        "SELECT miesiac, dekret_id FROM odpis_amortyzacyjny "
-        "WHERE srodek_trwaly_id = ? AND dekret_id IS NOT NULL ORDER BY miesiac",
+        "SELECT o.miesiac, o.dekret_id FROM odpis_amortyzacyjny AS o "
+        "JOIN dekret AS d ON d.id = o.dekret_id "
+        "WHERE o.srodek_trwaly_id = ? AND o.dekret_id IS NOT NULL "
+        "AND d.status <> 'stornowany' AND d.storno_do_dekretu_id IS NULL ORDER BY o.miesiac",
         (srodek_trwaly_id,),
     ).fetchall()
     ponad: list[_OdpisPonadLimit] = []

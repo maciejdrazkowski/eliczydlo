@@ -19,7 +19,7 @@ from decimal import Decimal
 
 import pytest
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import QDialog, QLabel, QPushButton
+from PySide6.QtWidgets import QDialog, QLabel, QPlainTextEdit, QPushButton
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -1358,6 +1358,34 @@ def test_zatwierdzenie_naprawy_zapisuje_nkup_z_podgladu_na_bazie(qtbot, tmp_path
         ).fetchall()
         # Ręcznie: 1 250,00 zł to 125000 groszy, na dekrecie odpisu, z podstawą limitu.
         assert [tuple(n) for n in nkupy] == [(125000, dekret, PODSTAWA_NKUP_LIMIT_ODPISU)]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zapis_napedu_z_oknem_pokazuje_zdanie_o_naprawie(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    # Odpis lutego 2027 zaksięgowany przed napędem nie ma nkup. Po zapisie napędu okno pokazuje zdanie usługi, które
+    # wymienia ten miesiąc z kwotą i nazywa przycisk naprawy. Kwota jak w `_skladnik_z_odpisem_bez_nkup`: 1 250,00 zł.
+    cfg, watek = _spolka_watek(qtbot, tmp_path)
+    try:
+        _skladnik_z_odpisem_bez_nkup(cfg, watek.conn, bez_napedu=True)
+        ekran = _ekran_z_wierszem(qtbot, cfg, watek, pomost_zadan)
+        monkeypatch.setattr(ekran_modul.QInputDialog, "getItem", lambda *a, **k: ("elektryczny", True))
+        teksty: list[str] = []
+
+        def _zapamietaj_tekst(self):
+            teksty.append(self.findChild(QPlainTextEdit).toPlainText())
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(dialogi_modul.TekstDoOdczytuDialog, "exec", _zapamietaj_tekst)
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_SAMOCHOD, timeout=5000):
+            ekran._przycisk_samochod.click()
+        qtbot.waitUntil(lambda: bool(teksty), timeout=5000)
+
+        assert len(teksty) == 1
+        assert "Zapisano rodzaj napędu i emisję CO2." in teksty[0]
+        assert "Odpisy za 2027-02 (1250,00 zł)" in teksty[0]
+        assert "przycisk „Napraw limit samochodu…” na karcie składnika" in teksty[0]
     finally:
         watek.zatrzymaj()
         watek.wait()
