@@ -241,6 +241,7 @@ def test_cli_zaszyfruj_przy_systemd_odmawia_przed_pytaniem_o_haslo(
     plik = tmp_path / "config.toml"
     plik.write_text(
         f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n\n'
+        '[sciezki]\nbaza_danych = "dane/k.db"\n\n'
         f'[sekrety]\nzrodlo = "{sekrety.ZRODLO_SYSTEMD}"\n',
         encoding="utf-8",
     )

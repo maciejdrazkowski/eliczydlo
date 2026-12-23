@@ -33,6 +33,9 @@ system = "schtasks"
 nip = "{NIP_TESTOWY}"
 nazwa = "Firma Testowa"
 
+[sciezki]
+baza_danych = "dane/eliczydlo.db"
+
 [sekrety]
 zrodlo = 'dpapi'
 katalog = '{(tmp_path / "sekrety").as_posix()}'

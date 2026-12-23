@@ -74,13 +74,21 @@ def znajdz_katalog_logow() -> Path:
     return root / "dane" / "logi"
 
 
-def skonfiguruj_logowanie(katalog: Path | None = None) -> Path:
-    """Instaluje `RotatingFileHandler` na loggerze `eliczydlo.gui` (i
-    na root loggerze, żeby ostrzeżenia z modułów domenowych też trafiały
-    do pliku, nie tylko na `stdout`, którego pod `pythonw` nie ma).
-    Zwraca ścieżkę do pliku log. Idempotentne — wywołanie drugi raz nie
-    dokłada drugiego handlera."""
-    katalog = katalog or znajdz_katalog_logow()
+#: Katalog zapasowy, gdy katalog logów nie daje się zapisać (brak prawa do `dane/`).
+_KATALOG_ZAPASOWY_NAZWA = "eliczydlo-gui-logi"
+
+#: Ostatnia awaria zapisu do katalogu logów: (katalog, przyczyna) albo `None`, gdy log
+#: zapisuje się tam, gdzie miał. Okno pokazuje ją użytkownikowi.
+_awaria_zapisu: tuple[Path, OSError] | None = None
+
+
+def awaria_zapisu_logu() -> tuple[Path, OSError] | None:
+    """Katalog logów, którego nie dało się zapisać, i przyczyna. `None`, gdy log zapisuje się normalnie."""
+    return _awaria_zapisu
+
+
+def _zainstaluj_handler(katalog: Path) -> Path:
+    """Handler pliku logów w `katalog`. Rzuca `OSError`, gdy katalog albo plik nie daje się zapisać."""
     katalog.mkdir(parents=True, exist_ok=True)
     sciezka = katalog / _NAZWA_PLIKU_LOG
 
@@ -97,6 +105,35 @@ def skonfiguruj_logowanie(katalog: Path | None = None) -> Path:
     )
     root_logger.addHandler(handler)
     root_logger.setLevel(logging.INFO)
+    return sciezka
+
+
+def skonfiguruj_logowanie(katalog: Path | None = None) -> Path:
+    """Instaluje `RotatingFileHandler` na loggerze `eliczydlo.gui` (i
+    na root loggerze, żeby ostrzeżenia z modułów domenowych też trafiały
+    do pliku, nie tylko na `stdout`, którego pod `pythonw` nie ma).
+    Zwraca ścieżkę do pliku log. Idempotentne — wywołanie drugi raz nie
+    dokłada drugiego handlera.
+
+    Gdy katalog logów nie daje się zapisać, log idzie do katalogu tymczasowego systemu,
+    a awaria zostaje w `awaria_zapisu_logu()`. Start nie może przez to paść przed pierwszym oknem."""
+    global _awaria_zapisu
+
+    katalog = katalog or znajdz_katalog_logow()
+    try:
+        sciezka = _zainstaluj_handler(katalog)
+    except OSError as blad:
+        zapasowy = Path(tempfile.gettempdir()) / _KATALOG_ZAPASOWY_NAZWA
+        sciezka = _zainstaluj_handler(zapasowy)
+        poprzednio = _awaria_zapisu
+        _awaria_zapisu = (katalog, blad)
+        # Drugie wywołanie (z `gui.aplikacja`) trafia w tę samą awarię: ostrzeżenie idzie raz.
+        if poprzednio is None or poprzednio[0] != katalog:
+            logging.getLogger(LOGGER_NAZWA).warning(
+                "Brak prawa zapisu do %s (%s). Log zapisuje się w %s.", katalog, blad, sciezka
+            )
+        return sciezka
+    _awaria_zapisu = None
     return sciezka
 
 

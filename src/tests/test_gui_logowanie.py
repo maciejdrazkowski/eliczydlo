@@ -137,3 +137,37 @@ def test_awaria_importu_aplikacji_zostawia_slad_w_logu(tmp_path):
     tresc = (tmp_path / "dane" / "logi" / "gui.log").read_text(encoding="utf-8")
     assert "Nieobsłużony wyjątek" in tresc
     assert "eliczydlo.gui.aplikacja" in tresc
+
+
+def test_brak_prawa_zapisu_do_katalogu_logow_idzie_do_tymczasowego(tmp_path, monkeypatch, logger_wyczyszczony):
+    """Brak prawa zapisu do `dane/logi` nie zamyka startu: log idzie do katalogu tymczasowego,
+    a awaria zostaje do pokazania oknu. Zapis jest podmieniony w konstruktorze handlera, nie przez
+    chmod, bo CI bywa rootem i wtedy chmod nie odmawia zapisu."""
+    katalog_dane = tmp_path / "dane" / "logi"
+    systemowy = tmp_path / "systemowy-tmp"
+    systemowy.mkdir()
+    monkeypatch.setattr(logowanie.tempfile, "gettempdir", lambda: str(systemowy))
+    monkeypatch.setattr(logowanie, "_awaria_zapisu", None)
+    class _HandlerBezPrawaZapisu(logowanie.RotatingFileHandler):
+        # Podklasa, nie funkcja: `_zainstaluj_handler` robi `isinstance(..., RotatingFileHandler)`.
+        def __init__(self, sciezka, *args, **kwargs):
+            if Path(sciezka).parent == katalog_dane:
+                raise PermissionError(13, "Brak prawa zapisu", str(sciezka))
+            super().__init__(sciezka, *args, **kwargs)
+
+    monkeypatch.setattr(logowanie, "RotatingFileHandler", _HandlerBezPrawaZapisu)
+
+    sciezka = logowanie.skonfiguruj_logowanie(katalog_dane)
+
+    assert sciezka == systemowy / "eliczydlo-gui-logi" / "gui.log"
+    awaria = logowanie.awaria_zapisu_logu()
+    assert awaria is not None
+    assert awaria[0] == katalog_dane
+    assert isinstance(awaria[1], PermissionError)
+    logging.getLogger(logowanie.LOGGER_NAZWA).info("wpis po awarii")
+    tresc = sciezka.read_text(encoding="utf-8")
+    assert "wpis po awarii" in tresc
+    assert f"Brak prawa zapisu do {katalog_dane}" in tresc
+
+    logowanie.skonfiguruj_logowanie(tmp_path / "zapisowy")
+    assert logowanie.awaria_zapisu_logu() is None

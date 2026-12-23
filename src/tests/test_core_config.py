@@ -65,3 +65,41 @@ def test_config_bez_sekcji_dzialalnosc_odmawia_komunikatem_a_nie_keyerror(tmp_pa
         cfg.data_rozpoczecia
     assert blad.value.kod == "konfiguracja.data_rozpoczecia"
     assert cfg.data_zakonczenia is None
+
+
+def test_wczytaj_bez_sekcji_sciezki_odmawia_nazwa_sekcji(tmp_path):
+    """Poprawny TOML bez [sciezki] to odmowa KonfiguracjaError, a nie KeyError w połowie startu.
+    Odmowa niesie nazwę sekcji i ścieżkę pliku, żeby ekran mówił, co poprawić."""
+    plik = tmp_path / "config.toml"
+    plik.write_text('[firma]\nnazwa = "Testowa"\nnip = "1122003017"\n', encoding="utf-8")
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        config.wczytaj(sciezka_config=plik)
+
+    assert blad.value.kod == "konfiguracja.brak_sciezek"
+    assert "[sciezki]" in str(blad.value)
+    assert str(plik) in str(blad.value)
+
+
+def test_wczytaj_bez_nip_odmawia_nazwa_klucza(tmp_path):
+    """Poprawny TOML bez `[firma] nip` to odmowa z nazwą klucza, nie KeyError."""
+    plik = tmp_path / "config.toml"
+    plik.write_text('[firma]\nnazwa = "Testowa"\n[sciezki]\nbaza_danych = "dane/k.db"\n', encoding="utf-8")
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        config.wczytaj(sciezka_config=plik)
+
+    assert blad.value.kod == "konfiguracja.brak_nip"
+    assert "[firma] nip" in str(blad.value)
+    assert str(plik) in str(blad.value)
+
+
+def test_wczytaj_z_sciezkami_i_nipem_przechodzi(tmp_path):
+    """Kontrola dodatnia: minimalny config z obiema sekcjami wczytuje się i zachowuje NIP."""
+    plik = tmp_path / "config.toml"
+    plik.write_text('[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = "dane/k.db"\n', encoding="utf-8")
+
+    cfg = config.wczytaj(sciezka_config=plik)
+
+    assert cfg.firma_nip == "1122003017"
+    assert cfg.plik_config == plik

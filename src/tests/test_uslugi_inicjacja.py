@@ -708,7 +708,7 @@ def test_cli_zarejestruj_dopisuje_podmiot_sprzed_rejestru(
     katalog = tmp_path / "stara-firma"
     katalog.mkdir()
     (katalog / "config.toml").write_text(
-        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnazwa = "Stara Firma"\nnip = "{NIP_OBCY}"\n', encoding="utf-8"
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnazwa = "Stara Firma"\nnip = "{NIP_OBCY}"\n\n[sciezki]\nbaza_danych = "dane/eliczydlo.db"\n', encoding="utf-8"
     )
 
     kod = main(["--config", str(katalog / "config.toml"), "podmiot", "zarejestruj"])
@@ -726,7 +726,7 @@ def test_cli_zarejestruj_dwa_razy_konczy_sie_komunikatem(
     katalog = tmp_path / "stara-firma"
     katalog.mkdir()
     (katalog / "config.toml").write_text(
-        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnazwa = "Stara Firma"\nnip = "{NIP_OBCY}"\n', encoding="utf-8"
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnazwa = "Stara Firma"\nnip = "{NIP_OBCY}"\n\n[sciezki]\nbaza_danych = "dane/eliczydlo.db"\n', encoding="utf-8"
     )
     argv = ["--config", str(katalog / "config.toml"), "podmiot", "zarejestruj"]
     assert main(argv) == 0
@@ -980,7 +980,7 @@ def test_config_sprzed_decyzji_o_formie_dostaje_odmowe_zamiast_domyslnego_jdg(
     katalog = tmp_path / "stara-firma"
     katalog.mkdir()
     (katalog / "config.toml").write_text(
-        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnazwa = "Stara Firma"\nnip = "{NIP_OBCY}"\n', encoding="utf-8"
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnazwa = "Stara Firma"\nnip = "{NIP_OBCY}"\n\n[sciezki]\nbaza_danych = "dane/eliczydlo.db"\n', encoding="utf-8"
     )
     cfg = core_config.wczytaj(sciezka_config=katalog / "config.toml")
 

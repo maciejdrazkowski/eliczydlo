@@ -31,10 +31,21 @@ from pathlib import Path
 
 import pytest
 
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QLabel
+
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
-from eliczydlo.gui import logowanie
-from eliczydlo.gui.aplikacja import _pokaz_okno_glowne, _wskazany_config, _zaloguj_i_zbuduj_ekran_awaryjny
+from eliczydlo.gui import aplikacja, logowanie
+from eliczydlo.gui.aplikacja import (
+    _plik_po_bledzie,
+    _pokaz_okno_glowne,
+    _pokaz_ostrzezenie_logu,
+    _start_z_wskazanego_configu,
+    _wskazany_config,
+    _zaloguj_i_zbuduj_ekran_awaryjny,
+)
+from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 
@@ -214,3 +225,66 @@ def test_pokazanie_okna_glownego_zostawia_wpis_w_logu(tmp_path, logger_wyczyszcz
     tresc = sciezka_log.read_text(encoding="utf-8")
     assert "INFO" in tresc
     assert "Okno główne pokazane." in tresc
+
+
+class _WatekOdmawiajacy(QObject):
+    """Wątek, który od razu odmawia startu: te same sygnały co `WatekBazy`, bez bazy i bez wątku."""
+
+    gotowy = Signal()
+    blad_startu = Signal(object)
+
+    def __init__(self, wyjatek: BaseException) -> None:
+        super().__init__()
+        self._wyjatek = wyjatek
+
+    def start(self) -> None:
+        self.blad_startu.emit(self._wyjatek)
+
+
+def test_plik_wskazany_przyciskiem_trafia_na_ekran_bledu_configu(qtbot, tmp_path, monkeypatch):
+    """Config wskazany na ekranie wczytuje się poprawnie, ale start odmawia (brak `[baza]`).
+    Ekran „Błąd w config.toml” ma podać ten wskazany plik w szczegółach."""
+    wskazany = tmp_path / "wskazany" / "config.toml"
+    wskazany.parent.mkdir()
+    wskazany.write_text(
+        '[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = "dane/k.db"\n', encoding="utf-8"
+    )
+    odmowa = KonfiguracjaError(
+        "config.toml nie ma klucza [baza] migracja_przy_starcie.", kod="konfiguracja.sesji"
+    )
+    monkeypatch.setattr(aplikacja, "utworz_watek", lambda cfg, entity_id=None: _WatekOdmawiajacy(odmowa))
+    uchwyty: dict[str, object] = {}
+    pierwszy = EkranAwaryjny(KonfiguracjaError("brak configu", kod="konfiguracja.brak_pliku"))
+    qtbot.addWidget(pierwszy)
+
+    _start_z_wskazanego_configu(pierwszy, wskazany, None, uchwyty)
+
+    ekran = uchwyty["ekran_awaryjny"]
+    qtbot.addWidget(ekran)
+    assert ekran is not pierwszy
+    assert ekran.windowTitle() == "Błąd w config.toml"
+    opis = "\n".join(etykieta.text() for etykieta in ekran.findChildren(QLabel) if etykieta.property("rola") == "pusty-stan-opis")
+    assert f"Plik: {wskazany}" in opis
+    assert "Szczegóły: config.toml nie ma klucza [baza] migracja_przy_starcie." in opis
+
+
+def test_plik_po_bledzie_wskazuje_plik_ktory_odmowil(tmp_path):
+    plik = tmp_path / "config.toml"
+    plik.write_text("", encoding="utf-8")
+
+    assert _plik_po_bledzie(plik) == plik
+    assert _plik_po_bledzie(tmp_path / "nie-ma.toml") is None
+
+
+def test_brak_prawa_zapisu_do_logow_pokazuje_ostrzezenie_niemodalne(qtbot, tmp_path):
+    """Ostrzeżenie o katalogu danych wisi obok pierwszego okna: nie jest modalne, więc start idzie dalej."""
+    katalog = tmp_path / "dane" / "logi"
+    uchwyty: dict[str, object] = {}
+
+    _pokaz_ostrzezenie_logu((katalog, PermissionError(13, "Brak prawa zapisu")), uchwyty)
+
+    ostrzezenie = uchwyty["ostrzezenie_logu"]
+    qtbot.addWidget(ostrzezenie)
+    assert ostrzezenie.windowTitle() == "Brak prawa zapisu do danych programu"
+    assert str(katalog) in ostrzezenie.text()
+    assert ostrzezenie.windowModality() == Qt.WindowModality.NonModal

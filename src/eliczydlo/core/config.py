@@ -986,6 +986,35 @@ def ucieczka_toml(wartosc: str) -> str:
     return wartosc.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def katalog_i_plik_configu(
+    katalog_glowny: Path | None = None,
+    *,
+    sciezka_config: Path | str | None = None,
+) -> tuple[Path, Path]:
+    """Katalog główny i plik `config.toml`, które `wczytaj` wziąłby z tych argumentów.
+
+    Kolejność pierwszeństwa jest opisana w `wczytaj`. Sama funkcja nie czyta pliku,
+    więc pozwala ustalić, który plik był w grze, także wtedy, gdy wczytanie już odmówiło.
+    """
+    if sciezka_config is not None:
+        sciezka = Path(sciezka_config)
+        if not sciezka.is_file():
+            raise KonfiguracjaError(f"--config wskazuje na nieistniejący plik: {sciezka}", kod="konfiguracja.plik_config_nie_istnieje")
+        return sciezka.parent, sciezka
+    if katalog_glowny is not None:
+        return katalog_glowny, katalog_glowny / "config.toml"
+    if ZMIENNA_SRODOWISKOWA_CONFIG in os.environ:
+        sciezka = Path(os.environ[ZMIENNA_SRODOWISKOWA_CONFIG])
+        if not sciezka.is_file():
+            raise KonfiguracjaError(
+                f"Zmienna {ZMIENNA_SRODOWISKOWA_CONFIG} wskazuje na "
+                f"nieistniejący plik: {sciezka}", kod="konfiguracja.plik_config_nie_istnieje"
+            )
+        return sciezka.parent, sciezka
+    root = znajdz_katalog_glowny()
+    return root, root / "config.toml"
+
+
 def wczytaj(
     katalog_glowny: Path | None = None,
     *,
@@ -1011,25 +1040,7 @@ def wczytaj(
        ostatni, najmniej pewny wariant (wygodny do jednorazowych
        uruchomień z repo), ale każdy jawny sposób powyżej go przebija.
     """
-    if sciezka_config is not None:
-        sciezka = Path(sciezka_config)
-        if not sciezka.is_file():
-            raise KonfiguracjaError(f"--config wskazuje na nieistniejący plik: {sciezka}", kod="konfiguracja.plik_config_nie_istnieje")
-        root = sciezka.parent
-    elif katalog_glowny is not None:
-        root = katalog_glowny
-        sciezka = root / "config.toml"
-    elif ZMIENNA_SRODOWISKOWA_CONFIG in os.environ:
-        sciezka = Path(os.environ[ZMIENNA_SRODOWISKOWA_CONFIG])
-        if not sciezka.is_file():
-            raise KonfiguracjaError(
-                f"Zmienna {ZMIENNA_SRODOWISKOWA_CONFIG} wskazuje na "
-                f"nieistniejący plik: {sciezka}", kod="konfiguracja.plik_config_nie_istnieje"
-            )
-        root = sciezka.parent
-    else:
-        root = znajdz_katalog_glowny()
-        sciezka = root / "config.toml"
+    root, sciezka = katalog_i_plik_configu(katalog_glowny, sciezka_config=sciezka_config)
 
     with sciezka.open("rb") as f:
         try:
@@ -1042,7 +1053,28 @@ def wczytaj(
                 "Popraw go w tym miejscu i uruchom program ponownie.",
                 kod="konfiguracja.zly_toml",
             ) from exc
+    _sprawdz_wymagane_sekcje(dane, sciezka)
     return Konfiguracja(katalog_glowny=root, dane_surowe=dane, sciezka_config=sciezka)
+
+
+def _sprawdz_wymagane_sekcje(dane: dict[str, Any], sciezka: Path) -> None:
+    """Sekcja `[sciezki]` i `[firma] nip` są potrzebne przy każdym starcie. Bez nich
+    program padał dopiero w środku startu na `KeyError`, a ekran pokazywał to jako
+    awarię bazy. Odmowa tutaj nazywa brakujący klucz i plik, który go nie ma.
+    """
+    if not isinstance(dane.get("sciezki"), dict):
+        raise KonfiguracjaError(
+            f"Plik {sciezka} nie ma sekcji [sciezki]. Bez niej program nie wie, "
+            "gdzie leży baza: dopisz sekcję [sciezki] z kluczem baza_danych.",
+            kod="konfiguracja.brak_sciezek",
+        )
+    firma = dane.get("firma")
+    if not isinstance(firma, dict) or "nip" not in firma:
+        raise KonfiguracjaError(
+            f"Plik {sciezka} nie ma klucza [firma] nip. Bez niego program nie wie, "
+            "czyją firmę otworzyć: wpisz NIP w cudzysłowie.",
+            kod="konfiguracja.brak_nip",
+        )
 
 
 #: Podkatalog katalogu kopii, do którego trafia ścieżka z configu serwera,

@@ -46,7 +46,7 @@ def zapisy(monkeypatch):
     monkeypatch.setattr(
         aplikacja,
         "_pokaz_ekran_awaryjny",
-        lambda wyjatek, sciezka_log, uchwyty: wywolania["awaryjne"].append(wyjatek),
+        lambda wyjatek, sciezka_log, uchwyty, sciezka_config=None: wywolania["awaryjne"].append(wyjatek),
     )
     return wywolania
 

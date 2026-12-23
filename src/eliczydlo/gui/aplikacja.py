@@ -14,7 +14,8 @@ import sys
 import traceback
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.gui import logowanie, styl
@@ -27,7 +28,9 @@ _ORGANIZACJA = "kowalski.example"
 _APLIKACJA = "eliczydlo-gui"
 
 
-def _zaloguj_i_zbuduj_ekran_awaryjny(wyjatek: BaseException, sciezka_log) -> EkranAwaryjny:
+def _zaloguj_i_zbuduj_ekran_awaryjny(
+    wyjatek: BaseException, sciezka_log, sciezka_config: Path | None = None
+) -> EkranAwaryjny:
     """Awaria startu (`core.config.wczytaj` albo `WatekBazy.blad_startu`
     — baza brakująca/uszkodzona, config.toml nieznaleziony) jest ZŁAPANA
     wcześniej (`try/except` tutaj, `watek_bazy.run`), więc omija
@@ -41,7 +44,7 @@ def _zaloguj_i_zbuduj_ekran_awaryjny(wyjatek: BaseException, sciezka_log) -> Ekr
         "Start aplikacji przerwany: %s",
         "".join(traceback.format_exception(type(wyjatek), wyjatek, wyjatek.__traceback__)),
     )
-    return EkranAwaryjny(wyjatek, sciezka_log)
+    return EkranAwaryjny(wyjatek, sciezka_log, sciezka_config=sciezka_config)
 
 
 def _wskazany_config(argv_bez_nazwy_programu: list[str]) -> Path | None:
@@ -60,10 +63,13 @@ def _wskazany_config(argv_bez_nazwy_programu: list[str]) -> Path | None:
     return znane.config
 
 
-def _pokaz_ekran_awaryjny(wyjatek: BaseException, sciezka_log, uchwyty: dict[str, object]) -> None:
+def _pokaz_ekran_awaryjny(
+    wyjatek: BaseException, sciezka_log, uchwyty: dict[str, object], sciezka_config: Path | None = None
+) -> None:
     """Zaloguj awarię startu i pokaż ekran awaryjny. Config podany na ekranie
-    (przy braku configu: wskazany albo świeżo założony) wraca do startu."""
-    ekran = _zaloguj_i_zbuduj_ekran_awaryjny(wyjatek, sciezka_log)
+    (przy braku configu: wskazany albo świeżo założony) wraca do startu.
+    `sciezka_config` to plik, którego dotyczy odmowa, jeśli wołający go zna."""
+    ekran = _zaloguj_i_zbuduj_ekran_awaryjny(wyjatek, sciezka_log, sciezka_config)
     uchwyty["ekran_awaryjny"] = ekran
     ekran.config_wskazany.connect(
         lambda sciezka: _start_z_wskazanego_configu(ekran, sciezka, sciezka_log, uchwyty)
@@ -100,8 +106,8 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
         uchwyty["okno"] = okno
         _pokaz_okno_glowne(okno)
 
-    def _na_blad_startu(wyjatek: BaseException) -> None:
-        _pokaz_ekran_awaryjny(wyjatek, sciezka_log, uchwyty)
+    def _na_blad_startu(wyjatek: BaseException, sciezka_config: Path | None = None) -> None:
+        _pokaz_ekran_awaryjny(wyjatek, sciezka_log, uchwyty, sciezka_config)
 
     def _na_nieudane_przelaczenie(wyjatek: BaseException) -> None:
         """Dwa różne stany pod jednym sygnałem — rozróżnione stanem okna, nie typem
@@ -121,7 +127,9 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
         _na_blad_startu(wyjatek)
 
     watek.gotowy.connect(_na_gotowy)
-    watek.blad_startu.connect(_na_blad_startu)
+    # Config tego wątku jest tym, który odmówił przy starcie na bazie (np. brak `[baza]`),
+    # więc jego plik idzie na ekran jako plik do poprawienia.
+    watek.blad_startu.connect(lambda wyjatek: _na_blad_startu(wyjatek, cfg.plik_config))
     przelacznik.okno_zbudowane.connect(_na_okno)
     przelacznik.przelaczenie_nieudane.connect(_na_nieudane_przelaczenie)
     watek.start()
@@ -144,6 +152,36 @@ def _start_z_wskazanego_configu(ekran, sciezka, sciezka_log, uchwyty: dict[str, 
         return
     ekran.hide()
     _wystartuj(cfg, sciezka_log, uchwyty)
+
+
+def _plik_po_bledzie(sciezka_config: Path | None) -> Path | None:
+    """Plik configu, który `wczytaj` właśnie odrzucił, dla ekranu awaryjnego. Gdy nawet
+    ustalenie pliku się nie udaje (brak configu), nie ma czego pokazać: `None`."""
+    from eliczydlo.core import config as core_config
+
+    try:
+        _katalog, sciezka = core_config.katalog_i_plik_configu(sciezka_config=sciezka_config)
+    except KonfiguracjaError:
+        return None
+    return sciezka
+
+
+def _pokaz_ostrzezenie_logu(awaria: tuple[Path, OSError], uchwyty: dict[str, object]) -> None:
+    """Brak prawa zapisu do katalogu logów to brak prawa zapisu do danych programu. Start idzie
+    dalej, więc komunikat jest niemodalny: wisi obok pierwszego okna, nie blokuje go."""
+    katalog, blad = awaria
+    ostrzezenie = QMessageBox(
+        QMessageBox.Icon.Warning,
+        "Brak prawa zapisu do danych programu",
+        f"Program nie może zapisywać do katalogu {katalog}.\n\n"
+        "Dziennik programu idzie tymczasowo do katalogu systemowego, więc ślad "
+        "awarii nie trafi do katalogu danych. Popraw uprawnienia do katalogu danych "
+        "i uruchom program ponownie.\n\n"
+        f"Szczegóły: {blad}",
+    )
+    ostrzezenie.setWindowModality(Qt.WindowModality.NonModal)
+    ostrzezenie.show()
+    uchwyty["ostrzezenie_logu"] = ostrzezenie
 
 
 def uruchom(argv: list[str] | None = None) -> int:
@@ -175,10 +213,14 @@ def uruchom(argv: list[str] | None = None) -> int:
     # sam nie trzyma referencji do okien najwyższego poziomu.
     uchwyty: dict[str, object] = {}
 
+    awaria_logu = logowanie.awaria_zapisu_logu()
+    if awaria_logu is not None:
+        _pokaz_ostrzezenie_logu(awaria_logu, uchwyty)
+
     try:
         cfg = core_config.wczytaj(sciezka_config=sciezka_config)
     except KonfiguracjaError as e:
-        _pokaz_ekran_awaryjny(e, sciezka_log, uchwyty)
+        _pokaz_ekran_awaryjny(e, sciezka_log, uchwyty, _plik_po_bledzie(sciezka_config))
     else:
         _wystartuj(cfg, sciezka_log, uchwyty)
 

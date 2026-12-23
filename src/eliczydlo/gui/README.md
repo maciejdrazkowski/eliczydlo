@@ -55,7 +55,7 @@ zostanie choćby jedna linijka kodu domenowego.
 <katalog-danych>\logi\gui.log
 ```
 
-Jeżeli aplikacja uruchomiona ze zmienną środowiskową `ELICZYDLO_CONFIG` wskazującą inny
+Gdy katalog `dane/logi` nie daje się zapisać, log idzie do katalogu tymczasowego systemu (`eliczydlo-gui-logi/gui.log`), a okno pokazuje ostrzeżenie o braku prawa zapisu; start się nie zatrzymuje. Jeżeli aplikacja uruchomiona ze zmienną środowiskową `ELICZYDLO_CONFIG` wskazującą inny
 `config.toml` (np. konfiguracja testowa) — log ląduje w `dane/logi` obok TEGO pliku config, nie w
 repozytorium (ta sama zasada pierwszeństwa co w `core.config.wczytaj()` — patrz docstring
 `logowanie.znajdz_katalog_logow`).
@@ -64,7 +64,7 @@ na `config.toml` w katalogu danych użytkownika): start bez configu zostawia wpi
 `gui.log` obok tego miejsca. Ekran awaryjny przy braku configu daje dwie drogi: wskazanie istniejącego
 `config.toml` i założenie nowego podmiotu (adapter `klienci.polecenia.zaloz_podmiot`, czyli to samo co `eliczydlo
 podmiot zaloz`). Config, który istnieje, ale nie wczytuje się (np. zły TOML), dostaje osobny ekran „Błąd w config.toml”
-bez tych dróg: kroki każą poprawić plik i nie ruszać bazy.
+bez tych dróg: kroki każą poprawić plik i nie ruszać bazy. Ścieżka tego pliku stoi w „Szczegółach” także wtedy, gdy odmowa nie jest błędem TOML-u (np. brak `[sciezki]` albo `[firma] nip`, które `core.config.wczytaj` sprawdza od razu).
 
 **Co trafia do logu:**
 

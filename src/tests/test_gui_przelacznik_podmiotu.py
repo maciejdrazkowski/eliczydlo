@@ -794,7 +794,7 @@ def test_baza_drugiej_firmy_nieotwieralna_daje_ekran_awaryjny_a_nie_brak_okna(
     monkeypatch.setattr(
         aplikacja,
         "_pokaz_ekran_awaryjny",
-        lambda wyjatek, _sciezka_log, _uchwyty: awaryjne.append(wyjatek),
+        lambda wyjatek, _sciezka_log, _uchwyty, _sciezka_config=None: awaryjne.append(wyjatek),
     )
     uchwyty: dict[str, object] = {}
     aplikacja._wystartuj(cfg, None, uchwyty)
