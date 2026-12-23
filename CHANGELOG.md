@@ -4,6 +4,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
+### Naprawione
+
+- Skrzynka pracy: zdanie o liczbie pozycji odmienia się po polsku („22 pozycje czekają”, „25 pozycji czeka”), waga pokazuje się jako „Wysoka”, „Średnia” albo „Niska” zgodnie z rodzajem słowa „waga”, a nazwa okresu w zdaniach stoi w cudzysłowie.
+- Bank: liczba pozycji do przejrzenia i liczba propozycji odmieniają się po polsku („22 pozycje czekają”, „2 propozycje czekają”).
+
 ## 0.2.0 (2026-12-23)
 
 ### Najważniejsze zmiany

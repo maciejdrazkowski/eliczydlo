@@ -16,7 +16,7 @@
 <ul class="zadania">
   {% for p in pozycje %}
   <li class="zadanie-pozycja">
-    <div class="zadanie-glowa"><strong>{{ p.tytul }}</strong>{{ plakietka(p.waga_rodzaj, p.waga) }}</div>
+    <div class="zadanie-glowa"><strong>{{ p.tytul }}</strong>{{ plakietka(p.waga_rodzaj, p.waga_napis) }}</div>
     <span class="zadanie-meta">{{ p.termin }} · {{ p.zrodlo }} · {{ p.kategoria }}</span>
     <p>{{ p.zdanie }}</p>
     {% if p.naprawa %}<p>Czym to zdjąć: <code class="polecenie">{{ p.naprawa }}</code></p>{% endif %}

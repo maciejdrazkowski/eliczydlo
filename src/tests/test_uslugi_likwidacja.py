@@ -253,9 +253,9 @@ def test_rok_cit_konczy_sie_29_09_a_cit8_do_31_12_2027(spolka):
     cfg, conn = spolka
     _otworz(cfg, conn)
     terminy = _terminy(cfg, conn, date(2027, 10, 1))
-    assert any(d == date(2027, 12, 31) and "CIT-8 za okres obrotowy 2027" in opis for d, opis in terminy)
+    assert any(d == date(2027, 12, 31) and "CIT-8 za okres obrotowy „2027”" in opis for d, opis in terminy)
     assert any(
-        d == date(2027, 12, 29) and "Sprawozdanie finansowe za okres obrotowy 2027" in opis for d, opis in terminy
+        d == date(2027, 12, 29) and "Sprawozdanie finansowe za okres obrotowy „2027”" in opis for d, opis in terminy
     )
 
 

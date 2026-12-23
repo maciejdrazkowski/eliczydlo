@@ -125,7 +125,7 @@ def test_spolka_rok_kalendarzowy_z_tp_ma_termin_30_11_za_rok_plus_dwa(conn):
     assert date(2028, 11, 30).weekday() == 3
     wynik = _tpr(date(2028, 1, 10), [(d, opis) for d, opis, _rok in terminy])
     assert wynik[0].data == date(2028, 11, 30)
-    assert "Informacja TPR za okres obrotowy 2027" in wynik[0].opis
+    assert "Informacja TPR za okres obrotowy „2027”" in wynik[0].opis
     assert "przekroczono progi dokumentacyjne (art. 11k ust. 2 i 2a" in wynik[0].opis
 
 

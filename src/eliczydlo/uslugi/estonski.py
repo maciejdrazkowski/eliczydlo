@@ -484,7 +484,7 @@ def _wymagaj_roku_uchwaly_kalendarzowego(conn: sqlite3.Connection, zaw: Zawiadom
         if okres.data_do == date(data.year, 12, 31):
             return
         raise PodatkiError(
-            f"Okres ksiąg {okres.nazwa} kończy się {okres.data_do.isoformat()}, a nie 31 grudnia {data.year}: rok "
+            f"Okres ksiąg „{okres.nazwa}” kończy się {okres.data_do.isoformat()}, a nie 31 grudnia {data.year}: rok "
             "podatkowy uchwały jest niekalendarzowy. Termin podziału nie jest liczony przez program, więc pozycja "
             "nie jest zapisywana (art. 28t ust. 1 pkt 1 ustawy o CIT). Ukryte zyski i wydatki zapisuje się bez zmian.",
             kod="podatki.estonski_rok_niekalendarzowy",

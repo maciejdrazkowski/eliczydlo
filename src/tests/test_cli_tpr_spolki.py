@@ -20,7 +20,7 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 _DZIS_SPOLKI = date(2028, 1, 10)
 _DZIS_JDG = date(2026, 10, 27)
-_TEKST_TPR_SPOLKI = "Informacja TPR za okres obrotowy 2027"
+_TEKST_TPR_SPOLKI = "Informacja TPR za okres obrotowy „2027”"
 _TEKST_BRAKU_TPR = "Informacja TPR: sprzedaż z podmiotem powiązanym poza okresem obrotowym"
 
 

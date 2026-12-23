@@ -111,7 +111,7 @@ from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
-from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, KATEGORIE, PozycjaSkrzynki, Skrzynka
+from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, KATEGORIE, PozycjaSkrzynki, Skrzynka, liczba_pozycji_czeka
 from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22, Zawieszenie
 
 _POL_SKRZYNKA = "skrzynka_pracy"
@@ -195,8 +195,8 @@ _KOLUMNY = ("Termin", "Zadanie", "Źródło", "Kategoria", "Waga")
 #:   zastępczy na maszynie bez Segoe UI (fixture w `conftest.py` NIE
 #:   wywraca wtedy bramki, tylko cicho zostawia krój systemu — może być
 #:   szerszy niż Segoe UI).
-#: - Waga: „Wysoki” (najszersza z trzech wartości) = 41 px treści,
-#:   +24 px padding = 65 px potrzebne → 85 px, ten sam zapas.
+#: - Waga: „Średnia” (najszersza z trzech napisów wagi, `PozycjaSkrzynki.waga_napis`),
+#:   +24 px padding → 85 px, ten sam zapas; pilnuje tego asercja w `tests/test_gui_skrzynka.py`.
 #: - Kategoria: „Do zatwierdzenia” = 100 px treści, +24 px padding =
 #:   124 px potrzebne → 140 px, z marginesem; pilnuje tego asercja w
 #:   `tests/test_gui_skrzynka.py`.
@@ -213,7 +213,7 @@ _SZEROKOSC_KOLUMNY: dict[int, int] = {
     # rozmysłem, patrz akapit o priorytecie wyżej.
     3: 140,  # Kategoria — mieści „Do zatwierdzenia" (najdłuższa wartość,
     # zmierzone i sprawdzane testem, patrz akapit wyżej)
-    4: 85,  # Waga — „Wysoki”/„Średni”/„Niski” w całości, zmierzone
+    4: 85,  # Waga — „Średnia” (najdłuższa) w całości, zmierzone
     # krojem testów GUI (patrz akapit „Kalibracja na realnym foncie” wyżej)
 }
 
@@ -828,7 +828,7 @@ class EkranSkrzynka(QWidget):
                     pozycja.tytul,
                     pozycja.zrodlo,
                     pozycja.kategoria,
-                    pozycja.waga,
+                    pozycja.waga_napis,
                 )
             ):
                 element = QTableWidgetItem(tekst)
@@ -859,12 +859,12 @@ class EkranSkrzynka(QWidget):
                 f"{len(self._widoczne)} z {len(skrzynka.pozycje)} pozycji — "
                 "zaznacz wiersz, żeby zobaczyć szczegóły."
                 if wybrana != WSZYSTKIE
-                else f"{len(skrzynka.pozycje)} pozycji czeka na decyzję."
+                else f"{liczba_pozycji_czeka(len(skrzynka.pozycje))} na decyzję."
             )
         if skrzynka.pozycje:
             return (
-                f"W kategorii „{wybrana}” nie ma dziś nic. W pozostałych czeka "
-                f"{len(skrzynka.pozycje)} pozycji — zakładka „{WSZYSTKIE}” "
+                f"W kategorii „{wybrana}” nie ma dziś nic. W pozostałych kategoriach "
+                f"{liczba_pozycji_czeka(len(skrzynka.pozycje))} — zakładka „{WSZYSTKIE}” "
                 "pokazuje wszystkie."
             )
         if skrzynka.bledy_zrodel:
@@ -929,7 +929,7 @@ class EkranSkrzynka(QWidget):
         )
         self._szczegoly_zdanie.setText(pozycja.zdanie)
         self._szczegoly_fakty.setText(
-            f"Źródło: {pozycja.zrodlo} · Waga: {pozycja.waga} · Termin: "
+            f"Źródło: {pozycja.zrodlo} · Waga: {pozycja.waga_napis} · Termin: "
             + (pozycja.termin_tekst or "bez terminu")
         )
         self._szczegoly_naprawa.setText(
@@ -1299,9 +1299,9 @@ class EkranSkrzynka(QWidget):
             self,
             "Otwarcie likwidacji",
             f"Otwarto likwidację z dniem {wynik.data_otwarcia.isoformat()}. "
-            f"Okres {wynik.okres_przed_nazwa} kończy się {wynik.ostatni_dzien_okresu_przed.isoformat()}. "
+            f"Okres „{wynik.okres_przed_nazwa}” kończy się {wynik.ostatni_dzien_okresu_przed.isoformat()}. "
             f"{stan_przed} "
-            f"Okres likwidacji {wynik.okres_likwidacji_nazwa} trwa do {wynik.koniec_okresu_likwidacji.isoformat()}."
+            f"Okres likwidacji „{wynik.okres_likwidacji_nazwa}” trwa do {wynik.koniec_okresu_likwidacji.isoformat()}."
             f"{zdanie_dekrety}",
         )
 

@@ -215,6 +215,15 @@ def test_uid_zalezy_od_daty_ustawowej_i_opisu_nie_od_efektywnej() -> None:
     assert uid.endswith("@eliczydlo.pl")
 
 
+def test_cudzyslow_przy_nazwie_okresu_nie_zmienia_uid() -> None:
+    """Wersja 0.2.0 pisała nazwę okresu bez cudzysłowu. Ponowny import ma zaktualizować tamten wpis, a nie dodać drugi."""
+    dzien = date(2027, 3, 31)
+    dawny = "CIT-8 za okres obrotowy Rok obrotowy 2026"
+    nowy = Termin(data=dzien, opis="CIT-8 za okres obrotowy „Rok obrotowy 2026”", data_ustawowa=dzien)
+    skrot = hashlib.sha256(dawny.encode("utf-8")).hexdigest()[:16]
+    assert ics.uid_dla(nowy) == f"termin-2027-03-31-{skrot}@eliczydlo.pl"
+
+
 def test_ten_sam_zestaw_w_innej_kolejnosci_daje_te_same_bajty() -> None:
     pierwszy = ics.buduj(_WYDARZENIA, wytworzone=_WYTWORZONE)
     assert pierwszy == ics.buduj(_WYDARZENIA, wytworzone=_WYTWORZONE)

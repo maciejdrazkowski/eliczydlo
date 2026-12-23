@@ -2324,3 +2324,52 @@ def test_znacznik_mpp_anulowanie_pytania_nic_nie_zapisuje(qtbot, tmp_path, pomos
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+@pytest.mark.parametrize(
+    ("ile", "do_przejrzenia", "propozycje"),
+    [
+        (1, "1 pozycja czeka", "1 propozycja czeka"),
+        (2, "2 pozycje czekają", "2 propozycje czekają"),
+        (5, "5 pozycji czeka", "5 propozycji czeka"),
+        (12, "12 pozycji czeka", "12 propozycji czeka"),
+        (22, "22 pozycje czekają", "22 propozycje czekają"),
+    ],
+)
+def test_etykiety_banku_odmieniaja_liczbe_po_polsku(
+    qtbot, tmp_path, pomost_zadan, ile, do_przejrzenia, propozycje
+):
+    """Etykiety nad listami Banku: pozycje do ręcznego rozstrzygnięcia i propozycje wpisów. Liczba 1 ma formy
+    pojedyncze, 2 i 22 formy „czekają”, a 5, 12 dopełniacz mnogi. Przed poprawką przy 22 pozycjach pisało się
+    „22 pozycji czeka”, a przy 2 propozycjach „2 propozycji czeka na decyzję”."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._ustaw_do_przejrzenia(
+            tuple(
+                WierszDoPrzejrzenia(pozycja_id=n, kwota=Decimal("-500.00"), opis="przelew za fakture", kandydat=None)
+                for n in range(1, ile + 1)
+            )
+        )
+        ekran._ustaw_propozycje(
+            tuple(
+                PropozycjaWpisu(
+                    pozycja_id=n,
+                    rodzaj="podatek",
+                    rodzaj_wplaty=None,
+                    okres="2026-11",
+                    kwota=Decimal("100.00"),
+                    data_wplaty="2026-12-10",
+                    opis="PODATEK",
+                    uzasadnienie="mikrorachunek",
+                )
+                for n in range(1, ile + 1)
+            )
+        )
+
+        assert ekran._etykieta_do_przejrzenia.text().startswith(f"{do_przejrzenia} na ręczne rozstrzygnięcie.")
+        assert ekran._etykieta_propozycji.text().startswith(f"{propozycje} na decyzję.")
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

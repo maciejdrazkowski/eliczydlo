@@ -179,6 +179,7 @@ __all__ = [
     "Kategoria",
     "Waga",
     "KATEGORIE",
+    "liczba_pozycji_czeka",
     "PozycjaSkrzynki",
     "Skrzynka",
     "skrzynka_pracy",
@@ -206,12 +207,24 @@ Waga = Literal["Wysoki", "Średni", "Niski"]
 
 _PORZADEK_WAGI: dict[str, int] = {"Wysoki": 0, "Średni": 1, "Niski": 2}
 
+#: Napis wagi dla człowieka. „Waga” jest rodzaju żeńskiego, więc przymiotnik też. Wartości
+#: typu `Waga` zostają męskie: po nich sortuje się i dobiera kolor, a testy je czytają.
+_ETYKIETA_WAGI: dict[str, str] = {"Wysoki": "Wysoka", "Średni": "Średnia", "Niski": "Niska"}
+
 #: Ile dni przed terminem ustawowym termin przestaje być „w tle" i staje
 #: się pozycją o wadze `Wysoki`. Siedem, bo tyle wynosi odstęp między
 #: dwoma cyklicznymi terminami miesiąca (20. i 25.) — próg krótszy
 #: kazałby zdążyć z JPK w pięć dni, dłuższy trzymałby w skrzynce oba
 #: terminy przez cały miesiąc i zamieniłby ją w kalendarz.
 DNI_TERMIN_PILNY = 7
+
+
+def liczba_pozycji_czeka(ile: int) -> str:
+    """„1 pozycja czeka”, „2 pozycje czekają”, „22 pozycje czekają”, „5 pozycji czeka”.
+
+    Odmiana z `rozliczenie.liczebnik`. Ekran okna i strona składają z tego zdanie nad listą,
+    więc odmianę liczy usługa, a nie każdy klient osobno."""
+    return uslugi_rozliczenie.liczebnik(ile, "pozycja czeka", "pozycje czekają", "pozycji czeka")
 
 
 def _skrot(tekst: str) -> str:
@@ -263,6 +276,11 @@ class PozycjaSkrzynki:
     #: `naprawa` działa też bez okna (ten sam podział co
     #: `Problem.rozwiazanie` a `Problem.etykieta_akcji`).
     naprawa: str
+
+    @property
+    def waga_napis(self) -> str:
+        """Waga do pokazania na ekranie, na stronie i w wierszu poleceń: „Wysoka”, „Średnia”, „Niska”."""
+        return _ETYKIETA_WAGI[self.waga]
 
 
 @dataclass(frozen=True)
@@ -511,7 +529,7 @@ def _pozycje_domkniec_spolki(
                 tytul=f"Miesiąc {miesiac} gotowy do domknięcia",
                 zdanie=(
                     f"Miesiąc {miesiac} ma dekrety w okresie obrotowym "
-                    f"{okres_obrotowy.nazwa}, przeszedł wszystkie sprawdzenia i "
+                    f"„{okres_obrotowy.nazwa}”, przeszedł wszystkie sprawdzenia i "
                     "nie ma jeszcze śladu domknięcia — zostaje decyzja. "
                     "Domknięcie NIE jest pieczęcią: dopisanie dekretu do tego "
                     "miesiąca pozostaje dozwolone."
@@ -578,9 +596,9 @@ def _pozycje_zamkniecia_przed_likwidacja(
             identyfikator=f"termin:zamkniecie-okresu-przed-likwidacja:{okres.id}",
             kategoria="Terminy",
             waga="Wysoki" if dni <= DNI_TERMIN_PILNY else "Niski",
-            tytul=f"Zamknięcie okresu {okres.nazwa} przed likwidacją",
+            tytul=f"Zamknięcie okresu „{okres.nazwa}” przed likwidacją",
             zdanie=(
-                f"Okres {okres.nazwa} kończy się dniem przed otwarciem likwidacji i jest nadal otwarty; "
+                f"Okres „{okres.nazwa}” kończy się dniem przed otwarciem likwidacji i jest nadal otwarty; "
                 "zamknięcie (przeksięgowanie wyniku i pieczęć) to osobna czynność, a termin to 3 miesiące "
                 "od otwarcia (UoR art. 12 ust. 2 pkt 6)."
             ),
@@ -879,13 +897,13 @@ def _terminy_zdarzen(
     nieprzesuwane.append(
         (
             _termin_zestawienia_obrotow(zakonczony.data_do),
-            f"Zestawienie obrotów i sald za okres obrotowy {zakonczony.nazwa}",
+            f"Zestawienie obrotów i sald za okres obrotowy „{zakonczony.nazwa}”",
         )
     )
     nieprzesuwane.append(
         (
             _termin_zatwierdzenia(zakonczony.data_do),
-            f"Zatwierdzenie sprawozdania za okres obrotowy {zakonczony.nazwa} przez zgromadzenie",
+            f"Zatwierdzenie sprawozdania za okres obrotowy „{zakonczony.nazwa}” przez zgromadzenie",
         )
     )
     if uchwaly:
@@ -893,7 +911,7 @@ def _terminy_zdarzen(
         nieprzesuwane.append(
             (
                 ostatnia.data + timedelta(days=15),
-                f"Złożenie sprawozdania w KRS za okres obrotowy {zakonczony.nazwa}, 15 dni od uchwały",
+                f"Złożenie sprawozdania w KRS za okres obrotowy „{zakonczony.nazwa}”, 15 dni od uchwały",
             )
         )
     else:
@@ -907,7 +925,7 @@ def _brak_uchwaly(zakonczony: ksiegi_model.OkresObrotowy) -> _BrakTerminu:
         identyfikator=f"termin:brak-uchwaly:{zakonczony.data_do.isoformat()}",
         tytul="Brak uchwały zatwierdzającej: termin KRS niepoliczalny",
         zdanie=(
-            f"Okres obrotowy {zakonczony.nazwa} nie ma wpisanej uchwały zatwierdzającej "
+            f"Okres obrotowy „{zakonczony.nazwa}” nie ma wpisanej uchwały zatwierdzającej "
             "sprawozdanie, więc termin złożenia w KRS nie jest policzalny."
         ),
         cel_nawigacji="",
@@ -1105,7 +1123,7 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
         identyfikator="termin:zaliczki-cit-po-terminie",
         tytul="Brak kolejnej zaliczki CIT w tym okresie obrotowym",
         zdanie=(
-            f"Okres obrotowy {nazwa_okresu} nie ma już zaliczki CIT, której "
+            f"Okres obrotowy „{nazwa_okresu}” nie ma już zaliczki CIT, której "
             "termin by nie minął — rozliczenie okresu zamyka CIT-8."
         ),
         cel_nawigacji="Podatek CIT",
@@ -1611,7 +1629,7 @@ def _terminy_spolki(
             przesuwane.append(
                 (
                     _termin_cit8(zamkniety.data_do),
-                    f"CIT-8 za okres obrotowy {zamkniety.nazwa} — złożenie do "
+                    f"CIT-8 za okres obrotowy „{zamkniety.nazwa}” — złożenie do "
                     f"urzędu skarbowego\n{_zdanie_z_generatorem(f'python -m eliczydlo cit cit8 eksport --rok {zamkniety.data_do.year}')}",
                     _polecenie_zlozenia("CIT-8", rok),
                 )
@@ -1620,7 +1638,7 @@ def _terminy_spolki(
             nieprzesuwane.append(
                 (
                     _termin_sprawozdania(zamkniety.data_do),
-                    f"Sprawozdanie finansowe za okres obrotowy {zamkniety.nazwa} — "
+                    f"Sprawozdanie finansowe za okres obrotowy „{zamkniety.nazwa}” — "
                     f"sporządzenie i podpisanie\n{_zdanie_sprawozdania(zamkniety)}",
                     _polecenie_zlozenia("'Sprawozdanie finansowe'", rok),
                 )
@@ -1697,9 +1715,9 @@ def _czy_jpk_v7m(cfg: Konfiguracja, conn: sqlite3.Connection, okres: ksiegi_mode
 def _brak_metody_vat_jpk_kr_pd(nazwa_okresu: str) -> _BrakTerminu:
     return _BrakTerminu(
         identyfikator=f"termin:jpk-kr-pd-metoda-vat:{nazwa_okresu}",
-        tytul=f"Nie wiadomo, czy okres {nazwa_okresu} ma przesłać JPK_KR_PD",
+        tytul=f"Nie wiadomo, czy okres „{nazwa_okresu}” ma przesłać JPK_KR_PD",
         zdanie=(
-            f"Okres {nazwa_okresu} zaczyna się w 2026 r. Przesłanie ksiąg (JPK_KR_PD) "
+            f"Okres „{nazwa_okresu}” zaczyna się w 2026 r. Przesłanie ksiąg (JPK_KR_PD) "
             "dotyczy spółki w tym okresie tylko wtedy, gdy płaci VAT miesięcznie "
             "(JPK_V7M, art. 66 ust. 2 pkt 2 ustawy z 29.10.2021 w brzmieniu DU/2023/1059). "
             "Profil podatkowy tego nie rozstrzyga, więc program nie wpisuje terminu."
@@ -1750,7 +1768,7 @@ def _terminy_jpk_kr_pd(
         rok_t = okres.data_do.year + (1 if okres.data_do.month > 5 else 0)
         miesiac_t = (okres.data_do.month + 7 - 1) % 12 + 1
         opis = (
-            f"JPK_KR_PD za okres obrotowy {okres.nazwa}: przesłanie ksiąg do "
+            f"JPK_KR_PD za okres obrotowy „{okres.nazwa}”: przesłanie ksiąg do "
             "urzędu skarbowego (art. 9 ust. 1c ustawy o CIT)"
         )
         if rejestr_regul.zwolnienie_na_dzien(rejestr_regul.KSIEGI_ST_CIT_ZWOLNIENIE, okres.data_od):

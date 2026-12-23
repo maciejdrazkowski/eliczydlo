@@ -424,12 +424,12 @@ def test_kolumna_zadanie_ma_priorytet_szerokosci_w_realnym_oknie(
             f"potrzebuje {potrzebne_na_kategorie} px — ucina się mimo "
             "komentarza, który twierdzi inaczej"
         )
-        # „Wysoki" (6 znaków) ma się zmieścić W CAŁOŚCI — mierzone
+        # „Średnia" (najdłuższa z trzech wag, 7 znaków) ma się zmieścić W CAŁOŚCI — mierzone
         # czcionką tabeli, nie zgadywane stałą pikselową.
-        potrzebne_na_wysoki = metryki.horizontalAdvance("Wysoki") + padding_komorki
-        assert szerokosc_waga >= potrzebne_na_wysoki, (
-            f"Waga ma {szerokosc_waga} px, Wysoki potrzebuje "
-            f"{potrzebne_na_wysoki} px — ucina się do Wys..."
+        potrzebne_na_srednia = metryki.horizontalAdvance("Średnia") + padding_komorki
+        assert szerokosc_waga >= potrzebne_na_srednia, (
+            f"Waga ma {szerokosc_waga} px, Średnia potrzebuje "
+            f"{potrzebne_na_srednia} px — ucina się do Średn..."
         )
         #: projekt tej tabeli opiera się na zdaniu „gdy
         # suma kolumn przerasta widok, jest poziomy suwak, nie ucięcie"
@@ -659,7 +659,7 @@ def test_pusta_zakladka_przy_niepustej_skrzynce_ma_wlasne_zdanie(
     assert ekran._tabela.rowCount() == 0
     zdanie = ekran._zdanie_stanu.text()
     assert "Zablokowane" in zdanie
-    assert "W pozostałych czeka 1" in zdanie
+    assert "W pozostałych kategoriach 1 pozycja czeka" in zdanie
     assert "Nic nie czeka na decyzję" not in zdanie
 
 
@@ -821,7 +821,7 @@ def test_otwarcie_likwidacji_mowi_o_okresie_przed_i_dekretach(qtbot, watek_gotow
     ekran._przycisk_likwidacja.click()
     qtbot.waitUntil(lambda: len(informacje) == 1, timeout=5000)
 
-    assert "Okres 2026/II kończy się 2026-09-30. Jest nadal otwarty" in informacje[0]
+    assert "Okres „2026/II” kończy się 2026-09-30. Jest nadal otwarty" in informacje[0]
     assert "Dekrety z datą od dnia otwarcia przypisane do okresu likwidacji: 3." in informacje[0]
 
 
@@ -966,7 +966,7 @@ def test_pozycja_znika_po_naprawie_stanu(qtbot, tmp_path, pomost_zadan):
         # Zakładka została ta sama, a wiersza już nie ma — i to jest
         # dokładnie to zdanie, którego brakowałoby przy tabeli „odhaczeń".
         assert ekran._tabela.rowCount() == 0
-        assert "W pozostałych czeka" in ekran._zdanie_stanu.text()
+        assert "W pozostałych kategoriach " in ekran._zdanie_stanu.text()
     finally:
         watek.zatrzymaj()
         watek.wait()

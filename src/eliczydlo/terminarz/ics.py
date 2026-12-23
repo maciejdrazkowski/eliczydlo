@@ -89,8 +89,12 @@ def uid_dla(termin: Termin) -> str:
     zostać jednym wpisem, nie dwoma. Skrót opisu rozdziela terminy o
     tej samej dacie ustawowej (DRA i zaliczka PIT-36L oba 20.).
     Identyfikator nie zależy od dnia eksportu, więc kolejny eksport
-    tego samego okresu aktualizuje wpisy po `UID`."""
-    skrot = hashlib.sha256(termin.opis.encode("utf-8")).hexdigest()[:16]
+    tego samego okresu aktualizuje wpisy po `UID`.
+
+    Cudzysłowy „ i ” nie wchodzą do skrótu: wersja 0.2.0 pisała nazwę
+    okresu bez nich, a ten sam termin ma zostać tym samym wpisem."""
+    opis = termin.opis.replace("„", "").replace("”", "")
+    skrot = hashlib.sha256(opis.encode("utf-8")).hexdigest()[:16]
     return f"termin-{termin.data_ustawowa.isoformat()}-{skrot}@eliczydlo.pl"
 
 

@@ -66,7 +66,7 @@ def test_skrzynka_rowna_sie_adapterowi(klient, csrf_sesji, ustawienia, baza_ksie
         assert (p.termin_tekst or "—") in tekst
         if p.naprawa:
             assert _zwin(p.naprawa) in tekst
-    assert f"{len(dane.pozycje)} pozycji czeka na decyzję." in tekst
+    assert f"{uslugi_skrzynka.liczba_pozycji_czeka(len(dane.pozycje))} na decyzję." in tekst
 
 
 @TORY

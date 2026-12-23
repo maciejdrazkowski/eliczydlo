@@ -576,7 +576,7 @@ def test_jpk_kr_pd_v7m_2026_termin_przesuniety_na_poniedzialek(spolka: Podmiot) 
     # Ręcznie: okres 2026 kończy się 31.12.2026, koniec 7. miesiąca to 31.07.2027
     # (sobota), więc przesunięcie na poniedziałek 2.08.2027 (art. 12 Ordynacji podatkowej).
     _profil_vat_spolki(spolka, "miesieczna")
-    assert _terminy_jpk_kr_pd(spolka) == [(date(2027, 8, 2), "JPK_KR_PD za okres obrotowy 2026")]
+    assert _terminy_jpk_kr_pd(spolka) == [(date(2027, 8, 2), "JPK_KR_PD za okres obrotowy „2026”")]
 
 
 def test_jpk_kr_pd_kwartalna_2026_bez_terminu_a_2027_do_31_07_2028(spolka: Podmiot) -> None:
@@ -591,7 +591,7 @@ def test_jpk_kr_pd_kwartalna_2026_bez_terminu_a_2027_do_31_07_2028(spolka: Podmi
         data_do=date(2027, 12, 31),
     )
     osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
-    assert _terminy_jpk_kr_pd(spolka) == [(date(2028, 7, 31), "JPK_KR_PD za okres obrotowy 2027")]
+    assert _terminy_jpk_kr_pd(spolka) == [(date(2028, 7, 31), "JPK_KR_PD za okres obrotowy „2027”")]
 
 
 def test_jpk_kr_pd_za_2026_zostaje_z_dopiskiem_o_zwolnieniu_z_ewidencji_st(spolka: Podmiot) -> None:
@@ -1013,7 +1013,7 @@ def test_cit8_naprawa_nosi_rodzaj_i_okres_wprost(spolka_po_pierwszym_roku: Podmi
     Przed poprawką rodzajem był TYTUŁ terminu („CIT-8 za okres obrotowy 2025 — złożenie…”), a okresu nie było,
     więc rejestr nie rozpoznawał złożenia CIT-8 (`WARUNEK_CIT8` wymaga rodzaju `CIT8` i okresu `2025`).
     Ręcznie: 31.03.2026 jest wtorkiem, bez przesunięcia."""
-    pozycje = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 2, 10), "CIT-8 za okres obrotowy 2025")
+    pozycje = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 2, 10), "CIT-8 za okres obrotowy „2025”")
 
     assert [p.termin for p in pozycje] == [date(2026, 3, 31)]
     assert pozycje[0].naprawa == (
@@ -1033,14 +1033,14 @@ def test_zlozony_cit8_znika_z_skrzynki(spolka_po_pierwszym_roku: Podmiot) -> Non
         zlozono="2026-03-20",
     )
 
-    assert _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 3, 25), "CIT-8 za okres obrotowy 2025") == []
+    assert _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 3, 25), "CIT-8 za okres obrotowy „2025”") == []
 
 
 def test_sprawozdanie_naprawa_nosi_rodzaj_i_okres(spolka_po_pierwszym_roku: Podmiot) -> None:
     """Termin sprawozdania za 2025 (31.03.2026) podaje rodzaj `Sprawozdanie finansowe` i okres `2025`.
     Przed poprawką rodzajem był tytuł terminu z dopiskiem „— sporządzenie i podpisanie”."""
     pozycje = _pozycje_z_tytulem(
-        spolka_po_pierwszym_roku, date(2026, 2, 10), "Sprawozdanie finansowe za okres obrotowy 2025"
+        spolka_po_pierwszym_roku, date(2026, 2, 10), "Sprawozdanie finansowe za okres obrotowy „2025”"
     )
 
     assert [p.termin for p in pozycje] == [date(2026, 3, 31)]
@@ -1054,9 +1054,9 @@ def test_cit8_i_sprawozdanie_za_2025_podaja_polecenie_eksportu(spolka_po_pierwsz
     """CIT-8 i e-Sprawozdanie za okres 1.01-31.12.2025 program wytwarza (`cit cit8 eksport --rok 2025`,
     `ksiegi sprawozdanie xml --rok 2025`), więc zdanie pozycji podaje to polecenie, a nie to, że programu brak.
     Przed poprawką oba zdania mówiły „Program nie wytwarza tego pliku”."""
-    cit8 = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 2, 10), "CIT-8 za okres obrotowy 2025")
+    cit8 = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 2, 10), "CIT-8 za okres obrotowy „2025”")
     sprawozdanie = _pozycje_z_tytulem(
-        spolka_po_pierwszym_roku, date(2026, 2, 10), "Sprawozdanie finansowe za okres obrotowy 2025"
+        spolka_po_pierwszym_roku, date(2026, 2, 10), "Sprawozdanie finansowe za okres obrotowy „2025”"
     )
 
     assert len(cit8) == 1 and len(sprawozdanie) == 1
@@ -1080,7 +1080,7 @@ def test_zlozone_sprawozdanie_znika_z_skrzynki(spolka_po_pierwszym_roku: Podmiot
     )
 
     assert _pozycje_z_tytulem(
-        spolka_po_pierwszym_roku, date(2026, 3, 25), "Sprawozdanie finansowe za okres obrotowy 2025"
+        spolka_po_pierwszym_roku, date(2026, 3, 25), "Sprawozdanie finansowe za okres obrotowy „2025”"
     ) == []
 
 
@@ -1088,7 +1088,7 @@ def test_tpr_naprawa_nosi_rodzaj_i_okres_i_znika_po_zlozeniu(spolka_po_pierwszym
     """Sprzedaż z TP w 2026 daje informację TPR z terminem 30.11.2027 (koniec 11. miesiąca po 31.12.2026,
     wtorek, bez przesunięcia). Podpowiedź ma rodzaj `TPR` i okres `2026`. Odnotowane złożenie ją zdejmuje."""
     _sprzedaz_z_tp(spolka_po_pierwszym_roku.conn, "2026-03")
-    pozycje = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy 2026")
+    pozycje = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy „2026”")
 
     assert [p.termin for p in pozycje] == [date(2027, 11, 30)]
     assert pozycje[0].naprawa == (
@@ -1104,7 +1104,7 @@ def test_tpr_naprawa_nosi_rodzaj_i_okres_i_znika_po_zlozeniu(spolka_po_pierwszym
         zlozono="2026-03-20",
     )
     assert _pozycje_z_tytulem(
-        spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy 2026"
+        spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy „2026”"
     ) == []
 
 
@@ -1193,7 +1193,7 @@ def test_sprawozdanie_spolki_nie_przesuwa_sie_w_terminach_podmiotu(spolka_z_okre
     sprawozdanie = [
         t
         for t in _terminy(spolka_z_okresem_do_listopada, date(2026, 1, 10))
-        if t.opis.startswith("Sprawozdanie finansowe za okres obrotowy 2025")
+        if t.opis.startswith("Sprawozdanie finansowe za okres obrotowy „2025”")
     ]
 
     assert [t.data for t in sprawozdanie] == [date(2026, 2, 28)], sprawozdanie

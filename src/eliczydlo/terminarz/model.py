@@ -715,7 +715,7 @@ def tpr_spolka(okresy_z_tp: Sequence[tuple[str, date]]) -> list[tuple[date, str]
         (
             _koniec_miesiaca_po(koniec, 11),
             (
-                f"Informacja TPR za okres obrotowy {nazwa} (art. 11t ust. 1 ustawy o CIT)\n"
+                f"Informacja TPR za okres obrotowy „{nazwa}” (art. 11t ust. 1 ustawy o CIT)\n"
                 "Sprawdź, czy przekroczono progi dokumentacyjne (art. 11k ust. 2 i 2a ustawy o CIT) "
                 "albo czy transakcje są z art. 11n pkt 1 do 2 lub 10 do 12 (znacznik TP)."
             ),

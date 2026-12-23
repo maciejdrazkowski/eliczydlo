@@ -121,7 +121,7 @@ from eliczydlo.uslugi.bank import (
     WynikZatwierdzeniaPropozycji,
 )
 from eliczydlo.uslugi.ksiegi_dokumenty import WynikDomkniecia, prowadzi_ksiegi_handlowe
-from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
+from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia, liczebnik
 
 _POL_STAN = "bank_stan"
 _POL_NIEROZLICZONE = "bank_nierozliczone"
@@ -1380,8 +1380,7 @@ class EkranBank(QWidget):
             )
         if wiersze:
             self._etykieta_do_przejrzenia.setText(
-                f"{len(wiersze)} "
-                + ("pozycja czeka" if len(wiersze) == 1 else "pozycje czekają" if len(wiersze) < 5 else "pozycji czeka")
+                liczebnik(len(wiersze), "pozycja czeka", "pozycje czekają", "pozycji czeka")
                 + " na ręczne rozstrzygnięcie. Zaznacz wiersz i kliknij „Rozstrzygnij…”."
             )
         else:
@@ -1450,7 +1449,8 @@ class EkranBank(QWidget):
         """Etykieta nad tabelą propozycji: liczba propozycji albo brak, a pod spodem pozycje pominięte z powodem."""
         if self._propozycje:
             tekst = (
-                f"{len(self._propozycje)} propozycji czeka na decyzję. Zaznacz wiersz "
+                liczebnik(len(self._propozycje), "propozycja czeka", "propozycje czekają", "propozycji czeka")
+                + " na decyzję. Zaznacz wiersz "
                 "i kliknij „Zatwierdź…” albo „Odrzuć”."
             )
         else:

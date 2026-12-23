@@ -1576,7 +1576,7 @@ def test_ogniwo08_skrzynka_spolki_bez_pit_zus_i_jpk_pkpir(
     assert "JPK_PKPiR" not in wyjscie
     assert "Zaliczka CIT" in wyjscie
     # Profil VAT tej bazy to miesięczny (JPK_V7M), więc JPK_KR_PD za 2026 ma termin z datą.
-    assert "JPK_KR_PD za okres obrotowy 2026" in wyjscie
+    assert "JPK_KR_PD za okres obrotowy „2026”" in wyjscie
 
 @pytest.mark.parametrize(
     ("dzis", "oczekiwane"),

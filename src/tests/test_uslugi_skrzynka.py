@@ -1353,3 +1353,61 @@ def test_zakup_bez_xml_na_kopii_nie_kladzie_skrzynki_a_pozostale_zrodla_sie_licz
     assert "Korekta art. 89b" in nazwy_bledow
     assert not [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-89b:")]
     assert wynik.liczniki[0][0] == "Wszystkie"
+
+
+@pytest.mark.parametrize(
+    ("ile", "oczekiwane"),
+    [
+        (1, "1 pozycja czeka"),
+        (2, "2 pozycje czekają"),
+        (4, "4 pozycje czekają"),
+        (5, "5 pozycji czeka"),
+        (12, "12 pozycji czeka"),
+        (14, "14 pozycji czeka"),
+        (22, "22 pozycje czekają"),
+        (24, "24 pozycje czekają"),
+        (25, "25 pozycji czeka"),
+    ],
+)
+def test_liczba_pozycji_czeka_odmienia_sie_po_polsku(ile, oczekiwane):
+    """Zdanie nad listą skrzynki. Liczba 22 bierze formy mnogie („22 pozycje czekają”), a 12 i 25
+    dopełniacz mnogi („pozycji czeka”), więc sama ostatnia cyfra nie rozstrzyga o formie."""
+    assert skrzynka.liczba_pozycji_czeka(ile) == oczekiwane
+
+
+@pytest.mark.parametrize(
+    ("waga", "napis"),
+    [("Wysoki", "Wysoka"), ("Średni", "Średnia"), ("Niski", "Niska")],
+)
+def test_waga_napis_idzie_w_rodzaju_slowa_waga(waga, napis):
+    """Ekran, strona i CLI pokazują `waga_napis`, a klucz `waga` zostaje męski: po nim sortuje się i
+    dobiera kolor. „Waga” jest rodzaju żeńskiego, więc napis też."""
+    pozycja = skrzynka.PozycjaSkrzynki(
+        identyfikator="test:waga",
+        kategoria="Do decyzji",
+        waga=waga,
+        tytul="Sztuczna pozycja",
+        zdanie="Zdanie.",
+        termin=None,
+        termin_tekst="",
+        zrodlo="Bank",
+        cel_nawigacji="Bank",
+        naprawa="",
+    )
+    assert pozycja.waga_napis == napis
+    assert pozycja.waga == waga
+
+
+@pytest.mark.parametrize(
+    ("nazwa", "zdanie"),
+    [
+        ("2026", "Okres „2026” zaczyna się w 2026 r."),
+        ("Rok obrotowy 2026", "Okres „Rok obrotowy 2026” zaczyna się w 2026 r."),
+    ],
+)
+def test_zdanie_o_okresie_cytuje_nazwe_zamiast_wplatac_ja_w_zdanie(nazwa, zdanie):
+    """Nazwa okresu to tekst wpisany przez użytkownika. Wplecona w zdanie bez cudzysłowu
+    daje „Okres Rok obrotowy 2026 zaczyna się”, czyli zdanie nie po polsku."""
+    brak = skrzynka._brak_metody_vat_jpk_kr_pd(nazwa)
+    assert brak.zdanie.startswith(zdanie)
+    assert brak.tytul == f"Nie wiadomo, czy okres „{nazwa}” ma przesłać JPK_KR_PD"

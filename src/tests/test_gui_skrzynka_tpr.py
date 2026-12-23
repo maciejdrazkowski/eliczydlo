@@ -24,7 +24,7 @@ from tests.conftest import oznacz_podmiot
 from tests.test_gui_skrzynka import OKRES, _cfg
 
 _POL_SKRZYNKA = modul_ekranu._POL_SKRZYNKA
-_TYTUL_TPR = "Informacja TPR za okres obrotowy 2027 (art. 11t ust. 1 ustawy o CIT)"
+_TYTUL_TPR = "Informacja TPR za okres obrotowy „2027” (art. 11t ust. 1 ustawy o CIT)"
 
 
 @pytest.fixture
