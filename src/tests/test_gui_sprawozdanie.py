@@ -351,6 +351,41 @@ def test_ekran_bez_okresu_mowi_co_zrobic(qtbot, dwie_formy, pomost_zadan):
         watek.wait()
 
 
+def test_ekran_wczytuje_bilans_przy_otwarciu_okna_bez_odswiez(qtbot, dwie_formy, pomost_zadan):
+    """Ekran sprawozdania ma wczytać dane przy otwarciu okna, jak ekrany ksiąg (`OknoGlowne._odswiez_dane`),
+    bez klikania „Odśwież”. Przed poprawką zostawał pusty do pierwszego kliknięcia."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        qtbot.waitUntil(lambda: ekran._dane is not None, timeout=10000)
+        assert ekran._etykieta_werdykt.text() == sprawozdanie_modul._ZGODNE
+        assert _wiersz_tabeli(ekran._tabela_pasywa, "A.I") == ("Kapitał podstawowy", "5000,00")
+        assert ekran._przycisk_eksport.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ekran_bez_okresu_mowi_dlaczego_bez_odswiez(qtbot, dwie_formy, pomost_zadan):
+    """Spółka bez okresu obrotowego: ekran ma od razu przy otwarciu okna powiedzieć, czego brakuje,
+    bez klikania „Odśwież”."""
+    _jdg, spolka = dwie_formy
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        qtbot.waitUntil(lambda: ekran._dane is not None, timeout=10000)
+        assert "ksiegi okres otworz" in ekran._etykieta_stan.text()
+        assert not ekran._przycisk_eksport.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_eksport_zapisuje_plik_w_biezacych_nie_w_eksporcie(
     qtbot, dwie_formy, pomost_zadan
 ):

@@ -209,9 +209,10 @@ def test_stopka_okna_zdalnego_datuje_dane_chwila_kopii_a_nie_odczytu(serwer: Ser
     """Pulpit w oknie zdalnym czyta kopię ksiąg (`odczyt_lokalny`), więc stopka „Dane na dzień”
     ma mówić o chwili pobrania kopii. Kopia z 10.12.2026 12:00 czasu lokalnego daje stopkę
     „Dane na dzień 10.12.2026, 12:00”. Bez poprawki pokazałaby dzisiejszą datę (C090#5).
+    Kopia to 11:00 UTC, czyli 12:00 czasu polskiego (zima, +1 h), więc wynik nie zależy od strefy maszyny.
     """
     watek = serwer.uruchom()
-    watek._stan_kopii = StanKopii(pobrano=_TERAZ_PULPITU.astimezone(UTC))
+    watek._stan_kopii = StanKopii(pobrano=datetime(2026, 12, 10, 11, 0, tzinfo=UTC))
     okno = serwer.okno(watek)
     etykieta = okno._ekran_pulpit._etykieta_zrodla
     serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)

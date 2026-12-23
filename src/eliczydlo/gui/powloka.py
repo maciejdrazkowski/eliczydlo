@@ -98,6 +98,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.gui import ikony, styl, zasoby
 from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
 from eliczydlo.gui.stan_kopii import StanKopii, napis_pigulki
+from eliczydlo.podatki.momenty import czas_w_polsce
 
 #: Cztery stany `StatusSynchronizacji`. Nazwy są jednocześnie wartościami
 #: właściwości `stan` w arkuszu (`QLabel[rola="status"][stan="..."]`), więc
@@ -2076,12 +2077,15 @@ class StopkaOkna(QWidget):
         self._ustaw(STAN_NIEZNANY, STOPKA_WCZYTYWANIE)
 
     def wczytano(self, chwila: datetime | None = None) -> None:
-        """`chwila` podana jawnie w testach; `None` znaczy „teraz".
-        Zegar jest argumentem, a nie wywołaniem w środku, żeby test
-        mierzył FORMAT i STAN, a nie to, która jest godzina."""
-        kiedy = chwila if chwila is not None else datetime.now()
+        """`chwila` ze strefą (np. `datetime(..., tzinfo=UTC)`); `None` znaczy „teraz".
+        Datę pokazuje w czasie polskim, tą samą funkcją co Historia (`czas_w_polsce`),
+        a nie w strefie systemu: na serwerze z UTC stopka pokazywałaby godzinę o jedną
+        albo dwie za wczesną. Zegar jest argumentem, a nie wywołaniem w środku, żeby
+        test mierzył FORMAT i STAN, a nie to, która jest godzina."""
+        kiedy = chwila if chwila is not None else datetime.now(UTC)
+        polski = czas_w_polsce(kiedy.isoformat())
         self._ustaw(
-            STAN_ZAKONCZONO, f"Dane na dzień {kiedy.strftime(STOPKA_FORMAT_CHWILI)}"
+            STAN_ZAKONCZONO, f"Dane na dzień {polski.strftime(STOPKA_FORMAT_CHWILI)}"
         )
 
     def nie_udalo_sie(self) -> None:
