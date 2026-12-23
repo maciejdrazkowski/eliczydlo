@@ -5339,9 +5339,10 @@ DROGA_PO_ODMOWIE = (
     "Jeżeli powód odmowy to błąd w karcie umowy albo w kartotece osoby, popraw go i przelicz listę jeszcze raz. "
     "Jeżeli dane są prawdziwe, np. umowa o pracę skończyła się w trakcie miesiąca, usuń pozycje tej osoby od ostatniej "
     "i dodaj je w dawnej kolejności: pozycję z odmową z wartościami, których wymaga powód odmowy (np. dni przepracowane "
-    "i nowa kwota), a pozostałe tak jak były. Pozycji umowy, z której nic się nie należy, nie dodawaj ponownie. "
+    "i nowa kwota), a pozostałe tak jak były. Zapisz ich wartości przed usunięciem: w brutto wpisuje się gotówkę "
+    "bez natury, a lista pokazuje obie razem. Pozycji umowy, z której nic się nie należy, nie dodawaj ponownie. "
     "Część miesiąca program liczy tylko dla umowy o pracę: pozycji innej umowy zakończonej w trakcie miesiąca nie doda, "
-    "więc jej wypłatę rozlicz poza programem. Nie zmieniaj prawdziwych danych tylko po to, by przeliczenie przeszło."
+    "więc jej wypłatę rozlicz poza programem, razem z DRA i PIT. Nie zmieniaj prawdziwych danych tylko po to, by przeliczenie przeszło."
 )
 
 

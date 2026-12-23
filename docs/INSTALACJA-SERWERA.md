@@ -42,7 +42,7 @@ curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin U
 
 ## 2. Kod programu
 
-Ta instrukcja zakłada `main`. Konkretne wydanie, na przykład `v0.2.1` (ta sama kompilacja co okno z tego wydania), instalujesz inaczej: najpierw uruchom tylko pierwszą linię poniższego bloku (`git clone`), potem `git -C /usr/local/src/eliczydlo checkout v0.2.0`, a dopiero na końcu drugą linię (`instaluj.sh`). Drugiej linii nie uruchamiaj przed checkoutem, bo zainstalowałaby `main`.
+Ta instrukcja zakłada `main`. Konkretne wydanie, na przykład `v0.2.1` (ta sama kompilacja co okno z tego wydania), instalujesz inaczej: najpierw uruchom tylko pierwszą linię poniższego bloku (`git clone`), potem `git -C /usr/local/src/eliczydlo checkout v0.2.1`, a dopiero na końcu drugą linię (`instaluj.sh`). Drugiej linii nie uruchamiaj przed checkoutem, bo zainstalowałaby `main`.
 
 ```bash
 git clone "$ADRES_REPO" /usr/local/src/eliczydlo

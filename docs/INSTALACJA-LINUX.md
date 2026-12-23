@@ -30,7 +30,7 @@ tar -xzf eliczydlo-0.2.1-linux.tar.gz
 bash eliczydlo-0.2.1/src/packaging/linux/instaluj.sh
 ```
 
-Paczka zawiera źródła tego wydania i plik `WERSJA` z SHA commita, z którego została zbudowana. Okno i serwer z tego samego wydania (tag `v0.2.0`) dają tę samą kompilację. Program instaluje się z tego commita, tak samo jak z checkoutu.
+Paczka zawiera źródła tego wydania i plik `WERSJA` z SHA commita, z którego została zbudowana. Okno i serwer z tego samego wydania (tag `v0.2.1`) dają tę samą kompilację. Program instaluje się z tego commita, tak samo jak z checkoutu.
 
 ### Ze źródeł (checkout)
 

@@ -8,8 +8,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Najważniejsze zmiany
 
-- Samochód osobowy w spółce: brakujące koszty ponad limit dopisuje się jednym zatwierdzeniem po podglądzie, a ręczny wpis nie policzy tego samego limitu drugi raz bez pytania.
-- Robocza lista płac: po zmianie danych całą listę przelicza się po podglądzie jednym zatwierdzeniem, bez usuwania i dodawania pozycji.
+- Samochód osobowy w spółce: brakujące koszty ponad limit dopisuje się jednym zatwierdzeniem po podglądzie, a przed ręcznym wpisem, który mógłby policzyć ten sam limit drugi raz, program pyta. Wpis zrobiony, zanim był odpis, pokazuje w ostrzeżeniu.
+- Robocza lista płac: po zmianie danych pozycje przelicza się po podglądzie jednym zatwierdzeniem, bez usuwania i dodawania. Pozycje, których program nie może odtworzyć, wymienia z powodem i wskazówką.
 - Pozycja faktury w wierszu poleceń ma czytelny zapis `klucz=wartość`.
 - Baza danych nie zmienia budowy: wydanie nie ma nowych migracji wobec 0.2.0. Przy pracy z serwerem okno i serwer aktualizuje się razem, jak przy każdym wydaniu.
 
@@ -17,7 +17,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 - Polecenia `faktury wystaw`, `faktury zaliczka`, `faktury rozliczenie` i `faktury cykliczne dodaj`: długi zapis pozycji z dwukropkami (6, 7 i 10 członów) już nie działa. Gdy wpis wygląda jak dawny zapis, program odmawia i podaje tę samą pozycję w nowym zapisie. Skrypty z takim zapisem trzeba poprawić. Jeżeli któraś wartość zawiera cudzysłów, apostrof, `$`, odwrócony apostrof, `\`, `%` albo `!`, podpowiedź jest zapisana dla bash, a w PowerShellu i cmd cytowanie trzeba poprawić ręcznie. Krótki zapis z pięcioma członami działa jak dotąd.
 - Spółka z samochodem osobowym: ręczny koszt niepodatkowy (nkup, bez DRA) bez numeru dekretu jest odrzucany w okresie obrotowym, w którym jest odpis samochodu osobowego, dopóki nie odpowiesz, czym jest. Przy koszcie ponad limit podaj numer dekretu odpisu (`--dekret`). Przy innym koszcie dodaj `--inny-koszt-niz-limit-samochodu`, a w oknie i na stronie zaznacz „To inny koszt niż limit odpisu samochodu”. Obu odpowiedzi naraz podać nie można. Popraw skrypty z `cit roznica dodaj --rodzaj nkup`.
-- Spółka z samochodem osobowym: sprawdź ręczne koszty niepodatkowe bez numeru dekretu poleceniem `cit roznica lista --okres ID` albo w ewidencji różnic. Jeżeli ręczny wpis to ta sama nadwyżka ponad limit, którą program ujął z odpisu albo którą ma dopisać naprawa, usuń go (`cit roznica usun --id NUMER`), bo inaczej kwota liczy się dwa razy. Jeżeli to inny koszt, usuń go i wpisz ponownie z potwierdzeniem, że to inny koszt; do tego czasu program będzie go wymieniał w ostrzeżeniach. W zamkniętym okresie program wpisu nie usunie. Gdy CIT-8 za ten rok jest złożony, a kwota była policzona podwójnie, złóż korektę.
+- Spółka z samochodem osobowym: sprawdź ręczne koszty niepodatkowe bez numeru dekretu poleceniem `cit roznica lista --okres ID` albo w ewidencji różnic. Lista nie pokazuje numeru dekretu, więc rozpoznasz je po opisie; numery takich wierszy podaje też ostrzeżenie po odpisie i podgląd naprawy limitu. Jeżeli ręczny wpis to ta sama nadwyżka ponad limit, którą program ujął z odpisu albo którą ma dopisać naprawa, usuń go (`cit roznica usun --id NUMER`), bo inaczej kwota liczy się dwa razy. Jeżeli to inny koszt, usuń go i wpisz ponownie z potwierdzeniem, że to inny koszt; do tego czasu program będzie go wymieniał w ostrzeżeniach. W zamkniętym okresie program wpisu nie usunie. Gdy CIT-8 za ten rok jest złożony, a kwota była policzona podwójnie, złóż korektę.
 
 ### Nowe
 
