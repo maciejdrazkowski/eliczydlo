@@ -681,6 +681,8 @@ class EkranSprawozdanie(QWidget):
             # Kwoty z poprzedniego wczytania nie zostają pod powodem odmowy: ekran pokazuje tylko to, co wczytano.
             self._wyczysc_wynik()
             self._etykieta_stan.setText(f"Nie udało się wczytać sprawozdania: {wyjatek}")
+            # Powód odmowy ma stać sam: „Nie ma żadnego okresu” z wcześniejszego wejścia może być już nieprawdą.
+            self._stos.setCurrentWidget(self._przewijanie)
         elif id_polecenia in (_POL_EKSPORT, _POL_XML):
             self._ustaw_wydruki(self._dane is not None)
         elif id_polecenia == _POL_DOKUMENTACJA:

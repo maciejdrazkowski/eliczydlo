@@ -891,6 +891,37 @@ def test_spolka_z_okresem_bez_polityki_otwiera_okno_bez_okna_bledu(
         watek.wait()
 
 
+def test_odmowa_po_pustym_stanie_zdejmuje_napis_o_braku_okresu(qtbot, dwie_formy, pomost_zadan):
+    """Okres otwarty w wierszu poleceń po pierwszym wejściu na ekran: odmowa z powodu polityki nie może stać pod
+    nieprawdziwym już „Nie ma żadnego okresu obrotowego”."""
+    _jdg, spolka = dwie_formy
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        _wejdz_na_ekran(qtbot, okno, ekran)
+        qtbot.waitUntil(lambda: ekran._stos.currentWidget() is ekran._pusty_stan, timeout=10000)
+
+        conn = db.polacz(spolka.sciezka_bazy)
+        try:
+            kontekst = kontekst_testowy(reason="okres bez polityki", nip=NIP_SPOLKA)
+            uslugi_ksiegi.otworz_okres_obrotowy(
+                conn, kontekst=kontekst, nazwa=str(ROK), data_od=_START, data_do=_KONIEC
+            )
+            uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+        finally:
+            conn.close()
+        ekran.odswiez()
+        qtbot.waitUntil(
+            lambda: "nie ma ustalonej polityki rachunkowości" in ekran._etykieta_stan.text(),
+            timeout=10000,
+        )
+        assert ekran._stos.currentWidget() is ekran._przewijanie
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_odmowa_po_dobrym_wczytaniu_czysci_kwoty_i_nie_wyskakuje_oknem(
     qtbot, dwie_formy, pomost_zadan, zapadka_okien_bledu
 ):
