@@ -5329,7 +5329,7 @@ def _symuluj_osobe(
 #: Plan i odmowa zatwierdzenia mówią tę samą frazą o pozycjach poza planem.
 ZDANIE_POZA_PLANEM = "Pozycji poza planem program nie przelicza."
 #: Dopisywane do zdania wyżej, gdy któraś pozycja ma drogę ręczną z poleceniami (zob. `_zdanie_poza_planem`).
-ZDANIE_O_DROGI_RECZNEJ = "Jeżeli ich dane się zmieniły, przejdź drogę ręczną, raz na osobę."
+ZDANIE_O_DRODZE_RECZNEJ = "Jeżeli ich dane się zmieniły, przejdź drogę ręczną, raz na osobę."
 #: Początek drogi ręcznej z poleceniami. Po nim `_zdanie_poza_planem` poznaje, że zdanie o drodze ręcznej ma sens.
 _POCZATEK_DROGI_RECZNEJ = "Ręcznie:"
 #: Wskazówka po odmowie symulacji. Odmowa idzie z tymi samymi danymi, więc usunięcie i dodanie bez zmiany danych odmówiłoby tak samo.
@@ -5359,7 +5359,7 @@ _BEZ_DROGI_RECZNEJ_RODZAJ = (
 def _zdanie_poza_planem(nie_wchodza: tuple[NieWchodziPozycja, ...]) -> str:
     """Zdanie na końcu planu i w odmowie zatwierdzenia. Zdanie o drodze ręcznej tylko wtedy, gdy któraś pozycja ją ma."""
     if any(n.droga_reczna.startswith(_POCZATEK_DROGI_RECZNEJ) for n in nie_wchodza):
-        return f"{ZDANIE_POZA_PLANEM} {ZDANIE_O_DROGI_RECZNEJ}"
+        return f"{ZDANIE_POZA_PLANEM} {ZDANIE_O_DRODZE_RECZNEJ}"
     return ZDANIE_POZA_PLANEM
 
 
@@ -5423,7 +5423,7 @@ def _tekst_planu(
         # pierwszej swojej pozycji, a każda nazwana osoba z odmową ma własną.
         if nie_wchodzi.droga_reczna not in wypisane_wskazowki:
             wypisane_wskazowki.add(nie_wchodzi.droga_reczna)
-            linie.append(f"  Wskazówka dla {nie_wchodzi.osoba}: {nie_wchodzi.droga_reczna}")
+            linie.append(f"  Wskazówka dla osoby {nie_wchodzi.osoba}: {nie_wchodzi.droga_reczna}")
     if nie_wchodza:
         linie.append(_zdanie_poza_planem(nie_wchodza))
     if not zmiany and not nie_wchodza:

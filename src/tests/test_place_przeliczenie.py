@@ -379,13 +379,13 @@ def test_ekwiwalent_w_lancuchu_blokuje_wszystkie_pozycje_osoby(tmp_path, conn, k
     assert all(n.osoba and n.umowa_opis.startswith("umowa o pracę, od 01.01.2025") for n in plan.nie_wchodza[:1])
     assert uslugi_place.ZDANIE_POZA_PLANEM in plan.tekst
     # Pozycje mają drogę ręczną z poleceniami, więc zdanie o niej stoi za zdaniem o planie.
-    assert uslugi_place.ZDANIE_O_DROGI_RECZNEJ in plan.tekst
+    assert uslugi_place.ZDANIE_O_DRODZE_RECZNEJ in plan.tekst
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen") == dziennik_przed
 
     with pytest.raises(NieprawidloweDaneError, match="nie ma zmian do zatwierdzenia") as blad:
         uslugi_place.zatwierdz_przeliczenie_listy_plac(cfg, conn, kontekst=kontekst, lista_id=lista, kod=plan.kod)
     assert uslugi_place.ZDANIE_POZA_PLANEM in str(blad.value)
-    assert uslugi_place.ZDANIE_O_DROGI_RECZNEJ in str(blad.value)
+    assert uslugi_place.ZDANIE_O_DRODZE_RECZNEJ in str(blad.value)
     assert _liczba(conn, "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", lista) == 2
 
 
@@ -776,9 +776,9 @@ def test_dwie_osoby_z_odmowa_z_tego_samego_powodu_maja_swoje_wskazowki(tmp_path,
     assert sorted(n.pozycja_id for n in plan.nie_wchodza) == sorted([pozycja_anny, pozycja_powolania, pozycja_bogdana])
     assert {n.osoba for n in plan.nie_wchodza} == {"Anna Testowa", "Bogdan Drugi"}
     # Trzy pozycje, dwie osoby: dwie wskazówki, każda przypisana do nazwanej osoby i jej numerów pozycji.
-    assert plan.tekst.count("Wskazówka dla ") == 2
-    assert f"Wskazówka dla Anna Testowa: Pozycje nr {pozycja_anny}, {pozycja_powolania}: " in plan.tekst
-    assert f"Wskazówka dla Bogdan Drugi: Pozycje nr {pozycja_bogdana}: " in plan.tekst
+    assert plan.tekst.count("Wskazówka dla osoby ") == 2
+    assert f"Wskazówka dla osoby Anna Testowa: Pozycje nr {pozycja_anny}, {pozycja_powolania}: " in plan.tekst
+    assert f"Wskazówka dla osoby Bogdan Drugi: Pozycje nr {pozycja_bogdana}: " in plan.tekst
 
 
 def test_umowa_zakonczona_w_trakcie_miesiaca_podaje_usuniecie_i_dodanie_bez_zmiany_bazy(tmp_path, conn, kontekst):
@@ -807,7 +807,7 @@ def test_umowa_zakonczona_w_trakcie_miesiaca_podaje_usuniecie_i_dodanie_bez_zmia
     assert "usuń pozycję z listy i dodaj ją" in plan.tekst
     assert "Nie usuwaj" not in plan.tekst
     assert "przejdź drogę ręczną" not in plan.tekst
-    assert uslugi_place.ZDANIE_O_DROGI_RECZNEJ not in plan.tekst
+    assert uslugi_place.ZDANIE_O_DRODZE_RECZNEJ not in plan.tekst
     # Podgląd nic nie zapisuje: pozycje z kwotami i dziennik wracają do stanu sprzed wywołania.
     assert _stan_listy(conn, lista) == stan_przed
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen") == dziennik_przed
@@ -829,7 +829,7 @@ def test_rodzaj_wpisany_poleceniem_nie_radzi_powtarzac_polecenia(tmp_path, conn,
 
     assert plan.zmiany == ()
     (nie_wchodzi,) = plan.nie_wchodza
-    assert "rodzaju umowy wpisano poleceniem" in nie_wchodzi.powod
+    assert "rodzaj umowy wpisano poleceniem" in nie_wchodzi.powod
     # Nowa pozycja bierze rodzaj z karty, a polecenie się go nie zmieni: tekst nie radzi go powtarzać.
     assert "powtórz" not in plan.tekst
     assert "nie usuwaj tej pozycji" in nie_wchodzi.powod
