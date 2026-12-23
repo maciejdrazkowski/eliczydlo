@@ -740,9 +740,9 @@ class EkranVatJpk(QWidget):
             )
         elif self._status_vat == "nieustalony":
             tekst = (
-                "<b>Nie wiadomo, czy firma była czynnym podatnikiem VAT w dniu przekroczenia "
-                "limitu</b>: profil podatkowy tego dnia nie obejmuje. Uzupełnij profil. "
-                "Szczegóły są w Skrzynce pracy."
+                "<b>Status VAT firmy na dziś jest nieustalony</b>: program nie wie, czy firma jest czynnym "
+                "podatnikiem VAT. Uzupełnij profil podatkowy. Jeśli program stwierdził przekroczenie limitu "
+                "zwolnienia, opis jest w Skrzynce pracy."
             )
         else:
             tekst = (

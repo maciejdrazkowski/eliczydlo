@@ -101,8 +101,8 @@ _BANER_VAT = {
     "przed tym dniem (art. 96 ust. 5 pkt 2). Od tego dnia obowiązuje VAT. Szczegóły są w Skrzynce pracy."
     ),
     "nieustalony": (
-    "Nie wiadomo, czy firma była czynnym podatnikiem VAT w dniu przekroczenia limitu: profil podatkowy "
-    "tego dnia nie obejmuje. Uzupełnij profil. Szczegóły są w Skrzynce pracy."
+    "Status VAT firmy na dziś jest nieustalony: program nie wie, czy firma jest czynnym podatnikiem VAT. "
+    "Uzupełnij profil podatkowy. Jeśli program stwierdził przekroczenie limitu zwolnienia, opis jest w Skrzynce pracy."
     ),
 }
 #: Statusy, przy których wysyłka JPK_V7M dotyczy firmy. `utrata` i `nieustalony`

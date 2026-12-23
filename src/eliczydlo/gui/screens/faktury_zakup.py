@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import forma_liczebnika
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_vat_kasowy import ZaplataKasowaDialog
@@ -176,6 +177,15 @@ _ETYKIETA_POMIN = "Nie księguję"
 _KOLUMNY_REGUL = ("NIP sprzedawcy", "Podpowiedź")
 _KOLUMNY_PROPOZYCJI_REGUL = ("Sprzedawca", "NIP", "Powtarzająca się decyzja", "Decyzji")
 _KOLUMNY_RR = ("Numer", "Wystawiona", "Rolnik", "Netto", "Zwrot", "Brutto", "Zapłata")
+
+
+def tytul_propozycji_regul(prog: int | None) -> str:
+    """Nagłówek tabeli propozycji. Liczba po dwukropku stoi w mianowniku, więc odmiana to:
+    1 „jednakowa decyzja”, 2–4 „jednakowe decyzje”, 5 i więcej „jednakowych decyzji”."""
+    if prog is None:
+        return "Propozycje reguł (wyłączone: brak progu w config.toml)"
+    formy = ("jednakowa decyzja", "jednakowe decyzje", "jednakowych decyzji")
+    return f"Propozycje reguł (próg: {prog} {forma_liczebnika(prog, formy)})"
 
 
 _ETYKIETA_COFNIJ = "Jednak księguję"
@@ -549,7 +559,7 @@ class EkranFakturyZakupu(QWidget):
         pasek_regul.addWidget(self._przycisk_regula_usun)
         pasek_regul.addStretch()
 
-        tytul_propozycji = QLabel("Propozycje reguł (po N jednakowych decyzjach)")
+        tytul_propozycji = QLabel(tytul_propozycji_regul(self._cfg.prog_reguly_zakupu))
         self._tabela_propozycji = QTableWidget(0, len(_KOLUMNY_PROPOZYCJI_REGUL))
         self._tabela_propozycji.setHorizontalHeaderLabels(_KOLUMNY_PROPOZYCJI_REGUL)
         self._tabela_propozycji.setMinimumHeight(200)

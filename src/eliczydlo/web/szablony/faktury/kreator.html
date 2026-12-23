@@ -17,7 +17,7 @@
 
 <details class="sekcja">
   <summary>Sprawdź NIP nabywcy na białej liście VAT</summary>
-  <p class="przytlumiony">Sprawdzenie idzie przez worker; nie blokuje wystawienia faktury, ale niezweryfikowany kontrahent to ostrzeżenie, nie zgoda.</p>
+  <p class="przytlumiony">Sprawdzenie wykonuje się w tle; nie blokuje wystawienia faktury, ale niezweryfikowany kontrahent to ostrzeżenie, nie zgoda.</p>
   {#- Status nabywcy liczy się na dzień sprzedaży, więc formularz dokłada pole daty z głównego formularza (hx-include). -#}
   <form method="post" action="/kontrahenci/sprawdz-nip" hx-post="/kontrahenci/sprawdz-nip" hx-target="#zadanie-nip" hx-include="#data_sprzedazy" class="w-wierszu" data-nowy-token>
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -174,7 +174,7 @@
         <label for="data_publikacji_pit">Data publikacji tabeli, kurs KPiR</label>
         <input type="date" id="data_publikacji_pit" name="data_publikacji_pit" value="{{ p.data_publikacji_pit }}">
         <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "pit"}' data-nowy-token-kurs>Pobierz kurs KPiR z NBP</button>
-        <p class="przytlumiony">Pobranie idzie przez worker (strona nie ma łączności z NBP). Wynik pojawi się pod formularzem i tylko Ty przepisujesz kurs, tabelę i datę publikacji do pól. Dzień szukania kursu liczy program z dat sprzedaży i wystawienia.</p>
+        <p class="przytlumiony">Pobranie wykonuje się w tle, bo strona nie ma łączności z NBP. Wynik pojawi się pod formularzem i tylko Ty przepisujesz kurs, tabelę i datę publikacji do pól. Dzień szukania kursu liczy program z dat sprzedaży i wystawienia.</p>
         <div id="wynik-kurs-nbp" aria-live="polite"></div>
       </div>
       <fieldset class="pole wybor-segmenty">

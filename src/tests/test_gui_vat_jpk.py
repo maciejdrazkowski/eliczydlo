@@ -36,8 +36,10 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import REPO_ROOT, XSD_DIR, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_uslugi_zwolnienie_vat import _sprzedaz_przed_i_po_15_wrzesnia
 from tests.test_jpk_podglad import (
     _UPO as _UPO_TESTOWE,
     _jpk as _jpk_reczny,
@@ -434,6 +436,82 @@ def test_baner_pokazuje_status_czynny_gdy_skonfigurowany(qtbot, tmp_path):
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+#: Dzień, na który skrzynka liczy pozycję limitu w testach banera (jak w `test_uslugi_zwolnienie_vat`).
+_DZIS_SKRZYNKI = date(2026, 9, 20)
+
+
+def _baner_nieustalonego_statusu(qtbot, tmp_path, *, status_vat: str, przygotuj):
+    """Baner ekranu VAT i JPK na świeżej bazie. `przygotuj(conn)` zasila bazę przed startem wątku.
+    Zwraca tekst banera, konfigurację i ścieżkę bazy, żeby test mógł zapytać skrzynkę."""
+    cfg = _cfg(tmp_path, status_vat=status_vat)
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    przygotuj(conn_setup)
+    conn_setup.commit()
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        ekran = EkranVatJpk(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+        qtbot.waitUntil(
+            lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+            timeout=5000,
+        )
+        tekst = ekran._etykieta_status_vat.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    return tekst, cfg, sciezka_bazy
+
+
+def _pozycje_limitu_skrzynki(cfg, sciezka_bazy) -> list:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=_DZIS_SKRZYNKI)
+    finally:
+        conn.close()
+    return [p for p in wynik.pozycje if p.identyfikator.startswith("vat-limit")]
+
+
+def test_nieustalony_bez_przekroczenia_prosi_o_profil_i_nie_mowi_o_limicie(qtbot, tmp_path):
+    """Config bez statusu, profilu brak, sprzedaży brak: usługa nie wie, czym firma jest, ale niczego
+    nie stwierdziła. Baner prosi o profil, a zdanie o przekroczeniu jest tylko warunkowe. Skrzynka nie ma
+    pozycji limitu, więc nie ma czego wskazać."""
+    tekst, cfg, sciezka = _baner_nieustalonego_statusu(
+        qtbot, tmp_path, status_vat="", przygotuj=lambda conn: None
+    )
+    assert "Status VAT firmy na dziś jest nieustalony" in tekst
+    assert "Uzupełnij profil podatkowy." in tekst
+    assert "Jeśli program stwierdził przekroczenie limitu zwolnienia, opis jest w Skrzynce pracy." in tekst
+    assert "w dniu przekroczenia" not in tekst
+    # Bez stwierdzonego przekroczenia Skrzynka nie ma pozycji o przekroczeniu (ani tej dla nieustalonej utraty).
+    assert not [
+        p for p in _pozycje_limitu_skrzynki(cfg, sciezka)
+        if "przekroczył" in p.tytul or p.tytul.startswith("Nie wiadomo, od kiedy")
+    ]
+
+
+def test_nieustalony_z_przekroczeniem_wskazuje_pozycje_skrzynki(qtbot, tmp_path):
+    """Config mówi „czynny”, ale żaden profil nie obejmuje dnia utraty, a sprzedaż 2026 przekracza limit
+    (FV/2026/1 z 20.08.2026 na 200 000 zł). Limit po proporcji od 14.07.2026: 240 000 × 171 / 365 = 112 438,36 zł
+    (171 dni od 14.07 do 31.12 włącznie, 365 dni roku), więc 200 000 zł go przekracza. Usługa stwierdziła
+    przekroczenie, więc Skrzynka ma pozycję `vat-limit:2026`, a baner ją wskazuje. Status ten sam co bez
+    przekroczenia, więc tekst też."""
+    tekst, cfg, sciezka = _baner_nieustalonego_statusu(
+        qtbot, tmp_path, status_vat="czynny", przygotuj=_sprzedaz_przed_i_po_15_wrzesnia
+    )
+    assert "Status VAT firmy na dziś jest nieustalony" in tekst
+    assert "Uzupełnij profil podatkowy." in tekst
+    assert "Jeśli program stwierdził przekroczenie limitu zwolnienia, opis jest w Skrzynce pracy." in tekst
+    pozycja = next(p for p in _pozycje_limitu_skrzynki(cfg, sciezka) if p.identyfikator == "vat-limit:2026")
+    assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
 
 
 def test_baner_czyta_profil_gdy_istnieje_mimo_innej_wartosci_w_config_toml(
