@@ -599,11 +599,13 @@ def odliczenie_importu(
     rodzaj: str = Form(""),
     vat_zaksiegowany: str = Form(""),
     proporcja_szacunkowa: str = Form(""),
+    data_zaplaty: str = Form(""),
 ) -> Response:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216).
     Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i okno. `rodzaj` idzie tylko przy zmianie
-    w innym miesiącu niż import (poprawa błędu albo zmiana przeznaczenia). `vat_zaksiegowany` idzie,
-    gdy usługa o nią poprosiła (wpis KPiR sprzed zapisu tej kwoty)."""
+    w innym miesiącu niż import (poprawa błedu albo zmiana przeznaczenia). `vat_zaksiegowany` idzie,
+    gdy usługa o nią poprosiła (wpis KPiR sprzed zapisu tej kwoty). `data_zaplaty` idzie, gdy zapłata nie była
+    znana przy zapisie."""
     if not faktura_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Podaj id faktury zakupu z komunikatu odmowy JPK.")
     odliczenie_napis = _odliczenie_importu(odliczenie)
@@ -615,7 +617,7 @@ def odliczenie_importu(
         _wymagaj_toru(kon, TOR_KPIR, "Import usług")
 
         def wykonaj() -> dict[str, Any]:
-            polecenia.ustaw_odliczenie_zakupu_zagranicznego(
+            uwaga = polecenia.ustaw_odliczenie_zakupu_zagranicznego(
                 kon.cfg,
                 kon.conn,
                 int(faktura_id),
@@ -624,8 +626,11 @@ def odliczenie_importu(
                 rodzaj_zmiany=rodzaj_zmiany,
                 vat_zaksiegowany=vat_zaksiegowany.strip() or None,
                 proporcja_szacunkowa=proporcja_szacunkowa.strip() or None,
+                data_zaplaty=data_zaplaty.strip() or None,
             )
-            return {"wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}."}
+            return {
+                "wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}.{uwaga}"
+            }
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,

@@ -1916,6 +1916,11 @@ class OdliczenieImportuDialog(QDialog):
         self._vat_zaksiegowany = QLineEdit()
         self._vat_zaksiegowany.setPlaceholderText("puste, chyba że program poprosi")
         formularz.addRow("VAT w koszcie KPiR (zł):", self._vat_zaksiegowany)
+        # Data zapłaty dopisywana po zapisie: potrzebna, gdy zwiększenie odliczenia dotyczy zapłaconej faktury na metodzie
+        # kasowej. Pusta to brak zapłaty; zapisaną datę usługa nie nadpisuje innej.
+        self._data_zaplaty = QLineEdit()
+        self._data_zaplaty.setPlaceholderText("RRRR-MM-DD, gdy faktura jest już zapłacona")
+        formularz.addRow("Data zapłaty całości (metoda kasowa):", self._data_zaplaty)
         uklad.addLayout(formularz)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -1935,6 +1940,9 @@ class OdliczenieImportuDialog(QDialog):
 
     def vat_zaksiegowany(self) -> str | None:
         return self._vat_zaksiegowany.text().strip() or None
+
+    def data_zaplaty(self) -> str | None:
+        return self._data_zaplaty.text().strip() or None
 
 
 class AdresDostawcyDialog(QDialog):

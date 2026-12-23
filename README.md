@@ -188,7 +188,9 @@ Poniższe obowiązki są poza programem. Tam, gdzie program zna przypadek i nie 
   - Data zapłaty importu usług i dostawy z art. 17:
     - Podaje się ją przy zapisie faktury: `kpir zaksieguj zakup-zagraniczny --data-zaplaty`. Dla faktury niezapłaconej podaje się `--niezaplacona`.
     - Daty późniejszej niż dziś program nie przyjmuje. Wpisuj dzień faktycznej zapłaty, a nie planowany termin.
-    - Po zapisie program daty nie dopisuje. Dlatego przy fakturze bez daty odmawia zwiększenia odliczenia importu usług.
+    - Gdy zapłata nie była znana przy zapisie, datę dopisuje się przy zmianie prawa do odliczenia: `rejestr-vat import-uslug-odliczenie --faktura ID --odliczenie PRAWO --data-zaplaty RRRR-MM-DD` (to samo na stronie „Faktury zakupu” i w oknie „Prawo do odliczenia importu”). Bez daty zwiększenie odliczenia przy metodzie kasowej odmawia.
+    - Data dopisana po zapisie nie może być inna niż zapisana, nie może przesuwać dnia obowiązku (być wcześniejsza od wykonania usługi) i nie może być z przyszłości. Podatnik nieczynny jej nie przyjmuje.
+    - Gdy zmiana zmienia K_40 do K_43 w okresie ze złożonym JPK, program zwraca zdanie o korekcie. Sama data zapłaty nie zmienia pliku.
   - Zmiana prawa zmniejszająca odliczenie przechodzi bez daty.
   - Po odmowie zapisu zakupu:
     - Odmowa obejmuje też VAT należny z tego dokumentu: WNT K_23/K_24, import towarów K_25/K_26, import usług od K_27 do K_30, dostawa z art. 17 K_31/K_32.
@@ -200,6 +202,7 @@ Poniższe obowiązki są poza programem. Tam, gdzie program zna przypadek i nie 
     - Gdy taki zakup nie spełnia reguły kwartału, ostrzeżenie w JPK_V7K za jego kwartał podaje jego numer.
     - Osobno wymienia zakupy, których daty zapłaty nie zna, i zakupy zapłacone w późniejszym kwartale.
     - WNT i importowi towarów datę dopiszesz w `rejestr-vat nabycie-odliczenie` z tym samym prawem i tym samym `--srodek-trwaly`.
+    - Import usług datę dopiszesz w `rejestr-vat import-uslug-odliczenie` z `--data-zaplaty` i tym samym `--odliczenie`.
   - Korekta zakupu zmniejsza odliczenie według zapłat faktury pierwotnej. Podział korekty zbiorczej robi `podatki vat-kasowy podziel-korekte`. Korekty z własnymi zapłatami program odmawia.
   - Pozostałe zasady metody kasowej są wyżej.
 - **Rozróżnienie towaru od usługi przy zwolnieniu z art. 113 ust. 1 dla nabywcy z numerem VAT UE**: program nie wie, czy sprzedaż to towar czy usługa, więc faktura się wystawia z ostrzeżeniem „UWAGA VAT UE” w wierszu poleceń, w oknie i na stronie. Przy usłudze dla podatnika z UE miejscem świadczenia jest kraj nabywcy (art. 28b ust. 1 ustawy o VAT), więc właściwa jest stawka np, a nie zwolnienie; przy dostawie towaru zwolnienie z art. 113 jest poprawne. Zwolnienie w innym państwie UE (art. 113b) program prowadzi poleceniami `sme`, ekranem Zwolnienie SME i fakturą `faktury wystaw --zwolnienie-sme KRAJ`; 35-dniowego terminu z art. 113b ust. 4 nie pilnuje.

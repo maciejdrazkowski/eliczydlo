@@ -127,6 +127,8 @@
       <option value="poprawa-bledu">poprawa błędu (rejestr VAT w miesiącu importu, KPiR w miesiącu kosztu)</option>
       <option value="zmiana-przeznaczenia">zmiana przeznaczenia (art. 91, program odmawia)</option>
     </select>
+    <label for="oi-data-zaplaty">Data zapłaty całości, RRRR-MM-DD (metoda kasowa; potrzebna, gdy zwiększasz odliczenie zapłaconej faktury)</label>
+    <input type="text" id="oi-data-zaplaty" name="data_zaplaty" inputmode="numeric" placeholder="RRRR-MM-DD">
     <label for="oi-vat-zaksiegowany">VAT w koszcie KPiR, zł (puste, chyba że program o to poprosi)</label>
     <input type="text" id="oi-vat-zaksiegowany" name="vat_zaksiegowany" autocomplete="off">
     <button type="submit">Zapisz prawo do odliczenia</button>

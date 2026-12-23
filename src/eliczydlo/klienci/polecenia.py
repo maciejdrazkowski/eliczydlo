@@ -3181,13 +3181,15 @@ def ustaw_odliczenie_zakupu_zagranicznego(
     rodzaj_zmiany: str | None = None,
     vat_zaksiegowany: str | None = None,
     proporcja_szacunkowa: str | None = None,
-) -> None:
+    data_zaplaty: str | None = None,
+) -> str:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216)
-    albo jego zmiana. Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i strona.
+    albo jego zmiana. Ta sama funkcja co `rejestr-vat import-uslug-odliczenie`, okno i strona.
     `rodzaj_zmiany` (`poprawa_bledu` albo `zmiana_przeznaczenia`) wybiera użytkownik, gdy zmiana jest
     w innym miesiącu niż import; bez niego usługa pyta odmową. `vat_zaksiegowany` to kwota VAT w koszcie
-    KPiR przy księgowaniu, o którą usługa prosi, gdy wpis sprzed zapisu tej kwoty nie daje się odtworzyć."""
-    uslugi_zakupy_zagraniczne.ustaw_odliczenie(
+    KPiR przy księgowaniu, o którą usługa prosi, gdy wpis sprzed zapisu tej kwoty nie daje się odtworzyć.
+    `data_zaplaty` dopisuje zapłatę zakupu zapisanego bez niej. Zwraca zdanie o złożonym JPK albo pusty tekst."""
+    return uslugi_zakupy_zagraniczne.ustaw_odliczenie(
         cfg,
         conn,
         kontekst=kontekst,
@@ -3196,6 +3198,7 @@ def ustaw_odliczenie_zakupu_zagranicznego(
         rodzaj_zmiany=rodzaj_zmiany,
         vat_zaksiegowany=vat_zaksiegowany,
         proporcja_szacunkowa=proporcja_szacunkowa,
+        data_zaplaty=data_zaplaty,
     )
 
 

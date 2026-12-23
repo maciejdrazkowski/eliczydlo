@@ -924,6 +924,9 @@ class EkranFakturyZakupu(QWidget):
             self.odswiez()
         elif id_polecenia == _POL_ODLICZENIE_IMPORTU:
             self._ustaw_zajety(False)
+            # Zdanie o złożonym JPK (wynik usługi) trzeba pokazać, bo sama zmiana nie dociera do pliku.
+            if isinstance(wynik, str) and wynik.strip():
+                QMessageBox.information(self, "Prawo do odliczenia importu", wynik.strip())
             self.odswiez()
         elif id_polecenia == _POL_ADRES_DOSTAWCY:
             self._ustaw_zajety(False)
@@ -1429,6 +1432,7 @@ class EkranFakturyZakupu(QWidget):
                 rodzaj_zmiany=dialog.rodzaj_zmiany(),
                 vat_zaksiegowany=dialog.vat_zaksiegowany(),
                 proporcja_szacunkowa=dialog.proporcja_szacunkowa(),
+                data_zaplaty=dialog.data_zaplaty(),
             ),
             opis=f"Prawo do odliczenia importu, faktura {wiersz.numer_faktury}",
         )

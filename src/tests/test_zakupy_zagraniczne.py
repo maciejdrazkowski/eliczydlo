@@ -1113,6 +1113,37 @@ def test_cli_import_uslug_odliczenie_uzupelnia_fakture_sprzed_migracji(cfg, tmp_
     baza.close()
 
 
+def test_cli_import_uslug_odliczenie_dopisuje_date_zaplaty(cfg, tmp_path, monkeypatch):
+    # Faktura zapisana z „brak” i bez daty zapłaty. CLI dopisuje datę i „pełne”. Data równa dniu obowiązku z bazy
+    # nie przesuwa go, więc kwoty idą jak przy zapisie: 10 000 zł netto x 23 % = 2 300 zł (ręcznie).
+    # Zegar stoi po dacie faktury, a zmiana w innym miesiącu niż import wymaga rodzaju zmiany (poprawa błedu).
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 12, 31, 10, 0, tzinfo=UTC))
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    oznacz_profil_vat(baza, status_vat="czynny")
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    wynik = _dodaj(cfg, baza, _IMPORT_10000, odliczenie="brak")
+    dzien = baza.execute("SELECT data_obowiazku FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)).fetchone()[0]
+    baza.close()
+
+    kod = main([
+        "--config", str(tmp_path / "config.toml"),
+        "rejestr-vat", "import-uslug-odliczenie", "--faktura", str(wynik.faktura_zakupu_id),
+        "--odliczenie", "pelne", "--data-zaplaty", dzien, "--rodzaj", "poprawa-bledu",
+    ])
+    assert kod == 0
+    baza = db.polacz(sciezka_bazy)
+    assert tuple(baza.execute(
+        "SELECT data_zaplaty, prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()) == (dzien, "pelne")
+    assert tuple(baza.execute("SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup").fetchone()) == ("pelne", "2300.00")
+    baza.close()
+
+
 # Import usług od dostawcy spoza UE z numerem bez prefiksu (same cyfry) i adresem z faktury (K_5B). Dane syntetyczne.
 _FAKTURA_USA = ("2026-10-05", "US-2026/10", ("Atlas Consulting Inc.", "US", "123456789"), "PLN", "500.00", None, None, None, None)
 _ADRES_USA = "1 Market Street, San Francisco, CA 94105, USA"

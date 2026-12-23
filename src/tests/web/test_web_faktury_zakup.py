@@ -2988,6 +2988,34 @@ def test_odliczenie_importu_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(
     assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup") == ("pelne", "775.80", "178.43")
 
 
+@JDG
+def test_odliczenie_importu_z_data_zaplaty_dwa_wyslania_zapisuja_raz(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Data zapłaty dopisana na stronie idzie tą samą funkcją co CLI. Ten sam formularz z tym samym tokenem wysłany
+    dwa razy zapisuje datę raz: składnik skrótu danych obejmuje pole daty, a powtórka dostaje wynik pierwszego wysłania."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, data_zaplaty="")).status_code == 200
+    _zmien_baze(ustawienia, "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL WHERE zrodlo = 'poza_ksef'")
+    dane = {
+        **_podstawa(csrf_sesji, "token-odliczenie-importu-zaplata"),
+        "faktura_id": "1",
+        "odliczenie": "pelne",
+        "data_zaplaty": "2026-09-08",
+    }
+
+    pierwsze = klient.post("/faktury-zakup/zagraniczna-odliczenie", data=dane)
+    powtorka = klient.post("/faktury-zakup/zagraniczna-odliczenie", data=dane)
+
+    assert pierwsze.status_code == 200, pierwsze.text
+    assert powtorka.status_code == 200, powtorka.text
+    assert wiersz(ustawienia, "SELECT data_zaplaty FROM faktura_zakupu WHERE id = 1") == ("2026-09-08",)
+    assert wiersz(
+        ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_zaplata_ustawiona'"
+    ) == (1,)
+
+
 @pokrywa_mutacje("uzupelnij_adres_dostawcy_zakupu")
 @JDG
 def test_adres_dostawcy_po_odmowie_przyjmuje_poprawke(
