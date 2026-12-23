@@ -1154,11 +1154,12 @@ def wczytaj_config_serwera_do_odczytu(
     """Config podmiotu przysłany z serwera, wczytany na laptopie tylko do
     odczytu kopii.
 
-    `wczytaj` przyjmuje taki config bez odmowy (nie sprawdza ani systemu,
-    ani `[sekrety] zrodlo`, ani `[harmonogram] system`; to robią dopiero
-    wołający konkretnych funkcji), ale zostawia ścieżki serwera. Złożone z
-    katalogiem na Windows (`/var/lib/...` daje `C:\\var\\lib\\...`) prowadziłyby
-    okno do plików laptopa, więc tu każda ścieżka lokalna configu:
+    Nie woła `wczytaj`, więc nie wymaga `[sciezki] baza_danych` z configu serwera: ta ścieżka
+    i tak jest podmieniana na plik kopii. Sprawdza tylko `[firma] nip`. Nie sprawdza ani systemu,
+    ani `[sekrety] zrodlo`, ani `[harmonogram] system`; to robią dopiero wołający konkretnych funkcji.
+
+    Ścieżki serwera nie mogą zostać: złożone z katalogiem na Windows (`/var/lib/...` daje
+    `C:\\var\\lib\\...`) prowadziłyby okno do plików laptopa, więc tu każda ścieżka lokalna configu:
 
     - `[sciezki] baza_danych` to plik kopii (`plik_bazy`), zawsze;
     - `[sciezki] xsd` jest pomijany (schemy bierze pakiet);

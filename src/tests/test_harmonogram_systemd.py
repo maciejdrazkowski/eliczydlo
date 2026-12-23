@@ -391,8 +391,10 @@ def test_diagnostyka_bez_klucza_harmonogramu_izoluje_odmowe(
 def _config_na_dysku(tmp_path: Path, system: str | None) -> Path:
     linia_systemu = f'[harmonogram]\nsystem = "{system}"\n' if system else ""
     plik = tmp_path / "config.toml"
+    # `main` wczytuje config przez `wczytaj`, który wymaga [sciezki] baza_danych przy każdym starcie.
     plik.write_text(
         f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n\n'
+        '[sciezki]\nbaza_danych = "dane/eliczydlo.db"\n\n'
         '[ksef]\nsrodowisko_domyslne = "test"\n\n' + linia_systemu,
         encoding="utf-8",
     )

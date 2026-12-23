@@ -64,9 +64,14 @@ def test_brak_albo_zly_klucz_to_odmowa(srodowisko, nazwa):
         utworz_aplikacje()
 
 
+# `wczytaj` wymaga przy każdym starcie `[firma] nip` i `[sciezki] baza_danych`, więc bez nich odmawia
+# przed sprawdzeniem `[web]`. Test ma sprawdzać tylko `[web]`, a podmiot dokleja się tu jako tło.
+_PODMIOT = '[firma]\nnip = "1122003017"\n\n[sciezki]\nbaza_danych = "dane/eliczydlo.db"\n\n'
+
+
 def _cfg(tmp_path: Path, web: str) -> core_config.Konfiguracja:
     plik = tmp_path / "config.toml"
-    plik.write_bytes(web.encode("utf-8"))
+    plik.write_bytes((_PODMIOT + web).encode("utf-8"))
     return core_config.wczytaj(sciezka_config=plik)
 
 
