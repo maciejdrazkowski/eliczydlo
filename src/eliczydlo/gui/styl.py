@@ -163,6 +163,11 @@ ODSTEP_L = 16
 ODSTEP_STRONY_PION = 20
 #: Lewy i prawy margines płótna treści.
 ODSTEP_XL = 24
+#: Miejsce po prawej w polu daty z kalendarzem: strzałki krokowe stoją
+#: na `ODSTEP_XS` marginesu i `ODSTEP_L` szerokości, przycisk kalendarza
+#: tuż na lewo od nich, o `ODSTEP_XL`. Tekst daty ma nie wejść pod żaden z nich.
+PRAWY_PAS_STRZALEK = ODSTEP_XS + ODSTEP_L
+PRAWY_PAS_DATY = PRAWY_PAS_STRZALEK + ODSTEP_XL
 
 # ---------------------------------------------------------------------------
 # Skala typografii — DECYZJA.
@@ -413,6 +418,14 @@ SZEROKOSC_ILUSTRACJI_STANU = 390
 #: bitmapy. Ilustracja mieści się w prostokącie 390 × 330 i nigdy go nie
 #: przekracza, niezależnie od tego, która z sześciu bitmap stoi w karcie.
 WYSOKOSC_ILUSTRACJI_STANU = 330
+
+# --- zasoby wektorowe ---------------------------------------------------
+
+#: Katalog z plikami SVG strzałek w arkuszu (`gui/zasoby/`). BEZWZGLĘDNA
+#: ścieżka z położenia tego modułu, nie z katalogu roboczego: program
+#: skrótem albo z instalatora startuje z innego katalogu. Zapis z `/` działa
+#: też w `url(...)` na Windows, a `resolve()` rozwiązuje ewentualne dowiązania.
+KATALOG_ZASOBOW = (Path(__file__).resolve().parent / "zasoby").as_posix()
 
 #: Wzorzec placeholdera tokenu w `styl.qss`: `{NAZWA_TOKENU}` z samych
 #: wielkich liter i podkreślników — dokładnie taki, jaki mają nazwy stałych

@@ -95,8 +95,15 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
    minimalnej szerokości, których pasek górny nie ma (pasek 1189 px
    przy celu 1180). */
 
-QComboBox, QDateEdit {
+QComboBox {
     padding-right: {ODSTEP_XL}px;
+}
+
+/* Pole daty ma strzałki krokowe i przycisk kalendarza naraz, więc
+   miejsca po prawej jest więcej — patrz `PRAWY_PAS_DATY` w `styl.py`. */
+
+QDateEdit {
+    padding-right: {PRAWY_PAS_DATY}px;
 }
 
 QSpinBox, QDoubleSpinBox {
@@ -118,67 +125,94 @@ QComboBox::drop-down {
     width: {ODSTEP_XL}px;
 }
 
-/* Strzałki `QSpinBox` — reguła DOPISANA po obejrzeniu zrzutu.
+/* Przycisk kalendarza pola daty stoi na lewo od strzałek krokowych
+   (`margin-right` odsuwa go o ich szerokość). */
 
-   Powód: z chwilą, gdy pole
-   dostało własne `border` i `border-radius` z tokenów, Qt przestało
-   rysować przyciski krokowe swoim stylem natywnym i wystawiło je jako
-   dwie czarne, kanciaste kreski STERCZĄCE poza zaokrągloną ramką
-   selektora roku — najbardziej rzucający się w oczy element paska
-   górnego wyglądał jak uszkodzony. To ta sama rodzina usterki, co przy
-   `QListWidget::item:selected` opisana niżej: reguła QSS nadpisuje
-   część rysowania kontrolki i trzeba dokończyć resztę, bo Qt nie
-   dopowiada za nas.
+QDateEdit::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    margin-right: {PRAWY_PAS_STRZALEK}px;
+    width: {ODSTEP_XL}px;
+    border: none;
+}
 
-   Droga do naprawy miała trzy przystanki i warto je znać, bo dwa
-   pierwsze wyglądały na skończone:
+/* Szewron listy rozwijanej — obrazek z pliku SVG, bo sama zmiana
+   `drop-down` bez `::down-arrow` zostawia kontrolkę bez grota. Pole daty
+   ma swój szewron w `::down-arrow` z bloku strzałek krokowych niżej. */
 
-   1. Samo przesunięcie przycisków do środka ramki
-      (`subcontrol-origin: padding` + marginesy) przy szerokim polu
-      wyglądało dobrze. Po zwężeniu selektora roku do
-      `SZEROKOSC_SELEKTORA_OKRESU` czarny nawias wrócił: to nie strzałki
-      sterczały, tylko WŁASNA RAMKA przycisku, rysowana prostokątem,
-      który nie zna promienia pola.
-   2. Zdjęcie przyciskom `border` i tła nawias usuwało — razem z GROTAMI.
-      `QStyleSheetStyle` uznaje wtedy podkontrolkę za w pełni ostylowaną
-      i przestaje rysować prymityw systemowy, a selektor roku zostaje
-      polem bez żadnej afordancji krokowania.
-   3. Groty rysowane W ARKUSZU zbiegającymi się obramowaniami (klasyczny
-      trójkąt CSS: dwa boki przezroczyste, trzeci kolorowy). ODRZUCONE po
-      obejrzeniu zrzutu: Qt nie zwija pudełka o zerowym rozmiarze tak jak
-      przeglądarka, więc zamiast grotów wychodzą dwie małe KRESKI.
-      Wygląda to na usterkę i nią jest.
+QComboBox::down-arrow {
+    image: url("{KATALOG_ZASOBOW}/strzalka-dol.svg");
+    width: {ODSTEP_S}px;
+    height: {ODSTEP_S}px;
+}
 
-   Zostaje przystanek 1 dla spinboksów w formularzach, gdzie pole jest
-   szerokie i przycisk nie dochodzi do łuku rogu. Selektor roku w pasku
-   górnym — najciaśniejszy spinbox w programie — dostaje osobne
-   rozwiązanie w kodzie: `ButtonSymbols.NoButtons`
-   (`powloka.NaglowekAplikacji`), czyli brak przycisków w ogóle; rok
-   zmienia się kółkiem myszy i klawiaturą.
+QComboBox::down-arrow:disabled {
+    image: url("{KATALOG_ZASOBOW}/strzalka-dol-wygaszona.svg");
+}
+
+/* Strzałki krokowe `QSpinBox`, `QDoubleSpinBox` i `QDateEdit`.
+
+   Przycisk bez własnego obramowania, tła i obrazka Qt rysuje systemowym
+   stylem: ramką 3D i grotem o kilku pikselach, który przy 100% skali
+   wychodzi jako kreska (tak wyglądał selektor roku w pasku górnym).
+   Sam `border: none` zostawia przycisk bez grota, a sam obrazek zostawia
+   ramkę, więc potrzebne są oba, plus obrazek strzałki z `gui/zasoby/`.
+
+   Strzałka ma kolor tekstu. Najechany przycisk dostaje tło akcentu,
+   wygaszony (`:disabled`, a na granicy zakresu `:off`) strzałkę w kolorze
+   wygaszonym. Kolory plików SVG są wartościami tokenów z `styl.py`;
+   `tests/test_gui_strzalki.py` pilnuje, żeby się nie rozjechały.
 
    Prawy padding pola wyżej robi strzałkom miejsce, żeby wartość nie
    wchodziła pod nie. */
 
 QSpinBox::up-button, QSpinBox::down-button,
-QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button,
+QDateEdit::up-button, QDateEdit::down-button {
     subcontrol-origin: padding;
     width: {ODSTEP_L}px;
+    border: none;
 }
 
-QSpinBox::up-button, QDoubleSpinBox::up-button {
+QSpinBox::up-button, QDoubleSpinBox::up-button, QDateEdit::up-button {
     subcontrol-position: top right;
     margin: 1px {ODSTEP_XS}px 0 0;
 }
 
-QSpinBox::down-button, QDoubleSpinBox::down-button {
+QSpinBox::down-button, QDoubleSpinBox::down-button, QDateEdit::down-button {
     subcontrol-position: bottom right;
     margin: 0 {ODSTEP_XS}px 1px 0;
 }
 
 QSpinBox::up-button:hover, QSpinBox::down-button:hover,
-QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
+QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover,
+QDateEdit::up-button:hover, QDateEdit::down-button:hover {
     background-color: {AKCENT_TLO};
     border-radius: {ODSTEP_XS}px;
+}
+
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow, QDateEdit::up-arrow {
+    image: url("{KATALOG_ZASOBOW}/strzalka-gora.svg");
+    width: {ODSTEP_S}px;
+    height: {ODSTEP_S}px;
+}
+
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow, QDateEdit::down-arrow {
+    image: url("{KATALOG_ZASOBOW}/strzalka-dol.svg");
+    width: {ODSTEP_S}px;
+    height: {ODSTEP_S}px;
+}
+
+QSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off,
+QDoubleSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:off,
+QDateEdit::up-arrow:disabled, QDateEdit::up-arrow:off {
+    image: url("{KATALOG_ZASOBOW}/strzalka-gora-wygaszona.svg");
+}
+
+QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off,
+QDoubleSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:off,
+QDateEdit::down-arrow:disabled, QDateEdit::down-arrow:off {
+    image: url("{KATALOG_ZASOBOW}/strzalka-dol-wygaszona.svg");
 }
 
 /* Tabela. Wiersz ma {WYSOKOSC_WIERSZA_TABELI}px, nagłówek
