@@ -500,7 +500,7 @@ def _ekrany() -> None:
         _mieli(40)
         if nazwa == "Faktury zakupu":
             # Nad tabelą faktur stoi dziesięć rzędów przycisków, więc bez przewinięcia kadr pokazywałby same przyciski.
-            _przewin_do_tabeli(okno._ekran_faktury_zakupu, okno._ekran_faktury_zakupu._tabela)
+            _przewin_do_widgetu(okno._ekran_faktury_zakupu, okno._ekran_faktury_zakupu._tabela)
             _mieli(20)
         bezpieczna = nazwa.lower().replace(" ", "-").translate(_BEZ_OGONKOW)
         _zrzut(okno, f"ekran-{numer:02d}-{bezpieczna}")
@@ -522,7 +522,9 @@ def _podatki_wypelnione() -> None:
     ekran = _znajdz(okno, "EkranPodatki")
     _zrzut_podatkow_z_wierszem_platnosci(okno, ekran)
 
-    _przewin_na_dol(ekran)
+    # Kadr ma pokazywać sekcję ewidencji wpłat od jej pierwszego pola, a nie dolny koniec ekranu: na dole stoi
+    # PIT-36L, więc oba kadry wychodziłyby identyczne.
+    _przewin_do_widgetu(ekran, ekran._wybor_rodzaju_wplaty)
     _zrzut_stanu(okno, "podatki", "ewidencja-wplat")
 
     ekran._selektor_rok_pit36l.setValue(2026)
@@ -555,7 +557,8 @@ def _zrzut_podatkow_z_wierszem_platnosci(okno, ekran) -> None:
 def _podatki_pit36l() -> None:
     okno = trzymaj["okno"]
     _mieli(40)
-    _przewin_na_dol(_znajdz(okno, "EkranPodatki"))
+    ekran = _znajdz(okno, "EkranPodatki")
+    _przewin_do_widgetu(ekran, ekran._selektor_rok_pit36l)
     _zrzut_stanu(okno, "podatki", "pit36l-roczny")
 
     _wybierz_ekran(okno, "VAT i JPK")
@@ -565,14 +568,14 @@ def _podatki_pit36l() -> None:
     QTimer.singleShot(1500, _vat_rejestry)
 
 
-def _przewin_do_tabeli(ekran, tabela) -> None:
-    """Przewija przewijanki ekranu tak, żeby `tabela` była tuż pod górną krawędzią kadru.
+def _przewin_do_widgetu(ekran, widget) -> None:
+    """Przewija przewijanki ekranu tak, żeby `widget` był tuż pod górną krawędzią kadru.
 
-    Bez tego kadr pokazuje to, co leży nad tabelą: formularze albo rzędy przycisków."""
+    Bez tego kadr pokazuje to, co leży nad sekcją: formularze albo rzędy przycisków."""
     for obszar in ekran.findChildren(QScrollArea):
         tresc = obszar.widget()
-        if tresc is not None and tresc.isAncestorOf(tabela):
-            obszar.verticalScrollBar().setValue(tabela.mapTo(tresc, QPoint(0, 0)).y() - 60)
+        if tresc is not None and tresc.isAncestorOf(widget):
+            obszar.verticalScrollBar().setValue(widget.mapTo(tresc, QPoint(0, 0)).y() - 60)
 
 
 def _vat_rejestry() -> None:
@@ -580,7 +583,7 @@ def _vat_rejestry() -> None:
     _mieli(40)
     # Nad rejestrami stoją korekty odliczenia, więc bez przewinięcia kadr pokazywałby ich formularz.
     ekran = _znajdz(okno, "EkranVatJpk")
-    _przewin_do_tabeli(ekran, ekran._tabela_sprzedaz)
+    _przewin_do_widgetu(ekran, ekran._tabela_sprzedaz)
     _mieli(20)
     _zrzut_stanu(okno, "vat_jpk", "rejestry")
     _dialogi()
