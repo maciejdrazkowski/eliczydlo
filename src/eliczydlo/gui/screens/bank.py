@@ -652,7 +652,7 @@ class EkranBank(QWidget):
         naglowek_nierozliczone = self._tabela_nierozliczone.horizontalHeader()
         naglowek_nierozliczone.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_nierozliczone.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_nierozliczone.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_nierozliczone.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
 
         self._przycisk_dopasuj = QPushButton("Dopasuj automatycznie")
         self._przycisk_dopasuj.clicked.connect(self._dopasuj)
@@ -808,7 +808,7 @@ class EkranBank(QWidget):
         naglowek_pary = self._tabela_pary_bez_roznicy.horizontalHeader()
         for kolumna in range(len(_KOLUMNY_PARY_BEZ_ROZNICY)):
             naglowek_pary.setSectionResizeMode(kolumna, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_pary.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        naglowek_pary.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self._tabela_pary_bez_roznicy.selectionModel().selectionChanged.connect(
             self._selekcja_pary_bez_roznicy_zmieniona
         )
@@ -891,9 +891,9 @@ class EkranBank(QWidget):
         self._tabela_regul.setHorizontalHeaderLabels(_KOLUMNY_REGUL)
         zastosuj_wyglad_tabeli(self._tabela_regul)
         naglowek_regul = self._tabela_regul.horizontalHeader()
-        naglowek_regul.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        naglowek_regul.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_regul.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_regul.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_regul.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self._tabela_regul.selectionModel().selectionChanged.connect(
             self._selekcja_regul_zmieniona
         )
@@ -942,7 +942,7 @@ class EkranBank(QWidget):
         naglowek_sald = self._tabela_sald.horizontalHeader()
         naglowek_sald.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_sald.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_sald.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_sald.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
 
         self._etykieta_sald = QLabel("Salda zgodne — albo wyciągi bez sald (CSV).")
         self._etykieta_sald.setWordWrap(True)

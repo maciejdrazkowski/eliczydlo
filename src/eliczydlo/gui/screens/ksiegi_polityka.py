@@ -191,7 +191,7 @@ class EkranPolityka(QWidget):
         self._tabela.setHorizontalHeaderLabels(_KOLUMNY)
         zastosuj_wyglad_tabeli(self._tabela)
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self._tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self._tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
         self._szczegoly_puste = QLabel("Zaznacz wersję polityki w tabeli, aby zobaczyć jej uproszczenia.")

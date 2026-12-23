@@ -336,7 +336,7 @@ class EkranRachunkiBankowe(QWidget):
         zastosuj_wyglad_tabeli(self._tabela)
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         naglowek_tabeli = self._tabela.horizontalHeader()
-        naglowek_tabeli.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_tabeli.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
         # Tabela BEZ

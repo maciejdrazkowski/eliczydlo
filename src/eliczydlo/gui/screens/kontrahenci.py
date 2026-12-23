@@ -400,7 +400,7 @@ class EkranKontrahenci(QWidget):
             QAbstractItemView.SelectionMode.SingleSelection
         )
         self._tabela_rachunkow.horizontalHeader().setSectionResizeMode(
-            1, QHeaderView.ResizeMode.Stretch
+            1, QHeaderView.ResizeMode.ResizeToContents
         )
         self._tabela_rachunkow.selectionModel().selectionChanged.connect(
             self._selekcja_rachunku_zmieniona

@@ -379,12 +379,9 @@ class EkranWysylkiMiesiaca(QWidget):
         )
         self._tabela_zlozen.verticalHeader().setVisible(False)
         zastosuj_wyglad_tabeli(self._tabela_zlozen)
-        naglowek_zlozen = self._tabela_zlozen.horizontalHeader()
-        for kolumna in range(len(_KOLUMNY_ZLOZEN)):
-            naglowek_zlozen.setSectionResizeMode(
-                kolumna, QHeaderView.ResizeMode.ResizeToContents
-            )
-        naglowek_zlozen.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        # Bez kolumny rozciągania: identyfikator i potwierdzenie mogą być bardzo długie, a wtedy
+        # kolumna rozciągana zwija się do zera. Nadmiar przewija się w bok, jak w Historii.
+        self._tabela_zlozen.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
 
         self._przycisk_odnotuj = QPushButton("Odnotuj złożenie…")
         self._przycisk_odnotuj.clicked.connect(self._odnotuj_zlozenie)

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
+from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 
 
 class ZaplataKasowaDialog(QDialog):
@@ -81,6 +83,8 @@ class ListaZaplatKasowychDialog(QDialog):
             uklad.addWidget(QLabel("Brak zapłat wpisanych ręcznie."))
         self._tabela = QTableWidget(len(self._zaplaty), len(self._NAGLOWKI), self)
         self._tabela.setHorizontalHeaderLabels(list(self._NAGLOWKI))
+        zastosuj_wyglad_tabeli(self._tabela)
+        self._tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

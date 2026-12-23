@@ -227,13 +227,21 @@ _ROZNICE_PUSTE = (
 )
 
 
-def _nowa_tabela(naglowki: tuple[str, ...], kolumna_rozciagliwa: int) -> QTableWidget:
+def _nowa_tabela(naglowki: tuple[str, ...], kolumna_rozciagliwa: int | None) -> QTableWidget:
+    """Każda kolumna ma szerokość swojej treści, z górną granicą z `zastosuj_wyglad_tabeli`.
+    Kolumna `kolumna_rozciagliwa` (jeśli jest) zabiera resztę panelu: opis albo tytuł, który może
+    być długi. Kwoty i daty nie są rozciągane, żeby nie zwijały się do wielokropka."""
     tabela = QTableWidget(0, len(naglowki))
     tabela.setHorizontalHeaderLabels(naglowki)
     zastosuj_wyglad_tabeli(tabela)
-    tabela.horizontalHeader().setSectionResizeMode(
-        kolumna_rozciagliwa, QHeaderView.ResizeMode.Stretch
-    )
+    naglowek = tabela.horizontalHeader()
+    for kolumna in range(len(naglowki)):
+        naglowek.setSectionResizeMode(
+            kolumna,
+            QHeaderView.ResizeMode.Stretch
+            if kolumna == kolumna_rozciagliwa
+            else QHeaderView.ResizeMode.ResizeToContents,
+        )
     return tabela
 
 
@@ -367,7 +375,7 @@ class EkranCit(QWidget):
         self._stos_profil.addWidget(self._panel_profil)
         self._stos_profil.addWidget(self._pusty_profil)
 
-        self._tabela_historia = _nowa_tabela(_NAGLOWKI_HISTORIA, kolumna_rozciagliwa=4)
+        self._tabela_historia = _nowa_tabela(_NAGLOWKI_HISTORIA, kolumna_rozciagliwa=None)
 
         self._przycisk_odswiez_profil = QPushButton("Odśwież")
         self._przycisk_odswiez_profil.clicked.connect(self.odswiez_profil)
@@ -1303,7 +1311,7 @@ class EkranCit(QWidget):
         self._etykieta_zaliczki_bez_okresu = QLabel(_ZALICZKI_BEZ_OKRESU_CZYTANIE)
         self._etykieta_zaliczki_bez_okresu.setProperty("rola", "podpis")
         self._etykieta_zaliczki_bez_okresu.setWordWrap(True)
-        self._tabela_zaliczek_bez_okresu = _nowa_tabela(_NAGLOWKI_ZALICZKI_BEZ_OKRESU, kolumna_rozciagliwa=3)
+        self._tabela_zaliczek_bez_okresu = _nowa_tabela(_NAGLOWKI_ZALICZKI_BEZ_OKRESU, kolumna_rozciagliwa=None)
         self._tabela_zaliczek_bez_okresu.itemSelectionChanged.connect(self._zaliczka_zaznaczona)
 
         # Okres wybiera właściciel z listy tej wpłaty; pozycja „nie wybrano” jest pierwsza.

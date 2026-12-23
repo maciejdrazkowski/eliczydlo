@@ -233,8 +233,9 @@ class EkranVatUe(QWidget):
         self._tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self._tabela.verticalHeader().setVisible(False)
-        self._tabela.horizontalHeader().setSectionResizeMode(_INDEKS_SHA, QHeaderView.ResizeMode.Stretch)
         zastosuj_wyglad_tabeli(self._tabela)
+        # Po `zastosuj_wyglad_tabeli`, bo ten ustawia tryb WSZYSTKICH sekcji na Interactive.
+        self._tabela.horizontalHeader().setSectionResizeMode(_INDEKS_SHA, QHeaderView.ResizeMode.ResizeToContents)
         self._karta_stan = Karta("Informacje za wybrany miesiąc")
         self._karta_stan.dodaj(_kontener(pasek))
         self._karta_stan.dodaj(self._tabela, 1)

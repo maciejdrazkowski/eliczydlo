@@ -296,7 +296,7 @@ class EkranZamkniecieKrok7(QWidget):
         naglowek_listy.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_listy.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_listy.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_listy.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        naglowek_listy.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
 
         lewa = Karta("Lista kontrolna zamknięcia miesiąca")
         lewa.dodaj(self._tabela_listy, 1)
@@ -312,7 +312,7 @@ class EkranZamkniecieKrok7(QWidget):
         zastosuj_wyglad_tabeli(self._tabela_kwot)
         self._tabela_kwot.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self._tabela_kwot.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.Stretch
+            0, QHeaderView.ResizeMode.ResizeToContents
         )
 
         self._tabela_artefaktow = QTableWidget(0, len(_KOLUMNY_ARTEFAKTOW))
@@ -325,7 +325,7 @@ class EkranZamkniecieKrok7(QWidget):
         zastosuj_wyglad_tabeli(self._tabela_artefaktow)
         self._tabela_artefaktow.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         naglowek_artefaktow = self._tabela_artefaktow.horizontalHeader()
-        naglowek_artefaktow.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        naglowek_artefaktow.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
 
         self._suma_kontrolna = QLabel()
         self._suma_kontrolna.setWordWrap(True)

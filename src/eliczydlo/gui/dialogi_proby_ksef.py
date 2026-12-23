@@ -288,14 +288,14 @@ class PrzerwaneWysylkiDialog(QDialog):
         self._tabela.setHorizontalHeaderLabels(_NAGLOWKI)
         # PRZED trybem per kolumna niżej — `zastosuj_wyglad_tabeli`
         # ustawia tryb WSZYSTKICH sekcji nagłówka na `Interactive`
-        # (`powloka.py`), więc wołane po nadpisałoby kolumnę "Szczegóły
-        # błędu" z powrotem z `Stretch` na `Interactive`.
+        # (`powloka.py`), więc wołane po nadpisałoby tryb kolumny "Szczegóły
+        # błędu".
         powloka.zastosuj_wyglad_tabeli(self._tabela)
         self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela.horizontalHeader().setSectionResizeMode(
-            3, QHeaderView.ResizeMode.Stretch
+            3, QHeaderView.ResizeMode.ResizeToContents
         )
 
         # Stan 6 — zdanie zamiast okna błędu. Osobne od `_etykieta_status`,

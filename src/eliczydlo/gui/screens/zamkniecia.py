@@ -286,6 +286,10 @@ _KOLUMNY_POZYCJI_REMANENTU = (
 ) = range(6)
 
 
+#: Szerokość kolumny „Nazwa” w formularzu remanentu. To pole wpisu, więc ma szerokość także przy pustym wierszu.
+_SZEROKOSC_NAZWY_REMANENTU = 240
+
+
 def _nowa_tabela_pozycji_remanentu() -> QTableWidget:
     """Tabela pozycji spisu, wspólny kształt dla remanentu początkowego
     i końcowego — wzorem `kreator_faktury._tabela_pozycji`/`_dodaj_
@@ -295,13 +299,11 @@ def _nowa_tabela_pozycji_remanentu() -> QTableWidget:
     się jej ręcznie wpisać."""
     tabela = QTableWidget(0, len(_KOLUMNY_POZYCJI_REMANENTU))
     tabela.setHorizontalHeaderLabels(_KOLUMNY_POZYCJI_REMANENTU)
-    # `zastosuj_wyglad_tabeli` PRZED trybem per kolumna —
-    # ustawia `Interactive` na WSZYSTKICH sekcjach nagłówka na raz (wzorzec
-    # wspólny każdej tabeli programu, `powloka.zastosuj_wyglad_tabeli`), więc
-    # wołane PO jawnym `Stretch` dla kolumny „Nazwa” cofnęłoby go z powrotem
-    # na `Interactive`. Ta tabela w ogóle nie miała tego wywołania — bez
-    # niego traciła elidowanie nagłówka, wysokość wiersza i resztę wspólnego
-    # wyglądu, które dostają wszystkie inne tabele w programie.
+    # `zastosuj_wyglad_tabeli` PRZED trybem per kolumna: ustawia `Interactive`
+    # na WSZYSTKICH sekcjach nagłówka naraz (`powloka.zastosuj_wyglad_tabeli`),
+    # więc tryb kolumny ustawiony wcześniej zostałby nadpisany. Bez tego
+    # wywołania tabela traciłaby elidowanie nagłówka i wysokość wiersza,
+    # które dostają wszystkie tabele programu.
     zastosuj_wyglad_tabeli(tabela)
     # `zastosuj_wyglad_tabeli` zakłada tabelę TYLKO DO ODCZYTU (jej własny
     # docstring: „widok tabeli nie ma prawa oferować edycji w miejscu") i
@@ -313,9 +315,9 @@ def _nowa_tabela_pozycji_remanentu() -> QTableWidget:
     # programowo, `item.setText`, z pominięciem trybu edycji), więc
     # przywracamy jawnie domyślne zachowanie Qt.
     tabela.setEditTriggers(QAbstractItemView.EditTrigger.AllEditTriggers)
-    tabela.horizontalHeader().setSectionResizeMode(
-        _INDEKS_REM_NAZWA, QHeaderView.ResizeMode.Stretch
-    )
+    naglowek = tabela.horizontalHeader()
+    naglowek.setSectionResizeMode(_INDEKS_REM_NAZWA, QHeaderView.ResizeMode.Interactive)
+    naglowek.resizeSection(_INDEKS_REM_NAZWA, _SZEROKOSC_NAZWY_REMANENTU)
     return tabela
 
 
@@ -726,7 +728,7 @@ class EkranZamkniecia(QWidget):
         naglowek_miesiac = self._tabela_miesiac.horizontalHeader()
         naglowek_miesiac.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_miesiac.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        naglowek_miesiac.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_miesiac.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
 
         # Rok bez żadnego wpisu KPIR (`_pokaz_miesiace`
         # z pustą listą) nie pokazuje szarego zdania NAD
@@ -767,7 +769,7 @@ class EkranZamkniecia(QWidget):
         zastosuj_wyglad_tabeli(self._tabela_rok)
         self._tabela_rok.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         naglowek_rok = self._tabela_rok.horizontalHeader()
-        naglowek_rok.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        naglowek_rok.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         naglowek_rok.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
 
         self._werdykt_rok = QLabel()

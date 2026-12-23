@@ -101,9 +101,10 @@ class EkranIleOdlozyc(QWidget):
         self._tabela_wplat.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela_wplat.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self._tabela_wplat.verticalHeader().setVisible(False)
-        naglowek_wplat = self._tabela_wplat.horizontalHeader()
-        naglowek_wplat.setSectionResizeMode(_INDEKS_FAKTURA, QHeaderView.ResizeMode.Stretch)
         zastosuj_wyglad_tabeli(self._tabela_wplat)
+        # Po `zastosuj_wyglad_tabeli`, bo ten ustawia tryb WSZYSTKICH sekcji na Interactive.
+        naglowek_wplat = self._tabela_wplat.horizontalHeader()
+        naglowek_wplat.setSectionResizeMode(_INDEKS_FAKTURA, QHeaderView.ResizeMode.ResizeToContents)
 
         self._etykieta_vat = QLabel("VAT z dopasowanych wpłat: —")
         self._etykieta_pit = QLabel("PIT — zaliczka miesiąca: —")
@@ -134,9 +135,9 @@ class EkranIleOdlozyc(QWidget):
         self._tabela_zestawienia.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela_zestawienia.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self._tabela_zestawienia.verticalHeader().setVisible(False)
-        naglowek_zestawienia = self._tabela_zestawienia.horizontalHeader()
-        naglowek_zestawienia.setSectionResizeMode(_INDEKS_NAZWA, QHeaderView.ResizeMode.Stretch)
         zastosuj_wyglad_tabeli(self._tabela_zestawienia)
+        naglowek_zestawienia = self._tabela_zestawienia.horizontalHeader()
+        naglowek_zestawienia.setSectionResizeMode(_INDEKS_NAZWA, QHeaderView.ResizeMode.ResizeToContents)
 
         self._etykieta_zestawienie_uwagi = QLabel("")
         self._etykieta_zestawienie_uwagi.setWordWrap(True)

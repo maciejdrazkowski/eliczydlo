@@ -715,7 +715,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         zastosuj_wyglad_tabeli(self._tabela_osoby)
         self._tabela_osoby.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela_osoby.horizontalHeader().setSectionResizeMode(
-            1, QHeaderView.ResizeMode.Stretch
+            1, QHeaderView.ResizeMode.ResizeToContents
         )
         self._tabela_osoby.selectionModel().selectionChanged.connect(
             self._selekcja_osoby_zmieniona

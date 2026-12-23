@@ -281,9 +281,11 @@ class _FormularzStratyDialog(QDialog):
         return self._wybor is not None and self._wybor.isChecked()
 
 
-def _tabela(kolumny: tuple[str, ...], rozciagana: int) -> QTableWidget:
-    """Tabela tylko do odczytu, wzorem `screens/kontrola_miesiaca.py` —
-    `rozciagana` to indeks kolumny, która ma zabrać resztę szerokości."""
+def _tabela(kolumny: tuple[str, ...], rozciagana: int | None) -> QTableWidget:
+    """Tabela tylko do odczytu, wzorem `screens/kontrola_miesiaca.py`.
+
+    `rozciagana` to indeks kolumny, która zabiera resztę szerokości. `None` oznacza,
+    że każda kolumna ma szerokość swojej treści, a nadmiar przewija się w bok."""
     tabela = QTableWidget(0, len(kolumny))
     tabela.setHorizontalHeaderLabels(list(kolumny))
     # Wygląd wspólny dla wszystkich tabel programu (wiersz 44 px, wyraźny
@@ -358,7 +360,7 @@ class EkranRozliczenieRoczne(QWidget):
         self._komunikat = QLabel()
         self._komunikat.setWordWrap(True)
 
-        self._tabela_pozycji = _tabela(_KOLUMNY_POZYCJI, rozciagana=3)
+        self._tabela_pozycji = _tabela(_KOLUMNY_POZYCJI, rozciagana=None)
 
         # Stan „poza zakresem” (stan 4 tego ekranu — rok wcześniejszy
         # niż rozpoczęcie
@@ -417,9 +419,7 @@ class EkranRozliczenieRoczne(QWidget):
         kolumna_lewa.addWidget(grupa_brama)
         kolumna_lewa.addWidget(grupa_brakujacych)
 
-        self._tabela_zalacznikow = _tabela(_KOLUMNY_ZALACZNIKOW, rozciagana=0)
-        # W wąskim panelu kolumna rozciągana zwija się do zera, a to nazwa załącznika: ma szerokość treści.
-        self._tabela_zalacznikow.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self._tabela_zalacznikow = _tabela(_KOLUMNY_ZALACZNIKOW, rozciagana=None)
         self._pusty_zalaczniki = QLabel(_PUSTE_ZALACZNIKI)
         self._pusty_zalaczniki.setWordWrap(True)
         self._przycisk_zalacznik = QPushButton("⊕ Dodaj załącznik")
@@ -466,7 +466,7 @@ class EkranRozliczenieRoczne(QWidget):
         uklad.addWidget(self._panel_eksportu)
         uklad.addLayout(korpus)
 
-        self._tabela_strat = _tabela(_KOLUMNY_STRAT, rozciagana=8)
+        self._tabela_strat = _tabela(_KOLUMNY_STRAT, rozciagana=None)
         self._tabela_strat.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._tabela_strat.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._tabela_strat.itemSelectionChanged.connect(self._ustaw_stan_przyciskow)
