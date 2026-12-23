@@ -394,6 +394,10 @@ def _wymagaj_metody_kasowej_jpk(
             ) from blad
         return
     zdanie = podatki_profil.komunikat_metody_kasowej(conn, metoda)
+    if metoda is None and cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+        # Spółka: brak odpowiedzi o metodę kasową jest w kartotece, a rada podaje polecenie z datami wpisu,
+        # które uzupełnia obie odpowiedzi naraz (zdanie profilu ma tylko symbole do podstawienia).
+        zdanie = _co_uzupelnic(conn, cfg, f"JPK_{nazwa}", okres, kwartalna=nazwa == "V7K").rstrip("\n")
     if zdanie is not None:
         raise VatJpkError(
             f"JPK_{nazwa} za {okres} nie powstaje. {zdanie}",
@@ -501,6 +505,16 @@ def _co_uzupelnic(
     )
 
 
+def _rada_braku_wpisu(
+    conn: sqlite3.Connection, cfg: Konfiguracja, nazwa: str, okres: str, *, kwartalna: bool, powod: str
+) -> str:
+    """Rada dla spółki, gdy kartoteka nie obejmuje okresu, a dane nie dają powodu (art. 89a i 89b nie wchodzą). Samo zdanie
+    odmowy nie mówi, który wpis dodać. JDG dostaje tylko zdanie odmowy, bo tekst firmy zostaje bez zmian."""
+    if powod or cfg.rodzaj_ksiegi != "ksiegi_handlowe":
+        return ""
+    return "\n" + _co_uzupelnic(conn, cfg, nazwa, okres, kwartalna=kwartalna)
+
+
 def _wymagaj_metody_kwartalnej(
     conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
 ) -> None:
@@ -517,9 +531,10 @@ def _wymagaj_metody_kwartalnej(
     odczytem pliku i wierszem próby, bo nic jeszcze nie wyszło."""
     dotyczy, powod_nieustalone = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, cfg.data_rozpoczecia)
     if dotyczy is None:
+        dopisek = _rada_braku_wpisu(conn, cfg, "JPK_V7K", okres, kwartalna=True, powod=powod_nieustalone)
         raise VatJpkError(
             f"JPK_V7K za {okres} nie da się wygenerować: "
-            f"{powod_nieustalone or _nie_rozstrzyga(cfg)}",
+            f"{powod_nieustalone or _nie_rozstrzyga(cfg)}{dopisek}",
             kod="jpk.v7k_nieustalony",
         )
     if dotyczy is False:
@@ -566,9 +581,10 @@ def _wymagaj_metody_miesiecznej(
     profil był inny (art. 99 ust. 2 i 3 ustawy o VAT)."""
     dotyczy, powod_nieustalone = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, cfg.data_rozpoczecia)
     if dotyczy is None:
+        dopisek = _rada_braku_wpisu(conn, cfg, "JPK_V7M", okres, kwartalna=False, powod=powod_nieustalone)
         raise VatJpkError(
             f"JPK_V7M za {okres} nie da się wygenerować: "
-            f"{powod_nieustalone or _nie_rozstrzyga(cfg)}",
+            f"{powod_nieustalone or _nie_rozstrzyga(cfg)}{dopisek}",
             kod="jpk.v7m_nieustalony",
         )
     if dotyczy is False:
