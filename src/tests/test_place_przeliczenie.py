@@ -779,6 +779,8 @@ def test_dwie_osoby_z_odmowa_z_tego_samego_powodu_maja_swoje_wskazowki(tmp_path,
     assert plan.tekst.count("Wskazówka dla osoby ") == 2
     assert f"Wskazówka dla osoby Anna Testowa: Pozycje nr {pozycja_anny}, {pozycja_powolania}: " in plan.tekst
     assert f"Wskazówka dla osoby Bogdan Drugi: Pozycje nr {pozycja_bogdana}: " in plan.tekst
+    # Anna ma dwie pozycje: usunięcie idzie od ostatniej, a powołanie bez odmowy też trzeba dodać z powrotem.
+    assert "a pozostałe tak jak były" in plan.tekst
 
 
 def test_umowa_zakonczona_w_trakcie_miesiaca_podaje_usuniecie_i_dodanie_bez_zmiany_bazy(tmp_path, conn, kontekst):
@@ -801,10 +803,10 @@ def test_umowa_zakonczona_w_trakcie_miesiaca_podaje_usuniecie_i_dodanie_bez_zmia
     assert nie_wchodzi.pozycja_id == pozycja
     assert "nie obejmuje całego miesiąca" in nie_wchodzi.powod
     # Dane prawdziwe: droga to usunięcie pozycji i dodanie jej z dniami i nową kwotą, bez gotowych poleceń.
-    assert "usuń pozycję z listy i dodaj ją" in nie_wchodzi.droga_reczna
+    assert "usuń pozycje tej osoby od ostatniej i dodaj je w dawnej kolejności" in nie_wchodzi.droga_reczna
     assert "dni przepracowane" in nie_wchodzi.droga_reczna
     assert "pozycja-usun" not in nie_wchodzi.droga_reczna
-    assert "usuń pozycję z listy i dodaj ją" in plan.tekst
+    assert "usuń pozycje tej osoby od ostatniej i dodaj je w dawnej kolejności" in plan.tekst
     assert "Nie usuwaj" not in plan.tekst
     assert "przejdź drogę ręczną" not in plan.tekst
     assert uslugi_place.ZDANIE_O_DRODZE_RECZNEJ not in plan.tekst
@@ -836,6 +838,32 @@ def test_rodzaj_wpisany_poleceniem_nie_radzi_powtarzac_polecenia(tmp_path, conn,
     # Usunięcie tej pozycji dałoby rodzaj z karty, więc droga ręczna nie podaje usunięcia ani dodania.
     assert "pozycja-usun" not in nie_wchodzi.droga_reczna
     assert "Drogi ręcznej dla tej osoby nie ma" in nie_wchodzi.droga_reczna
+
+
+def test_rodzaj_inny_niz_w_karcie_nie_ma_drogi_recznej_takze_przy_ekwiwalencie(tmp_path, conn, kontekst):
+    # Dwie blokady naraz: ekwiwalent zwykle ma drogę ręczną, ale przy rodzaju innym niż w karcie usunięcie pozycji
+    # zmieniłoby deklarację, więc poleceń usunięcia i dodania nie ma.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    lista = _lista(cfg, conn, kontekst)
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
+        dni_tekst="2", podstawa_miesieczna_tekst="6000,00",
+    )
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+    ).id
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL WHERE id = ?", (pozycja,))
+    uslugi_place.ustaw_rodzaj_pozycji_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja, rodzaj="umowa_zlecenia")
+
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+    (nie_wchodzi,) = plan.nie_wchodza
+    assert "nie usuwaj tej pozycji" in nie_wchodzi.powod
+    assert "Drogi ręcznej dla tej osoby nie ma" in nie_wchodzi.droga_reczna
+    assert "pozycja-usun" not in plan.tekst
+    assert uslugi_place.ZDANIE_O_DRODZE_RECZNEJ not in plan.tekst
 
 
 def test_ekwiwalent_sprzed_0267_wpisuje_sie_po_usunieciu_a_przed_dodaniem(tmp_path, conn, kontekst):

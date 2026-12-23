@@ -5192,11 +5192,6 @@ def _wejscia_z_zapisu(
         raise _NieodtwarzalnaPozycja(
             "pozycja sprzed migracji 0343 nie ma zapisanego rodzaju umowy, więc nie wiadomo, jaki rodzaj liczono"
         )
-    if lista_plac.ekwiwalent_listy(conn, lista.id, umowa.id) is not None:
-        raise _NieodtwarzalnaPozycja(
-            "na liście jest ekwiwalent za urlop tej umowy: jego kwota wchodzi do brutto, a przeliczenie nie odtwarza "
-            "wpisu ekwiwalentu"
-        )
     # Wpis dziennika z poleceniem znaczy, że pole zmieniono po naliczeniu. Zapisane kwoty liczono bez tej zmiany,
     # więc odtworzenie policzyłoby je inaczej mimo braku zmiany danych: pozycja nie wchodzi do planu.
     if _wpisano_poleceniem(conn, pozycja.id, OPERACJA_RODZAJ_POZYCJI):
@@ -5206,6 +5201,12 @@ def _wejscia_z_zapisu(
             "niż wpisany ręcznie, nie usuwaj tej pozycji: po usunięciu dostanie rodzaj z karty, a od rodzaju zależy, "
             "czy idzie w PIT-4R i PIT-11, czy w PIT-8AR",
             rodzaj_nie_usuwaj=pozycja.rodzaj_umowy != umowa.rodzaj,
+        )
+    # Rodzaj wpisany poleceniem sprawdza się wcześniej, bo przy rodzaju innym niż w karcie drogi ręcznej nie ma wcale.
+    if lista_plac.ekwiwalent_listy(conn, lista.id, umowa.id) is not None:
+        raise _NieodtwarzalnaPozycja(
+            "na liście jest ekwiwalent za urlop tej umowy: jego kwota wchodzi do brutto, a przeliczenie nie odtwarza "
+            "wpisu ekwiwalentu"
         )
     if _wpisano_poleceniem(conn, pozycja.id, OPERACJA_AUTORSKIE_POZYCJI):
         raise _NieodtwarzalnaPozycja(
@@ -5228,7 +5229,7 @@ def _wejscia_z_zapisu(
         raise _NieodtwarzalnaPozycja(
             "pozycja niesie tylko przychód PPK po ustaniu umowy, a zapis nie mówi, czy przy niej był samochód służbowy "
             "(od tego zależy przychód PPK po ustaniu umowy, art. 31a ust. 7 ustawy o PIT). Jeżeli przy tej umowie był "
-            "samochód służbowy, nie usuwaj pozycji, bo program nie doda jej z tym samym wynikiem"
+            "samochód służbowy, nie usuwaj pozycji i nie przechodź drogi ręcznej, bo program nie doda jej z tym samym wynikiem"
         )
     godziny = conn.execute("SELECT godziny FROM pozycja_listy_plac WHERE id = ?", (pozycja.id,)).fetchone()[0]
     gotowka = pozycja.brutto - pozycja.natura
@@ -5329,16 +5330,18 @@ def _symuluj_osobe(
 #: Plan i odmowa zatwierdzenia mówią tę samą frazą o pozycjach poza planem.
 ZDANIE_POZA_PLANEM = "Pozycji poza planem program nie przelicza."
 #: Dopisywane do zdania wyżej, gdy któraś pozycja ma drogę ręczną z poleceniami (zob. `_zdanie_poza_planem`).
-ZDANIE_O_DRODZE_RECZNEJ = "Jeżeli ich dane się zmieniły, przejdź drogę ręczną, raz na osobę."
+ZDANIE_O_DRODZE_RECZNEJ = "Jeżeli dane osoby, przy której jest droga ręczna, się zmieniły, przejdź ją raz na osobę."
 #: Początek drogi ręcznej z poleceniami. Po nim `_zdanie_poza_planem` poznaje, że zdanie o drodze ręcznej ma sens.
 _POCZATEK_DROGI_RECZNEJ = "Ręcznie:"
 #: Wskazówka po odmowie symulacji. Odmowa idzie z tymi samymi danymi, więc usunięcie i dodanie bez zmiany danych odmówiłoby tak samo.
 #: Program nie podaje gotowych poleceń: co zrobić, zależy od tego, czy dane są błędne, czy prawdziwe.
 DROGA_PO_ODMOWIE = (
     "Jeżeli powód odmowy to błąd w karcie umowy albo w kartotece osoby, popraw go i przelicz listę jeszcze raz. "
-    "Jeżeli dane są prawdziwe, np. umowa skończyła się w trakcie miesiąca, usuń pozycję z listy i dodaj ją z wartościami, "
-    "których wymaga powód odmowy (np. dni przepracowane i nowa kwota). Gdy osobie nic się na tej liście nie należy, "
-    "nie dodawaj jej ponownie. Nie zmieniaj prawdziwych danych tylko po to, by przeliczenie przeszło."
+    "Jeżeli dane są prawdziwe, np. umowa o pracę skończyła się w trakcie miesiąca, usuń pozycje tej osoby od ostatniej "
+    "i dodaj je w dawnej kolejności: pozycję z odmową z wartościami, których wymaga powód odmowy (np. dni przepracowane "
+    "i nowa kwota), a pozostałe tak jak były. Pozycji umowy, z której nic się nie należy, nie dodawaj ponownie. "
+    "Część miesiąca program liczy tylko dla umowy o pracę: pozycji innej umowy zakończonej w trakcie miesiąca nie doda, "
+    "więc jej wypłatę rozlicz poza programem. Nie zmieniaj prawdziwych danych tylko po to, by przeliczenie przeszło."
 )
 
 
@@ -5352,7 +5355,7 @@ def _wskazowka_osoby(lancuch: list[PozycjaListy], tresc: str) -> str:
 #: więc ręcznej drogi nie ma.
 _BEZ_DROGI_RECZNEJ_RODZAJ = (
     "Drogi ręcznej dla tej osoby nie ma: pozycja z rodzajem wpisanym ręcznie po usunięciu dostanie rodzaj z karty, "
-    "a od rodzaju zależy, czy idzie w PIT-4R i PIT-11, czy w PIT-8AR. Tej pozycji nie usuwaj."
+    "a od rodzaju zależy, czy idzie w PIT-4R i PIT-11, czy w PIT-8AR. Pozycji z rodzajem wpisanym ręcznie nie usuwaj."
 )
 
 
