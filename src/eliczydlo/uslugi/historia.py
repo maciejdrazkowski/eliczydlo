@@ -85,7 +85,7 @@ ROZMIAR_STRONY = 25
 NAPIS_WSZYSTKIE = "Wszystkie"
 
 #: Operacje zapisywane do `dziennik_zdarzen`, po polsku, z opisem tego, co się stało.
-#: Nazwa z sufiksem `.nieudana` dostaje w `opis_operacji` dopisek „(nieudane)”, więc tu jest tylko podstawa.
+#: Nazwa z sufiksem `.nieudana` dostaje w `opis_operacji` prefiks „Nieudana próba: ”, więc tu jest tylko podstawa.
 #: Nazwa spoza słownika zostaje surowa: nic nie znika.
 OPISY_OPERACJI: dict[str, str] = {
     "adres_podatnika_zapisany": "Zapisano adres podatnika",
@@ -137,52 +137,60 @@ OPISY_OPERACJI: dict[str, str] = {
     "duplikat_dokumentu_oznaczony": "Oznaczono dokument jako duplikat",
     "dywidenda_wpis": "Dodano wpis dywidendy",
     "dzialalnosc_zakonczenie": "Zakończono działalność",
-    "dziennik_wydruk": "Wydrukowano dziennik zdarzeń",
+    "dziennik_wydruk": "Wydrukowano dziennik księgowań",
+    "edeklaracje_numer_referencyjny": "Zapisano numer referencyjny e-Deklaracji",
+    "edeklaracje_odpytywanie_przerwane": "Przerwano odpytywanie o wynik e-Deklaracji",
+    "edeklaracje_wynik": "Zapisano wynik e-Deklaracji",
+    "edeklaracje_wysylka_rozpoczeta": "Rozpoczęto wysyłkę e-Deklaracji",
     "ekwiwalent_urlopu_zapisany": "Zapisano ekwiwalent za urlop",
+    "estonski.cit8e.generuj": "Wygenerowano CIT-8E",
     "estonski.cit8e.nadpisanie": "Nadpisano dane CIT-8E estońskiego CIT",
     "estonski.oswiadczenie": "Zapisano oświadczenie estońskiego CIT",
     "estonski.podstawa": "Zapisano podstawę estońskiego CIT",
     "estonski.podstawa_usunieta": "Usunięto podstawę estońskiego CIT",
     "estonski.ryczalt_przeliczony": "Przeliczono ryczałt estońskiego CIT",
-    "estonski.status_roku": "Zmieniono status roku estońskiego CIT",
+    "estonski.status_roku": "Zapisano status stawki roku estońskiego CIT",
+    "estonski.status_roku_zmiana": "Zmieniono status stawki roku estońskiego CIT",
     "estonski.wplata_cofnieta": "Cofnięto wpłatę estońskiego CIT",
     "estonski.zaplata": "Zapisano zapłatę estońskiego CIT",
     "estonski.zawiadomienie": "Zapisano zawiadomienie estońskiego CIT",
     "ewidencja_czasu_pracy_zapisana": "Zapisano ewidencję czasu pracy",
-    "faktura_dekretacja": "Zadekretowano fakturę",
+    "faktura_dekretacja": "Dekretacja faktury",
     "faktura_dokonczenie_dekretacji": "Dokończono dekretację faktury",
     "faktura_dokonczenie_ksiegowania": "Dokończono księgowanie faktury",
     "faktura_dosylka_ksef": "Dosłano fakturę offline do KSeF",
     "faktura_email_wyslana": "Wysłano fakturę e-mailem",
-    "faktura_email_wyslana.proba": "Próba wysłania faktury e-mailem",
+    "faktura_email_wyslana.proba": "Rozpoczęto wysyłkę faktury e-mailem",
     "faktura_korygujaca_zaksiegowana": "Zaksięgowano fakturę korygującą",
     "faktura_korygujaca_zaksiegowanie": "Księgowanie faktury korygującej",
     "faktura_nr_ksef_z_sesji": "Zapisano numer KSeF z sesji",
     "faktura_numer_zajety_recznie": "Ręcznie oznaczono numer faktury jako zajęty",
     "faktura_odpieto_zastepowana": "Odpięto fakturę zastępowaną",
-    "faktura_odrzucona_ksef": "Faktura odrzucona przez KSeF",
-    "faktura_offline": "Faktura wystawiona offline",
+    "faktura_odrzucona_ksef": "KSeF odrzucił fakturę",
+    "faktura_offline": "Wystawiono fakturę offline",
     "faktura_offline_przypadek": "Ustalono przypadek faktury offline",
     "faktura_potwierdzenie_9a": "Potwierdzono warunek art. 9a ustawy o PIT",
     "faktura_potwierdzenie_prog_oss": "Potwierdzono przesunięcie progu OSS",
+    "faktura_proba_rozstrzygnieta": "Rozstrzygnięto próbę wysyłki faktury",
+    "faktura_proba_rozstrzygnieta_recznie": "Rozstrzygnięto ręcznie próbę wysyłki faktury",
     "faktura_rodzaj_zal15": "Zmieniono rodzaj towaru ZAL-15",
     "faktura_sprzedazy_kurs_pit_uzupelniony": "Uzupełniono kurs PIT faktury sprzedaży",
     "faktura_srodowisko_offline_ustawione": "Ustawiono środowisko offline faktury",
-    "faktura_storno_odrzuconej_nieudane": "Storno odrzuconej faktury (nieudane)",
+    "faktura_storno_odrzuconej_nieudane": "Nieudana próba storna odrzuconej faktury",
     "faktura_szkic_zamkniety": "Zamknięto szkic faktury",
     "faktura_uzupelnienie_daty_wystawienia": "Uzupełniono datę wystawienia faktury",
     "faktura_wykonanie_zaliczki": "Zapisano wykonanie zaliczki faktury",
-    "faktura_wyslana_ksef": "Faktura wysłana do KSeF",
-    "faktura_zaksiegowanie": "Zaksięgowano fakturę sprzedaży",
-    "faktura_zaksiegowanie.odmowa_kpir": "Odmowa wpisu w KPiR przy księgowaniu faktury",
+    "faktura_wyslana_ksef": "Wysłano fakturę do KSeF",
+    "faktura_zaksiegowanie": "Księgowanie faktury sprzedaży",
+    "faktura_zaksiegowanie.odmowa_kpir": "KPiR odmówił wpisu przy księgowaniu faktury",
     "faktura_zaksiegowanie.nie_dokonczono": "Nie dokończono księgowania faktury",
-    "faktura_dokonczenie_ksiegowania.odmowa_kpir": "Odmowa wpisu w KPiR przy dokończeniu księgowania faktury",
+    "faktura_dokonczenie_ksiegowania.odmowa_kpir": "KPiR odmówił wpisu przy dokończeniu księgowania faktury",
     "faktura_dokonczenie_ksiegowania.nie_dokonczono": "Nie dokończono księgowania faktury po wysyłce",
-    "faktura_korygujaca_zaksiegowanie.odmowa_kpir": "Odmowa wpisu w KPiR przy księgowaniu faktury korygującej",
+    "faktura_korygujaca_zaksiegowanie.odmowa_kpir": "KPiR odmówił wpisu przy księgowaniu faktury korygującej",
     "faktura_korygujaca_zaksiegowanie.nie_dokonczono": "Nie dokończono księgowania faktury korygującej",
     "faktura_dosylka_ksef.nie_dokonczono": "Nie dokończono dosyłki faktury do KSeF",
     "faktura_dekretacja.nie_dokonczono": "Nie dokończono dekretacji faktury",
-    "faktura_dokonczenie_dekretacji.nie_dokonczono": "Nie dokończono dekretacji faktury",
+    "faktura_dokonczenie_dekretacji.nie_dokonczono": "Nie dokończono zapisu przy dokańczaniu dekretacji faktury",
     "faktura_zakupu_kurs_uzupelniony": "Uzupełniono kurs faktury zakupu",
     "faktura_zakupu_kurs_vat_uzupelniony": "Uzupełniono kurs VAT faktury zakupu",
     "faktura_zakupu_pominiecie_cofniete": "Cofnięto pominięcie faktury zakupu",
@@ -199,6 +207,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "informacja_pit_usunieta": "Usunięto informację PIT",
     "informacja_pit_zapisana": "Zapisano informację PIT",
     "interpretacja_dni_wylaczone": "Zmieniono dni wyłączone z biegu interpretacji",
+    "interpretacja_dodana": "Dodano wniosek o interpretację",
     "interpretacja_doreczona": "Odnotowano doręczenie interpretacji",
     "interpretacja_uniewazniono": "Unieważniono wpis interpretacji",
     "interpretacja_wydana": "Odnotowano wydanie interpretacji",
@@ -206,23 +215,27 @@ OPISY_OPERACJI: dict[str, str] = {
     "interpretacja_zmieniona": "Zmieniono interpretację",
     "ioss_brak_sprzedazy_cofnij": "Cofnięto oznaczenie braku sprzedaży IOSS",
     "ioss_zestawienie_usuniete": "Usunięto zestawienie IOSS",
+    "jpk.kr_pd.generuj": "Wygenerowano JPK_KR_PD",
     "jpk.kr_pd.korekta": "Skorygowano JPK_KR_PD",
+    "jpk.kr_pd.nadpisanie": "Nadpisano plik JPK_KR_PD",
     "jpk.kr_pd.potwierdz_zakres": "Potwierdzono zakres JPK_KR_PD",
     "jpk.kr_pd.potwierdz_zera": "Potwierdzono zerowe pozycje JPK_KR_PD",
     "jpk_nadwyzka_otwarcia_ustawiona": "Ustawiono nadwyżkę otwarcia JPK",
     "jpk_proba_zamknieta_recznie": "Zamknięto próbę wysyłki JPK ręcznie",
+    "jpk_srodowisko_jednorazowe": "Użyto jednorazowo innego środowiska JPK",
     "jpk_upo_przeniesione": "Przeniesiono UPO JPK",
     "kalendarz_zapisany": "Zapisano kalendarz",
+    "kolejka_blad": "Zadanie w kolejce zakończyło się błędem",
     "kolejka_porzucono": "Porzucono zadanie w kolejce",
     "kolejka_zakonczono": "Zakończono zadanie w kolejce",
     "kolejka_zlecono": "Zlecono zadanie do kolejki",
     "konto_w_sprawozdaniu": "Zmieniono przypisanie konta w sprawozdaniu",
-    "kontrahent_podmiot_powiazany": "Oznaczono kontrahenta jako podmiot powiązany",
+    "kontrahent_podmiot_powiazany": "Zapisano, czy kontrahent jest podmiotem powiązanym",
     "kontrahent_zapisany_recznie": "Zapisano kontrahenta ręcznie",
     "kontrola_miesiaca.zakonczona": "Zakończono kontrolę miesiąca",
     "korekta_kosztu_rr_w_kpir": "Skorygowano koszt RR w KPiR",
     "korekta_kosztu_vat_po_utracie": "Skorygowano koszt VAT po utracie prawa do odliczenia",
-    "korekta_rr": "Skorygowano rozliczenie RR",
+    "korekta_rr": "Zapisano korektę faktury VAT RR",
     "korekta_statusu_vat_spolki": "Skorygowano status VAT spółki",
     "kurs_ebc_waluty_skorygowany": "Skorygowano kurs EBC",
     "kurs_ebc_waluty_zapisany": "Zapisano kurs EBC",
@@ -237,11 +250,12 @@ OPISY_OPERACJI: dict[str, str] = {
     "ksef_ponowienie": "Ponowiono wysyłkę do KSeF",
     "ksef_pull_faktura": "Pobrano fakturę zakupu z KSeF",
     "ksef_pull_koniec": "Zakończono pobieranie z KSeF",
-    "ksef_pull_kwarantanna": "Faktura z KSeF odłożona na kwarantannę",
+    "ksef_pull_kwarantanna": "Odłożono fakturę z KSeF na kwarantannę",
     "ksef_pull_naprawa_blad": "Odnotowano błąd naprawy faktury z KSeF",
     "ksef_pull_naprawa_skrotu": "Naprawiono skrót faktury z KSeF",
-    "ksef_pull_skrot_niezgodny": "Skrót faktury z KSeF niezgodny z treścią",
+    "ksef_pull_skrot_niezgodny": "Stwierdzono niezgodny skrót faktury z KSeF",
     "ksef_pull_start": "Rozpoczęto pobieranie z KSeF",
+    "ksef_srodowisko_jednorazowe": "Użyto jednorazowo innego środowiska KSeF",
     "ksef_zmiana_srodowiska": "Zmieniono środowisko KSeF",
     "ksiegowanie_faktury_zakupu": "Zaksięgowano fakturę zakupu w KPiR",
     "ksiegowanie_faktury_zakupu_tylko_vat": "Zaksięgowano VAT faktury zakupu",
@@ -255,6 +269,8 @@ OPISY_OPERACJI: dict[str, str] = {
     "lista_plac_zatwierdzona": "Zatwierdzono listę płac",
     "mdr_otrzymanie_wpisane": "Wpisano otrzymanie MDR",
     "mdr_przekazana": "Odnotowano przekazanie MDR",
+    "mdr_schemat_dodany": "Dodano informację o schemacie MDR",
+    "mdr_stosowanie_dodane": "Dodano informację o stosowaniu schematu MDR",
     "mdr_uniewazniono": "Unieważniono wpis MDR",
     "monitoring_potwierdzony": "Potwierdzono monitoring",
     "nieobecnosc_listy_plac_dodana": "Dodano nieobecność na liście płac",
@@ -266,7 +282,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "odpiecie_dekretu_listy": "Odpięto dekret od listy płac",
     "odpis_amortyzacyjny": "Zapisano odpis amortyzacyjny",
     "odpis_amortyzacyjny_bilansowy": "Zapisano odpis amortyzacyjny bilansowy",
-    "odpis_amortyzacyjny_storno": "Storno odpisu amortyzacyjnego",
+    "odpis_amortyzacyjny_storno": "Wystornowano odpis amortyzacyjny",
     "odsetki_wspolnika_wpis": "Dodano wpis odsetek wspólnika",
     "ogloszenie_likwidacji": "Zapisano ogłoszenie o likwidacji",
     "okres_ubezpieczenia_podstawa": "Zmieniono podstawę okresu ubezpieczenia",
@@ -278,20 +294,24 @@ OPISY_OPERACJI: dict[str, str] = {
     "okres_wspolnika_usuniety": "Usunięto okres wspólnika",
     "okres_wspolnika_zamkniety": "Zamknięto okres wspólnika",
     "okres_wspolnika_zapisany": "Zapisano okres wspólnika",
+    "oss_kurs_ebc_skorygowany": "Skorygowano kurs EBC dla OSS",
     "oss_kurs_ebc_zapisany": "Zapisano kurs EBC dla OSS",
     "oss_rejestracja_skorygowana": "Skorygowano rejestrację OSS",
     "oss_rejestracja_zapisana": "Zapisano rejestrację OSS",
     "otwarcie_likwidacji": "Otwarto likwidację",
     "otwarcie_okresu_obrotowego": "Otwarto okres obrotowy",
     "otwarcie_rozrachunku": "Otwarto rozrachunek",
+    "pelnomocnictwo_dodane": "Dodano pełnomocnictwo",
     "pelnomocnictwo_odwolane": "Odwołano pełnomocnictwo",
     "pelnomocnictwo_uniewazniono": "Unieważniono wpis pełnomocnictwa",
+    "pismo_dodane": "Dodano pismo",
     "pismo_dowod_otrzymania": "Zapisano dowód otrzymania pisma",
     "pismo_odebrane": "Odnotowano odebranie pisma",
     "pismo_uniewazniono": "Unieważniono wpis pisma",
     "pismo_zalatwione": "Oznaczono pismo jako załatwione",
     "pit11_korekta": "Skorygowano PIT-11",
     "pit11_wniosek": "Zapisano wniosek PIT-11",
+    "pit11_wydany": "Wydano PIT-11",
     "pit4r_zapisany": "Zapisano plik PIT-4R",
     "pit8ar_przychod": "Zapisano przychód PIT-8AR",
     "pit8ar_przychod_usuniecie": "Usunięto przychód PIT-8AR",
@@ -306,11 +326,19 @@ OPISY_OPERACJI: dict[str, str] = {
     "podatek_lokalny.zapisz_decyzje": "Zapisano decyzję w podatku lokalnym",
     "podmiot.pkd.potwierdz": "Potwierdzono PKD podmiotu",
     "podmiot.zalozony": "Założono podmiot",
+    "podmiot.zdarzenie.uchwala_zatwierdzenia": "Zapisano uchwałę zatwierdzającą sprawozdanie",
+    "podmiot.zdarzenie.umowa_spolki": "Zapisano datę umowy spółki",
+    "podmiot.zdarzenie.wpis_krs": "Zapisano datę wpisu do KRS",
+    "podmiot.zdarzenie.wykreslenie": "Zapisano wykreślenie z KRS",
     "podmiot.zdarzenie.wycofanie": "Wycofano zdarzenie podmiotu",
+    "podmiot.zdarzenie.zbycie_udzialow": "Zapisano zbycie udziałów",
+    "podmiot.zdarzenie.zmiana_krs": "Zapisano zmianę danych w KRS",
     "podmiot.zmiana_danych": "Zmieniono dane podmiotu",
     "podstawa_etatu_zamknieta": "Zamknięto podstawę etatu",
     "podstawa_etatu_zapisana": "Zapisano podstawę etatu",
     "podstawa_mzp_zapisana": "Zapisano podstawę MZP",
+    "podsumowanie_email_wyslane": "Wysłano podsumowanie e-mailem",
+    "podsumowanie_email_wyslane.proba": "Rozpoczęto wysyłkę podsumowania e-mailem",
     "podsumowanie_pdf_zapisane": "Zapisano podsumowanie PDF",
     "podzial_korekty_zakupu": "Podzielono korektę zakupu",
     "poprawa_okresu_obrotowego": "Poprawiono okres obrotowy",
@@ -345,15 +373,15 @@ OPISY_OPERACJI: dict[str, str] = {
     "regula_zakupu_dodana": "Dodano regułę zakupu",
     "regula_zakupu_propozycja_odrzucona": "Odrzucono propozycję reguły zakupu",
     "regula_zakupu_usunieta": "Usunięto regułę zakupu",
-    "rejestr_vat.call_off.anulowanie": "Anulowano dokument call-off w rejestrze VAT",
-    "rejestr_vat.call_off_zdarzenie.anulowanie": "Anulowano zdarzenie call-off w rejestrze VAT",
+    "rejestr_vat.call_off.anulowanie": "Anulowano wysyłkę do magazynu (rejestr VAT)",
+    "rejestr_vat.call_off_zdarzenie.anulowanie": "Anulowano zdarzenie wysyłki do magazynu (rejestr VAT)",
     "rejestr_vat.dokument_wewnetrzny.anulowanie": "Anulowano dokument wewnętrzny rejestru VAT",
     "rejestr_vat.dokument_wewnetrzny.zapis": "Zapisano dokument wewnętrzny rejestru VAT",
     "rejestr_vat.dostawa_art17_anulowanie": "Anulowano dostawę z art. 17 w rejestrze VAT",
     "rejestr_vat.przemieszczenie.anulowanie": "Anulowano przemieszczenie w rejestrze VAT",
     "rejestr_vat.przemieszczenie.dowod": "Zapisano dowód przemieszczenia w rejestrze VAT",
     "rejestr_vat.przemieszczenie.stawka": "Zmieniono stawkę przemieszczenia w rejestrze VAT",
-    "rejestr_vat.raport_kasy.storno": "Storno raportu kasy w rejestrze VAT",
+    "rejestr_vat.raport_kasy.storno": "Wystornowano raport kasy w rejestrze VAT",
     "rejestr_vat_dowod_wycofany": "Wycofano dowód w rejestrze VAT",
     "rejestr_vat_dowod_zapisany": "Zapisano dowód w rejestrze VAT",
     "rejestr_vat_import_uslug_odliczenie": "Zmieniono odliczenie przy imporcie usług",
@@ -389,7 +417,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "rr_rozliczenie_korekty": "Rozliczono korektę RR",
     "rr_zaplata_cofnieta": "Cofnięto zapłatę RR",
     "ryczalt_jpk_ewp_zapisz": "Zapisano JPK EWP ryczałtu",
-    "ryczalt_najem_ustal": "Ustalono najem ryczałtu",
+    "ryczalt_najem_ustal": "Zapisano, czy najem jest prywatny",
     "ryczalt_pit28_xml_zapisz": "Zapisano XML PIT-28",
     "ryczalt_przychod_dodaj": "Dodano przychód ryczałtu",
     "ryczalt_przychod_kontrahent": "Przypisano kontrahenta do przychodu ryczałtu",
@@ -414,19 +442,19 @@ OPISY_OPERACJI: dict[str, str] = {
     "stopa_wypadkowa_skorygowana": "Skorygowano stopę wypadkową",
     "stopa_wypadkowa_zakonczona": "Zakończono stopę wypadkową",
     "stopa_wypadkowa_zapisana": "Zapisano stopę wypadkową",
-    "storno_czerwone": "Storno dekretu",
-    "storno_zakupu_kpir": "Storno zakupu w KPiR",
+    "storno_czerwone": "Wystornowano dekret",
+    "storno_zakupu_kpir": "Wystornowano zakup w KPiR",
     "strata_odliczenie_dodane": "Dodano odliczenie straty",
     "strata_odliczenie_usuniete": "Usunięto odliczenie straty",
-    "strata_z_lat_dodana": "Dodano stratę z lat",
-    "strata_z_lat_usunieta": "Usunięto stratę z lat",
-    "strata_z_lat_wyliczona": "Wyliczono stratę z lat",
+    "strata_z_lat_dodana": "Dodano stratę z lat ubiegłych",
+    "strata_z_lat_usunieta": "Usunięto stratę z lat ubiegłych",
+    "strata_z_lat_wyliczona": "Wpisano stratę z lat ubiegłych wyliczoną z ksiąg",
     "szablon_cykliczny_dodany": "Dodano szablon cykliczny",
     "szablon_cykliczny_plany_znaczniki": "Zapisano znaczniki planów szablonu cyklicznego",
     "szablon_cykliczny_wznowiony": "Wznowiono szablon cykliczny",
     "szablon_cykliczny_zatrzymany": "Zatrzymano szablon cykliczny",
     "szablon_cykliczny_znaczniki": "Zapisano znaczniki szablonu cyklicznego",
-    "teka_ksiegowa": "Zapisano pozycję teki księgowej",
+    "teka_ksiegowa": "Przygotowano tekę dla księgowej",
     "ubezpieczony_dezaktywowany": "Dezaktywowano ubezpieczonego",
     "ubezpieczony_przywrocony": "Przywrócono ubezpieczonego",
     "ubezpieczony_zapisany": "Zapisano ubezpieczonego",
@@ -458,7 +486,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "vat_kasowy_zaplata_cofnieta": "Cofnięto zapłatę w VAT kasowym",
     "vat_kasowy_zaplata_zakup": "Zapisano zapłatę zakupu w VAT kasowym",
     "vat_ue_wygenerowana": "Wygenerowano deklarację VAT UE",
-    "weryfikacja_rachunku": "Zweryfikowano rachunek bankowy",
+    "weryfikacja_rachunku": "Sprawdzono rachunek w wykazie podatników VAT",
     "wezwanie_wystawiono": "Wystawiono wezwanie",
     "wniosek_rachunek_vat_dodany": "Dodano wniosek o rachunek VAT",
     "wniosek_rachunek_vat_postanowienie": "Zapisano postanowienie w sprawie rachunku VAT",
@@ -479,23 +507,23 @@ OPISY_OPERACJI: dict[str, str] = {
     "wyrownanie_macierzynskiego_zlozone": "Złożono wyrównanie macierzyńskiego",
     "wysylka_jpk_v7k": "Zapisano wysyłkę JPK_V7K",
     "wysylka_jpk_v7k.dopytanie": "Dopytano o wynik wysyłki JPK_V7K",
-    "wysylka_jpk_v7k.odrzucona": "Wysyłka JPK_V7K odrzucona przez bramkę",
+    "wysylka_jpk_v7k.odrzucona": "Bramka odrzuciła wysyłkę JPK_V7K",
     "wysylka_jpk_v7m": "Zapisano wysyłkę JPK_V7M",
     "wysylka_jpk_v7m.dopytanie": "Dopytano o wynik wysyłki JPK_V7M",
-    "wysylka_jpk_v7m.odrzucona": "Wysyłka JPK_V7M odrzucona przez bramkę",
+    "wysylka_jpk_v7m.odrzucona": "Bramka odrzuciła wysyłkę JPK_V7M",
     "zakup_data_wykonania_z_xml": "Ustawiono datę wykonania zakupu z XML",
     "zakup_nie_srodek": "Oznaczono zakup jako niebędący środkiem trwałym",
-    "zakup_reprezentacja_ustawiona": "Ustawiono reprezentację zakupu",
+    "zakup_reprezentacja_ustawiona": "Zapisano, czy zakup jest reprezentacją",
     "zakup_zwiazany_ze_sprzedaza_cofniety": "Cofnięto oznaczenie zakupu związanego ze sprzedażą",
     "zakup_zwiazany_ze_sprzedaza_ustawiony": "Oznaczono zakup jako związany ze sprzedażą",
-    "zaliczka_ruch_wyciagu_storno": "Storno ruchu zaliczki z wyciągu",
+    "zaliczka_ruch_wyciagu_storno": "Wystornowano ruch zaliczki z wyciągu",
     "zaliczka_ruch_wyciagu_zastapienie": "Zastąpiono ruch zaliczki z wyciągu",
     "zaliczka_uproszczona_podstawa": "Zapisano podstawę zaliczki uproszczonej",
     "zamkniecie_konta": "Zamknięto konto",
-    "zamkniecie_miesiaca": "Zamknięcie miesiąca",
-    "zamkniecie_miesiaca.mimo_ostrzezen": "Zamknięcie miesiąca mimo ostrzeżeń",
+    "zamkniecie_miesiaca": "Zamknięto miesiąc",
+    "zamkniecie_miesiaca.mimo_ostrzezen": "Zamknięto miesiąc mimo ostrzeżeń",
     "zamkniecie_okresu_obrotowego": "Zamknięto okres obrotowy",
-    "zamkniecie_roku": "Zamknięcie roku",
+    "zamkniecie_roku": "Zamknięto rok",
     "zapis_raportu_kasy": "Zapisano raport kasy",
     "zapis_roznicy_podatkowej": "Zapisano różnicę podatkową",
     "zaplata_bez_rachunku": "Zapisano zapłatę bez rachunku",
@@ -506,7 +534,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "zastapienie_polityki_rachunkowosci": "Zastąpiono politykę rachunkowości",
     "zatwierdzenie_dekretu": "Zatwierdzono dekret",
     "zawiadomienie_zaw_nr": "Zapisano zawiadomienie ZAW-NR",
-    "zawieszenie_przychody_kasowe": "Zapisano przychody kasowe w zawieszeniu",
+    "zawieszenie_przychody_kasowe": "Zapisano, czy przychody z okresu zawieszenia są kasowe",
     "zawieszenie_usuniete": "Usunięto zawieszenie działalności",
     "zawieszenie_wznowione": "Wznowiono działalność po zawieszeniu",
     "zawieszenie_zapisane": "Zapisano zawieszenie działalności",
@@ -520,7 +548,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "zgloszenie_zus_zapisane": "Zapisano zgłoszenie ZUS",
     "zlozenie_odnotowane": "Odnotowano złożenie",
     "zlozenie_status_zmieniony": "Zmieniono status złożenia",
-    "zmiana_rolnika_rr": "Zmieniono rolnika ryczałtowego RR",
+    "zmiana_rolnika_rr": "Zmieniono dane rolnika ryczałtowego",
     "zmiana_stawki_amortyzacji_na_rok": "Zmieniono stawkę amortyzacji na rok",
     "znacznik_fep_ustawiony": "Ustawiono znacznik FEP",
     "znacznik_fep_zakonczony": "Zakończono znacznik FEP",
@@ -534,7 +562,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "zwolnienie_sme_rezygnacja": "Zrezygnowano ze zwolnienia SME",
     "zwolnienie_sme_uprzednie_powiadomienie": "Zapisano uprzednie powiadomienie o zwolnieniu SME",
     "zwolnienie_sme_zapisane": "Zapisano zwolnienie SME",
-    "zwrot_rr_w_koszcie": "Zwrot RR w koszcie",
+    "zwrot_rr_w_koszcie": "Ujęto zwrot RR w kosztach",
 }
 
 #: Encje dziennika (kolumna „Typ — czego dotyczy” i filtr) po polsku. Jedna mapa dla okna, strony i listy „Powiązane”
@@ -548,6 +576,7 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "cit8_odpowiedz": "Odpowiedź do CIT-8",
     "cit_odliczenie_straty": "Odliczenie straty CIT",
     "cit_strata": "Strata CIT",
+    "czynnosc_cywilnoprawna": "Czynność cywilnoprawna",
     "decyzja_organu": "Decyzja organu",
     "decyzja_organu_wplata": "Wpłata z decyzji organu",
     "dekret": "Dekret",
@@ -557,7 +586,13 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "dywidenda": "Dywidenda",
     "dzialalnosc": "Działalność",
     "dziennik": "Dziennik",
+    "edeklaracje_wysylka": "Wysyłka e-Deklaracji",
     "ekwiwalent_urlopu_listy": "Ekwiwalent urlopu",
+    "estonski_cit8e": "CIT-8E",
+    "estonski_oswiadczenie": "Oświadczenie (estoński CIT)",
+    "estonski_podstawa": "Podstawa (estoński CIT)",
+    "estonski_status_roku": "Status roku (estoński CIT)",
+    "estonski_zawiadomienie": "Zawiadomienie (estoński CIT)",
     "ewidencja_czasu_pracy_listy": "Ewidencja czasu pracy",
     "faktura_import": "Import faktury",
     "faktura_rr": "Faktura RR",
@@ -566,8 +601,12 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "informacja_pit": "Informacja PIT",
     "ioss_brak_sprzedazy": "Brak sprzedaży IOSS",
     "ioss_zestawienie": "Zestawienie IOSS",
+    "interpretacja_indywidualna": "Interpretacja indywidualna",
     "iwa_ciaglosc_zgloszenia": "Ciągłość zgłoszenia IWA",
     "jpk_ewp": "JPK EWP",
+    "jpk_kr_pd": "JPK_KR_PD",
+    "jpk_kr_pd_zakres": "Zakres JPK_KR_PD",
+    "jpk_kr_pd_zera": "Zerowe pozycje JPK_KR_PD",
     "jpk_nadwyzka_otwarcia": "Nadwyżka otwarcia JPK",
     "jpk_pkpir": "JPK_PKPIR",
     "jpk_st": "JPK_ST",
@@ -592,6 +631,7 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "likwidacja": "Likwidacja",
     "lista_plac": "Lista płac",
     "mail": "E-mail",
+    "mdr_informacja": "Informacja MDR",
     "monitoring_potwierdzenia": "Potwierdzenie monitoringu",
     "nieobecnosc_listy_plac": "Nieobecność na liście płac",
     "nieobecnosc_zus_rsa": "Nieobecność ZUS RSA",
@@ -604,9 +644,13 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "okres_zawieszenia": "Okres zawieszenia",
     "oss_kurs_ebc": "Kurs EBC (OSS)",
     "oss_rejestracja": "Rejestracja OSS",
+    "pelnomocnictwo": "Pełnomocnictwo",
+    "pismo_organu": "Pismo",
     "pit4r": "PIT-4R",
     "pit8ar": "PIT-8AR",
     "plan_faktury": "Plan faktury",
+    "pkd_potwierdzenie": "Potwierdzenie PKD",
+    "podatek_lokalny": "Podatek lokalny",
     "podmiot": "Podmiot",
     "podstawa_etatu": "Podstawa etatu",
     "podstawa_mzp_roku": "Podstawa MZP roku",
@@ -614,9 +658,12 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "polecenie_zdalne": "Zlecenie z okna",
     "polityka_rachunkowosci": "Polityka rachunkowości",
     "pominiecie_faktury_zakupu": "Pominięcie faktury zakupu",
+    "postepowanie_podatkowe": "Postępowanie podatkowe",
     "pozycja_kartoteki": "Pozycja kartoteki",
     "pozycja_listy_plac": "Pozycja listy płac",
     "pozyczka_wspolnika": "Pożyczka wspólnika",
+    "proba_wysylki_jpk": "Próba wysyłki JPK_V7M",
+    "proba_wysylki_jpk_v7k": "Próba wysyłki JPK_V7K",
     "profil_cit": "Profil CIT",
     "profil_podatkowy": "Profil podatkowy",
     "profil_vat_spolki": "Status VAT spółki",
@@ -624,6 +671,8 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "przelew": "Przelew",
     "rachunek_bankowy": "Rachunek bankowy",
     "regula_zakupu": "Reguła zakupu",
+    "rejestr_vat_call_off": "Wysyłka do magazynu (rejestr VAT)",
+    "rejestr_vat_call_off_zdarzenie": "Zdarzenie wysyłki do magazynu (rejestr VAT)",
     "rejestr_vat_nabycie_towarow": "Nabycie towarów (rejestr VAT)",
     "rejestr_vat_przemieszczenie": "Przemieszczenie (rejestr VAT)",
     "rejestr_vat_raport_kasy": "Raport kasy (rejestr VAT)",
@@ -635,6 +684,7 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "remanent": "Remanent",
     "remanent_miesieczny": "Remanent miesięczny",
     "rezydencja_odbiorcy": "Rezydencja odbiorcy",
+    "rok_podatkowy": "Rok podatkowy",
     "rolnik_ryczaltowy": "Rolnik ryczałtowy",
     "rozliczenie_miesiaca": "Rozliczenie miesiąca",
     "rozliczenie_rozrachunku": "Rozliczenie rozrachunku",
@@ -644,7 +694,9 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "rozstrzygniecie_duplikatu": "Rozstrzygnięcie duplikatu",
     "ryczalt_pit28": "PIT-28 (ryczałt)",
     "ryczalt_przychod": "Przychód ryczałtu",
+    "schema_migrations": "Migracja bazy",
     "skladka_reczna_miesiaca": "Składka ręczna za miesiąc",
+    "skladki_wspolnika_spolki": "Składki wspólnika spółki",
     "sme_informacja_zlozona": "Informacja SME",
     "sprawozdanie": "Sprawozdanie",
     "srodek_trwaly": "Środek trwały",
@@ -652,9 +704,9 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "stawka_krajowa_pozycji": "Stawka krajowa pozycji",
     "stopa_wypadkowa_platnika": "Stopa wypadkowa płatnika",
     "strata_odliczenie": "Odliczenie straty",
-    "strata_z_lat": "Strata z lat",
+    "strata_z_lat": "Strata z lat ubiegłych",
     "szablon_cykliczny": "Szablon cykliczny",
-    "teka_ksiegowa": "Teka księgowa",
+    "teka_ksiegowa": "Teka dla księgowej",
     "ubezpieczony": "Ubezpieczony",
     "ubezpieczony_fep": "Ubezpieczony (FEP)",
     "ulga_skladkowa": "Ulga składkowa",
@@ -667,16 +719,19 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "wniosek_rachunek_vat": "Wniosek o rachunek VAT",
     "wniosek_wyrownania_macierzynskiego": "Wniosek o wyrównanie macierzyńskiego",
     "wplata": "Wpłata",
+    "wspolnik_spolki": "Wspólnik spółki",
     "wycena_zobowiazania": "Wycena zobowiązania",
     "wyciag_bankowy": "Wyciąg bankowy",
     "wyciag_pozycja": "Pozycja wyciągu",
     "wynagrodzenie_platnika_dra": "Wynagrodzenie płatnika (DRA)",
     "wyposazenie": "Wyposażenie",
     "zakup_zwiazany_ze_sprzedaza": "Zakup związany ze sprzedażą",
+    "zaliczka_wspolnika": "Zaliczka wspólnika",
     "zamkniecie_miesiaca": "Zamknięcie miesiąca",
     "zamkniecie_roku": "Zamknięcie roku",
     "zaplata_bez_rachunku": "Zapłata bez rachunku",
     "zawiadomienie_zaw_nr": "Zawiadomienie ZAW-NR",
+    "zdarzenie_podmiotu": "Zdarzenie spółki",
     "zerowa_sprzedaz_vat": "Zerowa sprzedaż VAT",
     "zeznanie_pit36_dane": "Dane zeznania PIT-36",
     "zeznanie_pit36_dziecko": "Dziecko w zeznaniu PIT-36",
@@ -685,6 +740,7 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "zgloszenie_zus": "Zgłoszenie ZUS",
     "zlozenie": "Złożenie",
     "znacznik_niepelnosprawnosci": "Znacznik niepełnosprawności",
+    "zmiana_danych_podmiotu": "Zmiana danych podmiotu",
     "zus_brak_wyplat": "Brak wypłat (ZUS)",
     "zwolnienie_sme": "Zwolnienie SME",
 }
@@ -701,6 +757,7 @@ OPISY_ZRODEL: dict[str, str] = {
 
 #: Klucze pól `dane_przed`/`dane_po` po polsku. Nieznany klucz zostaje bez zmian, więc żadne pole nie znika.
 NAZWY_POL_DANYCH: dict[str, str] = {
+    "blad": "błąd",
     "data": "data",
     "faktura_id": "faktura (id)",
     "faktura_zakupu_id": "faktura zakupu (id)",
@@ -714,6 +771,8 @@ NAZWY_POL_DANYCH: dict[str, str] = {
     "nip_kontrahenta": "NIP kontrahenta",
     "numer": "numer",
     "okres": "okres",
+    "powod": "powód",
+    "request_id": "identyfikator zapytania",
     "rok": "rok",
     "srodowisko": "środowisko",
     "status": "status",
@@ -727,12 +786,14 @@ NAZWY_POL_DANYCH: dict[str, str] = {
 
 def opis_operacji(operacja: str) -> str:
     """Operacja z dziennika po polsku, z opisem tego, co się stało; nieznana zostaje bez zmian.
-    Sufiks `.nieudana` (wpis nieudanej próby) zostaje przy opisie jako „(nieudane)”."""
+    Sufiks `.nieudana` (wpis nieudanej próby) idzie przed opis jako „Nieudana próba: ”."""
     podstawa, kropka, sufiks = operacja.partition(".nieudana")
     opis = OPISY_OPERACJI.get(podstawa)
     if opis is None:
         return operacja
-    return opis + (" (nieudane)" if kropka and not sufiks else "")
+    if kropka and not sufiks:
+        return f"Nieudana próba: {opis}"
+    return opis
 
 
 def opis_encji(encja: str) -> str:
@@ -798,6 +859,8 @@ def opcje_okresu(okresy: Iterable[str]) -> tuple[tuple[str, str], ...]:
 #: nie po osobnej kolumnie: `core.dziennik.zapisz_probe` dokleja
 #: `.nieudana` do nazwy operacji i to jest jedyny zapisany w bazie ślad
 #: rozróżnienia „co się stało" od „czego spróbowano i nie wyszło".
+#: Sufiksy kroków, które się nie udały (`_SUFIKSY_NIEUDANYCH`), też są tu: odrzucona przez bramkę,
+#: odmowa wpisu w KPiR i zapis niedokończony. Patrz `_udana`.
 Status = Literal["wszystkie", "udane", "nieudane"]
 
 
@@ -848,7 +911,8 @@ class WpisHistorii:
     operacja: str
     encja: str
     encja_id: int | None
-    #: `False` dla operacji z sufiksem `.nieudana` i dla zakończenia zlecenia
+    #: `False` dla operacji nieudanej, odrzuconej, odmowionej albo niedokończonej (sufiksy
+    #: `_SUFIKSY_NIEUDANYCH`, nazwy `_NAZWY_NIEUDANYCH`) i dla zakończenia zlecenia
     #: zdalnego z wynikiem `blad` (patrz `_udana`).
     udana: bool
     zrodlo: str
@@ -940,15 +1004,24 @@ def _tekst(wartosc: object) -> str:
 #: są już w dzienniku, a dziennik nie jest przepisywany, więc odczyt liczy
 #: status z tego wyniku.
 _ZAKONCZENIE_ZDALNE = "zdalne.zakonczenie"
+#: Sufiksy nazw operacji oznaczające krok, który się nie udał: próbę (`.nieudana`), odrzucenie przez bramkę
+#: (`.odrzucona`), odmowę wpisu w KPiR (`.odmowa_kpir`) i zapis niedokończony po wysyłce (`.nie_dokonczono`).
+_SUFIKSY_NIEUDANYCH = (".nieudana", ".odrzucona", ".odmowa_kpir", ".nie_dokonczono")
+#: Nazwy bez sufiksu, które same nioszą nieudany wynik: błąd zadania w kolejce i storno odrzuconej faktury.
+_NAZWY_NIEUDANYCH = ("kolejka_blad", "faktura_storno_odrzuconej_nieudane")
 _NIEUDANA_SQL = (
-    f"(operacja LIKE '%.nieudana' OR (operacja = '{_ZAKONCZENIE_ZDALNE}' "
+    "("
+    + " OR ".join(f"operacja GLOB '*{sufiks}'" for sufiks in _SUFIKSY_NIEUDANYCH)
+    + " OR operacja IN ("
+    + ", ".join(f"'{nazwa}'" for nazwa in _NAZWY_NIEUDANYCH)
+    + f") OR (operacja = '{_ZAKONCZENIE_ZDALNE}' "
     "AND COALESCE(json_extract(dane_po, '$.wynik'), '') = 'blad'))"
 )
 
 
 def _udana(operacja: str, dane_po: str) -> bool:
     """Ta sama reguła co `_NIEUDANA_SQL`, liczona po stronie Pythona."""
-    if operacja.endswith(".nieudana"):
+    if operacja.endswith(_SUFIKSY_NIEUDANYCH) or operacja in _NAZWY_NIEUDANYCH:
         return False
     if operacja != _ZAKONCZENIE_ZDALNE or not dane_po:
         return True
