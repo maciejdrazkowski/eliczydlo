@@ -4128,7 +4128,7 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
     `[ksef]` oznacza, że program nie korzysta z KSeF, więc nie ma czego pilnować."""
     try:
         srodowisko = cfg.ksef_srodowisko_domyslne
-    except KeyError:
+    except KonfiguracjaError:
         return ()
     stan = uslugi_diagnostyka.stan_sekretow(cfg, srodowisko)
     pozycje: list[PozycjaSkrzynki] = []

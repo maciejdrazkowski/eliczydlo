@@ -295,10 +295,27 @@ def test_blad_ustawien_przy_budowie_okna_daje_ekran_z_plikiem_configu(qtbot, tmp
         gotowy = Signal()
         blad_startu = Signal(object)
 
+        def __init__(self):
+            super().__init__()
+            self.zatrzymany = False
+
         def start(self):
             self.gotowy.emit()
 
-    monkeypatch.setattr(aplikacja, "utworz_watek", lambda *a, **k: _WatekGotowy())
+        def zatrzymaj(self):
+            self.zatrzymany = True
+
+        def wait(self):
+            pass
+
+    watki: list[_WatekGotowy] = []
+
+    def nowy_watek(*_a, **_k):
+        watek = _WatekGotowy()
+        watki.append(watek)
+        return watek
+
+    monkeypatch.setattr(aplikacja, "utworz_watek", nowy_watek)
     monkeypatch.setattr(aplikacja, "PrzelacznikPodmiotu", _PrzelacznikZOdmowa)
     uchwyty: dict[str, object] = {}
 
@@ -309,6 +326,8 @@ def test_blad_ustawien_przy_budowie_okna_daje_ekran_z_plikiem_configu(qtbot, tmp
     assert ekran.windowTitle() == "Błąd w config.toml"
     opis = "\n".join(etykieta.text() for etykieta in ekran.findChildren(QLabel) if etykieta.property("rola") == "pusty-stan-opis")
     assert f"Plik: {plik}" in opis
+    assert len(watki) == 1
+    assert watki[0].zatrzymany, "wątek startowy z odmową ustawień musi zostać zatrzymany przed ekranem"
 
 
 def test_plik_po_bledzie_wskazuje_plik_ktory_odmowil(tmp_path):

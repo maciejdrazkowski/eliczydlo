@@ -108,6 +108,10 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
         try:
             przelacznik.zbuduj_okno()
         except KonfiguracjaError as wyjatek:
+            # Wątek startowy już działa (przyszło `gotowy`), a ekran zaraz zbuduje nowy przez
+            # `_start_z_wskazanego_configu`. Stary zatrzymujemy, żeby nie został w biegu bez właściciela.
+            przelacznik.watek.zatrzymaj()
+            przelacznik.watek.wait()
             _na_blad_startu(wyjatek, cfg.plik_config)
 
     def _na_okno(okno: QWidget) -> None:

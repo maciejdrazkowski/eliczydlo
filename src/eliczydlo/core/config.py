@@ -510,7 +510,17 @@ class Konfiguracja:
 
     @property
     def ksef_srodowisko_domyslne(self) -> str:
-        srodowisko: str = self.dane_surowe["ksef"]["srodowisko_domyslne"]
+        """Środowisko KSeF, na które idą operacje bez jawnego `--srodowisko`, z `config.toml [ksef]
+        srodowisko_domyslne`. Brak klucza, brak sekcji albo pusty napis to odmowa z jego nazwą. Nazwy
+        nie są tu zawężane do `test`/`prod`: zbiór środowisk daje `[ksef.srodowiska]`."""
+        ksef = self.dane_surowe.get("ksef", {})
+        srodowisko = ksef.get("srodowisko_domyslne") if isinstance(ksef, dict) else None
+        if not isinstance(srodowisko, str) or not srodowisko.strip():
+            raise KonfiguracjaError(
+                "config.toml [ksef] srodowisko_domyslne nie jest ustawiony. Wpisz nazwę środowiska "
+                "z [ksef.srodowiska], np. \"test\": program nie zgaduje, na które środowisko KSeF pójdzie wysyłka.",
+                kod="konfiguracja.ksef_srodowisko_domyslne",
+            )
         return srodowisko
 
     def ksef_base_url(self, srodowisko: str) -> str:

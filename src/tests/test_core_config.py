@@ -150,3 +150,27 @@ def test_wczytaj_zle_klucze_odmawiaja_nazwa_klucza_i_plikiem(tmp_path, tresc, ko
     assert blad.value.kod == kod
     assert fragment in str(blad.value)
     assert str(plik) in str(blad.value)
+
+
+@pytest.mark.parametrize(
+    "dane",
+    [{}, {"ksef": {}}, {"ksef": {"srodowisko_domyslne": ""}}, {"ksef": {"srodowisko_domyslne": "  "}}, {"ksef": "test"}],
+    ids=["bez-sekcji", "bez-klucza", "pusty-napis", "same-spacje", "sekcja-nie-tabela"],
+)
+def test_ksef_srodowisko_domyslne_brak_to_odmowa_z_nazwa_klucza(tmp_path, dane):
+    """Brak `[ksef] srodowisko_domyslne` w każdej postaci to odmowa KonfiguracjaError z kodem i nazwą klucza,
+    a nie `KeyError` z głębi słownika."""
+    cfg = config.Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        cfg.ksef_srodowisko_domyslne
+
+    assert blad.value.kod == "konfiguracja.ksef_srodowisko_domyslne"
+    assert "[ksef] srodowisko_domyslne" in str(blad.value)
+
+
+def test_ksef_srodowisko_domyslne_nie_jest_zawezone_do_test_i_prod(tmp_path):
+    """Zbiór środowisk należy do `[ksef.srodowiska]`, nie do własności: nazwa z configu wraca bez zmian."""
+    cfg = config.Konfiguracja(katalog_glowny=tmp_path, dane_surowe={"ksef": {"srodowisko_domyslne": "prod"}})
+
+    assert cfg.ksef_srodowisko_domyslne == "prod"
