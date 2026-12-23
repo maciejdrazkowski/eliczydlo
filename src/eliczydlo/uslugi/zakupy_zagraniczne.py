@@ -48,6 +48,7 @@ from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import towar_art17
+from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
@@ -469,7 +470,9 @@ def _polecenie_odliczenia(
     return "rejestr-vat import-uslug-odliczenie " + " ".join(czesci)
 
 
-def _zdanie_o_wyprzedzeniu(conn: sqlite3.Connection, dzien: date, prawo: str | None, zaplata: date) -> str:
+def _zdanie_o_wyprzedzeniu(
+    conn: sqlite3.Connection, dzien: date, prawo: PrawoDoOdliczenia | None, zaplata: date
+) -> str:
     """Odliczenie stoi w okresie obowiązku, a zapłata przypada w późniejszym kwartale: odliczenie wyprzedza zapłatę
     (art. 86 ust. 10e ustawy o VAT). Nie odmawia, bo zmiana nie zwiększa VAT, ale program nie przenosi wiersza, więc zdanie
     mówi, co poprawić poza programem. Pusty tekst, gdy odliczenia nie ma albo zapłata nie wyprzedza."""
