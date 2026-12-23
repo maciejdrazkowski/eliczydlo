@@ -4676,6 +4676,12 @@ def nieobecnosci_miesiaca_dra(
             opis = f"zasiłek płatnika za należności {zasilek.miesiac_naleznosci}{dopisek}"
             uwagi = uslugi_zus.zasilek_do_sprawdzenia(cfg, conn, zasilek, okres, bez_pozycji=bez_pozycji)
             wpisy_zasilkow.append((zasilek, "; UWAGA: ".join((opis, *uwagi)), ""))
+    for zasilek, inna in uslugi_zus.zasilki_platnika_przy_zlozonej_bez_pliku(cfg, conn, okres):
+        opis = (
+            f"zasiłek płatnika za należności {zasilek.miesiac_naleznosci}; UWAGA: "
+            f"{uslugi_zus.zdanie_zlozonej_bez_pliku(okres, inna)}"
+        )
+        wpisy_zasilkow.append((zasilek, opis, ""))
     for zasilek in uslugi_zus.zasilki_zus_przy_dra(conn, okres):
         korekta = uslugi_zus.korekta_rsa_zasilku(cfg, conn, zasilek)
         if zasilek.miesiac_naleznosci == okres:

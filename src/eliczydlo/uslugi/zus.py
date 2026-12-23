@@ -1876,6 +1876,46 @@ def zasilki_platnika_w_dra(
     return tuple(z for z in _zasilki_platnika_przy_dra(conn, okres) if okres_dra_zasilku_platnika(cfg, conn, z) == okres)
 
 
+def zasilki_platnika_przy_zlozonej_bez_pliku(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[tuple[place_zasilek_zus.ZasilekZus, str], ...]:
+    """Zasiłki płatnika za miesiące rozliczane w DRA za `okres`, które `okres_dra_zasilku_platnika` przypisuje do innej DRA,
+    złożonej, a jej pliku nie ma na dysku. Odpowiedź `None` z `zasilek_w_zlozonej_dra` nie mówi, czy ta DRA zasiłek niesie,
+    więc zasiłek nie wchodzi do DRA za `okres`, a program tego nie wie. Zwraca pary (zasiłek, okres tej DRA). Zasiłek
+    dopisany po jej złożeniu w niej nie jest, więc pary nie ma."""
+    pary: list[tuple[place_zasilek_zus.ZasilekZus, str]] = []
+    for zasilek in _zasilki_platnika_przy_dra(conn, okres):
+        inna = okres_dra_zasilku_platnika(cfg, conn, zasilek)
+        if inna is None or inna == okres or zasilek_w_zlozonej_dra(cfg, conn, zasilek, inna) is not None:
+            continue
+        if zasilek_dopisany_po_zlozeniu(conn, zasilek, inna):
+            continue
+        pary.append((zasilek, inna))
+    return tuple(pary)
+
+
+def zdanie_zlozonej_bez_pliku(okres: str, inna: str) -> str:
+    """Tekst ostrzeżenia o zasiłku płatnika przypisanym do złożonej DRA bez pliku (`zasilki_platnika_przy_zlozonej_bez_pliku`)."""
+    return (
+        f"DRA za {inna} jest złożona, a programowi brakuje jej pliku, więc nie wiadomo, czy ją niesie, i zasiłek nie "
+        f"wchodzi do DRA za {okres}. Sprawdź w ePłatniku RSA za {inna}; jeśli go tam nie ma, dopisz go do DRA za {okres} "
+        "w ePłatniku."
+    )
+
+
+def zdania_zasilkow_przy_zlozonej_bez_pliku(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
+    """Zdania do `do_sprawdzenia` DRA za `okres` o zasiłkach z `zasilki_platnika_przy_zlozonej_bez_pliku`."""
+    zdania: list[str] = []
+    for zasilek, inna in zasilki_platnika_przy_zlozonej_bez_pliku(cfg, conn, okres):
+        umowa = place_kartoteka.pobierz_umowe(conn, zasilek.umowa_id)
+        osoba = f"umowa nr {zasilek.umowa_id}" if umowa is None else f"{umowa.imie} {umowa.nazwisko}"
+        zdania.append(
+            f"{osoba}, zasiłek od {zasilek.okres_od.isoformat()} do {zasilek.okres_do.isoformat()}: "
+            f"{zdanie_zlozonej_bez_pliku(okres, inna)}"
+        )
+    return tuple(zdania)
+
+
 def zasilki_platnika_bez_pozycji(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[place_zasilek_zus.ZasilekZus, ...]:
@@ -2694,10 +2734,13 @@ def dra_rca_kedu_platnika(
         # Raport wakacyjny bez III.C jest w `osoby_budzetowe`, więc brak zdrowotnej tutaj znaczy tylko zerowy blok.
         osob_bez_wyplaty=len({o.pesel for o in dane.osoby if not o.ma_zdrowotna}),
         korekty_rsa=korekty_rsa(cfg, conn, place_zasilek_zus.z_zus_do_miesiaca(conn, od="", do=okres)),
-        do_sprawdzenia=tuple(
-            zdanie
-            for zasilek in zasilki_platnika_w_dra(cfg, conn, okres)
-            for zdanie in zasilek_do_sprawdzenia(cfg, conn, zasilek, okres)
+        do_sprawdzenia=(
+            *(
+                zdanie
+                for zasilek in zasilki_platnika_w_dra(cfg, conn, okres)
+                for zdanie in zasilek_do_sprawdzenia(cfg, conn, zasilek, okres)
+            ),
+            *zdania_zasilkow_przy_zlozonej_bez_pliku(cfg, conn, okres),
         ),
         skladki_spoleczne=skladki,
         zdrowotna=kedu_platnika.zdrowotna_do_przekazania(dane),

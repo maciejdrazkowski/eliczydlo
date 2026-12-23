@@ -69,6 +69,7 @@ from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import roznice_kursowe
 from eliczydlo.kursy import nbp
@@ -436,7 +437,7 @@ def _uwaga_mpp_105a(conn: sqlite3.Connection, wiersz: sqlite3.Row, data_waluty: 
     except BankError as blad:
         if blad.kod != "bank.mpp_brak_kursu":
             raise
-        # Bez kursu nie wiadomo, czy próg przekroczono, więc wyłączenia z pkt 5 nie da się stwierdzić.
+        # Bez kwoty w złotych (kurs albo XML) nie wiadomo, czy próg przekroczono, więc wyłączenia z pkt 5 nie da się stwierdzić.
         ponad_prog = None
     if ponad_prog:
         return ""
@@ -1214,6 +1215,15 @@ def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: in
     return pozycja
 
 
+def _przyczyna_braku_kwoty_pln(blad: BankError) -> str:
+    """Czego brakuje do kwoty faktury w złotych. Przyczynę niesie `__cause__` błędu z `kwoty_pln_zakupu`, tym samym
+    odczytem co `uslugi.skrzynka._naprawa_braku_kwoty_pln`. Ta ścieżka zna dwie przyczyny: plik XML zakupu
+    (`ZakupXmlError`) i kurs (`rejestr_vat.kurs_vat_brak`), więc reszta to kurs. Dokładny komunikat źródła jest w `str(blad)`."""
+    if isinstance(blad.__cause__, ZakupXmlError):
+        return "brakuje czytelnego pliku XML zakupu"
+    return "brakuje kursu"
+
+
 def _ustal_zaplate_mpp(
     conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int, odpowiedz: bool | None
 ) -> int | None:
@@ -1245,8 +1255,9 @@ def _ustal_zaplate_mpp(
             if blad.kod != "bank.mpp_brak_kursu":
                 raise
             raise BankError(
-                f"Faktura {faktura['numer_faktury'] or faktura_id} jest w walucie bez kursu, więc nie wiadomo, "
-                f"czy przekracza próg MPP. {blad} Bez tego wskaż: `--mpp tak` albo `--mpp nie`.",
+                f"Faktura {faktura['numer_faktury'] or faktura_id} nie ma kwoty w złotych, bo "
+                f"{_przyczyna_braku_kwoty_pln(blad)}, więc nie wiadomo, czy przekracza próg MPP. {blad} "
+                "Bez tego wskaż: `--mpp tak` albo `--mpp nie`.",
                 kod="bank.mpp_brak_odpowiedzi",
             ) from blad
         if podlega:
@@ -1301,10 +1312,10 @@ def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura
     data_platnosci = date.fromisoformat(pozycja["data_waluty"])
     podlega = obowiazek_mpp(conn, faktura_id, data_platnosci)
     if podlega is not None:
-        # Brak kursu przy P_18A = 1 kończy się wyżej odmową `bank.mpp_brak_odpowiedzi`, więc tu kwota w złotych jest.
+        # Brak kwoty w złotych przy P_18A = 1 kończy się wyżej odmową `bank.mpp_brak_odpowiedzi`, więc tu kwota w złotych jest.
         return podlega is not False
     # P_18A nieznane: obowiązek MPP może istnieć tylko przy kwocie ponad próg (art. 108a ust. 1a ustawy o VAT), więc
-    # najpierw sprawdzamy brutto w złotych. Brutto do progu znaczy brak obowiązku bez pytania. Bez kursu nie wiadomo,
+    # najpierw sprawdzamy brutto w złotych. Brutto do progu znaczy brak obowiązku bez pytania. Bez kwoty w złotych nie wiadomo,
     # czy próg przekroczono, więc pytamy dalej.
     try:
         _, brutto_pln = kwoty_pln_zakupu(conn, faktura_id)

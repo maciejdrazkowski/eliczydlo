@@ -206,7 +206,7 @@ wartości domyślnej) i `bank rozdziel-zakupu --mpp tak|nie` przekazują odpowie
 Gdy `/VAT/` w opisie równa się sumie VAT wszystkich faktur rozdziału, przelew jest w MPP bez pytania: każda faktura
 dostaje znacznik 1, także bez odpowiedzi (brak odpowiedzi tu nie odmawia). Odpowiedź „nie” odmawia kodem
 `bank.mpp_sprzeczne` przed zapisem, tak samo przy `bank rozdziel-zakupu` i przy zmianie znacznika przydziału
-(`ustaw_znacznik_mpp`). Brak `/VAT/`, nieznany VAT którejkolwiek faktury albo faktura w walucie bez kursu zostawiają
+(`ustaw_znacznik_mpp`). Brak `/VAT/`, nieznany VAT którejkolwiek faktury albo faktura bez kwoty w złotych (brak kursu albo pliku XML zakupu) zostawiają
 zachowanie opisane wyżej.
 
 `_wiersze_nierozliczone()` (współdzielony SELECT opisany wyżej) wyklucza

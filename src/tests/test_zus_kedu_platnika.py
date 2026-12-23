@@ -2377,6 +2377,33 @@ def test_zdanie_zasilku_bez_pozycji_radzi_nie_dopisywac_pozycji_zamiast_zakazu(t
         assert "nie składaj" not in zdanie
 
 
+def test_zasilek_przypisany_do_zlozonej_dra_bez_pliku_ma_zdanie_a_nie_znika(tmp_path, conn, kontekst, monkeypatch):
+    # Zasiłek płatnika za listopad lista przypisuje do DRA za listopad, która jest złożona, a pliku nie ma: nie wiadomo,
+    # czy go niesie, więc nie wchodzi do DRA za grudzień. Zdanie ma to mówić, a zasiłek nie może zlikwidować się po cichu.
+    cfg = _cfg(tmp_path)
+    _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    (zasilek,) = uslugi_zus.zasilki_platnika_bez_pozycji(cfg, conn, "2026-12")
+    monkeypatch.setattr(uslugi_zus, "_zasilki_platnika_przy_dra", lambda _conn, _okres: (zasilek,))
+    monkeypatch.setattr(uslugi_zus, "okres_dra_zasilku_platnika", lambda _cfg, _conn, _zasilek: "2026-11")
+    monkeypatch.setattr(uslugi_zus, "zasilek_w_zlozonej_dra", lambda _cfg, _conn, _zasilek, _okres: None)
+    monkeypatch.setattr(uslugi_zus, "zasilek_dopisany_po_zlozeniu", lambda _conn, _zasilek, _okres: False)
+
+    (zdanie,) = uslugi_zus.zdania_zasilkow_przy_zlozonej_bez_pliku(cfg, conn, "2026-12")
+
+    assert "DRA za 2026-11 jest złożona" in zdanie
+    assert "nie wchodzi do DRA za 2026-12" in zdanie
+    assert "Sprawdź w ePłatniku RSA za 2026-11" in zdanie
+
+    # Znów złożona DRA z plikiem, który zasiłku nie niesie (`False`): program wie, że go tam nie ma, więc zdania nie ma.
+    monkeypatch.setattr(uslugi_zus, "zasilek_w_zlozonej_dra", lambda _cfg, _conn, _zasilek, _okres: False)
+    assert uslugi_zus.zdania_zasilkow_przy_zlozonej_bez_pliku(cfg, conn, "2026-12") == ()
+
+    # Zasiłek dopisany po złożeniu DRA za listopad nie może być w jej pliku, więc też zdania nie ma.
+    monkeypatch.setattr(uslugi_zus, "zasilek_w_zlozonej_dra", lambda _cfg, _conn, _zasilek, _okres: None)
+    monkeypatch.setattr(uslugi_zus, "zasilek_dopisany_po_zlozeniu", lambda _conn, _zasilek, _okres: True)
+    assert uslugi_zus.zdania_zasilkow_przy_zlozonej_bez_pliku(cfg, conn, "2026-12") == ()
+
+
 def test_plik_niezlozonej_dra_nieczytelny_po_dopisaniu_zasilku_to_ostrzezenie(tmp_path, conn, kontekst, monkeypatch):
     # Plik niezłożonej DRA, którego nie da się przeczytać po dopisaniu zasiłku, daje ostrzeżenie
     # w wyniku, a nie wyjątek. Zasiłek jest już zapisany, więc plik zostaje pod swoją nazwą.
