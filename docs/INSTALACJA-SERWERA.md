@@ -42,7 +42,7 @@ curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin U
 
 ## 2. Kod programu
 
-Ta instrukcja zakłada `main`. Konkretne wydanie, na przykład `v0.3.0` (ta sama kompilacja co okno z tego wydania), instalujesz inaczej: najpierw uruchom tylko pierwszą linię poniższego bloku (`git clone`), potem `git -C /usr/local/src/eliczydlo checkout v0.2.0`, a dopiero na końcu drugą linię (`instaluj.sh`). Drugiej linii nie uruchamiaj przed checkoutem, bo zainstalowałaby `main`.
+Ta instrukcja zakłada `main`. Konkretne wydanie, na przykład `v0.2.1` (ta sama kompilacja co okno z tego wydania), instalujesz inaczej: najpierw uruchom tylko pierwszą linię poniższego bloku (`git clone`), potem `git -C /usr/local/src/eliczydlo checkout v0.2.0`, a dopiero na końcu drugą linię (`instaluj.sh`). Drugiej linii nie uruchamiaj przed checkoutem, bo zainstalowałaby `main`.
 
 ```bash
 git clone "$ADRES_REPO" /usr/local/src/eliczydlo
@@ -341,7 +341,7 @@ po stronie proxy, czyli zmiany poza tym wdrożeniem.
 
 ## Aktualizacja
 
-Dotyczy aktualizacji z wydań 0.1.0 i 0.2.0 oraz z wersji z repozytorium sprzed 0.2.0. Wydanie 0.3.0 nie ma nowych migracji, więc przy aktualizacji z 0.2.0 krok 5 wypisze `Baza aktualna`. Kroki wykonuj po kolei, w jednej sesji roota, w podanej kolejności. Bloki `bash` wykonuje też test instalacji (`.github/workflows/serwer.yml`, kroki 13 i 14). Bloki `sh` robisz ręcznie, bo zależą od Twoich danych.
+Dotyczy aktualizacji z wydań 0.1.0 i 0.2.0 oraz z wersji z repozytorium sprzed 0.2.0. Wydanie 0.2.1 nie ma nowych migracji, więc przy aktualizacji z 0.2.0 krok 5 wypisze `Baza aktualna`. Kroki wykonuj po kolei, w jednej sesji roota, w podanej kolejności. Bloki `bash` wykonuje też test instalacji (`.github/workflows/serwer.yml`, kroki 13 i 14). Bloki `sh` robisz ręcznie, bo zależą od Twoich danych.
 
 W nowej sesji ustaw zmienne. `NIP` czytasz z configu, jak w punkcie 4. Bez `NIP` nazwy timerów wyjdą puste i `systemctl` nie znajdzie jednostek:
 
@@ -365,11 +365,11 @@ git -C /usr/local/src/eliczydlo rev-parse HEAD > /root/wersja-przed-aktualizacja
 git -C /usr/local/src/eliczydlo pull --ff-only
 ```
 
-Dla tagu, na przykład `v0.3.0`, najpierw pobierasz tagi, a potem przechodzisz na tag. Na tagu `pull` nie działa, bo checkout jest odłączony od gałęzi:
+Dla tagu, na przykład `v0.2.1`, najpierw pobierasz tagi, a potem przechodzisz na tag. Na tagu `pull` nie działa, bo checkout jest odłączony od gałęzi:
 
 ```sh
 git -C /usr/local/src/eliczydlo fetch --tags
-git -C /usr/local/src/eliczydlo checkout v0.3.0
+git -C /usr/local/src/eliczydlo checkout v0.2.1
 ```
 
 Gdy masz własną gałąź z wpisem domeny, zamiast `pull` postępuj według sekcji „Własna domena w liście proxy” niżej.

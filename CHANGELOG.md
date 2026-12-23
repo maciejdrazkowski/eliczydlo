@@ -4,7 +4,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
-## 0.3.0 (2026-12-23)
+## 0.2.1 (2026-12-23)
 
 ### Najważniejsze zmiany
 
