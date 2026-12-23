@@ -35,6 +35,8 @@ from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.klienci import polecenia
+from eliczydlo.ksef import proba as ksef_proba
+from eliczydlo.ksiegi.model import Strona
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
@@ -67,6 +69,8 @@ NIP_BYLEGO_PRACODAWCY = "1122003112"
 PESEL_PODATNIKA = "90010100016"
 #: Miesiąc przeliczany na zrzutach ekranów Podatki i VAT i JPK.
 OKRES_PRZYKLADOWY = "2026-10"
+#: Rok obrotowy fikcyjnej spółki na zrzutach `zrzuty_gui_spolka.py`.
+ROK_SPOLKI = 2026
 
 
 def podmien_wymagane(tresc: str, wzorzec: str, zamiennik: str, *, opis: str) -> str:
@@ -154,6 +158,21 @@ def config_piaskownicy(katalog: Path) -> str:
         'kod_urzedu_skarbowego = "1435"',
         opis="[jpk] kod_urzedu_skarbowego",
     )
+    # Logo i znak wodny są plikami spoza repo (`marka/`, obrazy nie są w gicie). Wskazany plik, którego nie ma,
+    # odmawia PDF-u każdej faktury, więc piaskownica zostawia je puste: pusty wpis to faktura bez obrazu, którą
+    # program rysuje bez odmowy (`faktury.wizualizacja.marka_z_konfiguracji`).
+    tresc = podmien_wymagane(
+        tresc,
+        'logo = "marka/logo.png"',
+        'logo = ""',
+        opis="[faktura] logo",
+    )
+    tresc = podmien_wymagane(
+        tresc,
+        'znak_wodny = "marka/znak-wodny.png"',
+        'znak_wodny = ""',
+        opis="[faktura] znak_wodny",
+    )
     # Ścieżki w configu są względne wobec korzenia repo. Podmieniamy je na
     # bezwzględne, celujące w piaskownicę — `podmien_wymagane` pada głośno,
     # gdy wzorzec zniknął z prawdziwego config.toml,
@@ -234,6 +253,40 @@ ZAKUPY = (
 )
 
 
+#: Dekrety fikcyjnej spółki na zrzutach `zrzuty_gui_spolka.py`: `(data, opis, [(konto, strona, kwota), ...])`.
+#: Konta z wzorcowego planu kont, kwoty zmyślone, każdy dekret się bilansuje. Konto 100 to kasa: wypłata z
+#: rachunku (konto 130) zasila ją przed zakupem za gotówkę, więc saldo kasy nie schodzi poniżej zera.
+DEKRETY_SPOLKI: tuple[tuple[date, str, list[tuple[str, Strona, str]]], ...] = (
+    (date(ROK_SPOLKI, 1, 2), "Wniesienie kapitału zakładowego", [
+        ("130", "Wn", "50000.00"), ("800", "Ma", "50000.00"),
+    ]),
+    (date(ROK_SPOLKI, 1, 31), "FS 1/2026 projekt identyfikacji wizualnej", [
+        ("200", "Wn", "14760.00"), ("700", "Ma", "12000.00"), ("221", "Ma", "2760.00"),
+    ]),
+    (date(ROK_SPOLKI, 2, 5), "FZ 118/2026 najem biura, luty", [
+        ("402", "Wn", "2800.00"), ("222", "Wn", "644.00"), ("210", "Ma", "3444.00"),
+    ]),
+    (date(ROK_SPOLKI, 2, 20), "Zapłata za FS 1/2026", [
+        ("130", "Wn", "14760.00"), ("200", "Ma", "14760.00"),
+    ]),
+    (date(ROK_SPOLKI, 3, 10), "FZ 77/2026 licencje oprogramowania graficznego", [
+        ("402", "Wn", "1450.00"), ("222", "Wn", "333.50"), ("210", "Ma", "1783.50"),
+    ]),
+    (date(ROK_SPOLKI, 3, 31), "Lista płac, marzec", [
+        ("404", "Wn", "9200.00"), ("230", "Ma", "9200.00"),
+    ]),
+    (date(ROK_SPOLKI, 4, 10), "Wypłata z rachunku do kasy na drobne wydatki", [
+        ("100", "Wn", "1000.00"), ("130", "Ma", "1000.00"),
+    ]),
+    (date(ROK_SPOLKI, 4, 15), "FS 2/2026 kampania reklamowa, kwiecień", [
+        ("200", "Wn", "22140.00"), ("700", "Ma", "18000.00"), ("221", "Ma", "4140.00"),
+    ]),
+    (date(ROK_SPOLKI, 4, 30), "Zakup materiałów biurowych za gotówkę", [
+        ("401", "Wn", "310.00"), ("100", "Ma", "310.00"),
+    ]),
+)
+
+
 def _zapisz_xml_zakupu(
     cfg: core_config.Konfiguracja,
     dzien: date,
@@ -266,6 +319,46 @@ def _zapisz_xml_zakupu(
         pozycje=(
             PozycjaFaktury(
                 nazwa="Usługa", ilosc=Decimal("1"), jm="usł.", cena_netto=netto, stawka_vat="23"
+            ),
+        ),
+        termin_platnosci=dzien + timedelta(days=14),
+        jst=False,
+        gv=False,
+    )
+    sciezka.write_bytes(buduj_fa3(dane, data_wytworzenia=datetime.combine(dzien, time(12))))
+    return sciezka
+
+
+def _zapisz_xml_sprzedazy(
+    cfg: core_config.Konfiguracja,
+    dzien: date,
+    numer: str,
+    nabywca: tuple[str, str, str],
+    opis: str,
+    netto: Decimal,
+) -> Path:
+    """Plik FA(3) faktury sprzedaży w katalogu, w którym wystawienie zapisuje dokumenty (`biezace/<rok>/sprzedaz/`,
+    nazwa z numeru jak w `faktury.wystaw`). Dokument buduje generator programu, `faktury.fa3.buduj_fa3`, więc
+    `faktury.odtworz` odtwarza z niego ten sam bajt w bajt, a PDF powstaje z tego XML-u, jak po prawdziwym wystawieniu.
+    Bez tego pliku `dokoncz_ksiegowanie` zostawiałoby w dzienniku brak PDF-u do domknięcia."""
+    nip, nazwa, adres = nabywca
+    adres_l1, adres_l2 = adres.split(", ", 1)
+    katalog = cfg.sciezka("biezace") / str(dzien.year) / "sprzedaz"
+    katalog.mkdir(parents=True, exist_ok=True)
+    sciezka = katalog / f"{numer.replace('/', '_')}.xml"
+    dane = DaneFaktury(
+        numer=numer,
+        data_wystawienia=dzien,
+        data_sprzedazy=dzien,
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(
+            nip=cfg.firma_nip, nazwa=NAZWA_FIRMY, adres_l1=ADRES_FIRMY_L1, adres_l2=ADRES_FIRMY_L2
+        ),
+        nabywca=Podmiot(nip=nip, nazwa=nazwa, adres_l1=adres_l1, adres_l2=adres_l2),
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa=opis, ilosc=Decimal("1"), jm="usł.", cena_netto=netto, stawka_vat="23"
             ),
         ),
         termin_platnosci=dzien + timedelta(days=14),
@@ -349,35 +442,49 @@ def zasiej(cfg: core_config.Konfiguracja, sciezka_bazy: Path) -> None:
             (nip, nazwa, adres, date(2026, 11, 20).isoformat()),
         )
 
+    # Zapisy zasiewu sprzed sprzedaży zatwierdzone teraz: `transakcja` otwiera `BEGIN IMMEDIATE`, a ten nie startuje
+    # w otwartej transakcji Pythona po niezatwierdzonym INSERT-cie.
+    conn.commit()
     for nr_w_roku, (dzien, (nip, nazwa, adres), opis, netto_tekst) in enumerate(SPRZEDAZ, start=1):
         netto = Decimal(netto_tekst)
         vat = (netto * Decimal("0.23")).quantize(Decimal("0.01"))
         numer = f"FV/2026/{nr_w_roku}"
         nr_ksef = _nr_ksef(nip_firmy, dzien, numer)
-        conn.execute(
-            """
-            INSERT INTO faktura_sprzedazy (
-                id, numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
-                sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
-                tryb_vat, netto, vat, brutto, status, tryb_wystawienia, nr_ksef, gtu, tp
-            ) VALUES (?, ?, 2026, ?, ?, ?, ?, ?, ?, ?, 'vat', ?, ?, ?, 'przyjeta', 'online', ?, '', 0)
-            """,
-            (
-                nr_w_roku, numer, nr_w_roku, dzien.isoformat(), dzien.isoformat(),
-                nip_firmy, nip, nazwa, adres,
-                str(netto), str(vat), str(netto + vat), nr_ksef,
-            ),
-        )
-        conn.execute(
-            """
-            INSERT INTO pozycja_faktury_sprzedazy (
-                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
-                stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
-            ) VALUES (?, 1, ?, '1', 'usł.', ?, ?, '23', ?, ?, 0)
-            """,
-            (nr_w_roku, opis, str(netto), str(netto), str(vat), str(netto + vat)),
-        )
-        conn.commit()
+        # XML powstaje przed wierszem, jak przy wystawieniu: PDF po zatwierdzeniu odtwarza go z pliku, więc bez niego
+        # `dokoncz_ksiegowanie` zostawia brak PDF-u w dzienniku.
+        sciezka_xml = _zapisz_xml_sprzedazy(cfg, dzien, numer, (nip, nazwa, adres), opis, netto)
+        # Faktura z XML-em i próbą wysyłki zapisana jak po odpowiedzi KSeF w `faktury.wystaw`: próba zakończona,
+        # przyjęta, z numerem KSeF. Bez próby nie wiadomo, w którym środowisku faktura jest, i PDF odmawia.
+        with transakcja(conn):
+            conn.execute(
+                """
+                INSERT INTO faktura_sprzedazy (
+                    id, numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+                    sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+                    tryb_vat, netto, vat, brutto, status, tryb_wystawienia, nr_ksef, gtu, tp, sciezka_xml
+                ) VALUES (?, ?, 2026, ?, ?, ?, ?, ?, ?, ?, 'vat', ?, ?, ?, 'przyjeta', 'online', ?, '', 0, ?)
+                """,
+                (
+                    nr_w_roku, numer, nr_w_roku, dzien.isoformat(), dzien.isoformat(),
+                    nip_firmy, nip, nazwa, adres,
+                    str(netto), str(vat), str(netto + vat), nr_ksef, str(sciezka_xml),
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO pozycja_faktury_sprzedazy (
+                    faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+                    stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
+                ) VALUES (?, 1, ?, '1', 'usł.', ?, ?, '23', ?, ?, 0)
+                """,
+                (nr_w_roku, opis, str(netto), str(netto), str(vat), str(netto + vat)),
+            )
+            proba_id = ksef_proba.otworz_probe(conn, nr_w_roku, numer, "test")
+            conn.execute(
+                "UPDATE proba_wysylki_ksef SET zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), "
+                "wynik = 'przyjeta', nr_ksef = ? WHERE id = ?",
+                (nr_ksef, proba_id),
+            )
         # Faktura przyjęta w KSeF, księgi domyka ta sama funkcja co przycisk
         # „Dokończ księgowanie”: wpis KPiR i rejestr VAT sprzedaży.
         uslugi_faktury.dokoncz_ksiegowanie(

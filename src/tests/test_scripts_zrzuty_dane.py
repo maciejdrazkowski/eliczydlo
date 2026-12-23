@@ -20,6 +20,7 @@ import importlib.util
 import re
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 
@@ -27,7 +28,9 @@ import pytest
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import config as core_config
+from eliczydlo.core import db
 from eliczydlo.podatki.skladki_spoleczne import tryb_skladek_w_miesiacu
+from eliczydlo.uslugi import faktury as uslugi_faktury
 
 #: `scripts/` celowo nie jest pakietem (ten sam wzorzec co
 #: `test_scripts_zrzuty_stany.py`): ładowanie po ścieżce, nie `import`.
@@ -252,6 +255,11 @@ def test_config_piaskownicy_przestawia_sciezki_i_zdejmuje_tryb_serwera(
     assert 'pkd = "62.01.Z"' in tresc
     assert f'nip_pracodawcow = ["{dane.NIP_BYLEGO_PRACODAWCY}"]' in tresc
     assert 'kod_urzedu_skarbowego = "1435"' in tresc
+    # Logo i znak wodny z przykładowego configu wskazują pliki spoza repo: piaskownica je zdejmuje.
+    assert 'logo = ""' in tresc
+    assert 'znak_wodny = ""' in tresc
+    assert '"marka/logo.png"' not in tresc
+    assert '"marka/znak-wodny.png"' not in tresc
 
 
 def test_podmien_wymagane_pada_glosno_gdy_wzorzec_zniknal(dane: ModuleType) -> None:
@@ -322,3 +330,71 @@ def test_zasiew_daje_fikcyjne_dane_i_zbieg_tytulow(dane: ModuleType, tmp_path: P
     assert str(kod_tytulu)[:4] == "0510"
     assert date.fromisoformat(str(obowiazuje_od)) == cfg.data_rozpoczecia
     assert obowiazuje_do is None
+
+
+def test_faktury_pokazowe_sa_kompletne_bez_brakow(dane: ModuleType, tmp_path: Path) -> None:
+    """Każda faktura sprzedaży na zrzutach ma XML i PDF z programu, a żaden wiersz nie czeka na domknięcie.
+    Napis "PDF albo eksport do dokończenia" bierze się z dziennika: zatwierdzony zapis bez udanego PDF-u po nim
+    (`uslugi.faktury.braki_po_zatwierdzeniu`). Test sprawdza wprost ten napis na kolumnie ekranu Faktury sprzedaży
+    i dowód, że PDF istnieje na dysku."""
+    plik_config = tmp_path / "config.toml"
+    plik_config.write_text(dane.config_piaskownicy(tmp_path), encoding="utf-8")
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    sciezka_bazy = tmp_path / "dane" / "eliczydlo.db"
+    dane.zasiej(cfg, sciezka_bazy)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        ids = [w[0] for w in conn.execute("SELECT id FROM faktura_sprzedazy ORDER BY id")]
+        sciezki_pdf = [w[0] for w in conn.execute("SELECT sciezka_pdf FROM faktura_sprzedazy ORDER BY id")]
+        wiersze = uslugi_faktury.wiersze_roku_z_brakami(cfg, conn, 2026)
+        braki_po_zatwierdzeniu = uslugi_faktury.braki_po_zatwierdzeniu(conn, ids)
+    finally:
+        conn.close()
+
+    assert len(ids) == len(dane.SPRZEDAZ)
+    assert [w.braki_ksiegowania for w in wiersze] == [""] * len(dane.SPRZEDAZ)
+    assert braki_po_zatwierdzeniu == {}
+    assert all(sciezka and Path(sciezka).is_file() for sciezka in sciezki_pdf)
+
+
+def test_dekrety_spolki_sie_bilansuja(dane: ModuleType) -> None:
+    for dzien, opis, pozycje in dane.DEKRETY_SPOLKI:
+        wn = sum(Decimal(kwota) for _konto, strona, kwota in pozycje if strona == "Wn")
+        ma = sum(Decimal(kwota) for _konto, strona, kwota in pozycje if strona == "Ma")
+        assert wn == ma, (dzien, opis)
+
+
+def test_saldo_kasy_spolki_nigdy_nie_jest_ujemne(dane: ModuleType) -> None:
+    """Konto 100 (kasa) na zrzutach spółki: saldo po każdym dekrecie nie schodzi poniżej zera. Kwoty liczone ręcznie:
+    wypłata 1000,00 z rachunku przed zakupem za gotówkę 310,00, zostaje 690,00."""
+    saldo = Decimal("0")
+    for dzien, _opis, pozycje in sorted(dane.DEKRETY_SPOLKI, key=lambda dekret: dekret[0]):
+        for konto, strona, kwota in pozycje:
+            if konto == "100":
+                saldo += Decimal(kwota) if strona == "Wn" else -Decimal(kwota)
+                assert saldo >= 0, dzien
+    assert saldo == Decimal("690.00")
+
+
+def test_ewidencja_wplat_i_pit36l_maja_rozne_kadry() -> None:
+    """Kadry ekranu Podatki: ewidencja wpłat przewija się do swojej sekcji, PIT-36L do swojego wyboru roku. Przewijanie
+    na dół ekranu dawało ten sam kadr dla obu, bo PIT-36L stoi w dolnej części ekranu, pod ewidencją."""
+    funkcje = {
+        wezel.name: wezel
+        for wezel in _drzewo_skryptu("zrzuty_gui.py").body
+        if isinstance(wezel, ast.FunctionDef)
+    }
+    for nazwa, kotwica in (
+        ("_podatki_wypelnione", "ekran._wybor_rodzaju_wplaty"),
+        ("_podatki_pit36l", "ekran._selektor_rok_pit36l"),
+    ):
+        wywolania = [
+            wezel
+            for wezel in ast.walk(funkcje[nazwa])
+            if isinstance(wezel, ast.Call) and isinstance(wezel.func, ast.Name)
+        ]
+        assert "_przewin_na_dol" not in {w.func.id for w in wywolania}, nazwa
+        przewiniecia = [w for w in wywolania if w.func.id == "_przewin_do_widgetu"]
+        assert len(przewiniecia) == 1, nazwa
+        assert ast.unparse(przewiniecia[0].args[1]) == kotwica, nazwa

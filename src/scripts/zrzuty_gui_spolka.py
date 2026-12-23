@@ -19,7 +19,7 @@ Podmiot spółki jest w całości ZMYŚLONY na potrzeby zrzutu: NIP, nazwa i
 katalog powstają w `tempfile.mkdtemp`, tym samym wzorcem, którego
 używa `test_gui_nawigacja_forma_prawna.py` (`inicjacja.zaloz_podmiot` z
 `forma_prawna="sp_zoo"`, potem `uslugi.ksiegi.otworz_okres_obrotowy` +
-`zasiej_plan_kont` + `zaksieguj_dekret` z listy `DEKRETY`, żeby ekrany
+`zasiej_plan_kont` + `zaksieguj_dekret` z listy `_zrzuty_dane.DEKRETY_SPOLKI`, żeby ekrany
 ksiąg miały co pokazać zamiast pustego stanu). Nic z tego nie dotyka
 `dane/eliczydlo.db` ani rejestru podmiotów użytkownika — piaskownica
 ginie na końcu biegu (`shutil.rmtree`).
@@ -79,7 +79,6 @@ from eliczydlo.gui.okno_glowne import OknoGlowne  # noqa: E402
 from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu  # noqa: E402
-from eliczydlo.ksiegi.model import Strona  # noqa: E402
 from eliczydlo.uslugi import inicjacja  # noqa: E402
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi  # noqa: E402
 
@@ -87,42 +86,13 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi  # noqa: E402
 import _zrzuty_dane  # noqa: E402
 import _zrzuty_sprzatanie  # noqa: E402
 
-ROK = 2026
+ROK = _zrzuty_dane.ROK_SPOLKI
 #: Spółka zmyślona, NIP z puli testowej (poprawna suma kontrolna); ta sama
 #: co drugi podmiot rejestru na zrzutach `zrzuty_gui.py`.
 NIP_SPOLKA = _zrzuty_dane.NIP_SPOLKI
 NAZWA_SPOLKA = _zrzuty_dane.NAZWA_SPOLKI
 #: Fikcyjna osoba odpowiedzialna za księgi (UoR art. 14 ust. 4). Bez niej program odmawia każdego dekretu.
 OSOBA_ODPOWIEDZIALNA = "Ewa Przykładowa"
-
-#: Dekrety na zrzutach: `(data, opis, [(konto, strona, kwota), ...])`.
-#: Konta z wzorcowego planu kont, kwoty zmyślone, każdy dekret się bilansuje.
-DEKRETY: tuple[tuple[date, str, list[tuple[str, Strona, str]]], ...] = (
-    (date(ROK, 1, 2), "Wniesienie kapitału zakładowego", [
-        ("130", "Wn", "50000.00"), ("800", "Ma", "50000.00"),
-    ]),
-    (date(ROK, 1, 31), "FS 1/2026 projekt identyfikacji wizualnej", [
-        ("200", "Wn", "14760.00"), ("700", "Ma", "12000.00"), ("221", "Ma", "2760.00"),
-    ]),
-    (date(ROK, 2, 5), "FZ 118/2026 najem biura, luty", [
-        ("402", "Wn", "2800.00"), ("222", "Wn", "644.00"), ("210", "Ma", "3444.00"),
-    ]),
-    (date(ROK, 2, 20), "Zapłata za FS 1/2026", [
-        ("130", "Wn", "14760.00"), ("200", "Ma", "14760.00"),
-    ]),
-    (date(ROK, 3, 10), "FZ 77/2026 licencje oprogramowania graficznego", [
-        ("402", "Wn", "1450.00"), ("222", "Wn", "333.50"), ("210", "Ma", "1783.50"),
-    ]),
-    (date(ROK, 3, 31), "Lista płac, marzec", [
-        ("404", "Wn", "9200.00"), ("230", "Ma", "9200.00"),
-    ]),
-    (date(ROK, 4, 15), "FS 2/2026 kampania reklamowa, kwiecień", [
-        ("200", "Wn", "22140.00"), ("700", "Ma", "18000.00"), ("221", "Ma", "4140.00"),
-    ]),
-    (date(ROK, 4, 30), "Zakup materiałów biurowych za gotówkę", [
-        ("401", "Wn", "310.00"), ("100", "Ma", "310.00"),
-    ]),
-)
 
 
 def _kontekst(reason: str) -> core_kontekst.Kontekst:
@@ -163,7 +133,7 @@ try:
     uslugi_ksiegi.zasiej_plan_kont(
         conn, kontekst=kontekst_zasiewu, obowiazuje_od=date(ROK, 1, 1)
     )
-    for dzien, opis, pozycje in DEKRETY:
+    for dzien, opis, pozycje in _zrzuty_dane.DEKRETY_SPOLKI:
         uslugi_ksiegi.zaksieguj_dekret(
             conn,
             kontekst=kontekst_zasiewu,
