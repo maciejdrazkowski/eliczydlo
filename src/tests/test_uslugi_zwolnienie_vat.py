@@ -1153,7 +1153,7 @@ def test_nieustalona_utrata_spolki_radzi_kartoteke_a_nie_profil(conn, tmp_path: 
     wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 9, 20))
     pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
     assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
-    assert "Kartotece statusu VAT spółki" in pozycja.naprawa
+    assert "vat-spolki ustal --od 2026-09-15 --status-vat czynny" in pozycja.naprawa
     assert "profil" not in pozycja.naprawa
     assert "żaden wpis kartoteki statusu VAT spółki nie obejmuje dnia 2026-09-15" in pozycja.zdanie
     assert "profil" not in pozycja.zdanie

@@ -170,6 +170,7 @@ from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.place import zfss as place_zfss
 from eliczydlo.zus.kedu import termin_wyrejestrowania
 from eliczydlo.uslugi import sme as uslugi_sme
+from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
@@ -1694,8 +1695,8 @@ def _czy_jpk_v7m(cfg: Konfiguracja, conn: sqlite3.Connection, okres: ksiegi_mode
     return not kwartalny
 
 
-def _brak_metody_vat_jpk_kr_pd(nazwa_okresu: str) -> _BrakTerminu:
-    # Spółka nie ma profilu podatkowego: metodę VAT czyta z kartoteki statusu VAT spółki, a naprawa to jej poprawienie.
+def _brak_metody_vat_jpk_kr_pd(nazwa_okresu: str, naprawa: str) -> _BrakTerminu:
+    # Spółka nie ma profilu podatkowego: metodę VAT czyta z kartoteki statusu VAT spółki, a naprawą jest rada z jej wpisów.
     return _BrakTerminu(
         identyfikator=f"termin:jpk-kr-pd-metoda-vat:{nazwa_okresu}",
         tytul=f"Nie wiadomo, czy okres {nazwa_okresu} ma przesłać JPK_KR_PD",
@@ -1706,7 +1707,7 @@ def _brak_metody_vat_jpk_kr_pd(nazwa_okresu: str) -> _BrakTerminu:
             "Kartoteka statusu VAT spółki tego nie rozstrzyga, więc program nie wpisuje terminu."
         ),
         cel_nawigacji="Podatki i deklaracje",
-        naprawa=_NAPRAWA_PROFILU_SPOLKI,
+        naprawa=naprawa,
     )
 
 
@@ -1737,7 +1738,12 @@ def _terminy_jpk_kr_pd(
         if okres.data_od <= _KONIEC_ROKU_2026:
             v7m = _czy_jpk_v7m(cfg, conn, okres)
             if v7m is None:
-                braki.append(_brak_metody_vat_jpk_kr_pd(okres.nazwa))
+                klucz = _okres_z_daty(okres.data_do)
+                pierwszy, ostatni = uslugi_vat_spolki.zakres_jpk(
+                    klucz, kwartalna=True, od_dzialalnosci=cfg.data_rozpoczecia
+                )
+                naprawa = uslugi_vat_spolki.rada_metody_jpk(conn, pierwszy=pierwszy, ostatni=ostatni)
+                braki.append(_brak_metody_vat_jpk_kr_pd(okres.nazwa, naprawa))
                 continue
             if not v7m:
                 continue
@@ -1875,6 +1881,11 @@ def _brak_jpk_vat(
         return None
     spolka = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
     zrodlo = _ZRODLO_STATUSU_SPOLKI if spolka else _ZRODLO_STATUSU_FIRMY
+    if spolka:
+        pierwszy, ostatni = uslugi_vat_spolki.zakres_jpk(okres, kwartalna=True, od_dzialalnosci=cfg.data_rozpoczecia)
+        naprawa = uslugi_vat_spolki.rada_metody_jpk(conn, pierwszy=pierwszy, ostatni=ostatni)
+    else:
+        naprawa = _NAPRAWA_PROFILU
     return _BrakTerminu(
         identyfikator=f"termin:jpk-vat-nieustalony:{okres}",
         tytul=f"JPK_V7 za {okres} niepoliczalny: {zrodlo.nazwa_tytul} nie rozstrzyga statusu VAT",
@@ -1884,7 +1895,7 @@ def _brak_jpk_vat(
             + (f" Przyczyna: {powod}" if powod else "")
         ),
         cel_nawigacji="Podatki i deklaracje",
-        naprawa=_NAPRAWA_PROFILU_SPOLKI if spolka else _NAPRAWA_PROFILU,
+        naprawa=naprawa,
     )
 
 
@@ -2173,13 +2184,6 @@ def _forma_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) 
     rok = terminarz_model.rok_zeznania_nastepnego(dzisiaj)
     return podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia)
 
-
-#: Naprawa braku kartoteki statusu VAT spółki: poprawienie albo ustalenie wpisu. Spółka nie ma profilu podatkowego.
-_NAPRAWA_PROFILU_SPOLKI = (
-    "python -m eliczydlo vat-spolki ustal --od <RRRR-MM-DD> "
-    "--status-vat <czynny|zwolniony|niezarejestrowany> --podstawa '<skąd wiadomo>' "
-    "(przy statusie czynny jeszcze --czestotliwosc-jpk i --metoda-kasowa)"
-)
 
 #: Naprawa braku profilu podatkowego: zapis profilu z formą. Wspólna dla braku zeznania i wpłat.
 _NAPRAWA_PROFILU = (
@@ -3475,7 +3479,11 @@ def _pozycje_zaleglosci(
             termin_tekst="",
             zrodlo="Terminarz",
             cel_nawigacji="",
-            naprawa="Uzupełnij brakujące dane okresu (profil podatkowy firmy albo kartoteka statusu VAT spółki, ewidencje).",
+            naprawa=(
+                "Uzupełnij brakujące dane okresu (kartoteka statusu VAT spółki, ewidencje)."
+                if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+                else "Uzupełnij brakujące dane okresu (profil podatkowy, ewidencje)."
+            ),
         )
         for n in wynik.nie_sprawdzono
 
@@ -4972,7 +4980,12 @@ def _pozycja_utraty_w_roku(
 
 
 def _pozycja_nieustalona(
-    rok: int, nieustalona: uslugi_zwolnienie_vat.NieustalonaUtrata, *, spolka: bool
+    rok: int,
+    nieustalona: uslugi_zwolnienie_vat.NieustalonaUtrata,
+    *,
+    spolka: bool,
+    status_w_configu: bool,
+    rada_spolki: str = "",
 ) -> PozycjaSkrzynki:
     """Przekroczenie bez pokrycia w profilach albo zbycie składnika fakturą z kilkoma pozycjami:
     program nie wie, czy zwolnienie działało, i nie zgaduje tego. `spolka` wybiera, gdzie leży brakujący wpis:
@@ -4986,7 +4999,7 @@ def _pozycja_nieustalona(
                 "Zbycie składnika fakturą z kilkoma pozycjami: nie wiadomo, czy zwolnienie z VAT działa "
                 f"w {rok} r."
             ),
-            zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(spolka=spolka),
+            zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(spolka=spolka, status_w_configu=status_w_configu),
             termin=None,
             termin_tekst="",
             zrodlo="VAT",
@@ -4999,10 +5012,7 @@ def _pozycja_nieustalona(
         )
     dzien = nieustalona.przekroczenie.data.isoformat()
     if spolka:
-        naprawa = (
-            f"Dopisz w „Kartotece statusu VAT spółki” wpis obejmujący {dzien} ze statusem VAT, "
-            "który wtedy obowiązywał."
-        )
+        naprawa = rada_spolki
     else:
         naprawa = (
             f"Dopisz w profilu podatkowym okres obejmujący {dzien} ze statusem VAT, "
@@ -5013,7 +5023,7 @@ def _pozycja_nieustalona(
         kategoria="Do decyzji",
         waga="Wysoki",
         tytul="Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT",
-        zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(spolka=spolka),
+        zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(spolka=spolka, status_w_configu=status_w_configu),
         termin=None,
         termin_tekst="",
         zrodlo="VAT",
@@ -5384,7 +5394,18 @@ def _pozycje_limitu_vat(
             ),
         )
     if isinstance(licznik, uslugi_zwolnienie_vat.NieustalonaUtrata):
-        return (_pozycja_nieustalona(rok, licznik, spolka=uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)),)
+        spolka = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+        dzien = licznik.przekroczenie.data
+        rada = uslugi_vat_spolki.rada_metody_jpk(conn, pierwszy=dzien, ostatni=dzien) if spolka else ""
+        return (
+            _pozycja_nieustalona(
+                rok,
+                licznik,
+                spolka=spolka,
+                status_w_configu=not cfg.status_vat_do_uzupelnienia,
+                rada_spolki=rada,
+            ),
+        )
     if licznik.utrata is not None:
         return (
             _pozycja_utraty_w_roku(

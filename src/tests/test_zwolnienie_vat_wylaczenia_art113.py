@@ -176,7 +176,7 @@ def test_faktura_wielopozycyjna_z_zbyciem_nie_orzeka_utraty(conn, tmp_path: Path
     assert isinstance(licznik, zwolnienie_vat.NieustalonaUtrata)
     assert licznik.przekroczenie.numer == "FV/2026/2"
     assert licznik.przekroczenie.suma == Decimal("260000.00")
-    assert "kilka pozycji" in licznik.zdanie(spolka=False)
+    assert "kilka pozycji" in licznik.zdanie(spolka=False, status_w_configu=True)
 
 
 def test_ostrzezenie_po_niepewnym_zbyciu_mowi_o_fakturze_a_nie_o_profilu(conn, tmp_path: Path):
@@ -256,7 +256,7 @@ def test_niepewna_suma_roku_poprzedniego_daje_nieustalony_a_nie_utrate(conn, tmp
 
     assert isinstance(niepewna, zwolnienie_vat.NieustalonaUtrata)
     assert niepewna.przekroczenie.numer == "FV/2026/2"
-    assert "w fakturze z kilkoma pozycjami w 2026 r. (FV/2026/2)" in niepewna.zdanie(spolka=False)
+    assert "w fakturze z kilkoma pozycjami w 2026 r. (FV/2026/2)" in niepewna.zdanie(spolka=False, status_w_configu=True)
     assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, dzien) == "nieustalony"
     assert isinstance(
         zwolnienie_vat.licznik(cfg, conn, rok=2027, dzisiaj=dzien), zwolnienie_vat.NieustalonaUtrata

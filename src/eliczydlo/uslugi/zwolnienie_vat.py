@@ -183,7 +183,7 @@ class NieustalonaUtrata:
     #: Powód, gdy niepewność nie wynika z profilu, tylko z danych sprzedaży (`_niepewna_sprzedaz_skladnika`).
     powod: str | None = None
 
-    def zdanie(self, *, spolka: bool) -> str:
+    def zdanie(self, *, spolka: bool, status_w_configu: bool) -> str:
         """Przekroczenie i brak wpisu obejmującego dzień: program nie orzeka o utracie.
 
         `spolka` mówi, czym jest ten wpis. Spółka nie ma profilu podatkowego (`zapisz_profil_podatkowy`
@@ -194,14 +194,14 @@ class NieustalonaUtrata:
         if spolka:
             return (
                 self.przekroczenie.zdanie()
-                + f". Żaden wpis kartoteki statusu VAT spółki nie obejmuje dnia {dzien}, a w konfiguracji "
-                "jest status „czynny”. Bez wpisu nie wiadomo, czy zwolnienie działało "
+                + f". Żaden wpis kartoteki statusu VAT spółki nie obejmuje dnia {dzien}, a "
+                f"{_zdanie_o_statusie_z_configu(status_w_configu)}. Bez wpisu nie wiadomo, czy zwolnienie działało "
                 "w tym dniu, więc program nie orzeka o utracie."
             )
         return (
             self.przekroczenie.zdanie()
-            + f". Żaden profil podatkowy nie obejmuje dnia {dzien}, a w konfiguracji "
-            "jest status „czynny”. Bez profilu nie wiadomo, czy zwolnienie działało "
+            + f". Żaden profil podatkowy nie obejmuje dnia {dzien}, a "
+            f"{_zdanie_o_statusie_z_configu(status_w_configu)}. Bez profilu nie wiadomo, czy zwolnienie działało "
             "w tym dniu, więc program nie orzeka o utracie."
         )
 
@@ -868,15 +868,23 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
         if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
             return (
                 f"Nie wiadomo, czym firma była w dniu {dzien.isoformat()}: wpis kartoteki statusu VAT spółki "
-                "tego dnia nie obejmuje, a w konfiguracji jest status „czynny”. Sprawdź „Kartotekę statusu "
+                f"tego dnia nie obejmuje, a {_zdanie_o_statusie_z_configu(not cfg.status_vat_do_uzupelnienia)}. Sprawdź „Kartotekę statusu "
                 "VAT spółki” przed wystawieniem faktury bez VAT.",
             )
         return (
             f"Nie wiadomo, czym firma była w dniu {dzien.isoformat()}: profil podatkowy "
-            "tego dnia nie obejmuje, a w konfiguracji jest status „czynny”. Sprawdź "
+            f"tego dnia nie obejmuje, a {_zdanie_o_statusie_z_configu(not cfg.status_vat_do_uzupelnienia)}. Sprawdź "
             "profil przed wystawieniem faktury bez VAT.",
         )
     return ()
+
+
+def _zdanie_o_statusie_z_configu(status_w_configu: bool) -> str:
+    """Zdanie o statusie z configu w ostrzeżeniu o nieustalonej utracie. Pusty status (nowa firma albo spółka, zanim
+    właściciel go poda) nie jest statusem „czynny”, więc program nie może go tak opisać."""
+    if status_w_configu:
+        return "w konfiguracji jest status „czynny”"
+    return "w konfiguracji statusu VAT nie ma"
 
 
 def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane: DaneFaktury) -> str | None:

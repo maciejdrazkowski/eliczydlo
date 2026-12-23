@@ -1101,7 +1101,10 @@ def _pozycja_vat(
             klucz=klucz,
             przepis=przepis,
             miesiace=miesiace,
-            powod=licznik.zdanie(spolka=uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)),
+            powod=licznik.zdanie(
+                spolka=uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg),
+                status_w_configu=not cfg.status_vat_do_uzupelnienia,
+            ),
         )
     baza = uslugi_zwolnienie_vat.sprzedaz_okresow(conn, zamkniete)
     ostatni_wpisany = max(

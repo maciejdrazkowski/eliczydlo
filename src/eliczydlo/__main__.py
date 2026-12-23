@@ -783,10 +783,16 @@ def _polecenie_kpir_reguly_zakupu_lista(args: argparse.Namespace) -> int:
                 regula.podstawa_czesciowego,
             )
         )
-    prog = cfg.prog_reguly_zakupu
+    # Zły próg (np. w cudzysłowie) to ten sam stan co brak progu: propozycje są wyłączone, a powód mówi config.
+    try:
+        prog = cfg.prog_reguly_zakupu
+        powod_wylaczenia = POWOD_BRAK_PROGU
+    except KonfiguracjaError as blad:
+        prog = None
+        powod_wylaczenia = str(blad)
     if prog is None:
         print(
-            zdanie_wylaczenia_propozycji(POWOD_BRAK_PROGU)
+            zdanie_wylaczenia_propozycji(powod_wylaczenia)
             + " Klucz to liczba jednakowych decyzji, po której program może ZAPROPONOWAĆ regułę do "
             "zatwierdzenia. Regułę zapisuje się ręcznie poleceniem "
             "`kpir reguly-zakupu zapisz`."
