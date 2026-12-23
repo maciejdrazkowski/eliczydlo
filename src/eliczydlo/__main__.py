@@ -2012,6 +2012,32 @@ def _polecenie_ksiegi_amortyzacja_samochod(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_amortyzacja_limit_samochodu(args: argparse.Namespace) -> int:
+    """`ksiegi amortyzacja limit-samochodu`: bez `--zatwierdz` pokazuje podgląd naprawy nkup z limitu odpisów samochodu,
+    z `--zatwierdz KOD` zapisuje ją, gdy stan nadal jest taki jak w podglądzie."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.zatwierdz is None:
+            print(uslugi_ksiegi.plan_naprawy_limitu_samochodu(conn, srodek_trwaly_id=args.srodek).tekst)
+            return 0
+        wynik = uslugi_ksiegi.zatwierdz_naprawe_limitu_samochodu(
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi amortyzacja limit-samochodu {args.srodek}"),
+            srodek_trwaly_id=args.srodek,
+            kod=args.zatwierdz,
+        )
+    except BladProgramuError as blad:
+        print(blad)
+        return 1
+    finally:
+        conn.close()
+    print(wynik.tekst)
+    return 0
+
+
 def _polecenie_cit_zle_dlugi_kandydaci(args: argparse.Namespace) -> int:
     """`cit zle-dlugi kandydaci`: rozrachunki, przy których ulga z art. 18f czeka na wpis."""
     from eliczydlo.klienci import polecenia
@@ -2136,6 +2162,8 @@ def _polecenie_ksiegi_amortyzacja_ksieguj(args: argparse.Namespace) -> int:
         f"Odpis {wynik.kwota} zł za {wynik.miesiac} zaksięgowany dekretem "
         f"{wynik.dekret_id}: Wn 400, Ma {wynik.konto_umorzenia}."
     )
+    if wynik.ostrzezenie is not None:
+        print(f"OSTRZEŻENIE: {wynik.ostrzezenie}")
     conn.close()
     return 0
 
@@ -3206,6 +3234,7 @@ def _polecenie_cit_roznica_dodaj(args: argparse.Namespace) -> int:
             dekret_id=args.dekret,
             charakter=args.charakter,
             rok_ujecia_w_ksiegach=args.rok_ujecia_w_ksiegach,
+            inny_koszt_niz_limit_samochodu=args.inny_koszt_niz_limit_samochodu,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -13287,6 +13316,8 @@ def _odpis_w_ksiegach(cfg, conn, args: argparse.Namespace) -> int:
         f"Zaksięgowano odpis amortyzacyjny {wynik.kwota} zł za {wynik.miesiac} "
         f"dekretem {wynik.dekret_id}: Wn 400, Ma {wynik.konto_umorzenia}."
     )
+    if wynik.ostrzezenie is not None:
+        print(f"OSTRZEŻENIE: {wynik.ostrzezenie}")
     print(
         "Odpis bilansowy NIE jest wpisem w KPiR — podmiot na księgach "
         "rachunkowych nie prowadzi podatkowej księgi przychodów i rozchodów."
@@ -20802,6 +20833,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko dla napędu spalinowego: emisja CO2 silnika w g/km",
     )
 
+    ksiegi_amortyzacja_limit = ksiegi_amortyzacja_sub.add_parser(
+        "limit-samochodu",
+        help="nkup z limitu odpisów samochodu według napędu: podgląd, a z --zatwierdz KOD zapis jednym zatwierdzeniem",
+    )
+    ksiegi_amortyzacja_limit.add_argument("--srodek", type=int, required=True)
+    ksiegi_amortyzacja_limit.add_argument(
+        "--zatwierdz",
+        default=None,
+        metavar="KOD",
+        help="kod z podglądu; bez niego program tylko pokazuje podgląd i niczego nie zapisuje",
+    )
+
     ksiegi_amortyzacja_plan = ksiegi_amortyzacja_sub.add_parser(
         "plan",
         help="plan odpisów składnika: rata bilansowa i podatkowa obok siebie",
@@ -21370,7 +21413,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         type=int,
         default=None,
         help=("dekret odpisu samochodu, z którego wynika nkup z limitu (opcjonalny); dekret odpisu przyjmuje jeden nkup, "
-              "więc inny tytuł wpisuje się bez tego numeru"),
+              "więc inny koszt wpisuje się bez tego numeru z flagą --inny-koszt-niz-limit-samochodu"),
+    )
+    cit_roznica_dodaj.add_argument(
+        "--inny-koszt-niz-limit-samochodu",
+        action="store_true",
+        help=("potwierdzenie, że nkup bez numeru dekretu to inny koszt, a nie limit odpisu samochodu; "
+              "wymagane, gdy w okresie jest odpis samochodu osobowego, a nkup nie ma --dekret"),
     )
 
     cit_roznica_usun = cit_roznica_sub.add_parser("usun", help="usuń błędny wpis")
@@ -28590,6 +28639,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_amortyzacja_stawka(args)
             if args.ksiegi_amortyzacja_polecenie == "samochod":
                 return _polecenie_ksiegi_amortyzacja_samochod(args)
+            if args.ksiegi_amortyzacja_polecenie == "limit-samochodu":
+                return _polecenie_ksiegi_amortyzacja_limit_samochodu(args)
             if args.ksiegi_amortyzacja_polecenie == "plan":
                 return _polecenie_ksiegi_amortyzacja_plan(args)
             if args.ksiegi_amortyzacja_polecenie == "ksieguj":

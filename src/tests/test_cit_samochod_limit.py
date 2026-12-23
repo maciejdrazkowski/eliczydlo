@@ -28,7 +28,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji
-from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU
+from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU, TEKST_POTWIERDZENIA_INNEGO_KOSZTU
 from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import cit as podatki_cit
@@ -581,7 +581,7 @@ def test_naped_po_odpisach_sprzed_limitu_wymienia_miesiace_i_kwoty(spolka) -> No
     for miesiac in ("2027-02", "2027-03", "2027-04"):
         assert f"{miesiac} (1250,00 zł)" in zdanie
     assert "łącznie 3750,00 zł" in zdanie
-    assert "`cit roznica dodaj --okres" in zdanie
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`" in zdanie
     dane_po = _dane_po_ostatniego_ustawienia(conn)
     assert [o["miesiac"] for o in dane_po["odpisy_ponad_limit"]] == ["2027-02", "2027-03", "2027-04"]
     assert [o["kwota"] for o in dane_po["odpisy_ponad_limit"]] == ["1250.00"] * 3
@@ -809,9 +809,10 @@ def test_zdanie_po_koncu_okresu_dopisuje_wskazowke_o_korekcie_cit8(spolka_2025, 
     monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
     po_koncu = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
 
-    assert przed_koncem is not None and "`cit roznica dodaj" in przed_koncem
+    polecenie = f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`"
+    assert przed_koncem is not None and polecenie in przed_koncem
     assert "jeżeli CIT-8" not in przed_koncem
-    assert po_koncu is not None and "`cit roznica dodaj" in po_koncu
+    assert po_koncu is not None and polecenie in po_koncu
     assert "Okres obrotowy „2026” (do 31.12.2026) już się skończył: jeżeli CIT-8 za ten rok jest już złożony, złóż jego korektę." in po_koncu
 
 
@@ -882,7 +883,7 @@ def test_745_bez_odpowiedzi_rowna_limitowi_ksieguje_bez_nkup(spolka_2025, data_p
     assert _nkupy(conn, okres_2026) == []
 
 
-def test_polecenie_z_zdania_dopisuje_nkup_i_ponowny_zapis_napedu_nie_ma_co_wymienic(spolka_2025) -> None:
+def test_polecenie_z_zdania_dopisuje_nkup_i_ponowny_zapis_napedu_nie_ma_co_wymienic(spolka_2025, capsys) -> None:
     # KŚT 741 za 200 000 zł przyjęty 15.01.2026, stawka 20 %, odpis luty 2026 (rata 3 333,33 zł) bez napędu.
     # Limit lit. c od 2026 r. to 100 000 zł, udział 100 000 / 200 000 = 0,5, koszt 3 333,33 × 0,5 = 1 666,665 zł,
     # zaokrąglone do grosza: 1 666,67 zł, nkup 3 333,33 − 1 666,67 = 1 666,66 zł.
@@ -893,10 +894,14 @@ def test_polecenie_z_zdania_dopisuje_nkup_i_ponowny_zapis_napedu_nie_ma_co_wymie
     zdanie = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
 
     assert zdanie is not None and "2026-02 (1666,66 zł)" in zdanie
-    komendy = re.findall(r"`([^`]+)`", zdanie)
+    komendy = [k for k in re.findall(r"`([^`]+)`", zdanie) if k.startswith("ksiegi amortyzacja limit-samochodu")]
     assert len(komendy) == 1
-    kod = main(["--config", str(plik_config), *shlex.split(komendy[0])])
-    assert kod == 0
+    # Polecenie ze zdania pokazuje tylko podgląd z kodem i niczego nie zapisuje.
+    assert main(["--config", str(plik_config), *shlex.split(komendy[0])]) == 0
+    assert _nkupy(conn, okres_2026) == []
+    kod_podgladu = re.search(r"--zatwierdz ([0-9a-f]{12})", capsys.readouterr().out)
+    assert kod_podgladu is not None
+    assert main(["--config", str(plik_config), *shlex.split(komendy[0]), "--zatwierdz", kod_podgladu.group(1)]) == 0
 
     nkupy = _nkupy(conn, okres_2026)
     dekret_odpisu = conn.execute(
@@ -949,6 +954,9 @@ def _reczna_korekta(
     data: str = "2027-02-28",
     podstawa: str = PODSTAWA_NKUP_LIMIT_ODPISU,
     kwota: str = "833,33",
+    inny_koszt: bool = False,
+    dra: str = "",
+    opis: str = "Ręczna korekta odpisu",
 ) -> int:
     """Wywołanie ręcznej korekty tą samą funkcją, którą wołają CLI, okno i strona (`polecenia.dodaj_roznice_cit`)."""
     cfg = core_config.wczytaj(sciezka_config=tmp_path / "spolka" / "config.toml")
@@ -960,11 +968,12 @@ def _reczna_korekta(
         data_tekst=data,
         rodzaj=rodzaj,
         kwota_tekst=kwota,
-        opis="Ręczna korekta odpisu",
+        opis=opis,
         podstawa_prawna=podstawa,
-        dra="",
+        dra=dra,
         dzisiaj=date(2027, 6, 10),
         dekret_id=dekret_id,
+        inny_koszt_niz_limit_samochodu=inny_koszt,
     )
 
 
@@ -1044,6 +1053,9 @@ def test_reczna_korekta_drugi_nkup_z_limitu_na_tym_samym_dekrecie_odmawia(spolka
 
 #: Podstawa wpisana innymi słowami, ale na ten sam odpis samochodu: program jej nie zna jako limitu odpisu.
 _PODSTAWA_INNA = "podstawa testowa: nkup od odpisu samochodu, zapisany innymi słowami"
+#: Inny tytuł kosztu, który nie ma nic wspólnego z samochodem: mandat wpisany bez numeru dekretu.
+_PODSTAWA_MANDAT = "art. 16 ust. 1 pkt 18 ustawy o CIT"
+_OPIS_MANDATU = "Mandat zapłacony z firmowego konta"
 
 
 def test_drugi_nkup_z_inna_podstawa_na_dekrecie_odpisu_odmawia_bez_wiersza(spolka, tmp_path) -> None:
@@ -1086,7 +1098,10 @@ def test_nkup_z_inna_podstawa_bez_numeru_dekretu_nie_jest_blokowany(spolka, tmp_
     _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
     dekret_id = _dekret_odpisu(conn, srodek_id)
     _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=dekret_id)
-    _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_INNA)
+    _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        kwota="200,00", inny_koszt=True,
+    )
     assert _liczba_roznic(conn) == 2
 
 
@@ -1106,8 +1121,8 @@ def test_napęd_po_zmianie_pokazuje_roznice_nkup_zamiast_zgadzac_sie_z_dawna_kwo
     )
     assert zdanie is not None
     assert "1250,00" in zdanie
-    assert "3333,33" in zdanie
-    assert "`cit roznica usun --id " in zdanie
+    assert "2027-02 (3333,33 zł)" in zdanie
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`" in zdanie
     assert [r.kwota for r in _nkupy(conn, okres_id)] == [Decimal("1250.00")]
 
 
@@ -1134,7 +1149,10 @@ def test_wpis_z_inna_podstawa_na_dekrecie_odpisu_trzeba_usunac_zanim_dopisze_sie
     uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usuniecie"), roznica_id=wpis_id)
     _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=dekret_id, kwota="1250,00")
     assert [r.kwota for r in _nkupy(conn, okres_id)] == [Decimal("1250.00")]
-    _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_INNA)
+    _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        kwota="200,00", inny_koszt=True,
+    )
     assert _liczba_roznic(conn) == 2
 
 
@@ -1246,7 +1264,7 @@ def test_otwarty_okres_inny_tytul_rowny_naleznej_pokazuje_obie_drogi(spolka, tmp
     assert "Jeżeli to ten sam limit zapisany innymi słowami w kwocie 1250,00 zł, nic nie zmieniaj." in zdanie
     assert (
         f"Jeżeli to inny koszt, usuń je poleceniami `cit roznica usun --id {wpis_id}`, wpisz inny koszt 1250,00 zł "
-        "ponownie bez numeru dekretu, potem dopisz 1250,00 zł z limitu:"
+        f"ponownie bez numeru dekretu, {TEKST_POTWIERDZENIA_INNEGO_KOSZTU}, potem dopisz 1250,00 zł z limitu:"
     ) in zdanie
     assert "--kwota 1250,00 --dekret " in zdanie
     assert _liczba_roznic(conn) == 1
@@ -1259,14 +1277,14 @@ def test_otwarty_okres_naleznie_zero_przy_wpisie_z_limitu_tylko_usuwa(spolka, tm
     srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
     _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
     _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="1250,00")
-    wpis_id = conn.execute("SELECT id FROM roznica_podatkowa").fetchone()[0]
 
     zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
     assert zdanie is not None
-    assert f"`cit roznica usun --id {wpis_id}`" in zdanie
-    assert "Według napędu nkup za ten miesiąc wynosi zero." in zdanie
-    assert "`cit roznica dodaj" not in zdanie
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`" in zdanie
+    assert "2027-02 (0,00 zł)" in zdanie
     assert "W oknie i na stronie: usuń wiersz nr " in zdanie
+    assert "`cit roznica" not in zdanie
+    assert _liczba_roznic(conn) == 1
 
 
 def test_ponowny_zapis_napedu_po_poprawce_usun_dodaj_nic_nie_zglasza(spolka, tmp_path) -> None:
@@ -1376,7 +1394,7 @@ def test_otwarty_okres_limit_i_inny_tytul_podaje_osobno_obie_kwoty(
     assert (
         f"Jeżeli to inny koszt, usuń je poleceniami `cit roznica usun --id {limit_id}`, "
         f"`cit roznica usun --id {inne_id}`, wpisz inny koszt {tekst_innego} zł ponownie bez numeru dekretu, "
-        "potem dopisz 1250,00 zł z limitu:"
+        f"{TEKST_POTWIERDZENIA_INNEGO_KOSZTU}, potem dopisz 1250,00 zł z limitu:"
     ) in zdanie
     assert "--kwota 1250,00 --dekret " in zdanie
     assert _liczba_roznic(conn) == 2
@@ -1519,3 +1537,989 @@ def test_miesiac_bez_reguly_z_samym_innym_tytulem_zostaje_na_liscie(spolka_2025)
     assert "Za 2025-11 program nie ma limitu samochodu osobowego" in zdanie
     assert "2025-12" not in zdanie
     assert _dane_po_ostatniego_ustawienia(conn)["miesiace_bez_reguly"] == ["2025-11"]
+
+
+# ---------------------------------------------------------------------
+# Naprawa nkup z limitu: podgląd nic nie zapisuje, zatwierdzenie zapisuje cały plan albo nic.
+# Ręcznie: wartość 300 000 zł, stawka 20 %: rata 5 000,00 zł. Elektryczny, limit 225 000 zł: udział 0,75,
+# koszt 3 750,00 zł, nkup 1 250,00 zł za każdy miesiąc z odpisem bez nkup.
+# ---------------------------------------------------------------------
+
+
+def _podglad_naprawy(conn: sqlite3.Connection, srodek_id: int) -> uslugi_ksiegi.PlanNaprawyLimitu:
+    return uslugi_ksiegi.plan_naprawy_limitu_samochodu(conn, srodek_trwaly_id=srodek_id)
+
+
+def _zatwierdz_naprawe(conn: sqlite3.Connection, srodek_id: int, kod: str) -> uslugi_ksiegi.WynikNaprawyLimitu:
+    return uslugi_ksiegi.zatwierdz_naprawe_limitu_samochodu(
+        conn, kontekst=kontekst_testowy("naprawa nkup z limitu"), srodek_trwaly_id=srodek_id, kod=kod
+    )
+
+
+def _liczba_zdarzen(conn: sqlite3.Connection, operacja: str | None = None) -> int:
+    if operacja is None:
+        return conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+    return conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+
+
+def _dekrety_odpisow(conn: sqlite3.Connection, srodek_id: int) -> dict[str, int]:
+    return {
+        miesiac: dekret
+        for miesiac, dekret in conn.execute(
+            "SELECT miesiac, dekret_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)
+        ).fetchall()
+    }
+
+
+def test_naprawa_dwa_miesiace_bez_nkup_podglad_nic_nie_zapisuje_a_zatwierdzenie_dopisuje_dwa_wiersze(spolka) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    for miesiac in ("2027-02", "2027-03"):
+        _odpis_przed_napedem(conn, srodek_id, miesiac)
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    dekrety = _dekrety_odpisow(conn, srodek_id)
+    wierszy_przed = _liczba_roznic(conn)
+    zdarzen_przed = _liczba_zdarzen(conn)
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    assert _liczba_roznic(conn) == wierszy_przed
+    assert _liczba_zdarzen(conn) == zdarzen_przed
+    assert [(o.miesiac, o.nkup) for o in podglad.naprawy] == [
+        ("2027-02", Decimal("1250.00")),
+        ("2027-03", Decimal("1250.00")),
+    ]
+    assert f"2027-02, dekret nr {dekrety['2027-02']}: teraz brak nkup na dekrecie, po naprawie 1250,00 zł." in podglad.tekst
+    assert podglad.kod == _podglad_naprawy(conn, srodek_id).kod
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert wynik.usuniete == ()
+    assert [m for _, m, _ in wynik.dopisane] == ["2027-02", "2027-03"]
+    nkupy = _nkupy(conn, okres_id)
+    assert sorted((n.dekret_id, n.kwota) for n in nkupy) == sorted(
+        [(dekrety["2027-02"], Decimal("1250.00")), (dekrety["2027-03"], Decimal("1250.00"))]
+    )
+    assert {n.podstawa_prawna for n in nkupy} == {PODSTAWA_NKUP_LIMIT_ODPISU}
+    assert _liczba_roznic(conn) == 2
+    assert _liczba_zdarzen(conn, "naprawa_limitu_odpisu_samochodu") == 1
+    kolejny = _podglad_naprawy(conn, srodek_id)
+    assert kolejny.naprawy == ()
+    assert "--zatwierdz" not in kolejny.tekst
+
+
+def test_naprawa_wiersz_z_limitem_o_zlej_kwocie_zostaje_jednym_wierszem_z_wlasciwa_kwota(spolka) -> None:
+    # Na dekrecie lutego jest limit 1 000 zł, a należne 1 250 zł: jeden wiersz z limitem zastępuje się jednym właściwym.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    stary = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota="1000", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert [o.wpisane for o in podglad.naprawy] == [((stary, Decimal("1000")),)]
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert wynik.usuniete == (stary,)
+    assert [(n.kwota, n.dekret_id) for n in _nkupy(conn, okres_id)] == [(Decimal("1250.00"), dekret_id)]
+    assert _liczba_roznic(conn) == 1
+
+
+def test_naprawa_naleznie_zero_zdejmuje_wiersz_i_nic_nie_dopisuje(spolka) -> None:
+    # Elektryczny 200 000 zł: limit 225 000 zł nie jest przekroczony, więc cała rata 3 333,33 zł jest kosztem i nkup
+    # należy się w zerze. Wiersz z limitem 1 250 zł znika, a nic w jego miejsce nie wchodzi.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    stary = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota="1250", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert [(o.miesiac, o.nkup) for o in podglad.naprawy] == [(_MIESIAC, Decimal("0"))]
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert wynik.usuniete == (stary,)
+    assert wynik.dopisane == ()
+    assert _nkupy(conn, okres_id) == []
+
+
+def test_inny_tytul_zostaje_decyzja_czlowieka_a_naprawa_zapisuje_tylko_reszte(spolka, tmp_path) -> None:
+    # Luty: na dekrecie wpis z innym tytułem 200 zł, bo program nie wie, czy to ten sam limit innymi słowami.
+    # Marzec: sam odpis, więc nkup 1 250 zł do dopisania. Podgląd wymienia luty z powodem, zatwierdzenie zapisuje marzec.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    _odpis_przed_napedem(conn, srodek_id, "2027-03")
+    dekrety = _dekrety_odpisow(conn, srodek_id)
+    _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=dekrety[_MIESIAC], podstawa=_PODSTAWA_INNA, kwota="200,00")
+    wpis_id = conn.execute("SELECT id FROM roznica_podatkowa").fetchone()[0]
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    assert [o.miesiac for o in podglad.decyzje] == [_MIESIAC]
+    assert [(o.miesiac, o.nkup) for o in podglad.naprawy] == [("2027-03", Decimal("1250.00"))]
+    assert f"z innego tytułu 200,00 zł (wiersz nr {wpis_id})" in podglad.tekst
+    assert "Do decyzji człowieka, program ich nie rusza:" in podglad.tekst
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert wynik.usuniete == ()
+    assert [m for _, m, _ in wynik.dopisane] == ["2027-03"]
+    assert tuple(conn.execute("SELECT kwota_grosze, podstawa_prawna FROM roznica_podatkowa WHERE id = ?", (wpis_id,)).fetchone()) == (
+        20000,
+        _PODSTAWA_INNA,
+    )
+    assert _liczba_roznic(conn) == 2
+
+
+def test_okres_zamkniety_nie_jest_naprawiany_a_podglad_podaje_powod(spolka) -> None:
+    # Luty w zamkniętym okresie z limitem 1 000 zł przy należnych 1 250 zł: program nie zmienia ewidencji, podgląd
+    # mówi, że różnicę poprawia się poza programem. Zatwierdzenie bez niczego do naprawy odmawia i nic nie zapisuje.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    stary = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="1000", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    assert podglad.naprawy == ()
+    assert [o.miesiac for o in podglad.zamkniete] == [_MIESIAC]
+    assert "okres obrotowy „2027” jest zamknięty" in podglad.tekst
+    assert "--zatwierdz" not in podglad.tekst
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert blad.value.kod == "ksiegi.naprawa_pusta"
+    assert _liczba_roznic(conn) == 1
+    assert tuple(conn.execute("SELECT kwota_grosze FROM roznica_podatkowa WHERE id = ?", (stary,)).fetchone()) == (100000,)
+
+
+def test_stary_kod_po_zmianie_w_ewidencji_odmawia_bez_zapisu(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    for miesiac in ("2027-02", "2027-03"):
+        _odpis_przed_napedem(conn, srodek_id, miesiac)
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    podglad = _podglad_naprawy(conn, srodek_id)
+    # Ktoś dopisuje ręcznie wpis z innym tytułem na marcu, więc kod z podglądu nie pasuje do stanu.
+    _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=_dekrety_odpisow(conn, srodek_id)["2027-03"],
+        data="2027-03-31", podstawa=_PODSTAWA_INNA, kwota="200,00",
+    )
+    wierszy = _liczba_roznic(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert blad.value.kod == "ksiegi.naprawa_kod"
+    assert "pokaż podgląd jeszcze raz" in str(blad.value)
+    assert _liczba_roznic(conn) == wierszy
+    assert [n.podstawa_prawna for n in _nkupy(conn, okres_id)] == [_PODSTAWA_INNA]
+
+
+def test_blad_w_drugim_kroku_wycofuje_tez_usuniecie_pierwszego(spolka, monkeypatch) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    stary = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="1000", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    def awaria(*_args: object, **_kwargs: object) -> int:
+        raise RuntimeError("awaria w drugim kroku")
+
+    monkeypatch.setattr(uslugi_cit, "zapisz_nkup_bez_dra", awaria)
+    with pytest.raises(RuntimeError, match="awaria w drugim kroku"):
+        _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert [(n.id, n.kwota) for n in _nkupy(conn, okres_id)] == [(stary, Decimal("1000.00"))]
+    assert _liczba_zdarzen(conn, "naprawa_limitu_odpisu_samochodu") == 0
+
+
+def test_podglad_bez_napedu_odmawia_ze_wskazaniem_polecenia_napedu(spolka) -> None:
+    conn, _okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _podglad_naprawy(conn, srodek_id)
+    assert blad.value.kod == "ksiegi.naped_brak"
+    assert f"ksiegi amortyzacja samochod --srodek {srodek_id} --naped" in str(blad.value)
+
+
+def test_podglad_po_koncu_okresu_pokazuje_wskazowke_cit8(spolka_2025, monkeypatch) -> None:
+    conn, _, _, _ = spolka_2025
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=_ZAKUP_2025)
+    _odpis_przed_napedem(conn, srodek_id, "2026-01")
+    _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    assert "Okres obrotowy „2026” (do 31.12.2026) już się skończył" in podglad.tekst
+
+
+def test_cli_podglad_i_zatwierdzenie_kodem_z_wydruku(spolka_2025, capsys) -> None:
+    # Luty 2026 bez nkup, rata 200 000 × 0,20 / 12 = 3 333,33 zł, spalinowy 120 g/km: limit lit. c 100 000 zł,
+    # udział 0,5, koszt 1 666,67 zł, nkup 1 666,66 zł (jak w teście zdania z poleceniem).
+    conn, plik_config, _, okres_2026 = spolka_2025
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=date(2026, 1, 15))
+    _odpis_przed_napedem(conn, srodek_id, "2026-02")
+    _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+    capsys.readouterr()
+    polecenie = ["--config", str(plik_config), "ksiegi", "amortyzacja", "limit-samochodu", "--srodek", str(srodek_id)]
+
+    assert main(polecenie) == 0
+    podglad_wydruk = capsys.readouterr().out
+    assert "2026-02, dekret nr" in podglad_wydruk
+    kod = re.search(r"--zatwierdz ([0-9a-f]{12})`", podglad_wydruk)
+    assert kod is not None
+
+    assert main([*polecenie, "--zatwierdz", kod.group(1)]) == 0
+    assert "Dopisano nkup 1666,66 zł za 2026-02" in capsys.readouterr().out
+    assert [(n.kwota, n.podstawa_prawna) for n in _nkupy(conn, okres_2026)] == [
+        (Decimal("1666.66"), PODSTAWA_NKUP_LIMIT_ODPISU)
+    ]
+
+    assert main(polecenie) == 0
+    assert "--zatwierdz" not in capsys.readouterr().out
+
+
+def test_dwa_wiersze_z_limitem_na_jednym_dekrecie_zastepuje_je_jeden_nkup(spolka) -> None:
+    # Elektryczny 300 000 zł, rata luty 5 000 zł, udział 225 000 / 300 000 = 0,75, koszt 3 750 zł, nkup 1 250 zł.
+    # Na dekrecie są dwa wpisy z limitem, 600 zł i 300 zł, razem 900 zł: za mało. Naprawa zdejmuje oba i dopisuje jeden.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    stary_1 = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota="600", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    stary_2 = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota="300", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert [(o.miesiac, o.nkup) for o in podglad.naprawy] == [(_MIESIAC, Decimal("1250.00"))]
+    assert f"z limitu 900,00 zł (wiersze nr {stary_1}, {stary_2})" in podglad.tekst
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert sorted(wynik.usuniete) == sorted([stary_1, stary_2])
+    assert [(n.dekret_id, n.kwota) for n in _nkupy(conn, okres_id)] == [(dekret_id, Decimal("1250.00"))]
+    assert _liczba_roznic(conn) == 1
+
+
+def test_okres_zamkniety_miedzy_podgladem_a_zatwierdzeniem_odmawia_bez_zapisu(spolka) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert [o.miesiac for o in podglad.naprawy] == [_MIESIAC]
+    wierszy_przed = _liczba_roznic(conn)
+
+    _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert blad.value.kod == "ksiegi.naprawa_pusta"
+    assert "Nic nie zapisano." in str(blad.value)
+    assert _liczba_roznic(conn) == wierszy_przed
+
+
+def test_odpis_stornowany_po_podgladzie_odmawia_zatwierdzenia_bez_zapisu(spolka) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert [o.miesiac for o in podglad.naprawy] == [_MIESIAC]
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu lutego"),
+        dekret_id=_dekret_odpisu(conn, srodek_id),
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="storno odpisu lutego",
+    )
+    wierszy_przed = _liczba_roznic(conn)
+
+    assert _podglad_naprawy(conn, srodek_id).naprawy == ()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert blad.value.kod == "ksiegi.naprawa_pusta"
+    assert _liczba_roznic(conn) == wierszy_przed
+    assert _nkupy(conn, okres_id) == []
+
+
+def test_naprawa_pomija_miesiac_z_odpisem_na_stornowanym_dekrecie(spolka) -> None:
+    # Odpisy lutego i marca bez nkup. Storno lutego zdejmuje jego wiersz odpisu, a wersja 0.1.0 tego wiersza nie zdejmowała,
+    # więc wiersz wstawiamy z powrotem wprost. Plan nie wymienia lutego w żadnej grupie, a marzec jest naprawiany.
+    # Marzec: rata 300 000 × 0,20 / 12 = 5 000 zł; elektryczny, limit 225 000 zł: udział 225 000 / 300 000 = 0,75,
+    # koszt 5 000 × 0,75 = 3 750 zł, nkup 5 000 − 3 750 = 1 250 zł.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    for miesiac in (_MIESIAC, "2027-03"):
+        _odpis_przed_napedem(conn, srodek_id, miesiac)
+    dekrety = _dekrety_odpisow(conn, srodek_id)
+    wiersz_0_1_0 = conn.execute(
+        "SELECT srodek_trwaly_id, miesiac, kwota, dekret_id FROM odpis_amortyzacyjny WHERE dekret_id = ?",
+        (dekrety[_MIESIAC],),
+    ).fetchone()
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu lutego"),
+        dekret_id=dekrety[_MIESIAC],
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="storno odpisu lutego",
+    )
+    assert _dekrety_odpisow(conn, srodek_id) == {"2027-03": dekrety["2027-03"]}
+    conn.execute(
+        "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota, dekret_id) VALUES (?, ?, ?, ?)",
+        tuple(wiersz_0_1_0),
+    )
+    conn.commit()
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+
+    assert [o.miesiac for o in podglad.naprawy] == ["2027-03"]
+    assert podglad.decyzje == ()
+    assert podglad.zamkniete == ()
+    assert podglad.bez_reguly == ()
+    assert podglad.reczne == ()
+    assert "2027-02" not in podglad.tekst
+    assert [(o.miesiac, o.nkup) for o in podglad.naprawy] == [("2027-03", Decimal("1250.00"))]
+
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+
+    assert wynik.usuniete == ()
+    assert [(miesiac, kwota) for _, miesiac, kwota in wynik.dopisane] == [("2027-03", Decimal("1250.00"))]
+    assert [(n.dekret_id, n.kwota) for n in _nkupy(conn, okres_id)] == [(dekrety["2027-03"], Decimal("1250.00"))]
+    assert _liczba_roznic(conn) == 1
+
+
+@pytest.mark.parametrize(("kst", "osobowy"), [(_KST_SERWER, None), ("745", 0)])
+def test_naprawa_odmawia_wprost_dla_skladnika_nieosobowego_bez_rady_o_napedzie(spolka, kst: str, osobowy: int | None) -> None:
+    # Komputer (KŚT 491) i samochód KŚT 745 z odpowiedzią „nieosobowy” nie są samochodem osobowym. Podgląd odmawia
+    # wprost i nie radzi wpisać napędu, bo napęd nie ma tu znaczenia.
+    conn, _okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=kst, wartosc="200000", stawka="0.20")
+    if osobowy is not None:
+        conn.execute("UPDATE srodek_trwaly SET samochod_osobowy = ? WHERE id = ?", (osobowy, srodek_id))
+        conn.commit()
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _podglad_naprawy(conn, srodek_id)
+    assert blad.value.kod == "ksiegi.nie_samochod_osobowy"
+    assert "nie jest samochodem osobowym" in str(blad.value)
+    assert "--naped" not in str(blad.value)
+
+
+# ---------------------------------------------------------------------
+# Ręczny nkup bez numeru dekretu: w okresie z odpisem samochodu program wymaga jawnej odpowiedzi
+# ---------------------------------------------------------------------
+
+
+def _dane_po_roznicy(conn: sqlite3.Connection, roznica_id: int) -> dict[str, object]:
+    """Dane wpisu dziennika zdarzeń dla jednej korekty. Brak klucza znaczy, że nikt nie potwierdzał innego kosztu."""
+    wiersz = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'zapis_roznicy_podatkowej' AND encja_id = ?",
+        (roznica_id,),
+    ).fetchone()
+    return json.loads(wiersz[0])
+
+
+def test_nkup_z_limitu_bez_dekretu_odmawia_bez_odpisu_w_okresie(spolka, tmp_path) -> None:
+    # Podstawa limitu bez numeru dekretu odmawia: program nie wie, którego odpisu dotyczy limit. Stan okresu tu nie gra roli.
+    conn, okres_id = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None)
+    assert blad.value.kod == "cit.roznica"
+    assert "podaj jego numer (`--dekret`)" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_nkup_z_limitu_bez_dekretu_odmawia_takze_z_potwierdzeniem_i_przy_odpisie(spolka, tmp_path) -> None:
+    # Potwierdzenie innego kosztu nie omija odmowy o numer dekretu: podstawa limitu zostaje bez dekretu niezapisana.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    for inny in (False, True):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, inny_koszt=inny)
+        assert "podaj jego numer (`--dekret`)" in str(blad.value)
+        assert _liczba_roznic(conn) == 0
+
+
+def test_inny_nkup_bez_dekretu_w_okresie_z_odpisem_pyta_i_nic_nie_zapisuje(spolka, tmp_path) -> None:
+    # Odpis lutego 2027 jest w okresie. Nkup bez numeru dekretu z innym tytułem nie jest rozstrzygany po opisie:
+    # odmowa podaje numer dekretu odpisu z miesiącem, a liczba wierszy zostaje na zero.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    assert _liczba_roznic(conn) == 0
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_INNA)
+    assert blad.value.kod == "cit.roznica"
+    komunikat = str(blad.value)
+    assert f"nr {dekret_id} ({_MIESIAC}, Składnik testowy)" in komunikat
+    assert "podaj numer dekretu odpisu" in komunikat
+    assert TEKST_POTWIERDZENIA_INNEGO_KOSZTU in komunikat
+    assert _liczba_roznic(conn) == 0
+
+
+@pytest.mark.parametrize(
+    ("data", "kolejnosc"),
+    [
+        # Ujęcie w czerwcu: najpierw odpis czerwca, potem najnowsze. Pięć pokazanych, zostają marzec i luty.
+        ("2027-06-30", ["2027-06", "2027-08", "2027-07", "2027-05", "2027-04"]),
+        # Ujęcie w lutym: najpierw odpis lutego, potem najnowsze. Pięć pokazanych, zostają kwiecień i marzec.
+        ("2027-02-28", ["2027-02", "2027-08", "2027-07", "2027-06", "2027-05"]),
+    ],
+)
+def test_pytanie_o_odpisy_wymienia_najpierw_miesiac_ujecia_potem_najnowsze(
+    spolka, tmp_path, data: str, kolejnosc: list[str]
+) -> None:
+    # Siedem odpisów (luty–sierpień 2027). Odmowa wymienia najwyżej pięć dekretów z miesiącem i nazwą składnika,
+    # a resztę liczbą z podaniem miejsca w programie.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    for miesiac in ("2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07", "2027-08"):
+        _odpis_przed_napedem(conn, srodek_id, miesiac)
+    dekrety = {
+        str(r[0]): int(r[1])
+        for r in conn.execute(
+            "SELECT miesiac, dekret_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)
+        ).fetchall()
+    }
+    assert len(dekrety) == 7
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+            data=data,
+        )
+    pokazane = "; ".join(f"nr {dekrety[m]} ({m}, Składnik testowy)" for m in kolejnosc)
+    assert f"{pokazane} i jeszcze 2. " in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_bez_odpisu_w_okresie_nkup_bez_dekretu_zapisuje_sie_bez_pytania(spolka, tmp_path) -> None:
+    # Okres bez odpisu samochodu: wpis z innym tytułem zapisuje się bez pytania i bez śladu potwierdzenia w dzienniku.
+    conn, okres_id = spolka
+    wpis_id = _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU)
+    assert _liczba_roznic(conn) == 1
+    assert "potwierdzenie_innego_kosztu" not in _dane_po_roznicy(conn, wpis_id)
+    # Potwierdzenie też przechodzi: w okresie bez odpisu nie ma pytania, a wola człowieka zostaje w dzienniku.
+    potwierdzony_id = _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        kwota="200,00", inny_koszt=True,
+    )
+    assert _liczba_roznic(conn) == 2
+    assert _dane_po_roznicy(conn, potwierdzony_id)["potwierdzenie_innego_kosztu"] is True
+
+
+def test_potwierdzenie_innego_kosztu_zapisuje_dokladnie_jeden_wiersz_bez_dekretu(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    assert _liczba_roznic(conn) == 0
+    wpis_id = _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        kwota="200,00", inny_koszt=True
+    )
+    assert _liczba_roznic(conn) == 1
+    wiersz = tuple(conn.execute("SELECT id, dekret_id, rodzaj, kwota_grosze FROM roznica_podatkowa").fetchone())
+    assert wiersz == (wpis_id, None, "nkup", 20000)
+    assert _dane_po_roznicy(conn, wpis_id)["potwierdzenie_innego_kosztu"] is True
+
+
+def test_limit_z_numerem_dekretu_wchodzi_obok_potwierdzonego_innego_kosztu(spolka, tmp_path) -> None:
+    # Po potwierdzeniu inny koszt zostaje, a limit z numerem dekretu wchodzi obok: dwa wiersze, każdy z własnym skutkiem.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    inne_id = _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        kwota="200,00", inny_koszt=True
+    )
+    limit_id = _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id))
+    assert _liczba_roznic(conn) == 2
+    assert "potwierdzenie_innego_kosztu" in _dane_po_roznicy(conn, inne_id)
+    assert "potwierdzenie_innego_kosztu" not in _dane_po_roznicy(conn, limit_id)
+
+
+def test_numer_dekretu_razem_z_potwierdzeniem_odmawia_bez_wiersza(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id),
+            podstawa=_PODSTAWA_INNA, inny_koszt=True,
+        )
+    assert blad.value.kod == "cit.roznica"
+    assert "wykluczaj" in str(blad.value)
+    assert "odznacz pole „To inny koszt niż limit odpisu samochodu”" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_potwierdzenie_przy_innym_rodzaju_i_przy_dra_odmawia_bez_wiersza(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_id, dekret_id=None, rodzaj="koszt_podatkowy_spoza_ksiag",
+            podstawa="podstawa testowa", inny_koszt=True,
+        )
+    assert "wyłącznie ręcznego nkup bez DRA" in str(blad.value)
+    assert "odznacz pole „To inny koszt niż limit odpisu samochodu”" in str(blad.value)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_INNA,
+            inny_koszt=True, dra="2027-01",
+        )
+    assert "wyłącznie ręcznego nkup bez DRA" in str(blad.value)
+    assert "odznacz pole „To inny koszt niż limit odpisu samochodu”" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_nkup_z_numerem_zwyklego_dekretu_odmawia_bez_wiersza(spolka, tmp_path) -> None:
+    # Dekret zwykłego zakupu w tym samym okresie, w którym jest odpis: numer nkup ma wskazywać odpis samochodu osobowego,
+    # więc zwykły dekret odmawia. Dzięki temu literówka w numerze nie omija kontroli dubla.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    zwykly_id = uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("zwykły zakup"),
+        data_operacji=date(2027, 3, 10),
+        data_zaksiegowania=date(2027, 3, 10),
+        opis="Dekret zwykłego zakupu",
+        pozycje=[
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("1000")),
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000")),
+        ],
+    )
+    assert zwykly_id != _dekret_odpisu(conn, srodek_id)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _reczna_korekta(
+            tmp_path, conn, okres_id=okres_id, dekret_id=zwykly_id, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU,
+        )
+    assert blad.value.kod == "cit.roznica"
+    assert f"Dekret nr {zwykly_id} nie jest odpisem samochodu osobowego" in str(blad.value)
+    assert _liczba_roznic(conn) == 0
+
+
+def test_stornowany_odpis_nie_wymusza_pytania(spolka, tmp_path) -> None:
+    # Odpis lutego, potem jego storno: dekret stornowany i storno nie są odpisem w okresie, więc nkup bez dekretu wchodzi.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu lutego"),
+        dekret_id=_dekret_odpisu(conn, srodek_id),
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="storno odpisu lutego",
+    )
+    _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=_PODSTAWA_INNA)
+    assert _liczba_roznic(conn) == 1
+
+
+def test_automatyczny_odpis_i_leasing_w_okresie_z_odpisem_zapisuja_bez_pytania(spolka, tmp_path) -> None:
+    # Napęd znany przed odpisem: nkup z limitu ujmuje się sam przy księgowaniu, a leasing z danymi idzie bez pytania.
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis lutego"), srodek_trwaly_id=srodek_id, miesiac=_MIESIAC
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis marca"), srodek_trwaly_id=srodek_id, miesiac="2027-03"
+    )
+    assert [r.kwota for r in _nkupy(conn, okres_id)] == [Decimal("1250.00"), Decimal("1250.00")]
+    uslugi_cit.ujmij_nkup_samochodu(
+        conn, kontekst=kontekst_testowy("leasing"), okres_id=okres_id, data_ujecia=_DZIEN,
+        rodzaj="leasing", kwota=Decimal("4000"), opis="Leasing samochodu",
+        naped="elektryczny", emisja_co2=None, wartosc_samochodu=Decimal("300000"),
+        czesc_objeta_limitem=Decimal("3000"),
+    )
+    # Leasing: udział 225 000 / 300 000 = 0,75, opłata 4 000 zł minus koszt (3 000 × 0,75 + 1 000) = 750 zł nkup.
+    assert sorted(r.kwota for r in _nkupy(conn, okres_id)) == [Decimal("750.00"), Decimal("1250.00"), Decimal("1250.00")]
+
+
+def test_cli_potwierdzenie_innego_kosztu_zapisuje_wiersz_a_bez_flagi_odmawia(spolka, tmp_path, capsys) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    conn.commit()
+    polecenie = [
+        "--config", str(tmp_path / "spolka" / "config.toml"), "cit", "roznica", "dodaj",
+        "--okres", str(okres_id), "--data", "2027-02-28", "--rodzaj", "nkup", "--kwota", "200,00",
+        "--opis", "Mandat zaksięgowany w kosztach", "--podstawa-prawna", _PODSTAWA_INNA,
+    ]
+    assert main(polecenie) == 1
+    assert "ODMOWA" in capsys.readouterr().out
+    assert _liczba_roznic(conn) == 0
+    assert main([*polecenie, "--inny-koszt-niz-limit-samochodu"]) == 0
+    assert _liczba_roznic(conn) == 1
+
+
+# ---------------------------------------------------------------------
+# Ręczny nkup bez dekretu obok nkup z limitu odpisu
+# ---------------------------------------------------------------------
+
+_OPIS_RECZNY = "Nadwyżka ponad limit wpisana ręcznie"
+
+
+def _reczny_nkup_bez_dekretu(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    okres_id: int,
+    *,
+    data: str = "2027-02-28",
+    kwota: str = "1250,00",
+    inny_koszt: bool = False,
+    podstawa: str = _PODSTAWA_INNA,
+    opis: str = _OPIS_RECZNY,
+) -> int:
+    """Ręczny nkup bez numeru dekretu tą samą drogą, którą wołają CLI, okno i strona."""
+    return _reczna_korekta(
+        tmp_path, conn, okres_id=okres_id, dekret_id=None, podstawa=podstawa, data=data,
+        kwota=kwota, inny_koszt=inny_koszt, opis=opis,
+    )
+
+
+def _wpisz_reczny_nkup_bez_kontroli(conn: sqlite3.Connection, okres_id: int, *, data: date = _DZIEN_ODPISU) -> int:
+    """Ręczny nkup 1 250 zł zapisany wprost przez usługę, z pominięciem `sprawdz_dekret_reczny`. Taki wiersz bez dekretu
+    istnieje w bazie obok odpisu i naprawa ma go wskazać, więc test wpisuje go tą drogą."""
+    return uslugi_cit.zapisz_roznice(
+        conn, kontekst=kontekst_testowy("ręczny nkup bez kontroli"), okres_id=okres_id, data_ujecia=data,
+        rodzaj="nkup", kwota=Decimal("1250.00"), opis=_OPIS_RECZNY, podstawa_prawna=_PODSTAWA_INNA,
+    )
+
+
+def _odpis_miesiaca(conn: sqlite3.Connection, srodek_id: int, miesiac: str = _MIESIAC) -> uslugi_ksiegi.WynikOdpisu:
+    return uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy(f"odpis {miesiac}"), srodek_trwaly_id=srodek_id, miesiac=miesiac
+    )
+
+
+def test_odpis_po_recznym_nkupie_bez_dekretu_ostrzega_wierszem(spolka, tmp_path) -> None:
+    # Nadwyżka 1 250 zł wpisana ręcznie bez dekretu, zanim odpis przyszedł. Odpis dopisuje tę samą kwotę z dekretem,
+    # więc wynik wskazuje wiersz ręczny, żeby człowiek zdecydował, czy to ta sama nadwyżka.
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    wpis_id = _reczny_nkup_bez_dekretu(conn, tmp_path, okres_id)
+    wynik = _odpis_miesiaca(conn, srodek_id)
+    assert [r.kwota for r in _nkupy(conn, okres_id) if r.dekret_id is not None] == [Decimal("1250.00")]
+    assert wynik.ostrzezenie == (
+        "W tym okresie jest ręczny koszt niepodatkowy bez numeru dekretu: "
+        f"wiersz nr {wpis_id} (28.02.2027, 1250,00 zł, {_OPIS_RECZNY}). "
+        "Jeżeli to ta sama nadwyżka ponad limit samochodu, usuń go "
+        f"(`cit roznica usun --id {wpis_id}`); w oknie i na stronie to samo w ewidencji różnic. "
+        "Jeżeli to inny koszt, usuń ten wiersz i wpisz go ponownie bez numeru dekretu: "
+        "potwierdź to flagą `--inny-koszt-niz-limit-samochodu` (w oknie i na stronie pole „To inny koszt niż limit "
+        "odpisu samochodu”); wtedy program przestanie go wymieniać."
+    )
+
+
+def test_kazdy_odpis_z_nkupem_w_okresie_niesie_ostrzezenie(spolka, tmp_path) -> None:
+    # Przy księgowaniu kilku miesięcy każdy odpis z nkup z limitu dostaje ostrzeżenie, bo ręczny wiersz stoi w tym samym okresie.
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    wpis_id = _reczny_nkup_bez_dekretu(conn, tmp_path, okres_id)
+    for miesiac in (_MIESIAC, "2027-03"):
+        wynik = _odpis_miesiaca(conn, srodek_id, miesiac)
+        assert wynik.ostrzezenie is not None
+        assert f"wiersz nr {wpis_id} (28.02.2027, " in wynik.ostrzezenie
+
+
+def test_cli_ksieguj_odpis_wypisuje_ostrzezenie(spolka, tmp_path, capsys) -> None:
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    wpis_id = _reczny_nkup_bez_dekretu(conn, tmp_path, okres_id)
+    conn.commit()
+    polecenie = [
+        "--config", str(tmp_path / "spolka" / "config.toml"), "ksiegi", "amortyzacja", "ksieguj",
+        "--srodek", str(srodek_id), "--miesiac", _MIESIAC,
+    ]
+    assert main(polecenie) == 0
+    wyjscie = capsys.readouterr().out
+    assert f"OSTRZEŻENIE: W tym okresie jest ręczny koszt niepodatkowy bez numeru dekretu: wiersz nr {wpis_id} " in wyjscie
+
+
+def test_nkup_z_potwierdzeniem_innego_kosztu_nie_ostrzega(spolka, tmp_path) -> None:
+    # Po odpisie lutego w okresie jest odpis, więc ręczny nkup wymaga potwierdzenia innego kosztu. Potwierdzony wiersz
+    # to decyzja człowieka, nie nadwyżka odpisu, więc odpis marca go nie wymienia.
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    _odpis_miesiaca(conn, srodek_id)
+    _reczny_nkup_bez_dekretu(
+        conn, tmp_path, okres_id, data="2027-03-15", inny_koszt=True, podstawa=_PODSTAWA_MANDAT, opis=_OPIS_MANDATU
+    )
+    wynik = _odpis_miesiaca(conn, srodek_id, "2027-03")
+    assert wynik.ostrzezenie is None
+    assert len(_nkupy(conn, okres_id)) == 3
+
+
+def test_nkup_z_leasingu_i_uzywania_nie_ostrzega(spolka) -> None:
+    # Leasing i używanie to automat programu z danych człowieka: ich podstawa jest stała, więc nie są ręczne.
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    uslugi_cit.ujmij_nkup_samochodu(
+        conn, kontekst=kontekst_testowy("leasing"), okres_id=okres_id, data_ujecia=_DZIEN,
+        rodzaj="leasing", kwota=Decimal("4000"), opis="Leasing samochodu",
+        naped="elektryczny", emisja_co2=None, wartosc_samochodu=Decimal("300000"),
+        czesc_objeta_limitem=Decimal("3000"),
+    )
+    uslugi_cit.ujmij_nkup_samochodu(
+        conn, kontekst=kontekst_testowy("używanie"), okres_id=okres_id, data_ujecia=_DZIEN,
+        rodzaj="uzywanie", kwota=Decimal("1000"), opis="Paliwo samochodu służbowego i prywatnego",
+    )
+    assert len(_nkupy(conn, okres_id)) == 2
+    wynik = _odpis_miesiaca(conn, srodek_id)
+    assert wynik.ostrzezenie is None
+
+
+def test_nkup_powiazany_z_dra_nie_ostrzega(spolka) -> None:
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    wpis_id = uslugi_cit.zapisz_roznice(
+        conn, kontekst=kontekst_testowy("składki płatnika"), okres_id=okres_id, data_ujecia=_DZIEN_ODPISU,
+        rodzaj="nkup", kwota=Decimal("1250.00"), opis="Składki płatnika za styczeń", podstawa_prawna=_PODSTAWA_INNA,
+    )
+    # Wiązanie z DRA zapisuje się w `nkup_dra` razem z wierszem; tu odtwarzamy sam wynik tego wiązania.
+    conn.execute("INSERT INTO nkup_dra (roznica_id, dra_okres) VALUES (?, ?)", (wpis_id, "2027-01"))
+    conn.commit()
+    wynik = _odpis_miesiaca(conn, srodek_id)
+    assert wynik.ostrzezenie is None
+
+
+def test_nkup_z_innego_okresu_nie_ostrzega_odpisu_w_biezacym(spolka_2025, tmp_path) -> None:
+    conn, _plik, okres_2025, okres_2026 = spolka_2025
+    srodek_id = _samochod(
+        conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None, data_przyjecia=date(2026, 1, 15)
+    )
+    _wpisz_reczny_nkup_bez_kontroli(conn, okres_2025, data=date(2025, 6, 30))
+    assert len(uslugi_cit.reczne_nkupy_bez_dekretu(conn, okres_id=okres_2025)) == 1
+    assert uslugi_cit.reczne_nkupy_bez_dekretu(conn, okres_id=okres_2026) == ()
+    wynik = _odpis_miesiaca(conn, srodek_id, "2026-02")
+    assert wynik.ostrzezenie is None
+
+
+def test_odpis_bez_nadwyzki_nie_ostrzega(spolka, tmp_path) -> None:
+    # Wartość 90 000 zł mieści się w limicie, więc nkup z limitu nie powstaje i ostrzeżenia nie ma.
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="90000", stawka="0.20", naped="elektryczny", co2=None)
+    _reczny_nkup_bez_dekretu(conn, tmp_path, okres_id)
+    wynik = _odpis_miesiaca(conn, srodek_id)
+    assert wynik.ostrzezenie is None
+    assert [r.dekret_id is not None for r in _nkupy(conn, okres_id)] == [False]
+
+
+def test_ostrzezenie_wymienia_najwyzej_piec_wierszy_a_reszte_liczba(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    wpisy = [
+        _reczny_nkup_bez_dekretu(conn, tmp_path, okres_id, data=f"2027-02-{dzien:02d}", kwota="10,00")
+        for dzien in range(1, 8)
+    ]
+    wynik = _odpis_miesiaca(conn, srodek_id)
+    assert wynik.ostrzezenie is not None
+    assert wynik.ostrzezenie.startswith("W tym okresie są ręczne koszty niepodatkowe bez numeru dekretu: ")
+    # Od najnowszego: dni 7..3 w zdaniu, dni 1 i 2 zostają liczbą z miejscem w `cit roznica lista`.
+    for wpis_id in wpisy[2:]:
+        assert f"wiersz nr {wpis_id} (" in wynik.ostrzezenie
+    for wpis_id in wpisy[:2]:
+        assert f"wiersz nr {wpis_id} (" not in wynik.ostrzezenie
+    assert f"pozostałe starsze, których jest 2, zobaczysz w `cit roznica lista --okres {okres_id}`" in wynik.ostrzezenie
+    assert "`cit roznica usun --id" in wynik.ostrzezenie
+
+
+def test_naprawa_po_napedzie_wskazuje_reczny_wiersz_przed_zatwierdzeniem(spolka) -> None:
+    # Odpis lutego przed napędem nie ma nkup. Ręczna nadwyżka bez dekretu w tym samym okresie ma być wskazana przy
+    # zdaniu po napędzie i w podglądzie naprawy, ale program jej nie rusza.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    wpis_id = _wpisz_reczny_nkup_bez_kontroli(conn, okres_id)
+    zdanie = uslugi_ksiegi.ustaw_dane_samochodu(
+        conn, kontekst=kontekst_testowy("dane samochodu"), srodek_trwaly_id=srodek_id,
+        emisja_co2=None, naped="elektryczny",
+    )
+    wiersz = f"wiersz nr {wpis_id} (28.02.2027, 1250,00 zł, {_OPIS_RECZNY})"
+    assert zdanie is not None
+    assert wiersz in zdanie
+    assert "sprawdź przed zatwierdzeniem" in zdanie
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert podglad.naprawy
+    assert wiersz in podglad.tekst
+    assert "sprawdź przed zatwierdzeniem" in podglad.tekst
+
+
+def test_zdanie_po_napedzie_bez_recznego_wiersza_nie_pyta_o_sprawdzenie(spolka) -> None:
+    conn, _okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    zdanie = uslugi_ksiegi.ustaw_dane_samochodu(
+        conn, kontekst=kontekst_testowy("dane samochodu"), srodek_trwaly_id=srodek_id,
+        emisja_co2=None, naped="elektryczny",
+    )
+    assert zdanie is not None and "sprawdź przed zatwierdzeniem" not in zdanie
+
+
+def test_reczny_wiersz_dopisany_po_podgladzie_uniewaznia_kod(spolka) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        conn, kontekst=kontekst_testowy("dane samochodu"), srodek_trwaly_id=srodek_id,
+        emisja_co2=None, naped="elektryczny",
+    )
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert podglad.naprawy and podglad.reczne == ()
+    _wpisz_reczny_nkup_bez_kontroli(conn, okres_id)
+    assert _podglad_naprawy(conn, srodek_id).kod != podglad.kod
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert blad.value.kod == "ksiegi.naprawa_kod"
+    # Odmowa nic nie zapisuje: w ewidencji zostaje tylko ręczny wiersz, bez nkup z dekretem odpisu.
+    assert _liczba_roznic(conn) == 1
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa WHERE dekret_id IS NOT NULL").fetchone()[0] == 0
+
+
+def test_reczny_wiersz_nie_blokuje_zatwierdzenia_podgladu_bez_zmian(spolka) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    wpis_id = _wpisz_reczny_nkup_bez_kontroli(conn, okres_id)
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        conn, kontekst=kontekst_testowy("dane samochodu"), srodek_trwaly_id=srodek_id,
+        emisja_co2=None, naped="elektryczny",
+    )
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert podglad.reczne and podglad.reczne[0].roznica_id == wpis_id
+    wynik = _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert [kwota for _, _, kwota in wynik.dopisane] == [Decimal("1250.00")]
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa WHERE id = ?", (wpis_id,)).fetchone()[0] == 1
+
+
+def test_reczny_wiersz_na_stornowanym_dekrecie_liczy_sie_jak_bez_dekretu(spolka) -> None:
+    # Ręczny nkup z innym tytułem wpisany na dekret odpisu: dopóki dekret jest zatwierdzony, wiersz ma dekret i nie jest
+    # wymieniany. Storno dekretu zdejmuje tylko nkup z limitu, więc ręczny wiersz zostaje i wraca jako ręczny.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    wpis_id = uslugi_cit.zapisz_roznice(
+        conn, kontekst=kontekst_testowy("nkup na dekrecie odpisu"), okres_id=okres_id, data_ujecia=_DZIEN_ODPISU,
+        rodzaj="nkup", kwota=Decimal("1250.00"), opis=_OPIS_RECZNY, podstawa_prawna=_PODSTAWA_INNA, dekret_id=dekret_id,
+    )
+    assert uslugi_cit.reczne_nkupy_bez_dekretu(conn, okres_id=okres_id) == ()
+    uslugi_ksiegi.stornuj_dekret(
+        conn, kontekst=kontekst_testowy("storno odpisu lutego"), dekret_id=dekret_id,
+        data_zaksiegowania=date(2027, 3, 1), opis="storno odpisu lutego",
+    )
+    assert [r.roznica_id for r in uslugi_cit.reczne_nkupy_bez_dekretu(conn, okres_id=okres_id)] == [wpis_id]
+
+
+def test_reczny_wiersz_powiazany_z_ulga_na_zle_dlugi_nie_wchodzi_do_ostrzezenia(spolka) -> None:
+    # Wiersz z ulgi na złe długi ma swój tytuł w `zly_dlug_cit`, więc nie jest ręcznym nkup, choć nie ma dekretu.
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    wpis_id = _wpisz_reczny_nkup_bez_kontroli(conn, okres_id)
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO zly_dlug_cit (rozrachunek_id, etap, roznica_id, data_ujecia, podstawa_grosze, granica_rozliczenia_id)"
+        " VALUES (1, 'dzien_90', ?, '2027-02-28', 150000, 0)",
+        (wpis_id,),
+    )
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = ON")
+    assert uslugi_cit.reczne_nkupy_bez_dekretu(conn, okres_id=okres_id) == ()
+    assert _odpis_miesiaca(conn, srodek_id).ostrzezenie is None
+
+
+def test_szesc_wierszy_pokazuje_najnowszy_a_najstarszy_zostaje_liczba(spolka, tmp_path) -> None:
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    wpisy = [
+        _reczny_nkup_bez_dekretu(conn, tmp_path, okres_id, data=f"2027-02-{dzien:02d}", kwota="10,00")
+        for dzien in range(1, 7)
+    ]
+    wynik = _odpis_miesiaca(conn, srodek_id)
+    assert wynik.ostrzezenie is not None
+    assert f"wiersz nr {wpisy[-1]} (" in wynik.ostrzezenie
+    assert f"wiersz nr {wpisy[0]} (" not in wynik.ostrzezenie
+    assert "pozostałe starsze, których jest 1, zobaczysz w `cit roznica lista --okres" in wynik.ostrzezenie
+
+
+def test_okres_tylko_z_decyzja_wymienia_reczny_wiersz_bez_slowa_o_naprawie(spolka) -> None:
+    # Odpis z nkup i innym tytułem na dekrecie czeka na decyzję człowieka, więc nie ma naprawy. Ręczny wiersz w tym
+    # okresie idzie do podglądu i do kodu, a zdanie nie mówi o dopisywaniu przez naprawę.
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    _odpis_miesiaca(conn, srodek_id)
+    uslugi_cit.zapisz_roznice(
+        conn, kontekst=kontekst_testowy("inny tytul na dekrecie odpisu"), okres_id=okres_id, data_ujecia=_DZIEN_ODPISU,
+        rodzaj="nkup", kwota=Decimal("833.33"), opis="Inny koszt na dekrecie", podstawa_prawna=_PODSTAWA_INNA,
+        dekret_id=_dekret_odpisu(conn, srodek_id),
+    )
+    przed = _podglad_naprawy(conn, srodek_id)
+    assert przed.decyzje and not przed.naprawy and przed.reczne == ()
+    wpis_id = _wpisz_reczny_nkup_bez_kontroli(conn, okres_id)
+    po = _podglad_naprawy(conn, srodek_id)
+    assert [r.roznica_id for r in po.reczne] == [wpis_id]
+    assert po.kod != przed.kod
+    assert "W okresie z decyzją człowieka jest ręczny koszt bez numeru dekretu" in po.tekst
+    assert "dopisuje" not in po.tekst
+
+
+def test_naprawa_do_zera_wskazuje_reczny_wiersz_do_usuniecia(spolka) -> None:
+    # Składnik 120 000 zł, spalinowy 120 g/km: limit 100 000 zł daje nkup na odpisie lutego. Zmiana na elektryczny
+    # (limit 225 000 zł) zeruje nkup, więc naprawa nic nie dopisuje, a ręczny wiersz z tą nadwyżką trzeba usunąć.
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="120000", stawka="0.20", naped="spalinowy", co2=120)
+    _odpis_miesiaca(conn, srodek_id)
+    assert len(_nkupy(conn, okres_id)) == 1 and _nkupy(conn, okres_id)[0].kwota > 0
+    wpis_id = _wpisz_reczny_nkup_bez_kontroli(conn, okres_id)
+    zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    assert zdanie is not None
+    assert "Po naprawie nadwyżki nie ma" in zdanie
+    assert f"`cit roznica usun --id {wpis_id}`" in zdanie
+    assert "pokaż podgląd jeszcze raz" in zdanie
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert podglad.naprawy and sum(o.nkup for o in podglad.naprawy) == 0
+
+
+def test_cli_srodki_trwale_odpis_wypisuje_ostrzezenie_dla_spolki(spolka, tmp_path, capsys) -> None:
+    conn, okres_id = spolka
+    srodek_id = _samochod(conn, wartosc="300000", stawka="0.20", naped="elektryczny", co2=None)
+    wpis_id = _wpisz_reczny_nkup_bez_kontroli(conn, okres_id)
+    conn.commit()
+    polecenie = [
+        "--config", str(tmp_path / "spolka" / "config.toml"), "srodki-trwale", "odpis",
+        "--id", str(srodek_id), "--miesiac", _MIESIAC,
+    ]
+    assert main(polecenie) == 0
+    wyjscie = capsys.readouterr().out
+    assert "Zaksięgowano odpis amortyzacyjny" in wyjscie
+    assert f"OSTRZEŻENIE: W tym okresie jest ręczny koszt niepodatkowy bez numeru dekretu: wiersz nr {wpis_id} " in wyjscie

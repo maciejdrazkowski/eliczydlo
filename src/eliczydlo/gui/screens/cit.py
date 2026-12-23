@@ -694,6 +694,11 @@ class EkranCit(QWidget):
         self._pole_roznica_podstawa = QLineEdit()
         self._pole_dekret_odpisu = QLineEdit()
         self._pole_dekret_odpisu.setPlaceholderText("np. 123 (tylko nkup z odpisu samochodu)")
+        self._potwierdzenie_inny_koszt = PoleWyboruZawijane("To inny koszt niż limit odpisu samochodu")
+        self._potwierdzenie_inny_koszt.setToolTip(
+            "Nkup bez numeru dekretu w okresie z odpisem samochodu osobowego: zaznacz, gdy to inny koszt. "
+            "Z numerem dekretu odpisu pole zostaje puste, bo wpis jest wtedy limitem."
+        )
         self._pola_korekty = (
             self._pole_roznica_data,
             self._pole_roznica_kwota,
@@ -750,6 +755,7 @@ class EkranCit(QWidget):
         karta.uklad.addLayout(wiersz_rodzaj)
         karta.uklad.addLayout(wiersz_dane)
         karta.uklad.addLayout(wiersz_opis)
+        karta.dodaj(self._potwierdzenie_inny_koszt)
         karta.uklad.addLayout(wiersz_przycisk)
         karta.dodaj(self._etykieta_roznica_stan)
         return karta
@@ -772,6 +778,10 @@ class EkranCit(QWidget):
         okres = self._okres_roznice_id is not None
         self._pole_dra.setEnabled(rodzaj == "nkup")
         self._pole_dekret_odpisu.setEnabled(rodzaj == "nkup")
+        self._potwierdzenie_inny_koszt.setVisible(rodzaj == "nkup")
+        if rodzaj != "nkup":
+            # Schowane pole nie może zostać zaznaczone, bo usługa odmówiłaby potwierdzenia przy innym rodzaju.
+            self._potwierdzenie_inny_koszt.setChecked(False)
         pola = [self._pole_roznica_data, self._pole_roznica_kwota, self._pole_roznica_opis, self._pole_roznica_podstawa]
         wypelnione = all(pole.text().strip() for pole in pola)
         self._przycisk_dodaj_roznice.setEnabled(okres and rodzaj is not None and wypelnione)
@@ -869,6 +879,7 @@ class EkranCit(QWidget):
             charakter=str(self._wybor_charakteru.currentData() or "") or None,
             rok_ujecia_w_ksiegach=int(rok_tekst) if rok_tekst else None,
             dekret_id=dekret_id,
+            inny_koszt_niz_limit_samochodu=self._potwierdzenie_inny_koszt.isChecked(),
         )
         self._kontekst.wyslij(
             self._watek, _POL_ROZNICA_DODAJ, polecenie, opis=f"Korekta dochodu: {rodzaj}"
@@ -887,6 +898,7 @@ class EkranCit(QWidget):
             pole.clear()
         self._wybor_rodzaju.setCurrentIndex(0)
         self._wybor_charakteru.setCurrentIndex(0)
+        self._potwierdzenie_inny_koszt.setChecked(False)
         self._ustaw_stan_korekty()
         self.odswiez_roznice()
 
@@ -1491,6 +1503,7 @@ class EkranCit(QWidget):
             pole.clear()
         self._wybor_rodzaju.setCurrentIndex(0)
         self._wybor_charakteru.setCurrentIndex(0)
+        self._potwierdzenie_inny_koszt.setChecked(False)
         self._wiersze_roznic = ()
         self._ustaw_stan_korekty()
         self._ustaw_stan_usuwania()

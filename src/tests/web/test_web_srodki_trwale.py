@@ -16,6 +16,7 @@ MUTACJA-DOWOD: w `web/trasy/srodki_trwale.py::zaksieguj_odpis`
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from datetime import UTC, date, datetime
@@ -31,11 +32,14 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU
+from tests.conftest import kontekst_testowy
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.dane_faktur import wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web import dane_testowe
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
+from tests.web.test_web_cit import _okres_i_kartoteka
 
 TOKEN = "token-srodka-0123456789abcdef"
 
@@ -734,6 +738,134 @@ def test_zapis_napedu_dla_745_z_kategoria_przechodzi(klient, konto, zegar, ustaw
     assert "Zapisano napęd elektryczny i emisję CO2 samochodu." in odp.text
     naped = baza_ksiegowa.execute("SELECT naped_samochodu FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()[0]
     assert naped == "elektryczny"
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_naprawa_limitu_nie_pokazuje_sie_bez_napedu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Samochód bez napędu nie ma planu naprawy: usługa odmawia podglądu, a karta nie pokazuje sekcji ani formularza.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Samochód bez napędu", kst="741", stawka="20")
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    assert "naglowek-naprawa" not in strona
+    assert 'action="/srodki-trwale/naprawa-limitu"' not in strona
+
+
+def _kod_i_token_naprawy(strona: str) -> tuple[str, str]:
+    """Kod planu i jednorazowy token formularza zatwierdzenia z karty składnika (wartości z formularza, nie z tekstu)."""
+    sekcja = strona[strona.index('action="/srodki-trwale/naprawa-limitu"') :]
+    kod = re.search(r'name="kod" value="([0-9a-f]{12})"', sekcja)
+    token = re.search(r'name="token_operacji" value="([^"]+)"', sekcja)
+    assert kod is not None and token is not None, strona
+    return kod.group(1), token.group(1)
+
+
+def _skladnik_z_odpisem_bez_nkup(ustawienia, conn) -> int:
+    """KŚT 741 za 300 000 zł, stawka 20 %: napęd elektryczny i odpis kwietnia z nkup, a nkup usuwa się wprost, żeby
+    odpis został sprzed limitu. Ręcznie: rata 300 000 × 0,20 / 12 = 5 000 zł; udział 225 000 / 300 000 = 0,75; koszt
+    3 750 zł; nkup 1 250 zł. Napęd wpisuje dopiero test, tak jak strona."""
+    _okres_i_kartoteka(ustawienia, conn)
+    srodek = _przyjmij(ustawienia, conn, nazwa="Samochód elektryczny", kst="741", wartosc="300000", stawka="20")
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn, kontekst=kontekst_testowy("stawka bilansowa"), srodek_trwaly_id=srodek, stawka=Decimal("0.20")
+    )
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        conn, kontekst=kontekst_testowy("dane samochodu"), srodek_trwaly_id=srodek, emisja_co2=None, naped="elektryczny"
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst_testowy("odpis"), srodek_trwaly_id=srodek, miesiac=f"{ROK}-04"
+    )
+    conn.execute(
+        "UPDATE srodek_trwaly SET naped_samochodu = NULL, emisja_co2 = NULL, samochod_osobowy = NULL WHERE id = ?",
+        (srodek,),
+    )
+    conn.execute("DELETE FROM roznica_podatkowa WHERE rodzaj = 'nkup'")
+    conn.commit()
+    return srodek
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("zatwierdz_naprawe_limitu_samochodu")
+def test_naprawa_limitu_stary_kod_odmawia_bez_zapisu_i_pokazuje_swiezy_podglad(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    csrf = zaloguj(klient, zegar)
+    srodek = _skladnik_z_odpisem_bez_nkup(ustawienia, baza_ksiegowa)
+    naped = klient.post(
+        "/srodki-trwale/samochod",
+        data=_dane(csrf, token="token-samochodu-naprawa-0123456789", id=str(srodek), naped="elektryczny", emisja_co2=""),
+    )
+    assert naped.status_code == 200, naped.text
+    kod_swiezy, _ = _kod_i_token_naprawy(naped.text)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa")
+
+    odp = klient.post(
+        "/srodki-trwale/naprawa-limitu",
+        data=_dane(csrf, token="token-naprawa-stary-0123456789", id=str(srodek), kod="000000000000"),
+    )
+
+    assert odp.status_code == 409
+    tekst = html.unescape(odp.text)
+    assert "Stan zmienił się od podglądu" in tekst
+    assert "ksiegi.naprawa_kod" not in tekst
+    assert "Nic nie zapisano" in tekst
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa") == przed
+    # Odmowa pokazuje świeży podgląd: kod w formularzu to ten z aktualnego stanu, nie ze starego wysłania.
+    assert _kod_i_token_naprawy(odp.text)[0] == kod_swiezy
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("zatwierdz_naprawe_limitu_samochodu")
+def test_naprawa_limitu_zatwierdzona_ze_strony_zapisuje_nkup_raz(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    csrf = zaloguj(klient, zegar)
+    srodek = _skladnik_z_odpisem_bez_nkup(ustawienia, baza_ksiegowa)
+    naped = klient.post(
+        "/srodki-trwale/samochod",
+        data=_dane(csrf, token="token-samochodu-naprawa-0123456789", id=str(srodek), naped="elektryczny", emisja_co2=""),
+    )
+    assert naped.status_code == 200, naped.text
+    kod, token = _kod_i_token_naprawy(klient.get(f"/srodki-trwale?id={srodek}").text)
+    dane = _dane(csrf, token=token, id=str(srodek), kod=kod)
+
+    odp = klient.post("/srodki-trwale/naprawa-limitu", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert f"Dopisano nkup 1250,00 zł za {ROK}-04" in html.unescape(odp.text)
+    dekret = baza_ksiegowa.execute(
+        "SELECT dekret_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek,)
+    ).fetchone()[0]
+    nkupy = baza_ksiegowa.execute(
+        "SELECT kwota_grosze, dekret_id, podstawa_prawna FROM roznica_podatkowa WHERE rodzaj = 'nkup'"
+    ).fetchall()
+    # Ręcznie: 1 250,00 zł to 125000 groszy na dekrecie odpisu, z podstawą limitu.
+    assert [tuple(n) for n in nkupy] == [(125000, dekret, PODSTAWA_NKUP_LIMIT_ODPISU)]
+
+    # Ten sam formularz z tym samym tokenem to powtórka wyniku, a nie drugi zapis.
+    powtorka = klient.post("/srodki-trwale/naprawa-limitu", data=dane)
+
+    assert powtorka.status_code == 200, powtorka.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_naprawa_limitu_w_kpir_nie_ma_sekcji_a_trasa_odmawia(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    csrf = zaloguj(klient, zegar)
+    _remanent_poczatkowy(baza_ksiegowa)
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Laptop KPiR")
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    assert "naglowek-naprawa" not in strona
+
+    odp = klient.post(
+        "/srodki-trwale/naprawa-limitu",
+        data=_dane(csrf, token="token-naprawa-kpir-0123456789", id=str(srodek), kod="000000000000"),
+    )
+
+    assert odp.status_code == 409
+    assert "ksiąg handlowych" in html.unescape(odp.text)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa") == 0
 
 
 def test_pole_przychodu_nie_ma_wstepnej_kwoty(klient, konto, zegar, ustawienia, baza_ksiegowa):

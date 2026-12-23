@@ -18,6 +18,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from PySide6.QtWidgets import QDialog, QMessageBox, QWidget
@@ -30,6 +31,8 @@ from eliczydlo.gui.screens.srodki_trwale import (
     _POL_LISTA_DO_NIE_SRODEK,
     _POL_LISTA_FAKTUR,
     _POL_LISTA_WPISOW_ZBYCIA,
+    _POL_NAPRAWA_PODGLAD,
+    _POL_NAPRAWA_ZATWIERDZ,
     _POL_NIE_SRODEK,
     _POL_PLAN,
     _POL_PRZYJMIJ,
@@ -41,6 +44,7 @@ from eliczydlo.gui.screens.srodki_trwale import (
     EkranSrodkiTrwale,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.ksiegi.amortyzacja import WynikOdpisu as WynikOdpisuKsiegi
 from eliczydlo.uslugi.kpir import WynikOdpisu
 
 NIP_A = "1111111111"
@@ -194,6 +198,8 @@ _ZAJMUJACE_EKRAN = (
     _POL_JPK_ST,
     _POL_ZMIEN_STAWKE,
     _POL_SAMOCHOD,
+    _POL_NAPRAWA_PODGLAD,
+    _POL_NAPRAWA_ZATWIERDZ,
 )
 
 
@@ -225,3 +231,26 @@ def test_storno_odpisu_po_sukcesie_zdejmuje_zaslone(ekran, watek, okna):
     assert ekran._zaslona.isHidden()
     assert ekran._przycisk_przyjmij.isEnabled() is True
     assert okna == [("information", "Storno odpisu zapisane: Storno zapisane. Wpis w księdze: kpir_wpis id=17.")]
+
+
+def test_odpis_z_ostrzezeniem_pokazuje_ostrzezenie_w_oknie(ekran, watek, okna):
+    # Odpis z nkup z limitu, przy którym w okresie stoi ręczny nkup bez dekretu: okno pokazuje ostrzeżenie jako uwagę,
+    # a nie zwykłe potwierdzenie, więc człowiek go przeczyta.
+    tekst = "W tym okresie jest ręczny koszt niepodatkowy bez numeru dekretu: wiersz nr 7 (28.02.2027, 1250,00 zł, Mandat)."
+    ekran._ustaw_zajety(True)
+    ekran._kontekst.wyslij(watek, _POL_ZAKSIEGUJ_ODPIS, lambda *a, **k: None, opis="odpis w locie")
+
+    watek.wynik_gotowy.emit(
+        _POL_ZAKSIEGUJ_ODPIS,
+        WynikOdpisuKsiegi(
+            odpis_id=1, dekret_id=3, srodek_trwaly_id=1, miesiac="2027-02",
+            kwota=Decimal("1250.00"), konto_umorzenia="070", ostrzezenie=tekst,
+        ),
+    )
+
+    assert ekran._zaslona.isHidden()
+    assert len(okna) == 1
+    rodzaj, komunikat = okna[0]
+    assert rodzaj == "warning"
+    assert komunikat.startswith("Zaksięgowano odpis, sprawdź ostrzeżenie: ")
+    assert tekst in komunikat

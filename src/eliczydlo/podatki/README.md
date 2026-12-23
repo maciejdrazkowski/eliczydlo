@@ -29,8 +29,18 @@ Polecenie `cit samochod nkup` (`--rodzaj leasing` albo `uzywanie`) liczy nkup ty
 
 Napęd i emisję CO2 wpisujesz w karcie środka (okno: „Dane samochodu…”) albo
 poleceniem `ksiegi amortyzacja samochod --srodek ID --naped ... --emisja-co2 ...`.
+Odpisy zaksięgowane przed takim wpisem albo po jego zmianie poprawia się poleceniem
+`ksiegi amortyzacja limit-samochodu --srodek ID`: bez `--zatwierdz` pokazuje podgląd, a z kodem z podglądu zapisuje wszystkie
+poprawki naraz. Okres z innym tytułem na dekrecie odpisu i okres zamknięty program zostawia człowiekowi.
 Samochód spalinowy bez emisji dostaje odmowę: limit zależy od emisji, a program
 nie zgaduje jej z dokumentu. Leasing bez danych też jest odmawiany, bez wiersza.
+
+Ręczny nkup (`cit roznica dodaj --rodzaj nkup`) bez `--dekret` i bez `--dra`: podstawa z limitem odpisu bez numeru
+dekretu jest odmową. W okresie z odpisem samochodu osobowego program pyta wprost: koszt ponad limit podajesz z
+numerem dekretu odpisu, inny koszt potwierdzasz flagą `--inny-koszt-niz-limit-samochodu`, która trafia do dziennika
+zdarzeń wpisu. Numer dekretu wskazuje wyłącznie dekret odpisu samochodu osobowego; zwykły dekret odmawia. Odmowa
+podaje najwyżej pięć dekretów odpisów z miesiącem i nazwą składnika, najpierw z miesiąca daty ujęcia; resztę widać na karcie
+składnika w ekranie „Środki trwałe” i w „Dzienniku”. Bez odpisu w okresie potwierdzenie też jest przyjmowane i zapisywane w dzienniku.
 
 ## Ulga na złe długi (art. 18f CIT)
 

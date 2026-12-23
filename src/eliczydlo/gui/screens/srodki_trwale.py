@@ -21,7 +21,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
 
     QDialog,
@@ -44,6 +43,7 @@ from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_srodki_trwale import (
+    NaprawaLimituDialog,
     PlanOdpisowDialog,
     PrzyjmijSrodekDialog,
     UzupelnijDaneJpkStDialog,
@@ -51,6 +51,7 @@ from eliczydlo.gui.dialogi_srodki_trwale import (
     ZaksiegujOdpisDialog,
     ZbadzSkladnikDialog,
     WyposazenieDialog,
+    TekstDoOdczytuDialog,
     ZmienStawkeDialog,
 )
 from eliczydlo.gui.model_srodki_trwale import ModelSrodkiTrwale
@@ -82,6 +83,8 @@ _POL_LISTA_WPISOW_ZBYCIA = "srodki_trwale_wpisy_faktur_do_zbycia"
 _POL_JPK_ST = "srodki_trwale_jpk_st"
 _POL_ZMIEN_STAWKE = "srodki_trwale_zmien_stawke"
 _POL_SAMOCHOD = "srodki_trwale_samochod"
+_POL_NAPRAWA_PODGLAD = "srodki_trwale_naprawa_podglad"
+_POL_NAPRAWA_ZATWIERDZ = "srodki_trwale_naprawa_zatwierdz"
 _POL_EKSPORT = "srodki_trwale_eksport"
 
 
@@ -211,6 +214,13 @@ class EkranSrodkiTrwale(QWidget):
         # Napęd i CO2 czyta tylko tor ksiąg handlowych (`uslugi.ksiegi`). W KPiR odpis liczy kategoria z
         # przyjęcia, więc przycisk w JDG zapisywałby dane, których odpis nie używa.
         self._przycisk_samochod.setVisible(prowadzi_ksiegi_handlowe(self._cfg))
+        # Naprawa nkup z limitu odpisów samochodu to ten sam tor co „Dane samochodu…”: liczy ją usługa spółki.
+        self._przycisk_naprawa = QPushButton("Napraw limit samochodu…")
+        self._przycisk_naprawa.setEnabled(False)
+        self._przycisk_naprawa.setToolTip(
+            "Podgląd nkup z limitu odpisów samochodu. Zatwierdzenie zapisuje ten sam plan, o ile stan się nie zmieni."
+        )
+        self._przycisk_naprawa.setVisible(prowadzi_ksiegi_handlowe(self._cfg))
         self._przycisk_jpk_st = QPushButton("Uzupełnij metadane JPK_ST…")
         self._przycisk_jpk_st.setEnabled(False)
         # Zakup z flagą środka, który był towarem: zamyka pozycję skrzynki.
@@ -230,6 +240,7 @@ class EkranSrodkiTrwale(QWidget):
         pasek.addWidget(self._przycisk_stawka)
         pasek.addWidget(self._przycisk_zbadz)
         pasek.addWidget(self._przycisk_samochod)
+        pasek.addWidget(self._przycisk_naprawa)
         pasek.addWidget(self._przycisk_jpk_st)
         pasek.addWidget(self._przycisk_nie_srodek)
         pasek.addWidget(self._przycisk_eksport)
@@ -276,6 +287,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_stawka.clicked.connect(self._zmien_stawke)
         self._przycisk_zbadz.clicked.connect(self._zbadz_skladnik)
         self._przycisk_samochod.clicked.connect(self._ustaw_dane_samochodu)
+        self._przycisk_naprawa.clicked.connect(self._pokaz_naprawe_limitu)
         self._przycisk_jpk_st.clicked.connect(self._uzupelnij_jpk_st)
         self._przycisk_nie_srodek.clicked.connect(self._oznacz_nie_srodek)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
@@ -302,6 +314,8 @@ class EkranSrodkiTrwale(QWidget):
         router.zarejestruj(_POL_EKSPORT, self._blad)
         router.zarejestruj(_POL_ZMIEN_STAWKE, self._blad)
         router.zarejestruj(_POL_SAMOCHOD, self._blad)
+        router.zarejestruj(_POL_NAPRAWA_PODGLAD, self._blad)
+        router.zarejestruj(_POL_NAPRAWA_ZATWIERDZ, self._blad)
 
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_srodki_trwale)
@@ -319,6 +333,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_storno.setEnabled(wiersz is not None)
         self._przycisk_stawka.setEnabled(wiersz is not None)
         self._przycisk_samochod.setEnabled(wiersz is not None)
+        self._przycisk_naprawa.setEnabled(wiersz is not None)
         # „Zbądź" wyłączony Z POWODEM, gdy składnik jest już zbyty —
         # `zbadz_skladnik` i tak by odmówił (`KpirError`, kod `kpir.zbycie_niemozliwe`,
         # ewidencja nie zna cofania), ale bramka widoczna PRZED
@@ -416,7 +431,14 @@ class EkranSrodkiTrwale(QWidget):
             self.odswiez()
         elif id_polecenia == _POL_ZAKSIEGUJ_ODPIS:
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "Zaksięgowano odpis", _slad_odpisu(wynik))
+            # Wynik toru KPiR nie ma nkup z limitu, więc nie niesie pola `ostrzezenie` (tylko wynik ksiąg je ma).
+            ostrzezenie = getattr(wynik, "ostrzezenie", None)
+            if ostrzezenie:
+                QMessageBox.warning(
+                    self, "Zaksięgowano odpis, sprawdź ostrzeżenie", f"{_slad_odpisu(wynik)}\n\n{ostrzezenie}"
+                )
+            else:
+                QMessageBox.information(self, "Zaksięgowano odpis", _slad_odpisu(wynik))
             self.odswiez()
         elif id_polecenia == _POL_STORNUJ_ODPIS:
             self._ustaw_zajety(False)
@@ -438,9 +460,16 @@ class EkranSrodkiTrwale(QWidget):
             if isinstance(wynik, str):
                 # Zdanie z usługi: odpisy zaksięgowane przed napędem, których nadwyżka wymaga dopisania.
                 komunikat = f"{komunikat} {wynik}"
-            okno = QMessageBox(QMessageBox.Icon.Information, "Dane samochodu", komunikat, QMessageBox.StandardButton.Ok, self)
-            okno.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            okno.exec()
+            TekstDoOdczytuDialog("Dane samochodu", komunikat, parent=self).exec()
+        elif id_polecenia == _POL_NAPRAWA_PODGLAD:
+            self._ustaw_zajety(False)
+            dialog_naprawy = NaprawaLimituDialog(wynik, parent=self)  # type: ignore[arg-type]
+            if dialog_naprawy.exec() == QDialog.DialogCode.Accepted:
+                self._zatwierdz_naprawe_limitu(wynik)
+        elif id_polecenia == _POL_NAPRAWA_ZATWIERDZ:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Naprawa limitu zapisana", wynik.tekst)  # type: ignore[attr-defined]
+            self.odswiez()
         elif id_polecenia == _POL_ZMIEN_STAWKE:
             self._ustaw_zajety(False)
             QMessageBox.information(
@@ -449,6 +478,30 @@ class EkranSrodkiTrwale(QWidget):
                 "Stawka na wskazany rok zapisana. Odpisy tego roku liczą się z nowej stawki.",
             )
             self.odswiez()
+
+    def _pokaz_naprawe_limitu(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_NAPRAWA_PODGLAD,
+            polecenia.plan_naprawy_limitu_samochodu,
+            srodek_trwaly_id=wiersz.id,
+        )
+
+    def _zatwierdz_naprawe_limitu(self, plan) -> None:
+        # Kod idzie z tego samego podglądu, który użytkownik przeczytał w dialogu.
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_NAPRAWA_ZATWIERDZ,
+            polecenia.zatwierdz_naprawe_limitu_samochodu,
+            srodek_trwaly_id=plan.srodek_trwaly_id,
+            kod=plan.kod,
+            opis=f"Naprawa limitu odpisów samochodu (składnik {plan.srodek_trwaly_id}), kod {plan.kod}",
+        )
 
     def _pokaz_wynik_zbycia(self, wynik: WynikZbyciaSkladnika) -> None:
         self._panel_eksportu.ustaw_pliki(wynik.eksport)
@@ -489,6 +542,8 @@ class EkranSrodkiTrwale(QWidget):
             _POL_JPK_ST,
             _POL_ZMIEN_STAWKE,
             _POL_SAMOCHOD,
+            _POL_NAPRAWA_PODGLAD,
+            _POL_NAPRAWA_ZATWIERDZ,
         ):
             self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
@@ -506,6 +561,7 @@ class EkranSrodkiTrwale(QWidget):
         )
         self._przycisk_jpk_st.setEnabled(not zajety and wiersz_zaznaczony)
         self._przycisk_samochod.setEnabled(not zajety and wiersz_zaznaczony)
+        self._przycisk_naprawa.setEnabled(not zajety and wiersz_zaznaczony)
         self._przycisk_odswiez.setEnabled(not zajety)
         # `_podmiot_zmieniony` woła `_ustaw_zajety(False)`
         # wprost (patrz wyżej) — zasłona schodzi tą samą drogą, bez

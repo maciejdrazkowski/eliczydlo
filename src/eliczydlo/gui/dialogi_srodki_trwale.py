@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QTableWidget,
+    QPlainTextEdit,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
@@ -65,6 +66,7 @@ from eliczydlo.kpir.srodki_trwale import (
     WpisFakturyDoZbycia,
 )
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi.ksiegi import PlanNaprawyLimitu
 
 
 #: Odpowiedź o KŚT 745 bez kategorii: samochód elektryczny, który nie jest osobowy. Ten sam tekst w przyjęciu i w uzupełnieniu.
@@ -340,6 +342,57 @@ class PlanOdpisowDialog(QDialog):
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
         przyciski.button(QDialogButtonBox.StandardButton.Ok).setProperty("rola", "glowny")
         przyciski.accepted.connect(self.accept)
+        uklad.addWidget(przyciski)
+
+
+class NaprawaLimituDialog(QDialog):
+    """Podgląd naprawy nkup z limitu samochodu: tekst planu z usługi, przewijany. Okno nic nie liczy. Zatwierdzenie
+    wysyła kod z tego podglądu; gdy naprawy nie ma, jest nieaktywne, a tekst podaje powód."""
+
+    def __init__(self, plan: PlanNaprawyLimitu, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.plan = plan
+        self.setWindowTitle(f"Napraw limit samochodu — składnik {plan.srodek_trwaly_id}")
+        self.setMinimumSize(640, 420)
+
+        self.tekst_planu = QPlainTextEdit()
+        self.tekst_planu.setReadOnly(True)
+        self.tekst_planu.setPlainText(plan.tekst)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        self.przycisk_zatwierdz = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        self.przycisk_zatwierdz.setText("Zatwierdź naprawę")
+        self.przycisk_zatwierdz.setProperty("rola", "glowny")
+        self.przycisk_zatwierdz.setEnabled(bool(plan.naprawy))
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self.tekst_planu)
+        uklad.addWidget(przyciski)
+
+
+class TekstDoOdczytuDialog(QDialog):
+    """Komunikat z tekstem do przeczytania i zaznaczenia. Pole tylko do odczytu przewija się, więc dłuższe zdanie
+    usługi mieści się w oknie 820 px."""
+
+    def __init__(self, tytul: str, tekst: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tytul)
+        self.setMinimumSize(640, 240)
+
+        pole = QPlainTextEdit()
+        pole.setReadOnly(True)
+        pole.setPlainText(tekst)
+
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        przyciski.accepted.connect(self.accept)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(pole)
         uklad.addWidget(przyciski)
 
 

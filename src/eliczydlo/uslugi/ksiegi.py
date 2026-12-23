@@ -22,12 +22,15 @@ decyduje, jak je pokazać.
 from __future__ import annotations
 
 import calendar
+import hashlib
+import json
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 from eliczydlo import __version__ as wersja_programu
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
@@ -60,7 +63,15 @@ from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji, WynikOdpisu
 from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.ksiega_glowna import KsiegaKonta
-from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU, OkresObrotowy, RodzajKonta, TypDowodu, TypSalda
+from eliczydlo.ksiegi.model import (
+    PODSTAWA_NKUP_LIMIT_ODPISU,
+    TEKST_POTWIERDZENIA_INNEGO_KOSZTU,
+    OkresObrotowy,
+    RecznyNkup,
+    RodzajKonta,
+    TypDowodu,
+    TypSalda,
+)
 from eliczydlo.ksiegi.obroty_salda import ZestawienieObrotowISald
 from eliczydlo.ksiegi.plan_kont import Konto
 from eliczydlo.ksiegi.polityka import (
@@ -159,6 +170,10 @@ __all__ = [
     "zapisz_zatrudnienie",
     "ustal_stawke_amortyzacji_bilansowej",
     "ustaw_dane_samochodu",
+    "plan_naprawy_limitu_samochodu",
+    "PlanNaprawyLimitu",
+    "WynikNaprawyLimitu",
+    "zatwierdz_naprawe_limitu_samochodu",
     "ustaw_konto_sprawozdania",
     "ustaw_znacznik_jpk_kr",
     "wiekowanie",
@@ -1312,7 +1327,8 @@ def zaksieguj_odpis_amortyzacyjny(
     Samochód osobowy: odpis podatkowy ponad limit z art. 16 ust. 1 pkt 4 CIT nie jest kosztem,
     więc jego nadwyżka trafia do ewidencji różnic jako nkup, w tej samej transakcji co dekret.
     Dane samochodu (napęd, emisja CO2) muszą być wpisane PRZED odpisem: brak danych odmawia,
-    zanim cokolwiek zapisze się w księgach."""
+    zanim cokolwiek zapisze się w księgach. Gdy nkup z limitu wychodzi większy od zera, wynik niesie ostrzeżenie
+    o ręcznych nkup bez numeru dekretu w tym okresie, bo to mogą być te same pieniądze dopisane drugi raz."""
     with operacja(conn, kontekst), transakcja(conn):
         samochod = _samochod_do_limitu(conn, srodek_trwaly_id, miesiac)
         klucz: str | None = None
@@ -1354,16 +1370,18 @@ def zaksieguj_odpis_amortyzacyjny(
             miesiac=miesiac,
             data_zaksiegowania=data_zaksiegowania,
         )
+        ostrzezenie: str | None = None
         if samochod is not None and klucz is not None and dzien is not None and okres is not None:
-            _ujmij_nkup_z_limitu_odpisu(
+            if _ujmij_nkup_z_limitu_odpisu(
                 conn,
                 wynik=wynik,
                 wartosc_samochodu=Decimal(str(samochod["wartosc_poczatkowa"])),
                 klucz=klucz,
                 dzien=dzien,
                 okres_id=okres.id,
-            )
-        return wynik
+            ):
+                ostrzezenie = _ostrzezenie_recznych_nkupow(conn, okres.id)
+        return replace(wynik, ostrzezenie=ostrzezenie)
 
 
 def _ostatni_dzien_miesiaca(miesiac: str) -> date:
@@ -1419,12 +1437,13 @@ def _ujmij_nkup_z_limitu_odpisu(
     klucz: str,
     dzien: date,
     okres_id: int,
-) -> None:
+) -> bool:
     """Nadwyżka odpisu podatkowego ponad limit trafia do ewidencji różnic jako nkup.
 
     Limit liczy się od odpisu PODATKOWEGO tego miesiąca (rata podatkowa), bo to ona jest
     kosztem w art. 16 ust. 1 pkt 4. Korekta bilansowa − podatkowa jest osobnym wpisem
-    (`korekty_amortyzacji`), więc ta sama kwota nie wchodzi do dochodu dwa razy."""
+    (`korekty_amortyzacji`), więc ta sama kwota nie wchodzi do dochodu dwa razy.
+    Zwraca `True`, gdy nkup został zapisany, a `False`, gdy nadwyżki nie ma."""
     nadwyzka = _nadwyzka_odpisu(
         conn,
         srodek_trwaly_id=wynik.srodek_trwaly_id,
@@ -1434,7 +1453,7 @@ def _ujmij_nkup_z_limitu_odpisu(
         dzien=dzien,
     )
     if nadwyzka.nkup <= Decimal("0"):
-        return
+        return False
     podatki_cit.zapisz_roznice(
         conn,
         okres_id=okres_id,
@@ -1449,6 +1468,140 @@ def _ujmij_nkup_z_limitu_odpisu(
         podstawa_prawna=PODSTAWA_NKUP_LIMIT_ODPISU,
         dekret_id=wynik.dekret_id,
     )
+    return True
+
+
+#: Ile ręcznych nkup bez dekretu zdanie wymienia z numerem, datą, kwotą i opisem. Reszta idzie liczbą,
+#: żeby zdanie nie rosło z każdym wierszem w okresie.
+_ILE_RECZNYCH_W_ZDANIU = 5
+
+
+def _opis_recznego(r: RecznyNkup) -> str:
+    return f"wiersz nr {r.roznica_id} ({r.data_ujecia:%d.%m.%Y}, {formatuj_kwote(r.kwota)} zł, {r.opis})"
+
+
+#: Droga dla innego kosztu: wiersz usuwa się i wpisuje ponownie z potwierdzeniem, a odczyt przestaje go wymieniać.
+_DROGA_INNEGO_KOSZTU = (
+    "Jeżeli to inny koszt, usuń ten wiersz i wpisz go ponownie bez numeru dekretu: "
+    f"{TEKST_POTWIERDZENIA_INNEGO_KOSZTU}; wtedy program przestanie go wymieniać."
+)
+
+
+def _pokazane_reczne(
+    reczne: tuple[RecznyNkup, ...],
+) -> tuple[tuple[RecznyNkup, ...], tuple[RecznyNkup, ...]]:
+    """Najnowsze wiersze do wymienienia i reszta. Odczyt zwraca je już od najnowszego."""
+    return reczne[:_ILE_RECZNYCH_W_ZDANIU], reczne[_ILE_RECZNYCH_W_ZDANIU:]
+
+
+def _usun_polecenie(pokazane: tuple[RecznyNkup, ...]) -> str:
+    """Wskazanie wiersza, który jest tą samą nadwyżką: jeden wiersz z numerem, kilka z numerem z listy."""
+    if len(pokazane) == 1:
+        return f"usuń go (`cit roznica usun --id {pokazane[0].roznica_id}`)"
+    return "usuń ten wiersz, który nią jest (`cit roznica usun --id NUMER`, gdzie NUMER to nr wiersza z listy)"
+
+
+def _reszta_reczne(reszta: tuple[RecznyNkup, ...]) -> str:
+    """Starsze wiersze, których nie ma w zdaniu: ich liczba i miejsce w `cit roznica lista` dla każdego okresu."""
+    if not reszta:
+        return ""
+    okresy = sorted({r.okres_id for r in reszta})
+    komendy = " albo ".join(f"`cit roznica lista --okres {okres}`" for okres in okresy)
+    return (
+        f"; pozostałe starsze, których jest {len(reszta)}, zobaczysz w {komendy} "
+        "albo w ewidencji różnic w oknie i na stronie"
+    )
+
+
+def _wymien_reczne(pokazane: tuple[RecznyNkup, ...], reszta: tuple[RecznyNkup, ...]) -> str:
+    return "; ".join(_opis_recznego(r) for r in pokazane) + _reszta_reczne(reszta)
+
+
+def _ostrzezenie_recznych_nkupow(conn: sqlite3.Connection, okres_id: int) -> str | None:
+    """Ostrzeżenie po odpisie z nkup z limitu: ręczne nkup bez dekretu w tym okresie, a `None`, gdy ich nie ma."""
+    # Import w ciele funkcji: `uslugi.cit` ciągnie `zdarzenia_podmiotu`, a ten łańcuch wraca do tego modułu.
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    reczne = uslugi_cit.reczne_nkupy_bez_dekretu(conn, okres_id=okres_id)
+    if not reczne:
+        return None
+    pokazane, reszta = _pokazane_reczne(reczne)
+    poczatek = (
+        "W tym okresie jest ręczny koszt niepodatkowy bez numeru dekretu"
+        if len(reczne) == 1
+        else "W tym okresie są ręczne koszty niepodatkowe bez numeru dekretu"
+    )
+    return (
+        f"{poczatek}: {_wymien_reczne(pokazane, reszta)}. "
+        f"Jeżeli to ta sama nadwyżka ponad limit samochodu, {_usun_polecenie(pokazane)}; "
+        "w oknie i na stronie to samo w ewidencji różnic. "
+        f"{_DROGA_INNEGO_KOSZTU}"
+    )
+
+
+def _zdanie_recznych_w_naprawie(reczne: tuple[RecznyNkup, ...], *, po_naprawie_zero: bool) -> str:
+    """Ręczne nkup w okresie odpisów do naprawy. Program ich nie usuwa: zdanie mówi, co sprawdzić przed
+    zatwierdzeniem. Gdy po naprawie nadwyżki nie ma, wiersz z tą nadwyżką zostaje do usunięcia."""
+    pokazane, reszta = _pokazane_reczne(reczne)
+    lista = _wymien_reczne(pokazane, reszta)
+    if len(reczne) == 1:
+        poczatek = f"W okresie naprawianych odpisów jest ręczny koszt bez numeru dekretu: {lista}."
+    else:
+        poczatek = f"W okresie naprawianych odpisów są ręczne koszty bez numeru dekretu: {lista}."
+    if po_naprawie_zero:
+        return (
+            f"{poczatek} Po naprawie nadwyżki nie ma, więc ręczny wiersz z tą nadwyżką trzeba usunąć. "
+            f"Jeżeli to ta sama nadwyżka, {_usun_polecenie(pokazane)} i pokaż podgląd jeszcze raz."
+        )
+    return (
+        f"{poczatek} Program ich nie usuwa: sprawdź przed zatwierdzeniem, czy to ta sama nadwyżka ponad limit samochodu. "
+        f"Jeżeli tak, {_usun_polecenie(pokazane)} i pokaż podgląd jeszcze raz. Jeżeli to inny koszt, nic nie zmieniaj."
+    )
+
+
+def _reczne_w_planie(
+    conn: sqlite3.Connection, naprawy: tuple[_OdpisPonadLimit, ...], decyzje: tuple[_OdpisPonadLimit, ...]
+) -> tuple[RecznyNkup, ...]:
+    """Ręczne nkup okresów z odpisami do naprawy i z decyzją człowieka, bez powtórek, od najnowszego. Plan i zdania
+    liczą je tą funkcją, więc kod podglądu zmienia się razem z nimi."""
+    # Import w ciele funkcji, jak w `_ostrzezenie_recznych_nkupow`.
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    okresy = dict.fromkeys(o.okres_id for o in (*naprawy, *decyzje))
+    wiersze = {
+        r.roznica_id: r for okres_id in okresy for r in uslugi_cit.reczne_nkupy_bez_dekretu(conn, okres_id=okres_id)
+    }
+    return tuple(sorted(wiersze.values(), key=lambda r: (r.data_ujecia, r.roznica_id), reverse=True))
+
+
+def _rozdziel_reczne(
+    reczne: tuple[RecznyNkup, ...], naprawy: tuple[_OdpisPonadLimit, ...], decyzje: tuple[_OdpisPonadLimit, ...]
+) -> tuple[tuple[RecznyNkup, ...], tuple[RecznyNkup, ...]]:
+    """Ręczne nkup przy okresach odpisów do naprawy oraz ręczne nkup tylko przy okresach z decyzją człowieka."""
+    okresy_naprawy = {o.okres_id for o in naprawy}
+    okresy_decyzji = {o.okres_id for o in decyzje} - okresy_naprawy
+    return (
+        tuple(r for r in reczne if r.okres_id in okresy_naprawy),
+        tuple(r for r in reczne if r.okres_id in okresy_decyzji),
+    )
+
+
+def _zdanie_recznych_w_decyzji(reczne: tuple[RecznyNkup, ...]) -> str:
+    """Ręczne nkup w okresie z odpisem czekającym na decyzję człowieka. Program ich nie rusza, a zdanie nie mówi o naprawie."""
+    pokazane, reszta = _pokazane_reczne(reczne)
+    lista = _wymien_reczne(pokazane, reszta)
+    if len(reczne) == 1:
+        poczatek = f"W okresie z decyzją człowieka jest ręczny koszt bez numeru dekretu: {lista}."
+    else:
+        poczatek = f"W okresie z decyzją człowieka są ręczne koszty bez numeru dekretu: {lista}."
+    return (
+        f"{poczatek} Program ich nie rusza. Jeżeli to ta sama nadwyżka ponad limit samochodu, "
+        f"{_usun_polecenie(pokazane)}. Jeżeli to inny koszt, nic nie zmieniaj."
+    )
+
+
+def _razem_nkup(naprawy: tuple[_OdpisPonadLimit, ...]) -> Decimal:
+    return sum((o.nkup for o in naprawy), Decimal("0"))
 
 
 @dataclass(frozen=True)
@@ -1506,7 +1659,8 @@ class _OdpisPonadLimit:
 
 @dataclass(frozen=True)
 class _PrzegladOdpisow:
-    """Odpisy bez nkup przed podaniem napędu: te z nadwyżką ponad limit oraz miesiące, za które reguły limitu w programie nie ma."""
+    """Odpisy z różnicą do naprawy: te z nadwyżką ponad limit (także z innym tytułem na dekrecie) oraz miesiące, za które
+    reguły limitu w programie nie ma."""
 
     ponad_limit: tuple[_OdpisPonadLimit, ...]
     bez_reguly: tuple[str, ...]
@@ -1569,14 +1723,14 @@ def przypis_formularza_napedu(conn: sqlite3.Connection, srodek_trwaly_id: int) -
 def _przeglad_odpisow(
     conn: sqlite3.Connection, *, srodek_trwaly_id: int, naped: str, emisja_co2: int | None
 ) -> _PrzegladOdpisow:
-    """Odpisy zaksięgowane przed podaniem napędu, bez nkup, z podziałem na te z nadwyżką ponad limit i te, za które
-    reguły limitu w programie nie ma.
+    """Odpisy z różnicą między nadwyżką ponad limit a nkup z limitu już zapisanym na dekrecie. Liczy je zapis napędu
+    i podgląd naprawy, więc obie drogi dają ten sam wynik.
 
-    Liczy tymi samymi funkcjami co zaksięgowanie odpisu, z napędu i emisji z polecenia (zapis jeszcze nie
-    nastąpił; plan i daty nie zależą od napędu). Porównuje nadwyżkę z sumą nkup z limitu już zapisanych na dekrecie
+    Liczy tymi samymi funkcjami co zaksięgowanie odpisu, z napędu i emisji podanych przez wołającego (przy zapisie
+    napędu jeszcze ich nie ma w bazie; plan i daty nie zależą od napędu). Porównuje nadwyżkę z sumą nkup z limitu już zapisanych na dekrecie
     odpisu: miesiąc, w którym obie są równe, pomija się, a inną sumę (także zerową przy innym napędzie) wymienia z
     wpisami do poprawienia. Wpis z innym tytułem na tym dekrecie nie pozwala pominąć miesiąca, bo trzeba go sprawdzić. Miesiąc bez reguły nie dostaje kwoty ani polecenia: program nie ma limitu za ten dzień, a gdy na dekrecie już jest wpis z limitem, miesiąc nie idzie też na listę bez reguły.
-    Miesiąc w kartotece CIT w ryczałcie też pomija się: nkup nie zmienia tam podatku. Odpisy bez dekretu (KPiR) nie
+    Miesiąc w kartotece CIT w ryczałcie też pomija się: nkup nie zmienia tam podatku. Wiersz odpisu na dekrecie stornowanym albo na stornie się pomija: po stornie odpisu nie ma go w księgach, a wiersz zostawiony przez starsze storno zablokowałby całą naprawę, bo zatwierdzenie odmawia transakcji z takim dekretem. Odpisy bez dekretu (KPiR) nie
     mają czego wiązać z nkup, więc tu ich nie ma."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
@@ -1585,8 +1739,10 @@ def _przeglad_odpisow(
     wartosc = Decimal(str(wiersz["wartosc_poczatkowa"]))
     klucz = podatki_cit.klucz_limitu_samochodu(naped, emisja_co2, date.fromisoformat(wiersz["data_przyjecia"]))
     odpisy = conn.execute(
-        "SELECT miesiac, dekret_id FROM odpis_amortyzacyjny "
-        "WHERE srodek_trwaly_id = ? AND dekret_id IS NOT NULL ORDER BY miesiac",
+        "SELECT o.miesiac, o.dekret_id FROM odpis_amortyzacyjny AS o "
+        "JOIN dekret AS d ON d.id = o.dekret_id "
+        "WHERE o.srodek_trwaly_id = ? AND o.dekret_id IS NOT NULL "
+        "AND d.status <> 'stornowany' AND d.storno_do_dekretu_id IS NULL ORDER BY o.miesiac",
         (srodek_trwaly_id,),
     ).fetchall()
     ponad: list[_OdpisPonadLimit] = []
@@ -1648,15 +1804,25 @@ def _przeglad_odpisow(
     return _PrzegladOdpisow(ponad_limit=tuple(ponad), bez_reguly=tuple(bez_reguly))
 
 
+def _opis_nkupu_odpisu(o: _OdpisPonadLimit, srodek_trwaly_id: int) -> str:
+    """Opis nkup z limitu na dekrecie odpisu: ten sam tekst w poleceniu ręcznym i w zapisie naprawy."""
+    return f"Odpis {o.miesiac} powyżej limitu samochodu osobowego (składnik {srodek_trwaly_id})"
+
+
+def _argumenty_nkupu_odpisu(o: _OdpisPonadLimit, srodek_trwaly_id: int, kwota: Decimal) -> str:
+    """Argumenty `cit roznica dodaj` z numerem dekretu odpisu, bez backticków: ten sam zapis w zdaniu i w poleceniu."""
+    return (
+        f"cit roznica dodaj --okres {o.okres_id} --data {o.dzien.isoformat()} --rodzaj nkup "
+        f"--kwota {formatuj_kwote(kwota)} --dekret {o.dekret_id} "
+        f'--opis "{_opis_nkupu_odpisu(o, srodek_trwaly_id)}" '
+        f'--podstawa-prawna "{PODSTAWA_NKUP_LIMIT_ODPISU}"'
+    )
+
+
 def _polecenie_nkupu_odpisu(o: _OdpisPonadLimit, srodek_trwaly_id: int, kwota: Decimal) -> str:
     """Polecenie `cit roznica dodaj` z numerem dekretu odpisu: storno odpisu zdejmuje wtedy ten nkup, a ponowne liczenie
     nie zgłosi miesiąca, który już go ma."""
-    return (
-        f"`cit roznica dodaj --okres {o.okres_id} --data {o.dzien.isoformat()} --rodzaj nkup "
-        f"--kwota {formatuj_kwote(kwota)} --dekret {o.dekret_id} "
-        f'--opis "Odpis {o.miesiac} powyżej limitu samochodu osobowego (składnik {srodek_trwaly_id})" '
-        f'--podstawa-prawna "{PODSTAWA_NKUP_LIMIT_ODPISU}"`.'
-    )
+    return f"`{_argumenty_nkupu_odpisu(o, srodek_trwaly_id, kwota)}`."
 
 
 def _wiersz(ids: list[int]) -> str:
@@ -1716,7 +1882,7 @@ def _zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id: int, o: _OdpisPonadLimit) 
         inny_koszt = (
             f"Jeżeli to inny koszt, usuń je poleceniami {_usun_polecenia(ids_wszystkie)}, "
             f"wpisz inny koszt {formatuj_kwote(z_innego)} zł ponownie bez numeru dekretu, "
-            f"potem dopisz {formatuj_kwote(o.nkup)} zł z limitu: {polecenie}."
+            f"{TEKST_POTWIERDZENIA_INNEGO_KOSZTU}, potem dopisz {formatuj_kwote(o.nkup)} zł z limitu: {polecenie}."
         )
     else:
         ids_z_limitem = [i for i, _ in o.wpisane]
@@ -1748,95 +1914,129 @@ def _zdanie_zamkniety_z_innym_tytulem(o: _OdpisPonadLimit) -> str:
     return f"{wstep}{ten_sam}{inny_koszt}{zamkniecie}"
 
 
-def _zdanie_odpisow(srodek_trwaly_id: int, przeglad: _PrzegladOdpisow) -> str | None:
-    """Gotowe zdanie dla okna, strony i CLI po zapisie napędu. Każdy miesiąc trafia do jednej z grup:
-    nowy nkup przy okresie otwartym daje kwotę i polecenie `cit roznica dodaj` z numerem dekretu; nkup już zapisany na
-    dekrecie (z limitem o innej kwocie niż wynika z napędu albo z innym tytułem) każe go usunąć i dopisać limit na nowo
-    (program nie poprawia wpisu sam, a dekret odpisu przyjmuje jeden nkup); nkup z innym tytułem opisuje się osobno,
-    z limitem i z innym tytułem, i każda droga zaczyna się od usunięcia wierszy z dekretem; okres zamknięty dostaje
-    kwotę bez polecenia, bo ewidencji w nim się nie zmienia, a różnicę z limitu podaje jako brakującą albo nadmiarową;
-    miesiąc bez reguły limitu daje samą nazwę miesiąca. Gdy koniec okresu już minął, dochodzi wskazówka o
-    korekcie CIT-8. `None`, gdy nie ma czego wymieniać."""
-    otwarte = [o for o in przeglad.ponad_limit if not o.zamkniety]
-    zamkniete = [o for o in przeglad.ponad_limit if o.zamkniety]
+def _podzial_odpisow(
+    przeglad: _PrzegladOdpisow,
+) -> tuple[tuple[_OdpisPonadLimit, ...], tuple[_OdpisPonadLimit, ...], tuple[_OdpisPonadLimit, ...]]:
+    """Odpisy z różnicą na trzy grupy: do naprawy programem (okres otwarty, na dekrecie tylko nkup z limitu), do decyzji
+    człowieka (okres otwarty, na dekrecie inny tytuł) i poza programem (okres zamknięty)."""
+    naprawy = tuple(o for o in przeglad.ponad_limit if not o.zamkniety and not o.inne)
+    decyzje = tuple(o for o in przeglad.ponad_limit if not o.zamkniety and o.inne)
+    zamkniete = tuple(o for o in przeglad.ponad_limit if o.zamkniety)
+    return naprawy, decyzje, zamkniete
+
+
+def _reczna_droga_naprawy(o: _OdpisPonadLimit, srodek_trwaly_id: int) -> str:
+    """Jeden miesiąc drogą ręczną: wiersze z limitu do usunięcia (numery, okno i strona oraz polecenia), potem nkup
+    z numerem dekretu i kwotą. Bez backticków, bo zdanie niesie tylko jedno polecenie do skopiowania."""
+    kroki: list[str] = []
+    if o.wpisane:
+        ids = [i for i, _ in o.wpisane]
+        usun = "; ".join(f"cit roznica usun --id {i}" for i in ids)
+        wiersze = ", ".join(f"{i} ({formatuj_kwote(kwota)} zł)" for i, kwota in o.wpisane)
+        prefiks = "wiersz nr " if len(ids) == 1 else "wiersze nr "
+        kroki.append(f"W oknie i na stronie: usuń {prefiks}{wiersze} z ewidencji różnic ({usun})")
+    if o.nkup > 0:
+        kroki.append(
+            f"dopisz nkup {formatuj_kwote(o.nkup)} zł na dekret nr {o.dekret_id} "
+            f"({_argumenty_nkupu_odpisu(o, srodek_trwaly_id, o.nkup)})"
+        )
+    return f"{o.miesiac}: " + ", potem ".join(kroki) + "."
+
+
+def _zdanie_naprawy(srodek_trwaly_id: int, naprawy: tuple[_OdpisPonadLimit, ...]) -> str:
+    """Miesiące z nkup do naprawy: kwoty, suma, polecenie naprawy jednym zatwierdzeniem, droga w oknie i na stronie
+    oraz droga ręczna z numerami wierszy, dekretami i kwotami. Zdanie nic nie zapisuje."""
+    miesiace = ", ".join(f"{o.miesiac} ({formatuj_kwote(o.nkup)} zł)" for o in naprawy)
+    razem = _razem_nkup(naprawy)
+    reczna = "; ".join(_reczna_droga_naprawy(o, srodek_trwaly_id) for o in naprawy)
+    if razem == 0:
+        wstep = (
+            f"Odpisy za {miesiace}: według napędu nadwyżki ponad limit samochodu osobowego nie ma, "
+            "a ewidencja jeszcze ją pokazuje."
+        )
+    else:
+        wstep = (
+            f"Odpisy za {miesiace}: według napędu nadwyżka ponad limit samochodu osobowego ma wynieść łącznie "
+            f"{formatuj_kwote(razem)} zł, a ewidencja jeszcze tego nie pokazuje."
+        )
+    return (
+        f"{wstep} Naprawa jednym zatwierdzeniem: "
+        f"podgląd `ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id}`, potem to samo z opcją "
+        "--zatwierdz KOD, kodem z podglądu. W oknie i na stronie ta sama naprawa to przycisk „Napraw limit "
+        "samochodu…” na karcie składnika. Ręcznie, miesiąc po miesiącu: "
+        f"{reczna}"
+    )
+
+
+def _wskazowka_cit8(odpisy: tuple[_OdpisPonadLimit, ...]) -> str | None:
+    """Okres obrotowy, którego koniec już minął, dostaje wskazówkę o korekcie CIT-8."""
+    skonczone = [o for o in odpisy if o.okres_do < _dzis()]
+    if not skonczone:
+        return None
+    okresy = list(dict.fromkeys(f"„{o.okres_nazwa}” (do {o.okres_do:%d.%m.%Y})" for o in skonczone))
+    if len(okresy) == 1:
+        return f"Okres obrotowy {okresy[0]} już się skończył: jeżeli CIT-8 za ten rok jest już złożony, złóż jego korektę."
+    return (
+        f"Okresy obrotowe {', '.join(okresy)} już się skończyły: jeżeli CIT-8 za te lata jest już złożony, złóż ich korekty."
+    )
+
+
+def _zdanie_zamkniete_poza(
+    zamkniete: tuple[_OdpisPonadLimit, ...], bez_reguly: tuple[str, ...]
+) -> list[str]:
+    """Co program zostawia poza ewidencją: okres zamknięty (ewidencji się w nim nie zmienia) i miesiąc bez reguły limitu."""
     czesci: list[str] = []
-    if otwarte:
-        dzis = _dzis()
-        nowe = [o for o in otwarte if not o.wszystkie]
-        if nowe:
-            miesiace = ", ".join(f"{o.miesiac} ({formatuj_kwote(o.nkup)} zł)" for o in nowe)
-            razem = sum((o.nkup for o in nowe), Decimal("0"))
-            polecenia = " ".join(_polecenie_nkupu_odpisu(o, srodek_trwaly_id, o.nkup) for o in nowe)
-            czesci.append(
-                f"Odpisy za {miesiace} weszły do kosztów ponad limit samochodu osobowego, łącznie {formatuj_kwote(razem)} zł. "
-                f"Program nie dopisuje tej różnicy sam: dopisz ją poleceniami {polecenia} "
-                "W oknie i na stronie wpisuje się te same wartości w formularzu korekty CIT, razem z numerem dekretu odpisu."
-            )
-        for o in otwarte:
-            if not o.wszystkie:
-                continue
-            if o.inne:
-                czesci.append(_zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id, o))
-                continue
-            suma = sum((kwota for _, kwota in o.wszystkie), Decimal("0"))
-            usun = ", ".join(f"`cit roznica usun --id {id_roznicy}`" for id_roznicy, _ in o.wszystkie)
-            ids_lista = [id_roznicy for id_roznicy, _ in o.wszystkie]
-            dalej = (
-                " Według napędu nkup za ten miesiąc wynosi zero."
-                if o.nkup == 0
-                else f" Potem dopisz {formatuj_kwote(o.nkup)} zł z limitu poleceniem "
-                f"{_polecenie_nkupu_odpisu(o, srodek_trwaly_id, o.nkup)}"
-            )
-            okno = (
-                f" W oknie i na stronie: usuń {_wiersz(ids_lista)} w ewidencji różnic CIT (numer z kolumny „Nr”)"
-                + (", a potem dodaj limit w formularzu korekty CIT z numerem dekretu odpisu." if o.nkup else ".")
-            )
-            czesci.append(
-                f"Za {o.miesiac} na dekrecie odpisu jest już nkup {formatuj_kwote(suma)} zł, a według napędu z limitu "
-                f"powinno być {formatuj_kwote(o.nkup)} zł. Program nie poprawia wpisów sam: usuń je poleceniami "
-                f"{usun}.{dalej}{okno}"
-            )
-        skonczone = [o for o in otwarte if o.okres_do < dzis]
-        if skonczone:
-            okresy = list(dict.fromkeys(f"„{o.okres_nazwa}” (do {o.okres_do:%d.%m.%Y})" for o in skonczone))
-            if len(okresy) == 1:
-                czesci.append(
-                    f"Okres obrotowy {okresy[0]} już się skończył: jeżeli CIT-8 za ten rok jest już złożony, złóż jego korektę."
-                )
-            else:
-                czesci.append(
-                    f"Okresy obrotowe {', '.join(okresy)} już się skończyły: jeżeli CIT-8 za te lata jest już złożony, złóż ich korekty."
-                )
-    if zamkniete:
-        nowe_zamkniete = [o for o in zamkniete if not o.wszystkie]
-        if nowe_zamkniete:
-            miesiace = ", ".join(f"{o.miesiac} ({formatuj_kwote(o.nkup)} zł)" for o in nowe_zamkniete)
-            razem = sum((o.nkup for o in nowe_zamkniete), Decimal("0"))
-            czesci.append(
-                f"Odpisy za {miesiace} weszły do kosztów ponad limit samochodu osobowego, łącznie {formatuj_kwote(razem)} zł. "
-                "Ich okres obrotowy jest zamknięty, więc ewidencji różnic w nim już się nie zmienia i program tej różnicy "
-                "nie dopisze. Jeżeli CIT-8 nie jest jeszcze złożony, dolicz tę kwotę w zeznaniu poza programem, bo wyliczenie "
-                "programu jej nie zawiera. Gdy CIT-8 za ten rok jest złożony, złóż jego korektę poza programem."
-            )
-        for o in zamkniete:
-            if not o.wszystkie:
-                continue
-            if o.inne:
-                czesci.append(_zdanie_zamkniety_z_innym_tytulem(o))
-                continue
-            z_limitu = sum((kwota for _, kwota in o.wpisane), Decimal("0"))
-            czesci.append(
-                f"Za {o.miesiac} okres obrotowy „{o.okres_nazwa}” jest zamknięty, więc program nie zmienia w nim wpisów. "
-                f"Według napędu z limitu powinno być {formatuj_kwote(o.nkup)} zł, a w ewidencji z limitu jest "
-                f"{formatuj_kwote(z_limitu)} zł: {_ile(o.nkup - z_limitu)}. "
-                "Różnicę poprawia się poza programem; gdy CIT-8 za ten rok jest złożony, złóż jego korektę."
-            )
-    if przeglad.bez_reguly:
+    nowe = [o for o in zamkniete if not o.wszystkie]
+    if nowe:
+        miesiace = ", ".join(f"{o.miesiac} ({formatuj_kwote(o.nkup)} zł)" for o in nowe)
+        razem = sum((o.nkup for o in nowe), Decimal("0"))
         czesci.append(
-            f"Za {', '.join(przeglad.bez_reguly)} program nie ma limitu samochodu osobowego (reguły limitu w programie zaczynają się "
+            f"Odpisy za {miesiace} weszły do kosztów ponad limit samochodu osobowego, łącznie {formatuj_kwote(razem)} zł. "
+            "Ich okres obrotowy jest zamknięty, więc ewidencji różnic w nim już się nie zmienia i program tej różnicy "
+            "nie dopisze. Jeżeli CIT-8 nie jest jeszcze złożony, dolicz tę kwotę w zeznaniu poza programem, bo wyliczenie "
+            "programu jej nie zawiera. Gdy CIT-8 za ten rok jest złożony, złóż jego korektę poza programem."
+        )
+    for o in zamkniete:
+        if not o.wszystkie:
+            continue
+        if o.inne:
+            czesci.append(_zdanie_zamkniety_z_innym_tytulem(o))
+            continue
+        z_limitu = sum((kwota for _, kwota in o.wpisane), Decimal("0"))
+        czesci.append(
+            f"Za {o.miesiac} okres obrotowy „{o.okres_nazwa}” jest zamknięty, więc program nie zmienia w nim wpisów. "
+            f"Według napędu z limitu powinno być {formatuj_kwote(o.nkup)} zł, a w ewidencji z limitu jest "
+            f"{formatuj_kwote(z_limitu)} zł: {_ile(o.nkup - z_limitu)}. "
+            "Różnicę poprawia się poza programem; gdy CIT-8 za ten rok jest złożony, złóż jego korektę."
+        )
+    if bez_reguly:
+        czesci.append(
+            f"Za {', '.join(bez_reguly)} program nie ma limitu samochodu osobowego (reguły limitu w programie zaczynają się "
             "od 1.01.2026). Jeżeli wartość samochodu przekracza limit z tamtego okresu, nadwyżkę ponad limit trzeba policzyć "
             "poza programem; gdy CIT-8 za ten rok jest złożony, złóż jego korektę."
         )
+    return czesci
+
+
+def _zdanie_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int, przeglad: _PrzegladOdpisow) -> str | None:
+    """Gotowe zdanie dla CLI, okna i strony po zapisie napędu. Miesiące do naprawy programem dostają kwoty, sumę i jedno
+    polecenie `ksiegi amortyzacja limit-samochodu`. Okres otwarty z innym tytułem na dekrecie zostaje decyzją człowieka,
+    okres zamknięty i miesiąc bez reguły limitu leżą poza programem; każde ma swoje zdanie. Gdy koniec okresu już minął,
+    dochodzi wskazówka o korekcie CIT-8. `None`, gdy nie ma czego wymieniać."""
+    naprawy, decyzje, zamkniete = _podzial_odpisow(przeglad)
+    czesci: list[str] = []
+    if naprawy:
+        czesci.append(_zdanie_naprawy(srodek_trwaly_id, naprawy))
+    przy_naprawie, przy_decyzji = _rozdziel_reczne(_reczne_w_planie(conn, naprawy, decyzje), naprawy, decyzje)
+    if przy_naprawie:
+        czesci.append(_zdanie_recznych_w_naprawie(przy_naprawie, po_naprawie_zero=_razem_nkup(naprawy) == 0))
+    czesci.extend(_zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id, o) for o in decyzje)
+    if przy_decyzji:
+        czesci.append(_zdanie_recznych_w_decyzji(przy_decyzji))
+    cit8 = _wskazowka_cit8(naprawy + decyzje)
+    if cit8 is not None:
+        czesci.append(cit8)
+    czesci.extend(_zdanie_zamkniete_poza(zamkniete, przeglad.bez_reguly))
     return " ".join(czesci) or None
 
 
@@ -1854,9 +2054,9 @@ def ustaw_dane_samochodu(
     jest przy napędzie elektrycznym albo wodorowym (nie ma wtedy wpływu na limit), gdy
     emisja jest ujemna, i gdy spalinowy nie ma emisji.
 
-    Odpisy zaksięgowane bez limitu (sprzed wpisania napędu) dostają nadwyżkę tylko poleceniem właściciela.
-    Usługa liczy je tymi funkcjami co odpis, zapisuje miesiące i kwoty w dzienniku w tej samej operacji
-    i zwraca zdanie z poleceniami albo `None`, gdy nie ma czego wymieniać."""
+    Odpisy zaksięgowane bez limitu (sprzed wpisania napędu) dostają nadwyżkę dopiero przy zatwierdzeniu
+    `ksiegi amortyzacja limit-samochodu`. Usługa liczy je tymi funkcjami co odpis i zwraca zdanie wskazujące tę drogę
+    albo `None`, gdy nie ma czego wymieniać."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
         "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
@@ -1913,7 +2113,309 @@ def ustaw_dane_samochodu(
             odpisy_ponad_limit=dane_odpisow,
             miesiace_bez_reguly=list(przeglad.bez_reguly),
         )
-    return _zdanie_odpisow(srodek_trwaly_id, przeglad)
+    return _zdanie_odpisow(conn, srodek_trwaly_id, przeglad)
+
+
+@dataclass(frozen=True)
+class PlanNaprawyLimitu:
+    """Podgląd naprawy nkup z limitu odpisów samochodu. `naprawy` zatwierdza się jednym poleceniem, `decyzje` i `zamkniete`
+    program zostawia i wymienia z powodem. `kod` to skrót planu; zatwierdzenie odmawia, gdy stan się zmienił."""
+
+    srodek_trwaly_id: int
+    naprawy: tuple[_OdpisPonadLimit, ...]
+    decyzje: tuple[_OdpisPonadLimit, ...]
+    zamkniete: tuple[_OdpisPonadLimit, ...]
+    bez_reguly: tuple[str, ...]
+    reczne: tuple[RecznyNkup, ...]
+    kod: str
+    dane: dict[str, Any]
+    tekst: str
+
+
+@dataclass(frozen=True)
+class WynikNaprawyLimitu:
+    """Co zapisało zatwierdzenie: id wierszy z limitem, które zdjęto, i nkup dopisane (id wiersza, miesiąc, kwota)."""
+
+    srodek_trwaly_id: int
+    kod: str
+    usuniete: tuple[int, ...]
+    dopisane: tuple[tuple[int, str, Decimal], ...]
+    tekst: str
+
+
+def _krok_naprawy(o: _OdpisPonadLimit) -> str:
+    """Jeden miesiąc planu: co jest na dekrecie teraz, co będzie po naprawie i kroki w tej kolejności."""
+    ids = [id_roznicy for id_roznicy, _ in o.wpisane]
+    kroki: list[str] = []
+    teraz = "brak nkup na dekrecie"
+    if o.wpisane:
+        z_limitu = sum((kwota for _, kwota in o.wpisane), Decimal("0"))
+        teraz = f"z limitu {formatuj_kwote(z_limitu)} zł ({_wiersz(ids)})"
+        kroki.append(f"usuń {_wiersz(ids)}")
+    if o.nkup > 0:
+        kroki.append(f"dopisz nkup {formatuj_kwote(o.nkup)} zł z numerem dekretu {o.dekret_id}")
+    return (
+        f"{o.miesiac}, dekret nr {o.dekret_id}: teraz {teraz}, po naprawie {formatuj_kwote(o.nkup)} zł. "
+        f"Krok: {', '.join(kroki)}."
+    )
+
+
+def _powod_braku_naprawy(
+    decyzje: tuple[_OdpisPonadLimit, ...], zamkniete: tuple[_OdpisPonadLimit, ...], bez_reguly: tuple[str, ...]
+) -> str:
+    if decyzje or zamkniete or bez_reguly:
+        return "Pozostałe pozycje wymagają decyzji człowieka albo leżą poza programem; podgląd wymienia je z powodem."
+    return "Ewidencja odpisów samochodu zgadza się z napędem albo nie ma odpisów z różnicą."
+
+
+def _kwota_tekst(kwota: Decimal) -> str:
+    """Kwota w kanonicznym JSON planu: zawsze z dwoma miejscami po przecinku."""
+    return str(kwota.quantize(Decimal("0.01")))
+
+
+def _kanoniczny_odpis(o: _OdpisPonadLimit) -> dict[str, object]:
+    return {
+        "miesiac": o.miesiac,
+        "okres_id": o.okres_id,
+        "dekret_id": o.dekret_id,
+        "dzien": o.dzien.isoformat(),
+        "zamkniety": o.zamkniety,
+        "nkup": _kwota_tekst(o.nkup),
+        "wpisane": [[id_roznicy, _kwota_tekst(kwota)] for id_roznicy, kwota in o.wpisane],
+        "inne": [[id_roznicy, _kwota_tekst(kwota)] for id_roznicy, kwota in o.inne],
+    }
+
+
+def _kanoniczny_reczny(r: RecznyNkup) -> dict[str, object]:
+    return {"id": r.roznica_id, "data": r.data_ujecia.isoformat(), "kwota": _kwota_tekst(r.kwota)}
+
+
+def _dane_planu(
+    srodek_trwaly_id: int,
+    naped: str,
+    emisja_co2: int | None,
+    naprawy: tuple[_OdpisPonadLimit, ...],
+    decyzje: tuple[_OdpisPonadLimit, ...],
+    zamkniete: tuple[_OdpisPonadLimit, ...],
+    bez_reguly: tuple[str, ...],
+    reczne: tuple[RecznyNkup, ...],
+) -> dict[str, object]:
+    """Cały plan jako dane: dziennik zapisuje go przed zmianą, a kanoniczny JSON tych danych daje kod podglądu."""
+    return {
+        "srodek_trwaly_id": srodek_trwaly_id,
+        "naped": naped,
+        "emisja_co2": emisja_co2,
+        "naprawy": [_kanoniczny_odpis(o) for o in naprawy],
+        "decyzje": [_kanoniczny_odpis(o) for o in decyzje],
+        "zamkniete": [_kanoniczny_odpis(o) for o in zamkniete],
+        "bez_reguly": list(bez_reguly),
+        "reczne": [_kanoniczny_reczny(r) for r in reczne],
+    }
+
+
+def _kod_planu(dane: dict[str, object]) -> str:
+    """Pierwsze 12 znaków sha256 z kanonicznego JSON planu: dwa podglądy tego samego stanu dają ten sam kod."""
+    kanoniczny = json.dumps(dane, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(kanoniczny.encode("utf-8")).hexdigest()[:12]
+
+
+def _tekst_podgladu(
+    srodek_trwaly_id: int,
+    naped: str,
+    emisja_co2: int | None,
+    naprawy: tuple[_OdpisPonadLimit, ...],
+    decyzje: tuple[_OdpisPonadLimit, ...],
+    zamkniete: tuple[_OdpisPonadLimit, ...],
+    bez_reguly: tuple[str, ...],
+    reczne: tuple[RecznyNkup, ...],
+    kod: str,
+) -> str:
+    opis_napedu = naped if emisja_co2 is None else f"{naped}, emisja CO2 {emisja_co2} g/km"
+    linie = [f"Składnik {srodek_trwaly_id}: napęd {opis_napedu}."]
+    przy_naprawie, przy_decyzji = _rozdziel_reczne(reczne, naprawy, decyzje)
+    if naprawy:
+        razem = _razem_nkup(naprawy)
+        do_usuniecia = sum(len(o.wpisane) for o in naprawy)
+        miesiace = ", ".join(o.miesiac for o in naprawy)
+        linie.append(
+            f"Do naprawy programem, miesiące {miesiace}: nkup po naprawie razem {formatuj_kwote(razem)} zł, "
+            f"wierszy z limitu do usunięcia {do_usuniecia}."
+        )
+        linie.extend(f"  {_krok_naprawy(o)}" for o in naprawy)
+        if przy_naprawie:
+            linie.append(_zdanie_recznych_w_naprawie(przy_naprawie, po_naprawie_zero=razem == 0))
+        linie.append("Zatwierdzenie zapisze te kroki naraz, albo nic:")
+        linie.append(f"  `ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id} --zatwierdz {kod}`")
+    else:
+        linie.append(f"Do naprawy programem nic. {_powod_braku_naprawy(decyzje, zamkniete, bez_reguly)}")
+    if decyzje:
+        linie.append("Do decyzji człowieka, program ich nie rusza:")
+        linie.extend(f"  {_zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id, o)}" for o in decyzje)
+        if przy_decyzji:
+            linie.append(f"  {_zdanie_recznych_w_decyzji(przy_decyzji)}")
+    poza = _zdanie_zamkniete_poza(zamkniete, bez_reguly)
+    if poza:
+        linie.append("Poza programem:")
+        linie.extend(f"  {zdanie}" for zdanie in poza)
+    cit8 = _wskazowka_cit8(naprawy + decyzje)
+    if cit8 is not None:
+        linie.append(cit8)
+    return "\n".join(linie)
+
+
+def _tekst_wyniku(
+    srodek_trwaly_id: int,
+    kod: str,
+    usuniete: tuple[int, ...],
+    dopisane: tuple[tuple[int, str, Decimal], ...],
+) -> str:
+    linie = [f"Naprawa nkup z limitu samochodu zapisana (składnik {srodek_trwaly_id}, kod {kod})."]
+    if usuniete:
+        linie.append(f"Usunięto {_wiersz(list(usuniete))}.")
+    linie.extend(
+        f"Dopisano nkup {formatuj_kwote(kwota)} zł za {miesiac} ({_wiersz([id_roznicy])})."
+        for id_roznicy, miesiac, kwota in dopisane
+    )
+    return "\n".join(linie)
+
+
+def _samochod_osobowy_do_naprawy(conn: sqlite3.Connection, srodek_trwaly_id: int) -> bool:
+    """Czy składnik jest samochodem osobowym w rozumieniu limitu. Reguła napędu decyduje o składnikach innych niż
+    samochód; odpowiedź „nieosobowy” wyłącza KŚT 745 także wtedy, gdy odpisów jeszcze nie ma."""
+    if not naped_samochodu_do_wpisu(conn, srodek_trwaly_id):
+        return False
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT kst, kategoria_samochodu, samochod_osobowy FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
+    ).fetchone()
+    return (
+        kpir_kst.odpowiedz_samochod_osobowy(wiersz["kst"], wiersz["kategoria_samochodu"], wiersz["samochod_osobowy"])
+        is not False
+    )
+
+
+def _plan_naprawy_limitu(conn: sqlite3.Connection, *, srodek_trwaly_id: int) -> PlanNaprawyLimitu:
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT naped_samochodu, emisja_co2 FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise KsiegiError(
+            f"Nie ma składnika majątku o identyfikatorze {srodek_trwaly_id}.",
+            kod="ksiegi.skladnik_nieznany",
+        )
+    if not _samochod_osobowy_do_naprawy(conn, srodek_trwaly_id):
+        raise NieprawidloweDaneError(
+            f"Składnik {srodek_trwaly_id} nie jest samochodem osobowym, więc limit odpisu go nie dotyczy i naprawy nie ma. "
+            "Podgląd i zatwierdzenie dotyczą wyłącznie samochodu osobowego.",
+            kod="ksiegi.nie_samochod_osobowy",
+        )
+    naped: str | None = wiersz["naped_samochodu"]
+    if naped is None:
+        raise NieprawidloweDaneError(
+            f"Składnik {srodek_trwaly_id} nie ma wpisanego napędu, więc limitu odpisów nie da się policzyć. "
+            f"Wpisz napęd poleceniem `ksiegi amortyzacja samochod --srodek {srodek_trwaly_id} --naped ...` albo w oknie przyciskiem „Dane samochodu…”, a na stronie w sekcji napędu na karcie składnika.",
+            kod="ksiegi.naped_brak",
+        )
+    emisja_co2: int | None = wiersz["emisja_co2"]
+    przeglad = _przeglad_odpisow(conn, srodek_trwaly_id=srodek_trwaly_id, naped=naped, emisja_co2=emisja_co2)
+    naprawy, decyzje, zamkniete = _podzial_odpisow(przeglad)
+    reczne = _reczne_w_planie(conn, naprawy, decyzje)
+    dane = _dane_planu(srodek_trwaly_id, naped, emisja_co2, naprawy, decyzje, zamkniete, przeglad.bez_reguly, reczne)
+    kod = _kod_planu(dane)
+    tekst = _tekst_podgladu(
+        srodek_trwaly_id, naped, emisja_co2, naprawy, decyzje, zamkniete, przeglad.bez_reguly, reczne, kod
+    )
+    return PlanNaprawyLimitu(
+        srodek_trwaly_id=srodek_trwaly_id,
+        naprawy=naprawy,
+        decyzje=decyzje,
+        zamkniete=zamkniete,
+        bez_reguly=przeglad.bez_reguly,
+        reczne=reczne,
+        kod=kod,
+        dane=dane,
+        tekst=tekst,
+    )
+
+
+def plan_naprawy_limitu_samochodu(conn: sqlite3.Connection, *, srodek_trwaly_id: int) -> PlanNaprawyLimitu:
+    """Podgląd naprawy nkup z limitu odpisów samochodu. Nic nie zapisuje: napęd i emisję czyta z karty składnika,
+    odpisy i ich nkup z ewidencji różnic. Zatwierdzenie przyjmuje kod tylko dla tego samego stanu."""
+    return _plan_naprawy_limitu(conn, srodek_trwaly_id=srodek_trwaly_id)
+
+
+def zatwierdz_naprawe_limitu_samochodu(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, srodek_trwaly_id: int, kod: str
+) -> WynikNaprawyLimitu:
+    """Zapisuje naprawę z podglądu: wszystkie kroki albo żaden. Plan liczy się od nowa w tej samej transakcji, a gdy
+    jego kod nie zgadza się z podanym, odmawia bez zapisu. Usuwanie i dopisywanie idą przez te same funkcje co
+    `cit roznica usun` i `cit roznica dodaj`, więc odmowy i wpisy w ewidencji są takie same jak przy ręcznej drodze."""
+    # Import w ciele funkcji: `uslugi.cit` ciągnie `zdarzenia_podmiotu`, a ten łańcuch wraca do tego modułu.
+    from eliczydlo.uslugi import cit as uslugi_cit
+
+    with operacja(conn, kontekst), transakcja(conn):
+        plan = _plan_naprawy_limitu(conn, srodek_trwaly_id=srodek_trwaly_id)
+        if not plan.naprawy:
+            raise NieprawidloweDaneError(
+                "Nie ma nkup do naprawy, więc nie ma czego zatwierdzić. "
+                f"{_powod_braku_naprawy(plan.decyzje, plan.zamkniete, plan.bez_reguly)} Nic nie zapisano. "
+                f"Podgląd: `ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id}`.",
+                kod="ksiegi.naprawa_pusta",
+            )
+        if kod.strip() != plan.kod:
+            raise NieprawidloweDaneError(
+                "Stan zmienił się od podglądu, pokaż podgląd jeszcze raz "
+                f"(`ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id}`). Nic nie zapisano.",
+                kod="ksiegi.naprawa_kod",
+            )
+        usuniete: list[int] = []
+        dopisane: list[tuple[int, str, Decimal]] = []
+        for o in plan.naprawy:
+            for id_roznicy, _kwota in o.wpisane:
+                uslugi_cit.usun_roznice(conn, kontekst=kontekst, roznica_id=id_roznicy)
+                usuniete.append(id_roznicy)
+            if o.nkup > 0:
+                uslugi_cit.sprawdz_dekret_reczny(
+                    conn,
+                    okres_id=o.okres_id,
+                    rodzaj="nkup",
+                    dekret_id=o.dekret_id,
+                    podstawa_prawna=PODSTAWA_NKUP_LIMIT_ODPISU,
+                    dra=False,
+                    inny_koszt_niz_limit_samochodu=False,
+                    data_ujecia=o.dzien,
+                )
+                id_nowy = uslugi_cit.zapisz_nkup_bez_dra(
+                    conn,
+                    kontekst=kontekst,
+                    okres_id=o.okres_id,
+                    data_ujecia=o.dzien,
+                    kwota=o.nkup,
+                    opis=_opis_nkupu_odpisu(o, srodek_trwaly_id),
+                    podstawa_prawna=PODSTAWA_NKUP_LIMIT_ODPISU,
+                    dekret_id=o.dekret_id,
+                )
+                dopisane.append((id_nowy, o.miesiac, o.nkup))
+        core_dziennik.zapisz(
+            conn,
+            operacja="naprawa_limitu_odpisu_samochodu",
+            encja="srodek_trwaly",
+            encja_id=srodek_trwaly_id,
+            dane_przed=plan.dane,
+            dane_po={
+                "kod": plan.kod,
+                "usuniete": usuniete,
+                "dopisane": [[id_roznicy, miesiac, _kwota_tekst(kwota)] for id_roznicy, miesiac, kwota in dopisane],
+            },
+        )
+    return WynikNaprawyLimitu(
+        srodek_trwaly_id=srodek_trwaly_id,
+        kod=plan.kod,
+        usuniete=tuple(usuniete),
+        dopisane=tuple(dopisane),
+        tekst=_tekst_wyniku(srodek_trwaly_id, plan.kod, tuple(usuniete), tuple(dopisane)),
+    )
 
 
 # ---------------------------------------------------------------------

@@ -8280,6 +8280,7 @@ def dodaj_roznice_cit(
     dekret_id: int | None = None,
     charakter: str | None = None,
     rok_ujecia_w_ksiegach: int | None = None,
+    inny_koszt_niz_limit_samochodu: bool = False,
 ) -> int:
     """Korekta dochodu podatkowego spółki: CLI `cit roznica dodaj`, okno i strona wołają tę samą
     funkcję. Rodzaj wybiera drogę: `nkup` z okresem DRA wiąże się z DRA w jednej transakcji
@@ -8301,6 +8302,9 @@ def dodaj_roznice_cit(
         rodzaj=rodzaj_roznicy,
         dekret_id=dekret_id,
         podstawa_prawna=podstawa_prawna.strip(),
+        dra=numer_dra is not None,
+        inny_koszt_niz_limit_samochodu=inny_koszt_niz_limit_samochodu,
+        data_ujecia=data_ujecia,
     )
     if numer_dra is not None and rodzaj_roznicy != "nkup":
         raise NieprawidloweDaneError(
@@ -8321,6 +8325,7 @@ def dodaj_roznice_cit(
             opis=opis,
             podstawa_prawna=podstawa_prawna,
             dekret_id=dekret_id,
+            potwierdzenie_innego_kosztu=inny_koszt_niz_limit_samochodu,
         )
     if rodzaj_roznicy == "nkup":
         return uslugi_place.dodaj_nkup_reczny(
@@ -8387,6 +8392,24 @@ def ustaw_dane_samochodu(
         srodek_trwaly_id=srodek_trwaly_id,
         emisja_co2=_emisja_co2(emisja_co2_tekst),
         naped=naped,
+    )
+
+
+def plan_naprawy_limitu_samochodu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, srodek_trwaly_id: int
+) -> uslugi_ksiegi.PlanNaprawyLimitu:
+    """Podgląd naprawy nkup z limitu samochodu dla okna i strony: ta sama usługa co `ksiegi amortyzacja limit-samochodu`
+    bez `--zatwierdz`. Czysty odczyt; zapis idzie przez `zatwierdz_naprawe_limitu_samochodu` z kodem z tego podglądu."""
+    return uslugi_ksiegi.plan_naprawy_limitu_samochodu(conn, srodek_trwaly_id=srodek_trwaly_id)
+
+
+def zatwierdz_naprawe_limitu_samochodu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, srodek_trwaly_id: int, kod: str
+) -> uslugi_ksiegi.WynikNaprawyLimitu:
+    """Zatwierdzenie naprawy z podglądu dla okna i strony: ta sama usługa co `ksiegi amortyzacja limit-samochodu --zatwierdz`.
+    Gdy stan zmienił się od podglądu, usługa odmawia bez zapisu."""
+    return uslugi_ksiegi.zatwierdz_naprawe_limitu_samochodu(
+        conn, kontekst=kontekst, srodek_trwaly_id=srodek_trwaly_id, kod=kod
     )
 
 

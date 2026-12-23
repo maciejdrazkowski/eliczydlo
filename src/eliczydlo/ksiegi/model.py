@@ -92,6 +92,13 @@ PODSTAWA_NKUP_LIMIT_ODPISU = (
     "limit z lit. a–c nie jest kosztem uzyskania przychodów"
 )
 
+#: Potwierdzenie, że ręczny nkup bez numeru dekretu to inny koszt niż limit odpisu samochodu. Ten napis mówi to samo
+#: w odmowach i radach CLI, okna i strony, bo każda z nich wskazuje tę samą drogę.
+TEKST_POTWIERDZENIA_INNEGO_KOSZTU = (
+    "potwierdź to flagą `--inny-koszt-niz-limit-samochodu` (w oknie i na stronie pole "
+    "„To inny koszt niż limit odpisu samochodu”)"
+)
+
 #: Wynagrodzenie pracownika jest kosztem miesiąca należności tylko przy wypłacie w terminie (art. 15 ust. 4g), a
 #: niewypłacone nie jest kosztem (art. 16 ust. 1 pkt 57, także zlecenie, dzieło i zarząd z art. 13 ustawy o PIT).
 #: Literał przepisu, a nie wartość. Stoi w `ksiegi`, bo storno dekretu listy czyta ją z dziennika, a moduł
@@ -232,6 +239,18 @@ def nr_w_dzienniku_sql(alias: str) -> str:
         f"AND (nr_k.data_zaksiegowania < {alias}.data_zaksiegowania "
         f"OR (nr_k.data_zaksiegowania = {alias}.data_zaksiegowania AND nr_k.numer <= {alias}.numer))) END"
     )
+
+
+@dataclass(frozen=True)
+class RecznyNkup:
+    """Ręczny nkup bez numeru dekretu w okresie obrotowym. Taki wiersz może być tą samą nadwyżką ponad limit samochodu,
+    co nkup z limitu odpisu, więc program pokazuje go przy odpisie i przy naprawie limitu."""
+
+    roznica_id: int
+    okres_id: int
+    data_ujecia: date
+    kwota: Decimal
+    opis: str
 
 
 @dataclass(frozen=True)

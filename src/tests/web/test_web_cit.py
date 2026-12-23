@@ -262,6 +262,35 @@ def _dane_roznicy(okres_id: int, **zmiany) -> dict[str, str]:
     return dane
 
 
+def _odpis_samochodu_ponizej_limitu(ustawienia, conn) -> int:
+    """Odpis kwietnia samochodu osobowego za 60 000 zł z napędem spalinowym 120 g/km: rata 1 000 zł mieści się w limicie,
+    więc nkup nie powstaje. Zwraca numer dekretu odpisu."""
+    kontekst = _kontekst(ustawienia)
+    cur = conn.execute(
+        """
+        INSERT INTO srodek_trwaly (
+            nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna, rodzaj_skladnika
+        ) VALUES (?, ?, ?, ?, ?, 'srodek_trwaly')
+        """,
+        ("Samochód testowy", "741", f"{ROK}-03-01", "60000", "0.20"),
+    )
+    conn.commit()
+    srodek_id = int(cur.lastrowid or 0)
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn, kontekst=kontekst, srodek_trwaly_id=srodek_id, stawka=Decimal("0.20")
+    )
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        conn, kontekst=kontekst, srodek_trwaly_id=srodek_id, emisja_co2=120, naped="spalinowy"
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn, kontekst=kontekst, srodek_trwaly_id=srodek_id, miesiac=f"{ROK}-04"
+    )
+    wiersz = conn.execute(
+        "SELECT dekret_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()
+    return int(wiersz[0])
+
+
 @SPOLKA
 @pokrywa_mutacje("dodaj_roznice_cit")
 @pytest.mark.parametrize(
@@ -314,20 +343,9 @@ def test_nkup_z_numerem_dekretu_na_stronie_wiaze_wiersz_z_dekretem(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
     """Pole „Numer dekretu odpisu” idzie do `dekret_id` wiersza nkup, ten sam numer, który wypisuje zdanie po zapisie
-    napędu. Dekret testowy: 1 000,00 zł, 200 Wn / 700 Ma, bo wiersz różnicy tylko wskazuje dekret, nie liczy go."""
+    napędu. Dekret jest prawdziwym odpisem samochodu osobowego, bo zwykły dekret numeru odpisu odmawia."""
     okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
-    uslugi_ksiegi.zaksieguj_dekret(
-        baza_ksiegowa,
-        kontekst=_kontekst(ustawienia),
-        data_operacji=date(ROK, 3, 10),
-        data_zaksiegowania=date(ROK, 3, 10),
-        opis="Dekret testowy",
-        pozycje=[
-            uslugi_ksiegi.PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("1000")),
-            uslugi_ksiegi.PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000")),
-        ],
-    )
-    dekret_id = baza_ksiegowa.execute("SELECT max(id) FROM dekret").fetchone()[0]
+    dekret_id = _odpis_samochodu_ponizej_limitu(ustawienia, baza_ksiegowa)
     odp = klient.post(
         "/cit/roznica/dodaj",
         data=_dane_roznicy(okres_id, csrf=csrf_sesji, dekret=str(dekret_id)),
