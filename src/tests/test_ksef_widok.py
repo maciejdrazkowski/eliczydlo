@@ -114,7 +114,8 @@ def test_status_opis_niezaksiegowana_i_zaksiegowana(conn: sqlite3.Connection):
     )
 
     wiersze = {w.nr_ksef: w for w in ksef_widok.faktury_zakupu_roku(conn, 2026)}
-    assert wiersze["KSEF-NOWA"].status_opis == "niezaksięgowana"
+    # Plik `x.xml` nie istnieje, więc zakup nie ma dnia wykonania i lista to mówi zamiast zwykłego opisu.
+    assert wiersze["KSEF-NOWA"].status_opis == "niezaksięgowana, bez daty wykonania: plik XML nie daje się odczytać"
     assert wiersze["KSEF-NOWA"].mozna_zaksiegowac is True
     assert wiersze["KSEF-GOTOWA"].status_opis == "zaksięgowana"
     assert wiersze["KSEF-GOTOWA"].mozna_zaksiegowac is False

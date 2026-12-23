@@ -138,7 +138,8 @@ def test_lista_pokazuje_faktury_zakupu_i_status(qtbot, watek_gotowy, pomost_zada
     assert ekran._model.rowCount() == 1
     wiersz = ekran._model.wiersz(0)
     assert wiersz.nr_ksef == "KSEF-ZAKUP-1"
-    assert wiersz.status_opis == "niezaksięgowana"
+    # `zakup.xml` nie istnieje w tym teście, więc zakup nie ma dnia wykonania i lista to pokazuje.
+    assert wiersz.status_opis == "niezaksięgowana, bez daty wykonania: plik XML nie daje się odczytać"
     assert wiersz.mozna_zaksiegowac is True
 
 def test_model_koloruje_kwarantanne(qtbot):

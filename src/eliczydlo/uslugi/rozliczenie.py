@@ -609,6 +609,20 @@ def _dekrety_miesiaca(
     ]
 
 
+#: Droga wyjścia dla zakupu z KSeF bez dnia wykonania: bez XML nie wiadomo, w którym miesiącu leży koszt.
+_WYJSCIE_BEZ_XML_ZAKUPU = (
+    "najpierw przywróć plik XML tej faktury z własnej kopii katalogu faktur pod ścieżkę zapisaną w bazie "
+    "(`backup zrzut` kopiuje tylko bazę), bo bez niego nie wiadomo, w którym miesiącu leży koszt; potem: "
+)
+
+
+def _opis_bez_wykonania(faktura: ksef_widok.WierszFakturyZakupu) -> str:
+    return (
+        f"Faktura zakupu {faktura.numer_faktury!r} z KSeF bez czytelnego pliku XML: nie wiadomo, w którym "
+        f"miesiącu leży koszt, a może to ten; wystawiona {faktura.data_wystawienia}."
+    )
+
+
 def _problemy_dokumenty(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
 ) -> list[Problem]:
@@ -718,13 +732,23 @@ def _problemy_dokumenty(
     # Spółka liczy zakup dniem, którym dekret go datuje (`data_ksiegowa_zakupu`: dzień operacji, a gdy ten leży
     # w zamkniętym okresie, dzień wystawienia), więc przegląda rok następny. JDG (KPiR) zostaje przy dniu
     # wystawienia, jak dotąd.
-    for faktura in (f for r in (rok, rok + 1) for f in ksef_widok.faktury_zakupu_roku(conn, r)):
-        miesiac_zakupu = (
-            ksef_widok.data_ksiegowa_zakupu(conn, faktura).strftime("%Y-%m")
-            if ksiegi_handlowe
-            else faktura.data_wystawienia[:7]
-        )
-        if miesiac_zakupu != okres or not faktura.mozna_zaksiegowac:
+    zakupy = [f for r in (rok, rok + 1) for f in ksef_widok.faktury_zakupu_roku(conn, r)]
+    if ksiegi_handlowe:
+        zakupy = [f for f in zakupy if not ksef_widok.wykonanie_nieustalone(f)]
+        # Zakup bez dnia wykonania może leżeć w każdym miesiącu od początku do wystawienia, więc zgłasza go każdy
+        # taki miesiąc, tak jak faktura bez daty blokuje każdy miesiąc. Nie datuje go wystawieniem.
+        zakupy += ksef_widok.zakupy_bez_wykonania_od(conn, _granice_miesiaca(okres)[0])
+    for faktura in zakupy:
+        bez_wykonania = ksiegi_handlowe and ksef_widok.wykonanie_nieustalone(faktura)
+        if not bez_wykonania:
+            miesiac_zakupu = (
+                ksef_widok.data_ksiegowa_zakupu(conn, faktura).strftime("%Y-%m")
+                if ksiegi_handlowe
+                else faktura.data_wystawienia[:7]
+            )
+            if miesiac_zakupu != okres:
+                continue
+        if not faktura.mozna_zaksiegowac:
             continue
         problemy.append(
             Problem(
@@ -741,7 +765,9 @@ def _problemy_dokumenty(
                 # w `rozwiazanie` (`QLabel`, `wysylki_miesiaca.py:585`),
                 # tak samo jak w `_pominiete_faktury_zakupu` niżej — to
                 # jest konwencja tego modułu.
-                opis=(
+                opis=_opis_bez_wykonania(faktura)
+                if bez_wykonania
+                else (
                     f"Faktura zakupu {faktura.numer_faktury!r} pobrana z KSeF, "
                     f"jeszcze niezaksięgowana — sprzedawca: "
                     f"{faktura.sprzedawca_nazwa or '(brak)'} "
@@ -754,7 +780,8 @@ def _problemy_dokumenty(
                 blokuje_zamkniecie=True,
                 blokuje_wysylke=True,
                 obchodzalna=False,
-                rozwiazanie=(
+                rozwiazanie=(_WYJSCIE_BEZ_XML_ZAKUPU if bez_wykonania else "")
+                + (
                     uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)
                     if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
                     else (

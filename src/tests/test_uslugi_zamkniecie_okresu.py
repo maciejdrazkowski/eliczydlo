@@ -411,6 +411,51 @@ def _zakup_bez_dekretu(conn: sqlite3.Connection, *, numer: str, wystawienie: str
     conn.commit()
 
 
+def _zakup_bez_xml(conn: sqlite3.Connection, *, numer: str, wystawienie: str, sciezka: Path) -> None:
+    """Faktura zakupu z KSeF, netto 1000,00 zł, VAT 230,00 zł, bez dekretu i bez daty wykonania. `sciezka` nie istnieje:
+    dnia wykonania nie da się odczytać, więc nie wiadomo, w którym okresie leży koszt."""
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto,
+             waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania,
+             sprzedawca_nip, sprzedawca_nazwa)
+        VALUES (?, ?, ?, ?, ?, ?, 1000.0, 230.0, 1230.0, 'PLN', ?, 'ok',
+                'niezaksiegowana', '9999999999', 'Dostawca Testowy')
+        """,
+        (f"KSEF-{numer}", numer, wystawienie, wystawienie, wystawienie, wystawienie, str(sciezka)),
+    )
+    conn.commit()
+
+
+def test_zamkniecie_odmawia_zakupu_bez_xml_wystawionego_po_koncu_roku(spolka, monkeypatch, tmp_path):
+    """Faktura z 4.01.2027 bez pliku XML. P_6 mogło być z 28.12.2026, więc koszt może należeć do 2026. Program nie
+    datuje go wystawieniem (wtedy 2026 przeszedłby bez niego), tylko odmawia zamknięcia przed pieczęcią. Okres zostaje
+    otwarty, a komunikat może wskazać numer faktury i drogę wyjścia."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    _zakup_bez_xml(spolka.conn, numer="FZ/2027/30", wystawienie="2027-01-04", sciezka=tmp_path / "zniknal.xml")
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
+    assert "FZ/2027/30" in str(blad.value)
+    assert "przywróć te pliki XML" in str(blad.value)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+
+def test_zakup_bez_xml_zglasza_kazdy_miesiac_do_wystawienia(spolka, tmp_path):
+    """Zakup bez dnia wykonania może leżeć w każdym miesiącu od początku do wystawienia (4.01.2027), więc stan każdego
+    z nich go zgłasza, a luty 2027, już po wystawieniu, nie. Rozwiązanie każe najpierw przywrócić XML."""
+    _zakup_bez_xml(spolka.conn, numer="FZ/2027/31", wystawienie="2027-01-04", sciezka=tmp_path / "zniknal.xml")
+    for okres in ("2026-11", "2026-12", "2027-01"):
+        stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, okres)
+        assert _numery_zakupow_w_bramce(stan, "zakup_niezaksiegowany") == ["FZ/2027/31"], okres
+    problem = next(p for p in stan.problemy if p.kod == "zakup_niezaksiegowany")
+    assert "przywróć plik XML" in problem.rozwiazanie
+    stan_lutego = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2027-02")
+    assert _numery_zakupow_w_bramce(stan_lutego, "zakup_niezaksiegowany") == []
+
+
 def test_zamkniecie_odmawia_gdy_usluga_z_2026_wystawiona_w_2027(spolka, monkeypatch):
     """Usługa wykonana 31.12.2026, faktura z 5.01.2027 bez dekretu: dzień operacji to 31.12.2026
     (wykonanie wcześniejsze od wystawienia), więc koszt należy do 2026 i okres się nie zamyka.

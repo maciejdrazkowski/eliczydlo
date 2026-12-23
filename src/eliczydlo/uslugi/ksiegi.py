@@ -1924,9 +1924,13 @@ def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -
         for rok in range(okres.data_od.year, okres.data_do.year + 2)
         for z in ksef_widok.faktury_zakupu_roku(conn, rok)
         if z.mozna_zaksiegowac
+        and not ksef_widok.wykonanie_nieustalone(z)
         and okres.data_od <= ksef_widok.data_ksiegowa_zakupu(conn, z) <= okres.data_do
     ]
-    if zakupy:
+    # Zakup bez dnia wykonania (XML nie daje się odczytać) nie ma dnia operacji, więc może leżeć w każdym okresie,
+    # który zaczyna się nie później niż jego wystawienie. Program go nie datuje wystawieniem: zamknięcie odmawia.
+    bez_wykonania = ksef_widok.zakupy_bez_wykonania_od(conn, okres.data_od)
+    if zakupy or bez_wykonania:
         numery = ", ".join(z.numer_faktury for z in zakupy)
         # Korekta zaliczki (KOR_ZAL) nie ma dekretu, który program zdejmuje, więc kontrola nazywa drogę ręczną.
         korekty = "".join(
@@ -1934,11 +1938,21 @@ def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -
             for z in zakupy
             if z.rodzaj_faktury == "KOR_ZAL"
         )
-        raise KsiegiError(
-            f"W okresie „{okres.nazwa}” zostały faktury zakupu pobrane z KSeF, jeszcze niezaksięgowane: "
-            f"{numery}. Po zamknięciu koszt nie wejdzie do ksiąg tego okresu. Zadekretuj je przed zamknięciem.{korekty}",
-            kod="ksiegi.okres_faktury_zakupu_niezaksiegowane",
-        )
+        czesci: list[str] = []
+        if zakupy:
+            czesci.append(
+                f"W okresie „{okres.nazwa}” zostały faktury zakupu pobrane z KSeF, jeszcze niezaksięgowane: "
+                f"{numery}. Po zamknięciu koszt nie wejdzie do ksiąg tego okresu. Zadekretuj je przed zamknięciem.{korekty}"
+            )
+        if bez_wykonania:
+            numery_bez = ", ".join(z.numer_faktury for z in bez_wykonania)
+            czesci.append(
+                f"W okresie „{okres.nazwa}” są faktury zakupu z KSeF bez czytelnego pliku XML: {numery_bez}. "
+                "Bez XML nie wiadomo, w którym okresie leży koszt, a może to ten okres, więc program nie zamyka go "
+                "bez tych faktur. CO ZROBIĆ: przywróć te pliki XML z własnej kopii katalogu faktur pod ścieżkę zapisaną "
+                "w bazie (`backup zrzut` kopiuje tylko bazę), potem ponów zamknięcie."
+            )
+        raise KsiegiError(" ".join(czesci), kod="ksiegi.okres_faktury_zakupu_niezaksiegowane")
 
     miesiac_od = okres.data_od.strftime("%Y-%m")
     miesiac_do = okres.data_do.strftime("%Y-%m")

@@ -224,6 +224,45 @@ def _kwoty_zakupu_widoku(conn: sqlite3.Connection, w: sqlite3.Row) -> tuple[Deci
     return stan.netto, stan.zwrot, stan.brutto
 
 
+def wykonanie_nieustalone(faktura: WierszFakturyZakupu) -> bool:
+    """Zakup z KSeF, którego dnia wykonania nie da się odczytać (brak pliku XML albo plik nieczytelny), jeszcze w księgach.
+
+    Dzień operacji takiego zakupu nie jest znany, więc nie wiadomo, w którym okresie leży koszt. Dzień wystawienia to
+    tylko górna granica (`data_operacji_zakupu`), więc zakup może leżeć w każdym okresie zaczynającym się nie później
+    niż wystawienie. Kontrole zamknięcia zgłaszają go, zamiast datować go wystawieniem."""
+    return faktura.zrodlo == "ksef" and faktura.data_wykonania is None and not faktura.ujeta_w_ksiegach
+
+
+def zakupy_bez_wykonania_od(conn: sqlite3.Connection, od: date) -> tuple[WierszFakturyZakupu, ...]:
+    """Zakupy z `wykonanie_nieustalone` i `mozna_zaksiegowac`, wystawione nie wcześniej niż `od`.
+
+    Przegląda lata od `od` do najnowszego wystawienia w bazie. Zegar systemowy nie wchodzi do wyniku."""
+    najnowszy = conn.execute("SELECT MAX(substr(data_wystawienia, 1, 4)) FROM faktura_zakupu").fetchone()[0]
+    if najnowszy is None:
+        return ()
+    return tuple(
+        z
+        for rok in range(od.year, int(najnowszy) + 1)
+        for z in faktury_zakupu_roku(conn, rok)
+        if z.mozna_zaksiegowac and wykonanie_nieustalone(z) and date.fromisoformat(z.data_wystawienia[:10]) >= od
+    )
+
+
+def _opis_wiersza(w: sqlite3.Row, wykonanie: str | None) -> str:
+    """Opis statusu wiersza listy. Niezaksięgowany zakup z KSeF bez daty wykonania dostaje to w opisie, bo jego okres
+    nie jest znany: lista nie może pokazać go jak zwykły niezaksięgowany zakup z pełnymi danymi."""
+    opis = _opis_statusu(
+        w["status_walidacji_xsd"],
+        _status_ksiegowania(w),
+        w["powod_pominiecia"] or "",
+        w["zrodlo"],
+        wycofana=w["anulowany_powod"] is not None,
+    )
+    if opis == _OPIS_KSIEGOWANIA["niezaksiegowana"] and w["zrodlo"] == "ksef" and wykonanie is None and not w["w_ksiegach"]:
+        return f"{opis}, bez daty wykonania: plik XML nie daje się odczytać"
+    return opis
+
+
 def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFakturyZakupu, ...]:
     """Wszystkie faktury zakupu wystawione w `rok` (wg `data_wystawienia`
     — `faktura_zakupu` nie ma kolumny `rok`, w przeciwieństwie do
@@ -296,13 +335,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             brutto=kwoty[w["id"]][2],
             status_walidacji_xsd=w["status_walidacji_xsd"],
             status_ksiegowania=_status_ksiegowania(w),
-            status_opis=_opis_statusu(
-                w["status_walidacji_xsd"],
-                _status_ksiegowania(w),
-                w["powod_pominiecia"] or "",
-                w["zrodlo"],
-                wycofana=w["anulowany_powod"] is not None,
-            ),
+            status_opis=_opis_wiersza(w, wykonania[w["id"]]),
             sciezka_xml=w["sciezka_xml"],
             wycofana=w["anulowany_powod"] is not None,
             mozna_zaksiegowac=(
