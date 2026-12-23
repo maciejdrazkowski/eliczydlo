@@ -1885,6 +1885,32 @@ def zamknij_okres(
         return ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_id)
 
 
+#: Pierwsza droga dla zakupu z KSeF bez czytelnego XML. `backup zrzut` kopiuje tylko bazę, więc kopia katalogu faktur
+#: musi być osobna albo plik trzeba pobrać z aplikacji KSeF po numerze KSeF.
+PRZYWROC_XML_ZAKUPU = (
+    "przywróć plik XML tej faktury z własnej kopii katalogu faktur pod ścieżkę zapisaną w bazie albo pobierz go "
+    "z aplikacji KSeF po numerze KSeF (`backup zrzut` kopiuje tylko bazę)"
+)
+
+
+def wyjscie_bez_xml_zakupu(conn: sqlite3.Connection, faktura: ksef_widok.WierszFakturyZakupu) -> str:
+    """Droga wyjścia dla zakupu z KSeF bez czytelnego XML. Zamknięcie okresu i bramka miesiąca piszą to samo.
+
+    Bez XML nie wiadomo, w którym miesiącu leży koszt. Zwykła faktura: przywrócić XML i zadekretować. Gdy kopii nie ma:
+    dekret bez prawa do odliczenia VAT (koszt datą wystawienia, tylko faktury w złotych) albo pominięcie z powodem.
+    Korekta zaliczki (KOR_ZAL) nie ma dekretu, więc idzie drogą ręczną."""
+    if faktura.rodzaj_faktury == "KOR_ZAL":
+        return f"{PRZYWROC_XML_ZAKUPU}, potem: {uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)}"
+    return (
+        f"{PRZYWROC_XML_ZAKUPU}, potem zadekretuj `ksiegi dekret zakup --faktura-id {faktura.id}`. "
+        "Gdy takiej kopii nie ma: "
+        f"`ksiegi dekret zakup --faktura-id {faktura.id} --odliczenie brak` (z --konto-kosztu, --termin i --srodek-trwaly) "
+        "daje brak odliczenia VAT i koszt datą wystawienia, ale tylko dla faktury w złotych; "
+        f"`ksef pomin --faktura-id {faktura.id} --powod TEKST` wyłącza ją z zamknięcia i wysyłki "
+        f"(cofa `ksef cofnij-pominiecie --faktura-id {faktura.id}`)."
+    )
+
+
 def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
     """Odmowa przed pieczęć, gdy w okresie zostały faktury bez dekretu albo raty bez odpisu.
 
@@ -1946,11 +1972,11 @@ def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -
             )
         if bez_wykonania:
             numery_bez = ", ".join(z.numer_faktury for z in bez_wykonania)
+            drogi = " ".join(f"{z.numer_faktury}: {wyjscie_bez_xml_zakupu(conn, z)}" for z in bez_wykonania)
             czesci.append(
                 f"W okresie „{okres.nazwa}” są faktury zakupu z KSeF bez czytelnego pliku XML: {numery_bez}. "
                 "Bez XML nie wiadomo, w którym okresie leży koszt, a może to ten okres, więc program nie zamyka go "
-                "bez tych faktur. CO ZROBIĆ: przywróć te pliki XML z własnej kopii katalogu faktur pod ścieżkę zapisaną "
-                "w bazie (`backup zrzut` kopiuje tylko bazę), potem ponów zamknięcie."
+                f"bez tych faktur. CO ZROBIĆ: {drogi} Potem ponów zamknięcie."
             )
         raise KsiegiError(" ".join(czesci), kod="ksiegi.okres_faktury_zakupu_niezaksiegowane")
 

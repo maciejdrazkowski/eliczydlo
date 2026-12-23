@@ -416,16 +416,31 @@ def _komunikat_wysylka_zablokowana(okres: str, problemy: tuple[Problem, ...]) ->
 
 def _komunikat_rok_niegotowy(etykieta: str, wg_miesiaca: dict[str, tuple[Problem, ...]]) -> str:
     """Treść odmowy zamknięcia roku albo okresu obrotowego (kod `rozliczenie.rok_niegotowy`)."""
-    ile = sum(len(p) for p in wg_miesiaca.values())
+    wszystkie: list[Problem] = []
+    for problemy in wg_miesiaca.values():
+        for problem in problemy:
+            if problem not in wszystkie:
+                wszystkie.append(problem)
+    ile = len(wszystkie)
     czesci = [
         f"Nie można zamknąć {etykieta} — "
         f"{liczebnik(ile, 'warunek', 'warunki', 'warunków')} "
         f"niespełnion{'y' if ile == 1 else 'e'} w zamkniętych już "
         "miesiącach:"
     ]
+    pokazane: list[Problem] = []
     for okres, problemy in wg_miesiaca.items():
-        czesci.append(f"  {okres}:")
-        czesci.append(_wypunktowanie(problemy))
+        nowe = [problem for problem in problemy if problem not in pokazane]
+        if nowe:
+            czesci.append(f"  {okres}:")
+        for problem in nowe:
+            czesci.append(_wypunktowanie((problem,)))
+            # Ten sam warunek w kilku miesiącach (zakup bez XML blokuje każdy, w którym mógł leżeć koszt) pisze się
+            # raz, pod pierwszym takim miesiącem, z listą pozostałych.
+            inne = [o for o, pr in wg_miesiaca.items() if o != okres and problem in pr]
+            if inne:
+                czesci.append(f"    ten sam warunek też w miesiącach: {', '.join(inne)}")
+            pokazane.append(problem)
     czesci.append(
         "Zamknięcia NIE DA SIĘ COFNĄĆ. Zamknięty miesiąc nie znaczy "
         "„sprawdzony na zawsze” — próba wysyłki mogła się otworzyć po "
@@ -609,16 +624,11 @@ def _dekrety_miesiaca(
     ]
 
 
-#: Droga wyjścia dla zakupu z KSeF bez dnia wykonania: bez XML nie wiadomo, w którym miesiącu leży koszt.
-_WYJSCIE_BEZ_XML_ZAKUPU = (
-    "najpierw przywróć plik XML tej faktury z własnej kopii katalogu faktur pod ścieżkę zapisaną w bazie "
-    "(`backup zrzut` kopiuje tylko bazę), bo bez niego nie wiadomo, w którym miesiącu leży koszt; potem: "
-)
-
-
 def _opis_bez_wykonania(faktura: ksef_widok.WierszFakturyZakupu) -> str:
+    """Opis zakupu bez XML. Numer faktury nie wchodzi tu: `_wypunktowanie` dopisuje go z `numer_dokumentu`, a komunikat
+    odmowy ma wymienić fakturę raz."""
     return (
-        f"Faktura zakupu {faktura.numer_faktury!r} z KSeF bez czytelnego pliku XML: nie wiadomo, w którym "
+        "Faktura zakupu z KSeF bez czytelnego pliku XML: nie wiadomo, w którym "
         f"miesiącu leży koszt, a może to ten; wystawiona {faktura.data_wystawienia}."
     )
 
@@ -737,7 +747,9 @@ def _problemy_dokumenty(
         zakupy = [f for f in zakupy if not ksef_widok.wykonanie_nieustalone(f)]
         # Zakup bez dnia wykonania może leżeć w każdym miesiącu od początku do wystawienia, więc zgłasza go każdy
         # taki miesiąc, tak jak faktura bez daty blokuje każdy miesiąc. Nie datuje go wystawieniem.
-        zakupy += ksef_widok.zakupy_bez_wykonania_od(conn, _granice_miesiaca(okres)[0])
+        # W zamkniętym okresie zakup bez XML do tego miesiąca już nie wejdzie, więc go nie zgłasza.
+        if not czy_miesiac_zamkniety(cfg, conn, okres):
+            zakupy += ksef_widok.zakupy_bez_wykonania_od(conn, _granice_miesiaca(okres)[0])
     for faktura in zakupy:
         bez_wykonania = ksiegi_handlowe and ksef_widok.wykonanie_nieustalone(faktura)
         if not bez_wykonania:
@@ -780,8 +792,9 @@ def _problemy_dokumenty(
                 blokuje_zamkniecie=True,
                 blokuje_wysylke=True,
                 obchodzalna=False,
-                rozwiazanie=(_WYJSCIE_BEZ_XML_ZAKUPU if bez_wykonania else "")
-                + (
+                rozwiazanie=uslugi_ksiegi.wyjscie_bez_xml_zakupu(conn, faktura)
+                if bez_wykonania
+                else (
                     uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)
                     if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
                     else (

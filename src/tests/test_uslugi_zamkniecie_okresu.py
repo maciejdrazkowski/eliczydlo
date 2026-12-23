@@ -411,20 +411,23 @@ def _zakup_bez_dekretu(conn: sqlite3.Connection, *, numer: str, wystawienie: str
     conn.commit()
 
 
-def _zakup_bez_xml(conn: sqlite3.Connection, *, numer: str, wystawienie: str, sciezka: Path) -> None:
+def _zakup_bez_xml(
+    conn: sqlite3.Connection, *, numer: str, wystawienie: str, sciezka: Path, rodzaj: str | None = None
+) -> None:
     """Faktura zakupu z KSeF, netto 1000,00 zł, VAT 230,00 zł, bez dekretu i bez daty wykonania. `sciezka` nie istnieje:
-    dnia wykonania nie da się odczytać, więc nie wiadomo, w którym okresie leży koszt."""
+    dnia wykonania nie da się odczytać, więc nie wiadomo, w którym okresie leży koszt. `rodzaj` to rodzaj faktury
+    z KSeF (ZAL, KOR_ZAL), a bez niego zwykła faktura."""
     conn.execute(
         """
         INSERT INTO faktura_zakupu
             (nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
              data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto,
              waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania,
-             sprzedawca_nip, sprzedawca_nazwa)
+             sprzedawca_nip, sprzedawca_nazwa, rodzaj_faktury)
         VALUES (?, ?, ?, ?, ?, ?, 1000.0, 230.0, 1230.0, 'PLN', ?, 'ok',
-                'niezaksiegowana', '9999999999', 'Dostawca Testowy')
+                'niezaksiegowana', '9999999999', 'Dostawca Testowy', ?)
         """,
-        (f"KSEF-{numer}", numer, wystawienie, wystawienie, wystawienie, wystawienie, str(sciezka)),
+        (f"KSEF-{numer}", numer, wystawienie, wystawienie, wystawienie, wystawienie, str(sciezka), rodzaj),
     )
     conn.commit()
 
@@ -439,7 +442,7 @@ def test_zamkniecie_odmawia_zakupu_bez_xml_wystawionego_po_koncu_roku(spolka, mo
         _zamknij_okres_2026(spolka)
     assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
     assert "FZ/2027/30" in str(blad.value)
-    assert "przywróć te pliki XML" in str(blad.value)
+    assert "przywróć plik XML tej faktury" in str(blad.value)
     assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
 
 
@@ -454,6 +457,81 @@ def test_zakup_bez_xml_zglasza_kazdy_miesiac_do_wystawienia(spolka, tmp_path):
     assert "przywróć plik XML" in problem.rozwiazanie
     stan_lutego = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2027-02")
     assert _numery_zakupow_w_bramce(stan_lutego, "zakup_niezaksiegowany") == []
+
+
+def test_zamknij_okres_obrotowy_wymienia_zakup_bez_xml_raz(spolka, monkeypatch, tmp_path):
+    """Droga użytkownika (okno, strona, CLI) idzie przez `zamknij_okres_obrotowy`. Odmowa `rozliczenie.rok_niegotowy`
+    wymienia fakturę bez XML raz, a nie pod każdym z dwunastu miesięcy okresu, i podaje obie drogi wyjścia.
+
+    MUTACJA-DOWOD: bez deduplikacji w `_komunikat_rok_niegotowy` numer FZ/2027/40 pojawia się dwanaście razy: test czerwony."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    _zakup_bez_xml(spolka.conn, numer="FZ/2027/40", wystawienie="2027-01-04", sciezka=tmp_path / "zniknal.xml")
+    okres_id = uslugi_ksiegi.okresy(spolka.conn)[0].id
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad:
+        uslugi_rozliczenie.zamknij_okres_obrotowy(
+            spolka.cfg, spolka.conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu 2026")
+        )
+    assert blad.value.kod == "rozliczenie.rok_niegotowy"
+    komunikat = str(blad.value)
+    assert komunikat.count("FZ/2027/40") == 1
+    assert "ten sam warunek też w miesiącach: 2026-02" in komunikat
+    assert "ksiegi dekret zakup --faktura-id" in komunikat
+    assert "ksef pomin --faktura-id" in komunikat
+    assert "pobierz go z aplikacji KSeF" in komunikat
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+
+def test_zaliczka_bez_xml_datowana_wystawieniem_nie_blokuje_roku_przed_nim(spolka, monkeypatch, tmp_path):
+    """Zaliczka (ZAL) bez XML z 4.01.2027: spółka datuje ją dniem wystawienia, więc nie należy do nieustalonych. Rok 2026
+    zamyka się przez `zamknij_okres_obrotowy`, grudzień 2026 jej nie zgłasza, a styczeń 2027 zgłasza."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    _zakup_bez_xml(
+        spolka.conn, numer="ZAL/2027/1", wystawienie="2027-01-04", sciezka=tmp_path / "zniknal.xml", rodzaj="ZAL"
+    )
+    stan_grudnia = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2026-12")
+    assert _numery_zakupow_w_bramce(stan_grudnia, "zakup_niezaksiegowany") == []
+    stan_stycznia = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2027-01")
+    assert _numery_zakupow_w_bramce(stan_stycznia, "zakup_niezaksiegowany") == ["ZAL/2027/1"]
+
+    okres_id = uslugi_ksiegi.okresy(spolka.conn)[0].id
+    uslugi_rozliczenie.zamknij_okres_obrotowy(
+        spolka.cfg, spolka.conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu 2026")
+    )
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "zamkniety"
+
+
+def test_korekta_zaliczki_bez_xml_zachowuje_droge_reczna_w_komunikacie(spolka, monkeypatch, tmp_path):
+    """Korekta zaliczki (KOR_ZAL) bez XML nie ma dekretu, więc odmowa okresu i bramka miesiąca dają drogę ręczną,
+    a nie tylko przywrócenie pliku. Dotyczy to obu komunikatów: `ksiegi` i `zamknij_okres_obrotowy`."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    _zakup_bez_xml(
+        spolka.conn, numer="FZ/2027/41", wystawienie="2027-01-04", sciezka=tmp_path / "zniknal.xml", rodzaj="KOR_ZAL"
+    )
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
+    assert "Droga ręczna" in str(blad.value)
+
+    okres_id = uslugi_ksiegi.okresy(spolka.conn)[0].id
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        uslugi_rozliczenie.zamknij_okres_obrotowy(
+            spolka.cfg, spolka.conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu 2026")
+        )
+    assert odmowa.value.kod == "rozliczenie.rok_niegotowy"
+    assert "Droga ręczna" in str(odmowa.value)
+
+
+def test_zamkniety_okres_nie_zglasza_zakupu_bez_xml_z_nastepnego_roku(spolka, monkeypatch, tmp_path):
+    """Okres 2026 już zamknięty: jego grudzień nie zgłasza zakupu bez XML z 2027, bo do zamkniętego okresu nic nie
+    wejdzie. Styczeń 2027 go zgłasza."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+    _zamknij_okres_2026(spolka)
+    _otworz_okres_2027(spolka)
+    _zakup_bez_xml(spolka.conn, numer="FZ/2027/42", wystawienie="2027-01-04", sciezka=tmp_path / "zniknal.xml")
+    stan_grudnia = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2026-12")
+    assert _numery_zakupow_w_bramce(stan_grudnia, "zakup_niezaksiegowany") == []
+    stan_stycznia = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2027-01")
+    assert _numery_zakupow_w_bramce(stan_stycznia, "zakup_niezaksiegowany") == ["FZ/2027/42"]
 
 
 def test_zamkniecie_odmawia_gdy_usluga_z_2026_wystawiona_w_2027(spolka, monkeypatch):

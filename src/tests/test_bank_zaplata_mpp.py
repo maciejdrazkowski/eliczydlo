@@ -25,6 +25,7 @@ import pytest
 
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bledy import BankError
+from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
@@ -647,6 +648,22 @@ def test_eur_bez_kursu_bez_odpowiedzi_odmawia_i_mowi_co_uzupelnic(conn, tmp_path
 
     assert blad.value.kod == "bank.mpp_brak_odpowiedzi"
     assert "kurs" in str(blad.value)
+
+
+def test_naprawa_braku_kwoty_pln_nazywa_plik_gdy_przyczyna_to_xml():
+    """Skrzynka mówi o pliku XML, a nie o kursie, gdy przyczyną braku kwoty w złotych jest XML (`__cause__` to
+    `ZakupXmlError`). Brak kursu zostaje przy kursie. Test idzie przez wybór naprawy, bo pełna ścieżka wymaga P_18A
+    odczytanego z pliku, którego FA(3) nie da się czytać."""
+    z_xml = BankError("brak kwoty w złotych", kod="bank.mpp_brak_kursu")
+    z_xml.__cause__ = ZakupXmlError("nie ma pliku", kod="faktury.zakup_bez_xml")
+    naprawa = skrzynka._naprawa_braku_kwoty_pln(z_xml)
+    assert "XML" in naprawa
+    assert "kurs" not in naprawa
+
+    z_kursem = BankError("brak kursu", kod="bank.mpp_brak_kursu")
+    assert skrzynka._naprawa_braku_kwoty_pln(z_kursem) == (
+        "Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych."
+    )
 
 
 def test_sankcja_za_zaplate_poza_mpp_w_euro_liczy_30_procent_w_zlotych(conn, tmp_path):
