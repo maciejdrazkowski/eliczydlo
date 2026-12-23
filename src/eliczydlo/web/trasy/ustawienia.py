@@ -70,6 +70,7 @@ def ustawienia(request: Request) -> Response:
             "token_kopii": operacje.nowy_token(),
             "token_wniosku": operacje.nowy_token(),
             "fraza_wniosku": FRAZA_WNIOSKU,
+            "typy_certyfikatu": [(typ, ksef_certyfikaty.ETYKIETY_TYPU[typ]) for typ in ksef_certyfikaty.TYPY],
         },
     )
 

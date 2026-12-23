@@ -468,3 +468,36 @@ def test_zaden_odczyt_nie_mutuje_bazy(conn: sqlite3.Connection):
     historia.dostepne_zrodla(conn)
 
     assert conn.total_changes == przed
+
+
+def test_opcje_filtru_sortuja_po_napisie_a_wszystkie_sa_na_poczatku():
+    """Pozycje idą po napisie, nie po surowej nazwie; polskie litery liczą się jak podstawowe. Pusta wartość to
+    „Wszystkie”, zawsze pierwsza, a surowa wartość zostaje w parze, bo to ona idzie do `FiltrHistorii`."""
+    opcje = historia.opcje_filtru(["zamkniecie_miesiaca", "backup_zrzut", "storno_czerwone"], historia.opis_operacji)
+    assert opcje == (
+        ("", "Wszystkie"),
+        ("storno_czerwone", "Storno dekretu"),
+        ("backup_zrzut", "Wykonano zrzut kopii zapasowej"),
+        ("zamkniecie_miesiaca", "Zamknięcie miesiąca"),
+    )
+    assert historia.opcje_filtru(["zeta", "łódź", "alfa"], lambda w: w) == (
+        ("", "Wszystkie"),
+        ("alfa", "alfa"),
+        ("łódź", "łódź"),
+        ("zeta", "zeta"),
+    )
+
+
+def test_opcje_okresu_zostawiaja_kolejnosc_od_najnowszego():
+    assert historia.opcje_okresu(["2026-07", "2026-06"]) == (
+        ("", "Wszystkie"),
+        ("2026-07", "2026-07"),
+        ("2026-06", "2026-06"),
+    )
+
+
+def test_opis_operacji_nazywa_nieudane_i_zostawia_nieznana_surowa():
+    assert historia.opis_operacji("backup_pliki.nieudana") == "Zapisano pliki kopii zapasowej (nieudane)"
+    assert historia.opis_operacji("zdalne.rezerwacja") == "Zlecenie z okna: przyjęte do wykonania"
+    assert historia.opis_operacji("nieznana.operacja.xyz") == "nieznana.operacja.xyz"
+    assert historia.opis_encji("nieznana_encja") == "nieznana_encja"

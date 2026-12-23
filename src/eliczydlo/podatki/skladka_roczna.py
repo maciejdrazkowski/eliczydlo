@@ -979,7 +979,7 @@ Przy dopłacie: wpłacić razem ze składką za kwiecień, w tym samym terminie.
 {sekcja_sporu}
 ## Zastrzeżenie
 
-Kwoty policzone z zapisów KPIR i z ewidencji wpłat (`podatki wplata`).
+Kwoty policzone z zapisów KPIR i z ewidencji wpłat.
 Program nie pobiera stanu konta z PUE ZUS — wpłata niewpisana do ewidencji
 zawyża wykazaną zaległość. Wersja reguł użytych do wyliczenia: {r.wersja_regul}.
 """

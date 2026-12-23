@@ -16,6 +16,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
+from eliczydlo.ksef.certyfikaty import ETYKIETY_TYPU
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web.formaty import tekst
 
@@ -224,7 +225,8 @@ def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
 
 def _ksef_wniosek_certyfikat(wynik: dict[str, Any]) -> list[str]:
     linie = [
-        f"Certyfikat {tekst(wynik.get('typ'))} wystawiony: {tekst(wynik.get('nazwa'))}",
+        f"Certyfikat wystawiony: {tekst(wynik.get('nazwa'))}",
+        f"Typ: {ETYKIETY_TYPU.get(tekst(wynik.get('typ')), tekst(wynik.get('typ')))}",
         f"Plik: {tekst(wynik.get('sciezka_p12'))}",
         f"Numer seryjny: {tekst(wynik.get('numer_seryjny'))}, wniosek: {tekst(wynik.get('numer_referencyjny'))}",
     ]

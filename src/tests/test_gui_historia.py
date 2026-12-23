@@ -33,6 +33,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import historia as modul_ekranu
+from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.gui.screens.historia import EkranHistoria
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.historia import ROZMIAR_STRONY
@@ -579,8 +580,8 @@ def test_opis_danych_pokazuje_wszystkie_pola_z_polskimi_kluczami_gdy_znane():
     """Każde pole stanu zostaje widoczne. Znany klucz ma polską nazwę, nieznany zostaje surowy,
     a wartość pusta to „brak”. Wartości spoza tekstu (liczby, listy) idą jako JSON."""
     surowy = '{"faktura_id": 7, "nieznane_pole": null, "lista": [1, 2], "ok": true}'
-    assert modul_ekranu.opis_danych(surowy) == (
+    assert uslugi_historia.opis_danych(surowy) == (
         "  faktura (id): 7\n  nieznane_pole: brak\n  lista: [1, 2]\n  ok: tak"
     )
-    assert modul_ekranu.opis_danych("to nie jest json") == "to nie jest json"
-    assert modul_ekranu.opis_danych("") == "—"
+    assert uslugi_historia.opis_danych("to nie jest json") == "to nie jest json"
+    assert uslugi_historia.opis_danych("") == "—"

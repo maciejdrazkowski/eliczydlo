@@ -8,18 +8,16 @@
   <div class="karta-naglowek"><h2 id="naglowek-filtry"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#suwaki"/></svg>Filtry</h2></div>
   <form method="get" id="filtry" class="filtry">
     {% for f in filtry %}
-    {% if f.opcje|length <= 5 %}
-    <fieldset class="pole wybor-segmenty"><legend>{{ f.nazwa|capitalize }}</legend>
+    {% if f.opcje|length <= 6 %}
+    <fieldset class="pole wybor-segmenty"><legend>{{ f.etykieta }}</legend>
       <div class="segmenty-radio">
-        <label><input type="radio" name="{{ f.nazwa }}" value=""{% if not f.wartosc %} checked{% endif %}><span>wszystkie</span></label>
-        {% for o in f.opcje %}<label><input type="radio" name="{{ f.nazwa }}" value="{{ o }}"{% if o == f.wartosc %} checked{% endif %}><span>{{ o }}</span></label>{% endfor %}
+        {% for wartosc, napis in f.opcje %}<label><input type="radio" name="{{ f.nazwa }}" value="{{ wartosc }}"{% if wartosc == f.wartosc %} checked{% endif %}><span>{{ napis }}</span></label>{% endfor %}
       </div>
     </fieldset>
     {% else %}
-    <div class="pole"><label for="f-{{ f.nazwa }}">{{ f.nazwa|capitalize }}</label>
+    <div class="pole"><label for="f-{{ f.nazwa }}">{{ f.etykieta }}</label>
     <select id="f-{{ f.nazwa }}" name="{{ f.nazwa }}">
-      <option value="">(wszystkie)</option>
-      {% for o in f.opcje %}<option value="{{ o }}"{% if o == f.wartosc %} selected{% endif %}>{{ o }}</option>{% endfor %}
+      {% for wartosc, napis in f.opcje %}<option value="{{ wartosc }}"{% if wartosc == f.wartosc %} selected{% endif %}>{{ napis }}</option>{% endfor %}
     </select></div>
     {% endif %}
     {% endfor %}

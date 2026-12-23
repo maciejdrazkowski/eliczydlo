@@ -417,7 +417,7 @@ Kwoty policzone z zapisów KPIR zamkniętych do dnia wygenerowania tego
 pliku i z remanentu końcowego zapisanego dla roku {dane.rok}. Dochód ze
 stosunku pracy pochodzi z informacji PIT-11 wpisanych w programie
 (`pit37 informacja-dodaj`); program ich nie sprawdza u płatnika. Zaliczki
-zapłacone pochodzą z ewidencji wpłat (`podatki wplata`) — program zna
+zapłacone pochodzą z ewidencji wpłat — program zna
 wyłącznie wpłaty tam wpisane, nie pobiera salda z e-US ani stanu
 mikrorachunku podatkowego.
 
