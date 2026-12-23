@@ -83,7 +83,7 @@ def test_nieznane_srodowisko_to_400_a_baza_sesji_bez_zmian(web_db, ustawienia, z
     assert po is not None and po.dane == {}
 
 
-@pytest.mark.parametrize("wartosc", [None, "stage"])
+@pytest.mark.parametrize("wartosc", [None, "", "stage"])
 def test_brak_albo_zle_srodowisko_domyslne_to_odmowa_503(web_db, ustawienia, zegar, wartosc):
     sesja = _sesja(web_db, ustawienia, zegar)
     ksef = {k: v for k, v in ustawienia.cfg.dane_surowe["ksef"].items() if k != "srodowisko_domyslne"}

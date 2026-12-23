@@ -510,7 +510,17 @@ class Konfiguracja:
 
     @property
     def ksef_srodowisko_domyslne(self) -> str:
-        srodowisko: str = self.dane_surowe["ksef"]["srodowisko_domyslne"]
+        """Środowisko KSeF, na które idą operacje bez jawnego `--srodowisko`, z `config.toml [ksef]
+        srodowisko_domyslne`. Brak klucza, brak sekcji albo pusty napis to odmowa z jego nazwą. Nazwy
+        nie są tu zawężane do `test`/`prod`: zbiór środowisk daje `[ksef.srodowiska]`."""
+        ksef = self.dane_surowe.get("ksef", {})
+        srodowisko = ksef.get("srodowisko_domyslne") if isinstance(ksef, dict) else None
+        if not isinstance(srodowisko, str) or not srodowisko.strip():
+            raise KonfiguracjaError(
+                "config.toml [ksef] srodowisko_domyslne nie jest ustawiony. Wpisz nazwę środowiska "
+                "z [ksef.srodowiska], np. \"test\": program nie zgaduje, na które środowisko KSeF pójdzie wysyłka.",
+                kod="konfiguracja.ksef_srodowisko_domyslne",
+            )
         return srodowisko
 
     def ksef_base_url(self, srodowisko: str) -> str:
@@ -986,6 +996,35 @@ def ucieczka_toml(wartosc: str) -> str:
     return wartosc.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def katalog_i_plik_configu(
+    katalog_glowny: Path | None = None,
+    *,
+    sciezka_config: Path | str | None = None,
+) -> tuple[Path, Path]:
+    """Katalog główny i plik `config.toml`, które `wczytaj` wziąłby z tych argumentów.
+
+    Kolejność pierwszeństwa jest opisana w `wczytaj`. Sama funkcja nie czyta pliku,
+    więc pozwala ustalić, który plik był w grze, także wtedy, gdy wczytanie już odmówiło.
+    """
+    if sciezka_config is not None:
+        sciezka = Path(sciezka_config)
+        if not sciezka.is_file():
+            raise KonfiguracjaError(f"--config wskazuje na nieistniejący plik: {sciezka}", kod="konfiguracja.plik_config_nie_istnieje")
+        return sciezka.parent, sciezka
+    if katalog_glowny is not None:
+        return katalog_glowny, katalog_glowny / "config.toml"
+    if ZMIENNA_SRODOWISKOWA_CONFIG in os.environ:
+        sciezka = Path(os.environ[ZMIENNA_SRODOWISKOWA_CONFIG])
+        if not sciezka.is_file():
+            raise KonfiguracjaError(
+                f"Zmienna {ZMIENNA_SRODOWISKOWA_CONFIG} wskazuje na "
+                f"nieistniejący plik: {sciezka}", kod="konfiguracja.plik_config_nie_istnieje"
+            )
+        return sciezka.parent, sciezka
+    root = znajdz_katalog_glowny()
+    return root, root / "config.toml"
+
+
 def wczytaj(
     katalog_glowny: Path | None = None,
     *,
@@ -1011,27 +1050,18 @@ def wczytaj(
        ostatni, najmniej pewny wariant (wygodny do jednorazowych
        uruchomień z repo), ale każdy jawny sposób powyżej go przebija.
     """
-    if sciezka_config is not None:
-        sciezka = Path(sciezka_config)
-        if not sciezka.is_file():
-            raise KonfiguracjaError(f"--config wskazuje na nieistniejący plik: {sciezka}", kod="konfiguracja.plik_config_nie_istnieje")
-        root = sciezka.parent
-    elif katalog_glowny is not None:
-        root = katalog_glowny
-        sciezka = root / "config.toml"
-    elif ZMIENNA_SRODOWISKOWA_CONFIG in os.environ:
-        sciezka = Path(os.environ[ZMIENNA_SRODOWISKOWA_CONFIG])
-        if not sciezka.is_file():
-            raise KonfiguracjaError(
-                f"Zmienna {ZMIENNA_SRODOWISKOWA_CONFIG} wskazuje na "
-                f"nieistniejący plik: {sciezka}", kod="konfiguracja.plik_config_nie_istnieje"
-            )
-        root = sciezka.parent
-    else:
-        root = znajdz_katalog_glowny()
-        sciezka = root / "config.toml"
+    root, sciezka = katalog_i_plik_configu(katalog_glowny, sciezka_config=sciezka_config)
 
-    with sciezka.open("rb") as f:
+    # Brak prawa odczytu (PermissionError) to też odmowa z nazwą pliku, nie surowy OSError z `open`.
+    try:
+        f = sciezka.open("rb")
+    except OSError as exc:
+        raise KonfiguracjaError(
+            f"Nie da się odczytać {sciezka}: {exc.strerror or exc}. "
+            "Sprawdź prawo odczytu do tego pliku i uruchom program ponownie.",
+            kod="konfiguracja.nieczytelny",
+        ) from exc
+    with f:
         try:
             dane = tomllib.load(f)
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
@@ -1042,7 +1072,53 @@ def wczytaj(
                 "Popraw go w tym miejscu i uruchom program ponownie.",
                 kod="konfiguracja.zly_toml",
             ) from exc
+    _sprawdz_wymagane_sekcje(dane, sciezka)
     return Konfiguracja(katalog_glowny=root, dane_surowe=dane, sciezka_config=sciezka)
+
+
+_PRZYKLAD_NIP = 'nip = "1122003017"'
+
+
+def _sprawdz_wymagane_sekcje(dane: dict[str, Any], sciezka: Path) -> None:
+    """Klucze, bez których każdy start padał dotąd na `KeyError` albo na złym typie w środku
+    otwierania bazy, a ekran pokazywał to jako awarię bazy. Odmowa tutaj nazywa klucz i plik.
+    Wszystkie odmowy są przed resztką startu, a wzór `uslugi.inicjacja.SZABLON_CONFIG` ma
+    każdy z tych kluczy, więc zakładany podmiot nie zostaje odrzucony.
+    """
+    sciezki = dane.get("sciezki")
+    if not isinstance(sciezki, dict):
+        raise KonfiguracjaError(
+            f"Plik {sciezka} nie ma sekcji [sciezki]. Bez niej program nie wie, "
+            "gdzie leży baza: dopisz sekcję [sciezki] z kluczem baza_danych.",
+            kod="konfiguracja.brak_sciezek",
+        )
+    baza = sciezki.get("baza_danych")
+    if not isinstance(baza, str) or not baza.strip():
+        raise KonfiguracjaError(
+            f"Plik {sciezka} nie ma w [sciezki] klucza baza_danych z niepustą ścieżką w cudzysłowie, "
+            'np. baza_danych = "dane/eliczydlo.db". Bez niego program nie wie, gdzie leży baza.',
+            kod="konfiguracja.brak_baza_danych",
+        )
+    firma = dane.get("firma")
+    if not isinstance(firma, dict) or "nip" not in firma:
+        raise KonfiguracjaError(
+            f"Plik {sciezka} nie ma klucza [firma] nip. Bez niego program nie wie, "
+            f"czyją firmę otworzyć. NIP wpisuje się w cudzysłowie, np. {_PRZYKLAD_NIP}.",
+            kod="konfiguracja.brak_nip",
+        )
+    nip = firma["nip"]
+    if not isinstance(nip, str):
+        raise KonfiguracjaError(
+            f"Plik {sciezka}: [firma] nip = {nip!r} nie jest napisem. "
+            f"NIP wpisuje się w cudzysłowie, np. {_PRZYKLAD_NIP}.",
+            kod="konfiguracja.zly_nip",
+        )
+    if not nip.strip():
+        raise KonfiguracjaError(
+            f"Plik {sciezka}: [firma] nip jest pusty. "
+            f"NIP wpisuje się w cudzysłowie, np. {_PRZYKLAD_NIP}.",
+            kod="konfiguracja.brak_nip",
+        )
 
 
 #: Podkatalog katalogu kopii, do którego trafia ścieżka z configu serwera,
@@ -1078,11 +1154,12 @@ def wczytaj_config_serwera_do_odczytu(
     """Config podmiotu przysłany z serwera, wczytany na laptopie tylko do
     odczytu kopii.
 
-    `wczytaj` przyjmuje taki config bez odmowy (nie sprawdza ani systemu,
-    ani `[sekrety] zrodlo`, ani `[harmonogram] system`; to robią dopiero
-    wołający konkretnych funkcji), ale zostawia ścieżki serwera. Złożone z
-    katalogiem na Windows (`/var/lib/...` daje `C:\\var\\lib\\...`) prowadziłyby
-    okno do plików laptopa, więc tu każda ścieżka lokalna configu:
+    Nie woła `wczytaj`, więc nie wymaga `[sciezki] baza_danych` z configu serwera: ta ścieżka
+    i tak jest podmieniana na plik kopii. Sprawdza tylko `[firma] nip`. Nie sprawdza ani systemu,
+    ani `[sekrety] zrodlo`, ani `[harmonogram] system`; to robią dopiero wołający konkretnych funkcji.
+
+    Ścieżki serwera nie mogą zostać: złożone z katalogiem na Windows (`/var/lib/...` daje
+    `C:\\var\\lib\\...`) prowadziłyby okno do plików laptopa, więc tu każda ścieżka lokalna configu:
 
     - `[sciezki] baza_danych` to plik kopii (`plik_bazy`), zawsze;
     - `[sciezki] xsd` jest pomijany (schemy bierze pakiet);

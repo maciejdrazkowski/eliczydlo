@@ -272,3 +272,47 @@ def test_brak_config_prawdziwa_odmowa_z_szukania_w_gore_daje_pierwszy_start(qtbo
     assert "nie zakładaj nowego podmiotu" in tekst
     assert "przywróć config.toml" in tekst
     assert "dane/eksport" not in tekst
+
+
+def test_blad_otwartego_configu_podaje_sciezke_w_szczegolach(qtbot, tmp_path):
+    """Odmowa z już otwartego configu (brak `[baza]`, nie zły TOML) nie niesie ścieżki w komunikacie.
+    Ekran ma ją w szczegółach, bo kroki każą otworzyć plik wskazany w „Szczegółach”."""
+    plik = tmp_path / "config.toml"
+    odmowa = KonfiguracjaError(
+        "config.toml nie ma klucza [baza] migracja_przy_starcie.", kod="konfiguracja.sesji"
+    )
+    ekran = EkranAwaryjny(odmowa, tmp_path / "gui.log", sciezka_config=plik)
+    qtbot.addWidget(ekran)
+
+    assert ekran.windowTitle() == "Błąd w config.toml"
+    opis = "\n".join(_napisy_roli(ekran, "pusty-stan-opis"))
+    assert f"Plik: {plik}" in opis
+    assert "Szczegóły: config.toml nie ma klucza [baza] migracja_przy_starcie." in opis
+
+
+@pytest.mark.parametrize(
+    ("tresc", "brakujacy"),
+    [
+        ('[firma]\nnazwa = "Testowa"\n[sciezki]\nbaza_danych = "dane/k.db"\n', "[firma] nip"),
+        ('[firma]\nnip = "1122003017"\nnazwa = "Testowa"\n', "[sciezki]"),
+    ],
+)
+def test_brak_wymaganego_klucza_z_wczytaj_daje_ekran_bledu_configu(qtbot, tmp_path, tresc, brakujacy):
+    """Config bez `[firma] nip` albo bez `[sciezki]`: odmowa z `wczytaj` trafia na ekran „Błąd w config.toml”,
+    a nie na „Baza danych niedostępna”, i nazywa brakujący klucz oraz plik."""
+    plik = tmp_path / "config.toml"
+    plik.write_text(tresc, encoding="utf-8")
+    with pytest.raises(KonfiguracjaError) as odmowa:
+        core_config.wczytaj(sciezka_config=plik)
+
+    ekran = EkranAwaryjny(odmowa.value, tmp_path / "gui.log", sciezka_config=plik)
+    qtbot.addWidget(ekran)
+
+    assert ekran.windowTitle() == "Błąd w config.toml"
+    assert _napisy_roli(ekran, "pusty-stan-naglowek") == [
+        "Aplikacja nie może wystartować — config.toml zawiera błąd."
+    ]
+    opis = "\n".join(_napisy_roli(ekran, "pusty-stan-opis"))
+    assert brakujacy in opis
+    assert str(plik) in opis
+    assert "Co poprawić:" in [etykieta.text() for etykieta in ekran.findChildren(QLabel)]

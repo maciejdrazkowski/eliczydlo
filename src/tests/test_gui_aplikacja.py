@@ -31,10 +31,22 @@ from pathlib import Path
 
 import pytest
 
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
+from shiboken6 import isValid
+
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
-from eliczydlo.gui import logowanie
-from eliczydlo.gui.aplikacja import _pokaz_okno_glowne, _wskazany_config, _zaloguj_i_zbuduj_ekran_awaryjny
+from eliczydlo.gui import aplikacja, logowanie
+from eliczydlo.gui.aplikacja import (
+    _plik_po_bledzie,
+    _pokaz_okno_glowne,
+    _pokaz_ostrzezenie_logu,
+    _start_z_wskazanego_configu,
+    _wskazany_config,
+    _zaloguj_i_zbuduj_ekran_awaryjny,
+)
+from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 
@@ -214,3 +226,240 @@ def test_pokazanie_okna_glownego_zostawia_wpis_w_logu(tmp_path, logger_wyczyszcz
     tresc = sciezka_log.read_text(encoding="utf-8")
     assert "INFO" in tresc
     assert "Okno główne pokazane." in tresc
+
+
+class _WatekOdmawiajacy(QObject):
+    """Wątek, który od razu odmawia startu: te same sygnały co `WatekBazy`, bez bazy i bez wątku."""
+
+    gotowy = Signal()
+    blad_startu = Signal(object)
+
+    def __init__(self, wyjatek: BaseException) -> None:
+        super().__init__()
+        self._wyjatek = wyjatek
+
+    def start(self) -> None:
+        self.blad_startu.emit(self._wyjatek)
+
+
+def test_plik_wskazany_przyciskiem_trafia_na_ekran_bledu_configu(qtbot, tmp_path, monkeypatch):
+    """Config wskazany na ekranie wczytuje się poprawnie, ale start odmawia (brak `[baza]`).
+    Ekran „Błąd w config.toml” ma podać ten wskazany plik w szczegółach."""
+    wskazany = tmp_path / "wskazany" / "config.toml"
+    wskazany.parent.mkdir()
+    wskazany.write_text(
+        '[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = "dane/k.db"\n', encoding="utf-8"
+    )
+    odmowa = KonfiguracjaError(
+        "config.toml nie ma klucza [baza] migracja_przy_starcie.", kod="konfiguracja.sesji"
+    )
+    monkeypatch.setattr(aplikacja, "utworz_watek", lambda cfg, entity_id=None: _WatekOdmawiajacy(odmowa))
+    uchwyty: dict[str, object] = {}
+    pierwszy = EkranAwaryjny(KonfiguracjaError("brak configu", kod="konfiguracja.brak_pliku"))
+    qtbot.addWidget(pierwszy)
+
+    _start_z_wskazanego_configu(pierwszy, wskazany, None, uchwyty)
+
+    ekran = uchwyty["ekran_awaryjny"]
+    qtbot.addWidget(ekran)
+    assert ekran is not pierwszy
+    assert ekran.windowTitle() == "Błąd w config.toml"
+    opis = "\n".join(etykieta.text() for etykieta in ekran.findChildren(QLabel) if etykieta.property("rola") == "pusty-stan-opis")
+    assert f"Plik: {wskazany}" in opis
+    assert "Szczegóły: config.toml nie ma klucza [baza] migracja_przy_starcie." in opis
+
+
+def test_blad_ustawien_przy_budowie_okna_daje_ekran_z_plikiem_configu(qtbot, tmp_path, monkeypatch):
+    """Brak `[dzialalnosc] data_rozpoczecia` wychodzi dopiero przy budowie okna (`zbuduj_okno`), po otwarciu bazy.
+    To odmowa configu, więc ekran „Błąd w config.toml” z plikiem, a nie „Nieoczekiwany błąd”.
+    Inny wyjątek z budowy okna zostaje tam, gdzie był (nie jest mylony z odmową configu)."""
+    plik = tmp_path / "config.toml"
+    plik.write_text('[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = "dane/k.db"\n', encoding="utf-8")
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    odmowa = KonfiguracjaError("brak data_rozpoczecia", kod="konfiguracja.data_rozpoczecia")
+
+    class _PrzelacznikZOdmowa(QObject):
+        okno_zbudowane = Signal(object)
+        przelaczenie_nieudane = Signal(object)
+
+        def __init__(self, cfg_, watek_):
+            super().__init__()
+            self.cfg = cfg_
+            self.watek = watek_
+            self.okno = None
+
+        def zbuduj_okno(self):
+            raise odmowa
+
+    class _WatekGotowy(QObject):
+        gotowy = Signal()
+        blad_startu = Signal(object)
+
+        def __init__(self):
+            super().__init__()
+            self.zatrzymany = False
+
+        def start(self):
+            self.gotowy.emit()
+
+        def zatrzymaj(self):
+            self.zatrzymany = True
+
+        def wait(self):
+            pass
+
+    watki: list[_WatekGotowy] = []
+
+    def nowy_watek(*_a, **_k):
+        watek = _WatekGotowy()
+        watki.append(watek)
+        return watek
+
+    monkeypatch.setattr(aplikacja, "utworz_watek", nowy_watek)
+    monkeypatch.setattr(aplikacja, "PrzelacznikPodmiotu", _PrzelacznikZOdmowa)
+    uchwyty: dict[str, object] = {}
+
+    aplikacja._wystartuj(cfg, None, uchwyty)
+
+    ekran = uchwyty["ekran_awaryjny"]
+    qtbot.addWidget(ekran)
+    assert ekran.windowTitle() == "Błąd w config.toml"
+    opis = "\n".join(etykieta.text() for etykieta in ekran.findChildren(QLabel) if etykieta.property("rola") == "pusty-stan-opis")
+    assert f"Plik: {plik}" in opis
+    assert len(watki) == 1
+    assert watki[0].zatrzymany, "wątek startowy z odmową ustawień musi zostać zatrzymany przed ekranem"
+
+
+def test_plik_po_bledzie_wskazuje_plik_ktory_odmowil(tmp_path):
+    plik = tmp_path / "config.toml"
+    plik.write_text("", encoding="utf-8")
+
+    assert _plik_po_bledzie(plik) == plik
+    assert _plik_po_bledzie(tmp_path / "nie-ma.toml") is None
+
+
+def _awaria_zapisu_logu(monkeypatch, katalog: Path) -> None:
+    """Symuluje brak prawa zapisu przez stan, który `skonfiguruj_logowanie` zapisuje po odmowie."""
+    monkeypatch.setattr(logowanie, "_awaria_zapisu", (katalog, PermissionError(13, "Brak prawa zapisu")))
+
+
+def test_ostrzezenie_o_zapisie_pojawia_sie_po_pierwszym_oknie_z_rodzicem(qtbot, tmp_path, monkeypatch):
+    """Przed pierwszym oknem ostrzeżenia nie ma. Po ekranie awaryjnym jest: niemodalne, widoczne,
+    z tym ekranem jako rodzicem, żeby jego zamknięcie nie kończyło programu jako ostatniego okna."""
+    katalog = tmp_path / "dane" / "logi"
+    _awaria_zapisu_logu(monkeypatch, katalog)
+    uchwyty: dict[str, object] = {}
+    assert "ostrzezenie_logu" not in uchwyty
+
+    aplikacja._pokaz_ekran_awaryjny(
+        KonfiguracjaError("brak configu", kod="konfiguracja.brak_pliku"), tmp_path / "gui.log", uchwyty
+    )
+
+    ekran = uchwyty["ekran_awaryjny"]
+    qtbot.addWidget(ekran)
+    # Ostrzeżenie ma rodzica (ekran) i nie idzie do qtbot: rodzic usuwa je razem z sobą,
+    # a qtbot zamknąłby już usunięty obiekt.
+    ostrzezenie = uchwyty["ostrzezenie_logu"]
+    assert ostrzezenie.parentWidget() is ekran
+    assert ostrzezenie.isVisible()
+    assert ostrzezenie.windowTitle() == "Brak prawa zapisu do danych programu"
+    assert str(katalog) in ostrzezenie.text()
+    assert ostrzezenie.windowModality() == Qt.WindowModality.NonModal
+
+
+def test_ostrzezenie_idzie_za_oknem_glownym_gdy_ekran_sie_schowal(qtbot, tmp_path, monkeypatch):
+    """Ekran awaryjny chowa się, gdy config podany na ekranie działa. Ostrzeżenie ma wtedy iść
+    za oknem głównym, jako to samo jedno ostrzeżenie, a nie drugie."""
+    _awaria_zapisu_logu(monkeypatch, tmp_path / "dane" / "logi")
+    uchwyty: dict[str, object] = {}
+    aplikacja._pokaz_ekran_awaryjny(
+        KonfiguracjaError("brak configu", kod="konfiguracja.brak_pliku"), tmp_path / "gui.log", uchwyty
+    )
+    ekran = uchwyty["ekran_awaryjny"]
+    qtbot.addWidget(ekran)
+    ostrzezenie = uchwyty["ostrzezenie_logu"]
+    ekran.hide()
+
+    okno = QWidget()
+    qtbot.addWidget(okno)
+    okno.show()
+    aplikacja._pokaz_ostrzezenie_logu(okno, uchwyty)
+
+    assert uchwyty["ostrzezenie_logu"] is ostrzezenie
+    assert ostrzezenie.parentWidget() is okno
+    assert ostrzezenie.isVisible()
+
+
+def test_ostrzezenie_zamkniete_przez_uzytkownika_nie_wraca(qtbot, tmp_path, monkeypatch):
+    """Zamknięcie ostrzeżenia przyciskiem zostaje zamknięciem: kolejne okno go nie pokazuje."""
+    _awaria_zapisu_logu(monkeypatch, tmp_path / "dane" / "logi")
+    uchwyty: dict[str, object] = {}
+    aplikacja._pokaz_ekran_awaryjny(
+        KonfiguracjaError("brak configu", kod="konfiguracja.brak_pliku"), tmp_path / "gui.log", uchwyty
+    )
+    ekran = uchwyty["ekran_awaryjny"]
+    qtbot.addWidget(ekran)
+    ostrzezenie = uchwyty["ostrzezenie_logu"]
+    ostrzezenie.done(0)
+    assert uchwyty["ostrzezenie_logu_zamkniete"] is True
+    ekran.hide()
+
+    okno = QWidget()
+    qtbot.addWidget(okno)
+    okno.show()
+    aplikacja._pokaz_ostrzezenie_logu(okno, uchwyty)
+
+    assert not ostrzezenie.isVisible()
+
+
+def test_ostrzezenie_po_usunieciu_starego_okna_powstaje_na_nowym(qtbot, tmp_path, monkeypatch):
+    """Przy przełączeniu firmy stare okno idzie przez `deleteLater`, a z nim jego dziecko, czyli ostrzeżenie.
+    Wtedy stary obiekt Qt znika naprawdę (`shiboken6.isValid` mówi `False`), a nowe okno dostaje świeże ostrzeżenie
+    z nowym rodzicem. Stary obiekt nie może zostać w `uchwyty` jako martwy, bo wtedy `setParent` rzuca RuntimeError."""
+    _awaria_zapisu_logu(monkeypatch, tmp_path / "dane" / "logi")
+    uchwyty: dict[str, object] = {}
+
+    stare = QWidget()
+    stare.show()
+    aplikacja._pokaz_ostrzezenie_logu(stare, uchwyty)
+    stare_ostrzezenie = uchwyty["ostrzezenie_logu"]
+    assert stare_ostrzezenie.parentWidget() is stare
+
+    stare.close()
+    stare.deleteLater()
+    QApplication.processEvents()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QApplication.processEvents()
+    assert not isValid(stare)
+    assert not isValid(stare_ostrzezenie)
+
+    nowe = QWidget()
+    qtbot.addWidget(nowe)
+    nowe.show()
+    aplikacja._pokaz_ostrzezenie_logu(nowe, uchwyty)
+
+    nowe_ostrzezenie = uchwyty["ostrzezenie_logu"]
+    assert nowe_ostrzezenie is not stare_ostrzezenie
+    assert isValid(nowe_ostrzezenie)
+    assert nowe_ostrzezenie.parentWidget() is nowe
+    assert nowe_ostrzezenie.isVisible()
+
+
+def test_zamkniecie_ostrzezenia_nie_konczy_programu(qtbot, tmp_path, monkeypatch):
+    """Zamknięcie ostrzeżenia nie może być ostatnim zamknięciem: kończenie programu przy ostatnim oknie zostaje
+    włączone, a ostrzeżenie zamknięte nie wyzwala `quit`. Okno główne zostaje żywe i widoczne."""
+    _awaria_zapisu_logu(monkeypatch, tmp_path / "dane" / "logi")
+    uchwyty: dict[str, object] = {}
+    okno = QWidget()
+    qtbot.addWidget(okno)
+    okno.show()
+    aplikacja._pokaz_ostrzezenie_logu(okno, uchwyty)
+    ostrzezenie = uchwyty["ostrzezenie_logu"]
+
+    ostrzezenie.done(0)
+
+    assert QApplication.quitOnLastWindowClosed() is True
+    assert isValid(okno)
+    assert okno.isVisible()
+    assert not ostrzezenie.isVisible()
+    assert uchwyty["ostrzezenie_logu_zamkniete"] is True

@@ -9,6 +9,29 @@ from eliczydlo.core import config
 from tests.conftest import REPO_ROOT
 
 
+def test_wczytaj_bez_prawa_odczytu_odmawia_z_nazwa_pliku(tmp_path, monkeypatch):
+    """Brak prawa odczytu do configu to odmowa KonfiguracjaError z nazwą pliku i kodem `konfiguracja.nieczytelny`,
+    a nie surowy `PermissionError` z `open`. Odczyt jest podmieniony, bo CI bywa rootem i wtedy chmod nie odmawia."""
+    plik = tmp_path / "config.toml"
+    plik.write_text('[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = "dane/k.db"\n', encoding="utf-8")
+
+    oryginalny_open = type(plik).open
+
+    def otworz_bez_prawa(self, *args, **kwargs):
+        if self == plik:
+            raise PermissionError(13, "Brak prawa odczytu")
+        return oryginalny_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(plik), "open", otworz_bez_prawa)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        config.wczytaj(sciezka_config=plik)
+
+    assert blad.value.kod == "konfiguracja.nieczytelny"
+    assert str(plik) in str(blad.value)
+    assert isinstance(blad.value.__cause__, PermissionError)
+
+
 def test_znajdz_katalog_glowny_znajduje_repo_root():
     root = config.znajdz_katalog_glowny(REPO_ROOT / "src" / "eliczydlo" / "core")
     assert root == REPO_ROOT
@@ -65,3 +88,89 @@ def test_config_bez_sekcji_dzialalnosc_odmawia_komunikatem_a_nie_keyerror(tmp_pa
         cfg.data_rozpoczecia
     assert blad.value.kod == "konfiguracja.data_rozpoczecia"
     assert cfg.data_zakonczenia is None
+
+
+def test_wczytaj_bez_sekcji_sciezki_odmawia_nazwa_sekcji(tmp_path):
+    """Poprawny TOML bez [sciezki] to odmowa KonfiguracjaError, a nie KeyError w połowie startu.
+    Odmowa niesie nazwę sekcji i ścieżkę pliku, żeby ekran mówił, co poprawić."""
+    plik = tmp_path / "config.toml"
+    plik.write_text('[firma]\nnazwa = "Testowa"\nnip = "1122003017"\n', encoding="utf-8")
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        config.wczytaj(sciezka_config=plik)
+
+    assert blad.value.kod == "konfiguracja.brak_sciezek"
+    assert "[sciezki]" in str(blad.value)
+    assert str(plik) in str(blad.value)
+
+
+def test_wczytaj_bez_nip_odmawia_nazwa_klucza(tmp_path):
+    """Poprawny TOML bez `[firma] nip` to odmowa z nazwą klucza, nie KeyError."""
+    plik = tmp_path / "config.toml"
+    plik.write_text('[firma]\nnazwa = "Testowa"\n[sciezki]\nbaza_danych = "dane/k.db"\n', encoding="utf-8")
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        config.wczytaj(sciezka_config=plik)
+
+    assert blad.value.kod == "konfiguracja.brak_nip"
+    assert "[firma] nip" in str(blad.value)
+    assert str(plik) in str(blad.value)
+
+
+def test_wczytaj_z_sciezkami_i_nipem_przechodzi(tmp_path):
+    """Kontrola dodatnia: minimalny config z obiema sekcjami wczytuje się i zachowuje NIP."""
+    plik = tmp_path / "config.toml"
+    plik.write_text('[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = "dane/k.db"\n', encoding="utf-8")
+
+    cfg = config.wczytaj(sciezka_config=plik)
+
+    assert cfg.firma_nip == "1122003017"
+    assert cfg.plik_config == plik
+
+
+@pytest.mark.parametrize(
+    ("tresc", "kod", "fragment"),
+    [
+        ('[firma]\nnip = "1122003017"\n[sciezki]\neksport = "dane/eksport"\n', "konfiguracja.brak_baza_danych", "baza_danych"),
+        ('[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = ""\n', "konfiguracja.brak_baza_danych", "baza_danych"),
+        ('[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = 5\n', "konfiguracja.brak_baza_danych", "baza_danych"),
+        ('[firma]\nnip = 1122003017\n[sciezki]\nbaza_danych = "dane/k.db"\n', "konfiguracja.zly_nip", "w cudzysłowie"),
+        ('[firma]\nnip = ""\n[sciezki]\nbaza_danych = "dane/k.db"\n', "konfiguracja.brak_nip", "w cudzysłowie"),
+    ],
+)
+def test_wczytaj_zle_klucze_odmawiaja_nazwa_klucza_i_plikiem(tmp_path, tresc, kod, fragment):
+    """Brak albo zły typ `[sciezki] baza_danych` i `[firma] nip` to odmowa KonfiguracjaError z kodem,
+    nazwą klucza i plikiem, a nie `KeyError` ani pusta ścieżka do bazy. NIP wpisuje się w cudzysłowie."""
+    plik = tmp_path / "config.toml"
+    plik.write_text(tresc, encoding="utf-8")
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        config.wczytaj(sciezka_config=plik)
+
+    assert blad.value.kod == kod
+    assert fragment in str(blad.value)
+    assert str(plik) in str(blad.value)
+
+
+@pytest.mark.parametrize(
+    "dane",
+    [{}, {"ksef": {}}, {"ksef": {"srodowisko_domyslne": ""}}, {"ksef": {"srodowisko_domyslne": "  "}}, {"ksef": "test"}],
+    ids=["bez-sekcji", "bez-klucza", "pusty-napis", "same-spacje", "sekcja-nie-tabela"],
+)
+def test_ksef_srodowisko_domyslne_brak_to_odmowa_z_nazwa_klucza(tmp_path, dane):
+    """Brak `[ksef] srodowisko_domyslne` w każdej postaci to odmowa KonfiguracjaError z kodem i nazwą klucza,
+    a nie `KeyError` z głębi słownika."""
+    cfg = config.Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        cfg.ksef_srodowisko_domyslne
+
+    assert blad.value.kod == "konfiguracja.ksef_srodowisko_domyslne"
+    assert "[ksef] srodowisko_domyslne" in str(blad.value)
+
+
+def test_ksef_srodowisko_domyslne_nie_jest_zawezone_do_test_i_prod(tmp_path):
+    """Zbiór środowisk należy do `[ksef.srodowiska]`, nie do własności: nazwa z configu wraca bez zmian."""
+    cfg = config.Konfiguracja(katalog_glowny=tmp_path, dane_surowe={"ksef": {"srodowisko_domyslne": "prod"}})
+
+    assert cfg.ksef_srodowisko_domyslne == "prod"

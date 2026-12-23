@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -137,3 +138,108 @@ def test_awaria_importu_aplikacji_zostawia_slad_w_logu(tmp_path):
     tresc = (tmp_path / "dane" / "logi" / "gui.log").read_text(encoding="utf-8")
     assert "Nieobsłużony wyjątek" in tresc
     assert "eliczydlo.gui.aplikacja" in tresc
+
+
+class _HandlerBezPrawaZapisu:
+    """Fabryka handlera, który odmawia zapisu w podanych katalogach. Podklasa `RotatingFileHandler`,
+    nie funkcja: `_zainstaluj_handler` robi `isinstance(..., RotatingFileHandler)`. Zapis podmieniony
+    w konstruktorze, nie przez chmod, bo CI bywa rootem i wtedy chmod nie odmawia zapisu."""
+
+    def __init__(self, *zablokowane: Path) -> None:
+        self._zablokowane = zablokowane
+
+    def klasa(self) -> type:
+        zablokowane = self._zablokowane
+
+        class _Handler(logowanie.RotatingFileHandler):
+            def __init__(self, sciezka, *args, **kwargs):
+                if Path(sciezka).parent in zablokowane:
+                    raise PermissionError(13, "Brak prawa zapisu", str(sciezka))
+                super().__init__(sciezka, *args, **kwargs)
+
+        return _Handler
+
+
+@pytest.fixture
+def zapasowy_katalog(tmp_path, monkeypatch):
+    """Katalog zapasowy tego uruchomienia kieruje do `tmp_path`, żeby test nie dotykał prawdziwego `/tmp`.
+    Zwraca katalog, który `mkdtemp` zakłada."""
+    zapasowy = tmp_path / "zapasowy"
+    zapasowy.mkdir(mode=0o700)
+    monkeypatch.setattr(logowanie, "_katalog_zapasowy_uruchomienia", None)
+    monkeypatch.setattr(logowanie.tempfile, "mkdtemp", lambda prefix: str(zapasowy))
+    monkeypatch.setattr(logowanie, "_awaria_zapisu", None)
+    return zapasowy
+
+
+def test_brak_prawa_zapisu_do_katalogu_logow_idzie_do_zapasowego(tmp_path, monkeypatch, logger_wyczyszczony, zapasowy_katalog):
+    """Brak prawa zapisu do `dane/logi` nie zamyka startu: log idzie do katalogu zapasowego konta,
+    a awaria zostaje do pokazania oknu i do wiersza ostrzeżenia z jego ścieżką pliku logu."""
+    katalog_dane = tmp_path / "dane" / "logi"
+    monkeypatch.setattr(logowanie, "RotatingFileHandler", _HandlerBezPrawaZapisu(katalog_dane).klasa())
+
+    sciezka = logowanie.skonfiguruj_logowanie(katalog_dane)
+
+    assert sciezka == zapasowy_katalog / "gui.log"
+    awaria = logowanie.awaria_zapisu_logu()
+    assert awaria is not None
+    assert awaria[0] == katalog_dane
+    assert isinstance(awaria[1], PermissionError)
+    assert logowanie.plik_logu_programu() == sciezka
+    logging.getLogger(logowanie.LOGGER_NAZWA).info("wpis po awarii")
+    tresc = sciezka.read_text(encoding="utf-8")
+    assert "wpis po awarii" in tresc
+    assert f"Brak prawa zapisu do {katalog_dane}" in tresc
+
+    logowanie.skonfiguruj_logowanie(tmp_path / "zapisowy")
+    assert logowanie.awaria_zapisu_logu() is None
+
+
+def test_brak_zapisu_w_obu_miejscach_nie_zatrzymuje_startu(tmp_path, monkeypatch, logger_wyczyszczony, zapasowy_katalog):
+    """Gdy nie daje się pisać ani do `dane/logi`, ani do katalogu zapasowego, `skonfiguruj_logowanie`
+    nie rzuca wyjątku: zwraca `None`, awaria niesie przyczynę, a `plik_logu_programu` jest `None`."""
+    katalog_dane = tmp_path / "dane" / "logi"
+    monkeypatch.setattr(
+        logowanie, "RotatingFileHandler", _HandlerBezPrawaZapisu(katalog_dane, zapasowy_katalog).klasa()
+    )
+
+    sciezka = logowanie.skonfiguruj_logowanie(katalog_dane)
+
+    assert sciezka is None
+    awaria = logowanie.awaria_zapisu_logu()
+    assert awaria is not None
+    assert awaria[0] == katalog_dane
+    assert logowanie.plik_logu_programu() is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="prawa katalogu 0700 dotyczą Linuksa")
+def test_katalog_zapasowy_jest_prywatny_dla_konta(tmp_path, monkeypatch, logger_wyczyszczony):
+    """Katalog zapasowy zakładany naprawdę przez `tempfile.mkdtemp` ma prawa 0700 i prefiks programu,
+    a nie stałą nazwę w `/tmp`, którą mógłby założyć inny użytkownik."""
+    monkeypatch.setattr(logowanie, "_katalog_zapasowy_uruchomienia", None)
+    monkeypatch.setattr(logowanie.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(logowanie, "_awaria_zapisu", None)
+    katalog_dane = tmp_path / "dane" / "logi"
+    monkeypatch.setattr(logowanie, "RotatingFileHandler", _HandlerBezPrawaZapisu(katalog_dane).klasa())
+
+    sciezka = logowanie.skonfiguruj_logowanie(katalog_dane)
+
+    zapasowy = sciezka.parent
+    assert zapasowy.name.startswith("eliczydlo-gui-logi-")
+    assert zapasowy.parent == tmp_path
+    assert stat.S_IMODE(zapasowy.stat().st_mode) == 0o700
+
+
+def test_katalog_zapasowy_jest_jeden_na_uruchomienie(tmp_path, monkeypatch, logger_wyczyszczony, zapasowy_katalog):
+    """Dwa wywołania startu w jednym uruchomieniu (`zainstaluj_wczesnie` i `uruchom`) idą do tego
+    samego katalogu zapasowego, a `mkdtemp` woła się tylko raz."""
+    katalog_dane = tmp_path / "dane" / "logi"
+    monkeypatch.setattr(logowanie, "RotatingFileHandler", _HandlerBezPrawaZapisu(katalog_dane).klasa())
+    wolania: list[str] = []
+    monkeypatch.setattr(logowanie.tempfile, "mkdtemp", lambda prefix: wolania.append(prefix) or str(zapasowy_katalog))
+
+    pierwszy = logowanie.skonfiguruj_logowanie(katalog_dane)
+    drugi = logowanie.skonfiguruj_logowanie(katalog_dane)
+
+    assert pierwszy == drugi == zapasowy_katalog / "gui.log"
+    assert len(wolania) == 1

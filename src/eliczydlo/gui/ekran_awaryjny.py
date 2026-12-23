@@ -163,7 +163,15 @@ def _kroki_startu(wyjatek: BaseException) -> tuple[str, str]:
     return "Kroki odtworzenia:", _KROKI_ODTWORZENIA
 
 
-def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
+def _wiersz_pliku(wyjatek: BaseException, sciezka_config: Path | None) -> str:
+    """Ścieżka configu do szczegółów. Odmowa `zly_toml` niesie ją już w komunikacie,
+    więc wtedy nie jest powtarzana."""
+    if sciezka_config is None or str(sciezka_config) in str(wyjatek):
+        return ""
+    return f"\n\nPlik: {sciezka_config}"
+
+
+def _rozpoznaj_przyczyne(wyjatek: BaseException, sciezka_config: Path | None = None) -> str:
     if isinstance(wyjatek, OknoError):
         return (
             "Okno pracuje na kopii ksiąg z serwera i nie mogło jej przygotować: "
@@ -179,9 +187,7 @@ def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
         )
     if isinstance(wyjatek, KonfiguracjaError):
         return (
-            "Nie udało się wczytać config.toml. Program bierze go ze ścieżki "
-            "w zmiennej środowiskowej ELICZYDLO_CONFIG, a bez niej szuka "
-            "w górę od katalogu instalacji."
+            f"Nie udało się wczytać config.toml.{_wiersz_pliku(wyjatek, sciezka_config)}"
             f"\n\nSzczegóły: {wyjatek}"
         )
     if isinstance(wyjatek, BazaError):
@@ -327,7 +333,14 @@ class EkranAwaryjny(QWidget):
     #: `aplikacja.uruchom`, to samo `core.config.wczytaj` co przy zwykłym starcie.
     config_wskazany = Signal(object)
 
-    def __init__(self, wyjatek: BaseException, sciezka_log=None, parent=None) -> None:
+    def __init__(
+        self,
+        wyjatek: BaseException,
+        sciezka_log=None,
+        parent=None,
+        *,
+        sciezka_config: Path | None = None,
+    ) -> None:
         super().__init__(parent)
         if _brak_ustawien(wyjatek):
             self.setWindowTitle("Brak ustawień programu")
@@ -347,7 +360,9 @@ class EkranAwaryjny(QWidget):
             powloka.STAN_ZABLOKOWANE,
             "awaria-odzyskiwanie",
             naglowek=_naglowek_startu(wyjatek),
-            opis=_rozpoznaj_przyczyne(wyjatek),
+            # Ścieżkę podaje wołający: odmowa z `wczytaj` jej nie niesie, a błąd
+            # z otwartego już configu (np. brak `[baza]`) pojawia się później.
+            opis=_rozpoznaj_przyczyne(wyjatek, sciezka_config),
         )
         # `PustyStan` miesza `QHBoxLayout` (ilustracja + kolumna tekstu) z
         # zagnieżdżonym `QVBoxLayout` (nagłówek/opis) — a `sizeHint`

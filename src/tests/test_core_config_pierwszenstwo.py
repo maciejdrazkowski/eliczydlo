@@ -26,7 +26,7 @@ def _zapisz_config(katalog: Path, nip_sentinel: str) -> Path:
     katalog.mkdir(parents=True, exist_ok=True)
     plik = katalog / "config.toml"
     plik.write_text(
-        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{nip_sentinel}"\n',
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{nip_sentinel}"\n\n[sciezki]\nbaza_danych = "dane/k.db"\n',
         encoding="utf-8",
     )
     return plik

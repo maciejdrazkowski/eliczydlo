@@ -1411,3 +1411,10 @@ def test_zdanie_o_okresie_cytuje_nazwe_zamiast_wplatac_ja_w_zdanie(nazwa, zdanie
     brak = skrzynka._brak_metody_vat_jpk_kr_pd(nazwa)
     assert brak.zdanie.startswith(zdanie)
     assert brak.tytul == f"Nie wiadomo, czy okres „{nazwa}” ma przesłać JPK_KR_PD"
+
+
+def test_config_bez_ksef_nie_ma_pozycji_certyfikatu(tmp_path):
+    """Config bez `[ksef]` oznacza program bez KSeF: odmowa właściwości zamienia się w brak pozycji, jak przed zmianą."""
+    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={})
+
+    assert skrzynka._pozycje_certyfikatu_ksef(cfg, date(2026, 12, 23)) == ()

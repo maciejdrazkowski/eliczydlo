@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from fastapi import HTTPException
 
+from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.konta import magazyn
 from eliczydlo.web.ustawienia import UstawieniaWeb
@@ -33,10 +34,10 @@ def _klucz(cfg: Konfiguracja) -> str:
 def srodowisko_domyslne(cfg: Konfiguracja) -> str:
     try:
         wartosc = cfg.ksef_srodowisko_domyslne
-    except KeyError as blad:
+    except KonfiguracjaError as blad:
         raise HTTPException(
             status_code=503,
-            detail="config.toml nie ma [ksef] srodowisko_domyslne — strona nie zgaduje środowiska KSeF.",
+            detail="config.toml nie ma [ksef] srodowisko_domyslne albo jest pusty — strona nie zgaduje środowiska KSeF.",
         ) from blad
     if wartosc not in SRODOWISKA:
         raise HTTPException(

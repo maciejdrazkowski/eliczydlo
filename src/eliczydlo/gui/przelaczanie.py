@@ -337,7 +337,17 @@ class PrzelacznikPodmiotu(QObject):
         QApplication.setQuitOnLastWindowClosed(True)
 
     def _baza_gotowa(self) -> None:
-        self.zbuduj_okno()
+        try:
+            self.zbuduj_okno()
+        except KonfiguracjaError as odmowa:
+            # Ustawienia drugiej firmy odrzucone przy budowie okna. Wątek tej firmy już działa (przyszło `gotowy`),
+            # więc zatrzymujemy go, zanim pokaże się cokolwiek. Kolejność jak na ścieżce `blad_startu`: najpierw
+            # koniec programu, potem sygnał. Okno jest już rozebrane, więc `_na_nieudane_przelaczenie` idzie na ekran.
+            self._watek.zatrzymaj()
+            self._watek.wait()
+            self._przywroc_konczenie()
+            self.przelaczenie_nieudane.emit(odmowa)
+            return
         self._przywroc_konczenie()
 
     def _config_zdalny(self, entity_id: str, watek: WatekZdalny) -> Konfiguracja:

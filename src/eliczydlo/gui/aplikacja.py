@@ -14,7 +14,9 @@ import sys
 import traceback
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+from shiboken6 import isValid
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.gui import logowanie, styl
@@ -27,7 +29,9 @@ _ORGANIZACJA = "kowalski.example"
 _APLIKACJA = "eliczydlo-gui"
 
 
-def _zaloguj_i_zbuduj_ekran_awaryjny(wyjatek: BaseException, sciezka_log) -> EkranAwaryjny:
+def _zaloguj_i_zbuduj_ekran_awaryjny(
+    wyjatek: BaseException, sciezka_log, sciezka_config: Path | None = None
+) -> EkranAwaryjny:
     """Awaria startu (`core.config.wczytaj` albo `WatekBazy.blad_startu`
     — baza brakująca/uszkodzona, config.toml nieznaleziony) jest ZŁAPANA
     wcześniej (`try/except` tutaj, `watek_bazy.run`), więc omija
@@ -41,7 +45,7 @@ def _zaloguj_i_zbuduj_ekran_awaryjny(wyjatek: BaseException, sciezka_log) -> Ekr
         "Start aplikacji przerwany: %s",
         "".join(traceback.format_exception(type(wyjatek), wyjatek, wyjatek.__traceback__)),
     )
-    return EkranAwaryjny(wyjatek, sciezka_log)
+    return EkranAwaryjny(wyjatek, sciezka_log, sciezka_config=sciezka_config)
 
 
 def _wskazany_config(argv_bez_nazwy_programu: list[str]) -> Path | None:
@@ -60,15 +64,19 @@ def _wskazany_config(argv_bez_nazwy_programu: list[str]) -> Path | None:
     return znane.config
 
 
-def _pokaz_ekran_awaryjny(wyjatek: BaseException, sciezka_log, uchwyty: dict[str, object]) -> None:
+def _pokaz_ekran_awaryjny(
+    wyjatek: BaseException, sciezka_log, uchwyty: dict[str, object], sciezka_config: Path | None = None
+) -> None:
     """Zaloguj awarię startu i pokaż ekran awaryjny. Config podany na ekranie
-    (przy braku configu: wskazany albo świeżo założony) wraca do startu."""
-    ekran = _zaloguj_i_zbuduj_ekran_awaryjny(wyjatek, sciezka_log)
+    (przy braku configu: wskazany albo świeżo założony) wraca do startu.
+    `sciezka_config` to plik, którego dotyczy odmowa, jeśli wołający go zna."""
+    ekran = _zaloguj_i_zbuduj_ekran_awaryjny(wyjatek, sciezka_log, sciezka_config)
     uchwyty["ekran_awaryjny"] = ekran
     ekran.config_wskazany.connect(
         lambda sciezka: _start_z_wskazanego_configu(ekran, sciezka, sciezka_log, uchwyty)
     )
     ekran.show()
+    _pokaz_ostrzezenie_logu(ekran, uchwyty)
 
 
 def _pokaz_okno_glowne(okno: object) -> None:
@@ -94,14 +102,25 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
     uchwyty["przelacznik"] = przelacznik
 
     def _na_gotowy() -> None:
-        przelacznik.zbuduj_okno()
+        # Błąd ustawień wykryty dopiero przy budowie okna (brak `[dzialalnosc] data_rozpoczecia`)
+        # to odmowa configu tak samo jak przy wczytaniu: ekran „Błąd w config.toml” ze ścieżką.
+        # Inne wyjątki zostają tam, gdzie były, i idą do ogólnego okna błędu.
+        try:
+            przelacznik.zbuduj_okno()
+        except KonfiguracjaError as wyjatek:
+            # Wątek startowy już działa (przyszło `gotowy`), a ekran zaraz zbuduje nowy przez
+            # `_start_z_wskazanego_configu`. Stary zatrzymujemy, żeby nie został w biegu bez właściciela.
+            przelacznik.watek.zatrzymaj()
+            przelacznik.watek.wait()
+            _na_blad_startu(wyjatek, cfg.plik_config)
 
-    def _na_okno(okno: object) -> None:
+    def _na_okno(okno: QWidget) -> None:
         uchwyty["okno"] = okno
         _pokaz_okno_glowne(okno)
+        _pokaz_ostrzezenie_logu(okno, uchwyty)
 
-    def _na_blad_startu(wyjatek: BaseException) -> None:
-        _pokaz_ekran_awaryjny(wyjatek, sciezka_log, uchwyty)
+    def _na_blad_startu(wyjatek: BaseException, sciezka_config: Path | None = None) -> None:
+        _pokaz_ekran_awaryjny(wyjatek, sciezka_log, uchwyty, sciezka_config)
 
     def _na_nieudane_przelaczenie(wyjatek: BaseException) -> None:
         """Dwa różne stany pod jednym sygnałem — rozróżnione stanem okna, nie typem
@@ -118,10 +137,14 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
             pokaz_blad_domenowy(okno, wyjatek)
             return
         uchwyty.pop("okno", None)
-        _na_blad_startu(wyjatek)
+        # Config, który się nie otworzył, to config drugiej firmy (`przelacznik.cfg` ustawiony przed startem
+        # jej wątku), więc ekran pokazuje jego plik, a nie plik firmy, którą właśnie zamknięto.
+        _na_blad_startu(wyjatek, przelacznik.cfg.plik_config)
 
     watek.gotowy.connect(_na_gotowy)
-    watek.blad_startu.connect(_na_blad_startu)
+    # Config tego wątku jest tym, który odmówił przy starcie na bazie (np. brak `[baza]`),
+    # więc jego plik idzie na ekran jako plik do poprawienia.
+    watek.blad_startu.connect(lambda wyjatek: _na_blad_startu(wyjatek, cfg.plik_config))
     przelacznik.okno_zbudowane.connect(_na_okno)
     przelacznik.przelaczenie_nieudane.connect(_na_nieudane_przelaczenie)
     watek.start()
@@ -144,6 +167,57 @@ def _start_z_wskazanego_configu(ekran, sciezka, sciezka_log, uchwyty: dict[str, 
         return
     ekran.hide()
     _wystartuj(cfg, sciezka_log, uchwyty)
+
+
+def _plik_po_bledzie(sciezka_config: Path | None) -> Path | None:
+    """Plik configu, który `wczytaj` właśnie odrzucił, dla ekranu awaryjnego. Gdy nawet
+    ustalenie pliku się nie udaje (brak configu), nie ma czego pokazać: `None`."""
+    from eliczydlo.core import config as core_config
+
+    try:
+        _katalog, sciezka = core_config.katalog_i_plik_configu(sciezka_config=sciezka_config)
+    except KonfiguracjaError:
+        return None
+    return sciezka
+
+
+def _pokaz_ostrzezenie_logu(okno: QWidget, uchwyty: dict[str, object]) -> None:
+    """Ostrzeżenie o braku prawa zapisu do katalogu logów, najwyżej raz na uruchomienie.
+
+    Pokazuje się dopiero po pierwszym oknie (głównym albo awaryjnym), z tym oknem jako rodzicem.
+    Przed pierwszym oknem byłoby jedynym oknem, a jego zamknięcie kończyłoby program.
+    Okno-rodzic bywa niszczone przy przełączeniu firmy (`deleteLater`), a wraz z nim dziecko,
+    czyli ostrzeżenie. Wtedy `shiboken6.isValid` mówi, że obiekt C++ zniknął, i ostrzeżenie
+    powstaje od nowa przy nowym oknie. Sygnał `destroyed` odpada: PySide6 emituje go też przy
+    sprzątaniu Pythona. Zamknięte przez użytkownika nie wraca. Komunikat jest niemodalny."""
+    awaria = logowanie.awaria_zapisu_logu()
+    if awaria is None or uchwyty.get("ostrzezenie_logu_zamkniete"):
+        return
+    ostrzezenie = uchwyty.get("ostrzezenie_logu")
+    if isinstance(ostrzezenie, QMessageBox) and isValid(ostrzezenie):
+        if ostrzezenie.parentWidget() is not okno:
+            ostrzezenie.setParent(okno, ostrzezenie.windowFlags())
+            ostrzezenie.show()
+        return
+    katalog, blad = awaria
+    plik_logu = logowanie.plik_logu_programu()
+    if plik_logu is None:
+        opis_logu = "Program nie zapisuje pliku logu nigdzie, więc ślad awarii jest tylko w oknie błędu."
+    else:
+        opis_logu = f"Plik logu programu zapisuje się teraz w: {plik_logu}"
+    ostrzezenie = QMessageBox(
+        QMessageBox.Icon.Warning,
+        "Brak prawa zapisu do danych programu",
+        f"Program nie może zapisywać do katalogu {katalog}.\n\n"
+        f"{opis_logu}\n\n"
+        "Popraw uprawnienia do katalogu danych i uruchom program ponownie.\n\n"
+        f"Szczegóły: {blad}",
+        parent=okno,
+    )
+    ostrzezenie.setWindowModality(Qt.WindowModality.NonModal)
+    ostrzezenie.finished.connect(lambda _wynik: uchwyty.__setitem__("ostrzezenie_logu_zamkniete", True))
+    uchwyty["ostrzezenie_logu"] = ostrzezenie
+    ostrzezenie.show()
 
 
 def uruchom(argv: list[str] | None = None) -> int:
@@ -178,7 +252,7 @@ def uruchom(argv: list[str] | None = None) -> int:
     try:
         cfg = core_config.wczytaj(sciezka_config=sciezka_config)
     except KonfiguracjaError as e:
-        _pokaz_ekran_awaryjny(e, sciezka_log, uchwyty)
+        _pokaz_ekran_awaryjny(e, sciezka_log, uchwyty, _plik_po_bledzie(sciezka_config))
     else:
         _wystartuj(cfg, sciezka_log, uchwyty)
 

@@ -16,6 +16,7 @@ pytestmark = pytest.mark.gui
 from PySide6.QtCore import QObject, Signal
 
 from eliczydlo.bledy import OknoError
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import aplikacja
 
 
@@ -30,10 +31,11 @@ class _AtrapaWatku(QObject):
 
 
 @pytest.fixture
-def przelacznik(monkeypatch):
+def przelacznik(monkeypatch, tmp_path):
     monkeypatch.setattr(aplikacja, "utworz_watek", lambda cfg, *a, **k: _AtrapaWatku())
     uchwyty: dict[str, object] = {}
-    aplikacja._wystartuj(None, None, uchwyty)
+    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={})
+    aplikacja._wystartuj(cfg, None, uchwyty)
     return uchwyty["przelacznik"]
 
 
@@ -46,7 +48,9 @@ def zapisy(monkeypatch):
     monkeypatch.setattr(
         aplikacja,
         "_pokaz_ekran_awaryjny",
-        lambda wyjatek, sciezka_log, uchwyty: wywolania["awaryjne"].append(wyjatek),
+        lambda wyjatek, sciezka_log, uchwyty, sciezka_config=None: wywolania["awaryjne"].append(
+            (wyjatek, sciezka_config)
+        ),
     )
     return wywolania
 
@@ -72,4 +76,4 @@ def test_awaria_startu_po_rozbiorce_pokazuje_ekran_awaryjny_nawet_dla_oknoerror(
     przelacznik.przelaczenie_nieudane.emit(awaria)
 
     assert zapisy["domenowe"] == []
-    assert zapisy["awaryjne"] == [awaria]
+    assert zapisy["awaryjne"] == [(awaria, przelacznik.cfg.plik_config)]

@@ -38,16 +38,19 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+import re
 import sqlite3
 import threading
 from datetime import date
 from pathlib import Path
 
 import pytest
+from PySide6.QtWidgets import QLabel
 
-from eliczydlo.bledy import OknoError
+from eliczydlo.bledy import KonfiguracjaError, OknoError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.gui import aplikacja, logowanie
 from eliczydlo.gui import okno_glowne as okno_glowne_modul
 from eliczydlo.gui import przelaczanie
 from eliczydlo.gui.okno_glowne import OknoGlowne
@@ -790,12 +793,14 @@ def test_baza_drugiej_firmy_nieotwieralna_daje_ekran_awaryjny_a_nie_brak_okna(
     monkeypatch.setattr(przelaczanie, "utworz_watek", z_podgladem_zadan)
     okna: list[object] = []
     awaryjne: list[BaseException] = []
+    sciezki_configu: list[object] = []
     monkeypatch.setattr(aplikacja, "_pokaz_okno_glowne", okna.append)
-    monkeypatch.setattr(
-        aplikacja,
-        "_pokaz_ekran_awaryjny",
-        lambda wyjatek, _sciezka_log, _uchwyty: awaryjne.append(wyjatek),
-    )
+
+    def _zapisz_ekran(wyjatek, _sciezka_log, _uchwyty, sciezka_config=None):
+        awaryjne.append(wyjatek)
+        sciezki_configu.append(sciezka_config)
+
+    monkeypatch.setattr(aplikacja, "_pokaz_ekran_awaryjny", _zapisz_ekran)
     uchwyty: dict[str, object] = {}
     aplikacja._wystartuj(cfg, None, uchwyty)
     # `_wystartuj` startuje wątek jako ostatnia rzecz, więc od tego miejsca wątek żyje i `finally` musi go zatrzymać,
@@ -811,6 +816,8 @@ def test_baza_drugiej_firmy_nieotwieralna_daje_ekran_awaryjny_a_nie_brak_okna(
         qtbot.waitUntil(lambda: len(awaryjne) == 1, timeout=10000)
         assert not isinstance(awaryjne[0], OknoError)
         assert przelacznik.okno is None
+        # Ekran ma plik configu DRUGIEJ firmy, tej, której start się nie udał, a nie plik firmy zamkniętej.
+        assert sciezki_configu == [b.plik_config]
         assert QApplication.quitOnLastWindowClosed() is True
     finally:
         przelacznik.watek.zatrzymaj()
@@ -880,3 +887,128 @@ def test_wybor_z_naglowka_w_locie_odmawia_i_nie_gubi_wyniku_zapisu(qtbot, przela
     assert okno.kontekst_powloki.rewizja == rewizja_przed
     assert lista.itemData(lista.currentIndex()) == NIP_A
     assert ("zapis-w-locie", "zapisano") in pomost_zadan.wyniki
+
+
+# --- odmowa ustawień firmy wykryta przy budowie okna -------------------
+
+
+def _zepsuj_config(plik: Path, *, bez_daty: bool = False, bez_ksef: bool = False) -> str:
+    """Zapisuje config bez klucza, którego wymaga budowa okna (wzór `zaloz_podmiot` zapisuje go tak samo).
+    Zwraca oryginał, żeby ekran mógł później naprawić plik. Sprawdza, że podmiana się udała, bo inaczej
+    test przeszedłby na niezmienionym pliku."""
+    oryginal = plik.read_text(encoding="utf-8")
+    zepsuty = oryginal
+    if bez_daty:
+        zepsuty = re.sub(r"(?m)^data_rozpoczecia = .*\n", "", zepsuty, count=1)
+    if bez_ksef:
+        zepsuty = zepsuty.replace('[ksef]\nsrodowisko_domyslne = "test"\n', "[ksef]\n", 1)
+    assert zepsuty != oryginal, "wzór zaloz_podmiot zmienił zapis klucza: test nie zepsuł configu"
+    plik.write_text(zepsuty, encoding="utf-8")
+    return oryginal
+
+
+def _opis_ekranu(ekran) -> str:
+    return "\n".join(
+        etykieta.text() for etykieta in ekran.findChildren(QLabel) if etykieta.property("rola") == "pusty-stan-opis"
+    )
+
+
+@pytest.fixture
+def sledzone_watki(monkeypatch):
+    """Każdy wątek utworzony w teście trafia na listę: test sprawdza, czy żaden nie biegnie, a na końcu
+    wszystkie są zatrzymywane, także gdy asercja padnie."""
+    watki: list = []
+    oryginalny = aplikacja.utworz_watek
+
+    def z_lista(cfg_, entity_id=None):
+        watek = oryginalny(cfg_, entity_id)
+        watki.append(watek)
+        return watek
+
+    monkeypatch.setattr(aplikacja, "utworz_watek", z_lista)
+    monkeypatch.setattr(przelaczanie, "utworz_watek", z_lista)
+    monkeypatch.setattr(logowanie, "_awaria_zapisu", None)
+    yield watki
+    for watek in watki:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+PRZYPADKI_BRAKU_USTAWIEN = pytest.mark.parametrize(
+    ("kwargs", "fragment"),
+    [({"bez_daty": True}, "data_rozpoczecia"), ({"bez_ksef": True}, "srodowisko_domyslne")],
+    ids=["bez-daty-rozpoczecia", "bez-srodowiska-ksef"],
+)
+
+
+@PRZYPADKI_BRAKU_USTAWIEN
+def test_brak_ustawienia_firmy_przy_starcie_daje_ekran_z_jej_configiem(
+    qtbot, dwa_podmioty, sledzone_watki, monkeypatch, kwargs, fragment
+):
+    """Start na firmie, której config odrzuca budowa okna: ekran „Błąd w config.toml” z plikiem tej firmy,
+    wątek zatrzymany, a po poprawieniu pliku ekran sam startuje okno. Bez poprawki wątek zostawał w biegu."""
+    _a, b, _rejestr = dwa_podmioty
+    oryginal = _zepsuj_config(b.plik_config, **kwargs)
+    cfg = core_config.wczytaj(sciezka_config=b.plik_config)
+    okna: list = []
+    monkeypatch.setattr(aplikacja, "_pokaz_okno_glowne", okna.append)
+    uchwyty: dict[str, object] = {}
+
+    aplikacja._wystartuj(cfg, None, uchwyty)
+
+    qtbot.waitUntil(lambda: "ekran_awaryjny" in uchwyty, timeout=10000)
+    ekran = uchwyty["ekran_awaryjny"]
+    qtbot.addWidget(ekran)
+    assert ekran.windowTitle() == "Błąd w config.toml"
+    opis = _opis_ekranu(ekran)
+    assert f"Plik: {b.plik_config}" in opis
+    assert fragment in opis
+    assert not uchwyty["przelacznik"].watek.isRunning()
+    assert not any(watek.isRunning() for watek in sledzone_watki)
+
+    b.plik_config.write_text(oryginal, encoding="utf-8")
+    ekran.config_wskazany.emit(b.plik_config)
+
+    qtbot.waitUntil(lambda: len(okna) == 1, timeout=10000)
+    assert uchwyty["przelacznik"].watek.isRunning()
+
+
+@PRZYPADKI_BRAKU_USTAWIEN
+def test_brak_ustawienia_firmy_przy_przelaczeniu_daje_ekran_z_jej_configiem(
+    qtbot, dwa_podmioty, sledzone_watki, monkeypatch, kwargs, fragment
+):
+    """Przełączenie na firmę, której config odrzuca budowa okna: nie ma „Nieoczekiwanego błędu”, tylko ekran
+    z plikiem tej drugiej firmy. Wątek drugiej firmy zostaje zatrzymany, a po poprawieniu pliku ekran startuje okno."""
+    a, b, _rejestr = dwa_podmioty
+    oryginal = _zepsuj_config(b.plik_config, **kwargs)
+    cfg = core_config.wczytaj(sciezka_config=a.plik_config)
+    okna: list = []
+    monkeypatch.setattr(aplikacja, "_pokaz_okno_glowne", okna.append)
+    uchwyty: dict[str, object] = {}
+    aplikacja._wystartuj(cfg, None, uchwyty)
+    przelacznik = uchwyty["przelacznik"]
+    qtbot.waitUntil(lambda: len(okna) == 1, timeout=10000)
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
+
+    with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=10000) as blok:
+        przelacznik.przelacz(NIP_B)
+    odmowa = blok.args[0]
+    assert isinstance(odmowa, KonfiguracjaError)
+    assert fragment in str(odmowa)
+
+    qtbot.waitUntil(lambda: "ekran_awaryjny" in uchwyty, timeout=10000)
+    ekran = uchwyty["ekran_awaryjny"]
+    qtbot.addWidget(ekran)
+    assert ekran.windowTitle() == "Błąd w config.toml"
+    opis = _opis_ekranu(ekran)
+    assert f"Plik: {b.plik_config}" in opis
+    assert fragment in opis
+    assert przelacznik.okno is None
+    assert not any(watek.isRunning() for watek in sledzone_watki)
+
+    b.plik_config.write_text(oryginal, encoding="utf-8")
+    okna_przed = len(okna)
+    ekran.config_wskazany.emit(b.plik_config)
+
+    qtbot.waitUntil(lambda: len(okna) == okna_przed + 1, timeout=10000)
+    assert uchwyty["przelacznik"].watek.isRunning()
