@@ -339,6 +339,12 @@ def _przygotuj(
             f"{pozycja.powod_braku_kwoty} Kod QR bez kwoty nie powstanie.",
             kod="przelew_qr.kwota_nieznana",
         )
+    if pozycja.kwota is not None and pozycja.kwota <= 0:
+        # Zerowa zaliczka albo nadwyżka VAT: wpłat mogło nie być wcale, więc zdanie o wyrównaniu wpłatami byłoby nieprawdą.
+        raise PodatkiError(
+            f"W pozycji „{pozycja.nazwa}” za {okres} nie ma kwoty do zapłaty, więc kod QR nie powstanie.",
+            kod="przelew_qr.nic_do_zaplaty",
+        )
     if do_zaplaty <= 0:
         raise PodatkiError(
             f"Zobowiązanie „{pozycja.nazwa}” za {okres} jest wyrównane: "

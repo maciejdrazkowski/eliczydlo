@@ -400,7 +400,7 @@ def _zasiej_vat_okresu(sciezka_bazy) -> None:
 
 def _zasiej_przychod_okresu(sciezka_bazy) -> None:
     """Przychód w `OKRES`: bez dochodu zaliczka PIT wychodzi 0 zł, a kod QR zaliczki odmawia
-    („nic nie zostało do zapłaty”), więc przycisk nie pokazałby podglądu."""
+    („nie ma kwoty do zapłaty”), więc przycisk nie pokazałby podglądu."""
     from eliczydlo.kpir import model as kpir_model
 
     conn = db.polacz(sciezka_bazy)
@@ -716,7 +716,11 @@ def test_pelny_powod_braku_kodu_jest_pod_tabela_zawijany_i_zaznaczalny(qtbot, tm
         powod = ekran._tabela.item(wiersz_skladki, _INDEKS_KOD_QR).toolTip()
         etykieta = ekran._powody_qr
         assert not etykieta.isHidden()
-        assert etykieta.text() == f"Składka zdrowotna: {powod}"
+        # Bez dochodu zaliczka PIT wynosi 0 zł i żadnej wpłaty nie było, więc jej powód nie mówi o wpłatach.
+        assert etykieta.text().splitlines() == [
+            f"PIT-36L: W pozycji „PIT-36L” za {OKRES} nie ma kwoty do zapłaty, więc kod QR nie powstanie.",
+            f"Składka zdrowotna: {powod}",
+        ]
         assert "rachunek_skladkowy" in etykieta.text()
         assert "PUE/eZUS" in etykieta.text()
         assert etykieta.wordWrap()
