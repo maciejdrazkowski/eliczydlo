@@ -1695,6 +1695,7 @@ def _czy_jpk_v7m(cfg: Konfiguracja, conn: sqlite3.Connection, okres: ksiegi_mode
 
 
 def _brak_metody_vat_jpk_kr_pd(nazwa_okresu: str) -> _BrakTerminu:
+    # Spółka nie ma profilu podatkowego: metodę VAT czyta z kartoteki statusu VAT spółki, a naprawa to jej poprawienie.
     return _BrakTerminu(
         identyfikator=f"termin:jpk-kr-pd-metoda-vat:{nazwa_okresu}",
         tytul=f"Nie wiadomo, czy okres {nazwa_okresu} ma przesłać JPK_KR_PD",
@@ -1702,17 +1703,10 @@ def _brak_metody_vat_jpk_kr_pd(nazwa_okresu: str) -> _BrakTerminu:
             f"Okres {nazwa_okresu} zaczyna się w 2026 r. Przesłanie ksiąg (JPK_KR_PD) "
             "dotyczy spółki w tym okresie tylko wtedy, gdy płaci VAT miesięcznie "
             "(JPK_V7M, art. 66 ust. 2 pkt 2 ustawy z 29.10.2021 w brzmieniu DU/2023/1059). "
-            "Profil podatkowy tego nie rozstrzyga, więc program nie wpisuje terminu."
+            "Kartoteka statusu VAT spółki tego nie rozstrzyga, więc program nie wpisuje terminu."
         ),
         cel_nawigacji="Podatki i deklaracje",
-        naprawa=(
-            "python -m eliczydlo podatki profil zapisz --od <RRRR-MM-DD> "
-            "--forma-opodatkowania <liniowy|skala|ryczalt> "
-            "--status-vat <czynny|zwolniony|niezarejestrowany> "
-            "--czestotliwosc-jpk <miesieczna|kwartalna> "
-            "--kod-urzedu-skarbowego <KOD> --nazwa-urzedu <nazwa> "
-            "--adres-urzedu <adres>"
-        ),
+        naprawa=_NAPRAWA_PROFILU_SPOLKI,
     )
 
 
@@ -1879,16 +1873,18 @@ def _brak_jpk_vat(
         terminarz_model.REGULA_JPK_VAT, dzisiaj, koniec
     ):
         return None
+    spolka = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+    zrodlo = _ZRODLO_STATUSU_SPOLKI if spolka else _ZRODLO_STATUSU_FIRMY
     return _BrakTerminu(
         identyfikator=f"termin:jpk-vat-nieustalony:{okres}",
-        tytul=f"JPK_V7 za {okres} niepoliczalny: profil nie rozstrzyga statusu VAT",
+        tytul=f"JPK_V7 za {okres} niepoliczalny: {zrodlo.nazwa_tytul} nie rozstrzyga statusu VAT",
         zdanie=(
-            f"Profil podatkowy nie mówi, czy za {okres} firma jest czynnym podatnikiem VAT, a od tego "
+            f"{zrodlo.nazwa_zdanie} nie mówi, czy za {okres} firma jest czynnym podatnikiem VAT, a od tego "
             "zależy, czy składa JPK_V7 i wpłatę VAT. Program nie wpisuje terminu zgadywanego."
             + (f" Przyczyna: {powod}" if powod else "")
         ),
         cel_nawigacji="Podatki i deklaracje",
-        naprawa=_NAPRAWA_PROFILU,
+        naprawa=_NAPRAWA_PROFILU_SPOLKI if spolka else _NAPRAWA_PROFILU,
     )
 
 
@@ -2177,6 +2173,13 @@ def _forma_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) 
     rok = terminarz_model.rok_zeznania_nastepnego(dzisiaj)
     return podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia)
 
+
+#: Naprawa braku kartoteki statusu VAT spółki: poprawienie albo ustalenie wpisu. Spółka nie ma profilu podatkowego.
+_NAPRAWA_PROFILU_SPOLKI = (
+    "python -m eliczydlo vat-spolki ustal --od <RRRR-MM-DD> "
+    "--status-vat <czynny|zwolniony|niezarejestrowany> --podstawa '<skąd wiadomo>' "
+    "(przy statusie czynny jeszcze --czestotliwosc-jpk i --metoda-kasowa)"
+)
 
 #: Naprawa braku profilu podatkowego: zapis profilu z formą. Wspólna dla braku zeznania i wpłat.
 _NAPRAWA_PROFILU = (
@@ -4832,6 +4835,28 @@ _PROG_ALARMU_PROCENT = int(uslugi_zwolnienie_vat.PROG_ALARMU * 100)
 #: nie potwierdzi w ewidencji, że tych wyłączeń u niego nie ma, teksty nie
 #: orzekają o utracie prawa wprost, a polecenie rejestracji jako czynny
 #: podatnik jest warunkowe.
+@dataclass(frozen=True)
+class _ZrodloStatusu:
+    """Miejsce, w którym leży status VAT podmiotu, w tekstach pozycji. Firma ma profil podatkowy,
+    spółka kartotekę statusu VAT (`profil_vat_spolki`), bo nie prowadzi profilu podatkowego."""
+
+    nazwa_zdanie: str
+    nazwa_tytul: str
+    nazwa_naprawa: str
+
+
+_ZRODLO_STATUSU_FIRMY = _ZrodloStatusu(
+    nazwa_zdanie="Profil podatkowy",
+    nazwa_tytul="profil",
+    nazwa_naprawa="profilu podatkowym",
+)
+_ZRODLO_STATUSU_SPOLKI = _ZrodloStatusu(
+    nazwa_zdanie="Kartoteka statusu VAT spółki",
+    nazwa_tytul="kartoteka VAT spółki",
+    nazwa_naprawa="„Kartotece statusu VAT spółki”",
+)
+
+
 _WARUNEK_REJESTRU = (
     "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT "
     "(sprzedaż zwolniona z art. 43 ust. 1 i środki trwałe mogą sumę "
@@ -4885,27 +4910,33 @@ def _wzmianka_o_przemieszczeniu(rok_sumowany: int) -> str:
 def _pozycja_utraty_w_roku(
     licznik: uslugi_zwolnienie_vat.LicznikZwolnienia,
     utrata: uslugi_zwolnienie_vat.UtrataWRoku,
+    *,
+    spolka: bool,
 ) -> PozycjaSkrzynki:
     """Zwolnienie straciło moc w roku licznika od czynności, która przekroczyła
     limit. Pozycja wskazuje tę czynność (numer, dzień) i trzyma wspólny układ
     pozycji limitu: warunek rejestru na początku, naprawa zaczyna się od
-    „Jeżeli po wyłączeniach”, bo suma może zawierać sprzedaż z art. 113 ust. 2."""
+    „Jeżeli po wyłączeniach”, bo suma może zawierać sprzedaż z art. 113 ust. 2.
+
+    `spolka` wybiera, czym jest źródło statusu VAT w zdaniach: profil podatkowy firmy albo
+    kartoteka statusu VAT spółki (spółka nie ma profilu, `zapisz_profil_podatkowy` odmawia)."""
     przekroczenie = utrata.przekroczenie
     dzien = przekroczenie.data.isoformat()
     zadeklarowany_od = utrata.zadeklarowany_od
+    zrodlo = _ZRODLO_STATUSU_SPOLKI if spolka else _ZRODLO_STATUSU_FIRMY
     if zadeklarowany_od is None:
         vat_r = (
-            " Profil podatkowy nie zawiera VAT od tego dnia, więc VAT-R nie była "
+            f" {zrodlo.nazwa_zdanie} nie zawiera VAT od tego dnia, więc VAT-R nie była "
             f"zgłoszona przed {dzien} (art. 96 ust. 5 pkt 2)."
         )
     elif utrata.spozniona:
         vat_r = (
-            f" Profil podatkowy zaczyna VAT dopiero od {zadeklarowany_od.isoformat()}, "
+            f" {zrodlo.nazwa_zdanie} zaczyna VAT dopiero od {zadeklarowany_od.isoformat()}, "
             f"czyli po dniu utraty: aktualizację VAT-R trzeba było złożyć przed {dzien}."
         )
     else:
         vat_r = (
-            f" Profil podatkowy ma VAT od {zadeklarowany_od.isoformat()}: sprawdź, czy "
+            f" {zrodlo.nazwa_zdanie} ma VAT od {zadeklarowany_od.isoformat()}: sprawdź, czy "
             f"aktualizacja VAT-R została złożona przed {dzien} (art. 96 ust. 5 pkt 2)."
         )
     if utrata.spozniona:
@@ -5358,7 +5389,13 @@ def _pozycje_limitu_vat(
     if isinstance(licznik, uslugi_zwolnienie_vat.NieustalonaUtrata):
         return (_pozycja_nieustalona(rok, licznik, spolka=uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)),)
     if licznik.utrata is not None:
-        return (_pozycja_utraty_w_roku(licznik, licznik.utrata),)
+        return (
+            _pozycja_utraty_w_roku(
+                licznik,
+                licznik.utrata,
+                spolka=uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg),
+            ),
+        )
     if licznik.poziom == "cisza":
         return ()
     tytul = f"Sprzedaż roku {rok} {uslugi_zwolnienie_vat.poziom_tekstem(licznik.poziom)}"

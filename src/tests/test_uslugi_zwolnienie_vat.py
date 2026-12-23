@@ -1093,6 +1093,46 @@ def test_skrzynka_utrata_bez_vat_r_mowi_o_spoznieniu(conn, tmp_path: Path):
     assert "spóźnienie nie cofa utraty" in pozycja.naprawa
 
 
+def _pozycja_utraty_spolki(conn, tmp_path: Path, *, czynny_od: date | None):
+    """Pozycja `vat-limit:2026` spółki z utratą 15.09.2026 i kartoteką czynną od `czynny_od` (albo bez kartoteki czynnej)."""
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2026, 1, 1), status_vat="zwolniony", podstawa="zwolnienie z art. 113"
+    )
+    if czynny_od is not None:
+        podatki_status_vat.ustal_spolki(
+            conn, obowiazuje_od=czynny_od, status_vat="czynny", podstawa="VAT-R przed utratą"
+        )
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    cfg = _cfg(tmp_path, status_vat="czynny", forma_prawna="sp_zoo")
+    wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 9, 20))
+    return next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+
+
+def test_skrzynka_utrata_spolki_bez_vat_r_wskazuje_kartoteke(conn, tmp_path: Path):
+    # Odmiana: utrata bez VAT w kartotece spółki od dnia utraty (zadeklarowany_od None).
+    pozycja = _pozycja_utraty_spolki(conn, tmp_path, czynny_od=None)
+    assert "Kartoteka statusu VAT spółki nie zawiera VAT od tego dnia" in pozycja.zdanie
+    assert "profil" not in pozycja.zdanie
+    assert "profilu" not in pozycja.naprawa
+    assert "spóźnienie nie cofa utraty" in pozycja.naprawa
+
+
+def test_skrzynka_utrata_spolki_z_kartoteka_od_dnia_utraty_mowi_o_spoznieniu(conn, tmp_path: Path):
+    # Odmiana: kartoteka spółki czynna od dnia utraty, zgłoszenie przed dniem utraty nie zostało złożone.
+    pozycja = _pozycja_utraty_spolki(conn, tmp_path, czynny_od=date(2026, 9, 15))
+    assert "Kartoteka statusu VAT spółki zaczyna VAT dopiero od 2026-09-15" in pozycja.zdanie
+    assert "profil" not in pozycja.zdanie
+    assert "spóźnienie nie cofa utraty" in pozycja.naprawa
+
+
+def test_skrzynka_utrata_spolki_z_kartoteka_przed_utrata_mowi_o_vat_od_dnia(conn, tmp_path: Path):
+    # Odmiana: kartoteka spółki czynna przed dniem utraty, zgłoszenie VAT-R do sprawdzenia.
+    pozycja = _pozycja_utraty_spolki(conn, tmp_path, czynny_od=date(2026, 9, 1))
+    assert "Kartoteka statusu VAT spółki ma VAT od 2026-09-01" in pozycja.zdanie
+    assert "profil" not in pozycja.zdanie
+    assert "profilu" not in pozycja.naprawa
+
+
 def test_nieustalona_utrata_bez_profilu_nie_zgaduje_czynny_od_stycznia(conn, tmp_path: Path):
     _sprzedaz_przed_i_po_15_wrzesnia(conn)
     cfg = _cfg(tmp_path, status_vat="czynny")
