@@ -821,7 +821,7 @@ def test_otwarcie_likwidacji_mowi_o_okresie_przed_i_dekretach(qtbot, watek_gotow
     ekran._przycisk_likwidacja.click()
     qtbot.waitUntil(lambda: len(informacje) == 1, timeout=5000)
 
-    assert "Okres 2026/II kończy się 2026-09-30. Jest nadal otwarty" in informacje[0]
+    assert "Okres „2026/II” končy się 2026-09-30. Jest nadal otwarty" in informacje[0]
     assert "Dekrety z datą od dnia otwarcia przypisane do okresu likwidacji: 3." in informacje[0]
 
 

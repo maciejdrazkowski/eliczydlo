@@ -53,7 +53,7 @@ def test_skrzynka_spolki_pokazuje_informacje_tpr_za_okres_obrotowy(
     strona = klient.get("/skrzynka")
 
     assert strona.status_code == 200
-    assert "Informacja TPR za okres obrotowy 2027" in strona.text
+    assert "Informacja TPR za okres obrotowy „2027”" in strona.text
     assert "30.11.2028" in strona.text
 
 

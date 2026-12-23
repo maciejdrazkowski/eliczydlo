@@ -167,7 +167,7 @@ def test_zaliczka_za_grudzien_zostaje_gdy_spolka_od_2027_jest_na_ryczalcie(spolk
 
     zaliczka = [p for p in pozycje if p.termin == date(2027, 1, 20) and "za 2026-12" in p.tytul]
     assert len(zaliczka) == 1
-    cit8 = [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026")]
+    cit8 = [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy „2026”")]
     assert len(cit8) == 1
     assert cit8[0].termin == date(2027, 3, 31)
 
@@ -194,7 +194,7 @@ def test_cit8_za_rok_ryczaltowy_nie_wraca_po_wyjsciu_z_ryczaltu(spolka_ryczalt_o
 
     pozycje = _skrzynka_w_dniu(spolka_ryczalt_od_2025, date(2027, 1, 5)).pozycje
 
-    assert not [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026")]
+    assert not [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy „2026”")]
     assert not [p for p in pozycje if p.termin == date(2027, 1, 20)]
 
 
@@ -246,7 +246,7 @@ def test_cit8_okresu_do_30_06_2027_eksportuje_rok_konca_okresu(spolka_rok_obroto
     Termin: koniec trzeciego miesiąca po 30.06.2027, czyli 30.09.2027 (art. 27 ust. 1 ustawy o CIT)."""
     pozycje = _skrzynka_w_dniu(spolka_rok_obrotowy, date(2027, 8, 10)).pozycje
 
-    cit8 = [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026/2027")]
+    cit8 = [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy „2026/2027”")]
     assert len(cit8) == 1
     assert cit8[0].termin == date(2027, 9, 30)
     assert "`python -m eliczydlo cit cit8 eksport --rok 2027`" in cit8[0].zdanie
@@ -263,12 +263,12 @@ def test_zlozenie_za_rok_zalicza_sie_do_jednego_okresu(spolka_dwa_okresy_2026):
 
     pozycje = _skrzynka_w_dniu(podmiot, date(2027, 1, 10)).pozycje
 
-    cit8 = [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026-b")]
+    cit8 = [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy „2026-b”")]
     assert len(cit8) == 1
     assert cit8[0].termin == date(2027, 3, 31)
-    sprawozdanie = [p for p in pozycje if p.tytul.startswith("Sprawozdanie finansowe za okres obrotowy 2026-b")]
+    sprawozdanie = [p for p in pozycje if p.tytul.startswith("Sprawozdanie finansowe za okres obrotowy „2026-b”")]
     assert len(sprawozdanie) == 1
-    assert not [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026-a")]
+    assert not [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy „2026-a”")]
 
 
 def _wyplata_odsetek_2026(conn: sqlite3.Connection) -> None:

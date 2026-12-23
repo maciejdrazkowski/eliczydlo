@@ -1748,7 +1748,7 @@ def stan_miesiaca(
         mozna_zamknac = False
         powod_odmowy = (
             (
-                f"Okres obrotowy {okres_obrotowy.nazwa} "
+                f"Okres obrotowy „{okres_obrotowy.nazwa}” "
                 f"({okres_obrotowy.data_od.isoformat()}–"
                 f"{okres_obrotowy.data_do.isoformat()}) jest zamknięty pieczęcią "
                 f"— miesiąc {okres} należy do ksiąg już zapieczętowanych."

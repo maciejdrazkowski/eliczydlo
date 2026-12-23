@@ -529,7 +529,7 @@ def _pozycje_domkniec_spolki(
                 tytul=f"Miesiąc {miesiac} gotowy do domknięcia",
                 zdanie=(
                     f"Miesiąc {miesiac} ma dekrety w okresie obrotowym "
-                    f"{okres_obrotowy.nazwa}, przeszedł wszystkie sprawdzenia i "
+                    f"„{okres_obrotowy.nazwa}”, przeszedł wszystkie sprawdzenia i "
                     "nie ma jeszcze śladu domknięcia — zostaje decyzja. "
                     "Domknięcie NIE jest pieczęcią: dopisanie dekretu do tego "
                     "miesiąca pozostaje dozwolone."
@@ -925,7 +925,7 @@ def _brak_uchwaly(zakonczony: ksiegi_model.OkresObrotowy) -> _BrakTerminu:
         identyfikator=f"termin:brak-uchwaly:{zakonczony.data_do.isoformat()}",
         tytul="Brak uchwały zatwierdzającej: termin KRS niepoliczalny",
         zdanie=(
-            f"Okres obrotowy {zakonczony.nazwa} nie ma wpisanej uchwały zatwierdzającej "
+            f"Okres obrotowy „{zakonczony.nazwa}” nie ma wpisanej uchwały zatwierdzającej "
             "sprawozdanie, więc termin złożenia w KRS nie jest policzalny."
         ),
         cel_nawigacji="",

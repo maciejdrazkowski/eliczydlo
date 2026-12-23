@@ -1299,9 +1299,9 @@ class EkranSkrzynka(QWidget):
             self,
             "Otwarcie likwidacji",
             f"Otwarto likwidację z dniem {wynik.data_otwarcia.isoformat()}. "
-            f"Okres {wynik.okres_przed_nazwa} kończy się {wynik.ostatni_dzien_okresu_przed.isoformat()}. "
+            f"Okres „{wynik.okres_przed_nazwa}” kończy się {wynik.ostatni_dzien_okresu_przed.isoformat()}. "
             f"{stan_przed} "
-            f"Okres likwidacji {wynik.okres_likwidacji_nazwa} trwa do {wynik.koniec_okresu_likwidacji.isoformat()}."
+            f"Okres likwidacji „{wynik.okres_likwidacji_nazwa}” trwa do {wynik.koniec_okresu_likwidacji.isoformat()}."
             f"{zdanie_dekrety}",
         )
 

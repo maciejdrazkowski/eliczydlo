@@ -1088,7 +1088,7 @@ def test_tpr_naprawa_nosi_rodzaj_i_okres_i_znika_po_zlozeniu(spolka_po_pierwszym
     """Sprzedaż z TP w 2026 daje informację TPR z terminem 30.11.2027 (koniec 11. miesiąca po 31.12.2026,
     wtorek, bez przesunięcia). Podpowiedź ma rodzaj `TPR` i okres `2026`. Odnotowane złożenie ją zdejmuje."""
     _sprzedaz_z_tp(spolka_po_pierwszym_roku.conn, "2026-03")
-    pozycje = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy 2026")
+    pozycje = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy „2026”")
 
     assert [p.termin for p in pozycje] == [date(2027, 11, 30)]
     assert pozycje[0].naprawa == (
@@ -1104,7 +1104,7 @@ def test_tpr_naprawa_nosi_rodzaj_i_okres_i_znika_po_zlozeniu(spolka_po_pierwszym
         zlozono="2026-03-20",
     )
     assert _pozycje_z_tytulem(
-        spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy 2026"
+        spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy „2026”"
     ) == []
 
 
