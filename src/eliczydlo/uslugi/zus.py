@@ -1988,7 +1988,17 @@ def oznacz_pliki_bez_zasilku_platnika(
     for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac):
         if zasilek.kwota is None:
             continue
-        okres_zasilku = okres_dra_zasilku_platnika(cfg, conn, zasilek)
+        try:
+            okres_zasilku = okres_dra_zasilku_platnika(cfg, conn, zasilek)
+        except OSError as blad:
+            # Złożony plik, którego nie da się przeczytać, nie mówi, która DRA niesie zasiłek. Program nie zgaduje:
+            # ten zasiłek nie zmienia nazw plików, a pozostałe zasiłki i pliki dostają swoje.
+            uwagi.append(
+                "Zmiana jest zapisana w bazie, ale nie udało się odczytać złożonego pliku DRA "
+                f"{_nazwa_pliku_z_bledu(blad)} ({blad.strerror or blad}), więc program nie wie, która DRA niesie zasiłek za "
+                f"{zasilek.miesiac_naleznosci} i nie zmienia nazw jego plików. Sprawdź w ePłatniku, czy RSA go niesie."
+            )
+            continue
         for okres in okresy:
             sciezka = sciezka_pliku_platnika(cfg, okres)
             if not sciezka.is_file():
@@ -2146,9 +2156,25 @@ def oznacz_pliki_z_zasilkiem(
     return tuple(dict.fromkeys(uwagi))
 
 
+def _nazwa_pliku_z_bledu(blad: OSError) -> str:
+    return Path(blad.filename).name if blad.filename else "(bez nazwy)"
+
+
 def korekta_rsa_zasilku(cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
     """Zdanie o korekcie złożonej DRA, której RSA nie zgadza się z zasiłkiem z ZUS; pusty napis, gdy korekty nie trzeba.
-    Zasiłek należy do RSA za miesiąc choroby. Podaje osobę i okres, bez numeru PESEL. Korekty DRA płatnika z osobami
+    Nieczytelny złożony plik to też zdanie, a nie wyjątek: zasiłek jest już zapisany, a wyjątek zgubiłby to potwierdzenie.
+    Bez odczytu program nie wie, która DRA niesie zasiłek, więc nie zgaduje i nie pisze o żadnej korekcie."""
+    try:
+        return _korekta_rsa_zasilku(cfg, conn, zasilek)
+    except OSError as blad:
+        return (
+            f"Nie udało się odczytać złożonego pliku DRA {_nazwa_pliku_z_bledu(blad)} ({blad.strerror or blad}), więc "
+            "program nie wie, czy RSA ma ten zasiłek. Sprawdź w ePłatniku RSA za ten miesiąc i skoryguj DRA, jeśli trzeba."
+        )
+
+
+def _korekta_rsa_zasilku(cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
+    """Bez obsługi błędu odczytu (zob. `korekta_rsa_zasilku`). Zasiłek należy do RSA za miesiąc choroby. Podaje osobę i okres, bez numeru PESEL. Korekty DRA płatnika z osobami
     program nie robi, więc zdanie odsyła do ePłatnika."""
     if zasilek.kwota is not None:
         return ""

@@ -54,6 +54,7 @@ from eliczydlo.kpir import zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, skladka_roczna, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -2354,6 +2355,93 @@ def test_swiezy_plik_dra_z_zasilkiem_zostaje_pod_swoja_nazwa_po_drugiej_liscie_t
     assert grudzien.sciezka.read_bytes() == bajty
     assert grudzien.sciezka.exists()
     assert not grudzien.sciezka.with_name(grudzien.sciezka.name + ".nieaktualny").exists()
+
+
+def test_zdanie_zasilku_bez_pozycji_radzi_nie_dopisywac_pozycji_zamiast_zakazu(tmp_path, conn, kontekst):
+    # Uwaga RecPo06d 4: zdanie o zasiłku bez pozycji nie zakazuje składania DRA, tylko radzi nie dopisywać pozycji,
+    # gdy RSA złożonej DRA już go niesie. DRA za listopad jest złożona, a jej pliku nie ma, więc program nie wie.
+    cfg = _cfg(tmp_path)
+    _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+        zlozono="2026-12-15", okres="2026-11",
+    )
+    (zasilek,) = uslugi_zus.zasilki_platnika_bez_pozycji(cfg, conn, "2026-12")
+
+    zdania = uslugi_zus.zasilek_do_sprawdzenia(cfg, conn, zasilek, "2026-12", bez_pozycji=True)
+
+    assert zdania
+    for zdanie in zdania:
+        assert "DRA za 2026-11 jest złożona" in zdanie
+        assert zdanie.endswith("Jeśli jej RSA niesie ten zasiłek, nie dopisuj pozycji; sprawdź w ePłatniku.")
+        assert "nie składaj" not in zdanie
+
+
+def test_plik_niezlozonej_dra_nieczytelny_po_dopisaniu_zasilku_to_ostrzezenie(tmp_path, conn, kontekst, monkeypatch):
+    # Uwaga RecPo06d 4: niezamknięty plik DRA, którego nie da się przeczytać po dopisaniu zasiłku, daje ostrzeżenie
+    # w wyniku, a nie wyjątek. Zasiłek jest już zapisany, więc plik zostaje pod swoją nazwą.
+    cfg = _cfg(tmp_path)
+    jan = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    zasilek = place_zasilek_zus.odczytaj(conn, jan)
+    assert zasilek is not None
+    sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12")
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_bytes(b"<KEDU/>")
+    # Okres zasiłku bywa też w DRA późniejszej, więc jej plik trzeba przeczytać; czytanie pada przez `PermissionError`.
+    monkeypatch.setattr(uslugi_zus, "okresy_rsa_zasilku", lambda _conn, miesiac: (miesiac, "2026-12"))
+
+    def niedostepny(_sciezka_pliku, *_args):
+        raise PermissionError(13, "Brak dostępu", str(sciezka))
+
+    monkeypatch.setattr(uslugi_zus, "_wiersz_zasilku_w_pliku", niedostepny)
+
+    uwagi = uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, zasilek)
+
+    assert len(uwagi) == 1
+    assert "nie udało się odczytać pliku DRA" in uwagi[0]
+    assert sciezka.name in uwagi[0]
+    assert sciezka.exists()
+
+
+def test_nieczytelny_zlozony_plik_przy_zmianie_listy_to_ostrzezenie_a_nie_wyjatek(tmp_path, conn, kontekst, monkeypatch):
+    # Uwaga RecPo06d 1: zmiana listy zapisuje się w bazie, a złożona DRA z zasiłkiem nie daje się przeczytać. Wynikiem jest
+    # ostrzeżenie z nazwą pliku, a nie wyjątek. Program nie zgaduje okresu, więc ten zasiłek nie zmienia nazw plików.
+    cfg = _cfg(tmp_path)
+    _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    zlozony = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12")
+
+    def niedostepny(_cfg_, _conn, _zasilek):
+        raise PermissionError(13, "Brak dostępu", str(zlozony))
+
+    monkeypatch.setattr(uslugi_zus, "okres_dra_zasilku_platnika", niedostepny)
+
+    uwagi = uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, "2026-11", "2026-12-10")
+
+    assert len(uwagi) == 1
+    assert "Zmiana jest zapisana w bazie" in uwagi[0]
+    assert zlozony.name in uwagi[0]
+    assert "Brak dostępu" in uwagi[0]
+
+
+def test_korekta_z_nieczytelnym_zlozonym_plikiem_to_zdanie_a_nie_wyjatek(tmp_path, conn, kontekst, monkeypatch):
+    # Uwaga RecPo06d 1: dopisany zasiłek z ZUS jest zapisany. Korekta z nieczytelnym złożonym plikiem to zdanie dla
+    # CLI, okna i strony, a nie wyjątek, i nie wskazuje, która DRA niesie zasiłek.
+    cfg = _cfg(tmp_path)
+    jan = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    zasilek = place_zasilek_zus.odczytaj(conn, jan)
+    assert zasilek is not None
+    zlozony = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-11")
+
+    def niedostepny(_cfg_, _conn, _zasilek, _okres):
+        raise PermissionError(13, "Brak dostępu", str(zlozony))
+
+    monkeypatch.setattr(uslugi_zus, "zasilek_w_zlozonej_dra", niedostepny)
+
+    korekta = uslugi_zus.korekta_rsa_zasilku(cfg, conn, zasilek)
+
+    assert "Nie udało się odczytać złożonego pliku DRA" in korekta
+    assert zlozony.name in korekta
+    assert "Brak dostępu" in korekta
 
 
 def test_zasilek_platnika_bez_pozycji_starszy_niz_poprzedni_miesiac_wraca_w_panelu(tmp_path, conn, kontekst):

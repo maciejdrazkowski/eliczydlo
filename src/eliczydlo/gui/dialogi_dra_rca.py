@@ -620,7 +620,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._usuwany = wpis
         self._przycisk_usun_nieobecnosc.setEnabled(False)
         self._wynik_nieobecnosci.clear()
-        adapter: Callable[..., None]
+        adapter: Callable[..., object]
         if wpis.zrodlo == "wniosek":
             adapter, argument = polecenia.usun_wniosek_wyrownania, {"wniosek_id": wpis.id}
         elif wpis.zrodlo == "lista":

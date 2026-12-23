@@ -494,6 +494,9 @@ def test_strona_usuniecie_zasilku_przy_zlozonej_dra_bez_pliku_kaze_sprawdzic(
 
     assert odp.status_code == 200, odp.text
     assert "Złożona DRA za 2026-11 nie ma pliku na dysku: sprawdź w ePłatniku" in tekst_strony(odp)
+    # Sprawdzenie po usunięciu to ostrzeżenie: `HX-Refresh` zgubiłby je przed przeczytaniem, zostaje odsyłacz.
+    assert odp.headers.get("HX-Refresh") is None
+    assert "Odśwież widok" in tekst_strony(odp)
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
 
 
@@ -941,6 +944,17 @@ def test_zasilek_zus_z_plikiem_bez_zmiany_nazwy_to_zapis_z_ostrzezeniem_na_stron
     assert "Odśwież widok" in tekst
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
     assert sciezka.exists()
+
+    # To samo wysłanie tym samym tokenem to powtórka: ten sam wynik z ostrzeżeniem, bez drugiego zapisu i bez przeładowania.
+    powtorka = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres=OKRES, umowa_id=str(anna),
+        miesiac_naleznosci="2026-12", okres_od="2026-12-02", okres_do="2026-12-04", przyczyna_100="brak",
+    )
+    assert powtorka.status_code == 200, powtorka.text
+    assert "nic nie zapisano drugi raz" in tekst_strony(powtorka)
+    assert "plik jest otwarty w innym programie" in tekst_strony(powtorka)
+    assert powtorka.headers.get("HX-Refresh") is None
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
 
 
 @pokrywa_mutacje("potwierdz_brak_wyplat_zus")

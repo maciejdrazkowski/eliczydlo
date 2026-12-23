@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import lista_plac as ekran_lista
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.place import WynikZmiany
 from tests.conftest import NIP_TESTOWY
 
 
@@ -353,6 +354,23 @@ def test_podstawa_chorobowa_jest_w_routerze_bledow_okna(qtbot, monkeypatch, wate
     qtbot.addWidget(ekran)
 
     assert zarejestrowane[ekran_lista._POL_PODSTAWA_CHOROBOWA] == ekran._blad
+
+
+def test_zatwierdzenie_z_ostrzezeniem_o_pliku_dra_pokazuje_je_w_oknie(qtbot, monkeypatch, watek_pusty):
+    """Zatwierdzenie zapisane w bazie, a plik DRA nie zmienił nazwy: okno pokazuje ostrzeżenie (QMessageBox.warning)
+    i przeładowuje listy. Odmowa usługi idzie inną drogą, więc to nie jest błąd zapisu."""
+    ostrzezenia = _ostrzezenia(monkeypatch)
+    ekran = _ekran_z_pozycja(qtbot, watek_pusty, _pozycja_listy())
+    odswiezenia: list = []
+    monkeypatch.setattr(ekran, "_pokaz", lambda: odswiezenia.append(1))
+    ekran._kontekst = SimpleNamespace(przyjmij=lambda _id: True)
+    tresc = "Zmiana jest zapisana w bazie, ale nie udało się zmienić nazwy pliku DRA 2026-11-dra.xml."
+
+    ekran._wynik_gotowy(ekran_lista._POL_ZATWIERDZ, WynikZmiany(uwagi=(tresc,)))
+
+    assert len(ostrzezenia) == 1
+    assert tresc in ostrzezenia[0][-1]
+    assert odswiezenia == [1]
 
 
 def test_podstawa_chorobowa_po_sukcesie_odswieza_liste(qtbot, monkeypatch, watek_pusty):

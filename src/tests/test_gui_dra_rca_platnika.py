@@ -31,6 +31,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi.place import WynikZasilkuZus
 from tests.conftest import czas_pracy_tak, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_gui_podatki_pit36l_xml import _cfg
 from tests.test_place_lista import wpis_choroby_na_liscie
@@ -732,6 +733,30 @@ def test_po_udanej_wplacie_kwota_znika_i_drugi_klik_jest_odmowa(
     assert [Decimal(k[0]) for k in kwoty] == [Decimal("4876.67")]
 
 
+def test_zasilek_z_ostrzezeniem_o_pliku_dra_zostaje_w_etykiecie_okna(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    # Zasiłek zapisany w bazie, a plik DRA nie zmienił nazwy: okno pokazuje zapis i ostrzeżenie w tej samej etykiecie,
+    # a nie samo potwierdzenie. Atrapa zwraca to, co usługa, czyli `WynikZasilkuZus` z `uwagi`.
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+    ostrzezenie = "Zmiana jest zapisana w bazie, ale nie udało się zmienić nazwy pliku DRA 2026-12-dra.xml."
+
+    def dopisz_zasilek(cfg, conn, *, kontekst, **argumenty):
+        return WynikZasilkuZus(id=7, uwagi=(ostrzezenie,))
+
+    monkeypatch.setattr(polecenia, "dodaj_nieobecnosc_zus_rsa", dopisz_zasilek)
+
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-12")
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text().startswith("Dopisano"), timeout=10000)
+    assert "Dopisano zasiłek ZUS nr 7." in panel._wynik_zasilku.text()
+    assert ostrzezenie in panel._wynik_zasilku.text()
+
+
 def test_podstawa_przejeta_znika_po_dopisaniu_i_po_zmianie_pracownika(
     qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
 ):
@@ -747,7 +772,7 @@ def test_podstawa_przejeta_znika_po_dopisaniu_i_po_zmianie_pracownika(
 
     def dopisz_zasilek(cfg, conn, *, kontekst, **argumenty):
         przekazane.append(argumenty["podstawa_przejeta_tekst"])
-        return 7
+        return WynikZasilkuZus(id=7)
 
     monkeypatch.setattr(polecenia, "dodaj_nieobecnosc_zus_rsa", dopisz_zasilek)
 

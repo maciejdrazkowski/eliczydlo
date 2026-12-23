@@ -1390,6 +1390,11 @@ def test_wniosek_nie_odmawia_311_po_pierwszym_roku_ani_311_z_flaga_wniosku(tmp_p
     uslugi_place._sprawdz_wniosek_przy_311(conn, umowy[0], date(2025, 11, 20), date(2026, 11, 15), True)
 
 
+def _wykaz_dra(cfg, conn, okres: str) -> list[tuple[str, int, bool]]:
+    """Cały wykaz nieobecności DRA jako posortowana lista (źródło, id, usuwalny). Nie słownik: powtórki zostają w porównaniu."""
+    return sorted((w.zrodlo, w.id, w.usuwalny) for w in uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, okres))
+
+
 def test_cofniecie_wniosku_bez_wpisu_zeruje_wyrownanie_i_odblokowuje_dra(tmp_path, conn, kontekst):
     # Wniosek bez wpisu wyrównuje zasiłek 311 z 1–10.11.2026: 4314,50 × 10 × 0,185 / 30 = 266,0608 → 266,06, na liście
     # grudnia 2026. Cofnięcie przed listą grudnia usuwa wiersz wniosku, zeruje wyrównanie na zasiłku i nie zostawia sumy za
@@ -1402,9 +1407,10 @@ def test_cofniecie_wniosku_bez_wpisu_zeruje_wyrownanie_i_odblokowuje_dra(tmp_pat
     assert conn.execute(
         "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
     ).fetchall() == [("266.06", "2026-12")]
-    # Od listy grudnia zasiłek 311 z wyrównaniem idzie na styczeń bez pozycji, więc DRA ma dwa wiersze: wniosek i zasiłek.
-    wpisy = {(w.zrodlo, w.id): w for w in uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2027-01")}
-    assert wpisy[("wniosek", wynik.id)].usuwalny
+    # Zasiłek 311 za listopad nie ma pozycji na żadnej liście (lista grudnia w tym teście jeszcze nie istnieje), więc
+    # wykaz na styczeń pokazuje go jako bez pozycji, obok wniosku. Oba są usuwalne.
+    zasilek_id = conn.execute("SELECT id FROM nieobecnosc_zus_rsa").fetchone()[0]
+    assert _wykaz_dra(cfg, conn, "2027-01") == [("wniosek", wynik.id, True), ("zus", zasilek_id, True)]
 
     uslugi_place.usun_wniosek_wyrownania(cfg, conn, kontekst=kontekst, wniosek_id=wynik.id)
 
@@ -1412,7 +1418,7 @@ def test_cofniecie_wniosku_bez_wpisu_zeruje_wyrownanie_i_odblokowuje_dra(tmp_pat
     assert conn.execute(
         "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
     ).fetchall() == [(None, None)]
-    assert all(w.zrodlo != "wniosek" for w in uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2027-01"))
+    assert _wykaz_dra(cfg, conn, "2027-01") == [("zus", zasilek_id, True)]
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")] + [(u, "5000.00") for u in umowy[1:]])
     wynik_dra = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=DZIS)
     assert wynik_dra.okres == "2027-01"
@@ -1425,13 +1431,13 @@ def test_cofniecie_wniosku_z_pozycja_na_liscie_odmawia_i_nic_nie_zmienia(tmp_pat
     umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
     wynik = _wniosek_bez_wpisu_na_grudzien(cfg, conn, kontekst, umowy[0])
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    zasilek_id = conn.execute("SELECT id FROM nieobecnosc_zus_rsa").fetchone()[0]
     with pytest.raises(NieprawidloweDaneError, match="na liście") as blad:
         uslugi_place.usun_wniosek_wyrownania(cfg, conn, kontekst=kontekst, wniosek_id=wynik.id)
     assert blad.value.kod == "place.zasilek"
     assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 1
     assert conn.execute("SELECT wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa").fetchall() == [("266.06",)]
-    wpisy = {(w.zrodlo, w.id): w for w in uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2027-01")}
-    assert wpisy[("wniosek", wynik.id)].usuwalny is False
+    assert _wykaz_dra(cfg, conn, "2027-01") == [("wniosek", wynik.id, False), ("zus", zasilek_id, False)]
 
 
 def test_wniosek_z_wpisem_311_cofa_sie_tylko_usunieciem_wpisu(tmp_path, conn, kontekst):
