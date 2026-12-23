@@ -2247,10 +2247,12 @@ def _zasilek_za_caly_listopad(cfg, conn, kontekst, umowa_id: int) -> int:
     return zasilek_id
 
 
-def _lista_b_z_zasilkiem(cfg, conn, kontekst, chory: int) -> tuple[int, uslugi_place.WynikPozycjiListy]:
-    """Robocza lista B za listopad z wypłatą 10.12 i pozycją chorego: brutto 0, sam zasiłek."""
+def _lista_b_z_zasilkiem(
+    cfg, conn, kontekst, chory: int, *, wyplata: str = "2026-12-10"
+) -> tuple[int, uslugi_place.WynikPozycjiListy]:
+    """Robocza lista B za listopad z wypłatą `wyplata` (domyślnie 10.12) i pozycją chorego: brutto 0, sam zasiłek."""
     lista_id = uslugi_place.utworz_liste_plac(
-        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-12-10", numer_tekst="11b/2026",
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst=wyplata, numer_tekst="11b/2026",
     )
     wynik = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=chory, brutto_tekst="0"
@@ -2377,31 +2379,122 @@ def test_zdanie_zasilku_bez_pozycji_radzi_nie_dopisywac_pozycji_zamiast_zakazu(t
         assert "nie składaj" not in zdanie
 
 
-def test_zasilek_przypisany_do_zlozonej_dra_bez_pliku_ma_zdanie_a_nie_znika(tmp_path, conn, kontekst, monkeypatch):
-    # Zasiłek płatnika za listopad lista przypisuje do DRA za listopad, która jest złożona, a pliku nie ma: nie wiadomo,
-    # czy go niesie, więc nie wchodzi do DRA za grudzień. Zdanie ma to mówić, a zasiłek nie może zlikwidować się po cichu.
+def test_zasilek_z_listy_za_listopad_w_zlozonej_dra_bez_pliku_jest_w_wykazie_a_nie_w_dra_grudnia(tmp_path, conn, kontekst):
+    # Chory ma zasiłek za cały listopad (3451,60) na roboczej liście B z wypłatą 30.11, więc idzie do DRA za listopad.
+    # DRA za listopad złożona bez pliku: program nie wie, czy go niesie. DRA za grudzień go nie niesie. 20 osób po 5000,00,
+    # każda po 2097,81 (976 + 400 + 122,50 + 83,50 + 388,31 + 127,50), razem 20 × 2097,81 = 41956,20.
     cfg = _cfg(tmp_path)
-    _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
-    (zasilek,) = uslugi_zus.zasilki_platnika_bez_pozycji(cfg, conn, "2026-12")
-    monkeypatch.setattr(uslugi_zus, "_zasilki_platnika_przy_dra", lambda _conn, _okres: (zasilek,))
-    monkeypatch.setattr(uslugi_zus, "okres_dra_zasilku_platnika", lambda _cfg, _conn, _zasilek: "2026-11")
-    monkeypatch.setattr(uslugi_zus, "zasilek_w_zlozonej_dra", lambda _cfg, _conn, _zasilek, _okres: None)
-    monkeypatch.setattr(uslugi_zus, "zasilek_dopisany_po_zlozeniu", lambda _conn, _zasilek, _okres: False)
+    chory, pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory, wyplata="2026-11-30")
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+        zlozono="2026-12-15", okres="2026-11",
+    )
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-12", wyplata="2026-12-28", numer="12/2026",
+        pozycje=[(umowa, "5000.00") for umowa in pozostali],
+    )
 
-    (zdanie,) = uslugi_zus.zdania_zasilkow_przy_zlozonej_bez_pliku(cfg, conn, "2026-12")
+    grudzien = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
-    assert "DRA za 2026-11 jest złożona" in zdanie
-    assert "nie wchodzi do DRA za 2026-12" in zdanie
-    assert "Sprawdź w ePłatniku RSA za 2026-11" in zdanie
+    zdanie = (
+        "DRA za 2026-11 jest złożona, a programowi brakuje jej pliku, więc nie wie, czy niesie ten zasiłek. "
+        "Sprawdź w ePłatniku RSA za 2026-11; jeśli go tam nie ma, skoryguj DRA i RSA za 2026-11. "
+        "Do DRA za 2026-12 go nie dopisuj."
+    )
+    assert grudzien.do_zaplaty == Decimal("41956.20")
+    assert grudzien.zasilki_do_potracenia == Decimal("0")
+    assert _okresy_rsa(etree.fromstring(grudzien.xml)) == []
+    (ostrzezenie,) = grudzien.do_sprawdzenia
+    assert zdanie in ostrzezenie
+    assert zdanie in uslugi_zus.opis_wyniku_platnika(grudzien)
+    (wpis_grudnia,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-12")
+    assert zdanie in wpis_grudnia.opis
+    assert not wpis_grudnia.usuwalny
+    # Przy wpisie DRA za listopad ten sam zasiłek ma zdanie bez dopisku o grudniu.
+    (wpis_listopada,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-11")
+    assert (
+        "DRA za 2026-11 jest złożona, a programowi brakuje jej pliku, więc nie wie, czy niesie ten zasiłek. "
+        "Sprawdź w ePłatniku RSA za 2026-11; jeśli go tam nie ma, skoryguj DRA i RSA za 2026-11."
+    ) in wpis_listopada.opis
+    assert "Do DRA za 2026-12" not in wpis_listopada.opis
 
-    # Znów złożona DRA z plikiem, który zasiłku nie niesie (`False`): program wie, że go tam nie ma, więc zdania nie ma.
-    monkeypatch.setattr(uslugi_zus, "zasilek_w_zlozonej_dra", lambda _cfg, _conn, _zasilek, _okres: False)
-    assert uslugi_zus.zdania_zasilkow_przy_zlozonej_bez_pliku(cfg, conn, "2026-12") == ()
 
-    # Zasiłek dopisany po złożeniu DRA za listopad nie może być w jej pliku, więc też zdania nie ma.
-    monkeypatch.setattr(uslugi_zus, "zasilek_w_zlozonej_dra", lambda _cfg, _conn, _zasilek, _okres: None)
-    monkeypatch.setattr(uslugi_zus, "zasilek_dopisany_po_zlozeniu", lambda _conn, _zasilek, _okres: True)
-    assert uslugi_zus.zdania_zasilkow_przy_zlozonej_bez_pliku(cfg, conn, "2026-12") == ()
+def test_zasilek_w_programie_przed_zlozeniem_a_nie_w_pliku_ma_korekte_w_wykazie_grudnia(tmp_path, conn, kontekst):
+    # DRA za listopad zbudowana bez zasiłku i złożona z tym plikiem. Potem zasiłek wpisano w programie (przed złożeniem),
+    # a lista B z wypłatą 30.11 kieruje go do DRA za listopad. Plik na dysku go nie niesie, więc program wie to na pewno:
+    # zdanie jest korektą. DRA za grudzień z 20 osobami po 5000,00 nie niesie zasiłku: 20 × 2097,81 = 41956,20.
+    cfg = _cfg(tmp_path)
+    chory, pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst, zasilek=False)
+    listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    _zasilek_za_caly_listopad(cfg, conn, kontekst, chory)
+    lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory, wyplata="2026-11-30")
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
+    _zloz_dra(cfg, conn, kontekst, "2026-11", "2026-12-15", listopad.sha256)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-12", wyplata="2026-12-28", numer="12/2026",
+        pozycje=[(umowa, "5000.00") for umowa in pozostali],
+    )
+
+    grudzien = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    zdanie = (
+        "DRA za 2026-11 jest złożona i nie ma tego zasiłku: skoryguj DRA i RSA za 2026-11. "
+        "Do DRA za 2026-12 go nie dopisuj."
+    )
+    assert grudzien.do_zaplaty == Decimal("41956.20")
+    (ostrzezenie,) = grudzien.do_sprawdzenia
+    assert zdanie in ostrzezenie
+    assert zdanie in uslugi_zus.opis_wyniku_platnika(grudzien)
+    (wpis_grudnia,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-12")
+    assert zdanie in wpis_grudnia.opis
+    # Wpis DRA za listopad ma to samo zdanie bez dopisku o grudniu.
+    (wpis_listopada,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-11")
+    assert "DRA za 2026-11 jest złożona i nie ma tego zasiłku: skoryguj DRA i RSA za 2026-11." in wpis_listopada.opis
+    assert "Do DRA za 2026-11" not in wpis_listopada.opis
+    assert "Do DRA za 2026-12" not in wpis_listopada.opis
+
+
+def test_zasilek_dopisany_po_zlozeniu_dra_bez_pliku_ma_korekte_w_wykazie_grudnia(tmp_path, conn, kontekst):
+    # DRA za listopad złożona bez pliku, a zasiłek dopisano po złożeniu: złożona deklaracja go nie niesie, więc
+    # zdanie mówi o korekcie. Ten sam zasiłek na roboczej liście z wypłatą 30.11 idzie do DRA za listopad.
+    cfg = _cfg(tmp_path)
+    chory, _pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst, zasilek=False)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+        zlozono="2026-12-15", okres="2026-11",
+    )
+    _zasilek_za_caly_listopad(cfg, conn, kontekst, chory)
+    _lista_b_z_zasilkiem(cfg, conn, kontekst, chory, wyplata="2026-11-30")
+
+    (wpis_grudnia,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-12")
+    assert (
+        "DRA za 2026-11 jest złożona i nie ma tego zasiłku: skoryguj DRA i RSA za 2026-11. "
+        "Do DRA za 2026-12 go nie dopisuj."
+    ) in wpis_grudnia.opis
+    (wpis_listopada,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-11")
+    assert "DRA za 2026-11 jest złożona i nie ma tego zasiłku: skoryguj DRA i RSA za 2026-11." in wpis_listopada.opis
+
+
+def test_lista_z_pozniejsza_wyplata_nie_ostrzega_przy_wykazie_listopada(tmp_path, conn, kontekst):
+    # Zasiłek chorego za listopad ma pozycję na liście z wypłatą 10.12, więc idzie do DRA za grudzień, a nie za listopad.
+    # DRA za grudzień złożona bez pliku: ostrzeżenie jest przy wpisie grudnia, a wykaz listopada nie może o nim mówić.
+    cfg = _cfg(tmp_path)
+    chory, _pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+        zlozono="2027-01-15", okres="2026-12",
+    )
+
+    wpisy_listopada = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-11")
+    assert not any("UWAGA" in wpis.opis for wpis in wpisy_listopada)
+    (wpis_grudnia,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-12")
+    assert (
+        "DRA za 2026-12 jest złożona, a programowi brakuje jej pliku, więc nie wie, czy niesie ten zasiłek. "
+        "Sprawdź w ePłatniku RSA za 2026-12; jeśli go tam nie ma, skoryguj DRA i RSA za 2026-12."
+    ) in wpis_grudnia.opis
 
 
 def test_plik_niezlozonej_dra_nieczytelny_po_dopisaniu_zasilku_to_ostrzezenie(tmp_path, conn, kontekst, monkeypatch):

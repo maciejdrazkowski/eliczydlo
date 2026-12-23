@@ -1067,6 +1067,8 @@ class PlikDraRcaKedu:
     #: Złożone DRA, których RSA wymaga korekty w ePłatniku (`korekty_rsa`), dla zasiłków do okresu tej DRA.
     korekty_rsa: tuple[str, ...] = ()
     #: Zasiłki płatnika w tej DRA, które mogła już ponieść inna złożona DRA bez pliku w programie (`zasilek_do_sprawdzenia`).
+    #: Zasiłki przypisane do wcześniejszej złożonej DRA, która nie ma ich w pliku albo nie ma pliku, do tej DRA nie wchodzą:
+    #: ich zdania tu są ostrzeżeniem (`zdania_zasilkow_w_zlozonej_wczesniejszej`).
     do_sprawdzenia: tuple[str, ...] = ()
 
 
@@ -1876,42 +1878,70 @@ def zasilki_platnika_w_dra(
     return tuple(z for z in _zasilki_platnika_przy_dra(conn, okres) if okres_dra_zasilku_platnika(cfg, conn, z) == okres)
 
 
-def zasilki_platnika_przy_zlozonej_bez_pliku(
+def stan_zasilku_w_zlozonej(
+    cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus, okres: str
+) -> str | None:
+    """Czego program nie wie o zasiłku w złożonej DRA za `okres`. `None`, gdy DRA nie jest złożona albo jej plik zasiłek
+    niesie. `nieobecny`, gdy na pewno go w niej nie ma: plik tego nie niesie albo zasiłek dopisano po złożeniu, więc złożony
+    plik nie mógł go nieść. `nieznany`, gdy DRA jest złożona, pliku nie ma na dysku, a zasiłek był w programie przed złożeniem."""
+    if not _dra_zlozona(conn, okres):
+        return None
+    niesie = zasilek_w_zlozonej_dra(cfg, conn, zasilek, okres)
+    if niesie is True:
+        return None
+    if niesie is False or zasilek_dopisany_po_zlozeniu(conn, zasilek, okres):
+        return "nieobecny"
+    return "nieznany"
+
+
+def zasilki_wczesniejszej_zlozonej(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
-) -> tuple[tuple[place_zasilek_zus.ZasilekZus, str], ...]:
-    """Zasiłki płatnika za miesiące rozliczane w DRA za `okres`, które `okres_dra_zasilku_platnika` przypisuje do innej DRA,
-    złożonej, a jej pliku nie ma na dysku. Odpowiedź `None` z `zasilek_w_zlozonej_dra` nie mówi, czy ta DRA zasiłek niesie,
-    więc zasiłek nie wchodzi do DRA za `okres`, a program tego nie wie. Zwraca pary (zasiłek, okres tej DRA). Zasiłek
-    dopisany po jej złożeniu w niej nie jest, więc pary nie ma."""
-    pary: list[tuple[place_zasilek_zus.ZasilekZus, str]] = []
+) -> tuple[tuple[place_zasilek_zus.ZasilekZus, str, str], ...]:
+    """Zasiłki płatnika za miesiące rozliczane w DRA za `okres`, które `okres_dra_zasilku_platnika` przypisuje do wcześniejszej
+    DRA (`inna` przed `okres`, porównanie RRRR-MM), a ta DRA jest złożona bez pliku albo bez tego zasiłku w pliku. Zwraca
+    trójki (zasiłek, DRA, stan z `stan_zasilku_w_zlozonej`). Do DRA za `okres` taki zasiłek nie wchodzi."""
+    wynik: list[tuple[place_zasilek_zus.ZasilekZus, str, str]] = []
     for zasilek in _zasilki_platnika_przy_dra(conn, okres):
         inna = okres_dra_zasilku_platnika(cfg, conn, zasilek)
-        if inna is None or inna == okres or zasilek_w_zlozonej_dra(cfg, conn, zasilek, inna) is not None:
+        if inna is None or inna >= okres:
             continue
-        if zasilek_dopisany_po_zlozeniu(conn, zasilek, inna):
-            continue
-        pary.append((zasilek, inna))
-    return tuple(pary)
+        stan = stan_zasilku_w_zlozonej(cfg, conn, zasilek, inna)
+        if stan is not None:
+            wynik.append((zasilek, inna, stan))
+    return tuple(wynik)
 
 
-def zdanie_zlozonej_bez_pliku(okres: str, inna: str) -> str:
-    """Tekst ostrzeżenia o zasiłku płatnika przypisanym do złożonej DRA bez pliku (`zasilki_platnika_przy_zlozonej_bez_pliku`)."""
+def zdanie_zlozonej_wczesniejszej(inna: str, stan: str, okres: str | None = None) -> str:
+    """Zdanie o zasiłku płatnika w złożonej DRA za `inna` (`stan_zasilku_w_zlozonej`). `okres` to późniejsza DRA, do której
+    zasiłek przypisano w programie: dopisek „Do DRA za … go nie dopisuj” jest tylko przy jej wpisie. Przy wpisie DRA `inna`
+    zasiłek jest wpisem tej deklaracji, więc dopisku nie ma."""
+    dopisek = "" if okres is None else f" Do DRA za {okres} go nie dopisuj."
+    if stan == "nieobecny":
+        return f"DRA za {inna} jest złożona i nie ma tego zasiłku: skoryguj DRA i RSA za {inna}.{dopisek}"
     return (
-        f"DRA za {inna} jest złożona, a programowi brakuje jej pliku, więc nie wiadomo, czy ją niesie, i zasiłek nie "
-        f"wchodzi do DRA za {okres}. Sprawdź w ePłatniku RSA za {inna}; jeśli go tam nie ma, dopisz go do DRA za {okres} "
-        "w ePłatniku."
+        f"DRA za {inna} jest złożona, a programowi brakuje jej pliku, więc nie wie, czy niesie ten zasiłek. "
+        f"Sprawdź w ePłatniku RSA za {inna}; jeśli go tam nie ma, skoryguj DRA i RSA za {inna}.{dopisek}"
     )
 
 
-def zdania_zasilkow_przy_zlozonej_bez_pliku(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
-    """Zdania do `do_sprawdzenia` DRA za `okres` o zasiłkach z `zasilki_platnika_przy_zlozonej_bez_pliku`."""
+def zdanie_zlozonej_tej_dra(
+    cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus, okres: str
+) -> tuple[str, ...]:
+    """Zdanie przy wpisie wykazu DRA za `okres` o zasiłku, który ta DRA niesie (`zasilki_platnika_w_dra`), gdy sama DRA jest
+    złożona bez pliku albo bez tego zasiłku. Bez dopisku o późniejszej DRA, bo to ta sama deklaracja."""
+    stan = stan_zasilku_w_zlozonej(cfg, conn, zasilek, okres)
+    return () if stan is None else (zdanie_zlozonej_wczesniejszej(okres, stan),)
+
+
+def zdania_zasilkow_w_zlozonej_wczesniejszej(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
+    """Zdania do `do_sprawdzenia` DRA za `okres` o zasiłkach z `zasilki_wczesniejszej_zlozonej`."""
     zdania: list[str] = []
-    for zasilek, inna in zasilki_platnika_przy_zlozonej_bez_pliku(cfg, conn, okres):
+    for zasilek, inna, stan in zasilki_wczesniejszej_zlozonej(cfg, conn, okres):
         umowa = place_kartoteka.pobierz_umowe(conn, zasilek.umowa_id)
         osoba = f"umowa nr {zasilek.umowa_id}" if umowa is None else f"{umowa.imie} {umowa.nazwisko}"
         zdania.append(
             f"{osoba}, zasiłek od {zasilek.okres_od.isoformat()} do {zasilek.okres_do.isoformat()}: "
-            f"{zdanie_zlozonej_bez_pliku(okres, inna)}"
+            f"{zdanie_zlozonej_wczesniejszej(inna, stan, okres)}"
         )
     return tuple(zdania)
 
@@ -2740,7 +2770,7 @@ def dra_rca_kedu_platnika(
                 for zasilek in zasilki_platnika_w_dra(cfg, conn, okres)
                 for zdanie in zasilek_do_sprawdzenia(cfg, conn, zasilek, okres)
             ),
-            *zdania_zasilkow_przy_zlozonej_bez_pliku(cfg, conn, okres),
+            *zdania_zasilkow_w_zlozonej_wczesniejszej(cfg, conn, okres),
         ),
         skladki_spoleczne=skladki,
         zdrowotna=kedu_platnika.zdrowotna_do_przekazania(dane),
