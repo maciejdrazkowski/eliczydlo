@@ -570,7 +570,12 @@ def zaksieguj_odpis(
                 okres,
                 kontekst=kon.kontekst(f"strona: odpis amortyzacyjny środka {srodek} za {okres}"),
             )
-            return {"tekst": f"Zaksięgowano odpis za {okres}. {_slad_odpisu(wynik)}"}
+            tekst = f"Zaksięgowano odpis za {okres}. {_slad_odpisu(wynik)}"
+            # Wynik toru KPiR nie ma nkup z limitu, więc nie niesie pola `ostrzezenie` (tylko wynik ksiąg je ma).
+            ostrzezenie = getattr(wynik, "ostrzezenie", None)
+            if ostrzezenie:
+                tekst += f" OSTRZEŻENIE: {ostrzezenie}"
+            return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

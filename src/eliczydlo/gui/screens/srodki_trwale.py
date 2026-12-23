@@ -431,7 +431,14 @@ class EkranSrodkiTrwale(QWidget):
             self.odswiez()
         elif id_polecenia == _POL_ZAKSIEGUJ_ODPIS:
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "Zaksięgowano odpis", _slad_odpisu(wynik))
+            # Wynik toru KPiR nie ma nkup z limitu, więc nie niesie pola `ostrzezenie` (tylko wynik ksiąg je ma).
+            ostrzezenie = getattr(wynik, "ostrzezenie", None)
+            if ostrzezenie:
+                QMessageBox.warning(
+                    self, "Zaksięgowano odpis, sprawdź ostrzeżenie", f"{_slad_odpisu(wynik)}\n\n{ostrzezenie}"
+                )
+            else:
+                QMessageBox.information(self, "Zaksięgowano odpis", _slad_odpisu(wynik))
             self.odswiez()
         elif id_polecenia == _POL_STORNUJ_ODPIS:
             self._ustaw_zajety(False)

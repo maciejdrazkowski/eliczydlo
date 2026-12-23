@@ -2160,6 +2160,8 @@ def _polecenie_ksiegi_amortyzacja_ksieguj(args: argparse.Namespace) -> int:
         f"Odpis {wynik.kwota} zł za {wynik.miesiac} zaksięgowany dekretem "
         f"{wynik.dekret_id}: Wn 400, Ma {wynik.konto_umorzenia}."
     )
+    if wynik.ostrzezenie is not None:
+        print(f"OSTRZEŻENIE: {wynik.ostrzezenie}")
     conn.close()
     return 0
 
@@ -13137,6 +13139,8 @@ def _odpis_w_ksiegach(cfg, conn, args: argparse.Namespace) -> int:
         f"Zaksięgowano odpis amortyzacyjny {wynik.kwota} zł za {wynik.miesiac} "
         f"dekretem {wynik.dekret_id}: Wn 400, Ma {wynik.konto_umorzenia}."
     )
+    if wynik.ostrzezenie is not None:
+        print(f"OSTRZEŻENIE: {wynik.ostrzezenie}")
     print(
         "Odpis bilansowy NIE jest wpisem w KPiR — podmiot na księgach "
         "rachunkowych nie prowadzi podatkowej księgi przychodów i rozchodów."

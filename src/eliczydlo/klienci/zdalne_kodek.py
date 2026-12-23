@@ -178,6 +178,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.ksiegi.model:OkresObrotowy",
     "eliczydlo.ksiegi.zamkniecie:WynikZamknieciaOkresu",
     "eliczydlo.uslugi.ksiegi:PlanNaprawyLimitu",
+    "eliczydlo.uslugi.cit:RecznyNkup",
     "eliczydlo.uslugi.ksiegi:WynikNaprawyLimitu",
     "eliczydlo.uslugi.ksiegi:_OdpisPonadLimit",
     "eliczydlo.ksiegi.wycena_zobowiazan:Wycena",

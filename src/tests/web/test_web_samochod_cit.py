@@ -316,3 +316,54 @@ def test_numer_dekretu_razem_z_potwierdzeniem_na_stronie_odmawia_409(
     assert "wykluczają się" in html.unescape(odp.text)
     assert "odznacz pole „To inny koszt niż limit odpisu samochodu”" in html.unescape(odp.text)
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa") == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("zaksieguj_odpis")
+def test_odpis_na_stronie_pokazuje_ostrzezenie_bez_przeladowania(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Odpis, po którym program dopisał nkup z limitu, a w okresie stoi ręczny nkup bez dekretu: strona pokazuje
+    ostrzeżenie z numerem wiersza i nie wysyła `HX-Refresh`, bo przeładowanie zgubiłoby ten tekst."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    srodek_id = _zasiej_skladnik(baza_ksiegowa, kst="741", wartosc="300000")
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("dane samochodu"),
+        srodek_trwaly_id=srodek_id,
+        emisja_co2=None,
+        naped="elektryczny",
+    )
+    odp = klient.post(
+        "/cit/roznica/dodaj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "rodzaj": "nkup",
+            "data_ujecia": f"{ROK}-04-30",
+            "kwota": "1250,00",
+            "opis": "Nadwyżka ponad limit wpisana ręcznie",
+            "podstawa_prawna": "podstawa testowa: nadwyżka ponad limit zapisana innymi słowami",
+            "dra": "",
+            "dekret": "",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    wpis_id = baza_ksiegowa.execute("SELECT id FROM roznica_podatkowa").fetchone()[0]
+
+    odp = klient.post(
+        "/srodki-trwale/odpis",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "o",
+            "id": str(srodek_id),
+            "miesiac": f"{ROK}-04",
+            "potwierdzenie": f"ODPIS {ROK}-04",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    tekst = html.unescape(odp.text)
+    assert f"OSTRZEŻENIE: W tym okresie jest ręczny koszt niepodatkowy bez numeru dekretu: wiersz nr {wpis_id} " in tekst
+    assert "HX-Refresh" not in odp.headers
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1

@@ -402,6 +402,8 @@ class WynikOdpisu:
     miesiac: str
     kwota: Decimal
     konto_umorzenia: str
+    #: Ostrzeżenie z zapisu nkup z limitu samochodu (ustawia uslugi.ksiegi), `None`, gdy nic nie trzeba sprawdzić.
+    ostrzezenie: str | None = None
 
 
 def zaksieguj_odpis(
