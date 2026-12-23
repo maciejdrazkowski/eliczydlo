@@ -2431,6 +2431,9 @@ def test_zasilek_w_programie_przed_zlozeniem_a_nie_w_pliku_ma_korekte_w_wykazie_
     _zasilek_za_caly_listopad(cfg, conn, kontekst, chory)
     lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory, wyplata="2026-11-30")
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
+    # Dopisanie zasiłku odsunęło niezłożony plik na `.nieaktualny`. Do ePłatnika poszedł plik sprzed zasiłku, więc wraca
+    # pod swoją nazwę i dopiero teraz odnotowuje się jego złożenie.
+    listopad.sciezka.write_bytes(listopad.xml)
     _zloz_dra(cfg, conn, kontekst, "2026-11", "2026-12-15", listopad.sha256)
     _lista_z_pozycjami(
         cfg, conn, kontekst, miesiac="2026-12", wyplata="2026-12-28", numer="12/2026",
@@ -2441,7 +2444,8 @@ def test_zasilek_w_programie_przed_zlozeniem_a_nie_w_pliku_ma_korekte_w_wykazie_
 
     zdanie = (
         "DRA za 2026-11 jest złożona i nie ma tego zasiłku: skoryguj DRA i RSA za 2026-11. "
-        "Do DRA za 2026-12 go nie dopisuj."
+        "Do DRA za 2026-12 go nie dopisuj. "
+        "Program nie wie, czy korekta została złożona w ePłatniku: jeśli tak, pomiń ten komunikat."
     )
     assert grudzien.do_zaplaty == Decimal("41956.20")
     (ostrzezenie,) = grudzien.do_sprawdzenia

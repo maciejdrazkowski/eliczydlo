@@ -1914,8 +1914,10 @@ def zasilki_wczesniejszej_zlozonej(
 def zdanie_zlozonej_wczesniejszej(inna: str, stan: str, okres: str | None = None) -> str:
     """Zdanie o zasiłku płatnika w złożonej DRA za `inna` (`stan_zasilku_w_zlozonej`). `okres` to późniejsza DRA, do której
     zasiłek przypisano w programie: dopisek „Do DRA za … go nie dopisuj” jest tylko przy jej wpisie. Przy wpisie DRA `inna`
-    zasiłek jest wpisem tej deklaracji, więc dopisku nie ma."""
+    zasiłek jest wpisem tej deklaracji, więc dopisku nie ma. Korekty złożonej w ePłatniku program nie widzi, bo jego plik
+    zostaje pierwotny, więc zdanie mówi, kiedy je pominąć."""
     dopisek = "" if okres is None else f" Do DRA za {okres} go nie dopisuj."
+    dopisek += " Program nie wie, czy korekta została złożona w ePłatniku: jeśli tak, pomiń ten komunikat."
     if stan == "nieobecny":
         return f"DRA za {inna} jest złożona i nie ma tego zasiłku: skoryguj DRA i RSA za {inna}.{dopisek}"
     return (
