@@ -28,7 +28,7 @@ program zrobił. Ekran nie zapisuje nawet faktu, że ktoś go otworzył.
    `Powiązane zobowiązanie` panelu szczegółów.** `WpisHistorii` ma
    `dane_przed`/`dane_po` jako SUROWY JSON i nic ponadto — te cztery
    rubryki bywają w tym JSON-ie, a bywa, że ich tam nie ma. Panel
-   pokazuje więc JSON jako JSON, zamiast wybierać z niego cztery pola i
+   pokazuje więc wszystkie pola stanu (`opis_danych`), zamiast wybierać z niego cztery pola i
    milczeć, gdy ich zabraknie.
 5. **Oś czasu z kolorowymi kółkami po lewej stronie listy.** To jest
    rysunek tej samej informacji, którą niesie kolumna „Status" — nie
@@ -44,6 +44,8 @@ stan 5 (błąd odczytu) i ma tu, jak wszędzie, własne „NIE WIADOMO".
 """
 
 from __future__ import annotations
+
+import json
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -105,6 +107,79 @@ _ZNAKI_FILTRU = 4
 _OPISY_OPERACJI = {
     "zdalne.rezerwacja": "Zlecenie z okna: przyjęte do wykonania",
     "zdalne.zakonczenie": "Zlecenie z okna: zakończone",
+    "zamkniecie_miesiaca": "Zamknięcie miesiąca",
+    "zamkniecie_miesiaca.mimo_ostrzezen": "Zamknięcie miesiąca mimo ostrzeżeń",
+    "faktura_wyslana_ksef": "Faktura wysłana do KSeF",
+    "faktura_odrzucona_ksef": "Faktura odrzucona przez KSeF",
+    "faktura_offline": "Faktura wystawiona offline",
+    "faktura_zbudowana": "Faktura zbudowana (XML)",
+    "rezerwacja_numeru_faktury": "Rezerwacja numeru faktury",
+    "import_wyciagu": "Import wyciągu bankowego",
+    "import_pozycji_wyciagu": "Import pozycji wyciągu",
+    "dopasowanie_platnosci": "Dopasowanie płatności do faktury",
+    "ksiegowanie_faktury_zakupu": "Zaksięgowanie faktury zakupu w KPiR",
+    "ksiegowanie_przychodu": "Zaksięgowanie przychodu w KPiR",
+    "remanent_poczatkowy": "Remanent początkowy",
+    "remanent_miesieczny": "Remanent miesięczny",
+    "generacja_jpk_v7m": "Wygenerowanie JPK_V7M",
+    "generacja_jpk_v7k": "Wygenerowanie JPK_V7K",
+    "otwarcie_okresu_obrotowego": "Otwarcie okresu obrotowego",
+    "utworzenie_dekretu": "Utworzenie dekretu",
+    "zatwierdzenie_dekretu": "Zatwierdzenie dekretu",
+    "storno_czerwone": "Storno dekretu",
+}
+
+#: Encje dziennika (kolumna „Encja”) po polsku. Nieznana encja zostaje bez zmian.
+_OPISY_ENCJI = {
+    "bank_wyciag": "Wyciąg bankowy",
+    "dekret": "Dekret",
+    "faktura_sprzedazy": "Faktura sprzedaży",
+    "jpk_v7k": "JPK_V7K",
+    "jpk_v7m": "JPK_V7M",
+    "konto": "Konto",
+    "kpir_wpis": "Wpis KPiR",
+    "ksef_pull": "Pobranie z KSeF",
+    "lista_plac": "Lista płac",
+    "okres_obrotowy": "Okres obrotowy",
+    "remanent": "Remanent",
+    "remanent_miesieczny": "Remanent miesięczny",
+    "roznica_kursowa": "Różnica kursowa",
+    "roznica_podatkowa": "Różnica podatkowa",
+    "srodek_trwaly": "Środek trwały",
+    "wyciag_pozycja": "Pozycja wyciągu",
+    "zamkniecie_miesiaca": "Zamknięcie miesiąca",
+}
+
+#: Źródło polecenia (kolumna „Źródło”) po polsku. Nieznane źródło zostaje bez zmian.
+_OPISY_ZRODEL = {
+    "cli": "wiersz poleceń",
+    "gui": "okno",
+    "web": "strona",
+    "worker": "zadanie w tle",
+    "test": "test",
+    "auto": "automatycznie",
+}
+
+#: Klucze pól `dane_przed`/`dane_po` po polsku. Nieznany klucz zostaje bez zmian, więc żadne pole nie znika.
+_NAZWY_POL_DANYCH = {
+    "data": "data",
+    "faktura_id": "faktura (id)",
+    "faktura_zakupu_id": "faktura zakupu (id)",
+    "id": "id",
+    "ile_kont": "liczba kont",
+    "kpir_wpis_id": "wpis KPiR (id)",
+    "miesiac": "miesiąc",
+    "nip": "NIP",
+    "nip_kontrahenta": "NIP kontrahenta",
+    "numer": "numer",
+    "okres": "okres",
+    "rok": "rok",
+    "srodowisko": "środowisko",
+    "status": "status",
+    "suma_kontrolna": "suma kontrolna",
+    "uzasadnienie": "uzasadnienie",
+    "wartosc": "wartość",
+    "wynik": "wynik",
 }
 
 
@@ -116,6 +191,48 @@ def opis_operacji(operacja: str) -> str:
     if opis is None:
         return operacja
     return opis + (" (nieudane)" if kropka and not sufiks else "")
+
+
+def opis_encji(encja: str) -> str:
+    """Encja z dziennika po polsku; nieznana zostaje bez zmian."""
+    return _OPISY_ENCJI.get(encja, encja)
+
+
+def opis_zrodla(zrodlo: str) -> str:
+    """Źródło polecenia po polsku; nieznane zostaje bez zmian."""
+    return _OPISY_ZRODEL.get(zrodlo, zrodlo)
+
+
+def _wartosc_tekst(wartosc: object) -> str:
+    if wartosc is None:
+        return "brak"
+    if wartosc is True:
+        return "tak"
+    if wartosc is False:
+        return "nie"
+    if isinstance(wartosc, str):
+        return wartosc
+    return json.dumps(wartosc, ensure_ascii=False)
+
+
+def opis_danych(surowy: str) -> str:
+    """Stan z dziennika (`dane_przed` / `dane_po`) jako wiersze „nazwa: wartość”.
+
+    Każde pole zostaje na ekranie: klucz idzie przez `_NAZWY_POL_DANYCH`, a gdy go tam nie ma,
+    zostaje surowy. Gdy zapis nie jest obiektem JSON, zwracany jest tekst bez zmian, żeby nic nie zniknęło."""
+    if not surowy:
+        return "—"
+    try:
+        dane = json.loads(surowy)
+    except json.JSONDecodeError:
+        return surowy
+    if not isinstance(dane, dict):
+        return surowy
+    wiersze = [
+        f"  {_NAZWY_POL_DANYCH.get(klucz, klucz)}: {_wartosc_tekst(wartosc)}"
+        for klucz, wartosc in dane.items()
+    ]
+    return "\n".join(wiersze) or "—"
 
 
 #: Napisy filtru „Status" -> wartości `uslugi.historia.Status`.
@@ -491,11 +608,11 @@ class EkranHistoria(QWidget):
         self, slowniki: tuple[tuple[str, ...], ...]
     ) -> None:
         okresy, encje, operacje, zrodla = slowniki
-        for lista, wartosci in (
-            (self._filtr_okres, okresy),
-            (self._filtr_encja, encje),
-            (self._filtr_operacja, operacje),
-            (self._filtr_zrodlo, zrodla),
+        for lista, wartosci, opis in (
+            (self._filtr_okres, okresy, str),
+            (self._filtr_encja, encje, opis_encji),
+            (self._filtr_operacja, operacje, opis_operacji),
+            (self._filtr_zrodlo, zrodla, opis_zrodla),
         ):
             wybrane = str(lista.currentData() or "")
             poprzednio = lista.blockSignals(True)
@@ -503,10 +620,7 @@ class EkranHistoria(QWidget):
                 lista.clear()
                 lista.addItem(WSZYSTKIE, "")
                 for wartosc in wartosci:
-                    lista.addItem(
-                        opis_operacji(wartosc) if lista is self._filtr_operacja else wartosc,
-                        wartosc,
-                    )
+                    lista.addItem(opis(wartosc), wartosc)
                 # Wybór właściciela PRZEŻYWA przebudowę listy. Bez tego
                 # każde odświeżenie kasowałoby zawężenie na „Wszystkie",
                 # a następne zlecenie i tak poszłoby ze STARYM filtrem —
@@ -530,9 +644,9 @@ class EkranHistoria(QWidget):
                 (
                     wpis.data_tekst or wpis.ts,
                     opis_operacji(wpis.operacja),
-                    wpis.encja,
+                    opis_encji(wpis.encja),
                     "Udana" if wpis.udana else "NIEUDANA",
-                    wpis.zrodlo or "—",
+                    opis_zrodla(wpis.zrodlo) if wpis.zrodlo else "—",
                 )
             ):
                 self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
@@ -626,7 +740,7 @@ class EkranHistoria(QWidget):
             self._szczegoly_dane.setText("")
             return
 
-        self._szczegoly_tytul.setText(f"{opis_operacji(wpis.operacja)} — {wpis.encja}")
+        self._szczegoly_tytul.setText(f"{opis_operacji(wpis.operacja)} — {opis_encji(wpis.encja)}")
         self._pigulka_statusu.ustaw(
             STAN_ZAKONCZONO if wpis.udana else STAN_WYMAGA_UWAGI,
             "Udana" if wpis.udana else "NIEUDANA",
@@ -634,19 +748,19 @@ class EkranHistoria(QWidget):
         wiersze = [
             f"Kiedy: {wpis.data_tekst or wpis.ts}",
             f"Okres zapisu: {wpis.okres or '—'}",
-            f"Encja: {wpis.encja}"
+            f"Encja: {opis_encji(wpis.encja)}"
             + (f" (id {wpis.encja_id})" if wpis.encja_id is not None else ""),
-            f"Źródło: {wpis.zrodlo or 'nie zapisano'}",
+            f"Źródło: {opis_zrodla(wpis.zrodlo) if wpis.zrodlo else 'nie zapisano'}",
             f"Powód: {wpis.powod or 'nie podano'}",
             f"Identyfikator polecenia: {wpis.command_id or '—'}",
         ]
         self._szczegoly_fakty.setText("\n".join(wiersze))
 
         self._szczegoly_dane.setText(
-            "Stan przed: "
-            + (wpis.dane_przed or "—")
-            + "\nStan po: "
-            + (wpis.dane_po or "—")
+            "Stan przed:\n"
+            + opis_danych(wpis.dane_przed)
+            + "\nStan po:\n"
+            + opis_danych(wpis.dane_po)
         )
 
     def zaznaczony_wpis(self) -> WpisHistorii | None:

@@ -530,12 +530,12 @@ def test_panel_szczegolow_pokazuje_pola_wpisu_i_mowi_o_braku_plikow(
     # Lista jest malejąca po `id`, więc pierwszy wiersz to zdarzenie
     # NAJNOWSZE — a ono w tej bazie ma `encja_id`.
     assert wpis.operacja == "zaksiegowanie"
-    assert ekran._szczegoly_tytul.text() == "zaksiegowanie — kpir_wpis"
+    assert ekran._szczegoly_tytul.text() == "zaksiegowanie — Wpis KPiR"
     fakty = ekran._szczegoly_fakty.text()
     assert "04.08.2026 16:00" in fakty
-    assert "Źródło: gui" in fakty
+    assert "Źródło: okno" in fakty
     assert "Powód: test" in fakty
-    assert '{"stan": "przed"}' in ekran._szczegoly_dane.text()
+    assert "  stan: przed" in ekran._szczegoly_dane.text()
     assert "Dostępne pliki" in ekran._szczegoly_brak_plikow.text()
 
 
@@ -553,3 +553,34 @@ def test_podmiot_zmieniony_czysci_widok(qtbot, watek_zasiany, pomost_zadan):
     assert ekran._tabela.rowCount() == 0
     assert ekran._zakres.text() == ""
     assert ekran.zaznaczony_wpis() is None
+
+
+def test_nazwy_polskie_w_tabeli_i_filtrze_a_wartosc_filtra_zostaje(qtbot, watek_zasiany, pomost_zadan):
+    """Kolumny „Operacja” i „Encja” pokazują polskie nazwy z tabel słownikowych, a nieznana operacja
+    zostaje bez zmian. Pozycja filtra niesie surową wartość, którą dostaje `FiltrHistorii`."""
+    cfg, watek, _ = watek_zasiany
+    ekran = _ekran(qtbot, cfg, watek)
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_SLOWNIKI, _POL_STRONA, _POL_WPIS):
+        ekran.odswiez()
+
+    operacje = [ekran._tabela.item(n, 1).text() for n in range(ekran._tabela.rowCount())]
+    encje = [ekran._tabela.item(n, 2).text() for n in range(ekran._tabela.rowCount())]
+    assert "Zamknięcie miesiąca" in operacje
+    assert "wysylka_jpk.nieudana" in operacje
+    assert "Wpis KPiR" in encje
+    assert "kpir_wpis" not in encje
+    napisy_encji = [ekran._filtr_encja.itemText(n) for n in range(ekran._filtr_encja.count())]
+    assert "Wpis KPiR" in napisy_encji
+    assert "kpir_wpis" in _wartosci(ekran._filtr_encja)
+
+
+def test_opis_danych_pokazuje_wszystkie_pola_z_polskimi_kluczami_gdy_znane():
+    """Każde pole stanu zostaje widoczne. Znany klucz ma polską nazwę, nieznany zostaje surowy,
+    a wartość pusta to „brak”. Wartości spoza tekstu (liczby, listy) idą jako JSON."""
+    surowy = '{"faktura_id": 7, "nieznane_pole": null, "lista": [1, 2], "ok": true}'
+    assert modul_ekranu.opis_danych(surowy) == (
+        "  faktura (id): 7\n  nieznane_pole: brak\n  lista: [1, 2]\n  ok: tak"
+    )
+    assert modul_ekranu.opis_danych("to nie jest json") == "to nie jest json"
+    assert modul_ekranu.opis_danych("") == "—"
