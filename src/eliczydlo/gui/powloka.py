@@ -66,7 +66,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 
-from PySide6.QtCore import QEvent, QModelIndex, QObject, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QObject, QPersistentModelIndex, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFontMetrics, QHelpEvent, QPaintEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -1245,21 +1245,24 @@ class NakladkaZajetosci(QWidget):
         return super().eventFilter(obiekt, zdarzenie)
 
 
-def podpowiedz_obcietej_komorki(widok: QAbstractItemView, indeks: QModelIndex) -> str | None:
+def podpowiedz_obcietej_komorki(
+    widok: QAbstractItemView, indeks: QModelIndex | QPersistentModelIndex
+) -> str | None:
     """Pełny tekst komórki, jeśli widok go ucina; w innym razie None.
 
-    Komórka z własną podpowiedzią (`ToolTipRole`) zachowuje ją, więc dostaje None.
-    Szerokość dostępna to kolumna minus odstęp komórki z arkusza (`QTableView::item`)."""
+    Porównuje rozmiar, którego komórka potrzebuje (`sizeHintForIndex`: tekst z marginesami
+    arkusza, także wieloliniowy), z rozmiarem, który widać (`visualRect`), w obu wymiarach.
+    Komórka z własną podpowiedzią (`ToolTipRole`) zachowuje ją, więc dostaje None."""
     if indeks.data(Qt.ItemDataRole.ToolTipRole):
         return None
     tekst = indeks.data(Qt.ItemDataRole.DisplayRole)
     if not tekst:
         return None
-    tekst = str(tekst)
-    dostepne = widok.visualRect(indeks).width() - 2 * styl.ODSTEP_M
-    if widok.fontMetrics().horizontalAdvance(tekst) <= dostepne:
+    potrzebne = widok.sizeHintForIndex(indeks)
+    widoczne = widok.visualRect(indeks)
+    if potrzebne.width() <= widoczne.width() and potrzebne.height() <= widoczne.height():
         return None
-    return tekst
+    return str(tekst)
 
 
 class _DelegatKomorek(QStyledItemDelegate):
@@ -1270,7 +1273,7 @@ class _DelegatKomorek(QStyledItemDelegate):
         zdarzenie: QHelpEvent,
         widok: QAbstractItemView,
         opcja: QStyleOptionViewItem,
-        indeks: QModelIndex,
+        indeks: QModelIndex | QPersistentModelIndex,
     ) -> bool:
         pelny = podpowiedz_obcietej_komorki(widok, indeks)
         if pelny is None:

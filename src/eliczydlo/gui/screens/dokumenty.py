@@ -299,6 +299,8 @@ class _PowiazDialog(QDialog):
 
         self._tabela = QTableWidget(0, 5)
         self._tabela.setHorizontalHeaderLabels(["Id", "Numer", "Kontrahent", "Data", "Kwota"])
+        zastosuj_wyglad_tabeli(self._tabela)
+        self._tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self._tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

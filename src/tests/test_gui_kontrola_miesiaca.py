@@ -168,6 +168,7 @@ def test_tabela_problemow_zachowuje_noselection_i_tryby_kolumn(qtbot, watek_goto
     assert naglowek.sectionResizeMode(2) == QHeaderView.ResizeMode.Stretch
     assert naglowek.sectionResizeMode(3) == QHeaderView.ResizeMode.ResizeToContents
 
+
 def test_dzialanie_zostaje_w_polu_przy_928_px_i_dlugim_problemie(qtbot, watek_gotowy):
     """Stos ekranów 928 px, długi „Problem”: kolumna „Działanie” (ostatnia) mieści się w polu
     tabeli. „Problem” jest rozciągany i bierze resztę panelu, a „Działanie” ma granicę z
@@ -175,6 +176,7 @@ def test_dzialanie_zostaje_w_polu_przy_928_px_i_dlugim_problemie(qtbot, watek_go
     cfg, watek, _ = watek_gotowy
     ekran = EkranKontrolaMiesiaca(cfg, watek)
     qtbot.addWidget(ekran)
+    ekran._pole_okres.setText(OKRES)
     ekran._pokaz()
     qtbot.waitUntil(lambda: ekran._stan is not None, timeout=5000)
 
@@ -198,6 +200,7 @@ def test_dzialanie_zostaje_w_polu_przy_928_px_i_dlugim_problemie(qtbot, watek_go
     prawa = tabela.columnViewportPosition(kolumna) + tabela.horizontalHeader().sectionSize(kolumna)
     pole = tabela.viewport().width()
     assert prawa <= pole, f"Działanie kończy się na {prawa} px, a pole tabeli ma {pole} px"
+
 
 def test_brak_okresu_pokazuje_ostrzezenie_nie_wysyla_zlecenia(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch

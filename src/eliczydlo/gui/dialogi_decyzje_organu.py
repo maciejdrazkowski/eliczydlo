@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.decyzje_organu import NAZWY_ZOBOWIAZAN, PODSTAWY, DecyzjaOrganu
 
@@ -193,12 +194,12 @@ class DialogDecyzjeOrganu(QDialog):
         self._tabela = QTableWidget(0, len(_KOLUMNY))
         self._tabela.setObjectName("decyzje_organu_tabela")
         self._tabela.setHorizontalHeaderLabels(list(_KOLUMNY))
+        zastosuj_wyglad_tabeli(self._tabela)
         self._tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._tabela.verticalHeader().setVisible(False)
-        # Każda kolumna ma szerokość treści, a nadmiar przewija się w bok. Rozciągnięta ostatnia
-        # kolumna mogłaby zwinąć się do zera w wąskim oknie, jak w Historii.
+        # Każda kolumna ma szerokość treści; nadmiar przewija się w bok, a granicę daje `zastosuj_wyglad_tabeli`.
         self._tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self._tabela.itemSelectionChanged.connect(self._zaznaczenie_zmienione)
 

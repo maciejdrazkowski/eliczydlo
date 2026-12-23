@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.rachunek_vat import ObnizenieVat, WniosekRachunekVat
 
@@ -266,12 +267,12 @@ class DialogRachunekVat(QDialog):
         tabela = QTableWidget(0, len(kolumny))
         tabela.setObjectName(nazwa)
         tabela.setHorizontalHeaderLabels(list(kolumny))
+        zastosuj_wyglad_tabeli(tabela)
         tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         tabela.verticalHeader().setVisible(False)
-        # Bez kolumny rozciągania: rozciągnięta ostatnia kolumna mogłaby zwinąć się do zera
-        # w wąskim oknie. Nadmiar przewija się w bok, jak w Historii.
+        # Każda kolumna ma szerokość treści; nadmiar przewija się w bok, a granicę daje `zastosuj_wyglad_tabeli`.
         tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         return tabela
 

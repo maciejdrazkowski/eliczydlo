@@ -40,6 +40,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera
+from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
 from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -382,6 +383,7 @@ class PanelXmlPit36(QGroupBox):
         self._tabela_ulg = QTableWidget(0, 3)
         self._tabela_ulg.setObjectName("pit36_ulgi_tabela")
         self._tabela_ulg.setHorizontalHeaderLabels(["Rodzaj", "Nr", "Szczegóły"])
+        zastosuj_wyglad_tabeli(self._tabela_ulg)
         self._tabela_ulg.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         # W przewijaniu ekranu tabela bez minimum ściska się do kilku pikseli, gdy okno jest niskie.
         self._tabela_ulg.setMinimumHeight(200)

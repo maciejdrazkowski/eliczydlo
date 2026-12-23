@@ -218,14 +218,20 @@ _ROZNICE_PUSTE = (
 
 
 def _nowa_tabela(naglowki: tuple[str, ...], kolumna_rozciagliwa: int | None) -> QTableWidget:
+    """Każda kolumna ma szerokość swojej treści, z górną granicą z `zastosuj_wyglad_tabeli`.
+    Kolumna `kolumna_rozciagliwa` (jeśli jest) zabiera resztę panelu: opis albo tytuł, który może
+    być długi. Kwoty i daty nie są rozciągane, żeby nie zwijały się do wielokropka."""
     tabela = QTableWidget(0, len(naglowki))
     tabela.setHorizontalHeaderLabels(naglowki)
     zastosuj_wyglad_tabeli(tabela)
-    if kolumna_rozciagliwa is None:
-        # Każda kolumna ma szerokość treści; nadmiar przewija się w bok, a granicę daje `zastosuj_wyglad_tabeli`.
-        tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-    else:
-        tabela.horizontalHeader().setSectionResizeMode(kolumna_rozciagliwa, QHeaderView.ResizeMode.Stretch)
+    naglowek = tabela.horizontalHeader()
+    for kolumna in range(len(naglowki)):
+        naglowek.setSectionResizeMode(
+            kolumna,
+            QHeaderView.ResizeMode.Stretch
+            if kolumna == kolumna_rozciagliwa
+            else QHeaderView.ResizeMode.ResizeToContents,
+        )
     return tabela
 
 

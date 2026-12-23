@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu
+from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.vat_spolki import DaneKartoteki
@@ -72,6 +73,7 @@ class PanelKartotekiVatSpolki(QGroupBox):
         self._tabela = QTableWidget(0, len(_KOLUMNY))
         self._tabela.setObjectName("vat_spolki_tabela")
         self._tabela.setHorizontalHeaderLabels(list(_KOLUMNY))
+        zastosuj_wyglad_tabeli(self._tabela)
         self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._tabela.verticalHeader().setVisible(False)
         self._tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)

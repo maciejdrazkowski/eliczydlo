@@ -1,19 +1,14 @@
-"""Kolumny tabel w wąskim i szerokim panelu. Sprawdzany jest skutek w polu tabeli.
+"""Szerokości kolumn tabel w wąskim i szerokim panelu. Sprawdzany jest skutek w polu tabeli.
 
-Dwie reguły:
+- Kolumna z treścią (kwota, data, numer) ma szerokość swojej treści, najwyżej do granicy
+  `styl.SZEROKOSC_KOLUMNY_TABELI_MAKS` ustawianej w `powloka.zastosuj_wyglad_tabeli`.
+  Tekst dłuższy niż granica jest ucięty, a pełną wartość daje podpowiedź komórki.
+  Własna podpowiedź komórki ma pierwszeństwo.
+- Kolumna rozciągana (`ResizeMode.Stretch`: „Tytuł”, „Opis”) zajmuje resztę pola po wszystkich
+  pozostałych, więc kolumny z treścią zostają w polu, także te za nią.
 
-1. Granica szerokości (`styl.SZEROKOSC_KOLUMNY_TABELI_MAKS`, ustawiana w
-   `powloka.zastosuj_wyglad_tabeli`): kolumna z dłuższą treścią ma najwyżej tę
-   szerokość, a pełny tekst daje podpowiedź komórki. Własna podpowiedź komórki
-   ma pierwszeństwo.
-2. Kolumna rozciągana (`ResizeMode.Stretch`) bierze resztę panelu, więc kolumny
-   za nią zostają w polu tabeli. Tak jest w zestawieniu rocznym CIT („Kwota” za
-   „Tytułem”) i w kontroli miesiąca („Działanie” za „Problemem”).
-
-Testy kolumn za rozciąganą sprawdzają, czy kolumna mieści się w polu tabeli, a nie
-jaki ma tryb. Pozostałe testy budują tabelę helperem ekranu, umieszczają ją w
-kontenerze o szerokości panelu i sprawdzają, że kolumna z treścią nie jest ucięta
-poniżej swojej treści, a najwyżej do granicy."""
+Testy kwot sprawdzają szerokość kolumny (cała kwota mieści się bez wielokropka), a testy
+kolumn za rozciąganą sprawdzają, że kolumna leży w polu tabeli."""
 
 from __future__ import annotations
 
@@ -35,6 +30,8 @@ SZEROKOSC_STOSU_EKRANOW = 928
 
 #: Tekst dłuższy niż granica kolumny w każdej rozdzielczości testu.
 DLUGI_TEKST = "Zdanie wyliczone z kartoteki, z podstawą prawną i źródłem danych: " * 6
+#: Kwota z pełnym zapisem, jaki wpisuje zestawienie CIT-8.
+KWOTA_DUZA = "1 234 567,89 zł"
 
 
 @pytest.fixture
@@ -47,6 +44,8 @@ def arkusz(qapp):
 
 
 def _w_kontenerze(qtbot, tabela, szerokosc: int) -> QWidget:
+    """Kontener o zadanej szerokości. Wołający trzyma zwrócony kontener do końca testu
+    (zmienna, `del` na końcu): bez tego PySide usuwa kontener razem z tabelą."""
     kontener = QWidget()
     uklad = QVBoxLayout(kontener)
     uklad.setContentsMargins(0, 0, 0, 0)
@@ -103,9 +102,10 @@ def test_tabela_strat_ostatnia_kolumna_ma_szerokosc_tresci(qtbot, arkusz, szerok
         "Odliczono w 2026 r. z zasad art. 9 ust. 3",
     )
     _wypelnij_wiersz(tabela, wartosci)
-    _w_kontenerze(qtbot, tabela, szerokosc)
+    kontener = _w_kontenerze(qtbot, tabela, szerokosc)
 
     _sprawdz_tresc_widoczna(tabela, len(wartosci) - 1, wartosci[-1])
+    del kontener
 
 
 @pytest.mark.parametrize(
@@ -127,20 +127,38 @@ def test_podglad_importu_ostatnia_kolumna_ma_szerokosc_tresci(qtbot, arkusz, sze
         "Stawka 23 %, zgodna z rejestrem",
     )
     _wypelnij_wiersz(tabela, wartosci)
-    _w_kontenerze(qtbot, tabela, szerokosc)
+    kontener = _w_kontenerze(qtbot, tabela, szerokosc)
 
     _sprawdz_tresc_widoczna(tabela, len(wartosci) - 1, wartosci[-1])
+    del kontener
 
 
-def test_kwota_zestawienia_rocznego_cit_w_polu_przy_928(qtbot, arkusz):
-    """Zestawienie roczne CIT, 928 px, długi „Tytuł”: „Kwota” (kolumna 2) mieści się
-    w polu tabeli. „Tytuł” jest rozciągany i bierze resztę panelu. Test sprawdza
-    skutek (kolumna w polu), a nie tryb kolumny."""
+def test_kwota_zestawienia_rocznego_cit_ma_cala_szerokosc_przy_928(qtbot, arkusz):
+    """Zestawienie roczne CIT, 928 px, długi „Tytuł” (rozciągany). Kwota (kolumna 2) ma
+    szerokość swojej treści: cała kwota się mieści bez wielokropka i jest w polu tabeli."""
     tabela = cit._nowa_tabela(cit._NAGLOWKI_ROCZNE, kolumna_rozciagliwa=1)
-    _wypelnij_wiersz(tabela, ("3", DLUGI_TEKST, "1 234 567,89 zł"))
-    _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
+    wartosci = ("3", DLUGI_TEKST, KWOTA_DUZA)
+    _wypelnij_wiersz(tabela, wartosci)
+    kontener = _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
 
+    _sprawdz_tresc_widoczna(tabela, 2, KWOTA_DUZA)
     _sprawdz_w_polu(tabela, 2)
+    del kontener
+
+
+def test_roznice_cit_kwota_ma_cala_szerokosc_a_opis_zostaje_w_polu_przy_928(qtbot, arkusz):
+    """Ewidencja różnic CIT, 928 px: kwota (kolumna 1) ma szerokość treści i mieści się
+    cała. „Opis” (kolumna 4) jest rozciągany, a kolumna „Podstawa prawna” za nim zostaje
+    w polu tabeli."""
+    tabela = cit._nowa_tabela(cit._NAGLOWKI_ROZNICE, kolumna_rozciagliwa=4)
+    wartosci = ("2026-03-15", KWOTA_DUZA, "zwiększa", "stały", DLUGI_TEKST, "art. 16 ust. 1 pkt 3 ustawy o CIT")
+    _wypelnij_wiersz(tabela, wartosci)
+    kontener = _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
+
+    _sprawdz_tresc_widoczna(tabela, 1, KWOTA_DUZA)
+    _sprawdz_w_polu(tabela, 4)
+    _sprawdz_w_polu(tabela, 5)
+    del kontener
 
 
 def test_dlugi_tekst_ma_granice_szerokosci_i_pelna_podpowiedz(qtbot, arkusz):
@@ -151,11 +169,12 @@ def test_dlugi_tekst_ma_granice_szerokosci_i_pelna_podpowiedz(qtbot, arkusz):
     powloka.zastosuj_wyglad_tabeli(tabela)
     tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
     _wypelnij_wiersz(tabela, (DLUGI_TEKST, "1,00 zł"))
-    _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
+    kontener = _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
 
     assert tabela.horizontalHeader().sectionSize(0) == styl.SZEROKOSC_KOLUMNY_TABELI_MAKS
     assert powloka.podpowiedz_obcietej_komorki(tabela, tabela.model().index(0, 0)) == DLUGI_TEKST
     assert isinstance(tabela.itemDelegate(), powloka._DelegatKomorek)
+    del kontener
 
 
 def test_krotki_tekst_nie_dostaje_podpowiedzi(qtbot, arkusz):
@@ -164,9 +183,49 @@ def test_krotki_tekst_nie_dostaje_podpowiedzi(qtbot, arkusz):
     powloka.zastosuj_wyglad_tabeli(tabela)
     tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
     _wypelnij_wiersz(tabela, ("12,00 zł",))
-    _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
+    kontener = _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
 
     assert powloka.podpowiedz_obcietej_komorki(tabela, tabela.model().index(0, 0)) is None
+    del kontener
+
+
+def test_podpowiedz_na_granicy_szerokosci(qtbot, arkusz):
+    """Tekst dokładnie tak szeroki jak kolumna nie jest ucięty, a o jeden piksel węższa
+    kolumna już tak: podpowiedź pojawia się dopiero przy ucięciu."""
+    tabela = QTableWidget(1, 1)
+    powloka.zastosuj_wyglad_tabeli(tabela)
+    naglowek = tabela.horizontalHeader()
+    naglowek.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+    tekst = "Kwota zapłaty brutto 1 234,56 zł"
+    _wypelnij_wiersz(tabela, (tekst,))
+    kontener = _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
+
+    indeks = tabela.model().index(0, 0)
+    potrzebna = tabela.sizeHintForIndex(indeks).width()
+    naglowek.resizeSection(0, potrzebna)
+    assert powloka.podpowiedz_obcietej_komorki(tabela, indeks) is None
+    naglowek.resizeSection(0, potrzebna - 1)
+    assert powloka.podpowiedz_obcietej_komorki(tabela, indeks) == tekst
+    del kontener
+
+
+def test_podpowiedz_dla_tekstu_wielowierszowego(qtbot, arkusz):
+    """Tekst w czterech liniach nie mieści się w wierszu tabeli (44 px), choć każda linia
+    mieściłaby się w szerokości kolumny. Dostaje podpowiedź z całym tekstem.
+
+    Precondycja sprawdza, że Qt liczy wysokość wielu linii w `sizeHintForIndex`; gdyby
+    tego nie robił, test pokaże to wprost, a nie zaliczy po cichu."""
+    tabela = QTableWidget(1, 1)
+    powloka.zastosuj_wyglad_tabeli(tabela)
+    tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+    tekst = "pierwsza linia\ndruga linia\ntrzecia linia\nczwarta linia"
+    _wypelnij_wiersz(tabela, (tekst,))
+    kontener = _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
+
+    indeks = tabela.model().index(0, 0)
+    assert tabela.sizeHintForIndex(indeks).height() > tabela.visualRect(indeks).height()
+    assert powloka.podpowiedz_obcietej_komorki(tabela, indeks) == tekst
+    del kontener
 
 
 def test_wlasna_podpowiedz_komorki_ma_pierwszenstwo(qtbot, arkusz):
@@ -177,10 +236,11 @@ def test_wlasna_podpowiedz_komorki_ma_pierwszenstwo(qtbot, arkusz):
     tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
     _wypelnij_wiersz(tabela, (DLUGI_TEKST,))
     tabela.item(0, 0).setToolTip("Własna podpowiedź komórki")
-    _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
+    kontener = _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
 
     assert tabela.horizontalHeader().sectionSize(0) == styl.SZEROKOSC_KOLUMNY_TABELI_MAKS
     assert powloka.podpowiedz_obcietej_komorki(tabela, tabela.model().index(0, 0)) is None
+    del kontener
 
 
 def test_nazwa_remanentu_ma_szerokosc_przy_pustym_wierszu(qtbot, arkusz):
