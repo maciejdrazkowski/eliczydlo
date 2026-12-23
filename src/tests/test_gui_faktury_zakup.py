@@ -128,7 +128,9 @@ def test_naglowek_propozycji_odmienia_prog_z_configu():
     assert ekran_modul.tytul_propozycji_regul(4) == "Propozycje reguł (próg: 4 jednakowe decyzje)"
     assert ekran_modul.tytul_propozycji_regul(5) == "Propozycje reguł (próg: 5 jednakowych decyzji)"
     assert ekran_modul.tytul_propozycji_regul(12) == "Propozycje reguł (próg: 12 jednakowych decyzji)"
-    assert ekran_modul.tytul_propozycji_regul(None) == "Propozycje reguł (wyłączone: brak progu w config.toml)"
+    assert ekran_modul.tytul_propozycji_regul(None) == (
+        "Propozycje regł są wyłączone, bo config.toml nie ma klucza [kpir] prog_reguly_zakupu."
+    )
 
 
 @pytest.mark.parametrize(
@@ -136,9 +138,9 @@ def test_naglowek_propozycji_odmienia_prog_z_configu():
     [
         (
             "3",
-            "Propozycje reguł wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą całkowitą bez cudzysłowu",
+            "Propozycje regł są wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą całkowitą bez cudzysłowu",
         ),
-        (0, "Propozycje reguł wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą dodatnią"),
+        (0, "Propozycje regł są wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą dodatnią"),
     ],
 )
 def test_ekran_z_blednym_progiem_powstaje_i_mowi_co_poprawic(

@@ -36,7 +36,13 @@ from eliczydlo.bledy import (
     VatJpkError,
 )
 from eliczydlo import __version__
-from eliczydlo.kpir.reguly import RegulaZakupu, jednakowe_decyzje, zdanie_propozycji
+from eliczydlo.kpir.reguly import (
+    POWOD_BRAK_PROGU,
+    RegulaZakupu,
+    jednakowe_decyzje,
+    zdanie_propozycji,
+    zdanie_wylaczenia_propozycji,
+)
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
@@ -780,9 +786,8 @@ def _polecenie_kpir_reguly_zakupu_lista(args: argparse.Namespace) -> int:
     prog = cfg.prog_reguly_zakupu
     if prog is None:
         print(
-            "Propozycje reguł są wyłączone: config.toml nie ma "
-            "[kpir] prog_reguly_zakupu, czyli liczby jednakowych "
-            "decyzji, po której program może ZAPROPONOWAĆ regułę do "
+            zdanie_wylaczenia_propozycji(POWOD_BRAK_PROGU)
+            + " Klucz to liczba jednakowych decyzji, po której program może ZAPROPONOWAĆ regułę do "
             "zatwierdzenia. Regułę zapisuje się ręcznie poleceniem "
             "`kpir reguly-zakupu zapisz`."
         )

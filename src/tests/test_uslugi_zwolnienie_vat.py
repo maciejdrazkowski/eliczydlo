@@ -52,6 +52,7 @@ def _cfg(
     *,
     data_rozpoczecia: date = date(2026, 1, 1),
     status_vat: str = "niezarejestrowany",
+    forma_prawna: str = "jdg",
 ) -> core_config.Konfiguracja:
     """Konfiguracja JDG: status VAT w `config.toml` zna tylko
     „niezarejestrowany" i „czynny" — „zwolniony" przychodzi wyłącznie
@@ -62,7 +63,7 @@ def _cfg(
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": forma_prawna},
             "podatnik": {
                 "imie": "Jan",
                 "nazwisko": "Testowy",
@@ -1075,6 +1076,20 @@ def test_nieustalona_utrata_bez_profilu_nie_zgaduje_czynny_od_stycznia(conn, tmp
     wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 9, 20))
     pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
     assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
+
+
+def test_nieustalona_utrata_spolki_radzi_kartoteke_a_nie_profil(conn, tmp_path: Path):
+    # Spółka nie ma profilu podatkowego (`zapisz_profil_podatkowy` odmawia), więc rada i zdanie wskazują
+    # kartotekę statusu VAT spółki. Rada firmy (profil) zostaje w teście wyżej.
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    cfg = _cfg(tmp_path, status_vat="czynny", forma_prawna="sp_zoo")
+    wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 9, 20))
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
+    assert "Kartotece statusu VAT spółki" in pozycja.naprawa
+    assert "profil" not in pozycja.naprawa
+    assert "żaden wpis kartoteki statusu VAT spółki nie obejmuje dnia 2026-09-15" in pozycja.zdanie
+    assert "profil" not in pozycja.zdanie
 
 
 def test_odmowa_sprzedaz_ponad_limit_przed_numerem(conn, tmp_path: Path):

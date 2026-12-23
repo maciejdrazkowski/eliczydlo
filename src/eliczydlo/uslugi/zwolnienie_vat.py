@@ -174,19 +174,29 @@ class UtrataWRoku:
 class NieustalonaUtrata:
     """Przekroczenie w roku, ale program nie wie, czym firma była w dniu utraty.
 
-    Konfiguracja mówi „czynny", a żaden profil podatkowy nie obejmuje dnia
-    przekroczenia. Program nie zgaduje „czynny od 1 stycznia", tylko pokazuje
-    to jako pozycję do rozstrzygnięcia."""
+    Konfiguracja mówi „czynny", a żaden wpis obejmujący dzień przekroczenia nie
+    istnieje: u firmy profil podatkowy, u spółki wpis kartoteki statusu VAT. Program
+    nie zgaduje „czynny od 1 stycznia", tylko pokazuje to jako pozycję do rozstrzygnięcia."""
 
     przekroczenie: Przekroczenie
     #: Powód, gdy niepewność nie wynika z profilu, tylko z danych sprzedaży (`_niepewna_sprzedaz_skladnika`).
     powod: str | None = None
 
-    def zdanie(self) -> str:
-        """Przekroczenie i brak profilu obejmującego dzień: program nie orzeka o utracie."""
+    def zdanie(self, *, spolka: bool) -> str:
+        """Przekroczenie i brak wpisu obejmującego dzień: program nie orzeka o utracie.
+
+        `spolka` mówi, czym jest ten wpis. Spółka nie ma profilu podatkowego (`zapisz_profil_podatkowy`
+        odmawia), tylko kartotekę statusu VAT, więc zdanie wskazuje kartotekę i nie wspomina o profilu."""
         if self.powod is not None:
             return self.przekroczenie.zdanie() + ". " + self.powod
         dzien = self.przekroczenie.data.isoformat()
+        if spolka:
+            return (
+                self.przekroczenie.zdanie()
+                + f". Żaden wpis kartoteki statusu VAT spółki nie obejmuje dnia {dzien}, a w konfiguracji "
+                "jest status „czynny”. Bez wpisu nie wiadomo, czy zwolnienie działało "
+                "w tym dniu, więc program nie orzeka o utracie."
+            )
         return (
             self.przekroczenie.zdanie()
             + f". Żaden profil podatkowy nie obejmuje dnia {dzien}, a w konfiguracji "

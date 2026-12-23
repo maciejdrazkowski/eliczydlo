@@ -4944,10 +4944,11 @@ def _pozycja_utraty_w_roku(
 
 
 def _pozycja_nieustalona(
-    rok: int, nieustalona: uslugi_zwolnienie_vat.NieustalonaUtrata
+    rok: int, nieustalona: uslugi_zwolnienie_vat.NieustalonaUtrata, *, spolka: bool
 ) -> PozycjaSkrzynki:
     """Przekroczenie bez pokrycia w profilach albo zbycie składnika fakturą z kilkoma pozycjami:
-    program nie wie, czy zwolnienie działało, i nie zgaduje tego."""
+    program nie wie, czy zwolnienie działało, i nie zgaduje tego. `spolka` wybiera, gdzie leży brakujący wpis:
+    profil podatkowy firmy albo kartoteka statusu VAT spółki, której profil nie zastępuje."""
     if nieustalona.powod is not None:
         return PozycjaSkrzynki(
             identyfikator=f"vat-limit:{rok}",
@@ -4957,7 +4958,7 @@ def _pozycja_nieustalona(
                 "Zbycie składnika fakturą z kilkoma pozycjami: nie wiadomo, czy zwolnienie z VAT działa "
                 f"w {rok} r."
             ),
-            zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(),
+            zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(spolka=spolka),
             termin=None,
             termin_tekst="",
             zrodlo="VAT",
@@ -4969,20 +4970,27 @@ def _pozycja_nieustalona(
             ),
         )
     dzien = nieustalona.przekroczenie.data.isoformat()
+    if spolka:
+        naprawa = (
+            f"Dopisz w „Kartotece statusu VAT spółki” wpis obejmujący {dzien} ze statusem VAT, "
+            "który wtedy obowiązywał."
+        )
+    else:
+        naprawa = (
+            f"Dopisz w profilu podatkowym okres obejmujący {dzien} ze statusem VAT, "
+            "który wtedy obowiązywał."
+        )
     return PozycjaSkrzynki(
         identyfikator=f"vat-limit:{rok}",
         kategoria="Do decyzji",
         waga="Wysoki",
         tytul="Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT",
-        zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(),
+        zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(spolka=spolka),
         termin=None,
         termin_tekst="",
         zrodlo="VAT",
         cel_nawigacji="VAT i JPK",
-        naprawa=(
-            f"Dopisz w profilu podatkowym okres obejmujący {dzien} ze statusem VAT, "
-            "który wtedy obowiązywał."
-        ),
+        naprawa=naprawa,
     )
 
 
@@ -5348,7 +5356,7 @@ def _pozycje_limitu_vat(
             ),
         )
     if isinstance(licznik, uslugi_zwolnienie_vat.NieustalonaUtrata):
-        return (_pozycja_nieustalona(rok, licznik),)
+        return (_pozycja_nieustalona(rok, licznik, spolka=uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)),)
     if licznik.utrata is not None:
         return (_pozycja_utraty_w_roku(licznik, licznik.utrata),)
     if licznik.poziom == "cisza":

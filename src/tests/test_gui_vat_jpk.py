@@ -521,6 +521,8 @@ def test_nieustalony_z_przekroczeniem_wskazuje_pozycje_skrzynki(qtbot, tmp_path,
     assert "Jeśli Skrzynka pracy pokazuje pozycję „Do decyzji” ze źródłem VAT" in tekst
     pozycja = next(p for p in _pozycje_limitu_skrzynki(cfg, sciezka) if p.identyfikator == "vat-limit:2026")
     assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
+    # Baner ma wymieniać dosłowny tytuł pozycji, którą Skrzynka pokazuje, a nie jej opis.
+    assert pozycja.tytul in tekst
 
 
 def test_baner_czyta_profil_gdy_istnieje_mimo_innej_wartosci_w_config_toml(
