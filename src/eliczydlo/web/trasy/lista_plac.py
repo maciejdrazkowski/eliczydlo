@@ -458,13 +458,13 @@ def zatwierdz_liste(
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         lid = _id(lista_id, "lista płac")
-        polecenia.zatwierdz_liste_plac(
+        wynik = polecenia.zatwierdz_liste_plac(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: zatwierdzenie listy płac nr {lid}"),
             lista_id=lid,
         )
-        return f"Zatwierdzono listę płac nr {lid}."
+        return " ".join([f"Zatwierdzono listę płac nr {lid}.", *wynik.uwagi])
 
     return uruchom(
         request,
@@ -486,13 +486,13 @@ def usun_liste(
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         lid = _id(lista_id, "lista płac")
-        polecenia.usun_liste_plac(
+        wynik = polecenia.usun_liste_plac(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: usunięcie roboczej listy płac nr {lid}"),
             lista_id=lid,
         )
-        return f"Usunięto roboczą listę płac nr {lid}."
+        return " ".join([f"Usunięto roboczą listę płac nr {lid}.", *wynik.uwagi])
 
     return uruchom(
         request,
@@ -514,13 +514,13 @@ def usun_pozycje(
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         pid = _id(pozycja_id, "pozycja listy płac")
-        polecenia.usun_pozycje_listy_plac(
+        wynik = polecenia.usun_pozycje_listy_plac(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: usunięcie pozycji listy płac nr {pid}"),
             pozycja_id=pid,
         )
-        return f"Usunięto pozycję listy płac nr {pid}."
+        return " ".join([f"Usunięto pozycję listy płac nr {pid}.", *wynik.uwagi])
 
     return uruchom(
         request,

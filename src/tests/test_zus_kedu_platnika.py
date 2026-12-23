@@ -54,6 +54,7 @@ from eliczydlo.kpir import zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, skladka_roczna, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -1672,7 +1673,7 @@ def _jan_caly_listopad_na_zasilku(cfg, conn, kontekst) -> int:
         conn,
         kontekst=kontekst,
         **_zasilek(jan, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30"),
-    )
+    ).id
 
 
 def _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst) -> int:
@@ -1695,7 +1696,7 @@ def _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst) -> int:
         **_zasilek(
             jan, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"
         ),
-    )
+    ).id
 
 
 def test_wszyscy_na_zasilku_dra_bez_listy_przechodzi_z_zerowymi_sumami(tmp_path, conn, kontekst):
@@ -1942,12 +1943,12 @@ def _dra_za_grudzien_w_dawnym_ukladzie(cfg, conn, kontekst, umowa_id: int) -> tu
     grudniowy = uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg, conn, kontekst=kontekst,
         **_zasilek(umowa_id, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-02", okres_do_tekst="2026-12-04"),
-    )
+    ).id
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     stary = wynik.xml.replace(b"2026-12-02", b"2026-11-02").replace(b"2026-12-04", b"2026-11-04")
     assert stary != wynik.xml
     uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=grudniowy)
-    listopadowy = uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowa_id))
+    listopadowy = uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowa_id)).id
     wynik.sciezka.write_bytes(stary)
     return wynik.sciezka, stary, listopadowy
 
@@ -1972,7 +1973,7 @@ def test_zlozona_dra_za_miesiac_choroby_bez_pliku_kaze_sprawdzic_i_nie_pozwala_u
     jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-11-01")
     zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg, conn, kontekst=kontekst, **_zasilek(jan, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
-    )
+    ).id
     listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
     _zloz_dra(cfg, conn, kontekst, "2026-11", "2027-01-15", listopad.sha256)
     (wpis,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-11")
@@ -2240,8 +2241,9 @@ def _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst, *, zasilek: bool = Tr
 def _zasilek_za_caly_listopad(cfg, conn, kontekst, umowa_id: int) -> int:
     zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg, conn, kontekst=kontekst, **_zasilek(umowa_id, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
-    )
-    assert conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchall() == [("3451.60",)]
+    ).id
+    # Wiersze jako krotki: połączenie może mieć `row_factory = sqlite3.Row`, a Row nie jest równy krotce.
+    assert [tuple(w) for w in conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchall()] == [("3451.60",)]
     return zasilek_id
 
 
@@ -2280,6 +2282,183 @@ def _dra_za_listopad_ze_zgadnietym_zasilkiem(cfg, conn, monkeypatch):
     return wynik
 
 
+def test_zasilek_wchodzi_do_dra_bez_wiersza_w_pliku_oznacza_plik(tmp_path, conn, kontekst):
+    # Plik DRA za listopad powstał, gdy zasiłek chorego szedł do DRA za grudzień (lista B, wypłata 10.12).
+    # Potem lista B znika, a chory dostaje pozycję na liście za listopad wypłaconej 29.11. Zasiłek wchodzi teraz do DRA za
+    # listopad, więc plik bez jego wiersza jest nieaktualny. Bez tej zmiany zostawał pod bieżącą nazwą i dałby się
+    # zaimportować bez zasiłku. Ręcznie: 20 osób po 2097,81 = 41956,20 (na osobę 976 + 400 + 122,50 + 83,50 + 388,31 + 127,50).
+    cfg = _cfg(tmp_path)
+    chory, _pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
+    listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    assert listopad.do_zaplaty == Decimal("41956.20")
+    assert listopad.sciezka.exists()
+
+    uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
+    lista_c = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-11-29", numer_tekst="11c/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_c, umowa_id=chory, brutto_tekst="0"
+    )
+
+    assert not listopad.sciezka.exists()
+    assert listopad.sciezka.with_name(listopad.sciezka.name + ".nieaktualny").exists()
+
+
+def test_nieudana_zmiana_nazwy_po_zapisie_pozycji_to_ostrzezenie_nie_odmowa(tmp_path, conn, kontekst, monkeypatch):
+    # Pozycja jest już zapisana w bazie, a zmiana nazwy pliku DRA się nie udaje. To udany zapis z ostrzeżeniem w wyniku,
+    # nie wyjątek: pozycja zostaje, a ostrzeżenie mówi, że zmiana jest w bazie, który plik zmienić i że go nie wolno składać.
+    cfg = _cfg(tmp_path)
+    chory, _pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
+    listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
+    lista_c = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-11-29", numer_tekst="11c/2026",
+    )
+    _podstaw_blad_nazwy(monkeypatch, listopad.sciezka.name)
+
+    wynik = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_c, umowa_id=chory, brutto_tekst="0"
+    )
+    assert len(wynik.uwagi) == 1
+    assert wynik.uwagi[0].startswith("Zmiana jest zapisana w bazie, ale nie udało się zmienić nazwy pliku DRA ")
+    assert listopad.sciezka.name in wynik.uwagi[0]
+    assert "plik zablokowany przez inny program" in wynik.uwagi[0]
+    assert "Nie składaj ani nie importuj tego pliku do ePłatnika" in wynik.uwagi[0]
+    assert tuple(
+        conn.execute(
+            "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ? AND umowa_placowa_id = ?", (lista_c, chory)
+        ).fetchone()
+    ) == (1,)
+    assert listopad.sciezka.exists()
+
+
+def test_swiezy_plik_dra_z_zasilkiem_zostaje_pod_swoja_nazwa_po_drugiej_liscie_tego_miesiaca(tmp_path, conn, kontekst):
+    # Świeża, poprawna DRA za grudzień niesie wiersz zasiłku listopadowego z listy B (wypłata 10.12).
+    # Druga lista listopadowa z inną datą wypłaty (28.01.2027) zmienia zbiór DRA za listopad, ale nie zasiłek, więc plik
+    # za grudzień zostaje pod swoją nazwą z tymi samymi bajtami. Kod, który zawsze oznacza okres zasiłku, zmieniłby mu nazwę.
+    cfg = _cfg(tmp_path)
+    chory, pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
+    grudzien = _dra_za_grudzien_z_lista_b(cfg, conn, kontekst, lista_b, pozostali)
+    assert len(_okresy_rsa(etree.fromstring(grudzien.xml))) == 1
+    assert grudzien.zasilki_do_potracenia == Decimal("3455.05")
+    bajty = grudzien.sciezka.read_bytes()
+
+    nowa = _osoba(cfg, conn, kontekst, 22, obowiazuje_od_tekst="2025-01-01")
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-11", wyplata="2027-01-28", numer="11d/2026", pozycje=((nowa, "5000.00"),),
+    )
+
+    assert grudzien.sciezka.read_bytes() == bajty
+    assert grudzien.sciezka.exists()
+    assert not grudzien.sciezka.with_name(grudzien.sciezka.name + ".nieaktualny").exists()
+
+
+def test_zdanie_zasilku_bez_pozycji_radzi_nie_dopisywac_pozycji_zamiast_zakazu(tmp_path, conn, kontekst):
+    # Zdanie o zasiłku bez pozycji nie zakazuje składania DRA, tylko radzi nie dopisywać pozycji,
+    # gdy RSA złożonej DRA już go niesie. DRA za listopad jest złożona, a jej pliku nie ma, więc program nie wie.
+    cfg = _cfg(tmp_path)
+    _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+        zlozono="2026-12-15", okres="2026-11",
+    )
+    (zasilek,) = uslugi_zus.zasilki_platnika_bez_pozycji(cfg, conn, "2026-12")
+
+    zdania = uslugi_zus.zasilek_do_sprawdzenia(cfg, conn, zasilek, "2026-12", bez_pozycji=True)
+
+    assert zdania
+    for zdanie in zdania:
+        assert "DRA za 2026-11 jest złożona" in zdanie
+        assert zdanie.endswith("Jeśli jej RSA niesie ten zasiłek, nie dopisuj pozycji; sprawdź w ePłatniku.")
+        assert "nie składaj" not in zdanie
+
+
+def test_plik_niezlozonej_dra_nieczytelny_po_dopisaniu_zasilku_to_ostrzezenie(tmp_path, conn, kontekst, monkeypatch):
+    # Plik niezłożonej DRA, którego nie da się przeczytać po dopisaniu zasiłku, daje ostrzeżenie
+    # w wyniku, a nie wyjątek. Zasiłek jest już zapisany, więc plik zostaje pod swoją nazwą.
+    cfg = _cfg(tmp_path)
+    jan = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    zasilek = place_zasilek_zus.odczytaj(conn, jan)
+    assert zasilek is not None
+    sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12")
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_bytes(b"<KEDU/>")
+    # Okres zasiłku bywa też w DRA późniejszej, więc jej plik trzeba przeczytać; czytanie pada przez `PermissionError`.
+    monkeypatch.setattr(uslugi_zus, "okresy_rsa_zasilku", lambda _conn, miesiac: (miesiac, "2026-12"))
+
+    def niedostepny(_sciezka_pliku, *_args):
+        raise PermissionError(13, "Brak dostępu", str(sciezka))
+
+    monkeypatch.setattr(uslugi_zus, "_wiersz_zasilku_w_pliku", niedostepny)
+
+    uwagi = uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, zasilek)
+
+    assert len(uwagi) == 1
+    assert "nie udało się odczytać pliku DRA" in uwagi[0]
+    assert sciezka.name in uwagi[0]
+    assert sciezka.exists()
+
+
+def test_nieczytelny_zlozony_plik_przy_zmianie_listy_to_ostrzezenie_a_nie_wyjatek(tmp_path, conn, kontekst, monkeypatch):
+    # Zmiana listy zapisuje się w bazie, a złożona DRA z zasiłkiem nie daje się przeczytać. Wynikiem jest
+    # ostrzeżenie z nazwą pliku, a nie wyjątek. Program nie zgaduje okresu, więc ten zasiłek nie zmienia nazw plików.
+    cfg = _cfg(tmp_path)
+    _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    zlozony = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12")
+
+    def niedostepny(_cfg_, _conn, _zasilek):
+        raise PermissionError(13, "Brak dostępu", str(zlozony))
+
+    monkeypatch.setattr(uslugi_zus, "okres_dra_zasilku_platnika", niedostepny)
+
+    uwagi = uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, "2026-11", "2026-12-10")
+
+    assert len(uwagi) == 1
+    assert "Zmiana jest zapisana w bazie" in uwagi[0]
+    assert zlozony.name in uwagi[0]
+    assert "Brak dostępu" in uwagi[0]
+
+
+def test_korekta_z_nieczytelnym_zlozonym_plikiem_to_zdanie_a_nie_wyjatek(tmp_path, conn, kontekst, monkeypatch):
+    # Dopisany zasiłek z ZUS jest zapisany. Korekta z nieczytelnym złożonym plikiem to zdanie dla
+    # CLI, okna i strony, a nie wyjątek, i nie wskazuje, która DRA niesie zasiłek.
+    cfg = _cfg(tmp_path)
+    jan = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    zasilek = place_zasilek_zus.odczytaj(conn, jan)
+    assert zasilek is not None
+    zlozony = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-11")
+
+    def niedostepny(_cfg_, _conn, _zasilek, _okres):
+        raise PermissionError(13, "Brak dostępu", str(zlozony))
+
+    monkeypatch.setattr(uslugi_zus, "zasilek_w_zlozonej_dra", niedostepny)
+
+    korekta = uslugi_zus.korekta_rsa_zasilku(cfg, conn, zasilek)
+
+    assert "Nie udało się odczytać złożonego pliku DRA" in korekta
+    assert zlozony.name in korekta
+    assert "Brak dostępu" in korekta
+
+
+def test_zasilek_platnika_bez_pozycji_starszy_niz_poprzedni_miesiac_wraca_w_panelu(tmp_path, conn, kontekst):
+    # Zasiłek za listopad bez pozycji. Panel DRA za grudzień pokazuje go, bo miesiąc M-1 to listopad. Panel DRA za
+    # styczeń już nie, bo bierze tylko listy z wypłatą w styczniu i w grudniu. Bez poprawki wpis znikał z panelu, a zasiłek
+    # dalej nie miał pozycji. Za grudzień wpis jest jeden, bez duplikatu.
+    cfg = _cfg(tmp_path)
+    _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+
+    (w_grudniu,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-12")
+    (w_styczniu,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2027-01")
+    for wpis in (w_grudniu, w_styczniu):
+        assert wpis.zrodlo == "zus"
+        assert wpis.usuwalny
+        assert "zasiłek płatnika za należności 2026-11, bez pozycji na liście płac" in wpis.opis
+
+
 def test_zasilek_platnika_bez_pozycji_zatrzymuje_dra_az_do_wpisania_na_liste(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     chory, pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
@@ -2287,6 +2466,11 @@ def test_zasilek_platnika_bez_pozycji_zatrzymuje_dra_az_do_wpisania_na_liste(tmp
     with pytest.raises(NieprawidloweDaneError, match="brutto 0") as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
     assert blad.value.kod == "zus.dra_rca_zasilek_bez_pozycji"
+    # Zdanie to samo, co w panelu DRA (`web/szablony/dra_rca_platnika/_panel.html`).
+    assert (
+        "Dopisz pozycję tej umowy z zasiłkiem (brutto 0, gdy osoba nie ma wynagrodzenia) na liście, którą go wypłacasz, "
+        "także roboczej z późniejszą wypłatą."
+    ) in str(blad.value)
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-11").exists()
     (wpis,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-11")
     assert wpis.usuwalny
@@ -2531,7 +2715,7 @@ def test_zasilek_dopisany_po_zlozeniu_dra_bez_pliku_da_sie_usunac(tmp_path, conn
     listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
     _zloz_dra(cfg, conn, kontekst, "2026-11", "2027-01-15", listopad.sha256)
     listopad.sciezka.unlink()
-    zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(jan))
+    zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(jan)).id
 
     (wpis,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-11")
     assert wpis.usuwalny
@@ -2549,7 +2733,7 @@ def test_zasilku_dopisanego_przed_odnotowaniem_korekty_bez_pliku_nie_da_sie_usun
     uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-11", kontekst=kontekst)
     listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
     _zloz_dra(cfg, conn, kontekst, "2026-11", "2027-01-15", listopad.sha256)
-    zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(jan))
+    zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(jan)).id
     uslugi_zlozenia.odnotuj(
         conn, kontekst=kontekst, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
         zlozono="2027-01-20", okres="2026-11",
@@ -2592,7 +2776,7 @@ def test_zasilek_platnika_po_zlozeniu_dra_odmawia_bez_zapisu(tmp_path, conn, kon
 def test_usuniecie_zasilku_platnika_po_zlozeniu_dra_odmawia_bez_zmiany(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
-    zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0]))
+    zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(umowy[0])).id
     sciezka, tresc = _dra_za_grudzien_zlozona_poza_programem(cfg, conn, kontekst)
 
     with pytest.raises(NieprawidloweDaneError, match="DRA za 2026-12 jest już złożona") as blad:

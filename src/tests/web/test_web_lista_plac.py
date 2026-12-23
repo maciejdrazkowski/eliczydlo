@@ -16,6 +16,7 @@ from eliczydlo.core import db
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.formaty import kwota_do_przelewu
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import czas_pracy_tak, kontekst_testowy
 from tests.test_place_lista import _ewidencja as _ewidencja_uslugi
 from tests.test_place_lista import _historia_12
@@ -398,6 +399,24 @@ def test_zatwierdzenie_zmienia_status_i_druga_proba_odmawia(klient, konto, csrf_
     assert wiersze(ustawienia, "SELECT status FROM lista_plac WHERE id = ?", (lista_id,)) == [
         ("zatwierdzona",)
     ]
+
+
+@pokrywa_mutacje("zatwierdz_liste_plac")
+def test_zatwierdzenie_z_ostrzezeniem_o_pliku_dra_zostaje_na_ekranie(klient, konto, csrf_sesji, ustawienia, monkeypatch):
+    # Zatwierdzenie zapisuje się w bazie, a plik DRA za miesiąc listy nie daje zmienić nazwy: ostrzeżenie idzie w
+    # odpowiedzi. Strona się nie przeprzeładowuje (`HX-Refresh` zgubiłby ostrzeżenie), zostaje odsyłacz „Odśwież widok”.
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    ostrzezenie = "Zmiana jest zapisana w bazie, ale nie udało się zmienić nazwy pliku DRA 2026-11-dra-testowa.xml."
+    monkeypatch.setattr(uslugi_zus, "oznacz_pliki_bez_zasilku_platnika", lambda *_: (ostrzezenie,))
+
+    odp = klient.post(f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "zo"})
+
+    assert odp.status_code == 200, odp.text
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+    assert ostrzezenie in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "Odśwież widok" in odp.text
+    assert wiersze(ustawienia, "SELECT status FROM lista_plac WHERE id = ?", (lista_id,)) == [("zatwierdzona",)]
 
 
 @pokrywa_mutacje("usun_pozycje_listy_plac")

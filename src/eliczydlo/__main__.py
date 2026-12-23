@@ -18031,7 +18031,7 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        nowy_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        wynik = uslugi_place.dodaj_nieobecnosc_zus_rsa(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place zasilek-zus dodaj"),
@@ -18059,16 +18059,18 @@ def _polecenie_place_zasilek_zus(args: argparse.Namespace) -> int:
             nie_wykorzystano_urlopu_rodzicielskiego=_tak_nie(args.nie_wykorzystano_urlopu_rodzicielskiego),
             wyrownanie_do_100=_tak_nie(args.wyrownanie_do_100),
         )
-        zasilek = place_zasilek_zus.odczytaj(conn, nowy_id)
+        zasilek = place_zasilek_zus.odczytaj(conn, wynik.id)
         korekta = "" if zasilek is None else uslugi_zus.korekta_rsa_zasilku(cfg, conn, zasilek)
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Dopisano zasiłek nr {nowy_id} za {args.miesiac}.")
+    print(f"Dopisano zasiłek nr {wynik.id} za {args.miesiac}.")
     if korekta:
         print(f"UWAGA, KOREKTA: {korekta}")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
@@ -18125,7 +18127,7 @@ def _polecenie_place_lista_pozycja_usun(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_place.usun_pozycje_listy_plac(
+        wynik = uslugi_place.usun_pozycje_listy_plac(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place lista pozycja-usun"),
@@ -18137,6 +18139,8 @@ def _polecenie_place_lista_pozycja_usun(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Usunięto pozycję nr {args.id}.")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
@@ -18208,7 +18212,7 @@ def _polecenie_place_lista_usun(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_place.usun_liste_plac(
+        wynik = uslugi_place.usun_liste_plac(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place lista usun"),
@@ -18220,6 +18224,8 @@ def _polecenie_place_lista_usun(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Usunięto roboczą listę nr {args.lista}.")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
@@ -18252,7 +18258,7 @@ def _polecenie_place_zasilek_zus_usun(args: argparse.Namespace) -> int:
     try:
         zasilek = place_zasilek_zus.odczytaj(conn, args.id)
         sprawdzenie = "" if zasilek is None else uslugi_zus.sprawdzenie_po_usunieciu_zasilku(cfg, conn, zasilek)
-        uslugi_place.usun_nieobecnosc_zus_rsa(
+        wynik = uslugi_place.usun_nieobecnosc_zus_rsa(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place zasilek-zus usun"),
@@ -18266,6 +18272,8 @@ def _polecenie_place_zasilek_zus_usun(args: argparse.Namespace) -> int:
     print(f"Usunięto zasiłek nr {args.id} z ZUSRSA.")
     if sprawdzenie:
         print(f"UWAGA: {sprawdzenie}")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
@@ -18288,6 +18296,8 @@ def _polecenie_place_zasilek_zus_wniosek_wyrownania(args: argparse.Namespace) ->
     finally:
         conn.close()
     print(wynik.komunikat)
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
@@ -18296,7 +18306,7 @@ def _polecenie_place_zasilek_zus_wniosek_wyrownania_usun(args: argparse.Namespac
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_place.usun_wniosek_wyrownania(
+        wynik = uslugi_place.usun_wniosek_wyrownania(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place zasilek-zus wniosek-wyrownania-usun"),
@@ -18308,6 +18318,8 @@ def _polecenie_place_zasilek_zus_wniosek_wyrownania_usun(args: argparse.Namespac
     finally:
         conn.close()
     print(f"Cofnięto wniosek o wyrównanie nr {args.id}.")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
@@ -18718,7 +18730,7 @@ def _polecenie_place_lista_zatwierdz(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_place.zatwierdz_liste_plac(
+        wynik = uslugi_place.zatwierdz_liste_plac(
             cfg, conn, kontekst=_kontekst(cfg, "place lista zatwierdz"), lista_id=args.lista
         )
     except NieprawidloweDaneError as e:
@@ -18727,6 +18739,8 @@ def _polecenie_place_lista_zatwierdz(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Zatwierdzono listę płac nr {args.lista}.")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
@@ -27134,7 +27148,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=("tak", "nie"),
         help=(
             "tylko 311, 319, 327 przy podwyższeniu (art. 31 ust. 3a): czy matka pobiera zasiłek dla bezrobotnych "
-            "(art. 17c ust. 6); tak i brak odpowiedzi odmawiają"
+            "(art. 17c ust. 6); bez odpowiedzi przy podwyższeniu odmawia, a „tak” wymaga kwoty z `--kwota-zasilku-bezrobotnego`"
         ),
     )
     place_zasilek_dodaj.add_argument(
@@ -27231,7 +27245,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--id", type=int, required=True, help="numer wniosku z `place nieobecnosci` (wiersz wyrównania bez zasiłku)"
     )
     place_nieobecnosci_parser = place_sub.add_parser(
-        "nieobecnosci", help="nieobecności, które niesie DRA płatnika za miesiąc: 331 i zasiłki płatnika z list wypłaconych w tym miesiącu, zasiłki z ZUS za ten miesiąc"
+        "nieobecnosci", help="nieobecności, które niesie DRA płatnika za miesiąc: 331 i zasiłki płatnika z list wypłaconych w tym miesiącu, zasiłki z ZUS za ten miesiąc; zasiłek płatnika bez pozycji na liście płac zostaje na tym wykazie także w późniejszych okresach, aż dostanie pozycję albo zostanie usunięty; DRA go nie niesie"
     )
     place_nieobecnosci_parser.add_argument("--okres", required=True, metavar="RRRR-MM", help="DRA za miesiąc wypłat list")
     place_nkup_parser = place_sub.add_parser(

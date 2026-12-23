@@ -31,6 +31,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.uslugi.place import WynikZasilkuZus
 from tests.conftest import czas_pracy_tak, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_gui_podatki_pit36l_xml import _cfg
 from tests.test_place_lista import wpis_choroby_na_liscie
@@ -361,6 +362,13 @@ def test_usuniecie_zasilku_w_oknie_z_listy_nieobecnosci_dra(qtbot, tmp_path, pom
     assert liczba == 0
 
 
+def _wiersz_z_tekstem(tabela, tekst: str) -> int:
+    """Numer wiersza, w którego opisie jest `tekst`. Szukanie po treści, a nie po numerze wiersza, bo kolejność zależy od miesięcy."""
+    wiersze = [r for r in range(tabela.rowCount()) if tekst in tabela.item(r, 3).text()]
+    assert len(wiersze) == 1, f"wierszy z {tekst!r}: {len(wiersze)}"
+    return wiersze[0]
+
+
 def test_wniosek_bez_311_w_oknie_zlozenie_odmowa_i_cofniecie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     # Okno składa wniosek o wyrównanie bez wpisu 311 tą samą usługą co CLI i strona. Komunikat mówi, że DRA za wypłatę
     # nie powstanie. Wniosek jest w nieobecnościach DRA za 2027-01 z kwotą 266,06 (4314,50 × 10 × 0,185 / 30).
@@ -397,9 +405,9 @@ def test_wniosek_bez_311_w_oknie_zlozenie_odmowa_i_cofniecie(qtbot, tmp_path, po
     qtbot.waitUntil(lambda: panel._wynik_wniosku.text() != "", timeout=10000)
     assert "Złożono wniosek o wyrównanie do 100 % nr 1 na listę za 2026-12." in panel._wynik_wniosku.text()
     assert "Pliku DRA za miesiąc wypłaty tej listy program nie zbuduje" in panel._wynik_wniosku.text()
-    qtbot.waitUntil(lambda: panel._tabela_nieobecnosci.rowCount() == 1, timeout=10000)
-    assert "wniosek nr 1" in panel._tabela_nieobecnosci.item(0, 3).text()
-    assert "266,06 zł" in panel._tabela_nieobecnosci.item(0, 3).text()
+    qtbot.waitUntil(lambda: panel._tabela_nieobecnosci.rowCount() == 2, timeout=10000)
+    wiersz_wniosku = _wiersz_z_tekstem(panel._tabela_nieobecnosci, "wniosek nr 1")
+    assert "266,06 zł" in panel._tabela_nieobecnosci.item(wiersz_wniosku, 3).text()
 
     # 311 za 15–16.11.2026, dopisany po wniosku: odmowa z drogą, wiersza nie ma.
     panel._zasilek_od.setText("2026-11-15")
@@ -409,7 +417,7 @@ def test_wniosek_bez_311_w_oknie_zlozenie_odmowa_i_cofniecie(qtbot, tmp_path, po
     qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != przed, timeout=10000)
     assert "cofnij wniosek nr 1" in panel._wynik_zasilku.text()
 
-    panel._tabela_nieobecnosci.selectRow(0)
+    panel._tabela_nieobecnosci.selectRow(_wiersz_z_tekstem(panel._tabela_nieobecnosci, "wniosek nr 1"))
     assert panel._przycisk_usun_nieobecnosc.isEnabled()
     panel._przycisk_usun_nieobecnosc.click()
     qtbot.waitUntil(lambda: panel._wynik_nieobecnosci.text() != "", timeout=10000)
@@ -725,6 +733,30 @@ def test_po_udanej_wplacie_kwota_znika_i_drugi_klik_jest_odmowa(
     assert [Decimal(k[0]) for k in kwoty] == [Decimal("4876.67")]
 
 
+def test_zasilek_z_ostrzezeniem_o_pliku_dra_zostaje_w_etykiecie_okna(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    # Zasiłek zapisany w bazie, a plik DRA nie zmienił nazwy: okno pokazuje zapis i ostrzeżenie w tej samej etykiecie,
+    # a nie samo potwierdzenie. Atrapa zwraca to, co usługa, czyli `WynikZasilkuZus` z `uwagi`.
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+    ostrzezenie = "Zmiana jest zapisana w bazie, ale nie udało się zmienić nazwy pliku DRA 2026-12-dra.xml."
+
+    def dopisz_zasilek(cfg, conn, *, kontekst, **argumenty):
+        return WynikZasilkuZus(id=7, uwagi=(ostrzezenie,))
+
+    monkeypatch.setattr(polecenia, "dodaj_nieobecnosc_zus_rsa", dopisz_zasilek)
+
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-12")
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text().startswith("Dopisano"), timeout=10000)
+    assert "Dopisano zasiłek ZUS nr 7." in panel._wynik_zasilku.text()
+    assert ostrzezenie in panel._wynik_zasilku.text()
+
+
 def test_podstawa_przejeta_znika_po_dopisaniu_i_po_zmianie_pracownika(
     qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
 ):
@@ -740,7 +772,7 @@ def test_podstawa_przejeta_znika_po_dopisaniu_i_po_zmianie_pracownika(
 
     def dopisz_zasilek(cfg, conn, *, kontekst, **argumenty):
         przekazane.append(argumenty["podstawa_przejeta_tekst"])
-        return 7
+        return WynikZasilkuZus(id=7)
 
     monkeypatch.setattr(polecenia, "dodaj_nieobecnosc_zus_rsa", dopisz_zasilek)
 

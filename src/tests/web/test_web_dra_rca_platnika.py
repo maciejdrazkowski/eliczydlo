@@ -454,6 +454,8 @@ def test_strona_zasilek_zus_po_zlozeniu_dra_pokazuje_korekte(klient, csrf_sesji,
     tekst = tekst_strony(odp)
     assert "KOREKTA: Anna Testowa" in tekst
     assert "Skoryguj w ePłatniku DRA i RSA za 2026-11" in tekst
+    # KOREKTA to ostrzeżenie: strona nie przeładowuje się sama, bo przeładowanie zgubiłoby ją przed przeczytaniem.
+    assert odp.headers.get("HX-Refresh") is None
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
 
 
@@ -463,7 +465,7 @@ def _zasilek_po_zlozeniu_dra_bez_pliku(ustawienia, conn) -> int:
     uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, "2026-11").unlink()
     zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
         ustawienia.cfg, conn, kontekst=kontekst_testowy("zasiłek po złożeniu DRA"), **_zasilek(anna)
-    )
+    ).id
     conn.commit()
     return zasilek_id
 
@@ -492,6 +494,9 @@ def test_strona_usuniecie_zasilku_przy_zlozonej_dra_bez_pliku_kaze_sprawdzic(
 
     assert odp.status_code == 200, odp.text
     assert "Złożona DRA za 2026-11 nie ma pliku na dysku: sprawdź w ePłatniku" in tekst_strony(odp)
+    # Sprawdzenie po usunięciu to ostrzeżenie: `HX-Refresh` zgubiłby je przed przeczytaniem, zostaje odsyłacz.
+    assert odp.headers.get("HX-Refresh") is None
+    assert "Odśwież widok" in tekst_strony(odp)
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
 
 
@@ -887,7 +892,7 @@ def test_zasilek_zus_widny_na_dra_i_usuwa_sie_przed_zlozeniem(klient, csrf_sesji
     zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
         ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, umowa_id=anna, miesiac_naleznosci="2026-12",
         kod_swiadczenia="313", okres_od_tekst="2026-12-02", okres_do_tekst="2026-12-04", przyczyna_100="brak",
-    )
+    ).id
     baza_ksiegowa.commit()
 
     # Zasiłek z ZUS idzie do RSA za miesiąc choroby, więc strona DRA za grudzień pokazuje grudniowy i ten miesiąc podpowiada.
@@ -905,6 +910,51 @@ def test_zasilek_zus_widny_na_dra_i_usuwa_sie_przed_zlozeniem(klient, csrf_sesji
     assert f"Usunięto zasiłek ZUS nr {zasilek_id} z ZUSRSA." in tekst_strony(odp)
     assert odp.headers.get("HX-Refresh") == "true"
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
+def test_zasilek_zus_z_plikiem_bez_zmiany_nazwy_to_zapis_z_ostrzezeniem_na_stronie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Plik DRA za grudzień jest na dysku, nie złożony, a jego nazwy nie da się zmienić (blokada innego programu). Zasiłek
+    # zapisuje się w bazie, strona mówi o zapisie i o pliku do zmiany ręcznie, lista się przeładowuje. To nie odmowa.
+    _przygotuj(ustawienia, baza_ksiegowa, z_osobami=False)
+    kontekst = kontekst_testowy("DRA: nazwa pliku nie do zmiany")
+    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
+    sciezka = uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, OKRES)
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_bytes(b"<KEDU/>")
+
+    def zablokowany(_sciezka, *, nadpisz_poprzedni):
+        raise OSError("plik jest otwarty w innym programie")
+
+    monkeypatch.setattr(uslugi_zus, "oznacz_plik_nieaktualny", zablokowany)
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres=OKRES, umowa_id=str(anna),
+        miesiac_naleznosci="2026-12", okres_od="2026-12-02", okres_do="2026-12-04", przyczyna_100="brak",
+    )
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_strony(odp)
+    assert "Dopisano zasiłek ZUS nr 1 za 2026-12." in tekst
+    assert "Zmiana jest zapisana w bazie, ale nie udało się zmienić nazwy pliku DRA" in tekst
+    assert sciezka.name in tekst
+    assert "plik jest otwarty w innym programie" in tekst
+    # Ostrzeżenie zostaje na ekranie: `HX-Refresh` zgubiłby je przed przeczytaniem, więc jest odsyłacz do widoku.
+    assert odp.headers.get("HX-Refresh") is None
+    assert "Odśwież widok" in tekst
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
+    assert sciezka.exists()
+
+    # To samo wysłanie tym samym tokenem to powtórka: ten sam wynik z ostrzeżeniem, bez drugiego zapisu i bez przeładowania.
+    powtorka = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres=OKRES, umowa_id=str(anna),
+        miesiac_naleznosci="2026-12", okres_od="2026-12-02", okres_do="2026-12-04", przyczyna_100="brak",
+    )
+    assert powtorka.status_code == 200, powtorka.text
+    assert "nic nie zapisano drugi raz" in tekst_strony(powtorka)
+    assert "plik jest otwarty w innym programie" in tekst_strony(powtorka)
+    assert powtorka.headers.get("HX-Refresh") is None
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
 
 
 @pokrywa_mutacje("potwierdz_brak_wyplat_zus")

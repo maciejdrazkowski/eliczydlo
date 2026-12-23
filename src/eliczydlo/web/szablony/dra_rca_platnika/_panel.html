@@ -43,7 +43,7 @@
   </form>
   <div id="wynik-wplaty-platnika" aria-live="polite"></div>
   <h4>Nieobecności w DRA za {{ miesiac }}</h4>
-  <p class="przytlumiony">Wynagrodzenie za czas choroby (331) i zasiłki płatnika z list wypłaconych w tym miesiącu oraz zasiłki z ZUS za ten miesiąc. Zasiłek z poprzedniego miesiąca widać tylko wtedy, gdy złożona DRA wymaga korekty. Wpis z roboczej listy albo zasiłek bez złożonej DRA usuwa się tutaj; wpisu złożonej DRA program nie rusza.</p>
+  <p class="przytlumiony">Wynagrodzenie za czas choroby (331) i zasiłki płatnika z list wypłaconych w tym miesiącu oraz zasiłki z ZUS za ten miesiąc. Zasiłek płatnika bez pozycji na liście widać w każdej DRA, aż dostanie pozycję albo zostanie usunięty. Zasiłek z ZUS z poprzedniego miesiąca widać tylko wtedy, gdy złożona DRA wymaga korekty. Wpis z roboczej listy albo zasiłek bez złożonej DRA usuwa się tutaj; wpisu złożonej DRA program nie rusza.</p>
   {% if dra_rca.odmowa_nieobecnosci %}
     {{ komunikat("blad", "Nieobecności nie zostały odczytane. " ~ dra_rca.odmowa_nieobecnosci) }}
   {% elif dra_rca.nieobecnosci %}
@@ -63,7 +63,7 @@
   {% endif %}
   <div id="wynik-nieobecnosci-platnika" aria-live="polite"></div>
   <h4>Zasiłek do RSA</h4>
-  <p class="przytlumiony">Zasiłek wypłacany przez ZUS idzie do RSA za miesiąc choroby, bez względu na dzień wypłaty: wpisz miesiąc, w którym pracownik chorował. Płatnik, który sam wypłaca zasiłki (ponad 20 ubezpieczonych), wpisuje miesiąc należności listy płac. Pracownik, którego cały czas aktywny w miesiącu jest takim zasiłkiem, nie ma pozycji na liście płac i nie wchodzi do sum DRA. Macierzyński, opiekuńczy i chorobowy wymagają pól, które program nie zgaduje: wariant wniosku, data wniosku z art. 30a, rodzaj opieki, oświadczenie z art. 34, wiek dziecka i przy podwyższeniu odpowiedź o zasiłku dla bezrobotnych.</p>
+  <p class="przytlumiony">Zasiłek wypłacany przez ZUS idzie do RSA za miesiąc choroby, bez względu na dzień wypłaty: wpisz miesiąc, w którym pracownik chorował. Płatnik, który sam wypłaca zasiłki (ponad 20 ubezpieczonych), wpisuje miesiąc należności listy płac. Zasiłek wypłacany przez płatnika bez pozycji na żadnej liście płac zatrzymuje DRA za miesiąc następny po miesiącu należności. Dopisz pozycję tej umowy z zasiłkiem (brutto 0, gdy osoba nie ma wynagrodzenia) na liście, którą go wypłacasz, także roboczej z późniejszą wypłatą. Gdy w tym miesiącu nie było żadnych wypłat, wystarczy potwierdzenie „w tym miesiącu nie było wypłat”. Pracownik cały miesiąc na zasiłku z ZUS nie ma pozycji na liście. Zasiłek wypłacany przez ZUS (do 20 ubezpieczonych) nie wchodzi do sum DRA. Macierzyński, opiekuńczy i chorobowy wymagają pól, które program nie zgaduje: wariant wniosku, data wniosku z art. 30a, rodzaj opieki, oświadczenie z art. 34, wiek dziecka i przy podwyższeniu odpowiedź o zasiłku dla bezrobotnych.</p>
   {% if dra_rca.zasilek_umowy %}
   <form method="post" action="/dra-rca-platnika/zasilek" hx-post="/dra-rca-platnika/zasilek" hx-target="#wynik-zasilku-platnika">
     <input type="hidden" name="csrf" value="{{ csrf }}">
