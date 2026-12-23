@@ -61,6 +61,7 @@ from eliczydlo.uslugi.place import (
     WynikEkwiwalentu,
     STAN_NIE_ZAKSIEGOWANA,
     WynikNieobecnosci,
+    WynikZmiany,
 )
 
 _POL_LISTY = "lista_plac_listy"
@@ -772,6 +773,11 @@ class EkranListaPlac(QWidget):
                 uwagi: tuple[str, ...] = wynik.uwagi  # type: ignore[attr-defined]
                 if uwagi:
                     QMessageBox.information(self, "Pozycja listy płac", "\n".join(uwagi))
+            if id_polecenia in (_POL_ZATWIERDZ, _POL_USUN_LISTE, _POL_USUN_POZYCJE):
+                # Zapis jest zrobiony. Plik DRA, którego nazwy nie udało się zmienić, to ostrzeżenie w wyniku, a nie odmowa.
+                assert isinstance(wynik, WynikZmiany)
+                if wynik.uwagi:
+                    QMessageBox.warning(self, "Plik DRA", "\n".join(wynik.uwagi))
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
                 _pokaz_wynik_nieobecnosci(self, wynik)  # type: ignore[arg-type]
             if id_polecenia == _POL_DODAJ_EKWIWALENT:

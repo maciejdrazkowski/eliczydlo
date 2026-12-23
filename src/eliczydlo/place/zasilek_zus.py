@@ -189,6 +189,21 @@ def platnika_przed_miesiacem(conn: sqlite3.Connection, miesiac_naleznosci: str) 
     return tuple(_z_wiersza(w) for w in wiersze)
 
 
+def bez_pozycji_na_liscie(conn: sqlite3.Connection, zasilki: tuple[ZasilekZus, ...]) -> tuple[ZasilekZus, ...]:
+    """Zasiłki, których umowa nie ma pozycji z zasiłkiem płatnika na żadnej liście (każdego statusu) za ich miesiąc
+    należności. Zasiłek z taką pozycją ma miesiąc DRA z tej listy, więc odsiew idzie w SQL, zanim czyta się pliki DRA."""
+    z_pozycja = {
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT z.id FROM nieobecnosc_zus_rsa AS z WHERE z.kwota IS NOT NULL AND EXISTS ("
+            "SELECT 1 FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+            "WHERE p.umowa_placowa_id = z.umowa_placowa_id AND l.miesiac_naleznosci = z.miesiac_naleznosci "
+            "AND CAST(p.zasilek_platnika AS REAL) > 0)"
+        ).fetchall()
+    }
+    return tuple(z for z in zasilki if z.id not in z_pozycja)
+
+
 def dla_umowy_w_miesiacu(
     conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str
 ) -> tuple[ZasilekZus, ...]:

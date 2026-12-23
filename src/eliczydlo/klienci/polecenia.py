@@ -8030,9 +8030,9 @@ def usun_pozycje_listy_plac(
     *,
     kontekst: Kontekst,
     pozycja_id: int,
-) -> None:
+) -> uslugi_place.WynikZmiany:
     """Usuwa pozycję z roboczej listy: ta sama funkcja co CLI `place lista pozycja-usun`, okno i strona."""
-    uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id)
+    return uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id)
 
 
 def ustaw_rodzaj_pozycji_listy_plac(
@@ -8081,9 +8081,9 @@ def usun_liste_plac(
     *,
     kontekst: Kontekst,
     lista_id: int,
-) -> None:
-    """Usuwa roboczą listę płac: ta sama funkcja co CLI `place lista usun`, okno i strona."""
-    uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+) -> uslugi_place.WynikZmiany:
+    """Usuwa robącą listę płac: ta sama funkcja co CLI `place lista usun`, okno i strona."""
+    return uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 
 def dodaj_pozycje_listy_plac(
@@ -8132,10 +8132,10 @@ def zatwierdz_liste_plac(
     *,
     kontekst: Kontekst,
     lista_id: int,
-) -> None:
+) -> uslugi_place.WynikZmiany:
     """„Zatwierdź listę”: jedno przejście roboczy → zatwierdzona w transakcji
-    z dziennikiem; druga zatwierdzka i edycja zatwierdzonej listy to odmowa."""
-    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    z dziennikiem; druga zatwierdzka i edycja zatwierdzonej listy to odmowa. `uwagi` niesie ostrzeżenia o plikach DRA."""
+    return uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 
 def ustaw_przekazanie_ppk_listy(
@@ -13576,7 +13576,7 @@ def dodaj_nieobecnosc_zus_rsa(
     wymiar_pracy_tekst: str | None = None,
     nie_wykorzystano_urlopu_rodzicielskiego: bool | None = None,
     wyrownanie_do_100: bool | None = None,
-) -> int:
+) -> uslugi_place.WynikZasilkuZus:
     """Zasiłek do ZUSRSA płatnika za miesiąc choroby (zasiłek płatnika: za miesiąc należności listy): ta sama funkcja co CLI
     `place zasilek-zus dodaj`. Okno i strona przekazują napisy z formularza bez przeróbki.
     Pola `rodzaj_opieki`, `inni_czlonkowie_moga_opiekowac` i `dziecko_do_2_lat` (312), `wariant_wniosku`
@@ -13659,10 +13659,10 @@ def usun_nieobecnosc_zus_rsa(
     *,
     kontekst: Kontekst,
     nieobecnosc_id: int,
-) -> None:
+) -> uslugi_place.WynikZmiany:
     """Usuwa zasiłek ZUS z ZUSRSA: ta sama funkcja co CLI `place zasilek-zus usun`. Odmowa, gdy DRA
     za miesiąc, który zasiłek niesie, jest już złożona."""
-    uslugi_place.usun_nieobecnosc_zus_rsa(
+    return uslugi_place.usun_nieobecnosc_zus_rsa(
         cfg, conn, kontekst=kontekst, nieobecnosc_id=nieobecnosc_id
     )
 
@@ -13673,10 +13673,10 @@ def usun_wniosek_wyrownania(
     *,
     kontekst: Kontekst,
     wniosek_id: int,
-) -> None:
+) -> uslugi_place.WynikZmiany:
     """Cofa wniosek o wyrównanie złożony bez wpisu 311: ta sama funkcja co CLI
     `place zasilek-zus wniosek-wyrownania-usun`, okno i strona."""
-    uslugi_place.usun_wniosek_wyrownania(cfg, conn, kontekst=kontekst, wniosek_id=wniosek_id)
+    return uslugi_place.usun_wniosek_wyrownania(cfg, conn, kontekst=kontekst, wniosek_id=wniosek_id)
 
 
 def zloz_wniosek_wyrownania_macierzynskiego(

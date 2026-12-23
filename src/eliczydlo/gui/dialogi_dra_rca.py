@@ -46,7 +46,13 @@ from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.uklady import RzadZawijany, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.uslugi.place import WpisNieobecnosci, WynikWnioskuWyrownania, WynikWplatyPlatnika
+from eliczydlo.uslugi.place import (
+    WpisNieobecnosci,
+    WynikWnioskuWyrownania,
+    WynikWplatyPlatnika,
+    WynikZasilkuZus,
+    WynikZmiany,
+)
 from eliczydlo.uslugi.przelew_qr import KodPrzelewu
 from eliczydlo.uslugi.wynagrodzenie_platnika import WynikZlozeniaDra
 from eliczydlo.uslugi.zus import PlikDraRcaKedu, WymogDraRca
@@ -837,7 +843,11 @@ class PanelDraRcaPlatnika(QGroupBox):
             if usuniety is not None:
                 zdanie = "Cofnięto wniosek" if usuniety.zrodlo == "wniosek" else "Usunięto nieobecność"
                 sprawdzenie = f" {usuniety.po_usunieciu}" if usuniety.po_usunieciu else ""
-                self._wynik_nieobecnosci.setText(f"{zdanie}: {usuniety.osoba}, {usuniety.opis}.{sprawdzenie}")
+                linie = [f"{zdanie}: {usuniety.osoba}, {usuniety.opis}.{sprawdzenie}"]
+                # Zapis jest zrobiony; plik DRA, którego nazwy nie udało się zmienić, to ostrzeżenie w wyniku.
+                if isinstance(wynik, WynikZmiany):
+                    linie.extend(wynik.uwagi)
+                self._wynik_nieobecnosci.setText("\n".join(linie))
             self._odswiez_nieobecnosci()
         elif pole == _POL_UMOWY:
             assert isinstance(wynik, list)
@@ -848,18 +858,18 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_WNIOSEK:
             assert isinstance(wynik, WynikWnioskuWyrownania)
             self._przycisk_wniosku.setEnabled(True)
-            self._wynik_wniosku.setText(wynik.komunikat)
+            self._wynik_wniosku.setText("\n".join([wynik.komunikat, *wynik.uwagi]))
             self._odswiez_nieobecnosci()
         elif pole == _POL_ZASILEK:
-            assert isinstance(wynik, int)
+            assert isinstance(wynik, WynikZasilkuZus)
             self._przycisk_zasilku.setEnabled(True)
-            self._wynik_zasilku.setText(f"Dopisano zasiłek ZUS nr {wynik}.")
+            self._wynik_zasilku.setText("\n".join([f"Dopisano zasiłek ZUS nr {wynik.id}.", *wynik.uwagi]))
             # Podstawa przejęta obowiązuje tylko dopisaną niezdolność; kolejna kontynuacja podaje ją od nowa.
             self._zasilek_podstawa_przejeta.clear()
             self._odswiez_nieobecnosci()
             # DRA za miesiąc choroby może być już złożona: wtedy wpis mówi, co skorygować. Ten miesiąc bywa inny niż
             # miesiąc deklaracji panelu, więc idzie osobny odczyt.
-            self._dopisany_zasilek = wynik
+            self._dopisany_zasilek = wynik.id
             self._kontekst.wyslij(
                 self._watek,
                 self._id(_POL_KOREKTA_ZASILKU),

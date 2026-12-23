@@ -463,7 +463,7 @@ def _zasilek_po_zlozeniu_dra_bez_pliku(ustawienia, conn) -> int:
     uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, "2026-11").unlink()
     zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
         ustawienia.cfg, conn, kontekst=kontekst_testowy("zasiłek po złożeniu DRA"), **_zasilek(anna)
-    )
+    ).id
     conn.commit()
     return zasilek_id
 
@@ -887,7 +887,7 @@ def test_zasilek_zus_widny_na_dra_i_usuwa_sie_przed_zlozeniem(klient, csrf_sesji
     zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
         ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, umowa_id=anna, miesiac_naleznosci="2026-12",
         kod_swiadczenia="313", okres_od_tekst="2026-12-02", okres_do_tekst="2026-12-04", przyczyna_100="brak",
-    )
+    ).id
     baza_ksiegowa.commit()
 
     # Zasiłek z ZUS idzie do RSA za miesiąc choroby, więc strona DRA za grudzień pokazuje grudniowy i ten miesiąc podpowiada.
@@ -905,6 +905,38 @@ def test_zasilek_zus_widny_na_dra_i_usuwa_sie_przed_zlozeniem(klient, csrf_sesji
     assert f"Usunięto zasiłek ZUS nr {zasilek_id} z ZUSRSA." in tekst_strony(odp)
     assert odp.headers.get("HX-Refresh") == "true"
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
+def test_zasilek_zus_z_plikiem_bez_zmiany_nazwy_to_zapis_z_ostrzezeniem_na_stronie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Plik DRA za grudzień jest na dysku, nie złożony, a jego nazwy nie da się zmienić (blokada innego programu). Zasiłek
+    # zapisuje się w bazie, strona mówi o zapisie i o pliku do zmiany ręcznie, lista się przeładowuje. To nie odmowa.
+    _przygotuj(ustawienia, baza_ksiegowa, z_osobami=False)
+    kontekst = kontekst_testowy("DRA: nazwa pliku nie do zmiany")
+    anna = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst)
+    sciezka = uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, OKRES)
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_bytes(b"<KEDU/>")
+
+    def zablokowany(_sciezka, *, nadpisz_poprzedni):
+        raise OSError("plik jest otwarty w innym programie")
+
+    monkeypatch.setattr(uslugi_zus, "oznacz_plik_nieaktualny", zablokowany)
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres=OKRES, umowa_id=str(anna),
+        miesiac_naleznosci="2026-12", okres_od="2026-12-02", okres_do="2026-12-04", przyczyna_100="brak",
+    )
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_strony(odp)
+    assert "Dopisano zasiłek ZUS nr 1 za 2026-12." in tekst
+    assert "Zmiana jest zapisana w bazie, ale nie udało się zmienić nazwy pliku DRA" in tekst
+    assert sciezka.name in tekst
+    assert "plik jest otwarty w innym programie" in tekst
+    assert odp.headers.get("HX-Refresh") == "true"
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
+    assert sciezka.exists()
 
 
 @pokrywa_mutacje("potwierdz_brak_wyplat_zus")

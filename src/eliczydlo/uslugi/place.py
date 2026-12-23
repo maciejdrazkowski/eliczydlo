@@ -27,7 +27,6 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
@@ -3226,8 +3225,8 @@ def dodaj_pozycje_listy_plac(
                 "uwaga_ppk": uwaga_ppk,
             },
         )
-    uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, lista.miesiac_naleznosci, okres_wyplaty)
-    return WynikPozycjiListy(id=id_nowy, uwagi=uwagi)
+    ostrzezenia = uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, lista.miesiac_naleznosci, okres_wyplaty)
+    return WynikPozycjiListy(id=id_nowy, uwagi=uwagi + ostrzezenia)
 
 
 #: Rodzaje nieobecności z listy, które program liczy i zgłasza w RSA: nazwa z CLI
@@ -3599,6 +3598,22 @@ def _ulamek_etatu(tekst: str | None, pole: str) -> Decimal | None:
         raise NieprawidloweDaneError(f"{pole}: „{tekst}” nie jest liczbą.", kod="place.nieobecnosci") from blad
 
 
+@dataclass(frozen=True)
+class WynikZasilkuZus:
+    """Zasiłek ZUS zapisany w ZUSRSA. `uwagi` to ostrzeżenia o plikach DRA, których nazwy nie udało się zmienić po zapisie."""
+
+    id: int
+    uwagi: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class WynikZmiany:
+    """Zmiana zapisana w bazie bez nowego id. `uwagi` to ostrzeżenia o plikach DRA, których nazwy nie udało się zmienić:
+    zapis się udał, więc okno, strona i CLI pokazują je obok potwierdzenia, a nie jako odmowę."""
+
+    uwagi: tuple[str, ...] = ()
+
+
 def dodaj_nieobecnosc_zus_rsa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3626,7 +3641,7 @@ def dodaj_nieobecnosc_zus_rsa(
     wymiar_pracy_tekst: str | None = None,
     nie_wykorzystano_urlopu_rodzicielskiego: bool | None = None,
     wyrownanie_do_100: bool | None = None,
-) -> int:
+) -> WynikZasilkuZus:
     """Zgłasza w ZUSRSA zasiłek ZUS: chorobowy 313, wypadkowy 314, macierzyński 311, 319, 327, opiekuńczy 312.
 
     Przy 313 `przyczyna_100` (art. 11 ust. 2: `brak`, `ciaza`, `dawca`, `wypadek_w_drodze`) jest wymagana: bez niej
@@ -3917,10 +3932,11 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     if not platnik_wyplaca:
         nowy = place_zasilek_zus.odczytaj(conn, id_nowy)
         assert nowy is not None
-        uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, nowy)
-        return id_nowy
-    uslugi_zus.oznacz_niezlozone_pliki(cfg, conn, uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac_naleznosci))
-    return id_nowy
+        return WynikZasilkuZus(id=id_nowy, uwagi=uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, nowy))
+    ostrzezenia = uslugi_zus.oznacz_niezlozone_pliki(
+        cfg, conn, uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac_naleznosci)
+    )
+    return WynikZasilkuZus(id=id_nowy, uwagi=ostrzezenia)
 
 
 def zloz_wniosek_wyrownania_macierzynskiego(
@@ -3990,17 +4006,24 @@ def zloz_wniosek_wyrownania_macierzynskiego(
                 "wyrownane_zasilki": [id_zasilku for id_zasilku, _, _ in kandydaci],
             },
         )
+    ostrzezenia: list[str] = []
     for okres in sorted(uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac_naleznosci)):
-        oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
-    return WynikWnioskuWyrownania(id=id_wniosku, komunikat=_komunikat_wniosku(id_wniosku, miesiac_naleznosci))
+        ostrzezenia.extend(uslugi_zus.oznacz_plik_dra_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres)))
+    return WynikWnioskuWyrownania(
+        id=id_wniosku,
+        komunikat=_komunikat_wniosku(id_wniosku, miesiac_naleznosci),
+        uwagi=tuple(ostrzezenia),
+    )
 
 
 @dataclass(frozen=True)
 class WynikWnioskuWyrownania:
-    """Złożony wniosek o wyrównanie: numer i komunikat dla okna, strony i CLI."""
+    """Złożony wniosek o wyrównanie: numer i komunikat dla okna, strony i CLI. `uwagi` to ostrzeżenia o plikach DRA,
+    których nazwy nie udało się zmienić po złożeniu."""
 
     id: int
     komunikat: str
+    uwagi: tuple[str, ...] = ()
 
 
 def _komunikat_wniosku(id_wniosku: int, miesiac_naleznosci: str) -> str:
@@ -4644,14 +4667,14 @@ def nieobecnosci_miesiaca_dra(
             )
     miesiac = uslugi_zus.miesiac_naleznosci_dla_dra(okres)
     wpisy_zasilkow: list[tuple[place_zasilek_zus.ZasilekZus, str, str]] = []
-    for zasilki, dopisek in (
-        (uslugi_zus.zasilki_platnika_w_dra(cfg, conn, okres), ""),
-        (uslugi_zus.zasilki_platnika_bez_pozycji(cfg, conn, okres), ", bez pozycji na liście płac"),
-        (uslugi_zus.zasilki_platnika_bez_pozycji_wczesniej(cfg, conn, okres), ", bez pozycji na liście płac"),
+    for zasilki, dopisek, bez_pozycji in (
+        (uslugi_zus.zasilki_platnika_w_dra(cfg, conn, okres), "", False),
+        (uslugi_zus.zasilki_platnika_bez_pozycji(cfg, conn, okres), ", bez pozycji na liście płac", True),
+        (uslugi_zus.zasilki_platnika_bez_pozycji_wczesniej(cfg, conn, okres), ", bez pozycji na liście płac", True),
     ):
         for zasilek in zasilki:
             opis = f"zasiłek płatnika za należności {zasilek.miesiac_naleznosci}{dopisek}"
-            uwagi = uslugi_zus.zasilek_do_sprawdzenia(cfg, conn, zasilek, okres)
+            uwagi = uslugi_zus.zasilek_do_sprawdzenia(cfg, conn, zasilek, okres, bez_pozycji=bez_pozycji)
             wpisy_zasilkow.append((zasilek, "; UWAGA: ".join((opis, *uwagi)), ""))
     for zasilek in uslugi_zus.zasilki_zus_przy_dra(conn, okres):
         korekta = uslugi_zus.korekta_rsa_zasilku(cfg, conn, zasilek)
@@ -4742,7 +4765,7 @@ def usun_pozycje_listy_plac(
     *,
     kontekst: Kontekst,
     pozycja_id: int,
-) -> None:
+) -> WynikZmiany:
     """Usuwa pozycję z ROBOCZEJ listy. Późniejsza pozycja tej osoby na tej liście liczyła KUP i pomniejszenie
     z tej pozycji, więc najpierw usuwa się ją. Zatwierdzona lista to odmowa bez zmiany w bazie."""
     # Odczyt i sprawdzenia są w tej samej transakcji co DELETE: zatwierdzenie z innego połączenia nie wejdzie
@@ -4784,7 +4807,11 @@ def usun_pozycje_listy_plac(
             encja_id=pozycja_id,
             dane_przed={"lista_plac_id": lista_id, "umowa_placowa_id": umowa_id},
         )
-    uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, lista.miesiac_naleznosci, _okres_wyplaty(lista.data_wyplaty))
+    return WynikZmiany(
+        uwagi=uslugi_zus.oznacz_pliki_bez_zasilku_platnika(
+            cfg, conn, lista.miesiac_naleznosci, _okres_wyplaty(lista.data_wyplaty)
+        )
+    )
 
 
 #: Wpis dziennika, którym polecenie `place lista pozycja-rodzaj` wpisało rodzaj umowy pozycji. Tylko taki wpis
@@ -5048,7 +5075,7 @@ def usun_liste_plac(
     *,
     kontekst: Kontekst,
     lista_id: int,
-) -> None:
+) -> WynikZmiany:
     """Usuwa ROBOCZĄ listę razem z pozycjami i ewidencją. Zatwierdzona lista nie liczyła roboczej w swoich sumach,
     więc usunięcie nie zmienia żadnej zatwierdzonej kwoty. Lista z nieobecnościami to odmowa: wpisy RSA najpierw
     usuwa się poleceniem `nieobecnosc-usun`. Zatwierdzona lista to odmowa bez zmiany w bazie."""
@@ -5086,7 +5113,11 @@ def usun_liste_plac(
                 "data_wyplaty": lista.data_wyplaty.isoformat(),
             },
         )
-    uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, lista.miesiac_naleznosci, _okres_wyplaty(lista.data_wyplaty))
+    return WynikZmiany(
+        uwagi=uslugi_zus.oznacz_pliki_bez_zasilku_platnika(
+            cfg, conn, lista.miesiac_naleznosci, _okres_wyplaty(lista.data_wyplaty)
+        )
+    )
 
 
 def usun_nieobecnosc_zus_rsa(
@@ -5095,7 +5126,7 @@ def usun_nieobecnosc_zus_rsa(
     *,
     kontekst: Kontekst,
     nieobecnosc_id: int,
-) -> None:
+) -> WynikZmiany:
     """Usuwa zasiłek ZUS z ZUSRSA, dopóki żadna DRA za miesiąc, który go niesie, nie jest złożona.
     Po usunięciu plik DRA tych miesięcy, jeśli leży na dysku, dostaje nazwę `.nieaktualny`:
     nadal zawiera zasiłek, którego już nie ma w bazie."""
@@ -5134,15 +5165,17 @@ def usun_nieobecnosc_zus_rsa(
             },
         )
     miesiace_dra = {zasilek.miesiac_naleznosci}
+    uwagi: list[str] = []
     if zasilek.kwota is None:
-        uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, zasilek)
+        uwagi.extend(uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, zasilek))
         miesiace_dra = set()
     if wniosek is not None:
         miesiace_dra.add(wniosek.miesiac_naleznosci)
     okresy_dra: set[str] = set()
     for miesiac in miesiace_dra:
         okresy_dra |= uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac)
-    uslugi_zus.oznacz_niezlozone_pliki(cfg, conn, okresy_dra)
+    uwagi.extend(uslugi_zus.oznacz_niezlozone_pliki(cfg, conn, okresy_dra))
+    return WynikZmiany(uwagi=tuple(dict.fromkeys(uwagi)))
 
 
 def usun_wniosek_wyrownania(
@@ -5151,7 +5184,7 @@ def usun_wniosek_wyrownania(
     *,
     kontekst: Kontekst,
     wniosek_id: int,
-) -> None:
+) -> WynikZmiany:
     """Cofa wniosek o wyrównanie do 100 % złożony bez wpisu 311: zdejmuje wyrównanie z zasiłków 311, które wniosek
     objął, i usuwa wniosek. Ta sama funkcja co CLI `place zasilek-zus wniosek-wyrownania-usun`, okno i strona. Odmowa bez
     zapisu, gdy umowa ma pozycję na liście tego miesiąca albo DRA za ten miesiąc jest złożona, a wniosek z wpisem 311
@@ -5182,8 +5215,10 @@ def usun_wniosek_wyrownania(
                 "zasilek_id": None,
             },
         )
+    ostrzezenia: list[str] = []
     for okres in sorted(uslugi_zus.okresy_dra_za_naleznosci(conn, wniosek.miesiac_naleznosci)):
-        oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
+        ostrzezenia.extend(uslugi_zus.oznacz_plik_dra_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres)))
+    return WynikZmiany(uwagi=tuple(ostrzezenia))
 
 
 @dataclass(frozen=True)
@@ -6070,7 +6105,7 @@ def zatwierdz_liste_plac(
     kontekst: Kontekst,
     lista_id: int,
     dzisiaj: date | None = None,
-) -> None:
+) -> WynikZmiany:
     """Zatwierdza listę jednym przejściem `roboczy -> zatwierdzona`, wpisując
     do każdej pozycji kod tytułu z umowy w DNIU zatwierdzenia. Ponowne
     zatwierdzenie i edycja zatwierdzonej listy są odmową."""
@@ -6235,7 +6270,9 @@ def zatwierdz_liste_plac(
                 "zatwierdzono": dnia.isoformat(),
             },
         )
-    uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, lista.miesiac_naleznosci, okres_wyplaty)
+    return WynikZmiany(
+        uwagi=uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, lista.miesiac_naleznosci, okres_wyplaty)
+    )
 
 
 def ustaw_przekazanie_ppk_listy(

@@ -400,7 +400,7 @@ def zasilek_zus_platnika(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_zasilku = polecenia.dodaj_nieobecnosc_zus_rsa(
+            zapis = polecenia.dodaj_nieobecnosc_zus_rsa(
                 kon.cfg,
                 kon.conn,
                 umowa_id=id_umowy,
@@ -426,6 +426,7 @@ def zasilek_zus_platnika(
                 wyrownanie_do_100=_tak_nie_albo_brak(wyrownanie_do_100),
                 kontekst=kon.kontekst(f"strona: zasiłek ZUS {kod} za {miesiac_naleznosci.strip()}"),
             )
+            id_zasilku = zapis.id
             # DRA za ten miesiąc może być już złożona: wtedy wpis mówi, co skorygować.
             miesiac = miesiac_naleznosci.strip()
             korekty = [
@@ -435,7 +436,8 @@ def zasilek_zus_platnika(
                 )
                 if wpis.zrodlo == "zus" and wpis.id == id_zasilku and wpis.korekta
             ]
-            return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za {miesiac}." + "".join(f" KOREKTA: {k}" for k in korekty)}
+            tekst = f"Dopisano zasiłek ZUS nr {id_zasilku} za {miesiac}." + "".join(f" KOREKTA: {k}" for k in korekty)
+            return {"tekst": " ".join([tekst, *zapis.uwagi])}
 
         # Odmowa przed zapisem zwalnia token, więc poprawione pole wysłane tym samym tokenem się wykonuje.
         wynik, stan = operacje.jednorazowo(
@@ -474,7 +476,7 @@ def wniosek_wyrownania_platnika(
                 data_porodu_tekst=data_porodu.strip(),
                 kontekst=kon.kontekst(f"strona: wniosek o wyrównanie za {miesiac_naleznosci.strip()}"),
             )
-            return {"tekst": wynik.komunikat}
+            return {"tekst": " ".join([wynik.komunikat, *wynik.uwagi])}
 
         # Odmowa przed zapisem zwalnia token, jak przy zasiłku: poprawione pole wysłane tym tokenem się wykonuje.
         wynik, stan = operacje.jednorazowo(
@@ -501,13 +503,13 @@ def usun_wniosek_wyrownania_platnika(
     id_wniosku = _id_wpisu(nieobecnosc_id)
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        polecenia.usun_wniosek_wyrownania(
+        zapis = polecenia.usun_wniosek_wyrownania(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: cofnięcie wniosku o wyrównanie nr {id_wniosku}"),
             wniosek_id=id_wniosku,
         )
-        return f"Cofnięto wniosek o wyrównanie nr {id_wniosku}."
+        return " ".join([f"Cofnięto wniosek o wyrównanie nr {id_wniosku}.", *zapis.uwagi])
 
     return uruchom(
         request,
@@ -583,13 +585,13 @@ def usun_nieobecnosc_zus(
             )
             if wpis.zrodlo == "zus" and wpis.id == id_wpisu and wpis.po_usunieciu
         ]
-        polecenia.usun_nieobecnosc_zus_rsa(
+        zapis = polecenia.usun_nieobecnosc_zus_rsa(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: usunięcie zasiłku ZUS nr {id_wpisu}"),
             nieobecnosc_id=id_wpisu,
         )
-        return " ".join([f"Usunięto zasiłek ZUS nr {id_wpisu} z ZUSRSA.", *sprawdzenia])
+        return " ".join([f"Usunięto zasiłek ZUS nr {id_wpisu} z ZUSRSA.", *sprawdzenia, *zapis.uwagi])
 
     return uruchom(
         request,

@@ -1880,20 +1880,22 @@ def zasilki_platnika_bez_pozycji(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[place_zasilek_zus.ZasilekZus, ...]:
     """Zasiłki płatnika za miesiące rozliczane w DRA za `okres`, których nie ma na żadnej liście ani w złożonej DRA."""
-    return tuple(z for z in _zasilki_platnika_przy_dra(conn, okres) if okres_dra_zasilku_platnika(cfg, conn, z) is None)
+    kandydaci = place_zasilek_zus.bez_pozycji_na_liscie(conn, _zasilki_platnika_przy_dra(conn, okres))
+    return tuple(z for z in kandydaci if okres_dra_zasilku_platnika(cfg, conn, z) is None)
 
 
 def zasilki_platnika_bez_pozycji_wczesniej(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[place_zasilek_zus.ZasilekZus, ...]:
     """Zasiłki płatnika za miesiące sprzed `miesiac_naleznosci_dla_dra(okres)`, których nie ma na żadnej liście. DRA za
-    późniejszy okres ich nie rozlicza, więc bez tej funkcji wpis znikałby z panelu, a zasiłek dalej czeka na pozycję."""
-    pokazane = {z.id for z in zasilki_platnika_bez_pozycji(cfg, conn, okres)}
-    return tuple(
-        z
-        for z in place_zasilek_zus.platnika_przed_miesiacem(conn, miesiac_naleznosci_dla_dra(okres))
-        if z.id not in pokazane and okres_dra_zasilku_platnika(cfg, conn, z) is None
+    późniejszy okres ich nie rozlicza, więc bez tej funkcji wpis znikałby z panelu, a zasiłek dalej czeka na pozycję.
+    Zasiłki z `_zasilki_platnika_przy_dra` tego okresu pomija, bo `zasilki_platnika_bez_pozycji` pokazuje je sam; odsiew
+    z pozycją idzie w SQL, przed czytaniem plików."""
+    w_okresie = {z.id for z in _zasilki_platnika_przy_dra(conn, okres)}
+    kandydaci = place_zasilek_zus.bez_pozycji_na_liscie(
+        conn, place_zasilek_zus.platnika_przed_miesiacem(conn, miesiac_naleznosci_dla_dra(okres))
     )
+    return tuple(z for z in kandydaci if z.id not in w_okresie and okres_dra_zasilku_platnika(cfg, conn, z) is None)
 
 
 def _sprawdz_zasilki_bez_pozycji(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, bez_listy: bool) -> None:
@@ -1921,16 +1923,23 @@ def _sprawdz_zasilki_bez_pozycji(cfg: Konfiguracja, conn: sqlite3.Connection, ok
 
 
 def zasilek_do_sprawdzenia(
-    cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus, okres: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus, okres: str, *, bez_pozycji: bool = False
 ) -> tuple[str, ...]:
     """Zdania o złożonych DRA innych niż `okres`, które mogły już ponieść ten zasiłek płatnika, a programowi brakuje ich
-    złożonego pliku. Zasiłek dopisany po złożeniu takiej DRA nie mógł w niej być, więc zdania nie ma."""
+    złożonego pliku. Zasiłek dopisany po złożeniu takiej DRA nie mógł w niej być, więc zdania nie ma.
+    Dla zasiłku bez pozycji na liście zdanie kończy się radą o pozycji, a nie zakazem składania bieżącej DRA: taka DRA może
+    tego zasiłku nie nieść."""
     umowa = place_kartoteka.pobierz_umowe(conn, zasilek.umowa_id)
     osoba = f"umowa nr {zasilek.umowa_id}" if umowa is None else f"{umowa.imie} {umowa.nazwisko}"
+    zakonczenie = (
+        "Jeśli jej RSA niesie ten zasiłek, nie dopisuj pozycji; sprawdź w ePłatniku."
+        if bez_pozycji
+        else f"Sprawdź w ePłatniku, czy jej RSA nie niesie już tego zasiłku. Jeśli niesie, nie składaj DRA za {okres} "
+        "z tego programu, bo potrąci go drugi raz."
+    )
     return tuple(
         f"{osoba}, zasiłek od {zasilek.okres_od.isoformat()} do {zasilek.okres_do.isoformat()}: DRA za {inny} jest złożona, "
-        "a programowi brakuje złożonego pliku. Sprawdź w ePłatniku, czy jej RSA nie niesie już tego zasiłku. Jeśli niesie, "
-        f"nie składaj DRA za {okres} z tego programu, bo potrąci go drugi raz."
+        f"a programowi brakuje złożonego pliku. {zakonczenie}"
         for inny in sorted(okresy_dra_za_naleznosci(conn, zasilek.miesiac_naleznosci) - {okres})
         if zasilek_w_zlozonej_dra(cfg, conn, zasilek, inny) is None
         and not zasilek_dopisany_po_zlozeniu(conn, zasilek, inny)
@@ -1956,48 +1965,47 @@ def uwagi_zasilku_przy_pozycji(
     return tuple(uwagi)
 
 
-def oznacz_niezlozone_pliki(cfg: Konfiguracja, conn: sqlite3.Connection, okresy: set[str]) -> None:
+def oznacz_niezlozone_pliki(cfg: Konfiguracja, conn: sqlite3.Connection, okresy: set[str]) -> tuple[str, ...]:
     """Niezłożone pliki DRA płatnika za `okresy` dostają nazwę `.nieaktualny`. Złożone zostają nietknięte.
-    Wołający zapisał już zmianę w bazie, więc nieudana zmiana nazwy jej nie cofa: błąd mówi, które pliki zmienić ręcznie."""
-    nieudane: list[str] = []
+    Wołający zapisał już zmianę w bazie, więc nieudana zmiana nazwy jej nie cofa: wynikiem są ostrzeżenia."""
+    uwagi: list[str] = []
     for okres in sorted(okresy):
-        if _dra_zlozona(conn, okres):
-            continue
-        sciezka = sciezka_pliku_platnika(cfg, okres)
-        try:
-            oznacz_plik_nieaktualny(sciezka, nadpisz_poprzedni=False)
-        except OSError as blad:
-            nieudane.append(f"{sciezka.name} ({blad})")
-    if nieudane:
-        raise NieprawidloweDaneError(
-            "Zmiana jest zapisana w bazie, ale nie udało się zmienić nazwy plików DRA płatnika na `.nieaktualny`: "
-            + "; ".join(nieudane)
-            + ". Nie składaj ani nie importuj tych plików do ePłatnika.",
-            kod="zus.dra_plik_nieaktualny",
-        )
+        if not _dra_zlozona(conn, okres):
+            uwagi.extend(oznacz_plik_dra_nieaktualny(sciezka_pliku_platnika(cfg, okres)))
+    return tuple(uwagi)
 
 
 def oznacz_pliki_bez_zasilku_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, okres_wyplaty: str
-) -> None:
+) -> tuple[str, ...]:
     """Po zmianie pozycji albo listy za `miesiac` z wypłatą w `okres_wyplaty`: niezłożony plik DRA z zasiłkiem płatnika,
     który idzie teraz do innej DRA albo do żadnej, jest nieaktualny. Niezłożony plik DRA, do której zasiłek teraz wchodzi,
-    bez jego wiersza też jest nieaktualny: powstał przed tą pozycją."""
+    bez jego wiersza też jest nieaktualny: powstał przed tą pozycją. Wynikiem są ostrzeżenia, tak jak w
+    `oznacz_niezlozone_pliki`, także o plikach, których nie udało się przeczytać."""
     okresy = okresy_dra_za_naleznosci(conn, miesiac) | {okres_wyplaty}
     nieaktualne: set[str] = set()
+    uwagi: list[str] = []
     for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac):
         if zasilek.kwota is None:
             continue
         okres_zasilku = okres_dra_zasilku_platnika(cfg, conn, zasilek)
-        for okres in okresy - {okres_zasilku}:
+        for okres in okresy:
             sciezka = sciezka_pliku_platnika(cfg, okres)
-            if sciezka.is_file() and _wiersz_zasilku_w_pliku(conn, zasilek, sciezka):
+            if not sciezka.is_file():
+                continue
+            try:
+                niesie = _wiersz_zasilku_w_pliku(conn, zasilek, sciezka)
+            except OSError as blad:
+                uwagi.append(_ostrzezenie_odczytu_dra(sciezka, blad))
+                continue
+            # Plik okresu, do którego zasiłek wchodzi, jest nieaktualny, gdy wiersza w nim nie ma; każdy inny, gdy go niesie.
+            if okres == okres_zasilku:
+                if niesie is False:
+                    nieaktualne.add(okres)
+            elif niesie:
                 nieaktualne.add(okres)
-        if okres_zasilku is not None:
-            sciezka = sciezka_pliku_platnika(cfg, okres_zasilku)
-            if sciezka.is_file() and _wiersz_zasilku_w_pliku(conn, zasilek, sciezka) is False:
-                nieaktualne.add(okres_zasilku)
-    oznacz_niezlozone_pliki(cfg, conn, nieaktualne)
+    uwagi.extend(oznacz_niezlozone_pliki(cfg, conn, nieaktualne))
+    return tuple(dict.fromkeys(uwagi))
 
 
 def okresy_dra_zasilku(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> tuple[str, ...]:
@@ -2093,18 +2101,49 @@ def _wiersz_zasilku_w_pliku(
     return (pesel, zasilek.kod_swiadczenia, zasilek.okres_od.isoformat(), zasilek.okres_do.isoformat()) in wiersze
 
 
+def oznacz_plik_dra_nieaktualny(sciezka: Path) -> tuple[str, ...]:
+    """Plik DRA płatnika dostaje nazwę `.nieaktualny`. Zmiana w bazie jest już zapisana, więc nieudana zmiana nazwy to
+    ostrzeżenie w wyniku, a nie odmowa. Zwraca pusty wynik albo jedno ostrzeżenie."""
+    try:
+        oznacz_plik_nieaktualny(sciezka, nadpisz_poprzedni=False)
+    except OSError as blad:
+        return (
+            f"Zmiana jest zapisana w bazie, ale nie udało się zmienić nazwy pliku DRA {sciezka.name} na `.nieaktualny` "
+            f"({blad}). Nie składaj ani nie importuj tego pliku do ePłatnika, dopóki nie zmienisz mu nazwy ręcznie.",
+        )
+    return ()
+
+
+def _ostrzezenie_odczytu_dra(sciezka: Path, blad: OSError) -> str:
+    return (
+        f"Zmiana jest zapisana w bazie, ale nie udało się odczytać pliku DRA {sciezka.name} ({blad}), więc nie wiadomo, "
+        "czy niesie zasiłek. Sprawdź ten plik przed złożeniem w ePłatniku."
+    )
+
+
 def oznacz_pliki_z_zasilkiem(
     cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus
-) -> None:
+) -> tuple[str, ...]:
     """Po dopisaniu albo usunięciu zasiłku z ZUS niezłożony plik DRA za miesiąc choroby jest nieaktualny. Plik za
-    późniejszy miesiąc tylko wtedy, gdy niesie ten zasiłek (dawny układ RSA). Złożony plik zostaje nietknięty."""
+    późniejszy miesiąc tylko wtedy, gdy niesie ten zasiłek (dawny układ RSA). Złożony plik zostaje nietknięty.
+    Wynikiem są ostrzeżenia o plikach, których nie udało się zmienić ani przeczytać."""
     miesiac = zasilek.miesiac_naleznosci
+    uwagi: list[str] = []
     for okres in okresy_rsa_zasilku(conn, miesiac):
         sciezka = sciezka_pliku_platnika(cfg, okres)
         if _dra_zlozona(conn, okres) or not sciezka.is_file():
             continue
-        if okres == miesiac or _wiersz_zasilku_w_pliku(conn, zasilek, sciezka):
-            oznacz_plik_nieaktualny(sciezka, nadpisz_poprzedni=False)
+        if okres == miesiac:
+            uwagi.extend(oznacz_plik_dra_nieaktualny(sciezka))
+            continue
+        try:
+            niesie = _wiersz_zasilku_w_pliku(conn, zasilek, sciezka)
+        except OSError as blad:
+            uwagi.append(_ostrzezenie_odczytu_dra(sciezka, blad))
+            continue
+        if niesie:
+            uwagi.extend(oznacz_plik_dra_nieaktualny(sciezka))
+    return tuple(dict.fromkeys(uwagi))
 
 
 def korekta_rsa_zasilku(cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:

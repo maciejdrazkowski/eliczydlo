@@ -290,6 +290,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.place:WynikWnioskuWyrownania",
     "eliczydlo.uslugi.place:WynikWplatyPlatnika",
     "eliczydlo.uslugi.place:WynikWystawieniaPit11",
+    "eliczydlo.uslugi.place:WynikZasilkuZus",
+    "eliczydlo.uslugi.place:WynikZmiany",
     "eliczydlo.uslugi.place:ZablokowanaPit11",
     "eliczydlo.uslugi.place:ZestawienieZfss",
     "eliczydlo.uslugi.podatki:DanePlatnosci",

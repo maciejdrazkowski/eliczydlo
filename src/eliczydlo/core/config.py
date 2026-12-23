@@ -885,7 +885,7 @@ class Konfiguracja:
             raise KonfiguracjaError(
                 "config.toml [zus] nazwa_skrocona_platnika nie jest ustawiona. "
                 "Program nie zgaduje nazwy skróconej płatnika: wpisz ją w [zus], "
-                "tak jak figuruje w ePpłatniku.",
+                "tak jak figuruje w ePłatniku.",
                 kod="konfiguracja.zus_nazwa_skrocona_brak",
             )
         nazwa = wartosc.strip()

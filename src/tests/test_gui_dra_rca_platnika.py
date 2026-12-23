@@ -361,6 +361,13 @@ def test_usuniecie_zasilku_w_oknie_z_listy_nieobecnosci_dra(qtbot, tmp_path, pom
     assert liczba == 0
 
 
+def _wiersz_z_tekstem(tabela, tekst: str) -> int:
+    """Numer wiersza, w którego opisie jest `tekst`. Szukanie po treści, a nie po numerze wiersza, bo kolejność zależy od miesięcy."""
+    wiersze = [r for r in range(tabela.rowCount()) if tekst in tabela.item(r, 3).text()]
+    assert len(wiersze) == 1, f"wierszy z {tekst!r}: {len(wiersze)}"
+    return wiersze[0]
+
+
 def test_wniosek_bez_311_w_oknie_zlozenie_odmowa_i_cofniecie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     # Okno składa wniosek o wyrównanie bez wpisu 311 tą samą usługą co CLI i strona. Komunikat mówi, że DRA za wypłatę
     # nie powstanie. Wniosek jest w nieobecnościach DRA za 2027-01 z kwotą 266,06 (4314,50 × 10 × 0,185 / 30).
@@ -397,9 +404,9 @@ def test_wniosek_bez_311_w_oknie_zlozenie_odmowa_i_cofniecie(qtbot, tmp_path, po
     qtbot.waitUntil(lambda: panel._wynik_wniosku.text() != "", timeout=10000)
     assert "Złożono wniosek o wyrównanie do 100 % nr 1 na listę za 2026-12." in panel._wynik_wniosku.text()
     assert "Pliku DRA za miesiąc wypłaty tej listy program nie zbuduje" in panel._wynik_wniosku.text()
-    qtbot.waitUntil(lambda: panel._tabela_nieobecnosci.rowCount() == 1, timeout=10000)
-    assert "wniosek nr 1" in panel._tabela_nieobecnosci.item(0, 3).text()
-    assert "266,06 zł" in panel._tabela_nieobecnosci.item(0, 3).text()
+    qtbot.waitUntil(lambda: panel._tabela_nieobecnosci.rowCount() == 2, timeout=10000)
+    wiersz_wniosku = _wiersz_z_tekstem(panel._tabela_nieobecnosci, "wniosek nr 1")
+    assert "266,06 zł" in panel._tabela_nieobecnosci.item(wiersz_wniosku, 3).text()
 
     # 311 za 15–16.11.2026, dopisany po wniosku: odmowa z drogą, wiersza nie ma.
     panel._zasilek_od.setText("2026-11-15")
@@ -409,7 +416,7 @@ def test_wniosek_bez_311_w_oknie_zlozenie_odmowa_i_cofniecie(qtbot, tmp_path, po
     qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != przed, timeout=10000)
     assert "cofnij wniosek nr 1" in panel._wynik_zasilku.text()
 
-    panel._tabela_nieobecnosci.selectRow(0)
+    panel._tabela_nieobecnosci.selectRow(_wiersz_z_tekstem(panel._tabela_nieobecnosci, "wniosek nr 1"))
     assert panel._przycisk_usun_nieobecnosc.isEnabled()
     panel._przycisk_usun_nieobecnosc.click()
     qtbot.waitUntil(lambda: panel._wynik_nieobecnosci.text() != "", timeout=10000)
