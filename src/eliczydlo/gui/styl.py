@@ -210,9 +210,10 @@ ROZMIAR_KWOTA = 23
 # siatki, są oznaczone przy stałej słowem DECYZJA.
 # ---------------------------------------------------------------------------
 
-#: Szerokość paska bocznego. Tekst pozycji podrzędnej ma na zrzutach 1180 px
-#: ok. 150 px (po wcięciu i ikonie), więc etykiety podrzędne muszą się w tym
-#: mieścić: „Polityka rachunkowości” mieści się, „Postępowania podatkowe” już nie.
+#: Szerokość paska bocznego. Stała, bo z niej liczy się budżet szerokości
+#: okna (1180 px). Ile tekstu pozycji się mieści, liczy
+#: `powloka.NawigacjaBoczna._szerokosc_tekstu`, a nazwa, która się nie mieści,
+#: dostaje pełną podpowiedź.
 SZEROKOSC_NAWIGACJI = 252
 #: Grubość paska przewijania i promień jego uchwytu.
 #:

@@ -280,7 +280,7 @@ def _wiersz_tabeli(tabela, pozycja: str) -> tuple[str, str]:
 
 
 def test_okno_jdg_nie_buduje_ekranu_sprawozdania(qtbot, dwie_formy, pomost_zadan):
-    """Świeża JDG nie ma pozycji „Sprawozdanie" i okno w ogóle
+    """Świeża JDG nie ma pozycji „Sprawozdanie finansowe" i okno w ogóle
     nie zbudowało dla niej tego ekranu — asercje zupełności nawigacji w
     `OknoGlowne.__init__` (ok. :694-738) przechodzą milcząco, ten test
     mierzy ich SKUTEK."""
@@ -289,7 +289,7 @@ def test_okno_jdg_nie_buduje_ekranu_sprawozdania(qtbot, dwie_formy, pomost_zadan
     try:
         assert okno._ekran_sprawozdanie is None
         assert "sprawozdanie" not in okno._numer_ekranu
-        assert "Sprawozdanie" not in _etykiety(okno)
+        assert "Sprawozdanie finansowe" not in _etykiety(okno)
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -302,7 +302,7 @@ def test_okno_spolki_buduje_i_pokazuje_ekran_sprawozdania(qtbot, dwie_formy, pom
     okno, watek = _okno(qtbot, pomost_zadan, spolka)
     try:
         assert isinstance(okno._ekran_sprawozdanie, EkranSprawozdanie)
-        assert "Sprawozdanie" in _etykiety(okno)
+        assert "Sprawozdanie finansowe" in _etykiety(okno)
         okno._stos_ekranow.setCurrentIndex(okno._numer_ekranu["sprawozdanie"])
         assert isinstance(okno._stos_ekranow.currentWidget(), EkranSprawozdanie)
     finally:

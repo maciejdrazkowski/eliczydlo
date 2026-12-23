@@ -90,8 +90,8 @@ def test_okno_glowne_startuje_i_pokazuje_wszystkie_ekrany(qtbot, watek_gotowy):
     # `_GRUPY_DOLNE` w `okno_glowne.py`: Pulpit 1, Skrzynka pracy 1, Dokumenty 5 (z fakturą zaliczkową i korektą),
     # Bank 1, Prognoza gotówki 1, Rozliczenie miesiąca 6 (z Podsumowaniem i Zamknięciem),
     # Księgowość 4 (KPiR, Środki trwałe, Remanenty, Zamknięcia), Podatki i deklaracje 11 (z Ryczałtem, Podatkami lokalnymi,
-    # PCC, VAT i JPK, Ile odłożyć, VAT-UE, Zwolnieniem SME, OSS, Rozliczeniem rocznym oraz PIT-11 i daniną), Kartoteki 8 (Kontrahenci, Korespondencja,
-    # Rachunki bankowe, Profile podatkowe, Postępowania, Ubezpieczenia, Osoby i umowy, Import historii),
+    # PCC, VAT i JPK, Ile odłożyć, VAT-UE, Zwolnieniem SME, OSS, Rozliczeniem rocznym oraz PIT-11 i daniną), Kartoteki 8 (Kontrahenci, Korespondencja
+    # z urzędem, Rachunki bankowe, Profile podatkowe, Postępowania podatkowe, Profile ubezpieczeniowe, Osoby i umowy, Import historii),
     # Płace 3 (Lista płac, DRA i RCA płatnika, PIT-4R i PIT-11; oba tory),
     # Historia 1, razem 42, plus Centrum systemu 5, razem 47. Postępowania podatkowe są na obu formach
     # prawnych, więc JDG też je widzi.

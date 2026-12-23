@@ -1300,6 +1300,13 @@ def zastosuj_wyglad_tabeli(widok: QTableView) -> None:
     widok.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
 
 
+#: Odstęp między ikoną pozycji nawigacji a jej tekstem, w pikselach. Widok Qt
+#: dokłada go sam, a tu jest potrzebny, żeby przewidzieć, gdzie tekst się
+#: kończy. Zmierzone na zrzucie: tekst pozycji podrzędnej zaczyna się 73 px od
+#: lewego brzegu paska przy wcięciu 24, marginesie 12, paddingu 12 i ikonie 18.
+_ODSTEP_IKONY_OD_TEKSTU = 7
+
+
 @dataclass(frozen=True)
 class PozycjaNawigacji:
     """Jedna pozycja nawigacji widziana Z ZEWNĄTRZ — przez
@@ -1416,6 +1423,7 @@ class NawigacjaBoczna(QWidget):
         uklad.addWidget(self._dolne)
 
         self._dopasuj_wysokosci()
+        self._podpowiedzi_ucietych()
 
     # --- budowa ---
 
@@ -1425,7 +1433,7 @@ class NawigacjaBoczna(QWidget):
         drzewo.setProperty("rola", "nawigacja-drzewo")
         drzewo.setHeaderHidden(True)
         drzewo.setRootIsDecorated(False)
-        drzewo.setIndentation(styl.ODSTEP_XL)
+        drzewo.setIndentation(styl.ODSTEP_M)
         drzewo.setUniformRowHeights(False)
         drzewo.setFrameShape(QFrame.Shape.NoFrame)
         drzewo.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1502,6 +1510,33 @@ class NawigacjaBoczna(QWidget):
             # nierozwinięta). Rozwija się ta
             # grupa, w której stoi bieżący ekran (`setCurrentRow`).
             galaz.setExpanded(False)
+
+    def _szerokosc_tekstu(self, element: QTreeWidgetItem) -> int:
+        """Ile pikseli zostaje na tekst pozycji, licząc od jej ikony do prawej
+        krawędzi pozycji.
+
+        Składa się z tego, co arkusz i widok odejmują od szerokości paska:
+        obszar przewijania (tylko w górnym drzewie, bo dolne się nie przewija),
+        margines prawy pozycji, wcięcie gałęzi (tylko dla ekranu w grupie),
+        margines lewy i padding pozycji, ikona i odstęp do tekstu."""
+        drzewo = element.treeWidget()
+        przewijanie = styl.SZEROKOSC_PASKA_PRZEWIJANIA if drzewo is self._gorne else 0
+        wciecie = styl.ODSTEP_M if element.parent() is not None else 0
+        od_lewej = wciecie + 2 * styl.ODSTEP_S + styl.ROZMIAR_IKONY + _ODSTEP_IKONY_OD_TEKSTU
+        return styl.SZEROKOSC_NAWIGACJI - przewijanie - styl.ODSTEP_S - od_lewej
+
+    def _podpowiedzi_ucietych(self) -> None:
+        """Pełna nazwa w podpowiedzi, ale tylko przy nazwach, które się nie mieszczą.
+
+        Ucięty tekst pozycji widok skraca wielokropkiem i bez podpowiedzi nie da
+        się odczytać nazwy. Podpowiedź przy każdej pozycji zaśmiecałaby pasek,
+        więc dostaje ją tylko ta, która faktycznie została skrócona."""
+        self.ensurePolished()
+        for element in self._elementy:
+            tekst = element.text(0)
+            metryka = QFontMetrics(element.treeWidget().font())
+            mieści = metryka.horizontalAdvance(tekst) <= self._szerokosc_tekstu(element)
+            element.setToolTip(0, "" if mieści else tekst)
 
     def _zarejestruj(self, element: QTreeWidgetItem, tekst: str, grupa: str) -> None:
         element.setData(0, Qt.ItemDataRole.UserRole, len(self._elementy))

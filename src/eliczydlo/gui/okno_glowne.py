@@ -216,7 +216,7 @@ class Grupa(NamedTuple):
 #: Dawniej ta lista była STAŁĄ, więc podmiot prowadzący księgi
 #: handlowe dostawał w nawigacji `KPiR`, `Remanenty`, `Podatki`
 #: (PIT-36L i składka zdrowotna przedsiębiorcy), `Rozliczenie roczne`,
-#: `Profile podatkowe` (formy PIT) i `Ubezpieczenia` (ZUS
+#: `Profile podatkowe` (formy PIT) i `Profile ubezpieczeniowe` (ZUS
 #: przedsiębiorcy) — sześć pozycji, z których żadna nie ma dla spółki
 #: sensu, a każda wyglądała na działającą funkcję programu.
 #:
@@ -246,7 +246,7 @@ _GRUPY: tuple[Grupa, ...] = (
             Pozycja("Dokumenty miesiąca", "dokumenty", "dokumenty"),
             Pozycja("Faktury sprzedaży", "wysylki", "faktury_sprzedaz"),
             Pozycja("Faktury zakupu", "platnosci", "faktury_zakup"),
-            Pozycja("Faktury ZAL i ROZ", "platnosci", "faktury_zaliczkowe"),
+            Pozycja("Faktura zaliczkowa i rozliczeniowa", "platnosci", "faktury_zaliczkowe"),
             Pozycja("Korekta faktury", "platnosci", "faktury_korekty"),
         ),
     ),
@@ -304,7 +304,7 @@ _GRUPY: tuple[Grupa, ...] = (
             # tamtego, w strukturze logicznej MF, program nie wytwarza
             # (patrz `screens.sprawozdanie`).
             Pozycja(
-                "Sprawozdanie",
+                "Sprawozdanie finansowe",
                 "eliczydlo",
                 "sprawozdanie",
                 TYLKO_KSIEGI_HANDLOWE,
@@ -338,7 +338,7 @@ _GRUPY: tuple[Grupa, ...] = (
             # Podatki lokalne i PCC płacą JDG i spółka cywilna (obie prowadzą KPiR), bo spółka
             # nieposiadająca osobowości prawnej jest ich podatnikiem. Spółka z o.o. ich jeszcze nie ma.
             Pozycja("Podatki lokalne", "podatki", "podatki_lokalne", TYLKO_KPIR),
-            Pozycja("Podatek PCC", "podatki", "czynnosci_cywilnoprawne", TYLKO_KPIR),
+            Pozycja("Czynności cywilnoprawne (PCC)", "podatki", "czynnosci_cywilnoprawne", TYLKO_KPIR),
             Pozycja("VAT i JPK", "wyliczenia", "vat_jpk"),
             # Rezerwa przy wpłatach i zestawienie „należne a wpłacone"
             # — dla OBU form prawnych: JDG liczy PIT i składkę, spółka
@@ -370,10 +370,10 @@ _GRUPY: tuple[Grupa, ...] = (
         "",
         (
             Pozycja("Kontrahenci", "kartoteki", "kontrahenci"),
-            Pozycja("Korespondencja", "kartoteki", "korespondencja_urzedu"),
+            Pozycja("Korespondencja z urzędem", "kartoteki", "korespondencja_urzedu"),
             Pozycja("Rachunki bankowe", "bank", "rachunki_bankowe"),
             # Wspólnicy i ich zaliczki PIT: ekran tylko dla spółki cywilnej. JDG i spółka z o.o. go nie widzą.
-            Pozycja("Wspólnicy", "kartoteki", "wspolnicy_spolki", formy=TYLKO_SPOLKA_CYWILNA),
+            Pozycja("Wspólnicy spółki cywilnej", "kartoteki", "wspolnicy_spolki", formy=TYLKO_SPOLKA_CYWILNA),
             # Formy opodatkowania PIT (skala, liniowy, ryczałt) i ZUS
             # przedsiębiorcy — obie kartoteki opisują OSOBĘ prowadzącą
             # działalność, nie podmiot. Spółka nie ma czego w nich wpisać.
@@ -381,9 +381,9 @@ _GRUPY: tuple[Grupa, ...] = (
                 "Profile podatkowe", "podatki", "profile_podatkowe", formy=TYLKO_JDG
             ),
             # Kontrole i postępowania dotyczą każdej formy (art. 81b Ordynacji), więc nie są na ekranie profili (JDG).
-            Pozycja("Postępowania", "podatki", "postepowania_podatkowe"),
+            Pozycja("Postępowania podatkowe", "podatki", "postepowania_podatkowe"),
             Pozycja(
-                "Ubezpieczenia",
+                "Profile ubezpieczeniowe",
                 "kartoteki",
                 "profile_ubezpieczeniowe",
                 formy=TYLKO_JDG,
