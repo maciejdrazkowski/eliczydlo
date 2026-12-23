@@ -33,6 +33,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.stan_kopii import StanKopii
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from eliczydlo.kpir.stan import StanKsiegi
+from eliczydlo.podatki.momenty import czas_w_polsce
 from eliczydlo.uslugi.pulpit import DanePulpitu
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, oznacz_podmiot, oznacz_profil_vat
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
@@ -119,7 +120,8 @@ def _dane_pulpitu() -> DanePulpitu:
 
 
 def _godzina(chwila: datetime) -> str:
-    return chwila.astimezone().strftime("%H:%M")
+    # Czas polski, tak jak stopka i pigułka programu, a nie strefa maszyny, na której biegnie test.
+    return czas_w_polsce(chwila.isoformat()).strftime("%H:%M")
 
 
 def _czas_kopii(chwila: datetime) -> str:
@@ -130,9 +132,9 @@ def _czas_kopii(chwila: datetime) -> str:
     return r"(?:\d{2}\.\d{2} )?" + re.escape(_godzina(chwila))
 
 
-# Południe czasu lokalnego: kopia sprzed 3 minut jest tego samego dnia lokalnego
-# w każdej strefie, więc napis stopki nie zależy od godziny biegu testu.
-_TERAZ_PULPITU = datetime(2026, 12, 10, 12, 0).astimezone()
+# 12:00 UTC to 13:00 czasu polskiego: kopia sprzed 3 minut jest tego samego dnia polskiego, więc napis stopki
+# nie zależy od godziny biegu testu ani od strefy maszyny.
+_TERAZ_PULPITU = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -209,9 +211,10 @@ def test_stopka_okna_zdalnego_datuje_dane_chwila_kopii_a_nie_odczytu(serwer: Ser
     """Pulpit w oknie zdalnym czyta kopię ksiąg (`odczyt_lokalny`), więc stopka „Dane na dzień”
     ma mówić o chwili pobrania kopii. Kopia z 10.12.2026 12:00 czasu lokalnego daje stopkę
     „Dane na dzień 10.12.2026, 12:00”. Bez poprawki pokazałaby dzisiejszą datę (C090#5).
+    Kopia to 11:00 UTC, czyli 12:00 czasu polskiego (zima, +1 h), więc wynik nie zależy od strefy maszyny.
     """
     watek = serwer.uruchom()
-    watek._stan_kopii = StanKopii(pobrano=_TERAZ_PULPITU.astimezone(UTC))
+    watek._stan_kopii = StanKopii(pobrano=datetime(2026, 12, 10, 11, 0, tzinfo=UTC))
     okno = serwer.okno(watek)
     etykieta = okno._ekran_pulpit._etykieta_zrodla
     serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)

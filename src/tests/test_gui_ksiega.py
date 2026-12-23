@@ -282,6 +282,30 @@ def test_przycisk_pierwszego_kroku_emituje_krok_wybrany_dokumenty(qtbot):
     assert zlapany.args == ["dokumenty"]
 
 
+def test_pusty_rok_nie_mowi_ze_ksiega_nie_przyjmuje_wpisow(qtbot):
+    """Pusty KPiR pisał „tylko do odczytu” obok przycisku „Zaksięguj przychód…”, a ten przycisk
+    zapisuje ręczny przychód. Zdanie ma być prawdziwe: wiersze biorą się z dokumentów albo z tego
+    przycisku, a przycisk jest czynny."""
+    ekran = EkranKsiega()
+    qtbot.addWidget(ekran)
+    ekran.ustaw_wiersze(2026, ())
+
+    opis = ekran._pusty_stan.opis()
+    assert "Zaksięguj przychód…" in opis
+    assert ekran._przycisk_przychod.text() == "Zaksięguj przychód…"
+    assert ekran._przycisk_przychod.isEnabled()
+    assert "nie przyjmuje" not in opis
+    assert "tylko do odczytu" not in opis.lower()
+
+
+def test_pusty_rok_nazywa_ksiege_kpir_po_polsku(qtbot):
+    ekran = EkranKsiega()
+    qtbot.addWidget(ekran)
+    ekran.ustaw_wiersze(2026, ())
+
+    assert ekran._pusty_stan.naglowek() == "Brak wpisów w KPiR za rok 2026."
+
+
 def test_ekran_z_wpisami_nie_pokazuje_zdania_pustosci(qtbot, conn):
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")

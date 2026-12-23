@@ -98,12 +98,12 @@ _SZCZEGOLY_PUSTO = "Wybierz wiersz księgi, aby zobaczyć jego szczegóły."
 #: `PustyStan.ustaw` NIE scala pól, więc `opis`/`plakietka` trzeba
 #: podawać w KAŻDYM wywołaniu `_aktualizuj_widocznosc`, inaczej by
 #: znikały przy każdej odświeżce. Treść wzorem `pulpit.py` (ten sam
-#: fakt: księga nie przyjmuje wpisów ręcznie — TYLKO DO ODCZYTU, patrz
-#: docstring modułu — wiersze przychodzą z zaksięgowanych dokumentów).
+#: fakt: tabela księgi jest tylko do odczytu, patrz docstring modułu.
+#: Wiersze przychodzą z zaksięgowanych dokumentów albo z przychodu bez faktury).
 _PLAKIETKA_PUSTO = "Pierwsze uruchomienie"
 _OPIS_PUSTO = (
-    "Ten ekran nie przyjmuje wpisów ręcznie (KPiR jest TYLKO DO ODCZYTU) "
-    "— wiersze pojawiają się dopiero z zaksięgowanych dokumentów. Zacznij "
+    "Wiersze pojawiają się dopiero z zaksięgowanych dokumentów albo z przychodu "
+    "bez faktury, który zaksięgujesz przyciskiem „Zaksięguj przychód…”. Zacznij "
     "od kroku 1: Dokumenty."
 )
 
@@ -487,7 +487,7 @@ class EkranKsiega(QWidget):
             STAN_INFORMACJA,
             "pusty-dokumenty",
             plakietka=_PLAKIETKA_PUSTO,
-            naglowek=f"Brak wpisów w KPIR za rok {self._rok}.",
+            naglowek=f"Brak wpisów w KPiR za rok {self._rok}.",
             opis=_OPIS_PUSTO,
         )
         self._stos.setCurrentWidget(self._pusty_stan)

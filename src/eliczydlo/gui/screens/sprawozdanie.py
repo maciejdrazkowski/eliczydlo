@@ -38,8 +38,10 @@ przycisk „Plik e-Sprawozdania XML”; zdanie o tym stoi pod tytułem ekranu.""
 
 from __future__ import annotations
 
+from collections import deque
 from datetime import date
 
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -209,7 +211,7 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_werdykt.setWordWrap(True)
 
         self._przycisk_odswiez = QPushButton("Odśwież")
-        self._przycisk_odswiez.clicked.connect(self.odswiez)
+        self._przycisk_odswiez.clicked.connect(self._odswiez_reczne)
         self._przycisk_eksport = QPushButton("Eksportuj")
         self._przycisk_eksport.clicked.connect(self._eksportuj)
         self._przycisk_dokumentacja = QPushButton("Dokumentacja polityki")
@@ -295,6 +297,10 @@ class EkranSprawozdanie(QWidget):
         #: Wartości z dialogu, który poszedł do usługi. Odmowa usługi zamyka dialog przed
         #: sprawdzeniem, więc po błędzie dialog otwiera się ponownie z tymi wartościami.
         self._wyslane: dict[object, dict[str, str]] = {}
+        #: Tryb każdego zlecenia sprawozdania w locie, w kolejności wysłania (FIFO jak `KontekstPowloki`).
+        #: `True` to wczytanie na żądanie (Odśwież, wybór okresu): odmowa idzie też oknem. `False` to wczytanie
+        #: samo (wejście na ekran, zmiana danych): odmowa zostaje napisem na ekranie.
+        self._tryb_sprawozdania: deque[bool] = deque()
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_SPRAWOZDANIE, self._blad)
@@ -322,7 +328,7 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_progi.setText("Kategoria jednostki: —")
         self._etykieta_pozycje.setText("")
         self._wyczysc_wynik()
-        self.odswiez()
+        self._wczytaj(reczne=True)
 
     def _wyczysc_wynik(self) -> None:
         self._etykieta_okres.setText("Okres obrotowy: —")
@@ -344,13 +350,30 @@ class EkranSprawozdanie(QWidget):
         self._wybor_okresu.setCurrentIndex(max(indeks, 0) if okresy else -1)
         self._wybor_okresu.blockSignals(False)
 
+    def showEvent(self, zdarzenie: QShowEvent) -> None:  # noqa: N802
+        super().showEvent(zdarzenie)
+        # Dane czytane przy KAŻDYM wejściu na ekran, jak CIT i PIT-11: okres, polityka albo wpisy zrobione na
+        # innym ekranie nie mogą zostać pod starym stanem. Konstrukcja okna tego nie czyta, bo ekran bywa budowany
+        # ukryty, a odmowa sprawozdania ma się pokazać dopiero przy wejściu na ekran.
+        self._wczytaj(reczne=False)
+
     def odswiez(self) -> None:
+        """Wczytanie bez klikania: wołane przez `OknoGlowne._odswiez_dane` po zmianie danych, gdy ekran jest
+        widoczny. Odmowa idzie napisem na ekranie, bez okna komunikatu."""
+        self._wczytaj(reczne=False)
+
+    def _odswiez_reczne(self) -> None:
+        """Przycisk „Odśwież”: odmowa pokazuje się też w oknie komunikatu."""
+        self._wczytaj(reczne=True)
+
+    def _wczytaj(self, *, reczne: bool) -> None:
         self._przycisk_odswiez.setEnabled(False)
         self._dane = None
         self._ustaw_wydruki(False)
         self._ustaw_dokumentacje(False)
         self._etykieta_werdykt.setText("")
         self._zaslona.pokaz("Wczytywanie sprawozdania…")
+        self._tryb_sprawozdania.append(reczne)
         self._kontekst.wyslij(
             self._watek, _POL_SPRAWOZDANIE, polecenia.pobierz_sprawozdanie, okres_id=self._okres_id()
         )
@@ -519,7 +542,15 @@ class EkranSprawozdanie(QWidget):
         for tabela in (self._tabela_aktywa, self._tabela_pasywa, self._tabela_rzis):
             tabela.setRowCount(0)
 
+    def _zdejmij_tryb(self, id_polecenia: object) -> bool:
+        """Tryb odpowiedzi na sprawozdanie (`True` = na żądanie). Zdejmuje pozycję z kolejki przy KAŻDEJ odpowiedzi,
+        także odrzuconej przez `KontekstPowloki.przyjmij` jako nieaktualna, bo kolejka ma trzymać się zleceń w locie."""
+        if id_polecenia != _POL_SPRAWOZDANIE or not self._tryb_sprawozdania:
+            return False
+        return self._tryb_sprawozdania.popleft()
+
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        self._zdejmij_tryb(id_polecenia)
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._wyslane.pop(id_polecenia, None)
@@ -636,6 +667,7 @@ class EkranSprawozdanie(QWidget):
         self._stos.setCurrentWidget(self._przewijanie)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        reczne = self._zdejmij_tryb(id_polecenia)
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_DZIEN_DOKUMENTACJI:
@@ -646,15 +678,21 @@ class EkranSprawozdanie(QWidget):
         self._przycisk_odswiez.setEnabled(True)
         self._zaslona.ukryj()
         if id_polecenia == _POL_SPRAWOZDANIE:
-            self._etykieta_stan.setText("Nie udało się wczytać sprawozdania.")
-            self._etykieta_werdykt.setText("")
+            # Kwoty z poprzedniego wczytania nie zostają pod powodem odmowy: ekran pokazuje tylko to, co wczytano.
+            self._wyczysc_wynik()
+            self._etykieta_stan.setText(f"Nie udało się wczytać sprawozdania: {wyjatek}")
+            # Powód odmowy ma stać sam: „Nie ma żadnego okresu” z wcześniejszego wejścia może być już nieprawdą.
+            self._stos.setCurrentWidget(self._przewijanie)
         elif id_polecenia in (_POL_EKSPORT, _POL_XML):
             self._ustaw_wydruki(self._dane is not None)
         elif id_polecenia == _POL_DOKUMENTACJA:
             self._ustaw_dokumentacje(self._dzien_dokumentacji is not None)
         elif id_polecenia == _POL_PROGI:
             self._przycisk_progi.setEnabled(True)
-        pokaz_blad_domenowy(self, wyjatek)
+        # Odmowa wczytania samego z siebie (wejście na ekran, zmiana danych) zostaje napisem: okno wyskakiwałoby
+        # przy każdym starcie programu o rzecz, o którą nikt nie pytał. Na żądanie (Odśwież, wybór okresu) okno jest.
+        if id_polecenia != _POL_SPRAWOZDANIE or reczne:
+            pokaz_blad_domenowy(self, wyjatek)
         self._otworz_ponownie(id_polecenia)
 
     def _otworz_ponownie(self, id_polecenia: object) -> None:

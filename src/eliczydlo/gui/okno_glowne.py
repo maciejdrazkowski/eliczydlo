@@ -1196,10 +1196,14 @@ class OknoGlowne(QMainWindow):
         if self._ekran_pit11_danina is not None:
             self._ekran_pit11_danina.odswiez()
         # Ekrany ksiąg handlowych — istnieją wyłącznie na spółce, więc na
-        # KPiR nie kosztują ani jednego zlecenia. Trzy osobne warunki, a
-        # nie pętla po krotce: `odswiez` jest tu metodą trzech NIEZWIĄZANYCH
+        # KPiR nie kosztują ani jednego zlecenia. Osobne warunki, a
+        # nie pętla po krotce: `odswiez` jest tu metodą NIEZWIĄZANYCH
         # klas, a ich wspólnym typem bazowym jest `QWidget`, który jej nie
         # ma — pętla przechodziłaby w runtime i czerwieniła mypy.
+        # Ukryty ekran sprawozdania doczyta dane przy wejściu (`showEvent`), więc zmiana danych nie zleca odczytu,
+        # którego nikt nie zobaczy, a odmowa nie pojawia się przed wejściem na ekran.
+        if self._ekran_sprawozdanie is not None and self._ekran_sprawozdanie.isVisible():
+            self._ekran_sprawozdanie.odswiez()
         if self._ekran_plan_kont is not None:
             self._ekran_plan_kont.odswiez()
         if self._ekran_dziennik is not None:

@@ -29,7 +29,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable
@@ -956,7 +956,8 @@ def test_stopka_rozroznia_trzy_stany_i_formatuje_chwile(qtbot):
     assert stopka.stan() == powloka.STAN_NIEZNANY
     assert stopka.tekst() == powloka.STOPKA_WCZYTYWANIE
 
-    stopka.wczytano(datetime(2026, 9, 8, 9, 45))
+    # 07:45 UTC w sierpniowym lecie to 09:45 czasu polskiego (+2 h).
+    stopka.wczytano(datetime(2026, 9, 8, 7, 45, tzinfo=UTC))
     assert stopka.stan() == powloka.STAN_ZAKONCZONO
     assert stopka.tekst() == "Dane na dzień 08.09.2026, 09:45"
     assert stopka._tekst.property("stan") == powloka.STAN_ZAKONCZONO
@@ -997,6 +998,41 @@ def _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy):
         okno = OknoGlowne(cfg, watek, stan)
         qtbot.addWidget(okno)
     return okno
+
+
+def test_stopka_datuje_czasem_polskim_jak_historia(qtbot):
+    """Historia pokazuje czas polski (`czas_w_polsce`), więc stopka też. Chwila ze strefą UTC:
+    w zimie 11:00 UTC to 12:00 (+1 h), a w lecie 07:45 UTC to 09:45 (+2 h). Stara stopka
+    pokazywała godzinę strefy systemu, więc na serwerze z UTC była o godzinę za wczesna."""
+    stopka = powloka.StopkaOkna()
+    qtbot.addWidget(stopka)
+
+    stopka.wczytano(datetime(2026, 1, 15, 11, 0, tzinfo=UTC))
+    assert stopka.tekst() == "Dane na dzień 15.01.2026, 12:00"
+
+    stopka.wczytano(datetime(2026, 9, 8, 7, 45, tzinfo=UTC))
+    assert stopka.tekst() == "Dane na dzień 08.09.2026, 09:45"
+
+
+def test_stopka_bez_chwili_datuje_teraz_w_czasie_polskim(qtbot, monkeypatch):
+    """Okno lokalne woła `wczytano()` bez chwili, czyli „teraz”. Zegar UTC 15.01.2026 11:00
+    to 12:00 czasu polskiego, niezależnie od strefy maszyny. Zegar podstawiony w `powloka`."""
+    chwila_utc = datetime(2026, 1, 15, 11, 0, tzinfo=UTC)
+
+    class _StalyZegar(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            # Jak prawdziwe `datetime.now`: bez strefy chwila naiwna, ze strefą chwila w tej strefie.
+            if tz is None:
+                return chwila_utc.replace(tzinfo=None)
+            return chwila_utc.astimezone(tz)
+
+    monkeypatch.setattr(powloka, "datetime", _StalyZegar)
+    stopka = powloka.StopkaOkna()
+    qtbot.addWidget(stopka)
+
+    stopka.wczytano()
+    assert stopka.tekst() == "Dane na dzień 15.01.2026, 12:00"
 
 
 def test_udany_odczyt_pulpitu_datuje_stopke(qtbot, watek_gotowy, pomost_zadan):

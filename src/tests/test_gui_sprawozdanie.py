@@ -225,6 +225,29 @@ def _okno(qtbot, pomost_zadan, wynik) -> tuple[OknoGlowne, WatekBazy]:
     return okno, watek
 
 
+def _wejdz_na_ekran(qtbot, okno, ekran) -> None:
+    """Użytkownik wchodzi na ekran: okno jest pokazane, a ekran staje się bieżącą stroną stosu. Wtedy
+    działa `showEvent`, a zwykłe `ekran.odswiez()` tego nie zastępuje."""
+    okno.show()
+    okno._stos_ekranow.setCurrentWidget(ekran)
+    qtbot.waitUntil(ekran.isVisible, timeout=5000)
+
+
+def _dodaj_wpis_krs(sciezka_bazy: Path) -> None:
+    """Wpis KRS z 2020 sprawia, że spółka istnieje przed pierwszym okresem w programie, więc bilans odmawia
+    (brak roku poprzedniego)."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zdarzenia_podmiotu.zapisz_zdarzenie(
+            conn,
+            rodzaj="wpis_krs",
+            data=date(2020, 3, 15),
+            kontekst=kontekst_testowy(reason="wpis KRS testu odmowy", nip=NIP_SPOLKA),
+        )
+    finally:
+        conn.close()
+
+
 def _wynik_zlecenia(id_polecenia: str):
     """Warunek dla `waitSignal(pomost_zadan.wynik_gotowy, check_params_cb=
     ...)`: przepuszcza WYŁĄCZNIE odpowiedź na dane zlecenie ekranu.
@@ -344,6 +367,43 @@ def test_ekran_bez_okresu_mowi_co_zrobic(qtbot, dwie_formy, pomost_zadan):
         ):
             ekran.odswiez()
 
+        assert "ksiegi okres otworz" in ekran._etykieta_stan.text()
+        assert not ekran._przycisk_eksport.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ekran_wczytuje_bilans_po_wejsciu_bez_odswiez(qtbot, dwie_formy, pomost_zadan):
+    """Wejście na ekran wczytuje bilans bez klikania „Odśwież”, jak CIT i PIT-11 (`showEvent`). Okno nie czyta
+    sprawozdania przy starcie, więc przed wejściem `_dane` jest puste."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        assert ekran._dane is None
+        _wejdz_na_ekran(qtbot, okno, ekran)
+        qtbot.waitUntil(lambda: ekran._dane is not None, timeout=10000)
+        assert ekran._etykieta_werdykt.text() == sprawozdanie_modul._ZGODNE
+        assert _wiersz_tabeli(ekran._tabela_pasywa, "A.I") == ("Kapitał podstawowy", "5000,00")
+        assert ekran._przycisk_eksport.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ekran_bez_okresu_mowi_dlaczego_po_wejsciu_bez_odswiez(qtbot, dwie_formy, pomost_zadan):
+    """Spółka bez okresu obrotowego: po wejściu na ekran ma powiedzieć, czego brakuje, bez klikania „Odśwież”."""
+    _jdg, spolka = dwie_formy
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        _wejdz_na_ekran(qtbot, okno, ekran)
+        qtbot.waitUntil(lambda: ekran._dane is not None, timeout=10000)
         assert "ksiegi okres otworz" in ekran._etykieta_stan.text()
         assert not ekran._przycisk_eksport.isEnabled()
     finally:
@@ -683,13 +743,15 @@ def test_zmiana_okresu_czysci_kurs_tabele_i_wynik(qtbot, dwie_formy, pomost_zada
         assert ekran._wybor_okresu.count() == 2
         ekran._kurs_eur.setText("4,3100")
         inny = 1 - ekran._wybor_okresu.currentIndex()
-        ekran._wybor_okresu.setCurrentIndex(inny)
-
-        assert ekran._kurs_eur.text() == ""
-        assert ekran._etykieta_wynik.text() == ""
-        for tabela in (ekran._tabela_aktywa, ekran._tabela_pasywa, ekran._tabela_rzis):
-            assert tabela.rowCount() == 0
-        qtbot.waitUntil(lambda: ekran._zaslona.isHidden(), timeout=10000)
+        # Czeka na odpowiedź dla NOWEGO okresu: zmiana zleca nowe sprawozdanie, więc zaległy wynik poprzedniego
+        # wczytania nie może go zastąpić. Asercje czyszczenia sprawdzają stan przed tą odpowiedzią.
+        with pomost_zadan.czekaj_na(qtbot, sprawozdanie_modul._POL_SPRAWOZDANIE):
+            ekran._wybor_okresu.setCurrentIndex(inny)
+            assert ekran._kurs_eur.text() == ""
+            assert ekran._etykieta_wynik.text() == ""
+            for tabela in (ekran._tabela_aktywa, ekran._tabela_pasywa, ekran._tabela_rzis):
+                assert tabela.rowCount() == 0
+        assert ekran._etykieta_okres.text().startswith("Okres obrotowy: 2027 ")
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -753,7 +815,7 @@ def test_dokumentacja_polityki_zapisuje_plik_w_ksiegach_roku(
 
 
 def test_odmowa_bez_roku_poprzedniego_zostawia_dokumentacje_polityki(
-    qtbot, dwie_formy, pomost_zadan, monkeypatch
+    qtbot, dwie_formy, pomost_zadan, zapadka_okien_bledu
 ):
     """Spółka istnieje od 2020 (wpis KRS), a jedyny okres to 2027: bilans odmawia, bo nie ma roku
     poprzedniego. Dokumentacja polityki nie zależy od bilansu, więc przycisk zostaje włączony,
@@ -770,24 +832,142 @@ def test_odmowa_bez_roku_poprzedniego_zostawia_dokumentacje_polityki(
         )
     finally:
         conn.close()
-    # Odmowa pokazuje się w oknie jako dialog; test sprawdza stan ekranu, nie modal.
-    monkeypatch.setattr(sprawozdanie_modul, "pokaz_blad_domenowy", lambda *_args, **_kwargs: None)
-
+    # Wczytanie samo z siebie odmawia napisem na ekranie z powodem, bez okna komunikatu (zapadka pusta).
     okno, watek = _okno(qtbot, pomost_zadan, spolka)
     try:
         ekran = okno._ekran_sprawozdanie
         assert ekran is not None
         ekran.odswiez()
         qtbot.waitUntil(
-            lambda: ekran._etykieta_stan.text() == "Nie udało się wczytać sprawozdania.",
+            lambda: ekran._etykieta_stan.text().startswith("Nie udało się wczytać sprawozdania: "),
             timeout=10000,
         )
+        assert "nie ma okresu poprzedniego" in ekran._etykieta_stan.text()
+        assert list(zapadka_okien_bledu) == []
         # Dzień dokumentacji przychodzi przez prawdziwy wątek okna (zlecenie `dzien_dokumentacji_polityki`
         # z cfg i kontekstem), więc włączenie przycisku dowodzi, że adapter przyjął wywołanie wątku.
         qtbot.waitUntil(ekran._przycisk_dokumentacja.isEnabled, timeout=10000)
         assert ekran._dzien_dokumentacji == _KONIEC
         assert not ekran._przycisk_eksport.isEnabled()
         assert not ekran._przycisk_xml.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_spolka_z_okresem_bez_polityki_otwiera_okno_bez_okna_bledu(
+    qtbot, dwie_formy, pomost_zadan, zapadka_okien_bledu
+):
+    """Spółka ma okres obrotowy, ale nie ma polityki rachunkowości, więc sprawozdania nie da się sporządzić.
+    Otwarcie okna nie wyskakuje z odmową (zapadka pusta), a powód pokazuje się dopiero na ekranie po wejściu na niego."""
+    _jdg, spolka = dwie_formy
+    conn = db.polacz(spolka.sciezka_bazy)
+    try:
+        kontekst = kontekst_testowy(reason="okres bez polityki", nip=NIP_SPOLKA)
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst, nazwa=str(ROK), data_od=_START, data_do=_KONIEC
+        )
+        uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    finally:
+        conn.close()
+
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        okno.show()
+        qtbot.waitExposed(okno)
+        assert list(zapadka_okien_bledu) == []
+
+        _wejdz_na_ekran(qtbot, okno, ekran)
+        qtbot.waitUntil(
+            lambda: "nie ma ustalonej polityki rachunkowości" in ekran._etykieta_stan.text(),
+            timeout=10000,
+        )
+        assert not ekran._przycisk_eksport.isEnabled()
+        assert list(zapadka_okien_bledu) == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_po_pustym_stanie_zdejmuje_napis_o_braku_okresu(qtbot, dwie_formy, pomost_zadan):
+    """Okres otwarty w wierszu poleceń po pierwszym wejściu na ekran: odmowa z powodu polityki nie może stać pod
+    nieprawdziwym już „Nie ma żadnego okresu obrotowego”."""
+    _jdg, spolka = dwie_formy
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        _wejdz_na_ekran(qtbot, okno, ekran)
+        qtbot.waitUntil(lambda: ekran._stos.currentWidget() is ekran._pusty_stan, timeout=10000)
+
+        conn = db.polacz(spolka.sciezka_bazy)
+        try:
+            kontekst = kontekst_testowy(reason="okres bez polityki", nip=NIP_SPOLKA)
+            uslugi_ksiegi.otworz_okres_obrotowy(
+                conn, kontekst=kontekst, nazwa=str(ROK), data_od=_START, data_do=_KONIEC
+            )
+            uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+        finally:
+            conn.close()
+        ekran.odswiez()
+        qtbot.waitUntil(
+            lambda: "nie ma ustalonej polityki rachunkowości" in ekran._etykieta_stan.text(),
+            timeout=10000,
+        )
+        assert ekran._stos.currentWidget() is ekran._przewijanie
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_po_dobrym_wczytaniu_czysci_kwoty_i_nie_wyskakuje_oknem(
+    qtbot, dwie_formy, pomost_zadan, zapadka_okien_bledu
+):
+    """Zmiana danych przy widocznym ekranie wczytuje sprawozdanie od razu. Gdy odpowiedź jest odmową, kwoty
+    z poprzedniego wczytania znikają, a odmowa zostaje napisem, bez okna komunikatu."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        _wejdz_na_ekran(qtbot, okno, ekran)
+        qtbot.waitUntil(lambda: ekran._dane is not None, timeout=10000)
+        assert ekran._tabela_pasywa.rowCount() > 0
+        assert ekran._etykieta_wynik.text() != ""
+
+        _dodaj_wpis_krs(spolka.sciezka_bazy)
+        okno._odswiez_dane()
+        qtbot.waitUntil(
+            lambda: ekran._etykieta_stan.text().startswith("Nie udało się wczytać sprawozdania: "),
+            timeout=10000,
+        )
+        assert ekran._etykieta_wynik.text() == ""
+        assert ekran._etykieta_werdykt.text() == ""
+        for tabela in (ekran._tabela_aktywa, ekran._tabela_pasywa, ekran._tabela_rzis):
+            assert tabela.rowCount() == 0
+        assert list(zapadka_okien_bledu) == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odswiez_na_zadanie_pokazuje_odmowe_oknem(qtbot, dwie_formy, pomost_zadan, zapadka_okien_bledu):
+    """„Odśwież” to wczytanie na żądanie: odmowa idzie też oknem komunikatu, jak dotychczas, a powód
+    zostaje na ekranie."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    _dodaj_wpis_krs(spolka.sciezka_bazy)
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        ekran._przycisk_odswiez.click()
+        qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=10000)
+        assert "nie ma okresu poprzedniego" in zapadka_okien_bledu[0].tekst
+        assert "nie ma okresu poprzedniego" in ekran._etykieta_stan.text()
     finally:
         watek.zatrzymaj()
         watek.wait()
