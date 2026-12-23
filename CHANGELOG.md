@@ -4,9 +4,19 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
+### Wymaga działania przy aktualizacji
+
+- Polecenia `faktury wystaw`, `faktury zaliczka`, `faktury rozliczenie` i `faktury cykliczne dodaj`: długi zapis pozycji z dwukropkami (6, 7 i 10 członów) już nie działa. Gdy wpis wygląda jak dawny zapis, program odmawia i podaje tę samą pozycję w nowym zapisie. Skrypty z takim zapisem trzeba poprawić. Jeżeli któraś wartość zawiera cudzysłów, apostrof, `$`, odwrócony apostrof, `\`, `%` albo `!`, podpowiedź jest zapisana dla bash, a w PowerShellu i cmd cytowanie trzeba poprawić ręcznie. Krótki zapis z pięcioma członami działa jak dotąd.
+- Spółka z samochodem osobowym: ręczny koszt niepodatkowy (nkup, bez DRA) bez numeru dekretu jest odrzucany w okresie obrotowym, w którym jest odpis samochodu osobowego, dopóki nie odpowiesz, czym jest. Przy koszcie ponad limit podaj numer dekretu odpisu (`--dekret`). Przy innym koszcie dodaj `--inny-koszt-niz-limit-samochodu`, a w oknie i na stronie zaznacz „To inny koszt niż limit odpisu samochodu”. Obu odpowiedzi naraz podać nie można. Popraw skrypty z `cit roznica dodaj --rodzaj nkup`.
+- Spółka z samochodem osobowym: sprawdź ręczne koszty niepodatkowe bez numeru dekretu poleceniem `cit roznica lista --okres ID` albo w ewidencji różnic. Jeżeli ręczny wpis to ta sama nadwyżka ponad limit, którą program ujął z odpisu albo którą ma dopisać naprawa, usuń go (`cit roznica usun --id NUMER`), bo inaczej kwota liczy się dwa razy. Jeżeli to inny koszt, usuń go i wpisz ponownie z potwierdzeniem, że to inny koszt; do tego czasu program będzie go wymieniał w ostrzeżeniach. W zamkniętym okresie program wpisu nie usunie. Gdy CIT-8 za ten rok jest złożony, a kwota była policzona podwójnie, złóż korektę.
+
 ### Nowe
 
 - Prawo do odliczenia importu usług: datę zapłaty faktury z importu usług można dopisać albo zmienić po zapisie poleceniem `rejestr-vat import-uslug-odliczenie --faktura ID --odliczenie PRAWO --data-zaplaty RRRR-MM-DD`, w oknie „Prawo do odliczenia importu usług” (pole „Data zapłaty całości (metoda kasowa)”) i na stronie faktur zakupu. Inna data zastępuje zapisaną, a stara zostaje w dzienniku. Data, która przesuwa dzień obowiązku podatkowego, jest odrzucana i nic nie zostaje zapisane.
+- Pozycja faktury w wierszu poleceń w zapisie `klucz=wartość`: `--pozycja "nazwa='Audyt strony, etap 1' ilosc=1 jm=usł. cena=5200,00 vat=23"`. Nazwa może zawierać dwukropek. Dodatkowe klucze to `zalacznik15`, `rodzaj` oraz razem `oss-rodzaj`, `oss-stawka` i `oss-zrodlo`. Nieznany, powtórzony albo brakujący klucz to odmowa z jego nazwą. Faktury cykliczne nadal nie przyjmują oznaczenia OSS.
+- Samochód osobowy w spółce: `ksiegi amortyzacja limit-samochodu --srodek N` pokazuje, które koszty ponad limit trzeba dopisać albo poprawić, i nic nie zapisuje. To samo polecenie z `--zatwierdz KOD` zapisuje wszystkie kroki naraz. W oknie służy do tego przycisk „Napraw limit samochodu…”, na stronie sekcja „Napraw limit samochodu” na karcie składnika. Naprawa wymaga wpisanego napędu. Nie zmienia okresów zamkniętych, miesięcy z wpisem o innym tytule na dekrecie odpisu ani ręcznych wpisów bez numeru dekretu. Gdy stan zmienił się od podglądu, program odmawia i nic nie zapisuje.
+- Robocza lista płac: `place lista przelicz --lista N` pokazuje kwoty przed i po przeliczeniu, pozycje bez zmian oraz pozycje poza planem z drogą ręczną, i nic nie zapisuje. Z `--zatwierdz KOD` zapisuje dokładnie ten podgląd. Przeliczone pozycje dostają nowe numery, pozycje poza planem zostają bez zmian, a lista nadal jest robocza. Gdy stan zmienił się od podglądu, program odmawia. W oknie służy do tego przycisk „Przelicz listę…”, na stronie sekcja „Przelicz listę”. W oknie pracującym z serwerem także podgląd wymaga połączenia.
+- Ostrzeżenie o ręcznym koszcie samochodu: po odpisie, który dopisał koszt ponad limit, program wymienia ręczne koszty niepodatkowe bez numeru dekretu z tego okresu obrotowego, z numerem wiersza, datą, kwotą i opisem (najwyżej pięć najnowszych, resztę podaje liczbą). Takie wpisy pokazuje też podgląd naprawy limitu i komunikat po zapisaniu napędu, gdy w ich okresie są odpisy do poprawienia. Program sam ich nie usuwa. Wpisy potwierdzone jako inny koszt nie są wymieniane.
 
 ### Zmienione
 
@@ -20,7 +30,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - DRA i RCA płatnika: zasiłek płatnika przypisany do wcześniejszej złożonej DRA, która nie ma go w pliku albo nie ma pliku, pokazuje się w wykazie nieobecności z uwagą, ale do bieżącej DRA nie wchodzi. Zasiłek bez pozycji na liście zostaje na wykazie w każdej kolejnej DRA, aż dostanie pozycję albo zostanie usunięty.
 - Płace i ZUS: `place zasilek-zus` i `place lista zatwierdz` wypisują `UWAGA:`, gdy nie udało się oznaczyć pliku DRA jako nieaktualnego albo zmienić jego nazwy; zapis wtedy się udaje.
 - VAT spółki z o.o.: rady o braku metody JPK, nieustalonym statusie i utracie zwolnienia wskazują kartotekę statusu VAT spółki, bo spółka nie ma profilu podatkowego. Przy wpisie bez odpowiedzi rada podaje `vat-spolki popraw`, a przy pustej kartotece `vat-spolki ustal`, z datą i statusem, które wpisuje właściciel.
-- Samochód osobowy w spółce: po podaniu albo zmianie napędu program wymienia miesiące, w których w ewidencji różnic brakuje kosztu ponad limit albo jego kwota jest inna niż powinna, z numerami wierszy i poleceniami naprawy. Dekret odpisu samochodu przyjmuje jeden koszt niepodatkowy (nkup), więc tego samego limitu nie da się wpisać dwa razy. Etykiety podają art. 16 ust. 1 pkt 4 ustawy o CIT zamiast przepisu z ustawy o PIT.
+- Samochód osobowy w spółce: po podaniu albo zmianie napędu program wymienia miesiące, w których w ewidencji różnic brakuje kosztu ponad limit albo jego kwota jest inna niż powinna, z numerami wierszy i sposobami naprawy. Dekret odpisu samochodu przyjmuje jeden koszt niepodatkowy (nkup). Etykiety podają art. 16 ust. 1 pkt 4 ustawy o CIT zamiast przepisu z ustawy o PIT.
 - Start programu: bez `config.toml` okno „Brak ustawień programu” podaje dwie drogi: „Wskaż istniejący config.toml…” albo „Załóż nowy podmiot…”. Błędny plik daje ekran „Błąd w config.toml” z krokami: poprawić plik i nie ruszać bazy.
 - Historia: operacje, encje i źródła w oknie i na stronie mają polskie nazwy, np. „Zamknięcie miesiąca” i „wiersz poleceń”, a pola stanu przed i po zmianie są wypisane jako „nazwa: wartość”. Dopisanie daty zapłaty faktury zakupu ma nazwę „Ustawiono datę zapłaty faktury zakupu”.
 - Profile podatkowe i wniosek o certyfikat KSeF: statusy VAT i częstotliwość JPK są po polsku, a wybór typu certyfikatu pokazuje etykiety „Authentication (certyfikat do logowania)” i „Offline (podpis KOD II przy fakturach offline24)”.
@@ -32,6 +42,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Pola z przykładem w tekście, np. przy DRA, korektach VAT, OSS, remanencie i skrzynce, mają krótki podpis, a pełna reguła jest w podpowiedzi.
 - Terminarz: tytuł okresu w pliku ICS stoi w cudzysłowie, a UID wpisów zostaje bez zmian, więc ponowny eksport aktualizuje te same wpisy.
 - Baner nieustalonego statusu VAT firmy i spółki podaje, co uzupełnić: w spółce kartotekę statusu VAT, w firmie profil albo pozycje Skrzynki pracy.
+- CIT: w okresie obrotowym z odpisem samochodu osobowego ręczny koszt niepodatkowy bez numeru dekretu wymaga numeru dekretu odpisu albo potwierdzenia, że to inny koszt. Numer dekretu, który nie jest odpisem samochodu osobowego, jest odrzucany. Wpis z podstawą prawną limitu odpisu bez numeru dekretu też jest odrzucany. Koszty z DRA, leasingu i używania samochodu działają jak dotąd.
+- Lista płac: gdy robocza lista nie daje się zatwierdzić, bo dane pozycji się zmieniły, komunikat wskazuje najpierw przeliczenie listy, a usunięcie i ponowne dodanie pozycji dopiero wtedy, gdy przeliczenie nie wystarczy.
+- Pełna lista zmian 0.2.0 jest ułożona od nowa: najważniejsze i wymagające działania na górze, reszta według obszarów, poprawki wersji pośrednich na końcu.
 
 ### Naprawione
 
@@ -40,6 +53,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Menu boczne: pozycja, której nazwa się nie mieści, ma podpowiedź z pełną nazwą, a menu przewija się do otwartego ekranu, także gdy otwarto go przyciskiem z innego ekranu.
 - Skrzynka pracy: zdanie o liczbie pozycji odmienia się po polsku („22 pozycje czekają”, „25 pozycji czeka”), waga pokazuje się jako „Wysoka”, „Średnia” albo „Niska” zgodnie z rodzajem słowa „waga”, a nazwa okresu w zdaniach stoi w cudzysłowie.
 - Bank: liczba pozycji do przejrzenia i liczba propozycji odmieniają się po polsku („22 pozycje czekają”, „2 propozycje czekają”).
+- Samochód osobowy w spółce: koszt ponad limit można było bez żadnego komunikatu wpisać drugi raz ręcznie, bez numeru dekretu. Teraz program przed takim wpisem pyta, a o dawnych ręcznych wpisach ostrzega.
 
 ## 0.2.0 (2026-12-23)
 
