@@ -32,7 +32,7 @@ from pathlib import Path
 import pytest
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QLabel, QWidget
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
@@ -276,15 +276,76 @@ def test_plik_po_bledzie_wskazuje_plik_ktory_odmowil(tmp_path):
     assert _plik_po_bledzie(tmp_path / "nie-ma.toml") is None
 
 
-def test_brak_prawa_zapisu_do_logow_pokazuje_ostrzezenie_niemodalne(qtbot, tmp_path):
-    """Ostrzeżenie o katalogu danych wisi obok pierwszego okna: nie jest modalne, więc start idzie dalej."""
+def _awaria_zapisu_logu(monkeypatch, katalog: Path) -> None:
+    """Symuluje brak prawa zapisu przez stan, który `skonfiguruj_logowanie` zapisuje po odmowie."""
+    monkeypatch.setattr(logowanie, "_awaria_zapisu", (katalog, PermissionError(13, "Brak prawa zapisu")))
+
+
+def test_ostrzezenie_o_zapisie_pojawia_sie_po_pierwszym_oknie_z_rodzicem(qtbot, tmp_path, monkeypatch):
+    """Przed pierwszym oknem ostrzeżenia nie ma. Po ekranie awaryjnym jest: niemodalne, widoczne,
+    z tym ekranem jako rodzicem, żeby jego zamknięcie nie kończyło programu jako ostatniego okna."""
     katalog = tmp_path / "dane" / "logi"
+    _awaria_zapisu_logu(monkeypatch, katalog)
     uchwyty: dict[str, object] = {}
+    assert "ostrzezenie_logu" not in uchwyty
 
-    _pokaz_ostrzezenie_logu((katalog, PermissionError(13, "Brak prawa zapisu")), uchwyty)
+    aplikacja._pokaz_ekran_awaryjny(
+        KonfiguracjaError("brak configu", kod="konfiguracja.brak_pliku"), tmp_path / "gui.log", uchwyty
+    )
 
+    ekran = uchwyty["ekran_awaryjny"]
+    qtbot.addWidget(ekran)
     ostrzezenie = uchwyty["ostrzezenie_logu"]
     qtbot.addWidget(ostrzezenie)
+    assert ostrzezenie.parentWidget() is ekran
+    assert ostrzezenie.isVisible()
     assert ostrzezenie.windowTitle() == "Brak prawa zapisu do danych programu"
     assert str(katalog) in ostrzezenie.text()
     assert ostrzezenie.windowModality() == Qt.WindowModality.NonModal
+
+
+def test_ostrzezenie_idzie_za_oknem_glownym_gdy_ekran_sie_schowal(qtbot, tmp_path, monkeypatch):
+    """Ekran awaryjny chowa się, gdy config podany na ekranie działa. Ostrzeżenie ma wtedy iż
+    za oknem głównym, jako to samo jedno ostrzeżenie, a nie drugie."""
+    _awaria_zapisu_logu(monkeypatch, tmp_path / "dane" / "logi")
+    uchwyty: dict[str, object] = {}
+    aplikacja._pokaz_ekran_awaryjny(
+        KonfiguracjaError("brak configu", kod="konfiguracja.brak_pliku"), tmp_path / "gui.log", uchwyty
+    )
+    ekran = uchwyty["ekran_awaryjny"]
+    qtbot.addWidget(ekran)
+    ostrzezenie = uchwyty["ostrzezenie_logu"]
+    qtbot.addWidget(ostrzezenie)
+    ekran.hide()
+
+    okno = QWidget()
+    qtbot.addWidget(okno)
+    okno.show()
+    aplikacja._pokaz_ostrzezenie_logu(okno, uchwyty)
+
+    assert uchwyty["ostrzezenie_logu"] is ostrzezenie
+    assert ostrzezenie.parentWidget() is okno
+    assert ostrzezenie.isVisible()
+
+
+def test_ostrzezenie_zamkniete_przez_uzytkownika_nie_wraca(qtbot, tmp_path, monkeypatch):
+    """Zamknięcie ostrzeżenia przyciskiem zostaje zamknięciem: kolejne okno go nie pokazuje."""
+    _awaria_zapisu_logu(monkeypatch, tmp_path / "dane" / "logi")
+    uchwyty: dict[str, object] = {}
+    aplikacja._pokaz_ekran_awaryjny(
+        KonfiguracjaError("brak configu", kod="konfiguracja.brak_pliku"), tmp_path / "gui.log", uchwyty
+    )
+    ekran = uchwyty["ekran_awaryjny"]
+    qtbot.addWidget(ekran)
+    ostrzezenie = uchwyty["ostrzezenie_logu"]
+    qtbot.addWidget(ostrzezenie)
+    ostrzezenie.done(0)
+    assert uchwyty["ostrzezenie_logu_zamkniete"] is True
+    ekran.hide()
+
+    okno = QWidget()
+    qtbot.addWidget(okno)
+    okno.show()
+    aplikacja._pokaz_ostrzezenie_logu(okno, uchwyty)
+
+    assert not ostrzezenie.isVisible()

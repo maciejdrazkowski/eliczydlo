@@ -15,7 +15,7 @@ import traceback
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.gui import logowanie, styl
@@ -75,6 +75,7 @@ def _pokaz_ekran_awaryjny(
         lambda sciezka: _start_z_wskazanego_configu(ekran, sciezka, sciezka_log, uchwyty)
     )
     ekran.show()
+    _pokaz_ostrzezenie_logu(ekran, uchwyty)
 
 
 def _pokaz_okno_glowne(okno: object) -> None:
@@ -102,9 +103,10 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
     def _na_gotowy() -> None:
         przelacznik.zbuduj_okno()
 
-    def _na_okno(okno: object) -> None:
+    def _na_okno(okno: QWidget) -> None:
         uchwyty["okno"] = okno
         _pokaz_okno_glowne(okno)
+        _pokaz_ostrzezenie_logu(okno, uchwyty)
 
     def _na_blad_startu(wyjatek: BaseException, sciezka_config: Path | None = None) -> None:
         _pokaz_ekran_awaryjny(wyjatek, sciezka_log, uchwyty, sciezka_config)
@@ -166,9 +168,22 @@ def _plik_po_bledzie(sciezka_config: Path | None) -> Path | None:
     return sciezka
 
 
-def _pokaz_ostrzezenie_logu(awaria: tuple[Path, OSError], uchwyty: dict[str, object]) -> None:
-    """Brak prawa zapisu do katalogu logów to brak prawa zapisu do danych programu. Start idzie
-    dalej, więc komunikat jest niemodalny: wisi obok pierwszego okna, nie blokuje go."""
+def _pokaz_ostrzezenie_logu(okno: QWidget, uchwyty: dict[str, object]) -> None:
+    """Ostrzeżenie o braku prawa zapisu do katalogu logów, najwyżej raz na uruchomienie.
+
+    Pokazuje się dopiero po pierwszym oknie (głównym albo awaryjnym), z tym oknem jako rodzicem.
+    Przed pierwszym oknem byłoby jedynym oknem, a jego zamknięcie kończyłoby program.
+    Gdy ekran awaryjny schował się przy przejściu do okna głównego, ostrzeżenie idzie za nowym oknem.
+    Zamknięte przez użytkownika nie wraca. Komunikat jest niemodalny, więc nie blokuje startu."""
+    awaria = logowanie.awaria_zapisu_logu()
+    if awaria is None or uchwyty.get("ostrzezenie_logu_zamkniete"):
+        return
+    ostrzezenie = uchwyty.get("ostrzezenie_logu")
+    if isinstance(ostrzezenie, QMessageBox):
+        if ostrzezenie.parentWidget() is not okno:
+            ostrzezenie.setParent(okno, ostrzezenie.windowFlags())
+            ostrzezenie.show()
+        return
     katalog, blad = awaria
     ostrzezenie = QMessageBox(
         QMessageBox.Icon.Warning,
@@ -178,10 +193,12 @@ def _pokaz_ostrzezenie_logu(awaria: tuple[Path, OSError], uchwyty: dict[str, obj
         "awarii nie trafi do katalogu danych. Popraw uprawnienia do katalogu danych "
         "i uruchom program ponownie.\n\n"
         f"Szczegóły: {blad}",
+        parent=okno,
     )
     ostrzezenie.setWindowModality(Qt.WindowModality.NonModal)
-    ostrzezenie.show()
+    ostrzezenie.finished.connect(lambda _wynik: uchwyty.__setitem__("ostrzezenie_logu_zamkniete", True))
     uchwyty["ostrzezenie_logu"] = ostrzezenie
+    ostrzezenie.show()
 
 
 def uruchom(argv: list[str] | None = None) -> int:
@@ -212,10 +229,6 @@ def uruchom(argv: list[str] | None = None) -> int:
     # zebrał okna/ekranu jako śmieć zaraz po `show` — `QApplication`
     # sam nie trzyma referencji do okien najwyższego poziomu.
     uchwyty: dict[str, object] = {}
-
-    awaria_logu = logowanie.awaria_zapisu_logu()
-    if awaria_logu is not None:
-        _pokaz_ostrzezenie_logu(awaria_logu, uchwyty)
 
     try:
         cfg = core_config.wczytaj(sciezka_config=sciezka_config)

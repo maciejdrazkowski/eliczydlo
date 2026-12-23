@@ -1057,22 +1057,47 @@ def wczytaj(
     return Konfiguracja(katalog_glowny=root, dane_surowe=dane, sciezka_config=sciezka)
 
 
+_PRZYKLAD_NIP = 'nip = "1122003017"'
+
+
 def _sprawdz_wymagane_sekcje(dane: dict[str, Any], sciezka: Path) -> None:
-    """Sekcja `[sciezki]` i `[firma] nip` są potrzebne przy każdym starcie. Bez nich
-    program padał dopiero w środku startu na `KeyError`, a ekran pokazywał to jako
-    awarię bazy. Odmowa tutaj nazywa brakujący klucz i plik, który go nie ma.
+    """Klucze, bez których każdy start padał dotąd na `KeyError` albo na złym typie w środku
+    otwierania bazy, a ekran pokazywał to jako awarię bazy. Odmowa tutaj nazywa klucz i plik.
+    Wszystkie odmowy są przed resztką startu, a wzór `uslugi.inicjacja.SZABLON_CONFIG` ma
+    każdy z tych kluczy, więc zakładany podmiot nie zostaje odrzucony.
     """
-    if not isinstance(dane.get("sciezki"), dict):
+    sciezki = dane.get("sciezki")
+    if not isinstance(sciezki, dict):
         raise KonfiguracjaError(
             f"Plik {sciezka} nie ma sekcji [sciezki]. Bez niej program nie wie, "
             "gdzie leży baza: dopisz sekcję [sciezki] z kluczem baza_danych.",
             kod="konfiguracja.brak_sciezek",
         )
+    baza = sciezki.get("baza_danych")
+    if not isinstance(baza, str) or not baza.strip():
+        raise KonfiguracjaError(
+            f"Plik {sciezka} nie ma w [sciezki] klucza baza_danych z niepustą ścieżką w cudzysłowie, "
+            'np. baza_danych = "dane/eliczydlo.db". Bez niego program nie wie, gdzie leży baza.',
+            kod="konfiguracja.brak_baza_danych",
+        )
     firma = dane.get("firma")
     if not isinstance(firma, dict) or "nip" not in firma:
         raise KonfiguracjaError(
             f"Plik {sciezka} nie ma klucza [firma] nip. Bez niego program nie wie, "
-            "czyją firmę otworzyć: wpisz NIP w cudzysłowie.",
+            f"czyją firmę otworzyć. NIP wpisuje się w cudzysłowie, np. {_PRZYKLAD_NIP}.",
+            kod="konfiguracja.brak_nip",
+        )
+    nip = firma["nip"]
+    if not isinstance(nip, str):
+        raise KonfiguracjaError(
+            f"Plik {sciezka}: [firma] nip = {nip!r} nie jest napisem. "
+            f"NIP wpisuje się w cudzysłowie, np. {_PRZYKLAD_NIP}.",
+            kod="konfiguracja.zly_nip",
+        )
+    if not nip.strip():
+        raise KonfiguracjaError(
+            f"Plik {sciezka}: [firma] nip jest pusty. "
+            f"NIP wpisuje się w cudzysłowie, np. {_PRZYKLAD_NIP}.",
             kod="konfiguracja.brak_nip",
         )
 

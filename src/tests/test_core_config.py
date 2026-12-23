@@ -103,3 +103,27 @@ def test_wczytaj_z_sciezkami_i_nipem_przechodzi(tmp_path):
 
     assert cfg.firma_nip == "1122003017"
     assert cfg.plik_config == plik
+
+
+@pytest.mark.parametrize(
+    ("tresc", "kod", "fragment"),
+    [
+        ('[firma]\nnip = "1122003017"\n[sciezki]\neksport = "dane/eksport"\n', "konfiguracja.brak_baza_danych", "baza_danych"),
+        ('[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = ""\n', "konfiguracja.brak_baza_danych", "baza_danych"),
+        ('[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = 5\n', "konfiguracja.brak_baza_danych", "baza_danych"),
+        ('[firma]\nnip = 1122003017\n[sciezki]\nbaza_danych = "dane/k.db"\n', "konfiguracja.zly_nip", "w cudzysłowie"),
+        ('[firma]\nnip = ""\n[sciezki]\nbaza_danych = "dane/k.db"\n', "konfiguracja.brak_nip", "w cudzysłowie"),
+    ],
+)
+def test_wczytaj_zle_klucze_odmawiaja_nazwa_klucza_i_plikiem(tmp_path, tresc, kod, fragment):
+    """Brak albo zły typ `[sciezki] baza_danych` i `[firma] nip` to odmowa KonfiguracjaError z kodem,
+    nazwą klucza i plikiem, a nie `KeyError` ani pusta ścieżka do bazy. NIP wpisuje się w cudzysłowie."""
+    plik = tmp_path / "config.toml"
+    plik.write_text(tresc, encoding="utf-8")
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        config.wczytaj(sciezka_config=plik)
+
+    assert blad.value.kod == kod
+    assert fragment in str(blad.value)
+    assert str(plik) in str(blad.value)
