@@ -4,8 +4,40 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
+### Dodane
+
+- Prawo do odliczenia importu usług: datę zapłaty faktury z importu usług można dopisać albo zmienić po zapisie poleceniem `rejestr-vat import-uslug-odliczenie --faktura ID --odliczenie PRAWO --data-zaplaty RRRR-MM-DD`, w oknie „Prawo do odliczenia importu usług” (pole „Data zapłaty całości (metoda kasowa)”) i na stronie faktur zakupu. Inna data zastępuje zapisaną, a stara zostaje w dzienniku. Data, która przesuwa dzień obowiązku podatkowego, jest odrzucana i nic nie zostaje zapisane.
+
+### Zmienione
+
+- VAT, nabycia z UE na metodzie kasowej: gdy druga stawka dokumentu ma datę zapłaty, a pierwsza jej nie ma, odmowa podaje polecenie `rejestr-vat nabycie-odliczenie` z `--data-zaplaty` dla pierwszej stawki, bo data idzie na cały dokument. Data zapłaty późniejsza niż dziś jest odrzucana także przy `kpir zaksieguj zakup-zagraniczny --data-zaplaty`.
+- VAT, zakupy na metodzie kasowej w zamkniętym okresie: ostrzeżenie mówi, za które okresy JPK jest już złożony albo wysłany, a przy rozliczeniu kwartalnym wskazuje też deklarację w pliku za ostatni miesiąc kwartału, z poleceniem `jpk v7k --okres` (i `jpk wyslij-v7k --okres`, gdy program wysyła sam). Korekta zakupu zmniejszająca odliczenie idzie od okresu jej otrzymania, a nie od okresu zapłaty.
+- KSeF, zakupy bez czytelnego pliku XML: zamknięcie okresu i bramka miesiąca wymieniają takie zakupy z opisem „bez czytelnego pliku XML” i nie zamykają okresu, w którym mogą leżeć. Odmowa podaje drogę: przywrócić plik i zadekretować, a gdy kopii nie ma, `ksiegi dekret zakup --odliczenie brak` albo `ksef pomin`.
+- KPiR, korekta kosztu VAT po dopisaniu zapłaty: na metodzie kasowej korekta idzie w miesiąc zapłaty, gdy jest późniejszy niż miesiąc kosztu, bo przyczyną jest dokument zapłaty, a nie błąd. Zamknięty miesiąc korekty odmawia i nic nie zapisuje.
+- CIT i JPK_KR_PD: plik JPK_KR_PD za okres z wpisem ewidencji różnic bez odpowiedzi się nie generuje, a odmowa podaje miejsce odpowiedzi: okno „Podatek CIT”, zakładka „Różnice”, przycisk „Uzupełnij odpowiedź…”, na stronie sekcja „Odpowiedź na wpis sprzed rozróżnienia” albo polecenie `cit roznica uzupelnij --id ID`.
+- Bank, MPP: odmowa przy fakturze bez kwoty w złotych nazywa przyczynę, czyli brak czytelnego pliku XML zakupu albo brak kursu, a nie jedno ogólne zdanie o kursie.
+- Płatności miesiąca: gdy kod QR przelewu nie może powstać, tabela podaje powód, np. brak `[zus] rachunek_skladkowy` w config.toml.
+- DRA i RCA płatnika: zasiłek płatnika przypisany do wcześniejszej złożonej DRA, która nie ma go w pliku albo nie ma pliku, pokazuje się w wykazie nieobecności z uwagą, ale do bieżącej DRA nie wchodzi. Zasiłek bez pozycji na liście zostaje na wykazie w każdej kolejnej DRA, aż dostanie pozycję albo zostanie usunięty.
+- Płace i ZUS: `place zasilek-zus` i `place lista zatwierdz` wypisują `UWAGA:`, gdy nie udało się oznaczyć pliku DRA jako nieaktualnego albo zmienić jego nazwy; zapis wtedy się udaje.
+- VAT spółki z o.o.: rady o braku metody JPK, nieustalonym statusie i utracie zwolnienia wskazują kartotekę statusu VAT spółki, bo spółka nie ma profilu podatkowego. Przy wpisie bez odpowiedzi rada podaje `vat-spolki popraw`, a przy pustej kartotece `vat-spolki ustal`, z datą i statusem, które wpisuje właściciel.
+- Samochód osobowy w spółce: limit odpisu liczy się z art. 16 ust. 1 pkt 4 ustawy o CIT, a etykiety i odmowy tak to podają zamiast art. 23 PIT. Odpowiedź „osobowy” zapisuje w dzienniku miesiące odpisów ponad limit.
+- Start programu: bez `config.toml` okno „Brak ustawień programu” podaje dwie drogi: wskazać istniejący plik albo założyć nowy podmiot poleceniem `eliczydlo podmiot zaloz`. Błędny plik daje ekran „Błąd w config.toml” z krokami: poprawić plik i nie ruszać bazy.
+- Historia: operacje, encje i źródła w oknie i na stronie mają polskie nazwy, np. „Zamknięcie miesiąca” i „wiersz poleceń”, a pola stanu przed i po zmianie są wypisane jako „nazwa: wartość”. Dopisanie daty zapłaty faktury zakupu ma nazwę „Ustawiono datę zapłaty faktury zakupu”.
+- Profile podatkowe i wniosek o certyfikat KSeF: statusy VAT i częstotliwość JPK są po polsku, a wybór typu certyfikatu pokazuje etykiety „Authentication (certyfikat do logowania)” i „Offline (podpis KOD II przy fakturach offline24)”.
+- Sprawozdanie: wczytuje się przy każdym wejściu, a gdy nie może powstać, napis nad tabelami mówi dlaczego; obok są przyciski „Odśwież” i „Eksportuj”. Stopka pulpitu i pigułka kopii pokazują czas polski.
+- KPiR: pusty ekran wskazuje przycisk „Zaksięguj przychód…”, który księguje przychód bez faktury.
+- Ewidencja różnic CIT: tabela ma kolumny „Nr” i „Brakuje”, a `cit roznica lista --okres` przy wpisie bez kompletu danych pisze „brakuje: …”.
+- Strzałki w polach liczb i dat oraz w listach są czytelniejsze.
+- Tabele: szerokości kolumn dopasowują się do okna, a ucięta komórka ma podpowiedź z pełnym tekstem.
+- Pola z przykładem w tekście, np. przy DRA, korektach VAT, OSS, remanencie i skrzynce, mają krótki podpis, a pełna reguła jest w podpowiedzi.
+- Terminarz: tytuł okresu w pliku ICS stoi w cudzysłowie, a UID wpisów zostaje bez zmian, więc ponowny eksport aktualizuje te same wpisy.
+- Baner nieustalonego statusu VAT firmy i spółki podaje, co uzupełnić: w spółce kartotekę statusu VAT, w firmie profil albo pozycje Skrzynki pracy.
+
 ### Naprawione
 
+- Konfiguracja: brak `[sciezki] baza_danych` albo `[firma] nip` zatrzymuje start z nazwą klucza i pliku; wcześniej ekran pokazywał to jak awarię bazy.
+- Propozycje reguł zakupu: błędny `[kpir] prog_reguly_zakupu` w config.toml nie zatrzymuje okna faktur zakupu, a nagłówek propozycji, `kpir reguly-zakupu lista` i potwierdzenie księgowania podają powód wyłączenia.
+- Menu boczne: pozycja, której nazwa się nie mieści, ma podpowiedź z pełną nazwą, a menu przewija się do otwartego ekranu, także gdy otwarto go przyciskiem z innego ekranu.
 - Skrzynka pracy: zdanie o liczbie pozycji odmienia się po polsku („22 pozycje czekają”, „25 pozycji czeka”), waga pokazuje się jako „Wysoka”, „Średnia” albo „Niska” zgodnie z rodzajem słowa „waga”, a nazwa okresu w zdaniach stoi w cudzysłowie.
 - Bank: liczba pozycji do przejrzenia i liczba propozycji odmieniają się po polsku („22 pozycje czekają”, „2 propozycje czekają”).
 
