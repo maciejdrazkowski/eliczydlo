@@ -20,11 +20,15 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.place import zasilki as place_zasilki
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20, mężczyzna
+PESEL_MLODY = "05261500209"  # 2005-06-15, kobieta: w listopadzie 2027 r. 22 lata, do 26. roku życia (pkt 148)
 
 KOLUMNY_POZYCJI = (
     "brutto",
@@ -707,3 +711,144 @@ def test_odmowa_symulacji_nie_podaje_drogi_z_poleceniami(tmp_path, conn, konteks
     assert "przeliczenie odmawia" in nie_wchodzi.powod
     assert nie_wchodzi.droga_reczna == uslugi_place.DROGA_PO_ODMOWIE
     assert "pozycja-usun" not in nie_wchodzi.droga_reczna
+
+
+# --- przeliczenie bez zmiany danych przy cechach z 2027 r.: zwolnienia i zasiłek ----------------------------
+
+
+@pytest.fixture
+def jdg_2027(tmp_path):
+    """Działalność od 2027 r. z remanentem. Listy 2027 wymagają stawek FP, FS i FGŚP z 2027 (`rejestr_stawek_2027`)."""
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa JDG", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2027, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "zus": {"platnik_pobiera_wynagrodzenie": False},
+        },
+    )
+    polaczenie = db.polacz(tmp_path / "jdg.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+    # Zapis remanentu ustawia `sqlite3.Row`; testy porównują krotki.
+    polaczenie.row_factory = None
+    yield cfg, polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def rejestr_stawek_2027(monkeypatch):
+    """Dokłada stawki FP, FS i FGŚP od 1.01.2027 (wartości z 2026, tylko na potrzeby testu)."""
+    kopie = tuple(
+        dataclasses.replace(regula, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None)
+        for regula in rejestr_regul.REGULY
+        if regula.klucz in (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA, rejestr_regul.FGSP_STAWKA)
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + kopie)
+
+
+def _lista_2027(cfg, conn, kontekst, *, miesiac: str, data_wyplaty: str, numer: str) -> int:
+    return uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst=miesiac,
+        data_wyplaty_tekst=data_wyplaty,
+        numer_tekst=numer,
+    )
+
+
+def _pusty_plan_bez_zmian(plan, pozycja_id: int) -> None:
+    """Plan bez zmian: nic do zmiany, nic poza planem, a jedyna pozycja listy jest w `bez_zmian`."""
+    assert plan.zmiany == ()
+    assert plan.nie_wchodza == ()
+    assert [b.pozycja_id for b in plan.bez_zmian] == [pozycja_id]
+
+
+def test_przeliczenie_zwolnienia_152_154_bez_zmiany_daje_pusty_plan(jdg_2027, kontekst, rejestr_stawek_2027):
+    """Powrót z zagranicy (pkt 152), rok pierwszy 2027, wypłata 9000 zł w lutowej liście (wypłata 10.03.2027).
+    Ręcznie: limit łączny 85 528 zł nie jest wyczerpany, więc cała wypłata 9000 zł jest zwolniona z pkt 152–154."""
+    cfg, conn = jdg_2027
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, od="2027-01-01")
+    uslugi_place.ustaw_zwolnienie_art21(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa,
+        rodzaj="powrot_152",
+        data_tekst="2027-01-05",
+        rok_od_tekst="2027",
+    )
+    lista = _lista_2027(cfg, conn, kontekst, miesiac="2027-02", data_wyplaty="2027-03-10", numer="2/2027")
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="9000"
+    ).id
+
+    zwolniony_152 = conn.execute(
+        "SELECT zwolniony_152_154 FROM pozycja_listy_plac WHERE id = ?", (pozycja,)
+    ).fetchone()[0]
+    assert Decimal(zwolniony_152) == Decimal("9000")
+
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _pusty_plan_bez_zmian(plan, pozycja)
+
+
+def test_przeliczenie_zwolnienia_148_bez_zmiany_daje_pusty_plan(jdg_2027, kontekst, rejestr_stawek_2027):
+    """Osoba z 2005 r. w listopadzie 2027 r. ma 22 lata, więc pkt 148 zwalnia wynagrodzenie bez oświadczenia.
+    Wypłata 8000 zł (wypłata 10.12.2027) mieści się w limicie 85 528 zł: ręcznie zwolnione 8000 zł, opodatkowane 0 zł."""
+    cfg, conn = jdg_2027
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_MLODY, od="2027-01-01")
+    lista = _lista_2027(cfg, conn, kontekst, miesiac="2027-11", data_wyplaty="2027-12-10", numer="11/2027")
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="8000"
+    ).id
+
+    zwolniony_148 = conn.execute(
+        "SELECT zwolniony_art21 FROM pozycja_listy_plac WHERE id = ?", (pozycja,)
+    ).fetchone()[0]
+    assert Decimal(zwolniony_148) == Decimal("8000")
+
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _pusty_plan_bez_zmian(plan, pozycja)
+
+
+def test_przeliczenie_zasilku_chorobowego_bez_zmiany_daje_pusty_plan(
+    jdg_2027, kontekst, rejestr_stawek_2027, monkeypatch
+):
+    """Zasiłek chorobowy (313) płatnika w listopadzie 2027 r., wypłacony przez płatnika. Ręcznie: 313 to 80 % podstawy,
+    0,8 × 4000 zł = 3200 zł. Podstawę i wypłatę płatnika ustala test, tak jak w `test_place_zwolnienie_mlodych`."""
+    cfg, conn = jdg_2027
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, od="2027-01-01")
+    monkeypatch.setattr(place_zasilki, "platnik_wyplaca_zasilki", lambda liczba, **kwargs: True)
+    monkeypatch.setattr(uslugi_place, "_podstawa_zasilku", lambda *args, **kwargs: Decimal("4000.00"))
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa,
+        miesiac_naleznosci="2027-11",
+        kod_swiadczenia="313",
+        okres_od_tekst="2027-11-01",
+        okres_do_tekst="2027-11-30",
+        pobiera_wynagrodzenie=False,
+        przyczyna_100="brak",
+    )
+    lista = _lista_2027(cfg, conn, kontekst, miesiac="2027-11", data_wyplaty="2027-12-10", numer="11/2027")
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="0"
+    ).id
+
+    zasilek = conn.execute(
+        "SELECT zasilek_platnika FROM pozycja_listy_plac WHERE id = ?", (pozycja,)
+    ).fetchone()[0]
+    assert Decimal(zasilek) == Decimal("3200")
+
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _pusty_plan_bez_zmian(plan, pozycja)
