@@ -39,11 +39,14 @@ def forma_prawna() -> str:
 
 @pytest.fixture(autouse=True)
 def _nazwa_skrocona_spolki(podmiot_web: Path) -> None:
-    """Spółka bierze nazwę skróconą płatnika z `[zus]`; bez niej DRA nie powstaje (odmowa).
-    Tak jak `test_place_wplaty.py` dopisujemy sekcję na końcu configu."""
+    """Spółka bierze nazwę skróconą płatnika z `[zus]`; bez niej DRA nie powstaje (odmowa). Płatnik wypłaca zasiłki
+    powyżej 20 ubezpieczonych, więc `platnik_pobiera_wynagrodzenie` musi być ustawione: pomocnik zasiłku liczy z niego
+    wynagrodzenie płatnika 0,1 %. Tak jak `test_place_wplaty.py` dopisujemy sekcję na końcu configu."""
     tekst = podmiot_web.read_bytes().decode("utf-8")
     assert "[zus]" not in tekst
-    tekst += f'\n[zus]\nnazwa_skrocona_platnika = "{NAZWA_SKROCONA}"\n'
+    tekst += (
+        f'\n[zus]\nnazwa_skrocona_platnika = "{NAZWA_SKROCONA}"\nplatnik_pobiera_wynagrodzenie = true\n'
+    )
     podmiot_web.write_bytes(tekst.encode("utf-8"))
 
 

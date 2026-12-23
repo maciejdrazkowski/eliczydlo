@@ -2241,7 +2241,8 @@ def _zasilek_za_caly_listopad(cfg, conn, kontekst, umowa_id: int) -> int:
     zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg, conn, kontekst=kontekst, **_zasilek(umowa_id, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
     ).id
-    assert conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchall() == [("3451.60",)]
+    # Wiersze jako krotki: połączenie może mieć `row_factory = sqlite3.Row`, a Row nie jest równy krotce.
+    assert [tuple(w) for w in conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchall()] == [("3451.60",)]
     return zasilek_id
 
 
