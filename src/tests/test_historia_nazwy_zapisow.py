@@ -43,6 +43,13 @@ NIEJAWNE_OPERACJE: dict[tuple[str, str], tuple[str, ...]] = {
     ("uslugi/mail.py", "_zapisz_nieudana"): ("faktura_email_wyslana.nieudana", "podsumowanie_email_wyslane.nieudana"),
     ("uslugi/mail.py", "wyslij_wiadomosc"): (
         "faktura_email_wyslana", "faktura_email_wyslana.proba", "podsumowanie_email_wyslane", "podsumowanie_email_wyslane.proba"),
+    ("rejestr_vat/przemieszczenia.py", "_anuluj_wiersz"): (
+        "rejestr_vat.przemieszczenie.anulowanie", "rejestr_vat.call_off.anulowanie", "rejestr_vat.call_off_zdarzenie.anulowanie"),
+    ("uslugi/backup.py", "_odtworz_i_zapisz"): ("backup_testuj_odtworzenie", "backup_testuj_odtworzenie.nieudana"),
+    ("uslugi/ustawienia.py", "zapisz_srodowisko_jednorazowe"): ("ksef_srodowisko_jednorazowe", "jpk_srodowisko_jednorazowe"),
+    ("uslugi/zdarzenia_podmiotu.py", "zapisz_zdarzenie"): (
+        "podmiot.zdarzenie.wpis_krs", "podmiot.zdarzenie.zbycie_udzialow", "podmiot.zdarzenie.zmiana_krs",
+        "podmiot.zdarzenie.umowa_spolki", "podmiot.zdarzenie.uchwala_zatwierdzenia", "podmiot.zdarzenie.wykreslenie"),
 }
 
 #: Te same miejsca dla encji.
@@ -57,6 +64,10 @@ NIEJAWNE_ENCJE: dict[tuple[str, str], tuple[str, ...]] = {
     ("uslugi/ordynacja.py", "uniewaznij_wpis"): ("pelnomocnictwo", "interpretacja_indywidualna", "pismo_organu", "mdr_informacja"),
     ("uslugi/place.py", "_zapisz_deklaracje"): ("pit4r", "pit8ar"),
     ("uslugi/mail.py", "_zapisz_nieudana"): ("mail", "faktura_sprzedazy"),
+    ("rejestr_vat/przemieszczenia.py", "_anuluj_wiersz"): ("rejestr_vat_przemieszczenie", "rejestr_vat_call_off", "rejestr_vat_call_off_zdarzenie"),
+    ("uslugi/przeniesienie.py", "przepisz_sciezki"): (
+        "faktura_zakupu", "remanent", "faktura_sprzedazy", "jpk_v7m_deklaracja", "jpk_v7m_wysylka", "dokument", "zlozenie",
+        "jpk_v7k_deklaracja", "jpk_v7k_wysylka", "faktura_import", "vat_ue_informacja", "plik_oczekujacy", "wspolnik_zgloszenie"),
 }
 
 
