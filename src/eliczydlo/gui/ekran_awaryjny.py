@@ -51,7 +51,7 @@ from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
 _KROKI_ODTWORZENIA = """Baza (dane/eliczydlo.db) jest źródłem prawdy OPERACYJNEJ, ale nie
 jedynym: program po każdej zmianie zrzuca stan do plików
-tekstowych w dane/eksport/ i to one wchodzą do gita. Kroki odtworzenia:
+tekstowych w dane/eksport/. Kroki odtworzenia:
 
 1. Zamknij tę aplikację i CLI (`python -m eliczydlo`), jeśli działają.
 2. Sprawdź, czy plik dane/eliczydlo.db w ogóle istnieje i czy jego
@@ -75,6 +75,18 @@ tekstowych w dane/eksport/ i to one wchodzą do gita. Kroki odtworzenia:
    ELICZYDLO_ZALOZ_NOWA_BAZE_MIMO_SLADOW=1 tylko przy tym jednym uruchomieniu.
 6. Po naprawie sprawdź stan księgi na Pulpicie (CLI: `kpir status`)
    przed dalszą pracą.
+"""
+
+
+_KROKI_PIERWSZEGO_STARTU = """Bez config.toml program nie wie, która firma i która baza mają być otwarte.
+Zacznij od jednej z dróg powyżej:
+
+1. „Załóż nowy podmiot…”: formularz pyta o formę prawną (JDG, spółka z o.o.
+   albo spółka cywilna), NIP, nazwę i datę rozpoczęcia działalności. Żadne pole
+   nie ma wartości domyślnej. Potem program wypisze pola do uzupełnienia w
+   config.toml i czynności, których nie wykona za ciebie.
+2. „Wskaż istniejący config.toml…”: użyj pliku przeniesionego z innego
+   komputera razem z katalogiem danych.
 """
 
 
@@ -103,12 +115,48 @@ _OPISY_FORM = {
 }
 
 
+#: Kody odmowy `core.config.wczytaj`, gdy plik ustawień NIE ISTNIEJE. Zepsuty plik
+#: (`konfiguracja.zly_toml`) i inne odmowy configu idą dotychczasową drogą.
+_KODY_BRAKU_USTAWIEN = frozenset(
+    {"konfiguracja.brak_pliku", "konfiguracja.plik_config_nie_istnieje"}
+)
+
+
+def _brak_ustawien(wyjatek: BaseException) -> bool:
+    return isinstance(wyjatek, KonfiguracjaError) and wyjatek.kod in _KODY_BRAKU_USTAWIEN
+
+
+def _naglowek_startu(wyjatek: BaseException) -> str:
+    if isinstance(wyjatek, OknoError):
+        return "Aplikacja nie może wystartować — brak kopii ksiąg z serwera."
+    if _brak_ustawien(wyjatek):
+        return "Aplikacja nie może wystartować — program nie ma jeszcze ustawień."
+    return "Aplikacja nie może wystartować — baza danych jest niedostępna."
+
+
+def _kroki_startu(wyjatek: BaseException) -> tuple[str, str]:
+    """Etykieta i treść kroków pod opisem. Brak configu i niedostępna baza to dwie
+    różne sytuacje, więc dwie różne procedury."""
+    if isinstance(wyjatek, OknoError):
+        return "Co sprawdzić:", _KROKI_PRACY_ZDALNEJ
+    if _brak_ustawien(wyjatek):
+        return "Jak zacząć:", _KROKI_PIERWSZEGO_STARTU
+    return "Kroki odtworzenia:", _KROKI_ODTWORZENIA
+
+
 def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
     if isinstance(wyjatek, OknoError):
         return (
             "Okno pracuje na kopii ksiąg z serwera i nie mogło jej przygotować: "
             "bez połączenia nie ma z czego czytać.\n\n"
             f"Szczegóły: {wyjatek}"
+        )
+    if _brak_ustawien(wyjatek):
+        return (
+            "Program nie znalazł pliku config.toml, więc nie wie jeszcze, która "
+            "firma i jaka baza mają być otwarte. Plik powstaje przy założeniu "
+            "podmiotu albo wskazuje się istniejący."
+            f"\n\nSzczegóły: {wyjatek}"
         )
     if isinstance(wyjatek, KonfiguracjaError):
         return (
@@ -263,7 +311,9 @@ class EkranAwaryjny(QWidget):
 
     def __init__(self, wyjatek: BaseException, sciezka_log=None, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Baza danych niedostępna")
+        self.setWindowTitle(
+            "Brak ustawień programu" if _brak_ustawien(wyjatek) else "Baza danych niedostępna"
+        )
 
         # Jeden z czterech kanonicznych stanów `powloka.PustyStan`
         # (`STAN_ZABLOKOWANE`, ilustracja `awaria-odzyskiwanie`) —
@@ -272,15 +322,10 @@ class EkranAwaryjny(QWidget):
         # odtworzenia zostają OSOBNYM `QTextEdit` niżej (nie w `punkty`
         # tej klasy) — to wielozdaniowa, numerowana procedura, nie
         # jednoakapitowe wypunktowanie, jakie `PustyStan` zna.
-        zdalny = isinstance(wyjatek, OknoError)
         self._stan_awarii = powloka.PustyStan(
             powloka.STAN_ZABLOKOWANE,
             "awaria-odzyskiwanie",
-            naglowek=(
-                "Aplikacja nie może wystartować — brak kopii ksiąg z serwera."
-                if zdalny
-                else "Aplikacja nie może wystartować — baza danych jest niedostępna."
-            ),
+            naglowek=_naglowek_startu(wyjatek),
             opis=_rozpoznaj_przyczyne(wyjatek),
         )
         # `PustyStan` miesza `QHBoxLayout` (ilustracja + kolumna tekstu) z
@@ -299,15 +344,16 @@ class EkranAwaryjny(QWidget):
         # tutaj, gdzie jeszcze nie jest.
         self._stan_awarii.setMinimumHeight(self._stan_awarii.sizeHint().height())
 
+        etykieta_krokow, tekst_krokow = _kroki_startu(wyjatek)
         kroki = QTextEdit()
         kroki.setReadOnly(True)
-        kroki.setPlainText(_KROKI_PRACY_ZDALNEJ if zdalny else _KROKI_ODTWORZENIA)
+        kroki.setPlainText(tekst_krokow)
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._stan_awarii)
         if isinstance(wyjatek, KonfiguracjaError):
             self._dodaj_drogi_pierwszego_uruchomienia(uklad)
-        uklad.addWidget(QLabel("Co sprawdzić:" if zdalny else "Kroki odtworzenia:"))
+        uklad.addWidget(QLabel(etykieta_krokow))
         uklad.addWidget(kroki)
 
         if sciezka_log is not None:
