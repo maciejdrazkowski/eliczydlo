@@ -2341,7 +2341,7 @@ def _kwoty_vat_wg_metody(
             Decimal("0"),
             Decimal("0"),
             Decimal("0"),
-            podatki_profil.TEKST_VAT_NIE_DOTYCZY,
+            uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg),
         )
     # Po utracie zwolnienia deklaracją miesiąca jest JPK_V7M, więc metoda kwartalna z profilu nie obowiązuje.
     metoda = False if utrata else podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
@@ -2984,7 +2984,7 @@ def _pozycja_jpk(
                 EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
             ),
             mozna_wyslac=False,
-            powod_odmowy=tekst_vat_utrata(cfg) if utrata else podatki_profil.TEKST_VAT_NIE_DOTYCZY,
+            powod_odmowy=tekst_vat_utrata(cfg) if utrata else uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg),
         )
     if metoda is None:
         return PozycjaWysylki(
@@ -3284,7 +3284,7 @@ def _informacja_vat(
     if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
         if _vat_utracony_w_miesiacu(cfg, conn, okres):
             return (tekst_vat_utrata(cfg),)
-        return (podatki_profil.TEKST_VAT_NIE_DOTYCZY,)
+        return (uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg),)
     if podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is not True:
         return ()
     rok = int(okres[:4])

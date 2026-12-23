@@ -36,6 +36,7 @@ from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import przelew_qr as format_qr
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
@@ -305,7 +306,7 @@ def generuj(
         and podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False
     ):
         raise PodatkiError(
-            f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} Za {okres} nie ma czego "
+            f"{uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg)} Za {okres} nie ma czego "
             "przelewać — kod QR nie powstanie.",
             kod="przelew_qr.vat_nie_dotyczy",
         )

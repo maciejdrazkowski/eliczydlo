@@ -109,6 +109,7 @@ from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.kursy import nbp as kursy_nbp
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.ksiegi.dekretacja import KwotyDokumentu, SchematDekretu
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
@@ -258,6 +259,14 @@ def prowadzi_ksiegi_handlowe(cfg: Konfiguracja) -> bool:
             "wpis do księgi, której ona nie prowadzi.", kod="konfiguracja.forma_prawna_nieznana"
         )
     return RODZAJ_KSIEGI[wartosc] == RODZAJ_KSIEGI_DEKRETOWANEJ
+
+
+def tekst_vat_nie_dotyczy(cfg: Konfiguracja) -> str:
+    """Zdanie „VAT nie dotyczy”: spółka czyta o swojej kartotece statusu VAT, firma o profilu podatkowym,
+    bo każda z nich poprawia status w innym miejscu."""
+    if prowadzi_ksiegi_handlowe(cfg):
+        return podatki_profil.TEKST_VAT_NIE_DOTYCZY_SPOLKI
+    return podatki_profil.TEKST_VAT_NIE_DOTYCZY
 
 
 def wymagaj_terminu_platnosci(termin: date | None) -> date:

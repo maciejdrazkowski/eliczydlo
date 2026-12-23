@@ -44,7 +44,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.ksiegi import osoba
-from eliczydlo.bledy import KonfiguracjaError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -1485,6 +1485,32 @@ def test_utrata_zwolnienia_z_vat_nie_jest_vat_nie_dotyczy(spolka, monkeypatch) -
     jpk = uslugi_rozliczenie._pozycja_jpk(spolka.conn, spolka.cfg, "2026-08")
     assert jpk.podpis == "VAT należny: utrata zwolnienia"
     assert jpk.powod_odmowy == tekst
+
+
+def test_vat_nie_dotyczy_spolki_wskazuje_kartoteke_a_nie_profil(spolka, monkeypatch) -> None:
+    """Spółka zwolniona z VAT: Płatności, wiersz JPK, przelew i obie odmowy JPK wskazują kartotekę statusu VAT spółki.
+    Profilu podatkowego spółka nie ma, więc zdanie o nim odsyłałoby do miejsca, którego nie zobaczy.
+
+    MUTACJA-DOWOD: `TEKST_VAT_NIE_DOTYCZY` w dowolnym z tych miejsc daje zdanie o profilu i test jest czerwony."""
+    from eliczydlo.uslugi import przelew_qr
+    from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu", lambda *a, **k: False)
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu_z_powodem", lambda *a, **k: (False, None))
+    monkeypatch.setattr(uslugi_zwolnienie_vat, "status_vat_na_dzien", lambda *a, **k: "zwolniony")
+    tekst = podatki_profil.TEKST_VAT_NIE_DOTYCZY_SPOLKI
+    assert "kartoteka statusu VAT spółki" in tekst
+    assert "profil" not in tekst.lower()
+
+    assert uslugi_rozliczenie._informacja_vat(spolka.conn, spolka.cfg, "2026-08") == (tekst,)
+    assert uslugi_rozliczenie._pozycja_jpk(spolka.conn, spolka.cfg, "2026-08").powod_odmowy == tekst
+    with pytest.raises(PodatkiError) as przelew:
+        przelew_qr.generuj(spolka.cfg, spolka.conn, "2026-08", wplaty.RODZAJ_VAT, kontekst=kontekst_testowy())
+    assert str(przelew.value).startswith(tekst)
+    for wymagaj in (uslugi_jpk._wymagaj_metody_miesiecznej, uslugi_jpk._wymagaj_metody_kwartalnej):
+        with pytest.raises(VatJpkError) as odmowa:
+            wymagaj(spolka.conn, spolka.cfg, "2026-08")
+        assert str(odmowa.value).startswith(tekst)
 
 
 def test_zamkniecie_okresu_odmawia_przy_otwartej_probie_ksef(spolka) -> None:

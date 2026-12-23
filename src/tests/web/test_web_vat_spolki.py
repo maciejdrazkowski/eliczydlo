@@ -19,6 +19,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import profil as podatki_profil
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import TOKEN
 
@@ -252,21 +253,38 @@ def test_strona_spolki_bez_kartoteki_pokazuje_rade_z_kartoteki(spolka_czynna_bez
     odp = klient.get("/vat-jpk", params={"okres": "2026-03"})
 
     assert odp.status_code == 200
-    assert "Metoda rozliczenia VAT nieznana (brak kartoteki statusu VAT spółki obejmującej cały okres)" in odp.text
+    assert "Metoda rozliczenia VAT nieznana: kartoteka statusu VAT spółki nie rozstrzyga metody JPK za wybrany okres" in odp.text
     assert "vat-spolki ustal" in odp.text
     assert "profil podatkowy" not in odp.text
 
 
-def test_strona_spolki_z_metoda_za_okres_nie_pokazuje_rady(klient, csrf_sesji):
-    """Kartoteka z metodą miesięczną obejmuje okres: strona nie pokazuje braku metody ani rady.
+def test_strona_spolki_z_metoda_za_okres_nie_liczy_rady(klient, csrf_sesji, monkeypatch):
+    """Kartoteka z metodą miesięczną obejmuje okres: strona odpowiada 200, nie pokazuje braku metody i nie liczy rady.
 
-    MUTACJA-DOWOD: `brak_metody` ustawiane bez warunku `stan == "nieznana"` daje komunikat i test jest czerwony."""
+    Rada jest podmieniona na funkcję rzucającą wyjątek, więc test pada, gdy trasa woła ją także przy okresie z metodą.
+    MUTACJA-DOWOD: usunięcie warunku `stan == "nieznana"` przed `brak_metody` w `web/trasy/vat_jpk.py` zaczerwienia ten test."""
     assert _post(klient, csrf_sesji).status_code == 200
 
+    def rada_nie_powinna_byc_liczona(*args, **kwargs):
+        raise AssertionError("rada braku metody policzona za okres z metodą")
+
+    monkeypatch.setattr(polecenia, "rada_braku_metody_spolki", rada_nie_powinna_byc_liczona)
     odp = klient.get("/vat-jpk", params={"okres": "2026-03"})
 
     assert odp.status_code == 200
     assert "Metoda rozliczenia VAT nieznana" not in odp.text
+
+
+def test_strona_spolki_bez_vat_mowi_o_kartotece_a_nie_o_profilu(klient, csrf_sesji):
+    """Spółka niezarejestrowana w VAT: zdanie „VAT nie dotyczy” wskazuje kartotekę statusu VAT spółki, a profilu
+    podatkowego spółka nie ma.
+
+    MUTACJA-DOWOD: `tekst_vat_nie_dotyczy` zwracające `TEKST_VAT_NIE_DOTYCZY` także dla spółki daje zdanie o profilu i test jest czerwony."""
+    odp = klient.get("/vat-jpk", params={"okres": "2026-03"})
+
+    assert odp.status_code == 200
+    assert podatki_profil.TEKST_VAT_NIE_DOTYCZY_SPOLKI in odp.text
+    assert "profil podatkowy" not in odp.text
 
 
 @pytest.mark.parametrize("okres", ["2026-13", "2026-00", "rok-miesiac"])

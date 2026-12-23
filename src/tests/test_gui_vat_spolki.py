@@ -24,6 +24,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import inicjacja
 from PySide6.QtWidgets import QWidget
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
@@ -98,11 +99,29 @@ def test_spolka_bez_wpisu_vat_dostaje_kartoteke_z_tego_ekranu(qtbot, tmp_path, p
     ekran._ustaw_metode(None)
 
     tekst = ekran._etykieta_status_vat.text()
-    assert "nie może rozstrzygnąć metody JPK" in tekst
-    assert "Kartoteka statusu VAT spółki" in tekst
+    assert "Kartoteka statusu VAT spółki nie rozstrzyga metody JPK za wybrany okres" in tekst
+    assert "CO UZUPEŁNIĆ: zapisz wpis czynnego podatnika" in tekst
+    assert "Popraw wpis od tej daty" in tekst
     assert "Status VAT spółki jest nieustalony" in tekst
     assert "Profile podatkowe" not in tekst and "przekroczenia limitu" not in tekst
     assert "kartoteka statusu VAT spółki" in ekran._przycisk_generuj_v7m.toolTip()
+
+
+def test_spolka_bez_vat_dostaje_zdanie_o_kartotece_bez_profilu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """VAT nie dotyczy spółki: zdanie wskazuje kartotekę statusu VAT spółki, a profilu podatkowego spółka nie ma.
+
+    MUTACJA-DOWOD: przywrócenie `_NIE_DOTYCZY_HTML` w gałęzi `nie_dotyczy` daje zdanie o profilu i test jest czerwony."""
+    cfg, sciezka_bazy = _podmiot(tmp_path, "sp_zoo")
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    ekran = EkranVatJpk(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
+
+    ekran._ustaw_metode("nie_dotyczy")
+
+    tekst = ekran._etykieta_status_vat.text()
+    assert podatki_profil.TEKST_VAT_NIE_DOTYCZY_SPOLKI in tekst
+    assert "profil" not in tekst.lower()
 
 
 def test_zapis_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
@@ -291,7 +310,6 @@ def test_metoda_nieznana_w_oknie_spolki_wskazuje_panel_kartoteki(
     kontener = QWidget()
     qtbot.addWidget(kontener)
     ekran = EkranVatJpk(cfg, watek, _stan(), kontener)
-    qtbot.addWidget(ekran)
     qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
 
     ekran._pole_okres.setText("2026-03")
