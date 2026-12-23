@@ -18,6 +18,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui.dialogi_vat_spolki import PanelKartotekiVatSpolki
 from eliczydlo.gui.screens.podatki import EkranPodatki
+from eliczydlo.gui.screens import vat_jpk as ekran_vat_jpk
 from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -276,3 +277,39 @@ def test_selektory_roku_vat_i_podatkow_zaczynaja_sie_od_roku_rozpoczecia_firmy(
         assert selektor.minimum() == 2018, "dolna granica nie zna roku rozpoczęcia firmy"
         selektor.setValue(2018)
         assert selektor.value() == 2018
+
+
+def test_metoda_nieznana_w_oknie_spolki_wskazuje_panel_kartoteki(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """„Generuj JPK” bez metody za okres pokazuje komunikat „Metoda JPK nieznana”, który odsyła do panelu kartoteki
+    statusu VAT spółki na tym samym ekranie. Spółka nie ma ekranu „Profile podatkowe”, więc słowo „profil” tu nie wraca.
+
+    MUTACJA-DOWOD: powrót do komunikatu firmy (`profil`) w `_brak_metody_okno` daje tekst z profilem i test jest czerwony."""
+    cfg, sciezka_bazy = _podmiot(tmp_path, "sp_zoo")
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    kontener = QWidget()
+    qtbot.addWidget(kontener)
+    ekran = EkranVatJpk(cfg, watek, _stan(), kontener)
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
+
+    ekran._pole_okres.setText("2026-03")
+    ekran._ustaw_metode(None)
+
+    komunikaty = []
+
+    class _PodmienionyQMessageBox:
+        @staticmethod
+        def warning(rodzic, tytul, tekst):
+            komunikaty.append((rodzic, tytul, tekst))
+
+    monkeypatch.setattr(ekran_vat_jpk, "QMessageBox", _PodmienionyQMessageBox)
+    ekran._generuj_v7m()
+
+    assert len(komunikaty) == 1
+    rodzic, tytul, tekst = komunikaty[0]
+    assert rodzic is ekran
+    assert tytul == "Metoda JPK nieznana"
+    assert "Kartoteka statusu VAT spółki" in tekst
+    assert "profil" not in tekst.lower()

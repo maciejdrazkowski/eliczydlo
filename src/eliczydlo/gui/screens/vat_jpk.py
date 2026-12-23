@@ -155,6 +155,7 @@ _BRAK_METODY_SPOLKI_HTML = (
     "ekranie, wpis czynnego podatnika obejmujący ten okres."
 )
 
+
 def _brak_metody_okno(cfg: Konfiguracja) -> str:
     """Komunikat przycisku, gdy metody JPK za wybrany okres nie ma. Spółka wskazuje panel kartoteki na tym ekranie,
     firma swój profil podatkowy."""

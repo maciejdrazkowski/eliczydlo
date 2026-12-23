@@ -470,7 +470,7 @@ def test_vat_przekroczenie_bez_profilu_przy_czynnym_w_config_to_nieznany(tmp_pat
     assert vat.uzycie is None and vat.prog is None
     # To samo zdanie co wspólny typ, nie parafraza: jedno źródło tekstu dla
     # skrzynki, osi i podsumowania.
-    assert vat.powod == licznik.zdanie(spolka=False)
+    assert vat.powod == licznik.zdanie(spolka=False, status_w_configu=True)
     assert "program nie orzeka o utracie" in (vat.powod or "")
 
 

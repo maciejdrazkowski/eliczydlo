@@ -48,6 +48,7 @@ from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.faktury import wystaw as faktury_wystaw
@@ -394,7 +395,7 @@ def _wymagaj_metody_kasowej_jpk(
             ) from blad
         return
     zdanie = podatki_profil.komunikat_metody_kasowej(conn, metoda)
-    if metoda is None and cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+    if metoda is None and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         # Spółka: brak odpowiedzi o metodę kasową jest w kartotece, a rada podaje polecenie z datami wpisu,
         # które uzupełnia obie odpowiedzi naraz (zdanie profilu ma tylko symbole do podstawienia).
         zdanie = _co_uzupelnic(conn, cfg, f"JPK_{nazwa}", okres, kwartalna=nazwa == "V7K").rstrip("\n")
@@ -458,28 +459,28 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, cfg: Konfiguracja, ok
 def _miejsce_metody_jpk(cfg: Konfiguracja) -> str:
     """Ekran, na którym podmiot uzupełnia częstotliwość JPK i metodę kasową. Spółka z o.o. ma je
     w kartotece statusu VAT spółki (`uslugi.vat_spolki`), a JDG w profilu podatkowym."""
-    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return "kartoteka statusu VAT spółki (CLI `vat-spolki ustal`, ekran „VAT i JPK”)"
     return "ekran kartoteki „Profile podatkowe”"
 
 
 def _brak_obejmujacego(cfg: Konfiguracja, okres: str) -> str:
     """Początek odmowy, gdy żadne źródło nie rozstrzyga metody za `okres`: firma ma profil, spółka kartotekę statusu VAT."""
-    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return f"Brak kartoteki statusu VAT spółki obejmującej cały okres {okres}"
     return f"Brak profilu podatkowego obejmującego cały okres {okres}"
 
 
 def _zrodlo_dla_okresu(cfg: Konfiguracja, okres: str) -> str:
     """Podmiot źródła metody w odmowie o niezgodności rodzaju pliku z metodą: spółka kartoteka, firma profil."""
-    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return f"Kartoteka statusu VAT spółki dla okresu {okres}"
     return f"Profil podatkowy dla okresu {okres}"
 
 
 def _nie_rozstrzyga(cfg: Konfiguracja) -> str:
     """Powód, gdy źródło statusu VAT nie rozstrzyga okresu, a generator nie ma własnego powodu."""
-    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return "kartoteka statusu VAT spółki nie rozstrzyga statusu VAT tego okresu"
     return "profil nie rozstrzyga statusu VAT tego okresu"
 
@@ -489,7 +490,7 @@ def _co_uzupelnic(
 ) -> str:
     """Zdanie „CO UZUPEŁNIĆ” odmowy JPK za `nazwa` (V7M albo V7K). Spółka dostaje radę z kartoteki statusu VAT
     (`uslugi.vat_spolki.rada_metody_jpk`), bo nie ma profilu podatkowego; JDG wskazuje swój profil."""
-    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         pierwszy, ostatni = uslugi_vat_spolki.zakres_jpk(
             okres, kwartalna=kwartalna, od_dzialalnosci=cfg.data_rozpoczecia
         )
@@ -510,7 +511,7 @@ def _rada_braku_wpisu(
 ) -> str:
     """Rada dla spółki, gdy kartoteka nie obejmuje okresu, a dane nie dają powodu (art. 89a i 89b nie wchodzą). Samo zdanie
     odmowy nie mówi, który wpis dodać. JDG dostaje tylko zdanie odmowy, bo tekst firmy zostaje bez zmian."""
-    if powod or cfg.rodzaj_ksiegi != "ksiegi_handlowe":
+    if powod or not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ""
     return "\n" + _co_uzupelnic(conn, cfg, nazwa, okres, kwartalna=kwartalna)
 

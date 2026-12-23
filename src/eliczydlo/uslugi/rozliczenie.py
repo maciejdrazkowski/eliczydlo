@@ -3213,7 +3213,7 @@ def _termin_wplaty_vat_kwartalnej(rok: int, koniec_kwartalu: int) -> date:
 TEKST_VAT_UTRATA = (
     "VAT należny: w tym miesiącu zwolnienie z VAT straciło moc (art. 113 ust. 5 ustawy o VAT, "
     "Dz.U. 2026 poz. 1263). Trzeba złożyć VAT-R i uzupełnić profil podatkowy (czynny, metoda "
-    "miedęczna), żeby program wygenerował JPK_V7M za ten miesiąc."
+    "miesięczna), żeby program wygenerował JPK_V7M za ten miesiąc."
 )
 #: To samo zdanie dla spółki: nie ma profilu podatkowego, a status VAT i metodę trzyma kartoteka statusu VAT spółki.
 _TEKST_VAT_UTRATA_SPOLKI = (

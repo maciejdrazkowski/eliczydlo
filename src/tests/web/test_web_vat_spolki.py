@@ -231,3 +231,47 @@ def test_cli_popraw_zmienia_wiersz_kartoteki(podmiot_web, capsys):
     capsys.readouterr()
     assert _cli(podmiot_web, "vat-spolki", "lista") == 0
     assert capsys.readouterr().out.splitlines()[0] == "2026-01-01 — nadal: zwolniony, JPK —, metoda kasowa: —"
+
+
+@pytest.fixture
+def spolka_czynna_bez_kartoteki(podmiot_web: Path) -> Path:
+    """Config spółki ze statusem „czynny” i bez kartoteki statusu VAT: JPK się należy, a metody nie ma skąd wziąć.
+
+    Z „niezarejestrowany” program mówi „VAT nie dotyczy” i nie ma czego radzić. Config czyta się przy budowie klienta,
+    więc fixture musi stać przed `klient` w argumentach testu."""
+    tekst = podmiot_web.read_text(encoding="utf-8")
+    nowy = tekst.replace('status_vat = "niezarejestrowany"', 'status_vat = "czynny"')
+    assert nowy != tekst
+    podmiot_web.write_text(nowy, encoding="utf-8")
+    return podmiot_web
+
+
+def test_strona_spolki_bez_kartoteki_pokazuje_rade_z_kartoteki(spolka_czynna_bez_kartoteki, klient, csrf_sesji):
+    """Spółka bez kartoteki za miesiąc bez metody: strona odpowiada 200, a wysyłka dostaje radę z kartoteki statusu VAT
+    spółki. Profilu podatkowego spółka nie ma, więc strona go nie wymienia."""
+    odp = klient.get("/vat-jpk", params={"okres": "2026-03"})
+
+    assert odp.status_code == 200
+    assert "Metoda rozliczenia VAT nieznana (brak kartoteki statusu VAT spółki obejmującej cały okres)" in odp.text
+    assert "vat-spolki ustal" in odp.text
+    assert "profil podatkowy" not in odp.text
+
+
+def test_strona_spolki_z_metoda_za_okres_nie_pokazuje_rady(klient, csrf_sesji):
+    """Kartoteka z metodą miesięczną obejmuje okres: strona nie pokazuje braku metody ani rady.
+
+    MUTACJA-DOWOD: `brak_metody` ustawiane bez warunku `stan == "nieznana"` daje komunikat i test jest czerwony."""
+    assert _post(klient, csrf_sesji).status_code == 200
+
+    odp = klient.get("/vat-jpk", params={"okres": "2026-03"})
+
+    assert odp.status_code == 200
+    assert "Metoda rozliczenia VAT nieznana" not in odp.text
+
+
+@pytest.mark.parametrize("okres", ["2026-13", "2026-00", "rok-miesiac"])
+def test_strona_spolki_zly_okres_nie_konczy_sie_bledem_500(klient, csrf_sesji, okres):
+    """Zły okres w zapytaniu to odmowa 400 z komunikatem, nie wyjątek serwera (500)."""
+    odp = klient.get("/vat-jpk", params={"okres": okres})
+
+    assert odp.status_code == 400

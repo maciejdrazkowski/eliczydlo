@@ -20,6 +20,9 @@ from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.jpk import v7k
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
@@ -213,3 +216,71 @@ def test_tekst_firmy_bez_wpisu_zostaje_przy_profilu(jdg):
 
     assert "profil nie rozstrzyga statusu VAT tego okresu" in odmowa
     assert "vat-spolki" not in odmowa
+
+
+def test_utrata_zwolnienia_spolki_bez_kartoteki_wskazuje_kartoteke(spolka, monkeypatch):
+    """Spółka bez kartoteki po utracie zwolnienia (art. 113 ust. 5 ustawy o VAT): wysyłka JPK i płatności mówią o
+    kartotece statusu VAT spółki, nie o profilu. Status z rejestru sprzedaży i dzień dotyczenia VAT podstawia monkeypatch,
+    bo kartoteki w tym stanie nie ma; test sprawdza treść zdań, nie kwotę.
+
+    MUTACJA-DOWOD: powrót do stałego `TEKST_VAT_UTRATA` w `tekst_vat_utrata` daje zdanie o profilu i test jest czerwony."""
+    _, cfg, conn = spolka
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu", lambda *a, **k: False)
+    monkeypatch.setattr(uslugi_zwolnienie_vat, "status_vat_na_dzien", lambda *a, **k: "utrata")
+    okres = "2027-02"
+
+    tekst = uslugi_rozliczenie.tekst_vat_utrata(cfg)
+    assert "kartotekę statusu VAT spółki" in tekst
+    assert "profil" not in tekst.lower()
+
+    pozycja = uslugi_rozliczenie._pozycja_jpk(conn, cfg, okres)
+    assert pozycja.podpis == "VAT należny: utrata zwolnienia"
+    assert pozycja.powod_odmowy == tekst
+    assert uslugi_rozliczenie._informacja_vat(conn, cfg, okres) == (tekst,)
+
+
+def test_utrata_zwolnienia_firmy_bez_profilu_zostaje_przy_profilu(jdg, monkeypatch):
+    """Ta sama sytuacja dla firmy: zdanie o utracie wskazuje profil podatkowy, jak dotad."""
+    cfg, conn = jdg
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu", lambda *a, **k: False)
+    monkeypatch.setattr(uslugi_zwolnienie_vat, "status_vat_na_dzien", lambda *a, **k: "utrata")
+    okres = "2027-02"
+
+    tekst = uslugi_rozliczenie.tekst_vat_utrata(cfg)
+    assert tekst == uslugi_rozliczenie.TEKST_VAT_UTRATA
+    assert "profil podatkowy" in tekst
+
+    pozycja = uslugi_rozliczenie._pozycja_jpk(conn, cfg, okres)
+    assert pozycja.powod_odmowy == tekst
+
+
+def test_brak_metody_spolki_bez_kartoteki_nie_wskazuje_profilu(spolka, monkeypatch):
+    """Spółka bez kartoteki i bez metody JPK: wysyłka dostaje radę z kartoteki, a tytuł przelewu VAT wskazuje kartotekę.
+    Status VAT z rejestru sprzedaży w tytule podstawia monkeypatch (stan bez kartoteki nie ma pewnego odczytu)."""
+    _, cfg, conn = spolka
+    okres = "2027-02"
+
+    pozycja = uslugi_rozliczenie._pozycja_jpk(conn, cfg, okres)
+    assert pozycja.podpis == "Metoda rozliczenia VAT nieznana"
+    assert "Brak kartoteki statusu VAT spółki obejmującej cały okres" in pozycja.powod_odmowy
+    assert "profil" not in pozycja.powod_odmowy.lower()
+
+    monkeypatch.setattr(uslugi_zwolnienie_vat, "status_vat_na_dzien", lambda *a, **k: "czynny")
+    tytul = uslugi_rozliczenie._tytul_przelewu_vat(cfg, conn, okres, NIP_TESTOWY)
+    assert "kartotekę statusu VAT spółki" in tytul
+    assert "profil" not in tytul.lower()
+
+
+def test_brak_metody_firmy_bez_profilu_wskazuje_profil(jdg, monkeypatch):
+    """Firma bez profilu: tytuł przelewu i zdanie odmowy wskazują profil, nie kartotekę spółki."""
+    cfg, conn = jdg
+    monkeypatch.setattr(uslugi_zwolnienie_vat, "status_vat_na_dzien", lambda *a, **k: "czynny")
+    okres = "2027-02"
+
+    tytul = uslugi_rozliczenie._tytul_przelewu_vat(cfg, conn, okres, NIP_TESTOWY)
+    assert "profil podatkowy" in tytul
+    assert "statusu VAT spółki" not in tytul
+
+    zdanie = uslugi_rozliczenie._brak_metody_za_okres(cfg, conn, okres)
+    assert "Brak profilu podatkowego" in zdanie
+    assert "statusu VAT spółki" not in zdanie

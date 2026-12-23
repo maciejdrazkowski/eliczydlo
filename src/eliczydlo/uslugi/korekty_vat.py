@@ -66,6 +66,10 @@ _STAWKI_SPRZEDAZY: tuple[tuple[str, str, str], ...] = (
     ("5", "k_15", "k_16"),
 )
 
+#: Rada, gdy metody JPK (miesięczna albo kwartalna) nie ma. Jeden tekst dla firmy i spółki: funkcje korekt nie dostają
+#: konfiguracji, więc nie rozstrzygają formy podmiotu. Spółka nie ma profilu podatkowego, stąd wzmianka o kartotece.
+_RADA_METODY_JPK = "uzupełnij profil podatkowy, a w spółce kartotekę statusu VAT"
+
 
 @dataclass(frozen=True)
 class TerminVat26:
@@ -779,8 +783,8 @@ def _deklaracja_za(conn: sqlite3.Connection, okres: str) -> tuple[str, str]:
     if kwartalny is None:
         raise NieprawidloweDaneError(
             f"Za {okres} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. "
-            "Od tego zależy koniec okresu rozliczeniowego (art. 89a ust. 3 i 4, art. 89b ust. 1a), więc uzupełnij "
-            "profil podatkowy.",
+            "Od tego zależy koniec okresu rozliczeniowego (art. 89a ust. 3 i 4, art. 89b ust. 1a), "
+            f"więc {_RADA_METODY_JPK}.",
             kod="korekty.brak_metody_jpk",
         )
     if kwartalny:
@@ -814,7 +818,7 @@ def _koniec_90_i_miejsce_k46(conn: sqlite3.Connection, okres_90: str, okres: str
         raise NieprawidloweDaneError(
             f"Za {okres} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. "
             "Od tego zależy, czy korekta art. 89b (K_46) wchodzi w miesiąc 90. dnia czy na koniec kwartału, "
-            "więc uzupełnij profil podatkowy.",
+            f"więc {_RADA_METODY_JPK}.",
             kod="korekty.brak_metody_jpk",
         )
     if kwartalny:
@@ -2077,8 +2081,8 @@ def _ostatni_okres_7c(conn: sqlite3.Connection, rok_oddania: int, miesiac_oddani
     if kwartalny is None:
         raise NieprawidloweDaneError(
             f"Za {okres} program nie ustala z profilu podatkowego, czy podatnik składa JPK miesięcznie "
-            "czy kwartalnie. Od tego zależy koniec okresu z art. 91 ust. 7c, więc uzupełnij profil "
-            "podatkowy.",
+            "czy kwartalnie. Od tego zależy koniec okresu z art. 91 ust. 7c, "
+            f"więc {_RADA_METODY_JPK}.",
             kod="korekty.brak_metody_jpk",
         )
     try:
@@ -2303,7 +2307,8 @@ def _okres_rozliczeniowy(conn: sqlite3.Connection, dzien: date) -> str:
     if kwartalny is None:
         raise NieprawidloweDaneError(
             f"Za {okres} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. Od tego zależy, "
-            "w której deklaracji wchodzi korekta pojazdu (art. 90b ust. 4), więc uzupełnij profil podatkowy.",
+            "w której deklaracji wchodzi korekta pojazdu (art. 90b ust. 4), "
+            f"więc {_RADA_METODY_JPK}.",
             kod="korekty.brak_metody_jpk",
         )
     if not kwartalny:
@@ -3116,7 +3121,7 @@ def _zdanie_po_uzupelnieniu(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
         if kwartalny is None:
             return zdanie + (
                 " Korekty z art. 90c program nie liczy. Profil nie mówi, czy JPK jest miesięczny czy kwartalny, "
-                "więc nie wiadomo, w którym okresie zakup pojawi się w wyjaśnieniach; uzupełnij profil."
+                f"więc nie wiadomo, w którym okresie zakup pojawi się w wyjaśnieniach; {_RADA_METODY_JPK}."
             )
         okres_wyjasnien = f"{rok + 1:04d}-{'03' if kwartalny else '01'}"
         return zdanie + (
@@ -3376,7 +3381,8 @@ def _pierwszy_okres_roku(conn: sqlite3.Connection, rok: int) -> str:
     if kwartalny is None:
         raise NieprawidloweDaneError(
             f"Za {rok} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. Od tego zależy, "
-            "w którym okresie wchodzi korekta z proporcji (K_44) środka trwałego, więc uzupełnij profil podatkowy.",
+            "w którym okresie wchodzi korekta z proporcji (K_44) środka trwałego, "
+            f"więc {_RADA_METODY_JPK}.",
             kod="korekty.brak_metody_jpk",
         )
     return f"{rok:04d}-03" if kwartalny else f"{rok:04d}-01"
@@ -3779,8 +3785,8 @@ def _korekty_roczne_okresu(conn: sqlite3.Connection, okres: str) -> KorektyRoczn
     if kwartalny is None:
         raise NieprawidloweDaneError(
             f"Za {rok + 1} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. "
-            "Od tego zależy, w którym okresie wchodzi korekta roczna art. 91 ust. 1 (K_45), więc uzupełnij profil "
-            "podatkowy.",
+            "Od tego zależy, w którym okresie wchodzi korekta roczna art. 91 ust. 1 (K_45), "
+            f"więc {_RADA_METODY_JPK}.",
             kod="korekty.brak_metody_jpk",
         )
     pierwszy = "03" if kwartalny else "01"
@@ -3864,7 +3870,8 @@ def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: li
     if kwartalny is None:
         raise NieprawidloweDaneError(
             f"Za {rok + 1} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. Od tego "
-            "zależy, w którym okresie zakup z częściowym odliczeniem idzie do wyjaśnień, więc uzupełnij profil podatkowy.",
+            "zależy, w którym okresie zakup z częściowym odliczeniem idzie do wyjaśnień, "
+            f"więc {_RADA_METODY_JPK}.",
             kod="korekty.brak_metody_jpk",
         )
     if okres[5:7] != ("03" if kwartalny else "01"):
@@ -3997,7 +4004,8 @@ def _srodki_bez_korekty_k44(conn: sqlite3.Connection, okres: str, wyjasnienia: l
     if kwartalny is None:
         raise NieprawidloweDaneError(
             f"Za {rok + 1} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. Od tego "
-            "zależy, w którym okresie środek z częściowym odliczeniem idzie do wyjaśnień, więc uzupełnij profil podatkowy.",
+            "zależy, w którym okresie środek z częściowym odliczeniem idzie do wyjaśnień, "
+            f"więc {_RADA_METODY_JPK}.",
             kod="korekty.brak_metody_jpk",
         )
     if okres[5:7] != ("03" if kwartalny else "01"):

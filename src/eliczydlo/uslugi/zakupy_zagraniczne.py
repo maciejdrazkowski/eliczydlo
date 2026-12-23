@@ -141,7 +141,7 @@ def _nieczynny_na(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> b
     odmowa: program nie zgaduje, czy VAT z importu się odlicza."""
     status = podatki_profil.status_vat_biezacy(cfg, conn, dzien)
     if status == "nieustalony":
-        # Spółka nie ma profilu podatkowego: status na dzień idzie z kartoteki statusu VAT społki.
+        # Spółka nie ma profilu podatkowego: status na dzień idzie z kartoteki statusu VAT spółki.
         uzupelnij = (
             "Uzupełnij kartotekę statusu VAT spółki (ekran „VAT i JPK”) dla tego dnia."
             if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)

@@ -37,6 +37,7 @@ from tests.test_rejestr_vat_model import (
     _dodaj_fakture_zakupu,
     zasiej_obrot_roku_poprzedniego,
 )
+from tests.test_rejestr_vat_nabycie_towarow import _wnt_pln
 
 
 @pytest.fixture
@@ -4037,3 +4038,112 @@ def test_zakup_starszy_niz_okno_bez_xml_nie_blokuje_jpk(conn):
 
     wyjasnienia = korekty_vat.wyjasnienia_okresu(conn, "2028-02")
     assert [(w.faktura_id, w.rodzaj, w.kwota) for w in wyjasnienia] == [(faktura, "brak_xml", Decimal("230.00"))]
+
+
+#: Rada, którą niesie każde miejsce braku metody JPK w korektach (`korekty_vat._RADA_METODY_JPK`), dosłownie.
+_RADA_KARTOTEKI_KOREKTY = "uzupełnij profil podatkowy, a w spółce kartotekę statusu VAT"
+
+
+def _profil_tylko_do_konca_2026(conn) -> None:
+    """Profil obejmuje 2026. Za 2027 nie ma ani profilu, ani kartoteki, więc metody JPK nie da się ustalić."""
+    oznacz_profil_vat(conn, obowiazuje_do=date(2026, 12, 31))
+
+
+def _zakup_z_prewspolczynnikiem(conn) -> int:
+    """Zakup 2026 z częściowym prawem i źródłem `prewspolczynnik_86_2a` dopisanym po zapisie (wiersz bez źródła)."""
+    _profil_tylko_do_konca_2026(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04")
+    rv.zasilanie_zakup(
+        conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
+    conn.execute("UPDATE rejestr_vat_zakup SET podstawa_czesciowego = NULL WHERE faktura_zakupu_id = ?", (faktura,))
+    rv.uzupelnij_podstawe_czesciowego(conn, faktura, "prewspolczynnik_86_2a")
+    conn.commit()
+    return faktura
+
+
+def test_brak_metody_w_deklaracji_za_okres_wskazuje_kartoteke(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat._deklaracja_za(conn, "2026-05")
+
+    assert blad.value.kod == "korekty.brak_metody_jpk"
+    assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)
+
+
+def test_brak_metody_w_koncu_okresu_90_dnia_wskazuje_kartoteke(conn):
+    # Termin w styczniu i korekta w lutym: ten sam kwartał, więc koniec okresu zależy od metody JPK.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat._koniec_90_i_miejsce_k46(conn, "2026-01", "2026-02")
+
+    assert blad.value.kod == "korekty.brak_metody_jpk"
+    assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)
+
+
+def test_brak_metody_w_terminie_7c_wskazuje_kartoteke(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat._ostatni_okres_7c(conn, 2026, 3)
+
+    assert blad.value.kod == "korekty.brak_metody_jpk"
+    assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)
+
+
+def test_brak_metody_w_okresie_zmiany_wskazuje_kartoteke(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat._okres_rozliczeniowy(conn, date(2026, 10, 1))
+
+    assert blad.value.kod == "korekty.brak_metody_jpk"
+    assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)
+
+
+def test_brak_metody_w_pierwszym_okresie_roku_wskazuje_kartoteke(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat._pierwszy_okres_roku(conn, 2026)
+
+    assert blad.value.kod == "korekty.brak_metody_jpk"
+    assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)
+
+
+def test_zdanie_o_prewspolczynniku_bez_metody_wskazuje_kartoteke(conn):
+    # Zakup z prewspółczynnikiem bez metody: zdanie nie rozstrzyga okresu wyjaśnień i mówi, co uzupełnić.
+    faktura = _zakup_z_prewspolczynnikiem(conn)
+
+    zdanie = korekty_vat._zdanie_po_uzupelnieniu(conn, faktura)
+
+    assert "nie wiadomo, w którym okresie zakup pojawi się w wyjaśnieniach" in zdanie
+    assert _RADA_KARTOTEKI_KOREKTY in zdanie
+
+
+def test_wyjasnienia_zakupu_bez_metody_wskazuja_kartoteke(conn):
+    _zakup_z_prewspolczynnikiem(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat._podstawy_nieznane_k45(conn, "2027-01", [])
+
+    assert blad.value.kod == "korekty.brak_metody_jpk"
+    assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)
+
+
+def test_korekta_roczna_nieznanego_udzialu_bez_metody_wskazuje_kartoteke(conn):
+    _profil_tylko_do_konca_2026(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04")
+    _wiersz_sprzed_udzialu(conn, faktura)
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat._korekty_roczne_okresu(conn, "2027-01")
+
+    assert blad.value.kod == "korekty.brak_metody_jpk"
+    assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)
+
+
+def test_k44_srodka_nabycia_bez_metody_wskazuje_kartoteke(conn):
+    _profil_tylko_do_konca_2026(conn)
+    wynik = _wnt_pln(conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), srodek_trwaly=True)
+    conn.execute("UPDATE rejestr_vat_nabycie_towarow SET udzial_pojazdu = 'nieznany' WHERE id = ?", (wynik.id,))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat._srodki_bez_korekty_k44(conn, "2027-01", [])
+
+    assert blad.value.kod == "korekty.brak_metody_jpk"
+    assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)

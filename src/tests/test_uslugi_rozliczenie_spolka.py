@@ -1472,14 +1472,19 @@ def test_utrata_zwolnienia_z_vat_nie_jest_vat_nie_dotyczy(spolka, monkeypatch) -
     monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu", lambda *a, **k: False)
     monkeypatch.setattr(uslugi_zwolnienie_vat, "status_vat_na_dzien", lambda *a, **k: "utrata")
 
+    # Spółka nie ma profilu: tekst o utracie wskazuje kartotekę statusu VAT spółki, a nie profil.
+    tekst = uslugi_rozliczenie.tekst_vat_utrata(spolka.cfg)
+    assert "kartotekę statusu VAT spółki" in tekst
+    assert "profil" not in tekst.lower()
+
     zdania = uslugi_rozliczenie._informacja_vat(spolka.conn, spolka.cfg, "2026-08")
-    assert zdania == (uslugi_rozliczenie.TEKST_VAT_UTRATA,)
+    assert zdania == (tekst,)
     assert "VAT należny" in zdania[0]
     assert "nie dotyczy" not in zdania[0]
 
     jpk = uslugi_rozliczenie._pozycja_jpk(spolka.conn, spolka.cfg, "2026-08")
     assert jpk.podpis == "VAT należny: utrata zwolnienia"
-    assert jpk.powod_odmowy == uslugi_rozliczenie.TEKST_VAT_UTRATA
+    assert jpk.powod_odmowy == tekst
 
 
 def test_zamkniecie_okresu_odmawia_przy_otwartej_probie_ksef(spolka) -> None:
