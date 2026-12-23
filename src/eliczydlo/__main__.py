@@ -27246,7 +27246,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--id", type=int, required=True, help="numer wniosku z `place nieobecnosci` (wiersz wyrównania bez zasiłku)"
     )
     place_nieobecnosci_parser = place_sub.add_parser(
-        "nieobecnosci", help="nieobecności, które niesie DRA płatnika za miesiąc: 331 i zasiłki płatnika z list wypłaconych w tym miesiącu, zasiłki z ZUS za ten miesiąc; zasiłek płatnika bez pozycji na liście płac zostaje na tym wykazie także w późniejszych okresach, aż dostanie pozycję albo zostanie usunięty; DRA go nie niesie"
+        "nieobecnosci", help="nieobecności, które niesie DRA płatnika za miesiąc: 331 i zasiłki płatnika z list wypłaconych w tym miesiącu, zasiłki z ZUS za ten miesiąc; zasiłek płatnika bez pozycji na liście płac zostaje na tym wykazie także w późniejszych okresach, aż dostanie pozycję albo zostanie usunięty; DRA go nie niesie; zasiłek przypisany do wcześniejszej złożonej DRA bez pliku pokazuje się z uwagą, ale do tej DRA nie wchodzi"
     )
     place_nieobecnosci_parser.add_argument("--okres", required=True, metavar="RRRR-MM", help="DRA za miesiąc wypłat list")
     place_nkup_parser = place_sub.add_parser(

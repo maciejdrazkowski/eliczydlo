@@ -198,7 +198,7 @@ blokady przy ręcznym przypisaniu: reszta je przepuszcza, jeśli zostaje wystarc
 bo przelew w MPP jest jeden. „Nie” zapisuje się tylko przy fakturach, które wymagają odpowiedzi: P_18A = 1 powyżej
 progu albo P_18A nieodczytany, gdy opis wyciągu nie niesie `/VAT/` z kwotą tej faktury. Każdy przydział zapisuje
 swój znacznik w `zaplata_mpp`. Brak odpowiedzi przy takiej fakturze odmawia `bank.mpp_brak_odpowiedzi`, tak jak przy pojedynczym przypisaniu,
-gdy P_18A = 1 powyżej progu albo gdy faktura w walucie obcej nie ma kursu, więc nie wiadomo, czy próg jest
+gdy P_18A = 1 powyżej progu albo gdy faktura w walucie obcej nie ma kwoty w złotych (brak kursu albo pliku XML zakupu), więc nie wiadomo, czy próg jest
 przekroczony. Przy P_18A nieodczytanym, a także przy P_18A = 0, brak odpowiedzi zapisuje NULL w `zaplata_mpp`
 i nie odmawia: program nie orzeka, że zapłata była zwykła. Okno (pytanie po odmowie), strona (pole tak/nie bez
 wartości domyślnej) i `bank rozdziel-zakupu --mpp tak|nie` przekazują odpowiedź do tej samej usługi.
@@ -206,7 +206,7 @@ wartości domyślnej) i `bank rozdziel-zakupu --mpp tak|nie` przekazują odpowie
 Gdy `/VAT/` w opisie równa się sumie VAT wszystkich faktur rozdziału, przelew jest w MPP bez pytania: każda faktura
 dostaje znacznik 1, także bez odpowiedzi (brak odpowiedzi tu nie odmawia). Odpowiedź „nie” odmawia kodem
 `bank.mpp_sprzeczne` przed zapisem, tak samo przy `bank rozdziel-zakupu` i przy zmianie znacznika przydziału
-(`ustaw_znacznik_mpp`). Brak `/VAT/`, nieznany VAT którejkolwiek faktury albo faktura w walucie bez kursu zostawiają
+(`ustaw_znacznik_mpp`). Brak `/VAT/`, nieznany VAT którejkolwiek faktury albo faktura bez kwoty w złotych (brak kursu albo pliku XML zakupu) zostawiają
 zachowanie opisane wyżej.
 
 `_wiersze_nierozliczone()` (współdzielony SELECT opisany wyżej) wyklucza

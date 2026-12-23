@@ -43,7 +43,7 @@
   </form>
   <div id="wynik-wplaty-platnika" aria-live="polite"></div>
   <h4>Nieobecności w DRA za {{ miesiac }}</h4>
-  <p class="przytlumiony">Wynagrodzenie za czas choroby (331) i zasiłki płatnika z list wypłaconych w tym miesiącu oraz zasiłki z ZUS za ten miesiąc. Zasiłek płatnika bez pozycji na liście widać w każdej DRA, aż dostanie pozycję albo zostanie usunięty. Zasiłek z ZUS z poprzedniego miesiąca widać tylko wtedy, gdy złożona DRA wymaga korekty. Wpis z roboczej listy albo zasiłek bez złożonej DRA usuwa się tutaj; wpisu złożonej DRA program nie rusza.</p>
+  <p class="przytlumiony">Wynagrodzenie za czas choroby (331) i zasiłki płatnika z list wypłaconych w tym miesiącu oraz zasiłki z ZUS za ten miesiąc. Zasiłek płatnika bez pozycji na liście widać w każdej DRA, aż dostanie pozycję albo zostanie usunięty. Zasiłek z ZUS z poprzedniego miesiąca widać tylko wtedy, gdy złożona DRA wymaga korekty. Wpis z roboczej listy albo zasiłek bez złożonej DRA usuwa się tutaj; wpisu złożonej DRA program nie rusza. Zasiłek płatnika przypisany do wcześniejszej złożonej DRA, która nie ma pliku albo nie ma w nim tego zasiłku, widać tu z uwagą; do tej DRA nie wchodzi, a korektę robi się w ePłatniku tamtej DRA.</p>
   {% if dra_rca.odmowa_nieobecnosci %}
     {{ komunikat("blad", "Nieobecności nie zostały odczytane. " ~ dra_rca.odmowa_nieobecnosci) }}
   {% elif dra_rca.nieobecnosci %}

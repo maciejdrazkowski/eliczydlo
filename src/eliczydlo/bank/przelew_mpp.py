@@ -56,8 +56,9 @@ def czy_mpp_z_dokumentu(sciezka_xml: str | None) -> bool | None:
 def kwoty_pln_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[Decimal, Decimal]:
     """Podatek i brutto faktury zakupu w złotych: próg MPP (art. 108a ust. 1a ustawy o VAT) i kwoty
     komunikatu (ust. 3) liczą się w złotych. PLN bez przeliczenia. Waluta obca: netto i VAT po kursie VAT
-    (art. 31a ustawy o VAT), tym samym co rejestr VAT. Brak kursu to BankError (`bank.mpp_brak_kursu`):
-    program nie zgaduje kwoty w złotych."""
+    (art. 31a ustawy o VAT), tym samym co rejestr VAT. Brak kwoty w złotych to BankError (`bank.mpp_brak_kursu`,
+    rodzina braku kwoty, nie tylko kursu). Przyczynę niesie `__cause__`: `ZakupXmlError` przy pliku XML, `VatJpkError`
+    przy kursie. Program nie zgaduje kwoty w złotych."""
     # Import w funkcji: `jpk.dane` importuje ten moduł, a rejestr VAT czyta `jpk`, więc na górze zamknąłby cykl.
     from eliczydlo.rejestr_vat.model import kwoty_nalezne_zakupu, kwoty_zakupu_pln
 
@@ -74,13 +75,14 @@ def kwoty_pln_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[
     try:
         netto_pln, vat_pln = kwoty_zakupu_pln(conn, faktura_zakupu_id)
     except VatJpkError as blad:
+        # Kod jest ten sam dla każdej odmowy źródłowej; wołający rozróżniają przyczynę po `__cause__`.
         raise BankError(str(blad), kod="bank.mpp_brak_kursu") from blad
     return vat_pln, netto_pln + vat_pln
 
 
 def vat_pln_zakupu_lub_none(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal | None:
     """Podatek w złotych do porównania z kwotą `/VAT/` z opisu wyciągu. `None`, gdy faktura w walucie nie
-    ma kursu: wtedy porównanie nic nie rozstrzyga, a program nie zgaduje kursu."""
+    ma kwoty w złotych (kurs albo XML): wtedy porównanie nic nie rozstrzyga, a program nie zgaduje kursu."""
     try:
         return kwoty_pln_zakupu(conn, faktura_zakupu_id)[0]
     except BankError as blad:
@@ -92,8 +94,8 @@ def vat_pln_zakupu_lub_none(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
 def obowiazek_mpp(conn: sqlite3.Connection, faktura_zakupu_id: int, data_platnosci: date) -> bool | None:
     """Czy zapłata za fakturę zakupu musi iść w MPP (art. 108a ust. 1a ustawy o VAT): faktura z P_18A = 1
     i kwota należności ogółem w złotych powyżej progu z rejestru. `None`, gdy P_18A nie da się odczytać: brak
-    pewnej odpowiedzi to brak obowiązku w ogóle, nie `False`. Przy P_18A = 1 bez kursu BankError
-    (`bank.mpp_brak_kursu`): bez kwoty w złotych nie wiadomo, czy próg przekroczono."""
+    pewnej odpowiedzi to brak obowiązku w ogóle, nie `False`. Przy P_18A = 1 bez kwoty w złotych
+    BankError (`bank.mpp_brak_kursu`, przyczyna w `__cause__`): bez kwoty w złotych nie wiadomo, czy próg przekroczono."""
     wiersz = conn.execute("SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
     if wiersz is None:
         raise BankError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="bank.nieznana_faktura_zakupu")

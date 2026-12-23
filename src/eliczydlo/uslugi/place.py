@@ -4643,7 +4643,8 @@ def nieobecnosci_miesiaca_dra(
     z `uslugi.zus.zasilki_platnika_w_dra` i zasiłki z ZUS za `okres`. Zasiłek płatnika bez pozycji na liście jest tu, bo
     bez pozycji DRA go nie rozlicza i może odmówić (`zus.dra_rca_zasilek_bez_pozycji`); starszy taki zasiłek wraca w każdej
     późniejszej DRA, aż dostanie pozycję albo zostanie usunięty. Zasiłek z ZUS za wcześniejszy miesiąc
-    jest tu tylko wtedy, gdy złożona DRA wymaga jego korekty; `opis` mówi, co skorygować.
+    jest tu tylko wtedy, gdy złożona DRA wymaga jego korekty; `opis` mówi, co skorygować. Zasiłek przypisany do wcześniejszej
+    złożonej DRA bez pliku albo bez tego zasiłku w jej pliku jest tu z uwagą, a do tej DRA nie wchodzi.
     Odczyt dla panelu DRA i RCA w oknie i na stronie; usuwalność liczy ta sama reguła co usuwanie."""
     wpisy: list[WpisNieobecnosci] = []
     for lista in lista_plac.lista_list(conn):
@@ -4675,7 +4676,15 @@ def nieobecnosci_miesiaca_dra(
         for zasilek in zasilki:
             opis = f"zasiłek płatnika za należności {zasilek.miesiac_naleznosci}{dopisek}"
             uwagi = uslugi_zus.zasilek_do_sprawdzenia(cfg, conn, zasilek, okres, bez_pozycji=bez_pozycji)
+            if not bez_pozycji:
+                uwagi = (*uwagi, *uslugi_zus.zdanie_zlozonej_tej_dra(cfg, conn, zasilek, okres))
             wpisy_zasilkow.append((zasilek, "; UWAGA: ".join((opis, *uwagi)), ""))
+    for zasilek, inna, stan in uslugi_zus.zasilki_wczesniejszej_zlozonej(cfg, conn, okres):
+        opis = (
+            f"zasiłek płatnika za należności {zasilek.miesiac_naleznosci}; UWAGA: "
+            f"{uslugi_zus.zdanie_zlozonej_wczesniejszej(inna, stan, okres)}"
+        )
+        wpisy_zasilkow.append((zasilek, opis, ""))
     for zasilek in uslugi_zus.zasilki_zus_przy_dra(conn, okres):
         korekta = uslugi_zus.korekta_rsa_zasilku(cfg, conn, zasilek)
         if zasilek.miesiac_naleznosci == okres:

@@ -19,8 +19,9 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import przelew_mpp
-from eliczydlo.bledy import BankError
+from eliczydlo.bledy import BankError, VatJpkError
 from eliczydlo.core import db
+from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
@@ -41,13 +42,14 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _xml(tmp_path: Path, nazwa: str, p18a: str | None) -> str:
-    """Dokument FA(3) z polem P_18A; `p18a=None` daje dokument bez tego pola."""
+def _xml(tmp_path: Path, nazwa: str, p18a: str | None, p6: str | None = None) -> str:
+    """Dokument FA(3) z polem P_18A; `p18a=None` daje dokument bez tego pola. `p6` to data wykonania, gdy ją podać."""
     adnotacje = "" if p18a is None else f"<Adnotacje><P_18A>{p18a}</P_18A></Adnotacje>"
+    data_wykonania = "" if p6 is None else f"<P_6>{p6}</P_6>"
     sciezka = tmp_path / nazwa
     sciezka.write_text(
         f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NAMESPACE}">'
-        f"<Fa>{adnotacje}</Fa></Faktura>",
+        f"<Fa>{data_wykonania}{adnotacje}</Fa></Faktura>",
         encoding="utf-8",
     )
     return str(sciezka)
@@ -377,6 +379,70 @@ def test_komunikat_mpp_w_euro_bez_kursu_odmawia(conn, tmp_path):
         przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura, date(2027, 1, 4))
 
     assert blad.value.kod == "bank.mpp_brak_kursu"
+
+
+# --- przyczyna braku kwoty w złotych niesiona w `__cause__` (kod zostaje ten sam) ---
+
+
+def test_kwoty_pln_brak_kursu_daje_kurs_w_przyczynie(conn, tmp_path):
+    # 4 920,00 EUR, wykonanie i wystawienie 15.12.2026, bez kursu NBP: przyczyną jest kurs, nie XML.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/P1", netto="4000.00", vat="920.00", brutto="4920.00", kurs=None
+    )
+
+    with pytest.raises(BankError) as blad:
+        przelew_mpp.kwoty_pln_zakupu(conn, faktura)
+
+    assert blad.value.kod == "bank.mpp_brak_kursu"
+    assert isinstance(blad.value.__cause__, VatJpkError)
+    assert not isinstance(blad.value.__cause__, ZakupXmlError)
+    assert blad.value.__cause__.kod == "rejestr_vat.kurs_vat_brak"
+
+
+def test_kwoty_pln_brak_pliku_xml_daje_xml_w_przyczynie(conn, tmp_path):
+    # Kurs 4,2000 jest, ale wykonania nie ma w bazie, a pliku XML nie ma: dzień kursu VAT nie da się ustalić.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/P2", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_wykonania = NULL, sciezka_xml = ? WHERE id = ?",
+        (str(tmp_path / "brak.xml"), faktura),
+    )
+    conn.commit()
+
+    with pytest.raises(BankError) as blad:
+        przelew_mpp.kwoty_pln_zakupu(conn, faktura)
+
+    assert blad.value.kod == "bank.mpp_brak_kursu"
+    assert isinstance(blad.value.__cause__, ZakupXmlError)
+    assert blad.value.__cause__.kod == "faktury.zakup_bez_xml"
+
+
+def test_kwoty_pln_nieczytelny_p6_daje_xml_w_przyczynie(conn, tmp_path):
+    # P_6 = "nie-data" nie jest datą: plik jest, ale nie niesie dnia wykonania, więc kurs VAT się nie ustala.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/P3", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
+    )
+    sciezka = _xml(tmp_path, "FZ-P3-zla-data.xml", "1", p6="nie-data")
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_wykonania = NULL, sciezka_xml = ? WHERE id = ?", (sciezka, faktura)
+    )
+    conn.commit()
+
+    with pytest.raises(BankError) as blad:
+        przelew_mpp.kwoty_pln_zakupu(conn, faktura)
+
+    assert blad.value.kod == "bank.mpp_brak_kursu"
+    assert isinstance(blad.value.__cause__, ZakupXmlError)
+    assert blad.value.__cause__.kod == "faktury.zakup_xml_nieczytelny"
+
+
+def test_kwoty_pln_nieznana_faktura_nie_udaje_braku_kursu(conn):
+    # Brak wiersza to osobny kod, a nie `bank.mpp_brak_kursu`: dopasowanie nie przypisze mu tekstu o kursie.
+    with pytest.raises(BankError) as blad:
+        przelew_mpp.kwoty_pln_zakupu(conn, 999999)
+
+    assert blad.value.kod == "bank.nieznana_faktura_zakupu"
 
 
 def test_faktura_w_euro_przekracza_prog_w_zlotych(conn, tmp_path):

@@ -67,14 +67,15 @@ def cfg(tmp_path) -> Konfiguracja:
     )
 
 
-def _xml(tmp_path: Path, nazwa: str, p18a: str | None) -> str:
+def _xml(tmp_path: Path, nazwa: str, p18a: str | None, p6: str | None = None) -> str:
     """Dokument FA(3) z polem P_18A. `p18a=None` to ścieżka do nieistniejącego pliku, czyli brak wiedzy o P_18A."""
     if p18a is None:
         return str(tmp_path / nazwa)
+    pole_p6 = "" if p6 is None else f"<P_6>{p6}</P_6>"
     sciezka = tmp_path / nazwa
     sciezka.write_text(
         f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NAMESPACE}">'
-        f"<Fa><Adnotacje><P_18A>{p18a}</P_18A></Adnotacje></Fa></Faktura>",
+        f"<Fa>{pole_p6}<Adnotacje><P_18A>{p18a}</P_18A></Adnotacje></Fa></Faktura>",
         encoding="utf-8",
     )
     return str(sciezka)
@@ -647,7 +648,29 @@ def test_eur_bez_kursu_bez_odpowiedzi_odmawia_i_mowi_co_uzupelnic(conn, tmp_path
         _rozstrzygnij_bez_roznicy(conn, pozycja, faktura, zaplata_mpp=None)
 
     assert blad.value.kod == "bank.mpp_brak_odpowiedzi"
-    assert "kurs" in str(blad.value)
+    assert "brakuje kursu" in str(blad.value)
+    assert "XML" not in str(blad.value)
+
+
+def test_eur_z_nieczytelnym_xml_bez_odpowiedzi_mowi_o_xml_a_nie_o_kursie(conn, tmp_path):
+    # Kurs 4,2000 jest, ale P_6 w XML nie jest datą: bez dnia wykonania nie wiadomo, który kurs VAT, więc przyczyną
+    # jest plik, a nie kurs. Brutto 4 920,00 EUR × 4,2000 = 20 664,00 zł, ponad próg 15 000 zł.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ-E4", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
+    )
+    sciezka = _xml(tmp_path, "FZ-E4-zla-data.xml", "1", p6="nie-data")
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_wykonania = NULL, sciezka_xml = ? WHERE id = ?", (sciezka, faktura)
+    )
+    conn.commit()
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-20664.00")
+
+    with pytest.raises(BankError) as blad:
+        _rozstrzygnij_bez_roznicy(conn, pozycja, faktura, zaplata_mpp=None)
+
+    assert blad.value.kod == "bank.mpp_brak_odpowiedzi"
+    assert "brakuje czytelnego pliku XML zakupu" in str(blad.value)
+    assert "brakuje kursu" not in str(blad.value)
 
 
 def test_naprawa_braku_kwoty_pln_nazywa_plik_gdy_przyczyna_to_xml():
