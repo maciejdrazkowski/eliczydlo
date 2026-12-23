@@ -1157,7 +1157,8 @@ def test_polecenie_z_odmowy_wykonuje_sie_doslownie_w_innym_miesiacu(cfg, tmp_pat
     db.migruj(baza)
     zasiej_zbieg_tytulow(baza)
     oznacz_podmiot(baza)
-    oznacz_profil_vat(baza, status_vat="czynny")
+    # Metoda kasowa wymaga JPK kwartalnego (art. 99 ust. 2 ustawy o VAT).
+    oznacz_profil_vat(baza, status_vat="czynny", czestotliwosc_jpk="kwartalna")
     kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     pid = baza.execute("SELECT id FROM profil_podatkowy ORDER BY id").fetchone()[0]
     podatki_profil.ustaw_metode_kasowa(baza, profil_id=pid, metoda_kasowa=True)
