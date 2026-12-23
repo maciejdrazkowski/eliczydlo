@@ -114,11 +114,10 @@ def test_kod_qr_jest_bajt_w_bajt_taki_jak_z_cli_i_zostawia_wpis_dziennika(
 def test_przycisk_jest_w_wierszach_tabeli(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     from tests.web.pomocnicze_miesiaca import zasiej_przychod
 
-    # Profil czynny MIESIĘCZNY: bez niego okres bez profilu i config
-    # „niezarejestrowany" nie ma wiersza VAT, do którego przycisk należy.
-    _zasiej_profil_miesieczny(baza_ksiegowa)
+    # Profil czynny MIESIĘCZNY i faktura z VAT 230,00 zł: bez profilu nie ma wiersza VAT,
+    # a bez kwoty do zapłaty wiersz niesie powód zamiast przycisku.
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
-    _zasiej_nadwyzke_okresu(baza_ksiegowa)
+    _zasiej_vat(baza_ksiegowa)
     odp = klient.get(f"/platnosci?okres={OKRES}")
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
@@ -133,8 +132,12 @@ def test_wiersz_bez_kodu_ma_powod_a_nie_formularz(klient, csrf_sesji, ustawienia
     odmawia zapisem, zamiast formularza z przyciskiem. VAT z kwotą formularz ma."""
     from tests.web.pomocnicze_miesiaca import zasiej_przychod
 
+    # Profil od 1 stycznia: składka liczy się z dochodu narastająco, a bez profilu od początku roku
+    # nie ma kwoty i powodem byłaby kwota, a nie brak rachunku.
+    oznacz_profil_vat(baza_ksiegowa)
+    _zasiej_nadwyzke_okresu(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
-    _zasiej_vat(baza_ksiegowa)
+    _zasiej_vat(baza_ksiegowa, z_profilem=False)
     odp = klient.get(f"/platnosci?okres={OKRES}")
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
