@@ -63,7 +63,8 @@ Zmienna wyznacza katalog logu także wtedy, gdy wskazanego pliku jeszcze nie ma 
 na `config.toml` w katalogu danych użytkownika): start bez configu zostawia wpis `KonfiguracjaError` w
 `gui.log` obok tego miejsca. Ekran awaryjny przy braku configu daje dwie drogi: wskazanie istniejącego
 `config.toml` i założenie nowego podmiotu (adapter `klienci.polecenia.zaloz_podmiot`, czyli to samo co `eliczydlo
-podmiot zaloz`).
+podmiot zaloz`). Config, który istnieje, ale nie wczytuje się (np. zły TOML), dostaje osobny ekran „Błąd w config.toml”
+bez tych dróg: kroki każą poprawić plik i nie ruszać bazy.
 
 **Co trafia do logu:**
 
@@ -308,7 +309,7 @@ tymczasowym, ten sam kodek i te same listy co wykonawca, bez `ssh`); zrzuty ekra
 | `aplikacja.py` | Bootstrap: log + excepthook, wczytanie configu, wątek bazy, okno główne/ekran awaryjny |
 | `logowanie.py` | Log plikowy z rotacją + `sys.excepthook` |
 | `dialogi.py` | Okna komunikatów — błąd domenowy i błąd krytyczny |
-| `ekran_awaryjny.py` | Ekran "baza niedostępna" z rozpoznaną przyczyną i krokami odtworzenia |
+| `ekran_awaryjny.py` | Ekran awaryjny startu z rozpoznaną przyczyną i krokami: "baza niedostępna" (kroki odtworzenia), "brak ustawień" (brak config.toml, dwie drogi), "błąd w config.toml" (popraw plik, bazy nie ruszać) |
 | `watek_bazy.py` | Jedyny wątek dotykający bazy SQLite |
 | `watek_zdalny.py`, `stan_kopii.py`, `pliki_zdalne.py`, `bez_polaczenia.py` | Tryb zdalny: wątek na kopii z serwera, stan kopii dla `powloka.PasekKopii` i stopki pulpitu, pobieranie plików serwera, banner ekranów z danymi serwera bez połączenia (rozpoznaje brak połączenia po kodzie `okno.brak_polaczenia`, nie po samej klasie błędu) — patrz "Tryb zdalny" wyżej |
 | `router_bledow.py` | Jedyny odbiorca `watek_bazy.WatekBazy.blad` — patrz "Wzorzec błędów" wyżej |

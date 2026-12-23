@@ -83,10 +83,24 @@ Zacznij od jednej z dróg powyżej:
 
 1. „Załóż nowy podmiot…”: formularz pyta o formę prawną (JDG, spółka z o.o.
    albo spółka cywilna), NIP, nazwę i datę rozpoczęcia działalności. Żadne pole
-   nie ma wartości domyślnej. Potem program wypisze pola do uzupełnienia w
-   config.toml i czynności, których nie wykona za ciebie.
+   nie ma wartości domyślnej. Gdy zmienna ELICZYDLO_CONFIG nie wskazuje pliku
+   config.toml, najpierw może pokazać się pytanie o pusty katalog. Potem program
+   wypisze pola do uzupełnienia w config.toml i czynności, których nie wykona za
+   ciebie. Po założeniu kliknij „Uruchom program z tym configiem”.
 2. „Wskaż istniejący config.toml…”: użyj pliku przeniesionego z innego
-   komputera razem z katalogiem danych.
+   komputera razem z katalogiem danych. Wskazanie działa tylko na to uruchomienie;
+   na stałe program otwiera config ze zmiennej ELICZYDLO_CONFIG.
+
+Jeśli program już tu działał, nie zakładaj nowego podmiotu: sprawdź ścieżkę
+w „Szczegółach” powyżej i przywróć config.toml.
+"""
+
+
+_KROKI_BLEDNEGO_CONFIGU = """Błąd jest w config.toml, a nie w bazie. Nie ruszaj bazy i nie przywracaj kopii.
+
+1. Otwórz plik wskazany w „Szczegółach” powyżej.
+2. Popraw miejsce, które podaje komunikat (np. cudzysłów, nawias, wartość pola).
+3. Uruchom program ponownie.
 """
 
 
@@ -116,7 +130,8 @@ _OPISY_FORM = {
 
 
 #: Kody odmowy `core.config.wczytaj`, gdy plik ustawień NIE ISTNIEJE. Zepsuty plik
-#: (`konfiguracja.zly_toml`) i inne odmowy configu idą dotychczasową drogą.
+#: (`konfiguracja.zly_toml`) i inne odmowy configu mają własny ekran bez dróg
+#: pierwszego startu: błąd jest w pliku, który trzeba poprawić.
 _KODY_BRAKU_USTAWIEN = frozenset(
     {"konfiguracja.brak_pliku", "konfiguracja.plik_config_nie_istnieje"}
 )
@@ -131,16 +146,20 @@ def _naglowek_startu(wyjatek: BaseException) -> str:
         return "Aplikacja nie może wystartować — brak kopii ksiąg z serwera."
     if _brak_ustawien(wyjatek):
         return "Aplikacja nie może wystartować — program nie ma jeszcze ustawień."
+    if isinstance(wyjatek, KonfiguracjaError):
+        return "Aplikacja nie może wystartować — config.toml zawiera błąd."
     return "Aplikacja nie może wystartować — baza danych jest niedostępna."
 
 
 def _kroki_startu(wyjatek: BaseException) -> tuple[str, str]:
-    """Etykieta i treść kroków pod opisem. Brak configu i niedostępna baza to dwie
-    różne sytuacje, więc dwie różne procedury."""
+    """Etykieta i treść kroków pod opisem. Brak configu, błędny config i niedostępna
+    baza to różne sytuacje, więc różne procedury."""
     if isinstance(wyjatek, OknoError):
         return "Co sprawdzić:", _KROKI_PRACY_ZDALNEJ
     if _brak_ustawien(wyjatek):
         return "Jak zacząć:", _KROKI_PIERWSZEGO_STARTU
+    if isinstance(wyjatek, KonfiguracjaError):
+        return "Co poprawić:", _KROKI_BLEDNEGO_CONFIGU
     return "Kroki odtworzenia:", _KROKI_ODTWORZENIA
 
 
@@ -162,8 +181,7 @@ def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
         return (
             "Nie udało się wczytać config.toml. Program bierze go ze ścieżki "
             "w zmiennej środowiskowej ELICZYDLO_CONFIG, a bez niej szuka "
-            "w górę od katalogu instalacji. Poniżej są dwie drogi: wskazanie "
-            "istniejącego configu albo założenie nowego podmiotu."
+            "w górę od katalogu instalacji."
             f"\n\nSzczegóły: {wyjatek}"
         )
     if isinstance(wyjatek, BazaError):
@@ -311,9 +329,12 @@ class EkranAwaryjny(QWidget):
 
     def __init__(self, wyjatek: BaseException, sciezka_log=None, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(
-            "Brak ustawień programu" if _brak_ustawien(wyjatek) else "Baza danych niedostępna"
-        )
+        if _brak_ustawien(wyjatek):
+            self.setWindowTitle("Brak ustawień programu")
+        elif isinstance(wyjatek, KonfiguracjaError):
+            self.setWindowTitle("Błąd w config.toml")
+        else:
+            self.setWindowTitle("Baza danych niedostępna")
 
         # Jeden z czterech kanonicznych stanów `powloka.PustyStan`
         # (`STAN_ZABLOKOWANE`, ilustracja `awaria-odzyskiwanie`) —
@@ -351,7 +372,7 @@ class EkranAwaryjny(QWidget):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._stan_awarii)
-        if isinstance(wyjatek, KonfiguracjaError):
+        if _brak_ustawien(wyjatek):
             self._dodaj_drogi_pierwszego_uruchomienia(uklad)
         uklad.addWidget(QLabel(etykieta_krokow))
         uklad.addWidget(kroki)
