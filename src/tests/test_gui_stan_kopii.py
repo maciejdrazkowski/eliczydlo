@@ -22,8 +22,17 @@ def test_opis_wieku_idzie_od_chwili_przez_minuty_i_godziny_do_dni():
 
 
 def test_pigulka_swieza_nie_prosi_o_odswiezenie():
-    rodzaj, napis = napis_pigulki(StanKopii(pobrano=TERAZ - timedelta(minutes=2)), TERAZ, UTC)
-    assert rodzaj == "swieza" and napis == "Kopia z 11:58 (2 min temu)"
+    # 12:00 UTC w marcu 2027 to 13:00 czasu polskiego (CET): godzina ma być polska, nie z UTC ani z zegara systemu.
+    rodzaj, napis = napis_pigulki(StanKopii(pobrano=TERAZ - timedelta(minutes=2)), TERAZ)
+    assert rodzaj == "swieza" and napis == "Kopia z 12:58 (2 min temu)"
+
+
+def test_pigulka_datuje_dzien_czasem_polskim_a_nie_utc():
+    # 23:30 UTC to 00:30 w Polsce następnego dnia; teraz 23:45 UTC to 00:45 tego samego dnia. W UTC oba znaczniki
+    # byłyby tego samego dnia i napis wyglądałby jak „23:30”.
+    teraz = datetime(2027, 3, 10, 23, 45, tzinfo=UTC)
+    rodzaj, napis = napis_pigulki(StanKopii(pobrano=datetime(2027, 3, 10, 23, 30, tzinfo=UTC)), teraz)
+    assert rodzaj == "swieza" and napis == "Kopia z 00:30 (15 min temu)"
 
 
 @pytest.mark.parametrize(
@@ -36,28 +45,28 @@ def test_pigulka_swieza_nie_prosi_o_odswiezenie():
     ],
 )
 def test_pigulka_uwaga_i_odswiezanie_mowia_co_sie_dzieje(stan, rodzaj, fragment):
-    wynik_rodzaj, napis = napis_pigulki(stan, TERAZ, UTC)
+    wynik_rodzaj, napis = napis_pigulki(stan, TERAZ)
     assert wynik_rodzaj == rodzaj and fragment in napis
 
 
 @pytest.mark.parametrize(
     ("stan", "opis"),
     [
-        (StanKopii(pobrano=TERAZ - timedelta(minutes=2)), "kopia ksiąg z serwera z 11:58"),
+        (StanKopii(pobrano=TERAZ - timedelta(minutes=2)), "kopia ksiąg z serwera z 12:58"),
         (
             StanKopii(pobrano=TERAZ - timedelta(minutes=2), bez_polaczenia=True),
-            "kopia ksiąg z serwera z 11:58, bez połączenia, tylko do odczytu",
+            "kopia ksiąg z serwera z 12:58, bez połączenia, tylko do odczytu",
         ),
         (
             StanKopii(pobrano=TERAZ - timedelta(minutes=2), nieaktualna=True),
-            "kopia ksiąg z serwera z 11:58, mogła się zestarzeć",
+            "kopia ksiąg z serwera z 12:58, mogła się zestarzeć",
         ),
-        (StanKopii(pobrano=TERAZ - timedelta(days=2)), "kopia ksiąg z serwera z 08.03 12:00"),
+        (StanKopii(pobrano=TERAZ - timedelta(days=2)), "kopia ksiąg z serwera z 08.03 13:00"),
         (StanKopii(pobrano=TERAZ, odswiezanie=True), "kopia ksiąg z serwera, właśnie odświeżana"),
     ],
 )
 def test_opis_zrodla_mowi_o_kopii_z_serwera_i_jej_godzinie(stan, opis):
-    assert opis_zrodla(stan, TERAZ, UTC) == opis
+    assert opis_zrodla(stan, TERAZ) == opis
 
 
 def test_pasek_kopii_pokazuje_stan_i_zglasza_klik_odswiez(qtbot):

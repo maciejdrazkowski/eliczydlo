@@ -1022,6 +1022,9 @@ def test_stopka_bez_chwili_datuje_teraz_w_czasie_polskim(qtbot, monkeypatch):
     class _StalyZegar(datetime):
         @classmethod
         def now(cls, tz=None):
+            # Jak prawdziwe `datetime.now`: bez strefy chwila naiwna, ze strefą chwila w tej strefie.
+            if tz is None:
+                return chwila_utc.replace(tzinfo=None)
             return chwila_utc.astimezone(tz)
 
     monkeypatch.setattr(powloka, "datetime", _StalyZegar)

@@ -1200,7 +1200,9 @@ class OknoGlowne(QMainWindow):
         # nie pętla po krotce: `odswiez` jest tu metodą NIEZWIĄZANYCH
         # klas, a ich wspólnym typem bazowym jest `QWidget`, który jej nie
         # ma — pętla przechodziłaby w runtime i czerwieniła mypy.
-        if self._ekran_sprawozdanie is not None:
+        # Ukryty ekran sprawozdania doczyta dane przy wejściu (`showEvent`), więc zmiana danych nie zleca odczytu,
+        # którego nikt nie zobaczy, a odmowa nie pojawia się przed wejściem na ekran.
+        if self._ekran_sprawozdanie is not None and self._ekran_sprawozdanie.isVisible():
             self._ekran_sprawozdanie.odswiez()
         if self._ekran_plan_kont is not None:
             self._ekran_plan_kont.odswiez()
