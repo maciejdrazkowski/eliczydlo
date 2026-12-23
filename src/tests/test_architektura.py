@@ -4356,10 +4356,15 @@ _R8_VAT_SPOLKI_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection],
         powod="reguła 8",
     ),
     "dane": lambda cfg, conn: uslugi_vat_spolki.dane(cfg, conn, dzisiaj=_R8_START),
+    "rada_metody_jpk": lambda cfg, conn: uslugi_vat_spolki.rada_metody_jpk(
+        cfg, conn, pierwszy=_R8_START, ostatni=_R8_START
+    ),
 }
 
-#: Funkcje publiczne `uslugi.vat_spolki` BEZ bramy: brak.
-_R8_VAT_SPOLKI_BEZ_BRAMY: dict[str, str] = {}
+#: Funkcje publiczne `uslugi.vat_spolki` BEZ bramy, z powodem.
+_R8_VAT_SPOLKI_BEZ_BRAMY: dict[str, str] = {
+    "zakres_jpk": "liczy same daty okresu JPK, nie czyta bazy ani konfiguracji",
+}
 
 
 @pytest.mark.parametrize("nazwa", sorted(_R8_VAT_SPOLKI_POD_BRAMA))

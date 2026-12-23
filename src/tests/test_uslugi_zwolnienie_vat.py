@@ -1117,18 +1117,19 @@ def test_skrzynka_utrata_spolki_bez_vat_r_wskazuje_kartoteke(conn, tmp_path: Pat
     assert "spóźnienie nie cofa utraty" in pozycja.naprawa
 
 
-def test_skrzynka_utrata_spolki_z_kartoteka_od_dnia_utraty_mowi_o_spoznieniu(conn, tmp_path: Path):
-    # Odmiana: kartoteka spółki czynna od dnia utraty, zgłoszenie przed dniem utraty nie zostało złożone.
-    pozycja = _pozycja_utraty_spolki(conn, tmp_path, czynny_od=date(2026, 9, 15))
-    assert "Kartoteka statusu VAT spółki zaczyna VAT dopiero od 2026-09-15" in pozycja.zdanie
+def test_skrzynka_utrata_spolki_z_kartoteka_po_dniu_utraty_mowi_o_spoznieniu(conn, tmp_path: Path):
+    # Odmiana: kartoteka spółki czynna dopiero dzień po utracie z 15.09.2026, więc zgłoszenie było spóźnione.
+    pozycja = _pozycja_utraty_spolki(conn, tmp_path, czynny_od=date(2026, 9, 16))
+    assert "Kartoteka statusu VAT spółki zaczyna VAT dopiero od 2026-09-16" in pozycja.zdanie
     assert "profil" not in pozycja.zdanie
     assert "spóźnienie nie cofa utraty" in pozycja.naprawa
 
 
-def test_skrzynka_utrata_spolki_z_kartoteka_przed_utrata_mowi_o_vat_od_dnia(conn, tmp_path: Path):
-    # Odmiana: kartoteka spółki czynna przed dniem utraty, zgłoszenie VAT-R do sprawdzenia.
-    pozycja = _pozycja_utraty_spolki(conn, tmp_path, czynny_od=date(2026, 9, 1))
-    assert "Kartoteka statusu VAT spółki ma VAT od 2026-09-01" in pozycja.zdanie
+def test_skrzynka_utrata_spolki_z_kartoteka_od_dnia_utraty_mowi_o_vat_od_dnia(conn, tmp_path: Path):
+    # Odmiana: kartoteka spółki czynna od dnia utraty, zgłoszenie VAT-R do sprawdzenia. Spółka czynna wcześniej
+    # nie korzystałaby już ze zwolnienia, więc nie miałaby czego utracić.
+    pozycja = _pozycja_utraty_spolki(conn, tmp_path, czynny_od=date(2026, 9, 15))
+    assert "Kartoteka statusu VAT spółki ma VAT od 2026-09-15" in pozycja.zdanie
     assert "profil" not in pozycja.zdanie
     assert "profilu" not in pozycja.naprawa
 
@@ -1155,7 +1156,7 @@ def test_nieustalona_utrata_spolki_radzi_kartoteke_a_nie_profil(conn, tmp_path: 
     assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
     assert "vat-spolki ustal --od 2026-09-15 --status-vat czynny" in pozycja.naprawa
     assert "profil" not in pozycja.naprawa
-    assert "żaden wpis kartoteki statusu VAT spółki nie obejmuje dnia 2026-09-15" in pozycja.zdanie
+    assert "Żaden wpis kartoteki statusu VAT spółki nie obejmuje dnia 2026-09-15" in pozycja.zdanie
     assert "profil" not in pozycja.zdanie
 
 
