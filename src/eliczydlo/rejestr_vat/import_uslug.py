@@ -206,12 +206,13 @@ def _data_wykonania(tekst: str) -> date:
     return _data("Data wykonania usługi", tekst)
 
 
-def _data_zaplaty(tekst: str) -> date | None:
+def zaplata_z_tekstu(tekst: str) -> date | None:
     """Pusta data zapłaty to faktura jeszcze niezapłacona: wtedy obowiązek przypada z wykonaniem usługi
     (art. 19a ust. 1), a nie z datą faktury. Wpisanie daty wystawienia w to pole dałoby zły dzień."""
-    if not (tekst or "").strip():
+    czysty = (tekst or "").strip()
+    if not czysty:
         return None
-    return _data("Data zapłaty", tekst)
+    return _data("Data zapłaty", czysty)
 
 
 def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: str) -> date:
@@ -229,7 +230,7 @@ def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: st
         _data("Data wystawienia", data_wystawienia),
         usluga_budowlana=False,
         nabywca_rodzaj_id="nip",
-        data_zaplaty=_data_zaplaty(data_zaplaty),
+        data_zaplaty=zaplata_z_tekstu(data_zaplaty),
     )
 
 
@@ -356,7 +357,7 @@ def przygotuj(
 
     d_wyst = _data("Data wystawienia", data_wystawienia)
     d_wykon = _data_wykonania(data_wykonania)
-    d_zapl = _data_zaplaty(data_zaplaty)
+    d_zapl = zaplata_z_tekstu(data_zaplaty)
     d_obow = dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
     waluta_n = (waluta or "").strip().upper()
@@ -742,25 +743,31 @@ def zwieksza_odliczenie_importu(
     proporcja: Decimal | None,
 ) -> bool:
     """Czy zmiana prawa do odliczenia importu usług zwiększa VAT do odliczenia względem zapisanego. Tylko wtedy liczy się
-    reguła metody kasowej: zmiana w dół nic nie odlicza przed zapłatą. Oba VAT liczy `_vat_do_odliczenia` z tego
-    samego podatku z wiersza sprzedaży, a brak prawa i `brak` to zero. Bez wiersza rejestru to pierwszy wpis, więc
-    odpowiedź brzmi tak (pełna reguła)."""
+    reguła metody kasowej: zmiana w dół nic nie odlicza przed zapłatą. Stary VAT to kwota, która już stoi w wierszu zakupu:
+    K_41 dla środka trwałego, K_43 dla pozostałych. Nie liczy się go z prawa na fakturze, bo faktura sprzed migracji 0216
+    prawa nie ma, a wiersz je niesie. Brak prawa i `brak` to zero. Bez wiersza rejestru to pierwszy wpis, więc odpowiedź
+    brzmi tak (pełna reguła)."""
     f = conn.execute(
-        "SELECT prawo_do_odliczenia_importu, proporcja_odliczenia_importu, kraj_dostawcy, dostawca_nr_vat "
-        "FROM faktura_zakupu WHERE id = ?",
+        "SELECT kraj_dostawcy, dostawca_nr_vat FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     sprzedaz = conn.execute(
         "SELECT k_27, k_28, k_29, k_30 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
-    if f is None or sprzedaz is None:
+    zakup = conn.execute(
+        "SELECT srodek_trwaly, k_41, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if f is None or sprzedaz is None or zakup is None:
         return True
-    k_podatek = sprzedaz[3] if _klasyfikuj_dostawce_importu(f[2], f[3]).z_ue else sprzedaz[1]
+    k_podatek = sprzedaz[3] if _klasyfikuj_dostawce_importu(f[0], f[1]).z_ue else sprzedaz[1]
     if k_podatek is None:
         return True
     podatek = Decimal(k_podatek)
-    stary = _vat_do_odliczenia_lub_zero(f[0], None if f[1] is None else Decimal(f[1]), podatek)
+    srodek, k_41, k_43 = zakup
+    zapisany_vat = k_41 if srodek else k_43
+    stary = Decimal(0) if zapisany_vat is None else Decimal(zapisany_vat)
     return _vat_do_odliczenia_lub_zero(prawo, proporcja, podatek) > stary
 
 

@@ -14,7 +14,6 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
-from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
@@ -22,7 +21,7 @@ from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
-from eliczydlo.uslugi.prawo_odliczenia import prawo_do_odliczenia
+from eliczydlo.uslugi.prawo_odliczenia import data_zaplaty_nie_z_przyszlosci, prawo_do_odliczenia
 from eliczydlo.uslugi.wejscie import operacja
 
 def _data(nazwa: str, tekst: str) -> date:
@@ -67,16 +66,8 @@ def _opcjonalna_data(nazwa: str, tekst: str | None) -> date | None:
 
 
 def _data_zaplaty(tekst: str | None) -> date | None:
-    """Data zapłaty nabycia; pusta to brak. Planowany termin to nie zapłata, więc data po dzisiejszej odmawia:
-    inaczej metoda kasowa odliczyłaby VAT przed zapłatą."""
-    dzien = _opcjonalna_data("Data zapłaty", tekst)
-    if dzien is not None and dzien > zegar.teraz().date():
-        raise NieprawidloweDaneError(
-            f"Data zapłaty {dzien.isoformat()} jest późniejsza niż dziś. Podaj dzień, w którym zapłacono, a gdy zapłaty "
-            "jeszcze nie ma, zostaw pole puste. Nic nie zapisano.",
-            kod="rejestr_vat.data_zaplaty_przyszla",
-        )
-    return dzien
+    """Data zapłaty nabycia; pusta to brak. Data z przyszłości odmawia wspólną funkcją z `uslugi.prawo_odliczenia`."""
+    return data_zaplaty_nie_z_przyszlosci(_opcjonalna_data("Data zapłaty", tekst))
 
 
 def _przyczyna_od_wystawienia(tekst: str | None) -> bool | None:

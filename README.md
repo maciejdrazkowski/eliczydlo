@@ -187,7 +187,7 @@ Poniższe obowiązki są poza programem. Tam, gdzie program zna przypadek i nie 
     - Gdy zmiana prawa zwiększa odliczenie, datę można dopisać przy `rejestr-vat nabycie-odliczenie`. Obowiązuje wtedy dla wszystkich stawek dokumentu.
   - Data zapłaty importu usług i dostawy z art. 17:
     - Podaje się ją przy zapisie faktury: `kpir zaksieguj zakup-zagraniczny --data-zaplaty`. Dla faktury niezapłaconej podaje się `--niezaplacona`.
-    - Program nie sprawdza tu, czy ta data już nadeszła. Wpisuj dzień faktycznej zapłaty, a nie planowany termin.
+    - Daty późniejszej niż dziś program nie przyjmuje. Wpisuj dzień faktycznej zapłaty, a nie planowany termin.
     - Po zapisie program daty nie dopisuje. Dlatego przy fakturze bez daty odmawia zwiększenia odliczenia importu usług.
   - Zmiana prawa zmniejszająca odliczenie przechodzi bez daty.
   - Po odmowie zapisu zakupu:
