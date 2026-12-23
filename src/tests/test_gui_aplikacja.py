@@ -357,8 +357,9 @@ def test_ostrzezenie_o_zapisie_pojawia_sie_po_pierwszym_oknie_z_rodzicem(qtbot, 
 
     ekran = uchwyty["ekran_awaryjny"]
     qtbot.addWidget(ekran)
+    # Ostrzeżenie ma rodzica (ekran) i nie idzie do qtbot: rodzic usuwa je razem z sobą,
+    # a qtbot zamknąłby już usunięty obiekt.
     ostrzezenie = uchwyty["ostrzezenie_logu"]
-    qtbot.addWidget(ostrzezenie)
     assert ostrzezenie.parentWidget() is ekran
     assert ostrzezenie.isVisible()
     assert ostrzezenie.windowTitle() == "Brak prawa zapisu do danych programu"
@@ -377,7 +378,6 @@ def test_ostrzezenie_idzie_za_oknem_glownym_gdy_ekran_sie_schowal(qtbot, tmp_pat
     ekran = uchwyty["ekran_awaryjny"]
     qtbot.addWidget(ekran)
     ostrzezenie = uchwyty["ostrzezenie_logu"]
-    qtbot.addWidget(ostrzezenie)
     ekran.hide()
 
     okno = QWidget()
@@ -400,7 +400,6 @@ def test_ostrzezenie_zamkniete_przez_uzytkownika_nie_wraca(qtbot, tmp_path, monk
     ekran = uchwyty["ekran_awaryjny"]
     qtbot.addWidget(ekran)
     ostrzezenie = uchwyty["ostrzezenie_logu"]
-    qtbot.addWidget(ostrzezenie)
     ostrzezenie.done(0)
     assert uchwyty["ostrzezenie_logu_zamkniete"] is True
     ekran.hide()
@@ -421,7 +420,6 @@ def test_ostrzezenie_po_usunieciu_starego_okna_powstaje_na_nowym(qtbot, tmp_path
     uchwyty: dict[str, object] = {}
 
     stare = QWidget()
-    qtbot.addWidget(stare)
     stare.show()
     aplikacja._pokaz_ostrzezenie_logu(stare, uchwyty)
     stare_ostrzezenie = uchwyty["ostrzezenie_logu"]
@@ -441,7 +439,6 @@ def test_ostrzezenie_po_usunieciu_starego_okna_powstaje_na_nowym(qtbot, tmp_path
     aplikacja._pokaz_ostrzezenie_logu(nowe, uchwyty)
 
     nowe_ostrzezenie = uchwyty["ostrzezenie_logu"]
-    qtbot.addWidget(nowe_ostrzezenie)
     assert nowe_ostrzezenie is not stare_ostrzezenie
     assert isValid(nowe_ostrzezenie)
     assert nowe_ostrzezenie.parentWidget() is nowe
