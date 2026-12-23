@@ -3274,6 +3274,8 @@ def _polecenie_cit_roznica_lista(args: argparse.Namespace) -> int:
             f"[{r.rodzaj}] {r.opis}"
         )
         print(f"{'':>4}  podstawa prawna: {r.podstawa_prawna}")
+        if r.czego_brakuje:
+            print(f"{'':>4}  brakuje: {r.czego_brakuje}")
     return 0
 
 

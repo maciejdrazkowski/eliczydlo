@@ -12200,12 +12200,6 @@ def pobierz_historie_cit(
     )
 
 
-def _czego_brakuje_roznicy(r: uslugi_cit.RoznicaPodatkowa) -> str:
-    if not r.brak_odpowiedzi:
-        return ""
-    return "charakter" if r.rodzaj == "przychod_niepodatkowy" else "rok"
-
-
 def pobierz_roznice_cit(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -12228,7 +12222,7 @@ def pobierz_roznice_cit(
             rodzaj=RODZAJE_ROZNIC[r.rodzaj].nazwa,
             opis=r.opis,
             podstawa_prawna=r.podstawa_prawna,
-            czego_brakuje=_czego_brakuje_roznicy(r),
+            czego_brakuje=r.czego_brakuje,
         )
         for r in uslugi_cit.roznice(conn, okres_id=okres.id)
     )

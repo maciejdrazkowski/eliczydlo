@@ -831,7 +831,9 @@ def _komunikat_bez_odpowiedzi(okres: OkresObrotowy, wpisy: list[podatki_cit.Rozn
         f"W okresie „{okres.nazwa}” są wpisy ewidencji różnic sprzed rozróżnienia bez odpowiedzi. "
         "Bez niej nie wiadomo, które pole pliku je niesie. Odpowiedz na każdy wpis: "
         + "; ".join(linie)
-        + "."
+        + ". Ten sam wpis robi się też w oknie i na stronie: w oknie Podatek CIT, wybierz okres obrotowy, "
+        "Ewidencja różnic, zaznacz wpis i przycisk „Uzupełnij odpowiedź…”; na stronie Podatek CIT, wybierz okres "
+        "obrotowy, sekcja „Odpowiedź na wpis sprzed rozróżnienia”, przycisk „Zapisz odpowiedź”."
     )
 
 
@@ -861,8 +863,9 @@ def _rpd(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[dict[str, int]
 def stan_rpd(conn: sqlite3.Connection, okres: OkresObrotowy) -> dict[str, int]:
     """Pola RPD w groszach z ewidencji i amortyzacji.
 
-    Odmawia tylko wtedy, gdy składnik bez stawki bilansowej ma koszt podatkowy w okresie, tak jak
-    zaliczka CIT. Potwierdzenie zer nie wymaga pełnej konfiguracji, ale tej stawki wymaga."""
+    Odmawia, gdy wpis ewidencji różnic czeka na odpowiedź (charakter albo rok ujęcia), a także wtedy, gdy
+    składnik bez stawki bilansowej ma koszt podatkowy w okresie, tak jak zaliczka CIT. Potwierdzenie zer nie
+    wymaga pełnej konfiguracji, ale tej stawki wymaga."""
     return _rpd(conn, okres)[0]
 
 

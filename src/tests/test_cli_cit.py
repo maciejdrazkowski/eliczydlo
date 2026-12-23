@@ -427,3 +427,46 @@ def test_stawka_cit_w_komunikatach_pochodzi_z_rejestru(spolka: Path, capsys, mon
     monkeypatch.setattr(uslugi_cit, "potwierdzenie_stawki", lambda conn, okres_id: None)
     assert main(["--config", str(spolka), "cit", "stawka", "pokaz", "--okres", "1"]) == 1
     assert "stawki 7%, więc stawka 7% nie przysługuje" in capsys.readouterr().out
+
+
+def _wpis_bez_odpowiedzi(conn, rodzaj: str, kwota: str) -> None:
+    """Wpis zapisany jak przed migracją 0336: znacznik czekania na odpowiedź, charakter i rok puste."""
+    wpis = podatki_cit.zapisz_roznice(
+        conn, okres_id=1, data_ujecia=date(2027, 3, 10), rodzaj=rodzaj, kwota=Decimal(kwota),
+        opis=f"Wpis bez odpowiedzi: {rodzaj}", podstawa_prawna="art. 16 ust. 1 ustawy o CIT (dane testowe)",
+        charakter="przejsciowy" if rodzaj == "przychod_niepodatkowy" else None,
+    )
+    conn.execute(
+        "UPDATE roznica_podatkowa SET charakter = NULL, rok_ujecia_w_ksiegach = NULL, wymaga_odpowiedzi = 1 "
+        "WHERE id = ?",
+        (wpis,),
+    )
+
+
+def test_lista_roznic_nazywa_brakujaca_odpowiedz(spolka: Path, capsys) -> None:
+    """Wpis czekający na charakter albo rok ma w liście znacznik „brakuje”. Bez niego lista wygląda jak gotowa,
+    a JPK_KR_PD za ten okres i tak się nie wygeneruje. Wpis z odpowiedzią znacznika nie dostaje."""
+    cfg = core_config.wczytaj(sciezka_config=spolka)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        _wpis_bez_odpowiedzi(conn, "przychod_niepodatkowy", "500.00")
+        _wpis_bez_odpowiedzi(conn, "koszt_podatkowy_spoza_ksiag", "123.00")
+        podatki_cit.zapisz_roznice(
+            conn, okres_id=1, data_ujecia=date(2027, 4, 1), rodzaj="przychod_niepodatkowy", kwota=Decimal("10.00"),
+            opis="Wpis z odpowiedzią", podstawa_prawna="art. 16 ust. 1 ustawy o CIT (dane testowe)",
+            charakter="trwaly",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert main(["--config", str(spolka), "cit", "roznica", "lista", "--okres", "1"]) == 0
+    wyjscie = capsys.readouterr().out
+    linie = wyjscie.splitlines()
+
+    # Znacznik stoi pod podstawą prawną swojego wpisu, czyli dwa wiersze za nagłówkiem wpisu.
+    i_przychodu = next(n for n, linia in enumerate(linie) if "[przychod_niepodatkowy]" in linia)
+    i_kosztu = next(n for n, linia in enumerate(linie) if "[koszt_podatkowy_spoza_ksiag]" in linia)
+    assert linie[i_przychodu + 2].strip() == "brakuje: charakter"
+    assert linie[i_kosztu + 2].strip() == "brakuje: rok"
+    assert wyjscie.count("brakuje:") == 2, "wpis z odpowiedzią nie ma znacznika"

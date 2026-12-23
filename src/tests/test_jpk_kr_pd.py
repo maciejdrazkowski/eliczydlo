@@ -1551,6 +1551,8 @@ def test_wpis_bez_charakteru_zatrzymuje_rpd_zamiast_zgadywac_pola(monkeypatch):
     assert blad.value.kod == "ksiegi.jpk_kr_pd_roznica_bez_odpowiedzi"
     assert "nr 7: przychód niepodatkowy bez charakteru" in str(blad.value)
     assert "cit roznica uzupelnij --id 7 --charakter trwaly" in str(blad.value)
+    assert "„Uzupełnij odpowiedź…”" in str(blad.value)
+    assert "„Zapisz odpowiedź”" in str(blad.value)
 
 
 def test_komunikat_kosztu_bez_roku_podaje_oba_polecenia(monkeypatch):
@@ -1946,6 +1948,9 @@ def test_wpis_bez_odpowiedzi_zatrzymuje_plik_i_nic_nie_zapisuje(spolka_jpk):
     assert blad.value.kod == "ksiegi.jpk_kr_pd_roznica_bez_odpowiedzi"
     assert f"nr {wpis}: przychód niepodatkowy bez charakteru" in str(blad.value)
     assert f"cit roznica uzupelnij --id {wpis} --charakter trwaly" in str(blad.value)
+    # Komunikat podaje też drogę przez okno i stronę, bo użytkownik zwykle tam klika, a nie w terminalu.
+    assert "„Uzupełnij odpowiedź…”" in str(blad.value)
+    assert "„Zapisz odpowiedź”" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
 
 
@@ -2004,6 +2009,28 @@ def test_druga_odpowiedz_nie_podmienia_pierwszej(spolka_jpk):
         conn.execute("UPDATE roznica_podatkowa SET charakter = 'przejsciowy' WHERE id = ?", (wpis,))
     assert conn.execute("SELECT charakter FROM roznica_podatkowa WHERE id = ?", (wpis,)).fetchone()[0] == "trwaly"
     assert _liczba_dziennika(conn, "uzupelnienie_roznicy_podatkowej") == 1
+
+
+def test_druga_odpowiedz_nazywa_tylko_pole_ktore_jest_wypelnione(spolka_jpk):
+    """Odmowa drugiej odpowiedzi podaje to pole, które już stoi w wierszu: charakter przychodu albo rok kosztu.
+    Puste pole nie pojawia się jako „None”, bo czytałoby się to jak zapisaną wartość."""
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    przychod = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
+    koszt = _wpis_sprzed_0336(conn, okres_id, "koszt_podatkowy_spoza_ksiag", "123.00")
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=przychod, charakter="trwaly")
+    uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, rok_ujecia_w_ksiegach=2025)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=przychod, charakter="przejsciowy")
+    assert blad.value.kod == "podatki.roznica_odpowiedziana"
+    assert "(charakter „trwaly”)" in str(blad.value)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, rok_ujecia_w_ksiegach=2026)
+    assert blad.value.kod == "podatki.roznica_odpowiedziana"
+    assert "(rok 2025)" in str(blad.value)
+    assert "None" not in str(blad.value)
 
 
 def test_odpowiedz_pyta_o_pole_rodzaju_i_tylko_o_wpis_z_brakiem(spolka_jpk):
