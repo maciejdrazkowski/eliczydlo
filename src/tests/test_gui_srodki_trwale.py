@@ -1299,6 +1299,8 @@ def _skladnik_z_odpisem_bez_nkup(cfg, conn, *, bez_napedu: bool = False) -> int:
 
 
 def _ekran_z_wierszem(qtbot, cfg, watek, pomost_zadan) -> EkranSrodkiTrwale:
+    # Wątek spółki powstaje w teście, a nie w fiksturze, więc pomost trzeba do niego podłączyć przed pierwszym zadaniem.
+    pomost_zadan.sledz(watek)
     ekran = EkranSrodkiTrwale(cfg, watek)
     qtbot.addWidget(ekran)
     with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
