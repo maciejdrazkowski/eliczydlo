@@ -18945,6 +18945,33 @@ def _polecenie_place_lista_przekazanie_ppk(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_przelicz(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        kontekst = _kontekst(cfg, "place lista przelicz")
+        if args.zatwierdz is None:
+            plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=args.lista)
+            print(plan.tekst)
+            if plan.zmiany:
+                print(f"Zatwierdzenie: place lista przelicz --lista {args.lista} --zatwierdz {plan.kod}")
+            return 0
+        wynik = uslugi_place.zatwierdz_przeliczenie_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=args.lista, kod=args.zatwierdz
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    for linia in wynik.linie():
+        print(linia)
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
+    return 0
+
+
 def _polecenie_place_lista_zatwierdz(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -27673,6 +27700,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zatwierdz", help="zamknij listę: bez powrotu i bez edycji"
     )
     place_lista_zatwierdz.add_argument("--lista", type=int, required=True)
+    place_lista_przelicz = place_lista_sub.add_parser(
+        "przelicz",
+        help="podgląd przeliczenia roboczej listy po zmianie karty albo zapisanych danych pozycji; z --zatwierdz KOD zapisuje ten podgląd",
+    )
+    place_lista_przelicz.add_argument("--lista", type=int, required=True, help="numer z `place lista spis`")
+    place_lista_przelicz.add_argument(
+        "--zatwierdz", metavar="KOD", default=None, help="kod z podglądu; bez niego program tylko pokazuje podgląd"
+    )
     place_lista_przekazanie_ppk = place_lista_sub.add_parser(
         "przekazanie-ppk",
         help="dzień przekazania wpłat PPK pracodawcy: przychód wchodzi do listy z wypłatą w tym miesiącu",
@@ -29623,6 +29658,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_usun(args)
             if args.place_lista_polecenie == "zatwierdz":
                 return _polecenie_place_lista_zatwierdz(args)
+            if args.place_lista_polecenie == "przelicz":
+                return _polecenie_place_lista_przelicz(args)
             if args.place_lista_polecenie == "przekazanie-ppk":
                 return _polecenie_place_lista_przekazanie_ppk(args)
             if args.place_lista_polecenie == "zaksieguj":

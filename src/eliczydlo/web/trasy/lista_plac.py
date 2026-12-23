@@ -10,6 +10,8 @@ jako komunikat. Wydruk na stronie to ten sam tekst co w oknie i w CLI.
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import Response
 
@@ -25,6 +27,7 @@ from eliczydlo.uslugi.place import (
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.strony import SZABLONY
 
 router = APIRouter()
 EKRAN = Ekran(klucz="lista_plac", sciezka="/lista-plac")
@@ -657,3 +660,119 @@ def zaksieguj_liste(
         odswiez=_odswiez_listy(lista_id),
         odmowa_zwalnia_token=True,
     )
+
+
+def _podglad_przeliczenia(kon: KontekstEkranu, lista_id: int) -> dict[str, Any]:
+    """Plan przeliczenia z usługi: tekst, kod i czy są zmiany. Podgląd niczego nie zapisuje."""
+    plan = polecenia.przelicz_liste_plac(
+        kon.cfg,
+        kon.conn,
+        kontekst=kon.kontekst(f"strona: podgląd przeliczenia listy płac nr {lista_id}"),
+        lista_id=lista_id,
+    )
+    return {"lista_id": plan.lista_id, "tekst": plan.tekst, "kod": plan.kod, "zmiany": bool(plan.zmiany)}
+
+
+def _fragment_przeliczenia(
+    request: Request,
+    kon: KontekstEkranu,
+    *,
+    blad: str = "",
+    linie: list[str] | None = None,
+    ostrzezenia: list[str] | None = None,
+    blad_podgladu: str = "",
+    podglad: dict[str, Any] | None = None,
+    odswiez: str = "",
+    powtorka: bool = False,
+    status: int = 200,
+) -> Response:
+    return SZABLONY.TemplateResponse(
+        request,
+        "lista_plac/_przeliczenie.html",
+        {
+            "csrf": kon.csrf,
+            "token": operacje.nowy_token(),
+            "blad": blad,
+            "blad_podgladu": blad_podgladu,
+            "linie": linie or [],
+            "ostrzezenia": ostrzezenia or [],
+            "podglad": podglad,
+            "odswiez": odswiez,
+            "powtorka": powtorka,
+        },
+        status_code=status,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/przelicz")
+def podglad_przeliczenia(request: Request, lista_id: str = Form("")) -> Response:
+    """Podgląd z karty roboczej listy. Liczy się po kliknięciu, a nie przy każdym otwarciu karty."""
+    with otworz(request, EKRAN) as kon:
+        wynik = operacje.wykonaj_bez_tokenu(
+            "lista_plac_przelicz_podglad",
+            lambda: _podglad_przeliczenia(kon, _id(lista_id, "lista płac")),
+        )
+        if "blad" in wynik:
+            return _fragment_przeliczenia(request, kon, blad=wynik["blad"])
+        return _fragment_przeliczenia(request, kon, podglad=wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/przelicz/zatwierdz")
+def zatwierdz_przeliczenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    lista_id: str = Form(""),
+    kod: str = Form(""),
+) -> Response:
+    """Zatwierdzenie podglądu, jednorazowo na token. Odmowa (także nieaktualny kod) nic nie zapisuje, więc odpowiedź
+    to 409 ze świeżym planem, z którego wolno zatwierdzić ponownie. Wynik z ostrzeżeniami nie przeładowuje strony."""
+    with otworz(request, EKRAN) as kon:
+
+        def zrob() -> dict[str, Any]:
+            lid = _id(lista_id, "lista płac")
+            zapis = polecenia.zatwierdz_przeliczenie_listy_plac(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zatwierdzenie przeliczenia listy płac nr {lid}"),
+                lista_id=lid,
+                kod=kod,
+            )
+            return {"linie": list(zapis.linie()), "ostrzezenia": list(zapis.uwagi)}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "lista_plac_przelicz_zatwierdz",
+            token_operacji,
+            zrob,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
+        if "blad" in wynik:
+            podglad: dict[str, Any] | None = None
+            blad_podgladu = ""
+            # Po odmowie ze starym kodem karta pokazuje świeży plan. W trakcie albo po niepewnym zapisie planu nie pokazuje.
+            if stan != "w_toku" and not wynik.get("niepewny"):
+                swiezy = operacje.wykonaj_bez_tokenu(
+                    "lista_plac_przelicz_podglad",
+                    lambda: _podglad_przeliczenia(kon, _id(lista_id, "lista płac")),
+                )
+                if "blad" in swiezy:
+                    blad_podgladu = swiezy["blad"]
+                else:
+                    podglad = swiezy
+            return _fragment_przeliczenia(
+                request, kon, blad=wynik["blad"], blad_podgladu=blad_podgladu, podglad=podglad, status=409
+            )
+        # Bez odsyłacza przy powtórce i ostrzeżeniach widok nie odświeża się sam: numery pozycji na tabeli są stare.
+        bez_odswiezenia = stan == "powtorka" or bool(wynik.get("ostrzezenia"))
+        odpowiedz = _fragment_przeliczenia(
+            request,
+            kon,
+            linie=wynik.get("linie", []),
+            ostrzezenia=wynik.get("ostrzezenia", []),
+            odswiez=_odswiez_listy(lista_id) if bez_odswiezenia else "",
+            powtorka=stan == "powtorka",
+        )
+        if not bez_odswiezenia:
+            odpowiedz.headers["HX-Refresh"] = "true"
+        return odpowiedz

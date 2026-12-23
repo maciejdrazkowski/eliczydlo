@@ -265,6 +265,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "ksiegowanie_roznicy_kursowej_kpir": "Zaksięgowano różnicę kursową w KPiR",
     "ksiegowanie_wynagrodzenia_platnika_kpir": "Zaksięgowano wynagrodzenie płatnika w KPiR",
     "lista_plac_przekazanie_ppk": "Przekazano listę płac do PPK",
+    "lista_plac_przeliczona": "Przeliczono roboczą listę płac",
     "lista_plac_usunieta": "Usunięto listę płac",
     "lista_plac_utworzona": "Utworzono listę płac",
     "lista_plac_zatwierdzona": "Zatwierdzono listę płac",

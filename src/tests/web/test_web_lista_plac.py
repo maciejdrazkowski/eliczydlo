@@ -16,6 +16,7 @@ from eliczydlo.core import db
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.formaty import kwota_do_przelewu
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import czas_pracy_tak, kontekst_testowy
 from tests.test_place_lista import _ewidencja as _ewidencja_uslugi
@@ -919,3 +920,105 @@ def test_podstawa_chorobowa_ze_strony_wpisuje_zgodna_i_odmawia_niezgodnej(klient
         "SELECT json_extract(dane_przed, '$.podstawa_chorobowa'), json_extract(dane_po, '$.podstawa_chorobowa') "
         "FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_podstawa_chorobowa'",
     ) == [(None, "20000.00")]
+
+
+def _zwolnij_fp(ustawienia) -> None:
+    """Zwolnienie z FP i FGŚP od 1.06.2026: plan zmienia FGŚP z 6,00 zł (0,10 % z 6000,00 zł) na 0,00 zł."""
+    umowa_id = _id_umowy(ustawienia)
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        uslugi_place.skoryguj_umowe_placowa(
+            ustawienia.cfg,
+            conn,
+            kontekst=kontekst_testowy("zwolnienie FP przed przeliczeniem strony"),
+            umowa_id=umowa_id,
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=True,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
+            pit2_platnikow=1,
+            wniosek_31c=False,
+            zwolnienie_fp="powrot_z_urlopu",
+            zwolnienie_fp_data="2026-06-01",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pokrywa_mutacje("przelicz_liste_plac")
+def test_podglad_przeliczenia_na_stronie_pokazuje_plan_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    _zwolnij_fp(ustawienia)
+
+    odp = klient.post(f"{URL}/przelicz", data={"csrf": csrf_sesji, "lista_id": str(lista_id)})
+
+    assert odp.status_code == 200, odp.text
+    assert "Podgląd przeliczenia listy płac nr" in odp.text, odp.text
+    assert "Anna Testowa, umowa o pracę, od 01.01.2026" in odp.text, odp.text
+    assert "FGŚP: 6,00 zł → 0,00 zł" in odp.text, odp.text
+    assert 'name="kod" value="' in odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'lista_plac_przeliczona'") == [(0,)]
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", (lista_id,)) == [(1,)]
+    assert "Przelicz listę" in klient.get(f"{URL}?lista={lista_id}").text
+
+
+@pokrywa_mutacje("zatwierdz_przeliczenie_listy_plac")
+def test_zatwierdzenie_przeliczenia_zapisuje_dokladnie_plan_z_podgladu(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    _zwolnij_fp(ustawienia)
+    podglad = klient.post(f"{URL}/przelicz", data={"csrf": csrf_sesji, "lista_id": str(lista_id)})
+    kod = re.search(r'name="kod" value="([^"]+)"', podglad.text).group(1)
+
+    odp = klient.post(
+        f"{URL}/przelicz/zatwierdz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pz", "lista_id": str(lista_id), "kod": kod},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert f"Zapisano przeliczenie listy płac nr {lista_id}. Lista nie jest zatwierdzona." in odp.text, odp.text
+    assert "przeliczona: nowa pozycja nr" in odp.text, odp.text
+    assert odp.headers.get("HX-Refresh") == "true"
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'lista_plac_przeliczona'") == [(1,)]
+    assert wiersze(ustawienia, "SELECT status FROM lista_plac WHERE id = ?", (lista_id,)) == [("roboczy",)]
+
+
+def test_zatwierdzenie_z_nieaktualnym_kodem_odmawia_i_pokazuje_swiezy_plan(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    _zwolnij_fp(ustawienia)
+    podglad = klient.post(f"{URL}/przelicz", data={"csrf": csrf_sesji, "lista_id": str(lista_id)})
+    kod = re.search(r'name="kod" value="([^"]+)"', podglad.text).group(1)
+
+    odp = klient.post(
+        f"{URL}/przelicz/zatwierdz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pz", "lista_id": str(lista_id), "kod": "nieaktualny"},
+    )
+
+    assert odp.status_code == 409, odp.text
+    assert "Stan zmienił się od podglądu, więc nic nie zapisano" in odp.text, odp.text
+    assert odp.headers.get("HX-Refresh") is None
+    # Odmowa niesie świeży plan: ten sam kod, z którego wolno zatwierdzić ponownie.
+    assert f'name="kod" value="{kod}"' in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'lista_plac_przeliczona'") == [(0,)]
+
+
+def test_powtorka_zatwierdzenia_przeliczenia_nie_zapisuje_drugi_raz(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    _zwolnij_fp(ustawienia)
+    podglad = klient.post(f"{URL}/przelicz", data={"csrf": csrf_sesji, "lista_id": str(lista_id)})
+    kod = re.search(r'name="kod" value="([^"]+)"', podglad.text).group(1)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "pz", "lista_id": str(lista_id), "kod": kod}
+
+    pierwsze = klient.post(f"{URL}/przelicz/zatwierdz", data=dane)
+    drugie = klient.post(f"{URL}/przelicz/zatwierdz", data=dane)
+
+    assert pierwsze.status_code == 200, pierwsze.text
+    assert drugie.status_code == 200, drugie.text
+    assert "nic nie zapisano drugi raz" in drugie.text, drugie.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'lista_plac_przeliczona'") == [(1,)]

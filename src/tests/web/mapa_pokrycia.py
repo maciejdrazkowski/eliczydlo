@@ -454,6 +454,10 @@ MAPA: dict[str, Wpis] = {
     "zatwierdz_liste_plac": Wpis("lista_plac", "5b"),
     "ustaw_przekazanie_ppk_listy": Wpis("lista_plac", "5b"),
     "zaksieguj_liste_plac": Wpis("lista_plac", "5b"),
+    # Przeliczenie roboczej listy (okno, strona i CLI `place lista przelicz`). Podgląd bierze blokadę pisarza, więc
+    # okno wysyła go na serwer; zatwierdzenie zapisuje dokładnie ten podgląd, sprawdzony kodem.
+    "przelicz_liste_plac": Wpis("lista_plac", "5b"),
+    "zatwierdz_przeliczenie_listy_plac": Wpis("lista_plac", "5b"),
     # PIT-4R i PIT-11 płatnika (E5d): okno i strona, testy w `test_web_deklaracje_place.py`.
     # Odnotowanie ze strony idzie bajtami (`odnotuj_pit4r_z_bajtow`), a ta funkcja woła `odnotuj_pit4r`.
     "zapisz_pit4r": Wpis("deklaracje_place", "5d"),
