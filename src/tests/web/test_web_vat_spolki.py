@@ -95,7 +95,7 @@ def test_bez_kartoteki_strona_mowi_ze_obowiazuje_status_z_configu(klient, csrf_s
     assert "Status VAT na dziś: niezarejestrowany." in strona
 
 
-def test_strona_spolki_ze_statusem_nieustalonym_mowi_to_samo_co_okno(klient, monkeypatch):
+def test_strona_spolki_ze_statusem_nieustalonym_mowi_to_samo_co_okno(klient, csrf_sesji, monkeypatch):
     """Spółka bez wpisu obejmującego dziś: baner ma ten sam tekst co okno i odsyła do kartoteki statusu VAT spółki,
     która leży na tej stronie. Rady o profilu podatkowym spółka nie dostaje, bo tego ekranu nie ma."""
     monkeypatch.setattr(polecenia, "pobierz_status_vat_biezacy", lambda *a, **k: "nieustalony")
