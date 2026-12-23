@@ -79,9 +79,11 @@ def test_zalacznik_15_przyjmuje_bool_i_napisy(wartosc, oczekiwane) -> None:
     assert poz.zalacznik_15 is oczekiwane
 
 def test_zalacznik_15_inny_napis_to_odmowa_z_nazwa_pola() -> None:
-    with pytest.raises(BladFormularzaFakturyError, match="ZALACZNIK_15") as e:
+    with pytest.raises(BladFormularzaFakturyError, match="załącznika nr 15") as e:
         pozycje_z_wierszy([replace(_WIERSZ, zalacznik_15="moze")])
     assert e.value.pozycja == 1
+    assert e.value.pole == "załącznik 15"
+    assert "ZALACZNIK_15" not in str(e.value)
 
 @pytest.mark.parametrize("zla", ["NaN", "Infinity", "-Infinity", "abc", "1,2,3", ""])
 @pytest.mark.parametrize("pole", ["ilosc", "cena_netto"])
@@ -92,8 +94,39 @@ def test_liczba_nieskonczona_nan_albo_smieci_to_odmowa_nie_wyjatek_decimal(pole,
         pozycje_z_wierszy([replace(_WIERSZ, **{pole: zla})])
 
 def test_odmowa_liczby_nazywa_pozycje_i_pole() -> None:
-    with pytest.raises(BladFormularzaFakturyError, match="Pozycja 2, pole „ilość”.*liczbami"):
+    with pytest.raises(BladFormularzaFakturyError, match="Pozycja 2, pole „ilość”.*liczbą"):
         pozycje_z_wierszy([_WIERSZ, replace(_WIERSZ, ilosc="abc")])
+
+
+def test_oss_stawka_panstwa_odmawia_pod_swoja_nazwa_pola() -> None:
+    # Stawka państwa nie niesie pola `oss`, bo wtedy wiersz poleceń pokazałby `oss-rodzaj`, a błąd jest w stawce.
+    wiersz = replace(_WIERSZ, oss_rodzaj="wsto", oss_stawka_panstwa="abc", oss_zrodlo_stawki="art. 1")
+    with pytest.raises(BladFormularzaFakturyError) as e:
+        pozycje_z_wierszy([wiersz])
+    assert e.value.pole == "stawka państwa"
+    assert e.value.pozycja == 1
+
+
+@pytest.mark.parametrize(("stawka", "pole"), [("150", "stawka państwa"), ("0", "stawka państwa")])
+def test_oss_stawka_poza_zakresem_odmawia_pod_nazwa_stawki(stawka, pole) -> None:
+    wiersz = replace(_WIERSZ, oss_rodzaj="wsto", oss_stawka_panstwa=stawka, oss_zrodlo_stawki="art. 1")
+    with pytest.raises(BladFormularzaFakturyError) as e:
+        pozycje_z_wierszy([wiersz])
+    assert e.value.pole == pole
+
+
+def test_oss_zrodlo_za_dlugie_odmawia_pod_nazwa_zrodla() -> None:
+    wiersz = replace(_WIERSZ, oss_rodzaj="wsto", oss_stawka_panstwa="21", oss_zrodlo_stawki="x" * 513)
+    with pytest.raises(BladFormularzaFakturyError) as e:
+        pozycje_z_wierszy([wiersz])
+    assert e.value.pole == "źródło stawki"
+
+
+def test_oss_rodzaj_nieznany_odmawia_pod_nazwa_oss() -> None:
+    wiersz = replace(_WIERSZ, oss_rodzaj="zly", oss_stawka_panstwa="21", oss_zrodlo_stawki="art. 1")
+    with pytest.raises(BladFormularzaFakturyError) as e:
+        pozycje_z_wierszy([wiersz])
+    assert e.value.pole == "oss"
 
 @pytest.mark.parametrize("pole", ["nazwa", "jm"])
 def test_pusta_nazwa_albo_jednostka_to_odmowa(pole) -> None:
@@ -240,7 +273,7 @@ _NAGLOWEK_CLI = (
     "--nazwa", "Kontrahent Testowy",
     "--adres-l1", "ul. Nabywcy 2",
     "--adres-l2", "80-002 Gdańsk",
-    "--pozycja", "Roboty:2:godz:80.00:23:tak",
+    "--pozycja", 'nazwa=Roboty ilosc=2 jm=godz cena=80.00 vat=23 zalacznik15=tak',
     "--pozycja", "Materiał:1:kpl:5000.50:23",
     "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
     "--usluga-budowlana",
