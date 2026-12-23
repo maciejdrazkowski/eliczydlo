@@ -213,8 +213,7 @@ def test_podpowiedz_dla_tekstu_wielowierszowego(qtbot, arkusz):
     """Tekst w czterech liniach nie mieści się w wierszu tabeli (44 px), choć każda linia
     mieściłaby się w szerokości kolumny. Dostaje podpowiedź z całym tekstem.
 
-    Precondycja sprawdza, że Qt liczy wysokość wielu linii w `sizeHintForIndex`; gdyby
-    tego nie robił, test pokaże to wprost, a nie zaliczy po cichu."""
+    Warunek wstępny: kolumna mieści najdłuższą linię, więc podpowiedź wynika z wysokości, nie z szerokości."""
     tabela = QTableWidget(1, 1)
     powloka.zastosuj_wyglad_tabeli(tabela)
     tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -223,7 +222,7 @@ def test_podpowiedz_dla_tekstu_wielowierszowego(qtbot, arkusz):
     kontener = _w_kontenerze(qtbot, tabela, SZEROKOSC_STOSU_EKRANOW)
 
     indeks = tabela.model().index(0, 0)
-    assert tabela.sizeHintForIndex(indeks).height() > tabela.visualRect(indeks).height()
+    assert tabela.sizeHintForIndex(indeks).width() <= tabela.visualRect(indeks).width()
     assert powloka.podpowiedz_obcietej_komorki(tabela, indeks) == tekst
     del kontener
 

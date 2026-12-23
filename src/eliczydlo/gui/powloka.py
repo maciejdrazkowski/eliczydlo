@@ -1250,17 +1250,19 @@ def podpowiedz_obcietej_komorki(
 ) -> str | None:
     """Pełny tekst komórki, jeśli widok go ucina; w innym razie None.
 
-    Porównuje rozmiar, którego komórka potrzebuje (`sizeHintForIndex`: tekst z marginesami
-    arkusza, także wieloliniowy), z rozmiarem, który widać (`visualRect`), w obu wymiarach.
+    Szerokość potrzebna to `sizeHintForIndex` (tekst z marginesami arkusza), a wysokość to wysokość
+    samych linii tekstu. `sizeHintForIndex` nie nadaje się do wysokości: arkusz dolicza do minimalnej
+    wysokości wiersza kreskę pod nim, więc wynik jest o 1 px większy od wiersza przy każdym tekście.
     Komórka z własną podpowiedzią (`ToolTipRole`) zachowuje ją, więc dostaje None."""
     if indeks.data(Qt.ItemDataRole.ToolTipRole):
         return None
     tekst = indeks.data(Qt.ItemDataRole.DisplayRole)
     if not tekst:
         return None
-    potrzebne = widok.sizeHintForIndex(indeks)
+    szerokosc = widok.sizeHintForIndex(indeks).width()
+    wysokosc = widok.fontMetrics().size(0, str(tekst)).height()
     widoczne = widok.visualRect(indeks)
-    if potrzebne.width() <= widoczne.width() and potrzebne.height() <= widoczne.height():
+    if szerokosc <= widoczne.width() and wysokosc <= widoczne.height():
         return None
     return str(tekst)
 
