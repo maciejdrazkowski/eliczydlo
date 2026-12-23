@@ -603,7 +603,7 @@ def odliczenie_importu(
 ) -> Response:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216).
     Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i okno. `rodzaj` idzie tylko przy zmianie
-    w innym miesiącu niż import (poprawa błedu albo zmiana przeznaczenia). `vat_zaksiegowany` idzie,
+    w innym miesiącu niż import (poprawa błędu albo zmiana przeznaczenia). `vat_zaksiegowany` idzie,
     gdy usługa o nią poprosiła (wpis KPiR sprzed zapisu tej kwoty). `data_zaplaty` idzie, gdy zapłata nie była
     znana przy zapisie."""
     if not faktura_id.strip().isdigit():
