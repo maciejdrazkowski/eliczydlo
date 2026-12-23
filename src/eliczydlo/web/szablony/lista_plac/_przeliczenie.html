@@ -1,0 +1,16 @@
+{#- Fragment podglądu i zatwierdzenia przeliczenia listy płac. Plan i kod daje usługa; szablon niczego nie liczy. -#}
+{% from "wspolne/makra.html" import komunikat, nota_powtorki %}
+{% if blad %}{{ komunikat("blad", blad) }}{% endif %}
+{% for linia in linie %}{{ komunikat("ok", linia) }}{% endfor %}
+{% for uwaga in ostrzezenia %}{{ komunikat("uwaga", uwaga) }}{% endfor %}
+{% if powtorka %}{{ nota_powtorki() }}{% endif %}
+{% if podglad %}
+<pre>{{ podglad.tekst }}</pre>
+<form method="post" action="/lista-plac/przelicz/zatwierdz" hx-post="/lista-plac/przelicz/zatwierdz" hx-target="#wynik-przelicz">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token }}">
+  <input type="hidden" name="lista_id" value="{{ podglad.lista_id }}">
+  <input type="hidden" name="kod" value="{{ podglad.kod }}">
+  <button type="submit"{% if not podglad.zmiany %} disabled{% endif %}>Zatwierdź przeliczenie</button>
+</form>
+{% endif %}

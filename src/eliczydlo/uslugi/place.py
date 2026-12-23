@@ -4906,6 +4906,8 @@ class ZmianaPozycjiListy:
 
     pozycja_id: int
     umowa_id: int
+    osoba: str
+    umowa_opis: str
     przed: dict[str, str | None]
     po: dict[str, str | None]
     pola: tuple[ZmianaPolaPozycji, ...]
@@ -4914,32 +4916,54 @@ class ZmianaPozycjiListy:
 
 
 @dataclass(frozen=True)
+class BezZmianyPozycja:
+    """Pozycja, którą przeliczenie liczy od nowa bez zmiany kwot ani zapisanego stanu."""
+
+    pozycja_id: int
+    umowa_id: int
+    osoba: str
+    umowa_opis: str
+
+
+@dataclass(frozen=True)
 class NieWchodziPozycja:
     """Pozycja, której przeliczenie nie rusza: powód i osobno droga ręczna, którą trzeba przejść samemu."""
 
     pozycja_id: int
     umowa_id: int
+    osoba: str
+    umowa_opis: str
     powod: str
     droga_reczna: str
 
 
 @dataclass(frozen=True)
 class PlanPrzeliczeniaListy:
-    """Podgląd przeliczenia roboczej listy. `kod` to 12 znaków sha256 z kanonicznego planu: zatwierdzenie go sprawdza."""
+    """Podgląd przeliczenia roboczej listy. `kod` to 12 znaków sha256 z kanonicznego planu: zatwierdzenie go sprawdza.
+    `tekst` to gotowy plan do pokazania (okno, strona, CLI); nie wchodzi do `kod`."""
 
     lista_id: int
     zmiany: tuple[ZmianaPozycjiListy, ...]
-    bez_zmian: tuple[int, ...]
+    bez_zmian: tuple[BezZmianyPozycja, ...]
     nie_wchodza: tuple[NieWchodziPozycja, ...]
     kod: str
+    tekst: str
 
 
 @dataclass(frozen=True)
 class WynikPrzeliczeniaListy:
     """Zapisane przeliczenie: pary (id przed, id po) i ostrzeżenia o zasiłkach i plikach DRA."""
 
+    lista_id: int
     przeliczone: tuple[tuple[int, int], ...]
     uwagi: tuple[str, ...]
+
+    def linie(self) -> tuple[str, ...]:
+        """Komunikat po zapisie dla okna i strony: nagłówek i nowe numery pozycji. Ostrzeżenia są w `uwagi`."""
+        return (
+            f"Zapisano przeliczenie listy płac nr {self.lista_id}. Lista nie jest zatwierdzona.",
+            *(f"Pozycja nr {stara} przeliczona: nowa pozycja nr {nowa}." for stara, nowa in self.przeliczone),
+        )
 
 
 @dataclass(frozen=True)
@@ -5290,9 +5314,82 @@ def _symuluj_osobe(
         return koniec.wynik
 
 
+#: Zdanie o pozycjach poza planem, gdy żadna nie zmienia kwot. Plan pokazuje je pod drogami, więc mówi „podanej wyżej”;
+#: Plan i odmowa zatwierdzenia mową tą samą frazą o pozycjach poza planem.
+ZDANIE_POZA_PLANEM = (
+    "Pozycje poza planem program nie przelicza: przejdź przez każdą drogą ręczną podaną przy niej."
+)
+
+
+def _osoba_i_opis(umowa: UmowaPlacowa) -> tuple[str, str]:
+    """Osoba i krótki opis umowy w planie: rodzaj i okres obowiązywania, tak jak człowiek czyta je w kartotece."""
+    okres = f"od {umowa.obowiazuje_od:%d.%m.%Y}"
+    if umowa.obowiazuje_do is not None:
+        okres += f" do {umowa.obowiazuje_do:%d.%m.%Y}"
+    return f"{umowa.imie} {umowa.nazwisko}", f"{_RODZAJE_UMOWY_TEKST.get(umowa.rodzaj, umowa.rodzaj)}, {okres}"
+
+
+def _bez_zmiany(pozycja: PozycjaListy, umowa: UmowaPlacowa) -> BezZmianyPozycja:
+    osoba, opis = _osoba_i_opis(umowa)
+    return BezZmianyPozycja(pozycja_id=pozycja.id, umowa_id=pozycja.umowa_id, osoba=osoba, umowa_opis=opis)
+
+
+def _polecenie_dodania(conn: sqlite3.Connection, lista_id: int, pozycja: PozycjaListy, gotowka: Decimal) -> str:
+    """Polecenie `place lista pozycja` z kwotami zapisanymi przy pozycji: gotówka, natura, brutto z praw autorskich
+    i dane wpisywane przy dodaniu. Przy należności od uczestnika dochodzi flaga PPK, bez niej pozycja się nie zapisze."""
+    czesci = [f"place lista pozycja --lista {lista_id} --umowa {pozycja.umowa_id} --brutto {_kwota_tekst(gotowka)}"]
+    if pozycja.natura:
+        czesci.append(f"--natura {_kwota_tekst(pozycja.natura)}")
+    if pozycja.autorskie:
+        czesci.append(f"--autorskie {_kwota_tekst(pozycja.autorskie)}")
+    if pozycja.data_rachunku is not None:
+        czesci.append(f"--data-rachunku {pozycja.data_rachunku.isoformat()}")
+    godziny = conn.execute("SELECT godziny FROM pozycja_listy_plac WHERE id = ?", (pozycja.id,)).fetchone()[0]
+    if godziny is not None:
+        czesci.append(f"--godziny {_kwota_tekst(Decimal(str(godziny)))}")
+    if pozycja.dni_przepracowane is not None:
+        czesci.append(f"--dni-przepracowane {pozycja.dni_przepracowane}")
+    if pozycja.naleznosc_od_uczestnika > 0:
+        czesci.append("--potwierdz-naleznosc-ppk")
+    return " ".join(czesci)
+
+
+def _tekst_planu(
+    lista_id: int,
+    zmiany: tuple[ZmianaPozycjiListy, ...],
+    bez_zmian: tuple[BezZmianyPozycja, ...],
+    nie_wchodza: tuple[NieWchodziPozycja, ...],
+) -> str:
+    """Gotowy tekst planu dla okna, strony i CLI: każda pozycja z osobą i opisem umowy. Gdy nie ma zmian, na końcu
+    stoi zdanie, dlaczego nic się nie zmienia."""
+    linie = [
+        f"Podgląd przeliczenia listy płac nr {lista_id}. Nic nie zapisano.",
+        f"Zmiany: {len(zmiany)}, bez zmian: {len(bez_zmian)}, poza planem: {len(nie_wchodza)}.",
+    ]
+    for zmiana in zmiany:
+        linie.append(f"Pozycja nr {zmiana.pozycja_id}, {zmiana.osoba}, {zmiana.umowa_opis}: {'; '.join(zmiana.powody)}")
+        linie.extend(f"  {pole.etykieta}: {pole.przed} → {pole.po}" for pole in zmiana.pola)
+        linie.extend(f"  UWAGA: {uwaga}" for uwaga in zmiana.uwagi)
+    linie.extend(f"Bez zmian: pozycja nr {b.pozycja_id}, {b.osoba}, {b.umowa_opis}" for b in bez_zmian)
+    for nie_wchodzi in nie_wchodza:
+        linie.append(
+            f"Poza planem: pozycja nr {nie_wchodzi.pozycja_id}, {nie_wchodzi.osoba}, {nie_wchodzi.umowa_opis}: "
+            f"{nie_wchodzi.powod}"
+        )
+        linie.append(f"  {nie_wchodzi.droga_reczna}")
+    if nie_wchodza:
+        linie.append(ZDANIE_POZA_PLANEM)
+    if not zmiany and not nie_wchodza:
+        linie.append(
+            f"Nie ma czego przeliczać na liście nr {lista_id}: żadna pozycja nie zmienia kwot ani zapisanego "
+            "stanu. Zatwierdzenia nie ma."
+        )
+    return "\n".join(linie)
+
+
 def _kanoniczny_plan(
     zmiany: tuple[ZmianaPozycjiListy, ...],
-    bez_zmian: tuple[int, ...],
+    bez_zmian: tuple[BezZmianyPozycja, ...],
     nie_wchodza: tuple[NieWchodziPozycja, ...],
 ) -> dict[str, object]:
     return {
@@ -5307,7 +5404,7 @@ def _kanoniczny_plan(
             }
             for zmiana in zmiany
         ],
-        "bez_zmian": list(bez_zmian),
+        "bez_zmian": [b.pozycja_id for b in bez_zmian],
         "nie_wchodza": [
             {"pozycja": n.pozycja_id, "umowa": n.umowa_id, "powod": n.powod, "droga": n.droga_reczna}
             for n in nie_wchodza
@@ -5325,9 +5422,11 @@ def _droga_reczna(conn: sqlite3.Connection, lista: ListaPlac, lancuch: list[Pozy
     Gotówka do wpisania to brutto bez natury i bez ekwiwalentu, bo zapisane brutto zawiera oba."""
     ekwiwalenty = {e.umowa_id: e.kwota for e in lista_plac.ekwiwalenty_listy(conn, lista.id)}
     usuniecie = ", ".join(f"`place lista pozycja-usun --id {p.id}`" for p in reversed(lancuch))
+    gotowki = {p.id: p.brutto - p.natura - ekwiwalenty.get(p.umowa_id, Decimal(0)) for p in lancuch}
     dodanie = "; ".join(
-        f"pozycja nr {p.id}: gotówka {_kwota_tekst(p.brutto - p.natura - ekwiwalenty.get(p.umowa_id, Decimal(0)))} zł"
+        f"pozycja nr {p.id}: gotówka {_kwota_tekst(gotowki[p.id])} zł"
         + (f", natura {_kwota_tekst(p.natura)} zł" if p.natura else "")
+        + f", polecenie `{_polecenie_dodania(conn, lista.id, p, gotowki[p.id])}`"
         for p in lancuch
     )
     ekwiwalent = " ekwiwalent za urlop wpisz przed pozycją tej umowy (`place lista ekwiwalent`)." if any(
@@ -5357,7 +5456,7 @@ def _plan_listy(
         osoby.setdefault(umowa.ubezpieczony_id, []).append(pozycja)
 
     zmiany: list[ZmianaPozycjiListy] = []
-    bez_zmian: list[int] = []
+    bez_zmian: list[BezZmianyPozycja] = []
     nie_wchodza: list[NieWchodziPozycja] = []
     do_przeliczenia: list[tuple[_DoPrzeliczenia, ...]] = []
     for lancuch in osoby.values():
@@ -5378,8 +5477,16 @@ def _plan_listy(
                     powod = blokady[pozycja.id]
                 else:
                     powod = f"osoba ma pozycję nr {pierwsza}, której wejścia nie da się odtworzyć: {pierwszy_powod}"
+                osoba, opis = _osoba_i_opis(umowy[pozycja.id])
                 nie_wchodza.append(
-                    NieWchodziPozycja(pozycja_id=pozycja.id, umowa_id=pozycja.umowa_id, powod=powod, droga_reczna=droga)
+                    NieWchodziPozycja(
+                        pozycja_id=pozycja.id,
+                        umowa_id=pozycja.umowa_id,
+                        osoba=osoba,
+                        umowa_opis=opis,
+                        powod=powod,
+                        droga_reczna=droga,
+                    )
                 )
             continue
 
@@ -5397,8 +5504,16 @@ def _plan_listy(
                     powod = f"przeliczenie odmawia: {komunikat}"
                 else:
                     powod = f"osoba ma pozycję nr {sprawca}, której przeliczenie odmawia: {komunikat}"
+                osoba, opis = _osoba_i_opis(umowy[pozycja.id])
                 nie_wchodza.append(
-                    NieWchodziPozycja(pozycja_id=pozycja.id, umowa_id=pozycja.umowa_id, powod=powod, droga_reczna=droga)
+                    NieWchodziPozycja(
+                        pozycja_id=pozycja.id,
+                        umowa_id=pozycja.umowa_id,
+                        osoba=osoba,
+                        umowa_opis=opis,
+                        powod=powod,
+                        droga_reczna=droga,
+                    )
                 )
             continue
 
@@ -5411,16 +5526,19 @@ def _plan_listy(
             None,
         )
         if pierwsza_zmiana is None:
-            bez_zmian.extend(pozycja.id for pozycja in lancuch)
+            bez_zmian.extend(_bez_zmiany(pozycja, umowy[pozycja.id]) for pozycja in lancuch)
             continue
-        bez_zmian.extend(d.pozycja.id for d in odtworzone[:pierwsza_zmiana])
+        bez_zmian.extend(_bez_zmiany(d.pozycja, umowy[d.pozycja.id]) for d in odtworzone[:pierwsza_zmiana])
         for d, (stan_po, uwagi) in zip(odtworzone[pierwsza_zmiana:], po[pierwsza_zmiana:]):
             stan_przed = przed[d.pozycja.id]
             pola = _zmienione_pola(stan_przed, stan_po)
+            osoba, opis = _osoba_i_opis(umowy[d.pozycja.id])
             zmiany.append(
                 ZmianaPozycjiListy(
                     pozycja_id=d.pozycja.id,
                     umowa_id=d.pozycja.umowa_id,
+                    osoba=osoba,
+                    umowa_opis=opis,
                     przed={pole: stan_przed[pole] for pole in pola},
                     po={pole: stan_po[pole] for pole in pola},
                     pola=_pola_zmiany(stan_przed, stan_po, pola),
@@ -5431,7 +5549,7 @@ def _plan_listy(
         do_przeliczenia.append(tuple(odtworzone[pierwsza_zmiana:]))
 
     zmiany_posortowane = tuple(sorted(zmiany, key=lambda z: z.pozycja_id))
-    bez_zmian_posortowane = tuple(sorted(bez_zmian))
+    bez_zmian_posortowane = tuple(sorted(bez_zmian, key=lambda b: b.pozycja_id))
     nie_wchodza_posortowane = tuple(sorted(nie_wchodza, key=lambda n: n.pozycja_id))
     kanoniczny = _kanoniczny_plan(zmiany_posortowane, bez_zmian_posortowane, nie_wchodza_posortowane)
     publiczny = PlanPrzeliczeniaListy(
@@ -5440,6 +5558,7 @@ def _plan_listy(
         bez_zmian=bez_zmian_posortowane,
         nie_wchodza=nie_wchodza_posortowane,
         kod=_kod_planu(kanoniczny),
+        tekst=_tekst_planu(lista.id, zmiany_posortowane, bez_zmian_posortowane, nie_wchodza_posortowane),
     )
     return _Plan(publiczny=publiczny, do_przeliczenia=tuple(do_przeliczenia))
 
@@ -5471,14 +5590,13 @@ def zatwierdz_przeliczenie_listy_plac(
         if plan.publiczny.kod != kod:
             raise NieprawidloweDaneError(
                 "Stan zmienił się od podglądu, więc nic nie zapisano: pokaż podgląd jeszcze raz "
-                f"(`place lista przelicz --lista {lista_id}`) i zatwierdź kod z nowego wydruku.",
+                f"(`place lista przelicz --lista {lista_id}`, w oknie i na stronie „Przelicz listę”) i zatwierdź kod z nowego wydruku.",
                 kod="place.przeliczenie",
             )
         if not plan.publiczny.zmiany:
             if plan.publiczny.nie_wchodza:
                 raise NieprawidloweDaneError(
-                    f"Na liście nr {lista_id} nie ma zmian do zatwierdzenia: wszystkie pozycje, które dałoby się przeliczać, "
-                    "są bez zmian, a reszta wymaga ręcznej drogi z podglądu.",
+                    f"Na liście nr {lista_id} nie ma zmian do zatwierdzenia. {ZDANIE_POZA_PLANEM}",
                     kod="place.przeliczenie",
                 )
             raise NieprawidloweDaneError(
@@ -5512,6 +5630,7 @@ def zatwierdz_przeliczenie_listy_plac(
         )
     uwagi_plikow = _uwagi_plikow_po_zmianie(cfg, conn, lista_id)
     return WynikPrzeliczeniaListy(
+        lista_id=lista_id,
         przeliczone=tuple(przeliczone), uwagi=tuple(dict.fromkeys([*uwagi, *uwagi_plikow]))
     )
 
@@ -6421,7 +6540,7 @@ def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) policzona na podstawie: {policzona}, a rezydencja "
                 f"osoby daje teraz: {_OPIS_PODSTAWY_ZALICZKI[biezaca]}. Przelicz listę "
-                f"(`place lista przelicz --lista {pozycja.lista_plac_id}`), a gdy to nie wystarczy, usuń pozycję "
+                f"(`place lista przelicz --lista {pozycja.lista_plac_id}`, w oknie i na stronie „Przelicz listę”), a gdy to nie wystarczy, usuń pozycję "
                 f"(`place lista pozycja-usun --id {pozycja.id}`) i dodaj ją ponownie.",
                 kod="place.ryczalt_nierezydenta",
             )
@@ -6430,7 +6549,7 @@ def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
         ):
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) ma zaliczkę inną niż ryczałt 20 % od "
-                f"podstawy. Przelicz listę (`place lista przelicz --lista {pozycja.lista_plac_id}`), a gdy to nie wystarczy, "
+                f"podstawy. Przelicz listę (`place lista przelicz --lista {pozycja.lista_plac_id}`, w oknie i na stronie „Przelicz listę”), a gdy to nie wystarczy, "
                 f"usuń pozycję (`place lista pozycja-usun --id {pozycja.id}`) i dodaj ją ponownie.",
                 kod="place.ryczalt_nierezydenta",
             )
@@ -6474,7 +6593,7 @@ def _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(
         teraz = "skalą" if pozycja.ryczalt_zlecenia else "ryczałtem 12 %"
         raise NieprawidloweDaneError(
             f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) ma zapisane, że idzie {zapisane}, a umowa daje "
-            f"teraz: {teraz}. Przelicz listę (`place lista przelicz --lista {pozycja.lista_plac_id}`), a gdy to nie "
+            f"teraz: {teraz}. Przelicz listę (`place lista przelicz --lista {pozycja.lista_plac_id}`, w oknie i na stronie „Przelicz listę”), a gdy to nie "
             f"wystarczy, usuń pozycję (`place lista pozycja-usun --id {pozycja.id}`) i dodaj ją ponownie.",
             kod="place.ryczalt",
         )
@@ -6644,7 +6763,7 @@ def _sprawdz_skladki_studenta(umowa: kartoteka.UmowaPlacowa, pozycja: lista_plac
         raise NieprawidloweDaneError(
             f"Pozycja nr {pozycja.id} studenta do 26 lat na zleceniu ma składki policzone przed zmianą z migracji "
             "0268. Student nie podlega ubezpieczeniom, a zdrowotna też nie. Przelicz listę "
-            f"(`place lista przelicz --lista {pozycja.lista_plac_id}`), a gdy to nie wystarczy, usuń tę pozycję "
+            f"(`place lista przelicz --lista {pozycja.lista_plac_id}`, w oknie i na stronie „Przelicz listę”), a gdy to nie wystarczy, usuń tę pozycję "
             f"(`place lista pozycja-usun --id {pozycja.id}`) i dodaj ją ponownie, żeby policzyła się od nowa.",
             kod="place.student",
         )
@@ -6677,7 +6796,7 @@ def _sprawdz_stan_zatwierdzonych(
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja.id} (umowa nr {umowa.id}) jest policzona na innym stanie zatwierdzonych list "
                 f"tej osoby niż obecny: {przyczyna}. Zatwierdzenie nie przelicza pozycji, więc lista się nie zatwierdzi. "
-                f"Przelicz listę (`place lista przelicz --lista {lista.id}`), a gdy to nie wystarczy, usuń tę pozycję "
+                f"Przelicz listę (`place lista przelicz --lista {lista.id}`, w oknie i na stronie „Przelicz listę”), a gdy to nie wystarczy, usuń tę pozycję "
                 f"z roboczej listy (`place lista pozycja-usun --id {pozycja.id}`), dodaj ją ponownie i zatwierdź listę.",
                 kod="place.stan_listy",
             )
@@ -6718,7 +6837,7 @@ def _sprawdz_fep_przed_zatwierdzeniem(
             f"Pozycja nr {pozycja.id} (umowa nr {umowa.id}) ma składkę FEP policzoną przed zmianą znacznika FEP tej osoby, "
             f"a obecny znacznik ją {'wymaga' if skladka_powinna_byc else 'wyklucza'}. Zatwierdzenie nie przelicza pozycji, "
             "więc lista się nie zatwierdzi. Przelicz listę "
-            f"(`place lista przelicz --lista {lista.id}`), a gdy to nie wystarczy, usuń tę pozycję z roboczej listy "
+            f"(`place lista przelicz --lista {lista.id}`, w oknie i na stronie „Przelicz listę”), a gdy to nie wystarczy, usuń tę pozycję z roboczej listy "
             f"(`place lista pozycja-usun --id {pozycja.id}`), dodaj ją ponownie i zatwierdź listę.",
             kod="place.fep",
         )
@@ -6747,7 +6866,7 @@ def _sprawdz_zwolnienie_fp_przed_zatwierdzeniem(
         raise NieprawidloweDaneError(
             f"Pozycja nr {pozycja.id} (umowa nr {umowa.id}) ma składki FP i FGŚP policzone przy innym zwolnieniu niż obecne "
             f"zwolnienie umowy: {'obecne zwolnienie już działa' if obecne else 'obecnie zwolnienia nie ma'}. Zatwierdzenie "
-            f"nie przelicza pozycji, więc lista się nie zatwierdzi. Przelicz listę (`place lista przelicz --lista {lista.id}`), "
+            f"nie przelicza pozycji, więc lista się nie zatwierdzi. Przelicz listę (`place lista przelicz --lista {lista.id}`, w oknie i na stronie „Przelicz listę”), "
             f"a gdy to nie wystarczy, usuń tę pozycję z roboczej listy (`place lista pozycja-usun --id {pozycja.id}`), "
             "dodaj ją ponownie i zatwierdź listę.",
             kod="place.zwolnienie_fp",
@@ -6771,7 +6890,7 @@ def _sprawdz_zasilek_nie_wyplaca_sie_drugi_raz(
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja.id} niesie zasiłek za {lista.miesiac_naleznosci}, a zatwierdzona lista nr {inna} "
                 "tej umowy niesie go już. Zasiłek wypłaciłby się drugi raz. Przelicz listę "
-                f"(`place lista przelicz --lista {lista.id}`), a gdy to nie wystarczy, usuń tę pozycję "
+                f"(`place lista przelicz --lista {lista.id}`, w oknie i na stronie „Przelicz listę”), a gdy to nie wystarczy, usuń tę pozycję "
                 f"(`place lista pozycja-usun --id {pozycja.id}`) i dodaj ją ponownie: policzy się bez zasiłku.",
                 kod="place.zasilek",
             )

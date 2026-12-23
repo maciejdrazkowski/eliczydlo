@@ -56,9 +56,11 @@ from eliczydlo.uslugi.place import (
     STATUS_ROBOCZY,
     STATUS_ZATWIERDZONA,
     ListaPlac,
+    PlanPrzeliczeniaListy,
     PozycjaListy,
     UmowaPlacowa,
     WynikEkwiwalentu,
+    WynikPrzeliczeniaListy,
     STAN_NIE_ZAKSIEGOWANA,
     WynikNieobecnosci,
     WynikZmiany,
@@ -81,6 +83,8 @@ _POL_USUN_POZYCJE = "lista_plac_usun_pozycje"
 _POL_RODZAJ_POZYCJI = "lista_plac_rodzaj_pozycji"
 _POL_AUTORSKIE_POZYCJI = "lista_plac_autorskie_pozycji"
 _POL_PODSTAWA_CHOROBOWA = "lista_plac_podstawa_chorobowa"
+_POL_PRZELICZ_PODGLAD = "lista_plac_przelicz_podglad"
+_POL_PRZELICZ_ZATWIERDZ = "lista_plac_przelicz_zatwierdz"
 
 _KOLUMNY_LIST = (
     "Numer",
@@ -404,6 +408,36 @@ class _DodajEwidencjeDialog(QDialog):
         }
 
 
+class _PlanPrzeliczeniaDialog(QDialog):
+    """„Przelicz listę…”: plan z usługi, przewijany i tylko do odczytu. Okno niczego nie liczy. „Zatwierdź
+    przeliczenie” wysyła kod z tego planu; bez zmian jest nieczynne, a plan mówi dlaczego."""
+
+    def __init__(self, plan: PlanPrzeliczeniaListy, parent: QWidget | None = None, *, opis_listy: str = "") -> None:
+        super().__init__(parent)
+        self.plan = plan
+        self.setWindowTitle(_tytul_dialogu("Przelicz listę", opis_listy))
+        self.setMinimumSize(720, 480)
+
+        self.tekst_planu = QPlainTextEdit()
+        self.tekst_planu.setReadOnly(True)
+        self.tekst_planu.setPlainText(plan.tekst)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        self.przycisk_zatwierdz = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        self.przycisk_zatwierdz.setText("Zatwierdź przeliczenie")
+        self.przycisk_zatwierdz.setProperty("rola", "glowny")
+        self.przycisk_zatwierdz.setEnabled(bool(plan.zmiany))
+        przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self.tekst_planu)
+        uklad.addWidget(przyciski)
+
+
 class _DodajEkwiwalentDialog(QDialog):
     """„+ Ekwiwalent za urlop…”: dni niewykorzystanego urlopu i miesięczna podstawa z § 15-17 (art. 171 KP)."""
 
@@ -601,10 +635,13 @@ class EkranListaPlac(QWidget):
         self._przycisk_autorskie_pozycji.clicked.connect(self._autorskie_pozycji)
         self._przycisk_podstawa_chorobowa = QPushButton("Podstawa chorobowa pozycji…")
         self._przycisk_podstawa_chorobowa.clicked.connect(self._podstawa_chorobowa)
+        self._przycisk_przelicz = QPushButton("Przelicz listę…")
+        self._przycisk_przelicz.clicked.connect(self._przelicz)
 
         pasek_list = RzadZawijany()
         pasek_list.addWidget(self._przycisk_nowa)
         pasek_list.addWidget(self._przycisk_zatwierdz)
+        pasek_list.addWidget(self._przycisk_przelicz)
         pasek_list.addWidget(self._przycisk_przekazanie_ppk)
         pasek_list.addWidget(self._przycisk_zaksieguj)
         pasek_list.addWidget(self._przycisk_usun_liste)
@@ -666,6 +703,8 @@ class EkranListaPlac(QWidget):
             _POL_RODZAJ_POZYCJI,
             _POL_AUTORSKIE_POZYCJI,
             _POL_PODSTAWA_CHOROBOWA,
+            _POL_PRZELICZ_PODGLAD,
+            _POL_PRZELICZ_ZATWIERDZ,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -736,6 +775,20 @@ class EkranListaPlac(QWidget):
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_PRZELICZ_PODGLAD:
+            if not self._oczekiwane:
+                self._ustaw_zajety(False)
+            self._pokaz_przeliczenie(wynik)  # type: ignore[arg-type]
+            return
+        if id_polecenia == _POL_PRZELICZ_ZATWIERDZ:
+            zapis: WynikPrzeliczeniaListy = wynik  # type: ignore[assignment]
+            tekst = "\n".join((*zapis.linie(), *zapis.uwagi))
+            if zapis.uwagi:
+                QMessageBox.warning(self, "Przeliczenie listy płac", tekst)
+            else:
+                QMessageBox.information(self, "Przeliczenie listy płac", tekst)
+            self._pokaz()
             return
         if id_polecenia == _POL_LISTY:
             self._pokaz_listy(wynik)  # type: ignore[arg-type]
@@ -917,6 +970,7 @@ class EkranListaPlac(QWidget):
         self._przycisk_ewidencja.setEnabled(wolne and robocza)
         self._przycisk_ekwiwalent.setEnabled(wolne and robocza)
         self._przycisk_zatwierdz.setEnabled(wolne and robocza)
+        self._przycisk_przelicz.setEnabled(wolne and robocza)
         self._przycisk_usun_liste.setEnabled(wolne and robocza)
         pozycja = self._zaznaczona_pozycja()
         self._przycisk_usun_pozycje.setEnabled(wolne and robocza and pozycja is not None)
@@ -1020,6 +1074,36 @@ class EkranListaPlac(QWidget):
             opis=f"Ekwiwalent za urlop na liście płac nr {lista.numer or lista.id}.",
             lista_id=lista.id,
             **dialog.dane(),
+        )
+
+    def _przelicz(self) -> None:
+        """Podgląd przeliczenia roboczej listy. Usługa niczego nie zapisuje; zatwierdzenie idzie z kodem z tego podglądu."""
+        lista = self._zaznaczona_lista()
+        if lista is None or lista.status != STATUS_ROBOCZY:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZELICZ_PODGLAD,
+            polecenia.przelicz_liste_plac,
+            opis=f"Podgląd przeliczenia listy płac nr {lista.numer or lista.id}.",
+            lista_id=lista.id,
+        )
+
+    def _pokaz_przeliczenie(self, plan: PlanPrzeliczeniaListy) -> None:
+        """Plan z usługi w oknie. Zatwierdzenie wysyła kod z tego planu, więc zmiana stanu po podglądzie odmawia."""
+        lista = next((l for l in self._listy if l.id == plan.lista_id), None)
+        dialog = _PlanPrzeliczeniaDialog(plan, parent=self, opis_listy="" if lista is None else _opis_listy(lista))
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZELICZ_ZATWIERDZ,
+            polecenia.zatwierdz_przeliczenie_listy_plac,
+            opis=f"Zatwierdzenie przeliczenia listy płac nr {plan.lista_id}.",
+            lista_id=plan.lista_id,
+            kod=plan.kod,
         )
 
     def _zatwierdz(self) -> None:

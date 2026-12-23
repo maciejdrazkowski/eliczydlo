@@ -18745,37 +18745,9 @@ def _polecenie_place_lista_przelicz(args: argparse.Namespace) -> int:
         kontekst = _kontekst(cfg, "place lista przelicz")
         if args.zatwierdz is None:
             plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=args.lista)
-            print(f"Podgląd przeliczenia listy płac nr {args.lista}. Nic nie zapisano.")
-            print(
-                f"Zmiany: {len(plan.zmiany)}, bez zmian: {len(plan.bez_zmian)}, "
-                f"nie wchodzą do planu: {len(plan.nie_wchodza)}."
-            )
-            for zmiana in plan.zmiany:
-                print(f"Pozycja nr {zmiana.pozycja_id} (umowa nr {zmiana.umowa_id}): {'; '.join(zmiana.powody)}")
-                for pole in zmiana.pola:
-                    print(f"  {pole.etykieta}: {pole.przed} → {pole.po}")
-                for uwaga in zmiana.uwagi:
-                    print(f"  UWAGA: {uwaga}")
-            if plan.bez_zmian:
-                print("Bez zmian: " + ", ".join(f"pozycja nr {p}" for p in plan.bez_zmian))
-            for nie_wchodzi in plan.nie_wchodza:
-                print(
-                    f"Nie wchodzi do planu: pozycja nr {nie_wchodzi.pozycja_id} "
-                    f"(umowa nr {nie_wchodzi.umowa_id}): {nie_wchodzi.powod}"
-                )
-                print(f"  {nie_wchodzi.droga_reczna}")
+            print(plan.tekst)
             if plan.zmiany:
                 print(f"Zatwierdzenie: place lista przelicz --lista {args.lista} --zatwierdz {plan.kod}")
-            elif plan.nie_wchodza:
-                print(
-                    f"Nie ma czego zatwierdzić na liście nr {args.lista}: poza planem są wszystkie pozycje, "
-                    "które dałoby się przeliczać. Przejdź drogą ręczną z wiersza wyżej."
-                )
-            else:
-                print(
-                    f"Nie ma czego przeliczać na liście nr {args.lista}: żadna pozycja nie zmienia kwot ani zapisanego stanu. "
-                    "Zatwierdzenia nie ma."
-                )
             return 0
         wynik = uslugi_place.zatwierdz_przeliczenie_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=args.lista, kod=args.zatwierdz
@@ -18785,9 +18757,8 @@ def _polecenie_place_lista_przelicz(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(f"Zapisano przeliczenie listy płac nr {args.lista}. Lista nie jest zatwierdzona.")
-    for stara, nowa in wynik.przeliczone:
-        print(f"Pozycja nr {stara} przeliczona: nowa pozycja nr {nowa}.")
+    for linia in wynik.linie():
+        print(linia)
     for uwaga in wynik.uwagi:
         print(f"UWAGA: {uwaga}")
     return 0

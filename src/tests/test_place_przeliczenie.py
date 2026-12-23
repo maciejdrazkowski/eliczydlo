@@ -7,6 +7,7 @@ zlecenie obok etatu: `zapisz_umowe_placowa` odmawia takiej pary.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from datetime import date
 from decimal import Decimal
@@ -216,7 +217,7 @@ def test_przeliczenie_bez_zmiany_danych_daje_pusty_plan(tmp_path, conn, kontekst
 
     assert plan.zmiany == ()
     assert plan.nie_wchodza == ()
-    assert plan.bez_zmian == tuple(ids)
+    assert tuple(b.pozycja_id for b in plan.bez_zmian) == tuple(ids)
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen") == dziennik_przed
     with pytest.raises(NieprawidloweDaneError, match="nie zmienia|zmian do zatwierdzenia|Nie ma czego") as blad:
         uslugi_place.zatwierdz_przeliczenie_listy_plac(cfg, conn, kontekst=kontekst, lista_id=lista, kod=plan.kod)
@@ -298,7 +299,7 @@ def test_stary_kod_po_zmianie_karty_miedzy_podgladem_a_zatwierdzeniem(tmp_path, 
 
     swiezy = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     assert swiezy.zmiany == ()
-    assert swiezy.bez_zmian == (pozycja,)
+    assert tuple(b.pozycja_id for b in swiezy.bez_zmian) == (pozycja,)
     assert swiezy.kod != stary.kod
 
 
@@ -332,10 +333,16 @@ def test_ekwiwalent_w_lancuchu_blokuje_wszystkie_pozycje_osoby(tmp_path, conn, k
     # Gotówka w drodze ręcznej to brutto bez ekwiwalentu: zapisane 5573,61 zł minus 573,61 zł daje 5000,00 zł.
     assert "gotówka 5000,00 zł" in plan.nie_wchodza[0].droga_reczna
     assert "place lista ekwiwalent" in plan.nie_wchodza[0].droga_reczna
+    # Droga ma gotowe polecenie dodania z kwotami zapisanymi przy pozycji (gotówka bez ekwiwalentu).
+    assert f"place lista pozycja --lista {lista} --umowa {umowa_pracy} --brutto 5000,00" in plan.nie_wchodza[0].droga_reczna
+    # Osoba i opis umowy niesie każda pozycja planu; opis to rodzaj i okres z kartoteki.
+    assert all(n.osoba and n.umowa_opis.startswith("umowa o pracę, od 01.01.2025") for n in plan.nie_wchodza[:1])
+    assert uslugi_place.ZDANIE_POZA_PLANEM in plan.tekst
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen") == dziennik_przed
 
-    with pytest.raises(NieprawidloweDaneError, match="nie ma zmian do zatwierdzenia"):
+    with pytest.raises(NieprawidloweDaneError, match="nie ma zmian do zatwierdzenia") as blad:
         uslugi_place.zatwierdz_przeliczenie_listy_plac(cfg, conn, kontekst=kontekst, lista_id=lista, kod=plan.kod)
+    assert uslugi_place.ZDANIE_POZA_PLANEM in str(blad.value)
     assert _liczba(conn, "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", lista) == 2
 
 
@@ -586,6 +593,7 @@ def test_cli_przeliczenie_od_podgladu_do_zatwierdzenia_z_kodem_z_wydruku(tmp_pat
     wydruk = capsys.readouterr().out
     assert "Nic nie zapisano" in wydruk
     assert "FGŚP: 5,00 zł → 0,00 zł" in wydruk
+    assert "umowa o pracę, od 01.01.2026" in wydruk
     assert "fgsp" not in wydruk
     kod = re.search(r"--zatwierdz ([0-9a-f]{12})", wydruk)
     assert kod is not None, wydruk
@@ -628,3 +636,22 @@ def test_cli_pusty_plan_nie_podaje_polecenia_zatwierdzenia(tmp_path, capsys, kon
     wydruk = capsys.readouterr().out
     assert "Nie ma czego przeliczać" in wydruk
     assert "--zatwierdz" not in wydruk
+
+
+def test_polecenie_dodania_niesie_flage_ppk_tylko_przy_naleznosci(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst)
+    lista = _lista(cfg, conn, kontekst)
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
+    ).id
+    zapisana = next(p for p in uslugi_place.pozycje_listy_plac(conn, lista) if p.id == pozycja)
+    assert uslugi_place._polecenie_dodania(conn, lista, zapisana, Decimal("5000")) == (
+        f"place lista pozycja --lista {lista} --umowa {umowa} --brutto 5000,00"
+    )
+    # Należność od uczestnika kończy polecenie flagą, bez której pozycja się nie zapisze.
+    z_naleznoscia = dataclasses.replace(zapisana, naleznosc_od_uczestnika=Decimal("12.50"))
+    assert uslugi_place._polecenie_dodania(conn, lista, z_naleznoscia, Decimal("5000")).endswith(
+        " --potwierdz-naleznosc-ppk"
+    )

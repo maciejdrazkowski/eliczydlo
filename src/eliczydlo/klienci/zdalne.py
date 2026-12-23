@@ -764,6 +764,10 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zatwierdz_dopasowanie",
     "zatwierdz_import_faktur",
     "zatwierdz_liste_plac",
+    # Podgląd przeliczenia bierze blokadę pisarza (`transakcja`) i się wycofuje; kopia laptopa jest otwarta
+    # tylko do odczytu, więc podgląd idzie na serwer jak zapis. Zatwierdzenie zapisuje na serwerze.
+    "przelicz_liste_plac",
+    "zatwierdz_przeliczenie_listy_plac",
     "zatwierdz_propozycje_bankowa",
     "zbadz_skladnik",
     "zbuduj_teke_ksiegowa",

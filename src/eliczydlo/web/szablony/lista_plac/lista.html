@@ -1,6 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import tabela, komunikat with context %}
-{% from "kartoteki/_pola.html" import pole, formularz with context %}
+{% from "kartoteki/_pola.html" import pole, formularz, formularz_odczytu with context %}
 {% block tytul %}Lista płac{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Listy płac za miesiąc należności: pozycje, wydruk, zatwierdzenie i zaksięgowanie. Kwoty liczy program, na stronie są z bazy.</p>{% endblock %}
@@ -152,6 +152,15 @@
     {% endcall %}
   </details>
 
+  {% if wybrana.robocza %}
+  <details class="sekcja">
+    <summary>Przelicz listę</summary>
+    <p class="przytlumiony">Liczy każdą pozycję od nowa tym samym kodem co dodanie i niczego nie zapisuje. Pokazuje zmiany z kwotami przed i po, pozycje bez zmian i pozycje poza planem z drogą ręczną. Zatwierdzenie zapisuje dokładnie ten podgląd, a lista zostaje robocza.</p>
+    {% call formularz_odczytu("/lista-plac/przelicz", "wynik-przelicz", "Przelicz listę") %}
+      <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
+    {% endcall %}
+  </details>
+  {% endif %}
   <details class="sekcja">
     <summary>Zatwierdź listę</summary>
     <p class="przytlumiony">Po zatwierdzeniu pozycje się nie zmieniają, a kod tytułu każdej umowy zostaje przybity z kartoteki na dzień zatwierdzenia.</p>

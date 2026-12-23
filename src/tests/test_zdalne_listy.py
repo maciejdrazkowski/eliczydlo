@@ -86,6 +86,7 @@ ZAPISY_OKNA = frozenset(
         "potwierdz_monitoring",
         "powiaz_dokument_z_encja",
         "odwiaz_dokument_z_encja",
+        "przelicz_liste_plac",
         "przyjmij_srodek_trwaly",
         "odrzuc_numer_zajety",
         "zamknij_szkic_nie_do_ponowienia",
@@ -160,6 +161,7 @@ ZAPISY_OKNA = frozenset(
         "zarejestruj_zalacznik_roczny",
         "zatwierdz_dopasowanie",
         "zatwierdz_import_faktur",
+        "zatwierdz_przeliczenie_listy_plac",
         "dodaj_przychod_ryczalt",
         "skoryguj_przychod_ryczalt",
         "zapisz_jpk_ewp",
@@ -454,7 +456,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 132
+    assert len(ZAPISY_OKNA) == 134
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

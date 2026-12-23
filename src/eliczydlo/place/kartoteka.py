@@ -596,7 +596,7 @@ def ryczalt_wedlug_umowy(
             f"({naleznosc} zł), a ta kwota mieści się w progu {prog} zł, od którego zależy ryczałt 12 % "
             "(art. 30 ust. 1 pkt 5a ustawy o PIT). Kwota z umowy jest nieaktualna: program nie wybiera między nią "
             f"a pozycją. Popraw kwotę należności (`place umowa skoryguj --id {umowa_id} --naleznosc KWOTA`, "
-            "w oknie albo na stronie) i dopiero potem dodaj pozycję; gdy już jest na liście, przelicz ją (`place lista przelicz --lista NUMER`). "
+            "w oknie albo na stronie) i dopiero potem dodaj pozycję; gdy już jest na liście, przelicz ją (`place lista przelicz --lista NUMER`, w oknie i na stronie „Przelicz listę”). "
             "Albo błędna jest pozycja: `place lista pozycja-usun --id NUMER` (numer z `place lista pozycje`), "
             "a potem dodaj ją ponownie.",
             kod="place.naleznosc",

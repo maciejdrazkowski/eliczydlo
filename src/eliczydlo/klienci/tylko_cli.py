@@ -9,11 +9,6 @@ nie zostaje po powstaniu adaptera i że `ZNANE_LUKI` tylko maleje.
 
 #: Polecenie (podpolecenia po spacji) -> dlaczego nie ma go w oknie ani na stronie.
 TYLKO_CLI: dict[str, str] = {
-    # Tymczasowo: podgląd i zatwierdzenie przeliczenia roboczej listy. Okno i strona przyjdą w osobnym kroku i wtedy
-    # ten wpis znika razem z adapterem w `klienci/polecenia.py`.
-    "place lista przelicz": (
-        "podgląd przeliczenia roboczej listy i jej zatwierdzenie z kodem z podglądu; okno i strona w następnym kroku"
-    ),
     "jpk przenies-upo": (
         "serwis: przenosi UPO z wysyłki testowej, zapisane przed poprawką nazwy, na "
         "`...-TEST-UPO.xml`; jednorazowa naprawa plików, bezpieczna do ponowienia"

@@ -8175,6 +8175,24 @@ def zaksieguj_liste_plac(
     uslugi_place.zaksieguj_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
 
+def przelicz_liste_plac(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, lista_id: int
+) -> uslugi_place.PlanPrzeliczeniaListy:
+    """Podgląd przeliczenia roboczej listy: ta sama funkcja co CLI `place lista przelicz`, okno i strona. Nic nie
+    zapisuje, ale bierze blokadę pisarza, więc okno wysyła go na serwer, a nie na kopię tylko do odczytu."""
+    return uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def zatwierdz_przeliczenie_listy_plac(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, lista_id: int, kod: str
+) -> uslugi_place.WynikPrzeliczeniaListy:
+    """Zapisuje przeliczenie z podglądu: ta sama funkcja co CLI `place lista przelicz --zatwierdz`, okno i strona.
+    Gdy stan zmienił się od podglądu, odmawia bez zapisu."""
+    return uslugi_place.zatwierdz_przeliczenie_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, kod=kod
+    )
+
+
 def zaplac_skladki_platnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

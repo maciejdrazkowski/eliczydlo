@@ -16,6 +16,7 @@ pytestmark = pytest.mark.gui
 
 from PySide6.QtWidgets import QDialog, QMessageBox
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
@@ -126,6 +127,158 @@ def _wybierz_liste(qtbot, ekran: EkranListaPlac, lista_id: int) -> None:
     wiersz = next(i for i, l in enumerate(ekran._listy) if l.id == lista_id)
     ekran._tabela_list.selectRow(wiersz)
     _czekaj_na_odczyt(qtbot, ekran)
+
+
+def _zwolnij_fp_umowe(cfg: Konfiguracja, sciezka_bazy) -> None:
+    """Zwolnienie z FP i FGŚP od 1.06.2026: plan listy zmienia FGŚP z 6,00 zł (0,10 % z 6000,00 zł) na 0,00 zł."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        umowa = conn.execute("SELECT id FROM umowa_placowa").fetchone()[0]
+        uslugi_place.skoryguj_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zwolnienie FP przed przeliczeniem okna"),
+            umowa_id=umowa,
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=True,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
+            pit2_platnikow=1,
+            wniosek_31c=False,
+            zwolnienie_fp="powrot_z_urlopu",
+            zwolnienie_fp_data=date(2026, 6, 1),
+        )
+    finally:
+        conn.close()
+
+
+def _dziennik_przeliczen(sciezka_bazy) -> list[str]:
+    """Dane wpisów dziennika przeliczenia listy; zapis przeliczenia niesie kod z podglądu."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return [str(w[0]) for w in conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'lista_plac_przeliczona'"
+        )]
+    finally:
+        conn.close()
+
+
+def test_przycisk_przelicz_czynny_tylko_dla_zaznaczonej_roboczej_listy(qtbot, watek_z_lista):
+    cfg, watek, sciezka_bazy, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    assert not ekran._przycisk_przelicz.isEnabled()
+
+    _wybierz_liste(qtbot, ekran, lista_id)
+    assert ekran._przycisk_przelicz.isEnabled()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_place.zatwierdz_liste_plac(
+            cfg, conn, kontekst=kontekst_testowy("zatwierdzenie przed przelicznikiem okna"), lista_id=lista_id
+        )
+    finally:
+        conn.close()
+    ekran._pokaz()
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    assert not ekran._przycisk_przelicz.isEnabled()
+
+
+def test_podglad_pokazuje_plan_a_zatwierdzenie_wysyla_kod_z_podgladu(qtbot, watek_z_lista, monkeypatch):
+    cfg, watek, sciezka_bazy, lista_id = watek_z_lista
+    _zwolnij_fp_umowe(cfg, sciezka_bazy)
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    okna: list[tuple[str, str, bool]] = []
+
+    def pokaz(self):
+        okna.append((self.plan.kod, self.tekst_planu.toPlainText(), self.przycisk_zatwierdz.isEnabled()))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *argumenty, **_: None)
+    monkeypatch.setattr(modul_ekranu._PlanPrzeliczeniaDialog, "exec", pokaz)
+    ekran._przycisk_przelicz.click()
+    qtbot.waitUntil(lambda: okna, timeout=5000)
+
+    kod, tekst, zatwierdzalny = okna[0]
+    assert "FGŚP: 6,00 zł → 0,00 zł" in tekst
+    assert zatwierdzalny
+    qtbot.waitUntil(lambda: len(_dziennik_przeliczen(sciezka_bazy)) == 1, timeout=5000)
+    assert kod in _dziennik_przeliczen(sciezka_bazy)[0]
+
+
+def test_zatwierdzenie_nieczynne_gdy_plan_nie_ma_zmian(qtbot, watek_z_lista, monkeypatch):
+    cfg, watek, sciezka_bazy, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    zatwierdzalne: list[bool] = []
+
+    def pokaz(self):
+        zatwierdzalne.append(self.przycisk_zatwierdz.isEnabled())
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(modul_ekranu._PlanPrzeliczeniaDialog, "exec", pokaz)
+    ekran._przycisk_przelicz.click()
+    qtbot.waitUntil(lambda: zatwierdzalne, timeout=5000)
+    assert zatwierdzalne == [False]
+    assert _dziennik_przeliczen(sciezka_bazy) == []
+
+
+def test_odmowa_podgladu_zdejmuje_zaslone(qtbot, watek_z_lista, monkeypatch):
+    cfg, watek, sciezka_bazy, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    bledy = []
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda okno, wyjatek: bledy.append(wyjatek))
+
+    def odmowa(*_argumenty, **_wartosci):
+        raise NieprawidloweDaneError("Podgląd odmawia w teście.", kod="place.lista")
+
+    monkeypatch.setattr(polecenia, "przelicz_liste_plac", odmowa)
+    ekran._przycisk_przelicz.click()
+    qtbot.waitUntil(lambda: bledy, timeout=5000)
+
+    assert bledy[0].kod == "place.lista"
+    assert not ekran._zajety
+    assert ekran._przycisk_przelicz.isEnabled()
+
+
+def test_odmowa_zatwierdzenia_zdejmuje_zaslone_i_nic_nie_zapisuje(qtbot, watek_z_lista, monkeypatch):
+    cfg, watek, sciezka_bazy, lista_id = watek_z_lista
+    _zwolnij_fp_umowe(cfg, sciezka_bazy)
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    monkeypatch.setattr(modul_ekranu._PlanPrzeliczeniaDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    bledy = []
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda okno, wyjatek: bledy.append(wyjatek))
+
+    def odmowa(*_argumenty, **_wartosci):
+        raise NieprawidloweDaneError("Stan zmienił się od podglądu.", kod="place.przeliczenie")
+
+    monkeypatch.setattr(polecenia, "zatwierdz_przeliczenie_listy_plac", odmowa)
+    ekran._przycisk_przelicz.click()
+    qtbot.waitUntil(lambda: bledy, timeout=5000)
+
+    assert bledy[0].kod == "place.przeliczenie"
+    assert not ekran._zajety
+    assert ekran._przycisk_przelicz.isEnabled()
+    assert _dziennik_przeliczen(sciezka_bazy) == []
 
 
 def test_okno_pokazuje_pozycje_i_wydruk_jak_usluga(qtbot, watek_z_lista):
