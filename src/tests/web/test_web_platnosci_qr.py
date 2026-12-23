@@ -124,7 +124,7 @@ def test_przycisk_jest_w_wierszach_tabeli(klient, csrf_sesji, ustawienia, baza_k
     tekst = tekst_strony(odp)
     assert "/platnosci/qr-przelew" in odp.text
     assert "Kod QR (PNG)" in tekst
-    # Formularze niesie każdy wiersz: okres i rodzaj wracają w polach ukrytych.
+    # Wiersz z kodem niesie formularz: okres i rodzaj wracają w polach ukrytych; wiersz bez kodu go nie ma (test niżej).
     assert 'name="rodzaj" value="vat"' in odp.text
 
 
