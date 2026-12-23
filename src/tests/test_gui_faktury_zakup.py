@@ -145,8 +145,8 @@ def test_ekran_z_blednym_progiem_powstaje_i_mowi_co_poprawic(
     qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu, prog, poczatek_tresci_odmowy
 ):
     """Błędny `[kpir] prog_reguly_zakupu` (napis „3” albo 0) nie zatrzymuje budowy okna. Nagłówek propozycji
-    niesie treść odmowy z configu, czyli to, co właściciel ma poprawić. Okno z błędnym progiem to błąd
-    odczytu propozycji, a nie wyjątek przy starcie."""
+    niesie treść odmowy z configu, czyli to, co właściciel ma poprawić. Odczyt propozycji nie zgłasza błędu,
+    bo odświeżenie po księgowaniu nie może wyskoczyć z błędem po udanym zapisie: lista jest pusta."""
     cfg, watek = watek_gotowy
     cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": prog}
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")

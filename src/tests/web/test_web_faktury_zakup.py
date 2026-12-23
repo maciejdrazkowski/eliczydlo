@@ -2614,7 +2614,7 @@ def test_formularz_reguly_pokazuje_trzy_kody_i_nic_nie_zaznacza(
     ],
 )
 def test_strona_zakupu_pokazuje_prog_z_configu_w_odmianie_albo_wylaczenie(
-    klient, baza_ksiegowa, ustawienia, forma_prawna, kpir, zdanie
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, kpir, zdanie
 ):
     """Zdanie pod nagłówkiem reguł składa trasa z configu: próg z odmianą, a bez progu informacja o wyłączeniu."""
     ustawienia.cfg.dane_surowe["kpir"] = kpir
@@ -2635,7 +2635,7 @@ def test_strona_zakupu_pokazuje_prog_z_configu_w_odmianie_albo_wylaczenie(
     ],
 )
 def test_strona_zakupu_z_blednym_progiem_sie_wyswietla_i_mowi_co_poprawic(
-    klient, baza_ksiegowa, ustawienia, forma_prawna, prog, poczatek_tresci_odmowy
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, prog, poczatek_tresci_odmowy
 ):
     """Błędny próg nie wywraca strony: odpowiedź to 200, a zdanie pod nagłówkiem niesie treść odmowy z configu."""
     ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": prog}
@@ -2647,8 +2647,28 @@ def test_strona_zakupu_z_blednym_progiem_sie_wyswietla_i_mowi_co_poprawic(
     assert poczatek_tresci_odmowy in odp.text
 
 
+@JDG
+@pytest.mark.parametrize("prog", ["3", 0])
+def test_zaksieguj_z_blednym_progiem_pokazuje_potwierdzenie_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, prog
+):
+    """Użytkownik z błędnym progiem w configu dostaje potwierdzenie zapisu: zakup jest w KPiR i w rejestrze VAT,
+    a odpowiedź strony mówi też, co poprawić w configu."""
+    ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": prog}
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'")
+
+    odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji))
+
+    assert odp.status_code == 200, odp.text
+    assert "Zaksięgowano jako kpir_wpis id=" in odp.text
+    assert "Propozycje reguł wyłączone, bo config.toml [kpir] prog_reguly_zakupu" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'") == przed + 1
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") == 1
+
+
 @SPOLKA
-def test_strona_zakupu_spolki_nie_czyta_progu(klient, baza_ksiegowa, ustawienia, forma_prawna):
+def test_strona_zakupu_spolki_nie_czyta_progu(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     """Spółka nie prowadzi reguł KPiR, więc zły próg w configu jej nie dotyczy: strona zakupów odpowiada
     i nie ma w niej zdania o progu."""
     ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": "3"}

@@ -232,17 +232,14 @@ def faktury_zakup(request: Request) -> Response:
             if kpir
             else ()
         )
-        try:
-            propozycje_regul = (
-                polecenia.pobierz_propozycje_regul_zakupu(
-                    kon.cfg, kon.conn, kontekst=kon.kontekst("faktury zakupu: propozycje reguł")
-                )
-                if kpir
-                else ()
+        # Błędny próg nie zamyka listy: lista zostaje pusta, a treść odmowy jest w zdaniu pod nagłówkiem.
+        propozycje_regul = (
+            polecenia.pobierz_propozycje_regul_zakupu(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("faktury zakupu: propozycje reguł")
             )
-        except KonfiguracjaError:
-            # Błędny próg ma treść w zdaniu pod nagłówkiem (`_zdanie_progu_regul`); lista zostaje pusta.
-            propozycje_regul = ()
+            if kpir
+            else ()
+        )
         # Odczyty RR idą przed wyjściem z `with`: `otworz` zamyka połączenie na jego końcu.
         rr_faktury = _rr_faktury(kon, rok) if kpir else []
         rr_rolnicy = _rr_rolnicy(kon) if kpir else []

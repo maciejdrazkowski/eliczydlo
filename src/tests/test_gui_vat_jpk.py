@@ -498,7 +498,7 @@ def test_nieustalony_bez_przekroczenia_prosi_o_profil_i_nie_mowi_o_limicie(qtbot
     )
     assert "Status VAT firmy na dziś jest nieustalony" in tekst
     assert "Jeśli brakuje profilu podatkowego, uzupełnij go." in tekst
-    assert "sprawdź w Skrzynce pracy pozycje „Limit zwolnienia VAT”" in tekst
+    assert "Jeśli Skrzynka pracy pokazuje pozycję „Do decyzji” ze źródłem VAT" in tekst
     assert "w dniu przekroczenia" not in tekst
     # Bez stwierdzonego przekroczenia Skrzynka nie ma pozycji o przekroczeniu (ani tej dla nieustalonej utraty).
     assert not [
@@ -518,7 +518,7 @@ def test_nieustalony_z_przekroczeniem_wskazuje_pozycje_skrzynki(qtbot, tmp_path,
     )
     assert "Status VAT firmy na dziś jest nieustalony" in tekst
     assert "Jeśli brakuje profilu podatkowego, uzupełnij go." in tekst
-    assert "sprawdź w Skrzynce pracy pozycje „Limit zwolnienia VAT”" in tekst
+    assert "Jeśli Skrzynka pracy pokazuje pozycję „Do decyzji” ze źródłem VAT" in tekst
     pozycja = next(p for p in _pozycje_limitu_skrzynki(cfg, sciezka) if p.identyfikator == "vat-limit:2026")
     assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
 

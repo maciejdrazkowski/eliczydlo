@@ -371,7 +371,7 @@ def przyjmij(
                 "tytul": "Przyjęcie środka trwałego zlecone",
                 "tekst": (
                     f"Przyjęcie „{nazwa}” czeka w kolejce jako zadanie {zadanie.id}. Limit z kursu euro "
-                    "liczy worker; środek pojawi się w ewidencji po wykonaniu zadania."
+                    "liczy się w tle; środek pojawi się w ewidencji po wykonaniu zadania."
                 ),
                 "powtorka": "",
             }

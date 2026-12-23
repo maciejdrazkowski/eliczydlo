@@ -205,7 +205,7 @@ def test_strona_statusu_nieustalonego_prosi_o_profil_i_nie_zgaduje_limitu(
     assert odp.status_code == 200
     assert "Status VAT firmy na dziś jest nieustalony" in odp.text
     assert "Jeśli brakuje profilu podatkowego, uzupełnij go." in odp.text
-    assert "sprawdź w Skrzynce pracy pozycje „Limit zwolnienia VAT”" in odp.text
+    assert "Jeśli Skrzynka pracy pokazuje pozycję „Do decyzji” ze źródłem VAT" in odp.text
     assert "w dniu przekroczenia" not in odp.text
 
 
