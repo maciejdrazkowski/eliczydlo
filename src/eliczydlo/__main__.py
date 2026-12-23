@@ -12109,7 +12109,7 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_zakupy_zagraniczne.ustaw_odliczenie(
+        uwaga = uslugi_zakupy_zagraniczne.ustaw_odliczenie(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"rejestr-vat import-uslug-odliczenie {args.faktura}"),
@@ -12118,8 +12118,9 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
             rodzaj_zmiany=args.rodzaj.replace("-", "_") if args.rodzaj else None,
             vat_zaksiegowany=args.vat_zaksiegowany,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
+            data_zaplaty=args.data_zaplaty,
         )
-        print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.")
+        print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.{uwaga}")
     finally:
         conn.close()
     return 0
@@ -25468,7 +25469,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--rodzaj",
         choices=["poprawa-bledu", "zmiana-przeznaczenia"],
         default=None,
-        help="tylko gdy zmiana jest w innym miesiącu niż import: poprawa błędu (rejestr VAT w miesiącu "
+        help="tylko gdy zmiana jest w innym miesiącu niż import i nie dopisuje daty zapłaty do prawa „brak” przy metodzie kasowej: "
+        "poprawa błędu (rejestr VAT w miesiącu "
         "importu, KPiR w miesiącu kosztu) albo zmiana przeznaczenia (art. 91, program jej nie obsługuje i odmawia)",
     )
     import_uslug_odliczenie_parser.add_argument(
@@ -25477,6 +25479,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="KWOTA",
         help="VAT nieodliczony, który przy księgowaniu wszedł do kosztu KPiR (0 albo kwota do VAT importu); "
         "podaj tylko wtedy, gdy polecenie o to poprosi",
+    )
+    import_uslug_odliczenie_parser.add_argument(
+        "--data-zaplaty",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="data zapłaty faktury, gdy nie podano jej przy zapisie (metoda kasowa, art. 86 ust. 10e ustawy o VAT); "
+        "zwiększenie odliczenia wymaga jej, gdy zapłata przypada w kwartale dnia obowiązku albo wcześniej. "
+        "Inna data zastępuje zapisaną (stara zostaje w dzienniku), chyba że przesuwa dzień obowiązku: wtedy odmawia",
     )
     _dodaj_proporcje_szacunkowa(import_uslug_odliczenie_parser)
     dowod_wdt_parser = rejestr_vat_sub.add_parser(

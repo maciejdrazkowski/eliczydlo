@@ -12,6 +12,7 @@ from __future__ import annotations
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError, VatJpkError
 import dataclasses
+import shlex
 import sqlite3
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -31,6 +32,7 @@ from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.podatki import deklaracja
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import import_uslug
@@ -1111,6 +1113,121 @@ def test_cli_import_uslug_odliczenie_uzupelnia_fakture_sprzed_migracji(cfg, tmp_
     assert tuple(baza.execute("SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup").fetchone()) == ("pelne", "2300.00")
     assert jpk_dane.zbierz(baza, "2026-09").k_43 == Decimal("2300.00")
     baza.close()
+
+
+def test_cli_import_uslug_odliczenie_dopisuje_date_zaplaty(cfg, tmp_path, monkeypatch):
+    # Faktura zapisana z „brak” i bez daty zapłaty. CLI dopisuje datę i „pełne”. Data równa dniu obowiązku z bazy
+    # nie przesuwa go, więc kwoty idą jak przy zapisie: 10 000 zł netto x 23 % = 2 300 zł (ręcznie).
+    # Zegar stoi po dacie faktury, a zmiana w innym miesiącu niż import wymaga rodzaju zmiany (poprawa błedu).
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 12, 31, 10, 0, tzinfo=UTC))
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    oznacz_profil_vat(baza, status_vat="czynny")
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    wynik = _dodaj_z_datami(
+        cfg, baza, wystawienia="2026-09-08", wykonania="2026-09-08", zaplaty="", numer="DA-ODL-1",
+        waluta="PLN", netto="10000.00", odliczenie="brak",
+    )
+    dzien = baza.execute("SELECT data_obowiazku FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)).fetchone()[0]
+    baza.close()
+
+    kod = main([
+        "--config", str(tmp_path / "config.toml"),
+        "rejestr-vat", "import-uslug-odliczenie", "--faktura", str(wynik.faktura_zakupu_id),
+        "--odliczenie", "pelne", "--data-zaplaty", dzien, "--rodzaj", "poprawa-bledu",
+    ])
+    assert kod == 0
+    baza = db.polacz(sciezka_bazy)
+    assert tuple(baza.execute(
+        "SELECT data_zaplaty, prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()) == (dzien, "pelne")
+    assert tuple(baza.execute("SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup").fetchone()) == ("pelne", "2300.00")
+    baza.close()
+
+
+def test_polecenie_z_odmowy_wykonuje_sie_doslownie_w_innym_miesiacu(cfg, tmp_path, monkeypatch):
+    # Metoda kasowa, import 10 000,00 zł netto z 08.09.2026, prawo „brak”. Zmiana na „proporcja z art. 90” 40 % w marcu 2027
+    # bez daty zapłaty odmawia, a polecenie niesie każdy podany parametr. Wpisane dosłownie z datą z tego samego dnia
+    # obowiązku zapisuje prawo: 10 000 zł x 23 % = 2 300 zł VAT, x 40 % = 920 zł naliczonego (ręcznie).
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    # Metoda kasowa wymaga JPK kwartalnego (art. 99 ust. 2 ustawy o VAT).
+    oznacz_profil_vat(baza, status_vat="czynny", czestotliwosc_jpk="kwartalna")
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    pid = baza.execute("SELECT id FROM profil_podatkowy ORDER BY id").fetchone()[0]
+    podatki_profil.ustaw_metode_kasowa(baza, profil_id=pid, metoda_kasowa=True)
+    wynik = _dodaj_z_datami(
+        cfg, baza, wystawienia="2026-09-08", wykonania="2026-09-08", zaplaty="", numer="DA-ODL-1",
+        waluta="PLN", netto="10000.00", odliczenie="brak",
+    )
+
+    with pytest.raises(VatJpkError) as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            cfg,
+            baza,
+            kontekst=_kontekst(),
+            faktura_zakupu_id=wynik.faktura_zakupu_id,
+            odliczenie="proporcja-art90",
+            rodzaj_zmiany="poprawa_bledu",
+            proporcja_szacunkowa="0,4",
+        )
+    polecenie = str(blad.value).split("podaj ją w poleceniu: ", 1)[1].split(", także w oknie", 1)[0]
+    assert polecenie == (
+        f"rejestr-vat import-uslug-odliczenie --faktura {wynik.faktura_zakupu_id} --odliczenie proporcja-art90 "
+        "--rodzaj poprawa-bledu --proporcja-szacunkowa 0,4 --data-zaplaty RRRR-MM-DD"
+    )
+    baza.close()
+
+    kod = main([
+        "--config", str(tmp_path / "config.toml"),
+        *shlex.split(polecenie.replace("RRRR-MM-DD", "2026-09-08")),
+    ])
+    assert kod == 0
+    baza = db.polacz(sciezka_bazy)
+    assert tuple(baza.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()) == ("czesciowe", "920.00")
+    assert baza.execute(
+        "SELECT data_zaplaty FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] == "2026-09-08"
+    baza.close()
+
+
+def test_cli_wypisuje_zdanie_o_zlozonym_jpk(cfg, tmp_path, capsys):
+    # Pełne (10 000 zł x 23 % = 2 300 zł) zmienione na „brak” w okresie 2026-09 już złożonego JPK: zmiana K_43 nie
+    # dotrze do pliku bez korekty, więc CLI ma to powiedzieć na wyjściu.
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    oznacz_profil_vat(baza, status_vat="czynny")
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    wynik = _dodaj(cfg, baza, _IMPORT_10000, odliczenie="pelne")
+    baza.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-09', '2026-10-20', 'przyjete', 'recznie')"
+    )
+    baza.commit()
+    baza.close()
+
+    kod = main([
+        "--config", str(tmp_path / "config.toml"),
+        "rejestr-vat", "import-uslug-odliczenie", "--faktura", str(wynik.faktura_zakupu_id),
+        "--odliczenie", "brak", "--rodzaj", "poprawa-bledu",
+    ])
+    assert kod == 0
+    assert "JPK za 2026-09 jest już złożony albo wysłany" in capsys.readouterr().out
 
 
 # Import usług od dostawcy spoza UE z numerem bez prefiksu (same cyfry) i adresem z faktury (K_5B). Dane syntetyczne.

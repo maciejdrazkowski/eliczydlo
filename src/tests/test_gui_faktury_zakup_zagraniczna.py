@@ -309,7 +309,16 @@ def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy,
         "rodzaj_zmiany": None,
         "vat_zaksiegowany": None,
         "proporcja_szacunkowa": None,
+        "data_zaplaty": None,
     }
+
+
+def test_okno_prawa_do_odliczenia_importu_zawija_opis_i_miesci_sie_na_laptopie(qtbot):
+    """Długi opis okna zawija się w etykiecie, więc okno nie wymusza szerokości większej niż ekran laptopa (1366 px)."""
+    dialog = dialogi_ksef_modul.OdliczenieImportuDialog(_NUMER)
+    qtbot.addWidget(dialog)
+
+    assert dialog.minimumSizeHint().width() <= 900
 
 
 def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
@@ -329,6 +338,7 @@ def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek
         self._odliczenie.setCurrentIndex(self._odliczenie.findData("pelne"))
         self._rodzaj.setCurrentIndex(self._rodzaj.findData("poprawa_bledu"))
         self._vat_zaksiegowany.setText("178,43")
+        self._data_zaplaty.setText("2026-03-20")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogi_ksef_modul.OdliczenieImportuDialog, "exec", _exec)
@@ -347,6 +357,7 @@ def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek
         "rodzaj_zmiany": "poprawa_bledu",
         "vat_zaksiegowany": "178,43",
         "proporcja_szacunkowa": None,
+        "data_zaplaty": "2026-03-20",
     }
 
 

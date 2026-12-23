@@ -21,6 +21,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7k
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
@@ -231,8 +232,11 @@ def test_zmiana_brak_na_pelne_przy_metodzie_kasowej_bez_zaplaty_odmawia(cfg, con
     assert blad.value.kod == _KOD
     # VAT należny jest już w rejestrze, więc odmowa nie każe wykazać go drugi raz poza programem.
     assert "także VAT należny" in str(blad.value)
-    assert "nie da się dopisać" in str(blad.value)
-    assert "--data-zaplaty" not in str(blad.value)
+    # Bez daty odmowa podaje dosłowne polecenie z każdym parametrem, który podał użytkownik (tu `--rodzaj`).
+    assert (
+        "rejestr-vat import-uslug-odliczenie --faktura "
+        f"{wynik.faktura_zakupu_id} --odliczenie pelne --rodzaj poprawa-bledu --data-zaplaty RRRR-MM-DD"
+    ) in str(blad.value)
     assert "trzeba wykazać" not in str(blad.value)
     assert conn.execute("SELECT prawo_do_odliczenia_importu FROM faktura_zakupu").fetchone()[0] == "brak"
     assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_zakup").fetchone()[0] == "brak"
@@ -629,7 +633,7 @@ def test_zmiana_na_pelne_bez_wiersza_rejestru_odmawia_komunikatem_o_braku_wiersz
 
     assert blad.value.kod == _KOD
     assert "Tego zakupu nie ma w rejestrze VAT" in str(blad.value)
-    assert "Należny wykaż" in str(blad.value)
+    assert "należny wykaż na czas w rozliczeniu za 2027-02" in str(blad.value)
     assert "Dotychczasowy wpis zostaje bez zmian" not in str(blad.value)
     assert _liczniki(conn) == przed
 
@@ -1040,4 +1044,368 @@ def test_import_sprzed_0216_brak_na_pelne_przy_metodzie_kasowej_odmawia_bez_zapi
     assert blad.value.kod == _KOD
     assert conn.execute("SELECT prawo_do_odliczenia_importu FROM faktura_zakupu").fetchone()[0] is None
     assert _kwoty(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup") == wiersz_przed
+    assert _liczniki(conn) == przed
+
+
+# --- data zapłaty dopisana po zapisie (zmiana prawa do odliczenia importu usług) ---
+
+_KOD_DATY = "rejestr_vat.import_uslug_odliczenie"
+
+
+def _ustaw(
+    cfg, conn, faktura_id: int, odliczenie: str, data_zaplaty: str | None = None, rodzaj_zmiany: str | None = None
+) -> str:
+    # Rodzaj nie ma wartości domyślnej: każdy test podaje go wtedy, gdy go oczekuje.
+    return zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=faktura_id,
+        odliczenie=odliczenie,
+        rodzaj_zmiany=rodzaj_zmiany,
+        data_zaplaty=data_zaplaty,
+    )
+
+
+def _wiersz(conn, sql: str, *parametry):
+    return tuple(conn.execute(sql, parametry).fetchone())
+
+
+def test_brak_bez_daty_potem_data_i_pelne_daje_k42_k43_w_okresie_obowiazku(cfg, conn):
+    # Import 1 000,00 zł netto, stawka 23 %: VAT 230,00 zł (ręcznie). Zapłata 20.03.2027 jest w tym samym kwartale co
+    # dzień obowiązku 15.02.2027, więc pełne odliczenie wchodzi w okresie obowiązku 2027-02.
+    _metoda_kasowa(conn, True)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+
+    assert _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", "2027-03-20") == ""
+
+    assert _wiersz(conn, "SELECT data_zaplaty, prawo_do_odliczenia_importu FROM faktura_zakupu") == (
+        "2027-03-20",
+        "pelne",
+    )
+    assert _wiersz(conn, "SELECT okres, k_42, k_43 FROM rejestr_vat_zakup") == ("2027-02", "1000.00", "230.00")
+
+
+def test_ta_sama_sytuacja_daje_ten_sam_okres_i_vat_co_wnt(cfg, conn):
+    # WNT i import usług z zapisem „brak” bez daty, potem data i „pełne”. Okres i VAT muszą wyjść takie same:
+    # 1 000,00 zł x 23 % = 230,00 zł w okresie 2027-02 dla obu.
+    _metoda_kasowa(conn, True)
+    wynik_importu = _zakup(cfg, conn, odliczenie="brak")
+    wnt = _wnt(conn, prawo_do_odliczenia="brak")
+
+    _ustaw(cfg, conn, wynik_importu.faktura_zakupu_id, "pelne", "2027-03-20")
+    rv_nabycie.ustaw_odliczenie(
+        conn, nabycie_id=wnt.id, prawo_do_odliczenia="pelne", proporcja=None, data_zaplaty=date(2027, 3, 20)
+    )
+
+    okres_importu, k_43 = _wiersz(conn, "SELECT okres, k_43 FROM rejestr_vat_zakup")
+    okres_wnt, vat_wnt = _wiersz(
+        conn, "SELECT okres, vat_do_odliczenia_pln FROM rejestr_vat_nabycie_towarow WHERE id = ?", wnt.id
+    )
+    assert okres_importu == okres_wnt == "2027-02"
+    assert Decimal(k_43) == Decimal(vat_wnt) == Decimal("230.00")
+
+
+def test_zmiana_z_data_w_pozniejszym_kwartale_odmawia_bez_zapisu(cfg, conn):
+    _metoda_kasowa(conn, True)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    przed = _liczniki(conn)
+
+    with pytest.raises(VatJpkError) as blad:
+        _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", "2027-04-02")
+
+    assert blad.value.kod == _KOD
+    assert "2027-04-02" in str(blad.value)
+    assert "późniejszym kwartale" in str(blad.value)
+    assert _wiersz(conn, "SELECT prawo_do_odliczenia_importu, data_zaplaty FROM faktura_zakupu") == ("brak", None)
+    assert _liczniki(conn) == przed
+
+
+def test_inna_data_niz_zapisana_zastepuje_ja_i_stara_zostaje_w_dzienniku(cfg, conn):
+    # Jak przy WNT: inna data zastępuje zapisaną, jeśli nie przesuwa dnia obowiązku (15.02.2027, zapłata w tym samym
+    # kwartale). Stara data 20.03.2027 zostaje w dzienniku jako dane_przed.
+    _metoda_kasowa(conn, True)
+    wynik = _zakup(cfg, conn, data_zaplaty="2027-03-20")
+    przed_wiersza = _kwoty(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup")
+
+    _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", "2027-03-21")
+
+    assert _wiersz(conn, "SELECT data_zaplaty FROM faktura_zakupu") == ("2027-03-21",)
+    assert _kwoty(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup") == przed_wiersza
+    assert _wiersz(
+        conn,
+        "SELECT json_extract(dane_przed, '$.data_zaplaty'), json_extract(dane_po, '$.data_zaplaty') "
+        "FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_zaplata_ustawiona'",
+    ) == ("2027-03-20", "2027-03-21")
+
+
+def test_zaplata_wczesniejsza_niz_wykonanie_odmawia_bo_przesunie_okres(cfg, conn):
+    # Wykonanie 15.02.2027, zapłata 10.02.2027 w tym samym miesiącu i kwartale. Dzień obowiązku przesunąłby się, ale okres VAT
+    # zostaje, więc odmowa mówi, że VAT nie trzeba wykazywać ponownie.
+    _metoda_kasowa(conn, False)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="przypada przed dniem obowiązku 2027-02-15") as blad:
+        _ustaw(cfg, conn, wynik.faktura_zakupu_id, "brak", "2027-02-10")
+
+    assert blad.value.kod == _KOD_DATY
+    assert "Okres VAT się nie zmienia" in str(blad.value)
+    assert "nie trzeba wykazywać ponownie" in str(blad.value)
+    assert "wykazać za" not in str(blad.value)
+    assert _wiersz(conn, "SELECT data_zaplaty FROM faktura_zakupu") == (None,)
+    assert _liczniki(conn) == przed
+
+
+def test_zaplata_w_poprzednim_miesiacu_innego_kwartalu_mowi_o_pliku_jpk(cfg, conn):
+    # Wykonanie 01.04.2027 (II kwartał). Zapłata 31.03.2027 to poprzedni miesiąc i inny kwartał: obowiązek i wiersz
+    # przechodzą do I kwartału, a JPK za II kwartał nadal zawiera wiersz, więc trzeba go poprawić poza programem.
+    _metoda_kasowa(conn, True)
+    wynik = _zakup(cfg, conn, odliczenie="brak", data_wykonania="2027-04-01", data_wystawienia="2027-04-01")
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="przypada przed dniem obowiązku 2027-04-01") as blad:
+        _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", "2027-03-31")
+
+    assert blad.value.kod == _KOD_DATY
+    assert "Okres VAT się zmienia" in str(blad.value)
+    assert "II kwartał 2027" in str(blad.value)
+    assert "nadal zawiera ten wiersz" in str(blad.value)
+    assert "wykazać za I kwartał 2027" in str(blad.value)
+    assert _wiersz(conn, "SELECT data_zaplaty, prawo_do_odliczenia_importu FROM faktura_zakupu") == (None, "brak")
+    assert _liczniki(conn) == przed
+
+
+def test_data_z_przyszlosci_odmawia_przy_zmianie_i_zostawia_prawo(cfg, conn, monkeypatch):
+    _metoda_kasowa(conn, True)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", "2027-03-21")
+
+    assert blad.value.kod == "rejestr_vat.data_zaplaty_przyszla"
+    assert _wiersz(conn, "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu") == ("brak",)
+    assert _liczniki(conn) == przed
+
+
+@pytest.mark.parametrize("data_zaplaty", [None, "2027-03-20"])
+def test_bez_metody_kasowej_zmiana_przechodzi_z_data_i_bez_daty(cfg, conn, data_zaplaty):
+    # Bez metody kasowej nic nie odmawia: zmiana zwiększająca odliczenie przechodzi jak dotad, z datą albo bez niej.
+    _metoda_kasowa(conn, False)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+
+    _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", data_zaplaty, rodzaj_zmiany="poprawa_bledu")
+
+    assert _wiersz(conn, "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu") == ("pelne",)
+    assert _wiersz(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup") == ("1000.00", "230.00")
+    assert _wiersz(conn, "SELECT data_zaplaty FROM faktura_zakupu") == (data_zaplaty,)
+
+
+def test_zmiana_kwot_w_zlozonym_okresie_zwraca_zdanie_o_korekcie(cfg, conn):
+    _metoda_kasowa(conn, True)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2027-02', '2027-03-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    # Sama data zapłaty nie zmienia kwot w pliku, więc zdania nie ma.
+    assert _ustaw(cfg, conn, wynik.faktura_zakupu_id, "brak", "2027-03-20") == ""
+    uwaga = _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", "2027-03-20", rodzaj_zmiany="poprawa_bledu")
+
+    assert "JPK za 2027-02 jest już złożony" in uwaga
+    assert "korektą" in uwaga
+
+
+def test_nieczynny_z_data_zaplaty_odmawia_bez_zapisu(cfg, conn):
+    # Nieczynny nie odlicza VAT z importu, więc data zapłaty do odliczenia nie ma tu znaczenia i jest odmową.
+    conn.execute("UPDATE profil_podatkowy SET status_vat = 'zwolniony'")
+    conn.commit()
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma znaczenia") as blad:
+        _ustaw(cfg, conn, wynik.faktura_zakupu_id, "brak", "2027-03-20")
+
+    assert blad.value.kod == _KOD_DATY
+    assert _wiersz(conn, "SELECT data_zaplaty FROM faktura_zakupu") == (None,)
+    assert _liczniki(conn) == przed
+
+
+def test_faktura_bez_dnia_obowiazku_nie_przyjmuje_daty_zmiany(cfg, conn):
+    _metoda_kasowa(conn, False)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    conn.execute("UPDATE faktura_zakupu SET data_obowiazku = NULL WHERE id = ?", (wynik.faktura_zakupu_id,))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma dnia obowiązku") as blad:
+        _ustaw(cfg, conn, wynik.faktura_zakupu_id, "brak", "2027-03-20")
+
+    assert blad.value.kod == _KOD_DATY
+    assert _wiersz(conn, "SELECT data_zaplaty FROM faktura_zakupu") == (None,)
+
+
+def test_bez_metody_kasowej_dopisanie_daty_nadal_pyta_o_rodzaj(cfg, conn):
+    # Bez metody kasowej dopisanie daty nie tworzy prawa po zapłacie: zmiana w innym miesiącu pyta o rodzaj jak dotąd.
+    _metoda_kasowa(conn, False)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="--rodzaj poprawa-bledu") as blad:
+        _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", "2027-03-20")
+
+    assert blad.value.kod == "rejestr_vat.rodzaj_zmiany_wymagany"
+    assert _wiersz(conn, "SELECT prawo_do_odliczenia_importu, data_zaplaty FROM faktura_zakupu") == ("brak", None)
+    assert _liczniki(conn) == przed
+
+
+# Tekst odmowy WNT i importu towarów przy zmianie bez daty zapłaty: pełne zdanie, bo odmowa ma podawać drogę dopisania daty.
+_ZDANIE_ODMOWY_WNT_IMPORTU = (
+    "Nie zmieniam prawa do odliczenia: podatnik jest na metodzie kasowej, a dzień obowiązku to 2027-02-15. "
+    "Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia powstaje najwcześniej w rozliczeniu za okres zapłaty, "
+    "a program odlicza w okresie dnia obowiązku. "
+    "Zapłaty nie podano, więc nie wiadomo, czy przypada w kwartale dnia obowiązku albo wcześniej. "
+    "Gdy zakup jest już zapłacony, podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu rejestr-vat nabycie-odliczenie, "
+    "albo pole „Data zapłaty całości (metoda kasowa)” w oknie i na stronie. "
+    "Dotychczasowy wpis zostaje bez zmian, także VAT należny. Nic nie zapisano."
+)
+
+
+def test_wnt_i_import_towarow_zmiana_bez_daty_odmawia_pelnym_zdaniem(conn):
+    # Oba nabycia zapisane z „brak”, dzień obowiązku 15.02.2027. Odmowa dla obu ma to samo pełne zdanie.
+    _metoda_kasowa(conn, True)
+    wnt = _wnt(conn, prawo_do_odliczenia="brak")
+    import_towarow = _import_towarow(conn, prawo_do_odliczenia="brak")
+
+    for nabycie in (wnt, import_towarow):
+        with pytest.raises(VatJpkError) as blad:
+            rv_nabycie.ustaw_odliczenie(conn, nabycie_id=nabycie.id, prawo_do_odliczenia="pelne", proporcja=None)
+        assert blad.value.kod == _KOD
+        assert str(blad.value) == _ZDANIE_ODMOWY_WNT_IMPORTU
+
+
+def test_odliczenie_juz_wziete_data_w_pozniejszym_kwartale_nadpisuje_jak_wnt(cfg, conn):
+    # Odliczenie „pełne” już wzięte, zapłata 20.02.2027 w kwartale obowiązku. Nowa data 02.04.2027 (kolejny kwartał)
+    # nie zwiększa VAT, więc WNT przyjmuje ją bez odmowy. Import usług ma tak samo: 1 000,00 zł x 23 % = 230,00 zł (ręcznie).
+    _metoda_kasowa(conn, True)
+    wnt = _wnt(conn, data_zaplaty=date(2027, 2, 20))
+    wynik = _zakup(cfg, conn, data_zaplaty="2027-02-20")
+
+    rv_nabycie.ustaw_odliczenie(
+        conn, nabycie_id=wnt.id, prawo_do_odliczenia="pelne", proporcja=None, data_zaplaty=date(2027, 4, 2)
+    )
+    uwaga = _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", "2027-04-02")
+
+    # Odliczenie stoi w kwartale obowiązku, a zapłata jest w późniejszym: program nie odmawia, ale mówi o wyprzedzeniu.
+    assert "wyprzedza zapłatę" in uwaga
+    assert "I kwartał 2027" in uwaga
+    assert _wiersz(conn, "SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow WHERE id = ?", wnt.id) == ("2027-04-02",)
+    assert _wiersz(conn, "SELECT data_zaplaty, prawo_do_odliczenia_importu FROM faktura_zakupu") == ("2027-04-02", "pelne")
+    assert _kwoty(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup") == [(Decimal("1000.00"), Decimal("230.00"))]
+
+
+def test_zaplata_przesuwajaca_dzien_obowiazku_w_druga_strone_odmawia(cfg, conn):
+    # Zapłata 10.02.2027 przed wykonaniem 15.02.2027 ustawia dzień obowiązku na 10.02. Późniejsza zapłata 20.02 cofa go do
+    # 15.02: to też przesunięcie dnia obowiązku, więc odmowa, a nic się nie zapisuje.
+    _metoda_kasowa(conn, False)
+    wynik = _zakup(cfg, conn, odliczenie="brak", data_zaplaty="2027-02-10")
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="po dniu obowiązku 2027-02-10") as blad:
+        _ustaw(cfg, conn, wynik.faktura_zakupu_id, "brak", "2027-02-20")
+
+    assert blad.value.kod == _KOD_DATY
+    assert _wiersz(conn, "SELECT data_zaplaty FROM faktura_zakupu") == ("2027-02-10",)
+    assert _liczniki(conn) == przed
+
+
+def test_wiersz_powstajacy_po_zmianie_dostaje_zdanie_o_zlozonym_jpk(cfg, conn):
+    # Import zapisany, gdy podatnik był nieczynny: wiersza rejestru nie ma. Po powrocie na czynny i wyborze prawa wiersz
+    # powstaje w okresie 2027-02, za który złożono JPK, więc zdanie o korekcie pada także wtedy.
+    conn.execute("UPDATE profil_podatkowy SET status_vat = 'zwolniony'")
+    conn.commit()
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 0
+    conn.execute("UPDATE profil_podatkowy SET status_vat = 'czynny'")
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2027-02', '2027-03-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    uwaga = _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", rodzaj_zmiany="poprawa_bledu")
+
+    assert "JPK za 2027-02 jest już złożony albo wysłany" in uwaga
+    assert _wiersz(conn, "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu") == ("pelne",)
+
+
+def _korekty_kpir(conn) -> list[tuple[str, Decimal, Decimal]]:
+    """Wpisy korekty kosztu o VAT importu usług: miesiąc, kol. 15 (koszt) i kol. 10 (przychód z nadwyżki nad koszty)."""
+    return [
+        (miesiac, Decimal(kol15), Decimal(kol10))
+        for miesiac, kol15, kol10 in conn.execute(
+            "SELECT miesiac, kol15_pozostale_wydatki, kol10_pozostale_przychody FROM kpir_wpis "
+            "WHERE kol8_opis LIKE 'Korekta kosztu o VAT importu usług%' ORDER BY id"
+        ).fetchall()
+    ]
+
+
+def test_brak_potem_data_w_innym_miesiacu_korekta_kpir_idzie_w_miesiac_zaplaty(cfg, conn):
+    # Koszt importu z lutego 2027 wszedł do KPiR z VAT 230,00 zł (prawo „brak”), a luty jest zamknięty. Zapłata 20.03.2027
+    # i prawo „pełne” cofają VAT z kosztu: korekta 230,00 zł idzie w marzec, bo przyczyną jest zapłata. Marzec nie ma kosztów,
+    # więc cała kwota idzie do przychodu (art. 22 ust. 7d ustawy o PIT).
+    _metoda_kasowa(conn, True)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    kpir_zamkniecie.zamknij_miesiac(conn, "2027-02")
+
+    _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", "2027-03-20")
+
+    assert _wiersz(conn, "SELECT prawo_do_odliczenia_importu, data_zaplaty FROM faktura_zakupu") == ("pelne", "2027-03-20")
+    assert _korekty_kpir(conn) == [("2027-03", Decimal("0"), Decimal("230.00"))]
+    # Drugie wywołanie z tymi samymi danymi zmienia koszt o zero, więc nie dopisuje kolejnej korekty.
+    _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", "2027-03-20")
+    assert _korekty_kpir(conn) == [("2027-03", Decimal("0"), Decimal("230.00"))]
+
+
+def test_zamkniety_miesiac_zaplaty_odmawia_i_nic_nie_zapisuje(cfg, conn):
+    # Marzec, miesiąc zapłaty, jest zamknięty: korekta nie ma gdzie wejść, więc nic się nie zapisuje, także data.
+    _metoda_kasowa(conn, True)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    kpir_zamkniecie.zamknij_miesiac(conn, "2027-03")
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="Miesiąc KPiR 2027-03 jest zamknięty") as blad:
+        _ustaw(cfg, conn, wynik.faktura_zakupu_id, "pelne", "2027-03-20")
+
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+    assert "Nic nie zapisano" in str(blad.value)
+    assert "rozlicz poza programem" in str(blad.value)
+    assert _wiersz(conn, "SELECT prawo_do_odliczenia_importu, data_zaplaty FROM faktura_zakupu") == ("brak", None)
+    assert _liczniki(conn) == przed
+
+
+def test_pelne_na_pojazd_z_data_w_innym_miesiacu_dalej_pyta_o_rodzaj(cfg, conn):
+    # Zapisane „pełne” bez daty przy wyłączonej metodzie kasowej. Potem metoda i data w marcu 2027 przy zmianie na
+    # „pojazd-50”: zmiana nie wynika z zapłaty, bo prawo nie było „brak”, więc pytanie o rodzaj zostaje.
+    _metoda_kasowa(conn, False)
+    wynik = _zakup(cfg, conn, odliczenie="pelne")
+    _metoda_kasowa(conn, True)
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="--rodzaj") as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            faktura_zakupu_id=wynik.faktura_zakupu_id,
+            odliczenie="pojazd-50",
+            proporcja_szacunkowa="0,4",
+            data_zaplaty="2027-03-20",
+        )
+
+    assert blad.value.kod == "rejestr_vat.rodzaj_zmiany_wymagany"
+    assert _wiersz(conn, "SELECT prawo_do_odliczenia_importu, data_zaplaty FROM faktura_zakupu") == ("pelne", None)
     assert _liczniki(conn) == przed

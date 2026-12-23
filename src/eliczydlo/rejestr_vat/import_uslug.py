@@ -616,34 +616,61 @@ _VAT_W_KOSZCIE = " Jeśli VAT z tego zakupu jest w koszcie w KPiR, po odliczeniu
 
 def _komunikat_zmiany_prawa(dzien: date, data_zaplaty: date | None, opcja_daty: str, pola_naleznego: str) -> str:
     """Zakup jest już zapisany, więc jego VAT należny jest w rejestrze: odmowa nie każe wykazywać go drugi raz."""
-    brak_daty = "" if data_zaplaty is not None else f" {opcja_daty}"
-    koszt = "" if pola_naleznego in (POLA_WNT, POLA_IMPORTU_TOWAROW) else _VAT_W_KOSZCIE
-    return (
+    powod = (
         f"Nie zmieniam prawa do odliczenia: podatnik jest na metodzie kasowej, a dzień obowiązku to {dzien.isoformat()}. "
         "Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia powstaje najwcześniej w rozliczeniu za okres zapłaty, "
-        f"a program odlicza w okresie dnia obowiązku i nie ma zapłaty z tego kwartału albo wcześniejszej.{brak_daty} "
-        "Dotychczasowy wpis zostaje bez zmian, także VAT należny. Odliczenie rozlicz poza programem, w rozliczeniu za "
-        f"kwartał zapłaty.{koszt} Nic nie zapisano."
+        "a program odlicza w okresie dnia obowiązku. "
     )
-
-
-def _komunikat_bez_wiersza(dzien: date, opcja_daty: str) -> str:
-    """Import zapisany, gdy podatnik był nieczynny, nie ma wierszy rejestru, więc VAT należnego też tam nie ma."""
-    okres = dzien.strftime("%Y-%m")
+    dotychczas = "Dotychczasowy wpis zostaje bez zmian, także VAT należny. "
+    if data_zaplaty is None:
+        return (
+            powod
+            + f"Zapłaty nie podano, więc nie wiadomo, czy przypada w kwartale dnia obowiązku albo wcześniej. "
+            + f"{opcja_daty} "
+            + dotychczas
+            + "Nic nie zapisano."
+        )
+    koszt = "" if pola_naleznego in (POLA_WNT, POLA_IMPORTU_TOWAROW) else _VAT_W_KOSZCIE
     return (
-        f"Nie zapisuję prawa do odliczenia: podatnik jest na metodzie kasowej, dzień obowiązku to {dzien.isoformat()}, a "
-        "zapłaty w tym kwartale albo wcześniej program nie zna. Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia "
-        f"powstaje najwcześniej w rozliczeniu za okres zapłaty. {opcja_daty} Tego zakupu nie ma w rejestrze VAT, więc bez "
-        f"zapisanego prawa JPK za {okres} z programu nie powstanie. Należny wykaż na czas w rozliczeniu za {okres}, "
-        f"niezależnie od zapłaty, a odliczenie w rozliczeniu za kwartał zapłaty; oba poza programem.{_VAT_W_KOSZCIE} Nic nie zapisano."
+        powod
+        + f"Podana zapłata {data_zaplaty.isoformat()} przypada w późniejszym kwartale. "
+        + dotychczas
+        + f"Odliczenie rozlicz poza programem, w rozliczeniu za kwartał zapłaty.{koszt} Nic nie zapisano."
     )
 
 
-def opcja_daty_zakupu_importu(*, art17: bool, zmiana: bool) -> str:
+def _komunikat_bez_wiersza(dzien: date, data_zaplaty: date | None, opcja_daty: str) -> str:
+    """Import zapisany, gdy podatnik był nieczynny, nie ma wierszy rejestru, więc VAT należnego też tam nie ma.
+    Bez daty odmowa mówi, jak ją podać, a z datą z późniejszego kwartału zakup rozlicza się poza programem."""
+    okres = dzien.strftime("%Y-%m")
+    if data_zaplaty is None:
+        zdanie = (
+            "Zapłaty nie podano, więc nie wiadomo, czy przypada w kwartale dnia obowiązku albo wcześniej. "
+            f"{opcja_daty} Gdy przypada w późniejszym kwartale, należny wykaż na czas w rozliczeniu za {okres}, "
+            "niezależnie od zapłaty, a odliczenie w rozliczeniu za kwartał zapłaty; oba poza programem. "
+        )
+    else:
+        zdanie = (
+            f"Podana zapłata {data_zaplaty.isoformat()} przypada w późniejszym kwartale. "
+            f"Należny wykaż na czas w rozliczeniu za {okres}, niezależnie od zapłaty, a odliczenie w rozliczeniu "
+            "za kwartał zapłaty; oba poza programem. "
+        )
+    return (
+        f"Nie zapisuję prawa do odliczenia: podatnik jest na metodzie kasowej, dzień obowiązku to {dzien.isoformat()}. "
+        "Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia powstaje najwcześniej w rozliczeniu za okres zapłaty. "
+        f"{zdanie}Tego zakupu nie ma w rejestrze VAT, więc bez zapisanego prawa JPK za {okres} z programu nie powstanie."
+        f"{_VAT_W_KOSZCIE} Nic nie zapisano."
+    )
+
+
+def opcja_daty_zakupu_importu(*, art17: bool, zmiana: bool, polecenie_zmiany: str | None = None) -> str:
     """Zdanie o tym, gdzie podać datę zapłaty faktury spoza KSeF, gdy jej brak. Import usług i dostawę z art. 17
-    zapisuje `kpir zaksieguj zakup-zagraniczny`. Zmiana prawa daty nie przyjmuje, więc odmowa mówi to wprost."""
+    zapisuje `kpir zaksieguj zakup-zagraniczny`. Przy zmianie prawa datę niesie `rejestr-vat import-uslug-odliczenie`
+    z `--data-zaplaty`; `polecenie_zmiany` to to polecenie z numerem faktury i wybranym prawem, żeby odmowa dało się
+    wykonać dosłownie."""
     if zmiana:
-        return "Po zapisie faktury daty zapłaty nie da się dopisać."
+        polecenie = polecenie_zmiany or "rejestr-vat import-uslug-odliczenie --data-zaplaty RRRR-MM-DD"
+        return f"Gdy zapłata jest już znana, podaj ją w poleceniu: {polecenie}, także w oknie i na stronie."
     polecenie = "kpir zaksieguj zakup-zagraniczny" + (" --towar-art17" if art17 else "")
     return (
         f"Gdy zakup jest już zapłacony, podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu {polecenie}, "
@@ -668,7 +695,7 @@ def sprawdz_kasowy_zakup(
     Odmowa to `VatJpkError` z kodem `KOD_KASOWY`; nic jeszcze nie zapisano."""
     if kasowy_bez_zaplaty(conn, prawo=prawo, dzien_obowiazku=dzien_obowiazku, data_zaplaty=data_zaplaty):
         if zmiana_prawa and not w_rejestrze:
-            raise VatJpkError(_komunikat_bez_wiersza(dzien_obowiazku, opcja_daty), kod=KOD_KASOWY)
+            raise VatJpkError(_komunikat_bez_wiersza(dzien_obowiazku, data_zaplaty, opcja_daty), kod=KOD_KASOWY)
         raise VatJpkError(
             _komunikat_zmiany_prawa(dzien_obowiazku, data_zaplaty, opcja_daty, pola_naleznego)
             if zmiana_prawa
@@ -688,9 +715,13 @@ def sprawdz_kasowy_zakup_faktury(
     faktura_zakupu_id: int,
     prawo: rv.PrawoDoOdliczenia | None,
     zmiana_prawa: bool = False,
+    data_zaplaty: date | None = None,
+    polecenie_zmiany: str | None = None,
 ) -> None:
     """`sprawdz_kasowy_zakup` dla faktury już zapisanej: dzień obowiązku, zapłata, kraj dostawcy i flaga art. 17
-    biorą się z jej wiersza. Woła ją zasilenie (import i art. 17) oraz zmiana prawa, zanim zapisze cokolwiek."""
+    biorą się z jej wiersza. Woła ją zasilenie (import i art. 17) oraz zmiana prawa, zanim zapisze cokolwiek.
+    `data_zaplaty` to zapłata, która ma się liczyć przy zmianie prawa, zanim trafi do wiersza (`None`: zapisana na fakturze).
+    `polecenie_zmiany` to dosłowne polecenie, które odmowa podaje jako drogę dopisania daty."""
     if prawo is None or prawo == "brak":
         return
     f = conn.execute(
@@ -716,15 +747,90 @@ def sprawdz_kasowy_zakup_faktury(
         pola = "K_31/K_32"
     else:
         pola = "K_29/K_30" if _klasyfikuj_dostawce_importu(f[2], f[3]).z_ue else "K_27/K_28"
+    zapisana = None if f[1] is None else date.fromisoformat(f[1])
     sprawdz_kasowy_zakup(
         conn,
         prawo=prawo,
         dzien_obowiazku=date.fromisoformat(f[0]),
-        data_zaplaty=None if f[1] is None else date.fromisoformat(f[1]),
+        data_zaplaty=data_zaplaty if data_zaplaty is not None else zapisana,
         pola_naleznego=pola,
-        opcja_daty=opcja_daty_zakupu_importu(art17=f[4] == 1, zmiana=zmiana_prawa),
+        opcja_daty=opcja_daty_zakupu_importu(
+            art17=f[4] == 1, zmiana=zmiana_prawa, polecenie_zmiany=polecenie_zmiany
+        ),
         zmiana_prawa=zmiana_prawa,
         w_rejestrze=w_rejestrze,
+    )
+
+
+_RZYMSKIE_KWARTALY = {1: "I", 2: "II", 3: "III", 4: "IV"}
+
+
+def okres_rozliczeniowy(conn: sqlite3.Connection, dzien: date) -> tuple[str, str]:
+    """Okres JPK, w którym wypada `dzien`: (klucz, etykieta). Przy JPK kwartalnym to kwartał, inaczej miesiąc, bo tak
+    liczy go plik JPK (`jpk_kwartalny_na_dzien`). Porównanie okresów ma więc zgadzać się z plikiem, a nie z miesiącem."""
+    if podatki_profil.jpk_kwartalny_na_dzien(conn, dzien) is True:
+        kwartal = (dzien.month - 1) // 3 + 1
+        return f"{dzien.year}-K{kwartal}", f"{_RZYMSKIE_KWARTALY[kwartal]} kwartał {dzien.year}"
+    miesiac = dzien.strftime("%Y-%m")
+    return miesiac, miesiac
+
+
+def sprawdz_zmiane_zaplaty(conn: sqlite3.Connection, *, faktura_zakupu_id: int, data_zaplaty: date) -> None:
+    """Data zapłaty dopisana albo zmieniona po zapisie faktury (zmiana prawa do odliczenia importu usług). Jak przy WNT
+    nowa data zastępuje zapisaną, a stara zostaje w dzienniku (`_ustaw_zaplate`). Odmowa pada tylko wtedy, gdy data
+    przesuwa dzień obowiązku: wtedy okres VAT i kurs wiersza rejestru zmieniłyby się, a program po zapisie ich nie przelicza."""
+    f = conn.execute(
+        "SELECT data_wykonania, data_wystawienia, data_obowiazku FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if f is None:
+        raise NieprawidloweDaneError(f"Brak faktury zakupu id={faktura_zakupu_id}.", kod="rejestr_vat.zakup_poza_ksef")
+    if f[0] is None or f[1] is None or f[2] is None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu id={faktura_zakupu_id} nie ma dnia obowiązku, więc data zapłaty nie ma do czego się "
+            "odnieść. Dodaj fakturę ponownie. Nic nie zapisano.",
+            kod="rejestr_vat.import_uslug_odliczenie",
+        )
+    obowiazek = date.fromisoformat(f[2])
+    nowy = dzien_obowiazku(f[0], f[1], data_zaplaty.isoformat())
+    if nowy == obowiazek:
+        return
+    klucz_stary, etykieta_stary = okres_rozliczeniowy(conn, obowiazek)
+    klucz_nowy, etykieta_nowy = okres_rozliczeniowy(conn, nowy)
+    przypadek, forma_dnia = ("przed", "dniem") if nowy < obowiazek else ("po", "dniu")
+    poczatek = (
+        f"Zapłata {data_zaplaty.isoformat()} przypada {przypadek} {forma_dnia} obowiązku {obowiazek.isoformat()}, "
+        f"więc dzień obowiązku przesunąłby się na {nowy.isoformat()}. "
+    )
+    if klucz_stary == klucz_nowy:
+        # Ten sam okres VAT: zmienia się co najwyżej kurs z dnia obowiązku, a wiersz nie trafia do innego okresu.
+        dalej = (
+            f"Okres VAT się nie zmienia ({etykieta_stary}), więc VAT nie trzeba wykazywać ponownie. "
+            "Kurs VAT z nowego dnia obowiązku może być jednak inny, a program po zapisie go nie przelicza. "
+        )
+    else:
+        dalej = (
+            f"Okres VAT się zmienia: JPK za {etykieta_stary} nadal zawiera ten wiersz, więc trzeba go w pliku poprawić "
+            f"poza programem, a VAT należny wykazać za {etykieta_nowy}. "
+        )
+    raise NieprawidloweDaneError(
+        poczatek + dalej + "Program wiersza nie przenosi, więc nic nie zapisano.",
+        kod="rejestr_vat.import_uslug_odliczenie",
+    )
+
+
+def _ustaw_zaplate(conn: sqlite3.Connection, *, faktura_zakupu_id: int, zapisana: str | None, data_zaplaty: date) -> None:
+    """Zapisuje datę zapłaty na fakturze po sprawdzeniu `sprawdz_zmiane_zaplaty` i wpisuje to do dziennika."""
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_zaplaty = ? WHERE id = ?", (data_zaplaty.isoformat(), faktura_zakupu_id)
+    )
+    dziennik.zapisz(
+        conn,
+        operacja="faktura_zakupu_zaplata_ustawiona",
+        encja="faktura_zakupu",
+        encja_id=faktura_zakupu_id,
+        dane_przed={"data_zaplaty": zapisana},
+        dane_po={"data_zaplaty": data_zaplaty.isoformat()},
     )
 
 
@@ -1014,10 +1120,13 @@ def ustaw_odliczenie(
     proporcja: Decimal | None,
     podstawa_czesciowego: rv.PodstawaCzesciowego | None,
     udzial_pojazdu: Decimal | None = None,
+    data_zaplaty: date | None = None,
+    polecenie_zmiany: str | None = None,
 ) -> None:
     """Prawo do odliczenia z importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Zmienia wiersz zakupu, a K_42/K_43 (albo K_40/K_41 dla środka) idą za nim.
-    Podatek należny (K_27-K_30) się nie zmienia.
+    Podatek należny (K_27-K_30) się nie zmienia. `data_zaplaty` (jeśli podana) zapisuje się na fakturze przed
+    kontrolą kasową, która czyta ją z wiersza; `polecenie_zmiany` idzie do odmowy.
 
     Podstawa i podatek idą z wiersza sprzedaży importu, czyli z kwot, które JPK już wykazał.
     Faktura sprzed migracji 0144 nie ma `netto_vat_pln`, więc z samej faktury nie da się policzyć
@@ -1026,7 +1135,7 @@ def ustaw_odliczenie(
         conn.row_factory = sqlite3.Row
         f = conn.execute(
             "SELECT zrodlo, usluga_zwolniona, kraj_dostawcy, dostawca_nr_vat, podatek_import_pln, "
-            "prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?",
+            "prawo_do_odliczenia_importu, data_zaplaty FROM faktura_zakupu WHERE id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
         if f is None:
@@ -1039,10 +1148,19 @@ def ustaw_odliczenie(
             )
         _sprawdz_odliczenie(prawo_do_odliczenia, proporcja, ma_vat=True)
         rv.waliduj_podstawe(prawo_do_odliczenia, podstawa_czesciowego)
+        if data_zaplaty is not None and f["data_zaplaty"] != data_zaplaty.isoformat():
+            sprawdz_zmiane_zaplaty(conn, faktura_zakupu_id=faktura_zakupu_id, data_zaplaty=data_zaplaty)
+            _ustaw_zaplate(
+                conn, faktura_zakupu_id=faktura_zakupu_id, zapisana=f["data_zaplaty"], data_zaplaty=data_zaplaty
+            )
         zakup = _stan_zakupu_importu(conn, faktura_zakupu_id)
         if zakup is None:
             sprawdz_kasowy_zakup_faktury(
-                conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo_do_odliczenia, zmiana_prawa=True
+                conn,
+                faktura_zakupu_id=faktura_zakupu_id,
+                prawo=prawo_do_odliczenia,
+                zmiana_prawa=True,
+                polecenie_zmiany=polecenie_zmiany,
             )
             # Import zapisany, gdy podatnik był nieczynny, nie ma wierszy rejestru. Skoro status na dzień obowiązku jest
             # już czynny, wiersze powstają tym samym zasileniem co przy zapisie. Prawo idzie na fakturę przed zasileniem,
@@ -1081,7 +1199,11 @@ def ustaw_odliczenie(
             conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo_do_odliczenia, proporcja=proporcja
         ):
             sprawdz_kasowy_zakup_faktury(
-                conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo_do_odliczenia, zmiana_prawa=True
+                conn,
+                faktura_zakupu_id=faktura_zakupu_id,
+                prawo=prawo_do_odliczenia,
+                zmiana_prawa=True,
+                polecenie_zmiany=polecenie_zmiany,
             )
         kol_netto, kol_vat = ("k_40", "k_41") if zakup["srodek_trwaly"] else ("k_42", "k_43")
         conn.execute(

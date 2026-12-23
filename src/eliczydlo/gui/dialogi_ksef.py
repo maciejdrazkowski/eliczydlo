@@ -1893,22 +1893,24 @@ class OdliczenieImportuDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Prawo do odliczenia importu usług")
         uklad = QVBoxLayout(self)
-        uklad.addWidget(
-            QLabel(
-                f"Faktura {numer_faktury} zapisana bez prawa do odliczenia: JPK za jej okres odmawia, "
-                "dopóki go nie wybierzesz."
-            )
+        # Napis jest długi: zawijanie trzyma szerokość okna w granicach ekranu laptopa.
+        opis = QLabel(
+            f"Faktura {numer_faktury}: ustawiasz albo zmieniasz prawo do odliczenia VAT z importu usług i dopisujesz "
+            "datę zapłaty, gdy nie była znana przy zapisie. Faktura zapisana bez prawa (sprzed migracji 0216) "
+            "blokuje JPK za swój okres, dopóki go nie wybierzesz."
         )
+        opis.setWordWrap(True)
+        uklad.addWidget(opis)
         formularz = QFormLayout()
         self._odliczenie = _combo_odliczenia_importu()
         formularz.addRow("Prawo do odliczenia VAT:", self._odliczenie)
         self._proporcja_szacunkowa = QLineEdit()
         self._proporcja_szacunkowa.setPlaceholderText("np. 0,6, tylko przy „proporcja z art. 90” albo „pojazd”, gdy program nie zna proporcji")
         formularz.addRow("Proporcja szacunkowa (art. 90 ust. 8):", self._proporcja_szacunkowa)
-        # Rodzaj zmiany jest potrzebny tylko, gdy zmiana wypada w innym miesiącu niż import. Pusty wybór to brak
-        # odpowiedzi, a usługa wtedy pyta odmową.
+        # Rodzaj zmiany jest potrzebny, gdy zmiana wypada w innym miesiącu niż import i nie jest dopisaniem zapłaty
+        # na „brak” przy metodzie kasowej. Pusty wybór to brak odpowiedzi, a usługa wtedy pyta odmową.
         self._rodzaj = QComboBox()
-        self._rodzaj.addItem("nie dotyczy (ten sam miesiąc)", None)
+        self._rodzaj.addItem("nie dotyczy (ten sam miesiąc albo dopisana zapłata przy „brak”)", None)
         self._rodzaj.addItem("poprawa błędu (rejestr VAT w miesiącu importu, KPiR w miesiącu kosztu)", "poprawa_bledu")
         self._rodzaj.addItem("zmiana przeznaczenia (art. 91, program odmawia)", "zmiana_przeznaczenia")
         formularz.addRow("Rodzaj zmiany:", self._rodzaj)
@@ -1917,6 +1919,11 @@ class OdliczenieImportuDialog(QDialog):
         self._vat_zaksiegowany = QLineEdit()
         self._vat_zaksiegowany.setPlaceholderText("puste, chyba że program poprosi")
         formularz.addRow("VAT w koszcie KPiR (zł):", self._vat_zaksiegowany)
+        # Data zapłaty dopisywana po zapisie: potrzebna, gdy zwiększenie odliczenia dotyczy zapłaconej faktury na metodzie
+        # kasowej. Pusta to brak zapłaty. Inna data niż zapisana zastępuje zapisaną, jak przy WNT (stara zostaje w dzienniku).
+        self._data_zaplaty = QLineEdit()
+        self._data_zaplaty.setPlaceholderText("RRRR-MM-DD, gdy faktura jest już zapłacona")
+        formularz.addRow("Data zapłaty całości (metoda kasowa):", self._data_zaplaty)
         uklad.addLayout(formularz)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -1936,6 +1943,9 @@ class OdliczenieImportuDialog(QDialog):
 
     def vat_zaksiegowany(self) -> str | None:
         return self._vat_zaksiegowany.text().strip() or None
+
+    def data_zaplaty(self) -> str | None:
+        return self._data_zaplaty.text().strip() or None
 
 
 class AdresDostawcyDialog(QDialog):
