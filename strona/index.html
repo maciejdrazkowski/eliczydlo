@@ -138,8 +138,8 @@
             <figcaption>Przed wysłaniem faktury sprzedaży do KSeF okno pokazuje kontrahenta, kwotę brutto i środowisko.</figcaption>
           </figure>
           <figure>
-            <a class="zrzut" href="zrzuty/okno-06-faktury-zakupu.png"><img src="zrzuty/okno-06-faktury-zakupu.png" width="1180" height="820" loading="lazy" alt="Lista faktur zakupu z numerem KSeF i sprzedawcą, a pod nią reguły księgowania."></a>
-            <figcaption>Faktury zakupu z numerem KSeF i sprzedawcą oraz reguły księgowania powtarzalnych zakupów.</figcaption>
+            <a class="zrzut" href="zrzuty/okno-06-faktury-zakupu.png"><img src="zrzuty/okno-06-faktury-zakupu.png" width="1180" height="820" loading="lazy" alt="Lista faktur zakupu z numerem KSeF i sprzedawcą, a pod nią pusta tabela reguł księgowania."></a>
+            <figcaption>Faktury zakupu z numerem KSeF i sprzedawcą oraz miejsce na reguły księgowania powtarzalnych zakupów.</figcaption>
           </figure>
           <figure>
             <a class="zrzut" href="zrzuty/okno-07-podatki.png"><img src="zrzuty/okno-07-podatki.png" width="1180" height="850" loading="lazy" alt="Wyliczenie zaliczki na PIT liniowy narastająco z przychodem, kosztami i składką zdrowotną."></a>
@@ -210,7 +210,7 @@
             <figcaption>VAT i JPK za wybrany miesiąc: rejestry sprzedaży i zakupu według pól JPK_V7M.</figcaption>
           </figure>
           <figure>
-            <a class="zrzut" href="zrzuty/strona-06-kpir.png"><img src="zrzuty/strona-06-kpir.png" width="1280" height="860" loading="lazy" alt="Księga przychodów i rozchodów za rok z przychodem i kosztami narastająco."></a>
+            <a class="zrzut" href="zrzuty/strona-06-kpir.png"><img src="zrzuty/strona-06-kpir.png" width="1280" height="860" loading="lazy" alt="Ekran KPiR za rok z przychodem i kosztami narastająco, eksportem do CSV i formularzem przychodu bez faktury."></a>
             <figcaption>KPiR za rok z przychodem i kosztami narastająco oraz eksportem do CSV.</figcaption>
           </figure>
           <figure>
@@ -243,6 +243,7 @@
             </div>
             <h3>Instalator Linux</h3>
             <p>Skrypt uruchamiany bez roota: program trafia do katalogu domowego użytkownika i dostaje okno, wiersz poleceń oraz skrót w menu i na pulpicie. Program instaluje się z paczki wydania albo ze źródeł pobranych z GitHuba, dokładnie w tej wersji, którą wskażesz. Wymaga Pythona 3.14, systemowego albo pobranego przez uv, i bibliotek Qt.</p>
+            <p class="uwaga">Sam komputer z Linuksem nie wyśle faktury do KSeF, bo okno nie odczyta lokalnego certyfikatu. Wysyłki prowadzi własny serwer, a okno pracuje z nim przez ssh.</p>
             <a class="dalej" href="https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/INSTALACJA-LINUX.md">Instrukcja instalacji na Linuksie</a>
           </article>
           <article class="karta karta-droga">
@@ -263,7 +264,7 @@
             <p>Wymagany jest Python 3.14, zależności są przypięte w plikach <code>src/requirements*.lock</code>. Okno uruchamia <code>python -m eliczydlo.gui</code>, a listę poleceń <code>python -m eliczydlo --help</code>.</p>
             <pre><code>cd src
 python -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements-web.lock
 pip install -r requirements-gui.lock
 pip install --no-deps -e .</code></pre>
@@ -280,7 +281,7 @@ pip install --no-deps -e .</code></pre>
         <div class="karty karty-3">
           <article class="karta zasada">
             <h3>Nie zgaduje</h3>
-            <p>Brak stawek na rok albo brak wymaganego pola to zatrzymanie z komunikatem, co uzupełnić. Program nigdy nie podstawia wartości domyślnej w polu, które trafia do urzędu.</p>
+            <p>Brak stawek na rok albo brak wymaganego pola to zatrzymanie z komunikatem, co uzupełnić. Stawkę VAT na fakturze wybierasz sam. Formularz ma kilka wartości startowych, na przykład walutę PLN, ilość 1 i jednostkę szt; widzisz je i możesz zmienić przed wysyłką.</p>
           </article>
           <article class="karta zasada">
             <h3>Sprawdza przed krokiem nieodwracalnym</h3>
