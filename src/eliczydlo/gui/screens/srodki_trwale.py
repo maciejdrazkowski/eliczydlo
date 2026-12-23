@@ -463,8 +463,8 @@ class EkranSrodkiTrwale(QWidget):
             TekstDoOdczytuDialog("Dane samochodu", komunikat, parent=self).exec()
         elif id_polecenia == _POL_NAPRAWA_PODGLAD:
             self._ustaw_zajety(False)
-            dialog = NaprawaLimituDialog(wynik, parent=self)  # type: ignore[arg-type]
-            if dialog.exec() == QDialog.DialogCode.Accepted:
+            dialog_naprawy = NaprawaLimituDialog(wynik, parent=self)  # type: ignore[arg-type]
+            if dialog_naprawy.exec() == QDialog.DialogCode.Accepted:
                 self._zatwierdz_naprawe_limitu(wynik)
         elif id_polecenia == _POL_NAPRAWA_ZATWIERDZ:
             self._ustaw_zajety(False)

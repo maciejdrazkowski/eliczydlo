@@ -760,11 +760,14 @@ def _kod_i_token_naprawy(strona: str) -> tuple[str, str]:
 
 
 def _skladnik_z_odpisem_bez_nkup(ustawienia, conn) -> int:
-    """KWŚT 741 za 300 000 zł, stawka 20 %: napęd elektryczny i odpis kwietnia z nkup, a nkup usuwa się wprost, żeby
+    """KŚT 741 za 300 000 zł, stawka 20 %: napęd elektryczny i odpis kwietnia z nkup, a nkup usuwa się wprost, żeby
     odpis został sprzed limitu. Ręcznie: rata 300 000 × 0,20 / 12 = 5 000 zł; udział 225 000 / 300 000 = 0,75; koszt
     3 750 zł; nkup 1 250 zł. Napęd wpisuje dopiero test, tak jak strona."""
     _okres_i_kartoteka(ustawienia, conn)
     srodek = _przyjmij(ustawienia, conn, nazwa="Samochód elektryczny", kst="741", wartosc="300000", stawka="20")
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn, kontekst=kontekst_testowy("stawka bilansowa"), srodek_trwaly_id=srodek, stawka=Decimal("0.20")
+    )
     uslugi_ksiegi.ustaw_dane_samochodu(
         conn, kontekst=kontekst_testowy("dane samochodu"), srodek_trwaly_id=srodek, emisja_co2=None, naped="elektryczny"
     )

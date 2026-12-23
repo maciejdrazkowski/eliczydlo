@@ -247,6 +247,7 @@ class RecznyNkup:
     co nkup z limitu odpisu, więc program pokazuje go przy odpisie i przy naprawie limitu."""
 
     roznica_id: int
+    okres_id: int
     data_ujecia: date
     kwota: Decimal
     opis: str

@@ -1229,18 +1229,23 @@ def roznice(
 def reczne_nkupy_bez_dekretu(conn: sqlite3.Connection, *, okres_id: int) -> tuple[RecznyNkup, ...]:
     """Ręczne nkup okresu, które program nie związał z żadnym dekretem ani automatem. Czysty odczyt.
 
-    Wiersz jest ręczny, gdy nie ma `dekret_id`, nie jest powiązany z DRA (`nkup_dra`) ani z ulgą na złe długi
-    (`zly_dlug_cit`), a jego podstawa to nie stały tekst leasingu albo używania samochodu, który wpisuje program.
-    Odpada też wiersz z potwierdzeniem innego kosztu: człowiek już rozstrzygnął, że to nie limit odpisu. Potwierdzenie
-    czyta się z ostatniego zapisu `zapis_roznicy_podatkowej` tego wiersza w dzienniku. Brak zapisu albo zapis bez
-    klucza znaczy brak potwierdzenia."""
+    Wiersz jest ręczny, gdy nie ma `dekret_id` albo wskazuje dekret stornowany (storno zdejmuje tylko nkup z limitu,
+    ręczny zostaje), nie jest powiązany z DRA (`nkup_dra`) ani z ulgą na złe długi (`zly_dlug_cit`), a jego podstawa
+    to nie stały tekst leasingu albo używania samochodu, który wpisuje program. Odpada też wiersz z potwierdzeniem
+    innego kosztu: człowiek już rozstrzygnął, że to nie limit odpisu. Potwierdzenie czyta się z ostatniego zapisu
+    `zapis_roznicy_podatkowej` tego wiersza w dzienniku. Brak zapisu albo zapis bez klucza znaczy brak potwierdzenia.
+    Wynik idzie od najnowszego wiersza (data ujęcia, potem numer), bo najnowszy jest najczęściej tym, którego
+    szuka człowiek po odpisie."""
     wiersze = conn.execute(
         """
-        SELECT r.id, r.data_ujecia, r.kwota_grosze, r.opis
+        SELECT r.id, r.okres_id, r.data_ujecia, r.kwota_grosze, r.opis
           FROM roznica_podatkowa AS r
          WHERE r.okres_id = ?
            AND r.rodzaj = 'nkup'
-           AND r.dekret_id IS NULL
+           AND (
+                 r.dekret_id IS NULL
+              OR EXISTS (SELECT 1 FROM dekret AS dk WHERE dk.id = r.dekret_id AND dk.status = 'stornowany')
+               )
            AND r.podstawa_prawna NOT IN (?, ?)
            AND NOT EXISTS (SELECT 1 FROM nkup_dra AS n WHERE n.roznica_id = r.id)
            AND NOT EXISTS (SELECT 1 FROM zly_dlug_cit AS z WHERE z.roznica_id = r.id)
@@ -1253,18 +1258,19 @@ def reczne_nkupy_bez_dekretu(conn: sqlite3.Connection, *, okres_id: int) -> tupl
                   ORDER BY d.id DESC
                   LIMIT 1
                ), 0) = 0
-         ORDER BY r.data_ujecia, r.id
+         ORDER BY r.data_ujecia DESC, r.id DESC
         """,
         (okres_id, PODSTAWA_NKUP_LEASING, PODSTAWA_NKUP_UZYWANIE),
     ).fetchall()
     return tuple(
         RecznyNkup(
             roznica_id=int(roznica_id),
+            okres_id=int(okres),
             data_ujecia=date.fromisoformat(str(data_ujecia)),
             kwota=Decimal(int(kwota_grosze)) / 100,
             opis=str(opis),
         )
-        for roznica_id, data_ujecia, kwota_grosze, opis in wiersze
+        for roznica_id, okres, data_ujecia, kwota_grosze, opis in wiersze
     )
 
 

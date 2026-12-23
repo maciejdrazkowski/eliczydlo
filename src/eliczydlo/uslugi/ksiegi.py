@@ -1480,17 +1480,41 @@ def _opis_recznego(r: RecznyNkup) -> str:
     return f"wiersz nr {r.roznica_id} ({r.data_ujecia:%d.%m.%Y}, {formatuj_kwote(r.kwota)} zł, {r.opis})"
 
 
-def _pokazane_reczne(reczne: tuple[RecznyNkup, ...]) -> tuple[tuple[RecznyNkup, ...], int]:
-    """Pierwsze wiersze do wymienienia i liczba reszty."""
-    pokazane = reczne[:_ILE_RECZNYCH_W_ZDANIU]
-    return pokazane, len(reczne) - len(pokazane)
+#: Droga dla innego kosztu: wiersz usuwa się i wpisuje ponownie z potwierdzeniem, a odczyt przestaje go wymieniać.
+_DROGA_INNEGO_KOSZTU = (
+    "Jeżeli to inny koszt, usuń ten wiersz i wpisz go ponownie bez numeru dekretu: "
+    f"{TEKST_POTWIERDZENIA_INNEGO_KOSZTU}; wtedy program przestanie go wymieniać."
+)
 
 
-def _wymien_reczne(pokazane: tuple[RecznyNkup, ...], reszta: int) -> str:
-    tekst = "; ".join(_opis_recznego(r) for r in pokazane)
-    if reszta:
-        tekst += f"; i jeszcze {reszta}"
-    return tekst
+def _pokazane_reczne(
+    reczne: tuple[RecznyNkup, ...],
+) -> tuple[tuple[RecznyNkup, ...], tuple[RecznyNkup, ...]]:
+    """Najnowsze wiersze do wymienienia i reszta. Odczyt zwraca je już od najnowszego."""
+    return reczne[:_ILE_RECZNYCH_W_ZDANIU], reczne[_ILE_RECZNYCH_W_ZDANIU:]
+
+
+def _usun_polecenie(pokazane: tuple[RecznyNkup, ...]) -> str:
+    """Wskazanie wiersza, który jest tą samą nadwyżką: jeden wiersz z numerem, kilka z numerem z listy."""
+    if len(pokazane) == 1:
+        return f"usuń go (`cit roznica usun --id {pokazane[0].roznica_id}`)"
+    return "usuń ten wiersz, który nią jest (`cit roznica usun --id NUMER`, gdzie NUMER to nr wiersza z listy)"
+
+
+def _reszta_reczne(reszta: tuple[RecznyNkup, ...]) -> str:
+    """Starsze wiersze, których nie ma w zdaniu: ich liczba i miejsce w `cit roznica lista` dla każdego okresu."""
+    if not reszta:
+        return ""
+    okresy = sorted({r.okres_id for r in reszta})
+    komendy = " albo ".join(f"`cit roznica lista --okres {okres}`" for okres in okresy)
+    return (
+        f"; pozostałe starsze, których jest {len(reszta)}, zobaczysz w {komendy} "
+        "albo w ewidencji różnic w oknie i na stronie"
+    )
+
+
+def _wymien_reczne(pokazane: tuple[RecznyNkup, ...], reszta: tuple[RecznyNkup, ...]) -> str:
+    return "; ".join(_opis_recznego(r) for r in pokazane) + _reszta_reczne(reszta)
 
 
 def _ostrzezenie_recznych_nkupow(conn: sqlite3.Connection, okres_id: int) -> str | None:
@@ -1501,43 +1525,83 @@ def _ostrzezenie_recznych_nkupow(conn: sqlite3.Connection, okres_id: int) -> str
     reczne = uslugi_cit.reczne_nkupy_bez_dekretu(conn, okres_id=okres_id)
     if not reczne:
         return None
-    if len(reczne) == 1:
-        r = reczne[0]
-        return (
-            f"W tym okresie jest ręczny koszt niepodatkowy bez numeru dekretu: {_opis_recznego(r)}. "
-            f"Jeżeli to ta sama nadwyżka ponad limit samochodu, usuń go (`cit roznica usun --id {r.roznica_id}`, "
-            "w oknie i na stronie w ewidencji różnic)."
-        )
     pokazane, reszta = _pokazane_reczne(reczne)
-    usun = ", ".join(f"`cit roznica usun --id {r.roznica_id}`" for r in pokazane)
+    poczatek = (
+        "W tym okresie jest ręczny koszt niepodatkowy bez numeru dekretu"
+        if len(reczne) == 1
+        else "W tym okresie są ręczne koszty niepodatkowe bez numeru dekretu"
+    )
     return (
-        f"W tym okresie są ręczne koszty niepodatkowe bez numeru dekretu: {_wymien_reczne(pokazane, reszta)}. "
-        f"Jeżeli to ta sama nadwyżka ponad limit samochodu, usuń je ({usun}, w oknie i na stronie w ewidencji różnic)."
+        f"{poczatek}: {_wymien_reczne(pokazane, reszta)}. "
+        f"Jeżeli to ta sama nadwyżka ponad limit samochodu, {_usun_polecenie(pokazane)}; "
+        "w oknie i na stronie to samo w ewidencji różnic. "
+        f"{_DROGA_INNEGO_KOSZTU}"
     )
 
 
-def _zdanie_recznych_w_naprawie(reczne: tuple[RecznyNkup, ...]) -> str:
-    """Ręczne nkup w okresie odpisów do naprawy. Naprawa dopisuje nkup w tym samym okresie, więc taki wiersz może być
-    tym samym kosztem. Program go nie rusza, zdanie mówi, co sprawdzić przed zatwierdzeniem."""
+def _zdanie_recznych_w_naprawie(reczne: tuple[RecznyNkup, ...], *, po_naprawie_zero: bool) -> str:
+    """Ręczne nkup w okresie odpisów do naprawy. Program ich nie usuwa: zdanie mówi, co sprawdzić przed
+    zatwierdzeniem. Gdy po naprawie nadwyżki nie ma, wiersz z tą nadwyżką zostaje do usunięcia."""
     pokazane, reszta = _pokazane_reczne(reczne)
     lista = _wymien_reczne(pokazane, reszta)
     if len(reczne) == 1:
         poczatek = f"W okresie naprawianych odpisów jest ręczny koszt bez numeru dekretu: {lista}."
     else:
         poczatek = f"W okresie naprawianych odpisów są ręczne koszty bez numeru dekretu: {lista}."
+    if po_naprawie_zero:
+        return (
+            f"{poczatek} Po naprawie nadwyżki nie ma, więc ręczny wiersz z tą nadwyżką trzeba usunąć. "
+            f"Jeżeli to ta sama nadwyżka, {_usun_polecenie(pokazane)} i pokaż podgląd jeszcze raz."
+        )
     return (
-        f"{poczatek} Program ich nie usuwa: sprawdź przed zatwierdzeniem, czy to nie ta sama nadwyżka ponad limit "
-        "samochodu, którą naprawa dopisuje drugi raz."
+        f"{poczatek} Program ich nie usuwa: sprawdź przed zatwierdzeniem, czy to ta sama nadwyżka ponad limit samochodu. "
+        f"Jeżeli tak, {_usun_polecenie(pokazane)} i pokaż podgląd jeszcze raz. Jeżeli to inny koszt, nic nie zmieniaj."
     )
 
 
-def _reczne_w_naprawach(conn: sqlite3.Connection, naprawy: tuple[_OdpisPonadLimit, ...]) -> tuple[RecznyNkup, ...]:
-    """Ręczne nkup okresów, w których są odpisy do naprawy. Okresy idą w kolejności pierwszego odpisu."""
+def _reczne_w_planie(
+    conn: sqlite3.Connection, naprawy: tuple[_OdpisPonadLimit, ...], decyzje: tuple[_OdpisPonadLimit, ...]
+) -> tuple[RecznyNkup, ...]:
+    """Ręczne nkup okresów z odpisami do naprawy i z decyzją człowieka, bez powtórek, od najnowszego. Plan i zdania
+    liczą je tą funkcją, więc kod podglądu zmienia się razem z nimi."""
     # Import w ciele funkcji, jak w `_ostrzezenie_recznych_nkupow`.
     from eliczydlo.uslugi import cit as uslugi_cit
 
-    okresy = dict.fromkeys(o.okres_id for o in naprawy)
-    return tuple(r for okres_id in okresy for r in uslugi_cit.reczne_nkupy_bez_dekretu(conn, okres_id=okres_id))
+    okresy = dict.fromkeys(o.okres_id for o in (*naprawy, *decyzje))
+    wiersze = {
+        r.roznica_id: r for okres_id in okresy for r in uslugi_cit.reczne_nkupy_bez_dekretu(conn, okres_id=okres_id)
+    }
+    return tuple(sorted(wiersze.values(), key=lambda r: (r.data_ujecia, r.roznica_id), reverse=True))
+
+
+def _rozdziel_reczne(
+    reczne: tuple[RecznyNkup, ...], naprawy: tuple[_OdpisPonadLimit, ...], decyzje: tuple[_OdpisPonadLimit, ...]
+) -> tuple[tuple[RecznyNkup, ...], tuple[RecznyNkup, ...]]:
+    """Ręczne nkup przy okresach odpisów do naprawy oraz ręczne nkup tylko przy okresach z decyzją człowieka."""
+    okresy_naprawy = {o.okres_id for o in naprawy}
+    okresy_decyzji = {o.okres_id for o in decyzje} - okresy_naprawy
+    return (
+        tuple(r for r in reczne if r.okres_id in okresy_naprawy),
+        tuple(r for r in reczne if r.okres_id in okresy_decyzji),
+    )
+
+
+def _zdanie_recznych_w_decyzji(reczne: tuple[RecznyNkup, ...]) -> str:
+    """Ręczne nkup w okresie z odpisem czekającym na decyzję człowieka. Program ich nie rusza, a zdanie nie mówi o naprawie."""
+    pokazane, reszta = _pokazane_reczne(reczne)
+    lista = _wymien_reczne(pokazane, reszta)
+    if len(reczne) == 1:
+        poczatek = f"W okresie z decyzją człowieka jest ręczny koszt bez numeru dekretu: {lista}."
+    else:
+        poczatek = f"W okresie z decyzją człowieka są ręczne koszty bez numeru dekretu: {lista}."
+    return (
+        f"{poczatek} Program ich nie rusza. Jeżeli to ta sama nadwyżka ponad limit samochodu, "
+        f"{_usun_polecenie(pokazane)}. Jeżeli to inny koszt, nic nie zmieniaj."
+    )
+
+
+def _razem_nkup(naprawy: tuple[_OdpisPonadLimit, ...]) -> Decimal:
+    return sum((o.nkup for o in naprawy), Decimal("0"))
 
 
 @dataclass(frozen=True)
@@ -1866,7 +1930,9 @@ def _reczna_droga_naprawy(o: _OdpisPonadLimit, srodek_trwaly_id: int) -> str:
     if o.wpisane:
         ids = [i for i, _ in o.wpisane]
         usun = "; ".join(f"cit roznica usun --id {i}" for i in ids)
-        kroki.append(f"W oknie i na stronie: usuń {_wiersz(ids)} z ewidencji różnic ({usun})")
+        wiersze = ", ".join(f"{i} ({formatuj_kwote(kwota)} zł)" for i, kwota in o.wpisane)
+        prefiks = "wiersz nr " if len(ids) == 1 else "wiersze nr "
+        kroki.append(f"W oknie i na stronie: usuń {prefiks}{wiersze} z ewidencji różnic ({usun})")
     if o.nkup > 0:
         kroki.append(
             f"dopisz nkup {formatuj_kwote(o.nkup)} zł na dekret nr {o.dekret_id} "
@@ -1879,11 +1945,20 @@ def _zdanie_naprawy(srodek_trwaly_id: int, naprawy: tuple[_OdpisPonadLimit, ...]
     """Miesiące z nkup do naprawy: kwoty, suma, polecenie naprawy jednym zatwierdzeniem, droga w oknie i na stronie
     oraz droga ręczna z numerami wierszy, dekretami i kwotami. Zdanie nic nie zapisuje."""
     miesiace = ", ".join(f"{o.miesiac} ({formatuj_kwote(o.nkup)} zł)" for o in naprawy)
-    razem = sum((o.nkup for o in naprawy), Decimal("0"))
+    razem = _razem_nkup(naprawy)
     reczna = "; ".join(_reczna_droga_naprawy(o, srodek_trwaly_id) for o in naprawy)
+    if razem == 0:
+        wstep = (
+            f"Odpisy za {miesiace}: według napędu nadwyżki ponad limit samochodu osobowego nie ma, "
+            "a ewidencja jeszcze ją pokazuje."
+        )
+    else:
+        wstep = (
+            f"Odpisy za {miesiace}: według napędu nadwyżka ponad limit samochodu osobowego ma wynieść łącznie "
+            f"{formatuj_kwote(razem)} zł, a ewidencja jeszcze tego nie pokazuje."
+        )
     return (
-        f"Odpisy za {miesiace}: według napędu nadwyżka ponad limit samochodu osobowego ma wynieść łącznie "
-        f"{formatuj_kwote(razem)} zł, a ewidencja jeszcze tego nie pokazuje. Naprawa jednym zatwierdzeniem: "
+        f"{wstep} Naprawa jednym zatwierdzeniem: "
         f"podgląd `ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id}`, potem to samo z opcją "
         "--zatwierdz KOD, kodem z podglądu. W oknie i na stronie ta sama naprawa to przycisk „Napraw limit "
         "samochodu…” na karcie składnika. Ręcznie, miesiąc po miesiącu: "
@@ -1950,10 +2025,12 @@ def _zdanie_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int, przeglad: _
     czesci: list[str] = []
     if naprawy:
         czesci.append(_zdanie_naprawy(srodek_trwaly_id, naprawy))
-        reczne = _reczne_w_naprawach(conn, naprawy)
-        if reczne:
-            czesci.append(_zdanie_recznych_w_naprawie(reczne))
+    przy_naprawie, przy_decyzji = _rozdziel_reczne(_reczne_w_planie(conn, naprawy, decyzje), naprawy, decyzje)
+    if przy_naprawie:
+        czesci.append(_zdanie_recznych_w_naprawie(przy_naprawie, po_naprawie_zero=_razem_nkup(naprawy) == 0))
     czesci.extend(_zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id, o) for o in decyzje)
+    if przy_decyzji:
+        czesci.append(_zdanie_recznych_w_decyzji(przy_decyzji))
     cit8 = _wskazowka_cit8(naprawy + decyzje)
     if cit8 is not None:
         czesci.append(cit8)
@@ -2153,8 +2230,9 @@ def _tekst_podgladu(
 ) -> str:
     opis_napedu = naped if emisja_co2 is None else f"{naped}, emisja CO2 {emisja_co2} g/km"
     linie = [f"Składnik {srodek_trwaly_id}: napęd {opis_napedu}."]
+    przy_naprawie, przy_decyzji = _rozdziel_reczne(reczne, naprawy, decyzje)
     if naprawy:
-        razem = sum((o.nkup for o in naprawy), Decimal("0"))
+        razem = _razem_nkup(naprawy)
         do_usuniecia = sum(len(o.wpisane) for o in naprawy)
         miesiace = ", ".join(o.miesiac for o in naprawy)
         linie.append(
@@ -2162,8 +2240,8 @@ def _tekst_podgladu(
             f"wierszy z limitu do usunięcia {do_usuniecia}."
         )
         linie.extend(f"  {_krok_naprawy(o)}" for o in naprawy)
-        if reczne:
-            linie.append(_zdanie_recznych_w_naprawie(reczne))
+        if przy_naprawie:
+            linie.append(_zdanie_recznych_w_naprawie(przy_naprawie, po_naprawie_zero=razem == 0))
         linie.append("Zatwierdzenie zapisze te kroki naraz, albo nic:")
         linie.append(f"  `ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id} --zatwierdz {kod}`")
     else:
@@ -2171,6 +2249,8 @@ def _tekst_podgladu(
     if decyzje:
         linie.append("Do decyzji człowieka, program ich nie rusza:")
         linie.extend(f"  {_zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id, o)}" for o in decyzje)
+        if przy_decyzji:
+            linie.append(f"  {_zdanie_recznych_w_decyzji(przy_decyzji)}")
     poza = _zdanie_zamkniete_poza(zamkniete, bez_reguly)
     if poza:
         linie.append("Poza programem:")
@@ -2238,7 +2318,7 @@ def _plan_naprawy_limitu(conn: sqlite3.Connection, *, srodek_trwaly_id: int) -> 
     emisja_co2: int | None = wiersz["emisja_co2"]
     przeglad = _przeglad_odpisow(conn, srodek_trwaly_id=srodek_trwaly_id, naped=naped, emisja_co2=emisja_co2)
     naprawy, decyzje, zamkniete = _podzial_odpisow(przeglad)
-    reczne = _reczne_w_naprawach(conn, naprawy)
+    reczne = _reczne_w_planie(conn, naprawy, decyzje)
     dane = _dane_planu(srodek_trwaly_id, naped, emisja_co2, naprawy, decyzje, zamkniete, przeglad.bez_reguly, reczne)
     kod = _kod_planu(dane)
     tekst = _tekst_podgladu(

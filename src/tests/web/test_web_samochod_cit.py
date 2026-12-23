@@ -352,18 +352,25 @@ def test_odpis_na_stronie_pokazuje_ostrzezenie_bez_przeladowania(
     assert odp.status_code == 200, odp.text
     wpis_id = baza_ksiegowa.execute("SELECT id FROM roznica_podatkowa").fetchone()[0]
 
-    odp = klient.post(
-        "/srodki-trwale/odpis",
-        data={
-            "csrf": csrf_sesji,
-            "token_operacji": TOKEN + "o",
-            "id": str(srodek_id),
-            "miesiac": f"{ROK}-04",
-            "potwierdzenie": f"ODPIS {ROK}-04",
-        },
-    )
+    dane_odpisu = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "o",
+        "id": str(srodek_id),
+        "miesiac": f"{ROK}-04",
+        "potwierdzenie": f"ODPIS {ROK}-04",
+    }
+    odp = klient.post("/srodki-trwale/odpis", data=dane_odpisu)
     assert odp.status_code == 200, odp.text
     tekst = html.unescape(odp.text)
     assert f"OSTRZEŻENIE: W tym okresie jest ręczny koszt niepodatkowy bez numeru dekretu: wiersz nr {wpis_id} " in tekst
     assert "HX-Refresh" not in odp.headers
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
+
+    # Powtórka tego samego formularza z tym samym tokenem dostaje zapisany wynik razem z ostrzeżeniem i nie księguje drugi raz.
+    powtorka = klient.post("/srodki-trwale/odpis", data=dane_odpisu)
+    assert powtorka.status_code == 200, powtorka.text
+    assert f"OSTRZEŻENIE: W tym okresie jest ręczny koszt niepodatkowy bez numeru dekretu: wiersz nr {wpis_id} " in html.unescape(
+        powtorka.text
+    )
+    assert "HX-Refresh" not in powtorka.headers
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
