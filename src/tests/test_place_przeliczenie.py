@@ -92,6 +92,7 @@ def _umowa(cfg, conn, kontekst, *, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace"
         dobrowolne_chorobowe=False,
         wymiar_etatu=domyslne["wymiar_etatu"],
         dzielo_na_rzecz_pracodawcy=None,
+        naleznosc_nieokreslona=rodzaj == "umowa_zlecenia",
     )
 
 
@@ -119,7 +120,7 @@ def _lista(cfg, conn, kontekst) -> int:
 
 
 def _zwolnij_fp(cfg, conn, kontekst, umowa_id: int, *, od: str = "2026-01-01",
-                zdarzenie: date = date(2026, 6, 1)) -> None:
+                zdarzenie: str = "2026-06-01") -> None:
     """Zwolnienie z FP i FGŚP od powrotu z urlopu: działa przez 36 miesięcy od pierwszego miesiąca po zdarzeniu."""
     uslugi_place.skoryguj_umowe_placowa(
         cfg,
@@ -187,6 +188,10 @@ UMOWY_PRZYPADKOW = {
         pytest.param([("zleceniobiorca", {"brutto_tekst": "500", "godziny_tekst": "10"})], id="godziny_zlecenia"),
         pytest.param(
             [("pracownik_od_16", {"brutto_tekst": "5000", "dni_przepracowane_tekst": "15"})], id="dni_przepracowane"
+        ),
+        pytest.param(
+            [("zleceniobiorca", {"brutto_tekst": "500", "godziny_tekst": "10", "data_rachunku_tekst": "2026-11-30"})],
+            id="data_rachunku",
         ),
         pytest.param(
             [
@@ -278,14 +283,14 @@ def test_stary_kod_po_zmianie_karty_miedzy_podgladem_a_zatwierdzeniem(tmp_path, 
     pozycja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
     ).id
-    _zwolnij_fp(cfg, conn, kontekst, umowa, od="2023-01-01", zdarzenie=date(2026, 6, 1))
+    _zwolnij_fp(cfg, conn, kontekst, umowa, od="2023-01-01", zdarzenie="2026-06-01")
     stary = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     assert stary.zmiany, "podgląd ma zmianę, na której sprawdzamy stary kod"
 
     # Drugie połączenie zmienia kartę po podglądzie: zwolnienie z października 2023 kończy się przed listopadem 2026.
     drugie = db.polacz(tmp_path / "test.db")
     try:
-        _zwolnij_fp(cfg, drugie, kontekst, umowa, od="2023-01-01", zdarzenie=date(2023, 10, 1))
+        _zwolnij_fp(cfg, drugie, kontekst, umowa, od="2023-01-01", zdarzenie="2023-10-01")
     finally:
         drugie.close()
 
@@ -332,7 +337,8 @@ def test_ekwiwalent_w_lancuchu_blokuje_wszystkie_pozycje_osoby(tmp_path, conn, k
         assert "pozycja-usun" in nie_wchodzi.droga_reczna
     # Gotówka w drodze ręcznej to brutto bez ekwiwalentu: zapisane 5573,61 zł minus 573,61 zł daje 5000,00 zł.
     assert "gotówka 5000,00 zł" in plan.nie_wchodza[0].droga_reczna
-    assert "place lista ekwiwalent" in plan.nie_wchodza[0].droga_reczna
+    # Wpis z podstawą miesięczną zostaje na liście, więc droga mówi, że nie trzeba go wpisywać ponownie.
+    assert "nie wpisuj go ponownie" in plan.nie_wchodza[0].droga_reczna
     # Droga ma gotowe polecenie dodania z kwotami zapisanymi przy pozycji (gotówka bez ekwiwalentu).
     assert f"place lista pozycja --lista {lista} --umowa {umowa_pracy} --brutto 5000,00" in plan.nie_wchodza[0].droga_reczna
     # Osoba i opis umowy niesie każda pozycja planu; opis to rodzaj i okres z kartoteki.
@@ -655,3 +661,49 @@ def test_polecenie_dodania_niesie_flage_ppk_tylko_przy_naleznosci(tmp_path, conn
     assert uslugi_place._polecenie_dodania(conn, lista, z_naleznoscia, Decimal("5000")).endswith(
         " --potwierdz-naleznosc-ppk"
     )
+
+
+def _zmien_kup(cfg, conn, kontekst, umowa_id: int, kup: str) -> None:
+    """Korekta karty zlecenia tylko w KUP; pozostałe pola takie jak przy zapisie umowy."""
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        rodzaj="umowa_zlecenia",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="041100",
+        kup=kup,
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu=None,
+        pit2_platnikow=1,
+        wniosek_31c=False,
+        naleznosc_nieokreslona=True,
+    )
+
+
+def test_odmowa_symulacji_nie_podaje_drogi_z_poleceniami(tmp_path, conn, kontekst):
+    """Zlecenie twórcy z kwotą z praw autorskich, potem karta zmieniona na KUP 20 %. Te same wejścia odmówiłyby po
+    usunięciu i dodaniu, więc droga nie podaje poleceń usunięcia ani dodania: każe usunąć przyczynę i przeliczyć jeszcze raz."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
+    lista = _lista(cfg, conn, kontekst)
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
+        brutto_tekst="500", godziny_tekst="10", autorskie_tekst="300",
+    ).id
+    _zmien_kup(cfg, conn, kontekst, umowa, "procent20")
+
+    plan = uslugi_place.przelicz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+    assert plan.zmiany == ()
+    (nie_wchodzi,) = plan.nie_wchodza
+    assert nie_wchodzi.pozycja_id == pozycja
+    assert "przeliczenie odmawia" in nie_wchodzi.powod
+    assert nie_wchodzi.droga_reczna == uslugi_place.DROGA_PO_ODMOWIE
+    assert "pozycja-usun" not in nie_wchodzi.droga_reczna

@@ -1,9 +1,11 @@
 {#- Fragment podglądu i zatwierdzenia przeliczenia listy płac. Plan i kod daje usługa; szablon niczego nie liczy. -#}
 {% from "wspolne/makra.html" import komunikat, nota_powtorki %}
 {% if blad %}{{ komunikat("blad", blad) }}{% endif %}
+{% if blad_podgladu %}{{ komunikat("blad", "Świeży podgląd też odmawia: " ~ blad_podgladu) }}{% endif %}
 {% for linia in linie %}{{ komunikat("ok", linia) }}{% endfor %}
 {% for uwaga in ostrzezenia %}{{ komunikat("uwaga", uwaga) }}{% endfor %}
 {% if powtorka %}{{ nota_powtorki() }}{% endif %}
+{% if odswiez %}<p><a class="przycisk" href="{{ odswiez }}">Odśwież widok</a></p>{% endif %}
 {% if podglad %}
 <pre>{{ podglad.tekst }}</pre>
 <form method="post" action="/lista-plac/przelicz/zatwierdz" hx-post="/lista-plac/przelicz/zatwierdz" hx-target="#wynik-przelicz">

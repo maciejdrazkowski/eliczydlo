@@ -5196,7 +5196,9 @@ def _wejscia_z_zapisu(
     # więc odtworzenie policzyłoby je inaczej mimo braku zmiany danych: pozycja nie wchodzi do planu.
     if _wpisano_poleceniem(conn, pozycja.id, OPERACJA_RODZAJ_POZYCJI):
         raise _NieodtwarzalnaPozycja(
-            "rodzaj umowy wpisano poleceniem `place lista pozycja-rodzaj` po naliczeniu, a zapisane kwoty liczono bez niego"
+            "rodzaj umowy wpisano poleceniem `place lista pozycja-rodzaj` po naliczeniu, a zapisane kwoty liczono bez niego. "
+            "Po dodaniu pozycji sprawdź rodzaj: polecenie dodania bierze rodzaj z karty umowy, więc ręczny wpis trzeba "
+            "powtórzyć poleceniem `place lista pozycja-rodzaj` dla nowej pozycji"
         )
     if _wpisano_poleceniem(conn, pozycja.id, OPERACJA_AUTORSKIE_POZYCJI):
         raise _NieodtwarzalnaPozycja(
@@ -5206,7 +5208,9 @@ def _wejscia_z_zapisu(
     if Decimal(pozycja.kup_autorski) != 0 and pozycja.autorskie == 0:
         raise _NieodtwarzalnaPozycja(
             "pozycja ma KUP z praw autorskich bez kwoty brutto z tych praw (sprzed migracji 0343); program nie wylicza "
-            "tej kwoty z KUP, a kwota wpisana poleceniem `place lista pozycja-autorskie` nie wraca do planu"
+            "tej kwoty z KUP, a kwota wpisana poleceniem `place lista pozycja-autorskie` nie wraca do planu. Przed "
+            "wklejeniem polecenia dopisz `--autorskie KWOTA` z brutto z praw autorskich tej pozycji; bez tej kwoty nie ma "
+            "KUP z praw autorskich i zaliczka wychodzi wyżej"
         )
     # Przychód PPK po ustaniu umowy zależy od samochodu służbowego, którego zapis nie pokazuje, gdy natura jest zero.
     # Przy samochodzie odtworzenie daje inny wynik niż przy dodaniu, więc bez tej wiedzy pozycja nie wchodzi do planu.
@@ -5216,7 +5220,9 @@ def _wejscia_z_zapisu(
     ):
         raise _NieodtwarzalnaPozycja(
             "pozycja niesie tylko przychód PPK po ustaniu umowy, a zapis nie mówi, czy przy niej był samochód służbowy "
-            "(od tego zależy przychód PPK po ustaniu umowy, art. 31a ust. 7 ustawy o PIT)"
+            "(od tego zależy przychód PPK po ustaniu umowy, art. 31a ust. 7 ustawy o PIT). Przed wklejeniem sprawdź "
+            "w karcie tej pozycji, czy przy umowie był samochód służbowy: polecenia go nie zawierają. Jeśli był, "
+            "dopisz `--samochod` z rodzajem silnika oraz `--samochod-dni` i `--samochod-odplatnosc`, gdy były"
         )
     godziny = conn.execute("SELECT godziny FROM pozycja_listy_plac WHERE id = ?", (pozycja.id,)).fetchone()[0]
     gotowka = pozycja.brutto - pozycja.natura
@@ -5314,11 +5320,11 @@ def _symuluj_osobe(
         return koniec.wynik
 
 
-#: Zdanie o pozycjach poza planem, gdy żadna nie zmienia kwot. Plan pokazuje je pod drogami, więc mówi „podanej wyżej”;
-#: Plan i odmowa zatwierdzenia mową tą samą frazą o pozycjach poza planem.
-ZDANIE_POZA_PLANEM = (
-    "Pozycje poza planem program nie przelicza: przejdź przez każdą drogą ręczną podaną przy niej."
-)
+#: Plan i odmowa zatwierdzenia mówią tę samą frazą o pozycjach poza planem.
+ZDANIE_POZA_PLANEM = "Pozycji poza planem program nie przelicza. Jeżeli ich dane się zmieniły, przejdź drogę ręczną, raz na osobę."
+
+#: Droga po odmowie symulacji: te same wejścia odmówiłyby też po usunięciu, więc polecenia usunięcia i dodania nie padają.
+DROGA_PO_ODMOWIE = "Usuń przyczynę odmowy i przelicz listę jeszcze raz. Nie usuwaj pozycji: dodanie z tymi samymi danymi też odmówi."
 
 
 def _osoba_i_opis(umowa: UmowaPlacowa) -> tuple[str, str]:
@@ -5371,12 +5377,16 @@ def _tekst_planu(
         linie.extend(f"  {pole.etykieta}: {pole.przed} → {pole.po}" for pole in zmiana.pola)
         linie.extend(f"  UWAGA: {uwaga}" for uwaga in zmiana.uwagi)
     linie.extend(f"Bez zmian: pozycja nr {b.pozycja_id}, {b.osoba}, {b.umowa_opis}" for b in bez_zmian)
+    wypisane_drogi: set[str] = set()
     for nie_wchodzi in nie_wchodza:
         linie.append(
             f"Poza planem: pozycja nr {nie_wchodzi.pozycja_id}, {nie_wchodzi.osoba}, {nie_wchodzi.umowa_opis}: "
             f"{nie_wchodzi.powod}"
         )
-        linie.append(f"  {nie_wchodzi.droga_reczna}")
+        # Droga dotyczy osoby, a nie pozycji: wypisana raz, przy pierwszej pozycji tej osoby.
+        if nie_wchodzi.droga_reczna not in wypisane_drogi:
+            wypisane_drogi.add(nie_wchodzi.droga_reczna)
+            linie.append(f"  {nie_wchodzi.droga_reczna}")
     if nie_wchodza:
         linie.append(ZDANIE_POZA_PLANEM)
     if not zmiany and not nie_wchodza:
@@ -5418,8 +5428,9 @@ def _kod_planu(kanoniczny: dict[str, object]) -> str:
 
 
 def _droga_reczna(conn: sqlite3.Connection, lista: ListaPlac, lancuch: list[PozycjaListy]) -> str:
-    """Ręczna droga dla całej osoby: usunąć jej pozycje od ostatniej, potem dodać je od nowa w kolejności zapisu.
-    Gotówka do wpisania to brutto bez natury i bez ekwiwalentu, bo zapisane brutto zawiera oba."""
+    """Ręczna droga dla całej osoby, gdy zapisu nie da się odtworzyć: usunąć jej pozycje od ostatniej, potem dodać je
+    od nowa w kolejności zapisu. Gotówka do wpisania to brutto bez natury i bez ekwiwalentu, bo zapisane brutto zawiera
+    oba. Przy każdym kroku podane są przyciski okna i sekcje strony, żeby droga dała się przejść bez wiersza poleceń."""
     ekwiwalenty = {e.umowa_id: e.kwota for e in lista_plac.ekwiwalenty_listy(conn, lista.id)}
     usuniecie = ", ".join(f"`place lista pozycja-usun --id {p.id}`" for p in reversed(lancuch))
     gotowki = {p.id: p.brutto - p.natura - ekwiwalenty.get(p.umowa_id, Decimal(0)) for p in lancuch}
@@ -5429,13 +5440,32 @@ def _droga_reczna(conn: sqlite3.Connection, lista: ListaPlac, lancuch: list[Pozy
         + f", polecenie `{_polecenie_dodania(conn, lista.id, p, gotowki[p.id])}`"
         for p in lancuch
     )
-    ekwiwalent = " ekwiwalent za urlop wpisz przed pozycją tej umowy (`place lista ekwiwalent`)." if any(
-        p.umowa_id in ekwiwalenty for p in lancuch
-    ) else ""
     return (
-        f"ręcznie: usuń pozycje tej osoby od ostatniej ({usuniecie}), potem dodaj je od nowa w tej kolejności "
-        f"w roboczej liście nr {lista.id} ({dodanie}).{ekwiwalent}"
+        f"Ręcznie: usuń pozycje tej osoby od ostatniej ({usuniecie}; w oknie zaznacz pozycję i kliknij „Usuń pozycję…”, "
+        "na stronie wpisz jej numer w sekcji „Usuń pozycję z roboczej listy”), potem dodaj je od nowa w tej kolejności "
+        f"w roboczej liście nr {lista.id} (w oknie „+ Dodaj pozycję…”, na stronie sekcja „Dodaj pozycję”: {dodanie})"
+        f".{_zdanie_o_ekwiwalentach(conn, lista, lancuch)}"
     )
+
+
+def _zdanie_o_ekwiwalentach(conn: sqlite3.Connection, lista: ListaPlac, lancuch: list[PozycjaListy]) -> str:
+    """Co zrobić z ekwiwalentem tej osoby na liście. Wpis zostaje po usunięciu pozycji, więc zwykle nie wpisuje się go
+    ponownie. Wpis sprzed migracji 0267 nie ma podstawy miesięcznej i trzeba go wpisać od nowa."""
+    umowy = {p.umowa_id for p in lancuch}
+    zdania: list[str] = []
+    for wpis in lista_plac.ekwiwalenty_listy(conn, lista.id):
+        if wpis.umowa_id not in umowy:
+            continue
+        if wpis.podstawa_miesieczna is not None:
+            zdania.append(f"Ekwiwalent umowy nr {wpis.umowa_id} zostaje na liście, nie wpisuj go ponownie.")
+        else:
+            zdania.append(
+                f"Ekwiwalent umowy nr {wpis.umowa_id} jest sprzed migracji 0267 i nie ma podstawy miesięcznej, więc "
+                f"wpisz go od nowa: `place lista ekwiwalent --lista {lista.id} --umowa {wpis.umowa_id} --dni {wpis.dni} "
+                "--podstawa-miesieczna KWOTA` (w oknie „+ Ekwiwalent za urlop…”, na stronie sekcja „Ekwiwalent za "
+                "niewykorzystany urlop (art. 171 KP)”); podstawę policz z § 15-17 rozporządzenia urlopowego."
+            )
+    return "".join(f" {zdanie}" for zdanie in zdania)
 
 
 def _plan_listy(
@@ -5498,7 +5528,8 @@ def _plan_listy(
         except (_BladPozycji, NieprawidloweDaneError) as blad:
             sprawca = blad.pozycja_id if isinstance(blad, _BladPozycji) else None
             komunikat = blad.komunikat if isinstance(blad, _BladPozycji) else str(blad)
-            droga = _droga_reczna(conn, lista, lancuch)
+            # Odmowa symulacji dotyczy wejść, które po usunięciu i dodaniu odmówiłyby tak samo, więc bez poleceń.
+            droga = DROGA_PO_ODMOWIE
             for pozycja in lancuch:
                 if sprawca is None or sprawca == pozycja.id:
                     powod = f"przeliczenie odmawia: {komunikat}"

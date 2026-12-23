@@ -152,7 +152,7 @@ def _zwolnij_fp_umowe(cfg: Konfiguracja, sciezka_bazy) -> None:
             pit2_platnikow=1,
             wniosek_31c=False,
             zwolnienie_fp="powrot_z_urlopu",
-            zwolnienie_fp_data=date(2026, 6, 1),
+            zwolnienie_fp_data="2026-06-01",
         )
     finally:
         conn.close()
@@ -174,6 +174,13 @@ def test_przycisk_przelicz_czynny_tylko_dla_zaznaczonej_roboczej_listy(qtbot, wa
     ekran = EkranListaPlac(cfg, watek)
     qtbot.addWidget(ekran)
     _czekaj_na_odczyt(qtbot, ekran)
+    # Ekran zaznacza pierwszą listę przy wczytaniu; jedyna lista jest robocza, więc przycisk jest czynny.
+    assert ekran._zaznaczona_lista() is not None
+    assert ekran._przycisk_przelicz.isEnabled()
+
+    # Bez zaznaczenia przycisk nie działa.
+    ekran._tabela_list.clearSelection()
+    assert ekran._zaznaczona_lista() is None
     assert not ekran._przycisk_przelicz.isEnabled()
 
     _wybierz_liste(qtbot, ekran, lista_id)
@@ -208,7 +215,7 @@ def test_podglad_pokazuje_plan_a_zatwierdzenie_wysyla_kod_z_podgladu(qtbot, wate
     monkeypatch.setattr(QMessageBox, "information", lambda *argumenty, **_: None)
     monkeypatch.setattr(modul_ekranu._PlanPrzeliczeniaDialog, "exec", pokaz)
     ekran._przycisk_przelicz.click()
-    qtbot.waitUntil(lambda: okna, timeout=5000)
+    qtbot.waitUntil(lambda: bool(okna), timeout=5000)
 
     kod, tekst, zatwierdzalny = okna[0]
     assert "FGŚP: 6,00 zł → 0,00 zł" in tekst
@@ -231,7 +238,7 @@ def test_zatwierdzenie_nieczynne_gdy_plan_nie_ma_zmian(qtbot, watek_z_lista, mon
 
     monkeypatch.setattr(modul_ekranu._PlanPrzeliczeniaDialog, "exec", pokaz)
     ekran._przycisk_przelicz.click()
-    qtbot.waitUntil(lambda: zatwierdzalne, timeout=5000)
+    qtbot.waitUntil(lambda: bool(zatwierdzalne), timeout=5000)
     assert zatwierdzalne == [False]
     assert _dziennik_przeliczen(sciezka_bazy) == []
 
@@ -250,7 +257,7 @@ def test_odmowa_podgladu_zdejmuje_zaslone(qtbot, watek_z_lista, monkeypatch):
 
     monkeypatch.setattr(polecenia, "przelicz_liste_plac", odmowa)
     ekran._przycisk_przelicz.click()
-    qtbot.waitUntil(lambda: bledy, timeout=5000)
+    qtbot.waitUntil(lambda: bool(bledy), timeout=5000)
 
     assert bledy[0].kod == "place.lista"
     assert not ekran._zajety
@@ -273,7 +280,7 @@ def test_odmowa_zatwierdzenia_zdejmuje_zaslone_i_nic_nie_zapisuje(qtbot, watek_z
 
     monkeypatch.setattr(polecenia, "zatwierdz_przeliczenie_listy_plac", odmowa)
     ekran._przycisk_przelicz.click()
-    qtbot.waitUntil(lambda: bledy, timeout=5000)
+    qtbot.waitUntil(lambda: bool(bledy), timeout=5000)
 
     assert bledy[0].kod == "place.przeliczenie"
     assert not ekran._zajety

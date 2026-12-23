@@ -945,7 +945,7 @@ def _zwolnij_fp(ustawienia) -> None:
             pit2_platnikow=1,
             wniosek_31c=False,
             zwolnienie_fp="powrot_z_urlopu",
-            zwolnienie_fp_data=date(2026, 6, 1),
+            zwolnienie_fp_data="2026-06-01",
         )
         conn.commit()
     finally:

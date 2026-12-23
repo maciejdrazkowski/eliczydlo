@@ -680,7 +680,9 @@ def _fragment_przeliczenia(
     blad: str = "",
     linie: list[str] | None = None,
     ostrzezenia: list[str] | None = None,
+    blad_podgladu: str = "",
     podglad: dict[str, Any] | None = None,
+    odswiez: str = "",
     powtorka: bool = False,
     status: int = 200,
 ) -> Response:
@@ -691,9 +693,11 @@ def _fragment_przeliczenia(
             "csrf": kon.csrf,
             "token": operacje.nowy_token(),
             "blad": blad,
+            "blad_podgladu": blad_podgladu,
             "linie": linie or [],
             "ostrzezenia": ostrzezenia or [],
             "podglad": podglad,
+            "odswiez": odswiez,
             "powtorka": powtorka,
         },
         status_code=status,
@@ -744,8 +748,8 @@ def zatwierdz_przeliczenie(
             odmowa_zwalnia_token=True,
         )
         if "blad" in wynik:
-            blad = wynik["blad"]
             podglad: dict[str, Any] | None = None
+            blad_podgladu = ""
             # Po odmowie ze starym kodem karta pokazuje świeży plan. W trakcie albo po niepewnym zapisie planu nie pokazuje.
             if stan != "w_toku" and not wynik.get("niepewny"):
                 swiezy = operacje.wykonaj_bez_tokenu(
@@ -753,17 +757,22 @@ def zatwierdz_przeliczenie(
                     lambda: _podglad_przeliczenia(kon, _id(lista_id, "lista płac")),
                 )
                 if "blad" in swiezy:
-                    blad = swiezy["blad"]
+                    blad_podgladu = swiezy["blad"]
                 else:
                     podglad = swiezy
-            return _fragment_przeliczenia(request, kon, blad=blad, podglad=podglad, status=409)
+            return _fragment_przeliczenia(
+                request, kon, blad=wynik["blad"], blad_podgladu=blad_podgladu, podglad=podglad, status=409
+            )
+        # Bez odsyłacza przy powtórce i ostrzeżeniach widok nie odświeża się sam: numery pozycji na tabeli są stare.
+        bez_odswiezenia = stan == "powtorka" or bool(wynik.get("ostrzezenia"))
         odpowiedz = _fragment_przeliczenia(
             request,
             kon,
             linie=wynik.get("linie", []),
             ostrzezenia=wynik.get("ostrzezenia", []),
+            odswiez=_odswiez_listy(lista_id) if bez_odswiezenia else "",
             powtorka=stan == "powtorka",
         )
-        if stan == "wykonano" and not wynik.get("ostrzezenia"):
+        if not bez_odswiezenia:
             odpowiedz.headers["HX-Refresh"] = "true"
         return odpowiedz
