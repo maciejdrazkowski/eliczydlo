@@ -12,6 +12,7 @@ Odczyt statusu VAT na dzień dla obu form idzie przez
 from __future__ import annotations
 
 import calendar
+import shlex
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -57,8 +58,8 @@ def _jpk_i_metoda_tekst(okres: podatki_status_vat.OkresVat) -> tuple[str, str]:
 def _sprawdz_jpk(status_vat: str, czestotliwosc_jpk: str | None, metoda_kasowa: bool | None) -> None:
     """Częstotliwość JPK i odpowiedź o metodę kasową według statusu VAT.
 
-    Przy statusie czynnym obie są wymagane. Kwartalna i metoda kasowa mają te same warunki co
-    w profilu JDG (`sprawdz_metode_kasowa_profilu`, art. 21 ust. 1 i art. 99 ust. 2 ustawy o VAT).
+    Przy statusie czynnym obie są wymagane, a metoda kasowa wymaga JPK kwartalnego (art. 21 ust. 1 i art. 99
+    ust. 2 ustawy o VAT), tak samo jak w profilu JDG (`sprawdz_metode_kasowa_profilu`).
     Przy innym statusie obie są puste: metoda nie dotyczy podmiotu, który nie jest czynnym podatnikiem."""
     if status_vat not in podatki_status_vat.STATUSY_VAT_SPOLKI:
         return  # nieznany status odrzuci kartoteka, z właściwym komunikatem
@@ -87,9 +88,10 @@ def _sprawdz_jpk(status_vat: str, czestotliwosc_jpk: str | None, metoda_kasowa: 
             "podaj --metoda-kasowa tak albo nie.",
             kod="podatki.status_vat_spolki",
         )
-    podatki_profil.sprawdz_metode_kasowa_profilu(
-        status_vat=status_vat, czestotliwosc_jpk=czestotliwosc_jpk, metoda_kasowa=metoda_kasowa
-    )
+    if czestotliwosc_jpk == "miesieczna" and metoda_kasowa:
+        raise NieprawidloweDaneError(
+            podatki_profil.TEKST_METODA_KASOWA_TAK_SPOLKI, kod="podatki.status_vat_spolki"
+        )
 
 
 def _uzupelnia_puste_pola(
@@ -304,30 +306,31 @@ def _pierwszy_dzien_bez_wpisu(
 _LISTA_STATUSOW = "|".join(podatki_status_vat.STATUSY_VAT_SPOLKI)
 
 
-def _polecenie_ustal(od: date, status: str | None) -> tuple[str, str]:
-    """Nowy wpis od `od` i dopisek do zdania. `status` to wartość z configu albo z sąsiedniego wpisu. Gdy jej nie ma,
-    rada podaje wartości z parsera i nie zgaduje: właściciel wybiera status. Flagi odpowiedzi JPK i metody są
-    potrzebne tylko przy statusie czynnym, bo CLI odrzuca je przy innym."""
-    if status is None:
-        polecenie = f"vat-spolki ustal --od {od.isoformat()} --status-vat <{_LISTA_STATUSOW}> {_PODSTAWA_RADY}"
-        dopisek = (
-            f" Status wybiera właściciel: program nie wie, jaki był, a od wyboru zależy, czy JPK się należy. "
-            f"Flagi `{_METODA_RADY}` podaje się tylko przy statusie czynnym."
-        )
-        return polecenie, dopisek
-    if status == "czynny":
-        return f"vat-spolki ustal --od {od.isoformat()} --status-vat czynny {_PODSTAWA_RADY} {_METODA_RADY}", ""
-    return f"vat-spolki ustal --od {od.isoformat()} --status-vat {status} {_PODSTAWA_RADY}", ""
+def _rada_pustej_kartoteki(pierwszy: date) -> tuple[str, str]:
+    """Polecenie pierwszego wpisu i dopisek. Daty i statusu program nie zna: dzień, o który pytano, to początek
+    miesiąca albo kwartału, a nie dzień, od którego spółka ma ten status."""
+    polecenie = f"vat-spolki ustal --od <RRRR-MM-DD> --status-vat <{_LISTA_STATUSOW}> {_PODSTAWA_RADY}"
+    dopisek = (
+        f" Data to dzień, od którego spółka ma ten status, nie później niż {pierwszy.isoformat()}. "
+        "Datę i status wpisuje właściciel: od nich zależy, czy JPK się należy. "
+        f"Flagi `{_METODA_RADY}` podaje się tylko przy statusie czynnym."
+    )
+    return polecenie, dopisek
 
 
-def _polecenie_popraw(wpis: podatki_status_vat.OkresVat, *, nowy_od: date | None = None) -> str:
-    """Poprawka istniejącego wpisu. Status zostaje jak w kartotece, a odpowiedzi JPK i metodę podaje się tylko przy
-    statusie czynnym, bo CLI odrzuca je przy innym statusie."""
-    metoda = f" {_METODA_RADY}" if wpis.status_vat == "czynny" else ""
-    nowy = f" --nowy-od {nowy_od.isoformat()}" if nowy_od is not None else ""
+def _polecenie_uzupelnienia(conn: sqlite3.Connection, wpis: podatki_status_vat.OkresVat) -> str:
+    """Uzupełnienie wpisu czynnego, w którym brakuje częstotliwości JPK albo odpowiedzi o metodę kasową. Odpowiedź,
+    która już jest, zostaje. Gdy za okres wpisu złożono JPK, uzupełnienie przechodzi tylko z zapisaną podstawą
+    (`_uzupelnia_puste_pola`), więc rada ją podaje."""
+    czestotliwosc = wpis.czestotliwosc_jpk or "miesieczna|kwartalna"
+    metoda = "tak|nie" if wpis.metoda_kasowa is None else ("tak" if wpis.metoda_kasowa else "nie")
+    podstawa = _PODSTAWA_RADY
+    if rv.jpk_zlozony_od(conn, f"{wpis.obowiazuje_od:%Y-%m}"):
+        zapisana = podatki_status_vat.podstawa_okresu_spolki(conn, wpis.obowiazuje_od)
+        podstawa = f"--podstawa {shlex.quote(zapisana or '')}"
     return (
-        f"vat-spolki popraw --od {wpis.obowiazuje_od.isoformat()} --status-vat {wpis.status_vat} "
-        f"{_PODSTAWA_RADY}{metoda} {_POWOD_RADY}{nowy}"
+        f"vat-spolki popraw --od {wpis.obowiazuje_od.isoformat()} --status-vat {wpis.status_vat} {podstawa} "
+        f"--czestotliwosc-jpk {czestotliwosc} --metoda-kasowa {metoda} {_POWOD_RADY}"
     )
 
 
@@ -337,51 +340,63 @@ def _zdanie_rady(polecenie: str, nazwa: str | None, dopisek: str = "") -> str:
 
 
 def _rada_luki(
-    cfg: Konfiguracja,
-    okresy: tuple[podatki_status_vat.OkresVat, ...],
-    luka: date,
-    *,
-    nazwa: str | None,
+    conn: sqlite3.Connection, okresy: tuple[podatki_status_vat.OkresVat, ...], luka: date, ostatni: date
 ) -> str:
-    """Rada dla dnia `luka` bez wpisu. Po ostatnim wpisie (albo bez żadnego) zakłada się nowy wpis. Status tego
-    wpisu bierze się z sąsiada (ostatniego wpisu), a gdy go nie ma, z configu. Przed ostatnim wpisem przesuwa się
-    jego początek, ale tylko wtedy, gdy poprzedni wpis zaczyna się przed `luka`. W pozostałych przypadkach żaden
-    wpis nie da się przesunąć tak, by przerwa została zamknięta, więc rada mówi to wprost."""
-    if not okresy or (okresy[-1].obowiazuje_do is not None and luka > okresy[-1].obowiazuje_do):
-        status = okresy[-1].status_vat if okresy else podatki_profil.status_vat_z_configu(cfg)
-        polecenie, dopisek = _polecenie_ustal(luka, status)
-        return _zdanie_rady(polecenie, nazwa, dopisek)
-    ostatni = okresy[-1]
-    poprzedni_od = okresy[-2].obowiazuje_od if len(okresy) > 1 else None
-    if poprzedni_od is None or luka > poprzedni_od:
-        return _zdanie_rady(_polecenie_popraw(ostatni, nowy_od=luka), nazwa)
+    """Rada dla dni bez wpisu od `luka`, gdy kartoteka ma już wpisy. Bez gotowego polecenia: cofnięcie daty wpisu
+    znaczy, że spółka miała ten status wcześniej, a tego program nie wie. Ostatni wpis jest zawsze otwarty, więc dni
+    bez wpisu leżą przed którymś wpisem. `popraw --nowy-od` przesuwa początek tylko ostatniego wpisu."""
+    nastepny = next(okres for okres in okresy if okres.obowiazuje_od > luka)
+    koniec = min(ostatni, nastepny.obowiazuje_od - timedelta(days=1))
+    dni = (
+        f"dnia {luka.isoformat()}" if koniec == luka else f"dni od {luka.isoformat()} do {koniec.isoformat()}"
+    )
+    poczatek = f"Kartoteka statusu VAT spółki nie obejmuje {dni}. "
+    poza_programem = "JPK za ten okres, jeżeli się należy, przygotowuje się poza programem."
+    if len(okresy) > 1:
+        return (
+            f"{poczatek}Program tych dni nie uzupełni, bo zmienia początek tylko ostatniego wpisu, a wcześniejszego "
+            f"okresu nie dopisuje. {poza_programem}"
+        )
+    if rv.jpk_zlozony_od(conn, f"{luka:%Y-%m}"):
+        return (
+            f"{poczatek}Program nie zmieni daty wpisu od {nastepny.obowiazuje_od.isoformat()}, bo JPK, który go "
+            f"niesie, jest już złożony. {poza_programem}"
+        )
     return (
-        f"Kartoteka statusu VAT spółki nie ma wpisu od {luka.isoformat()}, a przerwa nie leży przy ostatnim wpisie. "
-        "Program tej przerwy nie zamyka: nie ma polecenia, które wstawia okres między wpisami ani wycofuje wpis "
-        "(`vat-spolki` ma tylko `ustal`, `popraw` i `lista`), a `popraw --nowy-od` przesuwa wyłącznie początek "
-        "ostatniego okresu. JPK za ten okres trzeba przygotować poza programem."
+        f"{poczatek}Wpis zaczyna się {nastepny.obowiazuje_od.isoformat()} (status: {nastepny.status_vat}). Jeżeli "
+        "spółka miała ten status już wcześniej, a data we wpisie jest błędna, popraw ją na ekranie „VAT i JPK” albo "
+        "przez `vat-spolki popraw` z `--nowy-od`. Jeżeli wcześniej status był inny, daty nie zmieniaj: program "
+        f"wcześniejszego okresu nie dopisuje. {poza_programem}"
     )
 
 
 def rada_metody_jpk(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, pierwszy: date, ostatni: date, nazwa: str | None = None
 ) -> str:
-    """Zdanie „CO UZUPEŁNIĆ” dla spółki, gdy kartoteka nie rozstrzyga metody JPK za dni od `pierwszy` do `ostatni`
-    (`pierwszy <= ostatni`). Jedno miejsce dla wszystkich rad spółki: JPK, wysyłka, rozliczenie i skrzynka.
+    """Zdanie „CO UZUPEŁNIĆ” dla spółki, gdy kartoteka nie rozstrzyga metody JPK za dni od `pierwszy` do `ostatni`.
+    Jedno miejsce dla wszystkich rad spółki: JPK, wysyłka, rozliczenie i skrzynka.
 
-    Polecenie zależy od stanu kartoteki. Dzień bez wpisu dostaje `ustal` albo `popraw --nowy-od` (`_rada_luki`).
-    Gdy każdy dzień ma wpis, pierwszy obejmujący go wpis dostaje `popraw` z powodem, bo wpis bez odpowiedzi albo
-    sprzeczny z resztą okresu wymaga korekty. `nazwa` (np. JPK_V7M) dopisuje koniec „po czym wygeneruj … ponownie”."""
+    Gotowe polecenie jest tylko tam, gdzie wiadomo, który wpis uzupełnić: przy pustej kartotece i przy wpisie
+    czynnym bez odpowiedzi. W pozostałych przypadkach rada nazywa brak i nie podaje daty, której program nie zna.
+    `nazwa` (np. JPK_V7M) dopisuje do polecenia „po czym wygeneruj … ponownie”."""
+    wymagaj_ksiegi_handlowe(cfg)
     if pierwszy > ostatni:
         # Okres przed rozpoczęciem działalności nie ma dni z VAT, więc nie ma czego rozstrzygać i nie ma rady.
         return "Za ten okres nie ma dni, które obejmuje VAT: kartoteka statusu VAT spółki nie rozstrzyga metody JPK."
     okresy = podatki_status_vat.kartoteka_spolki(conn)
+    if not okresy:
+        polecenie, dopisek = _rada_pustej_kartoteki(pierwszy)
+        return _zdanie_rady(polecenie, nazwa, dopisek)
     luka = _pierwszy_dzien_bez_wpisu(okresy, pierwszy, ostatni)
     if luka is not None:
-        return _rada_luki(cfg, okresy, luka, nazwa=nazwa)
-    wpis = next(
-        okres
-        for okres in okresy
-        if okres.obowiazuje_od <= ostatni and (okres.obowiazuje_do is None or okres.obowiazuje_do >= pierwszy)
+        return _rada_luki(conn, okresy, luka, ostatni)
+    for okres in okresy:
+        w_zakresie = okres.obowiazuje_od <= ostatni and (
+            okres.obowiazuje_do is None or okres.obowiazuje_do >= pierwszy
+        )
+        if w_zakresie and okres.status_vat == "czynny" and None in (okres.czestotliwosc_jpk, okres.metoda_kasowa):
+            return _zdanie_rady(_polecenie_uzupelnienia(conn, okres), nazwa)
+    return (
+        "Wpisy kartoteki statusu VAT spółki obejmują cały okres, ale nie dają jednej odpowiedzi o metodzie JPK. "
+        "Porównaj je na ekranie „VAT i JPK” albo przez `vat-spolki lista` i popraw ten, który jest błędny."
     )
-    return _zdanie_rady(_polecenie_popraw(wpis), nazwa)

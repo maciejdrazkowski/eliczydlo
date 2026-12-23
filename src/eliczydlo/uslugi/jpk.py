@@ -398,7 +398,8 @@ def _wymagaj_metody_kasowej_jpk(
     if metoda is None and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         # Spółka: brak odpowiedzi o metodę kasową jest w kartotece, a rada podaje polecenie z datami wpisu,
         # które uzupełnia obie odpowiedzi naraz (zdanie profilu ma tylko symbole do podstawienia).
-        zdanie = _co_uzupelnic(conn, cfg, f"JPK_{nazwa}", okres, kwartalna=nazwa == "V7K").rstrip("\n")
+        zdanie = "Nie wiadomo, czy spółka rozlicza VAT metodą kasową (art. 21 ust. 1 ustawy o VAT). "
+        zdanie += _co_uzupelnic(conn, cfg, f"JPK_{nazwa}", okres, kwartalna=nazwa == "V7K").rstrip("\n")
     if zdanie is not None:
         raise VatJpkError(
             f"JPK_{nazwa} za {okres} nie powstaje. {zdanie}",

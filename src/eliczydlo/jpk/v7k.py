@@ -38,7 +38,7 @@ from lxml import etree
 
 from eliczydlo.bledy import PodatkiError, VatJpkError
 from eliczydlo.core import zegar
-from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.config import RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
@@ -255,7 +255,8 @@ def ostrzezenie_kwartalne(
     pierwszy_miesiac_kwartalu = ((miesiac - 1) // 3) * 3 + 1
     pierwszy = date(rok, pierwszy_miesiac_kwartalu, 1)
     dzien = max(pierwszy, od_dzialalnosci)
-    spolka = cfg.rodzaj_ksiegi == "ksiegi_handlowe"
+    # Surowy odczyt, bo `cfg.rodzaj_ksiegi` odmawia przy configu bez formy prawnej, a to tylko wybór słów ostrzeżenia.
+    spolka = RODZAJ_KSIEGI.get(cfg.dane_surowe.get("firma", {}).get("forma_prawna", "")) == "ksiegi_handlowe"
     miejsce_rejestracji = "w urzędzie skarbowym" if spolka else "w CEIDG albo w urzędzie skarbowym"
     kartoteka = kartoteka_vat.na_dzien(conn, dzien)
     if kartoteka is None and spolka:
@@ -263,8 +264,8 @@ def ostrzezenie_kwartalne(
             f"UWAGA: kartoteka statusu VAT spółki nie obejmuje dnia {dzien.isoformat()}, "
             "więc program nie może sprawdzić, czy 12 miesięcy od rejestracji jako "
             "czynny podatnik VAT minęło (art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. "
-            "Dz.U. 2026 poz. 1263). Wpisz kartotekę od tego dnia (ekran „VAT i JPK”) "
-            "albo sprawdź datę rejestracji VAT w urzędzie skarbowym."
+            "Dz.U. 2026 poz. 1263). Sprawdź datę rejestracji VAT w urzędzie skarbowym, a jeżeli kartoteka "
+            "jest niepełna albo ma błędną datę, popraw ją na ekranie „VAT i JPK”."
         )
     if kartoteka is None:
         return (
@@ -294,7 +295,7 @@ def ostrzezenie_kwartalne(
         f"{kartoteka.obowiazuje_od.isoformat()}, czyli mniej niż 12 miesięcy przed pierwszym "
         f"dniem kwartału ({pierwszy.isoformat()}). "
         + (
-            "Wpis kartoteki to deklaracja, a nowy wpis powstaje też przy zmianie danych (np. urzędu), "
+            "Wpis kartoteki to deklaracja, a nowy wpis powstaje też przy zmianie metody JPK albo metody kasowej, "
             "więc to może nie być rejestracja VAT. Wyłączenie z art. 99 ust. 3a pkt 1 ustawy o VAT (t.j. "
             "Dz.U. 2026 poz. 1263) sprawdź w urzędzie skarbowym, zanim złożysz deklaracje kwartalne."
             if spolka

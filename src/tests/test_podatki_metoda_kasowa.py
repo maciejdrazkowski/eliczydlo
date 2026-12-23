@@ -25,7 +25,17 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import skrzynka
 
-KONFIG = SimpleNamespace(data_rozpoczecia=date(2026, 1, 1))
+
+def _konfig(forma_prawna: str, rodzaj_ksiegi: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        data_rozpoczecia=date(2026, 1, 1),
+        rodzaj_ksiegi=rodzaj_ksiegi,
+        dane_surowe={"firma": {"forma_prawna": forma_prawna}},
+    )
+
+
+KONFIG = _konfig("jdg", "kpir")
+KONFIG_SPOLKI = _konfig("sp_zoo", "ksiegi_handlowe")
 
 
 def _probe(dzien, rodzaj="brak_id", waluta="PLN", stawki=("23",)):
@@ -396,9 +406,10 @@ def test_spolka_bez_odpowiedzi_odmawia_jpk_i_wskazuje_kartoteke_spolki(conn):
     _spolka_bez_odpowiedzi(conn)
 
     with pytest.raises(VatJpkError) as blad:
-        uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG, "2026-06", "V7M")
+        uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG_SPOLKI, "2026-06", "V7M")
 
-    assert "vat-spolki popraw" in str(blad.value)
+    assert "Nie wiadomo, czy spółka rozlicza VAT metodą kasową" in str(blad.value)
+    assert "vat-spolki popraw --od 2026-01-01" in str(blad.value)
     assert "VAT i JPK" in str(blad.value)
     assert "Profile podatkowe" not in str(blad.value)
     assert "podatki profil" not in str(blad.value)
@@ -415,14 +426,16 @@ def test_spolka_bez_odpowiedzi_nie_wystawia_faktury_i_wskazuje_kartoteke_spolki(
     assert "Profile podatkowe" not in str(blad.value)
 
 
-def test_co_uzupelnic_spolki_wskazuje_popraw_i_ustal_a_jdg_zostaje_przy_profilu():
-    spolka = SimpleNamespace(rodzaj_ksiegi="ksiegi_handlowe")
-    jdg = SimpleNamespace(rodzaj_ksiegi="jdg")
+def test_co_uzupelnic_spolki_wskazuje_ustal_albo_popraw_a_jdg_zostaje_przy_profilu(conn):
+    # Pusta kartoteka: pierwszy wpis przez `ustal`. Wpis bez odpowiedzi: uzupełnienie przez `popraw`.
+    tekst_pustej = uslugi_jpk._co_uzupelnic(conn, KONFIG_SPOLKI, "JPK_V7K", "2026-06", kwartalna=True)
+    _spolka_bez_odpowiedzi(conn)
+    tekst_spolki = uslugi_jpk._co_uzupelnic(conn, KONFIG_SPOLKI, "JPK_V7K", "2026-06", kwartalna=True)
+    tekst_jdg = uslugi_jpk._co_uzupelnic(conn, KONFIG, "JPK_V7K", "2026-06", kwartalna=True)
 
-    tekst_spolki = uslugi_jpk._co_uzupelnic(spolka, "JPK_V7K", kwartalna=True)
-    tekst_jdg = uslugi_jpk._co_uzupelnic(jdg, "JPK_V7K", kwartalna=True)
-
-    assert "`vat-spolki popraw`" in tekst_spolki and "`vat-spolki ustal`" in tekst_spolki
+    assert "`vat-spolki ustal " in tekst_pustej and "vat-spolki popraw" not in tekst_pustej
+    assert "`vat-spolki popraw " in tekst_spolki and "vat-spolki ustal" not in tekst_spolki
+    assert "VAT i JPK" in tekst_pustej and "Profile podatkowe" not in tekst_pustej
     assert "VAT i JPK" in tekst_spolki and "Profile podatkowe" not in tekst_spolki
     assert tekst_jdg == (
         "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj wpis czynnego podatnika VAT "

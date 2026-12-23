@@ -1,8 +1,8 @@
 """Rada „CO UZUPEŁNIĆ” kartoteki statusu VAT spółki: odmowa bramy JPK, wykonanie polecenia z rady i tekst bez „profil”.
 
-Każdy scenariusz sprawdza, że brama JPK odmawia z radą, potem wykonuje polecenie z rady dosłownie przez CLI
-(`main`, ta sama droga co u właściciela) i sprawdza, że brama przechodzi. Wartości, których program nie zgaduje
-(status, podstawa, powód, odpowiedzi JPK), wybiera test: podstawia je za nawiasy z rady, flag nie zmienia.
+Gdy rada podaje polecenie, test wykonuje je przez CLI (`main`, ta sama droga co u właściciela) i sprawdza, że brama
+przechodzi. Wartości, których program nie zna (data, status, podstawa, powód, odpowiedzi JPK), podstawia test.
+Gdy program nie wie, od kiedy spółka ma status, rada nie ma gotowego polecenia i test sprawdza jej słowa.
 Tekst firmy jest sprawdzany osobno, żeby nie zmienił się bez zgody.
 """
 
@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import VatJpkError
+from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.jpk import v7k
@@ -68,17 +68,17 @@ def _odmowa(brama, conn, cfg, okres: str) -> str:
     return str(blad.value)
 
 
-def _tokeny_z_rady(rada: str, status: str) -> list[str]:
+def _tokeny_z_rady(rada: str, status: str, *, od: str = "2027-02-01", czestotliwosc: str = "miesieczna") -> list[str]:
     """Polecenie z rady z podstawionymi wartościami. Przy statusie czynnym dopisuje flagi odpowiedzi JPK i metody,
     bo rada podaje je jako potrzebne tylko przy tym statusie (ustal bez wpisu ich nie ma w poleceniu)."""
     polecenie = re.search(r"`(vat-spolki [^`]+)`", rada).group(1)
-    polecenie = polecenie.replace("<czynny|zwolniony|niezarejestrowany>", status)
-    polecenie = polecenie.replace("miesieczna|kwartalna", "miesieczna").replace("tak|nie", "nie")
+    polecenie = polecenie.replace("<RRRR-MM-DD>", od).replace("<czynny|zwolniony|niezarejestrowany>", status)
+    polecenie = polecenie.replace("miesieczna|kwartalna", czestotliwosc).replace("tak|nie", "nie")
     polecenie = polecenie.replace("'<skąd wiadomo>'", f"'{_PODSTAWA}'")
     polecenie = polecenie.replace("'<co było wpisane źle i dlaczego>'", f"'{_POWOD}'")
     tokeny = shlex.split(polecenie)
     if status == "czynny" and "--czestotliwosc-jpk" not in tokeny:
-        tokeny += ["--czestotliwosc-jpk", "miesieczna", "--metoda-kasowa", "nie"]
+        tokeny += ["--czestotliwosc-jpk", czestotliwosc, "--metoda-kasowa", "nie"]
     return tokeny
 
 
@@ -102,7 +102,9 @@ def test_brak_wpisu_rada_ustal_wykonana_przechodzi(spolka):
 
     odmowa = _odmowa(uslugi_jpk._wymagaj_metody_miesiecznej, conn, cfg, okres)
 
-    assert "vat-spolki ustal --od 2027-02-01 --status-vat <czynny|zwolniony|niezarejestrowany>" in odmowa
+    # Dzień, od którego spółka ma status, zna właściciel: rada podaje tylko najpóźniejszą datę (początek lutego).
+    assert "vat-spolki ustal --od <RRRR-MM-DD> --status-vat <czynny|zwolniony|niezarejestrowany>" in odmowa
+    assert "nie później niż 2027-02-01" in odmowa
     assert "profil" not in odmowa.lower()
     _wykonaj_z_cli(plik, _tokeny_z_rady(odmowa, "czynny"))
     uslugi_jpk._wymagaj_metody_miesiecznej(conn, cfg, okres)
@@ -122,8 +124,55 @@ def test_wpis_bez_czestotliwosci_rada_popraw_wykonana_przechodzi(spolka):
     uslugi_jpk._wymagaj_metody_miesiecznej(conn, cfg, okres)
 
 
-def test_wpis_za_pozno_rada_popraw_nowy_od_wykonana_przechodzi(spolka):
+def _zloz_jpk_v7m(conn, okres: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', ?, '2027-05-20', 'przyjete', 'recznie')",
+        (okres,),
+    )
+    conn.commit()
+
+
+def test_wpis_bez_czestotliwosci_przy_zlozonym_jpk_ma_w_radzie_zapisana_podstawe(spolka):
+    """Uzupełnienie wpisu za rozliczony okres przechodzi tylko z zapisaną podstawą, więc rada ją podaje."""
     plik, cfg, conn = spolka
+    _wpis_sprzed_migracji_0480(conn)
+    _zloz_jpk_v7m(conn, "2027-02")
+    okres = "2027-03"
+
+    odmowa = _odmowa(uslugi_jpk._wymagaj_metody_miesiecznej, conn, cfg, okres)
+
+    assert "--podstawa 'VAT-R przed migracją'" in odmowa
+    _wykonaj_z_cli(plik, _tokeny_z_rady(odmowa, "czynny"))
+    uslugi_jpk._wymagaj_metody_miesiecznej(conn, cfg, okres)
+
+
+def test_rada_kwartalna_wskazuje_wpis_bez_odpowiedzi_a_nie_pierwszy(spolka):
+    """Niezarejestrowany do 30.04, czynny bez odpowiedzi od 1.05. II kwartał obejmuje oba wpisy, a uzupełnienia
+    wymaga tylko drugi. Po nim brama JPK_V7K za czerwiec przechodzi."""
+    plik, cfg, conn = spolka
+    conn.executemany(
+        "INSERT INTO profil_vat_spolki (obowiazuje_od, obowiazuje_do, status_vat, podstawa) VALUES (?, ?, ?, ?)",
+        [
+            ("2027-01-01", "2027-04-30", "niezarejestrowany", "brak VAT-R"),
+            ("2027-05-01", None, "czynny", "VAT-R"),
+        ],
+    )
+    conn.commit()
+    pierwszy, ostatni = uslugi_vat_spolki.zakres_jpk("2027-06", kwartalna=True, od_dzialalnosci=_START)
+
+    rada = uslugi_vat_spolki.rada_metody_jpk(cfg, conn, pierwszy=pierwszy, ostatni=ostatni)
+
+    assert "vat-spolki popraw --od 2027-05-01 --status-vat czynny" in rada
+    _wykonaj_z_cli(plik, _tokeny_z_rady(rada, "czynny", czestotliwosc="kwartalna"))
+    wpis = uslugi_vat_spolki.podatki_status_vat.kartoteka_spolki(conn)[-1]
+    assert (wpis.obowiazuje_od, wpis.czestotliwosc_jpk, wpis.metoda_kasowa) == (date(2027, 5, 1), "kwartalna", False)
+
+
+def test_wpis_za_pozno_rada_nazywa_dni_i_warunek_a_nie_podaje_gotowej_daty(spolka):
+    """Wpis od 1.03, pytanie o luty. Program nie wie, czy spółka była w lutym podatnikiem, więc nie każe cofnąć daty:
+    mówi, kiedy wolno to zrobić. Po złożeniu JPK za marzec daty nie da się już zmienić i rada mówi to wprost."""
+    _, cfg, conn = spolka
     uslugi_vat_spolki.ustal(
         cfg,
         conn,
@@ -138,16 +187,41 @@ def test_wpis_za_pozno_rada_popraw_nowy_od_wykonana_przechodzi(spolka):
 
     odmowa = _odmowa(uslugi_jpk._wymagaj_metody_miesiecznej, conn, cfg, okres)
 
-    assert "vat-spolki popraw --od 2027-03-01 --status-vat czynny" in odmowa
-    assert "--nowy-od 2027-02-01" in odmowa
+    assert "nie obejmuje dni od 2027-02-01 do 2027-02-28" in odmowa
+    assert "Jeżeli spółka miała ten status już wcześniej, a data we wpisie jest błędna" in odmowa
+    assert "Jeżeli wcześniej status był inny, daty nie zmieniaj" in odmowa
+    assert "--od 2027" not in odmowa
     assert "profil" not in odmowa.lower()
-    _wykonaj_z_cli(plik, _tokeny_z_rady(odmowa, "czynny"))
-    uslugi_jpk._wymagaj_metody_miesiecznej(conn, cfg, okres)
+
+    _zloz_jpk_v7m(conn, "2027-03")
+    po_zlozeniu = _odmowa(uslugi_jpk._wymagaj_metody_miesiecznej, conn, cfg, okres)
+    assert "Program nie zmieni daty wpisu od 2027-03-01" in po_zlozeniu
+    assert "--nowy-od" not in po_zlozeniu
+
+
+def test_metoda_kasowa_przy_jpk_miesiecznym_odmawia_bez_slowa_profil(spolka):
+    _, cfg, conn = spolka
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_spolki.ustal(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("rada kartoteki: sprzeczna odpowiedź"),
+            obowiazuje_od=_START,
+            status_vat="czynny",
+            podstawa=_PODSTAWA,
+            czestotliwosc_jpk="miesieczna",
+            metoda_kasowa=True,
+        )
+
+    assert "--czestotliwosc-jpk kwartalna albo --metoda-kasowa nie" in str(blad.value)
+    assert "profil" not in str(blad.value).lower()
+    assert conn.execute("SELECT COUNT(*) FROM profil_vat_spolki").fetchone()[0] == 0
 
 
 def test_przerwa_przed_niepierwszym_wpisem_mowi_ze_program_jej_nie_zamyka(spolka):
     """Dwa wpisy, przerwa przed drugim: `popraw --nowy-od` przesuwa tylko ostatni okres, więc rada nie
-    podaje polecenia. Mówi, że JPK za ten okres trzeba przygotować poza programem."""
+    podaje polecenia. Mówi, że JPK za ten okres, jeżeli się należy, przygotowuje się poza programem."""
     _, cfg, conn = spolka
     uslugi_vat_spolki.ustal(
         cfg,
@@ -172,8 +246,8 @@ def test_przerwa_przed_niepierwszym_wpisem_mowi_ze_program_jej_nie_zamyka(spolka
 
     odmowa = _odmowa(uslugi_jpk._wymagaj_metody_miesiecznej, conn, cfg, "2027-02")
 
-    assert "Program tej przerwy nie zamyka" in odmowa
-    assert "JPK za ten okres trzeba przygotować poza programem" in odmowa
+    assert "Program tych dni nie uzupełni" in odmowa
+    assert "JPK za ten okres, jeżeli się należy, przygotowuje się poza programem" in odmowa
     assert "vat-spolki popraw --od" not in odmowa
     assert "vat-spolki ustal" not in odmowa
     assert "profil" not in odmowa.lower()
@@ -262,7 +336,7 @@ def test_brak_metody_spolki_bez_kartoteki_nie_wskazuje_profilu(spolka, monkeypat
 
     pozycja = uslugi_rozliczenie._pozycja_jpk(conn, cfg, okres)
     assert pozycja.podpis == "Metoda rozliczenia VAT nieznana"
-    assert "Brak kartoteki statusu VAT spółki obejmującej cały okres" in pozycja.powod_odmowy
+    assert "Kartoteka statusu VAT spółki nie rozstrzyga metody JPK za okres 2027-02" in pozycja.powod_odmowy
     assert "profil" not in pozycja.powod_odmowy.lower()
 
     monkeypatch.setattr(uslugi_zwolnienie_vat, "status_vat_na_dzien", lambda *a, **k: "czynny")
