@@ -181,46 +181,51 @@ def _opcja_daty_nabycia(rodzaj: str, *, zmiana: bool) -> str:
             f"rejestr-vat nabycie-odliczenie, albo {pole}."
         )
     polecenie = "nabycie-wnt" if rodzaj == "WNT" else "nabycie-import"
-    return f"podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu rejestr-vat {polecenie}, albo {pole}"
+    return (
+        "Gdy zakup jest już zapłacony, podaj datę zapłaty: --data-zaplaty RRRR-MM-DD "
+        f"w poleceniu rejestr-vat {polecenie}, albo {pole}."
+    )
 
 
 _ODLICZENIE_DO_WYBORU = "pelne|pojazd-50|proporcja-art90|brak"
 
 
 def _odliczenie_pierwszej_stawki(pierwsza: _PierwszaStawka) -> str:
-    """Wartość `--odliczenie` z wiersza pierwszej stawki. Częściowe z zapisanym udziałem to `pojazd-50` (udział z rejestru
-    zapisuje się przy wierszu), częściowe bez udziału to `proporcja-art90`. Druga stawka ma to samo prawo i udział (inaczej
-    odmowa `inne`), więc wybór pierwszej jest wyborem dokumentu. Wiersz bez prawa (sprzed migracji 0206) nie ma wartości
-    do przepisania, więc wybiera ją człowiek."""
-    if pierwsza.prawo is None:
+    """Wartość `--odliczenie` z wiersza pierwszej stawki. Zapisany udział pojazdu wygrywa z prawem: wiersz z proporcją 0
+    ma prawo `brak` i udział 0,5, a rada ma mówić `pojazd-50`, bo inaczej gubi udział. Częściowe bez udziału to
+    `proporcja-art90`. Udział `nieznany` (wiersz sprzed migracji 0452) i brak prawa (sprzed migracji 0206) nie mają
+    wartości do przepisania, więc wybiera ją człowiek. Druga stawka ma to samo prawo i udział (inaczej odmowa `inne`),
+    więc wybór pierwszej jest wyborem dokumentu."""
+    if pierwsza.prawo is None or pierwsza.udzial == "nieznany":
         return _ODLICZENIE_DO_WYBORU
-    if pierwsza.prawo != "czesciowe":
-        return pierwsza.prawo
-    return "proporcja-art90" if pierwsza.udzial is None else "pojazd-50"
+    if pierwsza.udzial is not None:
+        return "pojazd-50"
+    if pierwsza.prawo == "czesciowe":
+        return "proporcja-art90"
+    return pierwsza.prawo
 
 
 def _opcja_daty_pierwszej_stawki(pierwsza: _PierwszaStawka) -> str:
     """Pierwsza stawka dokumentu bez daty: datę dopisuje się na cały dokument poleceniem zmiany prawa, a nie na drugiej stawce.
     Polecenie niesie wybory z wiersza pierwszej stawki, a nie z drugiej: druga może mieć inny znacznik środka trwałego
-    (K_40/K_41 i K_42/K_43), który zmiana pierwszej stawki by przestawiła."""
+    (K_40/K_41 i K_42/K_43), który zmiana pierwszej stawki by przestawiła. Każde zdanie kończy się kropką i stoi osobno,
+    więc tekst wstawiony w odmowę nie skleja się z jej zdaniem o wpisaniu zakupu."""
     odliczenie = _odliczenie_pierwszej_stawki(pierwsza)
     srodek = "tak|nie" if pierwsza.srodek_trwaly is None else ("tak" if pierwsza.srodek_trwaly else "nie")
-    uwaga = (
-        " Pierwsza stawka nie ma zapisanego wyboru, więc wybór podaje człowiek."
-        if pierwsza.prawo is None or pierwsza.srodek_trwaly is None
-        else ""
-    )
-    if pierwsza.prawo == "czesciowe":
-        uwaga += (
-            " Przy pojazd-50 i proporcja-art90 dopisz --proporcja-szacunkowa tej samej wartości, jeśli pierwsza "
-            "stawka była liczona szacunkiem."
+    zdania = [
+        f"Najpierw podaj datę zapłaty pierwszej stawki poleceniem: rejestr-vat nabycie-odliczenie --id {pierwsza.id} "
+        f"--odliczenie {odliczenie} --srodek-trwaly {srodek} --data-zaplaty RRRR-MM-DD.",
+        "Data idzie na cały dokument, a dopiero potem wpisz drugą stawkę.",
+        "Tak samo w oknie i na stronie: ekran VAT-UE, sekcja „Prawo do odliczenia nabycia zapisanego bez niego”.",
+    ]
+    if pierwsza.prawo is None or pierwsza.srodek_trwaly is None or pierwsza.udzial == "nieznany":
+        zdania.append("Pierwsza stawka nie ma zapisanego pełnego wyboru, więc wybór podaje człowiek.")
+    if odliczenie not in ("pelne", "brak"):
+        zdania.append(
+            "Jeśli pierwsza stawka była liczona szacunkiem (art. 90 ust. 8), dopisz do polecenia "
+            "--proporcja-szacunkowa tej samej wartości."
         )
-    return (
-        f"najpierw podaj datę zapłaty pierwszej stawki: rejestr-vat nabycie-odliczenie --id {pierwsza.id} "
-        f"--odliczenie {odliczenie} --srodek-trwaly {srodek} --data-zaplaty RRRR-MM-DD "
-        f"(data idzie na cały dokument), a dopiero potem druga stawka.{uwaga} To samo w oknie i na stronie: "
-        "ekran VAT-UE, sekcja „Prawo do odliczenia nabycia zapisanego bez niego”."
-    )
+    return " ".join(zdania)
 
 
 #: Stawki, z których liczy się VAT od nabycia: 23 i 8 z rejestru reguł, 5 jako stała (patrz
@@ -340,7 +345,7 @@ def _sprawdz_dokument_z_innymi_stawkami(
     if data_zaplaty is not None and zapisana is None:
         raise NieprawidloweDaneError(
             f"Pierwsza stawka dokumentu {dowod} od kontrahenta {nr_kontrahenta} nie ma daty zapłaty, więc druga nie "
-            f"może jej mieć. CO ZROBIĆ: {_opcja_daty_pierwszej_stawki(pierwsza)}. Nic nie zapisano.",
+            f"może jej mieć. CO ZROBIĆ: {_opcja_daty_pierwszej_stawki(pierwsza)} Nic nie zapisano.",
             kod="rejestr_vat.nabycie_dokument",
         )
     return pierwsza
