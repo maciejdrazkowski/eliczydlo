@@ -184,6 +184,15 @@ def _opcja_daty_nabycia(rodzaj: str, *, zmiana: bool) -> str:
     return f"podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu rejestr-vat {polecenie}, albo {pole}"
 
 
+def _opcja_daty_pierwszej_stawki(pierwsza_id: int) -> str:
+    """Pierwsza stawka dokumentu bez daty: datę dopisuje się na cały dokument poleceniem zmiany prawa, a nie na drugiej stawce."""
+    return (
+        f"najpierw podaj datę zapłaty pierwszej stawki: rejestr-vat nabycie-odliczenie --id {pierwsza_id} "
+        "z tym samym prawem do odliczenia i tym samym --srodek-trwaly co druga stawka, z --data-zaplaty RRRR-MM-DD "
+        "(data idzie na cały dokument), a dopiero potem druga stawka"
+    )
+
+
 #: Stawki, z których liczy się VAT od nabycia: 23 i 8 z rejestru reguł, 5 jako stała (patrz
 #: `faktury.model.procent_stawki`).
 _STAWKI_Z_VAT = (*KLUCZE_STAWEK_VAT, "5")
@@ -239,6 +248,13 @@ def _rowne(zapisane: str | None, nowe: Decimal | None) -> bool:
     return Decimal(zapisane) == nowe
 
 
+class _PierwszaStawka(NamedTuple):
+    """Pierwszy wiersz dokumentu: jego id i data zapłaty zapisana na dokumencie (`None`, gdy jeszcze jej nie ma)."""
+
+    id: int
+    data_zaplaty: date | None
+
+
 def _sprawdz_dokument_z_innymi_stawkami(
     conn: sqlite3.Connection,
     *,
@@ -254,12 +270,13 @@ def _sprawdz_dokument_z_innymi_stawkami(
     proporcja: Decimal | None,
     udzial_pojazdu: Decimal | str | None,
     data_zaplaty: date | None,
-) -> date | None:
+) -> _PierwszaStawka | None:
     """Druga stawka tego samego dokumentu idzie do tego samego wiersza JPK, więc musi mieć te same daty,
     walutę, kurs, prawo do odliczenia i datę zapłaty, gdy ją podano. Inne dane to dwa różne dokumenty pod jednym
-    numerem: odmowa. Zwraca datę zapłaty zapisaną na dokumencie, żeby druga stawka bez podanej daty wzięła tę zapisaną."""
+    numerem: odmowa. Zwraca pierwszy wiersz, żeby druga stawka bez podanej daty wzięła datę zapisaną na nim. Gdy pierwszy
+    wiersz daty nie ma, a druga ją podaje, odmowa wskazuje `nabycie-odliczenie`, bo datę dopisuje się na cały dokument."""
     wiersz = conn.execute(
-        "SELECT data_wystawienia, data_obowiazku, waluta, kurs, tabela_nbp, prawo_do_odliczenia, "
+        "SELECT id, data_wystawienia, data_obowiazku, waluta, kurs, tabela_nbp, prawo_do_odliczenia, "
         "proporcja_odliczenia, udzial_pojazdu, data_zaplaty FROM rejestr_vat_nabycie_towarow "
         "WHERE rodzaj = ? AND nr_kontrahenta = ? AND dowod = ? AND koryguje_id IS NULL AND wycofane_dnia IS NULL "
         "LIMIT 1",
@@ -267,17 +284,17 @@ def _sprawdz_dokument_z_innymi_stawkami(
     ).fetchone()
     if wiersz is None:
         return None
-    zapisana = None if wiersz[8] is None else date.fromisoformat(wiersz[8])
+    zapisana = None if wiersz[9] is None else date.fromisoformat(wiersz[9])
     inne = (
-        wiersz[0] != data_wystawienia.isoformat()
-        or wiersz[1] != data_obowiazku.isoformat()
-        or wiersz[2] != waluta
-        or not _rowne(wiersz[3], kurs)
-        or wiersz[4] != tabela_nbp
-        or wiersz[5] != prawo_do_odliczenia
-        or not _rowne(wiersz[6], proporcja)
-        or wiersz[7] != (None if udzial_pojazdu is None else str(udzial_pojazdu))
-        or (data_zaplaty is not None and zapisana != data_zaplaty)
+        wiersz[1] != data_wystawienia.isoformat()
+        or wiersz[2] != data_obowiazku.isoformat()
+        or wiersz[3] != waluta
+        or not _rowne(wiersz[4], kurs)
+        or wiersz[5] != tabela_nbp
+        or wiersz[6] != prawo_do_odliczenia
+        or not _rowne(wiersz[7], proporcja)
+        or wiersz[8] != (None if udzial_pojazdu is None else str(udzial_pojazdu))
+        or (data_zaplaty is not None and zapisana is not None and zapisana != data_zaplaty)
     )
     if inne:
         raise NieprawidloweDaneError(
@@ -285,7 +302,13 @@ def _sprawdz_dokument_z_innymi_stawkami(
             "prawem do odliczenia albo datą zapłaty. Druga stawka tego dokumentu musi mieć te same dane.",
             kod="rejestr_vat.nabycie_dokument",
         )
-    return zapisana
+    if data_zaplaty is not None and zapisana is None:
+        raise NieprawidloweDaneError(
+            f"Pierwsza stawka dokumentu {dowod} od kontrahenta {nr_kontrahenta} nie ma daty zapłaty, więc druga nie "
+            f"może jej mieć. CO ZROBIĆ: {_opcja_daty_pierwszej_stawki(wiersz[0])}. Nic nie zapisano.",
+            kod="rejestr_vat.nabycie_dokument",
+        )
+    return _PierwszaStawka(wiersz[0], zapisana)
 
 
 def _pola_naleznego(rodzaj: str) -> str:
@@ -348,7 +371,7 @@ def _zapisz(
     kod_waluty = waluta.strip().upper()
     skuteczna_zaplata: date | None = None
     if koryguje_id is None:
-        zapisana_zaplata = _sprawdz_dokument_z_innymi_stawkami(
+        pierwsza = _sprawdz_dokument_z_innymi_stawkami(
             conn,
             rodzaj=rodzaj,
             nr_kontrahenta=nr_kontrahenta,
@@ -363,7 +386,10 @@ def _zapisz(
             udzial_pojazdu=udzial_pojazdu,
             data_zaplaty=data_zaplaty,
         )
-        skuteczna_zaplata = data_zaplaty if data_zaplaty is not None else zapisana_zaplata
+        if data_zaplaty is not None:
+            skuteczna_zaplata = data_zaplaty
+        else:
+            skuteczna_zaplata = None if pierwsza is None else pierwsza.data_zaplaty
         # Korekta tylko zmniejsza VAT wiersza pierwotnego, więc tej reguły nie dotyczy.
         sprawdz_kasowy_zakup(
             conn,
@@ -371,7 +397,11 @@ def _zapisz(
             dzien_obowiazku=data_obowiazku,
             data_zaplaty=skuteczna_zaplata,
             pola_naleznego=_pola_naleznego(rodzaj),
-            opcja_daty=_opcja_daty_nabycia(rodzaj, zmiana=False),
+            opcja_daty=(
+                _opcja_daty_nabycia(rodzaj, zmiana=False)
+                if pierwsza is None
+                else _opcja_daty_pierwszej_stawki(pierwsza.id)
+            ),
         )
 
     with transakcja(conn):

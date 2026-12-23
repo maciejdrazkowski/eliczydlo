@@ -827,6 +827,9 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
             "Podaj adres dostawcy, np. `--adres-dostawcy`.",
             kod="zakup_zagraniczny.brak_adresu_dostawcy",
         )
+    # Data zapłaty z przyszłości odmawia przed zapisem tym samym kodem i zdaniem co WNT, bo metoda kasowa
+    # odliczyłaby VAT przed zapłatą. Dotyczy importu usług i dostawy z art. 17, które idą tą samą drogą.
+    prawo_odliczenia.data_zaplaty_nie_z_przyszlosci(import_uslug.zaplata_z_tekstu(data_zaplaty))
     if towar_art17:
         return _dodaj_towar_art17(
             cfg,

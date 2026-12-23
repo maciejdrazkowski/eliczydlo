@@ -13,7 +13,7 @@ from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwa
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError, VatJpkError
 import dataclasses
 import sqlite3
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -46,6 +46,12 @@ from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 _XSD = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"
 _DOSTAWCA_A = ("Dostawca Alfa Ireland, Limited", "IE", "IE1234567FA")
 _DOSTAWCA_B = ("Dostawca Beta, LLC", "US", "EU123456789")
+
+
+@pytest.fixture
+def _zegar_2027(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Daty zapłaty z 2027 r. są z przyszłości dla zegara CI (2026 r.), więc zegar programu stoi po nich."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
 
 #: Numery tabel A poza 173/A/NBP/2026 (z faktury) policzone jako kolejny dzień
 #: roboczy roku od tej tabeli — dane testowe, nie odczyt z NBP.
@@ -523,6 +529,7 @@ def test_brak_daty_wykonania_to_odmowa_bez_zapisu(cfg, conn):
     assert _koszty_kpir(conn, "2026-09") == Decimal("0")
 
 
+@pytest.mark.usefixtures("_zegar_2027")
 def test_od_2027_usluga_zwolniona_u_dostawcy_wylacza_import_koszt_zostaje(cfg, conn):
     """Usługa finansowa za 500 zł (PLN), obowiązek 4.01.2027, zwolniona u usługodawcy: art. 17
     ust. 1k ustawy o VAT. Brak K_27-K_30 i K_42/K_43; koszt 500,00 zł zostaje w KPiR za 01.2027.
@@ -547,6 +554,7 @@ def test_od_2027_usluga_zwolniona_u_dostawcy_wylacza_import_koszt_zostaje(cfg, c
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
 
 
+@pytest.mark.usefixtures("_zegar_2027")
 def test_od_2027_usluga_zwolniona_ze_srodkiem_trafia_do_skrzynki(cfg, conn):
     """Usługa finansowa za 12 000 zł (PLN), zwolniona u usługodawcy (art. 17 ust. 1k), oznaczona jako środek trwały.
     Bez importu VAT i bez wiersza rejestru flagę trzyma faktura: wartość początkowa to netto 12 000 zł > 10 000 zł,
@@ -563,6 +571,7 @@ def test_od_2027_usluga_zwolniona_ze_srodkiem_trafia_do_skrzynki(cfg, conn):
     assert pozycja.wartosc == Decimal("12000.00")
 
 
+@pytest.mark.usefixtures("_zegar_2027")
 def test_od_2027_bez_zwolnienia_jest_import_k_29_k_30(cfg, conn):
     # Bez zwolnienia (nie) import działa jak dotychczas: 500 zł netto, VAT 23% = 115,00 zł.
     oznacz_profil_vat(conn, status_vat="czynny")
@@ -824,6 +833,7 @@ def test_import_uslugi_bez_wyboru_odliczenia_to_odmowa_bez_zapisu(cfg, conn):
     assert _koszty_kpir(conn, "2026-09") == Decimal("0")
 
 
+@pytest.mark.usefixtures("_zegar_2027")
 def test_usluga_zwolniona_z_prawem_do_odliczenia_to_odmowa(cfg, conn):
     _remanent_2027(conn)
     with pytest.raises(NieprawidloweDaneError, match="zbędne") as blad:
@@ -1417,6 +1427,7 @@ def test_cli_import_bez_potwierdzenia_art_28b_to_odmowa_zdaniem(cfg, tmp_path, c
     assert "Traceback" not in wydruk
 
 
+@pytest.mark.usefixtures("_zegar_2027")
 def test_brak_remanentu_po_zapisie_faktury_cofa_koszt_i_rejestry(cfg, conn, monkeypatch):
     # Rok 2027 nie ma remanentu początkowego (fixture zakłada tylko 2026). Usługa zapisuje fakturę,
     # a `zaksieguj_fakture_zakupu` odmawia `kpir.remanent_wymagany` dopiero po zapisie. Wyjątek musi

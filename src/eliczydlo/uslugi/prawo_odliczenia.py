@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import zegar
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 
@@ -30,6 +31,19 @@ class Wybor(NamedTuple):
     proporcja: Decimal | None
     podstawa: rv.PodstawaCzesciowego | None
     udzial: Decimal | None
+
+
+def data_zaplaty_nie_z_przyszlosci(dzien: date | None) -> date | None:
+    """Data zapłaty zakupu nie może być późniejsza niż dziś (dzień z `core.zegar`). Planowany termin to nie zapłata,
+    więc odmowa: inaczej metoda kasowa odliczyłaby VAT przed zapłatą. WNT, import towarów, import usług i art. 17
+    odmawiają tym samym kodem i tym samym zdaniem, przed zapisem."""
+    if dzien is not None and dzien > zegar.teraz().date():
+        raise NieprawidloweDaneError(
+            f"Data zapłaty {dzien.isoformat()} jest późniejsza niż dziś. Podaj dzień, w którym zapłacono, a gdy zapłaty "
+            "jeszcze nie ma, zostaw pole puste. Nic nie zapisano.",
+            kod="rejestr_vat.data_zaplaty_przyszla",
+        )
+    return dzien
 
 
 def prawo_do_odliczenia(

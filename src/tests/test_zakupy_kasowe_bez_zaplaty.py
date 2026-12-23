@@ -59,6 +59,13 @@ def conn(tmp_path):
     polaczenie.close()
 
 
+@pytest.fixture(autouse=True)
+def _zegar_po_datach_testu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Daty zapłaty w testach leżą w 2027 r., a zegar CI stoi w 2026 r., więc bez zegara programu odmowa daty z
+    przyszłości zabrałaby każdy zapis. Zegar stoi po wszystkich datach testów; odmowę z przyszłości testy podmieniają same."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
+
+
 def _kontekst() -> Kontekst:
     return Kontekst.nowy(entity_id=NIP_TESTOWY, source="test", reason="test: metoda kasowa a zakup bez zapłaty")
 
@@ -742,3 +749,120 @@ def test_data_zaplaty_z_dzisiaj_przechodzi_i_zapisuje_date(cfg, conn, monkeypatc
     assert [tuple(w) for w in conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall()] == [
         ("2027-03-20",)
     ]
+
+
+def test_import_i_art17_z_zaplata_z_przyszlosci_odmawiaja_tym_samym_zdaniem_co_wnt(cfg, conn, monkeypatch):
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad_wnt:
+        _wnt_przez_usluge(conn, data_zaplaty="2027-03-21")
+    with pytest.raises(NieprawidloweDaneError) as blad_importu:
+        _zakup(cfg, conn, data_zaplaty="2027-03-21")
+    with pytest.raises(NieprawidloweDaneError) as blad_art17:
+        _dostawa_art17(cfg, conn, data_zaplaty="2027-03-21")
+
+    assert blad_importu.value.kod == blad_art17.value.kod == blad_wnt.value.kod == "rejestr_vat.data_zaplaty_przyszla"
+    # Jedno zdanie dla czterech dróg: ta sama data, ten sam tekst.
+    assert str(blad_importu.value) == str(blad_art17.value) == str(blad_wnt.value)
+    assert "Data zapłaty 2027-03-21 jest późniejsza niż dziś." in str(blad_importu.value)
+    assert "Nic nie zapisano." in str(blad_importu.value)
+    assert _liczniki(conn) == przed
+
+
+def test_import_z_zaplata_z_dzisiaj_przechodzi(cfg, conn, monkeypatch):
+    # Granica: data zapłaty równa dzisiejszej dacie jest zapłatą, nie planem.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+    _metoda_kasowa(conn, True)
+
+    wynik = _zakup(cfg, conn, data_zaplaty="2027-03-20")
+
+    assert wynik.okres_vat == "2027-02"
+    assert _kwoty(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup") == [(Decimal("1000.00"), Decimal("230.00"))]
+
+
+def test_druga_stawka_wnt_bez_daty_w_pierwszej_odsyla_do_nabycia_odliczenia(cfg, conn):
+    # Pierwsza stawka zapisana bez daty (metoda wyłączona), druga przy włączonej metodzie kasowej: odmowa wskazuje
+    # `nabycie-odliczenie` z id pierwszego wiersza, bo datę zapłaty dopisuje się na cały dokument, a nie na drugiej stawce.
+    _metoda_kasowa(conn, False)
+    pierwsza = _wnt(conn)
+    _metoda_kasowa(conn, True)
+    przed = _liczniki(conn)
+
+    with pytest.raises(VatJpkError) as blad:
+        _wnt(conn, stawka_vat="8", kwota=Decimal("500"))
+
+    assert blad.value.kod == _KOD
+    tekst = str(blad.value)
+    assert f"najpierw podaj datę zapłaty pierwszej stawki: rejestr-vat nabycie-odliczenie --id {pierwsza.id} " in tekst
+    assert "--data-zaplaty RRRR-MM-DD" in tekst
+    assert "nabycie-wnt" not in tekst
+    assert _liczniki(conn) == przed
+
+
+def test_druga_stawka_wnt_z_data_przy_pierwszej_bez_daty_odmawia_bez_zapisu(cfg, conn):
+    # Druga stawka podaje datę, której pierwsza nie ma: to nie „inne dane”, tylko brak daty na dokumencie.
+    _metoda_kasowa(conn, False)
+    pierwsza = _wnt(conn)
+    przed = _liczniki(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt(conn, stawka_vat="8", kwota=Decimal("500"), data_zaplaty=date(2027, 3, 20))
+
+    assert blad.value.kod == "rejestr_vat.nabycie_dokument"
+    assert f"rejestr-vat nabycie-odliczenie --id {pierwsza.id} " in str(blad.value)
+    assert "Nic nie zapisano." in str(blad.value)
+    assert _liczniki(conn) == przed
+
+
+def test_po_nabycie_odliczenia_z_data_druga_stawka_wnt_przechodzi(cfg, conn):
+    # Wskazana droga działa: data dopisana na pierwszej stawce idzie na cały dokument, więc druga stawka przechodzi.
+    _metoda_kasowa(conn, False)
+    pierwsza = _wnt(conn)
+    rv_nabycie.ustaw_odliczenie(
+        conn, nabycie_id=pierwsza.id, prawo_do_odliczenia="pelne", proporcja=None, data_zaplaty=date(2027, 3, 20)
+    )
+    _metoda_kasowa(conn, True)
+
+    _wnt(conn, stawka_vat="8", kwota=Decimal("500"))
+
+    assert [tuple(w) for w in conn.execute("SELECT stawka_vat, data_zaplaty FROM rejestr_vat_nabycie_towarow ORDER BY id").fetchall()] == [
+        ("23", "2027-03-20"),
+        ("8", "2027-03-20"),
+    ]
+
+
+def test_import_sprzed_0216_z_tym_samym_pelnym_prawem_nie_jest_wzrostem(cfg, conn):
+    # Faktura sprzed migracji 0216 nie niesie prawa do odliczenia, a jej wiersz zakupu ma już K_43 = 230,00 zł (wybór `pelne`
+    # przy zapisie). Ten sam wybór nie zwiększa odliczenia, więc metoda kasowa nie odmawia. Ręcznie: 1 000,00 x 23 % = 230,00.
+    _metoda_kasowa(conn, False)
+    wynik = _zakup(cfg, conn, odliczenie="pelne")
+    conn.execute("UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL, proporcja_odliczenia_importu = NULL")
+    _metoda_kasowa(conn, True)
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+    )
+
+    assert conn.execute("SELECT prawo_do_odliczenia_importu FROM faktura_zakupu").fetchone()[0] == "pelne"
+    assert _kwoty(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup") == [(Decimal("1000.00"), Decimal("230.00"))]
+
+
+def test_import_sprzed_0216_brak_na_pelne_przy_metodzie_kasowej_odmawia_bez_zapisu(cfg, conn):
+    # Ten sam stan sprzed 0216, ale wiersz ma `brak` (K_43 pusty): zmiana na `pelne` to prawdziwy wzrost i odmawia.
+    _metoda_kasowa(conn, False)
+    wynik = _zakup(cfg, conn, odliczenie="brak")
+    conn.execute("UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = NULL, proporcja_odliczenia_importu = NULL")
+    _metoda_kasowa(conn, True)
+    przed = _liczniki(conn)
+    wiersz_przed = _kwoty(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup")
+
+    with pytest.raises(VatJpkError) as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+        )
+
+    assert blad.value.kod == _KOD
+    assert conn.execute("SELECT prawo_do_odliczenia_importu FROM faktura_zakupu").fetchone()[0] is None
+    assert _kwoty(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup") == wiersz_przed
+    assert _liczniki(conn) == przed

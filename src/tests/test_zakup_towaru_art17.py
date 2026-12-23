@@ -9,7 +9,7 @@ zaokrąglony do grosza, VAT nieodliczony trafia do kosztu KPiR (art. 23 ust. 1 p
 from __future__ import annotations
 
 import csv
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -38,6 +38,12 @@ from tests.test_jpk_v7m import _zapisz_config
 _XSD = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"
 _DOSTAWCA_DE = ("Dostawca Rhein GmbH", "DE", "DE123456789")
 _NS = {"j": "http://crd.gov.pl/wzor/2025/12/19/14090/"}
+
+
+@pytest.fixture
+def _zegar_2027(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Daty zapłaty z 2027 r. są z przyszłości dla zegara CI (2026 r.), więc zegar programu stoi po nich."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
 
 
 @pytest.fixture
@@ -289,6 +295,7 @@ def test_nabywca_bez_statusu_czynnego_to_odmowa_z_obowiazkiem_vat_9m(cfg, conn, 
     assert conn.execute("SELECT count(*) FROM faktura_zakupu").fetchone()[0] == 0
 
 
+@pytest.mark.usefixtures("_zegar_2027")
 def test_od_2027_zwolnienie_dostawcy_wylacza_art17(cfg, conn):
     # Od 1.01.2027 art. 17 ust. 1k wyłącza pkt 5 dla dostawy zwolnionej u dostawcy: odmowa bez zapisu.
     with pytest.raises(NieprawidloweDaneError, match="się nie stosuje"):
@@ -300,6 +307,7 @@ def test_od_2027_zwolnienie_dostawcy_wylacza_art17(cfg, conn):
     assert conn.execute("SELECT count(*) FROM rejestr_vat_dostawa_art17").fetchone()[0] == 0
 
 
+@pytest.mark.usefixtures("_zegar_2027")
 def test_od_2027_bez_odpowiedzi_o_zwolnieniu_to_odmowa(cfg, conn):
     with pytest.raises(NieprawidloweDaneError, match="Od 1.01.2027 podaj"):
         _dodaj(
@@ -310,6 +318,7 @@ def test_od_2027_bez_odpowiedzi_o_zwolnieniu_to_odmowa(cfg, conn):
     assert conn.execute("SELECT count(*) FROM rejestr_vat_dostawa_art17").fetchone()[0] == 0
 
 
+@pytest.mark.usefixtures("_zegar_2027")
 def test_od_2027_dostawa_niezwolniona_idzie_do_k31_k32(cfg, conn):
     # KPiR przyjmuje zakup dopiero z remanentem początkowym roku zakupu (wymagaj_remanent).
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
