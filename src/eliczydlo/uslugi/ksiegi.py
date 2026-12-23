@@ -1720,7 +1720,9 @@ def _zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id: int, o: _OdpisPonadLimit) 
         )
     else:
         ids_z_limitem = [i for i, _ in o.wpisane]
-        inny_koszt = f"Jeżeli to inny koszt, usuń je poleceniami {_usun_polecenia(ids_z_limitem)}."
+        inny_koszt = (
+            f"Jeżeli to inny koszt, zostaw go, a {_wiersz(ids_z_limitem)} z limitu usuń: {_usun_polecenia(ids_z_limitem)}."
+        )
     return f"{wstep} {ten_sam} {inny_koszt}"
 
 
