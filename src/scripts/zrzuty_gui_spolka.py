@@ -119,7 +119,7 @@ wynik = inicjacja.zaloz_podmiot(
 conn = db.polacz(wynik.sciezka_bazy)
 try:
     kontekst_zasiewu = _kontekst("zasiew ksiąg do zrzutu")
-    uslugi_ksiegi.otworz_okres_obrotowy(
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
         kontekst=kontekst_zasiewu,
         nazwa=f"Rok obrotowy {ROK}",
@@ -133,6 +133,31 @@ try:
     )
     uslugi_ksiegi.zasiej_plan_kont(
         conn, kontekst=kontekst_zasiewu, obowiazuje_od=date(ROK, 1, 1)
+    )
+    # Sprawozdanie i jego załącznik wymagają polityki rachunkowości (uchwała organu zatwierdzającego) i
+    # średniorocznego zatrudnienia: spółka nie ma kartoteki płac, więc liczy się oświadczenie kierownika. Obie
+    # rzeczy wpisuje ta sama usługa co okno i CLI; program ich nie zgaduje.
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_zasiewu,
+        obowiazuje_od=date(ROK, 1, 1),
+        uchwala_data=date(ROK - 1, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        conn,
+        kontekst=kontekst_zasiewu,
+        okres_id=okres_id,
+        zatrudnienie=Decimal("2"),
+        oswiadczyl=OSOBA_ODPOWIEDZIALNA,
+        dzien=date(ROK, 12, 31),
     )
     for dzien, opis, pozycje in _zrzuty_dane.DEKRETY_SPOLKI:
         uslugi_ksiegi.zaksieguj_dekret(
@@ -226,16 +251,24 @@ def _gotowy() -> None:
     QTimer.singleShot(1500, lambda: _ekrany(okno))
 
 
+def _odmowa_sprawozdania(ekran) -> str:
+    """Powód, dla którego ekran nie ma okresu: odmowa usługi (`_etykieta_odmowy`) albo brak okresu obrotowego, który
+    ekran pokazuje na `_etykieta_stan` przy pustym stanie. Pusty tekst to brak odmowy."""
+    if ekran._dane is not None and not ekran._dane.okres_nazwa:
+        return ekran._etykieta_stan.text()
+    return ekran._etykieta_odmowy.text()
+
+
 def _czekaj_na_sprawozdanie(okno) -> None:
-    """Ekran Sprawozdanie zasłania się napisem „Wczytywanie sprawozdania…” do odpowiedzi wątku bazy. Kadr
-    zrobiony od razu łapał ten napis, więc skrypt czeka, aż zasłona zniknie i ekran ma wynik albo komunikat odmowy."""
+    """Ekran Sprawozdanie czeka, aż wczytanie da okres obrotowy. `_dane` zeruje każde wczytanie, więc nie łapie
+    starego wyniku. Odmowa przerywa czekanie od razu, z treścią i nazwą ekranu."""
     ekran = next(w for w in okno.findChildren(QWidget) if type(w).__name__ == "EkranSprawozdanie")
     _zrzuty_kontrola.czekaj_na_ekran(
         "Sprawozdanie finansowe",
-        "wczytywanie sprawozdania nie skończyło się",
-        lambda: not ekran._zaslona.isVisible()
-        and bool(ekran._etykieta_wynik.text() or ekran._etykieta_stan.text()),
+        "wczytywanie sprawozdania nie dało okresu obrotowego",
+        lambda: ekran._dane is not None and bool(ekran._dane.okres_nazwa),
         app.processEvents,
+        odmowa=lambda: _odmowa_sprawozdania(ekran),
     )
 
 

@@ -112,7 +112,43 @@ def test_ekran_bez_skutku_przerywa_z_nazwa_ekranu_w_malym_limicie():
             uspij=zegar.uspij,
         )
     assert zegar.t >= 1.0
-    assert len(przetworzenia) == len(zegar.uspienia) > 0
+    # Każde sprawdzenie obraca pętlę zdarzeń, a między sprawdzeniami jest jedno uśpienie: o jedno sprawdzenie więcej.
+    assert len(przetworzenia) == len(zegar.uspienia) + 1 > 1
+
+
+def test_odmowa_programu_przerywa_od_razu_z_trescia_i_nazwa_ekranu():
+    """Odmowa, która przyszła po kroku, kończy czekanie przy pierwszym sprawdzeniu: bez uśpienia i bez limitu."""
+    zegar = _Zegar()
+    with pytest.raises(RuntimeError) as blad:
+        kontrola.czekaj_na_ekran(
+            "Sprawozdanie finansowe",
+            "wczytywanie sprawozdania nie dało okresu",
+            lambda: False,
+            lambda: None,
+            odmowa=lambda: "Brak średniorocznego zatrudnienia dla okresu „Rok obrotowy 2026”",
+            czas=zegar.czas,
+            uspij=zegar.uspij,
+        )
+    assert str(blad.value) == (
+        "Ekran Sprawozdanie finansowe: wczytywanie sprawozdania nie dało okresu. "
+        "Program odmówił: Brak średniorocznego zatrudnienia dla okresu „Rok obrotowy 2026”"
+    )
+    assert zegar.uspienia == []
+
+
+def test_odmowa_nie_blokuje_skutku_bez_odmowy():
+    """Pusty tekst odmowy to brak odmowy: skutek, który przyszedł, przechodzi bez błędu."""
+    zegar = _Zegar()
+    kontrola.czekaj_na_ekran(
+        "Podatki",
+        "po „Przelicz zaliczkę” nie pojawił się wynik",
+        lambda: True,
+        lambda: None,
+        odmowa=lambda: "",
+        czas=zegar.czas,
+        uspij=zegar.uspij,
+    )
+    assert zegar.uspienia == []
 
 
 def test_ekran_ze_skutkiem_przechodzi_bez_bledu():

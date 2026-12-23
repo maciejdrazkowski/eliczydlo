@@ -46,6 +46,7 @@ from pathlib import Path
 
 import pytest
 from lxml import etree
+from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QPlainTextEdit
 
 from eliczydlo.ksiegi import osoba
@@ -839,10 +840,10 @@ def test_odmowa_bez_roku_poprzedniego_zostawia_dokumentacje_polityki(
         assert ekran is not None
         ekran.odswiez()
         qtbot.waitUntil(
-            lambda: ekran._etykieta_stan.text().startswith("Nie udało się wczytać sprawozdania: "),
+            lambda: ekran._etykieta_odmowy.text().startswith("Nie udało się wczytać sprawozdania: "),
             timeout=10000,
         )
-        assert "nie ma okresu poprzedniego" in ekran._etykieta_stan.text()
+        assert "nie ma okresu poprzedniego" in ekran._etykieta_odmowy.text()
         assert list(zapadka_okien_bledu) == []
         # Dzień dokumentacji przychodzi przez prawdziwy wątek okna (zlecenie `dzien_dokumentacji_polityki`
         # z cfg i kontekstem), więc włączenie przycisku dowodzi, że adapter przyjął wywołanie wątku.
@@ -881,11 +882,45 @@ def test_spolka_z_okresem_bez_polityki_otwiera_okno_bez_okna_bledu(
 
         _wejdz_na_ekran(qtbot, okno, ekran)
         qtbot.waitUntil(
-            lambda: "nie ma ustalonej polityki rachunkowości" in ekran._etykieta_stan.text(),
+            lambda: "nie ma ustalonej polityki rachunkowości" in ekran._etykieta_odmowy.text(),
             timeout=10000,
         )
         assert not ekran._przycisk_eksport.isEnabled()
         assert list(zapadka_okien_bledu) == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_powod_odmowy_stoi_nad_tabelami(qtbot, dwie_formy, pomost_zadan):
+    """Odmowa ma być widoczna bez przewijania: powód stoi nad tabelami sprawozdania, pod wyborem okresu. Pod tabelami
+    przy przewinięciu byłby niewidoczny, a pusta tabela nie mówi, dlaczego jest pusta."""
+    _jdg, spolka = dwie_formy
+    conn = db.polacz(spolka.sciezka_bazy)
+    try:
+        kontekst = kontekst_testowy(reason="okres bez polityki", nip=NIP_SPOLKA)
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst, nazwa=str(ROK), data_od=_START, data_do=_KONIEC
+        )
+        uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    finally:
+        conn.close()
+
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        _wejdz_na_ekran(qtbot, okno, ekran)
+        qtbot.waitUntil(
+            lambda: "nie ma ustalonej polityki rachunkowości" in ekran._etykieta_odmowy.text(),
+            timeout=10000,
+        )
+        assert ekran._etykieta_odmowy.isVisible()
+        wybor_y = ekran._wybor_okresu.mapTo(ekran, QPoint(0, 0)).y()
+        odmowa_y = ekran._etykieta_odmowy.mapTo(ekran, QPoint(0, 0)).y()
+        aktywa_y = ekran._tabela_aktywa.mapTo(ekran, QPoint(0, 0)).y()
+        assert wybor_y < odmowa_y
+        assert odmowa_y + ekran._etykieta_odmowy.height() <= aktywa_y
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -913,7 +948,7 @@ def test_odmowa_po_pustym_stanie_zdejmuje_napis_o_braku_okresu(qtbot, dwie_formy
             conn.close()
         ekran.odswiez()
         qtbot.waitUntil(
-            lambda: "nie ma ustalonej polityki rachunkowości" in ekran._etykieta_stan.text(),
+            lambda: "nie ma ustalonej polityki rachunkowości" in ekran._etykieta_odmowy.text(),
             timeout=10000,
         )
         assert ekran._stos.currentWidget() is ekran._przewijanie
@@ -941,7 +976,7 @@ def test_odmowa_po_dobrym_wczytaniu_czysci_kwoty_i_nie_wyskakuje_oknem(
         _dodaj_wpis_krs(spolka.sciezka_bazy)
         okno._odswiez_dane()
         qtbot.waitUntil(
-            lambda: ekran._etykieta_stan.text().startswith("Nie udało się wczytać sprawozdania: "),
+            lambda: ekran._etykieta_odmowy.text().startswith("Nie udało się wczytać sprawozdania: "),
             timeout=10000,
         )
         assert ekran._etykieta_wynik.text() == ""
@@ -967,7 +1002,7 @@ def test_odswiez_na_zadanie_pokazuje_odmowe_oknem(qtbot, dwie_formy, pomost_zada
         ekran._przycisk_odswiez.click()
         qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=10000)
         assert "nie ma okresu poprzedniego" in zapadka_okien_bledu[0].tekst
-        assert "nie ma okresu poprzedniego" in ekran._etykieta_stan.text()
+        assert "nie ma okresu poprzedniego" in ekran._etykieta_odmowy.text()
     finally:
         watek.zatrzymaj()
         watek.wait()

@@ -58,25 +58,34 @@ def czekaj_ustalona(
         uspij(0.2)
 
 
+def _brak_odmowy() -> str:
+    return ""
+
+
 def czekaj_na_ekran(
     ekran: str,
     opis: str,
     gotowa: Callable[[], bool],
     przetworz_zdarzenia: Callable[[], object],
     *,
+    odmowa: Callable[[], str] = _brak_odmowy,
     limit_s: float = LIMIT_SKUTKU_S,
     czas: Callable[[], float] = time.monotonic,
     uspij: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Czeka na skutek kroku na ekranie `ekran`. Wynik wraca sygnałem z wątku bazy, więc w każdej przerwie
-    między sprawdzeniami `przetworz_zdarzenia` obraca pętlę zdarzeń Qt. Błąd niesie nazwę ekranu i krok, który
-    się nie domknął, żeby było widać, który kadr został pominięty."""
+    """Czeka na skutek kroku na ekranie `ekran`. Wynik wraca sygnałem z wątku bazy, więc przed każdym sprawdzeniem
+    `przetworz_zdarzenia` obraca pętlę zdarzeń Qt. Tekst z `odmowa()` (odmowa programu zgłoszona po kroku) przerywa
+    czekanie od razu, bez czekania na limit: skutek już nie przyjdzie. Błąd niesie nazwę ekranu, krok i treść
+    odmowy, żeby było widać, który kadr został pominięty i dlaczego."""
 
-    def krok(sekundy: float) -> None:
+    def sprawdz() -> bool:
         przetworz_zdarzenia()
-        uspij(sekundy)
+        powod = odmowa()
+        if powod:
+            raise RuntimeError(f"Ekran {ekran}: {opis}. Program odmówił: {powod}")
+        return gotowa()
 
-    czekaj_ustalona(gotowa, czas, krok, limit_s, opis=f"Ekran {ekran}: {opis}")
+    czekaj_ustalona(sprawdz, czas, uspij, limit_s, opis=f"Ekran {ekran}: {opis}")
 
 
 def pola_formularza_obecne(znalezione: dict[str, bool]) -> None:
