@@ -704,7 +704,16 @@ def test_formularz_napedu_nie_pokazuje_sie_dla_745_nieosobowy_z_odpisami(klient,
     # Odpis od „nie_osobowy” nie ma limitu, więc księguje się bez napędu. Gdy odpis jest w księgach, zmiana odpowiedzi
     # zmieniłaby koszt odpisu, a storno nie ma, więc formularza napędu nie ma. Dane fikcyjne: 6 000 zł, odpis luty.
     srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Ciężarówka elektryczna", kst="745", stawka="14", kategoria="nie_osobowy")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(ROK, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=_kontekst(ustawienia), obowiazuje_od=date(ROK, 1, 1))
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), srodek_trwaly_id=srodek, stawka=Decimal("0.14")
+    )
     polecenia.zaksieguj_odpis(ustawienia.cfg, baza_ksiegowa, srodek, f"{ROK}-02", kontekst=_kontekst(ustawienia))
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
     zaloguj(klient, zegar)
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
     assert 'action="/srodki-trwale/samochod"' not in strona
