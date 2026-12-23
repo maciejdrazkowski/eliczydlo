@@ -55,7 +55,7 @@ zostanie choćby jedna linijka kodu domenowego.
 <katalog-danych>\logi\gui.log
 ```
 
-Gdy katalog `dane/logi` nie daje się zapisać, log idzie do katalogu tymczasowego systemu (`eliczydlo-gui-logi/gui.log`), a okno pokazuje ostrzeżenie o braku prawa zapisu; start się nie zatrzymuje. Jeżeli aplikacja uruchomiona ze zmienną środowiskową `ELICZYDLO_CONFIG` wskazującą inny
+Gdy katalog `dane/logi` nie daje się zapisać, log idzie do katalogu zapasowego tego konta (`tempfile.mkdtemp` z przedrostkiem `eliczydlo-gui-logi-`, prawa 0700, jeden na uruchomienie), a po pierwszym oknie pokazuje się ostrzeżenie o braku prawa zapisu z pełną ścieżką pliku logu programu. Gdy i tam nie da się pisać, start idzie dalej bez pliku logu, a ostrzeżenie to mówi; start się nie zatrzymuje. Jeżeli aplikacja uruchomiona ze zmienną środowiskową `ELICZYDLO_CONFIG` wskazującą inny
 `config.toml` (np. konfiguracja testowa) — log ląduje w `dane/logi` obok TEGO pliku config, nie w
 repozytorium (ta sama zasada pierwszeństwa co w `core.config.wczytaj()` — patrz docstring
 `logowanie.znajdz_katalog_logow`).

@@ -790,12 +790,14 @@ def test_baza_drugiej_firmy_nieotwieralna_daje_ekran_awaryjny_a_nie_brak_okna(
     monkeypatch.setattr(przelaczanie, "utworz_watek", z_podgladem_zadan)
     okna: list[object] = []
     awaryjne: list[BaseException] = []
+    sciezki_configu: list[object] = []
     monkeypatch.setattr(aplikacja, "_pokaz_okno_glowne", okna.append)
-    monkeypatch.setattr(
-        aplikacja,
-        "_pokaz_ekran_awaryjny",
-        lambda wyjatek, _sciezka_log, _uchwyty, _sciezka_config=None: awaryjne.append(wyjatek),
-    )
+
+    def _zapisz_ekran(wyjatek, _sciezka_log, _uchwyty, sciezka_config=None):
+        awaryjne.append(wyjatek)
+        sciezki_configu.append(sciezka_config)
+
+    monkeypatch.setattr(aplikacja, "_pokaz_ekran_awaryjny", _zapisz_ekran)
     uchwyty: dict[str, object] = {}
     aplikacja._wystartuj(cfg, None, uchwyty)
     # `_wystartuj` startuje wątek jako ostatnia rzecz, więc od tego miejsca wątek żyje i `finally` musi go zatrzymać,
@@ -811,6 +813,8 @@ def test_baza_drugiej_firmy_nieotwieralna_daje_ekran_awaryjny_a_nie_brak_okna(
         qtbot.waitUntil(lambda: len(awaryjne) == 1, timeout=10000)
         assert not isinstance(awaryjne[0], OknoError)
         assert przelacznik.okno is None
+        # Ekran ma plik configu DRUGIEJ firmy, tej, której start się nie udał, a nie plik firmy zamkniętej.
+        assert sciezki_configu == [b.plik_config]
         assert QApplication.quitOnLastWindowClosed() is True
     finally:
         przelacznik.watek.zatrzymaj()

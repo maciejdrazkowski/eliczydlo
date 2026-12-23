@@ -1042,7 +1042,16 @@ def wczytaj(
     """
     root, sciezka = katalog_i_plik_configu(katalog_glowny, sciezka_config=sciezka_config)
 
-    with sciezka.open("rb") as f:
+    # Brak prawa odczytu (PermissionError) to też odmowa z nazwą pliku, nie surowy OSError z `open`.
+    try:
+        f = sciezka.open("rb")
+    except OSError as exc:
+        raise KonfiguracjaError(
+            f"Nie da się odczytać {sciezka}: {exc.strerror or exc}. "
+            "Sprawdź prawo odczytu do tego pliku i uruchom program ponownie.",
+            kod="konfiguracja.nieczytelny",
+        ) from exc
+    with f:
         try:
             dane = tomllib.load(f)
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:

@@ -9,6 +9,29 @@ from eliczydlo.core import config
 from tests.conftest import REPO_ROOT
 
 
+def test_wczytaj_bez_prawa_odczytu_odmawia_z_nazwa_pliku(tmp_path, monkeypatch):
+    """Brak prawa odczytu do configu to odmowa KonfiguracjaError z nazwą pliku i kodem `konfiguracja.nieczytelny`,
+    a nie surowy `PermissionError` z `open`. Odczyt jest podmieniony, bo CI bywa rootem i wtedy chmod nie odmawia."""
+    plik = tmp_path / "config.toml"
+    plik.write_text('[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = "dane/k.db"\n', encoding="utf-8")
+
+    oryginalny_open = type(plik).open
+
+    def otworz_bez_prawa(self, *args, **kwargs):
+        if self == plik:
+            raise PermissionError(13, "Brak prawa odczytu")
+        return oryginalny_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(plik), "open", otworz_bez_prawa)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        config.wczytaj(sciezka_config=plik)
+
+    assert blad.value.kod == "konfiguracja.nieczytelny"
+    assert str(plik) in str(blad.value)
+    assert isinstance(blad.value.__cause__, PermissionError)
+
+
 def test_znajdz_katalog_glowny_znajduje_repo_root():
     root = config.znajdz_katalog_glowny(REPO_ROOT / "src" / "eliczydlo" / "core")
     assert root == REPO_ROOT

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+from shiboken6 import isValid
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.gui import logowanie, styl
@@ -101,7 +102,13 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
     uchwyty["przelacznik"] = przelacznik
 
     def _na_gotowy() -> None:
-        przelacznik.zbuduj_okno()
+        # Błąd ustawień wykryty dopiero przy budowie okna (brak `[dzialalnosc] data_rozpoczecia`)
+        # to odmowa configu tak samo jak przy wczytaniu: ekran „Błąd w config.toml” ze ścieżką.
+        # Inne wyjątki zostają tam, gdzie były, i idą do ogólnego okna błędu.
+        try:
+            przelacznik.zbuduj_okno()
+        except KonfiguracjaError as wyjatek:
+            _na_blad_startu(wyjatek, cfg.plik_config)
 
     def _na_okno(okno: QWidget) -> None:
         uchwyty["okno"] = okno
@@ -126,7 +133,9 @@ def _wystartuj(cfg, sciezka_log, uchwyty: dict[str, object]) -> None:
             pokaz_blad_domenowy(okno, wyjatek)
             return
         uchwyty.pop("okno", None)
-        _na_blad_startu(wyjatek)
+        # Config, który się nie otworzył, to config drugiej firmy (`przelacznik.cfg` ustawiony przed startem
+        # jej wątku), więc ekran pokazuje jego plik, a nie plik firmy, którą właśnie zamknięto.
+        _na_blad_startu(wyjatek, przelacznik.cfg.plik_config)
 
     watek.gotowy.connect(_na_gotowy)
     # Config tego wątku jest tym, który odmówił przy starcie na bazie (np. brak `[baza]`),
@@ -173,25 +182,31 @@ def _pokaz_ostrzezenie_logu(okno: QWidget, uchwyty: dict[str, object]) -> None:
 
     Pokazuje się dopiero po pierwszym oknie (głównym albo awaryjnym), z tym oknem jako rodzicem.
     Przed pierwszym oknem byłoby jedynym oknem, a jego zamknięcie kończyłoby program.
-    Gdy ekran awaryjny schował się przy przejściu do okna głównego, ostrzeżenie idzie za nowym oknem.
-    Zamknięte przez użytkownika nie wraca. Komunikat jest niemodalny, więc nie blokuje startu."""
+    Okno-rodzic bywa niszczone przy przełączeniu firmy (`deleteLater`), a wraz z nim dziecko,
+    czyli ostrzeżenie. Wtedy `shiboken6.isValid` mówi, że obiekt C++ zniknął, i ostrzeżenie
+    powstaje od nowa przy nowym oknie. Sygnał `destroyed` odpada: PySide6 emituje go też przy
+    sprzątaniu Pythona. Zamknięte przez użytkownika nie wraca. Komunikat jest niemodalny."""
     awaria = logowanie.awaria_zapisu_logu()
     if awaria is None or uchwyty.get("ostrzezenie_logu_zamkniete"):
         return
     ostrzezenie = uchwyty.get("ostrzezenie_logu")
-    if isinstance(ostrzezenie, QMessageBox):
+    if isinstance(ostrzezenie, QMessageBox) and isValid(ostrzezenie):
         if ostrzezenie.parentWidget() is not okno:
             ostrzezenie.setParent(okno, ostrzezenie.windowFlags())
             ostrzezenie.show()
         return
     katalog, blad = awaria
+    plik_logu = logowanie.plik_logu_programu()
+    if plik_logu is None:
+        opis_logu = "Program nie zapisuje pliku logu nigdzie, więc ślad awarii jest tylko w oknie błędu."
+    else:
+        opis_logu = f"Plik logu programu zapisuje się teraz w: {plik_logu}"
     ostrzezenie = QMessageBox(
         QMessageBox.Icon.Warning,
         "Brak prawa zapisu do danych programu",
         f"Program nie może zapisywać do katalogu {katalog}.\n\n"
-        "Dziennik programu idzie tymczasowo do katalogu systemowego, więc ślad "
-        "awarii nie trafi do katalogu danych. Popraw uprawnienia do katalogu danych "
-        "i uruchom program ponownie.\n\n"
+        f"{opis_logu}\n\n"
+        "Popraw uprawnienia do katalogu danych i uruchom program ponownie.\n\n"
         f"Szczegóły: {blad}",
         parent=okno,
     )

@@ -62,7 +62,7 @@ def znajdz_katalog_logow() -> Path:
     # Zmienna wyznacza katalog logu także wtedy, gdy wskazanego pliku jeszcze
     # nie ma: instalator ustawia ją na miejsce przyszłego configu, a start bez
     # configu (pierwsze uruchomienie) ma zostawić ślad właśnie tam, nie w
-    # katalogu tymczasowym.
+    # katalogu zapasowym.
     wskazany = os.environ.get(core_config.ZMIENNA_SRODOWISKOWA_CONFIG)
     if wskazany:
         return Path(wskazany).parent / "dane" / "logi"
@@ -70,21 +70,45 @@ def znajdz_katalog_logow() -> Path:
     try:
         root = core_config.znajdz_katalog_glowny()
     except KonfiguracjaError:
-        return Path(tempfile.gettempdir()) / "eliczydlo-gui-logi"
+        return _katalog_zapasowy()
     return root / "dane" / "logi"
 
 
-#: Katalog zapasowy, gdy katalog logów nie daje się zapisać (brak prawa do `dane/`).
-_KATALOG_ZAPASOWY_NAZWA = "eliczydlo-gui-logi"
+#: Prefiks katalogu zapasowego. Katalog zakłada `tempfile.mkdtemp`, więc należy do tego konta
+#: i ma prawa 0700. Stała nazwa w `/tmp` pozwoliłaby innemu kontu założyć ją pierwszemu i
+#: podpiąć `gui.log` pod cudzy plik.
+_PREFIKS_KATALOGU_ZAPASOWEGO = "eliczydlo-gui-logi-"
+
+#: Katalog zapasowy na czas jednego uruchomienia: zakładany najwyżej raz, potem wspólny dla
+#: wszystkich wywołań startu. `None`, dopóki nikt go nie potrzebował.
+_katalog_zapasowy_uruchomienia: Path | None = None
 
 #: Ostatnia awaria zapisu do katalogu logów: (katalog, przyczyna) albo `None`, gdy log
 #: zapisuje się tam, gdzie miał. Okno pokazuje ją użytkownikowi.
 _awaria_zapisu: tuple[Path, OSError] | None = None
 
 
+def _katalog_zapasowy() -> Path:
+    """Katalog zapasowy tego uruchomienia (0700, należy do konta). Zakładany przy pierwszej potrzebie."""
+    global _katalog_zapasowy_uruchomienia
+    if _katalog_zapasowy_uruchomienia is None:
+        _katalog_zapasowy_uruchomienia = Path(
+            tempfile.mkdtemp(prefix=_PREFIKS_KATALOGU_ZAPASOWEGO)
+        )
+    return _katalog_zapasowy_uruchomienia
+
+
 def awaria_zapisu_logu() -> tuple[Path, OSError] | None:
     """Katalog logów, którego nie dało się zapisać, i przyczyna. `None`, gdy log zapisuje się normalnie."""
     return _awaria_zapisu
+
+
+def plik_logu_programu() -> Path | None:
+    """Ścieżka pliku logu, który aktualnie zapisuje program, albo `None`, gdy żaden handler nie działa."""
+    for handler in logging.getLogger().handlers:
+        if isinstance(handler, RotatingFileHandler) and Path(handler.baseFilename).name == _NAZWA_PLIKU_LOG:
+            return Path(handler.baseFilename)
+    return None
 
 
 def _zainstaluj_handler(katalog: Path) -> Path:
@@ -108,29 +132,33 @@ def _zainstaluj_handler(katalog: Path) -> Path:
     return sciezka
 
 
-def skonfiguruj_logowanie(katalog: Path | None = None) -> Path:
+def skonfiguruj_logowanie(katalog: Path | None = None) -> Path | None:
     """Instaluje `RotatingFileHandler` na loggerze `eliczydlo.gui` (i
     na root loggerze, żeby ostrzeżenia z modułów domenowych też trafiały
     do pliku, nie tylko na `stdout`, którego pod `pythonw` nie ma).
-    Zwraca ścieżkę do pliku log. Idempotentne — wywołanie drugi raz nie
-    dokłada drugiego handlera.
+    Zwraca ścieżkę do pliku log albo `None`, gdy nie da się zapisać nigdzie: wtedy
+    `awaria_zapisu_logu()` niesie przyczynę i start idzie dalej bez pliku log. Idempotentne:
+    wywołanie drugi raz nie dokłada drugiego handlera.
 
-    Gdy katalog logów nie daje się zapisać, log idzie do katalogu tymczasowego systemu,
-    a awaria zostaje w `awaria_zapisu_logu()`. Start nie może przez to paść przed pierwszym oknem."""
+    Gdy katalog logów nie daje się zapisać, log idzie do katalogu zapasowego tego konta
+    (`_katalog_zapasowy`). Start nie może przez to paść przed pierwszym oknem."""
     global _awaria_zapisu
 
     katalog = katalog or znajdz_katalog_logow()
     try:
         sciezka = _zainstaluj_handler(katalog)
     except OSError as blad:
-        zapasowy = Path(tempfile.gettempdir()) / _KATALOG_ZAPASOWY_NAZWA
-        sciezka = _zainstaluj_handler(zapasowy)
         poprzednio = _awaria_zapisu
         _awaria_zapisu = (katalog, blad)
+        try:
+            sciezka = _zainstaluj_handler(_katalog_zapasowy())
+        except OSError as blad_zapasowy:
+            _awaria_zapisu = (katalog, blad_zapasowy)
+            return None
         # Drugie wywołanie (z `gui.aplikacja`) trafia w tę samą awarię: ostrzeżenie idzie raz.
         if poprzednio is None or poprzednio[0] != katalog:
             logging.getLogger(LOGGER_NAZWA).warning(
-                "Brak prawa zapisu do %s (%s). Log zapisuje się w %s.", katalog, blad, sciezka
+                "Brak prawa zapisu do %s (%s). Plik logu programu zapisuje się w %s.", katalog, blad, sciezka
             )
         return sciezka
     _awaria_zapisu = None
@@ -186,7 +214,7 @@ def zainstaluj_excepthook(pokaz_okno_bledu=None) -> None:
     sys.excepthook = _hook
 
 
-def zainstaluj_wczesnie() -> Path:
+def zainstaluj_wczesnie() -> Path | None:
     """Log i `excepthook` bez okna, przed importem `gui.aplikacja`: jej moduły ciągną domenę i Qt,
     więc awaria ich importu musi już mieć ślad w `gui.log`. Okno błędu podłącza później
     `uruchom` przez `zainstaluj_excepthook`."""

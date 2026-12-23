@@ -74,7 +74,11 @@ def pokaz_blad_krytyczny(
     okno.setWindowTitle("Nieoczekiwany błąd")
     okno.setText(
         f"Wystąpił nieoczekiwany błąd: {typ.__name__}: {wartosc}\n\n"
-        f"Szczegóły zapisano w pliku log:\n{sciezka_log}"
+        + (
+            f"Szczegóły zapisano w pliku log:\n{sciezka_log}"
+            if sciezka_log is not None
+            else "Program nie ma gdzie zapisać pliku logu, więc szczegóły są tylko poniżej."
+        )
     )
     okno.setDetailedText("".join(traceback.format_exception(typ, wartosc, tb)))
     okno.setStandardButtons(QMessageBox.StandardButton.Ok)
