@@ -3475,7 +3475,7 @@ def _pozycje_zaleglosci(
             termin_tekst="",
             zrodlo="Terminarz",
             cel_nawigacji="",
-            naprawa="Uzupełnij brakujące dane okresu (profil podatkowy, ewidencje).",
+            naprawa="Uzupełnij brakujące dane okresu (profil podatkowy firmy albo kartoteka statusu VAT spółki, ewidencje).",
         )
         for n in wynik.nie_sprawdzono
 
@@ -4828,13 +4828,7 @@ def _pozycja_stawek(
 _PROG_OSTRZEZENIA_PROCENT = int(uslugi_zwolnienie_vat.PROG_OSTRZEZENIA * 100)
 _PROG_ALARMU_PROCENT = int(uslugi_zwolnienie_vat.PROG_ALARMU * 100)
 
-#: Warunek otwierający pozycje „przekroczony" i „utrata": suma licznika
-#: pochodzi z pełnego rejestru sprzedaży, a rejestr nie oznacza sprzedaży
-#: wyłączonych z limitu (art. 113 ust. 2: dostawy i usługi zwolnione z
-#: art. 43 ust. 1 oraz środki trwałe mogą sumę zawyżać). Dopóki podatnik
-#: nie potwierdzi w ewidencji, że tych wyłączeń u niego nie ma, teksty nie
-#: orzekają o utracie prawa wprost, a polecenie rejestracji jako czynny
-#: podatnik jest warunkowe.
+
 @dataclass(frozen=True)
 class _ZrodloStatusu:
     """Miejsce, w którym leży status VAT podmiotu, w tekstach pozycji. Firma ma profil podatkowy,
@@ -4842,21 +4836,24 @@ class _ZrodloStatusu:
 
     nazwa_zdanie: str
     nazwa_tytul: str
-    nazwa_naprawa: str
 
 
 _ZRODLO_STATUSU_FIRMY = _ZrodloStatusu(
     nazwa_zdanie="Profil podatkowy",
     nazwa_tytul="profil",
-    nazwa_naprawa="profilu podatkowym",
 )
 _ZRODLO_STATUSU_SPOLKI = _ZrodloStatusu(
     nazwa_zdanie="Kartoteka statusu VAT spółki",
     nazwa_tytul="kartoteka VAT spółki",
-    nazwa_naprawa="„Kartotece statusu VAT spółki”",
 )
 
-
+#: Warunek otwierający pozycje „przekroczony" i „utrata": suma licznika
+#: pochodzi z pełnego rejestru sprzedaży, a rejestr nie oznacza sprzedaży
+#: wyłączonych z limitu (art. 113 ust. 2: dostawy i usługi zwolnione z
+#: art. 43 ust. 1 oraz środki trwałe mogą sumę zawyżać). Dopóki podatnik
+#: nie potwierdzi w ewidencji, że tych wyłączeń u niego nie ma, teksty nie
+#: orzekają o utracie prawa wprost, a polecenie rejestracji jako czynny
+#: podatnik jest warunkowe.
 _WARUNEK_REJESTRU = (
     "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT "
     "(sprzedaż zwolniona z art. 43 ust. 1 i środki trwałe mogą sumę "
