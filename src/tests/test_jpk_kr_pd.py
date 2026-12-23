@@ -2017,7 +2017,7 @@ def test_druga_odpowiedz_nazywa_tylko_pole_ktore_jest_wypelnione(spolka_jpk):
     cfg, conn, okres_id = spolka_jpk
     kontekst = kontekst_testowy(_KONTEKST_TESTU)
     _dodaj_dekrety_testowe(conn, kontekst)
-    przychod = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00")
+    przychod = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
     koszt = _wpis_sprzed_0336(conn, okres_id, "koszt_podatkowy_spoza_ksiag", "123.00")
     ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
     uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=przychod, charakter="trwaly")
