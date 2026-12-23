@@ -1128,7 +1128,10 @@ def test_cli_import_uslug_odliczenie_dopisuje_date_zaplaty(cfg, tmp_path, monkey
     oznacz_podmiot(baza)
     oznacz_profil_vat(baza, status_vat="czynny")
     kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
-    wynik = _dodaj(cfg, baza, _IMPORT_10000, odliczenie="brak")
+    wynik = _dodaj_z_datami(
+        cfg, baza, wystawienia="2026-09-08", wykonania="2026-09-08", zaplaty="", numer="DA-ODL-1",
+        waluta="PLN", netto="10000.00", odliczenie="brak",
+    )
     dzien = baza.execute("SELECT data_obowiazku FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)).fetchone()[0]
     baza.close()
 
@@ -1162,7 +1165,10 @@ def test_polecenie_z_odmowy_wykonuje_sie_doslownie_w_innym_miesiacu(cfg, tmp_pat
     kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     pid = baza.execute("SELECT id FROM profil_podatkowy ORDER BY id").fetchone()[0]
     podatki_profil.ustaw_metode_kasowa(baza, profil_id=pid, metoda_kasowa=True)
-    wynik = _dodaj(cfg, baza, _IMPORT_10000, odliczenie="brak")
+    wynik = _dodaj_z_datami(
+        cfg, baza, wystawienia="2026-09-08", wykonania="2026-09-08", zaplaty="", numer="DA-ODL-1",
+        waluta="PLN", netto="10000.00", odliczenie="brak",
+    )
 
     with pytest.raises(VatJpkError) as blad:
         zakupy_zagraniczne.ustaw_odliczenie(
