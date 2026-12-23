@@ -26,6 +26,7 @@ from eliczydlo.core import db
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import stawki
+from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
@@ -205,6 +206,32 @@ def test_ostrzezenie_nieustalone_po_utracie_z_roku_poprzedniego(conn, tmp_path: 
     assert zwolnienie_vat.ostrzezenia_dla_faktury(cfg, conn, zw) == (
         "Nie wiadomo, czym firma była 1 stycznia 2026 r.: suma 2025 r. przekroczyła limit, a żaden profil nie "
         "obejmuje tego dnia. Sprawdź profil, zanim uznasz fakturę bez VAT za poprawną.",
+    )
+
+
+def test_ostrzezenie_nieustalone_po_utracie_spolka_wskazuje_kartoteke(conn, tmp_path: Path):
+    # Ten sam przypadek co wyżej dla spółki: spółka nie ma profilu podatkowego, więc zdanie mówi o wpisie kartoteki
+    # statusu VAT spółki i nie wspomina o profilu.
+    _sprzedaz(conn, "23", "250000.00", numer="FV/2025/1", data="2025-06-01")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2025, 1, 1), status_vat="czynny", forma_prawna="sp_zoo")
+    zw = _faktura_do_ostrzezenia(date(2026, 3, 5), "100.00")
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(cfg, conn, zw)
+    assert ostrzezenia == (
+        "Nie wiadomo, czym firma była 1 stycznia 2026 r.: suma 2025 r. przekroczyła limit, a żaden wpis kartoteki "
+        "statusu VAT spółki nie obejmuje tego dnia. Sprawdź „Kartotekę statusu VAT spółki”, zanim uznasz fakturę "
+        "bez VAT za poprawną.",
+    )
+    assert "profil" not in ostrzezenia[0]
+
+
+def test_ostrzezenie_nieustalony_w_dniu_spolka_wskazuje_kartoteke(conn, tmp_path: Path):
+    # Spółka bez wpisu kartoteki na 5.09.2026. Zbycie 241 000,00 zł z 1.09 przekracza limit, więc status jest nieustalony.
+    _zw_113(conn, numer="FV/2026/1", data="2026-09-01", netto="241000.00")
+    cfg = _cfg(tmp_path, status_vat="czynny", forma_prawna="sp_zoo")
+    zw = _faktura_do_ostrzezenia(date(2026, 9, 5), "100.00")
+    assert zwolnienie_vat.ostrzezenia_dla_faktury(cfg, conn, zw) == (
+        "Nie wiadomo, czym firma była w dniu 2026-09-05: wpis kartoteki statusu VAT spółki tego dnia nie obejmuje, "
+        "a w konfiguracji jest status „czynny”. Sprawdź „Kartotekę statusu VAT spółki” przed wystawieniem faktury bez VAT.",
     )
 
 
@@ -1166,6 +1193,23 @@ def test_faktura_w_dniu_utraty_z_profil_czynny_od_tego_dnia_ma_ostrzezenie_o_vat
     assert odmowa is not None
     assert "zaczyna VAT od tego samego dnia" in odmowa
     assert "PRZED dniem utraty" in odmowa
+
+
+def test_odmowa_zw_spolki_w_dniu_utraty_wskazuje_kartoteke_a_nie_profil(conn, tmp_path: Path):
+    # Kartoteka spółki: zwolniona do 14.09.2026, czynna od 15.09 (dzień utraty). Odmowa mówi o wpisie kartoteki.
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2026, 1, 1), status_vat="zwolniony", podstawa="zwolnienie z art. 113"
+    )
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2026, 9, 15), status_vat="czynny", podstawa="VAT-R przed utratą"
+    )
+    _sprzedaz_przed_i_po_15_wrzesnia(conn)
+    odmowa = zwolnienie_vat.odmowa_zw_po_przekroczeniu(
+        _cfg(tmp_path, forma_prawna="sp_zoo"), conn, _faktura_do_ostrzezenia(date(2026, 9, 15), "1000.00")
+    )
+    assert odmowa is not None
+    assert "wpis kartoteki statusu VAT spółki zaczyna VAT od tego samego dnia" in odmowa
+    assert "profil" not in odmowa
 
 
 def test_utrata_bez_profilu_na_dzien_przekroczenia_czyta_pozniejsza_rejestracje(

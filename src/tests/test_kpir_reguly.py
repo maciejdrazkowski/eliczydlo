@@ -445,9 +445,9 @@ def test_zaksieguj_zakup_bez_progu_w_configu_nie_proponuje(conn, tmp_path):
     [
         (
             "3",
-            "Propozycje regł są wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą całkowitą bez cudzysłowu",
+            "Propozycje reguł są wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą całkowitą bez cudzysłowu",
         ),
-        (0, "Propozycje regł są wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą dodatnią"),
+        (0, "Propozycje reguł są wyłączone, bo config.toml [kpir] prog_reguly_zakupu ma być liczbą dodatnią"),
     ],
 )
 def test_zaksieguj_zakup_z_blednym_progiem_zapisuje_i_mowi_o_configu(conn, cfg, prog, poczatek_tresci_odmowy):
