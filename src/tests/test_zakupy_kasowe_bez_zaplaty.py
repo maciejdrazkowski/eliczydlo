@@ -632,7 +632,7 @@ def test_zmiana_na_pelne_bez_wiersza_rejestru_odmawia_komunikatem_o_braku_wiersz
 
     assert blad.value.kod == _KOD
     assert "Tego zakupu nie ma w rejestrze VAT" in str(blad.value)
-    assert "Należny wykaż" in str(blad.value)
+    assert "należny wykaż na czas w rozliczeniu za 2027-02" in str(blad.value)
     assert "Dotychczasowy wpis zostaje bez zmian" not in str(blad.value)
     assert _liczniki(conn) == przed
 
@@ -1184,7 +1184,7 @@ def test_odliczenie_juz_wziete_data_w_pozniejszym_kwartale_nadpisuje_jak_wnt(cfg
 
 def test_zaplata_przesuwajaca_dzien_obowiazku_w_druga_strone_odmawia(cfg, conn):
     # Zapłata 10.02.2027 przed wykonaniem 15.02.2027 ustawia dzień obowiązku na 10.02. Późniejsza zapłata 20.02 cofa go do
-    # 15.02: to też przesunięcie okresu, więc odmowa, a nic się nie zapisuje.
+    # 15.02: to też przesunięcie dnia obowiązku, więc odmowa, a nic się nie zapisuje.
     _metoda_kasowa(conn, False)
     wynik = _zakup(cfg, conn, odliczenie="brak", data_zaplaty="2027-02-10")
     przed = _liczniki(conn)
