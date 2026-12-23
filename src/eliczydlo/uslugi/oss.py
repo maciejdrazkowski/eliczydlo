@@ -590,9 +590,9 @@ def zarejestruj_ioss(
         if data_zgloszenia >= OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS and _zwolnienie_art_113(conn, data_zgloszenia):
             raise OssError(
                 "Od 1.01.2027 procedura importu IOSS nie przysługuje podatnikowi zwolnionemu z VAT z art. 113 ust. 1 "
-                "i 9 ustawy o VAT (art. 138b ust. 1a). Profil VAT ma w tym dniu status „zwolniony” albo „niezarejestrowany” "
+                "i 9 ustawy o VAT (art. 138b ust. 1a). Zapisany status VAT to w tym dniu „zwolniony” albo „niezarejestrowany” "
                 "(brak VAT-R przy zwolnieniu), więc zgłoszenie odmawiam. Jeśli podatnik jest czynnym podatnikiem VAT, złóż VAT-R "
-                "i ustaw w profilu status „czynny”. W innym przypadku popraw status w profilu zgodnie z faktami.",
+                "i ustaw status „czynny” (firma w profilu, spółka w kartotece statusu VAT). W innym przypadku popraw status zgodnie z faktami.",
                 kod="ioss.zwolnienie_art_113",
             )
         conn.execute(
@@ -833,7 +833,7 @@ def zapisz_zestawienie_ioss(
             _zwolnienie_art_113(conn, poczatek) or _zwolnienie_art_113(conn, koniec_miesiaca(rok, miesiac))
         ):
             raise OssError(
-                f"Za {miesiac:02d}.{rok} profil VAT ma status „zwolniony” albo „niezarejestrowany”: od 1.01.2027 procedura importu IOSS nie "
+                f"Za {miesiac:02d}.{rok} zapisany status VAT to „zwolniony” albo „niezarejestrowany”: od 1.01.2027 procedura importu IOSS nie "
                 "przysługuje takiemu podatnikowi (art. 138b ust. 1a ustawy o VAT), więc wpisu sprzedaży nie zapisuję.",
                 kod="ioss.zwolnienie_art_113",
             )

@@ -547,7 +547,7 @@ def _wymagaj_czynnego_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: da
         raise NieprawidloweDaneError(
             f"{czynnosc} na {dzien.isoformat()} wymaga statusu czynnego VAT, a firma ma status {status}. "
             "Podatnik zwolniony z art. 113 nie dokonuje WDT, a program nie liczy progu WNT dla zwolnionego, "
-            "więc tego zapisu nie przyjmuje. Zmień profil VAT na dzień zdarzenia, jeśli status się zmienił.",
+            "więc tego zapisu nie przyjmuje. Jeśli status się zmienił, popraw go na dzień zdarzenia (firma w profilu, spółka w kartotece statusu VAT).",
             kod="rejestr_vat.przemieszczenie",
         )
 
