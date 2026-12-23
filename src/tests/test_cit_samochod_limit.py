@@ -1128,7 +1128,7 @@ def test_wpis_z_inna_podstawa_na_dekrecie_odpisu_trzeba_usunac_zanim_dopisze_sie
     assert zdanie is not None
     assert f"`cit roznica usun --id {wpis_id}`" in zdanie
     assert "--kwota 1250,00 --dekret " in zdanie
-    assert "wpisz ponownie bez numeru dekretu" in zdanie
+    assert "ponownie bez numeru dekretu" in zdanie
     assert _liczba_roznic(conn) == 1
     # Po usunięciu polecenie z zdania przechodzi, a inny tytuł bez numeru dekretu też wchodzi.
     uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usuniecie"), roznica_id=wpis_id)
@@ -1174,8 +1174,8 @@ def test_zamkniety_okres_z_limitem_rownym_naleznej_nie_kaze_korygowac(spolka, tm
 
 
 def test_zamkniety_okres_z_innym_tytulem_200_przy_naleznym_1250_brakuje_limitu_i_wymienia_wpis(spolka, tmp_path) -> None:
-    # Ręczny nkup 200 zł z innym tytułem na dekrecie odpisu, potem zamknięcie. Należne 1 250 zł, z limitu jest 0 zł:
-    # brakuje 1 250 zł (nie 1 050 zł). Wpis 200 zł tylko do sprawdzenia, bez poleceń dla okresu zamkniętego.
+    # Ręczny nkup 200 zł z innym tytułem na dekrecie odpisu, potem zamknięcie. Należne 1 250 zł. Jeżeli 200 zł to ten sam
+    # limit, brakuje 1 050 zł; jeśli to inny koszt, z limitu brakuje 1 250 zł. Bez poleceń, bo okres jest zamknięty.
     conn, okres_id = spolka
     srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
     _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
@@ -1188,15 +1188,17 @@ def test_zamkniety_okres_z_innym_tytulem_200_przy_naleznym_1250_brakuje_limitu_i
     zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
     assert zdanie is not None
     assert "Według napędu z limitu powinno być 1250,00 zł, a w ewidencji z limitu jest 0,00 zł: brakuje 1250,00 zł." in zdanie
-    assert "1050" not in zdanie
-    assert f"Wpis z innym tytułem 200,00 zł (wiersz {wpis_id}) wymień do sprawdzenia" in zdanie
+    assert "Według napędu z limitu powinno być 1250,00 zł." in zdanie
+    assert f"z innego tytułu 200,00 zł (wiersz nr {wpis_id})" in zdanie
+    assert "Jeżeli to ten sam limit zapisany innymi słowami, z limitu jest 200,00 zł: brakuje 1050,00 zł." in zdanie
+    assert "Jeżeli to inny koszt, z limitu jest 0,00 zł: brakuje 1250,00 zł." in zdanie
     assert "Różnicę poprawia się poza programem" in zdanie
     assert "`cit roznica" not in zdanie
     assert _liczba_roznic(conn) == 1
 
 
-def test_zamkniety_okres_z_innym_tytulem_rownym_naleznej_nie_wymaga_korekty_cit8(spolka, tmp_path) -> None:
-    # Inny tytuł 1 250 zł na dekrecie odpisu to dokładnie należne: kwota już jest w ewidencji, więc CIT-8 się nie zmienia.
+def test_zamkniety_okres_z_innym_tytulem_rownym_naleznej_pokazuje_obie_drogi(spolka, tmp_path) -> None:
+    # Inny tytuł 1 250 zł równa się należnej. Jeśli to ten sam limit, ewidencja jest dobra; jeśli inny koszt, z limitu brakuje 1 250 zł.
     conn, okres_id = spolka
     srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
     _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
@@ -1207,9 +1209,9 @@ def test_zamkniety_okres_z_innym_tytulem_rownym_naleznej_nie_wymaga_korekty_cit8
 
     zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
     assert zdanie is not None
-    assert "wymień do sprawdzenia" in zdanie
-    assert "CIT-8" not in zdanie
-    assert "Różnicę poprawia się poza programem" not in zdanie
+    assert "z limitu jest 1250,00 zł: zgadza się." in zdanie
+    assert "Jeżeli to inny koszt, z limitu jest 0,00 zł: brakuje 1250,00 zł." in zdanie
+    assert "CIT-8" in zdanie
 
 
 def test_zamkniety_okres_naleznie_zero_przy_wpisie_z_limitu_pokazuje_nadwyzke(spolka, tmp_path) -> None:
@@ -1228,8 +1230,9 @@ def test_zamkniety_okres_naleznie_zero_przy_wpisie_z_limitu_pokazuje_nadwyzke(sp
     assert "Różnicę poprawia się poza programem" in zdanie
 
 
-def test_otwarty_okres_inny_tytul_rowny_naleznej_tylko_do_sprawdzenia(spolka, tmp_path) -> None:
-    # Ten sam przypadek co zamknięty okres, ale otwarty: inny tytuł 1 250 zł równa się należnej, więc nic się nie usuwa.
+def test_otwarty_okres_inny_tytul_rowny_naleznej_pokazuje_obie_drogi(spolka, tmp_path) -> None:
+    # Inny tytuł 1 250 zł równa się należnej. Ten sam limit: nic nie zmieniaj. Inny koszt: usuń wpis, wpisz go bez numeru
+    # dekretu, a limit dopisz z numerem.
     conn, okres_id = spolka
     srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
     _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
@@ -1240,9 +1243,13 @@ def test_otwarty_okres_inny_tytul_rowny_naleznej_tylko_do_sprawdzenia(spolka, tm
 
     zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
     assert zdanie is not None
-    assert f"(wiersz {wpis_id})" in zdanie
-    assert "wymień do sprawdzenia" in zdanie
-    assert "`cit roznica" not in zdanie
+    assert f"z innego tytułu 1250,00 zł (wiersz nr {wpis_id})" in zdanie
+    assert "Jeżeli to ten sam limit zapisany innymi słowami w kwocie 1250,00 zł, nic nie zmieniaj." in zdanie
+    assert (
+        f"Jeżeli to inny koszt, usuń je poleceniami `cit roznica usun --id {wpis_id}`, wpisz inny koszt 1250,00 zł "
+        "ponownie bez numeru dekretu, potem dopisz 1250,00 zł z limitu:"
+    ) in zdanie
+    assert "--kwota 1250,00 --dekret " in zdanie
     assert _liczba_roznic(conn) == 1
 
 
@@ -1260,7 +1267,7 @@ def test_otwarty_okres_naleznie_zero_przy_wpisie_z_limitu_tylko_usuwa(spolka, tm
     assert f"`cit roznica usun --id {wpis_id}`" in zdanie
     assert "Według napędu nkup za ten miesiąc wynosi zero." in zdanie
     assert "`cit roznica dodaj" not in zdanie
-    assert "W oknie i na stronie: usuń korektę nr " in zdanie
+    assert "W oknie i na stronie: usuń wiersz nr " in zdanie
 
 
 def test_ponowny_zapis_napedu_po_poprawce_usun_dodaj_nic_nie_zglasza(spolka, tmp_path) -> None:
@@ -1313,6 +1320,203 @@ def test_limit_przy_innym_tytule_na_dekrecie_mowi_usun_wpisz_bez_numeru_i_dopisz
     with pytest.raises(NieprawidloweDaneError) as blad:
         _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=dekret_id)
     assert blad.value.kod == "cit.roznica"
-    assert f"`cit roznica usun --id {wpis_id}`" in str(blad.value)
-    assert "a potem dopisz limit z numerem dekretu" in str(blad.value)
+    assert f"Jeżeli wiersz nr {wpis_id} to ten sam limit zapisany innymi słowami, usuń go (`cit roznica usun --id {wpis_id}`) i wpisz limit tylko raz, z numerem dekretu." in str(blad.value)
+    assert "Jeżeli to inny koszt, po usunięciu" in str(blad.value)
+    assert "ponownie bez numeru dekretu" in str(blad.value)
     assert _liczba_roznic(conn) == 1
+
+
+def _wpis_bez_kontroli_dekretu(
+    conn: sqlite3.Connection, *, okres_id: int, dekret_id: int, kwota: str, podstawa: str, data: str = "2027-02-28"
+) -> int:
+    """Nkup na dekrecie odpisu zapisany wprost. `uslugi.cit.zapisz_roznice` nie sprawdza dekretu, więc test odtwarza stan
+    sprzed blokady drugiego nkup, który zostawiała wcześniejsza wersja programu."""
+    uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("nkup na dekrecie bez kontroli"),
+        okres_id=okres_id,
+        data_ujecia=date.fromisoformat(data),
+        rodzaj="nkup",
+        kwota=Decimal(kwota),
+        opis="Nkup na dekrecie odpisu",
+        podstawa_prawna=podstawa,
+        dekret_id=dekret_id,
+    )
+    return conn.execute("SELECT MAX(id) FROM roznica_podatkowa").fetchone()[0]
+
+
+@pytest.mark.parametrize(
+    ("kwota_limitu", "kwota_innego", "tekst_limitu", "tekst_innego"),
+    [("500", "1250", "500,00", "1250,00"), ("1000", "250", "1000,00", "250,00")],
+)
+def test_otwarty_okres_limit_i_inny_tytul_podaje_osobno_obie_kwoty(
+    spolka, kwota_limitu: str, kwota_innego: str, tekst_limitu: str, tekst_innego: str
+) -> None:
+    # Ręcznie: 300 000 zł, 20 %: rata 5 000,00 zł. Elektryczny, limit 225 000 zł: udział 0,75, koszt 3 750,00 zł, nkup 1 250,00 zł.
+    # Na dekrecie są dwa wpisy: z limitu i z innego tytułu. Żadna suma nie daje należnej, więc zdanie rozdziela oba.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    limit_id = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota=kwota_limitu, podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    inne_id = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota=kwota_innego, podstawa=_PODSTAWA_INNA
+    )
+
+    zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    assert zdanie is not None
+    assert f"z limitu {tekst_limitu} zł (wiersz nr {limit_id}), z innego tytułu {tekst_innego} zł (wiersz nr {inne_id})" in zdanie
+    assert "Według napędu z limitu powinno być 1250,00 zł." in zdanie
+    assert (
+        f"Jeżeli to ten sam limit zapisany innymi słowami, usuń je poleceniami `cit roznica usun --id {limit_id}`, "
+        f"`cit roznica usun --id {inne_id}`, potem dopisz 1250,00 zł z limitu:"
+    ) in zdanie
+    assert (
+        f"Jeżeli to inny koszt, usuń je poleceniami `cit roznica usun --id {limit_id}`, "
+        f"`cit roznica usun --id {inne_id}`, wpisz inny koszt {tekst_innego} zł ponownie bez numeru dekretu, "
+        "potem dopisz 1250,00 zł z limitu:"
+    ) in zdanie
+    assert "--kwota 1250,00 --dekret " in zdanie
+    assert _liczba_roznic(conn) == 2
+
+
+@pytest.mark.parametrize(
+    ("kwota_limitu", "kwota_innego", "tekst_limitu", "tekst_innego", "suma", "zdanie_sumy", "zdanie_limitu"),
+    [
+        # 500 + 1 250 = 1 750 przy należnej 1 250: za dużo o 500. Sam limit 500: brakuje 750.
+        ("500", "1250", "500,00", "1250,00", "1750,00", "jest o 500,00 zł za dużo", "brakuje 750,00 zł"),
+        # 1 000 + 250 = 1 250 przy należnej 1 250: zgadza się. Sam limit 1 000: brakuje 250.
+        ("1000", "250", "1000,00", "250,00", "1250,00", "zgadza się", "brakuje 250,00 zł"),
+        # 1 250 + 200 = 1 450 przy należnej 1 250: za dużo o 200. Sam limit 1 250: zgadza się.
+        ("1250", "200", "1250,00", "200,00", "1450,00", "jest o 200,00 zł za dużo", "zgadza się"),
+    ],
+)
+def test_zamkniety_okres_limit_i_inny_tytul_pokazuje_obie_drogi(
+    spolka,
+    kwota_limitu: str,
+    kwota_innego: str,
+    tekst_limitu: str,
+    tekst_innego: str,
+    suma: str,
+    zdanie_sumy: str,
+    zdanie_limitu: str,
+) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota=kwota_limitu, podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    inne_id = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota=kwota_innego, podstawa=_PODSTAWA_INNA
+    )
+    _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+
+    zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    assert zdanie is not None
+    assert f"Sprawdź wiersz nr {inne_id}." in zdanie
+    assert f"Jeżeli to ten sam limit zapisany innymi słowami, z limitu jest {suma} zł: {zdanie_sumy}." in zdanie
+    assert f"Jeżeli to inny koszt, z limitu jest {tekst_limitu} zł: {zdanie_limitu}." in zdanie
+    assert "Różnicę poprawia się poza programem" in zdanie
+    assert "CIT-8" in zdanie
+    assert _liczba_roznic(conn) == 2
+
+
+def test_otwarty_okres_limit_rowny_naleznej_inny_tytul_tylko_do_sprawdzenia(spolka) -> None:
+    # Limit 1 250 zł już jest w kwocie należnej, obok wpis z innym tytułem 200 zł. Jeżeli 200 zł to ten sam limit zapisany
+    # innymi słowami, trzeba go usunąć. Jeżeli to inny koszt, zostaje: dochód 1 250 + 200 jest poprawny.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    limit_id = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota="1250", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
+    )
+    inne_id = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=dekret_id, kwota="200", podstawa=_PODSTAWA_INNA
+    )
+
+    zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    assert zdanie is not None
+    assert f"z limitu 1250,00 zł (wiersz nr {limit_id}), z innego tytułu 200,00 zł (wiersz nr {inne_id})" in zdanie
+    assert f"Sprawdź wiersz nr {inne_id}." in zdanie
+    assert (
+        f"Jeżeli to ten sam limit zapisany innymi słowami, usuń je poleceniami `cit roznica usun --id {inne_id}`. "
+        "Jeżeli to inny koszt, nic nie zmieniaj."
+    ) in zdanie
+    assert "`cit roznica dodaj" not in zdanie
+    assert _liczba_roznic(conn) == 2
+
+
+def test_naleznie_zero_z_innym_tytulem_w_okresie_otwartym_pyta_czy_to_limit(spolka) -> None:
+    # Odpis 200 000 zł: rata 3 333,33 zł, elektryczny z limitem 225 000 zł, więc należne 0,00 zł. Wpis z innym tytułem 200 zł.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    inne_id = _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="200", podstawa=_PODSTAWA_INNA
+    )
+
+    zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    assert zdanie is not None
+    assert "Według napędu z limitu powinno być 0,00 zł." in zdanie
+    assert f"z limitu 0,00 zł, z innego tytułu 200,00 zł (wiersz nr {inne_id})" in zdanie
+    assert (
+        f"Jeżeli to ten sam limit zapisany innymi słowami, usuń je poleceniami `cit roznica usun --id {inne_id}`. "
+        "Jeżeli to inny koszt, nic nie zmieniaj."
+    ) in zdanie
+    assert "`cit roznica dodaj" not in zdanie
+    assert _liczba_roznic(conn) == 1
+
+
+def test_naleznie_zero_z_innym_tytulem_w_okresie_zamknietym_pokazuje_obie_drogi(spolka) -> None:
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="200", podstawa=_PODSTAWA_INNA
+    )
+    _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+
+    zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
+
+    assert zdanie is not None
+    assert "Jeżeli to ten sam limit zapisany innymi słowami, z limitu jest 200,00 zł: jest o 200,00 zł za dużo." in zdanie
+    assert "Jeżeli to inny koszt, z limitu jest 0,00 zł: zgadza się." in zdanie
+    assert "Różnicę poprawia się poza programem" in zdanie
+
+
+def test_miesiac_bez_reguly_z_samym_innym_tytulem_zostaje_na_liscie(spolka_2025) -> None:
+    # Odpis listopada 2025 bez napędu, na dekrecie tylko nkup z innym tytułem 200 zł. Za 2025 program nie ma limitu, więc
+    # miesiąc ma trafić na listę. Odpis grudnia 2025 ma wpis z limitem 100 zł: ten miesiąc na listę nie trafia.
+    conn, _, okres_2025, _ = spolka_2025
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=_ZAKUP_2025)
+    _odpis_przed_napedem(conn, srodek_id, "2025-11")
+    _odpis_przed_napedem(conn, srodek_id, "2025-12")
+    dekret_listopad = conn.execute(
+        "SELECT dekret_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? AND miesiac = ?", (srodek_id, "2025-11")
+    ).fetchone()[0]
+    dekret_grudzien = conn.execute(
+        "SELECT dekret_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? AND miesiac = ?", (srodek_id, "2025-12")
+    ).fetchone()[0]
+    _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_2025, dekret_id=dekret_listopad, kwota="200", podstawa=_PODSTAWA_INNA, data="2025-11-30"
+    )
+    _wpis_bez_kontroli_dekretu(
+        conn, okres_id=okres_2025, dekret_id=dekret_grudzien, kwota="100", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU,
+        data="2025-12-31",
+    )
+
+    zdanie = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+
+    assert zdanie is not None
+    assert "Za 2025-11 program nie ma limitu samochodu osobowego" in zdanie
+    assert "2025-12" not in zdanie
+    assert _dane_po_ostatniego_ustawienia(conn)["miesiace_bez_reguly"] == ["2025-11"]

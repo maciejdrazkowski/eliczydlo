@@ -13559,7 +13559,7 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         choices=["a", "b", "c", "nie_osobowy"],
         default=None,
         help=(
-            "dla samochodu osobowego: lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT; "
+            "dla samochodu osobowego: lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT (JDG) albo art. 16 ust. 1 pkt 4 ustawy o CIT (spółka); "
             "nie_osobowy: elektryczny z KŚT 745, który osobowym nie jest"
         ),
     )
@@ -13672,7 +13672,7 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         choices=["a", "b", "c", "nie_osobowy"],
         default=None,
         help=(
-            "dla samochodu osobowego przyjętego bez kategorii: lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT; "
+            "dla samochodu osobowego przyjętego bez kategorii: lit. a, b albo c art. 23 ust. 1 pkt 4 ustawy o PIT (JDG) albo art. 16 ust. 1 pkt 4 ustawy o CIT (spółka); "
             "nie_osobowy: KŚT 745 bez odpowiedzi, który nie jest samochodem osobowym; "
             "zapisanej odpowiedzi nie zmienia, a tę samą wartość przyjmuje bez błędu"
         ),

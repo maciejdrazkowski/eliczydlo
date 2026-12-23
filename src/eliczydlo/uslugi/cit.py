@@ -313,18 +313,20 @@ def sprawdz_dekret_reczny(
     # Zdanie zależy od tego, co już jest na dekrecie i czym jest nowy wpis, bo dwa różne błędy wymagają innej kolejności.
     if podstawa_istniejacego == ksiegi_model.PODSTAWA_NKUP_LIMIT_ODPISU:
         zdanie = (
-            f"{poczatek} z limitu odpisu (wiersz {id_roznicy}, {kwota} zł). "
+            f"{poczatek} z limitu odpisu (wiersz nr {id_roznicy}, {kwota} zł). "
             "Limitu nie wpisuj drugi raz. Koszt z innego tytułu wpisz bez numeru dekretu."
         )
     elif podstawa_prawna == ksiegi_model.PODSTAWA_NKUP_LIMIT_ODPISU:
         zdanie = (
-            f"{poczatek} z innym tytułem (wiersz {id_roznicy}, {kwota} zł). Limit z numerem dekretu wpisz w tej "
-            f"kolejności: usuń wiersz {id_roznicy} (`cit roznica usun --id {id_roznicy}`), wpisz ten koszt ponownie "
-            "bez numeru dekretu, a potem dopisz limit z numerem dekretu."
+            f"{poczatek} z innym tytułem (wiersz nr {id_roznicy}, {kwota} zł). "
+            f"Jeżeli wiersz nr {id_roznicy} to ten sam limit zapisany innymi słowami, usuń go "
+            f"(`cit roznica usun --id {id_roznicy}`) i wpisz limit tylko raz, z numerem dekretu. "
+            f"Jeżeli to inny koszt, po usunięciu (`cit roznica usun --id {id_roznicy}`) wpisz go ponownie bez numeru "
+            "dekretu, a limit z numerem dekretu dopisz po nim."
         )
     else:
         zdanie = (
-            f"{poczatek} z innym tytułem (wiersz {id_roznicy}, {kwota} zł). "
+            f"{poczatek} z innym tytułem (wiersz nr {id_roznicy}, {kwota} zł). "
             "Kolejny koszt z innego tytułu wpisz bez numeru dekretu."
         )
     raise NieprawidloweDaneError(zdanie, kod="cit.roznica")

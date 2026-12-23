@@ -103,7 +103,8 @@ def _sprawdz_kategorie_samochodu(kst: str, kategoria: str | None) -> None:
         )
     if not kst_slownik.jest_samochod_osobowy(kst, kategoria):
         raise NieprawidloweDaneError(
-            "Kategoria z art. 23 ust. 1 pkt 4 dotyczy wyłącznie samochodu osobowego (KŚT 741 albo elektryczny 745).",
+            "Kategoria z art. 23 ust. 1 pkt 4 ustawy o PIT (JDG) albo art. 16 ust. 1 pkt 4 ustawy o CIT (spółka) "
+            "dotyczy wyłącznie samochodu osobowego (KŚT 741 albo elektryczny 745).",
             kod="kpir.kategoria_nie_samochod_osobowy",
         )
 

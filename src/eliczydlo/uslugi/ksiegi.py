@@ -1503,12 +1503,6 @@ class _OdpisPonadLimit:
     def wszystkie(self) -> tuple[tuple[int, Decimal], ...]:
         return self.wpisane + self.inne
 
-    @property
-    def zgodny(self) -> bool:
-        """Czy któraś z sum na dekrecie (limit albo inny tytuł) równa się należnej kwocie. Wtedy niczego nie korygujemy."""
-        z_limitu = sum((kwota for _, kwota in self.wpisane), Decimal("0"))
-        return z_limitu == self.nkup or (bool(self.inne) and sum((kwota for _, kwota in self.inne), Decimal("0")) == self.nkup)
-
 
 @dataclass(frozen=True)
 class _PrzegladOdpisow:
@@ -1581,7 +1575,7 @@ def _przeglad_odpisow(
     Liczy tymi samymi funkcjami co zaksięgowanie odpisu, z napędu i emisji z polecenia (zapis jeszcze nie
     nastąpił; plan i daty nie zależą od napędu). Porównuje nadwyżkę z sumą nkup z limitu już zapisanych na dekrecie
     odpisu: miesiąc, w którym obie są równe, pomija się, a inną sumę (także zerową przy innym napędzie) wymienia z
-    wpisami do poprawienia. Wpis z innym tytułem na tym dekrecie nie pozwala pominąć miesiąca, bo trzeba go sprawdzić. Miesiąc bez reguły nie dostaje kwoty ani polecenia: program nie ma limitu za ten dzień, a gdy na dekrecie już jest nkup, miesiąc nie idzie też na listę bez reguły.
+    wpisami do poprawienia. Wpis z innym tytułem na tym dekrecie nie pozwala pominąć miesiąca, bo trzeba go sprawdzić. Miesiąc bez reguły nie dostaje kwoty ani polecenia: program nie ma limitu za ten dzień, a gdy na dekrecie już jest wpis z limitem, miesiąc nie idzie też na listę bez reguły.
     Miesiąc w kartotece CIT w ryczałcie też pomija się: nkup nie zmienia tam podatku. Odpisy bez dekretu (KPiR) nie
     mają czego wiązać z nkup, więc tu ich nie ma."""
     conn.row_factory = sqlite3.Row
@@ -1616,8 +1610,9 @@ def _przeglad_odpisow(
         wpisane = tuple(wpisane_lista)
         inne = tuple(inne_lista)
         if not rejestr_regul.obowiazuje_klucz(klucz, dzien):
-            # Nkup już zapisany na dekrecie zostaje bez komunikatu: nie ma limitu, którym program mógłby go sprawdzić.
-            if not wpisane and not inne:
+            # Wpis z limitem na dekrecie zostaje bez komunikatu: limit nie ma reguły, którą program mógłby sprawdzić.
+            # Sam wpis z innym tytułem nie jest limitem, więc miesiąc trafia na listę.
+            if not wpisane:
                 bez_reguly.append(miesiac)
             continue
         nadwyzka = _nadwyzka_odpisu(
@@ -1664,24 +1659,99 @@ def _polecenie_nkupu_odpisu(o: _OdpisPonadLimit, srodek_trwaly_id: int, kwota: D
     )
 
 
-def _zdanie_zgodnego_inny_tytul(o: _OdpisPonadLimit) -> str:
-    """Zdanie dla odpisu, w którym jedna z sum na dekrecie już równa się należnej kwocie. Niczego się nie koryguje, a wpis
-    z innym tytułem tylko wymienia do sprawdzenia, bo program nie wie, czy to ten sam koszt."""
-    ids = ", ".join(str(id_roznicy) for id_roznicy, _ in o.inne)
-    suma = sum((kwota for _, kwota in o.inne), Decimal("0"))
-    return (
-        f"Za {o.miesiac} na dekrecie odpisu jest nkup z innym tytułem {formatuj_kwote(suma)} zł (wiersz {ids}), "
-        f"a według napędu z limitu powinno być {formatuj_kwote(o.nkup)} zł. Jedna z tych kwot już zgadza się z napędem, "
-        "więc niczego nie korygujesz. Wpis z innym tytułem wymień do sprawdzenia: czy to ten sam koszt, czy inny."
+def _wiersz(ids: list[int]) -> str:
+    """Numer wiersza ewidencji różnic: ten sam, który okno pokazuje w kolumnie „Nr” i który polecenie przyjmuje jako `--id`."""
+    return ("wiersz nr " if len(ids) == 1 else "wiersze nr ") + ", ".join(str(i) for i in ids)
+
+
+def _usun_polecenia(ids: list[int]) -> str:
+    return ", ".join(f"`cit roznica usun --id {i}`" for i in ids)
+
+
+def _ile(roznica: Decimal) -> str:
+    """Różnica między należną kwotą a sumą w ewidencji, słowami: brakuje, za dużo albo zgadza się."""
+    if roznica > 0:
+        return f"brakuje {formatuj_kwote(roznica)} zł"
+    if roznica < 0:
+        return f"jest o {formatuj_kwote(-roznica)} zł za dużo"
+    return "zgadza się"
+
+
+def _opis_dekretu(o: _OdpisPonadLimit) -> str:
+    """Co stoi na dekrecie odpisu, osobno z limitu i z innego tytułu, z numerami wierszy."""
+    z_limitu = sum((kwota for _, kwota in o.wpisane), Decimal("0"))
+    z_innego = sum((kwota for _, kwota in o.inne), Decimal("0"))
+    limit = f"z limitu {formatuj_kwote(z_limitu)} zł"
+    if o.wpisane:
+        limit += f" ({_wiersz([i for i, _ in o.wpisane])})"
+    inny = f"z innego tytułu {formatuj_kwote(z_innego)} zł"
+    if o.inne:
+        inny += f" ({_wiersz([i for i, _ in o.inne])})"
+    return f"{limit}, {inny}"
+
+
+def _zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id: int, o: _OdpisPonadLimit) -> str:
+    """Odpis w okresie otwartym, na dekrecie którego jest nkup z innym tytułem. Dekret odpisu przyjmuje jeden nkup, więc
+    każda droga zaczyna się od usunięcia wierszy z dekretem; limit wpisuje się potem raz, z numerem dekretu."""
+    z_limitu = sum((kwota for _, kwota in o.wpisane), Decimal("0"))
+    z_innego = sum((kwota for _, kwota in o.inne), Decimal("0"))
+    ids_inne = [i for i, _ in o.inne]
+    ids_wszystkie = [i for i, _ in o.wszystkie]
+    wstep = (
+        f"Za {o.miesiac} na dekrecie odpisu są: {_opis_dekretu(o)}. "
+        f"Według napędu z limitu powinno być {formatuj_kwote(o.nkup)} zł. Sprawdź {_wiersz(ids_inne)}."
     )
+    if z_limitu == o.nkup:
+        return (
+            f"{wstep} Jeżeli to ten sam limit zapisany innymi słowami, usuń je poleceniami {_usun_polecenia(ids_inne)}. "
+            "Jeżeli to inny koszt, nic nie zmieniaj."
+        )
+    polecenie = _polecenie_nkupu_odpisu(o, srodek_trwaly_id, o.nkup)
+    if z_limitu == 0 and z_innego == o.nkup:
+        ten_sam = f"Jeżeli to ten sam limit zapisany innymi słowami w kwocie {formatuj_kwote(o.nkup)} zł, nic nie zmieniaj."
+    else:
+        ten_sam = f"Jeżeli to ten sam limit zapisany innymi słowami, usuń je poleceniami {_usun_polecenia(ids_wszystkie)}"
+        ten_sam += f", potem dopisz {formatuj_kwote(o.nkup)} zł z limitu: {polecenie}." if o.nkup else "."
+    if o.nkup:
+        inny_koszt = (
+            f"Jeżeli to inny koszt, usuń je poleceniami {_usun_polecenia(ids_wszystkie)}, "
+            f"wpisz inny koszt {formatuj_kwote(z_innego)} zł ponownie bez numeru dekretu, "
+            f"potem dopisz {formatuj_kwote(o.nkup)} zł z limitu: {polecenie}."
+        )
+    else:
+        ids_z_limitem = [i for i, _ in o.wpisane]
+        inny_koszt = f"Jeżeli to inny koszt, usuń je poleceniami {_usun_polecenia(ids_z_limitem)}."
+    return f"{wstep} {ten_sam} {inny_koszt}"
+
+
+def _zdanie_zamkniety_z_innym_tytulem(o: _OdpisPonadLimit) -> str:
+    """Odpis w okresie zamkniętym, na dekrecie którego jest nkup z innym tytułem. Program nic tu nie zmienia, więc
+    podaje, ile brakuje albo ile za dużo, osobno dla obu odczytań wpisu: ten sam limit albo inny koszt."""
+    z_limitu = sum((kwota for _, kwota in o.wpisane), Decimal("0"))
+    z_innego = sum((kwota for _, kwota in o.inne), Decimal("0"))
+    suma = z_limitu + z_innego
+    wstep = (
+        f"Za {o.miesiac} okres obrotowy „{o.okres_nazwa}” jest zamknięty, więc program nie zmienia w nim wpisów. "
+        f"Według napędu z limitu powinno być {formatuj_kwote(o.nkup)} zł. Na dekrecie odpisu są: {_opis_dekretu(o)}. "
+        f"Sprawdź {_wiersz([i for i, _ in o.inne])}. "
+    )
+    ten_sam = (
+        f"Jeżeli to ten sam limit zapisany innymi słowami, z limitu jest {formatuj_kwote(suma)} zł: "
+        f"{_ile(o.nkup - suma)}. "
+    )
+    inny_koszt = f"Jeżeli to inny koszt, z limitu jest {formatuj_kwote(z_limitu)} zł: {_ile(o.nkup - z_limitu)}."
+    zamkniecie = ""
+    if o.nkup != suma or o.nkup != z_limitu:
+        zamkniecie = " Różnicę poprawia się poza programem; gdy CIT-8 za ten rok jest złożony, złóż jego korektę."
+    return f"{wstep}{ten_sam}{inny_koszt}{zamkniecie}"
 
 
 def _zdanie_odpisow(srodek_trwaly_id: int, przeglad: _PrzegladOdpisow) -> str | None:
     """Gotowe zdanie dla okna, strony i CLI po zapisie napędu. Każdy miesiąc trafia do jednej z grup:
     nowy nkup przy okresie otwartym daje kwotę i polecenie `cit roznica dodaj` z numerem dekretu; nkup już zapisany na
     dekrecie (z limitem o innej kwocie niż wynika z napędu albo z innym tytułem) każe go usunąć i dopisać limit na nowo
-    (program nie poprawia wpisu sam, a dekret odpisu przyjmuje jeden nkup), chyba że jedna z sum na dekrecie już równa się
-    należnej: wtedy nic się nie koryguje, a wpis z innym tytułem tylko wymienia do sprawdzenia; okres zamknięty dostaje
+    (program nie poprawia wpisu sam, a dekret odpisu przyjmuje jeden nkup); nkup z innym tytułem opisuje się osobno,
+    z limitem i z innym tytułem, i każda droga zaczyna się od usunięcia wierszy z dekretem; okres zamknięty dostaje
     kwotę bez polecenia, bo ewidencji w nim się nie zmienia, a różnicę z limitu podaje jako brakującą albo nadmiarową;
     miesiąc bez reguły limitu daje samą nazwę miesiąca. Gdy koniec okresu już minął, dochodzi wskazówka o
     korekcie CIT-8. `None`, gdy nie ma czego wymieniać."""
@@ -1703,29 +1773,28 @@ def _zdanie_odpisow(srodek_trwaly_id: int, przeglad: _PrzegladOdpisow) -> str | 
         for o in otwarte:
             if not o.wszystkie:
                 continue
-            if o.zgodny:
-                czesci.append(_zdanie_zgodnego_inny_tytul(o))
+            if o.inne:
+                czesci.append(_zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id, o))
                 continue
             suma = sum((kwota for _, kwota in o.wszystkie), Decimal("0"))
             usun = ", ".join(f"`cit roznica usun --id {id_roznicy}`" for id_roznicy, _ in o.wszystkie)
-            ids = ", ".join(str(id_roznicy) for id_roznicy, _ in o.wszystkie)
+            ids_lista = [id_roznicy for id_roznicy, _ in o.wszystkie]
             dalej = (
                 " Według napędu nkup za ten miesiąc wynosi zero."
                 if o.nkup == 0
                 else f" Potem dopisz {formatuj_kwote(o.nkup)} zł z limitu poleceniem "
                 f"{_polecenie_nkupu_odpisu(o, srodek_trwaly_id, o.nkup)}"
             )
-            inny_tytul = " Wpis z innym tytułem, jeśli ma zostać, wpisz ponownie bez numeru dekretu." if o.inne else ""
             okno = (
-                f" W oknie i na stronie: usuń korektę nr {ids} w ewidencji różnic CIT"
+                f" W oknie i na stronie: usuń {_wiersz(ids_lista)} w ewidencji różnic CIT (numer z kolumny „Nr”)"
                 + (", a potem dodaj limit w formularzu korekty CIT z numerem dekretu odpisu." if o.nkup else ".")
             )
             czesci.append(
                 f"Za {o.miesiac} na dekrecie odpisu jest już nkup {formatuj_kwote(suma)} zł, a według napędu z limitu "
                 f"powinno być {formatuj_kwote(o.nkup)} zł. Program nie poprawia wpisów sam: usuń je poleceniami "
-                f"{usun}.{dalej}{inny_tytul}{okno}"
+                f"{usun}.{dalej}{okno}"
             )
-        skonczone = [o for o in otwarte if not o.zgodny and o.okres_do < dzis]
+        skonczone = [o for o in otwarte if o.okres_do < dzis]
         if skonczone:
             okresy = list(dict.fromkeys(f"„{o.okres_nazwa}” (do {o.okres_do:%d.%m.%Y})" for o in skonczone))
             if len(okresy) == 1:
@@ -1750,30 +1819,15 @@ def _zdanie_odpisow(srodek_trwaly_id: int, przeglad: _PrzegladOdpisow) -> str | 
         for o in zamkniete:
             if not o.wszystkie:
                 continue
-            if o.zgodny:
-                czesci.append(_zdanie_zgodnego_inny_tytul(o))
+            if o.inne:
+                czesci.append(_zdanie_zamkniety_z_innym_tytulem(o))
                 continue
             z_limitu = sum((kwota for _, kwota in o.wpisane), Decimal("0"))
-            roznica = o.nkup - z_limitu
-            ile = (
-                f"brakuje {formatuj_kwote(roznica)} zł"
-                if roznica > 0
-                else f"jest o {formatuj_kwote(-roznica)} zł za dużo"
-            )
-            inny = ""
-            if o.inne:
-                ids = ", ".join(str(id_roznicy) for id_roznicy, _ in o.inne)
-                suma_inne = sum((kwota for _, kwota in o.inne), Decimal("0"))
-                inny = (
-                    f" Wpis z innym tytułem {formatuj_kwote(suma_inne)} zł (wiersz {ids}) wymień do sprawdzenia: "
-                    "czy to ten sam koszt, czy inny."
-                )
             czesci.append(
                 f"Za {o.miesiac} okres obrotowy „{o.okres_nazwa}” jest zamknięty, więc program nie zmienia w nim wpisów. "
                 f"Według napędu z limitu powinno być {formatuj_kwote(o.nkup)} zł, a w ewidencji z limitu jest "
-                f"{formatuj_kwote(z_limitu)} zł: {ile}. "
+                f"{formatuj_kwote(z_limitu)} zł: {_ile(o.nkup - z_limitu)}. "
                 "Różnicę poprawia się poza programem; gdy CIT-8 za ten rok jest złożony, złóż jego korektę."
-                f"{inny}"
             )
     if przeglad.bez_reguly:
         czesci.append(
