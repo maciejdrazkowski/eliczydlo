@@ -179,6 +179,7 @@ __all__ = [
     "Kategoria",
     "Waga",
     "KATEGORIE",
+    "liczba_pozycji_czeka",
     "PozycjaSkrzynki",
     "Skrzynka",
     "skrzynka_pracy",
@@ -212,6 +213,14 @@ _PORZADEK_WAGI: dict[str, int] = {"Wysoki": 0, "Średni": 1, "Niski": 2}
 #: kazałby zdążyć z JPK w pięć dni, dłuższy trzymałby w skrzynce oba
 #: terminy przez cały miesiąc i zamieniłby ją w kalendarz.
 DNI_TERMIN_PILNY = 7
+
+
+def liczba_pozycji_czeka(ile: int) -> str:
+    """„1 pozycja czeka”, „2 pozycje czekają”, „22 pozycje czekają”, „5 pozycji czeka”.
+
+    Odmiana z `rozliczenie.liczebnik`. Ekran okna i strona składają z tego zdanie nad listą,
+    więc odmianę liczy usługa, a nie każdy klient osobno."""
+    return uslugi_rozliczenie.liczebnik(ile, "pozycja czeka", "pozycje czekają", "pozycji czeka")
 
 
 def _skrot(tekst: str) -> str:

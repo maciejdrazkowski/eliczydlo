@@ -134,11 +134,11 @@ def zdanie_stanu(skrzynka: Any, wybrana: str, widoczne: int) -> str:
     if widoczne:
         if wybrana != WSZYSTKIE:
             return f"{widoczne} z {len(skrzynka.pozycje)} pozycji w kategorii „{wybrana}”."
-        return f"{len(skrzynka.pozycje)} pozycji czeka na decyzję."
+        return f"{uslugi_skrzynka.liczba_pozycji_czeka(len(skrzynka.pozycje))} na decyzję."
     if skrzynka.pozycje:
         return (
-            f"W kategorii „{wybrana}” nie ma dziś nic. W pozostałych czeka {len(skrzynka.pozycje)} "
-            f"pozycji — „{WSZYSTKIE}” pokazuje wszystkie."
+            f"W kategorii „{wybrana}” nie ma dziś nic. W pozostałych kategoriach "
+            f"{uslugi_skrzynka.liczba_pozycji_czeka(len(skrzynka.pozycje))} — „{WSZYSTKIE}” pokazuje wszystkie."
         )
     if skrzynka.bledy_zrodel:
         return (

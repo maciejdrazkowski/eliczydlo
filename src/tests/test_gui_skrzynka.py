@@ -659,7 +659,7 @@ def test_pusta_zakladka_przy_niepustej_skrzynce_ma_wlasne_zdanie(
     assert ekran._tabela.rowCount() == 0
     zdanie = ekran._zdanie_stanu.text()
     assert "Zablokowane" in zdanie
-    assert "W pozostałych czeka 1" in zdanie
+    assert "W pozostałych kategoriach 1 pozycja czeka" in zdanie
     assert "Nic nie czeka na decyzję" not in zdanie
 
 
@@ -966,7 +966,7 @@ def test_pozycja_znika_po_naprawie_stanu(qtbot, tmp_path, pomost_zadan):
         # Zakładka została ta sama, a wiersza już nie ma — i to jest
         # dokładnie to zdanie, którego brakowałoby przy tabeli „odhaczeń".
         assert ekran._tabela.rowCount() == 0
-        assert "W pozostałych czeka" in ekran._zdanie_stanu.text()
+        assert "W pozostałych kategoriach " in ekran._zdanie_stanu.text()
     finally:
         watek.zatrzymaj()
         watek.wait()

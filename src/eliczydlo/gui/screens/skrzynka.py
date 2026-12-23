@@ -111,7 +111,7 @@ from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
-from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, KATEGORIE, PozycjaSkrzynki, Skrzynka
+from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, KATEGORIE, PozycjaSkrzynki, Skrzynka, liczba_pozycji_czeka
 from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22, Zawieszenie
 
 _POL_SKRZYNKA = "skrzynka_pracy"
@@ -859,12 +859,12 @@ class EkranSkrzynka(QWidget):
                 f"{len(self._widoczne)} z {len(skrzynka.pozycje)} pozycji — "
                 "zaznacz wiersz, żeby zobaczyć szczegóły."
                 if wybrana != WSZYSTKIE
-                else f"{len(skrzynka.pozycje)} pozycji czeka na decyzję."
+                else f"{liczba_pozycji_czeka(len(skrzynka.pozycje))} na decyzję."
             )
         if skrzynka.pozycje:
             return (
-                f"W kategorii „{wybrana}” nie ma dziś nic. W pozostałych czeka "
-                f"{len(skrzynka.pozycje)} pozycji — zakładka „{WSZYSTKIE}” "
+                f"W kategorii „{wybrana}” nie ma dziś nic. W pozostałych kategoriach "
+                f"{liczba_pozycji_czeka(len(skrzynka.pozycje))} — zakładka „{WSZYSTKIE}” "
                 "pokazuje wszystkie."
             )
         if skrzynka.bledy_zrodel:

@@ -1353,3 +1353,23 @@ def test_zakup_bez_xml_na_kopii_nie_kladzie_skrzynki_a_pozostale_zrodla_sie_licz
     assert "Korekta art. 89b" in nazwy_bledow
     assert not [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-89b:")]
     assert wynik.liczniki[0][0] == "Wszystkie"
+
+
+@pytest.mark.parametrize(
+    ("ile", "oczekiwane"),
+    [
+        (1, "1 pozycja czeka"),
+        (2, "2 pozycje czekają"),
+        (4, "4 pozycje czekają"),
+        (5, "5 pozycji czeka"),
+        (12, "12 pozycji czeka"),
+        (14, "14 pozycji czeka"),
+        (22, "22 pozycje czekają"),
+        (24, "24 pozycje czekają"),
+        (25, "25 pozycji czeka"),
+    ],
+)
+def test_liczba_pozycji_czeka_odmienia_sie_po_polsku(ile, oczekiwane):
+    """Zdanie nad listą skrzynki. Liczba 22 bierze formy mnogie („22 pozycje czekają”), a 12 i 25
+    dopełniacz mnogi („pozycji czeka”), więc sama ostatnia cyfra nie rozstrzyga o formie."""
+    assert skrzynka.liczba_pozycji_czeka(ile) == oczekiwane
