@@ -8,7 +8,6 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 - Skrzynka pracy: zdanie o liczbie pozycji odmienia się po polsku („22 pozycje czekają”, „25 pozycji czeka”), waga pokazuje się jako „Wysoka”, „Średnia” albo „Niska” zgodnie z rodzajem słowa „waga”, a nazwa okresu w zdaniach stoi w cudzysłowie.
 - Bank: liczba pozycji do przejrzenia i liczba propozycji odmieniają się po polsku („22 pozycje czekają”, „2 propozycje czekają”).
-- Kalendarz (.ics): terminy z nazwą okresu w tytule (CIT-8, sprawozdanie, zestawienie, zatwierdzenie, KRS, JPK_KR_PD, TPR) mają teraz inny identyfikator UID. Przed ponownym importem pliku z tej wersji usuń z kalendarza wpisy z 0.2.0, bo inaczej zostaną zdublowane.
 
 ## 0.2.0 (2026-12-23)
 
