@@ -391,7 +391,7 @@ def test_wniosek_zleca_adapter_nazwanie_i_gasi_przycisk_do_odpowiedzi(
     ekran = EkranUstawienia(cfg, watek, _stan(entity_id="WNIOSEK-ZLECENIE"))
     qtbot.addWidget(ekran)
     ekran._nazwa_wniosku.setText(NAZWA_WNIOSKU)
-    ekran._typ_wniosku.setCurrentText("offline")
+    ekran._typ_wniosku.setCurrentIndex(ekran._typ_wniosku.findData("offline"))
     ekran._srodowisko_wniosku.setCurrentText("demo")
 
     monkeypatch.setattr(ekran_ustawien, "potwierdz_nieodwracalne", lambda *a, **k: True)
@@ -444,6 +444,7 @@ def test_wniosek_wynik_zwraca_przycisk_i_pokazuje_metadane_bez_sekretow(
     assert "ksef-test.p12" in okna[0].tekst
     assert NAZWA_WNIOSKU in okna[0].tekst
     assert "1A2B3C4D" in okna[0].tekst
+    assert "Typ: Authentication (certyfikat do logowania)" in okna[0].tekst
     assert "20261206-REF-0001" in okna[0].tekst
     assert "2027-12-06" in okna[0].tekst
     assert "PRIVATE KEY" not in okna[0].tekst and "BEGIN" not in okna[0].tekst
@@ -477,3 +478,18 @@ def test_wniosek_blad_zwraca_przycisk_i_pokazuje_odmowe(
     assert ekran._przycisk_wniosek.isEnabled()
     assert len(zapadka_okien_bledu) == 1
     assert "limit wniosków" in zapadka_okien_bledu[0].tekst
+
+
+def test_typy_certyfikatu_pokazane_po_polsku_a_wartosc_api_zostaje(qtbot, watek_gotowy):
+    """Lista typu pokazuje polskie napisy, a pozycja niesie wartość API (`TYPY`), którą
+    dostaje adapter wniosku. Wartość w danych to ta sama, co przed zmianą napisu."""
+    cfg, watek = watek_gotowy
+    ekran = EkranUstawienia(cfg, watek, _stan(entity_id="WNIOSEK-TYPY-NAZWY"))
+    qtbot.addWidget(ekran)
+    napisy = [ekran._typ_wniosku.itemText(i) for i in range(ekran._typ_wniosku.count())]
+    wartosci = [ekran._typ_wniosku.itemData(i) for i in range(ekran._typ_wniosku.count())]
+    assert napisy == [
+        "Authentication (certyfikat do logowania)",
+        "Offline (podpis KOD II przy fakturach offline24)",
+    ]
+    assert wartosci == ["authentication", "offline"]

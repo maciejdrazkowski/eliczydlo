@@ -507,6 +507,11 @@ def _etykieta_urzedu(profil: ProfilPodatkowy) -> str:
     return f"{profil.kod_urzedu_skarbowego} — {profil.nazwa_urzedu}"
 
 
+def _etykieta(pozycje: tuple[tuple[str, str], ...], wartosc: str) -> str:
+    """Polska nazwa wartości zapisanej w profilu; nieznana wartość zostaje bez zmian."""
+    return dict(pozycje).get(wartosc, wartosc)
+
+
 # Kafelek KPI współdzielony
 #: — była tu prywatna kopia, patrz `screens/kontrahenci.py` dla tego
 #: samego usunięcia i uzasadnienia.
@@ -968,8 +973,12 @@ class EkranProfilePodatkowe(QWidget):
                 ),
             )
             self._tabela_profili.setItem(wiersz, 3, QTableWidgetItem(profil.etykieta_formy))
-            self._tabela_profili.setItem(wiersz, 4, QTableWidgetItem(profil.status_vat))
-            self._tabela_profili.setItem(wiersz, 5, QTableWidgetItem(profil.czestotliwosc_jpk))
+            self._tabela_profili.setItem(
+                wiersz, 4, QTableWidgetItem(_etykieta(_STATUSY_VAT, profil.status_vat))
+            )
+            self._tabela_profili.setItem(
+                wiersz, 5, QTableWidgetItem(_etykieta(_CZESTOTLIWOSCI_JPK, profil.czestotliwosc_jpk))
+            )
             self._tabela_profili.setItem(wiersz, 6, QTableWidgetItem(_etykieta_urzedu(profil)))
 
         if not dane.profile:
@@ -1084,8 +1093,8 @@ class EkranProfilePodatkowe(QWidget):
                     profil.obowiazuje_do.isoformat() if profil.obowiazuje_do else "nadal",
                 ),
                 ("Forma opodatkowania", profil.etykieta_formy),
-                ("Status VAT", profil.status_vat),
-                ("Częstotliwość JPK", profil.czestotliwosc_jpk),
+                ("Status VAT", _etykieta(_STATUSY_VAT, profil.status_vat)),
+                ("Częstotliwość JPK", _etykieta(_CZESTOTLIWOSCI_JPK, profil.czestotliwosc_jpk)),
                 ("Wpłaty ryczałtu", "kwartalne" if profil.wplaty_ryczaltu == "kwartalna" else "miesięczne"),
                 ("Metoda kasowa (art. 21)", podatki_profil.etykieta_metody_kasowej(profil.metoda_kasowa)),
                 ("Urząd skarbowy", _etykieta_urzedu(profil)),

@@ -85,6 +85,13 @@ from eliczydlo.podatki.stawki import czy_dostepne
 _POL_ZMIEN_SRODOWISKO = "ustawienia_zmien_srodowisko_ksef"
 _POL_WNIOSEK_CERTYFIKAT = "ustawienia_wniosek_certyfikat_ksef"
 
+#: Polskie napisy typów certyfikatu KSeF (te same co w szablonie strony). Wartość API
+#: (`TYPY`) idzie do wniosku w `UserRole`, a napis widzi właściciel.
+_ETYKIETY_TYPU_CERTYFIKATU: dict[str, str] = {
+    "authentication": "Authentication (certyfikat do logowania)",
+    "offline": "Offline (podpis KOD II przy fakturach offline24)",
+}
+
 
 class EkranUstawienia(QWidget):
     rok_zmieniony = Signal(int)
@@ -134,7 +141,8 @@ class EkranUstawienia(QWidget):
 
         # --- Certyfikat KSeF: wniosek przez API ---
         self._typ_wniosku = QComboBox()
-        self._typ_wniosku.addItems(list(TYPY))
+        for typ in TYPY:
+            self._typ_wniosku.addItem(_ETYKIETY_TYPU_CERTYFIKATU.get(typ, typ), typ)
         self._srodowisko_wniosku = QComboBox()
         self._srodowisko_wniosku.addItems(list(SRODOWISKA_WNIOSKU))
         self._nazwa_wniosku = QLineEdit()
@@ -267,12 +275,13 @@ class EkranUstawienia(QWidget):
         except KsefError as wyjatek:
             pokaz_blad_domenowy(self, wyjatek)
             return
-        typ = self._typ_wniosku.currentText()
+        typ = str(self._typ_wniosku.currentData())
+        etykieta_typu = self._typ_wniosku.currentText()
         srodowisko = self._srodowisko_wniosku.currentText()
         if not potwierdz_nieodwracalne(
             self,
             "Złożyć wniosek o certyfikat KSeF?",
-            podtytul=f"Typ {typ}, środowisko {srodowisko}, nazwa „{nazwa}”.",
+            podtytul=f"Typ {etykieta_typu}, środowisko {srodowisko}, nazwa „{nazwa}”.",
             skutki=(
                 "Wniosek tworzy zasób w KSeF i liczy się do limitu wniosków "
                 "podmiotu. Wystawiony certyfikat z kluczem prywatnym program "
@@ -297,8 +306,10 @@ class EkranUstawienia(QWidget):
         ważność. Dowodem złożenia jest plik w katalogu sekretów, nie to
         okno — komunikat tylko wskazuje, gdzie ten plik jest."""
         assert isinstance(wynik, WynikWniosku)
+        etykieta_typu = _ETYKIETY_TYPU_CERTYFIKATU.get(wynik.typ, wynik.typ)
         tresc = (
-            f"Certyfikat {wynik.typ} wystawiony i zapisany:\n{wynik.sciezka_p12}\n\n"
+            f"Certyfikat wystawiony i zapisany:\n{wynik.sciezka_p12}\n\n"
+            f"Typ: {etykieta_typu}\n"
             f"Nazwa własna: {wynik.nazwa}\n"
             f"Numer seryjny: {wynik.numer_seryjny}\n"
             f"Numer referencyjny wniosku: {wynik.numer_referencyjny}\n"
