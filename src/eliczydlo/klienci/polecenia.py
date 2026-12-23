@@ -4124,6 +4124,13 @@ def pobierz_kartoteke_vat_spolki(
     return uslugi_vat_spolki.dane(cfg, conn, dzisiaj=dzisiaj or date.today())
 
 
+def rada_braku_metody_spolki(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str, kwartalna: bool) -> str:
+    """Rada „CO UZUPEŁNIĆ” spółki za `okres` dla okna i strony: ta sama usługa co odmowa JPK w generatorze,
+    więc ekran i plik mówią to samo. `kwartalna` wybiera zakres: kwartał dla JPK_V7K, miesiąc dla JPK_V7M."""
+    pierwszy, ostatni = uslugi_vat_spolki.zakres_jpk(okres, kwartalna=kwartalna, od_dzialalnosci=cfg.data_rozpoczecia)
+    return uslugi_vat_spolki.rada_metody_jpk(conn, pierwszy=pierwszy, ostatni=ostatni)
+
+
 def ustal_kartoteke_vat_spolki(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

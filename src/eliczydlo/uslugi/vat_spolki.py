@@ -11,9 +11,10 @@ Odczyt statusu VAT na dzień dla obu form idzie przez
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
@@ -268,3 +269,96 @@ def dane(cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date) -> DaneK
         status_na_dzien=status,
         zrodlo=zrodlo,
     )
+
+
+#: Części poleceń rady. Flagi i wartości są z parsera `vat-spolki` w `__main__.py`. Wartości, których program
+#: nie zgaduje (podstawa, powód, odpowiedzi o częstotliwość i metodę), właściciel wpisuje sam.
+_METODA_RADY = "--czestotliwosc-jpk miesieczna|kwartalna --metoda-kasowa tak|nie"
+_PODSTAWA_RADY = "--podstawa '<skąd wiadomo>'"
+_POWOD_RADY = "--powod '<co było wpisane źle i dlaczego>'"
+
+
+def zakres_jpk(okres: str, *, kwartalna: bool, od_dzialalnosci: date) -> tuple[date, date]:
+    """Pierwszy i ostatni dzień okresu JPK za `okres` (RRRR-MM), przycięte do początku działalności.
+    Kwartalny plik obejmuje trzy miesiące kwartału, w którym leży `okres` (art. 99 ust. 2 i 3 ustawy o VAT)."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    poczatek = (miesiac - 1) // 3 * 3 + 1 if kwartalna else miesiac
+    koniec = poczatek + 2 if kwartalna else poczatek
+    pierwszy = date(rok, poczatek, 1)
+    ostatni = date(rok, koniec, calendar.monthrange(rok, koniec)[1])
+    return max(pierwszy, od_dzialalnosci), ostatni
+
+
+def _pierwszy_dzien_bez_wpisu(
+    okresy: tuple[podatki_status_vat.OkresVat, ...], pierwszy: date, ostatni: date
+) -> date | None:
+    """Pierwszy dzień z zakresu, który żaden wpis kartoteki nie obejmuje, albo `None`, gdy zakres jest objęty cały."""
+    dzien = pierwszy
+    while dzien <= ostatni:
+        if not any(okres.obowiazuje(dzien) for okres in okresy):
+            return dzien
+        dzien += timedelta(days=1)
+    return None
+
+
+def _polecenie_ustal(od: date) -> str:
+    """Nowy wpis od `od`. Okres, za który JPK się należy, ma status czynny, więc flagi odpowiedzi są wymagane."""
+    return f"vat-spolki ustal --od {od.isoformat()} --status-vat czynny {_PODSTAWA_RADY} {_METODA_RADY}"
+
+
+def _polecenie_popraw(wpis: podatki_status_vat.OkresVat, *, nowy_od: date | None = None) -> str:
+    """Poprawka istniejącego wpisu. Status zostaje jak w kartotece, a odpowiedzi JPK i metodę podaje się tylko przy
+    statusie czynnym, bo CLI odrzuca je przy innym statusie."""
+    metoda = f" {_METODA_RADY}" if wpis.status_vat == "czynny" else ""
+    nowy = f" --nowy-od {nowy_od.isoformat()}" if nowy_od is not None else ""
+    return (
+        f"vat-spolki popraw --od {wpis.obowiazuje_od.isoformat()} --status-vat {wpis.status_vat} "
+        f"{_PODSTAWA_RADY}{metoda} {_POWOD_RADY}{nowy}"
+    )
+
+
+def _zdanie_rady(polecenie: str, nazwa: str | None) -> str:
+    wskazowka = f"Uzupełnij kartotekę statusu VAT spółki (ekran „VAT i JPK”): `{polecenie}`"
+    return wskazowka + (f", po czym wygeneruj {nazwa} ponownie." if nazwa is not None else ".")
+
+
+def _rada_luki(
+    okresy: tuple[podatki_status_vat.OkresVat, ...], luka: date, *, nazwa: str | None
+) -> str:
+    """Rada dla dnia `luka` bez wpisu. Po ostatnim wpisie (albo bez żadnego) zakłada się nowy wpis. Przed ostatnim
+    przesuwa się jego początek, bo tylko ostatni wpis ma granicę, którą program przesuwa. Gdy sąsiad przed nim
+    zaczyna się nie wcześniej niż `luka`, przesunięcie nie ma dokąd pójść i tego nie rozstrzyga żadne polecenie."""
+    if not okresy or (okresy[-1].obowiazuje_do is not None and luka > okresy[-1].obowiazuje_do):
+        return _zdanie_rady(_polecenie_ustal(luka), nazwa)
+    ostatni = okresy[-1]
+    poprzedni_od = okresy[-2].obowiazuje_od if len(okresy) > 1 else None
+    if poprzedni_od is None or luka > poprzedni_od:
+        return _zdanie_rady(_polecenie_popraw(ostatni, nowy_od=luka), nazwa)
+    return (
+        f"Kartoteka statusu VAT spółki nie ma wpisu od {luka.isoformat()}, a wpis przed nim zaczyna się nie wcześniej "
+        f"niż ten dzień. Program przesuwa początek tylko ostatniego wpisu, więc tej przerwy nie zamknie: popraw "
+        "kartotekę poza programem i zgłoś to właścicielowi."
+    )
+
+
+def rada_metody_jpk(
+    conn: sqlite3.Connection, *, pierwszy: date, ostatni: date, nazwa: str | None = None
+) -> str:
+    """Zdanie „CO UZUPEŁNIĆ” dla spółki, gdy kartoteka nie rozstrzyga metody JPK za dni od `pierwszy` do `ostatni`
+    (`pierwszy <= ostatni`). Jedno miejsce dla wszystkich rad spółki: JPK, wysyłka, rozliczenie i skrzynka.
+
+    Polecenie zależy od stanu kartoteki. Dzień bez wpisu dostaje `ustal` albo `popraw --nowy-od` (`_rada_luki`).
+    Gdy każdy dzień ma wpis, pierwszy obejmujący go wpis dostaje `popraw` z powodem, bo wpis bez odpowiedzi albo
+    sprzeczny z resztą okresu wymaga korekty. `nazwa` (np. JPK_V7M) dopisuje koniec „po czym wygeneruj … ponownie”."""
+    if pierwszy > ostatni:
+        raise ValueError("zakres okresu JPK jest pusty: rada wymaga dni, które okres obejmuje")
+    okresy = podatki_status_vat.kartoteka_spolki(conn)
+    luka = _pierwszy_dzien_bez_wpisu(okresy, pierwszy, ostatni)
+    if luka is not None:
+        return _rada_luki(okresy, luka, nazwa=nazwa)
+    wpis = next(
+        okres
+        for okres in okresy
+        if okres.obowiazuje_od <= ostatni and (okres.obowiazuje_do is None or okres.obowiazuje_do >= pierwszy)
+    )
+    return _zdanie_rady(_polecenie_popraw(wpis), nazwa)

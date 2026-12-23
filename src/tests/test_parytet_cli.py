@@ -88,6 +88,14 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "odpowiedź JST albo GV z nagłówka planu w podglądzie; bez bazy i zapisu. CLI wystawia z planu tą samą regułą "
         "przez `przygotuj_dane_faktury` i dostaje tę samą odmowę"
     ),
+    ("eliczydlo.uslugi.vat_spolki", "zakres_jpk"): (
+        "tylko odczyt: dni okresu JPK dla rady kartoteki spółki. CLI dostaje radę w odmowie `jpk v7m` i `jpk v7k` "
+        "(`uslugi.jpk._co_uzupelnic`), a ta funkcja jest jej wejściem"
+    ),
+    ("eliczydlo.uslugi.vat_spolki", "rada_metody_jpk"): (
+        "tylko odczyt: zdanie „CO UZUPEŁNIĆ” kartoteki spółki. CLI dostaje je w odmowie `jpk v7m` i `jpk v7k` "
+        "(`uslugi.jpk._co_uzupelnic`), okno i strona przez `klienci.polecenia`"
+    ),
     ("eliczydlo.uslugi.bank", "rozstrzygniecie_wymaga_kursu_nbp"): (
         "pytanie strony, czy zapis zlecić workerowi, bo strona nie ma sieci; tylko odczyt. CLI ma sieć i woła "
         "`zatwierdz_dopasowanie` wprost"
