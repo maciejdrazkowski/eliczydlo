@@ -407,7 +407,7 @@ def waliduj_kompletnosc_roku(conn: sqlite3.Connection, rok: int) -> None:
     if brakujace:
         raise KpirError(
             f"Rok {rok} ma niezamknięte miesiące: {', '.join(brakujace)}. "
-            "Zamknij je najpierw na ekranie Księgowość > Zamknięcia.", kod="kpir.rok_niekompletny"
+            "Zamknij je najpierw na ekranie Księgowość > Zamknięcia (w wierszu poleceń: `kpir zamknij --okres RRRR-MM`).", kod="kpir.rok_niekompletny"
         )
 
 

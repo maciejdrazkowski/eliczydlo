@@ -12,7 +12,13 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from eliczydlo.uslugi.historia import FiltrHistorii
+from eliczydlo.uslugi.historia import (
+    FiltrHistorii,
+    opis_danych,
+    opis_encji,
+    opis_operacji,
+    opis_zrodla,
+)
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import ekrany_gui
 from eliczydlo.web.trasy import skrzynka as trasa_skrzynki
@@ -182,7 +188,13 @@ def test_historia_rowna_sie_adapterowi(klient, csrf_sesji, ustawienia, baza_ksie
     assert odp.status_code == 200
     (tabela,) = tabele(odp.text)
     oczekiwane = [
-        [w.data_tekst or w.ts, w.operacja, w.encja, "Udana" if w.udana else "NIEUDANA", w.zrodlo or "—"]
+        [
+            w.data_tekst or w.ts,
+            opis_operacji(w.operacja),
+            opis_encji(w.encja),
+            "Udana" if w.udana else "NIEUDANA",
+            opis_zrodla(w.zrodlo) if w.zrodlo else "—",
+        ]
         for w in strona.wpisy
     ]
     assert tabela[0] == ["Data", "Operacja", "Encja", "Status", "Źródło"]
@@ -204,7 +216,7 @@ def test_historia_filtry_rownaja_sie_adapterowi(klient, csrf_sesji, ustawienia, 
         assert odp.status_code == 200, adres
         tabela = tabele(odp.text)
         wiersze = tabela[0][1:] if tabela else []
-        assert [w[1] for w in wiersze] == [w.operacja for w in strona.wpisy], adres
+        assert [w[1] for w in wiersze] == [opis_operacji(w.operacja) for w in strona.wpisy], adres
 
 
 def test_historia_filtr_bez_wynikow_mowi_ze_dziennik_nie_jest_pusty(klient, csrf_sesji, baza_ksiegowa):
@@ -228,8 +240,8 @@ def test_historia_stronicowanie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     html2 = klient.get("/historia?strona=2").text
     assert "Następna" in html1 and "Poprzednia" not in html1
     assert "Poprzednia" in html2 and "Następna" in html2
-    assert [w[1] for w in tabele(html1)[0][1:]] == [w.operacja for w in pierwsza.wpisy]
-    assert [w[1] for w in tabele(html2)[0][1:]] == [w.operacja for w in druga.wpisy]
+    assert [w[1] for w in tabele(html1)[0][1:]] == [opis_operacji(w.operacja) for w in pierwsza.wpisy]
+    assert [w[1] for w in tabele(html2)[0][1:]] == [opis_operacji(w.operacja) for w in druga.wpisy]
     assert klient.get("/historia?strona=0").status_code == 400
     assert klient.get("/historia?strona=x").status_code == 400
     assert klient.get("/historia?status=wszystko").status_code == 400
@@ -249,11 +261,44 @@ def test_historia_szczegoly_wpisu_rownaja_sie_adapterowi(klient, csrf_sesji, ust
 
     assert odp.status_code == 200
     tekst = tekst_widoczny(odp.text)
-    assert f"{sam.operacja} — {sam.encja}" in tekst and "NIEUDANA" in tekst
+    assert f"{opis_operacji(sam.operacja)} — {opis_encji(sam.encja)}" in tekst and "NIEUDANA" in tekst
     assert sam.powod == "test nieudanej"
     assert sam.command_id == "cmd-test-nieudanej"
     assert sam.powod in tekst
     assert sam.command_id in tekst
-    assert sam.dane_przed in tekst and sam.dane_po in tekst
+    assert _zwin(opis_danych(sam.dane_przed)) in _zwin(tekst)
+    assert _zwin(opis_danych(sam.dane_po)) in _zwin(tekst)
     assert klient.get("/historia/999999").status_code == 404
     assert klient.get("/historia/abc").status_code == 422
+
+
+def test_historia_nazwy_polskie_filtr_na_surowej_wartosci_i_nieznana_zostaje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona pokazuje te same napisy co okno: znana operacja i encja po polsku, nieznana surowa, i nie znika.
+    Filtr niesie surową wartość z adresu, a pozycje listy są posortowane po napisie z „Wszystkie” na początku."""
+    baza_ksiegowa.execute(
+        "INSERT INTO dziennik_zdarzen (operacja, encja, source) VALUES ('zamkniecie_miesiaca', 'zamkniecie_miesiaca', 'web')"
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO dziennik_zdarzen (operacja, encja, source) VALUES ('nieznana.operacja.xyz', 'nieznana_encja', 'web')"
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO dziennik_zdarzen (operacja, encja, source) VALUES ('generacja_jpk_v7m', 'jpk_v7m', 'web')"
+    )
+    baza_ksiegowa.commit()
+
+    (tabela,) = tabele(klient.get("/historia").text)
+    wiersze = tabela[1:]
+    assert ["Zamknięto miesiąc", "Zamknięcie miesiąca"] in [[w[1], w[2]] for w in wiersze]
+    assert ["nieznana.operacja.xyz", "nieznana_encja"] in [[w[1], w[2]] for w in wiersze]
+    # Źródło „web” ma napis „strona”, dosłownie, nie tylko przez funkcję opisu.
+    assert [w[4] for w in wiersze if w[1] == "Zamknięto miesiąc"] == ["strona"]
+
+    odp = klient.get("/historia?operacja=zamkniecie_miesiaca")
+    assert odp.status_code == 200
+    (tabela_filtrowana,) = tabele(odp.text)
+    assert {w[1] for w in tabela_filtrowana[1:]} == {"Zamknięto miesiąc"}
+    assert 'value="zamkniecie_miesiaca" checked' in odp.text
+    assert "<span>Wszystkie</span>" in odp.text
+    # Lista jest po napisie: „Wygenerowano…” (generacja) idzie po „nieznana.…”, choć surowo „generacja_…” jest pierwsza.
+    # Wartość `nieznana.operacja.xyz` pojawia się tylko w filtrze operacji, więc indeks jest jednoznaczny.
+    assert odp.text.index('value="nieznana.operacja.xyz"') < odp.text.index('value="generacja_jpk_v7m"')

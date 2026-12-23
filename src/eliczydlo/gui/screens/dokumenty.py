@@ -138,6 +138,7 @@ from eliczydlo.uslugi.dokumenty import (
     PorownanieDuplikatu,
     sprawdz_okres_miesiaca,
 )
+from eliczydlo.uslugi.historia import opis_encji
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 
 _POL_STAN = "dokumenty_stan"
@@ -191,8 +192,6 @@ _TYPY_ENCJI: tuple[tuple[str, str], ...] = (
     ("wyciag_bankowy", "Wyciąg bankowy"),
     ("srodek_trwaly", "Środek trwały"),
 )
-#: Etykiety wszystkich czterech typów encji oraz dwóch, które wiąże tylko wpis: lista „Powiązane” pokazuje wszystkie.
-_ETYKIETY_ENCJI: dict[str, str] = {**dict(_TYPY_ENCJI), "wplata": "Wpłata", "umowa": "Umowa"}
 
 
 def _kwota_encji(encja: EncjaDoPowiazania) -> str:
@@ -207,7 +206,7 @@ def _kwota_encji(encja: EncjaDoPowiazania) -> str:
 
 
 def _opis_encji(dokument: DokumentPowiazany) -> str:
-    opis = f"{_ETYKIETY_ENCJI.get(dokument.encja_typ, dokument.encja_typ)} nr {dokument.encja_id}"
+    opis = f"{opis_encji(dokument.encja_typ)} nr {dokument.encja_id}"
     return f"{opis} ({dokument.encja_nazwa})" if dokument.encja_nazwa else opis
 
 

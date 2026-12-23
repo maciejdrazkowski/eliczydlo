@@ -28,8 +28,7 @@
     {% call formularz("/ustawienia/certyfikat-wniosek", "wynik-wniosku-certyfikat", token_wniosku, "Złóż wniosek o certyfikat") %}
       <p class="pole"><label for="wniosek-typ">Typ certyfikatu</label>
       <select id="wniosek-typ" name="typ">
-        <option value="authentication">Authentication (certyfikat do logowania)</option>
-        <option value="offline">Offline (podpis KOD II przy fakturach offline24)</option>
+        {% for typ, etykieta in typy_certyfikatu %}<option value="{{ typ }}">{{ etykieta }}</option>{% endfor %}
       </select></p>
       <p class="pole"><label for="wniosek-srodowisko">Środowisko</label>
       <select id="wniosek-srodowisko" name="srodowisko">

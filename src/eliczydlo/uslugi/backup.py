@@ -557,8 +557,12 @@ def sprawdz_integralnosc(
     with operacja(conn, kontekst):
         wynik = str(conn.execute("PRAGMA integrity_check").fetchone()[0])
         with transakcja(conn):
+            # `wynik` w dzienniku to `ok` albo `blad`; tekst PRAGMA idzie osobnym polem, żeby było widać, co wykazało.
             dziennik.zapisz(
-                conn, "backup_sprawdz_integralnosc", "backup", dane_po={"wynik": wynik}
+                conn,
+                "backup_sprawdz_integralnosc",
+                "backup",
+                dane_po={"wynik": "ok" if wynik == "ok" else "blad", "szczegol": wynik},
             )
         return wynik
 

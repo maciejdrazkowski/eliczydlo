@@ -116,8 +116,8 @@ def profile_podatkowe(request: Request) -> Response:
                 "od": p.obowiazuje_od.isoformat(),
                 "do": p.obowiazuje_do.isoformat() if p.obowiazuje_do else "nadal",
                 "forma": p.etykieta_formy,
-                "vat": p.status_vat,
-                "jpk": p.czestotliwosc_jpk,
+                "vat": dict(STATUSY_VAT).get(p.status_vat, p.status_vat),
+                "jpk": dict(CZESTOTLIWOSCI_JPK).get(p.czestotliwosc_jpk, p.czestotliwosc_jpk),
                 "kasowa": podatki_profil.etykieta_metody_kasowej(p.metoda_kasowa),
                 "urzad": f"{p.kod_urzedu_skarbowego} — {p.nazwa_urzedu}",
             }

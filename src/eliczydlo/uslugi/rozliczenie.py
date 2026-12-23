@@ -2244,7 +2244,7 @@ NIE_DOTYCZY_SPOLKI_CYWILNEJ: tuple[str, ...] = (
 ZASTRZEZENIE_ZALICZKI_CIT = (
     "Kwota NALEŻNA, nie zapłacona. Liczona narastająco od początku okresu "
     "obrotowego i pomniejszona o zaliczki FAKTYCZNIE zaewidencjonowane "
-    "(`podatki wplata --rodzaj zaliczka_cit`) — pusty rejestr wpłat znaczy "
+    "(`podatki wplata dodaj --rodzaj zaliczka_cit`) — pusty rejestr wpłat znaczy "
     "„nie zapłacono”, bo program nie pobiera stanu mikrorachunku."
 )
 

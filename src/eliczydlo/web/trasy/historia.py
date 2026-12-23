@@ -17,7 +17,15 @@ from fastapi.responses import Response
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
-from eliczydlo.uslugi.historia import FiltrHistorii
+from eliczydlo.uslugi.historia import (
+    FiltrHistorii,
+    opcje_filtru,
+    opcje_okresu,
+    opis_danych,
+    opis_encji,
+    opis_operacji,
+    opis_zrodla,
+)
 from eliczydlo.web.ekrany import Ekran, Kolumna, otworz, strona_ekranu
 
 router = APIRouter()
@@ -33,6 +41,8 @@ KOLUMNY = (
     Kolumna("zrodlo", "Źródło"),
 )
 _POLA_FILTRU = ("okres", "encja", "operacja", "zrodlo")
+#: Etykiety filtrów jak w oknie Historia; klucz to nazwa pola w adresie.
+_ETYKIETY_FILTROW = {"okres": "Okres", "encja": "Typ — czego dotyczy", "operacja": "Typ — co zrobiono", "zrodlo": "Źródło"}
 
 
 def zdanie_stanu(strona: Any) -> str:
@@ -50,12 +60,14 @@ def zdanie_stanu(strona: Any) -> str:
 
 def fakty_wpisu(wpis: Any) -> list[tuple[str, str]]:
     """Fakty panelu „Szczegóły zdarzenia” (te same pozycje co okno)."""
-    encja = wpis.encja if wpis.encja_id is None else f"{wpis.encja} (id {wpis.encja_id})"
+    encja = opis_encji(wpis.encja)
+    if wpis.encja_id is not None:
+        encja = f"{encja} (id {wpis.encja_id})"
     return [
         ("Kiedy", wpis.data_tekst or wpis.ts),
         ("Okres zapisu", wpis.okres or BRAK),
         ("Encja", encja),
-        ("Źródło", wpis.zrodlo or "nie zapisano"),
+        ("Źródło", opis_zrodla(wpis.zrodlo) if wpis.zrodlo else "nie zapisano"),
         ("Powód", wpis.powod or "nie podano"),
         ("Identyfikator polecenia", wpis.command_id or BRAK),
     ]
@@ -85,16 +97,21 @@ def historia(request: Request) -> Response:
             # Zły filtr (np. okres inny niż RRRR-MM) to błąd zapytania, nie awaria serwera.
             raise HTTPException(status_code=400, detail=str(blad)) from blad
     okresy, encje, operacje, zrodla = slowniki
-    opcje = {"okres": okresy, "encja": encje, "operacja": operacje, "zrodlo": zrodla}
+    opcje = {
+        "okres": opcje_okresu(okresy),
+        "encja": opcje_filtru(encje, opis_encji),
+        "operacja": opcje_filtru(operacje, opis_operacji),
+        "zrodlo": opcje_filtru(zrodla, opis_zrodla),
+    }
     wiersze = [
         {
             "id": str(w.id),
             "data": w.data_tekst or w.ts,
-            "operacja": w.operacja,
-            "encja": w.encja,
+            "operacja": opis_operacji(w.operacja),
+            "encja": opis_encji(w.encja),
             "status": "Udana" if w.udana else "NIEUDANA",
             "status_rodzaj": "ok" if w.udana else "blad",
-            "zrodlo": w.zrodlo or BRAK,
+            "zrodlo": opis_zrodla(w.zrodlo) if w.zrodlo else BRAK,
         }
         for w in strona.wpisy
     ]
@@ -105,7 +122,10 @@ def historia(request: Request) -> Response:
         {
             "kolumny": KOLUMNY,
             "wiersze": wiersze,
-            "filtry": [{"nazwa": nazwa, "wartosc": wartosci[nazwa], "opcje": list(opcje[nazwa])} for nazwa in _POLA_FILTRU],
+            "filtry": [
+                {"nazwa": nazwa, "etykieta": _ETYKIETY_FILTROW[nazwa], "wartosc": wartosci[nazwa], "opcje": opcje[nazwa]}
+                for nazwa in _POLA_FILTRU
+            ],
             "statusy": STATUSY,
             "status": status,
             "zdanie": zdanie_stanu(strona),
@@ -130,11 +150,11 @@ def wpis_historii(request: Request, wpis_id: int) -> Response:
         kon,
         "historia/wpis.html",
         {
-            "tytul_wpisu": f"{wpis.operacja} — {wpis.encja}",
+            "tytul_wpisu": f"{opis_operacji(wpis.operacja)} — {opis_encji(wpis.encja)}",
             "status": "Udana" if wpis.udana else "NIEUDANA",
             "status_rodzaj": "ok" if wpis.udana else "blad",
             "fakty": fakty_wpisu(wpis),
-            "dane_przed": wpis.dane_przed or BRAK,
-            "dane_po": wpis.dane_po or BRAK,
+            "dane_przed": opis_danych(wpis.dane_przed),
+            "dane_po": opis_danych(wpis.dane_po),
         },
     )

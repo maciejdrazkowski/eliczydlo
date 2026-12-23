@@ -21,6 +21,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import operacje
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tabele as tabele_html
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, token_formularza, wiersze
 
 DANE = {
@@ -1232,6 +1233,20 @@ def test_zmiana_samego_sposobu_zaliczek_nie_zmienia_formy_ani_statusu(klient, ko
         ("2026-01-01", "2026-12-31", "skala", "zwolniony", None),
         ("2027-01-01", None, "skala", "zwolniony", "kwartalne"),
     ]
+
+
+def test_profil_na_stronie_ma_etykiety_jak_w_listach_wyboru(klient, konto, csrf_sesji, ustawienia):
+    """Tabela profili pokazuje status VAT i częstotliwość JPK tymi napisami, które są na liście wyboru,
+    a nie kodem z bazy (`zwolniony`, `miesieczna`)."""
+    _post(
+        klient, csrf_sesji, "/profile-podatkowe/dodaj",
+        forma_opodatkowania="skala", status_vat="zwolniony", czestotliwosc_jpk="miesieczna", wylaczenia_art113="brak",
+    )
+
+    (tabela,) = tabele_html(klient.get("/profile-podatkowe").text)
+    naglowek, wiersz = tabela[0], tabela[1]
+    assert wiersz[naglowek.index("VAT")] == "Zwolniony"
+    assert wiersz[naglowek.index("JPK")] == "Miesięczna"
 
 
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])

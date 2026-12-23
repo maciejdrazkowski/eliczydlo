@@ -1116,8 +1116,8 @@ def zestawienie_roczne(
     uwagi = [
         "Należne liczone za miesiące od rozpoczęcia działalności do "
         f"{do_miesiaca}; miesiące późniejsze nie są jeszcze należne.",
-        "Wpłacone to suma z ewidencji wpłat ZA miesiące tego roku "
-        "(`podatki wplata`), bez odczytu mikrorachunku.",
+        "Wpłacone to suma z ewidencji wpłat ZA miesiące tego roku, "
+        "bez odczytu mikrorachunku.",
     ]
     try:
         koniec = zakonczenie_przed_okresem(cfg, conn, do_miesiaca)

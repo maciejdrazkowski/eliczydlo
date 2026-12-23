@@ -45,8 +45,6 @@ stan 5 (błąd odczytu) i ma tu, jak wszędzie, własne „NIE WIADOMO".
 
 from __future__ import annotations
 
-import json
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
@@ -81,7 +79,18 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.historia import FiltrHistorii, StronaHistorii, WpisHistorii
+from eliczydlo.uslugi.historia import (
+    NAPIS_WSZYSTKIE,
+    FiltrHistorii,
+    StronaHistorii,
+    WpisHistorii,
+    opcje_filtru,
+    opcje_okresu,
+    opis_danych,
+    opis_encji,
+    opis_operacji,
+    opis_zrodla,
+)
 
 _POL_STRONA = "historia_strona"
 _POL_SLOWNIKI = "historia_slowniki"
@@ -89,155 +98,14 @@ _POL_WPIS = "historia_wpis"
 
 _KOLUMNY = ("Data", "Operacja", "Encja", "Status", "Źródło")
 
-#: Napis pozycji „nie zawężaj" w każdej rozwijanej liście. `FiltrHistorii`
-#: rozumie przez to PUSTY NAPIS, więc wartość pozycji (dane `UserRole`)
-#: jest pusta, a widoczny napis nie — pusta pozycja w liście nie zawęża
-#: niczego, o czym właściciel wiedziałby, co wybiera.
-WSZYSTKIE = "Wszystkie"
-
 #: Szerokość zamkniętej listy filtru w znakach. Domyślnie `QComboBox` żąda miejsca na najdłuższą pozycję, a pozycje
 #: pochodzą z dziennika: opis zlecenia z okna rozpychał całe okno do 1518 px. Qt liczy znak jako literę X i dokłada
 #: miejsce na ikonę, więc już 8 znaków to więcej niż „Wszystkie” i pięć list nie mieści się w oknie 1180 px.
 _ZNAKI_FILTRU = 4
 
-#: Operacje dziennika, które zostawia wykonawca na serwerze przy zleceniach z
-#: okna pracującego na kopii (rezerwacja `command_id` przed zapisem i
-#: zakończenie po nim). Surowa nazwa nic nie mówi użytkownikowi, więc lista i
-#: tabela pokazują opis; filtr nadal działa na surowej nazwie.
-_OPISY_OPERACJI = {
-    "zdalne.rezerwacja": "Zlecenie z okna: przyjęte do wykonania",
-    "zdalne.zakonczenie": "Zlecenie z okna: zakończone",
-    "zamkniecie_miesiaca": "Zamknięcie miesiąca",
-    "zamkniecie_miesiaca.mimo_ostrzezen": "Zamknięcie miesiąca mimo ostrzeżeń",
-    "faktura_wyslana_ksef": "Faktura wysłana do KSeF",
-    "faktura_odrzucona_ksef": "Faktura odrzucona przez KSeF",
-    "faktura_offline": "Faktura wystawiona offline",
-    "faktura_zbudowana": "Faktura zbudowana (XML)",
-    "rezerwacja_numeru_faktury": "Rezerwacja numeru faktury",
-    "import_wyciagu": "Import wyciągu bankowego",
-    "import_pozycji_wyciagu": "Import pozycji wyciągu",
-    "dopasowanie_platnosci": "Dopasowanie płatności do faktury",
-    "ksiegowanie_faktury_zakupu": "Zaksięgowanie faktury zakupu w KPiR",
-    "ksiegowanie_przychodu": "Zaksięgowanie przychodu w KPiR",
-    "remanent_poczatkowy": "Remanent początkowy",
-    "remanent_miesieczny": "Remanent miesięczny",
-    "generacja_jpk_v7m": "Wygenerowanie JPK_V7M",
-    "generacja_jpk_v7k": "Wygenerowanie JPK_V7K",
-    "otwarcie_okresu_obrotowego": "Otwarcie okresu obrotowego",
-    "utworzenie_dekretu": "Utworzenie dekretu",
-    "zatwierdzenie_dekretu": "Zatwierdzenie dekretu",
-    "storno_czerwone": "Storno dekretu",
-}
-
-#: Encje dziennika (kolumna „Encja”) po polsku. Nieznana encja zostaje bez zmian.
-_OPISY_ENCJI = {
-    "bank_wyciag": "Wyciąg bankowy",
-    "dekret": "Dekret",
-    "faktura_sprzedazy": "Faktura sprzedaży",
-    "jpk_v7k": "JPK_V7K",
-    "jpk_v7m": "JPK_V7M",
-    "konto": "Konto",
-    "kpir_wpis": "Wpis KPiR",
-    "ksef_pull": "Pobranie z KSeF",
-    "lista_plac": "Lista płac",
-    "okres_obrotowy": "Okres obrotowy",
-    "remanent": "Remanent",
-    "remanent_miesieczny": "Remanent miesięczny",
-    "roznica_kursowa": "Różnica kursowa",
-    "roznica_podatkowa": "Różnica podatkowa",
-    "srodek_trwaly": "Środek trwały",
-    "wyciag_pozycja": "Pozycja wyciągu",
-    "zamkniecie_miesiaca": "Zamknięcie miesiąca",
-}
-
-#: Źródło polecenia (kolumna „Źródło”) po polsku. Nieznane źródło zostaje bez zmian.
-_OPISY_ZRODEL = {
-    "cli": "wiersz poleceń",
-    "gui": "okno",
-    "web": "strona",
-    "worker": "zadanie w tle",
-    "test": "test",
-    "auto": "automatycznie",
-}
-
-#: Klucze pól `dane_przed`/`dane_po` po polsku. Nieznany klucz zostaje bez zmian, więc żadne pole nie znika.
-_NAZWY_POL_DANYCH = {
-    "data": "data",
-    "faktura_id": "faktura (id)",
-    "faktura_zakupu_id": "faktura zakupu (id)",
-    "id": "id",
-    "ile_kont": "liczba kont",
-    "kpir_wpis_id": "wpis KPiR (id)",
-    "miesiac": "miesiąc",
-    "nip": "NIP",
-    "nip_kontrahenta": "NIP kontrahenta",
-    "numer": "numer",
-    "okres": "okres",
-    "rok": "rok",
-    "srodowisko": "środowisko",
-    "status": "status",
-    "suma_kontrolna": "suma kontrolna",
-    "uzasadnienie": "uzasadnienie",
-    "wartosc": "wartość",
-    "wynik": "wynik",
-}
-
-
-def opis_operacji(operacja: str) -> str:
-    """Operacja z dziennika po ludzku; nieznana zostaje bez zmian. Sufiks
-    `.nieudana` (wpis nieudanej operacji) zostaje przy opisie."""
-    podstawa, kropka, sufiks = operacja.partition(".nieudana")
-    opis = _OPISY_OPERACJI.get(podstawa)
-    if opis is None:
-        return operacja
-    return opis + (" (nieudane)" if kropka and not sufiks else "")
-
-
-def opis_encji(encja: str) -> str:
-    """Encja z dziennika po polsku; nieznana zostaje bez zmian."""
-    return _OPISY_ENCJI.get(encja, encja)
-
-
-def opis_zrodla(zrodlo: str) -> str:
-    """Źródło polecenia po polsku; nieznane zostaje bez zmian."""
-    return _OPISY_ZRODEL.get(zrodlo, zrodlo)
-
-
-def _wartosc_tekst(wartosc: object) -> str:
-    if wartosc is None:
-        return "brak"
-    if wartosc is True:
-        return "tak"
-    if wartosc is False:
-        return "nie"
-    if isinstance(wartosc, str):
-        return wartosc
-    return json.dumps(wartosc, ensure_ascii=False)
-
-
-def opis_danych(surowy: str) -> str:
-    """Stan z dziennika (`dane_przed` / `dane_po`) jako wiersze „nazwa: wartość”.
-
-    Każde pole zostaje na ekranie: klucz idzie przez `_NAZWY_POL_DANYCH`, a gdy go tam nie ma,
-    zostaje surowy. Gdy zapis nie jest obiektem JSON, zwracany jest tekst bez zmian, żeby nic nie zniknęło."""
-    if not surowy:
-        return "—"
-    try:
-        dane = json.loads(surowy)
-    except json.JSONDecodeError:
-        return surowy
-    if not isinstance(dane, dict):
-        return surowy
-    wiersze = [
-        f"  {_NAZWY_POL_DANYCH.get(klucz, klucz)}: {_wartosc_tekst(wartosc)}"
-        for klucz, wartosc in dane.items()
-    ]
-    return "\n".join(wiersze) or "—"
-
-
 #: Napisy filtru „Status" -> wartości `uslugi.historia.Status`.
 _STATUSY: tuple[tuple[str, str], ...] = (
-    (WSZYSTKIE, "wszystkie"),
+    (NAPIS_WSZYSTKIE, "wszystkie"),
     ("Udane", "udane"),
     ("Nieudane", "nieudane"),
 )
@@ -353,7 +221,7 @@ class EkranHistoria(QWidget):
 
     def _nowa_lista(self) -> QComboBox:
         lista = _zwezona(QComboBox())
-        lista.addItem(WSZYSTKIE, "")
+        lista.addItem(NAPIS_WSZYSTKIE, "")
         lista.currentIndexChanged.connect(self._filtr_zmieniony)
         return lista
 
@@ -608,19 +476,18 @@ class EkranHistoria(QWidget):
         self, slowniki: tuple[tuple[str, ...], ...]
     ) -> None:
         okresy, encje, operacje, zrodla = slowniki
-        for lista, wartosci, opis in (
-            (self._filtr_okres, okresy, str),
-            (self._filtr_encja, encje, opis_encji),
-            (self._filtr_operacja, operacje, opis_operacji),
-            (self._filtr_zrodlo, zrodla, opis_zrodla),
+        for lista, opcje in (
+            (self._filtr_okres, opcje_okresu(okresy)),
+            (self._filtr_encja, opcje_filtru(encje, opis_encji)),
+            (self._filtr_operacja, opcje_filtru(operacje, opis_operacji)),
+            (self._filtr_zrodlo, opcje_filtru(zrodla, opis_zrodla)),
         ):
             wybrane = str(lista.currentData() or "")
             poprzednio = lista.blockSignals(True)
             try:
                 lista.clear()
-                lista.addItem(WSZYSTKIE, "")
-                for wartosc in wartosci:
-                    lista.addItem(opis(wartosc), wartosc)
+                for wartosc, napis in opcje:
+                    lista.addItem(napis, wartosc)
                 # Wybór właściciela PRZEŻYWA przebudowę listy. Bez tego
                 # każde odświeżenie kasowałoby zawężenie na „Wszystkie",
                 # a następne zlecenie i tak poszłoby ze STARYM filtrem —

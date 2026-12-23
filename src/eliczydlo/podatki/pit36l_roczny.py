@@ -383,7 +383,7 @@ albo e-Urzędzie Skarbowym.
 
 Kwoty policzone z zapisów KPIR zamkniętych do dnia wygenerowania tego
 pliku i z remanentu końcowego zapisanego dla roku {dane.rok}. Kwoty
-zapłacone pochodzą z ewidencji wpłat (`podatki wplata`) — program zna
+zapłacone pochodzą z ewidencji wpłat — program zna
 wyłącznie wpłaty tam wpisane, nie pobiera salda z PUE ZUS ani stanu
 mikrorachunku podatkowego. Zanim przepiszesz cokolwiek do zeznania,
 porównaj wiersze „należna" i „ZAPŁACONA": rozbieżność znaczy albo

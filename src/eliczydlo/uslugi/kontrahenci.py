@@ -231,6 +231,8 @@ def sprawdz_rachunek_i_zapisz(
                     "rachunek": _znormalizuj(rachunek),
                     "przypisany": wynik.przypisany,
                     "request_id": wynik.request_id,
+                    # Zapytanie, które padło, nie sprawdziło rachunku: wpis liczy się jako nieudany.
+                    "wynik": "blad" if wynik.blad else "ok",
                     "faktura_zakupu_id": faktura_zakupu_id,
                 },
             )

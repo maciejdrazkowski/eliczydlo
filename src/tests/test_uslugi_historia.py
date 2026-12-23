@@ -468,3 +468,95 @@ def test_zaden_odczyt_nie_mutuje_bazy(conn: sqlite3.Connection):
     historia.dostepne_zrodla(conn)
 
     assert conn.total_changes == przed
+
+
+def test_opcje_filtru_sortuja_po_napisie_a_wszystkie_sa_na_poczatku():
+    """Pozycje idą po napisie, nie po surowej nazwie; polskie litery liczą się jak podstawowe. Pusta wartość to
+    „Wszystkie”, zawsze pierwsza, a surowa wartość zostaje w parze, bo to ona idzie do `FiltrHistorii`."""
+    opcje = historia.opcje_filtru(["zamkniecie_miesiaca", "backup_zrzut", "storno_czerwone"], historia.opis_operacji)
+    # Kolejność po napisie: „Wykonano…” przed „Wystornowano…”, a „Zamknięto…” na końcu.
+    assert opcje == (
+        ("", "Wszystkie"),
+        ("backup_zrzut", "Wykonano zrzut kopii zapasowej"),
+        ("storno_czerwone", "Wystornowano dekret"),
+        ("zamkniecie_miesiaca", "Zamknięto miesiąc"),
+    )
+    assert historia.opcje_filtru(["zeta", "łódź", "alfa"], lambda w: w) == (
+        ("", "Wszystkie"),
+        ("alfa", "alfa"),
+        ("łódź", "łódź"),
+        ("zeta", "zeta"),
+    )
+
+
+def test_opcje_okresu_zostawiaja_kolejnosc_od_najnowszego():
+    assert historia.opcje_okresu(["2026-07", "2026-06"]) == (
+        ("", "Wszystkie"),
+        ("2026-07", "2026-07"),
+        ("2026-06", "2026-06"),
+    )
+
+
+def test_opis_operacji_nazywa_nieudane_i_zostawia_nieznana_surowa():
+    assert historia.opis_operacji("backup_pliki.nieudana") == "Nie udało się wysłać plików kopii zapasowej"
+    assert historia.opis_operacji("faktura_zaksiegowanie.nieudana") == "Nie udało się zaksięgować faktury sprzedaży"
+    # Bez pełnego zdania w `OPISY_NIEUDANYCH` nazwa dostaje przedrostek, żeby fakt porazki nie zginął.
+    assert historia.opis_operacji("zamkniecie_miesiaca.nieudana") == "Nieudana próba: Zamknięto miesiąc"
+    assert historia.opis_operacji("zdalne.rezerwacja") == "Zlecenie z okna: przyjęte do wykonania"
+    assert historia.opis_operacji("nieznana.operacja.xyz") == "nieznana.operacja.xyz"
+    assert historia.opis_encji("nieznana_encja") == "nieznana_encja"
+
+
+#: Wiersze dziennika: operacja, `dane_po` (JSON albo None) i czy wpis ma być udany. Obejmuje każdy sufiks,
+#: każdą nazwę z `_NAZWY_NIEUDANYCH` i każdy warunek z `_WARUNKI_BLEDU`, także wpis bez klucza (stary zapis).
+_WIERSZE_STATUSU = [
+    ("backup_pliki.nieudana", None, False),
+    ("wysylka_jpk_v7m.odrzucona", None, False),
+    ("faktura_zaksiegowanie.odmowa_kpir", None, False),
+    ("faktura_zaksiegowanie.nie_dokonczono", None, False),
+    ("faktura_dosylka_ksef.nie_dokonczono", None, False),
+    ("kolejka_blad", None, False),
+    ("kolejka_porzucono", '{"stan": "blad", "blad": "x"}', False),
+    ("ksef_pull_naprawa_blad", None, False),
+    ("faktura_odrzucona_ksef", None, False),
+    ("faktura_storno_odrzuconej_nieudane", None, False),
+    ("edeklaracje_wynik", '{"przyjete": false}', False),
+    ("edeklaracje_wynik", '{"przyjete": true}', True),
+    ("edeklaracje_wynik", '{"ref_id": "x"}', True),
+    ("edeklaracje_odpytywanie_przerwane", '{"przyczyna": "x"}', True),
+    ("zdalne.zakonczenie", '{"wynik": "blad"}', False),
+    ("zdalne.zakonczenie", '{"wynik": "ok"}', True),
+    ("weryfikacja_rachunku", '{"wynik": "blad"}', False),
+    ("weryfikacja_rachunku", '{"wynik": "ok"}', True),
+    ("weryfikacja_rachunku", '{"nip": "1"}', True),
+    ("backup_sprawdz_integralnosc", '{"wynik": "blad"}', False),
+    ("backup_sprawdz_integralnosc", '{"wynik": "ok"}', True),
+    ("backup_sprawdz_integralnosc", '{"wynik": "1 błąd"}', True),
+    ("zamkniecie_miesiaca", None, True),
+    ("faktura_wyslana_ksef", None, True),
+]
+
+
+@pytest.mark.parametrize(("operacja", "dane_po", "udana"), _WIERSZE_STATUSU)
+def test_udana_wedlug_nazwy_i_wyniku(operacja, dane_po, udana):
+    assert historia._udana(operacja, dane_po) is udana
+
+
+def test_sql_i_python_daja_ten_sam_status_dla_kazdego_wiersza():
+    """Filtr „Nieudane" działa w SQL, a pozycja listy i eksport liczy to w Pythonie. Oba muszą dać ten sam wynik."""
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE dziennik_zdarzen (id INTEGER PRIMARY KEY, operacja TEXT NOT NULL, dane_po TEXT)")
+    conn.executemany(
+        "INSERT INTO dziennik_zdarzen (operacja, dane_po) VALUES (?, ?)",
+        [(operacja, dane_po) for operacja, dane_po, _ in _WIERSZE_STATUSU],
+    )
+    wszystkie = set(range(1, len(_WIERSZE_STATUSU) + 1))
+    oczekiwane_nieudane = {i for i, (_, _, udana) in enumerate(_WIERSZE_STATUSU, start=1) if not udana}
+    nieudane_sql = {w[0] for w in conn.execute(f"SELECT id FROM dziennik_zdarzen WHERE {historia._NIEUDANA_SQL}")}
+    udane_sql = {w[0] for w in conn.execute(f"SELECT id FROM dziennik_zdarzen WHERE NOT {historia._NIEUDANA_SQL}")}
+    nieudane_py = {
+        i for i, (operacja, dane_po, _) in enumerate(_WIERSZE_STATUSU, start=1) if not historia._udana(operacja, dane_po)
+    }
+    assert nieudane_sql == oczekiwane_nieudane
+    assert nieudane_py == oczekiwane_nieudane
+    assert udane_sql == wszystkie - oczekiwane_nieudane

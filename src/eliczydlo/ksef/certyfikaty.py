@@ -55,6 +55,11 @@ from eliczydlo.ksef.auth import SesjaKSeF, uwierzytelnij
 #: Nazwy niskimi literami dla CLI i komunikatów; wartości API w wyliczeniu
 #: `KsefCertificateType` (OpenAPI 2.0) to `Authentication` i `Offline`.
 TYPY = ("authentication", "offline")
+#: Polskie napisy typów certyfikatu dla okna i strony. Wartość z `TYPY` idzie do wniosku bez zmian.
+ETYKIETY_TYPU: dict[str, str] = {
+    "authentication": "Authentication (certyfikat do logowania)",
+    "offline": "Offline (podpis KOD II przy fakturach offline24)",
+}
 
 #: Środowiska, na które wolno składać wniosek. Produkcja wymaga osobnej
 #: decyzji o pierwszej autoryzacji produkcyjnej (patrz `ksef.auth

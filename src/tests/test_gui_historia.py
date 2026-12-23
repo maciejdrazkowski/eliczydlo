@@ -33,6 +33,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import historia as modul_ekranu
+from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.gui.screens.historia import EkranHistoria
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.historia import ROZMIAR_STRONY
@@ -197,7 +198,8 @@ def test_listy_filtrow_biora_zawartosc_ze_stanu_dziennika(
         "kpir_wpis",
         "zamkniecie_miesiaca",
     ]
-    assert _wartosci(ekran._filtr_zrodlo) == ["", "cli", "gui"]
+    # Źródła idą po napisie: „okno” (gui) przed „wiersz poleceń” (cli).
+    assert _wartosci(ekran._filtr_zrodlo) == ["", "gui", "cli"]
     assert "wysylka_jpk.nieudana" in _wartosci(ekran._filtr_operacja)
 
 
@@ -566,7 +568,7 @@ def test_nazwy_polskie_w_tabeli_i_filtrze_a_wartosc_filtra_zostaje(qtbot, watek_
 
     operacje = [ekran._tabela.item(n, 1).text() for n in range(ekran._tabela.rowCount())]
     encje = [ekran._tabela.item(n, 2).text() for n in range(ekran._tabela.rowCount())]
-    assert "Zamknięcie miesiąca" in operacje
+    assert "Zamknięto miesiąc" in operacje
     assert "wysylka_jpk.nieudana" in operacje
     assert "Wpis KPiR" in encje
     assert "kpir_wpis" not in encje
@@ -579,8 +581,8 @@ def test_opis_danych_pokazuje_wszystkie_pola_z_polskimi_kluczami_gdy_znane():
     """Każde pole stanu zostaje widoczne. Znany klucz ma polską nazwę, nieznany zostaje surowy,
     a wartość pusta to „brak”. Wartości spoza tekstu (liczby, listy) idą jako JSON."""
     surowy = '{"faktura_id": 7, "nieznane_pole": null, "lista": [1, 2], "ok": true}'
-    assert modul_ekranu.opis_danych(surowy) == (
+    assert uslugi_historia.opis_danych(surowy) == (
         "  faktura (id): 7\n  nieznane_pole: brak\n  lista: [1, 2]\n  ok: tak"
     )
-    assert modul_ekranu.opis_danych("to nie jest json") == "to nie jest json"
-    assert modul_ekranu.opis_danych("") == "—"
+    assert uslugi_historia.opis_danych("to nie jest json") == "to nie jest json"
+    assert uslugi_historia.opis_danych("") == "—"
