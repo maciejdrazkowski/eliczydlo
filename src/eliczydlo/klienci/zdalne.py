@@ -334,7 +334,7 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         # Odczyty, które przez `zbierz` i korekty art. 89b czytają XML faktur. Na kopii laptopa tych plików nie ma,
         # więc odczyt tam odmawia albo po cichu gubi kwotę. Liczy je serwer.
         "pobierz_wyliczenia_miesiaca",
-        "pobierz_platnosci_miesiaca",
+        "pobierz_platnosci_miesiaca_z_kodem",
         "pobierz_stan_rozliczenia_miesiaca",
         "pobierz_wysylki_miesiaca",
         "pobierz_gotowosc_roku",

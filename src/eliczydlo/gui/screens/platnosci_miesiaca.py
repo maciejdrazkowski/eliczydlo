@@ -4,9 +4,9 @@
 
 `uslugi.rozliczenie.platnosci_miesiaca` (samo wyliczenie, odbiorca
 urzędu, wykaz kodów, ostrzeżenie o rozjeździe nazwy urzędu) jest
-wołana przez `gui.polecenia.pobierz_platnosci_miesiaca`,
-tak samo jak `pobierz_wyliczenia_miesiaca`/`pobierz_wysylki_miesiaca` dla
-kroków 4 i 5.
+wołana przez `gui.polecenia.pobierz_platnosci_miesiaca_z_kodem` (odczyt
+z powodami braku kodu QR), tak samo jak `pobierz_wyliczenia_miesiaca`
+/`pobierz_wysylki_miesiaca` dla kroków 4 i 5.
 
 ## Odczyt plus jedna akcja: „Kod QR" w wierszu
 
@@ -30,6 +30,9 @@ qr-przelew`) funkcję `uslugi.przelew_qr.generuj` wprost: plik w
 `qr_przelew_zapisany` w dzienniku zdarzeń i tekst wyniku
 (`uslugi.przelew_qr.opis_wyniku`) są te same niezależnie od powłoki.
 Ekran podaje tylko okres z pola i rodzaj pozycji z klikniętego wiersza.
+Tam, gdzie kodu nie ma (brak rachunku składkowego, kwota wyrównana, składki
+społeczne właściciela), wiersz pokazuje powód zamiast przycisku; powód daje
+`klienci.polecenia.pobierz_platnosci_miesiaca_z_kodem`, ta sama odmowa co zapis.
 Podgląd to dialog z obrazem zapisanego pliku; w trybie zdalnym plik leży
 na serwerze, więc obraz przychodzi przez `PobieraczPlikow` (katalog
 podręczny), a ścieżka w tekście dostaje dopisek „na serwerze”
@@ -265,7 +268,7 @@ class EkranPlatnosciMiesiaca(QWidget):
         # samo jak zaraz po błędzie albo przed pierwszym wpisaniem okresu.
         self._baner.setText(f"Wczytywanie płatności za {okres}…")
         self._kontekst.wyslij(
-            self._watek, _POL_PLATNOSCI, polecenia.pobierz_platnosci_miesiaca, okres
+            self._watek, _POL_PLATNOSCI, polecenia.pobierz_platnosci_miesiaca_z_kodem, okres
         )
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
@@ -299,9 +302,10 @@ class EkranPlatnosciMiesiaca(QWidget):
         elif id_polecenia == _POL_KOD_QR:
             self._pokaz_kod_qr(wynik)  # type: ignore[arg-type]
 
-    def _pokaz_platnosci(self, platnosci: PlatnosciMiesiaca) -> None:
+    def _pokaz_platnosci(self, wynik: tuple[PlatnosciMiesiaca, dict[str, str]]) -> None:
+        platnosci, powody = wynik
         self._platnosci = platnosci
-        self._wypelnij_tabele(platnosci.pozycje)
+        self._wypelnij_tabele(platnosci.pozycje, powody)
         self._etykieta_razem.setText(f"Razem do zapłaty: {platnosci.razem_tekst}")
         self._etykieta_zarejestrowano.setText(f"Zarejestrowano: {platnosci.zarejestrowano_tekst}")
         self._etykieta_pozostalo.setText(
@@ -322,7 +326,9 @@ class EkranPlatnosciMiesiaca(QWidget):
         self._baner.setText(" ".join((baner, *platnosci.informacje)))
         self._ustaw_stan_przyciskow()
 
-    def _wypelnij_tabele(self, pozycje: tuple[ZobowiazanieDoZaplaty, ...]) -> None:
+    def _wypelnij_tabele(
+        self, pozycje: tuple[ZobowiazanieDoZaplaty, ...], powody: dict[str, str]
+    ) -> None:
         self._tabela.setRowCount(len(pozycje))
         self._przyciski_qr.clear()
         for wiersz, pozycja in enumerate(pozycje):
@@ -346,6 +352,15 @@ class EkranPlatnosciMiesiaca(QWidget):
                 _INDEKS_STATUS,
                 QTableWidgetItem(_ETYKIETY_STATUSU.get(pozycja.status, pozycja.status)),
             )
+            powod = powody.get(pozycja.rodzaj, "")
+            if powod:
+                # Bez kodu wiersz niesie powód zamiast przycisku: ten sam tekst, który odmawia `generuj`.
+                # Starą kontrolkę trzeba zdjąć, bo tabela przy tej samej liczbie wierszy ją zostawia.
+                self._tabela.removeCellWidget(wiersz, _INDEKS_KOD_QR)
+                powod_komorki = QTableWidgetItem(powod)
+                powod_komorki.setToolTip(powod)
+                self._tabela.setItem(wiersz, _INDEKS_KOD_QR, powod_komorki)
+                continue
             # `setCellWidget`, nie `QTableWidgetItem` — jedyny sposób
             # osadzenia przycisku w wierszu tabeli (wzorzec ekranu
             # „Podatki", „Pokaż źródła ›"). Zamknięcie przechwytuje rodzaj

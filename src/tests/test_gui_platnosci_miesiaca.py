@@ -586,36 +586,70 @@ def test_kod_qr_zaliczki_pit_niesie_tytul_z_symbolu_formy(qtbot, tmp_path, pomos
         watek.wait()
 
 
-def test_odmowa_kodu_qr_nie_czysci_tabeli_i_zwraca_przycisk(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Brak rachunku składkowego w configu to odmowa JEDNEJ pozycji: okno
-    komunikatu to pokazuje, ale tabela zobowiązań kroku 6 zostaje, a
-    przyciski „Kod QR" wracają — odmowa nie kasuje wyniku odczytu."""
-    from PySide6.QtCore import Qt
+def test_bez_kodu_wiersz_ma_powod_zamiast_przycisku(qtbot, tmp_path, pomost_zadan):
+    """Składka zdrowotna bez rachunku składkowego w configu nie ma kodu: wiersz niesie
+    ten sam tekst, który odmawia zapisem (`powody_braku_kodu`), i nie ma przycisku.
+    VAT z kwotą przycisk ma. Odmowa w usłudze zostaje, pilnuje jej `test_przelew_qr.py`."""
+    from PySide6.QtWidgets import QPushButton
 
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
+        _zasiej_vat_okresu(sciezka_bazy)
         ekran = EkranPlatnosciMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
         _pokaz_i_czekaj(qtbot, ekran)
 
-        komunikaty = []
-        monkeypatch.setattr(
-            "eliczydlo.gui.screens.platnosci_miesiaca.pokaz_blad_domenowy",
-            lambda rodzic, wyjatek: komunikaty.append(wyjatek),
-        )
-        wiersz_skladki = next(
-            w
-            for w in range(ekran._tabela.rowCount())
-            if ekran._tabela.item(w, _INDEKS_NAZWA).text() == "Składka zdrowotna"
-        )
-        przycisk = ekran._tabela.cellWidget(wiersz_skladki, _INDEKS_KOD_QR)
-        assert przycisk is not None
-        qtbot.mouseClick(przycisk, Qt.MouseButton.LeftButton)
-        qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+        wiersze = {
+            ekran._tabela.item(w, _INDEKS_NAZWA).text(): w for w in range(ekran._tabela.rowCount())
+        }
+        wiersz_skladki = wiersze["Składka zdrowotna"]
+        powod = ekran._tabela.item(wiersz_skladki, _INDEKS_KOD_QR).text()
+        assert "rachunek_skladkowy" in powod
+        assert ekran._tabela.item(wiersz_skladki, _INDEKS_KOD_QR).toolTip() == powod
+        assert ekran._tabela.cellWidget(wiersz_skladki, _INDEKS_KOD_QR) is None
 
-        assert "rachunek_skladkowy" in str(komunikaty[0])
-        assert ekran._tabela.rowCount() == 3
+        przycisk = ekran._tabela.cellWidget(wiersze["VAT"], _INDEKS_KOD_QR)
+        assert isinstance(przycisk, QPushButton)
         assert przycisk.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_skladki_spoleczne_wlasciciela_maja_powod_i_nie_maja_przycisku(qtbot, tmp_path, pomost_zadan):
+    """Składki społeczne właściciela nie mają kodu: `generuj` odmawia po samym rodzaju, zanim sięgnie
+    po kwotę. Wiersz tego rodzaju dostaje powód z usługi, a nie przycisk. Wiersz podmieniony z prawdziwej
+    pozycji VAT, bo prawdziwy wiersz składek wymaga kartoteki ZUS właściciela, której fixtura okna nie zakłada."""
+    import dataclasses
+
+    from eliczydlo.podatki import wplaty
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        _zasiej_vat_okresu(sciezka_bazy)
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        vat = next(p for p in ekran._platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_VAT)
+        skladki = dataclasses.replace(
+            vat,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            nazwa=uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA,
+        )
+        platnosci = dataclasses.replace(ekran._platnosci, pozycje=(skladki,))
+        conn = db.polacz(sciezka_bazy)
+        try:
+            powody = uslugi_przelew_qr.powody_braku_kodu(cfg, conn, platnosci)
+        finally:
+            conn.close()
+        ekran._wypelnij_tabele(platnosci.pozycje, powody)
+
+        assert ekran._tabela.rowCount() == 1
+        assert ekran._tabela.cellWidget(0, _INDEKS_KOD_QR) is None
+        assert "nie mają kodu QR" in ekran._tabela.item(0, _INDEKS_KOD_QR).text()
     finally:
         watek.zatrzymaj()
         watek.wait()

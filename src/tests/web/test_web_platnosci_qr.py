@@ -128,6 +128,21 @@ def test_przycisk_jest_w_wierszach_tabeli(klient, csrf_sesji, ustawienia, baza_k
     assert 'name="rodzaj" value="vat"' in odp.text
 
 
+def test_wiersz_bez_kodu_ma_powod_a_nie_formularz(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Składka zdrowotna bez rachunku składkowego w configu nie ma kodu: strona pokazuje ten sam powód, który
+    odmawia zapisem, zamiast formularza z przyciskiem. VAT z kwotą formularz ma."""
+    from tests.web.pomocnicze_miesiaca import zasiej_przychod
+
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    _zasiej_vat(baza_ksiegowa)
+    odp = klient.get(f"/platnosci?okres={OKRES}")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    assert "rachunek_skladkowy" in tekst and "PUE/eZUS" in tekst
+    assert 'name="rodzaj" value="skladka_zdrowotna"' not in odp.text
+    assert 'name="rodzaj" value="vat"' in odp.text
+
+
 def test_odmowa_bez_rachunku_zus_to_409_bez_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     from tests.web.pomocnicze_miesiaca import zasiej_przychod
 

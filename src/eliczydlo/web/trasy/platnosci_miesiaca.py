@@ -5,8 +5,9 @@ przelewu to gotowe napisy `pobierz_platnosci_miesiaca`; ekran sam niczego
 nie liczy. Wpłatę rejestruje się na ekranie „Podatki” (ewidencja wpłat),
 nie tutaj.
 
-Kod QR przelewu (standard ZBP 2D) do pobrania: każdy wiersz ma przycisk,
-który POST-em woła ten sam adapter co okno (`zapisz_kod_qr_przelewu`),
+Kod QR przelewu (standard ZBP 2D) do pobrania: wiersz, przy którym kod powstaje,
+ma przycisk, a przy pozostałych stoi powód (`pobierz_platnosci_miesiaca_z_kodem`).
+Przycisk POST-em woła ten sam adapter co okno (`zapisz_kod_qr_przelewu`),
 a CLI (`podatki qr-przelew`) funkcję `uslugi.przelew_qr.generuj` wprost;
 odpowiedź to PNG zapisany także w
 `20_BIEZACE/<rok>/przelewy/` — bajty odpowiedzi to bajty pliku, jak przy
@@ -51,13 +52,14 @@ RODZAJE_STATUSU = {
 def platnosci(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         okres = okres_ekranu(request, kon.teraz)
-        dane, odmowa = odczyt_lub_odmowa(
-            lambda: polecenia.pobierz_platnosci_miesiaca(
+        wynik, odmowa = odczyt_lub_odmowa(
+            lambda: polecenia.pobierz_platnosci_miesiaca_z_kodem(
                 kon.cfg, kon.conn, okres, kontekst=kon.kontekst("płatności miesiąca")
             )
         )
         kontekst: dict[str, object] = {"okres": okres, "okres_nazwa": nazwa_miesiaca(okres), "odmowa": odmowa, "dane": None}
-        if dane is not None:
+        if wynik is not None:
+            dane, powody = wynik
             kontekst["dane"] = {
                 "wiersze": [
                     {
@@ -72,9 +74,10 @@ def platnosci(request: Request) -> Response:
                         "status": ETYKIETY_STATUSU.get(p.status, p.status),
                         "status_rodzaj": RODZAJE_STATUSU.get(p.status, "neutralny"),
                         # Kod QR: rodzaj pozycji wraca do adaptera w POST,
-                        # token operacji wygenerowany na ten widok.
+                        # token operacji wygenerowany na ten widok. Pusty powód znaczy, że przycisk jest.
                         "rodzaj": p.rodzaj,
                         "token_qr": operacje.nowy_token(),
+                        "powod_kodu": powody.get(p.rodzaj, ""),
                     }
                     for p in dane.pozycje
                 ],

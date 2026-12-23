@@ -361,7 +361,7 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_skrzynke_pracy",
         # Odczyty VAT i rozliczeń czytają wpisy 89b oraz XML faktur; na kopii laptopa ich nie ma.
         "pobierz_wyliczenia_miesiaca",
-        "pobierz_platnosci_miesiaca",
+        "pobierz_platnosci_miesiaca_z_kodem",
         "pobierz_stan_rozliczenia_miesiaca",
         "pobierz_wysylki_miesiaca",
         "pobierz_gotowosc_roku",

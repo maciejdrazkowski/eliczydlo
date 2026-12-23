@@ -1,6 +1,7 @@
 """Kod QR przelewu dla zobowiązań kroku 6 (Płatności): PIT-36L, VAT i
 zaliczka CIT na mikrorachunek podatkowy, zaliczka PIT-4 płatnika na mikrorachunek,
-składka zdrowotna i składki DRA na rachunek składkowy ZUS.
+składka zdrowotna i składki DRA na rachunek składkowy ZUS. Składek społecznych
+właściciela kod nie obejmuje (`TEKST_SKLADKI_SPOLECZNE_BEZ_KODU`).
 
 Zobowiązanie bierze z `uslugi.rozliczenie.platnosci_miesiaca` — tego
 samego źródła, z którego korzysta ekran kroku 6 w oknie i na stronie, więc
@@ -26,7 +27,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import BladProgramuError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -45,6 +46,7 @@ __all__ = [
     "KodPrzelewu",
     "generuj",
     "opis_wyniku",
+    "powody_braku_kodu",
     "sciezka_pliku",
 ]
 
@@ -58,6 +60,15 @@ ZDANIE_ZATWIERDZENIA = (
     "sprawdź kwotę i odbiorcę na ekranie banku, zanim zatwierdzisz "
     "przelew, a po jego zaksięgowaniu zarejestruj wpłatę poleceniem "
     "`podatki wplata dodaj`."
+)
+
+#: Składki społeczne właściciela nie mają kodu: program nie ma ustalonego
+#: tytułu przelewu dla tej wpłaty na rachunek składkowy i go nie zgaduje.
+#: Zdanie jest odmową w `generuj` i powodem w oknie oraz na stronie.
+TEKST_SKLADKI_SPOLECZNE_BEZ_KODU = (
+    "Składki społeczne właściciela nie mają kodu QR: program nie ma ustalonego "
+    "tytułu przelewu dla tej wpłaty na rachunek składkowy, więc go nie zgaduje. "
+    "Przelew wypełnij ręcznie według decyzji ZUS albo danych z PUE/eZUS."
 )
 
 #: Symbol formularza w tytule płatności kodu (pole 11, limit 32 znaków),
@@ -108,6 +119,19 @@ class KodPrzelewu:
     #: Ostrzeżenie o numerze rachunku składkowego, gdy ostatnie 10 cyfr
     #: różni się od NIP płatnika (puste, gdy nie ma uwag — patrz
     #: `_ostrzezenie_rachunku`).
+    ostrzezenie: str
+
+
+@dataclass(frozen=True)
+class _Przygotowany:
+    """Wszystko, co kod niesie, policzone i sprawdzone PRZED zapisem pliku."""
+
+    nazwa: str
+    odbiorca: str
+    rachunek: str
+    tytul: str
+    kwota: Decimal
+    lancuch: str
     ostrzezenie: str
 
 
@@ -255,33 +279,13 @@ def _odbiorca(
     return odbiorca
 
 
-def generuj(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    okres: str,
-    rodzaj: str,
-    *,
-    kontekst: Kontekst,
-    dzisiaj: date | None = None,
-) -> KodPrzelewu:
-    """Kod QR przelewu (PNG, standard ZBP 2D) dla zobowiązania `rodzaj`
-    za `okres` ('RRRR-MM'), zapisany pod `sciezka_pliku` i wpisany do
-    dziennika zdarzeń.
-
-    Odmowy zanim cokolwiek powstanie: `PodatkiError` (rodzaj spoza listy
-    kroku 6, zaliczka PIT bez profilu na ten miesiąc albo przy formie bez
-    zaliczki PIT, zobowiązanie, którego ten podmiot w tym okresie
-    nie ma, kwota nieznana, kwota wyrównana wpłatami, NIP zbyt zepsuty
-    na mikrorachunek, odbiorca nieustalony, rachunek o złej sumie
-    kontrolnej) i `KonfiguracjaError` dla nieustawionego rachunku
-    składkowego ZUS (tylko ta pozycja go czyta). Ostrożne ostrzeżenie
-    (nie odmowa) — o NRS, którego ostatnie 10 cyfr różni się od NIP —
-    wraca w `KodPrzelewu.ostrzezenie`. Kontekst jest wymagany, bo zapis
-    zostawia wpis `qr_przelew_zapisany` w dzienniku zdarzeń: plik na
-    dysku jest dowodem, wpis mówi, kiedy i po co go zapisano.
-    `dzisiaj` jest `data_wytworzenia` dla reguły dwupoziomowej art. 18/18a
-    Ordynacji (odbiorca urzędu) — testy podają własny, żeby wynik był
-    porównywalny."""
+def _sprawdz_zlecenie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rodzaj: str
+) -> str:
+    """Odmowy, które nie czytają pozycji kroku 6: rodzaj, format okresu, profil
+    PIT i VAT, którego okres nie ma. Zwraca symbol formularza do tytułu."""
+    if rodzaj == wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA:
+        raise PodatkiError(TEKST_SKLADKI_SPOLECZNE_BEZ_KODU, kod="przelew_qr.skladki_spoleczne")
     if rodzaj != wplaty.RODZAJ_ZALICZKA_PIT and rodzaj not in _SYMBOLE_RODZAJOW:
         raise PodatkiError(
             f"Rodzaj „{rodzaj}” jest nieznany. Dopuszczalne: "
@@ -309,7 +313,22 @@ def generuj(
             "przelewać — kod QR nie powstanie.",
             kod="przelew_qr.vat_nie_dotyczy",
         )
-    pozycja = _pozycja(cfg, conn, okres, rodzaj, dzisiaj=dzisiaj)
+    return symbol
+
+
+def _przygotuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    symbol: str,
+    pozycja: uslugi_rozliczenie.ZobowiazanieDoZaplaty,
+    *,
+    dzisiaj: date | None,
+) -> _Przygotowany:
+    """Reszta odmów, tych które czytają kwotę, rachunek, odbiorcę i tytuł, oraz
+    składają ciąg kodu. `generuj` zapisuje plik dopiero po tym kroku, a okno i
+    strona pytają o powód przez `powody_braku_kodu` tą samą drogą, bez zapisu."""
+    rodzaj = pozycja.rodzaj
     # Reszta po wpłatach liczy usługa (`ZobowiazanieDoZaplaty.pozostalo`), tą samą liczbą co kolumna na ekranie.
     do_zaplaty = pozycja.pozostalo
     if do_zaplaty is None:
@@ -348,9 +367,51 @@ def generuj(
         nazwa_odbiorcy=odbiorca,
         tytul=tytul,
     )
-    zawartosc = format_qr.png(lancuch)
+    return _Przygotowany(
+        nazwa=pozycja.nazwa,
+        odbiorca=format_qr.nazwa_do_kodu(odbiorca),
+        rachunek=rachunek_nrb,
+        tytul=tytul,
+        kwota=do_zaplaty,
+        lancuch=lancuch,
+        ostrzezenie=ostrzezenie,
+    )
+
+
+def generuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    rodzaj: str,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> KodPrzelewu:
+    """Kod QR przelewu (PNG, standard ZBP 2D) dla zobowiązania `rodzaj`
+    za `okres` ('RRRR-MM'), zapisany pod `sciezka_pliku` i wpisany do
+    dziennika zdarzeń.
+
+    Odmowy zanim cokolwiek powstanie: `PodatkiError` (składka społeczna
+    właściciela, która kodu nie ma, rodzaj spoza listy kroku 6, zaliczka
+    PIT bez profilu na ten miesiąc albo przy formie bez zaliczki PIT,
+    zobowiązanie, którego ten podmiot w tym okresie nie ma, kwota nieznana,
+    kwota wyrównana wpłatami, NIP zbyt zepsuty na mikrorachunek, odbiorca
+    nieustalony, rachunek o złej sumie kontrolnej) i `KonfiguracjaError`
+    dla nieustawionego rachunku składkowego ZUS (tylko ta pozycja go czyta).
+    Ten sam zestaw odmów, z tym samym tekstem, daje `powody_braku_kodu`
+    dla okna i strony. Ostrożne ostrzeżenie (nie odmowa) — o NRS, którego
+    ostatnie 10 cyfr różni się od NIP — wraca w `KodPrzelewu.ostrzezenie`.
+    Kontekst jest wymagany, bo zapis zostawia wpis `qr_przelew_zapisany`
+    w dzienniku zdarzeń: plik na dysku jest dowodem, wpis mówi, kiedy i po
+    co go zapisano.
+    `dzisiaj` jest `data_wytworzenia` dla reguły dwupoziomowej art. 18/18a
+    Ordynacji (odbiorca urzędu) — testy podają własny, żeby wynik był
+    porównywalny."""
+    symbol = _sprawdz_zlecenie(cfg, conn, okres, rodzaj)
+    pozycja = _pozycja(cfg, conn, okres, rodzaj, dzisiaj=dzisiaj)
+    przygotowany = _przygotuj(cfg, conn, okres, symbol, pozycja, dzisiaj=dzisiaj)
+    zawartosc = format_qr.png(przygotowany.lancuch)
     sciezka = sciezka_pliku(cfg, okres, rodzaj)
-    odbiorca_w_kodzie = format_qr.nazwa_do_kodu(odbiorca)
     skrot = hashlib.sha256(zawartosc).hexdigest()
 
     with operacja(conn, kontekst):
@@ -364,28 +425,63 @@ def generuj(
                 dane_po={
                     "okres": okres,
                     "rodzaj": rodzaj,
-                    "kwota": str(do_zaplaty),
-                    "odbiorca": odbiorca_w_kodzie,
-                    "rachunek": rachunek_nrb,
-                    "tytul": tytul,
+                    "kwota": str(przygotowany.kwota),
+                    "odbiorca": przygotowany.odbiorca,
+                    "rachunek": przygotowany.rachunek,
+                    "tytul": przygotowany.tytul,
                     "sciezka": str(sciezka),
                     "sha256": skrot,
-                    "ostrzezenie": ostrzezenie,
+                    "ostrzezenie": przygotowany.ostrzezenie,
                 },
             )
     return KodPrzelewu(
         okres=okres,
         rodzaj=rodzaj,
-        nazwa=pozycja.nazwa,
-        odbiorca=odbiorca_w_kodzie,
-        rachunek=rachunek_nrb,
-        tytul=tytul,
-        kwota=do_zaplaty,
-        lancuch=lancuch,
+        nazwa=przygotowany.nazwa,
+        odbiorca=przygotowany.odbiorca,
+        rachunek=przygotowany.rachunek,
+        tytul=przygotowany.tytul,
+        kwota=przygotowany.kwota,
+        lancuch=przygotowany.lancuch,
         sciezka=sciezka,
         sha256=skrot,
-        ostrzezenie=ostrzezenie,
+        ostrzezenie=przygotowany.ostrzezenie,
     )
+
+
+def _powod_braku_kodu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    pozycja: uslugi_rozliczenie.ZobowiazanieDoZaplaty,
+    *,
+    dzisiaj: date | None,
+) -> str:
+    """Odmowa `generuj` dla jednej pozycji, bez zapisu: ta sama ścieżka co zapis,
+    więc powód i odmowa nie mogą się rozjechać. Pusty tekst znaczy, że kod powstanie."""
+    try:
+        symbol = _sprawdz_zlecenie(cfg, conn, okres, pozycja.rodzaj)
+        _przygotuj(cfg, conn, okres, symbol, pozycja, dzisiaj=dzisiaj)
+    except BladProgramuError as blad:
+        return str(blad)
+    return ""
+
+
+def powody_braku_kodu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    platnosci: uslugi_rozliczenie.PlatnosciMiesiaca,
+    *,
+    dzisiaj: date | None = None,
+) -> dict[str, str]:
+    """Rodzaj pozycji kroku 6 → powód, dla którego przy niej nie ma kodu QR
+    (pusty tekst, gdy kod powstanie). Okno i strona pokazują przycisk tylko
+    przy pustym powodzie, a w przeciwnym razie ten tekst zamiast przycisku.
+    Tylko odczyt: plik i wpis w dzienniku powstają dopiero w `generuj`."""
+    return {
+        pozycja.rodzaj: _powod_braku_kodu(cfg, conn, platnosci.okres, pozycja, dzisiaj=dzisiaj)
+        for pozycja in platnosci.pozycje
+    }
 
 
 def opis_wyniku(wynik: KodPrzelewu) -> str:
