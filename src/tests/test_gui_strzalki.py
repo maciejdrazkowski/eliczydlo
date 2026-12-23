@@ -193,7 +193,7 @@ def _srodek_x_strzalki(pole: QWidget, prostokat: QRect, kolor: str) -> float:
 @pytest.mark.parametrize("podkontrola", _PODKONTROLKI_KROKU)
 def test_strzalka_kroku_widoczna_w_spoczynku(qtbot, arkusz_programu, klasa, podkontrola):
     """Sprawdza, że grot jest narysowany. Nie sprawdza kształtu ramki ani grota:
-    tę regresję łapie test najazdu, który wymaga zmiany tła przycisku i grota po najechaniu."""
+    tę regresję łapie test najazdu, który wymaga zmiany tła przycisku i widocznego grota po najechaniu."""
     pole = _pole(klasa)
     _ustaw_srodek(pole)
     _pokaz(qtbot, pole)
@@ -265,7 +265,7 @@ def test_szewron_widoczny_i_przy_prawej_krawedzi(qtbot, arkusz_programu, klasa, 
     _pokaz(qtbot, pole)
     prostokat = _prostokat_szewronu(pole)
     assert prostokat.width() > 0 and prostokat.height() > 0
-    # Ramka 1 px i padding pola zostawiają szewronowi do 2 px do krawędzi.
+    # Ramka (1 px, przy fokusie 2 px) i włączne `right()` dają 2 albo 3 px do krawędzi.
     assert pole.width() - prostokat.right() <= 3, "szewron nie stoi przy prawej krawędzi"
 
     kolor = styl.TEKST if wlaczone else styl.TEKST_WYGASZONY

@@ -93,7 +93,7 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
    (`setCalendarPopup(True)`, wymagane w każdym miejscu programu) Qt rysuje
    je jak listę rozwijaną: sam przycisk `::drop-down`, bez strzałek krokowych.
    Dlatego reguły `::up-button`, `::down-button` i `::up-arrow` nie obejmują
-   `QDateEdit`: nie miałyby co narysować, a zostawiałyby puste miejsce.
+   `QDateEdit`: nie miałyby co narysować.
 
    Dwie różne wartości, bo to dwie różne szerokości: szewron listy
    rozwijanej i daty ma {ODSTEP_XL}px, strzałki krokowe {ODSTEP_L}px. Jedna
