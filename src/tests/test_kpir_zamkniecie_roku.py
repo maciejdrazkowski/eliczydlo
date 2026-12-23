@@ -151,8 +151,11 @@ def test_waliduj_kompletnosc_niezamkniety_miesiac(conn: sqlite3.Connection):
     )
     # Luty-grudzień nie mają wpisów, ale są w zakresie roku (miesiace_roku
     # obejmuje styczeń-grudzień) i nie są zamknięte.
-    with pytest.raises(KpirError, match="niezamknięte miesiące"):
+    with pytest.raises(KpirError, match="niezamknięte miesiące") as odmowa:
         zamkniecie_roku.waliduj_kompletnosc_roku(conn, 2026)
+    # Wskazówka ma mówić, gdzie zamknąć miesiąc (ekran), a nie nazwę funkcji w kodzie.
+    assert "Księgowość > Zamknięcia" in str(odmowa.value)
+    assert "zamknij_miesiac" not in str(odmowa.value)
 
 def test_zamknij_rok_kompletny(conn: sqlite3.Connection):
     _przygotuj_rok_kompletny(conn, 2026, Decimal("0"), Decimal("500"))
