@@ -25,9 +25,9 @@ sudo apt install git libegl1 libgl1 libxkbcommon0 libx11-6 libfontconfig1 libfre
 Każde wydanie na zakładce [Releases](https://github.com/maciejdrazkowski/eliczydlo/releases) ma paczkę `eliczydlo-<wersja>-linux.tar.gz` i jej sumę `eliczydlo-<wersja>-linux.tar.gz.sha256`. Sprawdź sumę, rozpakuj paczkę i uruchom instalator z rozpakowanego katalogu:
 
 ```bash
-sha256sum -c eliczydlo-0.2.0-linux.tar.gz.sha256
-tar -xzf eliczydlo-0.2.0-linux.tar.gz
-bash eliczydlo-0.2.0/src/packaging/linux/instaluj.sh
+sha256sum -c eliczydlo-0.3.0-linux.tar.gz.sha256
+tar -xzf eliczydlo-0.3.0-linux.tar.gz
+bash eliczydlo-0.3.0/src/packaging/linux/instaluj.sh
 ```
 
 Paczka zawiera źródła tego wydania i plik `WERSJA` z SHA commita, z którego została zbudowana. Okno i serwer z tego samego wydania (tag `v0.2.0`) dają tę samą kompilację. Program instaluje się z tego commita, tak samo jak z checkoutu.
@@ -59,7 +59,7 @@ Config i dane leżą poza programem, w `~/.local/share/eliczydlo`: `config.toml`
 
 Ponowne uruchomienie skryptu na nowszym commicie podmienia program. Config i dane zostają bez zmian. Gdy commit się nie zmienił, skrypt nie buduje środowiska od nowa.
 
-Przed instalacją 0.2.0 nad 0.1.0 zrób kopię w starym programie, zanim uruchomisz skrypt: `eliczydlo backup zrzut`. Polecenie `aktualizacja kopia` jest dopiero od 0.2.0, 0.1.0 go nie ma. Od 0.2.0 program sam robi zrzut bazy przed pierwszą migracją, ale ręczna kopia przed aktualizacją nadal jest zalecana.
+Przed instalacją nowej wersji nad 0.1.0 zrób kopię w starym programie, zanim uruchomisz skrypt: `eliczydlo backup zrzut`. Polecenie `aktualizacja kopia` jest dopiero od 0.2.0, 0.1.0 go nie ma. Od 0.2.0 program sam robi zrzut bazy przed pierwszą migracją, ale ręczna kopia przed aktualizacją nadal jest zalecana.
 
 ## Pierwsze uruchomienie
 

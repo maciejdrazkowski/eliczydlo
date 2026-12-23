@@ -4,6 +4,15 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
+## 0.3.0 (2026-12-23)
+
+### Najważniejsze zmiany
+
+- Samochód osobowy w spółce: brakujące koszty ponad limit dopisuje się jednym zatwierdzeniem po podglądzie, a ręczny wpis nie policzy tego samego limitu drugi raz bez pytania.
+- Robocza lista płac: po zmianie danych całą listę przelicza się po podglądzie jednym zatwierdzeniem, bez usuwania i dodawania pozycji.
+- Pozycja faktury w wierszu poleceń ma czytelny zapis `klucz=wartość`.
+- Baza danych nie zmienia budowy: wydanie nie ma nowych migracji wobec 0.2.0. Przy pracy z serwerem okno i serwer aktualizuje się razem, jak przy każdym wydaniu.
+
 ### Wymaga działania przy aktualizacji
 
 - Polecenia `faktury wystaw`, `faktury zaliczka`, `faktury rozliczenie` i `faktury cykliczne dodaj`: długi zapis pozycji z dwukropkami (6, 7 i 10 członów) już nie działa. Gdy wpis wygląda jak dawny zapis, program odmawia i podaje tę samą pozycję w nowym zapisie. Skrypty z takim zapisem trzeba poprawić. Jeżeli któraś wartość zawiera cudzysłów, apostrof, `$`, odwrócony apostrof, `\`, `%` albo `!`, podpowiedź jest zapisana dla bash, a w PowerShellu i cmd cytowanie trzeba poprawić ręcznie. Krótki zapis z pięcioma członami działa jak dotąd.

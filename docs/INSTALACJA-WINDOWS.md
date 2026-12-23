@@ -22,7 +22,7 @@ Instalator nie jest podpisany kodem, więc Windows pokazuje „System Windows oc
 
 Kolejna wersja instalowana na wierzch zamyka działające okno i podmienia pliki programu. Config i dane zostają bez zmian.
 
-Przed instalacją 0.2.0 nad 0.1.0 zrób kopię w starym programie, zanim zainstalujesz nowy: w PowerShell `& "$env:LOCALAPPDATA\Programs\eLiczydło\eliczydlo.exe" backup zrzut`. Polecenie `aktualizacja kopia` jest dopiero od 0.2.0, 0.1.0 go nie ma. Od 0.2.0 program sam robi zrzut bazy przed pierwszą migracją, ale ręczna kopia przed aktualizacją nadal jest zalecana.
+Przed instalacją nowej wersji nad 0.1.0 zrób kopię w starym programie, zanim zainstalujesz nowy: w PowerShell `& "$env:LOCALAPPDATA\Programs\eLiczydło\eliczydlo.exe" backup zrzut`. Polecenie `aktualizacja kopia` jest dopiero od 0.2.0, 0.1.0 go nie ma. Od 0.2.0 program sam robi zrzut bazy przed pierwszą migracją, ale ręczna kopia przed aktualizacją nadal jest zalecana.
 
 ## Pierwsze uruchomienie
 
