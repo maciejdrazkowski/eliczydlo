@@ -80,15 +80,54 @@ def test_htmx_gotowy_po_dwoch_krokach_czeka_dwa_razy_po_0_2_s():
     """Gotowość przychodzi przy trzecim sprawdzeniu: dwa uśpienia po 0,2 s, bez błędu."""
     zegar = _Zegar()
     wywolania = iter([False, False, True])
-    kontrola.czekaj_ustalona(lambda: next(wywolania), zegar.czas, zegar.uspij, 15)
+    kontrola.czekaj_ustalona(lambda: next(wywolania), zegar.czas, zegar.uspij, 15, opis="Strona testowa")
     assert zegar.uspienia == [0.2, 0.2]
 
 
 def test_htmx_nie_skonczyl_po_15_s_to_blad_a_nie_cicho_dalej():
     zegar = _Zegar()
-    with pytest.raises(RuntimeError, match="nie skończyła wczytywania w 15 s"):
-        kontrola.czekaj_ustalona(lambda: False, zegar.czas, zegar.uspij, 15)
+    with pytest.raises(
+        RuntimeError,
+        match=r"Strona nie skończyła wczytywania \(HTMX nadal ładuje fragment\) w 15 s",
+    ):
+        kontrola.czekaj_ustalona(
+            lambda: False, zegar.czas, zegar.uspij, 15, opis="Strona nie skończyła wczytywania (HTMX nadal ładuje fragment)"
+        )
     assert zegar.t >= 15
+
+
+def test_ekran_bez_skutku_przerywa_z_nazwa_ekranu_w_malym_limicie():
+    zegar = _Zegar()
+    przetworzenia: list[None] = []
+    with pytest.raises(
+        RuntimeError, match=r"^Ekran Podatki: po „Przelicz zaliczkę” nie pojawił się wynik w 1 s$"
+    ):
+        kontrola.czekaj_na_ekran(
+            "Podatki",
+            "po „Przelicz zaliczkę” nie pojawił się wynik",
+            lambda: False,
+            lambda: przetworzenia.append(None),
+            limit_s=1.0,
+            czas=zegar.czas,
+            uspij=zegar.uspij,
+        )
+    assert zegar.t >= 1.0
+    assert len(przetworzenia) == len(zegar.uspienia) > 0
+
+
+def test_ekran_ze_skutkiem_przechodzi_bez_bledu():
+    zegar = _Zegar()
+    wywolania = iter([False, True])
+    kontrola.czekaj_na_ekran(
+        "Sprawozdanie finansowe",
+        "wczytywanie sprawozdania nie skończyło się",
+        lambda: next(wywolania),
+        lambda: None,
+        limit_s=1.0,
+        czas=zegar.czas,
+        uspij=zegar.uspij,
+    )
+    assert zegar.uspienia == [0.2]
 
 
 def test_brak_pola_formularza_nazwany_w_komunikacie():

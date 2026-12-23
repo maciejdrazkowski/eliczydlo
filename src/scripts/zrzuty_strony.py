@@ -276,6 +276,7 @@ class Przegladarka:
             time.monotonic,
             time.sleep,
             15,
+            opis="Strona nie skończyła wczytywania (HTMX nadal ładuje fragment)",
         )
         time.sleep(0.8)
 

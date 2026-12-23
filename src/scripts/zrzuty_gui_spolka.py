@@ -84,6 +84,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi  # noqa: E402
 
 # Import bez kropki: `scripts/` nie jest pakietem (patrz `_zrzuty_stany.py`).
 import _zrzuty_dane  # noqa: E402
+import _zrzuty_kontrola  # noqa: E402
 import _zrzuty_sprzatanie  # noqa: E402
 
 ROK = _zrzuty_dane.ROK_SPOLKI
@@ -182,6 +183,13 @@ def _mieli(razy: int = 30) -> None:
         app.processEvents()
 
 
+def _przerwij(blad: RuntimeError) -> None:
+    """Krok bez skutku przerywa bieg. Kadr bez treści nie może trafić do katalogu wyjściowego, więc pętla
+    zdarzeń kończy się kodem 1, a sprzątanie na końcu modułu nie rusza katalogu."""
+    print(f"PRZERWANE: {blad}", file=sys.stderr)
+    app.exit(1)
+
+
 def _zrzut(widget, nazwa: str) -> None:
     plik = WYJSCIE / f"{nazwa}.png"
     widget.grab().save(str(plik))
@@ -218,12 +226,31 @@ def _gotowy() -> None:
     QTimer.singleShot(1500, lambda: _ekrany(okno))
 
 
+def _czekaj_na_sprawozdanie(okno) -> None:
+    """Ekran Sprawozdanie zasłania się napisem „Wczytywanie sprawozdania…” do odpowiedzi wątku bazy. Kadr
+    zrobiony od razu łapał ten napis, więc skrypt czeka, aż zasłona zniknie i ekran ma wynik albo komunikat odmowy."""
+    ekran = next(w for w in okno.findChildren(QWidget) if type(w).__name__ == "EkranSprawozdanie")
+    _zrzuty_kontrola.czekaj_na_ekran(
+        "Sprawozdanie finansowe",
+        "wczytywanie sprawozdania nie skończyło się",
+        lambda: not ekran._zaslona.isVisible()
+        and bool(ekran._etykieta_wynik.text() or ekran._etykieta_stan.text()),
+        app.processEvents,
+    )
+
+
 def _ekrany(okno) -> None:
     global _SUKCES
     for numer in range(okno._nawigacja.count()):
         nazwa = okno._nawigacja.item(numer).text()
         okno._nawigacja.setCurrentRow(numer)
         _mieli(40)
+        if nazwa == "Sprawozdanie finansowe":
+            try:
+                _czekaj_na_sprawozdanie(okno)
+            except RuntimeError as blad:
+                _przerwij(blad)
+                return
         if nazwa == "Plan kont":
             _plan_kont_od_rozrachunkow(okno)
         bezpieczna = nazwa.lower().replace(" ", "-").translate(_BEZ_OGONKOW)

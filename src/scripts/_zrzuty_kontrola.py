@@ -2,12 +2,15 @@
 
 Skrypt `zrzuty_strony.py` uruchamia przeglądarkę przy imporcie, więc tej logiki nie da się zaimportować w pytest.
 Decyzje (odmowa, błąd, zgoda) żyją tutaj, bez efektów ubocznych, a skrypt tylko podaje im wyniki z przeglądarki.
+Skrypty okna (`zrzuty_gui.py`, `zrzuty_gui_spolka.py`) czekają tu na skutek kroku: moduł nie importuje Qt, a pętlę
+zdarzeń dostaje od skryptu jako wywołanie.
 Każda odmowa to `RuntimeError` z opisem, co się nie zgadza: skrypt kończy się wtedy kodem różnym od zera, zamiast
 zapisać zrzut błędnej strony i napisać „Zapisano”.
 """
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -34,18 +37,46 @@ def sprawdz_odpowiedz(sciezka_oczekiwana: str, status: Any, sciezka_faktyczna: s
         )
 
 
+#: Ile co najwyżej czeka skrypt okna na skutek kroku. Wynik usługi wraca z wątku bazy i zwykle przychodzi w ułamku
+#: sekundy, więc brak skutku po tym limicie to błąd biegu, a nie pusty kadr.
+LIMIT_SKUTKU_S = 10.0
+
+
 def czekaj_ustalona(
     gotowa: Callable[[], bool],
     czas: Callable[[], float],
     uspij: Callable[[float], None],
     limit_s: float,
+    *,
+    opis: str,
 ) -> None:
-    """Czeka, aż `gotowa()` da prawdę. Po `limit_s` sekundach to błąd, a nie ciche przejście dalej."""
+    """Czeka, aż `gotowa()` da prawdę. Po `limit_s` sekundach to błąd z `opis`, a nie ciche przejście dalej."""
     koniec = czas() + limit_s
     while not gotowa():
         if czas() >= koniec:
-            raise RuntimeError(f"Strona nie skończyła wczytywania w {limit_s:g} s (HTMX nadal ładuje fragment)")
+            raise RuntimeError(f"{opis} w {limit_s:g} s")
         uspij(0.2)
+
+
+def czekaj_na_ekran(
+    ekran: str,
+    opis: str,
+    gotowa: Callable[[], bool],
+    przetworz_zdarzenia: Callable[[], object],
+    *,
+    limit_s: float = LIMIT_SKUTKU_S,
+    czas: Callable[[], float] = time.monotonic,
+    uspij: Callable[[float], None] = time.sleep,
+) -> None:
+    """Czeka na skutek kroku na ekranie `ekran`. Wynik wraca sygnałem z wątku bazy, więc w każdej przerwie
+    między sprawdzeniami `przetworz_zdarzenia` obraca pętlę zdarzeń Qt. Błąd niesie nazwę ekranu i krok, który
+    się nie domknął, żeby było widać, który kadr został pominięty."""
+
+    def krok(sekundy: float) -> None:
+        przetworz_zdarzenia()
+        uspij(sekundy)
+
+    czekaj_ustalona(gotowa, czas, krok, limit_s, opis=f"Ekran {ekran}: {opis}")
 
 
 def pola_formularza_obecne(znalezione: dict[str, bool]) -> None:

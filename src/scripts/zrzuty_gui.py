@@ -42,8 +42,13 @@ kontrolną. Zrzuty z tego skryptu trafiają do README, więc dane mają
 wyglądać wiarygodnie, a nie nosić przedrostków w rodzaju „DEMO”.
 
 Osobno: remanent KOŃCOWY na 31.12.2026 o wartości zero. W prawdziwej
-księdze pojawia się dopiero po spisie z natury; tutaj jest tylko po to, żeby
-ekran PIT-36L roczny miał co policzyć zamiast podnieść odmowę `kpir.rok_niekompletny`.
+księdze pojawia się dopiero po spisie z natury; tutaj jest zapisany, bo
+ekran Zamknięcia i kafle Remanentów pokazują go w tym roku.
+
+Kadru PIT-36L rocznego skrypt nie robi. Jego wynik wymaga zamkniętych
+wszystkich miesięcy roku (`kpir.rok_niekompletny`), a zamknięcie roku
+zmieniłoby Pulpit (miesiące „ZAMKNIĘTY”) i listę niezaksięgowanych faktur
+zakupu, które mają zostać na zrzutach.
 
 ## Modalne okna
 
@@ -104,6 +109,7 @@ os.environ["ELICZYDLO_REJESTR"] = str(PIASKOWNICA / "podmioty.toml")
 
 # Import bez kropki, jak `_zrzuty_stany` niżej (patrz komentarz przy nim).
 import _zrzuty_dane  # noqa: E402
+import _zrzuty_kontrola  # noqa: E402
 import _zrzuty_sprzatanie  # noqa: E402
 
 
@@ -308,6 +314,13 @@ def _mieli(razy: int = 30) -> None:
         app.processEvents()
 
 
+def _przerwij(blad: RuntimeError) -> None:
+    """Krok bez skutku przerywa bieg. Kadr bez treści nie może trafić do katalogu wyjściowego, więc pętla
+    zdarzeń kończy się kodem 1, a sprzątanie na końcu modułu nie rusza katalogu."""
+    print(f"PRZERWANE: {blad}", file=sys.stderr)
+    app.exit(1)
+
+
 def _zrzut(widget, nazwa: str) -> None:
     plik = WYJSCIE / f"{nazwa}.png"
     widget.grab().save(str(plik))
@@ -383,9 +396,8 @@ def _wybierz_ekran(okno, nazwa: str) -> None:
 
 
 def _przewin_na_dol(ekran) -> None:
-    """Ekran Podatki nie mieści się w oknie (zaliczka, dwa zastrzeżenia,
-    ewidencja wpłat, PIT-36L roczny), więc bez przewinięcia trzeci zrzut
-    pokazywałby po raz trzeci tę samą górę."""
+    """Przewija wszystkie przewijanki ekranu na sam dół, żeby kadr pokazał koniec formularza, czyli tabelę
+    pozycji kreatora faktury."""
     for obszar in ekran.findChildren(QScrollArea):
         pasek = obszar.verticalScrollBar()
         pasek.setValue(pasek.maximum())
@@ -520,16 +532,29 @@ def _podatki_wypelnione() -> None:
     okno = trzymaj["okno"]
     _mieli(40)
     ekran = _znajdz(okno, "EkranPodatki")
+    try:
+        _zrzuty_kontrola.czekaj_na_ekran(
+            "Podatki",
+            "po „Przelicz zaliczkę” nie pojawił się wynik",
+            lambda: ekran._etykieta_zaliczka_narastajaco.text() != "—",
+            app.processEvents,
+        )
+    except RuntimeError as blad:
+        _przerwij(blad)
+        return
     _zrzut_podatkow_z_wierszem_platnosci(okno, ekran)
 
-    # Kadr ma pokazywać sekcję ewidencji wpłat od jej pierwszego pola, a nie dolny koniec ekranu: na dole stoi
-    # PIT-36L, więc oba kadry wychodziłyby identyczne.
+    # Kadr ma pokazywać sekcję ewidencji wpłat od jej pierwszego pola, a nie dolny koniec ekranu.
     _przewin_do_widgetu(ekran, ekran._wybor_rodzaju_wplaty)
     _zrzut_stanu(okno, "podatki", "ewidencja-wplat")
 
-    ekran._selektor_rok_pit36l.setValue(2026)
-    ekran._przycisk_pit36l.click()
-    QTimer.singleShot(1500, _podatki_pit36l)
+    _wybierz_ekran(okno, "VAT i JPK")
+    ekran = _znajdz(okno, "EkranVatJpk")
+    # Rejestr pusty przed kliknięciem: wiersze, na które czeka `_vat_rejestry`, muszą przyjść z tego kliknięcia.
+    ekran._model_sprzedaz.ustaw_wiersze(())
+    ekran._pole_okres.setText(_zrzuty_dane.OKRES_PRZYKLADOWY)
+    ekran._przycisk_pokaz.click()
+    QTimer.singleShot(1500, _vat_rejestry)
 
 
 def _zrzut_podatkow_z_wierszem_platnosci(okno, ekran) -> None:
@@ -554,20 +579,6 @@ def _zrzut_podatkow_z_wierszem_platnosci(okno, ekran) -> None:
         _mieli(20)
 
 
-def _podatki_pit36l() -> None:
-    okno = trzymaj["okno"]
-    _mieli(40)
-    ekran = _znajdz(okno, "EkranPodatki")
-    _przewin_do_widgetu(ekran, ekran._selektor_rok_pit36l)
-    _zrzut_stanu(okno, "podatki", "pit36l-roczny")
-
-    _wybierz_ekran(okno, "VAT i JPK")
-    ekran = _znajdz(okno, "EkranVatJpk")
-    ekran._pole_okres.setText(_zrzuty_dane.OKRES_PRZYKLADOWY)
-    ekran._przycisk_pokaz.click()
-    QTimer.singleShot(1500, _vat_rejestry)
-
-
 def _przewin_do_widgetu(ekran, widget) -> None:
     """Przewija przewijanki ekranu tak, żeby `widget` był tuż pod górną krawędzią kadru.
 
@@ -581,8 +592,18 @@ def _przewin_do_widgetu(ekran, widget) -> None:
 def _vat_rejestry() -> None:
     okno = trzymaj["okno"]
     _mieli(40)
-    # Nad rejestrami stoją korekty odliczenia, więc bez przewinięcia kadr pokazywałby ich formularz.
     ekran = _znajdz(okno, "EkranVatJpk")
+    try:
+        _zrzuty_kontrola.czekaj_na_ekran(
+            "VAT i JPK",
+            "po „Pokaż rejestry” nie pojawił się rejestr sprzedaży",
+            lambda: ekran._model_sprzedaz.rowCount() > 0,
+            app.processEvents,
+        )
+    except RuntimeError as blad:
+        _przerwij(blad)
+        return
+    # Nad rejestrami stoją korekty odliczenia, więc bez przewinięcia kadr pokazywałby ich formularz.
     _przewin_do_widgetu(ekran, ekran._tabela_sprzedaz)
     _mieli(20)
     _zrzut_stanu(okno, "vat_jpk", "rejestry")
