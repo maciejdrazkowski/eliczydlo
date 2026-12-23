@@ -914,6 +914,39 @@ def test_v7k_za_grudzien_daje_dopisek_przez_granice_roku(conn):
     assert "jpk v7k --okres 2026-12" in zdanie and "jpk wyslij-v7k --okres 2026-12" in zdanie
 
 
+def test_proba_v7k_bez_wyniku_daje_dopisek_o_deklaracji_tylko_w_prodzie(conn):
+    # Ręcznie: wpływ 10.01.2027 (okres 2027-01), wiersz `pelne`, bez zapłat. Plik JPK_V7K za marzec (ostatni miesiąc
+    # kwartału) wysłany na produkcję bez wyniku: wiersz deklaracji i próba prod bez `zakonczono_ts`. Taka próba zamyka
+    # styczeń (`wysylka_w_drodze_od`), a plik za marzec niesie deklarację, więc zdanie dopisuje go do korekty.
+    faktura_id = _dodaj_fakture_zakupu(conn, data="2027-01-10", przyjecie_ksef="2027-01-10")
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) "
+        "VALUES ('2027-03', 1, 'JPK_V7K_2027-03.xml')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
+        "VALUES ('2027-03', 'prod', 'dane_autoryzujace')"
+    )
+    conn.commit()
+
+    zdanie = rv.ostrzezenie_okresu_zakupu(conn, faktura_id, wysylka_z_programu=True)
+    assert zdanie is not None
+    assert "deklaracja jest w pliku za 2027-03" in zdanie
+    assert "`jpk v7k --okres 2027-03` i `jpk wyslij-v7k --okres 2027-03`" in zdanie
+
+    # Ta sama próba na środowisku test nie zamyka okresu zakupu i nie niesie deklaracji. Styczeń zamyka tu złożony V7M,
+    # więc zdanie powstaje, ale bez dopisku o deklaracji.
+    conn.execute("UPDATE proba_wysylki_jpk_v7k SET srodowisko = 'test' WHERE okres = '2027-03'")
+    conn.commit()
+    _zloz_jpk_recznie(conn, "2027-01")
+
+    zdanie = rv.ostrzezenie_okresu_zakupu(conn, faktura_id, wysylka_z_programu=True)
+    assert zdanie is not None
+    assert "deklaracja" not in zdanie
+    assert "2027-03" not in zdanie
+
+
 def test_dwa_kwartaly_naraz_daja_dwa_pliki_deklaracji(conn):
     # Ręcznie: zakup 1000,00 + 230,00 zł (brutto 1230,00 zł) na metodzie kasowej, wpływ 10.02.2027 (okres 2027-02).
     # Zapłaty po 615,00 zł: 15.02.2027 (luty) i 10.05.2027 (maj). Złożone JPK_V7K za marzec i czerwiec: każdy niesie
