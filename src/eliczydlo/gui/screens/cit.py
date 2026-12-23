@@ -149,14 +149,24 @@ _NAGLOWKI_HISTORIA = (
     "Częstotliwość zaliczek",
     "Podstawa",
 )
+#: „Nr” to `WierszRoznicyCit.id`, „Brakuje” to `czego_brakuje`. Okno pokazuje te pola, nie liczy ich.
 _NAGLOWKI_ROZNICE = (
+    "Nr",
     "Ujęto",
     "Kwota",
     "Kierunek",
     "Rodzaj",
     "Opis",
     "Podstawa prawna",
+    "Brakuje",
 )
+#: „Opis” jest jedyną kolumną, która rośnie z oknem. „Nr” i „Brakuje” mają stałą szerokość, żeby przy oknie
+#: 1180 px zostawiły opisowi resztę, a nie ściskały go krótkie kolumny.
+_KOLUMNA_NR_ROZNIC = 0
+_KOLUMNA_OPIS_ROZNIC = 5
+_KOLUMNA_BRAKUJE_ROZNIC = 7
+_SZEROKOSC_NR_ROZNIC = 64
+_SZEROKOSC_BRAKUJE_ROZNIC = 120
 _NAGLOWKI_ROCZNE = ("Pozycja", "Tytuł", "Kwota")
 _NAGLOWKI_ZALICZKI_BEZ_OKRESU = ("Nr wpłaty", "Data wpłaty", "Za miesiąc", "Kwota")
 
@@ -246,7 +256,16 @@ def _wypelnij_roznice(tabela: QTableWidget, wiersze: tuple[WierszRoznicyCit, ...
     tabela.setRowCount(len(wiersze))
     for numer, w in enumerate(wiersze):
         for kolumna, wartosc in enumerate(
-            (w.data_ujecia, w.kwota, w.kierunek, w.rodzaj, w.opis, w.podstawa_prawna)
+            (
+                str(w.id),
+                w.data_ujecia,
+                w.kwota,
+                w.kierunek,
+                w.rodzaj,
+                w.opis,
+                w.podstawa_prawna,
+                w.czego_brakuje,
+            )
         ):
             tabela.setItem(numer, kolumna, QTableWidgetItem(wartosc))
 
@@ -487,7 +506,10 @@ class EkranCit(QWidget):
         self._lista_okresow_roznice = QComboBox()
         self._lista_okresow_roznice.addItem(_NAPIS_OKRES_PUSTY, None)
         self._lista_okresow_roznice.currentIndexChanged.connect(self._okres_roznice_zmieniony)
-        self._tabela_roznice = _nowa_tabela(_NAGLOWKI_ROZNICE, kolumna_rozciagliwa=4)
+        self._tabela_roznice = _nowa_tabela(_NAGLOWKI_ROZNICE, kolumna_rozciagliwa=_KOLUMNA_OPIS_ROZNIC)
+        naglowek_roznic = self._tabela_roznice.horizontalHeader()
+        naglowek_roznic.resizeSection(_KOLUMNA_NR_ROZNIC, _SZEROKOSC_NR_ROZNIC)
+        naglowek_roznic.resizeSection(_KOLUMNA_BRAKUJE_ROZNIC, _SZEROKOSC_BRAKUJE_ROZNIC)
         self._pusty_roznice = PustyStan(
             stan=STAN_INFORMACJA,
             ilustracja="pusty-dokumenty",
