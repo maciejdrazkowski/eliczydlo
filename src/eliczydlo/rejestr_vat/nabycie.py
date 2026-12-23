@@ -345,7 +345,7 @@ def _sprawdz_dokument_z_innymi_stawkami(
     if data_zaplaty is not None and zapisana is None:
         raise NieprawidloweDaneError(
             f"Pierwsza stawka dokumentu {dowod} od kontrahenta {nr_kontrahenta} nie ma daty zapłaty, więc druga nie "
-            f"może jej mieć. CO ZROBIĆ: {_opcja_daty_pierwszej_stawki(pierwsza)}. Nic nie zapisano.",
+            f"może jej mieć. CO ZROBIĆ: {_opcja_daty_pierwszej_stawki(pierwsza)} Nic nie zapisano.",
             kod="rejestr_vat.nabycie_dokument",
         )
     return pierwsza
