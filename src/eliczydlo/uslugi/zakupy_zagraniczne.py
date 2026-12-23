@@ -428,7 +428,7 @@ def _korekta_kosztu_po_zmianie(
     if kpir_model.czy_miesiac_zamkniety(conn, miesiac):
         raise NieprawidloweDaneError(
             f"Miesiąc KPiR {miesiac} jest zamknięty, więc korekty kosztu o {kwota} zł (VAT z faktury {wiersz[2]}) "
-            f"nie wpisuję. Nic nie zapisano: prawo do odliczenia się nie zmienia. Korektę rozlicz poza programem "
+            f"program nie wpisze. Nic nie zapisano: prawo do odliczenia się nie zmienia. Korektę rozlicz poza programem "
             f"w KPiR za {miesiac}.",
             kod="kpir.miesiac_zamkniety",
         )
@@ -542,7 +542,7 @@ def ustaw_odliczenie(
     zastępuje zapisaną (stara zostaje w dzienniku). Odmowa przed każdym zapisem pada, gdy data przesuwa dzień
     obowiązku, przy wzroście odliczenia zapłata przypada w późniejszym kwartale niż dzień obowiązku, albo gdy
     podatnik jest nieczynny. Wynik to zdanie o złożonym JPK i zdanie o odliczeniu wyprzedzającym zapłatę, jeśli
-    zmiana je wywołuje; pusty tekst, gdy nic takiego nie zachodzi.
+    zmiana je wywołuje; pusty tekst, gdy nic takiego nie zachodzi."""
     rok_korekty: int | None = None
     uwaga = ""
     nowa_zaplata = prawo_odliczenia.data_zaplaty_nie_z_przyszlosci(import_uslug.zaplata_z_tekstu(data_zaplaty or ""))

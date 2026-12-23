@@ -1097,7 +1097,8 @@ def test_zmiana_kwot_w_zlozonym_okresie_zwraca_zdanie_o_korekcie(cfg, conn):
 
 def test_nieczynny_z_data_zaplaty_odmawia_bez_zapisu(cfg, conn):
     # Nieczynny nie odlicza VAT z importu, więc data zapłaty do odliczenia nie ma tu znaczenia i jest odmową.
-    oznacz_profil_vat(conn, status_vat="zwolniony")
+    conn.execute("UPDATE profil_podatkowy SET status_vat = 'zwolniony'")
+    conn.commit()
     wynik = _zakup(cfg, conn, odliczenie="brak")
     przed = _liczniki(conn)
 
@@ -1199,10 +1200,11 @@ def test_zaplata_przesuwajaca_dzien_obowiazku_w_druga_strone_odmawia(cfg, conn):
 def test_wiersz_powstajacy_po_zmianie_dostaje_zdanie_o_zlozonym_jpk(cfg, conn):
     # Import zapisany, gdy podatnik był nieczynny: wiersza rejestru nie ma. Po powrocie na czynny i wyborze prawa wiersz
     # powstaje w okresie 2027-02, za który złożono JPK, więc zdanie o korekcie pada także wtedy.
-    oznacz_profil_vat(conn, status_vat="zwolniony")
+    conn.execute("UPDATE profil_podatkowy SET status_vat = 'zwolniony'")
+    conn.commit()
     wynik = _zakup(cfg, conn, odliczenie="brak")
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 0
-    oznacz_profil_vat(conn, status_vat="czynny")
+    conn.execute("UPDATE profil_podatkowy SET status_vat = 'czynny'")
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
         "VALUES ('inny', 'JPK_V7M', '2027-02', '2027-03-20', 'przyjete', 'recznie')"
