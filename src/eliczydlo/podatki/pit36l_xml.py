@@ -39,7 +39,7 @@ powstaje (`podatki.zeznanie_nieobslugiwane`, nigdy cichy zerowy wpis):
 
 Sposób zaliczek (P_17 kwartalny, P_18 uproszczony) idzie z profilu, a miesięczne nie zgłaszają
 nic. Składki społeczne zapłacone w roku idą do P_40 (art. 26 ust. 1 pkt 2 lit. a) z
-`dane.odliczenie_skladek_spolecznych`; ich zbieg tytułów (kod 05 10, README, sekcja „Co robi”) pilnuje
+`dane.odliczenie_skladek_spolecznych`; ich zbieg tytułów (kod 05 10, docs/FUNKCJE.md, sekcja „Co robi”) pilnuje
 `podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`, a inny kod tytułu to odmowa. Pomijane, bo program ich nie prowadzi (pozycje opcjonalne w schemacie):
 korekta (P_7), informacje dodatkowe (P_11–P_16 i P_19–P_21), zwolnienia (P_22–P_27),
 działy specjalne (P_33–P_37), ulgi P_42–P_49, część G.1–G.3 i G.5

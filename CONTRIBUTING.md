@@ -12,7 +12,7 @@ Większa zmiana zaczyna się od zgłoszenia z opisem tego, co ma zmienić dla u�
 
 ## Uruchomienie programu
 
-Wymagany jest Python 3.14. Pełny opis instalacji ze źródeł, konfiguracji i uruchomienia jest w [`README.md`](README.md) (sekcje „Instalacja”, „Konfiguracja” i „Uruchomienie”). Najkrótsza droga z katalogu `src`:
+Wymagany jest Python 3.14. Pełny opis instalacji ze źródeł, konfiguracji i uruchomienia jest w [`docs/URUCHOMIENIE.md`](docs/URUCHOMIENIE.md). Najkrótsza droga z katalogu `src`:
 
 ```bash
 python -m venv .venv
@@ -25,7 +25,7 @@ pip install -e ".[mcp]"              # serwer MCP i jego testy
 
 Okno na Windows wymaga dodatkowo `pip install -r requirements-gui.lock` i ponownie `pip install --no-deps -e .`. Listę grup poleceń pokazuje `python -m eliczydlo --help`, a opis każdej grupy `python -m eliczydlo <grupa> --help`.
 
-Przykładowy `config.toml` w korzeniu repozytorium zawiera dane fikcyjne. Plik wskazuje się opcją `--config` albo zmienną środowiskową `ELICZYDLO_CONFIG`. Certyfikaty, hasła i tokeny nie wpisuje się do `config.toml`: leżą w katalogu z sekcji `[sekrety]` poza repozytorium (README, „Konfiguracja”). Do własnych eksperymentów używaj bazy w katalogu tymczasowym, nie prawdziwej księgi.
+Przykładowy `config.toml` w korzeniu repozytorium zawiera dane fikcyjne. Plik wskazuje się opcją `--config` albo zmienną środowiskową `ELICZYDLO_CONFIG`. Certyfikaty, hasła i tokeny nie wpisuje się do `config.toml`: leżą w katalogu z sekcji `[sekrety]` poza repozytorium (`docs/URUCHOMIENIE.md`, „Konfiguracja”). Do własnych eksperymentów używaj bazy w katalogu tymczasowym, nie prawdziwej księgi.
 
 ## Testy
 
@@ -42,6 +42,27 @@ python -m pytest -q -p no:cacheprovider tests/test_<plik_zmienionego_modulu>.py
 - Testy oznaczone `ksef_test`, `rclone_test` i `siec_test` są domyślnie wyłączone, bo wołają prawdziwe usługi. Kiedy je uruchomić, opisuje `src/tests/POMINIETE.md`. Nie kieruj ich na KSeF w środowisku `prod`.
 - Co musi spełniać test i wzorzec z `tests/golden/`, określa `AGENTS.md` („Testy i kontrola jakości”).
 - Typy: `python -m mypy eliczydlo/<pakiet>` z katalogu `src`; pakiety `core`, `uslugi`, `klienci`, `worker`, `konta`, `web` i `proxy` są sprawdzane z pełnym zestawem ścisłych flag (`src/pyproject.toml`).
+
+Katalogi `src/tests/golden/` i `src/tests/golden_pole/` zawierają wzorce porównywane bajt w bajt (JPK, PIT, deklaracje) na danych fikcyjnych.
+
+## Struktura
+
+```
+src/eliczydlo/   pakiet programu (core, uslugi, klienci, gui, web, worker, moduły domenowe)
+src/tests/        testy i wzorce
+src/scripts/      narzędzia deweloperskie
+docs/             instrukcje instalacji, opis funkcji, uruchomienie, logo i zrzuty ekranu
+strona/           strona eliczydlo.pl: jedna statyczna karta, publikowana na GitHub Pages
+deploy/           pliki wdrożenia na serwer Linux
+src/packaging/    instalator Windows (PyInstaller, Inno Setup) oraz instalator i paczka dla Linuksa
+config.toml       przykładowa konfiguracja
+```
+
+Opisy poszczególnych modułów są w plikach `README.md` w katalogach pakietu.
+
+Strona eliczydlo.pl leży w `strona/` i nie ma własnych zrzutów: workflow `strona.yml` przy publikacji dokłada `docs/zrzuty/` jako `zrzuty/`, a `.github/sprawdz_strone.py` sprawdza ją przed publikacją (podgląd lokalny: skopiuj `strona/` i `docs/zrzuty/` jako `zrzuty/` do jednego katalogu i uruchom w nim `python3 -m http.server`).
+
+Zrzuty w `docs/zrzuty/` odtwarzają skrypty, które same zakładają fikcyjną firmę w katalogu tymczasowym: `src/scripts/zrzuty_strony.py` (strona, bezgłowe Chromium, pliki `strona-*`) oraz `src/scripts/zrzuty_gui.py` i `src/scripts/zrzuty_gui_spolka.py` (okno, wszystkie ekrany do katalogów roboczych, z których wybrane kadry trafiają tu jako `okno-*`), a `src/scripts/zrzuty_gui_zdalne.py` okno z księgą na serwerze (serwerem jest udawane łącze testów, kadry `okno-zdalne-*`). Skrypty okna uruchamia się z `QT_QPA_PLATFORM=offscreen`; poza Windows Qt rysuje wtedy krój zastępczy zamiast Segoe UI.
 
 ## Przygotowanie zmiany
 

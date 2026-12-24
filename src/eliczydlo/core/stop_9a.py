@@ -6,7 +6,7 @@ obecnego lub byłego pracodawcy, odpowiadających czynnościom wykonywanym
 w ramach stosunku pracy w tym samym roku podatkowym.
 
 Program liczy składki tylko przy zbiegu tytułów, czyli u przedsiębiorcy z
-umową o pracę (README, sekcja „Co robi”), więc to ryzyko jest realne. Ta funkcja NIE ocenia, czy zakres usług pokrywa się
+umową o pracę (docs/FUNKCJE.md, sekcja „Co robi”), więc to ryzyko jest realne. Ta funkcja NIE ocenia, czy zakres usług pokrywa się
 z obowiązkami pracowniczymi (to jest osąd merytoryczny — punkt 6
 planu: program waliduje spójność, nie zastępuje osądu) — sprawdza tylko,
 czy kontrahent jest na liście rozpoznanych pracodawców, i jeśli tak,
