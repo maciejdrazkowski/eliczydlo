@@ -12,6 +12,8 @@ eLiczydło to program księgowy dla jednoosobowej działalności gospodarczej (K
 6. **Dwa tory ksiąg, jeden predykat.** JDG prowadzi KPiR, spółka księgi handlowe. Nowe rozgałęzienie według formy prawnej to nowy wpis na listach reguł w `test_architektura.py`, nie `if` w kliencie.
 7. **Produkcja jest osobnym środowiskiem.** KSeF w środowisku `prod` przyjmuje faktury nieodwołalnie. Zmiana na serwerze (wdrożenie, konfiguracja, pliki danych) wymaga osobnej zgody właściciela serwera, zgoda na poprzednią zmianę nie przechodzi na następną.
 8. **Walidacja przed krokiem nieodwracalnym.** Wszystko, co może odmówić (kody GTU, sekcja `[faktura]` w configu, ograniczenie z art. 9a ustawy o PIT), sprawdza się przed rezerwacją numeru i wysyłką do KSeF. Kod biegnący po kroku KSeF zwraca odmowę wynikiem, nie wyjątkiem.
+9. **Program jest dla jak największej liczby firm, nie dla jednej.** Funkcja, wartość domyślna, kolejność prac i przykład nie mogą zakładać formy prawnej, opodatkowania, statusu VAT ani branży konkretnego użytkownika. To, co zależy od firmy, wynika z jej konfiguracji i danych. Zmiana mówi wprost, których form dotyczy (JDG na KPiR, ryczałt, spółka cywilna, spółka z o.o., czynny i zwolniony z VAT) i co widzą pozostałe. Powód: rozwiązanie dopasowane do jednej firmy jest dla innych błędne albo bezużyteczne.
+10. **Podpowiedź podatkowa jest pomocą, nie poradą.** Każdy ekran, wydruk i wynik CLI, który pokazuje warianty postępowania, ma stałe zastrzeżenie z jednego wspólnego szablonu: to nie jest porada podatkowa, prawna ani inwestycyjna, stan prawny jest na podaną datę, decyzję podejmuje użytkownik. Powód: program zna tylko dane z księgi, a nie całą sytuację.
 
 ## Układ repozytorium
 
