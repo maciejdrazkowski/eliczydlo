@@ -26,6 +26,7 @@ numer,nazwa,rodzaj,typ_salda,numer_nadrzedny,znacznik_jpk_kr
 240,Pozostałe rozrachunki,bilansowe,dwustronne,,
 245,Rozrachunki ze wspólnikami,bilansowe,dwustronne,,
 246,Należne wpłaty na kapitał (fundusz) podstawowy,bilansowe,Wn,,
+250,Pożyczki udzielone krótkoterminowe,bilansowe,Wn,,
 300,Rozliczenie zakupu,bilansowe,dwustronne,,
 310,Materiały,bilansowe,Wn,,
 330,Towary,bilansowe,Wn,,
