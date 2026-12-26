@@ -4,6 +4,14 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
+### Nowe
+
+- Spółka: konto 250 „Pożyczki udzielone krótkoterminowe” w planie kont. Pożyczka ze spłatą w ciągu 12 miesięcy jest w bilansie w krótkoterminowych aktywach finansowych (B.III.A), a nie w środkach pieniężnych (B.III.A.1) ani w należnościach (B.II). Na analityce konta, np. `250.01`, otwiera się rozrachunek z pożyczkobiorcą.
+
+### Wymaga działania przy aktualizacji
+
+- Spółka z własnym kontem 250 bez wskazanej pozycji w sprawozdaniu: program nadal go nie przejmuje i przed sprawozdaniem prosi o wskazanie (`ksiegi konto sprawozdanie --numer 250 --jak KONTO`). Pożyczki krótkoterminowe z własnych kont, wskazane dotąd jak 100, wskaż jak 250. Migracja 0487 dopisuje konto 250 tylko tam, gdzie go nie ma.
+
 ## 0.2.1 (2026-12-23)
 
 ### Najważniejsze zmiany

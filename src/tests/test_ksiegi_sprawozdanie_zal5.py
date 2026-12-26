@@ -732,6 +732,107 @@ def test_konto_wlasne_138_i_802_o_innej_nazwie_odmawia_a_ze_wskazaniem_idzie_na_
     conn.close()
 
 
+def test_pozyczka_udzielona_250_jest_aktywem_finansowym_a_nie_srodkiem_pienieznym(tmp_path: Path) -> None:
+    """Pożyczka 1 200 zł wypłacona z rachunku i 60 zł naliczonych odsetek na koncie własnym 259 wskazanym `jak 250`.
+    Ręcznie: 130 Wn 5 000 − 1 200 = 3 800; 250 Wn 1 200; 259 Wn 60; 750 Ma 60. Inwestycje B.III = aktywa finansowe
+    B.III.A = 3 800 + 1 200 + 60 = 5 060, środki pieniężne B.III.A.1 = 3 800, należności B.II nie ma. Pasywa:
+    A.I 5 000 + wynik 60 = 5 060. Gdyby konto szło jak 100, B.III.A.1 miałoby 5 060."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    uslugi_ksiegi.dodaj_konto(
+        conn, kontekst=kontekst, numer="259", nazwa="Odsetki od pożyczek udzielonych",
+        rodzaj="bilansowe", typ_salda="Wn", obowiazuje_od=_START_2026,
+    )
+    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="259", jak="250")
+    _dekret(conn, kontekst, date(2026, 3, 1), "Wypłata pożyczki", [
+        ("250", "Wn", "1200.00"), ("130", "Ma", "1200.00"),
+    ])
+    _dekret(conn, kontekst, date(2026, 12, 31), "Odsetki naliczone", [
+        ("259", "Wn", "60.00"), ("750", "Ma", "60.00"),
+    ])
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    aktywa = {w.pozycja: w.kwota for w in spr.aktywa}
+    assert aktywa["B.III"] == Decimal("5060.00")
+    assert aktywa["B.III.A w tym"] == Decimal("5060.00")
+    assert aktywa["B.III.A.1 w tym"] == Decimal("3800.00")
+    assert aktywa.get("B.II", Decimal("0")) == Decimal("0")
+    assert spr.suma_aktywow == Decimal("5060.00")
+    assert spr.suma_pasywow == Decimal("5060.00")
+    spr.sprawdz()
+    conn.close()
+
+
+def test_konto_wlasne_250_o_innej_nazwie_odmawia_zamiast_isc_do_inwestycji(tmp_path: Path) -> None:
+    """Jednostka mogła wcześniej założyć 250 dla czego innego. Bez wskazania odmowa, a ze wskazaniem `jak 240`
+    kwota 700 zł jest w należnościach B.II. Ręcznie: 130 Wn 5 000 − 700 = 4 300 (B.III), 250 Wn 700 (B.II)."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _wlasne_konto_o_numerze_wzorcowym(conn, "250", "Kaucje wpłacone")
+    _dekret(conn, kontekst, date(2026, 3, 1), "Kaucja", [
+        ("250", "Wn", "700.00"), ("130", "Ma", "700.00"),
+    ])
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    assert blad.value.kod == "ksiegi.numer_zajety"
+
+    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="250", jak="240")
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    aktywa = {w.pozycja: w.kwota for w in spr.aktywa}
+    assert aktywa["B.II"] == Decimal("700.00")
+    assert aktywa["B.III"] == Decimal("4300.00")
+    assert spr.suma_aktywow == spr.suma_pasywow == Decimal("5000.00")
+    conn.close()
+
+
+def test_na_analityce_250_otwiera_sie_rozrachunek_z_pozyczkobiorca(tmp_path: Path) -> None:
+    """Rozrachunek otwiera się tylko w zespole 2, dlatego konto pożyczek ma numer 250, a nie numer z zespołu 1."""
+    conn, kontekst, _okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    uslugi_ksiegi.dodaj_konto(
+        conn, kontekst=kontekst, numer="250.01", nazwa="Pożyczka 1/2026",
+        rodzaj="bilansowe", typ_salda="Wn", obowiazuje_od=_START_2026,
+    )
+    _dekret(conn, kontekst, date(2026, 3, 1), "Wypłata pożyczki", [
+        ("250.01", "Wn", "1200.00"), ("130", "Ma", "1200.00"),
+    ])
+    zapis_id = int(conn.execute("SELECT id FROM zapis WHERE konto_numer = '250.01'").fetchone()[0])
+    uslugi_ksiegi.otworz_rozrachunek(conn, kontekst=kontekst, zapis_id=zapis_id, termin=date(2026, 11, 30))
+    assert [tuple(w) for w in conn.execute("SELECT zapis_id, termin FROM rozrachunek")] == [(zapis_id, "2026-11-30")]
+    conn.close()
+
+
+_SCIEZKA_0487 = (
+    Path(__file__).resolve().parents[1] / "eliczydlo" / "core" / "migrations" / "0487_konto_pozyczek_udzielonych.sql"
+)
+
+
+def test_migracja_0487_dopisuje_konto_250_a_wlasne_zostawia(tmp_path: Path) -> None:
+    """Plan bez 250 dostaje je raz (zespół 2, Wn, od dnia najstarszego konta), drugi przebieg nic nie dokłada, inne
+    wiersze zostają. Konto 250 jednostki zachowuje nazwę i typ salda. Pusty plan zostaje pusty."""
+    conn, _kontekst, _okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    pytanie = "SELECT numer, nazwa, zespol, typ_salda, obowiazuje_od FROM konto ORDER BY numer"
+    skrypt = _SCIEZKA_0487.read_text(encoding="utf-8")
+
+    conn.execute("DELETE FROM konto WHERE numer = '250'")
+    przed = [tuple(w) for w in conn.execute(pytanie)]
+    conn.executescript(skrypt)
+    conn.executescript(skrypt)
+    po = [tuple(w) for w in conn.execute(pytanie)]
+    assert [w for w in po if w[0] == "250"] == [
+        ("250", "Pożyczki udzielone krótkoterminowe", 2, "Wn", "2026-01-01")
+    ]
+    assert [w for w in po if w[0] != "250"] == przed
+
+    _wlasne_konto_o_numerze_wzorcowym(conn, "250", "Kaucje wpłacone")
+    conn.executescript(skrypt)
+    assert [tuple(w) for w in conn.execute("SELECT nazwa FROM konto WHERE numer = '250'")] == [("Kaucje wpłacone",)]
+
+    conn.close()
+
+    conn = db.polacz(tmp_path / "bez_planu.db")
+    db.migruj(conn)
+    conn.executescript(skrypt)
+    assert conn.execute("SELECT COUNT(*) FROM konto").fetchone()[0] == 0
+    conn.close()
+
+
 def test_pozabilansowe_konto_o_numerze_wzorcowym_nie_blokuje_sprawozdania(tmp_path: Path) -> None:
     """Konto 246 „Gwarancje otrzymane” jest pozabilansowe, a plik mapuje numer 246 na należe wpłaty na kapitał (C).
     Pozabilansowe nie wchodzi do bilansu ani RZiS, więc nie ma czego wskazywać i sprawozdanie się wydaje.
