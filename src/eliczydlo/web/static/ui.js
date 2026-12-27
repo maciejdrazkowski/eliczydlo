@@ -251,6 +251,38 @@
       + "zanim ją powtórzysz.");
   });
 
+  // Pisanie podtrzymuje sesję: zdarzenie input w formularzu z polem csrf zgłasza aktywność najwyżej co 5 minut.
+  // Otwarcie strony niczego nie wysyła, a czas bazowy to właśnie wejście na stronę. Nagłówek HX-Request sprawia, że
+  // wygasła sesja daje 401 z powodem, a nie przekierowanie na logowanie. Pól formularza nie ruszamy, więc wpisany
+  // tekst zostaje. Odmowę (także 403 po ponownym logowaniu w innej karcie) pokazuje pokazOdmowe pod formularzem.
+  var ostatnieZgloszenieSesji = Date.now();
+  var ODSTEP_ZGLOSZENIA_SESJI = 5 * 60 * 1000;
+  document.addEventListener("input", function (e) {
+    var formularz = e.target && e.target.form;
+    if (!formularz || !formularz.querySelector) return;
+    var csrf = formularz.querySelector('input[name="csrf"]');
+    if (!csrf) return;
+    var teraz = Date.now();
+    if (teraz - ostatnieZgloszenieSesji < ODSTEP_ZGLOSZENIA_SESJI) return;
+    ostatnieZgloszenieSesji = teraz;
+    fetch("/sesja/aktywna", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "HX-Request": "true", "Content-Type": "application/x-www-form-urlencoded" },
+      body: "csrf=" + encodeURIComponent(csrf.value)
+    }).then(function (odpowiedz) {
+      if (odpowiedz.ok) return;
+      return odpowiedz.json().catch(function () { return {}; }).then(function (dane) {
+        var powod = dane && typeof dane.detail === "string" && dane.detail
+          ? dane.detail : "Serwer odrzucił formularz (" + odpowiedz.status + "). Sprawdź pola albo odśwież stronę.";
+        pokazOdmowe({ requestConfig: { elt: formularz } }, powod);
+      });
+    }).catch(function () {
+      // Brak połączenia: następne pisanie zgłosi aktywność ponownie, zamiast czekać 5 minut.
+      ostatnieZgloszenieSesji = 0;
+    });
+  });
+
   // Wejście z adresem #menu (np. po odświeżeniu) — ten sam stan co kliknięcie.
   if (location.hash === "#menu" && !window.matchMedia("(min-width: 768px)").matches) {
     history.replaceState(null, "", location.pathname + location.search);
