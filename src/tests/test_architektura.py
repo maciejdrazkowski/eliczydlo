@@ -4592,7 +4592,7 @@ def test_regula_22_ekran_z_panelem_w_torze_obu_ksiag():
 
 
 # ---------------------------------------------------------------------
-# Reguła 23: moduły rejestru reguł, ryczałtu i błędów, które czyta czujka
+# Reguła 23: moduły rejestru reguł, ryczałtu, kart sytuacji i błędów, które czyta czujka
 # przepisów bez instalacji pakietu, importują tylko bibliotekę standardową
 # i siebie nawzajem; blok `if TYPE_CHECKING` nie liczy się
 # ---------------------------------------------------------------------
@@ -4600,12 +4600,18 @@ def test_regula_22_ekran_z_panelem_w_torze_obu_ksiag():
 _R23_PLIKI = (
     "podatki/rejestr_regul.py",
     "podatki/ryczalt.py",
+    "podatki/karty_sytuacji.py",
     "bledy.py",
     "__init__.py",
     "podatki/__init__.py",
 )
 #: Liście, z których wolno importować nazwy (`from eliczydlo.bledy import PodatkiError`).
-_R23_LISCIE = ("eliczydlo.bledy", "eliczydlo.podatki.rejestr_regul", "eliczydlo.podatki.ryczalt")
+_R23_LISCIE = (
+    "eliczydlo.bledy",
+    "eliczydlo.podatki.rejestr_regul",
+    "eliczydlo.podatki.ryczalt",
+    "eliczydlo.podatki.karty_sytuacji",
+)
 _R23_PAKIETY = ("eliczydlo", "eliczydlo.podatki")
 
 
