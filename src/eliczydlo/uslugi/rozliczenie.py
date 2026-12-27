@@ -98,7 +98,7 @@ from eliczydlo.bledy import (
     RozliczenieError,
 )
 from eliczydlo.core import dziennik
-from eliczydlo.core import zegar
+from eliczydlo.core import odczyt, zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -1696,6 +1696,14 @@ def stan_miesiaca(
     Kroki 1, 3 i 5 rozgałęziają się u siebie (`_problemy_dokumenty`,
     `_problemy_kontrola`, `_problemy_wysylki` — ten ostatni wcale, bo
     próby wysyłki KSeF nie zależą od rodzaju księgi)."""
+    return odczyt.raz(
+        ("stan_miesiaca", id(conn), id(cfg), okres),
+        lambda: _stan_miesiaca_z_bazy(cfg, conn, okres),
+    )
+
+
+def _stan_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> StanRozliczenia:
+    """Liczy stan kroków z odczytów bazy. Wołane tylko przez `stan_miesiaca`, które pamięta wynik na czas bloku `odczyt`."""
     _sprawdz_okres(okres)
     rok = int(okres[:4])
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
