@@ -313,6 +313,10 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
+        # Podgląd przed zapisem składa bajty z zakupów zapisanych na serwerze. Laptop nie ma tych plików XML,
+        # policzyłby inny skrót, więc skrót i kwoty liczy serwer.
+        "podglad_przed_jpk_v7m",
+        "podglad_przed_jpk_v7k",
         "podglad_upo_wysylki",
         # PIT-11 leży w `biezace/<rok>/pit11` na serwerze; kopia laptopa tego katalogu nie ma.
         "plik_pit11",

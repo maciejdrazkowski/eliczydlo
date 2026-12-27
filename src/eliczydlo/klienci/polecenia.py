@@ -5467,14 +5467,38 @@ def generuj_jpk_v7m(
     kontekst: Kontekst,
     zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
+    data_wytworzenia: str | None = None,
+    oczekiwany_sha256: str | None = None,
 ) -> WynikGeneracji:
     """JPK_V7M za `okres`. `zwrot_termin` (`rozliczeniowy-40`, `rozliczeniowy-25`, `vat-25`, `rozliczeniowy-180`)
     wybiera, gdzie idzie nadwyżka z P_53: zwrot na rachunek zamiast przeniesienia (P_62).
     `uzasadnienie` jest wymagane przy nadpłacie ponad próg z art. 81 § 2b OP, gdy JPK za
-    okres jest już złożony. Okno, strona i CLI `jpk v7m` wołają tę samą funkcję."""
+    okres jest już złożony. `data_wytworzenia` i `oczekiwany_sha256` idą z podglądu (`podglad_przed_jpk_v7m`):
+    zapis odmawia, gdy dane zmieniły się od podglądu. Okno, strona i CLI `jpk v7m` wołają tę samą funkcję."""
     return uslugi_jpk.generuj_v7m(
-        cfg, conn, okres, kontekst=kontekst, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+        cfg,
+        conn,
+        okres,
+        kontekst=kontekst,
+        zwrot_termin=zwrot_termin,
+        uzasadnienie=uzasadnienie,
+        data_wytworzenia=datetime.fromisoformat(data_wytworzenia) if data_wytworzenia is not None else None,
+        oczekiwany_sha256=oczekiwany_sha256,
     )
+
+
+def podglad_przed_jpk_v7m(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    zwrot_termin: str | None = None,
+    uzasadnienie: str | None = None,
+) -> uslugi_jpk.PodgladV7:
+    """Podgląd JPK_V7M przed zapisem: kwoty P_38-P_53, uwagi, data wytworzenia i SHA-256 pliku. Nic nie zapisuje.
+    Okno, strona i CLI `jpk v7m --podglad` wołają tę samą funkcję."""
+    return uslugi_jpk.przygotuj_v7m(cfg, conn, okres, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie)
 
 
 def wpisz_pojazd_vat(
@@ -5886,12 +5910,36 @@ def generuj_jpk_v7k(
     kontekst: Kontekst,
     zwrot_termin: str | None = None,
     uzasadnienie: str | None = None,
+    data_wytworzenia: str | None = None,
+    oczekiwany_sha256: str | None = None,
 ) -> WynikGeneracjiV7K:
     """JPK_V7K za `okres`. `zwrot_termin` jak przy JPK_V7M, ale dotyczy deklaracji kwartalnej,
-    więc działa tylko dla miesiąca będącego ostatnim miesiącem kwartału (inaczej odmowa)."""
+    więc działa tylko dla miesiąca będącego ostatnim miesiącem kwartału (inaczej odmowa).
+    `data_wytworzenia` i `oczekiwany_sha256` idą z podglądu (`podglad_przed_jpk_v7k`), jak przy JPK_V7M."""
     return uslugi_jpk.generuj_v7k(
-        cfg, conn, okres, kontekst=kontekst, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
+        cfg,
+        conn,
+        okres,
+        kontekst=kontekst,
+        zwrot_termin=zwrot_termin,
+        uzasadnienie=uzasadnienie,
+        data_wytworzenia=datetime.fromisoformat(data_wytworzenia) if data_wytworzenia is not None else None,
+        oczekiwany_sha256=oczekiwany_sha256,
     )
+
+
+def podglad_przed_jpk_v7k(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    zwrot_termin: str | None = None,
+    uzasadnienie: str | None = None,
+) -> uslugi_jpk.PodgladV7:
+    """Podgląd JPK_V7K przed zapisem, jak `podglad_przed_jpk_v7m`: kwoty kwartału z pliku za ostatni miesiąc,
+    a za pierwszy i drugi miesiąc bez kwot. Nic nie zapisuje."""
+    return uslugi_jpk.przygotuj_v7k(cfg, conn, okres, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie)
 
 
 def generuj_jpk_pkpir(
