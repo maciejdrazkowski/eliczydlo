@@ -57,6 +57,8 @@ from tests.test_jpk_podglad import (
 
 TOKEN = "token-jpk-0123456789abcdef"
 OKRES = "2026-09"
+#: Skrót pliku, który potwierdzenie pokazało. Formularz wysyłki go niesie, a usługa porównuje z plikiem na dysku.
+SKROT_PLIKU = "a" * 64
 WYTWORZENIE = datetime(2026, 10, 1, 12, 0, 0)
 
 
@@ -544,13 +546,14 @@ def test_wysylka_czynnego_to_wiersz_w_kolejce_ze_srodowiskiem_z_jpk(
     csrf = zaloguj(klient, zegar)
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
     assert f"WYSLIJ JPK {OKRES}" in strona.text and "/vat-jpk/wyslij" in strona.text
-    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace")
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace", sha256=SKROT_PLIKU)
     odp = klient.post("/vat-jpk/wyslij", data=dane)
     assert odp.status_code == 200, odp.text[:300]
     (wiersz,) = _zadania(baza_ksiegowa)
     assert wiersz[0] == "jpk_wyslij_v7m"
     parametry = json.loads(wiersz[1])
     assert parametry["okres"] == OKRES and parametry["tryb_autoryzacji"] == "dane_autoryzujace"
+    assert parametry["oczekiwany_sha256"] == SKROT_PLIKU
     assert parametry["srodowisko"] == jpk != ksef
     #: ten sam token = to samo zadanie, bez drugiego wiersza.
     klient.post("/vat-jpk/wyslij", data=dane)
@@ -558,6 +561,9 @@ def test_wysylka_czynnego_to_wiersz_w_kolejce_ze_srodowiskiem_z_jpk(
     # Ten sam token z innym okresem: konflikt, nie nowe zadanie.
     inny = klient.post("/vat-jpk/wyslij", data={**dane, "okres": "2026-08", "potwierdzenie": "WYSLIJ JPK 2026-08"})
     assert inny.status_code == 409
+    assert len(_zadania(baza_ksiegowa)) == 1
+    # Pusty skrót to odmowa przed kolejką: wysyłka bez pokazanego skrótu nie powstaje.
+    assert klient.post("/vat-jpk/wyslij", data={**dane, "sha256": ""}).status_code == 400
     assert len(_zadania(baza_ksiegowa)) == 1
 
 
@@ -579,13 +585,14 @@ def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawien
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
-    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace")
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace", sha256=SKROT_PLIKU)
     odp = klient.post("/vat-jpk/wyslij-v7k", data=dane)
     assert odp.status_code == 200, odp.text[:300]
     (wiersz,) = _zadania(baza_ksiegowa)
     assert wiersz[0] == "jpk_wyslij_v7k"
     parametry = json.loads(wiersz[1])
     assert parametry["okres"] == OKRES and parametry["tryb_autoryzacji"] == "dane_autoryzujace"
+    assert parametry["oczekiwany_sha256"] == SKROT_PLIKU
     assert parametry["srodowisko"] == jpk != ksef
     #: ten sam token = to samo zadanie, bez drugiego wiersza.
     klient.post("/vat-jpk/wyslij-v7k", data=dane)
@@ -645,7 +652,7 @@ def test_wysylka_v7k_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, ko
 )
 def test_wysylka_zle_dane_to_400_bez_zadania(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, zle):
     csrf = zaloguj(klient, zegar)
-    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace")
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace", sha256=SKROT_PLIKU)
     assert klient.post("/vat-jpk/wyslij", data={**dane, **zle}).status_code == 400
     assert _zadania(baza_ksiegowa) == []
 
@@ -1242,7 +1249,7 @@ def test_wysylka_v7m_za_okres_czynny_nie_zalezy_od_dzisiejszego_statusu_vat(
     powstaje (200). Przed poprawką trasa odmawiała 409 „VAT nie dotyczy” na podstawie dzisiejszego statusu."""
     monkeypatch.setattr(polecenia, "pobierz_status_vat_biezacy", lambda *_, **__: "zwolniony")
     csrf = zaloguj(klient, zegar)
-    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace")
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace", sha256=SKROT_PLIKU)
     odp = klient.post("/vat-jpk/wyslij", data=dane)
     assert odp.status_code == 200, odp.text[:300]
     (wiersz,) = _zadania(baza_ksiegowa)
@@ -1326,7 +1333,7 @@ def test_wysylka_v7k_zle_potwierdzenie_to_400_bez_zadania(klient, konto, zegar, 
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
     csrf = zaloguj(klient, zegar)
-    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace")
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace", sha256=SKROT_PLIKU)
     assert klient.post("/vat-jpk/wyslij-v7k", data={**dane, **zle}).status_code == 400
     assert _zadania(baza_ksiegowa) == []
 

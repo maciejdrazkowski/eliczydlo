@@ -48,6 +48,7 @@ lokalne, nieznane bramce nic o nich nie ubywa."""
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
@@ -1091,6 +1092,8 @@ class EkranVatJpk(QWidget):
             # a nie kwotami, których w tym pliku nie ma.
             okres = self._ostatni_wynik_v7k.okres
             srodowisko = srodowisko_wysylki_jpk(self._cfg)
+            # Skrót bajtów, które pokazuje potwierdzenie, idzie do wysyłki: inny plik na dysku to odmowa.
+            skrot = hashlib.sha256(self._ostatni_wynik_v7k.xml_bytes).hexdigest()
             dialog = PotwierdzenieWysylkiJPKDialog(
                 okres,
                 self._ostatni_wynik_v7k.dane.kwartal_dane,
@@ -1099,6 +1102,7 @@ class EkranVatJpk(QWidget):
                 forma_prawna=self._cfg.forma_prawna,
                 rodzaj="JPK_V7K",
                 z_deklaracja=self._ostatni_wynik_v7k.dane.z_deklaracja,
+                skrot=skrot,
             )
             if dialog.exec() != PotwierdzenieWysylkiJPKDialog.DialogCode.Accepted:
                 return
@@ -1114,6 +1118,7 @@ class EkranVatJpk(QWidget):
                 srodowisko=srodowisko,
                 tryb_autoryzacji=dialog.tryb_autoryzacji(),
                 client=self._http_klient_testowy,
+                oczekiwany_sha256=skrot,
             )
             return
         if self._ostatni_wynik_v7m is None:
@@ -1121,6 +1126,8 @@ class EkranVatJpk(QWidget):
             return
         okres = self._ostatni_wynik_v7m.okres
         srodowisko = srodowisko_wysylki_jpk(self._cfg)
+        # Skrót bajtów, które pokazuje potwierdzenie, idzie do wysyłki: inny plik na dysku to odmowa.
+        skrot = hashlib.sha256(self._ostatni_wynik_v7m.xml_bytes).hexdigest()
         dialog = PotwierdzenieWysylkiJPKDialog(
             okres,
             self._ostatni_wynik_v7m.dane,
@@ -1128,6 +1135,7 @@ class EkranVatJpk(QWidget):
             parent=self,
             forma_prawna=self._cfg.forma_prawna,
             rodzaj="JPK_V7M",
+            skrot=skrot,
         )
         if dialog.exec() != PotwierdzenieWysylkiJPKDialog.DialogCode.Accepted:
             return
@@ -1143,6 +1151,7 @@ class EkranVatJpk(QWidget):
             srodowisko=srodowisko,
             tryb_autoryzacji=dialog.tryb_autoryzacji(),
             client=self._http_klient_testowy,
+            oczekiwany_sha256=skrot,
         )
 
     def _eksportuj_rejestr(self, rodzaj: str) -> None:

@@ -104,6 +104,8 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
         #: fałszywym twierdzeniem o treści tego pliku. `False` zmienia
         #: treść potwierdzenia na zdanie o pliku z samą ewidencją.
         z_deklaracja: bool = True,
+        #: SHA-256 bajtów pliku, które pójdą do bramki. Pokazujemy pierwsze 12 znaków; pusty napis to brak wiersza.
+        skrot: str = "",
     ) -> None:
         skutki = f"Okres: {okres}\n"
         if dane.cel_zlozenia == 2:
@@ -138,6 +140,8 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
             )
         if rodzaj not in ("JPK_V7M", "JPK_V7K"):
             raise ValueError(f"Nieznany rodzaj pliku JPK: {rodzaj!r}")
+        if skrot:
+            skutki += f"\nSkrót SHA-256 pliku (pierwsze 12 znaków): {skrot[:12]}"
         skutki += f"\nŚrodowisko: {srodowisko.upper()}"
         if srodowisko == "test":
             skutki += f"\n{_uwaga_bramki_testowej(rodzaj)}"

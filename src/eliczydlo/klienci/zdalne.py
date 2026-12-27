@@ -313,6 +313,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
+        # Skrót pliku wygenerowanego na serwerze: potwierdzenie wysyłki pokazuje ten sam skrót, który wysyłka sprawdzi.
+        "skrot_jpk_wygenerowanego",
         "podglad_upo_wysylki",
         # PIT-11 leży w `biezace/<rok>/pit11` na serwerze; kopia laptopa tego katalogu nie ma.
         "plik_pit11",

@@ -1667,7 +1667,7 @@ def test_odrzucenie_okna_potwierdzenia_nie_zleca_wysylki_jpk(qtbot, watek_z_prof
     qtbot.addWidget(ekran)
     _pokaz_okres(qtbot, ekran, "2026-10")
     assert ekran._kwartalna is False
-    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None)
+    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None, xml_bytes=b"")
     ekran._przycisk_wyslij.setEnabled(True)
 
     wolania: list[tuple] = []
@@ -1707,14 +1707,14 @@ def test_zdanie_o_wiszacej_probie_nazywa_wyslany_okres_a_nie_wygenerowany(qtbot,
     ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _pokaz_okres(qtbot, ekran, "2026-10")
-    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None)
+    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None, xml_bytes=b"")
     ekran._przycisk_wyslij.setEnabled(True)
     monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: None)
     ekran._przycisk_wyslij.click()
     assert ekran._zlecona_wysylka == ("2026-10", "JPK_V7M")
 
     # W trakcie wysyłki wygenerowano inny miesiąc: zmienia to wygenerowany plik, nie okres próby.
-    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-11", dane=None)
+    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-11", dane=None, xml_bytes=b"")
     monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
     ekran._blad(
         vat_modul._POL_WYSLIJ,
@@ -1739,7 +1739,7 @@ def test_decyzja_o_zakupie_uniewaznia_wygenerowany_plik(qtbot, watek_z_profilem,
     ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _pokaz_okres(qtbot, ekran, "2026-10")
-    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None)
+    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None, xml_bytes=b"")
     ekran._przycisk_wyslij.setEnabled(True)
     monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
     wolania: list[tuple] = []

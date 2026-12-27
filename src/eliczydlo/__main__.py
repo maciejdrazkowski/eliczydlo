@@ -6549,6 +6549,7 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk wyślij"),
             srodowisko=srodowisko,
             tryb_autoryzacji=args.tryb_autoryzacji,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except VatJpkError as e:
         if e.kod in kody_bramki:
@@ -6621,6 +6622,7 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk wyślij v7k"),
             srodowisko=srodowisko,
             tryb_autoryzacji=args.tryb_autoryzacji,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except VatJpkError as e:
         if e.kod in (
@@ -24493,6 +24495,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     jpk_wyslij_parser = jpk_sub.add_parser("wyslij", help="wyślij wygenerowany JPK_V7M do e-bramki JPK_VAT")
     jpk_wyslij_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_wyslij_parser.add_argument(
+        "--oczekiwany-sha256",
+        dest="oczekiwany_sha256",
+        default=None,
+        metavar="SHA256",
+        help=(
+            "skrót SHA-256 pliku, który pokazało potwierdzenie; gdy plik na dysku ma inny skrót, "
+            "wysyłka się nie odbywa"
+        ),
+    )
     jpk_wyslij_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     jpk_wyslij_parser.add_argument(
         "--potwierdzam-srodowisko",
@@ -24545,6 +24557,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "wyslij-v7k", help="wyślij wygenerowany plik JPK_V7K do e-bramki JPK_VAT"
     )
     jpk_wyslij_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_wyslij_v7k_parser.add_argument(
+        "--oczekiwany-sha256",
+        dest="oczekiwany_sha256",
+        default=None,
+        metavar="SHA256",
+        help=(
+            "skrót SHA-256 pliku, który pokazało potwierdzenie; gdy plik na dysku ma inny skrót, "
+            "wysyłka się nie odbywa"
+        ),
+    )
     jpk_wyslij_v7k_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     jpk_wyslij_v7k_parser.add_argument(
         "--potwierdzam-srodowisko",
