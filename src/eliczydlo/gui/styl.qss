@@ -79,7 +79,7 @@ QPushButton[rola="glowny"]:disabled {
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
     background-color: {POWIERZCHNIA_BIALA};
     color: {TEKST};
-    border: 1px solid {OBRAMOWANIE};
+    border: 1px solid {OBRAMOWANIE_MOCNE};
     border-radius: {PROMIEN_KONTROLKI}px;
     min-height: {WYSOKOSC_KONTROLKI}px;
     padding: {ODSTEP_XS}px {ODSTEP_M}px;
@@ -110,6 +110,11 @@ QSpinBox, QDoubleSpinBox {
 }
 
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus {
+    border: 2px solid {AKCENT};
+}
+
+/* Przycisk, lista i tabela dostają ten sam fokus co pole: ramka 2 px w akcencie. */
+QPushButton:focus, QListWidget:focus, QTableView:focus {
     border: 2px solid {AKCENT};
 }
 
@@ -216,7 +221,7 @@ QTableView {
     selection-background-color: {AKCENT_TLO};
     selection-color: {TEKST};
     border: 1px solid {OBRAMOWANIE};
-    border-radius: {PROMIEN_KONTROLKI}px;
+    border-radius: {PROMIEN_KARTY}px;
 }
 
 QTableView::item {
@@ -239,7 +244,7 @@ QHeaderView::section {
 
 QGroupBox {
     border: 1px solid {OBRAMOWANIE};
-    border-radius: {PROMIEN_KONTROLKI}px;
+    border-radius: {PROMIEN_KARTY}px;
     margin-top: {ODSTEP_L}px;
     padding-top: {ODSTEP_M}px;
     font-weight: bold;
@@ -351,7 +356,7 @@ QSpinBox[rola="okres"] {
 }
 
 QLabel[rola="tytul-ekranu"] {
-    font-size: {ROZMIAR_TYTUL}px;
+    font-size: {ROZMIAR_TYTUL_EKRANU}px;
     font-weight: bold;
     color: {TEKST};
 }
@@ -365,7 +370,7 @@ QLabel[rola="tytul-ekranu"] {
 
    Stopień BAZOWY, nie drobny: podtytuł jest zdaniem do przeczytania,
    a nie metryczką pod nim. Kolor drugorzędny odsuwa go od tytułu, żeby
-   27-pikselowy tytuł i to zdanie nie konkurowały o pierwsze spojrzenie. */
+   tytuł i to zdanie nie konkurowały o pierwsze spojrzenie. */
 
 QLabel[rola="podtytul-ekranu"] {
     font-size: {ROZMIAR_BAZOWY}px;
@@ -579,7 +584,7 @@ QWidget[rola="karta"] {
 }
 
 QLabel[rola="naglowek-karty"] {
-    font-size: {ROZMIAR_NAGLOWEK}px;
+    font-size: {ROZMIAR_SEKCJI}px;
     font-weight: bold;
     color: {TEKST};
 }
@@ -699,13 +704,13 @@ QLabel[rola="szczegol-wartosc"] {
 /* --- pusty stan ----------------------------------------------------- */
 
 QLabel[rola="pusty-stan-naglowek"] {
-    font-size: {ROZMIAR_TYTUL}px;
+    font-size: {ROZMIAR_TYTUL_EKRANU}px;
     font-weight: bold;
     color: {TEKST};
 }
 
 QLabel[rola="pusty-stan-opis"] {
-    font-size: {ROZMIAR_NAGLOWEK}px;
+    font-size: {ROZMIAR_SEKCJI}px;
     color: {TEKST_DRUGORZEDNY};
 }
 
@@ -736,7 +741,7 @@ QWidget[rola="zaslona-pudelko"] {
 }
 
 QLabel[rola="zaslona-tytul"] {
-    font-size: {ROZMIAR_NAGLOWEK}px;
+    font-size: {ROZMIAR_SEKCJI}px;
     font-weight: bold;
     color: {TEKST};
 }
@@ -881,7 +886,7 @@ QLabel[rola="etykieta-kafelka"] {
 }
 
 QLabel[rola="kwota"] {
-    font-size: {ROZMIAR_KWOTA}px;
+    font-size: {ROZMIAR_KWOTY}px;
     font-weight: bold;
     color: {TEKST};
 }
@@ -891,7 +896,7 @@ QLabel[rola="kwota"] {
    „nie udało się policzyć" (stan 3 vs stan 5 ekranu). */
 
 QLabel[rola="kwota"][stan="nieznany"] {
-    font-size: {ROZMIAR_NAGLOWEK}px;
+    font-size: {ROZMIAR_SEKCJI}px;
     color: {TEKST_DRUGORZEDNY};
 }
 
@@ -933,19 +938,17 @@ QLabel[rola="pasek-srodowiska"] {
    estetyczny. Na tym pasku stoi biały napis, więc mierzy się kontrast
    BIELI na wypełnieniu, a nie wypełnienia na bieli:
 
-       SUKCES              5,58:1
-       SUKCES_WYPELNIENIE  3,96:1   <- poniżej progu AA
-       BLAD                6,47:1
-       BLAD_WYPELNIENIE    4,83:1
+       SUKCES              16,56:1
+       SUKCES_WYPELNIENIE   6,84:1
+       BLAD                 6,57:1
+       BLAD_WYPELNIENIE     6,57:1
 
    (Same wartości hex stoją w `styl.py` i tylko tam — zapadka
    `test_qss_nie_zawiera_literalu_hex` zabrania ich w tym pliku nawet w
    komentarzu i ma rację: komentarz z hexem to pierwszy krok do reguły
    z hexem.)
 
-   Jaśniejszy zielony arkusza nie przechodzi progu z białym napisem, a
-   ten pasek jest gwarancją, nie ozdobą (patrz docstring
-   `pasek_srodowiska.py`) — czytelność wygrywa tu z wiernością odcienia.
+   Pasek jest gwarancją, nie ozdobą (patrz docstring `pasek_srodowiska.py`).
    Reguła bazowa maluje na czerwono, bo nieznane środowisko ma wyglądać
    jak produkcja, nie jak test. */
 
