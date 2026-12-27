@@ -3015,3 +3015,32 @@ def test_zaleglosci_z_kopii_nie_licza_wplaty_vat_gdy_brak_xml_zakupu(tmp_path, c
     assert wplata_vat, "wpłata VAT okresu z brakującym XML zakupu ma być w nie_sprawdzono"
     assert "K_46" in wplata_vat[0].powod
     assert not [p for p in z_kopii.pozycje if p.obowiazek == "VAT" and p.okres == "2027-04"]
+
+
+def _pozycja_jpk(obowiazek: str, czego_brak: str, okres: str) -> uslugi_zaleglosci.Zaleglosc:
+    return uslugi_zaleglosci.Zaleglosc(
+        obowiazek=obowiazek,
+        czego_brak=czego_brak,
+        okres=okres,
+        termin=date(2026, 12, 25),
+        termin_ustawowy=date(2026, 12, 25),
+        dni_po_terminie=0,
+        brakuje=None,
+        zdanie="Zaległość.",
+        naprawa="",
+    )
+
+
+def test_kolejne_okresy_bez_jpk_liczy_nieprzerwany_ciag_z_okresem():
+    pozycje = [
+        _pozycja_jpk("JPK_V7M", "złożenie", "2026-11"),
+        _pozycja_jpk("JPK_V7M", "złożenie", "2026-12"),
+        _pozycja_jpk("JPK_V7M", "złożenie", "2027-01"),
+        _pozycja_jpk("JPK_V7M", "złożenie", "2026-08"),
+        # Wpłata VAT nie jest brakiem złożenia, więc nie wydłuża ciągu.
+        _pozycja_jpk("VAT", "wpłata", "2026-09"),
+    ]
+
+    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(pozycje, "2026-12") == 3
+    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(pozycje, "2026-08") == 1
+    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(pozycje, "2026-09") == 0
