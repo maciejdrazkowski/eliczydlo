@@ -94,6 +94,7 @@ _KODY_BRAMKI_KWARTALNEJ: frozenset[str] = frozenset(
 _KODY_NIEZNANEJ: frozenset[str] = _KODY_BRAMKI_KWARTALNEJ | frozenset(
     {
         "podatki.brak_stawek_dla_roku",
+        "podatki.koniec_tytulu_rozjazd",
         "podatki.brak_reguly",
         "podatki.forma_opodatkowania_nieobslugiwana",
         "podatki.brak_okresu_ubezpieczenia",
