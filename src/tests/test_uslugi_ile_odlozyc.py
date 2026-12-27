@@ -1998,9 +1998,10 @@ def _zbieg_do(conn, do: date) -> None:
     )
 
 
-def test_koniec_w_listopadzie_przy_okresie_do_konca_roku_to_nieznana_z_powodem(tmp_path, conn):
+def test_koniec_w_listopadzie_przy_okresie_do_konca_roku_to_nieznana_z_powodem(tmp_path, baza_bez_zbiegu):
     """Okres ubezpieczenia do 31.12.2026, koniec działalności 15.11.2026 w configu. Składki i PIT za listopad mają
     status „nieznana” z powodem (program nie wybiera między datami końca), a VAT zostaje z kwotą."""
+    conn = baza_bez_zbiegu
     cfg = _cfg_z_koncem(tmp_path, date(2026, 11, 15))
     zapisz_profil(conn)
     _zbieg_do(conn, date(2026, 12, 31))
