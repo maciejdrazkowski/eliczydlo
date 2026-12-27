@@ -74,7 +74,10 @@ def test_aktywnosc_bez_csrf_to_403(klient, konto, zegar):
 
 def test_stary_formularz_po_ponownym_logowaniu_dostaje_jasna_odmowe(klient, konto, zegar):
     stary = zaloguj(klient, zegar)
-    zaloguj(klient, zegar)  # nowa karta: nowa sesja, stary token nie pasuje
+    # Druga karta loguje się już w nowym oknie TOTP (kod z tej samej chwili jest zużyty), a nowa sesja ma inny token.
+    klient.cookies.clear()
+    zegar.przesun(seconds=30)
+    zaloguj(klient, zegar)
     odp = klient.post("/sesja/aktywna", data={"csrf": stary})
     assert odp.status_code == 403
     assert odp.json() == {"detail": STARY_FORMULARZ}
