@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import importlib.util
 import json
 from datetime import date
 from pathlib import Path
@@ -9,6 +10,8 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.podatki import karty_sytuacji as ks
+
+KATALOG_SRC = Path(__file__).resolve().parents[1]
 
 # Fikcyjna karta T01. Każdy wariant w testach zmienia dokładnie jedno miejsce,
 # więc jeden błąd w wyniku dowodzi, że reguła łapie właśnie tę zmianę.
@@ -312,3 +315,84 @@ def test_indeks_zla_forma_to_blad(katalog: Path) -> None:
 
 def test_pliki_katalogu_karty_sa_czytelne() -> None:
     assert isinstance(ks.indeks(), tuple)
+
+
+def test_nazwa_wyjscia_w_pierwszym_ekranie_bez_wzgledu_na_wielkosc_liter(tmp_path: Path) -> None:
+    tekst = _zmien(('tekst = "Sprawdź fikcyjny termin."', 'tekst = "Nie czekaj i złóż korektę."'))
+    bledy = _bledy(_karta(tmp_path, tekst))
+    assert len(bledy) == 1, bledy
+    assert "pole najpierw.tekst" in bledy[0]
+
+
+def test_nazwa_wyjscia_w_podstawach_najpierw_nie_jest_bledem(tmp_path: Path) -> None:
+    tekst = _zmien(('cytat = "Fikcyjny cytat najpierw."', 'cytat = "Złóż korektę."'))
+    assert _bledy(_karta(tmp_path, tekst)) == ()
+
+
+@pytest.mark.parametrize(
+    "krok",
+    [
+        pytest.param("Antydatuj umowę.", id="rozkaz-z-wielkiej-litery"),
+        pytest.param("Wpisz to antydatą.", id="w-środku-zdania"),
+    ],
+)
+def test_antydatowanie_w_kroku_jest_bledem(tmp_path: Path, krok: str) -> None:
+    tekst = _zmien(('tekst = "Otwórz fakturę w programie."', f'tekst = "{krok}"'))
+    bledy = _bledy(_karta(tmp_path, tekst))
+    assert len(bledy) == 1, bledy
+    assert "wyjście 1" in bledy[0]
+
+
+@pytest.mark.parametrize(
+    "krok",
+    [
+        pytest.param("Niczego nie dorabiaj ani nie antydatuj.", id="ani-nie"),
+        pytest.param(
+            "Niczego nie antydatuj i nie przesuwaj przychodów z wykonanych już prac.",
+            id="nie-przed-rdzeniem",
+        ),
+    ],
+)
+def test_zakaz_antydatowania_nie_jest_bledem(tmp_path: Path, krok: str) -> None:
+    tekst = _zmien(('tekst = "Otwórz fakturę w programie."', f'tekst = "{krok}"'))
+    assert _bledy(_karta(tmp_path, tekst)) == ()
+
+
+def test_utrwalona_linia_bez_rozstrzygniec_i_ochrony_jest_bledem(tmp_path: Path) -> None:
+    tekst = _zmien(('pewnosc = "PRZEPIS_WPROST"', 'pewnosc = "UTRWALONA_LINIA"'))
+    bledy = _bledy(_karta(tmp_path, tekst))
+    assert len(bledy) == 1, bledy
+    assert "wyjście 1" in bledy[0]
+
+
+def test_wazna_do_dokladnie_12_miesiecy_nie_jest_bledem(tmp_path: Path) -> None:
+    tekst = _zmien(("wazna_do = 2027-06-23", "wazna_do = 2027-12-23"))
+    assert _bledy(_karta(tmp_path, tekst)) == ()
+
+
+def test_wazna_do_o_dzien_za_dlugo_jest_bledem(tmp_path: Path) -> None:
+    tekst = _zmien(("wazna_do = 2027-06-23", "wazna_do = 2027-12-24"))
+    bledy = _bledy(_karta(tmp_path, tekst))
+    assert len(bledy) == 1, bledy
+    assert "pole wazna_do" in bledy[0]
+
+
+def test_plik_w_cp1250_to_karta_zepsuta(tmp_path: Path) -> None:
+    sciezka = tmp_path / "T01.toml"
+    sciezka.write_bytes('kod = "T01"\ntytul = "Złóż korektę"\n'.encode("cp1250"))
+    with pytest.raises(NieprawidloweDaneError, match="nie da się odczytać") as info:
+        ks.wczytaj(sciezka)
+    assert info.value.kod == "sytuacje.karta_zepsuta"
+
+
+def test_kazdy_plik_katalogu_kart_jest_na_liscie_pakietu_okna() -> None:
+    sciezka = KATALOG_SRC / "packaging" / "windows" / "dane_pakietu.py"
+    spec = importlib.util.spec_from_file_location("dane_pakietu_z_testu_karty", sciezka)
+    assert spec is not None and spec.loader is not None
+    dp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dp)
+    pliki = set(dp.pliki_okna(KATALOG_SRC))
+    karty = [p for p in ks.KATALOG_KART.iterdir() if p.is_file()]
+    assert karty, "katalog kart nie ma żadnego pliku, test byłby pusty"
+    for plik in karty:
+        assert f"podatki/karty/{plik.name}" in pliki
