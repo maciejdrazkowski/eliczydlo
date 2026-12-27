@@ -373,6 +373,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0484_roznica_uzupelnienie_odpowiedzi",
         "0485_samochod_osobowy_odpowiedz",
         "0486_nabycie_data_zaplaty",
+        "0487_rodzaj_faktury_zakupu_z_ksef",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1386,6 +1387,43 @@ def test_migracja_0486_data_zaplaty_nabycia_zostaje_pusta_i_przyjmuje_tylko_date
     conn.execute("UPDATE rejestr_vat_nabycie_towarow SET data_zaplaty = '2027-03-20'")
     assert conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchone()[0] == "2027-03-20"
     conn.close()
+
+
+def test_migracja_0487_zapisuje_rodzaj_zakupu_z_ksef_w_pisowni_programu(tmp_path):
+    """0487 zamienia rodzaj faktury zakupu z KSeF (`Kor`, `KorZal`) na pisownię programu (`KOR`, `KOR_ZAL`). Każdy
+    zmieniony wiersz dostaje wpis `ksef_rodzaj_poprawiony` z poprzednią wartością. VAT, PEF, NULL i wiersz już poprawny
+    zostają bez zmian i bez wpisu, bo były księgowane poprawnie albo program nie zna ich rodzaju."""
+    katalog = tmp_path / "przed0487"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0487":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0487.db")
+    db.migruj(conn, katalog=katalog)
+    for nr, rodzaj in enumerate(["Vat", "Kor", "Zal", "KorZal", "KorRoz", "VatPef", None, "KOR"], start=1):
+        conn.execute(
+            "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, nabywca_nip, data_wystawienia, "
+            "data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, "
+            "rodzaj_faktury, status_walidacji_xsd, zrodlo) "
+            "VALUES (?, ?, '1112223344', '1122003017', '2026-10-12', '2026-10-12T09:00:00+00:00', '2026-10-12', "
+            "'2026-10-12T09:00:00+00:00', '100.00', '23.00', '123.00', 'PLN', 'x.xml', ?, 'ok', 'ksef')",
+            (f"KSEF-{nr}", f"FV/{nr}/2026", rodzaj),
+        )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT rodzaj_faktury FROM faktura_zakupu ORDER BY id").fetchall() == [
+        ("VAT",), ("KOR",), ("ZAL",), ("KOR_ZAL",), ("KOR_ROZ",), ("VatPef",), (None,), ("KOR",),
+    ]
+    slad = conn.execute(
+        "SELECT encja, encja_id, dane_przed, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'ksef_rodzaj_poprawiony' ORDER BY id"
+    ).fetchall()
+    assert [(w[0], w[1]) for w in slad] == [("faktura_zakupu", 2), ("faktura_zakupu", 3), ("faktura_zakupu", 4), ("faktura_zakupu", 5)]
+    assert [json.loads(w[2])["rodzaj_faktury"] for w in slad] == ["Kor", "Zal", "KorZal", "KorRoz"]
+    assert [json.loads(w[3])["rodzaj_faktury"] for w in slad] == ["KOR", "ZAL", "KOR_ZAL", "KOR_ROZ"]
+    assert [json.loads(w[3])["nr_ksef"] for w in slad] == ["KSEF-2", "KSEF-3", "KSEF-4", "KSEF-5"]
 
 
 def test_migracja_0344_nie_oddaje_id_usunietej_informacji_pit(tmp_path):

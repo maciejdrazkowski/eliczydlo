@@ -43,6 +43,7 @@ from pathlib import Path
 
 import pytest
 
+import eliczydlo
 from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
 from eliczydlo.__main__ import main
@@ -65,7 +66,7 @@ from tests.conftest import (
     potwierdz_stawke_cit_testowo,
     zasiej_zbieg_tytulow,
 )
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, plik_xml_zakupu
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -1278,6 +1279,60 @@ def test_zamkniecie_okresu_dluzszego_niz_rok_odmawia_przed_pieczecia(spolka_13_m
 
     assert conn.execute("SELECT COUNT(*) FROM zamkniecie_okresu").fetchone()[0] == 0
     assert conn.execute("SELECT status FROM okres_obrotowy WHERE id = ?", (okres_id,)).fetchone()[0] == "otwarty"
+
+
+_MIGRACJA_0487 = Path(eliczydlo.__file__).resolve().parent / "core" / "migrations" / "0487_rodzaj_faktury_zakupu_z_ksef.sql"
+
+
+def test_zaliczka_w_koszcie_spolki_znika_po_stornie_dekretu(spolka):
+    """Zaliczka z KSeF zadekretowana na koszt 402, gdy wiersz jeszcze nosił rodzaj `Zal` (pisownia API). Migracja 0487
+    nadaje rodzaj ZAL i zapisuje w dzienniku dekret. Problem `zakup_zaliczka_w_koszcie` blokuje zamknięcie, nie
+    wysyłkę, i znika po stornie dekretu. Liczby ręcznie: zaliczka 1000,00 zł netto, VAT 230,00 zł, brutto 1230,00 zł."""
+    cfg, conn = spolka.cfg, spolka.conn
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
+            netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd, zrodlo
+        ) VALUES ('KSEF-ZAL-2026-10', 'FZ/2026/1', '1112223344', 'Dostawca', ?, '2026-10-12',
+                  '2026-10-12T09:00:00+00:00', '2026-10-12', '2026-10-12T09:00:00+00:00',
+                  '1000.00', '230.00', '1230.00', 'PLN', ?, 'Zal', 'ok', 'ksef')
+        """,
+        (NIP_TESTOWY, plik_xml_zakupu(conn, "zal-2026-10")),
+    )
+    conn.commit()
+    ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zakup zaliczki w koszcie"),
+        faktura_id=cur.lastrowid,
+        konto_kosztu="402",
+        termin=date(2026, 11, 15),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+    conn.executescript(_MIGRACJA_0487.read_text(encoding="utf-8"))
+    dekret_id = conn.execute(
+        "SELECT json_extract(dane_po, '$.dekret_id') FROM dziennik_zdarzen WHERE operacja = 'ksef_rodzaj_poprawiony'"
+    ).fetchone()[0]
+    assert dekret_id is not None
+
+    problemy = uslugi_rozliczenie._problemy_rodzaju_ksef(conn, "2026-10")
+
+    assert [(p.kod, p.numer_dokumentu, p.blokuje_zamkniecie, p.blokuje_wysylke, p.obchodzalna) for p in problemy] == [
+        ("zakup_zaliczka_w_koszcie", "FZ/2026/1", True, False, True)
+    ]
+    assert f"dekret {dekret_id}" in problemy[0].opis
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno zaliczki w koszcie"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2026, 10, 31),
+        opis="zaliczka w koszcie",
+    )
+    assert uslugi_rozliczenie._problemy_rodzaju_ksef(conn, "2026-10") == []
 
 
 def _zaliczka_cit_testowa(*, podatek_narastajaco: str, zaplacono: str):
