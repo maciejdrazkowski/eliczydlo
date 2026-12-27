@@ -1974,3 +1974,41 @@ def test_zestawienie_spolki_z_nieaktualnym_nkup_limitu_pokazuje_powod_zamiast_wy
     assert cit.nalezne.status == "nieznana"
     assert "ksiegi amortyzacja limit-samochodu" in cit.nalezne.powod
     assert dane.wiersze[0].nalezne.kwota is not None
+
+
+def _zbieg_do(conn, do: date) -> None:
+    """Okres 05 10 00 obejmujący 2026, jak w `_zbieg_zamkniety`, ale z datą końca `do` innej niż dzień zakończenia."""
+    from eliczydlo.podatki import ubezpieczenie
+
+    uid = ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_ZBIEGU_TYTULOW, rola="wlasciciel"
+    )
+    ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2020, 1, 1),
+        obowiazuje_do=do,
+        podstawa_zdrowotnej="dochod",
+        zakres_skladek=("zdrowotne",),
+        podstawa_deklarowana=None,
+    )
+    ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2020-01", miesiac_do=None, kwota=Decimal("5000.00")
+    )
+
+
+def test_koniec_w_listopadzie_przy_okresie_do_konca_roku_to_nieznana_z_powodem(tmp_path, conn):
+    """Okres ubezpieczenia do 31.12.2026, koniec działalności 15.11.2026 w configu. Składki i PIT za listopad mają
+    status „nieznana” z powodem (program nie wybiera między datami końca), a VAT zostaje z kwotą."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 11, 15))
+    zapisz_profil(conn)
+    _zbieg_do(conn, date(2026, 12, 31))
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-11", dzisiaj=_DZISIAJ)
+
+    assert dane.pit.status == "nieznana"
+    assert dane.pit.powod
+    assert dane.zdrowotna.status == "nieznana"
+    assert dane.zdrowotna.powod
+    assert dane.vat.kwota is not None
