@@ -3783,7 +3783,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     if kod_swiadczenia == "311":
         _sprawdz_wniosek_przy_311(conn, umowa_id, porod, okres_od, pola_macierzynskiego.wyrownanie_do_100)
     place_zasilki.sprawdz_pola_macierzynskiego(kod_swiadczenia, wariant_wniosku, dni_zasilku, pola_macierzynskiego)
-    wyrownanie_kandydaci: list[tuple[int, Decimal, int]] = []
+    wyrownanie_kandydaci: list[tuple[int, Decimal, int, Decimal]] = []
     if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
         wyrownanie_kandydaci = _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, okres_od)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
@@ -4349,12 +4349,13 @@ def _zapisz_wyrownanie(
     umowa_id: int,
     data_porodu: date,
     miesiac_naleznosci: str,
-    kandydaci: list[tuple[int, Decimal, int]],
+    kandydaci: list[tuple[int, Decimal, int, Decimal]],
     zasilek_id: int | None,
     na_dzien: date,
 ) -> int:
     """Zapisuje wniosek i wyrównanie na zasiłkach 311 pierwszego roku, które wniosek obejmuje. Kwota każdego wiersza
-    to 18,5 % jego podstawy za jego dni; cały wniosek idzie na listę `miesiac_naleznosci`. Wołający ma transakcję."""
+    to 100 % jego podstawy za jego dni minus kwota pobrana za te dni; cały wniosek idzie na listę `miesiac_naleznosci`.
+    Wołający ma transakcję."""
     id_wniosku = place_zasilek_zus.wstaw_wniosek(
         conn,
         umowa_id=umowa_id,
@@ -4362,8 +4363,8 @@ def _zapisz_wyrownanie(
         miesiac_naleznosci=miesiac_naleznosci,
         zasilek_id=zasilek_id,
     )
-    for id_wyrownywanego, podstawa, dni in kandydaci:
-        kwota = place_zasilki.kwota_wyrownania_macierzynskiego(podstawa, dni, na_dzien=na_dzien)
+    for id_wyrownywanego, podstawa, dni, pobrana in kandydaci:
+        kwota = place_zasilki.kwota_wyrownania_macierzynskiego(podstawa, dni, pobrana, na_dzien=na_dzien)
         conn.execute(
             "UPDATE nieobecnosc_zus_rsa SET wyrownanie_macierzynskiego = ?, "
             "wyrownanie_miesiac_naleznosci = ? WHERE id = ?",
@@ -4414,11 +4415,12 @@ def _sprawdz_wniosek_przy_311(
 
 def _sprawdz_wyrownanie_macierzynskiego(
     conn: sqlite3.Connection, umowa_id: int, data_porodu: date | None, okres_od: date
-) -> list[tuple[int, Decimal, int]]:
+) -> list[tuple[int, Decimal, int, Decimal]]:
     """Art. 31 ust. 4: wyrównanie do 100 % płaci się na wniosek po pierwszym roku życia dziecka, gdy w tym roku nie
     wykorzystano ani jednego dnia zasiłku za urlop rodzicielski (319). Wcześniej program odmawia, nie wypłaca z góry.
     Wniosek wpisany z zasiłkiem `okres_od` wyrównuje zasiłki 311 w wariancie 81,5 % z pierwszego roku tej umowy, które
-    nie mają jeszcze wyrównania. Zwraca je jako (id, podstawa, dni): kwotę liczy wołający po zapisie wpisu."""
+    nie mają jeszcze wyrównania. Zwraca je jako (id, podstawa, dni, pobrana); zasiłki bez nadpłaty (pobrana kwota nie
+    niższa niż 100 % podstawy za te dni) odpadają, bo zerowy wiersz blokowałby DRA."""
     if data_porodu is None:
         raise NieprawidloweDaneError("Wyrównanie do 100 % wymaga daty porodu.", kod="place.nieobecnosci")
     koniec_roku = place_zasilki.koniec_pierwszego_roku_zycia(data_porodu)
@@ -4446,24 +4448,30 @@ def _sprawdz_wyrownanie_macierzynskiego(
             kod="place.nieobecnosci",
         )
     wiersze = conn.execute(
-        "SELECT id, podstawa_wymiaru, liczba_dni FROM nieobecnosc_zus_rsa "
+        "SELECT id, podstawa_wymiaru, liczba_dni, kwota FROM nieobecnosc_zus_rsa "
         "WHERE umowa_placowa_id = ? AND kod_swiadczenia = '311' AND wariant_wniosku = 'art_30a' "
         "AND data_porodu = ? AND okres_od >= ? AND okres_od < ? AND wyrownanie_macierzynskiego IS NULL ORDER BY id",
         (umowa_id, data_porodu.isoformat(), data_porodu.isoformat(), koniec_roku.isoformat()),
     ).fetchall()
-    if not wiersze:
-        raise NieprawidloweDaneError(
-            "Wyrównanie do 100 % (art. 31 ust. 4) nie ma czego wyrównywać: w pierwszym roku życia dziecka nie ma "
-            "zasiłku macierzyńskiego 311 w wariancie 81,5 % tej umowy, który nie był wyrównany.",
-            kod="place.nieobecnosci",
-        )
-    for _, podstawa, dni in wiersze:
-        if podstawa is None or dni is None:
+    kandydaci: list[tuple[int, Decimal, int, Decimal]] = []
+    for id_wiersza, podstawa, dni, pobrana in wiersze:
+        if podstawa is None or dni is None or pobrana is None:
             raise NieprawidloweDaneError(
-                "Zasiłek 311 z pierwszego roku nie ma zapisanej podstawy albo liczby dni, więc wyrównania nie da się policzyć.",
+                "Zasiłek 311 z pierwszego roku nie ma zapisanej podstawy, liczby dni ani kwoty, więc wyrównania nie da się policzyć.",
                 kod="place.nieobecnosci",
             )
-    return [(int(w[0]), Decimal(w[1]), int(w[2])) for w in wiersze]
+        kwota_pobrana = Decimal(pobrana)
+        if place_zasilki.kwota_wyrownania_macierzynskiego(
+            Decimal(podstawa), int(dni), kwota_pobrana, na_dzien=okres_od
+        ) > 0:
+            kandydaci.append((int(id_wiersza), Decimal(podstawa), int(dni), kwota_pobrana))
+    if not kandydaci:
+        raise NieprawidloweDaneError(
+            "Wyrównanie do 100 % (art. 31 ust. 4) nie ma czego wyrównywać: w pierwszym roku życia dziecka nie ma "
+            "zasiłku macierzyńskiego 311 w wariancie 81,5 %, który nie był wyrównany i za który pobrano mniej niż 100 % podstawy.",
+            kod="place.nieobecnosci",
+        )
+    return kandydaci
 
 
 def _sprawdz_wniosek_30a(
