@@ -1851,6 +1851,50 @@ def test_korekta_dra_odnotowanej_bez_pliku_idzie_z_ostrzezeniem(tmp_path: Path):
     assert wynik.ostrzezenie in uslugi_zus.opis_wyniku(wynik)
 
 
+def test_podglad_dra_nie_rusza_plikow(tmp_path: Path):
+    # Podgląd po zapisie, a potem zmiana dochodu miesiąca poprzedniego (przychód 20 000 zł za sierpień): plik zostaje
+    # taki sam bajt w bajt, nie powstaje `.nieaktualny`, a skrót podglądu jest inny niż skrót pliku.
+    _plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    zapisany = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    katalog = _sciezka(cfg, "2026-09").parent
+    pliki_przed = sorted(p.name for p in katalog.iterdir())
+    bajty_przed = zapisany.sciezka.read_bytes()
+    _wpis_kpir(conn, "2026-08", "20000.00", "0")
+    podglad = uslugi_zus.podglad_dra(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert sorted(p.name for p in katalog.iterdir()) == pliki_przed
+    assert zapisany.sciezka.read_bytes() == bajty_przed
+    assert not zapisany.sciezka.with_name(zapisany.sciezka.name + ".nieaktualny").exists()
+    assert podglad.sha256 != zapisany.sha256
+
+
+def test_zapis_dra_ze_starym_skrotem_odmawia(tmp_path: Path):
+    # Zapis z oczekiwanym skrótem, którego dane na dziś nie dają: odmowa przed zapisem. Wcześniejszy plik ma tę samą
+    # nazwę i bajty, a nie zostaje oznaczony jako nieaktualny.
+    _plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    wczesniejszy = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    bajty = wczesniejszy.sciezka.read_bytes()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS, oczekiwany_sha256="0" * 64)
+    conn.close()
+    assert blad.value.kod == "zus.dra_podglad_nieaktualny"
+    assert wczesniejszy.sciezka.read_bytes() == bajty
+    assert not wczesniejszy.sciezka.with_name(wczesniejszy.sciezka.name + ".nieaktualny").exists()
+
+
+def test_zapis_dra_z_skrotem_podgladu_zapisuje_ten_plik(tmp_path: Path):
+    # Podgląd i zapis z tymi samymi danymi i tym samym dniem: zapis z skrótem podglądu idzie i daje te same bajty.
+    _plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    podglad = uslugi_zus.podglad_dra(cfg, conn, "2026-09", dzis=DZIS)
+    zapisany = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS, oczekiwany_sha256=podglad.sha256)
+    conn.close()
+    assert zapisany.sha256 == podglad.sha256
+    assert zapisany.sciezka.read_bytes() == zapisany.xml
+
+
 def test_kwiecien_bez_dzialalnosci_w_roku_skladkowym_bez_bloku_xii(tmp_path: Path):
     # Start 1.03.2026: rok składkowy 2025 (luty 2025 – styczeń 2026) nie ma żadnego miesiąca działalności,
     # więc nie ma czego rozliczać. DRA za kwiecień powstaje z samą składką miesięczną: podstawa minimalna

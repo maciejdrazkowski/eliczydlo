@@ -188,6 +188,22 @@ def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, us
     assert inny.headers["content-type"].startswith("text/html")
 
 
+@pokrywa_mutacje("podglad_dra_kedu")
+def test_podglad_dra_ze_strony_bez_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Podgląd nie zapisuje pliku: katalog zus przed i po jest taki sam (tu pusty), a strona mówi, że pliku nie ma.
+    _platnik(baza_ksiegowa)
+    katalog = _plik(ustawienia.cfg).parent
+    przed = {p.name: p.read_bytes() for p in katalog.iterdir()} if katalog.exists() else {}
+
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu/podglad", okres=OKRES)
+
+    assert odp.status_code == 200, odp.text
+    assert "Podgląd: pliku jeszcze nie zapisano." in tekst_strony(odp)
+    assert {p.name: p.read_bytes() for p in katalog.iterdir()} if katalog.exists() else {} == przed
+    assert not _plik(ustawienia.cfg).exists()
+    _bez_danych_osobowych(odp.text)
+
+
 def test_odmowa_innego_kodu_tytulu_to_409_bez_pliku_i_bez_danych_osobowych(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, web_db, caplog
 ):
