@@ -680,6 +680,95 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
     assert wiersz["numer_referencyjny"] == _REF
 
 
+def test_okno_wysyla_skrot_pokazanego_pliku(
+    qtbot, tmp_path, watek_z_profilem, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Okno wysyła skrót bajtów, które pokazało w potwierdzeniu. Plik podmieniony na dysku po generacji (inna,
+    poprawna deklaracja za ten sam okres) nie idzie do bramki: usługa odmawia przed wierszem próby i żądaniem.
+    Ta sama treść bajtów co w oknie to wysyłka; inny plik to odmowa, bez wpisu w `proba_wysylki_jpk`."""
+    import hashlib
+    from pathlib import Path
+
+    from lxml import etree
+
+    cfg, watek = watek_z_profilem
+    _nadwyzka_zero(watek, cfg, "2026-10")
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        watek.conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "10000.00", "2300.00"),)
+    )
+    f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-10-10")
+    rv.zasilanie_sprzedaz(watek.conn, f_sprzedaz)
+    rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
+    kpir_model.zapisz_remanent_poczatkowy(
+        watek.conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        watek.conn,
+        rok=2026,
+        miesiac="2026-10",
+        data_zdarzenia=date(2026, 10, 5),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Faktura FV/2026/1",
+        kwota_netto=Decimal("10000.00"),
+        nip_pracodawcow=[],
+        nr_ksef=None,
+        zrodlo_id=f_sprzedaz,
+    )
+    kpir_model.zaksieguj_fakture_zakupu(watek.conn, f_zakup, miesiac="2026-10")
+
+    monkeypatch.setattr("eliczydlo.gui.screens.vat_jpk.QMessageBox.information", lambda *a, **k: None)
+    zadania_http: list[str] = []
+
+    def _liczy_zadania(request: httpx.Request) -> httpx.Response:
+        zadania_http.append(request.url.path)
+        return _mock_handler_sukces(request)
+
+    przechwycone: list[str | None] = []
+    oryginalna_wysylka = uslugi_jpk.wyslij_v7m_i_zapisz
+
+    def _przechwyc_wysylke(*args, **kwargs):
+        przechwycone.append(kwargs.get("oczekiwany_sha256"))
+        return oryginalna_wysylka(*args, **kwargs)
+
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _przechwyc_wysylke)
+
+    with httpx.Client(transport=httpx.MockTransport(_liczy_zadania)) as client:
+        ekran = EkranVatJpk(cfg, watek, stan, http_klient_testowy=client)
+        qtbot.addWidget(ekran)
+        qtbot.waitUntil(
+            lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+            timeout=5000,
+        )
+        _pokaz_okres(qtbot, ekran, "2026-10")
+        with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
+            ekran._przycisk_generuj_v7m.click()
+        assert ekran._ostatni_wynik_v7m is not None
+        xml_pokazany = ekran._ostatni_wynik_v7m.xml_bytes
+        skrot_pokazany = hashlib.sha256(xml_pokazany).hexdigest()
+
+        # Po generacji, a przed potwierdzeniem, plik na dysku dostaje inne bajty: ta sama deklaracja za ten okres,
+        # tylko z inną datą wytworzenia.
+        plik = Path(ekran._ostatni_wynik_v7m.sciezka_xml)
+        drzewo = etree.fromstring(plik.read_bytes())
+        drzewo.find(".//{*}DataWytworzeniaJPK").text = "2026-10-31T23:59:58Z"
+        plik.write_bytes(etree.tostring(drzewo, xml_declaration=True, encoding="UTF-8"))
+        assert hashlib.sha256(plik.read_bytes()).hexdigest() != skrot_pokazany
+
+        monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+        with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+            ekran._przycisk_wyslij.click()
+        qtbot.waitUntil(lambda: len(zapadka_okien_bledu) > 0, timeout=5000)
+
+    assert przechwycone == [skrot_pokazany]
+    assert zadania_http == []
+    assert any("zmienił się od potwierdzenia" in okno.tekst for okno in zapadka_okien_bledu)
+    assert watek.conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk").fetchone()[0] == 0
+
+
 def _mock_handler_polaczenie_zerwane(request: httpx.Request) -> httpx.Response:
     """Symuluje bramkę NIEODPOWIADAJĄCĄ już po FinishUpload: sesja jest domknięta, a wynik
     nieznany (stan 6). Zerwanie na InitUpload albo Put Blob nie jest stanem nierozstrzygniętym,
