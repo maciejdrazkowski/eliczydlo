@@ -266,7 +266,7 @@ def _plan_z_danych(
         "potwierdzenie_wywozu": False,
         # Waluta, kod kraju i rodzaj identyfikatora przechodzą ze źródła
         # jak reszta nagłówka: formularz przy zatwierdzeniu wymaga ich
-        # jawnie (`_przygotuj_dane_z_formularza` odmawia bez nich), a
+        # jawnie (`formularze_faktury.przygotuj_dane_z_formularza` odmawia bez nich), a
         # źródło ma prawdziwe wartości, więc plan ich nie dopowiada.
         "waluta": dane.waluta,
         "nabywca_kod_kraju": dane.nabywca.kod_kraju,

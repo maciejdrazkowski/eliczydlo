@@ -114,7 +114,7 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ),
     ("eliczydlo.oss.sprzedaz", "sprawdz_sprzedaz"): (
         "sprawdzenie progu OSS tylko czyta (SELECT, bez transakcji i zapisu). Podsumowanie kreatora woła je "
-        "przez `_ostrzezenie_przesuniecia_oss` przed numerem. CLI dochodzi do niej przez `faktury.wystaw.wystaw` "
+        "przez `oss.sprzedaz.ostrzezenie_progu` przed numerem. CLI dochodzi do niej przez `faktury.wystaw.wystaw` "
         "(`faktury wystaw`, ZAL i ROZ), a nie wprost z adaptera, więc wynik i odmowa są te same co w oknie"
     ),
     ("eliczydlo.uslugi.kpir", "blokada_remanentu_koncowego"): (
@@ -273,7 +273,7 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ),
     ("eliczydlo.core.stop_9a", "sprawdz"): (
         "ostrzeżenie art. 9a na podglądzie planu i formularza, w oknie i na stronie "
-        "(`_ostrzezenie_9a`); sprawdzenie tylko czyta nabywcę, a wystawienie z CLI sprawdza art. 9a samo "
+        "(`formularze_faktury.ostrzezenie_9a`); sprawdzenie tylko czyta nabywcę, a wystawienie z CLI sprawdza art. 9a samo "
         "(`uslugi.faktury.sprawdz_przed_numerem`, przed rezerwacją numeru)"
     ),
     ("eliczydlo.faktury.model", "podsumuj_pozycje"): (
@@ -742,6 +742,8 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
+        # `faktury propozycja`: CLI woła adapter wprost, a odczyt XML idzie przez usługę propozycji.
+        (_MODUL_ADAPTERA, "pobierz_propozycje_faktury"),
         # `ksiegi rozrachunki`: CLI woła te adaptery wprost, a same idą jedną usługą.
         (_MODUL_ADAPTERA, "rozrachunki_lista"),
         (_MODUL_ADAPTERA, "rozliczenia_rozrachunku"),
