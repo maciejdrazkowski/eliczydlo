@@ -1,7 +1,8 @@
 """Panel „Plik DRA (KEDU) za miesiąc” na ekranie Podatki.
 
-Przycisk woła `polecenia.zapisz_dra_kedu` na wątku roboczym — tę samą
-funkcję co CLI `zus dra-kedu --okres`. Okno niczego nie liczy i nie składa
+Przycisk „Pokaż DRA” woła `polecenia.podglad_dra_kedu` na wątku roboczym, bez zapisu pliku.
+Dopiero po podglądzie „Zapisz plik” woła `polecenia.zapisz_dra_kedu` z SHA-256 tego podglądu, więc zapis
+odmawia, gdy dane się zmieniły. Okno niczego nie liczy i nie składa
 XML: pokazuje wynik usługi, czyli ścieżkę zapisanego pliku, jego SHA-256 i
 wydruk kontrolny (`polecenia.wydruk_kontrolny_dra_kedu`, ten sam tekst co w
 konsoli: kod tytułu, podstawa, składki; bez PESEL-u i nazwiska). Odmowa
@@ -40,11 +41,12 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.zus import PlikDraKedu, PlikDraRcaKedu
 
 _POL_DRA_KEDU = "zus_dra_kedu"
+_POL_DRA_PODGLAD = "zus_dra_kedu_podglad"
 _POL_DRA_ODNOTUJ = "zus_dra_kedu_odnotuj"
 
 _ZDANIE_PUSTE = (
-    "Plik powstaje po kliknięciu: program zapisuje deklarację ZUS DRA za wybrany "
-    "miesiąc w pliku KEDU 5.7, sprawdza go schematem XSD i pokazuje wydruk kontrolny."
+    "Najpierw pokazujesz DRA za wybrany miesiąc: program liczy kwoty i niczego nie zapisuje. "
+    "Plik KEDU 5.7 zapisujesz z pokazanego wydruku."
 )
 
 
@@ -62,8 +64,13 @@ class PanelDraKedu(QGroupBox):
         self._pole_okres = QLineEdit(QDate.currentDate().addMonths(-1).toString("yyyy-MM"))
         self._pole_okres.setObjectName("dra_kedu_okres")
         self._pole_okres.setToolTip("Miesiąc deklaracji w formacie RRRR-MM.")
-        self._przycisk = QPushButton("Plik DRA (KEDU) za miesiąc")
+        self._przycisk = QPushButton("Pokaż DRA za miesiąc")
         self._przycisk.setObjectName("dra_kedu_przycisk")
+        self._przycisk_zapisu = QPushButton("Zapisz plik KEDU")
+        self._przycisk_zapisu.setObjectName("dra_kedu_zapisz")
+        self._przycisk_zapisu.setEnabled(False)
+        self._podglad_okres = ""
+        self._podglad_sha256 = ""
         self._korekta = QCheckBox("korekta złożonej DRA (numer następny)")
         self._korekta.setObjectName("dra_kedu_korekta")
         self._korekta.setToolTip(
@@ -75,6 +82,7 @@ class PanelDraKedu(QGroupBox):
         uklad_akcji.addWidget(self._pole_okres)
         uklad_akcji.addWidget(self._korekta)
         uklad_akcji.addWidget(self._przycisk)
+        uklad_akcji.addWidget(self._przycisk_zapisu)
         uklad_akcji.addStretch()
 
         self._komunikat = QLabel(_ZDANIE_PUSTE)
@@ -137,9 +145,11 @@ class PanelDraKedu(QGroupBox):
         uklad.addWidget(self._wynik_odnotowania)
         self._pokaz_wynik(False)
 
-        self._przycisk.clicked.connect(self._zapisz_plik)
+        self._przycisk.clicked.connect(self._pokaz_plik)
+        self._przycisk_zapisu.clicked.connect(self._zapisz_plik)
         self._przycisk_odnotuj.clicked.connect(self._odnotuj)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        self._watek.router_bledow.zarejestruj(_POL_DRA_PODGLAD, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DRA_KEDU, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DRA_ODNOTUJ, self._blad_odnotowania)
 
@@ -156,6 +166,9 @@ class PanelDraKedu(QGroupBox):
         self._pole_identyfikator.clear()
         self._pokaz_wynik(False)
         self._przycisk.setEnabled(True)
+        self._przycisk_zapisu.setEnabled(False)
+        self._podglad_okres = ""
+        self._podglad_sha256 = ""
 
     def _pokaz_wynik(self, widoczny: bool) -> None:
         self._sciezka.setVisible(widoczny)
@@ -166,9 +179,32 @@ class PanelDraKedu(QGroupBox):
         if not widoczny:
             self._otworz_plik.ustaw_plik(None)
 
-    def _zapisz_plik(self) -> None:
+    def _pokaz_plik(self) -> None:
         okres = self._pole_okres.text().strip()
         self._przycisk.setEnabled(False)
+        self._przycisk_zapisu.setEnabled(False)
+        self._podglad_sha256 = ""
+        self.ostatni_plik = None
+        self._otworz_plik.ustaw_plik(None)
+        self._przycisk_odnotuj.setEnabled(False)
+        self._wynik_odnotowania.clear()
+        # Data i identyfikator dotyczą jednego pliku: nie przechodzą do następnego.
+        self._pole_zlozono.clear()
+        self._pole_identyfikator.clear()
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DRA_PODGLAD,
+            polecenia.podglad_dra_kedu,
+            okres,
+            opis=f"Podgląd DRA KEDU za {okres}",
+            korekta=self._korekta.isChecked(),
+        )
+
+    def _zapisz_plik(self) -> None:
+        self._przycisk.setEnabled(False)
+        self._przycisk_zapisu.setEnabled(False)
+        okres, sha256 = self._podglad_okres, self._podglad_sha256
+        self._podglad_sha256 = ""
         self.ostatni_plik = None
         self._otworz_plik.ustaw_plik(None)
         self._przycisk_odnotuj.setEnabled(False)
@@ -183,6 +219,7 @@ class PanelDraKedu(QGroupBox):
             okres,
             opis=f"Plik DRA KEDU za {okres}",
             korekta=self._korekta.isChecked(),
+            oczekiwany_sha256=sha256,
         )
 
     def _odnotuj(self) -> None:
@@ -201,9 +238,24 @@ class PanelDraKedu(QGroupBox):
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia not in (_POL_DRA_KEDU, _POL_DRA_ODNOTUJ):
+        if id_polecenia not in (_POL_DRA_KEDU, _POL_DRA_PODGLAD, _POL_DRA_ODNOTUJ):
             return
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_DRA_PODGLAD:
+            assert isinstance(wynik, (PlikDraKedu, PlikDraRcaKedu))
+            self._przycisk.setEnabled(True)
+            self._przycisk_zapisu.setEnabled(True)
+            self._podglad_okres = wynik.okres
+            self._podglad_sha256 = wynik.sha256
+            self._komunikat.setText(
+                "Podgląd nie zapisuje pliku. Sprawdź wydruk; „Zapisz plik” zapisze dokładnie to, co widać."
+            )
+            self._sciezka.clear()
+            self._sha256.setText(f"SHA-256 podglądu: {wynik.sha256}")
+            self._wydruk.setPlainText(polecenia.wydruk_kontrolny_dra_kedu(wynik, zapisano=False))
+            self._pokaz_wynik(True)
+            self._pasek_odnotowania.setVisible(False)
             return
         if id_polecenia == _POL_DRA_ODNOTUJ:
             self._wynik_odnotowania.setText(
@@ -212,6 +264,7 @@ class PanelDraKedu(QGroupBox):
             return
         assert isinstance(wynik, (PlikDraKedu, PlikDraRcaKedu))
         self._przycisk.setEnabled(True)
+        self._przycisk_zapisu.setEnabled(False)
         self.ostatni_plik = wynik
         self._okres_pliku = wynik.okres
         self._komunikat.setText(
@@ -228,6 +281,8 @@ class PanelDraKedu(QGroupBox):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._przycisk.setEnabled(True)
+        self._przycisk_zapisu.setEnabled(False)
+        self._podglad_sha256 = ""
         self.ostatni_plik = None
         self._okres_pliku = ""
         notatki = "".join(f" {n}" for n in getattr(wyjatek, "__notes__", ()))

@@ -273,7 +273,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "uzgodnij_kpir_jpk",
         "wydruk_kontrolny_dra_kedu",
         "wydruk_kontrolny_zgloszenia_zus",
-        "wydruk_kontrolny_dra_rca_kedu",
         "wydruk_kod_qr_przelewu",
         "wymog_dra_rca_platnika",
         "wydruk_kontrolny_xml_pit36l",
@@ -603,6 +602,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zamknij_rok",
     "zaplanuj_podobna",
     "zapisz_zgloszenie_zus",
+    # Podgląd nie pisze pliku, ale klasyfikator widzi write_bytes w _zapisz_atomowo, więc idzie na serwer jak zapis.
+    "podglad_dra_kedu",
     "zapisz_dra_kedu",
     "zapisz_dra_rca_kedu",
     "zapisz_informacje_pit11",
