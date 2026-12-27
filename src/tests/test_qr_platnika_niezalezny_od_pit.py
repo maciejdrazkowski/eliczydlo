@@ -183,7 +183,7 @@ def test_odmowa_pit_nie_blokuje_qr_dra_ani_zaliczki_pit4(jdg, kontekst, monkeypa
     _wlasciciel(conn, od=date(2026, 1, 1))
     _pracownica_zatwierdzona(cfg, conn, kontekst)
     # Brak deklaracji za listopad w programie: P_39 grudnia wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
 
     def odmowa(*_args, **_kwargs):
         raise PodatkiError("Brak stawek PIT na ten rok.", kod="podatki.brak_reguly")
@@ -315,7 +315,7 @@ def test_krok4_pokazuje_odmowe_pit_jako_pozycje_z_powodem(jdg, kontekst):
     _wlasciciel(conn, od=date(2026, 7, 14))
     powod = _odmowa_dane_zaliczki(cfg, conn)
     # Brak deklaracji za listopad w programie: P_39 grudnia wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
 
     wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-12")
 
@@ -338,7 +338,7 @@ def test_krok7_nie_przerywa_sie_i_niesie_powod_odmowy_pit(jdg, kontekst):
     _wlasciciel(conn, od=date(2026, 7, 14))
     powod = _odmowa_dane_zaliczki(cfg, conn)
     # Brak deklaracji za listopad w programie: P_39 grudnia wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
 
     podsumowanie = uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, "2026-12")
 

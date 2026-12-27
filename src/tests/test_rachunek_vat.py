@@ -638,7 +638,7 @@ def _zakup_z_platnoscia(conn, *, nr: int, vat: str, data: str, mpp: int | None) 
 def _zasiej_p39_zero(conn, kontekst, okres: str) -> None:
     """P_39 za `okres` wpisane przez człowieka jako 0. Firma działa od 2026 r., a deklaracji za poprzedni miesiąc
     (kwartał) w programie nie ma, więc program nie zgaduje nadwyżki i bez tego wpisu udziału ani zaległości VAT nie liczy."""
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, okres, "0", kontekst=kontekst)
 
 
 def _zero_sprzedaz_2026(conn) -> None:
@@ -1329,8 +1329,8 @@ def test_obnizenie_wchodzi_do_zestawienia_ile_odlozyc(conn_czynny, cfg, kontekst
     _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
     _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
     # Luty i marzec: deklaracji za poprzedni miesiąc w programie nie ma, więc P_39 wpisuje człowiek (zero).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn_czynny, "2027-02", "0", kontekst=kontekst)
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn_czynny, "2027-03", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn_czynny, "2027-02", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn_czynny, "2027-03", "0", kontekst=kontekst)
     _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn_czynny, 2027, dzisiaj=date(2027, 3, 25))

@@ -217,7 +217,7 @@ def test_miesieczny_dane_platnosci_symbol_z_lacznikiem(miesieczny):
     _faktura_wrzesniowa(conn)
     # Firma czynna od 14.07: deklaracji za sierpień w programie nie ma, więc P_39 września to wpis
     # z deklaracji złożonej poza programem (tu zero), a nie zgadnięta nadwyżka.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-09", "0", kontekst=kontekst_testowy("nadwyżka otwarcia"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-09", "0", kontekst=kontekst_testowy("nadwyżka otwarcia"))
     vat = _vat(uslugi_podatki.dane_platnosci(cfg, conn, "2026-09", dzisiaj=DZISIAJ))
     assert vat.kwota_dec == Decimal("230.00")
     assert vat.symbol_formularza == "JPK-V7M"

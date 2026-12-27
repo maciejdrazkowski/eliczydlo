@@ -345,7 +345,7 @@ def test_kwoty_z_platnosci_miesiaca_szacunek_dla_miesiaca_otwartego(tmp_path, co
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
     _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="1000.00")
     # Brak deklaracji za październik w programie: P_39 listopada wpisuje człowiek, tu zero.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
 
     dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
 
@@ -518,7 +518,7 @@ def test_zaleglosc_vat_wlicza_sie_do_wydatkow_okna_30(tmp_path, conn):
     )
     rv.zasilanie_sprzedaz(conn, faktura_id)
     # Brak deklaracji za wrzesień w programie: P_39 października wpisuje człowiek, tu zero.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst_testowy("nadwyżka P_39 października"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-10", "0", kontekst=kontekst_testowy("nadwyżka P_39 października"))
 
     dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
 
@@ -573,7 +573,7 @@ def test_zaleglosc_skladki_zdrowotnej_stoi_poza_suma_z_wlasna_linia(tmp_path, co
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
     _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="1000.00")
     # Brak deklaracji za październik w programie: P_39 listopada wpisuje człowiek, tu zero.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
 
     dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
 
@@ -741,7 +741,7 @@ def test_prognoza_spolki_niesie_zaliczke_cit_i_vat_z_ksiag(tmp_path):
     # wiec VAT nie ma kwoty (regula 5); kwota 230,00 jest tylko z profilu i ksiag.
     oznacz_profil_vat(conn)
     # Brak deklaracji za październik w programie: P_39 listopada wpisuje człowiek, tu zero.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
     try:
         faktura_id = _faktura_sprzedazy_spolki(conn, numer="FV/2026/11", data="2026-11-10")
         ksiegi_dokumenty.dokoncz_dekretacje(
@@ -1678,7 +1678,7 @@ def test_wplata_czesciowa_vat_pomniejsza_pozostalo_w_obu_oknach(tmp_path, conn):
     _zarejestruj_wplaty_zdrowotnej(conn)
     _zaksieguj_listopad(conn)
     # Brak deklaracji za październik w programie: P_39 listopada wpisuje człowiek, tu zero.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
     for okres in ("2026-11", "2026-12"):
         wplaty.zapisz(
@@ -1782,7 +1782,7 @@ def test_zaliczka_cit_powyzej_progu_wchodzi_do_wplat_i_wydatkow_okna_30(tmp_path
     cfg, conn = _zaloz_spolke(tmp_path)
     oznacz_profil_vat(conn)
     # Brak deklaracji za październik w programie: P_39 listopada wpisuje człowiek, tu zero.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
     try:
         faktura_id = _faktura_sprzedazy_spolki(
             conn, numer="FV/2026/11", data="2026-11-10", netto="20000.00", vat="4600.00", brutto="24600.00"

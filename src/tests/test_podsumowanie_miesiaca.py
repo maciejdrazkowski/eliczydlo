@@ -544,7 +544,7 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
     _wpis(conn, okres=OKRES, przychod="700.00")
     _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
     # Nadwyżka P_39 z lipca nie jest znana bez deklaracji, więc zero wpisuje scena jawnie: VAT to prawdziwe 0,00 zł.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("nadwyzka"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy("nadwyzka"))
     uslugi_kpir.zamknij_miesiac_i_eksportuj(
         cfg, conn, OKRES, kontekst=kontekst_testowy("test podsumowania")
     )
@@ -683,7 +683,7 @@ def test_status_vat_bierze_sie_z_konca_okresu(tmp_path: Path):
         _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
         _wpis(conn, okres="2026-11", przychod="500.00")
         # Nadwyżka P_39 z lipca nie jest znana bez deklaracji, więc zero wpisuje scena jawnie.
-        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("nadwyzka"))
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy("nadwyzka"))
         dzisiaj = date(2026, 12, 7)
         sierpien = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=dzisiaj)
         listopad = podsumowanie.dane_podsumowania(cfg, conn, "2026-11", dzisiaj=dzisiaj)
@@ -1135,7 +1135,7 @@ def test_porownania_zobowiazan_liczone_tymi_samymi_wywolaniami(cfg_conn):
     _wpis(conn, okres=OKRES, przychod="800.00", koszt="200.00")
     # Firma działa od 14.07.2026, więc sierpień nie ma poprzedniej deklaracji w całości przed startem:
     # P_39 sierpnia wpisuje człowiek (zero). Lipiec ma zerową nadwyżkę sam (czerwiec był przed startem).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy())
 
     dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=date(2026, 9, 1))
     lipiec = uslugi_podatki.dane_zaliczki(cfg, conn, LIPCIE).wynik

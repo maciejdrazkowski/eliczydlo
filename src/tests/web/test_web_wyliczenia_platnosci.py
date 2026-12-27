@@ -38,7 +38,7 @@ def test_wyliczenia_zgodne_z_adapterem_i_cli(
         zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
         # Nieznane P_39 za OKRES to odmowa, nie zero: deklaracja poza programem, wpisana jawnie jako zero.
         uslugi_jpk.ustaw_nadwyzke_otwarcia(
-            baza_ksiegowa, OKRES, "0", kontekst=kontekst_testowy("P_39 zero sceny wyliczen JDG")
+            ustawienia.cfg, baza_ksiegowa, OKRES, "0", kontekst=kontekst_testowy("P_39 zero sceny wyliczen JDG")
         )
     stan = polecenia.pobierz_stan_rozliczenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     odp = klient.get(f"/wyliczenia?okres={OKRES}")
@@ -122,7 +122,7 @@ def test_wyliczenia_jdg_pokazuja_zrodla_z_ksiegi(klient, csrf_sesji, ustawienia,
     oznacz_profil_vat(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
     # Brak deklaracji za 2026-08 w programie: P_39 za OKRES wpisuje człowiek (zero), bez tego krok 4 pokazuje odmowę.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(baza_ksiegowa, OKRES, "0", kontekst=kontekst())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(ustawienia.cfg, baza_ksiegowa, OKRES, "0", kontekst=kontekst())
     tekst = tekst_strony(klient.get(f"/wyliczenia?okres={OKRES}"))
     assert "Usługa testowa" in tekst
     assert "1 234,56" in tekst  # separator tysięcy U+202F (web.formaty.kwota)
@@ -167,7 +167,7 @@ def test_zrodla_wyliczen_pokazuja_zakup_towarow_i_koszty_uboczne(klient, csrf_se
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
     # Nieznane P_39 za OKRES to odmowa, nie zero: deklaracja poza programem, wpisana jawnie jako zero.
     uslugi_jpk.ustaw_nadwyzke_otwarcia(
-        baza_ksiegowa, OKRES, "0", kontekst=kontekst_testowy("P_39 zero sceny zrodel wyliczen")
+        ustawienia.cfg, baza_ksiegowa, OKRES, "0", kontekst=kontekst_testowy("P_39 zero sceny zrodel wyliczen")
     )
     # Fikcyjny zakup 10 000,00 zł i koszt uboczny 250,00 zł; kol. 16 zostaje zerem.
     baza_ksiegowa.execute(

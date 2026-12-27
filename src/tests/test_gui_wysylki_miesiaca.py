@@ -278,7 +278,7 @@ def test_wyslij_woloa_adapter_z_poprawnymi_argumentami(
         tmp_path,
         cfg_kwargs={"srodowisko_jpk": "prod"},
         # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
-        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy()),
+        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy()),
     )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -360,7 +360,7 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
         pomost_zadan,
         tmp_path,
         # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
-        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy()),
+        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy()),
     )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -434,7 +434,7 @@ def test_blad_domenowy_przy_wysylce_pokazuje_dialog_i_odswieza(
         pomost_zadan,
         tmp_path,
         # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
-        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy()),
+        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy()),
     )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -713,7 +713,7 @@ def test_potwierdzenie_wysylki_pokazuje_p54_zamiast_p62_przy_zwrocie(
 
     def przygotuj(conn: sqlite3.Connection) -> None:
         # Nadwyżka z poprzedniego okresu jest jawnym zerem: generator bez P_39 odmawia.
-        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy())
         _zasil_fakture_ze_zwrotem(conn)
         uslugi_jpk.generuj_v7m(
             cfg, conn, OKRES, kontekst=kontekst_testowy(), zwrot_termin="rozliczeniowy-25"

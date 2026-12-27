@@ -459,7 +459,7 @@ def test_krok6_razem_rosnie_o_zobowiazania_platnika_a_zostaje_liczy_je_jak_inne(
     # Profil VAT i nadwyżka za grudzień wpisana przez człowieka (zero). Bez któregokolwiek kwota VAT jest nieznana,
     # a z obojgiem „razem” i „zostaje” są liczone.
     oznacz_profil_vat(conn)
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst_testowy("krok 6 razem"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst_testowy("krok 6 razem"))
     przed = _krok6(cfg, conn, date(2027, 1, 15))
     _lista_grudniowa(cfg, conn)
     po = _krok6(cfg, conn, date(2027, 1, 15))
@@ -472,7 +472,7 @@ def test_krok6_wplata_pit4_zmniejsza_zostalo_o_zaplacona_kwote(spolka):
     cfg, conn = spolka
     # Profil VAT i nadwyżka za grudzień wpisana przez człowieka (zero), jak w kroku 6 z kwotą VAT.
     oznacz_profil_vat(conn)
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst_testowy("krok 6 wplata"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst_testowy("krok 6 wplata"))
     _lista_grudniowa(cfg, conn)
     przed = _krok6(cfg, conn, date(2027, 1, 19))
     podatki_wplaty.zapisz(

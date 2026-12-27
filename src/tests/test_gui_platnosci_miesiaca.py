@@ -376,9 +376,12 @@ def _zasiej_nadwyzke_zero(sciezka_bazy) -> None:
     i bez tego wpisu kwota VAT za sierpień jest nieznana, a z nią suma „Razem”."""
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
+    # Ta sama konfiguracja co w `_uruchom_watek`: katalog bazy testu jest katalogiem tmp_path.
+    cfg = _cfg(sciezka_bazy.parent)
+
     conn = db.polacz(sciezka_bazy)
     try:
-        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy())
     finally:
         conn.close()
 
@@ -438,7 +441,7 @@ def test_adapter_zapisz_kod_qr_przelewu_zapisuje_png(tmp_path, conn, kontekst):
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     # Kwota VAT za OKRES wymaga nadwyżki P_39; firma od 14.07 nie ma deklaracji za lipiec, więc wpisujemy zero.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst)
     wynik = polecenia.zapisz_kod_qr_przelewu(cfg, conn, OKRES, "vat", kontekst=kontekst)
 
     assert wynik.okres == OKRES and wynik.rodzaj == "vat"

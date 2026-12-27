@@ -1085,7 +1085,7 @@ def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
     zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(8,))
     _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/8", data_uzyskania=date(2026, 8, 1))
     # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
     platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 10))
     pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
     assert pozycja.kwota == Decimal("1200")
@@ -1249,7 +1249,7 @@ def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/8", data="2026-08-05")
     rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
     # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 1))
 

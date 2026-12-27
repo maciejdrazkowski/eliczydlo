@@ -575,7 +575,7 @@ def _zasiej_rozliczenia(cfg: core_config.Konfiguracja, conn: sqlite3.Connection)
             )
         # Brak JPK w zasiewie: P_39 miesiąca to nadwyżka wpisana usługą jako zero, a nie domyślne zero.
         uslugi_jpk.ustaw_nadwyzke_otwarcia(
-            conn, okres, "0", kontekst=_kontekst_zasiewu(cfg, f"nadwyżka otwarcia {okres}")
+            cfg, conn, okres, "0", kontekst=_kontekst_zasiewu(cfg, f"nadwyżka otwarcia {okres}")
         )
         wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
         do_wplaty = (

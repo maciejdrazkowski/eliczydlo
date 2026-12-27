@@ -153,7 +153,7 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, cfg_kwargs=None, przygotuj=Non
     zasiej_zbieg_tytulow(conn_setup)
     oznacz_podmiot(conn_setup)
     if przygotuj is not None:
-        przygotuj(conn_setup)
+        przygotuj(conn_setup, cfg)
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -252,11 +252,11 @@ def test_brak_stawek_dla_roku_pokazuje_kreske_nie_zero(qtbot, tmp_path, pomost_z
         watek.wait()
 
 
-def _nadwyzka_zero_na_okres(conn: sqlite3.Connection) -> None:
+def _nadwyzka_zero_na_okres(cfg, conn: sqlite3.Connection) -> None:
     """Działalność startuje 14.07, a w programie nie ma deklaracji za lipiec, więc P_39 za sierpień
     program bierze tylko z wpisu człowieka (`jpk.brak_nadwyzki_otwarcia`, bez zgadywania). Scena nie ma
     faktur VAT, więc wpisuje jawne zero; ta sama funkcja co `jpk nadwyzka-otwarcia`."""
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy())
 
 
 def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zadan):
@@ -277,7 +277,7 @@ def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zada
         assert ekran._karta_pit._kwota.text() == "0,00 zł"
 
         conn = db.polacz(sciezka_bazy)
-        _nadwyzka_zero_na_okres(conn)
+        _nadwyzka_zero_na_okres(cfg, conn)
         _wpis_przychodowy(conn, rok=ROK, miesiac=OKRES, przychod="6000.00")
         conn.close()
 
@@ -295,8 +295,8 @@ def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zada
 
 
 def test_pokaz_zrodla_wypisuje_wpis_kpir(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    def _przygotuj(conn):
-        _nadwyzka_zero_na_okres(conn)
+    def _przygotuj(conn, cfg):
+        _nadwyzka_zero_na_okres(cfg, conn)
         _wpis_kosztowy(conn, rok=ROK, miesiac=OKRES, opis="zakup materiałów biurowych")
         # Wpis z innego miesiąca: źródła sierpnia nie mogą go pokazać.
         _wpis_kosztowy(conn, rok=ROK, miesiac=f"{ROK}-07", opis="wpis lipcowy")

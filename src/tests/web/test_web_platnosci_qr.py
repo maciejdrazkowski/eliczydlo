@@ -52,15 +52,15 @@ def _zasiej_profil_miesieczny(conn) -> None:
     )
 
 
-def _zasiej_nadwyzke_okresu(conn) -> None:
+def _zasiej_nadwyzke_okresu(conn, cfg) -> None:
     """Firma czynna od lipca 2026 bez deklaracji w programie: P_39 za OKRES wpisuje człowiek, także zero
     (`jpk nadwyzka-otwarcia`). Bez tego wpisu VAT za OKRES nie ma kwoty i płatności za ten okres odmawiają."""
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst())
 
 
-def _zasiej_vat(conn, *, z_profilem: bool = True) -> None:
+def _zasiej_vat(conn, cfg, *, z_profilem: bool = True) -> None:
     """Faktura sprzedaży 1000 netto / 230 VAT w okresie testowym — ten sam
     zasiew co `tests/test_przelew_qr.py` (P_51 do zapłaty = 230,00 zł)."""
     from eliczydlo.rejestr_vat import model as rv
@@ -68,7 +68,7 @@ def _zasiej_vat(conn, *, z_profilem: bool = True) -> None:
 
     if z_profilem:
         _zasiej_profil_miesieczny(conn)
-        _zasiej_nadwyzke_okresu(conn)
+        _zasiej_nadwyzke_okresu(conn, cfg)
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9")
     rv.zasilanie_sprzedaz(conn, faktura_id)
 
@@ -85,7 +85,7 @@ def _plik(cfg, rodzaj="vat"):
 def test_kod_qr_jest_bajt_w_bajt_taki_jak_z_cli_i_zostawia_wpis_dziennika(
     klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
 ):
-    _zasiej_vat(baza_ksiegowa)
+    _zasiej_vat(baza_ksiegowa, ustawienia.cfg)
     przed = liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany")
 
     odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="vat")
@@ -117,7 +117,7 @@ def test_przycisk_jest_w_wierszach_tabeli(klient, csrf_sesji, ustawienia, baza_k
     # Profil czynny MIESIĘCZNY i faktura z VAT 230,00 zł: bez profilu nie ma wiersza VAT,
     # a bez kwoty do zapłaty wiersz niesie powód zamiast przycisku.
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
-    _zasiej_vat(baza_ksiegowa)
+    _zasiej_vat(baza_ksiegowa, ustawienia.cfg)
     odp = klient.get(f"/platnosci?okres={OKRES}")
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
@@ -135,9 +135,9 @@ def test_wiersz_bez_kodu_ma_powod_a_nie_formularz(klient, csrf_sesji, ustawienia
     # Profil od 1 stycznia: składka liczy się z dochodu narastająco, a bez profilu od początku roku
     # nie ma kwoty i powodem byłaby kwota, a nie brak rachunku.
     oznacz_profil_vat(baza_ksiegowa)
-    _zasiej_nadwyzke_okresu(baza_ksiegowa)
+    _zasiej_nadwyzke_okresu(baza_ksiegowa, ustawienia.cfg)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
-    _zasiej_vat(baza_ksiegowa, z_profilem=False)
+    _zasiej_vat(baza_ksiegowa, ustawienia.cfg, z_profilem=False)
     odp = klient.get(f"/platnosci?okres={OKRES}")
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
@@ -165,7 +165,7 @@ def test_odmowa_wyrownanego_zobowiazania_i_zlego_rodzaju(klient, csrf_sesji, ust
 
     from eliczydlo.podatki import wplaty
 
-    _zasiej_vat(baza_ksiegowa)
+    _zasiej_vat(baza_ksiegowa, ustawienia.cfg)
     wplaty.zapisz(
         baza_ksiegowa,
         rodzaj=wplaty.RODZAJ_VAT,
@@ -195,7 +195,7 @@ def test_bez_profilu_kod_qr_vat_to_409_i_zaden_plik(
     z innym powodem („VAT nie dotyczy”). Dlatego status ustawiamy na „czynny” w tym samym obiekcie configu,
     który czyta aplikacja (`ustawienia.cfg`)."""
     ustawienia.cfg.dane_surowe.setdefault("dzialalnosc", {})["status_vat"] = "czynny"
-    _zasiej_vat(baza_ksiegowa, z_profilem=False)
+    _zasiej_vat(baza_ksiegowa, ustawienia.cfg, z_profilem=False)
 
     odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="vat")
 
@@ -239,7 +239,7 @@ def test_kod_qr_zaliczki_pit_niesie_tytul_z_symbolu_formy(klient, csrf_sesji, us
     )
     baza_ksiegowa.commit()
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
-    _zasiej_nadwyzke_okresu(baza_ksiegowa)
+    _zasiej_nadwyzke_okresu(baza_ksiegowa, ustawienia.cfg)
 
     odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="zaliczka_pit")
     assert odp.status_code == 200 and odp.content.startswith(b"\x89PNG\r\n\x1a\n")
@@ -274,7 +274,7 @@ def test_odmowa_domeny_nie_dotyka_odczytu_kroku_6(
     tekst = tekst_strony(odp)
     assert "Składka zdrowotna" in tekst
     # i kod dla VAT z zasianego przychodu nadal powstaje po odmowie składki
-    _zasiej_vat(baza_ksiegowa)
+    _zasiej_vat(baza_ksiegowa, ustawienia.cfg)
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", "vat"
     )
