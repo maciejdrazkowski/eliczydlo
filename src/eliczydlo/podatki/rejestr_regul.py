@@ -590,6 +590,10 @@ ODSETEKI_HANDLOWE_STOPA = "odsetki_handlowe_stopa"
 #: lombardowej NBP, więc między taką zmianą a obwieszczeniem program liczy starą
 #: stawkę; czujka przepisów pilnuje obwieszczeń, a nie kursu NBP.
 ODSETKI_ZA_ZWLOKE_STAWKA = "odsetki_za_zwloke_stawka"
+#: Ułamek stawki odsetek za zwłokę przy odroczeniu albo płatności w ratach (art. 56a § 1 OP): 0,5.
+ODSETKI_OBNIZONE_ULAMEK = "odsetki_obnizone_ulamek"
+#: Ułamek stawki odsetek za zwłokę w przypadkach z art. 56b OP: 1,5.
+ODSETKI_PODWYZSZONE_ULAMEK = "odsetki_podwyzszone_ulamek"
 #: Opłata operatora wyznaczonego za traktowanie przesyłki listowej jako poleconej
 #: (art. 54 § 1 pkt 5 OP): odsetek nie nalicza się, jeżeli nie przekraczają jej
 #: trzykrotności. Wartość z cennika usług powszechnych, nie z ustawy.
@@ -5000,6 +5004,30 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=ODSETKI_OBNIZONE_ULAMEK,
+        wartosc=Decimal("0.5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 56a § 1 ustawy Ordynacja podatkowa (DU/1997/926): mnożnik 0,5 stawki odsetek za zwłokę "
+            "przy odroczeniu albo rozłożeniu na raty, od 1.01.2026."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1997/926", "art. 56a § 1"),),
+    ),
+    Regula(
+        klucz=ODSETKI_PODWYZSZONE_ULAMEK,
+        wartosc=Decimal("1.5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 56b ustawy Ordynacja podatkowa (DU/1997/926): mnożnik 1,5 stawki odsetek za zwłokę "
+            "w przypadkach z tego artykułu, od 1.01.2026."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1997/926", "art. 56b"),),
+    ),
+    Regula(
         klucz=OPLATA_ZA_POLECENIE,
         wartosc=Decimal("2.90"),
         obowiazuje_od=date(2025, 3, 1),
@@ -6412,6 +6440,12 @@ GDZIE_SZUKAC: dict[str, str] = {
         "obwieszczenie MF obowiązujące do 7.05.2025 (wydane przed M.P. 2025 poz. 457, którego nie ma "
         "w rejestrze) oraz stopa lombardowa NBP sprzed 8.05.2025 (art. 56c OP). Pierwsze okno programu "
         "zaczyna się 8.05.2025 (M.P. 2025 poz. 457), więc dni wcześniej to odmowa, a nie zero"
+    ),
+    ODSETKI_OBNIZONE_ULAMEK: (
+        "ustawa Ordynacja podatkowa, art. 56a § 1 (DU/1997/926): ułamek stawki odsetek przy odroczeniu albo ratach"
+    ),
+    ODSETKI_PODWYZSZONE_ULAMEK: (
+        "ustawa Ordynacja podatkowa, art. 56b (DU/1997/926): ułamek stawki odsetek w przypadkach z tego artykułu"
     ),
     OPLATA_ZA_POLECENIE: (
         "cennik usług powszechnych operatora wyznaczonego (Poczta Polska), przypis do "
