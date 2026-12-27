@@ -2,6 +2,8 @@
 
 eLiczydło to program księgowy dla jednoosobowej działalności gospodarczej (KPiR, PIT liniowy i skala, VAT, JPK_V7M, KSeF, ZUS DRA) oraz dla spółki z o.o. (księgi handlowe, CIT). Opis dla użytkownika: `README.md`. Ten plik zbiera zasady dla każdego, kto zmienia program. Nową zasadę dopisujesz tutaj, razem z powodem. Plik ma najwyżej 200 linii.
 
+Humanizer stosujesz na prozie zapisywanej dla człowieka albo innej sesji, w tym przy `memory_write`. Przed zadaniem wołasz `memory_recall`.
+
 ## Reguły twarde
 
 1. **Żadne dane prawdziwe nie wchodzą do repozytorium.** Dotyczy to skanów, PDF, obrazów, dokumentów biurowych, baz, certyfikatów, tokenów, haseł, a także NIP, REGON, PESEL, numerów rachunków, numerów KSeF, adresów i nazwisk prawdziwych osób i firm. Dane testowe są fikcyjne, a NIP, REGON, PESEL i IBAN mają poprawną sumę kontrolną tam, gdzie program ją sprawdza. `.gitignore` jest umową bezpieczeństwa, każdy nowy wyjątek ma komentarz z uzasadnieniem.
