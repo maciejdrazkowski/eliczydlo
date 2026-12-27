@@ -1283,6 +1283,78 @@ def test_319_w_pierwszym_roku_po_wniosku_odmawia_bez_wiersza(tmp_path, conn, kon
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == przed
 
 
+def test_wyrownanie_do_100_odejmuje_pobrany_zasilek_z_podwyzszeniem_3a(tmp_path, conn, kontekst):
+    # Ręcznie: brutto 1201,50 na 1/2 etatu − 9,76 % (117,27) − 1,5 % (18,02) − 2,45 % (29,44) = 1036,77 podstawy. 311 z art. 30a
+    # za 30 dni: 1036,77 × 0,815 = 844,97. Świadczenie rodzicielskie 1000,00 podwyższa zasiłek o 1000,00 − 844,97 = 155,03
+    # (art. 31 ust. 3a i 3c), więc zasiłek pobrany to 1000,00. Wyrównanie do 100 % (art. 31 ust. 4): 1036,77 − 1000,00 = 36,77,
+    # a nie 18,5 % podstawy (191,80).
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_z_polowa_etatu(cfg, conn, kontekst, brutto="1201.50")
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+            pobiera_zasilek_dla_bezrobotnych=False,
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowy[0], "1200.00")])
+    uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowy[0],
+        miesiac_naleznosci="2026-12",
+        data_porodu_tekst="2025-11-20",
+    )
+    assert conn.execute(
+        "SELECT kwota, wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
+    ).fetchall() == [("1000.00", "36.77", "2026-12")]
+    assert uslugi_place._zasilek_macierzynski_umowy(conn, umowy[0], "2026-12") == Decimal("36.77")
+
+
+def test_wyrownanie_bez_nadplaty_nie_zapisuje_zerowego_wiersza(tmp_path, conn, kontekst):
+    # Ręcznie: brutto 1000,00 na 1/2 etatu − 137,10 = 862,90 podstawy. Świadczenie 1000,00 podwyższa zasiłek 311 do 1000,00,
+    # więc pobrane 1000,00 są większe od 100 % podstawy za 30 dni (862,90). Wyrównanie 862,90 − 1000,00 < 0 to zero, nie ma
+    # czego wyrównywać. Zerowy wiersz blokowałby DRA za każdy miesiąc (uslugi/zus.py), więc wniosek odmawia przed zapisem.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_z_polowa_etatu(cfg, conn, kontekst, brutto="1000.00")
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+            pobiera_zasilek_dla_bezrobotnych=False,
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowy[0], "1200.00")])
+    with pytest.raises(NieprawidloweDaneError, match="nie ma czego wyrównywać"):
+        uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            umowa_id=umowy[0],
+            miesiac_naleznosci="2026-12",
+            data_porodu_tekst="2025-11-20",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 0
+    assert conn.execute("SELECT wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa").fetchall() == [(None,)]
+
+
 def test_wyrownanie_798_18_ta_sama_kwota_w_liscie_pit_i_odmowie_rsa_dra(tmp_path, conn, kontekst):
     # Ręcznie: podstawa 4314,50 (12 zatwierdzonych list), 30 dni, 18,5 %: 4314,50 × 30 × 0,185 / 30 = 798,1825 → 798,18.
     # Ta sama kwota musi wyjść z listy grudnia (zasiłek płatnika), z PIT (zasiłek macierzyński umowy za grudzień)
@@ -1823,15 +1895,15 @@ def test_312_limit_art_33_liczy_wszystkie_umowy_tej_samej_osoby(tmp_path, conn, 
     assert _liczba_zasilkow(conn) == 3
 
 
-def _platnik_21_z_polowa_etatu(cfg, conn, kontekst) -> list[int]:
+def _platnik_21_z_polowa_etatu(cfg, conn, kontekst, brutto: str = "1200.00") -> list[int]:
     """21 osób od 1.01.2025. Pierwsza ma umówę na 1/2 etatu (bez minimum z art. 45 ust. 1, bo to nie pełny wymiar)
-    i brutto 1200,00 w każdym z 12 miesięcy przed listopadem 2026. Ręcznie: 1200,00 − 9,76 % − 1,5 % − 2,45 % =
-    1200,00 − 164,52 = 1035,48 podstawy (art. 36 ust. 1, art. 38 ust. 1)."""
+    i brutto `brutto` (domyślnie 1200,00) w każdym z 12 miesięcy przed listopadem 2026. Ręcznie dla 1200,00:
+    1200,00 − 9,76 % − 1,5 % − 2,45 % = 1200,00 − 164,52 = 1035,48 podstawy (art. 36 ust. 1, art. 38 ust. 1)."""
     _stopa_od_2025(cfg, conn, kontekst)
     umowy = [_osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2025-01-01", wymiar_etatu="1/2")]
     umowy += [_osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst="2025-01-01") for nr in range(2, 22)]
     for miesiac in ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]:
-        _lista_zatwierdzona(cfg, conn, kontekst, miesiac, [(umowy[0], "1200.00")])
+        _lista_zatwierdzona(cfg, conn, kontekst, miesiac, [(umowy[0], brutto)])
     return umowy
 
 
