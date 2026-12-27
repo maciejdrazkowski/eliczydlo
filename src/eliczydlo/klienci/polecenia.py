@@ -197,6 +197,7 @@ from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
+from eliczydlo.ksiegi import reguly_konta as ksiegi_reguly_konta
 from eliczydlo.ksiegi.wycena_zobowiazan import Wycena, WynikWyceny
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
@@ -3045,6 +3046,50 @@ def usun_regule_zakupu(
     """Mutacja — `uslugi.kpir.usun_regule_zakupu`; nieznane id to odmowa
     `kpir.regula_nieznana`, nie ciche nicnierobienie."""
     uslugi_kpir.usun_regule_zakupu(cfg, conn, regula_id, kontekst=kontekst)
+
+
+def dodaj_regule_konta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    sprzedawca_nip: str,
+    konto_numer: str,
+    odliczenie: str,
+    proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
+) -> int:
+    """Mutacja — `uslugi.ksiegi.dodaj_regule_konta`; ten sam zapis co `ksiegi reguly-konta dodaj`.
+
+    Prawo do odliczenia jest wyborem z listy: wartość spoza niej to odmowa przed zapisem.
+    Proporcję i źródło proporcji sprawdza domena, a nie klient."""
+    return uslugi_ksiegi.dodaj_regule_konta(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        sprzedawca_nip=sprzedawca_nip,
+        konto_numer=_wymagany(konto_numer, "konto"),
+        prawo=cast(
+            PrawoDoOdliczenia,
+            _wybor_z_listy("odliczenie", odliczenie, ("pelne", "czesciowe", "brak")),
+        ),
+        proporcja=proporcja,
+        podstawa=cast(PodstawaCzesciowego | None, podstawa_czesciowego),
+    )
+
+
+def usun_regule_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection, regula_id: int, *, kontekst: Kontekst
+) -> None:
+    """Mutacja — `uslugi.ksiegi.usun_regule_konta`; nieznane id to odmowa, nie ciche nicnierobienie."""
+    uslugi_ksiegi.usun_regule_konta(cfg, conn, kontekst=kontekst, regula_id=regula_id)
+
+
+def pobierz_reguly_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> list[ksiegi_reguly_konta.RegulaKonta]:
+    """Odczyt — `uslugi.ksiegi.pobierz_reguly_konta`: zapisane reguły konta kosztu zakupu spółki."""
+    return uslugi_ksiegi.pobierz_reguly_konta(cfg, conn)
 
 
 def odrzuc_propozycje_reguly(

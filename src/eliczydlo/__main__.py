@@ -1390,6 +1390,69 @@ def _polecenie_ksiegi_konto_zasiej(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_reguly_konta_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    reguly = uslugi_ksiegi.pobierz_reguly_konta(cfg, conn)
+    if not reguly:
+        print("Nie ma zapisanych reguł konta kosztu zakupu.")
+    for regula in reguly:
+        czesciowe = (
+            ""
+            if regula.proporcja is None
+            else f"  proporcja {regula.proporcja}, źródło {regula.podstawa}"
+        )
+        print(
+            f"id={regula.id:<4} NIP {regula.sprzedawca_nip}  konto {regula.konto_numer}  "
+            f"odliczenie {regula.prawo}{czesciowe}"
+        )
+    conn.close()
+    return 0
+
+
+def _polecenie_ksiegi_reguly_konta_dodaj(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import KsiegiError
+    from eliczydlo.core.kwoty import parsuj_proporcje_ulamek
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        regula_id = uslugi_ksiegi.dodaj_regule_konta(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi reguly-konta dodaj {args.nip}"),
+            sprzedawca_nip=args.nip,
+            konto_numer=args.konto,
+            prawo=args.odliczenie,
+            proporcja=parsuj_proporcje_ulamek(args.proporcja) if args.proporcja else None,
+            podstawa=args.podstawa_czesciowego,
+        )
+        print(f"Zapisano regułę konta kosztu zakupu id={regula_id} dla NIP {args.nip}.")
+        conn.close()
+        return 0
+    except (KsiegiError, ValueError) as e:
+        # Nieczytelna proporcja (`NieprawidloweDaneError`, podklasa ValueError) i odmowy reguły (`ksiegi.regula_*`).
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+
+def _polecenie_ksiegi_reguly_konta_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_ksiegi.usun_regule_konta(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"ksiegi reguly-konta usun {args.id}"),
+        regula_id=args.id,
+    )
+    print(f"Usunięto regułę konta kosztu zakupu id={args.id}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_ksiegi_konto_lista(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
@@ -20407,6 +20470,45 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data", required=True, metavar="RRRR-MM-DD", help="dzień ogłoszenia w MSiG"
     )
 
+    ksiegi_reguly_konta_parser = ksiegi_sub.add_parser(
+        "reguly-konta",
+        help="reguły konta kosztu zakupu według NIP sprzedawcy (spółka z o.o.; podpowiedzi, nie księgowanie)",
+    )
+    ksiegi_reguly_konta_sub = ksiegi_reguly_konta_parser.add_subparsers(
+        dest="ksiegi_reguly_konta_polecenie"
+    )
+    ksiegi_reguly_konta_sub.add_parser("lista", help="zapisane reguły konta kosztu zakupu")
+    ksiegi_reguly_konta_dodaj = ksiegi_reguly_konta_sub.add_parser(
+        "dodaj", help="zapisz regułę: konto kosztu i prawo do odliczenia VAT dla NIP sprzedawcy"
+    )
+    ksiegi_reguly_konta_dodaj.add_argument("--nip", required=True, help="NIP sprzedawcy, 10 cyfr")
+    ksiegi_reguly_konta_dodaj.add_argument(
+        "--konto", required=True, help="konto kosztu z planu kont, np. 402"
+    )
+    ksiegi_reguly_konta_dodaj.add_argument(
+        "--odliczenie",
+        required=True,
+        choices=["pelne", "czesciowe", "brak"],
+        help="prawo do odliczenia VAT podpowiadane przy dekretacji",
+    )
+    ksiegi_reguly_konta_dodaj.add_argument(
+        "--proporcja",
+        default=None,
+        help="proporcja odliczenia jako ułamek 0<p<1 — tylko z --odliczenie czesciowe",
+    )
+    ksiegi_reguly_konta_dodaj.add_argument(
+        "--podstawa-czesciowego",
+        default=None,
+        choices=PODSTAWY_CZESCIOWEGO,
+        help="skąd wzięła się proporcja — wymagane przy --odliczenie czesciowe",
+    )
+    ksiegi_reguly_konta_usun = ksiegi_reguly_konta_sub.add_parser(
+        "usun", help="usuń regułę konta kosztu zakupu"
+    )
+    ksiegi_reguly_konta_usun.add_argument(
+        "--id", type=int, required=True, help="id reguły z `ksiegi reguly-konta lista`"
+    )
+
     ksiegi_konto_parser = ksiegi_sub.add_parser("konto", help="plan kont")
     ksiegi_konto_sub = ksiegi_konto_parser.add_subparsers(dest="ksiegi_konto_polecenie")
 
@@ -28622,6 +28724,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_likwidacja_otworz(args)
             if args.ksiegi_likwidacja_polecenie == "ogloszenie":
                 return _polecenie_ksiegi_likwidacja_ogloszenie(args)
+        if args.ksiegi_polecenie == "reguly-konta":
+            if args.ksiegi_reguly_konta_polecenie == "lista":
+                return _polecenie_ksiegi_reguly_konta_lista(args)
+            if args.ksiegi_reguly_konta_polecenie == "dodaj":
+                return _polecenie_ksiegi_reguly_konta_dodaj(args)
+            if args.ksiegi_reguly_konta_polecenie == "usun":
+                return _polecenie_ksiegi_reguly_konta_usun(args)
         if args.ksiegi_polecenie == "konto":
             if args.ksiegi_konto_polecenie == "zasiej":
                 return _polecenie_ksiegi_konto_zasiej(args)

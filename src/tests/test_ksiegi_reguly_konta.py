@@ -145,9 +145,11 @@ def test_konto_kosztu_przechodzi_do_zapisu(spolka):
     assert sorted(reguly_konta.reguly(conn)) == [_NIP_DOSTAWCY, _NIP_DRUGI]
 
 
-def test_dodaj_i_usun_zapisuja_dziennik(spolka):
+def test_dodaj_i_usun_zapisuja_dziennik(spolka, monkeypatch):
     cfg, conn = spolka
     kontekst = kontekst_testowy("reguła konta kosztu")
+    # Usługa bierze dzień z zegara, a konto 402 obowiązuje od 2027: dzień ustawia się jak w innych testach ksiąg.
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: _TERMIN)
 
     regula_id = uslugi_ksiegi.dodaj_regule_konta(
         cfg, conn, kontekst=kontekst, sprzedawca_nip=_NIP_DOSTAWCY, konto_numer="402", prawo="pelne"
