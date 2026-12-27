@@ -36,8 +36,11 @@ from eliczydlo.uslugi.wejscie import operacja
 __all__ = [
     "NAZWY_ZOBOWIAZAN",
     "DecyzjaOrganu",
+    "PodgladRat",
     "Rata",
+    "WierszPodgladuRaty",
     "dodaj",
+    "podglad_rat",
     "rozbij_rate",
     "lista",
     "usun",
@@ -98,6 +101,23 @@ class DecyzjaOrganu:
     raty: tuple[Rata, ...]
 
 
+@dataclass(frozen=True)
+class WierszPodgladuRaty:
+    nr: int
+    termin_podany: date
+    termin: date
+    kwota_tekst: str
+
+
+@dataclass(frozen=True)
+class PodgladRat:
+    wiersze: tuple[WierszPodgladuRaty, ...]
+    suma_tekst: str
+    #: Kwota dokumentu minus suma rat; zero, gdy raty są zgodne z dokumentem.
+    roznica_tekst: str
+    zgodne: bool
+
+
 def _data(tekst: str, pole: str) -> date:
     if not _DATA.fullmatch(tekst.strip()):
         raise NieprawidloweDaneError(
@@ -145,6 +165,43 @@ def rozbij_rate(wpisy: Sequence[str]) -> list[tuple[str, str]]:
     return wynik
 
 
+def _rozpisz_raty(raty: Sequence[tuple[str, str]]) -> list[tuple[date, date, Decimal]]:
+    """Raty jako (termin podany, termin po przesunięciu na dzień roboczy, kwota). Terminy muszą rosnąć."""
+    if not raty:
+        raise NieprawidloweDaneError("Dokument bez rat nie jest rozłożeniem na raty.", kod="decyzja.raty")
+    wiersze: list[tuple[date, date, Decimal]] = []
+    for termin_tekst, kwota_raty in raty:
+        termin_podany = _data(termin_tekst, "termin raty")
+        if wiersze and termin_podany <= wiersze[-1][0]:
+            raise NieprawidloweDaneError(
+                f"Terminy rat muszą rosnąć: {termin_podany:%d.%m.%Y} nie jest po "
+                f"{wiersze[-1][0]:%d.%m.%Y}.",
+                kod="decyzja.raty",
+            )
+        wiersze.append(
+            (termin_podany, przesun_na_dzien_roboczy(termin_podany), _kwota(kwota_raty, "kwota raty"))
+        )
+    return wiersze
+
+
+def podglad_rat(*, kwota: str, raty: Sequence[tuple[str, str]]) -> PodgladRat:
+    """Pokazuje raty przed zapisem dokumentu: te same reguły co `dodaj` (terminy, przesunięcie na dzień roboczy,
+    suma równa kwocie dokumentu). Nic nie zapisuje i niczego nie dopisuje do rat."""
+    kwota_dok = _kwota(kwota, "kwota dokumentu")
+    wiersze = _rozpisz_raty(raty)
+    suma = sum((kwota_raty for _, _, kwota_raty in wiersze), Decimal("0"))
+    roznica = kwota_dok - suma
+    return PodgladRat(
+        wiersze=tuple(
+            WierszPodgladuRaty(nr=nr, termin_podany=podany, termin=efektywny, kwota_tekst=formatuj_kwote(kwota_raty))
+            for nr, (podany, efektywny, kwota_raty) in enumerate(wiersze, start=1)
+        ),
+        suma_tekst=formatuj_kwote(suma),
+        roznica_tekst=formatuj_kwote(roznica),
+        zgodne=roznica == 0,
+    )
+
+
 def dodaj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -183,21 +240,7 @@ def dodaj(
     data_dor = None if not doreczono else _data(doreczono, "data doręczenia")
     kwota_dok = _kwota(kwota, "kwota dokumentu")
     oplata = None if not oplata_prolongacyjna else _kwota(oplata_prolongacyjna, "opłata prolongacyjna")
-    if not raty:
-        raise NieprawidloweDaneError("Dokument bez rat nie jest rozłożeniem na raty.", kod="decyzja.raty")
-
-    wiersze: list[tuple[date, date, Decimal]] = []
-    for termin_tekst, kwota_raty in raty:
-        termin_podany = _data(termin_tekst, "termin raty")
-        if wiersze and termin_podany <= wiersze[-1][0]:
-            raise NieprawidloweDaneError(
-                f"Terminy rat muszą rosnąć: {termin_podany:%d.%m.%Y} nie jest po "
-                f"{wiersze[-1][0]:%d.%m.%Y}.",
-                kod="decyzja.raty",
-            )
-        wiersze.append(
-            (termin_podany, przesun_na_dzien_roboczy(termin_podany), _kwota(kwota_raty, "kwota raty"))
-        )
+    wiersze = _rozpisz_raty(raty)
     suma = sum((kwota for _, _, kwota in wiersze), Decimal("0"))
     if suma != kwota_dok:
         raise NieprawidloweDaneError(

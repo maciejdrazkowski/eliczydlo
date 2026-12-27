@@ -636,6 +636,7 @@ DODATKOWE_MUTUJACE: dict[str, str] = {
 #: Mutujące adaptery bez ekranu na stronie, z powodem. Strona nie zakłada podmiotów:
 #: centrum pokazuje procedurę CLI, a zakładanie działa przed łączem (okno startu).
 BEZ_STRONY: dict[str, str] = {
+    "zapisz_daty_interpretacji": "trasa w F23",
     "zaloz_podmiot": "strona nie zakłada podmiotów; centrum pokazuje procedurę `podmiot zaloz`, okno startu zakłada przez adapter",
 }
 

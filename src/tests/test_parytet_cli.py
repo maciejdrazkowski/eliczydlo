@@ -84,6 +84,15 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.ordynacja", "podglad_pisma"): (
+        "podgląd terminu pisma przed zapisem: tylko odczyt bez bazy i zapisu, pokazywany w oknie i na stronie"
+    ),
+    ("eliczydlo.uslugi.ordynacja", "organy_z_pism"): (
+        "podpowiedź organów do pola „organ” w oknie i na stronie: tylko odczyt rejestru pism"
+    ),
+    ("eliczydlo.uslugi.decyzje_organu", "podglad_rat"): (
+        "podgląd rat dokumentu przed zapisem: tylko odczyt bez bazy i zapisu, pokazywany w oknie i na stronie"
+    ),
     ("eliczydlo.klienci.formularze_faktury", "_znacznik_podmiotu"): (
         "odpowiedź JST albo GV z nagłówka planu w podglądzie; bez bazy i zapisu. CLI wystawia z planu tą samą regułą "
         "przez `przygotuj_dane_faktury` i dostaje tę samą odmowę"

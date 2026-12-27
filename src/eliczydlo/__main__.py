@@ -4161,6 +4161,15 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                     data_zamkniecia=args.data,
                 )
                 print(f"Zamknięto wniosek nr {args.id}: {args.zamkniecie} z dnia {args.data}.")
+            elif args.interpretacja_polecenie == "daty":
+                uslugi_ordynacja.zapisz_daty_interpretacji(
+                    conn,
+                    _kontekst(cfg, f"ordynacja interpretacja daty {args.id}"),
+                    wpis_id=args.id,
+                    data_wydania=args.wydanie,
+                    data_doreczenia=args.doreczenie,
+                )
+                print(f"Zapisano daty interpretacji nr {args.id}.")
             elif args.interpretacja_polecenie == "uniewaznij":
                 uslugi_ordynacja.uniewaznij_wpis(
                     conn,
@@ -11011,6 +11020,25 @@ def _polecenie_rozliczenie_domknij(args: argparse.Namespace) -> int:
         for problem in obchodzone:
             _wypisz_problem(problem)
     conn.close()
+    return 0
+
+
+def _polecenie_sprawy(args: argparse.Namespace) -> int:
+    """`sprawy lista`: jedna lista spraw urzędu. Ta sama usługa co ekran „Urząd i sprawy” i strona
+    (`uslugi.sprawy_urzedu.lista`). Nic nie zapisuje."""
+    from eliczydlo.uslugi import sprawy_urzedu as uslugi_sprawy_urzedu
+
+    cfg, conn = _otworz_baze(args)
+    dzisiaj = date.today() if args.na_dzien is None else date.fromisoformat(args.na_dzien)
+    sprawy = uslugi_sprawy_urzedu.lista(cfg, conn, dzisiaj)
+    conn.close()
+    if not sprawy:
+        print("Brak spraw urzędu.")
+    for s in sprawy:
+        print(f"[{s.waga}] {s.rodzaj} nr {s.wpis_id}: {s.tytul}")
+        termin = "" if s.termin is None else f"; termin {s.termin.isoformat()}"
+        print(f"    {s.opis}; {s.termin_tekst}{termin}")
+        print(f"    czynności: {', '.join(s.czynnosci) if s.czynnosci else 'brak'}")
     return 0
 
 
@@ -21986,6 +22014,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     spolka_zaliczki_lista_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM", help="miesiąc zaliczki")
 
+    sprawy_parser = subparsers.add_parser(
+        "sprawy", help="jedna lista spraw urzędu: pisma, kontrole, raty, interpretacje, MDR i pełnomocnictwa z terminem"
+    )
+    sprawy_sub = sprawy_parser.add_subparsers(dest="sprawy_polecenie", required=True)
+    sprawy_lista = sprawy_sub.add_parser("lista", help="pokaż sprawy z terminami, otwarte z najbliższym pierwsze")
+    sprawy_lista.add_argument("--na-dzien", metavar="RRRR-MM-DD", help="dzień liczenia terminów (domyślnie dziś)")
     ordynacja_parser = subparsers.add_parser(
         "ordynacja",
         help="korespondencja z urzędem: pełnomocnictwa, interpretacje, pisma z terminami, MDR",
@@ -22056,6 +22090,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="dzień doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi odpisu orzeczenia (art. 14m § 2)",
     )
     ord_int_zmiana.add_argument("--rozliczenie", required=True, choices=["roczne", "kwartalne", "miesieczne"])
+    ord_int_daty = ord_int_sub.add_parser(
+        "daty", help="wpisz datę wydania albo doręczenia interpretacji jednym poleceniem (jedna transakcja)"
+    )
+    ord_int_daty.add_argument("--id", required=True, type=int)
+    ord_int_daty.add_argument("--wydanie", metavar="RRRR-MM-DD", help="dzień wydania (art. 14d § 1)")
+    ord_int_daty.add_argument("--doreczenie", metavar="RRRR-MM-DD", help="dzień doręczenia (art. 144a § 2)")
     ord_int_uniewaznij = ord_int_sub.add_parser(
         "uniewaznij", help="unieważnij wniosek z powodem (np. błędna data złożenia; zostaje na liście)"
     )
@@ -28455,6 +28495,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "ordynacja":
         return _polecenie_ordynacja(args)
+    if args.polecenie == "sprawy":
+        return _polecenie_sprawy(args)
     if args.polecenie == "zdalnie":
         from eliczydlo.klienci import wykonawca_zdalny
 
