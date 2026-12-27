@@ -1419,3 +1419,104 @@ def test_config_bez_ksef_nie_ma_pozycji_certyfikatu(tmp_path):
     cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={})
 
     assert skrzynka._pozycje_certyfikatu_ksef(cfg, date(2026, 12, 23)) == ()
+
+
+def test_miesiac_liczony_raz_na_skrzynke_i_tak_samo_bez_pamieci(cfg, conn, monkeypatch):
+    """Skrzynka pyta o ten sam miesiąc z kilku źródeł (rozliczenie wstecz i zamknięcia). Przez `core.odczyt`
+    każdy taki miesiąc liczy się raz w jednym wywołaniu. Bez pamięci liczy się co najmniej dwa razy, a pozycje,
+    liczniki i błędy źródeł są takie same w obu przebiegach."""
+    from eliczydlo.core import odczyt  # noqa: PLC0415 (test podmienia odczyt.raz)
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie  # noqa: PLC0415
+
+    _dodaj_wpis_kpir(conn, miesiac="2026-10", lp=1)
+    _dodaj_wpis_kpir(conn, miesiac="2026-11", lp=2)
+    wywolania: dict[str, int] = {}
+    oryginal = uslugi_rozliczenie._problemy_dokumenty
+
+    def _policz(cfg_: Konfiguracja, conn_: sqlite3.Connection, okres: str, rok: int):
+        wywolania[okres] = wywolania.get(okres, 0) + 1
+        return oryginal(cfg_, conn_, okres, rok)
+
+    monkeypatch.setattr(uslugi_rozliczenie, "_problemy_dokumenty", _policz)
+    dzisiaj = date(2026, 12, 10)
+
+    z_pamiecia = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+
+    assert wywolania["2026-10"] == 1
+    assert wywolania["2026-11"] == 1
+
+    wywolania.clear()
+    monkeypatch.setattr(odczyt, "raz", lambda _klucz, licz: licz())
+    bez_pamieci = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+
+    assert wywolania["2026-10"] >= 2
+    assert wywolania["2026-11"] >= 2
+    assert z_pamiecia.pozycje == bez_pamieci.pozycje
+    assert z_pamiecia.liczniki == bez_pamieci.liczniki
+    assert z_pamiecia.bledy_zrodel == bez_pamieci.bledy_zrodel
+
+
+def test_termin_zakupu_z_xml_najwyzej_raz_na_fakture_w_skrzynce(cfg, conn, monkeypatch):
+    """Pięć zakupów z KSeF w trzech miesiącach 2026. Korekty art. 89b czytają termin z XML w każdym miesiącu, ale
+    w jednej skrzynce najwyżej raz na fakturę. Pozycje i błędy źródeł są takie same jak bez `jeden_odczyt`."""
+    import contextlib  # noqa: PLC0415
+
+    from eliczydlo.core import odczyt  # noqa: PLC0415 (test podmienia odczyt.jeden_odczyt)
+    from eliczydlo.faktury import odtworz as faktury_odtworz  # noqa: PLC0415
+    from eliczydlo.rejestr_vat import model as rv  # noqa: PLC0415
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu  # noqa: PLC0415
+
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
+    oznacz_profil_vat(conn)
+    for i, data in enumerate(["2026-08-05", "2026-08-20", "2026-09-03", "2026-09-17", "2026-10-06"], start=1):
+        faktura = _dodaj_fakture_zakupu(
+            conn, nr_ksef=f"9999999999-20260905-ABCDEF0000{i:02d}-A1", netto="1000.00", vat="230.00", data=data
+        )
+        rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+
+    wywolania: dict[int, int] = {}
+
+    def _termin(_conn: sqlite3.Connection, faktura_id: int) -> date:
+        wywolania[faktura_id] = wywolania.get(faktura_id, 0) + 1
+        return date(2026, 12, 20)
+
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_zakupu_z_xml", _termin)
+    dzisiaj = date(2026, 12, 10)
+
+    z_blokiem = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+
+    assert wywolania, "termin z XML nie został przeczytany, więc test nic nie sprawdza"
+    assert max(wywolania.values()) <= 1
+
+    monkeypatch.setattr(odczyt, "jeden_odczyt", lambda _conn: contextlib.nullcontext())
+    bez_bloku = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+
+    assert z_blokiem.pozycje == bez_bloku.pozycje
+    assert z_blokiem.bledy_zrodel == bez_bloku.bledy_zrodel
+
+
+def test_zaksiegowana_jedyna_niezaksiegowana_faktura_znika_ze_skrzynki(cfg, conn):
+    """Regresja, która działa już dziś: jedyna niezaksięgowana faktura zakupu miesiąca jest pozycją skrzynki
+    (`zakup_niezaksiegowany`). Po zaksięgowaniu w KPiR kolejne wywołanie jej nie pokazuje."""
+    from eliczydlo.kpir import model as kpir_model  # noqa: PLC0415
+    from eliczydlo.uslugi import kpir as uslugi_kpir  # noqa: PLC0415
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu  # noqa: PLC0415
+
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
+    oznacz_profil_vat(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-08-10")
+    dzisiaj = date(2026, 9, 5)
+    prefiks = "problem:2026-08:zakup_niezaksiegowany:"
+
+    przed = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+    assert any(p.identyfikator.startswith(prefiks) for p in przed.pozycje)
+
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, faktura, kontekst=kontekst_testowy(), miesiac="2026-08", odliczenie="pelne"
+    )
+
+    po = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+    assert not any(p.identyfikator.startswith(prefiks) for p in po.pozycje)
