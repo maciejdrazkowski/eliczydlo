@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -3441,3 +3441,80 @@ def test_v7k_za_pierwszy_miesiac_kwartalu_nie_odmawia_przez_wiersz_oss_z_pozniej
         uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst)
     assert blad.value.kod == "jpk.wiersze_oss_do_przeliczenia"
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja WHERE okres = ?", ("2026-12",)).fetchone()[0] == 0
+
+
+# --- podgląd przed zapisem (B01) ---
+
+_WYTWORZENIE_PODGLADU = datetime(2026, 9, 5, 10, 0, 0)
+
+
+def _sprzedaz_w_rejestrze(conn: sqlite3.Connection, numer: str, data: str, netto: str, vat: str) -> None:
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer=numer, data=data, pozycje=(("23", netto, vat),))
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+
+def test_podglad_v7m_nic_nie_zapisuje(tmp_path, conn, kontekst):
+    """Podgląd JPK_V7M pokazuje kwoty z rejestru i nie zapisuje nic: ani wiersza deklaracji, ani pliku, ani zmiany w bazie.
+    Ręcznie: sprzedaż 1000,00 zł netto i 230,00 zł VAT, bez zakupów, nadwyżka 0: P_38 = 230, P_48 = 0, P_51 = 230, P_53 = 0."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    przed = list(conn.iterdump())
+
+    podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
+
+    assert (podglad.p_38, podglad.p_48, podglad.p_51, podglad.p_53) == (
+        Decimal("230"),
+        Decimal("0"),
+        Decimal("230"),
+        Decimal("0"),
+    )
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+    assert list(conn.iterdump()) == przed
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_zapis_z_podgladu_daje_te_same_bajty(tmp_path, conn, kontekst):
+    """Zapis z podglądu (ta sama data wytworzenia i skrót) zapisuje plik o tym samym SHA-256, co pokazany podgląd."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
+
+    uslugi_jpk.generuj_v7m(
+        cfg,
+        conn,
+        "2026-08",
+        kontekst=kontekst,
+        data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+        oczekiwany_sha256=podglad.sha256,
+    )
+
+    sciezka = Path(
+        conn.execute("SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", ("2026-08",)).fetchone()[0]
+    )
+    assert hashlib.sha256(sciezka.read_bytes()).hexdigest() == podglad.sha256
+
+
+def test_zapis_odmawia_po_zmianie_danych(tmp_path, conn, kontekst):
+    """Po podglądzie dopisana druga sprzedaż (100,00 zł netto, 23,00 zł VAT, P_38 byłoby 253). Zapis ze starym skrótem
+    odmawia, nic nie zapisuje i nie tworzy pliku."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/2", "2026-08-06", "100.00", "23.00")
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7m(
+            cfg,
+            conn,
+            "2026-08",
+            kontekst=kontekst,
+            data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+            oczekiwany_sha256=podglad.sha256,
+        )
+
+    assert blad.value.kod == "jpk.podglad_nieaktualny"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+    assert list(tmp_path.rglob("*.xml")) == []
