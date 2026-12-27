@@ -43,13 +43,13 @@ def _aktualne(ustawienia, baza_ksiegowa) -> dict[str, str]:
     )
     return {
         "firma_nazwa": d.nazwa,
-        "firma_nip": d.nip,
         "firma_regon": d.regon,
         "firma_adres": d.adres,
         "dzialalnosc_status_vat": d.status_vat,
         "jpk_kod_urzedu_skarbowego": d.kod_urzedu_skarbowego,
         "podatnik_email": d.email,
         "firma_pkd": d.pkd,
+        "skrot_configu": d.skrot_configu,
     }
 
 
@@ -81,13 +81,13 @@ def test_widok_firmy_zgodny_z_adapterem_i_zakres_zalezy_od_toru(klient, konto, c
 
 
 @pokrywa_mutacje("zapisz_ustawienia_firmy")
-def test_zmiana_firmy_zostawia_slad_zwraca_tekst_i_nie_dotyka_config_toml(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+def test_zmiana_firmy_zapisuje_plik_zostawia_poprzednia_wersje_i_slad(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     plik = ustawienia.cfg.plik_config
     przed = plik.read_bytes()
     odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."})
-    assert odp.status_code == 200 and "NIE zapisał pliku" in odp.text
-    assert 'nazwa = "Nowa Nazwa Sp. z o.o."' in html.unescape(odp.text) and "[firma]" in odp.text
-    assert plik.read_bytes() == przed
+    assert odp.status_code == 200 and "Zapisano: nazwa firmy." in html.unescape(odp.text)
+    assert 'nazwa = "Nowa Nazwa Sp. z o.o."' in plik.read_text(encoding="utf-8")
+    assert (plik.parent / "config.toml.poprzedni").read_bytes() == przed
     assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 1
     dane_po = wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ustawienia_zapisz_dane_firmy'")[0][0]
     assert "firma.nazwa" in dane_po and "Nowa Nazwa" in dane_po
@@ -95,6 +95,36 @@ def test_zmiana_firmy_zostawia_slad_zwraca_tekst_i_nie_dotyka_config_toml(klient
     powtorka = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."})
     assert "nic nie zapisano drugi raz" in powtorka.text
     assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 1
+
+
+@pokrywa_mutacje("zapisz_ustawienia_firmy")
+def test_zapis_adresu_i_emaila_widoczny_w_danych_i_w_dokumencie(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po zapisie z formularza GET danych firmy pokazuje nowy e-mail, a adres z configu, z którego
+    czyta dokument (`firma_adres`), jest nowy. Bez przeładowania programu."""
+    odp = _zapisz(
+        klient, csrf_sesji, ustawienia, baza_ksiegowa,
+        {"firma_adres": "ul. Nowa 2, 00-002 Warszawa", "podatnik_email": "test@example.com"},
+    )
+    assert odp.status_code == 200, odp.text
+    strona = klient.get(FIRMA)
+    assert 'value="test@example.com"' in strona.text
+    from eliczydlo.core import config as core_config
+
+    po = core_config.wczytaj(sciezka_config=ustawienia.cfg.plik_config)
+    assert po.firma_adres == "ul. Nowa 2, 00-002 Warszawa"
+    assert po.dane_surowe["podatnik"]["email"] == "test@example.com"
+
+
+@pokrywa_mutacje("zapisz_ustawienia_firmy")
+def test_zapis_firmy_pokazuje_zapisano_i_nie_przeladowuje_bez_nowego_skrotu(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."}, token=TOKEN + "f")
+
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano: nazwa firmy." in html.unescape(odp.text)
+    assert "NIE zapisał" not in odp.text
+    bez_nowego_tokenu(odp.text)
 
 
 @pokrywa_mutacje("zapisz_ustawienia_firmy")
@@ -115,7 +145,6 @@ def test_obce_pola_formularza_nie_zmieniaja_niczego(klient, konto, csrf_sesji, u
     i klucze innych sekcji w POST nie są odczytywane, więc nie trafiają do
     adaptera, dziennika ani tekstu do wklejenia."""
     plik = ustawienia.cfg.plik_config
-    przed = plik.read_bytes()
     obce = {
         "rclone_exe": "/tmp/zly",
         "backup_rclone_exe": "/tmp/zly",
@@ -126,9 +155,9 @@ def test_obce_pola_formularza_nie_zmieniaja_niczego(klient, konto, csrf_sesji, u
         "xsd": "/tmp/xsd",
     }
     odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Zmieniona"}, **obce)
-    assert odp.status_code == 200 and 'nazwa = "Zmieniona"' in html.unescape(odp.text)
-    assert plik.read_bytes() == przed
+    assert odp.status_code == 200 and 'nazwa = "Zmieniona"' in plik.read_text(encoding="utf-8")
     for obca in ("rclone", "/tmp/zly", "/etc/passwd", "sekrety", "[backup]", "[sciezki]"):
+        assert obca not in plik.read_text(encoding="utf-8")
         assert obca not in odp.text
     dane_po = wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ustawienia_zapisz_dane_firmy'")[0][0]
     assert "rclone" not in dane_po and "/tmp" not in dane_po and "firma.nazwa" in dane_po
@@ -207,9 +236,8 @@ def test_zapis_kodu_urzedu_spoza_wykazu_odmawia_bez_wpisu(
 
 
 def test_zapis_kodu_urzedu_z_wykazu_przechodzi(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Kod z pliku MF przechodzi tę samą drogą co inne pola: tekst do
-    wklejenia nosi nową wartość, dziennik ma wpis. 1435 jest w wykazie,
-    a różni się od kodu piaskownicy (0202), więc to jest PRAWDZIWA zmiana."""
+    """Kod z pliku MF przechodzi tę samą drogą co inne pola: plik nosi nową wartość, dziennik ma wpis.
+    1435 jest w wykazie, a różni się od kodu piaskownicy (0202), więc to jest PRAWDZIWA zmiana."""
     odp = _zapisz(
         klient,
         csrf_sesji,
@@ -218,7 +246,7 @@ def test_zapis_kodu_urzedu_z_wykazu_przechodzi(klient, konto, csrf_sesji, ustawi
         {"jpk_kod_urzedu_skarbowego": "1435"},
     )
     assert odp.status_code == 200
-    assert 'kod_urzedu_skarbowego = &#34;1435&#34;' in odp.text
+    assert 'kod_urzedu_skarbowego = "1435"' in ustawienia.cfg.plik_config.read_text(encoding="utf-8")
     assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 1
 
 

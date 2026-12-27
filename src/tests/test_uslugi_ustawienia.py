@@ -23,13 +23,17 @@ czytającemu dziennik zgadywać, czy program dalej stoi na `prod`."""
 
 from __future__ import annotations
 
-from datetime import date
+import hashlib
+import tomllib
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import UstawieniaError
+from eliczydlo.bledy import KonfiguracjaError, UstawieniaError
 from eliczydlo.core import db
+from eliczydlo.core import transakcja as core_transakcja
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
@@ -43,34 +47,43 @@ from eliczydlo.uslugi.ustawienia import (
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 
-@pytest.fixture
-def cfg(tmp_path: Path) -> Konfiguracja:
+#: Plik `config.toml` podmiotu w testach. `zapisz_dane_firmy` zapisuje go naprawdę, więc każdy test ma plik na dysku.
+_PLIK_CONFIGU = (
+    f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Kowalski.example"\nregon = "123456789"\n'
+    '[dzialalnosc]\ndata_rozpoczecia = 2020-01-15\nstatus_vat = "niezarejestrowany"\n'
+    '[sciezki]\nbaza_danych = "dane/eliczydlo.db"\n'
+    '[baza]\nmigracja_przy_starcie = true\n[harmonogram]\nsystem = "schtasks"\n'
+)
+
+
+def _konfiguracja(tmp_path: Path, tresc: str) -> Konfiguracja:
+    plik = tmp_path / "config.toml"
+    plik.write_text(tresc, encoding="utf-8", newline="\n")
     return Konfiguracja(
         katalog_glowny=tmp_path,
-        dane_surowe={
-            "baza": {"migracja_przy_starcie": True},
-            "harmonogram": {"system": "schtasks"},
-            "firma": {"nip": NIP_TESTOWY, "nazwa": "Kowalski.example", "regon": "123456789"},
-            "dzialalnosc": {
-                "data_rozpoczecia": date(2020, 1, 15),
-                "status_vat": "niezarejestrowany",
-            },
-            "sciezki": {"baza_danych": "dane/eliczydlo.db"},
-        },
+        dane_surowe=tomllib.loads(tresc),
+        sciezka_config=plik,
     )
+
+
+def _skrot(cfg: Konfiguracja) -> str:
+    """Skrót pliku, jaki ekran dostał przy otwarciu: zapis go porównuje z plikiem na dysku."""
+    return hashlib.sha256(cfg.plik_config.read_bytes()).hexdigest()
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return _konfiguracja(tmp_path, _PLIK_CONFIGU)
 
 
 @pytest.fixture
 def cfg_pusta(tmp_path: Path) -> Konfiguracja:
-    return Konfiguracja(
-        katalog_glowny=tmp_path,
-        dane_surowe={
-            "baza": {"migracja_przy_starcie": True},
-            "harmonogram": {"system": "schtasks"},
-            "firma": {"nip": NIP_TESTOWY, "nazwa": "Kowalski.example"},
-            "dzialalnosc": {"data_rozpoczecia": date(2020, 1, 15)},
-            "sciezki": {"baza_danych": "dane/eliczydlo.db"},
-        },
+    return _konfiguracja(
+        tmp_path,
+        f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Kowalski.example"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2020-01-15\n"
+        '[sciezki]\nbaza_danych = "dane/eliczydlo.db"\n'
+        '[baza]\nmigracja_przy_starcie = true\n[harmonogram]\nsystem = "schtasks"\n',
     )
 
 
@@ -158,23 +171,22 @@ def _zmiana() -> tuple[ZmianaUstawienia, ...]:
     )
 
 
-def test_zapisz_dane_firmy_nie_dotyka_pliku_config_toml(conn, cfg):
-    """Program NIE zapisuje `config.toml` sam (patrz docstring modułu) —
-    kontrola pozytywna: plik nie istnieje na dysku testowym w ogóle, a
-    funkcja mimo to kończy się sukcesem i go nie tworzy."""
-    plik_config = cfg.katalog_glowny / "config.toml"
-    assert not plik_config.exists()
+def test_zapisz_dane_firmy_zapisuje_plik_i_zostawia_poprzednia_wersje(conn, cfg):
+    """Zapis idzie do `config.toml` tej konfiguracji: nowa wartość trafia do pliku, a poprzednia treść zostaje
+    obok w `config.toml.poprzedni`. Wynik niesie skrót nowego pliku, żeby kolejny zapis z tego ekranu go porównał."""
+    plik_config = cfg.plik_config
+    przed = plik_config.read_bytes()
 
     wynik = uslugi_ustawienia.zapisz_dane_firmy(
         cfg, conn, _zmiana(),
         kontekst=kontekst_testowy("zapisz ustawienia"),
-        obowiazuje_od_tekst="2026-09-01",
+        obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg),
     )
 
-    assert not plik_config.exists(), "warstwa usług nie ma prawa zapisać config.toml sama"
+    assert plik_config.read_bytes() == przed.replace(b'status_vat = "niezarejestrowany"', b'status_vat = "czynny"')
+    assert (plik_config.parent / "config.toml.poprzedni").read_bytes() == przed
     assert wynik.sciezka_pliku == str(plik_config)
-    assert 'status_vat = "czynny"' in wynik.do_recznego_wklejenia
-    assert "[dzialalnosc]" in wynik.do_recznego_wklejenia
+    assert wynik.nowy_skrot == _skrot(cfg)
     assert wynik.zastosowane == _zmiana()
 
 
@@ -182,7 +194,7 @@ def test_zapisz_dane_firmy_zostawia_slad_w_dzienniku(conn, cfg):
     uslugi_ustawienia.zapisz_dane_firmy(
         cfg, conn, _zmiana(),
         kontekst=kontekst_testowy("zapisz ustawienia"),
-        obowiazuje_od_tekst="2026-09-01",
+        obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg),
     )
 
     wiersz = conn.execute(
@@ -247,7 +259,7 @@ def test_zapisz_dane_firmy_odmawia_kodu_urzedu_spoza_wykazu_bez_sladu_w_dziennik
     with pytest.raises(UstawieniaError) as blad:
         uslugi_ustawienia.zapisz_dane_firmy(
             cfg, conn, _zmiana_kodu_urzedu("9999"),
-            kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
+            kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg)
         )
 
     komunikat = str(blad.value)
@@ -261,12 +273,12 @@ def test_zapisz_dane_firmy_odmawia_kodu_urzedu_spoza_wykazu_bez_sladu_w_dziennik
 def test_zapisz_dane_firmy_przyjmuje_kod_urzedu_z_wykazu(conn, cfg):
     wynik = uslugi_ustawienia.zapisz_dane_firmy(
         cfg, conn, _zmiana_kodu_urzedu("0202"),
-        kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
+        kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg)
     )
 
     assert wynik.zastosowane == _zmiana_kodu_urzedu("0202")
-    assert 'kod_urzedu_skarbowego = "0202"' in wynik.do_recznego_wklejenia
-    assert "[jpk]" in wynik.do_recznego_wklejenia
+    assert 'kod_urzedu_skarbowego = "0202"' in cfg.plik_config.read_text(encoding="utf-8")
+    assert "[jpk]" in cfg.plik_config.read_text(encoding="utf-8")
 
 
 def test_zapisz_dane_firmy_pozwala_wyczyscic_kod_urzedu(conn, cfg):
@@ -274,10 +286,10 @@ def test_zapisz_dane_firmy_pozwala_wyczyscic_kod_urzedu(conn, cfg):
     odmowa pustego kodu należy do miejsca, które go używa."""
     wynik = uslugi_ustawienia.zapisz_dane_firmy(
         cfg, conn, _zmiana_kodu_urzedu(""),
-        kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
+        kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg)
     )
 
-    assert 'kod_urzedu_skarbowego = ""' in wynik.do_recznego_wklejenia
+    assert 'kod_urzedu_skarbowego = ""' in cfg.plik_config.read_text(encoding="utf-8")
 
 
 def test_zapisz_dane_firmy_odmowa_kodu_urzedu_obejmuje_cala_paczke(conn, cfg):
@@ -291,10 +303,84 @@ def test_zapisz_dane_firmy_odmowa_kodu_urzedu_obejmuje_cala_paczke(conn, cfg):
     with pytest.raises(UstawieniaError, match="jpk.kod_urzedu_skarbowego"):
         uslugi_ustawienia.zapisz_dane_firmy(
             cfg, conn, zmiany,
-            kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
+            kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg)
         )
 
     assert _policz_dziennik(conn) == przed
+
+
+def test_zapis_z_data_z_przyszlosci_odmowa_bez_sladu_i_bez_zmiany_pliku(conn, cfg):
+    przed = cfg.plik_config.read_bytes()
+    jutro = (datetime.now().astimezone().date() + timedelta(days=1)).isoformat()
+
+    with pytest.raises(UstawieniaError, match="nie może być z przyszłości") as blad:
+        uslugi_ustawienia.zapisz_dane_firmy(
+            cfg, conn, _zmiana(),
+            kontekst=kontekst_testowy("zapisz ustawienia"),
+            obowiazuje_od_tekst=jutro, oczekiwany_skrot=_skrot(cfg),
+        )
+
+    assert blad.value.kod == "ustawienia.data_z_przyszlosci"
+    assert cfg.plik_config.read_bytes() == przed
+    assert _policz_dziennik(conn) == 0
+
+
+def test_zapis_na_plik_zmieniony_po_otwarciu_ekranu_zostawia_cudza_tresc(conn, cfg):
+    """Ktoś zmienił plik po otwarciu ekranu: zapis z dawnym skrótem nic nie nadpisuje, a dziennik zostaje czysty."""
+    stary_skrot = _skrot(cfg)
+    cudza = cfg.plik_config.read_text(encoding="utf-8").replace("Kowalski.example", "Cudza Firma")
+    cfg.plik_config.write_text(cudza, encoding="utf-8", newline="\n")
+
+    with pytest.raises(KonfiguracjaError, match="zmienił się od otwarcia ekranu"):
+        uslugi_ustawienia.zapisz_dane_firmy(
+            cfg, conn, _zmiana(),
+            kontekst=kontekst_testowy("zapisz ustawienia"),
+            obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=stary_skrot,
+        )
+
+    assert cfg.plik_config.read_text(encoding="utf-8") == cudza
+    assert _policz_dziennik(conn) == 0
+
+
+def test_wycofany_zapis_przywraca_stary_plik_i_nie_zostawia_sladu(conn, cfg, monkeypatch):
+    """Zatwierdzenie transakcji pada PO zapisie pliku: poprzednia treść wraca przez `po_wycofaniu`,
+    a wpis w dzienniku znika razem z transakcją. Bez przywrócenia plik zostałby z nową wartością bez śladu w bazie."""
+    przed = cfg.plik_config.read_bytes()
+    prawdziwa = core_transakcja.transakcja
+
+    @contextmanager
+    def z_bledem_zatwierdzenia(polaczenie):
+        with prawdziwa(polaczenie):
+            yield polaczenie
+            raise RuntimeError("zatwierdzenie nie doszlo")
+
+    monkeypatch.setattr(core_transakcja, "transakcja", z_bledem_zatwierdzenia)
+
+    with pytest.raises(RuntimeError, match="zatwierdzenie nie doszlo"):
+        uslugi_ustawienia.zapisz_dane_firmy(
+            cfg, conn, _zmiana(),
+            kontekst=kontekst_testowy("zapisz ustawienia"),
+            obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg),
+        )
+
+    assert cfg.plik_config.read_bytes() == przed
+    assert _policz_dziennik(conn) == 0
+
+
+def test_pusta_wartosc_innego_pola_niz_kod_urzedu_to_odmowa(conn, cfg):
+    zmiany = (ZmianaUstawienia(klucz="firma.nazwa", z_wartosci="Kowalski.example", na_wartosc="", obowiazuje_od="2026-09-01"),)
+    with pytest.raises(UstawieniaError, match="firma.nazwa") as blad:
+        uslugi_ustawienia.zapisz_dane_firmy(
+            cfg, conn, zmiany,
+            kontekst=kontekst_testowy("zapisz ustawienia"),
+            obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg),
+        )
+    assert blad.value.kod == "ustawienia.pusta_wartosc"
+    assert _policz_dziennik(conn) == 0
+
+
+def test_dane_firmy_niesie_skrot_pliku_do_kolejnego_zapisu(cfg):
+    assert uslugi_ustawienia.dane_firmy(cfg).skrot_configu == _skrot(cfg)
 
 
 # --- wstrzyknięcie do tekstu wklejanego do config.toml ---
@@ -322,7 +408,7 @@ def test_zapisz_dane_firmy_odmawia_wartosci_ktora_wstrzyknelaby_toml(conn, cfg, 
     )
     with pytest.raises(UstawieniaError, match="firma.nazwa"):
         uslugi_ustawienia.zapisz_dane_firmy(
-            cfg, conn, zmiany, kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
+            cfg, conn, zmiany, kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg)
         )
     assert conn.execute(
         "SELECT 1 FROM dziennik_zdarzen WHERE operacja = 'ustawienia_zapisz_dane_firmy'"
@@ -331,16 +417,19 @@ def test_zapisz_dane_firmy_odmawia_wartosci_ktora_wstrzyknelaby_toml(conn, cfg, 
 
 @pytest.mark.parametrize("klucz", ["", "firma", "a.b.c", "firma.na zwa", 'firma."x"', "firma.nazwa" + chr(10) + "[x]", "żółć.pole"])
 def test_zapisz_dane_firmy_odmawia_klucza_spoza_postaci_sekcja_pole(conn, cfg, klucz):
+    """Klucz bez sekcji (`firma`) nie jest polem z białej listy, więc odmawia zapis config.toml z kodem
+    `konfiguracja.pole_niedozwolone`. Pozostałe złe postacie odmawia usługa wcześniej."""
     zmiany = (ZmianaUstawienia(klucz=klucz, z_wartosci="a", na_wartosc="b", obowiazuje_od="2026-09-01"),)
     if klucz == "firma":
-        # Klucz bez sekcji jest dopuszczalny (pole poza sekcją) — kontrola, że odmowa nie jest zbyt szeroka.
-        uslugi_ustawienia.zapisz_dane_firmy(
-            cfg, conn, zmiany, kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
-        )
+        with pytest.raises(KonfiguracjaError) as blad:
+            uslugi_ustawienia.zapisz_dane_firmy(
+                cfg, conn, zmiany, kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg)
+            )
+        assert blad.value.kod == "konfiguracja.pole_niedozwolone"
         return
     with pytest.raises(UstawieniaError):
         uslugi_ustawienia.zapisz_dane_firmy(
-            cfg, conn, zmiany, kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
+            cfg, conn, zmiany, kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg)
         )
 
 
@@ -374,9 +463,9 @@ def test_zwykle_wartosci_z_polskimi_znakami_i_przecinkami_przechodza(conn, cfg):
         ),
     )
     wynik = uslugi_ustawienia.zapisz_dane_firmy(
-        cfg, conn, zmiany, kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01"
+        cfg, conn, zmiany, kontekst=kontekst_testowy("zapisz ustawienia"), obowiazuje_od_tekst="2026-09-01", oczekiwany_skrot=_skrot(cfg)
     )
-    assert 'adres = "ul. Żółta 5/7, 00-001 Łódź"' in wynik.do_recznego_wklejenia
+    assert 'adres = "ul. Żółta 5/7, 00-001 Łódź"' in cfg.plik_config.read_text(encoding="utf-8")
 
 
 # ---: przełączenie środowiska KSeF test/prod ---
