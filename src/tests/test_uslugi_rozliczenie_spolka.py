@@ -1301,6 +1301,11 @@ def test_zaliczka_w_koszcie_spolki_znika_po_stornie_dekretu(spolka):
         """,
         (NIP_TESTOWY, plik_xml_zakupu(conn, "zal-2026-10")),
     )
+    conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id) "
+        "VALUES ('faktura_zakupu', 'FZ/2026/1', 'zakup.xml', 'ksef', 'faktura_zakupu', ?)",
+        (cur.lastrowid,),
+    )
     conn.commit()
     ksiegi_dokumenty.zadekretuj_fakture_zakupu(
         cfg,
