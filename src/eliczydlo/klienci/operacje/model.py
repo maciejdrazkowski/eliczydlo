@@ -5,8 +5,8 @@ budują z niej swoje krotki, a `__init__.py` je importuje. W jednym pliku
 powstałby import cykliczny.
 
 `klucz` to ścieżka polecenia CLI. `zapis` to nazwa adaptera z `klienci/polecenia.py`,
-który wykonuje operację. Argumenty podglądu i zapisu idą jako napisy, więc
-adapter przyjmuje tylko napisy."""
+który wykonuje operację. Argumenty podglądu idą jako napisy, więc `podglad` wskazuje tylko
+adapter przyjmujący napisy. Adapter z pola `zapis` ma własne typy i nazwy argumentów."""
 
 from __future__ import annotations
 
