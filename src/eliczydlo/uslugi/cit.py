@@ -1396,6 +1396,32 @@ def potwierdzenie_stawki(
     return podatki_cit.potwierdzenie_stawki(conn, okres)
 
 
+def wymagaj_aktualnego_nkup_limitu(conn: sqlite3.Connection, *, okres_id: int, do_miesiaca: str | None) -> None:
+    """Odmowa, gdy nkup z limitu samochodu za miesiące do `do_miesiaca` włącznie (`None` to cały okres) nie jest
+    naprawiony. Dochód, zaliczka, ewidencja i JPK liczą podatek z tego nkup, więc bez naprawy wyszłaby zawyżona albo zaniżona
+    kwota. Odmowa wymienia składniki, miesiące i polecenie naprawy, a program nic nie zapisuje."""
+    # Import w ciele funkcji: `uslugi.ksiegi` ciągnie ten moduł przez łańcuch importów.
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    zalegle = [
+        (srodek_id, miesiac)
+        for srodek_id, miesiac in uslugi_ksiegi.miesiace_nkup_do_naprawy(conn, okres_id=okres_id)
+        if do_miesiaca is None or miesiac <= do_miesiaca
+    ]
+    if not zalegle:
+        return
+    szczegoly = ", ".join(f"składnik {srodek_id} za {miesiac}" for srodek_id, miesiac in zalegle)
+    polecenia = " albo ".join(
+        f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`"
+        for srodek_id in sorted({srodek_id for srodek_id, _ in zalegle})
+    )
+    raise PodatkiError(
+        f"Nkup z limitu samochodu jest liczony od starej stawki: {szczegoly}. Program nie policzy podatku z "
+        f"nieaktualnego nkup. CO ZROBIĆ: popraw go poleceniem {polecenia}, a potem policz ponownie.",
+        kod="podatki.cit_nkup_limitu_nieaktualny",
+    )
+
+
 def dochod_podatkowy(
     conn: sqlite3.Connection, *, okres_id: int, na_dzien: date | None = None
 ) -> DochodPodatkowy:
@@ -1405,6 +1431,11 @@ def dochod_podatkowy(
     `uslugi.ksiegi.obroty_i_salda` i `uslugi.ksiegi.sprawozdanie`.
     Wołający dostaje wynik razem z metodą i decyduje, czy niezgodność ma
     zatrzymać jego pracę, czy zostać pokazana jako to, czym jest."""
+    wymagaj_aktualnego_nkup_limitu(
+        conn,
+        okres_id=okres_id,
+        do_miesiaca=None if na_dzien is None else f"{na_dzien.year:04d}-{na_dzien.month:02d}",
+    )
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     return podatki_cit.dochod_podatkowy(conn, okres=okres, na_dzien=na_dzien)
 
@@ -1413,6 +1444,7 @@ def zaliczka(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int, miesiac: str
 ) -> Zaliczka:
     """Zaliczka CIT narastająco do wskazanego miesiąca włącznie."""
+    wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres_id, do_miesiaca=miesiac)
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     # Od podatku narastająco odejmuje się podatek do końca poprzedniej zaliczki okresu: poprzedniego miesiąca
     # przy zaliczkach miesięcznych, a przy kwartalnych końca poprzedniego kwartału (art. 25 ust. 1a i 1c).
@@ -1469,6 +1501,7 @@ def ewidencja_roczna(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int
 ) -> EwidencjaRoczna:
     """Zestawienie danych do CIT-8 za cały okres obrotowy."""
+    wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres_id, do_miesiaca=None)
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     return podatki_cit.ewidencja_roczna(
         conn, okres=okres, poczatek_dzialalnosci=zdarzenia_podmiotu.poczatek_spolki(cfg, conn)

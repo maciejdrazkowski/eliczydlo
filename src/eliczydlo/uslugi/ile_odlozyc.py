@@ -107,6 +107,7 @@ _KODY_NIEZNANEJ_VAT: frozenset[str] = frozenset({jpk_dane.KOD_OBNIZENIE_NIEAKTUA
 _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
     {
         "podatki.profil_cit_nieustalony",
+        "podatki.cit_nkup_limitu_nieaktualny",
         "podatki.cit_dzien_poza_okresem",
         "podatki.cit_brak_potwierdzenia_stawki",
         "podatki.cit_status_niepotwierdzony_na_rok",
