@@ -1,0 +1,314 @@
+from __future__ import annotations
+
+import dataclasses
+import json
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.podatki import karty_sytuacji as ks
+
+# Fikcyjna karta T01. Każdy wariant w testach zmienia dokładnie jedno miejsce,
+# więc jeden błąd w wyniku dowodzi, że reguła łapie właśnie tę zmianę.
+BAZA = """\
+kod = "T01"
+tytul = "Fikcyjna sytuacja testowa"
+skrot_listy = "Testowa sytuacja"
+sytuacja = "Dostałeś fikcyjne pismo w sprawie testowej."
+okno_czasu = "Od wysłania pisma do końca roku."
+formy = ["jdg_kpir"]
+vat = "kazdy"
+rodzaj = "termin"
+stan = "do_pokazania"
+sprawdzono = 2026-12-23
+wazna_do = 2027-06-23
+przykrywa = []
+slowa = ["testowa"]
+pytania = []
+do_ustalenia = []
+poza_skala = []
+mity = []
+kiedy_do_doradcy = "Gdy pismo jest niejasne."
+
+[najpierw]
+tekst = "Sprawdź fikcyjny termin."
+do_kiedy = "Przed końcem okna."
+ile = "1000 zł"
+tekst_bez_kwoty = ""
+ile_bez_kwoty = ""
+podstawy = [{ eli = "DU/2026/1", jednostka = "art. 1", cytat = "Fikcyjny cytat najpierw.", skrot = "art. 1 ust. 1", wycinana = true }]
+
+[[liczenia]]
+nazwa = "kwota_sprawy"
+etykieta = "Kwota sprawy"
+rodzaj = "kwota_sprawy"
+parametry = []
+wzor = ""
+dane = ""
+
+[[wyjscia]]
+kod = "w1"
+nazwa = "Złóż korektę"
+warunki = [{ tekst = "Faktura jest czynna", fakt = "vat", rowne = ["czynny"], ocenia = "program" }]
+kroki = [{ tekst = "Otwórz fakturę w programie.", dane = [] }]
+do_kiedy = "Przed końcem okna."
+co_zamyka = "Sprawę tej sytuacji."
+koszt = "{kwota_sprawy}"
+ryzyko = ""
+pewnosc = "PRZEPIS_WPROST"
+zalezy_od = ""
+ochrona = ""
+skutek_w_ksiegach = "Brak zmiany."
+operacja_w_programie = ""
+dowody = [["pismo", "Fikcyjne pismo."]]
+podstawy = [{ eli = "DU/2026/1", jednostka = "art. 2", cytat = "Fikcyjny cytat wyjścia.", skrot = "art. 2 ust. 1", wycinana = true }]
+rozstrzygniecia = []
+wstrzymane = ""
+"""
+
+
+def _karta(tmp_path: Path, tekst: str = BAZA) -> ks.Karta:
+    sciezka = tmp_path / "T01.toml"
+    sciezka.write_text(tekst, encoding="utf-8")
+    return ks.wczytaj(sciezka)
+
+
+def _zmien(*zamiany: tuple[str, str]) -> str:
+    tekst = BAZA
+    for stara, nowa in zamiany:
+        assert tekst.count(stara) == 1, stara
+        tekst = tekst.replace(stara, nowa)
+    return tekst
+
+
+def _bledy(karta: ks.Karta) -> tuple[str, ...]:
+    return ks.bledy_karty(karta, fakty=ks.FAKTY_PROGRAMU, rodzaje_liczen=ks.RODZAJE_LICZEN)
+
+
+@pytest.fixture
+def katalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(ks, "KATALOG_KART", tmp_path)
+    ks.karta.cache_clear()
+    yield tmp_path
+    ks.karta.cache_clear()
+
+
+def test_baza_przechodzi_kontrole(tmp_path: Path) -> None:
+    assert _bledy(_karta(tmp_path)) == ()
+
+
+def test_karta_wazna_do_ostatniego_dnia(tmp_path: Path) -> None:
+    karta = _karta(tmp_path)
+    assert ks.karta_wazna(karta, date(2027, 6, 23))
+    assert not ks.karta_wazna(karta, date(2027, 6, 24))
+
+
+@pytest.mark.parametrize(
+    ("zamiany", "miejsce"),
+    [
+        pytest.param((('cytat = "Fikcyjny cytat wyjścia."', 'cytat = ""'),), "wyjście 1", id="bez-cytatu"),
+        pytest.param((('fakt = "vat"', 'fakt = "nieznany_fakt"'),), "wyjście 1", id="nieznany-fakt-programu"),
+        pytest.param((("{kwota_sprawy}", "{nieznana}"),), "wyjście 1", id="nieznane-liczenie-w-tekście"),
+        pytest.param(
+            (('skutek_w_ksiegach = "Brak zmiany."', 'skutek_w_ksiegach = "Zalecamy brak zmiany."'),),
+            "wyjście 1",
+            id="zwrot-zalecamy",
+        ),
+        pytest.param((("wazna_do = 2027-06-23", "wazna_do = 2028-01-23"),), "pole wazna_do", id="ważność-13-miesięcy"),
+        pytest.param(
+            (
+                ('cytat = "Fikcyjny cytat najpierw.", skrot = "art. 1 ust. 1", wycinana = true', 'cytat = "Fikcyjny cytat najpierw.", skrot = "art. 1 ust. 1", wycinana = false'),
+                ("wazna_do = 2027-06-23", "wazna_do = 2027-07-23"),
+            ),
+            "pole wazna_do",
+            id="ważność-7-miesięcy-przy-wycinana-false",
+        ),
+        pytest.param(
+            (('skrot_listy = "Testowa sytuacja"', 'skrot_listy = "Termin 21.12 testowy"'),),
+            "pole skrot_listy",
+            id="data-bez-roku-w-skrot-listy",
+        ),
+        pytest.param(
+            (('tekst = "Sprawdź fikcyjny termin."', 'tekst = "Złóż korektę w terminie."'),),
+            "pole najpierw.tekst",
+            id="nazwa-wyjścia-w-najpierw",
+        ),
+        pytest.param(
+            (('warunki = [{ tekst = "Faktura jest czynna", fakt = "vat", rowne = ["czynny"], ocenia = "program" }]', "warunki = []"),),
+            "wyjście 1",
+            id="wyjście-bez-warunków",
+        ),
+        pytest.param(
+            (('tekst = "Otwórz fakturę w programie."', 'tekst = "Wpisz to wsteczną datą."'),),
+            "wyjście 1",
+            id="krok-z-wsteczną-datą",
+        ),
+        pytest.param(
+            (('ocenia = "program" }]', 'ocenia = "czlowiek" }]'),),
+            "wyjście 1",
+            id="warunek-człowieka-bez-pytania",
+        ),
+        pytest.param(
+            (('pewnosc = "PRZEPIS_WPROST"', 'pewnosc = "SPORNE"'),),
+            "wyjście 1",
+            id="sporne-bez-przeciw-i-ryzyka",
+        ),
+        pytest.param(
+            (('pewnosc = "PRZEPIS_WPROST"', 'pewnosc = "RYZYKOWNE"'),),
+            "wyjście 1",
+            id="ryzykowne-bez-ryzyka",
+        ),
+        pytest.param(
+            (('rodzaj = "kwota_sprawy"', 'rodzaj = "nieznany"'),),
+            "pole liczenia kwota_sprawy",
+            id="nieznany-rodzaj-liczenia",
+        ),
+    ],
+)
+def test_wariant_daje_dokladnie_jeden_blad(
+    tmp_path: Path, zamiany: tuple[tuple[str, str], ...], miejsce: str
+) -> None:
+    bledy = _bledy(_karta(tmp_path, _zmien(*zamiany)))
+    assert len(bledy) == 1, bledy
+    assert miejsce in bledy[0], bledy
+
+
+def test_brak_wyjsc_to_blad(tmp_path: Path) -> None:
+    karta = dataclasses.replace(_karta(tmp_path), wyjscia=())
+    assert _bledy(karta) == ("T01 pole wyjscia: brak wyjść",)
+
+
+def test_utrwalona_linia_z_ochrona_przechodzi(tmp_path: Path) -> None:
+    tekst = _zmien(('pewnosc = "PRZEPIS_WPROST"', 'pewnosc = "UTRWALONA_LINIA"'), ('ochrona = ""', 'ochrona = "Fikcyjna ochrona."'))
+    assert _bledy(_karta(tmp_path, tekst)) == ()
+
+
+def test_ryzykowna_z_ryzykiem_przechodzi(tmp_path: Path) -> None:
+    tekst = _zmien(('pewnosc = "PRZEPIS_WPROST"', 'pewnosc = "RYZYKOWNE"'), ('ryzyko = ""', 'ryzyko = "Fikcyjne ryzyko."'))
+    assert _bledy(_karta(tmp_path, tekst)) == ()
+
+
+def test_pewnosc_spoza_listy_to_karta_zepsuta(tmp_path: Path) -> None:
+    with pytest.raises(NieprawidloweDaneError, match="pewnosc") as info:
+        _karta(tmp_path, _zmien(('pewnosc = "PRZEPIS_WPROST"', 'pewnosc = "PEWNE"')))
+    assert info.value.kod == "sytuacje.karta_zepsuta"
+
+
+def test_brakujace_pole_to_karta_zepsuta(tmp_path: Path) -> None:
+    with pytest.raises(NieprawidloweDaneError, match="kiedy_do_doradcy") as info:
+        _karta(tmp_path, _zmien(('kiedy_do_doradcy = "Gdy pismo jest niejasne."\n', "")))
+    assert info.value.kod == "sytuacje.karta_zepsuta"
+
+
+def test_nieznane_pole_to_karta_zepsuta(tmp_path: Path) -> None:
+    tekst = _zmien(('kiedy_do_doradcy = "Gdy pismo jest niejasne."\n', 'kiedy_do_doradcy = "Gdy pismo jest niejasne."\nfoo = 1\n'))
+    with pytest.raises(NieprawidloweDaneError, match="foo") as info:
+        _karta(tmp_path, tekst)
+    assert info.value.kod == "sytuacje.karta_zepsuta"
+
+
+def test_forma_spoza_listy_to_karta_zepsuta(tmp_path: Path) -> None:
+    with pytest.raises(NieprawidloweDaneError, match="formy") as info:
+        _karta(tmp_path, _zmien(('formy = ["jdg_kpir"]', 'formy = ["xyz"]')))
+    assert info.value.kod == "sytuacje.karta_zepsuta"
+
+
+def test_zmieniony_skrot_wstrzymuje_tylko_wyjscie_z_ta_podstawa(tmp_path: Path) -> None:
+    wyjscie = _karta(tmp_path).wyjscia[0]
+    zmieniony = {"DU/2026/1#art. 9a ust. 1": "art. 9a ust. 2 (nowe brzmienie)", "DU/2026/1#art. 9a ust. 2": "art. 9a ust. 2"}
+    z_zmiana = dataclasses.replace(
+        wyjscie,
+        podstawy=(ks.PodstawaKarty(eli="DU/2026/1", jednostka="art. 9a ust. 1", cytat="Fikcyjny.", skrot="art. 9a ust. 1", wycinana=True),),
+    )
+    bez_zmiany = dataclasses.replace(
+        wyjscie,
+        podstawy=(ks.PodstawaKarty(eli="DU/2026/1", jednostka="art. 9a ust. 2", cytat="Fikcyjny.", skrot="art. 9a ust. 2", wycinana=True),),
+    )
+    assert ks.powod_wstrzymania(z_zmiana, date(2026, 12, 23), date(2026, 12, 28), zmieniony) == (
+        "Wstrzymane: zmienił się art. 9a ust. 1. Kartę sprawdzono 23.12.2026."
+    )
+    assert ks.powod_wstrzymania(bez_zmiany, date(2026, 12, 23), date(2026, 12, 28), zmieniony) is None
+
+
+def test_droga_poza_datami_obowiazywania_wstrzymuje(tmp_path: Path) -> None:
+    wyjscie = _karta(tmp_path).wyjscia[0]
+    od = dataclasses.replace(wyjscie, obowiazuje_od=date(2027, 1, 1))
+    do = dataclasses.replace(wyjscie, obowiazuje_do=date(2026, 12, 31))
+    assert ks.powod_wstrzymania(od, date(2026, 12, 23), date(2026, 12, 28), {}) == "Ta droga działa od 01.01.2027."
+    assert ks.powod_wstrzymania(do, date(2026, 12, 23), date(2027, 1, 5), {}) == "Ta droga działała do 31.12.2026."
+
+
+def test_minione_terminy_dostaja_dopisek() -> None:
+    tekst = "Złóż do 28.12.2026. Termin 21.12.2026. Od 1.01.2027 minimum to 4950 zł."
+    assert ks.opisz_miniete_terminy(tekst, date(2027, 1, 5)) == (
+        "Złóż do 28.12.2026 (ten termin minął). Termin 21.12.2026 (ten termin minął). Od 1.01.2027 minimum to 4950 zł."
+    )
+
+
+def test_termin_jeszcze_nieminiety_bez_dopisku() -> None:
+    tekst = "Złóż do 28.12.2026."
+    assert ks.opisz_miniete_terminy(tekst, date(2026, 12, 27)) == tekst
+
+
+def test_zastrzezenie_ma_stale_brzmienie() -> None:
+    assert ks.zastrzezenie(date(2026, 12, 23)) == (
+        "To pomocnicze wyliczenie, a nie porada podatkowa, prawna ani inwestycyjna. "
+        "Program pokazuje możliwości na podstawie danych z Twojej księgi i przepisów na dzień 23.12.2026. "
+        "Może nie znać całej sytuacji i może się mylić. Decyzję podejmujesz Ty. "
+        "W razie wątpliwości zapytaj doradcę podatkowego."
+    )
+
+
+def test_karta_brak_pliku_albo_szkic_to_brak_karty(katalog: Path) -> None:
+    (katalog / "T01.toml").write_text(BAZA.replace('stan = "do_pokazania"', 'stan = "szkic"'), encoding="utf-8")
+    with pytest.raises(PodatkiError, match="Nie ma karty T01 w tej wersji programu.") as info:
+        ks.karta("T01")
+    assert info.value.kod == "sytuacje.brak_karty"
+    with pytest.raises(PodatkiError, match="Nie ma karty NIEMA w tej wersji programu.") as info:
+        ks.karta("NIEMA")
+    assert info.value.kod == "sytuacje.brak_karty"
+
+
+def test_karta_gotowa_wraca_z_pliku(katalog: Path) -> None:
+    (katalog / "T01.toml").write_text(BAZA, encoding="utf-8")
+    assert ks.karta("T01").tytul == "Fikcyjna sytuacja testowa"
+
+
+def test_indeks_czyta_wpisy(katalog: Path) -> None:
+    wpis = {
+        "kod": "T01",
+        "tytul": "Fikcyjna sytuacja testowa",
+        "skrot_listy": "Testowa sytuacja",
+        "slowa": ["testowa"],
+        "formy": ["jdg_kpir"],
+        "vat": "kazdy",
+        "rodzaj": "termin",
+        "przykrywa": [],
+    }
+    (katalog / "indeks.json").write_text(json.dumps([wpis]), encoding="utf-8")
+    assert ks.indeks() == (
+        ks.WpisIndeksu(
+            kod="T01",
+            tytul="Fikcyjna sytuacja testowa",
+            skrot_listy="Testowa sytuacja",
+            slowa=("testowa",),
+            formy=("jdg_kpir",),
+            vat="kazdy",
+            rodzaj="termin",
+            przykrywa=(),
+        ),
+    )
+
+
+def test_indeks_zla_forma_to_blad(katalog: Path) -> None:
+    wpis = {"kod": "T01", "tytul": "x", "skrot_listy": "x", "slowa": [], "formy": ["xyz"], "vat": "kazdy", "rodzaj": "termin", "przykrywa": []}
+    (katalog / "indeks.json").write_text(json.dumps([wpis]), encoding="utf-8")
+    with pytest.raises(NieprawidloweDaneError, match="formy") as info:
+        ks.indeks()
+    assert info.value.kod == "sytuacje.indeks_zepsuty"
+
+
+def test_pliki_katalogu_karty_sa_czytelne() -> None:
+    assert isinstance(ks.indeks(), tuple)
