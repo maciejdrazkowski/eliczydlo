@@ -21,12 +21,13 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji
 from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU, TEKST_POTWIERDZENIA_INNEGO_KOSZTU
 from eliczydlo.klienci import polecenia
@@ -35,6 +36,7 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.wejscie import operacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -2508,6 +2510,125 @@ def test_naprawa_do_zera_wskazuje_reczny_wiersz_do_usuniecia(spolka) -> None:
     assert "pokaż podgląd jeszcze raz" in zdanie
     podglad = _podglad_naprawy(conn, srodek_id)
     assert podglad.naprawy and sum(o.nkup for o in podglad.naprawy) == 0
+
+
+# ---------------------------------------------------------------------
+# Nkup z limitu nieaktualny po zmianie stawki: dochód, ewidencja i zmiana stawki
+# ---------------------------------------------------------------------
+
+
+def _cfg_spolki_samochodu(tmp_path: Path) -> core_config.Konfiguracja:
+    """Konfiguracja spółki z o.o. dla `uslugi.kpir.zmien_stawke_roku`, która czyta z configu formę prawną."""
+    return core_config.Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa sp. z o.o.", "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": _START},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def _samochod_po_podwyzszeniu_na_28(conn: sqlite3.Connection, cfg: core_config.Konfiguracja) -> int:
+    """Samochód spalinowy 200 000 zł, 120 g/km (limit 100 000 zł), odpisy lutego i marca 2027 przy stawce 20 %.
+    Potem stawka podatkowa rośnie do 28 % (przypadek „intensywne”, współczynnik 1,4). Nkup na dekretach odpisów
+    został policzony od 20 %, więc jest nieaktualny i do naprawy."""
+    srodek_id = _samochod(conn, wartosc="200000", stawka="0.20", naped="spalinowy", co2=120)
+    _odpis_miesiaca(conn, srodek_id, "2027-02")
+    _odpis_miesiaca(conn, srodek_id, "2027-03")
+    uslugi_kpir.zmien_stawke_roku(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("podwyższenie stawki"),
+        srodek_trwaly_id=srodek_id,
+        rok=2027,
+        stawka=Decimal("0.28"),
+        podstawa="intensywne",
+        dzis=_DZIEN,
+    )
+    return srodek_id
+
+
+def test_ewidencja_odmawia_przy_nieaktualnym_nkup_i_po_naprawie_liczy(tmp_path, spolka) -> None:
+    # Samochód 240 000 zł, 120 g/km: limit 100 000 zł, rata 4 000 zł, udział 5/12, nkup z limitu 2 333,33 zł za luty.
+    # Obniżka stawki do 10 % zostawia ten nkup, a poprawny po obniżce to 2 000 zł × 7/12 = 1 166,67 zł.
+    # Koszt podatkowy miesiąca po naprawie: 4 000,00 − 2 000,00 − 1 166,67 = 833,33 zł.
+    conn, okres_id = spolka
+    cfg = _cfg_spolki_samochodu(tmp_path)
+    srodek_id = _samochod(conn, wartosc="240000", stawka="0.20", naped="spalinowy", co2=120)
+    _odpis_miesiaca(conn, srodek_id)
+    uslugi_kpir.zmien_stawke_roku(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("obniżka stawki"),
+        srodek_trwaly_id=srodek_id,
+        rok=2027,
+        stawka=Decimal("0.10"),
+        dzis=_DZIEN,
+    )
+    assert [n.kwota for n in _nkupy(conn, okres_id)] == [Decimal("2333.33")]
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+    assert blad.value.kod == "podatki.cit_nkup_limitu_nieaktualny"
+    assert "2027-02" in str(blad.value)
+    assert f"ksiegi amortyzacja limit-samochodu --srodek {srodek_id}" in str(blad.value)
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+    _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert [n.kwota for n in _nkupy(conn, okres_id)] == [Decimal("1166.67")]
+    uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=_KONIEC)
+
+
+def test_dochod_i_zaliczka_odmawiaja_przy_nieaktualnym_nkup_i_po_naprawie_licza(tmp_path, spolka) -> None:
+    # Po podwyższeniu do 28 % każdy z dwóch odpisów ma nkup 2 333,33 zł (4 666,67 × 1/2), a dochód narastająco do
+    # 31.03.2027 to −4 666,68 zł po naprawie.
+    conn, okres_id = spolka
+    cfg = _cfg_spolki_samochodu(tmp_path)
+    srodek_id = _samochod_po_podwyzszeniu_na_28(conn, cfg)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=date(2027, 3, 31))
+    assert blad.value.kod == "podatki.cit_nkup_limitu_nieaktualny"
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_nkup_limitu_nieaktualny"
+
+    podglad = _podglad_naprawy(conn, srodek_id)
+    _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert [n.kwota for n in _nkupy(conn, okres_id)] == [Decimal("2333.33"), Decimal("2333.33")]
+    dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=date(2027, 3, 31))
+    assert dochod.dochod == Decimal("-4666.68")
+
+
+def test_zmiana_stawki_odmawia_gdy_odpis_samochodu_jest_w_zamknietym_okresie(tmp_path, spolka, monkeypatch) -> None:
+    # Pieczęć zamknięcia ustawia się tu przez podmianę predykatu: mechanikę zamykania okresu pilnuje
+    # `test_ksiegi_zamkniecie`. Odpis za 2027 na dekrecie zamkniętego okresu niesie nkup, którego nie da się poprawić.
+    conn, _okres_id = spolka
+    cfg = _cfg_spolki_samochodu(tmp_path)
+    srodek_id = _samochod(conn, wartosc="240000", stawka="0.20", naped="spalinowy", co2=120)
+    _odpis_miesiaca(conn, srodek_id)
+    monkeypatch.setattr(ksiegi_zamkniecie, "czy_zamkniety", lambda _conn, _okres_id: True)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_kpir.zmien_stawke_roku(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("obniżka przy zamkniętym okresie"),
+            srodek_trwaly_id=srodek_id,
+            rok=2027,
+            stawka=Decimal("0.10"),
+            dzis=_DZIEN,
+        )
+    assert blad.value.kod == "podatki.zmiana_stawki_okres_zamkniety"
 
 
 def test_cli_srodki_trwale_odpis_wypisuje_ostrzezenie_dla_spolki(spolka, tmp_path, capsys) -> None:

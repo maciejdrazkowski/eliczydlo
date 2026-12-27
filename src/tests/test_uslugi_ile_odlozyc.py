@@ -67,6 +67,7 @@ from tests.conftest import (
     zasiej_zus_wlasciciela,
 )
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu, plik_xml_zakupu
+from tests.test_cit_samochod_limit import _cfg_spolki_samochodu, _samochod_po_podwyzszeniu_na_28
 from tests.test_ryczalt_kwartalne import _wpis as _wpis_ryczaltu
 from tests.test_vat_utrata_cd import _sprzedaz, cfg_conn  # noqa: F401 (fixture)
 from tests.pomocnicze_ile_odlozyc import (
@@ -1957,3 +1958,19 @@ def test_zakladka_platnosci_po_koncu_pokazuje_pit_i_vat_kwartalny_bez_zdrowotnej
     assert dane.zobowiazania[0].kwota_dec == Decimal("190.00")
     assert dane.zobowiazania[1].status == "Nie dotyczy"
     assert dane.zobowiazania[2].kwota_dec == Decimal("230.00")
+
+
+def test_zestawienie_spolki_z_nieaktualnym_nkup_limitu_pokazuje_powod_zamiast_wyjatku(tmp_path, spolka):
+    """Spółka z samochodem po podwyższeniu stawki do 28 % bez naprawy nkup z limitu (dwa odpisy z nkup policzonym od
+    20 %). Zestawienie roku nie wywraca się: CIT jest „nieznana” z poleceniem naprawy, a VAT zostaje z kwotą."""
+    katalog = tmp_path / "spolka"
+    cfg = _cfg_spolki(katalog)
+    _samochod_po_podwyzszeniu_na_28(spolka, _cfg_spolki_samochodu(katalog))
+    ustal_kartoteke_cit(spolka)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, spolka, 2027, dzisiaj=date(2027, 3, 25))
+
+    cit = dane.wiersze[3]
+    assert cit.nalezne.status == "nieznana"
+    assert "ksiegi amortyzacja limit-samochodu" in cit.nalezne.powod
+    assert dane.wiersze[0].nalezne.kwota is not None
