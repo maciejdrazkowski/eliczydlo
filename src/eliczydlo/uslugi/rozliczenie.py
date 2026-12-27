@@ -826,6 +826,96 @@ def _problemy_dokumenty(
 
     problemy.extend(_pominiete_faktury_zakupu(conn, okres))
     problemy.extend(_problemy_duplikatow(conn, okres))
+    problemy.extend(_problemy_rodzaju_ksef(conn, okres))
+    return problemy
+
+
+def _problemy_rodzaju_ksef(conn: sqlite3.Connection, okres: str) -> list[Problem]:
+    """Korekty i zaliczki zakupu z KSeF zaksięgowane, zanim program poznał ich rodzaj (migracja 0487).
+
+    Wiersz dziennika `ksef_rodzaj_poprawiony` wskazuje, gdzie zapis poszedł: wpis KPiR albo dekret. Korekta w KPiR
+    wchodzi jak zwykły zakup, a zaliczka w koszcie to dekret na koszt. Problem zostaje, dopóki ten zapis jest w księdze,
+    i znika sam po stornie dekretu albo po odpięciu wpisu KPiR. Czysty odczyt."""
+    problemy: list[Problem] = []
+    korekty_kpir = conn.execute(
+        """
+        SELECT f.numer_faktury
+          FROM dziennik_zdarzen AS z
+          JOIN faktura_zakupu AS f ON f.id = z.encja_id
+          JOIN kpir_wpis AS w ON w.id = json_extract(z.dane_po, '$.kpir_wpis_id')
+         WHERE z.operacja = 'ksef_rodzaj_poprawiony' AND z.encja = 'faktura_zakupu'
+           AND w.zrodlo_typ = 'faktura_zakupu' AND w.zrodlo_id = f.id AND w.miesiac = ?
+           AND f.rodzaj_faktury IN ('KOR', 'KOR_ZAL', 'KOR_ROZ')
+         ORDER BY z.id
+        """,
+        (okres,),
+    ).fetchall()
+    for (numer,) in korekty_kpir:
+        problemy.append(
+            Problem(
+                kod="zakup_korekta_zly_rodzaj",
+                krok=1,
+                priorytet="Wysoki",
+                numer_dokumentu=numer,
+                opis=(
+                    f"Korekta zakupu {numer} została zaksięgowana jak zwykła faktura, bo program źle odczytał "
+                    "jej rodzaj z KSeF."
+                ),
+                etykieta_akcji="Sprawdź",
+                cel_nawigacji="Faktury zakupu",
+                blokuje_zamkniecie=False,
+                blokuje_wysylke=False,
+                obchodzalna=False,
+                rozwiazanie=(
+                    "Sprawdź przyczynę korekty. Błąd rachunkowy należy do miesiąca faktury pierwotnej. Przy innej "
+                    "przyczynie część korekty ponad koszty miesiąca jest przychodem (art. 22 ust. 7d ustawy o PIT).\n"
+                    "VAT jest poprawny."
+                ),
+            )
+        )
+
+    zaliczki_w_koszcie = conn.execute(
+        """
+        SELECT f.id, f.numer_faktury, f.rodzaj_faktury, d.id
+          FROM dziennik_zdarzen AS z
+          JOIN faktura_zakupu AS f ON f.id = z.encja_id
+          JOIN dekret AS d ON d.id = json_extract(z.dane_po, '$.dekret_id')
+         WHERE z.operacja = 'ksef_rodzaj_poprawiony' AND z.encja = 'faktura_zakupu'
+           AND d.status = 'zatwierdzony' AND substr(d.data_operacji, 1, 7) = ?
+           AND f.rodzaj_faktury IN ('ZAL', 'KOR_ZAL')
+         ORDER BY z.id
+        """,
+        (okres,),
+    ).fetchall()
+    for faktura_id, numer, rodzaj, dekret_id in zaliczki_w_koszcie:
+        storno = (
+            f"Stornuj dekret: `ksiegi dekret storno --dekret {dekret_id} --data-ksiegowania RRRR-MM-DD "
+            "--opis \"zaliczka w koszcie\"`. Potem zadekretuj fakturę ponownie z tym samym odliczeniem VAT: "
+            f"`ksiegi dekret zakup --faktura-id {faktura_id} --konto-zaliczek KONTO --termin RRRR-MM-DD "
+            "--odliczenie pelne|czesciowe|brak --srodek-trwaly tak|nie`. Zapłaconą fakturę odblokuje wcześniejsze "
+            "storno dekretu zapłaty. Jeśli faktura końcowa jest już w księgach, stornuj ją przed zaliczką, a po "
+            f"zaliczce zadekretuj ją z `--zaliczka {faktura_id}`."
+        )
+        rozwiazanie = (
+            storno
+            if rodzaj == "ZAL"
+            else f"{storno}\n{uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura_id)}"
+        )
+        problemy.append(
+            Problem(
+                kod="zakup_zaliczka_w_koszcie",
+                krok=1,
+                priorytet="Wysoki",
+                numer_dokumentu=numer,
+                opis=f"Faktura {numer} dotyczy zaliczki, a stoi w kosztach (dekret {dekret_id}).",
+                etykieta_akcji="Popraw",
+                cel_nawigacji="Faktury zakupu",
+                blokuje_zamkniecie=True,
+                blokuje_wysylke=False,
+                obchodzalna=True,
+                rozwiazanie=rozwiazanie,
+            )
+        )
     return problemy
 
 

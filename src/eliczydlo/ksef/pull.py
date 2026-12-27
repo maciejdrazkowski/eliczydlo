@@ -289,6 +289,24 @@ def _sciezka_xml(cfg: Konfiguracja, meta: dict) -> Path:
 
 _GROSZ = Decimal("0.01")
 
+#: Rodzaj faktury z KSeF (`invoiceType` z metadanych) w pisowni, którą czyta program. Pierwsze siedem ma odpowiednik
+#: w `TRodzajFaktury` schematu FA(3). PEF i RR mają inny schemat, więc nie przechodzą walidacji FA(3) i zostają
+#: w kwarantannie, a księgowania odmawia `wymagaj_xsd_zakupu`.
+_RODZAJ_Z_KSEF: dict[str, str] = {
+    "Vat": "VAT",
+    "Kor": "KOR",
+    "Zal": "ZAL",
+    "Roz": "ROZ",
+    "Upr": "UPR",
+    "KorZal": "KOR_ZAL",
+    "KorRoz": "KOR_ROZ",
+    "VatPef": "VatPef",
+    "VatPefSp": "VatPefSp",
+    "KorPef": "KorPef",
+    "VatRr": "VatRr",
+    "KorVatRr": "KorVatRr",
+}
+
 
 def _kwota_z_json(wartosc: float) -> str:
     """Zamienia kwotę zwróconą przez API KSeF (JSON -> `float` w
@@ -539,7 +557,7 @@ def _wstaw_fakture(
             _kwota_z_json(meta["grossAmount"]),
             meta["currency"],
             meta.get("invoicingMode"),
-            meta.get("invoiceType"),
+            _RODZAJ_Z_KSEF[meta["invoiceType"]],
             str(sciezka_xml),
             hash_naglowek,
             hash_zgodny,
@@ -763,6 +781,17 @@ def pull(
                     nr_ksef = meta["ksefNumber"]
                     if _juz_pobrana(conn, nr_ksef):
                         wynik.juz_znane_pominiete += 1
+                        continue
+                    if meta.get("invoiceType") not in _RODZAJ_Z_KSEF:
+                        # Rodzaju spoza słownika nie da się zapisać w pisowni programu, więc faktura nie wchodzi do bazy
+                        # i nie idzie do kwarantanny. XML się nie pobiera, a punkt ciągłości stoi przed jej datą utrwalenia.
+                        wynik.konflikty_rejestru.append(
+                            f"{nr_ksef}: KSeF podał nieznany rodzaj faktury {meta.get('invoiceType')!r}; "
+                            "faktura nie trafiła do bazy. Zaktualizuj program i pobierz ponownie."
+                        )
+                        wstrzymana = _data_trwalego_zapisu(meta)
+                        if najwczesniejsza_wstrzymana is None or wstrzymana < najwczesniejsza_wstrzymana:
+                            najwczesniejsza_wstrzymana = wstrzymana
                         continue
 
                     # Pobranie i walidacja POZA transakcją — trzymanie

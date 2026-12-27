@@ -308,6 +308,7 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   obecna w bazie nie jest pobierana ponownie, poza wierszem z niezgodnym skrótem (patrz „Naprawa wiersza”).
 - **Kwarantanna**: faktura niezgodna z XSD FA(3) jest mimo to zapisana (oryginał = dowód) i oznaczona
   `status_walidacji_xsd='blad'` z listą błędów — nie przerywa reszty pull-a.
+- **Rodzaj faktury**: rodzaj zapisuje się w pisowni schematu FA(3) (`Kor` jako `KOR`, `KorZal` jako `KOR_ZAL`), a nieznany rodzaj zatrzymuje fakturę i punkt pobierania.
 - **Niezgodny skrót**: faktura, której bajty nie zgadzają się z własnym skrótem SHA-256 z nagłówka KSeF
   (`x-ms-meta-hash`), NIE trafia do `faktura_zakupu` ani do kwarantanny XSD. Bajty zostają na dysku jako
   dowód w `20_BIEZACE/{rok}/koszty/skrot-niezgodny/{nr_ksef}-{skrót bajtów}.xml` (nazwa niesie skrót,
