@@ -473,8 +473,9 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    # Złoty zbiór ma 138 zapisów: 137 z tabeli okna i sprawdzenie identyfikatorów zbiorczych po pobraniu.
-    assert len(ZAPISY_OKNA) == 138
+    # Złoty zbiór ma 139 zapisów: 137 z tabeli okna, sprawdzenie identyfikatorów zbiorczych po pobraniu
+    # i `uzupelnij_numer_dokumentu` (przycisk „Uzupełnij numer…” w oknie dokumentów leżących).
+    assert len(ZAPISY_OKNA) == 139
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
