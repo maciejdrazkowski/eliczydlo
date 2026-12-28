@@ -40,7 +40,8 @@ _POL_DEKLARACJA = "oss_deklaracja"
 _POL_ZLOZENIE = "oss_zlozenie"
 _POL_IOSS_STAN = "ioss_stan"
 _POL_IOSS_ZGLOSZENIE = "ioss_zgloszenie"
-_POL_IOSS_KONIEC = "ioss_koniec"
+_POL_IOSS_KONIEC_ZAPIS = "ioss_koniec_zapis"
+_POL_IOSS_KONIEC_COFNIJ = "ioss_koniec_cofnij"
 _POL_IOSS_DEKLARACJA = "ioss_deklaracja"
 _POL_IOSS_EWIDENCJA = "ioss_ewidencja"
 _POL_IOSS_ZLOZENIE = "ioss_zlozenie"
@@ -456,7 +457,8 @@ class EkranOss(QWidget):
             _POL_ZLOZENIE,
             _POL_IOSS_STAN,
             _POL_IOSS_ZGLOSZENIE,
-            _POL_IOSS_KONIEC,
+            _POL_IOSS_KONIEC_ZAPIS,
+            _POL_IOSS_KONIEC_COFNIJ,
             _POL_IOSS_DEKLARACJA,
             _POL_IOSS_EWIDENCJA,
             _POL_IOSS_ZLOZENIE,
@@ -682,9 +684,10 @@ class EkranOss(QWidget):
         if potwierdzenie != QMessageBox.StandardButton.Yes:
             return
         self._ustaw_zajety(True)
+        self._dzien_konca_w_toku = dzien
         self._kontekst.wyslij(
             self._watek,
-            _POL_IOSS_KONIEC,
+            _POL_IOSS_KONIEC_ZAPIS,
             polecenia.zapisz_date_zakonczenia_ioss,
             data_zakonczenia=dzien,
             opis="Koniec identyfikacji IOSS",
@@ -702,7 +705,7 @@ class EkranOss(QWidget):
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
-            _POL_IOSS_KONIEC,
+            _POL_IOSS_KONIEC_COFNIJ,
             polecenia.cofnij_date_zakonczenia_ioss,
             opis="Cofnięcie końca identyfikacji IOSS",
         )
@@ -893,6 +896,10 @@ class EkranOss(QWidget):
             self._wynik.setPlainText("Brak sprzedaży IOSS potwierdzony.")
         elif id_polecenia == _POL_IOSS_BRAK_COFNIECIE:
             self._wynik.setPlainText("Potwierdzenie braku sprzedaży IOSS cofnięte.")
+        elif id_polecenia == _POL_IOSS_KONIEC_ZAPIS:
+            self._wynik.setPlainText(f"Koniec identyfikacji IOSS zapisany: {self._dzien_konca_w_toku.isoformat()}.")
+        elif id_polecenia == _POL_IOSS_KONIEC_COFNIJ:
+            self._wynik.setPlainText("Koniec identyfikacji IOSS cofnięty: identyfikacja trwa.")
         elif id_polecenia == _POL_REJESTRACJA:
             # Zgoda na zamknięty okres dotyczy jednego zapisu: po udanym zapisie pole się odznacza, więc następny zapis
             # bez zgody dostaje odmowę z listą wierszy.
@@ -930,6 +937,8 @@ class EkranOss(QWidget):
         self._wynik.setPlainText("")
 
     def _ustaw_zajety(self, zajety: bool) -> None:
+        self._przycisk_ioss_koniec.setEnabled(not zajety)
+        self._przycisk_ioss_koniec_cofnij.setEnabled(not zajety)
         self._przycisk_stan.setEnabled(not zajety)
         self._przycisk_rejestracja.setEnabled(not zajety)
         self._przycisk_korekta.setEnabled(not zajety)
