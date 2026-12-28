@@ -1019,9 +1019,10 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_RR_ROZLICZ_KOREKTE:
             self._ustaw_zajety(False)
             assert isinstance(wynik, WynikRozliczeniaKorektyRR)
-            QMessageBox.information(
-                self, "Korekta rozliczona", f"Rozliczono korektę VAT RR {wynik.numer}: {wynik.powod}."
-            )
+            komunikat = f"Rozliczono korektę VAT RR {wynik.numer}: {wynik.powod}."
+            if wynik.korekta_jpk is not None:
+                komunikat += f" {wynik.korekta_jpk}"
+            QMessageBox.information(self, "Korekta rozliczona", komunikat)
             self.odswiez()
         elif id_polecenia == _POL_RR_PDF:
             self._ustaw_zajety(False)

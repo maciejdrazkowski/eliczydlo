@@ -42,6 +42,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.kpir import wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.prawo_odliczenia import data_zaplaty_nie_z_przyszlosci
+from eliczydlo.uslugi.rejestr_vat import _KOREKTA_JPK
 from eliczydlo.uslugi.wejscie import operacja
 
 _DZIESIETNA = re.compile(r"^\d+(?:[.,]\d+)?$")
@@ -1150,6 +1151,8 @@ class WynikRozliczeniaKorektyRR:
     #: Dopłata bez odliczenia idzie w koszt KPiR (art. 23 ust. 1 pkt 43 lit. a PIT); przy prawie `None`.
     kpir_wpis_id: int | None
     eksport: list[Path]
+    #: Zdanie o korekcie ewidencji, gdy wiersz rejestru wchodzi w okres ze złożonym JPK; inaczej `None`.
+    korekta_jpk: str | None = None
 
 
 def rozlicz_korekte(
@@ -1338,6 +1341,7 @@ def rozlicz_korekte(
     if zwrot_wzrasta and (not decyzja.ma_prawo or prawo_pierwotnej == 0):
         _wymagaj_miesiaca_kpir(conn, data_kpir, "dopłaty", wyjscie=_WYJSCIE_DOPLATA_ZAMKNIETY_MIESIAC)
     eksport: list[Path] = []
+    korekta_jpk: str | None = None
     with operacja(conn, kontekst), transakcja(conn):
         wymagaj_przed_zakonczeniem(cfg, conn, data_przeplywu)
         kpir_wpis_id: int | None = None
@@ -1459,6 +1463,8 @@ def rozlicz_korekte(
                 (data_przeplywu.isoformat(), 1 if decyzja.ma_prawo else 0, rachunek_wpis, dokument, decyzja.powod, id_korekty),
             )
         conn.execute("UPDATE faktura_rr SET rozliczenie_zakup_id = ? WHERE id = ?", (fz_korekty_id, korekta_id))
+        if prawo != "brak" and rv_model.okres_zamkniety_jpk(conn, okres_vat):
+            korekta_jpk = _KOREKTA_JPK
         dziennik.zapisz(
             conn,
             operacja="rr_rozliczenie_korekty",
@@ -1487,6 +1493,7 @@ def rozlicz_korekte(
         rejestr_zakup_id=rejestr_id,
         kpir_wpis_id=kpir_wpis_id,
         eksport=eksport,
+        korekta_jpk=korekta_jpk,
     )
 
 
