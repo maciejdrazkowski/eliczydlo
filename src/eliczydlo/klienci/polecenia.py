@@ -270,6 +270,7 @@ from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.podatki.wspolnik import OkresWspolnika
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
@@ -487,12 +488,12 @@ def eksportuj_rejestr_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rodzaj: str, rok: int
 ) -> Path | None:
     """Plik rejestru VAT sprzedaży albo zakupu za `rok` (`rejestr-vat eksportuj-sprzedaz|zakup`).
-    Usługa regeneruje pliki wszystkich lat, więc tu wybieramy plik roku; `None`, gdy rejestr roku jest pusty.
+    Usługa pisze tylko plik tego roku, więc otwarty plik innego roku nie przerywa eksportu; `None`, gdy rejestr roku jest pusty.
     Inny `rodzaj` to odmowa: rejestr nie ma trzeciego rodzaju."""
     if rodzaj == "sprzedaz":
-        pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+        pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn, rok)
     elif rodzaj == "zakup":
-        pliki = uslugi_rejestr_vat.eksportuj_zakup(cfg, conn)
+        pliki = uslugi_rejestr_vat.eksportuj_zakup(cfg, conn, rok)
     else:
         raise NieprawidloweDaneError(f"Rejestr VAT {rodzaj!r}: wybierz sprzedaż albo zakup.", kod="rejestr_vat.rodzaj")
     nazwa = f"rejestr-vat-{rodzaj}-{rok}.csv"
@@ -500,10 +501,10 @@ def eksportuj_rejestr_vat(
 
 
 def eksportuj_wyciagi(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int) -> Path | None:
-    """Plik `wyciagi-{rok}.csv` z pozycjami wyciągów (`bank eksportuj`). Usługa regeneruje wszystkie lata,
-    więc plik roku wybiera adapter; `None`, gdy wyciągi roku nie mają pozycji."""
+    """Plik `wyciagi-{rok}.csv` z pozycjami wyciągów (`bank eksportuj`). Usługa pisze tylko lata podane w zbiorze,
+    więc inny rok nie przerywa eksportu; `None`, gdy wyciągi roku nie mają pozycji."""
     nazwa = f"wyciagi-{rok}.csv"
-    return next((p for p in uslugi_bank.eksportuj_wyciagi(cfg, conn) if p.name == nazwa), None)
+    return next((p for p in uslugi_bank.eksportuj_wyciagi(cfg, conn, lata={rok}) if p.name == nazwa), None)
 
 
 # --- Faktury sprzedaży ---
@@ -2705,7 +2706,7 @@ def zaksieguj_fakture_zakupu(
     *,
     kontekst: Kontekst,
     miesiac: str,
-    kolumna_kosztu: str = "15",
+    kolumna_kosztu: str,
     odliczenie: PrawoDoOdliczenia | None = None,
     # `Decimal` gotowy z wyniku usługi (ekran go nie liczy); typ tylko
     # w adnotacji — patrz blok `TYPE_CHECKING` na górze modułu.
@@ -3687,7 +3688,7 @@ def zaksieguj_odpis(
     skutkach księgowych: w KPiR wpis w kolumnie 15
     (`uslugi.kpir.zaksieguj_odpis_i_eksportuj`), w księgach rachunkowych
     dekret Wn 400 / Ma 070 albo 075
-    (`uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny`). Wcześniej
+    (`uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj`). Wcześniej
     adapter wołał BEZWARUNKOWO gałąź KPiR-ową, więc przycisk „Zaksięguj
     odpis" na ekranie spółki dopisywał jej wiersz do `kpir_wpis` — to
     jest cała i cały powód tego rozgałęzienia.
@@ -3698,7 +3699,8 @@ def zaksieguj_odpis(
     `forma_prawna` ma zachować się tak, jak zachowywała się wcześniej,
     a nie odmówić."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        return uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj(
+            cfg,
             conn,
             kontekst=kontekst,
             srodek_trwaly_id=srodek_trwaly_id,
@@ -3922,6 +3924,45 @@ def usun_wplate(
 ) -> str | None:
     """Usunięcie wpłaty: CLI, okno i strona wołają tę samą funkcję. Zwraca zdanie o nkup, jeśli usunięcie je ma."""
     return uslugi_podatki.usun_wplate(cfg, conn, id_wplaty, kontekst=kontekst)
+
+
+def zapisz_zwrot_nadplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    okres: str,
+    data_tekst: str,
+    kwota_tekst: str,
+    sposob: str,
+    kontekst: Kontekst,
+) -> str:
+    """Odnotowanie zwrotu nadpłaty VAT: CLI, okno i strona wołają tę samą funkcję z `uslugi.nadplaty`.
+    Zwraca zdanie po zapisie, to samo na każdym wejściu."""
+    komunikat = uslugi_nadplaty.odnotuj_zwrot_z_napisow(
+        conn,
+        kontekst,
+        rodzaj=rodzaj,
+        okres=okres,
+        data_tekst=data_tekst,
+        kwota_tekst=kwota_tekst,
+        sposob=sposob,
+    )
+    return uslugi_nadplaty.opis_zapisu_zwrotu(rodzaj, okres, sposob, komunikat)
+
+
+def usun_zwrot_nadplaty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_zwrotu: int, kontekst: Kontekst
+) -> str:
+    """Usunięcie odnotowanego zwrotu nadpłaty: CLI, okno i strona wołają tę samą funkcję i dostają to samo zdanie."""
+    return uslugi_nadplaty.usun_zwrot(conn, kontekst, id_zwrotu=id_zwrotu)
+
+
+def lista_zwrotow_nadplat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_nadplaty.ZwrotNadplaty, ...]:
+    """Odnotowane zwroty nadpłat VAT, po dacie: CLI, okno i strona czytają tę samą listę."""
+    return tuple(uslugi_nadplaty.lista_zwrotow(conn))
 
 
 def przeklasyfikuj_zaliczke_na_ryczalt(
@@ -6590,6 +6631,15 @@ def pobierz_stan_kopii(
     return uslugi_backup.stan_kopii(cfg, conn)
 
 
+def ponow_zalegle_pliki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    # Przycisk „Zapisz zaległe pliki” w oknie i na stronie: ta sama usługa co `plik ponow`.
+    # Zwraca ścieżki zapisanych plików i komunikaty tych, które znów nie wyszły na dysk.
+    zapisane, bledy = uslugi_eksport.ponow_oczekujace_plikow(conn)
+    return tuple(str(sciezka) for sciezka in zapisane), tuple(str(blad) for blad in bledy)
+
+
 def zrob_kopie_zapasowa(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[ZrzutLokalny, tuple[str, ...]]:
@@ -7933,10 +7983,10 @@ def ustaw_zwolnienie_art21_umowy(
     data_tekst: str | None = None,
     rok_od_tekst: str | None = None,
     dzieci_tekst: str | None = None,
-) -> None:
+) -> uslugi_place.WynikZmiany:
     """„Zwolnienie z art. 21 pkt 152–154”: rodzaj i data oświadczenia pracownika w umowie.
-    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa."""
-    uslugi_place.ustaw_zwolnienie_art21(
+    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa; `uwagi` niesie ostrzeżenia bez odmowy."""
+    return uslugi_place.ustaw_zwolnienie_art21(
         cfg,
         conn,
         kontekst=kontekst,
@@ -11318,7 +11368,8 @@ def wprowadz_bilans_otwarcia(
 
     Pusty opis to opis z usługi („Bilans otwarcia”), a nie wartość wpisana za jednostkę.
     Okres musi być pierwszym okresem spółki; inny odmawia usługa."""
-    return uslugi_ksiegi.wprowadz_bilans_otwarcia(
+    return uslugi_ksiegi.wprowadz_bilans_otwarcia_i_eksportuj(
+        cfg,
         conn,
         kontekst=kontekst,
         okres_id=_liczba_ksiegi(okres_id_tekst, "okres"),
@@ -11553,6 +11604,8 @@ class ObrotyISalda:
     zgadza_sie: bool
     #: Okres, którego dotyczy zestawienie; `None`, gdy okresu nie ma.
     okres_id: int | None
+    #: `ZestawienieObrotowISald.ostrzezenie` bez zmian: ekran i strona pokazują ten sam tekst co CLI.
+    ostrzezenie: str | None = None
 
 
 def zapisz_zestawienie_obrotow_csv(
@@ -11654,6 +11707,7 @@ def pobierz_obroty_i_salda(
         sumy=sumy,
         zgadza_sie=zestawienie.zgadza_sie,
         okres_id=okres.id,
+        ostrzezenie=zestawienie.ostrzezenie,
     )
 
 
@@ -12119,6 +12173,8 @@ class DaneZaliczkiCit:
     wynik_rachunkowy: str
     suma_korekt: str
     dochod: str
+    #: Strata z lat ubiegłych odliczona w roku okresu, przed podstawą.
+    odliczona_strata: str
     podstawa: str
     podatek_narastajaco: str
     zaplacono: str
@@ -12357,7 +12413,7 @@ def usun_roznice_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, roznica_id: int
 ) -> None:
     """Usunięcie wpisu ewidencji różnic: CLI `cit roznica usun`, okno i strona wołają tę samą
-    funkcję. Wolno bez storna, bo ewidencja to rejestr pomocniczy; po zamknięciu okresu usługa odmawia."""
+    funkcję. Wolno bez storna, bo ewidencja to rejestr pomocniczy; po złożeniu CIT-8 za rok okresu usługa odmawia."""
     uslugi_cit.usun_roznice(conn, kontekst=kontekst, roznica_id=roznica_id)
 
 
@@ -12424,6 +12480,7 @@ def policz_zaliczke_cit(
         wynik_rachunkowy=formatuj_kwote(wynik.dochod.wynik_rachunkowy),
         suma_korekt=formatuj_kwote(wynik.dochod.suma_korekt),
         dochod=formatuj_kwote(wynik.dochod.dochod),
+        odliczona_strata=formatuj_kwote(wynik.odliczenie_straty),
         podstawa=formatuj_kwote(wynik.podstawa),
         podatek_narastajaco=formatuj_kwote(wynik.podatek_narastajaco),
         zaplacono=formatuj_kwote(wynik.zaplacono),
@@ -13260,8 +13317,9 @@ def dodaj_obnizenie_zobowiazania_vat(
     zrodlo_stopy: str,
     w_calosci_z_rachunku_vat: bool,
     kontekst: Kontekst,
-) -> int:
-    """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1)."""
+) -> uslugi_rachunek_vat.WynikObnizenia:
+    """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1). Wynik niesie
+    numer wpisu i uwagę o korekcie, gdy JPK za okres jest już przyjęty."""
     return uslugi_rachunek_vat.dodaj_obnizenie(
         cfg,
         conn,
@@ -13281,10 +13339,10 @@ def usun_obnizenie_zobowiazania_vat(
     *,
     obnizenie_id: int,
     kontekst: Kontekst,
-) -> None:
+) -> str:
     """Usuwa wpis obniżenia z art. 108d (pomyłka w okresie, stopie albo kwocie). Ta sama usługa co
-    `podatki rachunek-vat obnizenie-usun`; dawna treść zostaje w dzienniku."""
-    uslugi_rachunek_vat.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=obnizenie_id)
+    `podatki rachunek-vat obnizenie-usun`; dawna treść zostaje w dzienniku. Zwraca uwagę o korekcie albo pusty napis."""
+    return uslugi_rachunek_vat.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=obnizenie_id)
 
 
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:

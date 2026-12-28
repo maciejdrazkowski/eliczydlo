@@ -40,6 +40,7 @@ from cryptography.hazmat.primitives.asymmetric.dsa import DSAPrivateKey
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from cryptography.hazmat.primitives.serialization import (
+    BestAvailableEncryption,
     Encoding,
     NoEncryption,
     PrivateFormat,
@@ -266,11 +267,15 @@ def _haslo_p12(cfg: Konfiguracja, srodowisko: str) -> tuple[bytes | None, str | 
     haslo = sekcja.get(f"haslo_p12_{srodowisko}")
     if not haslo:
         return None, None
-    ostrzezenie = (
-        f"hasło do ksef-{srodowisko}.p12 leży w {plik} jawnym tekstem. "
-        "Zaszyfruj je poleceniem `eliczydlo sekrety zaszyfruj-haslo-p12` "
-        "i usuń jawny wpis."
-    )
+    if srodowisko == "demo":
+        # Na demo bez rady o szyfrowaniu: polecenie `sekrety zaszyfruj-haslo-p12` przyjmuje tylko test i prod.
+        ostrzezenie = f"hasoło do ksef-{srodowisko}.p12 leży w {plik} jawnym tekstem."
+    else:
+        ostrzezenie = (
+            f"hasoło do ksef-{srodowisko}.p12 leży w {plik} jawnym tekstem. "
+            "Zaszyfruj je poleceniem `eliczydlo sekrety zaszyfruj-haslo-p12` "
+            "i usuń jawny wpis."
+        )
     return str(haslo).encode("utf-8"), ostrzezenie
 
 
@@ -566,16 +571,16 @@ def wczytaj_klucz_pem(sciezka: Path) -> KluczPodpisu:
 
 
 def zapisz_p12_ksef(
-    cfg: Konfiguracja, nazwa: str, *, cert_der: bytes, klucz: KluczPodpisu
+    cfg: Konfiguracja, nazwa: str, *, cert_der: bytes, klucz: KluczPodpisu, srodowisko: str
 ) -> tuple[str, ...]:
     """Zapis pary certyfikat+klucz jako `nazwa` (np. `ksef-demo.p12`) w
     katalogu sekretów — droga, którą wniosek certyfikacyjny z
     `ksef.certyfikaty` dostarcza plik wymagany przez `ksef.auth`.
 
-    Bez hasła (pozycja `haslo_p12_*` w `secrets.toml` jest opcjonalna i
-    czytnik przyjmuje plik bez szyfrowania): barierą jest katalog sekretów
-    poza repozytorium i prawa 0600, a hasło trzymane obok pliku nie
-    podnosi tej bariery.
+    Gdy plik już leży w katalogu (odnowienie), nowy szyfruje się hasłem, które zwraca
+    `_haslo_p12` dla `srodowisko` — tym samym, którym czyta go `wczytaj_certyfikat_ksef`. Bez hasła
+    w `secrets.toml` i przy pierwszym zapisie plik idzie bez szyfrowania (pozycja `haslo_p12_*` jest
+    opcjonalna). Barierą jest katalog sekretów poza repozytorium i prawa 0600.
 
     Plik .p12 jest materiałem PROGRAMU, więc program go zapisuje — w
     odróżnieniu od `secrets.toml`, który bywa edytowany ręcznie i zawiera
@@ -592,10 +597,12 @@ def zapisz_p12_ksef(
     cert = load_der_x509_certificate(cert_der)
     plik = sciezka_sekretu(cfg, nazwa)
     plik.parent.mkdir(parents=True, exist_ok=True)
+    haslo = _haslo_p12(cfg, srodowisko)[0] if plik.exists() else None
+    szyfrowanie = BestAvailableEncryption(haslo) if haslo else NoEncryption()
     zapisz_atomowo(
         plik,
         pkcs12.serialize_key_and_certificates(
-            nazwa.encode("utf-8"), klucz, cert, None, NoEncryption()
+            nazwa.encode("utf-8"), klucz, cert, None, szyfrowanie
         ),
         tryb=0o600,
     )

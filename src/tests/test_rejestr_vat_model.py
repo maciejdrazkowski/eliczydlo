@@ -1080,3 +1080,18 @@ def test_zasilanie_utrwala_date_wykonania_z_xml_przed_zapisem(conn):
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_data_wykonania_z_xml'"
     ).fetchone()[0] == 1
+
+
+def test_kwota_wiersza_zwyklej_faktury_zakupu_pyta_baze_najwyzej_dwa_razy(conn):
+    # Zwykła faktura zakupu, brutto 1000,00 + 230,00 = 1230,00 zł. Bez VAT RR wynik to brutto z wiersza faktury.
+    # Zapytań ma być najwyżej dwa: jedno o VAT RR i jedno o brutto. Kod sprzed poprawki pyta o VAT RR dwa razy.
+    faktura = _dodaj_fakture_zakupu(conn)
+    zapytania: list[str] = []
+    conn.set_trace_callback(zapytania.append)
+    try:
+        kwota = rv.kwota_wiersza_zakupu(conn, faktura)
+    finally:
+        conn.set_trace_callback(None)
+
+    assert kwota == Decimal("1230.00")
+    assert len(zapytania) <= 2
