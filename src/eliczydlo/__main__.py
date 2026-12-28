@@ -10933,7 +10933,7 @@ def _polecenie_zus_potwierdz_brak_wyplat(args: argparse.Namespace) -> int:
         conn.close()
     print(
         f"Za {args.okres} zapisano w dzienniku, że nie było wypłat. Teraz `zus dra-rca-kedu --okres {args.okres}` "
-        "złoży DRA."
+        "zapisze plik DRA, zaimportuj go w ePłatniku i wyślij."
     )
     return 0
 
