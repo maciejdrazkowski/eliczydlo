@@ -708,3 +708,26 @@ def sprawdz_limit_opieki(dni_w_roku: dict[str, int], *, rok: int) -> None:
             f"wyszłoby {razem} dni.",
             kod="place.limit_opieki",
         )
+
+KODY_ZASILKU_ZUS = ("311", "312", "313", "314", "319", "327")
+
+#: Urlopy z art. 22 ust. 2 ustawy Prawo przedsiębiorców, po których przedsiębiorca zatrudniający
+#: wyłącznie pracowników na takim urlopie może zawiesić działalność. Klucz wpisuje się w CLI i w oknie.
+URLOPY_ART_22 = {
+    "macierzynski": "urlop macierzyński",
+    "na_warunkach_macierzynskiego": "urlop na warunkach urlopu macierzyńskiego",
+    "uzupelniajacy_macierzynski": "uzupełniający urlop macierzyński",
+    "wychowawczy": "urlop wychowawczy",
+    "opiekunczy": "urlop opiekuńczy",
+    "rodzicielski": "urlop rodzicielski, gdy pracownik nie łączy go z pracą u tego pracodawcy",
+}
+
+#: Warunek z art. 22 ust. 2 ustawy Prawo przedsiębiorców w jednym miejscu: pomoc CLI, odmowa, okno i strona
+#: biorą tekst stąd. Rodzaj `rodzicielski` to oświadczenie, a zasiłek 319 z wymiarem pracy powyżej 0 blokuje.
+WARUNEK_ART_22 = (
+    "Przedsiębiorca zatrudniający wyłącznie pracowników na urlopie może zawiesić działalność, gdy żaden z nich "
+    "nie łączy urlopu rodzicielskiego z pracą u tego pracodawcy. Dla każdego pracownika w okresie podaj numer "
+    "umowy i rodzaj urlopu. Rodzaj „rodzicielski” to oświadczenie, że pracownik nie łączy go z pracą u tego "
+    "pracodawcy; program zapisze je w dzienniku. Zasiłek 319 (urlop rodzicielski) z wymiarem pracy powyżej 0, "
+    "obejmujący początek zawieszenia, blokuje zawieszenie."
+)
