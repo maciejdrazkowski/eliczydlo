@@ -125,13 +125,14 @@ def test_strona_pokazuje_informacje_i_pusty_rok_z_wyjasnieniem(klient, konto, cs
 
 
 def test_domyslny_rok_to_poprzedni_bo_informacje_dotycza_roku_minionego(
-    klient, konto, csrf_sesji, ustawienia, monkeypatch
+    klient, konto, csrf_sesji, ustawienia, zegar
 ):
     """Płatnik wystawia informację za rok miniony, więc w lutym 2027 strona otwiera rok 2026 i mówi to przy formularzu
     dodania. Przed poprawką domyślny rok to bieżący (2027), a przy formularzu nie ma zdania o roku."""
     from datetime import UTC, datetime
 
-    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 2, 10, 10, 0, tzinfo=UTC))
+    # Strona bierze rok z zegara sesji (`web.ustawienia.teraz_utc`, fixtura `zegar`), nie z `core.zegar`.
+    zegar.teraz = datetime(2027, 2, 10, 10, 0, tzinfo=UTC)
 
     odp = klient.get(URL)
 
