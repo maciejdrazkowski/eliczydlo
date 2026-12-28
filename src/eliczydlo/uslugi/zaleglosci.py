@@ -177,6 +177,7 @@ from eliczydlo.zlozenia.model import (
     WARUNEK_PIT36,
     WARUNEK_PIT36L,
     data_zlozenia_warunkiem,
+    daty_zlozen_warunkiem,
     zlozono_warunkiem,
 )
 
@@ -971,7 +972,7 @@ def daty_zlozen_okresow(conn: sqlite3.Connection, warunek: str) -> dict[int, dat
     zlozone: dict[int, date] = {}
     for rok in {o.data_od.year for o in okresy}:
         grupa = sorted((o for o in okresy if o.data_od.year == rok), key=lambda o: o.data_do)
-        daty = sorted(zlozenia_model.daty_zlozen_warunkiem(conn, warunek, str(rok)))
+        daty = sorted(daty_zlozen_warunkiem(conn, warunek, str(rok)))
         if len(grupa) == 1:
             if daty:
                 zlozone[grupa[0].id] = daty[0]

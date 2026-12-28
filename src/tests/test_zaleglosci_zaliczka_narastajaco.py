@@ -35,6 +35,7 @@ from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from tests.test_cit_podstawa import _sprzedaz, _zaloz
 
 NIP = "1122003017"
 
@@ -1160,8 +1161,8 @@ def test_cit8_zlozony_po_terminie_nie_przesuwa_odsetek_poza_termin_zeznania(tmp_
 
 def test_daty_zlozen_okresow_parują_złożenia_z_okresami_tego_samego_roku(conn, monkeypatch):
     # Dwa okresy w 2026 (przed i po likwidacji): 01.01-30.06 i 01.07-31.12. Złożenie 01.03.2026 jest przed końcem
-    # pierwszego okresu, więc go nie zamyka; pierwszy zamyka 10.08.2026, drugi 20.03.2027. Bez poprawki funkcja
-    # nie istnieje.
+    # pierwszego okresu, więc go nie zamyka; pierwszy zamyka 10.08.2026, drugi 20.03.2027. Bez importu
+    # `daty_zlozen_warunkiem` funkcja pada na NameError przy pierwszym wywołaniu.
     okresy = [
         SimpleNamespace(id=1, data_od=date(2026, 1, 1), data_do=date(2026, 6, 30)),
         SimpleNamespace(id=2, data_od=date(2026, 7, 1), data_do=date(2026, 12, 31)),
@@ -1260,3 +1261,41 @@ def test_wplata_zaliczki_po_odsetki_do_pokrywajaca_zaliczki_zostawia_pozycje_ods
     na_odsetki = naliczone - _odsetki_pozycji(odsetki_po, dzisiaj)
     assert na_odsetki > 0
     assert doplata_po.brakuje == Decimal("100000.00") - (Decimal("60000.00") - na_odsetki)
+
+
+def test_daty_zlozen_okresow_jeden_okres_w_roku_bierze_najwczesniejsze_zlozenie(conn, monkeypatch):
+    # Jeden okres 01.01-31.12.2026. Dwa złożenia CIT-8 za rok 2026: 15.04.2027 i 20.03.2027. Gdy okres jest jeden, data
+    # dotyczy jego, a z kilku złożeń liczy się najwcześniejsze: 20.03.2027. Ścieżka bez parowania z końcami okresów.
+    okresy = [SimpleNamespace(id=1, data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))]
+    monkeypatch.setattr(uslugi_zaleglosci.ksiegi_model, "okresy", lambda _conn: okresy)
+    for zlozono in ("2027-04-15", "2027-03-20"):
+        zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono=zlozono, okres="2026")
+
+    wynik = uslugi_zaleglosci.daty_zlozen_okresow(conn, zlozenia_model.WARUNEK_CIT8)
+
+    assert wynik == {1: date(2027, 3, 20)}
+
+
+def test_cit8_w_ksiedze_daje_doplate_z_ewidencji_i_odsetki_bez_podmiany_danych(tmp_path):
+    # Spółka z przychodem 100 000 zł w marcu 2026 (`_sprzedaz`) i bez wpłat zaliczek. Stawka CIT 9 % (potwierdzona w
+    # `_zaloz`): podatek 100 000 × 9 % = 9 000 zł, zaliczka za marzec 9 000 zł, termin 20.04.2026, od tego dnia transza.
+    # CIT-8 odnotowany 15.04.2027, dziś 10.05.2027. Termin CIT-8: koniec trzeciego miesiąca po 31.12.2026, czyli
+    # 31.03.2027. Dopłata = podatek − zaliczki zapłacone 0 = 9 000 zł, okres 2026-12. Pozycja zaliczek niesie tylko
+    # odsetki (brakuje 0), liczone do 31.03.2027. Kwota dopłaty bierze się z `ewidencja_roczna`, nie z atrapy.
+    cfg, conn, ids = _zaloz(
+        tmp_path, start=date(2026, 1, 1), okresy=(("2026", date(2026, 1, 1), date(2026, 12, 31)),)
+    )
+    _sprzedaz(conn, date(2026, 3, 15), Decimal("100000"))
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-04-15", okres="2026")
+    dzisiaj = date(2027, 5, 10)
+
+    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, dzisiaj)
+
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=ids["2026"])
+    assert ewidencja.podatek_nalezny == Decimal("9000")
+    (doplata,) = [z for z in pozycje if z.obowiazek == "Dopłata CIT-8"]
+    assert doplata.brakuje == ewidencja.do_zaplaty == Decimal("9000")
+    assert (doplata.okres, doplata.termin) == ("2026-12", date(2027, 3, 31))
+    (odsetki,) = [z for z in pozycje if z.czego_brak == "odsetki"]
+    assert (odsetki.obowiazek, odsetki.brakuje, odsetki.odsetki_do) == ("Zaliczka CIT", Decimal("0"), date(2027, 3, 31))
+    assert uslugi_zaleglosci._z_odsetkami(odsetki, dzisiaj).odsetki > 0
