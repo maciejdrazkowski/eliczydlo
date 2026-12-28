@@ -215,6 +215,140 @@ def test_spolka_cywilna_wpisuje_podatki_lokalne_jak_jdg(spolka_cywilna):
     assert [t.data for t in raty] == [date(2027, 5, 17), date(2027, 9, 15), date(2027, 11, 15)]
 
 
+RATY_2026 = "15.05.2026;100,00"
+
+
+def _koniec(cfg, conn, *, od_roku: int = 2027, podatek: str = "nieruchomosci"):
+    return uslugi_pl.zapisz_koniec(
+        cfg, conn, podatek, od_roku, kontekst=kontekst_testowy("podatki lokalne: koniec obowiązku")
+    )
+
+
+def _liczba_ustan(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM podatek_lokalny_koniec").fetchone()[0]
+
+
+def test_sprzedaz_przedmiotu_zdejmuje_brak_od_roku_ustania(jdg):
+    """Decyzja za 2026, obowiązek ustał od 2027, dzisiaj 1.02.2027. Przed poprawką (brak `zapisz_koniec`, a `braki`
+    nie zna końca obowiązku) `braki` zgłasza `Brak('nieruchomosci', 2027)`, więc asercja `== ()` pada. Po poprawce
+    za lata od 2027 podatek nie jest pilnowany."""
+    cfg, conn = jdg
+    _zapisz(cfg, conn, RATY_2026, rok=2026)
+    _koniec(cfg, conn)
+
+    assert uslugi_pl.braki(conn, date(2027, 2, 1)) == ()
+
+
+def test_ustanie_nie_zdejmuje_braku_przed_rokiem_ustania(jdg):
+    """Decyzja za 2025, obowiązek ustaje od 2027. W 2026 podatek jeszcze obowiązuje, więc brak za 2026 zostaje
+    (`Brak('nieruchomosci', 2026)`). Liczone ręcznie: 2026 < 2027."""
+    cfg, conn = jdg
+    _zapisz(cfg, conn, "15.05.2025;100,00", rok=2025)
+    _koniec(cfg, conn)
+
+    assert uslugi_pl.braki(conn, date(2026, 2, 1)) == (uslugi_pl.Brak("nieruchomosci", 2026),)
+
+
+def test_nowa_decyzja_po_ustaniu_przywraca_pilnowanie(jdg):
+    """Po ustaniu od 2027 pojawia się nowy przedmiot: decyzja za 2028. Za 2028 brak nie ma, a od 1.01.2029 brak
+    za 2029 wraca, bo wpis za rok ustania albo późniejszy już jest."""
+    cfg, conn = jdg
+    _zapisz(cfg, conn, RATY_2026, rok=2026)
+    _koniec(cfg, conn)
+    _zapisz(cfg, conn, "15.05.2028;50,00", rok=2028)
+
+    assert uslugi_pl.braki(conn, date(2028, 2, 1)) == ()
+    assert uslugi_pl.braki(conn, date(2029, 1, 5)) == (uslugi_pl.Brak("nieruchomosci", 2029),)
+
+
+def test_cofniecie_ustania_przywraca_brak(jdg):
+    cfg, conn = jdg
+    _zapisz(cfg, conn, RATY_2026, rok=2026)
+    _koniec(cfg, conn)
+
+    uslugi_pl.cofnij_koniec(cfg, conn, "nieruchomosci", kontekst=kontekst_testowy("podatki lokalne: cofnięcie"))
+
+    assert uslugi_pl.braki(conn, date(2027, 2, 1)) == (uslugi_pl.Brak("nieruchomosci", 2027),)
+    assert _liczba_ustan(conn) == 0
+
+
+def test_ustanie_ma_numer_podmiotu_jak_sasiednie_tabele(jdg):
+    """Tabela ustania dostaje `entity_id` z wyzwalacza, tak jak `podatek_lokalny_decyzja` (migracja 0187)."""
+    cfg, conn = jdg
+    _koniec(cfg, conn)
+
+    podmiot = conn.execute("SELECT entity_id FROM podmiot").fetchone()[0]
+    wpis = conn.execute("SELECT entity_id FROM podatek_lokalny_koniec").fetchone()[0]
+    assert wpis == podmiot != ""
+
+
+def test_ustanie_odmawia_gdy_jest_wpis_za_rok_ustania(jdg):
+    """Za 2027 wpis już jest, więc obowiązek nie mógł ustać od 2027: program odmawia i nic nie zapisuje."""
+    cfg, conn = jdg
+    _zapisz(cfg, conn, RATY_2027)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _koniec(cfg, conn)
+
+    assert blad.value.kod == "podatek_lokalny.wpis_od_roku_ustania"
+    assert _liczba_ustan(conn) == 0
+
+
+def test_drugie_ustanie_odmawia_i_zostawia_pierwsze(jdg):
+    cfg, conn = jdg
+    _koniec(cfg, conn, od_roku=2027)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _koniec(cfg, conn, od_roku=2028)
+
+    assert blad.value.kod == "podatek_lokalny.koniec_istnieje"
+    assert conn.execute("SELECT od_roku FROM podatek_lokalny_koniec").fetchone()[0] == 2027
+
+
+def test_cofniecie_bez_ustania_odmawia(jdg):
+    cfg, conn = jdg
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_pl.cofnij_koniec(cfg, conn, "nieruchomosci", kontekst=kontekst_testowy("cofnięcie bez ustania"))
+
+    assert blad.value.kod == "podatek_lokalny.brak_konca"
+
+
+@pytest.mark.parametrize(
+    ("podatek", "od_roku", "kod"),
+    [
+        ("rolny", 2027, "podatek_lokalny.nieznany_podatek"),
+        ("nieruchomosci", 1999, "podatek_lokalny.nieprawidlowy_rok"),
+    ],
+)
+def test_ustanie_odmawia_przy_nieznanym_podatku_lub_roku(jdg, podatek, od_roku, kod):
+    cfg, conn = jdg
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _koniec(cfg, conn, podatek=podatek, od_roku=od_roku)
+
+    assert blad.value.kod == kod
+    assert _liczba_ustan(conn) == 0
+
+
+def test_ustanie_spolki_z_oo_odmawia(spolka):
+    cfg, conn = spolka
+
+    with pytest.raises(KsiegiError) as blad:
+        _koniec(cfg, conn)
+
+    assert blad.value.kod == "podatek_lokalny.tylko_kpir"
+    assert _liczba_ustan(conn) == 0
+
+
+def test_ustanie_zapisuje_wpis_dziennika(jdg):
+    cfg, conn = jdg
+    _koniec(cfg, conn)
+
+    wpisy = [w for w in dziennik.wpisy(conn, encja=uslugi_pl.ENCJA) if w["operacja"] == uslugi_pl.OPERACJA_KONIEC]
+    assert json.loads(wpisy[-1]["dane_po"]) == {"podatek": "nieruchomosci", "od_roku": 2027}
+
+
 def test_parsuje_daty_iso_i_polskie_oraz_kwoty_z_przecinkiem_i_spacja():
     raty = uslugi_pl.parsuj_raty("15.05.2027;1234,56\n2027-09-15;1 234.50")
 
