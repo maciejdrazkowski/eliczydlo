@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import stat
+from types import SimpleNamespace
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
@@ -631,6 +633,96 @@ def test_zloz_i_zapisz_blad_po_zlozeniu_zostawia_klucz_i_kontynuacja_go_uzywa(cf
     assert not sciezka.exists()
 
 
+def test_przerwany_wniosek_dokonczy_sie_bez_podawania_numeru(cfg, monkeypatch):
+    """Numer referencyjny zlozonego wniosku zapisuje sie obok klucza. Po przerwaniu (odczyt statusu padl) dokonczenie
+    bez `--referencja` idzie tym samym wnioskiem: nie sklada drugiego, a .p12 zapisuje sie kluczem z dysku."""
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    transport = _atrapa_auth(
+        {"canRequest": True, "enrollment": {"limit": 3, "remaining": 2}, "certificate": {"limit": 2, "remaining": 1}},
+        {"commonName": "Jan Testowy", "countryName": "PL", "surname": "Testowy", "givenName": ["Jan"], "serialNumber": "22050299991"},
+        [],
+    )
+    zlozenia: list[httpx.Request] = []
+
+    def przerwany(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/certificates/enrollments") and request.method == "POST":
+            zlozenia.append(request)
+        if request.url.path.endswith(f"/certificates/enrollments/{_REF}"):
+            raise httpx.ReadTimeout("zerwane", request=request)
+        return transport.handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(przerwany)) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
+    assert len(zlozenia) == 1
+    assert certyfikaty._sciezka_referencji(cfg, "test", "authentication").read_text(encoding="utf-8") == _REF
+
+    klucz = sekrety.wczytaj_klucz_pem(certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication"))
+    transport_kont = _atrapa_statusu_i_pobrania(
+        [
+            {
+                "requestDate": "2026-12-06T17:00:00Z",
+                "status": {"code": 200, "description": "Wniosek obsluzony (certyfikat wygenerowany)"},
+                "certificateSerialNumber": _SERIAL,
+            }
+        ],
+        _cert_testowy(klucz, cn="Jan Testowy"),
+    )
+
+    def dokonczenie(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/certificates/enrollments") and request.method == "POST":
+            zlozenia.append(request)
+        return transport_kont.handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(dokonczenie)) as client:
+        wynik = certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
+
+    assert len(zlozenia) == 1, "dokończenie nie składa drugiego wniosku"
+    assert wynik.numer_referencyjny == _REF
+    assert wynik.sciezka_p12.is_file()
+    assert not certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication").exists()
+    assert not certyfikaty._sciezka_referencji(cfg, "test", "authentication").exists()
+
+
+def test_odrzucony_status_kasuje_klucz_i_numer_nowy_wniosek_idzie_od_nowa(cfg, monkeypatch):
+    """Status wniosku 400 (odrzucony przez KSeF) kasuje klucz i numer. Kolejne wywolanie skladac nowy wniosek,
+    zamiast wracac do odrzuconego numeru."""
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    transport = _atrapa_auth(
+        {"canRequest": True, "enrollment": {"limit": 3, "remaining": 2}, "certificate": {"limit": 2, "remaining": 1}},
+        {"commonName": "Jan Testowy", "countryName": "PL", "surname": "Testowy", "givenName": ["Jan"], "serialNumber": "22050299991"},
+        [],
+    )
+    zlozenia: list[httpx.Request] = []
+    statusy = [{"status": {"code": 400, "description": "Odrzucony"}}]
+
+    def odrzucony(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/certificates/enrollments") and request.method == "POST":
+            zlozenia.append(request)
+        if request.url.path.endswith(f"/certificates/enrollments/{_REF}"):
+            return httpx.Response(200, json=statusy.pop(0))
+        return transport.handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(odrzucony)) as client:
+        with pytest.raises(KsefError) as odrzucenie:
+            certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
+    assert odrzucenie.value.kod == "ksef.certyfikat_status_odrzucony"
+    assert not certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication").exists()
+    assert not certyfikaty._sciezka_referencji(cfg, "test", "authentication").exists()
+
+    def przerwany(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/certificates/enrollments") and request.method == "POST":
+            zlozenia.append(request)
+        if request.url.path.endswith(f"/certificates/enrollments/{_REF}"):
+            raise httpx.ReadTimeout("zerwane", request=request)
+        return transport.handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(przerwany)) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
+    assert len(zlozenia) == 2, "po odrzuceniu składa się nowy wniosek, nie wraca do starego numeru"
+
+
 def test_nowy_wniosek_przy_kluczu_oczekujacym_odmawia_przed_siecia(cfg):
     """R102#2: drugi nowy wniosek nie nadpisuje klucza czekającego wniosku i nie zużywa limitu."""
     klucz = certyfikaty.wygeneruj_klucz()
@@ -788,3 +880,77 @@ def test_429_na_limity_ponawia_sie(cfg, monkeypatch):
 def test_nazwa_pliku_p12_rozdziela_typy():
     assert certyfikaty.nazwa_pliku_p12("demo", "authentication") == "ksef-demo.p12"
     assert certyfikaty.nazwa_pliku_p12("demo", "offline") == "ksef-offline-demo.p12"
+
+
+def test_osierocony_ref_bez_klucza_nie_wraca_do_starego_numeru(cfg, monkeypatch):
+    """Numer z `.ref` liczy się tylko razem z kluczem. Sam `.ref` (klucz zniknął, np. przerwane kasowanie)
+    jest osierocony: plik znika, a wniosek składa się od nowa, zamiast wracać do numeru, którego klucz już nie pasuje."""
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    klucz = certyfikaty.wygeneruj_klucz()
+    cert_der = _cert_testowy(klucz, cn="Jan Testowy")
+    # Flow generuje klucz sam: ten sam klucz musi trafić do certyfikatu, inaczej pkcs12 nie złoży pary.
+    monkeypatch.setattr(certyfikaty, "wygeneruj_klucz", lambda: klucz)
+    monkeypatch.setattr(certyfikaty, "czekaj_na_wystawienie", lambda *a, **k: _SERIAL)
+    monkeypatch.setattr(
+        certyfikaty, "pobierz_certyfikat", lambda *a, **k: SimpleNamespace(der=cert_der, nazwa_wlasna=None)
+    )
+    sciezka_ref = certyfikaty._sciezka_referencji(cfg, "test", "authentication")
+    sciezka_ref.parent.mkdir(parents=True, exist_ok=True)
+    sciezka_ref.write_text("STARY-REF-BEZ-KLUCZA", encoding="utf-8")
+    transport = _atrapa_auth(
+        {"canRequest": True, "enrollment": {"limit": 3, "remaining": 2}, "certificate": {"limit": 2, "remaining": 1}},
+        {"commonName": "Jan Testowy", "countryName": "PL", "surname": "Testowy", "givenName": ["Jan"], "serialNumber": "22050299991"},
+        [],
+    )
+    zlozenia: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/certificates/enrollments") and request.method == "POST":
+            zlozenia.append(request)
+        return transport.handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        wynik = certyfikaty.zloz_i_zapisz(cfg, "test", "authentication", "licencja-test-1", client=client)
+
+    assert len(zlozenia) == 1, "osierocony .ref musi dać nowy wniosek, a nie kontynuację starego numeru"
+    assert wynik.numer_referencyjny == _REF
+    assert not sciezka_ref.exists()
+
+
+def test_kontynuacja_bez_klucza_nazywa_oba_pliki(cfg, monkeypatch):
+    """Błąd kontynuacji z podanym numerem mówi, który plik brakuje i gdzie leży para (klucz i numer),
+    żeby użytkownik wiedział, co usunąć albo przywrócić."""
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"odmowa musiała paść przed siecią: {request.url.path}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError) as wyjatek:
+            certyfikaty.zloz_i_zapisz(
+                cfg, "test", "authentication", "", numer_referencyjny=_REF, client=client
+            )
+    komunikat = str(wyjatek.value)
+    assert str(certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication")) in komunikat
+    assert str(certyfikaty._sciezka_referencji(cfg, "test", "authentication")) in komunikat
+
+
+def test_plik_tymczasowy_klucza_ma_tryb_0600_od_utworzenia(tmp_path, monkeypatch):
+    """Klucz oczekujący powstaje z trybem 0600 już w pliku tymczasowym, a nie po zapisie treści.
+    Tryb z umask (zwykle 0644) przez chwilę pozwalałby innym czytać klucz."""
+    klucz = certyfikaty.wygeneruj_klucz()
+    tryby_przed_zamiana: list[int] = []
+    prawdziwy_replace = os.replace
+
+    def replace(src, dst, *args, **kwargs):
+        tryby_przed_zamiana.append(stat.S_IMODE(os.stat(src).st_mode))
+        return prawdziwy_replace(src, dst, *args, **kwargs)
+
+    stary_umask = os.umask(0o022)
+    try:
+        monkeypatch.setattr(os, "replace", replace)
+        sekrety.zapisz_klucz_pem(tmp_path / "klucz.pem", klucz)
+    finally:
+        os.umask(stary_umask)
+    assert tryby_przed_zamiana == [0o600]
+    assert stat.S_IMODE(os.stat(tmp_path / "klucz.pem").st_mode) == 0o600
