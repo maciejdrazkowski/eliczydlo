@@ -13,7 +13,7 @@ Pełny opis funkcji z poleceniami, przepisami i odmowami. Krótki opis programu 
 <tr><td width="28%" valign="top"><strong>Bez zgadywania</strong></td><td>brak wymaganej wartości to zatrzymanie z komunikatem, a KSeF jest domyślnie w środowisku testowym</td></tr>
 </table>
 
-Program jest jednostanowiskowy. Okno na Windows i Linuksie może też pracować z księgą na własnym serwerze: czyta jej kopię tylko do odczytu, a każdy zapis wykonuje serwer.
+Program jest jednostanowiskowy. Okno na Windows i Linuksie może też pracować z księgą na własnym serwerze: czyta jej kopię tylko do odczytu, a każdy zapis wykonuje serwer. Gdy łącze zerwie się po wysłaniu zapisu, okno nie wie, czy serwer go wykonał: pobiera świeżą kopię, pokazuje ją jako nieaktualną z przyczyną „wynik zapisu nieznany, serwer może jeszcze pracować” i dopiero potem zgłasza błąd. Program sam nie wysyła zapisu drugi raz.
 
 Dane w tym repozytorium (firmy, NIP, adresy, rachunki, numery faktur) są fikcyjne i służą tylko do testów oraz przykładów.
 
