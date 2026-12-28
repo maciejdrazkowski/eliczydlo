@@ -397,6 +397,20 @@ def test_wylaczony_timer_kopii_nie_jest_porzadkiem_i_nazywa_kopie(conn):
     assert "pobrania" not in stan.komunikat_backupu
 
 
+def test_brak_zadania_kopii_w_systemie_nie_jest_porzadkiem_nawet_przy_swiezym_zrzucie(conn):
+    """Zrzut sprzed 6 godzin, a zadanie kopii nie istnieje w systemie. Kopia nie powtórzy się sama, więc
+    `backup_w_porzadku` ma być fałszywe i komunikat ma o tym mówić. Ręcznie: zrzut 27.08.2026 o 03:00 UTC, czyli
+    6 godzin przed `_TERAZ`, a zadanie nie istnieje (0 dni bez zrzutu, próg 3 dni). Gdyby warunek
+    `zadanie_backupu_w_systemie is not False` zniknął z `backup_w_porzadku`, ten test by padł, bo świeży zrzut dałby True."""
+    _zdarzenie_backupu(conn, _TERAZ - timedelta(hours=6))
+    brak = harmonogram.WynikZadaniaSystemu(istnieje=False)
+
+    stan = _stan_obu(conn, szczegoly={_ZADANIE_BACKUPU_TESTOWE: brak})
+
+    assert stan.backup_w_porzadku is False
+    assert "Kopie są, ale same się nie powtórzą." in stan.komunikat_backupu
+
+
 def test_cisza_pulla_nie_udaje_ciszy_backupu(conn):
     """Odwrotnie: świeży backup i milczący pull. Gdyby oba stany dzieliły
     pola, `ostrzezenie_dla_pulpitu` przestałoby ostrzegać o KSeF."""
