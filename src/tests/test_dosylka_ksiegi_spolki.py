@@ -641,3 +641,31 @@ def test_pdf_offline_spolki_z_certyfikatem_idzie_z_kod_ii(spolka, monkeypatch):
     assert wywolania[0]["offline"] is True
     assert wywolania[0]["kod_ii"] is certyfikat
     assert wynik.sciezka_pdf is not None and wynik.sciezka_pdf.is_file()
+
+
+def test_zdejmij_ujecie_po_nieudanym_stornie_wycofuje_dekrety_spolki(spolka, monkeypatch):
+    """Y13-25. Storno dekretów spółki pada (tu atrapą wyjątku, jak w teście wyżej), więc ujęcie stoi i karta jest
+    w Skrzynce. Po przywróceniu storna `zdejmij_ujecie_odrzuconej` wystornowuje dekrety i karta znika. Odrzucenie
+    zostaje przez cały czas. Rozliczony rozrachunek z opisu zlecenia nie jest tu odtwarzany, tylko odmowa storna."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn)
+    faktura_id = zal.wystawienie.faktura_id
+    _podstaw_ksef(monkeypatch, lambda *a, **k: _Wynik(None, odrzucona=True))
+    oryginalny_stornuj = ksiegi_dekretacja.stornuj_dekret
+
+    def zamkniety_okres(*args, **kwargs):
+        raise KsiegiError("Test: zamknięty okres, storno pomocniczego nie wchodzi.")
+
+    monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dekret", zamkniety_okres)
+    uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst_testowy("dosyłka"))
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_odrzuconych_w_ksiegach(conn)] == [
+        f"odrzucona-w-ksiegach:{faktura_id}"
+    ]
+
+    monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dekret", oryginalny_stornuj)
+    wynik = uslugi_ksef.zdejmij_ujecie_odrzuconej(cfg, conn, kontekst=kontekst_testowy("zdjęcie"), faktura_id=faktura_id)
+
+    assert wynik.blad_eksportu is None
+    assert _scalar(conn, "SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL") > 0
+    assert _scalar(conn, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE id = ? AND status = 'odrzucona'", faktura_id) == 1
+    assert uslugi_skrzynka._pozycje_odrzuconych_w_ksiegach(conn) == ()

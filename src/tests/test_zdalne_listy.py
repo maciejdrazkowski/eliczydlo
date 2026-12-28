@@ -91,6 +91,7 @@ ZAPISY_OKNA = frozenset(
         "przelicz_liste_plac",
         "przyjmij_srodek_trwaly",
         "odrzuc_numer_zajety",
+        "zdejmij_ujecie_odrzuconej",
         "zamknij_szkic_nie_do_ponowienia",
         "rozstrzygnij_probe_ksef",
         "rozstrzygnij_probe_ksef_recznie",

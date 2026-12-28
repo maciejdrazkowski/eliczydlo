@@ -78,6 +78,7 @@ MAPA: dict[str, Wpis] = {
     "rozstrzygnij_probe_ksef": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
     "odrzuc_numer_zajety": Wpis("faktury_sprzedaz", "2"),
+    "zdejmij_ujecie_odrzuconej": Wpis("faktury_sprzedaz", "2"),
     # Dosłanie faktur offline: strona zleca przez kolejkę (rodzaj `ksef_dosylka`), CLI woła tę samą funkcję.
     "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
     # Ponowienie wysyłki szkicu z zamkniętą próbą: okno, strona i CLI wołają tę samą funkcję (rodzaj `ksef_ponow_wysylke`).

@@ -1361,3 +1361,114 @@ def test_odrzucona_przy_dosylce_traci_ujecie_po_przerwanym_stornie(baza_ksiegowa
         "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
     ).fetchone()[0] == 0
 
+
+
+def _zaksiegowana_offline_1000(conn, cfg):
+    """Faktura offline 1000,00 netto ujęta w KPiR i rejestrze VAT. Zwraca id faktury."""
+    kontekst = kontekst_testowy()
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg, conn, _zbuduj_dane_1000, kontekst=kontekst, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", http=klient_wystawienia,
+        )
+    return wynik.wystawienie.faktura_id
+
+
+_UZASADNIENIE_ZAJETY = "Pod numerem jest faktura innej firmy, sprawdzone w aplikacji KSeF."
+
+
+def test_numer_zajety_zdejmuje_ujecie_w_tym_samym_wywolaniu(baza_ksiegowa, cfg_ksiegowy, monkeypatch):
+    """Y13-25. Faktura offline 1000,00 netto ujęta w KPiR i rejestrze VAT dostaje 440 (numer zajęty przez inny
+    dokument). `odrzuc_numer_zajety` zdejmuje ujęcie w tym samym wywołaniu: saldo kolumn 9 i 10 wynosi 0,00, wiersza
+    rejestru VAT nie ma, a wynik nie niesie błędu storna ani eksportu.
+
+    Ręcznie: 1000,00 (przychód) + (-1000,00) (storno) = 0,00. Przed poprawką odrzucenie nie ruszało ksiąg, więc saldo
+    zostawało 1000,00, a karta odrzuconej faktury wisiała w Skrzynce."""
+    kontekst = kontekst_testowy()
+    faktura_id = _zaksiegowana_offline_1000(baza_ksiegowa, cfg_ksiegowy)
+    assert _saldo_kpir_faktury(baza_ksiegowa, faktura_id) == Decimal("1000.00")
+    _wyslij_440_dla_pierwszej(monkeypatch, [])
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        ksef_dosylka.dosylka(cfg_ksiegowy, baza_ksiegowa, srodowisko="test", http=client)
+    assert _status_faktury(baza_ksiegowa, faktura_id) == "offline"
+    proba_id = baza_ksiegowa.execute(
+        "SELECT id FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NULL", (faktura_id,)
+    ).fetchone()[0]
+
+    wynik = uslugi_ksef.odrzuc_numer_zajety(
+        cfg_ksiegowy, baza_ksiegowa, kontekst=kontekst, proba_id=proba_id,
+        uzasadnienie=_UZASADNIENIE_ZAJETY, potwierdzono=True,
+    )
+
+    assert wynik.wynik == "odrzucona"
+    assert wynik.storno_nieudane is None
+    assert wynik.blad_eksportu is None
+    assert _status_faktury(baza_ksiegowa, faktura_id) == "odrzucona"
+    assert _saldo_kpir_faktury(baza_ksiegowa, faktura_id) == Decimal("0")
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()[0] == 0
+
+
+def test_nieudane_storno_przy_numerze_zajetym_zdejmuje_sie_zdejmij_ujecie(baza_ksiegowa, cfg_ksiegowy, monkeypatch):
+    """Y13-25. Storno po 440 pada (zamknięty miesiąc): odrzucenie zostaje, ujęcie stoi, a wynik niesie powód. Gdy
+    przeszkoda minie, `zdejmij_ujecie_odrzuconej` zdejmuje ujęcie jednym wywołaniem, bez ponownej wysyłki.
+
+    Przed poprawką `odrzuc_numer_zajety` nie wołał storna wcale, więc ta droga nie istniała."""
+    kontekst = kontekst_testowy()
+    faktura_id = _zaksiegowana_offline_1000(baza_ksiegowa, cfg_ksiegowy)
+    _wyslij_440_dla_pierwszej(monkeypatch, [])
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        ksef_dosylka.dosylka(cfg_ksiegowy, baza_ksiegowa, srodowisko="test", http=client)
+    proba_id = baza_ksiegowa.execute(
+        "SELECT id FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NULL", (faktura_id,)
+    ).fetchone()[0]
+
+    oryginalny_storno = uslugi_ksef._storno_przy_odrzuceniu
+
+    def storno_pada(*args, **kwargs):
+        raise RuntimeError("zamknięty miesiąc KPiR")
+
+    monkeypatch.setattr(uslugi_ksef, "_storno_przy_odrzuceniu", storno_pada)
+    wynik = uslugi_ksef.odrzuc_numer_zajety(
+        cfg_ksiegowy, baza_ksiegowa, kontekst=kontekst, proba_id=proba_id,
+        uzasadnienie=_UZASADNIENIE_ZAJETY, potwierdzono=True,
+    )
+
+    assert wynik.storno_nieudane is not None and "zamknięty miesiąc KPiR" in wynik.storno_nieudane
+    assert _status_faktury(baza_ksiegowa, faktura_id) == "odrzucona"
+    assert _saldo_kpir_faktury(baza_ksiegowa, faktura_id) == Decimal("1000.00")
+
+    monkeypatch.setattr(uslugi_ksef, "_storno_przy_odrzuceniu", oryginalny_storno)
+    zdjecie = uslugi_ksef.zdejmij_ujecie_odrzuconej(cfg_ksiegowy, baza_ksiegowa, kontekst=kontekst, faktura_id=faktura_id)
+
+    assert zdjecie.blad_eksportu is None
+    assert _saldo_kpir_faktury(baza_ksiegowa, faktura_id) == Decimal("0")
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()[0] == 0
+
+
+def test_zdejmij_ujecie_odmawia_dla_faktury_przyjetej(baza_ksiegowa, cfg_ksiegowy, monkeypatch):
+    """Y13-25. Faktura przyjęta przez KSeF nie traci ujęcia: `zdejmij_ujecie_odrzuconej` odmawia, a księgi zostają bez
+    zmian."""
+    kontekst = kontekst_testowy()
+    faktura_id = _zaksiegowana_offline_1000(baza_ksiegowa, cfg_ksiegowy)
+    monkeypatch.setattr(
+        ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikPrzyjetyDosylka())
+    )
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        ksef_dosylka.dosylka(cfg_ksiegowy, baza_ksiegowa, srodowisko="test", http=client)
+    assert _status_faktury(baza_ksiegowa, faktura_id) == "przyjeta"
+
+    with pytest.raises(KsefError, match="odrzuconej") as blad:
+        uslugi_ksef.zdejmij_ujecie_odrzuconej(cfg_ksiegowy, baza_ksiegowa, kontekst=kontekst, faktura_id=faktura_id)
+
+    assert blad.value.kod == "ksef.zdejmij_ujecie"
+    assert _saldo_kpir_faktury(baza_ksiegowa, faktura_id) == Decimal("1000.00")
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()[0] == 1

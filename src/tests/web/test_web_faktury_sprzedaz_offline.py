@@ -853,3 +853,37 @@ def test_odrzucona_z_bledem_eksportu_nie_udaje_bledu_kolumny_3(baza_ksiegowa, us
     assert "`kpir eksportuj ksiega --rok 2026`" in pozycje[0].blad_eksportu
     assert "`rejestr-vat eksportuj-sprzedaz`" in pozycje[0].blad_eksportu
     assert "kolumna 3" not in pozycje[0].blad_eksportu
+
+
+TOKEN_ZDEJMIJ_UJECIE = "token-zdejmij-ujecie-0123456789abcdef"
+
+
+@pokrywa_mutacje("zdejmij_ujecie_odrzuconej")
+def test_zdejmij_ujecie_ze_strony_zdejmuje_ujecie_odrzuconej_faktury(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Y13-25. Odrzucona przy dosyłce faktura offline, której storno padło: ujęcie stoi. Strona zdejmuje je jednym
+    przyciskiem: saldo KPiR wraca do zera, wiersz rejestru VAT znika, a odpowiedź mówi, że sprzedaż się odbyła.
+    Przed poprawką strona nie miała tej akcji, więc POST kończył się 404."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _podstaw_ksef(monkeypatch)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikOdrzucony()))
+    oryginalny_storno = uslugi_ksef._storno_przy_odrzuceniu
+
+    def storno_pada(*args, **kwargs):
+        raise RuntimeError("zamknięty miesiąc KPiR")
+
+    monkeypatch.setattr(uslugi_ksef, "_storno_przy_odrzuceniu", storno_pada)
+    uslugi_ksef.dosylka_i_eksportuj(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test")
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")
+
+    monkeypatch.setattr(uslugi_ksef, "_storno_przy_odrzuceniu", oryginalny_storno)
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/zdejmij-ujecie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZDEJMIJ_UJECIE},
+    )
+
+    assert odp.status_code == 200
+    assert "zdjęte" in tekst_widoczny(odp.text)
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("0")
+    assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(0,)]

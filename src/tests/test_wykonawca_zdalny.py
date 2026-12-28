@@ -536,6 +536,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "zamknij_probe_jpk",
         "rozstrzygnij_probe_ksef_recznie",
         "odrzuc_numer_zajety",
+        "zdejmij_ujecie_odrzuconej",
         "usun_odliczenie_straty",
         "usun_odliczenie_straty_cit8",
         "usun_strate_cit8",
@@ -1212,6 +1213,7 @@ _NIEODWRACALNE: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {
     "zamknij_okres": ((1,), {}),
     "rozstrzygnij_probe_ksef_recznie": ((1,), {"doszla": False, "uzasadnienie": "test"}),
     "odrzuc_numer_zajety": ((1,), {"uzasadnienie": "test"}),
+    "zdejmij_ujecie_odrzuconej": ((1,), {}),
 }
 
 
