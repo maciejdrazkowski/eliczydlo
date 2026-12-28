@@ -2558,6 +2558,18 @@ def test_korekta_wnt_nie_usuwa_sie_po_zlozeniu_vat_ue_za_okres_nabycia(cfg_i_baz
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 2
 
 
+def _sprawdz_zdanie_o_korekcie(komunikat: str, okres: str, *, wysylka_z_programu: bool = False) -> None:
+    """Zdanie o korekcie JPK zamyka komunikat i nie mówi już „program jej nie wysyła”. Z wysyłką z programu podaje
+    `jpk wyslij` za `okres`, bez niej kończy się zdaniem o podpisie i wysyłce poza programem."""
+    assert "program jej nie wysyła" not in komunikat
+    if wysylka_z_programu:
+        assert f"`jpk wyslij --okres {okres}`" in komunikat
+        assert komunikat.endswith(".")
+    else:
+        assert "jpk wyslij" not in komunikat
+        assert komunikat.endswith("Plik korekty podpisuje się i wysyła poza programem.")
+
+
 def _zloz_jpk_v7m(conn, okres: str) -> None:
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
@@ -2656,8 +2668,8 @@ def test_wycofanie_nabycia_po_wysylce_bez_wyniku_ostrzega_jak_po_zlozeniu(cfg_i_
     komunikat = uslugi_towary_ue.wycofaj_nabycie(
         conn, kontekst=kontekst_testowy(), nabycie_id=wnt.id, uzasadnienie="zbyt wysoka kwota"
     )
-    assert "Złożone albo wysłane bez wyniku: JPK za 2026-09. Wpis zniknie" in komunikat
-    assert komunikat.endswith("program jej nie wysyła.")
+    assert "Za 2026-09 złożono JPK albo wysłano go bez wyniku: wpis zniknie z pliku dopiero korektą" in komunikat
+    _sprawdz_zdanie_o_korekcie(komunikat, "2026-09")
 
 
 def test_korekta_do_zlozonego_okresu_wymaga_potwierdzenia(cfg_i_baza):
@@ -2714,6 +2726,68 @@ def test_korekta_jpk_bez_programu_konczy_sie_zdaniem_o_podpisie_i_wysylce(cfg_i_
     wynik = _wnt(conn, potwierdzono_korekte_jpk=True)
     assert "jpk wyslij" not in wynik.uwaga_jpk
     assert wynik.uwaga_jpk.endswith("Plik korekty podpisuje się i wysyła poza programem.")
+
+
+def test_wycofanie_nabycia_po_wysylce_z_programem_podaje_jpk_wyslij(cfg_i_baza, monkeypatch):
+    # Ta sama wysyłka JPK bez wyniku co w teście wyżej, ale program wysyła korektę sam: zdanie podaje `jpk wyslij`.
+    _cfg, conn = cfg_i_baza
+    wnt = _wnt(conn)
+    monkeypatch.setattr(rv, "wysylka_w_drodze_od", lambda _conn, _okres: True)
+
+    komunikat = uslugi_towary_ue.wycofaj_nabycie(
+        conn,
+        kontekst=kontekst_testowy(),
+        nabycie_id=wnt.id,
+        uzasadnienie="zbyt wysoka kwota",
+        wysylka_z_programu=True,
+    )
+
+    _sprawdz_zdanie_o_korekcie(komunikat, "2026-09", wysylka_z_programu=True)
+
+
+def test_wycofanie_dowodu_po_zlozeniu_jpk_z_programem_podaje_jpk_wyslij(cfg_i_baza):
+    # Ta sama sytuacja co w teście o złożeniu JPK za wrzesień (dowód 20.10.2026), ale z wysyłką z programu.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
+    )
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-09', '2026-10-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    komunikat = uslugi_towary_ue.wycofaj_dowod(
+        conn,
+        kontekst=kontekst_testowy(),
+        faktura_sprzedazy_id=faktura,
+        uzasadnienie="CMR dotyczy innej faktury",
+        wysylka_z_programu=True,
+    )
+
+    _sprawdz_zdanie_o_korekcie(komunikat, "2026-09", wysylka_z_programu=True)
+
+
+def test_wycofanie_nabycia_z_zlozona_vat_ue_mowi_o_wysylce_poza_programem(cfg_i_baza, monkeypatch):
+    # Informacja VAT-UE za wrzesień złożona, JPK nie. Zdanie o VAT-UE zostaje przy wysyłce poza programem (to prawda),
+    # a w komunikacie nie ma JPK ani `jpk wyslij`.
+    _cfg, conn = cfg_i_baza
+    wnt = _wnt(conn)
+    monkeypatch.setattr("eliczydlo.uslugi.vat_ue.zlozona", lambda _conn, okres: okres == "2026-09")
+
+    komunikat = uslugi_towary_ue.wycofaj_nabycie(
+        conn,
+        kontekst=kontekst_testowy(),
+        nabycie_id=wnt.id,
+        uzasadnienie="zła kwota",
+        wysylka_z_programu=True,
+    )
+
+    assert "Za 2026-09 złożono informację VAT-UE" in komunikat
+    assert "JPK" not in komunikat
+    assert "jpk wyslij" not in komunikat
+    assert komunikat.endswith("program jej nie wysyła.")
 
 
 def test_grupa_zakupu_bierze_vat_z_wierszy_a_brak_odpada_przed_grupowaniem(cfg_i_baza):
@@ -3359,8 +3433,8 @@ def test_wycofanie_dowodu_po_zlozeniu_jpk_mowi_o_korekcie(cfg_i_baza):
         conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=faktura, uzasadnienie="CMR dotyczy innej faktury"
     )
 
-    assert "Za 2026-09 złożono już VAT-UE albo JPK" in komunikat
-    assert komunikat.endswith("program jej nie wysyła.")
+    assert "Za 2026-09 złożono JPK: zmiana dotrze do pliku dopiero korektą ewidencji" in komunikat
+    _sprawdz_zdanie_o_korekcie(komunikat, "2026-09")
 
 
 def test_wycofanie_dowodu_bez_zlozenia_nie_mowi_o_korekcie_i_opisuje_brak(cfg_i_baza):
@@ -3400,7 +3474,7 @@ def test_wycofanie_dowodu_mowi_o_korekcie_takze_za_okres_z_23_procent(cfg_i_baza
         conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=faktura, uzasadnienie="CMR dotyczy innej faktury"
     )
 
-    assert "Za 2026-11 złożono już VAT-UE albo JPK" in komunikat
+    assert "Za 2026-11 złożono JPK: zmiana dotrze do pliku dopiero korektą ewidencji" in komunikat
     assert "Za 2026-09 złożono" not in komunikat
 
 
@@ -3422,8 +3496,8 @@ def test_wycofanie_dowodu_po_zlozeniu_v7k_mowi_o_korekcie(cfg_i_baza):
         conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=faktura, uzasadnienie="CMR dotyczy innej faktury"
     )
 
-    assert "Za 2026-09 złożono już VAT-UE albo JPK" in komunikat
-    assert komunikat.endswith("program jej nie wysyła.")
+    assert "Za 2026-09 złożono JPK: zmiana dotrze do pliku dopiero korektą ewidencji" in komunikat
+    _sprawdz_zdanie_o_korekcie(komunikat, "2026-09")
 
 
 def test_wycofanie_nabycia_po_zlozeniu_v7k_mowi_o_korekcie(cfg_i_baza):
@@ -3441,7 +3515,8 @@ def test_wycofanie_nabycia_po_zlozeniu_v7k_mowi_o_korekcie(cfg_i_baza):
         conn, kontekst=kontekst_testowy(), nabycie_id=pierwszy.id, uzasadnienie="pomyłka w kwocie"
     )
 
-    assert "Złożone albo wysłane bez wyniku: JPK za 2026-09. Wpis zniknie z tych plików dopiero korektą" in komunikat
+    assert "Za 2026-09 złożono JPK albo wysłano go bez wyniku: wpis zniknie z pliku dopiero korektą" in komunikat
+    _sprawdz_zdanie_o_korekcie(komunikat, "2026-09")
 
 
 def test_usuniecie_nabycia_odmawia_gdy_v7k_za_kwartal_zlozony(cfg_i_baza):
