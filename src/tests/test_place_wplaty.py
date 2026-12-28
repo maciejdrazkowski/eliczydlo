@@ -899,13 +899,14 @@ def test_qr_skladek_platnika_odmowa_gdy_wyrownane(spolka_z_lista):
 
 # --- JDG: kol. 15 tylko przy wpłacie w terminie (art. 22 ust. 6bb PIT) -----------------
 
-_IX_02_JDG = "4876,67"
+# Należność DRA płatnika JDG z pracownicą: IX.02 4876,67 bez zdrowotnej (432,54) i składek społecznych właściciela (1926,76).
+_NALEZNE_DRA_JDG = "2517,37"
 
 
 def test_jdg_wplata_w_terminie_daje_kol15_w_miesiacu_naleznosci(jdg_z_pracownica):
     """Termin JDG 20.01.2027. Składki płatnika pracownicy 1228,80 w kol. 15 za 2026-11."""
     cfg, conn = jdg_z_pracownica
-    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_IX_02_JDG)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_NALEZNE_DRA_JDG)
     assert wynik.kpir_wpis_id is not None
     miesiac, kol15 = conn.execute(
         "SELECT miesiac, kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?",
@@ -945,14 +946,14 @@ def _remanent_2027(conn) -> None:
 
 
 def test_jdg_wplata_po_terminie_daje_kol15_w_miesiacu_wplaty(jdg_z_pracownica):
-    """Termin JDG 20.01.2027 (art. 47 u.s.u.s.). Wpłata 4876,67 w dniu 21.01.2027 domyka
-    należne po terminie, więc składki płatnika (pracownica 1228,80) są kosztem w miesiącu
+    """Termin JDG 20.01.2027 (art. 47 u.s.u.s.). Wpłata 2517,37 w dniu 21.01.2027 domyka
+    należną DRA płatnika po terminie, więc składki płatnika (pracownica 1228,80) są kosztem w miesiącu
     wpłaty, czyli w 2027-01. Art. 22 ust. 6bb zdanie drugie w zw. z art. 23 ust. 1 pkt 55a
     PIT (t.j. Dz.U. 2026 poz. 592): składka zapłacona po terminie nie jest już nieopłacona."""
     cfg, conn = jdg_z_pracownica
     _remanent_2027(conn)
     kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
-    wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst=_IX_02_JDG)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst=_NALEZNE_DRA_JDG)
     assert wynik.kpir_wpis_id is not None
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed + 1
     rok, miesiac, data_zdarzenia, kol15 = conn.execute(
@@ -968,11 +969,11 @@ def test_jdg_wplata_po_terminie_daje_kol15_w_miesiacu_wplaty(jdg_z_pracownica):
 
 
 def test_jdg_wplata_po_terminie_czesciowa_bez_wpisu_z_komunikatem(jdg_z_pracownica):
-    """Wpłata 3000,00 po terminie nie domyka należnych 4876,67: wpisu nie ma, bo program nie
+    """Wpłata 2000,00 po terminie nie domyka należnych 2517,37: wpisu nie ma, bo program nie
     wie, która część składek jest opłacona (art. 22 ust. 6bb zdanie drugie PIT)."""
     cfg, conn = jdg_z_pracownica
     kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
-    wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="3000,00")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="2000,00")
     assert wynik.kpir_wpis_id is None
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
@@ -981,13 +982,13 @@ def test_jdg_wplata_po_terminie_czesciowa_bez_wpisu_z_komunikatem(jdg_z_pracowni
 
 
 def test_jdg_wplaty_po_terminie_domykajaca_daje_kol15_w_miesiacu_domkniecia(jdg_z_pracownica):
-    """3000,00 (21.01) nie domyka, 1876,67 (25.01) domyka 4876,67: kol. 15 wchodzi w miesiącu
+    """2000,00 (21.01) nie domyka, 517,37 (25.01) domyka 2517,37: kol. 15 wchodzi w miesiącu
     domknięcia, 2027-01, z kwotą składek płatnika z listy (1228,80)."""
     cfg, conn = jdg_z_pracownica
     _remanent_2027(conn)
-    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="3000,00")
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="2000,00")
     assert pierwsza.kpir_wpis_id is None
-    druga = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="1876,67")
+    druga = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="517,37")
     assert druga.kpir_wpis_id is not None
     miesiac, kol15 = conn.execute(
         "SELECT miesiac, kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?",
@@ -998,12 +999,12 @@ def test_jdg_wplaty_po_terminie_domykajaca_daje_kol15_w_miesiacu_domkniecia(jdg_
 
 
 def test_jdg_wplata_po_terminie_czesc_do_terminu_odmowa_wpisu(jdg_z_pracownica):
-    """Do terminu wpłacono 1000,00, resztę po terminie: program nie wie, która część jest
-    opłacona, więc kol. 15 nie powstaje (art. 22 ust. 6bb zdanie drugie PIT)."""
+    """Do terminu wpłacono 1000,00, resztę po terminie 1000,00: razem 2000,00 z należnych 2517,37, więc program
+    nie wie, która część jest opłacona, i kol. 15 nie powstaje (art. 22 ust. 6bb zdanie drugie PIT)."""
     cfg, conn = jdg_z_pracownica
     kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
     _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="1000,00")
-    wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="3876,67")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-21", kwota_tekst="1000,00")
     assert wynik.kpir_wpis_id is None
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
     assert "nie powstaje" in wynik.komunikat
@@ -1014,17 +1015,17 @@ def test_jdg_czesc_do_terminu_nie_daje_kol15_a_dopelnienie_w_terminie_tak(jdg_z_
     """Do terminu muszą być opłacone CAŁE składki (art. 22 ust. 6bb, zdanie pierwsze)."""
     cfg, conn = jdg_z_pracownica
     kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
-    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="4000,00")
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="2000,00")
     assert pierwsza.kpir_wpis_id is None
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
-    druga = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="876,67")
+    druga = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="517,37")
     assert druga.kpir_wpis_id is not None
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed + 1
 
 
 def test_jdg_kolejna_wplata_po_ujeciu_nie_dubluje_kol15(jdg_z_pracownica):
     cfg, conn = jdg_z_pracownica
-    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_IX_02_JDG)
+    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_NALEZNE_DRA_JDG)
     kpir_po_pierwszej = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
     dodatkowa = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="1,00")
     assert dodatkowa.kpir_wpis_id is None
@@ -1673,7 +1674,7 @@ def test_jdg_doplata_po_zaksiegowanej_kol15_nie_mowi_ze_wpisu_nie_ma(jdg_z_praco
     Potem ekwiwalent sprzed 0267 bez podstawy odbiera liczenie należności. Dopłata 100 zł zapisuje się, a komunikat mówi, że kol. 15 już jest w KPiR,
     a nie, że należności nie da się policzyć i wpisu nie ma. Przed poprawką gałąź ekwiwalentu wygrywała."""
     cfg, conn = jdg_z_pracownica_5000
-    # Należność to też składka właściciela (`naleznosc_dra` odlicza tylko zdrowotną), więc w terminie wpłaca się całość.
+    # Należność DRA płatnika bez składek właściciela (`naleznosc_dra`), więc w terminie wpłaca się ją całą.
     naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, "2026-12", date(2027, 1, 10)).kwota
     pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst=str(naleznosc))
     assert pierwsza.kpir_wpis_id is not None
@@ -1761,12 +1762,12 @@ def test_spolka_wplata_w_zamknietym_miesiacu_odmawia_bez_wiersza_i_dekretu(spolk
 
 def test_jdg_wplata_w_terminie_przy_zamknietym_miesiacu_wpisu_zostaje_bez_kpir(jdg_z_pracownica):
     """JDG: kol. 15 za 2026-11 (składki płatnika z listy) idzie w miesiącu należności. Ten miesiąc zamknięty, więc
-    wpłata w terminie 20.01.2027 (IX.02 = 4876,67) trafia do rejestru jako 1 wiersz `wplata`, bez wpisu KPiR,
+    wpłata w terminie 20.01.2027 (należność DRA płatnika 2517,37) trafia do rejestru jako 1 wiersz `wplata`, bez wpisu KPiR,
     a komunikat mówi, czego brakuje."""
     cfg, conn = jdg_z_pracownica
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
     kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
-    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="4876,67")
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="2517,37")
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
     assert wynik.kpir_wpis_id is None

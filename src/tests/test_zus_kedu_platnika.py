@@ -901,8 +901,9 @@ def test_jdg_ryczalt_z_pracownica_niesie_iii_e_ryczaltu_zamiast_odmowy(tmp_path,
     for pole in ("p1", "p2", "p3", "p5", "p6", "p7", "p8"):
         assert wlasciciel.xpath(f"k:E/k:{pole}", namespaces=NS) == []
     assert wynik.ix02 == Decimal("4942.48")
-    # Składka zdrowotna właściciela (498,35) ma własną pozycję w płatnościach: 4942,48 − 498,35.
-    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("4444.13")
+    # Składka zdrowotna właściciela (498,35) i jego składki społeczne (IV.37 1788,29 + VII.03 138,47 = 1926,76) mają
+    # własne pozycje w płatnościach. Płatnik zostaje z reszty: 4942,48 − 498,35 − 1926,76 = 2517,37, czyli pracownica.
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("2517.37")
 
 
 def test_cli_stanowiska_fep_zly_format_odmawia_przed_listami(tmp_path, capsys):

@@ -14,7 +14,8 @@ Liczby oczekiwane policzone ręcznie. Stawki i składki są te same, co w już z
   chorobowa 2,45% = 138,47; zdrowotna 9% × 4806,00 = 432,54; razem 2359,30 (FP+FS 138,47
   wchodzi do VII.03, nie do IX.02). Pracownica 6000,00: IV.37 1898,40, VI.07 465,97,
   VII.03 153,00 (FP+FS 147,00 i FGŚP 6,00), razem 2517,37.
-  Płatność DRA płatnika bez zdrowotnej właściciela (ma własną pozycję): 4876,67 − 432,54 = 4444,13 zł.
+  Płatność DRA płatnika bez składek właściciela: zdrowotna 432,54 i składki społeczne 1926,76 (IV.37 1788,29
+  + FP/FS 138,47) mają własne pozycje, więc 4876,67 − 432,54 − 1926,76 = 2517,37 zł.
 * Zaliczka PIT-4 za 2026-12: pracownica 6000,00 z PIT-2, KUP 250, podstawa 6000,00 −
   822,60 (składki ubezpieczeniowe) − 250,00 = 4927,40 → 4927; 12% = 591,24; − 300 (kwota
   zmniejszająca z PIT-2) = 291,24 → 291 zł.
@@ -48,7 +49,7 @@ PESEL_PRACOWNICA = "90010100009"  # 1990-01-01, jak w test_place_zaliczka_pit4.p
 #: Fikcyjny rachunek składkowy z poprawną sumą kontrolną, jak w test_place_zaliczka_pit4.py.
 RACHUNEK_ZUS = "74101000712222111111111100"
 #: Kwoty w groszach w ciągu ZBP (format z test_place_zaliczka_pit4.py).
-QR_DRA = "|444413|"
+QR_DRA = "|251737|"
 QR_PIT4 = "|029100|"
 
 
@@ -204,10 +205,12 @@ def test_odmowa_pit_nie_blokuje_qr_dra_ani_zaliczki_pit4(jdg, kontekst, monkeypa
     assert wynik.razem is None
     assert wynik.razem_tekst == "—"
 
-    # DRA płatnika i składka zdrowotna właściciela dają IX.02 raz, także przy odmowie PIT.
+    # DRA płatnika, składka zdrowotna i składki społeczne właściciela dają IX.02 raz, także przy odmowie PIT.
     dra = _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)
-    assert dra.kwota == Decimal("4444.13")
-    assert dra.kwota + skladka.kwota == Decimal("4876.67")
+    spoleczne = _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA)
+    assert dra.kwota == Decimal("2517.37")
+    assert spoleczne.kwota == Decimal("1926.76")
+    assert dra.kwota + skladka.kwota + spoleczne.kwota == Decimal("4876.67")
     assert _pozycja(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT4).kwota == Decimal("291")
     assert _pozycja(wynik, podatki_wplaty.RODZAJ_VAT).kwota is not None
 
@@ -219,7 +222,7 @@ def test_odmowa_pit_nie_blokuje_qr_dra_ani_zaliczki_pit4(jdg, kontekst, monkeypa
         kontekst=kontekst,
         dzisiaj=DZIS,
     )
-    assert wynik_dra.kwota == Decimal("4444.13")
+    assert wynik_dra.kwota == Decimal("2517.37")
     assert wynik_dra.rachunek == RACHUNEK_ZUS
     assert QR_DRA in wynik_dra.lancuch
 
