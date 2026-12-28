@@ -705,7 +705,7 @@ def ustaw_odliczenie(
         objete = _rodzina_nabycia(conn, nabycie_id)
         wiersze = conn.execute(
             "SELECT id, podatek_pln, koryguje_id, srodek_trwaly, prawo_do_odliczenia, proporcja_odliczenia, "
-            "vat_do_odliczenia_pln, udzial_pojazdu, okres FROM rejestr_vat_nabycie_towarow "
+            "vat_do_odliczenia_pln, udzial_pojazdu, okres, podstawa_proporcji FROM rejestr_vat_nabycie_towarow "
             f"WHERE id IN ({', '.join('?' * len(objete))}) ORDER BY id",
             objete,
         ).fetchall()
@@ -775,6 +775,7 @@ def ustaw_odliczenie(
                 "vat_do_odliczenia_pln": wiersz[6],
                 "srodek_trwaly": przed_srodek,
                 "udzial_pojazdu": wiersz[7],
+                "podstawa_proporcji": wiersz[9],
                 "data_zaplaty": korzen[2],
                 "objete": [
                     {
@@ -784,6 +785,7 @@ def ustaw_odliczenie(
                         "vat_do_odliczenia_pln": w[6],
                         "srodek_trwaly": None if w[3] is None else bool(w[3]),
                         "udzial_pojazdu": w[7],
+                        "podstawa_proporcji": w[9],
                     }
                     for w in wiersze
                 ],
@@ -793,6 +795,7 @@ def ustaw_odliczenie(
                 "prawo_do_odliczenia": prawo_do_odliczenia,
                 "proporcja_odliczenia": nowa_proporcja,
                 "udzial_pojazdu": nowy_udzial,
+                "podstawa_proporcji": podstawa_proporcji,
                 "vat_do_odliczenia_pln": nowy_vat,
                 "data_zaplaty": skuteczna_zaplata.isoformat() if skuteczna_zaplata is not None else None,
                 "objete_id": list(objete),
