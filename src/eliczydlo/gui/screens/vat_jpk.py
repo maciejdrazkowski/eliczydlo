@@ -796,9 +796,8 @@ class EkranVatJpk(QWidget):
             tekst = "Firma jest zarejestrowana jako czynny podatnik VAT."
         elif self._status_vat == "zwolniony":
             tekst = (
-                "<b>Firma korzysta ze zwolnienia podmiotowego z VAT</b> — VAT nie "
-                "jest naliczany. Rejestry poniżej są puste dlatego, że VAT nie jest "
-                "naliczany — nie dlatego, że nie było sprzedaży."
+                "<b>Dziś firma korzysta ze zwolnienia podmiotowego z VAT</b> — VAT nie "
+                "jest naliczany."
             )
         elif self._status_vat == "utrata":
             tekst = (
@@ -811,11 +810,10 @@ class EkranVatJpk(QWidget):
         elif self._status_vat == "nieustalony":
             tekst = podatki_profil.TEKST_STATUS_NIEUSTALONY_FIRMY
         else:
-            tekst = (
-                "<b>Firma NIE jest zarejestrowana jako czynny podatnik VAT</b>. Rejestry "
-                "poniżej są puste dlatego, że VAT nie jest naliczany — nie dlatego, "
-                "że nie było sprzedaży."
-            )
+            tekst = "<b>Dziś firma nie jest czynnym podatnikiem VAT.</b>"
+        # Zdanie o wpisach dotyczy wybranego okresu, nie dziś, więc idzie za statusem, a nie zamiast niego.
+        if self._dane_okresu is not None and (self._dane_okresu.sprzedaz or self._dane_okresu.zakup):
+            tekst += " Rejestry wybranego miesiąca mają wpisy i liczą się według jego zasad."
         self._etykieta_status_vat.setText(tekst + self._dodatek_metody)
 
     # --- okres: rejestry / generacja / uzgodnienie / wysyłka ---
@@ -1550,6 +1548,7 @@ class EkranVatJpk(QWidget):
         self._model_sprzedaz.ustaw_wiersze(dane.sprzedaz)
         self._model_zakup.ustaw_wiersze(dane.zakup)
         self._odswiez_sumy()
+        self._przelicz_etykieta_status()
 
     def _odswiez_sumy(self) -> None:
         """Napis sum zależy od metody, a ta przychodzi osobną odpowiedzią po rejestrach, więc napis składa się

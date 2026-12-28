@@ -93,10 +93,7 @@ _KOLUMNY_ZAKUPU = (
 
 _BANER_VAT = {
     "czynny": "Firma jest zarejestrowana jako czynny podatnik VAT.",
-    "zwolniony": (
-        "Firma korzysta ze zwolnienia podmiotowego z VAT — VAT nie jest naliczany. Rejestry poniżej są puste "
-        "dlatego, że VAT nie jest naliczany — nie dlatego, że nie było sprzedaży."
-    ),
+    "zwolniony": "Dziś firma korzysta ze zwolnienia podmiotowego z VAT — VAT nie jest naliczany.",
     "utrata": (
     "Zwolnienie z VAT straciło moc od dnia przekroczenia limitu, a VAT-R nie była zgłoszona "
     "przed tym dniem (art. 96 ust. 5 pkt 2). Od tego dnia obowiązuje VAT. Szczegóły są w Skrzynce pracy."
@@ -107,18 +104,22 @@ _BANER_VAT = {
 #: nie blokują wysyłki: od dnia utraty VAT obowiązuje z mocy ustawy, a przy
 #: nieustalonym statusie baner jest ostrzeżeniem, nie zakazem.
 STATUSY_WYSYLKI = frozenset({"czynny", "utrata", "nieustalony"})
-_BANER_VAT_INNY = (
-    "Firma NIE jest zarejestrowana jako czynny podatnik VAT. Rejestry poniżej są puste dlatego, "
-    "że VAT nie jest naliczany — nie dlatego, że nie było sprzedaży."
-)
+_BANER_VAT_INNY = "Dziś firma nie jest czynnym podatnikiem VAT."
+#: Zdanie o wpisach wybranego okresu. Dodaje je baner tylko wtedy, gdy rejestry okresu mają wpisy.
+_ZDANIE_WPISY_OKRESU = "Rejestry wybranego miesiąca mają wpisy i liczą się według jego zasad."
 
 
-def _baner_vat(status: str, cfg: Konfiguracja) -> str:
-    """Baner statusu VAT. Nieustalony status spółki ma radę o kartotece statusu VAT (jej status nie bierze się
-    z profilu), firmy o profilu albo Skrzynce. Te same teksty co okno."""
+def _baner_vat(status: str, cfg: Konfiguracja, *, sa_wpisy: bool = False) -> str:
+    """Baner statusu VAT: status na dziś, a przy wpisach w okresie zdanie o jego zasadach. Nieustalony status spółki
+    ma radę o kartotece statusu VAT (jej status nie bierze się z profilu), firmy o profilu albo Skrzynce. Te same
+    teksty co okno."""
     if status == "nieustalony" and prowadzi_ksiegi_handlowe(cfg):
-        return podatki_profil.TEKST_STATUS_NIEUSTALONY_SPOLKI
-    return _BANER_VAT.get(status, _BANER_VAT_INNY)
+        tekst = podatki_profil.TEKST_STATUS_NIEUSTALONY_SPOLKI
+    else:
+        tekst = _BANER_VAT.get(status, _BANER_VAT_INNY)
+    if sa_wpisy:
+        tekst = f"{tekst} {_ZDANIE_WPISY_OKRESU}"
+    return tekst
 
 
 def _brak_metody_wysylki(kon: KontekstEkranu, okres: str, *, kwartalna: bool) -> str:
@@ -280,6 +281,7 @@ def _widok(
         if odmowa_okresu:
             widok["blad"] = " ".join(dict.fromkeys(k for k in (blad, odmowa_okresu) if k))
         if dane is not None:
+            widok["baner"] = _baner_vat(status, kon.cfg, sa_wpisy=bool(dane.sprzedaz or dane.zakup))
             widok["sprzedaz"] = [
                 {
                     "lp": str(w.lp),
