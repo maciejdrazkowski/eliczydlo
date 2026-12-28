@@ -962,6 +962,11 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "usun_wpis_wspolnika"),
         # `faktury zaliczkowa`: `__main__.py` woła adapter wprost; adapter czyta konta schematu wpłaty zaliczki.
         (_MODUL_ADAPTERA, "wystaw_zaliczke_lub_rozliczenie"),
+        # `podatki wplata zwrot|zwrot-lista|zwrot-usun`: CLI woła adaptery wprost; zapis zwrotu idzie jedną usługą
+        # (odmowa przed zapisem), lista i usunięcie też idą przez `uslugi.nadplaty`.
+        (_MODUL_ADAPTERA, "zapisz_zwrot_nadplaty"),
+        (_MODUL_ADAPTERA, "lista_zwrotow_nadplat"),
+        (_MODUL_ADAPTERA, "usun_zwrot_nadplaty"),
     }
 )
 

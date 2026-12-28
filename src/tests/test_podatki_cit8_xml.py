@@ -78,6 +78,7 @@ def _xml(pozycje: dict[str, cit8_xml.Wartosc], rzedy: tuple[cit8o_xml.RzadStraty
         podmiot=_PODMIOT,
         okres_od=date(2026, 1, 1),
         okres_do=date(2026, 12, 31),
+        cel_zlozenia="1",
         pozycje=pozycje,
         cit8o=rzedy,
     )
