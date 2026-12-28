@@ -471,6 +471,36 @@ def test_zbiorcze_bledy_pokazuje_ostrzezenie_po_zadaniu(qtbot, watek_gotowy, mon
     assert ostrzezenia == ["OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403"]
 
 
+def test_zbiorcze_zlecone_po_raporcie_i_odswiezeniu_listy(qtbot, watek_gotowy, monkeypatch):
+    """Sprawdzenie identyfikatorów zbiorczych idzie po raporcie pobrania i po odświeżeniu listy, nie przed nimi:
+    wątek ma jedną kolejkę, więc wcześniejsze zlecenie opóźniałoby odczyt listy o wszystkie zapytania o identyfikatory.
+    Sekwencja jest dokładna, więc test pada też wtedy, gdy zlecenia nie ma wcale."""
+    cfg, watek = watek_gotowy
+    ekran = EkranFakturyZakupu(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    zdarzenia: list[str] = []
+
+    class _RaportPull:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        def exec(self) -> int:
+            zdarzenia.append("raport")
+            return 0
+
+    def zlec(_watek, id_polecenia, *_args, **_kwargs):
+        zdarzenia.append("zbiorcze" if id_polecenia == ekran_modul._POL_ZBIORCZE else id_polecenia)
+
+    monkeypatch.setattr(ekran_modul, "RaportPullDialog", _RaportPull)
+    monkeypatch.setattr(ekran, "odswiez", lambda: zdarzenia.append("odswiez"))
+    monkeypatch.setattr(ekran._kontekst, "wyslij", zlec)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+
+    ekran._wynik_gotowy(ekran_modul._POL_PULL, _wynik_pull_stub())
+
+    assert zdarzenia == ["raport", "odswiez", "zbiorcze"]
+
+
 def test_raport_pull_pokazuje_skrot_niezgodny_osobno_od_xsd(qtbot):
     """Faktura z niezgodnym skrótem ma na raporcie własną etykietę i własną pozycję na liście,
     z powodem, a nie wpada do kwarantanny XSD."""

@@ -645,3 +645,44 @@ def test_do_sprawdzenia_pomija_fakture_starsza_niz_90_dni_i_objeta_identyfikator
     conn.commit()
 
     assert zbiorcze.do_sprawdzenia(conn, DZIS) == ["GRANICA-90"]
+
+
+def test_bez_faktur_do_sprawdzenia_nie_loguje_sie_w_ksef(cfg, kontekst, monkeypatch, conn):
+    """Pusta lista do sprawdzenia kończy się przed uwierzytelnieniem: pobranie bez nowych faktur nie loguje się
+    drugi raz i nie ma czego raportować."""
+    monkeypatch.setattr(uslugi_ksef, "_dzisiaj", lambda: DZIS)
+
+    def nie_loguj(*_args, **_kwargs):
+        raise AssertionError("bez faktur do sprawdzenia nie ma logowania do KSeF")
+
+    monkeypatch.setattr(uslugi_ksef.ksef_auth, "uwierzytelnij", nie_loguj)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(500))) as http:
+        wynik = uslugi_ksef.uzupelnij_zbiorcze(cfg, conn, kontekst=kontekst, srodowisko="test", http=http)
+    assert wynik.bledy == []
+    assert wynik.sprawdzone == 0
+
+
+@pytest.mark.parametrize(
+    ("blad", "fragment"),
+    [
+        (KsefError("KSeF odrzucił logowanie: HTTP 401", kod="ksef.auth"), "HTTP 401"),
+        (httpx.ConnectError("brak połączenia z KSeF"), "brak połączenia z KSeF"),
+    ],
+    ids=["ksef", "httpx"],
+)
+def test_odmowa_uwierzytelnienia_wraca_w_bledach_a_nie_wyjatkiem(conn, cfg, kontekst, monkeypatch, blad, fragment):
+    """Nieudane uwierzytelnienie przy sprawdzaniu identyfikatorów dopisuje błąd do wyniku. Pobranie już się
+    udało, więc wyjątek z zadania po pobraniu nie może zrobić z tego błędu pobrania."""
+    monkeypatch.setattr(uslugi_ksef, "_dzisiaj", lambda: DZIS)
+    _zasiej(conn, "KSEF-1")
+
+    def odmowa(*_args, **_kwargs):
+        raise blad
+
+    monkeypatch.setattr(uslugi_ksef.ksef_auth, "uwierzytelnij", odmowa)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(500))) as http:
+        wynik = uslugi_ksef.uzupelnij_zbiorcze(cfg, conn, kontekst=kontekst, srodowisko="test", http=http)
+    assert len(wynik.bledy) == 1
+    assert fragment in wynik.bledy[0]
+    assert wynik.sprawdzone == 0
+

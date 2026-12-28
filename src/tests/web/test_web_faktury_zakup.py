@@ -214,6 +214,38 @@ def test_pobranie_zleca_pull_ze_srodowiskiem_sesji_jeden_raz_na_token(
     assert json.loads(zadania[1][2]) == {"srodowisko": inne}
 
 
+def test_strona_pobrania_dochodzi_do_ostrzezenia_identyfikatorow_zbiorczych(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Pobranie ze strony: odpowiedź niesie oba zadania (pobranie i sprawdzenie identyfikatorów zbiorczych), a przeglądarka
+    odpytuje każde z nich osobno. Po obsłużeniu obu zadań ostrzeżenie zbiorczego jest w tym, co dostaje przeglądarka.
+    Test pada, gdy odpowiedź niesie tylko pobranie, bo wynik zadania zbiorczego nie ma jak dotrzeć na stronę."""
+
+    def pobranie(cfg, conn, *, kontekst, srodowisko, od_daty=None, client=None):
+        return WynikPull(
+            srodowisko=srodowisko,
+            okno_od=datetime(2026, 9, 1, tzinfo=timezone.utc),
+            okno_do=datetime(2026, 10, 1, tzinfo=timezone.utc),
+        )
+
+    def zbiorcze(cfg, conn, *, kontekst, srodowisko, client=None):
+        wynik = WynikZbiorczych()
+        wynik.bledy = ["KSeF odrzucił sprawdzenie: HTTP 403"]
+        return wynik
+
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", pobranie)
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_zbiorcze", zbiorcze)
+    odp = klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji), "od_daty": "2026-09-01"})
+
+    assert odp.status_code == 200, odp.text
+    tokeny = list(dict.fromkeys(re.findall(r'/zadania/([^"\'?\s]+)', odp.text)))
+    assert len(tokeny) == 2, odp.text
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
+    tekst = " ".join(tekst_widoczny(klient.get(f"/zadania/{token}").text) for token in tokeny)
+    assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie: HTTP 403" in tekst
+
+
 def test_pobranie_bez_daty_nie_wysyla_daty_a_zla_data_to_400(klient, csrf_sesji, ustawienia):
     assert klient.post("/faktury-zakup/pobierz", data={**_podstawa(csrf_sesji), "od_daty": "wczoraj"}).status_code == 400
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
