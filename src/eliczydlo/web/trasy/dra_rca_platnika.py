@@ -169,7 +169,6 @@ def _strona_pliku(
         "token_zapisu": operacje.nowy_token(),
         "token_pobrania": operacje.nowy_token(),
         "token_odnotowania": operacje.nowy_token(),
-        "dzis": kon.teraz.date().isoformat(),
         "powrot": f"{EKRAN.sciezka}?okres={okres}",
     }
     return strona_ekranu(request, kon, "dra_rca_platnika/plik.html", kontekst, status=status)

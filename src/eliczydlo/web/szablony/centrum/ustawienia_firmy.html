@@ -30,7 +30,7 @@
   {{ komunikat("uwaga", "Zmianę danych (także rachunku firmowego) zgłasza się wnioskiem o zmianę wpisu w CEIDG w ciągu " ~ termin_dni ~ " dni od zmiany; ten wniosek aktualizuje też dane zgłoszenia NIP. Wpisz dzień zmiany: program pokaże termin w skrzynce pracy.") }}
   {% call formularz("/centrum/ustawienia-firmy/zmiana-danych", "wynik-zmiana-danych", token_zmiany, "Zapisz datę zmiany") %}
     <p class="pole"><label for="data_zmiany">Dzień zmiany danych</label>
-    <input type="date" id="data_zmiany" name="data_zmiany" value="{{ dzisiaj }}" required></p>
+    <input type="date" id="data_zmiany" name="data_zmiany" required></p>
   {% endcall %}
 </section>
 {% endif %}
