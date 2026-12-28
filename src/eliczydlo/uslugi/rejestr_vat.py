@@ -951,8 +951,8 @@ def _wymagaj_otwartego_miesiaca(
         )
     if not (jpk or vat_ue or vat_9m):
         droga.append(
-            "Import usługi zwolnionej u usługodawcy nie ma VAT w rejestrze ani w VAT-9M, więc tę sprawę wyjaśnia się "
-            "poza programem: program nie otwiera zamkniętego miesiąca."
+            "Import usługi zwolnionej u usługodawcy nie ma ani wiersza rejestru, ani podatku do wykazania, więc tę sprawę "
+            "wyjaśnia się poza programem: program nie otwiera zamkniętego miesiąca."
         )
     if vat_9m:
         droga.append(
