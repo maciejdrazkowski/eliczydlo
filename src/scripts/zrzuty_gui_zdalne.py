@@ -103,6 +103,7 @@ from eliczydlo.core.kontekst import Kontekst  # noqa: E402
 from eliczydlo.gui import dialogi as gui_dialogi  # noqa: E402
 from eliczydlo.gui import kreator_faktury as modul_kreatora  # noqa: E402
 from eliczydlo.gui import styl  # noqa: E402
+from eliczydlo.gui.aplikacja import wczytaj_czcionki  # noqa: E402
 from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog  # noqa: E402
 from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny  # noqa: E402
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog  # noqa: E402
@@ -128,6 +129,7 @@ app.setFont(QFont("Segoe UI", 9))
 # Daty po polsku (31.03.2026), jak na polskim Windows; bez tego offscreen na
 # systemie z innym językiem pokazuje 3/31/26.
 QLocale.setDefault(QLocale(QLocale.Language.Polish, QLocale.Country.Poland))
+wczytaj_czcionki()
 app.setStyleSheet(styl.arkusz())
 
 zapisane: list[str] = []

@@ -133,6 +133,7 @@ minimalnego wynagrodzenia, podatki trójkrotność opłaty za polecenie."""
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -145,6 +146,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
+from eliczydlo.podatki import odsetki as podatki_odsetki
 from eliczydlo.podatki import pit36_dane, pit36_roczny, pit36_ulgi, pit36l_roczny, pit37, zeznanie_plik
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
@@ -181,7 +183,9 @@ __all__ = [
     "OBOWIAZEK_SKLADKA_ZDROWOTNA",
     "Zaleglosc",
     "Zaleglosci",
+    "kolejne_okresy_bez_jpk",
     "koniec_podmiotu",
+    "odsetki_z_mnoznikiem",
     "okres_po_koncu",
     "zaleglosci",
 ]
@@ -541,34 +545,12 @@ def _naprawa_wplaty(rodzaj: str, okres: str) -> str:
     )
 
 
-def _okna_za_dni(termin: date, dzisiaj: date) -> list[tuple[rejestr_regul.Regula, int]]:
-    """Okna stawki przecięte przez dni od dnia po `termin` do `dzisiaj` włącznie, z liczbą dni w każdym.
-
-    Stawka jest stała w oknie reguły, więc liczy się okna, nie dni: rejestr czyta się
-    kilka razy na pozycję, a nie raz na dzień. Dzień bez reguły to odmowa z
-    `obowiazujaca` (brak okna w rejestrze), nie zero."""
-    okna: list[tuple[rejestr_regul.Regula, int]] = []
-    dzien = termin + timedelta(days=1)
-    while dzien <= dzisiaj:
-        regula = rejestr_regul.obowiazujaca(rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA, dzien)
-        koniec = dzisiaj if regula.obowiazuje_do is None else min(regula.obowiazuje_do, dzisiaj)
-        okna.append((regula, (koniec - dzien).days + 1))
-        dzien = koniec + timedelta(days=1)
-    return okna
-
-
-def _suma_stawek_za_dni(termin: date, dzisiaj: date) -> Decimal:
-    """Suma stawka razy dni po każdym oknie od dnia po `termin` do `dzisiaj` włącznie. Naliczanie
-    przechodzące przez zmianę stopy dostaje dni z obu okien, każde po swojej stawce."""
-    return sum((regula.wartosc * dni for regula, dni in _okna_za_dni(termin, dzisiaj)), Decimal("0"))
-
-
 def _okna_naliczania(zaleglosc: Zaleglosc, dzisiaj: date) -> list[rejestr_regul.Regula]:
     """Okna stawki, które naliczanie przecina we wszystkich transzach, od najstarszego wejścia."""
     terminy = [termin for termin, _kwota in zaleglosc.transze] if zaleglosc.transze else [zaleglosc.termin]
     okna: dict[date, rejestr_regul.Regula] = {}
     for termin in terminy:
-        for regula, _dni in _okna_za_dni(termin, dzisiaj):
+        for regula, _dni in podatki_odsetki.okna_za_dni(termin, dzisiaj):
             okna.setdefault(regula.obowiazuje_od, regula)
     return [okna[dzien] for dzien in sorted(okna)]
 
@@ -606,7 +588,7 @@ def _zostalo_w_transzach(transze: list[tuple[date, Decimal]], wplacono: Decimal)
     return sum((kwota for _termin, kwota in _zdejmij_najstarsze(tuple(transze), wplacono)), Decimal("0"))
 
 
-def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date) -> Decimal:
+def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date, mnoznik: Decimal = Decimal("1")) -> Decimal:
     """Odsetki za zwłokę od niewpłaconej kwoty do `dzisiaj`.
 
     Narastają od dnia następującego po terminie (art. 53 § 4 OP), więc
@@ -624,18 +606,41 @@ def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date) -> Decimal:
         transze = ((zaleglosc.termin, zaleglosc.brakuje),)
     else:
         return Decimal("0")
-    suma = sum(
-        (kwota * _suma_stawek_za_dni(termin, dzisiaj) for termin, kwota in transze),
-        Decimal("0"),
+    return podatki_odsetki.odsetki_od_transz(
+        transze, dzisiaj, mnoznik=mnoznik, skladki=zaleglosc.obowiazek in _OBOWIAZKI_SKLADKOWE
     )
-    odsetki = (suma / Decimal(365)).quantize(
-        Decimal("1"), rounding=ROUND_HALF_UP
-    )
-    if zaleglosc.obowiazek in _OBOWIAZKI_SKLADKOWE:
-        prog = rejestr_regul.prog_odsetek_zus(dzisiaj)
-    else:
-        prog = Decimal("3") * rejestr_regul.wartosc(rejestr_regul.OPLATA_ZA_POLECENIE, dzisiaj)
-    return Decimal("0") if odsetki <= prog else odsetki
+
+
+def odsetki_z_mnoznikiem(zaleglosc: Zaleglosc, dzisiaj: date, mnoznik: Decimal) -> Decimal:
+    """Odsetki pozycji do dnia obliczenia z mnożnikiem stawki, bez odsetek już zapłaconych. Nie liczy dalej
+    niż `odsetki_do`, a wynik nie jest ujemny."""
+    do_dnia = dzisiaj if zaleglosc.odsetki_do is None else min(zaleglosc.odsetki_do, dzisiaj)
+    return max(_odsetki(zaleglosc, do_dnia, mnoznik) - zaleglosc.odsetki_zaplacone, Decimal("0"))
+
+
+def kolejne_okresy_bez_jpk(pozycje: Sequence[Zaleglosc], okres: str) -> int:
+    """Długość nieprzerwanego ciągu miesięcy bez złożonego JPK (V7M albo V7K), który zawiera `okres`.
+    Gdy `okres` nie ma takiej pozycji, wynik to 0."""
+    bez_jpk = {
+        _indeks_miesiaca(z.okres)
+        for z in pozycje
+        if z.obowiazek in ("JPK_V7M", "JPK_V7K") and z.czego_brak == "złożenie"
+    }
+    srodek = _indeks_miesiaca(okres)
+    if srodek not in bez_jpk:
+        return 0
+    poczatek = srodek
+    while poczatek - 1 in bez_jpk:
+        poczatek -= 1
+    koniec = srodek
+    while koniec + 1 in bez_jpk:
+        koniec += 1
+    return koniec - poczatek + 1
+
+
+def _indeks_miesiaca(okres: str) -> int:
+    """Miesiące od roku zero, żeby sąsiednie miesiące różniły się o 1, także przy zmianie roku."""
+    return int(okres[:4]) * 12 + int(okres[5:7])
 
 
 def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
@@ -646,7 +651,7 @@ def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
         return zaleglosc
     do_dnia = dzisiaj if zaleglosc.odsetki_do is None else min(zaleglosc.odsetki_do, dzisiaj)
     try:
-        odsetki = _odsetki(zaleglosc, do_dnia)
+        odsetki = odsetki_z_mnoznikiem(zaleglosc, dzisiaj, Decimal("1"))
     except PodatkiError as blad:
         return replace(
             zaleglosc,
@@ -655,7 +660,6 @@ def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
                 f"{zaleglosc.zdanie} Odsetek za zwłokę program nie liczy: {blad}"
             ),
         )
-    odsetki = max(odsetki - zaleglosc.odsetki_zaplacone, Decimal("0"))
     if odsetki == 0:
         return replace(zaleglosc, odsetki=odsetki)
     # Każde okno stawki, przez które przechodzi naliczanie, z dniem wejścia: zmiana stopy lombardowej NBP działa
