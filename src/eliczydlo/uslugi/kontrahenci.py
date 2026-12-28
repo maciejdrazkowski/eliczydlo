@@ -92,7 +92,8 @@ def sprawdz_i_zapisz_cache(
     Nigdy nie blokuje: błąd sieci
     albo kontrahent niezweryfikowany trafiają do `wynik.ostrzezenia`,
     nie do wyjątku."""
-    dzien = dzien_wykazu(na_dzien, dzis=_dzis())
+    # Brak daty to dzisiaj. Zegar `_dzis` służy tylko do odmowy daty z przyszłości (testy zapisów zapłat go podmieniają).
+    dzien = date.today() if na_dzien is None else dzien_wykazu(na_dzien, dzis=_dzis())
     with operacja(conn, kontekst):
         wynik = bialalista.sprawdz(nip, dzien, client=client)
 

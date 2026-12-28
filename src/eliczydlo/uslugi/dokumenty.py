@@ -1307,6 +1307,33 @@ def nierozstrzygniete_duplikaty_okresu(
     return wynik
 
 
+def zarejestruj_zalacznik_roczny_plik(
+    conn: sqlite3.Connection,
+    sciezka: Path,
+    *,
+    data_dokumentu: str,
+    utworzono: bool,
+    kontekst: Kontekst,
+) -> WynikRejestracji:
+    """Rejestruje załącznik roczny, którego plik adapter już zapisał w `20_BIEZACE/<rok>/zalaczniki-roczne/`.
+
+    Rejestracja idzie w transakcji. Gdy blok się wycofa (także zewnętrzny), plik, którego wcześniej nie było
+    (`utworzono`), znika i nie zostaje wiersz rejestru. Plik istniejący, z tą samą treścią, zostaje.
+    """
+    with transakcja(conn):
+        if utworzono:
+            sprzataj_po_wycofaniu(conn, lambda: sciezka.unlink(missing_ok=True))
+        # `rodzaj='inny'`: migracja `0019` dopuszcza pięć wartości i żadna z pozostałych nie opisuje zestawienia rocznego.
+        return zarejestruj_plik(
+            conn,
+            sciezka,
+            rodzaj="inny",
+            kontekst=kontekst,
+            zrodlo="recznie",
+            data_dokumentu=data_dokumentu,
+        )
+
+
 def zalaczniki_roku(
     conn: sqlite3.Connection, rok: int, *, rodzaj: str | None = None
 ) -> list[Dokument]:

@@ -128,7 +128,6 @@ from eliczydlo.core.kwoty import (
     parsuj_proporcje_procent,
     parsuj_proporcje_ulamek,
 )
-from eliczydlo.core.transakcja import sprzataj_po_wycofaniu, transakcja
 from eliczydlo.bledy import BankError, BladFormularzaFakturyError, FakturyError, OssError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
@@ -10722,23 +10721,9 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
     utworzono = not sciezka.exists()
     if utworzono or sciezka.read_bytes() != zawartosc:
         uslugi_eksport.zapisz_wejscie_atomowo(sciezka, zawartosc)
-    try:
-        with transakcja(conn):
-            if utworzono:
-                sprzataj_po_wycofaniu(conn, lambda: sciezka.unlink(missing_ok=True))
-            # `rodzaj='inny'`: migracja `0019` dopuszcza pięć wartości i żadna z pozostałych nie opisuje zestawienia rocznego.
-            return uslugi_dokumenty.zarejestruj_plik(
-                conn,
-                sciezka,
-                rodzaj="inny",
-                kontekst=kontekst,
-                zrodlo="recznie",
-                data_dokumentu=data,
-            )
-    except Exception:
-        if utworzono:
-            sciezka.unlink(missing_ok=True)
-        raise
+    return uslugi_dokumenty.zarejestruj_zalacznik_roczny_plik(
+        conn, sciezka, data_dokumentu=data, utworzono=utworzono, kontekst=kontekst
+    )
 
 
 # --- Skrzynka pracy i Historia ---
