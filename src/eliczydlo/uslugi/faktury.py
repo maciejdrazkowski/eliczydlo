@@ -2966,7 +2966,7 @@ def odrzucone(conn: sqlite3.Connection) -> list[FakturaOdrzucona]:
                       AND k.id > f.id AND k.status IN ('przyjeta', 'wyslana', 'offline')
                )), f.seria
           FROM faktura_sprzedazy AS f
-          LEFT JOIN faktura_sprzedazy AS z ON z.zastepuje_fakture_id = f.id
+          LEFT JOIN faktura_sprzedazy AS z ON z.zastepuje_fakture_id = f.id AND z.status <> 'robocza'
          WHERE f.status = 'odrzucona'
            AND NOT {warunek_zamkniety_bez_proby('f.id')}
          ORDER BY f.rok, f.nr_w_roku
