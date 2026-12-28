@@ -1750,10 +1750,12 @@ def test_usuniecie_wplaty_za_miesiac_granicy_sprawdza_zeznanie_jej_okresu(cfg, c
     assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_CIT) == [wplata_likwidacji]
 
 
-def test_wplata_z_dolaczonym_potwierdzeniem_odmawia_usuniecia_bez_zeznania(cfg, conn):
-    """Potwierdzenie przelewu jest dowodem zapłaty. Usunięcie odmawia nawet bez złożonego zeznania,
-    a powiązanie dokumentu z wpłatą liczy się tak samo jak plik przy zapisie."""
+def test_wplata_z_dolaczonym_potwierdzeniem_da_sie_usunac_a_plik_zostaje_w_rejestrze(cfg, conn):
+    """Błędną wpłatę z potwierdzeniem przelewu da się usunąć i wpisać od nowa. Potwierdzenie zostaje w rejestrze
+    dokumentów bez powiązania (`encja_typ` NULL), gotowe do przypięcia do poprawnej wpłaty. Liczby: wpłata 1073,00 zł
+    za 2026-11, bez złożonego zeznania i bez wpisu KPiR, więc nic innego jej nie blokuje."""
     from eliczydlo.dokumenty import model as dokumenty_model
+    from eliczydlo.uslugi import podatki as uslugi_podatki
 
     wplata_id = wplaty.zapisz(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
@@ -1762,10 +1764,15 @@ def test_wplata_z_dolaczonym_potwierdzeniem_odmawia_usuniecia_bez_zeznania(cfg, 
         conn, rodzaj="inny", sciezka="przelew.pdf", zrodlo="recznie", hash_sha256="h-przelew", rozmiar_bajtow=3
     )
     dokumenty_model.powiaz_z_encja(conn, dokument_id, encja_typ="wplata", encja_id=wplata_id)
-    with pytest.raises(NieprawidloweDaneError) as wyjatek:
-        _usun(cfg, conn, wplata_id)
-    assert wyjatek.value.kod == "podatki.wplata_z_potwierdzeniem"
-    assert wplata_id in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
+    zdanie = uslugi_podatki.usun_wplate(cfg, conn, wplata_id, kontekst=_kontekst("usunięcie z potwierdzeniem"))
+    conn.commit()
+
+    assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
+    assert tuple(conn.execute("SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument_id,)).fetchone()) == (
+        None,
+        None,
+    )
+    assert zdanie is not None and "w rejestrze dokumentów" in zdanie
 
 
 def test_skladka_po_zlozeniu_dra_da_sie_usunac_bo_dra_nie_czyta_wplat(cfg, conn):
