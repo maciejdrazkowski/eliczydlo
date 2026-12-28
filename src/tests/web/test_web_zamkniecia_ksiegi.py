@@ -338,11 +338,11 @@ def test_strona_zamkniecia_okresu_podaje_zdania_o_zatwierdzeniu(klient, konto, z
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_zamkniecie_zwyklego_okresu_z_zamknieciem_bez_daty_odmawia_400(
+def test_zamkniecie_zwyklego_okresu_z_zamknieciem_bez_daty_odmawia_409(
     klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
     """Zamknięcie bez daty dotyczy tylko okresu przed likwidacją albo upadłością. Zwykły okres z zaznaczeniem
-    dostaje 400 bez zapisu, nawet gdy fraza potwierdzenia jest dobra."""
+    dostaje 409 bez zapisu, nawet gdy fraza potwierdzenia jest dobra."""
     zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
     okres_id = _id_okresu(baza_ksiegowa, str(ROK))
     csrf = zaloguj(klient, zegar)
@@ -356,7 +356,8 @@ def test_zamkniecie_zwyklego_okresu_z_zamknieciem_bez_daty_odmawia_400(
             "bez_zatwierdzenia": "1",
         },
     )
-    assert odp.status_code == 400
+    # Odmowa domenowa (usługa), więc 409 jak przy innych odmowach zamknięcia. Formularz 400 jest tylko dla złej daty.
+    assert odp.status_code == 409
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 0
 
 

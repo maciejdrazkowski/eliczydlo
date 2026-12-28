@@ -608,7 +608,10 @@ def _pozycje_zamkniecia_przed_likwidacja(
             termin_tekst=_termin_tekst(termin, dzisiaj),
             zrodlo="Zamknięcia",
             cel_nawigacji="Zamknięcia",
-            naprawa=f"python -m eliczydlo ksiegi zamknij --okres {okres.id} --zatwierdzono <data zatwierdzenia>",
+            naprawa=(
+                f"python -m eliczydlo ksiegi zamknij --okres {okres.id} --zatwierdzono <data zatwierdzenia> "
+                "albo --bez-zatwierdzenia"
+            ),
         ),
     )
 

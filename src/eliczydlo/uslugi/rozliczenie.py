@@ -2478,7 +2478,8 @@ def _sprawdz_zatwierdzenie_sprawozdania(
         if bez_zatwierdzenia:
             raise RozliczenieError(
                 f"Okres „{okres.nazwa}” nie jest okresem przed likwidacją ani przed ogłoszeniem upadłości, więc "
-                "zamknięcie bez daty zatwierdzenia nie wchodzi w grę. Podaj dzień zatwierdzenia sprawozdania.",
+                "zamknięcie bez daty zatwierdzenia nie wchodzi w grę. Podaj dzień zatwierdzenia sprawozdania "
+                "(art. 12 ust. 4 i art. 54 ust. 1 ustawy o rachunkowości).",
                 kod=kod,
             )
         if _okres_przed_likwidacja_lub_upadloscia(conn, okres):
