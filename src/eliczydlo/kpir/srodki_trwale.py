@@ -2006,6 +2006,8 @@ class WierszSrodkaTrwalego:
     kategoria_samochodu: str | None = None
     #: Odpowiedź, czy KŚT 745 jest samochodem osobowym: 1 osobowy, 0 nieosobowy, `None` nie zapytano.
     samochod_osobowy: int | None = None
+    #: Umorzenie sprzed ksiąg (0, gdy nie wpisano). Wlicza się do wartości netto, ale nie do odpisów z programu.
+    umorzenie_sprzed_ksiag: Decimal = Decimal("0")
 
 
 def _dzis() -> date:
@@ -2050,6 +2052,8 @@ def wszystkie_srodki_trwale(conn: sqlite3.Connection) -> tuple[WierszSrodkaTrwal
         # który migracja 0009 naprawiła dla `faktura_zakupu`. Kwoty pieniężne
         # sumujemy WYŁĄCZNIE przez `Decimal`.
         dotychczasowe = sum((Decimal(o["kwota"]) for o in odpisy), Decimal("0"))
+        # Umorzenie sprzed ksiąg zdejmuje się z wartości netto razem z odpisami z programu; NULL to brak wpisu.
+        sprzed_ksiag = Decimal(w["umorzenie_bilansowe_poczatkowe"] or "0")
         wynik.append(
             WierszSrodkaTrwalego(
                 id=w["id"],
@@ -2061,7 +2065,8 @@ def wszystkie_srodki_trwale(conn: sqlite3.Connection) -> tuple[WierszSrodkaTrwal
                 stawka_amortyzacji_roczna=stawka,
                 odpis_miesieczny=_odpis_miesieczny_wiersza(conn, w["id"]),
                 dotychczasowe_odpisy=dotychczasowe,
-                wartosc_netto=wartosc - dotychczasowe,
+                umorzenie_sprzed_ksiag=sprzed_ksiag,
+                wartosc_netto=wartosc - sprzed_ksiag - dotychczasowe,
                 data_zbycia=w["data_zbycia"],
                 przyczyna_zbycia=w["przyczyna_zbycia"],
                 kategoria_samochodu=w["kategoria_samochodu"],
