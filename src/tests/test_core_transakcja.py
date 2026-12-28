@@ -145,6 +145,22 @@ def test_po_zatwierdzeniu_z_bloku_wewnetrznego_czeka_na_zewnetrzny(conn):
     assert slad == ["wewnetrzny"]
 
 
+def test_wycofany_blok_wewnetrzny_nie_zostawia_akcji_po_zatwierdzeniu(conn):
+    """Zapis zarejestrowany w wewnętrznym bloku, który się wycofał, nie może wykonać się po commicie całej operacji:
+    plik z odrzuconej części zostałby na dysku bez wiersza w bazie."""
+    slad: list[str] = []
+    with transakcja(conn):
+        try:
+            with transakcja(conn):
+                po_zatwierdzeniu(conn, lambda: slad.append("A"))
+                raise ValueError("odmowa pozycji")
+        except ValueError:
+            pass
+        with transakcja(conn):
+            po_zatwierdzeniu(conn, lambda: slad.append("B"))
+    assert slad == ["B"]
+
+
 def test_po_zatwierdzeniu_poza_blokiem_wykonuje_sie_natychmiast(conn):
     slad: list[str] = []
     po_zatwierdzeniu(conn, lambda: slad.append("od-razu"))
