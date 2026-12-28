@@ -3258,6 +3258,16 @@ def _pozycje_wyrejestrowania_vat(cfg: Konfiguracja, conn: sqlite3.Connection) ->
     koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     if koniec is None or uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
+    # Art. 96 ust. 6 dotyczy podatnika zarejestrowanego. Okresy z kartoteki VAT sprzed końca decydują; bez nich
+    # liczy status na dzień końca (profil, a w razie braku config).
+    statusy = [o.status_vat for o in kartoteka_vat.okresy(conn) if o.obowiazuje_od <= koniec]
+    niezarejestrowany = (
+        all(s == "niezarejestrowany" for s in statusy)
+        if statusy
+        else podatki_profil.status_vat_biezacy(cfg, conn, koniec) == "niezarejestrowany"
+    )
+    if niezarejestrowany:
+        return ()
     if koniec.year >= uslugi_zakonczenie.ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
         rodzaje: tuple[str, ...] = ("CEIDG-1", "VAT-Z")
         rodzaj_pozycji = "CEIDG-1"
