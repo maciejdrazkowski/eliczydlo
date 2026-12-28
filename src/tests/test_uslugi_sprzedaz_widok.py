@@ -10,7 +10,6 @@ import pytest
 
 from eliczydlo.bank import rozrachunki
 from eliczydlo.bledy import FakturyError
-from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import sprzedaz_widok
 from tests.test_uslugi_ksiegi_dokumenty import _wstaw_fakture_sprzedazy, jdg
