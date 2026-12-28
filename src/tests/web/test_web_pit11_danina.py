@@ -13,6 +13,7 @@ from decimal import Decimal
 from eliczydlo.web.formaty import kwota
 from tests.conftest import zasiej_zbieg_tytulow, oznacz_profil_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze import zaloguj
 from tests.web.pomocnicze_ekranow import liczba_dziennika, wiersze
 from tests.web.pomocnicze_miesiaca import zasiej_przychod
 
@@ -125,14 +126,17 @@ def test_strona_pokazuje_informacje_i_pusty_rok_z_wyjasnieniem(klient, konto, cs
 
 
 def test_domyslny_rok_to_poprzedni_bo_informacje_dotycza_roku_minionego(
-    klient, konto, csrf_sesji, ustawienia, zegar
+    klient, konto, ustawienia, zegar
 ):
     """Płatnik wystawia informację za rok miniony, więc w lutym 2027 strona otwiera rok 2026 i mówi to przy formularzu
     dodania. Przed poprawką domyślny rok to bieżący (2027), a przy formularzu nie ma zdania o roku."""
     from datetime import UTC, datetime
 
     # Strona bierze rok z zegara sesji (`web.ustawienia.teraz_utc`, fixtura `zegar`), nie z `core.zegar`.
+    # Zegar ustawiony PRZED logowaniem: sesja dostaje wygasa_ts z tego czasu. Przy późniejszym przesunięciu sesja
+    # z zegara fixtury (2026-10-01) wygasa i GET dostaje 303 na logowanie.
     zegar.teraz = datetime(2027, 2, 10, 10, 0, tzinfo=UTC)
+    zaloguj(klient, zegar)
 
     odp = klient.get(URL)
 
