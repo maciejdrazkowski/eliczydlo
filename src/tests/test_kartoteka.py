@@ -2568,6 +2568,25 @@ def test_rodzaj_usluga_w_zapisie_pozycji_przyjmuja_szablon_i_zaliczka_w_wierszu_
     assert pozycja.wartosc_netto == Decimal("200.00")
 
 
+def test_plan_podobnej_zapisuje_ilosc_i_cene_z_przecinkiem_jak_formularz():
+    """Ilość 1,500 i cena 6,459 w planie zapisane tak jak w formularzu faktury. Zapis z kropką (6.459) czyta
+    `parsuj_kwote` jako tysiące, więc wystawienie z planu odmawia. Ręcznie: 1,500 × 6,459 = 9,6885 zł netto."""
+    from eliczydlo.core.kwoty import parsuj_kwote
+
+    pozycje = (
+        PozycjaFaktury(
+            nazwa="Stal", ilosc=Decimal("1.500"), jm="t", cena_netto=Decimal("6.459"), stawka_vat="23",
+        ),
+    )
+
+    wiersz = uslugi_kartoteka._wiersze_planu_z_pozycji(pozycje)[0]
+
+    assert wiersz["ilosc"] == "1,500"
+    assert wiersz["cena_netto"] == "6,459"
+    assert parsuj_kwote(wiersz["cena_netto"]) == Decimal("6.459")
+    assert parsuj_kwote(wiersz["ilosc"]) == Decimal("1.500")
+
+
 def test_plan_podobnej_niesie_rodzaj_zal15_z_pozycji_zrodla():
     """Plan z faktury (`faktury podobna`) przepisuje rodzaj towar/usługa z pozycji źródła; brak rodzaju zostaje
     „nie podano”. Bez poprawki wiersz planu nie ma klucza `towar_zal15`, a rodzaj z faktury źródłowej przepada."""
