@@ -1202,6 +1202,8 @@ def test_ryczalt_od_lipca_numeruje_bloki_od_lipca(conn, cfg):
         dzisiaj=date(2027, 7, 25),
     )
     _status_roku(conn, 2027, "maly", data_rozpoczecia=date(2027, 7, 1))
+    # Rok od lipca nie jest kalendarzowy: okres ksiąg do 31.12 jest wymagany, bo bez niego CIT-8E odmawia.
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 7, 1), data_do=date(2027, 12, 31))
     uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 7, 10),
         kwota=Decimal("10000"), rok_zysku=None, opis="Wydatek nieuznany, lipiec 2027",
@@ -1214,6 +1216,89 @@ def test_ryczalt_od_lipca_numeruje_bloki_od_lipca(conn, cfg):
     assert b"<P_40>10000.00</P_40>" in wynik.xml_bytes
     assert b"<P_41>1000</P_41>" in wynik.xml_bytes
     assert b"<P_70>" not in wynik.xml_bytes
+
+
+def _ryczalt_od_kwietnia_2027(conn):
+    """Ryczałt od 1.04.2027 (ZAW-RD z tym dniem). Pierwszy rok ryczałtu to 1.04.2027–31.12.2027."""
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=date(2027, 4, 1), odpowiedzi=dict(_WSZYSTKIE_TAK),
+    )
+    uslugi_estonski.zloz_zawiadomienie(
+        conn,
+        kontekst=kontekst_testowy("ZAW-RD"),
+        okres_od=date(2027, 4, 1),
+        data_zlozenia=date(2027, 4, 20),
+        status_stawki="maly",
+        data_rozpoczecia=date(2027, 4, 1),
+        dzisiaj=date(2027, 4, 25),
+    )
+    _status_roku(conn, 2027, "maly", data_rozpoczecia=date(2027, 4, 1))
+
+
+def test_cit8e_rok_niekalendarzowy_z_okresem_ksiag_odmawia_bez_pliku(conn, cfg):
+    # Ryczałt od 1.04.2027 i okres ksiąg 1.04.2027–31.03.2028: rok podatkowy nie kończy się 31.12, więc CIT-8E
+    # za 2027 i za 2028 odmawia (art. 8 ust. 1 CIT). Pliki nie powstają.
+    _ryczalt_od_kwietnia_2027(conn)
+    _status_roku(conn, 2028, "maly")
+    ksiegi_model.otworz_okres(conn, nazwa="2027/2028", data_od=date(2027, 4, 1), data_do=date(2028, 3, 31))
+
+    for rok in (2027, 2028):
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_estonski.cit8e(
+                cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=rok, imie="Jan", nazwisko="Kowalski",
+                data_wypelnienia=date(2029, 1, 10),
+            )
+        assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
+        assert not (cfg.sciezka("biezace") / str(rok) / "cit" / f"CIT-8E_{rok}.xml").exists()
+
+
+def test_cit8e_pierwszy_rok_od_kwietnia_przechodzi_przy_okresie_kalendarzowym(conn, cfg, tmp_path):
+    # Okres 1.04.2026–31.03.2027 kończy się przed startem ryczałtu, więc go nie dotyczy. Okres 1.04.2027–31.12.2027
+    # to pierwszy rok ryczałtu, kończący się 31.12: CIT-8E za 2027 powstaje. Ukryte zyski 100 000 zł z 10.04.2027,
+    # czyli w pierwszym miesiącu roku ryczałtu, przy stawce 10 % dają ryczałt 10 000 zł (podstawa 100 000 zł × 10 %).
+    _ryczalt_od_kwietnia_2027(conn)
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 4, 1), data_do=date(2027, 3, 31))
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 4, 1), data_do=date(2027, 12, 31))
+    uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 4, 10),
+        kwota=Decimal("100000"), rok_zysku=None, opis="Wydatek nieuznany, kwiecień 2027",
+    )
+
+    wynik = uslugi_estonski.cit8e(
+        cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+        data_wypelnienia=date(2028, 1, 10),
+    )
+
+    assert wynik.sciezka == tmp_path / "biezace" / "2027" / "cit" / "CIT-8E_2027.xml"
+    assert b"<P_40>100000.00</P_40>" in wynik.xml_bytes
+    assert b"<P_41>10000</P_41>" in wynik.xml_bytes
+
+
+def test_cit8e_od_lipca_bez_okresu_ksiag_odmawia_z_podpowiedzia(conn, cfg, tmp_path):
+    # Ryczałt od 1.07.2027 bez okresu ksiąg za 2027: program nie zna końca roku podatkowego, więc nie zgaduje.
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=date(2027, 7, 1), odpowiedzi=dict(_WSZYSTKIE_TAK),
+    )
+    uslugi_estonski.zloz_zawiadomienie(
+        conn,
+        kontekst=kontekst_testowy("ZAW-RD"),
+        okres_od=date(2027, 7, 1),
+        data_zlozenia=date(2027, 7, 20),
+        status_stawki="maly",
+        data_rozpoczecia=date(2027, 7, 1),
+        dzisiaj=date(2027, 7, 25),
+    )
+    _status_roku(conn, 2027, "maly", data_rozpoczecia=date(2027, 7, 1))
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.cit8e(
+            cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+            data_wypelnienia=date(2028, 1, 10),
+        )
+
+    assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
+    assert "ksiegi okres" in str(blad.value)
+    assert not (tmp_path / "biezace" / "2027" / "cit" / "CIT-8E_2027.xml").exists()
 
 
 def test_ryczalt_miesiaca_liczony_od_sumy_zaokraglonej_do_zlotych(conn):

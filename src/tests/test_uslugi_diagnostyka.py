@@ -827,15 +827,28 @@ def test_automat_ksef_uwaga_dopiero_po_progu_ciszy(
 
 
 @pytest.mark.parametrize(
-    ("pole", "wiersz"),
+    ("pole", "wiersz", "wiersz_zdarzen"),
     [
-        ("zdarzenia_blad", "Zdarzenia z ostatniej doby: nie udało się sprawdzić (database is locked)."),
-        ("nieudane_operacje_blad", "Nieudane operacje: nie udało się sprawdzić (database is locked)."),
+        (
+            "zdarzenia_blad",
+            "Zdarzenia z ostatniej doby: nie udało się sprawdzić (database is locked).",
+            None,
+        ),
+        # Odczyt zdarzeń się udał, więc zero w tym wierszu jest prawdziwe; błąd dotyczy tylko listy nieudanych operacji.
+        (
+            "nieudane_operacje_blad",
+            "Nieudane operacje: nie udało się sprawdzić (database is locked).",
+            "Zdarzenia z ostatniej doby: 0",
+        ),
     ],
 )
-def test_cli_diagnostyka_stan_pokazuje_blad_odczytu_i_zwraca_1(tmp_path, capsys, monkeypatch, pole, wiersz):
+def test_cli_diagnostyka_stan_pokazuje_blad_odczytu_i_zwraca_1(
+    tmp_path, capsys, monkeypatch, pole, wiersz, wiersz_zdarzen
+):
     """Nieczytelny dziennik albo lista nieudanych operacji to błąd, nie zero: CLI pokazuje powód i kończy kodem 1.
     Każde z dwóch pól ma własną gałąź w `_polecenie_diagnostyka_stan`, więc test idzie po obu.
+    Dla `zdarzenia_blad` zero w wierszu zdarzeń jest zakazane, bo odczyt się nie udał. Dla `nieudane_operacje_blad`
+    odczyt zdarzeń się udał i wiersz pokazuje prawdziwe zero.
     Na starym kodzie CLI wypisuje „Zdarzenia z ostatniej doby: 0” albo nic o błędzie i kończy kodem 0."""
     plik = _zapisz_config(tmp_path)
     prawdziwy = diagnostyka.stan_systemu
@@ -847,4 +860,7 @@ def test_cli_diagnostyka_stan_pokazuje_blad_odczytu_i_zwraca_1(tmp_path, capsys,
     assert main(["--config", str(plik), "diagnostyka", "stan"]) == 1
     wyjscie = capsys.readouterr().out.splitlines()
     assert wiersz in wyjscie
-    assert "Zdarzenia z ostatniej doby: 0" not in wyjscie
+    if wiersz_zdarzen is None:
+        assert "Zdarzenia z ostatniej doby: 0" not in wyjscie
+    else:
+        assert wiersz_zdarzen in wyjscie
