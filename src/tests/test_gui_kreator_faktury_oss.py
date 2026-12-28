@@ -149,17 +149,19 @@ def test_zmiana_daty_w_tym_samym_roku_nie_nadpisuje_wpisanych_wartosci(qtbot, wa
     """Szkic 2026 z datą 2026-08-20. Użytkownik zmienia datę wystawienia na 2026-08-25 i wpisuje inną cenę.
     Odpowiedź wątku na szukanie szkicu (po zmianie daty) nie może ani cofnąć daty, ani nadpisać ceny.
 
-    Test celowo nie podmienia `_szukaj_szkicu`: sprawdza prawdziwą drogę od sygnału daty do odpowiedzi wątku."""
+    Test celowo nie podmienia `_szukaj_szkicu`. Zmiana dnia w tym samym roku nie zleca szukania, więc nie ma
+    odpowiedzi, na którą trzeba czekać: test sprawdza, że zapytanie nie idzie, a wpisane wartości zostają."""
     cfg, watek = watek_gotowy
     _szkic_2026(watek)
     dialog = _kreator(qtbot, pomost_zadan, cfg, watek)
     assert dialog._data_wystawienia.date() == QDate(2026, 8, 20)
+    rok_zapytania = dialog._rok_szkicu_zapytanie
 
     dialog._data_wystawienia.setDate(QDate(2026, 8, 25))
     dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).setText("250,00")
-    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog._szukaj_szkicu()
+    qtbot.wait(50)
 
+    assert dialog._rok_szkicu_zapytanie == rok_zapytania == 2026
     assert dialog._data_wystawienia.date() == QDate(2026, 8, 25)
     assert dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).text() == "250,00"
     assert dialog._banner_wznowienie.isVisible()
@@ -174,9 +176,10 @@ def test_przejscie_na_rok_bez_szkicu_chowa_baner_i_zeruje_numer(qtbot, watek_got
     assert dialog._banner_wznowienie.isVisible()
     assert dialog._numer_wznawiany is not None
 
-    dialog._data_wystawienia.setDate(QDate(2027, 1, 5))
+    # Zmiana roku przez właściciela idzie sygnałem `userDateChanged` (tak jak w prawdziwym oknie).
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog._szukaj_szkicu()
+        dialog._data_wystawienia.setDate(QDate(2027, 1, 5))
+        dialog._data_wystawienia.userDateChanged.emit(QDate(2027, 1, 5))
 
     assert not dialog._banner_wznowienie.isVisible()
     assert dialog._numer_wznawiany is None
