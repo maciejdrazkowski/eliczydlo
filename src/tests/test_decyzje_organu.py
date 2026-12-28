@@ -1013,6 +1013,35 @@ def test_zaliczka_cit_decyzja_za_miesiac_obejmuje_czesc_pozycji_okresu(conn, kon
     assert pozycje[f"wpłata raty 1 decyzji {decyzja_id}"].brakuje == Decimal("5000")
 
 
+def test_decyzja_cit_nie_rozbija_zaleglosci_z_okresem_rocznym(conn, kontekst):
+    """Zaległość dopłaty z zeznania ma okres roczny `RRRR`, a decyzja na zaliczkę CIT jest w tym samym przebiegu.
+    Dopasowanie po okresie obrotowym czyta miesiąc z pozycji, więc najpierw musi zadziałać zgodność obowiązku.
+
+    Stary kod sprawdzał okres przed obowiązkiem: dla `"2026"` rzucał `ValueError` zamiast wyniku. Oczekiwane: zaległość zostaje
+    bez zmian, a decyzja CIT jej nie obejmuje.
+    """
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-cit",
+        okres="2027-03",
+        rodzaj="podatek",
+        data_decyzji="2027-04-21",
+        doreczono=None,
+        kwota="5000",
+        raty=[("2027-05-20", "5000")],
+    )
+    pozycja = _zeznanie_2026()
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [pozycja], date(2027, 6, 1))
+    assert [(p.obowiazek, p.brakuje) for p in pozycje if p.obowiazek == "Dopłata z zeznania"] == [
+        ("Dopłata z zeznania", Decimal("12000"))
+    ]
+
+
 def test_zaliczka_cit_dopasowuje_sie_po_okresie_obrotowym_a_nie_roku(conn, kontekst):
     """Okres obrotowy 1.07.2026–30.06.2027. Zaliczka CIT za 2026-10 i decyzja za 2027-03 leżą w tym samym okresie,
     więc decyzja obejmuje część pozycji tak jak przy roku kalendarzowym. Porównanie roku dałoby brak dopasowania
