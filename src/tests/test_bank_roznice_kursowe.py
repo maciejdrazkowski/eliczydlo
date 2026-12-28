@@ -250,15 +250,91 @@ def test_sprzedaz_wplyw_wyzszy_niz_przychod_nbp_daje_przychod(conn, kurs_nbp):
     assert _kpir(conn) == [("2026-10", Decimal("40.00"), Decimal("0"), "dowod_wewnetrzny")]
 
 
-def test_zaplata_przed_faktura_zatrzymuje_przypisanie(conn):
+def test_zaplata_zakupu_przed_faktura_ksieguje_roznice_z_data_faktury(conn):
+    """Zapłata 05.09 za fakturę z 08.09 (180 EUR, netto_pln 775,80 zł), 783,00 zł z konta w złotych. Koszt powstaje
+    z dniem wystawienia faktury (art. 24c ust. 7, art. 22 ust. 6b), więc wpis KPiR jest z 08.09 i ma 7,20 zł w kol. 15.
+    Zapłata zostaje zapisana w dniu, w którym przyszła, a ostrzeżenie podaje obie daty."""
     faktura_id = _faktura_zakupu_zagraniczna(conn, data="2026-09-08")
     pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-09-05")
 
+    ostrzezenia = dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert _roznice(conn) == [(pozycja_id, "2026-09-05", "775.80", "783.00", None)]
+    assert _kpir(conn) == [("2026-09", Decimal("0"), Decimal("7.20"), "dowod_wewnetrzny")]
+    assert len(ostrzezenia) == 1
+    assert "2026-09-05" in ostrzezenia[0]
+    assert "2026-09-08" in ostrzezenia[0]
+    assert "DA-0001" in ostrzezenia[0]
+    assert "7,20" in ostrzezenia[0]
+
+
+def test_zakup_przed_faktura_w_nastepnym_roku_bierze_rok_wpisu_kpir(conn):
+    """Zapłata 30.12.2026 za fakturę z 05.01.2027: wpis KPiR idzie w 2027 (z datą faktury), więc eksport roku
+    zmienia się na 2027, a nie na rok zapłaty. Storno i poprawka wskazują ten sam rok."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+    faktura_id = _faktura_zakupu_zagraniczna(conn, data="2027-01-05")
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-12-30")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+
+    assert _kpir(conn) == [("2027-01", Decimal("0"), Decimal("7.20"), "dowod_wewnetrzny")]
+    assert uslugi_bank._lata_roznicy_kursowej(conn, pozycja_id) == [2027]
+
+
+def test_zaliczka_ksef_odmawia_przed_i_po_wystawieniu(conn):
+    """Faktura zaliczkowa (KSeF, rodzaj ZAL) nie dokumentuje kosztu, więc jej zapłata nie ma daty różnicy. Odmowa
+    obowiązuje do ZAL-KPIR, także po dacie faktury. Nic się nie przypisuje ani nie księguje w KPiR."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn, data="2026-09-08")
+    conn.execute("UPDATE faktura_zakupu SET zrodlo = 'ksef', rodzaj_faktury = 'ZAL' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    przed = _pozycja(conn, kwota="-783.00", data="2026-09-05")
+    po = _pozycja(conn, kwota="-783.00", data="2026-09-10")
+
+    for pozycja_id in (przed, po):
+        with pytest.raises(BankError) as blad:
+            dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+        assert blad.value.kod == "bank.roznica_przed_faktura"
+        assert "nie dokumentuje kosztu" in str(blad.value)
+        assert _przypisanie(conn, pozycja_id) == (None, None)
+
+    assert _kpir(conn) == []
+    assert _roznice(conn) == []
+
+
+def test_przedplata_sprzedazy_okresowej_odmawia_przed_koncem_okresu(conn):
+    """Usługa okresowa: dzień przychodu to koniec okresu, czyli data sprzedaży na fakturze (art. 14 ust. 1e PIT).
+    Faktura z 08.09 za okres do 30.09: wpływ 20.09 odmawia, bo przychód jeszcze nie powstał. Wpływ 02.10 przechodzi:
+    1 000 x 4,2500 = 4 250,00 zł wobec przychodu NBP 4 310,00 zł, koszt 60,00 zł w miesiącu wpływu."""
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET data_sprzedazy = '2026-09-30', usluga_okresowa = 1 WHERE id = ?", (faktura_id,)
+    )
+    conn.commit()
+    wczesniej = _pozycja(conn, kwota="1000.00", data="2026-09-20", rachunek="PL1", opis="FV/2026/1")
+
     with pytest.raises(BankError) as blad:
-        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+        dop.zatwierdz_dopasowanie(conn, wczesniej, faktura_id=faktura_id, typ="sprzedaz")
 
     assert blad.value.kod == "bank.roznica_przed_faktura"
-    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _przypisanie(conn, wczesniej) == (None, None)
+
+    pozniej = _pozycja(conn, kwota="1000.00", data="2026-10-02", rachunek="PL1", opis="FV/2026/1")
+    dop.zatwierdz_dopasowanie(conn, pozniej, faktura_id=faktura_id, typ="sprzedaz")
+
+    assert _roznice(conn) == [(pozniej, "2026-10-02", "4310.00", "4250.00", "4.2500")]
+    assert _kpir(conn) == [("2026-10", Decimal("0"), Decimal("60.00"), "dowod_wewnetrzny")]
+
+
+def test_faktura_w_zlotych_bez_zmian_nawet_gdy_zaplata_przed_wystawieniem(conn):
+    """Różnica kursowa dotyczy tylko faktur w walucie obcej: faktura w złotych przypisuje
+    się jak dawniej, bez kursu i bez wpisu w KPiR."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-09-08")
+    pozycja_id = _pozycja(conn, kwota="1230.00", data="2026-09-05", opis="FV/2026/2")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+
+    assert _przypisanie(conn, pozycja_id) == (None, faktura_id)
     assert _kpir(conn) == []
     assert _roznice(conn) == []
 
