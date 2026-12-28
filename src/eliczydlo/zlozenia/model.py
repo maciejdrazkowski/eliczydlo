@@ -506,8 +506,10 @@ def daty_zlozen_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) ->
 def sha256_ostatniego_zlozenia(conn: sqlite3.Connection, warunek: str, okres: str) -> str | None:
     """SHA-256 pliku z ostatniego nieodrzuconego złożenia spełniającego `warunek` za `okres`.
 
-    None, gdy złożenia nie ma, gdy ostatnie nie ma pliku, albo gdy złożenia z tą samą datą mają różne
-    pliki: program nie zgaduje, który plik poszedł do urzędu. `warunek` to wyłącznie stała SQL z tego modułu."""
+    None, gdy złożenia nie ma, gdy ostatnie nie ma pliku, albo gdy złożenia z ostatniego dnia mają różne
+    pliki: program nie zgaduje, który plik poszedł do urzędu. Z dnia, w którym złożenie ma godzinę przy każdym wpisie,
+    liczy się tylko najpóźniejsze; gdy którykolwiek wpis z tego dnia nie ma godziny, liczy się cały dzień.
+    `warunek` to wyłącznie stała SQL z tego modułu."""
     wiersze = conn.execute(
         f"SELECT zlozono, sha256_pliku FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
         "AND status <> 'odrzucone' ORDER BY zlozono DESC",
@@ -515,7 +517,13 @@ def sha256_ostatniego_zlozenia(conn: sqlite3.Connection, warunek: str, okres: st
     ).fetchall()
     if not wiersze:
         return None
-    najnowsze = {sha for zlozono, sha in wiersze if zlozono == wiersze[0][0]}
+    dzien = str(wiersze[0][0])[:10]
+    z_dnia = [(str(zlozono), sha) for zlozono, sha in wiersze if str(zlozono)[:10] == dzien]
+    if all(len(zlozono) > len(dzien) for zlozono, _ in z_dnia):
+        najpozniej = max(zlozono for zlozono, _ in z_dnia)
+        najnowsze = {sha for zlozono, sha in z_dnia if zlozono == najpozniej}
+    else:
+        najnowsze = {sha for _, sha in z_dnia}
     if len(najnowsze) != 1:
         return None
     return najnowsze.pop()
