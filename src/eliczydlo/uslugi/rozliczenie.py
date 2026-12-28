@@ -1573,7 +1573,8 @@ def _problemy_kontrola(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
                 blokuje_wysylke=False,
                 obchodzalna=False,
                 rozwiazanie=(
-                    "`rejestr-vat call-off powrot`, `rejestr-vat call-off ustanie` albo "
+                    "`rejestr-vat call-off przejecie` z datą w terminie, `rejestr-vat call-off powrot`, "
+                    "`rejestr-vat call-off ustanie` albo "
                     f"`rejestr-vat call-off rozlicz --id {wysylka.id}` (po terminie)"
                 ),
             )
