@@ -14,6 +14,7 @@ import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -615,3 +616,22 @@ def test_rodzaj_wplaty_nie_jest_zaznaczony_z_gory(klient, csrf_sesji):
 
     assert 'name="rodzaj" value=' in tekst
     assert re.search(r'name="rodzaj"[^>]*\schecked', tekst) is None
+
+
+def test_okres_obrotowy_z_formularza_idzie_do_uslugi_jako_numer(klient, csrf_sesji, monkeypatch):
+    """Zaliczka CIT na granicy okresów: pole „Okres obrotowy” z formularza trafia do `polecenia.zapisz_wplate`
+    jako `okres_obrotowy_id`. Liczba inna niż cyfry to odmowa 400 przed zapisem, a pusty formularz nie zgaduje okresu.
+    Na starym kodzie formularz nie niesie pola, więc usługa dostaje `None` i asercja `[7]` pada."""
+    przekazane: list[int | None] = []
+
+    def szpieg(cfg, conn, rodzaj, data_tekst, okres, kwota_tekst, uwagi, *, kontekst, okres_obrotowy_id=None, **_):
+        przekazane.append(okres_obrotowy_id)
+        return SimpleNamespace(zdanie="Zapisano wpłatę.")
+
+    monkeypatch.setattr(polecenia, "zapisz_wplate", szpieg)
+    odp = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, rodzaj="zaliczka_cit", okres_obrotowy="7"))
+    assert odp.status_code == 200 and "Zapisano wpłatę" in odp.text
+    assert przekazane == [7]
+    zly = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, rodzaj="zaliczka_cit", okres_obrotowy="x"))
+    assert zly.status_code == 400
+    assert przekazane == [7]

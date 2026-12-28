@@ -2339,3 +2339,31 @@ def test_ostrzezenie_zapisu_wraca_w_odpowiedzi_bez_przeladowania_widoku(
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "plik wyciągów nie powstał (test)" in odp.text
+
+
+@pokrywa_mutacje("zatwierdz_propozycje_bankowa")
+def test_okres_obrotowy_z_formularza_idzie_do_zatwierdzenia_jako_numer(klient, csrf_sesji, monkeypatch):
+    """Strona wysyła pole „Okres obrotowy” z propozycji wpisu: numer trafia do `zatwierdz_propozycje_bankowa` jako
+    `okres_obrotowy_id`, a liczenie zostaje w usłudze. Liczba inna niż cyfry to odmowa 400 przed zatwierdzeniem.
+    Na starym kodzie formularz nie niesie pola, więc usługa dostaje `None` i asercja `[7]` pada."""
+    przekazane: list[int | None] = []
+
+    def szpieg(cfg, conn, pozycja_id, *, kontekst, okres_obrotowy_id=None, **_):
+        przekazane.append(okres_obrotowy_id)
+        return SimpleNamespace(pozycja_id=pozycja_id, wplaty=(), rodzaj="prowizja", okres=None)
+
+    monkeypatch.setattr(polecenia, "zatwierdz_propozycje_bankowa", szpieg)
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "pozycja_id": "3",
+        "rodzaj_wplaty": "zaliczka_cit",
+        "okres": "",
+        "data_wplaty": "",
+        "okres_obrotowy": "7",
+    }
+    assert klient.post("/bank/propozycja-zatwierdz", data=dane).status_code == 200
+    assert przekazane == [7]
+    zle = {**dane, "token_operacji": TOKEN + "x", "okres_obrotowy": "x"}
+    assert klient.post("/bank/propozycja-zatwierdz", data=zle).status_code == 400
+    assert przekazane == [7]
