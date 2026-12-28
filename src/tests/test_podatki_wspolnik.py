@@ -458,6 +458,41 @@ def test_zwykla_zmiana_tytulu_w_komunikacie_podaje_miesiac_od_ktorego_dziala(tmp
     assert "wcześniejsze miesiące zostają przy poprzednim" in komunikat
 
 
+def test_przygotowane_zua_blokuje_poprawe_bez_flagi_a_flaga_zdejmuje_zgloszenie(tmp_path, conn, kontekst):
+    """Okres od 1.03.2026 z przygotowanym ZUA. Poprawa początku na 15.03 bez flagi odmawia jak dotąd. Z flagą
+    zgłoszenie znika z bazy, a plik dostaje nazwę `.nieaktualny`. Przed poprawką nie było tej drogi wyjścia."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    plik = tmp_path / "ZUA.xml"
+    plik.write_text("<zgloszenie/>", encoding="utf-8")
+    conn.execute(
+        "INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka) VALUES (?, 'ZUA', ?)", (okres_id, str(plik))
+    )
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_podatki.popraw_okres_wspolnika(
+            cfg, conn, kontekst=kontekst, okres_id=okres_id,
+            obowiazuje_od_tekst="2026-03-15", obowiazuje_do_tekst="",
+        )
+    assert blad.value.kod == podatki_wspolnik.KOD_OKRES_ZGLOSZONY
+    assert "--zgloszenie-nieaktualne" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_zgloszenie").fetchone()[0] == 1
+
+    uslugi_podatki.popraw_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id,
+        obowiazuje_od_tekst="2026-03-15", obowiazuje_do_tekst="",
+        zgloszenie_niewyslane_albo_skorygowane=True,
+    )
+    conn.commit()
+
+    assert [o.obowiazuje_od for o in podatki_wspolnik.okresy(conn)] == [date(2026, 3, 15)]
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_zgloszenie").fetchone()[0] == 0
+    assert not plik.exists()
+    assert plik.with_name("ZUA.xml.nieaktualny").exists()
+
+
 def test_zmiana_tytulu_po_wykresleniu_odmawia_bez_zapisu(conn):
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(
