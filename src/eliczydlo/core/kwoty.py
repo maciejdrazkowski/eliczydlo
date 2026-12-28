@@ -107,7 +107,7 @@ def formatuj_kwote_z_odstepem(kwota: Decimal) -> str:
     calosc, przecinek, grosze = tekst.partition(",")
     znak = "-" if calosc.startswith("-") else ""
     cyfry = calosc.lstrip("-")
-    grupy = []
+    grupy: list[str] = []
     while len(cyfry) > 3:
         grupy.insert(0, cyfry[-3:])
         cyfry = cyfry[:-3]
