@@ -377,6 +377,11 @@ def zakoncz_wspolnika(
             "go: `spolka wspolnik popraw --od-dnia`.",
             kod="spolka.wspolnik_bez_okresu",
         )
+    if obowiazuje_do is None and stary.obowiazuje_do is None:
+        raise NieprawidloweDaneError(
+            f"Udział wspólnika {stary.nazwa!r} nie ma końca, więc nie ma czego usuwać.",
+            kod="spolka.okres_zly",
+        )
     if obowiazuje_do is not None and obowiazuje_do < stary.obowiazuje_od:
         raise NieprawidloweDaneError(
             f"Koniec okresu {obowiazuje_do.isoformat()} wypada przed początkiem {stary.obowiazuje_od.isoformat()}.",
