@@ -137,3 +137,18 @@ def test_przyjeta_bez_wpisu_kpir_albo_dekretu_konczy_sie_kodem_1(repo, capsys, m
     monkeypatch.setattr(uslugi_ksef, "dosylka_i_eksportuj", lambda *a, **k: [pozycja])
 
     assert _uruchom(repo, "ksef", "dosylka") == 1
+
+
+def test_miesiac_wypisuje_id_do_karty(repo, capsys, monkeypatch):
+    """Każdy wiersz `faktury miesiac` niesie id, bo `faktury panel --id` i `ksef dosylka --faktura` nie mają innego sposobu, żeby je znaleźć."""
+    from eliczydlo.uslugi import sprzedaz_widok as sw
+
+    wiersz = sw.WierszSprzedazy(
+        faktura_id=7, numer="FV/2026/6", data="2026-11-16", nabywca="Fundacja", kwota_tekst="4 674,00 zł",
+        stan_tekst="komplet", waga="zwykla", filtry=("wszystkie",), czynnosci=(),
+    )
+    liczniki = sw.Liczniki(wszystkie=1, zaliczki=0, do_zalatwienia=0, po_terminie=0)
+    wynik = sw.SprzedazMiesiaca(okres="2026-11", wiersze=(wiersz,), liczniki=liczniki)
+    monkeypatch.setattr("eliczydlo.klienci.polecenia.pobierz_sprzedaz_miesiaca", lambda *a, **k: wynik)
+    assert _uruchom(repo, "faktury", "miesiac", "--okres", "2026-11") == 0
+    assert "id=7" in capsys.readouterr().out

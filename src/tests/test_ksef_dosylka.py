@@ -1320,3 +1320,10 @@ def test_dosylka_w_cudzej_transakcji_odmawia_przed_pierwszym_zadaniem(conn, cfg)
     assert blad.value.kod == "ksef.wysylka_w_transakcji"
     assert [r for r in zadania if r.method == "POST"] == []
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
+
+
+def test_zawez_wybor_wysyla_tylko_wskazane_w_kolejnosci_listy() -> None:
+    """Trzy faktury offline, wybrane pierwsza i trzecia: zostają dokładnie te dwie, w kolejności listy dosyłki.
+    Druga zostaje na liście i nie dostaje próby. Bez zawężenia wracałyby wszystkie trzy."""
+    wiersze = [{"id": 1}, {"id": 2}, {"id": 3}]
+    assert [w["id"] for w in ksef_dosylka.zawez_wybor(wiersze, (3, 1))] == [1, 3]
