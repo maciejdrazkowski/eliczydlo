@@ -646,7 +646,9 @@ def test_skladka_za_okres_na_ryczalcie_nie_wchodzi_do_odliczenia_liniowca(conn: 
     assert wynik.skladka_zdrowotna_zaplacona_narastajaco == Decimal("432.54")
 
 
-def _zaliczka_marca_po_koncu_lutego(tmp_path, nazwa: str, *, data_wplaty_skladek: date | None) -> Decimal:
+def _wynik_marca_po_koncu_lutego(
+    tmp_path, nazwa: str, *, data_wplaty_skladek: date | None, zdrowotna: Decimal | None = None
+) -> "deklaracja.WynikMiesiaca":
     """Liniowy, zaliczki kwartalne, działalność kończy się 28.02.2026, więc marzec jest miesiącem 3 kwartału po końcu.
     Przychód stycznia 20 000 zł, bez kosztów. Opcjonalnie składki społeczne właściciela za luty: 1 000 zł (okres 2026-02)."""
     from eliczydlo.core import db
@@ -693,6 +695,14 @@ def _zaliczka_marca_po_koncu_lutego(tmp_path, nazwa: str, *, data_wplaty_skladek
                 okres="2026-02",
                 kwota=Decimal("1000"),
             )
+        if zdrowotna is not None:
+            wplaty.zapisz(
+                conn,
+                rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+                data_wplaty=date(2026, 3, 10),
+                okres="2026-02",
+                kwota=zdrowotna,
+            )
         wynik = deklaracja.wylicz_miesiac_zaliczki(
             conn,
             "2026-01",
@@ -700,7 +710,7 @@ def _zaliczka_marca_po_koncu_lutego(tmp_path, nazwa: str, *, data_wplaty_skladek
             od_dzialalnosci=date(2026, 1, 1),
             koniec_dzialalnosci=date(2026, 2, 28),
         )
-        return wynik.zaliczka_biezaca
+        return wynik
     finally:
         conn.close()
 
@@ -711,10 +721,24 @@ def test_zaliczka_za_marzec_po_koncu_odlicza_skladke_zaplacona_w_marcu(tmp_path)
     i zaliczkę do 19 % × 19 000 zł = 3 610 zł, dokładnie tak jak wpłata datowana 28.02 (zapłacona w czasie okresu).
     Przed poprawką wpłata z marca nie wchodziła do odliczenia, więc zaliczka z marcem wynosiła 3 800 zł i równość
     z wariantem 28.02 padała."""
-    bez_wplaty = _zaliczka_marca_po_koncu_lutego(tmp_path, "bez", data_wplaty_skladek=None)
-    z_marca = _zaliczka_marca_po_koncu_lutego(tmp_path, "marzec", data_wplaty_skladek=date(2026, 3, 10))
-    z_lutego = _zaliczka_marca_po_koncu_lutego(tmp_path, "luty", data_wplaty_skladek=date(2026, 2, 28))
+    bez_wplaty = _wynik_marca_po_koncu_lutego(tmp_path, "bez", data_wplaty_skladek=None).zaliczka_biezaca
+    z_marca = _wynik_marca_po_koncu_lutego(tmp_path, "marzec", data_wplaty_skladek=date(2026, 3, 10)).zaliczka_biezaca
+    z_lutego = _wynik_marca_po_koncu_lutego(tmp_path, "luty", data_wplaty_skladek=date(2026, 2, 28)).zaliczka_biezaca
 
     assert bez_wplaty == Decimal("3800")
     assert z_marca == z_lutego
     assert z_marca < bez_wplaty
+
+
+def test_zaleglosc_zdrowotnej_po_koncu_maleje_o_wplate_za_wczesniejszy_okres(tmp_path):
+    """Test zależności, nie regresji. Działalność kończy się 28.02.2026, marzec jest po końcu. Wpłata składki
+    zdrowotnej 1 000 zł za luty (okres 2026-02), zapłacona 10.03.2026, zmniejsza zaległość, bo zaległość liczy wpłaty
+    po okresie (`wplaty.suma_zaplacona_za_okresy_do`), a nie po dacie przelewu. Oczekiwane: różnica zaległości z tą
+    wpłatą i bez niej to dokładnie 1 000 zł. Asercja dotyczy różnicy, więc nie zależy od bezwzględnej składki należnej.
+    Warunek: składka należna narastająco do lutego jest co najmniej 1 000 zł, żeby `max(…, 0)` nie uciął różnicy.
+    Przy dochodzie stycznia 20 000 zł ta składka wynosi 9 % = 1 800 zł, ale tę wartość w tej wersji nie sprawdzono
+    na biegu. Kod zaległości nie był zmieniany, więc test przechodzi także na kodzie sprzed tej serii."""
+    bez = _wynik_marca_po_koncu_lutego(tmp_path, "zal_bez", data_wplaty_skladek=None)
+    z_wplata = _wynik_marca_po_koncu_lutego(tmp_path, "zal_z", data_wplaty_skladek=None, zdrowotna=Decimal("1000"))
+
+    assert bez.zaleglosc_skladki_zdrowotnej - z_wplata.zaleglosc_skladki_zdrowotnej == Decimal("1000")
