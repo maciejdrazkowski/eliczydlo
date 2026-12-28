@@ -291,8 +291,8 @@ def zamknij_konto(
         if zapis_po is not None:
             raise KsiegiError(
                 f"Konto „{numer}” ma zapisy po {obowiazuje_do.isoformat()} (także robocze). Zamknięcie "
-                "datą sprzed nich zostawiłoby zapis na koncie, którego już nie ma w użyciu. Przesuń datę "
-                "zamknięcia na później albo usuń te zapisy.",
+                "datą sprzed nich zostawiłoby zapis na koncie, którego już nie ma w użyciu. Usuń dekrety robocze, "
+                "a przy zatwierdzonych przesuń datę zamknięcia na późniejszą.",
                 kod="ksiegi.konto_ma_zapisy_po_dacie",
             )
         # Import tu, a nie na górze: `ksiega_glowna` sama importuje ten moduł, więc na górze powstałby cykl.
@@ -308,6 +308,19 @@ def zamknij_konto(
                 "Zamknięcie z saldem zostawiłoby je w zestawieniach bez pokrycia. Wyjście: zdejmij saldo dekretem "
                 "przed zamknięciem, a konto wynikowe zamknij na ostatni dzień okresu, bo przeksięgowanie roku je wyzeruje.",
                 kod="ksiegi.konto_ma_saldo",
+            )
+        roboczy = conn.execute(
+            "SELECT 1 FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+            "WHERE z.konto_numer = ? AND d.status = 'roboczy' LIMIT 1",
+            (numer,),
+        ).fetchone()
+        # Dekret roboczy nie wchodzi do salda, więc po zatwierdzeniu zamknięte konto dostaje saldo. Wyjątek: konto
+        # wynikowe zamykane na ostatni dzień okresu, które przeksięgowanie roku wyzeruje.
+        if roboczy is not None and not wyzeruje_rok:
+            raise KsiegiError(
+                f"Konto „{numer}” ma dekrety robocze. Po ich zatwierdzeniu zamknięte konto dostałoby saldo, którego "
+                "nie pokazuje. Usuń dekrety robocze, a przy zatwierdzonych przesuń datę zamknięcia na późniejszą.",
+                kod="ksiegi.konto_ma_zapisy_robocze",
             )
         conn.execute(
             "UPDATE konto SET obowiazuje_do = ? WHERE numer = ?",
