@@ -1480,6 +1480,8 @@ def test_zapis_zaw_nr_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
     # Po zapisie ekran pokazuje koszt tej faktury: liczy go usługa, okno tylko wyświetla tekst.
     qtbot.waitUntil(lambda: ekran._werdykt_kosztu.text() != "", timeout=5000)
     assert "Faktura wystawiona" in ekran._werdykt_kosztu.text()
+    # Po zapisie tabela zapisanych ZAW-NR pokazuje nowy wpis bez odświeżania całego okna.
+    qtbot.waitUntil(lambda: ekran._tabela_zaw_nr.rowCount() == 1, timeout=5000)
 
     def _odczyt(c):
         c.row_factory = None

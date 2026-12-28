@@ -458,5 +458,5 @@ def test_zaplata_bez_rachunku_cofnij_z_wpisem_kpir_wypisuje_uwage_o_korekcie_kos
 
     wyjscie = capsys.readouterr().out
     assert kod == 0
-    assert "Cofnięto zapłatę bez rachunku 20\u202f000,00 zł" in wyjscie
+    assert "Cofnięto zapłatę bez rachunku 20000,00 zł" in wyjscie
     assert "art. 22p ust. 2" in wyjscie
