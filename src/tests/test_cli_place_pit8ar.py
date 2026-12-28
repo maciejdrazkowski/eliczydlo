@@ -317,7 +317,9 @@ def test_cli_pit8ar_po_odnotowaniu_zlozenia_zmieniona_kwota_odmawia(tmp_path: Pa
     finally:
         conn.close()
 
-    assert main(argumenty) == 1
+    # Za kwiecień nie ma zapisanej wpłaty, więc drugi zapis podaje też jego terminowość.
+    drugi = [*argumenty[:-1], "03:tak,04:tak"]
+    assert main(drugi) == 1
     assert "ma odnotowane złożenie" in capsys.readouterr().out
     assert [p.name for p in sorted((tmp_path / "biezace" / "2025" / "pit8ar").glob("*-PIT-8AR_2025.xml"))] == [
         pierwszy[0].name
