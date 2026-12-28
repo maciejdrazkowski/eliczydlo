@@ -401,15 +401,17 @@ def _pozycja(
                     "Koszt tej faktury zostaje do ujęcia tylko przez korektę."
                 ),
             )
-        propozycja = _propozycja_kolumny(cfg, conn, faktura, reguly, historia)
-        return _zbuduj(
-            faktura,
-            odcisk,
-            grupa="pytanie",
-            podstawa="miesiąc zamknięty",
-            pytanie=_PYTANIE_ZAMKNIETEGO,
-            warianty=_warianty_miesiaca(cfg, conn, faktura, propozycja),
-        )
+        # Korekta z KSeF nie ma wyboru miesiąca: rozstrzyga ją pełne okno, jak w otwartym miesiącu (poniżej).
+        if faktura.rodzaj_faktury not in kpir_model.RODZAJE_KOREKTY_ZAKUPU:
+            propozycja = _propozycja_kolumny(cfg, conn, faktura, reguly, historia)
+            return _zbuduj(
+                faktura,
+                odcisk,
+                grupa="pytanie",
+                podstawa="miesiąc zamknięty",
+                pytanie=_PYTANIE_ZAMKNIETEGO,
+                warianty=_warianty_miesiaca(cfg, conn, faktura, propozycja),
+            )
 
     if faktura.rodzaj_faktury in kpir_model.RODZAJE_KOREKTY_ZAKUPU:
         return _zbuduj(
