@@ -321,6 +321,8 @@ class EkranRozliczenieRoczne(QWidget):
         #: po mutacji ma dotyczyć roku, który właśnie zamknięto, a nie
         #: tego, co użytkownik zdążył w międzyczasie wpisać w selektor.
         self._rok_zlecony: int | None = None
+        #: Odliczenia z tabeli strat: numer -> (rok powstania straty, opis z tabeli).
+        self._odliczenia: dict[int, tuple[int, str]] = {}
 
         # `naglowek_ekranu` zamiast `<h2>`.
         self._naglowek = naglowek_ekranu("Podatki i deklaracje — Rozliczenie roczne")
@@ -915,8 +917,10 @@ class EkranRozliczenieRoczne(QWidget):
     def _wyczysc_straty(self) -> None:
         self._tabela_strat.setRowCount(0)
         self._pusty_straty.setText("")
+        self._odliczenia = {}
 
     def _pokaz_straty(self, wiersze: tuple[WierszStraty, ...]) -> None:
+        self._odliczenia = {o.id: (w.rok_powstania, o.tekst) for w in wiersze for o in w.odliczenia}
         self._tabela_strat.setRowCount(len(wiersze))
         for numer_wiersza, w in enumerate(wiersze):
             odliczenia = "; ".join(f"#{o.id} {o.tekst}" for o in w.odliczenia) or _BRAK_WARTOSCI
@@ -1073,10 +1077,19 @@ class EkranRozliczenieRoczne(QWidget):
         odliczenie = self._numer_pola(dialog.wartosci()["odliczenie"], "Numer odliczenia")
         if odliczenie is None:
             return
+        znane = self._odliczenia.get(odliczenie)
+        if znane is None:
+            QMessageBox.warning(
+                self,
+                "Nieznane odliczenie",
+                f"Nie ma odliczenia #{odliczenie} w tabeli strat. Wpisz numer z kolumny „Odliczenia”, po znaku #.",
+            )
+            return
+        rok_straty, opis = znane
         if not potwierdz_nieodwracalne(
             self,
             f"Usunąć odliczenie #{odliczenie}?",
-            "Kwota odliczenia wraca do kwoty pozostałej do odliczenia tej straty.",
+            f"Strata z {rok_straty} roku, odliczenie {opis}. Kwota odliczenia wraca do kwoty pozostałej do odliczenia tej straty.",
             "Program usunie wpis odliczenia z bazy.",
         ):
             return
