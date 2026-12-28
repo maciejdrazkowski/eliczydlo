@@ -1322,6 +1322,38 @@ def test_ryczaltowiec_zlozenie_dra_z_wynagrodzeniem_zapisuje_przyczyne_bez_wpisu
     ).fetchone()
     assert (kpir_wpis_id, dekret_id, kwota) == (None, None, "0.35")
     assert przyczyna == "ryczałt: wpisz wynagrodzenie płatnika za DRA 2026-12 w ewidencji przychodów"
+    # Zdanie skrzynki mówi o ewidencji przychodów, a nie o księdze, której ryczałt nie prowadzi.
+    from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+
+    (pozycja,) = uslugi_skrzynka._pozycje_wynagrodzenia_platnika_nieujetego(conn)
+    assert "księg" not in pozycja.tytul and "księg" not in pozycja.zdanie
+    assert "ewidencji przychodów" in pozycja.zdanie
+
+
+def test_ryczaltowiec_po_zakonczeniu_dzialalnosci_dostaje_przyczyne_zakonczenia(jdg_z_pracownica):
+    """Ryczałt po zakończeniu działalności: przyczyną jest koniec działalności (31.12.2026), a nie polecenie
+    wpisu do ewidencji przychodów. Działalność zakończona nie ma już ewidencji do uzupełnienia, więc informacja
+    o końcu musi wygrać z gałęzią ryczałtu. Dziś gałąź ryczałtu jest pierwsza i pisze „ryczałt: wpisz …”.
+    Ręcznie: DRA 2026-12 złożona 15.01.2027 jest po 31.12.2026, więc przyczyną ma być „jest po zakończenia”."""
+    cfg, conn = jdg_z_pracownica
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 12, 31)
+
+    _zloz_dra_wynik(cfg, conn)
+
+    (przyczyna,) = conn.execute("SELECT przyczyna_braku FROM wynagrodzenie_platnika_dra").fetchone()
+    assert "jest po zakończenia działalności (2026-12-31)" in przyczyna
+    assert not przyczyna.startswith("ryczałt:")
 
 
 def test_jdg_zlozenie_po_zakonczeniu_dzialalnosci_zapisuje_przyczyne_zamiast_odmowy(jdg_z_pracownica):
@@ -1356,7 +1388,7 @@ def test_zamkniety_miesiac_pozycja_skrzynki_znika_po_oznaczeniu_recznym(jdg_z_pr
     _zloz_dra(cfg, conn)
     pozycje = uslugi_skrzynka._pozycje_wynagrodzenia_platnika_nieujetego(conn)
     assert [p.identyfikator for p in pozycje] == ["kontrola:wynagrodzenie-platnika:2026-12"]
-    assert pozycje[0].tytul == "Wynagrodzenie płatnika 0.35 zł nie jest w księgach"
+    assert pozycje[0].tytul == "Wynagrodzenie płatnika 0.35 zł nie jest ujęte"
 
     zdanie = uslugi_wynagrodzenie.oznacz_ujete_recznie(
         conn, kontekst=kontekst_testowy("oznaczenie ujecia"), okres="2026-12"

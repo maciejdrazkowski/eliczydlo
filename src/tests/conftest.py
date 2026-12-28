@@ -570,6 +570,16 @@ def _dzisiaj_zlozen_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _dzisiaj_decyzji_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Wpłaty rat decyzji organu z datami 2027 r. nie są z przyszłości dla zegara CI, który stoi w 2026 r.
+    `zaplac` bierze dzień z `uslugi_decyzje.dzisiaj()`, więc testy zamrażają go na koniec 2027 r.
+    Odmowę daty z przyszłości sprawdzają testy, które ustawiają własną datę."""
+    from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
+
+    monkeypatch.setattr(uslugi_decyzje, "dzisiaj", lambda: date(2027, 12, 31))
+
+
+@pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Rejestr podmiotow wskazany na katalog tymczasowy w KAZDYM tescie.
 

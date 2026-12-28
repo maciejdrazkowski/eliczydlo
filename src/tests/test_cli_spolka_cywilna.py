@@ -286,3 +286,56 @@ def test_cli_uwaga_zmiany_kpir_bez_zaliczek_mowi_brak_uwagi(tmp_path: Path, caps
     assert kod == 0
     assert "Brak uwagi o zmianie KPiR za 2027-06." in wyjscie
 
+
+def test_cli_uwaga_zmiany_kpir_odmawia_zlego_miesiaca(tmp_path: Path, capsys) -> None:
+    """`spolka zaliczki uwaga --miesiac 2027-1` ma dać odmowę z kodem 1, jak `zaliczki lista`. Na starym kodzie
+    polecenie wypisuje „Brak uwagi o zmianie KPiR za 2027-1.” i kończy się kodem 0."""
+    config, _ = _zaloz(tmp_path / "spolka", "sp_cywilna")
+
+    kod = main(["--config", str(config), "spolka", "zaliczki", "uwaga", "--miesiac", "2027-1"])
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wyjscie
+    assert "Brak uwagi" not in wyjscie
+
+
+def test_cli_uwaga_zmiany_kpir_po_zmianie_przychodu_pokazuje_uwage(tmp_path: Path, capsys) -> None:
+    """Zaliczki za 2027-01 policzone od przychodu 20 000,00 zł: dwóch wspólników po 1/2, dochód udziału 10 000,00 zł,
+    zaliczka 19 % = 1 900,00 zł. Po dopisaniu 5 000,00 zł przychodu z tego samego miesiąca dochód spółki wynosi
+    25 000,00 zł, udział 12 500,00 zł, więc zapisana zaliczka nie zgadza się z KPiR i CLI ma pokazać uwagę.
+    Na starym kodzie uwaga jest zawsze pusta, więc wyjście to „Brak uwagi” i asercja na treść pada."""
+    config, sciezka = _zaloz(tmp_path / "spolka", "sp_cywilna")
+    conn = db.polacz(sciezka)
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+        kpir_model.zaksieguj_przychod(
+            conn, rok=2027, miesiac="2027-01", data_zdarzenia=date(2027, 1, 15), kraj_kontrahenta="PL",
+            nip_kontrahenta="1111111111", nazwa_kontrahenta="Kontrahent Testowy", opis="Usługa",
+            kwota_netto=Decimal("20000.00"), nip_pracodawcow=[],
+        )
+    finally:
+        conn.close()
+    for nazwa in ("Wspólnik A", "Wspólnik B"):
+        main(["--config", str(config), "spolka", "wspolnik", "dodaj", "--nazwa", nazwa,
+              "--udzial", "1/2", "--forma", "liniowy", "--od-dnia", "2027-01-01"])
+    for wspolnik_id in ("1", "2"):
+        assert main(["--config", str(config), "spolka", "skladki", "zapisz", "--id", wspolnik_id,
+                     "--miesiac", "2027-01", "--spoleczne", "0", "--zdrowotna", "0"]) == 0
+    assert main(["--config", str(config), "spolka", "zaliczki", "policz", "--miesiac", "2027-01"]) == 0
+    capsys.readouterr()
+
+    conn = db.polacz(sciezka)
+    try:
+        kpir_model.zaksieguj_przychod(
+            conn, rok=2027, miesiac="2027-01", data_zdarzenia=date(2027, 1, 20), kraj_kontrahenta="PL",
+            nip_kontrahenta="1111111111", nazwa_kontrahenta="Kontrahent Testowy", opis="Usługa",
+            kwota_netto=Decimal("5000.00"), nip_pracodawcow=[],
+        )
+    finally:
+        conn.close()
+
+    kod = main(["--config", str(config), "spolka", "zaliczki", "uwaga", "--miesiac", "2027-01"])
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "KPiR zmieniła się po policzeniu, cofnij i policz ponownie." in wyjscie
+

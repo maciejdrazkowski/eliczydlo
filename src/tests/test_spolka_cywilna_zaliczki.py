@@ -495,6 +495,14 @@ def test_zmiana_kpir_po_policzeniu_zaliczki_dostaje_uwage_w_zdaniach(conn, cfg):
         assert "KPiR zmieniła się po policzeniu, cofnij i policz ponownie." in zdanie
 
 
+def test_uwaga_zmiany_kpir_odmawia_zlego_miesiaca(conn, cfg):
+    """Zły zapis miesiąca to odmowa usługi, tak jak przy `zaliczki` i `zapisz`. Gdyby uwaga go przepuszczała,
+    CLI, okno i strona pokazałyby „brak uwagi” dla 2027-1 zamiast odmowy. Na starym kodzie brak wyjątku."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.uwaga_zmiany_kpir(conn, "2027-1")
+    assert blad.value.kod == "spolka.miesiac_zly_format"
+
+
 def test_krok_4_spolki_cywilnej_pokazuje_vat_a_nie_pit_ani_skladke(conn, cfg):
     """Spółka cywilna nie płaci PIT ani składki (art. 8 ust. 1 ustawy o PIT): krok 4 ma mieć kartę VAT
     i dwa zdania „nie dotyczy”. Przed poprawką tor JDG rzucał `KonfiguracjaError` z `wymagaj_kpir`,
