@@ -1465,3 +1465,26 @@ def test_nowe_okno_zamkniete_przed_rozliczonym_miesiacem_przechodzi(tmp_path, co
     )
     okna = ub.lista_podstaw_etatu(conn, uid)
     assert [(w.miesiac_od, w.miesiac_do) for w in okna] == [("2026-01", "2026-03")]
+
+
+def test_drugi_aktywny_wlasciciel_odmawia_a_osoba_wspolpracujaca_przechodzi(tmp_path, conn):
+    """Pierwszy właściciel (12345678903) jest aktywny. Drugi właściciel (87010112349) dostaje odmowę
+    `podatki.ubezpieczony_wlasciciel_dwoch` i nic nie trafia do kartoteki. Osoba współpracująca (90010100016) przechodzi.
+    Cyfry kontrolne sprawdzone ręcznie: 87010112349 i 90010100016 to numery z poprawną sumą, jak w innych testach."""
+    _osoba(conn)
+    with pytest.raises(PodatkiError) as blad:
+        _osoba(conn, pesel="87010112349", imie="Anna", nazwisko="Testowa")
+    assert blad.value.kod == "podatki.ubezpieczony_wlasciciel_dwoch"
+    assert len(ub.lista_ubezpieczonych(conn)) == 1
+
+    _osoba(conn, pesel="90010100016", rola="osoba_wspolpracujaca", imie="Ewa", nazwisko="Testowa")
+    assert sorted(u.rola for u in ub.lista_ubezpieczonych(conn)) == ["osoba_wspolpracujaca", "wlasciciel"]
+
+
+def test_nieaktywny_wlasciciel_nie_blokuje_nowego_wlasciciela(tmp_path, conn):
+    """Poprzedni właściciel jest dezaktywowany (`aktywny = 0`), więc nowy właściciel przechodzi. Sprawdza, że odmowa
+    dotyczy tylko aktywnej osoby w tej roli."""
+    uid = _osoba(conn)
+    conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (uid,))
+    _osoba(conn, pesel="87010112349", imie="Anna", nazwisko="Testowa")
+    assert [u.rola for u in ub.lista_ubezpieczonych(conn, tylko_aktywni=True)] == ["wlasciciel"]

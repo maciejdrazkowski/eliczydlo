@@ -103,8 +103,10 @@ def test_okres_urwany_przed_koncem_miesiaca_to_odmowa(tmp_path: Path):
 def test_dwoch_aktywnych_wlascicieli_to_odmowa(tmp_path: Path):
     _plik, cfg, conn = _baza(tmp_path)
     _okres(conn, "05 10 00")
-    podatki_ubezpieczenie.zapisz_ubezpieczonego(
-        conn, imie="Anna", nazwisko="Testowa", pesel="90010100023", rola="wlasciciel"
+    # Drugi wiersz wprost: `zapisz_ubezpieczonego` odmawia drugiego aktywnego właściciela, a ten test sprawdza odmowę
+    # liczenia zaliczki, więc kartoteka musi go mieć mimo kontroli zapisu.
+    conn.execute(
+        "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Anna', 'Testowa', '90010100023', 'wlasciciel')"
     )
 
     with pytest.raises(NieprawidloweDaneError, match="więcej niż jedną"):
