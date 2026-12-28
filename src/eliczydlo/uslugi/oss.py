@@ -704,6 +704,76 @@ def zarejestruj_ioss(
         )
 
 
+def zapisz_date_zakonczenia_ioss(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, data_zakonczenia: date
+) -> None:
+    """Koniec identyfikacji IOSS (`oss ioss-koniec`, okno, strona). Od następnego miesiąca nie ma deklaracji VIOSS-DO.
+    Odmawia dnia przed zgłoszeniem i dnia, po którym są już wpisy sprzedaży albo potwierdzenia braku sprzedaży
+    (`ioss.koniec_po_sprzedazy`): zapis nie może zmienić deklaracji, która już została wypełniona. Zapis idzie do dziennika."""
+    with operacja(conn, kontekst), transakcja(conn):
+        zgloszenie = sprzedaz.zgloszenie_ioss(conn)
+        if zgloszenie is None:
+            raise OssError(
+                "Brak zgłoszenia IOSS: nie ma czego zakończyć. Zgłoś IOSS poleceniem `oss ioss-zgloszenie`.",
+                kod="ioss.brak_zgloszenia",
+            )
+        if data_zakonczenia < zgloszenie.data_zgloszenia:
+            raise OssError(
+                f"Koniec identyfikacji {data_zakonczenia.isoformat()} jest przed zgłoszeniem IOSS od "
+                f"{zgloszenie.data_zgloszenia.isoformat()}.",
+                kod="ioss.koniec_przed_zgloszeniem",
+            )
+        ostatni = _ostatni_miesiac_sprzedazy_ioss(conn)
+        if ostatni is not None and koniec_miesiaca(*ostatni) > data_zakonczenia:
+            raise OssError(
+                f"Są wpisy sprzedaży IOSS do {ostatni[1]:02d}.{ostatni[0]}, a koniec identyfikacji wypada "
+                f"{data_zakonczenia.isoformat()}: wpisy po tym dniu nie mogą zostać w deklaracji.",
+                kod="ioss.koniec_po_sprzedazy",
+            )
+        poprzednio = zgloszenie.data_zakonczenia
+        conn.execute(
+            "UPDATE ioss_rejestracja SET data_zakonczenia = ? WHERE id = 1",
+            (data_zakonczenia.isoformat(),),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ioss_koniec_zapisany",
+            encja="ioss_rejestracja",
+            encja_id=1,
+            dane_przed={"data_zakonczenia": poprzednio.isoformat() if poprzednio else None},
+            dane_po={"data_zakonczenia": data_zakonczenia.isoformat()},
+        )
+
+
+def cofnij_date_zakonczenia_ioss(conn: sqlite3.Connection, *, kontekst: Kontekst) -> None:
+    """Cofa koniec identyfikacji IOSS: identyfikacja znów trwa (`oss ioss-koniec --cofnij`). Wpis w dzienniku niesie
+    poprzednią datę."""
+    with operacja(conn, kontekst), transakcja(conn):
+        zgloszenie = sprzedaz.zgloszenie_ioss(conn)
+        if zgloszenie is None or zgloszenie.data_zakonczenia is None:
+            raise OssError(
+                "Identyfikacja IOSS nie ma daty zakończenia, więc nie ma czego cofnąć.",
+                kod="ioss.koniec_nie_ma",
+            )
+        conn.execute("UPDATE ioss_rejestracja SET data_zakonczenia = NULL WHERE id = 1")
+        dziennik.zapisz(
+            conn,
+            operacja="ioss_koniec_cofniety",
+            encja="ioss_rejestracja",
+            encja_id=1,
+            dane_przed={"data_zakonczenia": zgloszenie.data_zakonczenia.isoformat()},
+            dane_po={"data_zakonczenia": None},
+        )
+
+
+def _ostatni_miesiac_sprzedazy_ioss(conn: sqlite3.Connection) -> tuple[int, int] | None:
+    """Najpóźniejszy (rok, miesiąc) z wpisów zestawienia albo potwierdzonego braku sprzedaży; `None`, gdy żadnego nie ma."""
+    wiersze = conn.execute(
+        "SELECT rok, miesiac FROM ioss_zestawienie UNION ALL SELECT rok, miesiac FROM ioss_brak_sprzedazy"
+    ).fetchall()
+    return max((int(r[0]), int(r[1])) for r in wiersze) if wiersze else None
+
+
 def zloz_deklaracje_ioss(
     conn: sqlite3.Connection,
     *,
