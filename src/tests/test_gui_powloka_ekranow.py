@@ -368,11 +368,14 @@ def _polecenie_zbierajace(zebrane: list[str]):
 def watek_uruchomiony(qtbot, cfg, tmp_path, pomost_zadan):
     watek = WatekBazy(cfg, tmp_path / "test.db")
     pomost_zadan.sledz(watek)
-    with qtbot.waitSignal(watek.gotowy, timeout=5000):
-        watek.start()
-    yield watek
-    watek.zatrzymaj()
-    watek.wait()
+    try:
+        # Gdy start nie zdąży w czasie, wyjątek idzie wyżej, a wątek musi i tak zginąć.
+        with qtbot.waitSignal(watek.gotowy, timeout=5000):
+            watek.start()
+        yield watek
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
 
 
 def test_koperta_bierze_podmiot_z_powloki_i_nadaza_za_przelaczeniem(
