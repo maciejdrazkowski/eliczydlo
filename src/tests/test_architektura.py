@@ -1629,8 +1629,6 @@ def _wynik_miesiaca_zerowy() -> WynikMiesiaca:
         "miesiac": _R8_OKRES,
         "miesiac_podstawy_skladki": _R8_OKRES,
         "kod_tytulu_skladek": "051000",
-        "miesiac_zaliczki_poprzedniej": "",
-        "miesiac_skladki_poprzedniej": "",
     }
     return WynikMiesiaca(
         **{
