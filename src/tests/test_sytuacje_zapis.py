@@ -7,6 +7,7 @@ Karta B01 jest ważna do 28.06.2027.
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -14,6 +15,8 @@ import pytest
 
 from eliczydlo.bledy import BladProgramuError
 from eliczydlo.core import db
+from eliczydlo.podatki import karty_sytuacji as ks
+from eliczydlo.uslugi import historia
 from eliczydlo.uslugi.sytuacje import silnik, zapis
 from tests.conftest import kontekst_testowy
 from tests.test_sytuacje_prawdziwe import KLUCZ, _faktura_vat_pazdziernik, _zlozony_jpk, jdg  # noqa: F401
@@ -21,6 +24,7 @@ from tests.test_sytuacje_silnik import (  # noqa: F401
     DZIS,
     TERMIN_VAT,
     _pozycja,
+    _vat_8000_bez_jpk,
     _zaleglosci,
     cfg,
     conn,
@@ -28,6 +32,7 @@ from tests.test_sytuacje_silnik import (  # noqa: F401
 )
 
 DZIS_24 = date(2026, 12, 24)
+KLUCZ_WRZESNIA = "JPK_V7M:2026-09"
 TEKST_ZMIANY_BEZ_POKAZANIA = "Od pokazania karty coś się zmieniło. Sprawdź kartę jeszcze raz. Nic nie zapisano."
 
 
@@ -39,7 +44,7 @@ def _liczba_decyzji(conn) -> int:
     return conn.execute("SELECT count(*) FROM sytuacja_decyzja").fetchone()[0]
 
 
-def _decyduj(cfg, conn, widok, *, rodzaj, wyjscie=None, przypomnij_od=None, dzisiaj=DZIS, pokazane=""):
+def _decyduj(cfg, conn, widok, *, rodzaj, wyjscie=None, przypomnij_od=None, dzisiaj=DZIS, pokazane="", uzasadnienie=""):
     return zapis.zdecyduj(
         cfg,
         conn,
@@ -49,10 +54,33 @@ def _decyduj(cfg, conn, widok, *, rodzaj, wyjscie=None, przypomnij_od=None, dzis
         kod_stanu=widok.kod_stanu,
         rodzaj=rodzaj,
         wyjscie=wyjscie,
-        uzasadnienie="",
+        uzasadnienie=uzasadnienie,
         przypomnij_od=przypomnij_od,
         dzisiaj=dzisiaj,
         pokazane=pokazane,
+    )
+
+
+def _odpowiedz(cfg, conn, klucz, fakt, wartosc, dzisiaj=DZIS):
+    return zapis.odpowiedz(
+        cfg, conn, kontekst=_kontekst(), karta="B01", klucz=klucz, fakt=fakt, wartosc=wartosc, dzisiaj=dzisiaj
+    )
+
+
+def _dwa_okresy_vat(zaleglosci_podmiotu) -> None:
+    """Wrzesień (500 zł VAT, termin 26.10.2026) i październik (8 000 zł VAT, termin 25.11.2026), oba bez JPK."""
+    zaleglosci_podmiotu["wynik"] = _zaleglosci(
+        _pozycja("JPK_V7M", "złożenie", "2026-09", date(2026, 10, 26)),
+        _pozycja("VAT", "wpłata", "2026-09", date(2026, 10, 26), Decimal("500")),
+        _pozycja("JPK_V7M", "złożenie", "2026-10", TERMIN_VAT),
+        _pozycja("VAT", "wpłata", "2026-10", TERMIN_VAT, Decimal("8000")),
+    )
+
+
+def _tylko_pazdziernik(zaleglosci_podmiotu) -> None:
+    zaleglosci_podmiotu["wynik"] = _zaleglosci(
+        _pozycja("JPK_V7M", "złożenie", "2026-10", TERMIN_VAT),
+        _pozycja("VAT", "wpłata", "2026-10", TERMIN_VAT, Decimal("8000")),
     )
 
 
@@ -101,7 +129,7 @@ def test_druga_decyzja_z_drugiego_polaczenia_mowi_kto_zdecydowal(jdg):
             _decyduj(cfg, drugie, widok_drugi, rodzaj="nie_dotyczy", pokazane=widok_drugi.stan_kodu)
 
         assert blad.value.kod == "sytuacje.ktos_zdecydowal"
-        assert "Ktoś już zapisał decyzję w tej sprawie: wybrane w1," in str(blad.value)
+        assert "Ktoś już zapisał decyzję w tej sprawie: wybrane wyjście w1," in str(blad.value)
         assert str(blad.value).endswith(". Odśwież kartę.")
         assert _liczba_decyzji(conn) == 1
     finally:
@@ -140,40 +168,19 @@ def test_nie_dotyczy_chowa_sprawe_do_schowanych(jdg):
 def test_odlozona_starsza_sprawa_chowa_sie_a_wiersz_pokazuje_najstarszy_widoczny_okres(cfg, conn, zaleglosci_podmiotu):
     """Braki JPK za 2026-09 i 2026-10; za wrzesień odłożenie do 30.12.2026 (7 dni po dniu 23.12.2026, sprawa po terminie).
     Wiersz B01 pokazuje październik, a wrzesień idzie do schowanych."""
-    zaleglosci_podmiotu["wynik"] = _zaleglosci(
-        _pozycja("JPK_V7M", "złożenie", "2026-09", date(2026, 10, 26)),
-        _pozycja("VAT", "wpłata", "2026-09", date(2026, 10, 26), Decimal("500")),
-        _pozycja("JPK_V7M", "złożenie", "2026-10", TERMIN_VAT),
-        _pozycja("VAT", "wpłata", "2026-10", TERMIN_VAT, Decimal("8000")),
-    )
-    wrzesien = "JPK_V7M:2026-09"
-    widok = silnik.otworz(cfg, conn, kod="B01", klucz=wrzesien, dzisiaj=DZIS)
-    zapis.zdecyduj(
-        cfg,
-        conn,
-        kontekst=_kontekst(),
-        karta="B01",
-        klucz=wrzesien,
-        kod_stanu=widok.kod_stanu,
-        rodzaj="odlozone",
-        wyjscie=None,
-        uzasadnienie="",
-        przypomnij_od="2026-12-30",
-        dzisiaj=DZIS,
-    )
+    _dwa_okresy_vat(zaleglosci_podmiotu)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ_WRZESNIA, dzisiaj=DZIS)
+    _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2026-12-30")
 
     wykryte = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
 
-    assert [w.klucz for w in wykryte.wiersze] == ["JPK_V7M:2026-10"]
-    assert [w.klucz for w in wykryte.schowane] == [wrzesien]
+    assert [w.klucz for w in wykryte.wiersze] == [KLUCZ]
+    assert [w.klucz for w in wykryte.schowane] == [KLUCZ_WRZESNIA]
 
 
 def test_odlozenie_sprawy_po_terminie_najwyzej_o_siedem_dni(cfg, conn, zaleglosci_podmiotu):
     """Sprawa po terminie (25.11.2026, dzień 23.12.2026): odłożenie do 30.12.2026 przyjęte, do 31.12.2026 odmowa."""
-    zaleglosci_podmiotu["wynik"] = _zaleglosci(
-        _pozycja("JPK_V7M", "złożenie", "2026-10", TERMIN_VAT),
-        _pozycja("VAT", "wpłata", "2026-10", TERMIN_VAT, Decimal("8000")),
-    )
+    _tylko_pazdziernik(zaleglosci_podmiotu)
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
 
     assert _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2026-12-30") > 0
@@ -187,8 +194,35 @@ def test_odlozenie_sprawy_po_terminie_najwyzej_o_siedem_dni(cfg, conn, zaleglosc
     assert _liczba_decyzji(conn) == 1
 
 
+def test_odlozenie_w_dniu_dzisiejszym_i_przeszlym_jest_odmowa(jdg):
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    for dzien in ("2026-12-23", "2026-12-22"):
+        with pytest.raises(BladProgramuError) as blad:
+            _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od=dzien)
+        assert blad.value.kod == "sytuacje.odlozenie_nie_w_przyszlosci"
+        assert str(blad.value) == "Odłożyć można tylko na dzień późniejszy niż dziś, 23.12.2026."
+    assert _liczba_decyzji(conn) == 0
+
+
+def test_odlozenie_za_termin_sprawy_w_przyszlosci_jest_odmowa(jdg):
+    """Zgłoszona sprawa z terminem 25.01.2027, przed ważnością karty. Odłożenie za ten termin to odmowa z tym terminem,
+    a odłożenie na sam termin przyjmuje się."""
+    cfg, conn = jdg
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz="zgloszona:2027-01-25", dzisiaj=DZIS)
+
+    with pytest.raises(BladProgramuError) as blad:
+        _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2027-01-26")
+    assert blad.value.kod == "sytuacje.odlozenie_za_termin"
+    assert str(blad.value) == "Termin mija 25.01.2027. Wybierz wcześniejszy dzień."
+
+    assert _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2027-01-25") > 0
+
+
 def test_odlozenie_za_termin_karty_jest_odmowa(jdg):
-    """Karta B01 jest ważna do 28.06.2027. Odłożenie na 1.07.2027 wykracza poza jej ważność."""
+    """Karta B01 jest ważna do 28.06.2027. Odłożenie na 1.07.2027 wykracza poza jej ważność, osobnym tekstem."""
     cfg, conn = jdg
     _faktura_vat_pazdziernik(conn)
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
@@ -197,7 +231,7 @@ def test_odlozenie_za_termin_karty_jest_odmowa(jdg):
         _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2027-07-01")
 
     assert blad.value.kod == "sytuacje.termin_karty"
-    assert str(blad.value) == "Termin mija 28.06.2027. Wybierz wcześniejszy dzień."
+    assert str(blad.value) == "Karta jest ważna do 28.06.2027. Wybierz wcześniejszy dzień."
     assert _liczba_decyzji(conn) == 0
 
 
@@ -214,26 +248,232 @@ def test_wybrana_sprawa_zostaje_na_liscie_gdy_zaleglosc_znika(jdg):
     assert [w.klucz for w in wykryte.wiersze] == [KLUCZ]
 
 
+def test_zywy_okres_zostaje_reprezentantem_gdy_wybrana_sprawa_jest_zlozona(cfg, conn, zaleglosci_podmiotu):
+    """Wrzesień wybrany i już złożony, październik zaległy. Wiersz pokazuje październik z kwotą, a wrzesień idzie do
+    `inne` i nie zasłania zaległości."""
+    _dwa_okresy_vat(zaleglosci_podmiotu)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ_WRZESNIA, dzisiaj=DZIS)
+    _decyduj(cfg, conn, widok, rodzaj="wybrane", wyjscie="w1")
+    _tylko_pazdziernik(zaleglosci_podmiotu)
+
+    wykryte = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+
+    (wiersz,) = wykryte.wiersze
+    assert wiersz.klucz == KLUCZ
+    assert wiersz.kwota_tekst == "8\u00a0000,00 zł za 2026-10"
+    assert [inny.klucz for inny in wiersz.inne] == [KLUCZ_WRZESNIA]
+    assert [w.klucz for w in wykryte.na_miesiac] == [KLUCZ]
+
+
+def test_zakonczona_okres_nie_zaslania_nowego_zaleglego(cfg, conn, zaleglosci_podmiotu):
+    """Wrzesień zakończony, a jego sygnał trwa; październik nowo zaległy. Wiersz ma październik, nie wrzesień."""
+    _dwa_okresy_vat(zaleglosci_podmiotu)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ_WRZESNIA, dzisiaj=DZIS)
+    _decyduj(cfg, conn, widok, rodzaj="zakonczone")
+
+    wykryte = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+
+    (wiersz,) = wykryte.wiersze
+    assert wiersz.klucz == KLUCZ
+    assert wiersz.kwota_tekst == "8\u00a0000,00 zł za 2026-10"
+    assert [inny.klucz for inny in wiersz.inne] == [KLUCZ_WRZESNIA]
+
+
+def test_zgloszona_wybrana_nie_zaslania_zaleglosci(cfg, conn, zaleglosci_podmiotu):
+    """Zgłoszona sprawa wybrana przez człowieka, której wykrywacz nie widzi, dokładana jest do wiersza B01, ale nie
+    zastępuje zaległości z sygnałem: wiersz zostaje przy październiku z kwotą."""
+    zaleglosci_podmiotu["wynik"] = _vat_8000_bez_jpk()
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz="zgloszona:2026-12-23", dzisiaj=DZIS)
+    _decyduj(cfg, conn, widok, rodzaj="wybrane", wyjscie="w1")
+
+    wykryte = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+
+    (wiersz,) = wykryte.wiersze
+    assert wiersz.klucz == KLUCZ
+    assert wiersz.kwota_tekst == "8\u00a0000,00 zł za 2026-10"
+    assert [inny.klucz for inny in wiersz.inne] == ["zgloszona:2026-12-23"]
+
+
+def test_bez_sygnalu_bez_zaleglosci_ma_zdanie_zamiast_tekstu_karty(cfg, conn, zaleglosci_podmiotu):
+    zaleglosci_podmiotu["wynik"] = _zaleglosci()
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz="zgloszona:2026-12-23", dzisiaj=DZIS)
+    _decyduj(cfg, conn, widok, rodzaj="wybrane", wyjscie="w1")
+
+    wykryte = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+
+    (wiersz,) = wykryte.wiersze
+    assert wiersz.najpierw == silnik.TEKST_BEZ_SYGNALU_WIERSZ
+    assert wiersz.kwota_tekst == "kwoty program nie zna"
+    assert wiersz.podejrzenie
+
+
+def test_odlozona_sprawa_bez_sygnalu_wraca_w_dniu_powrotu(cfg, conn, zaleglosci_podmiotu):
+    """Październik wybrany, potem złożony JPK (sygnału brak), potem odłożony do 30.12.2026. Do tego dnia jest schowany,
+    30.12.2026 wraca na listę."""
+    _tylko_pazdziernik(zaleglosci_podmiotu)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    _decyduj(cfg, conn, widok, rodzaj="wybrane", wyjscie="w1")
+    zaleglosci_podmiotu["wynik"] = _zaleglosci()
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2026-12-30")
+
+    wykryte = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+    assert wykryte.wiersze == ()
+    assert [(w.karta, w.klucz) for w in wykryte.schowane] == [("B01", KLUCZ)]
+
+    wykryte = silnik.wykryj(cfg, conn, dzisiaj=date(2026, 12, 30))
+    assert [w.klucz for w in wykryte.wiersze] == [KLUCZ]
+
+
+def test_nie_dotyczy_bez_sygnalu_nie_wraca(cfg, conn, zaleglosci_podmiotu):
+    """Sprawa z odpowiedzią i decyzją „nie dotyczy”, potem złożony JPK: sygnału brak, więc sprawa zostaje schowana."""
+    _tylko_pazdziernik(zaleglosci_podmiotu)
+    _odpowiedz(cfg, conn, KLUCZ, "urzad_pisal", "nie")
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    _decyduj(cfg, conn, widok, rodzaj="nie_dotyczy")
+    zaleglosci_podmiotu["wynik"] = _zaleglosci()
+
+    wykryte = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+
+    assert wykryte.wiersze == ()
+    assert [(w.karta, w.klucz) for w in wykryte.schowane] == [("B01", KLUCZ)]
+
+
+def test_zmiana_faktu_po_nie_dotyczy_wraca_na_liste(cfg, conn, zaleglosci_podmiotu):
+    """Decyzja „nie dotyczy” trzyma sprawę, dopóki fakty są takie jak w jej obrazie. Odpowiedź zmienia fakt, więc sprawa
+    wraca."""
+    _tylko_pazdziernik(zaleglosci_podmiotu)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    _decyduj(cfg, conn, widok, rodzaj="nie_dotyczy")
+    assert silnik.wykryj(cfg, conn, dzisiaj=DZIS).wiersze == ()
+
+    _odpowiedz(cfg, conn, KLUCZ, "urzad_pisal", "tak")
+
+    wykryte = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+    assert [w.klucz for w in wykryte.wiersze] == [KLUCZ]
+
+
 def test_odpowiedz_sprawdza_typ_pytania_i_zostaje_w_karcie(jdg):
     cfg, conn = jdg
     _faktura_vat_pazdziernik(conn)
 
     with pytest.raises(BladProgramuError) as blad:
-        zapis.odpowiedz(
-            cfg,
-            conn,
-            kontekst=_kontekst(),
-            karta="B01",
-            klucz=KLUCZ,
-            fakt="urzad_pisal",
-            wartosc="może",
-        )
+        _odpowiedz(cfg, conn, KLUCZ, "urzad_pisal", "może")
     assert blad.value.kod == "sytuacje.zla_odpowiedz"
     assert str(blad.value) == "Ta odpowiedź nie pasuje do pytania „Czy urząd już pisał w sprawie tego miesiąca?”."
 
-    zapis.odpowiedz(
-        cfg, conn, kontekst=_kontekst(), karta="B01", klucz=KLUCZ, fakt="urzad_pisal", wartosc="nie"
-    )
+    _odpowiedz(cfg, conn, KLUCZ, "urzad_pisal", "nie")
     assert conn.execute("SELECT count(*) FROM sytuacja_odpowiedz").fetchone()[0] == 1
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
     assert "urzad_pisal" not in {p.fakt for p in widok.pytania}
+
+
+def test_odpowiedz_bez_sprawy_jest_odmowa(jdg):
+    """Literówka w kluczu nie tworzy sprawy: klucz bez wykrycia i bez wcześniejszego wejścia to odmowa."""
+    cfg, conn = jdg
+
+    with pytest.raises(BladProgramuError) as blad:
+        _odpowiedz(cfg, conn, "JPK_V7M:2026-01", "urzad_pisal", "nie")
+
+    assert blad.value.kod == "sytuacje.brak_sygnalu"
+    assert conn.execute("SELECT count(*) FROM sytuacja_odpowiedz").fetchone()[0] == 0
+
+
+def test_kwota_w_odpowiedzi_nie_moze_byc_ujemna():
+    pytanie = ks.Pytanie(fakt="kwota_testowa", tresc="Ile?", typ="kwota", odpowiedzi=(), po_co="")
+
+    assert zapis._wartosc_odpowiedzi(pytanie, "12,50") == "12,50"
+    for zla in ("-5", "-0,01", "nie-liczba"):
+        with pytest.raises(BladProgramuError) as blad:
+            zapis._wartosc_odpowiedzi(pytanie, zla)
+        assert blad.value.kod == "sytuacje.zla_odpowiedz"
+
+
+def test_wyjscie_nie_teraz_jest_odmowa(jdg):
+    """Dla firmy jednoosobowej w6 wymaga spółki (warunek programu), więc jest niedostępne i nie przyjmuje się go."""
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    with pytest.raises(BladProgramuError) as blad:
+        _decyduj(cfg, conn, widok, rodzaj="wybrane", wyjscie="w6")
+
+    assert blad.value.kod == "sytuacje.wyjscie_niedostepne"
+    assert str(blad.value).startswith("Tego wyjścia nie można teraz wybrać: warunek niespełniony: ")
+    assert _liczba_decyzji(conn) == 0
+
+
+def test_wyjscie_wstrzymane_przez_przepis_jest_odmowa(jdg, monkeypatch):
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    monkeypatch.setattr(silnik, "_wyjscia_wstrzymane", lambda karta, dzisiaj, brzmienia: {"w1": "Przepis zawieszony."})
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    with pytest.raises(BladProgramuError) as blad:
+        _decyduj(cfg, conn, widok, rodzaj="wybrane", wyjscie="w1")
+
+    assert blad.value.kod == "sytuacje.wyjscie_niedostepne"
+    assert str(blad.value) == "Tego wyjścia nie można teraz wybrać: Przepis zawieszony."
+    assert _liczba_decyzji(conn) == 0
+
+
+def test_nieaktualna_karta_nie_przyjmuje_decyzji(jdg, monkeypatch):
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    monkeypatch.setattr(ks, "karta_wazna", lambda karta, na_dzien: False)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    with pytest.raises(BladProgramuError) as blad:
+        _decyduj(cfg, conn, widok, rodzaj="wybrane", wyjscie="w1")
+
+    assert blad.value.kod == "sytuacje.nieaktualna"
+    assert "Ta karta jest nieaktualna" in str(blad.value)
+    assert _liczba_decyzji(conn) == 0
+
+
+def test_brak_sygnalu_nie_przyjmuje_decyzji(jdg):
+    cfg, conn = jdg
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz="JPK_V7M:2026-01", dzisiaj=DZIS)
+
+    with pytest.raises(BladProgramuError) as blad:
+        _decyduj(cfg, conn, widok, rodzaj="nie_dotyczy")
+
+    assert blad.value.kod == "sytuacje.brak_sygnalu"
+    assert _liczba_decyzji(conn) == 0
+
+
+def test_zapisy_trafiaja_do_dziennika_z_uzasadnieniem_i_polskimi_nazwami(jdg):
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    _odpowiedz(cfg, conn, KLUCZ, "urzad_pisal", "nie")
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    decyzja_id = _decyduj(cfg, conn, widok, rodzaj="wybrane", wyjscie="w1", uzasadnienie="Wysyłam dziś.")
+
+    wpisy = conn.execute(
+        "SELECT operacja, encja_id, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja IN ('sytuacja_odpowiedz', 'sytuacja_decyzja') ORDER BY rowid"
+    ).fetchall()
+
+    assert [w[0] for w in wpisy] == ["sytuacja_odpowiedz", "sytuacja_decyzja"]
+    assert wpisy[1][1] == decyzja_id
+    dane = json.loads(wpisy[1][2])
+    assert dane["uzasadnienie"] == "Wysyłam dziś."
+    assert dane["wyjscie"] == "w1"
+    for _operacja, _encja_id, dane_po in wpisy:
+        assert set(json.loads(dane_po)) <= set(historia.NAZWY_POL_DANYCH)
+
+
+def test_obraz_decyzji_niesie_podstawy_pewnosc_i_zastrzezenie(jdg):
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    decyzja_id = _decyduj(cfg, conn, widok, rodzaj="wybrane", wyjscie="w1")
+
+    obraz = json.loads(conn.execute("SELECT obraz FROM sytuacja_decyzja WHERE id = ?", (decyzja_id,)).fetchone()[0])
+
+    wyjscie = obraz["wyjscie"]
+    assert {"pewnosc", "podstawy", "rozstrzygniecia", "ochrona", "skutek_w_ksiegach", "operacja_w_programie"} <= set(wyjscie)
+    assert {"dowody", "ryzyko", "koszt", "warunki"} <= set(wyjscie)
+    assert wyjscie["pewnosc"] == "PRZEPIS_WPROST"
+    assert wyjscie["podstawy"]
+    assert obraz["zastrzezenie"] == widok.zastrzezenie
