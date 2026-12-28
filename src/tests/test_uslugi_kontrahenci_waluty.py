@@ -180,6 +180,7 @@ def _zaplata_z_rachunku_pln(
         faktura_id=faktura,
         typ="zakup",
         kwota_waluty=Decimal(kwota_waluty),
+        zaplata_mpp=False,
     )
 
 
