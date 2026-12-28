@@ -334,6 +334,20 @@ def test_poza_brama_spolka_przechodzi(
     assert "a nie podatkową księgę przychodów i rozchodów" not in wydruk
 
 
+def test_jpk_uzgodnij_na_spolce_odmawia_zamiast_raportu_z_pusta_ksiega(
+    spolka: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Uzgodnienie zestawia KPiR, a spółka z o.o. jej nie prowadzi. Polecenie ma odmówić kodem 1 zdaniem o księdze
+    i nie drukować raportu. Przed poprawką CLI woła moduł domenowy wprost, omija bramkę księgi i drukuje raport
+    z pustą KPiR, więc asercja o odmowie pada."""
+    kod = main(["--config", str(spolka.plik_config), "jpk", "uzgodnij", "--okres", "2027-01"])
+
+    assert kod == 1
+    wydruk = capsys.readouterr().out
+    assert "a nie podatkową księgę przychodów i rozchodów" in wydruk
+    assert "Traceback" not in wydruk
+
+
 def test_sama_grupa_bez_podpolecenia_konczy_sie_bledem_ze_wskazaniem_pomocy(
     spolka: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
 ) -> None:
