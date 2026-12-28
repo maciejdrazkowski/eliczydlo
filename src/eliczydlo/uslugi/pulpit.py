@@ -39,6 +39,8 @@ _KPIR = RODZAJ_KSIEGI["jdg"]
 #: więc nie rozjadą się w zdaniu, które mówi „nie wiadomo”.
 NAPIS_KOMPLETNOSCI_NIE_LICZONEJ = "Kompletność nie jest liczona dla roku, który jeszcze się nie zaczął."
 NAPIS_LUK_NIE_LICZONYCH = "NIE WIADOMO — luki nie są liczone dla roku, który jeszcze się nie zaczął."
+#: Rok sprzed założenia działalności: nie ma w nim czego księgować, więc luk się nie liczy.
+POWOD_PRZED_STARTEM = "Działalność zaczęła się {start}: za {rok} rok nie ma jeszcze czego księgować."
 #: Spółka bez okresu obrotowego na bieżący rok: zakres miesięcy jest pusty, więc bez tego napisu wyglądałby jak
 #: „brak luk”. Program nie wie, czy miesiące nie mają dekretów, czy okresu nie założono, i tego nie zgaduje.
 POWOD_BRAK_OKRESU = (
@@ -324,6 +326,9 @@ def dane_pulpitu(
     powod_nieliczenia = ""
     if rok > dzisiaj.year:
         miesiace_bez: tuple[str, ...] = ()
+    elif rok < cfg.data_rozpoczecia.year:
+        miesiace_bez = ()
+        powod_nieliczenia = POWOD_PRZED_STARTEM.format(start=cfg.data_rozpoczecia.isoformat(), rok=rok)
     else:
         od_miesiaca = cfg.data_rozpoczecia.strftime("%Y-%m")
         if od_miesiaca[:4] != str(rok):
