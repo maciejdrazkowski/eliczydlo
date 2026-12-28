@@ -261,3 +261,22 @@ def test_odmowa_daty_z_przyszlosci_zwalnia_token_i_poprawiona_data_zapisuje_wpis
 
     assert poprawiona.status_code == 200, poprawiona.text
     assert baza_ksiegowa.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()[0] == "2027-07-01"
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_spolka_cywilna_z_wpisem_przeksztalcenia_otwiera_remanenty(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Spółka cywilna prowadzi KPiR, więc `rodzaj_ksiegi` to `kpir`, ale wykaz składników majątku z art. 24
+    ust. 3f PIT dotyczy tylko JDG. Wpis wstawiony wprost (migracja 0199) daje stronę 200 bez wykazu i bez spisu
+    przekształcenia. Stary kod: wykaz woła `wymagaj_kpir`, więc cała strona daje 503."""
+    zaloguj(klient, zegar)
+    baza_ksiegowa.execute("INSERT INTO przeksztalcenie (id, data_wpisu_krs) VALUES (1, '2027-07-01')")
+    baza_ksiegowa.commit()
+
+    odp = klient.get("/remanenty")
+
+    assert odp.status_code == 200, odp.text
+    assert "Wpis do KRS: 2027-07-01" in odp.text
+    assert "Wykaz składników majątku" not in odp.text
+    assert "przeksztalcenie-spis" not in odp.text
