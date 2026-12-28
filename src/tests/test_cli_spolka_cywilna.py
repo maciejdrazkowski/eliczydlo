@@ -274,3 +274,15 @@ def test_cli_usuwa_pomylkowego_wspolnika_i_zostawia_slad(tmp_path: Path, capsys)
         ).fetchone()[0] == 1
     finally:
         polaczenie.close()
+
+
+def test_cli_uwaga_zmiany_kpir_bez_zaliczek_mowi_brak_uwagi(tmp_path: Path, capsys) -> None:
+    """`spolka zaliczki uwaga` idzie tą samą funkcją adaptera co okno i strona. Bez policzonych zaliczek uwagi nie ma:
+    CLI wypisuje „Brak uwagi” i kończy się kodem 0. Na starym kodzie polecenia nie ma, więc parser kończy się kodem 2."""
+    config, _ = _zaloz(tmp_path / "spolka", "sp_cywilna")
+
+    kod = main(["--config", str(config), "spolka", "zaliczki", "uwaga", "--miesiac", "2027-06"])
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "Brak uwagi o zmianie KPiR za 2027-06." in wyjscie
+

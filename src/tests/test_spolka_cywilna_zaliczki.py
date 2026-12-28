@@ -491,7 +491,7 @@ def test_zmiana_kpir_po_policzeniu_zaliczki_dostaje_uwage_w_zdaniach(conn, cfg):
     zdania = uslugi_spolka.zdania_zaliczek_wspolnikow(conn, "2027-06")
     assert len(zdania) == 2
     for zdanie in zdania:
-        assert "1 900,00 zł" in zdanie
+        assert "1\u00a0900,00 zł" in zdanie
         assert "KPiR zmieniła się po policzeniu, cofnij i policz ponownie." in zdanie
 
 

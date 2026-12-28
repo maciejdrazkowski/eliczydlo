@@ -2342,28 +2342,56 @@ def test_ostrzezenie_zapisu_wraca_w_odpowiedzi_bez_przeladowania_widoku(
 
 
 @pokrywa_mutacje("zatwierdz_propozycje_bankowa")
-def test_okres_obrotowy_z_formularza_idzie_do_zatwierdzenia_jako_numer(klient, csrf_sesji, monkeypatch):
-    """Strona wysyła pole „Okres obrotowy” z propozycji wpisu: numer trafia do `zatwierdz_propozycje_bankowa` jako
-    `okres_obrotowy_id`, a liczenie zostaje w usłudze. Liczba inna niż cyfry to odmowa 400 przed zatwierdzeniem.
-    Na starym kodzie formularz nie niesie pola, więc usługa dostaje `None` i asercja `[7]` pada."""
-    przekazane: list[int | None] = []
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_okres_obrotowy_z_formularza_zapisuje_zaliczke_cit_z_tym_okresem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Zaliczka CIT za luty 2027 dzieli granicę okresów: 2026/2027 kończy się 14.02.2027, likwidacja zaczyna się
+    15.02.2027. Bez wskazanego okresu zatwierdzenie odmawia i wpłaty nie ma. Z polem „Okres obrotowy” (nr okresu
+    2026/2027) wiersz `wplata` niesie ten numer, a decyzja jest zatwierdzona. Ręcznie: 300,00 zł za 2027-02.
+    Mutacja, która gubi numer w formularzu albo w usłudze, zostawia `okres_obrotowy_id` pusty i test jest czerwony.
+    Na starym kodzie formularz nie ma pola, więc zatwierdzenie kończy się odmową i wiersz nie powstaje."""
+    from eliczydlo.ksiegi import model as ksiegi_model
 
-    def szpieg(cfg, conn, pozycja_id, *, kontekst, okres_obrotowy_id=None, **_):
-        przekazane.append(okres_obrotowy_id)
-        return SimpleNamespace(pozycja_id=pozycja_id, wplaty=(), rodzaj="prowizja", okres=None)
-
-    monkeypatch.setattr(polecenia, "zatwierdz_propozycje_bankowa", szpieg)
+    przed = ksiegi_model.otworz_okres(
+        baza_ksiegowa, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 2, 14), zamkniecie_znane=True
+    )
+    ksiegi_model.otworz_okres(baza_ksiegowa, nazwa="likwidacja", data_od=date(2027, 2, 15), data_do=date(2027, 6, 30))
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(2026, 7, 1))
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa,
+        kwota=Decimal("-300.00"),
+        opis="CIT 27M02 / NIP 1122003017",
+        kontrahent_rachunek=MIKRO,
+        data_waluty="2027-02-20",
+    )
     dane = {
         "csrf": csrf_sesji,
         "token_operacji": TOKEN,
-        "pozycja_id": "3",
+        "pozycja_id": str(pozycja_id),
         "rodzaj_wplaty": "zaliczka_cit",
         "okres": "",
         "data_wplaty": "",
-        "okres_obrotowy": "7",
+        "okres_obrotowy": "",
     }
-    assert klient.post("/bank/propozycja-zatwierdz", data=dane).status_code == 200
-    assert przekazane == [7]
-    zle = {**dane, "token_operacji": TOKEN + "x", "okres_obrotowy": "x"}
-    assert klient.post("/bank/propozycja-zatwierdz", data=zle).status_code == 400
-    assert przekazane == [7]
+    bez_okresu = klient.post("/bank/propozycja-zatwierdz", data=dane)
+    assert bez_okresu.status_code == 200 and "musi wskazać okres" in bez_okresu.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
+
+    zly = klient.post("/bank/propozycja-zatwierdz", data={**dane, "token_operacji": TOKEN + "x", "okres_obrotowy": "x"})
+    assert zly.status_code == 400
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
+
+    dobry = klient.post(
+        "/bank/propozycja-zatwierdz",
+        data={**dane, "token_operacji": TOKEN + "z", "okres_obrotowy": str(przed)},
+    )
+    assert dobry.status_code == 200
+    wiersze = baza_ksiegowa.execute(
+        "SELECT rodzaj, okres, okres_obrotowy_id FROM wplata WHERE rodzaj = 'zaliczka_cit'"
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [("zaliczka_cit", "2027-02", przed)]
+    assert baza_ksiegowa.execute(
+        "SELECT decyzja FROM bank_propozycja_decyzja WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == "zatwierdzona"
