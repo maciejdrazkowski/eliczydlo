@@ -5386,6 +5386,40 @@ def _pozycje_call_off(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaS
     )
 
 
+def _pozycje_wylaczen_pkt_8(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Wyłączenia z art. 13 ust. 4 pkt 8 bez powrotu i ustania. Pkt 8 trwa najwyżej 24 miesiące od wyjazdu, więc przed
+    terminem pozycja go przypomina, a po nim wymaga ustania z dniem terminu albo powrotu w terminie (powrót po terminie
+    to już WNT, nie powrót z wyłączenia)."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for w in rv_przemieszczenia.otwarte_wylaczenia(conn):
+        if w.termin_pkt_8 is None:
+            continue
+        po_terminie = w.termin_pkt_8 < dzisiaj
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"wylaczenie-pkt-8:{w.numer}",
+                kategoria="Do decyzji" if po_terminie else "Terminy",
+                waga="Wysoki" if po_terminie else "Średni",
+                tytul=f"Wyłączenie {w.numer}: 24 miesiące z art. 13 ust. 4 pkt 8",
+                zdanie=(
+                    f"Wyłączenie {w.numer} ({w.kraj}, wyjazd {w.data.isoformat()}) z art. 13 ust. 4 pkt 8 trwa najwyżej "
+                    f"24 miesiące, do {w.termin_pkt_8.isoformat()}."
+                    + (" Termin minął bez powrotu i ustania." if po_terminie else "")
+                ),
+                termin=w.termin_pkt_8,
+                termin_tekst=w.termin_pkt_8.strftime("%d.%m.%Y"),
+                zrodlo="VAT",
+                cel_nawigacji="VAT i JPK",
+                naprawa=(
+                    f"Towar wrócił: `rejestr-vat wylaczenie powrot --dowod {w.numer}` z datą w terminie. "
+                    f"Towar nie wrócił: `rejestr-vat wylaczenie ustanie --dowod {w.numer}` z dniem "
+                    f"{w.termin_pkt_8.isoformat()}."
+                ),
+            )
+        )
+    return tuple(pozycje)
+
+
 def _pozycje_limitu_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -7452,6 +7486,7 @@ def skrzynka_pracy(
         ("Wyjaśnienia korekt VAT", lambda: _pozycje_wyjasnien_korekt(conn, okres, dzisiaj)),
         ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
         ("Call-off po terminie", lambda: _pozycje_call_off(conn, dzisiaj)),
+        ("Wyłączenia pkt 8", lambda: _pozycje_wylaczen_pkt_8(conn, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Korekta VAT 90 dni", lambda: _pozycje_vat_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
