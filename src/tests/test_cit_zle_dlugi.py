@@ -1264,6 +1264,7 @@ def test_zamkniety_okres_odmawia_wpisu_bez_zmiany_ewidencji(spolka) -> None:
     rozrachunek_id = _zadekretuj(cfg, conn)
     conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE id = ?", (okres_id,))
     conn.commit()
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2028-03-02", okres="2027")
     przed = _roznice(conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(
