@@ -2575,6 +2575,53 @@ def test_blad_eksportu_po_zapisie_spolki_wraca_wynikiem(
     assert wynik.rejestr_vat_id is not None
 
 
+def _numery_dziennika_2027(cfg: Konfiguracja) -> set[str]:
+    """Numery dekretów z pliku `dziennik-2027-01-01_2027-12-31.csv`, czytane z pliku na dysku, nie z funkcji,
+    którą testujemy. Kolumna `numer_dekretu` jest pierwsza; wiersze pod nagłówkiem mają numer w pierwszym polu."""
+    import csv
+
+    sciezka = cfg.sciezka("eksport") / "dziennik-2027-01-01_2027-12-31.csv"
+    if not sciezka.exists():
+        return set()
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        wiersze = list(csv.reader(f))
+    indeks = next(i for i, w in enumerate(wiersze) if w[:1] == ["numer_dekretu"])
+    return {w[0] for w in wiersze[indeks + 1 :] if w}
+
+
+def test_zadekretowany_zakup_dopisuje_dekret_do_pliku_dziennika(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Dekret zakupu bez żadnego dodatkowego eksportu w tym samym wywołaniu: plik dziennika za rok ma jego numer.
+    Ścieżka zakupu nie wołała eksportu, więc bez tego wpisu plik za 2027 nie zawiera dekretu."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    wynik = _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+    numer = conn.execute("SELECT nr_w_dzienniku FROM dekret WHERE id = ?", (wynik.dekret_id,)).fetchone()[0]
+    assert str(numer) in _numery_dziennika_2027(cfg)
+
+
+def test_sprzedaz_i_wplata_z_wyciagu_dopisuja_dekrety_do_pliku_dziennika(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura sprzedaży 1230,00 zł zadekretowana, potem wpłata 1230,00 zł z wyciągu domknięta. Oba dekrety
+    mają numer w pliku dziennika za 2027. Wpłata to osobny dekret domknięcia, więc jego numer też musi tam być."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    dekret_sprzedazy = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy("dekret sprzedaży"), faktura_id=faktura_id, termin=_TERMIN
+    )
+    _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id, kwota="1230.00")
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie wpłaty")
+    )
+    assert len(wynik.domkniete) == 1
+    numery = _numery_dziennika_2027(cfg)
+    for dekret_id in (dekret_sprzedazy.dekret_id, wynik.domkniete[0].dekret_id):
+        numer = conn.execute("SELECT nr_w_dzienniku FROM dekret WHERE id = ?", (dekret_id,)).fetchone()[0]
+        assert str(numer) in numery
+
+
 def test_kompozycja_zostawia_zrzut_ksiag_w_katalogu_eksportu(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
