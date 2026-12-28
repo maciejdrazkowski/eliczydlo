@@ -122,6 +122,24 @@ def test_wybrana_data_dalej_reaguje_na_krok(qtbot):
     assert pole.wartosc() != _WYBRANY
 
 
+def test_kalendarz_pustego_pola_otwiera_sie_na_biezacym_miesiacu(qtbot):
+    """Qt ustawia stronę kalendarza na wybranej dacie, a w pustym polu to 1900 rok, więc popup pokazywał styczeń 1900.
+    Kalendarz ma się otwierać na bieżącym miesiącu, a pole zostaje puste: otwarcie kalendarza nie jest wyborem.
+    Na starym kodzie `yearShown()` daje 1900 i ta asercja pada.
+    """
+    pole = PoleDatyBezWartosciPoczatkowej()
+    qtbot.addWidget(pole)
+    kalendarz = pole.calendarWidget()
+    assert kalendarz is not None
+    kalendarz.setWindowFlag(Qt.WindowType.Popup)
+    kalendarz.show()
+
+    dzis = QDate.currentDate()
+    assert kalendarz.yearShown() == dzis.year()
+    assert kalendarz.monthShown() == dzis.month()
+    assert pole.wartosc() is None
+
+
 # --- dialogi dekretacji ------------------------------------------------
 
 
