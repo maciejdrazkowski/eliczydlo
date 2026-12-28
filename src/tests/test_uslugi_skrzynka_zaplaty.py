@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
@@ -547,4 +548,55 @@ def test_znane_rachunki_to_rachunki_wszystkich_oplaconych_faktur_bez_wzgledu_na_
     assert [(o.rodzaj, o.faktura_zakupu_id, o.rachunek_poprzedni) for o in ostrzezenia] == [
         ("inny_rachunek", nowa, f"{RACHUNEK_INNY}, {RACHUNEK_STARY}")
     ]
+
+
+def _faktura_z_brakujacym_xml(conn: sqlite3.Connection, tmp_path: Path, *, numer: str) -> int:
+    """Faktura zakupu, której ścieżka XML jest ustawiona, a pliku nie ma."""
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, waluta,
+             netto, vat, brutto, sciezka_xml, status_walidacji_xsd)
+        VALUES (?, ?, '7250001018', 'Dostawca sp. z o.o.', ?, '2026-11-10',
+                '2026-11-10T10:00:00Z', '2026-11-10T10:00:00Z',
+                '2026-11-10T10:00:00Z', 'PLN', '813.01', '186.99', '1000.00', ?, 'ok')
+        """,
+        (f"KSEF-{numer}", numer, NIP_TESTOWY, str(tmp_path / f"{numer.replace('/', '_')}-brak.xml")),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
+
+
+def test_brak_pliku_xml_zakupu_odmawia_kodem_zamiast_pustego_rachunku(conn, tmp_path):
+    """Ścieżka XML jest ustawiona, pliku nie ma. Pusta krotka wyglądałaby jak faktura bez rachunku w dokumencie,
+    więc usługa rzuca `NieprawidloweDaneError` z kodem `zakup.brak_xml`. Dziś zwraca `()`, więc asercja
+    `pytest.raises` pada."""
+    identyfikator = _faktura_z_brakujacym_xml(conn, tmp_path, numer="FZ/BRAK-1")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kontrahenci.rachunki_faktury_zakupu(conn, identyfikator)
+
+    assert blad.value.kod == "zakup.brak_xml"
+
+
+def test_brak_pliku_xml_daje_karte_w_skrzynce_a_na_kopii_wpis_w_bledach(conn, cfg, tmp_path):
+    """Nieopłacona faktura z brakującym XML, skrzynka liczona na 7.12.2026. Zwykła skrzynka: jedna karta
+    `kontrola:zaplata-brak-xml` i jedno ostrzeżenie rodzaju `brak_xml`. Skrzynka z kopii (`certyfikat_sprawdzony=False`):
+    zero takich kart i jeden wpis ('Zapłaty zakupów', powód) w `bledy_zrodel`, bo na kopii nie ma XML faktur zakupu.
+    Dziś obie skrzynki nie mają ani karty, ani wpisu, więc asercje padają."""
+    identyfikator = _faktura_z_brakujacym_xml(conn, tmp_path, numer="FZ/BRAK-2")
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7))
+    assert [(o.rodzaj, o.faktura_zakupu_id) for o in ostrzezenia] == [("brak_xml", identyfikator)]
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 7))
+    karty = [p for p in wynik.pozycje if p.identyfikator.startswith("kontrola:zaplata-brak-xml")]
+    assert [p.identyfikator for p in karty] == [f"kontrola:zaplata-brak-xml:{identyfikator}"]
+    assert karty[0].kategoria == "Do decyzji"
+
+    kopia = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 7), certyfikat_sprawdzony=False)
+    assert not [p for p in kopia.pozycje if p.identyfikator.startswith("kontrola:zaplata-brak-xml")]
+    assert len([powod for zrodlo, powod in kopia.bledy_zrodel if zrodlo == "Zapłaty zakupów"]) == 1
 
