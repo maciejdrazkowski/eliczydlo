@@ -189,6 +189,8 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "token_ulga": operacje.nowy_token(),
             "token_ulga_usun": operacje.nowy_token(),
             "token_okres_usun": operacje.nowy_token(),
+            "token_podstawa_etatu_popraw": operacje.nowy_token(),
+            "token_podstawa_etatu_usun": operacje.nowy_token(),
             "token_skladka_reczna": operacje.nowy_token(),
             "token_podstawa_etatu": operacje.nowy_token(),
             "token_podstawa_etatu_zamknij": operacje.nowy_token(),
@@ -509,6 +511,67 @@ def usun_okres_ubezpieczenia(
         skrot_danych=True,
         odmowa_zwalnia_token=True,
         tytul="Usunięcie okresu ubezpieczenia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/podstawa-etatu-popraw")
+def popraw_podstawe_etatu(
+    request: Request,
+    token_operacji: str = Form(""),
+    okno_id: int = Form(...),
+    kwota: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"kwota": kwota})
+        return polecenia.popraw_podstawe_etatu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: poprawka podstawy z etatu nr {okno_id}"),
+            okno_id=okno_id,
+            kwota_tekst=kwota.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podstawa_etatu_popraw",
+        skrot_danych=True,
+        odmowa_zwalnia_token=True,
+        tytul="Poprawka podstawy z etatu",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/podstawa-etatu-usun")
+def usun_podstawe_etatu(
+    request: Request,
+    token_operacji: str = Form(""),
+    okno_id: int = Form(...),
+    potwierdzam_korekte_dra: bool = Form(False),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.usun_podstawe_etatu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie podstawy z etatu nr {okno_id}"),
+            okno_id=okno_id,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podstawa_etatu_usun",
+        skrot_danych=True,
+        odmowa_zwalnia_token=True,
+        tytul="Usunięcie podstawy z etatu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
