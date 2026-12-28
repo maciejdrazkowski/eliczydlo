@@ -25890,19 +25890,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     bank_cofnij_brak_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu")
 
-    for nazwa_mpp, pomoc_mpp in (
-        ("mpp-rozstrzygnij", "zapisz rozstrzygnięcie zapłaty poza MPP (koszt skorygowany albo dostawca rozliczył VAT)"),
-        ("mpp-cofnij", "cofnij rozstrzygnięcie zapłaty poza MPP: karta wraca"),
-    ):
-        bank_mpp_parser = bank_sub.add_parser(nazwa_mpp, help=pomoc_mpp)
-        bank_mpp_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id zapłaty z wyciągu")
-        bank_mpp_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
-        bank_mpp_parser.add_argument("--rodzaj", required=True, choices=_RODZAJE_MPP_CLI)
-        if nazwa_mpp == "mpp-rozstrzygnij":
-            bank_mpp_parser.add_argument(
-                "--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
-                help="dzień, który potwierdza rozstrzygnięcie (program go nie wyznacza)",
-            )
+    # Podpolecenia wypisane wprost, z literałem w każdym `add_parser`: reguła 9 (test_architektura) czyta nazwę z AST.
+    bank_mpp_rozstrzygnij_parser = bank_sub.add_parser(
+        "mpp-rozstrzygnij",
+        help="zapisz rozstrzygnięcie zapłaty poza MPP (koszt skorygowany albo dostawca rozliczył VAT)",
+    )
+    bank_mpp_rozstrzygnij_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id zapłaty z wyciągu")
+    bank_mpp_rozstrzygnij_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+    bank_mpp_rozstrzygnij_parser.add_argument("--rodzaj", required=True, choices=_RODZAJE_MPP_CLI)
+    bank_mpp_rozstrzygnij_parser.add_argument(
+        "--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
+        help="dzień, który potwierdza rozstrzygnięcie (program go nie wyznacza)",
+    )
+    bank_mpp_cofnij_parser = bank_sub.add_parser("mpp-cofnij", help="cofnij rozstrzygnięcie zapłaty poza MPP: karta wraca")
+    bank_mpp_cofnij_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id zapłaty z wyciągu")
+    bank_mpp_cofnij_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+    bank_mpp_cofnij_parser.add_argument("--rodzaj", required=True, choices=_RODZAJE_MPP_CLI)
 
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 

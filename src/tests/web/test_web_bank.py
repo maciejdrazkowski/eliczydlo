@@ -1860,7 +1860,7 @@ def test_rozstrzygniecie_mpp_na_stronie_zapisuje_wpis_i_nie_rusza_znacznika(klie
     )
 
     assert odp.status_code == 200 and "zapisano rozstrzygnięcie" in odp.text
-    assert baza_ksiegowa.execute("SELECT rodzaj, data FROM mpp_rozstrzygniecie").fetchall() == [
+    assert [tuple(w) for w in baza_ksiegowa.execute("SELECT rodzaj, data FROM mpp_rozstrzygniecie").fetchall()] == [
         ("koszt_skorygowany", "2027-01-10")
     ]
     assert baza_ksiegowa.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] == 0
