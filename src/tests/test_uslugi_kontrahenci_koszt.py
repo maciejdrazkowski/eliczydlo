@@ -1759,7 +1759,9 @@ def test_zaplata_mpp_juz_wylaczona_z_innego_tytulu_nie_wylacza_drugi_raz():
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("40000.00")),)
     assert "nie wyłącza się drugi raz" in wynik.tekst
-    assert wynik.tekst.count("pkt 3") == 1
+    # Wyłączenie tej zapłaty to spoza wykazu z dostawcą czynnym (pkt 2), a miesiąc to miesiąc zlecenia (12.2026).
+    assert "art. 22p ust. 1 pkt 2" in wynik.tekst
+    assert "w miesiącu 12.2026" in wynik.tekst
     assert "Zmniejsz koszty w miesiącu 12.2026" in wynik.tekst
 
 
