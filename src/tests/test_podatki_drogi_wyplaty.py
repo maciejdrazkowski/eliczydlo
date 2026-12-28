@@ -275,8 +275,9 @@ def test_porownanie_spolki_dwoch_wspolnikow_i_jedynego_w_2026():
     Y = 100 000 − 14 400 = 85 600.
     Dwóch wspólników: pensja każdego min(42 800; 123 000) = 42 800; składka 3 852; PIT (42 800 − 3 000) × 12 % − 3 600
     = 1 176; netto 42 800 − 3 852 − 1 176 = 37 772; razem 2 × 37 772 = 75 544. Reszty 0.
-    Jedyny wspólnik: B = min(85 600; 123 000 + 19 797,84) = 85 600; składka 9 % = 7 704; PIT (85 600 − 3 000 − 19 797,84)
-    × 12 % − 3 600 = 3 936,26; wynik 85 600 − 7 704 − 3 936,26 − 21 459,48 − 9 966,96 = 42 533,30, czyli 42 533.
+    Jedyny wspólnik: B = min(85 600; 123 000 + 19 797,84) = 85 600; składka 9 % = 7 704; podstawa skali 85 600 − 3 000
+    − 19 797,84 = 62 802,16, zaokrąglona do 62 802 zł (art. 63 § 1 Ordynacji); PIT 62 802 × 12 % − 3 600 = 3 936,24;
+    wynik 85 600 − 7 704 − 3 936,24 − 21 459,48 − 9 966,96 = 42 533,32, czyli 42 533.
     """
     rows = dw.porownanie_spolki(
         zysk=Decimal("100000"),
