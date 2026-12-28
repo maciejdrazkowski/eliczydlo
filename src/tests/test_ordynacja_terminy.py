@@ -6,13 +6,25 @@ miesiąca (art. 12 § 3). Dni tygodnia z kalendarza, np. 13.03.2027 to sobota.""
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
 from eliczydlo.podatki import ordynacja_terminy as r
 from eliczydlo.uslugi import ordynacja as uslugi_ordynacja
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    oznacz_profil_vat(polaczenie, status_vat="niezarejestrowany")
+    yield polaczenie
+    polaczenie.close()
 
 
 @pytest.mark.parametrize(
