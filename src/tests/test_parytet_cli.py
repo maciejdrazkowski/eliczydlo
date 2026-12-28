@@ -783,6 +783,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         # `sytuacje lista|pokaz`: CLI woła adaptery wprost; odczyt silnika bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "pobierz_sytuacje"),
         (_MODUL_ADAPTERA, "pobierz_karte_sytuacji"),
+        # `sytuacje odpowiedz|wybierz|odloz|nie-dotyczy|zakoncz`: CLI woła adaptery wprost; odmowy (karta, wyjście, termin) są w usłudze przed zapisem.
+        (_MODUL_ADAPTERA, "zapisz_odpowiedz_sytuacji"),
+        (_MODUL_ADAPTERA, "zapisz_decyzje_sytuacji"),
         # `ksiegi rozrachunki`: CLI woła te adaptery wprost, a same idą jedną usługą.
         (_MODUL_ADAPTERA, "rozrachunki_lista"),
         (_MODUL_ADAPTERA, "rozliczenia_rozrachunku"),
@@ -835,7 +838,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_stawke_przemieszczenia"),
         (_MODUL_ADAPTERA, "anuluj_call_off"),
         (_MODUL_ADAPTERA, "anuluj_zdarzenie_call_off"),
-        (_MODUL_ADAPTERA, "wycofaj_dostawe_art17"),
+        (_MODUL_ADAPTERA, "wycofaj_zakup_poza_ksef"),
         (_MODUL_ADAPTERA, "zamknij_wylaczenie"),
         (_MODUL_ADAPTERA, "ustanie_wylaczenia"),
         (_MODUL_ADAPTERA, "koryguj_fakture"),

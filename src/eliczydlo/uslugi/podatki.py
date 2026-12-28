@@ -22,10 +22,8 @@ roku miesiąca docelowego (art. 44 ust. 3f ustawy o PIT)."""
 from __future__ import annotations
 
 import calendar
-import contextlib
 import hashlib
 import json
-import os
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -39,6 +37,7 @@ from eliczydlo.core import nip as nip_core
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
+from eliczydlo.core.plik_wyniku import PlikWynikuError, porzuc_oczekujace, zapisz_wpis_z_plikiem
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.uslugi.okres_dzialalnosci import (
     koniec_jdg,
@@ -2394,15 +2393,14 @@ def _uzgodnione_w_banku(conn: sqlite3.Connection, okres: str) -> str:
 OSTRZEZENIE_PROFIL_NIE_STERUJE_SILNIKIEM = (
     "Program czyta formę opodatkowania zapisaną w tym profilu — dla "
     "liniowego i dla skali — i tą formą liczy zaliczkę PIT oraz miesięczną "
-    "składkę zdrowotną. Trzy rzeczy zostają NIEPOKRYTE: (1) ryczałt — "
-    "program odmawia policzenia, bo stawka zależy od rodzaju działalności, "
-    "którego ten profil nie przechowuje; (2) wydruk miesięcznej zaliczki "
-    "istnieje wyłącznie dla liniowego — dla skali tę jedną kwotę trzeba na "
+    "składkę zdrowotną. Dwie rzeczy zostają NIEPOKRYTE: (1) wydruk miesięcznej "
+    "zaliczki istnieje wyłącznie dla liniowego — dla skali tę jedną kwotę trzeba na "
     "razie policzyć ręcznie z ekranu (roczne rozliczenie PIT dla skali ma "
     "już osobny, własny wydruk — to inny dokument niż ten, o którym mowa "
-    "tutaj); (3) roczne rozliczenie składki zdrowotnej liczy się dla roku w "
-    "jednej formie, liniowym albo skali; rok z mieszanką form i ryczałt program "
-    "odmawia policzenia, zamiast zrobić to niewłaściwym wzorem. Zapisanie profilu "
+    "tutaj); (2) roczne rozliczenie składki zdrowotnej liczy się dla roku w "
+    "jednej formie, liniowym albo skali; rok z mieszanką form program "
+    "odmawia policzenia, zamiast zrobić to niewłaściwym wzorem. Ryczałt czyta "
+    "formę i wpłaty z tego profilu, a liczy go ekran Ryczałt. Zapisanie profilu "
     "nie jest też potwierdzeniem, że wybrana forma jest w ogóle skutecznie "
     "wybrana w urzędzie — to decyzja właściciela, nie ta kartoteka."
 )
@@ -2894,9 +2892,8 @@ def zaplanuj_zmiane_profilu(
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
     profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
-    Nie przelicza wstecz zamkniętych
-    miesięcy — dokładnie jak mówi żółte ostrzeżenie w kartotece: „Zmiana
-    nie wpływa na dane i rozliczenia zakończonych miesięcy".
+    Data wsteczna przelicza od tej daty rozliczenia, także miesiące, za które nie złożono pliku. Złożony plik
+    (zeznanie roczne, JPK, DRA) ogranicza zmianę albo wymaga korekty, jak mówi komunikat odmowy albo ostrzeżenie.
 
     Zwraca `WynikZapisuProfilu` — ten sam kontrakt co
     `zapisz_profil_podatkowy`, patrz jej docstring i
@@ -3635,7 +3632,11 @@ def popraw_okres_wspolnika(
         raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
         id_okresu = podatki_wspolnik.popraw_okres(
-            conn, okres_id=okres_id, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do
+            conn,
+            okres_id=okres_id,
+            obowiazuje_od=obowiazuje_od,
+            obowiazuje_do=obowiazuje_do,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         dziennik.zapisz(
             conn,
@@ -3671,7 +3672,7 @@ def usun_okres_wspolnika(
     if do_korekty and not potwierdzam_korekte_dra:
         raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
-        id_okresu = podatki_wspolnik.usun_okres(conn, okres_id=okres_id)
+        id_okresu = podatki_wspolnik.usun_okres(conn, okres_id=okres_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra)
         dziennik.zapisz(
             conn,
             operacja="okres_wspolnika_usuniety",
@@ -3719,13 +3720,15 @@ def zapisz_ulge_skladkowa(
     obowiazuje_do_tekst: str | None,
     podstawa_prawna: str,
     byly_pracodawca: bool | None,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """Zapisuje ulgę składkową danego okresu. Dla `rodzaj='ulga_na_start'`
     odmawia, gdy okres przekracza sześć miesięcy (art. 18 ust. 1 ustawy —
     Prawo przedsiębiorców) — `podatki.ubezpieczenie.zapisz_ulge`, stan
     7(b) ekranu Profile ubezpieczeniowe. `byly_pracodawca` to odpowiedź
     właściciela dla ulgi na start i składek preferencyjnych (`None` przy
-    Małym ZUS Plus)."""
+    Małym ZUS Plus). Rozliczone miesiące, które ulga przelicza, idą tylko z
+    `potwierdzam_korekte_dra`. Zwraca komunikat z miesiącami do korekty DRA."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
@@ -3751,6 +3754,11 @@ def zapisz_ulge_skladkowa(
             podstawa_prawna=podstawa_prawna,
             byly_pracodawca=byly_pracodawca,
             data_rozpoczecia=cfg.data_rozpoczecia,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+        # Ulga nie zmienia rozliczonych miesięcy (zależą od wpłat i DRA), więc liczenie po zapisie daje ten sam wynik.
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_ulgi(
+            conn, okres_ubezpieczenia_id=okres_ubezpieczenia_id, od=obowiazuje_od, do=obowiazuje_do
         )
         dziennik.zapisz(
             conn,
@@ -3763,9 +3771,48 @@ def zapisz_ulge_skladkowa(
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "podstawa_prawna": podstawa_prawna,
                 "byly_pracodawca": byly_pracodawca,
+                "miesiace_do_korekty_dra": list(do_korekty),
             },
         )
-        return id_nowy
+        return _komunikat_korekty(f"Zapisano ulgę składkową nr {id_nowy}.", do_korekty)
+
+
+def usun_okres_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Usuwa okres ubezpieczenia wpisany przez pomyłkę (CLI `podatki okres-usun`, okno profilu, strona). Okres z ulgami
+    odmawia, bo ulgi usuwa się osobno; rozliczone miesiące, które okres obejmuje, idą tylko z
+    `potwierdzam_korekte_dra`. Dziennik ma stan sprzed usunięcia i miesiące do korekty DRA."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        do_korekty = podatki_ubezpieczenie.miesiace_rozliczone(
+            conn, okres=podatki_ubezpieczenie.okres_o_id(conn, okres_id)
+        )
+        przed = podatki_ubezpieczenie.usun_okres(
+            conn, okres_id=okres_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="okres_ubezpieczenia_usuniety",
+            encja="okres_ubezpieczenia",
+            encja_id=okres_id,
+            dane_przed={
+                "ubezpieczony_id": przed.ubezpieczony_id,
+                "kod_tytulu": przed.kod_tytulu,
+                "obowiazuje_od": przed.obowiazuje_od.isoformat(),
+                "obowiazuje_do": przed.obowiazuje_do.isoformat() if przed.obowiazuje_do else None,
+                "zakres_skladek": list(przed.zakres_skladek),
+                "podstawa_deklarowana": str(przed.podstawa_deklarowana) if przed.podstawa_deklarowana is not None else None,
+                "podstawa_zdrowotnej": przed.podstawa_zdrowotnej,
+            },
+            dane_po={"miesiace_do_korekty_dra": list(do_korekty)},
+        )
+    return _komunikat_korekty(f"Usunięto okres ubezpieczenia nr {okres_id}.", do_korekty)
 
 
 def usun_ulge_skladkowa(
@@ -3809,16 +3856,22 @@ def zapisz_skladke_reczna(
     kontekst: Kontekst,
     miesiac: str,
     kwota_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """Kwota składek społecznych za pierwszy niepełny miesiąc, wpisana przez
-    właściciela (CLI `podatki skladka-reczna`, okno profilu, strona).
+    właściciela (CLI `podatki skladka-reczna`, okno profilu, strona). Zmiana kwoty za miesiąc już rozliczony
+    idzie tylko z `potwierdzam_korekte_dra`.
     Odblokowuje zaliczkę PIT i kartę składki zdrowotnej za ten miesiąc; DRA
     za ten miesiąc nie powstaje. Zapis trafia do dziennika zdarzeń."""
     uslugi_kpir.wymagaj_kpir(cfg)
     kwota = parsuj_kwote(kwota_tekst)
     with operacja(conn, kontekst), transakcja(conn):
-        id_wpisu, poprzednia = skladki_spoleczne.zapisz_skladke_reczna(
-            conn, miesiac=miesiac, kwota=kwota, data_zakonczenia=koniec_jdg(cfg, conn)
+        id_wpisu, poprzednia, do_korekty = skladki_spoleczne.zapisz_skladke_reczna(
+            conn,
+            miesiac=miesiac,
+            kwota=kwota,
+            data_zakonczenia=koniec_jdg(cfg, conn),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         dziennik.zapisz(
             conn,
@@ -3826,9 +3879,9 @@ def zapisz_skladke_reczna(
             encja="skladka_reczna_miesiaca",
             encja_id=id_wpisu,
             dane_przed=None if poprzednia is None else {"kwota": f"{poprzednia:.2f}"},
-            dane_po={"miesiac": miesiac, "kwota": f"{kwota:.2f}"},
+            dane_po={"miesiac": miesiac, "kwota": f"{kwota:.2f}", "miesiace_do_korekty_dra": list(do_korekty)},
         )
-        return id_wpisu
+        return _komunikat_korekty(f"Zapisano składki za {miesiac}: {kwota:.2f} zł (wpis nr {id_wpisu}).", do_korekty)
 
 
 def _odmowa_bez_korekty_dra(od: date, miesiace: tuple[str, ...]) -> NieprawidloweDaneError:
@@ -3880,6 +3933,32 @@ def dezaktywuj_osobe_ubezpieczenia(
         f"Dezaktywowano osobę nr {ubezpieczony_id}. Zmienia tylko wskazanie „aktywny” w kartotece; "
         "wyliczeń płac i DRA nie zmienia."
     )
+
+
+def popraw_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    imie: str,
+    nazwisko: str,
+) -> str:
+    """Poprawia imię i nazwisko osoby w kartotece (CLI `podatki osoba-popraw`, okno, strona). PESEL i okresy zostają,
+    więc żadna składka ani DRA się nie zmienia. Dziennik ma dane sprzed i po. Zwraca komunikat dla użytkownika."""
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_ubezpieczenie.popraw_osobe(
+            conn, ubezpieczony_id=ubezpieczony_id, imie=imie, nazwisko=nazwisko
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ubezpieczony_poprawiony",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_przed={"imie": przed.imie, "nazwisko": przed.nazwisko},
+            dane_po={"imie": imie.strip(), "nazwisko": nazwisko.strip()},
+        )
+    return f"Poprawiono dane osoby nr {ubezpieczony_id}: {imie.strip()} {nazwisko.strip()}. PESEL i okresy zostają bez zmian."
 
 
 def przywroc_osobe_ubezpieczenia(
@@ -4047,12 +4126,15 @@ def zapisz_podstawe_etatu(
     miesiac_od: str,
     miesiac_do: str | None,
     kwota_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """Podstawa emerytalna i rentowa z etatu za miesiące `miesiac_od`–`miesiac_do`
     (CLI `podatki podstawa-etatu`, okno profilu, strona). Zmiana od miesiąca
     zamyka otwarte okno osoby miesiąc wcześniej; dziennik ma stan przed i po.
+    Rozliczone miesiące, które zmiana przelicza, idą tylko z `potwierdzam_korekte_dra`.
     Kartoteka jest o osobie, nie o formie prawnej: zleceniobiorca spółki w zbiegu z etatem
-    ma tę samą podstawę co zleceniobiorca JDG, więc bramy KPiR tu nie ma."""
+    ma tę samą podstawę co zleceniobiorca JDG, więc bramy KPiR tu nie ma. Zwraca komunikat
+    z miesiącami do korekty DRA."""
     kwota = parsuj_kwote(kwota_tekst)
     with operacja(conn, kontekst), transakcja(conn):
         zapis = podatki_ubezpieczenie.zapisz_podstawe_etatu(
@@ -4061,6 +4143,7 @@ def zapisz_podstawe_etatu(
             miesiac_od=miesiac_od,
             miesiac_do=miesiac_do,
             kwota=kwota,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         dziennik.zapisz(
             conn,
@@ -4077,9 +4160,133 @@ def zapisz_podstawe_etatu(
                 "miesiac_do": miesiac_do,
                 "kwota": f"{kwota:.2f}",
                 "okna": [_okno_do_dziennika(p) for p in zapis.po],
+                "miesiace_do_korekty_dra": list(zapis.do_korekty),
             },
         )
-        return zapis.id
+        # Komunikat podaje zapisany zakres, a nie tylko numer: użytkownik widzi, czy okno trwa.
+        okno = next(_widok_podstawy_etatu(p) for p in zapis.po if p.id == zapis.id)
+        koniec = okno.miesiac_do or "bez końca"
+        return _komunikat_korekty(
+            f"Zapisano podstawę z etatu od {okno.miesiac_od} do {koniec} (okno nr {zapis.id}).",
+            zapis.do_korekty,
+        )
+
+
+def popraw_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okno_id: int,
+    miesiac_od: str,
+    miesiac_do: str | None,
+    kwota_tekst: str,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Poprawia okno podstawy z etatu: miesiące od–do i kwotę (CLI `podatki podstawa-etatu-popraw`, okno, strona).
+    Rozliczone miesiące, które przelicza stary albo nowy zakres, idą tylko z `potwierdzam_korekte_dra`. Gdy nic się
+    nie zmienia, nie zapisuje nic i nie żąda potwierdzenia. Dziennik ma stan przed i po oraz miesiące do korekty DRA."""
+    kwota = parsuj_kwote(kwota_tekst)
+    with operacja(conn, kontekst), transakcja(conn):
+        zapis = podatki_ubezpieczenie.popraw_podstawe_etatu(
+            conn,
+            okno_id=okno_id,
+            miesiac_od=miesiac_od,
+            miesiac_do=miesiac_do,
+            kwota=kwota,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+        if zapis.przed == zapis.po:
+            return f"Bez zmiany: podstawa z etatu nr {okno_id} ma już te wartości."
+        przed = next(p for p in zapis.przed if p.id == okno_id)
+        po = next(p for p in zapis.po if p.id == okno_id)
+        tekst = (
+            f"Poprawiono podstawę z etatu nr {okno_id}: od {po.miesiac_od} do {po.miesiac_do or 'nadal'}, "
+            f"{formatuj_kwote(po.kwota)} zł."
+        )
+        if po.miesiac_od != przed.miesiac_od:
+            zamkniete = next(
+                (
+                    w
+                    for w in zapis.po
+                    if w.id != okno_id and w.miesiac_do == podatki_ubezpieczenie.miesiac_poprzedni(przed.miesiac_od)
+                ),
+                None,
+            )
+            if zamkniete is not None:
+                tekst += (
+                    f" Okno od {zamkniete.miesiac_od} nadal kończy się na {zamkniete.miesiac_do}: "
+                    "zmiana początku go nie otwiera."
+                )
+        dziennik.zapisz(
+            conn,
+            operacja="podstawa_etatu_poprawiona",
+            encja="podstawa_etatu",
+            encja_id=okno_id,
+            dane_przed={"ubezpieczony_id": przed.ubezpieczony_id, **_okno_do_dziennika(przed)},
+            dane_po={
+                "ubezpieczony_id": po.ubezpieczony_id,
+                **_okno_do_dziennika(po),
+                "miesiace_do_korekty_dra": list(zapis.do_korekty),
+            },
+        )
+    return _komunikat_korekty(tekst, zapis.do_korekty)
+
+
+def usun_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okno_id: int,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Usuwa okno podstawy z etatu wpisane przez pomyłkę (CLI `podatki podstawa-etatu-usun`, okno, strona).
+    Rozliczone miesiące, które okno obejmuje, zmienia tylko z `potwierdzam_korekte_dra`. Komunikat mówi, które
+    poprzednie okno przez to zostaje zamknięte i od którego miesiąca nie ma podstawy z etatu. Dziennik ma stan sprzed."""
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_ubezpieczenie.usun_podstawe_etatu(
+            conn, okno_id=okno_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+        )
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_okna_etatu(
+            conn, okno_id=okno_id, okno=przed
+        )
+        okna_po = podatki_ubezpieczenie.lista_podstaw_etatu(conn, przed.ubezpieczony_id)
+        tekst = (
+            f"Usunięto podstawę z etatu nr {okno_id} (od {przed.miesiac_od} do {przed.miesiac_do or 'nadal'})."
+        )
+        zamkniete = next(
+            (
+                w
+                for w in okna_po
+                if w.miesiac_do == podatki_ubezpieczenie.miesiac_poprzedni(przed.miesiac_od)
+            ),
+            None,
+        )
+        if zamkniete is not None:
+            tekst += f" Okno od {zamkniete.miesiac_od} zostaje zamknięte na {zamkniete.miesiac_do}."
+        pokryty = any(
+            w.miesiac_od <= przed.miesiac_od and (w.miesiac_do is None or w.miesiac_do >= przed.miesiac_od)
+            for w in okna_po
+        )
+        if not pokryty:
+            nastepne = min((w.miesiac_od for w in okna_po if w.miesiac_od > przed.miesiac_od), default=None)
+            if nastepne is None:
+                tekst += f" Od {przed.miesiac_od} nie ma podstawy z etatu."
+            else:
+                tekst += (
+                    f" Od {przed.miesiac_od} do {podatki_ubezpieczenie.miesiac_poprzedni(nastepne)} "
+                    "nie ma podstawy z etatu."
+                )
+        dziennik.zapisz(
+            conn,
+            operacja="podstawa_etatu_usunieta",
+            encja="podstawa_etatu",
+            encja_id=okno_id,
+            dane_przed={"ubezpieczony_id": przed.ubezpieczony_id, **_okno_do_dziennika(przed)},
+            dane_po={"miesiace_do_korekty_dra": list(do_korekty)},
+        )
+    return _komunikat_korekty(tekst, do_korekty)
 
 
 def zamknij_podstawe_etatu(
@@ -4250,6 +4457,11 @@ def pobierz_historie_ubezpieczenia(
     uslugi_kpir.wymagaj_kpir(cfg)
     wiersze: list[sqlite3.Row] = list(dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id))
     okresy = {o.id for o in podatki_ubezpieczenie.okresy_osoby(conn, ubezpieczony_id)}
+    # Okres usunięty nie ma już wiersza, ale jego wpisy w dzienniku (dodanie, zamknięcie, usunięcie) zostają.
+    # Wiąże je z osobą pole `ubezpieczony_id` w `dane_przed` albo `dane_po`.
+    for w in dziennik.wpisy(conn, "okres_ubezpieczenia"):
+        if ubezpieczony_id in (_wartosc_z_dziennika(w, "ubezpieczony_id"),):
+            okresy.add(w["encja_id"])
     reczne = [
         w["id"]
         for w in conn.execute(
@@ -5194,8 +5406,9 @@ def zeznanie_pit36l_xml(
     Plik: `cfg.sciezka("biezace") / rok / "deklaracje" / "{rok}-pit36l.xml"`
     — ten sam katalog co wydruk `podatki pit36l`; kolejne wywołanie
     nadpisuje plik tymi samymi bajtami, jeśli dane się nie zmieniły.
-    Zapis idzie przez plik tymczasowy i `os.replace`, więc przerwany zapis
-    nie zostawia uciętego pliku. Po KAŻDEJ odmowie, błędzie i przerwaniu
+    Plik powstaje dopiero po commicie wpisu dziennika (`zapisz_wpis_z_plikiem`), więc
+    przerwany blok transakcji go nie zostawia; gdy zapis na dysk się nie uda, wyjątkiem jest
+    `PlikWynikuError` i plik czeka na `eliczydlo plik ponow`. Po KAŻDEJ odmowie, błędzie i przerwaniu
     (też `KeyboardInterrupt`) poprzedni plik z tego roku dostaje nazwę `{rok}-pit36l.xml.nieaktualny` (nadpisuje poprzedni
     o tej nazwie), żeby stare kwoty nie leżały pod nazwą aktualnego
     wyjątek niesie o tym notatkę (`__notes__`).
@@ -5237,6 +5450,11 @@ def zeznanie_pit36l_xml(
             cfg, conn, rok, dzis, sciezka_pliku, cel_zlozenia, uzasadnienie
         )
     except BaseException as e:
+        # Złożony pierwotny plik zostaje na dysku z bajtami, które poszły do urzędu (jak PIT-28 w `ryczalt`).
+        if cel_zlozenia == 1 and zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_PIT36L, str(rok)):
+            raise
+        if not isinstance(e, PlikWynikuError):
+            porzuc_oczekujace(conn, sciezka_pliku)
         try:
             nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
         except OSError as blad_nazwy:
@@ -5342,9 +5560,8 @@ def _zeznanie_pit36l_xml_zapisz(
     )
 
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
-    tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
-    # Uzasadnienie i plik idą w jednej transakcji: wiersz bez pliku albo plik bez
-    # wiersza byłby dowodem czegoś, czego nie ma.
+    # Uzasadnienie, wpis dziennika i zeznanie idą w jednej transakcji. Plik zapisuje się po commicie
+    # (`zapisz_wpis_z_plikiem`): wiersz bez pliku albo plik bez wiersza byłby dowodem czegoś, czego nie ma.
     with transakcja(conn):
         if cel_zlozenia == 2 and tekst_uzasadnienia is not None:
             korekta.zapisz(
@@ -5354,13 +5571,14 @@ def _zeznanie_pit36l_xml_zapisz(
                 nadplata=nadplata,
                 uzasadnienie=tekst_uzasadnienia,
             )
-        try:
-            tymczasowy.write_bytes(xml)
-            os.replace(tymczasowy, sciezka_pliku)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                tymczasowy.unlink(missing_ok=True)
-            raise
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="zeznanie_pit36l_zapisane",
+            encja="zeznanie",
+            sciezka=sciezka_pliku,
+            bajty=xml,
+            dane_po={"rok": rok, "cel_zlozenia": cel_zlozenia},
+        )
         zeznanie_plik.zapisz(
             conn,
             rodzaj="PIT-36L",
@@ -5459,6 +5677,11 @@ def zeznanie_pit36_xml(
             cfg, conn, rok, dzis, sciezka_pliku, cel_zlozenia, uzasadnienie
         )
     except BaseException as e:
+        # Złożony pierwotny plik zostaje na dysku z bajtami, które poszły do urzędu (jak PIT-28 w `ryczalt`).
+        if cel_zlozenia == 1 and zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_PIT36, str(rok)):
+            raise
+        if not isinstance(e, PlikWynikuError):
+            porzuc_oczekujace(conn, sciezka_pliku)
         try:
             nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
         except OSError as blad_nazwy:
@@ -5565,8 +5788,8 @@ def _zeznanie_pit36_xml_zapisz(
     )
 
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
-    tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
-    # Uzasadnienie, plik i skrót zobowiązania idą w jednej transakcji, jak w PIT-36L.
+    # Uzasadnienie, wpis dziennika i skrót zobowiązania idą w jednej transakcji, jak w PIT-36L.
+    # Plik zapisuje się po commicie wpisu (`zapisz_wpis_z_plikiem`).
     with transakcja(conn):
         if cel_zlozenia == 2 and tekst_uzasadnienia is not None:
             korekta.zapisz(
@@ -5576,8 +5799,14 @@ def _zeznanie_pit36_xml_zapisz(
                 nadplata=nadplata,
                 uzasadnienie=tekst_uzasadnienia,
             )
-        tymczasowy.write_bytes(xml)
-        os.replace(tymczasowy, sciezka_pliku)
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="zeznanie_pit36_zapisane",
+            encja="zeznanie",
+            sciezka=sciezka_pliku,
+            bajty=xml,
+            dane_po={"rok": rok, "cel_zlozenia": cel_zlozenia},
+        )
         zeznanie_plik.zapisz(
             conn,
             rodzaj="PIT-36",
