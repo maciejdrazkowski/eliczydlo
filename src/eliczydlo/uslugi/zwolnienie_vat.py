@@ -1154,7 +1154,7 @@ def odmowa_zw_raportu(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, 
     nie liczy zwolnienia z art. 113 i nie ma tu czego odmawiać."""
     if podatki_profil.status_vat_biezacy(cfg, conn, dzien) != "zwolniony":
         return None
-    # Raport jeszcze nie jest w bazie: jego miesiąc wyłącza FP z sumy i z utraty, tak jak żywy raport (N1).
+    # Raport jeszcze nie jest w bazie: jego miesiąc wyłącza FP z sumy i z utraty, tak jak żywy raport.
     return _odmowa_zw_na_dzien(
         cfg, conn, dzien, netto, faktura=False, miesiac_raportu=f"{dzien.year:04d}-{dzien.month:02d}"
     )
