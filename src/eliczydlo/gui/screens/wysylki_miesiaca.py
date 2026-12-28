@@ -567,8 +567,9 @@ class EkranWysylkiMiesiaca(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        if self._okres_zlecenia != self._okres():
-            # Spóźniona odpowiedź poprzedniego miesiąca: nie wolno jej wpisać ani zdjąć oczekiwania nowego.
+        # Spóźniona odpowiedź piątki poprzedniego miesiąca: nie wolno jej wpisać ani zdjąć oczekiwania nowego.
+        # Dotyczy tylko odczytów piątki; odnotowanie złożenia nie jest zlecone za miesiąc z `_okres_zlecenia`.
+        if id_polecenia in _ODCZYTY_WYSYLEK and self._okres_zlecenia != self._okres():
             return
         if id_polecenia in _ODCZYTY_WYSYLEK:
             self._banner_polaczenia.hide()
