@@ -16,6 +16,7 @@ Wartości policzone ręcznie z przepisów:
 
 from __future__ import annotations
 
+import shutil
 from datetime import date
 from decimal import Decimal
 from typing import cast
@@ -28,6 +29,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import decyzje_organu, nadplaty
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.zaleglosci import Zaleglosc
@@ -886,3 +888,167 @@ def test_naprawa_grupy_z_samym_rokiem_wskazuje_oba_zlozenia_z_okresem_miesieczny
     ]
     assert "--okres <RRRR-MM> --zlozono 2027-04-10;" in pozycja.naprawa
     assert "--okres <RRRR-MM> --zlozono 2027-04-20 --kwota <P_51>." in pozycja.naprawa
+
+
+_RATY_VAT_DWIE = [("2027-03-20", "6000"), ("2027-04-20", "6000")]
+
+
+def _przed_0506(tmp_path):
+    """Baza zmigrowana do 0505 włącznie, z podmiotem: decyzje dodaje się jak na produkcji sprzed zmiany."""
+    katalog = tmp_path / "przed0506"
+    katalog.mkdir()
+    for plik in db.MIGRACJE_DIR.glob("*.sql"):
+        if int(plik.name[:4]) < 506:
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0506.db")
+    db.migruj(conn, katalog)
+    oznacz_podmiot(conn)
+    return conn, katalog
+
+
+def test_migracja_0506_zostawia_raty_vat_i_przyjmuje_zaliczke_cit(tmp_path, kontekst):
+    """Baza sprzed 0506 z decyzją VAT na dwie raty: po migracji raty zostają, a decyzja na zaliczkę CIT rozkłada
+    zaległą zaliczkę CIT na raty. Stary schemat odrzuca `zaliczka-cit` już przy zapisie (CHECK z migracji 0230).
+
+    Oczekiwane: 2 raty VAT po migracji, zaległość Zaliczka CIT zastąpiona jedną pozycją rat tej decyzji, a obie raty VAT
+    zostają jako zaległości. Dziś: `decyzja_organu` zna tylko pięć zobowiązań, więc zapis CIT pada.
+    """
+    conn, katalog = _przed_0506(tmp_path)
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="vat",
+        okres="2026-12",
+        rodzaj="podatek",
+        data_decyzji="2027-03-01",
+        doreczono=None,
+        kwota="12000",
+        raty=_RATY_VAT_DWIE,
+    )
+    shutil.copy(
+        db.MIGRACJE_DIR / "0506_decyzja_organu_zaliczka_cit.sql",
+        katalog / "0506_decyzja_organu_zaliczka_cit.sql",
+    )
+    db.migruj(conn, katalog)
+    (vat,) = decyzje_organu.lista(conn)
+    assert len(vat.raty) == 2
+
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    decyzja_cit = decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-cit",
+        okres="2027-03",
+        rodzaj="podatek",
+        data_decyzji="2027-04-21",
+        doreczono=None,
+        kwota="20000",
+        raty=[("2027-05-20", "20000")],
+    )
+    zaliczka_cit = Zaleglosc(
+        obowiazek="Zaliczka CIT",
+        czego_brak="wpłata",
+        okres="2027-03",
+        termin=date(2027, 4, 20),
+        termin_ustawowy=date(2027, 4, 20),
+        dni_po_terminie=0,
+        brakuje=Decimal("20000"),
+        zdanie="Zaliczka CIT za 2027-03.",
+        naprawa="",
+    )
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [zaliczka_cit], date(2027, 6, 1))
+    assert [p.czego_brak for p in pozycje if p.obowiazek == "Zaliczka CIT"] == [
+        f"wpłata raty 1 decyzji {decyzja_cit}"
+    ]
+    assert len([p for p in pozycje if p.obowiazek == "VAT"]) == 2
+
+
+def _zaliczka_cit_2027_01(*, termin: date) -> Zaleglosc:
+    return Zaleglosc(
+        obowiazek="Zaliczka CIT",
+        czego_brak="wpłata",
+        okres="2027-01",
+        termin=termin,
+        termin_ustawowy=termin,
+        dni_po_terminie=0,
+        brakuje=Decimal("20000"),
+        zdanie="Zaliczka CIT za 2027-01.",
+        naprawa="",
+    )
+
+
+def test_zaliczka_cit_decyzja_za_miesiac_obejmuje_czesc_pozycji_okresu(conn, kontekst):
+    """Zaliczka CIT za 2027-01 (20 000 zł) i decyzja za 2027-03 na 5 000 zł w jednej racie: pozycja zostaje z resztą
+    15 000 zł, a rata 5 000 zł jest osobną zaległością. Okres obrotowy to rok kalendarzowy 2027.
+
+    Stary kod nie zna `zaliczka-cit`, więc zapis decyzji pada. Oczekiwane: dwie pozycje, reszta 15 000 zł i rata 5 000 zł.
+    """
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    decyzja_id = decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-cit",
+        okres="2027-03",
+        rodzaj="podatek",
+        data_decyzji="2027-04-21",
+        doreczono=None,
+        kwota="5000",
+        raty=[("2027-05-20", "5000")],
+    )
+    pozycje = {
+        p.czego_brak: p
+        for p in uslugi_zaleglosci._przez_decyzje_organu(
+            conn, [_zaliczka_cit_2027_01(termin=date(2027, 2, 22))], date(2027, 6, 1)
+        )
+    }
+    assert set(pozycje) == {"wpłata", f"wpłata raty 1 decyzji {decyzja_id}"}
+    assert pozycje["wpłata"].brakuje == Decimal("15000")
+    assert pozycje[f"wpłata raty 1 decyzji {decyzja_id}"].brakuje == Decimal("5000")
+
+
+def test_zaliczka_cit_dopasowuje_sie_po_okresie_obrotowym_a_nie_roku(conn, kontekst):
+    """Okres obrotowy 1.07.2026–30.06.2027. Zaliczka CIT za 2026-10 i decyzja za 2027-03 leżą w tym samym okresie,
+    więc decyzja obejmuje część pozycji tak jak przy roku kalendarzowym. Porównanie roku dałoby brak dopasowania
+    (2026 ≠ 2027), a decyzja zostałaby bez skutku.
+
+    Stary kod nie zna `zaliczka-cit`. Oczekiwane: reszta 15 000 zł i rata 5 000 zł.
+    """
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30)
+    )
+    decyzja_id = decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-cit",
+        okres="2027-03",
+        rodzaj="podatek",
+        data_decyzji="2027-04-21",
+        doreczono=None,
+        kwota="5000",
+        raty=[("2027-05-20", "5000")],
+    )
+    pozycja = Zaleglosc(
+        obowiazek="Zaliczka CIT",
+        czego_brak="wpłata",
+        okres="2026-10",
+        termin=date(2026, 11, 20),
+        termin_ustawowy=date(2026, 11, 20),
+        dni_po_terminie=0,
+        brakuje=Decimal("20000"),
+        zdanie="Zaliczka CIT za 2026-10.",
+        naprawa="",
+    )
+    pozycje = {
+        p.czego_brak: p for p in uslugi_zaleglosci._przez_decyzje_organu(conn, [pozycja], date(2027, 6, 1))
+    }
+    assert set(pozycje) == {"wpłata", f"wpłata raty 1 decyzji {decyzja_id}"}
+    assert pozycje["wpłata"].brakuje == Decimal("15000")
+    assert pozycje[f"wpłata raty 1 decyzji {decyzja_id}"].brakuje == Decimal("5000")
