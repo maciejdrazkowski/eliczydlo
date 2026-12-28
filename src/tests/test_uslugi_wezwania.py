@@ -896,6 +896,11 @@ def _waluta_obca(conn: sqlite3.Connection, faktura_id: int) -> None:
         "data_publikacji_kursu = '2026-06-09' WHERE id = ?",
         (faktura_id,),
     )
+    # XML z kodem waluty PLN nie zgadza się z walutą w bazie i odtworzenie odmawia przed sprawdzeniem wezwania.
+    sciezka = Path(conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0])
+    xml = sciezka.read_text(encoding="utf-8")
+    assert xml.count("<KodWaluty>PLN</KodWaluty>") == 1
+    sciezka.write_text(xml.replace("<KodWaluty>PLN</KodWaluty>", "<KodWaluty>EUR</KodWaluty>"), encoding="utf-8")
     conn.commit()
 
 
