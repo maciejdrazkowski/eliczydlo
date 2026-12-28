@@ -3997,3 +3997,28 @@ def test_brama_nie_blokuje_sprzedazy_z_numerem_ksef(tmp_path, conn, kontekst):
     _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
 
     assert uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst) is not None
+
+
+def test_brama_offline_nie_obiecuje_znacznika_bfk_i_podaje_droge_wyjscia(tmp_path, conn, kontekst):
+    """Faktura offline wysłana bez numeru KSeF, z wierszem w okresie pliku. Dla offline znacznik to OFF, BFK albo DI
+    zależnie od przypadku, więc komunikat bramy nie może obiecywać BFK. Komunikat ma nazwać drogę, gdy samo `ksef pull`
+    nie wystarczy: ręczne rozstrzygnięcie próby. Przed poprawką zdanie mówiło „zapisałby ją jako BFK” dla każdej faktury."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    faktura = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/66", status="wyslana", nr_ksef=None, data="2026-08-05",
+        pozycje=(("23", "1000.00", "230.00"),),
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET tryb_wystawienia = 'offline' WHERE id = ?", (faktura,))
+    _ksieguj_sprzedaz(conn, faktura, data=date(2026, 8, 5), netto="1000.00")
+    rv.zasilanie_sprzedaz(conn, faktura)
+    conn.execute("UPDATE faktura_sprzedazy SET ksef_session_ref = 'SESJA-JPK-4' WHERE id = ?", (faktura,))
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert blad.value.kod == "jpk.brak_numeru_ksef"
+    assert "FV/2026/66" in str(blad.value)
+    assert "BFK" not in str(blad.value)
+    assert "ksef rozstrzygnij-recznie" in str(blad.value)
