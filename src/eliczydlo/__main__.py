@@ -18789,7 +18789,7 @@ def _polecenie_place_lista_ekwiwalent(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "place lista ekwiwalent"),
             lista_id=args.lista,
             umowa_id=args.umowa,
-            dni_tekst=args.dni,
+            godziny_tekst=args.godziny,
             podstawa_miesieczna_tekst=args.podstawa_miesieczna,
         )
     except NieprawidloweDaneError as e:
@@ -18798,7 +18798,7 @@ def _polecenie_place_lista_ekwiwalent(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(
-        f"Zapisano ekwiwalent nr {wynik.id} na liście nr {args.lista}: {wynik.dni} dni, "
+        f"Zapisano ekwiwalent nr {wynik.id} na liście nr {args.lista}: {wynik.godziny} godz., "
         f"współczynnik {wynik.wspolczynnik}, kwota {formatuj_kwote(wynik.kwota)} zł."
     )
     return 0
@@ -28443,7 +28443,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_ekwiwalent.add_argument("--lista", type=int, required=True)
     place_lista_ekwiwalent.add_argument("--umowa", type=int, required=True)
-    place_lista_ekwiwalent.add_argument("--dni", required=True, metavar="N", help="niewykorzystane dni urlopu")
+    place_lista_ekwiwalent.add_argument("--godziny", required=True, metavar="N", help="niewykorzystane godziny urlopu (dzień to 8 godzin, a przy stopniu niepełnosprawności 2 lub 3 dzień to 7 godzin)")
     place_lista_ekwiwalent.add_argument(
         "--podstawa-miesieczna", required=True, metavar="KWOTA",
         help=(

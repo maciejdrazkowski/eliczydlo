@@ -102,7 +102,8 @@ def _bank(przed: Przed, po: sqlite3.Connection) -> list[str]:
 
 def _ekwiwalent(przed: Przed, po: sqlite3.Connection) -> list[str]:
     """0267: `suma_wynagrodzen` świadomie NIE przechodzi do `podstawa_miesieczna`: ta kolumna ma być
-    NULL, a kwota, dni i współczynnik zostają (porównanie reszty kolumn robi porównanie tabeli)."""
+    NULL, a kwota i współczynnik zostają (porównanie reszty kolumn robi porównanie tabeli). Dni przechodzą na godziny
+    osobnym przeniesieniem, z własną migracją."""
     bledy: list[str] = []
     for r in przed["ekwiwalent_urlopu_listy"]:
         wiersz = po.execute(

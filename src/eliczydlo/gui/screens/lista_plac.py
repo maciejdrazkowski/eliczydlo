@@ -439,7 +439,7 @@ class _PlanPrzeliczeniaDialog(QDialog):
 
 
 class _DodajEkwiwalentDialog(QDialog):
-    """„+ Ekwiwalent za urlop…”: dni niewykorzystanego urlopu i miesięczna podstawa z § 15-17 (art. 171 KP)."""
+    """„+ Ekwiwalent za urlop…”: godziny niewykorzystanego urlopu i miesięczna podstawa z § 15-17 (art. 171 KP)."""
 
     def __init__(
         self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None, *, opis_listy: str = ""
@@ -447,8 +447,8 @@ class _DodajEkwiwalentDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(_tytul_dialogu("Ekwiwalent za niewykorzystany urlop", opis_listy))
         self._umowa = _lista_umow(umowy)
-        self._dni = QLineEdit()
-        self._dni.setPlaceholderText("liczba niewykorzystanych dni urlopu")
+        self._godziny = QLineEdit()
+        self._godziny.setPlaceholderText("liczba niewykorzystanych godzin urlopu, np. 40")
         self._podstawa = QLineEdit()
         self._podstawa.setPlaceholderText("np. 6000,00")
         self._podpowiedz = QLabel(
@@ -458,10 +458,13 @@ class _DodajEkwiwalentDialog(QDialog):
             "wynagrodzenia jednorazowe z § 6 wyłącza płatnik (§ 14), program ich nie odróżnia."
         )
         self._podpowiedz.setWordWrap(True)
+        self._godziny_podpowiedz = QLabel("Przy stopniu niepełnosprawności 2 lub 3 dzień to 7 godzin.")
+        self._godziny_podpowiedz.setProperty("rola", "podpis")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
-        uklad_formularza.addRow("Dni urlopu:", self._dni)
+        uklad_formularza.addRow("Godziny niewykorzystanego urlopu (dzień to 8 godzin):", self._godziny)
+        uklad_formularza.addRow("", self._godziny_podpowiedz)
         uklad_formularza.addRow("Miesięczna podstawa (zł):", self._podstawa)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -478,7 +481,7 @@ class _DodajEkwiwalentDialog(QDialog):
         brakujace = _brakujace_pola(
             (
                 ("umowa", self._umowa.currentData() is None),
-                ("dni urlopu", not self._dni.text().strip()),
+                ("godziny urlopu", not self._godziny.text().strip()),
                 ("miesięczna podstawa", not self._podstawa.text().strip()),
             )
         )
@@ -490,7 +493,7 @@ class _DodajEkwiwalentDialog(QDialog):
     def dane(self) -> dict[str, object]:
         return {
             "umowa_id": self._umowa.currentData(),
-            "dni_tekst": self._dni.text().strip(),
+            "godziny_tekst": self._godziny.text().strip(),
             "podstawa_miesieczna_tekst": self._podstawa.text().strip(),
         }
 
@@ -538,12 +541,12 @@ def _pokaz_wynik_nieobecnosci(parent: QWidget, wynik: WynikNieobecnosci) -> None
 
 
 def _pokaz_wynik_ekwiwalentu(parent: QWidget, wynik: WynikEkwiwalentu) -> None:
-    """Komunikat usługi po zapisie ekwiwalentu: dni, współczynnik i kwota. Program sam dolicza kwotę do brutto
+    """Komunikat usługi po zapisie ekwiwalentu: godziny, współczynnik i kwota. Program sam dolicza kwotę do brutto
     pozycji tej umowy, więc wpisanie tam brutta z ekwiwalentem zapłaciłoby go dwa razy."""
     QMessageBox.information(
         parent,
         "Ekwiwalent za urlop",
-        f"Zapisano ekwiwalent: {wynik.dni} dni, współczynnik {formatuj_kwote(wynik.wspolczynnik)}, "
+        f"Zapisano ekwiwalent: {wynik.godziny} godz., współczynnik {formatuj_kwote(wynik.wspolczynnik)}, "
         f"kwota {formatuj_kwote(wynik.kwota)} zł.\n"
         "Ta kwota wchodzi do brutto pozycji tej umowy sama. W polu brutto wpisz wynagrodzenie bez ekwiwalentu.",
     )

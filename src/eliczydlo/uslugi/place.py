@@ -5506,7 +5506,7 @@ def _krok_ekwiwalentu_sprzed_0267(conn: sqlite3.Connection, lista: ListaPlac, la
     return "".join(
         f" Ekwiwalent umowy nr {wpis.umowa_id} sprzed migracji 0267 nie ma podstawy miesięcznej. Po usunięciu pozycji, "
         f"a przed jej dodaniem, wpisz go od nowa: `place lista ekwiwalent --lista {lista.id} --umowa {wpis.umowa_id} "
-        f"--dni {wpis.dni} --podstawa-miesieczna KWOTA` (w oknie „+ Ekwiwalent za urlop…”, na stronie sekcja "
+        f"--godziny {wpis.godziny} --podstawa-miesieczna KWOTA` (w oknie „+ Ekwiwalent za urlop…”, na stronie sekcja "
         "„Ekwiwalent za niewykorzystany urlop (art. 171 KP)”); podstawę policz z § 15-17 rozporządzenia urlopowego."
         for wpis in lista_plac.ekwiwalenty_listy(conn, lista.id)
         if wpis.umowa_id in umowy and wpis.podstawa_miesieczna is None
@@ -6220,14 +6220,14 @@ def _nieujemna_kwota(tekst: str, pole: str) -> Decimal:
     return kwota.quantize(Decimal("0.01"))
 
 
-def _dni_tekst(tekst: str, pole: str) -> int:
+def _godziny_tekst(tekst: str, pole: str) -> int:
     try:
-        dni = int(str(tekst).strip())
+        godziny = int(str(tekst).strip())
     except ValueError as blad:
         raise NieprawidloweDaneError(f"{pole}: „{tekst}” nie jest liczbą całkowitą.", kod="place.okres") from blad
-    if dni < 1:
+    if godziny < 1:
         raise NieprawidloweDaneError(f"{pole} musi być co najmniej 1.", kod="place.okres")
-    return dni
+    return godziny
 
 
 def _dni_u_innych_platnikow(tekst: str | None) -> int:
@@ -6474,7 +6474,7 @@ def zapisz_ewidencje_czasu_pracy_listy(
 @dataclass(frozen=True)
 class WynikEkwiwalentu:
     id: int
-    dni: int
+    godziny: int
     wspolczynnik: Decimal
     kwota: Decimal
 
@@ -6486,13 +6486,14 @@ def zapisz_ekwiwalent_urlopu_listy(
     kontekst: Kontekst,
     lista_id: int,
     umowa_id: int,
-    dni_tekst: str,
+    godziny_tekst: str,
     podstawa_miesieczna_tekst: str,
 ) -> WynikEkwiwalentu:
     """Wpisuje ekwiwalent za niewykorzystany urlop na roboczej liście, przed pozycją tej umowy (art. 171 § 1 i 4).
 
     Program liczy kwotę z rozporządzenia urlopowego (`place.ekwiwalent`): współczynnik z § 19 dla roku listy
-    i wymiaru etatu z umowy, ekwiwalent za dzień z § 18 ust. 1. Miesięczną podstawę z § 15-17 (stałe składniki
+    i wymiaru etatu z umowy, ekwiwalent za godzinę z § 18 ust. 1. Liczbę godzin podaje płatnik, a normę dobową
+    (7 albo 8 godzin) ustala stopień niepełnosprawności osoby w miesiącu listy. Miesięczną podstawę z § 15-17 (stałe składniki
     z miesiąca nabycia prawa i średnie) podaje płatnik; suma 12 miesięcy dałaby wynik 12 razy za wysoki. Kwota
     wchodzi do brutto pozycji tej umowy, więc idzie w terminie wypłaty wynagrodzenia.
     Ponowny zapis poprawia wpis, dopóki lista jest robocza i nie ma pozycji tej umowy.
@@ -6511,14 +6512,17 @@ def zapisz_ekwiwalent_urlopu_listy(
             "wchodzi do brutto.",
             kod="place.ekwiwalent",
         )
-    dni = _dni_tekst(dni_tekst, "Liczba dni urlopu")
+    godziny = _godziny_tekst(godziny_tekst, "Liczba godzin urlopu")
     podstawa = _nieujemna_kwota(podstawa_miesieczna_tekst, "Miesięczna podstawa ekwiwalentu (§ 15-17)")
     licznik, _, mianownik = umowa.wymiar_etatu.partition("/")
     wymiar = Decimal(licznik) / Decimal(mianownik)
     rok = int(lista.miesiac_naleznosci[:4])
+    _, stopien = kartoteka.status_osoby(conn, umowa.ubezpieczony_id, lista.miesiac_naleznosci)
     # Kwota i zapis z tego samego, już zaokrąglonego do grosza współczynnika: wiersz odtwarza się z kolumn.
     wspolczynnik_zapis = place_ekwiwalent.wspolczynnik_ekwiwalentu(rok, wymiar)
-    kwota = place_ekwiwalent.ekwiwalent_za_dni(podstawa, wspolczynnik_zapis, dni)
+    kwota = place_ekwiwalent.ekwiwalent_za_godziny(
+        podstawa, wspolczynnik_zapis, godziny, place_ekwiwalent.norma_dobowa(stopien)
+    )
     istniejacy = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
     with operacja(conn, kontekst), transakcja(conn):
         if istniejacy is None:
@@ -6526,7 +6530,7 @@ def zapisz_ekwiwalent_urlopu_listy(
                 conn,
                 lista_plac_id=lista_id,
                 umowa_id=umowa_id,
-                dni=dni,
+                godziny=godziny,
                 podstawa_miesieczna=podstawa,
                 wspolczynnik=wspolczynnik_zapis,
                 kwota=kwota,
@@ -6536,13 +6540,13 @@ def zapisz_ekwiwalent_urlopu_listy(
             lista_plac.aktualizuj_ekwiwalent(
                 conn,
                 istniejacy.id,
-                dni=dni,
+                godziny=godziny,
                 podstawa_miesieczna=podstawa,
                 wspolczynnik=wspolczynnik_zapis,
                 kwota=kwota,
             )
             id_nowy = istniejacy.id
-            przed = {"dni": istniejacy.dni, "kwota": str(istniejacy.kwota)}
+            przed = {"godziny": istniejacy.godziny, "kwota": str(istniejacy.kwota)}
         dziennik.zapisz(
             conn,
             operacja="ekwiwalent_urlopu_zapisany",
@@ -6552,13 +6556,13 @@ def zapisz_ekwiwalent_urlopu_listy(
             dane_po={
                 "lista_plac_id": lista_id,
                 "umowa_placowa_id": umowa_id,
-                "dni": dni,
+                "godziny": godziny,
                 "podstawa_miesieczna": str(podstawa),
                 "wspolczynnik": str(wspolczynnik_zapis),
                 "kwota": str(kwota),
             },
         )
-    return WynikEkwiwalentu(id=id_nowy, dni=dni, wspolczynnik=wspolczynnik_zapis, kwota=kwota)
+    return WynikEkwiwalentu(id=id_nowy, godziny=godziny, wspolczynnik=wspolczynnik_zapis, kwota=kwota)
 
 
 def _sprawdz_nieobecnosci_przed_zatwierdzeniem(

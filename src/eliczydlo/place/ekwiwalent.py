@@ -78,13 +78,19 @@ def wspolczynnik_ekwiwalentu(rok: int, wymiar_etatu: Decimal) -> Decimal:
     return (Decimal(dni_robocze_roku(rok)) / dzielnik * wymiar_etatu).quantize(GROSZ, rounding=ROUND_HALF_UP)
 
 
-def ekwiwalent_za_dni(podstawa_miesieczna: Decimal, wspolczynnik: Decimal, dni: int) -> Decimal:
-    """Ekwiwalent za `dni` dni urlopu (§ 18 ust. 1 pkt 1): miesięczna podstawa / współczynnik za jeden dzień,
-    razy liczba dni. Zaokrąglenie do grosza dotyczy wyniku końcowego, nie dziennej stawki."""
+def norma_dobowa(stopien: str) -> int:
+    """Godzin w dniu urlopu, przez które liczy się ekwiwalent: 7 przy stopniu niepełnosprawności 2 lub 3 w miesiącu
+    listy, inaczej 8 (dzień urlopu to 8 godzin, art. 154² § 2 KP)."""
+    return 7 if stopien in ("2", "3") else 8
+
+
+def ekwiwalent_za_godziny(podstawa_miesieczna: Decimal, wspolczynnik: Decimal, godziny: int, norma: int) -> Decimal:
+    """Ekwiwalent za `godziny` godzin urlopu (§ 18 ust. 1 pkt 1): miesięczna podstawa / (współczynnik × norma dobowa)
+    za jedną godzinę, razy liczba godzin. Zaokrąglenie do grosza dotyczy wyniku końcowego, nie stawki godzinowej."""
     if podstawa_miesieczna < 0:
         raise NieprawidloweDaneError("Podstawa miesięczna ekwiwalentu nie może być ujemna.", kod="place.kwota")
     if wspolczynnik <= 0:
         raise NieprawidloweDaneError("Współczynnik ekwiwalentu musi być dodatni.", kod="place.kwota")
-    if dni < 1:
-        raise NieprawidloweDaneError("Ekwiwalent wymaga co najmniej jednego dnia urlopu.", kod="place.okres")
-    return (podstawa_miesieczna * dni / wspolczynnik).quantize(GROSZ, rounding=ROUND_HALF_UP)
+    if godziny < 1:
+        raise NieprawidloweDaneError("Ekwiwalent wymaga co najmniej jednej godziny urlopu.", kod="place.okres")
+    return (podstawa_miesieczna * godziny / (wspolczynnik * norma)).quantize(GROSZ, rounding=ROUND_HALF_UP)

@@ -1216,14 +1216,14 @@ class EkwiwalentListy:
     id: int
     lista_plac_id: int
     umowa_id: int
-    dni: int
+    godziny: int
     #: Miesięczna podstawa z § 15-17. `None` dla wpisu sprzed migracji 0267 (liczonego od sumy 12 miesięcy).
     podstawa_miesieczna: Decimal | None
     wspolczynnik: Decimal
     kwota: Decimal
 
 
-_KOLUMNY_EKWIWALENTU = "id, lista_plac_id, umowa_placowa_id, dni, podstawa_miesieczna, wspolczynnik, kwota"
+_KOLUMNY_EKWIWALENTU = "id, lista_plac_id, umowa_placowa_id, godziny, podstawa_miesieczna, wspolczynnik, kwota"
 
 
 def _z_wiersza_ekwiwalentu(w: tuple) -> EkwiwalentListy:
@@ -1231,7 +1231,7 @@ def _z_wiersza_ekwiwalentu(w: tuple) -> EkwiwalentListy:
         id=int(w[0]),
         lista_plac_id=int(w[1]),
         umowa_id=int(w[2]),
-        dni=int(w[3]),
+        godziny=int(w[3]),
         podstawa_miesieczna=None if w[4] is None else Decimal(w[4]),
         wspolczynnik=Decimal(w[5]),
         kwota=Decimal(w[6]),
@@ -1275,15 +1275,15 @@ def wstaw_ekwiwalent(
     *,
     lista_plac_id: int,
     umowa_id: int,
-    dni: int,
+    godziny: int,
     podstawa_miesieczna: Decimal,
     wspolczynnik: Decimal,
     kwota: Decimal,
 ) -> int:
     kursor = conn.execute(
-        "INSERT INTO ekwiwalent_urlopu_listy (lista_plac_id, umowa_placowa_id, dni, podstawa_miesieczna, "
+        "INSERT INTO ekwiwalent_urlopu_listy (lista_plac_id, umowa_placowa_id, godziny, podstawa_miesieczna, "
         "wspolczynnik, kwota) VALUES (?, ?, ?, ?, ?, ?)",
-        (lista_plac_id, umowa_id, dni, str(podstawa_miesieczna), _wspolczynnik_zapis(wspolczynnik), str(kwota)),
+        (lista_plac_id, umowa_id, godziny, str(podstawa_miesieczna), _wspolczynnik_zapis(wspolczynnik), str(kwota)),
     )
     return wymagany_lastrowid(kursor)
 
@@ -1292,14 +1292,14 @@ def aktualizuj_ekwiwalent(
     conn: sqlite3.Connection,
     ekwiwalent_id: int,
     *,
-    dni: int,
+    godziny: int,
     podstawa_miesieczna: Decimal,
     wspolczynnik: Decimal,
     kwota: Decimal,
 ) -> None:
     conn.execute(
-        "UPDATE ekwiwalent_urlopu_listy SET dni = ?, podstawa_miesieczna = ?, wspolczynnik = ?, kwota = ? WHERE id = ?",
-        (dni, str(podstawa_miesieczna), _wspolczynnik_zapis(wspolczynnik), str(kwota), ekwiwalent_id),
+        "UPDATE ekwiwalent_urlopu_listy SET godziny = ?, podstawa_miesieczna = ?, wspolczynnik = ?, kwota = ? WHERE id = ?",
+        (godziny, str(podstawa_miesieczna), _wspolczynnik_zapis(wspolczynnik), str(kwota), ekwiwalent_id),
     )
 
 
