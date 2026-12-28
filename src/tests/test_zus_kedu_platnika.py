@@ -4724,6 +4724,11 @@ def test_zlozenie_dra_bez_rozpoznanych_skladek_nie_wybucha_i_zapisuje(tmp_path, 
         ),
         # Błąd bez kodu nie jest odmową z powodem, której program mógłby kogoś poprawnie pouczyć, więc też przechodzi.
         (PodatkiError("Kartoteka ubezpieczonych nie ma aktywnej osoby w roli właściciela."), None),
+        # Brak listy płac (spółka bez osób) to brak danych o wypłatach: DRA płatnika nie jest wymagana, wpis przechodzi.
+        (
+            NieprawidloweDaneError("Nie ma zatwierdzonej listy płac z wypłatą w 2026-12.", kod="zus.dra_rca_brak_listy"),
+            None,
+        ),
         # Odmowa z kodem zostaje odmową: płatnik z osobami nie składa DRA ręcznym wpisem.
         (
             NieprawidloweDaneError("Za okres jest okres wspólnika, DRA idzie drogą płatnika.", kod="zus.dra_rca_wspolnik"),
@@ -4733,9 +4738,10 @@ def test_zlozenie_dra_bez_rozpoznanych_skladek_nie_wybucha_i_zapisuje(tmp_path, 
 )
 def test_reczny_wpis_rozroznia_brak_danych_od_odmowy_z_powodem(tmp_path, monkeypatch, kontekst, blad, kod_odmowy):
     """Ten sam ręczny wpis DRA za grudzień 2026, a błąd z `tryb_skladek_w_miesiacu` zmieniany tylko w jednym miejscu.
-    Brak danych o składkach nie blokuje odnotowania DRA, która już jest złożona. Odmowa z kodem zostaje odmową z tym
-    kodem. Na kodzie, w którym każdy błąd spoza listy jest zgłaszany dalej, pierwsze dwa przypadki kończą się wyjątkiem
-    `PodatkiError` z `odnotuj_zlozenie`, a trzeci przechodzi jako odmowa `zus.dra_rca_wspolnik`."""
+    Brak danych (okres ubezpieczenia, lista płac, błąd bez kodu) nie blokuje odnotowania DRA, która już jest złożona.
+    Odmowa z kodem zostaje odmową z tym kodem. Na kodzie, który zgłasza każdy błąd spoza listy, trzy pierwsze
+    przypadki (braki danych) kończą się wyjątkiem z `odnotuj_zlozenie`, a ostatni (odmowa
+    `zus.dra_rca_wspolnik`) zostaje odmową z kodem. Ten sam wpis za grudzień 2026, zmienia się tylko błąd z `tryb_skladek_w_miesiacu`."""
     plik_config, cfg, conn = _baza(tmp_path)
     oznacz_podmiot(conn)
 
