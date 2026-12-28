@@ -1115,3 +1115,93 @@ def test_skrot_danych_pole_wielokrotne_zmienia_klucz_a_csrf_i_token_nie(klient, 
     assert powtorka.status_code == 200
     assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")) == 2
+
+
+@pokrywa_mutacje("popraw_osobe_ubezpieczenia")
+def test_popraw_osobe_zmienia_imie_i_nazwisko_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """Literówka w nazwisku: poprawka idzie przez `osoba-popraw`, PESEL zostaje, dziennik ma jeden wpis."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    odp = klient.post(
+        f"{URL}/osoba-popraw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "po", "ubezpieczony_id": str(osoba),
+              "imie": "Jan", "nazwisko": "Nowak"},
+    )
+    assert "Poprawiono dane osoby" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT imie, nazwisko, pesel FROM ubezpieczony") == [("Jan", "Nowak", PESEL)]
+    assert liczba_dziennika(ustawienia, "ubezpieczony_poprawiony") == 1
+
+
+@pokrywa_mutacje("popraw_podstawe_etatu")
+def test_popraw_podstawe_etatu_bez_rozliczenia_zmienia_kwote_a_za_rozliczony_miesiac_wymaga_potwierdzenia(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Okno od 2026-07 bez wpłat: poprawka kwoty przechodzi. Po wpłacie za lipiec ta sama poprawka odmawia,
+    kwota zostaje, a z zaznaczonym potwierdzeniem zapisuje się i dziennik ma wpis."""
+    _osoba(klient, csrf_sesji)
+    _podstawa(klient, csrf_sesji, _id_osoby(ustawienia))
+    okno = wiersze(ustawienia, "SELECT id FROM podstawa_etatu")[0][0]
+
+    odp = klient.post(
+        f"{URL}/podstawa-etatu-popraw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp1", "okno_id": str(okno), "kwota": "5000,00"},
+    )
+    assert "Poprawiono podstawę z etatu" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT kwota FROM podstawa_etatu") == [("5000.00",)]
+
+    _wplata_skladki(ustawienia, "2026-07")
+    odmowa = klient.post(
+        f"{URL}/podstawa-etatu-popraw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp2", "okno_id": str(okno), "kwota": "5100,00"},
+    )
+    assert "Poprawiono podstawę z etatu" not in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT kwota FROM podstawa_etatu") == [("5000.00",)]
+
+    klient.post(
+        f"{URL}/podstawa-etatu-popraw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp3", "okno_id": str(okno), "kwota": "5100,00",
+              "potwierdzam_korekte_dra": "1"},
+    )
+    assert wiersze(ustawienia, "SELECT kwota FROM podstawa_etatu") == [("5100.00",)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_poprawiona") == 2
+
+
+@pokrywa_mutacje("usun_podstawe_etatu")
+def test_usun_podstawe_etatu_bez_rozliczenia_usuwa_okno(klient, konto, csrf_sesji, ustawienia):
+    """Okno od 2026-07 wpisane przez pomyłkę, bez wpłat: usunięcie przechodzi, okna nie ma, dziennik ma wpis."""
+    _osoba(klient, csrf_sesji)
+    _podstawa(klient, csrf_sesji, _id_osoby(ustawienia))
+    okno = wiersze(ustawienia, "SELECT id FROM podstawa_etatu")[0][0]
+
+    odp = klient.post(
+        f"{URL}/podstawa-etatu-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pu", "okno_id": str(okno)},
+    )
+    assert "Usunięto podstawę z etatu" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM podstawa_etatu") == []
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_usunieta") == 1
+
+
+@pokrywa_mutacje("usun_okres_ubezpieczenia")
+def test_usun_okres_za_rozliczony_miesiac_wymaga_potwierdzenia(klient, konto, csrf_sesji, ustawienia):
+    """Okres 05 11 00 od 2026-01-01 z wpłatą za styczeń: bez potwierdzenia okres zostaje, z potwierdzeniem znika."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres = _id_okresu(ustawienia)
+    _wplata_skladki(ustawienia, "2026-01")
+
+    odmowa = klient.post(
+        f"{URL}/okres-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "ou1", "okres_id": str(okres)},
+    )
+    assert "Usunięto okres" not in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia") == [(okres,)]
+
+    odp = klient.post(
+        f"{URL}/okres-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "ou2", "okres_id": str(okres),
+              "potwierdzam_korekte_dra": "1"},
+    )
+    assert "Usunięto okres" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia") == []
+    assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_usuniety") == 1
