@@ -1602,7 +1602,7 @@ def _zawieszenie_ceidg(conn, od: date, do: date) -> None:
 
 def test_zawieszenie_calego_miesiaca_zeruje_skladke_zdrowotna(tmp_path):
     # Przychód 10 000 zł w marcu daje składkę za maj powyżej zera. Zawieszenie od 1 do 31 maja zeruje ją, bo za taki
-    # miesiąc nie ma składki do zapłaty, a powód idzie na wydruk.
+    # miesiąc nie ma składki do zapłaty. Powód widać w oknie, w CLI i na stronie.
     cfg, conn = _zbuduj_baze(tmp_path)
     try:
         _dodaj(cfg, conn, kwota="10000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))

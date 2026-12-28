@@ -5,6 +5,7 @@ jednorazowy nie dopisuje drugi raz."""
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -407,6 +408,40 @@ def test_jpk_okres_bez_wpisow_odmawia_bez_pliku(klient, csrf_sesji, ustawienia):
     assert "nie ma żadnego wpisu ewidencji" in odp.text
     assert liczba_dziennika(ustawienia, "ryczalt_jpk_ewp_zapisz") == 0
     assert not (ustawienia.cfg.sciezka("biezace") / "2026" / "jpk").exists()
+
+
+@pokrywa_mutacje("potwierdz_przychod_roku_ryczalt")
+def test_potwierdzenie_kompletnosci_roku_z_formularza_zapisuje_dziennik(klient, csrf_sesji, baza_ksiegowa):
+    # Pola bierze z HTML strony, tak jak przeglądarka: bez ukrytego `csrf` w formularzu POST dostaje 403.
+    _przychod(klient, csrf_sesji)
+    strona = klient.get("/ryczalt").text
+    forma = re.search(r'<form method="post" action="/ryczalt/przychod-roku">(.*?)</form>', strona, re.S)
+    assert forma is not None
+    csrf = re.search(r'name="csrf" value="([^"]+)"', forma.group(1))
+    token = re.search(r'name="token_operacji" value="([^"]+)"', forma.group(1))
+    assert csrf is not None and token is not None
+    odp = klient.post(
+        "/ryczalt/przychod-roku",
+        data={"csrf": csrf.group(1), "token_operacji": token.group(1), "rok": "2026"},
+    )
+    assert odp.status_code == 200
+    assert liczba_dziennika(baza_ksiegowa, "ryczalt_przychod_roku_potwierdzony") == 1
+
+
+def test_zdrowotna_za_miesiac_zawieszony_w_calosci_pokazuje_powod(klient, csrf_sesji, baza_ksiegowa):
+    token = "token-zdrowotna-0123456789abcdef"
+    _przychod(klient, csrf_sesji, kwota="10000,00", token=token)
+    baza_ksiegowa.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES ('2026-03-01', '2026-03-31', 'test', 'ceidg')"
+    )
+    baza_ksiegowa.commit()
+    odp = klient.post(
+        "/ryczalt/zdrowotna",
+        data={"csrf": csrf_sesji, "token_operacji": "token-zdrowotna-0123456789abcdef", "miesiac": "2026-03"},
+    )
+    assert odp.status_code == 200
+    assert "Składka zdrowotna za 2026-03: 0,00" in odp.text
+    assert "działalność zawieszona cały miesiąc" in odp.text
 
 
 @pokrywa_mutacje("zeznanie_pit28_ryczalt_xml")
