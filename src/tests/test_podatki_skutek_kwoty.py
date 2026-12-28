@@ -57,7 +57,8 @@ def test_cit_koszt_daje_9_procent_ryczalt_koszt_daje_zero() -> None:
     """CIT 9 %, dochód 100 000 przy koszcie 20 000. Bez kosztu 100 000 · 0,09 = 9 000, z kosztem 80 000 · 0,09 = 7 200.
     Różnica 1 800, składka 0.
 
-    Ryczałt: koszt nie zmienia podatku, więc wynik 0. Przychód 20 000 przy stawce 12 % to 2 400."""
+    Ryczałt: koszt nie zmienia podatku, więc wynik 0. Przychód 20 000 przy stawce 12 % podnosi podatek o 2 400,
+    więc skutek to −2 400 (mniej na rękę, nie mniej do zapłaty)."""
     wynik = sk.skutek_kwoty("cit", dochod=Decimal("100000"), kwota=Decimal("20000"), rok=2026, stawka=Decimal("0.09"))
     assert wynik.podatek == Decimal("1800")
     assert wynik.skladka_zdrowotna == Decimal("0")
@@ -68,7 +69,15 @@ def test_cit_koszt_daje_9_procent_ryczalt_koszt_daje_zero() -> None:
     przychod = sk.skutek_kwoty(
         "ryczalt", dochod=None, kwota=Decimal("20000"), rok=2026, rodzaj="przychod", stawka=Decimal("0.12")
     )
-    assert przychod.razem == Decimal("2400")
+    assert przychod.razem == Decimal("-2400")
+
+
+def test_ryczalt_bez_stawki_to_odmowa_nie_zero() -> None:
+    """Ryczałt bez stawki punktu nie ma wyniku. Odmowa z kodem `sytuacje.brak_stawki`, a nie zero zł."""
+    with pytest.raises(PodatkiError) as blad:
+        sk.skutek_kwoty("ryczalt", dochod=None, kwota=Decimal("20000"), rok=2026, rodzaj="przychod", stawka=None)
+    assert blad.value.kod == "sytuacje.brak_stawki"
+    assert str(blad.value) == "Podaj stawkę ryczałtu."
 
 
 def test_cit_zaokragla_podstawe_do_zlotych_przed_stawka() -> None:

@@ -486,8 +486,9 @@ def test_karta_z_tabela_porownania_form_zmienia_wiersze_i_zostawia_pytanie_z_odp
     assert "przychod" not in [p.fakt for p in widok.do_policzenia]
     # Udana tabela nie trafia do Liczb: tam zostają tylko kwoty i odmowy z powodem.
     assert widok.liczby == ()
-    monkeypatch.setattr(silnik, "MAKS_WIERSZY_TABELI", 2)
-    ograniczony = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS, odpowiedzi=odpowiedzi("200000"))
+    with monkeypatch.context() as kontekst:
+        kontekst.setattr(silnik, "MAKS_WIERSZY_TABELI", 2)
+        ograniczony = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS, odpowiedzi=odpowiedzi("200000"))
     assert [w.nazwa for w in ograniczony.tabela] == ["Ryczałt", "Podatek liniowy"]
 
     zmieniony = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS, odpowiedzi=odpowiedzi("150000"))
