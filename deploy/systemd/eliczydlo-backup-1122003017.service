@@ -18,13 +18,14 @@ User=eliczydlo
 Group=eliczydlo
 WorkingDirectory=/var/lib/eliczydlo
 Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+Environment=TZ=Europe/Warsaw
 Environment=ELICZYDLO_CONFIG=/var/lib/eliczydlo/config.toml ELICZYDLO_REJESTR=/var/lib/eliczydlo/rejestr.toml
 Environment=RCLONE_CONFIG=/tmp/rclone.conf
 LoadCredentialEncrypted=proxy_haslo:/etc/eliczydlo/creds/proxy_haslo.cred
 ExecStartPre=-/usr/bin/install -m 0600 /etc/eliczydlo/rclone.conf /tmp/rclone.conf
 ExecStart=/usr/local/lib/eliczydlo/venv/bin/python -m eliczydlo backup zrzut --wyslij
 ExecStart=/usr/local/lib/eliczydlo/venv/bin/python -m eliczydlo backup pliki
-TimeoutStartSec=2h
+TimeoutStartSec=20h
 UMask=0007
 
 MemoryMax=512M

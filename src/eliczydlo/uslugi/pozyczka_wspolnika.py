@@ -24,15 +24,9 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import pcc
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki.pcc import KIERUNKI
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
 from eliczydlo.uslugi.wejscie import operacja
-
-#: Kierunki, które wpisuje człowiek. Opis idzie do okna, strony i pomocy CLI.
-KIERUNKI: dict[str, str] = {
-    pcc.POZYCZKA_OD_WSPOLNIKA: "wspólnik pożycza spółce (zwolnienie z PCC)",
-    pcc.POZYCZKA_DLA_WSPOLNIKA: "spółka pożycza wspólnikowi (PCC zależy od oprocentowania)",
-}
-
 
 @dataclass(frozen=True)
 class WynikPozyczkiWspolnika:

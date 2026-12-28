@@ -36,7 +36,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.place import WierszPit11, WynikPit11, WynikWystawieniaPit11, ZablokowanaPit11
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.zlozenia import model as zlozenia_model
-from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
+from eliczydlo.podatki.pcc import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027, spolka_pozostala_do_2025
 from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa
@@ -1156,6 +1156,35 @@ def test_rezydencja_odbiorcy_w_oknie_zapisuje_wiersz_i_zestawienie_ift(qtbot, wa
     # Zestawienie nie czyta płatności dla kontrahentów, więc tekst mówi, że ich trzeba sprawdzić osobno.
     assert "nie znalazło wypłat" in ekran._werdykt_wyniku.text()
     assert "sprawdź je osobno" in ekran._werdykt_wyniku.text()
+
+
+def test_rezydencja_ponowny_zapis_bez_dat_pokazuje_certyfikat_z_zapisu(qtbot, watek, monkeypatch):
+    """Drugi zapis tej samej osoby i kraju bez dat: okno pokazuje certyfikat zapisany wcześniej, a nie „certyfikat brak”.
+    Przed poprawką `uslugi.rezydencja.ustaw` daty kasowały się do NULL, więc zdanie w oknie miało „certyfikat brak”,
+    a w bazie zostały puste pola. Oczekiwane: w bazie 2026-01-10 i 2027-01-09, zdanie „certyfikat od 2026-01-10 do 2027-01-09”."""
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    odpowiedzi = iter(
+        ["Wspólnik Drugi", "de", "2026-01-10", "2027-01-09", "", "Wspólnik Drugi", "de", "", "", ""]
+    )
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: ("fizyczna", True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (next(odpowiedzi), True))
+
+    ekran._rezydencja_odbiorcy()
+    _czekaj(qtbot, ekran)
+    ekran._rezydencja_odbiorcy()
+    _czekaj(qtbot, ekran)
+
+    assert "certyfikat od 2026-01-10 do 2027-01-09" in ekran._werdykt_wyniku.text()
+    assert "certyfikat brak" not in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT cert_data, cert_wazny_do FROM rezydencja_odbiorcy").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("2026-01-10", "2027-01-09")]
 
 
 def test_rezydencja_odbiorcy_w_oknie_odrzuca_numer_kartoteki_bez_liczby(qtbot, watek, monkeypatch):

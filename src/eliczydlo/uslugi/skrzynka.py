@@ -96,12 +96,22 @@ from typing import Literal
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
-from eliczydlo.bledy import BankError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import (
+    BankError,
+    KonfiguracjaError,
+    KpirError,
+    KsiegiError,
+    NieprawidloweDaneError,
+    PodatkiError,
+    VatJpkError,
+)
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.core import odczyt
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
@@ -131,7 +141,10 @@ from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 from eliczydlo.terminarz.model import najblizsze
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.jpk import bramka as jpk_bramka
+from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
@@ -1138,7 +1151,7 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
     )
 
 
-def _okresy_zlozone(conn: sqlite3.Connection, warunek: str) -> frozenset[int]:
+def okresy_zlozone(conn: sqlite3.Connection, warunek: str) -> frozenset[int]:
     """Id okresów obrotowych, za które jest złożenie spełniające `warunek`.
 
     Rejestr złożeń trzyma tylko rok okresu (`RRRR`, rok początku). Gdy w tym roku jest jeden okres, każde złożenie
@@ -1176,7 +1189,7 @@ def _termin_zaliczki_cit(
     if zakonczone:
         poprzedni = max(zakonczone, key=lambda o: o.data_do)
         if not _spolka_ryczalt(conn, poprzedni.data_do):
-            zeznanie = poprzedni.id in _okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+            zeznanie = poprzedni.id in okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
             termin, _ = _termin_zaliczki_okresu(
                 cfg, conn, poprzedni, dzisiaj, koniec, zeznanie_zlozone=zeznanie
             )
@@ -1350,6 +1363,9 @@ def _termin_pit11_po_zaprzestaniu(data: date, koniec: date) -> bool:
 
 #: Fragment opisu PIT-11 do urzędu skarbowego (art. 42g ust. 1 pkt 1 ustawy o PIT). Termin do podatnika ma osobne złożenie.
 _PIT11_URZAD = "do urzędu skarbowego"
+#: Zdanie w opisie PIT-11: złożenie odnotowuje się dopiero po wysłaniu informacji wszystkim osobom, bo rejestr ma jedno
+#: „PIT-11 za rok” bez osoby, a wpis zdejmuje termin i zaległość za wszystkich.
+_ZDANIE_PIT11_ODNOTOWANIE = "Odnotuj złożenie dopiero po wysłaniu PIT-11 wszystkim osobom."
 
 
 def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list[tuple[date, str]]:
@@ -1366,7 +1382,7 @@ def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list
                 continue
             if koniec is not None and _termin_pit11_po_zaprzestaniu(data, koniec):
                 continue
-            wynik.append((data, opis))
+            wynik.append((data, f"{opis}\n{_ZDANIE_PIT11_ODNOTOWANIE}"))
     return wynik
 
 
@@ -1463,6 +1479,8 @@ def _zalegly_roczny(
     if data >= dzisiaj:
         return []
     polecenie = _polecenie_zlozenia(rodzaj, str(rok))
+    if rodzaj == "PIT-11":
+        opis = f"{opis}\n{_ZDANIE_PIT11_ODNOTOWANIE}"
     return [_zalegly_termin(ustawowa, data, f"{opis}\nZłożone poza programem odnotuj: `{polecenie}`.", polecenie)]
 
 
@@ -1473,12 +1491,17 @@ def _terminy_roczne_po_terminie(
     Rok, w którym zaprzestanie wypada w oknie tego terminu, ma własną pozycję z `_terminy_zaprzestania_po_terminie`,
     więc tu nie wchodzi."""
     wynik: list[terminarz_model.Termin] = []
+    # Zaległy PIT-4R i PIT-11 dotyczy tylko lat z pozycjami, które wchodzą do tego formularza. Rok z samym ryczałtem
+    # 12 % (PIT-8AR) nie ma ani jednego, ani drugiego, więc bez tego filtru dostawałby zaległość na stałe.
+    lata_pit4r = place_lista.lata_pozycji_zaliczki_skali(conn)
     for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
         zaprzestanie_pit4r = koniec is not None and _zaprzestanie_w_roku_pit4r(rok, koniec)
-        if not zaprzestanie_pit4r and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
+        if rok in lata_pit4r and not zaprzestanie_pit4r and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
             ustawowa, opis = terminarz_model.pit4r_roczny([rok])[0]
             wynik.extend(_zalegly_roczny(ustawowa, opis, "PIT-4R", rok, dzisiaj))
-        if not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT11, rok):
+        if not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT11, rok) and place_pit11.pozycje_zatwierdzone_roku(
+            conn, rok
+        ):
             for ustawowa, opis in terminarz_model.pit11_roczny([rok]):
                 if _PIT11_URZAD not in opis:
                     continue
@@ -1670,8 +1693,8 @@ def _terminy_spolki(
 
     # Informację TPR składa się poza programem, więc pozycja dostaje ten sam dopisek co CIT-8
     # i naprawę „zlozenia dodaj” z rodzajem TPR i okresem. Złożona informacja znika z zestawu.
-    # Termin liczy się per okres, żeby złożenie dało się przypisać do okresu (`_okresy_zlozone`).
-    zlozone_tpr = _okresy_zlozone(conn, zlozenia_model.WARUNEK_TPR)
+    # Termin liczy się per okres, żeby złożenie dało się przypisać do okresu (`okresy_zlozone`).
+    zlozone_tpr = okresy_zlozone(conn, zlozenia_model.WARUNEK_TPR)
     for okres in okresy:
         if okres.id in zlozone_tpr:
             continue
@@ -1693,13 +1716,13 @@ def _terminy_spolki(
             braki.append(_BRAK_OKRESU)
     # Okres skrócony do wykreślenia kończy się przed terminem poprzedniego okresu, więc CIT-8 i
     # sprawozdanie poprzedniego okresu zostają w zestawie, dopóki ich termin nie minął.
-    zlozone_cit8 = _okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
-    zlozone_sprawozdania = _okresy_zlozone(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE)
+    zlozone_cit8 = okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+    zlozone_sprawozdania = okresy_zlozone(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE)
     # Każdy zamknięty okres bez złożenia zostaje w zestawie. Gdy jego termin minął, pozycja wchodzi jako
     # „Po terminie”, bo `najblizsze` odrzuca daty przed dzisiaj (a skrócony okres nie zasłania poprzedniego).
     for zamkniety in [o for o in okresy if o.data_do < dzisiaj]:
         # Złożenie nieodrzucone za okres zdejmuje termin; naprawa podaje rodzaj i rok wprost.
-        # CIT-8 społki na ryczałcie nie istnieje: rozlicza go CIT-8E za rok (art. 28r ust. 1 ustawy o CIT), niżej.
+        # CIT-8 spółki na ryczałcie nie istnieje: rozlicza go CIT-8E za rok (art. 28r ust. 1 ustawy o CIT), niżej.
         rok = str(zamkniety.data_od.year)
         if not _spolka_ryczalt(conn, zamkniety.data_do) and zamkniety.id not in zlozone_cit8:
             termin_cit8 = _termin_cit8(zamkniety.data_do)
@@ -3716,7 +3739,11 @@ def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSk
                 termin_tekst=_termin_tekst(nadplata.termin, dzisiaj),
                 zrodlo="Terminarz",
                 cel_nawigacji="Podatki i deklaracje",
-                naprawa="Sprawdź rachunek; zwrot wykonuje urząd (art. 77 § 1 OP), program go nie zapisuje.",
+                naprawa=(
+                    "Sprawdź rachunek; zwrot wykonuje urząd (art. 77 § 1 OP). Gdy urząd zwróci albo zaliczy "
+                    f"pieniądze, zapisz to: podatki wplata zwrot --rodzaj {nadplata.rodzaj} --okres {nadplata.okres} "
+                    "--data <data> --kwota <kwota> --sposob zwrot|zaliczenie."
+                ),
             )
         )
     return tuple(pozycje)
@@ -3832,15 +3859,58 @@ def _procent(udzial: Decimal) -> str:
     return f"{formatuj_kwote(udzial * 100)} %"
 
 
-def _naprawa_braku_kwoty_pln(blad: BankError) -> str:
+def _naprawa_braku_kwoty_pln(
+    blad: BankError, *, conn: sqlite3.Connection | None = None, faktura_id: int | None = None
+) -> str:
     """Co uzupełnić, gdy nie wiadomo kwoty faktury w złotych. Przyczyna jest w `__cause__` błędu z `kwoty_pln_zakupu`:
-    nieczytelny albo brakujący XML naprawia się przywróceniem pliku, a brak kursu uzupełnieniem kursu. Tekst nie zgaduje."""
+    nieczytelny albo brakujący XML naprawia się przywróceniem pliku, a brak kursu uzupełnieniem kursu. Tekst nie zgaduje.
+    Przy korekcie bez faktury pierwotnej w programie `conn` i `faktura_id` (korekta) pozwalają podać numer KSeF oryginału
+    z XML i id korekty, czyli którą fakturę zaksięgować."""
     if isinstance(blad.__cause__, ZakupXmlError):
         return (
             "Przywróć plik XML tej faktury z własnej kopii katalogu faktur albo pobierz go z aplikacji KSeF po numerze KSeF; "
             "wtedy program policzy próg i sankcję w złotych."
         )
+    if isinstance(blad.__cause__, KsiegiError):
+        if blad.__cause__.kod == "ksiegi.korekta_waluta_bez_xml":
+            return "Pobierz XML tej korekty z KSeF i zaksięguj ją ponownie; wtedy program policzy próg i sankcję w złotych."
+        if blad.__cause__.kod == "ksiegi.korekta_waluta_inna_waluta":
+            return "Korekta i jej faktura pierwotna mają różne waluty, więc program nie przeliczy korekty tą fakturą. Sprawdź, czy korekta wskazuje właściwą fakturę."
+        return _zdanie_braku_oryginalu(conn, faktura_id)
+    if (
+        isinstance(blad.__cause__, VatJpkError)
+        and blad.__cause__.kod == "rejestr_vat.kurs_vat_brak"
+        and conn is not None
+        and faktura_id is not None
+    ):
+        oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_id)
+        if oryginal is not None:
+            return _zdanie_kursu_oryginalu(conn, oryginal)
     return "Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych."
+
+
+def _zdanie_kursu_oryginalu(conn: sqlite3.Connection, oryginal_id: int) -> str:
+    """Porada przy braku kursu VAT faktury pierwotnej korekty w walucie: uzupełnić trzeba kurs oryginału, bo VAT korekty
+    przelicza się po kursie tej faktury (art. 31a ustawy o VAT), a kurs samej korekty nic nie zmienia."""
+    numer = conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (oryginal_id,)).fetchone()[0]
+    return (
+        f"Uzupełnij kurs faktury pierwotnej {numer} (id {oryginal_id}): "
+        f"python -m eliczydlo kurs uzupelnij --faktura {oryginal_id} --z-nbp. "
+        "Kurs tej korekty nie wystarczy."
+    )
+
+
+def _zdanie_braku_oryginalu(conn: sqlite3.Connection | None, faktura_id: int | None) -> str:
+    """Porada przy korekcie bez faktury pierwotnej: numer KSeF z XML korekty i id korekty, o ile je wiadomo."""
+    if conn is None or faktura_id is None:
+        return "Pobierz z KSeF i zaksięguj fakturę pierwotną tej korekty; wtedy program policzy próg i sankcję w złotych."
+    numery = faktury_odtworz.nr_ksef_korygowanych_zakupu(conn, faktura_id)
+    nr_ksef = next((n for n in numery if n is not None), None)
+    if nr_ksef is None:
+        return "Pobierz z KSeF i zaksięguj fakturę pierwotną tej korekty; wtedy program policzy próg i sankcję w złotych."
+    return (
+        f"Zaksięguj fakturę pierwotną {nr_ksef} (korekta id {faktura_id}); wtedy program policzy próg i sankcję w złotych."
+    )
 
 
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
@@ -3898,7 +3968,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     termin_tekst="",
                     zrodlo="Bank",
                     cel_nawigacji="Bank",
-                    naprawa=_naprawa_braku_kwoty_pln(blad),
+                    naprawa=_naprawa_braku_kwoty_pln(blad, conn=conn, faktura_id=wiersz["faktura_id"]),
                 )
             )
             continue
@@ -4334,6 +4404,46 @@ def _pozycja_wygasania_certyfikatu(
             termin_tekst=_termin_tekst(wygasa, dzisiaj),
             zrodlo="KSeF",
             cel_nawigacji="Centrum systemu",
+            naprawa=naprawa,
+        ),
+    )
+
+
+#: Certyfikat MF do szyfrowania JPK: pozycja pojawia się tyle dni przed wygaśnięciem.
+DNI_OSTRZEZENIA_CERTYFIKATU_MF = 60
+
+
+def _pozycje_certyfikatu_mf(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Certyfikat MF produkcyjny do JPK z `notAfter` pakietu. Pozycja tylko tam, gdzie program sam wysyła JPK
+    (warunek z bramki), od `DNI_OSTRZEZENIA_CERTYFIKATU_MF` dni przed wygaśnięciem. Po wygaśnięciu pozycja zostaje,
+    bo odmowa trwa, aż program zostanie zaktualizowany do wersji z nowym certyfikatem."""
+    if not jpk_bramka.wysylka_z_programu(cfg):
+        return ()
+    wygasa = jpk_szyfrowanie.data_wygasniecia_certyfikatu_mf("prod")
+    dni = (wygasa - dzisiaj).days
+    if dni > DNI_OSTRZEZENIA_CERTYFIKATU_MF:
+        return ()
+    po_wygasnieciu = dni < 0
+    if po_wygasnieciu:
+        zdanie = f"Certyfikat MF do szyfrowania JPK wygasł {wygasa.isoformat()}. Wysyłka JPK jest odmawiana."
+        naprawa = "Zaktualizuj program do wersji z nowym certyfikatem MF."
+    else:
+        zdanie = (
+            f"Certyfikat MF do szyfrowania JPK wygasa {wygasa.isoformat()}. "
+            "Po tym dniu wysyłka JPK jest odmawiana."
+        )
+        naprawa = "Zaktualizuj program do wersji z nowym certyfikatem MF, zanim certyfikat wygaśnie."
+    return (
+        PozycjaSkrzynki(
+            identyfikator="certyfikat-mf:prod",
+            kategoria="Terminy",
+            waga="Wysoki" if dni <= 7 else "Średni",
+            tytul="Certyfikat MF do JPK wygasł" if po_wygasnieciu else "Certyfikat MF do JPK wygasa",
+            zdanie=zdanie,
+            termin=wygasa,
+            termin_tekst=_termin_tekst(wygasa, dzisiaj),
+            zrodlo="JPK",
+            cel_nawigacji="VAT i JPK",
             naprawa=naprawa,
         ),
     )
@@ -6440,21 +6550,42 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
             *rv_nabycie.brakujace_wywozu(conn, dzisiaj),
             *rv_nabycie.brakujace_wywozu_przemieszczen(conn, dzisiaj),
         )
+        if not _korekta_wywozu_zlozona(conn, b)
     ) + _pozycje_korekt_ewidencji_wdt(conn)
 
 
-def _chwila_wpisu_dowodu(conn: sqlite3.Connection, numer: str) -> str | None:
-    """Chwila (UTC), w której dowód wywozu WEW `numer` wpisano do programu (dziennik `rejestr_vat.przemieszczenie.dowod`).
-    Brak wpisu to None: program nie zgaduje, kiedy dowód do niego trafił, więc pozycja zostaje."""
-    wiersz = conn.execute(
-        "SELECT d.ts FROM dziennik_zdarzen d "
-        "JOIN dowod_wywozu_przemieszczenia w ON w.id = d.encja_id "
-        "JOIN rejestr_vat_przemieszczenie p ON p.id = w.przemieszczenie_id "
-        "WHERE d.operacja = 'rejestr_vat.przemieszczenie.dowod' AND d.encja = 'dowod_wywozu_przemieszczenia' "
-        "AND p.dowod_sprzedazy = ? ORDER BY d.id DESC LIMIT 1",
-        (numer,),
-    ).fetchone()
-    return None if wiersz is None else str(wiersz[0])
+def _vat_ue_zlozona_po_wpisie(conn: sqlite3.Connection, okres: str, wpis: str) -> bool:
+    """Czy informacja VAT-UE za `okres` ma złożenie, które nie jest odrzucone i jest późniejsze niż wpis dowodu."""
+    return any(
+        _zlozono_po_wpisie(str(zlozono), wpis)
+        for (zlozono,) in conn.execute(
+            "SELECT z.zlozono FROM vat_ue_informacja AS i JOIN zlozenie AS z ON z.id = i.zlozenie_id "
+            "WHERE i.okres = ? AND z.status <> 'odrzucone'",
+            (okres,),
+        ).fetchall()
+    )
+
+
+def _korekta_wywozu_zlozona(conn: sqlite3.Connection, b: rv_nabycie.BrakWywozu) -> bool:
+    """Czy korekta wywozu jest już w urzędzie. Pozycja `korekta` znika, gdy po wpisie dowodu złożono JPK za okres
+    pliku, który ją niesie, a przy VAT-UE także VAT-UE za miesiąc powstania obowiązku. Korekta eksportu wykonywana
+    ręcznie znika dopiero przy złożeniu JPK za ten okres, które nie jest pierwszym złożeniem za ten okres. Bez wpisu
+    dowodu w dzienniku pozycja zostaje: program nie wie, czy plik go niesie."""
+    if b.rodzaj_pozycji != "korekta" or b.okres_korekty is None or b.chwila_wpisu_dowodu is None:
+        return False
+    wpis = b.chwila_wpisu_dowodu
+    zlozenia = [
+        str(zlozono)
+        for (zlozono,) in conn.execute(
+            f"SELECT zlozono FROM v_zlozenie WHERE ({zlozenia_model.WARUNEK_JPK} OR {zlozenia_model.WARUNEK_JPK_V7K}) "
+            "AND okres = ? AND status <> 'odrzucone' ORDER BY zlozono",
+            (b.okres_korekty,),
+        ).fetchall()
+    ]
+    kandydaci = zlozenia[1:] if b.kolejne_zlozenie else zlozenia
+    if not any(_zlozono_po_wpisie(z, wpis) for z in kandydaci):
+        return False
+    return not b.vat_ue or _vat_ue_zlozona_po_wpisie(conn, b.okres_korekty, wpis)
 
 
 def _zlozono_po_wpisie(zlozono: str, wpis: str) -> bool:
@@ -6471,7 +6602,7 @@ def _korekta_ewidencji_zlozona(conn: sqlite3.Connection, korekta: rv_nabycie.Kor
     idzie z chwilą WPISU dowodu w dzienniku, nie z datą otrzymania: plik wysłany po otrzymaniu, ale przed wpisem, dowodu nie
     niesie. Złożenie wpisane ręcznie z dniem wpisu dowodu nie zamyka pozycji, bo program nie wie, co było pierwsze.
     Bez wpisu w dzienniku pozycja zostaje."""
-    wpis = _chwila_wpisu_dowodu(conn, korekta.dowod_sprzedazy)
+    wpis = rv_nabycie.chwila_wpisu_dowodu_przemieszczenia(conn, korekta.dowod_sprzedazy)
     if wpis is None:
         return False
     wiersze = conn.execute(
@@ -7381,6 +7512,32 @@ def _pozycje_odrzuconych_w_ksiegach(conn: sqlite3.Connection) -> tuple[PozycjaSk
     )
 
 
+def _pozycje_zalegle_pliki(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Plik, którego zapis nie wyszedł na dysk po commicie wpisu (`plik_oczekujacy`). Dopóki nie zostanie
+    zapisany, na dysku leży poprzednia wersja. Pozycja znika po ponowieniu zapisu."""
+    sciezki = uslugi_eksport.zalegle_pliki(conn)
+    if not sciezki:
+        return ()
+    lista = ", ".join(str(sciezka) for sciezka in sciezki)
+    return (
+        PozycjaSkrzynki(
+            identyfikator="zalegle-pliki",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul="Plik nie został zapisany na dysku",
+            zdanie=f"Pliki niezapisane na dysku ({len(sciezki)}): {lista}.",
+            termin=None,
+            termin_tekst="",
+            zrodlo="Dziennik",
+            cel_nawigacji="Centrum systemu",
+            naprawa=(
+                "Centrum systemu > Diagnostyka, przycisk „Zapisz zaległe pliki” (albo `eliczydlo plik ponow`). "
+                "Zamknij program, który może blokować plik, np. Excel."
+            ),
+        ),
+    )
+
+
 # --- kod PKD 2025 (od 1.01.2027) -----------------------------------------
 
 
@@ -7522,8 +7679,10 @@ def skrzynka_pracy(
         ("Raty decyzji", lambda: _pozycje_rat_decyzji(conn, dzisiaj)),
         ("Nadpłaty", lambda: _pozycje_nadplat(conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
+        ("Certyfikat MF", lambda: _pozycje_certyfikatu_mf(cfg, dzisiaj)),
         *zrodla_certyfikatu,
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
+        ("Zaległe pliki", lambda: _pozycje_zalegle_pliki(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),
         ("Rachunek VAT", lambda: _pozycje_rachunku_vat(cfg, conn, dzisiaj)),

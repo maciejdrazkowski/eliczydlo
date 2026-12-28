@@ -19,10 +19,12 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import podglad as jpk_podglad
@@ -30,6 +32,7 @@ from eliczydlo.jpk import v7k
 from eliczydlo.rejestr_vat import model as rv
 from tests.conftest import REPO_ROOT
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_bank_rozdzial_zakupu import _faktura_zakupu_p18a, _wydatek
 
 _NS = "{http://crd.gov.pl/wzor/2025/12/19/14089/}"
 
@@ -833,3 +836,70 @@ def test_wykluczenie_instrumentem_platniczym_cytuje_ust_3a_pkt_4_i_3e():
     o wyłączeniach cytowało ust. 4b."""
     assert "art. 99 ust. 3a pkt 4 i ust. 3e" in v7k.WYKLUCZENIA_KWARTALNE
     assert "ust. 4b" not in v7k.WYKLUCZENIA_KWARTALNE
+
+
+def test_mpp_czytane_raz_na_miesiac_i_raz_na_kwartal(conn, tmp_path, monkeypatch):
+    """Przelew MPP z przydziałem na dwie faktury zakupu w styczniu 2027: `/VAT/8050,00` = 4 600,00 + 3 450,00,
+    więc każda faktura dostaje swój VAT. Historia zapłat ma być czytana raz na liczenie miesiąca i raz na kwartał,
+    a nie osobno dla zapłaty bezpośredniej, przydziału i każdego miesiąca kwartału. Oczekiwane: 1 i 1 wywołanie."""
+    f1 = _faktura_zakupu_p18a(conn, tmp_path, nr="SM-1", brutto="24600.00", vat="4600.00", p18a="1")
+    f2 = _faktura_zakupu_p18a(conn, tmp_path, nr="SM-2", brutto="18450.00", vat="3450.00", p18a="1")
+    # Rachunek własny PL0 w PLN musi być w kartotece, inaczej rozdział odmawia (jak w test_bank_rozdzial_zakupu).
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+        "waluta, zrodlo, aktywny, domyslny) VALUES ('wlasny', NULL, 'Testowa firma', 'PL0', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    conn.commit()
+    pozycja = _wydatek(conn, kwota="-43050.00", data="2027-01-05", opis="PRZELEW /VAT/8050,00")
+    dop.rozdziel_zaplate_zakupu(
+        conn, pozycja, przydzialy=[(f1, Decimal("24600.00")), (f2, Decimal("18450.00"))]
+    )
+
+    wywolania: list[int] = []
+    oryginalna = jpk_dane._przydzialy_mpp
+
+    def licznik(polaczenie):
+        wywolania.append(1)
+        return oryginalna(polaczenie)
+
+    monkeypatch.setattr(jpk_dane, "_przydzialy_mpp", licznik)
+
+    miesiac = jpk_dane.zbierz(conn, "2027-01")
+    assert len(wywolania) == 1
+    oczekiwane = [(f1, Decimal("4600.00")), (f2, Decimal("3450.00"))]
+    assert [(z.faktura_zakupu_id, z.vat_mpp) for z in miesiac.zaplacone_mpp] == oczekiwane
+
+    wywolania.clear()
+    kwartal = jpk_dane.zbierz_kwartal(conn, "2027-03")
+    assert len(wywolania) == 1
+    assert [(z.faktura_zakupu_id, z.vat_mpp) for z in kwartal.kwartal_dane.zaplacone_mpp] == oczekiwane
+    assert kwartal.kwartal_dane.zakupy_bez_znacznika_mpp == ()
+
+
+def test_dwie_korekty_tego_samego_okresu_w_jednej_transakcji_dostaja_osobne_pliki(conn, cfg, walidator):
+    """Dwie korekty JPK_V7K za ten sam kwartał w jednej transakcji: osobne pliki `_korekta` i `_korekta2`
+    z własną treścią. Zapis pierwszej czeka w `plik_oczekujacy`, więc druga nie może wziąć tej samej nazwy.
+    Na starym kodzie obie dostają `_korekta`, a druga kasuje bajty pierwszej."""
+    f = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f)
+    conn.execute(
+        """
+        INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo)
+        VALUES ('inny', 'JPK_V7K', '2026-12', '2026-12-20', 'przyjete', 'program')
+        """
+    )
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    with transakcja(conn):
+        pierwsza = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE, uzasadnienie="Pominięta faktura")
+        f_druga = _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/2", data="2026-12-06", pozycje=(("23", "500.00", "115.00"),)
+        )
+        rv.zasilanie_sprzedaz(conn, f_druga)
+        druga = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE, uzasadnienie="Druga korekta")
+    assert pierwsza.sciezka_xml.name == "JPK_V7K_2026-12_korekta.xml"
+    assert druga.sciezka_xml.name == "JPK_V7K_2026-12_korekta2.xml"
+    assert pierwsza.sciezka_xml.read_bytes() == pierwsza.xml_bytes
+    assert druga.sciezka_xml.read_bytes() == druga.xml_bytes
+    assert pierwsza.xml_bytes != druga.xml_bytes

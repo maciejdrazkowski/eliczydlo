@@ -1688,6 +1688,34 @@ def test_korekta_zmieniajaca_procedure_w_zlozonym_viu_do_odmawia_z_lista(cfg_i_b
     assert _wiersz_rejestru(conn, faktura_id)[4] == 1
 
 
+def test_jpk_za_jeden_miesiac_zasila_tylko_wiersze_tego_miesiaca(cfg_i_baza, monkeypatch):
+    """Dziesięć wierszy OSS, po jednym w każdym miesiącu 2027 (od stycznia do października). JPK za samą styczeń
+    sprawdza tylko wiersz stycznia: licznik zasilenia `_wynik_wiersza` idzie raz, a nie dziesięć razy. Przed poprawką
+    każdy wiersz przechodził przez zasilenie, a wynik JPK był ten sam."""
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    for nr, miesiac in enumerate(range(1, 11), start=1):
+        faktura_id = _sprzedaz(
+            conn, nr, data=f"2027-{miesiac:02d}-10", netto="1000.00", kod="DE", stawka_panstwa="19", zrodlo="DE: 19 %"
+        )
+        conn.execute("UPDATE faktura_sprzedazy SET gtu = '', tp = 0 WHERE id = ?", (faktura_id,))
+        rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+
+    wywolania: list[str] = []
+    oryginalny_wynik = uslugi_oss._wynik_wiersza
+
+    def licznik(polaczenie, wiersz):
+        wywolania.append(wiersz["okres"])
+        return oryginalny_wynik(polaczenie, wiersz)
+
+    monkeypatch.setattr(uslugi_oss, "_wynik_wiersza", licznik)
+    uslugi_jpk._wymagaj_przeliczonych_wierszy_oss(conn, "2027-01", ("2027-01",))
+
+    assert wywolania == ["2027-01"]
+
+
 def test_stary_wiersz_bez_flagi_oss_przelicza_sie_do_procedury(cfg_i_baza):
     """Wiersz zapisany przed migracją 0343 ma `oss_procedura` = 0 i 1000,00 zł w K_11, choć sprzedaż idzie w procedurze.
     `oss przelicz-wiersze` zasila go od nowa: K_11 puste, flaga OSS 1, bez pominiętych (okres nie był złożony)."""
@@ -1931,3 +1959,19 @@ def test_wiersz_bez_gtu_i_tp_przelicza_sie_z_zapisanego_wiersza(cfg_i_baza):
     uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 2, 1))
     k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
     assert (Decimal(k_11), oss) == (Decimal("1000.00"), 0)
+
+
+def test_druga_zloz_deklaracja_za_ten_sam_kwartal_odmawia_i_zostawia_jeden_wpis(cfg_i_baza):
+    """VIU-DO za I kwartał 2027 odnotowane dwa razy. Drugie odnotowanie to odmowa, a w rejestrze zostaje jeden wiersz.
+    Na starym kodzie drugie odnotowanie przechodzi (DID NOT RAISE) i powstają dwa wiersze."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
+    uslugi_oss.zloz_deklaracje(
+        conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
+    )
+    with pytest.raises(OssError, match="odrzucone") as blad:
+        uslugi_oss.zloz_deklaracje(
+            conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 21), dzisiaj=date(2027, 4, 25)
+        )
+    assert blad.value.kod == "oss.viu_do_zlozona"
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 1

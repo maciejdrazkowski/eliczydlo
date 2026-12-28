@@ -14,7 +14,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QLabel, QMessageBox
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import lista_plac as ekran_lista
@@ -218,7 +218,7 @@ def _ekran_z_pozycja(qtbot, watek_pusty, pozycja):
 
 
 def test_kolumna_rodzaj_pokazuje_rodzaj_pozycji_a_brak_z_numerem(qtbot, watek_pusty):
-    """Uwaga 18. Kolumna „Rodzaj” bierze rodzaj z pozycji (z chwili naliczenia), nie z karty osoby. Pozycja bez
+    """Kolumna „Rodzaj” bierze rodzaj z pozycji (z chwili naliczenia), nie z karty osoby. Pozycja bez
     rodzaju (sprzed migracji 0343) pokazuje „brak (wpisz)” z numerem, żeby wiadomo było, którą wpisać.
     Karta osoby to umowa o pracę, a pozycja z umową zlecenia: w kolumnie ma być zlecenie."""
     ekran = _ekran_z_pozycja(qtbot, watek_pusty, _pozycja_listy(rodzaj_umowy="umowa_zlecenia"))
@@ -232,7 +232,7 @@ def test_kolumna_rodzaj_pokazuje_rodzaj_pozycji_a_brak_z_numerem(qtbot, watek_pu
 
 
 def test_dialog_rodzaju_bez_wyboru_odmawia_i_nic_nie_wysyla(qtbot, monkeypatch, watek_pusty):
-    """Uwaga 18. Dialog zaczyna od „— wybierz —”. Zatwierdzenie bez wyboru daje ostrzeżenie i nie wysyła polecenia."""
+    """Dialog zaczyna od „— wybierz —”. Zatwierdzenie bez wyboru daje ostrzeżenie i nie wysyła polecenia."""
     ostrzezenia = _ostrzezenia(monkeypatch)
     monkeypatch.setattr(
         ekran_lista.QInputDialog, "getItem", lambda *a, **k: (ekran_lista._WYBIERZ_RODZAJ, True)
@@ -249,7 +249,7 @@ def test_dialog_rodzaju_bez_wyboru_odmawia_i_nic_nie_wysyla(qtbot, monkeypatch, 
 
 
 def test_dialog_rodzaju_przy_pozycji_z_rodzajem_pozwala_poprawic(qtbot, monkeypatch, watek_pusty):
-    """Uwaga 18 i commit 4b88d5523. Pozycja z rodzajem też otwiera wybór: rodzaj wpisany poleceniem da się poprawić
+    """Pozycja z rodzajem też otwiera wybór: rodzaj wpisany poleceniem da się poprawić
     ze śladem w dzienniku. Zapis idzie tym samym poleceniem; odmowę (np. umowa o pracę na ryczałt) mówi usługa."""
     pytano: list = []
     monkeypatch.setattr(
@@ -274,7 +274,7 @@ def test_dialog_rodzaju_przy_pozycji_z_rodzajem_pozwala_poprawic(qtbot, monkeypa
 
 
 def test_rodzaj_pozycji_jest_w_routerze_bledow_okna(qtbot, monkeypatch, watek_pusty):
-    """Uwaga 16. Polecenie rodzaju pozycji bez obsługi w routerze zostawia zasłonę po odmowie i nie odświeża
+    """Polecenie rodzaju pozycji bez obsługi w routerze zostawia zasłonę po odmowie i nie odświeża
     po sukcesie. Okno rejestruje błąd tego polecenia w routerze, tak jak pozostałe zapisy listy."""
     cfg, watek = watek_pusty
     zarejestrowane: dict = {}
@@ -383,3 +383,16 @@ def test_podstawa_chorobowa_po_sukcesie_odswieza_liste(qtbot, monkeypatch, watek
     ekran._wynik_gotowy(ekran_lista._POL_PODSTAWA_CHOROBOWA, None)
 
     assert odswiezenia == [1]
+
+
+def test_dialog_nieobecnosci_zdanie_o_dniach_przed_praca_widoczne_stale(qtbot):
+    # Zdanie o dniach sprzed rozpoczęcia pracy w programie stoi pod polem, zawija się i jest widoczne bez podpowiedzi.
+    # Przed poprawką tekst był tylko w placeholderze pola, który znika po wpisaniu pierwszego znaku.
+    dialog = ekran_lista._DodajNieobecnoscDialog(())
+    qtbot.addWidget(dialog)
+    dialog.show()
+    zdania = [e for e in dialog.findChildren(QLabel) if "Wlicz też dni chorobowego u Ciebie" in e.text()]
+    assert len(zdania) == 1
+    assert zdania[0].wordWrap()
+    assert zdania[0].isVisible()
+    assert "przed rozpoczęciem pracy w programie" in zdania[0].text()
