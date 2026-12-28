@@ -7,6 +7,7 @@ Każde pole to odczyt z usługi domenowej, liczony najwyżej raz na wykrycie. Br
 from __future__ import annotations
 
 import calendar
+import json
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -51,6 +52,11 @@ class DecyzjaSprawy:
     dzien: date
     przypomnij_od: date | None
     obraz: str
+
+    @property
+    def bez_sygnalu(self) -> bool:
+        """Czy decyzja zapadła, gdy wykrywacz już nie widział sprawy (obraz niesie to jako `bez_sygnalu`)."""
+        return bool(json.loads(self.obraz).get("bez_sygnalu", False))
 
 
 class Stan:

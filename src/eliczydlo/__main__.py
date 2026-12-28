@@ -4578,10 +4578,16 @@ def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
             print(f"  Termin: {wiersz.termin.strftime('%d.%m.%Y')}")
         print(f"  Szczegóły: sytuacje pokaz --karta {wiersz.karta} --klucz {wiersz.klucz} --na-dzien {dzien}")
         for inny in wiersz.inne:
-            print(
-                f"  Ten sam rodzaj za {inny.okres}: sytuacje pokaz --karta {wiersz.karta} "
-                f"--klucz {inny.klucz} --na-dzien {dzien}"
-            )
+            polecenie = f"sytuacje pokaz --karta {wiersz.karta} --klucz {inny.klucz} --na-dzien {dzien}"
+            if inny.klucz.startswith("zgloszona:"):
+                termin = date.fromisoformat(inny.klucz.removeprefix("zgloszona:"))
+                print(f"  Sprawa zgłoszona ręcznie na {termin:%d.%m.%Y}: {polecenie}")
+            elif inny.bez_sygnalu:
+                print(
+                    f"  Ten sam rodzaj za {inny.okres}, ale dziś program tego okresu nie widzi w danych: {polecenie}"
+                )
+            else:
+                print(f"  Ten sam rodzaj za {inny.okres}: {polecenie}")
     if wykryte.schowane:
         sprawy = [(wiersz, klucz) for wiersz in wykryte.schowane for klucz in (wiersz.klucz, *(i.klucz for i in wiersz.inne))]
         print()
@@ -4601,17 +4607,11 @@ def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
 
 
 _TYP_PYTANIA_TEKST = {"wybor": "wybór", "data": "data", "kwota": "kwota"}
-_RODZAJ_DECYZJI_TEKST = {
-    "wybrane": "wybrane wyjście",
-    "odlozone": "odłożona",
-    "nie_dotyczy": "nie dotyczy",
-    "zakonczone": "zakończona",
-}
-
-
 def _drukuj_decyzje_sytuacji(decyzja: DecyzjaSprawy) -> None:
     """Ostatnia decyzja w sprawie: co wybrano, kiedy zapisano i do kiedy sprawa jest odsunięta."""
-    opis = _RODZAJ_DECYZJI_TEKST[decyzja.rodzaj]
+    from eliczydlo.uslugi.sytuacje.zapis import RODZAJ_DECYZJI_TEKST
+
+    opis = RODZAJ_DECYZJI_TEKST[decyzja.rodzaj]
     if decyzja.wyjscie:
         opis = f"{opis} {decyzja.wyjscie}"
     print(f"Decyzja: {opis}, zapisana {decyzja.dzien:%d.%m.%Y}")

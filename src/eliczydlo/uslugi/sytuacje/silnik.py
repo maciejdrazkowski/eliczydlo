@@ -59,6 +59,7 @@ class InnyOkres:
     okres: str
     klucz: str
     pozycja_skrzynki: str | None
+    bez_sygnalu: bool = False
 
 
 @dataclass(frozen=True)
@@ -290,7 +291,7 @@ def _wiersz(karty: Sequence[sy_wykrywacze.Trafienie], stan: Stan) -> WierszSytua
         termin=najstarszy.termin,
         kwota_tekst=f"{kwota} za {najstarszy.okres}" if najstarszy.okres else kwota,
         pilnosc=_pilnosc(najstarszy.termin, dzisiaj),
-        inne=tuple(InnyOkres(t.okres or "", t.klucz, t.pozycja_skrzynki) for t in reszta),
+        inne=tuple(InnyOkres(t.okres or "", t.klucz, t.pozycja_skrzynki, t.bez_sygnalu) for t in reszta),
         pozycja_skrzynki=najstarszy.pozycja_skrzynki,
         podejrzenie=najstarszy.podejrzenie,
         dopisek=_dopisek(stan, najstarszy),
@@ -357,6 +358,12 @@ def termin_sprawy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, kluc
     return None if trafienie is None else trafienie.termin
 
 
+def sygnal_widoczny(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str, dzisiaj: date) -> bool:
+    """Czy wykrywacz dziś widzi tę sprawę. Sprawa zgłoszona ręcznie i okres, którego wykrywacz nie widzi, sygnału nie mają."""
+    trafienie = _trafienie_sprawy(kod, klucz, Stan(cfg, conn, dzisiaj))
+    return trafienie is not None and not trafienie.bez_sygnalu
+
+
 def _fakty_sprawy(
     karta: ks.Karta, stan: Stan, trafienie: sy_wykrywacze.Trafienie, odpowiedzi: Mapping[str, str]
 ) -> dict[str, sw.Fakt]:
@@ -374,7 +381,8 @@ def _nie_dotyczy_aktualne(stan: Stan, trafienie: sy_wykrywacze.Trafienie) -> boo
     """Czy decyzja `nie_dotyczy` nadal trzyma sprawę schowaną. Trzyma, dopóki fakty (wartość i źródło) są takie jak w
     obrazie decyzji; kwoty i dzień do porównania nie wchodzą."""
     decyzja = stan.decyzja(trafienie.karta, trafienie.klucz)
-    if decyzja is None or decyzja.rodzaj != "nie_dotyczy":
+    if decyzja is None or decyzja.rodzaj != "nie_dotyczy" or decyzja.bez_sygnalu:
+        # Decyzja zapadła bez sygnału: gdy sygnał wraca, sprawa wraca na listę, bez względu na fakty.
         return False
     karta = ks.karta(trafienie.karta)
     odpowiedzi = stan.odpowiedzi(trafienie.karta, trafienie.klucz)

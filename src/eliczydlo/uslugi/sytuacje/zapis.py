@@ -109,7 +109,8 @@ def zdecyduj(
             _sprawdz_stan(widok, kod_stanu, pokazane)
             _sprawdz_karte(widok, wyjscie_zapisu)
             _sprawdz_odlozenie(cfg, conn, karta=karta, klucz=klucz, przypomnij=przypomnij, dzisiaj=dzisiaj)
-            obraz = _obraz(widok, wyjscie_zapisu)
+            bez_sygnalu = not silnik.sygnal_widoczny(cfg, conn, kod=karta, klucz=klucz, dzisiaj=dzisiaj)
+            obraz = _obraz(widok, wyjscie_zapisu, bez_sygnalu=bez_sygnalu)
             cur = conn.execute(
                 "INSERT INTO sytuacja_decyzja "
                 "(karta, klucz, rodzaj, wyjscie, przypomnij_od, uzasadnienie, kod_stanu, obraz, poprzednia_id) "
@@ -269,9 +270,20 @@ def _sprawdz_stan(widok: silnik.WidokKarty, kod_stanu: str, pokazane: str) -> No
     raise BladProgramuError(TEKST_ZMIENIONO, kod="sytuacje.zmienil_sie")
 
 
+#: Rodzaj decyzji po polsku. Komunikaty odmów i wydruk `sytuacje pokaz` biorą tekst stąd, żeby mówiły tak samo.
+RODZAJ_DECYZJI_TEKST: dict[str, str] = {
+    "wybrane": "wybrane wyjście",
+    "odlozone": "odłożona",
+    "nie_dotyczy": "nie dotyczy",
+    "zakonczone": "zakończona",
+}
+
+
 def _opis_decyzji(decyzja: DecyzjaSprawy) -> str:
-    rodzaj_i_wyjscie = decyzja.rodzaj if decyzja.wyjscie is None else f"{decyzja.rodzaj} {decyzja.wyjscie}"
-    return f"{rodzaj_i_wyjscie}, {silnik.dzien_tekst(decyzja.dzien)}"
+    opis = RODZAJ_DECYZJI_TEKST[decyzja.rodzaj]
+    if decyzja.wyjscie:
+        opis = f"{opis} {decyzja.wyjscie}"
+    return f"{opis}, {silnik.dzien_tekst(decyzja.dzien)}"
 
 
 def _odmowa_ktos_zdecydowal(decyzja: DecyzjaSprawy | None) -> BladProgramuError:
@@ -329,7 +341,8 @@ def _sprawdz_odlozenie(
     dzisiaj: date,
 ) -> None:
     """Granica odłożenia: dzień musi być późniejszy niż dziś; sprawa z terminem w przyszłości nie wychodzi za termin;
-    sprawa po terminie najwyżej o `DNI_ODLOZENIA_PO_TERMINIE` dni od dziś. Osobno: nie dalej niż ważność karty."""
+    sprawa po terminie albo bez znanego terminu najwyżej `DNI_ODLOZENIA_PO_TERMINIE` dni od dziś; termin dziś odmawia
+    wszystkiego. Osobno: nie dalej niż ważność karty."""
     if przypomnij is None:
         return
     if przypomnij <= dzisiaj:
@@ -345,8 +358,15 @@ def _sprawdz_odlozenie(
         )
     termin = silnik.termin_sprawy(cfg, conn, kod=karta, klucz=klucz, dzisiaj=dzisiaj)
     if termin is None:
+        if przypomnij > dzisiaj + timedelta(days=DNI_ODLOZENIA_PO_TERMINIE):
+            raise BladProgramuError(
+                f"Nie znamy terminu tej sprawy, więc odłożyć można najwyżej o {DNI_ODLOZENIA_PO_TERMINIE} dni.",
+                kod="sytuacje.odlozenie_bez_terminu",
+            )
         return
-    if termin >= dzisiaj:
+    if termin == dzisiaj:
+        raise BladProgramuError("Termin mija dziś, tej sprawy nie można odłożyć.", kod="sytuacje.termin_dzis")
+    if termin > dzisiaj:
         if przypomnij > termin:
             raise BladProgramuError(
                 f"Termin mija {silnik.dzien_tekst(termin)}. Wybierz wcześniejszy dzień.",
@@ -365,9 +385,11 @@ def _tresc_wyjscia(wyjscie: silnik.WidokWyjscia) -> dict[str, Any]:
     return asdict(wyjscie)
 
 
-def _obraz(widok: silnik.WidokKarty, wyjscie: str | None) -> str:
-    """Obraz decyzji: stan karty, na którym człowiek ją podjął, z treścią wybranego wyjścia i zastrzeżeniem."""
+def _obraz(widok: silnik.WidokKarty, wyjscie: str | None, *, bez_sygnalu: bool) -> str:
+    """Obraz decyzji: stan karty, na którym człowiek ją podjął, z treścią wybranego wyjścia, zastrzeżeniem
+    i tym, czy zapadła bez sygnału wykrywacza."""
     dane: dict[str, Any] = json.loads(widok.stan_kodu)
     dane["zastrzezenie"] = widok.zastrzezenie
+    dane["bez_sygnalu"] = bez_sygnalu
     dane["wyjscie"] = None if wyjscie is None else _tresc_wyjscia(next(w for w in widok.wyjscia if w.kod == wyjscie))
     return json.dumps(dane, sort_keys=True, ensure_ascii=False, default=str)
