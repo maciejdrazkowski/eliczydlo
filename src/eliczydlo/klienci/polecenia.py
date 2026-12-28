@@ -205,6 +205,7 @@ from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.ksef.zbiorcze import WynikZbiorczych
 from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
 from eliczydlo.kursy.nbp import WynikKursu, kurs_obowiazujacy
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
@@ -2645,6 +2646,19 @@ def wykonaj_ksef_pull(
     return uslugi_ksef.pull_i_zapisz(
         cfg, conn, kontekst=kontekst, srodowisko=srodowisko, od_daty=od_daty, http=client
     )
+
+
+def wykonaj_ksef_zbiorcze(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str | None = None,
+    client: httpx.Client | None = None,
+) -> WynikZbiorczych:
+    """Sprawdzenie identyfikatorów zbiorczych faktur zakupu po pobraniu: ta sama usługa co
+    `uslugi.ksef.uzupelnij_zbiorcze`, osobne zadanie kolejki."""
+    return uslugi_ksef.uzupelnij_zbiorcze(cfg, conn, kontekst=kontekst, srodowisko=srodowisko, http=client)
 
 
 def wykonaj_ksef_identyfikator_zbiorczy(
