@@ -3,12 +3,20 @@ ekranu Faktury zakupu GUI."""
 
 from __future__ import annotations
 
+import csv
+import io
 import sqlite3
+from datetime import date
+from decimal import Decimal
 
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.ksef import widok as ksef_widok
+from eliczydlo.ksiegi import dziennik, model, osoba, plan_kont
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 
 
 @pytest.fixture
@@ -50,6 +58,66 @@ def _wstaw_fakture_zakupu(
         ),
     )
     conn.commit()
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "Firma Testowa sp. z o.o."},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety")},
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def _status_w_csv(cfg: Konfiguracja, conn: sqlite3.Connection, nr_ksef: str) -> str:
+    """Status księgowania faktury tak, jak trafia do pliku indeksu zakupów."""
+    wiersze = csv.DictReader(io.StringIO(ksef_pull.csv_faktur_zakupu(cfg, conn).decode("utf-8")))
+    return next(w["status_ksiegowania"] for w in wiersze if w["nr_ksef"] == nr_ksef)
+
+
+def test_csv_zakupu_idzie_za_dekretem_i_storno(conn: sqlite3.Connection, tmp_path):
+    """Spółka zadekretowała zakup, więc plik indeksu pokazuje `zaksiegowana`, jak lista zakupów. Po storno
+    dekretu wraca `niezaksiegowana`. Przed poprawką plik czyta surową kolumnę `status_ksiegowania`, która
+    po dekrecie nie zmienia się, więc pokazuje `niezaksiegowana`."""
+    cfg = _cfg(tmp_path)
+    model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    plan_kont.zasiej_plan_kont(conn, obowiazuje_od=date(2026, 1, 1))
+    _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-CSV", data_wystawienia="2026-08-01", data_trwalego_zapisu="2026-08-02"
+    )
+    faktura_id = conn.execute("SELECT id FROM faktura_zakupu WHERE nr_ksef = 'KSEF-CSV'").fetchone()[0]
+    dokument_id = conn.execute(
+        "INSERT INTO dokument (rodzaj, sciezka, zrodlo, encja_typ, encja_id) "
+        "VALUES ('faktura_zakupu', 'x.xml', 'ksef', 'faktura_zakupu', ?)",
+        (faktura_id,),
+    ).lastrowid
+    conn.commit()
+
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2026, 8, 1),
+        data_zaksiegowania=date(2026, 8, 1),
+        opis="Faktura zakupu KSEF-CSV",
+        pozycje=[
+            PozycjaDekretu("402", "Wn", Decimal("1000.00")),
+            PozycjaDekretu("222", "Wn", Decimal("230.00")),
+            PozycjaDekretu("210", "Ma", Decimal("1230.00")),
+        ],
+        dokument_id=dokument_id,
+    )
+    assert _status_w_csv(cfg, conn, "KSEF-CSV") == "zaksiegowana"
+
+    dziennik.stornuj_czerwonym(
+        conn, dekret_id=dekret_id, data_zaksiegowania=date(2026, 8, 2), opis="Storno zakupu KSEF-CSV"
+    )
+    assert _status_w_csv(cfg, conn, "KSEF-CSV") == "niezaksiegowana"
 
 
 def test_pusta_baza_zwraca_pusta_krotke(conn: sqlite3.Connection):

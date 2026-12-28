@@ -13,10 +13,6 @@ TYLKO_CLI: dict[str, str] = {
         "serwis: przenosi UPO z wysyłki testowej, zapisane przed poprawką nazwy, na "
         "`...-TEST-UPO.xml`; jednorazowa naprawa plików, bezpieczna do ponowienia"
     ),
-    "plik ponow": (
-        "serwis: ponawia zapis plików, których wpis jest w dzienniku, a plik na dysku "
-        "nie powstał (zamknięty w Excelu, brak miejsca); odzyskiwanie po awarii"
-    ),
     "podmiot zarejestruj": (
         "serwis: dopisuje do rejestru podmiot założony przed wprowadzeniem rejestru; "
         "jednorazowe uzupełnienie instalacji"
