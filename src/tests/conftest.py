@@ -47,10 +47,13 @@ def pytest_configure(config: pytest.Config) -> None:
 
 @pytest.fixture(autouse=True)
 def _miesiac_startowy_przypiety(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Podmiana w jednym miejscu: każdy ekran i strona czyta miesiąc startowy przez `uslugi.okres`.
+    """Podmiana w jednym miejscu: ekrany okna czytają miesiąc startowy przez `uslugi.okres`.
 
+    Testy strony (`tests/web`) mają własny zegar i sprawdzają prawdziwą regułę, więc tam fikstura nie działa.
     Test z markerem `miesiac_realny` sprawdza samą regułę z konfiguracji, więc dostaje prawdziwą funkcję."""
     if request.node.get_closest_marker("miesiac_realny") is not None:
+        return
+    if request.path.parent.name == "web" and request.path.parent.parent.name == "tests":
         return
     monkeypatch.setattr(uslugi_okres, "miesiac_startowy", lambda cfg, dzisiaj: MIESIAC_STARTOWY_TESTOW)
 
