@@ -1103,14 +1103,29 @@ ZDANIE_V02_RECZNIE = (
 )
 
 
+#: Kod braku okresu ubezpieczenia (brak właściciela, dziury w pokryciu). To brak danych, a nie zakaz wpisu.
+_KOD_BRAK_OKRESU_UBEZPIECZENIA = "podatki.brak_okresu_ubezpieczenia"
+
+
+def _brak_danych_o_skladkach(blad: NieprawidloweDaneError | KonfiguracjaError | PodatkiError) -> bool:
+    """Czy błąd może oznaczać tylko brak danych, a nie zły wpis. Odmowa z powodem niesie kod, więc brak okresu
+    ubezpieczenia i błąd `PodatkiError` bez kodu są brakami w danych: program nie wie, czy DRA idzie inną drogą,
+    a ręczny wpis odnotowuje dokument, który już jest złożony. Każdy inny błąd zostaje odmową."""
+    if blad.kod == _KOD_BRAK_OKRESU_UBEZPIECZENIA:
+        return True
+    return isinstance(blad, PodatkiError) and not blad.kod
+
+
 def dra_poza_programem(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str | None:
     """Kod odmowy, która zatrzymuje plik DRA płatnika w programie (`_KODY_DRA_POZA_PROGRAMEM`), albo `None`.
-    Każda inna odmowa zostaje odmową."""
+    `None` też wtedy, gdy brakuje danych o składkach (`_brak_danych_o_skladkach`). Każda inna odmowa zostaje odmową."""
     try:
         _dane_platnika(cfg, conn, okres, date.today(), do_pliku=True)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         if blad.kod in _KODY_DRA_POZA_PROGRAMEM:
             return blad.kod
+        if _brak_danych_o_skladkach(blad):
+            return None
         # Każda inna odmowa zostaje odmową z jej powodem, a nie cichym przejściem do ręcznego wpisu.
         raise
     return None
