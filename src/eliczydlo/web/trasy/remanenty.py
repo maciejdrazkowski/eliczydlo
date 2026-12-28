@@ -233,7 +233,7 @@ def _widok(
     spisy = wpisane_spisy or {}
     return {
         "rok": str(rok),
-        "lata": [str(r) for r in range(kon.rok_biezacy - 5, kon.rok_biezacy + 1)],
+        "lata": [str(r) for r in range(kon.rok_okresu - 5, kon.rok_okresu + 1)],
         "wynik": wynik,
         "blad_formularza": blad_formularza or {},
         "kafle": [
