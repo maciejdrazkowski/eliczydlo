@@ -813,6 +813,10 @@ def _polecenie_paczka(args: argparse.Namespace) -> int:
     if args.paczka_polecenie is None:
         print("BŁĄD: podaj polecenie: paczka pokaz --okres RRRR-MM")
         return 2
+    if args.paczka_polecenie == "odpowiedz":
+        return _polecenie_paczka_odpowiedz(args)
+    if args.paczka_polecenie == "przyjmij":
+        return _polecenie_paczka_przyjmij(args)
     cfg, conn = _otworz_baze(args)
     try:
         widok = klienci_polecenia.pobierz_widok_miesiaca(
@@ -842,6 +846,78 @@ def _polecenie_paczka(args: argparse.Namespace) -> int:
         print(paczka.komunikat)
     conn.close()
     return 0
+
+
+def _rozbij_pozycje(tekst: str) -> tuple[str, str]:
+    """`KLUCZ=KOD` dzielone na ostatnim znaku „=”: klucz `zakup:12` nie ma „=”, a kod może go mieć."""
+    if "=" not in tekst:
+        raise ValueError(f"Pozycja {tekst} ma być w postaci KLUCZ=KOD.")
+    klucz, kod = tekst.rsplit("=", 1)
+    return klucz, kod
+
+
+def _polecenie_paczka_odpowiedz(args: argparse.Namespace) -> int:
+    """`paczka odpowiedz --okres RRRR-MM --pozycja KLUCZ=KOD --wariant KOD [--tekst]`: odpowiedź na pytanie pozycji.
+    Ta sama usługa co okno i strona. Zapisuje decyzję, nic nie księguje."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klucz, kod = _rozbij_pozycje(args.pozycja)
+        paczka = klienci_polecenia.zapisz_decyzje_paczki(
+            cfg,
+            conn,
+            args.okres,
+            klucz,
+            kod,
+            "odpowiedz",
+            args.tekst,
+            args.wariant,
+            kontekst=_kontekst(cfg, f"paczka odpowiedz --okres {args.okres}"),
+        )
+    except (BladProgramuError, ValueError) as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"Zapisano odpowiedź do pozycji {klucz}.")
+    nowa = {p.klucz: p for p in paczka.pozycje}.get(klucz)
+    if nowa is not None:
+        print(f"Nowy kod pozycji: {nowa.kod}")
+    conn.close()
+    return 0
+
+
+def _polecenie_paczka_przyjmij(args: argparse.Namespace) -> int:
+    """`paczka przyjmij --okres RRRR-MM --pozycja KLUCZ=KOD ...`: zapisuje zaznaczone pozycje. Ta sama usługa co okno
+    i strona. Kod wyjścia 0, gdy wszystko zapisane i bez błędu pliku, inaczej 1."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        pozycje = tuple(_rozbij_pozycje(p) for p in args.pozycja)
+        wynik = klienci_polecenia.przyjmij_pozycje_paczki(
+            cfg,
+            conn,
+            args.okres,
+            pozycje,
+            kontekst=_kontekst(cfg, f"paczka przyjmij --okres {args.okres}"),
+        )
+    except (BladProgramuError, ValueError) as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    zapisane = sum(1 for w in wynik.wyniki if w.stan == "zapisana")
+    print("Zapisanego kosztu nie cofniesz jeszcze jednym przyciskiem.")
+    print(f"Zapisano {zapisane} z {len(wynik.wyniki)}.")
+    for w in wynik.wyniki:
+        if w.stan != "zapisana":
+            print(f"  {w.klucz}: {w.komunikat}")
+    if wynik.blad_eksportu:
+        print(f"BŁĄD: {wynik.blad_eksportu}")
+    conn.close()
+    return 0 if zapisane == len(wynik.wyniki) and wynik.blad_eksportu is None else 1
 
 
 def _polecenie_kpir_reguly_zakupu_lista(args: argparse.Namespace) -> int:
@@ -20543,13 +20619,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     # --- paczka ---
     paczka_parser = subparsers.add_parser(
-        "paczka", help="paczka miesiąca: zakupy przygotowane do przyjęcia (tylko odczyt)"
+        "paczka", help="paczka miesiąca: pokaz, odpowiedź na pytanie i przyjęcie zaznaczonych pozycji"
     )
     paczka_sub = paczka_parser.add_subparsers(dest="paczka_polecenie")
     paczka_pokaz = paczka_sub.add_parser(
         "pokaz", help="grupy paczki miesiąca z kwotami; nic nie zapisuje"
     )
     paczka_pokaz.add_argument("--okres", required=True, help="miesiąc RRRR-MM")
+    paczka_odpowiedz = paczka_sub.add_parser(
+        "odpowiedz", help="odpowiedź na pytanie pozycji paczki; zapisuje decyzję, nic nie księguje"
+    )
+    paczka_odpowiedz.add_argument("--okres", required=True, help="miesiąc RRRR-MM")
+    paczka_odpowiedz.add_argument("--pozycja", required=True, metavar="KLUCZ=KOD", help="klucz i kod z `paczka pokaz`")
+    paczka_odpowiedz.add_argument("--wariant", required=True, metavar="KOD", help="jedna z dróg z pozycji pytania")
+    paczka_odpowiedz.add_argument("--tekst", default="", help="uwaga; przy nie_ksieguje to powód pominięcia")
+    paczka_przyjmij_parser = paczka_sub.add_parser(
+        "przyjmij", help="przyjmuje zaznaczone pozycje paczki i zapisuje je do KPiR"
+    )
+    paczka_przyjmij_parser.add_argument("--okres", required=True, help="miesiąc RRRR-MM")
+    paczka_przyjmij_parser.add_argument(
+        "--pozycja", action="append", required=True, metavar="KLUCZ=KOD", help="powtórzalne, po jednym na pozycję"
+    )
 
     # --- kpir ---
     kpir_parser = subparsers.add_parser("kpir", help="księga przychodów i rozchodów")
