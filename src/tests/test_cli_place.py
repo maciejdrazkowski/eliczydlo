@@ -259,6 +259,44 @@ def test_stopa_dodaj_lista_zakoncz_skoryguj_przez_cli(repo, capsys):
     assert "1.80" in wyjscie and "informacja ZUS 2026" in wyjscie
 
 
+def test_stopa_skoryguj_bez_do_odmawia_i_nie_kasuje_konca(repo, capsys):
+    """Korekta bez `--do` to błąd argumentu, a pusty `--do` odmowa. Wcześniej puste `--do` zapisywało NULL,
+    czyli stopę bez końca, bez pytania. Słowo `trwa` zapisuje ten brak końca świadomie."""
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "dodaj",
+        "--od", "2026-01-01", "--stopa", "1,67",
+        "--podstawa", "art. 28 ust. 1 ustawy wypadkowej",
+    ) == 0
+    stopa_id = _zapytaj(repo, "SELECT id FROM stopa_wypadkowa_platnika")[0][0]
+    assert _uruchom(repo, "place", "stopa-wypadkowa", "zakoncz", "--id", str(stopa_id), "--do", "2026-06-30") == 0
+    capsys.readouterr()
+    sql = "SELECT stopa, obowiazuje_do FROM stopa_wypadkowa_platnika"
+
+    with pytest.raises(SystemExit) as blad:
+        _uruchom(
+            repo, "place", "stopa-wypadkowa", "skoryguj",
+            "--id", str(stopa_id), "--od", "2026-01-01",
+            "--stopa", "1,80", "--podstawa", "informacja ZUS 2026",
+        )
+    assert blad.value.code == 2
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [("1.67", "2026-06-30")]
+
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "skoryguj",
+        "--id", str(stopa_id), "--od", "2026-01-01", "--do", "",
+        "--stopa", "1,80", "--podstawa", "informacja ZUS 2026",
+    ) == 1
+    assert "ODMOWA: Podaj datę końca (RRRR-MM-DD) albo słowo trwa, gdy nie ma końca." in capsys.readouterr().out
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [("1.67", "2026-06-30")]
+
+    assert _uruchom(
+        repo, "place", "stopa-wypadkowa", "skoryguj",
+        "--id", str(stopa_id), "--od", "2026-01-01", "--do", "trwa",
+        "--stopa", "1,80", "--podstawa", "informacja ZUS 2026",
+    ) == 0
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [("1.80", None)]
+
+
 def test_ppk_rezygnacja_zapisuje_date_w_umowie(repo, monkeypatch):
     assert _dodaj_umowe(
         repo, monkeypatch, PESEL_ANNA,

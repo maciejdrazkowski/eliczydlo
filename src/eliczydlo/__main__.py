@@ -10371,6 +10371,36 @@ def _wypisz_ulgi_pit36(ulgi) -> None:
         )
 
 
+#: Pola `zapisz_dane_pit36_z_napisow` pod nazwami parametrów. Ta sama nazwa jest flagą w `args` i kluczem
+#: w `pola_danych_pit36`, więc pole bez flagi bierze wartość zapisaną za rok i ponowny zapis nic nie kasuje.
+_POLA_DANYCH_PIT36 = (
+    "wojewodztwo", "powiat", "gmina", "miejscowosc", "kod_pocztowy", "nr_domu", "ulica", "nr_lokalu",
+    "malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia", "malzonek_przychod",
+    "malzonek_koszty", "malzonek_zaliczka", "malzonek_skladki_spoleczne", "malzonek_sposob_zaliczek",
+    "stan_cywilny", "malzonek_osobno_dochod", "malzonek_osobno_skladki_spoleczne",
+)
+#: Pola małżonka, które czyści `--usun-malzonka`: wszystkie oprócz rozliczenia osobno.
+_POLA_MALZONKA_PIT36 = tuple(
+    nazwa for nazwa in _POLA_DANYCH_PIT36 if nazwa.startswith("malzonek_") and not nazwa.startswith("malzonek_osobno_")
+)
+
+
+def _wartosc_pit36(nazwa: str, args: argparse.Namespace, zapisane: dict[str, str]) -> str:
+    """Wartość pola zeznania PIT-36 przy zapisie: podana flaga (także pusta, czyli świadome wyczyszczenie), a bez
+    flagi wartość zapisana za rok. `--usun-malzonka` czyści tylko pola małżonka, a rozliczenie osobno zmienia
+    dopiero `--usun-malzonka-osobno`."""
+    flaga = getattr(args, nazwa)
+    if flaga is not None:
+        return flaga
+    if nazwa.startswith("malzonek_osobno_"):
+        usuwany = args.usun_malzonka_osobno
+    elif nazwa.startswith("malzonek_"):
+        usuwany = args.usun_malzonka
+    else:
+        usuwany = False
+    return "" if usuwany else zapisane.get(nazwa, "")
+
+
 def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
     """`podatki pit36-dane ustaw|pokaz --rok RRRR`: adres zamieszkania i małżonek
     przy wspólnym rozliczeniu, których program nie zna z księgi (migracja 0120).
@@ -10382,31 +10412,16 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
         if args.akcja == "pokaz":
             print(uslugi_podatki.opis_dane_pit36(cfg, conn, args.rok))
             return 0
+        if args.usun_malzonka and any(getattr(args, nazwa) is not None for nazwa in _POLA_MALZONKA_PIT36):
+            print("BŁĄD: --usun-malzonka nie łączy się z danymi małżonka (--malzonek-*). Podaj jedno z nich.")
+            return 1
+        zapisane = uslugi_podatki.pola_danych_pit36(cfg, conn, args.rok)
         uslugi_podatki.zapisz_dane_pit36_z_napisow(
             cfg,
             conn,
             args.rok,
             kontekst=_kontekst(cfg, "podatki pit36-dane ustaw"),
-            wojewodztwo=args.wojewodztwo or "",
-            powiat=args.powiat or "",
-            gmina=args.gmina or "",
-            miejscowosc=args.miejscowosc or "",
-            kod_pocztowy=args.kod_pocztowy or "",
-            nr_domu=args.nr_domu or "",
-            ulica=args.ulica or "",
-            nr_lokalu=args.nr_lokalu or "",
-            malzonek_nip=args.malzonek_nip or "",
-            malzonek_imie=args.malzonek_imie or "",
-            malzonek_nazwisko=args.malzonek_nazwisko or "",
-            malzonek_data_urodzenia=args.malzonek_data_urodzenia or "",
-            malzonek_przychod=args.malzonek_przychod or "",
-            malzonek_koszty=args.malzonek_koszty or "",
-            malzonek_zaliczka=args.malzonek_zaliczka or "",
-            malzonek_skladki_spoleczne=args.malzonek_skladki_spoleczne or "",
-            malzonek_sposob_zaliczek=args.malzonek_sposob_zaliczek or "",
-            stan_cywilny=args.stan_cywilny or "",
-            malzonek_osobno_dochod=args.malzonek_osobno_dochod or "",
-            malzonek_osobno_skladki_spoleczne=args.malzonek_osobno_skladki_spoleczne or "",
+            **{nazwa: _wartosc_pit36(nazwa, args, zapisane) for nazwa in _POLA_DANYCH_PIT36},
             usun_malzonka_osobno="tak" if args.usun_malzonka_osobno else "",
         )
     except (ValueError, RuntimeError, ArithmeticError) as e:
@@ -14487,8 +14502,21 @@ def _polecenie_podatki_wspolnik_okresy(args: argparse.Namespace) -> int:
     return 0
 
 
+def _okres_do_z_argumentu(napis: str) -> str | None:
+    """`--do` korekty okresu: data RRRR-MM-DD albo słowo `trwa`, czyli okres bez końca (None). Pusty napis to odmowa,
+    bo skrypt z pustą zmienną nie może po cichu otworzyć okresu."""
+    if napis == "trwa":
+        return None
+    if not napis.strip():
+        raise NieprawidloweDaneError(
+            "Podaj datę końca (RRRR-MM-DD) albo słowo trwa, gdy nie ma końca.",
+            kod="podatki.okres_do",
+        )
+    return napis
+
+
 def _polecenie_podatki_wspolnik_popraw(args: argparse.Namespace) -> int:
-    """`podatki wspolnik-popraw --id N --od RRRR-MM-DD [--do RRRR-MM-DD]`: poprawa dat okresu wspólnika po błędnym wpisie."""
+    """`podatki wspolnik-popraw --id N --od RRRR-MM-DD --do RRRR-MM-DD|trwa`: poprawa dat okresu wspólnika po błędnym wpisie."""
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
@@ -14499,14 +14527,15 @@ def _polecenie_podatki_wspolnik_popraw(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"podatki wspolnik-popraw {args.id}"),
             okres_id=args.id,
             obowiazuje_od_tekst=args.od,
-            obowiazuje_do_tekst=args.do or "",
+            obowiazuje_do_tekst=_okres_do_z_argumentu(args.do) or "",
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Poprawiono okres wspólnika nr {id_okresu}: od {args.od}, wykreślenie {args.do or 'brak'}.")
+    koniec = "okres trwa" if args.do == "trwa" else f"wykreślenie {args.do}"
+    print(f"Poprawiono okres wspólnika nr {id_okresu}: od {args.od}, {koniec}.")
     return 0
 
 
@@ -14755,20 +14784,16 @@ def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
     Kwota WYŁĄCZNIE do zatwierdzenia: zapis robi właściciel przez
     `podatki mzp-zapisz`."""
     from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
-    from decimal import Decimal, InvalidOperation
+    from decimal import Decimal
 
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     def _kwota(napis: str | None) -> Decimal | None:
+        # Ta sama reguła kwot co w oknie i na stronie: zapis niejednoznaczny (200.000) to odmowa, nie 200 zł.
         if napis is None:
             return None
-        try:
-            return Decimal(napis.replace(" ", "").replace("zł", ""))
-        except InvalidOperation:
-            raise SystemExit(
-                f"BŁĄD: kwota „{napis}” nie jest liczbą — zapisz dziesiętnie, "
-                "np. 60000 albo 60000.00."
-            ) from None
+        return parsuj_kwote(napis.replace("zł", ""))
 
     cfg, conn = _otworz_baze(args)
     try:
@@ -18375,7 +18400,7 @@ def _polecenie_place_stopa_skoryguj(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "place stopa-wypadkowa skoryguj"),
             stopa_id=args.id,
             obowiazuje_od_tekst=args.od,
-            obowiazuje_do_tekst=args.do,
+            obowiazuje_do_tekst=_okres_do_z_argumentu(args.do),
             stopa_tekst=args.stopa,
             podstawa=args.podstawa,
         )
@@ -23201,7 +23226,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pit36-dane",
         help=(
             "dane zeznania PIT-36 za rok, których program nie zna: adres zamieszkania i małżonek "
-            "przy wspólnym rozliczeniu (`ustaw` zastępuje wpis za rok, `pokaz` wypisuje go)"
+            "przy wspólnym rozliczeniu (`ustaw` zmienia podane pola, pominięte zostają z zapisanego zeznania; `pokaz` wypisuje wpis)"
         ),
     )
     pit36_dane_parser.add_argument("akcja", choices=["ustaw", "pokaz"])
@@ -23252,6 +23277,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_dane_parser.add_argument(
         "--usun-malzonka-osobno", action="store_true",
         help="usuwa zapisany dochód małżonka rozliczającego się osobno",
+    )
+    pit36_dane_parser.add_argument(
+        "--usun-malzonka", action="store_true",
+        help="usuwa dane małżonka przy wspólnym rozliczeniu (wraca rozliczenie indywidualne) razem ze sposobem "
+        "zaliczek; nie łączy się z --malzonek-*. Bez flagi zostaje wartość zapisana wcześniej",
     )
 
     # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0218) ---
@@ -27016,7 +27046,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     wspolnik_popraw_parser.add_argument("--id", required=True, type=int, metavar="N", help="id okresu z `wspolnik-okresy`")
     wspolnik_popraw_parser.add_argument("--od", required=True, metavar="RRRR-MM-DD", help="dzień wpisu do KRS, włącznie")
-    wspolnik_popraw_parser.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="dzień wykreślenia z KRS, włącznie; brak to okres trwający")
+    wspolnik_popraw_parser.add_argument(
+        "--do", required=True, metavar="RRRR-MM-DD|trwa",
+        help="dzień wykreślenia z KRS, włącznie; słowo trwa, gdy okres nie jest zakończony",
+    )
     wspolnik_usun_parser = podatki_sub.add_parser(
         "wspolnik-usun",
         help="usunięcie okresu wspólnika wpisanego przez pomyłkę; odmowa, gdy ZUA/ZZA/ZWUA przygotowano albo DRA złożono",
@@ -27521,7 +27554,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_stopa_skoryguj.add_argument("--id", type=int, required=True, help="numer z `place stopa-wypadkowa lista`")
     place_stopa_skoryguj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
-    place_stopa_skoryguj.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = trwa")
+    place_stopa_skoryguj.add_argument(
+        "--do", required=True, metavar="RRRR-MM-DD|trwa",
+        help="koniec stopy, włącznie; słowo trwa, gdy stopa nie ma końca",
+    )
     place_stopa_skoryguj.add_argument("--stopa", required=True, metavar="PROCENT")
     place_stopa_skoryguj.add_argument("--podstawa", required=True)
     place_stopa_sub.add_parser("lista", help="stopy płatnika, od najnowszej")

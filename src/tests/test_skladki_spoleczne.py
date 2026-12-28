@@ -1339,6 +1339,57 @@ def test_cli_mzp_podstawa_od_uzytkownika(tmp_path: Path, capsys):
     assert "mzp-zapisz --ubezpieczony ID --rok 2026 --kwota 2465.76" in wyjscie
 
 
+def test_cli_mzp_podstawa_kwota_z_kropka_jako_tysiace_odmawia(tmp_path: Path, capsys):
+    """`200.000` może być 200 zł albo 200 000 zł: program nie zgaduje i odmawia przed wyliczeniem podstawy."""
+    plik_config = _plik_config(tmp_path)
+
+    kod = main(
+        [
+            "--config", str(plik_config),
+            "podatki", "mzp-podstawa",
+            "--rok", "2026",
+            "--forma", "skala",
+            "--dochod", "60000",
+            "--przychod", "200.000",
+            "--dni", "365",
+            "--skladki-w-kup", "0",
+        ]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "można czytać na dwa sposoby" in wyjscie
+    assert "Podstawa Małego ZUS Plus" not in wyjscie
+    assert "Traceback" not in wyjscie
+
+
+def test_cli_mzp_podstawa_kwota_z_przecinkiem_i_spacja_jak_bez_nich(tmp_path: Path, capsys):
+    """`60000,00` i `60 000 zł` to ta sama kwota co `60000`: wydruk ma być identyczny."""
+    plik_config = _plik_config(tmp_path)
+
+    def _wydruk(dochod: str) -> str:
+        kod = main(
+            [
+                "--config", str(plik_config),
+                "podatki", "mzp-podstawa",
+                "--rok", "2026",
+                "--forma", "skala",
+                "--dochod", dochod,
+                "--przychod", "100000",
+                "--dni", "365",
+                "--skladki-w-kup", "0",
+            ]
+        )
+        wyjscie = capsys.readouterr().out
+        assert kod == 0, wyjscie
+        return wyjscie
+
+    wzorcowy = _wydruk("60000")
+    assert "2465.76" in wzorcowy
+    assert _wydruk("60000,00") == wzorcowy
+    assert _wydruk("60 000 zł") == wzorcowy
+
+
 def test_cli_mzp_podstawa_skladki_w_kup_dodane_do_dochodu(tmp_path: Path, capsys):
     plik_config = _plik_config(tmp_path)
 
