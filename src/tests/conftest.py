@@ -569,6 +569,17 @@ def _dzisiaj_czynnosci_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(czynnosci_cywilnoprawne, "dzisiaj", lambda: date(2027, 12, 31))
 
+
+@pytest.fixture(autouse=True)
+def _dzisiaj_zlozen_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Odnotowania złożeń z datami 2027 r. nie są z przyszłości dla zegara CI, który stoi w 2026 r.
+    Usługa odnotowania bierze dzień z `uslugi_zlozenia.dzisiaj()`, więc testy zamrażają go na koniec 2028 r.
+    Odmowę daty z przyszłości sprawdza `test_odmawia_zlozenia_z_data_z_przyszlosci` przez własne `dzisiaj`."""
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+
+    monkeypatch.setattr(uslugi_zlozenia, "dzisiaj", lambda: date(2028, 12, 31))
+
+
 @pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Rejestr podmiotow wskazany na katalog tymczasowy w KAZDYM tescie.
