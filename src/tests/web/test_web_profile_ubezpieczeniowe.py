@@ -426,6 +426,83 @@ def test_skladka_reczna_za_pierwszy_miesiac_zapisuje_wiersz(
     assert len(wiersze(ustawienia, "SELECT id FROM skladka_reczna_miesiaca")) == 1
 
 
+def _maly_zus_plus_od_polowy_lipca(klient, csrf_sesji, ustawienia) -> None:
+    """Osoba z okresem Małego ZUS Plus od 14.07.2026, jak w teście składki ręcznej."""
+    _osoba(klient, csrf_sesji)
+    okres = _okres(klient, csrf_sesji, _id_osoby(ustawienia), kod_tytulu="05 90 00", obowiazuje_od="2026-07-14")
+    assert "Zapisano okres ubezpieczenia" in okres.text, okres.text
+
+
+def test_podstawa_mzp_ponowny_zapis_po_innej_kwocie_zostawia_pierwsza_kwote(klient, konto, csrf_sesji, ustawienia):
+    """A, B, A z jednym tokenem. Trzeci zapis to nowy zapis, a nie powtórka wyniku B, więc w bazie zostaje A."""
+    _maly_zus_plus_od_polowy_lipca(klient, csrf_sesji, ustawienia)
+    osoba = _id_osoby(ustawienia)
+    for kwota in ("2465.76", "2100.00", "2465.76"):
+        odp = klient.post(
+            f"{URL}/mzp",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": TOKEN + "m",
+                "ubezpieczony_id": str(osoba),
+                "rok": "2026",
+                "kwota": kwota,
+            },
+        )
+        assert "Zapisano podstawę Małego ZUS Plus na 2026 rok" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT ubezpieczony_id, rok, kwota FROM podstawa_mzp_roku") == [(osoba, 2026, "2465.76")]
+
+
+def test_skladka_reczna_ponowny_zapis_po_innej_kwocie_zostawia_pierwsza_kwote(klient, konto, csrf_sesji, ustawienia):
+    """A, B, A z jednym tokenem. Składki za miesiąc w bazie zostają z kwotą A, a wiersz jest jeden."""
+    _maly_zus_plus_od_polowy_lipca(klient, csrf_sesji, ustawienia)
+    osoba = _id_osoby(ustawienia)
+    mzp = klient.post(
+        f"{URL}/mzp",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z", "ubezpieczony_id": str(osoba), "rok": "2026", "kwota": "2465.76"},
+    )
+    assert "Zapisano podstawę Małego ZUS Plus na 2026 rok" in mzp.text, mzp.text
+    ulga = klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(_id_okresu(ustawienia)),
+            "rodzaj": "maly_zus_plus",
+            "obowiazuje_od": "2026-07-14",
+            "obowiazuje_do": "2026-12-31",
+            "podstawa_prawna": "art. 18c ustawy o systemie ubezpieczeń społecznych",
+        },
+    )
+    assert "Zapisano ulgę składkową" in ulga.text, ulga.text
+    for kwota in ("1234,56", "1500,00", "1234,56"):
+        odp = klient.post(
+            f"{URL}/skladka-reczna",
+            data={"csrf": csrf_sesji, "token_operacji": TOKEN + "r", "miesiac": "2026-07", "kwota": kwota},
+        )
+        assert "Zapisano składki za 2026-07" in odp.text, odp.text
+    assert wiersze(
+        ustawienia, "SELECT ubezpieczony_id, miesiac, kwota FROM skladka_reczna_miesiaca"
+    ) == [(osoba, "2026-07", "1234.56")]
+
+
+def test_podstawa_okresu_ponowny_zapis_po_innej_kwocie_zostawia_pierwsza_kwote(klient, konto, csrf_sesji, ustawienia):
+    """A, B, A z jednym tokenem. Podstawa okresu w bazie zostaje z kwotą A."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia), podstawa_deklarowana="5652.00")
+    for podstawa in ("6019.80", "6100.00", "6019.80"):
+        odp = klient.post(
+            f"{URL}/okres-podstawa",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": TOKEN + "p",
+                "okres_id": str(_id_okresu(ustawienia)),
+                "podstawa_deklarowana": podstawa,
+            },
+        )
+        assert "Poprawiono podstawę okresu" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [("6019.80",)]
+
+
 def test_pracownik_ma_etykiete_osoby_zglaszanej_przez_platnika(klient, konto, csrf_sesji):
     """Rola „pracownik" kryje każdą osobę zgłaszaną przez płatnika
     (pracownika, zleceniobiorcę, członka zarządu z powołaniem): rodzaj

@@ -19,6 +19,7 @@ from eliczydlo.core.transakcja import (
     glebokosc,
     po_wycofaniu,
     po_zatwierdzeniu,
+    sprzataj_po_wycofaniu,
     transakcja,
     wymagaj_aktywnej,
 )
@@ -145,6 +146,22 @@ def test_po_zatwierdzeniu_z_bloku_wewnetrznego_czeka_na_zewnetrzny(conn):
     assert slad == ["wewnetrzny"]
 
 
+def test_wycofany_blok_wewnetrzny_nie_zostawia_akcji_po_zatwierdzeniu(conn):
+    """Zapis zarejestrowany w wewnętrznym bloku, który się wycofał, nie może wykonać się po commicie całej operacji:
+    plik z odrzuconej części zostałby na dysku bez wiersza w bazie."""
+    slad: list[str] = []
+    with transakcja(conn):
+        try:
+            with transakcja(conn):
+                po_zatwierdzeniu(conn, lambda: slad.append("A"))
+                raise ValueError("odmowa pozycji")
+        except ValueError:
+            pass
+        with transakcja(conn):
+            po_zatwierdzeniu(conn, lambda: slad.append("B"))
+    assert slad == ["B"]
+
+
 def test_po_zatwierdzeniu_poza_blokiem_wykonuje_sie_natychmiast(conn):
     slad: list[str] = []
     po_zatwierdzeniu(conn, lambda: slad.append("od-razu"))
@@ -218,6 +235,41 @@ def test_po_wycofaniu_z_bloku_wewnetrznego_czeka_na_zewnetrzny(conn):
         conn.execute("INSERT INTO t VALUES (1)")
     assert slad == [], "operacja jako całość się powiodła — nie ma porażki"
     assert _ile(conn) == 1
+
+
+def test_sprzatanie_z_udanego_bloku_wewnetrznego_zostaje_dla_zewnetrznego(conn):
+    """Plik z udanego bloku wewnętrznego zostaje na dysku, dopóki zewnętrzny blok się zatwierdza. Sprzątanie
+    przepada wtedy bez wykonania."""
+    slad: list[str] = []
+    with transakcja(conn):
+        with transakcja(conn):
+            conn.execute("INSERT INTO t VALUES (1)")
+            sprzataj_po_wycofaniu(conn, lambda: slad.append("A"))
+        assert slad == []
+    assert slad == []
+    assert _ile(conn) == 1
+
+
+def test_sprzatanie_z_wycofanego_bloku_wewnetrznego_rusza_od_razu(conn):
+    slad: list[str] = []
+    with transakcja(conn):
+        with pytest.raises(ValueError):
+            with transakcja(conn):
+                sprzataj_po_wycofaniu(conn, lambda: slad.append("B"))
+                raise ValueError("odmowa")
+        assert slad == ["B"]
+        conn.execute("INSERT INTO t VALUES (1)")
+    assert slad == ["B"]
+
+
+def test_sprzatanie_z_udanego_bloku_wewnetrznego_rusza_gdy_zewnetrzny_padnie(conn):
+    slad: list[str] = []
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            with transakcja(conn):
+                sprzataj_po_wycofaniu(conn, lambda: slad.append("C"))
+            raise RuntimeError("awaria")
+    assert slad == ["C"]
 
 
 def test_po_wycofaniu_poza_blokiem_nic_nie_robi(conn):

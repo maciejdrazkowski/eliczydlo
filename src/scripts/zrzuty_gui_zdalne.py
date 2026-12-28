@@ -376,12 +376,26 @@ def _galeria_i_stany(cfg_laptopa, lacze, cfg_serwera, sciezka_bazy) -> None:
             OKRES,
             kontekst=Kontekst.nowy(entity_id=cfg_serwera.firma_nip, source="cli", reason="zrzuty: dane JPK"),
         )
+        # Potwierdzenie pokazuje skrót pliku, który wysyłka porówna z dyskiem: plik zapisuje ta sama usługa co ekran.
+        polecenia.generuj_jpk_v7m(
+            cfg_serwera,
+            conn,
+            OKRES,
+            kontekst=Kontekst.nowy(entity_id=cfg_serwera.firma_nip, source="cli", reason="zrzuty: plik JPK_V7M"),
+        )
+        skrot = polecenia.skrot_jpk_wygenerowanego(
+            cfg_serwera,
+            conn,
+            OKRES,
+            rodzaj="JPK_V7M",
+            kontekst=Kontekst.nowy(entity_id=cfg_serwera.firma_nip, source="cli", reason="zrzuty: skrót JPK_V7M"),
+        )
     finally:
         conn.close()
     if metoda != "miesieczna":
         raise RuntimeError(f"Zrzut potwierdzenia wysyłki za {OKRES} obsługuje metodę miesięczną, profil daje {metoda!r}.")
     dialog = PotwierdzenieWysylkiJPKDialog(
-        OKRES, dane, stan.ksef_srodowisko, parent=okno, forma_prawna=cfg_serwera.forma_prawna, rodzaj="JPK_V7M"
+        OKRES, dane, stan.ksef_srodowisko, parent=okno, forma_prawna=cfg_serwera.forma_prawna, rodzaj="JPK_V7M", skrot=skrot
     )
     dialog.show()
     _mieli(30)
