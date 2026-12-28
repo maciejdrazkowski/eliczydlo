@@ -554,14 +554,17 @@ class EkranKontrahenci(QWidget):
         router.zarejestruj(_POL_SPRAWDZ_GUS, self._blad)
         router.zarejestruj(_POL_SPRAWDZ_VIES, self._blad)
 
-    def odswiez(self) -> None:
-        self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_kontrahentow)
+    def _odswiez_zawiadomienia_zaw_nr(self) -> None:
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAWIADOMIENIA,
             polecenia.pobierz_zawiadomienia_zaw_nr,
             opis="Zapisane zawiadomienia ZAW-NR",
         )
+
+    def odswiez(self) -> None:
+        self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_kontrahentow)
+        self._odswiez_zawiadomienia_zaw_nr()
         prog = rejestr_regul.liczba_tekst(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
         self._kontekst.wyslij(
             self._watek,
@@ -678,7 +681,8 @@ class EkranKontrahenci(QWidget):
             )
             self._wyczysc_pola_faktury()
             self._komunikat_kosztu()
-            self.odswiez()
+            # Tylko lista ZAW-NR: pełne odświeżenie przebudowałoby listę faktur i zgubiło wynik komunikatu kosztu.
+            self._odswiez_zawiadomienia_zaw_nr()
         elif id_polecenia == _POL_ZAWIADOMIENIA:
             self._ustaw_zawiadomienia_zaw_nr(wynik)
         elif id_polecenia == _POL_USUN_ZAW_NR:
