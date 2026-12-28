@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.core import nip as core_nip
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import ubezpieczenie
@@ -144,6 +145,11 @@ def normalizuj_nip(nip: str) -> str:
     if len(oczyszczony) != 10 or not oczyszczony.isdigit():
         raise NieprawidloweDaneError(
             f"NIP płatnika „{nip}” nie ma 10 cyfr. Przepisz go z informacji od płatnika.", kod="podatki.pit37_informacja"
+        )
+    if not core_nip.suma_kontrolna_ok(oczyszczony):
+        raise NieprawidloweDaneError(
+            f"NIP płatnika „{nip}” ma błędną cyfrę kontrolną. Przepisz go z informacji od płatnika.",
+            kod="podatki.pit37_informacja",
         )
     return oczyszczony
 
