@@ -997,6 +997,11 @@ def test_rata_skladek_dra_wchodzi_do_rejestru_skladek_platnika(conn, kontekst, c
     # `uslugi.place.zaplac_skladki_platnika`, więc wpłata ma rodzaj `skladki_zus_platnika` i okres 2026-03, a wiązanie
     # trafia na ten sam wiersz. Spółka nie ma składek społecznych JDG poza DRA, więc rodzaj nie idzie w
     # `skladki_spoleczne_wlasciciela`. Bez `cfg` (`_CFG = None`) zapłata pada na sprawdzeniu spółki.
+    # Dzień zapłaty 2027-04-19 musi należeć do otwartego okresu obrotowego (zapis składek go wymaga), więc okresy 2026 i 2027
+    # są założone wprost, tak jak w innych testach spółki.
+    conn.execute("INSERT INTO okres_obrotowy (nazwa, data_od, data_do) VALUES ('2026', '2026-01-01', '2026-12-31')")
+    conn.execute("INSERT INTO okres_obrotowy (nazwa, data_od, data_do) VALUES ('2027', '2027-01-01', '2027-12-31')")
+    conn.commit()
     decyzja_id = decyzje_organu.dodaj(
         cfg_zaplaty,
         conn,

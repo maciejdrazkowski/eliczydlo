@@ -36,7 +36,9 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from eliczydlo.kpir.stan import StanKsiegi, StanMiesiaca
 from eliczydlo.uslugi import decyzje_organu
+from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
@@ -1105,14 +1107,13 @@ def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
     jawnie wybranym grudniu 2026. Bez poprawki rok 2027 nie niesie grudnia, a jawny grudzień odcina
     sam siebie jako „bieżący” miesiąc."""
 
-    def dane_zamkniec(_cfg, _conn, rok: int):
-        return SimpleNamespace(
-            miesiace=[SimpleNamespace(okres=f"{rok}-{m:02d}", zamkniety=False) for m in range(1, 13)]
-        )
-
     def wpisy(_conn, rok: int):
-        miesiace = [SimpleNamespace(miesiac="2026-12")] if rok == 2026 else []
-        return SimpleNamespace(miesiace=miesiace)
+        miesiace = (
+            (StanMiesiaca(miesiac="2026-12", zamkniety=False, przychod=Decimal("0"), koszty=Decimal("0")),)
+            if rok == 2026
+            else ()
+        )
+        return StanKsiegi(rok=rok, remanent_istnieje=False, miesiace=miesiace)
 
     def stan(_cfg, _conn, okres: str):
         return SimpleNamespace(
@@ -1123,7 +1124,6 @@ def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
             krok7=SimpleNamespace(status="Oczekuje"),
         )
 
-    monkeypatch.setattr(skrzynka.uslugi_kpir, "dane_zamkniec", dane_zamkniec)
     monkeypatch.setattr(skrzynka, "stan_ksiegi", wpisy)
     monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", stan)
 
@@ -1281,15 +1281,16 @@ def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, conn, tmp_p
         katalog_glowny=tmp_path,
         dane_surowe={**cfg.dane_surowe, "ksef": {"srodowisko_domyslne": "test"}},
     )
-    monkeypatch.setattr(
-        skrzynka.uslugi_diagnostyka,
-        "stan_sekretow",
-        lambda _cfg, _srodowisko: SimpleNamespace(
-            certyfikat_wygasa_tekst="2027-08-29",
-            certyfikat_srodowisko="test",
-            offline_wygasa_tekst="2026-09-01",
-        ),
+    stan = uslugi_diagnostyka.StanSekretow(
+        certyfikat_obecny=True,
+        certyfikat_srodowisko="test",
+        certyfikat_wygasa_tekst="2027-08-29",
+        certyfikat_dni_do_wygasniecia=365,
+        haslo_p12_zaszyfrowane=None,
+        haslo_p12_format="",
+        offline_wygasa_tekst="2026-09-01",
     )
+    monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", lambda _cfg, _srodowisko: stan)
 
     (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(cfg_ksef, conn, DZISIAJ)
 

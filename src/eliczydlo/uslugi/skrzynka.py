@@ -36,7 +36,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | źródło | funkcja | co wnosi |
 |---|---|---|
 | Rozliczenie miesiąca | `uslugi.rozliczenie.stan_miesiaca` | `problemy` (blokady zamknięcia i wysyłki, duplikaty, brakujące wpisy) i `braki_konfiguracji` (pola `config.toml` blokujące JPK) |
-| Zamknięcia | `uslugi.kpir.dane_zamkniec` + `stan_miesiaca` (KPiR) albo `ksiegi.model.okres_dla_daty` + `uslugi.ksiegi.dekrety_okresu` (księgi rachunkowe) | miesiące gotowe do zamknięcia albo do miękkiego domknięcia, a niezamknięte |
+| Zamknięcia | `kpir.stan.stan_ksiegi` (KPiR, miesiące z wpisami i flaga zamknięcia) albo `ksiegi.model.okres_dla_daty` + `uslugi.ksiegi.dekrety_okresu` (księgi rachunkowe) | miesiące gotowe do zamknięcia albo do miękkiego domknięcia, a niezamknięte |
 | Terminarz | `terminarz.model.najblizsze` z zestawem złożonym TUTAJ | nadchodzące terminy skarbowe TEGO podmiotu |
 | Dosyłki offline | zapytanie o `faktura_sprzedazy` ze `status='offline'` (kolumny `offline_przypadek`, `offline_przypadek_zakonczono`, migracja 0052 i 0053) | obowiązek dosyłki do KSeF: otwarty dla zadeklarowanej awarii i niedostępności bez daty zakończenia, po terminie dla przypadków z datą |
 | Zaległości | `uslugi.zaleglosci.zaleglosci` | wymagalne terminy zaliczki PIT i składki zdrowotnej bez pokrycia wpłatą; ZUA z umowy i ZWUA właściciela po terminie bez odnotowanego złożenia |

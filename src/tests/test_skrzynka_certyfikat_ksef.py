@@ -18,8 +18,25 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.uslugi import ksef as uslugi_ksef
+from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+
+
+def _stan_sekretow(
+    *, wygasa: str, offline: str = "", niesprawdzono: bool = False, srodowisko: str = "test"
+) -> uslugi_diagnostyka.StanSekretow:
+    """Prawdziwy stan sekretów. Atrapa bez pól (np. `niesprawdzono_w_procesie`) rozjeżdżała się z typem."""
+    return uslugi_diagnostyka.StanSekretow(
+        certyfikat_obecny=bool(wygasa),
+        certyfikat_srodowisko=srodowisko,
+        certyfikat_wygasa_tekst=wygasa,
+        certyfikat_dni_do_wygasniecia=None,
+        haslo_p12_zaszyfrowane=None,
+        haslo_p12_format="",
+        niesprawdzono_w_procesie=niesprawdzono,
+        offline_wygasa_tekst=offline,
+    )
 
 
 def _cfg() -> SimpleNamespace:
@@ -28,12 +45,7 @@ def _cfg() -> SimpleNamespace:
 
 def _podstaw_stan(monkeypatch, wygasa: str, *, niesprawdzono: bool = False) -> None:
     # `offline_wygasa_tekst` czyta `_pozycje_certyfikatu_ksef` zawsze, więc atrapa ma je mieć (pusta = brak certyfikatu offline).
-    stan = SimpleNamespace(
-        certyfikat_srodowisko="test",
-        certyfikat_wygasa_tekst=wygasa,
-        offline_wygasa_tekst="",
-        niesprawdzono_w_procesie=niesprawdzono,
-    )
+    stan = _stan_sekretow(wygasa=wygasa, offline="", niesprawdzono=niesprawdzono)
     monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
 
 
@@ -130,12 +142,7 @@ def test_certyfikat_ksef_po_wygasnieciu_zostaje_w_skrzynce(monkeypatch, tmp_path
 
 
 def _podstaw_stan_prod(monkeypatch, wygasa: str, offline_wygasa: str = "") -> None:
-    stan = SimpleNamespace(
-        certyfikat_srodowisko="prod",
-        certyfikat_wygasa_tekst=wygasa,
-        offline_wygasa_tekst=offline_wygasa,
-        niesprawdzono_w_procesie=False,
-    )
+    stan = _stan_sekretow(wygasa=wygasa, offline=offline_wygasa, niesprawdzono=False, srodowisko="prod")
     monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
 
 
@@ -210,12 +217,7 @@ def test_niesprawdzony_certyfikat_bierze_date_z_ostatniego_wpisu_dla_srodowiska(
 def test_zapis_stanu_certyfikatu_do_dziennika_czyta_ostatni_wpis(monkeypatch, conn):
     """Pobranie na workerze zapisuje datę ważności z pliku .p12 do dziennika; skrzynka web czyta ją stamtąd.
     Bez poprawki żadnego wpisu nie ma, więc odczyt zwraca None."""
-    stan = SimpleNamespace(
-        certyfikat_srodowisko="test",
-        certyfikat_wygasa_tekst="2027-04-20",
-        offline_wygasa_tekst="2027-05-01",
-        niesprawdzono_w_procesie=False,
-    )
+    stan = _stan_sekretow(wygasa="2027-04-20", offline="2027-05-01", niesprawdzono=False)
     monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
 
     skrzynka.uslugi_diagnostyka.zapisz_certyfikat_do_dziennika(conn, _cfg(), "test")
@@ -227,13 +229,8 @@ def test_zapis_stanu_certyfikatu_do_dziennika_czyta_ostatni_wpis(monkeypatch, co
     assert skrzynka.uslugi_diagnostyka.ostatni_zapis_certyfikatu(conn, "prod") is None
 
 
-def _stan_test(wygasa: str, offline: str = "") -> SimpleNamespace:
-    return SimpleNamespace(
-        certyfikat_srodowisko="test",
-        certyfikat_wygasa_tekst=wygasa,
-        offline_wygasa_tekst=offline,
-        niesprawdzono_w_procesie=False,
-    )
+def _stan_test(wygasa: str, offline: str = "") -> uslugi_diagnostyka.StanSekretow:
+    return _stan_sekretow(wygasa=wygasa, offline=offline)
 
 
 def test_zapis_certyfikatu_pisze_do_dziennika_tylko_gdy_data_sie_zmienila(monkeypatch, conn):
