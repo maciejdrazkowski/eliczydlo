@@ -273,6 +273,25 @@ def test_wiersze_kontrahentow_awaria_ma_date_ale_stan_niesprawdzony(conn):
     assert rachunek.data_sprawdzenia == "2026-08-20"
 
 
+def test_wiersze_kontrahentow_awaria_nie_zaslania_wczesniejszej_odmowy(conn):
+    """Odmowa z 10.01.2027 (`przypisany` 0), potem nieudane sprawdzenie z 11.01.2027 (`przypisany` NULL) dla tej samej
+    pary. Awaria nie jest odpowiedzią wykazu, więc najnowsza odpowiedź to odmowa: stan `poza_weryfikacja`, data
+    2027-01-10. Przed poprawką najnowszy wiersz (awaria) dawał stan `niesprawdzony` z datą 2027-01-11."""
+    kontrahenci_cache.zapisz(conn, nip=_NIP_A, nazwa="Dostawca sp. z o.o.", adres="ul. Testowa 1")
+    _zapisz_weryfikacje(
+        conn, nip=_NIP_A, rachunek=_RACHUNEK_A,
+        data_sprawdzenia="2027-01-10", przypisany=0,
+    )
+    _zapisz_weryfikacje(
+        conn, nip=_NIP_A, rachunek=_RACHUNEK_A,
+        data_sprawdzenia="2027-01-11", przypisany=None,
+    )
+
+    (wiersz,) = uslugi_kontrahenci.wiersze_kontrahentow(conn)
+    (rachunek,) = wiersz.rachunki
+    assert (rachunek.stan, rachunek.data_sprawdzenia) == ("poza_weryfikacja", "2027-01-10")
+
+
 def test_wiersze_kontrahentow_grupuje_wiele_rachunkow_jednego_kontrahenta(conn):
     kontrahenci_cache.zapisz(
         conn, nip=_NIP_A, nazwa="Dostawca sp. z o.o.", adres="ul. Testowa 1"
