@@ -135,12 +135,15 @@ def _remanenty(conn: sqlite3.Connection) -> None:
         )
 
 
-def _xml_korekty(tmp_path, nazwa: str, nr_ksef_oryginalu: str) -> str:
-    """XML korekty z `DaneFaKorygowanej`: program czyta z niego numer KSeF faktury, którą korekta koryguje."""
+def _xml_korekty(tmp_path, nazwa: str, nr_ksef_oryginalu: str, *, z_rodzajem_kor: bool = False) -> str:
+    """XML korekty z `DaneFaKorygowanej`: program czyta z niego numer KSeF faktury, którą korekta koryguje. Odczyt bierze
+    `DaneFaKorygowanej` tylko z korekty, czyli z `RodzajFaktury` KOR (jak prawdziwy XML z KSeF), więc `z_rodzajem_kor`
+    go dopisuje; bez niego plik nie wskazuje faktury pierwotnej."""
     sciezka = tmp_path / nazwa
+    rodzaj = "<RodzajFaktury>KOR</RodzajFaktury>" if z_rodzajem_kor else ""
     sciezka.write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        f'<Faktura xmlns="{_NS_MAIN}"><Fa>'
+        f'<Faktura xmlns="{_NS_MAIN}"><Fa>{rodzaj}'
         f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
         "</Fa></Faktura>",
         encoding="utf-8",
@@ -1214,13 +1217,15 @@ def _srodek_z_rejestrem(conn, cfg, kontekst, *, odliczenie: str = "pelne") -> in
     return zakup
 
 
-def _korekta_srodka(conn, tmp_path, *, nr_ksef: str, netto: str, vat: str, brutto: str) -> int:
+def _korekta_srodka(
+    conn, tmp_path, *, nr_ksef: str, netto: str, vat: str, brutto: str, z_rodzajem_kor: bool = False
+) -> int:
     """Korekta KSeF (KOR) do `ZAK-SRODEK-VAT`, przyjęta 28.12.2026."""
     korekta = _wstaw_fakture(
         conn, nr_ksef=nr_ksef, netto=netto, rodzaj_faktury="KOR",
         data_wystawienia="2026-12-28", data_przyjecia_ksef="2026-12-28T10:00:00+00:00",
         data_nadania="2026-12-28T10:00:00+00:00",
-        sciezka_xml=_xml_korekty(tmp_path, f"{nr_ksef}.xml", "ZAK-SRODEK-VAT"),
+        sciezka_xml=_xml_korekty(tmp_path, f"{nr_ksef}.xml", "ZAK-SRODEK-VAT", z_rodzajem_kor=z_rodzajem_kor),
     )
     conn.execute("UPDATE faktura_zakupu SET vat = ?, brutto = ? WHERE id = ?", (vat, brutto, korekta))
     conn.commit()
@@ -1723,6 +1728,7 @@ def test_wpis_czlowieka_przy_doplacie_ma_netto_w_kpir_po_tym_samym_kursie(conn_u
     korekty 4,5000. Koszt 100 x 4,3000 = 430,00 zł, a netto w złotych, kurs i tabela korekty idą tym samym kursem.
     Zapłata 100 EUR po 4,4000 (440,00 zł) daje różnicę kosztową +10,00 zł. Przed poprawką netto zostaje 450,00 zł i
     różnica wychodzi przychodem 10,00 zł."""
+    _remanenty(conn_uslugi)
     monkeypatch.setattr(
         "eliczydlo.kursy.nbp.pobierz",
         lambda waluta, dzien, *args, **kwargs: SimpleNamespace(
@@ -1790,27 +1796,65 @@ def test_wpis_czlowieka_ustepuje_oryginalowi_z_programu_i_zostawia_slad(conn_usl
     ).fetchone()[0] == 1
 
 
-def test_rozbieznosc_w_galezi_tylko_vat_jest_w_wyniku_i_w_dzienniku(conn_uslugi, cfg, kontekst, tmp_path):
-    """Oryginał `ZAK-EUR-PLUS` jest pominięty w KPiR, więc korekta +100 EUR zmienia tylko VAT w rejestrze, bez wpisu KPiR.
-    Wpis człowieka PIT 4,2000 i VAT 4,2500 różni się od programu (PIT 4,3000, VAT 4,3100). Wynik gałęzi tylko VAT niesie
-    to zdanie, a dziennik ma jeden wpis. Rejestr VAT dostaje kurs programu 4,3100, nie wpis 4,2500. Kwoty ręcznie:
-    VAT korekty 0,00, więc wiersz rejestru to tylko zmiana VAT z oryginału; kurs VAT 4,3100 daje netto 430,00 zł."""
-    _remanenty(conn_uslugi)
+def _zakup_eur_pominiety(conn: sqlite3.Connection, cfg, kontekst) -> int:
+    """Oryginał `ZAK-EUR-PLUS` w EUR: 100 EUR netto, 23 EUR VAT, kurs NBP 4,3000, kurs VAT 4,3100. Pomija go funkcja
+    programu przed księgowaniem, tak jak robi to człowiek w produkcji, zamiast ręcznego wpisu do tabeli."""
     zakup = _wstaw_fakture(
-        conn_uslugi, nr_ksef="ZAK-EUR-POM", netto="100.00",
+        conn, nr_ksef="ZAK-EUR-PLUS", netto="100.00",
         data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
     )
-    conn_uslugi.execute(
+    conn.execute(
         "UPDATE faktura_zakupu SET waluta = 'EUR', vat = '23.00', brutto = '123.00', netto_pln = '430.00', "
         "kurs_nbp = '4.3000', kurs_vat = '4.3100', tabela_nbp = '173/A/NBP/2026', "
         "data_wykonania = '2026-12-03', data_obowiazku = '2026-12-03' WHERE id = ?",
         (zakup,),
     )
-    conn_uslugi.commit()
-    # Oryginał pomija się funkcją programu przed księgowaniem, tak jak robi to człowiek. Ta sama ścieżka, którą
-    # idzie pominięcie w produkcji, zamiast ręcznego wpisu do tabeli.
-    uslugi_ksef.pomin_fakture_zakupu(cfg, conn_uslugi, zakup, powod="test: oryginal poza KPiR", kontekst=kontekst)
+    conn.commit()
+    uslugi_ksef.pomin_fakture_zakupu(cfg, conn, zakup, powod="test: oryginal poza KPiR", kontekst=kontekst)
+    return zakup
+
+
+def test_doplata_do_pominietego_oryginalu_odmawia_przed_zapisem(conn_uslugi, cfg, kontekst, tmp_path):
+    """Dopłata +100 EUR do oryginału `ZAK-EUR-PLUS` pominiętego w KPiR. Podwyżka weszłaby do kosztu po cichu, a program jej
+    nie zalicza, więc odmawia (`kpir.korekta_zwieksza_oryginal_nie_kosztem`) przed zapisem: nie ma wiersza KPiR ani wiersza
+    rejestru VAT korekty. Gałąź tylko VAT dotyczy korekty zmniejszającej, nie dopłaty."""
+    _remanenty(conn_uslugi)
+    _zakup_eur_pominiety(conn_uslugi, cfg, kontekst)
     korekta = _korekta_eur_plus(conn_uslugi, tmp_path, vat="0.00", brutto="100.00")
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="pozostale", kontekst=kontekst,
+        )
+    assert blad.value.kod == "kpir.korekta_zwieksza_oryginal_nie_kosztem"
+    assert conn_uslugi.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (korekta,)
+    ).fetchone()[0] == 0
+    assert conn_uslugi.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)
+    ).fetchone()[0] == 0
+
+
+def test_rozbieznosc_w_galezi_tylko_vat_jest_w_wyniku_i_w_dzienniku(conn_uslugi, cfg, kontekst):
+    """Oryginał `ZAK-EUR-PLUS` jest pominięty w KPiR. Korekta -100 EUR zmniejsza koszt, którego w KPiR nie było, więc
+    zmienia tylko VAT w rejestrze, bez wpisu KPiR. Wpis człowieka PIT 4,2000 i VAT 4,2500 różni się od programu
+    (PIT 4,3000, VAT 4,3100). Wynik gałęzi tylko VAT niesie to zdanie, a dziennik ma jeden wpis. Rejestr VAT dostaje kurs
+    programu 4,3100, nie wpis 4,2500. Ręcznie: VAT korekty 0,00 EUR, netto -100 x 4,3100 = -431,00 zł w rejestrze."""
+    _remanenty(conn_uslugi)
+    _zakup_eur_pominiety(conn_uslugi, cfg, kontekst)
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-EUR-MINUS", netto="-100.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2026-12-28T10:00:00+00:00",
+        data_nadania="2026-12-28T10:00:00+00:00",
+        sciezka_xml=_xml_korekty_kor_obok_bazy(conn_uslugi, "kor-eur-minus", "ZAK-EUR-PLUS"),
+    )
+    conn_uslugi.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', vat = '0.00', brutto = '-100.00', netto_pln = '-450.00', "
+        "kurs_nbp = '4.5000', tabela_nbp = '062/A/NBP/2026' WHERE id = ?",
+        (korekta,),
+    )
+    conn_uslugi.commit()
     uslugi_kursy.zapisz_kurs_oryginalu_korekty(
         conn_uslugi, korekta, kontekst=kontekst, kurs_pit=Decimal("4.2000"), tabela_pit="173/A/NBP/2026",
         kurs_vat=Decimal("4.2500"), tabela_vat="173/A/NBP/2026", data_kursu=date(2026, 12, 23),
@@ -2114,7 +2158,7 @@ def test_korekta_srodka_z_prawem_czesciowym_wchodzi_do_vat_oryginalu(conn_uslugi
     czyli 4 600,00 - 1 150,00 = 3 450,00 zł. Ta kwota daje korektę proporcji K_44 przy zmianie prawa o 0,1 w roku 5-letnim:
     0,1 x 3 450 / 5 = 69,00 zł. Przed poprawką VAT oryginału to 4 600,00 zł (korekta liczyła się jako osobny środek)."""
     zakup = _srodek_z_rejestrem(conn_uslugi, cfg, kontekst)
-    korekta = _korekta_srodka(conn_uslugi, tmp_path, nr_ksef="KOR-SRODEK-CZESC", netto="-5000.00", vat="-1150.00", brutto="-6150.00")
+    korekta = _korekta_srodka(conn_uslugi, tmp_path, nr_ksef="KOR-SRODEK-CZESC", netto="-5000.00", vat="-1150.00", brutto="-6150.00", z_rodzajem_kor=True)
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst,
     )
@@ -2129,7 +2173,7 @@ def test_minimum_wartosci_srodka_liczy_zaksiegowana_korekte(conn_uslugi, cfg, ko
     Przyjęcie za 14 999,00 zł odmawia, za 15 000,00 zł przechodzi. Przed poprawką minimum to 20 000,00 zł i 15 000,00 zł
     też odmawia (`kpir.wartosc_srodka_za_niska`)."""
     zakup = _srodek_z_rejestrem(conn_uslugi, cfg, kontekst)
-    korekta = _korekta_srodka(conn_uslugi, tmp_path, nr_ksef="KOR-SRODEK-MIN", netto="-5000.00", vat="-1150.00", brutto="-6150.00")
+    korekta = _korekta_srodka(conn_uslugi, tmp_path, nr_ksef="KOR-SRODEK-MIN", netto="-5000.00", vat="-1150.00", brutto="-6150.00", z_rodzajem_kor=True)
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst,
     )

@@ -679,6 +679,34 @@ def test_cofnieta_zaplata_przechodzi_lacze_tam_i_z_powrotem(uwaga):
     assert kodek.zakoduj(wynik)["k"] == "eliczydlo.uslugi.kontrahenci.CofnietaZaplata"
 
 
+@pytest.mark.parametrize("poprzedni", [False, True])
+def test_wynik_kursu_oryginalu_przechodzi_lacze_tam_i_z_powrotem(poprzedni):
+    """`zapisz_kurs_oryginalu_korekty` oddaje `WynikKursuOryginalu`: nowy `wpis` (typ `KursOryginaluWpisany`) i
+    `poprzedni`, który jest `None` przy pierwszym wpisie. Okno i strona zdalne czytają z niego zdanie o zastąpieniu,
+    więc typy pól muszą być w `_DANE`, a wartość wraca bez zmiany. Pole `poprzedni` jest opcjonalne, stąd dwa przypadki."""
+    from eliczydlo.rejestr_vat.model import KursOryginaluWpisany
+    from eliczydlo.uslugi.kursy import WynikKursuOryginalu
+
+    wpis = KursOryginaluWpisany(
+        kurs_pit="4.3000", tabela_pit="173/A/NBP/2026", kurs_vat="4.3100", tabela_vat="173/B/NBP/2026",
+        data_kursu="2026-12-23",
+    )
+    stary = KursOryginaluWpisany(
+        kurs_pit="4.2000", tabela_pit="172/A/NBP/2026", kurs_vat="4.2500", tabela_vat="172/B/NBP/2026",
+        data_kursu="2026-12-22",
+    )
+    wynik = WynikKursuOryginalu(wpis=wpis, poprzedni=stary if poprzedni else None)
+
+    odtworzony = _wokol(wynik)
+    assert _identyczne(wynik, odtworzony)
+    assert type(odtworzony) is WynikKursuOryginalu
+    assert type(odtworzony.wpis) is KursOryginaluWpisany
+    assert odtworzony.wpis == wpis
+    assert odtworzony.poprzedni == (stary if poprzedni else None)
+    assert odtworzony.zdanie_o_zastapieniu == wynik.zdanie_o_zastapieniu
+    assert kodek.zakoduj(wynik)["k"] == "eliczydlo.uslugi.kursy.WynikKursuOryginalu"
+
+
 def test_golden_ksztalt_wiadomosci_dla_znanego_wyniku():
     """Pierwszy kształt na drucie jest częścią umowy z serwerem: zmiana
     formatu ma czerwienić test, a nie rozjeżdżać dwie wersje programu."""
