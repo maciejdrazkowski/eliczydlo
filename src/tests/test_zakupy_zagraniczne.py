@@ -1776,16 +1776,20 @@ def test_cli_korekty_importu_uslug_zapisuje_note_i_koszt_800(cfg, tmp_path, caps
         baza.close()
 
 
-def test_zakup_w_zamknietym_miesiacu_mowi_ze_wpisu_nie_da_sie_wycofac(cfg, conn):
-    # Import 1000,00 zł netto z 8.09.2026 zaksięgowany, potem miesiąc 2026-09 zamknięty. Obowiązku nie da się przesunąć,
-    # więc zakup wchodzi, a opis VAT mówi, że wpisu zamkniętego miesiąca nie da się wycofać: zostaje korekta.
+def test_zakup_w_zamknietym_miesiacu_kpir_jest_odmawiany_bez_wierszy(cfg, conn):
+    # Wystawienie i obowiązek 8.09.2026, miesiąc KPiR 2026-09 zamknięty. Miesiąc KPiR to miesiąc wystawienia,
+    # więc bramka miesiąca odmawia przed wpisem KPiR, a zapis faktury w tej samej transakcji się cofa.
     oznacz_profil_vat(conn, status_vat="czynny")
     conn.execute(
         "INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir, wersja_regul) VALUES ('2026-09', 'test', 1)"
     )
     conn.commit()
 
-    wynik = _dodaj(cfg, conn, ("2026-09-08", "DA-ZAMK-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+    with pytest.raises(KpirError) as blad:
+        _dodaj(cfg, conn, ("2026-09-08", "DA-ZAMK-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
 
-    assert "zamkniętego miesiąca KPiR" in wynik.opis_vat
-    assert "nie da się wycofać" in wynik.opis_vat
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu WHERE numer_faktury = 'DA-ZAMK-1'").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == 0
