@@ -114,7 +114,7 @@ from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, KATEGORIE, PozycjaSkrzynki, Skrzynka, liczba_pozycji_czeka
 from eliczydlo.place.zasilki import WARUNEK_ART_22
-from eliczydlo.uslugi.zawieszenie import Zawieszenie
+from eliczydlo.uslugi.zawieszenie import Zawieszenie, zdanie_o_wspolnikach
 
 _POL_SKRZYNKA = "skrzynka_pracy"
 _POL_KALENDARZ = "skrzynka_kalendarz"
@@ -1229,6 +1229,11 @@ class EkranSkrzynka(QWidget):
         warunek = QLabel(WARUNEK_ART_22)
         warunek.setWordWrap(True)
         uklad.addWidget(warunek)
+        zdanie = zdanie_o_wspolnikach(self._cfg)
+        if zdanie is not None:
+            wspolnicy = QLabel(zdanie)
+            wspolnicy.setWordWrap(True)
+            uklad.addWidget(wspolnicy)
         formularz = QFormLayout()
         uklad.addLayout(formularz)
         self._zawieszenie_od = QLineEdit()

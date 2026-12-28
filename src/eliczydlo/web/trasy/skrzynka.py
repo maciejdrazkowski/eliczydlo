@@ -28,6 +28,7 @@ from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.place.zasilki import WARUNEK_ART_22
@@ -789,7 +790,9 @@ def zawieszenie_dodaj(
                 podstawa=podstawa,
                 urlopy_tekst=urlopy,
             )
-            return {"tekst": f"Zapisano zawieszenie od dnia {od.strip()}."}
+            tekst = f"Zapisano zawieszenie od dnia {od.strip()}."
+            zdanie = uslugi_zawieszenie.zdanie_o_wspolnikach(kon.cfg)
+            return {"tekst": tekst if zdanie is None else f"{tekst} {zdanie}"}
 
         wynik, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,

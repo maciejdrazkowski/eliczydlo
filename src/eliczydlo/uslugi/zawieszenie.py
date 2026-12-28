@@ -147,6 +147,18 @@ def _dodaj_miesiace(dzien: date, miesiace: int) -> date:
     return date(rok, miesiac, min(dzien.day, ostatni))
 
 
+def zdanie_o_wspolnikach(cfg: Konfiguracja) -> str | None:
+    """Zdanie przy zawieszeniu spółki cywilnej (CLI, okno, strona): skuteczne dopiero przy zawieszeniu przez wszystkich
+    wspólników (art. 22 ustawy Prawo przedsiębiorców). Program przyjmuje zawieszenie, a sprawdza je właściciel.
+    `None` dla pozostałych form."""
+    if cfg.forma_prawna != "sp_cywilna":
+        return None
+    return (
+        "Zawieszenie spółki cywilnej jest skuteczne dopiero, gdy zawiesi je każdy wspólnik (art. 22 ustawy Prawo "
+        "przedsiębiorców). Program przyjmuje zawieszenie; czy zawiesili wszyscy wspólnicy, sprawdza właściciel."
+    )
+
+
 def _wymagaj_rejestru(cfg: Konfiguracja) -> str:
     """Rejestr wpisu zawieszenia: KRS dla spółki, CEIDG dla jednoosobowej działalności.
     Forma z configu wybiera gałąź; nieznana forma odmawia tam, gdzie ją czyta

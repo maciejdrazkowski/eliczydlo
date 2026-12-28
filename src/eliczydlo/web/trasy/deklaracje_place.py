@@ -21,6 +21,7 @@ from starlette.datastructures import FormData
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
 from eliczydlo.klienci import polecenia
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import operacje
@@ -234,6 +235,8 @@ def _strona_deklaracji(request: Request, *, rok: str, adres_pesel: str = "") -> 
             "token_odnotuj": operacje.nowy_token(),
             "token_adres": operacje.nowy_token(),
             "adres_pesel": adres_pesel.strip(),
+            # Ukryte pole formularza zapisu: PESEL, dla którego adres został wczytany; pusty, gdy nic nie wczytano.
+            "adres_wczytany": adres_pesel.strip() if adres_stan else "",
             "adres_stan": adres_stan,
             "adres_blad": adres_blad,
             "token_wystaw": operacje.nowy_token(),
@@ -528,17 +531,24 @@ def _tekst_pola(formularz: FormData, nazwa: str) -> str | None:
     return wartosc if isinstance(wartosc, str) else None
 
 
+def _wczytany_pesel(tekst: str) -> str | None:
+    """PESEL z ukrytego pola `pesel_wczytany`; pusty tekst to adres niewczytany."""
+    return place_kartoteka.sprawdz_pesel(tekst) if tekst.strip() else None
+
+
 @router.post(f"{EKRAN.sciezka}/pit11/adres")
 def ustaw_adres_pit11(
     request: Request,
     formularz: FormData = Depends(_surowy_formularz),
     token_operacji: str = Form(""),
     pesel: str = Form(""),
+    pesel_wczytany: str = Form(""),
     miejscowosc: str = Form(""),
     kod_pocztowy: str = Form(""),
     kod_urzedu: str = Form(""),
 ) -> Response:
     # Pole nieobecne w żądaniu (None) zostaje z kartoteki; pole obecne i puste czyści zapisaną wartość.
+    # Osoba z zapisanym adresem zapisuje tylko po wczytaniu tego adresu (ukryte `pesel_wczytany` musi być jej PESEL-em).
     wojewodztwo = _tekst_pola(formularz, "wojewodztwo")
     powiat = _tekst_pola(formularz, "powiat")
     gmina = _tekst_pola(formularz, "gmina")
@@ -555,6 +565,17 @@ def ustaw_adres_pit11(
                 "kod urzędu": kod_urzedu,
             }
         )
+        zapisany = polecenia.adres_podatnika_stan(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: adres do PIT-11, stan przed zapisem"),
+            pesel_tekst=pesel,
+        )
+        if zapisany["miejscowosc"] and _wczytany_pesel(pesel_wczytany) != place_kartoteka.sprawdz_pesel(pesel):
+            raise NieprawidloweDaneError(
+                "Ta osoba ma już zapisany adres. Najpierw wczytaj go przyciskiem „Wczytaj”, potem popraw i zapisz.",
+                kod="place.adres",
+            )
         polecenia.ustaw_adres_pit11(
             kon.cfg,
             kon.conn,

@@ -553,7 +553,9 @@ def dodaj_zawieszenie(
             podstawa=podstawa,
             urlopy_tekst=urlopy,
         )
-        return f"Zapisano zawieszenie nr {nowy_id}."
+        tekst_zawieszenia = f"Zapisano zawieszenie nr {nowy_id}."
+        zdanie = uslugi_zawieszenie.zdanie_o_wspolnikach(kon.cfg)
+        return tekst_zawieszenia if zdanie is None else f"{tekst_zawieszenia} {zdanie}"
 
     return uruchom(
         request,

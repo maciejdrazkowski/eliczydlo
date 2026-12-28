@@ -74,7 +74,7 @@
   {{ tabela(kolumny_pit11, wiersze_pit11, "Brak osób z zatwierdzonymi wypłatami w tym roku.") }}
 
   <h3>Adres zamieszkania do PIT-11</h3>
-  <p class="przypis">Adres wczytuje się po PESEL-u osoby; pusty PESEL niczego nie czyta. Pole wyczyszczone na pusto usuwa zapisaną wartość, a pole zostawione wraca z zapisu.</p>
+  <p class="przypis">Adres wczytuje się po PESEL-u osoby; pusty PESEL niczego nie czyta. Osoba, która ma już adres, zapisuje go tylko po jego wczytaniu. Pole wyczyszczone na pusto usuwa zapisaną wartość, a pole zostawione wraca z zapisu.</p>
   {% if adres_blad %}<p class="komunikat komunikat-blad" role="alert">{{ adres_blad }}</p>{% endif %}
   <form method="post" action="/deklaracje-place/pit11/adres/wczytaj" class="formularz-akcji">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -84,6 +84,7 @@
   </form>
   {% set adres = adres_stan or {} %}
   {% call formularz("/deklaracje-place/pit11/adres", "wynik-pit11-adres", token_adres, "Zapisz adres") %}
+    <input type="hidden" name="pesel_wczytany" value="{{ adres_wczytany }}">
     {{ pole("pesel", "PESEL osoby", podpowiedz="11 cyfr", prefiks="adres-", wartosc=adres_pesel) }}
     {{ pole("miejscowosc", "Miejscowość", prefiks="adres-", wartosc=adres.get("miejscowosc", "")) }}
     {{ pole("kod_pocztowy", "Kod pocztowy", podpowiedz="00-000", prefiks="adres-", wartosc=adres.get("kod_pocztowy", "")) }}

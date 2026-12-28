@@ -4860,6 +4860,9 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
                 f"Zapisano zawieszenie nr {id_nowy} od {args.od} do "
                 f"{args.do or 'odwołania'}."
             )
+            zdanie = uslugi_zawieszenie.zdanie_o_wspolnikach(cfg)
+            if zdanie is not None:
+                print(zdanie)
         elif args.zawieszenie_polecenie == "usun":
             uslugi_zawieszenie.usun(
                 cfg, conn, _kontekst(cfg, f"podatki zawieszenie usun {args.id}"), args.id

@@ -329,7 +329,12 @@ def opis_kosztu_zakupu(
             f" Korekta z błędu rachunkowego {skutek}. Miesiąc {miesiac_kosztu} jest zamknięty, więc program "
             f"go nie zmienia. {dalej}"
         )
-    elif zeznanie_zlozone_za is not None and wynik.poprawa_pierwotnego is None:
+    elif (
+        zeznanie_zlozone_za is not None
+        and wynik.poprawa_pierwotnego is None
+        # Zerowa zmiana kosztu nie zmienia zeznania. Środek powyżej progu zmienia koszt odpisami, więc zdanie zostaje.
+        and (wynik.koszt_w_kpir != 0 or wynik.wartosc_powyzej_progu)
+    ):
         koszt += (
             f" Zeznanie PIT za {zeznanie_zlozone_za} jest złożone, potrzebna korekta zeznania "
             "(art. 81 § 1 Ordynacji podatkowej)."

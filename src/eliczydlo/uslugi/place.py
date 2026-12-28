@@ -9048,7 +9048,7 @@ def ustaw_adres_podatnika(
     """Adres zamieszkania i kod urzędu skarbowego osoby z kartoteki. Brak
     miejscowości, kodu pocztowego albo kodu urzędu to odmowa. Zapis idzie
     w jednej transakcji z dziennikiem; PESEL do dziennika nie trafia."""
-    osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
+    osoba = kartoteka.znajdz_osobe(conn, kartoteka.sprawdz_pesel(pesel))
     if osoba is None:
         raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
     osoba_id = osoba[0]

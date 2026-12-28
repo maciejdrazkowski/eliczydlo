@@ -809,7 +809,8 @@ def ustaw_najem_prywatny(
     Cecha dotyczy grupy: wpisu pierwotnego i jego korekt (`korygowany_id`). Wywołanie z numerem korekty
     ustala cechę całej grupy, o ile wpis pierwotny ją ma albo ustala się ją na nim (odmowa, gdy pierwotny
     nie ma cechy, a podano numer korekty). Zmieniają się tylko wiersze z NULL, zapisanej wartości nie
-    nadpisuje się. Odmawia, gdy w grupie nie ma NULL-a albo gdy któryś wiersz ma inną wartość niż podana.
+    nadpisuje się. Odmawia, gdy w grupie nie ma NULL-a, gdy wpis pierwotny ma cechę inną niż podana, a przy
+    braku cechy na wpisie pierwotnym, gdy któryś wiersz grupy ma inną wartość niż podana.
     Zmiana cechy zapisanego wpisu to sprawa księgi, nie edycji. Zwraca wpis po zapisie."""
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -844,7 +845,14 @@ def ustaw_najem_prywatny(
                 raise NieprawidloweDaneError(
                     f"Wpis nr {pierwotny.id} ma już ustaloną cechę najmu prywatnego.", kod="ryczalt.najem_ustalony"
                 )
-            if any(cecha is not None and cecha != int(najem_prywatny) for _, cecha in grupa):
+            # Cecha wpisu pierwotnego rozstrzyga o zgodności. Korekta z inną wartością obok NULL-a nie blokuje jego uzupełnienia.
+            if pierwotny.najem_prywatny is not None:
+                if pierwotny.najem_prywatny != najem_prywatny:
+                    raise NieprawidloweDaneError(
+                        f"Wpis nr {pierwotny.id} ma już cechę najmu prywatnego, a podano inną.",
+                        kod="ryczalt.najem_ustalony",
+                    )
+            elif any(cecha is not None and cecha != int(najem_prywatny) for _, cecha in grupa):
                 raise NieprawidloweDaneError(
                     f"Wpis nr {pierwotny.id} i jego korekty mają już cechę najmu prywatnego, a podano inną.",
                     kod="ryczalt.najem_ustalony",
