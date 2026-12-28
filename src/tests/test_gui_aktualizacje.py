@@ -315,6 +315,38 @@ def test_wynik_rzeczny_okno_ofiaruje_kopie_przed_aktualizacja(
     )
 
 
+def test_kopia_przed_aktualizacja_wypisuje_zrzut_skasowany_przez_retencje(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Kopia przed aktualizacją, po której retencja skasowała stary zrzut: okno informacyjne podaje jego nazwę,
+    tak jak CLI `aktualizacja kopia`. Retencję podmieniamy na jej wynik (jej warunki są w
+    `test_uslugi_backup_retencja.py`), więc test mierzy tylko komunikat. Przed poprawką komunikat nie zawierał nazwy."""
+    from eliczydlo.uslugi import backup as uslugi_backup
+
+    okno = _okno(qtbot, pomost_zadan, watek_gotowy)
+    wynik = WynikSprawdzenia(
+        lokalna=__version__,
+        najnowsza=_TAG_NOWSZA,
+        nazwa_wydania=f"eLiczydło {_TAG_NOWSZA}",
+        adres="https://github.com/maciejdrazkowski/eliczydlo/releases/tag/v9.9.9",
+        opublikowana="2026-12-04T09:09:05Z",
+        jest_nowa=True,
+        blad=None,
+    )
+    monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: self.buttons()[0])
+    monkeypatch.setattr(uslugi_backup, "usuniete_przez_retencje", lambda conn, command_id: ["stary-zrzut.db"])
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_AKTUALIZACJA_KOPIA):
+        okno._pokaz_wynik_aktualizacji(wynik, przy_starcie=False)
+    qtbot.waitUntil(
+        lambda: "Kopia przed aktualizacją zrobiona." in okno._naglowek.status.text(),
+        timeout=3000,
+    )
+
+    komunikaty = [w.tekst for w in zapadka_okien_bledu.statyczne if w.tytul == "Kopia przed aktualizacją"]
+    assert komunikaty and "stary-zrzut.db" in komunikaty[0]
+
+
 def test_wynik_rzeczny_zamkniecie_okna_nie_zleca_kopii(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
