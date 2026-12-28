@@ -1217,3 +1217,60 @@ def test_ulga_spoza_pit36l_odmawia_zeznania_bez_pliku(jdg, ulga):
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
     assert blad.value.kod == "podatki.pit36l_ulgi"
     assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml").exists()
+
+
+def test_kwartalna_zaliczka_za_marzec_po_koncu_lutego_wchodzi_do_naleznych_i_zaplaconych(conn):
+    """PIT-36L liniowy, zaliczki kwartalne, działalność kończy się 28.02.2026, więc marzec jest miesiącem 3 kwartału
+    po końcu (art. 44 ust. 3g i 3h ustawy o PIT). Ręcznie: przychód stycznia 20 000 zł, bez kosztów i bez składek
+    społecznych wpłaconych w tym teście. Podatek liniowy 19 % × 20 000 zł = 3 800 zł. Zaliczka za I kwartał (marzec)
+    3 800 zł, wpłacona 20.04.2026 (okres 2026-03). Oczekiwane: należne 3 800 zł, zapłacone 3 800 zł, dopłata 0 zł,
+    nadpłata 0 zł. Zawyżenie o marcową zaliczkę dałoby nadpłatę 3 800 zł, więc różnica zaliczek należnych i zapłaconych
+    rozstrzyga o błędzie."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        zaliczki_sposob="kwartalne",
+        wczesniejsza_dzialalnosc=False,
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-01",
+        data_zdarzenia=date(2026, 1, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura",
+        kwota_netto=Decimal("20000"),
+        nip_pracodawcow=[],
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("3800"),
+    )
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        rok=2026,
+        data_spisu=date(2026, 2, 28),
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({date(2026, 2, 28)}),
+        ze_spisu_zakonczenia=True,
+    )
+
+    dane = pit36l_roczny.wylicz(conn, 2026, od_dzialalnosci=date(2026, 1, 1), data_zakonczenia=date(2026, 2, 28))
+
+    assert dane.zaliczki_zaplacone_rocznie == Decimal("3800")
+    assert dane.zaliczki_nalezne_rocznie == Decimal("3800")
+    assert dane.kwota_do_doplaty == Decimal("0")
