@@ -730,9 +730,11 @@ def zaksieguj_fakture_zakupu(
         if row["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
             return None
 
-        korekta = row["zrodlo"] == "ksef" and row["rodzaj_faktury"] in RODZAJE_KOREKTY_ZAKUPU
+        korekta = (row["zrodlo"] == "ksef" and row["rodzaj_faktury"] in RODZAJE_KOREKTY_ZAKUPU) or (
+            row["zrodlo"] == "poza_ksef" and row["koryguje_faktura_zakupu_id"] is not None
+        )
         if korekta_bledu and not korekta:
-            raise ValueError("korekta_bledu dotyczy tylko korekty zakupu z KSeF (KOR, KOR_ZAL, KOR_ROZ)")
+            raise ValueError("korekta_bledu dotyczy tylko korekty zakupu: z KSeF (KOR, KOR_ZAL, KOR_ROZ) albo noty spoza KSeF")
         # Korekta ma wpis w roku miesiąca otrzymania, nie w roku wystawienia korekty.
         wymagaj_format_miesiaca(miesiac)
         rok = int(miesiac[:4]) if korekta else int(row["data_wystawienia"][:4])
