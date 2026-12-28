@@ -37,7 +37,7 @@ from eliczydlo.core import nip as nip_core
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
-from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import PlikWynikuError, porzuc_oczekujace, zapisz_wpis_z_plikiem
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.uslugi.okres_dzialalnosci import (
     koniec_jdg,
@@ -2387,8 +2387,8 @@ OSTRZEZENIE_PROFIL_NIE_STERUJE_SILNIKIEM = (
     "już osobny, własny wydruk — to inny dokument niż ten, o którym mowa "
     "tutaj); (2) roczne rozliczenie składki zdrowotnej liczy się dla roku w "
     "jednej formie, liniowym albo skali; rok z mieszanką form program "
-    "odmawia policzenia, zamiast zrobić to niewłaściwym wzorem. Ryczałt liczy "
-    "ekran Ryczałt, a nie ten profil. Zapisanie profilu "
+    "odmawia policzenia, zamiast zrobić to niewłaściwym wzorem. Ryczałt czyta "
+    "formę i wpłaty z tego profilu, a liczy go ekran Ryczałt. Zapisanie profilu "
     "nie jest też potwierdzeniem, że wybrana forma jest w ogóle skutecznie "
     "wybrana w urzędzie — to decyzja właściciela, nie ta kartoteka."
 )
@@ -5224,6 +5224,11 @@ def zeznanie_pit36l_xml(
             cfg, conn, rok, dzis, sciezka_pliku, cel_zlozenia, uzasadnienie
         )
     except BaseException as e:
+        # Złożony pierwotny plik zostaje na dysku z bajtami, które poszły do urzędu (jak PIT-28 w `ryczalt`).
+        if cel_zlozenia == 1 and zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_PIT36L, str(rok)):
+            raise
+        if not isinstance(e, PlikWynikuError):
+            porzuc_oczekujace(conn, sciezka_pliku)
         try:
             nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
         except OSError as blad_nazwy:
@@ -5446,6 +5451,11 @@ def zeznanie_pit36_xml(
             cfg, conn, rok, dzis, sciezka_pliku, cel_zlozenia, uzasadnienie
         )
     except BaseException as e:
+        # Złożony pierwotny plik zostaje na dysku z bajtami, które poszły do urzędu (jak PIT-28 w `ryczalt`).
+        if cel_zlozenia == 1 and zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_PIT36, str(rok)):
+            raise
+        if not isinstance(e, PlikWynikuError):
+            porzuc_oczekujace(conn, sciezka_pliku)
         try:
             nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
         except OSError as blad_nazwy:

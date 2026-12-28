@@ -29,7 +29,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
-from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import PlikWynikuError, porzuc_oczekujace, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
 from eliczydlo.kursy.nbp import przelicz_na_zlote
@@ -1762,6 +1762,8 @@ def zeznanie_pit28_xml(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int,
         if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_PIT28, str(rok)):
             # Złożony plik zostaje na dysku: nazwa `.nieaktualny` znaczyłaby, że już nie jest tym, który poszedł.
             raise
+        if not isinstance(e, PlikWynikuError):
+            porzuc_oczekujace(conn, sciezka_pliku)
         try:
             nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
         except OSError as blad_nazwy:
