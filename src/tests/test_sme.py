@@ -1744,6 +1744,34 @@ def test_nowy_numer_ex_nie_kasuje_historii(cfg, conn):
     assert uslugi_sme.zwolnienie(conn).numer_ex == "PL999999EX"
 
 
+def test_dziennik_rezygnacji_wskazuje_numer_ex_ktorego_dotyczy(cfg, conn):
+    """Dwa numery EX: pierwszy zamknięty rezygnacją z 10.05.2026, drugi (PL999999EX, DE od 1.07.2026) zamknięty
+    rezygnacją z 10.08.2026. Wpis dziennika ma identyfikator drugiego numeru, a nie stałą wartość pierwszego."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    uslugi_sme.rezygnuj_zwolnienie(
+        conn, panstwa=["DE", "CZ"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test")
+    )
+    polecenia.zapisz_zwolnienie_sme(
+        cfg,
+        conn,
+        numer_ex="PL999999EX",
+        panstwa_tekst="DE",
+        od_tekst="2026-07-01",
+        kontekst=kontekst_testowy("test"),
+    )
+
+    uslugi_sme.rezygnuj_zwolnienie(
+        conn, panstwa=["DE"], zlozono=date(2026, 8, 10), kontekst=kontekst_testowy("test")
+    )
+
+    encja_id = conn.execute(
+        "SELECT encja_id FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id DESC LIMIT 1",
+        ("zwolnienie_sme_rezygnacja",),
+    ).fetchone()[0]
+    assert encja_id == conn.execute("SELECT id FROM zwolnienie_sme WHERE numer_ex = ?", ("PL999999EX",)).fetchone()[0]
+    assert encja_id == 2
+
+
 def test_migracja_0432_zachowuje_numer_i_dwa_panstwa_z_rezygnacja(tmp_path):
     """Baza z numerem EX, DE zrezygnowanym 30.06.2026 i CZ czynnym, sprzed migracji 0432. Po niej nic nie znika:
     numer, daty i oba państwa są w nowych tabelach, a stary profil nie ma daty uprzedniego powiadomienia."""
