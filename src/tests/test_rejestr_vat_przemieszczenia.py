@@ -770,8 +770,9 @@ def test_call_off_termin_12_miesiecy_i_wdt_dnia_nastepnego(cfg_i_baza):
     # WDT z 11.01.2028 ma obowiązek 15.02.2028 (art. 20): JPK i VAT-UE za luty odmawiają, za styczeń jeszcze nie.
     with pytest.raises(NieprawidloweDaneError, match="2028-02"):
         dane.zbierz(conn, "2028-02")
+    # Odmowa VAT-UE jest przy generowaniu informacji, a odczyt stanu `zbierz` już jej nie zgłasza.
     with pytest.raises(NieprawidloweDaneError, match="2028-02"):
-        vat_dane.zbierz(conn, "2028-02")
+        uslugi_vat_ue.generuj(cfg, conn, "2028-02", "VAT-UE", kontekst=_kontekst())
     # Za styczeń ani JPK, ani VAT-UE nie odmawiają: nie ma tam żadnej dostawy, a zaległość siedzi w lutym.
     dane.zbierz(conn, "2028-01")
     assert vat_dane.zbierz(conn, "2028-01").pozycje == {}
