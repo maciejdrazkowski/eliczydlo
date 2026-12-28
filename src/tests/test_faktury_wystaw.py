@@ -1463,3 +1463,14 @@ def test_ostrzezenie_waluty_rachunku_bez_waluty_przy_fakturze_obcej_mowi_ze_prog
     assert ostrzezenie is not None
     assert "EUR" in ostrzezenie
     assert wystaw.ostrzezenie_waluty_rachunku(conn, "PLN") is None
+
+
+def test_ostrzezenie_przy_koncie_obcym_nie_zapowiada_wydruku_ktorego_wystawienie_nie_zrobi(conn):
+    """Rachunek domyślny w EUR przy fakturze w PLN: wystawienie odmawia, bo rachunek w walucie obcej innej niż faktura
+    nie wejdzie na wydruk. Ostrzeżenie więc nie może zapowiadać wydruku w EUR. Ma mówić, że wystawienie odmówi i trzeba
+    zmienić rachunek domyślny. Na starym kodzie zdanie brzmi „Na wydruku pojawi się rachunek w walucie EUR” i test pada."""
+    _ustaw_walute_rachunku_domyslnego(conn, "EUR")
+    ostrzezenie = wystaw.ostrzezenie_waluty_rachunku(conn, "PLN")
+    assert ostrzezenie is not None
+    assert "Na wydruku pojawi się" not in ostrzezenie
+    assert "odmówi" in ostrzezenie and "bank rachunek ustaw-domyslny" in ostrzezenie
