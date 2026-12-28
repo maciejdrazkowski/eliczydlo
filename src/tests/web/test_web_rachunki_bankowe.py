@@ -319,7 +319,7 @@ def test_rachunek_vat_zapisuje_flage_i_dziennik(klient, konto, csrf_sesji, ustaw
     rachunek_id = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy")[0][0]
     odp = klient.post(
         f"{URL}/vat",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "r", "rachunek_id": str(rachunek_id), "rachunek_vat": "1"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "r", "rachunek_id": str(rachunek_id), "rachunek_vat": "tak"},
     )
     assert odp.status_code == 200 and "rachunek VAT" in odp.text
     assert wiersze(ustawienia, "SELECT rachunek_vat FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [(1,)]
@@ -327,8 +327,48 @@ def test_rachunek_vat_zapisuje_flage_i_dziennik(klient, konto, csrf_sesji, ustaw
 
     ta_sama = klient.post(
         f"{URL}/vat",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "q", "rachunek_id": str(rachunek_id), "rachunek_vat": "1"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "q", "rachunek_id": str(rachunek_id), "rachunek_vat": "tak"},
     )
     assert "komunikat-blad" in ta_sama.text
     assert wiersze(ustawienia, "SELECT rachunek_vat FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [(1,)]
     assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_vat") == 1
+
+
+def test_rachunek_vat_bez_wyboru_odmawia_bez_zmiany(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Brak odpowiedzi tak/nie albo brak rachunku to odmowa przed usługą: flaga i dziennik zostają jak były.
+    Pusta odpowiedź nie jest cichym „nie”, bo pole nie ma wartości domyślnej."""
+    _dodaj(klient, csrf_sesji)
+    rachunek_id = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy")[0][0]
+    bez_odpowiedzi = klient.post(
+        f"{URL}/vat",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "s", "rachunek_id": str(rachunek_id)},
+    )
+    assert "komunikat-blad" in bez_odpowiedzi.text
+    assert "Uzupełnij" in bez_odpowiedzi.text
+    bez_rachunku = klient.post(
+        f"{URL}/vat",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "t", "rachunek_id": "", "rachunek_vat": "tak"},
+    )
+    assert "komunikat-blad" in bez_rachunku.text
+    assert wiersze(ustawienia, "SELECT rachunek_vat FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [(0,)]
+    assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_vat") == 0
+
+
+def test_rachunek_vat_nie_zdejmuje_flagi_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Odpowiedź „nie” na oznaczonym rachunku zdejmuje flagę. Dziennik dostaje drugi wpis, a odpowiedź mówi, że to
+    zwykły rachunek bieżący, bo rachunek nie jest wskazany we wniosku o przekazanie środków z rachunku VAT."""
+    _dodaj(klient, csrf_sesji)
+    rachunek_id = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy")[0][0]
+    klient.post(
+        f"{URL}/vat",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "u", "rachunek_id": str(rachunek_id), "rachunek_vat": "tak"},
+    )
+    assert wiersze(ustawienia, "SELECT rachunek_vat FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [(1,)]
+
+    zdjecie = klient.post(
+        f"{URL}/vat",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "v", "rachunek_id": str(rachunek_id), "rachunek_vat": "nie"},
+    )
+    assert zdjecie.status_code == 200 and "zwykły rachunek bieżący" in zdjecie.text
+    assert wiersze(ustawienia, "SELECT rachunek_vat FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [(0,)]
+    assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_vat") == 2
