@@ -173,7 +173,7 @@ def kontrahenci(request: Request) -> Response:
             data, przestarzaly = (
                 tekst_daty(k.data_statusu, dzisiaj)
                 if k.data_statusu is not None
-                else (("nie sprawdzano" if k.status_vat is None else "data nieznana"), False)
+                else (("nie sprawdzano" if k.status_vat is None else "data nieznana"), k.status_vat is not None)
             )
             widok_listy.append(
                 {

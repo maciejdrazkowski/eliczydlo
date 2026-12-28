@@ -87,6 +87,13 @@ class ModelKontrahenci(QAbstractTableModel):
             return None
         return _dni_temu(wiersz.data_statusu, date.today())
 
+    def _przestarzaly(self, wiersz: KontrahentLista) -> bool:
+        """Wpis do przeglądu: dawno sprawdzony, albo status bez daty sprawdzenia (sprzed historii)."""
+        if wiersz.data_statusu is None:
+            return wiersz.status_vat is not None
+        dni = self._dni_temu_wiersza(wiersz)
+        return dni is not None and dni > _PROG_PRZESTARZALY_DNI
+
     def _tekst_daty(self, wiersz: KontrahentLista) -> str:
         # Data to dzień sprawdzenia statusu w wykazie, nie data ręcznej edycji karty: bez sprawdzenia nie ma czego pokazać.
         if wiersz.data_statusu is None:
@@ -117,13 +124,16 @@ class ModelKontrahenci(QAbstractTableModel):
             return self._wartosc_komorki(wiersz, index.column())
 
         if rola == Qt.ItemDataRole.BackgroundRole and index.column() == _INDEKS_DATA:
-            dni = self._dni_temu_wiersza(wiersz)
-            if dni is not None and dni > _PROG_PRZESTARZALY_DNI:
+            if self._przestarzaly(wiersz):
                 return _KOLOR_PRZESTARZALY_TLO
 
         if rola == Qt.ItemDataRole.ToolTipRole and index.column() == _INDEKS_DATA:
-            dni = self._dni_temu_wiersza(wiersz)
-            if dni is not None and dni > _PROG_PRZESTARZALY_DNI:
+            if wiersz.data_statusu is None and wiersz.status_vat is not None:
+                return (
+                    "Nie wiadomo, kiedy sprawdzono status — wpis sprzed historii sprawdzeń. "
+                    "Sprawdź ponownie przed wystawieniem kolejnej faktury do tego kontrahenta."
+                )
+            if self._przestarzaly(wiersz):
                 return (
                     "Zweryfikowany dawno — biała lista jest wiążąca na dzień "
                     "TRANSAKCJI, nie na dzień tego zapisu. Sprawdź ponownie "
