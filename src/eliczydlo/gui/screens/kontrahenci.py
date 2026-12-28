@@ -672,7 +672,7 @@ class EkranKontrahenci(QWidget):
             self._wyczysc_pola_faktury()
             self._komunikat_kosztu()
         elif id_polecenia == _POL_ZAWIADOMIENIA:
-            self._ustaw_zawiadomienia_zaw_nr(wynik)  # type: ignore[arg-type]
+            self._ustaw_zawiadomienia_zaw_nr(wynik)
         elif id_polecenia == _POL_USUN_ZAW_NR:
             self._ustaw_zajety(False)
             QMessageBox.information(
@@ -1050,7 +1050,10 @@ class EkranKontrahenci(QWidget):
                 "Wpisz, dlaczego usuwasz zawiadomienie ZAW-NR; powód zostaje w dzienniku.",
             )
             return
-        numer = int(self._tabela_zaw_nr.item(wiersz, 0).text())
+        pozycja_numeru = self._tabela_zaw_nr.item(wiersz, 0)
+        if pozycja_numeru is None:
+            return
+        numer = int(pozycja_numeru.text())
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,

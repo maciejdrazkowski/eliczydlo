@@ -84,6 +84,10 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.kontrahenci", "faktura_do_zaplaty"): (
+        "pozycja jednej faktury z listy „Do zapłaty”, którą okno i strona biorą przy wyborze faktury: tylko odczyt; "
+        "CLI pokazuje całą listę przez `kontrahenci do-zaplaty`"
+    ),
     ("eliczydlo.uslugi.ordynacja", "podglad_pisma"): (
         "podgląd terminu pisma przed zapisem: tylko odczyt bez bazy i zapisu, pokazywany w oknie i na stronie"
     ),

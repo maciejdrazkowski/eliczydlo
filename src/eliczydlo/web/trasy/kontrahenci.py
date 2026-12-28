@@ -122,7 +122,9 @@ def _listy_zaplat(kon: KontekstEkranu, dzisiaj: date) -> dict[str, Any]:
             "data": z.data_zlozenia.isoformat(),
             "token": operacje.nowy_token(),
         }
-        for z in polecenia.pobierz_zawiadomienia_zaw_nr(kon.cfg, kon.conn)
+        for z in polecenia.pobierz_zawiadomienia_zaw_nr(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: zapisane zawiadomienia ZAW-NR")
+        )
     ]
     widok_zbiorcze: list[dict[str, str]] = []
     for p in do_zaplaty:

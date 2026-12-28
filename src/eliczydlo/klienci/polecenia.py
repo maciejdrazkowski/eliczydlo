@@ -3294,7 +3294,9 @@ def zapisz_zawiadomienie_zaw_nr(
     )
 
 
-def pobierz_zawiadomienia_zaw_nr(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[uslugi_kontrahenci.ZawiadomienieZawNr, ...]:
+def pobierz_zawiadomienia_zaw_nr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_kontrahenci.ZawiadomienieZawNr, ...]:
     """Ta sama funkcja usługowa co `kontrahenci zaw-nr-lista` w wierszu poleceń."""
     return uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
 
