@@ -811,6 +811,85 @@ def test_zdanie_sankcji_podaje_zaplate_w_walucie_rachunku(conn, tmp_path):
     assert "1159,20" in sankcja[0].tytul
 
 
+def _identyfikatory_mpp(conn, prefiks: str) -> list[str]:
+    return [p.identyfikator for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if p.identyfikator.startswith(prefiks)]
+
+
+def test_koszt_skorygowany_zdejmuje_karte_kosztu_a_sankcja_zostaje(conn, cfg, tmp_path):
+    """Czynny z pełnym odliczeniem, faktura 24 600,00 zł brutto (VAT 4 600,00 zł, netto 20 000,00 zł). Jedna zapłata
+    24 600,00 zł poza MPP daje kartę kosztu 20 000,00 zł (netto, bo VAT odliczony) i kartę sankcji 30 % z VAT:
+    4 600,00 zł x 30 % = 1 380,00 zł. Rozstrzygnięcie „koszt skorygowany” zdejmuje kartę kosztu, sankcja zostaje.
+    Przed zmianą nie było funkcji zapisu rozstrzygnięcia, więc test pada na jej braku."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-MPP-1", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+    assert _identyfikatory_mpp(conn, "zaplata-poza-mpp-koszt:") == [f"zaplata-poza-mpp-koszt:{pozycja}"]
+    assert _identyfikatory_mpp(conn, "zaplata-poza-mpp-sankcja:") == [f"zaplata-poza-mpp-sankcja:{pozycja}"]
+
+    dop.zapisz_rozstrzygniecie_mpp(conn, pozycja, faktura, rodzaj="koszt_skorygowany", data=date(2027, 1, 10))
+
+    assert _identyfikatory_mpp(conn, "zaplata-poza-mpp-koszt:") == []
+    sankcja = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if p.identyfikator.startswith("zaplata-poza-mpp-sankcja:")]
+    assert [p.identyfikator for p in sankcja] == [f"zaplata-poza-mpp-sankcja:{pozycja}"]
+    assert "1380,00" in sankcja[0].tytul
+
+
+def test_dostawca_rozliczyl_vat_zdejmuje_sankcje_wszystkich_platnosci_faktury(conn, cfg, tmp_path):
+    """Faktura 24 600,00 zł brutto (VAT 4 600,00 zł), dwie zapłaty po 12 300,00 zł poza MPP. Sankcja jest raz od faktury:
+    30 % z 4 600,00 zł = 1 380,00 zł. Każda zapłata to połowa brutto, więc karta kosztu to połowa netto 20 000,00 zł,
+    czyli 10 000,00 zł. Rozstrzygnięcie „dostawca rozliczył VAT” na jednej płatności zdejmuje sankcję całej faktury,
+    a obie karty kosztu zostają. Przed zmianą nie było funkcji zapisu, więc test pada na jej braku."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-MPP-2", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    p1 = _platnosc(conn, data="2027-01-05", kwota="-12300.00")
+    p2 = _platnosc(conn, data="2027-01-06", kwota="-12300.00")
+    _rozstrzygnij(conn, p1, faktura, zaplata_mpp=False)
+    _rozstrzygnij(conn, p2, faktura, zaplata_mpp=False)
+    assert _identyfikatory_mpp(conn, "zaplata-poza-mpp-sankcja:") == [f"zaplata-poza-mpp-sankcja:{p1}"]
+
+    dop.zapisz_rozstrzygniecie_mpp(conn, p1, faktura, rodzaj="dostawca_rozliczyl_vat", data=date(2027, 1, 10))
+
+    assert _identyfikatory_mpp(conn, "zaplata-poza-mpp-sankcja:") == []
+    assert _identyfikatory_mpp(conn, "zaplata-poza-mpp-koszt:") == [
+        f"zaplata-poza-mpp-koszt:{p1}",
+        f"zaplata-poza-mpp-koszt:{p2}",
+    ]
+
+
+def test_pominieta_platnosc_dalej_wchodzi_do_limitu_kosztu(conn, cfg, tmp_path):
+    """Faktura 24 600,00 zł brutto, trzy zapłaty po 12 300,00 zł poza MPP. Pierwsza dostaje „koszt skorygowany”, więc jej
+    karty kosztu nie ma. Druga wyłącza połowę netto: 10 000,00 zł. Trzecia nic nie wyłącza, bo pierwsza i druga razem
+    wyczerpują brutto (12 300 + 12 300 = 24 600 zł). Gdyby pominięta płatność nie liczyła się do sumy, trzecia dałaby
+    jeszcze 10 000,00 zł, czyli więcej niż koszt faktury."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-MPP-3", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    p1 = _platnosc(conn, data="2027-01-05", kwota="-12300.00")
+    p2 = _platnosc(conn, data="2027-01-06", kwota="-12300.00")
+    p3 = _platnosc(conn, data="2027-01-07", kwota="-12300.00")
+    for p in (p1, p2, p3):
+        _rozstrzygnij(conn, p, faktura, zaplata_mpp=False)
+    dop.zapisz_rozstrzygniecie_mpp(conn, p1, faktura, rodzaj="koszt_skorygowany", data=date(2027, 1, 10))
+
+    assert _identyfikatory_mpp(conn, "zaplata-poza-mpp-koszt:") == [f"zaplata-poza-mpp-koszt:{p2}"]
+
+
+def test_cofniecie_przypisania_zdejmuje_rozstrzygniecie_mpp(conn, cfg, tmp_path):
+    """Scena jak w teście koszt skorygowany. Cofnięcie przypisania zeruje znacznik MPP, więc rozstrzygnięcie musi zniknąć
+    w tej samej transakcji, inaczej zostałoby po płatności, która już nie ma faktury. Przed zmianą tabeli i funkcji
+    zapisu nie było, więc test pada wcześniej, na zapisie."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-MPP-4", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    pozycja = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+    dop.zapisz_rozstrzygniecie_mpp(conn, pozycja, faktura, rodzaj="koszt_skorygowany", data=date(2027, 1, 10))
+    assert conn.execute("SELECT COUNT(*) FROM mpp_rozstrzygniecie").fetchone()[0] == 1
+
+    dop.cofnij_przypisanie(conn, pozycja)
+
+    assert conn.execute("SELECT COUNT(*) FROM mpp_rozstrzygniecie").fetchone()[0] == 0
+
+
 def test_przydzialy_rozdzialu_poza_mpp_licza_sankcje_od_swojej_kwoty_raz_od_faktury(conn, tmp_path):
     """Dwie faktury z P_18A = 1 powyżej progu: 24 600,00 zł (VAT 4 600,00 zł) i 18 450,00 zł (VAT 3 450,00 zł).
     Jeden przelew 43 050,00 zł rozdzielony na obie, odpowiedź „nie”: każdy przydział ma `zaplata_mpp = 0`.
