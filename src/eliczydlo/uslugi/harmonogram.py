@@ -154,6 +154,18 @@ GODZINA_BACKUPU_DOMYSLNA = "03:00"
 OPERACJA_ZRZUTU = "backup_zrzut"
 
 
+def _opis_wyniku(kod: int) -> str:
+    """Opis kodu z pola „Last Result" Harmonogramu. 267009 i 267011 znaczą, że
+    zadanie dopiero czeka albo właśnie trwa, a nie że się nie udało."""
+    if kod == 0:
+        return "(sukces)"
+    if kod == 267009:
+        return "(zadanie właśnie trwa)"
+    if kod == 267011:
+        return "(jeszcze nie było uruchomione)"
+    return "(BŁĄD)"
+
+
 @dataclass(frozen=True)
 class StanAutomatu:
     """Co wiadomo o automatycznym pobieraniu faktur."""
@@ -286,8 +298,7 @@ class StanAutomatu:
         if self.ostatni_wynik_backupu is not None:
             linie.append(
                 f"Ostatni wynik zadania wg Harmonogramu: "
-                f"{self.ostatni_wynik_backupu}"
-                + (" (sukces)." if self.ostatni_wynik_backupu == 0 else " (BŁĄD).")
+                f"{self.ostatni_wynik_backupu} {_opis_wyniku(self.ostatni_wynik_backupu)}."
             )
 
         if self.ostatni_udany_backup is None:
@@ -347,8 +358,7 @@ class StanAutomatu:
         if self.ostatni_wynik_pulla is not None:
             linie.append(
                 f"Ostatni wynik zadania wg Harmonogramu: "
-                f"{self.ostatni_wynik_pulla}"
-                + (" (sukces)." if self.ostatni_wynik_pulla == 0 else " (BŁĄD).")
+                f"{self.ostatni_wynik_pulla} {_opis_wyniku(self.ostatni_wynik_pulla)}."
             )
 
         if self.ostatni_udany_pull is None:
