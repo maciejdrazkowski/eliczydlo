@@ -230,13 +230,16 @@ def migruj(conn: sqlite3.Connection, katalog: Path = MIGRACJE_DIR) -> list[str]:
                     raise BazaError(
                         f"Migracja {wersja} nie przeszła: {blad}. Zapisały się już migracje: "
                         f"{', '.join(nowo_zastosowane)}, więc baza nie jest w stanie sprzed przebiegu. "
-                        "CO ZROBIĆ: powrót do poprzedniej wersji programu wymaga zrzutu sprzed migracji "
-                        "z katalogu zrzutów; bez niego baza zostaje w tym stanie.",
+                        "CO ZROBIĆ: popraw dane i uruchom program ponownie. Powrót do poprzedniej wersji "
+                        "programu jest możliwy tylko ze zrzutem sprzed pierwszej próby tej aktualizacji, "
+                        "z katalogu z [backup] zrzuty_katalog_lokalny.",
                         kod="baza.migracja_czesciowa",
                     ) from blad
                 raise BazaError(
                     f"Migracja {wersja} nie przeszła: {blad}. Baza została wycofana i nie jest uszkodzona. "
-                    "CO ZROBIĆ: nie przywracaj kopii; popraw dane albo wróć do poprzedniej wersji programu.",
+                    "CO ZROBIĆ: nie przywracaj kopii; popraw dane. Powrót do poprzedniej wersji programu jest "
+                    "możliwy tylko ze zrzutem sprzed pierwszej próby tej aktualizacji, "
+                    "z katalogu z [backup] zrzuty_katalog_lokalny.",
                     kod="baza.migracja_nieudana",
                 ) from blad
             raise

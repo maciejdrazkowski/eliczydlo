@@ -432,7 +432,7 @@ def _sprawdz(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
         db.migruj(conn_swieza)
         swiezy_schemat: dict[str, Any] | None = schemat.zrzut_schematu(conn_swieza)
     except (sqlite3.Error, BazaError) as exc:
-        bledy.append(f"świeża baza nie migruje się od zera nowa wersją: {exc}")
+        bledy.append(f"świeża baza nie migruje się od zera nową wersją: {exc}")
         swiezy_schemat = None
     finally:
         conn_swieza.close()

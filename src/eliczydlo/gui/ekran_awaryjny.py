@@ -154,18 +154,32 @@ def _naglowek_startu(wyjatek: BaseException) -> str:
     return "Aplikacja nie może wystartować — baza danych jest niedostępna."
 
 
+def _uszkodzenie_w_lancuchu(wyjatek: BaseException) -> bool:
+    """Czy w łańcuchu przyczyn jest uszkodzenie bazy: `sqlite3.DatabaseError` poza `OperationalError`.
+
+    `OperationalError` to zablokowana albo pełna baza, nie uszkodzony plik. Łańcuch idzie do końca, bo
+    zrzut opakowuje błąd SQLite w `BackupError`, a ten ponownie w `BazaError`."""
+    biezacy: BaseException | None = wyjatek
+    while biezacy is not None:
+        if isinstance(biezacy, sqlite3.DatabaseError) and not isinstance(biezacy, sqlite3.OperationalError):
+            return True
+        biezacy = biezacy.__cause__
+    return False
+
+
 def _nie_przywracaj_kopii(wyjatek: BaseException) -> bool:
-    """Baza nowsza, zajęta albo nieudana migracja nie jest uszkodzona: kopia nadpisałaby
+    """Baza nowsza, zajęta, z nieudanym zrzutem albo nieudaną migracją nie jest uszkodzona: kopia nadpisałaby
     zdrowe dane. Brak pliku bazy (`baza.zniknieta`) to inna sytuacja: tam kopia ma sens.
 
-    Częściowa migracja zostawia kroki z powrotem przez zrzut, nie zakaz. Zrzut przed migracją, który
-    nie wyszedł przez uszkodzenie bazy, dostaje kroki odtworzenia: przyczynę szuka się w `__cause__`."""
+    Częściowa migracja daje kroki odtworzenia, bo zrzut sprzed przebiegu jest w katalogu zrzutów. Zrzut przed
+    migracją daje kroki tylko przy uszkodzeniu bazy w całym łańcuchu przyczyn; każdy inny powód to zakaz."""
     if isinstance(wyjatek, BazaError):
-        if wyjatek.kod in ("baza.zniknieta", "baza.migracja_czesciowa"):
+        if wyjatek.kod == "baza.zniknieta":
+            return False
+        if wyjatek.kod == "baza.migracja_czesciowa":
             return False
         if wyjatek.kod == "baza.zrzut_przed_migracja":
-            przyczyna = wyjatek.__cause__
-            return isinstance(przyczyna, sqlite3.OperationalError)
+            return not _uszkodzenie_w_lancuchu(wyjatek)
         return True
     return isinstance(wyjatek, sqlite3.OperationalError)
 
