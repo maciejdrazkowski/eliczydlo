@@ -498,8 +498,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_wplaty.clicked.connect(self._zaplac)
         self._przycisk_plik_wplaty.clicked.connect(self._wybierz_plik_wplaty)
         self._przycisk_zasilku.clicked.connect(self._dopisz_zasilek)
-        # Podstawa przejęta należy do jednej osoby i jednej niezdolności, więc po zmianie pracownika nie może zostać.
-        self._zasilek_umowa.currentIndexChanged.connect(lambda _indeks: self._zasilek_podstawa_przejeta.clear())
+        # Odpowiedzi zasiłku należą do jednej osoby i jednej niezdolności, więc po zmianie pracownika nie mogą zostać.
+        self._zasilek_umowa.currentIndexChanged.connect(lambda _indeks: self._wyczysc_pola_zasilku_osoby())
         self._przycisk_wniosku.clicked.connect(self._zloz_wniosek)
         self._przycisk_usun_nieobecnosc.clicked.connect(self._usun_nieobecnosc)
         self._tabela_nieobecnosci.selectionModel().selectionChanged.connect(self._odswiez_usuwanie)
@@ -513,6 +513,32 @@ class PanelDraRcaPlatnika(QGroupBox):
     def ustaw_okres(self, okres: str) -> None:
         """Miesiąc ekranu wchodzi do pola deklaracji. Nic nie czyta."""
         self._pole_okres.setText(okres)
+
+    def _wyczysc_pola_zasilku_osoby(self) -> None:
+        """Po zmianie pracownika kwoty i odpowiedzi poprzedniej osoby znikają. Nie woła się po udanym dopisaniu zasiłku:
+        data porodu musi zostać, bo `uslugi.place._sprawdz_wniosek_przy_311` odmawia zasiłku 311 po wniosku o wyrównanie."""
+        for pole in (
+            self._zasilek_podstawa_przejeta,
+            self._zasilek_czas_pracy,
+            self._zasilek_dni_czesci,
+            self._zasilek_wymiar,
+            self._zasilek_porod,
+            self._zasilek_wniosek30a,
+            self._zasilek_kwota_bezrobotny,
+        ):
+            pole.clear()
+        for wybor in (
+            self._zasilek_wariant,
+            self._zasilek_rodzaj,
+            self._zasilek_inni,
+            self._zasilek_dziecko,
+            self._zasilek_przypadek,
+            self._zasilek_bezrobotny,
+            self._zasilek_przyczyna,
+            self._zasilek_nie_wykorzystano,
+            self._zasilek_wyrownanie,
+        ):
+            wybor.setCurrentIndex(0)
 
     def wyczysc(self) -> None:
         """Stan jak tuż po zbudowaniu — też po przełączeniu podmiotu."""
