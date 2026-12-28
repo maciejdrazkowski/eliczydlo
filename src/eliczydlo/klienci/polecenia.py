@@ -4606,6 +4606,19 @@ def ustaw_podmiot_powiazany_kontrahenta(
     )
 
 
+def opis_wpisu_kasowego(cfg: Konfiguracja, conn: sqlite3.Connection, *, kpir_wpis_id: int) -> tuple[int, str]:
+    """Opis wpisu KPiR przed odpowiedzią o metodzie kasowej (okno): numer i tekst z Lp., datą, kontrahentem i kwotą,
+    to samo co zdanie po zapisie. Tylko odczyt: nic nie zapisuje, więc nie ma `kontekst`."""
+    wpis = conn.execute(
+        "SELECT data_zdarzenia, lp, kol5_id_podatkowy_kraj, kol11_razem_przychod FROM kpir_wpis WHERE id = ?",
+        (kpir_wpis_id,),
+    ).fetchone()
+    if wpis is None:
+        raise NieprawidloweDaneError(f"Nie ma wpisu KPiR nr {kpir_wpis_id}.")
+    data, lp, kontrahent, kwota = wpis
+    return kpir_wpis_id, f"wpis KPiR nr {kpir_wpis_id} (Lp. {lp}, {data}, kontrahent {kontrahent or ''}, przychód {kwota} zł)"
+
+
 def ustaw_wpis_kasowy_zawieszenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

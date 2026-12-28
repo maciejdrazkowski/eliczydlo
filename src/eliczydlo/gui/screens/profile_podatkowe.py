@@ -53,6 +53,7 @@ byłoby cichym rozjazdem między kartoteką a obliczeniami."""
 from __future__ import annotations
 
 from datetime import date
+from typing import cast
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
@@ -127,6 +128,7 @@ _POL_PRZYCHOD_ODCZYT = "profile_podatkowe_przychod_odczyt"
 _POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
 _POL_PODMIOT_POWIAZANY = "profile_podatkowe_podmiot_powiazany"
 _POL_WPIS_KASOWY = "profile_podatkowe_wpis_kasowy"
+_POL_WPIS_KASOWY_ODCZYT = "profile_podatkowe_wpis_kasowy_odczyt"
 
 _KOLUMNY = ("Bieżący", "Obowiązuje od", "Obowiązuje do", "Forma", "VAT", "JPK", "Urząd")
 _KOLUMNY_ZAWIESZEN = ("Nr", "Od", "Do", "Podstawa", "Metoda kasowa (art. 14c)")
@@ -791,6 +793,7 @@ class EkranProfilePodatkowe(QWidget):
             _POL_PRZYCHOD_ODCZYT,
             _POL_PODMIOT_POWIAZANY,
             _POL_WPIS_KASOWY,
+            _POL_WPIS_KASOWY_ODCZYT,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -901,6 +904,10 @@ class EkranProfilePodatkowe(QWidget):
                 f"Zapisano przychód wraz z należnym VAT: {kwota} zł (przy zwolnieniu z VAT bez VAT). "
                 "Do limitu małego podatnika liczy się większa z kwot: ta i ewidencja.",
             )
+        elif id_polecenia == _POL_WPIS_KASOWY_ODCZYT:
+            self._ustaw_zajety(False)
+            numer, opis = cast(tuple[int, str], wynik)
+            self._pytaj_o_wpis_kasowy(numer, opis)
         elif id_polecenia == _POL_PRZYCHOD_ODCZYT:
             self._ustaw_zajety(False)
             assert isinstance(wynik, str)
@@ -1266,8 +1273,7 @@ class EkranProfilePodatkowe(QWidget):
         )
 
     def _ustaw_wpis_kasowy(self) -> None:
-        # Odpowiedź o metodzie kasowej dla jednego wpisu KPiR w zawieszeniu (korekta albo faktura zaliczkowa,
-        # której seria nie mówi o metodzie). Ta sama funkcja co CLI `podatki zawieszenie wpis-kasowy` i strona.
+        # Najpierw numer wpisu, potem odczyt jego opisu z bazy, dopiero po nim pytanie tak/nie. Odczyt nic nie zapisuje.
         numer, ok = QInputDialog.getText(
             self,
             "Metoda kasowa wpisu KPiR",
@@ -1279,11 +1285,20 @@ class EkranProfilePodatkowe(QWidget):
             QMessageBox.warning(self, "Metoda kasowa wpisu KPiR", "Numer wpisu KPiR to liczba, np. 12.")
             return
         wpis = int(numer.strip())
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WPIS_KASOWY_ODCZYT,
+            polecenia.opis_wpisu_kasowego,
+            kpir_wpis_id=wpis,
+        )
+
+    def _pytaj_o_wpis_kasowy(self, numer: int, opis: str) -> None:
         pytanie = QMessageBox(self)
         pytanie.setWindowTitle("Metoda kasowa wpisu KPiR")
         pytanie.setText(
-            f"Czy wpis KPiR nr {wpis} (korekta albo faktura zaliczkowa w okresie zawieszenia) jest z metody "
-            "kasowej (art. 14c PIT)? Tak: zostaje w podstawie składki. Nie: wychodzi z podstawy."
+            f"Czy {opis} (korekta albo faktura zaliczkowa w okresie zawieszenia) jest z metody kasowej "
+            "(art. 14c PIT)? Tak: zostaje w podstawie składki. Nie: wychodzi z podstawy."
         )
         przycisk_tak = pytanie.addButton("Tak", QMessageBox.ButtonRole.YesRole)
         przycisk_nie = pytanie.addButton("Nie", QMessageBox.ButtonRole.NoRole)
@@ -1300,8 +1315,7 @@ class EkranProfilePodatkowe(QWidget):
             self._watek,
             _POL_WPIS_KASOWY,
             polecenia.ustaw_wpis_kasowy_zawieszenia,
-            opis=f"Zapisano metodę kasową wpisu KPiR nr {wpis}: {'tak' if wartosc else 'nie'}.",
-            kpir_wpis_id=wpis,
+            kpir_wpis_id=numer,
             kasowy=wartosc,
         )
 
