@@ -357,6 +357,11 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_artefakty_miesiaca",
         # Lista dat zdarzeń z numerami wpisów do wycofania: numer ma być ten sam, który widzi serwer.
         "zdarzenia_podmiotu_z_id",
+        # Sytuacje liczą zaległości (XML zakupów i faktur leżą na serwerze) i skrzynkę pracy
+        # (certyfikat KSeF w sekretach serwera); kopia laptopa tych plików i sekretów nie ma.
+        "pobierz_sytuacje",
+        "pobierz_karte_sytuacji",
+        "katalog_sytuacji",
         # Próba wysyłki leży w bazie serwera; w kopii okna mogłoby jej jeszcze nie być.
         "otwarte_proby_wysylki_jpk",
         # Skrzynka czyta certyfikat KSeF z katalogu sekretów serwera; kopia laptopa sekretów nie ma,
@@ -836,6 +841,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "sprawdz_vies_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "rozstrzygnij_probe_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wykonaj_ksef_pull": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    # Sprawdzenie identyfikatorów zbiorczych idzie zapytaniami do KSeF, więc klienta HTTP dokłada serwer.
+    "wykonaj_ksef_zbiorcze": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Dosyłka faktur offline: klienta KSeF dokłada serwer, tak jak przy wystawieniu; wysyłka jest nieodwracalna (lista niżej).
     "wykonaj_ksef_dosylke": OpisZapisu(dokladane_na_serwerze=("http",)),
     "ponow_wysylke_zapisanej": OpisZapisu(dokladane_na_serwerze=("http",)),
