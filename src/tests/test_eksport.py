@@ -226,3 +226,18 @@ def test_przerwany_eksport_dziennika_nie_zostawia_uciętego_pliku(conn, tmp_path
 
     assert sciezka.read_bytes() == b"stare\n"
     assert list(tmp_path.glob(".*.tmp")) == []
+
+
+def test_eksport_dziennika_pokazuje_czego_dotyczy_wpis(conn, tmp_path):
+    """Wpis z `encja_id` ma w eksporcie jego id i znaczniki: command_id, source, reason, entity_id.
+
+    Na starym kodzie SELECT nie zna tych kolumn, więc linia nie ma żadnego z tych kluczy."""
+    with transakcja(conn):
+        dziennik.zapisz(conn, operacja="test", encja="test_eksport", dane_po={"nr": 1}, encja_id=7)
+    sciezka = core_eksport.eksportuj_dziennik_zdarzen(conn, tmp_path / "dziennik-zdarzen.jsonl")
+
+    rekord = json.loads(sciezka.read_text(encoding="utf-8").splitlines()[-1])
+
+    assert rekord["encja_id"] == 7
+    for klucz in ("command_id", "source", "reason", "entity_id"):
+        assert klucz in rekord
