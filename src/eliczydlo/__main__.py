@@ -1605,6 +1605,7 @@ def _polecenie_ksiegi_dekret_lista(args: argparse.Namespace) -> int:
 
 
 def _polecenie_ksiegi_dekret_storno(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     cfg, conn = _otworz_baze(args)
@@ -1621,7 +1622,12 @@ def _polecenie_ksiegi_dekret_storno(args: argparse.Namespace) -> int:
         f"{args.dekret} (kwoty ujemne po tych samych stronach, obroty kont "
         "nie rosną)."
     )
-    zdanie = uslugi_ksiegi.zdanie_o_wplacie_po_stornie(conn, args.dekret)
+    zdanie = klienci_polecenia.zdanie_o_wplacie_po_stornie(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"ksiegi dekret storno {args.dekret}"),
+        dekret_id_tekst=str(args.dekret),
+    )
     if zdanie is not None:
         print(zdanie)
     _wypisz_eksport(eksport)

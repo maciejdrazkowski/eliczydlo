@@ -838,6 +838,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "uzupelnij_zrodlo_proporcji_vat"),
         (_MODUL_ADAPTERA, "uzupelnij_mk_zakupu_vat"),
         (_MODUL_ADAPTERA, "zdania_zakupow_bez_mk_vat"),
+        (_MODUL_ADAPTERA, "zdanie_o_wplacie_po_stornie"),
         # `korekty-vat dane-srodka` woła adapter wprost; odmowy rodzaju i roku są w usłudze, przed zapisem.
         (_MODUL_ADAPTERA, "zapisz_dane_srodka_vat"),
         (_MODUL_ADAPTERA, "zapisz_dane_srodka_nabycia_vat"),

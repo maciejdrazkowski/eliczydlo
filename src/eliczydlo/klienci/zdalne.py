@@ -313,6 +313,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
         # Czyta P_16 z XML zakupów, których plików może nie być na laptopie, więc idzie przez serwer.
         "zdania_zakupow_bez_mk_vat",
+        # Zdanie o wpłacie po stornie czyta wpłatę i dekret z bazy serwera; nic nie zapisuje.
+        "zdanie_o_wplacie_po_stornie",
         "stan_metody_jpk",
         "pobierz_dane_firmy",
         # Stan i wykaz przekształcenia oraz zestawienie ryczałtu od dochodów spółek czytają stan z serwera, nie z kopii okna, tak jak dane firmy.

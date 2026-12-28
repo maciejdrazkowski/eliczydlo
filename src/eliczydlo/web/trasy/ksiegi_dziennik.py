@@ -269,7 +269,12 @@ def storno(
             data_zaksiegowania_tekst=data_zaksiegowania_tekst,
             opis_storna=opis_storna,
         )
-        zdanie = polecenia.zdanie_o_wplacie_po_stornie(kon.cfg, kon.conn, dekret_id_tekst=dekret)
+        zdanie = polecenia.zdanie_o_wplacie_po_stornie(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: zdanie o wpłacie po stornie"),
+            dekret_id_tekst=dekret,
+        )
         komunikat = f"Storno zapisane jako dekret {storno_id}; kwoty dekretu zostały zdjęte z kont."
         return komunikat if zdanie is None else f"{komunikat} {zdanie}"
 

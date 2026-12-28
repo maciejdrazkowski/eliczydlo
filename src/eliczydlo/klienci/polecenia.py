@@ -11132,9 +11132,11 @@ def stornuj_dekret(
 
 
 def zdanie_o_wplacie_po_stornie(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, dekret_id_tekst: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dekret_id_tekst: str
 ) -> str | None:
-    """Zdanie o wpłacie, która zostaje w rejestrze po stornie jej dekretu, albo `None`; czyta to samo co CLI i okno."""
+    """Zdanie o wpłacie, która zostaje w rejestrze po stornie jej dekretu, albo `None`; czyta to samo co CLI i okno.
+
+    Odczyt bez zapisu. `kontekst` jest w sygnaturze, bo okno wysyła każdy adapter z `cfg`, `conn` i `kontekst`."""
     return uslugi_ksiegi.zdanie_o_wplacie_po_stornie(conn, _liczba_ksiegi(dekret_id_tekst, "dekret"))
 
 
