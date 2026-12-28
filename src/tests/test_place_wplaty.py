@@ -2516,7 +2516,7 @@ def test_nkup_miesiac_bez_skladek_platnika_nie_blokuje_reszty_dra(spolka, monkey
 
 
 def test_nkup_jedna_wplata_w_terminie_zdejmuje_oba_nkup_dra(spolka, monkeypatch):
-    """Wariant z recenzji: nkup dwóch miesięcy (2026-11 i 2026-12, jak w `test_nkup_dwoch_list_dra_ujmuje_kazdy_miesiac_osobno`)
+    """Nkup dwóch miesięcy (2026-11 i 2026-12, jak w `test_nkup_dwoch_list_dra_ujmuje_kazdy_miesiac_osobno`)
     ujęty 16.02.2027. Wpłata 5034,74 zł z 15.01.2027 (w terminie) wpisana później domyka należne, więc zdejmuje oba nkup:
     po 122880 gr każdy, razem 245760 gr. Składki w terminie wyłączają nkup (art. 15 ust. 4h CIT)."""
     cfg, conn = spolka
