@@ -147,6 +147,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wydruk_kontrolny_vat_ue",
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
         "kody_gtu_z_formularza",
+        # Czysta odmowa waluty obcej na księgach handlowych: bez bazy i bez zapisu, przed podsumowaniem.
+        "sprawdz_walute_faktury",
         # Czyste funkcje tekstu: odpowiedź JST albo GV i zdanie o zapisie znaczników z wyniku zapisu, bez bazy i bez zapisu.
         "opis_odpowiedzi",
         "opis_zapisu_znacznikow",

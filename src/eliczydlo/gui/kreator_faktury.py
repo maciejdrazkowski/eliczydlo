@@ -1141,6 +1141,8 @@ class KreatorFakturyDialog(QDialog):
 
         try:
             pozycje = self._zbierz_pozycje()
+            # Waluta obca na księgach handlowych odmawia przed sumami, tak jak na stronie.
+            polecenia.sprawdz_walute_faktury(self._cfg, self._pole_waluta.text())
             # Sprawdzenie nagłówka PRZED oknem potwierdzenia i przed
             # rezerwacją numeru (wynik niepotrzebny, liczy się odmowa).
             zbuduj_dane = self._przygotuj_dane(nip, pozycje)

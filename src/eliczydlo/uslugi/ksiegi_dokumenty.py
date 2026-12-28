@@ -1882,6 +1882,14 @@ def sprawdz_walute_ksiegowa(waluta: str) -> None:
         )
 
 
+def sprawdz_walute_dla_ksiag(cfg: Konfiguracja, waluta: str) -> None:
+    """Waluta faktury sprzedaży przed podsumowaniem: tylko tor ksiąg handlowych ma tę odmowę.
+    Pusta waluta to PLN. Okno, strona i CLI wołają tę funkcję przez tego samego adaptera, a warunek toru
+    zostaje tutaj, nie w adapterze."""
+    if prowadzi_ksiegi_handlowe(cfg):
+        sprawdz_walute_ksiegowa(waluta.strip().upper() or "PLN")
+
+
 def _zadekretuj_fakture(
     conn: sqlite3.Connection,
     *,

@@ -2386,6 +2386,11 @@ def pobierz_zalegle_terminy(
     return uslugi_kartoteka.zalegle_terminy(conn, do_dnia=do_dnia)
 
 
+def sprawdz_walute_faktury(cfg: Konfiguracja, waluta: str) -> None:
+    """Odmowa waluty obcej na księgach handlowych przed podsumowaniem. Okno, strona i CLI wołają tę samą usługę."""
+    uslugi_ksiegi_dokumenty.sprawdz_walute_dla_ksiag(cfg, waluta)
+
+
 def podsumuj_fakture_z_formularza(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2400,7 +2405,9 @@ def podsumuj_fakture_z_formularza(
     `Modal9aDialog`): sumy z `faktury.model.podsumuj_pozycje` (strona nie
     liczy) i sprawdzenie art. 9a (`core.stop_9a`). Walidacja formularza
     (`BladFormularzaFakturyError`) wychodzi tu, zanim cokolwiek trafi do
-    kolejki, a numer faktury nie jest rezerwowany."""
+    kolejki, a numer faktury nie jest rezerwowany. Waluta obca na księgach
+    handlowych odmawia pierwsza, zanim policzy kurs i sumy."""
+    sprawdz_walute_faktury(cfg, str(pola.get("waluta") or "PLN"))
     zbuduj_dane, pozycje_faktury = formularze_faktury.przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin
     )
