@@ -368,6 +368,7 @@ from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import formularz_faktury as uslugi_formularz
 from eliczydlo.podatki.wspolnicy import ZaliczkaWspolnika
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
+from eliczydlo.uslugi import sprzedaz_widok as uslugi_sprzedaz
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
 from eliczydlo.wyposazenie.model import Wyposazenie
 
@@ -539,6 +540,27 @@ def pobierz_fakture_sprzedazy(
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return uslugi_ksiegi_dokumenty.wiersz_z_brakami_w_ksiegach(cfg, conn, faktura_id)
     return uslugi_faktury.wiersz_z_brakami(cfg, conn, faktura_id)
+
+
+def pobierz_sprzedaz_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> uslugi_sprzedaz.SprzedazMiesiaca:
+    """Sprzedaż miesiąca dla okna i strony: ta sama usługa co `faktury miesiac`. Termin płatności idzie z XML,
+    więc odczyt stoi na serwerze. Dzień i środowisko biorą się z zegara i configu, nie z formularza."""
+    return uslugi_sprzedaz.sprzedaz_miesiaca(
+        cfg,
+        conn,
+        okres,
+        dzisiaj=uslugi_czynnosci.dzisiaj(),
+        srodowisko=cfg.ksef_srodowisko_domyslne,
+    )
+
+
+def pobierz_dane_zastepczej(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, *, kontekst: Kontekst
+) -> uslugi_sprzedaz.DaneZastepczej:
+    """Dane odrzuconej faktury do formularza zastępczej. Ta sama usługa co `faktury wystaw --zastepuje`."""
+    return uslugi_sprzedaz.dane_zastepczej(conn, faktura_id)
 
 
 def podsumowanie_ponowienia(

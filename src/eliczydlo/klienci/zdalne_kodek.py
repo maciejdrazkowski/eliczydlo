@@ -101,6 +101,10 @@ class OdmowaZdalnaError(RuntimeError):
 #: a `test_zdalne_kodek.py` czerwieni się, gdy typ z adnotacji adaptera
 #: nie jest na liście.
 _DANE: tuple[str, ...] = (
+    "eliczydlo.uslugi.sprzedaz_widok:SprzedazMiesiaca",
+    "eliczydlo.uslugi.sprzedaz_widok:WierszSprzedazy",
+    "eliczydlo.uslugi.sprzedaz_widok:Liczniki",
+    "eliczydlo.uslugi.sprzedaz_widok:DaneZastepczej",
     "eliczydlo.bank.dopasowanie:Kandydat",
     "eliczydlo.bank.dopasowanie:WierszDoPrzejrzenia",
     "eliczydlo.core.backup:CelBackupu",
