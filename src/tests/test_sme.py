@@ -1892,7 +1892,7 @@ def test_skrzynka_w_styczniu_pokazuje_przeterminowana_informacje_za_iii_kwartal_
     assert informacje[0].waga == "Wysoki"
 
 
-def test_skrzynka_w_styczniu_pokazuje_informacje_za_iv_kwartal_roku_poprzedniego(cfg, conn):
+def test_skrzynka_w_styczniu_pokazuje_cztery_kwartale_roku_poprzedniego_z_wagami(cfg, conn):
     """Dzisiaj 10.01.2027. Korzystano ze zwolnienia w każdym kwartale 2026: po 1 000,00 euro, razem 4 000,00 euro, limit
     nie przekroczony. Informacji nie złożono. Terminy: K1 30.04.2026, K2 31.07.2026, K3 31.10.2026 (po terminie, waga
     Wysoki), K4 31.01.2027 (jeszcze do złożenia, waga Średni). Stary filtr po roku zostawiał tylko K4."""
