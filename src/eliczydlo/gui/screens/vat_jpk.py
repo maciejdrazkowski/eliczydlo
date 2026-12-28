@@ -310,7 +310,7 @@ class _ModelRejestruSprzedaz(QAbstractTableModel):
             w.nr_kontrahenta or "",
             w.dowod_sprzedazy,
             w.data_wystawienia,
-            w.nr_ksef or "(OFF)",
+            w.nr_ksef or w.znacznik or "brak znacznika",
             _kwoty_wg_stawek(w.kwoty),
         )
         return mapowanie[index.column()]
@@ -352,7 +352,7 @@ class _ModelRejestruZakup(QAbstractTableModel):
             w.nr_dostawcy or "",
             w.dowod_zakupu,
             w.data_zakupu,
-            w.nr_ksef or "(OFF)",
+            w.nr_ksef or w.znacznik or "brak znacznika",
             _kwoty_wg_stawek(w.kwoty),
         )
         return mapowanie[index.column()]

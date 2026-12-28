@@ -1050,7 +1050,7 @@ def _terminy_bez_kwoty(
         p.termin for p in bez_kwoty_wplat if p.termin is not None
     }
     wynik: list[PozycjaBezKwoty] = []
-    for termin in uslugi_skrzynka.terminy_podmiotu(cfg, conn, na_dzien):
+    for termin in uslugi_skrzynka.terminy_podmiotu(cfg, conn, na_dzien, po_terminie=False):
         if termin.data > koniec_90 or termin.data in zajete_dni:
             continue
         przesuniecie = (
