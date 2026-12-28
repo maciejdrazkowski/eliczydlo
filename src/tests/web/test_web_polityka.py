@@ -204,6 +204,21 @@ def test_metoda_wyceny_z_formularza_jest_widoczna_w_wersji_polityki(
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ponowny_zapis_po_innym_wariancie_zostawia_pierwszy_wariant(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """A, B, A z jednym tokenem. Trzeci zapis to nowy zapis, a nie powtórka wyniku B, więc w bazie zostaje A.
+
+    Bez `ustawia_stan` trzeci zapis dostaje zapamiętany wynik pierwszego (ten sam klucz), a w bazie zostaje B."""
+    _zasiej_spolke(ustawienia, baza_ksiegowa)
+    for wariant in ("kalkulacyjny", "porownawczy", "kalkulacyjny"):
+        odp = _post(klient, csrf_sesji, token=TOKEN + "z", wariant_rzis=wariant)
+        assert odp.status_code == 200 and "Zapisano politykę rachunkowości nr" in odp.text
+    assert wiersze(
+        ustawienia, "SELECT wariant_rzis FROM polityka_rachunkowosci WHERE obowiazuje_od = '2027-01-01'"
+    ) == [("kalkulacyjny",)]
+    assert len(wiersze(ustawienia, POLITYKI)) == 2
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_konto_emerytalne_spoza_analityki_405_odmowa(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     _zasiej_spolke(ustawienia, baza_ksiegowa)
     odp = _post(klient, csrf_sesji, token=TOKEN + "k", konto_emerytalne="401.EMER")

@@ -140,6 +140,42 @@ def test_ustaw_walute_bez_waluty_zapisuje_wiersz_i_dziennik(klient, konto, csrf_
     assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_walute") == 2
 
 
+@pokrywa_mutacje("ustaw_rachunek_domyslny")
+def test_domyslny_ponowny_wybor_po_innym_rachunku_zostawia_pierwszy(klient, konto, csrf_sesji, ustawienia):
+    """A, B, A z jednym tokenem. Trzeci wybór to nowy zapis, a nie powtórka wyniku B, więc domyślny zostaje A.
+
+    Bez `ustawia_stan` trzeci wybór dostaje zapamiętany wynik pierwszego, a w bazie zostaje B."""
+    _dodaj(klient, csrf_sesji, domyslny="1")
+    _dodaj(klient, csrf_sesji, iban=IBAN_2, token=TOKEN + "2")
+    pierwszy = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy WHERE iban = ?", (IBAN_1,))[0][0]
+    drugi = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy WHERE iban = ?", (IBAN_2,))[0][0]
+    for rachunek in (drugi, pierwszy, drugi):
+        odp = klient.post(
+            f"{URL}/domyslny",
+            data={"csrf": csrf_sesji, "token_operacji": TOKEN + "d", "rachunek_id": str(rachunek)},
+        )
+        assert odp.status_code == 200 and "KOLEJNEJ" in odp.text, odp.text
+    assert wiersze(ustawienia, RACHUNKI) == [(IBAN_1, "wlasny", 1, 0, "PLN"), (IBAN_2, "wlasny", 1, 1, "PLN")]
+
+
+@pokrywa_mutacje("ustaw_walute_rachunku")
+def test_waluta_ponowny_zapis_po_innej_walucie_zostawia_pierwsza(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """A, B, A z jednym tokenem. Rachunek bez pozycji i wyciągu przyjmuje każdą walutę, więc trzeci zapis zostawia A.
+
+    Bez `ustawia_stan` trzeci zapis dostaje zapamiętany wynik pierwszego, a w bazie zostaje B."""
+    _dodaj(klient, csrf_sesji)
+    baza_ksiegowa.execute("UPDATE rachunek_bankowy SET waluta = NULL")
+    baza_ksiegowa.commit()
+    rachunek_id = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy")[0][0]
+    for waluta in ("EUR", "PLN", "EUR"):
+        odp = klient.post(
+            f"{URL}/waluta",
+            data={"csrf": csrf_sesji, "token_operacji": TOKEN + "w", "rachunek_id": str(rachunek_id), "waluta": waluta},
+        )
+        assert odp.status_code == 200 and f"waluta {waluta}" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT waluta FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [("EUR",)]
+
+
 def test_domyslny_rachunek_bez_waluty_pokazuje_ustaw_walute(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     """Jedyny rachunek, z zasiania z wyciągów bez waluty, jest domyślny. Formularz waluty ma być na stronie, bo
     rachunek nadal nie ma waluty, a dopasowanie przelewów odmawia bez niej. Ukryty warunek `do_domyslnego` (lista
