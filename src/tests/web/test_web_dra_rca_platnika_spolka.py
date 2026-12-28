@@ -77,13 +77,17 @@ def test_spolka_widzi_wymog_i_przyciski_na_ekranie_dra_rca(klient, csrf_sesji, u
     assert 'action="/dra-rca-platnika/wplata"' in odp.text
 
 
+@pokrywa_mutacje("podglad_dra_rca_kedu")
 def test_podglad_platnika_bez_pliku_z_osobami(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _przygotuj(ustawienia, baza_ksiegowa)
+    katalog = _plik(ustawienia.cfg).parent
+    przed = {p.name: p.read_bytes() for p in katalog.iterdir()} if katalog.exists() else {}
 
     odp = _post(klient, csrf_sesji, "/dra-rca-platnika/podglad", okres=OKRES)
 
     assert odp.status_code == 200, odp.text
     assert "Podgląd: pliku jeszcze nie zapisano." in tekst_strony(odp)
+    assert ({p.name: p.read_bytes() for p in katalog.iterdir()} if katalog.exists() else {}) == przed
     assert not _plik(ustawienia.cfg).exists()
 
 

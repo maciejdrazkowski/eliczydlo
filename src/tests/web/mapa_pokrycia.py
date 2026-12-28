@@ -486,6 +486,7 @@ MAPA: dict[str, Wpis] = {
     # odnotowanie, wpłata składek płatnika (E3c), nkup spółki. Testy w
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
     "zapisz_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
+    "podglad_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     "odnotuj_zlozenie_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     # Potwierdzenie braku wypłat w miesiącu DRA: ten sam panel, co plik DRA płatnika.
     "potwierdz_brak_wyplat_zus": Wpis("dra_rca_platnika", "5c"),

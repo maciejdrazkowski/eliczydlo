@@ -604,6 +604,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zgloszenie_zus",
     "zapisz_dra_kedu",
     "zapisz_dra_rca_kedu",
+    # Podgląd płatnika woła `dra_rca_kedu_platnika(zapisz=False)`, a klasyfikator widzi tam zapis (`_zapisz_atomowo`
+    # pod warunkiem), więc idzie na serwer jak zapis.
+    "podglad_dra_rca_kedu",
     "zapisz_informacje_pit11",
     "zapisz_jpk_ewp",
     "zapisz_ekwiwalent_urlopu_listy",
