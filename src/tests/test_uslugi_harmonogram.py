@@ -127,6 +127,21 @@ def test_swiezy_pull_bez_zadania_w_systemie_nie_jest_automatem(conn):
     assert "same się nie powtórzą" in stan.komunikat
 
 
+def test_nieznany_stan_zadania_nie_dopisuje_ze_pobrania_sie_nie_powtorza(conn):
+    """Schtasks nie odpowiedział (`None`), wczorajszy pobór się udał, a dzisiejszy start nie ma końca. Program nie wie,
+    czy zadanie działa, więc zdania „same się nie powtórzą” nie wolno dopisać: to ocena, której program nie zna.
+    Ręcznie: koniec poboru 26.08.2026, start 27.08.2026 o 07:00 UTC, czyli dwie godziny przed `_TERAZ`, bez końca.
+    Kod sprzed poprawki dopisuje zdanie, bo dni bez pobrania (1) mieszczą się w progu."""
+    _zdarzenie(conn, "ksef_pull_koniec", _TERAZ - timedelta(days=1))
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(hours=2))
+
+    stan = _stan(conn, zadanie=None)
+
+    assert stan.w_porzadku is False
+    assert stan.przerwany is True
+    assert "same się nie powtórzą" not in stan.komunikat
+
+
 def test_nie_wiem_to_nie_to_samo_co_nie_ma(conn):
     """Brak `schtasks` (inny system, okrojony obraz Windows) nie może
     udawać odpowiedzi „zadania nie ma" — pierwsze wymaga sprawdzenia
