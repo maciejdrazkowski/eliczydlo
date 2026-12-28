@@ -438,14 +438,23 @@ def _policz_pozycja_reguly(na_dzien: date, *, sprawdzono_tekst: str) -> PozycjaD
 
 
 def _policz_pozycja_dysk(cfg: Konfiguracja, *, sprawdzono_tekst: str) -> PozycjaDiagnostyki:
-    uzycie = shutil.disk_usage(cfg.sciezka("baza_danych").parent)
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    uzycie = shutil.disk_usage(sciezka_bazy.parent)
     wolne_gb = uzycie.free / (1024**3)
     razem_gb = uzycie.total / (1024**3)
     procent_wolne = 100.0 * uzycie.free / uzycie.total if uzycie.total else 0.0
+    # Zapas na zapis i kopię: co najmniej 1 GiB, a przy dużej bazie dwa jej rozmiary.
+    prog = 1024**3
+    if sciezka_bazy.exists():
+        prog = max(prog, 2 * sciezka_bazy.stat().st_size)
+    szczegoly = f"Wolne: {wolne_gb:.1f} GB z {razem_gb:.1f} GB ({procent_wolne:.0f}%)."
+    malo_miejsca = uzycie.free < prog
+    if malo_miejsca:
+        szczegoly += " Zwolnij miejsce: zapis i kopia mogą się nie udać."
     return PozycjaDiagnostyki(
         obszar="Dysk",
-        status="ok",
-        szczegoly=f"Wolne: {wolne_gb:.1f} GB z {razem_gb:.1f} GB ({procent_wolne:.0f}%).",
+        status="uwaga" if malo_miejsca else "ok",
+        szczegoly=szczegoly,
         sprawdzono_tekst=sprawdzono_tekst,
     )
 
