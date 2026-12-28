@@ -635,6 +635,31 @@ def test_faktura_koncowa_bez_decyzji_o_zaliczkach_odmawia_przed_dekretem(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 
+def test_faktura_koncowa_w_walucie_bez_zaliczki_mowi_ze_zaliczki_w_walucie_nie_zadzialaja(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura końcowa 500,00 zł netto w EUR (615,00 zł brutto po kursie 4,3100) bez `--zaliczka` i bez decyzji.
+    Zdanie odmowy ma mówić, że `--zaliczka` nie zadziała, gdy zaliczka też jest w walucie, i że koszt po
+    `--nie-rozlicza-zaliczek` przenosi się ręcznie. Samo polecenie `--zaliczka` nie prowadzi tu do dekretu.
+    Oczekiwane: `ksiegi.roz_bez_decyzji_o_zaliczkach`, zero dekretów. Bez poprawki zdanie o walucie nie występuje."""
+    cfg, conn = spolka
+    roz_id = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-ROZ-EUR", numer="ROZ 2/2027", netto="500.00", vat="115.00", brutto="615.00", waluta="EUR"
+    )
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'ROZ' WHERE id = ?", (roz_id,))
+    conn.commit()
+    _zapisz_kurs_faktury(conn, roz_id, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027")
+
+    with pytest.raises(KsiegiError) as blad:
+        _dekret_zakupu(cfg, conn, roz_id, odliczenie="pelne", proporcja=None)
+
+    assert blad.value.kod == "ksiegi.roz_bez_decyzji_o_zaliczkach"
+    assert "walucie obcej" in str(blad.value)
+    assert "ksiegi.zaliczka_waluta_obca_nieobslugiwana" in str(blad.value)
+    assert "na koszt ręcznym dekretem" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
 def test_faktura_koncowa_zerowa_rozlicza_zaliczke_a_storno_przywraca_koszt(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

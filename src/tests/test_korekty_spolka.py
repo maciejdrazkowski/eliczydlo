@@ -2015,6 +2015,7 @@ def test_zwrot_zaliczki_z_decyzja_banku_podatku_rozstrzyga_pozycje_i_odmawia_tyl
                 cfg, conn, kontekst=kontekst_testowy("zwrot zaliczki po decyzji"), pozycja_id=pozycja_id, faktura_id=faktura_id
             )
         assert blad.value.kod == "ksiegi.pozycja_uzyta"
+        assert "bank propozycje cofnij --pozycja" in str(blad.value)
         assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
         assert conn.execute("SELECT COUNT(*) FROM zaliczka_ruch_wyciagu").fetchone()[0] == 0
     else:
