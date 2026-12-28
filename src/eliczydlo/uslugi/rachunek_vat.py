@@ -218,7 +218,8 @@ def zapisz_postanowienie(
     kwota_przekazana: str | None = None,
 ) -> None:
     """Zapisuje postanowienie naczelnika albo decyzję odmowną z dokumentu. `zgoda` wymaga kwoty z
-    postanowienia (art. 108b ust. 3), nie większej niż wnioskowana; odmowa nie ma kwoty."""
+    postanowienia (art. 108b ust. 3), nie większej niż wnioskowana; odmowa nie ma kwoty. Data nie może być wcześniejsza
+    niż złożenie wniosku, chyba że złożenie leży w przyszłości (wniosek sprzed poprawki): wtedy wolno każda data do dziś."""
     wiersz = conn.execute(
         "SELECT kwota, data_zlozenia, wynik FROM wniosek_rachunek_vat WHERE id = ?", (wniosek_id,)
     ).fetchone()
@@ -233,14 +234,16 @@ def zapisz_postanowienie(
         raise NieprawidloweDaneError(
             "Wynik: zgoda (postanowienie z kwotą) albo odmowa (decyzja).", kod="rachunek_vat.wynik"
         )
+    dzis = _dzis()
     data_dec = _data(data_postanowienia, "data postanowienia")
-    if data_dec > _dzis():
+    if data_dec > dzis:
         raise NieprawidloweDaneError(
             f"Data postanowienia {data_dec.isoformat()} jest z przyszłości.", kod="rachunek_vat.data"
         )
-    # Wniosek złożony z datą z przyszłości (sprzed poprawki, np. z literówką w roku) nie blokuje postanowienia do tej daty:
-    # dolną granicą jest wcześniejsza z dat, złożenie albo dziś.
-    if data_dec < min(date.fromisoformat(data_zlozenia_tekst), _dzis()):
+    # Dolna granica to data złożenia, o ile nie leży w przyszłości. Wniosek z datą z przyszłości (sprzed poprawki,
+    # np. z literówką w roku) przyjmuje każdą datę postanowienia do dziś.
+    data_zlozenia = date.fromisoformat(data_zlozenia_tekst)
+    if data_zlozenia <= dzis and data_dec < data_zlozenia:
         raise NieprawidloweDaneError(
             "Postanowienie nie może być wcześniejsze niż złożenie wniosku.", kod="rachunek_vat.data"
         )
