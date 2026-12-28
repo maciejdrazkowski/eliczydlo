@@ -808,9 +808,9 @@ def test_zapis_w_kolejce_za_zadaniem_przeladowuje_okno_z_nowym_adresem(
 
     pomost_zadan.sledz(przelacznik.watek)
     nowy_ekran = nowe_okno._ekran_centrum_ustawienia_firmy
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
-        nowy_ekran.odswiez()
-    assert nowy_ekran._pola["firma.adres"].text() == "ul. Testowa 1, 00-001 Warszawa"
+    nowy_ekran.odswiez()
+    # Czekam na wartość pola, a nie na sygnał: nowe okno ma własne odczyty w kolejce, więc pierwszy wynik nie jest mój.
+    qtbot.waitUntil(lambda: nowy_ekran._pola["firma.adres"].text() == "ul. Testowa 1, 00-001 Warszawa", timeout=10000)
 
 
 def test_przeladuj_config_przy_zlym_pliku_odmawia_i_zostawia_okno(qtbot, przelacznik_na_a):
