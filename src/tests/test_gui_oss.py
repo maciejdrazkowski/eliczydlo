@@ -267,6 +267,35 @@ def test_kwota_spoza_faktur_odmowa_wraca_na_ekran(qtbot, watek_oss, pomost_zadan
     assert ekran._przycisk_kwota_spoza.isEnabled(), "odmowa nie może zostawić ekranu zajętego"
 
 
+def test_kwota_spoza_faktur_cofniecie_w_oknie(qtbot, watek_oss, pomost_zadan, monkeypatch):
+    from datetime import UTC, datetime
+
+    from eliczydlo.gui.screens.oss import _POL_KWOTA_USUN
+
+    cfg, watek, sciezka_bazy = watek_oss
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 31, 10, 0, tzinfo=UTC))
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute("INSERT INTO oss_kwota_spoza_faktur (rok, do_dnia, kwota) VALUES (2027, '2027-02-28', '41000.00')")
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._rok_kwoty.setText("2027")
+    ekran._do_dnia_kwoty.setText("2027-02-28")
+    with pomost_zadan.czekaj_na(qtbot, _POL_KWOTA_USUN, timeout=5000):
+        ekran.usun_kwote_spoza_faktur()
+    assert "cofnięty" in ekran._wynik.toPlainText()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM oss_kwota_spoza_faktur").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
 def test_deklaracja_pokazuje_kwoty_w_euro(qtbot, watek_oss, pomost_zadan):
     cfg, watek, sciezka_bazy = watek_oss
     _wsto_w_bazie(sciezka_bazy)

@@ -340,6 +340,7 @@ MAPA: dict[str, Wpis] = {
     "przelicz_wiersze_oss": Wpis("oss", "4"),
     "ustaw_kurs_ebc_oss": Wpis("oss", "4"),
     "zapisz_kwote_spoza_faktur_oss": Wpis("oss", "4"),
+    "usun_kwote_spoza_faktur_oss": Wpis("oss", "4"),
     "zloz_viu_do": Wpis("oss", "4"),
     "zarejestruj_ioss": Wpis("oss", "4"),
     "zloz_ioss": Wpis("oss", "4"),

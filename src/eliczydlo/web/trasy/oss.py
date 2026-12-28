@@ -136,6 +136,7 @@ def oss(
             "token_korekta": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_kwota": operacje.nowy_token(),
+            "token_kwota_usun": operacje.nowy_token(),
             "token_zloz": operacje.nowy_token(),
             "token_przelicz": operacje.nowy_token(),
             "ioss_tekst": ioss_tekst,
@@ -296,6 +297,36 @@ def kwota_spoza_faktur(
         EKRAN,
         operacja="oss_kwota_spoza_faktur",
         tytul=f"Kwota sprzedaży spoza faktur za {rok.strip()}",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/kwota-spoza-faktur-usun")
+def kwota_spoza_faktur_usun(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    do_dnia: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_nr = _rok_kwoty(rok)
+        polecenia.usun_kwote_spoza_faktur_oss(
+            kon.cfg,
+            kon.conn,
+            rok=rok_nr,
+            do_dnia=do_dnia,
+            kontekst=kon.kontekst("oss: cofnięcie kwoty spoza faktur"),
+        )
+        return [f"Wpis kwoty spoza faktur za {do_dnia.strip()} cofnięty."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="oss_kwota_spoza_faktur_usun",
+        tytul=f"Cofnięcie kwoty spoza faktur za {do_dnia.strip()}",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

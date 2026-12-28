@@ -34,6 +34,7 @@ _POL_KOREKTA = "oss_korekta_rejestracji"
 _POL_PRZELICZ = "oss_przelicz_wiersze"
 _POL_KURS = "oss_kurs_ebc"
 _POL_KWOTA_SPOZA = "oss_kwota_spoza_faktur"
+_POL_KWOTA_USUN = "oss_kwota_spoza_faktur_usun"
 _POL_DEKLARACJA = "oss_deklaracja"
 _POL_ZLOZENIE = "oss_zlozenie"
 _POL_IOSS_STAN = "ioss_stan"
@@ -200,6 +201,8 @@ class EkranOss(QWidget):
         self._do_dnia_kwoty.setPlaceholderText("RRRR-MM-DD")
         self._przycisk_kwota_spoza = QPushButton("Zapisz kwotę")
         self._przycisk_kwota_spoza.clicked.connect(self.zapisz_kwote_spoza_faktur)
+        self._przycisk_kwota_usun = QPushButton("Cofnij wpis za dzień")
+        self._przycisk_kwota_usun.clicked.connect(self.usun_kwote_spoza_faktur)
         pasek_kwota = QHBoxLayout()
         for etykieta, pole in (
             ("Rok", self._rok_kwoty), ("Kwota", self._kwota_spoza), ("Obejmuje do dnia", self._do_dnia_kwoty)
@@ -207,9 +210,10 @@ class EkranOss(QWidget):
             pasek_kwota.addWidget(QLabel(etykieta))
             pasek_kwota.addWidget(pole)
         pasek_kwota.addWidget(self._przycisk_kwota_spoza)
+        pasek_kwota.addWidget(self._przycisk_kwota_usun)
         self._karta_kwota_spoza = Karta("Sprzedaż spoza faktur w progu OSS")
         self._karta_kwota_spoza.dodaj(napis_zawijany(
-            "Roczna kwota sprzedaży WSTO i TBE sprzed programu albo z paragonów, wpisana przez człowieka. Próg dolicza "
+            "Roczna kwota sprzedaży WSTO i TBE sprzed programu albo z paragonów, wpisana przez człowieka, bez sprzedaży, na którą wystawiono fakturę w programie (także fakturę do paragonu). Próg dolicza "
             "ją od dnia, do którego obejmuje sprzedaż; przed tym dniem nie liczy jej wcale. Zero znaczy, że takiej "
             "sprzedaży nie było. Zapis nadpisuje kwotę za ten rok, a poprzednia zostaje w dzienniku."
         ))
@@ -426,6 +430,8 @@ class EkranOss(QWidget):
             _POL_KOREKTA,
             _POL_PRZELICZ,
             _POL_KURS,
+            _POL_KWOTA_SPOZA,
+            _POL_KWOTA_USUN,
             _POL_DEKLARACJA,
             _POL_ZLOZENIE,
             _POL_IOSS_STAN,
@@ -547,6 +553,21 @@ class EkranOss(QWidget):
             kwota=self._kwota_spoza.text().strip(),
             do_dnia=self._do_dnia_kwoty.text().strip(),
             opis="Kwota sprzedaży spoza faktur do progu OSS",
+        )
+
+    def usun_kwote_spoza_faktur(self) -> None:
+        rok = self._rok_kwoty.text().strip()
+        if not rok.isdigit():
+            self._wynik.setPlainText("Podaj rok, za który cofasz wpis (liczbę, np. 2027).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KWOTA_USUN,
+            polecenia.usun_kwote_spoza_faktur_oss,
+            rok=int(rok),
+            do_dnia=self._do_dnia_kwoty.text().strip(),
+            opis="Cofnięcie kwoty spoza faktur w progu OSS",
         )
 
     def pokaz_deklaracje(self) -> None:
@@ -798,6 +819,8 @@ class EkranOss(QWidget):
             self._wynik.setPlainText("Kurs EBC zapisany.")
         elif id_polecenia == _POL_KWOTA_SPOZA:
             self._wynik.setPlainText("Kwota sprzedaży spoza faktur zapisana.")
+        elif id_polecenia == _POL_KWOTA_USUN:
+            self._wynik.setPlainText("Wpis kwoty sprzedaży spoza faktur cofnięty.")
         elif id_polecenia == _POL_ZLOZENIE:
             rok_zlozenia, kwartal_zlozenia = self._zlozenie_w_toku
             self._wynik.setPlainText(
@@ -822,6 +845,7 @@ class EkranOss(QWidget):
         self._przycisk_przelicz.setEnabled(not zajety)
         self._przycisk_kurs.setEnabled(not zajety)
         self._przycisk_kwota_spoza.setEnabled(not zajety)
+        self._przycisk_kwota_usun.setEnabled(not zajety)
         self._przycisk_deklaracja.setEnabled(not zajety)
         self._przycisk_zlozenie.setEnabled(not zajety)
         self._przycisk_ioss_zgloszenie.setEnabled(not zajety)

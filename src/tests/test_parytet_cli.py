@@ -772,6 +772,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przelicz_wiersze_oss"),
         (_MODUL_ADAPTERA, "ustaw_kurs_ebc_oss"),
         (_MODUL_ADAPTERA, "zapisz_kwote_spoza_faktur_oss"),
+        (_MODUL_ADAPTERA, "usun_kwote_spoza_faktur_oss"),
         (_MODUL_ADAPTERA, "stornuj_odpis"),
         (_MODUL_ADAPTERA, "zloz_viu_do"),
         (_MODUL_ADAPTERA, "wydruk_viu_do"),
