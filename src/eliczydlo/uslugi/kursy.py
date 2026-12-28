@@ -95,6 +95,17 @@ class WynikUzupelnieniaKursu:
     data_publikacji_vat: date | None = None
 
 
+def _wymagaj_poprawialnego_kursu(conn: sqlite3.Connection, faktura_id: int, numer: str) -> None:
+    """Odmowa, gdy zakup wszedł już do rozliczeń. Sprawdza się przed siecią i ponownie w transakcji zapisu,
+    bo między tymi chwilami mogło przyjść księgowanie z innego procesu."""
+    if not rv_model.zakup_kurs_mozna_poprawic(conn, faktura_id):
+        raise NieprawidloweDaneError(
+            f"Faktura {numer} ma już kurs zapisany w rozliczeniach (zaksięgowana, wiersz rejestru VAT albo różnica "
+            "kursowa), więc program go nie zmienia.",
+            kod="kurs.juz_jest",
+        )
+
+
 def uzupelnij_kurs_zakupu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -178,12 +189,8 @@ def uzupelnij_kurs_zakupu(
     # Zapisany kurs VAT z nieaktualnym dniem obowiązku zastępuje też pobranie z NBP, więc idzie przez tę samą blokadę.
     nadpisanie_vat_nbp = z_nbp and vat_potrzebny and kurs_vat_zapisany
     nadpisuje = poprawka_pit or poprawka_vat or nadpisanie_vat_nbp
-    if nadpisuje and not rv_model.zakup_kurs_mozna_poprawic(conn, faktura_id):
-        raise NieprawidloweDaneError(
-            f"Faktura {wiersz['numer_faktury']} ma już kurs zapisany w rozliczeniach (zaksięgowana, wiersz rejestru VAT "
-            "albo różnica kursowa), więc program go nie zmienia.",
-            kod="kurs.juz_jest",
-        )
+    if nadpisuje:
+        _wymagaj_poprawialnego_kursu(conn, faktura_id, wiersz["numer_faktury"])
     vat_potrzebny = vat_potrzebny or poprawka_vat
     pit_potrzebny = not pit_zapisany or poprawka_pit
     if reczny_vat and not vat_potrzebny:
@@ -255,6 +262,8 @@ def uzupelnij_kurs_zakupu(
             kurs_vat, tabela_vat = kurs_vat_reczny, tabela_vat_reczna.strip()
 
         with transakcja(conn):
+            if nadpisuje:
+                _wymagaj_poprawialnego_kursu(conn, faktura_id, wiersz["numer_faktury"])
             if pit_potrzebny:
                 kurs_tekst = str(kurs_pit).replace(".", ",")
                 zapisano = conn.execute(
