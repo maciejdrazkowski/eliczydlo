@@ -1101,3 +1101,14 @@ def test_ujecie_reczne_na_stronie_bez_odnotowanej_dra_odmawia_bez_zapisu(klient,
     assert baza_ksiegowa.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wynagrodzenie_platnika_ujeto_recznie'"
     ).fetchone()[0] == 0
+
+
+def test_data_zlozenia_na_wydruku_dra_rca_jest_pusta_i_wymagana(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pole „Data złożenia” na wydruku DRA i RCA nie ma podstawionej dzisiejszej daty: wpisuje ją człowiek.
+    Ręcznie: w tagu pola `zlozono` nie ma atrybutu `value`, a pole jest `required`."""
+    _przygotuj(ustawienia, baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres=OKRES)
+    assert odp.status_code == 200, odp.text
+    tag = odp.text[odp.text.index('<input type="date" name="zlozono"'):]
+    tag = tag[: tag.index(">") + 1]
+    assert "value=" not in tag and "required" in tag, tag

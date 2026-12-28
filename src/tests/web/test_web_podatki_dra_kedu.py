@@ -572,4 +572,15 @@ def test_wyrejestrowanie_zwua_z_ostatniego_dnia_tytulu_i_termin(podmiot_web, baz
 def test_zgloszenie_platnika_zpa_odmawia_wskazaniem_nip8(podmiot_web, capsys):
     kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "zgloszenie-platnika")
 
-    assert kod == 1 and "NIP-8" in wyjscie and "Plik ZPA NIE powstał" in wyjscie
+    assert kod == 1 and "NIP-8" in wyjscie and "Plik ZPA NIE powstł" in wyjscie
+
+
+def test_data_zlozenia_na_wydruku_jest_pusta_i_wymagana(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pole „Data złożenia” nie ma podstawionej dzisiejszej daty: dzień złożenia w ePłatniku wpisuje człowiek.
+    Ręcznie: w tagu pola `zlozono` nie ma atrybutu `value`, a pole jest `required`."""
+    _platnik(baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, "/podatki/dra-kedu", okres=OKRES)
+    assert odp.status_code == 200, odp.text
+    tag = odp.text[odp.text.index('<input type="date" name="zlozono"'):]
+    tag = tag[: tag.index(">") + 1]
+    assert "value=" not in tag and "required" in tag, tag
