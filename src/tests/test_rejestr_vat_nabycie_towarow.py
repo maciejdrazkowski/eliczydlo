@@ -1293,6 +1293,35 @@ def test_wnt_srodek_z_pelnym_prawem_art90_daje_k44_z_proporcji_100_na_80(cfg_i_b
     assert [w.kwoty for w in zakup] == [{"k_44": Decimal("-920.00")}]
 
 
+def test_zmiana_prawa_z_art90_zapisuje_podstawe_w_dzienniku(cfg_i_baza):
+    # WNT z pełnym prawem i źródłem art. 90, potem zmiana prawa bez proporcji. Zmiana kasuje `podstawa_proporcji`, więc
+    # dziennik ma pokazać ją przed zmianą i po niej. Przed poprawką pole nie było w dzienniku wcale.
+    _cfg, conn = cfg_i_baza
+    _faktura(conn, 11, data="2026-06-15", kod="PL", pozycje=(("23", "80000.00"), ("zw", "20000.00")))
+    wynik = nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-SRODEK/2026/2",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 9, 10),
+        data_wystawienia=date(2026, 9, 10),
+        waluta="PLN",
+        kwota=Decimal("100000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        proporcja=None,
+        srodek_trwaly=True,
+        podstawa_proporcji="art90",
+    )
+
+    nabycie.ustaw_odliczenie(conn, nabycie_id=wynik.id, prawo_do_odliczenia="pelne", proporcja=None)
+
+    przed, po = _dziennik_nabycia(conn, "rejestr_vat_nabycie_odliczenie")[-1]
+    assert przed["podstawa_proporcji"] == "art90"
+    assert po["podstawa_proporcji"] is None
+
+
 def test_nota_z_2028_nie_zmienia_k44_za_2026_ani_progu_tego_roku(cfg_i_baza):
     # WNT 100 000 zł netto, VAT 23 000 zł, proporcja 0,5 (odliczone 11 500 zł), środek trwały, rok oddania 2026. K_44 za 2026
     # w 01.2027 to 1/5 z różnicy 6 900 zł = 1 380,00 zł, jak w teście wyżej.
