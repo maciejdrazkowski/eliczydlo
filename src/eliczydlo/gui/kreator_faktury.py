@@ -89,6 +89,7 @@ from eliczydlo.bledy import (
     OssError,
     PodatkiError,
     WynikNierozstrzygniety,
+    BladProgramuError,
 )
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import (
@@ -1216,8 +1217,13 @@ class KreatorFakturyDialog(QDialog):
             dokoncz(wynik.ostrzezenie_rachunku, None)
 
     def _blad_odczytu_rachunku(self, _id_polecenia: object, wyjatek: BaseException) -> None:
-        """Odczyt rachunku nie wyszedł: pytanie o wysyłkę pokazuje się i mówi wprost, że waluty nie sprawdzono."""
+        """Odmowa domenowa podsumowania idzie jak każda odmowa domeny i nie otwiera pytania o wysyłkę: zapis i tak by
+        odmówił. Awaria odczytu (cokolwiek poza domeną) zostawia pytanie, które mówi wprost, że waluty nie sprawdzono."""
         dokoncz, self._po_odczycie_rachunku = self._po_odczycie_rachunku, None
+        if isinstance(wyjatek, BladProgramuError):
+            self._ustaw_zajety(False)
+            pokaz_blad_domenowy(self, wyjatek)
+            return
         if dokoncz is not None:
             dokoncz(None, str(wyjatek))
 
