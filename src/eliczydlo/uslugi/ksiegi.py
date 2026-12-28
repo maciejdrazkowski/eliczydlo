@@ -3779,6 +3779,20 @@ def sprawozdanie_xml(
             "`ksiegi podpis`.",
             kod="ksiegi.xml_brak_podpisu",
         )
+    data_podpisu = date.fromisoformat(str(podpis[0]))
+    nowszy = conn.execute(
+        "SELECT id FROM dekret WHERE okres_id = ? AND status <> 'roboczy' "
+        "AND date(zatwierdzono_ts, 'localtime') > ? "
+        "AND id NOT IN (SELECT dekret_wyniku_id FROM zamkniecie_okresu WHERE dekret_wyniku_id IS NOT NULL) "
+        "ORDER BY id LIMIT 1",
+        (okres.id, data_podpisu.isoformat()),
+    ).fetchone()
+    if nowszy is not None:
+        raise KsiegiError(
+            f"Dekret nr {nowszy[0]} zatwierdzono po dacie podpisu sprawozdania ({data_podpisu.strftime('%d.%m.%Y')}). "
+            "Plik miałby datę sporządzenia starszą niż zapisy, które zawiera. Wpisz podpis ponownie (`ksiegi podpis`).",
+            kod="ksiegi.xml_podpis_nieaktualny",
+        )
     teksty = teksty_sprawozdania(conn, rok=rok)
     brak = teksty.brakujace()
     if brak:
@@ -3807,7 +3821,7 @@ def sprawozdanie_xml(
     naglowek = ksiegi_sprawozdanie_xml.Naglowek(
         okres_od=okres.data_od,
         okres_do=okres.data_do,
-        data_sporzadzenia=date.fromisoformat(str(podpis[0])),
+        data_sporzadzenia=data_podpisu,
         zatrudnienie=ocena.biezacy.zatrudnienie,
         badanie=bool(ocena.obowiazek_badania),
     )
