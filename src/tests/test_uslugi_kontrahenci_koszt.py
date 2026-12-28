@@ -244,6 +244,50 @@ def test_zaplata_mpp_z_wyciagu_nie_wyklucza_kosztu(conn):
     assert z_mpp.wylaczenia == ()
 
 
+def _zasiej_p18a(conn, faktura_id: int, tmp_path: Path, wartosc: str) -> None:
+    """Dokument faktury z polem P_18A, z którego program czyta obowiązek MPP."""
+    sciezka = tmp_path / f"faktura-{faktura_id}.xml"
+    sciezka.write_text(
+        f"<Faktura><Fa><Adnotacje><P_18A>{wartosc}</P_18A></Adnotacje></Fa></Faktura>", encoding="utf-8"
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+    conn.commit()
+
+
+def test_zwykly_przelew_na_fakture_z_mpp_z_wykazu_sygnalizuje_wylaczenie_pkt3(conn, tmp_path):
+    """Faktura 15.12.2026 na 40 000,00 zł z P_18A = 1 (MPP obowiązkowy: próg 15 000 zł), zapłacona 15.12.2026
+    zwykłym przelewem (`zaplata_mpp` = 0) z rachunku, który był w wykazie tego dnia. Rachunek z wykazu nie zdejmuje
+    wyłączenia z art. 22p ust. 1 pkt 3, więc komunikat go sygnalizuje i nie mówi, że koszt nie wymaga korekty.
+    Przed poprawką komunikat nie znał obowiązku MPP i pisał „Koszt nie wymaga korekty z tych zapłat.”."""
+    faktura_id = _zasiej_fakture(conn, "40000.00", "2026-12-15", "FZ/P18")
+    _zasiej_p18a(conn, faktura_id, tmp_path, "1")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_WYKAZ, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "40000.00", "2026-12-15", _RACHUNEK_WYKAZ, "h-p18")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+
+    assert "Koszt nie wymaga korekty" not in wynik.tekst
+    assert "art. 22p ust. 1 pkt 3" in wynik.tekst
+    assert wynik.wylaczenia == ()
+
+
+def test_mpp_zwykly_przelew_spoza_wykazu_nie_wylicza_wylaczenia_drugi_raz(conn, tmp_path):
+    """Faktura 15.12.2026 na 40 000,00 zł z P_18A = 1, zapłata zwykłym przelewem 15.12.2026 na rachunek spoza wykazu,
+    dostawca czynny, bez ZAW-NR. Koszt 40 000,00 zł wypada w 12.2026 jak zwykle (wyłączenie z rachunku spoza wykazu),
+    a komunikat z pkt 3 mówi, że tej części nie wyłącza się drugi raz. Kwota w `wylaczenia` jest jedna."""
+    faktura_id = _zasiej_fakture(conn, "40000.00", "2026-12-15", "FZ/P19")
+    _zasiej_p18a(conn, faktura_id, tmp_path, "1")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "40000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-p19")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("40000.00")),)
+    assert "art. 22p ust. 1 pkt 3" in wynik.tekst
+    assert "drugi raz" in wynik.tekst
+
+
 def test_gotowka_zapisana_w_bazie_wyklucza_koszt(conn):
     """Gotówka 20 000 zł w 03.2027 za fakturę z 20.02.2027 (zapis
     `zaplata_bez_rachunku`, bo płatność nie przechodzi przez wyciąg):
