@@ -47,7 +47,7 @@ def _mock_handler_znaleziony(request: httpx.Request) -> httpx.Response:
 
 
 def _mock_handler_niezaleziony(request: httpx.Request) -> httpx.Response:
-    return httpx.Response(200, json={"result": {"subject": None}})
+    return httpx.Response(200, json={"result": {"subject": None, "requestId": "abc"}})
 
 
 def test_sprawdz_i_zapisz_cache_zapisuje_gdy_znaleziony_z_adresem(conn, cfg, kontekst):
@@ -67,7 +67,9 @@ def test_sprawdz_i_zapisz_cache_zapisuje_gdy_znaleziony_z_adresem(conn, cfg, kon
     assert rekord.status_vat == "Czynny"
 
 
-def test_sprawdz_i_zapisz_cache_nie_zapisuje_gdy_nieznaleziony(conn, cfg, kontekst):
+def test_sprawdz_i_zapisz_cache_zapisuje_niezarejestrowany_gdy_wykaz_nie_zna_nip(conn, cfg, kontekst):
+    """Wykaz z `subject` null i `requestId` abc: to odpowiedź o dniu zapytania, więc zostaje w `status_vat_dostawcy_na_dzien`
+    jako 'Niezarejestrowany' z dowodem zapytania. Dane kontrahenta (kartoteka) nadal się nie zapisują, bo nie ma podmiotu."""
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_niezaleziony)) as client:
         wynik = uslugi_kontrahenci.sprawdz_i_zapisz_cache(
             cfg, conn, "9999999999", date(2026, 8, 26), client=client, kontekst=kontekst
@@ -75,6 +77,11 @@ def test_sprawdz_i_zapisz_cache_nie_zapisuje_gdy_nieznaleziony(conn, cfg, kontek
 
     assert wynik.znaleziony is False
     assert "nie znaleziony" in wynik.ostrzezenia[0]
+    assert kontrahenci_cache.status_na_dzien(conn, "9999999999", date(2026, 8, 26)) == "Niezarejestrowany"
+    (request_id,) = conn.execute(
+        "SELECT request_id FROM status_vat_dostawcy_na_dzien WHERE nip = ?", ("9999999999",)
+    ).fetchone()
+    assert request_id == "abc"
     assert kontrahenci_cache.pobierz(conn, "9999999999") is None
 
 
