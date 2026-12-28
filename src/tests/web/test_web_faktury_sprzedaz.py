@@ -78,6 +78,23 @@ def _zasiej(ustawienia, baza, forma_prawna: str) -> tuple[int, int]:
     return ids[0], ids[1]
 
 
+def test_trasa_jednej_faktury_bierze_wiersz_po_id_bez_listy_roku(klient, ustawienia, baza_ksiegowa, monkeypatch):
+    """Trasa jednej faktury czyta wiersz po id: lista roku nie jest liczona ani razu. Bez tego wejście w szczegóły liczyłoby
+    braki całego roku, a przy pięciu latach wstecz w `_wiersz_faktury` byłoby pięć odczytów listy. Bez poprawki wywołań będzie 5."""
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, "jdg")
+    wywolania: list[int] = []
+    prawdziwa_lista = polecenia.pobierz_faktury_sprzedazy
+
+    def liczona(*args, **kwargs):
+        wywolania.append(args[2])
+        return prawdziwa_lista(*args, **kwargs)
+
+    monkeypatch.setattr(polecenia, "pobierz_faktury_sprzedazy", liczona)
+    odp = klient.get(f"/faktury-sprzedaz/{przyjeta}/pdf")
+    assert wywolania == []
+    assert "Nie ma takiej faktury sprzedaży." not in odp.text
+
+
 @DWA_TORY
 def test_szczegoly_pokazuja_akcje_wlasciwe_dla_toru_i_braku_ksiegowania(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
