@@ -1542,3 +1542,37 @@ def test_najem_art19a_ust5_pkt4_liczy_limit_dniem_wystawienia_a_zwykla_usluga_dn
     assert [(w.numer, w.dzien, w.netto) for w in zwolnienie_vat._wiersze_roku(conn, 2026)] == [
         ("FV/2027/2", date(2026, 12, 31), Decimal("500.00"))
     ]
+
+
+def test_korekta_typu_2_liczy_sie_w_dniu_wystawienia_korekty_nie_sprzedazy(conn, tmp_path: Path):
+    # Ręcznie: 100 000,00 zł (FV/2026/1, 10.03) + 150 000,00 zł zw (FV/2026/2, 5.11) = 250 000,00 zł > 240 000,00 zł:
+    # przekroczenie na FV/2026/2, dzień 5.11. FK/2026/1 typu 2 wystawiona 5.12 zmniejsza FV/2026/1 o 20 000,00 zł.
+    # Typ 2 (TypKorekty 2 w FA(3)) ma skutek w dacie wystawienia korekty, więc wchodzi w grudzień, po przekroczeniu.
+    # Data sprzedaży korekty to marzec jak u pierwotnej, więc gdyby ją czytać, korekta zeszłaby się w marcu do 80 000,00 zł
+    # i przekroczenie by zniknęło (80 000 + 150 000 = 230 000 zł).
+    _profil_zwolniony(conn)
+    pierwotna = _sprzedaz(conn, "23", "100000.00", numer="FV/2026/1", data="2026-03-10")
+    _zw_113(conn, numer="FV/2026/2", data="2026-11-05", netto="150000.00")
+    kor_id = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FK/2026/1",
+        seria="FK",
+        koryguje_fakture_id=pierwotna,
+        typ_korekty=2,
+        data="2026-12-05",
+        pozycje=(("23", "100000.00", "23000.00"), ("23", "80000.00", "18400.00")),
+    )
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET stan_przed = 1 WHERE faktura_id = ? AND lp = 1", (kor_id,)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET data_sprzedazy = '2026-03-10' WHERE id = ?", (kor_id,)
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, kor_id)
+
+    wynik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 12, 28))
+
+    assert isinstance(wynik, zwolnienie_vat.LicznikZwolnienia)
+    assert wynik.utrata is not None
+    assert (wynik.utrata.przekroczenie.numer, wynik.utrata.przekroczenie.data) == ("FV/2026/2", date(2026, 11, 5))
