@@ -1402,7 +1402,6 @@ def zaksieguj_storno_zakupu(
     return wpis_id
 
 
-
 def _nr_dowodu_sprzedazy(conn: sqlite3.Connection, zrodlo_id: int | None, nr_dowodu: str | None) -> str | None:
     """Kol. 4 przychodu z faktury sprzedaży: podany numer, a bez niego numer tej faktury (K_3A). Numer
     wewnętrzny KPiR dostaje tylko wpis bez dokumentu, bo faktura bez numeru KSeF nie może mieć numeru KPiR."""
