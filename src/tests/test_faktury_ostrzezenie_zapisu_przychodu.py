@@ -284,3 +284,37 @@ def test_web_dosylka_nazywa_eksport_i_pdf_osobno_bez_obietnicy_ponowienia():
     assert any("NIE DOMKNIĘTO eksportu KPiR faktury FV/2026/5" in linia for linia in linie)
     assert not any("Ponowi się przy następnym biegu" in linia for linia in linie)
     assert any("PDF faktury FV/2026/5 NIE ZOSTAŁ ODŚWIEŻONY" in linia for linia in linie)
+
+
+def test_web_dosylka_pokazuje_blad_zapisu_upo_z_numerem_faktury():
+    """Plik UPO, którego nie udało się zapisać, zostaje w wyniku dosyłki z numerem faktury i powodem."""
+    wynik = [
+        {
+            "dosylka": {
+                "faktura_id": 1,
+                "numer": "FV/2026/5",
+                "status": "przyjeta",
+                "nr_ksef": "KSEF-5",
+                "ostrzezenie_pliku_upo": "brak miejsca",
+            },
+            "brak_wpisu_kpir": False,
+            "blad_domkniecia": None,
+        },
+    ]
+    assert podsumowania_zadan.podsumuj("ksef_dosylka", {"wynik": wynik}) == [
+        "Faktura FV/2026/5: status przyjeta, numer KSeF: KSEF-5.",
+        "UWAGA: UPO faktury FV/2026/5 nie zapisano do pliku: brak miejsca",
+    ]
+
+
+def test_web_rozstrzygniecie_doszlej_nazywa_blad_eksportu_kpir():
+    """Błąd eksportu KPiR przy fakturze, która doszla do KSeF, zostaje w wyniku próby jako osobna linia."""
+    wynik = {
+        "rozstrzygniecie": {"wynik": "doszla", "numer": "FV/2026/4", "nr_ksef": "KSEF-4", "powod": "w sesji"},
+        "kpir": {"brak_wpisu_kpir": False, "blad_eksportu": "eksport: brak praw"},
+    }
+    assert podsumowania_zadan.podsumuj("ksef_rozstrzygnij_probe", {"wynik": wynik}) == [
+        "Faktura FV/2026/4 JEST w KSeF — numer KSEF-4. w sesji",
+        "Próba zamknięta, faktura oznaczona jako przyjęta.",
+        "NIE DOMKNIĘTO eksportu KPiR faktury FV/2026/4: eksport: brak praw",
+    ]
