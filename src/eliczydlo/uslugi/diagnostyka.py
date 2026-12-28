@@ -32,7 +32,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from cryptography import x509
 
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
 from eliczydlo.core import sekrety as core_sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import rejestr_regul
@@ -208,6 +208,46 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         niesprawdzono_w_procesie=niesprawdzono,
         offline_wygasa_tekst="" if wazne_do_offline is None else wazne_do_offline.strftime("%Y-%m-%d"),
     )
+
+
+#: Wpis dziennika z datami ważności certyfikatów KSeF, zapisywany przez pobranie z plikami .p12.
+OPERACJA_CERTYFIKAT_WAZNY = "ksef_certyfikat_wazny"
+ENCJA_CERTYFIKAT_KSEF = "ksef_certyfikat"
+
+
+@dataclass(frozen=True)
+class ZapisCertyfikatu:
+    """Daty ważności certyfikatów środowiska z ostatniego wpisu dziennika. `""` znaczy brak pliku w chwili zapisu."""
+
+    wygasa: str
+    offline_wygasa: str
+
+
+def zapisz_certyfikat_do_dziennika(conn: sqlite3.Connection, cfg: Konfiguracja, srodowisko: str) -> None:
+    """Dopisuje do dziennika daty ważności certyfikatów środowiska. Wołający trzyma transakcję.
+
+    Proces web nie ma plików .p12, więc skrzynka nie może sama sprawdzić, kiedy certyfikat wygasa. Ten wpis
+    jest jedynym śladem tej daty, jaki widzi web."""
+    stan = stan_sekretow(cfg, srodowisko)
+    dziennik.zapisz(
+        conn,
+        operacja=OPERACJA_CERTYFIKAT_WAZNY,
+        encja=ENCJA_CERTYFIKAT_KSEF,
+        dane_po={
+            "srodowisko": srodowisko,
+            "wygasa": stan.certyfikat_wygasa_tekst,
+            "offline_wygasa": stan.offline_wygasa_tekst,
+        },
+    )
+
+
+def ostatni_zapis_certyfikatu(conn: sqlite3.Connection, srodowisko: str) -> ZapisCertyfikatu | None:
+    """Ostatni wpis dziennika o certyfikacie tego środowiska albo `None`, gdy żaden nie istnieje."""
+    for wiersz in reversed(dziennik.wpisy(conn, encja=ENCJA_CERTYFIKAT_KSEF)):
+        dane = json.loads(wiersz["dane_po"] or "{}")
+        if dane.get("srodowisko") == srodowisko:
+            return ZapisCertyfikatu(wygasa=dane.get("wygasa", ""), offline_wygasa=dane.get("offline_wygasa", ""))
+    return None
 
 
 def zdarzenia_od(conn: sqlite3.Connection, *, od: datetime) -> int:

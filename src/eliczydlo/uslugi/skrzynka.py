@@ -4167,7 +4167,7 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
 # --- źródło 6: automat pobierania KSeF -------------------------------------
 
 
-def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """Certyfikat KSeF w środowisku domyślnym wygasa w ciągu `uslugi_diagnostyka.DNI_OSTRZEZENIA_CERTYFIKATU_KSEF`
     dni. Brak certyfikatu w sekretach to brak pozycji, nie zgadywany termin. Config bez sekcji
     `[ksef]` oznacza, że program nie korzysta z KSeF, więc nie ma czego pilnować."""
@@ -4176,35 +4176,56 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
     except KonfiguracjaError:
         return ()
     stan = uslugi_diagnostyka.stan_sekretow(cfg, srodowisko)
+    wygasa_tekst = stan.certyfikat_wygasa_tekst
+    offline_tekst = stan.offline_wygasa_tekst
+    if stan.niesprawdzono_w_procesie:
+        # Proces web nie ma pliku .p12: daty są w dzienniku, zapisane przez pobranie na workerze.
+        zapis = uslugi_diagnostyka.ostatni_zapis_certyfikatu(conn, srodowisko)
+        if zapis is None:
+            raise NieprawidloweDaneError(
+                f"Certyfikat KSeF ({srodowisko}) nie został sprawdzony w tym procesie, a dziennik nie ma jego daty "
+                "ważności. Data pojawi się po następnym pobraniu z KSeF na serwerze.",
+                kod="skrzynka.certyfikat_niesprawdzony",
+            )
+        wygasa_tekst = zapis.wygasa
+        offline_tekst = zapis.offline_wygasa
     pozycje: list[PozycjaSkrzynki] = []
-    if stan.certyfikat_wygasa_tekst:
-        wygasa = date.fromisoformat(stan.certyfikat_wygasa_tekst)
+    if wygasa_tekst:
+        wygasa = date.fromisoformat(wygasa_tekst)
+        slowo = "wygasł" if wygasa < dzisiaj else "wygasa"
         if stan.certyfikat_srodowisko == "prod":
             # Dla prod program nie składa wniosku, a polecenie `ksef certyfikat-wniosek` tam zawsze odmawia.
-            zdanie = (
-                f"Certyfikat KSeF środowiska prod wygasa {wygasa.isoformat()}; "
-                "nowy certyfikat trzeba złożyć w aplikacji KSeF przed tym dniem."
+            zdanie = _zdanie_wygasniecia(
+                "Certyfikat KSeF środowiska prod",
+                wygasa,
+                dzisiaj,
+                dalej="nowy certyfikat trzeba złożyć w aplikacji KSeF przed tym dniem.",
+                po_wygasnieciu="wysyłki do KSeF nie przejdą.",
             )
             naprawa = uslugi_diagnostyka.CERTYFIKAT_PROD_CO_ZROBIC
         else:
-            zdanie = (
-                f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko} wygasa "
-                f"{wygasa.isoformat()}; wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
+            zdanie = _zdanie_wygasniecia(
+                f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko}",
+                wygasa,
+                dzisiaj,
+                dalej="wniosek o nowy certyfikat trzeba złożyć przed tym dniem.",
+                po_wygasnieciu="wysyłki do KSeF nie przejdą.",
             )
             naprawa = "python -m eliczydlo ksef certyfikat-wniosek"
         pozycje.extend(
             _pozycja_wygasania_certyfikatu(
                 identyfikator=f"certyfikat-ksef:{stan.certyfikat_srodowisko}",
-                tytul=f"Certyfikat KSeF ({stan.certyfikat_srodowisko}) wygasa",
+                tytul=f"Certyfikat KSeF ({stan.certyfikat_srodowisko}) {slowo}",
                 zdanie=zdanie,
                 wygasa=wygasa,
                 dzisiaj=dzisiaj,
                 naprawa=naprawa,
             )
         )
-    if stan.offline_wygasa_tekst:
+    if offline_tekst:
         # Certyfikat offline podpisuje KOD II. Sam uwierzytelniający go nie pokrywa, bo to inny plik.
-        wygasa = date.fromisoformat(stan.offline_wygasa_tekst)
+        wygasa = date.fromisoformat(offline_tekst)
+        slowo = "wygasł" if wygasa < dzisiaj else "wygasa"
         naprawa = (
             _OFFLINE_PROD_CO_ZROBIC
             if srodowisko == "prod"
@@ -4213,11 +4234,14 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
         pozycje.extend(
             _pozycja_wygasania_certyfikatu(
                 identyfikator=f"certyfikat-ksef-offline:{srodowisko}",
-                tytul=f"Certyfikat offline KSeF ({srodowisko}) wygasa",
-                zdanie=(
-                    f"Certyfikat offline środowiska {srodowisko} (KOD II) wygasa {wygasa.isoformat()}; "
-                    "bez ważnego certyfikatu faktury offline nie dostaną poprawnego KOD II. "
-                    "Wniosek złóż przed tym dniem."
+                tytul=f"Certyfikat offline KSeF ({srodowisko}) {slowo}",
+                zdanie=_zdanie_wygasniecia(
+                    f"Certyfikat offline środowiska {srodowisko} (KOD II)",
+                    wygasa,
+                    dzisiaj,
+                    dalej="bez ważnego certyfikatu faktury offline nie dostaną poprawnego KOD II. "
+                    "Wniosek złóż przed tym dniem.",
+                    po_wygasnieciu="faktury offline nie dostaną poprawnego KOD II, a wysyłki nie przejdą.",
                 ),
                 wygasa=wygasa,
                 dzisiaj=dzisiaj,
@@ -4225,6 +4249,15 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
             )
         )
     return tuple(pozycje)
+
+
+def _zdanie_wygasniecia(
+    opis: str, wygasa: date, dzisiaj: date, *, dalej: str, po_wygasnieciu: str
+) -> str:
+    """Zdanie o certyfikacie: przed terminem mówi, co złożyć, a po terminie, że wysyłki już nie przejdą."""
+    if wygasa < dzisiaj:
+        return f"{opis} wygasł {wygasa.isoformat()}; {po_wygasnieciu}"
+    return f"{opis} wygasa {wygasa.isoformat()}; {dalej}"
 
 
 #: Certyfikat offline dla prod też nie powstaje przez program (`SRODOWISKA_WNIOSKU` to test i demo).
@@ -7418,7 +7451,7 @@ def skrzynka_pracy(
     zrodla_certyfikatu: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = ()
     zrodla_korekt_nabywcy: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = ()
     if certyfikat_sprawdzony:
-        zrodla_certyfikatu = (("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),)
+        zrodla_certyfikatu = (("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, conn, dzisiaj)),)
         zrodla_korekt_nabywcy = (("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),)
     else:
         bledy.append(("Certyfikat KSeF", POWOD_CERTYFIKAT_NIESPRAWDZONY))

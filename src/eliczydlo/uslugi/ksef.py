@@ -32,6 +32,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst, ustaw
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.faktury.wystaw import PRZYPADKI_OFFLINE, polecenie_zamiast_zamknietego_szkicu
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
@@ -1177,6 +1178,11 @@ def pull_i_zapisz(
     podmiot.wymagaj_zgodny(conn, kontekst.entity_id)
 
     with ustaw(kontekst):
+        # Pobranie ma pliki .p12, a proces web nie ma: daty ważności idą do dziennika przed pobraniem.
+        with transakcja(conn):
+            uslugi_diagnostyka.zapisz_certyfikat_do_dziennika(
+                conn, cfg, srodowisko or cfg.ksef_srodowisko_domyslne
+            )
         return ksef_pull.pull(
             cfg, conn, srodowisko=srodowisko, od_daty=od_daty, client=http
         )
