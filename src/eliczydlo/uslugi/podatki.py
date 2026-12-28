@@ -3248,19 +3248,18 @@ def zapisz_okres_ubezpieczenia(
         return id_nowy
 
 
-def _pokrycie_miesiaca(miesiac: str, okres: tuple[date | None, date | None]) -> str:
-    """Stan miesiąca `RRRR-MM` wobec okresu wspólnika `(od, do)`: `brak`, `część` albo `cały`. `od` równe `None`
-    to pusty zakres. Miesiąc objęty okresem częściowo zmienia stan, gdy przesuwa się początek albo koniec okresu."""
+def _pokrycie_miesiaca(miesiac: str, okres: tuple[date | None, date | None]) -> tuple[date, date] | None:
+    """Dni miesiąca `RRRR-MM` objęte okresem wspólnika `(od, do)` jako przedział `(pierwszy, ostatni)` albo `None`, gdy
+    okres miesiąca nie dotyka. `od` równe `None` to pusty zakres. Przedział zmienia się przy każdym przesunięciu
+    początku albo końca w obrębie miesiąca, także wtedy, gdy miesiąc pozostaje tylko częściowo objęty."""
     od, do = okres
     if od is None:
-        return "brak"
+        return None
     pierwszy = date.fromisoformat(f"{miesiac}-01")
     ostatni = pierwszy.replace(day=calendar.monthrange(pierwszy.year, pierwszy.month)[1])
     if od > ostatni or (do is not None and do < pierwszy):
-        return "brak"
-    if od <= pierwszy and (do is None or do >= ostatni):
-        return "cały"
-    return "część"
+        return None
+    return (max(od, pierwszy), ostatni if do is None else min(do, ostatni))
 
 
 def _miesiace_zmiany_pokrycia(

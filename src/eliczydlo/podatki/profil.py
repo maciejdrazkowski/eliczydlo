@@ -349,7 +349,7 @@ def zapisz(
     otwierania nowego jedną operacją służy `zaplanuj_zmiane`.
 
     `od_dzialalnosci` (dzień rozpoczęcia działalności) dotyczy profilu bez daty końca, zaczynającego się w
-    dniu startu albo później, gdy istnieje już późniejszy profil. Wtedy profil kończy się dzień przed najwcześniejszym
+    dniu startu albo później, gdy istnieje już późniejszy profil i żaden profil nie zaczyna się wcześniej. Wtedy profil kończy się dzień przed najwcześniejszym
     późniejszym profilem zamiast nakładać się na niego; zmiana formy i przejście na ryczałt sprawdzają się względem
     późniejszego profilu jak przy `zaplanuj_zmiane`. Bez `od_dzialalnosci` zachowanie jest dotychczasowe.
     """
@@ -357,6 +357,7 @@ def zapisz(
         od_dzialalnosci is not None
         and obowiazuje_do is None
         and obowiazuje_od >= od_dzialalnosci
+        and not any(p.obowiazuje_od < obowiazuje_od for p in lista(conn))
     ):
         nastepny = _pierwszy_profil_po(conn, obowiazuje_od)
         if nastepny is not None:
