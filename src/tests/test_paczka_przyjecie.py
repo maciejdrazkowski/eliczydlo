@@ -505,3 +505,30 @@ def test_rodzaj_bez_uzycia_wola_po_przyjeciu_i_eksport_wyciagow(conn, cfg, monke
     assert wyciagi == ["wyciagi"]
     assert eksport_roku == []
     assert wynik.blad_eksportu is None
+
+
+def test_korekta_w_zamknietym_miesiacu_idzie_do_okna_bez_wyboru_miesiaca(conn, cfg, monkeypatch):
+    """Korekta z KSeF w zamkniętym październiku. Plan każe korektę rozstrzygać w pełnym oknie księgowania, więc paczka
+    nie proponuje ani miesiąca, ani kolumny. Pytanie ma jedną drogę: okno. Przyjęcie takiej pozycji odmawia z kodem
+    `paczka.pozycja_pytanie` i nic nie zapisuje. Na kodzie sprzed poprawki pytanie o miesiąc ma warianty
+    `miesiac_2026-11`, więc asercja na warianty pada."""
+    _zamknij_pazdziernik(monkeypatch)
+    oznacz_profil_vat(conn)
+    _faktura(conn, id_=71, nr="71", nip=NIP_A, netto="100.00", data="2026-10-05", rodzaj="KOR")
+    _eksport_zapamietany(monkeypatch)
+
+    pozycja = _paczka(cfg, conn)["zakup:71"]
+
+    assert pozycja.grupa == "pytanie"
+    assert pozycja.pytanie == "To korekta. Podaj jej przyczynę w pełnym oknie księgowania."
+    assert [w.kod for w in pozycja.warianty] == ["okno"]
+    assert pozycja.warianty[0].otworz == "faktury_zakup"
+    przed = _liczba_wpisow_kpir(conn)
+
+    wynik = uslugi_paczka.przyjmij(
+        cfg, conn, kontekst=kontekst_testowy(), okres=OKRES, pozycje=(("zakup:71", pozycja.kod),)
+    )
+
+    assert wynik.wyniki[0].stan == "odmowa"
+    assert wynik.wyniki[0].kod_bledu == "paczka.pozycja_pytanie"
+    assert _liczba_wpisow_kpir(conn) == przed
