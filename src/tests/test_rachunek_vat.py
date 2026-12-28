@@ -1288,6 +1288,19 @@ def test_cli_wniosek_postanowienie_i_lista(sciezka, capsys):
     assert "przekazano 4000 zł" in wyjscie
 
 
+def test_cli_wniosek_usun_zdejmuje_wniosek_z_listy(sciezka, capsys):
+    """Wniosek bez postanowienia nie wymaga flagi potwierdzenia, więc `wniosek-usun --id 1` idzie do końca: zwraca 0,
+    wypisuje numer, a lista jest pusta. Przed zmianą podpolecenia nie było, więc `_cli` kończył się błędem parsera."""
+    assert _cli(
+        sciezka, "wniosek-dodaj", "--rachunek-vat", RACHUNEK_VAT, "--na-rachunek", RACHUNEK_ROZLICZENIOWY,
+        "--kwota", "5000", "--data-zlozenia", "2027-01-15",
+    ) == 0
+    assert _cli(sciezka, "wniosek-usun", "--id", "1") == 0
+    assert "Usunięto wniosek nr 1." in capsys.readouterr().out
+    assert _cli(sciezka, "wniosek-lista") == 0
+    assert "Brak wniosków o przekazanie środków z rachunku VAT." in capsys.readouterr().out
+
+
 def test_cli_obnizenie_lista_wypisuje_numer_wpisu_do_usuniecia(sciezka, capsys, monkeypatch):
     # `obnizenie-usun --id` bierze numer z tej listy. Wpis jest atrapą, bo test sprawdza wiersz wyjścia, nie wyliczenie S.
     from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
