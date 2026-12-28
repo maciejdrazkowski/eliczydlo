@@ -675,6 +675,14 @@ def wiersze_kontrahentow(conn: sqlite3.Connection) -> tuple[WierszKontrahenta, .
     return wiersze_kartoteki + spoza_kartoteki
 
 
+def _dzien_zapisu_kontrahenta(poprzedni: KontrahentCache | None, dzisiaj: date) -> date:
+    """Dzień zapisu kontrahenta. Gdy przenoszony jest status VAT, to dzień jego sprawdzenia, bo `data_zapisu`
+    opisuje status; bez statusu zapis dostaje `dzisiaj`."""
+    if poprzedni is not None and poprzedni.status_vat is not None:
+        return date.fromisoformat(poprzedni.data_zapisu)
+    return dzisiaj
+
+
 def sprawdz_gus_i_zapisz_cache(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -735,6 +743,7 @@ def sprawdz_gus_i_zapisz_cache(
                 nip=czysty,
                 nazwa=wynik.nazwa,
                 adres=wynik.adres,
+                na_dzien=_dzien_zapisu_kontrahenta(poprzedni, date.today()),
                 status_vat=poprzedni.status_vat if poprzedni else None,
             )
 
@@ -2012,7 +2021,7 @@ def zapisz_kontrahenta(
             nip=nip,
             nazwa=nazwa,
             adres=adres,
-            na_dzien=dzisiaj or date.today(),
+            na_dzien=_dzien_zapisu_kontrahenta(poprzedni, dzisiaj or date.today()),
             status_vat=None if poprzedni is None else poprzedni.status_vat,
         )
         dziennik.zapisz(

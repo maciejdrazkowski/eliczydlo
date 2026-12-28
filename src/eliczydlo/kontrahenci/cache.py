@@ -44,7 +44,8 @@ def zapisz(
 ) -> None:
     """Zapisuje (UPSERT) adres i status VAT kontrahenta pod jego
     NIP-em — najnowszy zapis wypiera poprzedni, `kontrahenci_cache`
-    trzyma jeden aktualny stan na NIP, nie historię.
+    trzyma jeden aktualny stan na NIP, nie historię. Zapis z datą wcześniejszą niż zapisana nie nadpisuje
+    wpisu: `data_zapisu` opisuje status VAT, więc starsze sprawdzenie nie wygrywa z nowszym.
 
     Ten zapis NIE jest niezależny od otaczającej transakcji, choć cache
     kusi, żeby taki był ("odpytanie białej listy nie powinno przepaść,
@@ -77,6 +78,7 @@ def zapisz(
                 adres = excluded.adres,
                 data_zapisu = excluded.data_zapisu,
                 status_vat = excluded.status_vat
+            WHERE excluded.data_zapisu >= kontrahenci_cache.data_zapisu
             """,
             (nip, nazwa, adres, dzien, status_vat),
         )
