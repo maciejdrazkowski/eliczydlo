@@ -100,6 +100,14 @@ def test_droga_z_komunikatu_bramki_faktycznie_odblokowuje_wysylke(cfg, conn, tmp
         conn, numer="FV/2026/1", status="wyslana", data="2026-08-05"
     )
     _zapisz_xml_sprzedazy(conn, tmp_path, faktura_id)
+    # Wysyłka online zostawia zakończoną próbę z środowiskiem KSeF. Bez niej PDF po zatwierdzeniu nie wie,
+    # w którym środowisku jest faktura, i odmawia (`_srodowisko_faktury`).
+    conn.execute(
+        "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko, zakonczono_ts, wynik, nr_ksef) "
+        "VALUES (?, 'test', '2026-08-05T10:00:00Z', 'przyjeta', (SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?))",
+        (faktura_id, faktura_id),
+    )
+    conn.commit()
     # Rejestr VAT sprzedaży już zasilony — jedyny brak to wpis w KPiR, tak
     # żeby test dowodził DOKŁADNIE drogi z komunikatu, nie mieszał jej z
     # innym brakiem (`czego_brakuje` potrafi zgłosić kilka naraz).
