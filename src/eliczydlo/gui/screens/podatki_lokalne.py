@@ -33,6 +33,7 @@ _POL_STAN = "podatki_lokalne.stan"
 _POL_ZAPIS = "podatki_lokalne.zapis"
 _POL_KONIEC = "podatki_lokalne.koniec"
 _POL_COFNIJ_KONIEC = "podatki_lokalne.cofnij_koniec"
+_POL_KONCE = "podatki_lokalne.konce"
 
 
 class EkranPodatkiLokalne(QWidget):
@@ -66,9 +67,16 @@ class EkranPodatkiLokalne(QWidget):
 
         self._przycisk_zapisz = QPushButton("Zapisz decyzję albo deklarację")
         self._przycisk_zapisz.setProperty("rola", "glowny")
-        self._przycisk_koniec = QPushButton("Obowiązek ustał od wybranego roku")
+        self._rok_koniec = QSpinBox()
+        self._rok_koniec.setRange(2000, 2100)
+        self._rok_koniec.setValue(self._rok.value() + 1)
+        self._przycisk_koniec = QPushButton("Obowiązek ustał: zapisz pierwszy rok bez obowiązku")
         self._przycisk_cofnij_koniec = QPushButton("Cofnij ustanie obowiązku dla wybranego podatku")
         self._przycisk_odswiez = QPushButton("Odśwież")
+        self._wskazowka = QLabel(uslugi_podatki_lokalne.wskazowka_konca(self._rok.value()))
+        self._wskazowka.setWordWrap(True)
+        self._konce = QLabel("Zapisane ustania obowiązku: brak.")
+        self._konce.setWordWrap(True)
 
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
@@ -91,10 +99,14 @@ class EkranPodatkiLokalne(QWidget):
         uklad.addWidget(self._raty)
         uklad.addWidget(self._przycisk_zapisz)
         pasek_koniec = RzadZawijany()
+        pasek_koniec.addWidget(QLabel("Pierwszy rok bez obowiązku:"))
+        pasek_koniec.addWidget(self._rok_koniec)
         pasek_koniec.addWidget(self._przycisk_koniec)
         pasek_koniec.addWidget(self._przycisk_cofnij_koniec)
         pasek_koniec.addStretch()
         uklad.addLayout(pasek_koniec)
+        uklad.addWidget(self._wskazowka)
+        uklad.addWidget(self._konce)
         uklad.addWidget(QLabel("Wpisane za wybrany rok:"))
         uklad.addWidget(self._wynik)
 
@@ -103,6 +115,7 @@ class EkranPodatkiLokalne(QWidget):
         self._przycisk_cofnij_koniec.clicked.connect(self._cofnij_koniec)
         self._przycisk_odswiez.clicked.connect(self.odswiez_stan)
         self._rok.valueChanged.connect(self._decyzja_zmieniona)
+        self._rok.valueChanged.connect(self._zaktualizuj_koniec)
         self._podatek.currentIndexChanged.connect(self._decyzja_zmieniona)
         self._dokument.currentIndexChanged.connect(self._decyzja_zmieniona)
 
@@ -112,6 +125,7 @@ class EkranPodatkiLokalne(QWidget):
         router.zarejestruj(_POL_ZAPIS, self._blad)
         router.zarejestruj(_POL_KONIEC, self._blad)
         router.zarejestruj(_POL_COFNIJ_KONIEC, self._blad)
+        router.zarejestruj(_POL_KONCE, self._blad)
 
     # --- zlecenia ---
 
@@ -122,12 +136,18 @@ class EkranPodatkiLokalne(QWidget):
     def odswiez_stan(self) -> None:
         self._zaslona.pokaz("Czytanie decyzji…")
         self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.stan_podatkow_lokalnych, self._rok.value())
+        self._kontekst.wyslij(self._watek, _POL_KONCE, polecenia.konce_podatkow_lokalnych)
 
     def _decyzja_zmieniona(self, *_: object) -> None:
         """Korekta dotyczy jednej decyzji: podatku za rok i rodzaju dokumentu. Po zmianie któregokolwiek z tych
         pól zaznaczenie z poprzedniej decyzji zostaje odznaczone, zanim właściciel zapisze nową."""
         self._korekta.setChecked(False)
         self.odswiez_stan()
+
+    def _zaktualizuj_koniec(self, rok: int) -> None:
+        """Ustanie zaczyna się domyślnie od roku po przeglądanym, a wskazówka mówi, jak zapisać sprzedaż w tym roku."""
+        self._rok_koniec.setValue(rok + 1)
+        self._wskazowka.setText(uslugi_podatki_lokalne.wskazowka_konca(rok))
 
     def _zapisz(self) -> None:
         self._zaslona.pokaz("Zapisywanie decyzji…")
@@ -144,14 +164,26 @@ class EkranPodatkiLokalne(QWidget):
         )
 
     def _koniec(self) -> None:
+        podatek = self._podatek.currentData()
+        rok = self._rok_koniec.value()
+        odpowiedz = QMessageBox.question(
+            self,
+            "Ustanie obowiązku",
+            f"Zapisać, że {uslugi_podatki_lokalne.PODATKI[podatek]} przestaje obowiązywać od {rok} r.? "
+            "Program przestanie pilnować tego podatku od tego roku, aż wpiszesz decyzję za ten albo późniejszy rok.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if odpowiedz != QMessageBox.Yes:
+            return
         self._zaslona.pokaz("Zapisywanie ustania obowiązku…")
         self._kontekst.wyslij(
             self._watek,
             _POL_KONIEC,
             polecenia.zapisz_koniec_podatku_lokalnego,
-            self._podatek.currentData(),
-            self._rok.value(),
-            opis=f"Ustanie podatku lokalnego od {self._rok.value()} r.",
+            podatek,
+            rok,
+            opis=f"Ustanie podatku lokalnego od {rok} r.",
         )
 
     def _cofnij_koniec(self) -> None:
@@ -172,6 +204,8 @@ class EkranPodatkiLokalne(QWidget):
         self._zaslona.ukryj()
         if id_polecenia == _POL_STAN:
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_KONCE:
+            self._pokaz_konce(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPIS:
             self._raty.clear()
             self._korekta.setChecked(False)
@@ -208,6 +242,13 @@ class EkranPodatkiLokalne(QWidget):
             for rata in decyzja.raty:
                 linie.append(f"  rata {rata.termin:%d.%m.%Y}: {formatuj_kwote(rata.kwota)} zł")
         self._wynik.setPlainText("\n".join(linie))
+
+    def _pokaz_konce(self, konce: tuple[uslugi_podatki_lokalne.KoniecObowiazku, ...]) -> None:
+        if not konce:
+            self._konce.setText("Zapisane ustania obowiązku: brak.")
+            return
+        opisy = [f"{uslugi_podatki_lokalne.PODATKI[k.podatek]}: obowiązek ustał od {k.od_roku} r." for k in konce]
+        self._konce.setText("Zapisane ustania obowiązku: " + "; ".join(opisy))
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

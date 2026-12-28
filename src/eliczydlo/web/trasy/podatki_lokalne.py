@@ -35,8 +35,17 @@ def podatki_lokalne(request: Request, rok: str = "") -> Response:
         decyzje = polecenia.stan_podatkow_lokalnych(
             kon.cfg, kon.conn, rok_wybrany, kontekst=kon.kontekst("strona: podatki lokalne")
         )
+        konce = polecenia.konce_podatkow_lokalnych(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: zapisane ustania podatków lokalnych")
+        )
         widok = {
             "rok": rok_wybrany,
+            "rok_koniec": rok_wybrany + 1,
+            "wskazowka": uslugi_podatki_lokalne.wskazowka_konca(rok_wybrany),
+            "konce": [
+                f"{uslugi_podatki_lokalne.PODATKI[koniec.podatek]}: obowiązek ustał od {koniec.od_roku} r."
+                for koniec in konce
+            ],
             "podatki": list(uslugi_podatki_lokalne.PODATKI.items()),
             "dokumenty": list(uslugi_podatki_lokalne.DOKUMENTY.items()),
             "decyzje": [

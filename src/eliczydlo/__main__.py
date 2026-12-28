@@ -6737,6 +6737,8 @@ def _polecenie_podatki_lokalne_stan(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 
     _cfg, conn = _otworz_baze(args)
+    for koniec in uslugi_podatki_lokalne.zapisane_konce(conn):
+        print(f"{uslugi_podatki_lokalne.PODATKI[koniec.podatek]}: obowiązek ustał od {koniec.od_roku} r.")
     decyzje = uslugi_podatki_lokalne.decyzje(conn, args.rok)
     if not decyzje:
         print(f"Za {args.rok} r. nie ma wpisanej decyzji ani deklaracji podatków lokalnych.")
@@ -25770,7 +25772,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "koniec", help="zapisz rok, od którego obowiązek podatku ustał (sprzedaż lokalu albo pojazdu)"
     )
     pl_koniec.add_argument("--podatek", required=True, help="nieruchomosci albo srodki_transportowe")
-    pl_koniec.add_argument("--od-roku", type=int, required=True, help="pierwszy rok bez obowiązku")
+    from eliczydlo.uslugi.podatki_lokalne import ZASADA_KONCA
+
+    pl_koniec.add_argument(
+        "--od-roku",
+        type=int,
+        required=True,
+        help=f"pierwszy rok bez obowiązku. {ZASADA_KONCA} Sprzedaż w roku R daje R+1, po wpisie decyzji za R.",
+    )
     pl_cofnij_koniec = podatki_lokalne_sub.add_parser("cofnij-koniec", help="cofnij zapisane ustanie obowiązku")
     pl_cofnij_koniec.add_argument("--podatek", required=True, help="nieruchomosci albo srodki_transportowe")
 

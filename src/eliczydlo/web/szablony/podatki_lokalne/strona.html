@@ -44,11 +44,13 @@
   {% endcall %}
 </section>
 <section aria-labelledby="naglowek-koniec">
-  <div class="karta-naglowek"><h2 id="naglowek-koniec">Obowiązek ustał (sprzedaż lokalu albo pojazdu)</h2></div>
-  {{ komunikat("uwaga", "Od podanego roku program nie pilnuje tego podatku, dopóki nie wpiszesz decyzji za późniejszy rok. Cofnięcie zapisu przywraca pilnowanie.") }}
+  <div class="karta-naglowek"><h2 id="naglowek-koniec">Obowiązek ustał (sprzedaż ostatniego lokalu albo pojazdu tego rodzaju)</h2></div>
+  {% for linia in konce %}<p>{{ linia }}</p>{% else %}<p>Nie ma zapisanego ustania obowiązku.</p>{% endfor %}
+  {{ komunikat("uwaga", wskazowka) }}
+  {{ komunikat("uwaga", "Od podanego roku program nie pilnuje tego podatku, dopóki nie wpiszesz decyzji za ten albo późniejszy rok. Cofnięcie zapisu przywraca pilnowanie.") }}
   {% call formularz("/podatki-lokalne/koniec", "wynik-podatki-lokalne", token_koniec, "Zapisz koniec obowiązku") %}
     <p class="pole"><label for="rok-koniec">Pierwszy rok bez obowiązku</label>
-    <input type="number" id="rok-koniec" name="rok" value="{{ rok }}" required></p>
+    <input type="number" id="rok-koniec" name="rok" value="{{ rok_koniec }}" required></p>
     <p class="pole"><label for="podatek-koniec">Podatek</label>
     <select id="podatek-koniec" name="podatek" required>
       {% for kod, nazwa in podatki %}
