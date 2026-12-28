@@ -9,7 +9,10 @@ from datetime import date
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.podatki import ordynacja_terminy as r
+from eliczydlo.uslugi import ordynacja as uslugi_ordynacja
+from tests.conftest import kontekst_testowy
 
 
 @pytest.mark.parametrize(
@@ -215,3 +218,53 @@ def test_termin_od_liczy_i_przesuwa_na_dzien_roboczy(od, kwargs, oczekiwany):
 def test_termin_od_bez_przesuniecia_zostaje_w_sobote():
     # 26.12.2026 to sobota, drugi dzień świąt. Bez `roboczy` wynik zostaje tym dniem.
     assert r.termin_od(date(2026, 12, 11), dni=15, roboczy=False) == date(2026, 12, 26)
+
+
+def test_unieważnienie_wezwania_z_odpowiedzia_odmawia_i_wezwanie_zostaje_czynne(conn):
+    """Wezwanie od organu (pismo z terminem 7 dni od 16.03.2027) i odpowiedź na nie. Unieważnienie wezwania
+    musi odmówić, bo odpowiedź wskazuje na nie przez `odpowiedz_na`, a wezwanie zostaje czynne (`uniewazniono`
+    puste, bez wpisu `pismo_uniewazniono`). Przed poprawką unieważnienie przechodzi i odpowiedź zostaje osierocona:
+    asercja `pytest.raises(NieprawidloweDaneError)` pada, bo nie ma odmowy."""
+    wezwanie = uslugi_ordynacja.zapisz_pismo_organu(
+        conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd", znak="W-1",
+        sposob="e_doreczenie", data_zdarzenia="2027-03-16", termin_rodzaj="dni", termin_liczba=7,
+    )
+    uslugi_ordynacja.zapisz_pismo_organu(
+        conn, kontekst_testowy(), kierunek="do_organu", organ="Urząd", znak="nasz",
+        sposob="e_doreczenie", data_zdarzenia="2027-03-20", odpowiedz_na=wezwanie,
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ordynacja.uniewaznij_wpis(
+            conn, kontekst_testowy(), rejestr="pismo", wpis_id=wezwanie,
+            data_uniewaznienia="2027-03-21", powod="pomyłka w wezwaniu",
+        )
+
+    assert blad.value.kod == "ordynacja.wezwanie_ma_odpowiedz"
+    assert conn.execute("SELECT uniewazniono FROM pismo_organu WHERE id = ?", (wezwanie,)).fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pismo_uniewazniono'"
+    ).fetchone()[0] == 0
+
+
+def test_unieważnienie_odpowiedzi_otwiera_drogę_do_unieważnienia_wezwania(conn):
+    """Po unieważnieniu odpowiedzi wezwanie da się unieważnić: odmowa dotyczy tylko czynnych odpowiedzi."""
+    wezwanie = uslugi_ordynacja.zapisz_pismo_organu(
+        conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd", znak="W-1",
+        sposob="e_doreczenie", data_zdarzenia="2027-03-16", termin_rodzaj="dni", termin_liczba=7,
+    )
+    odpowiedz = uslugi_ordynacja.zapisz_pismo_organu(
+        conn, kontekst_testowy(), kierunek="do_organu", organ="Urząd", znak="nasz",
+        sposob="e_doreczenie", data_zdarzenia="2027-03-20", odpowiedz_na=wezwanie,
+    )
+    uslugi_ordynacja.uniewaznij_wpis(
+        conn, kontekst_testowy(), rejestr="pismo", wpis_id=odpowiedz,
+        data_uniewaznienia="2027-03-21", powod="zła odpowiedź",
+    )
+
+    uslugi_ordynacja.uniewaznij_wpis(
+        conn, kontekst_testowy(), rejestr="pismo", wpis_id=wezwanie,
+        data_uniewaznienia="2027-03-22", powod="pomyłka w wezwaniu",
+    )
+
+    assert conn.execute("SELECT uniewazniono FROM pismo_organu WHERE id = ?", (wezwanie,)).fetchone()[0] == "2027-03-22"
