@@ -1665,3 +1665,21 @@ def test_licznik_pokazuje_czesc_bez_faktury_osobno(conn, tmp_path: Path):
     assert licznik.uzycie == Decimal("150000.00")
     assert licznik.w_tym_bez_faktury == Decimal("60000.00")
     assert "60000,00" in licznik.zdanie_bez_faktury()
+
+
+def test_ryczalt_przychod_bez_faktury_wchodzi_do_limitu_zwolnienia(conn, tmp_path: Path):
+    """Ręcznie: zwolniony ryczałtowiec. Przychód 90 000,00 zł z faktury FV/2026/1 (10.03) i wpis ewidencji ryczałtu
+    60 000,00 zł bez faktury (numer PAR/2026/7, data uzyskania 15.06). Razem 150 000,00 zł z limitu 240 000,00 zł.
+    Wpis ryczałtu nie zasila rejestru VAT, więc bez poprawki suma byłaby 90 000,00 zł."""
+    _profil_zwolniony(conn)
+    _zw_113(conn, numer="FV/2026/1", data="2026-03-10", netto="90000.00")
+    conn.execute(
+        "INSERT INTO ryczalt_przychod (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent) "
+        "VALUES ('2026-06-15', '2026-06-15', 'PAR/2026/7', '60000.00', '2', '17')"
+    )
+    conn.commit()
+
+    dane = zwolnienie_vat._rok(_cfg(tmp_path), conn, ROK)
+
+    assert dane.suma == Decimal("150000.00")
+    assert dane.bez_faktury == Decimal("60000.00")
