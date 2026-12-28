@@ -7123,10 +7123,10 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_uzgodnij(args: argparse.Namespace) -> int:
-    from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    raport = jpk_uzgodnienie.uzgodnij(conn, args.okres)
+    raport = polecenia.uzgodnij_kpir_jpk(cfg, conn, args.okres, kontekst=_kontekst(cfg, "jpk uzgodnij"))
     print(raport.tekst_raportu())
     conn.close()
     return 0 if raport.zgodne else 1

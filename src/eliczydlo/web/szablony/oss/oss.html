@@ -132,6 +132,15 @@
     <label for="ioss-potwierdzenie">Aby potwierdzić, wpisz napis <code>ZGŁOS IOSS &lt;numer IM&gt; OD &lt;dzień&gt;</code> z tym samym numerem i dniem, co pola wyżej</label>
     <input type="text" id="ioss-potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
   {% endcall %}
+  {% call formularz("/oss/ioss-koniec", "wynik-oss-ioss-koniec", token_ioss_koniec, "Zapisz koniec identyfikacji IOSS") %}
+    <h3>Koniec identyfikacji IOSS</h3>
+    <p>Co zrobi program: od miesiąca następującego po tym dniu nie ma deklaracji VIOSS-DO i karty za późniejsze miesiące znikają. Program odmawia dnia przed zgłoszeniem albo dnia po miesiącu, za który są już wpisy sprzedaży. Żeby cofnąć koniec, zaznacz pole niżej i wpisz napis <code>COFNIJ KONIEC IOSS</code>.</p>
+    <label for="ioss-koniec-dzien">Ostatni dzień identyfikacji (RRRR-MM-DD)</label>
+    <input type="text" id="ioss-koniec-dzien" name="data_zakonczenia" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}">
+    <label for="ioss-koniec-cofnij"><input type="checkbox" id="ioss-koniec-cofnij" name="cofnij" value="1"> Cofnij koniec: identyfikacja trwa</label>
+    <label for="ioss-koniec-potwierdzenie">Aby potwierdzić, wpisz napis <code>KONIEC IOSS OD &lt;dzień&gt;</code> z tym samym dniem albo <code>COFNIJ KONIEC IOSS</code> przy cofnięciu</label>
+    <input type="text" id="ioss-koniec-potwierdzenie" name="potwierdzenie" autocomplete="off" autocapitalize="off" spellcheck="false">
+  {% endcall %}
   <form method="get" action="/oss">
     <input type="hidden" name="na_dzien" value="{{ dzien }}">
     <label for="ioss-dzien">Stan na dzień (RRRR-MM-DD)</label>

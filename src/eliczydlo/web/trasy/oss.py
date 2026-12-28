@@ -147,6 +147,7 @@ def oss(
             "ioss_miesiac": ioss_miesiac,
             "miesiace": MIESIACE,
             "token_ioss_zgloszenie": operacje.nowy_token(),
+            "token_ioss_koniec": operacje.nowy_token(),
             "token_ioss_zloz": operacje.nowy_token(),
             "token_ioss_zestawienie": operacje.nowy_token(),
             "token_ioss_usun": operacje.nowy_token(),

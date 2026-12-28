@@ -640,6 +640,7 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "faktura_zakupu": "Faktura zakupu",
     "informacja_pit": "Informacja PIT",
     "ioss_brak_sprzedazy": "Brak sprzedaży IOSS",
+    "ioss_rejestracja": "Rejestracja IOSS",
     "ioss_zestawienie": "Zestawienie IOSS",
     "interpretacja_indywidualna": "Interpretacja indywidualna",
     "iwa_ciaglosc_zgloszenia": "Ciągłość zgłoszenia IWA",
