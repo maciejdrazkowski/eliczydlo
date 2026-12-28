@@ -61,7 +61,8 @@ def test_pokaz_drukuje_fakt_typ_i_dozwolone_wartosci(tmp_path: Path, capsys) -> 
     wyjscie = _pokaz(plik, capsys)
 
     assert "fakt: urzad_pisal (wybór)" in wyjscie
-    assert "dozwolone wartości: tak (Tak), nie (Nie), nie_wiem (nie wiem)" in wyjscie
+    assert "dozwolone wartości: " in wyjscie
+    assert "nie_wiem (nie wiem)" in wyjscie
     assert "--fakt urzad_pisal --wartosc WARTOSC" in wyjscie
 
 

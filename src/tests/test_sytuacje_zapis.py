@@ -8,6 +8,7 @@ Karta B01 jest ważna do 28.06.2027.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -19,7 +20,13 @@ from eliczydlo.podatki import karty_sytuacji as ks
 from eliczydlo.uslugi import historia
 from eliczydlo.uslugi.sytuacje import silnik, zapis
 from tests.conftest import kontekst_testowy
-from tests.test_sytuacje_prawdziwe import KLUCZ, _faktura_vat_pazdziernik, _zlozony_jpk, jdg  # noqa: F401
+from tests.test_sytuacje_prawdziwe import (  # noqa: F401
+    KLUCZ,
+    _faktura_vat_pazdziernik,
+    _zlozony_jpk,
+    jdg,
+    jdg_goly,
+)
 from tests.test_sytuacje_silnik import (  # noqa: F401
     DZIS,
     TERMIN_VAT,
@@ -389,14 +396,21 @@ def test_kwota_w_odpowiedzi_nie_moze_byc_ujemna():
         assert blad.value.kod == "sytuacje.zla_odpowiedz"
 
 
-def test_wyjscie_nie_teraz_jest_odmowa(jdg):
-    """Dla firmy jednoosobowej w6 wymaga spółki (warunek programu), więc jest niedostępne i nie przyjmuje się go."""
+def test_wyjscie_nie_teraz_jest_odmowa(jdg, monkeypatch):
+    """Wyjście w stanie `nie_teraz` nie przyjmuje się i odmowa może powołać się na warunek. Stan wyjścia
+    podmieniam na wejściu, bo to test odmowy, a nie treści karty."""
     cfg, conn = jdg
     _faktura_vat_pazdziernik(conn)
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    oryginalne = silnik.otworz
 
+    def z_wyjsciem_nie_teraz(cfg_, conn_, **kwargs):
+        wynik = oryginalne(cfg_, conn_, **kwargs)
+        return replace(wynik, wyjscia=tuple(replace(w, stan="nie_teraz") if w.kod == "w1" else w for w in wynik.wyjscia))
+
+    monkeypatch.setattr(silnik, "otworz", z_wyjsciem_nie_teraz)
     with pytest.raises(BladProgramuError) as blad:
-        _decyduj(cfg, conn, widok, rodzaj="wybrane", wyjscie="w6")
+        _decyduj(cfg, conn, widok, rodzaj="wybrane", wyjscie="w1")
 
     assert blad.value.kod == "sytuacje.wyjscie_niedostepne"
     assert str(blad.value).startswith("Tego wyjścia nie można teraz wybrać: warunek niespełniony: ")
