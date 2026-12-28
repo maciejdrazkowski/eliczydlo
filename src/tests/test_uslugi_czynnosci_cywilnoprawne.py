@@ -522,6 +522,26 @@ def test_zapis_idzie_do_dziennika_z_wskazaniem_czynnosci(jdg):
     assert wpisy[0]["encja_id"] == czynnosc.id
 
 
+def test_zapis_niesie_kontekst_polecenia_do_dziennika(jdg):
+    """Wpis dziennika zapisu czynności ma command_id i source z koperty przekazanej do `zapisz`.
+    Bez `operacja(conn, kontekst)` kolumny zostają puste (None), więc asercja `command_id == kontekst.command_id` pada."""
+    cfg, conn = jdg
+    kontekst = kontekst_testowy("czynności cywilnoprawne: zapis z kopertą")
+    uslugi_czynnosci.zapisz(
+        cfg,
+        conn,
+        rodzaj=pcc.ZAKUP_RUCHOMOSCI,
+        data=date(2027, 3, 10),
+        wartosc="3500",
+        dzisiaj=DZISIAJ,
+        kontekst=kontekst,
+    )
+
+    wpis = [w for w in dziennik.wpisy(conn, encja=uslugi_czynnosci.ENCJA) if w["operacja"] == uslugi_czynnosci.OPERACJA][-1]
+    assert wpis["command_id"] == kontekst.command_id
+    assert wpis["source"] == kontekst.source
+
+
 def test_odczyt_zwraca_podatek_i_termin_dla_kazdej_czynnosci(jdg):
     cfg, conn = jdg
     _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
