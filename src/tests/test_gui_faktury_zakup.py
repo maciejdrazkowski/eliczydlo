@@ -969,7 +969,9 @@ def test_okno_zadekretowania_w_walucie_pokazuje_kurs_i_zasilony_rejestr(monkeypa
     ]
 
 
-def _ekran_z_wycofaniem(qtbot, tmp_path, watek_gotowy, monkeypatch, odpowiedz_tak_nie):
+def _ekran_z_wycofaniem(
+    qtbot, tmp_path, watek_gotowy, monkeypatch, odpowiedz_tak_nie, metoda="_wycofaj_dostawe_art17"
+):
     """Zaznaczona faktura DE-0001, data storna i powód podane w dialogach; pytanie tak/nie dostaje `odpowiedz_tak_nie`.
     Zwraca teksty pytań i id poleceń, które ekran zlecił.
 
@@ -995,7 +997,7 @@ def _ekran_z_wycofaniem(qtbot, tmp_path, watek_gotowy, monkeypatch, odpowiedz_ta
     monkeypatch.setattr(
         ekran._kontekst, "wyslij", lambda _watek, id_polecenia, *_args, **_kwargs: wyslane.append(id_polecenia)
     )
-    ekran._wycofaj_dostawe_art17()
+    getattr(ekran, metoda)()
     return pytania, wyslane
 
 
@@ -1034,3 +1036,28 @@ def test_pytanie_o_wycofanie_dostawy_nazywa_dostawe_z_art_17():
     tresc = ekran_modul.tresc_pytania_wycofania(import_uslug=False, numer="DE-0002", data="2026-11-03")
 
     assert "Wycofać dostawę z art. 17 z faktury DE-0002" in tresc
+
+
+@pytest.mark.parametrize(
+    ("metoda", "rodzaj"),
+    [
+        ("_wycofaj_dostawe_art17", polecenia.RODZAJ_DOSTAWA_ART17),
+        ("_wycofaj_import_uslug", polecenia.RODZAJ_IMPORT_USLUG),
+    ],
+)
+def test_okno_przekazuje_rodzaj_z_wlasnego_przycisku(qtbot, tmp_path, watek_gotowy, monkeypatch, metoda, rodzaj):
+    """Każdy przycisk wycofania niesie własny rodzaj, który usługa sprawdza z fakturą. Przed tym testem żaden test nie
+    sprawdzał, co okno przekazuje: stały „dostawa-art17” dałby zielone testy, a przycisk importu odmawiałby zawsze.
+    Ręcznie: przycisk importu wysyła „import-uslug”, przycisk dostawy „dostawa-art17”."""
+    przekazane = []
+
+    def _zapamietaj(_watek, funkcja):
+        przekazane.append(funkcja.keywords["rodzaj"])
+        return funkcja
+
+    monkeypatch.setattr(ekran_modul, "potwierdzone_w_dialogu", _zapamietaj)
+    _ekran_z_wycofaniem(
+        qtbot, tmp_path, watek_gotowy, monkeypatch, ekran_modul.QMessageBox.StandardButton.Yes, metoda=metoda
+    )
+
+    assert przekazane == [rodzaj]

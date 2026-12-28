@@ -1351,6 +1351,9 @@ def test_wycofanie_dostawy_z_rodzajem_importu_odmawia_przed_zapisem(cfg, conn):
         )
 
     assert blad.value.kod == "rejestr_vat.rodzaj_wycofania"
+    # N3: odmowa mówi, którego przycisku i której sekcji użyć, nie tylko podaje polecenie.
+    assert "w oknie przyciskiem „Wycofaj dostawę art. 17…”" in str(blad.value)
+    assert "w sekcji „Wycofanie dostawy z art. 17”" in str(blad.value)
     assert _rzad(conn, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == [(None,)]
     assert _rzad(conn, "SELECT anulowany_powod FROM faktura_zakupu") == [(None,)]
     assert _rzad(conn, "SELECT count(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL") == [(0,)]

@@ -1755,6 +1755,9 @@ def test_wycofanie_importu_z_rodzajem_dostawy_odmawia_przed_zapisem(cfg, conn):
         )
 
     assert blad.value.kod == "rejestr_vat.rodzaj_wycofania"
+    # N3: odmowa mówi, którego przycisku i której sekcji użyć, nie tylko podaje polecenie.
+    assert "w oknie przyciskiem „Wycofaj import usług…”" in str(blad.value)
+    assert "w sekcji „Wycofanie importu usług”" in str(blad.value)
     assert _krotki(conn, "SELECT anulowany_powod FROM rejestr_vat_import_uslug") == [(None,)]
     assert _krotki(conn, "SELECT anulowany_powod FROM faktura_zakupu") == [(None,)]
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL").fetchone()[0] == 0
@@ -1832,3 +1835,47 @@ def test_zawieszenie_nie_liczy_wycofanego_importu_jako_zdarzenia_vat(cfg, conn):
     _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id)
 
     assert podatki_profil._zdarzenie_vat_w_zawieszeniu(conn, "2026-09", date(2026, 1, 1))[0] is False
+
+
+def test_ustaw_odliczenie_importu_odmawia_dla_wycofanego_wiersza(cfg, conn):
+    """Niskopoziomowe `import_uslug.ustaw_odliczenie`: wycofany wiersz nie jest już wierszem do zmiany, więc odmowa bez zapisu.
+    Strażnik filtra `anulowany_powod` w tym odczycie: bez niego funkcja zmieniłaby prawo na wycofanym wierszu."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-USTAW-1", kwota_netto="1000.00")
+    _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma wiersza importu usług") as blad:
+        import_uslug.ustaw_odliczenie(
+            conn, faktura_zakupu_id=wynik.faktura_zakupu_id, prawo_do_odliczenia="brak",
+            proporcja=None, podstawa_czesciowego=None,
+        )
+
+    assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
+    assert _krotki(conn, "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup") == [("pelne", "230.00")]
+
+
+@pytest.mark.usefixtures("_zegar_2027")
+def test_wycofanie_uslugi_zwolnionej_w_zamknietym_miesiacu_obowiazku_odmawia(cfg, conn):
+    """Import usługi zwolnionej u usługodawcy (od 2027) nie ma wiersza rejestru ani podatku, ale miesiąc obowiązku
+    zamknięty też odmawia: wycofanie nie zapisuje nic i nie wskazuje VAT-9M, bo tego podatku nie ma. Ręcznie: netto
+    500,00 zł, obowiązek 4.01.2027, miesiąc 2027-01 zamknięty, storno w lutym (otwarty). Koszt 500,00 zł zostaje
+    w styczniu. Przed poprawką kontrola miesiąca działała tylko przy wierszu lub podatku, więc wycofanie przechodziło."""
+    _remanent_2027(conn)
+    wynik = _dodaj_z_datami(
+        cfg, conn, wystawienia="2027-01-04", wykonania="2027-01-04", zaplaty="2027-01-04",
+        numer="DA-FIN-2", waluta="PLN", netto="500.00", usluga_zwolniona=True,
+    )
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2027-01')")
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknięty") as blad:
+        uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id,
+            data_storna="2027-02-03", powod="pomyłka", rodzaj=uslugi_rejestr_vat.RODZAJ_IMPORT_USLUG,
+        )
+
+    assert blad.value.kod == "rejestr_vat.zamkniety_miesiac"
+    assert "VAT-9M" not in str(blad.value)
+    assert conn.execute("SELECT anulowany_powod FROM faktura_zakupu").fetchone()[0] is None
+    assert _koszty_kpir(conn, "2027-01") == Decimal("500.00")
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL").fetchone()[0] == 0
