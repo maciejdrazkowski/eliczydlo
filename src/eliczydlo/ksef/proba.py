@@ -315,7 +315,7 @@ def _zapisana_tresc_z_dokumentu(conn: sqlite3.Connection, faktura_id: int) -> st
         raise KsefError(
             f"Plik XML faktury id={faktura_id} ({sciezka}) ma zapis czekający w `plik_oczekujacy`, a w dzienniku "
             "nie ma zapisu treści, z którego dawałoby się ustalić, co poszło do KSeF. Najpierw "
-            "`python -m eliczydlo plik ponow`, potem ponów polecenie, które zgłosiło odmowę.",
+            "W Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” (albo uruchom `eliczydlo plik ponow`), potem ponów polecenie, które zgłosiło odmowę.",
             kod=KOD_BRAK_SKROTU_PROBY,
         )
     dokumenty = dokumenty_model.po_encji(conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id)
@@ -355,7 +355,8 @@ def zapisany_xml(conn: sqlite3.Connection, faktura_id: int) -> bytes:
     if zalegly_zapis(conn, sciezka):
         raise KsefError(
             f"Plik XML faktury id={faktura_id} ({sciezka}) ma zapis czekający w `plik_oczekujacy`, więc "
-            "na dysku nie ma jeszcze wysłanej treści. Najpierw `python -m eliczydlo plik ponow`.",
+            "na dysku nie ma jeszcze wysłanej treści. Najpierw "
+            "W Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” (albo uruchom `eliczydlo plik ponow`).",
             kod=KOD_BRAK_SKROTU_PROBY,
         )
     if not sciezka.is_file():

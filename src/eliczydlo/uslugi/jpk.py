@@ -2397,7 +2397,8 @@ def _podglad_upo_wiersza(okres: str, srodowisko: str, sciezka_upo: str) -> jpk_p
     except OSError as blad:
         raise VatJpkError(
             f"UPO wysyłki za {okres} na bramkę {srodowisko} ({Path(sciezka_upo).name}) nie jest na dysku. "
-            "Jeśli przeniesiono katalog z JPK, przywróć go. W przeciwnym razie uruchom `eliczydlo plik ponow` "
+            "Jeśli przeniesiono katalog z JPK, przywróć go. W przeciwnym razie "
+            "W Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” (albo uruchom `eliczydlo plik ponow`), "
             "i otwórz podgląd ponownie.",
             kod="jpk.brak_pliku_upo",
         ) from blad
