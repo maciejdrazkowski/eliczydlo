@@ -719,7 +719,7 @@ def test_koszt_srodka_poza_kpir_nie_wchodzi_do_korekty_kosztu(cfg_conn):
     """Liczby ręcznie. Środek z prawem `brak`, wpływ 03.08.2026, netto 10 000,00 zł, VAT 2 300,00 zł (23 %), decyzja
     właściciela 06.08. Wartość początkowa to netto i nieodliczony VAT: 10 000,00 + 2 300,00 = 12 300,00 zł. To nie
     przekracza 15 000,00 zł, więc decyzja przechodzi. Ale 12 300,00 zł przekracza 10 000,00 zł (próg KPiR), więc koszt
-    nie wszedł do KPiR i VAT w koszcie wynosi 0. Korekta kosztu VAT nie ma czego objąć: `korekta_kosztow_vat` zwraca None.
+    nie wszedł do KPiR i VAT w koszcie wynosi 0. Korekta kosztu VAT ma więc kwotę 0,00 zł i nie obejmuje tego zakupu w sumie.
     Stary kod liczył w koszcie cały VAT nieodliczony (2 300,00 zł), więc korekta wyniosłaby 2 300,00 zł."""
     cfg, conn = cfg_conn
     _scenariusz_utraty(conn)
@@ -729,4 +729,5 @@ def test_koszt_srodka_poza_kpir_nie_wchodzi_do_korekty_kosztu(cfg_conn):
 
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, srodek, kontekst=kontekst_testowy("środek poza KPiR"))
 
-    assert uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=2026) is None
+    korekta = uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=2026)
+    assert korekta is not None and korekta.kwota == Decimal("0.00")
