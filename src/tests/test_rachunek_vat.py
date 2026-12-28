@@ -341,8 +341,47 @@ def test_obnizenie_odmawia_zaplaty_sprzed_poczatku_okresu(conn, cfg, kontekst):
     assert ur.obnizenia(cfg, conn) == ()
 
 
+def _deklaracja_p51_10000(conn) -> None:
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2027-01', 'jpk.xml', '0', '0', '0', '10000', '0', '0')"
+    )
+    conn.commit()
+
+
+def test_obnizenie_po_przyjetym_jpk_niesie_uwage_o_korekcie(conn, cfg, kontekst):
+    """JPK za 01.2027 przyjęty przez urząd (złożenie 20.02.2027), P_51 deklaracji 10 000 zł. Obniżenie z Z = 10 000 zł
+    zgodnym z P_51 zapisuje się (16 zł, jak wyżej), a wynik niesie zdanie o korekcie: ten JPK jest już u urzędu, więc P_67
+    trafi do korekty deklaracji. Przed poprawką wynik to sam numer wpisu, bez żadnej uwagi.
+
+    MUTACJA-DOWÓD: bez poprawki `dodaj_obnizenie` zwraca `int`, więc `.uwaga` nie istnieje i test pada na atrybucie."""
+    _deklaracja_p51_10000(conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2027-01', '2027-02-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    wynik = _obnizenie(conn, cfg, kontekst, zobowiazanie="10000", data_zaplaty="2027-02-15")
+
+    assert "korekt" in wynik.uwaga
+    assert [o.obnizenie for o in ur.obnizenia(cfg, conn)] == [Decimal("16")]
+
+
+def test_obnizenie_bez_przyjetego_jpk_nie_ma_uwagi(conn, cfg, kontekst):
+    """Ten sam wpis, ale JPK za 01.2027 nie jest w rejestrze złożeń: uwaga pusta, zapis bez zmian.
+    Przed poprawką nie było uwagi ani w wyniku, ani w ogóle."""
+    _deklaracja_p51_10000(conn)
+
+    wynik = _obnizenie(conn, cfg, kontekst, zobowiazanie="10000", data_zaplaty="2027-02-15")
+
+    assert wynik.uwaga == ""
+    assert [o.obnizenie for o in ur.obnizenia(cfg, conn)] == [Decimal("16")]
+
+
 def test_usuniecie_obnizenia_pozwala_wpisac_poprawiony(conn, cfg, kontekst):
-    wid = _obnizenie(conn, cfg, kontekst, zobowiazanie="10000")
+    wid = _obnizenie(conn, cfg, kontekst, zobowiazanie="10000").id
     ur.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=wid)
     assert ur.obnizenia(cfg, conn) == ()
     # 20 000 x 5,75 % x 10 / 360 = 31,94 zł, zaokrąglone do 32 zł.
