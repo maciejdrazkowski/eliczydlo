@@ -441,6 +441,34 @@ def test_faktura_zakupu_niezaksiegowana_identyfikuje_fakture_w_opisie(conn):
     assert "--faktura-id" in problem.rozwiazanie
     assert problem.blokuje_zamkniecie is True
 
+def test_faktura_sprzedazy_z_wpisem_kpir_bez_rejestru_vat_radzi_dokonczyc(conn):
+    """Wpis KPiR faktury sprzedaży już jest, brakuje wiersza rejestru VAT. Rada to `faktury dokoncz-ksiegowanie`,
+    a nie `kpir zaksieguj przychod`, które odmówiłoby, bo wpis KPiR już jest. Netto 10 000,00 zł, miesiąc 2026-08."""
+    _kpir_z_remanentem(conn)
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data_wystawienia="2026-08-05")
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac=OKRES,
+        data_zdarzenia=date(2026, 8, 5),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Faktura FV/2026/1",
+        kwota_netto=Decimal("10000.00"),
+        nip_pracodawcow=[],
+        nr_ksef=None,
+        zrodlo_id=faktura_id,
+    )
+
+    (problem,) = [
+        p for p in rozliczenie.stan_miesiaca(_cfg(), conn, OKRES).problemy
+        if p.kod == "faktura_sprzedazy_niekompletna"
+    ]
+    assert f"faktury dokoncz-ksiegowanie --faktura {faktura_id}" in problem.rozwiazanie
+    assert "zaksieguj przychod" not in problem.rozwiazanie
+
+
 def test_faktura_zakupu_niezaksiegowana_bez_sprzedawcy_pokazuje_brak(conn):
     """Faktura bez `sprzedawca_nip`/`sprzedawca_nazwa` w bazie (pola
     nullowalne, migracja 0002) nie ma dostać komunikatu z pustym miejscem

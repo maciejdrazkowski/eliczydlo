@@ -244,8 +244,7 @@ def test_miesiac_bez_blokad_pokazuje_stan_czysty(qtbot, tmp_path, pomost_zadan):
 def test_blokada_pokazuje_problem_i_pelny_tekst_rozwiazania_z_faktura_id(
     qtbot, tmp_path, pomost_zadan
 ):
-    """`--faktura-id {id}`
-     musi być czytelne w CAŁOŚCI, nie skrócone."""
+    """`faktury dokoncz-ksiegowanie --faktura {id}` musi być czytelne w CAŁOŚCI, nie skrócone."""
     cfg, watek, _ = _uruchom_watek(
         qtbot,
         pomost_zadan,
@@ -268,8 +267,8 @@ def test_blokada_pokazuje_problem_i_pelny_tekst_rozwiazania_z_faktura_id(
 
         ekran._tabela_problemow.selectRow(0)
         tekst = ekran._etykieta_rozwiazanie.text()
-        assert "--faktura-id 1" in tekst
-        assert "zaksieguj przychod" in tekst
+        assert "dokoncz-ksiegowanie --faktura 1" in tekst
+        assert "zaksieguj przychod" not in tekst
         # Pełny tekst domeny widoczny W CAŁOŚCI, nie ucięty przez ekran —
         # `rozwiazanie` samo w sobie zawiera "..." jako część polecenia
         # (więcej argumentów), więc dowodem braku ucięcia jest dokładne

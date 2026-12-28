@@ -1,13 +1,13 @@
 """Test — bramka `waliduj_gotowosc_wysylki` odsyła do
-`python -m eliczydlo kpir zaksieguj przychod --faktura-id N` przy fakturze
-sprzedaży bez wpisu w KPiR. Bez przekazania `--faktura-id` do `zrodlo_id`
-wpis powstaje osierocony, JOIN w `uslugi.faktury.niezaksiegowane` go nie
-widzi, a bramka odmawia dalej tym samym komunikatem. Właściciel wykonuje
-dokładnie to, co program mu każe, i nic się nie zmienia.
+`python -m eliczydlo faktury dokoncz-ksiegowanie --faktura N` przy fakturze
+sprzedaży bez wpisu w KPiR. Wpis, który ta komenda dopisuje, wiąże się z fakturą
+przez `zrodlo_id`. Wpis osierocony (bez tego wiązania) JOIN w
+`uslugi.faktury.niezaksiegowane` nie widzi, a bramka odmawia dalej tym samym komunikatem.
+Właściciel wykonuje dokładnie to, co program mu każe.
 
 Test przechodzi CAŁĄ drogę właściciela przez `main`, nie przez funkcję:
 1. bramka odmawia z komunikatem o braku wpisu w KPiR,
-2. polecenie z komunikatu, `kpir zaksieguj przychod --faktura-id N`, zapisuje
+2. polecenie z komunikatu, `faktury dokoncz-ksiegowanie --faktura N`, zapisuje
    wpis z `zrodlo_id` wskazującym fakturę,
 3. bramka przepuszcza."""
 
@@ -80,10 +80,9 @@ def test_droga_z_komunikatu_bramki_faktycznie_odblokowuje_wysylke(cfg, conn, tmp
         if p.kod == "faktura_sprzedazy_niekompletna" and p.blokuje_wysylke
     ]
     assert "wpisu w KPiR" in problem.opis
-    assert "--faktura-id" in problem.rozwiazanie
-    assert str(faktura_id) in problem.rozwiazanie
+    assert f"faktury dokoncz-ksiegowanie --faktura {faktura_id}" in problem.rozwiazanie
 
-    # --- 2. dokładnie to, do czego komunikat odsyła: `kpir zaksieguj przychod --faktura-id N` przez `main` ---
+    # --- 2. dokładnie to, do czego komunikat odsyła: `faktury dokoncz-ksiegowanie --faktura N` przez `main` ---
     (tmp_path / "config.toml").write_text(
         '[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n'
         '[firma]\nnip = "1122003017"\nnazwa = "Test"\nforma_prawna = "jdg"\n\n'
@@ -93,12 +92,7 @@ def test_droga_z_komunikatu_bramki_faktycznie_odblokowuje_wysylke(cfg, conn, tmp
     )
     conn.commit()
     assert main(
-        [
-            "--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "przychod",
-            "--rok", "2026", "--miesiac", OKRES, "--data", "2026-08-05",
-            "--nip", "1111111111", "--nazwa", "Gmina Testowa", "--opis", "Faktura FV/2026/1",
-            "--kwota", "1000.00", "--faktura-id", str(faktura_id),
-        ]
+        ["--config", str(tmp_path / "config.toml"), "faktury", "dokoncz-ksiegowanie", "--faktura", str(faktura_id)]
     ) == 0
     # Wpis ma wskazywać fakturę: bez `zrodlo_id` byłby osierocony (patrz test niżej).
     # Połączenie współdzielone z usługami ma row_factory = sqlite3.Row, a Row nie równa się krotce.
