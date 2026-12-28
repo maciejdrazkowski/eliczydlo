@@ -1588,7 +1588,7 @@ def _problemy_odpisow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -
     Po zamknięciu miesiąca odpisu nie da się dopisać, więc miesiąc z takim odpisem nie może się zamknąć. Pustą listę daje
     okres na ryczałcie, okres, za który odpisu już nie da się zaksięgować, i okres po końcu KPiR. Środki o KST
     nieamortyzowanym odpisu nie mają."""
-    if _forma_ryczalt_okresu(cfg, conn, okres):
+    if forma_ryczalt_okresu(cfg, conn, okres):
         return []
     if not kpir_srodki_trwale.da_sie_zaksiegowac_odpis(conn, okres):
         return []
@@ -3106,7 +3106,7 @@ def _koniec_przed_okresem_albo_brak(cfg: Konfiguracja, conn: sqlite3.Connection,
 
 def kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
     """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu na ryczałcie z wpłatami kwartalnymi."""
-    if zakonczenie_przed_okresem(cfg, conn, okres) is None or not _forma_ryczalt_okresu(cfg, conn, okres):
+    if zakonczenie_przed_okresem(cfg, conn, okres) is None or not forma_ryczalt_okresu(cfg, conn, okres):
         return None
     return kwartal_po_zakonczeniu(
         cfg, conn, okres, kwartalne=uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres)
@@ -4908,7 +4908,7 @@ def _tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str,
         return ""
 
 
-def _forma_ryczalt_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+def forma_ryczalt_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
     """Czy okres płaci na ryczałcie: forma z profilu obowiązującego pierwszego dnia okresu
     (od startu działalności). Brak profilu daje `False`, więc krok 6 zostaje przy PIT-36L i jego
     odmowie, bez zgadywania formy."""
@@ -5072,7 +5072,7 @@ def _skladka_zdrowotna_jdg(
             return uslugi_zus.skladka_zdrowotna_wlasciciela_w_dra(cfg, conn, okres, dzien), ""
         except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
             return None, str(blad)
-    if _forma_ryczalt_okresu(cfg, conn, okres):
+    if forma_ryczalt_okresu(cfg, conn, okres):
         try:
             return uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=okres).skladka, ""
         except (NieprawidloweDaneError, KpirError, PodatkiError) as blad:
@@ -5086,7 +5086,7 @@ def _informacja_ryczaltu_kwartalnej(cfg: Konfiguracja, conn: sqlite3.Connection,
     """Zdanie informacyjne dla ryczałtu płaconego kwartalnie w miesiącu 1 i 2 kwartału: tego miesiąca nie ma
     zobowiązania, a kwotę, termin i tytuł kwartału pokazuje pozycja miesiąca 3 (art. 21 ust. 1a)."""
     miesiac = int(okres[5:7])
-    if miesiac % 3 == 0 or not _forma_ryczalt_okresu(cfg, conn, okres):
+    if miesiac % 3 == 0 or not forma_ryczalt_okresu(cfg, conn, okres):
         return ()
     if not uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
         return ()
@@ -5154,7 +5154,7 @@ def _platnosci_miesiaca_jdg(
     termin_pit_zus = _termin_kolejnego_miesiaca(rok, miesiac, 20).isoformat()
     termin_vat = _termin_kolejnego_miesiaca(rok, miesiac, 25).isoformat()
 
-    ryczalt = _forma_ryczalt_okresu(cfg, conn, okres)
+    ryczalt = forma_ryczalt_okresu(cfg, conn, okres)
     # Wpłaty ryczałtu są rodzaju PPE, nie PIT-36L: suma musi czytać ten rodzaj, inaczej zapłacona
     # zaliczka nie trafia do „Zarejestrowano”.
     wplacono_pit = (

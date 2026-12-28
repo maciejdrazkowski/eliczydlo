@@ -64,6 +64,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import mail as uslugi_mail
 from eliczydlo.uslugi import okres_dzialalnosci
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -104,9 +105,12 @@ _POGRUBIONA = "IBMPlexSans-SemiBold"
 class KwotyKsiegi:
     """Kwoty księgi miesiąca i narastająco od początku roku.
 
-    `None` znaczy „wpisów nie ma", nie zero: miesiąc bez wpisu w księdze
+    `None` znaczy „wpisów nie ma”, nie zero: miesiąc bez wpisu w księdze
     nie ma przychodu, którego suma dałaby 0,00 zł twierdzeniem o
-    obrocie — zdanie w tekście mówi, że wpisu nie ma."""
+    obrocie — zdanie w tekście mówi, że wpisu nie ma.
+
+    Ryczałt nie prowadzi KPiR: przychód to suma ewidencji ryczałtu, koszty i dochód są `None`,
+    a `ryczalt` mówi tekstowi, żeby nie pisał o księdze."""
 
     przychod: Decimal | None
     koszty: Decimal | None
@@ -114,6 +118,7 @@ class KwotyKsiegi:
     przychod_narastajaco: Decimal | None
     koszty_narastajaco: Decimal | None
     dochod_narastajaco: Decimal | None
+    ryczalt: bool = False
 
 
 @dataclass(frozen=True)
@@ -245,6 +250,31 @@ def _kwoty_do_okresu(
     return (przychod, koszty) if znaleziono else (None, None)
 
 
+def _suma_ewidencji(
+    wiersze: tuple[uslugi_ryczalt.PrzychodRyczaltu, ...], *, od: str, do: str
+) -> Decimal:
+    """Suma kwot ewidencji ryczałtu o dacie uzyskania od miesiąca `od` do miesiąca `do` włącznie (`RRRR-MM`).
+    Korekty mają minus, więc już są w sumie."""
+    return sum(
+        (w.kwota for w in wiersze if od <= w.data_uzyskania.isoformat()[:7] <= do),
+        Decimal("0"),
+    )
+
+
+def _przychod_ryczaltu(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """Przychód miesiąca `okres` z ewidencji ryczałtu. Miesiąc bez wpisu daje zero: ewidencja nie ma wtedy kwoty,
+    więc suma jest zerem, a nie brakiem."""
+    wiersze = uslugi_ryczalt.ewidencja(conn, int(okres[:4])).wiersze
+    return _suma_ewidencji(wiersze, od=okres, do=okres)
+
+
+def _przychod_ryczaltu_do(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """Przychód ewidencji ryczałtu od stycznia roku `okres` do jego miesiąca włącznie."""
+    rok = okres[:4]
+    wiersze = uslugi_ryczalt.ewidencja(conn, int(rok)).wiersze
+    return _suma_ewidencji(wiersze, od=f"{rok}-01", do=okres)
+
+
 def _wczesniejsze_otwarte(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[str, ...]:
@@ -343,18 +373,34 @@ def dane_podsumowania(
 
     zamkniety = zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, okres)
     rok = int(okres[:4])
-    stan = stan_ksiegi(conn, rok)
+    ryczalt = uslugi_rozliczenie.forma_ryczalt_okresu(cfg, conn, okres)
     otwarte_wczesniejsze = _wczesniejsze_otwarte(cfg, conn, okres)
-    teraz = _wpis_miesiaca(stan, okres)
-    przychod_narastajaco, koszty_narastajaco = _kwoty_do_okresu(conn, okres)
+    przychod_teraz: Decimal | None
+    koszty_teraz: Decimal | None
+    przychod_narastajaco: Decimal | None
+    koszty_narastajaco: Decimal | None
+    if ryczalt:
+        # Ryczałt nie prowadzi KPiR: przychód to suma ewidencji, kosztów i dochodu ryczałt nie ma.
+        przychod_teraz = _przychod_ryczaltu(conn, okres)
+        koszty_teraz = None
+        przychod_narastajaco = _przychod_ryczaltu_do(conn, okres)
+        koszty_narastajaco = None
+    else:
+        wpis = _wpis_miesiaca(stan_ksiegi(conn, rok), okres)
+        przychod_teraz, koszty_teraz = wpis if wpis is not None else (None, None)
+        przychod_narastajaco, koszty_narastajaco = _kwoty_do_okresu(conn, okres)
 
     uwagi: list[str] = []
-    if teraz is None:
+    if przychod_teraz is None:
         uwagi.append(
             "Księga nie ma żadnego wpisu w tym miesiącu — przychodu, kosztów "
             "i dochodu tego miesiąca nie ma czego podać."
         )
-    dochod = teraz[0] - teraz[1] if teraz is not None else None
+    dochod = (
+        przychod_teraz - koszty_teraz
+        if przychod_teraz is not None and koszty_teraz is not None
+        else None
+    )
     dochod_narastajaco = (
         przychod_narastajaco - koszty_narastajaco
         if przychod_narastajaco is not None and koszty_narastajaco is not None
@@ -414,7 +460,15 @@ def dane_podsumowania(
     stan_poprzedni = stan_ksiegi(conn, int(poprzedni[:4]))
     wpisy_poprzednie = _wpis_miesiaca(stan_poprzedni, poprzedni)
     porownania_ksiegi: list[Porownanie | None] = []
-    if teraz is None or wpisy_poprzednie is None:
+    if ryczalt:
+        if pierwszy_miesiac:
+            uwagi.append(
+                "Porównania z poprzednim miesiącem nie ma — to pierwszy miesiąc "
+                "działalności."
+            )
+        else:
+            porownania_ksiegi.append(_porownanie("Przychód", przychod_teraz, _przychod_ryczaltu(conn, poprzedni)))
+    elif przychod_teraz is None or wpisy_poprzednie is None:
         if pierwszy_miesiac:
             uwagi.append(
                 "Porównania z poprzednim miesiącem nie ma — to pierwszy miesiąc "
@@ -431,8 +485,8 @@ def dane_podsumowania(
                 f"wpisów w {okres}."
             )
     else:
-        porownania_ksiegi.append(_porownanie("Przychód", teraz[0], wpisy_poprzednie[0]))
-        porownania_ksiegi.append(_porownanie("Koszty", teraz[1], wpisy_poprzednie[1]))
+        porownania_ksiegi.append(_porownanie("Przychód", przychod_teraz, wpisy_poprzednie[0]))
+        porownania_ksiegi.append(_porownanie("Koszty", koszty_teraz, wpisy_poprzednie[1]))
         porownania_ksiegi.append(
             _porownanie("Dochód z księgi", dochod, wpisy_poprzednie[0] - wpisy_poprzednie[1])
         )
@@ -465,12 +519,13 @@ def dane_podsumowania(
         miesiac_zamkniety=zamkniety,
         otwarte_wczesniejsze=otwarte_wczesniejsze,
         ksiega=KwotyKsiegi(
-            przychod=teraz[0] if teraz is not None else None,
-            koszty=teraz[1] if teraz is not None else None,
+            przychod=przychod_teraz,
+            koszty=koszty_teraz,
             dochod=dochod,
             przychod_narastajaco=przychod_narastajaco,
             koszty_narastajaco=koszty_narastajaco,
             dochod_narastajaco=dochod_narastajaco,
+            ryczalt=ryczalt,
         ),
         zobowiazania=zobowiazania,
         sumy=sumy,
@@ -646,29 +701,36 @@ def tekst_podsumowania(dane: DanePodsumowania) -> str:
     akapity.append(f"Podsumowanie miesiąca {nazwa}. {stan}")
 
     ksiega = dane.ksiega
-    if ksiega.przychod is None or ksiega.koszty is None or ksiega.dochod is None:
-        akapity.append(
-            "Przychodu, kosztów i dochodu tego miesiąca nie podano, bo księga "
-            "nie ma żadnego wpisu w tym miesiącu."
-        )
-    else:
-        akapity.append(
-            f"Przychód: {formatuj_kwote(ksiega.przychod)} zł, koszty: "
-            f"{formatuj_kwote(ksiega.koszty)} zł, {_wynik_ksiegi(ksiega.dochod)}."
-        )
-    if (
-        ksiega.przychod_narastajaco is None
-        or ksiega.koszty_narastajaco is None
-        or ksiega.dochod_narastajaco is None
-    ):
-        akapity.append("Od początku roku księga nie ma żadnych kwot.")
-    else:
+    if ksiega.ryczalt and ksiega.przychod is not None and ksiega.przychod_narastajaco is not None:
+        akapity.append(f"Przychód z ewidencji ryczałtu: {formatuj_kwote(ksiega.przychod)} zł.")
         akapity.append(
             f"Od początku roku do końca miesiąca: przychód "
-            f"{formatuj_kwote(ksiega.przychod_narastajaco)} zł, koszty "
-            f"{formatuj_kwote(ksiega.koszty_narastajaco)} zł, "
-            f"{_wynik_ksiegi(ksiega.dochod_narastajaco)}."
+            f"{formatuj_kwote(ksiega.przychod_narastajaco)} zł."
         )
+    else:
+        if ksiega.przychod is None or ksiega.koszty is None or ksiega.dochod is None:
+            akapity.append(
+                "Przychodu, kosztów i dochodu tego miesiąca nie podano, bo księga "
+                "nie ma żadnego wpisu w tym miesiącu."
+            )
+        else:
+            akapity.append(
+                f"Przychód: {formatuj_kwote(ksiega.przychod)} zł, koszty: "
+                f"{formatuj_kwote(ksiega.koszty)} zł, {_wynik_ksiegi(ksiega.dochod)}."
+            )
+        if (
+            ksiega.przychod_narastajaco is None
+            or ksiega.koszty_narastajaco is None
+            or ksiega.dochod_narastajaco is None
+        ):
+            akapity.append("Od początku roku księga nie ma żadnych kwot.")
+        else:
+            akapity.append(
+                f"Od początku roku do końca miesiąca: przychód "
+                f"{formatuj_kwote(ksiega.przychod_narastajaco)} zł, koszty "
+                f"{formatuj_kwote(ksiega.koszty_narastajaco)} zł, "
+                f"{_wynik_ksiegi(ksiega.dochod_narastajaco)}."
+            )
 
     for porownanie in dane.porownania:
         akapity.append(_zdanie_zmiany(porownanie))
