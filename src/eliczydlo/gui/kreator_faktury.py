@@ -898,6 +898,7 @@ class KreatorFakturyDialog(QDialog):
                 usluga_budowlana=self._checkbox_usluga_budowlana.isChecked(),
                 usluga_art19a_5pkt4=self._checkbox_art19a_5pkt4.isChecked(),
                 usluga_okresowa=self._checkbox_okresowa.isChecked(),
+                dostawa_srodka_trwalego=self._odpowiedz_dostawy_srodka(),
                 usluga_art19a_ust3_4=self._checkbox_art19a_ust3_4.isChecked(),
                 potwierdzenie_wywozu=self._checkbox_potwierdzenie_wywozu.isChecked(),
                 okres_od=self._pole_okres_od.text().strip(),
@@ -1273,6 +1274,11 @@ class KreatorFakturyDialog(QDialog):
     def _tryb_wystawienia(self) -> str:
         """`online` albo `offline` (offline24, bez przypadku awaryjnego): wartość wybrana w kreatorze."""
         return str(self._combo_tryb_wystawienia.currentData())
+
+    def _odpowiedz_dostawy_srodka(self) -> bool | None:
+        """Odpowiedź z listy: pusta pozycja to brak odpowiedzi (`None`), a nie „nie”."""
+        wybor = self._combo_dostawa_srodka.currentData()
+        return None if wybor in (None, "") else wybor == "tak"
 
     def _pola_naglowka(self) -> dict[str, object]:
         """Pola nagłówka jako napisy dla `wystaw_fakture_z_formularza`; NIP
