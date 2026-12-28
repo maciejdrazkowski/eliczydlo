@@ -407,6 +407,52 @@ class WynikRozstrzygniecia:
     ostrzezenia: list[str]  # rozchód z rachunku walutowego, patrz `bank.dopasowanie.zatwierdz_dopasowanie`
 
 
+def rozstrzygnij_bez_eksportu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    faktura_id: int,
+    typ: str,
+    kontekst: Kontekst,
+    kurs_platnosci: Decimal | None = None,
+    zaplata_mpp: bool | None = None,
+    kwota_waluty: Decimal | None = None,
+    data_zlecenia: date | None = None,
+    zgoda_na_nadplate: bool = False,
+    potwierdz_srodek_trwaly: bool = False,
+) -> tuple[str, tuple[str, ...]]:
+    """Rozstrzyga pozycję wyciągu do wskazanej faktury i zwraca (uwagi, ostrzeżenia), bez eksportu plików.
+
+    Zapis przypisania to jedyna mutacja tej funkcji. Pliki wyciągów i KPiR idą osobno, w `zatwierdz_dopasowanie`,
+    żeby błąd pliku po zapisie nie cofał przypisania, które już jest w bazie."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    with operacja(conn, kontekst):
+        ostrzezenia = bank_dopasowanie.zatwierdz_dopasowanie(
+            conn,
+            pozycja_id,
+            faktura_id=faktura_id,
+            typ=typ,
+            kurs_platnosci=kurs_platnosci,
+            zaplata_mpp=zaplata_mpp,
+            kwota_waluty=kwota_waluty,
+            roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
+            # Bramka końca działalności przy wpisie różnicy kursowej: odmowa cofa całe przypisanie.
+            bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
+            data_zlecenia=data_zlecenia,
+            zgoda_na_nadplate=zgoda_na_nadplate,
+            potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
+        )
+        uwagi = (
+            bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id)
+            if typ == "zakup"
+            else ""
+        )
+    return uwagi, tuple(ostrzezenia)
+
+
 def zatwierdz_dopasowanie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -437,34 +483,23 @@ def zatwierdz_dopasowanie(
     Zwraca eksport oraz uwagi kontroli zakupu (art. 108g i 105a) dla faktury wskazanej przez człowieka.
     Uwagi są puste, gdy wskazano fakturę sprzedaży albo nie ma czego pokazać. Okno, strona i CLI pokazują
     je z tej usługi, bo kontrola nie może zależeć od klienta (reguła 4)."""
-    from eliczydlo.bank import dopasowanie as bank_dopasowanie
-    from eliczydlo.uslugi import kpir as uslugi_kpir
-
+    uwagi, ostrzezenia = rozstrzygnij_bez_eksportu(
+        cfg,
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ=typ,
+        kontekst=kontekst,
+        kurs_platnosci=kurs_platnosci,
+        zaplata_mpp=zaplata_mpp,
+        kwota_waluty=kwota_waluty,
+        data_zlecenia=data_zlecenia,
+        zgoda_na_nadplate=zgoda_na_nadplate,
+        potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
+    )
     with operacja(conn, kontekst):
-        ostrzezenia = bank_dopasowanie.zatwierdz_dopasowanie(
-            conn,
-            pozycja_id,
-            faktura_id=faktura_id,
-            typ=typ,
-            kurs_platnosci=kurs_platnosci,
-            zaplata_mpp=zaplata_mpp,
-            kwota_waluty=kwota_waluty,
-            roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
-            # Bramka końca działalności przy wpisie różnicy kursowej: odmowa cofa całe przypisanie.
-            bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
-            data_zlecenia=data_zlecenia,
-            zgoda_na_nadplate=zgoda_na_nadplate,
-            potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
-        )
-        uwagi = (
-            bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id)
-            if typ == "zakup"
-            else ""
-        )
         eksport, ostrzezenie = _eksport_po_zmianie_pozycji(cfg, conn, pozycja_id)
-        return WynikRozstrzygniecia(
-            eksport=eksport, uwagi=uwagi, ostrzezenia=[*ostrzezenia, *_dopisz(ostrzezenie)]
-        )
+    return WynikRozstrzygniecia(eksport=eksport, uwagi=uwagi, ostrzezenia=[*ostrzezenia, *_dopisz(ostrzezenie)])
 
 
 def _lata_roznicy_kursowej(conn: sqlite3.Connection, pozycja_id: int) -> list[int]:

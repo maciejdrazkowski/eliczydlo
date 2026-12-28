@@ -58,6 +58,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from pathlib import Path
+from typing import Literal
 
 from eliczydlo.bank.przelew_mpp import (
     czy_mpp_z_dokumentu,
@@ -108,6 +109,8 @@ class Kandydat:
     numer: str
     pewnosc: str  # 'pewne' | 'niepewne'
     powod: str
+    #: Główna przyczyna, dla której automat nie zatwierdził pary jako pewnej; pusta, gdy nic nie stoi na przeszkodzie.
+    przeszkoda: Literal['', 'mpp', 'cofnieta', 'waluta', 'reszta', 'nadplata', 'reczna_wplata'] = ''
 
 
 @dataclass(frozen=True)
@@ -948,7 +951,7 @@ def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | Non
     return _dopasuj_zakup(conn, -kwota, opis, data_waluty, waluta)
 
 
-def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None) -> list[sqlite3.Row]:
+def wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None) -> list[sqlite3.Row]:
     """Surowe wiersze `wyciag_pozycja` bez przypisanej faktury (obie FK
     `NULL`) I bez ręcznego rozstrzygnięcia „brak dopasowania",
     opcjonalnie ograniczone do miesiąca `okres` ('RRRR-MM', filtr po
@@ -1001,7 +1004,7 @@ def pozycje_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None)
     pozycje (np. krok "Bank" procesu rozliczenia miesiąca) — wywołanie
     tej funkcji nigdy nie zmienia ksiąg, więc bezpiecznie wołać ją przy
     samym rysowaniu ekranu, bez transakcji zapisu."""
-    wiersze = _wiersze_nierozliczone(conn, okres=okres)
+    wiersze = wiersze_nierozliczone(conn, okres=okres)
     return tuple(
         PozycjaNierozliczona(
             pozycja_id=w["id"],
@@ -1011,6 +1014,83 @@ def pozycje_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None)
         )
         for w in wiersze
     )
+
+
+def ocen_pozycje(conn: sqlite3.Connection, pozycja: sqlite3.Row, *, roznica_w_kpir: bool) -> Kandydat | None:
+    """Ocena jednej pozycji wyciągu w tej samej kolejności co przy `dopasuj_wszystkie`: kandydat z `dopasuj_pozycje`,
+    potem odmowy (MPP, para cofnięta, waluta, reszta, nadpłata, ręczna wpłata). Każda odmowa zmienia pewność na
+    `niepewne` i wpisuje w `przeszkoda` powód, dla którego automat nie zatwierdza pary. Dla kwoty 0 nie ma oceny.
+    Nic nie zapisuje: zapis i ostrzeżenia należą do `dopasuj_wszystkie` i do rozstrzygnięcia."""
+    kwota = _dec(pozycja["kwota"])
+    if kwota == 0:
+        return None
+    kandydat = dopasuj_pozycje(conn, pozycja["id"])
+    if kandydat is not None and kandydat.typ == "zakup" and _brak_odpowiedzi_mpp(conn, pozycja, kandydat.faktura_id):
+        # Ta sama odmowa co w ręcznym zatwierdzeniu: program nie wie, czy zapłata poszła w MPP.
+        kandydat = replace(
+            kandydat,
+            pewnosc="niepewne",
+            powod=f"{kandydat.powod}; opis wyciągu nie mówi, czy zapłacono w MPP, odpowiedz przy rozstrzygnięciu (`--mpp`)",
+            przeszkoda="mpp",
+        )
+    if kandydat is not None and kandydat.pewnosc == "pewne" and _para_cofnieta(conn, pozycja["id"], kandydat):
+        # Właściciel cofnął tę parę: zostaje do przejrzenia, a nie wraca sama jako pewna.
+        kandydat = replace(
+            kandydat,
+            pewnosc="niepewne",
+            powod=f"{kandydat.powod}; ta para była cofnięta, zatwierdź ją ręcznie",
+            przeszkoda="cofnieta",
+        )
+    if (
+        kandydat is not None
+        and kandydat.pewnosc == "pewne"
+        and roznica_w_kpir
+        and _waluta_faktury(conn, kandydat.typ, kandydat.faktura_id) != _PLN
+    ):
+        # Zapis bez różnicy kursowej zostawiałby w KPiR brak wpisu art. 24c na zawsze, bo pozycja
+        # przypisana automatycznie nie wraca do ręcznego rozstrzygnięcia. Kurs podaje człowiek.
+        kandydat = replace(
+            kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {_POWOD_KURSU_KPIR}", przeszkoda="waluta"
+        )
+    if (
+        kandydat is not None
+        and kandydat.pewnosc == "pewne"
+        and _waluta_faktury(conn, kandydat.typ, kandydat.faktura_id) == _PLN
+    ):
+        # Ta sama reguła co przy ręcznym przypisaniu: faktura bez reszty albo płatność ponad nią nie jest pewna.
+        zostalo = _reszta_przed_platnoscia(
+            conn, kandydat.typ, kandydat.faktura_id, date.fromisoformat(pozycja["data_waluty"])
+        )
+        if zostalo is None or zostalo <= 0 or abs(kwota) > zostalo:
+            kandydat = replace(
+                kandydat,
+                pewnosc="niepewne",
+                powod=f"{kandydat.powod}; {_powod_reszty(kwota, zostalo)}",
+                przeszkoda="reszta",
+            )
+    if kandydat is not None and kandydat.pewnosc == "pewne":
+        # Ta sama odmowa co w ręcznym zatwierdzeniu: nadpłata na metodzie kasowej blokuje JPK.
+        przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(
+            conn, kandydat.typ, kandydat.faktura_id, abs(kwota)
+        )
+        if przekroczenie is not None:
+            kandydat = replace(
+                kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {przekroczenie}", przeszkoda="nadplata"
+            )
+    if kandydat is not None and kandydat.pewnosc == "pewne":
+        # Ta sama wpłata ręcznie i z wyciągu liczy się w JPK dwa razy: zostaje do przejrzenia.
+        duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+            conn,
+            kandydat.typ,
+            kandydat.faktura_id,
+            date.fromisoformat(pozycja["data_waluty"]),
+            abs(kwota),
+        )
+        if duplikat is not None:
+            kandydat = replace(
+                kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {duplikat}", przeszkoda="reczna_wplata"
+            )
+    return kandydat
 
 
 def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) -> RaportDopasowania:
@@ -1047,69 +1127,13 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
     ostrzezenia: list[str] = []
 
     with transakcja(conn):
-        pozycje = _wiersze_nierozliczone(conn)
+        pozycje = wiersze_nierozliczone(conn)
 
         for p in pozycje:
             kwota = _dec(p["kwota"])
             if kwota == 0:
                 continue
-            kandydat = dopasuj_pozycje(conn, p["id"])
-            if (
-                kandydat is not None
-                and kandydat.typ == "zakup"
-                and _brak_odpowiedzi_mpp(conn, p, kandydat.faktura_id)
-            ):
-                # Ta sama odmowa co w ręcznym zatwierdzeniu: program nie wie, czy zapłata poszła w MPP.
-                kandydat = replace(
-                    kandydat,
-                    pewnosc="niepewne",
-                    powod=f"{kandydat.powod}; opis wyciągu nie mówi, czy zapłacono w MPP, odpowiedz przy rozstrzygnięciu (`--mpp`)",
-                )
-            if kandydat is not None and kandydat.pewnosc == "pewne" and _para_cofnieta(conn, p["id"], kandydat):
-                # Właściciel cofnął tę parę: zostaje do przejrzenia, a nie wraca sama jako pewna.
-                kandydat = replace(
-                    kandydat,
-                    pewnosc="niepewne",
-                    powod=f"{kandydat.powod}; ta para była cofnięta, zatwierdź ją ręcznie",
-                )
-            if (
-                kandydat is not None
-                and kandydat.pewnosc == "pewne"
-                and roznica_w_kpir
-                and _waluta_faktury(conn, kandydat.typ, kandydat.faktura_id) != _PLN
-            ):
-                # Zapis bez różnicy kursowej zostawiałby w KPiR brak wpisu art. 24c na zawsze, bo pozycja
-                # przypisana automatycznie nie wraca do ręcznego rozstrzygnięcia. Kurs podaje człowiek.
-                kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {_POWOD_KURSU_KPIR}")
-            if (
-                kandydat is not None
-                and kandydat.pewnosc == "pewne"
-                and _waluta_faktury(conn, kandydat.typ, kandydat.faktura_id) == _PLN
-            ):
-                # Ta sama reguła co przy ręcznym przypisaniu: faktura bez reszty albo płatność ponad nią nie jest pewna.
-                zostalo = _reszta_przed_platnoscia(
-                    conn, kandydat.typ, kandydat.faktura_id, date.fromisoformat(p["data_waluty"])
-                )
-                if zostalo is None or zostalo <= 0 or abs(kwota) > zostalo:
-                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {_powod_reszty(kwota, zostalo)}")
-            if kandydat is not None and kandydat.pewnosc == "pewne":
-                # Ta sama odmowa co w ręcznym zatwierdzeniu: nadpłata na metodzie kasowej blokuje JPK.
-                przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(
-                    conn, kandydat.typ, kandydat.faktura_id, abs(_dec(p["kwota"]))
-                )
-                if przekroczenie is not None:
-                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {przekroczenie}")
-            if kandydat is not None and kandydat.pewnosc == "pewne":
-                # Ta sama wpłata ręcznie i z wyciągu liczy się w JPK dwa razy: zostaje do przejrzenia.
-                duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
-                    conn,
-                    kandydat.typ,
-                    kandydat.faktura_id,
-                    date.fromisoformat(p["data_waluty"]),
-                    abs(_dec(p["kwota"])),
-                )
-                if duplikat is not None:
-                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {duplikat}")
+            kandydat = ocen_pozycje(conn, p, roznica_w_kpir=roznica_w_kpir)
             if kandydat is not None and kandydat.pewnosc == "pewne":
                 kolumna = "faktura_sprzedazy_id" if kandydat.typ == "sprzedaz" else "faktura_zakupu_id"
                 if kandydat.typ == "zakup":
@@ -1204,7 +1228,7 @@ def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: in
     `wyciag_pozycja_bez_dopasowania` (już rozstrzygnięta jako „brak
     dopasowania"), ani rozdział na faktury zakupu (`wyciag_pozycja_przypisanie_zakup`). Podwójne rozstrzygnięcie tej samej pozycji jest
     błędem programisty/UI (przycisk powinien zniknąć z listy po
-    pierwszym rozstrzygnięciu — patrz `_wiersze_nierozliczone`), nie
+    pierwszym rozstrzygnięciu — patrz `wiersze_nierozliczone`), nie
     czymś, co ma się cicho powieść po raz drugi."""
     conn.row_factory = sqlite3.Row
     pozycja = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
@@ -2434,7 +2458,7 @@ def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int) -> None:
     — osobna tabela, NIE trzecia wartość `pewnosc_dopasowania`, bo
     „brak dopasowania" nie jest stopniem pewności żadnego dopasowania,
     jest faktem o tym, że dopasowania nie ma wcale (pełne uzasadnienie
-    w migracji). `_wiersze_nierozliczone` czyta tę tabelę, więc
+    w migracji). `wiersze_nierozliczone` czyta tę tabelę, więc
     zarówno automat jak i czysty odczyt (`pozycje_nierozliczone`)
     pomijają pozycję od razu po tym wywołaniu — rozstrzygnięcie nie
     jest nadpisywane przy kolejnym przebiegu automatu."""
