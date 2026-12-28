@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -30,6 +31,8 @@ from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 
 _POL_STAN = "podatki_lokalne.stan"
 _POL_ZAPIS = "podatki_lokalne.zapis"
+_POL_KONIEC = "podatki_lokalne.koniec"
+_POL_COFNIJ_KONIEC = "podatki_lokalne.cofnij_koniec"
 
 
 class EkranPodatkiLokalne(QWidget):
@@ -63,6 +66,8 @@ class EkranPodatkiLokalne(QWidget):
 
         self._przycisk_zapisz = QPushButton("Zapisz decyzję albo deklarację")
         self._przycisk_zapisz.setProperty("rola", "glowny")
+        self._przycisk_koniec = QPushButton("Obowiązek ustał od wybranego roku")
+        self._przycisk_cofnij_koniec = QPushButton("Cofnij ustanie obowiązku dla wybranego podatku")
         self._przycisk_odswiez = QPushButton("Odśwież")
 
         self._wynik = QPlainTextEdit()
@@ -85,10 +90,17 @@ class EkranPodatkiLokalne(QWidget):
         uklad.addWidget(QLabel("Raty, jedna na wiersz (termin;kwota):"))
         uklad.addWidget(self._raty)
         uklad.addWidget(self._przycisk_zapisz)
+        pasek_koniec = RzadZawijany()
+        pasek_koniec.addWidget(self._przycisk_koniec)
+        pasek_koniec.addWidget(self._przycisk_cofnij_koniec)
+        pasek_koniec.addStretch()
+        uklad.addLayout(pasek_koniec)
         uklad.addWidget(QLabel("Wpisane za wybrany rok:"))
         uklad.addWidget(self._wynik)
 
         self._przycisk_zapisz.clicked.connect(self._zapisz)
+        self._przycisk_koniec.clicked.connect(self._koniec)
+        self._przycisk_cofnij_koniec.clicked.connect(self._cofnij_koniec)
         self._przycisk_odswiez.clicked.connect(self.odswiez_stan)
         self._rok.valueChanged.connect(self._decyzja_zmieniona)
         self._podatek.currentIndexChanged.connect(self._decyzja_zmieniona)
@@ -98,6 +110,8 @@ class EkranPodatkiLokalne(QWidget):
         router = self._watek.router_bledow
         router.zarejestruj(_POL_STAN, self._blad)
         router.zarejestruj(_POL_ZAPIS, self._blad)
+        router.zarejestruj(_POL_KONIEC, self._blad)
+        router.zarejestruj(_POL_COFNIJ_KONIEC, self._blad)
 
     # --- zlecenia ---
 
@@ -129,6 +143,27 @@ class EkranPodatkiLokalne(QWidget):
             opis=f"Podatek lokalny za {self._rok.value()} r.",
         )
 
+    def _koniec(self) -> None:
+        self._zaslona.pokaz("Zapisywanie ustania obowiązku…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KONIEC,
+            polecenia.zapisz_koniec_podatku_lokalnego,
+            self._podatek.currentData(),
+            self._rok.value(),
+            opis=f"Ustanie podatku lokalnego od {self._rok.value()} r.",
+        )
+
+    def _cofnij_koniec(self) -> None:
+        self._zaslona.pokaz("Cofanie ustania obowiązku…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_KONIEC,
+            polecenia.cofnij_koniec_podatku_lokalnego,
+            self._podatek.currentData(),
+            opis="Cofnięcie ustania podatku lokalnego",
+        )
+
     # --- odpowiedzi ---
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -140,6 +175,24 @@ class EkranPodatkiLokalne(QWidget):
         elif id_polecenia == _POL_ZAPIS:
             self._raty.clear()
             self._korekta.setChecked(False)
+            self.odswiez_stan()
+        elif id_polecenia == _POL_KONIEC:
+            assert isinstance(wynik, uslugi_podatki_lokalne.KoniecObowiazku)
+            koniec = wynik
+            QMessageBox.information(
+                self,
+                "Ustanie obowiązku",
+                f"Zapisano: {uslugi_podatki_lokalne.PODATKI[koniec.podatek]} bez obowiązku od {koniec.od_roku} r.",
+            )
+            self.odswiez_stan()
+        elif id_polecenia == _POL_COFNIJ_KONIEC:
+            assert isinstance(wynik, uslugi_podatki_lokalne.KoniecObowiazku)
+            przed = wynik
+            QMessageBox.information(
+                self,
+                "Ustanie obowiązku",
+                f"Cofnięto: {uslugi_podatki_lokalne.PODATKI[przed.podatek]} znowu pilnowany od {przed.od_roku} r.",
+            )
             self.odswiez_stan()
 
     def _pokaz_stan(self, decyzje: tuple[uslugi_podatki_lokalne.Decyzja, ...]) -> None:

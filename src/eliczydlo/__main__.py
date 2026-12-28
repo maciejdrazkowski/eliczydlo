@@ -6631,6 +6631,42 @@ def _polecenie_podatki_lokalne_stan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_lokalne_koniec(args: argparse.Namespace) -> int:
+    """`podatki-lokalne koniec` — zapisuje rok, od którego obowiązek podatku ustał. Ta sama usługa co okno i strona."""
+    from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        koniec = uslugi_podatki_lokalne.zapisz_koniec(
+            cfg, conn, args.podatek, args.od_roku, kontekst=_kontekst(cfg, "podatki-lokalne koniec")
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"Zapisano: {uslugi_podatki_lokalne.PODATKI[koniec.podatek]} od {koniec.od_roku} r. bez obowiązku.")
+    conn.close()
+    return 0
+
+
+def _polecenie_podatki_lokalne_cofnij_koniec(args: argparse.Namespace) -> int:
+    """`podatki-lokalne cofnij-koniec` — cofa zapisane ustanie obowiązku podatku lokalnego."""
+    from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        przed = uslugi_podatki_lokalne.cofnij_koniec(
+            cfg, conn, args.podatek, kontekst=_kontekst(cfg, "podatki-lokalne cofnij-koniec")
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"Cofnięto: {uslugi_podatki_lokalne.PODATKI[przed.podatek]} znów pilnowany od {przed.od_roku} r.")
+    conn.close()
+    return 0
+
+
 def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
     """Wpis czynności cywilnoprawnej JDG albo spółki cywilnej; PCC i termin liczy usługa, nie CLI."""
     from eliczydlo.bledy import BladProgramuError
@@ -25446,6 +25482,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     pl_stan = podatki_lokalne_sub.add_parser("stan", help="pokaż decyzje i raty za rok")
     pl_stan.add_argument("--rok", type=int, required=True)
+    pl_koniec = podatki_lokalne_sub.add_parser(
+        "koniec", help="zapisz rok, od którego obowiązek podatku ustał (sprzedaż lokalu albo pojazdu)"
+    )
+    pl_koniec.add_argument("--podatek", required=True, help="nieruchomosci albo srodki_transportowe")
+    pl_koniec.add_argument("--od-roku", type=int, required=True, help="pierwszy rok bez obowiązku")
+    pl_cofnij_koniec = podatki_lokalne_sub.add_parser("cofnij-koniec", help="cofnij zapisane ustanie obowiązku")
+    pl_cofnij_koniec.add_argument("--podatek", required=True, help="nieruchomosci albo srodki_transportowe")
 
     # --- czynności cywilnoprawne JDG i spółki cywilnej (PCC z zakupu i pożyczki, wpisuje człowiek) ---
     from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
@@ -30696,6 +30739,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_podatki_lokalne_zapisz(args)
     if args.polecenie == "podatki-lokalne" and args.podatki_lokalne_polecenie == "stan":
         return _polecenie_podatki_lokalne_stan(args)
+    if args.polecenie == "podatki-lokalne" and args.podatki_lokalne_polecenie == "koniec":
+        return _polecenie_podatki_lokalne_koniec(args)
+    if args.polecenie == "podatki-lokalne" and args.podatki_lokalne_polecenie == "cofnij-koniec":
+        return _polecenie_podatki_lokalne_cofnij_koniec(args)
     if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "zapisz":
         return _polecenie_czynnosci_cywilnoprawne_zapisz(args)
     if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "lista":

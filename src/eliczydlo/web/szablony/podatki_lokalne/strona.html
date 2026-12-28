@@ -43,4 +43,26 @@
     <textarea id="raty" name="raty" rows="5" required placeholder="15.05.2027;1234,56"></textarea></p>
   {% endcall %}
 </section>
+<section aria-labelledby="naglowek-koniec">
+  <div class="karta-naglowek"><h2 id="naglowek-koniec">Obowiązek ustał (sprzedaż lokalu albo pojazdu)</h2></div>
+  {{ komunikat("uwaga", "Od podanego roku program nie pilnuje tego podatku, dopóki nie wpiszesz decyzji za późniejszy rok. Cofnięcie zapisu przywraca pilnowanie.") }}
+  {% call formularz("/podatki-lokalne/koniec", "wynik-podatki-lokalne", token_koniec, "Zapisz koniec obowiązku") %}
+    <p class="pole"><label for="rok-koniec">Pierwszy rok bez obowiązku</label>
+    <input type="number" id="rok-koniec" name="rok" value="{{ rok }}" required></p>
+    <p class="pole"><label for="podatek-koniec">Podatek</label>
+    <select id="podatek-koniec" name="podatek" required>
+      {% for kod, nazwa in podatki %}
+      <option value="{{ kod }}">{{ nazwa }}</option>
+      {% endfor %}
+    </select></p>
+  {% endcall %}
+  {% call formularz("/podatki-lokalne/cofnij-koniec", "wynik-podatki-lokalne", token_cofnij, "Cofnij koniec obowiązku") %}
+    <p class="pole"><label for="podatek-cofnij">Podatek</label>
+    <select id="podatek-cofnij" name="podatek" required>
+      {% for kod, nazwa in podatki %}
+      <option value="{{ kod }}">{{ nazwa }}</option>
+      {% endfor %}
+    </select></p>
+  {% endcall %}
+</section>
 {% endblock %}

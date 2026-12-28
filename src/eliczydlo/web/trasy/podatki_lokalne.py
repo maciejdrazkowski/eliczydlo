@@ -48,8 +48,79 @@ def podatki_lokalne(request: Request, rok: str = "") -> Response:
                 for decyzja in decyzje
             ],
             "token_zapisu": operacje.nowy_token(),
+            "token_koniec": operacje.nowy_token(),
+            "token_cofnij": operacje.nowy_token(),
         }
     return strona_ekranu(request, kon, "podatki_lokalne/strona.html", widok)
+
+
+@router.post("/podatki-lokalne/koniec")
+def zapisz_koniec(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    podatek: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        rok_liczba = _rok(rok)
+        koniec = polecenia.zapisz_koniec_podatku_lokalnego(
+            kon.cfg,
+            kon.conn,
+            podatek.strip(),
+            rok_liczba,
+            kontekst=kon.kontekst(f"strona: koniec obowiązku {podatek.strip()} od {rok_liczba}"),
+        )
+        return Wynik(
+            (
+                f"Zapisano: {uslugi_podatki_lokalne.PODATKI[koniec.podatek]} bez obowiązku od {koniec.od_roku} r.",
+            )
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podatek_lokalny_koniec",
+        tytul="Podatki lokalne",
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
+        ustawia_stan=True,
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post("/podatki-lokalne/cofnij-koniec")
+def cofnij_koniec(
+    request: Request,
+    token_operacji: str = Form(""),
+    podatek: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        przed = polecenia.cofnij_koniec_podatku_lokalnego(
+            kon.cfg,
+            kon.conn,
+            podatek.strip(),
+            kontekst=kon.kontekst(f"strona: cofnięcie końca obowiązku {podatek.strip()}"),
+        )
+        return Wynik(
+            (
+                f"Cofnięto: {uslugi_podatki_lokalne.PODATKI[przed.podatek]} znowu pilnowany od {przed.od_roku} r.",
+            )
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podatek_lokalny_koniec_cofnij",
+        tytul="Podatki lokalne",
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
+        ustawia_stan=True,
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
 
 
 @router.post("/podatki-lokalne/zapisz")
