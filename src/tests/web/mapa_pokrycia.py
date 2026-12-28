@@ -563,6 +563,7 @@ MAPA: dict[str, Wpis] = {
     # Polityka rachunkowości spółki: okno i strona, ta sama usługa co `ksiegi polityka ustal`.
     "ustal_polityke_rachunkowosci": Wpis("ksiegi_polityka", "5"),
     "zrob_kopie_zapasowa": Wpis("centrum_backup", "5"),
+    "ponow_zalegle_pliki": Wpis("centrum_diagnostyka", "1e"),
     "testuj_odtworzenie_kopii": Wpis("centrum_backup", "5"),
     "wyslij_kopie_do_celow": Wpis("centrum_backup", "5"),
     "wyslij_pliki_do_celow": Wpis("centrum_backup", "5"),

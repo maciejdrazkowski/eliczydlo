@@ -44,7 +44,8 @@ class PlikWynikuError(BazaError):
         super().__init__(
             f"Wpis w dzienniku zdarzeń (id {wpis_id}) jest zapisany, ale plik "
             f"{sciezka} NIE został zapisany: {przyczyna}. Plik czeka w bazie. "
-            "Zamknij program, który może go blokować, i uruchom `eliczydlo plik ponow`."
+            "Zamknij program, który może go blokować, i w Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” "
+            "(albo uruchom `eliczydlo plik ponow`)."
         )
 
 

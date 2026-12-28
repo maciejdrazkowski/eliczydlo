@@ -10403,11 +10403,11 @@ def _polecenie_plik_ponow(args: argparse.Namespace) -> int:
     """`plik ponow`: ponawia zapis plików, których wpis w dzienniku jest
     zapisany, a plik na dysku nie wyszedł (zamknięty w Excelu, brak miejsca).
     Bajty leżą w bazie (`plik_oczekujacy`), więc nic nie jest regenerowane."""
-    from eliczydlo.uslugi import eksport as uslugi_eksport
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        zapisane, bledy = uslugi_eksport.ponow_oczekujace_plikow(conn)
+        zapisane, bledy = polecenia.ponow_zalegle_pliki(cfg, conn, kontekst=_kontekst(cfg, "plik ponow"))
     finally:
         conn.close()
     if not zapisane and not bledy:

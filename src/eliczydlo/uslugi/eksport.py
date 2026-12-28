@@ -37,11 +37,17 @@ def zapisz_wejscie_atomowo(sciezka: Path, zawartosc: bytes) -> None:
     zapisz_atomowo(sciezka, zawartosc)
 
 
+def zalegle_pliki(conn: sqlite3.Connection) -> list[Path]:
+    """Ścieżki plików, których zapis nie wyszedł na dysk (`plik_oczekujacy`), w kolejności zapisu."""
+    return [Path(wiersz[0]) for wiersz in conn.execute("SELECT sciezka FROM plik_oczekujacy ORDER BY id").fetchall()]
+
+
 def ponow_oczekujace_plikow(
     conn: sqlite3.Connection,
 ) -> tuple[list[Path], list[plik_wyniku.PlikWynikuError]]:
-    """`plik ponow`: ponawia zapis plików, których wpis w dzienniku jest zapisany, a plik na dysku
-    nie wyszedł. Bajty leżą w `plik_oczekujacy`, więc nic nie jest regenerowane."""
+    """Ponawia zapis plików, których wpis w dzienniku jest zapisany, a plik na dysku nie wyszedł.
+    Woła to przycisk w oknie i na stronie oraz `plik ponow`. Bajty leżą w `plik_oczekujacy`, więc nic nie
+    jest regenerowane."""
     return plik_wyniku.ponow_oczekujace(conn)
 
 

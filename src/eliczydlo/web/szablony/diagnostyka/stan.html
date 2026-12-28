@@ -1,5 +1,5 @@
 {% extends "baza.html" %}
-{% from "wspolne/makra.html" import tabela with context %}
+{% from "wspolne/makra.html" import formularz_operacji, tabela with context %}
 {% block tytul %}Diagnostyka{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Centrum systemu: środowisko, sekrety, testy diagnostyczne i incydenty.</p>{% endblock %}
@@ -8,8 +8,10 @@
   <input type="hidden" name="uruchom" value="1">
   <button type="submit"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#puls"/></svg>▷ Uruchom pełny test</button>
 </form>
+{{ formularz_operacji("/centrum/diagnostyka/zalegle-pliki", "wynik-zalegle", token_zalegle, "Zapisz zaległe pliki") }}
 {% endblock %}
 {% block tresc %}
+<div id="wynik-zalegle"></div>
 {% if not uruchomiony %}<p class="komunikat komunikat-uwaga" id="nieuruchomiony">{{ nieuruchomiony }}</p>{% endif %}
 {% if widok %}
 <div class="siatka-2">

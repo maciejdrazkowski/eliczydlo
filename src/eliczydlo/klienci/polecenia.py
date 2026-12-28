@@ -6477,6 +6477,15 @@ def pobierz_stan_kopii(
     return uslugi_backup.stan_kopii(cfg, conn)
 
 
+def ponow_zalegle_pliki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    # Przycisk „Zapisz zaległe pliki” w oknie i na stronie: ta sama usługa co `plik ponow`.
+    # Zwraca ścieżki zapisanych plików i komunikaty tych, które znów nie wyszły na dysk.
+    zapisane, bledy = uslugi_eksport.ponow_oczekujace_plikow(conn)
+    return tuple(str(sciezka) for sciezka in zapisane), tuple(str(blad) for blad in bledy)
+
+
 def zrob_kopie_zapasowa(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[ZrzutLokalny, tuple[str, ...]]:

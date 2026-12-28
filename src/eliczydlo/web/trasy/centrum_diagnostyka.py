@@ -1,4 +1,4 @@
-"""Centrum systemu → Diagnostyka (ekran `centrum_diagnostyka`), tylko odczyt.
+"""Centrum systemu → Diagnostyka (ekran `centrum_diagnostyka`): odczyt stanu i zapis zaległych plików.
 
 Test diagnostyczny (`klienci.polecenia.pobierz_diagnostyke`, ten sam adapter
 co okno) uruchamia się na żądanie — przyciskiem „Uruchom pełny test” (GET
@@ -6,6 +6,9 @@ co okno) uruchamia się na żądanie — przyciskiem „Uruchom pełny test” (
 dopóki testu nie wykonano. Każdy obszar, który się nie sprawdził, jest
 pokazany jako „nie udało się sprawdzić (powód)”, nigdy jako „brak
 problemów”.
+
+Przycisk „Zapisz zaległe pliki” (POST) woła tę samą usługę co okno: plik, którego zapis nie wyszedł
+na dysk, zapisuje się ponownie z bazy. Żadnych innych zapisów tu nie ma.
 
 Eksport pakietu diagnostycznego jest w oknie wyłączony (brak redakcji
 dziennika) i tu też go nie ma.
@@ -15,12 +18,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.diagnostyka import certyfikat_waznosc_tekst
-from eliczydlo.web.ekrany import Ekran, Kolumna, otworz, strona_ekranu
+from eliczydlo.web import operacje
+from eliczydlo.web.akcje import uruchom
+from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 
 router = APIRouter()
 EKRAN = Ekran(klucz="centrum_diagnostyka", sciezka="/centrum/diagnostyka", pokrywa=("menu_diagnostyka",))
@@ -118,5 +123,29 @@ def diagnostyka(request: Request) -> Response:
             "uruchomiony": uruchom,
             "nieuruchomiony": NIEURUCHOMIONY,
             "widok": widok_stanu(stan) if stan is not None else None,
+            "token_zalegle": operacje.nowy_token(),
         },
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zalegle-pliki")
+def zapisz_zalegle_pliki(request: Request, token_operacji: str = Form("")) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        zapisane, bledy = polecenia.ponow_zalegle_pliki(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: zaległe pliki")
+        )
+        linie = [f"Zapisano: {sciezka}." for sciezka in zapisane] or ["Nie ma plików czekających na zapis."]
+        linie += [f"Nie udało się zapisać: {blad}" for blad in bledy]
+        return linie
+
+    # Bez zwolnienia tokenu: zapis pliku z kolejki jest zatwierdzony na dysku, a poprawionego wysłania nie ma.
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="diagnostyka_zalegle_pliki",
+        tytul="Zaległe pliki",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        skrot_danych=True,
     )
