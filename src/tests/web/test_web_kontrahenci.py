@@ -27,9 +27,11 @@ from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci.bialalista import WynikRachunku, WynikWeryfikacji
 from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import formaty
 from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy
+from tests.test_uslugi_kontrahenci_koszt import _zasiej_wpis_kpir_zakupu
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
@@ -475,6 +477,75 @@ def test_zaw_nr_z_listy_zapisuje_wiersz_a_powtorka_tym_samym_tokenem_nie_dubluje
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zawiadomienie_zaw_nr'") == 1
 
 
+@pokrywa_mutacje("usun_zawiadomienie_zaw_nr")
+@DWA_TORY
+def test_usun_zaw_nr_z_listy_kasuje_wpis_z_powodem_i_zostawia_slad(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej(baza_ksiegowa)
+    klient.post(
+        "/kontrahenci/zaw-nr",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "rachunek": _RACHUNEK_FAKTURY,
+            "data_zlozenia": "2026-10-05",
+        },
+    )
+    (numer,) = wiersze(ustawienia, "SELECT id FROM zawiadomienie_zaw_nr")[0]
+
+    bez_powodu = klient.post(
+        "/kontrahenci/zaw-nr/usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "-bez-powodu", "zawiadomienie_id": str(numer), "powod": "  "},
+    )
+    assert bez_powodu.status_code == 400, bez_powodu.text
+    assert "Podaj powód usunięcia zawiadomienia ZAW-NR" in bez_powodu.text
+    assert wiersze(ustawienia, "SELECT id FROM zawiadomienie_zaw_nr") == [(numer,)]
+
+    odp = klient.post(
+        "/kontrahenci/zaw-nr/usun",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "-usun",
+            "zawiadomienie_id": str(numer),
+            "powod": "zla data",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Usunięto zawiadomienie ZAW-NR nr" in odp.text
+    assert wiersze(ustawienia, "SELECT id FROM zawiadomienie_zaw_nr") == []
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zawiadomienie_zaw_nr_usuniete'") == 1
+
+
+@pokrywa_mutacje("zapisz_zawiadomienie_zaw_nr")
+@DWA_TORY
+def test_zaw_nr_z_listy_odswieza_tabele_zapisanych_zawiadomien(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Po zapisie ZAW-NR odpowiedź podmienia blok zapisanych zawiadomień, więc nowy wpis widać bez odświeżania strony.
+    _zasiej(baza_ksiegowa)
+    odp = klient.post(
+        "/kontrahenci/zaw-nr",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "rachunek": _RACHUNEK_FAKTURY,
+            "data_zlozenia": "2026-10-05",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert 'id="zawiadomienia-zaw-nr"' in odp.text
+    assert 'hx-swap-oob="true"' in odp.text
+    assert "1112223344" in odp.text
+    assert "2026-10-05" in odp.text
+    # Skutek w bazie: jeden zapisany wpis na tym dostawcy i dniu, który widać w bloku.
+    assert wiersze(ustawienia, "SELECT nip, data_zlozenia FROM zawiadomienie_zaw_nr") == [("1112223344", "2026-10-05")]
+
+
 @pokrywa_mutacje("zapisz_zaplate_bez_rachunku")
 @DWA_TORY
 def test_zaplata_bez_rachunku_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
@@ -582,6 +653,44 @@ def test_cofnij_zaplate_bez_rachunku_usuwa_wpis_i_pokazuje_kwote(
     assert "Żadna faktura nie ma zapłaty bez rachunku do cofnięcia." in odp.text
     assert 'name="wpis_id"' not in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
+
+
+@pokrywa_mutacje("cofnij_zaplate_bez_rachunku")
+@DWA_TORY
+def test_cofnij_zaplate_z_wpisem_kpir_pokazuje_uwage_o_korekcie_kosztu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Strona pokazuje uwagę o korekcie kosztu (art. 22p ust. 2 PIT) w wyniku cofnięcia, gdy za zakup jest wpis w KPiR."""
+    _zasiej(baza_ksiegowa)
+    klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "24600,00",
+        },
+    )
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        _zasiej_wpis_kpir_zakupu(conn, 7)
+    finally:
+        conn.close()
+
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku/cofnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "tok-cofnij-uwaga-kpir-0005",
+            "wpis_id": str(_wpis_zaplaty(ustawienia)),
+            "powod": "pomyłka",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Cofnięto zapłatę bez rachunku 24\u202f600,00 zł" in odp.text
+    assert "art. 22p ust. 2" in odp.text
 
 
 @pokrywa_mutacje("cofnij_zaplate_bez_rachunku")
