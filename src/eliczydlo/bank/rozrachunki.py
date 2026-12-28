@@ -164,7 +164,10 @@ def _saldo_zakupu_w_walucie_obcej(conn: sqlite3.Connection, faktura_id: int, bru
         return SaldoZakupu(_dec(brutto) - pokryte, None, False)
     if pokryte == 0:
         brutto_pln = _brutto_pln_zakupu(conn, faktura_id)
-        if brutto_pln is not None and zlote >= brutto_pln:
+        # Próg w złotych dotyczy brutto faktury pierwotnej. Należność powiększona korektą (większa niż ta faktura)
+        # nie ma kwoty w złotych, więc zapłata w złotych jej nie zamyka: saldo nieznane.
+        brutto_faktury = _dec(conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0])
+        if brutto_pln is not None and zlote >= brutto_pln and _dec(brutto) <= brutto_faktury:
             return SaldoZakupu(Decimal("0"), None, False)
     return SaldoZakupu(None, uwaga, False)
 
