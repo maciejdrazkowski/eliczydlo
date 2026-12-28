@@ -829,7 +829,7 @@ def test_wyslany_jpk_przy_dosylce_zostawia_ujecie_w_kpir_i_rejestrze(baza_ksiego
 
 
 def test_odrzucona_z_bledem_eksportu_nie_udaje_bledu_kolumny_3(baza_ksiegowa, ustawienia, monkeypatch):
-    """Y16-07. Faktura offline odrzucona przy dosyłce, a eksport KPiR po odrzuceniu pada (`OSError: zajęty`).
+    """Faktura offline odrzucona przy dosyłce, a eksport KPiR po odrzuceniu pada (`OSError: zajęty`).
     Błąd idzie w `blad_eksportu` ze zdaniem, które polecenie uruchomić. `blad_domkniecia` zostaje pusty, bo odrzucona
     faktura nie ma numeru KSeF i następna dosyłka kolumny 3 nie nadrobi. Przed poprawką błąd szedł w `blad_domkniecia`."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
@@ -862,7 +862,7 @@ TOKEN_ZDEJMIJ_UJECIE = "token-zdejmij-ujecie-0123456789abcdef"
 def test_zdejmij_ujecie_ze_strony_zdejmuje_ujecie_odrzuconej_faktury(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
-    """Y13-25. Odrzucona przy dosyłce faktura offline, której storno padło: ujęcie stoi. Strona zdejmuje je jednym
+    """Odrzucona przy dosyłce faktura offline, której storno padło: ujęcie stoi. Strona zdejmuje je jednym
     przyciskiem: saldo KPiR wraca do zera, wiersz rejestru VAT znika, a odpowiedź mówi, że sprzedaż się odbyła.
     Przed poprawką strona nie miała tej akcji, więc POST kończył się 404."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)

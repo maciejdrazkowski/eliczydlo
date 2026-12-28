@@ -1381,7 +1381,7 @@ _UZASADNIENIE_ZAJETY = "Pod numerem jest faktura innej firmy, sprawdzone w aplik
 
 
 def test_numer_zajety_zdejmuje_ujecie_w_tym_samym_wywolaniu(baza_ksiegowa, cfg_ksiegowy, monkeypatch):
-    """Y13-25. Faktura offline 1000,00 netto ujęta w KPiR i rejestrze VAT dostaje 440 (numer zajęty przez inny
+    """Faktura offline 1000,00 netto ujęta w KPiR i rejestrze VAT dostaje 440 (numer zajęty przez inny
     dokument). `odrzuc_numer_zajety` zdejmuje ujęcie w tym samym wywołaniu: saldo kolumn 9 i 10 wynosi 0,00, wiersza
     rejestru VAT nie ma, a wynik nie niesie błędu storna ani eksportu.
 
@@ -1414,7 +1414,7 @@ def test_numer_zajety_zdejmuje_ujecie_w_tym_samym_wywolaniu(baza_ksiegowa, cfg_k
 
 
 def test_nieudane_storno_przy_numerze_zajetym_zdejmuje_sie_zdejmij_ujecie(baza_ksiegowa, cfg_ksiegowy, monkeypatch):
-    """Y13-25. Storno po 440 pada (zamknięty miesiąc): odrzucenie zostaje, ujęcie stoi, a wynik niesie powód. Gdy
+    """Storno po 440 pada (zamknięty miesiąc): odrzucenie zostaje, ujęcie stoi, a wynik niesie powód. Gdy
     przeszkoda minie, `zdejmij_ujecie_odrzuconej` zdejmuje ujęcie jednym wywołaniem, bez ponownej wysyłki.
 
     Przed poprawką `odrzuc_numer_zajety` nie wołał storna wcale, więc ta droga nie istniała."""
@@ -1453,7 +1453,7 @@ def test_nieudane_storno_przy_numerze_zajetym_zdejmuje_sie_zdejmij_ujecie(baza_k
 
 
 def test_zdejmij_ujecie_odmawia_dla_faktury_przyjetej(baza_ksiegowa, cfg_ksiegowy, monkeypatch):
-    """Y13-25. Faktura przyjęta przez KSeF nie traci ujęcia: `zdejmij_ujecie_odrzuconej` odmawia, a księgi zostają bez
+    """Faktura przyjęta przez KSeF nie traci ujęcia: `zdejmij_ujecie_odrzuconej` odmawia, a księgi zostają bez
     zmian."""
     kontekst = kontekst_testowy()
     faktura_id = _zaksiegowana_offline_1000(baza_ksiegowa, cfg_ksiegowy)

@@ -644,9 +644,9 @@ def test_pdf_offline_spolki_z_certyfikatem_idzie_z_kod_ii(spolka, monkeypatch):
 
 
 def test_zdejmij_ujecie_po_nieudanym_stornie_wycofuje_dekrety_spolki(spolka, monkeypatch):
-    """Y13-25. Storno dekretów spółki pada (tu atrapą wyjątku, jak w teście wyżej), więc ujęcie stoi i karta jest
+    """Storno dekretów spółki pada (tu atrapą wyjątku, jak w teście wyżej), więc ujęcie stoi i karta jest
     w Skrzynce. Po przywróceniu storna `zdejmij_ujecie_odrzuconej` wystornowuje dekrety i karta znika. Odrzucenie
-    zostaje przez cały czas. Rozliczony rozrachunek z opisu zlecenia nie jest tu odtwarzany, tylko odmowa storna."""
+    zostaje przez cały czas. Rozliczony rozrachunek nie jest tu odtwarzany, tylko odmowa storna."""
     cfg, conn = spolka
     zal = _wystaw_zal(cfg, conn)
     faktura_id = zal.wystawienie.faktura_id

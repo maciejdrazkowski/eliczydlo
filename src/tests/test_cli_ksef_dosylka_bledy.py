@@ -95,7 +95,7 @@ def test_dosylka_odrzucona_przez_ksef_konczy_sie_kodem_1(repo, capsys, monkeypat
 
 
 def test_odrzucona_z_bledem_eksportu_wypisuje_polecenie_a_nie_kolumne_3(repo, capsys, monkeypatch):
-    """Y16-07. Faktura odrzucona przy dosyłce, której eksport po odrzuceniu padł: kod 1, wydruk podaje przyczynę
+    """Faktura odrzucona przy dosyłce, której eksport po odrzuceniu padł: kod 1, wydruk podaje przyczynę
     i polecenia eksportu. Zdania o kolumnie 3 być nie może, bo odrzucona faktura nie ma numeru KSeF do nadrobienia.
     Przed poprawką błąd idzie w `blad_domkniecia`, a pozycja bez numeru KSeF nie wypisuje nic o eksporcie."""
     from types import SimpleNamespace
