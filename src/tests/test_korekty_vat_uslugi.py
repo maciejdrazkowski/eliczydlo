@@ -4263,3 +4263,735 @@ def test_k44_srodka_nabycia_bez_metody_wskazuje_kartoteke(conn):
 
     assert blad.value.kod == "korekty.brak_metody_jpk"
     assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)
+
+
+def _xml_korekty_srodka(tmp_path, nazwa: str, nr_ksef_oryginalu: str) -> str:
+    """XML FA(3) korekty z `RodzajFaktury` KOR i numerem KSeF korygowanej faktury, zapisany w katalogu testu."""
+    sciezka = tmp_path / f"{nazwa}.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS_MAIN}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "<Adnotacje><P_16>2</P_16></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
+def test_korekta_przyjetego_srodka_nie_blokuje_zmiany_przeznaczenia(conn, tmp_path):
+    """Środek 20 000 zł netto i VAT 4 600 zł z prawem pełnym, przyjęty w ewidencji za 20 000 zł. Potem korekta
+    -1 000 zł netto i -230 zł VAT zaksięgowana do tego środka. Wartość początkowa po korekcie to 19 000 zł, więc
+    składnik w ewidencji (20 000 zł) różni się od wartości faktury po korekcie. To nie jest drugi składnik: korekta
+    zmienia wartość tego samego środka, więc zmiana przeznaczenia na `brak` ma się zapisać.
+    Przed poprawką odmowa `korekty.wartosc_skladnika_nie_faktury`."""
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-SRODEK-PRZYJETY", netto="20000.00", vat="4600.00", data="2026-03-05", przyjecie_ksef="2026-03-05"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Maszyna",
+        kst="491",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal("20000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura,
+    )
+    korekta = _dodaj_fakture_zakupu(
+        conn, nr_ksef="KOR-SRODEK-PRZYJETY", netto="-1000.00", vat="-230.00", data="2026-06-20", przyjecie_ksef="2026-06-20"
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = ?",
+        (_xml_korekty_srodka(tmp_path, "kor-srodek-n2", "ZAK-SRODEK-PRZYJETY"), korekta),
+    )
+    conn.commit()
+    rv.zasilanie_zakup(conn, korekta, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+
+    zmiana = _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="brak", rok_oddania=2026)
+
+    assert isinstance(zmiana, int)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+
+
+def _srodek_art90_z_korekta(conn, tmp_path, *, nr_ksef: str, nr_korekty: str, data_korekty: str) -> tuple[int, int]:
+    """Zakup 20 000 zł netto i 4 600 zł VAT z 04.06.2026, prawo częściowe 0,5 (art. 90), przyjęty w ewidencji za 22 300 zł
+    (20 000 + 4 600 x 0,5). Korekta KOR -5 000 zł netto i -1 150 zł VAT z prawem 0,5, z podaną datą. Proporcja roku 2026
+    to 0,6 (60 000 zł z prawem, 40 000 zł zwolnione). Zwraca (zakup, korekta)."""
+    oznacz_profil_vat(conn)
+    for numer, pozycje, data in (
+        ("FV/2026/1", (("23", "60000.00", "13800.00"),), "2026-06-10"),
+        ("FV/2026/2", (("zw", "40000.00", "0.00"),), "2026-07-10"),
+    ):
+        rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=pozycje, data=data))
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef=nr_ksef, netto="20000.00", vat="4600.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(
+        conn, zakup, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Serwer", "340", date(2026, 6, 4), Decimal("22300.00"), faktura_zakupu_id=zakup,
+        sposob_nabycia="D", dokument_przyjecia="FV/1",
+    )
+    # Rok i miesiąc oddania oraz rodzaj środka zapisuje się przez tę samą usługę co okno i CLI. Bez nich K_44 idzie do
+    # wyjaśnień, a kwoty w teście by nie wyszły.
+    korekty_vat.zapisz_dane_srodka(
+        conn, faktura_zakupu_id=zakup, rok_oddania=None, miesiac_oddania=None, nieruchomosc=False,
+        kontekst=kontekst_testowy("dane środka"),
+    )
+    korekta = _dodaj_fakture_zakupu(
+        conn, nr_ksef=nr_korekty, netto="-5000.00", vat="-1150.00", data=data_korekty, przyjecie_ksef=data_korekty
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = ?",
+        (_xml_korekty_srodka(tmp_path, nr_korekty.lower(), nr_ksef), korekta),
+    )
+    conn.commit()
+    rv.zasilanie_zakup(
+        conn, korekta, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    return zakup, korekta
+
+
+def test_k44_kandydaci_pomijaja_korekte_srodka_z_oryginalem_w_programie(conn, tmp_path):
+    """Korekta środka, której faktura pierwotna jest środkiem w programie, nie jest osobnym kandydatem K_44: jej kwoty
+    wchodzą do wartości i VAT oryginału. Korekta bez oryginału w programie zostaje kandydatem, bo inaczej jej VAT
+    zniknąłby z K_44 bez pozycji do wyjaśnień. Przed poprawką lista kandydatów nie miała żadnej korekty."""
+    oznacz_profil_vat(conn)
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-PROGRAM", netto="20000.00", vat="4600.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(
+        conn, zakup, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    korekta = _dodaj_fakture_zakupu(
+        conn, nr_ksef="KOR-PROGRAM", netto="-1000.00", vat="-230.00", data="2026-12-28", przyjecie_ksef="2026-12-28"
+    )
+    osierocona = _dodaj_fakture_zakupu(
+        conn, nr_ksef="KOR-OBCA", netto="-500.00", vat="-115.00", data="2026-12-28", przyjecie_ksef="2026-12-28"
+    )
+    for kor, nr_oryginalu in ((korekta, "ZAK-PROGRAM"), (osierocona, "NIE-MA-W-PROGRAMIE")):
+        conn.execute(
+            "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = ?",
+            (_xml_korekty_srodka(tmp_path, f"kor-n3-{kor}", nr_oryginalu), kor),
+        )
+        rv.zasilanie_zakup(
+            conn, kor, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90",
+            srodek_trwaly=True,
+        )
+    conn.commit()
+
+    _, zakupy = korekty_vat.wiersze_okresu(conn, "2027-01")
+    k44 = [w.faktura_zakupu_id for w in zakupy if "k_44" in w.kwoty]
+    assert korekta not in k44
+    # Zakup bez danych środka i korekta bez oryginału w programie idą do wyjaśnień, a korekta z oryginałem nie.
+    wyjasnienia = {w.faktura_id for w in korekty_vat.wyjasnienia_okresu(conn, "2027-01")}
+    assert korekta not in wyjasnienia
+    assert zakup in wyjasnienia
+    assert osierocona in wyjasnienia
+
+
+def test_korekta_srodka_z_prawem_czesciowym_daje_jedna_pozycje_k44_69_zl(conn, tmp_path):
+    """Środek z prawem 0,5, korekta -5 000 zł i -1 150 zł VAT, proporcja roku 2027 względem roku 2026 to 0,6.
+    Wartość po korekcie 15 000 + 3 450 x 0,5 = 16 725 zł, więc okres korekty to 5 lat. Różnica za 2026:
+    (0,6 - 0,5) x 3 450 / 5 = 69,00 zł. K_44 za 2027-01 to jedna pozycja z tą kwotą, a korekta nie ma wyjaśnienia."""
+    zakup, korekta = _srodek_art90_z_korekta(
+        conn, tmp_path, nr_ksef="ZAK-PART", nr_korekty="KOR-PART", data_korekty="2026-12-28"
+    )
+
+    _, zakupy = korekty_vat.wiersze_okresu(conn, "2027-01")
+
+    k44 = [w for w in zakupy if "k_44" in w.kwoty]
+    assert [(w.faktura_zakupu_id, w.kwoty["k_44"]) for w in k44] == [(zakup, Decimal("69.00"))]
+    assert not any(p.faktura_id == korekta for p in korekty_vat.wyjasnienia_okresu(conn, "2027-01"))
+
+
+def test_k44_za_rok_nie_liczy_korekty_z_pozniejszego_roku(conn, tmp_path):
+    """Ta sama konstrukcja co wyżej, ale korekta jest z lutego 2028. Ponowne wygenerowanie JPK za 2027-01 nie może jej
+    wliczać: wartość i VAT za K_44 tego roku to tylko zakup, bo korekta z 2028 jest po końcu 2027. VAT 4 600 zł, więc
+    (0,6 - 0,5) x 4 600 / 5 = 92,00 zł. Przed poprawką korekta z 2028 zmieniała K_44 na 69,00 zł."""
+    zakup, _ = _srodek_art90_z_korekta(
+        conn, tmp_path, nr_ksef="ZAK-POZNIEJ", nr_korekty="KOR-POZNIEJ", data_korekty="2028-02-10"
+    )
+
+    _, zakupy = korekty_vat.wiersze_okresu(conn, "2027-01")
+
+    k44 = [w for w in zakupy if "k_44" in w.kwoty]
+    assert [(w.faktura_zakupu_id, w.kwoty["k_44"]) for w in k44] == [(zakup, Decimal("92.00"))]
+
+
+def test_k44_z_korekta_srodka_bez_xml_odmawia(conn, tmp_path):
+    """Korekta środka bez pliku XML nie wie, do którego oryginału należy. Liczenie K_44 po cichu wracałoby do
+    wartości sprzed korekty, więc okres z K_44 odmawia (brak XML z KSeF, `faktury.zakup_bez_xml`)."""
+    _, korekta = _srodek_art90_z_korekta(conn, tmp_path, nr_ksef="ZAK-BEZXML", nr_korekty="KOR-BEZXML", data_korekty="2026-12-28")
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ?, numer_faktury = 'FK/BEZXML' WHERE id = ?",
+        (str(tmp_path / "brak.xml"), korekta),
+    )
+    conn.commit()
+
+    # Komunikat podaje id i numer korekty, żeby było wiadomo, którą poprawić.
+    with pytest.raises(faktury_odtworz.ZakupXmlError) as blad:
+        korekty_vat.wiersze_okresu(conn, "2027-01")
+    assert f"id={korekta}" in str(blad.value)
+    assert "FK/BEZXML" in str(blad.value)
+
+
+def _korekta_srodka_r5(conn, tmp_path, *, nazwa: str, netto: str, vat: str, data: str) -> int:
+    """Korekta KOR do środka `ZAK-R5` z XML wskazującym oryginał, zaksięgowana z datą `data`."""
+    korekta = _dodaj_fakture_zakupu(conn, nr_ksef=nazwa, netto=netto, vat=vat, data=data, przyjecie_ksef=data)
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = ?",
+        (_xml_korekty_srodka(tmp_path, nazwa.lower(), "ZAK-R5"), korekta),
+    )
+    conn.commit()
+    rv.zasilanie_zakup(conn, korekta, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    return korekta
+
+
+def test_przyjecie_miedzy_korektami_nie_blokuje_zmiany_przeznaczenia(conn, tmp_path):
+    """Środek 20 000 zł netto i VAT 4 600 zł z prawem pełnym. Korekta KOR -1 000 zł netto i -230 zł VAT zaksięgowana
+    w marcu 2026, przed przyjęciem. Składnik przyjęty 10.03.2026 za 19 000 zł, czyli 20 000 - 1 000 z korektą do dnia
+    przyjęcia (VAT nieodliczony 0). Druga korekta KOR -2 000 zł netto i -460 zł VAT z 20.06.2026, już po przyjęciu.
+    Składnik zgadza się z wartością z korektami do dnia przyjęcia, więc zmiana przeznaczenia się zapisuje.
+    Przed poprawką dopuszczalne są tylko 20 000 zł (bez korekt) i 17 000 zł (wszystkie korekty), więc 19 000 zł
+    daje `korekty.wartosc_skladnika_nie_faktury`."""
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-R5", netto="20000.00", vat="4600.00", data="2026-03-05", przyjecie_ksef="2026-03-05"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    _korekta_srodka_r5(conn, tmp_path, nazwa="KOR-R5-PRZED", netto="-1000.00", vat="-230.00", data="2026-03-06")
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Maszyna",
+        kst="491",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal("19000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura,
+    )
+    _korekta_srodka_r5(conn, tmp_path, nazwa="KOR-R5-PO", netto="-2000.00", vat="-460.00", data="2026-06-20")
+
+    zmiana = _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="brak", rok_oddania=2026, nieruchomosc=False)
+
+    assert isinstance(zmiana, int)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+
+
+def _zakup_srodka_bez_odliczenia(conn, *, nr_ksef: str, netto: str, vat: str, data: str, wartosc: str) -> int:
+    """Środek z prawem `brak` (cały VAT nieodliczony), przyjęty w ewidencji w dniu zakupu za `wartosc` (netto plus VAT)."""
+    oznacz_profil_vat(conn)
+    zakup = _dodaj_fakture_zakupu(conn, nr_ksef=nr_ksef, netto=netto, vat=vat, data=data, przyjecie_ksef=data)
+    rv.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Serwer", "340", date.fromisoformat(data), Decimal(wartosc), faktura_zakupu_id=zakup,
+        sposob_nabycia="D", dokument_przyjecia="FV/1",
+    )
+    korekty_vat.zapisz_dane_srodka(
+        conn, faktura_zakupu_id=zakup, rok_oddania=None, miesiac_oddania=None,
+        nieruchomosc=None if Decimal(wartosc) <= Decimal("15000") else False,
+        kontekst=kontekst_testowy("dane środka"),
+    )
+    return zakup
+
+
+def _korekta_srodka_w_rejestrze(
+    conn, tmp_path, *, nr_ksef: str, oryginal: str, netto: str, vat: str, data: str, prawo: str = "brak",
+    proporcja: Decimal | None = None, podstawa: str | None = None,
+) -> int:
+    """KOR środka z XML wskazującym `oryginal`, zaksięgowana w rejestrze ze znacznikiem środka."""
+    korekta = _dodaj_fakture_zakupu(conn, nr_ksef=nr_ksef, netto=netto, vat=vat, data=data, przyjecie_ksef=data)
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = ?",
+        (_xml_korekty_srodka(tmp_path, nr_ksef.lower(), oryginal), korekta),
+    )
+    conn.commit()
+    rv.zasilanie_zakup(
+        conn, korekta, prawo_do_odliczenia=prawo, proporcja=proporcja, podstawa_czesciowego=podstawa,
+        srodek_trwaly=True,
+    )
+    return korekta
+
+
+def test_zmiana_powyzej_progu_liczy_kazda_rate_z_vat_roku_raty(conn, tmp_path):
+    """Środek 20 000 zł netto i VAT 4 600 zł, prawo brak, przyjęty 04.06.2026 za 24 600 zł (netto plus VAT nieodliczony).
+    Zmiana na pełne 10.03.2027. Korekta -5 000 zł netto i -1 150 zł VAT z 10.06.2029.
+    Raty z art. 91 ust. 3: klucz RRRR-01 idzie z VAT z korektami do roku poprzedniego, nie wcześniej niż rok zmiany.
+    2028-01 i 2029-01 mają VAT 4 600 zł: 4 600 / 5 = 920,00 zł. 2030-01 i 2031-01 mają VAT 3 450 zł (korekta 2029 wchodzi
+    od raty 2030): 3 450 / 5 = 690,00 zł. Przed poprawką wszystkie cztery raty liczono z VAT roku zmiany, czyli 920 zł,
+    więc 2030-01 i 2031-01 dają 920,00 zł."""
+    zakup = _zakup_srodka_bez_odliczenia(
+        conn, nr_ksef="ZAK-RATY", netto="20000.00", vat="4600.00", data="2026-06-04", wartosc="24600.00"
+    )
+    _zmien(conn, zakup, data_zmiany=date(2027, 3, 10), prawo="pelne", nieruchomosc=False)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-RATY", oryginal="ZAK-RATY", netto="-5000.00", vat="-1150.00", data="2029-06-10"
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {
+        "2028-01": Decimal("920.00"),
+        "2029-01": Decimal("920.00"),
+        "2030-01": Decimal("690.00"),
+        "2031-01": Decimal("690.00"),
+    }
+
+
+def test_srodek_po_korekcie_z_2029_ma_raty_z_vat_roku_raty(conn, tmp_path):
+    """Środek 16 000 zł netto i VAT 3 680 zł, prawo brak, przyjęty 04.06.2026 za 19 680 zł. Zmiana na pełne 10.07.2027.
+    Korekta -5 000 zł netto i -1 150 zł VAT z 10.03.2029. Wartość do progu w roku zmiany to 19 680 zł (korekta 2029 nie
+    wchodzi), więc to nie jest korekta jednorazowa, tylko raty.
+    Raty: 2028-01 i 2029-01 z VAT 3 680 zł = 736,00 zł. 2030-01 i 2031-01 z VAT 2 530 zł (3 680 - 1 150) = 506,00 zł.
+    Przed poprawką wartość liczyła się ze wszystkimi korektami: 13 530 zł, czyli jednorazowo, a zmiana w 07.2027 leży
+    po 12 miesiącach od 06.2026, więc wynik to 0 zł i cztery raty znikają."""
+    zakup = _zakup_srodka_bez_odliczenia(
+        conn, nr_ksef="ZAK-PROG-ROK", netto="16000.00", vat="3680.00", data="2026-06-04", wartosc="19680.00"
+    )
+    _zmien(conn, zakup, data_zmiany=date(2027, 7, 10), prawo="pelne", nieruchomosc=False)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-PROG-ROK", oryginal="ZAK-PROG-ROK", netto="-5000.00", vat="-1150.00", data="2029-03-10"
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {
+        "2028-01": Decimal("736.00"),
+        "2029-01": Decimal("736.00"),
+        "2030-01": Decimal("506.00"),
+        "2031-01": Decimal("506.00"),
+    }
+
+
+def _pojazd_16000(conn) -> int:
+    """Pojazd: 16 000 zł netto, VAT 3 680 zł, udział 50 %, nabycie 10.03.2026. Wartość 16 000 + 1 840 = 17 840 zł."""
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-POJ-16", netto="16000.00", vat="3680.00", data="2026-03-10", przyjecie_ksef="2026-03-10"
+    )
+    _wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00016", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+    return faktura
+
+
+@pytest.mark.parametrize(
+    ("nr_ksef", "data_korekty", "netto", "vat"),
+    [
+        # Korekta z 2028 zbija wartość do 13 380 zł. Przed poprawką próg liczył ją ze wszystkimi korektami, zmieniał
+        # okres na 12 miesięcy i dawał 0 zł. Po poprawce korekta z 2028 nie wchodzi do roku zmiany.
+        ("KOR-POJ-A", "2028-02-10", "-4000.00", "-920.00"),
+        # Korekta z 11.2027 leży w roku zmiany, ale po niej. Przed poprawką VAT brał cały rok: 3 588 zł, czyli 1 405,30 zł.
+        ("KOR-POJ-B", "2027-11-10", "-400.00", "-92.00"),
+    ],
+)
+def test_pojazd_zmiana_w_04_2027_nie_zalezy_od_pozniejszej_korekty(conn, tmp_path, nr_ksef, data_korekty, netto, vat):
+    """Zmiana na pełne 10.04.2027. Miesiące od nabycia do zmiany: 13, czyli pozostało 60 − 13 = 47 z 60 miesięcy.
+    Kwota: 3 680 × (1 − 0,5) × 47 / 60 = 1 441,33 zł w okresie 2027-04. Okres 60 miesięcy, bo wartość 17 840 zł
+    jest powyżej 15 000 zł."""
+    zakup = _pojazd_16000(conn)
+    _zmien(
+        conn, zakup, data_zmiany=date(2027, 4, 10), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2027, 4, 10),
+    )
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef=nr_ksef, oryginal="ZAK-POJ-16", netto=netto, vat=vat, data=data_korekty
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {"2027-04": Decimal("1441.33")}
+
+
+def test_jednorazowa_korekta_do_15000_zl_liczy_vat_do_okresu_zmiany(conn, tmp_path):
+    """Środek 10 000 zł netto i VAT 2 300 zł, prawo brak, przyjęty 10.06.2026 za 12 300 zł (do 15 000 zł, art. 91 ust. 7c).
+    Zmiana na pełne 10.09.2026, w terminie 12 miesięcy od oddania: 2 300 × (1 − 0) = 2 300,00 zł w okresie 2026-09.
+    Korekta -500 zł netto i -115 zł VAT z 05.11.2026 jest w tym samym roku, ale po zmianie, więc nie wchodzi do VAT
+    okresu 2026-09. Przed poprawką VAT brał cały rok: 2 300 − 115 = 2 185,00 zł."""
+    zakup = _zakup_srodka_bez_odliczenia(
+        conn, nr_ksef="ZAK-MIES", netto="10000.00", vat="2300.00", data="2026-06-10", wartosc="12300.00"
+    )
+    _zmien(conn, zakup, data_zmiany=date(2026, 9, 10), prawo="pelne", nieruchomosc=None)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-MIES", oryginal="ZAK-MIES", netto="-500.00", vat="-115.00", data="2026-11-05"
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {"2026-09": Decimal("2300.00")}
+
+
+def test_zbycie_w_okresie_korekty_bierze_vat_po_korekcie_roku_zbycia(conn, tmp_path):
+    """Zakup 20 000 zł netto i VAT 4 600 zł, proporcja 60 %, przyjęty 04.06.2026 za 21 840 zł. Korekta z 2027:
+    -5 000 zł netto i -1 150 zł VAT, prawo 60 %. Zbycie 15.03.2028 w okresie korekty. Wyjaśnienie na 2028-03 to VAT
+    do roku 2028: 4 600 − 1 150 = 3 450,00 zł. Przed poprawką 4 600,00 zł, czyli VAT oryginału bez korekty."""
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-ZBYCIE", netto="20000.00", vat="4600.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(
+        conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.6"), podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Serwer", "340", date(2026, 6, 4), Decimal("21840.00"), faktura_zakupu_id=faktura,
+        sposob_nabycia="D", dokument_przyjecia="FV/1",
+    )
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-ZBYCIE", oryginal="ZAK-ZBYCIE", netto="-5000.00", vat="-1150.00", data="2027-05-10",
+        prawo="czesciowe", proporcja=Decimal("0.6"), podstawa="art90",
+    )
+    conn.execute(
+        "UPDATE srodek_trwaly SET data_zbycia = ?, przyczyna_zbycia = 'S' WHERE id = ?", ("2028-03-15", srodek_id)
+    )
+    conn.commit()
+
+    pozycje = korekty_vat.wyjasnienia_okresu(conn, "2028-03")
+    assert [(p.rodzaj, p.faktura_id, p.kwota) for p in pozycje] == [
+        ("zbycie_w_okresie_korekty", faktura, Decimal("3450.00")),
+    ]
+
+
+def test_wiersz_k44_z_zmiany_jednorazowej_niesie_id_faktury_zakupu(conn, tmp_path):
+    """Ta sama konstrukcja co `test_jednorazowa_korekta_do_15000_zl_liczy_vat_do_okresu_zmiany`: VAT 2 300 zł, zmiana
+    10.09.2026, korekta -115 zł VAT w 11.2026 nie wchodzi. Wiersz K_44 w okresie 2026-09 ma kwotę 2 300,00 zł i id zakupu
+    (`faktura_zakupu_id`), bo wiersz wskazuje fakturę źródłową. Przed poprawką `_wiersz_zakupu` nie przekazywał id, więc
+    pole było `None` mimo że wiersz pochodzi z zakupu."""
+    zakup = _zakup_srodka_bez_odliczenia(
+        conn, nr_ksef="ZAK-ID-K44", netto="10000.00", vat="2300.00", data="2026-06-10", wartosc="12300.00"
+    )
+    _zmien(conn, zakup, data_zmiany=date(2026, 9, 10), prawo="pelne", nieruchomosc=None)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-ID-K44", oryginal="ZAK-ID-K44", netto="-500.00", vat="-115.00", data="2026-11-05"
+    )
+
+    _, zakupy = korekty_vat.wiersze_okresu(conn, "2026-09")
+
+    k44 = [w for w in zakupy if "k_44" in w.kwoty]
+    assert [(w.faktura_zakupu_id, w.kwoty["k_44"]) for w in k44] == [(zakup, Decimal("2300.00"))]
+
+
+def test_wiersz_k44_z_raty_niesie_id_faktury_zakupu(conn, tmp_path):
+    """Środek 20 000 zł netto i VAT 4 600 zł, zmiana 10.03.2027 na pełne, korekta -5 000 zł netto i -1 150 zł VAT z 2029.
+    Rata 2028-01 wynosi 920,00 zł z VAT do 2027 (4 600 / 5). Wiersz K_44 dla okresu 2028-01 niesie id zakupu.
+    Przed poprawką `_wiersz_zakupu` zwracał `None` w `faktura_zakupu_id`."""
+    zakup = _zakup_srodka_bez_odliczenia(
+        conn, nr_ksef="ZAK-ID-RATA", netto="20000.00", vat="4600.00", data="2026-06-04", wartosc="24600.00"
+    )
+    _zmien(conn, zakup, data_zmiany=date(2027, 3, 10), prawo="pelne", nieruchomosc=False)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-ID-RATA", oryginal="ZAK-ID-RATA", netto="-5000.00", vat="-1150.00", data="2029-06-10"
+    )
+
+    _, zakupy = korekty_vat.wiersze_okresu(conn, "2028-01")
+
+    k44 = [w for w in zakupy if "k_44" in w.kwoty]
+    assert [(w.faktura_zakupu_id, w.kwoty["k_44"]) for w in k44] == [(zakup, Decimal("920.00"))]
+
+
+def _srodek_art90_2026(conn, *, nr_ksef: str) -> int:
+    """Zakup 20 000 zł netto i 4 600 zł VAT z 04.06.2026, proporcja 50 % (art. 90), przyjęty w ewidencji za 22 300 zł
+    (20 000 + 4 600 × 0,5). Wartość powyżej 15 000 zł, więc nieruchomość `False` (okres 5 lat). Zwraca id zakupu."""
+    oznacz_profil_vat(conn)
+    for numer, pozycje, data in (
+        ("FV/2026/1", (("23", "60000.00", "13800.00"),), "2026-06-10"),
+        ("FV/2026/2", (("zw", "40000.00", "0.00"),), "2026-07-10"),
+    ):
+        rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=pozycje, data=data))
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef=nr_ksef, netto="20000.00", vat="4600.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(
+        conn, zakup, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Serwer", "340", date(2026, 6, 4), Decimal("22300.00"), faktura_zakupu_id=zakup,
+        sposob_nabycia="D", dokument_przyjecia="FV/1",
+    )
+    korekty_vat.zapisz_dane_srodka(
+        conn, faktura_zakupu_id=zakup, rok_oddania=None, miesiac_oddania=None, nieruchomosc=False,
+        kontekst=kontekst_testowy("dane środka"),
+    )
+    return zakup
+
+
+def test_zapis_progu_nie_liczy_korekty_z_pozniejszego_roku(conn, tmp_path):
+    """Środek 16 000 zł netto i 3 680 zł VAT, prawo `brak`, oddany 06.2026: wartość 19 680 zł, czyli powyżej 15 000 zł,
+    więc nieruchomość trzeba podać. Korekta z 03.2028 (-5 000 zł netto, -1 150 zł VAT) zbija wartość do 13 530 zł, ale
+    dopiero w roku 2028. Zapis oddania za 2026 liczy próg z korektami do 2026: 19 680 zł > 15 000 zł, więc bez
+    nieruchomości odmowa `korekty.brak_nieruchomosci`. Przed poprawką próg liczył wszystkie korekty (13 530 zł), zapis
+    przechodził jako mały i zapisywał miesiąc."""
+    oznacz_profil_vat(conn)
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-ZP1", netto="16000.00", vat="3680.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-ZP1", oryginal="ZAK-ZP1", netto="-5000.00", vat="-1150.00", data="2028-03-10"
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.zapisz_dane_srodka(
+            conn, faktura_zakupu_id=zakup, rok_oddania=2026, miesiac_oddania=6, nieruchomosc=None,
+            kontekst=kontekst_testowy("zapis oddania"),
+        )
+    assert blad.value.kod == "korekty.brak_nieruchomosci"
+
+
+def test_zapis_progu_liczy_korekte_z_roku_oddania(conn, tmp_path):
+    """Ta sama konstrukcja, ale korekta -5 000 zł netto i -1 150 zł VAT z 05.10.2026, czyli w roku oddania. Wchodzi do
+    progu 2026: 19 680 − 6 150 = 13 530 zł ≤ 15 000 zł, więc nieruchomość nie jest potrzebna i miesiąc oddania zostaje
+    zapisany. Test pilnuje, że poprawka nie wyklucza korekt z roku oddania."""
+    oznacz_profil_vat(conn)
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-ZP1B", netto="16000.00", vat="3680.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-ZP1B", oryginal="ZAK-ZP1B", netto="-5000.00", vat="-1150.00", data="2026-10-05"
+    )
+
+    korekty_vat.zapisz_dane_srodka(
+        conn, faktura_zakupu_id=zakup, rok_oddania=2026, miesiac_oddania=6, nieruchomosc=None,
+        kontekst=kontekst_testowy("zapis oddania"),
+    )
+
+    wiersz = conn.execute(
+        "SELECT rok_oddania, miesiac_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        (zakup,),
+    ).fetchone()
+    assert (wiersz[0], wiersz[1], wiersz[2]) == (2026, 6, None)
+
+
+def test_zmiana_progu_nie_liczy_korekty_z_pozniejszego_roku(conn, tmp_path):
+    """Środek 19 680 zł (jak wyżej), przyjęty w ewidencji 06.2026 z nieruchomością `False`. Korekta z 03.2029 zbija
+    wartość do 13 530 zł. Zmiana na pełne 03.2027 liczy próg z korektami do 2027: 19 680 zł > 15 000 zł, więc bez
+    nieruchomości odmowa `korekty.brak_nieruchomosci`. Przed poprawką próg liczył korektę z 2029, zmiana przechodziła
+    jako mała i kończyła się odmową dopiero przy porównaniu z zapisanym rodzajem."""
+    zakup = _zakup_srodka_bez_odliczenia(
+        conn, nr_ksef="ZAK-ZP2", netto="16000.00", vat="3680.00", data="2026-06-04", wartosc="19680.00"
+    )
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-ZP2", oryginal="ZAK-ZP2", netto="-5000.00", vat="-1150.00", data="2029-03-10"
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, zakup, data_zmiany=date(2027, 3, 10), prawo="pelne", nieruchomosc=None)
+    assert blad.value.kod == "korekty.brak_nieruchomosci"
+
+
+def test_zmiana_progu_liczy_korekte_z_roku_zmiany(conn, tmp_path):
+    """Środek jak wyżej, ale korekta -5 000 zł netto i -1 150 zł VAT z 05.10.2026 (w roku oddania) zbija wartość do
+    13 530 zł. Oddanie 06.2026 zapisuje się jako mały środek (nieruchomość `None`), a zmiana 03.2027 liczy próg z
+    korektami do 2027: 13 530 zł ≤ 15 000 zł. Zmiana przyjmuje się bez nieruchomości i zostaje jedna zmiana."""
+    oznacz_profil_vat(conn)
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-ZP3", netto="16000.00", vat="3680.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-ZP3", oryginal="ZAK-ZP3", netto="-5000.00", vat="-1150.00", data="2026-10-05"
+    )
+    korekty_vat.zapisz_dane_srodka(
+        conn, faktura_zakupu_id=zakup, rok_oddania=2026, miesiac_oddania=6, nieruchomosc=None,
+        kontekst=kontekst_testowy("zapis oddania"),
+    )
+
+    _zmien(conn, zakup, data_zmiany=date(2027, 3, 10), prawo="pelne", rok_oddania=2026, miesiac_oddania=6, nieruchomosc=None)
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?", (zakup,)
+    ).fetchone()[0] == 1
+
+
+def test_k44_prog_roku_poprzedniego_wyjasnienie_zmiany(conn, tmp_path):
+    """Środek z art. 90 (proporcja 50 %), wartość 22 300 zł (20 000 + 4 600 × 0,5), zmiana na pełne 07.2027. Korekta z
+    03.2028 (-8 000 zł netto, -1 840 zł VAT) zbija wartość do 2028 na 13 380 zł (12 000 + 2 760 × 0,5). Pierwszy okres
+    2028 liczy próg z korektami do roku 2027 (rok − 1): 22 300 zł > 15 000 zł, więc okres korekty ma 5 lat i zmiana
+    wchodzi do wyjaśnień za 2028-01 z VAT do 2027, czyli 4 600 zł. Przed poprawką próg liczył korektę z 2028 (13 380 zł),
+    okres był jednoroczny i w 2028-01 nie było pozycji."""
+    zakup = _srodek_art90_2026(conn, nr_ksef="ZAK-ROK1")
+    _zmien(conn, zakup, data_zmiany=date(2027, 7, 10), prawo="pelne", nieruchomosc=False)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-ROK1", oryginal="ZAK-ROK1", netto="-8000.00", vat="-1840.00", data="2028-03-10",
+        prawo="czesciowe", proporcja=Decimal("0.5"), podstawa="art90",
+    )
+
+    wyjasnienia = [
+        p for p in korekty_vat.wyjasnienia_okresu(conn, "2028-01")
+        if p.faktura_id == zakup and p.rodzaj == "zmiana_przeznaczenia"
+    ]
+    assert [p.kwota for p in wyjasnienia] == [Decimal("4600.00")]
+
+
+def test_zbycie_w_oknie_liczy_prog_z_korektami_do_roku_zbycia(conn, tmp_path):
+    """Środek jak w teście ROK1 (wartość 22 300 zł, okres 5 lat od 2026). Korekta z 03.2029 (-8 000 zł netto, -1 840 zł
+    VAT) zbija wartość do 13 380 zł, ale dopiero w 2029. Zbycie 15.03.2028 ocenia okno z korektami do roku zbycia:
+    22 300 zł > 15 000 zł, więc okres trwa do 2030 i zbycie w 2028 jest w oknie. Pozycja w wyjaśnieniach 2028-03 to VAT
+    do 2028: 4 600,00 zł. Przed poprawką próg liczył korektę z 2029, środek był mały, okno kończyło się w 2026 i zbycie
+    nie wchodziło do wyjaśnień."""
+    zakup = _srodek_art90_2026(conn, nr_ksef="ZAK-ZBY")
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-ZBY", oryginal="ZAK-ZBY", netto="-8000.00", vat="-1840.00", data="2029-03-10",
+        prawo="czesciowe", proporcja=Decimal("0.5"), podstawa="art90",
+    )
+    srodek_id = conn.execute("SELECT id FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (zakup,)).fetchone()[0]
+    conn.execute(
+        "UPDATE srodek_trwaly SET data_zbycia = ?, przyczyna_zbycia = 'S' WHERE id = ?", ("2028-03-15", srodek_id)
+    )
+    conn.commit()
+
+    pozycje = korekty_vat.wyjasnienia_okresu(conn, "2028-03")
+
+    assert [(p.rodzaj, p.faktura_id, p.kwota) for p in pozycje] == [
+        ("zbycie_w_okresie_korekty", zakup, Decimal("4600.00")),
+    ]
+
+
+def test_zmiana_mieszana_druga_zmiana_na_mala_wartosc_odmawia(conn, tmp_path):
+    """Środek jak w teście ROK1 (22 300 zł). Zmiana 10.2026 na pełne liczy się ratalnie (wartość 22 300 zł). Korekta
+    02.2027 (-8 000 zł netto, -1 840 zł VAT) zbija wartość do 2027 na 13 380 zł, więc zmiana 04.2027 na brak byłaby
+    jednorazowa (art. 91 ust. 7c). Program trzyma rodzaj nieruchomości jeden na środek (zapisany przy oddaniu jako
+    `False`), a mała wartość wymaga `None`, więc druga zmiana odmawia `korekty.dane_srodka_inne` i nie zapisuje się.
+    To granica modelu danych, nie wynik rachunku: rozstrzyga, czy rodzaj nieruchomości ma być przy każdej zmianie.
+    Test pilnuje obecnego zachowania do tej decyzji."""
+    zakup = _srodek_art90_2026(conn, nr_ksef="ZAK-MIX")
+    _zmien(conn, zakup, data_zmiany=date(2026, 10, 10), prawo="pelne", nieruchomosc=False)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-MIX", oryginal="ZAK-MIX", netto="-8000.00", vat="-1840.00", data="2027-02-10",
+        prawo="czesciowe", proporcja=Decimal("0.5"), podstawa="art90",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, zakup, data_zmiany=date(2027, 4, 10), prawo="brak", nieruchomosc=None)
+    assert blad.value.kod == "korekty.dane_srodka_inne"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?", (zakup,)
+    ).fetchone()[0] == 1
+
+
+def test_jpk_kwartalny_korekta_w_ostatnim_miesiacu_kwartalu_wchodzi_do_okresu(conn, tmp_path):
+    """Podatnik kwartalny. Środek 10 000 zł netto i 2 300 zł VAT, prawo `brak`, przyjęty 10.06.2026: wartość 12 300 zł,
+    mały, nieruchomość `None`. Zmiana na pełne 10.08.2026 należy do kwartału III, więc klucz to wrzesień (`2026-09`).
+    Korekta -115 zł VAT z 05.09.2026 jest w tym samym okresie i wchodzi: 2 300 − 115 = 2 185,00 zł. Korekta -92 zł VAT
+    z 05.10.2026 należy do okresu 2026-10 i nie wchodzi. Wynik: {`2026-09`: 2 185,00}."""
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-KW", netto="10000.00", vat="2300.00", data="2026-06-10", przyjecie_ksef="2026-06-10"
+    )
+    rv.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Serwer", "340", date(2026, 6, 10), Decimal("12300.00"), faktura_zakupu_id=zakup,
+        sposob_nabycia="D", dokument_przyjecia="FV/KW",
+    )
+    korekty_vat.zapisz_dane_srodka(
+        conn, faktura_zakupu_id=zakup, rok_oddania=None, miesiac_oddania=None, nieruchomosc=None,
+        kontekst=kontekst_testowy("dane środka"),
+    )
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-KW-A", oryginal="ZAK-KW", netto="-500.00", vat="-115.00", data="2026-09-05"
+    )
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-KW-B", oryginal="ZAK-KW", netto="-400.00", vat="-92.00", data="2026-10-05"
+    )
+
+    _zmien(conn, zakup, data_zmiany=date(2026, 8, 10), prawo="pelne", nieruchomosc=None)
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {"2026-09": Decimal("2185.00")}
+
+
+def test_zakup_droga_z_decyzji_nie_zmienia_sie_po_korekcie_tego_samego_roku_w_dol(conn, tmp_path):
+    """Środek 16 000 zł netto i VAT 3 680 zł, prawo `brak`, przyjęty 04.06.2026: wartość 19 680 zł, duży środek.
+    Zmiana na pełne 10.07.2027 zapisuje drogę dużą (`nieruchomosc=False`). Korekta z 10.10.2027 (-5 000 zł netto,
+    -1 150 zł VAT) jest w roku zmiany, więc VAT do roku poprzedniego każdej raty to 3 680 - 1 150 = 2 530 zł.
+    Każda rata to 2 530 / 5 = 506,00 zł: klucze 2028-01, 2029-01, 2030-01 i 2031-01 (ostatnia dostaje resztę, też 506).
+    Wartość w roku zmiany to 13 530 zł, poniżej progu, ale droga jest zapisana przy zmianie i odczyt jej nie przelicza.
+    Przed poprawką próg liczył się drugi raz z tą korektą i wynik był pusty."""
+    zakup = _zakup_srodka_bez_odliczenia(
+        conn, nr_ksef="ZAK-DOL", netto="16000.00", vat="3680.00", data="2026-06-04", wartosc="19680.00"
+    )
+    _zmien(conn, zakup, data_zmiany=date(2027, 7, 10), prawo="pelne", nieruchomosc=False)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-DOL", oryginal="ZAK-DOL", netto="-5000.00", vat="-1150.00", data="2027-10-10"
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {
+        "2028-01": Decimal("506.00"),
+        "2029-01": Decimal("506.00"),
+        "2030-01": Decimal("506.00"),
+        "2031-01": Decimal("506.00"),
+    }
+
+
+def test_zakup_droga_z_decyzji_nie_zmienia_sie_po_korekcie_tego_samego_roku_w_gore(conn, tmp_path):
+    """Środek 11 000 zł netto i VAT 2 530 zł, prawo `brak`, przyjęty 06.2026: wartość 13 530 zł, mały środek. Zmiana na
+    pełne 10.03.2027 zapisuje drogę małą (`nieruchomosc=None`), jednorazowa korekta w okresie 2027-03. Korekta
+    z 10.10.2027 (+2 000 zł netto, +460 zł VAT) podnosi wartość w roku zmiany do 15 990 zł, czyli powyżej progu.
+    Droga zapisana zostaje mała, więc wynik to jedna pozycja 2 530,00 zł w 2027-03 (2 530 × 1, korekta z października
+    jest po okresie zmiany). Przed poprawką odczyt liczył próg z korektą z roku zmiany, przechodził na drogę dużą
+    i odmawiał `korekty.brak_nieruchomosci`."""
+    oznacz_profil_vat(conn)
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-GORA", netto="11000.00", vat="2530.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Serwer", "340", date(2026, 6, 4), Decimal("13530.00"), faktura_zakupu_id=zakup,
+        sposob_nabycia="D", dokument_przyjecia="FV/1",
+    )
+    korekty_vat.zapisz_dane_srodka(
+        conn, faktura_zakupu_id=zakup, rok_oddania=None, miesiac_oddania=None, nieruchomosc=None,
+        kontekst=kontekst_testowy("dane środka"),
+    )
+    _zmien(conn, zakup, data_zmiany=date(2027, 3, 10), prawo="pelne", nieruchomosc=None)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-GORA", oryginal="ZAK-GORA", netto="2000.00", vat="460.00", data="2027-10-10"
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {"2027-03": Decimal("2530.00")}
+
+
+def test_pojazd_prog_z_korekta_po_okresie_zmiany_nie_zmienia_wyniku(conn, tmp_path):
+    """Pojazd z art. 90b: 16 000 zł netto, VAT 3 680 zł, udział 50 %, nabycie 10.03.2026, wartość 17 840 zł. Zmiana na
+    pełne 04.2027 daje 1 840 × 47 / 60 = 1 441,33 zł w okresie 2027-04. Korekta z 11.2027 (-4 000 zł netto, -920 zł VAT)
+    jest po okresie zmiany, więc nie wchodzi ani do progu, ani do VAT okresu: wynik pozostaje 1 441,33 zł. Przed
+    poprawką próg liczył korektę z 11.2027 (wartość 13 380 zł), okres skracał się do 12 miesięcy i wynik był 0 zł."""
+    zakup = _pojazd_16000(conn)
+    _zmien(
+        conn, zakup, data_zmiany=date(2027, 4, 10), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2027, 4, 10),
+    )
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-POJ-C", oryginal="ZAK-POJ-16", netto="-4000.00", vat="-920.00", data="2027-11-10"
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {"2027-04": Decimal("1441.33")}
+
+
+def test_popraw_oddanie_w_ewidencji_nie_odmawia_brakiem_roku(conn):
+    """Faktura 10 000 zł netto i 2 300 zł VAT z prawem pełnym (VAT odliczony), środek przyjęty w ewidencji 10.03.2026
+    za 10 000 zł. Wartość początkowa dla PIT to netto, bo nieodliczony VAT wynosi zero, więc składnik 10 000 zł zgadza
+    się z fakturą (przy 12 300 zł kontrola `korekty.wartosc_skladnika_nie_faktury` odmawia). Zmiana 10.06.2026 na brak
+    z oddaniem zgodnym z ewidencją. Przy ewidencji zmiana zapisuje rok i miesiąc oddania jako NULL,
+    bo biorą się z ewidencji. Poprawa oddania z rokiem 2026 i miesiącem 3 nie może odpowiadać `korekty.brak_roku_oddania`:
+    rok z ewidencji wystarcza do progu. Przed poprawką `_czy_maly_srodek` brał zapisany rok (NULL) i odmawiał."""
+    oznacz_profil_vat(conn, obowiazuje_od=date(2026, 1, 1))
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-POPRAWA", netto="10000.00", vat="2300.00", data="2026-03-10", przyjecie_ksef="2026-03-10"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Serwer", "340", date(2026, 3, 10), Decimal("10000.00"), faktura_zakupu_id=faktura,
+        sposob_nabycia="D", dokument_przyjecia="FV/POPRAWA",
+    )
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 10), prawo="brak", nieruchomosc=None)
+
+    korekty_vat.popraw_oddanie_korekty(
+        conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
+    )
+
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (None, None)
