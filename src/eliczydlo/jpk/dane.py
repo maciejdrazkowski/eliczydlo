@@ -1069,6 +1069,24 @@ def _dodaj_nabycia_zakup(
         zakup.append(replace(w, lp=len(zakup) + 1))
 
 
+def wiersze_sprzedazy_zrodel(conn: sqlite3.Connection, okres: str) -> list[WierszSprzedazy]:
+    """Wiersze sprzedaży z tych samych źródeł co JPK, których CSV rejestru nie wykazuje inaczej: import usług,
+    dostawy art. 17 i nabycia WNT/import towarów. Eksport CSV bierze je stąd, żeby nie powielać zapytań."""
+    sprzedaz: list[WierszSprzedazy] = []
+    _dodaj_import_uslug(conn, okres, sprzedaz)
+    _dodaj_dostawy_art17(conn, okres, sprzedaz)
+    _dodaj_nabycia_sprzedaz(sprzedaz, rv_nabycie.wiersze_okresu(conn, okres))
+    return sprzedaz
+
+
+def wiersze_zakupu_nabyc(conn: sqlite3.Connection, okres: str) -> list[WierszZakupu]:
+    """Nabycia WNT i import towarów z prawem do odliczenia po stronie zakupu, tak jak JPK (K_40–K_43), bez odmowy
+    przy braku kwot: CSV zakupu pomija takie nabycie, a JPK za ten okres odmawia."""
+    wiersze_nabyc = rv_nabycie.wiersze_okresu(conn, okres)
+    wiersze_zakupu = tuple(w for w in wiersze_nabyc if w.vat_do_odliczenia_pln is not None)
+    return _wiersze_nabyc_zakupu(wiersze_zakupu, okres, odmawiaj=False)
+
+
 def zbierz(
     conn: sqlite3.Connection,
     okres: str,

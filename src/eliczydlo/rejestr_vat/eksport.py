@@ -6,10 +6,13 @@ generacji w treści)."""
 from __future__ import annotations
 
 import sqlite3
+from decimal import ROUND_HALF_UP, Decimal
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from eliczydlo.core.pliki import pisarz_csv
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk.dane import WierszSprzedazy, WierszZakupu
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 
 _POLA_SPRZEDAZ: tuple[str, ...] = (
@@ -193,77 +196,55 @@ def _sprzedaz_z_faktur(conn: sqlite3.Connection, warunek_okresu: str, parametr: 
     ]
 
 
-def _sprzedaz_import_art17_nabycia(conn: sqlite3.Connection, okresy: Sequence[str]) -> list[dict[str, object]]:
-    """Import usług, dostawy art. 17 i nabycia (WNT, import towarów) w sprzedaży, tak jak w JPK (`jpk.dane`).
-    Wycofane wiersze odpadają tak samo jak w JPK (`anulowany_powod IS NULL`)."""
+def _grosz(kwota: Decimal) -> str:
+    return str(kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def _wiersz_sprzedazy_zrodla(w: WierszSprzedazy) -> dict[str, object]:
+    """Wiersz JPK (`jpk.dane.WierszSprzedazy`) jako wiersz CSV: te same kwoty, numer kontrahenta i dowód."""
+    return {pole: None for pole in _POLA_SPRZEDAZ} | {
+        "okres": None,
+        "nr_kontrahenta": w.nr_kontrahenta,
+        "nazwa_kontrahenta": w.nazwa_kontrahenta,
+        "dowod_sprzedazy": w.dowod_sprzedazy,
+        "data_wystawienia": w.data_wystawienia,
+        "data_sprzedazy": w.data_sprzedazy,
+        "typ_dokumentu": w.typ_dokumentu,
+        "tp": 1 if w.tp else 0,
+    } | {k: _grosz(v) for k, v in w.kwoty.items()}
+
+
+def _wiersz_zakupu_zrodla(w: WierszZakupu, okres: str) -> dict[str, object]:
+    """Wiersz zakupu JPK (`jpk.dane.WierszZakupu`) jako wiersz CSV: K_40–K_43 z tych samych kwot."""
+    return {pole: None for pole in _POLA_ZAKUP} | {
+        "okres": okres,
+        "nr_dostawcy": w.nr_dostawcy,
+        "nazwa_dostawcy": w.nazwa_dostawcy,
+        "dowod_zakupu": w.dowod_zakupu,
+        "data_zakupu": w.data_zakupu,
+        "data_wplywu": w.data_wplywu,
+        "nr_ksef": w.nr_ksef,
+        "dokument_zakupu": w.dokument_zakupu,
+        "imp": 1 if w.imp else 0,
+        "srodek_trwaly": 1 if w.srodek_trwaly else 0,
+    } | {k: _grosz(v) for k, v in w.kwoty.items()}
+
+
+def _sprzedaz_zrodla_jpk(conn: sqlite3.Connection, okresy: Sequence[str]) -> list[dict[str, object]]:
+    """Import usług, art. 17 i nabycia WNT/import towarów w sprzedaży: te same wiersze co JPK, z jego funkcji."""
     wiersze: list[dict[str, object]] = []
     for okres in okresy:
-        for w in conn.execute(
-            "SELECT * FROM rejestr_vat_import_uslug WHERE okres = ? AND anulowany_powod IS NULL ORDER BY faktura_zakupu_id",
-            (okres,),
-        ).fetchall():
-            wiersze.append(
-                {pole: None for pole in _POLA_SPRZEDAZ}
-                | {
-                    "okres": okres,
-                    "nr_kontrahenta": w["nr_kontrahenta"],
-                    "nazwa_kontrahenta": w["nazwa_kontrahenta"],
-                    "dowod_sprzedazy": w["dowod_sprzedazy"],
-                    "data_wystawienia": w["data_wystawienia"],
-                    "data_sprzedazy": w["data_sprzedazy"],
-                    "off": None,
-                    "typ_dokumentu": None,
-                    "tp": 0,
-                    "k_27": w["k_27"],
-                    "k_28": w["k_28"],
-                    "k_29": w["k_29"],
-                    "k_30": w["k_30"],
-                }
-            )
-        for w in conn.execute(
-            "SELECT * FROM rejestr_vat_dostawa_art17 WHERE okres = ? AND anulowany_powod IS NULL ORDER BY faktura_zakupu_id",
-            (okres,),
-        ).fetchall():
-            wiersze.append(
-                {pole: None for pole in _POLA_SPRZEDAZ}
-                | {
-                    "okres": okres,
-                    "nr_kontrahenta": w["nr_kontrahenta"],
-                    "nazwa_kontrahenta": w["nazwa_kontrahenta"],
-                    "dowod_sprzedazy": w["dowod_sprzedazy"],
-                    "data_wystawienia": w["data_wystawienia"],
-                    "data_sprzedazy": w["data_sprzedazy"],
-                    "tp": 0,
-                    "k_31": w["k_31"],
-                    "k_32": w["k_32"],
-                }
-            )
+        for w in jpk_dane.wiersze_sprzedazy_zrodel(conn, okres):
+            wiersze.append(_wiersz_sprzedazy_zrodla(w) | {"okres": okres})
     return wiersze
 
 
-def _sprzedaz_nabycia_towarow(conn: sqlite3.Connection, okresy: Sequence[str]) -> list[dict[str, object]]:
-    """Nabycia WNT i import towarów (art. 33a) po stronie sprzedaży: K_23/K_24 albo K_25/K_26, zgrupowane jak w JPK
-    (`rv_nabycie.zgrupuj_dokumenty`). Wycofane nabycie nie wchodzi (`wiersze_okresu`)."""
+def _zakup_zrodla_jpk(conn: sqlite3.Connection, okresy: Sequence[str]) -> list[dict[str, object]]:
+    """Nabycia WNT/import towarów z prawem do odliczenia w zakupie: te same wiersze co JPK, bez odmowy."""
     wiersze: list[dict[str, object]] = []
     for okres in okresy:
-        for n in rv_nabycie.zgrupuj_dokumenty(rv_nabycie.wiersze_okresu(conn, okres)):
-            kwoty = (
-                {"k_23": n.netto_pln, "k_24": n.podatek_pln}
-                if n.rodzaj == "WNT"
-                else {"k_25": n.netto_pln, "k_26": n.podatek_pln}
-            )
-            wiersze.append(
-                {pole: None for pole in _POLA_SPRZEDAZ}
-                | {
-                    "okres": okres,
-                    "nr_kontrahenta": n.nr_kontrahenta,
-                    "nazwa_kontrahenta": n.nazwa_kontrahenta,
-                    "dowod_sprzedazy": n.dowod,
-                    "data_wystawienia": n.data_wystawienia,
-                    "tp": 0,
-                }
-                | kwoty
-            )
+        for w in jpk_dane.wiersze_zakupu_nabyc(conn, okres):
+            wiersze.append(_wiersz_zakupu_zrodla(w, okres))
     return wiersze
 
 
@@ -277,8 +258,7 @@ def _sprzedaz_razem(
         + _sprzedaz_bez_faktury(conn, warunek_okresu, parametr)
         + _sprzedaz_wdt_przemieszczen(conn, okresy)
         + _sprzedaz_wnt_przemieszczen(conn, warunek_okresu, parametr)
-        + _sprzedaz_import_art17_nabycia(conn, okresy)
-        + _sprzedaz_nabycia_towarow(conn, okresy)
+        + _sprzedaz_zrodla_jpk(conn, okresy)
     )
     return sorted(wiersze, key=lambda w: str(w["okres"]))
 
@@ -320,38 +300,12 @@ def _zakup_przemieszczen(conn: sqlite3.Connection, warunek_okresu: str, parametr
     return wiersze
 
 
-def _zakup_nabyc_towarow(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
-    """Nabycia WNT i import towarów z prawem do odliczenia po stronie zakupu: K_40/K_41 albo K_42/K_43 według środka
-    trwałego. Pomija nabycie bez VAT do odliczenia (prawo `brak`), tak jak `jpk.dane`; odmowy `nabycie_bez_*` zostają
-    w JPK, a CSV ich nie przerywa."""
-    okresy = [parametr] if warunek_okresu == "= ?" else [f"{parametr[:4]}-{m:02d}" for m in range(1, 13)]
-    wiersze: list[dict[str, object]] = []
-    for okres in okresy:
-        wiersze_zakupu = tuple(
-            w for w in rv_nabycie.wiersze_okresu(conn, okres) if w.vat_do_odliczenia_pln is not None
-        )
-        for n in rv_nabycie.zgrupuj_dokumenty(wiersze_zakupu, wedlug_srodka_trwalego=True):
-            if n.srodek_trwaly is None or n.vat_do_odliczenia_pln is None:
-                continue
-            kwoty = (
-                {"k_40": n.netto_pln, "k_41": n.vat_do_odliczenia_pln}
-                if n.srodek_trwaly
-                else {"k_42": n.netto_pln, "k_43": n.vat_do_odliczenia_pln}
-            )
-            wiersze.append(
-                {pole: None for pole in _POLA_ZAKUP}
-                | {
-                    "okres": okres,
-                    "nr_dostawcy": n.nr_kontrahenta,
-                    "nazwa_dostawcy": n.nazwa_kontrahenta,
-                    "dowod_zakupu": n.dowod,
-                    "data_zakupu": n.data_wystawienia,
-                    "imp": 1 if n.rodzaj == "IMP" else 0,
-                    "srodek_trwaly": 1 if n.srodek_trwaly else 0,
-                }
-                | kwoty
-            )
-    return wiersze
+def _okresy_z_warunku(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[str]:
+    """Okresy objęte warunkiem eksportu: jeden miesiąc (`= ?`) albo wszystkie miesiące roku (`LIKE ?`)."""
+    if warunek_okresu == "= ?":
+        return [parametr]
+    rok = parametr[:4]
+    return [f"{rok}-{m:02d}" for m in range(1, 13)]
 
 
 def _zakup_razem(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
@@ -366,7 +320,7 @@ def _zakup_razem(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -
             (parametr,),
         ).fetchall()
     ]
-    wiersze = faktury + _zakup_przemieszczen(conn, warunek_okresu, parametr) + _zakup_nabyc_towarow(conn, warunek_okresu, parametr)
+    wiersze = faktury + _zakup_przemieszczen(conn, warunek_okresu, parametr) + _zakup_zrodla_jpk(conn, _okresy_z_warunku(conn, warunek_okresu, parametr))
     return sorted(wiersze, key=lambda w: str(w["okres"]))
 
 
