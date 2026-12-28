@@ -2325,6 +2325,14 @@ def test_d_1_pomija_dekret_z_data_operacji_spoza_okresu_a_numeracja_idzie_bez_lu
     numerowane = [w for w in wszystkie if w["nr_w_dzienniku"] is not None]
     poza = numerowane[0]
     nr_poza = int(poza["nr_w_dzienniku"])
+    # Zatwierdzonego dekretu w zamkniętym okresie API nie zmienia, bo okres wynika z daty operacji. Ten stan
+    # tworzy tylko test: zdejmuje wyzwalacze, które blokują UPDATE dekretu (BEFORE UPDATE z RAISE), i tylko w tym
+    # połączeniu. Generator JPK nie sprawdza pieczęci okresu, więc zmiana nie psuje jego odczytu.
+    for (nazwa,) in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'dekret' "
+        "AND sql LIKE '%BEFORE UPDATE%' AND sql LIKE '%RAISE%'"
+    ).fetchall():
+        conn.execute(f"DROP TRIGGER {nazwa}")
     conn.execute("UPDATE dekret SET data_operacji = '2025-12-20' WHERE id = ?", (int(poza["id"]),))
 
     wynik = uslugi_jpk_kr_pd.generuj(
@@ -2334,4 +2342,6 @@ def test_d_1_pomija_dekret_z_data_operacji_spoza_okresu_a_numeracja_idzie_bez_lu
     d_1 = [d.nr_w_dzienniku for d in wynik.dane.dzienniki]
     assert nr_poza not in d_1
     assert len(d_1) == len(numerowane) - 1
-    assert sorted(int(w["nr_w_dzienniku"]) for w in numerowane) == list(range(1, len(numerowane) + 1))
+    # Numeracja po zmianie daty operacji: dziennik liczy okres i datę zaksięgowania, więc numery zostają 1..n bez luk.
+    po_zmianie = [w for w in ksiegi_dziennik.dekrety_okresu(conn, okres_id) if w["nr_w_dzienniku"] is not None]
+    assert sorted(int(w["nr_w_dzienniku"]) for w in po_zmianie) == list(range(1, len(numerowane) + 1))
