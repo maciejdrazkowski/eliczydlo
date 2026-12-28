@@ -266,6 +266,7 @@ def _uruchom_okno(cfg_laptopa, lacze) -> tuple[WatekZdalny, OknoGlowne]:
     assert isinstance(okno, OknoGlowne)
     # Przełącznik musi żyć tak długo jak okno (trzyma połączenia sygnałów).
     okno.setProperty("_zrzuty_przelacznik", przelacznik)
+    okno._zmien_okres(OKRES)
     okno.resize(1180, 820)
     okno.show()
     _odczekaj(2.0)

@@ -1493,11 +1493,10 @@ class OknoGlowne(QMainWindow):
     # --- routing wyników ---
 
     def _chwila_danych_pulpitu(self) -> datetime | None:
-        """Chwila, na którą datuje się dane Pulpitu. `None` znaczy „teraz”: lokalna baza
-        czyta na bieżąco. Okno zdalne czyta Pulpit z kopii ksiąg, więc dane są z chwili
-        pobrania kopii."""
+        """Chwila, na którą datuje się dane Pulpitu. Lokalna baza czyta na bieżąco, więc chwila to
+        teraz (czas polski). Okno zdalne czyta Pulpit z kopii ksiąg, więc dane są z chwili pobrania."""
         if not isinstance(self._watek, WatekZdalny):
-            return None
+            return czas_w_polsce(datetime.now(UTC).isoformat())
         pobrano = self._watek.aktualny_stan_kopii.pobrano
         assert pobrano is not None, "okno zdalne ma kopię z datą, zanim odczyta Pulpit"
         return czas_w_polsce(pobrano.isoformat())
@@ -1507,7 +1506,7 @@ class OknoGlowne(QMainWindow):
         kolejny komunikat „gotowe” (np. z księgi) nie ją kasuje."""
         if self._chwila_pulpitu is None:
             return
-        self._naglowek.status.setToolTip(f"Dane z {self._chwila_pulpitu:%H:%M}")
+        self._naglowek.status.setToolTip(f"Dane z {self._chwila_pulpitu:%d.%m.%Y, %H:%M}")
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         # Zapadka na zaległe odpowiedzi: wynik zlecony PRZED przełączeniem

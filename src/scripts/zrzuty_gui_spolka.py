@@ -276,6 +276,7 @@ def _gotowy() -> None:
         entity_id=cfg.firma_nip,
     )
     okno = OknoGlowne(cfg, watek, stan)
+    okno._zmien_okres(_zrzuty_dane.OKRES_PRZYKLADOWY)
     okno.resize(1180, 820)
     okno.show()
     trzymaj["okno"] = okno

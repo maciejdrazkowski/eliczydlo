@@ -297,6 +297,7 @@ class EkranWysylkiMiesiaca(QWidget):
         self._zlozenia: tuple[Zlozenie, ...] = ()
         #: Zapytania bieżącego okresu, na które nie przyszła jeszcze odpowiedź (C119#5).
         self._czeka: set[object] = set()
+        self._okres_zlecenia: str | None = None
 
         self._naglowek = naglowek_ekranu("Rozliczenie miesiąca — Wysyłki (krok 5 z 7)")
 
@@ -514,6 +515,8 @@ class EkranWysylkiMiesiaca(QWidget):
         self._problemy = ()
         self._zlozenia = ()
         self._czeka = {_POL_STAN, _POL_WYSYLKI, _POL_DANE_JPK, _POL_DANE_KWARTAL, _POL_ZLOZENIA}
+        #: Miesiąc ostatnio zleconej piątki. Odpowiedź za inny miesiąc (spóźniona z poprzedniej zmiany) nie zdejmuje oczekiwania.
+        self._okres_zlecenia = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek, _POL_STAN, polecenia.pobierz_stan_rozliczenia_miesiaca, okres
@@ -563,6 +566,9 @@ class EkranWysylkiMiesiaca(QWidget):
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if self._okres_zlecenia != self._okres():
+            # Spóźniona odpowiedź poprzedniego miesiąca: nie wolno jej wpisać ani zdjąć oczekiwania nowego.
             return
         if id_polecenia in _ODCZYTY_WYSYLEK:
             self._banner_polaczenia.hide()

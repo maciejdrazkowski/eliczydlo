@@ -214,8 +214,6 @@ SZEROKOSC_PASKA_PRZEWIJANIA = 12
 #: prostokątem z zaokrąglonymi rogami — ten sam zabieg co
 #: `PROMIEN_PIGULKI` wobec `WYSOKOSC_PIGULKI`.
 PROMIEN_UCHWYTU_PRZEWIJANIA = 4
-#: Wysokość paska górnego.
-WYSOKOSC_NAGLOWKA = 70
 #: Wysokość pozycji grupy w nawigacji.
 WYSOKOSC_POZYCJI_NAWIGACJI = 48
 #: DECYZJA. Pozycja PODRZĘDNA (ekran wewnątrz grupy) jest niższa od
