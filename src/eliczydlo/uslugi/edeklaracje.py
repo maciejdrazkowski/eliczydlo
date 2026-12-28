@@ -208,6 +208,8 @@ def _zapisz_wynik(
     Zdarzenie `edeklaracje_wynik` i rejestr złożeń idą w jednej transakcji:
     przerwanie między nimi nie zostawia jednego bez drugiego."""
     srodowisko = wynik.srodowisko
+    # Dane do rejestru czytamy PRZED jakimkolwiek zapisem: niepełna wysyłka odmawia, a nie zostawia UPO bez wyniku.
+    dane_rejestru = _dane_do_rejestru(conn, ref_id) if srodowisko == "prod" else None
     docelowa: Path | None = None
     blad_zapisu: str | None = None
     if wynik.przyjete and wynik.upo_xml is not None:
@@ -238,7 +240,7 @@ def _zapisz_wynik(
         )
         if srodowisko == "prod":
             odnotowano = _rejestr_zlozenia(
-                conn, kontekst, wynik=wynik, ref_id=ref_id, sciezka_upo=docelowa
+                conn, kontekst, wynik=wynik, ref_id=ref_id, sciezka_upo=docelowa, dane=dane_rejestru
             )
 
     return WynikWyslania(
@@ -264,17 +266,17 @@ def _rejestr_zlozenia(
     wynik: WynikBramki,
     ref_id: str,
     sciezka_upo: Path | None,
+    dane: _DaneWysylki | None,
 ) -> bool:
-    """Wiersz `zlozenie` dla produkcji. Brakujący dopisuje z danych wysyłki w dzienniku
-    (rodzaj, okres, skrót i chwila złożenia z wysyłki, nie z tej chwili); istniejący zmienia
-    status, ale tylko na `przyjete` albo `odrzucone`. Zwraca, czy wiersz powstał albo zmienił stan."""
+    """Wiersz `zlozenie` dla produkcji. Brakujący dopisuje z `dane` (wysyłka z dziennika, czytana przed zapisem:
+    rodzaj, okres, skrót i chwila złożenia z wysyłki, nie z tej chwili); istniejący zmienia status, ale tylko
+    na `przyjete` albo `odrzucone`. Zwraca, czy wiersz powstał albo zmienił stan."""
     wiersz = conn.execute(
         "SELECT id, status, sciezka_potwierdzenia FROM zlozenie WHERE kanal = ? AND identyfikator = ?",
         (KANAL, ref_id),
     ).fetchone()
     if wiersz is None:
-        wysylka = _dane_wysylki(conn, ref_id)
-        if wysylka is None:
+        if dane is None:
             return False
         _odnotuj_zlozenie(
             conn,
@@ -282,10 +284,10 @@ def _rejestr_zlozenia(
             wynik=wynik,
             ref_id=ref_id,
             sciezka_upo=sciezka_upo,
-            sha256_pliku=wysylka["sha256_pliku"],
-            rodzaj=wysylka["rodzaj"],
-            okres=wysylka["okres"],
-            teraz=datetime.strptime(wysylka["zlozono"], "%Y-%m-%d %H:%M"),
+            sha256_pliku=dane.sha256_pliku,
+            rodzaj=dane.rodzaj,
+            okres=dane.okres,
+            teraz=dane.zlozono,
         )
         return True
     zmieniono = False
@@ -302,10 +304,47 @@ def _rejestr_zlozenia(
     return zmieniono
 
 
-def _dane_wysylki(conn: sqlite3.Connection, ref_id: str) -> dict[str, str | None] | None:
-    """Dane wysyłki z dziennika dla numeru referencyjnego: zdarzenie `edeklaracje_numer_referencyjny`
-    i `edeklaracje_wysylka_rozpoczeta` z tej samej operacji (ten sam `command_id`). Brak któregokolwiek
-    albo któregoś pola (zdarzenia sprzed `zlozono`) oznacza brak danych do rejestru."""
+@dataclass(frozen=True)
+class _DaneWysylki:
+    """Pola wysyłki z dziennika, z których powstaje wiersz `zlozenie`."""
+
+    rodzaj: str
+    okres: str
+    sha256_pliku: str
+    zlozono: datetime
+
+
+def _tekst(dane: object, klucz: str) -> str | None:
+    """Wartość pola jako tekst. None, gdy pola nie ma, ma inny typ albo dane nie są słownikiem."""
+    if not isinstance(dane, dict):
+        return None
+    wartosc = dane.get(klucz)
+    return wartosc if isinstance(wartosc, str) else None
+
+
+def _chwila_zlozenia(tekst: str | None) -> datetime | None:
+    if tekst is None:
+        return None
+    try:
+        return datetime.strptime(tekst, "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+
+
+def _dane_do_rejestru(conn: sqlite3.Connection, ref_id: str) -> _DaneWysylki | None:
+    """Dane do wiersza `zlozenie` dla numeru, którego wiersza jeszcze nie ma. Wysyłka z numerem to zdarzenie
+    `edeklaracje_numer_referencyjny` i `edeklaracje_wysylka_rozpoczeta` z tej samej operacji (ten sam `command_id`).
+
+    Zwraca None, gdy wiersz już jest albo wysyłki z tym numerem nie ma w dzienniku: wtedy wiersza nie dopisuje się.
+    Wysyłka z niepełnymi albo błędnymi polami odmawia zdaniem dla człowieka: wynik i UPO bez wiersza rejestru
+    byłyby po cichu niekompletne, więc odmowa idzie PRZED ich zapisem."""
+    if (
+        conn.execute(
+            "SELECT 1 FROM zlozenie WHERE kanal = ? AND identyfikator = ?", (KANAL, ref_id)
+        ).fetchone()
+        is not None
+    ):
+        return None
     numer = conn.execute(
         "SELECT command_id FROM dziennik_zdarzen "
         "WHERE operacja = 'edeklaracje_numer_referencyjny' AND json_extract(dane_po, '$.ref_id') = ? "
@@ -323,9 +362,28 @@ def _dane_wysylki(conn: sqlite3.Connection, ref_id: str) -> dict[str, str | None
     if wysylka is None:
         return None
     dane = json.loads(wysylka[0])
-    if not all(klucz in dane for klucz in ("rodzaj", "okres", "sha256_pliku", "zlozono")):
-        return None
-    return dane
+    rodzaj = _tekst(dane, "rodzaj")
+    okres = _tekst(dane, "okres")
+    sha256 = _tekst(dane, "sha256_pliku")
+    zlozono = _chwila_zlozenia(_tekst(dane, "zlozono"))
+    if rodzaj is None or okres is None or sha256 is None or zlozono is None:
+        brak = [
+            nazwa
+            for nazwa, wartosc in (
+                ("rodzaj", rodzaj),
+                ("okres", okres),
+                ("sha256_pliku", sha256),
+                ("zlozono", zlozono),
+            )
+            if wartosc is None
+        ]
+        raise DeklaracjeError(
+            f"Odpowiedź bramki nie została zapisana: w dzienniku wysyłki o numerze {ref_id} brakuje albo są "
+            f"błędne pola: {', '.join(brak)}. Bez nich program nie dopisze wiersza rejestru złożeń. "
+            "Uzupełnij dziennik albo sprawdź złożenie w urzędzie.",
+            kod="edeklaracje.rejestr_niepelny",
+        )
+    return _DaneWysylki(rodzaj=rodzaj, okres=okres, sha256_pliku=sha256, zlozono=zlozono)
 
 
 def _odnotuj_zlozenie(
