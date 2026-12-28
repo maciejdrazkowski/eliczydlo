@@ -5,8 +5,8 @@ czyta te same tabele. `jeden_odczyt(conn)` otwiera blok, a `raz(klucz, licz)` pa
 funkcji `licz` na czas tego bloku.
 
 Pamięć jest ważna tylko wtedy, gdy od otwarcia bloku nie zmienił się poziom transakcji ani liczba zmian na
-połączeniu. Po każdym zapisie, także w głębszej transakcji i po wycofaniu, `raz` woła `licz` bez pamięci
-i niczego nie zapisuje. Dzięki temu wynik sprzed zapisu nigdy nie wraca.
+połączeniu. Po każdym zapisie na tym połączeniu, także w głębszej transakcji i po wycofaniu, `raz` woła `licz` bez pamięci
+i niczego nie zapisuje. Dzięki temu wynik sprzed zapisu na tym połączeniu nie wraca. Zapisów innego połączenia ani zmian plików blok nie widzi, więc ma obejmować jeden odczyt, bez czekania na użytkownika i sieć.
 
 Klucz to krotka, której drugi element to `id(conn)`. Inne połączenie niż połączenie bloku dostaje wynik
 prosto z `licz`, bo jego odczyty nie należą do tego bloku.

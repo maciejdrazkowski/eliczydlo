@@ -1461,6 +1461,8 @@ def test_termin_zakupu_z_xml_najwyzej_raz_na_fakture_w_skrzynce(cfg, conn, monke
     w jednej skrzynce najwyżej raz na fakturę. Pozycje i błędy źródeł są takie same jak bez `jeden_odczyt`."""
     import contextlib  # noqa: PLC0415
 
+    from eliczydlo.uslugi import korekty_vat  # noqa: PLC0415 (test podmienia korekty_vat._zaplaty_zakupu_pelne_z_bazy)
+
     from eliczydlo.core import odczyt  # noqa: PLC0415 (test podmienia odczyt.jeden_odczyt)
     from eliczydlo.faktury import odtworz as faktury_odtworz  # noqa: PLC0415
     from eliczydlo.rejestr_vat import model as rv  # noqa: PLC0415
@@ -1479,15 +1481,27 @@ def test_termin_zakupu_z_xml_najwyzej_raz_na_fakture_w_skrzynce(cfg, conn, monke
 
     def _termin(_conn: sqlite3.Connection, faktura_id: int) -> date:
         wywolania[faktura_id] = wywolania.get(faktura_id, 0) + 1
-        return date(2026, 12, 20)
+        return date(2026, 9, 15)
 
     monkeypatch.setattr(faktury_odtworz, "termin_platnosci_zakupu_z_xml", _termin)
+    zaplaty: dict[int, int] = {}
+    oryginal_zaplaty = korekty_vat._zaplaty_zakupu_pelne_z_bazy
+
+    def _zaplaty_licz(conn_: sqlite3.Connection, faktura_id: int, brutto: Decimal):
+        zaplaty[faktura_id] = zaplaty.get(faktura_id, 0) + 1
+        return oryginal_zaplaty(conn_, faktura_id, brutto)
+
+    monkeypatch.setattr(korekty_vat, "_zaplaty_zakupu_pelne_z_bazy", _zaplaty_licz)
     dzisiaj = date(2026, 12, 10)
 
     z_blokiem = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
 
     assert wywolania, "termin z XML nie został przeczytany, więc test nic nie sprawdza"
     assert max(wywolania.values()) <= 1
+    assert zaplaty, "zapłaty zakupu nie zostały przeczytane, więc test nic nie sprawdza"
+    assert max(zaplaty.values()) <= 1
+    korekty = [p for p in z_blokiem.pozycje if p.identyfikator.startswith("korekta-89b:2026-12:")]
+    assert korekty, "korekta art. 89b za 2026-12 nie weszła do skrzynki"
 
     monkeypatch.setattr(odczyt, "jeden_odczyt", lambda _conn: contextlib.nullcontext())
     bez_bloku = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
