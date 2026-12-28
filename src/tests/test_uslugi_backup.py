@@ -436,15 +436,14 @@ def test_sprawdz_integralnosc_blad_sqlite_idzie_do_opisu_i_dziennika(
     assert json.loads(wpisy[0][0])["wynik"] == "blad"
 
 
-def test_sprawdz_integralnosc_ucieta_lista_mowi_o_obcieciu(
+def test_sprawdz_integralnosc_zwraca_pelna_liste_ponad_1000_usterek(
     cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
 ):
-    """Lista usterek ma limit 1000 wierszy. Przy większej liczbie opis mówi, że lista jest ucięta, zamiast udawać,
-    że to wszystko.
+    """Lista usterek idzie cała, także gdy jest więcej niż 1000 wierszy. Domyślny limit SQLite to 100, a poprzedni
+    kod ograniczał listę do 1000 i tylko to sygnalizował.
 
-    Stary kod czytał `PRAGMA integrity_check` z domyślnym limitem 100 wierszy i nie sygnalizował obcięcia. Tu
-    wstawiam 1100 wierszy łamiących CHECK. Oczekiwane: dokładnie 1000 linii usterek i linia z informacją o obcięciu.
-    Dziś: 100 linii i brak informacji.
+    Wstawiam 1100 wierszy łamiących CHECK. Oczekiwane: dokładnie 1100 linii usterek i brak informacji o obcięciu.
+    Stary kod (limit 1000) dawał 1000 linii i linię „ucięta”, więc ten test na nim pada.
     """
     conn.execute("CREATE TABLE t(x INTEGER CHECK(x > 0))")
     conn.execute("PRAGMA ignore_check_constraints = 1")
@@ -454,7 +453,28 @@ def test_sprawdz_integralnosc_ucieta_lista_mowi_o_obcieciu(
     wynik = uslugi_backup.sprawdz_integralnosc(cfg, conn, kontekst=kontekst)
 
     linie = wynik.splitlines()
-    assert sum("CHECK constraint" in linia for linia in linie) == 1000
+    assert sum("CHECK constraint" in linia for linia in linie) == 1100
+    assert not any("ucięta" in linia for linia in linie)
+
+
+def test_sprawdz_integralnosc_atrapa_ponad_limit_mowi_o_obcieciu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, monkeypatch
+):
+    """Gdy usterek jest więcej niż limit, opis mówi, że lista jest ucięta, zamiast udawać, że to wszystko.
+
+    Atrapa: limit podstawiony na 3, a w tabeli 5 wierszy łamiących CHECK. Oczekiwane: 3 linie usterek i linia
+    z informacją o obcięciu. Ten test sprawdza samą gałąź komunikatu, więc przechodzi i na starym kodzie.
+    """
+    monkeypatch.setattr(uslugi_backup, "_LIMIT_USTEREK", 3)
+    conn.execute("CREATE TABLE t(x INTEGER CHECK(x > 0))")
+    conn.execute("PRAGMA ignore_check_constraints = 1")
+    conn.executemany("INSERT INTO t(x) VALUES (?)", [(-1,)] * 5)
+    conn.execute("PRAGMA ignore_check_constraints = 0")
+
+    wynik = uslugi_backup.sprawdz_integralnosc(cfg, conn, kontekst=kontekst)
+
+    linie = wynik.splitlines()
+    assert sum("CHECK constraint" in linia for linia in linie) == 3
     assert any("ucięta" in linia for linia in linie)
 
 
