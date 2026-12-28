@@ -23,6 +23,7 @@ import pytest
 from eliczydlo.bledy import FakturyError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.podatki import profil as podatki_profil
@@ -2013,3 +2014,50 @@ def test_podatki_profil_licznik_stoi_poza_brama_kpir():
     args = argparse.Namespace(podatki_polecenie="profil", profil_polecenie="licznik")
 
     assert _podatki_poza_brama(args) is True
+
+
+def _fp_zw_w_miesiacu_z_raportem(conn, *, netto_fp: str, netto_raportu: str) -> None:
+    """Faktura do paragonu zw z 3.09.2026 i raport RO zw z 5.09.2026 w tym samym miesiącu: FP jest poza sumą (art. 109
+    ust. 3d ustawy o VAT), a raport kasy ją obejmuje."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/8", data="2026-09-03", pozycje=(("zw", netto_fp, "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113', faktura_do_paragonu = 1 WHERE id = ?", (faktura_id,)
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 9, 5), stawka="zw", brutto=Decimal(netto_raportu))
+    )
+
+
+def test_fp_poza_suma_przesuwa_cisze_ponad_prog_ostrzezenia_i_daje_pozycje(conn, tmp_path: Path):
+    """Ręcznie: faktury zw 150 000,00 zł (10.03) i raport RO zw 1 000,00 zł (5.09). Faktura do paragonu zw 50 000,00 zł
+    (3.09) jest w tym samym miesiącu co raport, więc poza sumą. Suma 151 000,00 zł to 62,9 % limitu 240 000,00 zł, czyli
+    cisza. Z fakturą do paragonu 201 000,00 zł, czyli 83,8 %, suma przekracza próg ostrzeżenia 80 % (192 000,00 zł),
+    więc skrzynka ma pozycję z tą fakturą. Stary kod nie miał pozycji przy ciszy."""
+    _profil_zwolniony(conn)
+    _zw_113(conn, numer="FV/2026/1", data="2026-03-10", netto="150000.00")
+    _fp_zw_w_miesiacu_z_raportem(conn, netto_fp="50000.00", netto_raportu="1000.00")
+
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
+
+    pozycje = [p for p in wynik.pozycje if p.identyfikator == "vat-limit-fp-poza-suma:2026"]
+    assert len(pozycje) == 1
+    assert f"Faktury do paragonu na {formatuj_kwote(Decimal('50000.00'))} zł" in pozycje[0].zdanie
+    assert f"{formatuj_kwote(Decimal('201000.00'))} zł" in pozycje[0].zdanie
+    assert "próg ostrzeżenia 80%" in pozycje[0].zdanie
+
+
+def test_fp_poza_suma_pod_progiem_nie_daje_pozycji(conn, tmp_path: Path):
+    """Ręcznie: faktury zw 150 000,00 zł (10.03) i raport RO zw 1 000,00 zł (5.09). Faktura do paragonu zw 10 000,00 zł
+    (3.09) poza sumą. Suma 151 000,00 zł to 62,9 % limitu, a z fakturą do paragonu 161 000,00 zł to 67,1 %. Obie kwoty
+    są pod progiem 80 %, więc skrzynka nie pokazuje pozycji limitu z tą fakturą."""
+    _profil_zwolniony(conn)
+    _zw_113(conn, numer="FV/2026/1", data="2026-03-10", netto="150000.00")
+    _fp_zw_w_miesiacu_z_raportem(conn, netto_fp="10000.00", netto_raportu="1000.00")
+
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
+
+    assert not [p for p in wynik.pozycje if p.identyfikator == "vat-limit-fp-poza-suma:2026"]

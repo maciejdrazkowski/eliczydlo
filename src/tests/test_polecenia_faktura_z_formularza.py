@@ -321,3 +321,20 @@ def test_nabywca_vat_ue_z_prefiksem_kraju_to_odmowa_a_numer_nie_jest_rezerwowany
     with pytest.raises(formularze_faktury.BladFormularzaFakturyError, match="bez prefiksu"):
         _wystaw(cfg, conn, kontekst_testowy(), pola=POLA_WDT, pozycje=POZYCJE_WDT, nabywca_nip="DE123456789")
     assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+def test_dostawa_srodka_tak_z_napisow_zapisuje_jedynke_w_bazie(cfg, conn):
+    """Odpowiedź „tak” z pól formularza trafia do wiersza faktury jako 1 (`faktury.wystaw` zapisuje `int(...)`).
+    Program nie dopisuje tej wartości sam: bez odpowiedzi kolumna zostaje NULL."""
+    wynik = _wystaw(
+        cfg,
+        conn,
+        kontekst_testowy("faktura z dostawą środka"),
+        termin=date(2026, 9, 8),
+        pola={**POLA, "dostawa_srodka_trwalego": "tak"},
+    )
+
+    wartosc = conn.execute(
+        "SELECT dostawa_srodka_trwalego FROM faktura_sprzedazy WHERE id = ?", (wynik.wystawienie.faktura_id,)
+    ).fetchone()[0]
+    assert wartosc == 1

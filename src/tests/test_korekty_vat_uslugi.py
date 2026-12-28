@@ -5048,3 +5048,24 @@ def test_popraw_oddanie_w_ewidencji_nie_odmawia_brakiem_roku(conn):
     assert tuple(conn.execute(
         "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
     ).fetchone()) == (None, None)
+
+
+def test_zdanie_proporcji_nazywa_zbycie_z_kilkoma_pozycjami(conn):
+    """Ręcznie: zbycie środka fakturą FV/2026/5 z dwiema pozycjami (80 000,00 zł i 5 000,00 zł netto) z 10.08.2026 zostaje
+    w obrocie roku 2026 w całości, bo program nie zna kwoty samego składnika. Zdanie proporcji na 2027 ma wymienić tę
+    fakturę i wezwać do rozstrzygnięcia przed deklaracją. Gdyby flaga nie była czytana, zdania by nie było."""
+    faktura = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FV/2026/5",
+        data="2026-08-10",
+        pozycje=(("23", "80000.00", "18400.00"), ("23", "5000.00", "1150.00")),
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET dostawa_srodka_trwalego = 1 WHERE id = ?", (faktura,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura)
+
+    zdania = korekty_vat.zdania_proporcji(korekty_vat.proporcja_roku(conn, 2027))
+
+    assert any(
+        "FV/2026/5" in zdanie and "zostaje w obrocie roku 2026 w całości" in zdanie for zdanie in zdania
+    ), zdania

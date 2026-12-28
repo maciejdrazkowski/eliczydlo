@@ -708,6 +708,10 @@ def test_srodek_powyzej_progu_odmawia_a_tanszy_przyjmuje_decyzje(cfg_conn):
     assert "oznacz" in tanie[0].naprawa
     assert len(drogie) == 1 and "F/DROGI" in drogie[0].zdanie and "F/TANI" not in drogie[0].zdanie
     assert "oznacz" not in drogie[0].naprawa
+    # Korekta z art. 91 ust. 7a: w JPK za pierwszy okres rozliczeniowy roku następującego, po 1/5 (nieruchomości 1/10)
+    # za każdy rok korekty (art. 91 ust. 3 i 2 ustawy o VAT).
+    assert "pierwszy okres rozliczeniowy roku następującego" in drogie[0].naprawa
+    assert "1/5" in drogie[0].naprawa
 
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, tani, kontekst=kontekst_testowy("tani środek"))
     # Zakup z miesiąca utraty ma swój VAT w tym samym okresie, więc nie idzie do `dopisane` (jak w

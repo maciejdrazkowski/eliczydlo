@@ -1215,3 +1215,26 @@ def test_blad_podsumowania_zachowuje_odpowiedz_o_dostawie_srodka(klient, csrf_se
 
     assert odp.status_code == 400
     assert re.search(r'name="dostawa_srodka_trwalego" value="tak" checked', odp.text)
+
+
+@DWA_TORY
+def test_tak_o_dostawie_srodka_przechodzi_przez_podsumowanie_do_zadania(
+    klient, csrf_sesji, ustawienia, forma_prawna
+):
+    """Odpowiedź „tak” z kreatora wraca w ukrytym polu podsumowania i z niego idzie do wystawienia. Zadanie kolejki
+    niesie ją jako napis „tak”, a adapter zapisuje 1 (zob. test_polecenia_faktura_z_formularza). Bez tego faktura
+    z dostawą środka weszłaby do limitu zwolnienia."""
+    html = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, dostawa_srodka_trwalego="tak")
+    ).text
+    ukryte = dict(_ukryte_pola(html))
+    assert ukryte.get("dostawa_srodka_trwalego") == "tak"
+
+    odp = klient.post(
+        "/faktury-sprzedaz/nowa/wystaw",
+        data=_dane_wystawienia(csrf_sesji, html, dostawa_srodka_trwalego=ukryte["dostawa_srodka_trwalego"]),
+    )
+
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["pola"]["dostawa_srodka_trwalego"] == "tak"
