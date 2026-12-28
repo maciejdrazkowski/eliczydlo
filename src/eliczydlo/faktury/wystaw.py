@@ -588,13 +588,15 @@ def sprawdz_zaliczki_do_rozliczenia(
             odmow_gdy_otwarta(conn, korekta_id, korekta_numer)
         # Przychód z zaliczki ujęty przy wykonaniu (`zaksieguj_wykonanie_zaliczki`) już jest w KPiR
         # netto zaliczki. ROZ wniosłaby pełne netto zamówienia drugi raz, więc odmowa przed numerem.
-        wpis_kpir = conn.execute(
-            "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        saldo_kpir = conn.execute(
+            "SELECT ROUND(COALESCE(SUM(CAST(kol9_wartosc_sprzedanych_towarow AS REAL) "
+            "+ CAST(kol10_pozostale_przychody AS REAL)), 0), 2) FROM kpir_wpis "
+            "WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
             (zaliczka_id,),
-        ).fetchone()
-        if wpis_kpir is not None:
+        ).fetchone()[0]
+        if saldo_kpir != 0:
             raise FakturyError(
-                f"Zaliczka {numer} ma już przychód w KPiR (wpis id={wpis_kpir[0]}), ujęty przy wykonaniu "
+                f"Zaliczka {numer} ma już przychód w KPiR (saldo {saldo_kpir:.2f} zł), ujęty przy wykonaniu "
                 "zamówienia. Faktura rozliczeniowa wniosłaby pełne netto zamówienia drugi raz.",
                 kod="faktury.wystaw_faktury")
 

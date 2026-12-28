@@ -1805,6 +1805,19 @@ def _zapisz_wpis(
     return wpis_id
 
 
+def saldo_przychodu_faktury(conn: sqlite3.Connection, faktura_id: int) -> Decimal:
+    """Saldo przychodu (kol. 9 + kol. 10) wpisów KPiR tej faktury sprzedaży. Storno cofnięcia zeruje saldo, więc
+    faktura bez przychodu w KPiR ma saldo 0, a nie brak wpisu."""
+    suma = Decimal("0")
+    for kol9, kol10 in conn.execute(
+        "SELECT kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        (faktura_id,),
+    ).fetchall():
+        suma += Decimal(str(kol9)) + Decimal(str(kol10))
+    return suma
+
+
 def suma_przychodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     _ustaw_row_factory(conn)
     rows = conn.execute(

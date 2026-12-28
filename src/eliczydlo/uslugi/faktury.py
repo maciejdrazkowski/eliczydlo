@@ -1570,13 +1570,15 @@ def _zdejmij_ujecie(
         kol9 = sum((Decimal(str(w["kol9_wartosc_sprzedanych_towarow"])) for w in wpisy), Decimal("0"))
         kol10 = sum((Decimal(str(w["kol10_pozostale_przychody"])) for w in wpisy), Decimal("0"))
         if kol9 + kol10 != 0:
-            pierwszy = wpisy[0]
+            # Storno bierze rok, miesiąc i datę z ostatniego dodatniego wpisu (po cofnięciu wykonania ostatnią pozycją
+            # jest storno); gdy dodatniego nie ma, z pierwszego.
+            wzorzec = _ostatni_dodatni_wpis_kpir(wpisy) or wpisy[0]
             try:
                 kpir_model.zaksieguj_przychod(
                     conn,
-                    rok=int(pierwszy["rok"]),
-                    miesiac=str(pierwszy["miesiac"]),
-                    data_zdarzenia=date.fromisoformat(str(pierwszy["data_zdarzenia"])),
+                    rok=int(wzorzec["rok"]),
+                    miesiac=str(wzorzec["miesiac"]),
+                    data_zdarzenia=date.fromisoformat(str(wzorzec["data_zdarzenia"])),
                     kraj_kontrahenta=odrzucona["nabywca_kod_kraju"],
                     nip_kontrahenta=odrzucona["nabywca_nip"],
                     nazwa_kontrahenta=odrzucona["nabywca_nazwa"],
@@ -2239,11 +2241,7 @@ def _przygotuj_korekte(
     # Korekta liczy „stan przed” z DOKUMENTU w KSeF, nie z tabel pomocniczych:
     # treść odtworzona z zapisanego XML musi go odbudować bajt w bajt.
     if f["seria"] == "ZAL":
-        wpis_zaliczki = conn.execute(
-            "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
-            (f["id"],),
-        ).fetchone()
-        if wpis_zaliczki is not None:
+        if kpir_model.saldo_przychodu_faktury(conn, f["id"]) != 0:
             raise FakturyError(
                 f"Zaliczka {numer_korygowanej} jest już ujęta w KPiR przy wykonaniu zamówienia. "
                 "Korekta zaliczki po wykonaniu zmieniłaby przychód, którego program nie przelicza.",
@@ -2681,9 +2679,10 @@ SELECT f.id AS faktura_id, f.numer AS numer, f.data_wystawienia AS data_wystawie
   FROM faktura_sprzedazy AS f
  WHERE f.seria = 'ZAL'
    AND f.status IN ('wyslana', 'przyjeta', 'offline')
-   AND NOT EXISTS (
-       SELECT 1 FROM kpir_wpis AS k
-        WHERE k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id = f.id)
+   AND ROUND(COALESCE((
+       SELECT SUM(CAST(k.kol9_wartosc_sprzedanych_towarow AS REAL) + CAST(k.kol10_pozostale_przychody AS REAL))
+         FROM kpir_wpis AS k
+        WHERE k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id = f.id), 0), 2) = 0
    AND NOT EXISTS (
        SELECT 1 FROM rozliczenie_zaliczki AS rz
          JOIN faktura_sprzedazy AS r ON r.id = rz.rozliczenie_id
@@ -2771,13 +2770,10 @@ def _wiersz_zaliczki_do_wykonania(conn: sqlite3.Connection, zaliczka_id: int) ->
             "ta faktura rozliczeniowa.",
             kod="faktury.wykonanie_zaliczki",
         )
-    juz = conn.execute(
-        "SELECT id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
-        (zaliczka_id,),
-    ).fetchone()
-    if juz is not None:
+    saldo = kpir_model.saldo_przychodu_faktury(conn, zaliczka_id)
+    if saldo != 0:
         raise FakturyError(
-            f"Przychód z zaliczki {wiersz['numer']} jest już w KPiR (wpis id={juz[0]}).",
+            f"Przychód z zaliczki {wiersz['numer']} jest już w KPiR (saldo {saldo} zł).",
             kod="faktury.wykonanie_zaliczki",
         )
     # Korekta tej zaliczki i faktury rozliczające ją: każda z otwartą wysyłką (próba bez wyniku) blokuje wykonanie.
@@ -3018,6 +3014,159 @@ def zaksieguj_wykonanie_zaliczki(
     return WynikWykonaniaZaliczki(
         zaliczki=tuple(wykonane),
         netto=sum((w.netto for w in wykonane), Decimal("0.00")),
+        eksport=eksport,
+    )
+
+
+def _ostatni_dodatni_wpis_kpir(wpisy: list[sqlite3.Row]) -> sqlite3.Row | None:
+    """Ostatni wpis KPiR z przychodem dodatnim (kol. 9 + kol. 10 > 0). Storno cofnięcia bierze z niego rok, miesiąc i datę."""
+    dodatnie = [
+        w
+        for w in wpisy
+        if Decimal(str(w["kol9_wartosc_sprzedanych_towarow"]))
+        + Decimal(str(w["kol10_pozostale_przychody"])) > 0
+    ]
+    return dodatnie[-1] if dodatnie else None
+
+
+@dataclass(frozen=True)
+class PodgladCofniecia:
+    """Co cofnięcie wykonania zaliczki zrobi: kwota i miesiąc KPiR, do którego trafi storno. Odczyt bez zapisu."""
+
+    faktura_id: int
+    numer: str
+    netto: Decimal
+    miesiac: str
+    data_zdarzenia: date
+
+
+def _zaliczka_do_cofniecia(conn: sqlite3.Connection, zaliczka_id: int) -> PodgladCofniecia:
+    """Odmowy cofnięcia bez zapisu: nie ZAL, saldo 0, brak dodatniego wpisu, zamknięty miesiąc."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT id, numer, seria FROM faktura_sprzedazy WHERE id = ?", (zaliczka_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise FakturyError(f"Nie ma faktury o id={zaliczka_id}.", kod="faktury.wykonanie_zaliczki")
+    if wiersz["seria"] != "ZAL":
+        raise FakturyError(
+            f"{wiersz['numer']} nie jest zaliczką (seria {wiersz['seria']}). Cofa się wykonanie zaliczki ZAL.",
+            kod="faktury.wykonanie_zaliczki",
+        )
+    saldo = kpir_model.saldo_przychodu_faktury(conn, zaliczka_id)
+    if saldo == 0:
+        raise FakturyError(
+            f"Zaliczka {wiersz['numer']} nie ma przychodu w KPiR (saldo 0,00 zł): nie ma czego cofać.",
+            kod="faktury.wykonanie_zaliczki",
+        )
+    wpisy = conn.execute(
+        "SELECT rok, miesiac, data_zdarzenia, kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody "
+        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? ORDER BY id",
+        (zaliczka_id,),
+    ).fetchall()
+    wzorzec = _ostatni_dodatni_wpis_kpir(wpisy)
+    if wzorzec is None:
+        raise FakturyError(
+            f"Zaliczka {wiersz['numer']} ma saldo {saldo} zł, a żadnego dodatniego wpisu KPiR, z którego wziąłby się "
+            "miesiąc storna. Program nie zgaduje miesiąca.",
+            kod="faktury.wykonanie_zaliczki",
+        )
+    miesiac = str(wzorzec["miesiac"])
+    if kpir_model.czy_miesiac_zamkniety(conn, miesiac):
+        raise FakturyError(
+            f"Przychód zaliczki {wiersz['numer']} jest w zamkniętym miesiącu KPiR ({miesiac}). Dla zamkniętego "
+            "miesiąca program nie ma drogi do cofnięcia wykonania. CO ZROBIĆ: uzgodnij z biurem sposób ujęcia.",
+            kod="faktury.w_zamknietym_miesiacu",
+        )
+    return PodgladCofniecia(
+        faktura_id=int(wiersz["id"]),
+        numer=str(wiersz["numer"]),
+        netto=saldo,
+        miesiac=miesiac,
+        data_zdarzenia=date.fromisoformat(str(wzorzec["data_zdarzenia"])),
+    )
+
+
+def podglad_cofniecia_wykonania(conn: sqlite3.Connection, zaliczka_id: int) -> PodgladCofniecia:
+    """Odczyt bez zapisu dla pytania przed cofnięciem: numer, kwota netto i miesiąc KPiR, do którego trafi storno."""
+    return _zaliczka_do_cofniecia(conn, zaliczka_id)
+
+
+@dataclass(frozen=True)
+class WynikCofnieciaWykonania:
+    faktura_id: int
+    numer: str
+    kpir_wpis_id: int
+    netto: Decimal
+    miesiac: str
+    eksport: list[Path]
+
+
+def cofnij_wykonanie_zaliczki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zaliczka_id: int,
+    powod: str,
+    *,
+    kontekst: Kontekst,
+) -> WynikCofnieciaWykonania:
+    """Pomyłkowe wykonanie zaliczki: storno przychodu w KPiR zamiast kasowania wpisu. Wpis KPiR zostaje, storno idzie
+    ujemnym wierszem w miesiącu wykonania, a saldo zaliczki wraca do zera. Odmowy (w tym pusty powód) przed zapisem."""
+    _wymagaj_kpir(cfg)
+    if not powod.strip():
+        raise FakturyError(
+            "Podaj powód cofnięcia wykonania. Powód zostaje w dzienniku przy stornie.",
+            kod="faktury.wykonanie_zaliczki",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            podglad = _zaliczka_do_cofniecia(conn, zaliczka_id)
+            wpisy = conn.execute(
+                "SELECT rok, miesiac, data_zdarzenia, kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody "
+                "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? ORDER BY id",
+                (zaliczka_id,),
+            ).fetchall()
+            wzorzec = _ostatni_dodatni_wpis_kpir(wpisy)
+            if wzorzec is None:
+                raise FakturyError("Brak dodatniego wpisu do storna.", kod="faktury.wykonanie_zaliczki")
+            faktura = conn.execute(
+                "SELECT numer, nr_ksef, nabywca_kod_kraju, nabywca_nip, nabywca_nazwa FROM faktura_sprzedazy WHERE id = ?",
+                (zaliczka_id,),
+            ).fetchone()
+            kpir_wpis_id = kpir_model.zaksieguj_przychod(
+                conn,
+                rok=int(wzorzec["rok"]),
+                miesiac=podglad.miesiac,
+                data_zdarzenia=podglad.data_zdarzenia,
+                kraj_kontrahenta=faktura["nabywca_kod_kraju"],
+                nip_kontrahenta=faktura["nabywca_nip"],
+                nazwa_kontrahenta=faktura["nabywca_nazwa"],
+                opis=f"Cofnięcie wykonania zamówienia, zaliczka {podglad.numer}: {powod.strip()}",
+                kwota_netto=-podglad.netto,
+                nip_pracodawcow=cfg.nip_pracodawcow,
+                nr_ksef=faktura["nr_ksef"],
+                potwierdzono_9a=True,
+                zrodlo_id=zaliczka_id,
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_wykonanie_zaliczki_cofniete",
+                encja="faktura_sprzedazy",
+                dane_przed={"faktura_id": zaliczka_id, "numer": podglad.numer, "saldo": str(podglad.netto)},
+                dane_po={
+                    "kpir_wpis_id": kpir_wpis_id,
+                    "netto": str(-podglad.netto),
+                    "miesiac": podglad.miesiac,
+                    "powod": powod.strip(),
+                },
+            )
+        eksport = eksportuj_po_zmianie(cfg, conn, podglad.data_zdarzenia.year)
+    return WynikCofnieciaWykonania(
+        faktura_id=zaliczka_id,
+        numer=podglad.numer,
+        kpir_wpis_id=kpir_wpis_id,
+        netto=-podglad.netto,
+        miesiac=podglad.miesiac,
         eksport=eksport,
     )
 

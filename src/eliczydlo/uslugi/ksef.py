@@ -159,12 +159,12 @@ def _uzupelnij_kolumne3(
         return UzupelnienieKolumny3(brak_dekretu=bez_dekretu)
 
     conn.row_factory = sqlite3.Row
-    wpis = conn.execute(
+    wpisy = conn.execute(
         "SELECT id, rok, kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' "
-        "AND zrodlo_id = ?",
+        "AND zrodlo_id = ? ORDER BY id",
         (faktura_id,),
-    ).fetchone()
-    if wpis is None:
+    ).fetchall()
+    if not wpisy:
         # Brak wpisu alarmuje tylko fakturę, którą `niezaksiegowane` uznaje za wymagającą wpisu KPiR. Ryczałt,
         # zaliczka i faktura do paragonu wpisu nie mają z założenia, więc ich brak nie jest zaległym księgowaniem.
         from eliczydlo.uslugi import faktury as uslugi_faktury
@@ -173,25 +173,29 @@ def _uzupelnij_kolumne3(
             f.faktura_id == faktura_id and f.brak_kpir for f in uslugi_faktury.niezaksiegowane(cfg, conn)
         )
         return UzupelnienieKolumny3(brak_wpisu_kpir=brak_wpisu)
-    if wpis["kol3_nr_ksef"]:
+    puste = [w for w in wpisy if not w["kol3_nr_ksef"]]
+    if not puste:
         return UzupelnienieKolumny3(
-            kpir_wpis_id=wpis["id"], kolumna_juz_wypelniona=wpis["kol3_nr_ksef"]
+            kpir_wpis_id=wpisy[0]["id"], kolumna_juz_wypelniona=wpisy[0]["kol3_nr_ksef"]
         )
 
-    kpir_zamkniecie.uzupelnij_nr_ksef(conn, wpis["id"], nr_ksef)
+    # Faktura może mieć kilka wpisów (wykonanie zaliczki i jego storno w różnych miesiącach): każdy pusty dostaje numer.
+    for wpis in puste:
+        kpir_zamkniecie.uzupelnij_nr_ksef(conn, wpis["id"], nr_ksef)
     # Eksport idzie za rokiem wpisu KPiR, nie za rokiem z numeru faktury: usługa z 31.12 i faktura z 4.01
     # nosi numer następnego roku, a wpis KPiR leży w roku usługi (C218#4).
     # Kolumna 3 jest już zapisana, więc błąd eksportu nie wraca wyjątkiem: następna dosyłka tej kolumny
     # nie nadrobi, a PDF i eksport odtwarza `faktury dokoncz-ksiegowanie` z dziennika.
+    lata = sorted({int(wpis["rok"]) for wpis in puste})
     try:
-        eksport = eksportuj_po_zmianie(cfg, conn, int(wpis["rok"]))
+        eksport = [plik for rok in lata for plik in eksportuj_po_zmianie(cfg, conn, rok)]
     except Exception as blad:
         return UzupelnienieKolumny3(
-            kpir_wpis_id=wpis["id"],
+            kpir_wpis_id=wpisy[0]["id"],
             uzupelniono_teraz=True,
             blad_eksportu=_blad_eksportu(conn, faktura_id=faktura_id, nr_ksef=nr_ksef, blad=blad),
         )
-    return UzupelnienieKolumny3(kpir_wpis_id=wpis["id"], uzupelniono_teraz=True, eksport=eksport)
+    return UzupelnienieKolumny3(kpir_wpis_id=wpisy[0]["id"], uzupelniono_teraz=True, eksport=eksport)
 
 
 def _blad_eksportu(
