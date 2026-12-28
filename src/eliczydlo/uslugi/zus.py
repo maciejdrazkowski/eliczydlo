@@ -127,6 +127,13 @@ def sciezka_pliku(cfg: Konfiguracja, okres: str, numer: int = 1) -> Path:
     return cfg.sciezka("biezace") / okres[:4] / "zus" / f"{okres}-dra-{numer:02d}-kedu.xml"
 
 
+def pliki_dra_za_okres(cfg: Konfiguracja, okres: str) -> tuple[Path, ...]:
+    """Wszystkie możliwe pliki DRA za `okres`: DRA płatnika i DRA właściciela ze wszystkimi numerami
+    (`{okres}-dra-NN-kedu.xml`). Zwraca ścieżki, także nieistniejące; wołający sprawdza, które leżą na dysku."""
+    wlasciciel = sorted(sciezka_pliku(cfg, okres).parent.glob(f"{okres}-dra-[0-9][0-9]-kedu.xml"))
+    return (sciezka_pliku_platnika(cfg, okres), *wlasciciel)
+
+
 def regula_dra_terminu(cfg: Konfiguracja) -> tuple[str, str]:
     """Reguła DNIA deklaracji rozliczeniowej podmiotu: klucz rejestru z dniem 15 dla płatnika
     z osobowością prawną, z dniem 20 dla pozostałych: art. 47 ust. 1 pkt 3
