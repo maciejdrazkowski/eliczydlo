@@ -6,13 +6,14 @@ człowieka. Brak odpowiedzi to „nie wiadomo”. Warunku, który ocenia urząd,
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
 from eliczydlo.podatki import karty_sytuacji as ks
 from eliczydlo.podatki import postepowania as podatki_postepowania
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi.sytuacje.stan import Stan, dzien_okresu
 from eliczydlo.uslugi.sytuacje.wykrywacze import Trafienie
 
@@ -52,15 +53,38 @@ def _vat(stan: Stan, trafienie: Trafienie) -> Fakt:
     return Fakt(status, "profil podatkowy", f"Z profilu podatkowego na {dzien:%d.%m.%Y}.")
 
 
+def zakres_zawieszenia(trafienie: Trafienie) -> tuple[date, date]:
+    """Pierwszy i ostatni dzień okresu, który zawieszenie musi pokryć w całości (art. 99 ust. 7b pkt 4 ustawy o VAT).
+
+    JPK_V7M: cały miesiąc. JPK_V7K: cały kwartał, od pierwszego miesiąca kwartału do końca jego ostatniego miesiąca."""
+    rok, miesiac = int(trafienie.okres[:4]), int(trafienie.okres[5:7])
+    if trafienie.klucz.startswith("JPK_V7K"):
+        miesiac = (miesiac - 1) // 3 * 3 + 1
+        ostatni_miesiac = miesiac + 2
+    else:
+        ostatni_miesiac = miesiac
+    pierwszy = date(rok, miesiac, 1)
+    ostatni = dzien_okresu(f"{rok:04d}-{ostatni_miesiac:02d}", date.min)
+    return pierwszy, ostatni
+
+
 def _zawieszenie_w_okresie(stan: Stan, trafienie: Trafienie) -> Fakt:
-    dzien = dzien_okresu(trafienie.okres, stan.dzisiaj)
-    zawieszony = any(z.od <= dzien and (z.do is None or dzien <= z.do) for z in stan.zawieszenia)
-    return Fakt("tak" if zawieszony else "nie", "zawieszenie działalności", "Z listy zawieszeń.")
+    """Czy zawieszenie obejmuje cały okres rozliczeniowy. Częściowe pokrycie to „nie”: przy zawieszeniu od połowy miesiąca
+    okres ma dni działalności, więc obowiązek trwa. Sprawdza to `zawieszony_caly_okres` (jedna reguła, nie kopia)."""
+    pierwszy, ostatni = zakres_zawieszenia(trafienie)
+    calkowity = podatki_profil.zawieszony_caly_okres(stan.conn, pierwszy, ostatni)
+    return Fakt(
+        "tak" if calkowity else "nie",
+        "zawieszenie działalności",
+        "Zawieszenie objęło cały okres rozliczeniowy." if calkowity else "Zawieszenie nie objęło całego okresu rozliczeniowego.",
+    )
 
 
 def _kontrola_trwa(stan: Stan, trafienie: Trafienie) -> Fakt:
-    dzien = dzien_okresu(trafienie.okres, stan.dzisiaj)
-    trwa = any(podatki_postepowania.trwa_na_dzien(wpis, dzien) for wpis in stan.postepowania)
+    """Czy kontrola albo postępowanie trwa dziś. Pusty rejestr to brak wiedzy, nie „nie”: pytamy człowieka."""
+    if not stan.postepowania:
+        return Fakt(None, "postępowania podatkowe", "Rejestr postępowań jest pusty, więc nie wiemy, czy coś trwa.")
+    trwa = any(podatki_postepowania.trwa_na_dzien(wpis, stan.dzisiaj) for wpis in stan.postepowania)
     return Fakt("tak" if trwa else "nie", "postępowania podatkowe", "Z rejestru postępowań.")
 
 
@@ -119,13 +143,14 @@ def pytania_do_zadania(
     karta: ks.Karta,
     wyniki: Mapping[str, Sequence[WynikWarunku]],
     odpowiedzi: Mapping[str, str],
+    wstrzymane: Collection[str],
 ) -> tuple[ks.Pytanie, ...]:
     """Pytania, których odpowiedź zmieni wyjście inne niż `nie_teraz`, w kolejności karty, najwyżej trzy.
-    Pomija pytania już odpowiedziane (także `nie_wiem`) i wyjścia wstrzymane."""
+    Pomija pytania już odpowiedziane (także `nie_wiem`) i wyjścia wstrzymane (z karty i z dat przepisów)."""
     potrzebne: set[str] = set()
     for wyjscie in karta.wyjscia:
         wyniki_wyjscia = wyniki.get(wyjscie.kod, ())
-        if wyjscie.wstrzymane or ocen_wyjscie(wyniki_wyjscia) == "nie_teraz":
+        if wyjscie.wstrzymane or wyjscie.kod in wstrzymane or ocen_wyjscie(wyniki_wyjscia) == "nie_teraz":
             continue
         for warunek, wynik in zip(wyjscie.warunki, wyniki_wyjscia):
             if warunek.ocenia == "czlowiek" and wynik.stan == "nie_wiadomo":

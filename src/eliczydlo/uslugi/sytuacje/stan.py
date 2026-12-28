@@ -119,18 +119,15 @@ class Stan:
             self._vat[dzien] = "nieustalony" if okres is None else okres.status_vat
         return self._vat[dzien]
 
-    def vat_okresu(self, okres: str) -> str:
-        """Status VAT okresu `RRRR-MM` dla pozycji JPK: `czynny`, gdy firma była czynna w którymkolwiek dniu miesiąca.
-
-        Przy wyrejestrowaniu w środku miesiąca miesiąc ma dni czynności, więc obowiązek trwa, a status z ostatniego dnia
-        by go nie pokazał. Dni sprawdzane są od końca, a pierwszy czynny decyduje. Gdy żaden dzień nie jest czynny, zostaje status
-        ostatniego dnia okresu (np. zwolniony czy niezarejestrowany), a brak okresu to `nieustalony`."""
+    def dzien_oceny(self, okres: str) -> date:
+        """Dzień, na który ocenia się formę i VAT pozycji JPK za miesiąc `okres`: ostatni dzień tego miesiąca, w którym firma
+        była czynna. Przy wyrejestrowaniu w środku miesiąca obowiązek za ten miesiąc trwa, a ostatni dzień by go nie pokazał.
+        Gdy żaden dzień nie jest czynny, to ostatni dzień miesiąca."""
         ostatni = dzien_okresu(okres, self.dzisiaj)
-        pierwszy = ostatni.replace(day=1)
         dzien = ostatni
-        ostatni_status = self.vat_na(ostatni)
+        pierwszy = ostatni.replace(day=1)
         while dzien >= pierwszy:
             if self.vat_na(dzien) == "czynny":
-                return "czynny"
+                return dzien
             dzien -= timedelta(days=1)
-        return ostatni_status
+        return ostatni

@@ -24,7 +24,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.sytuacje import warunki as sw
 from eliczydlo.uslugi.sytuacje import wykrywacze as sy_wykrywacze
 from eliczydlo.uslugi.sytuacje import wyliczenia as sl
-from eliczydlo.uslugi.sytuacje.stan import Stan, dzien_okresu
+from eliczydlo.uslugi.sytuacje.stan import Stan
 
 #: Nazwy form w komunikatach dla człowieka.
 NAZWY_FORM: Mapping[str, str] = {
@@ -38,6 +38,9 @@ NAZWY_FORM: Mapping[str, str] = {
 KOLEJNOSC_WYJSC: Mapping[str, int] = {"mozliwe": 0, "zalezy_od_urzedu": 1, "sprawdz": 2, "nie_teraz": 3}
 
 TEKST_NIEAKTUALNA_NAJPIERW = "Karta jest nieaktualna, sprawdź termin."
+
+#: Karta ważna, ale jej podstawa zmieniła się po sprawdzeniu. Bez daty z przyszłości: program nie wie, od kiedy.
+TEKST_ZMIENIONY_PRZEPIS = "Przepis, na którym opiera się ta karta, zmienił się po jej sprawdzeniu. Sprawdź brzmienie przed decyzją."
 
 _WSZYSTKIE_FORMY = frozenset(get_args(ks.FormaPodmiotu))
 
@@ -143,25 +146,14 @@ def _tekst_braku(dzien: date, dzisiaj: date) -> str:
     return f"Nie wiemy, jak firma rozliczała się w {dzien:%m.%Y}. Uzupełnij profil podatkowy."
 
 
-def pasuje_do_firmy(
-    wpis: ks.WpisIndeksu,
-    stan: Stan,
-    dzien: date,
-    *,
-    okres: str | None = None,
-) -> tuple[bool, tuple[str, str] | None]:
+def pasuje_do_firmy(wpis: ks.WpisIndeksu, stan: Stan, dzien: date) -> tuple[bool, tuple[str, str] | None]:
     """Czy karta dotyczy podmiotu na `dzien` (dzień oceny sytuacji, `dzien_oceny`).
 
-    Dla pozycji z okresem JPK (`okres`) status VAT to „czynny w którymkolwiek dniu okresu” (`jpk_dotyczy_okresu`),
-    a nie status jednego dnia: firma wyrejestrowana w środku miesiąca ma obowiązek za ten miesiąc. Brak takiej
-    odpowiedzi to „nieustalony”. Gdy forma jest nieznana, a karta nie obejmuje wszystkich form, albo VAT jest
-    nieustalony, a karta nie jest „kazdy”, karta nie wchodzi i zwraca jeden wpis do „nie sprawdzono”: (nazwa pola, zdanie)."""
+    Gdy forma jest nieznana, a karta nie obejmuje wszystkich form, albo VAT jest nieustalony, a karta nie jest „kazdy”,
+    karta nie wchodzi i zwraca jeden wpis do „nie sprawdzono”: (nazwa pola, zdanie)."""
     forma = stan.forma_na(dzien)
     kazdy_vat = wpis.vat == "kazdy"
-    if okres is not None:
-        vat = stan.vat_okresu(okres)
-    else:
-        vat = stan.vat_na(dzien)
+    vat = stan.vat_na(dzien)
     if forma is None and frozenset(wpis.formy) != _WSZYSTKIE_FORMY:
         return False, ("Forma firmy", _tekst_braku(dzien, stan.dzisiaj))
     if vat == "nieustalony" and not kazdy_vat:
@@ -213,7 +205,8 @@ def _najpierw_tekst(karta: ks.Karta, trafienie: sy_wykrywacze.Trafienie) -> tupl
     Kwota zero (VAT zapłacony, nadwyżka): pola bez kwoty i bez zdania o rosnących odsetkach. Kwota nieznana (`None`,
     odmowa wyliczenia): te same pola bez kwoty, a w `ile` zdanie z powodem zamiast liczb. Kwota znana: pełne pola."""
     if trafienie.kwota == Decimal("0"):
-        return karta.najpierw.tekst_bez_kwoty, karta.najpierw.ile_bez_kwoty, _do_kiedy_bez_odsetek(karta)
+        ile = trafienie.powod_odsetek or karta.najpierw.ile_bez_kwoty
+        return karta.najpierw.tekst_bez_kwoty, ile, _do_kiedy_bez_odsetek(karta)
     if trafienie.kwota is None:
         powod = trafienie.powod_kwoty or "Program nie zna tej kwoty."
         return karta.najpierw.tekst_bez_kwoty, powod, _do_kiedy_bez_odsetek(karta)
@@ -295,9 +288,7 @@ def wykryj(
             if wpis_karty is None:
                 zglos(trafienie.karta, "Tej karty nie ma w tej wersji programu.")
                 continue
-            pasuje, powod = pasuje_do_firmy(
-                wpis_karty, stan, dzien_oceny(trafienie, dzisiaj), okres=trafienie.okres
-            )
+            pasuje, powod = pasuje_do_firmy(wpis_karty, stan, dzien_oceny(stan, trafienie))
             if powod is not None:
                 zglos(wpis_karty.kod, powod[1])
             if pasuje:
@@ -320,18 +311,31 @@ def wykryj(
         wiersze=wiersze,
         na_miesiac=na_miesiac,
         pozostalo=len(wiersze) - len(na_miesiac),
-        nie_sprawdzono=tuple(list(powody.items()) + wyjatki),
+        nie_sprawdzono=tuple(list(powody.items()) + list(_jpk_nie_sprawdzono(stan)) + wyjatki),
         schowane=schowane,
     )
 
 
-def dzien_oceny(trafienie: sy_wykrywacze.Trafienie, dzisiaj: date) -> date:
-    """Dzień, na który ocenia się formę i VAT sytuacji: koniec jej okresu, a dla okresu bez daty dziś.
+def _jpk_nie_sprawdzono(stan: Stan) -> tuple[tuple[str, str], ...]:
+    """Okresy JPK, których program nie umie rozstrzygnąć (np. status VAT albo metoda za okres), jako jeden wpis pod B01.
+    Trafień nie ma, bo nie wiadomo, czy obowiązek istnieje, ale ekran ma to pokazać."""
+    wpisy = sorted(
+        (n for n in stan.zaleglosci.nie_sprawdzono if n.obowiazek in ("JPK_V7M", "JPK_V7K")),
+        key=lambda n: n.okres,
+    )
+    if not wpisy:
+        return ()
+    zdania = "; ".join(f"{n.okres}: {n.powod}" for n in wpisy)
+    return (("B01", f"Nie wiemy, czy złożono JPK. {zdania}"),)
 
-    Jedna reguła dla `wykryj` i `otworz`, żeby karta z listy i karta otwarta nie rozchodziły się co do formy. Dla
-    pozycji JPK nie odrzuca się trafienia po statusie z końca miesiąca: przy wyrejestrowaniu w środku miesiąca
-    okres nadal ma dni czynności, a jego obowiązek trwa (`jpk_dotyczy_okresu` ocenia cały okres)."""
-    return dzien_okresu(trafienie.okres, dzisiaj)
+
+def dzien_oceny(stan: Stan, trafienie: sy_wykrywacze.Trafienie) -> date:
+    """Dzień, na który ocenia się formę i VAT sytuacji: dla pozycji za miesiąc ostatni czynny dzień tego miesiąca
+    (`Stan.dzien_oceny`), dla pozostałych dziś. Jedna reguła dla `wykryj` i `otworz`, żeby karta z listy i karta otwarta
+    nie rozchodziły się co do formy i VAT."""
+    if trafienie.okres is None:
+        return stan.dzisiaj
+    return stan.dzien_oceny(trafienie.okres)
 
 
 def _przykryte(
@@ -432,7 +436,7 @@ def _widok_nieaktualny(
         kiedy_do_doradcy=karta.kiedy_do_doradcy,
         wazna=wazna,
         komunikat=komunikat,
-        zastrzezenie=ks.zastrzezenie(dzisiaj),
+        zastrzezenie=ks.zastrzezenie(karta.sprawdzono),
         stan_prawny_na=karta.sprawdzono,
         kod_stanu=plan_zmiany.kod_planu(json.loads(stan_kodu)),
         stan_kodu=stan_kodu,
@@ -477,7 +481,7 @@ def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str,
     if trafienie is None:
         return _widok_nieaktualny(karta, klucz, dzisiaj, None, {}, "Tego sygnału program już nie widzi.", ks.karta_wazna(karta, dzisiaj))
 
-    pasuje, powod = pasuje_do_firmy(wpis, stan, dzien_oceny(trafienie, dzisiaj), okres=trafienie.okres)
+    pasuje, powod = pasuje_do_firmy(wpis, stan, dzien_oceny(stan, trafienie))
     if not pasuje:
         if powod is not None:
             raise BladProgramuError(powod[1], kod="sytuacje.brak_profilu")
@@ -488,9 +492,12 @@ def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str,
     wazna = ks.karta_wazna(karta, dzisiaj)
     wyniki = sl.policz(karta, stan, trafienie, {})
     if not wazna or _najpierw_wstrzymane(karta):
-        komunikat = ks.TEKST_NIEAKTUALNA.format(
-            dzień=dzien_tekst(karta.wazna_do + timedelta(days=1)), sprawdzono=dzien_tekst(karta.sprawdzono)
-        )
+        if wazna:
+            komunikat = TEKST_ZMIENIONY_PRZEPIS
+        else:
+            komunikat = ks.TEKST_NIEAKTUALNA.format(
+                dzień=dzien_tekst(karta.wazna_do + timedelta(days=1)), sprawdzono=dzien_tekst(karta.sprawdzono)
+            )
         return _widok_nieaktualny(karta, klucz, dzisiaj, trafienie.termin, wyniki, komunikat, wazna)
 
     nazwy_faktow = {w.fakt for wyjscie in karta.wyjscia for w in wyjscie.warunki}
@@ -507,7 +514,7 @@ def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str,
         if wyjscie.kod not in wstrzymane
     ]
     widoki.sort(key=lambda w: KOLEJNOSC_WYJSC[w.stan])
-    pytania = sw.pytania_do_zadania(karta, wyniki_warunkow, {})
+    pytania = sw.pytania_do_zadania(karta, wyniki_warunkow, {}, frozenset(wstrzymane))
     uzyte_w_liczeniach = {wartosc for liczenie in karta.liczenia for _, wartosc in liczenie.parametry}
     do_policzenia = tuple(p for p in karta.pytania if p.fakt in uzyte_w_liczeniach)
     liczby = tuple((liczenie.etykieta, sl.napis(wyniki[liczenie.nazwa], z_powodem=True)) for liczenie in karta.liczenia)
@@ -542,7 +549,7 @@ def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str,
         kiedy_do_doradcy=karta.kiedy_do_doradcy,
         wazna=True,
         komunikat="",
-        zastrzezenie=ks.zastrzezenie(dzisiaj),
+        zastrzezenie=ks.zastrzezenie(karta.sprawdzono),
         stan_prawny_na=karta.sprawdzono,
         kod_stanu=plan_zmiany.kod_planu(json.loads(stan_kodu)),
         stan_kodu=stan_kodu,

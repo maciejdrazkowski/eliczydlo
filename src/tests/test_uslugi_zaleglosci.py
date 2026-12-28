@@ -3041,17 +3041,28 @@ def test_kolejne_okresy_bez_jpk_liczy_nieprzerwany_ciag_z_okresem():
         _pozycja_jpk("VAT", "wpłata", "2026-09"),
     ]
 
-    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(pozycje, "2026-12") == 3
-    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(pozycje, "2026-08") == 1
-    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(pozycje, "2026-09") == 0
+    zal = uslugi_zaleglosci.Zaleglosci(na_dzien=date(2026, 12, 23), pozycje=tuple(pozycje), nie_sprawdzono=())
+
+    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(zal, "JPK_V7M", "2026-12") == (3, False)
+    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(zal, "JPK_V7M", "2026-08") == (1, False)
+    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(zal, "JPK_V7M", "2026-09") == (0, False)
 
 
-def test_kolejne_okresy_bez_jpk_wlicza_jpk_v7k_do_ciagu():
-    # JPK_V7K za 2026-10 i JPK_V7M za 2026-11 oraz 2026-12 tworzą jeden ciąg: dla 2026-11 wynik 3.
+def test_kolejne_okresy_bez_jpk_v7k_liczy_tylko_deklaracje_kwartalne():
+    # Ewidencja za 2026-11 bez złożenia nie tworzy okresu kwartałowego: liczy się tylko deklaracja za 2026-12 i 2026-09.
     pozycje = [
-        _pozycja_jpk("JPK_V7K", "złożenie", "2026-10"),
-        _pozycja_jpk("JPK_V7M", "złożenie", "2026-11"),
-        _pozycja_jpk("JPK_V7M", "złożenie", "2026-12"),
+        _pozycja_jpk("JPK_V7K", "złożenie", "2026-09"),
+        _pozycja_jpk("JPK_V7K", "złożenie", "2026-11"),
+        _pozycja_jpk("JPK_V7K", "złożenie", "2026-12"),
     ]
+    zal = uslugi_zaleglosci.Zaleglosci(na_dzien=date(2026, 12, 23), pozycje=tuple(pozycje), nie_sprawdzono=())
 
-    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(pozycje, "2026-11") == 3
+    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(zal, "JPK_V7K", "2026-12") == (2, False)
+
+
+def test_kolejne_okresy_bez_jpk_podaje_co_najmniej_przy_nieznanym_sasiedzie():
+    pozycje = [_pozycja_jpk("JPK_V7M", "złożenie", "2026-12")]
+    nieznane = (uslugi_zaleglosci.Nieustalone("2026-11", "JPK_V7M", "JPK_V7M: status VAT nieustalony."),)
+    zal = uslugi_zaleglosci.Zaleglosci(na_dzien=date(2026, 12, 23), pozycje=tuple(pozycje), nie_sprawdzono=nieznane)
+
+    assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(zal, "JPK_V7M", "2026-12") == (1, True)

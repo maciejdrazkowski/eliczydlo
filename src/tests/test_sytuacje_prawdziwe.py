@@ -254,6 +254,30 @@ def test_zawieszenie_od_ostatniego_dnia_miesiaca_nie_jest_calym_okresem(jdg):
     assert "spelniony" not in _warunek_cala_okres(widok)
 
 
+def test_v7k_zawieszenie_obejmujace_dwa_miesiace_kwartalu_nie_spelnia_warunku(jdg):
+    """Uwaga 3 dla V7K: zawieszenie od 1.10 do 30.11 pokrywa dwa miesiące kwartału, a grudnia nie. Kwartał nie jest
+    pokryty w całości, więc warunek daje „nie”."""
+    cfg, conn = jdg
+    _zawieszenie(cfg, conn, "2026-10-01", "2026-11-30")
+    _faktura_vat_pazdziernik(conn)
+    kwartalny = "JPK_V7K:2026-10"
+
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=kwartalny, dzisiaj=DZIS)
+
+    assert "spelniony" not in _warunek_cala_okres(widok)
+
+
+def test_v7k_zawieszenie_calego_kwartalu_spelnia_warunek(jdg):
+    """Zawieszenie od 1.10 do 31.12 pokrywa cały IV kwartał 2026 r. (ponad 30 dni): warunek spełniony."""
+    cfg, conn = jdg
+    _zawieszenie(cfg, conn, "2026-10-01", "2026-12-31")
+    _faktura_vat_pazdziernik(conn)
+
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz="JPK_V7K:2026-10", dzisiaj=DZIS)
+
+    assert "spelniony" in _warunek_cala_okres(widok)
+
+
 def test_zawieszenie_calego_miesiaca_spelnia_warunek(jdg):
     """Kontrola w drugą stronę: zawieszenie od 1.10 do 31.10 (ponad 30 dni) obejmuje cały okres i warunek jest spełniony."""
     cfg, conn = jdg

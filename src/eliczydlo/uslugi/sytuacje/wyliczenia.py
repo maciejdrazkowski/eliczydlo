@@ -10,10 +10,10 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from eliczydlo.bledy import BladProgramuError
-from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.podatki import karty_sytuacji as ks
 from eliczydlo.podatki import odsetki as podatki_odsetki
 from eliczydlo.podatki import ordynacja_terminy
@@ -34,6 +34,14 @@ class Wynik:
 
 def _nieznane(powod: str) -> Wynik:
     return Wynik(None, None, None, powod)
+
+
+def _data(tekst: str) -> date | None:
+    """Data z odpowiedzi człowieka w formacie RRRR-MM-DD albo None, gdy to nie data."""
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError:
+        return None
 
 
 def kwota_sprawy(
@@ -59,6 +67,8 @@ def odsetki(
     mnoznik = Decimal("1")
     if "mnoznik" in parametry:
         mnoznik = rejestr_regul.wartosc(parametry["mnoznik"], dzisiaj)
+    if trafienie.powod_odsetek:
+        return _nieznane(trafienie.powod_odsetek)
     zaleglosc = trafienie.zaleglosc
     if zaleglosc is not None:
         if zaleglosc.odsetki_odmowa:
@@ -73,11 +83,10 @@ def odsetki(
         termin_tekst = odpowiedzi.get(parametry["termin_z"], "")
         if not kwota_tekst or not termin_tekst:
             return _nieznane("Podaj kwotę i termin, wtedy policzymy odsetki.")
-        try:
-            kwota = Decimal(kwota_tekst.replace(",", "."))
-        except InvalidOperation:
-            return _nieznane(f"Kwota „{kwota_tekst}” nie jest liczbą.")
-        wynik = podatki_odsetki.odsetki_od_kwoty(kwota, date.fromisoformat(termin_tekst), dzisiaj, mnoznik=mnoznik)
+        termin = _data(termin_tekst)
+        if termin is None:
+            return _nieznane(f"Termin „{termin_tekst}” nie jest datą w formacie RRRR-MM-DD.")
+        wynik = podatki_odsetki.odsetki_od_kwoty(parsuj_kwote(kwota_tekst), termin, dzisiaj, mnoznik=mnoznik)
         return Wynik(wynik, None, None, "")
     if trafienie.kwota == Decimal("0"):
         return Wynik(Decimal("0"), None, None, "")
@@ -100,14 +109,6 @@ def suma(
     return Wynik(razem, None, None, "")
 
 
-def _indeks_okresu(okres: str, kwartalny: bool) -> int:
-    """Numer kolejny miesiąca (V7M) albo kwartału (V7K) w `RRRR-MM`: przylegające okresy różnią się o 1."""
-    rok, miesiac = int(okres[:4]), int(okres[5:7])
-    if kwartalny:
-        return rok * 4 + (miesiac - 1) // 3
-    return rok * 12 + miesiac - 1
-
-
 def licznik_jpk(
     stan: Stan,
     trafienie: Trafienie,
@@ -115,30 +116,15 @@ def licznik_jpk(
     parametry: Mapping[str, str],
     wczesniej: Mapping[str, Wynik],
 ) -> Wynik:
-    """Liczba kolejnych okresów bez złożenia, w których leży trafienie. JPK_V7M liczy miesiące, a JPK_V7K kwartały.
-
-    Okres przylega do sąsiedniego, gdy jest następny miesiąc (albo kwartał) bez złożenia tego samego JPK. Wynik to
-    długość całego ciągu, a nie liczba okresów wstecz, więc wiersz z najstarszym okresem podaje cały ciąg."""
+    """Liczba kolejnych okresów bez złożenia JPK, w których leży trafienie. Liczy `uslugi.zaleglosci`: miesiące dla V7M,
+    kwartały z deklaracją dla V7K. Gdy przylegający okres jest nieznany, liczba to „co najmniej”."""
     if trafienie.okres is None:
         return _nieznane("Brak okresu, za który liczyć okresy bez złożenia.")
     obowiazek = trafienie.klucz.split(":")[0]
-    kwartalny = obowiazek == "JPK_V7K"
-    brak = {
-        _indeks_okresu(pozycja.okres, kwartalny)
-        for pozycja in stan.zaleglosci.pozycje
-        if pozycja.obowiazek == obowiazek and pozycja.czego_brak == "złożenie"
-    }
-    srodek = _indeks_okresu(trafienie.okres, kwartalny)
-    if srodek not in brak:
+    liczba, niepewna = uslugi_zaleglosci.kolejne_okresy_bez_jpk(stan.zaleglosci, obowiazek, trafienie.okres)
+    if liczba == 0:
         return Wynik(None, None, 0, "Ten okres ma złożenie, więc nie liczy się do okresów bez JPK.")
-    dol = srodek
-    while dol - 1 in brak:
-        dol -= 1
-    gora = srodek
-    while gora + 1 in brak:
-        gora += 1
-    liczba = gora - dol + 1
-    return Wynik(None, None, liczba, f"Kolejne okresy bez złożenia: {liczba}.")
+    return Wynik(None, None, liczba, f"Kolejne okresy bez złożenia: {liczba}.", "co najmniej" if niepewna else "")
 
 
 def termin(
@@ -153,8 +139,11 @@ def termin(
         tekst = odpowiedzi.get(parametry["od"], "")
         if not tekst:
             return _nieznane("Podaj datę, od której liczymy termin.")
+        od = _data(tekst)
+        if od is None:
+            return _nieznane(f"Data „{tekst}” nie jest datą w formacie RRRR-MM-DD.")
         dzien = ordynacja_terminy.termin_od(
-            date.fromisoformat(tekst),
+            od,
             dni=int(parametry.get("dni", "0")),
             miesiace=int(parametry.get("miesiace", "0")),
             lata=int(parametry.get("lata", "0")),
@@ -196,7 +185,8 @@ def policz(
     trafienie: Trafienie,
     odpowiedzi: Mapping[str, str],
 ) -> dict[str, Wynik]:
-    """Wyniki wszystkich liczeń karty w jej kolejności. Odmowa programu staje się wynikiem nieznanym."""
+    """Wyniki wszystkich liczeń karty w jej kolejności. Odmowa programu staje się wynikiem nieznanym, także przy
+    odmowie parsowania odpowiedzi (`NieprawidloweDaneError` to podklasa `BladProgramuError`)."""
     wyniki: dict[str, Wynik] = {}
     for liczenie in karta.liczenia:
         parametry = {**dict(liczenie.parametry), "wzor": liczenie.wzor, "dane": liczenie.dane}
@@ -215,7 +205,7 @@ def napis(wynik: Wynik, *, z_powodem: bool = False) -> str:
     if wynik.dzien is not None:
         return wynik.dzien.strftime("%d.%m.%Y")
     if wynik.liczba is not None:
-        return str(wynik.liczba)
+        return f"{wynik.dopisek} {wynik.liczba}".strip()
     if z_powodem and wynik.powod:
         return f"kwoty program nie zna. {wynik.powod}"
     return "kwoty program nie zna"
