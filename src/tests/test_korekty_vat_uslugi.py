@@ -8,13 +8,11 @@ import json
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError
 from eliczydlo.core import db, dziennik, zegar
-from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.jpk import dane as jpk_dane
@@ -579,7 +577,7 @@ def test_zle_dlugi_termin_10_01_2027_daje_minus_1000_i_230_w_04_2027(conn, monke
         lambda _conn, _id: date(2027, 1, 10),
     )
 
-    okres = korekty_vat.zastosuj_ulge_zle_dlugi(
+    okres, _zdanie = korekty_vat.zastosuj_ulge_zle_dlugi(
         conn,
         faktura_sprzedazy_id=faktura,
         dzisiaj=date(2027, 4, 11),
@@ -943,11 +941,10 @@ def test_proporcja_roku_z_obrotu_roku_poprzedniego(conn):
     assert wynik.alternatywa is None
 
 
-def test_proporcja_roku_liczy_raporty_kasy_jako_sprzedaz_z_prawem(conn):
+def test_proporcja_roku_liczy_raporty_kasy_jako_sprzedaz_z_prawem(conn, cfg):
     # 2026: raport RO brutto 369 000 zł przy stawce 23 % to netto 300 000 zł (369 000 * 100 / 123). Zwolniona
     # sprzedaż faktura zw 100 000 zł. Obrót z prawem 300 000 zł z 400 000 zł ogółem: proporcja 75 % (art. 90 ust. 3
     # i 4). Bez raportów kasy obrót z prawem wyszedłby 0 zł, czyli proporcja 0 %.
-    cfg = Konfiguracja(katalog_glowny=Path("."), dane_surowe={"firma": {"forma_prawna": "jdg"}})
     uslugi_rejestr_vat.zapisz_raport_kasy(
         cfg,
         conn,
@@ -1428,7 +1425,7 @@ def _ulga_na_fakture_sprzedazy(conn, monkeypatch, *, brutto="1230.00"):
     )
     conn.commit()
     monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 2, 2))
-    okres = korekty_vat.zastosuj_ulge_zle_dlugi(
+    okres, _zdanie = korekty_vat.zastosuj_ulge_zle_dlugi(
         conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
     )
     assert okres == "2026-05"
@@ -1573,9 +1570,10 @@ def test_ulga_po_czesciowej_zaplacie_liczy_sie_od_nieuregulowanej_czesci(conn, m
     oznacz_profil_vat(conn)
     faktura = _faktura_12300_do_ulgi(conn, monkeypatch)
     _wplata_z_wyciagu(conn, faktura, "2026-03-01", "100.00")
-    assert korekty_vat.zastosuj_ulge_zle_dlugi(
+    okres, _zdanie = korekty_vat.zastosuj_ulge_zle_dlugi(
         conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
-    ) == "2026-05"
+    )
+    assert okres == "2026-05"
     _zlozenie_jpk(conn, "2026-05", "2026-05-25T09:00:00")
     _wplata_z_wyciagu(conn, faktura, "2026-06-10", "6100.00")
 
@@ -2842,9 +2840,12 @@ def test_pojazd_100_proc_przy_spadku_proporcji_wchodzi_do_korekty_rocznej(conn):
     assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("-46.00")}
 
 
-def _pojazd_50_zmieniony_w_czerwcu_2026(conn, *, prawo_po_zmianie: str, proporcja_po_zmianie: Decimal | None,
-                                         podstawa_pelnego: str | None = None):
-    """Pojazd 50 % kupiony 10.03.2026 (rok 2025 i 2026 bez zwolnień, proporcja 100 %), zmiana przeznaczenia 15.06.2026."""
+def _pojazd_zmieniony_w_czerwcu_2026(
+    conn, *, udzial_procent: int, prawo_po_zmianie: str, proporcja_po_zmianie: Decimal | None,
+    podstawa_pelnego: str | None = None,
+):
+    """Pojazd kupiony 10.03.2026 z udziałem `udzial_procent` (rok 2025 i 2026 bez zwolnień, proporcja 100 %), zmiana
+    przeznaczenia 15.06.2026. Przy zmianie na pełne z ewidencją program wymaga daty złożenia VAT-26 (ta sama data)."""
     oznacz_profil_vat(conn)
     for numer, pozycje, data in (
         ("FV/2025/1", (("23", "100000.00", "23000.00"),), "2025-06-10"),
@@ -2853,22 +2854,24 @@ def _pojazd_50_zmieniony_w_czerwcu_2026(conn, *, prawo_po_zmianie: str, proporcj
         rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=pozycje, data=data))
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
     _wejscie_pojazdu(
-        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
-        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=udzial_procent,
+        ewidencja_przebiegu=udzial_procent == 100, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
+    pelne_z_ewidencja = prawo_po_zmianie == "pelne" and podstawa_pelnego == "ewidencja"
     _zmien(
         conn, faktura, data_zmiany=date(2026, 6, 15), prawo=prawo_po_zmianie, proporcja=proporcja_po_zmianie,
-        podstawa_pelnego=podstawa_pelnego, data_zlozenia_vat26=date(2026, 6, 15),
+        podstawa_pelnego=podstawa_pelnego,
+        data_zlozenia_vat26=date(2026, 6, 15) if pelne_z_ewidencja else None,
     )
     return faktura
 
 
 def test_pojazd_po_zmianie_wykorzystania_nie_dostaje_korekty_rocznej_z_wpisu(conn):
-    # Pojazd 50 % zmieniony w czerwcu 2026 na 50 % z częściowym prawem: wiersz zakupu niesie odliczenie z chwili wpisu,
-    # więc korekty rocznej z tego wiersza nie liczy się (K_44 idzie w miesiącu zmiany). Po zmianie proporcja nie jest 100 %,
-    # więc pojazd idzie do wyjaśnień jak środek trwały, a K_45 zostaje pusty. Przed poprawką był wyjątek.
-    faktura = _pojazd_50_zmieniony_w_czerwcu_2026(
-        conn, prawo_po_zmianie="czesciowe", proporcja_po_zmianie=Decimal("0.5")
+    # Pojazd 100 % (ewidencja) zmieniony w czerwcu 2026 na 50 %: wiersz zakupu niesie odliczenie z chwili wpisu, więc
+    # korekty rocznej z tego wiersza nie liczy się (K_44 idzie w miesiącu zmiany). Proporcja po zmianie to 0,5, więc
+    # pojazd idzie do wyjaśnień jak środek trwały, a zakup zostaje pusty. Przed poprawką był wyjątek.
+    faktura = _pojazd_zmieniony_w_czerwcu_2026(
+        conn, udzial_procent=100, prawo_po_zmianie="czesciowe", proporcja_po_zmianie=Decimal("0.5")
     )
 
     wynik = korekty_vat.korekty_roczne(conn, 2026)
@@ -2877,16 +2880,17 @@ def test_pojazd_po_zmianie_wykorzystania_nie_dostaje_korekty_rocznej_z_wpisu(con
     assert [z.wiersz_id for z in wynik.zmiany_pojazdu] == [faktura]
 
 
-def test_pojazd_po_zmianie_na_80_proc_idzie_do_wyjasnien_przy_korekcie_w_styczniu(conn):
-    # Pojazd 50 % zmieniony w czerwcu 2026 na 80 %: proporcja po zmianie 0,8 (nie 1), więc w pierwszym okresie 2027 pozycja
-    # do wyjaśnienia z powodem zmiany przeznaczenia, bez kwoty K_45.
-    faktura = _pojazd_50_zmieniony_w_czerwcu_2026(
-        conn, prawo_po_zmianie="czesciowe", proporcja_po_zmianie=Decimal("0.8")
+def test_pojazd_po_zmianie_na_50_proc_idzie_do_wyjasnien_przy_korekcie_w_styczniu(conn):
+    # Pojazd 100 % zmieniony w czerwcu 2026 na 50 % (program przyjmuje dla pojazdu tylko 50 %, art. 86a ust. 1): proporcja
+    # po zmianie 0,5 (nie 1), więc w pierwszym okresie 2027 pozycja do wyjaśnienia z powodem zmiany przeznaczenia,
+    # bez kwoty K_45. Zmiana na 80 % odmawia (`korekty.pojazd_proporcja`), więc taki scenariusz nie istnieje dla pojazdu.
+    faktura = _pojazd_zmieniony_w_czerwcu_2026(
+        conn, udzial_procent=100, prawo_po_zmianie="czesciowe", proporcja_po_zmianie=Decimal("0.5")
     )
 
     _, zakup, wyjasnienia = korekty_vat._korekty_okresu(conn, "2027-01")
 
-    assert zakup == []
+    assert zakup == ()
     assert [(w.rodzaj, w.faktura_id) for w in wyjasnienia if w.rodzaj == "zmiana_przeznaczenia"] == [
         ("zmiana_przeznaczenia", faktura)
     ]
@@ -2895,8 +2899,8 @@ def test_pojazd_po_zmianie_na_80_proc_idzie_do_wyjasnien_przy_korekcie_w_styczni
 def test_pojazd_po_zmianie_na_100_proc_nie_blokuje_jpk_za_styczen(conn):
     # Pojazd 50 % zmieniony w czerwcu 2026 na 100 %: proporcja roku 1 i proporcja po zmianie 1, więc wiersz nie wchodzi do
     # korekty rocznej (K_44 zrobił to w czerwcu) i nie ma pozycji o pojeździe w JPK za styczeń 2027. Przed poprawką rzucało wyjątek.
-    faktura = _pojazd_50_zmieniony_w_czerwcu_2026(
-        conn, prawo_po_zmianie="pelne", proporcja_po_zmianie=None, podstawa_pelnego="ewidencja"
+    faktura = _pojazd_zmieniony_w_czerwcu_2026(
+        conn, udzial_procent=50, prawo_po_zmianie="pelne", proporcja_po_zmianie=None, podstawa_pelnego="ewidencja"
     )
 
     wynik = korekty_vat.korekty_roczne(conn, 2026)
@@ -2904,7 +2908,7 @@ def test_pojazd_po_zmianie_na_100_proc_nie_blokuje_jpk_za_styczen(conn):
 
     assert wynik.zakup == {}
     assert wynik.zmiany_pojazdu == ()
-    assert zakup == []
+    assert zakup == ()
     assert not [w for w in wyjasnienia if w.faktura_id == faktura]
 
 
@@ -3562,17 +3566,10 @@ def test_ulga_w_dniu_31_12_roku_wystawienia_plus_3_jeszcze_przysluguje(conn, mon
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 1
 
 
-def _zlozony_jpk(conn, okres: str) -> None:
-    """JPK_V7M za `okres` przyjęty przez bramkę: wiersz złożenia, taki jaki zapisuje wysyłka."""
-    zlozenia_model.zapisz(
-        conn, kanal="jpk_v7m", rodzaj="JPK_V7M", okres=okres, zlozono=f"{okres}-25", status="przyjete"
-    )
-
-
 def test_ulga_w_zlozonym_okresie_jpk_zwraca_zdanie_o_korekcie(conn, monkeypatch):
     # Ulga z 10.05.2026 wchodzi w JPK za 2026-05, który już złożono: wynik niesie zdanie o korekcie tego okresu.
     faktura = _faktura_do_ulgi(conn, monkeypatch)
-    _zlozony_jpk(conn, "2026-05")
+    _zlozenie_jpk(conn, "2026-05", "2026-05-25T09:00:00")
 
     okres, zdanie = korekty_vat.zastosuj_ulge_zle_dlugi(
         conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
@@ -3603,7 +3600,7 @@ def test_zmiana_pojazdu_w_zlozonym_okresie_jpk_zwraca_zdanie_o_korekcie(conn):
         conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
-    _zlozony_jpk(conn, "2026-05")
+    _zlozenie_jpk(conn, "2026-05", "2026-05-25T09:00:00")
 
     zmiana, zdanie = _zmien(
         conn, faktura, data_zmiany=date(2026, 5, 15), prawo="pelne", podstawa_pelnego="ewidencja",
