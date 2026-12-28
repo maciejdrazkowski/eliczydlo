@@ -402,13 +402,8 @@ def stawka(
     umorzenie_poczatkowe_tekst: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij(
-            {
-                "ID składnika": srodek,
-                "stawka roczna": stawka,
-                "umorzenie sprzed ksiąg": umorzenie_poczatkowe_tekst,
-            }
-        )
+        # Umorzenie sprzed ksiąg jest opcjonalne przy zmianie stawki: puste pole zostawia wpisaną wartość.
+        uzupelnij({"ID składnika": srodek, "stawka roczna": stawka})
         polecenia.ustal_stawke_amortyzacji_bilansowej(
             kon.cfg,
             kon.conn,

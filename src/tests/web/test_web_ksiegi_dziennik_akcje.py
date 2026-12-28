@@ -169,3 +169,27 @@ def test_stawka_bilansowa_inne_dane_tym_samym_tokenem_to_drugi_zapis_a_powtorka_
     assert "nic nie zapisano drugi raz" in powtorka.text
     assert wiersze(ustawienia, "SELECT stawka_amortyzacji_bilansowa FROM srodek_trwaly WHERE id = ?", (srodek,)) == [("0.25",)]
     assert liczba_dziennika(ustawienia, "ustalenie_stawki_amortyzacji_bilansowej") == 2
+
+
+@pokrywa_mutacje("ustal_stawke_amortyzacji_bilansowej")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_stawka_bez_umorzenia_w_formularzu_zostawia_zapisane_umorzenie(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Składnik ma już umorzenie sprzed ksiąg 2400,00 zł. Zmiana samej stawki z pustym polem umorzenia przechodzi:
+    stawka 0,25 się zapisuje, a umorzenie zostaje 2400,00. Ręcznie: puste pole to brak informacji, nie zero.
+    Przed poprawką pole było obowiązkowe i formularz odpowiadał „Uzupełnij: umorzenie sprzed ksiąg.”."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    srodek = _srodek(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE srodek_trwaly SET umorzenie_bilansowe_poczatkowe = '2400.00' WHERE id = ?", (srodek,))
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/ksiegi/dziennik/stawka",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "srodek": str(srodek), "stawka": "0,25"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "zapisana" in odp.text
+    assert "Uzupełnij" not in odp.text
+    assert wiersze(ustawienia, "SELECT stawka_amortyzacji_bilansowa, umorzenie_bilansowe_poczatkowe FROM srodek_trwaly WHERE id = ?", (srodek,)) == [("0.25", "2400.00")]
