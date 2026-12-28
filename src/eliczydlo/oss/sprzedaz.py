@@ -422,11 +422,6 @@ def przesuniete_faktury(conn: sqlite3.Connection, dzien: date, wartosc: Decimal)
     return tuple(przesuniete)
 
 
-def przesuniete_numery(conn: sqlite3.Connection, dzien: date, wartosc: Decimal) -> tuple[str, ...]:
-    """Same numery przesuniętych faktur, bez dat: to, co zapisuje wystawienie w dzienniku i co pokazuje Skrzynka."""
-    return tuple(numer for numer, _data in przesuniete_faktury(conn, dzien, wartosc))
-
-
 def przesuniete_z_dziennika(conn: sqlite3.Connection) -> tuple[str, ...]:
     """Numery faktur, które próg przesunął i których wystawienie potwierdzono (wpis `faktura_potwierdzenie_prog_oss`).
     To jedyne źródło listy dla Skrzynki i dla potwierdzenia korekty; bez wpisu numer nie istnieje."""
