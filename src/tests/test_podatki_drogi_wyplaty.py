@@ -197,13 +197,15 @@ def test_faktura_z_jdg_bez_skladek_i_z_pelnym_zus_w_2026():
     assert faktura.spoleczne == Decimal("21459.48")
 
 
-def test_faktura_bez_rejestru_zdrowotnej_na_2027_ma_pusty_wiersz_z_powodem():
+def test_faktura_bez_rejestru_zdrowotnej_na_2027_ma_pusty_wiersz_z_powodem(przecietne_iv_kw):
     """Kwota 100 000 zł, 2027, inne dochody 0, ryczałt 8,5 %, spółka jedyny klient JDG.
 
-    Rejestr nie ma przeciętnego wynagrodzenia IV kwartału na 2027 r., więc składki zdrowotnej JDG nie da się
-    policzyć: faktura ma puste kwoty z powodem „Program nie zna jeszcze składki zdrowotnej na 2027.”.
+    Fixtura `przecietne_iv_kw` zdejmuje z rejestru przeciętne wynagrodzenie IV kwartału na 2027 r. (obwieszczenie GUS
+    jeszcze nie ogłoszone), więc składki zdrowotnej JDG nie da się policzyć: faktura ma puste kwoty z powodem
+    „Program nie zna jeszcze składki zdrowotnej na 2027.”.
     Dywidenda: 73 710. Powołanie: 82 960, bo składka 9 % i PIT na skali nie wymagają tego rejestru.
     """
+    przecietne_iv_kw(2027, None)
     rows = dw.drogi_wyplaty(
         kwota=Decimal("100000"),
         stawka_cit=Decimal("0.09"),
@@ -240,7 +242,7 @@ def test_faktura_bez_odpowiedzi_o_skladkach_ma_pusty_wiersz_z_powodem():
 
 
 def test_estonski_cit_odmawia_a_brak_zysku_odmawia_dla_zera_i_ujemnej_kwoty():
-    """Estoński CIT: odmowa z kodem sytuacje.estonski_cit i tekstem o zwykłym CIT.
+    """Estoński CIT: odmowa z kodem sytuacje.estonski_cit i dosłownym zdaniem ze zlecenia.
 
     Kwota 0 i kwota −1 zł przy zwykłym CIT: „Nie ma zysku do wypłaty.” z kodem sytuacje.brak_zysku.
     """
@@ -249,7 +251,7 @@ def test_estonski_cit_odmawia_a_brak_zysku_odmawia_dla_zera_i_ujemnej_kwoty():
             kwota=Decimal("100000"), stawka_cit=Decimal("0.09"), rok=2026, inne_dochody_skala=Decimal("0"), estonski_cit=True
         )
     assert estonski.value.kod == "sytuacje.estonski_cit"
-    assert str(estonski.value) == dw.TEKST_ESTONSKI
+    assert str(estonski.value) == "Ten rachunek dotyczy zwykłego CIT. Drogi na estońskim opisuje karta D09."
 
     for kwota in (Decimal("0"), Decimal("-1")):
         with pytest.raises(NieprawidloweDaneError) as brak:
@@ -290,6 +292,12 @@ def test_porownanie_spolki_dwoch_wspolnikow_i_jedynego_w_2026():
     )
     assert _na_drodze(rows, "dwoch_wspolnikow").na_reke == 75544
     assert _na_drodze(rows, "jedyny_wspolnik").na_reke == 42533
+    assert _na_drodze(rows, "dwoch_wspolnikow").zalozenie == (
+        "Kwota dla dwóch osób razem; obie pełnią funkcję i nie mają innych dochodów na skali"
+    )
+    assert _na_drodze(rows, "jedyny_wspolnik").zalozenie == (
+        "Pensja do progu skali, reszta dywidendą; bez innych dochodów na skali"
+    )
 
 
 def test_porownanie_spolki_w_2027_bez_skladki_zdrowotnej_wspolnika():
@@ -327,3 +335,83 @@ def test_porownanie_spolki_bez_zysku_po_ksiegowosci_odmawia():
             rok=2026,
         )
     assert blad.value.kod == "sytuacje.brak_zysku"
+
+
+def test_porownanie_spolki_powyzej_progu_pensji_w_2026():
+    """Zysk 314 400 zł, księgowość spółki 14 400 zł, CIT 9 %, 2026, dane jak w teście dwóch wspólników wyżej.
+
+    Y = 314 400 − 14 400 = 300 000.
+    Dwóch wspólników: pensja min(150 000; 123 000) = 123 000. Składka 9 % = 11 070. PIT (123 000 − 3 000) × 12 % − 3 600 = 10 800.
+    Netto z pensji 123 000 − 11 070 − 10 800 = 101 130, dla dwóch osób 202 260. Reszta 300 000 − 246 000 = 54 000:
+    CIT 9 % = 4 860, dywidenda 49 140 − 19 % (9 336,60) = 39 803,40. Razem 242 063,40, czyli 242 063.
+    Jedyny wspólnik: próg B = 123 000 + 19 797,84 = 142 797,84 < Y, więc B = 142 797,84. Składka 9 % = 12 851,8056.
+    Podstawa skali 142 797,84 − 3 000 − 19 797,84 = 120 000, PIT 120 000 × 12 % − 3 600 = 10 800.
+    Netto z pensji 142 797,84 − 12 851,8056 − 10 800 = 119 146,0344. Reszta 157 202,16: CIT 14 148,1944, po CIT 143 053,9656,
+    dywidenda 19 % = 27 180,2535, netto 115 873,7121. Suma 235 019,7465 − 21 459,48 − 9 966,96 = 203 593,3065, czyli 203 593.
+    """
+    rows = dw.porownanie_spolki(
+        zysk=Decimal("314400"),
+        ksiegowosc_spolki=Decimal("14400"),
+        stawka_cit=Decimal("0.09"),
+        spoleczne=Decimal("21459.48"),
+        fundusz_pracy=Decimal("1661.64"),
+        zdrowotna_wspolnika=Decimal("9966.96"),
+        rok=2026,
+    )
+    assert _na_drodze(rows, "dwoch_wspolnikow").na_reke == 242063
+    assert _na_drodze(rows, "jedyny_wspolnik").na_reke == 203593
+
+
+def test_mieszanka_pensja_ograniczona_do_progu_przy_innych_dochodach_w_2026():
+    """Kwota 100 000 zł, CIT 9 %, 2026, inne dochody na skali 121 000 zł.
+
+    Pensja w mieszance to min(100 000; 120 000 − 121 000 + 3 000) = 2 000 zł. Koszt 3 000 zł jest ograniczony do pensji,
+    więc podstawa z pensji wynosi 0 i PIT nie rośnie (PIT od 121 000 zł minus PIT od 121 000 zł = 0).
+    Składka 9 % od 2 000 = 180; netto z pensji 1 820.
+    Reszta 98 000: CIT 9 % = 8 820, po CIT 89 180, dywidenda 19 % = 16 944,20, netto 72 235,80.
+    Razem 74 055,80, czyli 74 056.
+    """
+    rows = dw.drogi_wyplaty(
+        kwota=Decimal("100000"), stawka_cit=Decimal("0.09"), rok=2026, inne_dochody_skala=Decimal("121000")
+    )
+    assert _na_drodze(rows, "mieszanka").na_reke == 74056
+
+
+def test_stawka_cit_spoza_rejestru_odmawia_calosci_z_procentem():
+    """Stawka CIT 15 % nie ma reguły na 2026 (CIT to 9 % albo 19 %): odmowa całości z kodem podatki.stawka_cit_spoza_rejestru.
+
+    Komunikat pokazuje stawkę w procentach, „Stawka CIT 15% …”, a nie ułamek 0.15.
+    """
+    with pytest.raises(PodatkiError) as drogi:
+        dw.drogi_wyplaty(kwota=Decimal("100000"), stawka_cit=Decimal("0.15"), rok=2026, inne_dochody_skala=Decimal("0"))
+    assert drogi.value.kod == "podatki.stawka_cit_spoza_rejestru"
+    assert "Stawka CIT 15% " in str(drogi.value)
+    assert "0.15" not in str(drogi.value)
+
+    with pytest.raises(PodatkiError) as porownanie:
+        dw.porownanie_spolki(
+            zysk=Decimal("100000"),
+            ksiegowosc_spolki=Decimal("14400"),
+            stawka_cit=Decimal("0.15"),
+            spoleczne=Decimal("21459.48"),
+            fundusz_pracy=Decimal("1661.64"),
+            zdrowotna_wspolnika=Decimal("9966.96"),
+            rok=2026,
+        )
+    assert porownanie.value.kod == "podatki.stawka_cit_spoza_rejestru"
+
+
+def test_najem_2027_bez_podmiotu_powiazanego_stawka_12_5_procent():
+    """Najem 200 000 zł w 2027 r., podmiot niepowiązany: 8,5 % do progu 100 000 zł, 12,5 % od nadwyżki.
+
+    PIT: 100 000 × 8,5 % = 8 500 i 100 000 × 12,5 % = 12 500, razem 21 000; na rękę 179 000.
+    Dla podmiotu powiązanego w tym roku byłoby 176 500 (15 % od nadwyżki). Różnica 2 500 zł = 100 000 × (15 % − 12,5 %).
+    """
+    rows = dw.drogi_wyplaty(
+        kwota=Decimal("200000"),
+        stawka_cit=Decimal("0.09"),
+        rok=2027,
+        inne_dochody_skala=Decimal("0"),
+        podmiot_powiazany=False,
+    )
+    assert _na_drodze(rows, "najem").na_reke == 179000
