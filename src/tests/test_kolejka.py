@@ -8,16 +8,17 @@ from __future__ import annotations
 
 import email.message
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 
-from eliczydlo.bledy import KolejkaError, KonfiguracjaError
+from eliczydlo.bledy import BazaError, KolejkaError, KonfiguracjaError
 from eliczydlo.core import backup as core_backup
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -386,6 +387,18 @@ NIP_DRUGIEJ = "5250001009"
 NIP_TRZECIEJ = "1132988888"
 
 
+class _Wywolanie(NamedTuple):
+    """Co dostał adapter: NIP z configu, właściciel bazy, z którą pracuje połączenie, NIP z kontekstu."""
+
+    nip: str
+    wlasciciel: str
+    kontekst_nip: str
+
+
+def _spojne(wywolania: list[_Wywolanie]) -> bool:
+    return all(w.nip == w.wlasciciel == w.kontekst_nip for w in wywolania)
+
+
 def _firma(
     katalog: Path,
     nip: str,
@@ -404,7 +417,8 @@ def _firma(
         "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
         f'[sciezki]\nbaza_danych = "{baza}"\neksport = "dane/eksport"\nbiezace = "biezace"\n'
         '[ksef]\nsrodowisko_domyslne = "test"\n'
-        f"[baza]\nmigracja_przy_starcie = {migracja}\n",
+        f"[baza]\nmigracja_przy_starcie = {migracja}\n"
+        '[backup]\nzrzuty_katalog_lokalny = "dane/backup"\n',
         encoding="utf-8",
         newline="\n",
     )
@@ -416,8 +430,25 @@ def _firma(
     return plik
 
 
+def _firma_z_oczekujaca_migracja(katalog: Path, nip: str, nazwa: str) -> Path:
+    """Baza, w której zastosowane są wszystkie migracje poza ostatnią: przy otwarciu czeka jedna migracja,
+    więc worker robi zrzut przed migracją. Migracje idą z katalogu tymczasowego, nie z repozytorium."""
+    plik = _firma(katalog, nip, nazwa, zaloz_baze=False)
+    katalog_migracji = katalog / "migracje"
+    katalog_migracji.mkdir()
+    for zrodlo in sorted(db.MIGRACJE_DIR.glob("*.sql"))[:-1]:
+        shutil.copy(zrodlo, katalog_migracji / zrodlo.name)
+    polaczenie = db.polacz(katalog / "dane" / "k.db")
+    try:
+        db.migruj(polaczenie, katalog_migracji)
+        oznacz_podmiot(polaczenie, nip=nip, nazwa=nazwa)
+    finally:
+        polaczenie.close()
+    return plik
+
+
 def _zlec_firmie(plik: Path, token: str, *, dni_wstecz: int = 0) -> int:
-    """Zlecenie wprost do bazy firmy. Idzie mimo `klienci.sesja`, żeby nie trafiać w rejestr połączeń workera."""
+    """Zlecenie wprost do bazy firmy z configu `plik`. Idzie mimo `klienci.sesja`, żeby nie trafić w połączenia workera."""
     cfg = core_config.wczytaj(sciezka_config=plik)
     polaczenie = db.polacz(cfg.sciezka("baza_danych"))
     try:
@@ -452,13 +483,22 @@ def _zamkniete(polaczenie: sqlite3.Connection) -> bool:
     return False
 
 
+def _zrzuty(katalog: Path) -> list[Path]:
+    return sorted((katalog / "dane" / "backup").glob("eliczydlo-*.db"))
+
+
+def _migracja_pada(conn: sqlite3.Connection, katalog: Path = db.MIGRACJE_DIR) -> list[str]:  # noqa: ARG001
+    raise BazaError("Migracja nie przechodzi (test).", kod="baza.test")
+
+
 @pytest.fixture
-def wywolania_adaptera(monkeypatch) -> list[str]:
-    """NIP firmy z configu, w którego bazie adapter `kontrahent_sprawdz` został wywołany. Bez sieci."""
-    wywolania: list[str] = []
+def wywolania_adaptera(monkeypatch) -> list[_Wywolanie]:
+    """Każde wywołanie `kontrahent_sprawdz` z trzema NIP-ami: z configu, właściciela bazy połączenia i kontekstu."""
+    wywolania: list[_Wywolanie] = []
 
     def adapter(cfg, conn, *, kontekst, nip, na_dzien):  # noqa: ARG001 — kształt jak prawdziwy adapter
-        wywolania.append(cfg.firma_nip)
+        (wlasciciel,) = conn.execute("SELECT entity_id FROM podmiot WHERE id = 1").fetchone()
+        wywolania.append(_Wywolanie(cfg.firma_nip, str(wlasciciel), kontekst.entity_id))
         return {"nip": nip}
 
     monkeypatch.setattr(rodzaje, "adapter", lambda rodzaj: adapter)
@@ -494,7 +534,8 @@ def test_zadanie_firmy_z_rejestru_idzie_jej_configiem_a_zalegle_porzucone_przed_
     assert petla.pracuj(cfg, dalej=lambda: next(przebiegi), spij=lambda s: None) == 1
 
     baza = katalog / "dane" / "k.db"
-    assert wywolania_adaptera == [NIP_DRUGIEJ]
+    assert [w.nip for w in wywolania_adaptera] == [NIP_DRUGIEJ]
+    assert _spojne(wywolania_adaptera)
     assert _zapytaj(baza, "SELECT stan FROM kolejka_zadan WHERE id = ?", swieze) == [("zakonczone",)]
     assert _zapytaj(baza, "SELECT stan FROM kolejka_zadan WHERE id = ?", zalegle) == [("blad",)]
     assert _zapytaj(
@@ -503,6 +544,32 @@ def test_zadanie_firmy_z_rejestru_idzie_jej_configiem_a_zalegle_porzucone_przed_
         '{"stan": "oczekuje"}',
     ) == [(1,)]
     assert _liczba(conn, "SELECT COUNT(*) FROM kolejka_zadan") == 0
+
+
+def test_zadania_w_obu_bazach_naraz_firma_glowna_w_rejestrze(cfg, conn, repo, wywolania_adaptera, tmp_path):
+    """Firma główna jest też w rejestrze: nie może być obsłużona dwa razy w jednym przebiegu. Zadania leżą
+    w obu bazach naraz i każde wywołanie idzie z configiem, bazą i kontekstem tej samej firmy."""
+    katalog = tmp_path / "druga"
+    plik = _firma(katalog, NIP_DRUGIEJ, "Druga")
+    rejestr_podmiotow.dopisz(NIP_TESTOWY, "Alfa Test", repo / "config.toml")
+    rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
+    glowne = [
+        kolejka.zlec(conn, token, "kontrahent_sprawdz", {"nip": "1", "na_dzien": "2026-09-30"}, kontekst=kontekst_testowy()).id
+        for token in ("m" * 32, "n" * 32)
+    ]
+    druga = _zlec_firmie(plik, "o" * 32)
+    przebiegi = iter([True, True, False])
+
+    assert petla.pracuj(cfg, dalej=lambda: next(przebiegi), spij=lambda s: None) == 3
+
+    assert [w.nip for w in wywolania_adaptera] == [NIP_TESTOWY, NIP_DRUGIEJ, NIP_TESTOWY]
+    assert _spojne(wywolania_adaptera)
+    assert _zapytaj(
+        repo / "dane" / "k.db", "SELECT stan FROM kolejka_zadan WHERE id IN (?, ?) ORDER BY id", *glowne
+    ) == [("zakonczone",), ("zakonczone",)]
+    assert _zapytaj(plik.parent / "dane" / "k.db", "SELECT stan FROM kolejka_zadan WHERE id = ?", druga) == [
+        ("zakonczone",)
+    ]
 
 
 @pytest.mark.parametrize("usterka", ["config_uszkodzony", "nip_w_configu_inny", "brak_bazy"])
@@ -526,13 +593,28 @@ def test_blad_firmy_z_rejestru_nie_zatrzymuje_glownej(usterka, cfg, conn, wywola
 
     assert petla.pracuj(cfg, dalej=lambda: next(przebiegi), spij=lambda s: None) == 1
 
-    assert wywolania_adaptera == [NIP_TESTOWY]
+    assert [w.nip for w in wywolania_adaptera] == [NIP_TESTOWY]
     assert _liczba(conn, "SELECT COUNT(*) FROM kolejka_zadan WHERE id = ? AND stan = 'zakonczone'", glowne) == 1
     assert NIP_DRUGIEJ in capsys.readouterr().err
     if zadanie is not None:
         assert _zapytaj(katalog / "dane" / "k.db", "SELECT stan FROM kolejka_zadan WHERE id = ?", zadanie) == [
             ("oczekuje",)
         ]
+
+
+def test_rejestr_w_cp1250_nie_zatrzymuje_firmy_glownej(cfg, conn, wywolania_adaptera, capsys):
+    kolejka.zlec(
+        conn, "k" * 32, "kontrahent_sprawdz", {"nip": "1", "na_dzien": "2026-09-30"}, kontekst=kontekst_testowy()
+    )
+    rejestr_podmiotow.sciezka_rejestru().write_bytes(
+        '[[podmiot]]\nentity_id = "5250001009"\nnazwa = "Sp\u00f3\u0142ka"\nconfig = "/x/config.toml"\n'.encode("cp1250")
+    )
+    przebiegi = iter([True, False])
+
+    assert petla.pracuj(cfg, dalej=lambda: next(przebiegi), spij=lambda s: None) == 1
+
+    assert [w.nip for w in wywolania_adaptera] == [NIP_TESTOWY]
+    assert "rejestr" in capsys.readouterr().err
 
 
 def test_zalegle_zadanie_firmy_glownej_nie_jest_porzucane_przy_starcie(cfg, conn, wywolania_adaptera):
@@ -548,7 +630,7 @@ def test_zalegle_zadanie_firmy_glownej_nie_jest_porzucane_przy_starcie(cfg, conn
 
     assert petla.pracuj(cfg, dalej=lambda: next(przebiegi), spij=lambda s: None) == 1
 
-    assert wywolania_adaptera == [NIP_TESTOWY]
+    assert [w.nip for w in wywolania_adaptera] == [NIP_TESTOWY]
     assert _liczba(conn, "SELECT COUNT(*) FROM kolejka_zadan WHERE stan = 'zakonczone'") == 1
 
 
@@ -561,13 +643,11 @@ def test_uszkodzony_rejestr_nie_zatrzymuje_firmy_glownej(cfg, conn, wywolania_ad
 
     assert petla.pracuj(cfg, dalej=lambda: next(przebiegi), spij=lambda s: None) == 1
 
-    assert wywolania_adaptera == [NIP_TESTOWY]
+    assert [w.nip for w in wywolania_adaptera] == [NIP_TESTOWY]
     assert "rejestr" in capsys.readouterr().err
 
 
-def test_zmiana_bazy_firmy_w_configu_zamyka_stare_polaczenie(
-    cfg, wywolania_adaptera, polaczenia_workera, tmp_path
-):
+def test_zmiana_bazy_firmy_w_configu_zamyka_stare_polaczenie(cfg, wywolania_adaptera, polaczenia_workera, tmp_path):
     katalog = tmp_path / "druga"
     plik = _firma(katalog, NIP_DRUGIEJ, "Druga")
     rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
@@ -593,7 +673,7 @@ def test_zmiana_bazy_firmy_w_configu_zamyka_stare_polaczenie(
     assert petla.pracuj(cfg, dalej=dalej, spij=lambda s: None) == 2
 
     assert wyniki == {"stara_zamknieta": True, "nowa_otwarta": True}
-    assert wywolania_adaptera == [NIP_DRUGIEJ, NIP_DRUGIEJ]
+    assert [w.nip for w in wywolania_adaptera] == [NIP_DRUGIEJ, NIP_DRUGIEJ]
     assert _zapytaj(stara, "SELECT stan FROM kolejka_zadan WHERE id = ?", zadania["stare"]) == [("zakonczone",)]
     assert _zapytaj(nowa, "SELECT stan FROM kolejka_zadan WHERE id = ?", zadania["nowe"]) == [("zakonczone",)]
 
@@ -619,7 +699,192 @@ def test_firma_wykreslona_z_rejestru_zamyka_polaczenie(cfg, wywolania_adaptera, 
     assert petla.pracuj(cfg, dalej=dalej, spij=lambda s: None) == 1
 
     assert wyniki == {"zamknieta": True}
-    assert wywolania_adaptera == [NIP_DRUGIEJ]
+    assert [w.nip for w in wywolania_adaptera] == [NIP_DRUGIEJ]
+
+
+def test_zalegle_porzucane_raz_na_firme_w_procesie(cfg, conn, wywolania_adaptera, tmp_path):
+    """Zmiana ścieżki bazy w działającym procesie to ponowne otwarcie. Zadanie postarzone przed nim nie może
+    zostać porzucone, bo firma była już przejrzana. Po wykreśleniu i ponownym dopisaniu porzucanie wraca."""
+    katalog = tmp_path / "druga"
+    plik = _firma(katalog, NIP_DRUGIEJ, "Druga")
+    rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
+    zadania: dict[str, int] = {}
+    kroki = {"n": 0}
+
+    def dalej() -> bool:
+        kroki["n"] += 1
+        n = kroki["n"]
+        if n == 2:
+            _firma(katalog, NIP_DRUGIEJ, "Druga", baza="dane/nowa.db")
+            zadania["przeterminowana_po_zmianie_sciezki"] = _zlec_firmie(plik, "u" * 32, dni_wstecz=2)
+        if n == 3:
+            zadania["przeterminowana_przed_wykresleniem"] = _zlec_firmie(plik, "v" * 32, dni_wstecz=2)
+            rejestr_podmiotow.sciezka_rejestru().write_text("", encoding="utf-8", newline="\n")
+        if n == 4:
+            rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
+        return n <= 4
+
+    assert petla.pracuj(cfg, dalej=dalej, spij=lambda s: None) == 1
+
+    nowa = katalog / "dane" / "nowa.db"
+    assert _zapytaj(
+        nowa, "SELECT stan FROM kolejka_zadan WHERE id = ?", zadania["przeterminowana_po_zmianie_sciezki"]
+    ) == [("zakonczone",)]
+    assert _zapytaj(
+        nowa, "SELECT stan FROM kolejka_zadan WHERE id = ?", zadania["przeterminowana_przed_wykresleniem"]
+    ) == [("blad",)]
+    assert [w.nip for w in wywolania_adaptera] == [NIP_DRUGIEJ]
+
+
+def test_zatrzymanie_przed_kolejna_firma_z_rejestru(cfg, wywolania_adaptera, tmp_path):
+    """`zatrzymaj` sprawdzane przed każdą firmą z rejestru: po pierwszej obsłużonej firmie druga zostaje w kolejce."""
+    plik_a = _firma(tmp_path / "a", NIP_DRUGIEJ, "A")
+    plik_b = _firma(tmp_path / "b", NIP_TRZECIEJ, "B")
+    rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "A", plik_a)
+    rejestr_podmiotow.dopisz(NIP_TRZECIEJ, "B", plik_b)
+    zadanie_a = _zlec_firmie(plik_a, "q" * 32)
+    zadanie_b = _zlec_firmie(plik_b, "r" * 32)
+    przebiegi = iter([True, True, False])
+
+    wynik = petla.pracuj(
+        cfg,
+        dalej=lambda: next(przebiegi),
+        spij=lambda s: None,
+        zatrzymaj=lambda: len(wywolania_adaptera) >= 1,
+    )
+
+    assert wynik == 1
+    assert [w.nip for w in wywolania_adaptera] == [NIP_DRUGIEJ]
+    assert _zapytaj(tmp_path / "a" / "dane" / "k.db", "SELECT stan FROM kolejka_zadan WHERE id = ?", zadanie_a) == [
+        ("zakonczone",)
+    ]
+    assert _zapytaj(tmp_path / "b" / "dane" / "k.db", "SELECT stan FROM kolejka_zadan WHERE id = ?", zadanie_b) == [
+        ("oczekuje",)
+    ]
+
+
+def test_nieudane_otwarcie_firmy_nie_zrzuca_bazy_w_kazdym_przebiegu(cfg, wywolania_adaptera, monkeypatch, tmp_path):
+    katalog = tmp_path / "druga"
+    plik = _firma_z_oczekujaca_migracja(katalog, NIP_DRUGIEJ, "Druga")
+    rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
+    monkeypatch.setattr(db, "migruj", _migracja_pada)
+    przebiegi = iter([True] * 5 + [False])
+
+    assert petla.pracuj(cfg, dalej=lambda: next(przebiegi), spij=lambda s: None) == 0
+
+    assert len(_zrzuty(katalog)) == 1
+    assert wywolania_adaptera == []
+
+
+def test_nieudane_otwarcie_firmy_ponawia_po_zmianie_configu(cfg, wywolania_adaptera, monkeypatch, tmp_path):
+    katalog = tmp_path / "druga"
+    plik = _firma_z_oczekujaca_migracja(katalog, NIP_DRUGIEJ, "Druga")
+    rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
+    monkeypatch.setattr(db, "migruj", _migracja_pada)
+    kroki = {"n": 0}
+
+    def dalej() -> bool:
+        kroki["n"] += 1
+        if kroki["n"] == 3:
+            plik.write_text(plik.read_text(encoding="utf-8") + "\n# zmiana configu\n", encoding="utf-8", newline="\n")
+        return kroki["n"] <= 5
+
+    petla.pracuj(cfg, dalej=dalej, spij=lambda s: None)
+
+    assert len(_zrzuty(katalog)) == 2
+
+
+def test_nieudane_otwarcie_firmy_ponawia_po_limicie_porzucenia(cfg, wywolania_adaptera, monkeypatch, tmp_path):
+    katalog = tmp_path / "druga"
+    plik = _firma_z_oczekujaca_migracja(katalog, NIP_DRUGIEJ, "Druga")
+    rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
+    monkeypatch.setattr(db, "migruj", _migracja_pada)
+    zegar = {"t": 0.0}
+    monkeypatch.setattr(petla, "_zegar", lambda: zegar["t"])
+    kroki = {"n": 0}
+
+    def dalej() -> bool:
+        kroki["n"] += 1
+        if kroki["n"] == 2:
+            # Przed limitem `limit_porzucenia_s` (600 s w tym configu) ponowienia nie ma.
+            assert len(_zrzuty(katalog)) == 1
+        if kroki["n"] == 3:
+            zegar["t"] = 601.0
+        return kroki["n"] <= 4
+
+    petla.pracuj(cfg, dalej=dalej, spij=lambda s: None)
+
+    assert len(_zrzuty(katalog)) == 2
+
+
+def test_blad_zakonczenia_zadania_firmy_podaje_numer_i_ostrzega(
+    cfg, conn, wywolania_adaptera, tmp_path, monkeypatch, capsys
+):
+    katalog = tmp_path / "druga"
+    plik = _firma(katalog, NIP_DRUGIEJ, "Druga")
+    rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
+    zadanie_druge = _zlec_firmie(plik, "p" * 32)
+    zadanie_glowne = kolejka.zlec(
+        conn, "s" * 32, "kontrahent_sprawdz", {"nip": "1", "na_dzien": "2026-09-30"}, kontekst=kontekst_testowy()
+    ).id
+    oryginalne_zakoncz = kolejka.zakoncz
+
+    def zakoncz(polaczenie, zadanie_id, **kwargs):
+        if zadanie_id == zadanie_druge:
+            raise sqlite3.OperationalError("database is locked")
+        return oryginalne_zakoncz(polaczenie, zadanie_id, **kwargs)
+
+    monkeypatch.setattr(kolejka, "zakoncz", zakoncz)
+    przebiegi = iter([True, False])
+
+    assert petla.pracuj(cfg, dalej=lambda: next(przebiegi), spij=lambda s: None) == 1
+
+    err = capsys.readouterr().err
+    assert f"nr {zadanie_druge}" in err
+    assert "OperationalError" in err
+    assert "mogło zostać wykonane" in err
+    assert _zapytaj(katalog / "dane" / "k.db", "SELECT stan FROM kolejka_zadan WHERE id = ?", zadanie_druge) == [
+        ("w_toku",)
+    ]
+    assert _liczba(conn, "SELECT COUNT(*) FROM kolejka_zadan WHERE id = ? AND stan = 'zakonczone'", zadanie_glowne) == 1
+
+
+def test_zmiana_bazy_firmy_glownej_na_nieotwieralna_wstrzymuje_tylko_ja(
+    cfg, conn, repo, wywolania_adaptera, tmp_path, capsys
+):
+    katalog = tmp_path / "druga"
+    plik = _firma(katalog, NIP_DRUGIEJ, "Druga")
+    rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
+    glowny = repo / "config.toml"
+    tekst = glowny.read_text(encoding="utf-8")
+    ids: dict[str, int] = {}
+    kroki = {"n": 0}
+
+    def dalej() -> bool:
+        kroki["n"] += 1
+        if kroki["n"] == 2:
+            ids["glowna"] = kolejka.zlec(
+                conn, "t" * 32, "kontrahent_sprawdz", {"nip": "1", "na_dzien": "2026-09-30"}, kontekst=kontekst_testowy()
+            ).id
+            ids["druga"] = _zlec_firmie(plik, "w" * 32)
+            glowny.write_text(
+                tekst.replace('baza_danych = "dane/k.db"', 'baza_danych = "dane/brak.db"').replace(
+                    "migracja_przy_starcie = true", "migracja_przy_starcie = false"
+                ),
+                encoding="utf-8",
+                newline="\n",
+            )
+        return kroki["n"] <= 3
+
+    assert petla.pracuj(cfg, dalej=dalej, spij=lambda s: None) == 1
+
+    assert _zapytaj(katalog / "dane" / "k.db", "SELECT stan FROM kolejka_zadan WHERE id = ?", ids["druga"]) == [
+        ("zakonczone",)
+    ]
+    assert _zapytaj(repo / "dane" / "k.db", "SELECT stan FROM kolejka_zadan WHERE id = ?", ids["glowna"]) == [
+        ("oczekuje",)
+    ]
+    assert NIP_TESTOWY in capsys.readouterr().err
 
 
 def test_main_workera_bez_poswiadczen_konczy_sie_odmowa(repo, monkeypatch, capsys):
