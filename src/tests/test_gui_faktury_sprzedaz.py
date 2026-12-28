@@ -2150,7 +2150,7 @@ def test_zerwana_wysylka_z_ponowienia_mowi_nie_wiadomo_i_czyta_liste_od_nowa(
     """Zerwane połączenie przy ponowieniu albo dosłaniu wysyłki: okno mówi NIE WIADOMO, odsyła do „Przerwane
     wysyłki”, surowy wyjątek transportu nie idzie do `pokaz_blad_domenowy`, a lista czyta stan od nowa dokładnie raz."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
@@ -2174,7 +2174,7 @@ def test_zerwana_wysylka_z_ponowienia_mowi_nie_wiadomo_i_czyta_liste_od_nowa(
 def test_blad_zakonczenia_i_zamkniecia_szkicu_czyta_liste_od_nowa(qtbot, watek_gotowy, monkeypatch, polecenie):
     """Po odmowie dokończenia księgowania albo zamknięcia szkicu okno pokazuje treść błędu i czyta listę od nowa."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)

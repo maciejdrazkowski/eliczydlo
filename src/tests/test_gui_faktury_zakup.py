@@ -505,7 +505,7 @@ def test_podzial_korekty_zwalnia_ekran_po_zapisie(qtbot, watek_gotowy, monkeypat
     """Po udanym podziale korekty zakupu ekran przestaje być zajęty i od razu pokazuje komunikat oraz odświeża listę.
     Bez tego zapisu zajętość zostaje włączona do restartu, bo zwolnienie było tylko w gałęziach pobierania i księgowania."""
     cfg, watek = watek_gotowy
-    ekran = EkranFakturyZakupu(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranFakturyZakupu(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     zdarzenia: list[str] = []
     monkeypatch.setattr(

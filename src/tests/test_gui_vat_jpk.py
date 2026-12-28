@@ -2170,7 +2170,7 @@ def test_rejestry_pokazuja_znacznik_dokumentu_spoza_ksef_zamiast_off(qtbot, nr_k
 def _ekran_vat(qtbot, watek_gotowy):
     """Ekran VAT i JPK na świeżej bazie; czeka na koniec sprawdzenia statusu VAT w konstruktorze."""
     cfg, watek = watek_gotowy
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
     return ekran
@@ -2280,7 +2280,7 @@ def test_zmiana_podmiotu_w_trakcie_kursu_wlacza_przyciski_kursu_i_zerowej(qtbot,
     odpowiedź jest odrzucana przez `przyjmij`, więc bez włączenia przyciski zostałyby martwe bez komunikatu.
     Przed poprawką `_podmiot_zmieniony` ich nie włączał i ten test pada."""
     cfg, watek = watek_gotowy
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
 

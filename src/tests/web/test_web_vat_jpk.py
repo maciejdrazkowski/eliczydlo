@@ -2383,7 +2383,7 @@ def test_strona_vat_i_jpk_ma_cele_odczytu_kursu_i_formularze_zerowej(klient, kon
 
     assert 'id="wynik-kurs-odczyt" aria-live="polite"' in tekst
     assert "/vat-jpk/zerowa-sprzedaz" in tekst
-    assert '/vat-jpk/kurs"' in tekst
+    assert re.search(r'action="/vat-jpk/kurs\?okres=\d{4}-\d{2}"', tekst)
     # Zerowa sprzedaż dotyczy roku poprzedniego, tak jak okno. Rok kursu to rok podatkowy strony.
     rok_kursu = re.search(r'id="kurs-rok" name="rok" value="(\d{4})"', tekst)
     rok_zerowej = re.search(r'id="zerowa-rok" name="rok" value="(\d{4})"', tekst)
