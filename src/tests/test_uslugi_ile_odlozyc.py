@@ -38,6 +38,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.__main__ import main
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -2013,3 +2014,13 @@ def test_koniec_w_listopadzie_przy_okresie_do_konca_roku_to_nieznana_z_powodem(t
     assert dane.zdrowotna.status == "nieznana"
     assert dane.zdrowotna.powod
     assert dane.vat.kwota is not None
+
+
+def test_pomoc_na_dzien_mowi_ze_wyznacza_miesiac_zestawienia(capsys):
+    """Pomoc `--na-dzien` mówi, że ta sama data wyznacza miesiąc, do którego sumowane są należne.
+    Stary tekst mówił tylko o opisie szacunku, a zestawienie roczne bierze z tej daty `do_miesiaca`."""
+    with pytest.raises(SystemExit) as koniec:
+        main(["podatki", "ile-odlozyc", "--help"])
+    assert koniec.value.code == 0
+    tekst = " ".join(capsys.readouterr().out.split())
+    assert "do którego sumowane są należne" in tekst
