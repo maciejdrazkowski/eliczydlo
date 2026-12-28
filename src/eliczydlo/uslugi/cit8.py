@@ -55,7 +55,6 @@ _ODPOWIEDZI_WYBOROW = ("1", "2")
 
 
 @dataclass(frozen=True)
-@dataclass(frozen=True)
 class WynikStraty:
     """Wynik zapisu straty: kwota zastąpiona (None, gdy wpisu za ten rok nie było) i nowa kwota."""
 
@@ -63,6 +62,7 @@ class WynikStraty:
     nowa: Decimal
 
 
+@dataclass(frozen=True)
 class Cit8Wynik:
     rok: int
     sciezka: Path

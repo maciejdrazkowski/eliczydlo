@@ -82,6 +82,19 @@ FROM ekwiwalent_urlopu_listy AS e
 JOIN lista_plac AS l ON l.id = e.lista_plac_id
 JOIN umowa_placowa AS u ON u.id = e.umowa_placowa_id;
 
+-- Licznik AUTOINCREMENT starej tabeli przechodzi na nową przed `DROP TABLE`, bo `DROP` kasuje jej wpis w
+-- `sqlite_sequence`. Gdyby usunięto wiersz o najwyższym `id`, nowa tabela po samym INSERT miałaby licznik niższy,
+-- więc numer usuniętego ekwiwalentu wróciłby do obiegu.
+UPDATE sqlite_sequence
+   SET seq = max(seq, coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'ekwiwalent_urlopu_listy'), 0))
+ WHERE name = 'ekwiwalent_urlopu_listy_nowa';
+
+INSERT INTO sqlite_sequence (name, seq)
+SELECT 'ekwiwalent_urlopu_listy_nowa', seq
+  FROM sqlite_sequence
+ WHERE name = 'ekwiwalent_urlopu_listy'
+   AND NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'ekwiwalent_urlopu_listy_nowa');
+
 DROP TABLE ekwiwalent_urlopu_listy;
 
 ALTER TABLE ekwiwalent_urlopu_listy_nowa RENAME TO ekwiwalent_urlopu_listy;

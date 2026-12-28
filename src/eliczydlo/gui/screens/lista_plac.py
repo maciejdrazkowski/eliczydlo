@@ -991,10 +991,11 @@ class EkranListaPlac(QWidget):
         self._przycisk_zatwierdz.setEnabled(wolne and robocza)
         self._przycisk_przelicz.setEnabled(wolne and robocza)
         # Przelicz FP i FGŚP tylko dla listy z pozycją bez składek (flaga), nie dla każdej niezaksięgowanej.
-        ma_flage = lista is not None and any(p.skladki_fp_fgsp_nieznane for p in self._pozycje if p.lista_plac_id == lista.id)
-        self._przycisk_przelicz_fp.setEnabled(
-            wolne and ma_flage and self._stany.get(lista.id) == STAN_NIE_ZAKSIEGOWANA
-        )
+        przelicz_fp = False
+        if lista is not None:
+            ma_flage = any(p.skladki_fp_fgsp_nieznane for p in self._pozycje if p.lista_plac_id == lista.id)
+            przelicz_fp = ma_flage and self._stany.get(lista.id) == STAN_NIE_ZAKSIEGOWANA
+        self._przycisk_przelicz_fp.setEnabled(wolne and przelicz_fp)
         self._przycisk_usun_liste.setEnabled(wolne and robocza)
         pozycja = self._zaznaczona_pozycja()
         self._przycisk_usun_pozycje.setEnabled(wolne and robocza and pozycja is not None)
