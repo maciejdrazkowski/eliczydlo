@@ -915,16 +915,17 @@ def test_odpisy_przed_programem_przy_degresywnej_zachowuja_sume_reszty(conn: sql
 
 
 def test_degresywna_przed_programem_przed_2026_odmawia_bez_zapisu(conn: sqlite3.Connection):
-    """Współczynnik degresywny (art. 22k ust. 1 PIT) jest w rejestrze od 1.01.2026, więc za 2024 program nie ma podstawy do
-    rozkładu degresywnego i odmawia kodem `podatki.brak_reguly`. Przyjęcie z odpisami sprzed programu liczy plan w
-    transakcji, więc odmowa cofa cały zapis: żaden środek nie zostaje w bazie."""
-    with pytest.raises(PodatkiError) as blad:
+    """Współczynnik degresywny (art. 22k ust. 1 PIT) jest w rejestrze od 1.01.2026, więc za 2024 program nie zgaduje
+    współczynnika: odmawia kodem `kpir.degresywna_brak_wspolczynnika` ze zdaniem dla człowieka, zanim cokolwiek zapisze.
+    Odmowa idzie przed INSERT-em, więc żaden środek nie zostaje w bazie."""
+    with pytest.raises(KpirError) as blad:
         srodki_trwale.przyjmij_srodek_trwaly(
             conn, "Maszyna", "491", date(2024, 1, 10), Decimal("12345.67"), Decimal("0.30"),
             metoda="degresywna", odpisy_przed_programem=Decimal("1000.00"), odpisy_przed_programem_do="2025-12",
         )
 
-    assert blad.value.kod == "podatki.brak_reguly"
+    assert blad.value.kod == "kpir.degresywna_brak_wspolczynnika"
+    assert "2026-01-01" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
 
 
@@ -1035,14 +1036,15 @@ def test_wykaz_dolicza_odpisy_sprzed_programu_do_kosztow(conn: sqlite3.Connectio
     assert wiersz.zaliczone_do_kosztow == Decimal("1800")
 
 
-def test_wykaz_odmawia_samochodu_z_odpisami_sprzed_programu(conn: sqlite3.Connection):
-    # Samochód osobowy ma limit kosztu odpisu (art. 23 ust. 1 pkt 4). Kwota odpisów sprzed programu zaliczona
-    # do kosztów zależy od tego limitu, którego program nie zna dla tych lat, więc wykaz odmawia.
+def test_wykaz_odmawia_samochodu_powyzej_limitu_z_odpisami_sprzed_programu(conn: sqlite3.Connection):
+    """Samochód osobowy kategorii a ma limit kosztu odpisu 225 000 zł (art. 23 ust. 1 pkt 4 lit. a). Wartość 300 000 zł
+    przekracza limit, więc kwota odpisów sprzed programu zaliczona do kosztów zależy od limitów z lat, których program
+    nie zna. Wykaz odmawia przed podaniem kwoty."""
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
-        conn, "Samochód służbowy", "741", date(2025, 3, 10), Decimal("12000"), Decimal("0.20"),
+        conn, "Samochód służbowy", "741", date(2025, 3, 10), Decimal("300000"), Decimal("0.20"),
         kategoria_samochodu="a", odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12",
     )
-    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, data_nabycia=date(2025, 3, 1), wydatki_nabycia=Decimal("12000"))
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, data_nabycia=date(2025, 3, 1), wydatki_nabycia=Decimal("300000"))
 
     with pytest.raises(KpirError) as blad:
         srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 6, 30))
@@ -1050,6 +1052,20 @@ def test_wykaz_odmawia_samochodu_z_odpisami_sprzed_programu(conn: sqlite3.Connec
     assert blad.value.kod == "kpir.wykaz_samochod_przed_programem"
     assert "Samochód służbowy" in str(blad.value)
     assert "kwoty odpisów zaliczonej do kosztów" in str(blad.value)
+
+
+def test_wykaz_podaje_odpisy_sprzed_programu_taniego_samochodu(conn: sqlite3.Connection):
+    """Samochód kategorii a za 12 000 zł jest poniżej limitu 225 000 zł: cały koszt odpisów sprzed programu (9 × 200 zł =
+    1 800 zł) jest znany, więc wykaz go podaje i nie odmawia całego wykazu firmy."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochód służbowy", "741", date(2025, 3, 10), Decimal("12000"), Decimal("0.20"),
+        kategoria_samochodu="a", odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12",
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, data_nabycia=date(2025, 3, 1), wydatki_nabycia=Decimal("12000"))
+
+    (wiersz,) = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 6, 30))
+
+    assert wiersz.zaliczone_do_kosztow == Decimal("1800")
 
 
 def test_spolka_nie_przyjmuje_odpisow_sprzed_programu_w_uslugach(tmp_path):
