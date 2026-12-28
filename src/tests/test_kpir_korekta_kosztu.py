@@ -1206,13 +1206,21 @@ def _srodek_z_rejestrem(conn, cfg, kontekst, *, odliczenie: str = "pelne") -> in
     return zakup
 
 
-def _korekta_srodka(conn, tmp_path, *, nr_ksef: str, netto: str, vat: str, brutto: str) -> int:
-    """Korekta KSeF (KOR) do `ZAK-SRODEK-VAT`, przyjęta 28.12.2026."""
+def _korekta_srodka(
+    conn, tmp_path, *, nr_ksef: str, netto: str, vat: str, brutto: str, z_rodzajem_kor: bool = False
+) -> int:
+    """Korekta KSeF (KOR) do `ZAK-SRODEK-VAT`, przyjęta 28.12.2026. `z_rodzajem_kor=True` zapisuje w XML
+    `RodzajFaktury` KOR, tak jak KSeF podaje korektę. Bez tego znacznika odczyt XML nie wskazuje oryginału, więc korekta
+    nie trafia do kwot wartości środka (`korekty_srodka_w_zlotych`)."""
+    if z_rodzajem_kor:
+        sciezka = _xml_korekty_kor_obok_bazy(conn, nr_ksef.lower(), "ZAK-SRODEK-VAT")
+    else:
+        sciezka = _xml_korekty(tmp_path, f"{nr_ksef}.xml", "ZAK-SRODEK-VAT")
     korekta = _wstaw_fakture(
         conn, nr_ksef=nr_ksef, netto=netto, rodzaj_faktury="KOR",
         data_wystawienia="2026-12-28", data_przyjecia_ksef="2026-12-28T10:00:00+00:00",
         data_nadania="2026-12-28T10:00:00+00:00",
-        sciezka_xml=_xml_korekty(tmp_path, f"{nr_ksef}.xml", "ZAK-SRODEK-VAT"),
+        sciezka_xml=sciezka,
     )
     conn.execute("UPDATE faktura_zakupu SET vat = ?, brutto = ? WHERE id = ?", (vat, brutto, korekta))
     conn.commit()
@@ -1819,7 +1827,10 @@ def test_korekta_srodka_z_prawem_czesciowym_wchodzi_do_vat_oryginalu(conn_uslugi
     czyli 4 600,00 - 1 150,00 = 3 450,00 zł. Ta kwota daje korektę proporcji K_44 przy zmianie prawa o 0,1 w roku 5-letnim:
     0,1 x 3 450 / 5 = 69,00 zł. Przed poprawką VAT oryginału to 4 600,00 zł (korekta liczyła się jako osobny środek)."""
     zakup = _srodek_z_rejestrem(conn_uslugi, cfg, kontekst)
-    korekta = _korekta_srodka(conn_uslugi, tmp_path, nr_ksef="KOR-SRODEK-CZESC", netto="-5000.00", vat="-1150.00", brutto="-6150.00")
+    korekta = _korekta_srodka(
+        conn_uslugi, tmp_path, nr_ksef="KOR-SRODEK-CZESC", netto="-5000.00", vat="-1150.00", brutto="-6150.00",
+        z_rodzajem_kor=True,
+    )
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst,
     )
@@ -1834,7 +1845,10 @@ def test_minimum_wartosci_srodka_liczy_zaksiegowana_korekte(conn_uslugi, cfg, ko
     Przyjęcie za 14 999,00 zł odmawia, za 15 000,00 zł przechodzi. Przed poprawką minimum to 20 000,00 zł i 15 000,00 zł
     też odmawia (`kpir.wartosc_srodka_za_niska`)."""
     zakup = _srodek_z_rejestrem(conn_uslugi, cfg, kontekst)
-    korekta = _korekta_srodka(conn_uslugi, tmp_path, nr_ksef="KOR-SRODEK-MIN", netto="-5000.00", vat="-1150.00", brutto="-6150.00")
+    korekta = _korekta_srodka(
+        conn_uslugi, tmp_path, nr_ksef="KOR-SRODEK-MIN", netto="-5000.00", vat="-1150.00", brutto="-6150.00",
+        z_rodzajem_kor=True,
+    )
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst,
     )
