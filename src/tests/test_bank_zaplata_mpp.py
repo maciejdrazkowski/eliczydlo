@@ -935,3 +935,63 @@ def test_naprawa_braku_kwoty_pln_korekty_nazywa_przyczyne_z_kodu(kod, fraza):
 
     assert fraza in naprawa
     assert "kurs" not in naprawa
+
+
+def test_naprawa_braku_oryginalu_podaje_numer_i_id_faktury_pierwotnej(conn, tmp_path):
+    """Korekta w EUR wskazuje w XML fakturę pierwotną, której program nie ma. Skrzynka ma wtedy powiedzieć, którą fakturę
+    zaksięgować, czyli podać jej numer KSeF i id korekty. Przed poprawką naprawa była stałym zdaniem bez numeru,
+    więc asercja na `ZAK-BRAK` padała. Id korekty w tym teście to id wiersza, a numer oryginału to ten z XML."""
+    korekta = _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, nr_ksef_oryginalu="ZAK-BRAK-N8")
+    z_ksiegi = BankError("brak kwoty w złotych", kod="bank.mpp_brak_kursu")
+    z_ksiegi.__cause__ = KsiegiError("przyczyna", kod="ksiegi.korekta_waluta_bez_oryginalu")
+
+    naprawa = skrzynka._naprawa_braku_kwoty_pln(z_ksiegi, faktura_id=korekta, conn=conn)
+
+    assert "ZAK-BRAK-N8" in naprawa
+    assert f"id {korekta}" in naprawa
+    assert "Uzupełnij kurs" not in naprawa
+
+
+def _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, *, nr_ksef_oryginalu: str) -> int:
+    """Korekta KOR w EUR z XML wskazującym `nr_ksef_oryginalu`, którego program nie zna."""
+    sciezka = tmp_path / "kor-n8.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS["f"]}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "<Adnotacje><P_16>2</P_16></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    cur = conn.execute(
+        "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
+        "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta, "
+        "sciezka_xml, rodzaj_faktury, status_walidacji_xsd) VALUES ('KOR-N8', 'FK/N8', '1112223344', 'Dostawca', "
+        "'1122003017', '2027-03-24', '2027-03-24T10:00:00+00:00', '2027-03-24', '2027-03-24', '-100.00', '-23.00', "
+        "'-123.00', 'EUR', ?, 'KOR', 'ok')",
+        (str(sciezka),),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+@pytest.mark.parametrize(
+    ("kod", "opis"),
+    [
+        ("ksiegi.korekta_waluta_bez_xml", "brakuje pliku XML tej korekty"),
+        ("ksiegi.korekta_waluta_inna_waluta", "faktura pierwotna jest w innej walucie niż korekta"),
+        ("ksiegi.korekta_waluta_bez_oryginalu", "brakuje faktury pierwotnej tej korekty"),
+    ],
+)
+def test_dopasowanie_nazywa_przyczyne_korekty_z_kodu(kod, opis):
+    """Dopasowanie w banku przy braku kwoty w złotych nazywa przyczynę z kodu `KsiegiError`: brak XML korekty, inną
+    walutę oryginału albo brak oryginału. Przed poprawką wszystkie trzy dawały „brakuje faktury pierwotnej tej korekty”,
+    więc asercje na pozostałe dwa opisy padały."""
+    z_ksiegi = BankError("brak kwoty w złotych", kod="bank.mpp_brak_kursu")
+    z_ksiegi.__cause__ = KsiegiError("przyczyna", kod=kod)
+
+    assert dop._przyczyna_braku_kwoty_pln(z_ksiegi) == opis
+
+
+def test_dopasowanie_bez_ksiegi_i_bez_xml_zostaje_przy_kursie():
+    """Brak kursu VAT bez przyczyny z korekty to nadal kurs: przyczyna z kodu nie zmienia zwykłej faktury."""
+    z_kursem = BankError("brak kursu", kod="bank.mpp_brak_kursu")
+    assert dop._przyczyna_braku_kwoty_pln(z_kursem) == "brakuje kursu"
