@@ -1091,6 +1091,46 @@ def test_odnotowanie_wyrownuje_co_w_wczesniejszej_zlozonej_a_odrzucona_vat_uek_n
     assert uslugi_vat_ue.lista_call_off(conn, _OKRES).pozycje == ()
 
 
+def test_zlozenie_przed_koncem_okresu_odmawia_i_nie_zapisuje_wpisu(cfg_i_baza):
+    # VAT-UE za marzec 2026 nie może być złożona 20.03.2026: okres kończy się 31.03. Odmowa przed zapisem wpisu
+    # w `zlozenie` i przed zmianą wiersza informacji. Przed poprawką odnotowanie przechodziło.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _faktura(conn, 1, data="2026-03-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    wynik = uslugi_vat_ue.generuj(
+        cfg, conn, "2026-03", "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=datetime(2026, 4, 5, 8, 0, 0)
+    )
+    przed = conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0]
+
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.odnotuj(
+            conn, kontekst=kontekst_testowy(), okres="2026-03", sha256=wynik.sha256, zlozono="2026-03-20"
+        )
+
+    assert blad.value.kod == "vat_ue.zlozenie_przed_koncem_okresu"
+    assert "2026-03-20" in str(blad.value) and "2026-03-31" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == przed
+    assert conn.execute(
+        "SELECT zlozenie_id FROM vat_ue_informacja WHERE id = ?", (conn.execute("SELECT id FROM vat_ue_informacja").fetchone()[0],)
+    ).fetchone()[0] is None
+
+
+def test_odnotowanie_w_pierwszym_dniu_po_okresie_przechodzi(cfg_i_baza):
+    # Granica: 1.04.2026 to pierwszy dzień po okresie marca, więc odnotowanie idzie normalnie.
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _faktura(conn, 1, data="2026-03-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    wynik = uslugi_vat_ue.generuj(
+        cfg, conn, "2026-03", "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=datetime(2026, 4, 5, 8, 0, 0)
+    )
+
+    zlozenie_id = uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres="2026-03", sha256=wynik.sha256, zlozono="2026-04-01"
+    )
+
+    assert zlozenie_id is not None
+
+
 def test_odnotowanie_bez_kodu_i_bez_zlozonej_odmawia(cfg_i_baza):
     cfg, conn = cfg_i_baza
     with pytest.raises(VatUeError) as bez_zlozonej:
