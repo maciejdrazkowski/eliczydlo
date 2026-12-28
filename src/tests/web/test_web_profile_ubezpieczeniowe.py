@@ -611,6 +611,41 @@ def test_popraw_podstawy_z_potwierdzeniem_korekty_przechodzi_i_wymienia_miesiace
 
 
 @pokrywa_mutacje("popraw_podstawe_okresu")
+def test_pusta_podstawa_bez_zaznaczenia_odmawia_i_nie_kasuje_deklaracji(klient, konto, csrf_sesji, ustawienia):
+    """Puste pole podstawy bez zaznaczenia „Usuń zadeklarowaną podstawę” to odmowa, a zadeklarowana podstawa 5652.00
+    zostaje. Zaznaczenie z wpisaną kwotą też odmawia, bo program nie wybiera, którą wartość zapisać."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia), podstawa_deklarowana="5652.00")
+    okres_id = _id_okresu(ustawienia)
+    dane = {"csrf": csrf_sesji, "okres_id": str(okres_id)}
+    pusta = klient.post(f"{URL}/okres-podstawa", data={**dane, "token_operacji": TOKEN + "pu", "podstawa_deklarowana": ""})
+    assert "komunikat-blad" in pusta.text and "Usuń zadeklarowaną podstawę" in pusta.text, pusta.text
+    dwie = klient.post(
+        f"{URL}/okres-podstawa",
+        data={**dane, "token_operacji": TOKEN + "pd", "podstawa_deklarowana": "6019.80", "usun_podstawe": "1"},
+    )
+    assert "komunikat-blad" in dwie.text, dwie.text
+    assert wiersze(ustawienia, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [("5652.00",)]
+    assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_podstawa") == 0
+
+
+@pokrywa_mutacje("popraw_podstawe_okresu")
+def test_zaznaczone_usuniecie_podstawy_zapisuje_brak_deklaracji(klient, konto, csrf_sesji, ustawienia):
+    """Z zaznaczeniem „Usuń zadeklarowaną podstawę” pusta podstawa kasuje deklarację: kolumna jest pusta (NULL),
+    a dziennik ma jedną zmianę."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia), podstawa_deklarowana="5652.00")
+    okres_id = _id_okresu(ustawienia)
+    odp = klient.post(
+        f"{URL}/okres-podstawa",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "ps", "okres_id": str(okres_id), "podstawa_deklarowana": "", "usun_podstawe": "1"},
+    )
+    assert "Poprawiono podstawę okresu" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [(None,)]
+    assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_podstawa") == 1
+
+
+@pokrywa_mutacje("popraw_podstawe_okresu")
 def test_popraw_podstawe_okresu_zapisuje_kwote_i_odmawia_dla_mzp(klient, konto, csrf_sesji, ustawienia):
     """C067#1: podstawa okresu da się poprawić; dla Małego ZUS Plus odmowa, bo jest na rok."""
     _osoba(klient, csrf_sesji)
