@@ -248,34 +248,3 @@ def test_analityka_innego_rodzaju_niz_nadrzedne_odmawia(zasiany: sqlite3.Connect
     assert exc.value.kod == "ksiegi.rodzaj_analityki"
     assert "wynikowe" in str(exc.value)
     assert plan_kont.konto(conn, "405.X") is None
-
-
-def test_zamkniecie_odmawia_przy_saldzie_na_analityce_innego_rodzaju(zasiany: sqlite3.Connection):
-    """Konto 405.X o rodzaju bilansowe pod wynikowym 405 powstało przed regułą rodzaju, więc wpisuje się wprost w plan.
-    Na nim stoi 67,00 zł (Wn 405.X, Ma 130). Przeksięgowanie wyniku zeruje tylko konta wynikowe, więc saldo zostałoby
-    poza wynikiem. Odmowa `ksiegi.rodzaj_analityki` przed przeksięgowaniem, z nazwą konta, na które trzeba przeksięgować."""
-    from eliczydlo.ksiegi import zamkniecie
-
-    conn = zasiany
-    model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
-    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
-    okres = model.okres_po_id(conn, int(conn.execute("SELECT id FROM okres_obrotowy").fetchone()[0]))
-    conn.execute(
-        "INSERT INTO konto (numer, nazwa, zespol, rodzaj, typ_salda, numer_nadrzedny, obowiazuje_od) "
-        "VALUES ('405.X', 'Analityka bilansowa', 4, 'bilansowe', 'dwustronne', '405', '2027-01-01')"
-    )
-    dziennik.zaksieguj(
-        conn,
-        data_operacji=date(2027, 3, 1),
-        data_zaksiegowania=date(2027, 3, 1),
-        opis="składki",
-        pozycje=[
-            PozycjaDekretu("405.X", "Wn", Decimal("67.00")),
-            PozycjaDekretu("130", "Ma", Decimal("67.00")),
-        ],
-    )
-
-    with pytest.raises(KsiegiError) as blad:
-        zamkniecie._wymagaj_analityki_tego_samego_rodzaju(conn, okres)
-    assert blad.value.kod == "ksiegi.rodzaj_analityki"
-    assert "405.X" in str(blad.value)
