@@ -871,11 +871,12 @@ def skutek_kwoty(
     parametry: Mapping[str, str],
     wczesniej: Mapping[str, Wynik],
 ) -> Wynik:
-    """Skutek kwoty sprawy w podatku i składce na rok sprawy (`podatki.skutek_kwoty`): rok bez kwoty minus rok z kwotą.
+    """Skutek kwoty sprawy w podatku i składce na rok sprawy: rok bez kwoty minus rok z kwotą (`podatki.skutek_kwoty`).
 
     Forma: w spółce cywilnej z odpowiedzi (`forma_z`, `udzial_z`), w pozostałych przypadkach z karty (`forma`) albo
-    z konfiguracji i profilu. Udział wspólnika dzieli kwotę spółki i dochód z księgi. Parametry: `rodzaj` (koszt, przychod),
-    `stawka` albo `stawka_z` (ułamek, dla ryczałtu), `dochod_z` (odpowiedź z dochodem wspólnika albo firmy)."""
+    z konfiguracji i profilu. Udział wspólnika dzieli kwotę spółki i dochód z księgi. Parametry: `rodzaj` (koszt,
+    przychod), `stawka` albo `stawka_z` (ułamek, dla ryczałtu), `dochod_z` (odpowiedź z dochodem wspólnika albo
+    firmy)."""
     if trafienie.kwota is None:
         return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
     rodzaj = parametry["rodzaj"]

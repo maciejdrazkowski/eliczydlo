@@ -140,10 +140,10 @@ def skutek_kwoty(
 ) -> SkutekKwoty:
     """Skutek kwoty w podatku i składce za `rok`: rok bez kwoty minus rok z kwotą.
 
-    `rodzaj` `koszt` odejmuje kwotę od dochodu, `przychod` dodaje ją. Dla CIT `dochod` to podstawa po odliczeniu
-    straty, może być ujemna: obcięcie do zera następuje dopiero po dodaniu kwoty. Ryczałt nie zna dochodu, więc `dochod`
-    może być `None`: koszt nie zmienia podatku, przychód podnosi go o `stawka` razy kwota, skutek jest ujemny, bez składki. Dla skali, liniowego i CIT `dochod`
-    jest wymagany. Brak stawki ryczałtu albo CIT to odmowa, nie zero."""
+    `rodzaj` `koszt` odejmuje kwotę od dochodu, `przychod` dodaje ją. Dla CIT `dochod` to podstawa po odliczeniu straty,
+    może być ujemna: obcięcie do zera następuje dopiero po dodaniu kwoty. Ryczałt nie zna dochodu, więc `dochod` może
+    być `None`: koszt nie zmienia podatku, przychód podnosi go o `stawka` razy kwota, skutek jest ujemny, bez składki.
+    Dla skali, liniowego i CIT `dochod` jest wymagany. Brak stawki ryczałtu albo CIT to odmowa, nie zero."""
     if rodzaj == "koszt":
         zmiana = -kwota
     elif rodzaj == "przychod":
