@@ -102,6 +102,7 @@ class OdmowaZdalnaError(RuntimeError):
 #: nie jest na liście.
 _DANE: tuple[str, ...] = (
     "eliczydlo.bank.dopasowanie:Kandydat",
+    "eliczydlo.bank.dopasowanie:Obowiazek108g",
     "eliczydlo.bank.dopasowanie:WierszDoPrzejrzenia",
     "eliczydlo.core.backup:CelBackupu",
     "eliczydlo.core.backup:WynikProbnegoOdtworzenia",
@@ -232,6 +233,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.bank:WynikZatwierdzeniaPropozycji",
     "eliczydlo.bank.dopasowanie:ParaBezRoznicyKursowej",
     "eliczydlo.bank.dopasowanie:ZaplataBezZnacznikaMpp",
+    "eliczydlo.bank.przelew_zbiorczy:TytulZbiorczy",
     "eliczydlo.uslugi.diagnostyka:PozycjaDiagnostyki",
     "eliczydlo.uslugi.diagnostyka:StanSekretow",
     "eliczydlo.uslugi.diagnostyka:StanSystemu",
@@ -259,6 +261,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.kartoteka:WynikPlanow",
     "eliczydlo.uslugi.kartoteka:WynikZnacznikow",
     "eliczydlo.uslugi.kontrahenci:CofnietaZaplata",
+    "eliczydlo.uslugi.kontrahenci:FakturaDoSprawdzenia",
+    "eliczydlo.uslugi.kontrahenci:PlatnoscDoZaplaty",
     "eliczydlo.uslugi.kursy:WynikUzupelnieniaKursu",
     "eliczydlo.uslugi.kursy:WynikUzupelnieniaKursuSprzedazy",
     "eliczydlo.klienci.polecenia:WynikWznowienia",

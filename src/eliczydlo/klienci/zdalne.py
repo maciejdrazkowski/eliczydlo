@@ -199,7 +199,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_okresow_wspolnika",
         "pobierz_dane_zaliczki",
         "pobierz_decyzje_propozycji_bankowe",
-        "pobierz_do_zaplaty",
         "pobierz_faktura_do_zaplaty",
         "pobierz_dokumenty_lezace",
         "pobierz_dokumenty_powiazane",
@@ -311,6 +310,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
 
 ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
+        # Komunikat MPP i tytuł przelewu biorą P_18A i numer KSeF z XML zakupu, którego kopia laptopa nie niesie.
+        "pobierz_do_zaplaty",
         # Czyta P_16 z XML zakupów, których plików może nie być na laptopie, więc idzie przez serwer.
         "zdania_zakupow_bez_mk_vat",
         "stan_metody_jpk",
