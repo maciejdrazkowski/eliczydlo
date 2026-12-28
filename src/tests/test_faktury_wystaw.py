@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 
 from eliczydlo.core import db, stop_9a
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KsefError, SekretyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
@@ -1359,3 +1360,30 @@ def test_spolka_z_wpisem_pracodawcy_wystawia_bez_potwierdzenia_9a(conn, cfg):
             tryb="offline",
             srodowisko="test",
         )
+
+
+def test_wysylka_online_wewnatrz_cudzej_transakcji_odmawia_przed_pierwszym_zadaniem(conn, cfg):
+    """Zamiar wysyłki trwa tylko wtedy, gdy zatwierdza go zewnętrzna transakcja, a nie savepoint. Wewnątrz cudzej
+    transakcji zabity proces cofnąłby ślad wysłania, więc wystaw odmawia, zanim wyjdzie choćby jedno żądanie POST."""
+    zadania: list[httpx.Request] = []
+
+    def zlicz(request: httpx.Request) -> httpx.Response:
+        zadania.append(request)
+        return _mock_handler(request)
+
+    klient = httpx.Client(transport=httpx.MockTransport(zlicz))
+    with transakcja(conn):
+        with pytest.raises(KsefError) as blad:
+            wystaw.wystaw(
+                cfg,
+                conn,
+                zbuduj_dane=_zbuduj_dane,
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=klient,
+            )
+    assert blad.value.kod == "ksef.wysylka_w_transakcji"
+    assert [r for r in zadania if r.method == "POST"] == []
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
