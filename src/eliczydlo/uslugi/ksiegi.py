@@ -22,6 +22,7 @@ decyduje, jak je pokazać.
 from __future__ import annotations
 
 import calendar
+import re
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -106,6 +107,8 @@ from eliczydlo.uslugi import plan_zmiany
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
+
+_MIESIAC = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 
 __all__ = [
     "AmortyzacjaBilansowa",
@@ -1444,6 +1447,10 @@ def zaksieguj_odpis_amortyzacyjny(
     Dane samochodu (napęd, emisja CO2) muszą być wpisane PRZED odpisem: brak danych odmawia,
     zanim cokolwiek zapisze się w księgach. Gdy nkup z limitu wychodzi większy od zera, wynik niesie ostrzeżenie
     o ręcznych nkup bez numeru dekretu w tym okresie, bo to mogą być te same pieniądze dopisane drugi raz."""
+    if _MIESIAC.fullmatch(miesiac) is None:
+        raise NieprawidloweDaneError(
+            f"Miesiąc {miesiac!r} w formacie RRRR-MM, np. 2027-01.", kod="ksiegi.miesiac_zly_format"
+        )
     zdanie = kpir_srodki_trwale.komunikat_odpisu_przyszlego_miesiaca(miesiac, _dzis().strftime("%Y-%m"))
     if zdanie is not None:
         raise KsiegiError(zdanie, kod="ksiegi.odpis_przyszly_miesiac")
@@ -3826,15 +3833,21 @@ def sprawozdanie_xml(
         )
     data_podpisu = date.fromisoformat(str(podpis[0]))
     nowszy = conn.execute(
-        "SELECT id FROM dekret WHERE okres_id = ? AND status <> 'roboczy' "
-        "AND date(zatwierdzono_ts, 'localtime') > ? "
-        "AND id NOT IN (SELECT dekret_wyniku_id FROM zamkniecie_okresu WHERE dekret_wyniku_id IS NOT NULL) "
-        "ORDER BY id LIMIT 1",
+        "SELECT d.id, d.rodzaj, "
+        f"{ksiegi_model.nr_w_dzienniku_sql('d')} "
+        "FROM dekret AS d WHERE d.okres_id = ? AND d.status <> 'roboczy' "
+        "AND date(d.zatwierdzono_ts, 'localtime') > ? "
+        "AND d.id NOT IN (SELECT dekret_wyniku_id FROM zamkniecie_okresu WHERE dekret_wyniku_id IS NOT NULL) "
+        "ORDER BY d.id LIMIT 1",
         (okres.id, data_podpisu.isoformat()),
     ).fetchone()
     if nowszy is not None:
+        id_dekretu, rodzaj_dekretu, nr = nowszy
+        # Bilans otwarcia nie wchodzi do numeracji dziennika (nr NULL), więc wskazuje się go po ID.
+        opis = "Bilans otwarcia" if rodzaj_dekretu == "bilans_otwarcia" else f"Dekret nr {nr}"
         raise KsiegiError(
-            f"Dekret nr {nowszy[0]} zatwierdzono po dacie podpisu sprawozdania ({data_podpisu.strftime('%d.%m.%Y')}). "
+            f"{opis} (ID {id_dekretu}) zatwierdzono po dacie podpisu sprawozdania "
+            f"({data_podpisu.strftime('%d.%m.%Y')}). "
             "Plik miałby datę sporządzenia starszą niż zapisy, które zawiera. Wpisz podpis ponownie (`ksiegi podpis`).",
             kod="ksiegi.xml_podpis_nieaktualny",
         )
