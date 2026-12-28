@@ -275,6 +275,9 @@ def test_zaplata_po_przyjetym_jpk_pokazuje_strone_z_korekta_takze_przy_powtorce(
     pierwszy = klient.post(_AKCJA_OBNIZENIE, data=dane, follow_redirects=False)
     assert pierwszy.status_code == 200
     assert "w korekcie deklaracji (P_67)" in pierwszy.text
+    # Zakładki miesięcy i kategorii idą pod /skrzynka. Względne `?okres=` na tej stronie szłoby pod trasę POST i dało 405.
+    assert 'href="/skrzynka?okres=' in pierwszy.text
+    assert 'href="?' not in pierwszy.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(1,)]
 
     powtorka = klient.post(_AKCJA_OBNIZENIE, data=dane, follow_redirects=False)
@@ -310,4 +313,6 @@ def test_usuniecie_po_przyjetym_jpk_pokazuje_korekte_i_ponowne_wygenerowanie(kli
     assert usun.status_code == 200
     assert "w korekcie deklaracji (P_67)" in usun.text
     assert "trzeba wygenerować ponownie" in usun.text
+    assert 'href="/skrzynka?okres=' in usun.text
+    assert 'href="?' not in usun.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(0,)]

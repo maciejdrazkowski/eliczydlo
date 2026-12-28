@@ -408,8 +408,10 @@ def _wplata_vat(okres: str, kwota: Decimal) -> uslugi_prognoza.WplataPrognozy:
         # Szacunek większy od wyliczonej: idzie szacunek. Zlecenie „zawsze wyliczona” przeszłoby pierwszy przypadek,
         # a ten by padł.
         (Decimal("2000.00"), Decimal("12000.00"), (Decimal("12000.00"), True)),
+        # Remis: kwota jest ta sama, ale pozycja zostaje oznaczona jako szacunek, a nie pewna wpłata.
+        (Decimal("5000.00"), Decimal("5000.00"), (Decimal("5000.00"), True)),
     ],
-    ids=["wyliczona_wieksza", "szacunek_wiekszy"],
+    ids=["wyliczona_wieksza", "szacunek_wiekszy", "remis"],
 )
 def test_miniony_miesiac_otwarty_bierze_wieksza_z_wyliczonej_i_szacunku(
     tmp_path, conn, monkeypatch, wyliczona, szacunek, oczekiwane

@@ -582,20 +582,36 @@ def test_drugi_zapis_postanowienia_po_sprawdzeniu_nie_nadpisuje_pierwszego(conn,
     assert wniosek.kwota_przekazana is None
 
 
-def test_wniosek_z_data_z_przyszlosci_przyjmuje_postanowienie_z_dzisiejsza_data(conn, cfg, kontekst, monkeypatch):
-    """Wniosek złożony przed poprawką, z literówką w roku (złożenie 2028-01-15), został przyjęty, gdy dzień był 2028-02-01.
-    Dziś jest 2027-03-01. Postanowienie z dzisiejszą datą przechodzi, a wcześniejsze niż dziś odmawia się. Przed poprawką
-    granicą dolną była data złożenia, więc żadne postanowienie nie przechodziło przed 2028-01-15, a wniosek wisiałby do 2028 roku."""
+def test_wniosek_z_data_z_przyszlosci_przyjmuje_postanowienie_do_dzis(conn, cfg, kontekst, monkeypatch):
+    """Wniosek złożony przed poprawką, z literówką w roku (złożenie 2028-01-15), nie ma dolnej granicy z datą złożenia,
+    bo ta leży w przyszłości. Dziś jest 2027-03-01: postanowienie z 2027-02-28 przechodzi, a z 2027-03-02 odmawia się jako
+    z przyszłości. Przed poprawką dolną granicą była data złożenia, więc 2027-02-28 padało na „wcześniejsze niż złożenie”."""
     monkeypatch.setattr(ur, "_dzis", lambda: date(2028, 2, 1))
     wid = _wniosek(conn, cfg, kontekst, data="2028-01-15")
     monkeypatch.setattr(ur, "_dzis", lambda: date(2027, 3, 1))
 
-    with pytest.raises(NieprawidloweDaneError, match="wcześniejsze niż złożenie"):
+    with pytest.raises(NieprawidloweDaneError, match="z przyszłości"):
         ur.zapisz_postanowienie(
-            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-02-28", wynik="odmowa",
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-02", wynik="odmowa",
         )
     ur.zapisz_postanowienie(
-        cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-01", wynik="odmowa",
+        cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-02-28", wynik="odmowa",
+    )
+    [wniosek] = ur.wnioski(conn)
+    assert wniosek.wynik == "odmowa"
+
+
+def test_postanowienie_przed_zlozeniem_normalnego_wniosku_jest_odmawiane(conn, cfg, kontekst):
+    """Wniosek złożony 2027-01-15, dziś 2027-03-01: data złożenia nadal jest dolną granicą. Postanowienie z 2027-01-14
+    odmawia się jako wcześniejsze niż złożenie; z 2027-01-15 przechodzi. Ta granica działa bez zmian po poprawce."""
+    wid = _wniosek(conn, cfg, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError, match="wcześniejsze niż złożenie"):
+        ur.zapisz_postanowienie(
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-01-14", wynik="odmowa",
+        )
+    ur.zapisz_postanowienie(
+        cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-01-15", wynik="odmowa",
     )
     [wniosek] = ur.wnioski(conn)
     assert wniosek.wynik == "odmowa"
