@@ -3260,6 +3260,23 @@ def _wymagaj_nierozliczonego_rozrachunku(
         )
 
 
+def _korekta_bez_dekretu(conn: sqlite3.Connection, *, faktura_id: int) -> int | None:
+    """Korekta sprzedaży tej faktury (korzeń), która jeszcze nie ma własnego czynnego dekretu, albo `None`. Warunek jak
+    w `_BRAK_DEKRETU_SQL`. Roboczej korekty nie bierze się pod uwagę: nikt jej jeszcze nie przypisał do wpłaty."""
+    wiersz = conn.execute(
+        f"""
+        SELECT f.id FROM faktura_sprzedazy AS f
+         WHERE f.koryguje_fakture_id = ?
+           AND f.status IN ('wyslana', 'przyjeta', 'offline')
+           AND {_BRAK_DEKRETU_SQL}
+         ORDER BY f.id
+         LIMIT 1
+        """,  # noqa: S608 — stały fragment SQL, wartości idą przez parametry
+        (faktura_id,),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
+
+
 def _rozrachunek_faktury(
     conn: sqlite3.Connection, *, encja_typ: str, faktura_id: int
 ) -> tuple[int, str] | None:
@@ -3693,6 +3710,22 @@ def domknij_rozrachunki_z_wyciagu(
                     pominiete.append(PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=str(odmowa)))
                 continue
             if pozycja.faktura_sprzedazy_id is not None:
+                # Rozrachunek faktury pierwotnej może się zmienić po zaksięgowaniu korekty, której dekret jeszcze nie ma.
+                # Wpłata czeka więc na dokończenie korekty, zamiast zdejmować dług ze starego rozrachunku.
+                korekta_bez_dekretu = _korekta_bez_dekretu(conn, faktura_id=pozycja.faktura_sprzedazy_id)
+                if korekta_bez_dekretu is not None:
+                    pominiete.append(
+                        PominietaPozycja(
+                            pozycja_id=pozycja.pozycja_id,
+                            powod=(
+                                f"Faktura sprzedaży #{pozycja.faktura_sprzedazy_id} ma korektę #{korekta_bez_dekretu}, "
+                                "która jeszcze nie ma dekretu. Wpłata czeka, bo rozrachunek korekty powstaje dopiero "
+                                "przy zaksięgowaniu. Dokończ księgowanie korekty (`faktury dokoncz-ksiegowanie --faktura "
+                                f"{korekta_bez_dekretu} --termin RRRR-MM-DD`), potem uruchom domknięcie. Dekret NIE POWSTAŁ."
+                            ),
+                        )
+                    )
+                    continue
                 encja_typ = "faktura_sprzedazy"
                 faktura_id = pozycja.faktura_sprzedazy_id
                 wzor: SchematDekretu = ksiegi_dekretacja.schemat("wplata_od_odbiorcy")
