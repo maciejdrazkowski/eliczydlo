@@ -108,6 +108,7 @@ from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import widok as kpir_widok
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.place import kartoteka as place_kartoteka
@@ -1373,7 +1374,59 @@ def _problemy_kontrola(
         problemy.extend(
             _problemy_ksiag(conn, okres, okres_obrotowy_miesiaca(conn, okres))
         )
+    else:
+        problemy.extend(_problemy_odpisow(cfg, conn, okres))
 
+    return problemy
+
+
+def _problemy_odpisow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> list[Problem]:
+    """Krok 3, tor KPiR: odpis z planu za `okres`, który nie wszedł jeszcze do księgi.
+
+    Po zamknięciu miesiąca odpisu nie da się dopisać, więc miesiąc z takim odpisem nie może się zamknąć. Pustą listę daje
+    okres na ryczałcie, okres, za który odpisu już nie da się zaksięgować, i okres po końcu KPiR. Środki o KST
+    nieamortyzowanym odpisu nie mają."""
+    if _forma_ryczalt_okresu(cfg, conn, okres):
+        return []
+    if not kpir_srodki_trwale.da_sie_zaksiegowac_odpis(conn, okres):
+        return []
+    koniec = podatki_cit.koniec_kpir(cfg, conn, ksiega_kpir=cfg.rodzaj_ksiegi == "kpir")
+    if koniec is not None and date.fromisoformat(f"{okres}-01") > koniec:
+        return []
+
+    _, ostatni_dzien = _granice_miesiaca(okres)
+    srodki = conn.execute(
+        "SELECT id, nazwa, kst FROM srodek_trwaly WHERE data_przyjecia <= ? ORDER BY data_przyjecia, id",
+        (ostatni_dzien.isoformat(),),
+    ).fetchall()
+    problemy: list[Problem] = []
+    for srodek_id, nazwa, kst in srodki:
+        if kpir_srodki_trwale.kst_nieamortyzowany(kst):
+            continue
+        for rata in kpir_srodki_trwale.plan_odpisow(conn, srodek_id):
+            if rata.miesiac != okres or rata.zaksiegowany or rata.kwota == 0:
+                continue
+            problemy.append(
+                Problem(
+                    kod="odpis_amortyzacji_niezaksiegowany",
+                    krok=3,
+                    priorytet="Wysoki",
+                    numer_dokumentu=nazwa,
+                    opis=(
+                        f"Środek trwały „{nazwa}” nie ma w księdze odpisu amortyzacji za {okres}: "
+                        f"{formatuj_kwote(rata.kwota)} zł"
+                    ),
+                    etykieta_akcji="Zaksięguj odpis",
+                    cel_nawigacji="Środki trwałe",
+                    blokuje_zamkniecie=True,
+                    blokuje_wysylke=False,
+                    obchodzalna=False,
+                    rozwiazanie=(
+                        f"zaksięguj odpis: `python -m eliczydlo kpir srodek-trwaly odpis --id {srodek_id} "
+                        f"--miesiac {okres}`. Po zamknięciu miesiąca nie da się go dopisać"
+                    ),
+                )
+            )
     return problemy
 
 
