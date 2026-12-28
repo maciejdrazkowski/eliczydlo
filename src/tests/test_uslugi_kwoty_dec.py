@@ -179,8 +179,8 @@ def test_rozliczenie_spolka_cit_nieznany_to_myslnik_i_none(spolka_bez_kartoteki)
 def test_podatki_skladka_platnosci_i_ewidencja_wplat(tmp_path, conn):  # noqa: F811
     oznacz_podmiot(conn)
     oznacz_profil_vat(conn)
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
     cfg = _cfg(tmp_path)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,

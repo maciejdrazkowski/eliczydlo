@@ -1793,8 +1793,10 @@ def przyjete_proby_programu(conn: sqlite3.Connection, okres: str, tabela: str) -
     UPO) albo `przetworzone`, także zamknięte ręcznie z numerem. To jedno źródło przyjęcia dla generatora
     (CelZlozenia 2) i odmowy `jpk.juz_przyjeta`. Najnowsza pierwsza. `tabela` to nazwa z tych
     stałych: `proba_wysylki_jpk` (V7M) albo `proba_wysylki_jpk_v7k` (V7K)."""
-    conn.row_factory = sqlite3.Row
-    return conn.execute(
+    # Kursor, a nie połączenie: `row_factory` na połączeniu zmieniałby odczyty wołającego poza tą funkcją.
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    return kursor.execute(
         f"SELECT id, skrot_pliku, p_51_do_zaplaty, rozpoczeto_ts, sciezka_xml_wysylki FROM {tabela} "
         "WHERE okres = ? AND srodowisko = 'prod' AND zakonczono_ts IS NOT NULL "
         "AND wynik IN ('wyslane', 'przetworzone') ORDER BY id DESC",

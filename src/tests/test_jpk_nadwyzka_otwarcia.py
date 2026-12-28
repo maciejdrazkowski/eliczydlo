@@ -24,7 +24,7 @@ from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture
@@ -256,6 +256,7 @@ def test_wpis_za_luty_ma_pierwszenstwo_przed_szkicem_bez_wysylki(conn):
 
 
 def test_ustaw_nadwyzke_odmawia_gdy_poprzedni_okres_przyjety_z_plikiem(conn, tmp_path):
+    oznacz_podmiot(conn)
     # Styczeń przyjęty z P_62 = 230. Wpis za luty odmawia przed zapisem i nie zostawia wiersza.
     cfg = _CfgStartu(date(2026, 1, 1))
     _deklaracja_v7m(conn, "2026-01", "230")
@@ -270,6 +271,7 @@ def test_ustaw_nadwyzke_odmawia_gdy_poprzedni_okres_przyjety_z_plikiem(conn, tmp
 
 
 def test_kwartalny_ustaw_odmawia_gdy_v7k_za_poprzedni_kwartal_przyjety(conn, tmp_path):
+    oznacz_podmiot(conn)
     # Podatnik kwartalny. V7K za 2027-03 przyjęty z P_62 = 230. Wpis za 2027-06 (500) odmawia i nie zostawia wiersza.
     _profil_czynny_od(conn, date(2026, 1, 1), czestotliwosc="kwartalna")
     cfg = _CfgStartu(date(2026, 1, 1))
@@ -285,6 +287,7 @@ def test_kwartalny_ustaw_odmawia_gdy_v7k_za_poprzedni_kwartal_przyjety(conn, tmp
 
 
 def test_pozniejsza_korekta_poza_programem_wylacza_plik_a_wpis_liczy(conn, tmp_path):
+    oznacz_podmiot(conn)
     # Styczeń przyjęty z P_62 = 230, potem korekta zarejestrowana poza programem (marzec). Plik przestaje liczyć się
     # w P_39 i w odmowie, więc wpis za luty (500) przechodzi.
     cfg = _CfgStartu(date(2026, 1, 1))
