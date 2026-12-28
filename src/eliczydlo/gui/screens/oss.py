@@ -768,6 +768,7 @@ class EkranOss(QWidget):
             _POL_IOSS_ZESTAWIENIE_USUN,
             polecenia.usun_zestawienie_ioss,
             id_wpisu=self._usuwany_ioss_id,
+            pokazany_opis=opis,
             opis="Usunięcie wpisu zestawienia IOSS",
         )
 

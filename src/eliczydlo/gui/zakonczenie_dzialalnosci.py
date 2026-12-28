@@ -260,7 +260,7 @@ class SekcjaZakonczenia(QGroupBox):
         pusty = dialog.spis_pusty()
         self._spis_w_toku = (wiersze, pusty)
         try:
-            sumy = _sumy_spisu_tekst(wiersze)
+            sumy = _sumy_spisu_tekst(wiersze, pusty)
         except NieprawidloweDaneError as blad:
             pokaz_blad_domenowy(self, blad)
             return
@@ -517,7 +517,7 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         pusty = dialog.spis_pusty()
         self._spis_w_toku = (wiersze, pusty)
         try:
-            sumy = _sumy_spisu_tekst(wiersze)
+            sumy = _sumy_spisu_tekst(wiersze, pusty)
         except NieprawidloweDaneError as blad:
             pokaz_blad_domenowy(self, blad)
             return
@@ -610,9 +610,9 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         pokaz_blad_domenowy(self, wyjatek)
 
 
-def _sumy_spisu_tekst(wiersze: tuple[str, ...]) -> str:
-    """Wartość i VAT spisu z usługi, zanim pytanie je pokaże. Odmowa pozycji idzie wyjątkiem do wołającego."""
-    wartosc, podatek_vat = polecenia.sumy_spisu_zakonczenia(wiersze)
+def _sumy_spisu_tekst(wiersze: tuple[str, ...], spis_pusty: bool) -> str:
+    """Wartość i VAT spisu z usługi, zanim pytanie je pokaże. Odmowa idzie wyjątkiem do wołającego."""
+    wartość, podatek_vat = polecenia.sumy_spisu_zakonczenia(wiersze, spis_pusty=spis_pusty)
     return f"wartość {formatuj_kwote(wartosc)} zł, podatek należny VAT {formatuj_kwote(podatek_vat)} zł"
 
 

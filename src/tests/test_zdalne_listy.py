@@ -337,6 +337,7 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_wykaz_przeksztalcenia",
         "zestawienie_estonski",
         "oswiadczenia_estonski",
+        "ostatni_okres_oswiadczen_estonski",
         # Stan zakończenia czyta datę z configu serwera, tak jak dane firmy.
         "pobierz_stan_zakonczenia",
         "pobierz_podmioty_rejestru",

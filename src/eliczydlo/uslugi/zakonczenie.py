@@ -320,9 +320,22 @@ def _sumy_z_pozycji(pozycje: tuple[kpir_model.PozycjaRemanentu, ...]) -> tuple[D
     return wartosc, podatek_vat
 
 
-def sumy_spisu(wiersze: tuple[str, ...]) -> tuple[Decimal, Decimal]:
+def _sprawdz_zawartosc_spisu(wiersze: tuple[str, ...], spis_pusty: bool) -> None:
+    """Pozycje albo jawna zgoda na spis pusty, nigdy oba naraz i nigdy brak obu. Ta sama kontrola idzie przy zapisie
+    i przy podglądzie, więc okno i strona nie pokazują spisu, którego zapis by odrzucił."""
+    if bool(wiersze) == spis_pusty:
+        raise NieprawidloweDaneError(
+            "Podaj pozycje spisu albo zaznacz spis bez towarów. Pozycje i zaznaczenie spisu pustego "
+            "nie idą razem, a brak obu to pomyłka, nie spis.",
+            kod="zakonczenie.spis_bez_pozycji_ani_zgody",
+        )
+
+
+def sumy_spisu(wiersze: tuple[str, ...], *, spis_pusty: bool) -> tuple[Decimal, Decimal]:
     """Wartość spisu do remanentu i podatek należny VAT z pozycji, tak jak liczy je zapis spisu. Czysty odczyt:
-    niczego nie zapisuje, a odmowa pozycji (zły format, ilość nieliczbowa) jest ta sama co przy zapisie."""
+    niczego nie zapisuje. Odmowa jest ta sama co przy zapisie: brak pozycji bez zgody na spis pusty, pozycje razem
+    z taką zgodą, zły format pozycji albo ilość nieliczbowa."""
+    _sprawdz_zawartosc_spisu(wiersze, spis_pusty)
     return _sumy_z_pozycji(pozycje_spisu_z_wierszy(wiersze))
 
 
@@ -343,12 +356,7 @@ def zapisz_spis_na_dzien(
     # Spis z natury na dzień zakończenia ma każdy podmiot prowadzący KPiR (także spółka cywilna, art. 14 ust. 5
     # ustawy o VAT), a PIT od niego płaci JDG albo wspólnicy. Dlatego brama księgi, nie bramka JDG.
     wymagaj_ksiege_podatkowej(cfg)
-    if bool(wiersze) == spis_pusty:
-        raise NieprawidloweDaneError(
-            "Podaj pozycje spisu albo zaznacz spis bez towarów. Pozycje i zaznaczenie spisu pustego "
-            "nie idą razem, a brak obu to pomyłka, nie spis.",
-            kod="zakonczenie.spis_bez_pozycji_ani_zgody",
-        )
+    _sprawdz_zawartosc_spisu(wiersze, spis_pusty)
     pozycje = pozycje_spisu_z_wierszy(wiersze)
     wartosc, podatek_vat = _sumy_z_pozycji(pozycje)
     wynik = uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(

@@ -859,7 +859,7 @@ class EkranRyczalt(QWidget):
         if not potwierdz_nieodwracalne(
             self,
             f"Skorygować wpis nr {nr}?",
-            podtytul="Korekta to nowy wiersz z kwotą ujemną. Wpis pierwotny zostaje bez zmian i nie da się go cofnąć.",
+            podtytul="Korekta to nowy wiersz z kwotą ujemną. Wpis pierwotny zostaje bez zmian, a korekty nie da się cofnąć.",
             skutki=(
                 f"Wpis nr {nr}: data uzyskania {wpis.data_uzyskania.isoformat()}, dowód {wpis.numer_dowodu}, "
                 f"kwota {formatuj_kwote(wpis.kwota)} zł, stawka {wpis.stawka_procent} %. "

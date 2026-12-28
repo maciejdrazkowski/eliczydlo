@@ -698,7 +698,7 @@ def _podglad_spisu(request: Request, rodzaj: str, pozycje: str, spis_pusty: str)
     wiersze = tuple(linia.strip() for linia in pozycje.splitlines() if linia.strip())
     with otworz(request, EKRAN) as kon:
         try:
-            wartosc, podatek_vat = polecenia.sumy_spisu_zakonczenia(wiersze)
+            wartosc, podatek_vat = polecenia.sumy_spisu_zakonczenia(wiersze, spis_pusty=bool(spis_pusty))
         except NieprawidloweDaneError as blad:
             wynik = {"rodzaj": "blad", "tytul": spis["naglowek"], "tekst": str(blad), "powtorka": ""}
             widok = _widok(

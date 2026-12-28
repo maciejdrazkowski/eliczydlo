@@ -14,7 +14,7 @@
 <section aria-labelledby="naglowek-warunki">
   <div class="karta-naglowek"><h2 id="naglowek-warunki">1. Warunki wejścia w ryczałt</h2></div>
   {% call formularz("/estonski/oswiadczenia", "wynik-estonski-oswiadczenia", tokeny.oswiadczenia, "Zapisz odpowiedzi") %}
-    {{ pole("od", "Początek pierwszego roku w ryczałcie (RRRR-MM-DD)", rok ~ "-01-01", podpowiedz="2027-01-01", prefiks="oswiadczenia-") }}
+    {{ pole("od", "Początek pierwszego roku w ryczałcie (RRRR-MM-DD)", od, podpowiedz="2027-01-01", prefiks="oswiadczenia-") }}
     <p>Zaznacz warunki spełnione. Niezaznaczony warunek to odpowiedź „nie” i blokuje zawiadomienie.</p>
     {% for kod, tekst, podstawa in warunki %}
     <p class="pole"><label><input type="checkbox" name="{{ kod }}" value="tak"{% if odpowiedzi.get(kod) %} checked{% endif %}> {{ tekst }} <small>({{ podstawa }})</small></label></p>

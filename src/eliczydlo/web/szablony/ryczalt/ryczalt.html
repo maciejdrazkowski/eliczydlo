@@ -48,7 +48,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-korekta">Skoryguj wpis</h2></div>
   <p class="przytlumiony">Korekta to osobny wiersz z kwotą ujemną, wskazujący wpis z kolumny „Nr”. Wpis pierwotny nie zmienia się. Suma korekt nie może przekroczyć kwoty wpisu, a korekty korekty nie ma.</p>
   {% if wynik_korekty %}{{ komunikat("blad" if wynik_korekty.blad else "ok", wynik_korekty.tekst) }}{% if wynik_korekty.powtorka and not wynik_korekty.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
-  <form method="post" action="/ryczalt/korekta">
+  <form method="post" action="/ryczalt/korekta?rok={{ rok_napis }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_korekta }}">
     <label for="korekta-nr">Wpis korygowany (wybierz z ewidencji roku)</label>

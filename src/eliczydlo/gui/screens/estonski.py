@@ -155,6 +155,8 @@ class EkranEstonski(QWidget):
         self._ostrzezenia: tuple[str, ...] = ()
         # Początek okresu, dla którego odpowiedzi już wczytano: zmiana roku albo daty wczytuje je ponownie.
         self._wczytane_od: date | None = None
+        # Zaznaczenie kliknięte od ostatniego wczytania: odczyt nie nadpisuje wtedy pól, bo wygrałby stary stan.
+        self._klikniete_od_wczytania = False
         self._etykieta_cit8e.setWordWrap(True)
         self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik XML CIT-8E")
 
@@ -219,6 +221,8 @@ class EkranEstonski(QWidget):
         self._przycisk_cit8e.clicked.connect(self._cit8e)
         self._rok.valueChanged.connect(self._zmieniono_rok)
         self._od_warunki.editingFinished.connect(self._wczytaj_odpowiedzi)
+        for pole in self._warunki.values():
+            pole.clicked.connect(self._zaznaczono_warunek)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
@@ -373,6 +377,9 @@ class EkranEstonski(QWidget):
             self._pokaz_odpowiedzi(wynik)  # type: ignore[arg-type]
             return
         self._zaslona.ukryj()
+        if id_polecenia == _POL_WARUNKI:
+            # Po udanym zapisie pola zgadzają się z bazą, więc kolejny odczyt może je ustawić.
+            self._klikniete_od_wczytania = False
         if id_polecenia == _POL_STAN:
             self._pokaz_stan(wynik)
             return
@@ -414,7 +421,14 @@ class EkranEstonski(QWidget):
             podstawa_id=pozycja, opis=f"Usunięcie pozycji ryczałtu {pozycja}",
         )
 
+    def _zaznaczono_warunek(self) -> None:
+        self._klikniete_od_wczytania = True
+
     def _pokaz_odpowiedzi(self, odpowiedzi: dict[str, bool]) -> None:
+        # Zaznaczenia kliknięte po wczytaniu zostają: odczyt nie nadpisuje ich, dopóki nie ma zapisu, zmiany roku
+        # ani firmy.
+        if self._klikniete_od_wczytania:
+            return
         # Brak odpowiedzi na warunek to pole niezaznaczone, tak jak „nie” w zapisie.
         for kod, pole in self._warunki.items():
             pole.setChecked(bool(odpowiedzi.get(kod, False)))
@@ -470,6 +484,8 @@ class EkranEstonski(QWidget):
     def _zmieniono_rok(self, _wartosc: int) -> None:
         # Ostrzeżenie pozycji z innego roku zysku nie dotyczy zestawienia, które właśnie się pokazuje.
         self._ostrzezenia = ()
+        # Odpowiedzi nowego roku wczytują się od nowa, więc zaznaczenia z poprzedniego roku nie zostają.
+        self._klikniete_od_wczytania = False
         # Daty „od” idą za rokiem: warunki i ZAW-RD zawsze zaczynają się od 1 stycznia wybranego roku.
         poczatek = f"{self._rok.value()}-01-01"
         self._od_warunki.setText(poczatek)
@@ -479,6 +495,7 @@ class EkranEstonski(QWidget):
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._ostrzezenia = ()
         self._wczytane_od = None
+        self._klikniete_od_wczytania = False
         self._wynik.setPlainText("")
         for pole in self._warunki.values():
             pole.setChecked(False)

@@ -172,11 +172,10 @@
     <label for="ioss-zest-kurs">Kurs zł za euro (tylko PLN, kurs EBC z ostatniego dnia miesiąca)</label>
     <input type="text" id="ioss-zest-kurs" name="kurs" inputmode="decimal">
   {% endcall %}
-  {% call formularz("/oss/ioss-zestawienie-usun", "wynik-oss-ioss-zestawienie-usun", token_ioss_usun, "Usuń wpis") %}
+  {% call formularz("/oss/ioss-zestawienie-usun/podglad", "wynik-oss-ioss-zestawienie-usun", token_ioss_usun, "Pokaż wpis do usunięcia") %}
     <label for="ioss-usun-id">Numer wpisu z listy</label>
     <input type="text" id="ioss-usun-id" name="id_wpisu" inputmode="numeric" required>
-    <label for="ioss-usun-potwierdzenie">Aby potwierdzić, wpisz napis <code>USUŃ WPIS IOSS &lt;numer wpisu&gt;</code> z tym samym numerem, co pole wyżej; kraj i kwotę wpisu widać w wykazie wpisów miesiąca</label>
-    <input type="text" id="ioss-usun-potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="podtytul">Najpierw zobaczysz okres, kraj, stawkę i kwotę wpisu. Usunięcie wymaga potem frazy z tym numerem.</p>
   {% endcall %}
   {% call formularz("/oss/ioss-brak-sprzedazy", "wynik-oss-ioss-brak-sprzedazy", token_ioss_brak, "Potwierdź brak sprzedaży w miesiącu") %}
     <label for="ioss-brak-rok">Rok (RRRR)</label>

@@ -57,12 +57,18 @@ def estonski(request: Request, rok: str = "") -> Response:
         zestawienie = polecenia.zestawienie_estonski(
             kon.cfg, kon.conn, rok=rok_wybrany, kontekst=kon.kontekst("strona: zestawienie estoński CIT")
         )
-        # Odpowiedzi za 1 stycznia wybranego roku, tak jak pole „od” na stronie; bez zapisu to „nie”.
+        # Pole „od” idzie za ostatnim zapisanym okresem roku, żeby jego odpowiedzi wróciły na stronę; gdy nic nie
+        # zapisano, to 1 stycznia. Bez zapisu odpowiedź to „nie”.
+        ostatni = polecenia.ostatni_okres_oswiadczen_estonski(
+            kon.cfg, kon.conn, rok=rok_wybrany, kontekst=kon.kontekst("strona: estoński, okres odpowiedzi")
+        )
+        okres_od = ostatni or date(rok_wybrany, 1, 1)
         odpowiedzi = polecenia.oswiadczenia_estonski(
-            kon.cfg, kon.conn, okres_od=date(rok_wybrany, 1, 1), kontekst=kon.kontekst("strona: estoński, odpowiedzi")
+            kon.cfg, kon.conn, okres_od=okres_od, kontekst=kon.kontekst("strona: estoński, odpowiedzi")
         )
         widok = {
             "rok": rok_wybrany,
+            "od": okres_od.isoformat(),
             "warunki": [(o.kod, o.tekst, o.podstawa) for o in podatki_estonski.OSWIADCZENIA],
             "odpowiedzi": odpowiedzi,
             "statusy": list(podatki_estonski.ETYKIETY_STATUSU.items()),

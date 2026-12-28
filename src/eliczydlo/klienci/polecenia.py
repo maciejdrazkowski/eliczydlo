@@ -8836,6 +8836,14 @@ def oswiadczenia_estonski(
     return uslugi_estonski.oswiadczenia(conn, okres_od=okres_od)
 
 
+def ostatni_okres_oswiadczen_estonski(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
+) -> date | None:
+    """Ostatni początek okresu w roku z zapisanymi odpowiedziami: strona podstawia go w pole „od”, a brak to `None`."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.ostatni_okres_oswiadczen(conn, rok=rok)
+
+
 def zapisz_status_roku_estonski(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -9890,10 +9898,10 @@ def zapisz_zakonczenie_dzialalnosci(
     return uslugi_zakonczenie.zapisz_zakonczenie(cfg, conn, data_zakonczenia, kontekst=kontekst)
 
 
-def sumy_spisu_zakonczenia(wiersze: tuple[str, ...]) -> tuple[Decimal, Decimal]:
+def sumy_spisu_zakonczenia(wiersze: tuple[str, ...], *, spis_pusty: bool) -> tuple[Decimal, Decimal]:
     """Wartość i VAT spisu z natury przed zapisem: pytanie w oknie i podgląd na stronie pokazują to, co zapisze usługa.
-    Czysty odczyt z samych wierszy, bez bazy."""
-    return uslugi_zakonczenie.sumy_spisu(wiersze)
+    Czysty odczyt z wierszy i zgody na spis pusty, bez bazy; odmowa jest ta sama co przy zapisie."""
+    return uslugi_zakonczenie.sumy_spisu(wiersze, spis_pusty=spis_pusty)
 
 
 def zapisz_spis_zakonczenia(
@@ -14430,10 +14438,11 @@ def zapisz_zestawienie_ioss(
 
 
 def usun_zestawienie_ioss(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_wpisu: int, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_wpisu: int, pokazany_opis: str, kontekst: Kontekst
 ) -> None:
-    """Usunięcie wpisu zestawienia IOSS. Ta sama funkcja co `oss ioss-zestawienie-usun`."""
-    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst, id_wpisu=id_wpisu)
+    """Usunięcie wpisu zestawienia IOSS. Ta sama funkcja co `oss ioss-zestawienie-usun`. `pokazany_opis` to opis, który
+    użytkownik widział przed zgodą; usługa odmawia, gdy wpis się od niego różni."""
+    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst, id_wpisu=id_wpisu, pokazany_opis=pokazany_opis)
 
 
 def opis_wpisu_zestawienia_ioss(
