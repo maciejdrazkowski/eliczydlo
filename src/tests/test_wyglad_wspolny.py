@@ -89,3 +89,11 @@ def test_jasny_bursztyn_nie_przechodzi_progu_ostrzezenia() -> None:
     """Dowód, że próg działa: #D97706 to kolor wypełnienia, nie tekstu,
     i jako tekst na tle ostrzeżenia nie spełnia 4,5:1."""
     assert _kontrast("#D97706", styl.OSTRZEZENIE_TLO) < 4.5
+
+
+def test_opis_terminu_pokazuje_dopiski_w_kolejnych_liniach() -> None:
+    """Opis terminu dopisuje zależne od stanu zdanie po znaku nowej linii (uwaga do JPK, komunikat o pozycji bez rodzaju).
+    Strona ma je pokazać w kolejnej linii, a nie zwinąć do spacji. Bez `white-space: pre-line` zdania sklejają się w jedno."""
+    for selektor in (".termin-opis", ".kafelek .podpis-maly"):
+        bloki = re.findall(re.escape(selektor) + r"\s*\{([^}]*)\}", _CSS)
+        assert any("white-space: pre-line" in blok for blok in bloki), selektor

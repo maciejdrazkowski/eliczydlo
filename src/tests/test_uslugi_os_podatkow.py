@@ -1578,3 +1578,29 @@ def test_status_vat_czytany_na_dzien_odczytu_nie_na_1_grudnia(tmp_path, conn):
 
     assert wiosna.status == os_podatkow.STATUS_PRZED_PROGIEM
     assert jesien.status == os_podatkow.STATUS_NIE_DOTYCZY
+
+
+def test_wydruk_osi_wcina_kolejne_linie_opisu_terminu() -> None:
+    """Termin z dopiskiem po nowej linii (np. „Zeznanie złożone”) ma w wydruku osi wcięcie, tak jak w konsoli CLI.
+    Bez wcięcia dopisek zaczyna się w kolumnie 0 i wygląda jak kolejny nagłówek sekcji. Termin przesunięty z dnia
+    wolnego dostaje „(ustawowo …)” przy pierwszej linii, a nie na końcu dopisku."""
+    from datetime import date as data_
+
+    from eliczydlo.terminarz.model import Termin
+
+    terminy = (
+        Termin(data=data_(2027, 4, 30), opis="Zaliczka za 2026\nZeznanie złożone", data_ustawowa=data_(2027, 4, 30)),
+        Termin(data=data_(2027, 5, 3), opis="CIT-8 za 2026\nSprawdź dane", data_ustawowa=data_(2027, 5, 1)),
+    )
+    dane = os_podatkow.DaneOsiPodatkow(
+        rok=2026,
+        na_dzien=data_(2027, 1, 10),
+        forma_opodatkowania="skala",
+        miesiace_zamkniete=0,
+        pozycje=(),
+        terminy=terminy,
+        zalozenie_tempa="zalozenie",
+    )
+    tekst = os_podatkow.formatuj(dane)
+    assert "  2027-04-30  Zaliczka za 2026\n                Zeznanie złożone" in tekst
+    assert "  2027-05-03  CIT-8 za 2026 (ustawowo 2027-05-01)\n                Sprawdź dane" in tekst
