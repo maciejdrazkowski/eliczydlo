@@ -40,7 +40,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -730,13 +730,20 @@ def ustaw_odliczenie(
             data_zaplaty=nowa_zaplata,
             polecenie_zmiany=polecenie,
         )
-        uwaga = zdanie_korekty + _zdanie_o_zlozonym_jpk(conn, przed_kwoty, _kwoty_zakupu_importu(conn, faktura_zakupu_id))
+        po_kwoty = _kwoty_zakupu_importu(conn, faktura_zakupu_id)
+        uwaga = zdanie_korekty + _zdanie_o_zlozonym_jpk(conn, przed_kwoty, po_kwoty)
         if nowa_zaplata is not None and wiersz is not None and wiersz[0] is not None:
             uwaga += _zdanie_o_wyprzedzeniu(conn, date.fromisoformat(wiersz[0]), prawo, nowa_zaplata)
-    if rok_korekty is not None:
-        # Korekta idzie do KPiR, więc plik KPiR roku korekty odwieża się po zatwierdzeniu, jak po każdym zapisie księgi.
-        with operacja(conn, kontekst):
-            eksportuj_po_zmianie(cfg, conn, rok_korekty)
+        # Zmiana przepisuje wiersz rejestru VAT w okresie importu, a korekta KPiR idzie do roku korekty. Każdy z tych lat
+        # ma własny plik CSV, więc odświeża się oba, po zatwierdzeniu, a nie w trakcie transakcji.
+        if zmiana or przed_kwoty != po_kwoty or rok_korekty is not None:
+            lata: set[int] = set()
+            if po_kwoty is not None:
+                lata.add(int(str(po_kwoty[0])[:4]))
+            if rok_korekty is not None:
+                lata.add(rok_korekty)
+            for rok_do_eksportu in sorted(lata):
+                po_zatwierdzeniu(conn, lambda r=rok_do_eksportu: eksportuj_po_zmianie(cfg, conn, r))
     return uwaga
 
 
