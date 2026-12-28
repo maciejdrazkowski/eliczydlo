@@ -1414,7 +1414,7 @@ class EkranCit(QWidget):
             self._watek, _POL_OKRESY_WPLATY_CIT, polecenia.okresy_zaliczki_cit_miesiaca, miesiac
         )
 
-    def _pokaz_okresy_wplaty_cit(self, okresy) -> None:
+    def _pokaz_okresy_wplaty_cit(self, okresy: tuple[WierszOkresuObrotowego, ...]) -> None:
         self._pole_okres_obrotowy_wplaty_cit.clear()
         self._pole_okres_obrotowy_wplaty_cit.addItem("— bez wskazania —", None)
         for okres in okresy:
@@ -1643,8 +1643,8 @@ class EkranCit(QWidget):
             self._pokaz_okresy(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZALICZKI_BEZ_OKRESU:
             self._pokaz_zaliczki_bez_okresu(wynik)  # type: ignore[arg-type]
-        elif id_polecenia == _POL_OKRESY_WPLATY_CIT:
-            self._pokaz_okresy_wplaty_cit(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_OKRESY_WPLATY_CIT and isinstance(wynik, tuple):
+            self._pokaz_okresy_wplaty_cit(wynik)
         elif id_polecenia == _POL_ZAPIS_WPLATY_CIT:
             self._zaslona.ukryj()
             self._pole_kwota_wplaty_cit.clear()
