@@ -140,6 +140,19 @@ def _opis_vat(
     )
 
 
+def _zdanie_o_zlozonym_okresie_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
+    """Zakup wpisany w okresie ze złożonym JPK (albo wysłanym bez wyniku) nie jest odmawiany: obowiązku nie da się przesunąć,
+    więc program mówi tylko, że wpis dotrze do pliku dopiero korektą. Zdanie o korekcie jest to samo co przy nabyciach
+    (`rejestr_vat.nabycie.zdanie_o_korekcie_jpk`), więc `jpk wyslij` pojawia się tylko przy wysyłce z programu."""
+    if not rv_model.jpk_blokuje_wiersz(conn, okres):
+        return ""
+    return (
+        f" JPK za {okres} jest już złożony albo wysłany: wpis dotrze do pliku dopiero korektą ewidencji "
+        "w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). "
+        + rv_nabycie.zdanie_o_korekcie_jpk(okres, wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg))
+    )
+
+
 def _nieczynny_na(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> bool:
     """Podatnik nieczynny w VAT (zwolniony albo niezarejestrowany) na dzień obowiązku. Status to ta sama funkcja
     co przy art. 17 i w rejestrze VAT: profil, a gdy go nie ma, zapasowy status z config.toml. `nieustalony` to
@@ -866,7 +879,7 @@ def _dodaj_towar_art17(
         podatek_import_pln=zakup.podatek_pln,
         eksport=eksport,
         opis_kosztu=opis_kosztu_zakupu(ksiegowanie),
-        opis_vat=_opis_vat_art17(zakup),
+        opis_vat=_opis_vat_art17(zakup) + _zdanie_o_zlozonym_okresie_zakupu(cfg, conn, zakup.data_obowiazku.strftime("%Y-%m")),
     )
 
 
@@ -1128,7 +1141,8 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         podatek_import_pln=zakup.podatek_import_pln,
         eksport=eksport,
         opis_kosztu=opis_kosztu_zakupu(ksiegowanie),
-        opis_vat=_opis_vat(zakup, pola_jpk, zakup.podatek_import_pln, nieczynny=nieczynny),
+        opis_vat=_opis_vat(zakup, pola_jpk, zakup.podatek_import_pln, nieczynny=nieczynny)
+        + ("" if nieczynny else _zdanie_o_zlozonym_okresie_zakupu(cfg, conn, zakup.data_obowiazku.strftime("%Y-%m"))),
         vat_9m_pln=vat_9m,
         termin_vat_9m=_termin_vat_9m(zakup.data_obowiazku) if vat_9m is not None else None,
     )
