@@ -495,6 +495,22 @@ def test_rozwiazanie_zaliczki_w_koszcie_zalezy_od_rodzaju_i_waluty(spolka):
     assert "w walucie obcej" in tekst_eur
 
 
+def test_zaliczka_w_walucie_obcej_bez_dekretu_nie_podaje_konta_zaliczek(spolka):
+    """Niezaksięgowana zaliczka w walucie obcej: program jej nie zadekretuje (`ksiegi.zaliczka_waluta_obca_nieobslugiwana`),
+    więc rozwiązanie nie podaje polecenia z `--konto-zaliczek`, tylko mówi, że zaksięgowanie jest poza programem."""
+    cfg, conn = spolka.cfg, spolka.conn
+    _pobierz_zaliczki(cfg)
+    zal_id = _id_faktury(conn, _KSEF_ZAL)
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (zal_id,))
+    conn.commit()
+
+    problem = _problem(cfg, conn, "2026-10", "ZAL/2026/10", "zakup_niezaksiegowany")
+
+    assert problem is not None
+    assert "--konto-zaliczek" not in problem.rozwiazanie
+    assert "zaliczka_waluta_obca_nieobslugiwana" in problem.rozwiazanie
+
+
 def test_podsumowanie_pobrania_pokazuje_fakture_nieznanego_rodzaju():
     """Ekran i strona pokazują fakturę o nieznanym rodzaju osobno od konfliktów rejestru, z numerem KSeF i powodem."""
     opis = "1111111111-N1: KSeF podał nieznany rodzaj faktury 'Nowy'; faktura nie trafiła do bazy."
