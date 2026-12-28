@@ -2080,8 +2080,13 @@ def _opis_dokonczenia(wynik: Any) -> str:
     if wynik.rejestr_vat_id is not None:
         czesci.append(f"rejestr VAT id={wynik.rejestr_vat_id}")
     niedokonczone = getattr(wynik, "nie_dokonczono", None)
-    brakuje = wynik.faktura.brak_kpir or wynik.faktura.brak_rejestru_vat
-    if niedokonczone and brakuje:
+    # Brak to to, czego nie było przed wywołaniem (`faktura` to stan sprzed niego) i czego wywołanie nie zapisało.
+    # Wpis KPiR albo dekret liczą się osobno od rejestru VAT: JDG ma wpis, spółka dekret.
+    brak_wpisu = wynik.faktura.brak_kpir and getattr(wynik, "kpir_wpis_id", None) is None and getattr(
+        wynik, "dekret_id", None
+    ) is None
+    brak_rejestru = wynik.faktura.brak_rejestru_vat and wynik.rejestr_vat_id is None
+    if niedokonczone and (brak_wpisu or brak_rejestru):
         # Zdanie mówi o niedomknięciu tylko wtedy, gdy czegoś brakuje. Ponowienie samego PDF-u albo eksportu ma
         # już wpis i rejestr, więc idzie ścieżką sukcesu z uwagą poniżej.
         tekst = "Księgowanie NIE jest domknięte." + (f" Zapisano: {', '.join(czesci)}." if czesci else "")
