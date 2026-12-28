@@ -29,6 +29,7 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.uslugi.wejscie import operacja
@@ -237,6 +238,13 @@ def dodaj(
             kod="decyzja.rodzaj",
         )
     _sprawdz_okres(zobowiazanie, okres)
+    if zobowiazanie == "zaliczka-cit" and ksiegi_model.okres_dla_daty(conn, date(int(okres[:4]), int(okres[5:7]), 1)) is None:
+        # Bez okresu obrotowego nie wiadomo, do kiedy liczyć odsetki od rat (CIT-8 z końca okresu). Zgadywać nie wolno.
+        raise NieprawidloweDaneError(
+            f"Miesiąc {okres} nie należy do żadnego okresu obrotowego, więc nie wiadomo, do kiedy liczyć odsetki "
+            "od rat zaliczki CIT.\nCO ZROBIĆ: otwórz okres obejmujący ten miesiąc (`ksiegi okres`), potem wpisz decyzję.",
+            kod="decyzja.okres_bez_okresu",
+        )
     data_dok = _data(data_decyzji, "data decyzji")
     data_dor = None if not doreczono else _data(doreczono, "data doręczenia")
     kwota_dok = _kwota(kwota, "kwota dokumentu")
