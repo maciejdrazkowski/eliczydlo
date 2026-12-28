@@ -168,6 +168,29 @@ def test_odpis_za_przyszly_miesiac_odmawia_przed_zapisem(spolka: Path, capsys, m
         conn.close()
 
 
+@pytest.mark.parametrize("miesiac", ["2026-13", "2027/03"])
+def test_odpis_z_miesiacem_spoza_rrrr_mm_odmawia_z_powodem_formatu(spolka: Path, capsys, monkeypatch, miesiac: str) -> None:
+    """Ręcznie: zegar 15.03.2027. Przy porównaniu napisów `2026-13` wypada przed bieżącym miesiącem, a `2027/03` za nim,
+    więc bez sprawdzenia formatu odmowa mówiłaby o miesiącu przyszłym albo wcale. Odmowa ma wskazać format i nic nie zapisać."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 3, 15))
+    srodek_id = _srodek(spolka)
+    capsys.readouterr()
+
+    assert main([
+        "--config", str(spolka), "ksiegi", "amortyzacja", "ksieguj",
+        "--srodek", str(srodek_id), "--miesiac", miesiac,
+    ]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == f"BŁĄD: Miesiąc {miesiac!r} w formacie RRRR-MM, np. 2027-01.\n"
+
+    conn = db.polacz(spolka.parent / "dane" / "eliczydlo.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
 def test_odpis_bez_stawki_bilansowej_zatrzymuje_polecenie(spolka: Path, capsys) -> None:
     """Skrypt księgujący odpisy co miesiąc musi się o brak stawki
     ZATRZYMAĆ, a nie policzyć go za sukces.

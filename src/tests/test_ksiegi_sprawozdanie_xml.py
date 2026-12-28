@@ -18,6 +18,7 @@ from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneErr
 from eliczydlo.core import db
 from eliczydlo.core.config import wczytaj
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi.sprawozdanie import DaneProgow
 from eliczydlo.ksiegi.sprawozdanie_xml import NS_MALA
@@ -157,7 +158,7 @@ def _podpis(conn, kontekst, okres_id: int) -> None:
         kontekst=kontekst,
         okres_id=okres_id,
         podpisal="Testowy Prezes",
-        data_podpisu=date(2028, 3, 15),
+        data_podpisu=date(2099, 3, 15),
         zarzad_jednoosobowy=True,
     )
 
@@ -664,8 +665,9 @@ def test_xml_p8_tak_gdy_rok_poprzedni_ponad_dwa_progi_badania(tmp_path: Path) ->
 
 
 def test_dekret_zatwierdzony_po_podpisie_odmawia_xml_az_do_ponownego_podpisu(tmp_path: Path) -> None:
-    # Podpis z 2028-03-15. Dekret roboczy nie blokuje, bo szkic nie wchodzi do sprawozdania. Po zatwierdzeniu
-    # 2028-04-01 (późniejszym niż podpis) XML odmawia, a po ponownym podpisie z 2028-04-02 plik powstaje.
+    # Podpis z 2099-03-15. Dekret roboczy nie blokuje, bo szkic nie wchodzi do sprawozdania. Po zatwierdzeniu
+    # 2099-04-01 (późniejszym niż podpis) XML odmawia, a po ponownym podpisie z 2099-04-02 plik powstaje.
+    # Data 2099 jest poza zegarem testów: zatwierdzenia dostają prawdziwy czas, więc daty podpisu muszą być późniejsze.
     conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
     _rok_2027(conn, kontekst, okres_2026, okres_2027)
     _teksty(conn, kontekst)
@@ -684,20 +686,23 @@ def test_dekret_zatwierdzony_po_podpisie_odmawia_xml_az_do_ponownego_podpisu(tmp
     assert wynik.sciezka.exists()
 
     conn.execute(
-        "UPDATE dekret SET status = 'zatwierdzony', zatwierdzono_ts = '2028-04-01T10:00:00.000Z' WHERE id = ?",
+        "UPDATE dekret SET status = 'zatwierdzony', zatwierdzono_ts = '2099-04-01T10:00:00.000Z' WHERE id = ?",
         (dekret_id,),
     )
+    nr = conn.execute(
+        f"SELECT {ksiegi_model.nr_w_dzienniku_sql('d')} FROM dekret AS d WHERE d.id = ?", (dekret_id,)
+    ).fetchone()[0]
     with pytest.raises(KsiegiError) as blad:
         uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
     assert blad.value.kod == "ksiegi.xml_podpis_nieaktualny"
-    assert f"nr {dekret_id}" in str(blad.value)
+    assert f"Dekret nr {nr} (ID {dekret_id})" in str(blad.value)
 
     uslugi_ksiegi.zapisz_podpis_i_badanie(
         conn,
         kontekst=kontekst,
         okres_id=okres_2027,
         podpisal="Testowy Prezes",
-        data_podpisu=date(2028, 4, 2),
+        data_podpisu=date(2099, 4, 2),
         zarzad_jednoosobowy=True,
     )
     wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
