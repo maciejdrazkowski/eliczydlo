@@ -1301,6 +1301,8 @@ class OknoGlowne(QMainWindow):
         if self._ekran_ksiega is None:
             return
         rok = int(self._okres[:4])
+        # Rok zapamiętany przy zleceniu: komunikat o pustej księdze mówi o roku, za który zapytano.
+        self._rok_eksportu_ksiegi = rok
         self._naglowek.status.pracuje(f"Eksportowanie księgi za rok {rok}…")
         self.kontekst_powloki.wyslij(
             self._watek, _POL_EKSPORT, polecenia.eksportuj_ksiege, rok
@@ -1593,7 +1595,7 @@ class OknoGlowne(QMainWindow):
                 QMessageBox.information(
                     self,
                     "Eksport księgi",
-                    f"Brak wpisów w księdze za rok {self._stan.rok_podatkowy}, plik nie powstał",
+                    f"Brak wpisów w księdze za rok {self._rok_eksportu_ksiegi}, plik nie powstał",
                 )
                 self._naglowek.status.gotowe("Brak wpisów w księdze.")
             else:
