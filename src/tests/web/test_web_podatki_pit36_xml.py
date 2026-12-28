@@ -78,6 +78,52 @@ def test_dziecko_zapisuje_sie_w_tabeli_i_wraca_na_strone(klient, csrf_sesji, baz
     assert _wpisy_dziennika(baza_ksiegowa, "ulga_pit36_dodana") == 1
 
 
+def test_formularz_ulgi_nie_ma_domyslnego_odlicza_ani_kraju(klient, csrf_sesji):
+    """Lista „Odlicza” zaczyna się od pustej pozycji „wybierz”, a pole kraju jest puste. Program nie wpisuje za
+    użytkownika ani „podatnik”, ani „PL”."""
+    tekst = klient.get(f"/podatki/pit36-xml?rok={ROK}").text
+
+    assert '<select name="odlicza"><option value="">wybierz</option><option value="podatnik">' in tekst
+    assert '<input name="kraj">' in tekst
+
+
+@pokrywa_mutacje("dodaj_ulge_pit36")
+def test_dziecko_bez_wyboru_odlicza_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    """Dziecko bez pola „odlicza” to odmowa usługi przed zapisem: bez wiersza i bez wpisu w dzienniku. Dawniej trasa
+    wpisywała „podatnik” po cichu."""
+    dane = _dziecko()
+    del dane["odlicza"]
+
+    odp = _post(klient, csrf_sesji, "/podatki/pit36-xml/ulga", **dane)
+
+    assert "Ulgę na dziecko odlicza" in odp.text, odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM zeznanie_pit36_dziecko WHERE rok = ?", (int(ROK),)
+    ).fetchone()[0] == 0
+    assert _wpisy_dziennika(baza_ksiegowa, "ulga_pit36_dodana") == 0
+
+
+@pokrywa_mutacje("dodaj_ulge_pit36")
+def test_darowizna_bez_kraju_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    """Kraj obdarowanego nie ma domyślnej wartości „PL”: pusty kraj to odmowa usługi, bez wiersza darowizny."""
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/podatki/pit36-xml/ulga",
+        rodzaj="darowizna",
+        rok=ROK,
+        rodzaj_darowizny="pozytku",
+        nazwa="Fundacja Testowa",
+        identyfikator="1234567890",
+        kwota="100,00",
+    )
+
+    assert "Kod kraju obdarowanego" in odp.text, odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM zeznanie_pit36_darowizna WHERE rok = ?", (int(ROK),)
+    ).fetchone()[0] == 0
+
+
 @pokrywa_mutacje("dodaj_ulge_pit36")
 def test_wplaty_ikze_ponad_limit_odmawiaja_i_nie_zapisuja_nadwyzki(klient, csrf_sesji, baza_ksiegowa):
     _post(
