@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.core import db
 from tests.conftest import NIP_TESTOWY
 
 _NIP_DOSTAWCY = "1111111111"
@@ -99,3 +100,29 @@ def test_wersje_pokazuja_caly_lancuch(repo, capsys):
     assert "wersja 1: #1" in capsys.readouterr().out
 
     assert _uruchom(repo, "dokumenty", "wersje", "999") == 1
+
+
+def test_wersje_powiazany_bez_zapisu_w_ksiegach_jest_niezaksiegowany(repo, capsys):
+    """Dokument wskazuje fakturę zakupu, której nie zaksięgowano: w łańcuchu wersji stan to niezaksięgowany."""
+    _uruchom(repo, "dokumenty", "dodaj", str(_plik(repo, "b.xml", b"<B/>")), "--numer", "FV 2")
+    conn = db.polacz(repo / "dane" / "k.db")
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (id, nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto,
+             waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania)
+        VALUES (1, 'NR-KSEF-CLI-WERSJE-1', 'FZ/CLI/WERSJE/1', '2026-08-01',
+                '2026-08-01', '2026-08-01', '2026-08-01', 100.0, 23.0, 123.0,
+                'PLN', 'zakup.xml', 'ok', 'niezaksiegowana')
+        """
+    )
+    conn.execute("UPDATE dokument SET encja_typ = 'faktura_zakupu', encja_id = 1 WHERE id = 1")
+    conn.commit()
+    conn.close()
+    capsys.readouterr()
+
+    assert _uruchom(repo, "dokumenty", "wersje", "1") == 0
+    wydruk = capsys.readouterr().out
+    assert "niezaksięgowany" in wydruk
+    assert "zaksięgowany jako" not in wydruk

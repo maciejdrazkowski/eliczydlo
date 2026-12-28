@@ -132,10 +132,10 @@ def test_dokument_zaksiegowany_odmawia_zmiany_daty(conn, tmp_path, kontekst):
         INSERT INTO faktura_zakupu
             (id, nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
              data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto,
-             waluta, sciezka_xml, status_walidacji_xsd)
+             waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania)
         VALUES (1, 'NR-KSEF-USTAW-DATE-1', 'FZ/USTAW-DATE/1', '2026-08-01',
                 '2026-08-01', '2026-08-01', '2026-08-01', 100.0, 23.0, 123.0,
-                'PLN', 'zakup.xml', 'ok')
+                'PLN', 'zakup.xml', 'ok', 'zaksiegowana')
         """
     )
     conn.commit()
@@ -151,6 +151,43 @@ def test_dokument_zaksiegowany_odmawia_zmiany_daty(conn, tmp_path, kontekst):
         )
 
     assert _data_w_bazie(conn, dokument_id) == "2026-08-01"
+
+def test_dokument_powiazany_bez_zapisu_w_ksiegach_jest_niezaksiegowany(conn, tmp_path, kontekst):
+    """Faktura zakupu bez wpisu w KPiR nie jest kosztem, więc dokument z nią powiązany nadal leży: duplikat
+    mówi NIEZAKSIĘGOWANY, a data przechodzi."""
+    dokument_id = _zarejestruj(
+        conn, tmp_path, kontekst, nazwa_pliku="bez-zapisu.pdf", data_dokumentu="2026-08-01"
+    )
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (id, nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto,
+             waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania)
+        VALUES (1, 'NR-KSEF-USTAW-DATE-2', 'FZ/USTAW-DATE/2', '2026-08-01',
+                '2026-08-01', '2026-08-01', '2026-08-01', 100.0, 23.0, 123.0,
+                'PLN', 'zakup.xml', 'ok', 'niezaksiegowana')
+        """
+    )
+    conn.commit()
+    uslugi_dokumenty.powiaz_z_encja(
+        conn, dokument_id, encja_typ="faktura_zakupu", encja_id=1, kontekst=kontekst
+    )
+
+    with pytest.raises(uslugi_dokumenty.DuplikatDokumentuError, match="NIEZAKSIĘGOWANY"):
+        uslugi_dokumenty.zarejestruj_plik(
+            conn,
+            tmp_path / "bez-zapisu.pdf",
+            rodzaj="faktura_zakupu",
+            kontekst=kontekst,
+            data_dokumentu="2026-08-01",
+        )
+
+    uslugi_dokumenty.ustaw_date(
+        _CFG_JDG, conn, dokument_id, data_dokumentu="2026-09-01", kontekst=kontekst
+    )
+    assert _data_w_bazie(conn, dokument_id) == "2026-09-01"
+
 
 def test_obecna_data_w_zamknietym_miesiacu_odmawia_wyprowadzenia(conn, tmp_path, kontekst):
     """Dokument dostał datę zamkniętego miesiąca PO tym, jak ten miesiąc

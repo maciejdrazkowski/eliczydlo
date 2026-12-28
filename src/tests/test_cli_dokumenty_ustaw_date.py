@@ -102,6 +102,17 @@ def test_zaksiegowany_dokument_odmawia_przez_cli(repo, capsys):
     _dodaj_dokument(repo, "do-zaksiegowania.pdf", "--data", "2026-08-01")
     conn = db.polacz(repo / "dane" / "k.db")
     conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (id, nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto,
+             waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania)
+        VALUES (1, 'NR-KSEF-CLI-USTAW-1', 'FZ/CLI/1', '2026-08-01',
+                '2026-08-01', '2026-08-01', '2026-08-01', 100.0, 23.0, 123.0,
+                'PLN', 'zakup.xml', 'ok', 'zaksiegowana')
+        """
+    )
+    conn.execute(
         "UPDATE dokument SET encja_typ = 'faktura_zakupu', encja_id = 1 WHERE id = 1"
     )
     conn.commit()

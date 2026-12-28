@@ -206,7 +206,7 @@ def test_powiazanie_zdejmuje_dokument_z_listy_lezacych(conn, tmp_path):
 
     assert uslugi_dokumenty.lezace_bez_ksiegowania(conn) == []
     zapisany = model.po_id(conn, dokument.dokument_id)
-    assert zapisany is not None and zapisany.zaksiegowany is True
+    assert zapisany is not None and zapisany.encja_typ == "faktura_zakupu"
 
 @pytest.mark.parametrize(
     ("encja_typ", "rodzaj"),
@@ -241,7 +241,7 @@ def test_powiazanie_z_nieistniejaca_encja_odmawia_nazwanym_bledem(conn, tmp_path
 
     # Nazwany błąd, NIE zapis — dokument zostaje niezaksięgowany.
     zapisany = model.po_id(conn, dokument.dokument_id)
-    assert zapisany is not None and zapisany.zaksiegowany is False
+    assert zapisany is not None and zapisany.encja_typ is None
 
 def test_nieznany_encja_typ_odmawia_value_error(conn, tmp_path):
     """`_TABELA_ENCJI` zna wyłącznie cztery wartości — piąta (spoza CHECK
