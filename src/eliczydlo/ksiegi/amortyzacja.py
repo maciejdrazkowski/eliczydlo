@@ -120,6 +120,14 @@ def _pierwszy_miesiac_okresu(conn: sqlite3.Connection) -> str | None:
     return str(wiersz[0])[:7]
 
 
+def _zaksiegowane_odpisy(conn: sqlite3.Connection, srodek_trwaly_id: int) -> Decimal:
+    """Suma odpisów już zaksięgowanych w księgach dla składnika (zero, gdy brak)."""
+    wiersze = conn.execute(
+        "SELECT kwota FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_trwaly_id,)
+    ).fetchall()
+    return sum((Decimal(str(w[0])) for w in wiersze), _ZERO)
+
+
 def _umorzenie_wymagane(conn: sqlite3.Connection, data_przyjecia: date) -> bool:
     """Czy składnik przyjęty przed pierwszym okresem musi mieć wpisane umorzenie sprzed ksiąg.
 
@@ -186,10 +194,12 @@ def ustal_stawke_bilansowa(
         umorzenie_po = umorzenie_przed
         if umorzenie_poczatkowe is not None:
             wartosc = Decimal(str(wiersz["wartosc_poczatkowa"]))
-            if not (_ZERO <= umorzenie_poczatkowe <= wartosc):
+            zaksiegowane = _zaksiegowane_odpisy(conn, srodek_trwaly_id)
+            if not (_ZERO <= umorzenie_poczatkowe and umorzenie_poczatkowe + zaksiegowane <= wartosc):
                 raise KsiegiError(
-                    f"Umorzenie sprzed ksiąg {umorzenie_poczatkowe} jest poza przedziałem od 0 do wartości "
-                    f"początkowej {wartosc}. Nie może być większe niż to, co składnik kosztował.",
+                    f"Umorzenie sprzed ksiąg {umorzenie_poczatkowe} razem z odpisami już zaksięgowanymi "
+                    f"({zaksiegowane}) nie może przekroczyć wartości początkowej {wartosc}. Składnik nie może "
+                    "zamortyzować się bardziej, niż kosztował.",
                     kod="ksiegi.umorzenie_poczatkowe_poza_przedzialem",
                 )
             umorzenie_po = str(umorzenie_poczatkowe)
