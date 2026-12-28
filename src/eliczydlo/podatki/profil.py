@@ -1571,9 +1571,14 @@ def _sprawdz_zlozone_przed_zmiana(
     zaliczek blokuje tylko złożone zeznanie roczne; każda inna zmiana (status VAT, częstotliwość, urząd, pozostałe
     dane) blokuje też JPK.
     `przejscie_od` to obowiązkowe przejście na miesięczne: JPK_V7K za kwartał tego dnia wtedy nie odmawia (`zlozony_okres_profilu`).
-    Odpowiedź o wcześniejszej działalności nie wchodzi do żadnego złożonego pliku, więc jej zmiana się nie liczy.
+    Odpowiedź o wcześniejszej działalności i o pośredniku (art. 2 pkt 25 lit. b ustawy o VAT) nie wchodzą do żadnego
+    złożonego pliku, więc ich zmiana się nie liczy.
     Wołający sprawdza to po zapisie, więc odmowa cofa zmianę."""
-    po = replace(po, wczesniejsza_dzialalnosc=przed.wczesniejsza_dzialalnosc)
+    po = replace(
+        po,
+        wczesniejsza_dzialalnosc=przed.wczesniejsza_dzialalnosc,
+        posrednik_art2pkt25b=przed.posrednik_art2pkt25b,
+    )
     if po == przed:
         return
     if _tylko_forma(przed, po) or _tylko_zaliczki(przed, po):
