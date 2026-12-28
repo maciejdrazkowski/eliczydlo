@@ -124,6 +124,8 @@ class EkranPodsumowanieMiesiaca(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._dane: DanePodsumowania | None = None
+        #: Miesiąc z nagłówka wpisany, gdy ekran był ukryty; czyta się go przy wejściu.
+        self._okres_do_odczytu = False
 
         self._naglowek = naglowek_ekranu("Rozliczenie miesiąca — Podsumowanie")
 
@@ -204,10 +206,25 @@ class EkranPodsumowanieMiesiaca(QWidget):
             return None
         return okres
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka programu. Widoczny ekran czyta podsumowanie od razu, ukryty przy wejściu."""
+        self._pole_okres.setText(okres)
+        if self.isVisible():
+            self._pokaz()
+        else:
+            self._okres_do_odczytu = True
+
+    def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
+        super().showEvent(zdarzenie)
+        if self._okres_do_odczytu:
+            self._okres_do_odczytu = False
+            self._pokaz()
+
     def _pokaz(self) -> None:
         okres = self._okres()
         if okres is None:
             return
+        self._okres_do_odczytu = False
         self._dane = None
         self._pokazano_wyniki(True)
         self._ustaw_zajety(True)
