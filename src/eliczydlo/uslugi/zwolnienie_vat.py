@@ -410,6 +410,10 @@ def _przychody_bez_faktury(
     z `korygowany_id`. Para dająca zero znika, a dzień grupy to dzień wpisu pierwotnego. Wpis KPiR zbycia składnika
     (wyłączenie ze składki) nie jest obrotem (art. 113 ust. 2 pkt 3), więc go pomija. Id są ujemne i unikalne,
     więc sortują się przed fakturami tego dnia i nie zlewają się w pętli o niepewnej sprzedaży."""
+    warunek_kpir: str
+    warunek_ryczalt: str
+    parametry_kpir: tuple[object, ...]
+    parametry_ryczalt: tuple[object, ...]
     if rok is not None:
         warunek_kpir, parametry_kpir = "k.rok = ?", (rok,)
         warunek_ryczalt, parametry_ryczalt = "substr(r.data_uzyskania, 1, 4) = ?", (f"{rok:04d}",)
