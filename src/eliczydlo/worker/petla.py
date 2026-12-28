@@ -18,12 +18,14 @@ stanem `blad`; worker pracuje dalej. Przerwanie procesu zostawia zadanie
 from __future__ import annotations
 
 import dataclasses
+import sys
 import time
 from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from eliczydlo.bledy import KolejkaError, KonfiguracjaError, nazwa_bledu
+from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.klienci import sesja
@@ -137,6 +139,26 @@ def przygotuj_proces() -> str:
     return sesja.ustaw_proxy_z_poswiadczen()
 
 
+def swiezy_config(cfg: Konfiguracja) -> Konfiguracja | None:
+    """Config z pliku sprzed każdego zadania, więc zmiana danych firmy zapisana w międzyczasie trafia do
+    następnego zadania bez restartu. `None`, gdy plik się nie wczytał: błąd idzie na stderr, a zadanie zostaje
+    w kolejce. Plik opisujący inną firmę to wyjątek, bo worker jest uruchomiony dla jednej firmy."""
+    if cfg.sciezka_config is None:
+        return cfg
+    try:
+        nowy = core_config.wczytaj(sciezka_config=cfg.plik_config)
+    except KonfiguracjaError as blad:
+        print(f"BŁĄD: {blad} Zadanie nie zostaje pobrane, worker spróbuje ponownie.", file=sys.stderr, flush=True)
+        return None
+    if nowy.firma_nip != cfg.firma_nip:
+        raise KonfiguracjaError(
+            f"Plik {cfg.plik_config} opisuje firmę {nowy.firma_nip}, a worker został uruchomiony dla {cfg.firma_nip}. "
+            "Uruchom worker ponownie.",
+            kod="konfiguracja.workera",
+        )
+    return nowy
+
+
 def pracuj(
     cfg: Konfiguracja,
     *,
@@ -144,8 +166,8 @@ def pracuj(
     spij: Callable[[float], None] = time.sleep,
 ) -> int:
     """Pętla do chwili, gdy `dalej` zwróci `False`. Zwraca liczbę
-    obsłużonych zadań. Porzucone zadania sprawdza przy starcie i po każdym
-    pustym przebiegu."""
+    obsłużonych zadań. Przed każdym zadaniem czyta `config.toml` (`swiezy_config`), a porzucone zadania
+    sprawdza przy starcie i po każdym pustym przebiegu."""
     ust = ustawienia(cfg)
     conn = sesja.otworz_baze(cfg, zrodlo="worker", tryb_migracji="wedlug_configu")
     obsluzone = 0
@@ -158,7 +180,8 @@ def pracuj(
                     cfg.firma_nip, zrodlo="worker", powod="kolejka: porzucone"
                 ),
             )
-            if obsluz_jedno(cfg, conn) is None:
+            biezacy = swiezy_config(cfg)
+            if biezacy is None or obsluz_jedno(biezacy, conn) is None:
                 spij(ust.odstep_s)
             else:
                 obsluzone += 1

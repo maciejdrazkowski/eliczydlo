@@ -6690,9 +6690,17 @@ def zapisz_ustawienia_firmy(
     *,
     kontekst: Kontekst,
     obowiazuje_od_tekst: str,
+    oczekiwany_skrot: str,
 ) -> WynikZapisu:
+    """Zapis pól firmy z ekranu, strony i CLI. `oczekiwany_skrot` to `DaneFirmy.skrot_configu` z chwili odczytu:
+    gdy plik zmienił się od tej chwili, zapis odmawia."""
     return uslugi_ustawienia.zapisz_dane_firmy(
-        cfg, conn, zmiany, kontekst=kontekst, obowiazuje_od_tekst=obowiazuje_od_tekst
+        cfg,
+        conn,
+        zmiany,
+        kontekst=kontekst,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        oczekiwany_skrot=oczekiwany_skrot,
     )
 
 

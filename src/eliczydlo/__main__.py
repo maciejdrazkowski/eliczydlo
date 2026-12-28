@@ -14977,7 +14977,6 @@ def _polecenie_podsumowanie_email(args: argparse.Namespace) -> int:
 #: `tests/test_parytet_cli.py`.
 _POLA_USTAWIEN_FIRMY: dict[str, str] = {
     "firma.nazwa": "nazwa",
-    "firma.nip": "nip",
     "firma.regon": "regon",
     "firma.adres": "adres",
     "dzialalnosc.status_vat": "status_vat",
@@ -14992,10 +14991,11 @@ def _polecenie_ustawienia_firma(args: argparse.Namespace) -> int:
     """`ustawienia firma` — żądanie zmiany danych firmy (ekran
     Ustawienia firmy, „Zapisz zmiany”).
 
-    Tak jak w oknie, program NIE zapisuje `config.toml`: zmiana zostaje w
-    `dziennik_zdarzen`, a polecenie wypisuje fragment do ręcznego
-    wklejenia. Wartość „z” czyta `uslugi.ustawienia.dane_firmy`, ta sama
-    funkcja, z której okno wypełnia formularz."""
+    Zapisuje pola z białej listy w `config.toml` i wpis w `dziennik_zdarzen` w jednej
+    transakcji. Wartość „z” czyta `uslugi.ustawienia.dane_firmy`, ta sama funkcja, z której
+    funkcja, z której okno wypełnia formularz. Skrót pliku z tego odczytu ide do zapisu: gdy plik zmienił się w
+    międzyczasie, polecenie odmawia."""
+    from eliczydlo.bledy import KonfiguracjaError
     from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 
     nowe: dict[str, str] = {}
@@ -15036,19 +15036,16 @@ def _polecenie_ustawienia_firma(args: argparse.Namespace) -> int:
             zmiany,
             kontekst=_kontekst(cfg, f"ustawienia firma od {args.od}"),
             obowiazuje_od_tekst=args.od,
+            oczekiwany_skrot=dane.skrot_configu,
         )
-    except UstawieniaError as e:
+    except (UstawieniaError, KonfiguracjaError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
     for zmiana in wynik.zastosowane:
         print(f"  {zmiana.klucz}: {zmiana.z_wartosci!r} -> {zmiana.na_wartosc!r}")
-    print(
-        f"Zmiana zapisana w dzienniku zdarzeń. Program nie zmienia {wynik.sciezka_pliku} "
-        "sam — wklej do niego ręcznie:"
-    )
-    print(wynik.do_recznego_wklejenia)
+    print(f"Zapisano w {wynik.sciezka_pliku}. Poprzednia wersja: {wynik.sciezka_pliku}.poprzedni")
     return 0
 
 
@@ -26777,7 +26774,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ustawienia_sub = ustawienia_parser.add_subparsers(dest="ustawienia_polecenie")
     ustawienia_firma_parser = ustawienia_sub.add_parser(
-        "firma", help="zapisz żądanie zmiany danych firmy (config.toml wklejasz ręcznie)"
+        "firma", help="zapisz zmianę danych firmy w config.toml (NIP zmienia się tylko ręcznie)"
     )
     ustawienia_firma_parser.add_argument(
         "--zmien", action="append", required=True, metavar="KLUCZ=WARTOŚĆ",
