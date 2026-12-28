@@ -498,6 +498,32 @@ def _wymagaj_roku_uchwaly_kalendarzowego(conn: sqlite3.Connection, zaw: Zawiadom
     )
 
 
+def _wymagaj_okresow_roku_kalendarzowego(
+    conn: sqlite3.Connection, rok: int, zaw: Zawiadomienie, okres_od: date, rok_koniec: date
+) -> None:
+    """Rok ryczałtu w CIT-8E musi kończyć się 31 grudnia. Dotyczy spółki z o.o. na ryczałcie od dochodów spółek,
+    a nie JDG na KPiR. Program ustala koniec roku z okresów ksiąg: każdy okres, który dotyczy roku, musi zaczynać
+    się w tym roku i kończyć 31.12 (art. 8 ust. 1 CIT). Pierwszy rok od połowy roku przechodzi, bo kończy się 31.12.
+    Bez okresu za rok program nie zna końca roku: ryczałt zaczynający się inaczej niż 1 stycznia to odmowa, nie domysł."""
+    okresy = [o for o in ksiegi_model.okresy(conn) if o.data_do >= okres_od and o.data_od <= rok_koniec]
+    if not okresy:
+        if (zaw.okres_od.month, zaw.okres_od.day) == (1, 1):
+            return
+        raise PodatkiError(
+            f"Nie ma okresu ksiąg za {rok} rok, a ryczałt zaczyna się {zaw.okres_od.isoformat()}, więc koniec roku "
+            "podatkowego nie jest znany. Wpisz okres ksiąg za ten rok (`ksiegi okres`), a potem zapisz CIT-8E.",
+            kod="podatki.estonski_rok_niekalendarzowy",
+        )
+    for okres in okresy:
+        if okres.data_od.year != rok or okres.data_do != rok_koniec:
+            raise PodatkiError(
+                f"Okres ksiąg „{okres.nazwa}” ({okres.data_od.isoformat()} – {okres.data_do.isoformat()}) nie kończy "
+                f"się 31 grudnia {rok}: rok podatkowy jest niekalendarzowy. CIT-8E za {rok} nie powstaje, bo program "
+                "nie liczy takiego roku (art. 8 ust. 1 CIT).",
+                kod="podatki.estonski_rok_niekalendarzowy",
+            )
+
+
 def _ostrzezenie_zysku(conn: sqlite3.Connection, rok_zysku: int, kwota_grosze: int) -> tuple[str, ...]:
     """Zysk netto podziału z bilansu roku zysku (art. 28m ust. 1 pkt 1). Brak ksiąg to ostrzeżenie, nie zgoda."""
     okres = _okres_roku_zysku(conn, rok_zysku) or ksiegi_model.okres_dla_daty(conn, date(rok_zysku, 12, 31))
@@ -955,6 +981,8 @@ def cit8e(
             f"Nie ma zawiadomienia ZAW-RD za rok {rok}. CIT-8E wymaga stawki z zawiadomienia.",
             kod="podatki.estonski_brak_zawiadomienia",
         )
+    okres_od = max(date(rok, 1, 1), zaw.okres_od)
+    _wymagaj_okresow_roku_kalendarzowego(conn, rok, zaw, okres_od, rok_koniec)
     zaliczki = conn.execute(
         "SELECT COUNT(*) FROM dywidenda WHERE rodzaj = 'zaliczka' AND substr(data_wyplaty, 1, 4) = ?",
         (f"{rok:04d}",),
@@ -970,7 +998,6 @@ def cit8e(
     poz = pozycje(conn, rok=rok)
     podzial = [p for p in poz if p.rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA]
     miesieczne = [p for p in poz if p.rodzaj not in podatki_estonski.RODZAJE_Z_UCHWALA]
-    okres_od = max(date(rok, 1, 1), zaw.okres_od)
     sumy: dict[int, list[int]] = {}
     for p in miesieczne:
         s = sumy.setdefault(_numer_miesiaca_roku(p.data, okres_od), [0, 0])
