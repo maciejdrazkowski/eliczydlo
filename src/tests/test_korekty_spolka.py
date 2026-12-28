@@ -55,11 +55,15 @@ _NS = {"f": "http://crd.gov.pl/wzor/2025/06/25/13775/"}
 #: Numery KSeF kolejnych wysyłek. Każdy test zaczyna od indeksu 0 (fixture `ksef` jest nowa dla testu):
 #: test korekty ZAL: ZAL=0, korekta=1; test korekty ROZ: ZAL=0, ROZ=1, korekta=2; korekta ROZ po zerowej
 #: zaliczce: ZAL=0, korekta ZAL=1, ROZ=2, korekta ROZ=3.
+#: Test porównania dróg KOR_ROZ wystawia po trzy dokumenty w każdym z dwóch przebiegów (ZAL, ROZ, korekta), czyli sześć
+#: numerów. Atrapa zdejmuje jeden numer na każdą sesję wystawienia, więc krótsza lista kończy się wyjątkiem.
 _KSEF_NUMERY = [
     "1122003017-20270320-1A2B3C400001-11",
     "1122003017-20270410-1A2B3C400002-12",
     "1122003017-20270405-1A2B3C400003-13",
     "1122003017-20270410-1A2B3C400004-14",
+    "1122003017-20270410-1A2B3C400005-15",
+    "1122003017-20270410-1A2B3C400006-16",
 ]
 #: Data korekty, wspólna dla obu testów (po dacie faktur, typ 2).
 _DATA_KOREKTY = date(2027, 4, 10)
@@ -2039,6 +2043,15 @@ def test_korekta_fv_do_zera_po_awarii_dokonczona_jak_bez_awarii(spolka, ksef, mo
     _sprawdz_bilans(conn)
 
 
+def _liczniki_ksiag(conn: sqlite3.Connection) -> tuple[int, int, int]:
+    """Liczba dekretów, zapisów i wierszy rejestru VAT sprzedaży w bazie."""
+    return (
+        conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0],
+        conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0],
+        conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0],
+    )
+
+
 def test_drugie_dokonczenie_po_pierwszym_nie_zostawia_bledu(spolka, ksef, monkeypatch) -> None:
     """ZAL 1230,00 zł, korekta na 615,00 zł: storno pada, FK jest w KSeF bez dekretu. Dwa dokończenia tej samej FK
     mijają się: drugie czyta listę przed zapisem pierwszego, a dopiero w blokadzie zapisu widzi, że korekta jest już
@@ -2049,28 +2062,29 @@ def test_drugie_dokonczenie_po_pierwszym_nie_zostawia_bledu(spolka, ksef, monkey
     komunikatem; asercje o kodzie odmowy i o pustej liście incydentów padają."""
     cfg, conn = spolka
     fk_id = _zal_korekta_bez_dekretu(cfg, conn, ksef, monkeypatch)
+    przed = _liczniki_ksiag(conn)
     prawdziwa = ksiegi_dokumenty.niezaksiegowane_w_ksiegach
     pierwsze_zrobione: list[bool] = []
+    po_pierwszym: list[tuple[int, int, int]] = []
 
     def lista_sprzed_zapisu_pierwszego(conn_: sqlite3.Connection):
+        # Lista zwrócona przed zapisem pierwszego dokończenia. Pierwsze dokończenie wykonuje się w tym wywołaniu,
+        # a liczniki bierze się dopiero po nim, bo przed nim drugie wywołanie nie ma czego porównać.
         wynik = prawdziwa(conn_)
         if not pierwsze_zrobione:
             pierwsze_zrobione.append(True)
             _dokoncz(cfg, conn, fk_id)
+            po_pierwszym.append(_liczniki_ksiag(conn))
         return wynik
 
     monkeypatch.setattr(ksiegi_dokumenty, "niezaksiegowane_w_ksiegach", lista_sprzed_zapisu_pierwszego)
-    dekrety = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
-    zapisy = conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0]
-    wiersze = conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0]
 
     with pytest.raises(FakturyError) as blad:
         _dokoncz(cfg, conn, fk_id)
 
     assert blad.value.kod == "faktury.brak_niedokonczonej_dekretacji"
-    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety
-    assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == zapisy
-    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == wiersze
+    assert po_pierwszym and po_pierwszym[0] != przed, "pierwsze dokończenie nic nie zapisało"
+    assert _liczniki_ksiag(conn) == po_pierwszym[0]
     assert diagnostyka.nieudane_operacje(conn) == ()
     assert _saldo(conn, "201") == Decimal("-1115.00")
     assert _saldo(conn, "221") == Decimal("-115.00")
@@ -2206,6 +2220,9 @@ def test_korekta_trzech_pozycji_zapis_i_dokonczenie_daja_te_same_wiersze(spolka,
         data_wystawienia=_DATA_KOREKTY,
         termin_platnosci=_TERMIN,
         dzisiaj=_DATA_KOREKTY,
+        # Zmiana zamówienia powstała 10.04.2027, czyli w miesiącu korekty, a nie przy wystawieniu FV (marzec).
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=_DATA_KOREKTY,
         http=ksef,
     )
     assert korekta_a.dekret_id is not None
@@ -2238,6 +2255,9 @@ def test_korekta_trzech_pozycji_zapis_i_dokonczenie_daja_te_same_wiersze(spolka,
         data_wystawienia=_DATA_KOREKTY,
         termin_platnosci=_TERMIN,
         dzisiaj=_DATA_KOREKTY,
+        # Zmiana zamówienia powstała 10.04.2027, czyli w miesiącu korekty, a nie przy wystawieniu FV (marzec).
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=_DATA_KOREKTY,
         http=ksef,
     )
     monkeypatch.undo()
