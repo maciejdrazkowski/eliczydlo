@@ -51,7 +51,8 @@ from eliczydlo.faktury.wystaw import (
 )
 from eliczydlo.core import zegar
 from eliczydlo.kpir import model as kpir_model
-from eliczydlo.ksef.proba import odmow_gdy_otwarta
+from eliczydlo.ksef.proba import ma_probe, odmow_gdy_otwarta
+from eliczydlo.ksef.rozstrzygnij import warunek_zamkniety_bez_proby
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import data_przychodu_pit, dzien_przychodu_faktury, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
@@ -1903,21 +1904,37 @@ def odepnij_zastepowana_od_szkicu(
             numer_odrzuconej = conn.execute(
                 "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zapisane,)
             ).fetchone()[0]
-            conn.execute(
-                "UPDATE faktura_sprzedazy SET zastepuje_fakture_id = NULL, "
-                "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
-                (szkic.id,),
-            )
+            # Szkic bez próby wysyłki nie ma nabywcy z KSeF: po odpięciu zapisany nabywca wraca do pustego, a nowe
+            # wystawienie może go podać od nowa. Kody kraju i rodzaju id zostają, bo to kolumny NOT NULL.
+            bez_proby = not ma_probe(conn, szkic.id)
+            nabywca_przed = conn.execute(
+                "SELECT nabywca_nazwa FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)
+            ).fetchone()[0]
+            if bez_proby:
+                conn.execute(
+                    "UPDATE faktura_sprzedazy SET zastepuje_fakture_id = NULL, nabywca_nazwa = NULL, nabywca_nip = NULL, "
+                    "nabywca_adres = NULL, zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+                    (szkic.id,),
+                )
+            else:
+                conn.execute(
+                    "UPDATE faktura_sprzedazy SET zastepuje_fakture_id = NULL, "
+                    "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+                    (szkic.id,),
+                )
+            dane_przed = {
+                "faktura_id": szkic.id,
+                "numer": szkic.numer,
+                "zastepuje_fakture_id": zapisane,
+                "zastepuje_numer": numer_odrzuconej,
+            }
+            if bez_proby:
+                dane_przed["nabywca_nazwa"] = nabywca_przed
             dziennik.zapisz(
                 conn,
                 operacja="faktura_odpieto_zastepowana",
                 encja="faktura_sprzedazy",
-                dane_przed={
-                    "faktura_id": szkic.id,
-                    "numer": szkic.numer,
-                    "zastepuje_fakture_id": zapisane,
-                    "zastepuje_numer": numer_odrzuconej,
-                },
+                dane_przed=dane_przed,
                 dane_po={"faktura_id": szkic.id, "numer": szkic.numer, "zastepuje_fakture_id": None},
                 encja_id=szkic.id,
             )
@@ -2329,7 +2346,9 @@ def _przygotuj_korekte(
     if rv_model.okres_zamkniety_jpk(conn, okres_vat):
         raise FakturyError(
             f"JPK obejmujący okres {okres_vat} jest złożony albo wysłany bez znanego wyniku, a korekta ma "
-            "skutek w tym okresie. Wymagałaby korekty złożonego JPK, której program nie robi.",
+            "skutek w tym okresie. Wymagałaby korekty złożonego JPK, której program nie robi. "
+            f"CO ZROBIĆ: wystaw w KSeF poza programem korektę z TypKorekty={typ_korekty}, nadaj jej numer spoza serii FK "
+            f"programu, potem ujmij ją w korekcie JPK_V7 za {okres_vat}. Nic nie zostało wysłane.",
             kod="faktury.korekta_niedozwolona")
 
     # ROZ: korekta rozlicza te same zaliczki co korygowana (lista zamrożona w `rozliczenie_zaliczki`).
@@ -2390,10 +2409,11 @@ def koryguj_i_zaksieguj(
     pozycji (`NrWierszaFa` faktury korygowanej). Ilość, jednostka, nazwa i
     stawka zostają; cena jednostkowa wynika z nowej wartości.
 
-    `przyczyna_od_wystawienia` — przy podwyżce w innym miesiącu niż obowiązek podatkowy faktury (TypKorekty=2)
-    obowiązkowe: True, gdy przyczyna istniała już przy wystawieniu (odmowa, wskazuje TypKorekty=1), False, gdy
-    powstała później. Wtedy `data_przyczyny` to dzień, w którym powstała, i musi być w miesiącu korekty.
-    Inny miesiąc to odmowa z instrukcją (`faktury.korekta._sprawdz_podwyzke_z_innego_miesiaca`).
+    `przyczyna_od_wystawienia` — przy podwyżce w innym miesiącu niż obowiązek podatkowy faktury (TypKorekty=1 i 2)
+    obowiązkowe: True, gdy przyczyna istniała już przy wystawieniu (TypKorekty=1 przechodzi, TypKorekty=2 wskazuje
+    TypKorekty=1), False, gdy powstała później. Wtedy `data_przyczyny` to dzień, w którym powstała: TypKorekty=1 wymaga
+    miesiąca obowiązku faktury, TypKorekty=2 miesiąca korekty. Inna data to odmowa z instrukcją
+    (`faktury.korekta._sprawdz_podwyzke_z_innego_miesiaca`).
 
     `dzisiaj` — dzień wysyłki (wołający podaje dzisiejszą datę): korekta online ma datę wystawienia równą dzisiejszej.
 
@@ -2937,7 +2957,7 @@ def odrzucone(conn: sqlite3.Connection) -> list[FakturaOdrzucona]:
     domknięciem jest faktura zastępcza (dla korekty: ponowna korekta tej samej faktury) — i dopóki jej nie ma, ta lista ma
     o tym przypominać."""
     wiersze = conn.execute(
-        """
+        f"""
         SELECT f.id, f.numer, f.rok, f.data_wystawienia, f.nabywca_nip,
                f.nabywca_nazwa, f.brutto, f.powod_odrzucenia,
                COALESCE(z.numer, (
@@ -2948,6 +2968,7 @@ def odrzucone(conn: sqlite3.Connection) -> list[FakturaOdrzucona]:
           FROM faktura_sprzedazy AS f
           LEFT JOIN faktura_sprzedazy AS z ON z.zastepuje_fakture_id = f.id
          WHERE f.status = 'odrzucona'
+           AND NOT {warunek_zamkniety_bez_proby('f.id')}
          ORDER BY f.rok, f.nr_w_roku
         """
     ).fetchall()

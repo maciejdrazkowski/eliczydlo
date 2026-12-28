@@ -165,7 +165,7 @@ def _pozycja(
     w spółce, PIT w spółce, zaliczka PIT-4 albo DRA spółki bez zatwierdzonej listy płac).
     Zobowiązania płatnika mają tu tę samą drogę co pozostałe: kwota, termin i odbiorca
     pochodzą z `platnosci_miesiaca`, nie z osobnego liczenia."""
-    pozycje = uslugi_rozliczenie.platnosci_miesiaca(
+    pozycje = uslugi_rozliczenie.zobowiazania_miesiaca(
         cfg, conn, okres, dzisiaj=dzisiaj
     ).pozycje
     for pozycja in pozycje:

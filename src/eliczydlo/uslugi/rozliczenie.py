@@ -109,6 +109,7 @@ from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import widok as kpir_widok
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.place import kartoteka as place_kartoteka
@@ -123,6 +124,7 @@ from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, stawki, wplaty, zaliczki_sposob
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -132,7 +134,9 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import zdarzenia_podmiotu
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
@@ -381,6 +385,25 @@ class StanRozliczenia:
     powod_odmowy_zamkniecia: str
 
 
+@dataclass(frozen=True)
+class StanBramki:
+    """Wszystko, co bramki miesiąca czytają: zamknięcie, wysyłka, zamknięcie roku, skrzynka i pasek kroków.
+
+    Nie zawiera kwot ani kroków 4 i 6, więc jej liczenie nie woła PIT, VAT ani CIT. `problemy` to problemy
+    kroków 1, 2, 3 i 5 w kolejności kroków; każdy niesie swój `krok`. `problemy_kroku3` to krok 3 osobno, bo
+    jego status i kontrolę zakończoną liczy się z niego. `krok5` i `krok7` to gotowe kroki paska."""
+
+    problemy: tuple[Problem, ...]
+    problemy_kroku3: tuple[Problem, ...]
+    krok5: StanKroku
+    krok7: StanKroku
+    mozna_zamknac: bool
+    powod_odmowy_zamkniecia: str
+    zamkniety: bool
+    poza_zakresem_ksiegi: bool
+    braki_konfiguracji: tuple[str, ...]
+
+
 #: Treść odmowy miesiąca jest składana przy rzucie, bo zależy od drogi
 #: wołającego (ogon „wbrew ostrzeżeniom" albo „bez uzasadnienia").
 
@@ -619,11 +642,7 @@ def _dekrety_miesiaca(
     mówi, do którego miesiąca zdarzenie gospodarcze należy. Dekret
     zaksięgowany z opóźnieniem nadal jest zdarzeniem swojego miesiąca."""
     pierwszy, ostatni = _granice_miesiaca(okres)
-    return [
-        w
-        for w in uslugi_ksiegi.dekrety_okresu(conn, okres_obrotowy.id)
-        if pierwszy.isoformat() <= str(w["data_operacji"]) <= ostatni.isoformat()
-    ]
+    return uslugi_ksiegi.daty_dekretow(conn, okres_obrotowy.id, pierwszy, ostatni)
 
 
 def _opis_bez_wykonania(faktura: ksef_widok.WierszFakturyZakupu) -> str:
@@ -632,6 +651,36 @@ def _opis_bez_wykonania(faktura: ksef_widok.WierszFakturyZakupu) -> str:
     return (
         "Faktura zakupu z KSeF bez czytelnego pliku XML: nie wiadomo, w którym "
         f"miesiącu leży koszt, a może to ten; wystawiona {faktura.data_wystawienia}."
+    )
+
+
+def _zakupy_roku(conn: sqlite3.Connection, rok: int) -> tuple[ksef_widok.WierszFakturyZakupu, ...]:
+    """Lista zakupów roku raz na blok `jeden_odczyt`: każdy miesiąc roku czyta ją osobno bez pamięci."""
+    return odczyt.raz(
+        ("_zakupy_roku", id(conn), rok),
+        lambda: ksef_widok.faktury_zakupu_roku(conn, rok),
+    )
+
+
+def _zakupy_miesiaca(conn: sqlite3.Connection, okres: str) -> tuple[ksef_widok.WierszFakturyZakupu, ...]:
+    """Zakupy miesiąca raz na blok `jeden_odczyt` (kolejność bez zmian)."""
+    return odczyt.raz(
+        ("_zakupy_miesiaca", id(conn), okres),
+        lambda: ksef_widok.faktury_zakupu_miesiaca(conn, okres),
+    )
+
+
+def _niezaksiegowane(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> tuple[uslugi_faktury.FakturaNiezaksiegowana, ...]:
+    """Faktury sprzedaży bez wpisu raz na blok `jeden_odczyt`. Tor ksiąg pyta o dekret, KPiR o wpis w KPiR."""
+    return odczyt.raz(
+        ("_niezaksiegowane", id(conn), id(cfg)),
+        lambda: tuple(
+            uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
+            if _prowadzi_ksiegi(cfg)
+            else uslugi_faktury.niezaksiegowane(cfg, conn)
+        ),
     )
 
 
@@ -744,14 +793,17 @@ def _problemy_dokumenty(
     # Spółka liczy zakup dniem, którym dekret go datuje (`data_ksiegowa_zakupu`: dzień operacji, a gdy ten leży
     # w zamkniętym okresie, dzień wystawienia), więc przegląda rok następny. JDG (KPiR) zostaje przy dniu
     # wystawienia, jak dotąd.
-    zakupy = [f for r in (rok, rok + 1) for f in ksef_widok.faktury_zakupu_roku(conn, r)]
     if ksiegi_handlowe:
+        zakupy = [f for r in (rok, rok + 1) for f in _zakupy_roku(conn, r)]
         zakupy = [f for f in zakupy if not ksef_widok.wykonanie_nieustalone(f)]
         # Zakup bez dnia wykonania może leżeć w każdym miesiącu od początku do wystawienia, więc zgłasza go każdy
         # taki miesiąc, tak jak faktura bez daty blokuje każdy miesiąc. Nie datuje go wystawieniem.
         # W zamkniętym okresie zakup bez XML do tego miesiąca już nie wejdzie, więc go nie zgłasza.
         if not czy_miesiac_zamkniety(cfg, conn, okres):
             zakupy += ksef_widok.zakupy_bez_wykonania_od(conn, _granice_miesiaca(okres)[0])
+    else:
+        # JDG datuje zakup dniem wystawienia, więc lista miesiąca to cały zbiór do sprawdzenia.
+        zakupy = list(_zakupy_miesiaca(conn, okres))
     for faktura in zakupy:
         bez_wykonania = ksiegi_handlowe and ksef_widok.wykonanie_nieustalone(faktura)
         if not bez_wykonania:
@@ -1388,9 +1440,7 @@ def _problemy_ksiag(
     return problemy
 
 
-def _problemy_kontrola(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
-) -> list[Problem]:
+def _problemy_kontrola(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> list[Problem]:
     """Krok 3 — jakość tego, co JUŻ jest w księdze.
 
     Rozdział z krokiem 1 idzie za ekranami: kafel „Kompletność
@@ -1422,12 +1472,7 @@ def _problemy_kontrola(
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
     problemy: list[Problem] = []
 
-    faktury_bez_wpisu = (
-        uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
-        if ksiegi_handlowe
-        else uslugi_faktury.niezaksiegowane(cfg, conn)
-    )
-    for faktura in faktury_bez_wpisu:
+    for faktura in _niezaksiegowane(cfg, conn):
         # `miesiac is None` znaczy „faktura bez daty wystawienia" — kolumna
         # jest NULLowalna (migracja 0004), a `uslugi.faktury.niezaksiegowane`
         # celowo takiej faktury nie wyrzuca z listy. Traktujemy ja tak samo
@@ -1476,8 +1521,8 @@ def _problemy_kontrola(
             )
         )
 
-    for zakup in ksef_widok.faktury_zakupu_roku(conn, rok):
-        if zakup.data_wystawienia[:7] != okres or zakup.status_walidacji_xsd != "blad":
+    for zakup in _zakupy_miesiaca(conn, okres):
+        if zakup.status_walidacji_xsd != "blad":
             continue
         problemy.append(
             Problem(
@@ -1506,7 +1551,111 @@ def _problemy_kontrola(
         problemy.extend(
             _problemy_ksiag(conn, okres, okres_obrotowy_miesiaca(conn, okres))
         )
+    else:
+        problemy.extend(_problemy_odpisow(cfg, conn, okres))
 
+    # Zaległa wysyłka call-off nie pozwala złożyć JPK ani VAT-UE za jej okres i kolejne (`sprawdz_zaleglosci`), więc
+    # zamknięcie miesiąca też odmawia. Blokuje zamknięcie, nie wysyłkę deklaracji: zaległość dotyczy wysyłki call-off, a nie pliku.
+    for wysylka in rv_przemieszczenia.zaleglosci(conn, okres):
+        problemy.append(
+            Problem(
+                kod="call_off_zalegly",
+                krok=3,
+                priorytet="Wysoki",
+                numer_dokumentu=f"wysyłka {wysylka.id}",
+                opis=(
+                    f"Wysyłka call-off do {wysylka.nr_vat_nabywcy} bez przejęcia i rozliczenia: WDT z art. 13 ust. 3 "
+                    f"z dnia {wysylka.konwersja.isoformat()} nie jest wpisany, a JPK i VAT-UE za kolejne okresy nie powstają"
+                ),
+                etykieta_akcji="Rozlicz call-off",
+                cel_nawigacji="Faktury zakupu",
+                blokuje_zamkniecie=True,
+                blokuje_wysylke=False,
+                obchodzalna=False,
+                rozwiazanie=(
+                    "`rejestr-vat call-off powrot`, `rejestr-vat call-off ustanie` albo "
+                    f"`rejestr-vat call-off rozlicz --id {wysylka.id}` (po terminie)"
+                ),
+            )
+        )
+
+    return problemy
+
+
+def _problemy_odpisow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> list[Problem]:
+    """Krok 3, tor KPiR: odpis z planu za `okres`, który nie wszedł jeszcze do księgi.
+
+    Po zamknięciu miesiąca odpisu nie da się dopisać, więc miesiąc z takim odpisem nie może się zamknąć. Pustą listę daje
+    okres na ryczałcie, okres, za który odpisu już nie da się zaksięgować, i okres po końcu KPiR. Środki o KST
+    nieamortyzowanym odpisu nie mają."""
+    if _forma_ryczalt_okresu(cfg, conn, okres):
+        return []
+    if not kpir_srodki_trwale.da_sie_zaksiegowac_odpis(conn, okres):
+        return []
+    koniec = podatki_cit.koniec_kpir(cfg, conn, ksiega_kpir=cfg.rodzaj_ksiegi == "kpir")
+    if koniec is not None and date.fromisoformat(f"{okres}-01") > koniec:
+        return []
+
+    _, ostatni_dzien = _granice_miesiaca(okres)
+    srodki = conn.execute(
+        "SELECT id, nazwa, kst, rodzaj_skladnika, potwierdzenie_placowki FROM srodek_trwaly "
+        "WHERE data_przyjecia <= ? ORDER BY data_przyjecia, id",
+        (ostatni_dzien.isoformat(),),
+    ).fetchall()
+    problemy: list[Problem] = []
+    for srodek_id, nazwa, kst, rodzaj_skladnika, potwierdzenie_placowki in srodki:
+        if kpir_srodki_trwale.kst_nieamortyzowany(kst):
+            continue
+        if kpir_srodki_trwale.brak_potwierdzenia_placowki(kst, rodzaj_skladnika, potwierdzenie_placowki):
+            # Bez potwierdzenia placówki odpisu nie ma i nie da się go zaksięgować: to nie blokuje miesiąca, tylko
+            # mówi, co zrobić, gdy składnik ma być amortyzowany.
+            problemy.append(
+                Problem(
+                    kod="odpis_placowka_bez_potwierdzenia",
+                    krok=3,
+                    priorytet="Średni",
+                    numer_dokumentu=nazwa,
+                    opis=(
+                        f"Środek trwały „{nazwa}” (KŚT {kst}) nie ma potwierdzenia placówki, więc odpisu za {okres} "
+                        "nie liczy się."
+                    ),
+                    etykieta_akcji="Uzupełnij kartotekę",
+                    cel_nawigacji="Środki trwałe",
+                    blokuje_zamkniecie=False,
+                    blokuje_wysylke=False,
+                    obchodzalna=False,
+                    rozwiazanie=(
+                        f"potwierdź placówkę: `python -m eliczydlo kpir srodki-trwale uzupelnij --id {srodek_id} "
+                        "--rok-eksportu RRRR --potwierdzam-placowke`, w oknie „Uzupełnij kartotekę” albo na stronie "
+                        "środków trwałych"
+                    ),
+                )
+            )
+            continue
+        for rata in kpir_srodki_trwale.plan_odpisow(conn, srodek_id):
+            if rata.miesiac != okres or rata.zaksiegowany or rata.kwota == 0:
+                continue
+            problemy.append(
+                Problem(
+                    kod="odpis_amortyzacji_niezaksiegowany",
+                    krok=3,
+                    priorytet="Wysoki",
+                    numer_dokumentu=nazwa,
+                    opis=(
+                        f"Środek trwały „{nazwa}” nie ma w księdze odpisu amortyzacji za {okres}: "
+                        f"{formatuj_kwote(rata.kwota)} zł"
+                    ),
+                    etykieta_akcji="Zaksięguj odpis",
+                    cel_nawigacji="Środki trwałe",
+                    blokuje_zamkniecie=True,
+                    blokuje_wysylke=False,
+                    obchodzalna=False,
+                    rozwiazanie=(
+                        f"zaksięguj odpis: `python -m eliczydlo kpir srodek-trwaly odpis --id {srodek_id} "
+                        f"--miesiac {okres}`. Po zamknięciu miesiąca nie da się go dopisać"
+                    ),
+                )
+            )
     return problemy
 
 
@@ -1829,14 +1978,25 @@ def stan_miesiaca(
     Kroki 1, 3 i 5 rozgałęziają się u siebie (`_problemy_dokumenty`,
     `_problemy_kontrola`, `_problemy_wysylki` — ten ostatni wcale, bo
     próby wysyłki KSeF nie zależą od rodzaju księgi)."""
+    with odczyt.jeden_odczyt(conn):
+        return odczyt.raz(
+            ("stan_miesiaca", id(conn), id(cfg), okres),
+            lambda: _stan_miesiaca_z_bazy(cfg, conn, okres),
+        )
+
+
+def bramka_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> StanBramki:
+    """Bramka miesiąca: problemy i statusy kroków 5 i 7 bez liczenia kwot i bez kroków 4 i 6.
+
+    Zamknięcie, wysyłka, bramka roku i skrzynka czytają ją zamiast `stan_miesiaca`, więc nie liczą PIT, VAT ani CIT
+    tylko po to, żeby dostać flagę. Wynik pamięta `odczyt.raz` na czas bloku `jeden_odczyt`."""
     return odczyt.raz(
-        ("stan_miesiaca", id(conn), id(cfg), okres),
-        lambda: _stan_miesiaca_z_bazy(cfg, conn, okres),
+        ("bramka_miesiaca", id(conn), id(cfg), okres),
+        lambda: _bramka_miesiaca_z_bazy(cfg, conn, okres),
     )
 
 
-def _stan_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> StanRozliczenia:
-    """Liczy stan kroków z odczytów bazy. Wołane tylko przez `stan_miesiaca`, które pamięta wynik na czas bloku `odczyt`."""
+def _bramka_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> StanBramki:
     _sprawdz_okres(okres)
     rok = int(okres[:4])
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
@@ -1850,47 +2010,8 @@ def _stan_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: st
     problemy_2 = _problemy_bank(conn, okres)
     if ksiegi_handlowe:
         problemy_2 = problemy_2 + _problemy_rozrachunkow(conn, okres)
-    problemy_3 = _problemy_kontrola(cfg, conn, okres, rok) + _problemy_profilu(cfg, conn, okres)
+    problemy_3 = _problemy_kontrola(cfg, conn, okres) + _problemy_profilu(cfg, conn, okres)
     problemy_5 = _problemy_wysylki(conn, okres)
-
-    # Krok 3 melduje „Zakończone" po prostu wtedy, gdy nie ma problemów.
-    # Sprawdzenie duplikatów okresu robi `uslugi.dokumenty
-    # .nierozstrzygniete_duplikaty_okresu`, a wynik wchodzi do kroku 1
-    # (dowód, który mógł wejść dwa razy, jest sprawą kompletności
-    # dokumentów, nie kontroli tego, co już w księdze siedzi).
-    status_3: Status = _status_z_problemow(problemy_3)
-
-    # Krok 4 — wyliczenia. Sprawdzane jest „czy DA SIĘ policzyć", nie
-    # wynik. Brak modułu stawek na rok to stan 9 ekranu Wyliczenia: karty
-    # pokazują „—", NIGDY 0,00 zł, i program odmawia zamiast podstawić
-    # wartość zastępczą.
-    #
-    # Tor ksiąg pyta o co innego, bo o co innego mu chodzi: nie o stawki
-    # PIT i wpisy KPiR, tylko o okres obrotowy, kartotekę podatkową spółki
-    # (bez niej nie wiadomo, czy stawka CIT to 9% czy 19% — `podatki.cit
-    # .profil_cit_nieustalony`) i o dekrety miesiąca.
-    koniec_dzialalnosci = _koniec_przed_okresem_albo_brak(cfg, conn, okres)
-    status_4: Status
-    powod_4: str
-    if ksiegi_handlowe:
-        status_4, powod_4 = _stan_kroku_wyliczen_ksiegi(cfg, conn, okres, okres_obrotowy)
-    elif uslugi_spolka.jest_spolka_cywilna(cfg):
-        # Tak jak `_wyliczenia_miesiaca_spolki_cywilnej`: brak KPiR w miesiącu nie dotyczy VAT spółki.
-        status_4, powod_4 = _stan_kroku_wyliczen_vat(cfg, conn, okres)
-    elif koniec_dzialalnosci is not None:
-        # Po końcu działalności PIT i składki nie mają czego liczyć. Wyjątek: miesiąc 3 kwartału z zaliczką za kwartał.
-        status_4, powod_4 = _stan_kroku_wyliczen_po_zakonczeniu(cfg, conn, okres)
-    elif not stawki.czy_dostepne(rok):
-        status_4 = "Zablokowane"
-        powod_4 = (
-            f"Brak zakodowanych stawek podatkowych dla {rok} r. — program odmawia "
-            "wyliczenia zamiast podstawić wartość zastępczą."
-        )
-    elif okres not in kpir_widok.miesiace_dostepne(conn, rok):
-        status_4 = "Oczekuje"
-        powod_4 = f"Brak wpisów KPiR w {okres} — nie ma z czego wyliczyć zaliczki."
-    else:
-        status_4, powod_4 = _stan_kroku_wyliczen_kpir(cfg, conn, okres)
 
     # Krok 5 — ekran Wysyłki pokazuje go jako „Zablokowane", gdy problemy
     # wcześniejszych kroków czynią księgę niekompletną.
@@ -1908,18 +2029,6 @@ def _stan_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: st
         if status_5 == "Zakończone" and not _jpk_zlozony(cfg, conn, okres):
             status_5 = "Oczekuje"
             powod_5 = f"Plik JPK za {okres} nie został jeszcze złożony."
-
-    # Krok 6 — płatności. NIGDY nie blokuje niczego: to nie jest blokada
-    # wynikająca z przepisu. Wpłata podatku jest faktem gospodarczym, wolno
-    # jej dokonać i zarejestrować przed złożeniem deklaracji. Migracja 0013 mówi to
-    # samo o tabeli: `wplata` jest rejestrem pomocniczym OBOK księgi.
-    #
-    # Zakończony jest, gdy zapłacono należne kwoty tego okresu (`_status_kroku_6`).
-    # Sam zbiór rodzajów z toru nie wystarcza: kwartalnik nie płaci VAT w miesiącach 1
-    # i 2, a spółka cywilna nie płaci PIT. Pozycje liczy ten sam kod co ekran Płatności.
-    # Miesiąc sprzed `cfg.data_rozpoczecia` nie ma zobowiązań do policzenia: ich wyliczenie sięga od początku
-    # roku i na takim zakresie kończy się wyjątkiem zamiast odmową. Krok 6 zostaje „Oczekuje” jak krok 7.
-    status_6: Status = "Oczekuje" if poza_zakresem else _status_kroku_6(cfg, conn, okres)
 
     problemy = tuple(problemy_1 + problemy_2 + problemy_3 + problemy_5)
     blokujace_zamkniecie = tuple(p for p in problemy if p.blokuje_zamkniecie)
@@ -1972,29 +2081,101 @@ def _stan_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: st
         mozna_zamknac = True
         powod_odmowy = ""
 
+    return StanBramki(
+        problemy=problemy,
+        problemy_kroku3=tuple(problemy_3),
+        krok5=_krok(5, status_5, problemy_5, powod_5),
+        krok7=_krok(7, status_7, [], powod_odmowy),
+        mozna_zamknac=mozna_zamknac,
+        powod_odmowy_zamkniecia=powod_odmowy,
+        zamkniety=zamkniety,
+        poza_zakresem_ksiegi=poza_zakresem,
+        braki_konfiguracji=_blokady_uzytkownika(cfg, conn, date.fromisoformat(f"{okres}-01")),
+    )
+
+
+def _stan_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> StanRozliczenia:
+    """Stan siedmiu kroków z bramki i z kwot. Wołane tylko przez `stan_miesiaca`, które pamięta wynik na czas bloku."""
+    return _stan_z_bramka(cfg, conn, okres, bramka_miesiaca(cfg, conn, okres))
+
+
+def _stan_z_bramka(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, bramka: StanBramki
+) -> StanRozliczenia:
+    """Składa stan siedmiu kroków z gotowej bramki i dolicza tylko krok 4 i krok 6, czyli kwoty.
+
+    Problemy i statusy kroków 1, 2, 3, 5 i 7 nie są liczone drugi raz: bierze je z `bramka`, więc
+    `domknij_miesiac` i `stan_miesiaca` nie czytają dokumentów ani rozrachunków dwa razy."""
+    rok = int(okres[:4])
+    ksiegi_handlowe = _prowadzi_ksiegi(cfg)
+    okres_obrotowy = okres_obrotowy_miesiaca(conn, okres) if ksiegi_handlowe else None
+    poza_zakresem = bramka.poza_zakresem_ksiegi
+
+    problemy_1 = [p for p in bramka.problemy if p.krok == 1]
+    problemy_2 = [p for p in bramka.problemy if p.krok == 2]
+    problemy_3 = list(bramka.problemy_kroku3)
+    status_3: Status = _status_z_problemow(problemy_3)
+
+    # Krok 4 — wyliczenia. Sprawdzane jest „czy DA SIĘ policzyć", nie
+    # wynik. Brak modułu stawek na rok to stan 9 ekranu Wyliczenia: karty
+    # pokazują „—", NIGDY 0,00 zł, i program odmawia zamiast podstawić
+    # wartość zastępczą.
+    #
+    # Tor ksiąg pyta o co innego, bo o co innego mu chodzi: nie o stawki
+    # PIT i wpisy KPiR, tylko o okres obrotowy, kartotekę podatkową spółki
+    # (bez niej nie wiadomo, czy stawka CIT to 9% czy 19% — `podatki.cit
+    # .profil_cit_nieustalony`) i o dekrety miesiąca.
+    koniec_dzialalnosci = _koniec_przed_okresem_albo_brak(cfg, conn, okres)
+    status_4: Status
+    powod_4: str
+    if ksiegi_handlowe:
+        status_4, powod_4 = _stan_kroku_wyliczen_ksiegi(cfg, conn, okres, okres_obrotowy)
+    elif uslugi_spolka.jest_spolka_cywilna(cfg):
+        # Tak jak `_wyliczenia_miesiaca_spolki_cywilnej`: brak KPiR w miesiącu nie dotyczy VAT spółki.
+        status_4, powod_4 = _stan_kroku_wyliczen_vat(cfg, conn, okres)
+    elif koniec_dzialalnosci is not None:
+        # Po końcu działalności PIT i składki nie mają czego liczyć. Wyjątek: miesiąc 3 kwartału z zaliczką za kwartał.
+        status_4, powod_4 = _stan_kroku_wyliczen_po_zakonczeniu(cfg, conn, okres)
+    elif not stawki.czy_dostepne(rok):
+        status_4 = "Zablokowane"
+        powod_4 = (
+            f"Brak zakodowanych stawek podatkowych dla {rok} r. — program odmawia "
+            "wyliczenia zamiast podstawić wartość zastępczą."
+        )
+    elif okres not in kpir_widok.miesiace_dostepne(conn, rok):
+        status_4 = "Oczekuje"
+        powod_4 = f"Brak wpisów KPiR w {okres} — nie ma z czego wyliczyć zaliczki."
+    else:
+        status_4, powod_4 = _stan_kroku_wyliczen_kpir(cfg, conn, okres)
+
+    # Krok 6 — płatności. NIGDY nie blokuje niczego: wpłata podatku jest faktem gospodarczym, wolno jej dokonać
+    # przed złożeniem deklaracji. Zakończony jest, gdy zapłacono należne kwoty tego okresu (`_status_kroku_6`).
+    # Miesiąc sprzed `cfg.data_rozpoczecia` nie ma zobowiązań do policzenia, więc krok 6 zostaje „Oczekuje” jak krok 7.
+    status_6: Status = "Oczekuje" if poza_zakresem else _status_kroku_6(cfg, conn, okres)
+
     kroki = (
         _krok(1, _status_z_problemow(problemy_1), problemy_1),
         _krok(2, _status_z_problemow(problemy_2), problemy_2),
         _krok(3, status_3, problemy_3),
         _krok(4, status_4, [], powod_4),
-        _krok(5, status_5, problemy_5, powod_5),
+        bramka.krok5,
         _krok(6, status_6, []),
-        _krok(7, status_7, [], powod_odmowy),
+        bramka.krok7,
     )
 
     return StanRozliczenia(
         okres=okres,
         kroki=kroki,
-        problemy=problemy,
-        braki_konfiguracji=_blokady_uzytkownika(cfg, conn, date.fromisoformat(f"{okres}-01")),
+        problemy=bramka.problemy,
+        braki_konfiguracji=bramka.braki_konfiguracji,
         # Pusto: wszystkie sprawdzenia są wykonywane. Pole ZOSTAJE — krok
         # bez wykonanego sprawdzenia ma pokazywać
-        # „Nieznane", więc kolejna luka musi mieć gdzie się zgłosić.
+        # „Nieznane”, więc kolejna luka musi mieć gdzie się zgłosić.
         niedostepne_sprawdzenia=(),
-        zamkniety=zamkniety,
+        zamkniety=bramka.zamkniety,
         poza_zakresem_ksiegi=poza_zakresem,
-        mozna_zamknac=mozna_zamknac,
-        powod_odmowy_zamkniecia=powod_odmowy,
+        mozna_zamknac=bramka.mozna_zamknac,
+        powod_odmowy_zamkniecia=bramka.powod_odmowy_zamkniecia,
     )
 
 
@@ -2006,7 +2187,24 @@ def waliduj_gotowosc_miesiaca(
     mimo_ostrzezen: bool = False,
     uzasadnienie: str | None = None,
 ) -> tuple[Problem, ...]:
-    """Odmawia zamknięcia miesiąca, którego księga jest niekompletna.
+    """Odmawia zamknięcia miesiąca, którego księga jest niekompletna. Zwraca blokady OBCHODZONE do zapisania
+    w dzienniku przez wołającego. Szczegóły furtki i odmowy są przy `_sprawdz_gotowosc_miesiaca`."""
+    obchodzone, _ = _sprawdz_gotowosc_miesiaca(
+        cfg, conn, okres, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
+    )
+    return obchodzone
+
+
+def _sprawdz_gotowosc_miesiaca(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    mimo_ostrzezen: bool,
+    uzasadnienie: str | None,
+) -> tuple[tuple[Problem, ...], StanBramki]:
+    """Bramka zamknięcia miesiąca. Zwraca blokady OBCHODZONE i bramkę, z której wolno dalej czytać stan,
+    żeby `domknij_miesiac` nie liczył dokumentów drugi raz.
     Zwraca blokady OBCHODZONE — do zapisania w dzienniku przez wołającego.
 
     Miejsce wywołania: WEWNĄTRZ `uslugi.kpir.zamknij_miesiac_i_eksportuj`,
@@ -2061,11 +2259,10 @@ def waliduj_gotowosc_miesiaca(
             "Nie ma w nim czego zamknąć, a pieczęci nie da się cofnąć. Tej odmowy nie obchodzi `--mimo-ostrzezen`.",
             kod="rozliczenie.miesiac_poza_zakresem",
         )
-    blokujace = tuple(
-        p for p in stan_miesiaca(cfg, conn, okres).problemy if p.blokuje_zamkniecie
-    )
+    bramka = bramka_miesiaca(cfg, conn, okres)
+    blokujace = tuple(p for p in bramka.problemy if p.blokuje_zamkniecie)
     if not blokujace:
-        return ()
+        return (), bramka
 
     nieobchodzalne = tuple(p for p in blokujace if not p.obchodzalna)
     if nieobchodzalne or not mimo_ostrzezen:
@@ -2098,7 +2295,7 @@ def waliduj_gotowosc_miesiaca(
             ),
             kod="rozliczenie.miesiac_niegotowy",
         )
-    return blokujace
+    return blokujace, bramka
 
 
 def waliduj_gotowosc_wysylki(
@@ -2117,12 +2314,13 @@ def waliduj_gotowosc_wysylki(
     księgi, braki konfiguracji). Dwie różne sygnatury na jedną parę
     bliźniaczych bram byłyby pułapką przy czytaniu; wołający
     (`wyslij_v7m_i_zapisz`) i tak `cfg` ma."""
-    blokujace = tuple(
-        p
-        for miesiac in _miesiace_bramki_wysylki(cfg, conn, okres)
-        for p in stan_miesiaca(cfg, conn, miesiac).problemy
-        if p.blokuje_wysylke
-    )
+    with odczyt.jeden_odczyt(conn):
+        blokujace = tuple(
+            p
+            for miesiac in _miesiace_bramki_wysylki(cfg, conn, okres)
+            for p in bramka_miesiaca(cfg, conn, miesiac).problemy
+            if p.blokuje_wysylke
+        )
     if blokujace:
         raise RozliczenieError(
             _komunikat_wysylka_zablokowana(okres, blokujace), kod="rozliczenie.wysylka_zablokowana"
@@ -2229,7 +2427,13 @@ def waliduj_gotowosc_okresu_obrotowego(
 
 
 def zamknij_okres_obrotowy(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres_id: int,
+    *,
+    data_zatwierdzenia: date | None,
+    kontekst: Kontekst,
+    bez_zatwierdzenia: bool = False,
 ) -> uslugi_ksiegi.WynikZamknieciaOkresu:
     """„Zamknij okres” (okno, strona, CLI): jedyna droga do pieczęci okresu obrotowego.
 
@@ -2240,23 +2444,128 @@ def zamknij_okres_obrotowy(
     """
     with transakcja(conn):
         okres = ksiegi_model.okres_po_id(conn, okres_id)
+        _sprawdz_zatwierdzenie_sprawozdania(conn, okres, data_zatwierdzenia, bez_zatwierdzenia=bez_zatwierdzenia)
         waliduj_gotowosc_okresu_obrotowego(cfg, conn, okres)
+        if data_zatwierdzenia is not None and not _uchwaly_zatwierdzenia(conn, okres):
+            # Ten wpis dziennika jest zapisem daty zatwierdzenia: bez niego pieczęć nie mówi, kiedy sprawozdanie przyjęto.
+            # Bez daty (okres przed likwidacją albo upadłością) program nie pisze uchwały, więc nie liczy od niej terminu KRS.
+            zdarzenia_podmiotu.zapisz_zdarzenie(
+                conn,
+                rodzaj="uchwala_zatwierdzenia",
+                data=data_zatwierdzenia,
+                bilans_tekst=okres.data_do.isoformat(),
+                kontekst=kontekst,
+            )
         return uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+
+
+def _uchwaly_zatwierdzenia(conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy) -> list[zdarzenia_podmiotu.Zdarzenie]:
+    """Uchwały zatwierdzające sprawozdanie za ten dzień bilansowy, z dziennika zdarzeń podmiotu."""
+    return [
+        z
+        for z in zdarzenia_podmiotu.odczytaj(conn, "uchwala_zatwierdzenia")
+        if z.bilans == okres.data_do
+    ]
+
+
+def _okres_przed_likwidacja_lub_upadloscia(conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy) -> bool:
+    """Okres, który kończy się dzień przed otwarciem likwidacji, albo przed ogłoszeniem upadłości.
+
+    Dla takiego okresu zamknięcie bez daty zatwierdzenia jest dopuszczalne po wyraźnej zgodzie. Źródła prawa
+    rozchodzą się co do tego, czy taki okres wymaga uchwały, a rozstrzyga jednostka."""
+    if okres.podstawa_zamkniecia == "ogloszenie_upadlosci":
+        return True
+    likwidacja = uslugi_likwidacja.stan(conn)
+    return likwidacja is not None and likwidacja.okres_przed_id == okres.id
+
+
+def _dzis_do_zatwierdzenia() -> date:
+    """Górna granica daty zatwierdzenia. Osobna funkcja, żeby testy mogły ją podmienić bez zegara miesiąca (`_dzis`)."""
+    return _dzis()
+
+
+def _sprawdz_zatwierdzenie_sprawozdania(
+    conn: sqlite3.Connection,
+    okres: ksiegi_model.OkresObrotowy,
+    data_zatwierdzenia: date | None,
+    *,
+    bez_zatwierdzenia: bool = False,
+) -> None:
+    """Sprawozdanie zatwierdza się PO dniu bilansowym i nie w przyszłości. Gdy w dzienniku jest uchwała za ten
+    bilans, jej data musi być tą podaną. Odmowa idzie przed bramką i przed pieczęcią (art. 54 ust. 1 i art. 12
+    ust. 4 ustawy o rachunkowości: księgi zamyka się ostatecznie po zatwierdzeniu sprawozdania).
+
+    Bez daty zamyka się tylko okres przed likwidacją albo upadłością i tylko z `bez_zatwierdzenia=True`. Podanie
+    obu naraz to sprzeczność, a nie wybór."""
+    kod = "rozliczenie.zatwierdzenie_sprawozdania"
+    if data_zatwierdzenia is None:
+        if bez_zatwierdzenia and _okres_przed_likwidacja_lub_upadloscia(conn, okres):
+            return
+        if bez_zatwierdzenia:
+            raise RozliczenieError(
+                f"Okres „{okres.nazwa}” nie jest okresem przed likwidacją ani przed ogłoszeniem upadłości, więc "
+                "zamknięcie bez daty zatwierdzenia nie wchodzi w grę. Podaj dzień zatwierdzenia sprawozdania "
+                "(art. 12 ust. 4 i art. 54 ust. 1 ustawy o rachunkowości).",
+                kod=kod,
+            )
+        if _okres_przed_likwidacja_lub_upadloscia(conn, okres):
+            raise RozliczenieError(
+                f"Okres „{okres.nazwa}” kończy się przed likwidacją albo ogłoszeniem upadłości. Źródła prawa rozchodzą "
+                "się co do tego, czy taki okres wymaga zatwierdzenia sprawozdania, i decyduje jednostka. "
+                "Podaj dzień zatwierdzenia albo zamknij bez daty po wyraźnej zgodzie (`--bez-zatwierdzenia`).",
+                kod=kod,
+            )
+        raise RozliczenieError(
+            f"Okres „{okres.nazwa}” wymaga dnia zatwierdzenia sprawozdania (art. 12 ust. 4 i art. 54 ust. 1 ustawy "
+            "o rachunkowości). Podaj go, zanim zamkniesz okres.",
+            kod=kod,
+        )
+    if bez_zatwierdzenia:
+        raise RozliczenieError(
+            "Podano jednocześnie dzień zatwierdzenia i zgodę na zamknięcie bez niego. Wybierz jedno.",
+            kod=kod,
+        )
+    if data_zatwierdzenia <= okres.data_do:
+        raise RozliczenieError(
+            f"Okres „{okres.nazwa}” ma dzień bilansowy {okres.data_do.isoformat()}. Sprawozdanie zatwierdza się "
+            f"po tym dniu, a podano {data_zatwierdzenia.isoformat()}. Księgi zamyka się ostatecznie po zatwierdzeniu "
+            "sprawozdania (art. 12 ust. 4 i art. 54 ust. 1 ustawy o rachunkowości).",
+            kod=kod,
+        )
+    dzis = _dzis_do_zatwierdzenia()
+    if data_zatwierdzenia > dzis:
+        raise RozliczenieError(
+            f"Data zatwierdzenia {data_zatwierdzenia.isoformat()} jest późniejsza niż dziś ({dzis.isoformat()}). "
+            "Zatwierdzenie odbywa się w dniu uchwały, nie przed nią.",
+            kod=kod,
+        )
+    uchwaly = _uchwaly_zatwierdzenia(conn, okres)
+    if uchwaly:
+        ostatnia = max(uchwaly, key=lambda z: z.data)
+        if ostatnia.data != data_zatwierdzenia:
+            raise RozliczenieError(
+                f"W dzienniku jest uchwała zatwierdzająca sprawozdanie za {okres.data_do.isoformat()} z dnia "
+                f"{ostatnia.data.isoformat()}, a podano {data_zatwierdzenia.isoformat()}. Podaj tę datę albo "
+                "wycofaj błędny wpis: `zdarzenia lista`, potem `zdarzenia wycofaj --wpis N`.",
+                kod=kod,
+            )
 
 
 def _odmow_gdy_miesiace_niegotowe(
     cfg: Konfiguracja, conn: sqlite3.Connection, miesiace: list[str], etykieta: str
 ) -> None:
     wg_miesiaca: dict[str, tuple[Problem, ...]] = {}
-    for okres in miesiace:
-        stan = stan_miesiaca(cfg, conn, okres)
-        if stan.poza_zakresem_ksiegi:
-            continue
-        blokujace = tuple(
-            p for p in stan.problemy if p.blokuje_zamkniecie and not p.obchodzalna
-        )
-        if blokujace:
-            wg_miesiaca[okres] = blokujace
+    # Jeden blok na całą pętlę: lista zakupów roku i lista bez wpisu są czytane raz, a nie raz na miesiąc.
+    with odczyt.jeden_odczyt(conn):
+        for okres in miesiace:
+            bramka = bramka_miesiaca(cfg, conn, okres)
+            if bramka.poza_zakresem_ksiegi:
+                continue
+            blokujace = tuple(
+                p for p in bramka.problemy if p.blokuje_zamkniecie and not p.obchodzalna
+            )
+            if blokujace:
+                wg_miesiaca[okres] = blokujace
 
     if wg_miesiaca:
         raise RozliczenieError(
@@ -2277,8 +2586,7 @@ def oznacz_kontrole_zakonczona(
 
     Odmawia z `RozliczenieError` (kod `rozliczenie.kontrola_niegotowa`),
     gdy krok 3 ma własne otwarte problemy."""
-    stan = stan_miesiaca(cfg, conn, okres)
-    problemy_kroku_3 = stan.kroki[2].problemy
+    problemy_kroku_3 = bramka_miesiaca(cfg, conn, okres).problemy_kroku3
     if problemy_kroku_3:
         raise RozliczenieError(
             _komunikat_kontrola_niegotowa(okres, problemy_kroku_3), kod="rozliczenie.kontrola_niegotowa"
@@ -2392,6 +2700,16 @@ ZASTRZEZENIE_ZALICZKI_CIT = (
 
 
 def _zaliczka_cit_lub_powod(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[podatki_cit.Zaliczka | None, str]:
+    """Zaliczka CIT za `okres` raz na blok `jeden_odczyt`, tak jak PIT w `_dane_pit_lub_powod`."""
+    return odczyt.raz(
+        ("_zaliczka_cit_lub_powod", id(conn), id(cfg), okres),
+        lambda: _zaliczka_cit_lub_powod_z_bazy(cfg, conn, okres),
+    )
+
+
+def _zaliczka_cit_lub_powod_z_bazy(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[podatki_cit.Zaliczka | None, str]:
     """`(zaliczka, "")` albo `(None, powód)` — nigdy `(None, "")`.
@@ -2548,10 +2866,11 @@ def _kwoty_vat_wg_metody(
             jpk_v7k.opis_naruszenia_zal15(naruszenie, okres),
         )
     if metoda and naruszenie is None:
-        kwartal = jpk_dane.zbierz_kwartal(
-            conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
-        )
         if int(okres[5:7]) % 3 == 0:
+            # Kwartał liczy się tylko w miesiącu 3: miesiące 1 i 2 nie płacą VAT, więc nie czytają całego kwartału.
+            kwartal = jpk_dane.zbierz_kwartal(
+                conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+            )
             # Brak P_39 kwartału to kwota nieznana z powodem (karta VAT pokazuje myślnik), nie zero.
             kwota, powod = jpk_dane.odczyt_lub_powod(
                 lambda: jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty)
@@ -2593,6 +2912,16 @@ def _kwoty_vat_wg_metody(
 
 
 def _kwoty_vat_albo_powod(
+    conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
+) -> tuple[Decimal | None, Decimal | None, Decimal | None, str]:
+    """Kwoty VAT za `okres` raz na blok `jeden_odczyt`, tak jak PIT w `_dane_pit_lub_powod`."""
+    return odczyt.raz(
+        ("_kwoty_vat_albo_powod", id(conn), id(cfg), okres),
+        lambda: _kwoty_vat_albo_powod_z_bazy(conn, cfg, okres),
+    )
+
+
+def _kwoty_vat_albo_powod_z_bazy(
     conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
 ) -> tuple[Decimal | None, Decimal | None, Decimal | None, str]:
     """`_kwoty_vat_wg_metody`, a odmowa ewidencji VAT (`BladProgramuError`: nieaktualne obniżenie, brak
@@ -2841,6 +3170,12 @@ def _stan_kroku_wyliczen_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connect
 
 
 def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WyliczeniaMiesiaca:
+    """Karta Wyliczeń w jednym odczycie. Co składa i jak: przy `_wyliczenia_miesiaca_z_bazy`."""
+    with odczyt.jeden_odczyt(conn):
+        return _wyliczenia_miesiaca_z_bazy(cfg, conn, okres)
+
+
+def _wyliczenia_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WyliczeniaMiesiaca:
     """Składa PIT-36L, składkę zdrowotną i VAT w jeden model widoku
     (ekran Wyliczenia).
 
@@ -3289,23 +3624,23 @@ def wysylki_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) ->
     V7M albo V7K, i KSeF) w jeden model widoku (ekran Wysyłki, krok 5).
 
     `zablokowane`/`powod_blokady`/`cele_nawigacji` NIE liczą blokad od
-    nowa — czytają gotowy `stan_miesiaca(cfg, conn, okres)`: `kroki[4]`
-    (krok 5, 0-indeksowany) już ma `status`/`powod_blokady` policzone z
-    problemów kroków 1–3, a `cele_nawigacji` jest zbiorem `Problem
-    .cel_nawigacji` z `stan.problemy` (PŁASKA lista, z której ekran
+    nowa — czytają gotową `bramka_miesiaca(cfg, conn, okres)`: `krok5`
+    już ma `status`/`powod_blokady` policzone z problemów kroków 1–3,
+    a `cele_nawigacji` jest zbiorem `Problem
+    .cel_nawigacji` z `bramka.problemy` (PŁASKA lista, z której ekran
     buduje odsyłacze „Przejdź do: Bank / Kontrola”) — druga niezależna funkcja
     licząca te same blokady rozjechałaby się z bramką
     `waliduj_gotowosc_wysylki` dokładnie tak samo, jak rozjechałby się
     `blokady_zamkniecia_miesiaca`, gdyby liczył sam."""
-    stan = stan_miesiaca(cfg, conn, okres)
-    krok5 = stan.kroki[4]
+    bramka = bramka_miesiaca(cfg, conn, okres)
+    krok5 = bramka.krok5
 
     return WysylkiMiesiaca(
         okres=okres,
         pozycje=(_pozycja_jpk(conn, cfg, okres), _pozycja_ksef(conn, okres)),
         zablokowane=krok5.status == "Zablokowane",
         powod_blokady=krok5.powod_blokady,
-        cele_nawigacji=tuple(sorted({p.cel_nawigacji for p in stan.problemy if p.blokuje_wysylke})),
+        cele_nawigacji=tuple(sorted({p.cel_nawigacji for p in bramka.problemy if p.blokuje_wysylke})),
     )
 
 
@@ -4429,7 +4764,7 @@ def platnosci_miesiaca(
     składki zostają więc oba puste (liczenie/nazywanie ich byłoby
     zgadywaniem, którego program nie robi).
 
-    `zablokowane`/`powod_blokady` czytają `stan.kroki[4]` (krok 5,
+    `zablokowane`/`powod_blokady` czytają `bramka_miesiaca(...).krok5` (krok 5,
     Wysyłki) — NIE `kroki[5]` (krok 6, Płatności): `stan_miesiaca` nigdy
     nie ustawia krokowi 6 statusu „Zablokowane” (decyzja docstring
     `stan_miesiaca`: „popłata podatku jest faktem gospodarczym, wolno jej
@@ -4457,14 +4792,8 @@ def platnosci_miesiaca(
     zaliczki PIT-4 ani PIT-8AR, a DRA spółki bez takiej listy też nie. Kod QR, podsumowanie, prognoza i zaległości biorą je z
     tej samej funkcji albo z tych samych reguł (`uslugi.zus.dra_za_okres`,
     `terminarz.model.termin_pit4`)."""
-    # Odmowa przed wszystkim: okno, strona i CLI wołają tę funkcję, więc mówią to samo zdanie.
-    if _OKRES_PLATNOSCI.fullmatch(okres) is None:
-        raise NieprawidloweDaneError(
-            f"Okres „{okres}” nie jest okresem RRRR-MM z miesiącem 01-12, np. 2026-03.",
-            kod="rozliczenie.okres",
-        )
-    zobowiazania = _zobowiazania_miesiaca(cfg, conn, okres, dzisiaj)
-    krok5 = stan_miesiaca(cfg, conn, okres).kroki[4]
+    zobowiazania = zobowiazania_miesiaca(cfg, conn, okres, dzisiaj=dzisiaj)
+    krok5 = bramka_miesiaca(cfg, conn, okres).krok5
     return replace(
         zobowiazania,
         zablokowane=krok5.status == "Zablokowane",
@@ -4472,12 +4801,27 @@ def platnosci_miesiaca(
     )
 
 
-def _zobowiazania_miesiaca(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date | None
+def zobowiazania_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzisiaj: date | None = None
 ) -> PlatnosciMiesiaca:
-    """Zobowiązania okresu i ich sumy BEZ kroku 5. `zablokowane` i `powod_blokady` zostają puste,
-    ustawia je `platnosci_miesiaca` z `stan_miesiaca`. Ta funkcja nie woła `stan_miesiaca`, bo
-    krok 6 stanu sam liczy swój status z tych pozycji (`_status_kroku_6`)."""
+    """Zobowiązania okresu bez kroku 5 w jednym odczycie. Co liczy i dlaczego: przy `_zobowiazania_miesiaca_z_bazy`."""
+    with odczyt.jeden_odczyt(conn):
+        return _zobowiazania_miesiaca_z_bazy(cfg, conn, okres, dzisiaj=dzisiaj)
+
+
+def _zobowiazania_miesiaca_z_bazy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzisiaj: date | None
+) -> PlatnosciMiesiaca:
+    """Zobowiązania okresu i ich sumy BEZ kroku 5. `zablokowane` i `powod_blokady` zostają puste; ustawia je
+    `platnosci_miesiaca` z `bramka_miesiaca`. Ta funkcja nie czyta bramki ani `stan_miesiaca`, bo krok 6 liczy swój
+    status z tych pozycji (`_status_kroku_6`), a ekrany, które nie pokazują blokady wysyłki, biorą pozycje stąd.
+
+    Odmowa przed wszystkim: okres inny niż RRRR-MM z miesiącem 01-12 nie dochodzi do żadnego podatku."""
+    if _OKRES_PLATNOSCI.fullmatch(okres) is None:
+        raise NieprawidloweDaneError(
+            f"Okres „{okres}” nie jest okresem RRRR-MM z miesiącem 01-12, np. 2026-03.",
+            kod="rozliczenie.okres",
+        )
     if uslugi_spolka.jest_spolka_cywilna(cfg):
         bazowe = _platnosci_miesiaca_spolki_cywilnej(cfg, conn, okres, dzisiaj=dzisiaj)
     elif _prowadzi_ksiegi(cfg):
@@ -4495,7 +4839,7 @@ def _status_kroku_6(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> 
     nie należy w tym miesiącu, to „Zakończone”. Błąd domenowy wyliczenia też daje „Oczekuje” i nie
     przerywa stanu miesiąca, bo stan jest czytany przy zamknięciu i wysyłce."""
     try:
-        pozycje = _zobowiazania_miesiaca(cfg, conn, okres, None).pozycje
+        pozycje = zobowiazania_miesiaca(cfg, conn, okres).pozycje
     except BladProgramuError:
         return "Oczekuje"
     zaplacone = all(
@@ -4505,6 +4849,16 @@ def _status_kroku_6(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> 
 
 
 def _dane_pit_lub_powod(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[uslugi_podatki.DaneZaliczki | None, str]:
+    """Wyliczenie PIT za `okres` raz na blok `jeden_odczyt`: krok 4, krok 6 i karty biorą ten sam wynik."""
+    return odczyt.raz(
+        ("_dane_pit_lub_powod", id(conn), id(cfg), okres),
+        lambda: _dane_pit_lub_powod_z_bazy(cfg, conn, okres),
+    )
+
+
+def _dane_pit_lub_powod_z_bazy(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[uslugi_podatki.DaneZaliczki | None, str]:
     """`(dane, "")` albo `(None, powód)` — wyliczenie PIT-36L i składki zdrowotnej JDG.
@@ -5362,6 +5716,14 @@ def _kwoty_zamkniecia(
 def podsumowanie_zamkniecia(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> PodsumowanieZamkniecia:
+    """Komplet ekranu kroku 7 w jednym odczycie. Co składa i jak: przy `_podsumowanie_zamkniecia_z_bazy`."""
+    with odczyt.jeden_odczyt(conn):
+        return _podsumowanie_zamkniecia_z_bazy(cfg, conn, okres)
+
+
+def _podsumowanie_zamkniecia_z_bazy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> PodsumowanieZamkniecia:
     """Składa komplet ekranu kroku 7 (Zamknięcie) w jeden model widoku.
 
     Czysty ODCZYT — jak `stan_miesiaca`, którego jest nadbudową: nie
@@ -5561,10 +5923,10 @@ def domknij_miesiac(
             kod="konfiguracja.domkniecie_nie_dotyczy",
         )
 
-    obchodzone = waliduj_gotowosc_miesiaca(
+    obchodzone, bramka = _sprawdz_gotowosc_miesiaca(
         cfg, conn, okres, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
     )
-    stan = stan_miesiaca(cfg, conn, okres)
+    stan = _stan_z_bramka(cfg, conn, okres, bramka)
     dane_po: dict[str, object] = {
         "okres": okres,
         "wersja_regul": rejestr_regul.wersja_regul_cit(

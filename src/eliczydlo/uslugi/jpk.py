@@ -52,6 +52,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.ksef.rozstrzygnij import warunek_zamkniety_bez_proby
 from eliczydlo.podatki import korekta as podatki_korekta
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import postepowania as podatki_postepowania
@@ -633,7 +634,8 @@ def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres_od: str, ok
     Odrzucona faktura sprzedaży blokuje JPK, gdy jej wiersz rejestru VAT leży w `[okres_od, okres_do]` i nikt jej nie
     zastąpił. Dotyczy tylko faktur wystawionych offline (`tryb_wystawienia = 'offline'`, każdy przypadek): ujęcie
     w KPiR i rejestrze powstało przy wystawieniu, a dosyłka je odrzuciła, więc sprzedaż zniknie z pliku. Faktura
-    online odrzucona od razu nie weszła do obrotu, nie ma wiersza rejestru i nie blokuje.
+    online odrzucona od razu nie weszła do obrotu, nie ma wiersza rejestru i nie blokuje. Szkic offline zamknięty bez
+    próby wysyłki też nie był w obiegu (nie wyszedł do KSeF, nie ma ujęcia do zdjęcia), więc nie blokuje.
 
     Okres to miesiąc, w którym zasilanie wpisałoby fakturę do rejestru (`rv_model.okres_sprzedazy`). Dla V7M
     `okres_od == okres_do`, dla V7K kwartał, bo kwartalny plik obejmuje wszystkie trzy miesiące.
@@ -652,7 +654,8 @@ def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres_od: str, ok
 
     kandydaci = conn.execute(
         "SELECT id, numer, data_wystawienia FROM faktura_sprzedazy "
-        "WHERE status = 'odrzucona' AND tryb_wystawienia = 'offline' ORDER BY id"
+        "WHERE status = 'odrzucona' AND tryb_wystawienia = 'offline' "
+        f"AND NOT {warunek_zamkniety_bez_proby('faktura_sprzedazy.id')} ORDER BY id"
     ).fetchall()
     rzedy: list[str] = []
     for id_faktury, numer, data_wystawienia in kandydaci:

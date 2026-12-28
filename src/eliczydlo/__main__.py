@@ -532,6 +532,13 @@ def _wypisz_eksport(pliki) -> None:
         print(f"  eksport: {p}")
 
 
+def _wypisz_rozstrzygniecie(wynik) -> None:
+    """Ostrzeżenia i pliki eksportu wyniku rozstrzygnięcia bankowego (`uslugi.bank.WynikRozstrzygniecia`)."""
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
+    _wypisz_eksport(wynik.eksport)
+
+
 def _wypisz_wizualizacje(w) -> None:
     """Co się stało z PDF-em faktury po tym, jak numer KSeF dojechał
     później niż sam dokument (`uslugi.faktury.OdswiezenieWizualizacji`).
@@ -1321,7 +1328,8 @@ def _polecenie_ksiegi_likwidacja_otworz(args: argparse.Namespace) -> int:
         stan_przed = "był już zamknięty"
     else:
         stan_przed = (
-            f"jest nadal otwarty: zamknij go poleceniem `ksiegi zamknij --okres {wynik.okres_przed_id}`"
+            f"jest nadal otwarty: zamknij go poleceniem `ksiegi zamknij --okres {wynik.okres_przed_id} "
+            "--zatwierdzono <data zatwierdzenia>` albo, bez daty, `--bez-zatwierdzenia`"
         )
     print(
         f"Likwidacja otwarta {wynik.data_otwarcia.isoformat()} (zdarzenie nr {wynik.likwidacja_id}).\n"
@@ -2346,6 +2354,8 @@ def _polecenie_ksiegi_zamknij(args: argparse.Namespace) -> int:
         cfg,
         conn,
         args.okres,
+        data_zatwierdzenia=args.zatwierdzono,
+        bez_zatwierdzenia=args.bez_zatwierdzenia,
         kontekst=_kontekst(cfg, f"ksiegi zamknij okres {args.okres}"),
     )
     conn.close()
@@ -8046,7 +8056,6 @@ def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
     ponowić, zamyka się jako `odrzucona` po ponownym zapytaniu KSeF. Ta sama usługa co okno i strona
     (`klienci.polecenia.zamknij_szkic_nie_do_ponowienia`). Bramka `prod` jak przy ponowieniu: bez flagi odmowa przed KSeF."""
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.faktury import wystaw as faktury_wystaw
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
@@ -8056,10 +8065,13 @@ def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    print(
-        f"Zamykanie szkicu {podsumowanie.numer} (id={args.id}): próba w środowisku "
-        f"{podsumowanie.srodowisko or 'brak próby'}."
-    )
+    if podsumowanie.srodowisko is None:
+        print(f"Zamykanie szkicu {podsumowanie.numer} (id={args.id}): faktura nie była wysyłana do KSeF.")
+    else:
+        print(
+            f"Zamykanie szkicu {podsumowanie.numer} (id={args.id}): próba w środowisku "
+            f"{podsumowanie.srodowisko}."
+        )
     if podsumowanie.srodowisko == "prod" and not args.potwierdzam_srodowisko:
         print(
             "ODMOWA: próba poszła do środowiska prod. Podaj --potwierdzam-srodowisko, żeby jawnie potwierdzić "
@@ -8081,13 +8093,12 @@ def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     rozstrzygniecie = wynik.rozstrzygniecie
-    seria = conn.execute("SELECT seria FROM faktura_sprzedazy WHERE id = ?", (rozstrzygniecie.faktura_id,)).fetchone()[0]
     conn.close()
-    print(f"Szkic {rozstrzygniecie.numer} (id={rozstrzygniecie.faktura_id}) zamknięty jako odrzucona.")
     print(
-        "  faktura nie jest w obrocie; zamiast niej wystaw poleceniem "
-        f"`python -m eliczydlo {faktury_wystaw.POLECENIE_ZASTEPCZEJ[seria].format(numer=rozstrzygniecie.numer)}`."
+        f"Szkic {rozstrzygniecie.numer} (id={rozstrzygniecie.faktura_id}) zamknięty jako odrzucona. "
+        "Faktura nie jest w obrocie."
     )
+    print(f"  {wynik.zamiast}")
     return 0
 
 
@@ -11295,7 +11306,7 @@ def _polecenie_rozliczenie_domknij(args: argparse.Namespace) -> int:
     """Miękkie domknięcie miesiąca ksiąg rachunkowych.
 
     Kod wyjścia 0 znaczy „ślad powstał", a nie „miesiąc zapieczętowany":
-    pieczęć stawia dopiero `ksiegi zamknij --okres N` i obejmuje CAŁY
+    pieczęć stawia dopiero `ksiegi zamknij --okres N --zatwierdzono RRRR-MM-DD` i obejmuje CAŁY
     okres obrotowy. Wydruk mówi to wprost, żeby kod 0 nie został wzięty
     za coś, czym nie jest."""
     from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -11324,7 +11335,7 @@ def _polecenie_rozliczenie_domknij(args: argparse.Namespace) -> int:
     )
     print(
         "To NIE jest pieczęć: dopisanie dekretu do tego miesiąca nadal jest "
-        "możliwe, a księgi za okres obrotowy zamyka `ksiegi zamknij --okres N`."
+        "możliwe, a księgi za okres obrotowy zamyka `ksiegi zamknij --okres N --zatwierdzono RRRR-MM-DD`."
     )
     if obchodzone:
         print(f"Domknięto WBREW {len(obchodzone)} blokadom obchodzalnym:")
@@ -11538,6 +11549,7 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.uslugi import bank as uslugi_bank
 
     sciezka_pliku = Path(args.plik)
     if not sciezka_pliku.is_file():
@@ -11574,6 +11586,8 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
     print(f"Wyciąg {sciezka_pliku.name}: {wynik.liczba_pozycji} pozycji w pliku.")
     print(f"  zaimportowane:        {len(wynik.zaimportowane)}")
     print(f"  pominięte duplikaty:  {wynik.pominiete_duplikaty}")
+    if wynik.mozliwe_duplikaty:
+        print(f"UWAGA: {uslugi_bank.zdanie_o_mozliwych_duplikatach(wynik.mozliwe_duplikaty)}")
     if wynik.ostrzezenie_eksportu:
         print(f"OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}")
     _wypisz_eksport(wynik.eksport)
@@ -11615,7 +11629,7 @@ def _polecenie_bank_cofnij_przypisanie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        pliki = uslugi_bank.cofnij_przypisanie(
+        wynik = uslugi_bank.cofnij_przypisanie(
             cfg, conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-przypisanie --pozycja {args.pozycja}")
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
@@ -11623,7 +11637,7 @@ def _polecenie_bank_cofnij_przypisanie(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Pozycja {args.pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych.")
-    _wypisz_eksport(pliki)
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 
@@ -11670,7 +11684,8 @@ def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
         przydzialy = [
             (id_faktury, parsuj_kwote(kwota)) for id_faktury, kwota in (_przydzial_z_napisu(n) for n in args.faktury)
         ]
-        uslugi_bank.rozdziel_wplate(
+        wynik = uslugi_bank.rozdziel_wplate(
+            cfg,
             conn,
             args.pozycja,
             przydzialy=przydzialy,
@@ -11682,6 +11697,7 @@ def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Pozycja {args.pozycja}: wpłata rozdzielona na {len(przydzialy)} faktur sprzedaży.")
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 
@@ -11755,7 +11771,8 @@ def _polecenie_bank_rozdziel_zakupu(args: argparse.Namespace) -> int:
         przydzialy.append((int(faktura), parsuj_kwote(kwota.strip())))
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_bank.rozdziel_zaplate_zakupu(
+        wynik = uslugi_bank.rozdziel_zaplate_zakupu(
+            cfg,
             conn,
             args.pozycja,
             przydzialy=przydzialy,
@@ -11769,6 +11786,7 @@ def _polecenie_bank_rozdziel_zakupu(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Pozycja {args.pozycja}: zapisano rozdział na {len(przydzialy)} faktur zakupu.")
+    _wypisz_rozstrzygniecie(wynik)
     return 0
 
 
@@ -11779,8 +11797,8 @@ def _polecenie_bank_cofnij_rozdzial_zakupu(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_bank.cofnij_rozdzial_zakupu(
-            conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-rozdzial-zakupu --pozycja {args.pozycja}")
+        wynik = uslugi_bank.cofnij_rozdzial_zakupu(
+            cfg, conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-rozdzial-zakupu --pozycja {args.pozycja}")
         )
     except BankError as e:
         print(f"ODMOWA: {e}")
@@ -11788,6 +11806,7 @@ def _polecenie_bank_cofnij_rozdzial_zakupu(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Pozycja {args.pozycja}: cofnięto rozdział zapłaty zakupu.")
+    _wypisz_rozstrzygniecie(wynik)
     return 0
 
 
@@ -11860,7 +11879,7 @@ def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        klienci_polecenia.ustaw_znacznik_mpp(
+        wynik = klienci_polecenia.ustaw_znacznik_mpp(
             cfg,
             conn,
             args.pozycja,
@@ -11874,6 +11893,7 @@ def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja {args.pozycja}: znacznik MPP {'tak' if args.mpp else 'nie'}.")
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 
@@ -12133,9 +12153,12 @@ def _polecenie_rejestr_vat_dostawa_art17_anuluj(args: argparse.Namespace) -> int
             faktura_zakupu_id=args.id,
             data_storna=args.data,
             powod=args.powod,
+            potwierdzam_inny_rok=args.potwierdzam_inny_rok,
         )
     except (NieprawidloweDaneError, PodatkiError, KpirError) as e:
         print(f"BŁĄD: {e}")
+        if isinstance(e, NieprawidloweDaneError) and e.kod == "rejestr_vat.dostawa_art17_inny_rok":
+            print("Jeśli to właściwe, powtórz polecenie z flagą --potwierdzam-inny-rok.")
         conn.close()
         return 1
 
@@ -12250,7 +12273,7 @@ def _polecenie_rejestr_vat_call_off_dodaj(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_wysylki = uslugi_rejestr_vat.zapisz_call_off(
+        id_wysylki, uwaga = uslugi_rejestr_vat.zapisz_call_off(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off dodaj"),
@@ -12275,6 +12298,8 @@ def _polecenie_rejestr_vat_call_off_dodaj(args: argparse.Namespace) -> int:
         f"{wysylka.termin.isoformat()} (art. 13i); po terminie WDT z art. 13 ust. 3 "
         f"powstaje dnia {wysylka.konwersja.isoformat()} (art. 13l), jeśli nie ma przejęcia."
     )
+    if uwaga is not None:
+        print(uwaga)
     conn.close()
     return 0
 
@@ -12316,7 +12341,7 @@ def _polecenie_rejestr_vat_call_off_rozlicz(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
+        id_przem, dowod, uwaga = uslugi_rejestr_vat.rozlicz_call_off(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off rozlicz"),
@@ -12334,6 +12359,8 @@ def _polecenie_rejestr_vat_call_off_rozlicz(args: argparse.Namespace) -> int:
         f"Rozliczono wysyłkę call-off id={args.id}: WDT z art. 13 ust. 3 dnia {dzien} jako {dowod} "
         f"(rejestr_vat_przemieszczenie id={id_przem})."
     )
+    if uwaga is not None:
+        print(uwaga)
     conn.close()
     return 0
 
@@ -12345,7 +12372,7 @@ def _polecenie_rejestr_vat_call_off_powrot(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        zdarzenie = uslugi_rejestr_vat.powrot_call_off(
+        zdarzenie, uwaga = uslugi_rejestr_vat.powrot_call_off(
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off powrot"),
             call_off_id=args.id,
@@ -12361,6 +12388,8 @@ def _polecenie_rejestr_vat_call_off_powrot(args: argparse.Namespace) -> int:
         f"Zapisano powrót towaru z wysyłki call-off id={args.id} z dnia {args.data}: bez WDT (art. 13l ust. 2). "
         f"Numer zdarzenia {zdarzenie} (do anulowania: `call-off anuluj-zdarzenie --id {zdarzenie}`)."
     )
+    if uwaga is not None:
+        print(uwaga)
     conn.close()
     return 0
 
@@ -12372,7 +12401,7 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        _id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+        _id_przem, dowod, uwaga = uslugi_rejestr_vat.ustanie_call_off(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off ustanie"),
@@ -12388,6 +12417,8 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Zapisano ustanie warunków wysyłki call-off id={args.id} z dnia {args.data}: WDT z art. 13 ust. 3 jako {dowod}.")
+    if uwaga is not None:
+        print(uwaga)
     conn.close()
     return 0
 
@@ -13180,7 +13211,7 @@ def _polecenie_bank_zlecenie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        klienci_polecenia.ustaw_date_zlecenia(
+        wynik = klienci_polecenia.ustaw_date_zlecenia(
             cfg,
             conn,
             args.pozycja,
@@ -13193,6 +13224,7 @@ def _polecenie_bank_zlecenie(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja wyciągu {args.pozycja}: data zlecenia {args.data}.")
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 
@@ -21402,6 +21434,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--okres", type=int, required=True,
         help="identyfikator okresu obrotowego (pokazuje go `ksiegi okres lista`)",
     )
+    grupa_zatwierdzenia = ksiegi_zamknij.add_mutually_exclusive_group(required=True)
+    grupa_zatwierdzenia.add_argument(
+        "--zatwierdzono", type=date.fromisoformat, metavar="RRRR-MM-DD",
+        help=(
+            "dzień zatwierdzenia sprawozdania (uchwała); po dniu bilansowym okresu i nie później niż dziś"
+        ),
+    )
+    grupa_zatwierdzenia.add_argument(
+        "--bez-zatwierdzenia", action="store_true",
+        help=(
+            "zamknij okres przed likwidacją albo przed ogłoszeniem upadłości bez daty zatwierdzenia; "
+            "program nie zapisze uchwały ani nie liczy terminu KRS"
+        ),
+    )
 
     ksiegi_wycena_parser = ksiegi_sub.add_parser(
         "wycena",
@@ -24402,8 +24448,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["tak", "nie"],
         default=None,
         help=(
-            "przy podwyżce w innym miesiącu niż faktura korygowana (TypKorekty=2) wymagane: "
-            "`tak`, gdy przyczyna istniała przy wystawieniu (odmowa z TypKorekty=1), `nie`, gdy powstała później"
+            "przy podwyżce w innym miesiącu niż faktura korygowana wymagane: `tak`, gdy przyczyna istniała przy "
+            "wystawieniu (tylko TypKorekty=1), `nie`, gdy powstała później; przy `nie` podaj --data-przyczyny"
         ),
     )
     koryguj_parser.add_argument(
@@ -24413,8 +24459,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="YYYY-MM-DD",
         help=(
-            "przy `--przyczyna-od-wystawienia nie` w miesiącu innym niż korekta: dzień, w którym przyczyna "
-            "powstała; program nie zgaduje okresu, a inny miesiąc niż korekty odmawia z instrukcją"
+            "przy `--przyczyna-od-wystawienia nie`: dzień, w którym przyczyna powstała; TypKorekty=1 przyjmuje miesiąc "
+            "obowiązku faktury, TypKorekty=2 miesiąc korekty, a inny miesiąc odmawia z instrukcją"
         ),
     )
     koryguj_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
@@ -24538,13 +24584,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zamknij_szkic_parser = faktury_sub.add_parser(
         "zamknij-szkic",
         help=(
-            "zamknij szkic po próbie bez wyniku, którego nie da się ponowić (brak albo zmiana XML): "
-            "po ponownym zapytaniu KSeF faktura staje się odrzucona i można wystawić zastępczą"
+            "zamknij szkic, którego nie da się ponowić: po próbie bez wyniku (brak albo zmiana XML) program najpierw "
+            "pyta KSeF, a po zamknięciu faktura staje się odrzucona i można wystawić zastępczą; szkic bez próby "
+            "wysyłki (nie wyszedł do KSeF) zamyka się bez pytania KSeF, także offline, i nic nie zastępuje"
         ),
     )
     zamknij_szkic_parser.add_argument("--id", type=int, required=True, metavar="ID", help="id szkicu faktury sprzedaży")
     zamknij_szkic_parser.add_argument(
-        "--uzasadnienie", required=True, help="co sprawdzono i dlaczego szkicu nie da się ponowić"
+        "--uzasadnienie",
+        required=True,
+        help=(
+            "co sprawdzono i dlaczego szkicu nie da się ponowić; przy szkicu bez próby wysyłki wystarczy powód "
+            "(bez pytania KSeF)"
+        ),
     )
     zamknij_szkic_parser.add_argument(
         "--potwierdzam",
@@ -25913,6 +25965,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna jest zamknięty, i go nie otwiera. Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
     )
     dostawa_art17_anuluj_parser.add_argument("--powod", required=True, help="dlaczego dostawa jest błędna")
+    dostawa_art17_anuluj_parser.add_argument(
+        "--potwierdzam-inny-rok",
+        action="store_true",
+        help="storno wpada w inny rok niż zakup: świadoma decyzja; bez niej program odmawia",
+    )
     przemieszczenie_parser = rejestr_vat_sub.add_parser(
         "przemieszczenie",
         help="własny towar przemieszczony do/z UE bez faktury: WDT (art. 13 ust. 3), WNT (art. 11 ust. 1) "

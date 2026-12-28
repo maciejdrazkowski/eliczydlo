@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import sqlite3
+from pathlib import Path
 from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -35,6 +36,7 @@ from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
+from eliczydlo.uslugi import eksport as eksport_modul
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.worker import rodzaje
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -2191,3 +2193,54 @@ def test_poprawka_przedplaty_na_przelomie_lat_eksportuje_oba_lata(conn, tmp_path
     ]
     assert {plik.name for plik in wynik.eksport} >= {"kpir-2026.csv", "kpir-2027.csv"}
     assert _kolumna_kpir_csv(cfg, 2027, "Pozostałe przychody")[-2:] == ["2155.00", "-2155.00"]
+
+
+def _poprawka_przedplaty_na_przelomie_lat(conn, tmp_path) -> tuple[Path, int]:
+    """Ten sam scenariusz co `test_poprawka_przedplaty_na_przelomie_lat_eksportuje_oba_lata`: zakup 2027, zapłata 2026."""
+    cfg = _cfg(tmp_path)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+    faktura_id = _faktura_zakupu_zagraniczna(conn, data="2027-01-05", netto="1000.00", netto_pln="4310.00")
+    pozycja_id = _pozycja(conn, kwota="-2155.00", data="2026-12-30")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("1000.00"))
+    return cfg, pozycja_id
+
+
+def test_poprawka_roznicy_nie_przepisuje_wyciagow_i_ich_blad_nie_blokuje_kpir(conn, tmp_path, monkeypatch):
+    """Poprawka kwoty w walucie zmienia tylko KPiR roku wpisu i roku zapłaty, więc wyciągów nie regeneruje.
+    Gdyby regenerowała, zablokowany plik wyciągów w arkuszu zatrzymałby też eksport KPiR."""
+    cfg, pozycja_id = _poprawka_przedplaty_na_przelomie_lat(conn, tmp_path)
+    wywolania: list[int] = []
+
+    def wyciagi_zablokowane(*_args, **_kwargs):
+        wywolania.append(1)
+        raise OSError("plik wyciągów jest otwarty w arkuszu")
+
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", wyciagi_zablokowane)
+
+    wynik = uslugi_bank.popraw_kwote_roznicy(
+        cfg, conn, _wiersz_roznicy(conn, pozycja_id), Decimal("500.00"), kontekst=kontekst_testowy()
+    )
+
+    assert wynik.zmieniono is True
+    assert wywolania == []
+    assert {plik.name for plik in wynik.eksport} >= {"kpir-2026.csv", "kpir-2027.csv"}
+
+
+def test_blad_eksportu_jednego_roku_nie_ukrywa_drugiego_i_mowi_ktory_rok(conn, tmp_path, monkeypatch):
+    cfg, pozycja_id = _poprawka_przedplaty_na_przelomie_lat(conn, tmp_path)
+    oryginalny = eksportuj_po_zmianie
+
+    def po_zmianie(cfg_, conn_, *lata):
+        if 2027 in lata:
+            raise OSError("zablokowany plik KPiR 2027")
+        return oryginalny(cfg_, conn_, *lata)
+
+    monkeypatch.setattr(eksport_modul, "eksportuj_po_zmianie", po_zmianie)
+
+    wynik = uslugi_bank.popraw_kwote_roznicy(
+        cfg, conn, _wiersz_roznicy(conn, pozycja_id), Decimal("500.00"), kontekst=kontekst_testowy()
+    )
+
+    assert wynik.zmieniono is True
+    assert any(plik.name == "kpir-2026.csv" for plik in wynik.eksport)
+    assert any("2027" in ostrzezenie for ostrzezenie in wynik.ostrzezenia)
