@@ -1425,16 +1425,18 @@ def test_ryczaltowiec_po_zakonczeniu_dzialalnosci_dostaje_przyczyne_zakonczenia(
     o końcu musi wygrać z gałęzią ryczałtu. Dziś gałąź ryczałtu jest pierwsza i pisze „ryczałt: wpisz …”.
     Ręcznie: DRA 2026-12 złożona 15.01.2027 jest po 31.12.2026, więc przyczyną ma być „jest po zakończenia”."""
     cfg, conn = jdg_z_pracownica
-    podatki_profil.zapisz(
+    # Fixture `oznacz_profil_vat` zakłada już profil od 1.01.2026 (liniowy, bez końca). Zmieniamy jego formę:
+    # drugi profil od tego samego dnia odmówiłby zapisu, bo dwa profile jednego dnia to dwie zaliczki za ten sam miesiąc.
+    (profil,) = podatki_profil.lista(conn)
+    podatki_profil.popraw(
         conn,
-        obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=None,
+        profil_id=profil.id,
         forma_opodatkowania="ryczalt",
-        status_vat="czynny",
-        czestotliwosc_jpk="miesieczna",
-        kod_urzedu_skarbowego="1435",
-        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
-        adres_urzedu="ul. Marszałkowska 100/102",
+        status_vat=None,
+        czestotliwosc_jpk=None,
+        kod_urzedu_skarbowego=None,
+        nazwa_urzedu=None,
+        adres_urzedu=None,
     )
     cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 12, 31)
 
