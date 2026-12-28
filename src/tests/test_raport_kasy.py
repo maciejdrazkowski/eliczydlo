@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import shutil
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -29,6 +31,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.jpk import dane, v7m
 from eliczydlo.rejestr_vat import raport_kasy
+from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
@@ -232,8 +235,6 @@ def test_stawka_8_i_5_trafia_do_wlasnych_kolumn_k(conn, stawka, netto, podatek, 
     ("brutto", "stawka", "data_raportu"),
     [
         ("1230,00", "", "2026-12-10"),
-        ("1230,00", "0", "2026-12-10"),
-        ("1230,00", "zw", "2026-12-10"),
         ("0,00", "23", "2026-12-10"),
         ("1230,00", "23", "2026-13-01"),
     ],
@@ -522,3 +523,206 @@ def test_inna_kwota_tego_samego_dnia_to_druga_kasa_z_kolejnym_numerem(conn):
 
     assert wynik.dowod == "RO/2026/0002"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 2
+
+
+@pytest.mark.parametrize(
+    ("stawka", "brutto", "k_10", "k_13"),
+    [
+        # Zwolniona: netto to brutto, VAT nie ma, więc wiersz niesie K_10 i nie niesie K_13.
+        ("zw", "1000,00", "1000.00", None),
+        # 0 %: netto to brutto, podatek 0, więc wiersz niesie K_13 i nie niesie K_10.
+        ("0", "1230,00", None, "1230.00"),
+    ],
+)
+def test_zw_i_zero_procent_trafiaja_do_k10_i_k13_bez_podatku(conn, stawka, brutto, k_10, k_13):
+    wynik = _zapisz(conn, brutto=brutto, stawka=stawka)
+
+    kwota = k_10 or k_13
+    assert (wynik.netto, wynik.podatek) == (Decimal(kwota), Decimal("0"))
+    assert tuple(conn.execute("SELECT netto, podatek, k_10, k_13 FROM rejestr_vat_raport_kasy").fetchone()) == (
+        kwota,
+        "0.00",
+        k_10,
+        k_13,
+    )
+
+
+def test_odmowa_stawki_wymienia_pelna_liste_z_zerem_i_zw():
+    with pytest.raises(NieprawidloweDaneError, match=r"Dopuszczone: 23, 8, 5, 0, zw\."):
+        raport_kasy.przygotuj(data_raportu=date(2026, 12, 10), stawka="7", brutto=Decimal("100.00"))
+
+
+def test_pusta_stawka_w_zapisie_wymienia_pelna_liste(conn):
+    with pytest.raises(NieprawidloweDaneError, match=r"Podaj stawkę VAT raportu: 23, 8, 5, 0, zw\."):
+        _zapisz(conn, stawka="")
+
+
+def test_raport_zw_i_23_procent_wchodza_do_jpk_w_k10_i_k19_k20(conn):
+    # RO zw 1000,00 zł brutto (netto 1000,00) i RO 23 % 1230,00 zł brutto (netto 1000,00, VAT 230,00).
+    # Ręcznie: K_10 = 1000,00, K_19 = 1000,00, K_20 = 230,00, K_13 = 0.
+    _zapisz(conn, brutto="1000,00", stawka="zw")
+    _zapisz(conn, brutto="1230,00", stawka="23", data_raportu="2026-12-11")
+
+    okres = dane.zbierz(conn, _OKRES)
+
+    assert okres.k_10 == Decimal("1000.00")
+    assert okres.k_19 == Decimal("1000.00")
+    assert okres.k_20 == Decimal("230.00")
+    assert okres.k_13 == Decimal("0")
+
+
+def test_raport_zw_liczy_sie_do_obrotu_bez_prawa_do_odliczenia(conn):
+    # Rok 2026: zw 1000,00 zł brutto (netto 1000,00) i 23 % 1230,00 zł brutto (netto 1000,00). Z prawem 1000,00,
+    # ogółem 2000,00: proporcja roku 2027 liczy się z tego obrotu, więc 50 %, a zwolniona nie idzie do obrotu z prawem.
+    _zapisz(conn, brutto="1000,00", stawka="zw")
+    _zapisz(conn, brutto="1230,00", stawka="23", data_raportu="2026-12-11")
+
+    proporcja = korekty_vat.proporcja_roku(conn, 2027)
+
+    assert (proporcja.obrot_z_prawem, proporcja.obrot_calkowity) == (Decimal("1000.00"), Decimal("2000.00"))
+
+
+def test_storno_raportu_zw_odwraca_k10(conn):
+    wynik = _zapisz(conn, brutto="1000,00", stawka="zw")
+
+    uslugi_rejestr_vat.storno_raportu_kasy(
+        _CFG_JDG, conn, kontekst=_kontekst(), dowod=wynik.dowod, data_storna="2026-12-11"
+    )
+
+    assert tuple(
+        conn.execute(
+            "SELECT stawka, netto, podatek, k_10, k_13 FROM rejestr_vat_raport_kasy WHERE koryguje_dowod IS NOT NULL"
+        ).fetchone()
+    ) == ("zw", "-1000.00", "0.00", "-1000.00", None)
+
+
+def test_cli_raport_kasy_zw_zapisuje_k10(repo, capsys):
+    kod = main(
+        [
+            "--config",
+            str(repo / "config.toml"),
+            "rejestr-vat",
+            "raport-kasy",
+            "--data",
+            _DATA,
+            "--brutto",
+            "1000,00",
+            "--stawka",
+            "zw",
+        ]
+    )
+
+    assert kod == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wiersz = conn.execute("SELECT dowod_sprzedazy, k_10, k_13 FROM rejestr_vat_raport_kasy").fetchone()
+    finally:
+        conn.close()
+    assert tuple(wiersz) == ("RO/2026/0001", "1000.00", None)
+
+
+def _baza_przed_0494(tmp_path):
+    """Baza z migracjami sprzed 0494 (kolumny K_10 i K_13 jeszcze nie istnieją)."""
+    katalog = tmp_path / "przed0494"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem[:4] < "0494":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0494.db")
+    db.migruj(conn, katalog)
+    return conn, katalog
+
+
+_KOLUMNY_WIERSZA_RO = (
+    "id, dowod_sprzedazy, okres, data_raportu, stawka, brutto, netto, podatek, "
+    "k_15, k_16, k_17, k_18, k_19, k_20, koryguje_dowod, utworzono_ts, entity_id"
+)
+
+
+def test_migracja_0494_przebudowa_zachowuje_wiersze_kwoty_i_licznik_id(tmp_path):
+    """0494 przebudowuje `rejestr_vat_raport_kasy`, żeby CHECK przyjął stawkę 0 i zw (K_13 i K_10). Wiersze sprzed niej
+    zostają co do id, dat, kwot i kolumn K_xx, a licznik id nie cofa się po usunięciu ostatniego wiersza. Ręcznie:
+    RO 1230,00 zł brutto na 23 % (netto 1000,00, VAT 230,00), RO 108,00 zł na 8 % (netto 100,00, VAT 8,00), RO 105,00 zł
+    na 5 % (netto 100,00, VAT 5,00) i storno pierwszego (−1000,00 i −230,00), które zostaje usunięte. Po usunięciu
+    zostają trzy wiersze, brutto 1230 + 108 + 105 = 1443,00 zł, a następne id to 5, nie 4."""
+    conn, katalog = _baza_przed_0494(tmp_path)
+    try:
+        wiersze = [
+            ("2026-12", "RO/2026/0001", "2026-12-10", "23", "1230.00", "1000.00", "230.00", None, None, None, None,
+             "1000.00", "230.00", None),
+            ("2026-12", "RO/2026/0002", "2026-12-11", "8", "108.00", "100.00", "8.00", None, None, "100.00", "8.00",
+             None, None, None),
+            ("2026-12", "RO/2026/0003", "2026-12-12", "5", "105.00", "100.00", "5.00", "100.00", "5.00", None, None,
+             None, None, None),
+            ("2026-12", "RO/2026/0004", "2026-12-10", "23", "-1230.00", "-1000.00", "-230.00", None, None, None, None,
+             "-1000.00", "-230.00", "RO/2026/0001"),
+        ]
+        for wiersz in wiersze:
+            conn.execute(
+                "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+                "podatek, k_15, k_16, k_17, k_18, k_19, k_20, koryguje_dowod) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                wiersz,
+            )
+        conn.execute("DELETE FROM rejestr_vat_raport_kasy WHERE id = 4")
+        conn.commit()
+        przed = conn.execute(f"SELECT {_KOLUMNY_WIERSZA_RO} FROM rejestr_vat_raport_kasy ORDER BY id").fetchall()
+
+        shutil.copy(db.MIGRACJE_DIR / "0494_raport_kasy_zw_i_zero.sql", katalog / "0494_raport_kasy_zw_i_zero.sql")
+        db.migruj(conn, katalog)
+
+        po = conn.execute(f"SELECT {_KOLUMNY_WIERSZA_RO} FROM rejestr_vat_raport_kasy ORDER BY id").fetchall()
+        brutto = [Decimal(r[0]) for r in conn.execute("SELECT brutto FROM rejestr_vat_raport_kasy").fetchall()]
+        indeksy = {
+            r[0]
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE tbl_name = 'rejestr_vat_raport_kasy' AND type IN ('index', 'trigger')"
+            )
+        }
+        conn.execute(
+            "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, podatek, k_10) "
+            "VALUES ('2026-12', 'RO/2026/0005', '2026-12-13', 'zw', '1000.00', '1000.00', '0.00', '1000.00')"
+        )
+        nowe_id = conn.execute("SELECT MAX(id) FROM rejestr_vat_raport_kasy").fetchone()[0]
+    finally:
+        conn.close()
+
+    assert po == przed
+    assert sum(brutto, Decimal("0")) == Decimal("1443.00")
+    assert {"idx_rejestr_vat_raport_kasy_okres", "idx_rejestr_vat_raport_kasy_storno"} <= indeksy
+    assert "trg_rejestr_vat_raport_kasy_entity_id" in indeksy
+    assert nowe_id == 5
+
+
+def test_migracja_0494_check_przyjmuje_zw_i_zero_tylko_w_swoich_kolumnach(tmp_path):
+    """CHECK po 0494: zw niesie tylko K_10, 0 tylko K_13; K_19 przy zw i K_10 przy 0 to odmowa bazy. Zachowany jest
+    też CHECK z 0352: pusty `koryguje_dowod` odrzucany."""
+    conn, katalog = _baza_przed_0494(tmp_path)
+    try:
+        shutil.copy(db.MIGRACJE_DIR / "0494_raport_kasy_zw_i_zero.sql", katalog / "0494_raport_kasy_zw_i_zero.sql")
+        db.migruj(conn, katalog)
+
+        def wstaw(numer, stawka, **kolumny):
+            pola = {"brutto": "1.00", "netto": "1.00", "podatek": "0.00", **kolumny}
+            conn.execute(
+                "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+                "podatek, k_10, k_13, k_19, k_20) VALUES ('2026-12', ?, '2026-12-13', ?, ?, ?, ?, ?, ?, ?, ?)",
+                (numer, stawka, pola["brutto"], pola["netto"], pola["podatek"],
+                 pola.get("k_10"), pola.get("k_13"), pola.get("k_19"), pola.get("k_20")),
+            )
+
+        wstaw("RO/2026/0010", "zw", k_10="1.00")
+        wstaw("RO/2026/0011", "0", k_13="1.00")
+        with pytest.raises(sqlite3.IntegrityError):
+            wstaw("RO/2026/0012", "zw", k_10="1.00", k_19="1.00")
+        with pytest.raises(sqlite3.IntegrityError):
+            wstaw("RO/2026/0013", "0", k_10="1.00", k_13="1.00")
+        with pytest.raises(sqlite3.IntegrityError):
+            wstaw("RO/2026/0014", "7", k_10="1.00")
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+                "podatek, k_10, koryguje_dowod) VALUES ('2026-12', 'RO/2026/0015', '2026-12-13', 'zw', '1.00', '1.00', "
+                "'0.00', '1.00', '')"
+            )
+    finally:
+        conn.close()

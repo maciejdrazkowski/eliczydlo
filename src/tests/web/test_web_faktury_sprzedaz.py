@@ -708,6 +708,25 @@ def test_raport_kasy_poprawiony_formularz_tym_samym_tokenem_zapisuje_raport(
     assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_raport_kasy") == ("1000.00", "230.00")
 
 
+@JDG
+def test_raport_kasy_zw_zapisuje_k10_bez_podatku(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Stawka zw z formularza idzie do K_10 bez VAT: ta sama usługa co CLI i okno (reguła 4)."""
+    odp = klient.post(
+        "/faktury-sprzedaz/raport-kasy",
+        data={**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1000,00", "stawka": "zw"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "RO/2026/0001" in odp.text
+    assert wiersz(ustawienia, "SELECT stawka, netto, podatek, k_10, k_13 FROM rejestr_vat_raport_kasy") == (
+        "zw",
+        "1000.00",
+        "0.00",
+        "1000.00",
+        None,
+    )
+
+
 @pokrywa_mutacje("usun_raport_kasy")
 @JDG
 def test_usuniecie_raportu_kasy_zdejmuje_wiersz_i_zostawia_slad(

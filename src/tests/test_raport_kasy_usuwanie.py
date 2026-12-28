@@ -147,6 +147,18 @@ def test_usuniecie_raportu_z_zamknietego_miesiaca_odmawia(spolka) -> None:
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy'") == 0
 
 
+def test_raport_zw_w_dekrecie_spolki_nie_ma_pozycji_vat_z_kwota_zero(spolka) -> None:
+    """Zwolniona nie ma VAT należnego, więc dekret nie dostaje pozycji VAT (zapis z kwotą zero jest zabroniony).
+    Ręcznie: 1000,00 zł zw, netto i brutto 1000,00 zł. Przy 23 % VAT należny 230,00 zł jest w dekrecie."""
+    cfg, conn = spolka
+    zw = _zapisz(cfg, conn, brutto="1000,00", stawka="zw")
+    dwadziescia_trzy = _zapisz(cfg, conn, data_raportu="2026-12-11")
+
+    assert "<konto VAT należnego>" not in zw.ksiegowanie
+    assert "<konto przychodu>:Ma:1000" in zw.ksiegowanie
+    assert "<konto VAT należnego>:Ma:230" in dwadziescia_trzy.ksiegowanie
+
+
 def test_wynik_raportu_spolki_idzie_dekretem_a_nie_do_kpir(spolka) -> None:
     # Spółka nie prowadzi KPiR, więc przychód księguje dekret. Netto 1230,00 zł brutto × 100 / 123 = 1000,00 zł.
     cfg, conn = spolka
