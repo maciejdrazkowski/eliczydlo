@@ -141,12 +141,15 @@ class EkranUstawienia(QWidget):
         self._srodowisko_wniosku.addItems(list(SRODOWISKA_WNIOSKU))
         self._nazwa_wniosku = QLineEdit()
         self._nazwa_wniosku.setPlaceholderText("np. licencja biura 2027")
+        self._referencja_wniosku = QLineEdit()
+        self._referencja_wniosku.setPlaceholderText("wypełnij tylko, gdy dokańczasz przerwany wniosek")
         self._przycisk_wniosek = QPushButton("Złóż wniosek o certyfikat")
 
         formularz_wniosku = QFormLayout()
         formularz_wniosku.addRow("Typ certyfikatu:", self._typ_wniosku)
         formularz_wniosku.addRow("Środowisko wniosku:", self._srodowisko_wniosku)
         formularz_wniosku.addRow("Nazwa własna:", self._nazwa_wniosku)
+        formularz_wniosku.addRow("Numer referencyjny przerwanego wniosku:", self._referencja_wniosku)
         pojemnik_wniosku = QWidget()
         pojemnik_wniosku.setLayout(formularz_wniosku)
 
@@ -262,26 +265,45 @@ class EkranUstawienia(QWidget):
         sieci), potwierdzenie nieodwracalności (wniosek liczy się do limitu
         podmiotu), zlecenie adaptera w wątku bazy. Przycisk znika na czas
         biegu: drugi wniosek w tym samym momencie zabrałby dwa miejsca
-        limitu."""
+        limitu. Z numerem referencyjnym to dokończenie przerwanego wniosku:
+        nazwy nie ma i nie jest sprawdzana, a nowy wniosek w limicie nie rośnie."""
         nazwa = self._nazwa_wniosku.text().strip()
-        try:
-            sprawdz_nazwe_wlasna(nazwa)
-        except KsefError as wyjatek:
-            pokaz_blad_domenowy(self, wyjatek)
-            return
+        referencja = self._referencja_wniosku.text().strip()
+        if not referencja:
+            try:
+                sprawdz_nazwe_wlasna(nazwa)
+            except KsefError as wyjatek:
+                pokaz_blad_domenowy(self, wyjatek)
+                return
         typ = str(self._typ_wniosku.currentData())
         etykieta_typu = self._typ_wniosku.currentText()
         srodowisko = self._srodowisko_wniosku.currentText()
-        if not potwierdz_nieodwracalne(
-            self,
-            "Złożyć wniosek o certyfikat KSeF?",
-            podtytul=f"Typ {etykieta_typu}, środowisko {srodowisko}, nazwa „{nazwa}”.",
-            skutki=(
+        if referencja:
+            argumenty: dict[str, str] = {"referencja": referencja, "nazwa": ""}
+            tytul = "Dokończyć przerwany wniosek o certyfikat KSeF?"
+            podtytul = f"Numer referencyjny {referencja}, typ {etykieta_typu}, środowisko {srodowisko}."
+            skutki = (
+                "Program pobierze certyfikat wystawiony z tego wniosku i zapisze go "
+                "z kluczem prywatnym w katalogu sekretów. Nowy wniosek nie zostanie "
+                "złożony, więc limit wniosków podmiotu się nie zmieni."
+            )
+            napis_potwierdzenia = "Dokończ wniosek"
+        else:
+            argumenty = {"nazwa": nazwa}
+            tytul = "Złożyć wniosek o certyfikat KSeF?"
+            podtytul = f"Typ {etykieta_typu}, środowisko {srodowisko}, nazwa „{nazwa}”."
+            skutki = (
                 "Wniosek tworzy zasób w KSeF i liczy się do limitu wniosków "
                 "podmiotu. Wystawiony certyfikat z kluczem prywatnym program "
                 "zapisze w katalogu sekretów."
-            ),
-            napis_potwierdzenia="Złóż wniosek",
+            )
+            napis_potwierdzenia = "Złóż wniosek"
+        if not potwierdz_nieodwracalne(
+            self,
+            tytul,
+            podtytul=podtytul,
+            skutki=skutki,
+            napis_potwierdzenia=napis_potwierdzenia,
         ):
             return
         self._przycisk_wniosek.setEnabled(False)
@@ -291,7 +313,7 @@ class EkranUstawienia(QWidget):
             polecenia.wniosek_certyfikat_ksef,
             srodowisko=srodowisko,
             typ=typ,
-            nazwa=nazwa,
+            **argumenty,
             opis=f"Wniosek o certyfikat KSeF ({typ}, {srodowisko})",
         )
 

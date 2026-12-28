@@ -36,7 +36,9 @@
         <option value="demo">demo</option>
       </select></p>
       <p class="pole"><label for="wniosek-nazwa">Nazwa własna certyfikatu (5-100 znaków: litery, cyfry, spacje, myślniki, podkreślenia)</label>
-      <input type="text" id="wniosek-nazwa" name="nazwa" required autocomplete="off" spellcheck="false"></p>
+      <input type="text" id="wniosek-nazwa" name="nazwa" autocomplete="off" spellcheck="false"></p>
+      <p class="pole"><label for="wniosek-referencja">Numer referencyjny przerwanego wniosku (wpisz tylko, gdy dokańczasz wniosek; wtedy nazwa nie jest potrzebna)</label>
+      <input type="text" id="wniosek-referencja" name="referencja" autocomplete="off" spellcheck="false"></p>
       <p class="pole"><label for="wniosek-potwierdzenie">Aby potwierdzić, wpisz: <code>{{ fraza_wniosku }}</code></label>
       <input type="text" id="wniosek-potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
     {% endcall %}

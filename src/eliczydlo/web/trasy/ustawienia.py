@@ -190,11 +190,14 @@ def wniosek_certyfikat(
     srodowisko: str = Form(""),
     typ: str = Form(""),
     nazwa: str = Form(""),
+    referencja: str = Form(""),
     potwierdzenie: str = Form(""),
 ) -> Response:
     """Zlecenie wniosku o certyfikat KSeF do kolejki workera (sieć nie
     wychodzi ze strony). Odmowy walidacji idą PRZED zleceniem: wniosek
-    tworzy zasób w KSeF, więc błędne dane nie mogą dotknąć nawet kolejki."""
+    tworzy zasób w KSeF, więc błędne dane nie mogą dotknąć nawet kolejki.
+    Z numerem referencyjnym to dokończenie przerwanego wniosku: zlecenie niesie
+    numer zamiast nazwy, bo kolejka odrzuca pusty napis w `nazwa`."""
     token = operacje.sprawdz_token(token_operacji)
     if srodowisko not in ksef_certyfikaty.SRODOWISKA_WNIOSKU:
         return fragment_zadania(request, None, blad=ODMOWA_SRODOWISKA_WNIOSKU, status=400)
@@ -205,10 +208,15 @@ def wniosek_certyfikat(
             blad=f"Nieznany typ certyfikatu: dozwolone {', '.join(ksef_certyfikaty.TYPY)}.",
             status=400,
         )
-    try:
-        ksef_certyfikaty.sprawdz_nazwe_wlasna(nazwa)
-    except KsefError as blad:
-        return fragment_zadania(request, None, blad=str(blad), status=400)
+    referencja = referencja.strip()
+    if referencja:
+        parametry: dict[str, str] = {"srodowisko": srodowisko, "typ": typ, "referencja": referencja}
+    else:
+        try:
+            ksef_certyfikaty.sprawdz_nazwe_wlasna(nazwa)
+        except KsefError as blad:
+            return fragment_zadania(request, None, blad=str(blad), status=400)
+        parametry = {"srodowisko": srodowisko, "typ": typ, "nazwa": nazwa}
     sprawdz_potwierdzenie(potwierdzenie, FRAZA_WNIOSKU)
     with otworz(request, EKRAN) as kon:
         try:
@@ -216,7 +224,7 @@ def wniosek_certyfikat(
                 kon.conn,
                 token,
                 "ksef_wniosek_certyfikat",
-                {"srodowisko": srodowisko, "typ": typ, "nazwa": nazwa},
+                parametry,
                 kontekst=kon.kontekst(f"strona: wniosek o certyfikat KSeF ({typ}, {srodowisko})"),
             )
         except KolejkaError as blad:
