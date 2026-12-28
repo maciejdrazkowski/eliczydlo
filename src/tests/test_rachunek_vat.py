@@ -1580,3 +1580,25 @@ def test_okres_z_orzeczeniem_o_progu_nie_daje_pozycji_z_powodem(monkeypatch, con
     )
 
     assert _pozycje_bez_orzeczenia(monkeypatch, cfg, conn_czynny, udzial) == []
+
+
+def test_wiersz_tylko_z_k44_nie_trafia_na_liste_nierozstrzygnietych_mpp():
+    """Faktura zakupu obecna w okresie tylko jako wiersz korekty K_44 (bez K_41 i K_43) wnosi 0 zł do MPP, więc
+    bez zapłaty z oznaczeniem MPP nie zwiększa licznika nierozstrzygniętych. Przed poprawką wiersz K_44 był na liście
+    (licznik zawyżony), a wartość udziału i progu zostawała bez zmian."""
+    wiersz_k44 = jpk_dane.WierszZakupu(
+        lp=2,
+        nr_dostawcy="1234567890",
+        nazwa_dostawcy="Dostawca",
+        dowod_zakupu="FZ/K44",
+        data_zakupu="2027-01-05",
+        data_wplywu=None,
+        nr_ksef=None,
+        dokument_zakupu=None,
+        imp=False,
+        srodek_trwaly=True,
+        kwoty={"k_44": Decimal("69.00")},
+        faktura_zakupu_id=9,
+    )
+    dane = _dane_z_zakupem([wiersz_k44], bez_znacznika=(9,))
+    assert dane.faktury_mpp_nierozstrzygniete == ()

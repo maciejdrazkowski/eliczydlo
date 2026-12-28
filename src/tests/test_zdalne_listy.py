@@ -141,7 +141,10 @@ ZAPISY_OKNA = frozenset(
         "zamknij_okres_ubezpieczenia",
         "dezaktywuj_osobe_ubezpieczenia",
         "zamknij_podstawe_etatu",
+        "popraw_podstawe_etatu",
+        "usun_podstawe_etatu",
         "przywroc_osobe_ubezpieczenia",
+        "popraw_osobe_ubezpieczenia",
         "popraw_podstawe_okresu",
         "zapisz_podstawe_mzp",
         "zapisz_profil_podatkowy",
@@ -152,6 +155,7 @@ ZAPISY_OKNA = frozenset(
         "zapisz_skladke_reczna",
         "zapisz_ulge_skladkowa",
         "usun_ulge_skladkowa",
+        "usun_okres_ubezpieczenia",
         "zapisz_ustawienia_firmy",
         "zapisz_wplate",
         "ustal_okres_wplaty_cit",
@@ -473,8 +477,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    # Złoty zbiór ma 139 zapisów: 137 z tabeli okna, plus `wykonaj_ksef_zbiorcze` z planu i `usun_wniosek_rachunek_vat`.
-    assert len(ZAPISY_OKNA) == 139
+    assert len(ZAPISY_OKNA) == 143
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
