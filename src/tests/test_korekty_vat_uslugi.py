@@ -1265,6 +1265,88 @@ def test_pojazd_z_wydatkiem_pelnym_ma_termin_z_wydatku_zmiana_go_nie_dokleja(con
     assert po_terminie.po_terminie is True
 
 
+def test_pojazd_sprzed_0335_z_etykieta_brak_dostaje_odnotowanie_i_znika_z_terminarza(conn, monkeypatch):
+    """Pojazd wpisany przed migracją 0335 ma numer `brak:<id faktury>` (etykieta z migracji, małymi literami). Wydatek
+    100 % z ewidencją z 10.03.2026 daje termin 27.04.2026 (25.04 to sobota). Przy 20.04.2026 termin jeszcze nie minął,
+    więc wiersz jest w terminarzu bez „po terminie”. Odnotowanie z tą etykietą ma przejść, a termin ma zniknąć.
+
+    Przed poprawką `_numer_pojazdu` zamienia etykietę na `BRAK:…` i odmawia `korekty.pojazd_bez_numeru`, więc test
+    pada na wywołaniu `odnotuj_vat26`."""
+    _przypnij_zegar(monkeypatch, date(2026, 4, 20))
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
+    faktura = _pojazd_z_wydatkiem(conn, nr_ksef="9999999999-20260310-ABCDEF000401-A1", data="2026-03-10")
+    conn.execute(
+        "UPDATE rejestr_vat_pojazd SET numer_pojazdu = ? WHERE faktura_zakupu_id = ?", (f"brak:{faktura}", faktura)
+    )
+    conn.commit()
+
+    zdanie = korekty_vat.odnotuj_vat26(
+        conn, kontekst=kontekst_testowy(), numer_pojazdu=f"brak:{faktura}", data_zlozenia=date(2026, 4, 20)
+    )
+
+    assert zdanie == ""
+    assert conn.execute(
+        "SELECT numer_pojazdu, data_zlozenia FROM rejestr_vat_pojazd_vat26"
+    ).fetchall()[0][0] == f"brak:{faktura}"
+    assert korekty_vat.terminy_vat26(conn) == ()
+
+
+def test_zmiana_z_data_vat26_w_wierszu_zamyka_pojazd_takze_dla_pozniejszego_wydatku(conn, monkeypatch):
+    """Odtworzenie recenzji: nabycie 50 % z 20.01.2025, zmiana 15.05.2026 na pełne z ewidencją z datą VAT-26 15.05.2026,
+    potem paliwo 10.06.2026 (1 000 zł + 230 zł VAT) na 100 % z ewidencją. Zmiana z datą złożenia zamyka pojazd, więc
+    paliwo nie ma nowego terminu i pojazd nie wchodzi do terminarza. Przed poprawką paliwo rodziło termin 27.07.2026
+    i od 28.07 pojazd był „bez odnotowanej daty”, a to nieprawda: złożenie już jest w wierszu zmiany.
+
+    Zegar 01.06.2026: wszystkie daty są w przeszłości albo dziś, bez przypadków z przyszłości."""
+    _przypnij_zegar(monkeypatch, date(2026, 6, 1))
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
+    nabycie = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20250120-ABCDEF000402-A1", netto="100000.00", vat="23000.00",
+        data="2025-01-20", przyjecie_ksef="2025-01-20",
+    )
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=nabycie, numer_pojazdu="WA00002", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=True, kontekst=kontekst_testowy(),
+    )
+    _zmien(
+        conn, nabycie, data_zmiany=date(2026, 5, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 5, 15),
+    )
+    _pojazd_z_wydatkiem(
+        conn, nr_ksef="9999999999-20260610-ABCDEF000403-A1", data="2026-06-10", numer="WA00002",
+    )
+
+    assert korekty_vat.terminy_vat26(conn) == ()
+
+
+def test_paliwo_po_zmianie_z_vat26_nie_otwiera_nowego_terminu_pojazdu(conn, monkeypatch):
+    """Nabycie 50 % z 20.01.2025, zmiana 15.06.2026 na pełne z ewidencją z VAT-26 złożonym 20.06.2026, potem paliwo
+    10.07.2026 na 100 % z ewidencją. Zmiana z datą złożenia zamyka pojazd, więc paliwo nie tworzy terminu: skrzynka
+    i terminarz nie mówią, że pojazd nie ma odnotowanej daty.
+
+    Zegar 25.07.2026 (po dacie paliwa): gdyby paliwo otworzyło termin, byłby po terminie 27.08.2026 — pozycja zaległa
+    dopiero później, więc tu sprawdzam sam fakt braku terminu, nie jego datę."""
+    _przypnij_zegar(monkeypatch, date(2026, 7, 25))
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
+    nabycie = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20250120-ABCDEF000404-A1", netto="100000.00", vat="23000.00",
+        data="2025-01-20", przyjecie_ksef="2025-01-20",
+    )
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=nabycie, numer_pojazdu="WA00003", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=True, kontekst=kontekst_testowy(),
+    )
+    _zmien(
+        conn, nabycie, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 6, 20),
+    )
+    _pojazd_z_wydatkiem(
+        conn, nr_ksef="9999999999-20260710-ABCDEF000405-A1", data="2026-07-10", numer="WA00003",
+    )
+
+    assert korekty_vat.terminy_vat26(conn) == ()
+
+
 def test_pojazd_zmiana_na_pelne_z_konstrukcja_daje_k44_bez_terminu_vat26(conn):
     # Konstrukcja wykluczająca użytek prywatny (art. 86a ust. 4 pkt 2 i ust. 9) to podstawa pełnego odliczenia, ale
     # obowiązek VAT-26 z ust. 12 dotyczy pojazdu z ewidencją, więc terminu nie ma. K_44 liczy się jak przy ewidencji:
