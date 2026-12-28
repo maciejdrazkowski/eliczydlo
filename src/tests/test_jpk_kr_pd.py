@@ -2176,6 +2176,59 @@ def test_faktura_odrzucona_przez_ksef_nie_ma_d_12_i_nie_odmawia():
     assert dekret.d_11_grosze == 100000
 
 
+def test_nadpisanie_zlozenia_po_korekcie_odmawia_i_nie_rusza_plikow(spolka_jpk):
+    """Plik złożenia pierwotnego jest dowodem tego, co poszło do urzędu. Po korekcie `nadpisz` go nie nadpisuje:
+    odmowa `ksiegi.jpk_kr_pd_jest_korekta`, a bajty złożenia i korekty zostają bez zmian. Przed poprawką `nadpisz`
+    przepisywał złożenie pierwotne."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    pierwszy = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    bajty_zlozenia = pierwszy.sciezka_xml.read_bytes()
+    korekta = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+    )
+    bajty_korekty = korekta.sciezka_xml.read_bytes()
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=datetime(2026, 3, 1, 9, 0, 0, tzinfo=UTC), nadpisz=True,
+        )
+
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_jest_korekta"
+    assert pierwszy.sciezka_xml.read_bytes() == bajty_zlozenia
+    assert korekta.sciezka_xml.read_bytes() == bajty_korekty
+
+
+def test_korekta_po_usunieciu_pliku_zlozenia_powstaje_z_celem_2(spolka_jpk):
+    """Baza przywrócona bez katalogu z plikami: dziennik zna złożenie, pliku nie ma. Korekta ma powstać z
+    CelZlozenia 2, a nie odmawiać `ksiegi.jpk_kr_pd_korekta_bez_pliku`. Przed poprawką odmawiała."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    pierwszy = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    pierwszy.sciezka_xml.unlink()
+
+    korekta = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+    )
+
+    assert korekta.sciezka_xml.name.endswith("_korekta.xml")
+    assert korekta.sciezka_xml.exists()
+    assert etree.fromstring(korekta.xml_bytes).xpath("//*[local-name()='CelZlozenia']/text()") == ["2"]
+
+
 def test_korekta_bez_pierwszego_pliku_odmawia_i_nie_zapisuje_dziennika(spolka_jpk):
     """C030#7: CelZlozenia 2 wymaga zapisanego pliku za okres. Bez niego program odmawia, a nie
     wypuszcza korektę bez złożenia pierwszego. Bez poprawki generowanie przechodzi, więc test jest czerwony."""
