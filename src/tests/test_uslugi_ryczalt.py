@@ -1241,10 +1241,50 @@ def test_kod_qr_zaliczki_ryczaltu_miesiecznej_niesie_symbol_ppe_i_kwote_kroku_6(
     assert kod.tytul == f"PPE 26M08 / NIP {cfg.firma_nip}"
 
 
+def test_platnosci_ryczaltu_miesiecznego_pokazuja_zaliczke_i_skladke(baza):
+    # Ryczałt miesięczny, przychód 10 000 zł pkt 2b (12 %) w marcu 2026: zaliczka 1 200 zł (art. 21 ust. 1), bez
+    # wpłat. Zakładka Płatności pokazuje tę samą kwotę co krok 6, termin 20.04.2026 i wpłacono 0,00 zł.
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = baza
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+    pit = dane.zobowiazania[0]
+    krok_6 = next(
+        p
+        for p in rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10)).pozycje
+        if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU
+    )
+
+    assert pit.kwota_dec == Decimal("1200")
+    assert pit.kwota_dec == krok_6.kwota
+    assert pit.termin_platnosci == "2026-04-20"
+    assert pit.wplacono_dec == Decimal("0")
+    assert pit.nazwa == "Zaliczka ryczałtu (PIT-28)"
+
+
+def test_wplata_ryczaltu_za_inny_miesiac_nie_wchodzi_do_platnosci(baza):
+    # Wpłata 1 200 zł za luty 2026 nie jest wpłatą za marzec: wpłacono w zakładce za marzec to 0,00 zł.
+    cfg, conn = baza
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 3, 15),
+        okres="2026-02",
+        kwota=Decimal("1200"),
+    )
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+
+    assert dane.zobowiazania[0].wplacono_dec == Decimal("0")
+
+
 def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     # Ryczałt, VAT miesięczny czynny. Jedna faktura sierpniowa 1000,00 zł netto i 230,00 zł VAT, więc
-    # P_51 za 2026-08 to 230,00 zł. Zaliczka PIT i składka nie mają wyliczenia dla ryczałtu: zostają
-    # z kwotą „—” i powodem, a VAT dostaje swoją kwotę zamiast zastąpienia całej zakładki komunikatem.
+    # P_51 za 2026-08 to 230,00 zł. Bez przychodu w sierpniu zaliczka ryczałtu to znane zero (Nie dotyczy),
+    # składka idzie z ewidencji ryczałtu, a VAT dostaje swoją kwotę.
     cfg, conn = baza
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/8", data="2026-08-05")
     rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
@@ -1254,15 +1294,13 @@ def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 1))
 
     pit, skladka, vat = dane.zobowiazania
-    assert pit.kwota == "—"
-    assert skladka.kwota == "—"
-    assert "'ryczalt'" in pit.instrukcja_rachunku
-    assert "'ryczalt'" in skladka.instrukcja_rachunku
+    assert pit.kwota == "0,00 zł"
+    assert pit.termin_platnosci == "Nie dotyczy"
+    assert skladka.kwota_dec is not None and skladka.kwota_dec > 0
     assert vat.kwota_dec == Decimal("230.00")
-    # Suma bez PIT i składki nie jest pełna: program nazywa brakujące kwoty zamiast pokazać sam VAT.
-    assert dane.do_zaplaty_razem_dec is None
-    assert "suma niepełna" in dane.do_zaplaty_razem
-    assert "PIT, składka zdrowotna" in dane.do_zaplaty_razem
+    # Wszystkie kwoty są znane, więc suma to składka i VAT bez wpłat, a nie „suma niepełna”.
+    assert dane.do_zaplaty_razem_dec == skladka.kwota_dec + Decimal("230.00")
+    assert "suma niepełna" not in dane.do_zaplaty_razem
 
 
 def _zaplacona_skladka_lipca(conn) -> None:
