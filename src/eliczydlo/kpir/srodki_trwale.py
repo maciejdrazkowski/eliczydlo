@@ -1855,6 +1855,14 @@ def zbadz_skladnik(
                 )
             grupa = _grupa_wpisu(zlozone, przychod_z_kpir_wpisu_id)
             kol11 = _suma_kol11(conn, grupa)
+            # Wpis bez przychodu (np. odpis z tego miesiąca, kol. 11 = 0) nie jest sprzedażą. Bez tej odmowy zbycie
+            # zapisałoby się z przychodem zero, a podstawa składki wyszłaby zawyżona o przychód, którego nie ma.
+            if kol11 <= 0:
+                raise KpirError(
+                    f"Wpis id={przychod_z_kpir_wpisu_id} nie ma przychodu (kol. 11 = {formatuj_kwote(kol11)} zł), więc nie "
+                    "wskazuje sprzedaży. Wskaż wpis, który zaksięgował przychód ze zbycia (`srodki-trwale wpisy-zbycia`).",
+                    kod="kpir.zbycie_niemozliwe",
+                )
             # Kwota wyłączana może być MNIEJSZA niż cały wpis: jedna faktura
             # bywa i za sprzedany sprzęt, i za usługę, a bywa też za dwa
             # składniki naraz. Bez tego rozróżnienia dwa zbycia z jednej
