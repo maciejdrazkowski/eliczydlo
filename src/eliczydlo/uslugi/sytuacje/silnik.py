@@ -154,11 +154,6 @@ def _tekst_braku(dzien: date, dzisiaj: date) -> str:
     return f"Nie wiemy, jak firma rozliczała się w {dzien:%m.%Y}. Uzupełnij profil podatkowy."
 
 
-def _tekst_braku_vat(dzien: date, dzisiaj: date) -> str:
-    kiedy = "dziś" if dzien == dzisiaj else f"w {dzien:%m.%Y}"
-    return f"Nie wiemy, jaki status VAT ma firma {kiedy}. Uzupełnij profil podatkowy."
-
-
 def _zdanie_odmowy(wpis: ks.WpisIndeksu, stan: Stan, dzien: date) -> str:
     """Dlaczego karta nie dotyczy firmy, gdy odpada, a nie pasuje na wstępie (profil i forma znane).
 
@@ -184,7 +179,7 @@ def pasuje_do_firmy(wpis: ks.WpisIndeksu, stan: Stan, dzien: date) -> tuple[bool
     if forma is None and frozenset(wpis.formy) != _WSZYSTKIE_FORMY:
         return False, ("Forma firmy", _tekst_braku(dzien, stan.dzisiaj))
     if vat == "nieustalony" and not kazdy_vat:
-        return False, ("Status VAT", _tekst_braku_vat(dzien, stan.dzisiaj))
+        return False, ("Status VAT", _tekst_braku(dzien, stan.dzisiaj))
     if forma is not None and forma not in wpis.formy:
         return False, None
     if kazdy_vat:
@@ -526,7 +521,7 @@ def _sprawdz_klucz(klucz: str) -> None:
 
 
 def _tekst_brak_sygnalu(dzisiaj: date) -> str:
-    return f"Tej sytuacji nie ma na dzień {dzien_tekst(dzisiaj)}. Sprawa mogła już być załatwiona albo dane się zmieniły."
+    return f"Tej sytuacji nie ma na dzień {dzien_tekst(dzisiaj)}. Możliwe, że sprawa jest już załatwiona albo dane się zmieniły."
 
 
 def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str, dzisiaj: date) -> WidokKarty:
@@ -541,18 +536,18 @@ def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str,
     trafienie = next((t for t in _trafienia(kod, stan) if t.klucz == klucz), None)
     if trafienie is None:
         trafienie = trafienie_reczne(kod, klucz, dzisiaj)
-    if trafienie is None:
-        widok = _widok_nieaktualny(
-            karta, klucz, dzisiaj, None, {}, _tekst_brak_sygnalu(dzisiaj), ks.karta_wazna(karta, dzisiaj)
-        )
-        return replace(widok, sygnal_brak=True)
-
-    dzien = dzien_oceny(stan, trafienie)
+    # Odmowa dopasowania idzie przed brakiem sygnału: karta, której firma nie dotyczy, nie ma wykrycia i nie ma co szukać.
+    dzien = dzien_oceny(stan, trafienie) if trafienie is not None else dzisiaj
     pasuje, powod = pasuje_do_firmy(wpis, stan, dzien)
     if not pasuje:
         if powod is not None:
             raise BladProgramuError(powod[1], kod="sytuacje.brak_profilu")
         raise BladProgramuError(_zdanie_odmowy(wpis, stan, dzien), kod="sytuacje.nie_dla_tej_firmy")
+    if trafienie is None:
+        widok = _widok_nieaktualny(
+            karta, klucz, dzisiaj, None, {}, _tekst_brak_sygnalu(dzisiaj), ks.karta_wazna(karta, dzisiaj)
+        )
+        return replace(widok, sygnal_brak=True)
 
     brzmienia = _brzmienia()
     wazna = ks.karta_wazna(karta, dzisiaj)
