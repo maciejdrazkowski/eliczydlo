@@ -3452,6 +3452,67 @@ def test_wycofanie_dowodu_po_wysylce_bez_wyniku_mowi_o_korekcie(cfg_i_baza):
     assert komunikat.endswith("program jej nie wysyła.")
 
 
+def _zakoncz_wysylke_jpk_v7m(conn, okres: str, status: str) -> None:
+    """Wysyłka JPK_V7M na bramkę produkcyjną zamknięta wynikiem bramki, tak jak zapisuje ją `uslugi.jpk`: próba
+    z `zakonczono_ts` i wiersz `jpk_v7m_wysylka` z numerem referencyjnym. Status `wyslane` znaczy plik wysłany bez UPO."""
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'v7m.xml', '0', '0', '0', '0', '0', '0')",
+        (okres,),
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, zakonczono_ts, wynik, numer_referencyjny) "
+        "VALUES (?, 'prod', 'dane_autoryzujace', '2026-10-25T10:00:00.000Z', ?, 'REF-0926')",
+        (okres, status),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny) "
+        "VALUES (?, 'dane_autoryzujace', 'prod', ?, 'REF-0926')",
+        (okres, status),
+    )
+    conn.commit()
+
+
+def test_wycofanie_dowodu_po_wysylce_bez_upo_mowi_o_korekcie(cfg_i_baza):
+    # Wysyłka JPK za 09/2026 zamknięta z numerem referencyjnym, bez UPO: urząd mógł przyjąć plik, więc to
+    # „wysłany bez wyniku” i zdanie o korekcie ma się pojawić. Przed poprawką `_zlozono` liczyło tylko otwartą
+    # próbę i przyjęte złożenia, więc zamknięta wysyłka bez UPO znikała i wycofanie dowodu milczało.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
+    )
+    _zakoncz_wysylke_jpk_v7m(conn, "2026-09", "wyslane")
+
+    komunikat = uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=faktura, uzasadnienie="CMR dotyczy innej faktury"
+    )
+
+    assert "Za 2026-09 złożono już VAT-UE albo JPK" in komunikat
+    assert komunikat.endswith("program jej nie wysyła.")
+
+
+def test_zapis_dowodu_po_wysylce_odrzuconej_nie_mowi_o_korekcie(cfg_i_baza):
+    # Odrzucony plik nie jest w urzędzie, więc dowód z 20.10 nie zmienia złożonego pliku: zdania o korekcie nie ma.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    _zakoncz_wysylke_jpk_v7m(conn, "2026-09", "odrzucone")
+
+    id_dowodu, zdanie = uslugi_towary_ue.zapisz_dowod(
+        conn,
+        kontekst=kontekst_testowy(),
+        faktura_sprzedazy_id=faktura,
+        rodzaj="WDT",
+        data_otrzymania="2026-10-20",
+        dokument="CMR 1/2026",
+        dzisiaj=date(2026, 10, 20),
+    )
+
+    assert id_dowodu > 0
+    assert zdanie is None
+
+
 def test_wycofanie_dowodu_bez_zlozenia_nie_mowi_o_korekcie_i_opisuje_brak(cfg_i_baza):
     # Ten sam WDT bez zlozonego pliku: brak ostrzezenia o korekcie. Komunikat mowi, co program naprawde robi:
     # brak dowodu pokazuje tylko do terminu, a nie az do konca.
