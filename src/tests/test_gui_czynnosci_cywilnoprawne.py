@@ -364,3 +364,38 @@ def test_ostrzezenie_nie_pojawia_sie_w_terminie(qtbot, watek, monkeypatch):
 
     qtbot.waitUntil(lambda: ekran._wartosc.text() == "", timeout=5000)
     assert ekran._ostrzezenie.text() == ""
+
+
+def test_ostrzezenie_znika_po_zmianie_podmiotu(qtbot, watek):
+    cfg, watek_, sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    ekran._data.setDate(QDate(2027, 3, 10))
+    ekran._wartosc.setText("3500")
+    ekran._zapisz()
+    qtbot.waitUntil(lambda: ekran._ostrzezenie.text() != "", timeout=5000)
+
+    ekran._podmiot_zmieniony("inny-podmiot")
+
+    assert ekran._ostrzezenie.text() == ""
+
+
+def test_ostrzezenie_znika_po_udanej_zaplacie(qtbot, watek):
+    """Zapłata minionego terminu zdejmuje ostrzeżenie z okna; pozycja z listy zapłaty też znika."""
+    cfg, watek_, sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    ekran._data.setDate(QDate(2027, 3, 10))
+    ekran._wartosc.setText("3500")
+    ekran._zapisz()
+    qtbot.waitUntil(lambda: ekran._ostrzezenie.text() != "", timeout=5000)
+    qtbot.waitUntil(ekran._przycisk_zaplaty.isEnabled, timeout=5000)
+
+    ekran._wybor_zaplaty.setCurrentIndex(0)
+    ekran._data_zaplaty.setDate(QDate(2027, 3, 20))
+    ekran._zaplac()
+
+    qtbot.waitUntil(lambda: ekran._ostrzezenie.text() == "", timeout=5000)
+    assert _liczba_czynnosci(sciezka) == 1
