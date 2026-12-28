@@ -1251,3 +1251,26 @@ def test_pola_sytuacji_przechodza_przez_kodek():
     odtworzony = _wokol(widok)
     assert odtworzony == widok
     assert odtworzony.sygnal_brak is True
+
+
+def test_wynik_korekty_importu_uslug_przechodzi_lacze_tam_i_z_powrotem():
+    """`dodaj_korekte_importu_uslug` oddaje `WynikKorektyImportuUslug`. Okno połączone z serwerem czyta z niego numery
+    wierszy i kwoty w PLN, więc typ musi być w `_DANE`, a wartość wraca bez zmiany. Ręcznie: nota −18,00 EUR po kursie
+    4,3100 daje −77,58 zł (netto_pln), a VAT w nocie zero, bo import usług z 0 % nie ma podatku."""
+    from eliczydlo.uslugi.zakupy_zagraniczne import WynikKorektyImportuUslug
+
+    wynik = WynikKorektyImportuUslug(
+        faktura_zakupu_id=2,
+        pierwotna_faktura_zakupu_id=1,
+        kpir_wpis_id=7,
+        miesiac_kpir="2026-09",
+        okres_vat="2026-09",
+        netto_pln=Decimal("-77.58"),
+        podatek_pln=Decimal("0.00"),
+        uwaga_jpk="Nota korygująca import usług z 2026-09.",
+    )
+    odtworzony = _wokol(wynik)
+    assert _identyczne(wynik, odtworzony)
+    assert type(odtworzony) is WynikKorektyImportuUslug
+    assert odtworzony.netto_pln == Decimal("-77.58")
+    assert kodek.zakoduj(wynik)["k"] == "eliczydlo.uslugi.zakupy_zagraniczne.WynikKorektyImportuUslug"
