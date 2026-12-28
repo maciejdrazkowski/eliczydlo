@@ -174,8 +174,38 @@ def test_odmawia_daty_zlozenia_spoza_formatu(
 ) -> None:
     with pytest.raises(NieprawidloweDaneError, match="RRRR-MM-DD"):
         model.zapisz(
-            conn, kanal="zus_dra", rodzaj="ZUS DRA", zlozono=zla_data
+            conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-08", zlozono=zla_data
         )
+
+
+def test_dra_bez_okresu_odmawia_zapisu(conn: sqlite3.Connection) -> None:
+    """Wpis DRA bez okresu nie zamyka żadnego obowiązku: predykat złożenia szuka po `okres = ?`,
+    więc taki wiersz byłby martwy. Odmowa ma kod zlozenia.zle_dane i nie zostawia wiersza."""
+    with pytest.raises(NieprawidloweDaneError, match="składa się za miesiąc") as blad:
+        model.zapisz(
+            conn,
+            kanal="zus_dra",
+            rodzaj="ZUS DRA",
+            okres=None,
+            zlozono="2026-09-01",
+        )
+    assert blad.value.kod == "zlozenia.zle_dane"
+    assert conn.execute("SELECT count(*) FROM zlozenie").fetchone()[0] == 0
+
+
+def test_jpk_v7m_bez_okresu_odmawia_zapisu(conn: sqlite3.Connection) -> None:
+    """JPK_V7M składa się za miesiąc, więc złożenie bez okresu nie wskazuje, za który miesiąc jest."""
+    with pytest.raises(NieprawidloweDaneError, match="składa się za miesiąc") as blad:
+        model.zapisz(
+            conn,
+            kanal="inny",
+            rodzaj="JPK_V7M",
+            okres=None,
+            zlozono="2026-11-25",
+            status="przyjete",
+        )
+    assert blad.value.kod == "zlozenia.zle_dane"
+    assert conn.execute("SELECT count(*) FROM zlozenie").fetchone()[0] == 0
 
 
 def test_odmawia_nieznanego_kanalu_i_statusu(conn: sqlite3.Connection) -> None:

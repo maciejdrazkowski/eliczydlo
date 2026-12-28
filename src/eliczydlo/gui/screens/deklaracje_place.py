@@ -55,8 +55,8 @@ from eliczydlo.gui.watek_zdalny import PlikZLaptopa, potwierdzone_w_dialogu
 from eliczydlo.uslugi.dywidenda import StanRyczaltu, WpisWspolnika, WynikDywidendy, WynikOdsetek
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
-from eliczydlo.podatki.pcc import POZYCZKA_DLA_WSPOLNIKA
-from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
+from eliczydlo.podatki.pcc import KIERUNKI, POZYCZKA_DLA_WSPOLNIKA
+from eliczydlo.uslugi.pozyczka_wspolnika import WynikPozyczkiWspolnika
 from eliczydlo.uslugi.rezydencja import OSOBY as OSOBY_REZYDENCJI, Rezydencja, ZDANIE_BRAK_REZYDENCJI
 from eliczydlo.uslugi.place import PlikPit4R, PlikPit8ar, WierszPit11, WynikWystawieniaPit11
 
