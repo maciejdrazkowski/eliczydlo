@@ -11256,7 +11256,9 @@ def lista_rozrachunkow(
 ) -> tuple[WierszRozrachunku, ...]:
     """Rozrachunki ksiąg handlowych z ich rozliczeniami jako wiersze napisowe dla dziennika ksiąg (okno i strona).
     Te same dane co `rozrachunki_lista` i `rozliczenia_rozrachunku`, które woła CLI. Każde rozliczenie ma
-    identyfikator, którym cofa się je przez `cofnij_rozliczenie`. Czysty odczyt."""
+    identyfikator, którym cofa się je przez `cofnij_rozliczenie`. Rozliczenia wszystkich rozrachunków
+    czyta jedno zapytanie, a nie jedno na rozrachunek. Czysty odczyt."""
+    slownik = uslugi_ksiegi.rozliczenia_wszystkich(conn)
     return tuple(
         WierszRozrachunku(
             id=r.id,
@@ -11277,7 +11279,7 @@ def lista_rozrachunkow(
                     kwota=str(z.kwota),
                     wyciag_pozycja_id="" if z.wyciag_pozycja_id is None else str(z.wyciag_pozycja_id),
                 )
-                for z in rozliczenia_rozrachunku(cfg, conn, r.id, kontekst=kontekst)
+                for z in slownik.get(r.id, [])
             ),
         )
         for r in rozrachunki_lista(cfg, conn, kontekst=kontekst)
