@@ -454,7 +454,7 @@ def test_odmowy_adresu_i_bez_faktury_zbieraja_sie_z_brakami_nip(conn: sqlite3.Co
         ) VALUES ('POZA-KSEF/DE123456789/INV-DE-1', 'INV-DE-1', '', 'Zagraniczny Dostawca GmbH', '1122003017',
                   '2026-03-05', '2026-03-05', '2026-03-05', '2026-03-05',
                   '200.00', '0', '200.00', 'PLN', 'x.xml', 'ok',
-                  'poza_ksef', 'DE', '123456789', NULL)
+                  'poza_ksef', 'DE', 'DE123456789', NULL)
         """
     )
     conn.commit()
