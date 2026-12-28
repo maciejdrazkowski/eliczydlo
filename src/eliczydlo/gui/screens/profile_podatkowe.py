@@ -1317,10 +1317,11 @@ class EkranProfilePodatkowe(QWidget):
         # osobna czynność".
         dialog = _ProfilDialog(
             "Zaplanuj zmianę profilu podatkowego",
-            "Zmiana ma skutek od wybranej daty. Nie przeliczamy wstecz "
-            "zamkniętych okresów — zmiana nie wpływa na dane i rozliczenia "
-            "zakończonych miesięcy. W razie potrzeby skorzystaj z korekty "
-            "deklaracji.",
+            "Zmiana ma skutek od wybranej daty. Data wsteczna przelicza od tej daty rozliczenia, "
+            "także miesiące, za które nie złożono pliku. Po złożonym zeznaniu rocznym program odmawia "
+            "zmiany. Po złożonym JPK odmawia zmiany statusu VAT, częstotliwości, urzędu i pozostałych "
+            "danych, a sama zmiana formy albo sposobu zaliczek przechodzi. Po złożonej DRA zmiana formy "
+            "wymaga korekty DRA.",
             podatki_urzedy.wykaz_dla(self._cfg),
             parent=self,
             zmiana=True,

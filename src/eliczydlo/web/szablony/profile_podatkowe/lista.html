@@ -106,7 +106,7 @@
   </details>
   <details class="sekcja">
     <summary>Zaplanuj zmianę profilu</summary>
-    <p class="przytlumiony">Zmiana ma skutek od wybranej daty: bieżący profil zostaje zamknięty dniem poprzedzającym, a nowy zaczyna obowiązywać od tej daty. Nie przeliczamy wstecz rozliczeń zakończonych miesięcy. Zmiana formy od 1 stycznia przestawia też profile tego roku, a gdy za zamknięte miesiące złożono DRA, program ostrzega o korekcie.</p>
+    <p class="przytlumiony">Zmiana ma skutek od wybranej daty: bieżący profil zostaje zamknięty dniem poprzedzającym, a nowy zaczyna obowiązywać od tej daty. Data wsteczna przelicza od tej daty rozliczenia, także miesiące, za które nie złożono pliku. Po złożonym zeznaniu rocznym program odmawia zmiany. Po złożonym JPK odmawia zmiany statusu VAT, częstotliwości, urzędu i pozostałych danych, a sama zmiana formy albo sposobu zaliczek przechodzi. Po złożonej DRA zmiana formy wymaga korekty DRA. Zmiana formy od 1 stycznia przestawia też profile tego roku, a gdy za zamknięte miesiące złożono DRA, program ostrzega o korekcie.</p>
     {% call formularz("/profile-podatkowe/zaplanuj", "wynik-zaplanuj", token_zaplanuj, "Zaplanuj zmianę profilu") %}
       {{ pola_profilu("zaplanuj-", zmiana=True) }}
     {% endcall %}

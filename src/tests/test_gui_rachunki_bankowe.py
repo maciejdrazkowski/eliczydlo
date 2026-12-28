@@ -658,3 +658,21 @@ def test_dodac_rachunek_z_ekranu_odblokowuje_wystawienie_faktury_ktora_wczesniej
     assert wynik.status == "offline"
     assert wynik.rachunek_iban == IBAN_TESTOWY
     assert wynik.rachunek_bank == "Bank Testowy"
+
+
+def test_swiezy_rachunek_bez_weryfikacji_nie_mowi_o_bledzie_zapytania(qtbot, watek_gotowy, pomost_zadan):
+    """Rachunek dodany bez żadnego sprawdzenia na białej liście nie ma wiersza weryfikacji, więc stan to „Niesprawdzony”
+    bez dopisku o błędzie zapytania: żadne zapytanie się nie udało, bo jeszcze żadnego nie było. Kolumna „Biała lista VAT”
+    (indeks 6) ma tekst dokładnie „Niesprawdzony”.
+
+    Przed poprawką tekst to „Niesprawdzony (błąd zapytania)”, więc asercja `== "Niesprawdzony"` pada.
+    """
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _dodaj_rachunek_wprost(conn, cfg, domyslny=True)
+    conn.close()
+
+    ekran = _zbuduj_ekran(qtbot, pomost_zadan, cfg, watek)
+    qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
+
+    assert ekran._tabela.item(0, 6).text() == "Niesprawdzony"
