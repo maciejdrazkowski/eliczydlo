@@ -188,7 +188,7 @@ def test_stawka_bez_umorzenia_w_formularzu_zostawia_zapisane_umorzenie(
         "/ksiegi/dziennik/stawka",
         data={
             "csrf": csrf_sesji, "token_operacji": TOKEN, "srodek": str(srodek), "stawka": "0,25",
-            "umorzenie_poczatkowe_tekst": "0",
+            "umorzenie_poczatkowe_tekst": "",
         },
     )
 
