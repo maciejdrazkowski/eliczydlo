@@ -324,4 +324,5 @@ def test_nadpisanie_z_nieudanym_zapisem_pokazuje_przyczyne_a_nie_podglad(
     assert odp.status_code == 409
     assert "NIE został zapisany" in odp.text
     assert "Zamknij program, który może go blokować" in odp.text
+    assert "Zapisz zaległe pliki" in odp.text
     assert "pobierz plik ponownie" not in odp.text

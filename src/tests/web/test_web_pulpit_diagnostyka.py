@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import dataclasses
 import os
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -415,4 +416,41 @@ def test_diagnostyka_zapisuje_zalegle_pliki_przyciskiem(
     assert odp.status_code == 200, odp.text
     assert cel.read_bytes() == b"<UPO/>"
     assert str(cel) in odp.text
+    assert uslugi_eksport.zalegle_pliki(baza_ksiegowa) == []
+
+
+@pokrywa_mutacje("ponow_zalegle_pliki")
+def test_zalegle_pliki_drugie_klikniecie_zapisuje_po_odnowieniu_tokenu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path, monkeypatch
+):
+    """Po nieudanym zapisie przycisk „Zapisz zaległe pliki” wraca z nowym tokenem, więc drugie kliknięcie zapisuje plik.
+
+    Pierwsze wysłanie pada na zablokowanym `os.replace`: odpowiedź mówi o błędzie, a nie o pustej kolejce, i niesie
+    nowy token w polu o tym samym id co na formularzu. Drugie wysłanie z tym tokenem, po odblokowaniu, zapisuje plik.
+    Na starym kodzie odpowiedź nie niesie tokenu, więc drugie kliknięcie trafia w zapamiętany wynik pierwszego."""
+    cel = tmp_path / "UPO.xml"
+    monkeypatch.setattr(os, "replace", _cel_otwarty_do_zapisu)
+    with pytest.raises(PlikWynikuError):
+        zapisz_wpis_z_plikiem(
+            baza_ksiegowa, operacja="test_zapis", encja="test_plik", sciezka=cel, bajty=b"<UPO/>"
+        )
+
+    pierwsze = klient.post(
+        "/centrum/diagnostyka/zalegle-pliki", data={"csrf": csrf_sesji, "token_operacji": TOKEN}
+    )
+
+    assert pierwsze.status_code == 200, pierwsze.text
+    assert "Nie udało się zapisać" in pierwsze.text
+    assert "Nie ma plików czekających na zapis." not in pierwsze.text
+    assert not cel.exists()
+    nowy = re.search(r'<input[^>]*id="tok-zalegle"[^>]*value="([^"]+)"', pierwsze.text)
+    assert nowy is not None, pierwsze.text
+    monkeypatch.undo()
+
+    drugie = klient.post(
+        "/centrum/diagnostyka/zalegle-pliki", data={"csrf": csrf_sesji, "token_operacji": nowy.group(1)}
+    )
+
+    assert drugie.status_code == 200, drugie.text
+    assert cel.read_bytes() == b"<UPO/>"
     assert uslugi_eksport.zalegle_pliki(baza_ksiegowa) == []

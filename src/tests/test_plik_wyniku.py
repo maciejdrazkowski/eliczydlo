@@ -162,6 +162,7 @@ def test_bramka_wysylki_odmawia_pliku_z_zaleglym_zapisem(conn, tmp_path, monkeyp
         uslugi_jpk._wymagaj_brak_zaleglego_zapisu(conn, cel, "JPK_V7M", "2026-10")
     assert blad.value.kod == "jpk.plik_zalegly_zapis"
     assert "plik ponow" in str(blad.value)
+    assert "Zapisz zaległe pliki" in str(blad.value)
 
     ponow_oczekujace(conn)
     uslugi_jpk._wymagaj_brak_zaleglego_zapisu(conn, cel, "JPK_V7M", "2026-10")
@@ -233,6 +234,7 @@ def test_zalegle_pliki_i_pozycja_diagnostyki_znikaja_po_ponowieniu(conn, tmp_pat
     uwaga = uslugi_diagnostyka._policz_pozycja_zalegle(conn, sprawdzono_tekst="2026-08-28 12:00")
     assert (uwaga.obszar, uwaga.status) == ("Zaległe pliki", "uwaga")
     assert str(cel) in uwaga.szczegoly
+    assert uwaga.szczegoly.startswith("Pliki niezapisane na dysku (1): ")
 
     monkeypatch.undo()
     zapisane, bledy = uslugi_eksport.ponow_oczekujace_plikow(conn)
@@ -259,3 +261,39 @@ def test_pozycja_skrzynki_zaleglego_pliku_wskazuje_znany_cel_nawigacji(conn, tmp
 
     assert pozycja.cel_nawigacji == "Centrum systemu"
     assert "Zapisz zaległe pliki" in pozycja.naprawa
+    assert pozycja.zdanie.startswith("Pliki niezapisane na dysku (1): ")
+
+
+def test_ponowienie_zapisuje_plik_w_otwartej_transakcji(conn, tmp_path, monkeypatch):
+    """Zapis pliku przy ponowieniu idzie w tej samej transakcji, która czyta wiersz.
+
+    Blokada pisarza obejmuje wtedy odczyt wiersza i zapis razem, więc drugi pisarz nie wejdzie między nimi.
+    Na starym kodzie zapis idzie poza transakcją i `conn.in_transaction` przy zapisie jest False."""
+    cel = tmp_path / "UPO.xml"
+    monkeypatch.setattr(os, "replace", _cel_otwarty)
+    with pytest.raises(PlikWynikuError):
+        _zapisz(conn, cel)
+    monkeypatch.undo()
+    w_transakcji: list[bool] = []
+    oryginalny = plik_wyniku.zapisz_atomowo
+
+    def sledzony(sciezka, bajty, **kwargs):
+        w_transakcji.append(conn.in_transaction)
+        return oryginalny(sciezka, bajty, **kwargs)
+
+    monkeypatch.setattr(plik_wyniku, "zapisz_atomowo", sledzony)
+    ponow_oczekujace(conn)
+
+    assert w_transakcji == [True]
+    assert cel.read_bytes() == _BAJTY
+
+
+def test_wiersze_wyniku_zapisu_pusta_kolejka_tylko_gdy_obie_listy_puste():
+    """Zdanie „Nie ma plików czekających na zapis.” pada tylko wtedy, gdy nic nie zapisano i nic nie padło.
+
+    Na starym kodzie wyrażenie `[...zapisane] or [zdanie]` dodaje zdanie także przy samych błędach, więc
+    pierwsza linia kłamie, gdy każdy zapis się nie udał."""
+    assert uslugi_eksport.wiersze_wyniku_zapisu([], []) == ["Nie ma plików czekających na zapis."]
+    assert uslugi_eksport.wiersze_wyniku_zapisu(["/a/UPO.xml"], []) == ["Zapisano: /a/UPO.xml."]
+    assert uslugi_eksport.wiersze_wyniku_zapisu([], ["brak miejsca"]) == ["Nie udało się zapisać: brak miejsca"]
+    assert "Nie ma plików czekających na zapis." not in uslugi_eksport.wiersze_wyniku_zapisu([], ["blad A", "blad B"])
