@@ -161,6 +161,48 @@ def test_zmiana_danych_w_oknie_pokazuje_zdanie_z_uslugi(qtbot, tmp_path, pomost_
     ]
 
 
+@pytest.mark.parametrize(
+    ("forma", "oczekiwany_dokument", "zakazany_dokument"),
+    [("jdg", "wnioskiem o zmianę wpisu w CEIDG", "NIP-2"), ("sp_cywilna", "NIP-2", "CEIDG")],
+)
+def test_karta_zmiany_danych_nazywa_dokument_wlasciwy_dla_formy(
+    qtbot, tmp_path, pomost_zadan, _rejestr_podmiotow_pod_tmp, forma, oczekiwany_dokument, zakazany_dokument
+):
+    """Karta objasnienia zmiany danych pokazuje spolce cywilnej zgloszenie NIP-2, a nie wniosek do CEIDG.
+    JDG dostaje dotychczasowy tekst. Przed poprawka karta byla ta sama dla obu form (CEIDG)."""
+    from datetime import date
+
+    from eliczydlo.core import config as core_config
+    from eliczydlo.gui.kontekst_powloki import KontekstPowloki
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import kontekst_testowy
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / f"firma-{forma}",
+        kontekst=kontekst_testowy(f"karta zmiany danych: zalozenie {forma}"),
+        nip=NIP_TESTOWY,
+        nazwa=f"Karta {forma}",
+        data_rozpoczecia=date(2026, 7, 14),
+        forma_prawna=forma,
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    watek = WatekBazy(cfg, wynik.sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    watek.ustaw_powloke(KontekstPowloki(cfg.firma_nip))
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
+        qtbot.addWidget(ekran)
+        tekst = ekran._napis_zmiany.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    assert oczekiwany_dokument in tekst
+    assert zakazany_dokument not in tekst
+
+
 def test_odswiez_pokazuje_plik_zmieniony_poza_programem(qtbot, watek_gotowy, pomost_zadan):
     """Ekran otwarty, plik zmieniony w edytorze: Odśwież pokazuje nową wartość i skrót z tej samej treści,
     więc zapis z odświeżonego formularza przechodzi zamiast kasować cudzą zmianę."""
