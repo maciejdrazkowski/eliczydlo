@@ -1153,3 +1153,38 @@ def test_umorzenie_nie_jest_wymagane_bez_zadnego_okresu(tmp_path: Path) -> None:
         assert ksiegi_amortyzacja._umorzenie_wymagane(conn, date(2025, 1, 15)) is False
     finally:
         conn.close()
+
+
+def test_umorzenie_plus_zaksiegowane_odpisy_nie_moze_przekroczyc_wartosci(spolka) -> None:
+    """Składnik 12 000 zł przyjęty 15.01.2025, z odpisem 1 200 zł już zaksięgowanym w księgach (stawka bilansowa 0,10,
+    rok 2027). Umorzenie sprzed ksiąg 11 500 zł daje razem 12 700 zł, czyli więcej niż wartość początkowa.
+    Ręcznie: 11 500 + 1 200 = 12 700 > 12 000, więc odmowa `ksiegi.umorzenie_poczatkowe_poza_przedzialem`.
+    Umorzenie 10 800 zł (10 800 + 1 200 = 12 000) przechodzi. Przed poprawką wpis 11 500 zł się zapisuje."""
+    conn, _okres = spolka
+    srodek = _przyjmij_skladnik(conn, data_przyjecia=date(2025, 1, 15), wartosc=Decimal("12000.00"))
+    conn.execute(
+        "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota) VALUES (?, '2027-01', '1200.00')",
+        (srodek,),
+    )
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+            conn,
+            kontekst=kontekst_testowy("umorzenie za duże"),
+            srodek_trwaly_id=srodek,
+            stawka=Decimal("0.10"),
+            umorzenie_poczatkowe=Decimal("11500.00"),
+        )
+    assert blad.value.kod == "ksiegi.umorzenie_poczatkowe_poza_przedzialem"
+    assert conn.execute(
+        "SELECT umorzenie_bilansowe_poczatkowe FROM srodek_trwaly WHERE id = ?", (srodek,)
+    ).fetchone()[0] is None
+
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("umorzenie na granicy"),
+        srodek_trwaly_id=srodek,
+        stawka=Decimal("0.10"),
+        umorzenie_poczatkowe=Decimal("10800.00"),
+    )
