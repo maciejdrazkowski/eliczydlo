@@ -1319,6 +1319,27 @@ def test_straz_upo_odmawia_gdy_plik_wskazany_przez_inne_srodowisko(tmp_path, con
     assert _proby_rodzaju(conn, rodzaj) == []
 
 
+def test_straz_upo_rozpoznaje_wiersz_zapisany_z_ukosnikiem_windows(tmp_path, conn, kontekst):
+    """Na Windows `sciezka_upo` zapisuje się z `\\`. Druga testowa wysyłka tego samego okresu nie może być odmawiana
+    z powodu UPO, bo wiersz testowy z taką ścieżką nie został rozpoznany przez dopasowanie nazwy pliku po `/`.
+    Wiersz wskazuje plik `..._2026-05-TEST-UPO.xml`, a plik leży w katalogu jpk, więc straż ma zwrócić nazwę z `-TEST-2`."""
+    cfg = _cfg(tmp_path)
+    katalog = cfg.sciezka("biezace") / "2026" / "jpk"
+    katalog.mkdir(parents=True, exist_ok=True)
+    (katalog / "JPK_V7M_2026-05-TEST-UPO.xml").write_bytes(b"<UPO>test</UPO>")
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
+        "VALUES ('2026-05', 'dane_autoryzujace', 'test', 'przetworzone', ?)",
+        ("C:\\x\\jpk\\JPK_V7M_2026-05-TEST-UPO.xml",),
+    )
+    conn.commit()
+
+    nazwa = uslugi_jpk._straz_pliku_upo(
+        conn, cfg, "2026-05", "test", sufiks="", rodzaj="JPK_V7M"
+    )
+    assert nazwa == "JPK_V7M_2026-05-TEST-2-UPO.xml"
+
+
 def test_przenies_stare_upo_przenosi_plik_i_jest_idempotentne(tmp_path, conn, kontekst):
     """Stare UPO testowe (bez `-TEST-`) przenoszone na nazwę z znacznikiem, wiersz
     dostaje nową ścieżkę, dziennik notuje zmianę; drugie uruchomienie nic nie robi."""
