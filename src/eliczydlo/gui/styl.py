@@ -194,11 +194,9 @@ ROZMIAR_KWOTY = 28
 # siatki, są oznaczone przy stałej słowem DECYZJA.
 # ---------------------------------------------------------------------------
 
-#: Szerokość paska bocznego. Stała, bo z niej liczy się budżet szerokości
-#: okna (1180 px). Ile tekstu pozycji się mieści, liczy
-#: `powloka.NawigacjaBoczna._szerokosc_tekstu`, a nazwa, która się nie mieści,
-#: dostaje pełną podpowiedź.
-SZEROKOSC_NAWIGACJI = 252
+#: Szerokość menu bocznego (`szkielet.MenuGlowne`). Stała, bo z niej liczy się budżet szerokości
+#: okna (1180 px). Napisy pozycji są krótkie i bez ikon, więc 200 px wystarcza.
+SZEROKOSC_MENU = 200
 #: Grubość paska przewijania i promień jego uchwytu.
 #:
 #: Bez stylu paski przewijania byłyby jedynym elementem interfejsu

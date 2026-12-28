@@ -13,14 +13,20 @@ zostaje bez zmian. Klasy nie liczą niczego: kwoty pochodzą z usług (`uslugi.*
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import partial
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
     QMenu,
     QPushButton,
+    QSizePolicy,
+    QTabBar,
+    QToolButton,
     QWidget,
 )
 
@@ -33,12 +39,12 @@ from eliczydlo.gui.powloka import (
     STAN_ZABLOKOWANE,
     STAN_ZAKONCZONO,
     EtykietaElidowana,
-    MenuUzytkownika,
     PigulkaStanu,
     StatusSynchronizacji,
     WyborPodmiotu,
     separator,
 )
+from eliczydlo.uslugi.nawigacja import PozycjaMenu, Zakladka
 
 #: Wysokość górnego wiersza z firmą i miesiącem.
 WYSOKOSC_NAGLOWKA_PROGRAMU = 48
@@ -141,7 +147,8 @@ class NaglowekProgramu(QWidget):
         self.pigulka_srodowiska = PigulkaStanu()
         self.ustaw_srodowisko(srodowisko)
 
-        self.menu_uzytkownika = MenuUzytkownika(nazwa_firmy)
+        #: Program: O programie i sprawdzenie wersji. Pozycje wstawia okno.
+        self.menu_firmy = MenuFirmy()
 
         uklad = QHBoxLayout(self)
         uklad.setContentsMargins(styl.ODSTEP_L, styl.ODSTEP_S, styl.ODSTEP_L, styl.ODSTEP_S)
@@ -159,7 +166,7 @@ class NaglowekProgramu(QWidget):
         uklad.addWidget(self.status)
         uklad.addWidget(self.pigulka_srodowiska)
         uklad.addWidget(separator(poziomy=False))
-        uklad.addWidget(self.menu_uzytkownika)
+        uklad.addWidget(self.menu_firmy)
 
         # QShortcut z kontekstem okna: skrót działa, gdy fokus jest w dowolnym
         # ekranie tego okna, nie tylko w samym nagłówku.
@@ -194,9 +201,6 @@ class NaglowekProgramu(QWidget):
             return
         self.pigulka_formy.ustaw(STAN_OCZEKUJE, ETYKIETY_FORM_PRAWNYCH.get(forma, forma), None)
         self.pigulka_formy.setVisible(True)
-
-    def ustaw_osobe(self, nazwa: str) -> None:
-        self.menu_uzytkownika.ustaw_osobe(nazwa)
 
     def ustaw_srodowisko(self, srodowisko: str) -> None:
         """Tylko „test” to próbny KSeF. Wszystko inne wygląda jak produkcja:
@@ -355,3 +359,120 @@ class PasekPowrotu(QWidget):
 
     def okres_powrotu(self) -> str:
         return self._okres_powrotu
+
+
+class MenuFirmy(QToolButton):
+    """Przycisk przy nazwie firmy: „O programie” i „Sprawdź nową wersję”, czyli pozycje, które nie prowadzą do ekranu.
+
+    Kliknięcie rozwija menu. Klucze pozycji znaczy wołający (`okno_glowne`); ten widżet ich nie interpretuje.
+    """
+
+    pozycja_wybrana = Signal(str)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("menu_firmy")
+        self.setText("\u22ef")
+        self.setToolTip("Program")
+        self.setAccessibleName("Program")
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self._klucze: list[str] = []
+        self.setMenu(QMenu(self))
+
+    def ustaw_pozycje(self, pozycje: Sequence[tuple[str, str] | None]) -> None:
+        """Wymienia zawartość menu. `None` znaczy separator."""
+        menu = self.menu()
+        menu.clear()
+        self._klucze.clear()
+        for pozycja in pozycje:
+            if pozycja is None:
+                menu.addSeparator()
+                continue
+            klucz, etykieta = pozycja
+            akcja = menu.addAction(etykieta)
+            # `partial`, nie `lambda`: pętla domknęłaby się po ostatnim kluczu.
+            akcja.triggered.connect(partial(self._wybrano, klucz))
+            self._klucze.append(klucz)
+
+    def _wybrano(self, klucz: str, *_: object) -> None:
+        self.pozycja_wybrana.emit(klucz)
+
+    def klucze(self) -> tuple[str, ...]:
+        return tuple(self._klucze)
+
+
+class MenuGlowne(QListWidget):
+    """Menu boczne programu: same napisy pozycji, bez ikon, stała szerokość.
+
+    Klik (albo Enter) w pozycję wysyła jej klucz. Zmiana zaznaczenia z kodu nie wysyła nic, więc
+    `zaznacz` nie wywołuje ponownego otwarcia ekranu.
+    """
+
+    pozycja_wybrana = Signal(str)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("menu_glowne")
+        self.setFixedWidth(styl.SZEROKOSC_MENU)
+        self.itemClicked.connect(self._kliknieto)
+        self.itemActivated.connect(self._kliknieto)
+
+    def ustaw(self, pozycje: tuple[PozycjaMenu, ...], liczba_do_przyjecia: int) -> None:
+        """Wymienia listę. `liczba_do_przyjecia` > 0 dokłada pozycję „Do przyjęcia” na drugim miejscu."""
+        self.clear()
+        wiersze = [(p.klucz, p.etykieta) for p in pozycje]
+        if liczba_do_przyjecia > 0:
+            wiersze.insert(1, ("do_przyjecia", f"Do przyjęcia ({liczba_do_przyjecia})"))
+        for klucz, etykieta in wiersze:
+            wiersz = QListWidgetItem(etykieta)
+            wiersz.setData(Qt.ItemDataRole.UserRole, klucz)
+            self.addItem(wiersz)
+
+    def zaznacz(self, klucz: str) -> None:
+        for numer in range(self.count()):
+            wiersz = self.item(numer)
+            if wiersz.data(Qt.ItemDataRole.UserRole) == klucz:
+                self.setCurrentItem(wiersz)
+                return
+        self.setCurrentItem(None)
+
+    def _kliknieto(self, wiersz: QListWidgetItem) -> None:
+        self.pozycja_wybrana.emit(str(wiersz.data(Qt.ItemDataRole.UserRole)))
+
+
+class PasekZakladek(QTabBar):
+    """Zakładki pozycji menu pod tytułem ekranu. Przy jednej zakładce pasek się chowa."""
+
+    zakladka_wybrana = Signal(str)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("pasek_zakladek")
+        self.setExpanding(False)
+        self.setDrawBase(False)
+        self.currentChanged.connect(self._zmieniono)
+        self.setVisible(False)
+
+    def ustaw(self, zakladki: tuple[Zakladka, ...]) -> None:
+        """Wymienia zakładki bez wysyłania `zakladka_wybrana`: to zmiana z zewnątrz."""
+        self.blockSignals(True)
+        while self.count():
+            self.removeTab(0)
+        for zakladka in zakladki:
+            self.setTabData(self.addTab(zakladka.etykieta), zakladka.klucz)
+        self.blockSignals(False)
+        self.setVisible(len(zakladki) > 1)
+
+    def zaznacz(self, klucz: str) -> None:
+        for numer in range(self.count()):
+            if self.tabData(numer) == klucz:
+                self.blockSignals(True)
+                self.setCurrentIndex(numer)
+                self.blockSignals(False)
+                return
+
+    def _zmieniono(self, numer: int) -> None:
+        if numer >= 0:
+            self.zakladka_wybrana.emit(str(self.tabData(numer)))

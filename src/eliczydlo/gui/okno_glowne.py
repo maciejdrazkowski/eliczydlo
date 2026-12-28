@@ -12,7 +12,7 @@ wątku roboczego), wynik wraca sygnałem `wynik_gotowy`/`blad`.
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from typing import Any, NamedTuple, Sequence, cast
+from typing import Any, Sequence, cast
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (
@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo import __version__
-from eliczydlo.core.config import FORMY_PRAWNE, Konfiguracja
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.bledy import OknoError
 from eliczydlo.gui import polecenia
@@ -34,7 +34,7 @@ from eliczydlo.gui.logowanie import znajdz_katalog_logow
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.pasek_srodowiska import OPIS_SRODOWISKA, SRODOWISKO_TEST, tytul_okna
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
-from eliczydlo.gui.powloka import NawigacjaBoczna, pokaz_o_programie
+from eliczydlo.gui.powloka import pokaz_o_programie
 from eliczydlo.gui.screens.bank import EkranBank
 from eliczydlo.gui.screens.centrum_backup import EkranCentrumBackup
 from eliczydlo.gui.screens.centrum_diagnostyka import EkranCentrumDiagnostyka
@@ -94,8 +94,9 @@ from eliczydlo.gui.screens.zamkniecia import EkranZamkniecia
 from eliczydlo.gui.screens.zamkniecie_krok7 import EkranZamkniecieKrok7
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.stan_kopii import StanKopii, napis_pigulki
-from eliczydlo.gui.szkielet import NaglowekProgramu, PasekPowrotu, PasStanu
+from eliczydlo.gui.szkielet import MenuGlowne, NaglowekProgramu, PasekPowrotu, PasekZakladek, PasStanu
 from eliczydlo.podatki.momenty import czas_w_polsce
+from eliczydlo.uslugi import nawigacja
 from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny
@@ -105,511 +106,22 @@ from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import ZrzutLokalny
 
 #: Rodzaje ksiąg, które program zna — te same dwa napisy, które oddaje
-#: `Konfiguracja.rodzaj_ksiegi` (mapa `core.config.RODZAJ_KSIEGI`).
-#:
-#: Pierwsza oś nawigacji to RODZAJ KSIĘGI: ekran istnieje albo nie istnieje
-#: dlatego, że podmiot prowadzi KPiR albo księgi handlowe. Druga oś to FORMA
-#: PRAWNA (pole `formy`), i jest potrzebna tylko tam, gdzie rodzaj księgi nie
-#: wystarcza: spółka cywilna prowadzi KPiR jak JDG, ale jej PIT płacą wspólnicy.
-#: Ekrany PIT-u osoby fizycznej mają `formy=TYLKO_JDG`, ekran wspólników
-#: `formy=TYLKO_SPOLKA_CYWILNA`. Obie osie czyta ten sam filtr, `grupy_nawigacji`.
+#: `Konfiguracja.rodzaj_ksiegi`. Pozycje menu zależne od księgi i formy liczy
+#: `uslugi.nawigacja`; okno tylko buduje ekrany, które podmiot może pokazać.
 KPIR = "kpir"
 KSIEGI_HANDLOWE = "ksiegi_handlowe"
 
-#: Domyślna przynależność pozycji nawigacji — widoczna dla obu rodzajów
-# ksiąg. Większość pozycji jest właśnie taka (:
-#: „13 pozycji przechodzi bez zmian"), więc to jest DOMYŚLNIK pola
-#: `ksiegi`, a wyliczać trzeba wyłącznie wyjątki. Odwrotnie — z
-#: wymienianiem rodzaju ksiąg przy każdej pozycji — lista wyjątków
-#: utonęłaby w liście powtórzeń i nikt by jej nie przeczytał.
-OBIE_KSIEGI: tuple[str, ...] = (KPIR, KSIEGI_HANDLOWE)
-
-#: Wyłącznie KPiR — pozycja prowadzi do ekranu, którego treść jest
-#: pojęciem KPiR albo PIT-u osoby fizycznej.
-TYLKO_KPIR: tuple[str, ...] = (KPIR,)
-
-#: Wyłącznie księgi handlowe — pozycja prowadzi do ekranu ksiąg (plan
-#: kont, dziennik, obroty i salda).
-TYLKO_KSIEGI_HANDLOWE: tuple[str, ...] = (KSIEGI_HANDLOWE,)
-
-#: Formy prawne, które program zna, w kolejności z `core.config.FORMY_PRAWNE`.
-FORMY_WSZYSTKIE: tuple[str, ...] = FORMY_PRAWNE
-
-#: Wyłącznie JDG — ekran PIT-u osoby fizycznej. Spółka cywilna nie płaci tego podatku.
-TYLKO_JDG: tuple[str, ...] = ("jdg",)
-
-#: Wyłącznie spółka cywilna — ekran wspólników i ich zaliczek.
-TYLKO_SPOLKA_CYWILNA: tuple[str, ...] = ("sp_cywilna",)
-
-
-class Pozycja(NamedTuple):
-    """Liść nawigacji — pozycja prowadząca do jednego ekranu."""
-
-    etykieta: str
-    ikona: str
-    #: Klucz ekranu w `OknoGlowne.__init__`. Stały i niewidoczny, w
-    #: przeciwieństwie do etykiety.
-    klucz: str
-    #: Rodzaje ksiąg, dla których ta pozycja ISTNIEJE. Nie „jest
-    #: aktywna" i nie „jest widoczna": ekran, którego dana forma prawna
-    #: nie ma, w ogóle nie powstaje (patrz `OknoGlowne.__init__`), więc
-    #: nie ma czego wyszarzyć.
-    ksiegi: tuple[str, ...] = OBIE_KSIEGI
-    #: Formy prawne, dla których pozycja ISTNIEJE (oś druga, obok `ksiegi`).
-    #: Domyślnie wszystkie, więc pozycja bez pola jest jednakowa dla każdej formy.
-    formy: tuple[str, ...] = FORMY_WSZYSTKIE
-
-
-class Grupa(NamedTuple):
-    """Grupa nawigacji: albo sama jest ekranem (`klucz` niepusty, `dzieci`
-    puste — `Pulpit`, `Bank`), albo jest rozwijalnym nagłówkiem nad
-    liśćmi (`klucz` pusty)."""
-
-    etykieta: str
-    ikona: str
-    klucz: str
-    dzieci: tuple[Pozycja, ...] = ()
-    #: Znaczące wyłącznie dla grupy BEZLIŚCIOWEJ. Grupa z liśćmi znika
-    #: wtedy i tylko wtedy, gdy znikną wszystkie jej liście — bo to
-    #: liście są ekranami, a grupa jest napisem nad nimi.
-    ksiegi: tuple[str, ...] = OBIE_KSIEGI
-
-
-#: Nawigacja boczna — PEŁNA tablica, wszystkie formy naraz. Nawigację
-#: konkretnego okna daje `grupy_nawigacji(rodzaj_ksiegi, forma_prawna)` niżej; ta stała
-#: jest źródłem, nie tym, co widać.
-#:
-#: ## Dlaczego drzewo, a nie płaska lista
-#:
-#: Ekrany mają hierarchię („Rozliczenie — Dokumenty",
-#: „Kartoteki — Profile podatkowe", „Centrum — Backup"). Płaska lista
-#: zapisywałaby ją w jedynym miejscu, gdzie się zmieści, czyli w
-#: etykiecie. Pasek boczny rysuje ją wprost: dziewięć
-#: pozycji, część rozwijalna, `Centrum systemu` przypięte na dole —
-#: dlatego etykiety liści nie powtarzają nazwy grupy.
-#:
-#: ## Skrzynka pracy i Historia
-#:
-#: Obie wchodzą jako grupy BEZLIŚCIOWE (same są ekranem, wzorem
-#: `Pulpit` i `Bank`): Skrzynka
-#: zaraz pod Pulpitem, Historia na końcu listy górnej, nad separatorem
-#: `Centrum systemu`.
-#:
-#: Czego przy tych dwóch pozycjach NIE MA: licznika pozycji na pozycji
-#: `Skrzynka pracy`. Liczba czekających spraw zmienia się z DATĄ (część
-#: pozycji skrzynki to terminy ustawowe liczone od `date.today`), a
-#: pasek boczny jest widoczny na KAŻDYM kadrze `scripts/zrzuty_gui.py` —
-#: licznik w nawigacji uczyniłby niedeterministycznym każdy zrzut
-#: programu, także te trzynaście, które dziś deterministyczne są. Cena
-#: jest wyższa niż zysk; liczniki stoją na zakładkach samego ekranu
-#: Skrzynki, gdzie kosztują tylko jeden kadr.
-#:
-#: Kolejność liści (od góry, grupa po grupie) jest jednocześnie
-#: kolejnością stron w `QStackedWidget` — buduje je jedna pętla niżej,
-#: więc nie da się ich rozjechać.
-#:
-# ## Rodzaj księgi
-#:
-#: Dawniej ta lista była STAŁĄ, więc podmiot prowadzący księgi
-#: handlowe dostawał w nawigacji `KPiR`, `Remanenty`, `Podatki`
-#: (PIT-36L i składka zdrowotna przedsiębiorcy), `Rozliczenie roczne`,
-#: `Profile podatkowe` (formy PIT) i `Profile ubezpieczeniowe` (ZUS
-#: przedsiębiorcy) — sześć pozycji, z których żadna nie ma dla spółki
-#: sensu, a każda wyglądała na działającą funkcję programu.
-#:
-#: Pole `ksiegi` przy pozycji mówi, dla których rodzajów ksiąg ona
-#: ISTNIEJE. Nie „jest widoczna": ekran nieprzynależny formie w ogóle nie
-#: powstaje, a asercja przy budowie okna wywraca start programu, gdy
-#: nawigacja prowadzi do ekranu, którego nie zbudowano. To jest ta sama
-#: zapadka, co dla kroków Pulpitu i celów Skrzynki — i ta sama zasada, z
-#: powodu której komentarz wyżej odmówił dodania pozycji-obietnicy.
-#:
-#: Czego tu NIE ma i dlaczego:
-#:
-# * `Sprawozdanie` (bilans + RZiS) — usługa jeszcze nie istnieje. Pozycja
-#:   nawigacji przed usługą jest obietnicą funkcji, której nie ma.
-#: * treść CIT na `Wyliczeniach` i osobny ekran podatkowy spółki —
-#: Do tego czasu `Wyliczenia` zostają w nawigacji obu form,
-#:   bo tak rozstrzyga macierz („Rozliczenie miesiąca przechodzi jako
-#:   szkielet"), i pokazują treść PIT — to jest ODŁOŻONE, nie zrobione.
-_GRUPY: tuple[Grupa, ...] = (
-    Grupa("Pulpit", "pulpit", "pulpit"),
-    Grupa("Skrzynka pracy", "skrzynka", "skrzynka"),
-    Grupa(
-        "Dokumenty",
-        "dokumenty",
-        "",
-        (
-            Pozycja("Dokumenty miesiąca", "dokumenty", "dokumenty"),
-            Pozycja("Faktury sprzedaży", "wysylki", "faktury_sprzedaz"),
-            Pozycja("Faktury zakupu", "platnosci", "faktury_zakup"),
-            Pozycja("Faktura zaliczkowa i rozliczeniowa", "platnosci", "faktury_zaliczkowe"),
-            Pozycja("Korekta faktury", "platnosci", "faktury_korekty"),
-        ),
-    ),
-    Grupa("Bank", "bank", "bank"),
-    Grupa("Prognoza gotówki", "bank", "prognoza_gotowki"),
-    Grupa(
-        "Rozliczenie miesiąca",
-        "rozliczenie",
-        "",
-        (
-            Pozycja("Kontrola", "kontrola", "kontrola"),
-            Pozycja("Wyliczenia", "wyliczenia", "wyliczenia"),
-            Pozycja("Wysyłki", "wysylki", "wysylki"),
-            Pozycja("Płatności", "platnosci", "platnosci"),
-            # Podsumowanie miesiąca PO kroku 7: składa liczby z kroków
-            # 1–7 w tekst prostym językiem, więc czyta się je po ich
-            # zebraniu. Ekran jest tylko do odczytu (PDF i e-mail to jego
-            # jedyne akcje) — pieczęcią miesiąca jest krok 7 wyżej.
-            Pozycja("Podsumowanie", "rozliczenie", "podsumowanie_miesiaca", formy=TYLKO_JDG),
-            # Krok 7 procesu — OSOBNY ekran od `Księgowość > Zamknięcia`
-            # („Czego ten widok NIE
-            # robi”): tamten jest katalogiem historii zamknięć całego
-            # roku, ten jest bramą JEDNEGO miesiąca. Wcześniej siódmy
-            # chevron Pulpitu prowadził do zakładki `Zamknięcia`, bo
-            # własnego ekranu nie było.
-            Pozycja("Zamknięcie", "zamkniecie", "zamkniecie_krok7"),
-        ),
-    ),
-    Grupa(
-        "Księgowość",
-        "eliczydlo",
-        "",
-        (
-            Pozycja("KPiR", "eliczydlo", "ksiega", TYLKO_KPIR),
-            Pozycja("Środki trwałe", "bank", "srodki_trwale"),
-            # Remanent jest pojęciem KPiR: powstaje jednym zapisem razem z
-            # wpisem KPiR (`gui/screens/remanenty.py`), a korekta
-            # remanentowa liczy dochód z art. 24 ust. 2 ustawy o PIT.
-            # Macierz tej pozycji nie mierzyła — dołożył ją już
-            # po napisaniu macierzy — więc obowiązuje jej ZASADA, nie
-            # tabela: ekran przed usługą jest obietnicą funkcji, której
-            # nie ma. Inwentaryzacja spółki wchodzi z zamknięciem roku
-            # i będzie osobnym ekranem, nie tym.
-            Pozycja("Remanenty", "eliczydlo", "remanenty", TYLKO_KPIR),
-            Pozycja("Plan kont", "eliczydlo", "plan_kont", TYLKO_KSIEGI_HANDLOWE),
-            Pozycja("Dziennik", "eliczydlo", "dziennik", TYLKO_KSIEGI_HANDLOWE),
-            Pozycja(
-                "Obroty i salda",
-                "wyliczenia",
-                "obroty_salda",
-                TYLKO_KSIEGI_HANDLOWE,
-            ),
-            # Ekran nazywa się od tego, co program robi —
-            # bilans i rachunek zysków i strat — a nie „e-Sprawozdanie":
-            # tamtego, w strukturze logicznej MF, program nie wytwarza
-            # (patrz `screens.sprawozdanie`).
-            Pozycja(
-                "Sprawozdanie finansowe",
-                "eliczydlo",
-                "sprawozdanie",
-                TYLKO_KSIEGI_HANDLOWE,
-            ),
-            Pozycja(
-                "Polityka rachunkowości",
-                "eliczydlo",
-                "polityka",
-                TYLKO_KSIEGI_HANDLOWE,
-            ),
-            Pozycja("Zamknięcia", "zamkniecie", "zamkniecia"),
-        ),
-    ),
-    Grupa(
-        "Podatki i deklaracje",
-        "podatki",
-        "",
-        (
-            # Ekran zaliczki PIT-36L, składki zdrowotnej przedsiębiorcy i
-            # PIT-36L rocznego — czyli podatku dochodowego OSOBY
-            # FIZYCZNEJ. Spółka płaci CIT i dostanie własny ekran w
-            # do tego czasu nie ma w nawigacji żadnego, bo pozycja
-            # prowadząca do PIT-u byłaby gorsza niż jej brak.
-            Pozycja("Podatki", "podatki", "podatki", formy=TYLKO_JDG),
-            Pozycja("Ryczałt", "podatki", "ryczalt", formy=TYLKO_JDG),
-            # Podatek dochodowy od osób prawnych — odpowiednik pozycji
-            # „Podatki" powyżej, tylko dla spółki.
-            Pozycja("Podatek CIT", "podatki", "cit", TYLKO_KSIEGI_HANDLOWE),
-            Pozycja("Estoński CIT", "podatki", "estonski", TYLKO_KSIEGI_HANDLOWE),
-            Pozycja("JPK_KR_PD", "podatki", "jpk_kr_pd", TYLKO_KSIEGI_HANDLOWE),
-            # Podatki lokalne i PCC płacą JDG i spółka cywilna (obie prowadzą KPiR), bo spółka
-            # nieposiadająca osobowości prawnej jest ich podatnikiem. Spółka z o.o. ich jeszcze nie ma.
-            Pozycja("Podatki lokalne", "podatki", "podatki_lokalne", TYLKO_KPIR),
-            Pozycja("Czynności cywilnoprawne (PCC)", "podatki", "czynnosci_cywilnoprawne", TYLKO_KPIR),
-            Pozycja("VAT i JPK", "wyliczenia", "vat_jpk"),
-            # Rezerwa przy wpłatach i zestawienie „należne a wpłacone"
-            # — dla OBU form prawnych: JDG liczy PIT i składkę, spółka
-            # CIT; VAT wspólny.
-            Pozycja("Ile odłożyć", "podatki", "ile_odlozyc"),
-            Pozycja("VAT-UE", "wyliczenia", "vat_ue"),
-            Pozycja("Zwolnienie SME", "wyliczenia", "sme"),
-            Pozycja("OSS", "wyliczenia", "oss"),
-            Pozycja(
-                "Rozliczenie roczne",
-                "kalendarz",
-                "rozliczenie_roczne",
-                formy=TYLKO_JDG,
-            ),
-            # Informacje od płatnika (PIT-11, PIT-11A, PIT-40A) i danina
-            # solidarnościowa liczona z nich razem z działalnością: obie
-            # czytają ten sam składnik skali, więc są na jednym ekranie.
-            Pozycja(
-                "PIT-11 i danina",
-                "podatki",
-                "pit11_danina",
-                formy=TYLKO_JDG,
-            ),
-        ),
-    ),
-    Grupa(
-        "Kartoteki",
-        "kartoteki",
-        "",
-        (
-            Pozycja("Kontrahenci", "kartoteki", "kontrahenci"),
-            Pozycja("Korespondencja z urzędem", "kartoteki", "korespondencja_urzedu"),
-            Pozycja("Rachunki bankowe", "bank", "rachunki_bankowe"),
-            # Wspólnicy i ich zaliczki PIT: ekran tylko dla spółki cywilnej. JDG i spółka z o.o. go nie widzą.
-            Pozycja("Wspólnicy spółki cywilnej", "kartoteki", "wspolnicy_spolki", formy=TYLKO_SPOLKA_CYWILNA),
-            # Formy opodatkowania PIT (skala, liniowy, ryczałt) i ZUS
-            # przedsiębiorcy — obie kartoteki opisują OSOBĘ prowadzącą
-            # działalność, nie podmiot. Spółka nie ma czego w nich wpisać.
-            Pozycja(
-                "Profile podatkowe", "podatki", "profile_podatkowe", formy=TYLKO_JDG
-            ),
-            # Kontrole i postępowania dotyczą każdej formy (art. 81b Ordynacji), więc nie są na ekranie profili (JDG).
-            Pozycja("Postępowania podatkowe", "podatki", "postepowania_podatkowe"),
-            Pozycja(
-                "Profile ubezpieczeniowe",
-                "kartoteki",
-                "profile_ubezpieczeniowe",
-                formy=TYLKO_JDG,
-            ),
-            Pozycja("Osoby i umowy", "kartoteki", "kartoteka_placowa"),
-            Pozycja("Import historii", "historia", "import_historii"),
-        ),
-    ),
-    Grupa(
-        "Płace",
-        "wyliczenia",
-        "",
-        (
-            Pozycja("Lista płac", "wyliczenia", "lista_plac"),
-            # Tor obu ksiąg: spółka też składa DRA i RCA za miesiąc z osobami zgłoszonymi.
-            # Na Podatkach (tor KPiR) zostaje panel JDG; ten ekran go nie zawęża.
-            Pozycja("DRA i RCA płatnika", "wyliczenia", "dra_rca_platnika"),
-            Pozycja("PIT-4R i PIT-11", "wyliczenia", "deklaracje_place"),
-        ),
-    ),
-    Grupa("Historia", "historia", "historia"),
-)
-
-#: `PozycjaSkrzynki.cel_nawigacji` (ETYKIETA z warstwy usług) -> klucz
-#: ekranu w `_GRUPY`. Tłumaczenie jest TUTAJ, bo klucze ekranów zna
-#: wyłącznie to okno: `uslugi.skrzynka` nazywa cel tak, jak nazywa go
-#: `rozliczenie.Problem.cel_nawigacji` od dawna („Dokumenty", „Wysyłki"),
-#: i nie ma prawa wiedzieć, że strona nazywa się `faktury_zakup`.
-#:
-#: Asercja przy budowie okna pilnuje tylko tego, że klucze istnieją. Że każda
-#: etykieta, którą wpisują usługi, ma tu wpis, pilnuje
-#: `test_etykiety_celow_z_uslug_maja_klucz` (test_gui_smoke). Brakujący wpis daje
-#: przycisk „Przejdź do ekranu: …”, który po kliknięciu nic nie robi.
-#:
-#: Etykiety „Dziennik” i „Księgi” wychodzą tylko z problemów ksiąg handlowych
-#: (`rozliczenie._problemy_ksiag`), więc żyją we wpisach dla tej formy. „Księgi”
-#: to „Otwórz okres” i „Pokaż obroty”; ekran „Obroty i salda” pokazuje brak okresu
-#: i obroty. „Księgi rachunkowe” (przekształcenie, otwarcie okresu) prowadzi na
-#: „Zamknięcia”, gdzie stoi przycisk „Otwórz okres”.
-#:
-#: Dwa wpisy wymagają zdania osobno:
-#:
-#: * `Ustawienia firmy` -> `centrum_ustawienia_firmy`, a nie
-#:   `ustawienia`: brak pola w `config.toml` (jedyne źródło tego celu)
-#:   naprawia się na ekranie danych firmy, nie na ekranie roku
-#:   podatkowego i środowiska KSeF.
-#: * `Centrum systemu` -> `centrum_diagnostyka`: cel przychodzi wyłącznie
-#:   z pozycji o milczącym automacie pobierania KSeF, a stan automatu
-#:   pokazuje właśnie Diagnostyka (`uslugi.diagnostyka.StanSystemu
-#:   .automat_blad`). Grupa `Centrum systemu` sama ekranem nie jest, więc
-#:   „gdziekolwiek w Centrum" nie jest tu możliwą odpowiedzią.
-#:
-# ## Rodzaj księgi 
-#:
-#: Dwa cele prowadzą do ekranów, których podmiot na księgach handlowych
-#: nie ma, więc słownik przestał być jeden. `Rozliczenie roczne` znika
-#: całkowicie — źródło, które ten cel wystawia (`uslugi.skrzynka
-#: ._pozycje_roczne`), liczy rozliczenie PIT osoby fizycznej, a na
-#: spółce degraduje się jawnie do pasa z powodem nad tabelą Skrzynki.
-#: `Podatki i deklaracje` (terminy skarbowe z terminarza — te SĄ wspólne
-#: dla obu form) przesuwa się na `VAT i JPK`, bo to ekran VAT, który spółka ma;
-#: pozycje CIT idą na `Podatek CIT`, a przycisk „Przejdź do ekranu”, który po
-#: naciśnięciu nic nie robi, jest dokładnie tym defektem, przed którym
-#: broni asercja niżej.
-_CELE_SKRZYNKI: dict[str, str] = {
-    "Bank": "bank",
-    "Centrum systemu": "centrum_diagnostyka",
-    "Dokumenty": "dokumenty",
-    "DRA i RCA płatnika": "podatki",
-    "Korespondencja z urzędem": "korespondencja_urzedu",
-    "Rachunki bankowe": "rachunki_bankowe",
-    "Faktury sprzedaży": "faktury_sprzedaz",
-    "Faktury zakupu": "faktury_zakup",
-    "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
-    "Historia": "historia",
-    "Kartoteka płacowa": "kartoteka_placowa",
-    "Osoby i umowy": "kartoteka_placowa",
-    "Wypłaty wspólników i z umów": "deklaracje_place",
-    "Podatki i deklaracje": "podatki",
-    "Podatki lokalne": "podatki_lokalne",
-    "Profile podatkowe": "profile_podatkowe",
-    "Rozliczenie miesiąca": "zamkniecie_krok7",
-    "VAT i JPK": "vat_jpk",
-    "Rozliczenie roczne": "rozliczenie_roczne",
-    "Księgi rachunkowe": "zamkniecia",
-    "Środki trwałe": "srodki_trwale",
-    "Ustawienia firmy": "centrum_ustawienia_firmy",
-    "Wysyłki": "wysylki",
-    "Wypłaty wspólników i z umów": "deklaracje_place",
-    "Zamknięcia": "zamkniecia",
-}
-
-#: Nadpisania `_CELE_SKRZYNKI` dla ksiąg handlowych. `None` znaczy „ten
-#: cel dla tej formy nie prowadzi nigdzie" — wiersz Skrzynki zostaje
-#: (jest prawdziwy), ale bez przycisku nawigacji, bo `EkranSkrzynka`
-#: wyłącza go przy pustym `cel_nawigacji`.
-_CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
-    "Podatki i deklaracje": "vat_jpk",
-    "Rozliczenie roczne": None,
-    "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
-    "Dziennik": "dziennik",
-    "Księgi": "obroty_salda",
-    "Podatek CIT": "cit",
-    "DRA i RCA płatnika": "dra_rca_platnika",
-    "Podatki lokalne": None,
-    "Profile podatkowe": None,
-}
-
-#: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`
-#: zostaje, ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG. DRA i RCA płatnika
-#: spółka ma na Płacach (`dra_rca_platnika`), a panel na Podatkach zostaje dla JDG.
-_CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
-    "Podatki i deklaracje": "vat_jpk",
-    "Rozliczenie roczne": None,
-    "DRA i RCA płatnika": "dra_rca_platnika",
-    "Profile podatkowe": None,
-}
-
-
-def cele_skrzynki(rodzaj_ksiegi: str, forma_prawna: str) -> dict[str, str]:
-    """`PozycjaSkrzynki.cel_nawigacji` -> klucz ekranu, dla podmiotu o wskazanej formie prawnej.
-
-    Rodzaj księgi wybiera nadpisania dla ksiąg handlowych, forma wybiera nadpisania dla
-    spółki cywilnej (ta prowadzi KPiR, ale PIT-owe ekrany nie są jej)."""
-    if forma_prawna == uslugi_spolka.FORMA_SPOLKI_CYWILNEJ:
-        nadpisania: dict[str, str | None] = _CELE_SKRZYNKI_SPOLKA_CYWILNA
-    elif rodzaj_ksiegi == KSIEGI_HANDLOWE:
-        nadpisania = _CELE_SKRZYNKI_KSIEGI_HANDLOWE
-    else:
-        nadpisania = {}
-    cele = dict(_CELE_SKRZYNKI)
-    for etykieta, klucz in nadpisania.items():
-        if klucz is None:
-            cele.pop(etykieta, None)
-        else:
-            cele[etykieta] = klucz
-    return cele
-
-#: Przypięte na dole paska bocznego, za separatorem — tak jak na każdej
-#: makiecie. `Ustawienia` (rok podatkowy, środowisko KSeF) trafiają tu, bo
-#: to jest ustawienie SYSTEMU, nie dane księgowe; na płaskiej liście stały
-#: dotąd między kartotekami a Centrum, bez żadnego powodu poza kolejnością
-#: dopisywania.
-_GRUPY_DOLNE: tuple[Grupa, ...] = (
-    Grupa(
-        "Centrum systemu",
-        "centrum",
-        "",
-        (
-            Pozycja("Podmioty", "kartoteki", "centrum_podmioty"),
-            Pozycja("Ustawienia firmy", "centrum", "centrum_ustawienia_firmy"),
-            Pozycja("Backup", "zamkniecie", "centrum_backup"),
-            Pozycja("Diagnostyka", "kontrola", "centrum_diagnostyka"),
-            Pozycja("Ustawienia", "centrum", "ustawienia"),
-        ),
-    ),
-)
-
-
-def grupy_nawigacji(
-    rodzaj_ksiegi: str, forma_prawna: str, grupy: tuple[Grupa, ...] | None = None
-) -> tuple[Grupa, ...]:
-    """Nawigacja podmiotu o wskazanym rodzaju księgi i formie prawnej — czyli to,
-    czym `_GRUPY` przestało być: stałą.
-
-    Pozycja zostaje, gdy jej `ksiegi` obejmują rodzaj księgi ORAZ jej `formy` obejmują
-    formę prawną. Grupa BEZLIŚCIOWA (sama jest ekranem) odpada, gdy jej `ksiegi` nie
-    obejmują tego rodzaju. Grupa Z LIŚCIAMI odpada wtedy i tylko wtedy, gdy
-    odpadły wszystkie jej liście — nagłówek bez ani jednego ekranu pod
-    spodem byłby pozycją prowadzącą donikąd, czyli dokładnie tym, czego
-    ten plik od początku odmawia.
-
-    Funkcja jest czysta i publiczna, żeby test mógł zapytać o nawigację
-    każdej formy bez budowania okna."""
-    wynik: list[Grupa] = []
-    for grupa in _GRUPY if grupy is None else grupy:
-        if rodzaj_ksiegi not in grupa.ksiegi:
-            continue
-        dzieci = tuple(
-            pozycja
-            for pozycja in grupa.dzieci
-            if rodzaj_ksiegi in pozycja.ksiegi and forma_prawna in pozycja.formy
-        )
-        if not grupa.klucz and not dzieci:
-            continue
-        wynik.append(grupa._replace(dzieci=dzieci))
-    return tuple(wynik)
-
-
-def klucze_ekranow(grupy: tuple[Grupa, ...]) -> tuple[str, ...]:
-    """Klucze ekranów w kolejności nawigacji — grupa-ekran przed swoimi
-    liśćmi, tak jak układa je `OknoGlowne._rozloz`."""
-    klucze: list[str] = []
-    for grupa in grupy:
-        if grupa.klucz:
-            klucze.append(grupa.klucz)
-        klucze.extend(pozycja.klucz for pozycja in grupa.dzieci)
-    return tuple(klucze)
-
-#: Klucz pozycji menu pod awatarem, która NIE prowadzi do ekranu. Musi
-#: być rozłączny z kluczami ekranów w `_GRUPY` — pilnuje tego asercja przy
-#: budowie okna (ta sama, która sprawdza pozostałe pozycje menu).
+#: Klucz pozycji menu programu, która NIE prowadzi do ekranu: otwiera okno
+#: „O programie”. Rozłączny z kluczami ekranów z `uslugi.nawigacja.MENU`.
 _KLUCZ_O_PROGRAMIE = "o_programie"
 
-#: Druga pozycja menu pod awatarem, która NIE prowadzi do ekranu:
-#: sprawdzenie GitHub Releases o nową wersję. Rozłączny z kluczami
-#: ekranów, jak `_KLUCZ_O_PROGRAMIE`; pilnuje tego asercja przy budowie
-#: okna.
+#: Druga pozycja menu programu bez ekranu: sprawdzenie GitHub Releases o nową wersję.
 _KLUCZ_AKTUALIZACJA = "sprawdz_aktualizacje"
-
-#: Menu pod awatarem. `None` znaczy
-#: separator.
-#:
-#: Trzy pozycje, wszystkie prowadzące do czegoś, co ISTNIEJE: dwie do
-#: ekranów wpiętych w nawigację, trzecia do okna z faktami o programie.
-#: Czego tu nie ma — `Wyloguj`, `Zmień użytkownika`, `Mój profil` — i
-#: dlaczego, mówi docstring `powloka.MenuUzytkownika`: program nie ma
-#: kont, więc te pozycje nie miałyby czego zrobić.
-_MENU_UZYTKOWNIKA: tuple[tuple[str, str] | None, ...] = (
-    ("ustawienia", "Ustawienia"),
-    ("centrum_diagnostyka", "Diagnostyka"),
-    None,
-    (_KLUCZ_O_PROGRAMIE, "O programie…"),
-    (_KLUCZ_AKTUALIZACJA, "Sprawdź nową wersję…"),
-)
 
 #: Id poleceń wysyłanych do `WatekBazy` — routing wyniku w
 #: `_wynik_gotowy`/`_blad`.
 _POL_PULPIT = "pulpit"
+_POL_MENU = "menu_podmiotu"
 _POL_KSIEGA = "ksiega"
 _POL_EKSPORT = "eksport_ksiega"
 _POL_PRZYCHOD = "przychod_ksiega"
@@ -623,22 +135,6 @@ _POL_AKTUALIZACJA_KOPIA = "aktualizacja_kopia"
 #: własne id, bo jego skutek na ekranie jest inny niż ręcznego: pasek
 #: statusu zamiast okna komunikatu.
 _POL_AKTUALIZACJA_START = "aktualizacja_przy_starcie"
-
-
-def _osoba_z_konfiguracji(cfg: Konfiguracja, zapasowo: str) -> str:
-    """Kogo pokazuje awatar: imię i nazwisko podatnika z `config.toml`.
-
-    Zapasowo nazwa firmy — nie pusty napis. Przy jednoosobowej
-    działalności firma i człowiek to i tak ta sama osoba, więc inicjały z
-    nazwy firmy są przybliżeniem, a nie zmyśleniem; brak sekcji
-    `podatnik` w konfiguracji nie ma prawa zostawić w pasku pustego
-    kółka."""
-    podatnik = cfg.dane_surowe.get("podatnik", {})
-    czlony = [
-        str(podatnik.get(pole, "")).strip() for pole in ("imie", "nazwisko")
-    ]
-    osoba = " ".join(czlon for czlon in czlony if czlon)
-    return osoba or zapasowo
 
 
 #: Opis środowiska testowego na pasie stanu.
@@ -850,10 +346,10 @@ class OknoGlowne(QMainWindow):
             "dokumenty": self._ekran_dokumenty,
             "bank": self._ekran_bank,
             "prognoza_gotowki": self._ekran_prognoza_gotowki,
-            "kontrola": self._ekran_kontrola_miesiaca,
-            "wyliczenia": self._ekran_wyliczenia_miesiaca,
-            "wysylki": self._ekran_wysylki_miesiaca,
-            "platnosci": self._ekran_platnosci_miesiaca,
+            "kontrola_miesiaca": self._ekran_kontrola_miesiaca,
+            "wyliczenia_miesiaca": self._ekran_wyliczenia_miesiaca,
+            "wysylki_miesiaca": self._ekran_wysylki_miesiaca,
+            "platnosci_miesiaca": self._ekran_platnosci_miesiaca,
             "podsumowanie_miesiaca": self._ekran_podsumowanie_miesiaca,
             "zamkniecie_krok7": self._ekran_zamkniecie_krok7,
             "remanenty": self._ekran_remanenty,
@@ -889,11 +385,11 @@ class OknoGlowne(QMainWindow):
             "centrum_diagnostyka": self._ekran_centrum_diagnostyka,
             "skrzynka": self._ekran_skrzynka,
             "historia": self._ekran_historia,
-            "plan_kont": self._ekran_plan_kont,
-            "dziennik": self._ekran_dziennik,
-            "obroty_salda": self._ekran_obroty_salda,
+            "ksiegi_plan_kont": self._ekran_plan_kont,
+            "ksiegi_dziennik": self._ekran_dziennik,
+            "ksiegi_obroty_salda": self._ekran_obroty_salda,
             "sprawozdanie": self._ekran_sprawozdanie,
-            "polityka": self._ekran_polityka,
+            "ksiegi_polityka": self._ekran_polityka,
             "cit": self._ekran_cit,
             "estonski": self._ekran_estonski,
             "jpk_kr_pd": self._ekran_jpk_kr_pd,
@@ -907,70 +403,33 @@ class OknoGlowne(QMainWindow):
             if widget is not None
         }
 
-        #: klucz ekranu -> numer strony w stosie, czyli zarazem numer
-        #: liścia w nawigacji (jedna pętla buduje oba, patrz `_rozloz`).
-        #: Potrzebny, bo pasek procesu na Pulpicie prowadzi do ekranów po
-        #: KLUCZU — ekran nie ma prawa wiedzieć, którym numerem jest
-        #: „Kontrola", bo numer zmienia się przy każdej zmianie nawigacji,
-        #: a klucz nie.
+        #: Klucz ekranu -> numer strony w stosie. Pasek procesu na Pulpicie i
+        #: cele Skrzynki prowadzą po KLUCZU ekranu (`uslugi.nawigacja`), a numer
+        #: zna tylko stos.
         self._numer_ekranu: dict[str, int] = {}
-
-        def _rozloz(
-            grupy: tuple[Grupa, ...],
-        ) -> list[tuple[str, str, list[tuple[str, str]]]]:
-            """Rozkłada strukturę nawigacji na dwie rzeczy naraz: opis dla
-            paska bocznego (etykiety i ikony) ORAZ strony stosu ekranów, w
-            tej samej kolejności. Jedna pętla, żeby numer liścia w pasku i
-            indeks strony w stosie nie mogły się rozjechać."""
-            opis: list[tuple[str, str, list[tuple[str, str]]]] = []
-            for grupa in grupy:
-                dzieci_opis: list[tuple[str, str]] = []
-                if grupa.klucz:
-                    self._numer_ekranu[grupa.klucz] = self._stos_ekranow.count()
-                    self._stos_ekranow.addWidget(ekrany[grupa.klucz])
-                for pozycja in grupa.dzieci:
-                    dzieci_opis.append((pozycja.etykieta, pozycja.ikona))
-                    self._numer_ekranu[pozycja.klucz] = self._stos_ekranow.count()
-                    self._stos_ekranow.addWidget(ekrany[pozycja.klucz])
-                opis.append((grupa.etykieta, grupa.ikona, dzieci_opis))
-            return opis
+        for klucz, widget in ekrany.items():
+            self._numer_ekranu[klucz] = self._stos_ekranow.count()
+            self._stos_ekranow.addWidget(widget)
 
         self._rozeslij_okres()
-        grupy_gorne = grupy_nawigacji(self._rodzaj_ksiegi, forma_prawna)
-        grupy_dolne = grupy_nawigacji(self._rodzaj_ksiegi, forma_prawna, _GRUPY_DOLNE)
 
-        # ZAPADKA wprost: „pozycja nawigacji dla ekranu
-        # nieistniejącego w danej formie prawnej ma wywalać test, nie
-        # prowadzić do zaślepki". Sprawdzana PRZED `_rozloz`, bo tam
-        # rozjazd dałby `KeyError` bez zdania o tym, czego brakuje i
-        # dlaczego — a to jest różnica między awarią, którą da się
-        # przeczytać, a śladem stosu.
-        klucze_nawigacji = klucze_ekranow(grupy_gorne + grupy_dolne)
-        bez_widgetu = sorted(k for k in klucze_nawigacji if k not in ekrany)
+        # Ekran, który podmiot może pokazać, ma być zbudowany, a zbudowany ma być w menu tego podmiotu.
+        ekrany_w_menu = {
+            zakladka.ekran
+            for pozycja in nawigacja.MENU
+            for zakladka in pozycja.zakladki
+            if nawigacja.dostepny(zakladka.tor, cfg)
+        }
+        bez_widgetu = sorted(ekrany_w_menu - set(ekrany))
         assert not bez_widgetu, (
-            f"nawigacja podmiotu na księgach {self._rodzaj_ksiegi!r} i formie {forma_prawna!r} prowadzi do "
-            f"ekranów, których to okno nie zbudowało: {bez_widgetu} — porównaj "
-            "pola `ksiegi` i `formy` w `_GRUPY` z warunkami budowy ekranów wyżej"
+            f"menu podmiotu na księgach {self._rodzaj_ksiegi!r} i formie {forma_prawna!r} prowadzi do "
+            f"ekranów, których to okno nie zbudowało: {bez_widgetu} — porównaj tor zakładek w "
+            "`uslugi.nawigacja.MENU` z warunkami budowy ekranów wyżej"
         )
-        # I w drugą stronę: ekran zbudowany, ale nieosiągalny z nawigacji,
-        # jest kodem, który tylko wygląda na działający.
-        bez_pozycji = sorted(set(ekrany) - set(klucze_nawigacji))
+        bez_pozycji = sorted(set(ekrany) - ekrany_w_menu)
         assert not bez_pozycji, (
-            f"okno zbudowało ekrany spoza nawigacji podmiotu na księgach "
+            "okno zbudowało ekrany spoza menu podmiotu na księgach "
             f"{self._rodzaj_ksiegi!r}: {bez_pozycji} — nie da się do nich wejść"
-        )
-
-        opis_gorny = _rozloz(grupy_gorne)
-        opis_dolny = _rozloz(grupy_dolne)
-
-        liczba_ekranow = sum(
-            max(1, len(grupa.dzieci)) for grupa in grupy_gorne + grupy_dolne
-        )
-        assert self._stos_ekranow.count() == liczba_ekranow == len(ekrany), (
-            "rozjazd nawigacji ze stosem ekranów: "
-            f"{self._stos_ekranow.count()} stron, {liczba_ekranow} liści, "
-            f"{len(ekrany)} zbudowanych ekranów — każdy ekran ma być w "
-            "nawigacji dokładnie raz"
         )
         # Siedem kroków paska procesu na Pulpicie to siedem TYCH SAMYCH
         # ekranów. Sprawdzone tutaj, przy budowie okna, a nie przy
@@ -979,63 +438,52 @@ class OknoGlowne(QMainWindow):
         brakujace = [k for _, k, _, _ in KROKI_PULPITU if k not in self._numer_ekranu]
         assert not brakujace, (
             f"kroki procesu na Pulpicie prowadzą do nieistniejących ekranów: "
-            f"{brakujace} — porównaj `screens.pulpit.KROKI` z `_GRUPY`"
+            f"{brakujace} — porównaj `screens.pulpit.KROKI` z `uslugi.nawigacja.MENU`"
         )
-        # Ta sama zapadka dla celów nawigacji ze Skrzynki pracy — patrz
-        # `_CELE_SKRZYNKI`. Sprawdzana przy BUDOWIE okna, nie przy
-        # kliknięciu: literówka w kluczu daje inaczej przycisk, który po
-        # naciśnięciu nie robi nic, i nikt się o tym nie dowie.
-        self._cele_skrzynki = cele_skrzynki(self._rodzaj_ksiegi, forma_prawna)
-        self._ekran_skrzynka.ustaw_cele_otwieralne(frozenset(self._cele_skrzynki))
-        cele_bez_ekranu = sorted(
-            klucz
-            for klucz in self._cele_skrzynki.values()
-            if klucz not in self._numer_ekranu
-        )
+        # Cele Skrzynki pracy: etykieta z usług -> ekran dla formy podmiotu. Ekran spoza okna to błąd budowy,
+        # a nie przycisk, który po kliknięciu nic nie robi.
+        etykiety_celow = set(nawigacja.CELE) | set(nawigacja.CELE_KSIEGI_HANDLOWE) | set(nawigacja.CELE_SPOLKA_CYWILNA)
+        cele_skrzynki: dict[str, str] = {}
+        for etykieta in sorted(etykiety_celow):
+            ekran_celu = nawigacja.ekran_celu(cfg, etykieta)
+            if ekran_celu is not None:
+                cele_skrzynki[etykieta] = ekran_celu
+        self._cele_skrzynki = cele_skrzynki
+        self._ekran_skrzynka.ustaw_cele_otwieralne(frozenset(cele_skrzynki))
+        cele_bez_ekranu = sorted(ekran_celu for ekran_celu in cele_skrzynki.values() if ekran_celu not in self._numer_ekranu)
         assert not cele_bez_ekranu, (
             "Skrzynka pracy odsyła do nieistniejących ekranów: "
             f"{cele_bez_ekranu} (księgi: {self._rodzaj_ksiegi!r}) — porównaj "
-            "`cele_skrzynki` z `grupy_nawigacji`"
+            "`uslugi.nawigacja.CELE` z `uslugi.nawigacja.MENU`"
         )
 
-        # Menu pod awatarem. Wpięte TUTAJ, a nie
-        # przy budowie nagłówka, bo dopiero teraz istnieje `_numer_ekranu`
-        # — a bez niego asercja niżej nie miałaby czego sprawdzić.
-        self._naglowek.ustaw_osobe(_osoba_z_konfiguracji(cfg, self._nazwa_firmy))
-        self._naglowek.menu_uzytkownika.ustaw_pozycje(_MENU_UZYTKOWNIKA)
-        self._naglowek.menu_uzytkownika.pozycja_wybrana.connect(
-            self._wybrano_w_menu_uzytkownika
+        # Menu programu pod nazwą firmy: pozycje, które nie prowadzą do ekranu.
+        self._naglowek.menu_firmy.ustaw_pozycje(
+            ((_KLUCZ_O_PROGRAMIE, "O programie…"), (_KLUCZ_AKTUALIZACJA, "Sprawdź nową wersję…"))
         )
-        # Ta sama zapadka, co przy krokach procesu na Pulpicie: pozycja
-        # menu prowadząca do nieistniejącego ekranu ma wywrócić budowę
-        # okna, a nie po cichu nic nie robić po kliknięciu.
-        bez_ekranu = [
-            klucz
-            for klucz in self._naglowek.menu_uzytkownika.klucze()
-            if (
-                klucz not in (_KLUCZ_O_PROGRAMIE, _KLUCZ_AKTUALIZACJA)
-                and klucz not in self._numer_ekranu
-            )
-        ]
-        assert not bez_ekranu, (
-            f"menu pod awatarem prowadzi do nieistniejących ekranów: {bez_ekranu} — "
-            "porównaj `_MENU_UZYTKOWNIKA` z `_GRUPY`"
-        )
+        self._naglowek.menu_firmy.pozycja_wybrana.connect(self._wybrano_w_menu_firmy)
 
-        self._nawigacja = NawigacjaBoczna(opis_gorny, opis_dolny)
-        self._nawigacja.currentRowChanged.connect(self._przelacz_ekran_nawigacji)
-        self._nawigacja.setCurrentRow(0)
+        self._menu: tuple[nawigacja.PozycjaMenu, ...] = ()
+        self._biezacy_ekran = ""
+        self._nawigacja = MenuGlowne()
+        self._nawigacja.pozycja_wybrana.connect(self._wybrano_pozycje)
+        self._pasek_zakladek = PasekZakladek()
+        self._pasek_zakladek.zakladka_wybrana.connect(self._pokaz_ekran)
 
-        # `QHBoxLayout` zamiast `QSplitter`: pasek boczny ma
-        # STAŁĄ szerokość (`styl.SZEROKOSC_NAWIGACJI`),
-        # a nie krawędź do przeciągania. Splitter dawał się zresztą
-        # zwinąć do zera i zostawiał okno bez nawigacji.
+        # `QHBoxLayout` zamiast `QSplitter`: menu ma STAŁĄ szerokość (`styl.SZEROKOSC_MENU`),
+        # a nie krawędź do przeciągania. Splitter dawał się zwinąć do zera i zostawiał okno bez menu.
         srodek = QWidget()
         uklad_srodka = QHBoxLayout(srodek)
         uklad_srodka.setContentsMargins(0, 0, 0, 0)
         uklad_srodka.setSpacing(0)
         uklad_srodka.addWidget(self._nawigacja)
-        uklad_srodka.addWidget(self._stos_ekranow, 1)
+        strona = QWidget()
+        uklad_strony = QVBoxLayout(strona)
+        uklad_strony.setContentsMargins(0, 0, 0, 0)
+        uklad_strony.setSpacing(0)
+        uklad_strony.addWidget(self._pasek_zakladek)
+        uklad_strony.addWidget(self._stos_ekranow, 1)
+        uklad_srodka.addWidget(strona, 1)
 
         centralny = QWidget()
         uklad = QVBoxLayout(centralny)
@@ -1046,6 +494,7 @@ class OknoGlowne(QMainWindow):
         uklad.addWidget(self._pasek_powrotu)
         uklad.addWidget(srodek, 1)
         self.setCentralWidget(centralny)
+        self._pokaz_ekran("pulpit")
 
 
         self._ekran_pulpit.krok_wybrany.connect(self._pokaz_ekran)
@@ -1080,6 +529,7 @@ class OknoGlowne(QMainWindow):
             self._zegar_kopii.start(60_000)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_PULPIT, self._blad)
+        router.zarejestruj(_POL_MENU, self._blad)
         router.zarejestruj(_POL_KSIEGA, self._blad)
         router.zarejestruj(_POL_EKSPORT, self._blad)
         router.zarejestruj(_POL_PRZYCHOD, self._blad)
@@ -1095,6 +545,8 @@ class OknoGlowne(QMainWindow):
         # zarejestrowanego właściciela (patrz `router_bledow.py`,
         # `gui/README.md`).
         router.ustaw_domyslnego(self._blad)
+        # Menu pochodzi z wątku, nie z bazy okna: pierwszy odczyt wybiera ekran startowy.
+        self._odswiez_menu()
 
         #: okno ma OSTATNIE słowo w sprawie tego,
         # czyją powłoką wątek stempluje koperty — stąd to wywołanie stoi
@@ -1132,12 +584,10 @@ class OknoGlowne(QMainWindow):
 
     # --- pobieranie danych (wątek roboczy) ---
 
-    def _przelacz_ekran_nawigacji(self, indeks: int) -> None:
+    def _wejscie_na_ekran(self, ekran: Any) -> None:
         # Zwolnienie SME, korespondencja i kartoteka płacowa czytają dane wprost z bazy. Zapis w innym ekranie
         # (np. faktura SME) albo w innym kliencie (kopia z serwera) zmienia ich listy, więc przy wejściu czytają
         # je od nowa, a nie z chwili budowy okna. Umowy kartoteki idą też do panelu ZUS na tym samym ekranie.
-        self._stos_ekranow.setCurrentIndex(indeks)
-        ekran = self._stos_ekranow.widget(indeks)
         if ekran in self._do_odswiezenia:
             # Oznaczony ekran czyta przy wejściu raz, przez `_doczytaj`; drugi odczyt niżej dublowałby zapytanie.
             self._doczytaj(ekran)
@@ -1317,39 +767,55 @@ class OknoGlowne(QMainWindow):
         QMessageBox.information(self, "Dane firmy", komunikat)
 
     def _pokaz_ekran(self, klucz: str) -> None:
-        """Przełącza na ekran o danym KLUCZU — dla pasków i kart, które
-        prowadzą gdzie indziej (dziś: siedem kroków procesu na Pulpicie).
+        """Pokazuje ekran o KLUCZU ekranu (`uslugi.nawigacja`): stos, zakładkę i pozycję menu.
 
-        Nieznany klucz jest cichy, i to jest decyzja, nie niedopatrzenie:
-        krok prowadzący do ekranu, którego nie ma, ma nie zrobić nic, a
-        nie wywrócić okno. Rozjazd między `screens.pulpit.KROKI` a
-        `_GRUPY` łapie asercja przy budowie nawigacji, czyli na starcie
-        programu i w każdym teście, który buduje okno — a nie dopiero
-        wtedy, gdy właściciel kliknie."""
+        Wejście na ekran czyta dane tylko tego ekranu. Nieznany klucz jest cichy, bo pasek procesu
+        i cele Skrzynki wołają tu z danych, a rozjazd tabeli łapie asercja przy budowie okna."""
         numer = self._numer_ekranu.get(klucz)
-        if numer is not None:
-            self._nawigacja.setCurrentRow(numer)
+        if numer is None:
+            return
+        self._stos_ekranow.setCurrentIndex(numer)
+        self._biezacy_ekran = klucz
+        self._wejscie_na_ekran(self._stos_ekranow.widget(numer))
+        self._zaznacz_w_menu(klucz)
+
+    def _wybrano_pozycje(self, klucz_pozycji: str) -> None:
+        """Klik w pozycję menu otwiera jej pierwszą zakładkę."""
+        for pozycja in self._menu:
+            if pozycja.klucz == klucz_pozycji and pozycja.zakladki:
+                self._pokaz_ekran(pozycja.zakladki[0].ekran)
+                return
+
+    def _zaznacz_w_menu(self, klucz_ekranu: str) -> None:
+        """Ustawia pozycję i zakładkę menu na ekran, który właśnie widać. Ekranu spoza menu nie zaznacza."""
+        for pozycja in self._menu:
+            for zakladka in pozycja.zakladki:
+                if zakladka.ekran == klucz_ekranu:
+                    self._nawigacja.zaznacz(pozycja.klucz)
+                    self._pasek_zakladek.ustaw(pozycja.zakladki)
+                    self._pasek_zakladek.zaznacz(zakladka.klucz)
+                    return
+        self._nawigacja.zaznacz("")
+        self._pasek_zakladek.ustaw(())
+
+    def _odswiez_menu(self) -> None:
+        """Menu podmiotu w miesiącu nagłówka czyta wątek (`polecenia.pobierz_menu`), okno go nie liczy."""
+        self.kontekst_powloki.wyslij(self._watek, _POL_MENU, polecenia.pobierz_menu, self._okres)
 
     def _pokaz_ekran_z_skrzynki(self, cel: str) -> None:
         """Wiersz Skrzynki pracy prowadzi do ekranu naprawy.
 
-        Ładunkiem sygnału jest ETYKIETA celu z warstwy usług, nie klucz
-        ekranu — tłumaczy ją `_CELE_SKRZYNKI`. Nieznana etykieta jest
-        cicha z tego samego powodu, dla którego cichy jest nieznany klucz
-        w `_pokaz_ekran`: zapadka na rozjazd stoi przy budowie okna, a nie
-        pod palcem właściciela."""
+        Ładunkiem sygnału jest ETYKIETA celu z warstwy usług, nie klucz ekranu.
+        Tłumaczy ją `_cele_skrzynki`, policzone przy budowie okna z `uslugi.nawigacja.ekran_celu`.
+        Nieznana etykieta jest cicha: zapadka na rozjazd stoi przy budowie okna."""
         klucz = self._cele_skrzynki.get(cel)
         if klucz is not None:
             self._pokaz_ekran(klucz)
 
-    # --- menu pod awatarem ---
+    def _wybrano_w_menu_firmy(self, klucz: str) -> None:
+        """Pozycja menu pod nazwą firmy: „O programie” albo sprawdzenie wersji; inne klucze to ekrany.
 
-    def _wybrano_w_menu_uzytkownika(self, klucz: str) -> None:
-        """Jedna pozycja menu otwiera okno, pozostałe przełączają ekran.
-
-        Rozdzielenie jest tutaj, a nie w `powloka.MenuUzytkownika`, bo to
-        `OknoGlowne` wie, co jest ekranem — widżet paska górnego zna
-        wyłącznie napisy i klucze."""
+        Rozdzielenie jest tutaj, bo to `OknoGlowne` wie, co jest ekranem; widżet nagłówka zna wyłącznie klucze."""
         if klucz == _KLUCZ_O_PROGRAMIE:
             pokaz_o_programie(self, self._fakty_o_programie())
             return
@@ -1520,6 +986,11 @@ class OknoGlowne(QMainWindow):
         # pierwszą instrukcją metody, przed jakimkolwiek `setText`.
         if not self.kontekst_powloki.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_MENU:
+            self._menu = wynik  # type: ignore[assignment]
+            self._nawigacja.ustaw(self._menu, 0)
+            self._zaznacz_w_menu(self._biezacy_ekran)
+            return
         if id_polecenia == _POL_PULPIT:
             self._ekran_pulpit.pokaz_dane(wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Pulpit zaktualizowany.")
@@ -1679,6 +1150,7 @@ class OknoGlowne(QMainWindow):
         self._naglowek.ustaw_okres(okres)
         self._pasek_powrotu.ustaw(okres, self._okres_startowy)
         self._rozeslij_okres()
+        self._odswiez_menu()
         if int(okres[:4]) != rok_przed:
             # Pulpit i Księga biorą rok z okna: bez odczytu zostałyby na starym roku.
             self._odswiez_dane()
