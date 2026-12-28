@@ -1467,6 +1467,20 @@ def test_storno_bez_raportu_odmawia(cfg, conn):
     assert blad.value.kod == "sme.storno_bez_raportu"
 
 
+def test_informacja_za_kwartal_ktory_jeszcze_trwa_odmawia_z_pierwszym_dniem_mozliwosci(cfg, conn, monkeypatch):
+    """Czynny numer EX od 1.01.2026, dzień 10.01.2027: IV kwartał 2027 kończy się 31.12.2027, więc informacja za niego
+    jeszcze nie istnieje. Odmowa `sme.kwartal_trwa` z pierwszym dniem, w którym będzie możliwa: 01.01.2028.
+    Przed zmianą funkcja zwracała zera, a plik z zerami mógł wyjść do urzędu."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    monkeypatch.setattr(uslugi_sme, "_dzis", lambda: date(2027, 1, 10))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_sme.informacja_kwartalna(conn, rok=2027, kwartal=4)
+
+    assert blad.value.kod == "sme.kwartal_trwa"
+    assert "01.01.2028" in str(blad.value)
+
+
 def test_zwykle_zwolnienie_do_de_i_us_liczy_sie_w_polsce(cfg, conn):
     """Zwykłe zwolnienie (`zw` bez P_19C) to sprzedaż krajowa, która w rejestrze VAT zostaje w K_10. Nabywca z DE
     i nabywca z US (oba bez P_19C) liczą się w Polsce: 1 000,00 + 2 000,00 = 3 000,00 euro. Przed poprawką 1 000 euro
