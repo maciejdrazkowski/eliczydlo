@@ -94,20 +94,20 @@ def test_zamknij_konto_ustawia_date_a_pusta_data_nie_zapisuje(
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, "numer": "130", "obowiazuje_do_tekst": ""},
     )
     assert "Uzupełnij" in pusta.text
-    assert wiersze(ustawienia, "SELECT obowiazuje_do FROM konto WHERE numer = ?", ("130",)) == [(None,)]
+    assert wiersze(ustawienia, "SELECT obowiazuje_do FROM konto WHERE numer = ?", ("400",)) == [(None,)]
 
     odp = klient.post(
         f"{ADRES}/zamknij",
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN_DRUGI,
-            "numer": "130",
+            "numer": "400",
             "obowiazuje_do_tekst": "2026-12-31",
         },
     )
     assert "zamknięte z dniem 2026-12-31" in odp.text
-    assert wiersze(ustawienia, "SELECT obowiazuje_do FROM konto WHERE numer = ?", ("130",)) == [("2026-12-31",)]
-    assert wiersze(ustawienia, "SELECT count(*) FROM konto WHERE numer = ?", ("130",)) == [(1,)]
+    assert wiersze(ustawienia, "SELECT obowiazuje_do FROM konto WHERE numer = ?", ("400",)) == [("2026-12-31",)]
+    assert wiersze(ustawienia, "SELECT count(*) FROM konto WHERE numer = ?", ("400",)) == [(1,)]
 
 
 @pokrywa_mutacje("ustaw_znacznik_jpk_kr")
