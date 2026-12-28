@@ -943,22 +943,39 @@ def test_kartoteka_czyta_odpowiedz_o_dziele_tak_nie_i_brak(conn, kontekst, tmp_p
     assert kartoteka.pobierz_umowe(conn, umowa).dzielo_na_rzecz_pracodawcy is None
 
 
-def test_student_urodzony_29_lutego_bez_granicy_w_roku_zwyklym_odmawia(conn, kontekst, tmp_path):
-    # Student z 2000-02-29: 26. urodziny to 2026-02-29, którego nie ma. Program nie zgaduje
-    # dnia granicy, więc odmawia, zamiast wybrać 28 lutego albo 1 marca.
+def test_student_urodzony_29_lutego_granica_28_lutego_przechodzi(conn, kontekst, tmp_path):
+    """Urodzony 2000-02-29 kończy 26 lat z początkiem 2026-02-28 (art. 112 KC, Dz.U. 2026 poz. 795),
+    więc umowa do 2026-02-27 mieści się przed granicą i oświadczenie przechodzi."""
+    cfg = _cfg(tmp_path)
+    _umowa(
+        cfg,
+        conn,
+        kontekst,
+        pesel=PESEL_STUDENTKA_29_LUTEGO,
+        rodzaj="umowa_zlecenia",
+        od="2026-02-27",
+        do="2026-02-27",
+        kod_tytulu=None, oswiadczenie="student_do_26",
+        oswiadczenie_data_tekst="2026-02-27",
+    )
+    assert uslugi_place.lista_umow_placowych(conn)[0].oswiadczenie == "student_do_26"
+
+
+def test_student_urodzony_29_lutego_od_28_lutego_odmawia(conn, kontekst, tmp_path):
+    """Ten sam student od 2026-02-28 ma już 26 lat w dniu początku umowy: odmowa przed zapisem."""
     cfg = _cfg(tmp_path)
     przed = _stan(conn)
-    with pytest.raises(NieprawidloweDaneError, match="nie istnieje w tym roku"):
+    with pytest.raises(NieprawidloweDaneError, match="ma już 26 lat"):
         _umowa(
             cfg,
             conn,
             kontekst,
             pesel=PESEL_STUDENTKA_29_LUTEGO,
             rodzaj="umowa_zlecenia",
-            od="2026-01-01",
+            od="2026-02-28",
             do="2026-06-30",
             kod_tytulu=None, oswiadczenie="student_do_26",
-            oswiadczenie_data_tekst="2026-01-01",
+            oswiadczenie_data_tekst="2026-02-28",
         )
     assert _stan(conn) == przed
 
