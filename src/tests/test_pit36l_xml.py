@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import os
 import sqlite3
 from collections.abc import Callable
 from datetime import date
@@ -567,7 +568,7 @@ def test_nieudany_zapis_zostawia_stary_plik_i_nie_zostawia_tmp(jdg, monkeypatch)
         raise OSError("plik zajęty")
 
     with monkeypatch.context() as m:
-        m.setattr(uslugi_podatki.os, "replace", nie_zamieniaj)
+        m.setattr(os, "replace", nie_zamieniaj)
         with pytest.raises(PlikWynikuError) as blad:
             uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
@@ -620,7 +621,7 @@ def test_odmowa_przy_zajetym_starym_pliku_nie_jest_zasloniona_przez_permission_e
     def zajety(src, dst):
         raise PermissionError("plik otwarty w innym programie")
 
-    monkeypatch.setattr(uslugi_podatki.os, "replace", zajety)
+    monkeypatch.setattr(os, "replace", zajety)
     with pytest.raises(PodatkiError) as blad:
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
