@@ -1522,7 +1522,8 @@ def _problemy_kontrola(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
         )
 
     for zakup in _zakupy_miesiaca(conn, okres):
-        if zakup.status_walidacji_xsd != "blad":
+        # Pominięta albo wycofana faktura nie wchodzi do księgi, więc jej kwarantanna nie jest do naprawy.
+        if zakup.status_walidacji_xsd != "blad" or zakup.pominieta or zakup.wycofana:
             continue
         problemy.append(
             Problem(
