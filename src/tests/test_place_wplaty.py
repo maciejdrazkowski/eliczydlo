@@ -2024,9 +2024,11 @@ def test_nkup_w_zamknietym_okresie_odmawia_zdaniem_programu(spolka_z_lista):
     assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
 
 
-def test_usuniecie_wplaty_przy_zlozonym_cit8_i_otwartym_okresie_ujmuje_nkup_i_mowi_o_korekcie_cit8(spolka_z_lista):
-    """PP2: nkup 1769,70 zdjęty wpłatą z 10.01.2027. Za 2026 złożono CIT-8, a okres 2026 jest otwarty. Usunięcie
-    wpłaty po terminie ujmuje nkup z powrotem (ta sama kwota i okres), a zdanie mówi, że potrzebna jest korekta CIT-8."""
+def test_usuniecie_wplaty_przy_zlozonym_cit8_nie_ujmuje_nkup_i_mowi_o_korekcie_poza_programem(spolka_z_lista):
+    """PP2: nkup 1769,70 zdjęty wpłatą z 10.01.2027. Za 2026 złożono CIT-8, więc ewidencja różnic się nie zmienia.
+    Usunięcie wpłaty po terminie nie ujmuje nkup (żadnego wiersza w `roznica_podatkowa` ani `nkup_dra`), a zdanie podaje
+    kwotę 1769,70 zł i mówi, że korektę CIT-8 składa się poza programem. Na starym kodzie nkup wchodzi, a zdanie nie podaje kwoty
+    i mówi o korekcie CIT-8 do dopisania w programie, więc asercje na treść i na zero wierszy padają."""
     cfg, conn = spolka_z_lista
     _ujmij_nkup_2026_12(cfg, conn)
     wynik = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst=_SKLADKI_IX_02)
@@ -2036,9 +2038,13 @@ def test_usuniecie_wplaty_przy_zlozonym_cit8_i_otwartym_okresie_ujmuje_nkup_i_mo
         cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=_DZIS_PO_TERMINIE_SPOLKI
     )
 
-    assert zdanie is not None and "korekta CIT-8 za 2026 poza programem" in zdanie
-    assert _roznice_nkup(conn) == 1
-    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
+    assert zdanie is not None
+    assert "nkup" in zdanie and "1769,70" in zdanie
+    assert "nie został ujęty" in zdanie
+    assert "korektę CIT-8" in zdanie and "poza programem" in zdanie
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+    assert conn.execute("SELECT COUNT(*) FROM wplata WHERE id = ?", (wynik.wplata_id,)).fetchone()[0] == 0
 
 
 def test_wplata_w_terminie_przy_zlozonym_cit8_bez_naleznych_mowi_o_korekcie_nie_o_recznym_usunieciu(
