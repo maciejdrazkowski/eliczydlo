@@ -219,6 +219,31 @@ def test_chorobowa_bez_wyboru_odpowiedzi_nie_zapisuje_nie(qtbot, tmp_path, pomos
     assert zlecenia == []
 
 
+def test_udany_zapis_chorobowej_odznacza_potwierdzenia_i_czysci_pola(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """Po udanym zapisie odpowiedzi o chorobową oba potwierdzenia są odznaczone, data i wybór puste, więc kolejna
+    zmiana nie przejdzie bez nowego potwierdzenia. Zapis idzie przez atrapę usługi, która zwraca tekst wyniku."""
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+    _zaloz_okres_do_wykreslenia(qtbot, panel)
+    monkeypatch.setattr("eliczydlo.gui.polecenia.ustaw_chorobowa_wspolnika", lambda *a, **k: "Odpowiedź zapisana.")
+    panel._wybor_chorobowej.setCurrentIndex(1)
+    panel._pole_chorobowa_od.setText("2027-03-01")
+    panel._potwierdzenie_daty.setChecked(True)
+    panel._potwierdzenie_chorobowej.setChecked(True)
+
+    with pomost_zadan.czekaj_na(qtbot, "wspolnik_chorobowa", timeout=10000):
+        panel._przycisk_chorobowej.click()
+
+    assert panel._komunikat.text() == "Odpowiedź zapisana."
+    assert panel._potwierdzenie_daty.isChecked() is False
+    assert panel._potwierdzenie_chorobowej.isChecked() is False
+    assert panel._pole_chorobowa_od.text() == ""
+    assert panel._wybor_chorobowej.currentData() == ""
+
+
 def test_usuniecie_okresu_wymaga_potwierdzenia(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
     cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
