@@ -3878,10 +3878,14 @@ def test_komunikat_jpk_dla_fk_nie_wysyla_do_formularza(tmp_path, conn, kontekst)
     """Odrzucona korekta FK za sierpień: nie ma jej na żadnej liście formularzy, więc komunikat nie każe jej wybierać
     w formularzu i nie podaje pustego polecenia. Ręcznie: korygowana FV/2026/1, FK/2026/2 odrzucona, sierpień.
     Przed poprawką komunikat każe wybrać ją w formularzu, którego nie ma."""
-    korygowana = _wstaw_fakture(
-        conn, numer="FV/2026/1", nr_w_roku=1, status="przyjeta", tryb="online",
-        data_sprzedazy="2026-08-03", data_wystawienia="2026-08-03",
+    _przygotuj_kpir(conn)
+    # Korygowana idzie do rejestru VAT jak przy wystawieniu: korekta czyta z niego okres i oznaczenia. Bez wiersza
+    # rejestru program odmawia innym wyjątkiem (bez komunikatu z „CO ZROBIĆ”), a to nie jest sprawdzana tu sytuacja.
+    korygowana = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-03", pozycje=(("23", "1000.00", "230.00"),)
     )
+    _ksieguj_sprzedaz(conn, korygowana, data=date(2026, 8, 3), netto="1000.00")
+    rv.zasilanie_sprzedaz(conn, korygowana)
     _wstaw_odrzucona_serii(conn, seria="FK", numer="FK/2026/2", koryguje=korygowana, typ=1)
 
     with pytest.raises(VatJpkError) as info:
