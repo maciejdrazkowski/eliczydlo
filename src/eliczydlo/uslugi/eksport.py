@@ -119,7 +119,9 @@ def _eksportuj_pliki(cfg: Konfiguracja, conn: sqlite3.Connection, *lata: int) ->
     pliki.append(
         core_eksport.eksportuj_dziennik_zdarzen(conn, eksport_dir / "dziennik-zdarzen.jsonl")
     )
-    return pliki
+    # Plik wspólny dla wszystkich lat (zamknięcia roczne, remanenty, zamknięcia miesięczne) ma wejść na listę raz,
+    # nawet gdy kilka lat idzie w jednym wywołaniu.
+    return list(dict.fromkeys(pliki))
 
 
 def _eksportuj_tor_ksiag_handlowych(
