@@ -981,7 +981,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     usluga_zwolniona: bool | None = None,
     vat_do_kosztow: bool | None = None,
     opis: str | None = None,
-    kolumna_kosztu: str = "15",
+    kolumna_kosztu: str | None = None,
     srodek_trwaly: bool = False,
     odliczenie: str | None = None,
     towar_art17: bool = False,
@@ -1040,6 +1040,13 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     # odliczyłaby VAT przed zapłatą. Dotyczy importu usług i dostawy z art. 17, które idą tą samą drogą.
     prawo_odliczenia.data_zaplaty_nie_z_przyszlosci(import_uslug.zaplata_z_tekstu(data_zaplaty))
     if towar_art17:
+        # Dostawa towaru nie ma domyślnej kolumny: 15 by zgadywało, gdzie kończy się koszt. Odmowa przed zapisem.
+        if kolumna_kosztu is None:
+            raise NieprawidloweDaneError(
+                "Dostawa towaru z art. 17 ust. 1 pkt 5 wymaga wyboru kolumny kosztu KPiR (12, 13, 14 albo 15). "
+                "Program nie zgaduje kolumny. Nic nie zapisano.",
+                kod=_KOD_ART17,
+            )
         return _dodaj_towar_art17(
             cfg,
             conn,
@@ -1071,6 +1078,8 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
             adres_dostawcy=adres_dostawcy,
             samochod=samochod,
         )
+    # Import usług bez wybranej kolumny idzie do pozostałych wydatków (15), jak dotychczas.
+    kolumna_kosztu = "15" if kolumna_kosztu is None else kolumna_kosztu
     netto = parsuj_kwote(kwota_netto)
     vat = _opcjonalna_kwota(kwota_vat) or Decimal("0")
     kurs = _opcjonalna_kwota(kurs_nbp)

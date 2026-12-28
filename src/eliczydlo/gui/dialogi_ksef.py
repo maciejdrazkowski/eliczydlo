@@ -1685,6 +1685,7 @@ class ZakupZagranicznyDialog(QDialog):
         for pole_daty in (self._data_wystawienia, self._data_zaplaty, self._data_wykonania):
             pole_daty.userDateChanged.connect(self._wyczysc_kursy)
         self._niezaplacona.toggled.connect(self._przelacz_niezaplacona)
+        self._towar_art17.toggled.connect(self._przelacz_towar_art17)
         self._zapytanie_kursu: tuple[str, date | None] = ("", None)
         self._przycisk_nbp.clicked.connect(lambda: self._pobierz_kurs_nbp("pit"))
         self._przycisk_nbp_vat.clicked.connect(lambda: self._pobierz_kurs_nbp("vat"))
@@ -1746,11 +1747,22 @@ class ZakupZagranicznyDialog(QDialog):
             return
         super().accept()
 
-    def kolumna_kosztu(self) -> str:
+    def kolumna_kosztu(self) -> str | None:
+        # Pusty wybór (dostawa towaru art. 17 bez kolumny) to `None`: usługa odmawia, a nie przyjmuje 15.
+        if self._kolumna.currentIndex() < 0:
+            return None
         return str(self._kolumna.currentData())
 
     def srodek_trwaly(self) -> bool:
         return self._srodek_trwaly.isChecked()
+
+    def _przelacz_towar_art17(self, zaznaczona: bool) -> None:
+        """Dostawa towaru z art. 17 nie ma domyślnej kolumny kosztu: zaznaczenie zdejmuje wybór, odznaczenie przywraca 15
+        (import usług)."""
+        if zaznaczona:
+            self._kolumna.setCurrentIndex(-1)
+        else:
+            self._kolumna.setCurrentIndex(self._kolumna.findData("15"))
 
     def _przelacz_niezaplacona(self, zaznaczona: bool) -> None:
         """Zaznaczenie „niezapłacona” czyści i blokuje pole daty zapłaty; odznaczenie je odblokowuje."""

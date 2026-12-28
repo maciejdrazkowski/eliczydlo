@@ -514,8 +514,9 @@ def dodaj_zagraniczna(
     co `kpir zaksieguj zakup-zagraniczny` i okno. Pola idą z formularza jako
     napisy (kwoty i kurs parsuje usługa); brak odpowiedzi „wliczyć obcy VAT
     do kosztów" to `None`, nie „nie" (reguła 5)."""
+    # Pusty wybór to brak kolumny: import usług przyjmie 15, a dostawa towaru art. 17 odmowi (`uslugi.zakupy_zagraniczne`).
     kolumna = kolumna_kosztu.strip()
-    if kolumna not in _KODY_KOLUMN:
+    if kolumna and kolumna not in _KODY_KOLUMN:
         raise HTTPException(status_code=400, detail="Wybierz kolumnę kosztu księgi (12–15).")
     odliczenie_napis = _odliczenie_importu(odliczenie)
     vat_koszty = vat_do_kosztow.strip()
@@ -558,7 +559,7 @@ def dodaj_zagraniczna(
                 usluga_zwolniona=None if not zwolniona_napis else zwolniona_napis == "tak",
                 vat_do_kosztow=None if not vat_koszty else vat_koszty == "tak",
                 opis=opis.strip() or None,
-                kolumna_kosztu=kolumna,
+                kolumna_kosztu=kolumna or None,
                 # Pusty wybór = zwykły zakup: formularz zagraniczny nie miał tego pola.
                 srodek_trwaly=srodek_trwaly.strip() == "tak",
                 odliczenie=odliczenie_napis,

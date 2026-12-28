@@ -20610,7 +20610,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     _dodaj_proporcje_szacunkowa(zagraniczny_parser)
     zagraniczny_parser.add_argument(
-        "--kolumna", default="15", choices=["12", "13", "14", "15"], help="kolumna kosztu KPIR, domyślnie 15"
+        "--kolumna",
+        default=None,
+        choices=["12", "13", "14", "15"],
+        help="kolumna kosztu KPIR: wymagana przy --towar-art17 (program nie zgaduje), przy imporcie usług domyślnie 15"
     )
     zagraniczny_parser.add_argument(
         "--towar-art17",

@@ -2916,7 +2916,7 @@ def dodaj_zakup_zagraniczny(
     usluga_zwolniona: bool | None = None,
     vat_do_kosztow: bool | None = None,
     opis: str | None = None,
-    kolumna_kosztu: str = "15",
+    kolumna_kosztu: str | None = None,
     srodek_trwaly: bool = False,
     odliczenie: str | None = None,
     towar_art17: bool = False,
