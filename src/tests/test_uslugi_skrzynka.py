@@ -1060,6 +1060,39 @@ def test_rozliczenie_roczne_w_skrzynce_pyta_o_rok_zakonczony(cfg: Konfiguracja, 
     assert wywolania == [2026, 2025, 2025]
 
 
+def test_widok_startowy_pokazuje_zalegly_listopad_a_reczny_wrzesien_nie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
+):
+    """Z 10.01.2027 okno i strona startują na grudniu 2026 (`miesiac_startowy`). Niezamknięty listopad ma być
+    widoczny już w tym widoku, bo to miesiąc startowy. Październik wybrany ręcznie pokazuje tylko swoje problemy,
+    więc wrzesień go nie zawiera."""
+
+    def problemy(_cfg, _conn, okres: str, *, z_brakami_konfiguracji: bool = True):
+        if okres not in ("2026-11", "2026-09"):
+            return ()
+        return (
+            skrzynka.PozycjaSkrzynki(
+                identyfikator=f"problem:{okres}:faktura-bez-wpisu",
+                kategoria="Zablokowane",
+                waga="Wysoki",
+                tytul="Faktura bez wpisu",
+                zdanie="Faktura zakupu nie jest zaksięgowana.",
+                termin=None,
+                termin_tekst="",
+                zrodlo="Rozliczenie miesiąca",
+                cel_nawigacji="Rozliczenie miesiąca",
+                naprawa="Zaksięguj fakturę.",
+            ),
+        )
+
+    monkeypatch.setattr(skrzynka, "_pozycje_rozliczenia", problemy)
+    startowy = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2026-12")
+    assert "problem:2026-11:faktura-bez-wpisu" in [p.identyfikator for p in startowy.pozycje]
+
+    reczny = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2026-10")
+    assert "problem:2026-09:faktura-bez-wpisu" not in [p.identyfikator for p in reczny.pozycje]
+
+
 def test_zablokowany_grudzien_widac_w_styczniu_bez_okresu_i_przy_biezacym_okresie(
     cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
 ):

@@ -243,6 +243,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
                 ("Wynik rachunkowy", z.wynik_rachunkowy),
                 ("Suma korekt", z.suma_korekt),
                 ("Dochód podatkowy", z.dochod),
+                ("Odliczona strata z lat ubiegłych", z.odliczona_strata),
                 ("Podstawa opodatkowania", z.podstawa),
                 ("Podatek narastająco", z.podatek_narastajaco),
                 ("Zaliczki zapłacone", z.zaplacono),

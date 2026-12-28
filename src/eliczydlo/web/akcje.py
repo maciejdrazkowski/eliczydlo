@@ -19,6 +19,7 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.web import operacje
 from eliczydlo.web.adres_okresu import dopisz_okres
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
@@ -266,3 +267,13 @@ def plik_po_operacji(
     return strona_ekranu(
         request, kon, "kartoteki/_blad_strony.html", {"tytul": tytul, "blad": blad_strony, "wroc": dopisz_okres(wroc, kon.okres)}, status=409
     )
+
+
+def rok_podatkowy_z_napisu(tekst: str) -> int:
+    """Rok podatkowy z formularza. Tekst, który nie jest liczbą, to odmowa, a nie domyślny rok."""
+    try:
+        return int(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            "Rok podatkowy musi być liczbą, np. 2027.", kod="web.rok_nieprawidlowy"
+        ) from blad

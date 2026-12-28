@@ -799,9 +799,9 @@ def _stan3_pusty() -> None:
     (`eliczydlo-pusta.db`, `_zrzuty_stany.utworz_baze_pusta`), osobny
     wątek i osobne okno od głównego biegu (stan 2) — inaczej ta sama
     nawigacja pokazywałaby dwa różne stany pod tym samym
-    `setCurrentRow`, a `currentRowChanged` nie przeładowuje ekranu przy
-    POWTÓRNYM zaznaczeniu tej samej pozycji, więc drugi (zasilony)
-    przebieg po prostu nie odświeżyłby tego, co już raz wybrano.
+    `_pokaz_ekran`, a wejście na już wybrany ekran nie czyta go od nowa,
+    więc drugi (zasilony) przebieg po prostu nie odświeżyłby tego, co już
+    raz wybrano.
 
     Wołane PRZED startem głównego `watek` — na końcu, po własnym
     sprzątaniu, sama go uruchamia (patrz wywołanie na dole modułu), żeby

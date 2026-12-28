@@ -209,8 +209,11 @@ class EkranPodsumowanieMiesiaca(QWidget):
         self._pole_okres.setText(okres)
 
     def odswiez(self) -> None:
-        if self._pole_okres.text().strip():
-            self._pokaz()
+        """Czyta podsumowanie od nowa za okres z pola: po wejściu na ekran, po zapisie w innym ekranie i po odswieżeniu kopii.
+        Pole bez okresu albo ekran w trakcie pracy zostają bez zmian."""
+        if not self._pole_okres.text().strip() or not self._przycisk_pdf.isEnabled():
+            return
+        self._pokaz()
 
     def _pokaz(self) -> None:
         okres = self._okres()

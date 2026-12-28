@@ -41,6 +41,7 @@ from eliczydlo.gui.screens.ksiegi_dziennik import EkranDziennik
 from eliczydlo.gui.screens.ksiegi_obroty_salda import EkranObrotySalda
 from eliczydlo.gui.screens.ksiegi_plan_kont import EkranPlanKont
 from eliczydlo.gui.screens.pulpit import KROKI
+from eliczydlo.gui.screens import vat_jpk as vat_modul
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
@@ -695,3 +696,26 @@ def test_kazda_pozycja_menu_otwiera_swoj_ekran(qtbot, dwie_formy, pomost_zadan):
         finally:
             watek.zatrzymaj()
             watek.wait()
+
+
+def test_spolka_potwierdza_kurs_i_zerowa_sprzedaz_na_ekranie_vat_i_jpk(qtbot, dwie_formy, pomost_zadan, monkeypatch):
+    """Spółka z o.o. ma na ekranie VAT i JPK przyciski kursu euro i zerowej sprzedaży. Bez nich JPK_V7K
+    nie wygeneruje się dla spółki. Klik zerowej za 2026 bez wpisów sprzedaży daje jeden wiersz w zerowa_sprzedaz_vat.
+    Przed przeniesieniem ekran VAT i JPK tych przycisków nie miał, a profil był tylko dla JDG."""
+    _jdg, spolka, _rejestr = dwie_formy
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_vat_jpk
+        assert ekran._przycisk_kurs.isEnabled()
+        assert ekran._przycisk_zerowa.isEnabled()
+
+        monkeypatch.setattr(vat_modul.QInputDialog, "getInt", lambda *a, **k: (2026, True))
+        monkeypatch.setattr(vat_modul.QMessageBox, "information", lambda *a, **k: None)
+        with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_ZEROWA, timeout=5000):
+            ekran._przycisk_zerowa.click()
+
+        lata = _z_dysku(spolka.sciezka_bazy, lambda c: c.execute("SELECT rok FROM zerowa_sprzedaz_vat").fetchall())
+        assert [tuple(wiersz) for wiersz in lata] == [(2026,)]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

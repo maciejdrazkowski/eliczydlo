@@ -130,7 +130,7 @@
           <td data-label="Rachunek">{{ r.rachunek }}</td>
           <td data-label="Biała lista VAT">{{ plakietka(r.stan_rodzaj, r.stan) }}</td>
           <td data-label="Data sprawdzenia">{{ r.data }}</td>
-          <td data-label="Historia"><a class="przycisk" href="{{ okres_w('/kontrahenci/historia?nip=' ~ (r.nip|urlencode) ~ '&amp;rachunek=' ~ (r.rachunek|urlencode)) }}">Pokaż historię weryfikacji</a></td>
+          <td data-label="Historia"><a class="przycisk" href="{{ okres_w('/kontrahenci/historia?nip=' ~ (r.nip|urlencode) ~ '&rachunek=' ~ (r.rachunek|urlencode)) }}">Pokaż historię weryfikacji</a></td>
         </tr>
       {% endfor %}
       </tbody>

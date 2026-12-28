@@ -314,6 +314,11 @@ class KreatorFakturyDialog(QDialog):
         self._banner_wznowienie = _BannerWznowienia(powloka.STAN_WYMAGA_UWAGI)
         self._banner_wznowienie.setObjectName("kreator_banner_wznowienie")
         self._banner_wznowienie.setVisible(False)
+        #: Szkic, którego treści formularz jeszcze nie niesie (z innego roku niż rok serii). Wczytuje go przycisk.
+        self._szkic_do_wczytania = None
+        self._przycisk_wczytaj_szkic = QPushButton("Wczytaj szkic")
+        self._przycisk_wczytaj_szkic.setVisible(False)
+        self._przycisk_wczytaj_szkic.clicked.connect(self._wczytaj_szkic)
 
         # --- kontrahent ---
         self._pole_nip = QLineEdit()
@@ -650,6 +655,7 @@ class KreatorFakturyDialog(QDialog):
         uklad_wnetrza = QVBoxLayout(wnetrze)
         uklad_wnetrza.setContentsMargins(0, 0, 0, 0)
         uklad_wnetrza.addWidget(self._banner_wznowienie)
+        uklad_wnetrza.addWidget(self._przycisk_wczytaj_szkic)
         uklad_wnetrza.addWidget(grupa_kontrahent)
         uklad_wnetrza.addWidget(grupa_naglowek)
         uklad_wnetrza.addWidget(grupa_pozycje)
@@ -957,14 +963,28 @@ class KreatorFakturyDialog(QDialog):
 
     # --- wznowienie szkicu ---
 
-    def _tekst_wznowienia(self, szkic, *, zastepuje: bool) -> str:
-        """Baner wznowienia. Zdanie o zastępowanej fakturze tylko przy `zastepuje`: po odpięciu wskazania już nie ma."""
-        return (
+    def _zdanie_wznowienia(self, szkic, *, wypelniono: bool) -> str:
+        """Początek banera wznowienia. Gdy formularz nie niesie treści szkicu, baner tego nie udaje."""
+        poczatek = (
             f"WZNOWIENIE: istnieje przerwana faktura {szkic.numer} — poprzednia próba "
             "wystawienia nie została dokończona. Numer zostanie zachowany, gdy wystawisz "
-            "fakturę teraz. Dane poniżej wypełniono treścią przerwanego szkicu — sprawdź "
-            "je przed wysyłką, w szczególności znaczniki „Zał. 15”, które nigdy nie są "
-            "domyślne."
+            "fakturę teraz. "
+        )
+        if wypelniono:
+            return poczatek + (
+                "Dane poniżej wypełniono treścią przerwanego szkicu — sprawdź "
+                "je przed wysyłką, w szczególności znaczniki „Zał. 15”, które nigdy nie są "
+                "domyślne."
+            )
+        return poczatek + (
+            "Formularz nie zawiera treści tego szkicu: wystawienie zastąpi go tym, co wpisano. "
+            "Przycisk „Wczytaj szkic” przenosi treść szkicu do formularza."
+        )
+
+    def _tekst_wznowienia(self, szkic, *, zastepuje: bool, wypelniono: bool = True) -> str:
+        """Baner wznowienia. Zdanie o zastępowanej fakturze tylko przy `zastepuje`: po odpięciu wskazania już nie ma."""
+        return (
+            self._zdanie_wznowienia(szkic, wypelniono=wypelniono)
             + (
                 " Szkic sprzed zapisu tych pól: miejsce wystawienia, termin płatności, rozliczenie VAT UE, "
                 "VAT UE ostatni i zwolnienie SME trzeba wpisać ponownie."
@@ -981,11 +1001,23 @@ class KreatorFakturyDialog(QDialog):
             + " GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
         )
 
-    def _pokaz_wznowienie_z_odpowiedzi(self, szkic) -> None:
-        """Odpowiedź na szukanie szkicu. Odpowiedź za inny rok niż bieżący rok serii nie wchodzi na ekran."""
-        if szkic is not None and szkic.rok != self._rok_serii():
+    def _wczytaj_szkic(self) -> None:
+        """Przycisk „Wczytaj szkic”: treść szkicu z innego roku do formularza. Data szkicu wraca do jego roku, więc
+        seria i numer się zgadzają."""
+        szkic = self._szkic_do_wczytania
+        if szkic is None:
             return
-        self._pokaz_wznowienie(szkic, ustaw_formularz=self._ustaw_formularz_ze_szkicu)
+        self._rok_szkicu_zapytanie = szkic.rok
+        self._pokaz_wznowienie(szkic, ustaw_formularz=True)
+
+    def _pokaz_wznowienie_z_odpowiedzi(self, szkic) -> None:
+        """Odpowiedź na szukanie szkicu. Szkic z roku serii wypełnia formularz, gdy właściciel tego chce przy starcie.
+        Szkic roku poprzedniego (gdy w roku serii nie ma przerwanej faktury) pokazuje się, ale formularza nie wypełnia.
+        Inny rok nie wchodzi na ekran."""
+        if szkic is not None and szkic.rok not in (self._rok_serii(), self._rok_serii() - 1):
+            return
+        ze_swojego_roku = szkic is None or szkic.rok == self._rok_serii()
+        self._pokaz_wznowienie(szkic, ustaw_formularz=self._ustaw_formularz_ze_szkicu and ze_swojego_roku)
 
     def _pokaz_wznowienie(self, szkic, *, ustaw_formularz: bool) -> None:
         """Baner wznowienia. Formularz (data, nabywca, pozycje) wypełnia się ze szkicu tylko przy starcie.
@@ -996,12 +1028,18 @@ class KreatorFakturyDialog(QDialog):
             self._banner_wznowienie.setText("")
             self._banner_wznowienie.setVisible(False)
             self._przycisk_odepnij.setVisible(False)
+            self._szkic_do_wczytania = None
+            self._przycisk_wczytaj_szkic.setVisible(False)
             return
         self._numer_wznawiany = szkic.numer
-        self._baner_bez_zastepowania = self._tekst_wznowienia(szkic, zastepuje=False)
-        self._banner_wznowienie.setText(self._tekst_wznowienia(szkic, zastepuje=True))
+        self._baner_bez_zastepowania = self._tekst_wznowienia(szkic, zastepuje=False, wypelniono=ustaw_formularz)
+        self._banner_wznowienie.setText(self._tekst_wznowienia(szkic, zastepuje=True, wypelniono=ustaw_formularz))
         self._banner_wznowienie.setVisible(True)
         self._przycisk_odepnij.setVisible(szkic.zastepuje_numer is not None)
+        # Bez wypełnienia formularza treść szkicu wczytuje przycisk. Szkic bez daty nie ma czego wczytać: jego seria
+        # nie miałaby roku, z którym zgodzi się data formularza.
+        self._szkic_do_wczytania = None if ustaw_formularz else szkic
+        self._przycisk_wczytaj_szkic.setVisible(not ustaw_formularz and szkic.data_wystawienia is not None)
         if not ustaw_formularz:
             return
 

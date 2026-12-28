@@ -1005,6 +1005,12 @@ class EkranPodatki(QWidget):
         self._rok_zlecenia_os = int(rok_tekst)
         self._kontekst.wyslij(self._watek, _POL_OS_PODATKOW, polecenia.pobierz_os_podatkow, int(rok_tekst))
 
+    def _rok_pola_os(self) -> int | None:
+        """Rok wpisany w polu osi w chwili odpowiedzi. Pole bez czterech cyfr to `None`: wtedy nic nie zgadza się
+        z roku zlecenia i odpowiedź nie wchodzi na ekran."""
+        tekst = self._pole_rok_os.text().strip()
+        return int(tekst) if len(tekst) == 4 and tekst.isdigit() else None
+
     def _wyczysc_os(self) -> None:
         """Stan pusty sekcji osi: tabela bez wierszy, nagłówek i założenie
         puste, terminy bez treści. Jedno miejsce wołane z `__init__`
@@ -1410,9 +1416,10 @@ class EkranPodatki(QWidget):
         ):
             self._odblokuj_miesieczne(id_polecenia)
             return
-        # Oś progów zlecona za inny rok niż ostatnio zlecony rok nie wchodzi na ekran, ale przycisk wraca do aktywnego:
-        # odpowiedź odrzucona to nadal odpowiedź na zlecenie, a bez tego po zmianie roku nie dałoby się policzyć osi.
-        if id_polecenia == _POL_OS_PODATKOW and self._rok_zlecenia_os != getattr(wynik, "rok", None):
+        # Oś progów zlecona za rok inny niż rok w polu w chwili odpowiedzi nie wchodzi na ekran, ale przycisk wraca do
+        # aktywnego: odpowiedź odrzucona to nadal odpowiedź na zlecenie, a bez tego po zmianie roku nie dałoby się
+        # policzyć osi ponownie.
+        if id_polecenia == _POL_OS_PODATKOW and self._rok_zlecenia_os != self._rok_pola_os():
             self._przycisk_os.setEnabled(True)
             return
         if id_polecenia == _POL_ZALICZKA:

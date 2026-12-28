@@ -449,7 +449,7 @@ def test_xml_starszego_okresu_przy_otwartym_nowym_ma_rok_wybrany(
             "csrf": csrf_sesji,
             "token_operacji": "token-operacji-xml-podpis-0123456789",
             "podpisal": "Testowy Prezes",
-            "dzien": "2027-03-15",
+            "dzien": "2099-03-15",
             "zarzad": "wieloosobowy",
             "okres_id": str(stary),
             "czlonkowie_tekst": "Anna Nowak: oswiadczenie\nPiotr Kowal: odmowa",

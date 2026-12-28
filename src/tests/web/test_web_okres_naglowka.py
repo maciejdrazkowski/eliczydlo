@@ -132,10 +132,10 @@ def test_formularze_post_niosa_miesiac_w_adresie_akcji(zegar_14_grudnia, klient,
 
 
 def test_nowa_faktura_bez_jawnego_roku_bierze_rok_zegara(zegar_10_stycznia, klient, csrf_sesji):
-    """Lista faktur pokazuje rok miesiąca z nagłówka, ale „Nowa faktura” niesie rok tylko, gdy wybrano go jawnie."""
+    """Lista faktur pokazuje rok miesiąca z nagłówka. „Nowa faktura” niesie miesiąc z nagłówka, a rok tylko wtedy, gdy wybrano go jawnie."""
     lista = klient.get("/faktury-sprzedaz")
     assert lista.status_code == 200
-    assert 'href="/faktury-sprzedaz/nowa"' in lista.text
+    assert re.search(r'href="/faktury-sprzedaz/nowa\?okres=\d{4}-\d{2}"', lista.text)
     formularz = klient.get("/faktury-sprzedaz/nowa")
     assert formularz.status_code == 200
     assert "Faktura za rok 2027" in formularz.text
@@ -144,7 +144,7 @@ def test_nowa_faktura_bez_jawnego_roku_bierze_rok_zegara(zegar_10_stycznia, klie
 def test_nowa_faktura_z_jawnym_rokiem_niesie_rok_listy(zegar_10_stycznia, klient, csrf_sesji):
     lista = klient.get("/faktury-sprzedaz?rok=2026")
     assert lista.status_code == 200
-    assert 'href="/faktury-sprzedaz/nowa?rok=2026"' in lista.text
+    assert re.search(r'href="/faktury-sprzedaz/nowa\?rok=2026&amp;okres=\d{4}-\d{2}"', lista.text)
 
 
 @pytest.mark.parametrize("sciezka", ["/kontrahenci", "/skrzynka", "/dokumenty"])
@@ -265,7 +265,13 @@ def test_kazdy_wewnetrzny_adres_na_ekranie_miesiecznym_niesie_okres(klient, csrf
     for sciezka in sciezki:
         odpowiedz = klient.get(f"{sciezka}?okres={_OKRES_TESTOWY}")
         assert odpowiedz.status_code == 200, (sciezka, odpowiedz.status_code)
-        brak = [adres for adres in _wewnetrzne_adresy(odpowiedz.text) if f"okres={_OKRES_TESTOWY}" not in adres]
+        # Miesiąc z nagłówka musi być w każdym adresie. Zakładka roku niesie inny rok, więc rok w adresie nie jest sprawdzany.
+        miesiac = _OKRES_TESTOWY[5:]
+        brak = [
+            adres
+            for adres in _wewnetrzne_adresy(odpowiedz.text)
+            if not re.search(rf"okres=\d{{4}}-{miesiac}(?!\d)", adres)
+        ]
         if brak:
             gubiace[sciezka] = sorted(set(brak))
     assert not gubiace, gubiace
