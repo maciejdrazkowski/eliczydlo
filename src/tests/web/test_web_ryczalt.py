@@ -17,6 +17,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from eliczydlo.web.formaty import kwota
 from tests.conftest import kontekst_testowy, zasiej_zus_wlasciciela
 from tests.test_uslugi_ryczalt_pit28_xml import _ADRES, _pozycje
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -116,6 +117,20 @@ def test_odmowa_punktu_zwalnia_token_i_poprawny_wpis_sie_zapisuje(klient, csrf_s
     odp = _przychod(klient, csrf_sesji, punkt="1", token=token)
     assert "Zapisano przychód" in odp.text
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == 1
+
+
+def test_korekta_na_stronie_wybiera_wpis_z_ewidencji_z_opisem(klient, csrf_sesji, baza_ksiegowa):
+    """Pole korekty to lista wpisów roku z datą, dowodem, kwotą i stawką, więc właściciel widzi, którego wpisu dotyczy.
+    Ręcznie: wpis 1000,00 zł z dowodem FV/2026/1 z datą 1.03.2026; kwotę w opcji liczy `kwota` z formatów strony."""
+    _przychod(klient, csrf_sesji, kwota="1000,00")
+    nr = _liczba(baza_ksiegowa, "SELECT id FROM ryczalt_przychod")
+
+    odp = klient.get("/ryczalt")
+
+    assert odp.status_code == 200
+    assert '<select id="korekta-nr" name="nr" required>' in odp.text
+    opcja = f'<option value="{nr}">nr {nr}: 2026-03-01, dowód FV/2026/1, kwota {kwota(Decimal("1000"))} zł, stawka '
+    assert opcja in odp.text
 
 
 def test_odmowa_korekty_zwalnia_token_i_poprawiona_korekta_sie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
