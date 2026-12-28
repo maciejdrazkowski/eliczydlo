@@ -462,21 +462,61 @@ def test_zaliczka_nie_wychodzi_ujemna():
     assert w.zaliczka == Decimal("0")
 
 
-def test_brak_reguly_na_rok_2027_odmawia_tylko_przy_podstawie_er():
-    # Na 2027 r. ustawy budżetowej (FP, FS, FGŚP) nie ma: Stawki ich nie zgadują (`None`),
-    # a pozycja z podstawą E/R odmawia `podatki.brak_reguly`. Zlecenie tylko zdrowotne tych
-    # stawek nie potrzebuje i przechodzi.
+def test_brak_stawki_fp_fgsp_2027_oznacza_pozycje_zamiast_odmowy():
+    # Na 2027 r. ustawy budżetowej (FP, FS, FGŚP) nie ma: Stawki ich nie zgadują (`None`). Pozycja z podstawą E/R
+    # nie odmawia: FP i FGŚP zapisują się jako zero z flagą `skladki_fp_fgsp_nieznane`, a netto nie zależy od
+    # składek płatnika. Stary kod rzucał `podatki.brak_reguly`, więc ta asercja padałaby na nim.
     stawki_2027 = obliczenia.Stawki.z_rejestru(date(2027, 1, 1))
     assert stawki_2027.stawka_fp_fs is None
     assert stawki_2027.stawka_fgsp is None
-    with pytest.raises(PodatkiError) as blad:
-        _wylicz(pierwszy_dzien=date(2027, 1, 1), stawki=stawki_2027)
-    assert blad.value.kod == "podatki.brak_reguly"
-    wynik = _wylicz(
+    wynik = _wylicz(pierwszy_dzien=date(2027, 1, 1), stawki=stawki_2027)
+    assert wynik.fp_fs == Decimal("0")
+    assert wynik.fgsp == Decimal("0")
+    assert wynik.skladki_fp_fgsp_nieznane is True
+    assert wynik.netto == _wylicz(pierwszy_dzien=date(2027, 1, 1), stawki=STAWKI).netto
+    zlecenie = _wylicz(
         pierwszy_dzien=date(2027, 1, 1), stawki=stawki_2027,
         zakres=("zdrowotne",), stopa_wypadkowa=None,
     )
+    # Zlecenie tylko zdrowotne (bez podstawy E/R) nie potrzebuje tych stawek: flagi nie ma.
+    assert zlecenie.fp_fs == Decimal("0")
+    assert zlecenie.skladki_fp_fgsp_nieznane is False
+
+
+def test_skladki_fp_fgsp_z_roznica_od_fp_przed():
+    # Druga pozycja osoby: podstawa 2000, całość miesiąca 5000 (próg 4000 przekroczony), podstawa FP wcześniejszej
+    # pozycji 3000 i jej składka 73,50. FP i FS: 5000 × 0,0245 = 122,50, minus 73,50 = 49,00. FGŚP: 2000 × 0,001 = 2,00.
+    # Stary kod nie ma tej funkcji, więc test pada na nazwie.
+    wynik = obliczenia.skladki_fp_fgsp(
+        podstawa=Decimal("2000"),
+        podstawa_calosc=Decimal("5000"),
+        fp_podstawa_przed=Decimal("3000"),
+        fp_przed=Decimal("73.50"),
+        prog_fp=Decimal("4000"),
+        stawka_fp_fs=Decimal("0.0245"),
+        stawka_fgsp=Decimal("0.001"),
+        zwolniony=False,
+    )
+    assert wynik.fp_fs == Decimal("49.00")
+    assert wynik.fgsp == Decimal("2.00")
+    assert wynik.nieznane is False
+
+
+def test_skladki_fp_fgsp_bez_stawki_fp_zostaje_zero_z_flaga_a_fgsp_liczy_sie():
+    # Brak stawki FP przy znanej FGŚP: FP zero z flagą, FGŚP nadal z podstawy (2000 × 0,001 = 2,00).
+    wynik = obliczenia.skladki_fp_fgsp(
+        podstawa=Decimal("2000"),
+        podstawa_calosc=Decimal("5000"),
+        fp_podstawa_przed=Decimal("3000"),
+        fp_przed=Decimal("73.50"),
+        prog_fp=Decimal("4000"),
+        stawka_fp_fs=None,
+        stawka_fgsp=Decimal("0.001"),
+        zwolniony=False,
+    )
     assert wynik.fp_fs == Decimal("0")
+    assert wynik.fgsp == Decimal("2.00")
+    assert wynik.nieznane is True
 
 
 def test_stawki_licza_kwote_zmniejszajaca_z_rocznej():

@@ -49,6 +49,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.place import lista as place_lista
+from eliczydlo.place import obliczenia
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -1014,3 +1015,103 @@ def test_jdg_lista_z_dowodem_po_zakonczeniu_dzialalnosci_to_odmowa_bez_wpisu(jdg
         _zaksieguj(cfg, conn, lista_id)
     assert blad.value.kod == "kpir.po_zakonczeniu"
     assert _wpisy_kpir(conn) == []
+
+
+def _bez_stawek_fp_fgsp(monkeypatch) -> None:
+    """Rok bez ustawy budżetowej: rejestr zwraca FP, FS i FGŚP jako nieznane (`None`), reszta bez zmian."""
+    prawdziwe = obliczenia.Stawki.z_rejestru
+    monkeypatch.setattr(
+        obliczenia.Stawki,
+        "z_rejestru",
+        staticmethod(lambda na_dzien: replace(prawdziwe(na_dzien), stawka_fp_fs=None, stawka_fgsp=None)),
+    )
+
+
+def _flagi_pozycji(conn, lista_id: int) -> list[tuple]:
+    return conn.execute(
+        "SELECT skladki_fp_fgsp_nieznane, fp_fs, fgsp, koszt_pracodawcy, netto FROM pozycja_listy_plac "
+        "WHERE lista_plac_id = ? ORDER BY id",
+        (lista_id,),
+    ).fetchall()
+
+
+def test_brak_stawki_fp_oznacza_pozycje_i_zaksieguj_odmawia_do_przeliczenia(jdg, monkeypatch):
+    # Pracownik 6000,00 w 2026-11 przekracza minimum, więc FP, FS i FGŚP są potrzebne. Bez stawek pozycja i tak się
+    # zatwierdza z zerem w FP i FGŚP oraz flagą. Po ustawieniu stawek przeliczenie uzupełnia FP i FGŚP: netto zostaje,
+    # koszt pracodawcy rośnie o dokładnie te składki, a lista się księguje. Przed przeliczeniem księgowanie odmawia.
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    _bez_stawek_fp_fgsp(monkeypatch)
+    lista = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2026-12-10")
+    ((flaga, fp, fgsp, koszt_przed, netto_przed),) = _flagi_pozycji(conn, lista)
+    assert flaga == 1
+    assert Decimal(fp) == 0 and Decimal(fgsp) == 0
+
+    monkeypatch.undo()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zaksieguj(cfg, conn, lista)
+    assert blad.value.kod == "place.brak_stawki_budzetowej"
+    assert "przelicz-fp-fgsp" in str(blad.value)
+
+    assert uslugi_place.przelicz_fp_fgsp_listy(
+        cfg, conn, kontekst=kontekst_testowy("przeliczenie FP"), lista_id=lista
+    ) == 1
+    ((flaga, fp, fgsp, koszt, netto),) = _flagi_pozycji(conn, lista)
+    assert flaga == 0
+    assert Decimal(fp) > 0 and Decimal(fgsp) > 0
+    assert Decimal(netto) == Decimal(netto_przed)
+    assert Decimal(koszt) == Decimal(koszt_przed) + Decimal(fp) + Decimal(fgsp)
+    _zaksieguj(cfg, conn, lista)
+
+
+def test_druga_pozycja_tej_osoby_w_miesiacu_odmawia_gdy_pierwsza_ma_flage(jdg, monkeypatch):
+    # Druga lista tego samego miesiąca dla tej osoby nie liczy FP od sumy z zerem: odmowa podaje numer listy z flagą.
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    _bez_stawek_fp_fgsp(monkeypatch)
+    _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2026-12-10")
+    druga = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista"),
+        miesiac_tekst=_MIESIAC,
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="12/2026",
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=druga,
+            umowa_id=umowa, brutto_tekst="6000,00",
+        )
+    assert blad.value.kod == "place.brak_stawki_budzetowej"
+    assert "11/2026" in str(blad.value)
+
+
+def test_przelicz_odmawia_gdy_stawki_nadal_nie_ma_i_nic_nie_zapisuje(jdg, monkeypatch):
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    _bez_stawek_fp_fgsp(monkeypatch)
+    lista = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2026-12-10")
+    przed = _flagi_pozycji(conn, lista)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.przelicz_fp_fgsp_listy(
+            cfg, conn, kontekst=kontekst_testowy("przeliczenie FP"), lista_id=lista
+        )
+    assert blad.value.kod == "place.brak_stawki_budzetowej"
+    assert _flagi_pozycji(conn, lista) == przed
+
+
+def test_przelicz_fp_fgsp_odmawia_dla_zaksiegowanej_listy(jdg, monkeypatch):
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2026-12-10")
+    _zaksieguj(cfg, conn, lista)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.przelicz_fp_fgsp_listy(
+            cfg, conn, kontekst=kontekst_testowy("przeliczenie FP"), lista_id=lista
+        )
+    assert blad.value.kod == "place.ksiegowanie"
