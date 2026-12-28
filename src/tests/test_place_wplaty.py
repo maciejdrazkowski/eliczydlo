@@ -2039,8 +2039,8 @@ def test_usuniecie_wplaty_przy_zlozonym_cit8_nie_ujmuje_nkup_i_mowi_o_korekcie_p
     )
 
     assert zdanie is not None
-    assert "nkup" in zdanie and "1769,70" in zdanie
-    assert "nie został ujęty" in zdanie
+    assert zdanie.startswith("Nkup za DRA 2026-12 nie został ujęty")
+    assert "1769,70 zł" in zdanie
     assert "korektę CIT-8" in zdanie and "poza programem" in zdanie
     assert _roznice_nkup(conn) == 0
     assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
