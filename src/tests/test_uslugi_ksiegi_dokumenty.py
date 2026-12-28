@@ -2575,18 +2575,28 @@ def test_blad_eksportu_po_zapisie_spolki_wraca_wynikiem(
     assert wynik.rejestr_vat_id is not None
 
 
-def _numery_dziennika_2027(cfg: Konfiguracja) -> set[str]:
-    """Numery dekretów z pliku `dziennik-2027-01-01_2027-12-31.csv`, czytane z pliku na dysku, nie z funkcji,
-    którą testujemy. Kolumna `numer_dekretu` jest pierwsza; wiersze pod nagłówkiem mają numer w pierwszym polu."""
+def _dziennik_2027_wiersze(cfg: Konfiguracja) -> list[list[str]]:
+    """Wiersze danych z pliku `dziennik-2027-01-01_2027-12-31.csv`, czytane z dysku, nie z funkcji, którą testujemy.
+    Kolumny (`_POLA_DZIENNIKA`): 0 numer_dekretu, 6 opis_dekretu."""
     import csv
 
     sciezka = cfg.sciezka("eksport") / "dziennik-2027-01-01_2027-12-31.csv"
-    if not sciezka.exists():
-        return set()
     with sciezka.open(encoding="utf-8", newline="") as f:
         wiersze = list(csv.reader(f))
     indeks = next(i for i, w in enumerate(wiersze) if w[:1] == ["numer_dekretu"])
-    return {w[0] for w in wiersze[indeks + 1 :] if w}
+    return [w for w in wiersze[indeks + 1 :] if w]
+
+
+def _wpis_dziennika_2027(cfg: Konfiguracja, conn: sqlite3.Connection, dekret_id: int) -> None:
+    """W pliku za 2027 jest wiersz o numerze dekretu z programu i opisie dekretu z bazy. Numer liczy ta sama funkcja,
+    co dziennik i eksport księgi (`nr_w_dzienniku_sql`), a nie kolumna, której w tabeli `dekret` nie ma."""
+    from eliczydlo.ksiegi.model import nr_w_dzienniku_sql
+
+    numer, opis = conn.execute(
+        f"SELECT {nr_w_dzienniku_sql('d')}, d.opis FROM dekret AS d WHERE d.id = ?", (dekret_id,)
+    ).fetchone()
+    assert numer is not None, "dekret w księgach ma numer dziennika"
+    assert any(w[0] == str(numer) and w[6] == opis for w in _dziennik_2027_wiersze(cfg)), (numer, opis)
 
 
 def test_zadekretowany_zakup_dopisuje_dekret_do_pliku_dziennika(
@@ -2597,8 +2607,7 @@ def test_zadekretowany_zakup_dopisuje_dekret_do_pliku_dziennika(
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_zakupu(conn)
     wynik = _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
-    numer = conn.execute("SELECT nr_w_dzienniku FROM dekret WHERE id = ?", (wynik.dekret_id,)).fetchone()[0]
-    assert str(numer) in _numery_dziennika_2027(cfg)
+    _wpis_dziennika_2027(cfg, conn, wynik.dekret_id)
 
 
 def test_sprzedaz_i_wplata_z_wyciagu_dopisuja_dekrety_do_pliku_dziennika(
@@ -2616,10 +2625,8 @@ def test_sprzedaz_i_wplata_z_wyciagu_dopisuja_dekrety_do_pliku_dziennika(
         cfg, conn, kontekst=kontekst_testowy("domknięcie wpłaty")
     )
     assert len(wynik.domkniete) == 1
-    numery = _numery_dziennika_2027(cfg)
     for dekret_id in (dekret_sprzedazy.dekret_id, wynik.domkniete[0].dekret_id):
-        numer = conn.execute("SELECT nr_w_dzienniku FROM dekret WHERE id = ?", (dekret_id,)).fetchone()[0]
-        assert str(numer) in numery
+        _wpis_dziennika_2027(cfg, conn, dekret_id)
 
 
 def test_kompozycja_zostawia_zrzut_ksiag_w_katalogu_eksportu(
