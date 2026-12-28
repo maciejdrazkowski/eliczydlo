@@ -569,6 +569,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_ustawienia_firmy": Wpis("centrum_ustawienia_firmy", "5"),
     "zapisz_zmiane_danych_podmiotu": Wpis("centrum_ustawienia_firmy", "5"),
     "zapisz_decyzje_podatku_lokalnego": Wpis("podatki_lokalne", "3"),
+    "usun_decyzje_podatku_lokalnego": Wpis("podatki_lokalne", "3"),
     "zapisz_czynnosc_cywilnoprawna": Wpis("czynnosci_cywilnoprawne", "3"),
     # Wycofanie czynności PCC: ten sam ekran i etap co zapis, trasa `/czynnosci-cywilnoprawne/wycofaj`.
     "wycofaj_czynnosc_cywilnoprawna": Wpis("czynnosci_cywilnoprawne", "3"),

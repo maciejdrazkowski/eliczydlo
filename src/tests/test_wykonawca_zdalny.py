@@ -549,6 +549,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         # Cofnięcie zapłaty gotówką zmienia koszt w KPiR i zapis dziennika, tak jak cofnięcie zapłaty kasowej.
         "cofnij_zaplate_bez_rachunku",
         "wycofaj_czynnosc_cywilnoprawna",
+        "usun_decyzje_podatku_lokalnego",
         "wycofaj_remanent_miesieczny",
         "zasiej_plan_kont",
         "stornuj_dekret",

@@ -13,6 +13,7 @@ from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 TOKEN = "tokenTestowyPodatkiLokalne01"
 OPERACJA = "podatek_lokalny.zapisz_decyzje"
+OPERACJA_USUNIECIA = "podatek_lokalny.usun_decyzje"
 
 
 def _zapisz(klient, csrf: str, *, raty: str, rok: str = "2027"):
@@ -68,3 +69,40 @@ def test_odmowa_bez_dodatniej_kwoty_nie_zostawia_wiersza(klient, csrf_sesji, baz
 
     assert "musi być dodatnia" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM podatek_lokalny_rata") == przed
+
+
+def _usun(klient, csrf: str, *, decyzja_id: str, potwierdzenie: str):
+    return klient.post(
+        "/podatki-lokalne/usun",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "decyzja_id": decyzja_id,
+            "potwierdzenie": potwierdzenie,
+        },
+    )
+
+
+@pokrywa_mutacje("usun_decyzje_podatku_lokalnego")
+def test_usuniecie_wpisu_zdejmuje_raty_i_zostawia_slad(klient, csrf_sesji, baza_ksiegowa):
+    _zapisz(klient, csrf_sesji, raty="15.05.2027;1234,56\n15.09.2027;1234,56")
+    numer = liczba(baza_ksiegowa, "SELECT id FROM podatek_lokalny_decyzja")
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA_USUNIECIA)
+
+    odp = _usun(klient, csrf_sesji, decyzja_id=str(numer), potwierdzenie=f"USUN PODATEK LOKALNY {numer}")
+
+    assert odp.status_code == 200
+    assert "Usunięto wpis podatku lokalnego" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM podatek_lokalny_decyzja") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM podatek_lokalny_rata") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA_USUNIECIA) == przed + 1
+
+
+def test_usuniecie_bez_wymaganej_frazy_odmawia_i_nie_rusza_wpisu(klient, csrf_sesji, baza_ksiegowa):
+    _zapisz(klient, csrf_sesji, raty="15.05.2027;1234,56")
+    numer = liczba(baza_ksiegowa, "SELECT id FROM podatek_lokalny_decyzja")
+
+    odp = _usun(klient, csrf_sesji, decyzja_id=str(numer), potwierdzenie="tak")
+
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM podatek_lokalny_decyzja") == 1
