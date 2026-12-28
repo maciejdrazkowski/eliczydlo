@@ -510,7 +510,7 @@ def test_status_roku_poprzedniego_podany_liczy_kategorie_i_zostawia_slad(spolka,
     ).fetchone()[0] == 1
 
 
-def test_status_roku_poprzedniego_odmawia_bez_kategorii_osoby_i_w_zamknietym_okresie(spolka, monkeypatch) -> None:
+def test_status_roku_poprzedniego_odmawia_bez_kategorii_osoby_i_zmiany_w_zamknietym_okresie(spolka, monkeypatch) -> None:
     _dzialalnosc_zaczeta_przed_ksiegami(monkeypatch)
     conn, _okres_2026, okres_2027 = spolka
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -527,10 +527,17 @@ def test_status_roku_poprzedniego_odmawia_bez_kategorii_osoby_i_w_zamknietym_okr
     assert blad.value.kod == "ksiegi.status_roku_osoba"
     conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE id = ?", (okres_2027,))
     conn.commit()
+    # Pierwszy wpis w zamkniętym okresie przechodzi: status nie zmienia zapisanych ksiąg, tylko jest wejściem sprawozdania.
+    uslugi_ksiegi.ustaw_status_roku_poprzedniego(
+        conn, kontekst=kontekst_testowy("status"), okres_id=okres_2027,
+        kategoria="mikro", osoba="Anna Testowa", dzien=date(2027, 12, 31),
+    )
+    assert conn.execute("SELECT kategoria FROM status_poprzedniego_roku").fetchall() == [("mikro",)]
+    # Zmiana po pierwszym wpisie odmawia, a wpis zostaje bez zmian.
     with pytest.raises(KsiegiError) as blad:
         uslugi_ksiegi.ustaw_status_roku_poprzedniego(
             conn, kontekst=kontekst_testowy("status"), okres_id=okres_2027,
-            kategoria="mikro", osoba="Anna Testowa", dzien=date(2027, 12, 31),
+            kategoria="mala", osoba="Anna Testowa", dzien=date(2027, 12, 31),
         )
     assert blad.value.kod == "ksiegi.status_roku_zamkniety"
-    assert conn.execute("SELECT COUNT(*) FROM status_poprzedniego_roku").fetchone()[0] == 0
+    assert conn.execute("SELECT kategoria FROM status_poprzedniego_roku").fetchall() == [("mikro",)]
