@@ -150,6 +150,28 @@ def test_wezwanie_bez_odpowiedzi_po_terminie_jest_do_decyzji(cfg, conn):
     assert pozycja.tytul == "Termin na odpowiedź minął"
 
 
+def test_awizo_bez_odbioru_mowi_o_doreczeniu_zastepczym_i_prosi_o_date_odbioru(cfg, conn):
+    # Awizo 1.03.2026, 14 dni -> doręczenie zastępcze 15.03.2026 (art. 150 § 4). Termin 7 dni od doręczenia:
+    # 22.03.2026 to niedziela, więc przechodzi na 23.03.2026. Odbioru nie wpisano; dzisiaj 20.03.2026.
+    uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd",
+                                         znak="WSO.1", sposob="awizo", data_zdarzenia="2026-03-01",
+                                         termin_rodzaj="dni", termin_liczba=7)
+    pozycja = _pozycje(cfg, conn, dzisiaj=date(2026, 3, 20))["korespondencja:pismo:1:odpowiedz"]
+    assert pozycja.termin == date(2026, 3, 23)
+    assert "doręczenie zastępcze" in pozycja.zdanie
+    assert "datę odbioru" in pozycja.zdanie
+
+
+def test_odebrane_awizo_nie_mowi_o_doreczeniu_zastepczym(cfg, conn):
+    # Odbiór 10.03.2026 daje doręczenie w chwili odbioru (10.03.2026), więc dopisku nie ma.
+    uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd",
+                                         znak="WSO.1", sposob="awizo", data_zdarzenia="2026-03-01",
+                                         termin_rodzaj="dni", termin_liczba=7)
+    uslugi_ordynacja.zapisz_odbior_pisma(conn, kontekst_testowy(), wpis_id=1, data_odebrania="2026-03-10")
+    pozycja = _pozycje(cfg, conn, dzisiaj=date(2026, 3, 11))["korespondencja:pismo:1:odpowiedz"]
+    assert "doręczenie zastępcze" not in pozycja.zdanie
+
+
 def test_wezwanie_z_odpowiedzia_nie_ma_pozycji(cfg, conn):
     uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd",
                                          znak="WSO.1", sposob="bezposrednio", data_zdarzenia="2027-03-10",
