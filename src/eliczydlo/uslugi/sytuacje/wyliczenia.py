@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from eliczydlo.bledy import BladProgramuError
@@ -22,7 +22,7 @@ from eliczydlo.podatki import ordynacja_terminy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.terminarz import swieta as terminarz_swieta
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from eliczydlo.uslugi.sytuacje.stan import Stan
+from eliczydlo.uslugi.sytuacje.stan import Stan, dzien_okresu
 from eliczydlo.uslugi.sytuacje.wykrywacze import Trafienie
 
 
@@ -40,11 +40,16 @@ def _nieznane(powod: str) -> Wynik:
 
 
 def _data(tekst: str) -> date | None:
-    """Data z odpowiedzi człowieka w formacie RRRR-MM-DD albo None, gdy to nie data."""
+    """Data z odpowiedzi człowieka w formacie RRRR-MM-DD albo None, gdy to nie data albo rok spoza 1900–2999.
+
+    Granica roku chroni przed datami, których kalendarz i przesunięcia o miesiące nie uniosą (9999-12-31 + 11 miesięcy)."""
     try:
-        return date.fromisoformat(tekst.strip())
+        dzien = date.fromisoformat(tekst.strip())
     except ValueError:
         return None
+    if not 1900 <= dzien.year <= 2999:
+        return None
+    return dzien
 
 
 def kwota_sprawy(
@@ -199,6 +204,62 @@ def _skladkowa(trafienie: Trafienie) -> bool:
     return trafienie.zaleglosc is not None and uslugi_zaleglosci.czy_skladkowy(trafienie.zaleglosc.obowiazek)
 
 
+_DOPISEK_PRZED_KWOTA = "najwyżej"
+_LATY_NAJPOZNIEJ_RATA = 10
+
+
+def _powod_odsetek(trafienie: Trafienie) -> Wynik | None:
+    """Zaległość, której odsetek program nie liczy jedną kwotą (raty z decyzji, wpłata po terminie): wynik nieznany z powodem."""
+    if trafienie.powod_odsetek:
+        return Wynik(None, None, None, trafienie.powod_odsetek, dopisek=NIE_WIADOMO)
+    return None
+
+
+def _termin_naliczania(trafienie: Trafienie) -> date | None:
+    """Dzień, od którego liczą się odsetki: termin pierwszej transzy, a gdy transz nie ma, termin pozycji.
+
+    Odsetki każdej transzy liczą się od jej własnego terminu (art. 53 § 4 OP), więc termin pozycji bywa za wczesny."""
+    if trafienie.zaleglosc is not None and trafienie.zaleglosc.transze:
+        return trafienie.zaleglosc.transze[0][0]
+    return trafienie.termin
+
+
+def _odsetki_zamkniete(trafienie: Trafienie, dzisiaj: date) -> Wynik | None:
+    """Po dniu, do którego liczą się odsetki (art. 53a OP), program nie podaje dziennego kosztu ani planu rat."""
+    zaleglosc = trafienie.zaleglosc
+    if zaleglosc is None or zaleglosc.odsetki_do is None or zaleglosc.odsetki_do >= dzisiaj:
+        return None
+    return _nieznane(
+        f"Odsetki liczą się do {zaleglosc.odsetki_do:%d.%m.%Y} (art. 53a OP). "
+        "Od tego dnia program nie podaje dziennego kosztu ani planu rat."
+    )
+
+
+def _dzien_vat(stan: Stan, trafienie: Trafienie) -> date:
+    """Dzień, na który sprawdza się status VAT: koniec okresu zaległości, a gdy go nie ma, termin, a na końcu dziś.
+
+    Firma czynna w tamtym okresie zostaje przy tej sytuacji, nawet gdy dziś jest już zwolniona."""
+    if trafienie.okres:
+        return dzien_okresu(trafienie.okres, stan.dzisiaj)
+    if trafienie.termin is not None:
+        return trafienie.termin
+    return stan.dzisiaj
+
+
+def _powod_warunkow(warunki: podatki_kary.WarunkiPodwyzszonej, dzien: date) -> str:
+    def stan_warunku(spelniony: bool) -> str:
+        return "spełniony" if spelniony else "niespełniony"
+
+    return (
+        "Podwyższonej stawki nie ma. Sprawdzono dwa warunki z art. 56b pkt 2 Ordynacji. "
+        f"Zaniżenie przekracza 25 % kwoty należnej ({formatuj_kwote(warunki.procent_kwota)} zł): "
+        f"{stan_warunku(warunki.procent_ok)}. "
+        f"Zaniżenie przekracza pięciokrotność minimalnego wynagrodzenia z dnia {dzien:%d.%m.%Y} "
+        f"({formatuj_kwote(warunki.prog_kwota)} zł): {stan_warunku(warunki.prog_ok)}. "
+        "Ten rachunek dotyczy zaniżenia z pkt 1 i 2; niezłożona deklaracja (pkt 3) to osobny przypadek bez progu."
+    )
+
+
 def plan_rat(
     stan: Stan,
     trafienie: Trafienie,
@@ -209,13 +270,21 @@ def plan_rat(
     """Koszt planu rat: opłata za raty z odpowiedzi „Kiedy możesz zapłacić pierwszą ratę?” i „Na ile rat?”.
 
     Raty dzielą kwotę równo do grosza, ostatnia dostaje resztę, a terminy są od pierwszej raty co miesiąc.
-    Wynik to opłata prolongacyjna, a odsetki do wniosku i bez decyzji idą do dopisku jako szacunek."""
+    Odsetki biegną od terminu naliczania. Wynik to opłata prolongacyjna, a odsetki do wniosku i bez decyzji
+    idą do dopisku jako szacunek."""
+    powod = _powod_odsetek(trafienie)
+    if powod is not None:
+        return powod
     if _wielotranszowa(trafienie):
         return _nieznane(_WIELE_TERMINOW)
     if trafienie.kwota is None:
         return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
-    if trafienie.termin is None:
+    termin = _termin_naliczania(trafienie)
+    if termin is None:
         return _nieznane("Program nie zna terminu tej sytuacji.")
+    zamkniete = _odsetki_zamkniete(trafienie, stan.dzisiaj)
+    if zamkniete is not None:
+        return zamkniete
     if trafienie.kwota <= 0:
         return Wynik(Decimal("0"), None, None, "", dopisek="Nie ma czego rozkładać na raty.")
     pierwsza_tekst = odpowiedzi.get("pierwsza_rata", "")
@@ -225,6 +294,11 @@ def plan_rat(
     pierwsza = _data(pierwsza_tekst)
     if pierwsza is None:
         return _nieznane(f"Pierwsza rata „{pierwsza_tekst}” nie jest datą w formacie RRRR-MM-DD.")
+    if pierwsza < stan.dzisiaj:
+        return _nieznane("Pierwsza rata nie może być wcześniej niż dziś.")
+    najpozniej = ordynacja_terminy.dodaj_miesiace(stan.dzisiaj, _LATY_NAJPOZNIEJ_RATA * 12)
+    if pierwsza > najpozniej:
+        return _nieznane(f"Pierwsza rata nie może być później niż 10 lat od dziś, czyli {najpozniej:%d.%m.%Y}.")
     if liczba_tekst not in _LICZBY_RAT:
         return _nieznane("Liczba rat to 3, 6 albo 12.")
     liczba = int(liczba_tekst)
@@ -237,9 +311,7 @@ def plan_rat(
         )
         for i in range(liczba)
     )
-    koszt = podatki_odsetki.koszt_planu(
-        kwota, trafienie.termin, stan.dzisiaj, raty, skladki=_skladkowa(trafienie)
-    )
+    koszt = podatki_odsetki.koszt_planu(kwota, termin, stan.dzisiaj, raty, skladki=_skladkowa(trafienie))
     dopisek = (
         f"Szacunek. Odsetki do wniosku: {formatuj_kwote(koszt.odsetki_do_wniosku)} zł. "
         f"Odsetki bez decyzji: {formatuj_kwote(koszt.bez_decyzji)} zł."
@@ -254,18 +326,20 @@ def bez_odsetek_do(
     parametry: Mapping[str, str],
     wczesniej: Mapping[str, Wynik],
 ) -> Wynik:
-    """Ostatni dzień, w którym odsetki od kwoty są jeszcze zerem (próg z rejestru)."""
+    """Ostatni dzień, w którym odsetki od kwoty są jeszcze zerem (próg z rejestru), liczony od terminu naliczania."""
+    powod = _powod_odsetek(trafienie)
+    if powod is not None:
+        return powod
     if _wielotranszowa(trafienie):
         return _nieznane(_WIELE_TERMINOW)
     if trafienie.kwota is None:
         return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
-    if trafienie.termin is None:
+    termin = _termin_naliczania(trafienie)
+    if termin is None:
         return _nieznane("Program nie zna terminu tej sytuacji.")
     if trafienie.kwota <= 0:
         return _nieznane("Nie ma kwoty, od której liczą się odsetki.")
-    dzien = podatki_odsetki.ostatni_dzien_bez_odsetek(
-        trafienie.kwota, trafienie.termin, skladki=_skladkowa(trafienie)
-    )
+    dzien = podatki_odsetki.ostatni_dzien_bez_odsetek(trafienie.kwota, termin, skladki=_skladkowa(trafienie))
     return Wynik(None, dzien, None, "")
 
 
@@ -276,11 +350,17 @@ def dzienny_koszt(
     parametry: Mapping[str, str],
     wczesniej: Mapping[str, Wynik],
 ) -> Wynik:
-    """Koszt jednego dnia zwłoki od kwoty sprawy według stawki z dnia dzisiejszego."""
+    """Koszt jednego dnia zwłoki od kwoty sprawy według stawki z dnia dzisiejszego, do grosza."""
+    powod = _powod_odsetek(trafienie)
+    if powod is not None:
+        return powod
     if _wielotranszowa(trafienie):
         return _nieznane(_WIELE_TERMINOW)
     if trafienie.kwota is None:
         return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    zamkniete = _odsetki_zamkniete(trafienie, stan.dzisiaj)
+    if zamkniete is not None:
+        return zamkniete
     return Wynik(podatki_odsetki.dzienny_koszt(trafienie.kwota, stan.dzisiaj), None, None, "")
 
 
@@ -302,7 +382,7 @@ def sankcja_vat(
     if trafienie.kwota is None:
         return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
     kwota = podatki_kary.najwyzsza_sankcja_vat(trafienie.kwota, "bez_korekty", stan.dzisiaj)
-    return Wynik(kwota, None, None, "", dopisek="najwyżej")
+    return Wynik(kwota, None, None, "", dopisek=_DOPISEK_PRZED_KWOTA)
 
 
 def podwyzszona_stawka(
@@ -312,33 +392,44 @@ def podwyzszona_stawka(
     parametry: Mapping[str, str],
     wczesniej: Mapping[str, Wynik],
 ) -> Wynik:
-    """Odsetki z mnożnikiem 1,5 (art. 56b OP), gdy zaniżenie spełnia warunki z art. 112b; tylko dla czynnego VAT.
+    """Odsetki z mnożnikiem 1,5 (art. 56b Ordynacji), gdy zaniżenie przekracza 25 % należnej i pięciokrotność
+    minimalnego wynagrodzenia z dnia po terminie, oba naraz. Tylko dla czynnego VAT z dnia zaległości.
 
-    Liczy je ten sam rachunek co zaległości, z mnożnikiem z rejestru. Dla spółki dopisek mówi, że 150 % się
-    nie stosuje, gdy urząd ustala dodatkowe zobowiązanie VAT."""
+    Liczy je ten sam rachunek co zaległości, z mnożnikiem z rejestru. Dla spółki dopisek mówi, że 150 % się nie
+    stosuje, gdy urząd ustala dodatkowe zobowiązanie VAT (art. 56ba Ordynacji)."""
+    powod = _powod_odsetek(trafienie)
+    if powod is not None:
+        return powod
     if _wielotranszowa(trafienie):
         return _nieznane(_WIELE_TERMINOW)
     if trafienie.kwota is None:
         return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
-    if stan.vat_na(stan.dzisiaj) != "czynny":
+    termin = _termin_naliczania(trafienie)
+    if termin is None:
+        return _nieznane("Program nie zna terminu tej sytuacji.")
+    if stan.vat_na(_dzien_vat(stan, trafienie)) != "czynny":
         return _nieznane("Podwyższona stawka odsetek dotyczy tylko czynnego podatnika VAT.")
     naleznosc_tekst = odpowiedzi.get(parametry["naleznosc_z"], "")
     if not naleznosc_tekst:
         return _nieznane("Podaj należność, wtedy sprawdzimy warunki podwyższonej stawki.")
-    naleznosc = parsuj_kwote(naleznosc_tekst)
-    if not podatki_kary.czy_podwyzszona_stawka_vat(trafienie.kwota, naleznosc, stan.dzisiaj):
-        return _nieznane(_POWOD_PODWYZSZONEJ_NIESPELNIONE)
+    try:
+        naleznosc = parsuj_kwote(naleznosc_tekst)
+    except BladProgramuError as blad:
+        return _nieznane(str(blad))
+    if naleznosc <= 0:
+        return _nieznane("Należność musi być większa od zera, wtedy sprawdzimy warunki podwyższonej stawki.")
+    if naleznosc < trafienie.kwota:
+        return _nieznane("Zaniżenie nie może być większe niż należność. Popraw należność.")
+    dzien_progu = termin + timedelta(days=1)
+    warunki = podatki_kary.warunki_podwyzszonej(trafienie.kwota, naleznosc, dzien_progu)
+    if not (warunki.procent_ok and warunki.prog_ok):
+        return _nieznane(_powod_warunkow(warunki, dzien_progu))
     mnoznik = rejestr_regul.ODSETKI_PODWYZSZONE_ULAMEK
     if trafienie.zaleglosc is not None:
         wynik = odsetki(stan, trafienie, odpowiedzi, {"mnoznik": mnoznik}, wczesniej)
     else:
-        if trafienie.termin is None:
-            return _nieznane("Program nie zna terminu tej sytuacji.")
         kwota = podatki_odsetki.odsetki_od_kwoty(
-            trafienie.kwota,
-            trafienie.termin,
-            stan.dzisiaj,
-            mnoznik=rejestr_regul.wartosc(mnoznik, stan.dzisiaj),
+            trafienie.kwota, termin, stan.dzisiaj, mnoznik=rejestr_regul.wartosc(mnoznik, stan.dzisiaj)
         )
         wynik = Wynik(kwota, None, None, "")
     if stan.forma_na(stan.dzisiaj) in _FORMY_SPOLEK and wynik.kwota is not None:
@@ -423,15 +514,26 @@ def odsetki_stale(
     parametry: Mapping[str, str],
     wczesniej: Mapping[str, Wynik],
 ) -> Wynik:
-    """Odsetki od kwoty sprawy po stałej stopie z karty (`stopa`) między datami z odpowiedzi (`od_z`, `do_z`)."""
+    """Odsetki od kwoty sprawy po stałej stopie między datami z odpowiedzi (`od_z`, `do_z`).
+
+    Stopę bierze się z odpowiedzi (`stopa_z`, ułamek od 0 do 1, np. 0,08 dla 8 %) albo z karty (`stopa`). Stała
+    stopa z umowy lub decyzji to nie rachunek zaległości: bez progu i bez okien stawki (`podatki.odsetki.odsetki_stale`)."""
     if _wielotranszowa(trafienie):
         return _nieznane(_WIELE_TERMINOW)
     if trafienie.kwota is None:
         return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    if "stopa_z" in parametry:
+        stopa_tekst = odpowiedzi.get(parametry["stopa_z"], "").strip().replace(",", ".")
+        if not stopa_tekst:
+            return _nieznane("Podaj stopę odsetek z umowy albo decyzji, np. 0,08 dla 8 %.")
+    else:
+        stopa_tekst = parametry.get("stopa", "")
     try:
-        stopa = Decimal(parametry["stopa"])
+        stopa = Decimal(stopa_tekst)
     except InvalidOperation:
-        return _nieznane(f"Stopa „{parametry['stopa']}” nie jest liczbą.")
+        return _nieznane(f"Stopa „{stopa_tekst}” nie jest liczbą.")
+    if not stopa.is_finite() or stopa < 0 or stopa > 1:
+        return _nieznane("Stopę podaje się jako ułamek od 0 do 1, np. 0,08 dla 8 %.")
     od_tekst = odpowiedzi.get(parametry["od_z"], "")
     do_tekst = odpowiedzi.get(parametry["do_z"], "")
     if not od_tekst or not do_tekst:
@@ -501,10 +603,17 @@ def policz(
 
 
 def napis(wynik: Wynik, *, z_powodem: bool = False) -> str:
-    """Wynik jako napis dla człowieka: kwota z „zł”, dzień dd.mm.rrrr, liczba. Nieznane to „kwoty program nie zna”,
-    z powodem, gdy `z_powodem`."""
+    """Wynik jako napis dla człowieka: kwota z „zł”, dzień dd.mm.rrrr, liczba.
+
+    Dopisek „najwyżej” idzie przed kwotą, każdy inny dopisek (np. „szacunek”) po kwocie w nawiasie. Nieznane to
+    „kwoty program nie zna”, z powodem, gdy `z_powodem`."""
     if wynik.kwota is not None:
-        return f"{formatuj_kwote(wynik.kwota)} zł"
+        kwota = f"{formatuj_kwote(wynik.kwota)} zł"
+        if wynik.dopisek == _DOPISEK_PRZED_KWOTA:
+            return f"{_DOPISEK_PRZED_KWOTA} {kwota}"
+        if wynik.dopisek:
+            return f"{kwota} ({wynik.dopisek})"
+        return kwota
     if wynik.dzien is not None:
         return wynik.dzien.strftime("%d.%m.%Y")
     if wynik.liczba is not None:
