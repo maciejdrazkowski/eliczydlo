@@ -2617,6 +2617,7 @@ def zapisz_profil_podatkowy(
         blad=NieprawidloweDaneError,
         nazwa_pola="Obowiązuje od",
     )
+    start = cfg.data_rozpoczecia
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = podatki_profil.zapisz(
             conn,
@@ -2634,6 +2635,7 @@ def zapisz_profil_podatkowy(
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
             wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
+            od_dzialalnosci=start,
         )
         dziennik.zapisz(
             conn,
@@ -2648,7 +2650,19 @@ def zapisz_profil_podatkowy(
             },
         )
     ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
+    najwczesniejszy = podatki_profil.lista(conn)[-1]
+    if najwczesniejszy.obowiazuje_od > start:
+        ostrzezenia = (*ostrzezenia, _ostrzezenie_luki_przed_pierwszym_profilem(start, najwczesniejszy.obowiazuje_od))
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
+
+
+def _ostrzezenie_luki_przed_pierwszym_profilem(start: date, pierwszy: date) -> str:
+    """Miesiące od dnia rozpoczęcia działalności do pierwszego profilu nie mają profilu. Program nie zakłada go sam:
+    mówi, od której daty profil jest, a brakujący okres trzeba uzupełnić profilem od startu."""
+    return (
+        f"Najwcześniejszy profil zaczyna się {pierwszy.isoformat()}, a działalność od {start.isoformat()}. "
+        "Dni między tymi datami nie są objęte profilem; program nie zakłada go sam."
+    )
 
 
 
