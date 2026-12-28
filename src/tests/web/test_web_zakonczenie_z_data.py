@@ -65,7 +65,8 @@ def test_strona_pokazuje_wykaz_i_formularz_spisu_gdy_data_jest(klient, konto, ze
     assert odp.status_code == 200
     assert f"Działalność kończy się {KONIEC}" in odp.text
     assert "Wykaz składników majątku" in odp.text
-    assert 'action="/remanenty/zakonczenie/spis"' in odp.text
+    # Formularz spisu najpierw idzie do podglądu; zapis jest dopiero na podglądzie.
+    assert 'action="/remanenty/zakonczenie/spis/podglad"' in odp.text
 
 
 def test_zapis_zakonczenia_gdy_data_juz_jest_w_configu_to_odmowa(klient, konto, zegar, ustawienia, baza_ksiegowa):
@@ -173,7 +174,7 @@ def test_spolka_cywilna_z_data_pyta_o_kwote_wspolnikom_zanim_pokaze_wykaz(klient
 
     assert odp.status_code == 200, odp.text
     assert f"Działalność kończy się {KONIEC}" in odp.text
-    assert 'action="/remanenty/zakonczenie/spis"' in odp.text
+    assert 'action="/remanenty/zakonczenie/spis/podglad"' in odp.text
     assert 'name="wyplacone"' in odp.text
     assert "Brak składników majątku na dzień zakończenia." not in odp.text
 
@@ -251,6 +252,61 @@ def test_jdg_kwota_wspolnikom_to_400_z_odmowa(klient, konto, zegar, ustawienia):
     assert "Brak składników majątku na dzień zakończenia." not in odp.text
 
 
+def test_podglad_spisu_pokazuje_wartosc_i_vat_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Podgląd spisu przed zapisem: pozycja „Towar:1:szt:4000:23:oba” (1 szt × 4000 zł, VAT 23 %). Wartość
+    w remanencie 4000 zł, podatek należny VAT 4000 × 23 % = 920 zł. Strona pokazuje obie kwoty, a remanent
+    końcowy nie powstaje, dopóki nie przyjdzie zapis z frazą."""
+    _zasiej_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis/podglad",
+        data={"csrf": csrf, "pozycje": "Towar:1:szt:4000:23:oba"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert kwota(Decimal("4000")) in odp.text
+    assert kwota(Decimal("920")) in odp.text
+    assert 'action="/remanenty/zakonczenie/spis"' in odp.text
+    assert _remanent_koncowy(baza_ksiegowa) is None
+
+
+def test_podglad_spisu_z_zla_pozycja_odmawia_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Pozycja bez stawki VAT („Towar:1:szt:4000”) to odmowa na podglądzie, a nie formularz do zapisu."""
+    _zasiej_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis/podglad",
+        data={"csrf": csrf, "pozycje": "Towar:1:szt:4000"},
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert 'action="/remanenty/zakonczenie/spis"' not in odp.text
+    assert _remanent_koncowy(baza_ksiegowa) is None
+
+
+@pytest.mark.parametrize(
+    "dane",
+    [{"pozycje": ""}, {"pozycje": "Towar:1:szt:4000:23:oba", "spis_pusty": "on"}],
+    ids=["brak_pozycji_bez_zgody", "pozycje_razem_z_zgoda"],
+)
+def test_podglad_spisu_bez_zgodnosci_pozycji_i_pustego_spisu_odmawia_400(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, dane
+):
+    """Podgląd ma tę samą regułę co zapis: brak pozycji bez zgody i pozycje razem z zgodą to odmowa (400).
+    Formularz zapisu nie wraca, a remanent nie powstaje.
+    MUTACJA: usuń sprawdzenie `bool(wiersze) == spis_pusty` z `sumy_spisu` — test czerwienieje."""
+    _zasiej_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post("/remanenty/zakonczenie/spis/podglad", data={"csrf": csrf, **dane})
+
+    assert odp.status_code == 400, odp.text
+    assert 'action="/remanenty/zakonczenie/spis"' not in odp.text
+    assert _remanent_koncowy(baza_ksiegowa) is None
+
+
 def test_spis_zakonczenia_przyjmuje_przecinek_i_po_odmowie_oddaje_wiersze(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):
@@ -287,4 +343,5 @@ def test_formularz_spisu_zakonczenia_ostrzega_o_nieodwracalnosci(klient, konto, 
     odp = klient.get("/remanenty")
     assert 'class="zakonczenie-spis nieodwracalne"' in odp.text
     assert "Zapis spisu jest NIEODWRACALNY." in odp.text
-    assert '<button type="submit" class="nieodwracalny">Zapisz spis z natury na dzień zakończenia</button>' in odp.text
+    # Przycisk formularza prowadzi do podglądu, a zapis z frazą jest dopiero na podglądzie.
+    assert '<button type="submit">Sprawdź spis z natury na dzień zakończenia</button>' in odp.text

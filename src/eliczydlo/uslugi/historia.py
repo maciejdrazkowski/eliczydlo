@@ -545,6 +545,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "zastapienie_polityki_rachunkowosci": "Zastąpiono politykę rachunkowości",
     "zatwierdzenie_dekretu": "Zatwierdzono dekret",
     "zawiadomienie_zaw_nr": "Zapisano zawiadomienie ZAW-NR",
+    "zawiadomienie_zaw_nr_usuniete": "Usunięto zawiadomienie ZAW-NR",
     "zawieszenie_przychody_kasowe": "Zapisano, czy przychody z okresu zawieszenia są kasowe",
     "zawieszenie_usuniete": "Usunięto zawieszenie działalności",
     "zawieszenie_wznowione": "Wznowiono działalność po zawieszeniu",

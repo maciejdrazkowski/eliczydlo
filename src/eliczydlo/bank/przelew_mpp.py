@@ -91,6 +91,21 @@ def vat_pln_zakupu_lub_none(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
         return None
 
 
+def xml_nieczytelny(sciezka_xml: str | None) -> bool:
+    """Czy plik faktury wskazany w bazie nie daje się otworzyć ani sparsować tym samym parserem co `czy_mpp_z_dokumentu`.
+
+    Pusta ścieżka to faktura spoza KSeF bez pliku, a nie błąd odczytu, więc wtedy `False`. Brak pliku przy
+    wskazanej ścieżce to `True`: `czy_mpp_z_dokumentu` daje wtedy `None`, a `None` nie jest brakiem obowiązku."""
+    if not sciezka_xml:
+        return False
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    try:
+        etree.parse(sciezka_xml, parser)
+    except (OSError, etree.XMLSyntaxError):
+        return True
+    return False
+
+
 def obowiazek_mpp(conn: sqlite3.Connection, faktura_zakupu_id: int, data_platnosci: date) -> bool | None:
     """Czy zapłata za fakturę zakupu musi iść w MPP (art. 108a ust. 1a ustawy o VAT): faktura z P_18A = 1
     i kwota należności ogółem w złotych powyżej progu z rejestru. `None`, gdy P_18A nie da się odczytać: brak

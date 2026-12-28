@@ -468,6 +468,7 @@ def test_cofniecie_gotowki_rr_w_kontrahentach_odmawia_a_rr_cofnij_zaplate_cofa_c
 
     with pytest.raises(NieprawidloweDaneError, match=f"rr cofnij-zaplate --id {wynik.id}") as blad:
         kontrahenci.cofnij_zaplate_bez_rachunku(
+            cfg,
             conn, faktura_zakupu_id=fz_id, wpis_id=wpis_id, powod="pomyłka", kontekst=_kontekst()
         )
 
@@ -502,6 +503,7 @@ def test_wystawienie_rr_z_gotowka_na_zakupie_odmawia_w_obu_drogach_cofniecia(cfg
 
     with pytest.raises(NieprawidloweDaneError, match=f"rr cofnij-zaplate --id {wynik.id}"):
         kontrahenci.cofnij_zaplate_bez_rachunku(
+            cfg,
             conn, faktura_zakupu_id=fz_wystawienia, wpis_id=wpis_id, powod="pomyłka", kontekst=_kontekst()
         )
 
@@ -1354,7 +1356,7 @@ def test_zaplata_po_roku_eksportuje_dziennik_zdarzen_raz(cfg, conn, monkeypatch)
 
 def test_cena_z_kropka_jako_tysiace_odmawia_a_z_przecinkiem_daje_tysiac_zl(cfg, conn):
     # „1.000” można czytać jako tysiąc albo jako jeden złoty, więc program odmawia przed numerem. Zapis „1000,00”
-    # przy ilości 2 daje 2000,00 zł netto. Przed poprawką „1.000” przechodziło jako 1 zł i dawało 2,00 zł.
+    # przy ilości 2 daje 2000,00 zł netto. „1.000” bez odmowy dawałoby 1 zł i 2,00 zł.
     rolnik_id = _rolnik(conn)
     with pytest.raises(NieprawidloweDaneError, match="dwa sposoby"):
         _wystaw(cfg, conn, rolnik_id, ilosc="2", cena="1.000")

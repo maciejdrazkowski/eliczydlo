@@ -21,6 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Callable
 
 from eliczydlo.bledy import FakturyError
+from eliczydlo.core.kwoty import formatuj_kwote
 
 from eliczydlo.faktury.model import (
     DaneFaktury,
@@ -30,6 +31,7 @@ from eliczydlo.faktury.model import (
     RodzajKorygowanej,
     TypKorekty,
     dodaj_roznice_sum,
+    podsumuj_pozycje,
     podsumuj_rozliczenie,
 )
 
@@ -136,7 +138,19 @@ def _sprawdz_rozliczenie_po_korekcie(korygowana: DaneFaktury, nowe_netto: Mappin
             nabywca_podatnik=korygowana.nabywca.czy_podatnik,
         )
     except ValueError as blad:
-        raise FakturyError(str(blad), kod="faktury.korekta_niedozwolona") from blad
+        komunikat = (
+            f"{blad} CO ZROBIĆ: korektę wystaw w KSeF poza programem, z numerem spoza serii FK programu, i ujmij ją ręcznie."
+        )
+        # Zaliczki większe niż zamówienie po korekcie oznaczają nadpłatę do zwrotu, o której program musi powiedzieć.
+        zaliczki = sum((z.zaliczka.kwota_zaplaty for z in korygowana.rozliczone_zaliczki), Decimal("0.00"))
+        brutto_po_korekcie = podsumuj_pozycje(po_pelne, korygowana.data_sprzedazy, nabywca_podatnik=True).brutto
+        if zaliczki > brutto_po_korekcie:
+            jednostka = "zł" if korygowana.waluta == "PLN" else korygowana.waluta
+            komunikat += (
+                f" Zaliczki są większe niż zamówienie po korekcie o {formatuj_kwote(zaliczki - brutto_po_korekcie)} "
+                f"{jednostka} brutto, więc tę część zaliczki zwróć nabywcy."
+            )
+        raise FakturyError(komunikat, kod="faktury.korekta_niedozwolona") from blad
     return korygowana.brutto
 
 
@@ -183,10 +197,14 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
     `None`, gdy wiersza nie ma). Nie jest to sam P_6: faktura wystawiona przed dostawą ma obowiązek z wystawienia.
     Przyczyna istniejąca od wystawienia należy do okresu obowiązku faktury pierwotnej (art. 29a ust. 17 ustawy
     o VAT), więc odmowa wskazuje TypKorekty=1. Przyczyna powstała później należy do okresu, w którym powstała:
-    program nie zgaduje tego okresu, pyta o datę i odmawia, gdy to miesiąc inny niż korekty (reguła 5)."""
-    if typ != 2 or not podwyzka:
+    program nie zgaduje tego okresu, pyta o datę i odmawia, gdy to miesiąc inny niż korekty (reguła 5). Dotyczy to
+    TypKorekty=1 i 2. Przy TypKorekty=1 podwyżka zawsze ujmuje się w okresie obowiązku, więc przyczyna od wystawienia
+    albo powstała w tym miesiącu przechodzi, a późniejsza przyczyna wymaga TypKorekty=2."""
+    if not podwyzka:
         return
     if okres_obowiazku is None:
+        if typ != 2:
+            return
         raise FakturyError(
             "Faktura korygowana nie ma wiersza rejestru VAT, więc program nie zna okresu obowiązku podatkowego, "
             "a podwyższenie TypKorekty=2 od niego zależy. Zasil rejestr VAT faktury korygowanej i powtórz korektę. "
@@ -201,6 +219,8 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
             "nie, datę, w której powstała.",
             kod="faktury.korekta_niedozwolona")
     if przyczyna_od_wystawienia:
+        if typ == 1:
+            return
         if typ_1_mozliwy:
             raise FakturyError(
                 "Przyczyna podwyższenia istniała od wystawienia faktury, więc zwiększenie podstawy należy do okresu "
@@ -212,7 +232,9 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
             f"obowiązku faktury pierwotnej ({okres_obowiazku}, art. 29a ust. 17 ustawy o VAT). Tej korekty program nie "
             "ujmie, bo okres obowiązku jest zamknięty w księgach albo złożony w JPK. "
             f"CO ZROBIĆ: rozlicz podwyżkę w deklaracji za {okres_obowiazku} poza programem "
-            f"(korekta JPK_V7 za {okres_obowiazku}). Nic nie zostało wysłane.",
+            f"(korekta JPK_V7 za {okres_obowiazku}). Fakturę korygującą z TypKorekty=1 wystaw w KSeF poza programem "
+            "(np. w aplikacji KSeF) i nadaj jej numer spoza serii FK programu, potem skoryguj JPK_V7 za "
+            f"{okres_obowiazku} i ujęcie w księgach z biurem. Nic nie zostało wysłane.",
             kod="faktury.korekta_niedozwolona")
     if data_przyczyny is None:
         raise FakturyError(
@@ -223,13 +245,23 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
             f"Data przyczyny {data_przyczyny.isoformat()} musi mieścić się między wystawieniem faktury "
             f"({korygowana.data_wystawienia.isoformat()}) a wystawieniem korekty ({data_korekty.isoformat()}).",
             kod="faktury.korekta_niedozwolona")
+    if typ == 1:
+        if f"{data_przyczyny:%Y-%m}" == okres_obowiazku:
+            return
+        raise FakturyError(
+            f"Przyczyna podwyższenia powstała {data_przyczyny.isoformat()}, a faktura korygowana ma obowiązek w okresie "
+            f"{okres_obowiazku}. TypKorekty=1 ujmuje podwyższenie tylko w okresie obowiązku, a ta przyczyna powstała "
+            "później. Użyj TypKorekty=2 (podwyższenie w miesiącu korekty). Nic nie zostało wysłane.",
+            kod="faktury.korekta_niedozwolona")
     if (data_przyczyny.year, data_przyczyny.month) != (data_korekty.year, data_korekty.month):
         if f"{data_przyczyny:%Y-%m}" == okres_obowiazku:
             co = ("przyczyna powstała w miesiącu obowiązku faktury, więc wystaw korektę z TypKorekty=1."
                   if typ_1_mozliwy else
                   f"tej korekty program nie ujmie, bo okres {okres_obowiazku} jest zamknięty albo złożony w JPK. "
                   f"Rozlicz podwyżkę w deklaracji za {okres_obowiazku} poza programem "
-                  f"(korekta JPK_V7 za {okres_obowiazku}).")
+                  f"(korekta JPK_V7 za {okres_obowiazku}). Fakturę korygującą z TypKorekty=1 wystaw w KSeF poza "
+                  "programem (np. w aplikacji KSeF) i nadaj jej numer spoza serii FK programu, potem skoryguj JPK_V7 za "
+                  f"{okres_obowiazku} i ujęcie w księgach z biurem.")
         else:
             co = (f"rozlicz podwyżkę w deklaracji za {data_przyczyny:%Y-%m} poza programem "
                   f"(korekta JPK_V7 za {data_przyczyny:%Y-%m}).")

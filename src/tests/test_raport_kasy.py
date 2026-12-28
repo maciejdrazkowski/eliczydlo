@@ -17,7 +17,7 @@ import dataclasses
 import json
 import shutil
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -27,6 +27,7 @@ from lxml import etree
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
+from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.jpk import dane, v7m
@@ -390,6 +391,14 @@ def test_prog_nie_obejmuje_vat_w_skrzynce(conn):
     assert skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2026) == ()
 
 
+@pytest.fixture
+def zegar_po_raportach(monkeypatch):
+    """Raporty z 2027 i 2028 r. są z przyszłości względem zegara maszyny, a te testy opisują okresy po nim.
+    Zegar programu stoi w 2028 r., żeby odmowa daty z przyszłości nie zmieniała tego, co test sprawdza."""
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2028, 3, 1, 10, 0).astimezone())
+
+
+@pytest.mark.usefixtures("zegar_po_raportach")
 def test_przekroczenie_w_roku_poprzednim_nie_daje_utraty_w_biezacym(conn):
     # 2026: 25 000 zł brutto w marcu (23 148,15 zł netto przy 8 %) przekracza próg. Od 1.01.2027 zwolnienia nie ma.
     # W 2027 druga sprzedaż w marcu (też 25 000 zł brutto) nie daje pozycji "od 1.06.2027": zwolnienia w 2027 r. i tak nie ma.
@@ -506,6 +515,7 @@ def test_faktura_do_paragonu_przez_rejestr_zapisuje_fp_i_nie_podwaja_sumy(conn):
     assert okres.p_38_podatek_nalezny == Decimal("230")
 
 
+@pytest.mark.usefixtures("zegar_po_raportach")
 def test_po_wygasnieciu_zwolnienia_raport_kasy_zapisuje_sie_bez_progu(conn):
     """DU/2024/1902 § 3 ust. 1 pkt 1: zwolnienie działa nie dłużej niż do 31.12.2027. Od 2028 r.
     w rejestrze reguł nie ma progu, a raport RO ma się zapisać mimo to: brak progu nie blokuje

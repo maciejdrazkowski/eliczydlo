@@ -482,7 +482,7 @@ def test_klient_przekazuje_odpowiedz_mpp_do_rozdzialu(conn, monkeypatch):
     # Wrapper klienta niesie `zaplata_mpp` do usługi; bez odpowiedzi przekazuje None, a nie wartość domyślną.
     przekazane: dict[str, object] = {}
 
-    def _zapamietaj(conn_, pozycja_id, **kwargs):
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
         przekazane.clear()
         przekazane.update(kwargs, pozycja_id=pozycja_id)
 
