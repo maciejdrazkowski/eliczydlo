@@ -7753,8 +7753,11 @@ def zaplac_skladki_platnika(
         )
     opis = f"Wpłata składek ZUS płatnika za {okres}"
     if not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return _zaplac_skladki_jdg(
-            cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota, uwagi=uwagi, plik=plik
+        return _z_ostrzezeniem_powtorki(
+            conn,
+            _zaplac_skladki_jdg(cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota, uwagi=uwagi, plik=plik),
+            okres=okres,
+            kwota=kwota,
         )
     miesiac = data.strftime("%Y-%m")
     if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
@@ -7811,7 +7814,26 @@ def zaplac_skladki_platnika(
         )
         if data > uslugi_zus.termin_dra(cfg, okres):
             komunikat += _zdanie_o_nkup_bez_naleznych(conn, okres, data)
-    return WynikWplatyPlatnika(wplata_id, None, komunikat)
+    return _z_ostrzezeniem_powtorki(
+        conn, WynikWplatyPlatnika(wplata_id, None, komunikat), okres=okres, kwota=kwota
+    )
+
+
+def _z_ostrzezeniem_powtorki(
+    conn: sqlite3.Connection, wynik: WynikWplatyPlatnika, *, okres: str, kwota: Decimal
+) -> WynikWplatyPlatnika:
+    """Dopisuje do komunikatu wpłaty ostrzeżenie o tej samej wpłacie wpisanej wcześniej (np. z wyciągu), wspólne
+    dla spółki i JDG. Komunikat bez powtórki wraca bez zmian."""
+    ostrzezenie = uslugi_podatki.ostrzezenie_powtorki_wplaty(
+        conn,
+        id_wplaty=wynik.wplata_id,
+        rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        okres=okres,
+        kwota=kwota,
+    )
+    if ostrzezenie is None:
+        return wynik
+    return WynikWplatyPlatnika(wynik.wplata_id, wynik.kpir_wpis_id, f"{wynik.komunikat} {ostrzezenie}")
 
 
 #: Odwrócenie nkup w dniu wpłaty, która domyka należne DRA po terminie. Składka zapłacona
