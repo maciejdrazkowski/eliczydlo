@@ -773,3 +773,38 @@ def test_rozjazd_konca_dzialalnosci_podaje_polecenie_korekty_a_nie_zapisu(tmp_pa
     komunikat = str(blad.value)
     assert 'przeksztalcenie korekta --data RRRR-MM-DD --potwierdz "KORYGUJ WPIS PRZEKSZTAŁCENIA"' in komunikat
     assert "przeksztalcenie zapisz" not in komunikat
+
+
+def test_ostatni_dzien_jdg_w_zamknieciu_roku_podaje_korekte(tmp_path, conn: sqlite3.Connection, monkeypatch):
+    """Zamknięcie roku czyta `ostatni_dzien_jdg`, a ten przy rozjeździe remanentu z wpisem podaje polecenie
+    `przeksztalcenie korekta`, nie zapis.
+
+    Ręcznie: wpis przekształcenia 1.07.2026, remanent końcowy na 30.06.2026. Spis zamykający JDG idzie na dzień wpisu,
+    więc 30.06 ≠ 1.07 i program odmawia. Remanent podstawiony przez monkeypatch, bo zapis spisu na 30.06 ma własne
+    wymagania (pozycje, dni zakończenia) i nie jest tu przedmiotem testu."""
+    cfg = _cfg(tmp_path, rozpoczecie=date(2026, 1, 1))
+    _zapisz_wpis(cfg, conn, date(2026, 7, 1))
+    monkeypatch.setattr(kpir_zamkniecie_roku, "_data_remanentu_koncowego", lambda _conn, _rok: date(2026, 6, 30))
+
+    with pytest.raises(KpirError) as blad:
+        kpir_zamkniecie_roku.ostatni_dzien_jdg(conn, 2026)
+    assert blad.value.kod == "kpir.rozjazd_konca_dzialalnosci"
+    assert 'przeksztalcenie korekta --data RRRR-MM-DD --potwierdz "KORYGUJ WPIS PRZEKSZTAŁCENIA"' in str(blad.value)
+    assert "przeksztalcenie zapisz" not in str(blad.value)
+
+
+def test_rozjazd_konca_w_skrzynce_podaje_korekte_w_naprawie(tmp_path, conn: sqlite3.Connection):
+    """Pozycja Skrzynki o końcu działalności niesie w `naprawa` polecenie `przeksztalcenie korekta`.
+
+    Ręcznie: wpis przekształcenia 1.07.2026 daje koniec 30.06.2026, config podaje 31.05.2026, więc rozjazd. Asercja
+    czyta pole `naprawa` pozycji, bo żaden inny test go nie sprawdza."""
+    cfg = _cfg(tmp_path, zakonczenie=date(2026, 5, 31), rozpoczecie=date(2026, 1, 1))
+    _zapisz_wpis(cfg, conn, date(2026, 7, 1))
+
+    brak = uslugi_skrzynka._brak_konca_dzialalnosci(cfg, conn)
+
+    assert brak is not None
+    assert brak.identyfikator == "termin:koniec-dzialalnosci"
+    assert brak.naprawa == (
+        'python -m eliczydlo przeksztalcenie korekta --data RRRR-MM-DD --potwierdz "KORYGUJ WPIS PRZEKSZTAŁCENIA"'
+    )
