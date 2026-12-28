@@ -382,6 +382,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "rachunek_bankowy_dodaj": "Dodano rachunek bankowy",
     "rachunek_bankowy_ustaw_domyslny": "Ustawiono domyślny rachunek bankowy",
     "rachunek_bankowy_ustaw_walute": "Ustawiono walutę rachunku bankowego",
+    "rachunek_bankowy_ustaw_vat": "Ustawiono flagę rachunku VAT",
     "regula_zakupu_dodana": "Dodano regułę zakupu",
     "regula_zakupu_propozycja_odrzucona": "Odrzucono propozycję reguły zakupu",
     "regula_zakupu_usunieta": "Usunięto regułę zakupu",
