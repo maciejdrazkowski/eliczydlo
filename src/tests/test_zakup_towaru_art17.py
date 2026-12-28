@@ -90,6 +90,7 @@ def _dodaj(cfg, conn, **zmiany):
         towar_art17=True,
         stawka_vat="23",
         oswiadczenie_art17=True,
+        kolumna_kosztu="15",
     )
     dane.update(zmiany)
     return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(cfg, conn, kontekst=_kontekst(), **dane)
@@ -376,7 +377,7 @@ def test_cli_dostawa_art17_drukuje_k31_k32_i_zapisuje_koszt(cfg, tmp_path, capsy
         "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
         "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
         "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
-        "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
+        "--kolumna", "15", "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
     ])
 
     wydruk = capsys.readouterr().out
@@ -407,13 +408,55 @@ def test_cli_dostawa_art17_bez_oswiadczenia_to_odmowa(cfg, tmp_path, capsys):
         "--numer", "DE-0002", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
         "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
         "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
-        "--towar-art17", "--stawka", "23",
+        "--kolumna", "15", "--towar-art17", "--stawka", "23",
     ])
 
     wydruk = capsys.readouterr().out
     assert kod == 1
     assert "BŁĄD" in wydruk and "oświadczenie" in wydruk
     assert "Traceback" not in wydruk
+
+
+def test_dostawa_art17_bez_kolumny_kosztu_odmawia_przed_zapisem(cfg, conn):
+    # Kolumna kosztu nie ma domyślnej wartości przy dostawie towaru: 15 (pozostałe wydatki) byłaby zgadywaniem, w której
+    # kolumnie kończy się koszt. Odmowa idzie przed fakturą, wierszem rejestru i wpisem KPiR.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(cfg, conn, kolumna_kosztu=None)
+
+    assert blad.value.kod == "rejestr_vat.zakup_towaru_art17"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_dostawa_art17").fetchone()[0] == 0
+
+
+def test_cli_dostawa_art17_bez_kolumny_to_odmowa(cfg, tmp_path, capsys):
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    oznacz_profil_vat(baza)
+    baza.close()
+
+    kod = main([
+        "--config", str(tmp_path / "config.toml"),
+        "kpir", "zaksieguj", "zakup-zagraniczny",
+        "--numer", "DE-0003", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
+        "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
+        "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
+        "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
+    ])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wydruk and "kolumny kosztu" in wydruk
+    baza = db.polacz(sciezka_bazy)
+    try:
+        assert baza.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    finally:
+        baza.close()
 
 
 def _wycofaj(cfg, conn, faktura_id, *, data="2026-11-03", powod="błędna kwota netto", potwierdzam_inny_rok=False):
@@ -869,7 +912,7 @@ def test_cli_dostawa_art17_anuluj_stornuje_i_drukuje_komunikat(cfg, tmp_path, ca
         "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
         "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
         "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
-        "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
+        "--kolumna", "15", "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
     ]) == 0
     capsys.readouterr()
 
@@ -1275,7 +1318,7 @@ def test_cli_dostawa_art17_w_innym_roku_bez_flagi_podpowiada_flage(cfg, tmp_path
         "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
         "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
         "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
-        "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
+        "--kolumna", "15", "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
     ]) == 0
     capsys.readouterr()
     wycofanie = ["rejestr-vat", "dostawa-art17-anuluj", "--id", "1", "--data", "2027-01-05", "--powod", "błędna kwota"]
