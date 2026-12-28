@@ -11,6 +11,7 @@ sam wzorzec wstrzykiwania co `zapytaj_system` w
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -22,6 +23,7 @@ from eliczydlo.core import backup as core_backup
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi import backup as uslugi_backup
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
@@ -284,6 +286,32 @@ def test_zrob_kopie_odmawia_bez_zgodnego_podmiotu(
     inny = Kontekst.nowy("0000000000", "test")
     with pytest.raises(Exception):
         uslugi_backup.zrob_kopie(cfg, conn, kontekst=inny)
+
+
+def test_kopia_przed_aktualizacja_zapisuje_wersje_mimo_bledu_retencji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Kopia przed aktualizacją ma wpis `aktualizacja_kopia` także wtedy, gdy retencja rzuca `BackupError`.
+
+    Stary kod zapisywał wpis dopiero po `zrob_kopie`, a ta kończyła się retencją, więc wyjątek omijał wpis i po
+    aktualizacji nie widać, która kopia zabezpieczała którą wersję. Oczekiwane: `BackupError` i jeden wpis
+    z `wersja_docelowa` "v0.3.0". Dziś: wpisu nie ma.
+    """
+
+    def _retencja_rzuca(*_args, **_kwargs):
+        raise BackupError("Nie udało się usunąć zrzutu", kod="backup.odmowa_kasowania")
+
+    monkeypatch.setattr(uslugi_backup, "zastosuj_retencje", _retencja_rzuca)
+
+    with pytest.raises(BackupError):
+        uslugi_aktualizacje.kopia_przed_aktualizacja(cfg, conn, kontekst=kontekst, wersja_docelowa="v0.3.0")
+
+    wpisy = _wpisy_dziennika(conn, "aktualizacja_kopia")
+    assert len(wpisy) == 1
+    assert json.loads(wpisy[0]["dane_po"])["wersja_docelowa"] == "v0.3.0"
 
 
 # --- sprawdz_integralnosc (mutacja: dziennik) -------------------------------
