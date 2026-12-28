@@ -542,3 +542,70 @@ def test_lista_pln_nie_pyta_bazy_o_brutto_ktore_faktura_ma(conn):
 
     assert [f.numer_faktury for f in lista] == ["FZ/PLN-DUZA"]
     assert liczba_wiele == liczba_sama
+
+
+def _karty_bialej_listy(conn, dzisiaj: date) -> list[str]:
+    from eliczydlo.uslugi import skrzynka
+
+    return [p.identyfikator for p in skrzynka._pozycje_bialej_listy(conn, dzisiaj)]
+
+
+def test_zaplacona_gotowka_i_pominieta_faktura_nie_maja_karty_bialej_listy(conn):
+    """Ręcznie: dwie faktury po 18 450,00 zł. Pierwsza zapłacona gotówką w całości, druga pominięta w księgach.
+    Oczekiwane: brak kart `kontrola:biala-lista`. Stary kod zwraca obie karty, bo bierze całą listę sprawdzeń."""
+    zaplacona = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/ZAPL")
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, ?, ?)",
+        (zaplacona, "2026-09-01", "18450.00"),
+    )
+    pominieta = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/POM")
+    conn.execute(
+        "INSERT INTO pominiecie_faktury_zakupu (faktura_zakupu_id, powod) VALUES (?, 'zakup prywatny')",
+        (pominieta,),
+    )
+    conn.commit()
+
+    assert [f.faktura_zakupu_id for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)] == [
+        zaplacona,
+        pominieta,
+    ]
+    assert _karty_bialej_listy(conn, date(2026, 9, 2)) == []
+
+
+def test_zaplata_czesciowa_zostawia_karte(conn):
+    """Ręcznie: 18 450,00 zł brutto, zapłacono gotówką 9 000,00 zł, do zapłaty zostaje 9 450,00 zł.
+    Oczekiwane: karta zostaje. Filtr zapłaty nie może liczyć częściowej wpłaty jako całej należności."""
+    faktura = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/CZESC")
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, ?, ?)",
+        (faktura, "2026-09-01", "9000.00"),
+    )
+    conn.commit()
+
+    assert _karty_bialej_listy(conn, date(2026, 9, 2)) == [f"kontrola:biala-lista:{faktura}"]
+
+
+def test_zaplata_przelewem_na_niepotwierdzony_rachunek_bez_zaw_nr_zostawia_karte(conn):
+    """Ręcznie: 18 450,00 zł brutto, zapłacona 27.08.2026 przelewem z wyciągu na rachunek, którego wykaz nie potwierdził
+    na dzień zlecenia, i bez zawiadomienia ZAW-NR. Zapłata ma skutek w kosztach, więc karta zostaje.
+    Oczekiwane: karta `kontrola:biala-lista` jest. Stary kod też ją zwraca, nowy filtr nie może jej zdjąć."""
+    faktura = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/PRZELEW")
+    conn.execute("UPDATE faktura_zakupu SET data_zaplaty = ? WHERE id = ?", ("2026-08-27", faktura))
+    _zasiej_platnosc_z_wyciagu(conn, faktura, _RACHUNEK_CYFRY, "2026-08-27", "18450.00")
+
+    assert _karty_bialej_listy(conn, date(2026, 9, 2)) == [f"kontrola:biala-lista:{faktura}"]
+
+
+def test_zaw_nr_na_rachunek_zaplaty_zdejmuje_karte(conn):
+    """Ręcznie: ta sama faktura co wyżej, a do tego zawiadomienie ZAW-NR na ten NIP i rachunek, złożone 31.08.2026.
+    Oczekiwane: brak karty, bo obowiązek ZAW-NR jest spełniony. Stary kod zwraca kartę."""
+    faktura = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/ZAW")
+    conn.execute("UPDATE faktura_zakupu SET data_zaplaty = ? WHERE id = ?", ("2026-08-27", faktura))
+    _zasiej_platnosc_z_wyciagu(conn, faktura, _RACHUNEK_CYFRY, "2026-08-27", "18450.00")
+    conn.execute(
+        "INSERT INTO zawiadomienie_zaw_nr (nip, rachunek_znormalizowany, data_zlozenia) VALUES (?, ?, ?)",
+        (_NIP_DOSTAWCY, _RACHUNEK_CYFRY, "2026-08-31"),
+    )
+    conn.commit()
+
+    assert _karty_bialej_listy(conn, date(2026, 9, 2)) == []
