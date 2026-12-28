@@ -11,9 +11,12 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import pulpit as uslugi_pulpit
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 
 @pytest.fixture
@@ -114,6 +117,44 @@ def test_dane_pulpitu_rok_zakonczony_liczy_luki_rok_przyszly_nie(conn):
     # Pusta lista to „nie liczono”: flaga mówi ekranom, żeby nie pisały „Brak luk do dziś.”
     assert przyszly.miesiace_bez_wpisow == ()
     assert przyszly.miesiace_liczone is False
+
+
+def test_ryczaltowiec_liczy_luki_z_ewidencji_a_nie_z_pustej_kpir(conn):
+    """Ryczałt nie prowadzi KPiR, więc luki liczą się z ewidencji przychodów (`ryczalt_przychod`).
+    Profil ryczałtu od 1.01.2027, start działalności 14.07.2026, jeden przychód z 15.01.2027, dziś 15.02.2027.
+    Zakres to 2027-01 i 2027-02 (2 miesiące), przychód jest w styczniu (1 miesiąc z wpisem),
+    więc bez wpisu zostaje luty: ('2027-02',).
+    Przed poprawką luki liczyły się z pustej KPiR, czyli ('2027-01', '2027-02'), a pola `ryczalt` nie było."""
+    cfg = _cfg()
+    oznacz_podmiot(conn, nip="1111111111")
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    uslugi_ryczalt.dodaj_przychod(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(nip="1111111111"),
+        data_uzyskania=date(2027, 1, 15),
+        kwota=Decimal("1000"),
+        punkt="1",
+        numer_dowodu="FV/1/2027",
+        data_wpisu=date(2027, 1, 15),
+        dzisiaj=date(2027, 2, 15),
+    )
+
+    wynik = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2027, dzisiaj=date(2027, 2, 15))
+
+    assert wynik.ryczalt is True
+    assert wynik.miesiace_bez_wpisow == ("2027-02",)
+    assert (wynik.miesiace_w_zakresie, wynik.miesiace_z_dekretami) == (2, 1)
 
 
 def test_awaria_zaleglosci_nie_kladzie_pulpitu_i_nie_milczy(conn, monkeypatch):

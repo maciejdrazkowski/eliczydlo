@@ -26,6 +26,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi.backup import opis_integralnosci
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.pulpit import NAPIS_KOMPLETNOSCI_NIE_LICZONEJ, NAPIS_LUK_NIE_LICZONYCH
 from eliczydlo.web import operacje
@@ -90,8 +91,20 @@ def widok_pulpitu(dane: Any, *, handlowe: bool, dzisiaj: date) -> dict[str, Any]
         }
         for m in dane.stan.miesiace
     ]
-    z_wpisami = len(dane.stan.miesiace)
     bez_wpisow = len(dane.miesiace_bez_wpisow)
+    if dane.ryczalt:
+        # Ryczałt nie ma KPiR: kompletność liczy usługa z ewidencji przychodów.
+        z_wpisami = dane.miesiace_z_dekretami
+        wszystkie = dane.miesiace_w_zakresie
+        napis_bez = (
+            f"{bez_wpisow} mies. bez przychodu w ewidencji."
+            if bez_wpisow
+            else "Każdy miesiąc do dziś ma przychód w ewidencji."
+        )
+    else:
+        z_wpisami = len(dane.stan.miesiace)
+        wszystkie = z_wpisami + bez_wpisow
+        napis_bez = f"{bez_wpisow} mies. bez ani jednego wpisu"
     ostatni = dane.stan.miesiace[-1] if dane.stan.miesiace else None
     do_sprawdzenia = dane.do_sprawdzenia
     terminy = []
@@ -120,7 +133,11 @@ def widok_pulpitu(dane: Any, *, handlowe: bool, dzisiaj: date) -> dict[str, Any]
             for z in (dane.zaleglosci.pozycje if dane.zaleglosci is not None else ())
         ],
         "nie_ustalono": list(dane.zaleglosci_nie_ustalono),
-        "naglowek_luk": "Miesiące bez dekretów" if handlowe else "Miesiące bez wpisów",
+        "naglowek_luk": (
+            "Miesiące bez przychodu w ewidencji"
+            if dane.ryczalt
+            else "Miesiące bez dekretów" if handlowe else "Miesiące bez wpisów"
+        ),
         "luki": list(dane.miesiace_bez_wpisow),
         "luki_napis": (
             "Brak luk do dziś." if dane.miesiace_liczone else (dane.powod_nieliczenia or NAPIS_LUK_NIE_LICZONYCH)
@@ -133,8 +150,9 @@ def widok_pulpitu(dane: Any, *, handlowe: bool, dzisiaj: date) -> dict[str, Any]
             "liczone": dane.miesiace_liczone,
             "napis_nieliczone": dane.powod_nieliczenia or NAPIS_KOMPLETNOSCI_NIE_LICZONEJ,
             "z_wpisami": str(z_wpisami),
-            "wszystkie": str(z_wpisami + bez_wpisow),
+            "wszystkie": str(wszystkie),
             "bez_wpisow": str(bez_wpisow),
+            "napis_bez": napis_bez,
             "blokady": str(len(dane.blokady)),
             "sa_blokady": bool(dane.blokady),
             "termin": najblizszy,
@@ -182,20 +200,22 @@ def sprawdz_integralnosc(request: Request, token_operacji: str = Form("")) -> Re
                 kon.conn,
                 kontekst=kon.kontekst("strona: sprawdź integralność bazy"),
             )
-            return {"wynik": wynik}
+            return {"wynik": opis_integralnosci(wynik), "uszkodzona": wynik != "ok"}
 
         # Bez zwolnienia tokenu: formularz nie ma pól, więc poprawionych danych z tym tokenem nie ma. Odmowa zostaje
         # wynikiem tokenu, a ponowne sprawdzenie idzie z nowym tokenem strony.
         wynik, stan = operacje.jednorazowo(
             kon.ust, "integralnosc", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych,
         )
+    uszkodzona = bool(wynik.get("uszkodzona"))
     return SZABLONY.TemplateResponse(
         request,
         "_wynik.html",
         {
             "tytul": "Integralność bazy",
             "tekst": str(wynik.get("wynik", wynik.get("blad", ""))),
-            "blad": "blad" in wynik,
+            "linie": str(wynik.get("wynik", "")).splitlines() if uszkodzona else [],
+            "blad": "blad" in wynik or uszkodzona,
             "powtorka": stan == "powtorka",
         },
         status_code=409 if stan == "w_toku" else 200,

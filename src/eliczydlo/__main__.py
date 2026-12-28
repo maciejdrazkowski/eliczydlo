@@ -6477,6 +6477,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  powód: {e.powod or 'nie podano'}")
         print("  Korekta NIE istnieje w KSeF i NIE została zaksięgowana.")
         print(f"  Numer {e.numer} jest zużyty i nie wraca do puli.")
+        print("  Popraw dane i powtórz korektę tej samej faktury: `python -m eliczydlo faktury koryguj ...`.")
         conn.close()
         return 1
     except (
@@ -6739,7 +6740,8 @@ def _jpk_kr_pd_potwierdz_zakres(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podmiot_zmiana_danych(args: argparse.Namespace) -> int:
-    """Wpis dnia zmiany danych JDG: od niego program liczy termin 7 dni na wniosek w CEIDG."""
+    """Wpis dnia zmiany danych JDG i spółki cywilnej: od niego program liczy termin 7 dni na wniosek w CEIDG
+    (JDG) albo zgłoszenie NIP-2 (spółka cywilna)."""
     from datetime import date
 
     from eliczydlo.bledy import BladProgramuError
@@ -6752,18 +6754,14 @@ def _polecenie_podmiot_zmiana_danych(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_zmiana_danych.zapisz(
+        zdanie = uslugi_zmiana_danych.zapisz(
             cfg, conn, data, kontekst=_kontekst(cfg, "podmiot zmiana-danych")
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
         conn.close()
         return 1
-    print(f"Wpisano zmianę danych z dnia {data:%d.%m.%Y}.")
-    print(
-        f"Terminy zgłoszeń ({rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, data)} dni od zmiany) "
-        "są w skrzynce pracy i na pulpicie."
-    )
+    print(zdanie)
     conn.close()
     return 0
 
@@ -9629,6 +9627,28 @@ def _polecenie_backup_zrzut(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     kontekst = _kontekst(cfg, "backup zrzut")
+    wysylka_nieudana = False
+
+    def po_zrzucie(zrzut: uslugi_backup.ZrzutLokalny) -> None:
+        # Wysyłka idzie przed retencją: kopia, która już leży na dysku, ma trafić do celów i zostawić wpis,
+        # nawet gdy retencja potem nie może nic skasować.
+        nonlocal wysylka_nieudana
+        sciezka = uslugi_backup.katalog_zrzutow_lokalnych(cfg) / zrzut.nazwa_pliku
+        print(f"Zrzut bazy: {sciezka}")
+        if not args.wyslij:
+            print(
+                "Wysyłka pominięta (dodaj --wyslij, żeby wysłać do celów z config.toml)."
+            )
+            return
+        try:
+            wyslane = uslugi_backup.wyslij(cfg, conn, sciezka, kontekst=kontekst)
+        except BackupError as e:
+            print(f"BŁĄD wysyłki backupu: {e}")
+            wysylka_nieudana = True
+            return
+        for cel in wyslane:
+            print(f"  wysłano: {cel}")
+
     try:
         # `zrob_snapshot` pod spodem odmawia, gdy w config.toml nie ma
         # sekcji [backup] — katalog zrzutów nie ma wartości domyślnej, bo
@@ -9636,7 +9656,7 @@ def _polecenie_backup_zrzut(args: argparse.Namespace) -> int:
         # gorsza niż jej brak. Ta odmowa mówi wprost, co dopisać do pliku,
         # więc ma dotrzeć jako komunikat, a nie jako traceback.
         try:
-            zrzut = uslugi_backup.zrob_kopie(cfg, conn, kontekst=kontekst)
+            uslugi_backup.zrob_kopie(cfg, conn, kontekst=kontekst, po_zrzucie=po_zrzucie)
         except BackupError as e:
             print(f"BŁĄD: {e}")
             # Także tutaj: `zrob_kopie` woła retencję na końcu, więc błąd
@@ -9649,28 +9669,11 @@ def _polecenie_backup_zrzut(args: argparse.Namespace) -> int:
             ):
                 print(f"  retencja zdążyła usunąć: {nazwa}")
             return 1
-        sciezka = uslugi_backup.katalog_zrzutow_lokalnych(cfg) / zrzut.nazwa_pliku
-        print(f"Zrzut bazy: {sciezka}")
         for nazwa in uslugi_backup.usuniete_przez_retencje(conn, kontekst.command_id):
             print(f"  retencja usunęła: {nazwa}")
-
-        if not args.wyslij:
-            print(
-                "Wysyłka pominięta (dodaj --wyslij, żeby wysłać do celów z config.toml)."
-            )
-            return 0
-
-        try:
-            wyslane = uslugi_backup.wyslij(cfg, conn, sciezka, kontekst=kontekst)
-        except BackupError as e:
-            print(f"BŁĄD wysyłki backupu: {e}")
-            return 1
     finally:
         conn.close()
-
-    for cel in wyslane:
-        print(f"  wysłano: {cel}")
-    return 0
+    return 1 if wysylka_nieudana else 0
 
 
 def _polecenie_aktualizacja_sprawdz(args: argparse.Namespace) -> int:
@@ -11845,7 +11848,9 @@ def _polecenie_rozliczenie_pulpit(args: argparse.Namespace) -> int:
         print(dane.powod_nieliczenia or uslugi_pulpit.NAPIS_LUK_NIE_LICZONYCH)
     else:
         naglowek_bez_wpisow = (
-            "Miesiące bez dekretów"
+            "Miesiące bez przychodu w ewidencji"
+            if dane.ryczalt
+            else "Miesiące bez dekretów"
             if dane.rodzaj_ksiegi == uslugi_ksiegi_dokumenty.RODZAJ_KSIEGI_DEKRETOWANEJ
             else "Miesiące bez wpisów"
         )
@@ -16137,7 +16142,7 @@ def _polecenie_backup_integralnosc(args: argparse.Namespace) -> int:
         )
     finally:
         conn.close()
-    print(f"Integralność bazy: {wynik}")
+    print(uslugi_backup.opis_integralnosci(wynik))
     return 0 if wynik == "ok" else 1
 
 
@@ -18171,7 +18176,7 @@ def _polecenie_place_umowa_zwolnienie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_place.ustaw_zwolnienie_art21(
+        wynik = uslugi_place.ustaw_zwolnienie_art21(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place umowa zwolnienie"),
@@ -18191,6 +18196,8 @@ def _polecenie_place_umowa_zwolnienie(args: argparse.Namespace) -> int:
         print(f"Skasowano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {args.id}.")
     else:
         print(f"Zapisano zwolnienie {args.rodzaj} w umowie nr {args.id} (oświadczenie z {args.data}).")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
@@ -19069,7 +19076,8 @@ def _polecenie_place_lista_nieobecnosc(args: argparse.Namespace) -> int:
         conn.close()
     print(
         f"Dopisano nieobecność nr {wynik.id} do listy nr {args.lista}: {wynik.dni_platnika} dni płatnika "
-        f"(do {wynik.okres_do_platnika.isoformat()}), wynagrodzenie {formatuj_kwote(wynik.kwota)} zł."
+        f"(do {wynik.okres_do_platnika.isoformat()}), wynagrodzenie {formatuj_kwote(wynik.kwota)} zł. "
+        "Brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście."
     )
     if wynik.dni_zasilku:
         print(
@@ -27580,7 +27588,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     podmiot_sub.add_parser("lista", help="wypisz podmioty znane programowi")
     podmiot_zmiana = podmiot_sub.add_parser(
-        "zmiana-danych", help="wpisz dzień zmiany danych JDG (termin wniosku w CEIDG, wpis w dzienniku zdarzeń)"
+        "zmiana-danych",
+        help="wpisz dzień zmiany danych JDG i spółki cywilnej (termin wniosku w CEIDG albo zgłoszenia NIP-2, wpis w dzienniku zdarzeń)",
+        description="Wpisuje dzień zmiany danych JDG albo spółki cywilnej. JDG zgłasza zmianę wnioskiem o zmianę wpisu w CEIDG, spółka cywilna zgłoszeniem NIP-2 (art. 9 ust. 1 ustawy o zasadach ewidencji i identyfikacji podatników i płatników) w tym samym terminie. Spółka z o.o. tej drogi nie ma.",
     )
     podmiot_zmiana.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień zmiany danych")
     podmiot_sub.add_parser(
@@ -28749,7 +28759,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_pozycja.add_argument("--lista", type=int, required=True, help="numer z `place lista utworz`")
     place_lista_pozycja.add_argument("--umowa", type=int, required=True, help="numer z `place umowa lista`")
-    place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="wynagrodzenie w gotówce, np. 6000,00")
+    place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="wynagrodzenie w gotówce, np. 6000,00; brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście")
     place_lista_pozycja.add_argument(
         "--natura", default="", metavar="KWOTA",
         help="świadczenie w naturze bez samochodu (przychód, bez wypłaty gotówki); bez niego zostaw puste",
@@ -28821,8 +28831,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_nieobecnosc.add_argument(
         "--dni-u-innych", required=True, metavar="DNI",
         help=(
-            "ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku "
-            "kalendarzowym (art. 92 § 1 pkt 1 KP); 0, gdy żadnych"
+            "dni wynagrodzenia chorobowego w tym roku kalendarzowym u innych płatników oraz u Ciebie "
+            "przed rozpoczęciem pracy w programie (art. 92 § 1 pkt 1 KP); 0, gdy żadnych"
         ),
     )
     place_lista_nieobecnosc.add_argument(

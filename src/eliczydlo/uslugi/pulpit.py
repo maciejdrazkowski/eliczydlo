@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime
 from eliczydlo.core.config import RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.kpir.stan import StanKsiegi, stan_ksiegi
 from eliczydlo.ksiegi.model import OkresObrotowy
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.terminarz.model import Termin
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
@@ -108,6 +109,8 @@ class DanePulpitu:
     #: Powód, dla którego `miesiace_liczone` jest `False` z powodu braku okresu obrotowego w roku. Okno,
     #: strona i CLI pokazują ten sam napis. Pusty dla roku przyszłego: wtedy ekrany piszą `NAPIS_*`.
     powod_nieliczenia: str = ""
+    #: Ryczałt nie prowadzi KPiR: luki liczone są z `ryczalt_przychod` (ewidencja przychodów ryczałtu), a nie z dekretów.
+    ryczalt: bool = False
 
     @property
     def do_sprawdzenia(self) -> int:
@@ -183,6 +186,20 @@ def _terminy_izolowane(
         return (), f"Terminów nie policzono: {nazwa_bledu(blad)}: {blad}"
 
 
+def _miesiace_przedzialu(od_miesiaca: str, do_miesiaca: str) -> frozenset[str]:
+    """Etykiety 'YYYY-MM' od `od_miesiaca` do `do_miesiaca` włącznie; pusty zbiór, gdy `od` jest po `do`."""
+    wynik: set[str] = set()
+    rok, miesiac = (int(x) for x in od_miesiaca.split("-"))
+    rok_do, miesiac_do = (int(x) for x in do_miesiaca.split("-"))
+    while (rok, miesiac) <= (rok_do, miesiac_do):
+        wynik.add(f"{rok:04d}-{miesiac:02d}")
+        if miesiac == 12:
+            rok, miesiac = rok + 1, 1
+        else:
+            miesiac += 1
+    return frozenset(wynik)
+
+
 def _miesiace_bez_wpisow(
     obecne: frozenset[str], od_miesiaca: str, do_miesiaca: str
 ) -> tuple[str, ...]:
@@ -197,18 +214,7 @@ def _miesiace_bez_wpisow(
     przedziału — patrz `dane_pulpitu` i."""
     if od_miesiaca > do_miesiaca:
         return ()
-    wynik: list[str] = []
-    rok, miesiac = (int(x) for x in od_miesiaca.split("-"))
-    rok_do, miesiac_do = (int(x) for x in do_miesiaca.split("-"))
-    while (rok, miesiac) <= (rok_do, miesiac_do):
-        etykieta = f"{rok:04d}-{miesiac:02d}"
-        if etykieta not in obecne:
-            wynik.append(etykieta)
-        if miesiac == 12:
-            rok, miesiac = rok + 1, 1
-        else:
-            miesiac += 1
-    return tuple(wynik)
+    return tuple(sorted(_miesiace_przedzialu(od_miesiaca, do_miesiaca) - obecne))
 
 
 def _okresy_roku(conn: sqlite3.Connection, rok: int) -> list[OkresObrotowy]:
@@ -320,6 +326,10 @@ def dane_pulpitu(
     # nie filtr po napisie w tym module — dwa ekrany, jedno źródło.
     terminy, terminy_uwaga = _terminy_izolowane(cfg, conn, dzisiaj)
     stan = _stan_ksiag(rok) if ksiegi_handlowe else stan_ksiegi(conn, rok)
+    # Forma dla bieżącego roku liczy się z dziś, dla innego roku z 31.12 tego roku.
+    ryczalt = not ksiegi_handlowe and podatki_profil.forma_ryczalt_dnia(
+        conn, dzisiaj if rok == dzisiaj.year else date(rok, 12, 31)
+    )
 
     miesiace_w_zakresie = 0
     miesiace_z_dekretami = 0
@@ -351,6 +361,16 @@ def dane_pulpitu(
             miesiace_bez = tuple(sorted(zakres - obecne))
             miesiace_w_zakresie = len(zakres)
             miesiace_z_dekretami = len(zakres & obecne)
+        elif ryczalt:
+            # Ryczałt nie ma okresów obrotowych: każdy miesiąc od początku roku (albo od startu) do dziś jest w zakresie.
+            ewidencja = frozenset(
+                str(w[0])
+                for w in conn.execute("SELECT DISTINCT substr(data_uzyskania,1,7) FROM ryczalt_przychod").fetchall()
+            )
+            zakres_ryczalt = _miesiace_przedzialu(od_miesiaca, do_miesiaca)
+            miesiace_bez = _miesiace_bez_wpisow(ewidencja, od_miesiaca, do_miesiaca)
+            miesiace_w_zakresie = len(zakres_ryczalt)
+            miesiace_z_dekretami = len(zakres_ryczalt & ewidencja)
         else:
             miesiace_bez = _miesiace_bez_wpisow(
                 frozenset(m.miesiac for m in stan.miesiace), od_miesiaca, do_miesiaca
@@ -377,4 +397,5 @@ def dane_pulpitu(
         miesiace_z_dekretami=miesiace_z_dekretami,
         miesiace_liczone=rok <= dzisiaj.year and not powod_nieliczenia,
         powod_nieliczenia=powod_nieliczenia,
+        ryczalt=ryczalt,
     )
