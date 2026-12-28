@@ -688,29 +688,30 @@ def _wymagaj_numerow_ksef(conn: sqlite3.Connection, sprzedaz: Sequence[jpk_dane.
 
     `sprzedaz` to wiersze z `jpk.dane.zbierz` albo `zbierz_kwartal`, czyli dokładnie to, co plik niesie. Okres
     rejestru tego nie rozstrzyga: metoda kasowa wpuszcza fakturę w miesiącu zapłaty, a eksport w okresie wykazania.
-    Faktura bez numeru KSeF zapisałaby się jako BFK bez ostrzeżenia, więc plik nie powstaje, a program podaje numery
-    faktur i `ksef pull`. Zamiast numeru z sesji program nie zgaduje: pozostałe faktury, których pobranie nie uzupełni,
-    zostają tu jako odmowa z numerem."""
+    Faktura bez numeru KSeF nie ma właściwego znacznika dowodu (zależy od trybu i przypadku), więc plik się nie
+    tworzy, a komunikat podaje numery faktur i drogę wyjścia. Program nie zgaduje numeru ani znacznika."""
     if not sprzedaz:
         return
     numery_wiersza = {w.faktura_sprzedazy_id for w in sprzedaz if w.faktura_sprzedazy_id is not None}
     if not numery_wiersza:
         return
     marki = ",".join("?" * len(numery_wiersza))
-    rzedy = [
-        numer
-        for (numer,) in conn.execute(
-            f"SELECT numer FROM faktura_sprzedazy WHERE id IN ({marki}) "
-            "AND status = 'wyslana' AND nr_ksef IS NULL ORDER BY id",
-            tuple(sorted(numery_wiersza)),
-        ).fetchall()
-    ]
+    rzedy = conn.execute(
+        f"SELECT numer, tryb_wystawienia FROM faktura_sprzedazy WHERE id IN ({marki}) "
+        "AND status = 'wyslana' AND nr_ksef IS NULL ORDER BY id",
+        tuple(sorted(numery_wiersza)),
+    ).fetchall()
     if not rzedy:
         return
+    # Bez numeru KSeF wiersz idzie znacznikiem zależnym od trybu (OFF, BFK albo DI), więc zdanie o BFK nie jest
+    # prawdą dla każdej faktury. Program nie zgaduje znacznika: mówi tylko, że numer trzeba ustalić.
+    lista = ", ".join(numer for numer, _ in rzedy)
     raise NieprawidloweDaneError(
-        f"W pliku jest faktura sprzedaży wysłana do KSeF bez numeru KSeF: {', '.join(rzedy)}. "
-        "Bez numeru JPK zapisałby ją jako BFK, więc plik nie powstaje. "
-        "CO ZROBIĆ: uruchom `ksef pull`, który pobierze numer z sesji, a potem wygeneruj JPK ponownie.",
+        f"W pliku jest faktura sprzedaży wysłana do KSeF bez numeru KSeF: {lista}. "
+        "Plik nie powstaje, dopóki numer nie jest znany: program nie wpisze go za KSeF ani nie zgaduje znacznika dowodu. "
+        "CO ZROBIĆ: uruchom `ksef pull`, który pobierze numer z sesji, a potem wygeneruj JPK ponownie. "
+        "Jeśli pobranie numeru nie pomoże, zostaje ręczne rozstrzygnięcie próby wysyłki "
+        "(`ksef rozstrzygnij-recznie`), a dla numeru zajętego przez inny dokument `ksef odrzuc-numer-zajety`.",
         kod="jpk.brak_numeru_ksef",
     )
 
