@@ -797,10 +797,16 @@ def sprawdz_zrzut_bez_bazy(
     """`backup sprawdz --zrzut`, gdy baza robocza nie istnieje: odtwarza zrzut bez połączenia z bazą i bez wpisu
     w dzienniku, bo dziennik leży w tej bazie. Katalog jak w `testuj_odtworzenie`: jednorazowy i kasowany po
     sprawdzeniu, chyba że podano `katalog_probny`."""
-    if katalog_probny is not None:
-        return core_backup.probne_odtworzenie(cfg, zrzut, katalog_probny)
-    with _katalog_probny_jednorazowy(cfg) as katalog:
-        return core_backup.probne_odtworzenie(cfg, zrzut, katalog)
+    try:
+        if katalog_probny is not None:
+            return core_backup.probne_odtworzenie(cfg, zrzut, katalog_probny)
+        with _katalog_probny_jednorazowy(cfg) as katalog:
+            return core_backup.probne_odtworzenie(cfg, zrzut, katalog)
+    except FileNotFoundError:
+        # Brak pliku zrzutu to błąd wołającego, nie zapisu na dysku: idzie dalej bez zmiany typu.
+        raise
+    except OSError as blad:
+        raise _blad_kopiowania(blad) from blad
 
 
 def _odmowa_wysylki_do_celow(cfg: Konfiguracja) -> BackupError | None:
