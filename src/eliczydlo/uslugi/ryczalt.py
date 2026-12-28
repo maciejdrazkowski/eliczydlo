@@ -321,9 +321,10 @@ def _suma_pkt_4_roku(conn: sqlite3.Connection, rok: int, do: date) -> Decimal:
     return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
 
 
-def _sprawdz_kolejnosc_pkt_4(conn: sqlite3.Connection, data_uzyskania: date) -> None:
+def _sprawdz_kolejnosc_pkt_4(conn: sqlite3.Connection, data_uzyskania: date, dodawana: Decimal) -> None:
     """Stawka punktu 4 zależy od progu narastającego w roku, a stawka wiersza jest zapisana przy wpisie.
-    Wpis wsteczny przed istniejącym wierszem punktu 4 zmieniłby progi tych wierszy, więc odmawiamy."""
+    Wpis wsteczny przed istniejącym wierszem punktu 4 zmieniłby stawki tych wierszy tylko wtedy, gdy suma roku
+    z nim przekracza próg, więc wtedy odmawiamy. Pod progiem wszystkie wiersze mają tę samą stawkę."""
     row = conn.execute(
         "SELECT MAX(data_uzyskania) FROM ryczalt_przychod WHERE punkt = ? AND data_uzyskania BETWEEN ? AND ?",
         (
@@ -332,8 +333,12 @@ def _sprawdz_kolejnosc_pkt_4(conn: sqlite3.Connection, data_uzyskania: date) -> 
             date(data_uzyskania.year, 12, 31).isoformat(),
         ),
     ).fetchone()
-    if row[0] is not None and date.fromisoformat(str(row[0])) > data_uzyskania:
-        raise NieprawidloweDaneError(
+    if row[0] is None or date.fromisoformat(str(row[0])) <= data_uzyskania:
+        return
+    suma_roku = _suma_pkt_4_roku(conn, data_uzyskania.year, date(data_uzyskania.year, 12, 31))
+    if suma_roku + dodawana <= podatki_ryczalt.prog_pkt_4(data_uzyskania):
+        return
+    raise NieprawidloweDaneError(
             f"Ewidencja ma już przychód punktu 4 z późniejszej daty niż {data_uzyskania.isoformat()}. "
             "Punkt 4 wpisuje się chronologicznie: próg 100 000 zł i stawka każdego wiersza zależą od kolejności.",
             kod="ryczalt.pkt_4_kolejnosc",
@@ -351,7 +356,7 @@ def _stawka_wpisu_z_bazy(
     """Stawka nowego wpisu: dla punktu 4 z przychodami punktu 4 wcześniej w roku."""
     przed = Decimal("0")
     if punkt == podatki_ryczalt.PUNKT_PROGOWY:
-        _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania)
+        _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania, kwota)
         przed = _suma_pkt_4_roku(conn, data_uzyskania.year, data_uzyskania)
     return podatki_ryczalt.stawka_wpisu(
         punkt,
@@ -563,7 +568,8 @@ def skoryguj_przychod(
             # Poza blokiem `with` mypy nie zawęża `wpis` do wartości (menedżer kontekstu może
             # połknąć wyjątek), więc wpis czytamy tu, gdzie jest pewny.
             if wpis.punkt == podatki_ryczalt.PUNKT_PROGOWY:
-                _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania)
+                # Korekta tylko obniża przychód, więc liczy się obecna suma roku bez dodawania.
+                _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania, Decimal("0"))
             # Próg liczy się w roku, na który przypada korekta. Podział między stawki ma sens tylko w roku wpisu,
             # bo tam leży nadwyżka, z której schodzi kwota. Korekta w późniejszym roku zmniejsza przychód roku,
             # w którym wystawiono fakturę korygującą (art. 14 ust. 1m ustawy o PIT), a stawka wiersza wynika z rodzaju
