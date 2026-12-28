@@ -2053,8 +2053,11 @@ def test_zamkniety_okres_nie_przyjmuje_zmiany_kwoty_przy_uzupelnieniu(spolka_jpk
     cfg, conn, okres_id = spolka_jpk
     kontekst = kontekst_testowy(_KONTEKST_TESTU)
     _dodaj_dekrety_testowe(conn, kontekst)
-    wpis = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
+    wpis = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00")
     ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    # Odpowiedź na pytanie o charakter przechodzi w zamkniętym okresie także po CIT-8 (migracja 0507: „wolno dopisać
+    # charakter”), więc uzupełnienie idzie przed złożeniem CIT-8, a zmiana kwoty już po nim.
+    uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=wpis, charakter="przejsciowy")
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-02", okres="2026")
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE roznica_podatkowa SET kwota_grosze = 99900 WHERE id = ?", (wpis,))
