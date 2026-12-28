@@ -3520,6 +3520,30 @@ def test_zapis_dowodu_eksport_po_terminie_wskazuje_okres_korekty_a_nie_zlozony_o
     assert "2026-10" not in zdanie
 
 
+def test_wycofanie_dowodu_nie_mowi_o_otwartej_v7k_za_inny_kwartal(cfg_i_baza):
+    # Otwarta wysyłka JPK_V7K za grudzień 2026 niesie grudzień i własne miesiące, a nie wrzesień. Zmiana dowodu za wrzesień
+    # nie rusza jej pliku, więc komunikat nie może wymieniać września. Przed poprawką warunek brał każdy późniejszy kwartał.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-12', 1, 'JPK_V7K_2026-12.xml')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) VALUES ('2026-12', 'prod', 'dane_autoryzujace')"
+    )
+    conn.commit()
+
+    komunikat = uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=faktura, uzasadnienie="CMR dotyczy innej faktury"
+    )
+
+    assert "Za 2026-09 złożono" not in komunikat
+    assert "wysłano JPK bez wyniku" not in komunikat
+
+
 def test_zapis_dowodu_po_wysylce_odrzuconej_nie_mowi_o_korekcie(cfg_i_baza):
     # Odrzucony plik nie jest w urzędzie, więc dowód z 20.10 nie zmienia złożonego pliku: zdania o korekcie nie ma.
     _cfg, conn = cfg_i_baza
