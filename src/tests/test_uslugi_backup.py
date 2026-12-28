@@ -412,7 +412,7 @@ def test_opis_integralnosci_rozroznia_zdrowa_i_uszkodzona_baze():
 
     assert "row 12 missing from index" in opis
     assert "CHECK constraint failed in t" in opis
-    assert "nie zapisuj dalej, odtwórz z kopii sprzed uszkodzenia" in opis
+    assert "Nie zapisuj dalej, odtwórz z kopii sprzed uszkodzenia." in opis
 
 
 def test_testuj_odtworzenie_sukces_zapisuje_dziennik_i_widoczny_w_stan_kopii(

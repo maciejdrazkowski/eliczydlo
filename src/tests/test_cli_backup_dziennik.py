@@ -257,6 +257,10 @@ def test_wysylka_zostaje_w_dzienniku_gdy_retencja_nie_moze_skasowac(
     przed `wyslij`: polecenie wracało kodem 1 bez wysyłki i bez wiersza w dzienniku. Oczekiwane: kod 1 i dokładnie
     jeden wiersz `backup_wyslij` z nazwą nowego zrzutu. Dziś: wiersza `backup_wyslij` nie ma.
     """
+    # Pierwsze uruchomienie zakłada bazę. Ślady zrzutów wstawione przed nią wyglądałyby na utratę bazy
+    # (`db.zapewnij_baze_nie_zniknela` odmawia założenia nowej), więc test zaczyna od zwykłej kopii.
+    assert _uruchom(repo, "backup", "zrzut") == 0
+
     with (repo / "config.toml").open("a", encoding="utf-8") as plik:
         plik.write(
             '\n[[backup.cele]]\nnazwa = "google-drive"\ntyp = "cloud"\nsciezka = "gdrive-crypt:"\n'
