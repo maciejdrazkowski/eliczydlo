@@ -215,6 +215,21 @@ def test_pewne_gdy_numer_faktury_w_opisie_i_kwota_zgodna(conn):
     assert kandydat.faktura_id == faktura_id
 
 
+def test_pewne_gdy_numer_zaliczkowy_lub_rozliczeniowy_w_opisie(conn):
+    """Dwie faktury rozliczeniowe ROZ/2026/1 i ROZ/2026/2, każda netto 4065,04 zł + VAT 934,96 zł = brutto 5000,00 zł.
+    Wpłata 5000,00 zł z tytułem 'Zaplata ROZ/2026/1' trafia w kwotę obu, ale numer rozstrzyga na jedną fakturę: pewne.
+    Przed poprawką seria ROZ nie była rozpoznawana w tytule, więc obie faktury zostawały kandydatami i wynik był 'niepewne'."""
+    roz1 = _dodaj_fakture_sprzedazy(conn, numer="ROZ/2026/1", pozycje=(("23", "4065.04", "934.96"),))
+    _dodaj_fakture_sprzedazy(conn, numer="ROZ/2026/2", pozycje=(("23", "4065.04", "934.96"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("5000.00"), opis="Zaplata ROZ/2026/1")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "pewne"
+    assert kandydat.numer == "ROZ/2026/1"
+    assert kandydat.faktura_id == roz1
+
+
 def test_pewne_gdy_brutto_zapisane_bez_groszy(conn):
     """Faktura FV/2026/1: netto 1000,5 zł + VAT 230 zł = brutto 1230,5 zł, zapisane jako tekst '1230.5'
     (tak zapisuje zaliczka). Wpłata 1230,50 zł z tytułem 'FV/2026/1' zgadza się co do grosza, więc to para pewna.
