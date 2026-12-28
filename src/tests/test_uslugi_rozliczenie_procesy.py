@@ -132,6 +132,37 @@ def test_ryczaltowiec_widzi_kwoty_w_kroku_4_i_na_wyliczeniach(tmp_path):
     assert wyliczenia.razem_tekst == "668,35 zł"
 
 
+def test_ryczalt_ma_wlasny_powod_braku_zrodel_bez_slowa_spolka(tmp_path):
+    """JDG na ryczałcie: karty Wyliczeń są, a `zrodla_kpir=False`, więc ekran nie pokazuje „Pokaż źródła”.
+    Powód braku źródeł mówi o ewidencji przychodów, nie o księgach spółki. Ręcznie: ryczałt nie prowadzi KPiR,
+    źródłem jest ewidencja przychodów (ekran Ryczałt). Przed poprawką pole nie istnieje, a stały tekst mówi o spółce,
+    więc asercja pada (`AttributeError` albo brak frazy)."""
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    cfg, conn = _zasiej_podmiot(
+        tmp_path, "miesieczna", forma="ryczalt", od=date(2026, 3, 1), data_rozpoczecia=date(2026, 3, 1)
+    )
+    try:
+        uslugi_ryczalt.dodaj_przychod(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("przychod ryczaltu"),
+            data_uzyskania=date(2026, 3, 10),
+            kwota=Decimal("1000"),
+            punkt="1",
+            numer_dowodu="FV/1",
+            data_wpisu=date(2026, 3, 10),
+            dzisiaj=date(2026, 3, 10),
+        )
+        wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-03")
+    finally:
+        conn.close()
+
+    assert wyliczenia.zrodla_kpir is False
+    assert "Spółka" not in wyliczenia.powod_braku_zrodel
+    assert "ewidencj" in wyliczenia.powod_braku_zrodel
+
+
 def _przygotuj_remanent(cfg, conn) -> None:
     from eliczydlo.uslugi import kpir as uslugi_kpir
 

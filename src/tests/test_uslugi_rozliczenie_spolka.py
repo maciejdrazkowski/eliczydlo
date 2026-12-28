@@ -1992,3 +1992,12 @@ def test_korekta_bez_dekretu_blokada_podaje_dokonczenie_a_nie_reczny_dekret(spol
     assert problem.blokuje_wysylke
     assert f"faktury dokoncz-ksiegowanie --faktura {korekta_id} --termin RRRR-MM-DD" in problem.rozwiazanie
     assert "ksiegi dekret sprzedaz" not in problem.rozwiazanie
+
+
+def test_spolka_z_oo_ma_powod_braku_zrodel_o_dekretach(spolka) -> None:
+    """Spółka z o.o. prowadzi księgi handlowe: źródłem są dekrety, nie wpisy KPiR. Zdanie o dekretach zostaje.
+    Ręcznie: `zrodla_kpir` jest False, a powód zawiera słowo „dekrety”."""
+    wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(spolka.cfg, spolka.conn, _OKRES)
+
+    assert wyliczenia.zrodla_kpir is False
+    assert "dekrety" in wyliczenia.powod_braku_zrodel
