@@ -701,7 +701,7 @@ def test_po_zapisie_formularz_zostaje_przy_tokenie_a_druga_osoba_sie_zapisuje(kl
     inny PESEL) to nowy zapis, a nie wynik pierwszego (skrót danych w kluczu operacji)."""
     odpowiedz = _osoba(klient, csrf_sesji)
     assert _token_oob(odpowiedz.text, "tok-wynik-osoba") is None
-    # Druga osoba nie jest właścicielem: drugi aktywny właściciel odmawia już przy dodaniu (C214, Y07-27).
+    # Druga osoba nie jest właścicielem: drugi aktywny właściciel odmawia już przy dodaniu.
     druga = _osoba(klient, csrf_sesji, imie="Ewa", nazwisko="Druga", pesel="87010112349", rola="pracownik")
     assert "Zapisano profil ubezpieczonego" in druga.text, druga.text
     assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 2
@@ -942,7 +942,7 @@ def test_odmowa_bez_imienia_zwalnia_token_i_poprawiony_profil_sie_zapisuje(klien
 
 
 @pytest.mark.parametrize(("imie", "pesel", "rola", "zapisow", "komunikat"), [
-    # Druga osoba jako pracownik: drugi właściciel odmawia już przy dodaniu (C214, Y07-27).
+    # Druga osoba jako pracownik: drugi właściciel odmawia już przy dodaniu.
     ("Ewa", "87010112349", "pracownik", 2, "Zapisano profil ubezpieczonego"),
     ("Jan", PESEL, "wlasciciel", 1, "nic nie zapisano drugi raz"),
 ])
