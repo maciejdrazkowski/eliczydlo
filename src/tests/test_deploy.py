@@ -164,6 +164,33 @@ NETNS = "/run/netns/eliczydlo"
 MOSTEK = "eliczydlo-proxy-most.socket"
 
 
+def _strefy(pary: list[tuple[str, str]]) -> list[str]:
+    return [slowo for klucz, wartosc in pary if klucz == "Environment" for slowo in wartosc.split() if slowo.startswith("TZ=")]
+
+
+def test_jednostki_programu_i_wrapper_ustawiaja_strefe_polska():
+    """Bez `TZ=` jednostka bierze strefę hosta. Na serwerze w UTC między 00:00 a 01:00 formularze podpowiadają
+    wczorajszą datę, a usługi liczą okres na dzień wcześniej. Każda jednostka uruchamiająca program (bez proxy)
+    i wrapper ustawiają tę samą strefę."""
+    uruchamiajace = []
+    for plik in sorted(SYSTEMD.glob("*.service")):
+        if plik.name == "eliczydlo-proxy.service":
+            continue
+        execy = [wartosc for klucz, wartosc in _service(plik.name) if klucz == "ExecStart"]
+        if any("-m eliczydlo" in v or "eliczydlo.web." in v for v in execy):
+            uruchamiajace.append(plik.name)
+    assert sorted(uruchamiajace) == [
+        "eliczydlo-backup-1122003017.service",
+        "eliczydlo-cli@.service",
+        "eliczydlo-ksef-pull-1122003017.service",
+        "eliczydlo-web.service",
+        "eliczydlo-worker.service",
+    ]
+    for nazwa in uruchamiajace:
+        assert _strefy(_service(nazwa)) == ["TZ=Europe/Warsaw"], nazwa
+    assert _strefy(_wrapper()) == ["TZ=Europe/Warsaw"]
+
+
 def _wartosci(nazwa: str, sekcja: str, klucz: str) -> list[str]:
     return [v for k, v in _sekcje(SYSTEMD / nazwa).get(sekcja, []) if k == klucz]
 

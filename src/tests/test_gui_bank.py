@@ -876,7 +876,7 @@ def test_okres_nie_w_formacie_rrrr_mm_odmawia_przed_zapytaniem(qtbot, watek_goto
 
 
 def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Uwaga 6: dialog zatwierdzenia przelewu ZUS pyta o podział składek i przekazuje go do usługi.
+    """Dialog zatwierdzenia przelewu ZUS pyta o podział składek i przekazuje go do usługi.
     Przelew 200,00 zł na rachunek składkowy z podziałem na składkę zdrowotną 200,00 zł daje wpłatę 200,00 zł."""
     from eliczydlo.gui.screens import bank as ekran_bank
     from eliczydlo.podatki import wplaty
@@ -927,7 +927,7 @@ def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path,
 
 
 def test_cofniecie_decyzji_z_ekranu_usuwa_wplate_utworzona(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Uwagi 1 i 4 na ekranie: rozstrzygnięta propozycja jest w karcie „Rozstrzygnięte”;
+    """Na ekranie: rozstrzygnięta propozycja jest w karcie „Rozstrzygnięte”;
     cofnięcie po potwierdzeniu usuwa wpłatę utworzoną przez zatwierdzenie i wraca
     pozycję do propozycji."""
     from eliczydlo.podatki import mikrorachunek, wplaty
@@ -1228,7 +1228,7 @@ def test_rozstrzygniecie_pozycji_juz_rozstrzygnietej_pokazuje_komunikat_a_nie_wy
 
 
 def test_rozstrzygniecie_rozjazdu_sald_z_ekranu_zapisuje_decyzje(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Uwaga 6: rozjazd sald rozstrzygnięty z ekranu zapisuje decyzję dla pary wyciągów.
+    """Rozjazd sald rozstrzygnięty z ekranu zapisuje decyzję dla pary wyciągów.
     Pozycje nie są przepinane, więc decyzja jest jedynym zapisem."""
     from eliczydlo.gui.screens import bank as ekran_bank
     from tests.test_bank_salda import _zaladuj_wyciag
@@ -1677,7 +1677,7 @@ def test_odmowa_cofnij_brak_odblokowuje_ekran_i_pokazuje_powod(qtbot, tmp_path, 
 def test_odmowa_nie_zostawia_zapadki_i_cofniecie_nie_zdejmuje_cudzej_pozycji(
     qtbot, tmp_path, pomost_zadan, monkeypatch
 ):
-    """Uwaga 15 recenzji W53. Odmowa rozdziału zostawiała w oknie numer pozycji „w trakcie”, a udane cofnięcie
+    """Odmowa rozdziału zostawiała w oknie numer pozycji „w trakcie”, a udane cofnięcie
     przypisania zdejmowało z listy tę pozycję, a nie swoją. Scenariusz: rozdział pozycji 7 odmawia (`_blad`), potem
     cofnięcie przypisania pozycji 9 idzie OK. Pozycja 7 musi zostać na liście, zapadka wyzerowana w obu drogach.
     Bez poprawki zapadka wskazuje pozycję 7 i zdejmuje ją z listy po udanym cofnięciu.
