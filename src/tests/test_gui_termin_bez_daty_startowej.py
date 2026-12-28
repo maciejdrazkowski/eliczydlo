@@ -312,6 +312,7 @@ def test_kreator_jdg_ma_pole_terminu_bez_daty_startowej(
         dialog._pole_nip.setText("1111111111")
         dialog._pole_nazwa.setText("Gmina Testowa")
         dialog._pole_miejsce.setText("Gdańsk")
+        dialog._pole_adres_l2.setText("80-001 Gdańsk")
         dialog._przycisk_wystaw.click()
         assert [w.tytul for w in zapadka_okien_bledu.statyczne] == ["Brak pozycji"]
     finally:
