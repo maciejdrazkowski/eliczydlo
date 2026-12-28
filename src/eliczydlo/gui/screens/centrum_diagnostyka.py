@@ -86,7 +86,7 @@ _ETYKIETA_STATUSU = {"ok": "⊘ Zdrowa", "uwaga": "● Uwaga", "brak": "○ Brak
 #: Zdanie stoi NAD obiema pustymi ramkami i mówi o obu — zmierzone na
 #: zrzucie `ekran-21-diagnostyka.png` z tego biegu: przed uruchomieniem
 #: testu goła jest nie tylko tabela wyników, ale i lista incydentów pod
-#: nią („Brak zdarzeń w dzienniku." wpisuje dopiero `_pokaz_stan`).
+#: nią („Brak nieudanych operacji w dzienniku." wpisuje dopiero `_pokaz_stan`).
 _ZDANIE_WYNIKI_NIEURUCHOMIONE = (
     "Test diagnostyczny nie był jeszcze uruchomiony w tej sesji — kliknij "
     "„▷ Uruchom pełny test”. Pusta tabela wyników i pusta lista incydentów "
@@ -372,7 +372,7 @@ class EkranCentrumDiagnostyka(QWidget):
         elif stan.nieudane_operacje:
             self._lista_incydentow.addItems(list(stan.nieudane_operacje))
         else:
-            self._lista_incydentow.addItem("Brak zdarzeń w dzienniku.")
+            self._lista_incydentow.addItem("Brak nieudanych operacji w dzienniku.")
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_test.setEnabled(not zajety)

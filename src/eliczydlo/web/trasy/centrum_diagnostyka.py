@@ -84,7 +84,7 @@ def widok_stanu(stan: Any) -> dict[str, Any]:
     elif stan.nieudane_operacje:
         incydenty = list(stan.nieudane_operacje)
     else:
-        incydenty = ["Brak zdarzeń w dzienniku."]
+        incydenty = []
     return {
         "pozycje": [
             {
