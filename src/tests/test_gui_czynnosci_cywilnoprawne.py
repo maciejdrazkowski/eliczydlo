@@ -285,3 +285,55 @@ def test_po_zapisie_pole_daty_wraca_do_pustego_wyboru(qtbot, watek, pomost_zadan
 
     assert _liczba_czynnosci(sciezka) == 1
     assert ekran._data.wartosc() is None
+
+
+def test_zaplata_z_okna_zapisuje_dzien_zaplaty_i_chowa_pozycje_po_terminie(qtbot, watek):
+    """Okno woła tę samą usługę co strona i CLI: wybór czynności z listy zapłaty i dzień zapłaty zapisują
+    `zaplacono` w rejestrze. Po zapisie czynność znika z listy zapłaty, bo nie ma już pozycji do zapłaty.
+    Ręcznie: zakup 3500 zł z 10.03.2027 ma PCC 70 zł; zapłata 20.03.2027 nie jest z przyszłości przy zamrożonym dniu 31.12.2027."""
+    cfg, watek_, sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    ekran._data.setDate(QDate(2027, 3, 10))
+    ekran._wartosc.setText("3500")
+    ekran._zapisz()
+    qtbot.waitUntil(lambda: _liczba_czynnosci(sciezka) == 1, timeout=5000)
+    qtbot.waitUntil(ekran._przycisk_zaplaty.isEnabled, timeout=5000)
+
+    ekran._wybor_zaplaty.setCurrentIndex(0)
+    ekran._data_zaplaty.setDate(QDate(2027, 3, 20))
+    ekran._zaplac()
+
+    qtbot.waitUntil(lambda: not ekran._przycisk_zaplaty.isEnabled(), timeout=5000)
+    conn = db.polacz(sciezka)
+    try:
+        zaplacono = conn.execute("SELECT zaplacono FROM czynnosc_cywilnoprawna").fetchone()[0]
+    finally:
+        conn.close()
+    assert zaplacono == "2027-03-20"
+
+
+def test_odmowa_zaplaty_zostawia_czynnosc_na_liscie_zaplaty(qtbot, watek, monkeypatch):
+    """Odmowa (zapłata przed czynnością) wraca przez `router_bledow` i pokazuje komunikat. Czynność zostaje
+    na liście zapłaty, więc przycisk dalej działa i po poprawce daty zapis przechodzi."""
+    cfg, watek_, sciezka = watek
+    bledy = []
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(wyjatek))
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    ekran._data.setDate(QDate(2027, 3, 10))
+    ekran._wartosc.setText("3500")
+    ekran._zapisz()
+    qtbot.waitUntil(lambda: _liczba_czynnosci(sciezka) == 1, timeout=5000)
+    qtbot.waitUntil(ekran._przycisk_zaplaty.isEnabled, timeout=5000)
+
+    ekran._wybor_zaplaty.setCurrentIndex(0)
+    ekran._data_zaplaty.setDate(QDate(2027, 3, 1))
+    ekran._zaplac()
+
+    qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
+    assert bledy[0].kod == "czynnosc.zaplata_przed_czynnoscia"
+    assert ekran._przycisk_zaplaty.isEnabled()
+    assert ekran._wybor_zaplaty.count() == 1
