@@ -45,18 +45,18 @@ def _liczba(baza_ksiegowa, sql: str) -> int:
     return int(baza_ksiegowa.execute(sql).fetchone()[0])
 
 
-def _przychod(klient, csrf: str, *, punkt: str = "1", kwota: str = "1000,00", token: str = TOKEN):
-    return klient.post(
-        "/ryczalt/przychod",
-        data={
-            "csrf": csrf,
-            "token_operacji": token,
-            "data": "2026-03-01",
-            "kwota": kwota,
-            "punkt": punkt,
-            "dowod": "FV/2026/1",
-        },
-    )
+def _przychod(klient, csrf: str, *, punkt: str = "1", kwota: str = "1000,00", token: str = TOKEN, mimo: bool = False):
+    dane = {
+        "csrf": csrf,
+        "token_operacji": token,
+        "data": "2026-03-01",
+        "kwota": kwota,
+        "punkt": punkt,
+        "dowod": "FV/2026/1",
+    }
+    if mimo:
+        dane["mimo_powtorzenia"] = "on"
+    return klient.post("/ryczalt/przychod", data=dane)
 
 
 def test_strona_pokazuje_formularze_ewidencje_i_punkty(klient, csrf_sesji):
@@ -93,15 +93,16 @@ def test_powtorne_wyslanie_tego_samego_tokenu_nie_dopisuje_drugi_raz(klient, csr
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == 1
 
 
-@pytest.mark.parametrize(("kwota_drugi", "zapisow", "komunikat"), [
-    ("500,00", 2, "Zapisano przychód"),
-    ("1000,00", 1, "nic nie zapisano drugi raz"),
+@pytest.mark.parametrize(("kwota_drugi", "mimo", "zapisow", "komunikat"), [
+    ("500,00", False, 1, "wpisz mimo to"),
+    ("500,00", True, 2, "Zapisano przychód"),
+    ("1000,00", False, 1, "nic nie zapisano drugi raz"),
 ])
-def test_skrot_danych_przychodu_inne_dane_to_zapis_a_te_same_to_powtorka(
-    klient, csrf_sesji, baza_ksiegowa, kwota_drugi, zapisow, komunikat
+def test_skrot_danych_przychodu_druga_kwota_tej_samej_faktury_wymaga_flagi(
+    klient, csrf_sesji, baza_ksiegowa, kwota_drugi, mimo, zapisow, komunikat
 ):
     _przychod(klient, csrf_sesji)
-    drugi = _przychod(klient, csrf_sesji, kwota=kwota_drugi)
+    drugi = _przychod(klient, csrf_sesji, kwota=kwota_drugi, mimo=mimo)
     assert komunikat in drugi.text
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == zapisow
 
