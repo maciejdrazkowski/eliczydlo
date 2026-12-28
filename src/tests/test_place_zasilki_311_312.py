@@ -2088,6 +2088,11 @@ def _osoba_z_dwiema_umowami(cfg, conn, kontekst, koniec_pierwszej: str, poczatek
 
 
 def test_wniosek_za_osobe_odmawia_gdy_319_bylo_na_innej_umowie(tmp_path, conn, kontekst):
+    # Rachunek (ręcznie): zasiłek 311 za październik 2026 ma miesiąc powstania 2026-10, więc odpowiedzi czasu pracy
+    # obejmują 12 miesięcy przed nim, 2025-10..2026-09 (`czas_pracy_tak("2026-10")`). Domyślne `czas_pracy_tak("2026-11")`
+    # to 2025-11..2026-10 i wtedy `_odpowiedzi_czasu_pracy` odmawia z powodu obcego miesiąca. Podstawy przejętej nie podajemy:
+    # przerwa od niezdolności z 10.03.2026 do 1.10.2026 to (1.10 − 10.03) − 1 = 204 dni, więc przejęta podstawa się nie stosuje
+    # (progi w `_przeniesiona_podstawa`: 27 i 31 dni). Odmowa ma więc pochodzić z 319 na `zloz_wniosek`.
     # Osoba: pierwsza umowa do 30.09.2026, druga od 1.10.2026. Poród 20.11.2025, więc pierwszy rok życia trwa do
     # 20.11.2026. Zasiłek 319 (urlop rodzicielski) za marzec 2026 jest na pierwszej umowie, 1–10.03.2026. Wniosek za
     # grudzień 2026 składa się na drugiej umowie. Wykorzystanie 319 to odmowa, bo art. 31 ust. 4 dotyczy osoby:
@@ -2115,7 +2120,7 @@ def test_wniosek_za_osobe_odmawia_gdy_319_bylo_na_innej_umowie(tmp_path, conn, k
             okres_do_tekst="2026-10-31",
             data_porodu_tekst="2025-11-20",
             wniosek_30a_data_tekst="2025-11-25",
-            podstawa_przejeta_tekst="5500,00",
+            czas_pracy_tekst=czas_pracy_tak("2026-10"),
         ),
     )
     with pytest.raises(NieprawidloweDaneError, match=r"\(319, art\. 31 ust\. 4\)") as blad:
