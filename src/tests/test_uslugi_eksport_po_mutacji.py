@@ -837,6 +837,51 @@ def test_kopia_wyciagu_zostaje_po_udanym_imporcie(cfg, conn, tmp_path, kontekst)
     assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] > 0
 
 
+def test_kopia_wyciagu_zostaje_gdy_przerwanie_przychodzi_po_zatwierdzonym_imporcie(cfg, conn, tmp_path, kontekst, monkeypatch):
+    """Przerwanie (KeyboardInterrupt) w eksporcie po zapisie: import jest zatwierdzony, więc pozycje są w bazie
+    i kopia wyciągu zostaje. Fixture ma 20 pozycji (liczy to test CLI `import-mt940`), więc w bazie są 20 wiersze.
+    Przed poprawką `except BaseException` w `_z_kopii` kopia była kasowana mimo zapisu, a test pada na `kopia.exists()`."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    def przerwanie(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", przerwanie)
+    kopia = tmp_path / "wyciag.sta"
+    kopia.write_bytes((REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta").read_bytes())
+
+    with pytest.raises(KeyboardInterrupt):
+        uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, kopia, kontekst=kontekst, kopia=True)
+
+    assert kopia.exists()
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 20
+
+
+def test_zalacznik_roczny_znika_gdy_zewnetrzna_transakcja_sie_wycofa(cfg, conn, kontekst):
+    """Załącznik roczny zapisany w zewnętrznej transakcji, która się wycofuje: plik, którego wcześniej nie było,
+    znika, a w rejestrze dokumentów nie ma wiersza. Plik PDF ma 12-znakowy skrót SHA-256 z treści, liczony w teście.
+    Przed poprawką adapter nie otwierał transakcji ani nie rejestrował sprzątania, więc plik zostawał i test pada na
+    asercji `not sciezka.exists()`."""
+    import hashlib
+
+    from eliczydlo.core.transakcja import transakcja
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+
+    pdf = b"%PDF-1.4\n% zestawienie roczne 2026, dane testowe\n%%EOF\n"
+    sciezka = cfg.sciezka("biezace") / "2026" / "zalaczniki-roczne" / f"{hashlib.sha256(pdf).hexdigest()[:12]}-zestawienie.pdf"
+
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            polecenia.zarejestruj_zalacznik_roczny_z_bajtow(
+                cfg, conn, 2026, "zestawienie.pdf", pdf, "2026-03-15", kontekst=kontekst
+            )
+            raise RuntimeError("awaria po zapisie załącznika")
+
+    assert not sciezka.exists()
+    assert len(uslugi_dokumenty.zalaczniki_roku(conn, 2026)) == 0
+
+
 def test_blad_eksportu_wyciagow_nie_blokuje_eksportu_roku_kpir(cfg, conn, monkeypatch):
     from eliczydlo.uslugi import bank as uslugi_bank
     from eliczydlo.uslugi import eksport as uslugi_eksport
