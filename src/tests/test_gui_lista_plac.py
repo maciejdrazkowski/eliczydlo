@@ -1015,3 +1015,26 @@ def test_nieobecnosc_z_okna_wola_usluge_z_polami_dialogu(qtbot, tmp_path, pomost
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_przycisk_przelicz_fp_czynny_tylko_gdy_lista_ma_pozycje_bez_skladek(qtbot, watek_z_lista):
+    cfg, watek, sciezka_bazy, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    assert not ekran._przycisk_przelicz_fp.isEnabled()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute("UPDATE pozycja_listy_plac SET skladki_fp_fgsp_nieznane = 1 WHERE lista_plac_id = ?", (lista_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    ekran._pokaz()
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+
+    assert ekran._przycisk_przelicz_fp.isEnabled()
+    # Okno mówi, że na liście brakuje składek, a nie tylko pokazuje niższy koszt.
+    assert "Składki FP, FS i FGŚP są wpisane jako 0" in ekran._werdykt_pozycji.text()

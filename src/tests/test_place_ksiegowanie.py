@@ -59,7 +59,6 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka
-from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, potwierdz_stawke_cit_testowo
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
@@ -1215,19 +1214,6 @@ def test_przelicz_dwoch_pozycji_tej_osoby_daje_skladki_z_narastajaca_podstawa(jd
         (Decimal("49.00"), Decimal("2.00"), 0),
     ]
     assert [Decimal(netto) for *_, netto in wiersze] == netto_przed
-
-
-def test_dra_odmawia_zatwierdzonej_listy_z_pozycja_bez_skladek(jdg):
-    # Zatwierdzona lista z pozycją bez składek nie wchodzi do bloku VII DRA z zerem: odmowa wskazuje przeliczenie.
-    cfg, conn = jdg
-    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", kod="011000", kup="podstawowe", pit2=True)
-    _stopa(cfg, conn)
-    lista = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2027-02-10", miesiac="2027-01")
-
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_zus._zbierz_osoby(conn, [place_lista.odczytaj_liste(conn, lista)])
-    assert blad.value.kod == "place.brak_stawki_budzetowej"
-    assert "przelicz-fp-fgsp" in str(blad.value)
 
 
 def test_komunikat_wplaty_przy_kol15_nie_odmawia_po_zapisie(jdg, monkeypatch):

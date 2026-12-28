@@ -78,6 +78,9 @@ from tests.test_zus_kedu_platnika import (
     _lista,
     _stopa,
     _trzy_osoby_zatwierdzone,
+    _bez_stawek_fp_fgsp,
+    _lista_zatwierdzona,
+    _osoba,
     _umowa,
     _wlasciciel_jdg,
 )
@@ -2160,3 +2163,27 @@ def test_usuniecie_wplaty_przed_terminem_nie_ujmuje_nkup_i_nic_o_nim_nie_mowi(sp
     assert zdanie is None
     assert _roznice_nkup(conn) == 0
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
+
+
+def test_druga_wplata_po_zaksiegowanej_kol15_przy_liscie_bez_skladek_zapisuje_jeden_wiersz(
+    jdg_z_pracownica_5000, monkeypatch
+):
+    # Pierwsza wpłata zapisuje kol. 15 za 2026-12. Potem zatwierdzona lista tego miesiąca z osobą, której składek
+    # FP nie da się policzyć (brak stawek). Druga wpłata ma się zapisać jednym wierszem i zwrócić komunikat, bez
+    # wyjątku. Przed poprawką komunikat wołał sumę z tej listy po zapisie: wyjątek zostawiał wpłatę w bazie,
+    # a użytkownik powtarzał ją i miał dwa wiersze.
+    cfg, conn = jdg_z_pracownica_5000
+    kontekst = kontekst_testowy("lista płac")
+    naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, "2026-12", date(2027, 1, 10)).kwota
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst=str(naleznosc))
+    assert pierwsza.kpir_wpis_id is not None
+
+    _bez_stawek_fp_fgsp(monkeypatch)
+    osoba = _osoba(cfg, conn, kontekst, 2, obowiazuje_od_tekst="2026-01-01")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(osoba, "5000.00")])
+
+    druga = _zaplac(cfg, conn, data_tekst="2027-01-12", kwota_tekst="100,00")
+
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 2
+    assert "Kol. 15 za ten okres już jest w KPiR" in druga.komunikat
+    assert "przelicz-fp-fgsp" in druga.komunikat

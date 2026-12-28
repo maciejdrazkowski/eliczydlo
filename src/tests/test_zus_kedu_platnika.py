@@ -59,6 +59,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, skladka_roczna, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from eliczydlo.place import obliczenia
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -4851,3 +4852,31 @@ def test_dra_platnika_bez_zmiany_nazwy_pliku_wlasciciela_zostawia_nowy_plik(tmp_
     nowy = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12")
     assert nowy.exists()
     assert not nowy.with_name(nowy.name + ".nieaktualny").exists()
+
+
+def _bez_stawek_fp_fgsp(monkeypatch) -> None:
+    """Rok bez ustawy budżetowej: rejestr podaje FP, FS i FGŚP jako nieznane, reszta bez zmian."""
+    prawdziwe = obliczenia.Stawki.z_rejestru
+    monkeypatch.setattr(
+        obliczenia.Stawki,
+        "z_rejestru",
+        staticmethod(lambda na_dzien: dataclasses.replace(prawdziwe(na_dzien), stawka_fp_fs=None, stawka_fgsp=None)),
+    )
+
+
+def test_dra_odmawia_przy_pozycji_bez_skladek_i_pliku_nie_ma(tmp_path, conn, kontekst, monkeypatch):
+    # Zatwierdzona lista z pozycją bez składek FP, FS i FGŚP: DRA odmawia kodem brakującej stawki i nie zapisuje
+    # pliku. Bez tej odmowy DRA wyszłaby z zerem w bloku VII, czyli przy 6000,00 brutto o 153,00 zł za mało
+    # (FP i FS 147,00, FGŚP 6,00 przy stawkach z 2026 r.). Stary kod nie miał tej odmowy: DRA powstawała.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01")
+    _bez_stawek_fp_fgsp(monkeypatch)
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "6000.00")])
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    assert blad.value.kod == "place.brak_stawki_budzetowej"
+    assert "przelicz-fp-fgsp" in str(blad.value)
+    assert "Pozycję dodano, gdy nie było stawek z ustawy budżetowej" in str(blad.value)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-11").exists()

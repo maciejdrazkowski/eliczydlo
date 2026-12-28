@@ -76,10 +76,11 @@ def test_zastapienie_straty_zwraca_stara_kwote_i_dziennik_ja_niesie(spolka):
     # kwotę, a wpis w dzienniku niesie ją w dane_przed.
     conn, cfg = spolka
     _zapisz(conn, cfg, 2024, "10000")
-    stara = uslugi_cit8.zapisz_strate(
+    wynik = uslugi_cit8.zapisz_strate(
         cfg, conn, kontekst=kontekst_testowy("strata CIT"), rok_powstania=2024, kwota_tekst="12000"
     )
-    assert stara == Decimal("10000.00")
+    assert wynik.stara == Decimal("10000.00")
+    assert wynik.nowa == Decimal("12000.00")
     dane_przed = conn.execute(
         "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'cit_strata_zapisana' ORDER BY id DESC LIMIT 1"
     ).fetchone()[0]
@@ -417,3 +418,20 @@ def test_usuniecie_nieistniejacej_straty_odmawia(spolka):
         uslugi_cit8.usun_strate(cfg, conn, kontekst=kontekst_testowy("usunięcie"), rok_powstania=2025)
     assert blad.value.kod == "podatki.cit_strata_brak"
     assert _straty(conn) == [(2026, 10000000, "wpis_czlowieka")]
+
+
+def test_zdanie_o_zastapieniu_straty_pokazuje_kwoty_z_odstepem_tysiecy(spolka):
+    # Okno, strona i CLI pokazują to samo zdanie z adaptera; kwoty w zdaniu mają odstęp między tysiącami, tak jak
+    # w reszcie programu. Stary zapis z kropką (`10000.00`) nie przechodzi tego porównania.
+    from eliczydlo.core.kwoty import formatuj_kwote_z_odstepem
+    from eliczydlo.klienci import polecenia
+
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2024, "10000")
+    zdanie = polecenia.zapisz_strate_cit8(
+        cfg, conn, kontekst=kontekst_testowy("strata CIT"), rok_powstania=2024, kwota_tekst="12000"
+    )
+    assert zdanie == (
+        f"Zastąpiono {formatuj_kwote_z_odstepem(Decimal('10000.00'))} zł kwotą "
+        f"{formatuj_kwote_z_odstepem(Decimal('12000.00'))} zł za 2024"
+    )
