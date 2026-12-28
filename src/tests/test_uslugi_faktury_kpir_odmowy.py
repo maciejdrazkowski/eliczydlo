@@ -32,6 +32,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
 from tests.conftest import kontekst_testowy
+from tests.test_rejestr_vat_model import _zloz_jpk_recznie
 from tests.test_integracja_faktury_kpir import (
     _KSEF_NUMBER,
     _mock_handler,
@@ -1645,6 +1646,33 @@ def test_dokonczenie_bierze_date_wystawienia_z_xml_faktury(conn, cfg, monkeypatc
     conn.row_factory = sqlite3.Row
     wpisy = conn.execute("SELECT miesiac, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'").fetchall()
     assert [(w["miesiac"], w["kol11_razem_przychod"]) for w in wpisy] == [("2026-08", "1234.56")]
+
+
+def test_dokonczenie_po_zlozonym_jpk_zapisuje_wiersz_i_mowi_o_korekcie_ewidencji(conn, cfg, monkeypatch, kontekst):
+    """Faktura w KSeF bez wiersza rejestru VAT (awaria po wysyłce), JPK za jej okres złożony. Odmowa po wysyłce
+    nie jest dozwolona, więc dokończenie zapisuje wiersz rejestru VAT, a wynik niesie zdanie o korekcie ewidencji.
+    Przed poprawką wynik nie ma pola `korekta_jpk`, a JPK za złożony okres nie jest sprawdzany."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+    okres = rv_model.okres_sprzedazy(conn, faktura_id)
+    _zloz_jpk_recznie(conn, okres)
+    monkeypatch.undo()
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert wynik.rejestr_vat_id is not None
+    assert wynik.korekta_jpk is not None and "korekt" in wynik.korekta_jpk
+    assert wynik.nie_dokonczono is None
+
+
+def test_dokonczenie_przy_otwartym_jpk_nie_zostawia_zdania_o_korekcie(conn, cfg, monkeypatch, kontekst):
+    """To samo dokończenie bez złożonego JPK: wiersz powstaje, a pole `korekta_jpk` zostaje puste."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+    monkeypatch.undo()
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert wynik.rejestr_vat_id is not None
+    assert wynik.korekta_jpk is None
 
 
 _ARGV_WYSTAW = (

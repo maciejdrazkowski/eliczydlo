@@ -21,6 +21,7 @@ from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import kontekst_testowy
+from tests.test_rejestr_vat_model import _zloz_jpk_recznie
 from tests.test_uslugi_ksiegi_dokumenty import (
     _TERMIN,
     _wstaw_fakture_sprzedazy,
@@ -117,3 +118,27 @@ def test_dokoncz_dekretacje_bez_braku_odmawia(
             termin=_TERMIN,
         )
     assert exc.value.kod == "faktury.brak_niedokonczonej_dekretacji"
+
+
+def test_dokoncz_dekretacje_po_zlozonym_jpk_mowi_o_korekcie_ewidencji(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Spółka: faktura bez wiersza rejestru VAT, JPK za jej okres złożony. Dokończenie dekretacji zasila rejestr
+    (wiersz i dekret powstają jak zwykle), a wynik niesie zdanie o korekcie ewidencji. Przed poprawką wynik nie ma
+    pola `korekta_jpk`, a JPK za złożony okres nie jest sprawdzany."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = '', tp = 0 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _zloz_jpk_recznie(conn, rv_model.okres_sprzedazy(conn, faktura_id))
+
+    wynik = ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy("dokonczenie dekretacji przy złożonym JPK"),
+        termin=_TERMIN,
+    )
+
+    assert wynik.rejestr_vat_id is not None
+    assert wynik.korekta_jpk is not None and "korekt" in wynik.korekta_jpk
