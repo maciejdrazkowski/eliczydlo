@@ -310,6 +310,7 @@ class EkranWysylkiMiesiaca(QWidget):
         #: Zapytania bieżącego okresu, na które nie przyszła jeszcze odpowiedź (C119#5).
         self._czeka: set[object] = set()
         self._okres_zlecenia: str | None = None
+        self._odczyty_zarejestrowane: set[tuple[str, str]] = set()
 
         self._naglowek = naglowek_ekranu("Rozliczenie miesiąca — Wysyłki (krok 5 z 7)")
 
@@ -526,6 +527,7 @@ class EkranWysylkiMiesiaca(QWidget):
         self._dane_kwartalu = None
         self._problemy = ()
         self._zlozenia = ()
+        self._zarejestruj_odczyty(okres)
         self._czeka = {_id_piatki(p, okres) for p in _ODCZYTY_WYSYLEK}
         #: Miesiąc ostatnio zleconej piątki. Odpowiedź za inny miesiąc (spóźniona z poprzedniej zmiany) nie zdejmuje oczekiwania.
         self._okres_zlecenia = okres
@@ -549,6 +551,15 @@ class EkranWysylkiMiesiaca(QWidget):
         self._kontekst.wyslij(
             self._watek, _id_piatki(_POL_ZLOZENIA, okres), polecenia.pobierz_zlozenia_miesiaca, okres
         )
+
+    def _zarejestruj_odczyty(self, okres: str) -> None:
+        """Router błędów przyjmuje jednego właściciela na `id`, więc każdy identyfikator piątki za dany miesiąc
+        rejestruje się raz, przed zleceniem. Bez tego błąd odczytu wpada w `RouterBledow` zamiast na ekran."""
+        for polecenie in _ODCZYTY_WYSYLEK:
+            id_piatki = _id_piatki(polecenie, okres)
+            if id_piatki not in self._odczyty_zarejestrowane:
+                self._watek.router_bledow.zarejestruj(id_piatki, self._blad)
+                self._odczyty_zarejestrowane.add(id_piatki)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._stan = None

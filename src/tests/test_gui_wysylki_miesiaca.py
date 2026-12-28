@@ -1012,7 +1012,7 @@ def test_anulowanie_dialogu_nie_zleca_wysylki(qtbot, tmp_path, pomost_zadan, mon
         )
 
         ekran._wyslij()
-        with pomost_zadan.czekaj_na(qtbot, ekran_wysylek._POL_STAN):
+        with pomost_zadan.czekaj_na(qtbot, ekran_wysylek._id_piatki(ekran_wysylek._POL_STAN, OKRES)):
             ekran._pokaz()
 
         assert wywolania == []
