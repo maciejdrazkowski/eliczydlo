@@ -314,6 +314,36 @@ def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kont
     assert blad.value.kod == "place.pit11"
 
 
+def test_zatwierdzenie_zaleglej_listy_po_pit11_podaje_korekte(tmp_path, conn, kontekst):
+    # PIT-11 za 2026 wystawiony po zakończeniu roku z jedną listą (brutto 6000,00). Potem lista za grudzień z wypłatą
+    # w 2026 r. (brutto 1000,00) zatwierdzona: tej wypłaty nie ma w wydanej informacji, więc zatwierdzenie podaje nazwisko
+    # i polecenie korekty PIT-11 za 2026 r. Bez tej uwagi listy by się zatwierdziły bez śladu.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst)
+    lista_a = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_a, umowa_id=umowa, brutto_tekst="6000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_a)
+    _adres_pracownika(cfg, conn, kontekst)
+    uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+
+    lista_b = _lista(cfg, conn, kontekst, miesiac="2026-12", data_wyplaty="2026-12-20", numer="12/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_b, umowa_id=umowa, brutto_tekst="1000,00"
+    )
+    wynik = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
+
+    uwaga = next(u for u in wynik.uwagi if "Testowa" in u)
+    # Polecenie istnieje w CLI tylko z --osoba i --korekta; PESEL idzie z wejścia, więc nie ma go w komunikacie.
+    assert "place pit11 --rok 2026 --osoba --katalog KATALOG --korekta" in uwaga
+    assert PESEL_PRACOWNIK not in uwaga
+    assert "Płace > PIT-4R i PIT-11" in uwaga
+    assert "Korekta PIT-11…" in uwaga
+    assert "korekta już wystawionej informacji tej osoby" in uwaga
+
+
 def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, kontekst):
     # Liczby z planu E4c, policzone ręcznie (stopa wypadkowa 1,67%, rok 2026).
     # Pracownik z PIT-2, brutto 6000,00 w każdej z dwóch list (wypłaty 2026-11-10 i 2026-12-10):
@@ -1906,3 +1936,30 @@ def test_dzielo_z_kup_autorskim_bez_brutta_odmawia_pit11_i_nie_przyjmuje_kwoty(t
             cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="2000,00"
         )
     assert kwota.value.kod == "place.autorskie"
+
+
+def test_korekta_nie_jest_wymieniana_gdy_nowa_wyplata_idzie_ryczaltem(tmp_path, conn, kontekst):
+    # Informacja PIT-11 za 2026 już wydana. Nowa lista z wypłatą w 2026 r. ma tylko zlecenie 200 zł na progu, które
+    # idzie ryczałtem 12 % do PIT-8AR (art. 30 ust. 1 pkt 5a PIT). PIT-11 tej wypłaty nie wykazuje, więc korekta
+    # byłaby odrzucona i uwaga o niej jest fałszywa. Bez wydanej informacji i bez wypłaty skalą uwagi nie ma.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20",
+        od="2026-01-01", naleznosc_umowy_tekst="200,00",
+    )
+    ubezpieczony_id = conn.execute(
+        "SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa,)
+    ).fetchone()[0]
+    conn.execute(
+        "INSERT INTO informacja_pit11_wydana (rok, ubezpieczony_id, sha256) VALUES (2026, ?, ?)",
+        (ubezpieczony_id, "0" * 64),
+    )
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="200", godziny_tekst="4",
+    )
+
+    wynik = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+    assert not any("PIT-11" in uwaga for uwaga in wynik.uwagi)

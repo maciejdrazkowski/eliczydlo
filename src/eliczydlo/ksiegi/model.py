@@ -395,9 +395,10 @@ def otworz_okres(
     z `PODSTAWY_ZAMKNIECIA`; bez obu koniec ma wypaść na ostatni dzień miesiąca.
     """
     if data_do < data_od:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Okres obrotowy „{nazwa}” kończy się ({data_do}) przed swoim "
-            f"początkiem ({data_od})."
+            f"początkiem ({data_od}).",
+            kod="ksiegi.okres_daty",
         )
     _wymagaj_granice_okresu(
         nazwa,

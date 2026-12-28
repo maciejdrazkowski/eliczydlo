@@ -268,16 +268,13 @@ def _propozycja(
             "powstaje dla faktury podstawowej.",
             kod="wezwanie.korekta",
         )
-    if not dane.nabywca.nip.strip():
-        # Odmowa obejmuje każdego nabywcę bez polskiego NIP, także z numerem
-        # VAT UE: program nie czyta z dokumentu identyfikatora zagranicznego,
+    if dane.nabywca.rodzaj_id != "nip" or not dane.nabywca.nip.strip():
+        # Odmowa obejmuje każdego nabywcę bez polskiego NIP, także z numerem VAT UE albo
+        # innym identyfikatorem: program nie czyta z dokumentu identyfikatora zagranicznego,
         # więc nie ustali, czy taki nabywca jest przedsiębiorcą.
         raise FakturyError(
-            f"Faktura {wiersz['numer']} nie ma polskiego NIP nabywcy w dokumencie "
-            "(brak elementu NIP albo BrakID). Nabywca może być przedsiębiorcą z "
-            "numerem VAT UE, ale program tego identyfikatora nie czyta, więc nie "
-            "stwierdzi statusu przedsiębiorcy (art. 2 ustawy) i wezwanie z odsetkami "
-            "nie powstanie.",
+            "Nabywca nie ma polskiego NIP. Program nie stwierdzi statusu przedsiębiorcy po "
+            "numerze zagranicznym, więc wezwanie z odsetkami napisz poza programem.",
             kod="wezwanie.brak_nip",
         )
     if dane.termin_platnosci is None:

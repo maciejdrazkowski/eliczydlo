@@ -30,6 +30,7 @@ from lxml import etree
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
 from eliczydlo.podatki import pit4r, rejestr_regul
 from eliczydlo.terminarz import model as terminarz_model
@@ -385,6 +386,21 @@ def test_wiersze_wymagaja_dwunastu_miesiecy():
 
 
 # --- rejestr złożeń: skrót z pliku, nie od człowieka --------------------------
+
+
+def test_wycofany_blok_nie_zostawia_pliku_pit4r(tmp_path, conn, kontekst):
+    # Plik PIT-4R trafia na dysk dopiero po zatwierdzeniu wpisu w dzienniku. Blok, który wycofa się po zapisie,
+    # nie zostawia ani pliku, ani wpisu. Dane jak w teście zaliczki 291 zł: pracownik, rok 2026, dziś 15.01.2027.
+    # Oczekiwane: katalog biezace/2026/pit4r nie istnieje i nie ma wpisu pit4r_zapisany.
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
+    katalog = cfg.sciezka("biezace") / "2026" / "pit4r"
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            uslugi_place.zapisz_pit4r(cfg, conn, kontekst=kontekst, rok=2026, dzisiaj=date(2027, 1, 15))
+            raise RuntimeError("wycofanie bloku")
+    assert not katalog.exists()
+    wpisy = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pit4r_zapisany'").fetchone()
+    assert wpisy[0] == 0
 
 
 def test_odnotowanie_zapisuje_pit4r_z_sha256_pliku(tmp_path, conn, kontekst):

@@ -1181,3 +1181,26 @@ def test_usluga_okresowa_bez_daty_sprzedazy_odmawia_na_podsumowaniu(klient, csrf
 
     assert odp.status_code == 400, odp.text
     assert "wymaga jawnej daty sprzedaży" in odp.text
+
+
+@JDG
+def test_podsumowanie_pokazuje_ostrzezenie_o_walucie_rachunku_domyslnego(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Rachunek domyślny w EUR przy fakturze w PLN: strona podsumowania pokazuje ostrzeżenie z elementem
+    `id="ostrzezenie-rachunku"`. Ten sam tekst co okno i CLI, bo to jedna funkcja `podsumuj_fakture_z_formularza`.
+    Na starym kodzie elementu nie ma, więc asercja pada."""
+    polecenia.dodaj_rachunek(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(),
+        waluta="EUR", wlasciciel_nazwa="Firma Testowa",
+        iban=_IBAN_WLASNY,
+        domyslny=True,
+    )
+
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji))
+
+    assert odp.status_code == 200, odp.text
+    assert 'id="ostrzezenie-rachunku"' in odp.text
+    assert "Domyślny rachunek firmy jest w walucie EUR" in odp.text

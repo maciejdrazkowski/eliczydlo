@@ -144,10 +144,18 @@ def ustaw(
     z kartoteki, która nie istnieje, nie jest fizyczna, ma inną nazwę albo ma już wpis pod inną nazwą,
     albo gdy nazwa ma już powiązanie z inną osobą albo wpis bez powiązania o innych danych.
     Brak `ubezpieczony_id` nie zdejmuje istniejącego powiązania; zdjęcie jest jawne: `odlacz=True`.
+    Brak obu dat certyfikatu przy tej samej osobie i kraju zostawia certyfikat zapisany wcześniej:
+    ponowny zapis odbiorcy nie kasuje go po cichu. Zmiana kraju lub osoby daty czyści.
     Wpis bez powiązania z kartoteką (wspólnik) jest tylko dla spółki z o.o.; JDG wpisuje osobę z umowy przez `ubezpieczony_id`."""
     odbiorca_n = _odbiorca(odbiorca)
     osoba_n = _osoba(osoba)
     kraj_n = _kraj(kraj)
+    if cert_data is None and cert_wazny_do is None:
+        # Certyfikat dotyczy konkretnej osoby i kraju, więc tylko one przenoszą daty z dotychczasowego wpisu.
+        dotychczasowy = dla_odbiorcy(conn, odbiorca_n)
+        if dotychczasowy is not None and dotychczasowy.osoba == osoba_n and dotychczasowy.kraj == kraj_n:
+            cert_data = dotychczasowy.cert_data
+            cert_wazny_do = dotychczasowy.cert_wazny_do
     if ubezpieczony_id is None and _powiazanie_odbiorcy(conn, odbiorca_n) is None:
         # JDG nie ma wspólników, więc jej rezydencję odbiorcy wpisuje się przy osobie z kartoteki płacowej (umowa).
         # Bez numeru osoby program nie zgaduje, kogo to dotyczy: odmawia z podaniem, czego brakuje.

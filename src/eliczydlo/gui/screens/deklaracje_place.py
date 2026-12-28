@@ -38,9 +38,15 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, parsuj_udzial_procent
+from eliczydlo.core.kwoty import (
+    formatuj_kwote,
+    formatuj_kwote_z_odstepem,
+    kwota_groszy,
+    parsuj_kwote,
+    parsuj_udzial_procent,
+)
 from eliczydlo.gui import polecenia, styl
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, PobieraczPlikow, opis_pliku
 from eliczydlo.gui.powloka import (
     Karta,
@@ -197,6 +203,10 @@ class EkranDeklaracjePlace(QWidget):
         self._rok_pit8ar: int | None = None
         # PESEL osoby, której adres wczytuje się do okna PIT-11.
         self._pesel_adresu = ""
+        # Usunięcie wpisu PIT-8AR czeka na odczyt kwot, żeby pokazać kwotę przed zgodą.
+        self._usun_pit8ar_wpis: dict[str, Any] | None = None
+        # Usunięcie pożyczki zaczyna się od listy: po jej odczycie wspólnik wybiera wiersz.
+        self._usun_pozyczke_oczekuje = False
 
         self._naglowek = naglowek_ekranu("Płace — PIT-4R i PIT-11")
 
@@ -456,6 +466,8 @@ class EkranDeklaracjePlace(QWidget):
         # odczycie roku, więc przełączenie podmiotu zeruje go razem z rokiem, którego dotyczył.
         self._wpis_pit8ar = None
         self._rok_pit8ar = None
+        self._usun_pit8ar_wpis = None
+        self._usun_pozyczke_oczekuje = False
         self._czysc_widoki()
         self._odswiez_przyciski()
 
@@ -517,7 +529,11 @@ class EkranDeklaracjePlace(QWidget):
         elif id_polecenia == _POL_POZYCZKA:
             self._pokaz_pozyczke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_LISTA_POZYCZEK:
-            self._pokaz_liste_pozyczek(wynik)  # type: ignore[arg-type]
+            if self._usun_pozyczke_oczekuje:
+                self._usun_pozyczke_oczekuje = False
+                self._wybierz_pozyczke_do_usuniecia(wynik)  # type: ignore[arg-type]
+            else:
+                self._pokaz_liste_pozyczek(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_USUN_POZYCZKE:
             self._werdykt_wyniku.setText(
                 "Usunięto pożyczkę z wspólnikiem. Stan sprzed usunięcia zostaje w dzienniku zdarzeń."
@@ -650,6 +666,11 @@ class EkranDeklaracjePlace(QWidget):
         for i, ((wiersz, miesiac), kwota) in enumerate(wpisy.items()):
             for kolumna, tekst in enumerate((str(wiersz), str(miesiac), formatuj_kwote(kwota))):
                 self._tabela_pit8ar.setItem(i, kolumna, QTableWidgetItem(tekst))
+        usuwany = self._usun_pit8ar_wpis
+        if usuwany is not None:
+            self._usun_pit8ar_wpis = None
+            self._potwierdz_usuniecie_pit8ar(usuwany, wpisy)
+            return
         oczekuje = self._wpis_pit8ar
         if oczekuje is None:
             return
@@ -687,10 +708,46 @@ class EkranDeklaracjePlace(QWidget):
             kwota=nowa,
         )
 
+    def _potwierdz_usuniecie_pit8ar(self, wpis: dict[str, Any], wpisy: dict[tuple[int, int], Decimal]) -> None:
+        """Usunięcie wpisu idzie dalej tylko po zgodzie z kwotą na ekranie. Bez kwoty za ten wiersz i miesiąc
+        nie wysyła nic."""
+        rok, wiersz, miesiac = wpis["rok"], wpis["wiersz"], wpis["miesiac"]
+        kwota = wpisy.get((wiersz, miesiac))
+        if kwota is None:
+            self._werdykt_pit8ar.setText(
+                f"Za wiersz {wiersz} i miesiąc {miesiac} nie ma wpisanej kwoty PIT-8AR za {rok} r. Nic nie usunięto."
+            )
+            return
+        kwota_tekst = formatuj_kwote_z_odstepem(kwota)
+        if not potwierdz_nieodwracalne(
+            self,
+            "Usuń wpis PIT-8AR",
+            f"Wiersz {wiersz}, miesiąc {miesiac}, za {rok} r.",
+            skutki=(
+                f"Ręczny wpis przychodu {kwota_tekst} zł za wiersz {wiersz} i miesiąc {miesiac} zostanie usunięty. "
+                "Jeśli za ten miesiąc jest zapis odsetek albo dywidendy, zostaje on, a PIT-8AR bierze z niego kwotę."
+            ),
+            napis_potwierdzenia="Usuń wpis",
+        ):
+            self._werdykt_pit8ar.setText(f"Wpis za wiersz {wiersz} i miesiąc {miesiac} zostaje bez zmian.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_PIT8AR,
+            polecenia.usun_przychod_pit8ar,
+            opis=f"Usunięcie wpisu PIT-8AR za {rok} r.",
+            rok=rok,
+            wiersz=wiersz,
+            miesiac=miesiac,
+        )
+
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._wpis_pit8ar = None
+        self._usun_pit8ar_wpis = None
+        self._usun_pozyczke_oczekuje = False
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
 
@@ -799,17 +856,10 @@ class EkranDeklaracjePlace(QWidget):
         if not (wiersz.strip().isdigit() and miesiac.strip().isdigit()):
             QMessageBox.warning(self, "Usuń wpis PIT-8AR", "Wiersz i miesiąc to liczby całkowite.")
             return
+        # Najpierw odczyt kwot, bo bez nich zgoda nie miałaby czego pokazać.
         self._rok_pit8ar = rok
-        self._ustaw_zajety(True)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_USUN_PIT8AR,
-            polecenia.usun_przychod_pit8ar,
-            opis=f"Usunięcie wpisu PIT-8AR za {rok} r.",
-            rok=rok,
-            wiersz=int(wiersz),
-            miesiac=int(miesiac),
-        )
+        self._usun_pit8ar_wpis = {"rok": rok, "wiersz": int(wiersz), "miesiac": int(miesiac)}
+        self._czytaj_przychody_pit8ar()
 
     def _zapisz_pit8ar(self) -> None:
         rok = self._rok_albo_komunikat()
@@ -1272,25 +1322,53 @@ class EkranDeklaracjePlace(QWidget):
         )
 
     def _usun_pozyczke(self) -> None:
-        numer, ok = QInputDialog.getInt(
-            self, "Usunięcie pożyczki", "Numer pożyczki z listy:", 1, 1, 2147483647
+        # Wiersz wybiera się z listy zapisanych pożyczek, a nie wpisuje z pamięci numer.
+        self._usun_pozyczke_oczekuje = True
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_LISTA_POZYCZEK,
+            polecenia.lista_pozyczek_wspolnika,
+            opis="Lista pożyczek z wspólnikiem do usunięcia",
+        )
+
+    def _wybierz_pozyczke_do_usuniecia(self, wpisy: tuple) -> None:
+        if not wpisy:
+            QMessageBox.information(self, "Usunięcie pożyczki", "Brak zapisanych pożyczek.")
+            return
+        opisy = [
+            f"nr {w.id}, {KIERUNKI[w.kierunek]}, wspólnik {w.wspolnik}, z {w.data.strftime('%d.%m.%Y')}, "
+            f"{formatuj_kwote_z_odstepem(w.kwota)} zł"
+            for w in wpisy
+        ]
+        wybor, ok = QInputDialog.getItem(
+            self, "Usunięcie pożyczki", "Pożyczka do usunięcia:", opisy, 0, False
         )
         if not ok:
             return
-        pytanie = QMessageBox.question(
+        wpis = wpisy[opisy.index(wybor)]
+        kwota_tekst = formatuj_kwote_z_odstepem(wpis.kwota)
+        if not potwierdz_nieodwracalne(
             self,
             "Usunięcie pożyczki",
-            f"Usunąć pożyczkę nr {numer}? Wiersz znika z rejestru, a dziennik zachowa jego stan sprzed usunięcia.",
-        )
-        if pytanie != QMessageBox.StandardButton.Yes:
+            f"Pożyczka nr {wpis.id}, {KIERUNKI[wpis.kierunek]}, wspólnik {wpis.wspolnik}, "
+            f"z {wpis.data.strftime('%d.%m.%Y')}, "
+            f"{kwota_tekst} zł.",
+            skutki=(
+                f"Wiersz pożyczki nr {wpis.id} ({wpis.wspolnik}, {kwota_tekst} zł) zniknie z rejestru. "
+                "Dziennik zachowa jego stan sprzed usunięcia."
+            ),
+            napis_potwierdzenia="Usuń pożyczkę",
+        ):
+            self._werdykt_wyniku.setText(f"Pożyczka nr {wpis.id} zostaje bez zmian.")
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_USUN_POZYCZKE,
             potwierdzone_w_dialogu(self._watek, polecenia.usun_pozyczke_wspolnika),
-            opis=f"Usunięcie pożyczki nr {numer}.",
-            wpis_id=numer,
+            opis=f"Usunięcie pożyczki nr {wpis.id}.",
+            wpis_id=wpis.id,
         )
 
     def _rezydencja_odbiorcy(self) -> None:

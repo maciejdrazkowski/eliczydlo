@@ -22,7 +22,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
-from eliczydlo.bledy import KpirError
+from eliczydlo.bledy import KpirError, KsiegiError
 
 from eliczydlo.core import db, dziennik, stop_9a
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -784,9 +784,15 @@ def zaksieguj_fakture_zakupu(
         if not poza_ksef and korekta and row["waluta"] != "PLN":
             from eliczydlo.rejestr_vat import model as rv_model
 
-            oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_zakupu_id)
-            if oryginal is not None:
-                kurs_oryginalu = _kurs_oryginalu_korekty(conn, oryginal)
+            try:
+                oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_zakupu_id)
+            except KsiegiError as blad:
+                # Oryginał spoza programu: koszt idzie po kursie PIT, który wpisał człowiek (`kurs oryginal-korekty`).
+                wpisany = rv_model.wpisany_kurs_oryginalu_lub_odmowa(conn, faktura_zakupu_id, blad)
+                kurs_oryginalu = (wpisany.kurs_pit, wpisany.tabela_pit)
+            else:
+                if oryginal is not None:
+                    kurs_oryginalu = _kurs_oryginalu_korekty(conn, oryginal)
         # Nieodliczony VAT spoza KSeF to VAT importu usług (art. 23 ust. 1 pkt 43 lit. a ustawy
         # o PIT), więc wymaga importu na fakturze. Polski VAT sprzedawcy idzie wyłącznie przez
         # `vat_obcy_do_kosztow`, nie tym argumentem.
@@ -943,7 +949,12 @@ def zaksieguj_fakture_zakupu(
         # Korekta w walucie z fakturą pierwotną w programie: koszt idzie po kursie tej faktury, więc wiersz korekty niesie
         # ten sam kurs (netto w złotych, kurs i tabela NBP) i kursy oryginału do VAT i różnic kursowych.
         if kurs_oryginalu is not None:
+            # Oryginał z programu wygrywa; wpis człowieka zostaje tylko wtedy, gdy oryginału nie ma.
             kurs_korekty = rv_model.kurs_korekty_z_oryginalu(conn, faktura_zakupu_id)
+            if kurs_korekty is None:
+                wpis_czlowieka = rv_model.wpisany_kurs_oryginalu(conn, faktura_zakupu_id)
+                if wpis_czlowieka is not None:
+                    kurs_korekty = rv_model.kurs_korekty_z_wpisu(conn, faktura_zakupu_id, wpis_czlowieka)
             if kurs_korekty is not None:
                 rv_model.zapisz_kurs_korekty(conn, faktura_zakupu_id, kurs_korekty)
 

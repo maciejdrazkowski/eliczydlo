@@ -1835,6 +1835,32 @@ def test_suma_podatnika_kwartalnego_nie_nazywa_p51_kwota_do_zaplaty(qtbot, watek
     assert "P_38 (należny) za miesiąc: 230,00 zł" in tekst
 
 
+def test_metoda_nieustalona_nie_pokazuje_p51_do_zaplaty(qtbot, watek_kwartalny):
+    """Gdy metoda rozliczenia VAT nie jest ustalona (`None`, na przykład po zmianie okresu), napis sum ma
+    tylko P_37 i P_38. P_48, P_51, P_53 i P_62 to kwoty deklaracji, których bez metody nie wolno podać jako
+    „do zapłaty”. Ręcznie: sprzedaż 1000,00 zł netto z VAT 230,00 zł daje P_37 = 1000,00 zł i P_38 = 230,00 zł.
+
+    MUTACJA: przywrócenie `if self._kwartalna:` przed gałęzią `None` w `_odswiez_sumy` — ten test czerwienieje (pojawia się P_51).
+    """
+    cfg, watek = watek_kwartalny
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        watek.conn, numer="FV/2026/7", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(watek.conn, f_sprzedaz)
+
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _pokaz_okres(qtbot, ekran, "2026-12")
+    qtbot.waitUntil(lambda: "Ewidencja miesiąca" in ekran._etykieta_sumy.text(), timeout=5000)
+
+    ekran._ustaw_metode(None)
+
+    tekst = ekran._etykieta_sumy.text()
+    assert "P_51" not in tekst
+    assert "P_48" not in tekst
+    assert tekst == "P_37 (podstawa): 1000,00 zł — P_38 (należny): 230,00 zł"
+
+
 def test_kwartalnik_ogladajacy_miesiac_widzi_naliczony_miesiaca_bez_p39(qtbot, watek_kwartalny):
     """Kwartalnik ogląda grudzień bez wpisu nadwyżki z poprzedniego kwartału. Nadwyżka do miesiąca nie należy, więc
     okno nie pokazuje powodu o nieznanym P_39 ani nie prosi o wpis za miesiąc. Ręcznie: sprzedaż 1000,00 zł netto

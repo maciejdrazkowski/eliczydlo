@@ -111,3 +111,31 @@ def test_spolka_cywilna_dostaje_ewidencje_wyposazenia(tmp_path, capsys) -> None:
     assert _licz(cywilna) == 1
     assert _uruchom(cywilna, "wyposazenie", "lista") == 0
     assert "Monitor 27 cali" in capsys.readouterr().out
+
+
+def test_lista_podaje_numer_po_ktorym_usluga_szuka_pozycji(jdg, capsys) -> None:
+    """Liczba porządkowa `lp` i klucz `id` mogą się różnić: wiersz z `lp = 7` na trzeciej pozycji ma `id = 3`.
+    Likwidacja szuka pozycji po `id`, więc lista CLI ma podać `id`, a nie `lp`, żeby numer z listy trafiał w pozycję.
+    Ręcznie: dwie pozycje z `lp` 1 i 2 oraz trzecia z `lp` 7 i `id` 3; w wierszu listy ma być „3.”, a nie „7.”.
+    Na starym kodzie CLI drukuje `lp`, więc test pada na asercji „3.”."""
+    _uruchom(jdg, "wyposazenie", "dodaj", *_PELNE)
+    _uruchom(jdg, "wyposazenie", "dodaj", *_PELNE)
+    conn: sqlite3.Connection = db.polacz(jdg.sciezka_bazy)
+    try:
+        conn.execute(
+            "INSERT INTO wyposazenie (lp, data_nabycia, data_przyjecia, numer_dowodu_zakupu, nazwa, cena_nabycia) "
+            "SELECT 7, data_nabycia, data_przyjecia, numer_dowodu_zakupu, nazwa, cena_nabycia "
+            "FROM wyposazenie WHERE lp = 1"
+        )
+        conn.commit()
+        trzeci_id = conn.execute("SELECT id FROM wyposazenie WHERE lp = 7").fetchone()[0]
+    finally:
+        conn.close()
+    assert trzeci_id == 3
+    capsys.readouterr()
+
+    assert _uruchom(jdg, "wyposazenie", "lista") == 0
+
+    wydruk = capsys.readouterr().out
+    assert "\n3. " in "\n" + wydruk
+    assert "\n7. " not in "\n" + wydruk
