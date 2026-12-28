@@ -1602,6 +1602,80 @@ def zapisz_podstawe_etatu(
     )
 
 
+def _okno_podstawy_o_id(conn: sqlite3.Connection, okno_id: int) -> PodstawaEtatu:
+    wiersz = conn.execute(
+        "SELECT ubezpieczony_id FROM podstawa_etatu WHERE id = ?", (okno_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma okna podstawy z etatu nr {okno_id}.", kod="podatki.podstawa_etatu")
+    for w in lista_podstaw_etatu(conn, wiersz[0]):
+        if w.id == okno_id:
+            return w
+    raise NieprawidloweDaneError(f"Nie ma okna podstawy z etatu nr {okno_id}.", kod="podatki.podstawa_etatu")
+
+
+def popraw_podstawe_etatu(
+    conn: sqlite3.Connection,
+    *,
+    okno_id: int,
+    kwota: Decimal,
+    potwierdzam_korekte_dra: bool = False,
+) -> PodstawaEtatu:
+    """Poprawia kwotę okna podstawy z etatu i zwraca okno sprzed poprawki. Miesiące okna zostają. Rozliczone
+    miesiące (wpłata albo złożona DRA), które okno obejmuje, zmieniają się tylko z `potwierdzam_korekte_dra`.
+    Sprawdza się przed zapisem, bo nowa kwota przelicza te same miesiące."""
+    if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):
+        raise NieprawidloweDaneError(
+            f"Podstawa z etatu {kwota} zł musi być kwotą dodatnią do grosza.",
+            kod="podatki.podstawa_etatu",
+        )
+    przed = _okno_podstawy_o_id(conn, okno_id)
+    do_korekty = _rozliczone_osoby(
+        conn, ubezpieczony_id=przed.ubezpieczony_id, od=przed.miesiac_od, do=przed.miesiac_do
+    )
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_potwierdzenia_korekty(
+            do_korekty, f"Zmiana kwoty okna podstawy z etatu od {przed.miesiac_od} na {kwota:.2f} zł zmienia"
+        )
+    with transakcja(conn):
+        conn.execute("UPDATE podstawa_etatu SET kwota = ? WHERE id = ?", (f"{kwota:.2f}", okno_id))
+    return przed
+
+
+def miesiace_do_korekty_okna_etatu(
+    conn: sqlite3.Connection, *, okno_id: int, okno: PodstawaEtatu | None = None
+) -> tuple[str, ...]:
+    """Rozliczone miesiące (wpłata albo złożona DRA), które okno podstawy z etatu obejmuje. Tylko czyta; `okno`
+    podaje się, gdy okno już zmieniono w tej samej transakcji, bo wtedy szuka się go po zapisie."""
+    if okno is None:
+        okno = _okno_podstawy_o_id(conn, okno_id)
+    return _rozliczone_osoby(
+        conn, ubezpieczony_id=okno.ubezpieczony_id, od=okno.miesiac_od, do=okno.miesiac_do
+    )
+
+
+def usun_podstawe_etatu(
+    conn: sqlite3.Connection,
+    *,
+    okno_id: int,
+    potwierdzam_korekte_dra: bool = False,
+) -> PodstawaEtatu:
+    """Usuwa okno podstawy z etatu wpisane przez pomyłkę i zwraca je sprzed usunięcia. Rozliczone miesiące, które
+    okno obejmuje, znikają z podstawy, więc zmieniają się tylko z `potwierdzam_korekte_dra`. Usunięcie nie przywraca
+    końca poprzedniego okna: poprzednie okno zostaje tak, jak zapisało je ostatnie zamknięcie."""
+    przed = _okno_podstawy_o_id(conn, okno_id)
+    do_korekty = _rozliczone_osoby(
+        conn, ubezpieczony_id=przed.ubezpieczony_id, od=przed.miesiac_od, do=przed.miesiac_do
+    )
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_potwierdzenia_korekty(
+            do_korekty, f"Usunięcie okna podstawy z etatu od {przed.miesiac_od} zmienia"
+        )
+    with transakcja(conn):
+        conn.execute("DELETE FROM podstawa_etatu WHERE id = ?", (okno_id,))
+    return przed
+
+
 def miesiace_do_korekty_zamkniecia_etatu(
     conn: sqlite3.Connection, *, ubezpieczony_id: int, miesiac_do: str
 ) -> tuple[str, ...]:

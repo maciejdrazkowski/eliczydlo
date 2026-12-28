@@ -4850,6 +4850,45 @@ def zapisz_podstawe_etatu(
     )
 
 
+def popraw_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okno_id: int,
+    kwota_tekst: str,
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
+    """Poprawka kwoty okna podstawy z etatu (CLI `podatki podstawa-etatu-popraw`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.popraw_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okno_id=okno_id,
+        kwota_tekst=kwota_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+    )
+
+
+def usun_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okno_id: int,
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
+    """Usunięcie okna podstawy z etatu wpisanego przez pomyłkę (CLI `podatki podstawa-etatu-usun`, okno, strona).
+    Zwraca komunikat."""
+    return uslugi_podatki.usun_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okno_id=okno_id,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+    )
+
+
 def zamknij_podstawe_etatu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

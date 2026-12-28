@@ -3978,6 +3978,71 @@ def zapisz_podstawe_etatu(
         return _komunikat_korekty(f"Zapisano podstawę z etatu nr {zapis.id}.", zapis.do_korekty)
 
 
+def popraw_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okno_id: int,
+    kwota_tekst: str,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Poprawia kwotę okna podstawy z etatu (CLI `podatki podstawa-etatu-popraw`, okno, strona). Rozliczone miesiące,
+    które okno obejmuje, zmienia tylko z `potwierdzam_korekte_dra`. Dziennik ma kwotę przed i po oraz miesiące do korekty."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    kwota = parsuj_kwote(kwota_tekst)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_ubezpieczenie.popraw_podstawe_etatu(
+            conn, okno_id=okno_id, kwota=kwota, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+        )
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_okna_etatu(
+            conn, okno_id=okno_id, okno=przed
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="podstawa_etatu_poprawiona",
+            encja="podstawa_etatu",
+            encja_id=okno_id,
+            dane_przed={"kwota": str(przed.kwota), "miesiac_od": przed.miesiac_od, "miesiac_do": przed.miesiac_do},
+            dane_po={"kwota": f"{kwota:.2f}", "miesiace_do_korekty_dra": list(do_korekty)},
+        )
+    return _komunikat_korekty(f"Poprawiono podstawę z etatu nr {okno_id} na {kwota:.2f} zł.", do_korekty)
+
+
+def usun_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okno_id: int,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Usuwa okno podstawy z etatu wpisane przez pomyłkę (CLI `podatki podstawa-etatu-usun`, okno, strona).
+    Rozliczone miesiące, które okno obejmuje, zmienia tylko z `potwierdzam_korekte_dra`. Dziennik ma stan sprzed."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_ubezpieczenie.usun_podstawe_etatu(
+            conn, okno_id=okno_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+        )
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_okna_etatu(
+            conn, okno_id=okno_id, okno=przed
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="podstawa_etatu_usunieta",
+            encja="podstawa_etatu",
+            encja_id=okno_id,
+            dane_przed={
+                "ubezpieczony_id": przed.ubezpieczony_id,
+                "kwota": str(przed.kwota),
+                "miesiac_od": przed.miesiac_od,
+                "miesiac_do": przed.miesiac_do,
+            },
+            dane_po={"miesiace_do_korekty_dra": list(do_korekty)},
+        )
+    return _komunikat_korekty(f"Usunięto podstawę z etatu nr {okno_id}.", do_korekty)
+
+
 def zamknij_podstawe_etatu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

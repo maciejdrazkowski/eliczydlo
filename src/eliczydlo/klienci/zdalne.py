@@ -654,6 +654,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_chorobowa_wspolnika",
     "zapisz_podstawe_etatu",
     "zamknij_podstawe_etatu",
+    "popraw_podstawe_etatu",
+    "usun_podstawe_etatu",
     "zapisz_wniosek_pit11",
     "zapisz_pit4r",
     "zapisz_pit8ar",

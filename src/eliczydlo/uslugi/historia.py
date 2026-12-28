@@ -341,6 +341,8 @@ OPISY_OPERACJI: dict[str, str] = {
     "podmiot.zdarzenie.zmiana_krs": "Zapisano zmianę danych w KRS",
     "podmiot.zmiana_danych": "Zmieniono dane podmiotu",
     "podstawa_etatu_zamknieta": "Zamknięto podstawę etatu",
+    "podstawa_etatu_poprawiona": "Poprawiono podstawę z etatu",
+    "podstawa_etatu_usunieta": "Usunięto podstawę z etatu",
     "podstawa_etatu_zapisana": "Zapisano podstawę etatu",
     "podstawa_mzp_zapisana": "Zapisano podstawę MZP",
     "podsumowanie_email_wyslane": "Wysłano podsumowanie e-mailem",

@@ -311,7 +311,8 @@ _OPIS_PESEL_Z_WEJSCIA = "PESEL czyta się z wejścia standardowego (jedna linia)
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
     {
         "reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie",
-        "podstawa-etatu", "podstawa-etatu-zamknij", "osoba-popraw", "postepowanie", "decyzja", "zwiazek-zakupu",
+        "podstawa-etatu", "podstawa-etatu-zamknij", "podstawa-etatu-popraw", "podstawa-etatu-usun",
+        "osoba-popraw", "postepowanie", "decyzja", "zwiazek-zakupu",
         "rachunek-vat",
     }
 )
@@ -14726,6 +14727,53 @@ def _polecenie_podatki_osoba_popraw(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_podstawa_etatu_popraw(args: argparse.Namespace) -> int:
+    """`podatki podstawa-etatu-popraw` — poprawka kwoty okna podstawy z etatu. Rozliczone miesiące, które okno
+    obejmuje, zmienia tylko z `--potwierdzam-korekte-dra`; okno i strona wołają tę samą usługę."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = uslugi_podatki.popraw_podstawe_etatu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki podstawa-etatu-popraw nr {args.okno}"),
+            okno_id=args.okno,
+            kwota_tekst=args.kwota,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(komunikat)
+    return 0
+
+
+def _polecenie_podatki_podstawa_etatu_usun(args: argparse.Namespace) -> int:
+    """`podatki podstawa-etatu-usun` — usunięcie okna podstawy z etatu wpisanego przez pomyłkę. Rozliczone miesiące,
+    które okno obejmuje, zmienia tylko z `--potwierdzam-korekte-dra`; okno i strona wołają tę samą usługę."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = uslugi_podatki.usun_podstawe_etatu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki podstawa-etatu-usun nr {args.okno}"),
+            okno_id=args.okno,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(komunikat)
+    return 0
+
+
 def _polecenie_podatki_okres_podstawa(args: argparse.Namespace) -> int:
     """`podatki okres-podstawa` — poprawa zadeklarowanej podstawy okresu. Bez `--kwota` to brak
     deklaracji, a tryb składek wtedy odmawia."""
@@ -27259,6 +27307,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--potwierdzam-korekte-dra", action="store_true",
         help="potwierdzam korektę DRA za rozliczone miesiące, które nowe okno przelicza; bez flagi zapis odmawia",
     )
+    podstawa_etatu_popraw_parser = podatki_sub.add_parser(
+        "podstawa-etatu-popraw", help="popraw kwotę okna podstawy z etatu (miesiące okna zostają)"
+    )
+    podstawa_etatu_popraw_parser.add_argument("--okno", type=int, required=True, metavar="ID")
+    podstawa_etatu_popraw_parser.add_argument("--kwota", required=True, metavar="KWOTA")
+    podstawa_etatu_popraw_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które poprawka przelicza; bez flagi odmawia",
+    )
+    podstawa_etatu_usun_parser = podatki_sub.add_parser(
+        "podstawa-etatu-usun", help="usuń okno podstawy z etatu wpisane przez pomyłkę"
+    )
+    podstawa_etatu_usun_parser.add_argument("--okno", type=int, required=True, metavar="ID")
+    podstawa_etatu_usun_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które usunięcie okna przelicza; bez flagi odmawia",
+    )
 
     podstawa_etatu_zamknij_parser = podatki_sub.add_parser(
         "podstawa-etatu-zamknij",
@@ -30099,6 +30164,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_skladka_reczna(args)
         if args.podatki_polecenie == "podstawa-etatu":
             return _polecenie_podatki_podstawa_etatu(args)
+        if args.podatki_polecenie == "podstawa-etatu-popraw":
+            return _polecenie_podatki_podstawa_etatu_popraw(args)
+        if args.podatki_polecenie == "podstawa-etatu-usun":
+            return _polecenie_podatki_podstawa_etatu_usun(args)
         if args.podatki_polecenie == "podstawa-etatu-zamknij":
             return _polecenie_podatki_podstawa_etatu_zamknij(args)
         if args.podatki_polecenie == "wydruk-skladki":
