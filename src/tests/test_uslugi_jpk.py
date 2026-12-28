@@ -949,6 +949,36 @@ def test_nierozstrzygnieta_proba_blokuje_ponowna_wysylke(tmp_path, conn, konteks
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
 
 
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_druga_wysylka_przy_otwartej_probie_podaje_polecenia_dopytania(
+    tmp_path, conn, kontekst, monkeypatch, rodzaj
+):
+    """Otwarta próba blokuje kolejną wysyłkę za ten okres. Odmowa podaje gotowe polecenia `jpk dopytaj-status`
+    i `jpk zamknij-probe` z okresem i środowiskiem próby, a nie opis tabeli i przerwanego procesu. Na starym
+    kodzie odmowa nie ma tych poleceń, więc asercje na ich treść padają. Kwota nie wchodzi do tego komunikatu."""
+    cfg = _przygotuj_droge(rodzaj, tmp_path, conn, kontekst)
+    _wyslij_przerwana(rodzaj, cfg, conn, kontekst, monkeypatch)
+    okres = _DROGI_DOPYTANIA[rodzaj][0]
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            if rodzaj == "v7m":
+                uslugi_jpk.wyslij_v7m_i_zapisz(
+                    cfg, conn, okres, srodowisko="test", client=client, kontekst=kontekst
+                )
+            else:
+                uslugi_jpk.wyslij_v7k_i_zapisz(
+                    cfg, conn, okres, srodowisko="test", client=client, kontekst=kontekst
+                )
+
+    assert blad.value.kod == "jpk.nierozstrzygnieta_wysylka"
+    assert f"jpk dopytaj-status --okres {okres} --srodowisko test" in str(blad.value)
+    assert f"jpk zamknij-probe --okres {okres} --srodowisko test --przyjeta NUMER" in str(blad.value)
+    assert f"jpk zamknij-probe --okres {okres} --srodowisko test --potwierdzam-odrzucenie" in str(blad.value)
+    assert "przerwał" not in str(blad.value)
+    assert "zakonczono_ts" not in str(blad.value)
+
+
 def test_nierozstrzygnieta_proba_jest_osobna_dla_kazdego_srodowiska(tmp_path, conn):
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     conn.execute(
