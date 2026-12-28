@@ -2,20 +2,26 @@
 
 Strona woła tę samą funkcję co CLI `kurs oryginal-korekty` (`polecenia.zapisz_kurs_oryginalu_korekty`). Dowód to wiersz
 w bazie i wpis w dzienniku, a nie sama odpowiedź HTTP. Wszystkie pola wpisuje człowiek; pusta wartość to odmowa.
+
+Korekta ma prawdziwy plik XML z `NrKSeFFaKorygowanej` faktury, której program nie zna. Bez pliku program nie wiedziałby,
+który oryginał koryguje, a test padałby na innej odmowie.
 """
 
 from __future__ import annotations
 
-from tests.web.dane_faktur import TOKEN, liczba, wiersz, wstaw_fakture_zakupu
+from pathlib import Path
+
+from tests.web.dane_faktur import TOKEN, liczba, wiersz, wstaw_fakture_zakupu, zapisz_xml_korekty
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 TOKEN_ORYGINALU = "token-kurs-oryginalu-0123456789ab"
 
 
-def _korekta_eur(baza) -> None:
-    """Korekta KOR -100 EUR netto i -23 EUR VAT; oryginału nie ma w bazie, więc programu nie da się z niego zrobić."""
-    wstaw_fakture_zakupu(baza, waluta="EUR", netto="-100.00", vat="-23.00", brutto="-123.00")
-    baza.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR' WHERE id = 1")
+def _korekta_eur(baza, tmp_path: Path) -> None:
+    """Korekta KOR -100 EUR netto i -23 EUR VAT z 28.12.2026. Oryginał `KSEF-SPOZA-1` nie jest w programie."""
+    wstaw_fakture_zakupu(baza, waluta="EUR", netto="-100.00", vat="-23.00", brutto="-123.00", data_wystawienia="2026-12-28")
+    sciezka = zapisz_xml_korekty(tmp_path, "kor-strona", "KSEF-SPOZA-1")
+    baza.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = 1", (sciezka,))
     baza.commit()
 
 
@@ -33,20 +39,24 @@ def _dane(csrf: str, token: str = TOKEN_ORYGINALU, **zmiany: str) -> dict[str, s
     return dane
 
 
-def test_formularz_kursu_oryginalu_pokazuje_sie_tylko_przy_korekcie(klient, csrf_sesji, baza_ksiegowa):
+def test_formularz_kursu_oryginalu_pokazuje_sie_tylko_przy_korekcie(klient, csrf_sesji, baza_ksiegowa, tmp_path):
     wstaw_fakture_zakupu(baza_ksiegowa, waluta="EUR")
     assert 'action="/faktury-zakup/1/kurs-oryginalu"' not in klient.get("/faktury-zakup/1?rok=2026").text
 
-    baza_ksiegowa.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR' WHERE id = 1")
-    baza_ksiegowa.commit()
-    assert 'action="/faktury-zakup/1/kurs-oryginalu"' in klient.get("/faktury-zakup/1?rok=2026").text
+    _korekta_eur(baza_ksiegowa, tmp_path)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    assert 'action="/faktury-zakup/1/kurs-oryginalu"' in html
+    # Tekst mówi o dniach tabel, zgodnie z art. 11a (PIT) i art. 31a (VAT) ustawy.
+    assert "tabela z ostatniego dnia roboczego przed wystawieniem faktury pierwotnej" in html
+    assert "tabela z ostatniego dnia roboczego przed powstaniem obowiązku podatkowego" in html
+    assert "Data tabeli kursu VAT" in html
 
 
 @pokrywa_mutacje("zapisz_kurs_oryginalu_korekty")
-def test_kurs_oryginalu_zapisuje_raz_i_nie_nadpisuje(klient, csrf_sesji, baza_ksiegowa, ustawienia):
-    """Kursy 4,3000 (PIT) i 4,3100 (VAT) z tabel 173/A i 173/B z 23.12.2026. Drugi zapis z innym kursem PIT
-    to odmowa, bo kurs już zapisany program nie nadpisuje."""
-    _korekta_eur(baza_ksiegowa)
+def test_kurs_oryginalu_zapisuje_raz_a_drugi_wpis_zastepuje_pierwszy(klient, csrf_sesji, baza_ksiegowa, ustawienia, tmp_path):
+    """Kursy 4,3000 (PIT) i 4,3100 (VAT) z tabel 173/A i 173/B z 23.12.2026. Korekta jeszcze nie jest zaksięgowana,
+    więc drugi wpis z kursem PIT 4,2000 zastępuje pierwszy. Wynik pokazuje poprzednią wartość, a dziennik ma obie."""
+    _korekta_eur(baza_ksiegowa, tmp_path)
     dane = _dane(csrf_sesji)
 
     odp = klient.post("/faktury-zakup/1/kurs-oryginalu", data=dane)
@@ -71,14 +81,21 @@ def test_kurs_oryginalu_zapisuje_raz_i_nie_nadpisuje(klient, csrf_sesji, baza_ks
         "/faktury-zakup/1/kurs-oryginalu",
         data=_dane(csrf_sesji, token=f"{TOKEN_ORYGINALU}-2", kurs_pit="4,2000"),
     )
-    assert drugi.status_code == 400, drugi.text
-    assert "już wpisany kurs" in drugi.text
-    assert wiersz(ustawienia, "SELECT oryginal_kurs_pit FROM faktura_zakupu WHERE id = 1") == ("4.3000",)
+    assert drugi.status_code == 200, drugi.text
+    assert "Zastąpiono" in drugi.text and "PIT 4.3000" in drugi.text
+    assert wiersz(ustawienia, "SELECT oryginal_kurs_pit FROM faktura_zakupu WHERE id = 1") == ("4.2000",)
+    assert (
+        liczba(
+            ustawienia,
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_oryginalu_korekty_zapisany'",
+        )
+        == 2
+    )
 
 
-def test_pusty_kurs_to_odmowa_bez_zapisu(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+def test_pusty_kurs_to_odmowa_bez_zapisu(klient, csrf_sesji, baza_ksiegowa, ustawienia, tmp_path):
     """Pusty kurs PIT nie jest zgadywany: 400 z nazwą pola i zero zmian w bazie."""
-    _korekta_eur(baza_ksiegowa)
+    _korekta_eur(baza_ksiegowa, tmp_path)
 
     odp = klient.post(
         "/faktury-zakup/1/kurs-oryginalu",

@@ -5258,7 +5258,7 @@ def test_korekta_walutowa_oryginal_spoza_programu_idzie_po_kursie_wpisanym_przez
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
 
     uslugi_kursy.zapisz_kurs_oryginalu_korekty(
-        conn, kor, kontekst=kontekst_testowy("kurs oryginalu korekty"), kurs_pit=Decimal("4.3100"),
+        conn, kor, kontekst=kontekst_testowy("kurs oryginalu korekty"), kurs_pit=Decimal("4.3000"),
         tabela_pit="173/A/NBP/2027", kurs_vat=Decimal("4.3100"), tabela_vat="173/A/NBP/2027",
         data_kursu=date(2027, 3, 9),
     )
@@ -5268,6 +5268,22 @@ def test_korekta_walutowa_oryginal_spoza_programu_idzie_po_kursie_wpisanym_przez
         "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (kor,)
     ).fetchone()
     assert (Decimal(str(k_korekty[0])), Decimal(str(k_korekty[1]))) == (Decimal("-431.00"), Decimal("-99.13"))
+    # Dekret spółki: netto i VAT po kursie VAT (4,3100), a `dekret_kurs_waluty` niesie kurs VAT. Kurs PIT 4,3000
+    # w dekrecie byłby błędem: netto ma tu kurs VAT, bo spółka nie liczy kosztu PIT.
+    kursy = conn.execute(
+        "SELECT k.kurs, k.zrodlo FROM dekret_kurs_waluty AS k JOIN dekret AS d ON d.id = k.dekret_id "
+        "JOIN dokument AS dok ON dok.id = d.dokument_id WHERE dok.encja_id = ?",
+        (kor,),
+    ).fetchall()
+    assert kursy and all(Decimal(str(kurs)) == Decimal("4.3100") and zrodlo == "faktura" for kurs, zrodlo in kursy)
+    # Zapisy w groszach ze znakiem (`zapis.kwota_grosze`). Konto kosztu zakupu zaczyna się od 4 i nosi netto korekty.
+    netto_grosze = conn.execute(
+        "SELECT COALESCE(SUM(z.kwota_grosze), 0) FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+        "JOIN dokument AS dok ON dok.id = d.dokument_id "
+        "WHERE dok.encja_id = ? AND dok.encja_typ = 'faktura_zakupu' AND z.konto_numer LIKE '4%'",
+        (kor,),
+    ).fetchone()[0]
+    assert netto_grosze == -43100
 
 
 def test_korekta_walutowa_bez_oryginalu_w_programie_odmawia_przed_dekretem(
