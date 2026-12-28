@@ -1550,3 +1550,32 @@ def test_usun_okres_z_rozliczonym_miesiacem_wymaga_potwierdzenia(tmp_path, conn)
     ub.usun_okres(conn, okres_id=oid, potwierdzam_korekte_dra=True)
     assert ub.okresy_osoby(conn, uid) == ()
     assert conn.execute("SELECT COUNT(*) FROM zakres_skladek_okresu").fetchone()[0] == 0
+
+
+def test_popraw_osobe_zmienia_imie_i_nazwisko_bez_zmiany_okresow(tmp_path, conn):
+    """Osoba z okresem 05 10 00 od 1.01.2026 i wpłatą za styczeń 2026. Poprawka imienia i nazwiska nie zmienia
+    składek ani okresu, więc przechodzi bez potwierdzenia korekty DRA. PESEL zostaje ten sam."""
+    uid = _osoba(conn, imie="Jna", nazwisko="Testowa")
+    _okres(conn, uid, kod_tytulu="05 10 00", obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 2, 10),
+        okres="2026-01",
+        kwota=Decimal("1000.00"),
+    )
+
+    przed = ub.popraw_osobe(conn, ubezpieczony_id=uid, imie="Jan", nazwisko="Testowy")
+    assert (przed.imie, przed.nazwisko) == ("Jna", "Testowa")
+    osoba = ub.pobierz_osobe(conn, uid)
+    assert (osoba.imie, osoba.nazwisko, osoba.pesel) == ("Jan", "Testowy", "90010100016")
+    assert [o.kod_tytulu for o in ub.okresy_osoby(conn, uid)] == ["051000"]
+
+
+def test_popraw_osobe_odmawia_pustego_imienia_i_nie_zmienia_danych(tmp_path, conn):
+    """Puste imię po obcięciu spacji odmawia, a osoba zostaje z dotychczasowymi danymi."""
+    uid = _osoba(conn, imie="Jan", nazwisko="Testowy")
+    with pytest.raises(NieprawidloweDaneError):
+        ub.popraw_osobe(conn, ubezpieczony_id=uid, imie="   ", nazwisko="Testowy")
+    osoba = ub.pobierz_osobe(conn, uid)
+    assert (osoba.imie, osoba.nazwisko) == ("Jan", "Testowy")
