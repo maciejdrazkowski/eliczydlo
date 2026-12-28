@@ -1025,15 +1025,17 @@ def ocen_pozycje(conn: sqlite3.Connection, pozycja: sqlite3.Row, *, roznica_w_kp
     if kwota == 0:
         return None
     kandydat = dopasuj_pozycje(conn, pozycja["id"])
+    # Przeszkodę ustawia tylko odmowa, która zmienia pewne na niepewne. Cofnięta para ma pierwszeństwo przed MPP.
+    cofnieta = kandydat is not None and kandydat.pewnosc == "pewne" and _para_cofnieta(conn, pozycja["id"], kandydat)
     if kandydat is not None and kandydat.typ == "zakup" and _brak_odpowiedzi_mpp(conn, pozycja, kandydat.faktura_id):
         # Ta sama odmowa co w ręcznym zatwierdzeniu: program nie wie, czy zapłata poszła w MPP.
         kandydat = replace(
             kandydat,
             pewnosc="niepewne",
             powod=f"{kandydat.powod}; opis wyciągu nie mówi, czy zapłacono w MPP, odpowiedz przy rozstrzygnięciu (`--mpp`)",
-            przeszkoda="mpp",
+            przeszkoda=("cofnieta" if cofnieta else "mpp") if kandydat.pewnosc == "pewne" else "",
         )
-    if kandydat is not None and kandydat.pewnosc == "pewne" and _para_cofnieta(conn, pozycja["id"], kandydat):
+    if kandydat is not None and kandydat.pewnosc == "pewne" and cofnieta:
         # Właściciel cofnął tę parę: zostaje do przejrzenia, a nie wraca sama jako pewna.
         kandydat = replace(
             kandydat,

@@ -424,8 +424,9 @@ def rozstrzygnij_bez_eksportu(
 ) -> tuple[str, tuple[str, ...]]:
     """Rozstrzyga pozycję wyciągu do wskazanej faktury i zwraca (uwagi, ostrzeżenia), bez eksportu plików.
 
-    Zapis przypisania to jedyna mutacja tej funkcji. Pliki wyciągów i KPiR idą osobno, w `zatwierdz_dopasowanie`,
-    żeby błąd pliku po zapisie nie cofał przypisania, które już jest w bazie."""
+    Zapisuje przypisanie pozycji do faktury, a przy różnicy kursowej (art. 24c) również różnicę i wpis KPiR,
+    w jednej operacji. Nie eksportuje plików: lata do eksportu daje `_lata_roznicy_kursowej(conn, pozycja_id)`,
+    a eksport robi `zatwierdz_dopasowanie` po tej funkcji, żeby błąd pliku po zapisie nie cofał przypisania."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
