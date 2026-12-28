@@ -867,6 +867,11 @@ class EkranProfilePodatkowe(QWidget):
         elif id_polecenia == _POL_HISTORIA:
             self._ustaw_zajety(False)
             self._pokaz_historie_wynik(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_WPIS_KASOWY:
+            self._ustaw_zajety(False)
+            self._pokaz()
+            # To samo zdanie co CLI i strona: wpis, Lp., data, kontrahent i kwota.
+            QMessageBox.information(self, "Metoda kasowa wpisu KPiR", str(wynik))
         elif id_polecenia in (
             _POL_METODA,
             _POL_ZAWIESZENIE,
@@ -874,7 +879,6 @@ class EkranProfilePodatkowe(QWidget):
             _POL_WZNOW_ZAWIESZENIE,
             _POL_KASOWE_ZAWIESZENIA,
             _POL_PODMIOT_POWIAZANY,
-            _POL_WPIS_KASOWY,
         ):
             self._ustaw_zajety(False)
             self._pokaz()
