@@ -301,3 +301,34 @@ def test_plik_nieutf8_to_odmowa_zly_toml(tmp_path):
 
     assert blad.value.kod == "konfiguracja.zly_toml"
     assert plik.read_bytes() == stare
+
+
+def test_wczytaj_z_skrotem_czyta_plik_z_bom(tmp_path):
+    """Plik zapisany z BOM (Notatnik, PowerShell) daje te same dane co bez BOM; skrót liczy się z bajtów pliku.
+
+    Na starym kodzie `_dekoduj` zostawia znacznik kolejności bajtów, więc tomllib odrzuca plik (`konfiguracja.zly_toml`)."""
+    z_bom = b"\xef\xbb\xbf" + PLIK_LF.encode("utf-8")
+    plik = _plik(tmp_path, z_bom)
+
+    dane, skrot = config_zapis.wczytaj_z_skrotem(plik)
+
+    assert dane == tomllib.loads(PLIK_LF)
+    assert skrot == _skrot(z_bom)
+
+
+def test_zapis_pola_na_pliku_z_bom_zostawia_bom_i_plik_sie_wczytuje(tmp_path):
+    """Zapis zostawia BOM, jeśli był w pliku, a zmienia tylko podane pole. Po zapisie plik wczytuje się z nową wartością.
+
+    Na starym kodzie `zapisz_pola` odmawia już przy dekodowaniu, bo znacznik zostaje w tekście dla tomlkit."""
+    z_bom = b"\xef\xbb\xbf" + PLIK_LF.encode("utf-8")
+    plik = _plik(tmp_path, z_bom)
+
+    config_zapis.zapisz_pola(plik, {"firma.adres": "ul. Nowa 2, 00-002 Warszawa"}, oczekiwany_skrot=_skrot(z_bom))
+
+    oczekiwane = (
+        PLIK_LF.replace('adres = "ul. Testowa 1, 00-001 Warszawa"', 'adres = "ul. Nowa 2, 00-002 Warszawa"')
+        .encode("utf-8")
+    )
+    assert plik.read_bytes() == b"\xef\xbb\xbf" + oczekiwane
+    dane, _ = config_zapis.wczytaj_z_skrotem(plik)
+    assert dane["firma"]["adres"] == "ul. Nowa 2, 00-002 Warszawa"

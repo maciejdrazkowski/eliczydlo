@@ -386,6 +386,38 @@ def test_jdg_zlecenie_z_rachunkiem_dowodem_jest_rachunek(jdg):
     ).fetchone()) == (None, wpis["id"], None)
 
 
+def test_jdg_zlecenie_wyplacone_w_nastepnym_miesiacu_idzie_na_miesiac_wyplaty(jdg):
+    """Zlecenie za grudzień 2026 z rachunkiem 2026-12-29 i wypłatą 2027-01-10. Dowód wypada w
+    grudniu, ale koszt zlecenia nie wchodzi do KPiR przed wypłatą: art. 23 ust. 1 pkt 55 PIT
+    (wypłata po miesiącu dowodu przesuwa koszt na miesiąc wypłaty). Wpis: 2027-01, data
+    2027-01-10, kol. 14 = 3000,00; w 2026-12 nie ma nic. Remanent 2027 ustawiony w teście,
+    bo wpis w roku 2027 go wymaga."""
+    cfg, conn = jdg
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+    )
+    umowa = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+                   kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(
+        cfg, conn, [(umowa, "3000,00")], data_wyplaty="2027-01-10", miesiac="2026-12",
+        rachunki={umowa: "2026-12-29"},
+    )
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    wpisy = _wpisy_kpir(conn)
+    assert len(wpisy) == 1
+    wpis = wpisy[0]
+    assert (wpis["rok"], wpis["miesiac"]) == (2027, "2027-01")
+    assert wpis["data_zdarzenia"] == "2027-01-10"
+    assert Decimal(wpis["kol14_wynagrodzenia"]) == Decimal("3000")
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE miesiac = '2026-12' AND zrodlo_typ = 'dowod_wewnetrzny'"
+    ).fetchone()[0] == 0
+
+
 def test_jdg_lista_mieszana_dwa_wpisy_kpir(jdg):
     """Art. 22 ust. 6ba (pracownik, miesiąc należności, wypłata 2026-12-10 w terminie) i ust. 6b
     (zleceniobiorca, dowód = rachunek 2026-12-03). Dwa wpisy KPiR, każdy z własnym wiązaniem:

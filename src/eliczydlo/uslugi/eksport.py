@@ -15,7 +15,9 @@ obrotów i sald swoich okresów obrotowych obejmujących `rok`."""
 
 from __future__ import annotations
 
+import io
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -38,11 +40,24 @@ def zapisz_wejscie_atomowo(sciezka: Path, zawartosc: bytes) -> None:
     zapisz_atomowo(sciezka, zawartosc)
 
 
+def zalegle_pliki(conn: sqlite3.Connection) -> list[Path]:
+    """Ścieżki plików, których zapis nie wyszedł na dysk (`plik_oczekujacy`), w kolejności zapisu."""
+    return [Path(wiersz[0]) for wiersz in conn.execute("SELECT sciezka FROM plik_oczekujacy ORDER BY id").fetchall()]
+
+
+def wiersze_wyniku_zapisu(zapisane: Sequence[object], bledy: Sequence[object]) -> list[str]:
+    """Linie wyniku „Zaległe pliki” dla okna i strony. Zdanie o pustej kolejce tylko przy pustych obu listach."""
+    if not zapisane and not bledy:
+        return ["Nie ma plików czekających na zapis."]
+    return [f"Zapisano: {sciezka}." for sciezka in zapisane] + [f"Nie udało się zapisać: {blad}" for blad in bledy]
+
+
 def ponow_oczekujace_plikow(
     conn: sqlite3.Connection,
 ) -> tuple[list[Path], list[plik_wyniku.PlikWynikuError]]:
-    """`plik ponow`: ponawia zapis plików, których wpis w dzienniku jest zapisany, a plik na dysku
-    nie wyszedł. Bajty leżą w `plik_oczekujacy`, więc nic nie jest regenerowane."""
+    """Ponawia zapis plików, których wpis w dzienniku jest zapisany, a plik na dysku nie wyszedł.
+    Woła to przycisk w oknie i na stronie oraz `plik ponow`. Bajty leżą w `plik_oczekujacy`, więc nic nie
+    jest regenerowane."""
     return plik_wyniku.ponow_oczekujace(conn)
 
 
@@ -203,22 +218,23 @@ def _eksportuj_dziennik_okresu(
         okres_do=okres.data_do,
     )
     sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = pisarz_csv(f, lineterminator="\n")
-        writer.writerows(wiersze_naglowka(naglowek))
-        writer.writerow(_POLA_DZIENNIKA)
-        for dekret in ksiegi_dziennik.dekrety_okresu(conn, okres.id):
-            for zapis in ksiegi_dziennik.zapisy(conn, dekret["id"]):
-                writer.writerow(
-                    [
-                        "" if dekret["nr_w_dzienniku"] is None else dekret["nr_w_dzienniku"],
-                        dekret["data_operacji"],
-                        dekret["status"],
-                        zapis["konto_numer"],
-                        zapis["strona"],
-                        str(z_groszy(int(zapis["kwota_grosze"])).quantize(grosz)),
-                        dekret["opis"],
-                        "" if zapis["opis"] is None else zapis["opis"],
-                    ]
-                )
+    bufor = io.StringIO(newline="")
+    writer = pisarz_csv(bufor, lineterminator="\n")
+    writer.writerows(wiersze_naglowka(naglowek))
+    writer.writerow(_POLA_DZIENNIKA)
+    for dekret in ksiegi_dziennik.dekrety_okresu(conn, okres.id):
+        for zapis in ksiegi_dziennik.zapisy(conn, dekret["id"]):
+            writer.writerow(
+                [
+                    "" if dekret["nr_w_dzienniku"] is None else dekret["nr_w_dzienniku"],
+                    dekret["data_operacji"],
+                    dekret["status"],
+                    zapis["konto_numer"],
+                    zapis["strona"],
+                    str(z_groszy(int(zapis["kwota_grosze"])).quantize(grosz)),
+                    dekret["opis"],
+                    "" if zapis["opis"] is None else zapis["opis"],
+                ]
+            )
+    zapisz_atomowo(sciezka, bufor.getvalue().encode("utf-8"))
     return sciezka

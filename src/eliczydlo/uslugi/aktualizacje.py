@@ -263,8 +263,7 @@ def kopia_przed_aktualizacja(
             "aktualizacją ma w dzienniku wskazywać, DO CZEGO się przenosisz.",
             kod="aktualizacja.brak_wersji_docelowej",
         )
-    with operacja(conn, kontekst):
-        zrzut = zrob_kopie(cfg, conn, kontekst=kontekst)
+    def _wpis_kopii(zrzut: ZrzutLokalny) -> None:
         with transakcja(conn):
             dziennik.zapisz(
                 conn,
@@ -272,4 +271,6 @@ def kopia_przed_aktualizacja(
                 "aktualizacja",
                 dane_po={"zrzut": zrzut.nazwa_pliku, "wersja_docelowa": cel},
             )
-        return zrzut
+
+    with operacja(conn, kontekst):
+        return zrob_kopie(cfg, conn, kontekst=kontekst, po_zrzucie=_wpis_kopii)
