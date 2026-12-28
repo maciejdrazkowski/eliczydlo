@@ -23,7 +23,7 @@ import pytest
 from lxml import etree
 
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
-from eliczydlo.core import db
+from eliczydlo.core import db, stop_9a
 from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, KsefError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
@@ -1767,3 +1767,34 @@ def test_cli_koryguj_fv_art19a_bez_terminu_odmawia_a_z_terminem_przechodzi(jdg, 
 
     assert main([*argv, "--termin", "2026-10-23"]) == 0
     assert "Wystawiono fakturę korygującą FK/2026/1 do FV/2026/1" in capsys.readouterr().out
+
+
+def test_korekta_dla_pracodawcy_bez_zgody_9a_odmawia_przed_numerem_a_ze_zgoda_ksieguje_roznice(cfg, conn, ksef):
+    """Art. 9a: FV/2026/1 na 10000,00 zł netto wystawiona, zanim NIP nabywcy trafi do `nip_pracodawcow`. Korekta na
+    9000,00 zł (różnica -1000,00 zł netto) bez potwierdzenia odmawia przed numerem i wysyłką. Ze zgodą idzie do KSeF,
+    a wpis KPiR niesie różnicę -1000,00 zł. Przed poprawką korekta odmawia zawsze, bo parametru zgody nie ma."""
+    nabywca = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
+    fv = _wystaw_fv(cfg, conn, ksef, nabywca=nabywca, netto="10000.00", dzien=date(2026, 10, 10),
+                    termin=date(2026, 10, 17), tp=False).wystawienie
+    assert fv.numer == "FV/2026/1"
+    cfg_pracodawca = Konfiguracja(
+        katalog_glowny=cfg.katalog_glowny,
+        dane_surowe={**cfg.dane_surowe, "podatki": {"nip_pracodawcow": ["1111111111"]}},
+    )
+    faktur_przed = _liczba_faktur(conn)
+
+    with pytest.raises(stop_9a.PodatkiError):
+        _koryguj(cfg_pracodawca, conn, ksef, numer_korygowanej="FV/2026/1", nowe_netto={1: Decimal("9000.00")},
+                 data_wystawienia=date(2026, 10, 19))
+    assert _liczba_faktur(conn) == faktur_przed
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'FK'").fetchone()[0] == 0
+
+    kor = _koryguj(cfg_pracodawca, conn, ksef, numer_korygowanej="FV/2026/1", nowe_netto={1: Decimal("9000.00")},
+                   data_wystawienia=date(2026, 10, 19), potwierdzono_9a=True)
+    assert kor.wystawienie.numer == "FK/2026/1"
+    assert conn.execute(
+        "SELECT potwierdzono_9a FROM faktura_sprzedazy WHERE id = ?", (kor.wystawienie.faktura_id,)
+    ).fetchone()[0] == 1
+    assert conn.execute(
+        "SELECT kol11_razem_przychod FROM kpir_wpis WHERE id = ?", (kor.kpir_wpis_id,)
+    ).fetchone()[0] == "-1000.00"
