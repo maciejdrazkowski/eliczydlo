@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.podatki.kary_skarbowe import PRZYPADKI_ART_56B
 
 KATALOG_KART = Path(__file__).parent / "karty"
 
@@ -437,6 +438,20 @@ def bledy_karty(karta: Karta, *, fakty: frozenset[str], rodzaje_liczen: frozense
     for liczenie in karta.liczenia:
         if liczenie.rodzaj not in rodzaje_liczen:
             zglos(f"pole liczenia {liczenie.nazwa}", f"nieznany rodzaj liczenia {liczenie.rodzaj}")
+        if liczenie.rodzaj == "podwyzszona_stawka":
+            # Który ustęp art. 56b: od tego zależy, czy jest próg i czy trzeba znać należność.
+            parametry = dict(liczenie.parametry)
+            przypadek = parametry.get("przypadek", "")
+            if przypadek not in PRZYPADKI_ART_56B:
+                zglos(
+                    f"pole liczenia {liczenie.nazwa}",
+                    "podwyzszona_stawka wymaga parametru przypadek: ujawnione_przez_organ, korekta albo niezlozona_deklaracja",
+                )
+            elif przypadek == "korekta" and "naleznosc_z" not in parametry:
+                zglos(
+                    f"pole liczenia {liczenie.nazwa}",
+                    "przypadek korekta (art. 56b pkt 2) wymaga parametru naleznosc_z, bo próg liczy się od należności",
+                )
 
     # Art. 56ba Ordynacji: odsetki 150 % nie stosuje się, gdy ustala się dodatkowe zobowiązanie z art. 112b. Suma
     # nie może więc łączyć sankcji VAT z podwyższoną stawką, ani wprost, ani przez sumy zagnieżdżone.

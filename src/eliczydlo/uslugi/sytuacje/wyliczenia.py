@@ -255,8 +255,7 @@ def _powod_warunkow(warunki: podatki_kary.WarunkiPodwyzszonej, dzien: date) -> s
         f"Zaniżenie przekracza 25 % kwoty należnej ({formatuj_kwote(warunki.procent_kwota)} zł): "
         f"{stan_warunku(warunki.procent_ok)}. "
         f"Zaniżenie przekracza pięciokrotność minimalnego wynagrodzenia z dnia {dzien:%d.%m.%Y} "
-        f"({formatuj_kwote(warunki.prog_kwota)} zł): {stan_warunku(warunki.prog_ok)}. "
-        "Ten rachunek dotyczy zaniżenia z pkt 1 i 2; niezłożona deklaracja (pkt 3) to osobny przypadek bez progu."
+        f"({formatuj_kwote(warunki.prog_kwota)} zł): {stan_warunku(warunki.prog_ok)}."
     )
 
 
@@ -392,11 +391,12 @@ def podwyzszona_stawka(
     parametry: Mapping[str, str],
     wczesniej: Mapping[str, Wynik],
 ) -> Wynik:
-    """Odsetki z mnożnikiem 1,5 (art. 56b Ordynacji), gdy zaniżenie przekracza 25 % należnej i pięciokrotność
-    minimalnego wynagrodzenia z dnia po terminie, oba naraz. Tylko dla czynnego VAT z dnia zaległości.
+    """Odsetki z mnożnikiem 1,5 (art. 56b Ordynacji) dla czynnego VAT. Parametr `przypadek` z karty mówi, który ustęp:
+    przy `korekta` (pkt 2) próg 25 % i pięciokrotność minimalnego wynagrodzenia z dnia po terminie muszą być spełnione
+    naraz, więc należność z odpowiedzi jest potrzebna; przy `ujawnione_przez_organ` (pkt 1) i `niezlozona_deklaracja`
+    (pkt 3) progu nie ma i należność nie jest potrzebna.
 
-    Liczy je ten sam rachunek co zaległości, z mnożnikiem z rejestru. Dla spółki dopisek mówi, że 150 % się nie
-    stosuje, gdy urząd ustala dodatkowe zobowiązanie VAT (art. 56ba Ordynacji)."""
+    Dla spółki dopisek mówi, że 150 % się nie stosuje, gdy urząd ustala dodatkowe zobowiązanie VAT (art. 56ba Ordynacji)."""
     powod = _powod_odsetek(trafienie)
     if powod is not None:
         return powod
@@ -409,21 +409,13 @@ def podwyzszona_stawka(
         return _nieznane("Program nie zna terminu tej sytuacji.")
     if stan.vat_na(_dzien_vat(stan, trafienie)) != "czynny":
         return _nieznane("Podwyższona stawka odsetek dotyczy tylko czynnego podatnika VAT.")
-    naleznosc_tekst = odpowiedzi.get(parametry["naleznosc_z"], "")
-    if not naleznosc_tekst:
-        return _nieznane("Podaj należność, wtedy sprawdzimy warunki podwyższonej stawki.")
-    try:
-        naleznosc = parsuj_kwote(naleznosc_tekst)
-    except BladProgramuError as blad:
-        return _nieznane(str(blad))
-    if naleznosc <= 0:
-        return _nieznane("Należność musi być większa od zera, wtedy sprawdzimy warunki podwyższonej stawki.")
-    if naleznosc < trafienie.kwota:
-        return _nieznane("Zaniżenie nie może być większe niż należność. Popraw należność.")
-    dzien_progu = termin + timedelta(days=1)
-    warunki = podatki_kary.warunki_podwyzszonej(trafienie.kwota, naleznosc, dzien_progu)
-    if not (warunki.procent_ok and warunki.prog_ok):
-        return _nieznane(_powod_warunkow(warunki, dzien_progu))
+    przypadek = parametry.get("przypadek", "")
+    if przypadek not in podatki_kary.PRZYPADKI_ART_56B:
+        return _nieznane("Nie wiadomo, który przypadek z art. 56b Ordynacji dotyczy tej sprawy.")
+    if przypadek == "korekta":
+        odmowa = _odmowa_progow_korekty(stan, trafienie, odpowiedzi, parametry, termin)
+        if odmowa is not None:
+            return odmowa
     mnoznik = rejestr_regul.ODSETKI_PODWYZSZONE_ULAMEK
     if trafienie.zaleglosc is not None:
         wynik = odsetki(stan, trafienie, odpowiedzi, {"mnoznik": mnoznik}, wczesniej)
@@ -437,74 +429,30 @@ def podwyzszona_stawka(
     return wynik
 
 
-def kara(
+def _odmowa_progow_korekty(
     stan: Stan,
     trafienie: Trafienie,
     odpowiedzi: Mapping[str, str],
     parametry: Mapping[str, str],
-    wczesniej: Mapping[str, Wynik],
-) -> Wynik:
-    """Jedno widełki kary z minimalnego wynagrodzenia na dzień czynu (`dzien_z`), wybrane parametrem `pole`."""
-    dzien = _data(odpowiedzi.get(parametry["dzien_z"], ""))
-    if dzien is None:
-        return _nieznane("Podaj dzień czynu, wtedy policzymy widełki kary.")
-    pole = parametry["pole"]
-    if pole not in _POLA_KARY:
-        return _nieznane(f"Nie ma widełek kary „{pole}”.")
-    return Wynik(getattr(podatki_kary.widelki_kary(dzien), pole), None, None, "")
-
-
-def koszty_egzekucji(
-    stan: Stan,
-    trafienie: Trafienie,
-    odpowiedzi: Mapping[str, str],
-    parametry: Mapping[str, str],
-    wczesniej: Mapping[str, Wynik],
-) -> Wynik:
-    """Opłata manipulacyjna i egzekucyjna dla jednego tytułu wykonawczego (szacunek).
-
-    Odsetki biorą się z wcześniejszego liczenia karty (`odsetki`), upomnienie z odpowiedzi, a `dobrowolnie` z
-    parametru „tak” albo „nie”."""
-    if trafienie.kwota is None:
-        return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
-    odsetki_wynik = wczesniej[parametry["odsetki"]]
-    if odsetki_wynik.kwota is None:
-        return _nieznane(odsetki_wynik.powod or "Program nie zna odsetek.")
-    upomnienie_tekst = odpowiedzi.get(parametry["upomnienie_z"], "")
-    if not upomnienie_tekst:
-        return _nieznane("Podaj koszt upomnienia (0, gdy go nie było), wtedy policzymy koszt egzekucji.")
-    upomnienie = parsuj_kwote(upomnienie_tekst)
-    dobrowolnie = parametry["dobrowolnie"]
-    if dobrowolnie not in ("tak", "nie"):
-        return _nieznane("Nie wiadomo, czy zapłata jest dobrowolna.")
-    kwota = podatki_egzekucja.koszty_egzekucji(
-        trafienie.kwota,
-        odsetki_wynik.kwota,
-        upomnienie,
-        dobrowolnie=dobrowolnie == "tak",
-        na_dzien=stan.dzisiaj,
-    )
-    return Wynik(kwota, None, None, "", dopisek="szacunek dla jednego tytułu wykonawczego")
-
-
-def dni_robocze(
-    stan: Stan,
-    trafienie: Trafienie,
-    odpowiedzi: Mapping[str, str],
-    parametry: Mapping[str, str],
-    wczesniej: Mapping[str, Wynik],
-) -> Wynik:
-    """Dzień po n dniach roboczych od daty z odpowiedzi (`od_z`), bez przesunięcia kalendarzowego."""
-    tekst = odpowiedzi.get(parametry["od_z"], "")
-    if not tekst:
-        return _nieznane("Podaj datę, od której liczymy dni robocze.")
-    od = _data(tekst)
-    if od is None:
-        return _nieznane(f"Data „{tekst}” nie jest datą w formacie RRRR-MM-DD.")
-    dni = int(parametry["dni"])
-    if dni < 0:
-        return _nieznane("Liczba dni roboczych nie może być ujemna.")
-    return Wynik(None, terminarz_swieta.dzien_roboczy_numer(od, dni), None, "")
+    termin: date,
+) -> Wynik | None:
+    """Przy korekcie (art. 56b pkt 2) sprawdza oba progi. Zwraca odmowę albo `None`, gdy oba są spełnione."""
+    naleznosc_tekst = odpowiedzi.get(parametry["naleznosc_z"], "")
+    if not naleznosc_tekst:
+        return _nieznane("Podaj należność, wtedy sprawdzimy warunki podwyższonej stawki.")
+    try:
+        naleznosc = parsuj_kwote(naleznosc_tekst)
+    except BladProgramuError as blad:
+        return _nieznane(str(blad))
+    if naleznosc <= 0:
+        return _nieznane("Należność musi być większa od zera, wtedy sprawdzimy warunki podwyższonej stawki.")
+    if naleznosc < trafienie.kwota:
+        return _nieznane("Zaniżenie nie może być większe niż należność. Popraw należność.")
+    dzien_progu = termin + timedelta(days=1)
+    warunki = podatki_kary.warunki_podwyzszonej(trafienie.kwota, naleznosc, dzien_progu)
+    if warunki.procent_ok and warunki.prog_ok:
+        return None
+    return _nieznane(_powod_warunkow(warunki, dzien_progu))
 
 
 def odsetki_stale(

@@ -17,6 +17,11 @@ from eliczydlo.podatki import rejestr_regul
 
 WariantSankcji = Literal["bez_korekty", "po_kontroli", "celno_skarbowa"]
 
+#: Przypadki art. 56b Ordynacji, które karta podaje w parametrze `przypadek` liczenia `podwyzszona_stawka`:
+#: pkt 1 (zaniżenie ujawnione przez organ), pkt 2 (korekta po czynnościach, zawiadomieniu lub upoważnieniu), pkt 3
+#: (niezłożona deklaracja i brak zapłaty). Próg 25 % i pięciokrotność są tylko przy `korekta`.
+PRZYPADKI_ART_56B = frozenset({"ujawnione_przez_organ", "korekta", "niezlozona_deklaracja"})
+
 _KLUCZ_SANKCJI: dict[WariantSankcji, str] = {
     "bez_korekty": rejestr_regul.SANKCJA_VAT_PELNA,
     "po_kontroli": rejestr_regul.SANKCJA_VAT_PO_KONTROLI,
@@ -74,13 +79,13 @@ def najwyzsza_sankcja_vat(zanizenie: Decimal, wariant: WariantSankcji, na_dzien:
 
 
 def warunki_podwyzszonej(zanizenie: Decimal, kwota_nalezna: Decimal, dzien: date) -> WarunkiPodwyzszonej:
-    """Art. 56b pkt 2 Ordynacji: podwyższona stawka wymaga naraz zaniżenia ponad 25 % kwoty należnej i ponad
-    pięciokrotność minimalnego wynagrodzenia. `dzien` to dzień następujący po upływie terminu płatności; minimalne
-    wynagrodzenie bierze się z roku tego dnia.
+    """Art. 56b pkt 2 Ordynacji (korekta deklaracji po zawiadomieniu o kontroli, czynnościach sprawdzających albo
+    upoważnieniu do kontroli celno-skarbowej): podwyższona stawka wymaga naraz zaniżenia ponad 25 % kwoty należnej
+    i ponad pięciokrotności minimalnego wynagrodzenia. `dzien` to dzień następujący po upływie terminu płatności;
+    minimalne wynagrodzenie bierze się z roku tego dnia.
 
-    Próg stoi w tekście po pkt 2 (korekta deklaracji). Ten rachunek stosuje go też do zaniżenia z pkt 1; czy pkt 1
-    ma próg, to pytanie do prowadzącego (raport). Niezłożona deklaracja (pkt 3) to osobny przypadek bez progu.
-    """
+    Przy pkt 1 (zaniżenie ujawnione przez organ) i pkt 3 (niezłożona deklaracja) progu nie ma, więc ta funkcja
+    dotyczy tylko przypadku `korekta`."""
     minimalne = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, dzien)
     procent = kwota_nalezna * _PROG_ZANIZENIA_UDZIAL
     prog = minimalne * _KROTNOSC_MINIMALNEGO
@@ -90,9 +95,3 @@ def warunki_podwyzszonej(zanizenie: Decimal, kwota_nalezna: Decimal, dzien: date
         prog_kwota=prog,
         prog_ok=zanizenie > prog,
     )
-
-
-def czy_podwyzszona_stawka_vat(zanizenie: Decimal, kwota_nalezna: Decimal, dzien: date) -> bool:
-    """Czy spełnione są oba warunki z art. 56b pkt 2 Ordynacji naraz (patrz `warunki_podwyzszonej`)."""
-    warunki = warunki_podwyzszonej(zanizenie, kwota_nalezna, dzien)
-    return warunki.procent_ok and warunki.prog_ok

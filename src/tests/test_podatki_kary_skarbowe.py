@@ -47,8 +47,10 @@ def test_najwyzsza_sankcja_vat_trzy_warianty_dla_zanizenia_8000():
 def test_podwyzszona_stawka_tylko_gdy_zanizenie_przekracza_oba_progi():
     dzien = date(2026, 12, 28)
 
-    assert ks.czy_podwyzszona_stawka_vat(Decimal("30000"), Decimal("90000"), dzien) is True
-    assert ks.czy_podwyzszona_stawka_vat(Decimal("24000"), Decimal("90000"), dzien) is False
+    spelnione = ks.warunki_podwyzszonej(Decimal("30000"), Decimal("90000"), dzien)
+    assert spelnione.procent_ok is True and spelnione.prog_ok is True
+    nie = ks.warunki_podwyzszonej(Decimal("24000"), Decimal("90000"), dzien)
+    assert nie.procent_ok is True and nie.prog_ok is False
 
 
 def test_prog_pieciokrotnosci_liczy_sie_z_dnia_po_terminie_a_nie_z_dzis():
