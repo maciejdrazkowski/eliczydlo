@@ -605,3 +605,30 @@ def test_numer_w_dzienniku_idzie_po_dacie_zaksiegowania_a_nie_po_numerze(conn: s
     assert nr[d5] == 3
     assert nr[d3] is None
     assert nr[d4] is None
+
+
+def test_liczba_zapytan_odczytu_dziennika_nie_rosnie_z_liczba_dekretow(conn: sqlite3.Connection):
+    """Odczyt dziennika dla 10 i 200 dekretów wykonuje tyle samo zapytań SQL, a numery idą bez luk od 1.
+    Test pilnuje kształtu: numer z dziennika nie wraca jako osobne zapytanie na każdy dekret i żaden ślad nie zawiera
+    podzapytania `nr_k`. Koszt mierzy test z progress handlerem powyżej. Ręcznie: 10 dekretów i 200 dekretów."""
+    okres_id = int(conn.execute("SELECT id FROM okres_obrotowy").fetchone()[0])
+    dzien = date(2027, 3, 1)
+
+    def zapytania_odczytu() -> list[str]:
+        slad: list[str] = []
+        conn.set_trace_callback(slad.append)
+        try:
+            dziennik.dekrety_okresu(conn, okres_id)
+        finally:
+            conn.set_trace_callback(None)
+        return slad
+
+    _zaksieguj_n_dekretow(conn, 10, dzien)
+    dla_10 = zapytania_odczytu()
+    _zaksieguj_n_dekretow(conn, 190, dzien)
+    dla_200 = zapytania_odczytu()
+
+    assert len(dla_10) == len(dla_200)
+    assert not [z for z in dla_200 if "nr_k" in z]
+    numery = [w["nr_w_dzienniku"] for w in dziennik.dekrety_okresu(conn, okres_id)]
+    assert numery == list(range(1, 201))
