@@ -1560,7 +1560,10 @@ def _opis_zaksiegowania(wynik: Any) -> str:
     if wynik.wpis_id is None and wynik.rejestr_vat_id is None and wynik.opis_kosztu is None:
         return "Sprzedawca testowy (api-test) — faktura NIE została zaksięgowana."
     if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
-        return f"Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT. {wynik.opis_kosztu}"
+        zdanie = f"Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT. {wynik.opis_kosztu}"
+        if wynik.informacja is not None:
+            zdanie += f" {wynik.informacja}"
+        return zdanie
     if wynik.wpis_id is None:
         # Korekta tylko VAT zmienia okres odliczenia, więc zdanie o złożonym JPK idzie na stronę tak samo jak przy wpisie.
         zdanie = f"Zaksięgowano korektę tylko w VAT: rejestr VAT id={wynik.rejestr_vat_id}, bez wpisu KPiR. {wynik.opis_kosztu}"

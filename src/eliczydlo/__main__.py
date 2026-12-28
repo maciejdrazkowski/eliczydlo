@@ -737,6 +737,8 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
         # Korekta środka trwałego: koszt idzie odpisami, a VAT do rejestru nie wszedł, bo oryginał nie ma wiersza rejestru.
         print("Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT.")
         print(wynik.opis_kosztu)
+        if wynik.informacja is not None:
+            print(wynik.informacja)
         conn.close()
         return 0
 
