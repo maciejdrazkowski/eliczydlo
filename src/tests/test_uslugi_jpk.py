@@ -32,6 +32,7 @@ from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.rejestr_vat import model as rv
 from tests.test_oss import _sprzedaz
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -3832,3 +3833,53 @@ def test_wysylka_v7k_odmawia_innego_pliku_bez_proby(tmp_path, conn, kontekst):
     assert blad.value.kod == "jpk.inny_plik_niz_potwierdzony"
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
     assert zadania == []
+
+
+def test_wysylka_v7m_w_cudzej_transakcji_odmawia_przed_plikiem_i_bramka(tmp_path, conn, kontekst):
+    """Wysyłka w cudzym `with transakcja(conn)` nie zostawi trwałego śladu: wiersz próby i numer referencyjny
+    byłyby tylko savepointem, a wysłana deklaracja mogłaby zniknąć z bazy po wysyłce. Odmowa stoi przed odczytem
+    pliku, wierszem próby i bramką: 0 żądań HTTP i 0 wierszy w `proba_wysylki_jpk`.
+    Stary kod: wysyłka idzie do bramki mimo transakcji, więc pada asercja na żądania (wyjątek atrapy)."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    zadania: list[httpx.Request] = []
+
+    def _liczy_zadania(request: httpx.Request) -> httpx.Response:
+        zadania.append(request)
+        raise AssertionError(f"żądanie nie powinno dojść do bramki: {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(_liczy_zadania)) as client:
+        with transakcja(conn):
+            with pytest.raises(VatJpkError) as blad:
+                uslugi_jpk.wyslij_v7m_i_zapisz(
+                    cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+                )
+
+    assert blad.value.kod == "jpk.wysylka_w_transakcji"
+    assert zadania == []
+    assert _proby(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
+
+
+def test_wysylka_v7k_w_cudzej_transakcji_odmawia_przed_plikiem_i_bramka(tmp_path, conn, kontekst):
+    """Ta sama straż co dla V7M: wysyłka kwartalna w cudzej transakcji stoi przed wierszem `proba_wysylki_jpk_v7k`
+    i przed bramką. Stary kod: wysyłka idzie do bramki mimo transakcji."""
+    cfg = _przygotuj_droge("v7k", tmp_path, conn, kontekst)
+    zadania: list[httpx.Request] = []
+
+    def _liczy_zadania(request: httpx.Request) -> httpx.Response:
+        zadania.append(request)
+        raise AssertionError(f"żądanie nie powinno dojść do bramki: {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(_liczy_zadania)) as client:
+        with transakcja(conn):
+            with pytest.raises(VatJpkError) as blad:
+                uslugi_jpk.wyslij_v7k_i_zapisz(
+                    cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
+                )
+
+    assert blad.value.kod == "jpk.wysylka_w_transakcji"
+    assert zadania == []
+    assert _proby(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
