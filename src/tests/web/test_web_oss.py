@@ -11,6 +11,7 @@ czerwony `test_zlozenie_bez_roku_odmawia_i_nic_nie_zapisuje`.
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -84,6 +85,16 @@ def test_formularze_zapisu_oss_ida_przez_htmx_do_wyniku_na_stronie(klient, konto
 
 def _rejestracja_w_bazie(baza_ksiegowa, data: str = "2026-12-01") -> None:
     baza_ksiegowa.execute("INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, ?)", (data,))
+    baza_ksiegowa.commit()
+
+
+def _przesuniecie_progu_w_bazie(baza_ksiegowa, numer: str) -> None:
+    """Wpis `faktura_potwierdzenie_prog_oss` z numerami przesuniętych faktur w `dane_po`, jak zapisuje wystawienie."""
+    baza_ksiegowa.execute(
+        "INSERT INTO dziennik_zdarzen (operacja, encja, dane_po) VALUES ('faktura_potwierdzenie_prog_oss', "
+        "'faktura_sprzedazy', ?)",
+        (json.dumps({"numery": [numer]}),),
+    )
     baza_ksiegowa.commit()
 
 
@@ -694,6 +705,23 @@ def test_usuniecie_ioss_z_innym_opisem_niz_pokazany_odmawia(klient, konto, zegar
 
     assert "nie jest tym, który pokazano" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 1
+
+
+@pokrywa_mutacje("potwierdz_korekte_progu_oss")
+def test_potwierdzenie_korekty_progu_zapisuje_wpis_w_dzienniku(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Strona zapisuje `oss.korekta_potwierdzona` dla numeru z listy przesuniętych faktur. Wpis w dzienniku to dowód,
+    a nie sprawdzenie korekty w programie."""
+    csrf = zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
+    _przesuniecie_progu_w_bazie(baza_ksiegowa, "FV/2027/1")
+    odp = klient.post(
+        "/oss/potwierdz-korekte",
+        data={"csrf": csrf, "token_operacji": TOKEN, "numer": "FV/2027/1"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'oss.korekta_potwierdzona'"
+    ).fetchone()[0] == 1
 
 
 @pokrywa_mutacje("potwierdz_brak_sprzedazy_ioss")

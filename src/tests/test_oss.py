@@ -400,6 +400,51 @@ def test_prog_przesuniety_wymaga_potwierdzenia_i_po_nim_zapisuje_dostawe(cfg_i_b
     assert stan.przekroczony
 
 
+def test_przesuniecie_progu_zostaje_w_liscie_po_potwierdzeniu(cfg_i_baza):
+    """Krajowo 31.03 na 40 000 zł, potem dostawa z 1.03 na 5 000 zł: suma do 31.03 to 45 000 zł, więc próg przesuwa
+    fakturę FV/2027/1 z 31.03. Po potwierdzeniu lista przesuniętych numerów zostaje w `sprzedaz.przesuniete_numery`
+    (to pozycja Skrzynki), a nie tylko w treści odmowy. Liczba na liście: jedna faktura. Dziś po potwierdzeniu nie ma żadnej
+    trwałej listy, a `sprzedaz.przesuniete_numery` nie istnieje."""
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    dostawa = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
+                    data=date(2027, 3, 1), cena=Decimal("5000"))
+    assert sprzedaz.przesuniete_numery(conn, dostawa) == ("FV/2027/1",)
+
+
+def test_potwierdz_korekte_progu_zdejmuje_pozycje_a_numer_spoza_listy_odmawia(cfg_i_baza):
+    """Ta sama sytuacja co wyżej. `potwierdz_korekte_progu` dla FV/2027/1 zapisuje wpis `oss.korekta_potwierdzona`, a
+    pozycja Skrzynki znika (wpis jest powódem, nie sprawdzenie korekty w programie). Numer FV/2027/99, którego nie ma na
+    liście, daje `OssError` z kodem `oss.nie_przesuniety` i zero nowych wpisów w dzienniku. Liczby: 40 000 + 5 000 = 45 000 zł
+    > 42 000 zł. Dziś funkcja `potwierdz_korekte_progu` nie istnieje."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    dostawa = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
+                    data=date(2027, 3, 1), cena=Decimal("5000"))
+    with pytest.raises(OssError):
+        sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    pozycje = [p for p in uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 4, 1)).pozycje
+               if p.identyfikator.startswith("oss-korekta:")]
+    assert [p.identyfikator for p in pozycje] == ["oss-korekta:FV/2027/1"]
+
+    uslugi_oss.potwierdz_korekte_progu(conn, numer="FV/2027/1", kontekst=_kontekst())
+    wpisy = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'oss.korekta_potwierdzona'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    assert "FV/2027/1" in wpisy[0][0]
+
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.potwierdz_korekte_progu(conn, numer="FV/2027/99", kontekst=_kontekst())
+    assert blad.value.kod == "oss.nie_przesuniety"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'oss.korekta_potwierdzona'"
+    ).fetchone()[0] == 1
+
+
 def test_zaliczka_i_rozliczenie_licza_sie_raz_w_progu(cfg_i_baza):
     """Zamówienie 25 000 zł (WSTO, DE): ZAL na 10 000 zł i ROZ na 15 000 zł reszty. Próg liczy 25 000 zł.
     Ta sama dostawa nie wchodzi dwa razy, a pozycje zamówienia są na obu fakturach. Ręcznie: 10 000 + 15 000 = 25 000.
