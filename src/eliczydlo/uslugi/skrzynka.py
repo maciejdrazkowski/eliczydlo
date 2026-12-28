@@ -5082,14 +5082,13 @@ def _pozycje_naliczonego_przed_utrata(
     (ta sama funkcja co P_48), więc decyzja o ich odliczeniu należy do właściciela.
     Zakup z decyzją zniknie z tej listy: jego VAT wszedł już do P_48 miesiąca utraty.
     Jedna pozycja na miesiąc."""
-    wiersze = [
-        w
-        for w in uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, rok)
-        if w.data_decyzji is None
-    ]
+    wiersze = uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, rok)
+    # Środek powyżej progu art. 91 ust. 7a nie dostaje decyzji, więc nie ma w nim polecenia „oznacz”: osobna pozycja.
+    do_decyzji = [w for w in wiersze if w.data_decyzji is None and not w.srodek_powyzej_progu]
+    powyzej_progu = [w for w in wiersze if w.data_decyzji is None and w.srodek_powyzej_progu]
     pozycje: list[PozycjaSkrzynki] = []
-    for okres in sorted({w.okres for w in wiersze}):
-        grupa = [w for w in wiersze if w.okres == okres]
+    for okres in sorted({w.okres for w in do_decyzji}):
+        grupa = [w for w in do_decyzji if w.okres == okres]
         suma = sum((w.vat for w in grupa), Decimal("0"))
         pozycje.append(
             PozycjaSkrzynki(
@@ -5116,6 +5115,32 @@ def _pozycje_naliczonego_przed_utrata(
                     "opodatkowanych, oznacz zakup na ekranie „VAT i JPK” (art. 91 ust. 7 "
                     "i 7d ustawy o VAT): jego VAT wejdzie do P_48 miesiąca utraty. Bez "
                     "decyzji zakup zostaje poza P_48."
+                ),
+            )
+        )
+    for okres in sorted({w.okres for w in powyzej_progu}):
+        grupa = [w for w in powyzej_progu if w.okres == okres]
+        suma = sum((w.vat for w in grupa), Decimal("0"))
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"vat-naliczony-przed-utrata-powyzej-progu:{okres}",
+                kategoria="Do decyzji",
+                waga="Wysoki",
+                tytul=f"Naliczony VAT {okres}: środek trwały powyżej progu poza programem",
+                zdanie=(
+                    "Środki trwałe z wpływem przed dniem utraty zwolnienia z VAT, których wartość początkowa "
+                    "przekracza 15 000 zł (art. 91 ust. 7a ustawy o VAT), nie wchodzą do P_48 ani do JPK. Korekty "
+                    "z tego przepisu program nie liczy. Wyłączone: "
+                    + "; ".join(w.zdanie() for w in grupa)
+                    + f". Razem {formatuj_kwote(suma)} zł."
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="VAT",
+                cel_nawigacji="VAT i JPK",
+                naprawa=(
+                    "Korektę z art. 91 ust. 7a wykonaj poza programem: wartość początkową i odpisy amortyzacyjne "
+                    "rozlicz w księgach. Program nie przyjmuje takiego zakupu do P_48."
                 ),
             )
         )

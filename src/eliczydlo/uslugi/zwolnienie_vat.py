@@ -47,6 +47,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk.dane import KorektyZakupu
+from eliczydlo.kpir.model import PROG_SRODKA_TRWALEGO
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.podatki import momenty as podatki_momenty
 from eliczydlo.podatki import profil as podatki_profil
@@ -1147,6 +1148,21 @@ class NaliczonyPrzedUtrata:
     #: Wtedy to on, a nie wpływ, porównuje się z dniem utraty (art. 86 ust. 10 i 10b pkt 3 ustawy o VAT).
     #: `None` dla zakupu z datą wpływu i dla zakupu bez niej.
     dzien_obowiazku: date | None = None
+    #: Środek trwały powyżej progu art. 91 ust. 7a (wartość początkowa powyżej 15 000 zł): decyzja odmawia, a korekta
+    #: według tego przepisu jest poza programem, więc VAT nie wchodzi do P_48.
+    srodek_powyzej_progu: bool = False
+    #: Środek trwały, którego koszt nie wszedł do KPiR (wartość początkowa powyżej progu KPiR): jego VAT nie jest w
+    #: koszcie, a wartość początkową i odpisy rozlicza się poza programem.
+    srodek_poza_kpir: bool = False
+
+    @property
+    def decyzja_tekst(self) -> str:
+        """Decyzja w tabelach okna i strony: decyzja, a bez niej „powyżej progu” dla środka, którego program nie oznacza."""
+        if self.data_decyzji is not None:
+            return f"z dnia {self.data_decyzji.isoformat()}"
+        if self.srodek_powyzej_progu:
+            return "powyżej progu, poza programem"
+        return "bez decyzji"
 
     @property
     def dzien_tekst(self) -> str:
@@ -1164,7 +1180,10 @@ class NaliczonyPrzedUtrata:
             wplyw = f"wpływ {self.data_wplywu.isoformat()}"
         else:
             wplyw = "brak daty wpływu"
-        return f"{self.dowod} ({wplyw}, VAT {formatuj_kwote(self.vat)} zł)"
+        zdanie = f"{self.dowod} ({wplyw}, VAT {formatuj_kwote(self.vat)} zł)"
+        if self.srodek_poza_kpir:
+            zdanie += " (środek trwały: wartość początkową i odpisy rozlicza się poza programem)"
+        return zdanie
 
 
 @dataclass(frozen=True)
@@ -1226,6 +1245,23 @@ def _dzien_bez_zwolnienia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
     return None if granica is None else granica[0]
 
 
+def _wartosc_srodka(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, data_zakupu: date, *, flaga: bool
+) -> Decimal | None:
+    """Wartość początkowa środka trwałego zakupu (netto i nieodliczony VAT, art. 22g ust. 3 PIT), a `None`, gdy zakup
+    nie jest środkiem: bez wiersza ewidencji i bez flagi w rejestrze. Wartość bierze się z ewidencji, a bez wiersza
+    z `uslugi_korekty_vat._wartosc_poczatkowa`, tak jak w korektach roku. `data_zakupu` to dzień, na który liczy się próg."""
+    ewidencja = conn.execute(
+        "SELECT wartosc_poczatkowa FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if ewidencja is not None:
+        return Decimal(str(ewidencja[0]))
+    if not flaga:
+        return None
+    zakup = uslugi_korekty_vat._zakup_z_rejestru(conn, faktura_zakupu_id)
+    return uslugi_korekty_vat._wartosc_poczatkowa(conn, zakup)
+
+
 def naliczony_przed_utrata(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> tuple[NaliczonyPrzedUtrata, ...]:
@@ -1256,7 +1292,7 @@ def naliczony_przed_utrata(
         return ()
     dane = _rok(cfg, conn, rok)
     wiersze = conn.execute(
-        "SELECT r.faktura_zakupu_id, r.okres, r.dowod_zakupu, r.data_wplywu, r.k_41, r.k_43, "
+        "SELECT r.faktura_zakupu_id, r.okres, r.dowod_zakupu, r.data_wplywu, r.k_41, r.k_43, r.srodek_trwaly, r.data_zakupu, "
         "r.prawo_do_odliczenia, r.proporcja_odliczenia, f.vat, f.reprezentacja, z.data_decyzji, f.data_obowiazku "
         "FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
@@ -1267,8 +1303,8 @@ def naliczony_przed_utrata(
     ).fetchall()
     wynik: list[NaliczonyPrzedUtrata] = []
     for (
-        faktura_id, okres, dowod, wplyw, k_41, k_43, prawo, proporcja, vat_faktury_txt, reprezentacja, decyzja,
-        obowiazek,
+        faktura_id, okres, dowod, wplyw, k_41, k_43, srodek_flaga, data_zakupu, prawo, proporcja, vat_faktury_txt,
+        reprezentacja, decyzja, obowiazek,
     ) in wiersze:
         data_wplywu: date | None = None
         dzien_obowiazku: date | None = None
@@ -1297,9 +1333,19 @@ def naliczony_przed_utrata(
             for kwota in (k_41, k_43):
                 if kwota is not None:
                     vat += Decimal(str(kwota))
+        # Środek trwały powyżej progu art. 91 ust. 7a: decyzja go nie przyjmuje (`_zakup_przed_utrata`). Powyżej progu
+        # KPiR (`PROG_SRODKA_TRWALEGO`, netto i nieodliczony VAT) koszt nie wchodzi do KPiR, tylko odpisy, więc VAT
+        # w koszcie to zero i korekta kosztu go nie obejmuje.
+        wartosc_srodka = _wartosc_srodka(
+            conn, int(faktura_id), date.fromisoformat(data_zakupu), flaga=bool(srodek_flaga)
+        )
+        srodek_powyzej = wartosc_srodka is not None and wartosc_srodka > rejestr_regul.wartosc(
+            rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(data_zakupu)
+        )
+        srodek_poza_kpir = wartosc_srodka is not None and wartosc_srodka > PROG_SRODKA_TRWALEGO
         # Tyle VAT zakupu wszedł do kosztu KPiR przy księgowaniu: ten sam wzór co przy zapisie kosztu.
         # Przy reprezentacji koszt jest zerem, więc korekta kosztu nic nie zmienia.
-        w_koszcie = _ZERO if reprezentacja else rv_model.vat_nieodliczony(
+        w_koszcie = _ZERO if reprezentacja or srodek_poza_kpir else rv_model.vat_nieodliczony(
             vat_faktury,
             cast(rv_model.PrawoDoOdliczenia, prawo),
             Decimal(str(proporcja)) if proporcja is not None else None,
@@ -1316,6 +1362,8 @@ def naliczony_przed_utrata(
                 prawo_do_odliczenia=prawo,
                 data_decyzji=date.fromisoformat(decyzja) if decyzja is not None else None,
                 dzien_obowiazku=dzien_obowiazku,
+                srodek_powyzej_progu=srodek_powyzej,
+                srodek_poza_kpir=srodek_poza_kpir,
             )
         )
     return tuple(wynik)
@@ -1443,10 +1491,10 @@ def _zakup_przed_utrata(
 ) -> NaliczonyPrzedUtrata:
     """Zakup, który może dostać decyzję właściciela: wpływ przed dniem utraty w okresie
     zwolnienia. Odmawia z komunikatem, gdy zakup tego nie spełnia (program nie zgaduje).
-    Środek trwały (flaga w rejestrze albo wiersz ewidencji) odmawia tylko przy ustawieniu decyzji:
-    decyzja zapisana przed oznaczeniem zakupu jako środka musi dać się cofnąć."""
+    Środek trwały powyżej progu art. 91 ust. 7a odmawia tylko przy ustawieniu decyzji: decyzja zapisana przed
+    oznaczeniem zakupu jako środka musi dać się cofnąć. Tańszy środek decyzję przyjmuje."""
     wiersz = conn.execute(
-        "SELECT okres, srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
+        "SELECT okres FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
@@ -1454,17 +1502,14 @@ def _zakup_przed_utrata(
             f"Faktura zakupu {faktura_zakupu_id} nie ma aktywnego wiersza w rejestrze VAT zakupów "
             "(brak prawa do odliczenia, faktura nie zasilona albo wycofana)."
         )
-    okres, flaga_srodka = wiersz
-    jest_srodek = bool(flaga_srodka) or conn.execute(
-        "SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
-    ).fetchone() is not None
-    if ustawienie and jest_srodek:
-        raise NieprawidloweDaneError(
-            "Zakup środka trwałego nie ma tej ścieżki: korekta w okresie zmiany dla środków "
-            "trwałych idzie wg art. 91 ust. 7a ustawy o VAT, a program jej nie liczy."
-        )
+    (okres,) = wiersz
     for w in naliczony_przed_utrata(cfg, conn, int(okres[:4])):
         if w.faktura_zakupu_id == faktura_zakupu_id:
+            if ustawienie and w.srodek_powyzej_progu:
+                raise NieprawidloweDaneError(
+                    "Zakup środka trwałego nie ma tej ścieżki: korekta w okresie zmiany dla środków "
+                    "trwałych idzie wg art. 91 ust. 7a ustawy o VAT, a program jej nie liczy."
+                )
             return w
     raise NieprawidloweDaneError(
         "Zakup nie jest wyłączony z P_48: dzień wpływu (dla samonaliczenia obowiązku) przypada w dniu utraty "

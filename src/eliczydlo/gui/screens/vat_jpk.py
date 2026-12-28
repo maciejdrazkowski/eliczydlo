@@ -980,11 +980,7 @@ class EkranVatJpk(QWidget):
     def _pokaz_zakupy(self, zakupy: tuple) -> None:
         self._tabela_zakupow.setRowCount(len(zakupy))
         for wiersz, z in enumerate(zakupy):
-            decyzja = (
-                f"z dnia {z.data_decyzji.isoformat()}"
-                if z.data_decyzji is not None
-                else "bez decyzji"
-            )
+            decyzja = z.decyzja_tekst
             for kolumna, tekst in enumerate((z.dowod, z.okres, z.dzien_tekst, decyzja)):
                 pozycja = QTableWidgetItem(tekst)
                 if kolumna == 0:

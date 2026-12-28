@@ -203,6 +203,7 @@ def _zakupy_przed_utrata(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
             "wplyw": z.dzien_tekst,
             "vat": kwota(z.vat),
             "data_decyzji": z.data_decyzji.isoformat() if z.data_decyzji is not None else "",
+            "powyzej_progu": z.srodek_powyzej_progu and z.data_decyzji is None,
             "token": operacje.nowy_token(),
         }
         for z in zakupy

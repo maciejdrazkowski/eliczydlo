@@ -5071,7 +5071,8 @@ def _polecenie_podatki_zwiazek_lista(args: argparse.Namespace) -> int:
         print(f"Brak zakupów sprzed utraty zwolnienia w {rok} r.")
     for z in zakupy:
         decyzja = (
-            f"decyzja z {z.data_decyzji.isoformat()}" if z.data_decyzji is not None else "bez decyzji"
+            f"decyzja z {z.data_decyzji.isoformat()}" if z.data_decyzji is not None
+            else "powyżej progu, poza programem" if z.srodek_powyzej_progu else "bez decyzji"
         )
         print(
             f"id={z.faktura_zakupu_id}  {z.dowod}  okres {z.okres}  "
