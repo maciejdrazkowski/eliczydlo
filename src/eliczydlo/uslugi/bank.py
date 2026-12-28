@@ -48,6 +48,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import aktywna as transakcja_aktywna
 from eliczydlo.core.transakcja import po_wycofaniu, po_zatwierdzeniu, transakcja
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy as WierszDoPoprawy
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -1675,6 +1676,7 @@ def decyzje_propozycji(conn: sqlite3.Connection, *, okres: str | None = None) ->
     )
     parametry: tuple[object, ...] = ()
     if okres is not None:
+        kpir_model.wymagaj_format_miesiaca(okres)
         sql += " WHERE substr(p.data_waluty, 1, 7) = ?"
         parametry = (okres,)
     sql += " ORDER BY p.data_waluty, p.id"

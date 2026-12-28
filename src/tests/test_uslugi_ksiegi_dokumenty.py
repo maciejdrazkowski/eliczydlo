@@ -3877,6 +3877,7 @@ def test_reczny_dekret_korekty_odmawia_zamiast_sprzedazy_na_pelne_kwoty(
             termin=_TERMIN,
         )
     assert blad.value.kod == "ksiegi.korekta_bez_storna_w_torze"
+    assert "faktury dokoncz-ksiegowanie" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 

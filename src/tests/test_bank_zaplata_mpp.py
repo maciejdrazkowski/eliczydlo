@@ -820,7 +820,9 @@ def test_wycofana_faktura_po_stornie_nie_daje_pozycji_kosztu(conn, cfg, tmp_path
     _ksieguj(conn, cfg, faktura, odliczenie="pelne")
     pozycja = _platnosc(conn, data="2027-01-05")
     _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
-    kpir_model.zaksieguj_storno_zakupu(conn, faktura_zakupu_id=faktura, data_zdarzenia=date(2026, 12, 28))
+    kpir_model.zaksieguj_storno_zakupu(
+        conn, faktura_zakupu_id=faktura, data_zdarzenia=date(2026, 12, 28), opis_wycofania="dostawa wycofana"
+    )
     conn.execute(
         "UPDATE faktura_zakupu SET anulowany_powod = 'błędna faktura', anulowano_data = '2026-12-28' WHERE id = ?",
         (faktura,),
@@ -941,20 +943,20 @@ def test_naprawa_braku_oryginalu_podaje_numer_i_id_faktury_pierwotnej(conn, tmp_
     """Korekta w EUR wskazuje w XML fakturę pierwotną, której program nie ma. Skrzynka ma wtedy powiedzieć, którą fakturę
     zaksięgować, czyli podać jej numer KSeF i id korekty. Przed poprawką naprawa była stałym zdaniem bez numeru,
     więc asercja na `ZAK-BRAK` padała. Id korekty w tym teście to id wiersza, a numer oryginału to ten z XML."""
-    korekta = _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, nr_ksef_oryginalu="ZAK-BRAK-N8")
+    korekta = _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, nr_ksef_oryginalu="ZAK-BRAK-KOR")
     z_ksiegi = BankError("brak kwoty w złotych", kod="bank.mpp_brak_kursu")
     z_ksiegi.__cause__ = KsiegiError("przyczyna", kod="ksiegi.korekta_waluta_bez_oryginalu")
 
     naprawa = skrzynka._naprawa_braku_kwoty_pln(z_ksiegi, faktura_id=korekta, conn=conn)
 
-    assert "ZAK-BRAK-N8" in naprawa
+    assert "ZAK-BRAK-KOR" in naprawa
     assert f"id {korekta}" in naprawa
     assert "Uzupełnij kurs" not in naprawa
 
 
 def _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, *, nr_ksef_oryginalu: str) -> int:
     """Korekta KOR w EUR z XML wskazującym `nr_ksef_oryginalu`, którego program nie zna."""
-    sciezka = tmp_path / "kor-n8.xml"
+    sciezka = tmp_path / "kor-brak.xml"
     sciezka.write_text(
         f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS["f"]}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
         f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
@@ -964,7 +966,7 @@ def _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, *, nr_ksef_oryginalu: str) 
     cur = conn.execute(
         "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
         "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta, "
-        "sciezka_xml, rodzaj_faktury, status_walidacji_xsd) VALUES ('KOR-N8', 'FK/N8', '1112223344', 'Dostawca', "
+        "sciezka_xml, rodzaj_faktury, status_walidacji_xsd) VALUES ('KOR-BRAK', 'FK/BRAK', '1112223344', 'Dostawca', "
         "'1122003017', '2027-03-24', '2027-03-24T10:00:00+00:00', '2027-03-24', '2027-03-24', '-100.00', '-23.00', "
         "'-123.00', 'EUR', ?, 'KOR', 'ok')",
         (str(sciezka),),
@@ -995,3 +997,35 @@ def test_dopasowanie_bez_ksiegi_i_bez_xml_zostaje_przy_kursie():
     """Brak kursu VAT bez przyczyny z korekty to nadal kurs: przyczyna z kodu nie zmienia zwykłej faktury."""
     z_kursem = BankError("brak kursu", kod="bank.mpp_brak_kursu")
     assert dop._przyczyna_braku_kwoty_pln(z_kursem) == "brakuje kursu"
+
+
+def _wstaw_oryginal_eur(conn, nr_ksef: str) -> int:
+    """Faktura pierwotna w EUR w programie, bez kursu VAT (kolumna `kurs_vat` zostaje pusta)."""
+    cur = conn.execute(
+        "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
+        "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta, "
+        "sciezka_xml, status_walidacji_xsd) VALUES (?, 'FZ/R3', '1112223344', 'Dostawca', '1122003017', '2027-03-10', "
+        "'2027-03-10T10:00:00+00:00', '2027-03-10', '2027-03-10', '100.00', '23.00', '123.00', 'EUR', '', 'ok')",
+        (nr_ksef,),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def test_naprawa_braku_kursu_vat_oryginalu_podaje_numer_i_polecenie(conn, tmp_path):
+    """Korekta w EUR z fakturą pierwotną w programie, której brakuje kursu VAT. Naprawa wskazuje tę fakturę po numerze
+    i id oraz polecenie `kurs uzupelnij --faktura <id> --z-nbp`, a nie kurs korekty, który by nic nie zmienił. Przed
+    poprawką zdanie brzmiało „Uzupełnij kurs tej faktury”."""
+    from eliczydlo.bledy import VatJpkError
+
+    oryginal = _wstaw_oryginal_eur(conn, "ZAK-R3")
+    korekta = _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, nr_ksef_oryginalu="ZAK-R3")
+    z_kursem_vat = BankError("brak kwoty w złotych", kod="bank.mpp_brak_kursu")
+    z_kursem_vat.__cause__ = VatJpkError("brak kursu VAT", kod="rejestr_vat.kurs_vat_brak")
+
+    naprawa = skrzynka._naprawa_braku_kwoty_pln(z_kursem_vat, conn=conn, faktura_id=korekta)
+
+    assert "FZ/R3" in naprawa
+    assert f"id {oryginal}" in naprawa
+    assert f"kurs uzupelnij --faktura {oryginal} --z-nbp" in naprawa
+    assert "Uzupełnij kurs tej faktury" not in naprawa

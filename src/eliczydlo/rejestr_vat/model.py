@@ -916,7 +916,12 @@ def oryginal_korekty_waluty(conn: sqlite3.Connection, faktura_id: int) -> int | 
 
 
 def korekty_srodka_w_zlotych(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, *, do_roku: int | None = None
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    do_roku: int | None = None,
+    do_dnia: date | None = None,
+    do_okresu: str | None = None,
 ) -> tuple[Decimal, Decimal]:
     """(netto, VAT) w złotych korekt zaksięgowanych do środka z tej faktury: KOR i KOR_ROZ ze znacznikiem środka w rejestrze,
     które w XML wskazują jej numer KSeF. Wiersz korekty nie jest osobnym środkiem: jego kwoty wchodzą do wartości
@@ -925,23 +930,31 @@ def korekty_srodka_w_zlotych(
 
     `do_roku` ogranicza korekty do okresu rejestru do końca tego roku (wyliczenie K_44 za rok): korekta z późniejszego roku
     nie zmienia wartości za rok wcześniejszy. `None` to wszystkie korekty (bieżąca wartość środka). Korekta bez pliku XML
-    odmawia, bo bez XML nie wiadomo, któremu środkowi służy."""
+    odmawia, bo bez XML nie wiadomo, któremu środkowi służy. `do_okresu` (`RRRR-MM`) bierze korekty z okresem rejestru
+    do tego okresu włącznie: jednorazowa korekta do 15 000 zł i pojazd liczą VAT do okresu zmiany, nie do końca roku.
+    `do_dnia` bierze korekty wpłynięte do tego dnia
+    (przyjęcie środka, art. 91 ust. 7a): korekta późniejsza nie zmienia wartości, z którą przyjęto środek."""
     netto = vat = Decimal("0")
     nr_ksef = conn.execute("SELECT nr_ksef FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()[0]
     if nr_ksef is None:
         return netto, vat
     kandydaci = conn.execute(
-        "SELECT f.id, r.okres, f.sciezka_xml FROM faktura_zakupu f JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
+        "SELECT f.id, r.okres, f.sciezka_xml, r.data_wplywu, f.numer_faktury FROM faktura_zakupu f "
+        "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
         "WHERE f.rodzaj_faktury IN ('KOR', 'KOR_ROZ') AND r.srodek_trwaly = 1 AND r.anulowany_powod IS NULL "
         "AND f.anulowany_powod IS NULL AND f.id <> ? ORDER BY f.id",
         (faktura_zakupu_id,),
     ).fetchall()
-    for korekta_id, okres, sciezka in kandydaci:
+    for korekta_id, okres, sciezka, wplyw, numer in kandydaci:
         if do_roku is not None and int(okres[:4]) > do_roku:
+            continue
+        if do_okresu is not None and str(okres) > do_okresu:
+            continue
+        if do_dnia is not None and str(wplyw)[:10] > do_dnia.isoformat():
             continue
         if not sciezka or not Path(sciezka).is_file():
             raise faktury_odtworz.ZakupXmlError(
-                f"Korekta środka id={korekta_id} nie ma pliku XML, więc nie wiadomo, który środek koryguje. "
+                f"Korekta środka id={korekta_id} (numer {numer}) nie ma pliku XML, więc nie wiadomo, który środek koryguje. "
                 "Pobierz XML tej korekty z KSeF.",
                 kod="faktury.zakup_bez_xml",
             )
@@ -1404,6 +1417,35 @@ def kurs_vat_brakuje(conn: sqlite3.Connection, faktura: Mapping[str, object] | s
     if dni.dzien_tabeli_vat == dni.dzien_tabeli_pit:
         return False
     return faktura["kurs_vat"] is None or faktura["data_obowiazku"] != dni.obowiazek.isoformat()
+
+
+def zakup_kurs_mozna_poprawic(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy zapisany kurs zakupu w walucie wolno poprawić ręcznie. Kurs wszedł do rozliczeń, gdy faktura jest
+    zaksięgowana (status albo czynny dekret), ma wiersz rejestru VAT (zostaje też po storno dekretu) albo ma
+    różnicę kursową zapłaty. Wtedy poprawka rozjechałaby KPiR, rejestr i JPK, więc program odmawia."""
+    wiersz = conn.execute(
+        """
+        SELECT f.status_ksiegowania,
+               EXISTS (
+                   SELECT 1
+                     FROM dokument AS dk
+                     JOIN dekret AS d ON d.dokument_id = dk.id
+                    WHERE dk.encja_typ = 'faktura_zakupu'
+                      AND dk.encja_id = f.id
+                      AND d.storno_do_dekretu_id IS NULL
+                      AND d.status IN ('roboczy', 'zatwierdzony')
+               ) AS ma_dekret,
+               EXISTS (SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = f.id) AS ma_rejestr,
+               EXISTS (SELECT 1 FROM roznica_kursowa WHERE faktura_zakupu_id = f.id) AS ma_roznice
+          FROM faktura_zakupu AS f
+         WHERE f.id = ?
+        """,
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
+    zaksiegowana = wiersz[0] == "zaksiegowana" or bool(wiersz[1]) or bool(wiersz[2]) or bool(wiersz[3])
+    return not zaksiegowana
 
 
 def _odmow_przy_sprzecznym_wierszu(
