@@ -69,6 +69,7 @@
       {% if powod_kopie %}
         {{ komunikat("uwaga", powod_kopie) }}
       {% else %}
+        <p class="przytlumiony">Razem z bazą idą eksporty z dane/eksport i załączniki z dane/zalaczniki.</p>
         {% call formularz("/centrum/backup/wyslij", "wynik-wysylki", tokeny.wysylka, "Wyślij kopię", "data-nowy-token-po-konflikcie") %}
           {{ wybor("zrzut", "Kopia do wysłania", opcje_zrzutow, prefiks="wysylka-") }}
           <p class="pole"><label for="potwierdzenie-wysylki">Aby potwierdzić, wpisz: <code>{{ fraza_wysylka }}</code></label>
@@ -79,7 +80,7 @@
     {% endif %}
     <div>
       <h3>Wyślij pliki do celów</h3>
-      <p class="przytlumiony">Kopia plików (20_BIEZACE, dane/eksport) do aktywnych celów.</p>
+      <p class="przytlumiony">Kopia plików (20_BIEZACE, dane/eksport, dane/zalaczniki) do aktywnych celów.</p>
       {% if powod_pliki %}
         {{ komunikat("uwaga", powod_pliki) }}
       {% else %}

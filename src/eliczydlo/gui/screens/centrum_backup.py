@@ -87,7 +87,8 @@ _SKUTKI_TEST_ODTWORZENIA_ZDALNIE = (
 #: Treść bannera dla „Wyślij do chmury" — `{plik}` podstawiane w
 #: `_wyslij_do_chmury`.
 _SKUTKI_WYSYLKA = (
-    "Ta kopia zawiera całą księgę firmy i opuści to urządzenie. Wysyłka idzie "
+    "Ta kopia zawiera całą księgę firmy i opuści to urządzenie. Razem z bazą idą eksporty z "
+    "dane/eksport i załączniki z dane/zalaczniki. Wysyłka idzie "
     "WYŁĄCZNIE do celu wymagającego szyfrowania po stronie klienta (remote "
     "rclone typu crypt) — hasła tego remote'u program nie zna i nie ma prawa "
     "znać.\n\nPlik: {plik}"
@@ -96,7 +97,7 @@ _SKUTKI_WYSYLKA = (
 #: Treść bannera dla „Wyślij pliki do chmury”: katalog 20_BIEZACE i eksporty z dane/eksport
 #: idą tym samym szyfrowanym celem co zrzut bazy, więc to samo potwierdzenie.
 _SKUTKI_WYSYLKA_PLIKI = (
-    "Wysyłka zawiera katalog 20_BIEZACE i eksporty z dane/eksport. Pliki opuszczą to "
+    "Wysyłka zawiera katalog 20_BIEZACE, eksporty z dane/eksport i załączniki z dane/zalaczniki. Pliki opuszczą to "
     "urządzenie WYŁĄCZNIE do celu wymagającego szyfrowania po stronie klienta (remote "
     "rclone typu crypt). Po wysyłce program sprawdza kopię poleceniem rclone cryptcheck."
 )
