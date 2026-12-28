@@ -324,7 +324,8 @@ def test_integralnosc_uszkodzonej_bazy_to_ostrzezenie_z_osobnymi_wierszami(klien
 
     assert odp.status_code == 200, odp.text
     assert "komunikat-ok" not in odp.text
-    assert "row 1 missing from index<br>CHECK constraint failed in t" in odp.text
+    assert "<p>row 1 missing from index</p>" in odp.text
+    assert "<p>CHECK constraint failed in t</p>" in odp.text
     assert "Nie zapisuj dalej" in odp.text
 
 

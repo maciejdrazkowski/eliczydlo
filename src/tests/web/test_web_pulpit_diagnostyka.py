@@ -293,7 +293,8 @@ def test_pulpit_uszkodzona_baza_to_ostrzezenie_z_osobnymi_wierszami(klient, csrf
 
     assert odp.status_code == 200
     assert 'class="blad"' in odp.text
-    assert "row 1 missing from index<br>CHECK constraint failed in t" in odp.text
+    assert '<p class="blad">row 1 missing from index</p>' in odp.text
+    assert '<p class="blad">CHECK constraint failed in t</p>' in odp.text
     assert "Nie zapisuj dalej" in odp.text
 
 
