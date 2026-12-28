@@ -26,6 +26,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -1255,13 +1256,15 @@ def test_etap_rozliczenia_bez_wplaty_odmawia_bez_zmiany_ewidencji(spolka) -> Non
 
 
 def test_zamkniety_okres_odmawia_wpisu_bez_zmiany_ewidencji(spolka) -> None:
-    """Okres 2027 zamknięty: korekta z art. 18f wchodzi do zeznania za ten rok, więc program odmawia
-    (`cit.zly_dlug_okres_zamkniety`) i nic nie zapisuje. Status ustawiony wprost w bazie, bo `zamknij_okres`
+    """Okres 2027 zamknięty i CIT-8 za 2027 złożony: korekta z art. 18f wchodzi do zeznania za ten rok, więc program odmawia
+    (`cit.zly_dlug_okres_zamkniety`) i nic nie zapisuje. Odmowa wymaga złożonego CIT-8 za 2027; sama pieczęć
+    jej nie daje (`test_zamknieta_bez_cit8_przyjmuje_korekte_art_18f`). Status ustawiony wprost w bazie, bo `zamknij_okres`
     wymaga dnia po końcu roku i pełnego zamknięcia ksiąg; ten test sprawdza tylko odmowę przed zapisem."""
     cfg, conn, okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
     conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE id = ?", (okres_id,))
     conn.commit()
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2028-03-02", okres="2027")
     przed = _roznice(conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(
@@ -1276,6 +1279,27 @@ def test_zamkniety_okres_odmawia_wpisu_bez_zmiany_ewidencji(spolka) -> None:
         )
     assert blad.value.kod == "cit.zly_dlug_okres_zamkniety"
     assert _roznice(conn) == przed
+
+
+def test_zamknieta_bez_cit8_przyjmuje_korekte_art_18f(spolka) -> None:
+    """Okres 2027 zamknięty pieczęcią, CIT-8 za 2027 jeszcze niezłożony: korekta z art. 18f na dzień 1.07.2027
+    wchodzi do zeznania za 2027, bo zeznanie jeszcze nie poszło, więc program ją przyjmuje (pieczęć nie blokuje).
+    Ręcznie: nkup z 90. dnia (29.06.2027) na 100 000 gr, czyli 1000,00 zł bazy kosztowej."""
+    cfg, conn, okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE id = ?", (okres_id,))
+    conn.commit()
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga w zamkniętym okresie bez CIT-8"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [("nkup", "2027-06-29", 100000)]
 
 
 def test_wplata_w_zamknietym_roku_nie_blokuje_wplaty_w_otwartym(spolka) -> None:
@@ -1304,6 +1328,7 @@ def test_wplata_w_zamknietym_roku_nie_blokuje_wplaty_w_otwartym(spolka) -> None:
     )
     conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE nazwa = '2027'")
     conn.commit()
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2028-01-15", okres="2027")
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst_testowy("przygotowanie 2028"), nazwa="2028",
         data_od=date(2028, 1, 1), data_do=date(2028, 12, 31),
@@ -1379,4 +1404,51 @@ def test_kwartalne_zaliczki_odwracaja_zmniejszenie_do_konca_kwartalu(spolka) -> 
     assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [
         ("nkup", "2027-07-29", 100000),
         ("koszt_podatkowy_spoza_ksiag", "2027-07-29", 100000),
+    ]
+
+
+def test_zlozony_cit8_przy_otwartym_okresie_nie_blokuje_wplaty_w_nowszym_roku(spolka) -> None:
+    """Ta sama ulga i dwie wpłaty po 615,00 zł co w teście wyżej, ale 2027 NIE jest zamknięty pieczęcią: ma złożony
+    CIT-8 (zeznanie 15.01.2028). Wpłata z 2027 nie wchodzi do korekty, a wpłata z 2028 wchodzi jak zwykle.
+    Ręcznie: 1000,00 zł × 615,00 / 1230,00 = 500,00 zł na każdą wpłatę, czyli 50 000 gr.
+    Przed poprawką odmowa była po pieczęci, więc wpłata z 2027 zapisywała się do zamkniętego roku albo odmawiała całości."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2027, 10, 10), hash_pozycji="hash-18f-otwarty-2027",
+        faktura_zakupu_id=faktura_id,
+    )
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2028-01-15", okres="2027")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("przygotowanie 2028"), nazwa="2028",
+        data_od=date(2028, 1, 1), data_do=date(2028, 12, 31),
+    )
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2028, 2, 10), hash_pozycji="hash-18f-otwarty-2028",
+        faktura_zakupu_id=faktura_id,
+    )
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga po drugiej wpłacie, 2027 z CIT-8"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=date(2028, 2, 10),
+        na_dzien=date(2028, 2, 10),
+        potwierdzam_warunki=True,
+        zlozenie_zeznania=date(2028, 1, 15),
+    )
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [
+        ("nkup", "2027-06-29", 100000),
+        ("koszt_podatkowy_spoza_ksiag", "2028-02-10", 50000),
     ]
