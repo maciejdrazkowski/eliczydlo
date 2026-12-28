@@ -29,6 +29,10 @@ from eliczydlo.ksef.auth import SesjaKSeF
 
 _ROZMIAR_STRONY = 100
 _IDENTYFIKATOROW_W_ZAPYTANIU = 10  # limit API na jedno zapytanie o członków
+#: Odpowiedź 400 albo 404 dotyczy jednej faktury (KSeF nie zna jej numeru), a nie połączenia. Pętla
+#: zapisuje ją w wyniku i idzie do następnej faktury. Każdy inny błąd API przerywa pętlę.
+KOD_BLEDU_FAKTURY = "ksef.zbiorcze_faktura"
+_KODY_BLEDU_FAKTURY = frozenset({400, 404})
 #: Faktura bez identyfikatora wraca do sprawdzania co dzień, dopóki jest świeża. Dostawca
 #: może wygenerować identyfikator po wystawieniu, więc jednorazowe sprawdzenie by go minęło.
 #: Starsze faktury nie wracają, żeby każde pobranie nie odpytywało całego archiwum.
@@ -89,7 +93,7 @@ def _identyfikatory_faktury(
         if r.status_code >= 400:
             raise KsefError(
                 f"GET /collective-identifiers/ksef/{nr_ksef} nieudane ({r.status_code}): {r.text}",
-                kod="ksef.zbiorcze",
+                kod=_kod_bledu(r.status_code),
             )
         dane = r.json()
         wynik.extend(i["collectiveIdentifierNumber"] for i in dane.get("collectiveIdentifiers", []))
@@ -125,7 +129,7 @@ def _czlonkowie(
             if r.status_code >= 400:
                 raise KsefError(
                     f"POST /collective-identifiers/invoices nieudane ({r.status_code}): {r.text}",
-                    kod="ksef.zbiorcze",
+                    kod=_kod_bledu(r.status_code),
                 )
             dane = r.json()
             for faktura in dane.get("invoices", []):
@@ -138,6 +142,10 @@ def _czlonkowie(
 
 def _blad_zbiorczych(_odpowiedz: httpx.Response, komunikat: str) -> KsefError:
     return KsefError(komunikat, kod="ksef.zbiorcze")
+
+
+def _kod_bledu(status: int) -> str:
+    return KOD_BLEDU_FAKTURY if status in _KODY_BLEDU_FAKTURY else "ksef.zbiorcze"
 
 
 def uzupelnij(
@@ -156,13 +164,22 @@ def uzupelnij(
     wynik = WynikZbiorczych()
     czlonkowie_znanych: set[str] = set()
     for nr_ksef in do_sprawdzenia(conn, dzisiaj):
-        sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http, conn=conn)
         try:
+            sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http, conn=conn)
             identyfikatory = _identyfikatory_faktury(http, base_url, sesja, nr_ksef, conn)
             do_pobrania = [i for i in dict.fromkeys(identyfikatory) if i not in czlonkowie_znanych]
             pary = _czlonkowie(http, base_url, sesja, do_pobrania, conn) if do_pobrania else []
-        except KsefError as blad:
+        except (KsefError, httpx.HTTPError) as blad:
             wynik.bledy.append(f"{nr_ksef}: {blad}")
+            if isinstance(blad, KsefError) and blad.kod == KOD_BLEDU_FAKTURY:
+                # KSeF nie zna tej faktury: to jej stan, a nie połączenie. Oznaczona jako sprawdzona, więc
+                # nie blokuje kolejnych faktur i wraca dopiero w następnym dniu.
+                with transakcja(conn):
+                    conn.execute(
+                        "UPDATE faktura_zakupu SET zbiorcze_sprawdzono = ? WHERE nr_ksef = ?",
+                        (dzisiaj.isoformat(), nr_ksef),
+                    )
+                continue
             break
         czlonkowie_znanych.update(do_pobrania)
         with transakcja(conn):

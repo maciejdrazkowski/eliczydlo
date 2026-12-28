@@ -547,7 +547,7 @@ def test_podsumowanie_pobrania_pokazuje_fakture_nieznanego_rodzaju():
     opis = "1111111111-N1: KSeF podał nieznany rodzaj faktury 'Nowy'; faktura nie trafiła do bazy."
     wynik = {
         "nowe": [], "kwarantanna": [], "konflikty_rejestru": [], "skrot_niezgodny": [], "naprawione": [],
-        "naprawa_bledy": [], "ostrzezenia_bezpieczenstwa": [], "zbiorcze_bledy": [], "nieznany_rodzaj": [opis],
+        "naprawa_bledy": [], "ostrzezenia_bezpieczenstwa": [], "nieznany_rodzaj": [opis],
     }
 
     linie = podsumuj("ksef_pull", {"wynik": wynik})
