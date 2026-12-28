@@ -150,17 +150,22 @@ def _zakup_z_rejestru(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlit
     return wiersz
 
 
-def _vat_faktury_pln(conn: sqlite3.Connection, faktura_id: int, do_roku: int | None = None) -> Decimal:
+def _vat_faktury_pln(
+    conn: sqlite3.Connection, faktura_id: int, do_roku: int | None = None, do_okresu: str | None = None
+) -> Decimal:
     """VAT zakupu w złotych (kurs VAT dla faktury w walucie) razem z VAT zaksięgowanych korekt tego środka.
-    Kwoty w walucie obcej nie są złotymi. `do_roku` ogranicza korekty do roku (K_44 za rok, R2)."""
+    Kwoty w walucie obcej nie są złotymi. `do_roku` ogranicza korekty do roku (rata K_44 i wyjaśnienia), `do_okresu`
+    do okresu rejestru (jednorazowa korekta i pojazd, N2)."""
     return rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1] + rv.korekty_srodka_w_zlotych(
-        conn, faktura_id, do_roku=do_roku
+        conn, faktura_id, do_roku=do_roku, do_okresu=do_okresu
     )[1]
 
 
-def _vat_zakupu_pln(conn: sqlite3.Connection, zakup: sqlite3.Row, do_roku: int | None = None) -> Decimal:
+def _vat_zakupu_pln(
+    conn: sqlite3.Connection, zakup: sqlite3.Row, do_roku: int | None = None, do_okresu: str | None = None
+) -> Decimal:
     """VAT zakupu w złotych dla wiersza zakupu (patrz `_vat_faktury_pln`)."""
-    return _vat_faktury_pln(conn, zakup["faktura_zakupu_id"], do_roku)
+    return _vat_faktury_pln(conn, zakup["faktura_zakupu_id"], do_roku, do_okresu)
 
 
 def _wartosc_poczatkowa(
@@ -1967,8 +1972,6 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
     okres_60 = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_KOREKTY_POJAZDU, m0)
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_POJAZDU_UST6, m0)
     okres_ust6 = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_POJAZDU_UST6, m0)
-    maly = _wartosc_poczatkowa(conn, zakup) <= prog
-    okres_korekty = okres_ust6 if maly else okres_60
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     zmiany = conn.execute(
         "SELECT data_zmiany, prawo_do_odliczenia, proporcja_odliczenia, data_zlozenia_vat26 "
@@ -1982,14 +1985,17 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
             date.fromisoformat(zmiana["data_zmiany"]), zmiana["data_zlozenia_vat26"]
         )
         miesiace = (dzien.year - m0.year) * 12 + (dzien.month - m0.month)
+        # Próg i okres liczy się z korektami do roku tej zmiany (W2): korekta z późniejszego roku nie zmienia drogi za tę
+        # zmianę, nawet gdy JPK za nią generuje się ponownie. VAT bierze korekty do okresu zmiany (N2).
+        maly = _wartosc_poczatkowa(conn, zakup, do_roku=dzien.year) <= prog
+        okres_korekty = okres_ust6 if maly else okres_60
         pozostalo = int(okres_korekty) - miesiace
         w_oknie = not maly or miesiace < int(okres_ust6)
-        # VAT z korektami do roku skutku zmiany: korekta z późniejszego roku nie zmienia K_44 tego roku.
-        vat = _zaokr(_vat_zakupu_pln(conn, zakup, do_roku=dzien.year))
         if pozostalo > 0 and w_oknie and nowy != udzial:
+            klucz = _okres_rozliczeniowy(conn, dzien)
+            vat = _zaokr(_vat_zakupu_pln(conn, zakup, do_okresu=klucz))
             kwota = _zaokr(vat * (nowy - udzial) * Decimal(pozostalo) / Decimal(int(okres_korekty)))
             if kwota != _ZERO:
-                klucz = _okres_rozliczeniowy(conn, dzien)
                 kwoty[klucz] = kwoty.get(klucz, _ZERO) + kwota
         udzial = nowy
     return kwoty
@@ -2010,10 +2016,10 @@ def _kwoty_dla_okresu(
 def korekty_zmiany_przeznaczenia(
     conn: sqlite3.Connection, faktura_zakupu_id: int, okres_jpk: str | None = None
 ) -> dict[str, Decimal]:
-    """Kwoty K_44 z zmian przeznaczenia tej faktury. Wartość powyżej 15 000 zł: klucz `RRRR-01`
-    (pierwszy okres roku następnego, art. 91 ust. 3), a każda zmiana koryguje różnicę udziału
-    względem poprzedniego stanu, rozłożoną na lata okresu korekty. Wartość do 15 000 zł: klucz to
-    miesiąc zmiany `RRRR-MM`, bo korekta jest jednorazowa w deklaracji za ten okres (art. 91 ust. 7c).
+    """Kwoty K_44 z zmian przeznaczenia tej faktury. Każda zmiana ma własną drogę, wybieraną według wartości początkowej
+    z korektami do roku tej zmiany (W2). Powyżej 15 000 zł klucz to `RRRR-01` (pierwszy okres roku następnego, art. 91
+    ust. 3), a każda rata ma VAT z korektami do roku poprzedniego, nie wcześniej niż rok zmiany (W1). Do 15 000 zł klucz to
+    miesiąc zmiany `RRRR-MM`, bo korekta jest jednorazowa w deklaracji za ten okres (art. 91 ust. 7c), z VAT do tego okresu.
     Pojazd liczy się z art. 90b (`_korekty_pojazdu`). Brak danych środka to odmowa.
 
     Zmiana przed oddaniem (program jej nie liczy, do ręcznego rozliczenia) odmawia tylko okresu, w którym leży. Podany `okres_jpk`
@@ -2033,78 +2039,117 @@ def korekty_zmiany_przeznaczenia(
     if not zmiany:
         return {}
     dane = _dane_srodka(conn, faktura_zakupu_id)
-    wartosc = _wartosc_poczatkowa(conn, zakup)
     prog_korygowania = rejestr_regul.wartosc(
         rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(zakup["data_zakupu"])
     )
-    if wartosc <= prog_korygowania:
-        if dane.miesiac_oddania is None:
-            # Bez miesiąca oddania nie ma K_44 w żadnym okresie: każdy miesiąc zmiany to odmowa tego miesiąca.
-            odmowy_bez_miesiaca = {
-                str(zmiana["data_zmiany"])[:7]: NieprawidloweDaneError(
-                    f"Faktura zakupu #{faktura_zakupu_id} nie ma miesiąca oddania, a korekta do 15 000 zł od niego "
-                    "zależy. Program nie zgaduje: podaj miesiąc przy kolejnej zmianie.",
-                    kod="korekty.brak_danych_srodka",
-                )
-                for zmiana in zmiany
-            }
-            return _kwoty_dla_okresu({}, odmowy_bez_miesiaca, okres_jpk)
-        # Zmiana przed miesiącem oddania nie wchodzi w 12-miesięczne okno art. 91 ust. 7c, które liczy się od oddania.
-        # Program jej nie liczy: jej okres dostaje odmowę do ręcznego rozliczenia, a kwota nie wchodzi do wyniku.
-        oddanie = f"{dane.rok_oddania}-{dane.miesiac_oddania:02d}"
-        odmowy_przed = {
-            str(zmiana["data_zmiany"])[:7]: NieprawidloweDaneError(
-                f"Zmiana z {zmiana['data_zmiany']} jest przed oddaniem środka do użytkowania ({oddanie}). Korekta do "
-                "15 000 zł liczy się od miesiąca oddania (art. 91 ust. 7c), a program tej zmiany nie liczy: rozlicz ją "
-                "ręcznie w okresie zmiany. Okres tej zmiany nie wchodzi do JPK.",
-                kod="korekty.zmiana_przed_oddaniem",
-            )
-            for zmiana in zmiany
-            if str(zmiana["data_zmiany"])[:7] < oddanie
-        }
-        kwoty = _korekty_do_15000(conn, zakup, zmiany, dane.rok_oddania, dane.miesiac_oddania)
-        return _kwoty_dla_okresu(
-            {okres: kwota for okres, kwota in kwoty.items() if okres not in odmowy_przed}, odmowy_przed, okres_jpk
-        )
-    lata = _lata_korekty(dane)
+    # Każda zmiana liczy się od stanu udziału, który był przed nią (łańcuch zmian, nie jedna różnica do pierwszego stanu).
+    pozycje: list[tuple[sqlite3.Row, Decimal, Decimal]] = []
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
-    wynik: dict[str, Decimal] = {}
-    odmowy: dict[str, NieprawidloweDaneError] = {}
-    # Z ewidencji oddanie to przyjęcie, które `oddanie-popraw` odmawia tak samo, więc polecenia nie ma.
-    wskazowka = (
-        "" if _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id) is not None
-        else "Jeśli oddanie jest błędne, popraw je `korekty-vat oddanie-popraw` (oddanie nie późniejsze niż zmiana). "
-    )
     for zmiana in zmiany:
         nowy = _udzial_prawa(zmiana["prawo_do_odliczenia"], zmiana["proporcja_odliczenia"])
-        rok = int(zmiana["data_zmiany"][:4])
-        roznica = _zaokr(_vat_zakupu_pln(conn, zakup, do_roku=rok) * (nowy - udzial))
+        pozycje.append((zmiana, udzial, nowy))
         udzial = nowy
-        if rok < dane.rok_oddania:
-            odmowy.setdefault(
-                str(zmiana["data_zmiany"])[:7],
-                NieprawidloweDaneError(
-                    f"Zmiana z {zmiana['data_zmiany']} jest przed oddaniem środka do użytkowania ({dane.rok_oddania}). "
-                    "Okres korekty z art. 91 ust. 2 liczy się od roku oddania, a korekta przed nim nie jest "
-                    f"liczona przez program: rozlicz ją ręcznie w okresie zmiany. {wskazowka}Okres tej zmiany nie wchodzi do JPK.",
-                    kod="korekty.zmiana_przed_oddaniem",
-                ),
-            )
-            continue
-        # Korekta w dół (utrata prawa do odliczenia) to ta sama rozłożona kwota ze znakiem
-        # minus: funkcja liczy od dodatniego VAT, więc wartość bezwzględna plus znak.
-        znak = _JEDEN if roznica >= _ZERO else -_JEDEN
-        for okres, kwota in rv_korekty.korekty_art91_ust7a(
-            wartosc_poczatkowa=wartosc,
-            vat=abs(roznica),
-            rok_oddania=dane.rok_oddania,
-            lata=lata,
-            rok_zmiany=rok,
-        ).items():
-            wynik[okres] = wynik.get(okres, _ZERO) + znak * kwota
+    male = [
+        pozycja
+        for pozycja in pozycje
+        if _wartosc_poczatkowa(conn, zakup, do_roku=int(pozycja[0]["data_zmiany"][:4])) <= prog_korygowania
+    ]
+    duze = [pozycja for pozycja in pozycje if not any(pozycja is m for m in male)]
+    odmowy: dict[str, NieprawidloweDaneError] = {}
+    wynik: dict[str, Decimal] = {}
+    if male:
+        if dane.miesiac_oddania is None:
+            # Bez miesiąca oddania nie ma K_44 w żadnym okresie: każdy miesiąc zmiany to odmowa tego miesiąca.
+            for zmiana, _, _ in male:
+                odmowy.setdefault(
+                    str(zmiana["data_zmiany"])[:7],
+                    NieprawidloweDaneError(
+                        f"Faktura zakupu #{faktura_zakupu_id} nie ma miesiąca oddania, a korekta do 15 000 zł od niego "
+                        "zależy. Program nie zgaduje: podaj miesiąc przy kolejnej zmianie.",
+                        kod="korekty.brak_danych_srodka",
+                    ),
+                )
+        else:
+            # Zmiana przed miesiącem oddania nie wchodzi w 12-miesięczne okno art. 91 ust. 7c, które liczy się od oddania.
+            # Program jej nie liczy: jej okres dostaje odmowę do ręcznego rozliczenia, a kwota nie wchodzi do wyniku.
+            oddanie = f"{dane.rok_oddania}-{dane.miesiac_oddania:02d}"
+            for zmiana, _, _ in male:
+                if str(zmiana["data_zmiany"])[:7] < oddanie:
+                    odmowy.setdefault(
+                        str(zmiana["data_zmiany"])[:7],
+                        NieprawidloweDaneError(
+                            f"Zmiana z {zmiana['data_zmiany']} jest przed oddaniem środka do użytkowania ({oddanie}). Korekta do "
+                            "15 000 zł liczy się od miesiąca oddania (art. 91 ust. 7c), a program tej zmiany nie liczy: rozlicz ją "
+                            "ręcznie w okresie zmiany. Okres tej zmiany nie wchodzi do JPK.",
+                            kod="korekty.zmiana_przed_oddaniem",
+                        ),
+                    )
+            for okres, kwota in _korekty_do_15000(conn, zakup, male, dane.rok_oddania, dane.miesiac_oddania).items():
+                if okres not in odmowy:
+                    wynik[okres] = wynik.get(okres, _ZERO) + kwota
+    if duze:
+        lata = _lata_korekty(dane)
+        # Z ewidencji oddanie to przyjęcie, które `oddanie-popraw` odmawia tak samo, więc polecenia nie ma.
+        wskazowka = (
+            "" if _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id) is not None
+            else "Jeśli oddanie jest błędne, popraw je `korekty-vat oddanie-popraw` (oddanie nie późniejsze niż zmiana). "
+        )
+        for pozycja in duze:
+            zmiana = pozycja[0]
+            rok = int(zmiana["data_zmiany"][:4])
+            if rok < dane.rok_oddania:
+                odmowy.setdefault(
+                    str(zmiana["data_zmiany"])[:7],
+                    NieprawidloweDaneError(
+                        f"Zmiana z {zmiana['data_zmiany']} jest przed oddaniem środka do użytkowania ({dane.rok_oddania}). "
+                        "Okres korekty z art. 91 ust. 2 liczy się od roku oddania, a korekta przed nim nie jest "
+                        f"liczona przez program: rozlicz ją ręcznie w okresie zmiany. {wskazowka}Okres tej zmiany nie wchodzi do JPK.",
+                        kod="korekty.zmiana_przed_oddaniem",
+                    ),
+                )
+                continue
+            for okres, kwota in _raty_zmiany_powyzej_progu(conn, zakup, pozycja, dane.rok_oddania, lata).items():
+                wynik[okres] = wynik.get(okres, _ZERO) + kwota
     return _kwoty_dla_okresu(
         {okres: kwota for okres, kwota in wynik.items() if kwota != _ZERO}, odmowy, okres_jpk
     )
+
+
+def _raty_zmiany_powyzej_progu(
+    conn: sqlite3.Connection,
+    zakup: sqlite3.Row,
+    pozycja: tuple[sqlite3.Row, Decimal, Decimal],
+    rok_oddania: int,
+    lata: int,
+) -> dict[str, Decimal]:
+    """Raty K_44 jednej zmiany powyżej progu (art. 91 ust. 3 i 7a). Klucz `RRRR-01` dostaje rozłożoną kwotę z VAT
+    z korektami do roku poprzedniego, nie wcześniej niż rok zmiany (W1). Przykład z testu: VAT 4 600 zł, zmiana w 2027
+    na pełne, korekta w 2029 zmniejsza VAT do 3 450 zł. Raty: 2028-01 = 2029-01 = 4 600 / 5 = 920,00 zł,
+    2030-01 = 2031-01 = 3 450 / 5 = 690,00 zł. Wartość do progu liczy się z korektami do roku zmiany (W2)."""
+    zmiana, udzial, nowy = pozycja
+    rok_zmiany = int(zmiana["data_zmiany"][:4])
+    wartosc = _wartosc_poczatkowa(conn, zakup, do_roku=rok_zmiany)
+    wynik: dict[str, Decimal] = {}
+    # Klucze `RRRR-01` z `korekty_art91_ust7a` idą od roku zmiany do końca okresu, czyli od roku zmiany + 1 do roku końca.
+    for rok_raty in range(rok_zmiany + 1, rok_oddania + lata + 1):
+        klucz = f"{rok_raty:04d}-01"
+        vat = _vat_zakupu_pln(conn, zakup, do_roku=max(rok_raty - 1, rok_zmiany))
+        roznica = _zaokr(vat * (nowy - udzial))
+        if roznica == _ZERO:
+            continue
+        kwota = rv_korekty.korekty_art91_ust7a(
+            wartosc_poczatkowa=wartosc,
+            vat=abs(roznica),
+            rok_oddania=rok_oddania,
+            lata=lata,
+            rok_zmiany=rok_zmiany,
+        ).get(klucz)
+        if kwota is None or kwota == _ZERO:
+            continue
+        # Korekta w dół (utrata prawa do odliczenia) to ta sama rata ze znakiem minus.
+        znak = _JEDEN if roznica >= _ZERO else -_JEDEN
+        wynik[klucz] = wynik.get(klucz, _ZERO) + znak * kwota
+    return wynik
 
 
 def _ostatni_okres_7c(conn: sqlite3.Connection, rok_oddania: int, miesiac_oddania: int) -> str:
@@ -2136,24 +2181,22 @@ def _ostatni_okres_7c(conn: sqlite3.Connection, rok_oddania: int, miesiac_oddani
 def _korekty_do_15000(
     conn: sqlite3.Connection,
     zakup: sqlite3.Row,
-    zmiany: list[sqlite3.Row],
+    pozycje: list[tuple[sqlite3.Row, Decimal, Decimal]],
     rok_oddania: int,
     miesiac_oddania: int,
 ) -> dict[str, Decimal]:
     """Korekta jednorazowa środka do 15 000 zł (art. 91 ust. 7b i 7c). Każda zmiana na czynności
     wyłącznie opodatkowane albo wyłącznie zwolnione lub niepodlegające daje różnicę VAT w deklaracji za
     okres zmiany, jeśli zaszła w terminie 12 miesięcy od końca okresu oddania. Po terminie zmiana
-    nie daje kwoty, ale zmienia stan, od którego liczy się następna."""
+    nie daje kwoty, ale zmienia stan, od którego liczy się następna. VAT bierze korekty z okresem rejestru do okresu
+    zmiany (N2): przykład z testu, VAT 2 300 zł, zmiana we wrześniu 2026, korekta -115 zł w listopadzie: 2 300,00 zł."""
     ostatni = _ostatni_okres_7c(conn, rok_oddania, miesiac_oddania)
-    udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     wynik: dict[str, Decimal] = {}
-    for zmiana in zmiany:
-        nowy = _udzial_prawa(zmiana["prawo_do_odliczenia"], zmiana["proporcja_odliczenia"])
+    for zmiana, udzial, nowy in pozycje:
         okres = _okres_rozliczeniowy(conn, date.fromisoformat(str(zmiana["data_zmiany"])[:10]))
         if okres <= ostatni:
-            vat = _vat_zakupu_pln(conn, zakup, do_roku=int(okres[:4]))
+            vat = _vat_zakupu_pln(conn, zakup, do_okresu=okres)
             wynik[okres] = wynik.get(okres, _ZERO) + _zaokr(vat * (nowy - udzial))
-        udzial = nowy
     return {okres: kwota for okres, kwota in wynik.items() if kwota != _ZERO}
 
 
@@ -3572,7 +3615,7 @@ def _korekta_srodka_w_roku(
         # Zmiana przeznaczenia nie zna kwoty K_44 tego środka, więc pozycja idzie w każdym roku okresu korekty, w którym
         # różnica jest niezerowa albo nieznana. Mały środek (do progu 15 000 zł, ust. 7c) ma jeden rok, duży okres z rodzaju
         # środka, a bez rodzaju najdłuższy (ust. 2).
-        maly = _wartosc_poczatkowa(conn, zakup) <= rejestr_regul.wartosc(
+        maly = _wartosc_poczatkowa(conn, zakup, do_roku=rok - 1) <= rejestr_regul.wartosc(
             rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date(rok_y, 1, 1)
         )
         okres_pozycji = 1 if maly else _okres_do_pozycji(dane)
@@ -4006,7 +4049,7 @@ def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: li
                 strona="zakup",
                 faktura_id=faktura_id,
                 dowod=_dowod(conn, "zakup", faktura_id),
-                kwota=rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1],
+                kwota=_vat_faktury_pln(conn, faktura_id, do_roku=int(okres[:4])),
                 powod=powod,
             )
         )
@@ -4080,7 +4123,7 @@ def _zbycia_srodkow_w_okresie(conn: sqlite3.Connection, okres: str, wyjasnienia:
                 strona="zakup",
                 faktura_id=faktura_id,
                 dowod=_dowod(conn, "zakup", faktura_id),
-                kwota=rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1],
+                kwota=_vat_faktury_pln(conn, faktura_id, do_roku=int(okres[:4])),
                 powod=_POWOD_ZBYCIA_W_OKRESIE_KOREKTY,
             )
         )
