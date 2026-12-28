@@ -2119,21 +2119,27 @@ def test_nkup_w_zamknietym_okresie_odmawia_zdaniem_programu(spolka_z_lista):
     assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
 
 
-def test_usuniecie_wplaty_przy_zlozonym_cit8_i_otwartym_okresie_ujmuje_nkup_i_mowi_o_korekcie_cit8(spolka_z_lista):
-    """PP2: nkup 1769,70 zdjęty wpłatą z 10.01.2027. Za 2026 złożono CIT-8, a okres 2026 jest otwarty. Usunięcie
-    wpłaty po terminie ujmuje nkup z powrotem (ta sama kwota i okres), a zdanie mówi, że potrzebna jest korekta CIT-8."""
+def test_usuniecie_wplaty_przy_zlozonym_cit8_nie_ujmuje_nkup_i_mowi_o_korekcie_cit8(spolka_z_lista):
+    """PP2: nkup 1769,70 zdjęty wpłatą z 10.01.2027. Za 2026 złożono CIT-8, więc ewidencja różnic jest zamknięta
+    złożonym CIT-8 (nie pieczęcią okresu, który jest otwarty). Usunięcie wpłaty po terminie nie ujmuje nkup z powrotem:
+    w bazie nie ma ani różnicy, ani wiersza `nkup_dra`, a zdanie mówi o korekcie CIT-8 poza programem. Sama wpłata znika.
+    Na starej regule (granica pieczęć) nkup wchodził; wtedy ta asercja na zdanie i brak różnicy pada."""
     cfg, conn = spolka_z_lista
     _ujmij_nkup_2026_12(cfg, conn)
     wynik = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst=_SKLADKI_IX_02)
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-31", okres="2026")
+    roznice_przed = _roznice_nkup(conn)
 
     zdanie = uslugi_podatki.usun_wplate(
         cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=_DZIS_PO_TERMINIE_SPOLKI
     )
 
-    assert zdanie is not None and "korekta CIT-8 za 2026 poza programem" in zdanie
-    assert _roznice_nkup(conn) == 1
-    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
+    assert zdanie is not None
+    assert zdanie.startswith("Nkup za DRA 2026-12 nie został ujęty: Za 2026 rok złożono CIT-8")
+    assert "Korektę CIT-8 złóż poza programem." in zdanie
+    assert _roznice_nkup(conn) == roznice_przed  # nic nie dopisano do ewidencji różnic
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+    assert conn.execute("SELECT COUNT(*) FROM wplata WHERE id = ?", (wynik.wplata_id,)).fetchone()[0] == 0
 
 
 def test_wplata_w_terminie_przy_zlozonym_cit8_bez_naleznych_mowi_o_korekcie_nie_o_recznym_usunieciu(
