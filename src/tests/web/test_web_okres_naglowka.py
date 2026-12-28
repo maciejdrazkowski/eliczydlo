@@ -301,3 +301,12 @@ def test_zakladki_lat_importu_historii_niosa_miesiac_naglowka(zegar_14_grudnia, 
     assert adresy, "na imporcie nie ma zakładek lat"
     gubiace = [a for a in adresy if "okres=2026-03" not in a]
     assert not gubiace, gubiace
+
+
+def test_remanenty_wybor_roku_idzie_za_rokiem_okresu_nie_zegara(zegar_10_stycznia, klient, csrf_sesji):
+    """10.01.2027, nagłówek grudzień 2026: lata do wyboru na remanentach kończą się na 2026, nie na roku zegara.
+    Bez poprawki lista miała 2027, więc wybór roku wyglądał jak rok bieżący."""
+    odpowiedz = klient.get("/remanenty?okres=2026-12")
+    assert odpowiedz.status_code == 200
+    assert "rok=2026" in odpowiedz.text
+    assert "rok=2027" not in odpowiedz.text
