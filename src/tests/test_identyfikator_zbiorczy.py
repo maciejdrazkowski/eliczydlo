@@ -427,11 +427,23 @@ def _generuj(conn, ids: list[int], handler):
         return zbiorcze.generuj(CFG, conn, faktury_zakupu_ids=ids, http=http)
 
 
-def _api_generowania(zadane: list[dict], zapytania: list[str], *, odpowiedz: httpx.Response | None = None):
-    """Odgrywa `POST /collective-identifiers`: zapisuje ciało żądania i zwraca nowy identyfikator."""
+def _api_generowania(
+    zadane: list[dict],
+    zapytania: list[str],
+    *,
+    odpowiedz: httpx.Response | None = None,
+    odczyt: httpx.Response | None = None,
+):
+    """Odgrywa KSeF przy generowaniu. `GET /collective-identifiers/ksef/{nr}` zwraca pustą listę (KSeF jeszcze nic
+    nie zna), a `POST /collective-identifiers` zapisuje ciało żądania i zwraca nowy identyfikator. `odpowiedz`
+    zastępuje tylko odpowiedź na POST, `odczyt` tylko odpowiedź na GET."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         zapytania.append(f"{request.method} {request.url.path}")
+        if request.method == "GET":
+            if odczyt is not None:
+                return odczyt
+            return httpx.Response(200, json={"collectiveIdentifiers": []})
         if odpowiedz is not None:
             return odpowiedz
         zadane.extend(json.loads(request.content)["invoices"])
@@ -586,6 +598,39 @@ def test_po_przerwaniu_generowania_drugie_przejmuje_identyfikator_z_ksef(conn, b
         (INNY_IDENTYFIKATOR,),
     ).fetchall()
     assert [w[0] for w in czlonkowie] == sorted(numery)
+
+
+def test_404_odczytu_przed_generowaniem_nie_blokuje_wyslania(conn, bez_logowania):
+    """KSeF odpowiada 404 na odczyt identyfikatorów dla faktury, której jeszcze żaden identyfikator nie obejmuje.
+    To nie jest błąd generowania: program idzie dalej i wysyła zestaw, a identyfikator zapisuje się z członkami.
+    Przed poprawką 404 z odczytu rzucał `KsefError` i nie dochodziło do POST, więc asercja o zapisanym identyfikatorze padała."""
+    numery = _trzy_faktury(conn)
+    zadane: list[dict] = []
+    zapytania: list[str] = []
+    nieznana = httpx.Response(404, json={"status": 404, "title": "Nie znaleziono"})
+
+    wynik = _generuj(conn, _id_faktur(conn), _api_generowania(zadane, zapytania, odczyt=nieznana))
+
+    assert wynik.identyfikator == INNY_IDENTYFIKATOR
+    assert zapytania == ["GET /collective-identifiers/ksef/KSEF-1", "POST /collective-identifiers"]
+    assert [f["ksefNumber"] for f in zadane] == numery
+
+
+def test_odczyt_bez_jsonu_odmawia_zdaniem_przed_wyslaniem(conn, bez_logowania):
+    """Odpowiedź 200 bez treści JSON oznacza, że nie wiadomo, czy zestaw ma już identyfikator. Drugi POST mógłby
+    dać drugi identyfikator dla tych samych faktur, więc program odmawia po polsku, bez śladu stosu i bez POST.
+    Przed poprawką `json.JSONDecodeError` wylatywał z `generuj` i nie było kodu odmowy, więc asercja pada."""
+    _trzy_faktury(conn)
+    zapytania: list[str] = []
+    pusta = httpx.Response(200, content=b"")
+
+    with pytest.raises(KsefError) as blad:
+        _generuj(conn, _id_faktur(conn), _api_generowania([], zapytania, odczyt=pusta))
+
+    assert blad.value.kod == "ksef.zbiorcze_sprawdzenie"
+    assert "nic nie wysłano" in str(blad.value)
+    assert "POST /collective-identifiers" not in zapytania
+    assert conn.execute("SELECT COUNT(*) FROM ksef_identyfikator_zbiorczy").fetchone()[0] == 0
 
 
 def _zasiej_spoza_ksef(conn, numer: str, data: str = "2027-03-01") -> str:
