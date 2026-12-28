@@ -169,6 +169,15 @@ def wystaw(
     token = operacje.sprawdz_token(token_operacji)
     if rodzaj not in _RODZAJE:
         raise HTTPException(status_code=400, detail="Rodzaj: ZAL (zaliczka) albo ROZ (rozliczenie).")
+    # Lista zastępowanej zależy od rodzaju: wybór z listy drugiego rodzaju odmawia, zamiast po cichu wypaść ze zlecenia.
+    z_innej_listy = (zastepuje_roz if rodzaj == "ZAL" else zastepuje_zal).strip()
+    if z_innej_listy:
+        inna = "ROZ" if rodzaj == "ZAL" else "ZAL"
+        raise HTTPException(
+            status_code=400,
+            detail=f"Zastępowana faktura jest z listy {inna}, a dokument to {rodzaj}. "
+            f"Wybierz fakturę z listy {rodzaj} albo zmień rodzaj dokumentu.",
+        )
     with otworz(request, EKRAN) as kon:
         rok_wartosc = rok_z_napisu(rok, kon.rok_biezacy)
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)

@@ -935,6 +935,22 @@ def _sprawdz_zestaw_zaliczkowy(
             )
 
 
+def _sprawdz_zastepowana_seria(conn: sqlite3.Connection, rodzaj: str, zastepuje_fakture_id: int | None) -> None:
+    """ZAL i ROZ zastępują tylko fakturę własnego rodzaju. Odmowa przed kolejką i przed numerem, a nie dopiero
+    w workerze: po przyjęciu zlecenia wybór z innej listy byłby już wysłany do KSeF bez skutku."""
+    if zastepuje_fakture_id is None or rodzaj not in ("ZAL", "ROZ"):
+        return
+    wiersz = conn.execute(
+        "SELECT seria, numer FROM faktura_sprzedazy WHERE id = ?", (zastepuje_fakture_id,)
+    ).fetchone()
+    if wiersz is not None and wiersz[0] != rodzaj:
+        raise FakturyError(
+            f"Faktura {wiersz[1]} jest serii {wiersz[0]}, a wystawiasz dokument {rodzaj}. "
+            f"Wybierz fakturę z listy {rodzaj} albo zmień rodzaj dokumentu.",
+            kod="faktury.zastepcza_innej_serii",
+        )
+
+
 def _odmow_9a_w_spolce(cfg: Konfiguracja, potwierdzono_9a: bool) -> None:
     """Art. 9a nie dotyczy ksiąg rachunkowych: potwierdzenie z formularza odmawia przed numerem, tak samo
     w oknie, na stronie i w CLI."""
@@ -1012,6 +1028,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     if rodzaj == "ZAL" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         konta, schemat_wplaty = uslugi_ksiegi_dokumenty.konta_i_schemat_wplaty_zaliczki(forma)
     _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
+    _sprawdz_zastepowana_seria(conn, rodzaj, zastepuje_fakture_id)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
     _odmow_9a_w_spolce(cfg, potwierdzono_9a)
@@ -1243,6 +1260,7 @@ def sprawdz_zaliczke_z_formularza(
     _sprawdz_zestaw_zaliczkowy(
         przygotowana.rodzaj, przygotowana.termin, przygotowana.zaliczka, przygotowana.zaliczki_ids
     )
+    _sprawdz_zastepowana_seria(conn, przygotowana.rodzaj, zastepuje_fakture_id)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(
         conn, przygotowana.rodzaj, przygotowana.zaliczka, przygotowana.zaliczki_ids, przygotowana.zbuduj_dane
     )

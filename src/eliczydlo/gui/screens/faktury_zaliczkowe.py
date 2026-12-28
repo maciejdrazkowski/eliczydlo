@@ -164,9 +164,14 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
         formularz.addRow("Forma zapłaty zaliczki (ZAL w spółce)", self._forma_zaplaty)
-        formularz.addRow("Zastępuje odrzuconą fakturę zaliczkową (ZAL)", self._zastepuje_zal)
-        formularz.addRow("Zastępuje odrzuconą fakturę rozliczeniową (ROZ)", self._zastepuje_roz)
+        # Widoczna jest tylko lista zgodna z rodzajem dokumentu; etykiety są osobnymi widżetami, żeby schować je razem.
+        self._etykieta_zal = QLabel("Zastępuje odrzuconą fakturę zaliczkową (ZAL)")
+        self._etykieta_roz = QLabel("Zastępuje odrzuconą fakturę rozliczeniową (ROZ)")
+        formularz.addRow(self._etykieta_zal, self._zastepuje_zal)
+        formularz.addRow(self._etykieta_roz, self._zastepuje_roz)
         formularz.addRow("", self._potwierdzam_zmiane_daty)
+        self._rodzaj.currentIndexChanged.connect(lambda _indeks: self._pokaz_wlasciwa_liste())
+        self._pokaz_wlasciwa_liste()
         formularz.addRow("Data otrzymania zapłaty (wymagana dla ZAL)", self._data_otrzymania)
         formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
         formularz.addRow(napis_zawijany("Termin płatności (ROZ; przy art. 19a ust. 5 pkt 4 wymagany też w JDG)"), self._termin)
@@ -287,8 +292,28 @@ class EkranFakturyZaliczkowej(QWidget):
         wybrane = combo.currentData()
         return None if wybrane is None else int(wybrane)
 
+    def _pokaz_wlasciwa_liste(self) -> None:
+        """Lista zastępowanej faktury pasuje do rodzaju dokumentu: lista drugiego rodzaju jest ukryta, a jej wybór
+        zatrzymuje wysyłkę (patrz `_wystaw`), zamiast zniknąć po cichu."""
+        zal = self._rodzaj.currentData() == "ZAL"
+        self._etykieta_zal.setVisible(zal)
+        self._zastepuje_zal.setVisible(zal)
+        self._etykieta_roz.setVisible(not zal)
+        self._zastepuje_roz.setVisible(not zal)
+
     def _wystaw(self) -> None:
         rodzaj = self._rodzaj.currentData()
+        # Wybór z ukrytej listy drugiego rodzaju to odmowa przed zleceniem, a nie cicho pominięta zastępowana faktura.
+        z_innej_listy = self._zastepuje_roz if rodzaj == "ZAL" else self._zastepuje_zal
+        if z_innej_listy.currentData() is not None:
+            inna = "ROZ" if rodzaj == "ZAL" else "ZAL"
+            QMessageBox.warning(
+                self,
+                "Zastępowana faktura",
+                f"Zastępowana faktura jest z listy {inna}, a dokument to {rodzaj}. "
+                f"Wybierz fakturę z listy {rodzaj} albo zmień rodzaj dokumentu.",
+            )
+            return
         pozycje = [
             {
                 "nazwa": self._pozycja_nazwa.text(),
