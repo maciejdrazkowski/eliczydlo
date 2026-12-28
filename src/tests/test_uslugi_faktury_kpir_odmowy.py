@@ -1227,8 +1227,8 @@ def test_cli_rozliczenie_ryczaltowca_drukuje_ostrzezenie_ewidencji(tmp_path, mon
     from eliczydlo.uslugi import faktury as uslugi_faktury
 
     ostrzezenie = (
-        "Podatnik na ryczałcie: przychód tej faktury nie idzie do KPiR. Wpisz go w ewidencji przychodów "
-        "ryczałtu: `ryczalt przychod dodaj` (dowód: numer faktury; punkt art. 12 podajesz sam)."
+        "Podatnik na ryczałcie: przychód tej faktury nie idzie do KPiR. Wpisz go na ekranie Ryczałt, "
+        "a z wiersza poleceń `ryczalt przychod dodaj` (dowód: numer faktury; punkt art. 12 podajesz sam)."
     )
     wynik = _wynik_zaliczki_po_wysylce(
         sciezka_pdf=Path("ROZ-2026-1.pdf"),
