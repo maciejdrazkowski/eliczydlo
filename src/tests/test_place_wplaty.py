@@ -75,6 +75,7 @@ from tests.conftest import (
 )
 from tests.test_zus_kedu_platnika import (
     PESEL_ZARZAD,
+    PESEL_ZLECENIUSZ,
     _anna_zatwierdzona,
     _lista,
     _stopa,
@@ -2358,11 +2359,17 @@ def test_usuniecie_roboczej_listy_odblokowuje_kol15_i_mowi_o_tym(jdg_bez_zatwier
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_a, umowa_id=umowa_id, brutto_tekst="6000.00", godziny_tekst=None
     )
+    # Lista B to inna osoba (zlecenie) z tą samą wypłatą w 2026-12: reguła odmawia zatwierdzenia dwóch roboczych
+    # list tej samej osoby (test_place_zasilek_dwie_listy), więc tu sprawdza się tylko odblokowanie kol. 15.
+    umowa_zlecenia = _umowa(
+        cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+        kod_tytulu="041100", kup="procent20", naleznosc_umowy_tekst="3000,00",
+    )
     lista_b = uslugi_place.utworz_liste_plac(
         cfg, conn, kontekst=kontekst, miesiac_tekst="2026-12", data_wyplaty_tekst="2026-12-28", numer_tekst="12/2026"
     )
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_b, umowa_id=umowa_id, brutto_tekst="6000.00", godziny_tekst=None
+        cfg, conn, kontekst=kontekst, lista_id=lista_b, umowa_id=umowa_zlecenia, brutto_tekst="3000.00", godziny_tekst=None
     )
     _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="5000,00")
 
@@ -2406,12 +2413,15 @@ def test_usuniecie_domykajacej_wplaty_zdejmuje_oba_odwrocenia_nkup(spolka):
 
 
 def test_nkup_miesiac_bez_skladek_platnika_nie_blokuje_reszty_dra(spolka, monkeypatch):
-    """Spółka, DRA 2027-01 z dwiema listami: pracownica 6000,00 za 2026-11 (wypłata 05.01.2027) i członek zarządu z
-    powołania 2000,00 za 2026-12 (wypłata 08.01.2027). Składki płatnika pracownicy 1228,80 zł (ręcznie: E 9,76 % = 585,60,
-    R 6,5 % = 390,00, W 1,67 % = 100,20, FP+FS 2,45 % = 147,00, FGŚ 0,1 % = 6,00). Członek zarządu bez zlecenia płaci tylko
-    zdrowotną, więc składki płatnika jego listy wynoszą 0 zł (ta sama reguła, co 1769,70 w `spolka_z_lista`).
-    Nkup ujmuje się 16.02.2027 wyłącznie za 2026-11: jedna różnica 122880 gr z datą 30.11.2026. Przed poprawką grupa
-    2026-12 z kwotą 0 trafiała do zapisu, a zapis odmawiał kwoty 0 i cofał całą transakcję."""
+    """Spółka, DRA 2027-01 z dwiema listami, każda osoba na jednej liście w miesiącu. Pracownica 6000,00 za 2026-11
+    (wypłata 05.01.2027). Członek zarządu z powołania 2000,00 za 2026-12 (wypłata 08.01.2027); umowa zarządu zaczyna się
+    01.12.2026, więc nie obejmuje 2026-11. Składki płatnika pracownicy 1228,80 zł (ręcznie: E 9,76 % × 6000 = 585,60,
+    R 6,5 % × 6000 = 390,00, W 1,67 % × 6000 = 100,20, FP+FS 2,45 % × 6000 = 147,00, FGŚ 0,1 % × 6000 = 6,00; suma
+    585,60 + 390,00 + 100,20 + 147,00 + 6,00 = 1228,80). Członek zarządu bez zlecenia płaci tylko zdrowotną, więc składki
+    płatnika jego listy wynoszą 0 zł (ta sama reguła, co 1769,70 w `spolka_z_lista`). Miesiąc 2026-12 ma więc składki
+    płatnika 0 zł, a nkup go nie obejmuje.
+    Nkup ujmuje się 16.02.2027 wyłącznie za 2026-11: jedna różnica 122880 gr (1228,80 zł) z datą 30.11.2026. Przed
+    poprawką grupa 2026-12 z kwotą 0 trafiała do zapisu, a zapis odmawiał kwoty 0 i cofał całą transakcję."""
     cfg, conn = spolka
     kontekst = kontekst_testowy("lista płac")
     _stopa(cfg, conn, kontekst)
@@ -2420,6 +2430,7 @@ def test_nkup_miesiac_bez_skladek_platnika_nie_blokuje_reszty_dra(spolka, monkey
     zarzad = _umowa(
         cfg, conn, kontekst, imie="Piotr", nazwisko="Zarzad", pesel=PESEL_ZARZAD, rodzaj="powolanie",
         zarzad_inny_platnik=False, kod_tytulu="225000", naleznosc_nieokreslona=True,
+        obowiazuje_od_tekst="2026-12-01",
     )
     _lista_jednej_osoby(cfg, conn, pracownica, miesiac="2026-11", wyplata="2027-01-05", numer="11/2026")
     _lista_jednej_osoby(
