@@ -202,6 +202,7 @@ from eliczydlo.gui.dialogi_srodki_trwale import (  # noqa: E402
     ZaksiegujOdpisDialog,
 )
 from eliczydlo.gui import styl  # noqa: E402
+from eliczydlo.gui.aplikacja import wczytaj_czcionki  # noqa: E402
 from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny  # noqa: E402
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog  # noqa: E402
 from eliczydlo.gui.okno_glowne import OknoGlowne  # noqa: E402
@@ -286,6 +287,7 @@ QLocale.setDefault(QLocale(QLocale.Language.Polish, QLocale.Country.Poland))
 # selektor, brak przemalowania po zmianie właściwości, kolor nieczytelny
 # na tle) nie miała jak się na zrzucie pokazać, bo na zrzucie żadnego
 # arkusza nie było.
+wczytaj_czcionki()
 app.setStyleSheet(styl.arkusz())
 
 cfg = core_config.wczytaj()

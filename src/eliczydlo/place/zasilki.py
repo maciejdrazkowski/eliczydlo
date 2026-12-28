@@ -588,14 +588,12 @@ def kwota_macierzynskiego(
     return _grosz(kwota)
 
 
-def kwota_wyrownania_macierzynskiego(podstawa: Decimal, dni: int, *, na_dzien: date) -> Decimal:
-    """Jednorazowe wyrównanie do 100 % za urlop macierzyński (art. 31 ust. 4): różnica między 100 % a 81,5 % za te same
-    dni. Płaci się je osobno, po pierwszym roku życia dziecka, i nie wchodzi do kwoty miesięcznej."""
-    roznica = (
-        rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, na_dzien)
-        - rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_ART_30A, na_dzien)
-    )
-    return kwota_zasilku(podstawa, dni, roznica, na_dzien=na_dzien)
+def kwota_wyrownania_macierzynskiego(podstawa: Decimal, dni: int, pobrana: Decimal, *, na_dzien: date) -> Decimal:
+    """Jednorazowe wyrównanie do 100 % za urlop macierzyński (art. 31 ust. 4): 100 % podstawy za te same dni minus kwota
+    faktycznie pobrana za te dni (81,5 % z podwyższeniem z art. 31 ust. 3a). Nie może być ujemne: nadpłaty nie ma czego
+    wyrównywać. Płaci się je osobno, po pierwszym roku życia dziecka, i nie wchodzi do kwoty miesięcznej."""
+    stopa_100 = rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, na_dzien)
+    return max(kwota_zasilku(podstawa, dni, stopa_100, na_dzien=na_dzien) - pobrana, Decimal("0"))
 
 
 def koniec_pierwszego_roku_zycia(data_porodu: date) -> date:

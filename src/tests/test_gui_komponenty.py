@@ -749,10 +749,9 @@ def test_tabela_dostaje_wysokosc_wiersza_z_tokenow_i_nie_pozwala_edytowac(qtbot)
 def test_naglowek_ekranu_bierze_stopien_z_tokenow_a_nie_z_h2(qtbot):
     """Tytul ekranu ma role, nie znaczniki HTML.
 
-    Wcześniej kazdy z 32 ekranow budowal tytul jako
-    `QLabel("<h2>...</h2>")`, wiec jego stopien pisma bral sie z regul Qt
-    dla HTML, a nie z `ROZMIAR_TYTUL`. Zmiana tokenu nie ruszala tytulow
-    ani o piksel — byly jedynym napisem w programie poza systemem stylu.
+    Tytul nie moze byc `QLabel("<h2>...</h2>")`: stopien pisma takiego
+    tekstu bierze sie z regul Qt dla HTML, a nie z `ROZMIAR_TYTULU_EKRANU`,
+    wiec zmiana tokenu nie ruszylaby tytulu.
 
     MUTACJA: usun `setProperty("rola", ...)` z `naglowek_ekranu` — test
     spada, bo arkusz nie ma sie o co zaczepic.
