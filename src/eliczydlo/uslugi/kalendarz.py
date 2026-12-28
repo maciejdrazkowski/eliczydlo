@@ -119,7 +119,7 @@ def _terminy_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) 
     """Terminy podmiotu widziane z dnia `dzien`: zestaw Skrzynki i Pulpitu oraz terminy z zapisów
     (VAT-UE za poprzedni miesiąc, VIU-DO, raty), które Skrzynka pokazuje jako pozycje."""
     return [
-        *uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzien),
+        *uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzien, po_terminie=False),
         *uslugi_skrzynka.terminy_zapisow(conn, dzien),
     ]
 
