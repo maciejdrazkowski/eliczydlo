@@ -19,11 +19,13 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import osoba
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_jpk_v7m import _zapisz_config
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -274,3 +276,38 @@ def test_usuniecie_za_miesiac_z_przyjetym_jpk_przypomina_o_korekcie(spolka) -> N
 
     assert komunikat == f"Usunięto raport RO/2026/0001. Ślad zostaje w dzienniku zdarzeń. {_KOREKTA}"
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 0
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    """JDG na KPiR: raport RO zaksięgowany w KPiR trafia do księgi, a storno wskazuje ten wpis."""
+    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    yield cfg, conn
+    conn.close()
+
+
+def test_storno_raportu_zaksiegowanego_w_kpir_podaje_lp_wpisu_i_polecenie(jdg) -> None:
+    cfg, conn = jdg
+    wynik = uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg, conn, kontekst=_kontekst(), data_raportu=_DATA, brutto="1230,00", stawka="23"
+    )
+    assert wynik.dowod == "RO/2026/0001"
+    # Przychód netto 1000,00 zł zaksięgowany pod numerem raportu, w miesiącu raportu.
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn, rok=2026, miesiac=_OKRES, data_zdarzenia=date(2026, 12, 10), kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111", nazwa_kontrahenta="Sklep", opis="Sprzedaż z kasy",
+        kwota_netto=Decimal("1000.00"), nip_pracodawcow=[], nr_dowodu="RO/2026/0001",
+    )
+    lp = conn.execute("SELECT lp FROM kpir_wpis WHERE kol4_nr_dowodu = ?", ("RO/2026/0001",)).fetchone()[0]
+
+    komunikat = uslugi_rejestr_vat.storno_raportu_kasy(
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-15"
+    )
+
+    assert f"Lp {lp}" in komunikat
+    assert "Storno raportu kasy RO/2026/0001" in komunikat
+    assert "kpir zaksieguj przychod" in komunikat
