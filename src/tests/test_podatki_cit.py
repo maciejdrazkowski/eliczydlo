@@ -1241,9 +1241,11 @@ def test_usuniecie_odmawia_gdy_zawiadomienie_zaw_rd_ma_ten_sam_poczatek(tmp_path
     jest związany z tym zawiadomieniem, więc odmowa `podatki.cit_profil_zaw_rd`, kartoteka zostaje."""
     conn = _polaczenie_kartoteki(tmp_path)
     _kartoteka(conn, od=date(2026, 1, 1), status="ryczalt")
+    # Stawka nie jest już w zawiadomieniu (migracja 0254 przenosi ją do estonski_status_roku), więc wpis to sam
+    # okres i data złożenia. Odmowa czyta tylko okres_od.
     conn.execute(
-        "INSERT INTO estonski_zawiadomienie (okres_od, data_zlozenia, status_stawki) "
-        "VALUES ('2026-01-01', '2026-01-20', 'rozpoczynajacy')"
+        "INSERT INTO estonski_zawiadomienie (okres_od, data_zlozenia) "
+        "VALUES ('2026-01-01', '2026-01-20')"
     )
     conn.commit()
 
