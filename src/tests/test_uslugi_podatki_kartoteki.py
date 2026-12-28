@@ -678,10 +678,23 @@ def test_zmiana_skladki_recznej_za_rozliczony_miesiac_zapisuje_korekte_w_dzienni
     osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
     )
+    # Ręczna kwota ma sens tylko za miesiąc, którego program nie liczy: Mały ZUS Plus od połowy miesiąca
+    # (kod właściciela 05 90 00, ulga maly_zus_plus, podstawa MZP na rok). Pełny ZUS 05 10 00 program liczy sam
+    # i odrzuca ręczną kwotę, więc tu nie pasuje.
     uslugi_podatki.zapisz_okres_ubezpieczenia(
-        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba, kod_tytulu="05 11 00",
-        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None,
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba, kod_tytulu="05 90 00",
+        obowiazuje_od_tekst="2026-07-13", obowiazuje_do_tekst=None,
         zakres_skladek=("emerytalne", "zdrowotne"), podstawa_zdrowotnej="dochod",
+    )
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    uslugi_podatki.zapisz_ulge_skladkowa(
+        cfg, conn, kontekst=kontekst, okres_ubezpieczenia_id=okres_id, rodzaj="maly_zus_plus",
+        obowiazuje_od_tekst="2026-07-13", obowiazuje_do_tekst=None,
+        podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych", byly_pracodawca=None,
+    )
+    uslugi_podatki.zapisz_podstawe_mzp(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba, rok=2026,
+        kwota_tekst="2465,76", potwierdzam_korekte_dra=False,
     )
     pierwszy = uslugi_podatki.zapisz_skladke_reczna(
         cfg, conn, kontekst=kontekst, miesiac="2026-07", kwota_tekst="1234,56",

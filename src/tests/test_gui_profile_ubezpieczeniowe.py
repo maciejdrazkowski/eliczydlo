@@ -1594,6 +1594,9 @@ def test_przycisk_usun_okres_zapisuje_usuniecie_po_potwierdzeniu_korekty(qtbot, 
         wynik=QDialog.DialogCode.Accepted, potwierdzam_korekte_dra=False,
     )
     ekran._usun_okres()
+    # Odmowa bez potwierdzenia musi dojść do okna, zanim pójdzie drugie zlecenie. Okno odświeża kopię po
+    # odmowie, więc drugie zlecenie przypięte przed tym odświeżeniem serwer odrzuca jako „kopia nieaktualna”.
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     assert _wiersze_bazy(sciezka_bazy, "SELECT id FROM okres_ubezpieczenia") == [(okres,)]
 
     _monkeypatch_dialog(
