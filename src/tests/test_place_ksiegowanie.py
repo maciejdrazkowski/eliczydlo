@@ -51,6 +51,7 @@ from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.place import lista as place_lista
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -1029,3 +1030,36 @@ def test_jdg_zaksiegowanie_listy_odswieza_eksport_kpir(jdg):
 
     plik = cfg.sciezka("eksport") / "kpir-2026.csv"
     assert "Lista płac nr 11/2026" in plik.read_bytes().decode("utf-8")
+
+
+def test_spolka_zaksiegowanie_listy_odswieza_dziennik_po_zapisie(spolka):
+    """Lista za 2026-11 z pracownikiem 6000,00 zł, zatwierdzona i zaksięgowana w spółce (dekret Wn = Ma na koniec
+    miesiąca należności). Zaksięgowanie odświeża dziennik `dziennik-2026-01-01_2026-12-31.csv` w `eksport`, a opis
+    dekretu („Lista płac nr 11/2026”) trafia do pliku. Przed poprawką po zaksięgowaniu eksport nie powstawał."""
+    cfg, conn = spolka
+    _stopa(cfg, conn)
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=False)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(pracownik, "6000.00")], data_wyplaty="2026-12-10")
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    plik = cfg.sciezka("eksport") / "dziennik-2026-01-01_2026-12-31.csv"
+    assert "Lista płac nr 11/2026" in plik.read_bytes().decode("utf-8")
+
+
+def test_wycofany_blok_nie_zostawia_eksportu_listy_plac(jdg):
+    """Zaksięgowanie listy w zewnętrznym bloku transakcji, który potem się wycofuje. Eksport idzie dopiero po commicie
+    zewnętrznym, więc po wycofaniu plik `kpir-2026.csv` nie powstaje. Uwaga: ten test chroni przed wariantem, w którym
+    eksport idzie wprost w bloku. Na starym kodzie (bez eksportu) też przechodzi, bo pliku nie ma wcale."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=False)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "6000.00")], data_wyplaty="2026-12-10")
+
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            _zaksieguj(cfg, conn, lista_id)
+            raise RuntimeError("wycofanie zewnętrznego bloku")
+
+    assert not (cfg.sciezka("eksport") / "kpir-2026.csv").exists()

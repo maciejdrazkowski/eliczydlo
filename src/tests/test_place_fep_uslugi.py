@@ -509,6 +509,29 @@ def test_zakonczenie_w_miesiacu_listy_wymienia_ja_do_sprawdzenia(tmp_path, conn,
     assert "trzeba sprawdzić" in wynik.uwagi[0]
 
 
+def test_dwie_umowy_o_prace_jednej_osoby_wymieniaja_miesiac_zakonczenia(tmp_path, conn, kontekst):
+    # Dwie umowy o pracę tej samej osoby: A do 15.06.2026, B od 16.06.2026. Znacznik FEP od 1.06.2026, zakończony
+    # 15.06.2026. Lista za czerwiec ze składką 120,00 zł (8000 × 1,5 %) na umowie A. Umowa B trwa w czerwcu po 15.06,
+    # więc składka za czerwiec nie jest objęta FEP w całości: uwaga za 2026-06. Oczekiwane: jedna uwaga z 2026-06.
+    # Stary kod patrzył tylko na umowę z argumentu, której koniec (15.06) wypadał równo z dniem zakończenia, i zwracał pustą listę.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_a = _umowa(cfg, conn, kontekst, obowiazuje_do_tekst="2026-06-15")
+    _umowa(cfg, conn, kontekst, obowiazuje_od_tekst="2026-06-16")
+    uslugi_place.ustaw_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_a, od_dnia_tekst="2026-06-01", podstawa="pod ziemią"
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-06", [(umowa_a, "8000.00")])
+
+    wynik = uslugi_place.zakoncz_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_a, do_dnia_tekst="2026-06-15"
+    )
+
+    assert len(wynik.uwagi) == 1
+    assert "2026-06" in wynik.uwagi[0]
+    assert "trzeba sprawdzić" in wynik.uwagi[0]
+
+
 def test_zakonczenie_z_ostatnim_dniem_miesiaca_bez_uwagi_za_ten_miesiac(tmp_path, conn, kontekst):
     # Znacznik od 1.09.2026, lista za wrzesień zatwierdzona ze składką 120,00 zł. Znacznik kończy się 30.09.2026,
     # czyli ostatnim dniem umowy w tym miesiącu: wrzesień zostaje w całości objęty FEP i nie ma czego korygować.

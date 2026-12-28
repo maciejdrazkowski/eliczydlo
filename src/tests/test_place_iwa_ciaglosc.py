@@ -44,6 +44,7 @@ def test_bez_potwierdzenia_termin_iwa_zostaje_ze_sprawdz(tmp_path, conn, konteks
 
     assert [t.data for t in iwa] == [date(2028, 1, 31)]
     assert "Sprawdź, czy płatnik był zgłoszony w ZUS nieprzerwanie" in iwa[0].opis
+    assert "potwierdź to po 31.12.2027" in iwa[0].opis
 
 
 def test_potwierdzenie_zdejmuje_sprawdz_i_nie_rusza_terminu(tmp_path, conn, kontekst):
@@ -80,6 +81,7 @@ def test_rok_trwajacy_odmawia_bez_wiersza(tmp_path, conn, kontekst):
             cfg, conn, kontekst=kontekst, rok_tekst="2027", dzisiaj=date(2027, 6, 1)
         )
     assert blad.value.kod == "place.iwa"
+    assert "po 31.12.2027" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM iwa_ciaglosc_zgloszenia").fetchone()[0] == 0
 
 
