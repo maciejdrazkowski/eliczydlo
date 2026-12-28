@@ -50,8 +50,9 @@ def test_licznik_kwartalny_liczy_kwartaly_a_nie_miesiace():
 
 
 def test_licznik_kwartalny_sasiednie_kwartaly_sie_licza():
-    # Lipiec (III kwartał) i październik (IV kwartał) to dwa przylegające kwartały bez złożenia.
-    stan = _stan(("JPK_V7K", "2026-07"), ("JPK_V7K", "2026-10"))
+    # Deklaracje za III i IV kwartał (wrzesień i grudzień) bez złożenia to dwa przylegające kwartały. Ewidencja
+    # za październik nie jest deklaracją, ale należy do IV kwartału, więc trafienie za październik liczy ten sam ciąg.
+    stan = _stan(("JPK_V7K", "2026-09"), ("JPK_V7K", "2026-12"))
 
     assert _licznik(stan, _trafienie("JPK_V7K:2026-10", "2026-10")).liczba == 2
 

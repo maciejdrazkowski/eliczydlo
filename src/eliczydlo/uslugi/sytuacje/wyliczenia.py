@@ -68,7 +68,7 @@ def odsetki(
     if "mnoznik" in parametry:
         mnoznik = rejestr_regul.wartosc(parametry["mnoznik"], dzisiaj)
     if trafienie.powod_odsetek:
-        return _nieznane(trafienie.powod_odsetek)
+        return Wynik(None, None, None, trafienie.powod_odsetek, dopisek=NIE_WIADOMO)
     zaleglosc = trafienie.zaleglosc
     if zaleglosc is not None:
         if zaleglosc.odsetki_odmowa:
@@ -104,7 +104,7 @@ def suma(
     for nazwa in parametry["skladniki"].split(","):
         skladnik = wczesniej[nazwa]
         if skladnik.kwota is None:
-            return _nieznane(skladnik.powod)
+            return Wynik(None, None, None, skladnik.powod, dopisek=skladnik.dopisek)
         razem += skladnik.kwota
     return Wynik(razem, None, None, "")
 
@@ -206,10 +206,14 @@ def napis(wynik: Wynik, *, z_powodem: bool = False) -> str:
         return wynik.dzien.strftime("%d.%m.%Y")
     if wynik.liczba is not None:
         return f"{wynik.dopisek} {wynik.liczba}".strip()
+    if wynik.dopisek:
+        return wynik.dopisek
     if z_powodem and wynik.powod:
         return f"kwoty program nie zna. {wynik.powod}"
     return "kwoty program nie zna"
 
+
+NIE_WIADOMO = "nie wiadomo"
 
 _SYMBOL = re.compile(r"\{(\w+)\}")
 

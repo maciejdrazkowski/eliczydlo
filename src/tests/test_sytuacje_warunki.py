@@ -58,7 +58,7 @@ def test_pytania_pomijaja_odpowiedziane_i_nie_wiem_i_sa_najwyzej_trzy():
     karta = ks.karta("B01")
     wyniki = _wyniki(karta, _fakty(**{"urzad_pisal": "nie_wiem"}))
 
-    pytania = sw.pytania_do_zadania(karta, wyniki, {"urzad_pisal": "nie_wiem"})
+    pytania = sw.pytania_do_zadania(karta, wyniki, {"urzad_pisal": "nie_wiem"}, frozenset())
 
     assert len(pytania) <= 3
     assert all(pytanie.fakt != "urzad_pisal" for pytanie in pytania)

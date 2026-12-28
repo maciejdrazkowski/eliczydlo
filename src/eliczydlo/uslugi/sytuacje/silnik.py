@@ -276,6 +276,10 @@ def wykryj(
             zglos(wpis.kod, powod[1])
 
     wyjatki: list[tuple[str, str]] = []
+    try:
+        jpk_nie = _jpk_nie_sprawdzono(stan)
+    except Exception:  # noqa: BLE001 — te same zaleglosci czyta wykrywacz B01, który zgłasza ten wyjątek w `wyjatki`
+        jpk_nie = ()
     trafienia: list[sy_wykrywacze.Trafienie] = []
     for kod in sy_wykrywacze.WYKRYWACZE:
         try:
@@ -311,7 +315,7 @@ def wykryj(
         wiersze=wiersze,
         na_miesiac=na_miesiac,
         pozostalo=len(wiersze) - len(na_miesiac),
-        nie_sprawdzono=tuple(list(powody.items()) + list(_jpk_nie_sprawdzono(stan)) + wyjatki),
+        nie_sprawdzono=tuple(list(powody.items()) + list(jpk_nie) + wyjatki),
         schowane=schowane,
     )
 
