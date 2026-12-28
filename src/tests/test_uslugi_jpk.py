@@ -1737,6 +1737,8 @@ def test_korekta_v7k_w_czasie_kontroli_odmawia_przed_proba(tmp_path, conn, konte
     _przypnij_zegar(monkeypatch)
     cfg = _cfg(tmp_path)
     _profil_v7k(conn, czestotliwosc="kwartalna")
+    # Za wrzesień 2026 program nie ma deklaracji, więc P_39 za grudzień wpisuje się ręcznie, jak w sąsiednich testach V7K.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst)
     with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PIERWOTNE</UPO>"))) as client:
         uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-12", srodowisko="prod", client=client, kontekst=kontekst)
