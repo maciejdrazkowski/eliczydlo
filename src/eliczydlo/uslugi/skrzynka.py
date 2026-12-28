@@ -3354,7 +3354,7 @@ def _brak_konca_dzialalnosci(cfg: Konfiguracja, conn: sqlite3.Connection) -> _Br
             tytul="Koniec działalności: config i wpis przekształcenia nie zgadzają się",
             zdanie=str(blad),
             cel_nawigacji="Podatki i deklaracje",
-            naprawa="python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD",
+            naprawa="python -m eliczydlo przeksztalcenie korekta --data RRRR-MM-DD --potwierdz \"KORYGUJ WPIS PRZEKSZTAŁCENIA\"",
         )
     return None
 
