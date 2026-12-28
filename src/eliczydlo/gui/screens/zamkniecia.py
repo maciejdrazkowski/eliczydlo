@@ -1133,8 +1133,10 @@ class EkranZamkniecia(QWidget):
 
     def _pokaz_miesiace(self, miesiace: list[str]) -> None:
         self._ustaw_zajety(False)
-        # Miesiąc z nagłówka wygrywa z poprzednią pozycją listy: nagłówek pokazuje ten miesiąc.
-        biezacy = self._okres_miesiaca if self._okres_miesiaca in miesiace else self._selektor_miesiaca.currentText()
+        # Wybór z listy zostaje po odświeżeniu (np. po zamknięciu wybranego miesiąca). Zmiana miesiąca
+        # nagłówka czyści listę w `ustaw_okres`, więc wtedy wygrywa nagłówek.
+        wybrany = self._selektor_miesiaca.currentText()
+        biezacy = wybrany if wybrany in miesiace else self._okres_miesiaca
         self._selektor_miesiaca.blockSignals(True)
         self._selektor_miesiaca.clear()
         self._selektor_miesiaca.addItems(miesiace)
