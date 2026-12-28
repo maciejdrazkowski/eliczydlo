@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
+import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -585,6 +587,17 @@ def pobierz_nastepne(conn: sqlite3.Connection, *, kontekst: Kontekst) -> Zadanie
         return _po_id(conn, int(wiersz[0]))
 
 
+#: Zapis wyniku ponawia się, gdy inne połączenie chwilowo trzyma blokadę bazy (kopia, dopytanie, drugi
+#: worker). Po ostatniej próbie błąd idzie dalej jak dotąd, a wynik zostaje w `w_toku`.
+_PROBY_ZAPISU_WYNIKU = 60
+_ODSTEP_ZAPISU_WYNIKU_S = 1.0
+
+
+def _baza_zajeta(blad: sqlite3.OperationalError) -> bool:
+    komunikat = str(blad).lower()
+    return "locked" in komunikat or "busy" in komunikat
+
+
 def zakoncz(
     conn: sqlite3.Connection,
     zadanie_id: int,
@@ -595,12 +608,40 @@ def zakoncz(
 ) -> Zadanie:
     """Zapisuje wynik zadania `w_toku`: `zakonczone` z `wynik` albo `blad`
     z opisem. Zadanie w innym stanie to odmowa: zakończenie dwa razy
-    nadpisałoby pierwszy, prawdziwy wynik."""
+    nadpisałoby pierwszy, prawdziwy wynik.
+
+    Zapis ponawia się przy zajętej bazie (`_PROBY_ZAPISU_WYNIKU`). Robi to usługa, a nie adapter, bo worker
+    nie importuje `sqlite3`."""
     if (wynik is None) == (blad is None):
         raise KolejkaError("Podaj dokładnie jedno: wynik albo opis błędu.", kod="kolejka.wynik_albo_blad")
     nowy_stan = "zakonczone" if blad is None else "blad"
     tresc = wynik if blad is None else {"blad": blad}
     assert tresc is not None
+    proba = 1
+    while True:
+        try:
+            return _zapisz_zakonczenie(conn, zadanie_id, nowy_stan=nowy_stan, tresc=tresc, kontekst=kontekst)
+        except sqlite3.OperationalError as blad_bazy:
+            if not _baza_zajeta(blad_bazy) or proba >= _PROBY_ZAPISU_WYNIKU:
+                raise
+            print(
+                f"Zapis wyniku zadania nr {zadanie_id}: baza zajęta (próba {proba} z {_PROBY_ZAPISU_WYNIKU}), "
+                f"ponawiam za {_ODSTEP_ZAPISU_WYNIKU_S:g} s: {blad_bazy}",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(_ODSTEP_ZAPISU_WYNIKU_S)
+            proba += 1
+
+
+def _zapisz_zakonczenie(
+    conn: sqlite3.Connection,
+    zadanie_id: int,
+    *,
+    nowy_stan: str,
+    tresc: dict[str, Any],
+    kontekst: Kontekst,
+) -> Zadanie:
     with operacja(conn, kontekst), transakcja(conn):
         biezace = _po_id(conn, zadanie_id)
         if biezace.stan != "w_toku":
@@ -615,7 +656,7 @@ def zakoncz(
         )
         dziennik.zapisz(
             conn,
-            "kolejka_zakonczono" if blad is None else "kolejka_blad",
+            "kolejka_zakonczono" if nowy_stan == "zakonczone" else "kolejka_blad",
             _ENCJA,
             dane_przed={"stan": "w_toku"},
             dane_po={"stan": nowy_stan, "rodzaj": biezace.rodzaj, "wynik": tresc},

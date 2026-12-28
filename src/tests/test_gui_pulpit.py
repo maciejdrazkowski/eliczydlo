@@ -714,6 +714,72 @@ def test_naglowek_luk_nazywa_ksiege_tego_podmiotu(
     assert ekran._naglowek_bez_wpisow.text() == oczekiwany_naglowek
 
 
+def test_naglowek_luk_ryczaltu_nazywa_ewidencje(qtbot):
+    """Ryczałt nie prowadzi KPiR, więc luki to miesiące bez przychodu w ewidencji przychodów, pod tym samym
+    nagłówkiem co w CLI. Przed poprawką okno pisało „Miesiące bez wpisów”, bo gałąź zależała tylko od rodzaju księgi."""
+    from eliczydlo.kpir.stan import StanKsiegi
+    from eliczydlo.uslugi.pulpit import DanePulpitu
+    from eliczydlo.uslugi.zaleglosci import Zaleglosci
+
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+    ekran.pokaz_dane(
+        DanePulpitu(
+            rok=2027,
+            stan=StanKsiegi(rok=2027, remanent_istnieje=False, miesiace=()),
+            terminy=(),
+            miesiace_bez_wpisow=("2027-02",),
+            blokady=(),
+            automat_pobierania=None,
+            rodzaj_ksiegi="kpir",
+            zaleglosci=Zaleglosci(na_dzien=date(2027, 2, 15), pozycje=(), nie_sprawdzono=()),
+            ryczalt=True,
+        )
+    )
+
+    assert ekran._naglowek_bez_wpisow.text() == "Miesiące bez przychodu w ewidencji"
+    assert ekran._lista_luki.count() == 1
+    assert ekran._lista_luki.item(0).text() == "2027-02"
+
+
+@pytest.mark.parametrize(
+    ("miesiace_bez", "z_przychodem", "wszystkie", "podpis"),
+    [
+        (("2027-02",), 2, 3, "1 mies. bez przychodu w ewidencji."),
+        ((), 3, 3, "Każdy miesiąc do dziś ma przychód w ewidencji."),
+    ],
+)
+def test_kafelek_miesiecy_ryczaltu_liczy_z_ewidencji(qtbot, miesiace_bez, z_przychodem, wszystkie, podpis):
+    """Ryczałtowiec: kafelek liczy z ewidencji przychodów (`miesiace_z_dekretami`, `miesiace_w_zakresie`), a nie z pustego
+    stanu KPiR. Styczeń i marzec z przychodem przy dzisiejszym 15.03.2027 dają „2 z 3” i jeden miesiąc bez przychodu.
+    Przed poprawką kafelek liczył z KPiR: „0 z 1”, a przy trzech miesiącach z przychodem „0 z 0”."""
+    from eliczydlo.kpir.stan import StanKsiegi
+    from eliczydlo.uslugi.pulpit import DanePulpitu
+    from eliczydlo.uslugi.zaleglosci import Zaleglosci
+
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+    ekran.pokaz_dane(
+        DanePulpitu(
+            rok=2027,
+            stan=StanKsiegi(rok=2027, remanent_istnieje=False, miesiace=()),
+            terminy=(),
+            miesiace_bez_wpisow=miesiace_bez,
+            blokady=(),
+            automat_pobierania=None,
+            rodzaj_ksiegi="kpir",
+            zaleglosci=Zaleglosci(na_dzien=date(2027, 3, 15), pozycje=(), nie_sprawdzono=()),
+            ryczalt=True,
+            miesiace_w_zakresie=wszystkie,
+            miesiace_z_dekretami=z_przychodem,
+        )
+    )
+
+    kafelek = ekran._kafelki["miesiace"]
+    assert kafelek._wartosc.text() == f"{z_przychodem} z {wszystkie}"
+    assert kafelek._podpis.text() == podpis
+
+
 def test_pulpit_pokazuje_zaleglosci_i_okresy_nieustalone(qtbot):
     """Okres, którego program nie umiał rozstrzygnąć
     (`Zaleglosci.nie_sprawdzono`), jest w oknie jak zaległość — cisza
