@@ -23,6 +23,7 @@ import pytest
 from eliczydlo.bledy import FakturyError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import stawki
@@ -1576,3 +1577,31 @@ def test_korekta_typu_2_liczy_sie_w_dniu_wystawienia_korekty_nie_sprzedazy(conn,
     assert isinstance(wynik, zwolnienie_vat.LicznikZwolnienia)
     assert wynik.utrata is not None
     assert (wynik.utrata.przekroczenie.numer, wynik.utrata.przekroczenie.data) == ("FV/2026/2", date(2026, 11, 5))
+
+
+def test_wpis_kpir_bez_faktury_wlicza_sie_do_limitu_zwolnienia(conn, tmp_path: Path):
+    """Ręcznie: 90 000,00 zł zw z faktury (FV/2026/1, 10.03) i 180 000,00 zł przychodu zaksięgowanego w KPiR bez
+    faktury (15.06). Suma roku 270 000,00 zł > limit 240 000,00 zł: przekroczenie w dniu 15.06, bo dopiero wtedy
+    suma narastająco przechodzi limit (90 000 + 180 000). Bez wpisów KPiR suma byłaby 90 000,00 zł i nic by nie
+    przekraczała."""
+    _profil_zwolniony(conn)
+    _zw_113(conn, numer="FV/2026/1", data="2026-03-10", netto="90000.00")
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=ROK,
+        miesiac="2026-06",
+        data_zdarzenia=date(2026, 6, 15),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta=NIP_TESTOWY,
+        nazwa_kontrahenta="Klient bez faktury",
+        opis="Sprzedaż bez faktury",
+        kwota_netto=Decimal("180000.00"),
+        nip_pracodawcow=[],
+    )
+
+    dane = zwolnienie_vat._rok(_cfg(tmp_path), conn, ROK)
+
+    assert dane.suma == Decimal("270000.00")
+    assert dane.bez_faktury == Decimal("180000.00")
+    assert dane.przekroczenie is not None
+    assert dane.przekroczenie.data == date(2026, 6, 15)
