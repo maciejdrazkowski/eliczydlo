@@ -12,6 +12,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -49,6 +50,23 @@ def conn(tmp_path):
     polaczenie.close()
 
 
+def _katalog_bazy(conn) -> Path:
+    return Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+
+
+def _xml_zakupu(conn, numer: str) -> str:
+    """Fikcyjny plik FA(3) zakupu obok bazy testowej. P_18A = 2 (zwykły przelew), więc zapłata nie pyta o MPP,
+    a kwoty w złotych idą z kursu faktury. Brak pliku przy zapłacie to osobny przypadek, nie domyślny."""
+    sciezka = _katalog_bazy(conn) / f"{numer.replace('/', '-')}.xml"
+    sciezka.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">'
+        "<Fa><Adnotacje><P_18A>2</P_18A></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
 def _faktura_w_walucie(conn, numer: str, waluta: str, brutto: str, kurs_nbp: str | None) -> int:
     """Faktura zakupu z KSeF w `waluta` (brutto = netto, VAT zero) z kursem NBP z faktury albo bez kursu. Data
     wykonania jest w bazie, jak przy każdej fakturze pobranej dziś: bez niej kurs VAT wymagałby pliku XML."""
@@ -59,9 +77,9 @@ def _faktura_w_walucie(conn, numer: str, waluta: str, brutto: str, kurs_nbp: str
              data_wystawienia, data_wykonania, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
              waluta, netto, vat, brutto, kurs_nbp, sciezka_xml, hash_sha256_ksef, status_walidacji_xsd)
         VALUES (?, ?, ?, 'Dostawca sp. z o.o.', '1122003017', '2026-12-01', '2026-12-01', '2026-08-20T10:00:00Z',
-                '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z', ?, ?, '0.00', ?, ?, 'x.xml', 'hash', 'ok')
+                '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z', ?, ?, '0.00', ?, ?, ?, 'hash', 'ok')
         """,
-        (f"KSEF-{numer}", numer, _NIP_DOSTAWCY, waluta, brutto, brutto, kurs_nbp),
+        (f"KSEF-{numer}", numer, _NIP_DOSTAWCY, waluta, brutto, brutto, kurs_nbp, _xml_zakupu(conn, numer)),
     )
     conn.commit()
     return int(kursor.lastrowid)
@@ -132,10 +150,13 @@ def test_zaplata_czesciowa_z_rachunku_eur_zostawia_3000_eur(conn):
 
 
 def _faktura_eur_bez_daty_wykonania(conn, numer: str) -> int:
-    """Faktura w EUR z zapisanym kursem NBP, bez daty wykonania i bez pliku XML (`x.xml` nie istnieje). Kurs VAT, a z nim
-    kwota w złotych, da się odczytać tylko z tego pliku, więc brakuje go, a nie kursu."""
+    """Faktura w EUR z zapisanym kursem NBP, bez daty wykonania i bez pliku XML (ścieżka wskazuje plik, którego nie ma).
+    Kurs VAT, a z nim kwota w złotych, da się odczytać tylko z tego pliku, więc brakuje go, a nie kursu."""
     faktura = _faktura_w_walucie(conn, numer, "EUR", "1000.00", "4.3000")
-    conn.execute("UPDATE faktura_zakupu SET data_wykonania = NULL WHERE id = ?", (faktura,))
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_wykonania = NULL, sciezka_xml = ? WHERE id = ?",
+        (str(_katalog_bazy(conn) / "brak-pliku.xml"), faktura),
+    )
     conn.commit()
     return faktura
 
