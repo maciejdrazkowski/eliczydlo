@@ -148,6 +148,11 @@ def _kwota_zlozonej_korekty(
         return None
 
 
+def _dwie_wysylki_programu(zlozenia: list[tuple[str, str, str | None]]) -> bool:
+    """Czy w grupie są co najmniej dwa różne znaczniki `zlozono` wysyłek programu (`zrodlo_wiersza == 'jpk'`)."""
+    return len({zlozono for zlozono, zrodlo_wiersza, _ in zlozenia if zrodlo_wiersza == "jpk"}) >= 2
+
+
 def _kwoty_z_dnia(
     conn: sqlite3.Connection,
     tabela: str,
@@ -270,7 +275,8 @@ def _pozycje_rodzaju(conn: sqlite3.Connection, rodzaj: str, warunek: str, tabela
         pierwotna = date.fromisoformat(zlozenia[0][0][:10])
         korekta_zlozono, _, _ = zlozenia[-1]
         korekta = date.fromisoformat(korekta_zlozono[:10])
-        if korekta <= pierwotna:
+        # Dwie wysyłki programu z tego samego dnia to korekta z godziną: porównanie samych dat by ją zgubiło.
+        if korekta < pierwotna or (korekta == pierwotna and not _dwie_wysylki_programu(zlozenia)):
             continue
         if not _OKRES_MIESIECZNY.fullmatch(okres):
             wynik.append(_nieznany_okres(rodzaj, okres, pierwotna, korekta))
