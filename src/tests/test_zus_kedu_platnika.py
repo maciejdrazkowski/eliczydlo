@@ -715,8 +715,11 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
     assert wynik.ix02 == Decimal("4876.67")  # IX.02
     # To samo, co dwie osobne deklaracje policzone ręcznie: właściciel 2359,30 i Anna 2517,37.
     assert wynik.ix02 == Decimal("2359.30") + Decimal("2517.37")
-    # Składka zdrowotna właściciela ma własną pozycję i wpłatę, więc kwota z DRA jest o nią mniejsza.
-    assert wynik.do_zaplaty == wynik.ix02 - Decimal("432.54")
+    # Składka zdrowotna (432,54) i składki społeczne właściciela (1788,29 + FP/FS 138,47 = 1926,76) mają własne pozycje
+    # i wpłaty. Z DRA płaci się resztę: 4876,67 − 432,54 − 1926,76 = 2517,37, czyli składki Anny (1898,40 + 465,97 + 153,00).
+    assert wynik.zdrowotna_wlasciciela == Decimal("432.54")
+    assert wynik.skladki_spoleczne_wlasciciela == Decimal("1926.76")
+    assert wynik.do_zaplaty == Decimal("2517.37")
 
     xml = etree.fromstring(wynik.xml)
     # II płatnika JDG to osoba fizyczna (PESEL, nazwisko, imię, data urodzenia) i nazwa skrócona z configu w p6:
@@ -1052,7 +1055,8 @@ def test_jdg_z_umowa_w_miesiacu_po_potwierdzeniu_braku_wyplat_dra_z_blokiem_wlas
     # (`_dodaj_osoby_bez_wyplaty`, bez III.C): III.01 = 2, a sumy nie zmieniają się. Ręcznie: właściciel 05 10,
     # podstawa 5652,00: E 1103,27 + R 452,16 + chorobowe 138,47 + wypadkowe 94,39 = IV.37 1788,29; zdrowotna
     # 9 % x 4806,00 = 432,54 (VI.07); FP+FS 2,45 % = 138,47 (VII.03, FGSP płaci płatnik tylko za pracownika: 0,00).
-    # IX.02 = 1788,29 + 432,54 + 138,47 = 2359,30; do zapłaty bez zdrowotnej (osobna wpłata) = 2359,30 - 432,54 = 1926,76.
+    # IX.02 = 1788,29 + 432,54 + 138,47 = 2359,30. Zdrowotna 432,54 i składki społeczne właściciela 1926,76 (1788,29 + FP/FS
+    # 138,47) mają własne wpłaty, więc z DRA nic nie zostaje: 2359,30 - 432,54 - 1926,76 = 0,00 (Anna z zerowym blokiem nie ma składek).
     _profil_liniowy(conn)
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
@@ -1068,7 +1072,8 @@ def test_jdg_z_umowa_w_miesiacu_po_potwierdzeniu_braku_wyplat_dra_z_blokiem_wlas
     assert wynik.zdrowotna == Decimal("432.54")  # VI.07
     assert wynik.fp_fs_fgsp == Decimal("138.47")  # VII.03
     assert wynik.ix02 == Decimal("2359.30")  # IX.02
-    assert wynik.do_zaplaty == Decimal("1926.76")
+    assert wynik.skladki_spoleczne_wlasciciela == Decimal("1926.76")
+    assert wynik.do_zaplaty == Decimal("0.00")
 
     xml = etree.fromstring(wynik.xml)
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "2"
