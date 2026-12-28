@@ -476,6 +476,10 @@ class EkranFakturySprzedazy(QWidget):
             ]
             if powody:
                 QMessageBox.warning(self, "Księgowanie nie jest kompletne", "\n\n".join(powody))
+            # Księgowanie jest kompletne, ale JPK za ten okres trzeba skorygować: osobne okno, nie ostrzeżenie o braku.
+            korekta_ewidencji = getattr(wynik, "korekta_jpk", None)
+            if korekta_ewidencji:
+                QMessageBox.information(self, "Korekta ewidencji VAT", korekta_ewidencji)
         if id_polecenia == _POL_KURS:
             self._pokaz_wynik_kursu(wynik)
             self.odswiez()

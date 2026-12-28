@@ -2084,6 +2084,9 @@ def _opis_dokonczenia(wynik: Any) -> str:
     if odmowa:
         tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst
     # Pełny zapis po zatwierdzeniu: błąd eksportu albo PDF-u musi być widoczny, bo inaczej wygląda jak sukces.
+    korekta_ewidencji = getattr(wynik, "korekta_jpk", None)
+    if korekta_ewidencji:
+        tekst += f" Korekta ewidencji VAT: {korekta_ewidencji}"
     niedokonczone = getattr(wynik, "nie_dokonczono", None)
     if niedokonczone:
         tekst += f" UWAGA — NIE wszystko dokończone: {niedokonczone}"

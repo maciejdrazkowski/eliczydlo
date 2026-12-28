@@ -629,6 +629,9 @@ class WynikDokonczenia:
     #: Zdanie, gdy eksport audytowy po zatwierdzonym zapisie nie przeszedł (`nie_dokonczono_po_wysylce`);
     #: `None`, gdy eksport się udał. PDF-u dotyczy `wizualizacja.powod_odmowy`.
     nie_dokonczono: str | None = None
+    #: Zdanie, gdy wiersz rejestru VAT zasilono w okresie, którego JPK jest już złożony albo wysłany bez wyniku.
+    #: `None`, gdy okres jest otwarty albo rejestru VAT nie zasilano.
+    korekta_jpk: str | None = None
 
 
 def _data_wystawienia_z_xml(conn: sqlite3.Connection, faktura_id: int) -> date | None:
@@ -911,6 +914,7 @@ def dokoncz_ksiegowanie(
         kpir_wpis_id: int | None = None
         rejestr_vat_id: int | None = None
         odmowa_kpir: str | None = None
+        korekta_jpk: str | None = None
 
         with transakcja(conn):
             dziennik.zapisz_probe(
@@ -989,6 +993,12 @@ def dokoncz_ksiegowanie(
                     _zapisz_odmowe_kpir(conn, "faktura_dokonczenie_ksiegowania", faktura.faktura_id, odmowa_kpir)
 
             if faktura.brak_rejestru_vat:
+                okres_vat = rv_model.okres_sprzedazy(conn, faktura.faktura_id)
+                if rv_model.okres_zamkniety_jpk(conn, okres_vat):
+                    korekta_jpk = (
+                        f"JPK za {okres_vat} jest złożony albo wysłany bez znanego wyniku, trzeba wysłać "
+                        "korektę ewidencji (art. 109 ust. 3e ustawy o VAT)."
+                    )
                 rv_model.zapisz_gtu_i_tp(conn, faktura.faktura_id, gtu_rejestru, tp_rejestru)
                 rejestr_vat_id = rv_model.zasilanie_sprzedaz(
                     conn, faktura.faktura_id, gtu=gtu_rejestru, tp=tp_rejestru
@@ -1037,6 +1047,7 @@ def dokoncz_ksiegowanie(
             wizualizacja=wizualizacja,
             odmowa_kpir=odmowa_kpir,
             nie_dokonczono=nie_dokonczono,
+            korekta_jpk=korekta_jpk,
         )
 
 

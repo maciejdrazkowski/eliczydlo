@@ -8862,6 +8862,8 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
             print(f"  dekret:                id={wynik.dekret_id}")
         if wynik.rejestr_vat_id is not None:
             print(f"  rejestr VAT sprzedaży: id={wynik.rejestr_vat_id}")
+        if wynik.korekta_jpk is not None:
+            print(f"  KOREKTA EWIDENCJI: {wynik.korekta_jpk}")
         _wypisz_wizualizacje(wynik.wizualizacja)
         if wynik.nie_dokonczono is not None:
             print(f"  NIE DOKOŃCZONO: {wynik.nie_dokonczono}")
@@ -8881,6 +8883,8 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
         print(f"  wpis w KPiR:          id={wynik.kpir_wpis_id}")
     if wynik.rejestr_vat_id is not None:
         print(f"  rejestr VAT sprzedaży: id={wynik.rejestr_vat_id}")
+    if wynik.korekta_jpk is not None:
+        print(f"  KOREKTA EWIDENCJI: {wynik.korekta_jpk}")
     _wypisz_wizualizacje(wynik.wizualizacja)
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")

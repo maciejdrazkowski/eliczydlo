@@ -769,6 +769,9 @@ class WynikDokonczeniaDekretacji:
     wizualizacja: uslugi_faktury.OdswiezenieWizualizacji = uslugi_faktury.OdswiezenieWizualizacji()
     #: Zdanie, gdy eksport po zatwierdzonym dekrecie nie przeszedł (`uslugi.faktury.nie_dokonczono_po_wysylce`).
     nie_dokonczono: str | None = None
+    #: Zdanie, gdy wiersz rejestru VAT zasilono w okresie, którego JPK jest już złożony albo wysłany bez wyniku.
+    #: `None`, gdy okres jest otwarty albo rejestru VAT nie zasilano.
+    korekta_jpk: str | None = None
 
 
 def dokoncz_dekretacje(
@@ -825,6 +828,7 @@ def dokoncz_dekretacje(
 
         dekret_id: int | None = None
         rejestr_vat_id: int | None = None
+        korekta_jpk: str | None = None
         with transakcja(conn):
             # Ślad próby i ślad skutku — komplet, jak w lustrze
             # `uslugi.faktury.dokoncz_ksiegowanie`. Do ta
@@ -861,6 +865,12 @@ def dokoncz_dekretacje(
                 )
                 dekret_id = wynik_dekretacji.dekret_id
             if faktura.brak_rejestru_vat:
+                okres_vat = rv_model.okres_sprzedazy(conn, faktura_id)
+                if rv_model.okres_zamkniety_jpk(conn, okres_vat):
+                    korekta_jpk = (
+                        f"JPK za {okres_vat} jest złożony albo wysłany bez znanego wyniku, trzeba wysłać "
+                        "korektę ewidencji (art. 109 ust. 3e ustawy o VAT)."
+                    )
                 rv_model.zapisz_gtu_i_tp(conn, faktura_id, gtu_rejestru, tp_rejestru)
                 rejestr_vat_id = rv_model.zasilanie_sprzedaz(
                     conn, faktura_id, gtu=gtu_rejestru, tp=tp_rejestru
@@ -911,6 +921,7 @@ def dokoncz_dekretacje(
         rejestr_vat_id=rejestr_vat_id,
         wizualizacja=wizualizacja,
         nie_dokonczono=nie_dokonczono,
+        korekta_jpk=korekta_jpk,
     )
 
 

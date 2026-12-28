@@ -2083,6 +2083,7 @@ def wznow_plan_faktury(
     )
     # Błąd PDF-u albo eksportu po zatwierdzeniu też jest niedokończonym księgowaniem: wznowienie go domyka.
     po_zatwierdzeniu = uslugi_faktury.faktura_do_domkniecia_po_zatwierdzeniu(cfg, conn, faktura_id) is not None
+    zdanie_korekty_jpk: str | None = None
     if po_zatwierdzeniu or any(f.faktura_id == faktura_id for f in nieukonczone):
         if ksiegi_handlowe:
             termin = (
@@ -2129,6 +2130,7 @@ def wznow_plan_faktury(
                 )
             # Dekret jest zatwierdzony: błąd eksportu po nim wraca w wyniku jak w torze KPiR, a nie jako wyjątek.
             zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik_dekretacji)
+            zdanie_korekty_jpk = wynik_dekretacji.korekta_jpk
             if zastrzezenie is not None:
                 return WynikWznowienia(
                     plan_id,
@@ -2145,6 +2147,7 @@ def wznow_plan_faktury(
                 cfg, conn, faktura_id, kontekst=kontekst
             )
             zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik_domkniecia)
+            zdanie_korekty_jpk = wynik_domkniecia.korekta_jpk
             if zastrzezenie is not None:
                 # Faktura JEST w KSeF, więc zapis niedokończony (odmowa KPiR albo błąd eksportu) nie cofa planu
                 # ani nie wysyła drugi raz. Plan zostaje `wystawiana`, a wynik niesie komendę, którą księgowanie
@@ -2184,6 +2187,8 @@ def wznow_plan_faktury(
             f"Faktura {numer} jest w KSeF (numer {nr_ksef}); księgi domknięte bez "
             "ponownej wysyłki."
         )
+    if zdanie_korekty_jpk is not None:
+        opis = f"{opis}\n{zdanie_korekty_jpk}"
     return WynikWznowienia(plan_id, "wystawiona", faktura_id, numer, opis)
 
 
