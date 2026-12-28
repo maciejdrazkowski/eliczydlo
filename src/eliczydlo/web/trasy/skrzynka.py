@@ -30,7 +30,7 @@ from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
-from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22
+from eliczydlo.place.zasilki import WARUNEK_ART_22
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import plik_po_operacji
