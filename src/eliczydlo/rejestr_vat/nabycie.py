@@ -1455,12 +1455,12 @@ LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id
 LEFT JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id AND d.wycofane_dnia IS NULL
 """
 
-#: Najwcześniejsza data aktywnego dowodu wywozu na łańcuch: korzeń i wszystkie jego korekty (typ 1 i 2, także korekty
-#: korekt). Dowód dotyczy towaru, nie kwoty, więc jeden dowód na łańcuch wystarcza.
+#: Aktywne dowody wywozu wszystkich faktur łańcuchów naraz. `_lancuchy` składa z nich najwcześniejszą datę każdego
+#: rodzaju na łańcuch: korzeń i wszystkie jego korekty (typ 1 i 2, także korekty korekt). Dowód dotyczy towaru, nie
+#: kwoty, więc jeden dowód na łańcuch wystarcza.
 _SQL_DOWODY_LANCUCHA = """
-SELECT rodzaj, MIN(data_otrzymania) FROM dowod_wdt_eksportu
+SELECT faktura_sprzedazy_id, rodzaj, data_otrzymania FROM dowod_wdt_eksportu
 WHERE wycofane_dnia IS NULL AND faktura_sprzedazy_id IN ({znaki})
-GROUP BY rodzaj
 """
 
 
@@ -1591,31 +1591,41 @@ def _lancuchy(conn: sqlite3.Connection) -> tuple[_Lancuch, ...]:
         )
     ]
     korzenie = sorted({_korzen_faktury(rodzice, fid) for fid in kandydaci})
+    czlonkowie_lancuchow = [(korzen_id, _potomkowie(dzieci, korzen_id)) for korzen_id in korzenie]
+    # Jedno zapytanie o wiersze i jedno o dowody dla wszystkich faktur wszystkich łańcuchów: liczba zapytań nie rośnie
+    # z liczbą łańcuchów. Łańcuchy składa się w pamięci.
+    wszyscy = sorted({fid for _, czlonkowie in czlonkowie_lancuchow for fid in czlonkowie})
+    if not wszyscy:
+        return ()
+    znaki = ", ".join("?" for _ in wszyscy)
+    wiersze_faktury: dict[int, list[sqlite3.Row]] = {}
+    for r in _zapytanie(conn, _SELECT_WYWOZU + f" WHERE w.faktura_sprzedazy_id IN ({znaki})", tuple(wszyscy)):
+        wiersze_faktury.setdefault(int(r["faktura_sprzedazy_id"]), []).append(r)
+    dowody_faktury: dict[int, list[tuple[str, date]]] = {}
+    for fid, rodzaj, data in _zapytanie_krotki(conn, _SQL_DOWODY_LANCUCHA.format(znaki=znaki), tuple(wszyscy)):
+        dowody_faktury.setdefault(int(fid), []).append((str(rodzaj), date.fromisoformat(str(data))))
     wynik: list[_Lancuch] = []
-    for korzen_id in korzenie:
-        czlonkowie = _potomkowie(dzieci, korzen_id)
+    for korzen_id, czlonkowie in czlonkowie_lancuchow:
         ogniwa = tuple(
             r
             for fid in czlonkowie
-            for r in _zapytanie(conn, _SELECT_WYWOZU + " WHERE w.faktura_sprzedazy_id = ?", (fid,))
+            for r in wiersze_faktury.get(fid, ())
             if r["k_21"] is not None or r["k_22"] is not None
         )
         if not ogniwa:
             continue
-        korzen_wiersze = _zapytanie(conn, _SELECT_WYWOZU + " WHERE w.faktura_sprzedazy_id = ?", (korzen_id,))
+        korzen_wiersze = wiersze_faktury.get(korzen_id, [])
         if not korzen_wiersze:
             raise NieprawidloweDaneError(
                 f"Korekta wskazuje fakturę id={korzen_id}, która nie ma wiersza w rejestrze VAT: nie wiadomo, za który "
                 "okres ująć dostawę WDT albo eksportu.",
                 kod="rejestr_vat.korekta_bez_korzenia",
             )
-        znaki = ", ".join("?" for _ in czlonkowie)
-        dowody = {
-            rodzaj: date.fromisoformat(data)
-            for rodzaj, data in _zapytanie_krotki(
-                conn, _SQL_DOWODY_LANCUCHA.format(znaki=znaki), czlonkowie
-            )
-        }
+        dowody: dict[str, date] = {}
+        for fid in czlonkowie:
+            for rodzaj, data in dowody_faktury.get(fid, ()):
+                if rodzaj not in dowody or data < dowody[rodzaj]:
+                    dowody[rodzaj] = data
         wynik.append(
             _Lancuch(
                 korzen=korzen_wiersze[0],
