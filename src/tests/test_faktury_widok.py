@@ -19,7 +19,7 @@ import pytest
 
 from eliczydlo.core import db
 from eliczydlo.faktury import numeracja
-from eliczydlo.faktury.widok import faktury_roku, szkic_do_wznowienia
+from eliczydlo.faktury.widok import faktura_po_id, faktury_roku, szkic_do_wznowienia
 from eliczydlo.oss.model import OssPozycja
 
 
@@ -73,6 +73,39 @@ def _zapisz_naglowek_i_pozycje(
         (faktura_id, brutto, brutto, brutto),
     )
     conn.commit()
+
+
+def test_faktura_po_id_rowna_sie_wierszowi_z_listy_roku(conn):
+    # Dwie faktury roku: szkic i wysłana. Wiersz po id ma być dokładnie tym wierszem, który zwraca lista roku.
+    # Nieistniejące id daje None, bez wyjątku.
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="20000.00",
+    )
+    wyslana = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        wyslana.id,
+        nabywca_nip="2222222222",
+        nabywca_nazwa="Firma Testowa",
+        nabywca_adres_l1="ul. Lipowa 2",
+        nabywca_adres_l2="00-003 Testowo",
+        brutto="1230.00",
+        status="wyslana",
+        nr_ksef="KSEF-TEST-1",
+    )
+
+    lista = {w.id: w for w in faktury_roku(conn, 2026)}
+    assert len(lista) == 2
+    for faktura_id, wiersz in lista.items():
+        assert faktura_po_id(conn, faktura_id) == wiersz
+    assert faktura_po_id(conn, 999999) is None
 
 
 def test_faktury_roku_pokazuje_szkic_jako_przerwana(conn):
