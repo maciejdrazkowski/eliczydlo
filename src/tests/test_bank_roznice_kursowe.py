@@ -1989,9 +1989,9 @@ def test_faktura_ksef_bez_vat_z_prawem_brak_liczy_roznice_z_netto(conn):
     """Faktura KSeF w euro bez VAT (0,00), wiersz rejestru z prawem `brak`. Nic nie dopłaca się do kosztu, więc
     różnica liczy się z samego netto: 180,00 x 4,2500 = 765,00 zł wobec kosztu NBP 775,80 zł, przychód 10,80 zł."""
     faktura_id = _faktura_zakupu_zagraniczna(conn)
+    rv_model.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
     conn.execute("UPDATE faktura_zakupu SET zrodlo = 'ksef' WHERE id = ?", (faktura_id,))
     conn.commit()
-    rv_model.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
     pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
 
     dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
