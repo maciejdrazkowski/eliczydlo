@@ -505,8 +505,8 @@ def _wiersz_v7k_z_kwotami(conn, okres: str, kwoty: dict[str, str]) -> None:
     )
 
 
-def _przyjety_kwartal_2027_06(conn, tmp_path, *, zmiana_p62: str) -> Konfiguracja:
-    """Q1 2027 przyjęty z P_62 = 230 (daje P_39 za Q2). Q2 przyjęty z kwotami przeliczenia, tylko P_62 zmienione.
+def _przyjety_kwartal_2027_06(conn, tmp_path, *, przesuniecie_p62: int) -> Konfiguracja:
+    """Q1 2027 przyjęty z P_62 = 230 (daje P_39 za Q2). Q2 przyjęty z kwotami przeliczenia, tylko P_62 przesunięte.
     Wiersz Q2 niesie już przeliczenie, jak szkic po ponownej generacji."""
     oznacz_podmiot(conn)
     _profil_czynny_od(conn, date(2026, 1, 1), czestotliwosc="kwartalna")
@@ -520,7 +520,7 @@ def _przyjety_kwartal_2027_06(conn, tmp_path, *, zmiana_p62: str) -> Konfiguracj
     )
     przeliczona = jpk_dane.zbierz_kwartal(conn, "2027-06", cfg=cfg).kwartal_dane
     kwoty = {pole: str(getattr(przeliczona, atrybut)) for pole, atrybut in _ATRYBUTY_KWOT_DEKLARACJI.items()}
-    kwoty_pliku = {**kwoty, "P_62": zmiana_p62}
+    kwoty_pliku = {**kwoty, "P_62": str(przeliczona.p_62_do_przeniesienia + przesuniecie_p62)}
     _, skrot_q2 = _plik_v7k_z_kwotami(katalog, "JPK_V7K_2027-06.xml", kwoty_pliku)
     _przyjeta_proba(
         conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-06.xml", skrot_q2, "2027-06", tabela="proba_wysylki_jpk_v7k"
@@ -535,7 +535,7 @@ def test_ostrzezenie_porownuje_z_przyjetym_plikiem_a_nie_z_nadpisanym_wierszem(c
     Ręcznie: plik za 2027-06 ma P_62 o 1 zł wyższe niż przeliczenie, wiersz ma przeliczenie.
     Oczekiwane: UWAGA o zmianie po złożonej deklaracji. Na kodzie sprzed poprawki porównanie idzie z wierszem,
     który zgadza się z przeliczeniem, więc ostrzeżenia nie ma i asercja pada."""
-    cfg = _przyjety_kwartal_2027_06(conn, tmp_path, zmiana_p62="231")
+    cfg = _przyjety_kwartal_2027_06(conn, tmp_path, przesuniecie_p62=1)
     dane = jpk_dane.zbierz_kwartal(conn, "2027-04", cfg=cfg)
     tekst = jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, "2027-04", dane, None, cfg)
     assert tekst.startswith("UWAGA: deklaracja kwartalna za 2027-06 została już złożona z innymi kwotami")
@@ -547,7 +547,7 @@ def test_ostrzezenie_przy_zlozeniu_spoza_programu_po_wysylce_nie_porownuje(conn,
     Oczekiwane: ostrzeżenie, że nie da się porównać, a nie ostrzeżenie o zmianie kwot.
     Na kodzie sprzed poprawki porównanie idzie z wierszem, zgodnym z przeliczeniem, więc nie ma żadnego
     ostrzeżenia i asercja pada."""
-    cfg = _przyjety_kwartal_2027_06(conn, tmp_path, zmiana_p62="230")
+    cfg = _przyjety_kwartal_2027_06(conn, tmp_path, przesuniecie_p62=0)
     zlozenia_model.zapisz(
         conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-07-25", status="przyjete", zrodlo="recznie", okres="2027-06"
     )
