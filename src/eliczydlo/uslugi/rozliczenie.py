@@ -5210,6 +5210,11 @@ def _platnosci_miesiaca_jdg(
             kwartalna=kwartalna_pit,
         )
 
+    # Kwartalnik w miesiącu 1 i 2 kwartału nie ma zaliczki, a `_wplacono_zaliczke_ryczaltu` niesie wpłatę całego
+    # kwartału: bez zobowiązania w tym miesiącu wpłata nie może wejść do „Zarejestrowano”.
+    if pit is None and ryczalt and koniec_dzialalnosci is None:
+        wplacono_pit = Decimal("0")
+
     wplacono_skladka = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
     ).get(okres, Decimal("0"))
