@@ -569,6 +569,30 @@ def test_decyzja_odmawia_zakupu_srodka_trwalego_z_flaga_bez_wiersza(cfg_conn):
     assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
 
 
+def test_nie_odliczam_zdejmuje_karte_i_nie_rusza_p48_ani_korekt(cfg_conn):
+    """Scenariusz utraty jak wyżej. Zakup Z0 z 10.03.2026, netto 500,00 zł, VAT 115,00 zł, przed utratą. Decyzja
+    „nie odliczam” (zwiazany = 0) ma datę, więc karta `vat-naliczony-przed-utrata` znika, ale VAT nie wchodzi do P_48
+    miesiąca utraty. Korekty kwartalne i miesięczne (`korekty_zakupu`) miesięcy 2026-03 i 2026-08 mają być takie jak przed
+    decyzją. Przed zmianą decyzja odmownej nie ma, więc wywołanie z `zwiazany=False` daje TypeError."""
+    cfg, conn = cfg_conn
+    _scenariusz_utraty(conn)
+    z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    przed_marzec = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-03")
+    przed_sierpien = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-08")
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_naliczonego_przed_utrata(cfg, conn, 2026)] == [
+        "vat-naliczony-przed-utrata:2026-03"
+    ]
+
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(
+        cfg, conn, z0, kontekst=kontekst_testowy("nie odliczam"), zwiazany=False
+    )
+
+    assert conn.execute("SELECT zwiazany FROM zakup_zwiazany_ze_sprzedaza").fetchone()[0] == 0
+    assert uslugi_skrzynka._pozycje_naliczonego_przed_utrata(cfg, conn, 2026) == ()
+    assert uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-03") == przed_marzec
+    assert uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-08") == przed_sierpien
+
+
 def test_cofniecie_decyzji_zakupu_ktory_zostal_srodkiem_trwalym_przechodzi(cfg_conn):
     """Decyzja zapisana, zanim zakup oznaczono jako środek trwały. Od chwili oznaczenia ustawienie odmawia, więc
     decyzję wpisuje się wprost do tabeli (jak zapisana wcześniej), a potem zakup trafia do ewidencji (flaga i wiersz
