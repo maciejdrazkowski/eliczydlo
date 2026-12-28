@@ -961,6 +961,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "dezaktywuj_numer_ex_sme"),
         (_MODUL_ADAPTERA, "wydruk_informacji_sme"),
         (_MODUL_ADAPTERA, "zapisz_zlozenie_informacji_sme"),
+        # `korekty-vat odnotuj-vat26`: `__main__.py` woła adapter wprost, a usługa odmawia przed zapisem daty.
+        (_MODUL_ADAPTERA, "odnotuj_vat26_pojazdu"),
         # `place wyplata-lista` i `place wyplata-usun`: `__main__.py` woła adaptery wprost, a usługa dywidendy
         # odmawia przed zapisem albo kasowaniem (ten sam predykat co w oknie).
         (_MODUL_ADAPTERA, "wpisy_wspolnikow"),

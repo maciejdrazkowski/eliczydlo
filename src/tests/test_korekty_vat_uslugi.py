@@ -6,14 +6,14 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError
-from eliczydlo.core import db, dziennik
+from eliczydlo.core import db, dziennik, zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import _NS_MAIN
@@ -729,6 +729,155 @@ def test_pojazd_bez_obowiazku_vat26_nie_ma_terminu(conn):
     terminy = korekty_vat.terminy_vat26(conn)
 
     assert [(t.faktura_zakupu_id, t.termin) for t in terminy] == [(z_ewidencja, date(2027, 2, 25))]
+
+
+def _przypnij_zegar(monkeypatch, dzien: date) -> None:
+    """Zegar programu stoi na `dzien`, więc termin VAT-26 i odmowa daty z przyszłości nie zależą od dnia uruchomienia."""
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(dzien.year, dzien.month, dzien.day, 10, 0).astimezone())
+
+
+def _pojazd_z_wydatkiem(conn, *, nr_ksef, data, numer="WA00001", netto="1000.00", vat="230.00"):
+    faktura = _dodaj_fakture_zakupu(conn, nr_ksef=nr_ksef, netto=netto, vat=vat, data=data, przyjecie_ksef=data)
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu=numer, rodzaj_wiersza="wydatek", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    return faktura
+
+
+def _pozycje_vat26_skrzynki(conn, cfg, dzisiaj):
+    from eliczydlo.uslugi import skrzynka
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj, okres="2026-04")
+    return [p for p in wynik.pozycje if "VAT-26" in p.tytul]
+
+
+def test_terminy_vat26_po_terminie_liczy_sie_od_dnia_po_terminie(conn):
+    # Pierwszy wydatek 10.03.2026 (wtorek): 25.04.2026 to sobota, więc termin to poniedziałek 27.04.2026
+    # (art. 86a ust. 12 i art. 115 OP). W dniu terminu złożenie jest jeszcze w terminie: po terminie od 28.04.2026.
+    faktura = _pojazd_z_wydatkiem(conn, nr_ksef="9999999999-20260310-ABCDEF000201-A1", data="2026-03-10")
+
+    (w_terminie,) = korekty_vat.terminy_vat26(conn, dzisiaj=date(2026, 4, 27))
+    (po_terminie,) = korekty_vat.terminy_vat26(conn, dzisiaj=date(2026, 4, 28))
+
+    assert (w_terminie.faktura_zakupu_id, w_terminie.termin, w_terminie.po_terminie) == (faktura, date(2026, 4, 27), False)
+    assert (po_terminie.termin, po_terminie.po_terminie, po_terminie.numer_pojazdu) == (date(2026, 4, 27), True, "WA00001")
+
+
+def test_pojazd_bez_odnotowanej_daty_vat26_po_terminie_jest_pozycja_skrzynki(conn, monkeypatch, cfg):
+    # Termin 27.04.2026 (jak wyżej), zegar 28.04.2026, bez daty złożenia: skrzynka ma pozycję po terminie, której
+    # zdanie mówi o skutku z art. 86a ust. 13 i o braku odnotowanej daty.
+    _przypnij_zegar(monkeypatch, date(2026, 4, 28))
+    _pojazd_z_wydatkiem(conn, nr_ksef="9999999999-20260310-ABCDEF000201-A1", data="2026-03-10")
+
+    (pozycja,) = _pozycje_vat26_skrzynki(conn, cfg, date(2026, 4, 28))
+
+    assert pozycja.termin == date(2026, 4, 27)
+    assert "nie ma odnotowanej daty złożenia" in pozycja.tytul
+    assert "art. 86a ust. 13" in pozycja.zdanie
+    assert "korekty-vat odnotuj-vat26 --numer WA00001" in pozycja.zdanie
+
+
+def test_odnotowanie_vat26_przed_terminem_zdejmuje_pozycje_skrzynki(conn, monkeypatch, cfg):
+    # Data złożenia 20.04.2026 jest przed terminem 27.04.2026: zdanie o skutku nie wraca, pozycja znika ze skrzynki,
+    # a numer z odstępem i małymi literami trafia w ten sam pojazd (normalizacja jak przy wpisie).
+    _przypnij_zegar(monkeypatch, date(2026, 4, 28))
+    _pojazd_z_wydatkiem(conn, nr_ksef="9999999999-20260310-ABCDEF000201-A1", data="2026-03-10")
+
+    zdanie = korekty_vat.odnotuj_vat26(
+        conn, kontekst=kontekst_testowy(), numer_pojazdu=" wa 00001 ", data_zlozenia=date(2026, 4, 20)
+    )
+
+    assert zdanie == ""
+    assert korekty_vat.terminy_vat26(conn) == ()
+    assert _pozycje_vat26_skrzynki(conn, cfg, date(2026, 4, 28)) == []
+    assert conn.execute("SELECT numer_pojazdu, data_zlozenia FROM rejestr_vat_pojazd_vat26").fetchall() == [
+        ("WA00001", "2026-04-20")
+    ]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_pojazd_vat26_odnotowany'"
+    ).fetchone()[0] == 1
+
+
+def test_odnotowanie_vat26_po_terminie_mowi_o_skutku_i_zakupach_na_100(conn, monkeypatch):
+    # Zakup 10.03.2026 na 100 %: termin 27.04.2026. Złożenie 12.05.2026 jest po terminie, więc do 30.04.2026 pojazd
+    # liczy się jako mieszany (50 %), a pełne odliczenie działa od 1.05.2026 (art. 86a ust. 13 ustawy o VAT). Zakup
+    # z 10.03.2026 zostaje na 100 %, więc zdanie go wymienia. Zegar 20.05.2026: data złożenia nie jest z przyszłości.
+    _przypnij_zegar(monkeypatch, date(2026, 5, 20))
+    faktura = _pojazd_z_wydatkiem(conn, nr_ksef="9999999999-20260310-ABCDEF000201-A1", data="2026-03-10")
+    dowod = conn.execute("SELECT dowod_zakupu FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)).fetchone()[0]
+
+    zdanie = korekty_vat.odnotuj_vat26(
+        conn, kontekst=kontekst_testowy(), numer_pojazdu="WA00001", data_zlozenia=date(2026, 5, 12)
+    )
+
+    assert "do 2026-04-30" in zdanie
+    assert "od 2026-05-01" in zdanie
+    assert "50 %" in zdanie
+    assert dowod in zdanie
+    assert korekty_vat.terminy_vat26(conn) == ()
+
+
+def test_zakup_na_100_przed_miesiacem_zlozenia_vat26_odmawia_przed_zapisem(conn, monkeypatch):
+    # Złożenie 12.05.2026 (po terminie): pełne odliczenie od 1.05.2026. Zakup z 20.03.2026 na 100 % jest przed tym dniem,
+    # więc odmowa bez wpisu pojazdu. Zakup z 20.05.2026 na 100 % przechodzi.
+    _przypnij_zegar(monkeypatch, date(2026, 5, 20))
+    _pojazd_z_wydatkiem(conn, nr_ksef="9999999999-20260310-ABCDEF000201-A1", data="2026-03-10")
+    korekty_vat.odnotuj_vat26(
+        conn, kontekst=kontekst_testowy(), numer_pojazdu="WA00001", data_zlozenia=date(2026, 5, 12)
+    )
+    zakup_marzec = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20260320-ABCDEF000202-A1", netto="500.00", vat="115.00",
+        data="2026-03-20", przyjecie_ksef="2026-03-20",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wejscie_pojazdu(
+            conn, faktura_zakupu_id=zakup_marzec, numer_pojazdu="WA00001", rodzaj_wiersza="wydatek",
+            udzial_procent=100, ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False,
+            kontekst=kontekst_testowy(),
+        )
+    assert blad.value.kod == "korekty.pojazd_vat26_spozniony"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 1
+
+    zakup_maj = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20260520-ABCDEF000203-A1", netto="500.00", vat="115.00",
+        data="2026-05-20", przyjecie_ksef="2026-05-20",
+    )
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=zakup_maj, numer_pojazdu="WA00001", rodzaj_wiersza="wydatek",
+        udzial_procent=100, ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 2
+
+
+def test_odnotowanie_vat26_odmawia_bez_zapisu(conn, monkeypatch):
+    # Zegar 28.04.2026: data 29.04.2026 jest z przyszłości; numer, którego nie ma w rejestrze, to odmowa; po zapisaniu
+    # 20.04.2026 druga data dla tego samego pojazdu to odmowa. W tabeli zostaje jeden wiersz.
+    _przypnij_zegar(monkeypatch, date(2026, 4, 28))
+    _pojazd_z_wydatkiem(conn, nr_ksef="9999999999-20260310-ABCDEF000201-A1", data="2026-03-10")
+
+    with pytest.raises(NieprawidloweDaneError) as z_przyszlosci:
+        korekty_vat.odnotuj_vat26(
+            conn, kontekst=kontekst_testowy(), numer_pojazdu="WA00001", data_zlozenia=date(2026, 4, 29)
+        )
+    assert z_przyszlosci.value.kod == "korekty.vat26_z_przyszlosci"
+    with pytest.raises(NieprawidloweDaneError) as bez_pojazdu:
+        korekty_vat.odnotuj_vat26(
+            conn, kontekst=kontekst_testowy(), numer_pojazdu="XX00001", data_zlozenia=date(2026, 4, 20)
+        )
+    assert bez_pojazdu.value.kod == "korekty.pojazd_nieznany"
+
+    korekty_vat.odnotuj_vat26(
+        conn, kontekst=kontekst_testowy(), numer_pojazdu="WA00001", data_zlozenia=date(2026, 4, 20)
+    )
+    with pytest.raises(NieprawidloweDaneError) as drugi_raz:
+        korekty_vat.odnotuj_vat26(
+            conn, kontekst=kontekst_testowy(), numer_pojazdu="WA00001", data_zlozenia=date(2026, 4, 21)
+        )
+    assert drugi_raz.value.kod == "korekty.vat26_juz_zapisany"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd_vat26").fetchone()[0] == 1
 
 
 def test_proporcja_art90_ust4_zaokragla_w_gore_do_procenta():

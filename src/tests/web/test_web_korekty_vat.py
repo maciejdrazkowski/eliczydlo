@@ -436,6 +436,41 @@ def test_odmowa_pojazdu_zwalnia_token_i_poprawione_dane_przechodza(klient, csrf_
     assert [tuple(w) for w in wiersze] == [("0.5",)]
 
 
+@pokrywa_mutacje("odnotuj_vat26_pojazdu")
+def test_odnotowanie_vat26_z_formularza_zapisuje_date_i_dziennik(klient, csrf_sesji, baza_ksiegowa):
+    """Data złożenia VAT-26 z formularza trafia do tabeli pojazdu i do dziennika. Zakup 10.03.2026 (wtorek) daje termin
+    27.04.2026, a 20.03.2026 jest przed nim, więc odpowiedź nie niesie zdania o skutku spóźnienia."""
+    zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2026)
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, nr_ksef="9999999999-20260310-ABCDEF000201-A1", netto="1000.00", vat="230.00",
+        data="2026-03-10", przyjecie_ksef="2026-03-10",
+    )
+    korekty_vat.wejscie_pojazdu(
+        baza_ksiegowa, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="wydatek",
+        udzial_procent=100, ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+
+    odp = klient.post(
+        "/vat-jpk/korekty/vat26",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "numer_pojazdu": "WA00001",
+            "data_zlozenia": "2026-03-20",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Odnotowano złożenie VAT-26 za pojazd WA00001" in odp.text
+    wpisy = baza_ksiegowa.execute("SELECT numer_pojazdu, data_zlozenia FROM rejestr_vat_pojazd_vat26").fetchall()
+    assert [tuple(w) for w in wpisy] == [("WA00001", "2026-03-20")]
+    dziennik = baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_pojazd_vat26_odnotowany'"
+    ).fetchone()[0]
+    assert dziennik == 1
+
+
 @pokrywa_mutacje("zmiana_przeznaczenia_vat")
 def test_zmiana_przeznaczenia_z_formularza_zapisuje_wpis(klient, csrf_sesji, baza_ksiegowa):
     faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
