@@ -1026,6 +1026,12 @@ def cofnij_rozliczenie(conn: sqlite3.Connection, *, rozliczenie_id: int) -> None
             raise KsiegiError(
                 f"Nie ma rozliczenia o identyfikatorze {rozliczenie_id}.", kod="ksiegi.rozliczenie_nieznane"
             )
+        if zapis_z_dekretu_storna(conn, int(wiersz["zapis_id"])):
+            raise KsiegiError(
+                "To rozliczenie domyka storno dekretu, a nie wpłatę. Cofa je tylko ponowne zaksięgowanie dokumentu: "
+                "samo usunięcie powiązania zostawiłoby dług bez pokrycia w księgach.",
+                kod="ksiegi.rozliczenie_storna",
+            )
         blokada = _blokada_ulgi_przy_cofnieciu(conn, int(wiersz["rozrachunek_id"]), rozliczenie_id)
         if blokada is not None:
             raise KsiegiError(blokada, kod="ksiegi.rozliczenie_objete_ulga")
