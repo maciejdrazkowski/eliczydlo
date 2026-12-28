@@ -5268,12 +5268,9 @@ def _polecenie_podatki_zwiazek_lista(args: argparse.Namespace) -> int:
     if not zakupy:
         print(f"Brak zakupów sprzed utraty zwolnienia w {rok} r.")
     for z in zakupy:
-        decyzja = (
-            f"decyzja z {z.data_decyzji.isoformat()}" if z.data_decyzji is not None else "bez decyzji"
-        )
         print(
             f"id={z.faktura_zakupu_id}  {z.dowod}  okres {z.okres}  "
-            f"VAT {formatuj_kwote(z.vat)} zł  {decyzja}"
+            f"VAT {formatuj_kwote(z.vat)} zł  {z.opis_decyzji}"
         )
     conn.close()
     return 0

@@ -136,14 +136,16 @@
                 <input type="hidden" name="token_operacji" value="{{ z.token }}">
                 <input type="hidden" name="okres" value="{{ okres }}">
                 <input type="hidden" name="faktura_zakupu_id" value="{{ z.faktura_zakupu_id }}">
+                <span class="przytlumiony">{{ z.decyzja }}</span>
                 {% if z.data_decyzji %}
                 <input type="hidden" name="akcja" value="cofnij">
-                <button type="submit">Cofnij decyzję z {{ z.data_decyzji }}</button>
+                <button type="submit">Cofnij decyzję</button>
                 {% else %}
                 <input type="hidden" name="akcja" value="ustaw">
                 <button type="submit">Związany ze sprzedażą opodatkowaną</button>
                 {% endif %}
               </form>
+              {% if not z.data_decyzji %}
               <form method="post" action="/vat-jpk/zwiazek-zakupu">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ z.token_nie_odliczam }}">
@@ -152,6 +154,7 @@
                 <input type="hidden" name="akcja" value="nie_odliczam">
                 <button type="submit">Nie odliczam</button>
               </form>
+              {% endif %}
             </td>
           </tr>
         {% endfor %}
