@@ -511,7 +511,7 @@ def test_zakonczenie_w_miesiacu_listy_wymienia_ja_do_sprawdzenia(tmp_path, conn,
 
 def test_dwie_umowy_o_prace_jednej_osoby_wymieniaja_miesiac_zakonczenia(tmp_path, conn, kontekst):
     # Dwie umowy o pracę tej samej osoby: A do 15.06.2026, B od 16.06.2026. Znacznik FEP od 1.06.2026, zakończony
-    # 15.06.2026. Lista za czerwiec ze składką 120,00 zł (8000 × 1,5 %) na umowie A. Umowa B trwa w czerwcu po 15.06,
+    # 15.06.2026. Lista za czerwiec ze składką 120,00 zł (8000 × 1,5 %) na umowie A (15 dni przepracowanych). Umowa B trwa w czerwcu po 15.06,
     # więc składka za czerwiec nie jest objęta FEP w całości: uwaga za 2026-06. Oczekiwane: jedna uwaga z 2026-06.
     # Stary kod patrzył tylko na umowę z argumentu, której koniec (15.06) wypadał równo z dniem zakończenia, i zwracał pustą listę.
     cfg = _cfg(tmp_path)
@@ -521,7 +521,26 @@ def test_dwie_umowy_o_prace_jednej_osoby_wymieniaja_miesiac_zakonczenia(tmp_path
     uslugi_place.ustaw_znacznik_fep(
         cfg, conn, kontekst=kontekst, umowa_id=umowa_a, od_dnia_tekst="2026-06-01", podstawa="pod ziemią"
     )
-    _lista_zatwierdzona(cfg, conn, kontekst, "2026-06", [(umowa_a, "8000.00")])
+    # Umowa A obowiązuje 1–15.06, więc pozycja za czerwiec idzie za 15 dni przepracowanych (program odmawia pozycji
+    # za niepełny miesiąc bez liczby dni). Lista zatwierdzona z tą pozycją.
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-06",
+        data_wyplaty_tekst=uslugi_place.termin_wyplaty_wynagrodzenia("2026-06").isoformat(),
+        numer_tekst="06/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_a,
+        brutto_tekst="8000.00",
+        dni_przepracowane_tekst="15",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
     wynik = uslugi_place.zakoncz_znacznik_fep(
         cfg, conn, kontekst=kontekst, umowa_id=umowa_a, do_dnia_tekst="2026-06-15"
