@@ -187,6 +187,14 @@ def test_rolnik_rr_bez_odpowiedzi_ksef_nie_zatwierdza_sie(qtbot, monkeypatch):
     assert "KSeF" in ostrzezenia[0]
 
 
+def test_rolnik_rr_parametry_bez_odpowiedzi_ksef_nie_oddaje_nie(qtbot):
+    """Bez wyboru tak albo nie `parametry` odmawia. Zwrócona wartość `None` trafiłaby do usługi, a ta zapisuje `None` jako „nie” (`1 if wskazany_w_ksef else 0`)."""
+    okno = _rolnik_rr_z_data(qtbot)
+
+    with pytest.raises(ValueError):
+        okno.parametry()
+
+
 def test_rolnik_rr_z_odpowiedzia_ksef_przekazuje_wartosc_i_zatwierdza(qtbot):
     """Wybór „nie” w polu KSeF idzie do parametrów jako `False`, a dialog zatwierdza się (wynik 1)."""
     okno = _rolnik_rr_z_data(qtbot)
