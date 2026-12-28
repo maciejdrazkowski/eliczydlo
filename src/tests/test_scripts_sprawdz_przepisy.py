@@ -1663,3 +1663,25 @@ def test_brzmienie_jednostki_bez_karty_nie_ma_nazwy_karty(tmp_path: Path, monkey
     )
 
     assert wiersze == []
+
+
+def test_jednostka_karty_bez_odczytanego_tekstu_dostaje_znacznik(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Akt bez odczytu w tym biegu nie zostawia starego skrótu po cichu: jednostka karty dostaje znacznik."""
+    _zapisz_karte(tmp_path, "B01", ELI_KKS, "art. 16 § 5")
+    monkeypatch.setattr(sprawdz_przepisy, "KATALOG_KART", tmp_path)
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_SKROTOW", tmp_path / "przepisy_skroty.json")
+    klucz = sprawdz_przepisy.klucz_skrotu(ELI_KKS, "art. 16 § 5")
+
+    def bez_sieci(adres: str) -> bytes:
+        raise sprawdz_przepisy.BladZrodla(f"brak sieci: {adres}")
+
+    odczytane = sprawdz_przepisy.zapisz_skroty_aktow(
+        _czujka.Raport(), bez_sieci, akty={ELI_KKS: sprawdz_przepisy.AktBazowy("ustawa - Kodeks karny skarbowy")}
+    )
+    nieodczytane = sprawdz_przepisy.nieodczytane_jednostki_kart(odczytane)
+    assert nieodczytane == {klucz: ("B01",)}
+
+    plik = tmp_path / "brzmienia.json"
+    sprawdz_przepisy.zapisz_brzmienia({}, plik, nieodczytane=nieodczytane)
+    assert json.loads(plik.read_text(encoding="utf-8")) == {klucz: sprawdz_przepisy.NIEODCZYTANO}
+    assert sprawdz_przepisy.nieodczytane_jednostki_kart({klucz}) == {}

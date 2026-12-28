@@ -7,6 +7,7 @@ Liczby i napisy w asercjach policzone ręcznie z treści atrapy i karty.
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 import tomllib
 from collections.abc import Mapping
@@ -243,3 +244,115 @@ def test_warunek_bez_nakladki_dostaje_fakt_i_pytanie_wyboru() -> None:
     pytanie = [p for p in karta["pytania"] if p["fakt"] == "t01.w1.1"]
     assert pytanie[0]["tresc"] == "Czy to się zgadza: Termin dotyczy deklaracji."
     assert pytanie[0]["odpowiedzi"] == [["tak", "Tak"], ["nie", "Nie"]]
+
+
+def test_cytat_w_akcie_poza_jednostka_zostaje_bez_skrotu_i_z_uwaga() -> None:
+    karta, raport = _zamien([_wariant("Inne sprawy załatwia się w terminie 14 dni")])
+
+    podstawa = karta["wyjscia"][0]["podstawy"][0]
+    assert karta["wyjscia"][0]["wstrzymane"] == ""
+    assert podstawa["wycinana"] is False
+    assert podstawa["skrot"] == ""
+    assert len(raport) == 1
+    assert "T01 wyjście 1" in raport[0] and "nie stoi w tej jednostce" in raport[0]
+
+
+def test_nowelizacja_po_tekscie_jednolitym_idzie_do_raportu() -> None:
+    class CzytnikZNowelizacja(FikcyjnyCzytnik):
+        def tekst(self, eli: str) -> tuple[str, tuple[str, ...]]:
+            return self._gotowe[eli], ("DU/2026/846",)
+
+        def tekst_aktu(self, eli: str) -> str:
+            return ""
+
+    karta, raport = _zk().zamien(_karta([_wariant("niepóźniej niż w terminie")]), _nakladka(), CzytnikZNowelizacja({ELI: AKT}), DZIS)
+
+    assert karta["stan"] == "do_pokazania"
+    assert any("DU/2026/846" in linia and "art. 5 ust. 1" in linia for linia in raport)
+
+
+def test_warunek_z_literowka_w_kluczu_to_blad() -> None:
+    nakladka = _nakladka(warunek=[{"wyjscie": 1, "numer": 1, "fakt": "x", "rown": ["tak"], "ocenia": "czlowiek"}])
+    with pytest.raises(_zk().BladKarty, match="T01.*warunek.*rown"):
+        _zamien([_wariant("niepóźniej niż w terminie")], nakladka)
+
+
+def test_warunek_bez_odpowiednika_w_json_to_blad() -> None:
+    nakladka = _nakladka(warunek=[{"wyjscie": 1, "numer": 2, "fakt": "x", "rowne": ["tak"], "ocenia": "czlowiek"}])
+    with pytest.raises(_zk().BladKarty, match="T01.*warunek.*nr 2"):
+        _zamien([_wariant("niepóźniej niż w terminie")], nakladka)
+
+
+def test_krok_bez_odpowiednika_w_json_to_blad() -> None:
+    nakladka = _nakladka(krok=[{"wyjscie": 1, "numer": 3, "operacja": "x", "dane": {}}])
+    with pytest.raises(_zk().BladKarty, match="T01.*krok.*nr 3"):
+        _zamien([_wariant("niepóźniej niż w terminie")], nakladka)
+
+
+def test_pytanie_z_nieznanym_polem_to_blad() -> None:
+    nakladka = _nakladka(pytanie=[{"fakt": "f", "tresc": "t", "typ": "wybor", "odpowiedzi": [], "po_co": "p", "odpowiedz": "x"}])
+    with pytest.raises(_zk().BladKarty, match="T01.*pytanie.*odpowiedz"):
+        _zamien([_wariant("niepóźniej niż w terminie")], nakladka)
+
+
+def test_licz_z_numerem_nadpisuje_wzor_z_json() -> None:
+    karta = _karta([_wariant("niepóźniej niż w terminie")])
+    karta["wyliczenia"] = [{"co": "Odsetki", "wzor": "stary wzór", "dane": "rejestr"}]
+    nakladka = _nakladka(licz=[{"numer": 1, "nazwa": "odsetki", "rodzaj": "odsetki", "wzor": "zaległość × stawka × 150% × dni / 365"}])
+
+    wynik, _ = _zk().zamien(karta, nakladka, FikcyjnyCzytnik({ELI: AKT}), DZIS)
+
+    assert wynik["liczenia"] == [
+        {
+            "nazwa": "odsetki",
+            "etykieta": "Odsetki",
+            "rodzaj": "odsetki",
+            "parametry": [],
+            "wzor": "zaległość × stawka × 150% × dni / 365",
+            "dane": "rejestr",
+        }
+    ]
+
+
+def test_licz_bez_numeru_przenosi_parametry_skladnikow() -> None:
+    nakladka = _nakladka(
+        licz=[{"etykieta": "Razem", "nazwa": "razem", "rodzaj": "suma", "parametry": {"skladniki": "odsetki"}, "wzor": "w", "dane": "d"}]
+    )
+    karta = _karta([_wariant("niepóźniej niż w terminie")])
+    wynik, _ = _zk().zamien(karta, nakladka, FikcyjnyCzytnik({ELI: AKT}), DZIS)
+
+    assert wynik["liczenia"][0]["parametry"] == [["skladniki", "odsetki"]]
+
+
+def test_nieznany_klucz_licz_to_blad() -> None:
+    karta = _karta([_wariant("niepóźniej niż w terminie")])
+    karta["wyliczenia"] = [{"co": "Odsetki", "wzor": "w", "dane": "d"}]
+    nakladka = _nakladka(licz=[{"numer": 1, "nazwa": "odsetki", "rodzaj": "odsetki", "rodzj": "x"}])
+    with pytest.raises(_zk().BladKarty, match="T01.*licz.*rodzj"):
+        _zk().zamien(karta, nakladka, FikcyjnyCzytnik({ELI: AKT}), DZIS)
+
+
+@pytest.mark.parametrize("blad", [KeyError("pole"), TypeError("typ"), AttributeError("atrybut")])
+def test_blad_danych_karty_usuwa_stary_plik_i_mowi_o_tym(
+    blad: Exception, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    zk = _zk()
+    wynik = tmp_path / "wynik"
+    wynik.mkdir()
+    (wynik / "T01.toml").write_text("stara wersja\n", encoding="utf-8")
+    zrodlo = tmp_path / "zrodlo"
+    zrodlo.mkdir()
+    (zrodlo / "T01.json").write_text(json.dumps(_karta([_wariant("niepóźniej niż w terminie")])), encoding="utf-8")
+    monkeypatch.setattr(zk, "KARTY_WYNIK", wynik)
+    monkeypatch.setattr(zk, "wczytaj_akty_kart", lambda: {})
+    monkeypatch.setattr(zk, "CzytnikAktow", lambda pobierz_, znane: FikcyjnyCzytnik({ELI: AKT}))
+    monkeypatch.setattr(zk, "_nakladka", lambda kod: _nakladka())
+
+    def zepsuta(*_args: Any, **_kwargs: Any) -> tuple[dict, list[str]]:
+        raise blad
+
+    monkeypatch.setattr(zk, "zamien", zepsuta)
+
+    assert zk.main(["--zrodlo", str(zrodlo), "--kody", "T01"]) == 1
+    assert not (wynik / "T01.toml").exists()
+    assert "T01: stary plik T01.toml usunięto z wyniku" in capsys.readouterr().out
