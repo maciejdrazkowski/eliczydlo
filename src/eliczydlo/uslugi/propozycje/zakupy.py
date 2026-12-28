@@ -240,13 +240,17 @@ def _propozycja_kolumny(
         return None
     nip = _nip(faktura)
     regula = reguly.get(nip) if nip is not None else None
+    kolumna: str
+    prawo: str
+    proporcja: Decimal | None
+    podstawa: str | None
     if regula is not None:
         if regula.srodek_trwaly or regula.podstawa_czesciowego == "pojazd_86a":
             return None
         kolumna = regula.kolumna_kosztu
         prawo = regula.prawo_do_odliczenia
-        proporcja: Decimal | None = regula.proporcja
-        podstawa: str | None = regula.podstawa_czesciowego
+        proporcja = regula.proporcja
+        podstawa = regula.podstawa_czesciowego
     else:
         wpis = historia.get(nip) if nip is not None else None
         if wpis is None or len(wpis.decyzje) != 1:
