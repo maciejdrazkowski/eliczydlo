@@ -470,8 +470,11 @@ def ustaw_wpis_kasowy(
     uslugi_kpir.wymagaj_kpir(cfg)
     with operacja(conn, kontekst), transakcja(conn):
         wpis = conn.execute(
-            "SELECT data_zdarzenia, lp, kol5_id_podatkowy_kraj, kol11_razem_przychod "
-            "FROM kpir_wpis WHERE id = ?",
+            "SELECT w.data_zdarzenia, w.lp, w.kol5_id_podatkowy_kraj, w.kol11_razem_przychod, "
+            "w.zrodlo_typ, f.seria "
+            "FROM kpir_wpis AS w LEFT JOIN faktura_sprzedazy AS f "
+            "ON w.zrodlo_typ = 'faktura_sprzedazy' AND f.id = w.zrodlo_id "
+            "WHERE w.id = ?",
             (kpir_wpis_id,),
         ).fetchone()
         if wpis is None:
@@ -483,6 +486,13 @@ def ustaw_wpis_kasowy(
             raise NieprawidloweDaneError(
                 f"Wpis KPiR nr {kpir_wpis_id} z dnia {wpis[0]} nie jest w żadnym okresie zawieszenia. "
                 "Odpowiedź o metodzie kasowej wpisu dotyczy tylko wpisów z datą w zawieszeniu."
+            )
+        # Odpowiedź rozstrzyga tylko sprzedaż, której seria nie mówi o metodzie: korekta albo faktura zaliczkowa.
+        # Koszt i zwykła FV mają własną regułę, więc „tak” z pomyłki nie może wyglądać jak potwierdzenie.
+        if wpis[4] != "faktura_sprzedazy" or wpis[5] == "FV":
+            raise NieprawidloweDaneError(
+                f"Wpis KPiR nr {kpir_wpis_id} z dnia {wpis[0]} nie jest sprzedażą, którą rozstrzyga ta odpowiedź: "
+                "dotyczy korekty albo faktury zaliczkowej. Sprawdź numer wpisu w komunikacie o odmowie."
             )
         poprzednio = conn.execute(
             "SELECT kasowy FROM zawieszenie_wpis_kasowy WHERE kpir_wpis_id = ?", (kpir_wpis_id,)
