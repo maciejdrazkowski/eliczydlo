@@ -771,8 +771,9 @@ def _wplaty_prognozy(
     miesiąca albo odmowa silnika w źródle zdejmuje pozycję do „bez kwoty”
     z powodem. Podstawienie kwoty innego miesiąca przy odmowie silnika byłoby
     zgadywaniem, którego szacunek nie pokrywa. Miesiąc, który już minął, a nadal
-    jest otwarty, zachowuje wyliczoną kwotę, gdy jest większa od szacunku albo
-    gdy szacunku nie ma."""
+    jest otwarty, zachowuje wyliczoną kwotę, gdy jest dodatnia i większa od szacunku
+    albo gdy szacunku nie ma. Wyliczone 0,00 zł bez szacunku nie jest kwotą i idzie
+    do „bez kwoty” z powodem."""
     zamkniete: dict[str, bool] = {}
 
     def zamkniety(okres: str) -> bool:
@@ -805,7 +806,8 @@ def _wplaty_prognozy(
         wplaty.extend(p for p in wplaty_miesiaca if p.z_listy_plac)
         wplaty_miesiaca = tuple(p for p in wplaty_miesiaca if not p.z_listy_plac)
         # Miesiąc, który już minął, a nadal jest otwarty: wyliczona kwota z dokumentów idzie przed szacunkiem,
-        # gdy jest od niego większa; bez szacunku zostaje sama wyliczona. Powód mówi, że miesiąc nie jest zamknięty.
+        # gdy jest od niego większa; bez szacunku zostaje sama wyliczona, jeśli jest dodatnia. Zero nie jest kwotą:
+        # bez szacunku idzie na listę „bez kwoty” z powodem. Powód mówi, że miesiąc nie jest zamknięty.
         miniony = okres < _miesiac_daty(na_dzien)
         if miniony and wplaty_miesiaca:
             powody.append(f"Wpłaty za {okres}: miesiąc {okres} niezamknięty")
@@ -822,7 +824,7 @@ def _wplaty_prognozy(
             if zrodlo is None:
                 # Brak zamkniętego miesiąca w księdze: nie ma z czego oszacować
                 # kwoty, a stała z miesiąca otwartego byłaby zgadywaniem.
-                if wyliczona is not None:
+                if wyliczona is not None and wyliczona > 0:
                     wplaty.append(pozycja)
                     continue
                 bez_kwoty.append(
@@ -844,7 +846,7 @@ def _wplaty_prognozy(
             if powod_zrodla:
                 # Odmowa silnika w miesiącu źródłowym: pozycja zostaje bez kwoty
                 # z tym powodem, bez cofania się do starszego miesiąca.
-                if wyliczona is not None:
+                if wyliczona is not None and wyliczona > 0:
                     wplaty.append(pozycja)
                     continue
                 bez_kwoty.append(
@@ -862,7 +864,7 @@ def _wplaty_prognozy(
                 (w for w in wplaty_zrodla if w.nazwa == pozycja.nazwa.split(" — ")[0]), None
             )
             if wzor is None or wzor.kwota is None:
-                if wyliczona is not None:
+                if wyliczona is not None and wyliczona > 0:
                     wplaty.append(pozycja)
                     continue
                 bez_kwoty.append(
