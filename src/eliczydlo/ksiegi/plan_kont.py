@@ -217,19 +217,24 @@ def dodaj_konto(
     """
     pelny, nadrzedny = _rozbierz_numer(numer)
     if rodzaj not in _RODZAJE:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Rodzaj konta „{rodzaj}” nie jest jednym z: "
             + ", ".join(sorted(_RODZAJE))
-            + "."
+            + ".",
+            kod="ksiegi.rodzaj_konta",
         )
     if typ_salda not in _TYPY_SALDA:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Typ salda „{typ_salda}” nie jest jednym z: "
             + ", ".join(sorted(_TYPY_SALDA))
-            + "."
+            + ".",
+            kod="ksiegi.typ_salda",
         )
     if not nazwa.strip():
-        raise ValueError(f"Konto „{pelny}” musi mieć nazwę — pusta nie opisuje niczego.")
+        raise NieprawidloweDaneError(
+            f"Konto „{pelny}” musi mieć nazwę — pusta nie opisuje niczego.",
+            kod="ksiegi.nazwa_konta",
+        )
 
     with transakcja(conn):
         if nadrzedny is not None and konto(conn, nadrzedny) is None:
@@ -238,6 +243,12 @@ def dodaj_konto(
                 f"„{nadrzedny}”, którego nie ma w planie. Załóż najpierw "
                 "konto syntetyczne — analityka bez niego nie doliczy się do "
                 "żadnego zestawienia.", kod="ksiegi.konto_nieznane"
+            )
+        if konto(conn, pelny) is not None:
+            raise KsiegiError(
+                f"Konto „{pelny}” jest już w planie kont. Drugie konto o tym samym "
+                "numerze nie może powstać.",
+                kod="ksiegi.konto_istnieje",
             )
         cur = conn.execute(
             """
@@ -278,10 +289,11 @@ def zamknij_konto(
         if istniejace is None:
             raise KsiegiError(f"W planie kont nie ma konta „{numer}”.", kod="ksiegi.konto_nieznane")
         if obowiazuje_do < istniejace.obowiazuje_od:
-            raise ValueError(
+            raise NieprawidloweDaneError(
                 f"Konto „{numer}” miałoby zostać zamknięte "
                 f"({obowiazuje_do.isoformat()}) przed dniem, od którego "
-                f"obowiązuje ({istniejace.obowiazuje_od.isoformat()})."
+                f"obowiązuje ({istniejace.obowiazuje_od.isoformat()}).",
+                kod="ksiegi.daty_konta",
             )
         zapis_po = conn.execute(
             "SELECT 1 FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
@@ -353,6 +365,12 @@ def ustaw_znacznik_jpk_kr(
     migracją przy każdej nowelizacji. Data wejścia obowiązku i objęte nim
     grupy podatników wymagają sprawdzenia u źródła przed pierwszym rokiem
     obrotowym spółki."""
+    if znacznik is not None and not znacznik.strip():
+        raise NieprawidloweDaneError(
+            f"Znacznik JPK_KR konta „{numer}” nie może być pusty. Pusty napis "
+            "nie zdejmuje przypisanego znacznika, więc dotychczasowy zostaje.",
+            kod="ksiegi.znacznik_pusty",
+        )
     with transakcja(conn):
         istniejace = konto(conn, numer)
         if istniejace is None:

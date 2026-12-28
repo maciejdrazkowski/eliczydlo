@@ -823,7 +823,7 @@ def _wymagaj_brak_zaleglego_zapisu(conn: sqlite3.Connection, sciezka: Path, rodz
     if zalegly_zapis(conn, sciezka):
         raise VatJpkError(
             f"Plik {rodzaj} za {okres} ({sciezka}) ma nowszą wersję, która nie została zapisana na dysku. "
-            "Nic nie wysłano. Uruchom `eliczydlo plik ponow`, a potem wyślij deklarację ponownie.",
+            "Nic nie wysłano. W Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” (albo uruchom `eliczydlo plik ponow`), a potem wyślij deklarację ponownie.",
             kod="jpk.plik_zalegly_zapis",
         )
 
@@ -2282,7 +2282,7 @@ def sciezka_zapisanego_st(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
     if zalegly_zapis(conn, sciezka):
         raise VatJpkError(
             f"Plik JPK_ST za {rok} ({sciezka}) ma nowszą wersję, która nie została zapisana na dysku. "
-            "Uruchom `eliczydlo plik ponow`, a potem pobierz plik ponownie.",
+            "W Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” (albo uruchom `eliczydlo plik ponow`), a potem pobierz plik ponownie.",
             kod="jpk.plik_zalegly_zapis",
         )
     if not sciezka.is_file():
@@ -2397,7 +2397,8 @@ def _podglad_upo_wiersza(okres: str, srodowisko: str, sciezka_upo: str) -> jpk_p
     except OSError as blad:
         raise VatJpkError(
             f"UPO wysyłki za {okres} na bramkę {srodowisko} ({Path(sciezka_upo).name}) nie jest na dysku. "
-            "Jeśli przeniesiono katalog z JPK, przywróć go. W przeciwnym razie uruchom `eliczydlo plik ponow` "
+            "Jeśli przeniesiono katalog z JPK, przywróć go. W przeciwnym razie "
+            "w Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” (albo uruchom `eliczydlo plik ponow`) "
             "i otwórz podgląd ponownie.",
             kod="jpk.brak_pliku_upo",
         ) from blad
