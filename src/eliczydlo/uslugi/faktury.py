@@ -404,6 +404,21 @@ ORDER BY f.rok, f.nr_w_roku
 #: Ta sama faktura po id, BEZ filtra na braki: używa jej `faktura_do_domkniecia_po_zatwierdzeniu`.
 _ZAPYTANIE_FAKTURA_PO_ID = _SELECT_FAKTURY_Z_BRAKAMI + "WHERE f.id = ?\n"
 
+#: Faktury, które przychodem ryczałtu są, a nie mają wpisu w ewidencji. Dowód to numer faktury w `numer_dowodu`
+#: albo ten sam numer KSeF; korekta ewidencji dowodu nie zastępuje.
+_ZAPYTANIE_RYCZALT_BEZ_EWIDENCJI = (
+    _SELECT_FAKTURY_Z_BRAKAMI
+    + f"""WHERE f.status IN ('wyslana', 'przyjeta', 'offline')
+  AND {_WYMAGA_WPISU_KPIR_SQL}
+  AND NOT EXISTS (
+      SELECT 1 FROM ryczalt_przychod AS rp
+       WHERE rp.numer_dowodu = f.numer
+          OR (COALESCE(f.nr_ksef, '') <> '' AND rp.nr_ksef = f.nr_ksef)
+  )
+ORDER BY f.rok, f.nr_w_roku
+"""
+)
+
 
 def niezaksiegowane(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[FakturaNiezaksiegowana]:
     """Tryb awarii nr 2 ścieżki faktury: faktura wyszła do
@@ -433,6 +448,28 @@ def niezaksiegowane(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Faktura
     # Zapytanie łapie też fakturę ryczałtu z wpisem VAT, której KPiR nie dotyczy: bez braku KPiR i rejestru nie ma
     # czego domykać, więc odpada z listy.
     return [f for f in _faktury_z_wierszy(cfg, conn, wiersze) if f.brak_kpir or f.brak_rejestru_vat]
+
+
+def ryczalt_bez_ewidencji(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> list[FakturaNiezaksiegowana]:
+    """Faktury sprzedaży podatnika na ryczałcie w miesiącu `okres` bez przychodu w ewidencji (`ryczalt_przychod`).
+
+    Przy ryczałcie brak KPiR nie jest brakiem, więc `niezaksiegowane` tych faktur nie widzi. Korekta bez zmiany
+    netto nie zmienia przychodu i odpada. ZAL i faktury do paragonu, także ich korekty, nie są przychodem ewidencji.
+    """
+    poprzednie_row_factory = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(_ZAPYTANIE_RYCZALT_BEZ_EWIDENCJI).fetchall()
+    finally:
+        conn.row_factory = poprzednie_row_factory
+    wiersze = [
+        w
+        for w in wiersze
+        if w["koryguje_fakture_id"] is None or w["netto"] is None or Decimal(w["netto"]) != 0
+    ]
+    return [f for f in _faktury_z_wierszy(cfg, conn, wiersze) if f.miesiac == okres and not f.brak_kpir]
 
 
 def _faktury_z_wierszy(

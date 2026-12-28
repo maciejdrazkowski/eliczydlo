@@ -2281,6 +2281,9 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "odczyt listy faktur bez wpisu KPiR; tor ksiąg ma własne lustro w "
         "`uslugi.ksiegi_dokumenty.niezaksiegowane_w_ksiegach`"
     ),
+    "ryczalt_bez_ewidencji": (
+        "odczyt faktur bez przychodu w ewidencji ryczałtu; tylko kontrola miesiąca, bez zapisu i bez bramy toru"
+    ),
     "odrzucone": "odczyt faktur odrzuconych przez KSeF — niezależny od formy",
     "wycofaj_ujecie_odrzuconej_dosylki": (
         "storno ujęcia JDG po odrzuceniu przez KSeF, wołane z `uslugi.ksef` dopiero PO zapisie odrzucenia "

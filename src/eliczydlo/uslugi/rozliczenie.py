@@ -1521,6 +1521,32 @@ def _problemy_kontrola(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
             )
         )
 
+    if not ksiegi_handlowe:
+        for faktura in odczyt.raz(
+            ("ryczalt_bez_ewidencji", id(conn), id(cfg), okres),
+            lambda: tuple(uslugi_faktury.ryczalt_bez_ewidencji(cfg, conn, okres)),
+        ):
+            # Nie blokuje: program nie wie, jaki punkt art. 12 dotyczy sprzedaży, więc nie wpisuje przychodu za
+            # właściciela. Właściciel, który wpisał inny dowód (np. raport zbiorczy), zdejmuje informację ręcznie.
+            problemy.append(
+                Problem(
+                    kod="faktura_sprzedazy_bez_ewidencji_ryczaltu",
+                    krok=3,
+                    priorytet="Wysoki",
+                    numer_dokumentu=faktura.numer,
+                    opis="Faktura sprzedaży bez wpisu w ewidencji przychodów",
+                    etykieta_akcji="Uzupełnij",
+                    cel_nawigacji="Ryczałt",
+                    blokuje_zamkniecie=False,
+                    blokuje_wysylke=False,
+                    obchodzalna=True,
+                    rozwiazanie=(
+                        f"dopisz przychód z dowodem {faktura.numer} na ekranie Ryczałt albo poleceniem "
+                        f"`python -m eliczydlo ryczalt przychod dodaj` z tym numerem dowodu"
+                    ),
+                )
+            )
+
     for zakup in _zakupy_miesiaca(conn, okres):
         if zakup.status_walidacji_xsd != "blad":
             continue
