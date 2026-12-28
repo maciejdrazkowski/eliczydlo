@@ -298,6 +298,19 @@ def test_numer_faktury_z_ukosnikiem_nie_jest_sciezka():
         ("Brak: /srv/ksiegi/k.db", "Brak: <ścieżka>"),
     ],
 )
+@pytest.mark.parametrize(
+    ("wejscie", "oczekiwane"),
+    [
+        ("Brak //nas/udział/k.db", "Brak <ścieżka>"),
+        ("Brak file:///srv/ksiegi/k.db", "Brak file:<ścieżka>"),
+    ],
+)
+def test_sciezka_z_wieloma_ukosnikami_na_poczatku_znika(wejscie, oczekiwane):
+    """Ścieżka sieciowa `//serwer/udział/...` i zapis `file:///...` zaczynają się od kilku ukośników. Dziś drugi
+    ukośnik blokuje dopasowanie, więc cała ścieżka wycieka do komunikatu MCP. Po poprawce znika razem z ogonem."""
+    assert serwer._bez_sciezek(wejscie) == oczekiwane
+
+
 def test_ukosnik_po_nawiasie_procencie_i_spacji_nie_jest_sciezka(wejscie, oczekiwane):
     """Numer z ukośnikiem po nawiasie, stawce w procentach albo spacji to nie ścieżka, więc zostaje w komunikacie.
     Ścieżka bezwzględna z kilkoma segmentami po spacji nadal znika. Dziś trzy pierwsze dostają <ścieżka>."""
