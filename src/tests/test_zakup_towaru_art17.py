@@ -416,9 +416,10 @@ def test_cli_dostawa_art17_bez_oswiadczenia_to_odmowa(cfg, tmp_path, capsys):
     assert "Traceback" not in wydruk
 
 
-def _wycofaj(cfg, conn, faktura_id, *, data="2026-11-03", powod="błędna kwota netto"):
+def _wycofaj(cfg, conn, faktura_id, *, data="2026-11-03", powod="błędna kwota netto", potwierdzam_inny_rok=False):
     return uslugi_rejestr_vat.wycofaj_dostawe_art17(
-        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, data_storna=data, powod=powod
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, data_storna=data, powod=powod,
+        potwierdzam_inny_rok=potwierdzam_inny_rok,
     )
 
 
@@ -579,7 +580,7 @@ def test_wycofanie_przepisuje_eksport_zakupu_za_rok_dostawy_i_storna(cfg, conn):
     assert "DE-0001" in (katalog / "rejestr-vat-zakup-2026.csv").read_text(encoding="utf-8")
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 2), wartosc=Decimal("0"))
 
-    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2027-01-04")
+    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2027-01-04", potwierdzam_inny_rok=True)
 
     assert "storno kosztu w KPiR w 2027-01" in komunikat
     assert "DE-0001" not in (katalog / "rejestr-vat-zakup-2026.csv").read_text(encoding="utf-8")

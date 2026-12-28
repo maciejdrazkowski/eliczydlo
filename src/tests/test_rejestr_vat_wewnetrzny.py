@@ -41,6 +41,13 @@ _OKRES = "2026-12"
 _DATA = "2026-12-10"
 
 
+@pytest.fixture(autouse=True)
+def _zegar_po_datach_testow(monkeypatch):
+    """Daty dokumentów w tych testach są z 2026 i 2027 r., a odmowa daty z przyszłości zależy od zegaru maszyny,
+    więc zegar programu stoi po nich. Test odmowy podmienia go sam."""
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2027, 12, 31, 10, 0).astimezone())
+
+
 @pytest.fixture
 def cfg(tmp_path):
     return core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))

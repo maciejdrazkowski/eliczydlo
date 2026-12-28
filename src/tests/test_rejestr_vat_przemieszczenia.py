@@ -509,7 +509,9 @@ def test_proporcja_przy_pelnym_prawie_do_odliczenia_jest_odmowa(cfg_i_baza):
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
 
-def test_numeracja_wew_przemieszczenie_przed_dokumentem_wewnetrznym_dostaje_0002(cfg_i_baza):
+def test_numeracja_wew_przemieszczenie_przed_dokumentem_wewnetrznym_dostaje_0002(cfg_i_baza, monkeypatch):
+    # Dokument WEW z 20.03.2027 jest z przyszłości względem zegara CI, więc zegar programu stoi po nim.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0).astimezone())
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)
     uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
@@ -2524,11 +2526,11 @@ def test_zalegla_wysylka_call_off_blokuje_zamkniecie_miesiaca_za_termin_wdt(cfg_
 
 
 def test_rozliczenie_call_off_w_zamknietym_miesiacu_przechodzi_i_zaleglosc_znika(cfg_i_baza):
-    # Rozliczenie 11.01.2028 wpisuje WDT w styczniu 2028, a ten miesiąc jest zamknięty w KPiR. Program go nie odmawia,
-    # bez złożonego JPK nie ma uwagi, a zaległość za luty 2028 znika.
+    # WDT z rozliczenia 11.01.2028 ma obowiązek 15.02.2028, więc wchodzi w luty 2028. Luty jest zamknięty w KPiR: program
+    # rozlicza bez odmowy, bez złożonego JPK nie ma uwagi, a zaległość za luty znika.
     cfg, conn = cfg_i_baza
     id_wysylki = _wysylka(cfg, conn)
-    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2028-01')")
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2028-02')")
     assert [w.id for w in rv_przemieszczenia.zaleglosci(conn, "2028-02")] == [id_wysylki]
 
     id_przem, numer, uwaga = uslugi_rejestr_vat.rozlicz_call_off(
@@ -2537,14 +2539,14 @@ def test_rozliczenie_call_off_w_zamknietym_miesiacu_przechodzi_i_zaleglosc_znika
 
     assert uwaga is None
     assert numer.startswith("WEW/2028/")
-    assert conn.execute("SELECT okres FROM rejestr_vat_przemieszczenie WHERE id = ?", (id_przem,)).fetchone()[0] == "2028-01"
+    assert conn.execute("SELECT okres FROM rejestr_vat_przemieszczenie WHERE id = ?", (id_przem,)).fetchone()[0] == "2028-02"
     assert rv_przemieszczenia.zaleglosci(conn, "2028-02") == ()
 
 
 def test_rozliczenie_call_off_w_miesiacu_ze_zlozonym_jpk_niesie_uwage_o_korekcie(cfg_i_baza):
     cfg, conn = cfg_i_baza
     id_wysylki = _wysylka(cfg, conn)
-    _zloz_recznie(conn, "JPK_V7M", "2028-01")
+    _zloz_recznie(conn, "JPK_V7M", "2028-02")
 
     _id_przem, _numer, uwaga = uslugi_rejestr_vat.rozlicz_call_off(
         cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
@@ -2555,9 +2557,10 @@ def test_rozliczenie_call_off_w_miesiacu_ze_zlozonym_jpk_niesie_uwage_o_korekcie
 
 
 def test_ustanie_call_off_w_zamknietym_miesiacu_przechodzi_bez_odmowy(cfg_i_baza):
+    # Ustanie 1.09.2027 daje WDT z obowiązkiem 15.10.2027, więc okresem WDT jest październik 2027. Ten miesiąc jest zamknięty.
     cfg, conn = cfg_i_baza
     id_wysylki = _wysylka(cfg, conn)
-    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2027-09')")
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2027-10')")
 
     id_przem, numer, uwaga = uslugi_rejestr_vat.ustanie_call_off(
         cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata"
@@ -2565,7 +2568,7 @@ def test_ustanie_call_off_w_zamknietym_miesiacu_przechodzi_bez_odmowy(cfg_i_baza
 
     assert uwaga is None
     assert numer.startswith("WEW/2027/")
-    assert conn.execute("SELECT okres FROM rejestr_vat_przemieszczenie WHERE id = ?", (id_przem,)).fetchone()[0] == "2027-09"
+    assert conn.execute("SELECT okres FROM rejestr_vat_przemieszczenie WHERE id = ?", (id_przem,)).fetchone()[0] == "2027-10"
 
 
 def test_ustanie_wylaczenia_za_miesiac_ze_zlozonym_jpk_i_vat_ue_mowi_o_korekcie(cfg_i_baza, monkeypatch):
