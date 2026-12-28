@@ -1120,6 +1120,40 @@ def test_pozycja_raty_cit_liczy_odsetki_do_dnia_cit8(conn, kontekst):
     assert [(p.termin, p.odsetki) for p in raty] == [(date(2027, 4, 20), Decimal("498"))]
 
 
+def test_kwartalna_zaliczka_cit_ma_termin_od_ostatniego_miesiaca_kwartalu(conn, kontekst):
+    """Kwartalna zaliczka CIT za 2027-01 (I kwartał) płacona jest 20. dnia po kwartale: za I kwartał to 20.04.2027
+    (art. 25 ust. 1c CIT). Decyzja wpisana za styczeń musi więc mieć termin zaległości 20.04.2027, a nie 20.02.2027,
+    który wynikałby z samego miesiąca.
+
+    Stary kod bierze termin z miesiąca decyzji (`_termin_art_47_par_3` z `okres=2027-01`), więc raty kończą się
+    20.02.2027 i odsetki liczą się o dwa miesiące za długo. Oczekiwane: termin 20.04.2027.
+    Dziś 1.07.2028, rata 5 000 zł: 5 000 × 10,5 % × (dni od 20.04.2027 do 31.03.2028 = 346) / 365 = 498 zł.
+    """
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-cit",
+        okres="2027-01",
+        rodzaj="podatek",
+        data_decyzji="2027-02-21",
+        doreczono=None,
+        kwota="5000",
+        raty=[("2027-03-20", "5000")],
+    )
+
+    raty = [
+        p
+        for p in uslugi_zaleglosci._pozycje_rat(decyzje_organu.lista(conn)[0], date(2028, 7, 1))
+        if p.obowiazek == "Zaliczka CIT"
+    ]
+
+    assert [(p.okres, p.termin, p.odsetki) for p in raty] == [("2027-01", date(2027, 4, 20), Decimal("498"))]
+
+
 def test_zaliczka_cit_dopasowuje_sie_po_okresie_obrotowym_a_nie_roku(conn, kontekst):
     """Okres obrotowy 1.07.2026–30.06.2027. Zaliczka CIT za 2026-10 i decyzja za 2027-03 leżą w tym samym okresie,
     więc decyzja obejmuje część pozycji tak jak przy roku kalendarzowym. Porównanie roku dałoby brak dopasowania
