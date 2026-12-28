@@ -291,9 +291,17 @@ def zamkniecia(request: Request) -> Response:
             request,
             kon,
             rok,
-            request.query_params.get("okres"),
+            _okres_w_roku(request.query_params.get("okres"), rok),
             okres_wycen=_okres_wycen(request.query_params.get("okres_wycen")),
         )
+
+
+def _okres_w_roku(okres: str | None, rok: int) -> str | None:
+    """Miesiąc z adresu przepisany na wybrany rok: `2025-12` przy `rok=2026` to `2026-12`. Rok wybrany wygrywa,
+    więc nagłówek i sekcja miesiąca pokazują ten sam rok. Miesiąc nie jest zgadywany dalej niż rok."""
+    if not okres or len(okres) != 7 or okres[4] != "-":
+        return okres
+    return f"{rok:04d}-{okres[5:7]}"
 
 
 # Zamknięcia miesiąca, roku i okresu są nieodwracalne, a skrót danych zostaje w kluczu operacji: cel jest już we

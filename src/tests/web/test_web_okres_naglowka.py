@@ -273,8 +273,8 @@ def test_zamkniecia_wybor_roku_nie_zostawia_miesiaca_z_innego_roku(zegar_14_grud
     """Zakładka roku 2026 z miesiącem 2025-12 w adresie: sekcja miesiąca i nagłówek zostają w roku 2026."""
     odpowiedz = klient.get("/zamkniecia?rok=2026&okres=2025-12")
     assert odpowiedz.status_code == 200
-    naglowek = _naglowek(odpowiedz)
-    assert naglowek.endswith("2026"), naglowek
+    # Miesiąc 12 zostaje, rok idzie za wyborem: grudzień 2026, nie grudzień 2025.
+    assert _naglowek(odpowiedz) == "grudzień 2026"
 
 
 def test_ryczalt_po_zapisie_pokazuje_rok_okresu_nie_zegara(zegar_10_stycznia, klient, csrf_sesji):
