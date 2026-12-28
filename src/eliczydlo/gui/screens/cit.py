@@ -60,6 +60,7 @@ from datetime import date
 
 from PySide6.QtWidgets import (
     QComboBox,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -123,6 +124,8 @@ _POL_ART38AE = "cit_art38ae"
 _POL_KURS_38AE = "cit_kurs_art38ae"
 _POL_ZALICZKI_BEZ_OKRESU = "cit_zaliczki_bez_okresu"
 _POL_WSKAZ_OKRES = "cit_wskaz_okres_wplaty"
+_POL_OKRESY_WPLATY_CIT = "cit_okresy_wplaty"
+_POL_ZAPIS_WPLATY_CIT = "cit_zapis_wplaty"
 
 #: Pytania o warunki stawki 9%, w kolejności z art. 19 ust. 1 pkt 2 i 1a–1c. Klucz
 #: to nazwa argumentu adaptera `polecenia.potwierdz_stawke_cit`.
@@ -348,6 +351,7 @@ class EkranCit(QWidget):
             _POL_STAWKA,
             _POL_ZALICZKI_BEZ_OKRESU,
             _POL_WSKAZ_OKRES,
+            _POL_ZAPIS_WPLATY_CIT,
         ):
             self._watek.router_bledow.zarejestruj(polecenie, self._blad)
 
@@ -1112,6 +1116,7 @@ class EkranCit(QWidget):
         uklad.setSpacing(styl.ODSTEP_L)
         uklad.addWidget(karta_zaliczka)
         uklad.addWidget(self._zbuduj_zaliczki_bez_okresu())
+        uklad.addWidget(self._zbuduj_formularz_wplaty_cit())
         uklad.addWidget(self._zbuduj_stawke())
         uklad.addWidget(karta_roczne, 1)
         return widok
@@ -1349,6 +1354,76 @@ class EkranCit(QWidget):
         karta.uklad.addLayout(wiersz_okres)
         return karta
 
+    def _zbuduj_formularz_wplaty_cit(self) -> Karta:
+        """Wpłata zaliczki CIT z ekranu CIT. Okres obrotowy pokazuje się tylko dla miesiąca, który dzieli granicę
+        okresów; lista okresów przychodzi z adaptera, a zapis idzie tą samą funkcją co strona i CLI."""
+        self._pole_okres_obrotowy_wplaty_cit = QComboBox()
+        self._pole_okres_obrotowy_wplaty_cit.addItem("— bez wskazania —", None)
+        self._pole_okres_obrotowy_wplaty_cit.setCurrentIndex(0)
+        self._pole_okres_obrotowy_wplaty_cit.setVisible(False)
+        self._etykieta_okres_obrotowy_wplaty_cit = QLabel("Okres obrotowy:")
+        self._etykieta_okres_obrotowy_wplaty_cit.setVisible(False)
+
+        self._pole_data_wplaty_cit = QLineEdit()
+        self._pole_data_wplaty_cit.setPlaceholderText("RRRR-MM-DD (dzień przelewu)")
+        self._pole_miesiac_wplaty_cit = QLineEdit()
+        self._pole_miesiac_wplaty_cit.setPlaceholderText("RRRR-MM (za jaki miesiąc)")
+        self._pole_miesiac_wplaty_cit.editingFinished.connect(
+            lambda: self._odswiez_formularz_wplaty_cit(self._pole_miesiac_wplaty_cit.text().strip())
+        )
+        self._pole_kwota_wplaty_cit = QLineEdit()
+        self._pole_kwota_wplaty_cit.setPlaceholderText("np. 1900,00")
+        self._przycisk_zapisz_wplate_cit = QPushButton("Zapisz wpłatę zaliczki")
+        self._przycisk_zapisz_wplate_cit.clicked.connect(self._zapisz_wplate_cit)
+
+        formularz = QFormLayout()
+        formularz.addRow("Data przelewu:", self._pole_data_wplaty_cit)
+        formularz.addRow("Za okres:", self._pole_miesiac_wplaty_cit)
+        formularz.addRow("Kwota:", self._pole_kwota_wplaty_cit)
+
+        wiersz_okres = QHBoxLayout()
+        wiersz_okres.addWidget(self._etykieta_okres_obrotowy_wplaty_cit)
+        wiersz_okres.addWidget(self._pole_okres_obrotowy_wplaty_cit, 1)
+
+        karta = Karta("Wpłata zaliczki CIT")
+        karta.uklad.addLayout(formularz)
+        karta.uklad.addLayout(wiersz_okres)
+        karta.dodaj(self._przycisk_zapisz_wplate_cit)
+        return karta
+
+    def _zapisz_wplate_cit(self) -> None:
+        """Zapis zaliczki CIT tą samą usługą co strona i CLI. Okres obrotowy idzie z listy, pusty wybór to
+        brak wskazania, który usługa odrzuci, gdy miesiąc dzieli granicę okresów."""
+        miesiac = self._pole_miesiac_wplaty_cit.text().strip()
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPIS_WPLATY_CIT,
+            polecenia.zapisz_wplate,
+            "zaliczka_cit",
+            self._pole_data_wplaty_cit.text(),
+            miesiac,
+            self._pole_kwota_wplaty_cit.text(),
+            "",
+            opis=f"Zapis zaliczki CIT za {miesiac}",
+            okres_obrotowy_id=self._pole_okres_obrotowy_wplaty_cit.currentData(),
+        )
+
+    def _odswiez_formularz_wplaty_cit(self, miesiac: str) -> None:
+        """Pokazuje wybór okresu tylko dla miesiąca z dwoma okresami; w pozostałych przypadkach pole jest ukryte."""
+        self._kontekst.wyslij(
+            self._watek, _POL_OKRESY_WPLATY_CIT, polecenia.okresy_zaliczki_cit_miesiaca, miesiac
+        )
+
+    def _pokaz_okresy_wplaty_cit(self, okresy) -> None:
+        self._pole_okres_obrotowy_wplaty_cit.clear()
+        self._pole_okres_obrotowy_wplaty_cit.addItem("— bez wskazania —", None)
+        for okres in okresy:
+            self._pole_okres_obrotowy_wplaty_cit.addItem(okres.etykieta, okres.okres_id)
+        self._pole_okres_obrotowy_wplaty_cit.setCurrentIndex(0)
+        widoczne = bool(okresy)
+        self._pole_okres_obrotowy_wplaty_cit.setVisible(widoczne)
+        self._etykieta_okres_obrotowy_wplaty_cit.setVisible(widoczne)
+
     def odswiez_zaliczki_bez_okresu(self) -> None:
         self._wyczysc_zaliczki_bez_okresu(_ZALICZKI_BEZ_OKRESU_CZYTANIE)
         self._kontekst.wyslij(self._watek, _POL_ZALICZKI_BEZ_OKRESU, polecenia.zaliczki_cit_bez_okresu)
@@ -1568,6 +1643,11 @@ class EkranCit(QWidget):
             self._pokaz_okresy(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZALICZKI_BEZ_OKRESU:
             self._pokaz_zaliczki_bez_okresu(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_OKRESY_WPLATY_CIT:
+            self._pokaz_okresy_wplaty_cit(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZAPIS_WPLATY_CIT:
+            self._zaslona.ukryj()
+            self._pole_kwota_wplaty_cit.clear()
         elif id_polecenia == _POL_WSKAZ_OKRES:
             self._zaslona.ukryj()
             self._ustaw_stan_wskazania_okresu()
@@ -1675,4 +1755,6 @@ class EkranCit(QWidget):
             self._etykieta_zaliczki_bez_okresu.setText(_ZALICZKI_BEZ_OKRESU_NIE_WCZYTANE)
         elif id_polecenia == _POL_WSKAZ_OKRES:
             self._ustaw_stan_wskazania_okresu()
+        elif id_polecenia == _POL_ZAPIS_WPLATY_CIT:
+            self._zaslona.ukryj()
         pokaz_blad_domenowy(self, wyjatek)
