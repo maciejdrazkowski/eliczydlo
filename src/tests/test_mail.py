@@ -390,10 +390,9 @@ class AtrapaSMTPZLoginemSpozaAscii(AtrapaSMTP):
 def test_znak_spoza_ascii_w_hasle_daje_zrozumiala_odmowe(
     conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
 ) -> None:
-    """Przed poprawką `UnicodeEncodeError` przechodzi surowy: asercja `pytest.raises(FakturyError)`
-    pada na nieobsłużonym wyjątku, a dziennik nie dostaje wpisu `.nieudana`. Po poprawce: `FakturyError`,
-    wpis `.nieudana`, komunikat po polsku bez hasła (`HASLO` ma w tekście zero znaków spoza ASCII,
-    więc występą całe w komunikacie tylko wtedy, gdy kod wpisuje treść hasła)."""
+    """Przed poprawką `UnicodeEncodeError` przechodzi surowo: `pytest.raises(FakturyError)` pada na tym
+    wyjątku, a dziennik nie dostaje wpisu `.nieudana`. Po poprawce: `FakturyError`, wpis `.nieudana` i komunikat
+    po polsku bez angielskiego tekstu biblioteki i bez hasła."""
     id_faktury = _dodaj_fakture(conn, tmp_path)
     atrapa = AtrapaSMTPZLoginemSpozaAscii()
     with pytest.raises(FakturyError) as blad:
