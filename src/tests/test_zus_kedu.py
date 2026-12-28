@@ -1439,11 +1439,13 @@ def test_rud_odmawia_z_kodem_i_kanalem_wedlug_zus_pl():
     assert "eZUS" in str(blad.value)
 
 
-def _wyrejestrowanie(kod_tytulu: str = "051000", kod_przyczyny: str = "100") -> bytes:
+def _wyrejestrowanie(
+    kod_tytulu: str = "051000", kod_przyczyny: str = "100", ostatni: date = date(2027, 9, 30)
+) -> bytes:
     return kedu.buduj_wyrejestrowanie_xml(
         OSOBA_ZGLOSZENIA,
         kod_tytulu,
-        date(2027, 9, 30),
+        ostatni,
         kod_przyczyny,
         nip_platnika="1122003017",
         producent="p",
@@ -1485,6 +1487,17 @@ def test_zwua_pracownika_odmawia_bo_blok_v_nie_jest_wypelniany():
     with pytest.raises(NieprawidloweDaneError) as blad:
         _wyrejestrowanie(kod_tytulu="011000")
     assert blad.value.kod == "zus.zgloszenie_brak_bloku_v"
+
+
+def test_zwua_pracownika_odmowa_podaje_kanal_i_termin():
+    """Odmowa dla pracownika mówi, gdzie i do kiedy złożyć wyrejestrowanie: ZWUA w ePłatniku albo PUE ZUS, 7 dni od
+    ostatniego dnia tytułu. Ostatni dzień tytułu 31.03.2027, więc termin to 07.04.2027 (ręcznie: 31.03 + 7 dni).
+    Dziś odmowa nie podaje ani kanału, ani daty."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wyrejestrowanie(kod_tytulu="011000", ostatni=date(2027, 3, 31))
+    assert blad.value.kod == "zus.zgloszenie_brak_bloku_v"
+    assert "ePłatnik" in str(blad.value)
+    assert "2027-04-07" in str(blad.value)
 
 
 @pytest.mark.parametrize(
