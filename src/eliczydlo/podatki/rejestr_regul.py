@@ -594,6 +594,10 @@ ODSETKI_ZA_ZWLOKE_STAWKA = "odsetki_za_zwloke_stawka"
 ODSETKI_OBNIZONE_ULAMEK = "odsetki_obnizone_ulamek"
 #: Ułamek stawki odsetek za zwłokę w przypadkach z art. 56b OP: 1,5.
 ODSETKI_PODWYZSZONE_ULAMEK = "odsetki_podwyzszone_ulamek"
+#: Przypadki art. 56b Ordynacji, które karta podaje w parametrze `przypadek` liczenia `podwyzszona_stawka`:
+#: pkt 1 (zaniżenie ujawnione przez organ), pkt 2 (korekta po czynnościach, zawiadomieniu albo upoważnieniu),
+#: pkt 3 (niezłożona deklaracja i brak zapłaty). Próg 25 % i pięciokrotność są tylko przy `korekta`.
+PRZYPADKI_ART_56B = frozenset({"ujawnione_przez_organ", "korekta", "niezlozona_deklaracja"})
 #: Opłata operatora wyznaczonego za traktowanie przesyłki listowej jako poleconej
 #: (art. 54 § 1 pkt 5 OP): odsetek nie nalicza się, jeżeli nie przekraczają jej
 #: trzykrotności. Wartość z cennika usług powszechnych, nie z ustawy.

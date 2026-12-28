@@ -426,10 +426,10 @@ def podwyzszona_stawka(
     if stan.vat_na(_dzien_vat(stan, trafienie)) != "czynny":
         return _nieznane("Podwyższona stawka odsetek dotyczy tylko czynnego podatnika VAT.")
     przypadek = parametry.get("przypadek", "")
-    if przypadek not in podatki_kary.PRZYPADKI_ART_56B:
+    if przypadek not in rejestr_regul.PRZYPADKI_ART_56B:
         return _nieznane("Nie wiadomo, który przypadek z art. 56b Ordynacji dotyczy tej sprawy.")
     if przypadek == "korekta":
-        odmowa = _odmowa_progow_korekty(stan, trafienie, odpowiedzi, parametry, termin)
+        odmowa = _odmowa_progow_korekty(trafienie.kwota, odpowiedzi, parametry, termin)
         if odmowa is not None:
             return odmowa
     mnoznik = rejestr_regul.ODSETKI_PODWYZSZONE_ULAMEK
@@ -446,13 +446,14 @@ def podwyzszona_stawka(
 
 
 def _odmowa_progow_korekty(
-    stan: Stan,
-    trafienie: Trafienie,
+    kwota: Decimal,
     odpowiedzi: Mapping[str, str],
     parametry: Mapping[str, str],
     termin: date,
 ) -> Wynik | None:
-    """Przy korekcie (art. 56b pkt 2) sprawdza oba progi. Zwraca odmowę albo `None`, gdy oba są spełnione."""
+    """Przy korekcie (art. 56b pkt 2) sprawdza oba progi. Zwraca odmowę albo `None`, gdy oba są spełnione.
+
+    `kwota` to kwota sprawy, którą wołający sprawdził jako znaną (brak kwoty kończy się wcześniej, nie tutaj)."""
     naleznosc_tekst = odpowiedzi.get(parametry["naleznosc_z"], "")
     if not naleznosc_tekst:
         return _nieznane("Podaj należność, wtedy sprawdzimy warunki podwyższonej stawki.")
@@ -462,10 +463,10 @@ def _odmowa_progow_korekty(
         return _nieznane(str(blad))
     if naleznosc <= 0:
         return _nieznane("Należność musi być większa od zera, wtedy sprawdzimy warunki podwyższonej stawki.")
-    if naleznosc < trafienie.kwota:
+    if naleznosc < kwota:
         return _nieznane("Zaniżenie nie może być większe niż należność. Popraw należność.")
     dzien_progu = termin + timedelta(days=1)
-    warunki = podatki_kary.warunki_podwyzszonej(trafienie.kwota, naleznosc, dzien_progu)
+    warunki = podatki_kary.warunki_podwyzszonej(kwota, naleznosc, dzien_progu)
     if warunki.procent_ok and warunki.prog_ok:
         return None
     return _nieznane(_powod_warunkow(warunki, dzien_progu))

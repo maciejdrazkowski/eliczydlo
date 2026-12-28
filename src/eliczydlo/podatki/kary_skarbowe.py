@@ -17,11 +17,6 @@ from eliczydlo.podatki import rejestr_regul
 
 WariantSankcji = Literal["bez_korekty", "po_kontroli", "celno_skarbowa"]
 
-#: Przypadki art. 56b Ordynacji, które karta podaje w parametrze `przypadek` liczenia `podwyzszona_stawka`:
-#: pkt 1 (zaniżenie ujawnione przez organ), pkt 2 (korekta po czynnościach, zawiadomieniu lub upoważnieniu), pkt 3
-#: (niezłożona deklaracja i brak zapłaty). Próg 25 % i pięciokrotność są tylko przy `korekta`.
-PRZYPADKI_ART_56B = frozenset({"ujawnione_przez_organ", "korekta", "niezlozona_deklaracja"})
-
 _KLUCZ_SANKCJI: dict[WariantSankcji, str] = {
     "bez_korekty": rejestr_regul.SANKCJA_VAT_PELNA,
     "po_kontroli": rejestr_regul.SANKCJA_VAT_PO_KONTROLI,
