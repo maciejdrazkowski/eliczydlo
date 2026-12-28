@@ -539,7 +539,6 @@ def test_podatek_poprzedniej_zaliczki_to_koniec_poprzedniego_miesiaca_zaliczkowe
 def test_zaliczki_miesieczne_licza_dochod_raz_na_miesiac(spolka, monkeypatch) -> None:
     """Zaliczki za styczeń, luty i marzec (terminy 20.02, 20.03 i 20.04, więc 24.04 obejmuje wszystkie trzy). Każda
     liczy dochód narastająco do swojego miesiąca raz: 1 + 1 + 1 = 3 wywołania `dochod_podatkowy`.
-    Przed zmianą zaliczka za luty i marzec liczyła też poprzedni miesiąc: 1 + 2 + 2 = 5 wywołań.
     Dochód do 31.01 i 28.02 to 0 zł, do 31.03 to 10 000 zł, czyli podatek 900 zł. Próg z art. 25 ust. 18 to 1 000 zł,
     więc 900 zł nie jest zaległością i lista pozycji zostaje pusta."""
     cfg, conn, _, _ = spolka
@@ -559,8 +558,7 @@ def test_zaliczki_miesieczne_licza_dochod_raz_na_miesiac(spolka, monkeypatch) ->
 
 
 def test_zaliczka_za_miesiac_po_okresie_odmawia_zamiast_kwoty_na_koniec_okresu(spolka) -> None:
-    """Okres 2026 kończy się 31.12.2026, a zaliczka za marzec 2027 do niego nie należy. Przed poprawką miesiąc był
-    przycinany do 31.12.2026 i zaliczka liczyła się na ten dzień, z wpłatami z 2027 w sumie. Teraz odmowa z kodem
+    """Okres 2026 kończy się 31.12.2026, a zaliczka za marzec 2027 do niego nie należy.12.2026 i zaliczka liczyła się na ten dzień, z wpłatami z 2027 w sumie. Teraz odmowa z kodem
     `podatki.cit_miesiac_poza_okresem`, zanim program sięgnie do dochodu."""
     _, conn, _, _ = spolka
     okres = OkresObrotowy(
@@ -1232,8 +1230,7 @@ def _zakresy(conn: sqlite3.Connection) -> list[tuple[str, str | None]]:
 def test_usuniecie_ostatniej_kartoteki_otwiera_poprzednia(tmp_path):
     """Kartoteka od 2026-01-01 (status maly), potem od 2027-01-01 (pozostaly). Po poprzedniej dacie zakończenia
     (31.12.2026) poprzednia kartoteka jest zamknięta. Usunięcie kartoteki od 2027 otwiera tę z 2026 z
-    `obowiazuje_do = NULL`, czyli wraca do stanu sprzed wpisu. Oczekiwane: jeden wiersz (2026-01-01, NULL).
-    Przed poprawką funkcji `usun_ostatni_profil` nie było, więc test pada na AttributeError."""
+    `obowiazuje_do = NULL`, czyli wraca do stanu sprzed wpisu. Oczekiwane: jeden wiersz (2026-01-01, NULL)."""
     conn = _polaczenie_kartoteki(tmp_path)
     _kartoteka(conn, od=date(2026, 1, 1), status="maly")
     _kartoteka(conn, od=date(2027, 1, 1))
@@ -1246,8 +1243,7 @@ def test_usuniecie_ostatniej_kartoteki_otwiera_poprzednia(tmp_path):
 
 def test_po_usunieciu_mozna_wpisac_kartoteke_od_wczesniejszego_dnia(tmp_path):
     """Błędna kartoteka od 2027-01-01 blokuje wpis od 2026-01-01 (nowa musi zaczynać się po otwartej). Po jej
-    usunięciu wpis od 2026-01-01 przechodzi, a w tabeli zostaje jeden wiersz od 2026-01-01 bez końca.
-    Przed poprawką wpis od 2026 odmawiał, a usunięcia nie było."""
+    usunięciu wpis od 2026-01-01 przechodzi, a w tabeli zostaje jeden wiersz od 2026-01-01 bez końca."""
     conn = _polaczenie_kartoteki(tmp_path)
     _kartoteka(conn, od=date(2027, 1, 1))
 
@@ -1315,7 +1311,7 @@ def test_usuniecie_odmawia_gdy_zawiadomienie_zaw_rd_ma_ten_sam_poczatek(tmp_path
 
 def test_usuniecie_zapisuje_dziennik_z_dane_przed(tmp_path):
     """Udane usunięcie zapisuje jedną operację `usuniecie_profilu_cit` w dzienniku z danymi kartoteki przed zmianą
-    (`dane_przed` zawiera datę początku i status). Przed poprawką wpisu nie było."""
+    (`dane_przed` zawiera datę początku i status)."""
     conn = _polaczenie_kartoteki(tmp_path)
     _kartoteka(conn, od=date(2027, 1, 1))
 
@@ -1390,8 +1386,7 @@ def test_dziennik_usuniecia_niesie_date_i_status_kartoteki(tmp_path):
 
 def test_usuniecie_odmawia_gdy_za_rok_kartoteki_zlozono_cit8(tmp_path):
     """Kartoteka od 2026-01-01 (maly) i okres obrotowy 2026 z już złożonym CIT-8 za 2026. Usunięcie zmieniłoby stawkę
-    roku, który ma zeznanie, więc odmowa `podatki.cit_profil_cit8`, kartoteka zostaje. Przed poprawką usunięcie
-    przechodziło, bo sprawdzano tylko zamknięte okresy i ZAW-RD."""
+    roku, który ma zeznanie, więc odmowa `podatki.cit_profil_cit8`, kartoteka zostaje."""
     conn = _polaczenie_kartoteki(tmp_path)
     _kartoteka(conn, od=date(2026, 1, 1), status="maly")
     conn.execute(

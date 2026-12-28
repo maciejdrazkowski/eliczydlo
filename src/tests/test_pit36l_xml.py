@@ -589,8 +589,7 @@ def test_nieudany_zapis_zostawia_stary_plik_i_nie_zostawia_tmp(jdg, monkeypatch)
 
 def test_odmowa_po_nieudanym_zapisie_nie_wraca_stara_tresc_z_oczekujacego(jdg, monkeypatch):
     """Zapis na dysk padł, więc bajty czekają w `plik_oczekujacy`. Kolejne wywołanie odmawia (zbycie). Odmowa porzuca
-    oczekujące bajty, więc `ponow_oczekujace` nic nie zapisuje pod bieżącą nazwą. Przed poprawką `plik ponow`
-    przywróciłby XML sprzed odmowy."""
+    oczekujące bajty, więc `ponow_oczekujace` nic nie zapisuje pod bieżącą nazwą."""
     cfg, conn = jdg
     _zbuduj_rok_2026(conn)
     sciezka = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
@@ -611,8 +610,7 @@ def test_odmowa_po_nieudanym_zapisie_nie_wraca_stara_tresc_z_oczekujacego(jdg, m
 
 
 def test_zlozone_zeznanie_pit36l_po_odmowie_nie_zmienia_nazwy(jdg, monkeypatch):
-    """Złożony plik zostaje pod swoją nazwą także po odmowie kolejnego wywołania (jak PIT-28). Przed poprawką
-    odmowa zmieniała jego nazwę na `.nieaktualny`, a złożony plik nie jest już tym, który wyjdzie."""
+    """Złożony plik zostaje pod swoją nazwą także po odmowie kolejnego wywołania (jak PIT-28).nieaktualny`, a złożony plik nie jest już tym, który wyjdzie."""
     cfg, conn = jdg
     # Podmiot zapisuje program przy inicjacji z config.toml, tak jak przy pierwszym otwarciu bazy.
     uslugi_podmiot.zapewnij_podmiot(cfg, conn)
@@ -1151,7 +1149,6 @@ def test_usluga_zeznanie_kwartalne_przekazuje_rok_startu_z_konfiguracji(jdg):
 def test_skladki_spoleczne_zaplacone_w_poz_40_i_podstawa_po_nich():
     # JDG na pełnym ZUS: dochód 100 000 zł, składki społeczne zapłacone 19 000 zł (P_40), zdrowotna do odliczenia
     # 4 900 zł (P_41). Podstawa 100 000 − 19 000 − 4 900 = 76 100 zł (P_50, P_73); podatek 19 % = 14 459 zł (P_81).
-    # Przed poprawką P_40 brakowało, P_50 wychodziło 95 100 zł i generator przerywał się na asercji podstawy.
     dane = _dane(
         2026,
         przychod_roczny=_D("100000.00"),
@@ -1283,8 +1280,7 @@ def test_zbycie_w_roku_odmawia_zeznania_bez_pliku(jdg):
 def test_ulga_spoza_pit36l_odmawia_zeznania_bez_pliku(jdg, ulga):
     """Dwa przypadki z kwotami wpisanymi wprost, nic nie liczone: wpłata na IKZE 1 000,00 zł w 2026 r.
     (art. 26 ust. 1 pkt 2b) albo darowizna na kształcenie zawodowe 500,00 zł (art. 26 ust. 1 pkt 9 lit. d).
-    PIT-36L żadnej z nich nie odlicza, więc zeznanie odmawia kodem podatki.pit36l_ulgi i plik XML nie powstaje.
-    Przed poprawką zeznanie powstawało bez tych ulg i bez komunikatu, więc `pytest.raises` nie złapał odmowy."""
+    PIT-36L żadnej z nich nie odlicza, więc zeznanie odmawia kodem podatki.pit36l_ulgi i plik XML nie powstaje.raises` nie złapał odmowy."""
     cfg, conn = jdg
     _zbuduj_rok_2026(conn)
     if ulga == "ikze":
@@ -1473,8 +1469,7 @@ def test_zeznanie_pit36l_xml_niesie_kwartalna_zaliczke_za_marzec_po_koncu_lutego
 def test_zawieszony_kwartal_zaliczka_za_marzec_po_koncu_lutego_jest_zero(conn):
     """PIT-36L liniowy, zaliczki kwartalne, koniec działalności 28.02.2026, a cały I kwartał zawieszony (art. 44 ust. 10
 ustawy o PIT). Przychód stycznia 20 000 zł, bez kosztów. Zawieszony kwartał nie niesie zaliczki, więc za marzec należne
-0 zł i za rok 0 zł. Ręcznie: 19 % × 20 000 zł = 3 800 zł byłoby zaliczką bez zawieszenia. Zgłoszone w recenzji: przed
-poprawką zaliczka po końcu liczyła się mimo zawieszenia (3 800 zł). Tego nie uruchomiono."""
+0 zł i za rok 0 zł. Ręcznie: 19 % × 20 000 zł = 3 800 zł byłoby zaliczką bez zawieszenia."""
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     _profil_sposob(conn, "kwartalne", False)
     kpir_model.zaksieguj_przychod(

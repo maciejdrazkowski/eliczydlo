@@ -330,7 +330,7 @@ def test_rodzaj_darowizny_odbudowy_ma_ustawowy_zakres(klient, csrf_sesji):
 
 def test_formularz_dziecka_zapisuje_odpowiedz_pelnoletniego(klient, csrf_sesji, baza_ksiegowa):
     """Formularz ulgi z polem `pelnoletnie_ust6=pkt3` zapisuje 3. Dziecko urodzone 15.07.2001, 7 miesięcy ulgi
-    (styczeń–lipiec 2026, do 25. urodzin). Przed poprawką formularz nie znał tego pola."""
+    (styczeń–lipiec 2026, do 25. urodzin)."""
     odp = _post(
         klient,
         csrf_sesji,
@@ -355,8 +355,7 @@ def test_formularz_dziecka_zapisuje_odpowiedz_pelnoletniego(klient, csrf_sesji, 
 
 
 def test_pole_pelnoletniego_ma_wlasna_etykiete_poza_orzeczeniem():
-    """Odpowiedź o pełnoletnie dziecko ma własną etykietę. Przed poprawką pole siedziało w `<label>` pytania o
-    orzeczenie, więc drugi wybór „nie wpisano” pod orzeczeniem nie mówił, czego dotyczy. Ręcznie: blok od `<label`
+    """Odpowiedź o pełnoletnie dziecko ma własną etykietę. Ręcznie: blok od `<label`
     do `</label>` wokół `pelnoletnie_ust6` nie zawiera `ma_orzeczenie`, a szablon opisuje pkt 2 jako zasiłek."""
     from pathlib import Path as _Path
 

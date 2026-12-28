@@ -132,7 +132,7 @@ def test_pelnoletnie_odpowiedz_jest_w_tabeli_a_nie_w_dzienniku(repo, capsys):
 
 def test_pomoc_pelnoletniego_rozroznia_pkt2_i_pkt3(repo, capsys):
     """Pomoc `--pelnoletnie-ust6` mówi, co znaczy pkt 2 (zasiłek albo renta socjalna) i pkt 3 (nauka do 25. roku
-    życia, z warunkiem z ust. 4e). Przed poprawką pomoc tego nie mówiła."""
+    życia, z warunkiem z ust. 4e)."""
     with pytest.raises(SystemExit):
         _uruchom(repo, "podatki", "pit36-ulgi", "dodaj", "--help")
     # argparse zawija długi tekst pomocy, więc spacje są normalizowane, zanim szukamy fraz.

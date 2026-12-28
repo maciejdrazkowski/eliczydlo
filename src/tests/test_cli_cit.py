@@ -475,8 +475,7 @@ def test_lista_roznic_nazywa_brakujaca_odpowiedz(spolka: Path, capsys) -> None:
 def test_cit_profil_usun_bez_flagi_pokazuje_kartoteke_i_odmawia(spolka: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Bez `--potwierdzam-usuniecie` polecenie wypisuje otwartą kartotekę (rok, status, stawkę), odmawia kodem 1 i nic
     nie kasuje. Stawka to wartość z `rejestr_regul.obowiazujaca` dla klucza kartoteki, czyli tej samej funkcji, której
-    użyje `cit profil pokaz`. Dziennik bez wpisu `usuniecie_profilu_cit`, kartoteka zostaje.
-    Przed zmianą CLI nie czytało kartoteki przed odmową, więc wypisu nie było (test pada na asercji o treści)."""
+    użyje `cit profil pokaz`. Dziennik bez wpisu `usuniecie_profilu_cit`, kartoteka zostaje."""
     from eliczydlo.core import db as core_db
     from eliczydlo.podatki import rejestr_regul as regul
 
@@ -521,7 +520,7 @@ def test_cit_profil_usun_z_flaga_kasuje_kartoteke_i_zapisuje_dziennik(
 
 def test_cit_profil_usun_bez_reguly_na_dzien_nie_blokuje_usuniecia(spolka, capsys, monkeypatch):
     """Brak reguły stawki na dzień kartoteki (np. data sprzed zakodowanych przepisów) nie blokuje usunięcia: stawka
-    tylko się wypisuje, a usunięcie idzie dalej z flagą. Przed poprawką wyjątek z rejestru odmawiał nawet z flagą."""
+    tylko się wypisuje, a usunięcie idzie dalej z flagą."""
     from eliczydlo.bledy import PodatkiError
     from eliczydlo.podatki import rejestr_regul
 
@@ -540,8 +539,7 @@ def test_cit_profil_usun_bez_reguly_na_dzien_nie_blokuje_usuniecia(spolka, capsy
 
 
 def test_cit_profil_usun_ryczaltu_nie_wypisuje_stawki_cit(spolka, capsys):
-    """Kartoteka ryczałtu (estoński CIT) nie ma stawki CIT, więc wypis pokazuje status i nie drukuje stawki 9 %.
-    Przed poprawką wypisywał 0,09 jako stawkę tej spółki."""
+    """Kartoteka ryczałtu (estoński CIT) nie ma stawki CIT, więc wypis pokazuje status i nie drukuje stawki 9 %."""
     baza = core_config.wczytaj(sciezka_config=spolka).sciezka("baza_danych")
     conn = db.polacz(baza)
     try:

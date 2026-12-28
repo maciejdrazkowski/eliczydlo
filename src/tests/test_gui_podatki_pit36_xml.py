@@ -353,8 +353,7 @@ def test_plik_xml_na_lokalnej_bazie_nie_pokazuje_przycisku_pobrania(
     qtbot, tmp_path, pomost_zadan, zamknij_watek
 ):
     """Na lokalnej bazie plik leży na tym komputerze, więc po zapisie XML (ustaw_plik, potem wynik) przycisk
-    „Otwórz plik (pobierz z serwera)” zostaje ukryty, a wydruk widoczny. Przed poprawką `_pokaz_wynik(True)`
-    wymuszał widoczność przycisku i klik nic nie robił."""
+    „Otwórz plik (pobierz z serwera)” zostaje ukryty, a wydruk widoczny."""
     cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
     panel = ekran.panel_xml_pit36
@@ -435,8 +434,7 @@ def test_przycisk_xml_bez_danych_odmawia_i_nie_zapisuje_pliku(
 def test_wydruk_pit36_w_trybie_zdalnym_pobiera_sie_z_serwera(
     qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
 ):
-    """C126#4: wydruk PIT-36 zapisany przez serwer dostaje przycisk pobrania w trybie zdalnym (`ustaw_plik`).
-    Przed poprawką panel chował przycisk i pokazywał tylko ścieżkę na serwerze. Pełny wydruk wymaga
+    """C126#4: wydruk PIT-36 zapisany przez serwer dostaje przycisk pobrania w trybie zdalnym (`ustaw_plik`). Pełny wydruk wymaga
     skali i danych, więc wynik wstawiony jest wprost: `przyjmij` przepuszcza go atrapą, a plik leży na serwerze.
     Oczekiwanie: po wyniku przycisk widoczny, a klik pobiera ten sam bajt-w-bajt plik i otwiera go."""
     from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
@@ -468,9 +466,7 @@ def test_dziecko_pelnoletnie_uczace_sie_zapisuje_odpowiedz_z_okna(
 ):
     """Dialog ulgi z dzieckiem urodzonym 15.07.2001, 7 miesięcy (styczeń–lipiec 2026, do 25. urodzin), odpowiedź
     „pkt 3” w polu `pelnoletnie_ust6`. Oczekiwane: jeden wiersz z wartością 3 w bazie, zgodnie z CHECK migracji 0508
-    (0, 2, 3). Ręcznie: 92,67 zł × 7 miesięcy = 648,69 zł, ale w tym teście kwota nie jest sprawdzana, tylko zapis.
-    Przed zmianą dialog nie miał pola `pelnoletnie_ust6`, więc `_wypelnij` rzucał KeyError i test nie dochodził
-    do zapisu."""
+    (0, 2, 3). Ręcznie: 92,67 zł × 7 miesięcy = 648,69 zł, ale w tym teście kwota nie jest sprawdzana, tylko zapis."""
     cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
     panel = ekran.panel_xml_pit36
@@ -502,8 +498,7 @@ def test_dziecko_pelnoletnie_uczace_sie_zapisuje_odpowiedz_z_okna(
 def test_pelnoletnie_pytanie_rozpisuje_pkt2_i_pkt3():
     """Pytanie o pełnoletnie dziecko (art. 27f ust. 6) opisuje oba przypadki z art. 6 ust. 4c. Pkt 2: zasiłek
     pielęgnacyjny albo renta socjalna, bez warunku nauki. Pkt 3: nauka do 25. roku życia, a dochody i przychody dziecka
-    nie przekraczają 12-krotności renty socjalnej (art. 6 ust. 4e). Przed poprawką etykieta mówiła „uczące się” także
-    przy pkt 2 i nie wymieniała warunku z ust. 4e."""
+    nie przekraczają 12-krotności renty socjalnej (art. 6 ust. 4e). 4e."""
     from eliczydlo.gui.dialogi_pit36_xml import _ETYKIETY_POL_ULGI, _WYBORY_ULGI
 
     etykieta = _ETYKIETY_POL_ULGI["pelnoletnie_ust6"]

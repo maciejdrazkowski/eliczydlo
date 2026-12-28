@@ -600,15 +600,14 @@ def test_dziecko_u_malzonka_bez_malzonka_w_zeznaniu_odmawia(conn: sqlite3.Connec
 
 def test_pelnoletnie_bez_odpowiedzi_mowi_usun_wpis_i_dodaj_ponownie():
     """Wpis pełnoletniego dziecka bez odpowiedzi (`pelnoletnie_ust6` NULL) przy 12 miesiącach odmawia. Odpowiedź siedzi
-    już we wpisie, więc komunikat mówi, żeby usunąć wpis i dodać go ponownie z odpowiedzią. Przed poprawką mówił tylko,
-    żeby wpisać odpowiedź, a nie było jak poprawić wpisu, który już istnieje."""
+    już we wpisie, więc komunikat mówi, żeby usunąć wpis i dodać go ponownie z odpowiedzią."""
     with pytest.raises(PodatkiError) as blad:
         pit36_ulgi.ulga_na_dzieci(
             (_dziecko(id=1, data_urodzenia=date(2008, 6, 10), miesiace=12),),
             rok=ROK,
             malzonek_wpisany=False,
-            dochod_podatnika=_D("50000.00"),
-            dochod_malzonka=_D("0"),
+            dochod_podatnika=Decimal("50000.00"),
+            dochod_malzonka=Decimal("0"),
         )
     tekst = str(blad.value)
     assert "usuń wpis" in tekst
@@ -1643,8 +1642,7 @@ def test_pelnoletnie_uczace_sie_liczy_sie_obok_maloletniego():
     """Dwoje dzieci po 12 miesięcy: małoletnie urodzone 1.05.2015 (92,67 zł × 12 = 1 112,04 zł) i pełnoletnie
     urodzone 10.06.2008 z odpowiedzią „pkt 2” (art. 6 ust. 4c pkt 2 ustawy o PIT). Ulga na pełnoletnie dziecko liczy
     się tak samo (art. 27f ust. 6): 1 112,04 zł. Razem 2 × 1 112,04 = 2 224,08 zł. Dwoje dzieci nie ma progu dochodu
-    (ust. 2 pkt 2), więc dochód 150 000 zł nie zeruje ulgi. Przed poprawką pełnoletnie dziecko odmawiało
-    kodem podatki.ulga_dziecko_miesiace, a pole odpowiedzi nie istniało."""
+    (ust. 2 pkt 2), więc dochód 150 000 zł nie zeruje ulgi.ulga_dziecko_miesiace, a pole odpowiedzi nie istniało."""
     ulga = pit36_ulgi.ulga_na_dzieci(
         (
             _dziecko(id=1, data_urodzenia=date(2015, 5, 1)),
@@ -1722,8 +1720,7 @@ def test_prog_zerujacy_ulge_dodaje_uwage_o_pelnoletnim_uczacym_sie():
     """Jedno dziecko małoletnie (ur. 1.05.2015), 12 miesięcy, bez małżonka, dochód 60 000,00 zł, podatnik nie wychowuje
     samotnie (`False`). Próg 56 000 zł jest przekroczony, więc ulga na jedno dziecko przepada: zamiast 92,67 zł × 12 =
     1 112,04 zł wychodzi 0,00 zł. Wynik niesie uwagę o pełnoletnim dziecku (art. 27f ust. 6). Dziecko ma odpowiedź
-    „nie” o orzeczenie: bez niej program przy dochodzie ponad próg odmawia (test niżej), a nie zgaduje.
-    Przed poprawką `UlgaNaDzieci` nie miał pola `uwaga`, więc asercja na atrybucie padała na AttributeError."""
+    „nie” o orzeczenie: bez niej program przy dochodzie ponad próg odmawia (test niżej), a nie zgaduje."""
     ulga = pit36_ulgi.ulga_na_dzieci(
         (_dziecko(samotnie_wychowuje=False, ma_orzeczenie=False),),
         rok=2026,
@@ -1752,8 +1749,7 @@ def test_prog_bez_orzeczenia_nad_progiem_odmawia():
 
 def test_wydruk_zeznania_pokazuje_uwagi_ulgi():
     """Wydruk kontrolny PIT-36 wypisuje uwagi z ulgi na dzieci (ustalenie: pole `uwagi` na zeznaniu). Kwoty wejściowe
-    są dowolne, bo test sprawdza tylko, że tekst uwagi trafia na wydruk. Przed poprawką `ZeznaniePit36Xml` nie miał
-    pola `uwagi`, więc konstruktor rzucał TypeError."""
+    są dowolne, bo test sprawdza tylko, że tekst uwagi trafia na wydruk."""
     from pathlib import Path
 
     from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -1775,7 +1771,7 @@ def test_wydruk_zeznania_pokazuje_uwagi_ulgi():
 
 def test_pelnoletnie_z_tekstu_przyjmuje_trzy_odpowiedzi_i_brak():
     """`nie` daje 0, `pkt2` daje 2, `pkt3` daje 3 (zbiór z CHECK w migracji 0508). Pusty tekst to brak odpowiedzi
-    (`None`), a nie „nie”. Odpowiedź spoza zbioru to odmowa. Przed poprawką funkcji nie było."""
+    (`None`), a nie „nie”. Odpowiedź spoza zbioru to odmowa."""
     assert pit36_ulgi.pelnoletnie_z_tekstu("nie") == 0
     assert pit36_ulgi.pelnoletnie_z_tekstu("pkt2") == 2
     assert pit36_ulgi.pelnoletnie_z_tekstu("pkt3") == 3
@@ -1786,7 +1782,7 @@ def test_pelnoletnie_z_tekstu_przyjmuje_trzy_odpowiedzi_i_brak():
 
 def test_dziecko_z_odpowiedzia_pkt3_wraca_z_wczytaj(conn):
     """Dziecko urodzone 15.07.2001, 7 miesięcy ulgi (styczeń–lipiec 2026, przed 25. urodzinami w lipcu), odpowiedź
-    `pkt3` zapisana jako 3. `wczytaj` ma zwrócić tę samą wartość. Przed poprawką kolumny nie było."""
+    `pkt3` zapisana jako 3. `wczytaj` ma zwrócić tę samą wartość."""
     pit36_ulgi.dodaj_dziecko(
         conn,
         2026,
@@ -1818,8 +1814,7 @@ def test_xml_pit36_skala_zaliczka_za_marzec_po_koncu_lutego_wchodzi_do_naleznych
     końcu (art. 44 ust. 3g i 3h ustawy o PIT). Przychód stycznia 50 000 zł, bez kosztów i składek.
     Ręcznie: podatek roczny 12 % × 50 000 zł − 3 600 zł = 2 400 zł. Zaliczka za marzec 2 400 zł, wpłacona 20.04.2026
     (okres 2026-03). Oczekiwane w XML: P_307 (należne) = 2 400 zł, P_308 (do zapłaty ponad należne) = 0 zł,
-    P_433 (dopłata) = 0 zł; P_309 i P_435 nie występują. Przed poprawką P_307 = 0 zł, a P_308 = 2 400 zł do zapłaty,
-    choć zaliczka za ten sam miesiąc już była wpłacona."""
+    P_433 (dopłata) = 0 zł; P_309 i P_435 nie występują."""
     _profil_skala(conn, "kwartalne", False)
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
     kpir_model.zaksieguj_przychod(

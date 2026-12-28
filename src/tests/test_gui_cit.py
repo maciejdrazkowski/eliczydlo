@@ -1869,8 +1869,7 @@ def test_ustalenie_kartoteki_bez_potwierdzenia_nie_wola_adaptera(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):
     """Cztery okienka wypełnione, potem `potwierdz_nieodwracalne` zwraca False: kartoteka się nie zapisuje, adapter
-    nie dostaje wywołania. Ręcznie: zero wywołań. Przed poprawką zapis szedł bez pytania, więc asercja pada na
-    niepustej liście wywołań."""
+    nie dostaje wywołania. Ręcznie: zero wywołań."""
     dwa = dwa_podmioty_jdg_i_spolka
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     wolania: list[dict] = []
@@ -1897,8 +1896,7 @@ def test_ustalenie_kartoteki_bez_potwierdzenia_nie_wola_adaptera(
 
 
 def test_usuniecie_kartoteki_bez_potwierdzenia_nie_wola_adaptera(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
-    """Przycisk „Usuń ostatnią kartotekę” z odmowanym potwierdzeniem nie wola adaptera. Ręcznie: zero wywołań.
-    Przed zmianą przycisku nie było, więc asercja na `_przycisk_usun_profil` pada na AttributeError."""
+    """Przycisk „Usuń ostatnią kartotekę” z odmowanym potwierdzeniem nie wola adaptera. Ręcznie: zero wywołań."""
     from eliczydlo.gui.polecenia import DaneProfiluCit
 
     dwa = dwa_podmioty_jdg_i_spolka
@@ -1988,8 +1986,7 @@ def _dodaj_kartoteke_cit(sciezka_bazy, *, od: str, status: str) -> None:
 def test_usuniecie_kartoteki_pyta_o_otwarta_a_nie_o_dzisiejsza(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
     """Dwie kartoteki: od 2026-01-01 (maly), obowiązująca dziś, i od 2062-01-01 (pozostały), otwarta. Usługa kasuje
     otwartą, więc przycisk jest aktywny, a dialog podaje 2062-01-01 i nie wspomina 2026-01-01. Ręcznie: poprzednia
-    kartoteka kończy się dzień przed 2062-01-01, czyli 2061-12-31, więc dzisiejsza data należy do pierwszej.
-    Przed poprawką okno brało datę z kartoteki obowiązującej dziś, czyli dialog podawałby 2026-01-01."""
+    kartoteka kończy się dzień przed 2062-01-01, czyli 2061-12-31, więc dzisiejsza data należy do pierwszej."""
     dwa = dwa_podmioty_jdg_i_spolka
     _dodaj_kartoteke_cit(dwa.spolka.sciezka_bazy, od="2026-01-01", status="maly")
     _dodaj_kartoteke_cit(dwa.spolka.sciezka_bazy, od="2062-01-01", status="pozostaly")
@@ -2017,8 +2014,7 @@ def test_usuniecie_kartoteki_pyta_o_otwarta_a_nie_o_dzisiejsza(qtbot, dwa_podmio
 
 def test_jedyna_kartoteka_z_data_przyszla_daje_przycisk_usuniecia(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
     """Jedyna kartoteka ma przez pomyłkę datę przyszłą (2062-01-01). Nie obowiązuje dziś, więc kartoteka obowiązująca
-    dziś nie istnieje, a przycisk usuwania musi być aktywny, bo usługa tę kartotekę kasuje. Przed poprawką przycisk
-    był wyłączony, choć właśnie po to powstał."""
+    dziś nie istnieje, a przycisk usuwania musi być aktywny, bo usługa tę kartotekę kasuje."""
     dwa = dwa_podmioty_jdg_i_spolka
     _dodaj_kartoteke_cit(dwa.spolka.sciezka_bazy, od="2062-01-01", status="pozostaly")
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
