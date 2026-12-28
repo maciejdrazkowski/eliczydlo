@@ -7850,7 +7850,7 @@ def _polecenie_zlozenia_dodaj(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_zus.sprawdz_reczne_zlozenie(cfg, conn, kanal=args.kanal, rodzaj=args.rodzaj, okres=args.okres)
+        uwaga = uslugi_zus.sprawdz_reczne_zlozenie(cfg, conn, kanal=args.kanal, rodzaj=args.rodzaj, okres=args.okres)
         id_wpisu = uslugi_zlozenia.odnotuj(
             conn,
             kontekst=_kontekst(cfg, f"zlozenia dodaj {args.kanal} {args.rodzaj}"),
@@ -7874,6 +7874,8 @@ def _polecenie_zlozenia_dodaj(args: argparse.Namespace) -> int:
 
     okres = f" za {args.okres}" if args.okres else ""
     print(f"Odnotowano złożenie #{id_wpisu}: {args.rodzaj}{okres} ({args.zlozono}).")
+    if uwaga:
+        print(uwaga)
     if not args.potwierdzenie:
         print(
             "  Bez ścieżki potwierdzenia wpis jest deklaracją, nie dowodem — "

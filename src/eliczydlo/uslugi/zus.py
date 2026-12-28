@@ -1080,21 +1080,53 @@ def _zdanie_dra_wakacje(okres: str) -> str:
     )
 
 
+#: Kody odmowy, przy których DRA płatnika nie powstaje w programie, bo składa ją płatnik w ePłatniku (ryczałt z rocznym
+#: rozliczeniem, składka wspólnika, wakacje bez raportów RCA). Ręczny wpis za taki miesiąc przechodzi.
+_KODY_DRA_POZA_PROGRAMEM = (
+    "zus.dra_roczne_ryczalt",
+    "zus.dra_roczne_zmiana_na_ryczalt",
+    "zus.dra_rca_wspolnik",
+    "zus.dra_wakacje_rca",
+)
+
+#: Zdanie, które wpis ręczny za miesiąc z `dra_poza_programem` niesie do człowieka.
+ZDANIE_V02_RECZNIE = (
+    "DRA za ten miesiąc składa płatnik w ePłatniku, więc program jej nie zbuduje. "
+    "Wynagrodzenie płatnika (V.02) trzeba ująć w niej ręcznie."
+)
+
+
+def dra_poza_programem(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str | None:
+    """Kod odmowy, która zatrzymuje plik DRA płatnika w programie (`_KODY_DRA_POZA_PROGRAMEM`), albo `None`.
+    Każda inna odmowa zostaje odmową."""
+    try:
+        _dane_platnika(cfg, conn, okres, date.today(), do_pliku=True)
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+        return blad.kod if blad.kod in _KODY_DRA_POZA_PROGRAMEM else None
+    return None
+
+
 def sprawdz_reczne_zlozenie(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kanal: str, rodzaj: str, okres: str | None
-) -> None:
+) -> str:
     """`zlozenia dodaj --rodzaj 'ZUS DRA'` i ten sam wpis z okna i strony. Najpierw wakacje składkowe
     właściciela (art. 17a): wtedy DRA składa płatnik, a ręczny wpis odmawia z poleceniem tej drogi. Potem
-    `sprawdz_dra_wlasciciela`. Zły okres przepuszczamy, bo rejestr złożeń odrzuca go sam."""
+    `sprawdz_dra_wlasciciela`. Zły okres przepuszczamy, bo rejestr złożeń odrzuca go sam.
+
+    Zwraca zdanie dla wołającego (pusty napis, gdy nic do powiedzenia). Miesiąc, który program nie zbuduje
+    (`dra_poza_programem`), przechodzi bez odmowy i wtedy zdanie mówi, że V.02 trzeba ująć ręcznie."""
     if kanal != KANAL_ZLOZENIA or klucz_rodzaju(rodzaj) != klucz_rodzaju(RODZAJ_ZLOZENIA) or okres is None:
-        return
+        return ""
     try:
         kedu.sprawdz_format_okresu(okres)
     except NieprawidloweDaneError:
-        return
+        return ""
+    if dra_poza_programem(cfg, conn, okres) is not None:
+        return ZDANIE_V02_RECZNIE
     if _wakacje_rozpoznane(cfg, conn, okres):
         raise NieprawidloweDaneError(_zdanie_dra_wakacje(okres), kod="zus.dra_wakacje_inna_droga")
     sprawdz_dra_wlasciciela(cfg, conn, okres)
+    return ""
 
 
 @dataclass(frozen=True)

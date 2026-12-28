@@ -211,7 +211,7 @@ def odnotuj_zlozenie(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_wpisu = polecenia.odnotuj_zlozenie(
+            wpis = polecenia.odnotuj_zlozenie(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: odnotowanie złożenia {rodzaj.strip()} ({kanal}) z {zlozono.strip()}"),
@@ -225,7 +225,8 @@ def odnotuj_zlozenie(
                 sciezka_potwierdzenia=None,
                 uwagi=_albo_nic(uwagi),
             )
-            return {"tekst": f"Odnotowano złożenie {rodzaj.strip()} (wpis #{id_wpisu} w rejestrze złożeń)."}
+            tekst = f"Odnotowano złożenie {rodzaj.strip()} (wpis #{wpis.id} w rejestrze złożeń)."
+            return {"tekst": f"{tekst} {wpis.uwaga}" if wpis.uwaga else tekst}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

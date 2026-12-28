@@ -9317,6 +9317,14 @@ def pobierz_zlozenia_miesiaca(
     return uslugi_zlozenia.lista(conn, okres=okres)
 
 
+@dataclass(frozen=True)
+class WynikOdnotowania:
+    """Wpis w rejestrze złożeń i zdanie dla człowieka z kontroli DRA (pusty, gdy nie ma czego przekazać)."""
+
+    id: int
+    uwaga: str
+
+
 def odnotuj_zlozenie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -9331,15 +9339,15 @@ def odnotuj_zlozenie(
     kwota: str | None,
     sciezka_potwierdzenia: str | None,
     uwagi: str | None,
-) -> int:
+) -> WynikOdnotowania:
     """Odhaczenie dokumentu złożonego poza programem.
 
     `zrodlo` jest tu na sztywno `'recznie'` i okno nie daje go zmienić:
     wpis z okna powstaje dlatego, że człowiek złożył dokument w cudzym
     portalu. Wartość `'program'` należy do torów, które program wysyła
     sam, i nie wolno jej wyklikać."""
-    uslugi_zus.sprawdz_reczne_zlozenie(cfg, conn, kanal=kanal, rodzaj=rodzaj, okres=okres)
-    return uslugi_zlozenia.odnotuj(
+    uwaga = uslugi_zus.sprawdz_reczne_zlozenie(cfg, conn, kanal=kanal, rodzaj=rodzaj, okres=okres)
+    id_wpisu = uslugi_zlozenia.odnotuj(
         conn,
         kontekst=kontekst,
         kanal=kanal,
@@ -9353,6 +9361,7 @@ def odnotuj_zlozenie(
         sciezka_potwierdzenia=sciezka_potwierdzenia,
         uwagi=uwagi,
     )
+    return WynikOdnotowania(id=id_wpisu, uwaga=uwaga)
 
 
 def zmien_status_zlozenia(

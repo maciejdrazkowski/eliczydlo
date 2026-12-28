@@ -575,11 +575,13 @@ class EkranWysylkiMiesiaca(QWidget):
             self._pokaz_zlozenia(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ODNOTUJ:
             self._ustaw_zajety(False)
+            uwaga = wynik.uwaga if isinstance(wynik, polecenia.WynikOdnotowania) else ""
             QMessageBox.information(
                 self,
                 "Odnotowano",
                 "Złożenie zapisane w rejestrze. Wpis mówi, że dokument "
-                "złożył człowiek — program tego kanału nie wysyła.",
+                "złożył człowiek — program tego kanału nie wysyła."
+                + (f"\n\n{uwaga}" if uwaga else ""),
             )
             self._pokaz()
         elif id_polecenia == _POL_ZMIEN_STATUS:
