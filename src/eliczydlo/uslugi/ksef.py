@@ -1162,19 +1162,27 @@ def uzupelnij_zbiorcze(
     http: httpx.Client | None = None,
 ) -> ksef_zbiorcze.WynikZbiorczych:
     """Sprawdzenie identyfikatorów zbiorczych faktur zakupu, których jeszcze nie sprawdzono. To osobne zadanie
-    po pobraniu, a nie jego część: pobranie nie czeka na zapytania o identyfikatory. Sama uwierzytelnia się
-    w KSeF. Błąd jednej faktury (400, 404, zerwane połączenie) zostaje w `bledy` i nie przerywa sprawdzania
-    pozostałych; odmowa uwierzytelnienia pada wyjątkiem jak przy pobraniu."""
+    po pobraniu, a nie jego część: pobranie nie czeka na zapytania o identyfikatory. Bez faktur do sprawdzenia
+    nie loguje się w KSeF. Błąd jednej faktury (400, 404, zerwane połączenie) i odmowa uwierzytelnienia
+    zostają w `bledy` i nie przerywają pobrania, które już się udało; pozostałe faktury są sprawdzane dalej."""
     podmiot.wymagaj_zgodny(conn, kontekst.entity_id)
     srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
+    dzisiaj = _dzisiaj()
+    if not ksef_zbiorcze.do_sprawdzenia(conn, dzisiaj):
+        return ksef_zbiorcze.WynikZbiorczych()
     wlasny_klient = http is None
     klient = http or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
         with ustaw(kontekst):
-            sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=klient, conn=conn)
+            try:
+                sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=klient, conn=conn)
+            except (KsefError, httpx.HTTPError) as blad:
+                wynik = ksef_zbiorcze.WynikZbiorczych()
+                wynik.bledy.append(f"logowanie do KSeF: {blad}")
+                return wynik
             _, wynik = ksef_zbiorcze.uzupelnij(
                 cfg, conn, http=klient, base_url=cfg.ksef_base_url(srodowisko), sesja=sesja,
-                srodowisko=srodowisko, dzisiaj=_dzisiaj(),
+                srodowisko=srodowisko, dzisiaj=dzisiaj,
             )
             return wynik
     finally:

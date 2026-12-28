@@ -880,8 +880,11 @@ class EkranFakturyZakupu(QWidget):
             # Wynik wrócił — KSeF odpowiedziało, więc ewentualna blokada
             # stanu 6 z poprzedniej próby przestała być prawdą.
             self._wyczysc_siec_niedostepna()
-            # Identyfikatory zbiorcze to osobne zlecenie na tym samym wątku, uruchamiane od razu po pobraniu.
-            # Nie blokują przycisków i nie zmieniają listy faktur, więc nie wymagają odczytu ponownego.
+            dialog = RaportPullDialog(wynik, parent=self)  # type: ignore[arg-type]
+            dialog.exec()
+            self.odswiez()
+            # Identyfikatory zbiorcze zlecamy po raporcie i po odświeżeniu listy: wątek ma jedną kolejkę,
+            # a odczyt listy nie może czekać za zapytaniami o identyfikatory. Nie blokują przycisków i nie zmieniają listy.
             self._kontekst.wyslij(
                 self._watek,
                 _POL_ZBIORCZE,
@@ -889,9 +892,6 @@ class EkranFakturyZakupu(QWidget):
                 opis="Sprawdzenie identyfikatorów zbiorczych po pobraniu",
                 srodowisko=self._stan.ksef_srodowisko,
             )
-            dialog = RaportPullDialog(wynik, parent=self)  # type: ignore[arg-type]
-            dialog.exec()
-            self.odswiez()
         elif id_polecenia == _POL_ZBIORCZE:
             bledy = wynik.bledy  # type: ignore[attr-defined]
             if bledy:

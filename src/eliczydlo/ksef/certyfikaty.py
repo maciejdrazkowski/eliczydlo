@@ -566,8 +566,12 @@ def zloz_i_zapisz(
             kod="ksef.certyfikat_plik_istnieje",
         )
     if numer_referencyjny is None and sciezka_ref.is_file():
-        # Wniosek złożony przed przerwaniem: jego numer leży obok klucza, więc dokończenie go nie wymaga podawania.
-        numer_referencyjny = sciezka_ref.read_text(encoding="utf-8").strip()
+        if sciezka_klucza.is_file():
+            # Wniosek złożony przed przerwaniem: numer leży obok klucza, więc dokończenie nie wymaga podawania.
+            numer_referencyjny = sciezka_ref.read_text(encoding="utf-8").strip()
+        else:
+            # Numer bez klucza nie da się dokończyć (np. przerwane kasowanie): plik znika, a wniosek idzie od nowa.
+            sciezka_ref.unlink()
     if numer_referencyjny is None:
         sprawdz_nazwe_wlasna(nazwa)
         if sciezka_klucza.exists():
@@ -585,8 +589,8 @@ def zloz_i_zapisz(
         # żeby odmowa nie szła najpierw w sieć.
         if not sciezka_klucza.is_file():
             raise KsefError(
-                f"Kontynuacja wniosku {numer_referencyjny} wymaga klucza "
-                f"z {sciezka_klucza}, a pliku nie ma. Bez niego certyfikat "
+                f"Kontynuacja wniosku {numer_referencyjny} wymaga pary: klucza z {sciezka_klucza} "
+                f"i numeru z {sciezka_ref}, a klucza nie ma. Bez niego certyfikat "
                 "nie nadaje się do podpisu — złóż nowy wniosek.",
                 kod="ksef.certyfikat_klucz_oczekujacy_brak",
             )

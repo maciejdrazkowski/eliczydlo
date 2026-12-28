@@ -329,8 +329,8 @@ def pobierz_z_ksef(
                 kontekst=kon.kontekst("strona: pobranie faktur zakupu z KSeF"),
             )
             # Sprawdzenie identyfikatorów zbiorczych idzie po pobraniu, z własnym tokenem: worker bierze zadania
-            # po kolei, a wspólny token dałby konflikt tokenu.
-            kolejka.zlec(
+            # po kolei, a wspólny token dawałby konflikt tokenu.
+            zadanie_zbiorcze = kolejka.zlec(
                 kon.conn,
                 _token_zlecenia(token, {"zadanie": "ksef_zbiorcze"}),
                 "ksef_zbiorcze",
@@ -340,7 +340,10 @@ def pobierz_z_ksef(
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie, odnow_token="tok-pull")
+    # Dwa fragmenty w jednej odpowiedzi: przeglądarka odpytuje oba zadania, a ostrzeżenie zbiorczego trafia na stronę.
+    pobranie = fragment_zadania(request, zadanie, odnow_token="tok-pull")
+    zbiorcze = fragment_zadania(request, zadanie_zbiorcze)
+    return Response(content=pobranie.body + zbiorcze.body, media_type=pobranie.media_type)
 
 
 @router.post("/faktury-zakup/kurs-nbp")

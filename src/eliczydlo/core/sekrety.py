@@ -545,7 +545,7 @@ def zapisz_klucz_pem(sciezka: Path, klucz: KluczPodpisu) -> None:
         Encoding.PEM,
         PrivateFormat.PKCS8,
         NoEncryption(),
-    ))
+    ), tryb=0o600)
     _ustaw_prawa_wlasciciela(sciezka)
 
 
@@ -597,6 +597,7 @@ def zapisz_p12_ksef(
         pkcs12.serialize_key_and_certificates(
             nazwa.encode("utf-8"), klucz, cert, None, NoEncryption()
         ),
+        tryb=0o600,
     )
     _ustaw_prawa_wlasciciela(plik)
     return ()
