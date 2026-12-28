@@ -1154,6 +1154,31 @@ def test_kwartalna_zaliczka_cit_ma_termin_od_ostatniego_miesiaca_kwartalu(conn, 
     assert [(p.okres, p.termin, p.odsetki) for p in raty] == [("2027-01", date(2027, 4, 20), Decimal("498"))]
 
 
+def test_decyzja_cit_za_miesiac_bez_okresu_obrotowego_jest_odmowa(conn, kontekst):
+    """Zaliczka CIT za miesiąc, który nie należy do żadnego okresu obrotowego, nie może być zapisana. Bez okresu
+    nie wiadomo, do kiedy liczyć odsetki od jej rat (CIT-8 z końca okresu), a zgadywanie byłoby błędem.
+
+    Stary kod przyjmował taki zapis, a dopiero liczenie zaległości rzucało wyjątek i wywracało całą listę. Oczekiwane:
+    `NieprawidloweDaneError` z kodem `decyzja.okres_bez_okresu` i zero wierszy w tabeli decyzji.
+    """
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        decyzje_organu.dodaj(
+            _CFG,
+            conn,
+            kontekst=kontekst,
+            zobowiazanie="zaliczka-cit",
+            okres="2027-03",
+            rodzaj="podatek",
+            data_decyzji="2027-04-21",
+            doreczono=None,
+            kwota="5000",
+            raty=[("2027-05-20", "5000")],
+        )
+
+    assert blad.value.kod == "decyzja.okres_bez_okresu"
+    assert decyzje_organu.lista(conn) == []
+
+
 def test_zaliczka_cit_dopasowuje_sie_po_okresie_obrotowym_a_nie_roku(conn, kontekst):
     """Okres obrotowy 1.07.2026–30.06.2027. Zaliczka CIT za 2026-10 i decyzja za 2027-03 leżą w tym samym okresie,
     więc decyzja obejmuje część pozycji tak jak przy roku kalendarzowym. Porównanie roku dałoby brak dopasowania
