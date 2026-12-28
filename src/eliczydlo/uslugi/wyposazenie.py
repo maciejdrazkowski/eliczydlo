@@ -27,7 +27,6 @@ __all__ = [
     "NieprawidloweDaneError",
     "dodaj",
     "lista",
-    "zlikwiduj",
 ]
 
 
@@ -80,44 +79,6 @@ def dodaj(
                     "cena_nabycia": pozycja.cena_nabycia,
                 },
                 encja_id=id_wiersza,
-            )
-            return pozycja
-
-
-def zlikwiduj(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: Kontekst,
-    wyposazenie_id: int | None,
-    data_likwidacji: str | None,
-    przyczyna: str | None,
-) -> Wyposazenie:
-    """Zapisuje likwidację pozycji ewidencji; od dnia likwidacji pozycja schodzi z wykazu składników.
-
-    Ta sama bramka KPiR co w `dodaj`. Likwidacja niczego nie księguje w KPiR: ewidencja nie zna wartości
-    pozostałej do odpisu, więc księgowanie zostaje po stronie wykazu."""
-    uslugi_kpir.wymagaj_ksiege_podatkowej(cfg)
-    with operacja(conn, kontekst):
-        with transakcja(conn):
-            model.zlikwiduj(
-                conn,
-                wyposazenie_id=wyposazenie_id,
-                data_likwidacji=data_likwidacji,
-                przyczyna=przyczyna,
-            )
-            pozycja = next(p for p in model.lista(conn) if p.id == wyposazenie_id)
-            dziennik.zapisz(
-                conn,
-                "wyposazenie_zlikwidowane",
-                "wyposazenie",
-                dane_po={
-                    "lp": pozycja.lp,
-                    "nazwa": pozycja.nazwa,
-                    "data_likwidacji": pozycja.data_likwidacji,
-                    "przyczyna_likwidacji": pozycja.przyczyna_likwidacji,
-                },
-                encja_id=pozycja.id,
             )
             return pozycja
 

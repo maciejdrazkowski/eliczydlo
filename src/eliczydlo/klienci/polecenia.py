@@ -10753,27 +10753,6 @@ def dodaj_wyposazenie(
     )
 
 
-def zlikwiduj_wyposazenie(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    kontekst: Kontekst,
-    wyposazenie_id: int | None,
-    data_likwidacji: str | None,
-    przyczyna: str | None,
-) -> Wyposazenie:
-    """`wyposazenie zlikwiduj`: zapis likwidacji pozycji ewidencji. Brak id, daty albo przyczyny to odmowa uslugi
-    z nazwa pola, bez wartosci domyslnej (ten sam wymog dla okna, strony i CLI)."""
-    return uslugi_wyposazenie.zlikwiduj(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        wyposazenie_id=wyposazenie_id,
-        data_likwidacji=data_likwidacji,
-        przyczyna=przyczyna,
-    )
-
-
 def lista_umow(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[Umowa, ...]:
     """Rejestr umów i polis (otwarte i zamknięte): odczyt dla okna i strony Dokumenty."""
     del cfg, kontekst

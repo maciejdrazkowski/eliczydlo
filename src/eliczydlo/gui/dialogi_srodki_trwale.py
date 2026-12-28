@@ -735,7 +735,6 @@ class UzupelnijDaneJpkStDialog(QDialog):
 
 _POL_WYPOSAZENIE_LISTA = "wyposazenie_lista"
 _POL_WYPOSAZENIE_DODAJ = "wyposazenie_dodaj"
-_POL_WYPOSAZENIE_ZLIKWIDUJ = "wyposazenie_zlikwiduj"
 _POLA_WYPOSAZENIA = (
     Pole("data_nabycia", "Data nabycia", "RRRR-MM-DD"),
     Pole("data_przyjecia", "Data przyjęcia", "RRRR-MM-DD"),
@@ -744,19 +743,7 @@ _POLA_WYPOSAZENIA = (
     Pole("cena_nabycia", "Cena nabycia", "np. 1 200,00"),
     Pole("uwagi", "Uwagi", opcjonalne=True),
 )
-_POLA_LIKWIDACJI_WYPOSAZENIA = (
-    Pole("data_likwidacji", "Data likwidacji", "RRRR-MM-DD"),
-    Pole("przyczyna", "Przyczyna", "np. zużycie, sprzedaż"),
-)
-_NAGLOWKI_WYPOSAZENIA = (
-    "Lp",
-    "Nazwa",
-    "Data nabycia",
-    "Data przyjęcia",
-    "Nr dowodu zakupu",
-    "Likwidacja",
-    "Cena nabycia",
-)
+_NAGLOWKI_WYPOSAZENIA = ("Lp", "Nazwa", "Data nabycia", "Data przyjęcia", "Nr dowodu zakupu", "Cena nabycia")
 
 
 class WyposazenieDialog(QDialog):
@@ -778,10 +765,6 @@ class WyposazenieDialog(QDialog):
         powloka.zastosuj_wyglad_tabeli(self._tabela)
         self._przycisk_dodaj = QPushButton("Dodaj pozycję…")
         self._przycisk_dodaj.clicked.connect(self._dodaj)
-        self._przycisk_zlikwiduj = QPushButton("Zlikwiduj…")
-        self._przycisk_zlikwiduj.setEnabled(False)
-        self._przycisk_zlikwiduj.clicked.connect(self._zlikwiduj)
-        self._tabela.itemSelectionChanged.connect(self._odswiez_przycisk_likwidacji)
         self._przycisk_odswiez = QPushButton("Odśwież")
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         przycisk_zamknij = QPushButton("Zamknij")
@@ -791,7 +774,6 @@ class WyposazenieDialog(QDialog):
 
         pasek = QHBoxLayout()
         pasek.addWidget(self._przycisk_dodaj)
-        pasek.addWidget(self._przycisk_zlikwiduj)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
         pasek.addWidget(przycisk_zamknij)
@@ -803,7 +785,7 @@ class WyposazenieDialog(QDialog):
 
         self._zaslona = powloka.NakladkaZajetosci(self)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for id_polecenia in (_POL_WYPOSAZENIE_LISTA, _POL_WYPOSAZENIE_DODAJ, _POL_WYPOSAZENIE_ZLIKWIDUJ):
+        for id_polecenia in (_POL_WYPOSAZENIE_LISTA, _POL_WYPOSAZENIE_DODAJ):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
         # Dialog otwiera się na każde kliknięcie nową instancją z tymi samymi id: bez wyrejestrowania
         # drugie otwarcie rzuciłoby ValueError w RouterBledow.zarejestruj.
@@ -814,7 +796,6 @@ class WyposazenieDialog(QDialog):
         router = self._watek.router_bledow
         router.wyrejestruj(_POL_WYPOSAZENIE_LISTA)
         router.wyrejestruj(_POL_WYPOSAZENIE_DODAJ)
-        router.wyrejestruj(_POL_WYPOSAZENIE_ZLIKWIDUJ)
 
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_WYPOSAZENIE_LISTA, polecenia.lista_wyposazenia)
@@ -829,12 +810,10 @@ class WyposazenieDialog(QDialog):
                 pozycja.data_nabycia,
                 pozycja.data_przyjecia,
                 pozycja.numer_dowodu_zakupu,
-                f"{pozycja.data_likwidacji}, {pozycja.przyczyna_likwidacji}" if pozycja.data_likwidacji else "–",
                 pozycja.cena_nabycia,
             )
             for kolumna, tekst in enumerate(wartosci):
                 self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
-        self._odswiez_przycisk_likwidacji()
         if self._pozycje:
             self._etykieta.setText(f"Pozycji w ewidencji: {len(self._pozycje)}.")
         else:
@@ -843,7 +822,6 @@ class WyposazenieDialog(QDialog):
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._zajety = zajety
         self._przycisk_dodaj.setEnabled(not zajety)
-        self._odswiez_przycisk_likwidacji()
         self._przycisk_odswiez.setEnabled(not zajety)
         if zajety:
             self._zaslona.pokaz("Zapisywanie…")
@@ -869,33 +847,6 @@ class WyposazenieDialog(QDialog):
             uwagi=w["uwagi"] or None,
         )
 
-    def _odswiez_przycisk_likwidacji(self) -> None:
-        """Przycisk „Zlikwiduj…” działa tylko dla pozycji, która nie jest jeszcze zlikwidowana."""
-        wiersz = self._tabela.currentRow()
-        czynna = 0 <= wiersz < len(self._pozycje) and self._pozycje[wiersz].data_likwidacji is None
-        self._przycisk_zlikwiduj.setEnabled(czynna and not self._zajety)
-
-    def _zlikwiduj(self) -> None:
-        wiersz = self._tabela.currentRow()
-        if not 0 <= wiersz < len(self._pozycje):
-            QMessageBox.information(self, "Likwidacja wyposażenia", "Zaznacz w tabeli pozycję do likwidacji.")
-            return
-        pozycja = self._pozycje[wiersz]
-        dialog = FormularzZapisu(f"Zlikwiduj — {pozycja.nazwa}", _POLA_LIKWIDACJI_WYPOSAZENIA, self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        w = dialog.wartosci()
-        self._ustaw_zajety(True)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_WYPOSAZENIE_ZLIKWIDUJ,
-            polecenia.zlikwiduj_wyposazenie,
-            opis=f"Likwidacja pozycji wyposażenia: {pozycja.nazwa}.",
-            wyposazenie_id=pozycja.id,
-            data_likwidacji=w["data_likwidacji"],
-            przyczyna=w["przyczyna"],
-        )
-
     def _wynik_gotowy(self, id_polecenia: object, wynik: Any) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
@@ -903,16 +854,9 @@ class WyposazenieDialog(QDialog):
             self._pokaz(wynik)
             return
         self._ustaw_zajety(False)
-        if id_polecenia == _POL_WYPOSAZENIE_ZLIKWIDUJ:
-            QMessageBox.information(
-                self,
-                "Ewidencja wyposażenia",
-                f"Zlikwidowano pozycję nr {wynik.lp}: {wynik.nazwa} od {wynik.data_likwidacji}.",
-            )
-        else:
-            QMessageBox.information(
-                self, "Ewidencja wyposażenia", f"Dodano pozycję nr {wynik.lp}: {wynik.nazwa}."
-            )
+        QMessageBox.information(
+            self, "Ewidencja wyposażenia", f"Dodano pozycję nr {wynik.lp}: {wynik.nazwa}."
+        )
         self.odswiez()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

@@ -111,33 +111,3 @@ def test_spolka_cywilna_dostaje_ewidencje_wyposazenia(tmp_path, capsys) -> None:
     assert _licz(cywilna) == 1
     assert _uruchom(cywilna, "wyposazenie", "lista") == 0
     assert "Monitor 27 cali" in capsys.readouterr().out
-
-
-def test_lista_pokazuje_id_potrzebne_do_likwidacji(jdg, capsys) -> None:
-    """Numer `id` z listy to ten, który przyjmuje `wyposazenie zlikwiduj --id`. Bez niego pozycji nie da się wskazać.
-
-    Stary kod wypisywał lp i nazwę, bez `id`, więc asercja „    id 1, nabyto” nie przechodzi."""
-    assert _uruchom(jdg, "wyposazenie", "dodaj", *_PELNE) == 0
-    capsys.readouterr()
-    assert _uruchom(jdg, "wyposazenie", "lista") == 0
-    assert "    id 1, nabyto 2026-09-10" in capsys.readouterr().out
-
-
-def test_zlikwiduj_zapisuje_date_i_przyczyne_w_wierszu(jdg, capsys) -> None:
-    """`wyposazenie zlikwiduj --id 1 --data ... --przyczyna ...` zapisuje likwidację; wiersz zostaje.
-
-    Pokrycie polecenia z wiersza poleceń: na kodzie z tego samego kroku przechodzi, bo CLI powstało wcześniej.
-    Asercja na zapisie w bazie odpowiada za to, czy likwidacja doszła do wiersza."""
-    assert _uruchom(jdg, "wyposazenie", "dodaj", *_PELNE) == 0
-    capsys.readouterr()
-    assert (
-        _uruchom(jdg, "wyposazenie", "zlikwiduj", "--id", "1", "--data", "2026-09-30", "--przyczyna", "zużycie") == 0
-    )
-    assert "Zlikwidowano wyposażenie 1: Monitor 27 cali od 2026-09-30" in capsys.readouterr().out
-    conn: sqlite3.Connection = db.polacz(jdg.sciezka_bazy)
-    try:
-        wiersz = conn.execute("SELECT data_likwidacji, przyczyna_likwidacji FROM wyposazenie").fetchone()
-    finally:
-        conn.close()
-    assert tuple(wiersz) == ("2026-09-30", "zużycie")
-    assert _licz(jdg) == 1
