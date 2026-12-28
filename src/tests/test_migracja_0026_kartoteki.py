@@ -15,6 +15,7 @@ import sqlite3
 
 import pytest
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
 
 #: Ostatnia migracja przed tą, którą ten plik bada.
@@ -246,9 +247,11 @@ def test_migracja_odmawia_gdy_ten_sam_rachunek_zapisano_dwoma_sposobami(tmp_path
     _wyciag_pozycja(przed, "PL61109010140000071219812874", "h1")
     _wyciag_pozycja(przed, "61 1090 1014 0000 0712 1981 2874", "h2")
 
-    with pytest.raises(sqlite3.IntegrityError) as awaria:
+    with pytest.raises(BazaError) as awaria:
         _dolacz_0026(tmp_path, przed)
 
+    assert awaria.value.kod == "baza.migracja_nieudana"
+    assert isinstance(awaria.value.__cause__, sqlite3.IntegrityError)
     assert "Migracja 0026 nie może przejść" in str(awaria.value)
     # NIC nie zostało skasowane ani naprawione po cichu.
     assert przed.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0] == 2
@@ -268,9 +271,11 @@ def test_migracja_odmawia_gdy_dokument_wskazuje_nieistniejaca_wersje(tmp_path):
     przed.commit()
     przed.execute("PRAGMA foreign_keys = ON")
 
-    with pytest.raises(sqlite3.IntegrityError) as awaria:
+    with pytest.raises(BazaError) as awaria:
         _dolacz_0026(tmp_path, przed)
 
+    assert awaria.value.kod == "baza.migracja_nieudana"
+    assert isinstance(awaria.value.__cause__, sqlite3.IntegrityError)
     assert "Migracja 0026 nie może przejść" in str(awaria.value)
     assert przed.execute("SELECT count(*) FROM dokument").fetchone()[0] == 1
     przed.close()
