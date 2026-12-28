@@ -1924,6 +1924,67 @@ def test_wew_dowod_po_terminie_stawki_krajowej_daje_dwie_korekty_jak_faktura(cfg
     assert identyfikatory == ["wywoz:WEW/2027/0001:korekta", "wywoz:WEW/2027/0001:korekta:2027-05"]
 
 
+def _zloz_w_dniu(conn, rodzaj: str, okres: str, zlozono: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', ?, ?, ?, 'przyjete', 'recznie')",
+        (rodzaj, okres, zlozono),
+    )
+    conn.commit()
+
+
+def _zloz_vat_ue_w_dniu(conn, okres: str, zlozono: str) -> None:
+    """VAT-UE odnotowana ręcznie z informacją powiązaną ze złożeniem, jak po wysyłce programu."""
+    cur = conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'VAT-UE', ?, ?, 'przyjete', 'recznie')",
+        (okres, zlozono),
+    )
+    conn.execute(
+        "INSERT INTO vat_ue_informacja (okres, rodzaj, sciezka_xml, sha256, zlozenie_id) "
+        "VALUES (?, 'VAT-UE', 'reczna.xml', ?, ?)",
+        (okres, "0" * 64, cur.lastrowid),
+    )
+    conn.commit()
+
+
+def _korekty_wywozu_przemieszczenia(conn, dzisiaj: date) -> list[str]:
+    return [
+        p.identyfikator
+        for p in uslugi_skrzynka._pozycje_wywozu(conn, dzisiaj)
+        if p.identyfikator.startswith("wywoz:WEW/2027/0001:korekta")
+    ]
+
+
+def test_korekta_wywozu_przemieszczenia_znika_po_zlozeniu_po_wpisie_dowodu(cfg_i_baza):
+    # WDT 20 000 zł z 15.02.2027 bez dowodu w terminie. Dowód 1.07.2027 przyszedł po terminach marca i maja, więc są dwie
+    # korekty: marzec (JPK i VAT-UE, bo to okres powstania obowiązku) i maj (sama stawka krajowa, JPK). Złożenia z 2000 r.
+    # są przed wpisem dowodu (wpis to dziś), z 2099 r. po nim. Filtr złożeń działa w skrzynce, a `brakujace_wywozu_przemieszczen`
+    # zwraca obie korekty przez cały czas.
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, data="2027-02-15")
+    _dowod(conn, data="2027-07-01")
+    dzisiaj = date(2027, 7, 2)
+    wszystkie = "wywoz:WEW/2027/0001:korekta", "wywoz:WEW/2027/0001:korekta:2027-05"
+
+    _zloz_w_dniu(conn, "JPK_V7M", "2027-05", "2000-01-10")
+    assert _korekty_wywozu_przemieszczenia(conn, dzisiaj) == list(wszystkie)
+
+    _zloz_w_dniu(conn, "JPK_V7M", "2027-05", "2099-06-10")
+    assert _korekty_wywozu_przemieszczenia(conn, dzisiaj) == ["wywoz:WEW/2027/0001:korekta"]
+
+    _zloz_w_dniu(conn, "JPK_V7M", "2027-03", "2099-06-10")
+    assert _korekty_wywozu_przemieszczenia(conn, dzisiaj) == ["wywoz:WEW/2027/0001:korekta"]
+
+    _zloz_vat_ue_w_dniu(conn, "2027-03", "2099-06-10")
+    assert _korekty_wywozu_przemieszczenia(conn, dzisiaj) == []
+    korekty = [
+        p for p in rv_nabycie.brakujace_wywozu_przemieszczen(conn, dzisiaj)
+        if p.numer_przemieszczenia == "WEW/2027/0001" and p.rodzaj_pozycji == "korekta"
+    ]
+    assert len(korekty) == 2
+
+
 def test_vat_ue_wew_bez_dowodu_radzi_tylko_dowod_nie_stawke(cfg_i_baza):
     # SA4: komunikat VAT-UE o WEW bez dowodu ma radzić dowód. Stawka krajowa nie wchodzi do VAT-UE (art. 100 ust. 1 pkt 1
     # ustawy o VAT), więc nie może być radą w tym zdaniu. Przemieszczenie 20 000 zł z 15.03.2027 bez dowodu, miesięcznie: obowiązek 15.04.2027 (art. 20 ust. 1), więc okres 2027-04.
