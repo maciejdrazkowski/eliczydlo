@@ -5187,3 +5187,52 @@ def test_wplata_zaliczki_z_wyciagu_pomijana_z_numerem_dekretu_bez_drugiego_dekre
     assert f"dekretem {dekret_wplaty}" in powod
     assert "zadekretuj ją" not in powod
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
+def test_przerwane_dokonczenie_zostaje_do_domkniecia_a_drugie_wywolanie_domyka_bez_nowych_dekretow(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Faktura sprzedaży bez dekretu. Eksport po pierwszym dokończeniu przerywa proces (`KeyboardInterrupt`, nie wyjątek
+    programu), więc dekret i rejestr VAT są już zatwierdzone, a eksport i PDF nie. Drugie dokończenie domyka tylko eksport
+    i PDF: bez nowych dekretów i z jednym wpisem końcowym.
+    Ręcznie: jeden dekret sprzedaży i jeden wiersz rejestru po obu wywołaniach; eksport idzie dwa razy, a PDF raz,
+    bo pierwsze wywołanie przerwano przed nim.
+    Stary kod: wpis końcowy powstaje przed eksportem, więc drugie wywołanie zgłasza `faktury.brak_niedokonczonej_dekretacji`."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    eksporty: list[int] = []
+    pdfy: list[int] = []
+
+    def eksport(cfg_, conn_, rok: int) -> list[Path]:
+        eksporty.append(rok)
+        if len(eksporty) == 1:
+            raise KeyboardInterrupt
+        return []
+
+    def pdf(*_a, **_k) -> OdswiezenieWizualizacji:
+        pdfy.append(1)
+        return OdswiezenieWizualizacji()
+
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", eksport)
+    monkeypatch.setattr("eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", pdf)
+    kontekst = kontekst_testowy("dokonczenie dekretacji")
+
+    with pytest.raises(KeyboardInterrupt):
+        ksiegi_dokumenty.dokoncz_dekretacje(cfg, conn, faktura_id, kontekst=kontekst, termin=date(2027, 4, 10))
+    dekrety_po_pierwszym = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    rejestr_po_pierwszym = conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0]
+
+    wynik = ksiegi_dokumenty.dokoncz_dekretacje(cfg, conn, faktura_id, kontekst=kontekst, termin=date(2027, 4, 10))
+
+    assert wynik.dekret_id is None
+    assert wynik.rejestr_vat_id is None
+    assert wynik.nie_dokonczono is None
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_po_pierwszym
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == rejestr_po_pierwszym
+    assert eksporty == [2027, 2027]
+    assert pdfy == [1]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_dokonczenie_dekretacji' AND encja_id = ?",
+        (faktura_id,),
+    ).fetchone()[0] == 1
