@@ -17966,7 +17966,7 @@ def _polecenie_place_umowa_zwolnienie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_place.ustaw_zwolnienie_art21(
+        wynik = uslugi_place.ustaw_zwolnienie_art21(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place umowa zwolnienie"),
@@ -17986,6 +17986,8 @@ def _polecenie_place_umowa_zwolnienie(args: argparse.Namespace) -> int:
         print(f"Skasowano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {args.id}.")
     else:
         print(f"Zapisano zwolnienie {args.rodzaj} w umowie nr {args.id} (oświadczenie z {args.data}).")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 

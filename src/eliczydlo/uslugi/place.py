@@ -1762,7 +1762,7 @@ def ustaw_zwolnienie_art21(
     rok_od_tekst: str | None = None,
     dzieci_tekst: str | None = None,
     skasuj: bool = False,
-) -> None:
+) -> WynikZmiany:
     """Zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie, na podstawie oświadczenia pracownika
     (art. 31a ust. 1 ustawy o PIT). Kasowanie to `rodzaj` None z `skasuj` i bez danych; bez `skasuj`
     brak rodzaju to odmowa, a nie cichy skutek. Pkt 152: `rok_od_tekst` to
@@ -1870,6 +1870,19 @@ def ustaw_zwolnienie_art21(
                     kod="place.zwolnienie",
                 )
             dane = (rodzaj, data, None, None)
+    rodzaj_zapisany, data_zapisana, rok_pierwszy, _ = dane
+    uwagi: tuple[str, ...] = ()
+    if (
+        rodzaj_zapisany == "powrot_152"
+        and data_zapisana is not None
+        and rok_pierwszy is not None
+        and rok_pierwszy + 3 < data_zapisana.year
+    ):
+        uwagi = (
+            f"Zwolnienie z pkt 152 obejmuje lata {rok_pierwszy}–{rok_pierwszy + 3}, a wszystkie są przed rokiem "
+            f"oświadczenia ({data_zapisana.year}), więc od tej daty nie zwolni żadnej wypłaty. "
+            "Sprawdź rok przeniesienia miejsca zamieszkania w oświadczeniu.",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         kartoteka.ustaw_zwolnienie_umowy(
             conn,
@@ -1897,6 +1910,7 @@ def ustaw_zwolnienie_art21(
                 "zwolnienie_dzieci": dane[3],
             },
         )
+    return WynikZmiany(uwagi=uwagi)
 
 
 def potwierdz_ciaglosc_zgloszenia_iwa(

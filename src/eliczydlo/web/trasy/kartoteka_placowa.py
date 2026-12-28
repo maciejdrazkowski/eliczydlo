@@ -754,7 +754,7 @@ def zwolnienie_art21_strona(
         zwolnienie = None if rodzaj == "brak" else rodzaj
         if zwolnienie is not None:
             uzupelnij({"rodzaj zwolnienia": rodzaj, "data oświadczenia": data_oswiadczenia})
-        polecenia.ustaw_zwolnienie_art21_umowy(
+        wynik = polecenia.ustaw_zwolnienie_art21_umowy(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: zwolnienie z art. 21 umowy nr {umowa_id}"),
@@ -766,7 +766,7 @@ def zwolnienie_art21_strona(
         )
         if zwolnienie is None:
             return f"Skasowano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {umowa_id}."
-        return f"Zapisano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {umowa_id}."
+        return " ".join([f"Zapisano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {umowa_id}.", *wynik.uwagi])
 
     return uruchom(
         request,
