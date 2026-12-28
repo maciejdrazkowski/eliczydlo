@@ -2100,6 +2100,9 @@ def test_wniosek_za_osobe_odmawia_gdy_319_bylo_na_innej_umowie(tmp_path, conn, k
     # w tabeli, jak w `test_311_wyrownanie_odmawia_gdy_w_pierwszym_roku_bylo_319`.
     cfg = _cfg(tmp_path)
     pierwsza, druga = _osoba_z_dwiema_umowami(cfg, conn, kontekst, "2026-09-30", "2026-10-01")
+    # Podstawa 311 za 2026-10 to 2025-10..2026-09, a pomocnik zaczyna listy od 2025-11. Za 2025-10 brakowało więc
+    # wynagrodzenia przy odpowiedzi „tak”, a to odmowa (art. 38 ust. 2 pkt 2). Dopisujemy listę tej umowy.
+    _lista_zatwierdzona(cfg, conn, kontekst, "2025-10", [(pierwsza, "5000.00")])
     conn.execute(
         "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do) "
         "VALUES (?, '2026-03', '319', '2026-03-01', '2026-03-10')",
