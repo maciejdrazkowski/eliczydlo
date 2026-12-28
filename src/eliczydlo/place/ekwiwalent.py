@@ -86,7 +86,9 @@ def norma_dobowa(stopien: str) -> int:
 
 def ekwiwalent_za_godziny(podstawa_miesieczna: Decimal, wspolczynnik: Decimal, godziny: int, norma: int) -> Decimal:
     """Ekwiwalent za `godziny` godzin urlopu (§ 18 ust. 1 pkt 1): miesięczna podstawa / (współczynnik × norma dobowa)
-    za jedną godzinę, razy liczba godzin. Zaokrąglenie do grosza dotyczy wyniku końcowego, nie stawki godzinowej."""
+    za jedną godzinę, razy liczba godzin. Zaokrąglenie do grosza dotyczy wyniku końcowego, nie stawki godzinowej.
+    Dzień urlopu liczy się normą dobową (art. 154² § 2 KP), a wymiar etatu wchodzi przez współczynnik z § 19, więc
+    harmonogram osoby nie zmienia wzoru."""
     if podstawa_miesieczna < 0:
         raise NieprawidloweDaneError("Podstawa miesięczna ekwiwalentu nie może być ujemna.", kod="place.kwota")
     if wspolczynnik <= 0:
