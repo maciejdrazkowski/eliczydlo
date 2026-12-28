@@ -251,13 +251,13 @@ def test_zmiana_roku_zdejmuje_zaznaczenia_klikniete_na_poprzednim_roku(qtbot, dw
     try:
         ekran = okno._ekran_estonski
         assert ekran is not None
-        ekran._od_warunki.setText("2027-01-01")
+        ekran._rok.setValue(2026)
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN, estonski_modul._POL_OSW, timeout=10000):
             ekran.odswiez_stan()
         ekran._warunki["zatrudnienie_lub_wydatki"].click()
-        ekran._rok.setValue(2026)
-        # Odczyt roku 2026 nic nie zapisał, więc przychodzi z samymi „nie”; test czeka na skutek, nie na sygnał.
-        qtbot.waitUntil(lambda: not ekran._warunki["zatrudnienie_lub_wydatki"].isChecked(), timeout=10000)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN, estonski_modul._POL_OSW, timeout=10000):
+            ekran._rok.setValue(2027)
+        assert not ekran._warunki["zatrudnienie_lub_wydatki"].isChecked()
     finally:
         watek.zatrzymaj()
         watek.wait()

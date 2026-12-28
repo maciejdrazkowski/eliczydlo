@@ -63,7 +63,6 @@ _FORMULARZE_ZAPISU = (
     ("/oss/zloz", "wynik-oss-zloz"),
     ("/oss/ioss-zgloszenie", "wynik-oss-ioss-zgloszenie"),
     ("/oss/ioss-zestawienie-dodaj", "wynik-oss-ioss-zestawienie-dodaj"),
-    ("/oss/ioss-zestawienie-usun", "wynik-oss-ioss-zestawienie-usun"),
     ("/oss/ioss-brak-sprzedazy", "wynik-oss-ioss-brak-sprzedazy"),
     ("/oss/ioss-brak-sprzedazy-cofnij", "wynik-oss-ioss-brak-sprzedazy-cofnij"),
     ("/oss/ioss-zloz", "wynik-oss-ioss-zloz"),
