@@ -92,3 +92,25 @@ def test_dosylka_odrzucona_przez_ksef_konczy_sie_kodem_1(repo, capsys, monkeypat
     assert _uruchom(repo, "ksef", "dosylka") == 1
     wydruk = capsys.readouterr().out
     assert "ODRZUCONA przez KSeF: błędny NIP nabywcy" in wydruk
+
+
+def test_dosylka_lista_na_pustej_bazie_nic_nie_wysyla(repo, capsys, monkeypatch):
+    """`ksef dosylka --lista` wypisuje faktury czekające na dosłanie i nie woła KSeF: na świeżej bazie to pusta lista."""
+
+    def _bez_sieci(*args, **kwargs):
+        raise AssertionError("--lista nie może łączyć się z KSeF")
+
+    monkeypatch.setattr("eliczydlo.uslugi.ksef.dosylka_i_eksportuj", _bez_sieci)
+    assert _uruchom(repo, "ksef", "dosylka", "--lista") == 0
+    assert "Brak faktur w trybie offline czekających na dosłanie." in capsys.readouterr().out
+
+
+def test_dosylka_faktura_spoza_listy_odmawia_przed_siecia(repo, capsys, monkeypatch):
+    """`--faktura` z id, którego nie ma na liście dosyłki, kończy się kodem 1 i komunikatem, zanim cokolwiek pójdzie do KSeF."""
+
+    def _bez_sieci(*args, **kwargs):
+        raise AssertionError("odmowa musi nastąpić przed KSeF")
+
+    monkeypatch.setattr("eliczydlo.ksef.auth.uwierzytelnij", _bez_sieci)
+    assert _uruchom(repo, "ksef", "dosylka", "--faktura", "424242") == 1
+    assert "Faktura 424242 nie czeka na dosłanie." in capsys.readouterr().out

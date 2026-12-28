@@ -92,6 +92,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "jeden wiersz tabeli faktur z brakami w księgach spółki po id dla karty faktury w oknie i na stronie; CLI daje "
         "listę faktur niezaksiegowanych, a nie pojedynczy wiersz"
     ),
+    ("eliczydlo.uslugi.sprzedaz_widok", "dane_zastepczej"): (
+        "dane odrzuconej faktury do formularza zastępczej w oknie i na stronie; CLI wystawia zastępczą przez "
+        "`faktury wystaw --zastepuje`, który czyta te dane sam, a nie przez ten odczyt"
+    ),
     ("eliczydlo.uslugi.sytuacje.silnik", "katalog"): (
         "katalog kart pasujących do formy i VAT: adapter `katalog_sytuacji` dla okna i strony; CLI ma "
         "`sytuacje lista` i `sytuacje pokaz`, które czytają wykrycia i kartę, a nie katalog"
