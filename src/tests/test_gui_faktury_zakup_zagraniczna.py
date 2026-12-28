@@ -818,7 +818,7 @@ def test_dialog_korekty_importu_bez_domyslnych_wartosci(qtbot):
     dialog = KorektaImportuUslugDialog(faktura_id=1)
     qtbot.addWidget(dialog)
 
-    assert dialog.przyczyna() is None
+    assert dialog.przyczyna() == ""
     assert dialog.data_otrzymania_tekst() == ""
     assert not dialog.zapisz_wlaczony()
 

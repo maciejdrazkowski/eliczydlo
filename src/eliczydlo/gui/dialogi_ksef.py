@@ -1483,6 +1483,19 @@ class RaportKasyDialog(QDialog):
         return self._druga_kasa.isChecked()
 
 
+class ParametryKorektyImportuUslug(TypedDict):
+    """Argumenty `polecenia.korekta_importu_uslug_zagranicznego` z dialogu (poza `cfg`, `conn`, `kontekst`).
+    Daty i kwota są tekstem: waliduje je usługa i zwraca odmowę z komunikatem."""
+
+    faktura_zakupu_id: int
+    numer: str
+    data_wystawienia: str
+    data_otrzymania: str
+    data_przyczyny: str
+    przyczyna_korekty: str
+    kwota_netto_roznicy: str
+
+
 class KorektaImportuUslugDialog(QDialog):
     """Dane noty korygującej import usług spoza KSeF. Nic nie jest wpisane z góry: daty i przyczynę podaje człowiek,
     a przycisk zapisu jest wyłączony, dopóki brakuje którejś z wymaganych wartości. Odmowy i zdanie o JPK daje usługa
@@ -1528,8 +1541,9 @@ class KorektaImportuUslugDialog(QDialog):
         uklad.addLayout(formularz)
         uklad.addLayout(przyciski)
 
-    def przyczyna(self) -> str | None:
-        return self._przyczyna.currentData()
+    def przyczyna(self) -> str:
+        """Kod przyczyny (`pozostale` albo `blad_rachunkowy`); pusty napis, gdy nic nie wybrano."""
+        return self._przyczyna.currentData() or ""
 
     def data_otrzymania_tekst(self) -> str:
         return self._data_otrzymania.text().strip()
@@ -1545,9 +1559,9 @@ class KorektaImportuUslugDialog(QDialog):
             self._data_przyczyny.text().strip(),
             self._kwota.text().strip(),
         )
-        self._zapisz.setEnabled(all(wymagane) and self.przyczyna() is not None)
+        self._zapisz.setEnabled(all(wymagane) and self.przyczyna() != "")
 
-    def parametry(self) -> dict[str, object]:
+    def parametry(self) -> ParametryKorektyImportuUslug:
         """Argumenty usługi w postaci tekstu: daty i kwotę waliduje usługa i zwraca odmowę z komunikatem."""
         return {
             "faktura_zakupu_id": self._faktura_id,

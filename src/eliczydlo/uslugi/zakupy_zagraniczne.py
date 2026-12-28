@@ -1275,7 +1275,8 @@ def _jeden(conn: sqlite3.Connection, sql: str, parametry: tuple[object, ...]) ->
     """Pierwszy wiersz z nazwami kolumn. Ustawia `row_factory` na kursorze, nie na połączeniu wołającego."""
     kursor = conn.cursor()
     kursor.row_factory = sqlite3.Row
-    return kursor.execute(sql, parametry).fetchone()
+    wiersz: sqlite3.Row | None = kursor.execute(sql, parametry).fetchone()
+    return wiersz
 
 
 def _wiersze(conn: sqlite3.Connection, sql: str, parametry: tuple[object, ...]) -> list[sqlite3.Row]:
