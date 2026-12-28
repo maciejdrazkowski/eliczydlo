@@ -1113,3 +1113,40 @@ def test_zaliczka_cit_bez_granicy_nie_pokazuje_wyboru_okresu(
     )
     assert odp.status_code == 409
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM wplata WHERE rodzaj = 'zaliczka_cit'").fetchone()[0] == 0
+
+
+@SPOLKA
+def test_zapis_wplaty_cit_na_stronie_niesie_potwierdzenie_zlozonego(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Strona CIT ma pole „wpłata jest przed złożeniem zeznania” jak ekran Podatki. Odmowa usługi po złożonym
+    zeznaniu odsyła do tego pola, więc trasa musi przekazać je do usługi: z polem `True`, bez pola `False`.
+    Spy na `polecenia.zapisz_wplate` sprawdza przekazanie argumentu. Na starym kodzie trasa nie zna pola, więc
+    nie przekazuje argumentu wcale (`KeyError` w asercji na słownik wywołania)."""
+    from types import SimpleNamespace
+
+    przed, _ = _granica_okresow_2027(ustawienia, baza_ksiegowa)
+    wywolania: list[dict[str, object]] = []
+
+    def spy(cfg, conn, rodzaj, data_wplaty, okres, kwota_wplaty, uwagi, **kwargs):
+        wywolania.append(kwargs)
+        return SimpleNamespace(zdanie="")
+
+    monkeypatch.setattr(polecenia, "zapisz_wplate", spy)
+    assert 'name="zlozone_bez_tej_wplaty"' in klient.get("/cit?miesiac=2027-02").text
+    dane = {
+        "csrf": csrf_sesji,
+        "data_wplaty": "2027-02-20",
+        "okres": "2027-02",
+        "kwota_wplaty": "300,00",
+        "uwagi": "",
+        "okres_obrotowy": str(przed),
+    }
+
+    with_potw = klient.post("/cit/wplata", data={**dane, "token_operacji": TOKEN + "p", "zlozone_bez_tej_wplaty": "1"})
+    bez_potw = klient.post("/cit/wplata", data={**dane, "token_operacji": TOKEN + "b"})
+
+    assert with_potw.status_code == 200 and bez_potw.status_code == 200
+    assert [w["zlozone_bez_tej_wplaty"] for w in wywolania] == [True, False]
+    assert [w["okres_obrotowy_id"] for w in wywolania] == [przed, przed]
+

@@ -23,7 +23,7 @@ from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens import cit as cit_modul
 from eliczydlo.gui.screens.cit import _POL_WSKAZ_OKRES, _POL_ZALICZKI_BEZ_OKRESU, EkranCit
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.podatki import ZaliczkaCitBezOkresu
+from eliczydlo.uslugi.podatki import WynikZapisuWplaty, ZaliczkaCitBezOkresu
 
 NIP_A = "1111111111"
 NIP_B = "9999999999"
@@ -210,3 +210,91 @@ def test_formularz_wplaty_cit_pokazuje_okres_tylko_dla_miesiaca_granicy(ekran):
     ekran._odswiez_formularz_wplaty_cit("2027-03")
     ekran._wynik_gotowy(_POL_OKRESY_WPLATY_CIT, ())
     assert ekran._pole_okres_obrotowy_wplaty_cit.isHidden()
+
+
+def _okresy_granicy() -> tuple[polecenia.WierszOkresuObrotowego, ...]:
+    """Dwa okresy luty 2027: 2026/2027 do 14.02 (nr 7) i likwidacja od 15.02 (nr 8)."""
+    return (
+        polecenia.WierszOkresuObrotowego(
+            okres_id=7, etykieta="2026/2027 (2026-07-01–2027-02-14, otwarty)", nazwa="2026/2027",
+            data_od=date(2026, 7, 1), data_do=date(2027, 2, 14), pierwszy_po_zmianie_roku=False,
+            poczatek_roku_obrotowego=None, podstawa_zamkniecia=None,
+        ),
+        polecenia.WierszOkresuObrotowego(
+            okres_id=8, etykieta="likwidacja (2027-02-15–2027-06-30, otwarty)", nazwa="likwidacja",
+            data_od=date(2027, 2, 15), data_do=date(2027, 6, 30), pierwszy_po_zmianie_roku=False,
+            poczatek_roku_obrotowego=None, podstawa_zamkniecia=None,
+        ),
+    )
+
+
+def _wypelnij_formularz_wplaty(ekran: EkranCit) -> None:
+    ekran._pole_data_wplaty_cit.setText("2027-02-20")
+    ekran._pole_miesiac_wplaty_cit.setText("2027-02")
+    ekran._pole_kwota_wplaty_cit.setText("300,00")
+    ekran._pokaz_okresy_wplaty_cit(_okresy_granicy())
+    ekran._pole_okres_obrotowy_wplaty_cit.setCurrentIndex(2)  # „likwidacja” (nr 8)
+    ekran._potwierdzenie_zlozonego_wplaty.setChecked(True)
+
+
+def test_zapis_wplaty_cit_z_okna_niesie_okres_potwierdzenie_i_blokuje_przycisk(ekran, monkeypatch):
+    """Zapis z okna idzie tą samą funkcją co strona i CLI: z numerem okresu z listy i z potwierdzeniem wpłaty
+    złożonego zeznania. Przycisk blokuje się na czas zapisu, a po wyniku wraca, żeby dwuklik nie zapisał dwóch
+    zaliczek. Na starym kodzie przycisk zostaje włączony, a wywołanie nie niesie potwierdzenia (brak klucza), więc
+    asercje padają."""
+    wyslane: list[tuple[object, object, tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(
+        ekran._kontekst,
+        "wyslij",
+        lambda _watek, id_polecenia, funkcja, *args, **kwargs: wyslane.append((id_polecenia, funkcja, args, kwargs)),
+    )
+    monkeypatch.setattr(cit_modul.QMessageBox, "information", lambda *_a, **_k: None)
+    _wypelnij_formularz_wplaty(ekran)
+
+    ekran._przycisk_zapisz_wplate_cit.click()
+
+    assert len(wyslane) == 1
+    id_polecenia, funkcja, args, kwargs = wyslane[0]
+    assert id_polecenia == cit_modul._POL_ZAPIS_WPLATY_CIT
+    assert funkcja is polecenia.zapisz_wplate
+    assert args[1:4] == ("2027-02-20", "2027-02", "300,00")
+    assert kwargs["okres_obrotowy_id"] == 8
+    assert kwargs["zlozone_bez_tej_wplaty"] is True
+    assert ekran._przycisk_zapisz_wplate_cit.isEnabled() is False
+
+    ekran._wynik_gotowy(
+        cit_modul._POL_ZAPIS_WPLATY_CIT, WynikZapisuWplaty(id=1, tytul_przelewu="", zdanie="")
+    )
+    assert ekran._przycisk_zapisz_wplate_cit.isEnabled() is True
+    assert ekran._pole_kwota_wplaty_cit.text() == ""
+
+
+def test_odmowa_zapisu_wplaty_cit_odblokowuje_przycisk(ekran, monkeypatch):
+    """Odmowa usługi (np. zeznanie złożone bez potwierdzenia) też odblokowuje przycisk, bo nic nie zostało zapisane.
+    Na starym kodzie przycisk nie ma co odblokować, więc przycisk zostaje wyłączony i asercja pada."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    monkeypatch.setattr(cit_modul, "pokaz_blad_domenowy", lambda *_a, **_k: None)
+    _wypelnij_formularz_wplaty(ekran)
+    ekran._przycisk_zapisz_wplate_cit.setEnabled(False)
+
+    ekran._blad(cit_modul._POL_ZAPIS_WPLATY_CIT, NieprawidloweDaneError("Za 2026 rok złożono CIT-8."))
+
+    assert ekran._przycisk_zapisz_wplate_cit.isEnabled() is True
+
+
+def test_zmiana_podmiotu_czysci_formularz_wplaty_cit(ekran):
+    """Dane wpłaty wpisane dla jednej spółki nie zostają w formularzu po przełączeniu na inną: data, miesiąc, kwota,
+    potwierdzenie i lista okresów wracają do stanu „nie wybrano”. Na starym kodzie zostają i zapis poszedłby z danymi
+    poprzedniej spółki."""
+    _wypelnij_formularz_wplaty(ekran)
+
+    ekran._podmiot_zmieniony("inny-podmiot")
+
+    assert ekran._pole_data_wplaty_cit.text() == ""
+    assert ekran._pole_miesiac_wplaty_cit.text() == ""
+    assert ekran._pole_kwota_wplaty_cit.text() == ""
+    assert ekran._potwierdzenie_zlozonego_wplaty.isChecked() is False
+    assert ekran._pole_okres_obrotowy_wplaty_cit.count() == 1
+    assert ekran._pole_okres_obrotowy_wplaty_cit.isHidden() is True
+
