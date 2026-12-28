@@ -1248,3 +1248,31 @@ def test_ponowne_zamkniecie_po_otwarciu_nie_podwaja_wyrownania(conn: sqlite3.Con
 
     assert kpir_model.suma_przychodu(conn, "2027-03") == ZERO
     assert kpir_model.suma_kosztow_do_dochodu(conn, "2027-03") == Decimal("500.00")
+
+
+def test_wyrownanie_art22_7d_cofa_sie_po_stornie_odpisu(conn: sqlite3.Connection):
+    """Ręcznie. Marzec 2027: korekta kosztu −1 000 zł przed kosztami, więc nadwyżka 1 000 zł jest przychodem.
+    Odpis 90 000 zł × 20 % / 12 = 1 500 zł (koszt). Zamknięcie 1: koszty 1 500 zł, wyrównanie −1 000 zł,
+    przychód 0 zł, koszt 500 zł. Otwarcie i storno odpisu (−1 500 zł kosztu): koszty przed wyrównaniem
+    1 500 − 1 500 = 0 zł, nadwyżka 1 000 zł wraca do przychodu. Zamknięcie 2: przychód 1 000 zł, koszt 0 zł.
+    Przed poprawką wyrównanie zostawało −1 000 zł, czyli przychód 0 zł i koszt −1 000 zł."""
+    _remanenty(conn)
+    srodek_id = kpir_srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Maszyna", "491", date(2026, 7, 15), Decimal("90000"), Decimal("0.20"),
+    )
+    kpir_srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2027-03")
+    wpis = _wstaw_fakture(
+        conn, nr_ksef="KOR-MAR-1000", netto="-1000.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+    )
+    kpir_model.zaksieguj_fakture_zakupu(conn, wpis, miesiac="2027-03", kolumna_kosztu="15")
+    kpir_zamkniecie.zamknij_miesiac(conn, "2027-03")
+    assert kpir_model.suma_przychodu(conn, "2027-03") == ZERO
+    assert kpir_model.suma_kosztow_do_dochodu(conn, "2027-03") == Decimal("500.00")
+
+    kpir_zamkniecie.otworz_miesiac(conn, "2027-03", "storno odpisu")
+    kpir_srodki_trwale.stornuj_odpis(conn, srodek_id, "2027-03")
+    kpir_zamkniecie.zamknij_miesiac(conn, "2027-03")
+
+    assert kpir_model.suma_przychodu(conn, "2027-03") == Decimal("1000.00")
+    assert kpir_model.suma_kosztow_do_dochodu(conn, "2027-03") == ZERO

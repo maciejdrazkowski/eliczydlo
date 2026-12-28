@@ -10,9 +10,9 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.core import db, zegar
+from eliczydlo.core import db, dziennik, zegar
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.bledy import KpirError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -774,3 +774,218 @@ def test_odpisy_przed_programem_poza_zakresem_odmawia_przed_zapisem(conn: sqlite
 
     assert blad.value.kod == "kpir.odpisy_przed_zakres"
     assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+# --- odpisy sprzed programu: dopisywane raty, poprawka wartości, granice miesiąca, wykaz, spółka ---
+
+
+def test_dopisane_raty_sa_zwykla_rata_a_nie_koncowka_rozkladu(conn: sqlite3.Connection):
+    """Ręcznie. Wartość 12 345,67 zł, stawka 20 %: 12 345,67 × 0,20 / 12 = 205,7611… → rata 205,76 zł.
+    Rozkład od 2024-02 (przyjęcie 10.01.2024): 60 × 205,76 = 12 345,60 zł, reszta 0,07 zł w 61. racie, 2029-02.
+    Odpisy sprzed programu: 4 320,96 zł = 21 × 205,76 zł, do 2025-12. Miesiące 2024-02..2025-12 to 23 raty,
+    więc dwie z nich nie są w tej kwocie, a reszta do rozłożenia = 12 345,67 − 4 320,96 = 8 024,71 zł.
+    Raty po 2025-12 w rozkładzie: 2026-01..2029-01 = 37 × 205,76 = 7 613,12 zł, plus 0,07 zł w 2029-02:
+    razem 7 613,19 zł, brak 8 024,71 − 7 613,19 = 411,52 zł.
+    Poprawka: ostatnia rata 2029-02 (0,07 zł) dopełniona do 205,76 zł (+205,69 zł), brak 205,83 zł.
+    Potem 2029-03 = 205,76 zł (brak 0,07 zł) i 2029-04 = 0,07 zł. Razem 39 × 205,76 + 0,07 = 8 024,71 zł, 40 rat.
+    Przed poprawką dopisywano 0,07 zł przez 5 879 miesięcy."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Maszyna", "491", date(2024, 1, 10), Decimal("12345.67"), Decimal("0.20"),
+        odpisy_przed_programem=Decimal("4320.96"), odpisy_przed_programem_do="2025-12",
+    )
+
+    ogon = [p for p in srodki_trwale.plan_odpisow(conn, srodek_id) if p.miesiac > "2025-12"]
+
+    assert sum((p.kwota for p in ogon), Decimal("0")) == Decimal("8024.71")
+    assert len(ogon) == 40
+    assert [(p.miesiac, p.kwota) for p in ogon[-3:]] == [
+        ("2029-02", Decimal("205.76")),
+        ("2029-03", Decimal("205.76")),
+        ("2029-04", Decimal("0.07")),
+    ]
+    assert all(p.kwota == Decimal("205.76") for p in ogon[:-1])
+
+
+def test_dopisywanie_rat_ma_limit_i_odmawia_przed_zapisem(conn: sqlite3.Connection, monkeypatch):
+    # Limit chroni przed planem bez końca (rata z groszy przy dużej reszcie): odmowa przed zapisem, nie obcięcie.
+    monkeypatch.setattr(srodki_trwale, "_MAKS_RAT_DOPISANYCH", 5)
+
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Maszyna", "491", date(2024, 1, 10), Decimal("12345.67"), Decimal("0.20"),
+            odpisy_przed_programem=Decimal("4320.96"), odpisy_przed_programem_do="2025-12",
+        )
+
+    assert blad.value.kod == "kpir.odpisy_przed_plan_za_dlugi"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_odpisy_przed_programem_przy_degresywnej_zachowuja_sume_reszty(conn: sqlite3.Connection):
+    """Metoda degresywna: pola ją obejmują, więc nie ma odmowy. Ręcznie: 12 345,67 zł, stawka 30 % z wykazu dla KŚT 491.
+    Odpisy sprzed programu 1 000,00 zł do 2025-12, więc do rozłożenia po 2025-12 zostaje 12 345,67 − 1 000,00 =
+    11 345,67 zł. Ten test pilnuje niezmiennika: suma rat po 2025-12 równa się tej reszcie co do grosza, każda rata
+    jest dodatnia. Stawek degresywnych nie przelicza się od wartości pozostałej: plan ścina się i dopisuje jak liniowy,
+    zgodnie ze zleceniem (patrz raport)."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Maszyna", "491", date(2024, 1, 10), Decimal("12345.67"), Decimal("0.30"),
+        metoda="degresywna", odpisy_przed_programem=Decimal("1000.00"), odpisy_przed_programem_do="2025-12",
+    )
+
+    ogon = [p for p in srodki_trwale.plan_odpisow(conn, srodek_id) if p.miesiac > "2025-12"]
+
+    assert sum((p.kwota for p in ogon), Decimal("0")) == Decimal("11345.67")
+    assert all(p.kwota > 0 for p in ogon)
+
+
+def test_odpis_za_miesiac_z_luka_po_zbyciu_odmawia(conn: sqlite3.Connection):
+    """Ręcznie: 12 000 zł × 20 % / 12 = 200 zł. Odpisy 2026-08 i 2026-10 zaksięgowane (400 zł), 2026-09 zamknięty
+    bez raty (luka 200 zł). Zbycie 20.10.2026: wartość niezamortyzowana = 12 000 − 400 = 11 600 zł, czyli ta luka
+    już jest w koszcie zbycia. Odpis za 2026-09 musi odmówić, bo drugi raz zawyżyłby koszty: 400 + 11 600 = 12 000 zł,
+    nie 12 200 zł."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Laptop roboczy", "491", date(2026, 7, 15), Decimal("12000"), Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-09')")
+    conn.commit()
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-10")
+    wynik = srodki_trwale.zbadz_skladnik(
+        conn, srodek_id, data_zbycia=date(2026, 10, 20),
+        przyczyna=srodki_trwale.PRZYCZYNA_ODPLATNE_ZBYCIE, dokument="FV/10/2026", przychod=Decimal("5000"),
+    )
+    assert wynik.luki == (("2026-09", Decimal("200.00")),)
+
+    # Miesiąc 2026-09 jest znów otwarty (np. po otwarciu z Y10-01), ale rata już nie wróci do księgi.
+    conn.execute("DELETE FROM zamkniecie_miesiaca WHERE okres = '2026-09'")
+    conn.commit()
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")
+
+    assert blad.value.kod == "kpir.odpis_po_zbyciu_w_koszcie"
+    suma_ksiegi = sum(
+        (Decimal(w[0]) for w in conn.execute("SELECT kwota FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,))),
+        Decimal("0"),
+    )
+    assert suma_ksiegi + wynik.wartosc_niezamortyzowana == Decimal("12000")
+
+
+def test_poprawka_kwoty_odpisow_przed_programem_przed_zbyciem_zapisuje_slad(conn: sqlite3.Connection):
+    srodek_id = _stary_srodek_2025(conn, odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12")
+
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, odpisy_przed_programem=Decimal("1900"))
+
+    zapisana = conn.execute("SELECT odpisy_przed_programem FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0]
+    assert Decimal(zapisana) == Decimal("1900")
+    zmiany = [
+        w for w in dziennik.wpisy_encji(conn, encja="srodek_trwaly", encja_id=srodek_id)
+        if w["operacja"] == "uzupelnienie_danych_jpk_st"
+    ]
+    assert len(zmiany) == 1
+    assert "1800" in zmiany[0]["dane_przed"]
+
+
+def test_poprawka_miesiaca_do_przed_zbyciem_przenosi_raty(conn: sqlite3.Connection, monkeypatch):
+    # Literówka 2026-12 zamiast 2025-12 wycina z planu cały 2026 rok. Bez zaksięgowanych odpisów poprawka przechodzi.
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2027, 1, 15, tzinfo=timezone.utc))
+    srodek_id = _stary_srodek_2025(conn, odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2026-12")
+    assert "2026-01" not in [p.miesiac for p in srodki_trwale.plan_odpisow(conn, srodek_id)]
+
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, odpisy_przed_programem_do="2025-12")
+
+    assert "2026-01" in [p.miesiac for p in srodki_trwale.plan_odpisow(conn, srodek_id)]
+
+
+@pytest.mark.parametrize(
+    ("do", "kod"),
+    [("2027-01", "kpir.odpisy_przed_do_w_przyszlosci"), ("2025-02", "kpir.odpisy_przed_do_przed_przyjeciem")],
+)
+def test_odpisy_przed_programem_granice_miesiaca_do_odmawiaja_przed_zapisem(
+    conn: sqlite3.Connection, monkeypatch, do, kod
+):
+    # Dziś 15.01.2027: `do` musi być przed bieżącym miesiącem i nie przed miesiącem przyjęcia (10.03.2025).
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2027, 1, 15, tzinfo=timezone.utc))
+
+    with pytest.raises(KpirError) as blad:
+        _stary_srodek_2025(conn, odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do=do)
+
+    assert blad.value.kod == kod
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_odpisy_przed_programem_z_ulamkiem_grosza_odmawiaja(conn: sqlite3.Connection):
+    with pytest.raises(KpirError) as blad:
+        _stary_srodek_2025(conn, odpisy_przed_programem=Decimal("1800.001"), odpisy_przed_programem_do="2025-12")
+
+    assert blad.value.kod == "kpir.odpisy_przed_grosze"
+
+
+def test_wykaz_dolicza_odpisy_sprzed_programu_do_kosztow(conn: sqlite3.Connection):
+    """Ręcznie: odpisy sprzed programu 1 800 zł do 2025-12 (9 rat × 200 zł, 2025-04..12). Odpisy sprzed programu
+    były kosztem w latach przed programem, więc w wykazie na 30.06.2026 wchodzą do sumy odpisów i do kwoty
+    zaliczonej do kosztów: 1 800,00 zł w obu polach."""
+    srodek_id = _stary_srodek_2025(conn, odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12")
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, data_nabycia=date(2025, 3, 1), wydatki_nabycia=Decimal("12000"))
+
+    (wiersz,) = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 6, 30))
+
+    assert wiersz.suma_odpisow == Decimal("1800")
+    assert wiersz.zaliczone_do_kosztow == Decimal("1800")
+
+
+def test_wykaz_odmawia_samochodu_z_odpisami_sprzed_programu(conn: sqlite3.Connection):
+    # Samochód osobowy ma limit kosztu odpisu (art. 23 ust. 1 pkt 4). Kwota odpisów sprzed programu zaliczona
+    # do kosztów zależy od tego limitu, którego program nie zna dla tych lat, więc wykaz odmawia.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochód służbowy", "741", date(2025, 3, 10), Decimal("12000"), Decimal("0.20"),
+        kategoria_samochodu="a", odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12",
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, data_nabycia=date(2025, 3, 1), wydatki_nabycia=Decimal("12000"))
+
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 6, 30))
+
+    assert blad.value.kod == "kpir.wykaz_samochod_przed_programem"
+    assert "Samochód służbowy" in str(blad.value)
+    assert "kwotę odpisów zaliczoną do kosztów" in str(blad.value)
+
+
+def test_spolka_nie_przyjmuje_odpisow_sprzed_programu_w_uslugach(tmp_path):
+    """Spółka z o.o. liczy amortyzację do CIT, a nie z KPiR, więc pola odpisów sprzed programu odmawia usługa
+    przyjęcia i uzupełnienia, zanim zapisze cokolwiek. Ten sam predykat co przy kategorii samochodu."""
+    from eliczydlo.core import config as core_config
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import NIP_TESTOWY_SPOLKA
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY_SPOLKA),
+        nip=NIP_TESTOWY_SPOLKA,
+        nazwa="Spółka testowa",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    spolka_conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
+                cfg, spolka_conn, kontekst=kontekst_testowy("przyjęcie", nip=NIP_TESTOWY_SPOLKA),
+                nazwa="Maszyna", kst="491", data_przyjecia=date(2025, 3, 10),
+                wartosc_poczatkowa=Decimal("12000"), stawka_amortyzacji_roczna=Decimal("0.20"),
+                odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12",
+            )
+        assert blad.value.kod == "kpir.odpisy_przed_nie_dla_spolki"
+        assert spolka_conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+        srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+            spolka_conn, "Maszyna", "491", date(2025, 3, 10), Decimal("12000"), Decimal("0.20"),
+        )
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_kpir.uzupelnij_dane_jpk_st_i_eksportuj(
+                cfg, spolka_conn, kontekst=kontekst_testowy("uzupełnienie", nip=NIP_TESTOWY_SPOLKA),
+                srodek_trwaly_id=srodek_id, rok_eksportu=2026,
+                odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12",
+            )
+        assert blad.value.kod == "kpir.odpisy_przed_nie_dla_spolki"
+    finally:
+        spolka_conn.close()

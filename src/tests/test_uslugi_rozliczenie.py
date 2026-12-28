@@ -1012,3 +1012,24 @@ def test_odpis_niezaksiegowany_nie_blokuje_ryczaltu(conn):
     _srodek_liniowy(conn)
 
     assert _odpisy_w_problemach(rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)) == []
+
+
+def test_luka_po_zbyciu_nie_blokuje_zamkniecia_miesiaca_kpir(conn):
+    """Luka z zamkniętego miesiąca (2026-09) jest już w koszcie zbycia (20.10.2026). Po otwarciu miesiąca krok 3
+    nie może żądać jej zaksięgowania: rata nie wróci do księgi, więc blokada byłaby nie do spełnienia.
+    Ręcznie: 12 000 zł × 20 % / 12 = 200 zł. Odpisy 2026-08 i 2026-10 zaksięgowane, 2026-09 to luka 200 zł."""
+    _kpir_z_remanentem(conn)
+    srodek_id = _srodek_liniowy(conn)
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-09')")
+    conn.commit()
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-10")
+    srodki_trwale.zbadz_skladnik(
+        conn, srodek_id, data_zbycia=date(2026, 10, 20),
+        przyczyna=srodki_trwale.PRZYCZYNA_ODPLATNE_ZBYCIE, dokument="FV/10/2026", przychod=Decimal("5000"),
+    )
+    kpir_zamkniecie.otworz_miesiac(conn, "2026-09", "spóźniona faktura")
+
+    stan = rozliczenie.stan_miesiaca(_cfg(), conn, "2026-09")
+
+    assert _odpisy_w_problemach(stan) == []
