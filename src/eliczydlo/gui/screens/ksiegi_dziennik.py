@@ -828,6 +828,9 @@ class EkranDziennik(QWidget):
         proba = self._ostatnia_proba
         if id_polecenia not in _FORMULARZE_DEKRETU or proba is None or proba[0] != id_polecenia:
             pokaz_blad_domenowy(self, wyjatek)
+            # Zapis spoza formularza też mógł dojść do bazy, np. storno przed nieudanym eksportem,
+            # więc Dziennik czyta się od nowa i pokazuje, co jest w księgach.
+            self.odswiez()
             return
         if isinstance(wyjatek, _ODMOWY_PO_ZAPISIE):
             # Wyjątek mógł przyjść po zapisie dekretu, więc formularz nie wraca. Dziennik odświeża się,
