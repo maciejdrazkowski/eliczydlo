@@ -51,7 +51,7 @@ from eliczydlo.faktury.wystaw import (
 )
 from eliczydlo.core import zegar
 from eliczydlo.kpir import model as kpir_model
-from eliczydlo.ksef.proba import odmow_gdy_otwarta
+from eliczydlo.ksef.proba import ma_probe, odmow_gdy_otwarta
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import data_przychodu_pit, dzien_przychodu_faktury, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
@@ -1903,21 +1903,37 @@ def odepnij_zastepowana_od_szkicu(
             numer_odrzuconej = conn.execute(
                 "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zapisane,)
             ).fetchone()[0]
-            conn.execute(
-                "UPDATE faktura_sprzedazy SET zastepuje_fakture_id = NULL, "
-                "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
-                (szkic.id,),
-            )
+            # Szkic bez próby wysyłki nie ma nabywcy z KSeF: po odpięciu zapisany nabywca wraca do pustego, a nowe
+            # wystawienie może go podać od nowa. Kody kraju i rodzaju id zostają, bo to kolumny NOT NULL.
+            bez_proby = not ma_probe(conn, szkic.id)
+            nabywca_przed = conn.execute(
+                "SELECT nabywca_nazwa FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)
+            ).fetchone()[0]
+            if bez_proby:
+                conn.execute(
+                    "UPDATE faktura_sprzedazy SET zastepuje_fakture_id = NULL, nabywca_nazwa = NULL, nabywca_nip = NULL, "
+                    "nabywca_adres = NULL, zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+                    (szkic.id,),
+                )
+            else:
+                conn.execute(
+                    "UPDATE faktura_sprzedazy SET zastepuje_fakture_id = NULL, "
+                    "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+                    (szkic.id,),
+                )
+            dane_przed = {
+                "faktura_id": szkic.id,
+                "numer": szkic.numer,
+                "zastepuje_fakture_id": zapisane,
+                "zastepuje_numer": numer_odrzuconej,
+            }
+            if bez_proby:
+                dane_przed["nabywca_nazwa"] = nabywca_przed
             dziennik.zapisz(
                 conn,
                 operacja="faktura_odpieto_zastepowana",
                 encja="faktura_sprzedazy",
-                dane_przed={
-                    "faktura_id": szkic.id,
-                    "numer": szkic.numer,
-                    "zastepuje_fakture_id": zapisane,
-                    "zastepuje_numer": numer_odrzuconej,
-                },
+                dane_przed=dane_przed,
                 dane_po={"faktura_id": szkic.id, "numer": szkic.numer, "zastepuje_fakture_id": None},
                 encja_id=szkic.id,
             )

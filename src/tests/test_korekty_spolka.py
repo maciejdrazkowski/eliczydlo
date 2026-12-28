@@ -172,8 +172,79 @@ def test_korekta_typ_1_w_spolce_zostaje_w_okresie_faktury_pierwotnej(spolka, kse
         termin_platnosci=_TERMIN,
         dzisiaj=date(2027, 4, 10),
         http=ksef,
+        przyczyna_od_wystawienia=True,
     )
     assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[1]
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-03", Decimal("100.00"), Decimal("23.00"))
+    _sprawdz_bilans(conn)
+
+
+def _korekta_typ_1_podwyzka(cfg, conn, ksef, *, przyczyna_od_wystawienia, data_przyczyny=None):
+    """FV 1000,00 zł netto z 10.03.2027, korekta TypKorekty=1 z 10.04.2027 na 1100,00 zł netto (podwyżka +100,00)."""
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    return ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("1100.00")},
+        przyczyna="zwiększenie zamówienia",
+        typ_korekty=1,
+        data_wystawienia=date(2027, 4, 10),
+        termin_platnosci=_TERMIN,
+        dzisiaj=date(2027, 4, 10),
+        http=ksef,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=data_przyczyny,
+    )
+
+
+@pytest.mark.parametrize(
+    ("przyczyna_od_wystawienia", "data_przyczyny", "fragment"),
+    [
+        (None, None, "Program nie zgaduje, kiedy powstała przyczyna"),
+        (False, None, "Podaj datę, w której przyczyna"),
+        (False, date(2027, 4, 5), "Użyj TypKorekty=2"),
+    ],
+)
+def test_typ_1_w_innym_miesiacu_pyta_o_przyczyne_i_odmawia(
+    spolka, ksef, przyczyna_od_wystawienia, data_przyczyny, fragment
+) -> None:
+    """Podwyżka TypKorekty=1 w miesiącu innym niż obowiązek pyta o przyczynę, tak jak TypKorekty=2. Każda
+    odmowa zapada przed numerem: w bazie nie ma żadnej faktury FK."""
+    cfg, conn = spolka
+    with pytest.raises(FakturyError) as blad:
+        _korekta_typ_1_podwyzka(
+            cfg, conn, ksef, przyczyna_od_wystawienia=przyczyna_od_wystawienia, data_przyczyny=data_przyczyny
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert fragment in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'FK'").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("przyczyna_od_wystawienia", "data_przyczyny"),
+    [(True, None), (False, date(2027, 3, 20))],
+)
+def test_typ_1_z_przyczyna_w_miesiacu_obowiazku_przechodzi_do_okresu_faktury(
+    spolka, ksef, przyczyna_od_wystawienia, data_przyczyny
+) -> None:
+    """Przyczyna od wystawienia albo powstała w miesiącu obowiązku przechodzi: wiersz rejestru korekty ma okres 2027-03."""
+    cfg, conn = spolka
+    korekta = _korekta_typ_1_podwyzka(
+        cfg, conn, ksef, przyczyna_od_wystawienia=przyczyna_od_wystawienia, data_przyczyny=data_przyczyny
+    )
     assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-03", Decimal("100.00"), Decimal("23.00"))
     _sprawdz_bilans(conn)
 

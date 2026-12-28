@@ -7848,10 +7848,13 @@ def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    print(
-        f"Zamykanie szkicu {podsumowanie.numer} (id={args.id}): próba w środowisku "
-        f"{podsumowanie.srodowisko or 'brak próby'}."
-    )
+    if podsumowanie.srodowisko is None:
+        print(f"Zamykanie szkicu {podsumowanie.numer} (id={args.id}): faktura nie była wysyłana do KSeF.")
+    else:
+        print(
+            f"Zamykanie szkicu {podsumowanie.numer} (id={args.id}): próba w środowisku "
+            f"{podsumowanie.srodowisko}."
+        )
     if podsumowanie.srodowisko == "prod" and not args.potwierdzam_srodowisko:
         print(
             "ODMOWA: próba poszła do środowiska prod. Podaj --potwierdzam-srodowisko, żeby jawnie potwierdzić "

@@ -2010,12 +2010,18 @@ def wznow_plan_faktury(
             # Szkic zamknięty poleceniem `faktury zamknij-szkic` nie był odrzucony przez KSeF: próba nie doszła,
             # a program zamknął szkic po sprawdzeniu w KSeF. Plan dostaje ten sam stan co po odrzuceniu przez KSeF,
             # bo szkic z próbą wysyłki nie wraca do `czeka` (`cofnij_plan_do_czeka`), stan `odrzucona` nie ma wyjścia.
+            if ksef_proba.ma_probe(conn, faktura_id):
+                poczatek = (
+                    f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła do KSeF (`faktury zamknij-szkic`)."
+                )
+            else:
+                poczatek = f"Szkic {numer} zamknięto bez wysyłki do KSeF (`faktury zamknij-szkic`)."
             return WynikWznowienia(
                 plan_id,
                 "odrzucona",
                 faktura_id,
                 numer,
-                f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła do KSeF (`faktury zamknij-szkic`). "
+                f"{poczatek} "
                 f"Plan nr {plan_id} oznaczono `odrzucona` i nie wraca do `czeka`, więc ten plan nie wystawi drugiej "
                 f"faktury. Ponowne wystawienie tej sprzedaży: `python -m eliczydlo faktury wystaw ... --zastepuje "
                 f"{numer}` z danymi zastępczej, z nowym numerem.",
@@ -2468,9 +2474,11 @@ def rozstrzygnij_probe_ksef_recznie(
     )
 
 
-def fraza_zamkniecia_szkicu(srodowisko: str, numer: str) -> str:
-    """Pisemne potwierdzenie zamknięcia szkicu po próbie: okno, strona i CLI budują ten sam napis. Nazywa
-    środowisko próby, bo dla `prod` to decyzja o produkcyjnym numerze faktury."""
+def fraza_zamkniecia_szkicu(srodowisko: str | None, numer: str) -> str:
+    """Pisemne potwierdzenie zamknięcia szkicu: okno, strona i CLI budują ten sam napis. Nazywa środowisko próby,
+    bo dla `prod` to decyzja o produkcyjnym numerze faktury. Szkic bez próby nie ma środowiska, więc fraza go nie nazywa."""
+    if not srodowisko:
+        return f"ZAMKNIJ SZKIC {numer}"
     return f"ZAMKNIJ SZKIC {srodowisko.upper()} {numer}"
 
 

@@ -193,7 +193,7 @@ to szkic zostaje z tym samym numerem, a plan `wystawiana` czeka na ponowienie wy
 potem na wznowienie. Plan z fakturą w toku nie da się porzucić
 (`faktury plan odrzuc` odmawia), bo mogła już wyjść do KSeF.
 
-Szkic zamknięty poleceniem `faktury zamknij-szkic` (opis w `ksef/README.md`) przy wznowieniu daje plan `odrzucona`.
+Szkic zamknięty poleceniem `faktury zamknij-szkic` (opis w `ksef/README.md`) przy wznowieniu daje plan `odrzucona`. Szkic bez próby wysyłki z zapisanym nabywcą zamyka się bez pytania KSeF w każdym trybie. Wystawienie dla innego nabywcy albo z inną korygowaną fakturą odmawia `faktury.szkic_innego_nabywcy` przed rezerwacją numeru, a odpięcie wskazania zastępowanej zdejmuje też nabywcę szkicu bez próby.
 Komunikat mówi, że szkic zamknięto po próbie, która nie doszła. Rozpoznanie idzie po wpisie dziennika
 `faktura_szkic_zamkniety` tej faktury, nie po powodzie. Z tego planu nie wystawi się drugiej faktury: `odrzucona` nie
 wraca do `czeka`, a szkic z próbą wysyłki tam nie wraca (`cofnij_plan_do_czeka`). Zastępczą wystawia się poleceniem
