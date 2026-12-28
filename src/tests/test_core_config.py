@@ -192,6 +192,20 @@ def test_nip_pracodawcow_zly_format_odmawia_zamiast_listy_cyfr(tmp_path, wartosc
     assert '["1234563218"]' in str(blad.value)
 
 
+def test_nip_pracodawcow_pokazuje_pierwszy_wpis_z_zla_liczba_cyfr(tmp_path):
+    cfg = config.Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={"firma": {"forma_prawna": "jdg"}, "podatki": {"nip_pracodawcow": ["1122003017", "526000154"]}},
+    )
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        cfg.nip_pracodawcow
+
+    assert "10 cyfr" in str(blad.value)
+    assert "'526000154'" in str(blad.value)
+    assert "'1122003017'" not in str(blad.value)
+
+
 def test_nip_pracodawcow_z_myslnikami_przechodzi_i_zostaje_napisem(tmp_path):
     cfg = config.Konfiguracja(
         katalog_glowny=tmp_path,

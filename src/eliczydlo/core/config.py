@@ -549,10 +549,17 @@ class Konfiguracja:
         if RODZAJ_KSIEGI.get(forma) == "ksiegi_handlowe":
             return []
         wartosc = self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", [])
-        if not isinstance(wartosc, list) or not all(_nip_pracodawcy_poprawny(wpis) for wpis in wartosc):
+        if not isinstance(wartosc, list):
             raise KonfiguracjaError(
                 'config.toml [podatki] nip_pracodawcow ma być listą NIP-ów w cudzysłowie, np. ["1234563218"]. '
                 "Sam napis albo liczba nie są listą NIP-ów.",
+                kod="konfiguracja.nip_pracodawcow_format",
+            )
+        zle = [wpis for wpis in wartosc if not _nip_pracodawcy_poprawny(wpis)]
+        if zle:
+            raise KonfiguracjaError(
+                'config.toml [podatki] nip_pracodawcow: każdy wpis ma mieć 10 cyfr, np. ["1234563218"]. '
+                f"Pierwszy błędny wpis: {zle[0]!r}.",
                 kod="konfiguracja.nip_pracodawcow_format",
             )
         return list(wartosc)
