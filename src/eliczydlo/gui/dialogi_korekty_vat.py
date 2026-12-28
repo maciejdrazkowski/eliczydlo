@@ -235,6 +235,7 @@ class PanelKorektVat(QGroupBox):
         self._vat26_data.setObjectName("korekty_vat26_data")
         self._vat26_data.setPlaceholderText("RRRR-MM-DD")
         self._przycisk_vat26 = QPushButton("Odnotuj złożenie VAT-26")
+        self._vat26_wyslane: tuple[str, str] = ("", "")
         self._przycisk_vat26.setObjectName("korekty_vat26_odnotuj")
 
         self._wynik = QLabel()
@@ -578,6 +579,7 @@ class PanelKorektVat(QGroupBox):
     def _odnotuj_vat26(self) -> None:
         # Data złożenia VAT-26 o pojeździe: zapis, ta sama usługa co CLI `korekty-vat odnotuj-vat26` i strona.
         self._przycisk_vat26.setEnabled(False)
+        self._vat26_wyslane = (self._vat26_numer.text().strip(), self._vat26_data.text().strip())
         self._kontekst.wyslij(
             self._watek,
             self._id(_POL_VAT26),
@@ -639,7 +641,11 @@ class PanelKorektVat(QGroupBox):
             assert isinstance(wynik, tuple)
             self._wynik.setText("\n".join(str(zdanie) for zdanie in wynik))
         elif pole == _POL_VAT26:
-            self._wynik.setText(str(wynik))
+            # Potwierdzenie z numerem i datą z formularza, tak jak w CLI i na stronie. Zdanie o skutku spóźnienia
+            # dopisuje się tylko, gdy usługa je zwróciła; przy złożeniu w terminie zdania nie ma.
+            numer, data = self._vat26_wyslane
+            potwierdzenie = f"Odnotowano złożenie VAT-26 za pojazd {numer} z {data}."
+            self._wynik.setText(f"{potwierdzenie} {wynik}".rstrip())
         elif pole == _POL_TERMINY:
             assert isinstance(wynik, tuple)
             terminy: tuple[TerminVat26, ...] = wynik
