@@ -146,13 +146,19 @@ def _zdanie_o_zlozonym_okresie_zakupu(cfg: Konfiguracja, conn: sqlite3.Connectio
     """Zakup wpisany w okresie ze złożonym JPK (albo wysłanym bez wyniku) nie jest odmawiany: obowiązku nie da się przesunąć,
     więc program mówi tylko, że wpis dotrze do pliku dopiero korektą. Zdanie o korekcie jest to samo co przy nabyciach
     (`rejestr_vat.nabycie.zdanie_o_korekcie_jpk`), więc `jpk wyslij` pojawia się tylko przy wysyłce z programu."""
-    if not rv_model.jpk_blokuje_wiersz(conn, okres):
-        return ""
-    return (
-        f" JPK za {okres} jest już złożony albo wysłany: wpis dotrze do pliku dopiero korektą ewidencji "
-        "w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). "
-        + rv_nabycie.zdanie_o_korekcie_jpk(okres, wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg))
-    )
+    zdania = ""
+    if kpir_model.czy_miesiac_zamkniety(conn, okres):
+        zdania += (
+            f" Miesiąc {okres} KPiR jest zamknięty: tego wpisu nie da się wycofać z KPiR, więc zostaje korekta, "
+            "a nie usunięcie."
+        )
+    if rv_model.jpk_blokuje_wiersz(conn, okres):
+        zdania += (
+            f" JPK za {okres} jest już złożony albo wysłany: wpis dotrze do pliku dopiero korektą ewidencji "
+            "w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). "
+            + rv_nabycie.zdanie_o_korekcie_jpk(okres, wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg))
+        )
+    return zdania
 
 
 def _nieczynny_na(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> bool:
