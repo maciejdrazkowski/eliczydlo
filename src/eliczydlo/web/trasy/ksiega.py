@@ -30,6 +30,7 @@ from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import rok_domyslny_ekranu
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, lata_do_wyboru, otworz, rok_z_napisu, strona_ekranu
 from eliczydlo.web.formaty import kwota, tekst
 from eliczydlo.web.okres_miesiaca import etykieta_miesiaca, nazwa_miesiaca
@@ -149,7 +150,7 @@ def ksiega(request: Request) -> Response:
     if miesiac and not _MIESIAC.fullmatch(miesiac):
         raise HTTPException(status_code=400, detail=f"Zły miesiąc: {miesiac!r}.")
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon))
         wiersze = polecenia.pobierz_wiersze_ksiegi(kon.cfg, kon.conn, rok, kontekst=kon.kontekst("ksiega"))
         suma = suma_miesiaca(kon, rok, miesiac) if miesiac and wiersze else None
     miesiace = sorted({w.miesiac for w in wiersze})
@@ -178,7 +179,7 @@ def ksiega(request: Request) -> Response:
 @router.post("/ksiega/eksport")
 def eksportuj(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok_eksportu = rok_z_napisu(rok, kon.rok_okresu)
+        rok_eksportu = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
 
         def wykonaj() -> dict[str, Any]:
             sciezka = polecenia.eksportuj_ksiege(
@@ -268,7 +269,7 @@ def zaksieguj_przychod(
 @router.post("/ksiega/wydruk")
 def wydruk(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok_wydruku = rok_z_napisu(rok, kon.rok_okresu)
+        rok_wydruku = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
 
         def wykonaj() -> dict[str, Any]:
             sciezka = polecenia.drukuj_ksiege(
@@ -364,7 +365,7 @@ def korekta_vat(
     potwierdz_korekte: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok_korekty = rok_z_napisu(rok, kon.rok_okresu)
+        rok_korekty = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
         if potwierdz_korekte != "on":
             # Przed tokenem: odmowa bez potwierdzenia nie zużywa tokenu, poprawione wysłanie idzie tym samym.
             return SZABLONY.TemplateResponse(

@@ -38,7 +38,7 @@
     {% if grupa.etykieta %}<p class="menu-grupa">{{ grupa.etykieta }}</p>{% endif %}
     <ul>
       {% for p in grupa.pozycje if p.klucz != klucz_stopki_menu %}
-      <li><a href="{{ p.sciezka }}"{% if p.aktywna %} aria-current="page" class="aktywna"{% endif %} title="{{ p.etykieta }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#{{ p.ikona }}"/></svg><span class="menu-etykieta">{{ p.etykieta }}</span></a></li>
+      <li><a href="{{ p.sciezka }}?okres={{ okres_naglowka }}"{% if p.aktywna %} aria-current="page" class="aktywna"{% endif %} title="{{ p.etykieta }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#{{ p.ikona }}"/></svg><span class="menu-etykieta">{{ p.etykieta }}</span></a></li>
       {% endfor %}
     </ul>
     {% endfor %}
@@ -46,7 +46,7 @@
   <div class="menu-stopka">
     <ul>
       {% for grupa in nawigacja %}{% for p in grupa.pozycje if p.klucz == klucz_stopki_menu %}
-      <li><a href="{{ p.sciezka }}"{% if p.aktywna %} aria-current="page" class="aktywna"{% endif %} title="{{ p.etykieta }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#{{ p.ikona }}"/></svg><span class="menu-etykieta">{{ p.etykieta }}</span></a></li>
+      <li><a href="{{ p.sciezka }}?okres={{ okres_naglowka }}"{% if p.aktywna %} aria-current="page" class="aktywna"{% endif %} title="{{ p.etykieta }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#{{ p.ikona }}"/></svg><span class="menu-etykieta">{{ p.etykieta }}</span></a></li>
       {% endfor %}{% endfor %}
     </ul>
     <form method="post" action="/wyloguj">

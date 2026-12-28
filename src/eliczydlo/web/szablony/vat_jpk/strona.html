@@ -19,8 +19,10 @@
 <section aria-labelledby="naglowek-eksportu">
   <div class="karta-naglowek"><h2 id="naglowek-eksportu"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Eksport rejestrów VAT do CSV</h2></div>
   <div class="eksport-rejestrow">
-    <form method="post" action="/vat-jpk/rejestr-eksport" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_rejestru_sprzedaz }}"><input type="hidden" name="rodzaj" value="sprzedaz"><label>Rok <input type="number" name="rok" required placeholder="RRRR" min="2000" max="2100"></label><button type="submit">Rejestr sprzedaży CSV</button></form>
-    <form method="post" action="/vat-jpk/rejestr-eksport" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_rejestru_zakup }}"><input type="hidden" name="rodzaj" value="zakup"><label>Rok <input type="number" name="rok" required placeholder="RRRR" min="2000" max="2100"></label><button type="submit">Rejestr zakupów CSV</button></form>
+    <form method="post" action="/vat-jpk/rejestr-eksport" class="formularz-akcji">
+    <input type="hidden" name="okres" value="{{ okres_naglowka }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_rejestru_sprzedaz }}"><input type="hidden" name="rodzaj" value="sprzedaz"><label>Rok <input type="number" name="rok" required placeholder="RRRR" min="2000" max="2100"></label><button type="submit">Rejestr sprzedaży CSV</button></form>
+    <form method="post" action="/vat-jpk/rejestr-eksport" class="formularz-akcji">
+    <input type="hidden" name="okres" value="{{ okres_naglowka }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_rejestru_zakup }}"><input type="hidden" name="rodzaj" value="zakup"><label>Rok <input type="number" name="rok" required placeholder="RRRR" min="2000" max="2100"></label><button type="submit">Rejestr zakupów CSV</button></form>
   </div>
 </section>
 
@@ -163,6 +165,7 @@
   <section aria-labelledby="naglowek-pkpir">
     <div class="karta-naglowek"><h2 id="naglowek-pkpir"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ksiega"/></svg>JPK_PKPiR za rok</h2></div>
     <form method="post" action="/vat-jpk/generuj-pkpir">
+    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_pkpir }}">
       <label for="rok-pkpir">Rok</label>
@@ -174,6 +177,7 @@
   <section aria-labelledby="naglowek-st">
     <div class="karta-naglowek"><h2 id="naglowek-st"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>JPK_ST za rok</h2></div>
     <form method="post" action="/vat-jpk/generuj-st">
+    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_st }}">
       <label for="rok-st">Rok</label>

@@ -32,6 +32,7 @@ from eliczydlo.klienci.formularze_remanentu import (
     zbierz_spis,
 )
 from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import rok_domyslny_ekranu
 from eliczydlo.web.ekrany import (
 
     Ekran,
@@ -278,7 +279,7 @@ def _strona(request: Request, kon: KontekstEkranu, szablon: str, kontekst: dict[
 @router.get(EKRAN.sciezka)
 def remanenty(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon))
         widok = _widok(
             kon,
             rok,
@@ -358,7 +359,7 @@ def podglad(
     rodzaj = _rodzaj(rodzaj)
     wiersze = _wiersze(nazwa, ilosc, jm, cena, arkusz)
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_okresu)
+        rok_i = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
         data = _data_spisu(rodzaj, rok_i, data_spisu)
         try:
             spis = _spis(wiersze, bool(spis_pusty))
@@ -420,7 +421,7 @@ def zapisz(
     rodzaj = _rodzaj(rodzaj)
     wiersze = _wiersze(nazwa, ilosc, jm, cena, arkusz)
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_okresu)
+        rok_i = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
         sprawdz_potwierdzenie(potwierdzenie, _fraza(rodzaj, rok_i))
         data = _data_spisu(rodzaj, rok_i, data_spisu)
         try:
@@ -479,7 +480,7 @@ def zapisz_miesieczny(
     from eliczydlo.bledy import KpirError
 
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_okresu)
+        rok_i = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
         sprawdz_potwierdzenie(potwierdzenie, "ZAPISZ REMANENT MIESIECZNY")
         miesiac = miesiac.strip()
         try:
@@ -510,7 +511,7 @@ def wycofaj_miesieczny(
     from eliczydlo.bledy import KpirError
 
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_okresu)
+        rok_i = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
         miesiac = miesiac.strip()
         sprawdz_potwierdzenie(potwierdzenie, f"WYCOFAJ REMANENT {miesiac}")
         try:

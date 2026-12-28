@@ -12,10 +12,11 @@ import calendar
 import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.uslugi import ksiegi_dokumenty, zamkniecie_okresu
 
 _OKRES = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
@@ -76,7 +77,7 @@ def rok_rozliczany(
     początkiem działalności."""
     granica = min(_ostatni_dzien(okres), dzisiaj)
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return _okres_obrotowy(cfg, conn, granica)
+        return _okres_obrotowy(cfg, conn, okres, granica)
     rok = granica.year if granica == date(granica.year, 12, 31) else granica.year - 1
     koniec = date(rok, 12, 31)
     if koniec < cfg.data_rozpoczecia:
@@ -84,19 +85,17 @@ def rok_rozliczany(
     return RokRozliczany(od=date(rok, 1, 1), do=koniec, etykieta=str(rok), okres_id=None)
 
 
-def _okres_obrotowy(cfg: Konfiguracja, conn: sqlite3.Connection, granica: date) -> RokRozliczany | None:
-    okres = zamkniecie_okresu.okres_obrotowy_miesiaca(conn, f"{granica.year:04d}-{granica.month:02d}")
-    if okres is None:
+def _okres_obrotowy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, granica: date
+) -> RokRozliczany | None:
+    biezacy = zamkniecie_okresu.okres_obrotowy_miesiaca(conn, okres)
+    if biezacy is None:
         return None
-    if okres.data_do > granica:
-        # Okres wciąż trwa w tym miesiącu: rozliczany jest poprzedni, już zakończony.
-        poprzedni_dzien = okres.data_od.replace(day=1).toordinal() - 1
-        miesiac_przed = date.fromordinal(poprzedni_dzien)
-        okres = zamkniecie_okresu.okres_obrotowy_miesiaca(
-            conn, f"{miesiac_przed.year:04d}-{miesiac_przed.month:02d}"
-        )
-        if okres is None:
+    if biezacy.data_do > granica:
+        # Okres z miesiąca `okres` jeszcze trwa, więc rozliczany jest ten, który kończy się dzień przed nim.
+        biezacy = ksiegi_model.okres_dla_daty(conn, biezacy.data_od - timedelta(days=1))
+        if biezacy is None:
             return None
-    if okres.data_do < cfg.data_rozpoczecia:
+    if biezacy.data_do < cfg.data_rozpoczecia:
         return None
-    return RokRozliczany(od=okres.data_od, do=okres.data_do, etykieta=okres.nazwa, okres_id=okres.id)
+    return RokRozliczany(od=biezacy.data_od, do=biezacy.data_do, etykieta=biezacy.nazwa, okres_id=biezacy.id)

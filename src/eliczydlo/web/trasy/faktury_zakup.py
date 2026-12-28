@@ -51,6 +51,7 @@ from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.vat_rr import etykieta_rolnika, rachunek_do_zapisu
 from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import rok_domyslny_ekranu
 from eliczydlo.web.ekrany import (
 
     Ekran,
@@ -217,7 +218,7 @@ def _zdanie_progu_regul(cfg: Konfiguracja) -> str:
 @router.get(EKRAN.sciezka)
 def faktury_zakup(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon))
         miesiac = miesiac_z_zapytania(request.query_params.get("miesiac"))
         wiersze = polecenia.pobierz_faktury_zakupu(
             kon.cfg, kon.conn, rok, kontekst=kon.kontekst("faktury zakupu")
@@ -1249,7 +1250,7 @@ def _id_zdarzenia_call_off(tekst: str) -> int:
 @router.get("/faktury-zakup/{faktura_id}")
 def szczegoly(request: Request, faktura_id: int) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu) if request.query_params.get("rok") else None
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon)) if request.query_params.get("rok") else None
         w = _wiersz_faktury(kon, faktura_id, rok)
         widok = {
             "id": str(w.id),

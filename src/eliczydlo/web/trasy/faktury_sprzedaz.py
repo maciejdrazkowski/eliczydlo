@@ -66,6 +66,7 @@ from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom
+from eliczydlo.web.ekrany import rok_domyslny_ekranu
 from eliczydlo.web.ekrany import (
 
     Ekran,
@@ -170,7 +171,7 @@ def _rok_z_zapytania(request: Request, domyslny: int) -> int | None:
 @router.get(EKRAN.sciezka)
 def faktury_sprzedaz(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon))
         miesiac = miesiac_z_zapytania(request.query_params.get("miesiac"))
         wiersze = polecenia.pobierz_faktury_sprzedazy(
             kon.cfg, kon.conn, rok, kontekst=kon.kontekst("faktury sprzedaży")
@@ -1228,7 +1229,7 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
 @router.get("/faktury-sprzedaz/nowa")
 def kreator_formularz(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
+        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon))
         szkic = polecenia.pobierz_szkic_do_wznowienia(
             kon.cfg, kon.conn, rok, kontekst=kon.kontekst("kreator faktury: szkic do wznowienia")
         )
@@ -1347,6 +1348,7 @@ def kreator_usun_pozycje(request: Request) -> Response:
 
 
 def _kontekst_po_zmianie_wierszy(
+    request: Request,
     kon: Any,
     f: FormularzFaktury,
     wiersze: list[dict[str, str]],
@@ -1358,7 +1360,7 @@ def _kontekst_po_zmianie_wierszy(
     układem wierszy; nic nie jest zapisywane, nic nie jest wysyłane."""
     return _ctx_kreatora(
         kon,
-        rok=rok_z_napisu(f.rok, kon.rok_okresu),
+        rok=rok_z_napisu(f.rok, rok_domyslny_ekranu(request, kon)),
         nip=f.nabywca_nip,
         termin=f.termin,
         pola=f.pola_widoku,
@@ -1374,7 +1376,7 @@ def kreator_dodaj_pozycje_bez_js(request: Request, f: FormularzFaktury = Depends
         kontrahenci = polecenia.pobierz_kontrahentow(
             kon.cfg, kon.conn, kontekst=kon.kontekst("kreator faktury: podpowiedzi nabywcy")
         )
-        kontekst = _kontekst_po_zmianie_wierszy(kon, f, [*f.wiersze_widoku, _wiersz_startowy()], kontrahenci)
+        kontekst = _kontekst_po_zmianie_wierszy(request, kon, f, [*f.wiersze_widoku, _wiersz_startowy()], kontrahenci)
     return strona_ekranu(request, kon, "faktury/kreator.html", kontekst)
 
 
@@ -1393,7 +1395,7 @@ def kreator_usun_pozycje_bez_js(
         kontrahenci = polecenia.pobierz_kontrahentow(
             kon.cfg, kon.conn, kontekst=kon.kontekst("kreator faktury: podpowiedzi nabywcy")
         )
-        kontekst = _kontekst_po_zmianie_wierszy(kon, f, pozostale, kontrahenci)
+        kontekst = _kontekst_po_zmianie_wierszy(request, kon, f, pozostale, kontrahenci)
     return strona_ekranu(request, kon, "faktury/kreator.html", kontekst)
 
 
@@ -1441,7 +1443,7 @@ def _argumenty_podsumowania(kon: Any, f: FormularzFaktury) -> tuple[dict[str, An
 @router.post("/faktury-sprzedaz/nowa/podsumowanie")
 def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formularz_faktury)) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(f.rok, kon.rok_okresu)
+        rok = rok_z_napisu(f.rok, rok_domyslny_ekranu(request, kon))
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
         try:
             argumenty, _ = _argumenty_podsumowania(kon, f)
@@ -1532,7 +1534,7 @@ def kreator_wystaw(
     potwierdzenie, art. 9a) wychodzi PRZED kolejką i nie zużywa tokenu."""
     token = operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(f.rok, kon.rok_okresu)
+        rok = rok_z_napisu(f.rok, rok_domyslny_ekranu(request, kon))
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
         try:
             argumenty, termin = _argumenty_podsumowania(kon, f)
@@ -1595,7 +1597,7 @@ def _strona_szczegolow(
 ) -> Response:
     """Karta faktury sprzedaży. `wynik` to odpowiedź na POST (przypadek trybu offline), a
     `status` jej kod HTTP, bo odmowa domeny wraca z 409 jak każda odmowa pełnej strony."""
-    rok = _rok_z_zapytania(request, kon.rok_okresu)
+    rok = _rok_z_zapytania(request, rok_domyslny_ekranu(request, kon))
     w = _wiersz_faktury(kon, faktura_id, rok)
     widok = {
         "id": str(w.id),
@@ -1619,7 +1621,7 @@ def _strona_szczegolow(
         "srodowisko_proby": w.srodowisko_proby,
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
-    rok_widoku = str(rok) if rok is not None else str(kon.rok_okresu)
+    rok_widoku = str(rok) if rok is not None else str(rok_domyslny_ekranu(request, kon))
     # Sekcja rodzaju zał. 15 dotyczy tylko faktury, która weszła do obrotu: szkic nie ma rodzaju do oznaczenia.
     zal15_pozycje = (
         [
@@ -2359,7 +2361,7 @@ def odepnij_zastepowana_od_szkicu(
     """Zdjęcie ze szkicu wskazania zastępowanej faktury. Ta sama usługa co `faktury odepnij-zastepowana` i okno."""
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        rok_szkicu = rok_z_napisu(rok, kon.rok_okresu)
+        rok_szkicu = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
         wynik = polecenia.odepnij_zastepowana_od_szkicu(
             kon.cfg,
             kon.conn,

@@ -123,7 +123,7 @@ def _strona(
     # zawęża. Importowana historia bywa starsza niż cztery lata wstecz, więc
     # zakładki łączą lata z wyboru roku z latami faktycznie obecnymi w rejestrze.
     surowy_rok = (request.query_params.get("rok") or "").strip()
-    rok: int | None = None if not surowy_rok else ekrany.rok_z_napisu(surowy_rok, kon.rok_okresu)
+    rok: int | None = None if not surowy_rok else ekrany.rok_z_napisu(surowy_rok, ekrany.rok_domyslny_ekranu(request, kon))
     rejestr = polecenia.pobierz_import_historii(
         kon.cfg, kon.conn, rok, kontekst=kon.kontekst("strona: rejestr importu historii")
     )

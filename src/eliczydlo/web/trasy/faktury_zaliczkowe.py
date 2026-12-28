@@ -19,6 +19,7 @@ from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
+from eliczydlo.web.ekrany import rok_domyslny_ekranu
 from eliczydlo.web.ekrany import Ekran, dostepny, otworz, rok_z_napisu, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
@@ -160,7 +161,7 @@ def wystaw(
     if rodzaj not in _RODZAJE:
         raise HTTPException(status_code=400, detail="Rodzaj: ZAL (zaliczka) albo ROZ (rozliczenie).")
     with otworz(request, EKRAN) as kon:
-        rok_wartosc = rok_z_napisu(rok, kon.rok_okresu)
+        rok_wartosc = rok_z_napisu(rok, rok_domyslny_ekranu(request, kon))
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
         sprawdz_potwierdzenie(potwierdzenie, _fraza(srodowisko, nabywca_nip))
         # Sprzedawca (NIP, nazwa) idzie z konfiguracji w adapterze; tu tylko nagłówek formularza,
