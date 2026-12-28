@@ -586,7 +586,7 @@ def test_dezaktywacja_odmawia_przy_miesiacu_rozliczonym(conn, monkeypatch):
 
 
 def test_dezaktywacja_przy_otwartym_etacie_wskazuje_zamkniecie_okna_nie_okresu(conn):
-    """Uwaga 9: okres zamknięty 30.06.2026, a okno podstawy z etatu bez końca. Komunikat nie każe zamykać okresu
+    """Okres zamknięty 30.06.2026, a okno podstawy z etatu bez końca. Komunikat nie każe zamykać okresu
     (`okres-zamknij` zamyka tylko okres), tylko podaje polecenie, które zamyka okno etatu."""
     _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 6, 30))
     uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
@@ -754,7 +754,7 @@ def test_dezaktywacja_odmawia_przy_trwajacym_okresie_wspolnika(conn):
 
 
 def test_dezaktywacja_pracownika_z_trwajaca_umowa_placowa_odmawia(conn, tmp_path):
-    """Uwaga 3: listy płac i DRA liczą pracownika z trwającą umówą (`place/` nie czyta `aktywny`), więc
+    """Listy płac i DRA liczą pracownika z trwającą umówą (`place/` nie czyta `aktywny`), więc
     dezaktywacja odmawia i wskazuje zakończenie umowy. Umowę zakłada ten sam zasiew co w test_zus_kedu_platnika."""
     from tests.conftest import kontekst_testowy, oznacz_podmiot
     from tests.test_zus_kedu_platnika import PESEL_PRACOWNIK, _cfg, _umowa
@@ -770,7 +770,7 @@ def test_dezaktywacja_pracownika_z_trwajaca_umowa_placowa_odmawia(conn, tmp_path
 
 
 def test_dezaktywacja_pracownika_z_umowa_z_data_konca_mowi_do_kiedy_trwa(conn, tmp_path):
-    """Uwaga 4: umowa z datą końca nie zamyka się już poleceniem `place umowa zakoncz`, bo ono odmawia umowy z końcem.
+    """Umowa z datą końca nie zamyka się już poleceniem `place umowa zakoncz`, bo ono odmawia umowy z końcem.
     Komunikat podaje więc dzień, do którego umowa trwa, i nie każe jej zamykać. Umowa do 2027-06-30 trwa dziś."""
     from tests.conftest import kontekst_testowy, oznacz_podmiot
     from tests.test_zus_kedu_platnika import PESEL_PRACOWNIK, _cfg, _umowa
