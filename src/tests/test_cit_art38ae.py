@@ -201,6 +201,21 @@ def test_odpowiedz_nie_liczy_19_procent(spolka_2027):
     )
 
 
+def test_odpowiedz_nie_nie_pobiera_kursu_nbp_przy_przychodzie_ponizej_progu(spolka_2027):
+    """Spółka pozostała, przychód 2026 wynosi 1 000 000 zł, czyli poniżej progu 210 mln zł (50 mln euro × 4,2), i nie
+    ma zapisanego kursu. Odpowiedź „nie” na pytanie z art. 38ae daje wynik bez progu, więc zaliczka za marzec 2027
+    liczy się stawką 19 % bez pobierania kursu. Przed poprawką kurs był pobierany przed odczytem odpowiedzi, a
+    zaliczka odmawiała o braku kursu NBP."""
+    cfg, conn, okresy, _ = spolka_2027
+    _przychod_2026(conn, Decimal("1000000"))
+    karta = uslugi_cit.profil(conn, na_dzien=date(2027, 3, 31))
+    uslugi_cit.ustaw_dzialalnosc_art38ae(
+        conn, kontekst=kontekst_testowy("odpowiedź"), profil_id=karta.id, odpowiedz="nie"
+    )
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert zaliczka.stawka == Decimal("0.19")
+
+
 def test_odpowiedz_tak_odmawia_z_przepisem_i_nie_liczy_stawki(spolka_2027):
     cfg, conn, okresy, _ = spolka_2027
     _przychod_2026(conn, Decimal("250000000"))
