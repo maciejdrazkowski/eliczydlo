@@ -37,7 +37,7 @@
     {% call formularz("/vat-jpk/kurs", "wynik-kurs", token_kurs, "Potwierdź kurs z NBP") %}
       {{ pole("rok", "Rok podatkowy", rok, typ="number", prefiks="kurs-") }}
     {% endcall %}
-    <form method="get" action="/vat-jpk/kurs-odczyt" hx-get="/vat-jpk/kurs-odczyt" hx-target="#wynik-kurs-odczyt">
+    <form method="get" action="/vat-jpk/kurs-odczyt?okres={{ okres_naglowka }}" hx-get="/vat-jpk/kurs-odczyt?okres={{ okres_naglowka }}" hx-target="#wynik-kurs-odczyt">
       {{ pole("rok", "Rok podatkowy (odczyt zapisanego kursu)", rok, typ="number", prefiks="kurs-odczyt-") }}
       <button type="submit">Pokaż zapisany kurs</button>
     </form>

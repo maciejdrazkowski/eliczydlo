@@ -1215,10 +1215,6 @@ class OknoGlowne(QMainWindow):
         self._ekran_sme.odswiez()
         self._ekran_korespondencja_urzedu.odswiez()
         self._ekran_postepowania_podatkowe.odswiez()
-        if self._ekran_podatki is not None:
-            self._ekran_podatki.odswiez()
-        if self._ekran_ryczalt is not None:
-            self._ekran_ryczalt.odswiez()
         # Ekrany ksiąg handlowych — istnieją wyłącznie na spółce, więc na
         # KPiR nie kosztują ani jednego zlecenia. Osobne warunki, a
         # nie pętla po krotce: `odswiez` jest tu metodą NIEZWIĄZANYCH
