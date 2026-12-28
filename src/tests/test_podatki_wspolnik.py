@@ -704,3 +704,38 @@ def test_przesuniecie_poczatku_w_rozliczonym_miesiacu_odmawia_bez_potwierdzenia(
     conn.commit()
     assert wynik_id == okres_id
     assert uwagi == ("Za miesiące 2026-03 trzeba złożyć korektę DRA; program jej nie składa.",)
+
+
+def test_zamkniecie_okresu_oznacza_plik_dra_wlasciciela_nieaktualnym(tmp_path, conn, kontekst):
+    """Okres wspólnika od 1.01.2026 bez końca, składka społeczna właściciela wpłacona za lipiec 2026, DRA za lipiec nie
+    złożona, a na dysku leży plik DRA właściciela `2026-07-dra-01-kedu.xml`. Zamknięcie 30.06.2026 przelicza lipiec, więc
+    z potwierdzeniem plik zmienia nazwę na `.nieaktualny`, a pod pierwotną nazwą nie zostaje nic.
+    Bez potwierdzenia odmowa i plik bez zmian."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 8, 10),
+        okres="2026-07",
+        kwota=Decimal("100.00"),
+    )
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+    plik = cfg.sciezka("biezace") / "2026" / "zus" / "2026-07-dra-01-kedu.xml"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_bytes(b"<dra/>")
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_podatki.zamknij_okres_wspolnika(cfg, conn, kontekst=kontekst, obowiazuje_do_tekst="2026-06-30")
+    assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert plik.is_file()
+
+    wynik_id, uwagi = uslugi_podatki.zamknij_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, obowiazuje_do_tekst="2026-06-30", potwierdzam_korekte_dra=True
+    )
+    conn.commit()
+    assert wynik_id == okres_id
+    assert uwagi == ("Za miesiące 2026-07 trzeba złożyć korektę DRA; program jej nie składa.",)
+    assert not plik.exists()
+    assert plik.with_name(plik.name + ".nieaktualny").read_bytes() == b"<dra/>"
