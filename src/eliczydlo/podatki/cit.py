@@ -2183,6 +2183,15 @@ def zaliczka(
     Zaliczki zapłacone liczone są PER OKRES (`suma_zaplacona_za_okresy_do`),
     a nie po dacie przelewu: zaliczka za grudzień jest płatna w roku
     następnym i mimo to należy do rozliczenia roku, którego dotyczy."""
+    # Miesiąc po końcu okresu nie należy do niego: przycięcie do `data_do` liczyłoby zaliczkę na koniec okresu,
+    # a wpłaty bez okresu wzięłyby też wpłaty następnego roku. Okres kończący się w środku miesiąca przycina się.
+    if miesiac > _rrrr_mm(okres.data_do):
+        raise NieprawidloweDaneError(
+            f"Miesiąc {miesiac} jest po końcu okresu obrotowego {okres.data_od.isoformat()} – "
+            f"{okres.data_do.isoformat()}, więc zaliczka za ten miesiąc do niego nie należy. Zaliczkę liczy się "
+            "w okresie, do którego należy jej miesiąc.",
+            kod="podatki.cit_miesiac_poza_okresem",
+        )
     koniec = _ostatni_dzien_miesiaca(int(miesiac[:4]), int(miesiac[5:7]))
     na_dzien = min(koniec, okres.data_do)
     _wymagaj_dzien_w_okresie(okres, na_dzien)
