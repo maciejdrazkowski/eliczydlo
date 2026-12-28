@@ -503,7 +503,7 @@ def test_drugi_taki_sam_wpis_odmawia_i_nie_dubluje_dochodu(cfg, conn):
 
 
 def test_osobna_informacja_za_inny_okres_wchodzi_do_sumy_tylko_z_potwierdzeniem(cfg, conn):
-    """Uwaga 5 (recenzja W44): druga informacja PIT-11 od tego samego płatnika i źródła za ten rok bywa osobnym
+    """Druga informacja PIT-11 od tego samego płatnika i źródła za ten rok bywa osobnym
     dokumentem (PIT-11 na wniosek w trakcie roku, potem ponowne zatrudnienie), nie korektą. Bez potwierdzenia
     odmowa; z potwierdzeniem obie wchodzą do zestawienia PIT-37 i do składnika skali, z którego czyta PIT-36 i danina.
     Ręcznie: 57 000,00 zł + 57 000,00 zł = 114 000,00 zł dochodu; podstawa po składkach 48 774,00 zł × 2 = 97 548,00 zł;

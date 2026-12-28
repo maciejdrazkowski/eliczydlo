@@ -37,7 +37,7 @@ from lxml import etree
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
@@ -597,17 +597,19 @@ def xml_okresu(
     )
 
 
-def sciezka_korekty(katalog: Path, rodzaj: str, okres: str) -> Path:
+def sciezka_korekty(conn: sqlite3.Connection, katalog: Path, rodzaj: str, okres: str) -> Path:
     """Plik korekty okresu: pierwszy wolny z nazw `_korekta`, `_korekta2`, `_korekta3`, ...
 
     Każda korekta to osobna wysyłka z własnym UPO, a plik już zapisanej korekty jest dowodem
     tego, co poszło do urzędu. Dlatego nazwa wybierana jest tak, żeby nie nadpisać żadnego
-    istniejącego pliku. Sufiks niesie też UPO tej korekty (`uslugi.jpk.nazwa_upo`)."""
+    istniejącego pliku. Zajęta jest też nazwa, pod którą czeka zapis w `plik_oczekujacy` (druga
+    korekta w tej samej transakcji): jej bajty jeszcze nie leżą na dysku, a zapis by je nadpisał.
+    Sufiks niesie też UPO tej korekty (`uslugi.jpk.nazwa_upo`)."""
     numer = 1
     while True:
         sufiks = "_korekta" if numer == 1 else f"_korekta{numer}"
         sciezka = katalog / f"{rodzaj}_{okres}{sufiks}.xml"
-        if not sciezka.exists():
+        if not sciezka.exists() and not zalegly_zapis(conn, sciezka):
             return sciezka
         numer += 1
 
@@ -734,7 +736,7 @@ def generuj(
         # tego, co poszło do urzędu, i nie wolno go nadpisać. Kolejna korekta tego samego
         # okresu dostaje następny wolny numer, bo poprzednia korekta też jest już dowodem.
         sciezka_xml = (
-            sciezka_korekty(katalog, "JPK_V7M", okres)
+            sciezka_korekty(conn, katalog, "JPK_V7M", okres)
             if dane.cel_zlozenia == 2
             else sciezka_pierwotnego(
                 katalog, "JPK_V7M", okres, wyslany=wyslano_na_prod(conn, "proba_wysylki_jpk", okres)

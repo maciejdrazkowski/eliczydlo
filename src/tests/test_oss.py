@@ -1931,3 +1931,19 @@ def test_wiersz_bez_gtu_i_tp_przelicza_sie_z_zapisanego_wiersza(cfg_i_baza):
     uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 2, 1))
     k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
     assert (Decimal(k_11), oss) == (Decimal("1000.00"), 0)
+
+
+def test_druga_zloz_deklaracja_za_ten_sam_kwartal_odmawia_i_zostawia_jeden_wpis(cfg_i_baza):
+    """VIU-DO za I kwartał 2027 odnotowane dwa razy. Drugie odnotowanie to odmowa, a w rejestrze zostaje jeden wiersz.
+    Na starym kodzie drugie odnotowanie przechodzi (DID NOT RAISE) i powstają dwa wiersze."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
+    uslugi_oss.zloz_deklaracje(
+        conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
+    )
+    with pytest.raises(OssError, match="odrzucone") as blad:
+        uslugi_oss.zloz_deklaracje(
+            conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 21), dzisiaj=date(2027, 4, 25)
+        )
+    assert blad.value.kod == "oss.viu_do_zlozona"
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 1

@@ -3337,7 +3337,6 @@ def _wynagrodzenie_chorobowe(conn: sqlite3.Connection, lista_id: int, umowa_id: 
 #: okresem; płatnik powyżej 20 podaje też dni i kwotę (art. 61 ust. 1 pkt 1 ustawy zasiłkowej).
 #: Okno i strona zgłaszają domyślnie 313 (kod formularza); pozostałe kody wybiera się w formularzu i w CLI.
 KOD_ZASILKU_ZUS = "313"
-KODY_ZASILKU_ZUS = ("311", "312", "313", "314", "319", "327")
 OPISY_KODOW_ZASILKU_ZUS: tuple[tuple[str, str], ...] = (
     ("313", "313 chorobowy"),
     ("314", "314 wypadkowy"),
@@ -3765,10 +3764,10 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             f"{place_zasilki.KODY_POZA_ZAKRESEM[kod_swiadczenia]}. Zasiłek nie zostaje zapisany.",
             kod="place.nieobecnosci",
         )
-    if kod_swiadczenia not in KODY_ZASILKU_ZUS:
+    if kod_swiadczenia not in place_zasilki.KODY_ZASILKU_ZUS:
         raise NieprawidloweDaneError(
             f"Kod świadczenia „{kod_swiadczenia}” nie jest obsługiwany w zasiłku ZUS. "
-            f"Obsługiwane: {', '.join(KODY_ZASILKU_ZUS)}.",
+            f"Obsługiwane: {', '.join(place_zasilki.KODY_ZASILKU_ZUS)}.",
             kod="place.nieobecnosci",
         )
     _sprawdz_przypadek_art_31(kod_swiadczenia, przypadek_art_31)
@@ -7821,8 +7820,11 @@ def zaplac_skladki_platnika(
         )
     opis = f"Wpłata składek ZUS płatnika za {okres}"
     if not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return _zaplac_skladki_jdg(
-            cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota, uwagi=uwagi, plik=plik
+        return _z_ostrzezeniem_powtorki(
+            conn,
+            _zaplac_skladki_jdg(cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota, uwagi=uwagi, plik=plik),
+            okres=okres,
+            kwota=kwota,
         )
     miesiac = data.strftime("%Y-%m")
     if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, miesiac):
@@ -7879,7 +7881,26 @@ def zaplac_skladki_platnika(
         )
         if data > uslugi_zus.termin_dra(cfg, okres):
             komunikat += _zdanie_o_nkup_bez_naleznych(conn, okres, data)
-    return WynikWplatyPlatnika(wplata_id, None, komunikat)
+    return _z_ostrzezeniem_powtorki(
+        conn, WynikWplatyPlatnika(wplata_id, None, komunikat), okres=okres, kwota=kwota
+    )
+
+
+def _z_ostrzezeniem_powtorki(
+    conn: sqlite3.Connection, wynik: WynikWplatyPlatnika, *, okres: str, kwota: Decimal
+) -> WynikWplatyPlatnika:
+    """Dopisuje do komunikatu wpłaty ostrzeżenie o tej samej wpłacie wpisanej wcześniej (np. z wyciągu), wspólne
+    dla spółki i JDG. Komunikat bez powtórki wraca bez zmian."""
+    ostrzezenie = uslugi_podatki.ostrzezenie_powtorki_wplaty(
+        conn,
+        id_wplaty=wynik.wplata_id,
+        rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        okres=okres,
+        kwota=kwota,
+    )
+    if ostrzezenie is None:
+        return wynik
+    return WynikWplatyPlatnika(wynik.wplata_id, wynik.kpir_wpis_id, f"{wynik.komunikat} {ostrzezenie}")
 
 
 #: Odwrócenie nkup w dniu wpłaty, która domyka należne DRA po terminie. Składka zapłacona
