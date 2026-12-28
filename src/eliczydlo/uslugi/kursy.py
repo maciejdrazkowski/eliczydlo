@@ -93,6 +93,14 @@ class WynikUzupelnieniaKursu:
     kurs_vat: Decimal | None = None
     tabela_vat: str | None = None
     data_publikacji_vat: date | None = None
+    #: `True`, gdy wpis zastąpił kurs PIT, który już był w fakturze (poprawka, nie pierwszy wpis).
+    poprawiono_pit: bool = False
+    #: `True`, gdy wpis zastąpił kurs VAT, który już był w fakturze.
+    poprawiono_vat: bool = False
+
+    @property
+    def poprawiono(self) -> bool:
+        return self.poprawiono_pit or self.poprawiono_vat
 
 
 def _wymagaj_poprawialnego_kursu(conn: sqlite3.Connection, faktura_id: int, numer: str) -> None:
@@ -344,6 +352,8 @@ def uzupelnij_kurs_zakupu(
         kurs_vat=kurs_vat,
         tabela_vat=tabela_vat,
         data_publikacji_vat=publikacja_vat,
+        poprawiono_pit=poprawka_pit,
+        poprawiono_vat=nadpisanie_vat_nbp or poprawka_vat,
     )
 
 

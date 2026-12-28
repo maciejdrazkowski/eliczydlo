@@ -470,10 +470,11 @@ def uzupelnij_kurs(
             if wynik.zrodlo == "zapisany":
                 tekst = f"Kurs PIT był już zapisany ({wynik.kurs}, tabela {wynik.tabela})."
             else:
-                tekst = f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} (tabela {wynik.tabela})."
+                slowo = "Poprawiono" if wynik.poprawiono_pit else "Uzupełniono"
+                tekst = f"{slowo} kurs faktury {wynik.numer_faktury}: {wynik.kurs} (tabela {wynik.tabela})."
             tekst += f" Netto w złotych dla KPiR: {wynik.netto_pln} zł."
             if wynik.kurs_vat is not None:
-                tekst += f" Kurs VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} (tabela {wynik.tabela_vat})."
+                tekst += f" {'Poprawiono kurs' if wynik.poprawiono_vat else 'Kurs'} VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} (tabela {wynik.tabela_vat})."
             return {"wynik": tekst}
 
         wynik, stan = operacje.jednorazowo(

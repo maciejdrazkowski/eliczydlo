@@ -7667,7 +7667,8 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
             zrodlo = f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
         else:
             zrodlo = f"wpisany ręcznie, tabela {wynik.tabela}"
-        print(f"Uzupełniono kurs faktury {wynik.numer_faktury}: {kurs} ({zrodlo}).")
+        slowo = "Poprawiono" if wynik.poprawiono_pit else "Uzupełniono"
+        print(f"{slowo} kurs faktury {wynik.numer_faktury}: {kurs} ({zrodlo}).")
     print(f"  netto w złotych dla KPiR: {wynik.netto_pln} zł")
     if wynik.kurs_vat is not None:
         # Kurs VAT (art. 31a ustawy o VAT) zapisuje się wtedy, gdy dzień tabeli VAT różni się od dnia PIT.
@@ -7677,7 +7678,7 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
         else:
             zrodlo_vat = f"wpisany ręcznie, tabela {wynik.tabela_vat}"
         print(
-            f"  kurs VAT (art. 31a ustawy o VAT): {str(wynik.kurs_vat).replace('.', ',')} ({zrodlo_vat})."
+            f"  {'Poprawiono kurs' if wynik.poprawiono_vat else 'Kurs'} VAT (art. 31a ustawy o VAT): {str(wynik.kurs_vat).replace('.', ',')} ({zrodlo_vat})."
         )
     return 0
 
@@ -26648,7 +26649,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kurs_sub = kurs_parser.add_subparsers(dest="kurs_polecenie")
     uzupelnij_parser = kurs_sub.add_parser(
         "uzupelnij",
-        help="uzupełnij kurs NBP faktury zakupu, którego odbiór z KSeF nie pobrał (NBP nie odpowiedział)",
+        help="uzupełnij kurs NBP faktury zakupu, którego odbiór z KSeF nie pobrał (NBP nie odpowiedział), albo popraw zapisany kurs wpisem ręcznym, dopóki faktura nie weszła do rozliczeń",
     )
     uzupelnij_parser.add_argument(
         "--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu (z --sprzedaz: id faktury sprzedaży)"
@@ -26663,7 +26664,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="pobierz kurs z NBP z ostatniego dnia roboczego przed wystawieniem faktury",
     )
-    uzupelnij_parser.add_argument("--kurs", default=None, metavar="KURS", help="kurs wpisany z tab NBP, np. 4,3100")
+    uzupelnij_parser.add_argument("--kurs", default=None, metavar="KURS", help="kurs wpisany z tab NBP, np. 4,3100; także poprawka zapisanego kursu")
     uzupelnij_parser.add_argument(
         "--tabela", default=None, metavar="TABELA", help="numer tabeli NBP, np. 173/A/NBP/2026"
     )

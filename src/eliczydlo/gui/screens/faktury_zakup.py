@@ -1298,7 +1298,7 @@ class EkranFakturyZakupu(QWidget):
         # Kurs potrzebny w walucie obcej, gdy brakuje kursu PIT albo kursu VAT z innego dnia (ta sama
         # reguła co usługa). Zapisany kurs wolno poprawić ręcznie, dopóki zakup nie wszedł do rozliczeń.
         poprawa = wiersz is not None and wiersz.kurs_do_poprawy and not wiersz.potrzebuje_kursu
-        self._przycisk_kurs.setText("Popraw kurs" if poprawa else "Uzupełnij kurs")
+        self._przycisk_kurs.setText("Popraw" if poprawa else "Uzupełnij kurs")
         self._przycisk_kurs.setEnabled(
             wolny and wiersz is not None and (wiersz.potrzebuje_kursu or wiersz.kurs_do_poprawy)
         )
@@ -1401,7 +1401,7 @@ class EkranFakturyZakupu(QWidget):
         else:
             zrodlo = f"wpisany ręcznie, tabela {wynik.tabela}"
         linie = [
-            f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} ({zrodlo}).",
+            f"{'Poprawiono' if wynik.poprawiono_pit else 'Uzupełniono'} kurs faktury {wynik.numer_faktury}: {wynik.kurs} ({zrodlo}).",
             f"Netto w złotych dla KPiR: {wynik.netto_pln} zł.",
         ]
         if wynik.kurs_vat is not None:
@@ -1409,7 +1409,8 @@ class EkranFakturyZakupu(QWidget):
                 zrodlo_vat = f"z NBP, tabela {wynik.tabela_vat} z dnia {wynik.data_publikacji_vat.isoformat()}"
             else:
                 zrodlo_vat = f"wpisany ręcznie, tabela {wynik.tabela_vat}"
-            linie.append(f"Kurs VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} ({zrodlo_vat}).")
+            nazwa_vat = "Poprawiono kurs" if wynik.poprawiono_vat else "Kurs"
+            linie.append(f"{nazwa_vat} VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} ({zrodlo_vat}).")
         QMessageBox.information(self, "Kurs uzupełniony", "\n".join(linie))
 
     def _zaksieguj(self) -> None:
