@@ -84,7 +84,8 @@ def test_dosylka_odrzucona_przez_ksef_konczy_sie_kodem_1(repo, capsys, monkeypat
     )
     pozycja = SimpleNamespace(
         dosylka=dosylka, nadrobienie=False, wizualizacja=uslugi_ksef.OdswiezenieWizualizacji(),
-        blad_domkniecia=None, blad_eksportu=None, brak_wpisu_kpir=False, brak_dekretu=False,
+        blad_domkniecia=None, blad_eksportu=None, polecenie_zastepcze="faktury wystaw ... --zastepuje FV/2026/9",
+        brak_wpisu_kpir=False, brak_dekretu=False,
         kolumna_juz_wypelniona=None, uzupelniono_teraz=False, kpir_wpis_id=None, eksport=None,
     )
     monkeypatch.setattr(uslugi_ksef, "dosylka_i_eksportuj", lambda *a, **k: [pozycja])
@@ -92,6 +93,7 @@ def test_dosylka_odrzucona_przez_ksef_konczy_sie_kodem_1(repo, capsys, monkeypat
     assert _uruchom(repo, "ksef", "dosylka") == 1
     wydruk = capsys.readouterr().out
     assert "ODRZUCONA przez KSeF: błędny NIP nabywcy" in wydruk
+    assert "--zastepuje FV/2026/9" in wydruk
 
 
 def test_odrzucona_z_bledem_eksportu_wypisuje_polecenie_a_nie_kolumne_3(repo, capsys, monkeypatch):
@@ -113,7 +115,8 @@ def test_odrzucona_z_bledem_eksportu_wypisuje_polecenie_a_nie_kolumne_3(repo, ca
     )
     pozycja = SimpleNamespace(
         dosylka=dosylka, nadrobienie=False, wizualizacja=uslugi_ksef.OdswiezenieWizualizacji(),
-        blad_domkniecia=None, blad_eksportu=zdanie, brak_wpisu_kpir=False, brak_dekretu=False,
+        blad_domkniecia=None, blad_eksportu=zdanie, polecenie_zastepcze="faktury wystaw ... --zastepuje FV/2026/10",
+        brak_wpisu_kpir=False, brak_dekretu=False,
         kolumna_juz_wypelniona=None, uzupelniono_teraz=False, kpir_wpis_id=None, eksport=None,
     )
     monkeypatch.setattr(uslugi_ksef, "dosylka_i_eksportuj", lambda *a, **k: [pozycja])
