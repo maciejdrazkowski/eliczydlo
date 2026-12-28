@@ -26,6 +26,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
@@ -869,3 +870,30 @@ def test_korekta_odpowiedzi_przechodzi_po_zlozonym_jpk_a_zmiana_pola_z_pliku_odm
 
     assert _odpowiedz_w_wierszu(conn, pid) == 0
     assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15)) == "kwartalne"
+
+
+def test_kwota_z_tekstu_z_kropka_tysiecy_odmawia_zamiast_dzielic(conn):
+    """„120.000” to 120 000 zł, a nie 120 zł: `kwota_z_tekstu` oddaje odmowę `parsuj_kwote` z kodem
+    `uslugi.kwota_nieprawidlowa`. Ręcznie: zapis z kropką tysięcy nie może dać 120. Dziś daje Decimal('120')."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zaliczki.kwota_z_tekstu("120.000")
+    assert blad.value.kod == "uslugi.kwota_nieprawidlowa"
+
+
+def test_kwota_z_tekstu_z_spacja_tysiecy_i_przecinkiem(conn):
+    """„1 500,00” to 1500 zł. Ręcznie: spacja to separator tysięcy, przecinek to część dziesiętna."""
+    assert uslugi_zaliczki.kwota_z_tekstu("1 500,00") == Decimal("1500.00")
+
+
+def test_kwota_grosze_z_kropka_tysiecy_odmawia_z_nazwa_pola(conn):
+    """„1.000” opłaty to 1000 zł (100 000 gr), nie 100 gr. Dziś `kwota_grosze` daje 100 groszy.
+    Odmowa niesie kod `podmiot.zle_dane`."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.kwota_grosze("1.000", "opłaty")
+    assert blad.value.kod == "podmiot.zle_dane"
+    assert "opłaty" in str(blad.value)
+
+
+def test_kwota_grosze_z_przecinkiem_w_groszach(conn):
+    """„5000,50” kapitał to 5000,50 zł, czyli 500050 gr. Ręcznie: 5000,50 × 100 = 500050."""
+    assert uslugi_zdarzenia.kwota_grosze("5000,50", "kapitał") == 500050

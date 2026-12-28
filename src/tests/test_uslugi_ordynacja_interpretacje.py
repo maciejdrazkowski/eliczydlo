@@ -3,6 +3,7 @@ zmiana interpretacji przed jej wydaniem, doręczenie po zmianie interpretacji. D
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -92,3 +93,23 @@ def test_doreczenie_po_zmianie_odmowa_zamiast_bledu_bazy(conn):
     assert conn.execute(
         "SELECT data_doreczenia FROM interpretacja_indywidualna WHERE id = ?", (wpis,)
     ).fetchone()[0] is None
+
+
+def test_mdr_korzysc_z_kropka_tysiecy_odmawia_bez_wiersza(conn):
+    """Korzyść „1.500” nie jest ani 1,5, ani 1500 zł: program odmawia kodem `ordynacja.zla_kwota` i nie zapisuje
+    wiersza MDR. Dziś zapisuje 1.50, bo `Decimal` czyta kropkę jako część dziesiętną."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ordynacja.zapisz_mdr_stosowanie(
+            conn, kontekst_testowy("mdr korzyść"), koniec_okresu="2026-12-31", nsp="NSP-1", korzysc="1.500"
+        )
+    assert blad.value.kod == "ordynacja.zla_kwota"
+    assert conn.execute("SELECT count(*) FROM mdr_informacja").fetchone()[0] == 0
+
+
+def test_mdr_korzysc_z_przecinkiem_i_spacja_zapisuje_1500(conn):
+    """Korzyść „1 500,00” to 1500 zł. Dziś ten zapis odmawia, bo spacja nie jest separatorem tysięcy."""
+    id_nowy = uslugi_ordynacja.zapisz_mdr_stosowanie(
+        conn, kontekst_testowy("mdr korzyść"), koniec_okresu="2026-12-31", nsp="NSP-1", korzysc="1 500,00"
+    )
+    korzysc = conn.execute("SELECT korzysc FROM mdr_informacja WHERE id = ?", (id_nowy,)).fetchone()[0]
+    assert Decimal(str(korzysc)) == Decimal("1500")
