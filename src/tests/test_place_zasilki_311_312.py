@@ -2070,18 +2070,22 @@ def test_przerwanie_przy_wniosku_nie_zostawia_wniosku_bez_zmiany_pliku(tmp_path,
 # --- wyrównanie na osobę, nie na umowę (art. 31 ust. 4) -------------------------------------------------------
 
 
-def _osoba_z_dwiema_umowami(cfg, conn, kontekst, koniec_pierwszej: str, poczatek_drugiej: str) -> tuple[int, int]:
+def _osoba_z_dwiema_umowami(
+    cfg, conn, kontekst, koniec_pierwszej: str, poczatek_drugiej: str, ostatni_miesiac: str = "2026-10"
+) -> tuple[int, int]:
     """Osoba nr 1 ma dwie umowy po sobie: pierwsza do `koniec_pierwszej`, druga od `poczatek_drugiej`. Nakładających się
     umów o pracę program nie przyjmuje (`umowy_osoby_nakladajace`), więc obejmują one różne miesiące. Pozostałe 20
     pracowników jak w `_platnik_21_osob_z_dwunastoma_listami`, żeby płatnik miał ponad 20 ubezpieczonych w 2026.
     Podstawa 4314,50 zł to 5000,00 zł brutto w każdym z 12 miesięcy przed listopadem 2026; każda lista idzie na tę
-    umowę osoby, która obejmuje jej miesiąc."""
+    umowę osoby, która obejmuje jej miesiąc. Listy idą do `ostatni_miesiac` włącznie; kto wpisuje zasiłek za miesiąc
+    następny, podaje wcześniejszy, bo zasiłek wpisuje się przed listą tego miesiąca."""
     _stopa_od_2025(cfg, conn, kontekst)
     pierwsza = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2025-01-01", obowiazuje_do_tekst=koniec_pierwszej)
     druga = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst=poczatek_drugiej)
     for nr in range(2, 22):
         _osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst="2025-01-01")
-    for miesiac in ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]:
+    miesiace = ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]
+    for miesiac in [m for m in miesiace if m <= ostatni_miesiac]:
         umowa = pierwsza if miesiac <= koniec_pierwszej[:7] else druga
         _lista_zatwierdzona(cfg, conn, kontekst, miesiac, [(umowa, "5000.00")])
     return pierwsza, druga
@@ -2099,9 +2103,13 @@ def test_wniosek_za_osobe_odmawia_gdy_319_bylo_na_innej_umowie(tmp_path, conn, k
     # 1–10.03.2026 wchodzi w pierwszy rok życia dziecka, więc wyrównanie nie przysługuje. Wiersz 319 wpisany wprost
     # w tabeli, jak w `test_311_wyrownanie_odmawia_gdy_w_pierwszym_roku_bylo_319`.
     cfg = _cfg(tmp_path)
-    pierwsza, druga = _osoba_z_dwiema_umowami(cfg, conn, kontekst, "2026-09-30", "2026-10-01")
-    # Podstawa 311 za 2026-10 to 2025-10..2026-09, a pomocnik zaczyna listy od 2025-11. Za 2025-10 brakowało więc
-    # wynagrodzenia przy odpowiedzi „tak”, a to odmowa (art. 38 ust. 2 pkt 2). Dopisujemy listę tej umowy.
+    # Kolejność sceny: (1) listy podstawy 2025-10..2026-09 na pierwszej umowie, (2) wiersz 319 za marzec 2026,
+    # (3) zasiłek 311 za październik 2026 na drugiej umowie, (4) lista drugiej umowy za październik 2026, (5) wniosek.
+    # Lista października idzie po zasiłku: `dodaj_nieobecnosc_zus_rsa` odmawia, gdy umowa ma już pozycję za ten miesiąc.
+    # Pomocnik kończy listy na wrześniu, więc (4) nie powstaje wcześniej.
+    pierwsza, druga = _osoba_z_dwiema_umowami(
+        cfg, conn, kontekst, "2026-09-30", "2026-10-01", ostatni_miesiac="2026-09"
+    )
     _lista_zatwierdzona(cfg, conn, kontekst, "2025-10", [(pierwsza, "5000.00")])
     conn.execute(
         "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do) "
@@ -2126,6 +2134,7 @@ def test_wniosek_za_osobe_odmawia_gdy_319_bylo_na_innej_umowie(tmp_path, conn, k
             czas_pracy_tekst=czas_pracy_tak("2026-10"),
         ),
     )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-10", [(druga, "5000.00")])
     with pytest.raises(NieprawidloweDaneError, match=r"\(319, art\. 31 ust\. 4\)") as blad:
         uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
             cfg, conn, kontekst=kontekst, umowa_id=druga, miesiac_naleznosci="2026-12", data_porodu_tekst="2025-11-20"
