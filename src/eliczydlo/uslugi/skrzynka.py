@@ -1148,7 +1148,7 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
     )
 
 
-def _okresy_zlozone(conn: sqlite3.Connection, warunek: str) -> frozenset[int]:
+def okresy_zlozone(conn: sqlite3.Connection, warunek: str) -> frozenset[int]:
     """Id okresów obrotowych, za które jest złożenie spełniające `warunek`.
 
     Rejestr złożeń trzyma tylko rok okresu (`RRRR`, rok początku). Gdy w tym roku jest jeden okres, każde złożenie
@@ -1186,7 +1186,7 @@ def _termin_zaliczki_cit(
     if zakonczone:
         poprzedni = max(zakonczone, key=lambda o: o.data_do)
         if not _spolka_ryczalt(conn, poprzedni.data_do):
-            zeznanie = poprzedni.id in _okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+            zeznanie = poprzedni.id in okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
             termin, _ = _termin_zaliczki_okresu(
                 cfg, conn, poprzedni, dzisiaj, koniec, zeznanie_zlozone=zeznanie
             )
@@ -1690,8 +1690,8 @@ def _terminy_spolki(
 
     # Informację TPR składa się poza programem, więc pozycja dostaje ten sam dopisek co CIT-8
     # i naprawę „zlozenia dodaj” z rodzajem TPR i okresem. Złożona informacja znika z zestawu.
-    # Termin liczy się per okres, żeby złożenie dało się przypisać do okresu (`_okresy_zlozone`).
-    zlozone_tpr = _okresy_zlozone(conn, zlozenia_model.WARUNEK_TPR)
+    # Termin liczy się per okres, żeby złożenie dało się przypisać do okresu (`okresy_zlozone`).
+    zlozone_tpr = okresy_zlozone(conn, zlozenia_model.WARUNEK_TPR)
     for okres in okresy:
         if okres.id in zlozone_tpr:
             continue
@@ -1713,8 +1713,8 @@ def _terminy_spolki(
             braki.append(_BRAK_OKRESU)
     # Okres skrócony do wykreślenia kończy się przed terminem poprzedniego okresu, więc CIT-8 i
     # sprawozdanie poprzedniego okresu zostają w zestawie, dopóki ich termin nie minął.
-    zlozone_cit8 = _okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
-    zlozone_sprawozdania = _okresy_zlozone(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE)
+    zlozone_cit8 = okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+    zlozone_sprawozdania = okresy_zlozone(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE)
     # Każdy zamknięty okres bez złożenia zostaje w zestawie. Gdy jego termin minął, pozycja wchodzi jako
     # „Po terminie”, bo `najblizsze` odrzuca daty przed dzisiaj (a skrócony okres nie zasłania poprzedniego).
     for zamkniety in [o for o in okresy if o.data_do < dzisiaj]:

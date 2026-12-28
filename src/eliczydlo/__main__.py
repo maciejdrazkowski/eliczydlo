@@ -3451,6 +3451,7 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
         )
     print(f"  Razem korekty: {formatuj_kwote(wynik.dochod.suma_korekt)}")
     print(f"  Dochód podatkowy: {formatuj_kwote(wynik.dochod.dochod)}")
+    print(f"  odliczona strata z lat ubiegłych: {formatuj_kwote(wynik.odliczenie_straty)}")
     print(f"  Podstawa opodatkowania: {formatuj_kwote(wynik.podstawa)}")
     print(f"  Podatek narastająco: {formatuj_kwote(wynik.podatek_narastajaco)}")
     print(

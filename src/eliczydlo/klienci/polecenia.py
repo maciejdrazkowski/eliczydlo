@@ -12151,6 +12151,8 @@ class DaneZaliczkiCit:
     wynik_rachunkowy: str
     suma_korekt: str
     dochod: str
+    #: Strata z lat ubiegłych odliczona w roku okresu, przed podstawą.
+    odliczona_strata: str
     podstawa: str
     podatek_narastajaco: str
     zaplacono: str
@@ -12389,7 +12391,7 @@ def usun_roznice_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, roznica_id: int
 ) -> None:
     """Usunięcie wpisu ewidencji różnic: CLI `cit roznica usun`, okno i strona wołają tę samą
-    funkcję. Wolno bez storna, bo ewidencja to rejestr pomocniczy; po zamknięciu okresu usługa odmawia."""
+    funkcję. Wolno bez storna, bo ewidencja to rejestr pomocniczy; po złożeniu CIT-8 za rok okresu usługa odmawia."""
     uslugi_cit.usun_roznice(conn, kontekst=kontekst, roznica_id=roznica_id)
 
 
@@ -12456,6 +12458,7 @@ def policz_zaliczke_cit(
         wynik_rachunkowy=formatuj_kwote(wynik.dochod.wynik_rachunkowy),
         suma_korekt=formatuj_kwote(wynik.dochod.suma_korekt),
         dochod=formatuj_kwote(wynik.dochod.dochod),
+        odliczona_strata=formatuj_kwote(wynik.odliczenie_straty),
         podstawa=formatuj_kwote(wynik.podstawa),
         podatek_narastajaco=formatuj_kwote(wynik.podatek_narastajaco),
         zaplacono=formatuj_kwote(wynik.zaplacono),
