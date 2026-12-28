@@ -35,13 +35,12 @@ from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import ZDANIE_WYSYLKA_NIEZNANA, PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import ModalProguOssDialog, PotwierdzenieWysylkiDialog
-from eliczydlo.gui.kreator_faktury import tresc_wystawienia
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
-from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
+from eliczydlo.uslugi.faktury import tresc_wystawienia, zastrzezenie_po_wysylce
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_PODGLAD = "faktury_zaliczkowe_podglad"

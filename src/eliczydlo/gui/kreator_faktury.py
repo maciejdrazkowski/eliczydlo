@@ -118,7 +118,7 @@ from eliczydlo.klienci.formularze_faktury import (
 from eliczydlo.klienci.wykonawca_zdalny import KOD_COMMAND_ID_ZREALIZOWANY, KOD_KOPIA_NIEAKTUALNA
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from eliczydlo.oss.model import OssPozycja
-from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania, zastrzezenie_po_wysylce
+from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania, tresc_wystawienia, zastrzezenie_po_wysylce
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_SZKIC = "kreator_szkic"
@@ -191,13 +191,6 @@ _KOLUMNY_POZYCJI = (
 ) = range(9)
 #: Rodzaje sprzedaży OSS w kolejności listy rozwijanej; pierwszy wpis to brak oznaczenia (pusty napis).
 _RODZAJE_OSS_OKNA = ("", "wsto", "tbe", "poza_oss", "ioss", "ioss_akcyza")
-
-
-def tresc_wystawienia(numer: str, status: str, nr_ksef: object) -> str:
-    """Okno po wystawieniu faktury: kreator i ekran zaliczek mówią to samo. Status `wyslana` to tryb online bez numeru
-    jeszcze: sesja przyjęta, numer w drodze. Nie wolno wtedy pisać o trybie offline, bo użytkownik wystawiłby fakturę drugi raz."""
-    brak = "(brak — wysłana, numeru jeszcze brak, nie wysyłaj ponownie)" if status == "wyslana" else "(brak — tryb offline)"
-    return f"Wystawiono fakturę {numer} — status: {status}.\nNumer KSeF: {nr_ksef or brak}"
 
 
 class _OpakowanieZaznaczenia(QWidget):

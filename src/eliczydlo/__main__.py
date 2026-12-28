@@ -5790,9 +5790,9 @@ def _wypisz_naglowek_wystawienia(wystawienie, conn, ostrzezenia_limitu=()) -> No
     ostrzeżenia z wystawienia (biała lista, sekrety, VAT UE, termin wystawienia, limit zwolnienia, plik UPO).
     Wspólne dla `faktury wystaw`, `faktury zaliczka` i `faktury rozliczenie`, żeby żadne ostrzeżenie nie
     znikało z jednego z nich."""
-    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
-    if wystawienie.nr_ksef:
-        print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    from eliczydlo.uslugi.faktury import tresc_wystawienia
+
+    print(tresc_wystawienia(wystawienie.numer, wystawienie.status, wystawienie.nr_ksef))
     _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
