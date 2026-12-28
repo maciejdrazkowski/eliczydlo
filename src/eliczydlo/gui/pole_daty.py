@@ -24,9 +24,9 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, QEvent, QObject
 from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QAbstractSpinBox, QDateEdit, QWidget
+from PySide6.QtWidgets import QAbstractSpinBox, QCalendarWidget, QDateEdit, QWidget
 
 #: Wartość-znacznik „puste". Data z przeszłości, której żaden dokument
 #: tego programu nie użyje, a jednocześnie na tyle późna, że kalendarz
@@ -51,6 +51,9 @@ class PoleDatyBezWartosciPoczatkowej(QDateEdit):
         self.setMinimumDate(_PUSTA)
         self.setSpecialValueText(_NAPIS_PUSTY)
         self.setDate(_PUSTA)
+        kalendarz = self.calendarWidget()
+        assert kalendarz is not None  # Qt tworzy kalendarz razem z setCalendarPopup(True)
+        kalendarz.installEventFilter(self)
 
     def wybrano(self) -> bool:
         return self.date() != _PUSTA
@@ -58,6 +61,14 @@ class PoleDatyBezWartosciPoczatkowej(QDateEdit):
     def wyczysc_wybor(self) -> None:
         """Cofa wybór do stanu „— wybierz datę —”, tak jak po utworzeniu pola."""
         self.setDate(_PUSTA)
+
+    def eventFilter(self, obiekt: QObject, zdarzenie: QEvent) -> bool:
+        # Qt ustawia stronę kalendarza na wybranej dacie, czyli na 1900 roku dla pustego pola.
+        # Pusty kalendarz otwiera się więc na bieżącym miesiącu; data w polu zostaje bez zmian.
+        if zdarzenie.type() == QEvent.Type.Show and isinstance(obiekt, QCalendarWidget) and not self.wybrano():
+            dzis = QDate.currentDate()
+            obiekt.setCurrentPage(dzis.year(), dzis.month())
+        return super().eventFilter(obiekt, zdarzenie)
 
     # Puste pole nie ma kroku. Z „— wybierz datę —” krok dawał 02.01.1900,
     # a ta data od razu wyglądała jak wybór właściciela, którego nie było.
