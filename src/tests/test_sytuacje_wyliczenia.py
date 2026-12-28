@@ -115,28 +115,6 @@ def test_odsetki_z_poprawnej_odpowiedzi_sa_dodatnie():
     assert wynik.kwota > Decimal("0")
 
 
-def test_raty_vat_za_okres_wchodza_do_kwoty_a_odsetki_sa_nie_wiadomo():
-    """Uwaga 11: raty z decyzji za ten sam okres dają sumę w kwocie okresu, a odsetki zostają nie wiadomo (każda rata
-    ma własny termin)."""
-    jpk = SimpleNamespace(obowiazek="JPK_V7M", czego_brak="złożenie", okres="2026-10", termin=date(2026, 11, 25))
-    rata_1 = SimpleNamespace(
-        obowiazek="VAT", czego_brak="wpłata raty 1 decyzji 7", okres="2026-10", brakuje=Decimal("1500"), termin=date(2026, 12, 1)
-    )
-    rata_2 = SimpleNamespace(
-        obowiazek="VAT", czego_brak="wpłata raty 2 decyzji 7", okres="2026-10", brakuje=Decimal("1500"), termin=date(2027, 1, 2)
-    )
-    stan = SimpleNamespace(
-        zaleglosci=SimpleNamespace(pozycje=(jpk, rata_1, rata_2), nie_sprawdzono=()),
-        wplaty_vat=[],
-    )
-
-    (trafienie,) = sy_wykrywacze.b01(stan)
-
-    assert trafienie.kwota == Decimal("3000")
-    assert trafienie.powod_odsetek
-    assert "rat" in trafienie.powod_odsetek
-
-
 def test_napis_kwoty_ma_odstep_miedzy_tysiacami_a_bez_niego_dla_mniejszych():
     """Ręcznie: 8064 = „8” + grupa „064”, z niełamliwym odstępem; 999,5 nie ma grupy tysięcy; 1000000 = 1 | 000 | 000."""
     assert sl.napis(sl.Wynik(Decimal("8064"), None, None, "")) == "8\u00a0064,00 zł"

@@ -232,6 +232,9 @@ def _najpierw_tekst(karta: ks.Karta, trafienie: sy_wykrywacze.Trafienie) -> tupl
     if trafienie.kwota is None:
         powod = trafienie.powod_kwoty or "Program nie zna tej kwoty."
         return karta.najpierw.tekst_bez_kwoty, powod, _do_kiedy_bez_odsetek(karta)
+    if trafienie.powod_odsetek:
+        # Kwota znana, odsetki nie: samo „nie wiadomo” bez powodu zostawia człowieka bez wyjaśnienia.
+        return karta.najpierw.tekst, f"{karta.najpierw.ile} {trafienie.powod_odsetek}", karta.najpierw.do_kiedy
     return karta.najpierw.tekst, karta.najpierw.ile, karta.najpierw.do_kiedy
 
 
