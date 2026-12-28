@@ -1294,3 +1294,17 @@ def test_zloz_ioss_bez_kursu_ebc_odmawia_bez_wpisu_w_zlozeniach(cfg_i_baza):
         )
     assert blad.value.kod == "oss.brak_kursu_ebc"
     assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+
+
+def test_cli_ioss_stan_pokazuje_date_konca_identyfikacji(plik_config: Path, capsys, monkeypatch):
+    """Stan IOSS po zapisie końca drukuje „zakończona RRRR-MM-DD”, żeby było widać, co cofnie „Cofnij koniec”. Bez tego
+    zdania stan wygląda jak trwająca identyfikacja, a zapis sprzedaży za późniejszy miesiąc odmawia bez wyjaśnienia.
+    Na starym kodzie linia zgłoszenia nie ma słowa „zakończona”, więc asercja pada."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 4, 20, 10, 0, tzinfo=timezone.utc))
+    assert _oss(plik_config, "ioss-zgloszenie", "--numer-im", "IM123456789K", "--data", "2026-12-01") == 0
+    assert _oss(plik_config, "ioss-koniec", "--data", "2027-05-31") == 0
+    capsys.readouterr()
+
+    assert _oss(plik_config, "ioss-stan", "--na-dzien", "2027-08-01") == 0
+
+    assert "zakończona 2027-05-31" in capsys.readouterr().out
