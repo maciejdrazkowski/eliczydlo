@@ -602,11 +602,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zamknij_rok",
     "zaplanuj_podobna",
     "zapisz_zgloszenie_zus",
-    # Podgląd nie pisze pliku, ale klasyfikator widzi write_bytes w _zapisz_atomowo, więc idzie na serwer jak zapis.
-    "podglad_dra_kedu",
     "zapisz_dra_kedu",
     "zapisz_dra_rca_kedu",
-    "podglad_dra_rca_kedu",
     "zapisz_informacje_pit11",
     "zapisz_jpk_ewp",
     "zapisz_ekwiwalent_urlopu_listy",

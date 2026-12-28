@@ -77,8 +77,7 @@ def test_spolka_widzi_wymog_i_przyciski_na_ekranie_dra_rca(klient, csrf_sesji, u
     assert 'action="/dra-rca-platnika/wplata"' in odp.text
 
 
-@pokrywa_mutacje("podglad_dra_rca_kedu")
-def test_podglad_platnika_bez_pliku_a_bez_osob_odmawia(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+def test_podglad_platnika_bez_pliku_z_osobami(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _przygotuj(ustawienia, baza_ksiegowa)
 
     odp = _post(klient, csrf_sesji, "/dra-rca-platnika/podglad", okres=OKRES)
@@ -87,9 +86,14 @@ def test_podglad_platnika_bez_pliku_a_bez_osob_odmawia(klient, csrf_sesji, ustaw
     assert "Podgląd: pliku jeszcze nie zapisano." in tekst_strony(odp)
     assert not _plik(ustawienia.cfg).exists()
 
+
+def test_podglad_platnika_bez_osob_odmawia_jak_zapis(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _przygotuj(ustawienia, baza_ksiegowa, z_osobami=False)
+
     odmowa = _post(klient, csrf_sesji, "/dra-rca-platnika/podglad", okres=OKRES)
+
     assert odmowa.status_code == 409
+    assert "nie powstał" in tekst_strony(odmowa)
     assert not _plik(ustawienia.cfg).exists()
 
 

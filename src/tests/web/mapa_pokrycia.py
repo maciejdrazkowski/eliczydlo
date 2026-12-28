@@ -241,8 +241,6 @@ MAPA: dict[str, Wpis] = {
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
     "zapisz_dra_kedu": Wpis("podatki", "3"),
     # Przycisk „Pokaż DRA”: ten sam ekran i etap co zapis, bez pliku na dysku.
-    "podglad_dra_kedu": Wpis("podatki", "3"),
-    "podglad_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     # Zgłoszenia ZUS (ZUA, ZZA, ZWUA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
     "zapisz_zgloszenie_zus": Wpis("kartoteka_placowa", "5"),
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
@@ -634,6 +632,9 @@ DODATKOWE_MUTUJACE: dict[str, str] = {
     "zapisz_zgloszenie_zus": "zapis pliku KEDU w dane/eksport przez usługę zgloszenie_zus",
     "drukuj_ksiege": "zapis PDF w 20_BIEZACE przez `kpir_wydruk.zbuduj_pdf`; heurystyka nie widzi zapisu w bibliotece PDF",
     "pdf_faktury_rr": "zapis PDF faktury VAT RR w 20_BIEZACE/<rok>/vat-rr przez bibliotekę PDF; heurystyka nie widzi zapisu",
+    # Zapis DRA idzie zapisz_dra_kedu -> zapisz_dra -> _droga_dra -> dra_kedu -> _zapisz_atomowo: plik jest na czwartym
+    # poziomie, poza zasięgiem heurystyki.
+    "zapisz_dra_kedu": "zapis pliku KEDU DRA w 20_BIEZACE/<rok>/zus przez usługę zapisz_dra (czwarty poziom)",
 }
 
 #: Mutujące adaptery bez ekranu na stronie, z powodem. Strona nie zakłada podmiotów:

@@ -203,7 +203,6 @@ def _wpis_kpir_sierpien(conn) -> None:
     conn.commit()
 
 
-@pokrywa_mutacje("podglad_dra_kedu")
 def test_podglad_dra_ze_strony_bez_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     # Zapis, potem zmiana dochodu miesiąca poprzedniego: podgląd pokazuje inne kwoty, a katalog zus zostaje bajt
     # w bajt taki sam, bez pliku .nieaktualny.
