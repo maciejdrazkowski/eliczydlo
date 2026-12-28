@@ -5148,3 +5148,35 @@ def test_dekret_zakupu_w_zlozonym_okresie_vat_niesie_zdanie_i_przechodzi(
     assert wynik.informacja is not None
     assert "2027-03" in wynik.informacja
     assert "jpk v7m --okres 2027-03" in wynik.informacja
+
+
+def test_zadekretuj_zakup_bez_numeru_dokumentu_odmawia_przed_zapisem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Wiersz dokumentu faktury zakupu nie ma numeru: dekret nie powstaje, a wiersz rejestru VAT też nie.
+    Ręcznie: netto 10 000,00, VAT 2 300,00, brutto 12 300,00, konto kosztu 402, pełne odliczenie; zero dekretów
+    i zero wierszy rejestru. Odmowa `ksiegi.dokument_bez_numeru` pada przed zapisem, więc transakcja zostaje cofnięta.
+    Na kodzie sprzed poprawki zadekretowanie przechodzi bez wyjątku, więc asercja na odmowę pada."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    conn.execute(
+        "UPDATE dokument SET numer_dokumentu = NULL WHERE encja_typ = 'faktura_zakupu' AND encja_id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zakup bez numeru dokumentu"),
+            faktura_id=faktura_id,
+            konto_kosztu="402",
+            termin=_TERMIN,
+            odliczenie="pelne",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+    assert blad.value.kod == "ksiegi.dokument_bez_numeru"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0

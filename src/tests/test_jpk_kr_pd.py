@@ -38,6 +38,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import ksiegi
+from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
@@ -2327,3 +2328,30 @@ def test_opisy_pol_rpd_sa_zgodne_z_xsd():
     for pole in kr_pd.POLA_RPD:
         opis_xsd = dokumentacja[pole].split(" (")[0]
         assert kr_pd.OPIS_POL_RPD[pole] == opis_xsd[0].lower() + opis_xsd[1:], pole
+
+
+def test_dekret_po_uzupelnieniu_numeru_dokumentu_idzie_do_pliku(spolka_jpk):
+    """Dekret zaksięgowany, gdy dokument miał numer, a potem numer zniknął: plik odmawia bez zapisu, a po
+    uzupełnieniu numeru (ta sama usługa co okno, strona i CLI) dekret wchodzi do pliku z tym numerem jako D_4.
+    Ręcznie: sprzedaż 123,00 zł (Wn 100 / Ma 700), data operacji 10.03.2026, dokument z datą 5.03.2026.
+    Po uzupełnieniu D_4 = „FS/2026/8”, a jeden dekret z tym numerem w pliku.
+    Na kodzie sprzed poprawki `uzupelnij_numer` nie istnieje, więc krok z uzupełnieniem pada na AttributeError.
+    Odmowa pierwszego przebiegu ma kod `brak_numeru_dokumentu` i była już przed poprawką (strażnik)."""
+    cfg, conn, okres_id = spolka_jpk
+    dokument_id = _dokument_faktury(conn, NR_KSEF)
+    _dekret_z_faktury(conn, dokument_id)
+    conn.execute("UPDATE dokument SET numer_dokumentu = NULL WHERE id = ?", (dokument_id,))
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_i_generuj(cfg, conn, okres_id)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_dokumentu"
+
+    uslugi_dokumenty.uzupelnij_numer(
+        cfg, conn, dokument_id, "FS/2026/8", kontekst=kontekst_testowy(_KONTEKST_TESTU)
+    )
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA
+    )
+    d_4 = [d["D_4"] for d in _dziennik_z_pliku(wynik.sciezka_xml.read_bytes())]
+    assert d_4.count("FS/2026/8") == 1

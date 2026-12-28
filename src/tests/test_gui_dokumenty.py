@@ -1224,3 +1224,64 @@ def test_oznaczenie_roznych_z_ekranu_usuwa_pare_i_zapisuje_nie_duplikat(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def _numer_dokumentu(sciezka_bazy, sciezka: str):
+    polaczenie = db.polacz(sciezka_bazy)
+    try:
+        return polaczenie.execute("SELECT numer_dokumentu FROM dokument WHERE sciezka = ?", (sciezka,)).fetchone()[0]
+    finally:
+        polaczenie.close()
+
+
+def test_uzupelnij_numer_z_lezacego_bez_numeru_zapisuje_przez_watek(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno: dokument leżący bez numeru ma włączony „Uzupełnij numer…”, a wpisany numer idzie do bazy przez wątek.
+    Ręcznie: wpisane „ FZ 3/2026 ” po obcięciu białych znaków to „FZ 3/2026”.
+    Na kodzie sprzed poprawki przycisku nie ma, więc odwołanie do niego pada na AttributeError."""
+
+    def _przygotuj(conn: sqlite3.Connection) -> None:
+        _dodaj_lezacy_dokument(conn, sciezka="n.pdf", data_dokumentu=f"{OKRES}-10")
+        conn.execute("UPDATE dokument SET numer_dokumentu = NULL WHERE sciezka = ?", ("n.pdf",))
+        conn.commit()
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj)
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 1, timeout=5000)
+        ekran._tabela_lezace.selectRow(0)
+        qtbot.waitUntil(lambda: ekran._przycisk_uzupelnij_numer.isEnabled(), timeout=5000)
+
+        monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *a, **k: (" FZ 3/2026 ", True))
+        ekran._przycisk_uzupelnij_numer.click()
+
+        qtbot.waitUntil(lambda: _numer_dokumentu(sciezka_bazy, "n.pdf") == "FZ 3/2026", timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_przycisk_uzupelnij_numer_wylaczony_gdy_dokument_ma_numer(qtbot, tmp_path, pomost_zadan):
+    """Dokument leżący z numerem: „Uzupełnij numer…” zostaje wyłączony, bo numer już jest (pilnuje reguły z usługi).
+    Na kodzie sprzed poprawki przycisku nie ma, więc asercja pada na AttributeError."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_lezacy_dokument(conn, sciezka="m.pdf", data_dokumentu=f"{OKRES}-10"),
+    )
+    try:
+        ekran = EkranDokumenty(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 1, timeout=5000)
+        ekran._tabela_lezace.selectRow(0)
+        qtbot.waitUntil(lambda: ekran._przycisk_powiaz.isEnabled(), timeout=5000)
+
+        assert not ekran._przycisk_uzupelnij_numer.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

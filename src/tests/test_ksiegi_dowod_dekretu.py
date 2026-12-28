@@ -608,3 +608,30 @@ def test_stornowanie_nie_przemyca_zmiany_dowodu(conn, okres):
     wiersz = dziennik.dekret(conn, dekret_id)
     assert wiersz["status"] == "stornowany"
     assert wiersz["typ_dowodu"] == "zbiorczy"
+
+
+def test_storno_dekretu_po_utracie_numeru_dokumentu_idzie_bez_odmowy(conn, okres):
+    """Strażnik: reguła „dekret z dokumentem bez numeru” nie obejmuje storna. Dekret powstał, gdy dokument miał numer,
+    a potem numer zniknął; storno odtwarza zapis, który już jest w księdze, więc nie zakłada nowego dowodu.
+    Ręcznie: zakup 1000,00 zł (pozycje z `_sprzedaz`), dokument „FZ 5/2027”; storno niesie ten sam `dokument_id`.
+    Na kodzie sprzed poprawki też przechodzi, bo reguły wtedy nie było. Test pilnuje, że nie została rozciągnięta na storno."""
+    conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo) "
+        "VALUES ('faktura_zakupu', 'FZ 5/2027', 'zakup5.xml', 'recznie')"
+    )
+    dokument_id = conn.execute("SELECT id FROM dokument WHERE sciezka = 'zakup5.xml'").fetchone()[0]
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=_OPERACJA,
+        data_zaksiegowania=_OPERACJA,
+        opis="zakup",
+        pozycje=_sprzedaz(),
+        dokument_id=dokument_id,
+    )
+    conn.execute("UPDATE dokument SET numer_dokumentu = NULL WHERE id = ?", (dokument_id,))
+    conn.commit()
+
+    storno_id = dziennik.stornuj_czerwonym(
+        conn, dekret_id=dekret_id, data_zaksiegowania=_OPERACJA, opis="storno zakupu"
+    )
+    assert dziennik.dekret(conn, storno_id)["dokument_id"] == dokument_id
