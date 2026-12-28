@@ -254,6 +254,7 @@ def test_zakonczenie_bez_vat_nie_wymienia_p33_ani_vat_z(tmp_path, conn: sqlite3.
         obowiazuje_od=date(2026, 7, 14),
         status_vat="niezarejestrowany",
         forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
