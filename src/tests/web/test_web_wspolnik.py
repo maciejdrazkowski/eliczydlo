@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -417,3 +418,28 @@ def test_formularz_zgloszen_zus_na_kartotece_ma_wybor_wspolnika(klient, csrf_ses
         "ZWUA, kod 05 43 00)</option>" in odp.text
     )
     assert 'action="/kartoteka-placowa/zgloszenie-zus"' in odp.text
+
+
+def test_zmiana_okresu_z_uwaga_o_korekcie_nie_przeladowuje_strony(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Okres wspólnika od 1.01.2027 bez końca, składka społeczna właściciela za marzec 2027 wpłacona, DRA nie złożona.
+    Zamknięcie 28.02.2027 przelicza marzec. Z potwierdzeniem zmiana przechodzi, ale uwaga o korekcie DRA ma zostać na
+    ekranie: odpowiedź bez HX-Refresh, z miesiącem 2027-03 w treści i odsyłaczem „Odśwież widok”.
+    MUTACJA-DOWÓD: stałe `odswiez_widok=True` na trasie zamknięcia daje nagłówek HX-Refresh i asercja czerwieni się."""
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-01-01", obowiazuje_do="")
+    wplaty.zapisz(
+        baza_ksiegowa,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2027, 4, 10),
+        okres="2027-03",
+        kwota=Decimal("100.00"),
+    )
+    baza_ksiegowa.commit()
+
+    odp = _post(
+        klient, csrf_sesji, "/podatki/wspolnik/zamknij", token=TOKEN_2, obowiazuje_do="2027-02-28", potwierdzam_korekte_dra="1"
+    )
+    assert odp.status_code == 200
+    assert "HX-Refresh" not in odp.headers
+    assert "2027-03" in tekst_strony(odp)
+    assert "Odśwież widok" in odp.text
