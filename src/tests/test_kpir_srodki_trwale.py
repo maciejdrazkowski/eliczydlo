@@ -1241,3 +1241,50 @@ def test_wykaz_bez_kategorii_samochodu_przyjety_w_2025_liczy_limit_lit_c_przed_2
         srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 6, 30))
     assert blad.value.kod == "kpir.wykaz_samochod_przed_programem"
     assert "Drogi" in str(blad.value)
+
+
+def test_wykaz_podaje_zaliczone_do_kosztow_dla_samochodu_powyzej_limitu(conn: sqlite3.Connection):
+    """Samochód osobowy kategorii a za 300 000 zł przekracza limit 225 000 zł, więc bez kwoty wykaz odmawia. Z podaną
+    kwotą zaliczoną do kosztów wykaz ją podaje. Ręcznie: odpisy sprzed programu 1 800 zł (9 × 200 zł do 2025-12),
+    zaliczone do kosztów 1 000 zł. Wykaz: suma odpisów 1 800 zł (wszystkie odpisy), koszt 1 000 zł (tylko zaliczona część)."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochód służbowy", "741", date(2025, 3, 10), Decimal("300000"), Decimal("0.20"),
+        kategoria_samochodu="a", odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12",
+        odpisy_przed_programem_zaliczone=Decimal("1000"),
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, data_nabycia=date(2025, 3, 1), wydatki_nabycia=Decimal("300000"))
+
+    (wiersz,) = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 6, 30))
+
+    assert wiersz.zaliczone_do_kosztow == Decimal("1000.00")
+    assert wiersz.suma_odpisow == Decimal("1800.00")
+
+
+def test_zaliczone_wieksze_niz_odpisy_sprzed_programu_odmawia_przed_zapisem(conn: sqlite3.Connection):
+    """Zaliczone do kosztów nie mogą przekraczać odpisów sprzed programu. Ręcznie: odpisy 1 800 zł, zaliczone 1 900 zł,
+    1 900 > 1 800, więc odmowa `kpir.odpisy_zaliczone_poza_zakresem` i nic nie zapisane."""
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Samochód", "741", date(2025, 3, 10), Decimal("300000"), Decimal("0.20"),
+            kategoria_samochodu="a", odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12",
+            odpisy_przed_programem_zaliczone=Decimal("1900"),
+        )
+    assert blad.value.kod == "kpir.odpisy_zaliczone_poza_zakresem"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_wykaz_odmawia_gdy_odpisy_przed_programem_kończą_się_po_dniu_wykazu(conn: sqlite3.Connection):
+    """Uwaga 4 z recenzji 360: odpisy sprzed programu do 2026-09 przy wykazie na 30.06.2026 dawały po cichu 0 w sumie.
+    Ręcznie: odpisy 1 800 zł (9 × 200 zł) do 2026-09, wykaz na 30.06.2026 nie ma ich w sumie ani w koszcie, więc
+    wykaz odmawia z nazwą składnika i kodem `kpir.wykaz_odpisy_przed_do_po_dniu`, zamiast podać zaniżoną sumę."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Laptop", "487", date(2025, 3, 10), Decimal("12000"), Decimal("0.20"),
+        odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2026-09",
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, data_nabycia=date(2025, 3, 1), wydatki_nabycia=Decimal("12000"))
+
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 6, 30))
+
+    assert blad.value.kod == "kpir.wykaz_odpisy_przed_do_po_dniu"
+    assert "Laptop" in str(blad.value)
