@@ -484,6 +484,7 @@ def _strona(
     sciezka_zapisu: str = "",
     zapisany_rodzaj: str = "",
     ostrzezenie_pliku: str = "",
+    zamkniecie_probe: str = "",
 ) -> Response:
     widok = _widok(
         kon,
@@ -496,6 +497,7 @@ def _strona(
         ostrzezenie_pliku=ostrzezenie_pliku,
     )
     widok["zapisany_rodzaj"] = zapisany_rodzaj
+    widok["zamkniecie_probe"] = zamkniecie_probe
     # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
     widok["przepisy_korekt"] = _przepisy_korekt(kon.teraz.date())
     widok["token_pojazd"] = operacje.nowy_token()
@@ -1376,6 +1378,13 @@ def wyslij(
     return fragment_zadania(request, zadanie)
 
 
+#: Odmowa zamknięcia próby bez numeru referencyjnego i bez zgody na odrzucenie deklaracji.
+_BLAD_ZAMKNIECIA_BEZ_NUMERU = (
+    "Zamknięcie próby bez numeru referencyjnego znaczy odrzucenie deklaracji. Zaznacz potwierdzenie, "
+    "że w e-Urzędzie Skarbowym deklaracji za ten okres nie ma, albo wpisz numer, jeśli urząd ją przyjął."
+)
+
+
 @router.post("/vat-jpk/zamknij-probe")
 def zamknij_probe(
     request: Request,
@@ -1384,15 +1393,20 @@ def zamknij_probe(
     potwierdzenie: str = Form(""),
     numer_referencyjny: str = Form(""),
     rodzaj: str = Form(""),
+    potwierdzam_odrzucenie: str = Form(""),
 ) -> Response:
     """Zamknięcie nierozstrzygniętej próby wysyłki za okres: ta sama funkcja co CLI `jpk zamknij-probe`.
     Niepusty `numer_referencyjny` to urząd przyjął deklarację, pusty to deklaracji nie ma w urzędzie.
     `rodzaj` (JPK_V7M albo JPK_V7K) wskazuje próbę, gdy za okres są dwie otwarte. Odmowa bez pisemnego
-    potwierdzenia frazy `ZAMKNIJ PROBE JPK RRRR-MM` i bez otwartej próby (409 z powodem)."""
+    potwierdzenia frazy `ZAMKNIJ PROBE JPK RRRR-MM` i bez otwartej próby (409 z powodem). Pusty numer to
+    odrzucenie, więc wymaga osobnej zgody `potwierdzam_odrzucenie=tak`; bez niej odmowa przed usługą (409)."""
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
     with otworz(request, EKRAN) as kon:
         sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ PROBE JPK {napis}")
+        numer = numer_referencyjny.strip()
+        if not numer and potwierdzam_odrzucenie != "tak":
+            return _strona(request, kon, napis, kon.rok_biezacy, blad=_BLAD_ZAMKNIECIA_BEZ_NUMERU, status=409)
         try:
             polecenia.zamknij_probe_jpk(
                 kon.cfg,
@@ -1400,12 +1414,16 @@ def zamknij_probe(
                 kontekst=kon.kontekst(f"strona: zamknięcie próby JPK za {napis}"),
                 okres=napis,
                 srodowisko=srodowisko_wysylki_jpk(kon.cfg),
-                numer_referencyjny=numer_referencyjny,
+                numer_referencyjny=numer,
                 rodzaj=rodzaj or None,
             )
         except Exception as blad:  # noqa: BLE001 — odmowa domeny wraca na stronę, nie jest awarią
             return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
-        return _strona(request, kon, napis, kon.rok_biezacy)
+        if numer:
+            zamkniecie = f"Próbę zamknięto jako przyjętą pod numerem {numer}."
+        else:
+            zamkniecie = f"Próbę zamknięto jako odrzuconą: urząd nie ma deklaracji za {napis}."
+        return _strona(request, kon, napis, kon.rok_biezacy, zamkniecie_probe=zamkniecie)
 
 
 @router.post("/vat-jpk/dopytaj-status")
