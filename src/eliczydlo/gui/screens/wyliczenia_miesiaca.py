@@ -326,8 +326,13 @@ class EkranWyliczeniaMiesiaca(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_zrodla_wynik(wynik)  # type: ignore[arg-type]
 
+    def _odpowiedz_biezaca(self, okres: str) -> bool:
+        """Odpowiedź jest do pokazania, gdy dotyczy ostatnio zleconego miesiąca i miesiąca wpisanego w nagłówku.
+        Strzałka w nagłówku przed odpowiedzią zmienia miesiąc, a wynik za poprzedni nie wchodzi na ekran."""
+        return okres == self._zlecony_okres and okres == self._pole_okres.text().strip()
+
     def _po_stanie(self, stan: StanRozliczenia) -> None:
-        if stan.okres != self._zlecony_okres:
+        if not self._odpowiedz_biezaca(stan.okres):
             return
         self._stan = stan
         krok = stan.kroki[3]
@@ -355,7 +360,7 @@ class EkranWyliczeniaMiesiaca(QWidget):
         )
 
     def _pokaz_wyliczenia(self, wyliczenia: WyliczeniaMiesiaca) -> None:
-        if wyliczenia.okres != self._zlecony_okres:
+        if not self._odpowiedz_biezaca(wyliczenia.okres):
             return
         self._wyliczenia = wyliczenia
         stan = self._stan
