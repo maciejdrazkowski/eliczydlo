@@ -321,3 +321,28 @@ def test_nabywca_vat_ue_z_prefiksem_kraju_to_odmowa_a_numer_nie_jest_rezerwowany
     with pytest.raises(formularze_faktury.BladFormularzaFakturyError, match="bez prefiksu"):
         _wystaw(cfg, conn, kontekst_testowy(), pola=POLA_WDT, pozycje=POZYCJE_WDT, nabywca_nip="DE123456789")
     assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+def test_podsumowanie_ostrzega_o_walucie_rachunku_inna_niz_faktura(cfg, conn):
+    """Rachunek domyślny w EUR przy fakturze w PLN: podsumowanie niesie ostrzeżenie o walucie, a odmowa wystawienia nie
+    jest tu liczona. Na starym kodzie pole `ostrzezenie_rachunku` nie istnieje, więc test pada na atrybucie."""
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR' WHERE domyslny = 1")
+    conn.commit()
+
+    podsumowanie = polecenia.podsumuj_fakture_z_formularza(
+        cfg, conn, kontekst=kontekst_testowy(), nabywca_nip=NIP_NABYWCY, pola=POLA, pozycje=POZYCJE
+    )
+
+    assert podsumowanie.ostrzezenie_rachunku == (
+        "Domyślny rachunek firmy jest w walucie EUR, a faktura w walucie PLN. "
+        "Na wydruku pojawi się rachunek w walucie EUR."
+    )
+
+
+def test_podsumowanie_bez_ostrzezenia_gdy_waluty_rachunku_i_faktury_sie_zgadzaja(cfg, conn):
+    """Rachunek w PLN przy fakturze w PLN: pole ostrzeżenia zostaje puste."""
+    podsumowanie = polecenia.podsumuj_fakture_z_formularza(
+        cfg, conn, kontekst=kontekst_testowy(), nabywca_nip=NIP_NABYWCY, pola=POLA, pozycje=POZYCJE
+    )
+
+    assert podsumowanie.ostrzezenie_rachunku is None
