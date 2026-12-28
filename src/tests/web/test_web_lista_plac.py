@@ -1109,3 +1109,46 @@ def test_powtorka_zatwierdzenia_przeliczenia_nie_zapisuje_drugi_raz(klient, kont
     assert drugie.status_code == 200, drugie.text
     assert "nic nie zapisano drugi raz" in drugie.text, drugie.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'lista_plac_przeliczona'") == [(1,)]
+
+
+def test_strona_pokazuje_zdanie_o_dniach_przed_praca_pod_polem(klient, konto, csrf_sesji, ustawienia):
+    # Zdanie stoi jako akapit pod polem dni u innych płatników, a nie tylko w podpowiedzi pola. Przed poprawką
+    # ten tekst był wyłącznie w podpowiedzi, którą strona chowa po wpisaniu wartości.
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "zd", ustawienia)
+    strona = klient.get(f"{URL}?lista={lista_id}")
+    zdanie = '<p class="przytlumiony">Wlicz też dni chorobowego u Ciebie przed rozpoczęciem pracy w programie'
+    pole_dni = strona.text.index('name="dni_u_innych"')
+    assert pole_dni < strona.text.index(zdanie) < strona.text.index('name="podstawa_przejeta"')
+
+
+def test_nieobecnosc_ze_strony_mowi_ze_brutto_obejmuje_chorobowe(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Po zapisie nieobecności strona mówi to samo co okno i CLI: brutto pozycji obejmuje wynagrodzenie za czas
+    choroby wpisane na tej liście. Przed poprawką komunikat strony tego zdania nie zawierał."""
+    _umowa(klient, csrf_sesji, od="2025-01-01")
+    _stopa(klient, csrf_sesji)
+    kontekst = kontekst_testowy("nieobecnosc ze strony, zdanie o brutto")
+    anna = _id_umowy(ustawienia)
+    _historia_12(ustawienia.cfg, baza_ksiegowa, kontekst, anna)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "b", ustawienia, nieobecnosci="wystepuja")
+    _ewidencja_uslugi(ustawienia.cfg, baza_ksiegowa, kontekst, lista_id, anna)
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        f"{URL}/nieobecnosc",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "bn",
+            "lista_id": str(lista_id),
+            "umowa_id": str(anna),
+            "okres_od": "2026-11-01",
+            "okres_do": "2026-11-10",
+            "przyczyna": "brak",
+            "czas_pracy": czas_pracy_tak("2026-11"),
+            "dni_u_innych": "0",
+            "podstawa_przejeta": "",
+        },
+    )
+    assert "Dopisano nieobecność" in odp.text, odp.text
+    assert "Brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście." in odp.text
