@@ -137,7 +137,13 @@ def test_zdejmij_ujecie_mowi_o_zastepczej_z_poleceniem(repo, capsys, monkeypatch
     Ręcznie: numer z atrapy wyniku (FV/2026/9) musi wrócić w poleceniu `--zastepuje`."""
     from types import SimpleNamespace
 
-    wynik = SimpleNamespace(faktura_id=9, numer="FV/2026/9", eksport=[], blad_eksportu=None)
+    wynik = SimpleNamespace(
+        faktura_id=9,
+        numer="FV/2026/9",
+        eksport=[],
+        blad_eksportu=None,
+        polecenie_zastepcze="faktury wystaw ... --zastepuje FV/2026/9",
+    )
     monkeypatch.setattr(uslugi_ksef, "zdejmij_ujecie_odrzuconej", lambda *a, **k: wynik)
 
     assert _uruchom(repo, "ksef", "zdejmij-ujecie", "--faktura", "9") == 0

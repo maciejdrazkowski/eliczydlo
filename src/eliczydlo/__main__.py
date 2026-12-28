@@ -8280,7 +8280,8 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
                 print(f"NIE UDAŁO SIĘ zdjąć ujęcia odrzuconej faktury {wynik.numer} (id={wynik.faktura_id}): "
                       f"{wynik.storno_nieudane}")
             else:
-                print(f"Zdjęto ujęcie odrzuconej faktury {wynik.numer} (id={wynik.faktura_id}), bo poprzednie storno przerwano.")
+                print(f"Zdjęto zaległe ujęcie odrzuconej faktury {wynik.numer} (id={wynik.faktura_id}).")
+                print(f"  Wystaw fakturę zastępczą poleceniem: `{pozycja.polecenie_zastepcze}`.")
             if wynik.powod_odrzucenia:
                 print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
             _wypisz_bledy_domkniecia(pozycja)
@@ -8300,6 +8301,8 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
         print(f"Dosłano fakturę {wynik.numer} — status: {wynik.status}, numer KSeF: {wynik.nr_ksef}")
         if wynik.powod_odrzucenia:
             print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
+        if pozycja.polecenie_zastepcze:
+            print(f"  Wystaw fakturę zastępczą poleceniem: `{pozycja.polecenie_zastepcze}`.")
         if pozycja.dosylka.storno_nieudane:
             print(
                 f"  NIE UDAŁO SIĘ zdjąć ujęcia odrzuconej faktury {wynik.numer} (id={wynik.faktura_id}): "
@@ -9877,7 +9880,7 @@ def _polecenie_ksef_rozstrzygnij(args: argparse.Namespace) -> int:
         print("  Próba zamknięta, faktura oznaczona jako przyjęta.")
         _wypisz_kolumne3(wynik.kpir, r.nr_ksef)
         _wypisz_wizualizacje(wynik.wizualizacja)
-        return 0
+        return 1 if wynik.kpir.blad else 0
 
     if r.wynik == "nie_doszla":
         print(f"Faktury {r.numer} NIE MA w KSeF.")
@@ -10089,6 +10092,7 @@ def _polecenie_ksef_zdejmij_ujecie(args: argparse.Namespace) -> int:
         return 1
     conn.close()
     print(f"Zdjęto ujęcie odrzuconej faktury {wynik.numer} (id={wynik.faktura_id}): wpisy KPiR, wiersz rejestru VAT i dekrety.")
+    print(f"  Wystaw fakturę zastępczą poleceniem: `{wynik.polecenie_zastepcze}`.")
     if wynik.blad_eksportu:
         print(f"  BŁĄD: {wynik.blad_eksportu}")
         return 1
@@ -10136,7 +10140,7 @@ def _polecenie_ksef_rozstrzygnij_recznie(args: argparse.Namespace) -> int:
         _wypisz_wizualizacje(wynik.wizualizacja)
     else:
         print("  Próba zamknięta — fakturę można wysłać ponownie.")
-    return 0
+    return 1 if r.wynik == "doszla" and wynik.kpir.blad else 0
 
 
 def _polecenie_kpir_remanent_miesieczny(args: argparse.Namespace) -> int:

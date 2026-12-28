@@ -25,7 +25,7 @@ from pathlib import Path
 
 import httpx
 
-from eliczydlo.bledy import KsefError, NieprawidloweDaneError, nazwa_bledu
+from eliczydlo.bledy import POLECENIE_ZASTEPCZEJ, KsefError, NieprawidloweDaneError, nazwa_bledu
 
 from eliczydlo.core import dziennik, podmiot
 from eliczydlo.core.config import Konfiguracja
@@ -296,6 +296,8 @@ class WynikDosylkiPozycji:
     #: `True` dla faktury przyjętej przez KSeF wcześniej, którą ten bieg nadrabiał, a nie dosyła, albo dla
     #: faktury odrzuconej wcześniej, której ujęcie ten bieg zdejmował.
     nadrobienie: bool = False
+    #: Polecenie faktury zastępczej dla odrzuconej faktury (puste dla pozostałych): odrzucona nie wraca do księgi.
+    polecenie_zastepcze: str = ""
 
 
 def _nadrob_kolumne3_przyjetych(
@@ -350,6 +352,11 @@ def _nadrob_kolumne3_przyjetych(
     return bledy
 
 
+def _polecenie_zastepcze(numer: str) -> str:
+    """Polecenie faktury zastępczej dla faktury `numer`. Seria z numeru wybiera polecenie, tak jak w `odrzuc-numer-zajety`."""
+    return POLECENIE_ZASTEPCZEJ[numer.split("/", 1)[0]].format(numer=numer)
+
+
 def _nadrob_storno_odrzuconych(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, pominiete: set[int]
 ) -> list[WynikDosylkiPozycji]:
@@ -387,6 +394,7 @@ def _nadrob_storno_odrzuconych(
                 eksport=kpir.eksport,
                 blad_eksportu=kpir.blad_eksportu,
                 nadrobienie=True,
+                polecenie_zastepcze=_polecenie_zastepcze(odrzucona.numer),
             )
         )
     return pozycje
@@ -536,6 +544,7 @@ def dosylka_i_eksportuj(
                     wizualizacja=wizualizacja,
                     blad_domkniecia=kpir.blad,
                     blad_eksportu=kpir.blad_eksportu,
+                    polecenie_zastepcze=_polecenie_zastepcze(wynik.numer) if wynik.status == "odrzucona" else "",
                 )
             )
 
@@ -810,6 +819,7 @@ class WynikZdjeciaUjecia:
     numer: str
     eksport: list[Path]
     blad_eksportu: str | None
+    polecenie_zastepcze: str
 
 
 def zdejmij_ujecie_odrzuconej(
@@ -848,7 +858,11 @@ def zdejmij_ujecie_odrzuconej(
             _storno_przy_odrzuceniu(cfg, conn, faktura_id)
         kpir = _eksport_po_odrzuceniu(cfg, conn, faktura_id)
         return WynikZdjeciaUjecia(
-            faktura_id=faktura_id, numer=numer, eksport=kpir.eksport, blad_eksportu=kpir.blad_eksportu
+            faktura_id=faktura_id,
+            numer=numer,
+            eksport=kpir.eksport,
+            blad_eksportu=kpir.blad_eksportu,
+            polecenie_zastepcze=_polecenie_zastepcze(numer),
         )
 
 
@@ -899,7 +913,7 @@ def zadeklaruj_przypadek_offline(
     with operacja(conn, kontekst):
         if offline_przypadek is None and zakonczono is None:
             raise KsefError(
-                "Podaj przypadek (--awaria awaria|niedostepnosc|komunikat) "
+                "Podaj przypadek (--awaria awaria|niedostepnosc|komunikat|offline24) "
                 "albo datę zakończenia przyczyny (--zakonczono RRRR-MM-DD); "
                 "polecenie bez żadnej z nich niczego nie zmienia.",
                 kod="ksef.przypadek_offline",
