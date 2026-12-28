@@ -95,3 +95,41 @@ def test_otrzymano_nie_dla_promotora(conn):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_ordynacja.zapisz_mdr_otrzymano(conn, kontekst_testowy(), wpis_id=wpis, data_otrzymania="2027-05-10")
     assert blad.value.kod == "ordynacja.otrzymanie_tylko_poinformowanego"
+
+
+@pytest.fixture
+def dzisiaj_10_03_2027(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(uslugi_ordynacja, "dzisiaj", lambda: date(2027, 3, 10))
+
+
+def test_przekazanie_mdr_z_przyszlosci_odmowa_bez_zapisu(conn, dzisiaj_10_03_2027):
+    # Dzisiaj 10.03.2027, przekazanie 11.03.2027 jest z przyszłości: odmowa przed UPDATE.
+    kontekst = kontekst_testowy()
+    wpis = uslugi_ordynacja.zapisz_mdr_schemat(conn, kontekst, rola="promotor", data_zdarzenia="2027-03-01")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ordynacja.zapisz_przekazanie_mdr(conn, kontekst, wpis_id=wpis, data_przekazania="2027-03-11")
+    assert blad.value.kod == "ordynacja.data_z_przyszlosci"
+    assert conn.execute("SELECT przekazano FROM mdr_informacja WHERE id = ?", (wpis,)).fetchone()[0] is None
+
+
+def test_pismo_od_organu_z_przyszlosci_odmowa_bez_wpisu(conn, dzisiaj_10_03_2027):
+    # Pismo od organu z datą zdarzenia 11.03.2027 przy dzisiejszej dacie 10.03.2027: odmowa przed zapisem.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ordynacja.zapisz_pismo_organu(
+            conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd", znak="WSO.1",
+            sposob="bezposrednio", data_zdarzenia="2027-03-11",
+        )
+    assert blad.value.kod == "ordynacja.data_z_przyszlosci"
+    assert conn.execute("SELECT COUNT(*) FROM pismo_organu").fetchone()[0] == 0
+
+
+def test_odbior_pisma_z_przyszlosci_odmowa_bez_zapisu(conn, dzisiaj_10_03_2027):
+    # Awizo z 01.03.2027, odebrane 11.03.2027 (z przyszłości przy dzisiejszej dacie 10.03.2027): odmowa przed UPDATE.
+    wpis = uslugi_ordynacja.zapisz_pismo_organu(
+        conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd", znak="WSO.1",
+        sposob="awizo", data_zdarzenia="2027-03-01",
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ordynacja.zapisz_odbior_pisma(conn, kontekst_testowy(), wpis_id=wpis, data_odebrania="2027-03-11")
+    assert blad.value.kod == "ordynacja.data_z_przyszlosci"
+    assert conn.execute("SELECT data_odebrania FROM pismo_organu WHERE id = ?", (wpis,)).fetchone()[0] is None
