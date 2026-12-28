@@ -655,6 +655,16 @@ def _dane_osoby_w_oknie(monkeypatch, *, pesel: str, nazwisko_rodowe: str, obywat
     monkeypatch.setattr(modul_ekranu._DaneZgloszeniaOsobyDialog, "exec", wypelnij_i_zatwierdz)
 
 
+def test_wczytany_pesel_w_oknie_danych_osoby_nie_do_zmiany(qtbot):
+    """Okno „Dane osoby do zgłoszenia” otwiera się z PESEL, który już wczytano z kartoteki. Pole PESEL jest tylko do
+    odczytu, więc nie da się wpisać go pod inną osobę. Przed poprawką pole było edytowalne i zapis brał bieżący tekst."""
+    dialog = modul_ekranu._DaneZgloszeniaOsobyDialog(PESEL_PRACOWNIKA, {"nazwisko_rodowe": "Testowa"})
+    qtbot.addWidget(dialog)
+
+    assert dialog._pesel.text() == PESEL_PRACOWNIKA
+    assert dialog._pesel.isReadOnly() is True
+
+
 def test_dane_osoby_z_okna_zapisuja_karte(qtbot, watek_z_umowa, monkeypatch):
     """Nazwisko rodowe i obywatelstwo z okna idą do usługi i zostają w karcie osoby, z której bierze je blok IV ZUA."""
     cfg, watek, sciezka_bazy = watek_z_umowa
