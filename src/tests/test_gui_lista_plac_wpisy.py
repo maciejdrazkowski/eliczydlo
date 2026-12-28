@@ -105,7 +105,7 @@ def test_dialog_ekwiwalentu_pusta_suma_nie_zamyka_sie(qtbot, monkeypatch):
     wywolania = _ostrzezenia(monkeypatch)
     dialog = ekran_lista._DodajEkwiwalentDialog(())
     qtbot.addWidget(dialog)
-    dialog._dni.setText("5")
+    dialog._godziny.setText("5")
     dialog._sprobuj_zaakceptowac()
     assert len(wywolania) == 1
     assert "miesięczna podstawa" in wywolania[0][-1]

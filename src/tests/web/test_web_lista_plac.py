@@ -1109,3 +1109,52 @@ def test_powtorka_zatwierdzenia_przeliczenia_nie_zapisuje_drugi_raz(klient, kont
     assert drugie.status_code == 200, drugie.text
     assert "nic nie zapisano drugi raz" in drugie.text, drugie.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'lista_plac_przeliczona'") == [(1,)]
+
+
+def _zapisz_pozycje_bez_skladek_fp(ustawienia, lista_id: int) -> None:
+    """Stan pozycji wpisanej bez stawek z ustawy budżetowej: FP, FS i FGŚP zero z flagą, koszt bez tych składek.
+    Stawki na 2026 są w rejestrze, więc ścieżki bez stawek tu się nie przechodzi. Tę ścieżkę pokrywa
+    `test_place_ksiegowanie.py`, a tutaj ustawia się wprost jej wynik w bazie."""
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        pozycje = conn.execute(
+            "SELECT id, fp_fs, fgsp, koszt_pracodawcy FROM pozycja_listy_plac WHERE lista_plac_id = ?", (lista_id,)
+        ).fetchall()
+        for pozycja_id, fp, fgsp, koszt in pozycje:
+            koszt_bez = (Decimal(koszt) - Decimal(fp) - Decimal(fgsp)).quantize(Decimal("0.01"))
+            conn.execute(
+                "UPDATE pozycja_listy_plac SET fp_fs = '0.00', fgsp = '0.00', koszt_pracodawcy = ?, "
+                "skladki_fp_fgsp_nieznane = 1 WHERE id = ?",
+                (str(koszt_bez), pozycja_id),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pokrywa_mutacje("przelicz_fp_fgsp_listy")
+def test_przelicz_fp_fgsp_na_stronie_dopisuje_skladki_i_zostawia_netto(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    [(fp, fgsp, koszt, netto)] = wiersze(ustawienia, "SELECT fp_fs, fgsp, koszt_pracodawcy, netto FROM pozycja_listy_plac")
+    _zapisz_pozycje_bez_skladek_fp(ustawienia, lista_id)
+    assert wiersze(ustawienia, "SELECT skladki_fp_fgsp_nieznane FROM pozycja_listy_plac") == [(1,)]
+
+    odp = klient.post(
+        f"{URL}/przelicz-fp-fgsp",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "fp", "lista_id": str(lista_id)},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert f"Dopisano składki FP, FS i FGŚP 1 pozycjom listy płac nr {lista_id}." in odp.text, odp.text
+    [(flaga, fp_po, fgsp_po, koszt_po, netto_po)] = wiersze(
+        ustawienia, "SELECT skladki_fp_fgsp_nieznane, fp_fs, fgsp, koszt_pracodawcy, netto FROM pozycja_listy_plac"
+    )
+    assert flaga == 0
+    assert Decimal(fp_po) > 0 and Decimal(fgsp_po) > 0
+    # Przy tych samych stawkach przeliczenie odtwarza składki sprzed wyzerowania, a netto zostaje.
+    assert (Decimal(fp_po), Decimal(fgsp_po), Decimal(koszt_po), Decimal(netto_po)) == (
+        Decimal(fp), Decimal(fgsp), Decimal(koszt), Decimal(netto)
+    )
+    assert wiersze(
+        ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'lista_plac_fp_fgsp_przeliczona'"
+    ) == [(1,)]

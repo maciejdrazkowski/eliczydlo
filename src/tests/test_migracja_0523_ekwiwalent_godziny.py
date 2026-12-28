@@ -67,6 +67,15 @@ def _ekwiwalent(conn: sqlite3.Connection, lista_id: int, umowa_id: int, dni: int
     )
 
 
+def _ekwiwalent_godziny(conn: sqlite3.Connection, lista_id: int, umowa_id: int, godziny: int) -> None:
+    """Wpis w schemacie po migracji 0523, czyli z kolumną `godziny` zamiast `dni`."""
+    conn.execute(
+        "INSERT INTO ekwiwalent_urlopu_listy (lista_plac_id, umowa_placowa_id, godziny, podstawa_miesieczna, "
+        "wspolczynnik, kwota) VALUES (?, ?, ?, '6000.00', '20.9200000000', '1434.03')",
+        (lista_id, umowa_id, godziny),
+    )
+
+
 def _historia_od(conn: sqlite3.Connection, ubezpieczony_id: int, od_dnia: str, stopien: str) -> None:
     conn.execute(
         "INSERT INTO ubezpieczony_status_historia (ubezpieczony_id, od_dnia, prawo_emerytury_renty, "
@@ -103,8 +112,12 @@ def test_dni_przechodza_na_godziny_wedlug_normy_z_historii_i_karty(tmp_path):
     _ekwiwalent(conn, maj, uc, 5)
     _ekwiwalent(conn, lipiec, uc, 5)
     przed = _wiersze(conn, "dni")
+    przed_meta = conn.execute("SELECT id, utworzono, entity_id FROM ekwiwalent_urlopu_listy ORDER BY id").fetchall()
 
     db.migruj(conn)
+
+    # Te same wiersze o tych samych id, czasie utworzenia i podmiocie: przebudowa niczego nie gubi.
+    assert conn.execute("SELECT id, utworzono, entity_id FROM ekwiwalent_urlopu_listy ORDER BY id").fetchall() == przed_meta
 
     assert [(w[0], w[1], w[2]) for w in _wiersze(conn, "godziny")] == [
         (marzec, ua, 40),  # 5 × 8: historia jest, ale żaden wpis nie obowiązuje w marcu
@@ -122,28 +135,32 @@ def test_migracja_zachowuje_klucze_wyzwalacz_i_unikalnosc(tmp_path):
     lista = _lista(conn, "2026-03")
     _ekwiwalent(conn, lista, umowa, 5)
 
-    def klucze_i_wyzwalacze() -> tuple:
+    def schemat() -> tuple:
         fk = sorted((r[2], r[3], r[4]) for r in conn.execute("PRAGMA foreign_key_list(ekwiwalent_urlopu_listy)"))
         wyzwalacze = conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'ekwiwalent_urlopu_listy'"
         ).fetchall()
-        return fk, sorted(wyzwalacze)
+        indeksy = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'ekwiwalent_urlopu_listy'"
+        ).fetchall()
+        return fk, sorted(wyzwalacze), sorted(indeksy)
 
-    fk_przed, wyzw_przed = klucze_i_wyzwalacze()
+    przed_schematem = schemat()
     db.migruj(conn)
 
-    assert klucze_i_wyzwalacze() == (fk_przed, wyzw_przed)
-    assert ("lista_plac", "lista_plac_id", "id") in fk_przed
-    assert ("umowa_placowa", "umowa_placowa_id", "id") in fk_przed
+    assert schemat() == przed_schematem
+    fk, _, _ = przed_schematem
+    assert ("lista_plac", "lista_plac_id", "id") in fk
+    assert ("umowa_placowa", "umowa_placowa_id", "id") in fk
 
-    # UNIQUE (lista_plac_id, umowa_placowa_id) zostaje.
+    # UNIQUE (lista_plac_id, umowa_placowa_id) zostaje: druga pozycja tej pary odmawia.
     with pytest.raises(sqlite3.IntegrityError):
-        _ekwiwalent(conn, lista, umowa, 3)
+        _ekwiwalent_godziny(conn, lista, umowa, 24)
 
     # Wyzwalacz entity_id działa na przebudowanej tabeli.
     podmiot = conn.execute("SELECT entity_id FROM podmiot").fetchone()[0]
     lista2 = _lista(conn, "2026-04")
-    _ekwiwalent(conn, lista2, umowa, 2)
+    _ekwiwalent_godziny(conn, lista2, umowa, 16)
     assert conn.execute(
         "SELECT entity_id FROM ekwiwalent_urlopu_listy WHERE lista_plac_id = ?", (lista2,)
     ).fetchone() == (podmiot,)
