@@ -30,6 +30,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.uslugi.wejscie import operacja
@@ -238,13 +239,24 @@ def dodaj(
             kod="decyzja.rodzaj",
         )
     _sprawdz_okres(zobowiazanie, okres)
-    if zobowiazanie == "zaliczka-cit" and ksiegi_model.okres_dla_daty(conn, date(int(okres[:4]), int(okres[5:7]), 1)) is None:
-        # Bez okresu obrotowego nie wiadomo, do kiedy liczyć odsetki od rat (CIT-8 z końca okresu). Zgadywać nie wolno.
-        raise NieprawidloweDaneError(
-            f"Miesiąc {okres} nie należy do żadnego okresu obrotowego, więc nie wiadomo, do kiedy liczyć odsetki "
-            "od rat zaliczki CIT.\nCO ZROBIĆ: otwórz okres obejmujący ten miesiąc (`ksiegi okres`), potem wpisz decyzję.",
-            kod="decyzja.okres_bez_okresu",
-        )
+    if zobowiazanie == "zaliczka-cit":
+        okres_obrotowy = ksiegi_model.okres_dla_daty(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+        if okres_obrotowy is None:
+            # Bez okresu obrotowego nie wiadomo, do kiedy liczyć odsetki od rat (CIT-8 z końca okresu). Zgadywać nie wolno.
+            raise NieprawidloweDaneError(
+                f"Miesiąc {okres} nie należy do żadnego okresu obrotowego, więc nie wiadomo, do kiedy liczyć odsetki "
+                "od rat zaliczki CIT.\nCO ZROBIĆ: otwórz okres obejmujący ten miesiąc (`ksiegi okres`), potem wpisz decyzję.",
+                kod="decyzja.okres_bez_okresu",
+            )
+        # Częstotliwość zaliczek z kartoteki decyduje o terminie raty kwartalnej. Bez kartoteki lista zaległości
+        # nie mogłaby policzyć tej decyzji, więc odmowa idzie tu, przed zapisem.
+        if podatki_cit.profil_lub_brak(conn, okres_obrotowy.data_do) is None:
+            raise NieprawidloweDaneError(
+                f"Na koniec okresu {okres_obrotowy.data_do.isoformat()} nie ma kartoteki CIT spółki, a od niej zależy "
+                "częstotliwość zaliczek i termin raty.\nCO ZROBIĆ: zapisz kartotekę poleceniem `cit profil ustal`, "
+                "potem wpisz decyzję.",
+                kod="decyzja.brak_kartoteki_cit",
+            )
     data_dok = _data(data_decyzji, "data decyzji")
     data_dor = None if not doreczono else _data(doreczono, "data doręczenia")
     kwota_dok = _kwota(kwota, "kwota dokumentu")
