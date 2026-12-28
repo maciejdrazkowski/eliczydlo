@@ -128,7 +128,7 @@ czysty odczyt, zwraca `PozycjaNierozliczona` dla każdej pozycji
 wyciągu bez faktury i bez decyzji („brak dopasowania” albo decyzja o propozycji), opcjonalnie
 ograniczony do miesiąca (`okres`, format `'RRRR-MM'`). Nic nie
 zapisuje. Współdzieli z `dopasuj_wszystkie()` sam SELECT "co jest
-nierozliczone" (`_wiersze_nierozliczone()`), żeby obie ścieżki liczyły
+nierozliczone" (`wiersze_nierozliczone()`), żeby obie ścieżki liczyły
 dokładnie to samo. Warstwa usług wystawia to jako
 `uslugi.bank.nierozliczone_pozycje(conn, okres)` — bez `Kontekst`, bo
 nic nie mutuje.
@@ -209,7 +209,7 @@ dostaje znacznik 1, także bez odpowiedzi (brak odpowiedzi tu nie odmawia). Odpo
 (`ustaw_znacznik_mpp`). Brak `/VAT/`, nieznany VAT którejkolwiek faktury albo faktura bez kwoty w złotych (brak kursu albo pliku XML zakupu) zostawiają
 zachowanie opisane wyżej.
 
-`_wiersze_nierozliczone()` (współdzielony SELECT opisany wyżej) wyklucza
+`wiersze_nierozliczone()` (współdzielony SELECT opisany wyżej) wyklucza
 pozycje z wpisem w `wyciag_pozycja_bez_dopasowania` — dlatego ponowne
 `dopasuj_wszystkie()` NIGDY nie nadpisuje ręcznej decyzji „brak
 dopasowania".
