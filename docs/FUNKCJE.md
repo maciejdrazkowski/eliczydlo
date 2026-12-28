@@ -161,7 +161,7 @@ Faktura sprzedaży może najpierw być planem: `faktury podobna` (wzór istniej�
 albo `faktury cykliczne uruchom` (szablony). Odpowiedzi na JST i GV (`--jst`, `--gv`) podaje się w `faktury podobna`, a dla szablonu cyklicznego w `faktury cykliczne dodaj` albo `faktury cykliczne znaczniki`,
 bo stara faktura ich nie przenosi. Wystawia ją dopiero zatwierdzenie: `faktury wystaw-z-planu`,
 strona Faktury sprzedaży albo lista planów. Odmowy przed numerem (rachunek własny, zamknięty miesiąc,
-art. 9a, otwarta próba KSeF) nie zużywają numeru, a ta sama logika działa w CLI, oknie i na stronie.
+art. 9a, otwarta próba KSeF) nie zużywają numeru, a ta sama logika działa w CLI, oknie i na stronie. Faktura do paragonu nie służy za wzór `faktury podobna`: jej przychód jest już w raporcie kasy, więc program odmawia kodem `kartoteka.zrodlo_paragon` i wskazuje zwykły formularz faktury.
 Stany, daty i odmowy: `src/eliczydlo/faktury/README.md`, sekcja „Plany faktur (kartoteka)”.
 
 Propozycja faktury dla stałego klienta (`faktury propozycja --nip NIP`): program bierze pozycje, termin płatności i adres sprzedawcy z jego ostatniej wystawionej faktury FV, a niczego nie zapisuje. Znaczniki JST, GV, GTU, TP i znaczniki usług z tej faktury są tylko wypisane do potwierdzenia, bo formularz ich nie zaznacza: odpowiedź podaje się w nowym formularzu od nowa. Przy walucie innej niż PLN i przy sprzedaży OSS propozycja nie niesie pozycji.

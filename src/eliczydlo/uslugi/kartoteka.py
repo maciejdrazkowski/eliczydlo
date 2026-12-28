@@ -334,13 +334,20 @@ def plan_podobnej(
                 kod="kartoteka.zrodlo_nie_ma",
             )
         wiersz = conn.execute(
-            "SELECT seria FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+            "SELECT seria, faktura_do_paragonu FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
         ).fetchone()
         if wiersz is not None and wiersz[0] != "FV":
             raise FakturyError(
                 f"{numer_zrodlowy} to faktura korygująca (seria {wiersz[0]}) — "
                 "„wystaw podobną” dotyczy faktur podstawowych (seria FV).",
                 kod="kartoteka.zrodlo_korekta",
+            )
+        if wiersz is not None and wiersz[1]:
+            # Przychód faktury do paragonu jest już w raporcie kasy. Kopia bez paragonu księgowałaby go drugi raz.
+            raise FakturyError(
+                f"{numer_zrodlowy} to faktura do paragonu: jej przychód jest już w raporcie kasy, więc „wystaw podobną” "
+                "jej nie odtwarza. Wystaw zwykły formularz faktury z nowymi danymi.",
+                kod="kartoteka.zrodlo_paragon",
             )
         # Waluta i OSS czytane z tabel, nie z XML: `odtworz` nie niesie waluty (`DaneFaktury` dostaje
         # domyślne PLN), więc plan z faktury w euro wystawiłby złotowki z kwotami w euro. Plan nie ma pól kursu
