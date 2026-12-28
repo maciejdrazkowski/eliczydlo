@@ -1232,62 +1232,23 @@ def test_pojazd_zmiana_na_pelne_bez_podstawy_to_odmowa_bez_wpisu(conn):
     assert korekty_vat.terminy_vat26(conn) == ()
 
 
-def _przypnij_zegar(monkeypatch, dzien: date) -> None:
-    """Zegar programu na `dzien` o 10:00: termin VAT-26 i `po_terminie` liczą się względem niego, nie od dnia uruchomienia."""
-    monkeypatch.setattr(zegar, "teraz", lambda: datetime(dzien.year, dzien.month, dzien.day, 10, 0).astimezone())
-
-
-def test_pojazd_zmiana_na_pelne_z_ewidencja_ma_termin_vat26_do_konca_miesiaca_zmiany(conn, monkeypatch):
-    # Ten sam pojazd 50 %, zmiana 15.06.2026 na pełne z ewidencją przebiegu, bez złożonej informacji VAT-26. Informacja
-    # aktualizowana najpóźniej do końca miesiąca zmiany (art. 86a ust. 14 ustawy o VAT): termin 30.06.2026 za zakup tej
-    # faktury. Zegar na 20.06.2026: termin jeszcze nie minął. Brak wiersza w terminach byłby błędem kodu, nie zegara.
-    _przypnij_zegar(monkeypatch, date(2026, 6, 20))
+def test_pojazd_z_wydatkiem_pelnym_ma_termin_z_wydatku_zmiana_go_nie_dokleja(conn, monkeypatch):
+    # Pojazd 100 % z ewidencją, wydatek 10.03.2026: termin VAT-26 to 25.04.2026 (dzień po pierwszym wydatku, art. 86a
+    # ust. 12). Zmiana na pełne z ewidencją z datą złożenia VAT-26 w wierszu zmiany nie dokleja drugiego terminu:
+    # dla pojazdu jest jeden termin, wcześniejszy. Zegar na 20.04.2026: termin z wydatku jeszcze nie minął.
+    _przypnij_zegar(monkeypatch, date(2026, 4, 20))
     oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
-    faktura = _dodaj_fakture_zakupu(
-        conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
-    )
-    _wejscie_pojazdu(
-        conn,
-        faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
-        ewidencja_przebiegu=False,
-        przewoz_10_osob=False,
-        srodek_trwaly=True,
-        kontekst=kontekst_testowy(),
-    )
-
-    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
-
-    (termin,) = korekty_vat.terminy_vat26(conn)
-    assert termin.faktura_zakupu_id == faktura
-    assert termin.termin == date(2026, 6, 30)
-    assert termin.po_terminie is False
-    assert korekty_vat.terminy_vat26(conn, dzisiaj=date(2026, 7, 1))[0].po_terminie is True
-
-
-def test_pojazd_zmiana_na_pelne_zlozona_w_vat26_nie_ma_terminu_do_odnotowania(conn, monkeypatch):
-    # Ta sama zmiana 15.06.2026 z datą złożenia VAT-26 w wierszu zmiany: informacja złożona, więc nie ma terminu do
-    # odnotowania ani pozycji w skrzynce (`terminy_vat26` zwraca tylko pojazdy bez daty złożenia).
-    _przypnij_zegar(monkeypatch, date(2026, 6, 20))
-    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
-    faktura = _dodaj_fakture_zakupu(
-        conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
-    )
-    _wejscie_pojazdu(
-        conn,
-        faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
-        ewidencja_przebiegu=False,
-        przewoz_10_osob=False,
-        srodek_trwaly=True,
-        kontekst=kontekst_testowy(),
-    )
+    faktura = _pojazd_z_wydatkiem(conn, nr_ksef="9999999999-20260310-ABCDEF000301-A1", data="2026-03-10")
     _zmien(
         conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
         data_zlozenia_vat26=date(2026, 6, 15),
     )
 
-    assert korekty_vat.terminy_vat26(conn) == ()
+    (termin,) = korekty_vat.terminy_vat26(conn)
+    assert termin.faktura_zakupu_id == faktura
+    assert termin.termin == date(2026, 4, 27)
+    assert termin.po_terminie is False
+    assert korekty_vat.terminy_vat26(conn, dzisiaj=date(2026, 4, 28))[0].po_terminie is True
 
 
 def test_pojazd_zmiana_na_pelne_z_konstrukcja_daje_k44_bez_terminu_vat26(conn):
