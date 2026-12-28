@@ -24,6 +24,7 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.okres_miesiaca import odczyt_lub_odmowa
 from eliczydlo.web.wgrywanie import wczytaj_plik
 
 router = APIRouter()
@@ -125,12 +126,15 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             else ()
         )
         spolka = prowadzi_ksiegi_handlowe(kon.cfg)
-        ift_linie = (
-            polecenia.zestawienie_ift1r(
-                kon.cfg, kon.conn, rok=int(rok), kontekst=kon.kontekst("strona: zestawienie IFT")
+        # Odmowa domeny (np. pozycja płacy bez rodzaju umowy) wraca na stronę z instrukcją naprawy, nie jako 500.
+        ift_linie, odmowa_ift = (
+            odczyt_lub_odmowa(
+                lambda: polecenia.zestawienie_ift1r(
+                    kon.cfg, kon.conn, rok=int(rok), kontekst=kon.kontekst("strona: zestawienie IFT")
+                )
             )
             if rok_ok
-            else ()
+            else ((), "")
         )
         rezydencje_linie = polecenia.lista_rezydencji_odbiorcow(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: lista rezydencji")
@@ -227,6 +231,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "pozyczki_linie": pozyczki_linie,
             "spolka": spolka,
             "ift_linie": ift_linie,
+            "odmowa_ift": odmowa_ift,
             "rezydencje_linie": rezydencje_linie,
             "opisy_podzialow": opisy_podzialow,
             "opisy_wplat_wspolnikow": opisy_wplat_wspolnikow,

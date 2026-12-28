@@ -124,6 +124,7 @@
   <h3>Rezydencje odbiorców</h3>
   <ul>{% for linia in rezydencje_linie %}<li>{{ linia }}</li>{% endfor %}</ul>
   {% endif %}
+  {% if odmowa_ift %}{{ komunikat("blad", odmowa_ift) }}{% endif %}
   {% if ift_linie %}
   <h3>Zestawienie IFT za {{ rok }} r.</h3>
   <ul>{% for linia in ift_linie %}<li>{{ linia }}</li>{% endfor %}</ul>
