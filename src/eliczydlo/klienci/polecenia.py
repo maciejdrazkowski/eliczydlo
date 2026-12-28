@@ -3952,9 +3952,9 @@ def zapisz_zwrot_nadplaty(
 
 def usun_zwrot_nadplaty(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, id_zwrotu: int, kontekst: Kontekst
-) -> None:
-    """Usunięcie odnotowanego zwrotu nadpłaty: CLI, okno i strona wołają tę samą funkcję."""
-    uslugi_nadplaty.usun_zwrot(conn, kontekst, id_zwrotu=id_zwrotu)
+) -> str:
+    """Usunięcie odnotowanego zwrotu nadpłaty: CLI, okno i strona wołają tę samą funkcję i dostają to samo zdanie."""
+    return uslugi_nadplaty.usun_zwrot(conn, kontekst, id_zwrotu=id_zwrotu)
 
 
 def lista_zwrotow_nadplat(

@@ -128,6 +128,16 @@ class WynikWezwania:
     termin_zaplaty: date
     wczesniejsze_tego_dnia: int = 0
 
+    @property
+    def zdanie_o_wczesniejszych(self) -> str | None:
+        """Zdanie o wcześniejszych wezwaniach za tę fakturę z tego dnia. Konsola, okno i strona biorą je stąd."""
+        if not self.wczesniejsze_tego_dnia:
+            return None
+        return (
+            "Za tę fakturę z tego dnia są już wcześniejsze wezwania ("
+            f"{self.wczesniejsze_tego_dnia}); ich pliki zostają bez zmian."
+        )
+
 
 def _faktura_row(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:
     wiersz: sqlite3.Row | None = conn.execute(
@@ -604,12 +614,8 @@ def opis_wyniku(wynik: WynikWezwania) -> str:
         f"Zapisano: {wynik.sciezka}",
         "Dowód: wpis wezwanie_wystawiono w dzienniku zdarzeń.",
     ]
-    if wynik.wczesniejsze_tego_dnia:
-        linie.insert(
-            -2,
-            "Za tę fakturę z tego dnia są już wcześniejsze wezwania ("
-            f"{wynik.wczesniejsze_tego_dnia}); ich pliki zostają bez zmian.",
-        )
+    if wynik.zdanie_o_wczesniejszych is not None:
+        linie.insert(-2, wynik.zdanie_o_wczesniejszych)
     return "\n".join(linie)
 
 

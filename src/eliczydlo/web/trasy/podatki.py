@@ -572,10 +572,10 @@ def usun_zwrot(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.usun_zwrot_nadplaty(
+            zdanie = polecenia.usun_zwrot_nadplaty(
                 kon.cfg, kon.conn, id_zwrotu=numer, kontekst=kon.kontekst(f"strona: usunięcie zwrotu nadpłaty (id {numer})")
             )
-            return {"tekst": f"Usunięto zwrot nadpłaty nr {numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+            return {"tekst": f"{zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

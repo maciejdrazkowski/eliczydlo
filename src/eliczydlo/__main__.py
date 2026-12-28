@@ -4148,7 +4148,7 @@ def _polecenie_podatki_wplata_zwrot_usun(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        klient_polecenia.usun_zwrot_nadplaty(
+        zdanie = klient_polecenia.usun_zwrot_nadplaty(
             cfg, conn, id_zwrotu=args.id, kontekst=_kontekst(cfg, "podatki wpłata zwrot-usuń")
         )
     except NieprawidloweDaneError as e:
@@ -4156,7 +4156,7 @@ def _polecenie_podatki_wplata_zwrot_usun(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(f"Usunięto zwrot nadpłaty nr {args.id}.")
+    print(zdanie)
     return 0
 
 

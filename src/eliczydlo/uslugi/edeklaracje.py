@@ -292,7 +292,8 @@ def _rejestr_zlozenia(
         return True
     zmieniono = False
     nowy = "przyjete" if wynik.przyjete else "odrzucone" if wynik.odrzucone else None
-    if nowy is not None and nowy != wiersz[1]:
+    # Status zmienia się tylko z „wyslane”: ręcznie ustawione „odrzucone” albo „przyjete” zostaje.
+    if nowy is not None and wiersz[1] == "wyslane":
         uslugi_zlozenia.zmien_status(conn, kontekst=kontekst, id_wpisu=wiersz[0], status=nowy)
         zmieniono = True
     # Pusta ścieżka potwierdzenia dostaje UPO z tego wyniku; istniejącej ścieżki nie rusza.
@@ -380,7 +381,10 @@ def _dane_do_rejestru(conn: sqlite3.Connection, ref_id: str) -> _DaneWysylki | N
         raise DeklaracjeError(
             f"Odpowiedź bramki nie została zapisana: w dzienniku wysyłki o numerze {ref_id} brakuje albo są "
             f"błędne pola: {', '.join(brak)}. Bez nich program nie dopisze wiersza rejestru złożeń. "
-            "Uzupełnij dziennik albo sprawdź złożenie w urzędzie.",
+            "Sprawdź złożenie w urzędzie i odnotuj je poleceniem: "
+            f"python -m eliczydlo zlozenia dodaj --kanal edeklaracje --identyfikator {ref_id} "
+            "--rodzaj <nazwa dokumentu> --zlozono <RRRR-MM-DD GG:MM> --okres <okres>. "
+            "Potem sprawdź status ponownie.",
             kod="edeklaracje.rejestr_niepelny",
         )
     return _DaneWysylki(rodzaj=rodzaj, okres=okres, sha256_pliku=sha256, zlozono=zlozono)

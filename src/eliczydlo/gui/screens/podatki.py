@@ -1507,6 +1507,7 @@ class EkranPodatki(QWidget):
         elif id_polecenia == _POL_ZWROT_NADPLATY_USUN:
             self._przycisk_usun_zwrot.setEnabled(True)
             self._odswiez_wplaty()
+            QMessageBox.information(self, "Usunięcie zwrotu", str(wynik))
         elif id_polecenia == _POL_WPLATY_ZWROTOW:
             self._pokaz_zwroty(wynik)
         elif id_polecenia == _POL_PLATNOSCI:

@@ -276,8 +276,9 @@ def odnotuj_zwrot_z_napisow(
     )
 
 
-def usun_zwrot(conn: sqlite3.Connection, kontekst: Kontekst, *, id_zwrotu: int) -> None:
-    """Usuwa odnotowany zwrot: nadpłata wraca o jego kwotę. Wpis zostaje w dzienniku z danymi usuniętego zwrotu."""
+def usun_zwrot(conn: sqlite3.Connection, kontekst: Kontekst, *, id_zwrotu: int) -> str:
+    """Usuwa odnotowany zwrot: nadpłata wraca o jego kwotę. Wpis zostaje w dzienniku z danymi usuniętego zwrotu.
+    Zwraca zdanie po usunięciu, to samo dla CLI, okna i strony."""
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
             "SELECT rodzaj, okres, data, kwota_grosze, sposob FROM nadplata_zwrot WHERE id = ?", (id_zwrotu,)
@@ -298,6 +299,7 @@ def usun_zwrot(conn: sqlite3.Connection, kontekst: Kontekst, *, id_zwrotu: int) 
                 "sposob": wiersz[4],
             },
         )
+    return f"Usunięto zwrot nadpłaty nr {id_zwrotu}."
 
 
 def lista_zwrotow(conn: sqlite3.Connection) -> list[ZwrotNadplaty]:
