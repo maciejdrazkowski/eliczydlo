@@ -17,6 +17,9 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
+
+from lxml import etree
 
 from eliczydlo.faktury import numeracja
 from eliczydlo.ksef import proba as ksef_proba
@@ -260,6 +263,20 @@ class SzkicDoWznowienia:
     zastepuje_nabywca_nazwa: str | None
 
 
+def _adres_nabywcy(adres_zlaczony: str | None, sciezka_xml: str | None) -> tuple[str, str]:
+    """Dwie linie adresu nabywcy. Baza trzyma adres sklejony ', ', a linia 1 może mieć własny przecinek, więc
+    rozcięcie na pierwszym przecinku dawałoby zły podział. Linie czytamy z XML szkicu (Podmiot2/Adres). Bez pliku
+    cały adres idzie do linii 1, a linia 2 zostaje pusta: formularz każe ją uzupełnić, bez zgadywania."""
+    if not adres_zlaczony:
+        return "", ""
+    if sciezka_xml is None or not Path(sciezka_xml).is_file():
+        return adres_zlaczony.removesuffix(", "), ""
+    drzewo = etree.parse(sciezka_xml)
+    l1 = drzewo.xpath("/*/*[local-name()='Podmiot2']/*[local-name()='Adres']/*[local-name()='AdresL1']/text()")
+    l2 = drzewo.xpath("/*/*[local-name()='Podmiot2']/*[local-name()='Adres']/*[local-name()='AdresL2']/text()")
+    return (str(l1[0]) if l1 else ""), (str(l2[0]) if l2 else "")
+
+
 def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia | None:
     """`None`, gdy nie ma niedokończonego szkicu dla `rok` — kreator
     wystawia wtedy nową fakturę normalnie. W przeciwnym razie zwraca
@@ -275,16 +292,12 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         "nabywca_kod_kraju, nabywca_rodzaj_id, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, "
         "potwierdzenie_wywozu, okres_od, okres_do, usluga_art19a_ust3_4, vat_ue_posrednik, faktura_do_paragonu, "
         "miejsce_wystawienia, termin_platnosci, nabywca_rozlicza_podatek, vat_ue_ostatni, "
-        "zwolnienie_sme_kraj, tryb_wystawienia "
+        "zwolnienie_sme_kraj, tryb_wystawienia, sciezka_xml "
         "FROM faktura_sprzedazy WHERE id = ?",
         (szkic.id,),
     ).fetchone()
 
-    adres_l1, adres_l2 = "", ""
-    if naglowek["nabywca_adres"]:
-        czesci = naglowek["nabywca_adres"].split(", ", 1)
-        adres_l1 = czesci[0]
-        adres_l2 = czesci[1] if len(czesci) > 1 else ""
+    adres_l1, adres_l2 = _adres_nabywcy(naglowek["nabywca_adres"], naglowek["sciezka_xml"])
 
     wiersze_pozycji = conn.execute(
         "SELECT lp, nazwa, ilosc, jm, cena_netto, stawka_vat, zalacznik_15, towar_zal15, "
