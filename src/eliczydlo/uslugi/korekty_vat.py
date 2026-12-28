@@ -157,14 +157,16 @@ def _vat_zakupu_pln(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal:
     return rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1] + rv.korekty_srodka_w_zlotych(conn, faktura_id)[1]
 
 
-def _wartosc_poczatkowa(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal:
+def _wartosc_poczatkowa(conn: sqlite3.Connection, zakup: sqlite3.Row, *, z_korektami: bool = True) -> Decimal:
     """Wartość początkowa środka trwałego: netto plus VAT nieodliczony (art. 22g ust. 3 PIT), oba w złotych.
-    To ją porównuje art. 91 ust. 7a z progiem 15 000 zł, a nie samo netto."""
+    To ją porównuje art. 91 ust. 7a z progiem 15 000 zł, a nie samo netto. Domyślnie wlicza zaksięgowane korekty
+    tego środka; `z_korektami=False` to wartość samej faktury sprzed korekt."""
     faktura_id = zakup["faktura_zakupu_id"]
     netto, vat = rv.netto_i_vat_zakupu_pln(conn, faktura_id)
-    netto_korekt, vat_korekt = rv.korekty_srodka_w_zlotych(conn, faktura_id)
-    netto += netto_korekt
-    vat += vat_korekt
+    if z_korektami:
+        netto_korekt, vat_korekt = rv.korekty_srodka_w_zlotych(conn, faktura_id)
+        netto += netto_korekt
+        vat += vat_korekt
     nieodliczony = rv.vat_nieodliczony(
         vat,
         zakup["prawo_do_odliczenia"],
@@ -957,8 +959,11 @@ def _odmowa_innej_wartosci_skladnika(conn: sqlite3.Connection, zakup: sqlite3.Ro
     if wiersz is None:
         return
     wartosc_skladnika = _zaokr(Decimal(str(wiersz[0])))
+    # Składnik przyjęty przed korektą niesie wartość faktury sprzed korekty, a przyjęty po niej wartość z korektami.
+    # Obie to ta sama faktura i jeden składnik, więc zmiana przeznaczenia po korekcie nie jest odmową.
     wartosc_faktury = _zaokr(_wartosc_poczatkowa(conn, zakup))
-    if wartosc_skladnika != wartosc_faktury:
+    dopuszczalne = {_zaokr(_wartosc_poczatkowa(conn, zakup, z_korektami=False)), wartosc_faktury}
+    if wartosc_skladnika not in dopuszczalne:
         raise NieprawidloweDaneError(
             f"Wartość początkowa składnika w ewidencji ({wartosc_skladnika} zł) różni się od wartości całej faktury "
             f"#{zakup['faktura_zakupu_id']} ({wartosc_faktury} zł netto i VAT nieodliczony). Faktura ma więcej niż jeden "
