@@ -335,6 +335,7 @@ def test_kreator_spolki_nie_wysyla_faktury_bez_terminu(
         dialog._pole_nip.setText("1111111111")
         dialog._pole_nazwa.setText("Gmina Testowa")
         dialog._pole_miejsce.setText("Gdańsk")
+        dialog._pole_adres_l2.setText("80-001 Gdańsk")
 
         dialog._przycisk_wystaw.click()
         tytuly = [w.tytul for w in zapadka_okien_bledu.statyczne]
