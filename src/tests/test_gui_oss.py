@@ -12,12 +12,13 @@ import pytest
 pytest.importorskip("PySide6", reason="test okna OSS wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from eliczydlo.core import db  # noqa: E402
+from eliczydlo.core import db, dziennik  # noqa: E402
 from eliczydlo.gui.screens import oss as ekran_oss  # noqa: E402
 from eliczydlo.gui.screens.oss import (  # noqa: E402
     _POL_DEKLARACJA,
     _POL_KOREKTA,
     _POL_KURS,
+    _POL_KOREKTA_PROGU,
     _POL_KWOTA_SPOZA,
     _POL_REJESTRACJA,
     _POL_STAN,
@@ -581,3 +582,51 @@ def test_zgloszenie_ioss_bez_potwierdzenia_nic_nie_zapisuje(qtbot, watek_oss, mo
         assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def _przesuniecie_progu_w_bazie(sciezka_bazy, numer: str) -> None:
+    """Wpis potwierdzenia przesunięcia progu z numerem faktury, jak zapisuje wystawienie z potwierdzeniem."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_potwierdzenie_prog_oss",
+            encja="faktura_sprzedazy",
+            dane_po={"numery": [numer]},
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_korekta_progu_potwierdzona_pokazuje_komunikat_i_odblokowuje_ekran(qtbot, watek_oss, pomost_zadan):
+    """Numer z listy przesuniętych faktur: usługa zapisuje `oss.korekta_potwierdzona`, a okno pokazuje to samo zdanie
+    co CLI i strona. Przed poprawką okno nie ma gałęzi dla `_POL_KOREKTA_PROGU`, więc pole wyniku zostaje puste."""
+    cfg, watek, sciezka_bazy = watek_oss
+    _przesuniecie_progu_w_bazie(sciezka_bazy, "FV/2027/1")
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._numer_korekty.setText("FV/2027/1")
+    with pomost_zadan.czekaj_na(qtbot, _POL_KOREKTA_PROGU, timeout=5000):
+        ekran.potwierdz_korekte_progu()
+
+    assert ekran._wynik.toPlainText() == "Korekta faktury FV/2027/1 potwierdzona: wpis w dzienniku."
+    assert ekran._przycisk_korekty_progu.isEnabled()
+
+
+def test_korekta_progu_spoza_listy_odmawia_i_odblokowuje_ekran(qtbot, watek_oss, pomost_zadan, monkeypatch):
+    """Numer, którego nie ma na liście przesuniętych faktur: usługa odmawia `oss.nie_przesuniety`, nic nie zapisuje.
+    Okno ma zdjąć zajętość (przycisk znów aktywny) i pokazać odmowę w polu wyniku. Przed poprawką odmowa idzie do
+    `OknoGlowne._blad`, który nie woła `_ustaw_zajety(False)`, więc przycisk zostaje wyłączony."""
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran_oss, "pokaz_blad_domenowy", lambda *_a, **_k: None)
+
+    ekran._numer_korekty.setText("FV/2027/99")
+    with pomost_zadan.czekaj_na_blad(qtbot, _POL_KOREKTA_PROGU, timeout=5000):
+        ekran.potwierdz_korekte_progu()
+
+    assert "FV/2027/99" in ekran._wynik.toPlainText()
+    assert ekran._przycisk_korekty_progu.isEnabled(), "odmowa nie może zostawić ekranu zajętego"
