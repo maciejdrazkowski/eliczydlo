@@ -91,10 +91,10 @@ def _stan_nkup(conn) -> dict:
             (wiersz[2], wiersz[3], wiersz[4], wiersz[6])
             for wiersz in conn.execute("PRAGMA foreign_key_list(nkup_dra)").fetchall()
         ],
-        "klucz_odwrocenia": [
+        "klucz_odwrocenia": sorted(
             (wiersz[2], wiersz[3], wiersz[4])
             for wiersz in conn.execute("PRAGMA foreign_key_list(odwrocenie_nkup)").fetchall()
-        ],
+        ),
         "wyzwalacze": sorted(
             r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'nkup_dra'")
         ),
@@ -145,7 +145,10 @@ def test_0496_przebudowa_nkup_zachowuje_wiersze_klucze_indeksy_i_wyzwalacze(baza
     assert po["wiersze"] == przed["wiersze"]
     assert [(wiersz[0], wiersz[1]) for wiersz in po["wiersze"]] == [(nkup_1, "2026-12")]
     assert po["klucze_obce"] == przed["klucze_obce"]
-    assert po["klucz_odwrocenia"] == przed["klucz_odwrocenia"] == [("nkup_dra", "nkup_roznica_id", "roznica_id")]
+    assert po["klucz_odwrocenia"] == przed["klucz_odwrocenia"] == [
+        ("nkup_dra", "nkup_roznica_id", "roznica_id"),
+        ("roznica_podatkowa", "roznica_id", "id"),
+    ]
     assert po["wyzwalacze"] == przed["wyzwalacze"] == ["trg_nkup_dra_entity_id", "trg_nkup_dra_rodzaj_insert"]
     assert przed["indeksy_dra"] == [("sqlite_autoindex_nkup_dra_1", True)]
     assert po["indeksy_dra"] == [("idx_nkup_dra_okres", False)]
