@@ -386,6 +386,62 @@ def test_zmiana_przeznaczenia_z_panelu_zapisuje_wiersz_jak_usluga(qtbot, tmp_pat
     assert panel._przycisk_zmiana.isEnabled()
 
 
+def test_zmiana_bez_wyboru_prawa_odmawia_i_nie_zapisuje_wiersza(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # Prawo do odliczenia startuje puste: zmiana bez wybranego prawa jest odmową i nie tworzy wiersza.
+    # Dziś: lista startuje od „Pełne”, więc zmiana zapisuje się jako pełne odliczenie.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_zakupu(conn, netto="20000.00", vat="4600.00", data="2026-12-10")
+        rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._zmiana_faktura.setText(str(faktura))
+    panel._zmiana_od.setText("2027-01-01")
+    panel._zmiana_nieruchomosc.setCurrentIndex(panel._zmiana_nieruchomosc.findData("nie"))
+    panel._zmiana_rok.setText("2026")
+    panel._przycisk_zmiana.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Odmowa:"), timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
+    assert panel._przycisk_zmiana.isEnabled()
+
+
+def test_pojazd_bez_wyboru_udzialu_odmawia_przed_zapisem(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Udział odliczenia z pojazdu startuje bez wyboru: zapis pojazdu jest odmową, a przycisk zostaje włączony.
+    # Dziś: lista startuje od 50 %, więc zapis tworzy wiersz pojazdu z udziałem 50 %.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._pojazd_faktura.setText("1")
+    panel._pojazd_numer.setText("WA00001")
+    panel._pojazd_rodzaj.setCurrentIndex(panel._pojazd_rodzaj.findData("nabycie"))
+    panel._pojazd_przebieg.setChecked(True)
+    panel._przycisk_pojazd.click()
+
+    assert panel._wynik.text() == "Odmowa: wybierz udział"
+    assert panel._przycisk_pojazd.isEnabled()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
+
+
 def test_zmiana_przeznaczenia_ze_zla_data_nie_zapisuje_wiersza(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     cfg, sciezka_bazy = _podmiot(tmp_path)
     conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
@@ -479,8 +535,9 @@ def test_udzial_pojazdu_i_prog_korekty_w_panelu_z_rejestru(
     panel = PanelKorektVat(cfg, watek)
     qtbot.addWidget(panel)
 
-    assert panel._pojazd_udzial.itemText(0) == "30 % VAT"
-    assert panel._pojazd_udzial.itemText(1) == "100 % VAT"
+    assert panel._pojazd_udzial.itemData(0) is None
+    assert panel._pojazd_udzial.itemText(1) == "30 % VAT"
+    assert panel._pojazd_udzial.itemText(2) == "100 % VAT"
     assert panel._zmiana_miesiac.placeholderText() == "MM, tylko do 16 000 zł bez ewidencji"
     etykiety = [etykieta.text() for etykieta in panel.findChildren(QLabel)]
     assert "Miesiąc oddania (do 16 000 zł, bez ewidencji):" in etykiety
