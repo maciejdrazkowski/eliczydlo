@@ -26,9 +26,9 @@ from pathlib import Path
 
 import httpx
 
-from eliczydlo.bledy import PodatkiError, VatJpkError, nazwa_bledu
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError, VatJpkError, nazwa_bledu
 from eliczydlo.core import dziennik
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
