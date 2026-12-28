@@ -443,6 +443,15 @@ def _wpis_bez_odpowiedzi(conn, rodzaj: str, kwota: str) -> None:
     )
 
 
+def test_lista_roznic_nieistniejacego_okresu_odmawia(spolka: Path, capsys) -> None:
+    """Numer okresu, którego nie ma, to odmowa z kodem 1 i komunikatem o braku okresu, jak na stronie. Pusta lista
+    wypisana przy złym numerze mówiłaby, że dochód podatkowy równa się wynikowi rachunkowemu, czego program nie wie."""
+    assert main(["--config", str(spolka), "cit", "roznica", "lista", "--okres", "999"]) == 1
+    wyjscie = capsys.readouterr().out
+    assert "Nie ma okresu obrotowego o identyfikatorze 999" in wyjscie
+    assert "dochód podatkowy równa się wynikowi rachunkowemu" not in wyjscie
+
+
 def test_lista_roznic_nazywa_brakujaca_odpowiedz(spolka: Path, capsys) -> None:
     """Wpis czekający na charakter albo rok ma w liście znacznik „brakuje”. Bez niego lista wygląda jak gotowa,
     a JPK_KR_PD za ten okres i tak się nie wygeneruje. Wpis z odpowiedzią znacznika nie dostaje."""
