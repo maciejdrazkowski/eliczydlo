@@ -36,6 +36,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zamkniecie_okresu
@@ -1067,11 +1068,15 @@ def _ustaw_podstawe_upadlosci(spolka: Spolka) -> None:
 
 
 def _ustaw_likwidacje(spolka: Spolka) -> None:
-    """Likwidacja otwarta dniem po końcu okresu 2026: okres 2026 jest „okresem przed likwidacją”."""
-    _otworz_okres_2027(spolka)
-    spolka.conn.execute(
-        "INSERT INTO likwidacja (data_otwarcia, podstawa, okres_przed_id, okres_id) VALUES (?, ?, ?, ?)",
-        ("2027-01-01", "uchwała 1/2027 o likwidacji", _okres_2026_id(spolka), _okres_po_nazwie(spolka, "2027").id),
+    """Likwidacja otwarta 1.01.2027: okres 2026 staje się „okresem przed likwidacją”. Otwarcie idzie przez usługę
+    `likwidacja.otworz`, bo baza nie pozwala zmieniać otwarcia zwykłym zapisem."""
+    uslugi_likwidacja.otworz(
+        spolka.cfg,
+        spolka.conn,
+        kontekst_testowy("otwarcie likwidacji"),
+        data_tekst="2027-01-01",
+        podstawa="uchwała 1/2027 o likwidacji",
+        dzis=date(2027, 1, 2),
     )
 
 
