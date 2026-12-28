@@ -400,6 +400,7 @@ PESEL_STUDENTKA_29_LUTEGO = "00222900207"
 PESEL_1990 = "90010100207"
 PESEL_31_GRUDNIA = "00323100203"
 PESEL_STUDENTKA_2005 = "05261500209"  # 2005-06-15, granica 26 lat: 2031-06-15
+PESEL_STUDENT_1990 = "90010112349"  # 1990-01-01, 26 lat skończone 2016-01-01
 
 
 def test_data_urodzenia_z_pesel_czyta_miesiac_i_stulecie():
@@ -893,6 +894,28 @@ def test_student_od_dnia_26_urodzin_to_odmowa(conn, kontekst, tmp_path):
             do=_data_iso(2031, 12, 31),
             kod_tytulu=None, oswiadczenie="student_do_26",
             oswiadczenie_data_tekst=_data_iso(2031, 6, 15),
+        )
+    assert _stan(conn) == przed
+
+
+def test_student_urodzony_przed_1999_dostaje_zdanie_o_wieku_a_nie_o_braku_przepisow(conn, kontekst, tmp_path):
+    # Student z 1990-01-01 ma 26 lat od 2016 r., więc umowa z 2026 r. go nie obejmuje. Regułę wieku czyta się na początek
+    # umowy: przed 1999 r. reguły w rejestrze nie ma, a odmowa ma mówić o wieku, nie o braku przepisów na datę urodzenia.
+    # Dziś: odmowa o braku reguły na 1990-01-01.
+    cfg = _cfg(tmp_path)
+    przed = _stan(conn)
+    with pytest.raises(NieprawidloweDaneError, match="ma już 26 lat"):
+        _umowa(
+            cfg,
+            conn,
+            kontekst,
+            pesel=PESEL_STUDENT_1990,
+            rodzaj="umowa_zlecenia",
+            od=_data_iso(2026, 3, 1),
+            do=_data_iso(2026, 12, 31),
+            kod_tytulu=None,
+            oswiadczenie="student_do_26",
+            oswiadczenie_data_tekst=_data_iso(2026, 3, 1),
         )
     assert _stan(conn) == przed
 
