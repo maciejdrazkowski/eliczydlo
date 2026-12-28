@@ -320,6 +320,12 @@ def ustaw_znacznik_jpk_kr(
     migracją przy każdej nowelizacji. Data wejścia obowiązku i objęte nim
     grupy podatników wymagają sprawdzenia u źródła przed pierwszym rokiem
     obrotowym spółki."""
+    if znacznik is not None and not znacznik.strip():
+        raise NieprawidloweDaneError(
+            f"Znacznik JPK_KR konta „{numer}” nie może być pusty. Pusty napis "
+            "nie zdejmuje przypisanego znacznika, więc dotychczasowy zostaje.",
+            kod="ksiegi.znacznik_pusty",
+        )
     with transakcja(conn):
         istniejace = konto(conn, numer)
         if istniejace is None:
