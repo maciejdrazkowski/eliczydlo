@@ -3688,9 +3688,10 @@ def korekty_roczne(conn: sqlite3.Connection, rok: int) -> KorektyRoczne:
         )
         if ostatnia_zmiana is not None:
             # Zmiana wykorzystania zmienia odliczenie pojazdu, a wiersz zakupu niesie odliczenie z chwili wpisu. Korekta
-            # roczna z tego wiersza byłaby zła, więc pojazd po zmianie na 100 % w obu latach pomija się (korekta idzie
-            # przez K_44), a w pozostałych przypadkach idzie do wyjaśnień jak środek trwały.
-            if proporcja_roku_zakonczonego != _JEDEN or _udzial_prawa(ostatnia_zmiana[0], ostatnia_zmiana[1]) != _JEDEN:
+            # roczna z tego wiersza byłaby zła. Wiersz pomija się, gdy proporcja roku i proporcja art. 90 wpisu są równe
+            # 1 (wtedy odliczenie z wpisu jest już pełne, a korekta idzie przez K_44). W pozostałych przypadkach idzie do
+            # wyjaśnień jak środek trwały.
+            if proporcja_roku_zakonczonego != _JEDEN or _udzial_prawa(prawo, proporcja_wstepna) != _JEDEN:
                 zmiany_pojazdu.append(
                     NieznanyUdzial("zakup", int(faktura_id), _dowod(conn, "zakup", faktura_id), vat)
                 )
