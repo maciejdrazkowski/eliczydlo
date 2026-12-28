@@ -774,3 +774,30 @@ def test_usuniecie_okna_mowi_ktore_zamknieto_i_od_ktorego_miesiaca_brak_podstawy
 
     assert "Okno od 2026-01 zostaje zamknięte na 2026-06." in tekst
     assert "Od 2026-07 nie ma podstawy z etatu." in tekst
+
+
+def test_dziennik_poprawki_podstawy_z_etatu_ma_osobe_i_kwoty_przed_i_po(tmp_path, conn, kontekst):
+    """Treść wpisu poprawki podstawy z etatu: `dane_przed` i `dane_po` niosą `ubezpieczony_id` osoby oraz kwotę
+    sprzed i po. Rachunek: okno od 2026-07 bez końca za 4806,00 zł, poprawka na 5000,00 zł (bez wpłat, bez
+    potwierdzenia). Oczekiwane: przed `ubezpieczony_id` = osoba i kwota `4806.00`; po kwota `5000.00`."""
+    cfg = _cfg(tmp_path)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=osoba, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    okno = conn.execute("SELECT id FROM podstawa_etatu").fetchone()[0]
+
+    uslugi_podatki.popraw_podstawe_etatu(
+        cfg, conn, kontekst=kontekst, okno_id=okno, miesiac_od="2026-07", miesiac_do=None,
+        kwota_tekst="5000,00", potwierdzam_korekte_dra=False,
+    )
+
+    przed, po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'podstawa_etatu_poprawiona'"
+    ).fetchall()[0]
+    assert json.loads(przed)["ubezpieczony_id"] == osoba
+    assert json.loads(przed)["kwota"] == "4806.00"
+    assert json.loads(po)["ubezpieczony_id"] == osoba
+    assert json.loads(po)["kwota"] == "5000.00"

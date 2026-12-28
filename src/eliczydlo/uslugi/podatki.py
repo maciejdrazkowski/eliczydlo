@@ -4011,17 +4011,17 @@ def popraw_podstawe_etatu(
         )
         if zapis.przed == zapis.po:
             return f"Bez zmiany: podstawa z etatu nr {okno_id} ma już te wartości."
-        przed = _widok_podstawy_etatu(next(p for p in zapis.przed if p.id == okno_id))
-        po = _widok_podstawy_etatu(next(p for p in zapis.po if p.id == okno_id))
+        przed = next(p for p in zapis.przed if p.id == okno_id)
+        po = next(p for p in zapis.po if p.id == okno_id)
         tekst = (
             f"Poprawiono podstawę z etatu nr {okno_id}: od {po.miesiac_od} do {po.miesiac_do or 'nadal'}, "
-            f"{po.kwota_tekst} zł."
+            f"{formatuj_kwote(po.kwota)} zł."
         )
         if po.miesiac_od != przed.miesiac_od:
             zamkniete = next(
                 (
                     w
-                    for w in map(_widok_podstawy_etatu, zapis.po)
+                    for w in zapis.po
                     if w.id != okno_id and w.miesiac_do == podatki_ubezpieczenie.miesiac_poprzedni(przed.miesiac_od)
                 ),
                 None,
