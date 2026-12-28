@@ -9,10 +9,11 @@ profilu (`uslugi.podatki.zapisz_profil_podatkowy`), a nie tej funkcji.
 from __future__ import annotations
 
 import sqlite3
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki
 from eliczydlo.podatki.zaliczki_sposob import PodstawaUproszczona
 from eliczydlo.uslugi.wejscie import operacja
@@ -26,11 +27,9 @@ def kwota_z_tekstu(tekst: str | None) -> Decimal | None:
     if tekst is None or not tekst.strip():
         return None
     try:
-        return Decimal(tekst.replace(" ", "").replace("\u00a0", "").replace(",", "."))
-    except InvalidOperation as blad:
-        raise NieprawidloweDaneError(
-            f"Kwota „{tekst}” nie jest liczbą.", kod="uslugi.kwota_nieprawidlowa"
-        ) from blad
+        return parsuj_kwote(tekst)
+    except NieprawidloweDaneError as blad:
+        raise NieprawidloweDaneError(str(blad), kod="uslugi.kwota_nieprawidlowa") from blad
 
 
 def zapisz_podstawe_uproszczona(

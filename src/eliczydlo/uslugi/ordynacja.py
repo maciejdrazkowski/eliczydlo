@@ -9,12 +9,12 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import ordynacja as podatki_ordynacja
 from eliczydlo.podatki import ordynacja_terminy as reguly
@@ -1013,16 +1013,9 @@ def zapisz_mdr_stosowanie(
     korzysc_s: str | None = None
     if korzysc is not None and korzysc.strip():
         try:
-            kwota = Decimal(korzysc.strip().replace(",", "."))
-        except InvalidOperation:
-            raise NieprawidloweDaneError(
-                f"„{korzysc}” nie jest kwotą w złotych, wpisz np. 1500,00.", kod="ordynacja.zla_kwota"
-            )
-        # `Decimal` przyjmuje NaN i Infinity bez wyjątku; takiej kwoty nie wolno zapisać w rejestrze.
-        if not kwota.is_finite():
-            raise NieprawidloweDaneError(
-                f"„{korzysc}” nie jest kwotą w złotych, wpisz np. 1500,00.", kod="ordynacja.zla_kwota"
-            )
+            kwota = parsuj_kwote(korzysc)
+        except NieprawidloweDaneError as blad:
+            raise NieprawidloweDaneError(str(blad), kod="ordynacja.zla_kwota") from blad
         if kwota < 0:
             raise NieprawidloweDaneError("Korzyść podatkowa nie może być ujemna.", kod="ordynacja.ujemna_korzysc")
         korzysc_s = f"{kwota:.2f}"

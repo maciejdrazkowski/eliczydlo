@@ -18,12 +18,12 @@ import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -72,8 +72,8 @@ def kwota_grosze(tekst: str, pole: str) -> int:
     """Kwota wpisana przez człowieka („5000”, „5000,50”) w groszach. Napis,
     którego nie da się odczytać, to odmowa, nie zero."""
     try:
-        return int((Decimal(tekst.strip().replace(",", ".")) * 100).to_integral_value())
-    except InvalidOperation as blad:
+        return int((parsuj_kwote(tekst) * 100).to_integral_value())
+    except NieprawidloweDaneError as blad:
         raise NieprawidloweDaneError(
             f"Pole {pole} nie jest kwotą: {tekst!r}.\nCO ZROBIĆ: podaj kwotę w złotych, np. 5000 albo 5000,50.",
             kod="podmiot.zle_dane",
