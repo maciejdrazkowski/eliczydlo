@@ -858,20 +858,27 @@ def test_dostawca_rozliczyl_vat_zdejmuje_sankcje_wszystkich_platnosci_faktury(co
 
 
 def test_pominieta_platnosc_dalej_wchodzi_do_limitu_kosztu(conn, cfg, tmp_path):
-    """Faktura 24 600,00 zł brutto, trzy zapłaty po 12 300,00 zł poza MPP. Pierwsza dostaje „koszt skorygowany”, więc jej
-    karty kosztu nie ma. Druga wyłącza połowę netto: 10 000,00 zł. Trzecia nic nie wyłącza, bo pierwsza i druga razem
-    wyczerpują brutto (12 300 + 12 300 = 24 600 zł). Gdyby pominięta płatność nie liczyła się do sumy, trzecia dałaby
-    jeszcze 10 000,00 zł, czyli więcej niż koszt faktury."""
+    """Faktura 24 600,00 zł brutto (netto 20 000,00 zł, VAT 4 600,00 zł), odliczona w całości. Dwie zapłaty poza MPP:
+    pierwsza 12 300,00 zł, druga 20 000,00 zł. Program nie przyjmuje płatności ponad resztę na fakturze opłaconej, ale
+    przy resztce 12 300,00 zł przyjmuje nadpłatę po zgodzie właściciela, więc druga płatność przekracza resztę o 7 700,00 zł.
+    Pierwsza dostaje „koszt skorygowany”, więc jej karty kosztu nie ma. Druga wchodzi do limitu tylko na resztę 12 300,00 zł
+    (24 600 − 12 300, bo pierwsza płatność jest w sumie poza MPP). Koszt do zmniejszenia to 20 000 × 12 300 / 24 600 =
+    10 000,00 zł. Gdyby pominięta płatność nie liczyła się do limitu, druga dałaby 20 000 × 20 000 / 24 600 = 16 260,16 zł,
+    więc asercja na 10000,00 odróżnia obie drogi."""
     faktura = _zakup(conn, tmp_path, numer="FZ-MPP-3", data="2026-12-20")
     _ksieguj(conn, cfg, faktura, odliczenie="pelne")
     p1 = _platnosc(conn, data="2027-01-05", kwota="-12300.00")
-    p2 = _platnosc(conn, data="2027-01-06", kwota="-12300.00")
-    p3 = _platnosc(conn, data="2027-01-07", kwota="-12300.00")
-    for p in (p1, p2, p3):
-        _rozstrzygnij(conn, p, faktura, zaplata_mpp=False)
+    p2 = _platnosc(conn, data="2027-01-06", kwota="-20000.00")
+    _rozstrzygnij(conn, p1, faktura, zaplata_mpp=False)
+    dop.zatwierdz_dopasowanie(
+        conn, p2, faktura_id=faktura, typ="zakup", zaplata_mpp=False, zgoda_na_nadplate=True
+    )
     dop.zapisz_rozstrzygniecie_mpp(conn, p1, faktura, rodzaj="koszt_skorygowany", data=date(2027, 1, 10))
 
-    assert _identyfikatory_mpp(conn, "zaplata-poza-mpp-koszt:") == [f"zaplata-poza-mpp-koszt:{p2}"]
+    koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if p.identyfikator.startswith("zaplata-poza-mpp-koszt:")]
+
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{p2}"]
+    assert "10000,00" in koszt[0].tytul
 
 
 def test_cofniecie_przypisania_zdejmuje_rozstrzygniecie_mpp(conn, cfg, tmp_path):
