@@ -44,6 +44,11 @@ def _opis_statusu(status: str) -> str:
     return _OPIS_STATUSU.get(status, status)
 
 
+#: Statusy faktury, która nie weszła do ksiąg. Braków dla nich się nie liczy, więc kolumna Księgi
+#: pokazuje myślnik zamiast „komplet”. Okno i strona czytają tę samą listę.
+STATUSY_BEZ_KSIEGOWANIA: frozenset[str] = frozenset({"robocza", "odrzucona"})
+
+
 @dataclass(frozen=True)
 class WierszFaktury:
     id: int

@@ -14,7 +14,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelInd
 from PySide6.QtGui import QColor
 
 from eliczydlo.core.kwoty import formatuj_kwote
-from eliczydlo.faktury.widok import WierszFaktury
+from eliczydlo.faktury.widok import STATUSY_BEZ_KSIEGOWANIA, WierszFaktury
 from eliczydlo.gui import styl
 
 _NAGLOWKI: tuple[str, ...] = (
@@ -96,7 +96,7 @@ class ModelFaktur(QAbstractTableModel):
             wiersz.nr_ksef or "",
             f"BRAK: {wiersz.braki_ksiegowania}"
             if wiersz.braki_ksiegowania
-            else "komplet",
+            else "—" if wiersz.status in STATUSY_BEZ_KSIEGOWANIA else "komplet",
         )
         return mapowanie[kolumna]
 

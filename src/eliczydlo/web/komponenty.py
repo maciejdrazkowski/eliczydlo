@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from markupsafe import Markup, escape
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.faktury.widok import STATUSY_BEZ_KSIEGOWANIA
 
 #: Rodzaje plakietek zdefiniowane w `static/styl.css` (`.plakietka-<rodzaj>`).
 RODZAJE = ("ok", "uwaga", "blad", "info", "neutralny")
@@ -80,10 +81,15 @@ def plakietka_statusu_zakupu(w: Any) -> Markup:
     return plakietka(rodzaj, w.status_opis)
 
 
-def plakietka_ksiegowania(braki: str) -> Markup:
-    """Kolumna „Księgi”: komplet = zielona, braki = pomarańczowa (tekst jak w oknie)."""
+def plakietka_ksiegowania(braki: str, status: str) -> Markup:
+    """Kolumna „Księgi”: komplet = zielona, braki = pomarańczowa (tekst jak w oknie).
+
+    Faktura przerwana albo odrzucona nie weszła do ksiąg, więc dostaje myślnik zamiast „komplet”.
+    """
     if braki:
         return plakietka("uwaga", f"BRAK: {braki}")
+    if status in STATUSY_BEZ_KSIEGOWANIA:
+        return plakietka("neutralny", "—")
     return plakietka("ok", "komplet")
 
 

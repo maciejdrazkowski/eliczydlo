@@ -56,7 +56,7 @@ from eliczydlo.faktury.model import (
     dzien_powstania_kursu_pit,
     dzien_powstania_kursu_vat,
 )
-from eliczydlo.faktury.widok import pozycje_zal15
+from eliczydlo.faktury.widok import STATUSY_BEZ_KSIEGOWANIA, pozycje_zal15
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci.formularze_faktury import data_sprzedazy_z_formularza
 from eliczydlo.ksef.proba import dostala_duplikat
@@ -148,7 +148,7 @@ def widok_wiersza(w: Any, rok: str) -> dict[str, Any]:
         "brutto": kwota(w.brutto, oznaczenie_waluty(w.waluta)),
         "status": plakietka_statusu_sprzedazy(w.status, w.status_opis),
         "nr_ksef": nr_ksef_html(w.nr_ksef) if w.nr_ksef else tekst(w.nr_ksef),
-        "ksiegi": plakietka_ksiegowania(w.braki_ksiegowania),
+        "ksiegi": plakietka_ksiegowania(w.braki_ksiegowania, w.status),
     }
 
 
@@ -1614,7 +1614,9 @@ def _strona_szczegolow(
         "brutto": kwota(w.brutto, oznaczenie_waluty(w.waluta)),
         "status": w.status_opis,
         "nr_ksef": tekst(w.nr_ksef),
-        "ksiegi": f"BRAK: {w.braki_ksiegowania}" if w.braki_ksiegowania else "komplet",
+        "ksiegi": f"BRAK: {w.braki_ksiegowania}"
+        if w.braki_ksiegowania
+        else "—" if w.status in STATUSY_BEZ_KSIEGOWANIA else "komplet",
         "ma_pdf": bool(w.sciezka_pdf),
         "braki": bool(w.braki_ksiegowania),
         "oznaczenia_brak": w.oznaczenia_brak,
