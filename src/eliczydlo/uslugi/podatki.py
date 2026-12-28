@@ -883,6 +883,18 @@ class ZaliczkaCitBezOkresu:
     okresy: tuple[tuple[int, str], ...]
 
 
+def okresy_zaliczki_cit_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str
+) -> tuple[ksiegi_model.OkresObrotowy, ...]:
+    """Okresy do wyboru dla zaliczki CIT za `miesiac`, gdy pole okresu ma się pokazać: spółka z księgami
+    handlowymi i miesiąc dzielący granicę okresów (dwa okresy). Dla każdego innego podmiotu albo miesiąca
+    pusta krotka, bo wtedy okres obrotowy nie ma czego wskazywać. Okres jest walidowany przy zapisie."""
+    if not _placi_cit(conn, cfg):
+        return ()
+    okresy = tuple(ksiegi_model.okresy_miesiaca(conn, miesiac))
+    return okresy if len(okresy) >= 2 else ()
+
+
 def zaliczki_cit_bez_okresu(conn: sqlite3.Connection) -> tuple[ZaliczkaCitBezOkresu, ...]:
     """Wpłaty zaliczki CIT, które czekają na wskazanie okresu (`ustal_okres_wplaty_cit`). Wpłata za miesiąc
     w jednym okresie ma okres ustalony przy zapisie, więc tu się nie pojawia."""

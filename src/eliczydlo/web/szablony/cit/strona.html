@@ -211,6 +211,32 @@
   {% endif %}
 </section>
 
+{% if miesiac and profil %}
+<section aria-labelledby="naglowek-wplata-cit">
+  <div class="karta-naglowek"><h2 id="naglowek-wplata-cit">Wpłata zaliczki CIT za {{ miesiac }}</h2></div>
+  <form method="post" action="/cit/wplata" hx-post="/cit/wplata" hx-target="#wynik-wplata-cit">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wplata_cit }}">
+    <div class="pole"><label for="cit-data-wplaty">Data wpłaty</label>
+    <input type="date" id="cit-data-wplaty" name="data_wplaty" required></div>
+    <div class="pole"><label for="cit-okres-wplaty">Okres, którego dotyczy wpłata</label>
+    <input type="month" id="cit-okres-wplaty" name="okres" value="{{ miesiac }}" required></div>
+    <div class="pole"><label for="cit-kwota-wplaty">Kwota (zł)</label>
+    <input type="text" id="cit-kwota-wplaty" name="kwota_wplaty" inputmode="decimal" required autocomplete="off"></div>
+    <div class="pole"><label for="cit-uwagi-wplaty">Uwagi</label>
+    <input type="text" id="cit-uwagi-wplaty" name="uwagi" autocomplete="off"></div>
+    {% if okresy_zaliczki %}
+    <div class="pole"><label for="cit-okres-obrotowy">Okres obrotowy (miesiąc na granicy okresów)</label>
+    <select id="cit-okres-obrotowy" name="okres_obrotowy" required>
+      <option value="" selected>— wybierz okres —</option>{% for o in okresy_zaliczki %}<option value="{{ o.id }}">nr {{ o.id }}: {{ o.etykieta }}</option>{% endfor %}
+    </select></div>
+    {% endif %}
+    <button type="submit">Zapisz wpłatę zaliczki</button>
+  </form>
+  <div id="wynik-wplata-cit" aria-live="polite"></div>
+</section>
+{% endif %}
+
 {% if okresy %}
 <section aria-labelledby="naglowek-stawka">
   <div class="karta-naglowek"><h2 id="naglowek-stawka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#waga"/></svg>Warunki stawki {{ stawka_obnizona }}%</h2></div>

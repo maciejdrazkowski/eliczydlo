@@ -22,6 +22,7 @@ from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError, KsiegiError
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
@@ -183,12 +184,14 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
                 kon.cfg, kon.conn, kontekst=kon.kontekst("strona: kandydaci do ulgi na złe długi")
             )
         ],
+        "token_wplata_cit": operacje.nowy_token(),
         "token_stawka": operacje.nowy_token(),
         "token_38ae": operacje.nowy_token(),
         "token_kurs_38ae": operacje.nowy_token(),
         "profil_id": "" if profil is None else str(profil.id),
         "kurs_38ae": None,
         "zaliczka": None,
+        "okresy_zaliczki": [],
         "roczne": None,
         "kolumny_rocznych": _KOLUMNY_ROCZNE,
         "wiersze_roczne": [],
@@ -234,6 +237,11 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
                 ]
             )
         if miesiac:
+            # Okresy do wyboru tylko dla miesiąca dzielącego granicę okresów spółki (pusta lista = pole się nie pokazuje).
+            widok["okresy_zaliczki"] = [
+                {"id": o.okres_id, "etykieta": o.etykieta}
+                for o in polecenia.okresy_zaliczki_cit_miesiaca(kon.cfg, kon.conn, miesiac, kontekst=kontekst)
+            ]
             z = polecenia.policz_zaliczke_cit(kon.cfg, kon.conn, kontekst=kontekst, miesiac=miesiac)
             widok["zaliczka"] = [
                 ("Miesiąc", z.miesiac),
@@ -558,6 +566,45 @@ def dodaj_nkup_samochodu(
 
 
 _ODPOWIEDZI_TAK_NIE = ("tak", "nie")
+
+
+@router.post("/cit/wplata")
+def zapisz_wplate_cit(
+    request: Request,
+    token_operacji: str = Form(""),
+    data_wplaty: str = Form(""),
+    okres: str = Form(""),
+    kwota_wplaty: str = Form(""),
+    uwagi: str = Form(""),
+    okres_obrotowy: str = Form(""),
+) -> Response:
+    """Zapis zaliczki CIT z ekranu CIT. Przy miesiącu dzielącym granicę okresów wybrany okres obrotowy idzie do
+    tej samej usługi co `podatki wplata dodaj --okres-obrotowy`. Pusty wybór zostaje odmową usługi, nie zgadywaniem."""
+    if okres_obrotowy.strip() and not okres_obrotowy.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    okres_id = int(okres_obrotowy) if okres_obrotowy.strip() else None
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.zapisz_wplate(
+                kon.cfg,
+                kon.conn,
+                wplaty.RODZAJ_ZALICZKA_CIT,
+                data_wplaty,
+                okres,
+                kwota_wplaty,
+                uwagi,
+                kontekst=kon.kontekst(f"strona CIT: zapis zaliczki CIT za okres {okres}"),
+                okres_obrotowy_id=okres_id,
+            )
+            return {"tekst": f"{wynik.zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"cit_wplata:{okres}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+        return odpowiedz_wyniku(request, "Zapis zaliczki CIT", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/cit/zaliczka/okres")

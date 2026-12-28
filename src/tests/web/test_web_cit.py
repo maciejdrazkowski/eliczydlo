@@ -1022,3 +1022,83 @@ def test_zaliczka_bez_okresu_nie_ma_domyslnego_okresu_na_stronie(
     tekst = klient.get("/cit").text
     assert 'name="okres_obrotowy" required>' in tekst
     assert '<option value="" selected>— wybierz okres —</option><option value="1">nr 1: 2026/2027</option>' in tekst
+
+
+def _granica_okresow_2027(ustawienia, conn) -> tuple[int, int]:
+    """Okres 2026/2027 do 14.02.2027 i likwidacja od 15.02.2027: luty 2027 dzieli granicę okresów.
+    Zwraca (id okresu 2026/2027, id likwidacji)."""
+    kontekst = _kontekst(ustawienia)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2026, 7, 1))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 7, 1))
+    przed = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 2, 14)
+    )
+    likwidacja = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="likwidacja", data_od=date(2027, 2, 15), data_do=date(2027, 6, 30)
+    )
+    return przed, likwidacja
+
+
+@SPOLKA
+def test_zaliczka_cit_na_granicy_okresow_zapisuje_okres_na_stronie(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Spółka wpisuje zaliczkę CIT za luty 2027, który dzieli granicę okresów. Bez wskazanego okresu zapis
+    odmawia i wiersza `wplata` nie ma. Z okresem 2026/2027 wiersz zapisuje się z tym okresem, a strona pokazuje
+    listę wyboru z dwoma okresami tego miesiąca. Ręcznie: wpłata 300,00 zł za 2027-02.
+    Na starym kodzie strony nie ma trasy `/cit/wplata` (404), więc asercja na zapis pada."""
+    zaloguj(klient, zegar)
+    przed, likwidacja = _granica_okresow_2027(ustawienia, baza_ksiegowa)
+    tekst = klient.get("/cit?miesiac=2027-02").text
+    assert f'<option value="{przed}">' in tekst and f'<option value="{likwidacja}">' in tekst
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "data_wplaty": "2027-02-20",
+        "okres": "2027-02",
+        "kwota_wplaty": "300,00",
+        "uwagi": "przelew testowy",
+        "okres_obrotowy": "",
+    }
+    bez = klient.post("/cit/wplata", data=dane)
+    assert bez.status_code in (200, 409)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM wplata WHERE rodzaj = 'zaliczka_cit'").fetchone()[0] == 0
+
+    z = klient.post("/cit/wplata", data={**dane, "token_operacji": TOKEN + "z", "okres_obrotowy": str(przed)})
+    assert z.status_code == 200
+    wiersz = baza_ksiegowa.execute(
+        "SELECT okres, okres_obrotowy_id, kwota FROM wplata WHERE rodzaj = 'zaliczka_cit'"
+    ).fetchone()
+    assert (wiersz[0], wiersz[1], str(wiersz[2])) == ("2027-02", przed, "300.00")
+
+
+@SPOLKA
+def test_zaliczka_cit_bez_granicy_nie_pokazuje_wyboru_okresu(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Miesiąc w jednym okresie nie dzieli granicy, więc wyboru okresu na stronie nie ma. Numer okresu, którego nie ma
+    w bazie, to odmowa usługi ze statusem 409, a wiersz się nie zapisuje. Na starym kodzie trasy `/cit/wplata` nie ma
+    (404), więc asercja na status 409 pada."""
+    zaloguj(klient, zegar)
+    kontekst = _kontekst(ustawienia)
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(ROK, 1, 1))
+    okres = uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=kontekst, nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
+    tekst = klient.get(f"/cit?miesiac={ROK}-03").text
+    assert 'name="okres_obrotowy"' not in tekst
+    odp = klient.post(
+        "/cit/wplata",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "data_wplaty": f"{ROK}-03-20",
+            "okres": f"{ROK}-03",
+            "kwota_wplaty": "100,00",
+            "uwagi": "",
+            "okres_obrotowy": str(okres + 99),
+        },
+    )
+    assert odp.status_code == 409
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM wplata WHERE rodzaj = 'zaliczka_cit'").fetchone()[0] == 0

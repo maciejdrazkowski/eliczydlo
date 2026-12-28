@@ -1424,6 +1424,15 @@ def zatwierdz_propozycje(
                     kod="bank.brak_propozycji",
                 )
 
+            if okres_obrotowy_id is not None and propozycja.rodzaj != "podatek":
+                # Prowizja nie tworzy wpłaty, a przelew na ZUS dzieli się na składki: żadna z nich nie ma okresu
+                # obrotowego, więc podany numer to pomyłka do odrzucenia przed podziałem i zapisem.
+                raise BankError(
+                    f"Okres obrotowy dotyczy tylko zaliczki CIT, a ta propozycja to „{propozycja.rodzaj}”. "
+                    "Zostaw pole okresu obrotowego puste.",
+                    kod="bank.okres_obrotowy_nie_dotyczy",
+                )
+
             korekta_okresu = (okres or "").strip() or None
             korekta_rodzaju = (rodzaj_wplaty or "").strip() or None
             korekta_daty = (data_wplaty or "").strip() or None
@@ -1479,6 +1488,14 @@ def zatwierdz_propozycje(
                             kod="bank.propozycja_rodzaj_wplaty",
                         )
                     podzial_do_zapisu = ((rodzaj_wplaty_podatku, propozycja.kwota),)
+                if okres_obrotowy_id is not None and any(
+                    rodzaj_czesci != podatki_wplaty.RODZAJ_ZALICZKA_CIT for rodzaj_czesci, _kwota in podzial_do_zapisu
+                ):
+                    raise BankError(
+                        "Okres obrotowy dotyczy tylko zaliczki CIT. Zostaw pole okresu obrotowego puste dla tego rodzaju "
+                        "wpłaty.",
+                        kod="bank.okres_obrotowy_nie_dotyczy",
+                    )
                 okres_koncowy = korekta_okresu or propozycja.okres
                 if not okres_koncowy:
                     raise BankError(
@@ -1548,6 +1565,32 @@ def zatwierdz_propozycje(
             )
 
 
+def _dowiaz_okres_obrotowy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wplata_id: int,
+    okres_obrotowy_id: int,
+) -> None:
+    """Przelew wskazuje okres obrotowy, a dowiązana wpłata go nie ma: uzupełnia go usługa uzupełnienia okresu
+    (z wpisem w dzienniku). Wpłata z innym okresem nie przechodzi między okresami przez dowiązanie: odmowa."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    aktualny = conn.execute("SELECT okres_obrotowy_id FROM wplata WHERE id = ?", (wplata_id,)).fetchone()[0]
+    if aktualny is None:
+        uslugi_podatki.ustal_okres_wplaty_cit(
+            cfg, conn, kontekst=kontekst, id_wplaty=wplata_id, okres_obrotowy_id=okres_obrotowy_id
+        )
+    elif int(aktualny) != okres_obrotowy_id:
+        raise BankError(
+            f"Wpłata id={wplata_id} jest już przypisana do okresu nr {aktualny}, a przelew wskazuje okres nr "
+            f"{okres_obrotowy_id}. Program nie przenosi wpłaty między okresami przy zatwierdzeniu; wybierz "
+            "właściwy numer albo popraw wpłatę ręcznie.",
+            kod="bank.okres_obrotowy_inny",
+        )
+
+
 def _wplata_z_propozycji(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1569,6 +1612,10 @@ def _wplata_z_propozycji(
 
     istniejaca = _wplata_do_dowiazania(conn, rodzaj=rodzaj, okres=okres, kwota=kwota, daty=daty)
     if istniejaca is not None:
+        if okres_obrotowy_id is not None:
+            _dowiaz_okres_obrotowy(
+                cfg, conn, kontekst=kontekst, wplata_id=istniejaca, okres_obrotowy_id=okres_obrotowy_id
+            )
         _powiaz_wplate(conn, istniejaca, pozycja_id)
         return WplataZatwierdzenia(wplata_id=istniejaca, rodzaj=rodzaj, kwota=kwota, dowiazana=True, zdanie=None)
     uwagi = f"propozycja bankowa — pozycja wyciągu #{pozycja_id}: {propozycja.opis}"

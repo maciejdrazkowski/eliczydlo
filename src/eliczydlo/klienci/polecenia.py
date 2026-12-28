@@ -3891,6 +3891,27 @@ def zapisz_wplate(
     )
 
 
+def okresy_zaliczki_cit_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
+) -> tuple[WierszOkresuObrotowego, ...]:
+    """Okresy do wyboru przy wpłacie zaliczki CIT za `miesiac` na ekranie CIT. Pusta krotka, gdy pole nie ma
+    sensu: podmiot bez CIT albo miesiąc w jednym okresie. Okno i strona czytają to samo przez ten adapter."""
+    okresy = uslugi_podatki.okresy_zaliczki_cit_miesiaca(cfg, conn, miesiac)
+    return tuple(
+        WierszOkresuObrotowego(
+            okres_id=o.id,
+            etykieta=f"{o.nazwa} ({o.data_od.isoformat()}–{o.data_do.isoformat()}, {o.status})",
+            nazwa=o.nazwa,
+            data_od=o.data_od,
+            data_do=o.data_do,
+            pierwszy_po_zmianie_roku=o.pierwszy_po_zmianie_roku,
+            poczatek_roku_obrotowego=o.poczatek_roku_obrotowego,
+            podstawa_zamkniecia=o.podstawa_zamkniecia,
+        )
+        for o in okresy
+    )
+
+
 def zaliczki_cit_bez_okresu(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[uslugi_podatki.ZaliczkaCitBezOkresu, ...]:
