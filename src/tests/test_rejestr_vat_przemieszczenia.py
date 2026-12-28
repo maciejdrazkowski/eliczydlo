@@ -2758,6 +2758,23 @@ def test_anulowanie_wdt_z_call_off_bez_zlozonego_jpk_nie_ma_korekty(cfg_i_baza):
     assert komunikat == f"Anulowano przemieszczenie {numer}."
 
 
+def test_anulowanie_zwyklego_wdt_w_zamknietym_miesiacu_kaze_usunac_wpis_z_jpk(cfg_i_baza):
+    """WDT z 15.03.2027 bez faktury wpisuje się w kwiecień (art. 20 ust. 1). Kwiecień jest zamknięty, JPK za niego nie
+    złożony: anulowanie odmawia i każe usunąć wpis z JPK przed złożeniem, a nie dopisać nowy."""
+    cfg, conn = cfg_i_baza
+    numer = _wdt(cfg, conn).dowod
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2027-04')")
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_rejestr_vat.anuluj_przemieszczenie(
+            cfg, conn, kontekst=_kontekst(), dowod=numer, powod="pomyłka w dacie"
+        )
+
+    assert "usuń ją z tego JPK poza programem" in str(blad.value)
+    assert "dopisz" not in str(blad.value)
+
+
 def test_powrot_call_off_z_pozycjami_do_odnotowania_podaje_polecenie_z_kodem(cfg_i_baza, vat_ue_zlozony):
     """Powrót towaru zmienia pozycję grupy 4 w miesiącu powrotu. Gdy za ten miesiąc złożono VAT-UE i są pozycje do
     odnotowania, uwaga podaje polecenie z kodem listy, a nie ogólne wezwanie do korekty."""

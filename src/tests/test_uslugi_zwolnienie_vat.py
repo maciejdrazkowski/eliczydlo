@@ -1461,6 +1461,21 @@ def test_czynny_caly_rok_nie_czyta_wierszy_roku(conn, tmp_path: Path):
     assert not [z for z in zapytania if "rejestr_vat_sprzedaz" in z]
 
 
+def test_luka_w_profilu_w_roku_nie_daje_czynnego_roku(conn, tmp_path: Path):
+    # Ręcznie: profil czynny 1.01.2026-30.06.2026, potem brak profilu do 31.08, potem czynny od 1.09.2026. Sprzedaż
+    # 200 000,00 zł 10.06 mieści się w limicie 240 000,00 zł, a 100 000,00 zł 15.07 (w luce) daje 300 000,00 zł, więc
+    # limit przekracza się 15.07. Luka to nie czynność: dzień bez profilu nie może wejść w skrót „czynny cały rok”,
+    # więc status i licznik idą przez wiersze roku i nie dostają wartości z profilu ani z konfiguracji.
+    _czynny_do_konca_roku(conn, od=date(2026, 1, 1), do=date(2026, 6, 30))
+    _profil_czynny_od(conn, date(2026, 9, 1))
+    _sprzedaz(conn, "23", "200000.00", numer="FV/2026/1", data="2026-06-10")
+    _sprzedaz(conn, "23", "100000.00", numer="FV/2026/2", data="2026-07-15")
+    cfg = _cfg(tmp_path, status_vat="czynny")
+
+    assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 7, 15)) != "czynny"
+    assert zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=date(2026, 9, 1)) is not None
+
+
 def _czynny_do_konca_roku(conn: sqlite3.Connection, *, od: date, do: date) -> None:
     podatki_profil.zapisz(
         conn,

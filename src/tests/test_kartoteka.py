@@ -2585,8 +2585,8 @@ def test_plan_podobnej_zapisuje_ilosc_i_cene_z_kropka_jako_dane():
 
 def test_wystaw_z_planu_z_kropka_w_danych_liczy_ilosc_razy_cena(repo, capsys):
     """Plan z pozycją 1.500 t po 6.459 zł netto, zapisaną z kropką, wystawia się z tymi wartościami. Czytnik formularza
-    czyta kropkę jako separator tysięcy (1.500 -> 1500, 6.459 -> 6459), więc bez zamiany na tekst formularza cena
-    wychodzi tysiąc razy za duża. Ręcznie: 1,500 × 6,459 = 9,6885 zł netto."""
+    odmawia kwoty z kropką i trzema cyframi po niej jako dwuznacznej (1.500, 6.459), więc bez zamiany na tekst
+    formularza wystawienie z planu by się nie udało. Ręcznie: 1,500 × 6,459 = 9,6885 zł netto."""
     _baza_do_wystawienia(repo, capsys)
     assert _uruchom(
         repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01", "--jst", "nie", "--gv", "nie",
