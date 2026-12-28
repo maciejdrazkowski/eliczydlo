@@ -20,6 +20,8 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zakupy_zagraniczne
 from tests.conftest import oznacz_profil_vat
@@ -515,3 +517,28 @@ def test_podana_kwota_vat_w_koszcie_sprzeczna_albo_poza_zakresem_odmawia(cfg, co
     assert conn.execute(
         "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
     ).fetchone() == ("pelne",)
+
+
+def test_zestawienie_zwolnionego_pokazuje_vat_9m_jako_nalezny_az_do_wplaty(cfg, conn):
+    """Zwolniona JDG, reklama z Irlandii 1000,00 zł netto: VAT-9M 230,00 zł (23 % z 1000,00) za wrzesień 2026,
+    termin 26.10.2026 (25.10.2026 to niedziela). Zestawienie za 2026 na 20.12.2026: należne VAT 230,00 zł,
+    bez wpłaty brakuje 230,00 zł, a uwaga niesie kwotę, miesiąc i termin VAT-9M. Po wpłacie 230,00 zł za wrzesień
+    różnica wynosi zero."""
+    oznacz_profil_vat(conn, status_vat="zwolniony")
+    _dodaj(cfg, conn, _REKLAMA, odliczenie=None)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZIS)
+    wiersz_vat = dane.wiersze[0]
+    assert wiersz_vat.nalezne.kwota == Decimal("230.00")
+    assert wiersz_vat.roznica_tekst == "brakuje 230,00 zł"
+    assert any("VAT-9M" in uwaga and "2026-09" in uwaga and "2026-10-26" in uwaga for uwaga in dane.uwagi)
+
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2026, 10, 26),
+        okres="2026-09",
+        kwota=Decimal("230.00"),
+    )
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZIS)
+    assert dane.wiersze[0].roznica_tekst == "wyrównane"
