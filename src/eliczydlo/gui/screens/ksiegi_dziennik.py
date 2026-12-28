@@ -83,6 +83,7 @@ _POL_OSOBA = "ksiegi_dziennik_osoba"
 _POL_WYDRUK = "ksiegi_dziennik_wydruk"
 _POL_ZAKSIEGUJ = "ksiegi_dziennik_zaksieguj"
 _POL_STORNO = "ksiegi_dziennik_storno"
+_POL_ZDANIE_WPLATY = "ksiegi_dziennik_zdanie_wplaty"
 _POL_WYCOFAJ_VAT = "ksiegi_dziennik_wycofaj_vat"
 _POL_BILANS = "ksiegi_dziennik_bilans"
 _POL_STAWKA = "ksiegi_dziennik_stawka"
@@ -546,6 +547,23 @@ class EkranDziennik(QWidget):
         elif id_polecenia == _POL_OSOBA:
             self._odblokuj_akcje()
             QMessageBox.information(self, "Osoba odpowiedzialna", str(wynik))
+        elif id_polecenia == _POL_STORNO:
+            # Wynik storna to identyfikator nowego dekretu. Zdanie o wpłacie idzie osobnym odczytem tym samym
+            # mechanizmem; komunikat pokazuje się dopiero z jego wynikiem, żeby nie było dwóch okien.
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_ZDANIE_WPLATY,
+                polecenia.zdanie_o_wplacie_po_stornie,
+                opis="Zdanie o wpłacie po stornie.",
+                dekret_id_tekst=self._stornowany_dekret_tekst,
+            )
+        elif id_polecenia == _POL_ZDANIE_WPLATY:
+            self._odblokuj_akcje()
+            komunikat = _KOMUNIKATY_DZIENNIKA[_POL_STORNO]
+            if wynik is not None:
+                komunikat = f"{komunikat} {wynik}"
+            QMessageBox.information(self, "Dziennik", komunikat)
+            self.odswiez()
         elif id_polecenia in _ZAPISY_DZIENNIKA:
             self._odblokuj_akcje()
             QMessageBox.information(self, "Dziennik", _KOMUNIKATY_DZIENNIKA[str(id_polecenia)])
@@ -680,6 +698,8 @@ class EkranDziennik(QWidget):
             return
         # Storno jest na `zdalne.WYMAGAJA_POTWIERDZENIA`: zaakceptowany formularz storna to potwierdzenie,
         # bez jego owinięcia okno zdalne odmawia przed połączeniem.
+        # Zdanie o wpłacie po stornie czyta się po identyfikatorze stornowanego dekretu, więc go zapamiętujemy.
+        self._stornowany_dekret_tekst = str(dekret.id)
         self._wyslij_akcje(
             _POL_STORNO,
             potwierdzone_w_dialogu(self._watek, polecenia.stornuj_dekret),
