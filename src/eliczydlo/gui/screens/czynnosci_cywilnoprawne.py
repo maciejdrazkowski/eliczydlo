@@ -76,6 +76,9 @@ class EkranCzynnosciCywilnoprawne(QWidget):
 
         self._przycisk_zapisz = QPushButton("Zapisz czynność")
         self._przycisk_zapisz.setProperty("rola", "glowny")
+        # Zdanie po zapisie, gdy termin zapłaty już minął. Puste, dopóki nie ma czego ostrzegać.
+        self._ostrzezenie = QLabel("")
+        self._ostrzezenie.setWordWrap(True)
 
         # Numer czynności bierze się z tej listy, bo tekst wpisu nie pokazuje numeru. Pusta lista wyłącza przycisk.
         # Zapłata PCC: numer czynności z tej samej listy, dzień zapłaty z pola daty bez wartości początkowej.
@@ -105,6 +108,7 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         uklad.addWidget(self._etykieta)
         uklad.addLayout(formularz)
         uklad.addWidget(self._przycisk_zapisz)
+        uklad.addWidget(self._ostrzezenie)
         uklad.addWidget(QLabel("Wpisane czynności:"))
         uklad.addWidget(self._wynik)
         uklad.addWidget(QLabel("Zapłacony PCC (czynność z listy, dzień zapłaty; pozycja po terminie znika):"))
@@ -137,6 +141,7 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.stan_czynnosci_cywilnoprawnych)
 
     def _zapisz(self) -> None:
+        self._ostrzezenie.setText("")
         self._zaslona.pokaz("Zapisywanie czynności…")
         self._kontekst.wyslij(
             self._watek,
@@ -205,6 +210,8 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         if id_polecenia == _POL_STAN:
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPIS:
+            assert isinstance(wynik, uslugi_czynnosci.Czynnosc)
+            self._ostrzezenie.setText(uslugi_czynnosci.ostrzezenie_po_terminie(wynik, uslugi_czynnosci.dzisiaj()) or "")
             self._wartosc.clear()
             self._data.wyczysc_wybor()
             self.odswiez_stan()

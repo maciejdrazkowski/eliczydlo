@@ -43,6 +43,7 @@ def czynnosci_cywilnoprawne(request: Request) -> Response:
                     "wartosc": formaty.kwota(czynnosc.wartosc),
                     "podatek": f"{czynnosc.podatek_zl} zł" if czynnosc.termin else "brak do zapłaty",
                     "termin": f"{czynnosc.termin:%d.%m.%Y}" if czynnosc.termin else "",
+                    "zaplacono": f"{czynnosc.zaplacono:%d.%m.%Y}" if czynnosc.zaplacono else "",
                 }
                 for czynnosc in czynnosci
             ],
@@ -79,14 +80,15 @@ def zapisz(
             pozyczkodawca=pozyczkodawca.strip() or None,
             kontekst=kon.kontekst(f"strona: czynność cywilnoprawna {rodzaj.strip()}"),
         )
+        nazwa = uslugi_czynnosci.nazwa_czynnosci(czynnosc)
         if czynnosc.termin is None:
-            return Wynik((f"Zapisano: {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}, PCC brak do zapłaty.",))
-        return Wynik(
-            (
-                f"Zapisano: {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}, PCC {czynnosc.podatek_zl} zł, "
-                f"zapłata do {czynnosc.termin:%d.%m.%Y}.",
-            )
-        )
+            zdania = [f"Zapisano: {nazwa}, PCC brak do zapłaty."]
+        else:
+            zdania = [f"Zapisano: {nazwa}, PCC {czynnosc.podatek_zl} zł, zapłata do {czynnosc.termin:%d.%m.%Y}."]
+        ostrzezenie = uslugi_czynnosci.ostrzezenie_po_terminie(czynnosc, uslugi_czynnosci.dzisiaj())
+        if ostrzezenie is not None:
+            zdania.append(ostrzezenie)
+        return Wynik(tuple(zdania))
 
     return uruchom(
         request,
