@@ -85,6 +85,13 @@ NAZWA_SKROCONA_LIMIT_ZNAKOW = 31
 PRODUCENT_PROGRAMU_LIMIT_ZNAKOW = 64
 
 
+def _nip_pracodawcy_poprawny(wpis: object) -> bool:
+    """Prawda, gdy wpis to napis z dokładnie 10 cyframi po odrzuceniu pozostałych znaków (kreski, spacje)."""
+    if not isinstance(wpis, str):
+        return False
+    return sum(1 for znak in wpis if znak.isascii() and znak.isdigit()) == 10
+
+
 def _znaki_xml_ok(tekst: str) -> bool:
     """Prawda, gdy każdy znak `tekst` wolno wpisać w treść dokumentu XML
     1.0 (produkcja `[2] Char`: tabulator, końce linii, znaki od spacji
@@ -541,7 +548,14 @@ class Konfiguracja:
         forma = self.dane_surowe.get("firma", {}).get("forma_prawna", "")
         if RODZAJ_KSIEGI.get(forma) == "ksiegi_handlowe":
             return []
-        return list(self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", []))
+        wartosc = self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", [])
+        if not isinstance(wartosc, list) or not all(_nip_pracodawcy_poprawny(wpis) for wpis in wartosc):
+            raise KonfiguracjaError(
+                'config.toml [podatki] nip_pracodawcow ma być listą NIP-ów w cudzysłowie, np. ["1234563218"]. '
+                "Sam napis albo liczba nie są listą NIP-ów.",
+                kod="konfiguracja.nip_pracodawcow_format",
+            )
+        return list(wartosc)
 
     @property
     def brak_pracodawcow(self) -> bool:
