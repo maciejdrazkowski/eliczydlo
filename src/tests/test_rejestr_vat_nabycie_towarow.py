@@ -1293,6 +1293,27 @@ def test_wnt_srodek_z_pelnym_prawem_art90_daje_k44_z_proporcji_100_na_80(cfg_i_b
     assert [w.kwoty for w in zakup] == [{"k_44": Decimal("-920.00")}]
 
 
+def test_import_proporcja_art90_100_zapisuje_zrodlo_przez_usluge(cfg_i_baza):
+    # Import (`uslugi.towary_ue.zapisz_import`) z wyborem `proporcja-art90` i szacunkiem 100 %: prawo pełne z źródłem
+    # `szacunek_ust8`, tak jak przy WNT. Gdyby usługa gubiła źródło, korekta roczna importu by go nie zobaczyła.
+    _cfg, conn = cfg_i_baza
+    wynik = uslugi_towary_ue.zapisz_import(
+        conn,
+        kontekst=kontekst_testowy(),
+        dowod="23PL-SZAC/2026/1",
+        nazwa_dostawcy="Shenzhen Parts Ltd",
+        data_dopuszczenia="2026-09-05",
+        kwota="7400",
+        stawka_vat="23",
+        odliczenie="proporcja-art90",
+        proporcja_szacunkowa="1",
+    )
+
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia, podstawa_proporcji FROM rejestr_vat_nabycie_towarow WHERE id = ?", (wynik.id,)
+    ).fetchone() == ("pelne", "szacunek_ust8")
+
+
 def test_wnt_proporcja_art90_100_zapisuje_zrodlo_przez_usluge(cfg_i_baza):
     # Droga publiczna WNT (`uslugi.towary_ue.zapisz_wnt`) z wyborem `proporcja-art90` bez obrotów: szacunek 100 % (art. 90 ust. 8)
     # daje prawo pełne i źródło `szacunek_ust8`. Korekta roczna czyta źródło z wiersza, więc gubienie go w usłudze zostawiłoby
