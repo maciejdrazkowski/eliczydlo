@@ -12,6 +12,7 @@ import re
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,12 +21,12 @@ import tomlkit
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import styl
-from eliczydlo.gui.okno_glowne import OknoGlowne
+from eliczydlo.gui.okno_glowne import _POL_AKTUALIZACJA_KOPIA, OknoGlowne
 from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu
 from eliczydlo.gui.screens import pulpit as pulpit_modul
 from eliczydlo.gui.screens.historia import EkranHistoria
@@ -501,3 +502,41 @@ def test_skrzynka_bez_sieci_liczy_sie_z_kopii_i_mowi_ze_certyfikat_niesprawdzony
     )
     assert skrzynka._pas_zrodel.isHidden(), skrzynka._pas_zrodel.text()
     assert list(zapadka_okien_bledu) == []
+
+
+def _komunikaty_kopii_przed_aktualizacja(okno: OknoGlowne, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Atrapa `QMessageBox.information`: zwraca treści komunikatów, a wynik kopii idzie do okna jak z wątku."""
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda _rodzic, _tytul, tekst, *_a, **_k: komunikaty.append(tekst)
+    )
+    monkeypatch.setattr(okno.kontekst_powloki, "przyjmij", lambda _id: True)
+    okno._wynik_gotowy(_POL_AKTUALIZACJA_KOPIA, SimpleNamespace(nazwa_pliku="kopia.db", sha256="ab12"))
+    return komunikaty
+
+
+def test_kopia_przed_aktualizacja_w_oknie_zdalnym_kaze_najpierw_wdrozyc_serwer(serwer, monkeypatch):
+    """Po kopii przed aktualizacją okno zdalne mówi, że najpierw trzeba wdrożyć nową wersję na serwerze,
+    a nowe okno zainstalować obok starego. Okno lokalne tego zdania nie ma."""
+    watek = serwer.uruchom()
+    okno = serwer.okno(watek)
+    _czekaj_na_dane_startowe(serwer, okno)
+
+    komunikaty = _komunikaty_kopii_przed_aktualizacja(okno, monkeypatch)
+
+    assert len(komunikaty) == 1
+    assert "serwer" in komunikaty[0]
+    assert "Najpierw wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego" in komunikaty[0]
+
+
+def test_kopia_przed_aktualizacja_w_oknie_lokalnym_nie_wspomina_serwera(serwer, monkeypatch):
+    watek = serwer.uruchom()
+    okno = serwer.okno(watek)
+    _czekaj_na_dane_startowe(serwer, okno)
+    monkeypatch.setattr(okno._watek, "tryb_zdalny", False)
+
+    komunikaty = _komunikaty_kopii_przed_aktualizacja(okno, monkeypatch)
+
+    assert len(komunikaty) == 1
+    assert "serwer" not in komunikaty[0]
+    assert "Możesz uruchomić instalator nowej wersji." in komunikaty[0]
