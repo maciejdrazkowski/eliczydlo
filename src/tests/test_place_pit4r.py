@@ -609,3 +609,30 @@ def test_pit4r_odpowiedz_sprzeczna_z_wplata_odmawia(tmp_path, conn, kontekst):
         )
     assert blad.value.kod == "place.pit4r_terminowosc"
     assert "Odpowiedź dla miesiąca 12 mówi „tak”" in str(blad.value)
+
+
+def test_zaliczka_marzec_wplacona_po_terminie_nie_daje_wynagrodzenia_platnika(conn):
+    """Zaliczki za marzec 2026 razem 10000 zł (1000000 gr), wpłacone 30.04.2026. Termin PIT-4 za marzec to 20.04.2026,
+    więc wpłata jest po terminie i wynagrodzenie płatnika za marzec to 0. W terminie byłoby 10000 × 0,003 = 30 zł,
+    które program potrącał mimo spóźnienia. Sprawdzane na `_wplacono_w_terminie`, bo zbudowanie PIT-4R wymagałoby
+    list płac na 10000 zł podatku; wynagrodzenie w PIT-4R bierze się z tej samej decyzji."""
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        data_wplaty=date(2026, 4, 30),
+        okres="2026-03",
+        kwota=Decimal("10000"),
+    )
+    podatek = [0] * 12
+    podatek[2] = 1_000_000
+    w_terminie = uslugi_place._wplacono_w_terminie(
+        conn,
+        2026,
+        podatek,
+        {},
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        termin_funkcja=terminarz_model.termin_pit4,
+        nazwa="PIT-4",
+        kod="place.pit4r_terminowosc",
+    )
+    assert w_terminie[2] is False
