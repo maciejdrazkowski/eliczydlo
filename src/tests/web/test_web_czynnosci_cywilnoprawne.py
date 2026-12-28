@@ -213,3 +213,39 @@ def test_zapis_z_data_z_przyszlosci_odmawia_bez_wiersza(klient, csrf_sesji, baza
 
     assert "jest po dniu dzisiejszym" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == 0
+
+
+def _zaplacone(klient, csrf: str, *, czynnosc_id: str, data: str):
+    return klient.post(
+        "/czynnosci-cywilnoprawne/zaplacone",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "czynnosc_id": czynnosc_id,
+            "data": data,
+        },
+    )
+
+
+@pokrywa_mutacje("oznacz_zaplacone_czynnosc_cywilnoprawna")
+def test_zaplacenie_czynnosci_zapisuje_dzien_zaplaty_i_wpis_w_dzienniku(klient, csrf_sesji, baza_ksiegowa):
+    _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+    numer = liczba(baza_ksiegowa, "SELECT id FROM czynnosc_cywilnoprawna")
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'czynnosc_cywilnoprawna.zaplacono'")
+
+    odp = _zaplacone(klient, csrf_sesji, czynnosc_id=str(numer), data="2027-03-20")
+
+    assert odp.status_code == 200
+    assert "Zapisano zapłatę PCC 20.03.2027" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna WHERE zaplacono = '2027-03-20'") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'czynnosc_cywilnoprawna.zaplacono'") == przed + 1
+
+
+def test_zaplacenie_przed_czynnoscia_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+    numer = liczba(baza_ksiegowa, "SELECT id FROM czynnosc_cywilnoprawna")
+
+    odp = _zaplacone(klient, csrf_sesji, czynnosc_id=str(numer), data="2026-01-01")
+
+    assert "jest przed czynnością" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna WHERE zaplacono IS NOT NULL") == 0
