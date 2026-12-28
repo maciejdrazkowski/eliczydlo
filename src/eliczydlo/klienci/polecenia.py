@@ -233,6 +233,7 @@ from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat.model import PodstawaCzesciowego, PrawoDoOdliczenia
 from eliczydlo.uslugi import backup as uslugi_backup
 from eliczydlo.uslugi import bank as uslugi_bank
+from eliczydlo.uslugi import bank_miesiac as uslugi_bank_miesiac
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
@@ -6984,6 +6985,29 @@ def pobierz_nierozliczone_pozycje_wyciagu(
     `bank.dopasowanie.pozycje_nierozliczone`, tego samego SELECT-a, z
     którego korzysta `dopasuj_wszystkie`, ale bez zapisu."""
     return uslugi_bank.nierozliczone_pozycje(conn, okres)
+
+
+def pobierz_przelewy_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> uslugi_bank_miesiac.MiesiacBanku:
+    """Czysty odczyt: wszystkie przelewy wyciągu za `okres` (RRRR-MM) z ich stanem. Okno, strona i
+    `bank pozycje` czytają tę samą listę (`uslugi.bank_miesiac.pozycje_miesiaca`)."""
+    return uslugi_bank_miesiac.pozycje_miesiaca(cfg, conn, okres)
+
+
+def pobierz_kandydatow_przelewu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst, szukaj: str = ""
+) -> tuple[uslugi_bank_miesiac.KandydatPrzelewu, ...]:
+    """Czysty odczyt: faktury, do których da się przypisać przelew (`bank kandydaci`)."""
+    return uslugi_bank_miesiac.kandydaci_pozycji(cfg, conn, pozycja_id, szukaj=szukaj)
+
+
+def cofnij_przelew(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> str:
+    """Cofa jedną czynność na przelewie (`bank cofnij`): rozdział, przypisanie, decyzję o propozycji albo brak
+    dopasowania. Zwraca tekst dla człowieka."""
+    return uslugi_bank_miesiac.cofnij_pozycje(cfg, conn, pozycja_id, kontekst=kontekst)
 
 
 def pobierz_zaplaty_bez_daty_zlecenia(

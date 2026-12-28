@@ -11939,6 +11939,66 @@ def _polecenie_bank_cofnij_brak(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_pozycje(args: argparse.Namespace) -> int:
+    """`bank pozycje --okres` — czysty odczyt listy przelewów miesiąca (ta sama, co okno i strona)."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    miesiac = klienci_polecenia.pobierz_przelewy_miesiaca(
+        cfg, conn, args.okres, kontekst=_kontekst(cfg, "bank pozycje")
+    )
+    conn.close()
+    print(f"Przelewy za {miesiac.okres}: " + ", ".join(f"{n} {nazwa}" for nazwa, n in miesiac.liczniki))
+    if miesiac.wczytano_do is not None:
+        print(f"Wczytano wyciągi do {miesiac.wczytano_do}.")
+    for w in miesiac.wiersze:
+        print(f"pozycja #{w.pozycja_id} {w.data} {w.kwota_tekst} — {w.kontrahent or w.opis}")
+        print(f"  {w.stan_tekst}")
+        if w.czynnosci:
+            print(f"  czynności: {', '.join(w.czynnosci)}")
+    return 0
+
+
+def _polecenie_bank_kandydaci(args: argparse.Namespace) -> int:
+    """`bank kandydaci --pozycja` — faktury, do których można przypisać przelew."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    kandydaci = klienci_polecenia.pobierz_kandydatow_przelewu(
+        cfg, conn, args.pozycja, kontekst=_kontekst(cfg, "bank kandydaci"), szukaj=args.szukaj
+    )
+    conn.close()
+    if not kandydaci:
+        print("Brak faktur, do których pasuje ten przelew.")
+        return 0
+    for k in kandydaci:
+        zgodnosc = "kwota zgodna" if k.zgodna_kwota else "kwota inna"
+        print(f"{k.typ} {k.numer} ({k.kontrahent}, {k.data}) — zostało {k.reszta_tekst}, {zgodnosc}")
+        if k.wymaga_kwoty_waluty:
+            print("  przelew z rachunku w złotych: podaj kwotę w walucie faktury")
+    return 0
+
+
+def _polecenie_bank_cofnij(args: argparse.Namespace) -> int:
+    """`bank cofnij --pozycja` — cofnięcie jednej czynności na przelewie."""
+    from eliczydlo.bledy import BankError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        tekst = klienci_polecenia.cofnij_przelew(
+            cfg, conn, args.pozycja, kontekst=_kontekst(cfg, "bank cofnij")
+        )
+    except BankError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Pozycja {args.pozycja}: {tekst}")
+    conn.close()
+    return 0
+
+
 def _przydzial_z_napisu(napis: str) -> tuple[int, str]:
     """`ID:KWOTA` z `bank rozdziel --faktura`: id faktury sprzedaży i kwota z wpłaty, jako tekst."""
     from eliczydlo.bledy import BankError
@@ -26047,6 +26107,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     bank_cofnij_brak_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu")
 
+    bank_pozycje_parser = bank_sub.add_parser(
+        "pozycje", help="przelewy wyciągu za miesiąc z ich stanem i czynnościami (jedna lista dla okna i strony)"
+    )
+    bank_pozycje_parser.add_argument("--okres", required=True, metavar="RRRR-MM", help="miesiąc wyciągu")
+
+    bank_kandydaci_parser = bank_sub.add_parser(
+        "kandydaci", help="faktury, do których można przypisać przelew; kwoty wybiera człowiek"
+    )
+    bank_kandydaci_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu")
+    bank_kandydaci_parser.add_argument("--szukaj", default="", metavar="FRAZA", help="numer faktury albo nazwa kontrahenta")
+
+    bank_cofnij_parser = bank_sub.add_parser(
+        "cofnij",
+        help="cofnij jedną czynność na przelewie: rozdział, przypisanie, decyzję o propozycji albo brak dopasowania",
+    )
+    bank_cofnij_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu")
+
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
     bank_rozrachunki_parser = bank_sub.add_parser(
@@ -30475,6 +30552,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_rozstrzygnij(args)
         if args.bank_polecenie == "cofnij-brak":
             return _polecenie_bank_cofnij_brak(args)
+        if args.bank_polecenie == "pozycje":
+            return _polecenie_bank_pozycje(args)
+        if args.bank_polecenie == "kandydaci":
+            return _polecenie_bank_kandydaci(args)
+        if args.bank_polecenie == "cofnij":
+            return _polecenie_bank_cofnij(args)
         if args.bank_polecenie == "rozdziel":
             return _polecenie_bank_rozdziel(args)
         if args.bank_polecenie == "cofnij-przypisanie":

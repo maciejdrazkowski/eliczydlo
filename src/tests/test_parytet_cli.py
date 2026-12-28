@@ -926,6 +926,11 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "ustaw_date_zlecenia"),
         # `bank bez-daty-zlecenia`: lista z tego samego adaptera co okno i strona, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "pobierz_zaplaty_bez_daty_zlecenia"),
+        # `bank pozycje` i `bank kandydaci`: CLI woła adaptery odczytu wprost; odczyt idzie jedną usługą `bank_miesiac`.
+        (_MODUL_ADAPTERA, "pobierz_przelewy_miesiaca"),
+        (_MODUL_ADAPTERA, "pobierz_kandydatow_przelewu"),
+        # `bank cofnij`: CLI woła adapter wprost; cofnięcie idzie jedną usługą `bank_miesiac` i zwraca tekst.
+        (_MODUL_ADAPTERA, "cofnij_przelew"),
         # `bank mpp` i `bank bez-znacznika-mpp`: znacznik MPP zapłaty za fakturę zakupu, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_znacznik_mpp"),
         (_MODUL_ADAPTERA, "pobierz_zaplaty_bez_znacznika_mpp"),
