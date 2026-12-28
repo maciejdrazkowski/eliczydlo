@@ -1900,7 +1900,7 @@ def potwierdz_ciaglosc_zgloszenia_iwa(
     dzis = dzisiaj if dzisiaj is not None else date.today()
     if rok >= dzis.year:
         raise NieprawidloweDaneError(
-            f"Rok {rok} się jeszcze nie skończył (dziś {dzis:%d.%m.%Y}). Ciągłość potwierdza się za zakończony rok.",
+            f"Rok {rok} się jeszcze nie skończył (dziś {dzis:%d.%m.%Y}). Ciągłość potwierdza się po 31.12.{rok}, czyli po zakończeniu roku.",
             kod="place.iwa",
         )
     with operacja(conn, kontekst), transakcja(conn):
@@ -4255,7 +4255,7 @@ def zakoncz_znacznik_fep(
             f"Do dnia {do_dnia.isoformat()} wypada przed dniem początku znacznika ({znacznik.od_dnia.isoformat()}).",
             kod="place.fep",
         )
-    naleznosci = _naleznosci_fep_po_zakonczeniu(conn, umowa, do_dnia)
+    naleznosci = _naleznosci_fep_po_zakonczeniu(conn, umowa.ubezpieczony_id, do_dnia)
     with operacja(conn, kontekst), transakcja(conn):
         place_fep.zakoncz(conn, ubezpieczony_id=umowa.ubezpieczony_id, do_dnia=do_dnia)
         dziennik.zapisz(
@@ -4277,30 +4277,47 @@ def zakoncz_znacznik_fep(
 
 
 def _naleznosci_fep_po_zakonczeniu(
-    conn: sqlite3.Connection, umowa: UmowaPlacowa, do_dnia: date
+    conn: sqlite3.Connection, ubezpieczony_id: int, do_dnia: date
 ) -> list[tuple[str, str, bool]]:
     """Zatwierdzone należności osoby ze składką FEP, które zostają po zakończeniu znacznika `do_dnia`: (miesiąc
     należności, miesiąc wypłaty, czy to miesiąc `do_dnia`). Składka za miesiąc po `do_dnia` jest nadpłacona. Miesiąc
-    `do_dnia` wchodzi tylko wtedy, gdy umowa trwa w nim dalej, bo wtedy jego składka była objęta FEP tylko częściowo."""
+    `do_dnia` wchodzi tylko wtedy, gdy którakolwiek umowa o pracę tej osoby trwa w nim po `do_dnia`, bo wtedy jego składka
+    była objęta FEP tylko częściowo. Liczy się każda umowa osoby, nie tylko ta z zakończenia."""
     do_miesiac = do_dnia.strftime("%Y-%m")
     _, koniec_miesiaca = kartoteka.granice_miesiaca(do_miesiac)
-    koniec_umowy = koniec_miesiaca if umowa.obowiazuje_do is None else min(koniec_miesiaca, umowa.obowiazuje_do)
+    trwa_po_dniu = do_dnia < koniec_miesiaca and _umowa_o_prace_trwa_po(
+        conn, ubezpieczony_id, do_dnia, koniec_miesiaca
+    )
     wynik: list[tuple[str, str, bool]] = []
-    for miesiac, wyplata in lista_plac.zatwierdzone_naleznosci_fep_osoby(conn, umowa.ubezpieczony_id):
+    for miesiac, wyplata in lista_plac.zatwierdzone_naleznosci_fep_osoby(conn, ubezpieczony_id):
         if miesiac < do_miesiac:
             continue
         w_miesiacu_zakonczenia = miesiac == do_miesiac
-        if w_miesiacu_zakonczenia and do_dnia >= koniec_umowy:
+        if w_miesiacu_zakonczenia and not trwa_po_dniu:
             continue
         wynik.append((miesiac, wyplata, w_miesiacu_zakonczenia))
     return wynik
+
+
+def _umowa_o_prace_trwa_po(
+    conn: sqlite3.Connection, ubezpieczony_id: int, do_dnia: date, koniec_miesiaca: date
+) -> bool:
+    """Czy osoba ma umowę o pracę, która obowiązuje w dniach po `do_dnia` do końca miesiąca `koniec_miesiaca`."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM umowa_placowa WHERE ubezpieczony_id = ? AND rodzaj = 'umowa_o_prace' "
+            "AND obowiazuje_od <= ? AND (obowiazuje_do IS NULL OR obowiazuje_do > ?) LIMIT 1",
+            (ubezpieczony_id, koniec_miesiaca.isoformat(), do_dnia.isoformat()),
+        ).fetchone()
+        is not None
+    )
 
 
 def _uwaga_fep_po_zakonczeniu(miesiac: str, wyplata: str, w_miesiacu_zakonczenia: bool, *, do_dnia: date) -> str:
     """Tekst uwagi dla jednej należności. Podaje miesiąc wypłaty, bo za niego koryguje się DRA w ePłatniku."""
     if w_miesiacu_zakonczenia:
         return (
-            f"Składkę FEP za {miesiac} trzeba sprawdzić: znacznik kończy się {do_dnia:%d.%m.%Y}, w połowie miesiąca, "
+            f"Składkę FEP za {miesiac} trzeba sprawdzić: znacznik kończy się {do_dnia:%d.%m.%Y}, przed końcem miesiąca, "
             f"a lista za {miesiac} (wypłata w {wyplata}) ma składkę FEP. Jeśli jest za duża, skoryguj DRA za {wyplata} "
             "w ePłatniku."
         )

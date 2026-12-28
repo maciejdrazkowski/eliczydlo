@@ -163,7 +163,7 @@
   {% endif %}
   <details class="sekcja">
     <summary>Potwierdź ciągłość zgłoszenia do ZUS-IWA</summary>
-    <p class="przytlumiony">Płatnik z co najmniej 10 ubezpieczonymi do wypadkowego przekazuje ZUS-IWA, jeśli był zgłoszony w ZUS nieprzerwanie 1 stycznia do 31 grudnia i przez co najmniej 1 dzień w styczniu (art. 31 ust. 7). Program tego nie sprawdza: bez potwierdzenia termin zostaje w skrzynce z zaleceniem „sprawdź”.</p>
+    <p class="przytlumiony">Płatnik z co najmniej 10 ubezpieczonymi do wypadkowego przekazuje ZUS-IWA, jeśli był zgłoszony w ZUS nieprzerwanie 1 stycznia do 31 grudnia i przez co najmniej 1 dzień w styczniu (art. 31 ust. 7). Potwierdza się rok już zakończony, czyli po 31 grudnia tego roku. Program tego nie sprawdza: bez potwierdzenia termin zostaje w skrzynce z zaleceniem „sprawdź”.</p>
     {% call formularz("/kartoteka-placowa/iwa-ciaglosc", "wynik-iwa", token_iwa, "Potwierdź") %}
       {{ pole("rok", "Rok", podpowiedz="RRRR, np. 2027") }}
     {% endcall %}

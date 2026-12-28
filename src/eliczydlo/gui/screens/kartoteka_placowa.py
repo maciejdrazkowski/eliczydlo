@@ -1632,8 +1632,8 @@ class EkranKartotekaPlacowa(QWidget):
         rok, ok = QInputDialog.getText(
             self,
             "Potwierdź ciągłość ZUS-IWA",
-            "Rok, za który płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia "
-            "i przez co najmniej 1 dzień w styczniu następnego roku (RRRR):",
+            "Rok zakończony (RRRR), za który płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia "
+            "i przez co najmniej 1 dzień w styczniu następnego roku. Potwierdzenie przyjmuje się dopiero po 31 grudnia tego roku:",
         )
         if not ok:
             return

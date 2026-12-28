@@ -1223,7 +1223,7 @@ def potwierdz_iwa_strona(
             kontekst=kon.kontekst("strona: potwierdzenie ciągłości ZUS-IWA"),
             rok_tekst=rok,
         )
-        return f"Potwierdzono ciągłość zgłoszenia w ZUS za {rok.strip()} r."
+        return f"Potwierdzono ciągłość zgłoszenia w ZUS za {rok.strip()} r. Rok był już zakończony."
 
     return uruchom(
         request,
