@@ -4510,7 +4510,7 @@ def _saldo_konta_grosze(conn: sqlite3.Connection, konto: str) -> int:
 def test_domkniecie_po_cofnieciu_uzywa_tej_samej_wplaty(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Uwaga 22 recenzji W53. Faktura sprzedaży brutto 1230,00 zł (netto 1000,00, VAT 230,00) i wpłata z wyciągu 1230,00 zł.
+    """Faktura sprzedaży brutto 1230,00 zł (netto 1000,00, VAT 230,00) i wpłata z wyciągu 1230,00 zł.
     Pierwsze domknięcie: dekret wpłaty na 1230,00 zł i rozliczenie. `ksiegi rozrachunki cofnij` zdejmuje tylko powiązanie,
     zapisy zostają. Drugie domknięcie ma użyć tego samego zapisu: saldo konta 130 zostaje 1230,00 zł co do grosza,
     a liczba dekretów się nie zmienia. Bez poprawki drugie domknięcie księguje wpłatę drugi raz: saldo 2460,00 zł,
@@ -4541,7 +4541,7 @@ def test_domkniecie_po_cofnieciu_uzywa_tej_samej_wplaty(
 def test_rozdzielona_wplata_domyka_kazda_fakture_osobno(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Uwaga 4 recenzji W53. Wpłata 1230,00 zł z wyciągu rozdzielona na dwie faktury sprzedaży: FV/2027/1 brutto
+    """Wpłata 1230,00 zł z wyciągu rozdzielona na dwie faktury sprzedaży: FV/2027/1 brutto
     1000,00 zł (przydział 100000 gr) i FV/2027/2 brutto 230,00 zł (przydział 23000 gr). Pozycja ma FK NULL.
     Bez poprawki domknięcie nie widzi pozycji: 0 domkniętych, bez dekretów wpłat, dekrety to same dwie faktury.
     Po poprawce: dwa domknięcia, po jednym rozliczeniu na fakturę, cztery dekrety (dwie faktury i dwie wpłaty).
@@ -4588,7 +4588,7 @@ def test_rozdzielona_wplata_domyka_kazda_fakture_osobno(
 def test_cofniecie_przypisania_odmawia_przy_czynnym_dekrecie_do_storna(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Uwaga 2 recenzji W53. Wpłata 1230,00 zł zdjęła dług faktury dekretem na konto 130. Po cofnięciu rozliczenia
+    """Wpłata 1230,00 zł zdjęła dług faktury dekretem na konto 130. Po cofnięciu rozliczenia
     dekret nadal jest czynny, więc cofnięcie przypisania odmawia i nic nie zmienia. Po stornie dekretu cofnięcie przechodzi,
     a ponowne przypisanie i domknięcie księgują wpłatę raz: saldo konta 130 równa się kwocie wyciągu.
     Bez poprawki cofnięcie przechodziło przy czynnym dekrecie, a ponowne domknięcie księgowało drugi raz: saldo 2460,00 zł.
@@ -4635,7 +4635,7 @@ def test_cofniecie_przypisania_odmawia_przy_czynnym_dekrecie_do_storna(
 def test_domkniecie_pomija_pozycje_z_czynnym_dekretem_innej_faktury(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Uwaga 2 recenzji W53. Dekret wpłaty zdjął dług faktury A, a pozycja została wskazana na fakturę B bez
+    """Dekret wpłaty zdjął dług faktury A, a pozycja została wskazana na fakturę B bez
     cofnięcia dekretu (stan sprzed poprawki). Domknięcie nie księguje drugiego dekretu pod B: pomija pozycję z
     poleceniem storna dekretu A. Dług B i saldo konta 130 zostają bez zmian.
     """
@@ -4665,7 +4665,7 @@ def test_domkniecie_pomija_pozycje_z_czynnym_dekretem_innej_faktury(
 def test_reczne_rozliczenie_wplaty_rozdzielonej_ksieguje_tylko_reszte(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Uwaga 3 recenzji W53. Wpłata 1230,00 zł rozdzielona na fakturę 1230,00 zł (przydział 123000 gr). Ręcznie
+    """Wpłata 1230,00 zł rozdzielona na fakturę 1230,00 zł (przydział 123000 gr). Ręcznie
     rozliczono 123,00 zł tej wpłaty na rozrachunku faktury (`ksiegi rozrachunki rozlicz` z `wyciag_pozycja_id`). Domknięcie
     księguje tylko resztę przydziału: 1107,00 zł. Saldo konta 130 to 123,00 zł ręcznie plus 1107,00 zł z domknięcia,
     czyli 1230,00 zł co do grosza. Bez poprawki domknięcie księgowało 1230,00 zł drugi raz: saldo 1353,00 zł.
@@ -4785,7 +4785,7 @@ def test_przydzial_zmieniony_po_zaksiegowaniu_odmawia_bez_nowego_dekretu(
 def test_zaliczka_odmawia_pozycji_przypisanej_do_faktury(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Uwaga 11 recenzji W53. Wpłata 1230,00 zł przypisana do faktury sprzedaży nie może być jednocześnie ruchem
+    """Wpłata 1230,00 zł przypisana do faktury sprzedaży nie może być jednocześnie ruchem
     zaliczki: oba księgowania zabrałyby ją naraz. Zapis zaliczki odmawia przed dekretem, więc nie powstaje ani dekret,
     ani ruch zaliczki. Bez poprawki odmowa pada dopiero przy szukaniu korzenia zaliczki, innym kodem.
     """
@@ -4808,7 +4808,7 @@ def test_zaliczka_odmawia_pozycji_przypisanej_do_faktury(
 def test_powiazanie_domkniecia_pamieta_kwote_rozliczona_nie_dekretu(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Uwaga 13 recenzji W53. Rozrachunek faktury 1230,00 zł zdjęto wcześniej ręcznie 500,00 zł (rozliczenie bez
+    """Rozrachunek faktury 1230,00 zł zdjęto wcześniej ręcznie 500,00 zł (rozliczenie bez
     `wyciag_pozycja_id`), więc wpłata 1230,00 zł z wyciągu zdejmuje z niego tylko 730,00 zł. Powiązanie w
     `wyciag_pozycja_dekret_wplaty` ma kwotę rozliczoną 730,00 zł, a nie kwotę dekretu 1230,00 zł. Bez poprawki
     powiązanie zapisuje 1230,00 zł, czyli kwotę, której rozrachunek już nie ma do zdjęcia.
@@ -4858,7 +4858,7 @@ def test_powiazanie_domkniecia_pamieta_kwote_rozliczona_nie_dekretu(
 def test_rozliczenie_pozniejszej_pozycji_nie_zamyka_faktury_na_dzien_kontrolny(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Uwaga 12 recenzji W53. Faktura walutowa 1230,00 (zapis w złotych 1230,00 zł). Dwie wpłaty z rachunku w złotych:
+    """Faktura walutowa 1230,00 (zapis w złotych 1230,00 zł). Dwie wpłaty z rachunku w złotych:
     1 marca 500,00 zł i 20 marca 730,00 zł, każda zdjęta w księgach własną pozycją. Na dzień 5 marca zostaje
     należność z uwagą (1230,00 zł), bo wpłata z 20 marca jeszcze nie istnieje. Bez poprawki rozliczenie z 20 marca
     domykało rozrachunek także na 5 marca, więc faktura wyglądała na opłaconą (reszta None).

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -43,6 +44,19 @@ def conn(tmp_path):
     polaczenie.close()
 
 
+def _xml_zakupu(conn, nr: str) -> str:
+    """Fikcyjny plik FA(3) zakupu obok bazy testowej. P_18A = 2 (zwykły przelew): zapłata nie pyta o MPP."""
+    katalog = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+    sciezka = katalog / f"{nr}.xml"
+    sciezka.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">'
+        "<Fa><Adnotacje><P_18A>2</P_18A></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
 def _faktura_zakupu(conn, *, nr: str, brutto: str, waluta: str = "PLN") -> int:
     kursor = conn.execute(
         """
@@ -51,9 +65,9 @@ def _faktura_zakupu(conn, *, nr: str, brutto: str, waluta: str = "PLN") -> int:
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
         ) VALUES (?, ?, ?, 'Dostawca Testowy', '1122003017', '2026-09-01', '2026-09-01',
-                  '2026-09-01', '2026-09-01', ?, '0', ?, ?, 'x.xml')
+                  '2026-09-01', '2026-09-01', ?, '0', ?, ?, ?)
         """,
-        (nr, f"FZ/{nr}", NIP_DOSTAWCY, brutto, brutto, waluta),
+        (nr, f"FZ/{nr}", NIP_DOSTAWCY, brutto, brutto, waluta, _xml_zakupu(conn, nr)),
     )
     conn.commit()
     return int(kursor.lastrowid or 0)
