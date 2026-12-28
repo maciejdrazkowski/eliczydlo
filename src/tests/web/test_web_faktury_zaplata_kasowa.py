@@ -67,6 +67,7 @@ def test_zaplata_sprzedazy_kasowej_zapisuje_wiersz_i_dziennik(klient, csrf_sesji
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN_SPRZEDAZ,
+            "rok": "2027",
             "data_zaplaty": "2027-05-10",
             "kwota": "4000,00",
         },
@@ -97,6 +98,7 @@ def test_formularz_zaplaty_kasowej_jest_na_karcie_faktury_a_nie_na_liscie(klient
     karta = klient.get(f"/faktury-sprzedaz/{faktura_id}?rok=2027")
     assert karta.status_code == 200, karta.text
     assert f'action="/faktury-sprzedaz/{faktura_id}/zaplata-kasowa"' in karta.text
+    assert 'name="rok" value="2027"' in karta.text
     assert 'name="faktura_id"' not in karta.text
 
     lista = klient.get("/faktury-sprzedaz?rok=2027")
@@ -115,6 +117,7 @@ def test_zaplata_faktury_spoza_metody_kasowej_wraca_400_i_nic_nie_zapisuje(klien
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN_SPRZEDAZ_ODMOWA,
+            "rok": "2027",
             "data_zaplaty": "2027-05-10",
             "kwota": "4000,00",
         },
@@ -200,6 +203,7 @@ def _zapisz_zaplate_sprzedazy(klient, csrf_sesji, faktura_id: int, kwota: str) -
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN_SPRZEDAZ,
+            "rok": "2027",
             "data_zaplaty": "2027-05-10",
             "kwota": kwota,
         },
