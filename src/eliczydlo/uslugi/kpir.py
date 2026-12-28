@@ -2119,13 +2119,9 @@ def _pierwszy_dzien(miesiac: str) -> date:
 def _wymagaj_nie_przyszlego_odpisu(miesiac: str) -> None:
     """Odpis księguje się za miesiąc miniony albo bieżący. Odpis za przyszły miesiąc wchodzi do KPiR przed
     czasem, a zbycie składnika przed tym miesiącem odmawia go potem na zawsze (art. 22h ust. 1 pkt 1)."""
-    biezacy = zegar.teraz().strftime("%Y-%m")
-    if miesiac > biezacy:
-        raise KpirError(
-            f"Odpis za {miesiac} to miesiąc przyszły (bieżący: {biezacy}). Odpis księguje się za miesiąc "
-            "miniony albo bieżący.",
-            kod="kpir.odpis_przyszly_miesiac",
-        )
+    zdanie = kpir_srodki_trwale.komunikat_odpisu_przyszlego_miesiaca(miesiac, zegar.teraz().strftime("%Y-%m"))
+    if zdanie is not None:
+        raise KpirError(zdanie, kod="kpir.odpis_przyszly_miesiac")
 
 
 def stornuj_odpis_i_eksportuj(

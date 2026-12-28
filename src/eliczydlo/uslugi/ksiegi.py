@@ -1444,6 +1444,9 @@ def zaksieguj_odpis_amortyzacyjny(
     Dane samochodu (napęd, emisja CO2) muszą być wpisane PRZED odpisem: brak danych odmawia,
     zanim cokolwiek zapisze się w księgach. Gdy nkup z limitu wychodzi większy od zera, wynik niesie ostrzeżenie
     o ręcznych nkup bez numeru dekretu w tym okresie, bo to mogą być te same pieniądze dopisane drugi raz."""
+    zdanie = kpir_srodki_trwale.komunikat_odpisu_przyszlego_miesiaca(miesiac, _dzis().strftime("%Y-%m"))
+    if zdanie is not None:
+        raise KsiegiError(zdanie, kod="ksiegi.odpis_przyszly_miesiac")
     with operacja(conn, kontekst), transakcja(conn):
         samochod = _samochod_do_limitu(conn, srodek_trwaly_id, miesiac)
         klucz: str | None = None
