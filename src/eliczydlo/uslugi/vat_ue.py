@@ -72,7 +72,10 @@ class WpisInformacji:
     rodzaj: str
     sciezka_xml: str
     sha256: str
+    #: Złożona i nieodrzucona: ona jest stanem BYŁO.
     zlozono: bool
+    #: Złożona, ale urząd ją odrzucił. Nie wchodzi do BYŁO, więc `zlozono` jest wtedy False.
+    odrzucone: bool = False
 
 
 @dataclass(frozen=True)
@@ -474,16 +477,24 @@ def odnotuj_korekte_call_off(
 
 
 def stan(conn: sqlite3.Connection, okres: str) -> tuple[WpisInformacji, ...]:
-    """Wygenerowane informacje za okres, od najstarszej. Czyta bez zmian."""
+    """Wygenerowane informacje za okres, od najstarszej. Czyta bez zmian. Status złożenia decyduje o `zlozono` i
+    `odrzucone` tak samo jak w `_ostatnia_zlozona`: odrzucone złożenie nie jest złożeniem."""
     sprawdz_okres(okres)
     wiersze = conn.execute(
-        "SELECT id, okres, rodzaj, sciezka_xml, sha256, zlozenie_id FROM vat_ue_informacja "
-        "WHERE okres = ? ORDER BY id",
+        "SELECT i.id, i.okres, i.rodzaj, i.sciezka_xml, i.sha256, z.status "
+        "FROM vat_ue_informacja AS i LEFT JOIN zlozenie AS z ON z.id = i.zlozenie_id "
+        "WHERE i.okres = ? ORDER BY i.id",
         (okres,),
     ).fetchall()
     return tuple(
         WpisInformacji(
-            id=w[0], okres=w[1], rodzaj=w[2], sciezka_xml=w[3], sha256=w[4], zlozono=w[5] is not None
+            id=w[0],
+            okres=w[1],
+            rodzaj=w[2],
+            sciezka_xml=w[3],
+            sha256=w[4],
+            zlozono=w[5] is not None and w[5] != "odrzucone",
+            odrzucone=w[5] == "odrzucone",
         )
         for w in wiersze
     )
