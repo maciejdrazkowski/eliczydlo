@@ -27,7 +27,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 from tests.test_jpk_v7m import _zapisz_config
 
 NIP_SPRZEDAWCY = "1122003017"
@@ -462,6 +462,9 @@ def test_wystawienie_z_potwierdzeniem_zapisuje_przesuniety_numer_w_dzienniku(cfg
     w dzienniku `faktura_potwierdzenie_prog_oss` z numerem FV/2027/1 i Skrzynka pokazuje pozycję `oss-korekta:FV/2027/1`.
     Przed poprawką `dane_po` nie ma listy numerów, więc `przesuniete_z_dziennika` zwraca pustą krotkę."""
     cfg, conn = cfg_i_baza
+    # `wystaw` odmawia bez domyślnego rachunku własnego i bez profilu VAT (metoda kasowa), więc oba zasiewam.
+    wstaw_rachunek_wlasny_domyslny(conn)
+    oznacz_profil_vat(conn)
     _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
               stawka_panstwa=None, zrodlo=None)
 
@@ -504,8 +507,12 @@ def test_korekta_ze_stawka_krajowa_nie_zdejmuje_pozycji_z_listy(cfg_i_baza, zega
         conn, operacja="faktura_potwierdzenie_prog_oss", encja="faktura_sprzedazy", dane_po={"numery": ["FV/2027/1"]}
     )
     conn.commit()
+    # Korekta ze stawką krajową 23 %, nabywca z Polski: wiersz po (30 000 zł) i przed (40 000 zł) jak w FA(3) StanPrzed.
+    po = _pozycja("23", oss=None)
+    przed = replace(po, cena_netto=Decimal("40000"), stan_przed=True)
     korekta = replace(
-        _dane(pozycje=(_pozycja("23", oss=None),), nabywca_kod="PL", data=date(2027, 4, 2), cena=Decimal("30000")),
+        _dane(pozycje=(po,), nabywca_kod="PL", data=date(2027, 4, 2), cena=Decimal("30000")),
+        pozycje=(replace(po, cena_netto=Decimal("30000")), przed),
         korekta=DaneKorekty(
             przyczyna="Obniżenie ceny", typ=1, data_wystawienia_korygowanej=date(2027, 3, 31),
             numer_korygowanej="FV/2027/1", nr_ksef_korygowanej="KSEF-2027-1",
@@ -1593,7 +1600,10 @@ def test_sprzedaz_po_wpisie_na_swoj_dzien_jest_krajowa(cfg_i_baza, zegar_2027):
     _zapisz_kwote(conn, 2027, "41500.00", date(2027, 3, 31))
     dane = _dane(pozycje=(_pozycja("np I", oss=OssPozycja("wsto")),), nabywca_kod="DE", data=date(2027, 3, 10),
                  cena=Decimal("1000"))
-    assert sprzedaz.sprawdz_sprzedaz(conn, dane) is None
+    # Pusta krotka: dostawa nie przesuwa żadnej faktury. Krajowość wynika z tego, że suma 42 000 zł nie przekracza progu
+    # (`cel_zagraniczny` daje False), więc `przesuniete_faktury` nie dodaje numeru i odmowy progu nie ma.
+    assert sprzedaz.sprawdz_sprzedaz(conn, dane) == ()
+    assert sprzedaz.przesuniete_numery(conn, date(2027, 3, 10), Decimal("1000")) == ()
 
 
 def test_usun_kwote_cofa_wpis_za_dzien(cfg_i_baza, zegar_2027):
