@@ -416,9 +416,10 @@ def test_cli_dostawa_art17_bez_oswiadczenia_to_odmowa(cfg, tmp_path, capsys):
     assert "Traceback" not in wydruk
 
 
-def _wycofaj(cfg, conn, faktura_id, *, data="2026-11-03", powod="błędna kwota netto"):
+def _wycofaj(cfg, conn, faktura_id, *, data="2026-11-03", powod="błędna kwota netto", potwierdzam_inny_rok=False):
     return uslugi_rejestr_vat.wycofaj_dostawe_art17(
-        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, data_storna=data, powod=powod
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, data_storna=data, powod=powod,
+        potwierdzam_inny_rok=potwierdzam_inny_rok,
     )
 
 
@@ -579,11 +580,87 @@ def test_wycofanie_przepisuje_eksport_zakupu_za_rok_dostawy_i_storna(cfg, conn):
     assert "DE-0001" in (katalog / "rejestr-vat-zakup-2026.csv").read_text(encoding="utf-8")
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 2), wartosc=Decimal("0"))
 
-    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2027-01-04")
+    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2027-01-04", potwierdzam_inny_rok=True)
 
     assert "storno kosztu w KPiR w 2027-01" in komunikat
     assert "DE-0001" not in (katalog / "rejestr-vat-zakup-2026.csv").read_text(encoding="utf-8")
     assert "DE-0001" not in (katalog / "rejestr-vat-zakup-2027.csv").read_text(encoding="utf-8")
+
+
+def _pozycja_wyciagu_bez_faktury(conn, *, kwota: str = "-12300.00", data: str = "2026-10-20") -> int:
+    cur = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji, pewnosc_dopasowania) VALUES ('PL61109010140000071219812874', ?, ?, "
+        "'Zapłata rozdzielona', 'wyciag.mt940', 'mt940', 'hash-zaplata-rozdzielona', NULL)",
+        (data, kwota),
+    )
+    return cur.lastrowid
+
+
+def test_wycofanie_dostawy_z_zaplata_rozdzielona_na_faktury_odmawia_bez_zapisu(cfg, conn):
+    """Zapłata 12 300,00 zł rozdzielona przydziałem na dostawę (`wyciag_pozycja_przypisanie_zakup`), a `faktura_zakupu_id`
+    na pozycji pusty. Wycofanie widziało tylko tę kolumnę, więc przechodziło i przydział zostawał przy wycofanej fakturze.
+    Teraz odmowa z numerem pozycji i drogą `bank cofnij-rozdzial-zakupu`, a faktura zostaje nietknięta."""
+    wynik = _dodaj(cfg, conn)
+    pozycja = _pozycja_wyciagu_bez_faktury(conn)
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze) VALUES (?, ?, ?)",
+        (pozycja, wynik.faktura_zakupu_id, 1230000),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="bank cofnij-rozdzial-zakupu") as blad:
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert str(pozycja) in str(blad.value)
+    assert conn.execute(
+        "SELECT anulowany_powod FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] == 1
+
+
+def test_wycofanie_w_innym_miesiacu_tego_samego_roku_mowi_o_miesiacu_zakupu(cfg, conn):
+    """Dostawa zaksięgowana w październiku 2026 (otwartym), wycofanie 3.11.2026. Storno idzie w listopad, więc komunikat
+    mówi, że omyłka idzie w miesiącu zakupu (art. 22 ust. 7c), a nie w miesiącu storna."""
+    wynik = _dodaj(cfg, conn)
+
+    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-11-03")
+
+    assert "art. 22 ust. 7c" in komunikat
+    assert "2026-10" in komunikat
+
+
+def test_wycofanie_w_innym_roku_bez_potwierdzenia_odmawia_bez_zapisu(cfg, conn, _zegar_2027):
+    """Dostawa zaksięgowana w grudniu 2026, wycofanie 5.01.2027. Storno wpadłby w inny rok, więc bez potwierdzenia
+    program odmawia i nic nie zapisuje."""
+    wynik = _dodaj(cfg, conn, data_wystawienia="2026-12-05", data_wykonania="2026-12-05", data_zaplaty="2026-12-05")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+
+    with pytest.raises(NieprawidloweDaneError, match="inny rok") as blad:
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2027-01-05")
+    assert "--potwierdzam" not in str(blad.value)
+    assert "potwierdź to świadomie" in str(blad.value)
+
+    assert conn.execute(
+        "SELECT anulowany_powod FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny' AND rok = 2027"
+    ).fetchone()[0] == 0
+
+
+def test_wycofanie_w_innym_roku_z_potwierdzeniem_mowi_o_miesiacu_zakupu(cfg, conn, _zegar_2027):
+    wynik = _dodaj(cfg, conn, data_wystawienia="2026-12-05", data_wykonania="2026-12-05", data_zaplaty="2026-12-05")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+
+    komunikat = uslugi_rejestr_vat.wycofaj_dostawe_art17(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id,
+        data_storna="2027-01-05", powod="błędna kwota netto", potwierdzam_inny_rok=True,
+    )
+
+    assert "art. 22 ust. 7c" in komunikat
+    assert "2026-12" in komunikat
 
 
 def _zaplata_z_wyciagu(conn, faktura_id: int, *, kwota: str = "-12300.00", data: str = "2026-10-20") -> int:
@@ -1155,3 +1232,61 @@ def test_towar_art17_pojazd_50_bez_rodzaju_samochodu_odmawia_bez_wiersza(cfg, co
         samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="bez_limitu"),
     )
     assert wynik.koszt_pln == Decimal("11150.00")
+
+
+def test_wycofanie_dostawy_z_przelewem_na_dwie_faktury_wymienia_druga(cfg, conn):
+    """Jeden przelew rozdzielony na dwie dostawy. Cofnięcie rozdziału zdejmuje przydziały obu faktur, więc odmowa
+    wymienia drugą fakturę i mówi, że przelew trzeba rozdzielić ponownie. Nic nie zostaje zmienione."""
+    pierwsza = _dodaj(cfg, conn)
+    druga = _dodaj(cfg, conn, numer_faktury="DE-0002")
+    pozycja = _pozycja_wyciagu_bez_faktury(conn)
+    for faktura_id, grosze in ((pierwsza.faktura_zakupu_id, 600000), (druga.faktura_zakupu_id, 630000)):
+        conn.execute(
+            "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze) VALUES (?, ?, ?)",
+            (pozycja, faktura_id, grosze),
+        )
+
+    with pytest.raises(NieprawidloweDaneError, match="DE-0002") as blad:
+        _wycofaj(cfg, conn, pierwsza.faktura_zakupu_id)
+
+    assert "bank rozdziel-zakupu" in str(blad.value)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id IN (?, ?)",
+        (pierwsza.faktura_zakupu_id, druga.faktura_zakupu_id),
+    ).fetchone()[0] == 2
+
+
+def test_cli_dostawa_art17_w_innym_roku_bez_flagi_podpowiada_flage(cfg, tmp_path, capsys):
+    """Storno w 2027 r. dostawy z zakupu w 2026 r. odmawia bez `--potwierdzam-inny-rok`, a wydruk mówi, jak to
+    potwierdzić. Z flagą to samo polecenie zapisuje storno."""
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+    oznacz_profil_vat(baza)
+    baza.close()
+    konfig = ["--config", str(tmp_path / "config.toml")]
+    assert main(konfig + [
+        "kpir", "zaksieguj", "zakup-zagraniczny",
+        "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
+        "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
+        "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
+        "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
+    ]) == 0
+    capsys.readouterr()
+    wycofanie = ["rejestr-vat", "dostawa-art17-anuluj", "--id", "1", "--data", "2027-01-05", "--powod", "błędna kwota"]
+
+    kod = main(konfig + wycofanie)
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "inny rok" in wydruk
+    assert "--potwierdzam-inny-rok" in wydruk
+
+    kod = main(konfig + wycofanie + ["--potwierdzam-inny-rok"])
+
+    assert kod == 0, capsys.readouterr().out
