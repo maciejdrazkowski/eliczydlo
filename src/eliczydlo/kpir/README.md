@@ -73,7 +73,10 @@ nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna
   pierwotny mówi, że potrzebna jest korekta zeznania. Korekta zakupu z limitem samochodu (pkt 46, 46a, 47) bierze rodzaj
   limitu z wpisu faktury pierwotnej (`kpir_wpis.samochod_rodzaj`) i stosuje ten sam ułamek na jej miesiąc. Wpis bez
   zapisanego rodzaju to odmowa `kpir.samochod_pierwotnej_nie_zapisany`; z wyborem podanym przy korekcie koszt liczy się na
-  miesiąc pierwotny. Przy podstawie pojazd_86a bez rodzaju obowiązuje ta sama odmowa co przy zakupie (zob. „Koszt zakupu
+  miesiąc pierwotny. Korekta raty leasingu (pkt 47a) przy pierwotnej z rodzajem `leasing` wymaga danych leasingu podanych
+  przy korekcie (`--leasing-wartosc-samochodu`, `--leasing-kategoria`, `--leasing-czesc-objeta-limitem`, bez nich odmowa
+  `kpir.korekta_leasing_bez_danych`); ułamek liczy się na miesiąc pierwotny, a korekta zmniejszająca koszt dostaje go ze znakiem
+  minus. Przy podstawie pojazd_86a bez rodzaju obowiązuje ta sama odmowa co przy zakupie (zob. „Koszt zakupu
   i VAT nieodliczony”). Opis wpisu nie przekracza 256 znaków (`MAKS_OPIS_KPIR`, limit pola K_6); gdy same dopiski się nie mieszczą,
   odmowa kodem `kpir.opis_za_dlugi` przed zapisem. Korekta błędu
   nie daje przychodu z art. 22 ust. 7d. Gdy zamknięte są oba miesiące, odmowa kodem `kpir.korekta_bledu_oba_zamkniete` mówi, że korekty nie da się zapisać, i nie wskazuje żadnego zamkniętego miesiąca.

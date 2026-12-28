@@ -1139,41 +1139,43 @@ def _limit_kosztu_zakupu(
 ) -> tuple[Callable[[Decimal], Decimal] | None, str, Decimal | None]:
     """Ograniczenie kosztu z art. 23 ust. 1 pkt 46, 46a, 47 i 47a ustawy o PIT oraz rodzaj limitu i wartość do
     ubezpieczenia, które trafiają do wpisu KPiR. Korekta nie ma własnego wyboru: bierze limit z faktury pierwotnej
-    i stosuje ten sam ułamek, liczony na miesiąc tej faktury. Kwota ujemna dostaje ułamek tak samo."""
+    i stosuje ten sam ułamek, liczony na miesiąc tej faktury. Kwota ujemna dostaje ułamek tak samo. Przy
+    pierwotnej leasingu dane leasingu podaje korekta, bo KPiR zapisuje tylko rodzaj `leasing`, bez wartości samochodu."""
     if przyczyna_korekty is None:
         return limit_kosztu_zakupu_nowego(
             leasing=leasing, samochod=samochod, podstawa_czesciowego=podstawa_czesciowego, miesiac=miesiac
-        )
-    if leasing is not None:
-        raise NieprawidloweDaneError(
-            "Korekta zakupu, której dotyczy limit leasingu (pkt 47a), nie jest obsługiwana: program nie wylicza "
-            "jej ograniczenia.",
-            kod="kpir.ograniczenie_korekta_nieobslugiwana",
         )
     pierwotna = _samochod_pierwotnej(conn, faktura_zakupu_id)
     rodzaj_pierwotnej = None if pierwotna is None else pierwotna[1]
     if pierwotna is not None and rodzaj_pierwotnej is not None:
         # Pierwotna ma zapisany rodzaj: jedyny limit to jej, więc wybór przy korekcie zostałby drugim.
-        if samochod is not None:
-            raise NieprawidloweDaneError(
-                "Rodzaj samochodu przy korekcie bierze się z faktury pierwotnej, więc nie podaje się go przy "
-                "korekcie.",
-                kod="kpir.samochod_korekta_z_pierwotnej",
-            )
         miesiac_pierwotny, _, wartosc = pierwotna
         rodzaj = rodzaj_pierwotnej
-        if rodzaj == "leasing":
+        if samochod is not None or (leasing is not None and rodzaj != "leasing"):
             raise NieprawidloweDaneError(
-                "Korekta zakupu, którego dotyczy limit leasingu (pkt 47a), nie jest obsługiwana: program nie wylicza "
-                "jej ograniczenia.",
-                kod="kpir.ograniczenie_korekta_nieobslugiwana",
+                "Rodzaj limitu bierze się z faktury pierwotnej, więc przy korekcie nie podaje się innego rodzaju: "
+                "ani `--samochod`, ani danych leasingu, gdy pierwotna nie jest leasingiem.",
+                kod="kpir.samochod_korekta_z_pierwotnej",
             )
+        if rodzaj == "leasing":
+            if leasing is None:
+                raise NieprawidloweDaneError(
+                    "Korekta zakupu, którego dotyczy limit leasingu (pkt 47a), wymaga danych leasingu z tej korekty: "
+                    "wartości samochodu, kategorii a, b albo c i części opłaty objętej limitem. Program nie zgaduje ich "
+                    "z pierwotnej. Podaj je flagami `--leasing-wartosc-samochodu`, `--leasing-kategoria` i "
+                    "`--leasing-czesc-objeta-limitem`.",
+                    kod="kpir.korekta_leasing_bez_danych",
+                )
+            return _ograniczenie_leasingu(leasing, miesiac_pierwotny), rodzaj, None
         if rodzaj == kpir_srodki_trwale.RODZAJ_BEZ_LIMITU:
             return None, rodzaj, None
         samochod_pierwotnej = kpir_srodki_trwale.SamochodZakupu(rodzaj=rodzaj, wartosc_ubezpieczenia=wartosc)
         return _ograniczenie_samochodu(samochod_pierwotnej, miesiac_pierwotny), rodzaj, wartosc
-    # Pierwotnej nie ma w KPiR albo jej rodzaju nie zapisano (wpis sprzed migracji 0473). Wtedy wybór przy korekcie
-    # jest jedynym źródłem limitu, więc program go stosuje na miesiąc pierwotny, gdy ten jest znany.
+    # Pierwotnej nie ma w KPiR albo jej rodzaju nie zapisano (wpis sprzed migracji 0473). Wtedy dane podane przy korekcie
+    # są jedynym źródłem limitu, więc program je stosuje na miesiąc pierwotny, gdy ten jest znany.
+    if leasing is not None:
+        miesiac_ulamka = pierwotna[0] if pierwotna is not None else miesiac
+        return _ograniczenie_leasingu(leasing, miesiac_ulamka), "leasing", None
     if samochod is not None:
         miesiac_ulamka = pierwotna[0] if pierwotna is not None else miesiac
         if samochod.rodzaj == kpir_srodki_trwale.RODZAJ_BEZ_LIMITU:
@@ -1217,9 +1219,18 @@ def _ograniczenie_leasingu(
     if leasing is None:
         return None
     na_dzien = date.fromisoformat(f"{miesiac}-01")
-    return lambda kwota: kpir_srodki_trwale.koszt_leasingu_samochodu(
-        kwota, leasing, na_dzien, kpir_srodki_trwale.KATEGORIE_SAMOCHODU
-    )
+
+    def ograniczenie(kwota: Decimal) -> Decimal:
+        # Korekta zmniejszająca koszt dostaje ten sam ułamek: liczy się z wartości bezwzględnej, a znak wraca.
+        if kwota < 0:
+            return -kpir_srodki_trwale.koszt_leasingu_samochodu(
+                -kwota, leasing, na_dzien, kpir_srodki_trwale.KATEGORIE_SAMOCHODU
+            )
+        return kpir_srodki_trwale.koszt_leasingu_samochodu(
+            kwota, leasing, na_dzien, kpir_srodki_trwale.KATEGORIE_SAMOCHODU
+        )
+
+    return ograniczenie
 
 
 OPIS_KOREKTY_TYLKO_VAT = (
