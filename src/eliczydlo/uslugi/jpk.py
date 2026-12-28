@@ -20,6 +20,7 @@ import re
 import sqlite3
 from decimal import Decimal
 from dataclasses import dataclass, replace
+from collections.abc import Sequence
 from typing import Literal
 from datetime import datetime
 from pathlib import Path
@@ -682,31 +683,53 @@ def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres_od: str, ok
     )
 
 
-def _wymagaj_numerow_ksef(conn: sqlite3.Connection, miesiace: tuple[str, ...]) -> None:
-    """Brama JPK_V7M/V7K: faktura sprzedaży wysłana do KSeF bez numeru KSeF, z wierszem rejestru VAT w okresie pliku.
+def _wymagaj_numerow_ksef(conn: sqlite3.Connection, sprzedaz: Sequence[jpk_dane.WierszSprzedazy]) -> None:
+    """Brama JPK_V7M/V7K: faktura sprzedaży, której wiersz wchodzi do TEGO pliku, jest wysłana do KSeF bez numeru KSeF.
 
-    Numer taka faktura dostaje dopiero po pobraniu z sesji. Plik zapisałby ją jako BFK, czyli bez numeru i bez
-    ostrzeżenia, więc program odmawia i podaje numery faktur oraz `ksef pull`. `miesiace` to miesiące, które niesie
-    plik: jeden dla V7M, a dla V7K `_miesiace_pliku_v7k`."""
-    marki = ",".join("?" * len(miesiace))
+    `sprzedaz` to wiersze z `jpk.dane.zbierz` albo `zbierz_kwartal`, czyli dokładnie to, co plik niesie. Okres
+    rejestru tego nie rozstrzyga: metoda kasowa wpuszcza fakturę w miesiącu zapłaty, a eksport w okresie wykazania.
+    Faktura bez numeru KSeF zapisałaby się jako BFK bez ostrzeżenia, więc plik nie powstaje, a program podaje numery
+    faktur i `ksef pull`. Zamiast numeru z sesji program nie zgaduje: pozostałe faktury, których pobranie nie uzupełni,
+    zostają tu jako odmowa z numerem."""
+    if not sprzedaz:
+        return
+    numery_wiersza = {w.faktura_sprzedazy_id for w in sprzedaz if w.faktura_sprzedazy_id is not None}
+    if not numery_wiersza:
+        return
+    marki = ",".join("?" * len(numery_wiersza))
     rzedy = [
         numer
         for (numer,) in conn.execute(
-            "SELECT f.numer FROM faktura_sprzedazy AS f "
-            "JOIN rejestr_vat_sprzedaz AS r ON r.faktura_sprzedazy_id = f.id "
-            f"WHERE f.status = 'wyslana' AND f.nr_ksef IS NULL AND r.okres IN ({marki}) ORDER BY f.id",
-            miesiace,
+            f"SELECT numer FROM faktura_sprzedazy WHERE id IN ({marki}) "
+            "AND status = 'wyslana' AND nr_ksef IS NULL ORDER BY id",
+            tuple(sorted(numery_wiersza)),
         ).fetchall()
     ]
     if not rzedy:
         return
-    opis = miesiace[0] if len(miesiace) == 1 else f"{miesiace[0]}–{miesiace[-1]}"
     raise NieprawidloweDaneError(
-        f"Za {opis} jest faktura sprzedaży wysłana do KSeF bez numeru KSeF: {', '.join(rzedy)}. "
-        "Bez numeru JPK zapisałby ją jako BFK, więc za ten okres plik nie powstaje. "
+        f"W pliku jest faktura sprzedaży wysłana do KSeF bez numeru KSeF: {', '.join(rzedy)}. "
+        "Bez numeru JPK zapisałby ją jako BFK, więc plik nie powstaje. "
         "CO ZROBIĆ: uruchom `ksef pull`, który pobierze numer z sesji, a potem wygeneruj JPK ponownie.",
         kod="jpk.brak_numeru_ksef",
     )
+
+
+def _sprzedaz_pliku_v7m(conn: sqlite3.Connection, cfg: Konfiguracja, okres: str, zwrot_termin: str | None):
+    """Wiersze sprzedaży, które wejdą do pliku JPK_V7M za `okres`: ten sam odczyt co `jpk.dane.zbierz`."""
+    korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+    return jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin).sprzedaz
+
+
+def _sprzedaz_pliku_v7k(conn: sqlite3.Connection, cfg: Konfiguracja, okres: str, zwrot_termin: str | None):
+    """Wiersze sprzedaży, które wejdą do pliku JPK_V7K za `okres`: ten sam odczyt co `jpk.dane.zbierz_kwartal`.
+    Plik niesie ewidencję swojego miesiąca (`miesiac`), a deklaracja za ostatni miesiąc kwartału także wiersze
+    całego kwartału (`kwartal_dane`), z których liczy P_xx. Faktura wchodzi do pliku, gdy jest w którymkolwiek z nich."""
+    korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+    dane = jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
+    if dane.z_deklaracja:
+        return dane.miesiac.sprzedaz + dane.kwartal_dane.sprzedaz
+    return dane.miesiac.sprzedaz
 
 
 def _wymagaj_przeliczonych_wierszy_oss(conn: sqlite3.Connection, okres: str, miesiace: tuple[str, ...]) -> None:
@@ -1173,7 +1196,7 @@ def wyslij_v7m_i_zapisz(
             # a stan jest z okresu, nie z bieżącego statusu VAT.
             _wymagaj_metody_miesiecznej(conn, cfg, okres)
             _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
-            _wymagaj_numerow_ksef(conn, (okres,))
+            _wymagaj_numerow_ksef(conn, _sprzedaz_pliku_v7m(conn, cfg, okres, zwrot_termin))
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml, p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
@@ -1396,7 +1419,7 @@ def wyslij_v7k_i_zapisz(
             # pierwszym, co użytkownik musi poprawić.
             _wymagaj_metody_kwartalnej(conn, cfg, okres)
             _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
-            _wymagaj_numerow_ksef(conn, _miesiace_pliku_v7k(okres))
+            _wymagaj_numerow_ksef(conn, _sprzedaz_pliku_v7k(conn, cfg, okres, zwrot_termin))
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml, p_51_do_zaplaty FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
@@ -1864,7 +1887,7 @@ def _zbuduj_v7m(
     pliku idą z tego samego obiektu danych. Bramy, kontrole i budowniczy jak w `jpk.v7m.generuj`."""
     _wymagaj_metody_miesiecznej(conn, cfg, okres)
     _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
-    _wymagaj_numerow_ksef(conn, (okres,))
+    _wymagaj_numerow_ksef(conn, _sprzedaz_pliku_v7m(conn, cfg, okres, zwrot_termin))
     _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
     dane = jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
@@ -1908,7 +1931,7 @@ def _zbuduj_v7k(
     Bramy i kontrole jak w `jpk.v7k.generuj`."""
     _wymagaj_metody_kwartalnej(conn, cfg, okres)
     _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
-    _wymagaj_numerow_ksef(conn, _miesiace_pliku_v7k(okres))
+    _wymagaj_numerow_ksef(conn, _sprzedaz_pliku_v7k(conn, cfg, okres, zwrot_termin))
     _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
     korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
     dane = jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
@@ -2081,7 +2104,7 @@ def generuj_v7m(
     with operacja(conn, kontekst), transakcja(conn):
         _wymagaj_metody_miesiecznej(conn, cfg, okres)
         _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
-        _wymagaj_numerow_ksef(conn, (okres,))
+        _wymagaj_numerow_ksef(conn, _sprzedaz_pliku_v7m(conn, cfg, okres, zwrot_termin))
         _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
         korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
         # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
@@ -2142,7 +2165,7 @@ def generuj_v7k(
     with operacja(conn, kontekst), transakcja(conn):
         _wymagaj_metody_kwartalnej(conn, cfg, okres)
         _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
-        _wymagaj_numerow_ksef(conn, _miesiace_pliku_v7k(okres))
+        _wymagaj_numerow_ksef(conn, _sprzedaz_pliku_v7k(conn, cfg, okres, zwrot_termin))
         _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
         korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
         # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
