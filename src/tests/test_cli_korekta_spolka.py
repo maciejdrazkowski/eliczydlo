@@ -268,6 +268,100 @@ def test_cli_koryguj_blad_ksiegowania_po_wysylce_wskazuje_domkniecie(spolka_plik
     assert "ODMOWA" not in wyjscie
 
 
+def _zal_do_korekty(plik: Path, sciezka_bazy: Path, mock: _KSeF) -> str:
+    """Wystawia ZAL 1230,00 zł przez mock KSeF i zwraca jej numer."""
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(sciezka_bazy)
+    with httpx.Client(transport=httpx.MockTransport(mock)) as client:
+        zal = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            lambda numer: _zal(numer, "1230.00"),
+            kontekst=kontekst_testowy("wystawienie ZAL"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=None,
+            tryb="online",
+            seria="ZAL",
+            konta={"srodki_pieniezne": "130"},
+            http=client,
+        )
+    conn.close()
+    return zal.wystawienie.numer
+
+
+def _cli_z_transportem(monkeypatch, transport: httpx.MockTransport) -> None:
+    """CLI nie przyjmuje `http=`, więc fabryka `httpx.Client` dostaje transport mocka i zegar korekty."""
+    oryginalny = httpx.Client
+
+    def fabryka(*args, **kwargs):
+        kwargs["transport"] = transport
+        return oryginalny(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", fabryka)
+    monkeypatch.setattr(polecenia, "date", _DzienKorekty)
+
+
+def _koryguj_argumenty(plik: Path, numer_zal: str) -> list[str]:
+    return [
+        "--config", str(plik), "faktury", "koryguj", "--faktura", numer_zal, "--kwota-zaplaty", "615.00",
+        "--przyczyna", "zmniejszenie zaliczki", "--typ-korekty", "2", "--data", "2027-04-10",
+    ]
+
+
+def test_cli_koryguj_przerwana_wysylka_mowi_ze_wynik_nieznany(spolka_pliki, monkeypatch, capsys):
+    """Wyjątek HTTP po otwartej próbie wysyłki korekty nie wychodzi śladem stosu i nie wygląda jak odmowa:
+    użytkownik dostaje zdanie, że wynik jest nieznany i że nie wolno wystawiać od nowa. Próba została otwarta
+    przed wysyłką (atrapa woła `przed_wyslaniem`), więc nie jest to błąd sprzed wysyłki."""
+    from eliczydlo.ksef import wyslij as ksef_wyslij
+
+    plik, sciezka_bazy = spolka_pliki
+    mock = _KSeF(_KSEF_NUMERY)
+    numer_zal = _zal_do_korekty(plik, sciezka_bazy, mock)
+
+    def wyslij_z_timeoutem(base_url, sesja, xml_bytes, client=None, conn=None, przed_wyslaniem=None):
+        przed_wyslaniem("SESJA-KOREKTY")
+        raise httpx.ReadTimeout("przekroczono czas odpowiedzi", request=httpx.Request("POST", "https://ksef.test"))
+
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", wyslij_z_timeoutem)
+    _cli_z_transportem(monkeypatch, httpx.MockTransport(mock))
+    kod = main(_koryguj_argumenty(plik, numer_zal))
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "BŁĄD: " in wyjscie
+    assert "wynik jest nieznany" in wyjscie
+    assert "nie wystawiaj jej od nowa" in wyjscie
+    assert "ODMOWA" not in wyjscie
+    assert "Wystawiono" not in wyjscie
+
+
+def test_cli_koryguj_sesja_w_toku_do_konca_limitu_mowi_ze_wynik_nieznany(spolka_pliki, monkeypatch, capsys):
+    """Status sesji, który nigdy nie dochodzi do 200, kończy się limitem pollingu już PO wysłaniu faktury.
+    Wcześniej CLI drukowało to jako „ODMOWA”, a faktura mogła wejść do KSeF. Odstęp między pytaniami zerowy."""
+    from eliczydlo.ksef import wyslij as ksef_wyslij
+
+    plik, sciezka_bazy = spolka_pliki
+    mock = _KSeF(_KSEF_NUMERY)
+    numer_zal = _zal_do_korekty(plik, sciezka_bazy, mock)
+
+    def w_toku(request: httpx.Request) -> httpx.Response:
+        # Pytanie o status sesji dostaje „w toku” (kod 150), więc pętla pollingu nie przerywa się.
+        if request.method == "GET" and "/sessions/" in request.url.path:
+            return httpx.Response(200, json={"status": {"code": 150, "description": "w toku"}})
+        return mock(request)
+
+    monkeypatch.setattr(ksef_wyslij, "_POLL_ODSTEP_S", 0)
+    _cli_z_transportem(monkeypatch, httpx.MockTransport(w_toku))
+    kod = main(_koryguj_argumenty(plik, numer_zal))
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "BŁĄD: Przekroczono limit czasu pollingu statusu sesji" in wyjscie
+    assert "nie wystawiaj jej od nowa" in wyjscie
+    assert "ODMOWA" not in wyjscie
+
+
 def _wstaw_zal_do_druku(sciezka_bazy: Path) -> int:
     """Wystawiona ZAL w bazie, bo druk czyta z niej termin dosyłki po `faktura_id` (brak wiersza to odmowa)."""
     conn = db.polacz(sciezka_bazy)
