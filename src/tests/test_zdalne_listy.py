@@ -659,6 +659,8 @@ def test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli():
         ("pobierz_dane_firmy", "odczyt_serwera"),
         ("zamknij_rok", "zapis"),
         ("wystaw_fakture_z_formularza", "zapis"),
+        ("cofnij_wykonanie_zaliczki", "zapis"),
+        ("lista_zaliczek_z_przychodem", "odczyt_lokalny"),
     ],
 )
 def test_rodzaj_wywolania(nazwa, oczekiwany):

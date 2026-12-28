@@ -858,3 +858,28 @@ def test_wystaw_w_trybie_zdalnym_wysyla_potwierdzone_z_ekranu(qtbot, watek_gotow
     assert id_polecenia == ekran_modul._POL_WYSTAW
     assert isinstance(polecenie, Potwierdzone)
     assert polecenie.polecenie is polecenia.wystaw_zaliczke_z_formularza
+
+
+def test_odmowa_cofniecia_wlacza_przycisk_z_powrotem(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
+    """Po zgodzie w pytaniu przycisk cofnięcia jest wyłączony na czas zlecenia. Odmowa usługi (tu zamknięty miesiąc) wraca
+    przez `router_bledow`, pokazuje komunikat i włącza przycisk z powrotem, żeby po poprawce dało się kliknąć ponownie.
+    Test pokrywa istniejącą gałąź `_blad`; przed tym commitem przechodzi na obecnym kodzie."""
+    from eliczydlo.bledy import FakturyError
+
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._pokaz_z_przychodem([_zaliczka_z_przychodem()])
+    ekran._cofniecie_zaliczka.setCurrentRow(0)
+    ekran._cofniecie_powod.setText("pomyłka")
+    _pytanie_o_cofniecie(monkeypatch, "tak")
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: None)
+
+    ekran._cofnij()
+    assert not ekran._przycisk_cofnij.isEnabled()
+
+    ekran._blad(
+        ekran_modul._POL_COFNIJ,
+        FakturyError("Przychód jest w zamkniętym miesiącu KPiR.", kod="faktury.w_zamknietym_miesiacu"),
+    )
+    assert ekran._przycisk_cofnij.isEnabled()
+    assert any("zamkniętym miesiącu" in str(tresc) for tresc in zapadka_okien_bledu)

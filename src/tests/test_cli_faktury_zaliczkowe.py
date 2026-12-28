@@ -221,3 +221,50 @@ def test_rozliczenie_z_ust3_4_przez_cli_zapisuje_flage_mimo_60_dni(jdg, capsys):
     finally:
         conn.close()
     assert flaga == 1
+
+
+def test_cofniecie_wykonania_przez_cli_pyta_bez_potwierdzenia_i_stornuje_z_potwierdzeniem(jdg, capsys):
+    """Zaliczka 1230,00 zł brutto (1000,00 zł netto) wpłacona 25.08.2026, wykonana 26.08.2026 i cofnięta z powodem.
+    Bez `--potwierdzam` polecenie pokazuje pytanie i kończy kodem 1, KPiR zostaje z jednym wpisem. Z potwierdzeniem storno
+    -1000,00 zł idzie w tym samym miesiącu sierpniu. Test pokrywa polecenie dodane wcześniej w tej gałęzi, więc przechodzi
+    na obecnym kodzie; chroni przed regresją pytania i storna."""
+    assert main([
+        "--config", str(jdg), "faktury", "zaliczka", "--rok", "2026", "--data", "2026-08-25",
+        "--kwota-zaplaty", "1230.00", "--stawka", "23", "--data-otrzymania", "2026-08-25",
+        *_JDG_WSPOLNE,
+    ]) == 0
+    capsys.readouterr()
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        zal_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE seria = 'ZAL'").fetchone()[0]
+    finally:
+        conn.close()
+    assert main([
+        "--config", str(jdg), "faktury", "wykonanie-zaliczki", "--zaliczka", str(zal_id), "--data", "2026-08-26",
+    ]) == 0
+    capsys.readouterr()
+
+    kod = main([
+        "--config", str(jdg), "faktury", "cofnij-wykonanie", "--zaliczka", str(zal_id), "--powod", "pomyłka",
+    ])
+    assert kod == 1
+    assert "Aby wykonać, dodaj --potwierdzam." in capsys.readouterr().out
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (zal_id,)).fetchone()[0] == 1
+    finally:
+        conn.close()
+
+    kod = main([
+        "--config", str(jdg), "faktury", "cofnij-wykonanie", "--zaliczka", str(zal_id), "--powod", "pomyłka",
+        "--potwierdzam",
+    ])
+    assert kod == 0, capsys.readouterr().out
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        wpisy = conn.execute(
+            "SELECT miesiac, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_id = ? ORDER BY id", (zal_id,)
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [(m, Decimal(k)) for m, k in wpisy] == [("2026-08", Decimal("1000.00")), ("2026-08", Decimal("-1000.00"))]

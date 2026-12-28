@@ -546,3 +546,13 @@ def test_dialog_informacji_nie_przyjmuje_bez_wyboru_zrodla(qtbot, monkeypatch, z
 
     assert przyjete == [True]
     assert len(zapadka_okien_bledu.statyczne) == 1
+
+
+def test_okno_otwiera_sie_na_rok_poprzedni_a_zakres_siega_biezacego(qtbot, watek_pusty):
+    """Informacja od płatnika dotyczy roku minionego, więc okno otwiera się na rok poprzedni. Zakres spinboxa dalej sięga
+    roku bieżącego. Przed poprawką wartość to rok bieżący, a test pada na pierwszej asercji."""
+    cfg, watek = watek_pusty
+    ekran = EkranPit11Danina(cfg, watek)
+    qtbot.addWidget(ekran)
+    assert ekran._rok.value() == date.today().year - 1
+    assert ekran._rok.maximum() == date.today().year
