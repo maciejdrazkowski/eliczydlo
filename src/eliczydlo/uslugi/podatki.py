@@ -4268,6 +4268,11 @@ def pobierz_historie_ubezpieczenia(
     uslugi_kpir.wymagaj_kpir(cfg)
     wiersze: list[sqlite3.Row] = list(dziennik.wpisy_encji(conn, encja="ubezpieczony", encja_id=ubezpieczony_id))
     okresy = {o.id for o in podatki_ubezpieczenie.okresy_osoby(conn, ubezpieczony_id)}
+    # Okres usunięty nie ma już wiersza, ale jego wpisy w dzienniku (dodanie, zamknięcie, usunięcie) zostają.
+    # Wiąże je z osobą pole `ubezpieczony_id` w `dane_przed` albo `dane_po`.
+    for w in dziennik.wpisy(conn, "okres_ubezpieczenia"):
+        if ubezpieczony_id in (_wartosc_z_dziennika(w, "ubezpieczony_id"),):
+            okresy.add(w["encja_id"])
     reczne = [
         w["id"]
         for w in conn.execute(
