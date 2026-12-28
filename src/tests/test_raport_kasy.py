@@ -891,3 +891,55 @@ def test_migracja_0494_check_przyjmuje_zw_i_zero_tylko_w_swoich_kolumnach(tmp_pa
             )
     finally:
         conn.close()
+
+
+def _faktura_zw_w_miesiacu(conn, *, numer: str, data: str, netto: str, fp: bool) -> None:
+    """Faktura stawką zw na zwolnieniu z art. 113, zasilona do rejestru jak w produkcji. `fp` ustawia flagę faktury
+    do paragonu, która wiersz rejestru zapisuje jako FP (poza sumą, gdy w jej miesiącu jest żywy raport kasy)."""
+    from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+    from eliczydlo.rejestr_vat import model as rv
+
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer=numer, data=data, pozycje=(("zw", netto, "0.00"),))
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113', faktura_do_paragonu = ? WHERE id = ?",
+        (1 if fp else 0, faktura_id),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+
+def _licznik_roku(conn, rok: int):
+    from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+
+    return uslugi_zwolnienie_vat.licznik(_CFG_JDG_ZWOLNIONY, conn, rok)
+
+
+def test_raport_zw_z_faktura_do_paragonu_w_jego_miesiacu_zapisuje_sie_i_liczy_sie_raz(conn):
+    """Ręcznie: faktury zw 230 000,00 zł (marzec 2026, bez FP). Faktura do paragonu zw 6 000,00 zł z 10.09.2026 i raport
+    kasy zw 6 000,00 zł z 10.09.2026, ten sam miesiąc. Faktura do paragonu wypada z sumy, bo raport tego miesiąca ją
+    obejmuje, więc suma to 230 000,00 + 6 000,00 = 236 000,00 zł, a nie 242 000,00 zł. Raport zapisuje się bez odmowy,
+    a licznik po zapisie pokazuje 236 000,00 zł. Przed poprawką kontrola liczyła FP jeszcze jako sumę i odrzucała raport."""
+    _profil_zwolniony_raportu(conn)
+    _faktura_zw_w_miesiacu(conn, numer="FV/2026/1", data="2026-03-10", netto="230000.00", fp=False)
+    _faktura_zw_w_miesiacu(conn, numer="FV/2026/2", data="2026-09-10", netto="6000.00", fp=True)
+
+    _zapisz(conn, cfg=_CFG_JDG_ZWOLNIONY, data_raportu="2026-09-10", brutto="6000,00", stawka="zw")
+
+    licznik = _licznik_roku(conn, 2026)
+    assert licznik.uzycie == Decimal("236000.00")
+
+
+def test_raport_zw_po_utracie_dostaje_odmowe_przez_zapisz(conn):
+    """Ręcznie: faktury zw 230 000,00 zł (marzec 2026) i faktura zw 20 000,00 zł z 10.09.2026, więc suma 250 000,00 zł
+    przekracza limit 240 000,00 zł w tym dniu. Od tej sprzedaży zwolnienie traci moc, a raport zw z 12.09.2026 na 4 000,00 zł
+    ma dostać odmowę zapisu (art. 113 ust. 5 ustawy o VAT): stawka zw po utracie podlega VAT. Odmowa to
+    `NieprawidloweDaneError` z komunikatem o raporcie, a raport nie trafia do rejestru."""
+    _profil_zwolniony_raportu(conn)
+    _faktura_zw_w_miesiacu(conn, numer="FV/2026/1", data="2026-03-10", netto="230000.00", fp=False)
+    _faktura_zw_w_miesiacu(conn, numer="FV/2026/2", data="2026-09-10", netto="20000.00", fp=False)
+
+    with pytest.raises(NieprawidloweDaneError, match="podlega VAT"):
+        _zapisz(conn, cfg=_CFG_JDG_ZWOLNIONY, data_raportu="2026-09-12", brutto="4000,00", stawka="zw")
+
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 0
