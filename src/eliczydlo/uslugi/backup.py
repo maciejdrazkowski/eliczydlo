@@ -699,6 +699,9 @@ def _odtworz_i_zapisz(
     except BackupError as blad:
         _zapisz_nieudane_odtworzenie(conn, blad, {"sciezka_zrzutu": sciezka_zrzutu.name})
         raise
+    except FileNotFoundError:
+        # Brak pliku zrzutu to błąd wołającego (zły wybór kopii), nie zapisu na dysku: idzie dalej bez zmiany typu.
+        raise
     except OSError as blad:
         bledy = _blad_kopiowania(blad)
         _zapisz_nieudane_odtworzenie(conn, bledy, {"sciezka_zrzutu": sciezka_zrzutu.name})
