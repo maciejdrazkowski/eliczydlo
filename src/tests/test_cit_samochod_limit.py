@@ -37,6 +37,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.wejscie import operacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
@@ -2698,9 +2699,14 @@ def test_okres_bez_samochodu_zamyka_sie_jak_dotad(spolka_zamkniecia) -> None:
     assert uslugi_ksiegi.pieczec_okresu(conn, okres_id) is not None
 
 
-def test_zamkniecie_przez_klienta_i_cli_odmawia_przy_nieaktualnym_nkup(tmp_path, spolka_zamkniecia, capsys) -> None:
+def test_zamkniecie_przez_klienta_i_cli_odmawia_przy_nieaktualnym_nkup(
+    tmp_path, spolka_zamkniecia, capsys, monkeypatch
+) -> None:
     # Okno i strona zamykają okres przez `klienci.polecenia.zamknij_okres`, CLI przez `ksiegi zamknij`. Obie drogi
-    # odmawiają tą samą odmową i nie zostawiają pieczęci.
+    # odmawiają tą samą odmową i nie zostawiają pieczęci. Bramka gotowości miesięcy ma własne testy w
+    # `uslugi.rozliczenie`. Fixtura zamknięcia księguje sprzedaż bez rozrachunków, więc bramka odmawia
+    # z przyczyn danych testowych. Ten test ma pokazać tylko, że droga klienta dochodzi do odmowy nkup w usłudze.
+    monkeypatch.setattr(uslugi_rozliczenie, "waliduj_gotowosc_okresu_obrotowego", lambda *_a, **_k: None)
     conn, okres_id, _ = spolka_zamkniecia
     cfg = _cfg_spolki_samochodu(tmp_path)
     srodek_id = _samochod_nieaktualny_przed_zamknieciem(conn, cfg)
