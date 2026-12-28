@@ -382,6 +382,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0493_faktura_zakupu_indeks_brutto",
         "0494_raport_kasy_zw_i_zero",
         "0497_kpir_przychod_art22_7d",
+        "0498_srodek_odpisy_przed_programem",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1416,7 +1417,8 @@ def test_migracja_0487_sytuacje_tabele_puste_i_wpis_kpir_bez_zmian(tmp_path):
 
     db.migruj(conn)
 
-    assert conn.execute("SELECT * FROM kpir_wpis").fetchall() == wpis_przed
+    # Od 0497 wpis ma też kolumnę `przychod_art22_7d`: dla wpisu sprzed migracji jest pusta, reszta bez zmian.
+    assert conn.execute("SELECT * FROM kpir_wpis").fetchall() == [(*w, None) for w in wpis_przed]
     for tabela in ("sytuacja_odpowiedz", "sytuacja_decyzja", "sytuacja_dowod"):
         assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0
     conn.close()
@@ -1441,7 +1443,8 @@ def test_migracja_0491_decyzja_paczki_tabela_pusta_i_wpis_kpir_bez_zmian(tmp_pat
 
     db.migruj(conn)
 
-    assert conn.execute("SELECT * FROM kpir_wpis").fetchall() == wpis_przed
+    # Od 0497 wpis ma też kolumnę `przychod_art22_7d`: dla wpisu sprzed migracji jest pusta, reszta bez zmian.
+    assert conn.execute("SELECT * FROM kpir_wpis").fetchall() == [(*w, None) for w in wpis_przed]
     assert conn.execute("SELECT COUNT(*) FROM decyzja_paczki").fetchone()[0] == 0
     conn.close()
 
@@ -1468,6 +1471,30 @@ def test_migracja_0497_nadwyzka_art22_7d_null_dla_wpisu_sprzed_migracji(tmp_path
 
     assert conn.execute(kwoty).fetchall() == wpis_przed
     assert conn.execute("SELECT przychod_art22_7d FROM kpir_wpis").fetchall() == [(None,)]
+    conn.close()
+
+
+def test_migracja_0498_odpisy_przed_programem_puste_dla_srodka_sprzed_migracji(tmp_path):
+    """0498 dodaje dwa pola odpisów sprzed programu. Środek przyjęty przed migracją dostaje NULL w obu, bo program nie
+    wie, ile odpisów było przed nim, i nie zgaduje tego. Wartości z wiersza zostają bez zmian."""
+    katalog = tmp_path / "przed0498"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0498":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0498.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna) "
+        "VALUES ('Stary sprzęt', '491', '2025-03-10', '12000', '0.20')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT nazwa, wartosc_poczatkowa, odpisy_przed_programem, odpisy_przed_programem_do FROM srodek_trwaly"
+    ).fetchall() == [("Stary sprzęt", "12000", None, None)]
     conn.close()
 
 

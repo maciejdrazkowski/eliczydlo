@@ -634,6 +634,7 @@ class EkranSrodkiTrwale(QWidget):
         try:
             wartosc = dialog.wartosc_poczatkowa()
             stawka = dialog.stawka_amortyzacji_roczna()
+            odpisy_przed = dialog.odpisy_przed_programem()
         except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
@@ -659,6 +660,8 @@ class EkranSrodkiTrwale(QWidget):
             uprawnienie_jednorazowe=dialog.uprawnienie_jednorazowe(),
             potwierdzam_niemieszkalny=dialog.potwierdzam_niemieszkalny(),
             potwierdzam_placowke=dialog.potwierdzam_placowke(),
+            odpisy_przed_programem=odpisy_przed,
+            odpisy_przed_programem_do=dialog.odpisy_przed_programem_do(),
         )
 
     def _otworz_wyposazenie(self) -> None:
@@ -858,6 +861,12 @@ class EkranSrodkiTrwale(QWidget):
             QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
 
+        try:
+            odpisy_przed = dialog.odpisy_przed_programem()
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
+            return
+        odpisy_przed_do = dialog.odpisy_przed_programem_do()
         kategoria = dialog.kategoria_samochodu()
         placowka = dialog.potwierdzam_placowke()
         if (
@@ -868,6 +877,8 @@ class EkranSrodkiTrwale(QWidget):
             and wydatki is None
             and kategoria is None
             and not placowka
+            and odpisy_przed is None
+            and odpisy_przed_do is None
         ):
             QMessageBox.warning(
                 self, "Brak danych", "Wypełnij choć jedno pole do uzupełnienia."
@@ -888,5 +899,7 @@ class EkranSrodkiTrwale(QWidget):
             wydatki_nabycia=wydatki,
             kategoria_samochodu=kategoria,
             potwierdzam_placowke=placowka,
+            odpisy_przed_programem=odpisy_przed,
+            odpisy_przed_programem_do=odpisy_przed_do,
             opis=f"Uzupełnienie kartoteki środka (id {wiersz.id}): {wiersz.nazwa}.",
         )

@@ -3564,6 +3564,8 @@ def przyjmij_srodek_trwaly(
     potwierdzam_placowke: bool = False,
     rodzaj_skladnika: str | None = None,
     rodzaj_wnip: str | None = None,
+    odpisy_przed_programem: Decimal | None = None,
+    odpisy_przed_programem_do: str | None = None,
 ) -> int:
     return uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
         cfg,
@@ -3584,6 +3586,8 @@ def przyjmij_srodek_trwaly(
         potwierdzam_placowke=potwierdzam_placowke,
         rodzaj_skladnika=rodzaj_skladnika,
         rodzaj_wnip=rodzaj_wnip,
+        odpisy_przed_programem=odpisy_przed_programem,
+        odpisy_przed_programem_do=odpisy_przed_programem_do,
     ).srodek_trwaly_id
 
 
@@ -3808,6 +3812,8 @@ def uzupelnij_dane_jpk_st(
     wydatki_nabycia: Decimal | None = None,
     kategoria_samochodu: str | None = None,
     potwierdzam_placowke: bool = False,
+    odpisy_przed_programem: Decimal | None = None,
+    odpisy_przed_programem_do: str | None = None,
 ) -> tuple[list[Path], tuple[str, ...]]:
     return uslugi_kpir.uzupelnij_dane_jpk_st_i_eksportuj(
         cfg,
@@ -3822,6 +3828,8 @@ def uzupelnij_dane_jpk_st(
         wydatki_nabycia=wydatki_nabycia,
         kategoria_samochodu=kategoria_samochodu,
         potwierdzam_placowke=potwierdzam_placowke,
+        odpisy_przed_programem=odpisy_przed_programem,
+        odpisy_przed_programem_do=odpisy_przed_programem_do,
     )
 
 

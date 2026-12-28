@@ -13454,6 +13454,8 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             rodzaj_stawki=args.rodzaj_stawki,
             potwierdzam_niemieszkalny=args.potwierdzam_niemieszkalny,
             potwierdzam_placowke=args.potwierdzam_placowke,
+            odpisy_przed_programem=parsuj_kwote(args.odpisy_przed) if args.odpisy_przed is not None else None,
+            odpisy_przed_programem_do=args.odpisy_przed_do,
         )
     except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
@@ -13512,11 +13514,13 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
         or args.wydatki_nabycia
         or args.kategoria_samochodu
         or args.potwierdzam_placowke
+        or args.odpisy_przed is not None
+        or args.odpisy_przed_do is not None
     ):
         print(
             "BŁĄD: nie podano żadnej danej do uzupełnienia (--rodzaj, "
             "--data-nabycia, --sposob-nabycia, --dokument, --wydatki-nabycia, --kategoria-samochodu, "
-            "--potwierdzam-placowke)."
+            "--potwierdzam-placowke, --odpisy-przed, --odpisy-przed-do)."
         )
         return 1
 
@@ -13537,6 +13541,8 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
             wydatki_nabycia=parsuj_kwote(args.wydatki_nabycia) if args.wydatki_nabycia is not None else None,
             kategoria_samochodu=args.kategoria_samochodu,
             potwierdzam_placowke=args.potwierdzam_placowke,
+            odpisy_przed_programem=parsuj_kwote(args.odpisy_przed) if args.odpisy_przed is not None else None,
+            odpisy_przed_programem_do=args.odpisy_przed_do,
         )
     except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
@@ -13980,6 +13986,11 @@ def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
     print(f"  wartość niezamortyzowana: {z.wartosc_niezamortyzowana} zł")
     print(f"  przychód ze zbycia:       {z.przychod} zł")
     print(f"  amortyzacja kończy się na miesiącu {z.miesiac} (art. 22h ust. 1 pkt 1)")
+    for miesiac_luki, kwota_luki in z.luki:
+        print(
+            f"  luka w odpisach za zamknięty miesiąc {miesiac_luki}: {kwota_luki} zł "
+            "(raty nie wrócą do księgi)"
+        )
     if z.kpir_wpis_id is not None:
         print(f"  wpis w księdze: kpir_wpis id={z.kpir_wpis_id}")
     if z.wylaczenie_id is not None:
@@ -14247,6 +14258,21 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         "--dokument", help="numer dokumentu przyjęcia, np. OT/1/2026 (JPK_ST G_5, opcjonalny)"
     )
     srodek_przyjmij.add_argument(
+        "--odpisy-przed",
+        metavar="ZL",
+        default=None,
+        help=(
+            "suma odpisów z lat sprzed prowadzenia KPiR w programie; idzie razem z --odpisy-przed-do. "
+            "Raty do tego miesiąca nie wracają do planu"
+        ),
+    )
+    srodek_przyjmij.add_argument(
+        "--odpisy-przed-do",
+        metavar="RRRR-MM",
+        default=None,
+        help="ostatni miesiąc objęty --odpisy-przed (włącznie)",
+    )
+    srodek_przyjmij.add_argument(
         "--faktura-id",
         type=int,
         default=None,
@@ -14298,6 +14324,21 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
             "KST 110 (budynek placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki medycznej): "
             "potwierdzam, że składnik należy do takiej placówki; bez tego odpis tego składnika jest odmową"
         ),
+    )
+    srodek_uzupelnij.add_argument(
+        "--odpisy-przed",
+        metavar="ZL",
+        default=None,
+        help=(
+            "suma odpisów z lat sprzed prowadzenia KPiR w programie; idzie razem z --odpisy-przed-do. "
+            "Dla składnika bez tej danej zbycie po latach bez remanentu odmawia"
+        ),
+    )
+    srodek_uzupelnij.add_argument(
+        "--odpisy-przed-do",
+        metavar="RRRR-MM",
+        default=None,
+        help="ostatni miesiąc objęty --odpisy-przed (włącznie)",
     )
     srodek_uzupelnij.add_argument(
         "--rok-eksportu",

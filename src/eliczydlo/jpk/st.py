@@ -320,9 +320,19 @@ def zbierz(conn: sqlite3.Connection, rok: int) -> DaneRokuST:
             (Decimal(o["kwota"]) for o in odpisy if o["miesiac"][:4] == str(rok)),
             _ZERO,
         )
-        narastajaco = sum(
-            (Decimal(o["kwota"]) for o in odpisy if o["miesiac"][:4] <= str(rok)),
-            _ZERO,
+        # Odpisy sprzed programu wchodzą do G_15 narastająco od roku, w którym kończą się ich miesiące. G_14 ich nie ma:
+        # to odpisy z lat, w których program nie prowadził KPiR.
+        przed_programem = (
+            _dec(s["odpisy_przed_programem"])
+            if s["odpisy_przed_programem_do"] and int(s["odpisy_przed_programem_do"][:4]) <= rok
+            else _ZERO
+        )
+        narastajaco = (
+            sum(
+                (Decimal(o["kwota"]) for o in odpisy if o["miesiac"][:4] <= str(rok)),
+                _ZERO,
+            )
+            + przed_programem
         )
 
         stawki_lat = amortyzacja_stawki.stawki_roczne(conn, int(s["id"]))

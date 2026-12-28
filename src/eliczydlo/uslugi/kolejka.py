@@ -313,6 +313,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "potwierdzam_placowke": "bool?",
         "rodzaj_skladnika": "str?",
         "rodzaj_wnip": "str?",
+        "odpisy_przed_programem": "kwota?",
+        "odpisy_przed_programem_do": "str?",
     },
     "cit_stawka_potwierdz": {
         "okres_id": "int",

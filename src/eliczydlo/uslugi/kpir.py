@@ -2674,6 +2674,8 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     rodzaj_stawki: str | None = None,
     potwierdzam_niemieszkalny: bool = False,
     potwierdzam_placowke: bool = False,
+    odpisy_przed_programem: Decimal | None = None,
+    odpisy_przed_programem_do: str | None = None,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -2752,6 +2754,8 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             kurs_euro=kurs_euro,
             potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
             potwierdzam_placowke=potwierdzam_placowke,
+            odpisy_przed_programem=odpisy_przed_programem,
+            odpisy_przed_programem_do=odpisy_przed_programem_do,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
@@ -2771,6 +2775,8 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     wydatki_nabycia: Decimal | None = None,
     kategoria_samochodu: str | None = None,
     potwierdzam_placowke: bool = False,
+    odpisy_przed_programem: Decimal | None = None,
+    odpisy_przed_programem_do: str | None = None,
 ) -> tuple[list[Path], tuple[str, ...]]:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
     (migracja 0022), wydatki na nabycie (migracja 0309), od których zależy wykaz, i potwierdzenie placówki
@@ -2811,6 +2817,8 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             wydatki_nabycia=wydatki_nabycia,
             kategoria_samochodu=kategoria_samochodu,
             potwierdzam_placowke=potwierdzam_placowke,
+            odpisy_przed_programem=odpisy_przed_programem,
+            odpisy_przed_programem_do=odpisy_przed_programem_do,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, rok_eksportu)
     return eksport, odpisy_w_pelnej_kwocie

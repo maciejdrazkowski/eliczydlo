@@ -146,6 +146,10 @@ class PrzyjmijSrodekDialog(QDialog):
             "KŚT 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki społecznej "
             "bez opieki medycznej (stawka 2,5 % podana wprost)"
         )
+        self._odpisy_przed = QLineEdit()
+        self._odpisy_przed.setPlaceholderText("suma z lat sprzed KPiR w programie, np. 1 800,00 (puste = brak)")
+        self._odpisy_przed_do = QLineEdit()
+        self._odpisy_przed_do.setPlaceholderText("RRRR-MM, ostatni objęty miesiąc (puste = brak)")
         self._faktura = QComboBox()
         self._faktura.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._faktura.setMinimumContentsLength(40)
@@ -168,6 +172,8 @@ class PrzyjmijSrodekDialog(QDialog):
         formularz.addRow("", self._uprawnienie)
         formularz.addRow("", self._niemieszkalny)
         formularz.addRow("", self._placowka)
+        formularz.addRow("Odpisy sprzed programu (zł):", self._odpisy_przed)
+        formularz.addRow("Ostatni miesiąc objęty tymi odpisami:", self._odpisy_przed_do)
         formularz.addRow("Faktura zakupu, z której wynika:", self._faktura)
 
         przyciski = QDialogButtonBox(
@@ -250,6 +256,14 @@ class PrzyjmijSrodekDialog(QDialog):
 
     def faktura_zakupu_id(self) -> int | None:
         return self._faktura.currentData()
+
+    def odpisy_przed_programem(self):
+        """`Decimal` z pola albo `None`, gdy puste; zamianę robi `core.kwoty.parsuj_kwote`, a błąd odmawia."""
+        tekst = self._odpisy_przed.text().strip()
+        return parsuj_kwote(tekst) if tekst else None
+
+    def odpisy_przed_programem_do(self) -> str | None:
+        return self._odpisy_przed_do.text().strip() or None
 
 
 class ZakupNieSrodekDialog(QDialog):
@@ -677,6 +691,11 @@ class UzupelnijDaneJpkStDialog(QDialog):
             "społecznej bez opieki medycznej (bez tego potwierdzenia odpis nie jest księgowany)"
         )
 
+        self._odpisy_przed = QLineEdit()
+        self._odpisy_przed.setPlaceholderText("suma z lat sprzed KPiR w programie (puste = nie zmieniaj)")
+        self._odpisy_przed_do = QLineEdit()
+        self._odpisy_przed_do.setPlaceholderText("RRRR-MM, ostatni objęty miesiąc (puste = nie zmieniaj)")
+
         formularz = QFormLayout()
         formularz.addRow("Rodzaj składnika:", self._rodzaj)
         formularz.addRow("Sposób nabycia:", self._sposob)
@@ -687,6 +706,8 @@ class UzupelnijDaneJpkStDialog(QDialog):
         formularz.addRow("Dokument przyjęcia:", self._pole_dokument)
         formularz.addRow("Wydatki na nabycie (zł):", self._pole_wydatki)
         formularz.addRow("", self._placowka)
+        formularz.addRow("Odpisy sprzed programu (zł):", self._odpisy_przed)
+        formularz.addRow("Ostatni miesiąc objęty tymi odpisami:", self._odpisy_przed_do)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -729,8 +750,16 @@ class UzupelnijDaneJpkStDialog(QDialog):
         return self._pole_wydatki.text().strip()
 
     def potwierdzam_placowke(self) -> bool:
-        """Odznaczone = nie zmieniaj; zaznaczone zapisuje potwierdzenie placówki dla KŚT 110."""
+        """Odznaczone = nie zmieniaj; zaznaczone zapisuje potwierdzenie placówki dla KŨT 110."""
         return self._placowka.isChecked()
+
+    def odpisy_przed_programem(self):
+        """`Decimal` z pola albo `None`, gdy puste (nie zmieniaj); zamianę robi `core.kwoty.parsuj_kwote`."""
+        tekst = self._odpisy_przed.text().strip()
+        return parsuj_kwote(tekst) if tekst else None
+
+    def odpisy_przed_programem_do(self) -> str | None:
+        return self._odpisy_przed_do.text().strip() or None
 
 
 _POL_WYPOSAZENIE_LISTA = "wyposazenie_lista"
