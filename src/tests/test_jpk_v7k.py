@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core import config as core_config
@@ -30,6 +31,7 @@ from eliczydlo.jpk import v7k
 from eliczydlo.rejestr_vat import model as rv
 from tests.conftest import REPO_ROOT
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_bank_rozdzial_zakupu import _faktura_zakupu_p18a, _wydatek
 
 _NS = "{http://crd.gov.pl/wzor/2025/12/19/14089/}"
 
@@ -833,3 +835,35 @@ def test_wykluczenie_instrumentem_platniczym_cytuje_ust_3a_pkt_4_i_3e():
     o wyłączeniach cytowało ust. 4b."""
     assert "art. 99 ust. 3a pkt 4 i ust. 3e" in v7k.WYKLUCZENIA_KWARTALNE
     assert "ust. 4b" not in v7k.WYKLUCZENIA_KWARTALNE
+
+
+def test_mpp_czytane_raz_na_miesiac_i_raz_na_kwartal(conn, tmp_path, monkeypatch):
+    """Przelew MPP z przydziałem na dwie faktury zakupu w styczniu 2027: `/VAT/8050,00` = 4 600,00 + 3 450,00,
+    więc każda faktura dostaje swój VAT. Historia zapłat ma być czytana raz na liczenie miesiąca i raz na kwartał,
+    a nie osobno dla zapłaty bezpośredniej, przydziału i każdego miesiąca kwartału. Oczekiwane: 1 i 1 wywołanie."""
+    f1 = _faktura_zakupu_p18a(conn, tmp_path, nr="SM-1", brutto="24600.00", vat="4600.00", p18a="1")
+    f2 = _faktura_zakupu_p18a(conn, tmp_path, nr="SM-2", brutto="18450.00", vat="3450.00", p18a="1")
+    pozycja = _wydatek(conn, kwota="-43050.00", data="2027-01-05", opis="PRZELEW /VAT/8050,00")
+    dop.rozdziel_zaplate_zakupu(
+        conn, pozycja, przydzialy=[(f1, Decimal("24600.00")), (f2, Decimal("18450.00"))]
+    )
+
+    wywolania: list[int] = []
+    oryginalna = jpk_dane._przydzialy_mpp
+
+    def licznik(polaczenie):
+        wywolania.append(1)
+        return oryginalna(polaczenie)
+
+    monkeypatch.setattr(jpk_dane, "_przydzialy_mpp", licznik)
+
+    miesiac = jpk_dane.zbierz(conn, "2027-01")
+    assert len(wywolania) == 1
+    oczekiwane = [(f1, Decimal("4600.00")), (f2, Decimal("3450.00"))]
+    assert [(z.faktura_zakupu_id, z.vat_mpp) for z in miesiac.zaplacone_mpp] == oczekiwane
+
+    wywolania.clear()
+    kwartal = jpk_dane.zbierz_kwartal(conn, "2027-03")
+    assert len(wywolania) == 1
+    assert [(z.faktura_zakupu_id, z.vat_mpp) for z in kwartal.kwartal_dane.zaplacone_mpp] == oczekiwane
+    assert kwartal.kwartal_dane.zakupy_bez_znacznika_mpp == ()
