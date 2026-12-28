@@ -133,7 +133,6 @@ minimalnego wynagrodzenia, podatki trójkrotność opłaty za polecenie."""
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -618,29 +617,57 @@ def odsetki_z_mnoznikiem(zaleglosc: Zaleglosc, dzisiaj: date, mnoznik: Decimal) 
     return max(_odsetki(zaleglosc, do_dnia, mnoznik) - zaleglosc.odsetki_zaplacone, Decimal("0"))
 
 
-def kolejne_okresy_bez_jpk(pozycje: Sequence[Zaleglosc], okres: str) -> int:
-    """Długość nieprzerwanego ciągu miesięcy bez złożonego JPK (V7M albo V7K), który zawiera `okres`.
-    Gdy `okres` nie ma takiej pozycji, wynik to 0."""
+def kolejne_okresy_bez_jpk(zaleglosci: Zaleglosci, obowiazek: str, okres: str) -> tuple[int, bool]:
+    """Długość nieprzerwanego ciągu okresów bez złożonego JPK obowiązku `obowiazek`, który zawiera `okres`, oraz
+    czy wynik to dopiero „co najmniej” (przylega okres, którego program nie zna).
+
+    JPK_V7M liczy miesiące. JPK_V7K liczy kwartały z deklaracją: bierze tylko złożenia za ostatni miesiąc kwartału, bo
+    ewidencja miesięczna nie tworzy okresu kwartałowego. Gdy `okres` nie ma braku, wynik to `(0, False)`."""
+    kwartalny = obowiazek == "JPK_V7K"
+
+    def liczy_sie(miesiac: str) -> bool:
+        return not kwartalny or int(miesiac[5:7]) % 3 == 0
+
     bez_jpk = {
-        _indeks_miesiaca(z.okres)
-        for z in pozycje
-        if z.obowiazek in ("JPK_V7M", "JPK_V7K") and z.czego_brak == "złożenie"
+        _indeks_okresu(z.okres, kwartalny)
+        for z in zaleglosci.pozycje
+        if z.obowiazek == obowiazek and z.czego_brak == "złożenie" and liczy_sie(z.okres)
     }
-    srodek = _indeks_miesiaca(okres)
+    nieznane = {
+        _indeks_okresu(n.okres, kwartalny)
+        for n in zaleglosci.nie_sprawdzono
+        if n.obowiazek in ("JPK_V7M", "JPK_V7K") and liczy_sie(n.okres)
+    }
+    srodek = _indeks_okresu(okres, kwartalny)
     if srodek not in bez_jpk:
-        return 0
-    poczatek = srodek
-    while poczatek - 1 in bez_jpk:
-        poczatek -= 1
-    koniec = srodek
-    while koniec + 1 in bez_jpk:
-        koniec += 1
-    return koniec - poczatek + 1
+        return 0, False
+    poczatek, koniec = srodek, srodek
+    niepewna = False
+    while True:
+        if poczatek - 1 in bez_jpk:
+            poczatek -= 1
+            continue
+        niepewna = niepewna or poczatek - 1 in nieznane
+        break
+    while True:
+        if koniec + 1 in bez_jpk:
+            koniec += 1
+            continue
+        niepewna = niepewna or koniec + 1 in nieznane
+        break
+    return koniec - poczatek + 1, niepewna
 
 
 def _indeks_miesiaca(okres: str) -> int:
     """Miesiące od roku zero, żeby sąsiednie miesiące różniły się o 1, także przy zmianie roku."""
     return int(okres[:4]) * 12 + int(okres[5:7])
+
+
+def _indeks_okresu(okres: str, kwartalny: bool) -> int:
+    """Indeks miesiąca (V7M) albo kwartału (V7K) od roku zero: sąsiednie okresy różnią się o 1."""
+    if not kwartalny:
+        return _indeks_miesiaca(okres)
+    return int(okres[:4]) * 4 + (int(okres[5:7]) - 1) // 3
 
 
 def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:

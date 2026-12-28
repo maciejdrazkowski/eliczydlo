@@ -67,6 +67,7 @@ go pokazuje. Daty startują puste, bo dzień zdarzenia podaje właściciel."""
 from __future__ import annotations
 
 from datetime import date
+from typing import cast
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -114,7 +115,12 @@ from eliczydlo.kontrahenci.bialalista import KomunikatKosztu, WynikWeryfikacji
 from eliczydlo.kontrahenci.gus import SRODOWISKA, SRODOWISKO_TEST, WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.uslugi.kontrahenci import FakturaZZaplataBezRachunku, WierszKontrahenta, WpisWeryfikacji
+from eliczydlo.uslugi.kontrahenci import (
+    CofnietaZaplata,
+    FakturaZZaplataBezRachunku,
+    WierszKontrahenta,
+    WpisWeryfikacji,
+)
 
 #: Etykieta, nazwa ikony i token koloru dla każdego z czterech kafelków
 #: KPI na górze ekranu — te same liczby, które program już liczy
@@ -143,6 +149,8 @@ _POL_LICZNIKI = "kontrahenci_liczniki_bialej_listy"
 _POL_SPRAWDZ_GUS = "kontrahenci_sprawdz_gus"
 _POL_SPRAWDZ_VIES = "kontrahenci_sprawdz_vies"
 _POL_ZAW_NR = "kontrahenci_zaw_nr"
+_POL_ZAWIADOMIENIA = "kontrahenci_zawiadomienia"
+_POL_USUN_ZAW_NR = "kontrahenci_usun_zaw_nr"
 _POL_ZAPLATA_BEZ_RACHUNKU = "kontrahenci_zaplata_bez_rachunku"
 _POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU = "kontrahenci_cofnij_zaplate_bez_rachunku"
 _POL_ZAPLATY_DO_COFNIECIA = "kontrahenci_zaplaty_do_cofniecia"
@@ -360,6 +368,21 @@ class EkranKontrahenci(QWidget):
         pasek_zaw_nr.addWidget(self._przycisk_zaw_nr)
         pasek_zaw_nr.addStretch()
 
+        # Zapisane ZAW-NR: wpis z błędną datą da się usunąć z powodem, który zostaje w dzienniku.
+        self._tabela_zaw_nr = QTableWidget(0, 4)
+        self._tabela_zaw_nr.setHorizontalHeaderLabels(["Nr wpisu", "NIP dostawcy", "Rachunek", "Złożono"])
+        self._tabela_zaw_nr.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._tabela_zaw_nr.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._tabela_zaw_nr.verticalHeader().setVisible(False)
+        self._pole_powod_usuniecia_zaw_nr = QLineEdit()
+        self._pole_powod_usuniecia_zaw_nr.setPlaceholderText("Powód usunięcia zaznaczonego wpisu")
+        self._przycisk_usun_zaw_nr = QPushButton("Usuń zaznaczone ZAW-NR")
+        pasek_usun_zaw_nr = QHBoxLayout()
+        pasek_usun_zaw_nr.addWidget(QLabel("Usunięcie ZAW-NR:"))
+        pasek_usun_zaw_nr.addWidget(self._pole_powod_usuniecia_zaw_nr)
+        pasek_usun_zaw_nr.addWidget(self._przycisk_usun_zaw_nr)
+        pasek_usun_zaw_nr.addStretch()
+
         self._pole_kwota_zaplaty = QLineEdit()
         self._pole_kwota_zaplaty.setPlaceholderText("Kwota zapłaty gotówką, zł")
         self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
@@ -455,6 +478,8 @@ class EkranKontrahenci(QWidget):
         karta_do_zaplaty.dodaj(self._werdykt_do_zaplaty)
         karta_do_zaplaty.dodaj(_owin(pasek_rachunku))
         karta_do_zaplaty.dodaj(_owin(pasek_zaw_nr))
+        karta_do_zaplaty.dodaj(self._tabela_zaw_nr)
+        karta_do_zaplaty.dodaj(_owin(pasek_usun_zaw_nr))
         karta_do_zaplaty.dodaj(_owin(pasek_zaplaty))
         karta_do_zaplaty.dodaj(_owin(pasek_cofniecia))
         pasek_identyfikator = QHBoxLayout()
@@ -498,6 +523,7 @@ class EkranKontrahenci(QWidget):
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._przycisk_sprawdz_rachunek.clicked.connect(self._sprawdz_rachunek)
         self._przycisk_zaw_nr.clicked.connect(self._zapisz_zaw_nr)
+        self._przycisk_usun_zaw_nr.clicked.connect(self._usun_zaw_nr)
         self._przycisk_zaplata.clicked.connect(self._zapisz_zaplate)
         self._przycisk_cofnij_zaplate.clicked.connect(self._cofnij_zaplate)
         self._przycisk_komunikat_kosztu.clicked.connect(self._komunikat_kosztu)
@@ -513,6 +539,8 @@ class EkranKontrahenci(QWidget):
         router.zarejestruj(_POL_DO_ZAPLATY, self._blad)
         router.zarejestruj(_POL_SPRAWDZ_RACHUNEK, self._blad)
         router.zarejestruj(_POL_ZAW_NR, self._blad)
+        router.zarejestruj(_POL_ZAWIADOMIENIA, self._blad)
+        router.zarejestruj(_POL_USUN_ZAW_NR, self._blad)
         router.zarejestruj(_POL_ZAPLATA_BEZ_RACHUNKU, self._blad)
         router.zarejestruj(_POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU, self._blad)
         router.zarejestruj(_POL_IDENTYFIKATOR_ZBIORCZY, self._blad)
@@ -526,8 +554,17 @@ class EkranKontrahenci(QWidget):
         router.zarejestruj(_POL_SPRAWDZ_GUS, self._blad)
         router.zarejestruj(_POL_SPRAWDZ_VIES, self._blad)
 
+    def _odswiez_zawiadomienia_zaw_nr(self) -> None:
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAWIADOMIENIA,
+            polecenia.pobierz_zawiadomienia_zaw_nr,
+            opis="Zapisane zawiadomienia ZAW-NR",
+        )
+
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_kontrahentow)
+        self._odswiez_zawiadomienia_zaw_nr()
         prog = rejestr_regul.liczba_tekst(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
         self._kontekst.wyslij(
             self._watek,
@@ -573,6 +610,7 @@ class EkranKontrahenci(QWidget):
         ekran jeszcze nic nie sprawdzał dla niego."""
         self._model.ustaw_wiersze(())
         self._ustaw_do_zaplaty(())
+        self._ustaw_zawiadomienia_zaw_nr(())
         self._ustaw_zaplaty_do_cofniecia(())
         self._werdykt_do_zaplaty.setText("")
         self._werdykt_kosztu.setText("")
@@ -643,6 +681,19 @@ class EkranKontrahenci(QWidget):
             )
             self._wyczysc_pola_faktury()
             self._komunikat_kosztu()
+            # Tylko lista ZAW-NR: pełne odświeżenie przebudowałoby listę faktur i zgubiło wynik komunikatu kosztu.
+            self._odswiez_zawiadomienia_zaw_nr()
+        elif id_polecenia == _POL_ZAWIADOMIENIA:
+            self._ustaw_zawiadomienia_zaw_nr(wynik)
+        elif id_polecenia == _POL_USUN_ZAW_NR:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Usunięcie ZAW-NR",
+                "Usunięto zawiadomienie ZAW-NR. Koszt wraca do oceny bez niego; powód został w dzienniku.",
+            )
+            self._pole_powod_usuniecia_zaw_nr.clear()
+            self.odswiez()
         elif id_polecenia == _POL_ZAPLATA_BEZ_RACHUNKU:
             self._ustaw_zajety(False)
             QMessageBox.information(
@@ -656,11 +707,13 @@ class EkranKontrahenci(QWidget):
             self._pokaz_komunikat_kosztu_faktury(self._id_zapisu_zaplaty, self._faktura_zapisu_zaplaty)
         elif id_polecenia == _POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU:
             self._ustaw_zajety(False)
+            cofnieta = cast(CofnietaZaplata, wynik)
             QMessageBox.information(
                 self,
                 "Cofnięcie zapłaty bez rachunku",
-                f"Cofnięto zapłatę bez rachunku {formatuj_kwote(wynik)} zł za fakturę "  # type: ignore[arg-type]
-                f"{self._faktura_zapisu_zaplaty}. Powód został w dzienniku.",
+                f"Cofnięto zapłatę bez rachunku {formatuj_kwote(cofnieta.kwota)} zł za fakturę "
+                f"{self._faktura_zapisu_zaplaty}. Powód został w dzienniku."
+                + (f"\n{cofnieta.uwaga}" if cofnieta.uwaga else ""),
             )
             self.odswiez()
             self._pokaz_komunikat_kosztu_faktury(self._id_zapisu_zaplaty, self._faktura_zapisu_zaplaty)
@@ -714,6 +767,7 @@ class EkranKontrahenci(QWidget):
         self._przycisk_odswiez.setEnabled(not zajety)
         self._przycisk_sprawdz_rachunek.setEnabled(not zajety)
         self._przycisk_zaw_nr.setEnabled(not zajety)
+        self._przycisk_usun_zaw_nr.setEnabled(not zajety)
         self._przycisk_zaplata.setEnabled(not zajety)
         self._przycisk_cofnij_zaplate.setEnabled(not zajety)
         self._przycisk_komunikat_kosztu.setEnabled(not zajety)
@@ -906,7 +960,11 @@ class EkranKontrahenci(QWidget):
                 pozycja.opis_brutto,
                 pozycja.data_wystawienia,
                 platnosc.tekst_tytulu,
-                platnosc.komunikat_mpp or "",
+                " ".join(
+                    czesc
+                    for czesc in (platnosc.komunikat_mpp or "", *(f"UWAGA: {o}" for o in platnosc.ostrzezenia))
+                    if czesc
+                ),
                 f"{platnosc.obowiazek_108g.zdanie} {platnosc.oznaczenie_sprawdzenia}",
             )
             for kolumna, tekst in enumerate(komorki):
@@ -985,6 +1043,45 @@ class EkranKontrahenci(QWidget):
         self._data_zaw_nr.wyczysc_wybor()
         self._pole_kwota_zaplaty.clear()
         self._data_zaplaty.wyczysc_wybor()
+
+    def _ustaw_zawiadomienia_zaw_nr(self, wpisy) -> None:
+        self._tabela_zaw_nr.setRowCount(0)
+        for wiersz, wpis in enumerate(wpisy):
+            self._tabela_zaw_nr.insertRow(wiersz)
+            komorki = (str(wpis.id), wpis.nip, wpis.rachunek, wpis.data_zlozenia.isoformat())
+            for kolumna, tekst in enumerate(komorki):
+                self._tabela_zaw_nr.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+
+    def _usun_zaw_nr(self) -> None:
+        wiersz = self._tabela_zaw_nr.currentRow()
+        if wiersz < 0:
+            QMessageBox.warning(
+                self,
+                "Nie wybrano wpisu",
+                "Zaznacz zawiadomienie ZAW-NR z listy, zanim je usuniesz.",
+            )
+            return
+        powod = self._pole_powod_usuniecia_zaw_nr.text().strip()
+        if not powod:
+            QMessageBox.warning(
+                self,
+                "Brak powodu",
+                "Wpisz, dlaczego usuwasz zawiadomienie ZAW-NR; powód zostaje w dzienniku.",
+            )
+            return
+        pozycja_numeru = self._tabela_zaw_nr.item(wiersz, 0)
+        if pozycja_numeru is None:
+            return
+        numer = int(pozycja_numeru.text())
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_ZAW_NR,
+            polecenia.usun_zawiadomienie_zaw_nr,
+            numer,
+            powod,
+            opis=f"Usunięcie ZAW-NR nr {numer}",
+        )
 
     def _zapisz_zaw_nr(self) -> None:
         pozycja = self._zaznaczona_pozycja()
