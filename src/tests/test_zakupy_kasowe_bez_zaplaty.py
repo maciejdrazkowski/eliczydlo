@@ -125,6 +125,7 @@ def _dostawa_art17(cfg, conn, **zmiany):
         stawka_vat="23",
         oswiadczenie_art17=True,
         usluga_zwolniona=False,
+        kolumna_kosztu="15",
     )
     dane.update(zmiany)
     return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(cfg, conn, kontekst=_kontekst(), **dane)

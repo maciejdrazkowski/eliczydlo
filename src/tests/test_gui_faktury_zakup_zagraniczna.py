@@ -273,6 +273,19 @@ def test_dialog_dostawy_art17_nie_zgaduje_stawki_ani_oswiadczenia(qtbot, watek_g
     assert (parametry["towar_art17"], parametry["stawka_vat"], parametry["oswiadczenie_art17"]) == (True, "23", True)
 
 
+def test_dialog_zakupu_zagranicznego_dostawa_towaru_czysci_kolumne_kosztu(qtbot, watek_gotowy):
+    """Import usług ma domyślnie kolumnę 15. Zaznaczenie dostawy towaru art. 17 zdejmuje wybór (`kolumna_kosztu()` to None),
+    a odznaczenie przywraca 15."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    assert dialog.kolumna_kosztu() == "15"
+    dialog._towar_art17.setChecked(True)
+    assert dialog.kolumna_kosztu() is None
+    dialog._towar_art17.setChecked(False)
+    assert dialog.kolumna_kosztu() == "15"
+
+
 def test_dialog_prawa_do_odliczenia_importu_bez_domyslnego_wyboru(qtbot):
     dialog = dialogi_ksef_modul.OdliczenieImportuDialog(_NUMER)
     qtbot.addWidget(dialog)

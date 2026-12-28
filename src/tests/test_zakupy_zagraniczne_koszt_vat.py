@@ -200,6 +200,18 @@ def test_druga_zmiana_z_potwierdzeniem_podaje_roznice_od_poprzedniego_stanu(cfg,
     assert _koszty_kpir(conn, "2026-12") == Decimal("1000.00")
 
 
+def test_import_uslug_bez_kolumny_kosztu_ksieguje_do_kolumny_15(cfg, conn):
+    # Kolumna bez wyboru to przy imporcie usług nadal 15 (pozostałe wydatki): odmowa dotyczy tylko dostawy towaru z art. 17.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pelne", kolumna_kosztu=None)
+
+    conn.row_factory = None
+    kolumny = conn.execute(
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
+    ).fetchall()
+    assert [Decimal(k) for (k,) in kolumny] == [Decimal("10000.00")]
+
+
 # Import 10 000 zł netto, VAT 23 % = 2 300 zł, w grudniu 2026 (zmiana w miesiącu importu, bez pytania o rodzaj).
 _IMPORT_10000_GRUDZIEN = ("2026-12-20", "DA-LIMIT-1", _DOSTAWCA_A, "PLN", "10000.00", None, None, "10000.00", "0")
 
