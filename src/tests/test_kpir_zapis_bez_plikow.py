@@ -116,8 +116,11 @@ def _xml_korekty(katalog: Path, nazwa: str, nr_ksef_oryginalu: str) -> str:
 
 
 def _liczby_zakupu(conn) -> tuple[Decimal, Decimal]:
-    """Kolumna 15 wpisu KPiR i K_43 rejestru VAT zakupu, jako liczby."""
-    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis").fetchone()[0]
+    """Kolumna 15 wpisu zakupu KPiR i K_43 rejestru VAT zakupu, jako liczby. Remanent początkowy też jest wierszem
+    `kpir_wpis` (pozycja nr 1, kol. 15 = 0), więc wiersz wybiera się po `zrodlo_typ`, a nie po pierwszej pozycji."""
+    kol15 = conn.execute(
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
+    ).fetchone()[0]
     k43 = conn.execute("SELECT k_43 FROM rejestr_vat_zakup").fetchone()[0]
     return Decimal(str(kol15)), Decimal(str(k43))
 
@@ -158,7 +161,8 @@ def test_adapter_bez_kolumny_kosztu_odmawia_przed_zapisem(baza):
             cfg, conn, faktura, kontekst=kontekst_testowy(), miesiac="2026-08"
         )
 
-    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
+    # Remanent początkowy jest wpisem kpir_wpis, więc liczymy tylko wiersze zakupu.
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == 0
 
 
 def test_korekta_srodka_bez_wpisu_zapisuje_te_same_kwoty_i_opis(baza, tmp_path):
