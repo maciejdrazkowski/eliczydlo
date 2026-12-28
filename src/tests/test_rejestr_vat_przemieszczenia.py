@@ -129,7 +129,8 @@ def _wysylka(cfg, conn, **kwargs):
         "opis": "pompy hydrauliczne",
         "ilosc": "120 sztuk",
     }
-    return uslugi_rejestr_vat.zapisz_call_off(cfg, conn, kontekst=_kontekst(), **(domyslne | kwargs))
+    id_wysylki, _uwaga = uslugi_rejestr_vat.zapisz_call_off(cfg, conn, kontekst=_kontekst(), **(domyslne | kwargs))
+    return id_wysylki
 
 
 def _liczba(conn, tabela: str) -> int:
@@ -645,7 +646,7 @@ def test_czesciowe_ustanie_daje_wdt_za_czesc_a_reszta_wraca(cfg_i_baza):
     cfg, conn = cfg_i_baza
     id_wysylki = _wysylka(cfg, conn)  # 15 000 zł
 
-    _id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+    _id_przem, dowod, _uwaga = uslugi_rejestr_vat.ustanie_call_off(
         cfg,
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata", wartosc="1000,00"
     )
@@ -688,7 +689,7 @@ def test_ustanie_warunkow_daje_wdt_dnia_zdarzenia_i_zamyka_wysylke(cfg_i_baza):
     cfg, conn = cfg_i_baza
     id_wysylki = _wysylka(cfg, conn)
 
-    id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+    id_przem, dowod, _uwaga = uslugi_rejestr_vat.ustanie_call_off(
         cfg,
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata"
     )
@@ -743,7 +744,7 @@ def test_czesciowe_przejecie_zmniejsza_wartosc_do_rozliczenia(cfg_i_baza):
         )
 
     # Po terminie rozlicza się tylko pozostałe 11 000 zł (art. 13l ust. 1 dotyczy towaru nieprzejętego).
-    _id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
+    _id_przem, dowod, _uwaga = uslugi_rejestr_vat.rozlicz_call_off(
         cfg,
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
     )
@@ -772,7 +773,7 @@ def test_call_off_termin_12_miesiecy_i_wdt_dnia_nastepnego(cfg_i_baza):
     dane.zbierz(conn, "2028-01")
     assert vat_dane.zbierz(conn, "2028-01").pozycje == {}
 
-    id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
+    id_przem, dowod, _uwaga = uslugi_rejestr_vat.rozlicz_call_off(
         cfg,
         conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
     )
@@ -2171,7 +2172,7 @@ def test_ustanie_wysylki_bez_numeru_wlasnego_wymaga_numeru_i_zapisuje_go_w_wdt(c
         )
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
-    _id, dowod = uslugi_rejestr_vat.ustanie_call_off(
+    _id, dowod, _uwaga = uslugi_rejestr_vat.ustanie_call_off(
         cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata",
         wartosc="1000,00", nr_vat_wlasny="de 123456789",
     )

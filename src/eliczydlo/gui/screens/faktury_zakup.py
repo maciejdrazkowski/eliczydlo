@@ -1052,17 +1052,23 @@ class EkranFakturyZakupu(QWidget):
             self._pokaz_wynik_przemieszczenia(wynik)
         elif id_polecenia == _POL_CALL_OFF:
             self._ustaw_zajety(False)
-            QMessageBox.information(
-                self, "Magazyn call-off", f"Zapisano wysyłkę call-off id={wynik}."
-            )
+            id_wysylki, uwaga = wynik
+            tekst = f"Zapisano wysyłkę call-off id={id_wysylki}."
+            QMessageBox.information(self, "Magazyn call-off", tekst if uwaga is None else f"{tekst} {uwaga}")
         elif id_polecenia == _POL_CALL_OFF_ZDARZENIE:
             self._ustaw_zajety(False)
-            # Przejęcie i powrót zwracają numer zdarzenia (do anulowania), ustanie i rozliczenie (id, numer WEW).
-            if isinstance(wynik, tuple):
-                tekst = f"Zapisano zdarzenie wysyłki call-off. Dokument: {wynik[1]}."
-            else:
+            # Przejęcie zwraca numer zdarzenia (do anulowania), powrót (numer zdarzenia, uwaga), ustanie i rozliczenie
+            # (id, numer WEW, uwaga). Zdanie o korekcie dopisuje się tylko wtedy, gdy nie jest None.
+            if isinstance(wynik, int):
                 tekst = f"Zapisano zdarzenie wysyłki call-off, numer zdarzenia {wynik} (do anulowania)."
-            QMessageBox.information(self, "Magazyn call-off", tekst)
+                uwaga = None
+            elif len(wynik) == 2:
+                tekst = f"Zapisano zdarzenie wysyłki call-off, numer zdarzenia {wynik[0]} (do anulowania)."
+                uwaga = wynik[1]
+            else:
+                tekst = f"Zapisano zdarzenie wysyłki call-off. Dokument: {wynik[1]}."
+                uwaga = wynik[2]
+            QMessageBox.information(self, "Magazyn call-off", tekst if uwaga is None else f"{tekst} {uwaga}")
         elif id_polecenia == _POL_CALL_OFF_LISTA:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Otwarte wysyłki call-off", self._opis_otwartych(wynik))
