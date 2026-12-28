@@ -1232,14 +1232,14 @@ def test_cit8e_rok_niekalendarzowy_z_okresem_ksiag_odmawia_bez_pliku(conn, cfg):
 
 def test_cit8e_pierwszy_rok_od_kwietnia_przechodzi_przy_okresie_kalendarzowym(conn, cfg, tmp_path):
     # Okres 1.04.2026–31.03.2027 kończy się przed startem ryczałtu, więc go nie dotyczy. Okres 1.04.2027–31.12.2027
-    # to pierwszy rok ryczałtu, kończący się 31.12: CIT-8E za 2027 powstaje. Ukryte zyski 100 000 zł z 10.05.2027
-    # przy stawce 10 % dają ryczałt 10 000 zł (podstawa 100 000 zł × 10 %).
+    # to pierwszy rok ryczałtu, kończący się 31.12: CIT-8E za 2027 powstaje. Ukryte zyski 100 000 zł z 10.04.2027,
+    # czyli w pierwszym miesiącu roku ryczałtu, przy stawce 10 % dają ryczałt 10 000 zł (podstawa 100 000 zł × 10 %).
     _ryczalt_od_kwietnia_2027(conn)
     ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 4, 1), data_do=date(2027, 3, 31))
     ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 4, 1), data_do=date(2027, 12, 31))
     uslugi_estonski.dodaj_podstawe(
-        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 5, 10),
-        kwota=Decimal("100000"), rok_zysku=None, opis="Wydatek nieuznany, maj 2027",
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 4, 10),
+        kwota=Decimal("100000"), rok_zysku=None, opis="Wydatek nieuznany, kwiecień 2027",
     )
 
     wynik = uslugi_estonski.cit8e(
