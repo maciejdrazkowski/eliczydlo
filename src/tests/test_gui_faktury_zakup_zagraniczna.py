@@ -381,7 +381,7 @@ def test_przycisk_odliczenia_importu_przekazuje_potwierdzenie_kosztu_poza_progra
 ):
     """Zaznaczone potwierdzenie zamkniętego miesiąca idzie do usługi jako `koszt_poza_programem=True`."""
     cfg, watek, _sciezka = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     wiersz = SimpleNamespace(

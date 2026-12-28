@@ -446,7 +446,7 @@ def test_zbiorcze_ma_wlasciciela_w_routerze(qtbot, watek_gotowy):
     Publiczny `zarejestruj` rzuca `ValueError`, gdy id ma już właściciela, więc to sprawdza rejestrację bez
     zaglądania w prywatny stan routera."""
     cfg, watek = watek_gotowy
-    ekran = EkranFakturyZakupu(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranFakturyZakupu(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     with pytest.raises(ValueError, match="RouterBledow"):
         watek.router_bledow.zarejestruj(ekran_modul._POL_ZBIORCZE, lambda *_: None)
@@ -456,7 +456,7 @@ def test_zbiorcze_bledy_pokazuje_ostrzezenie_po_zadaniu(qtbot, watek_gotowy, mon
     """C104#4. Błąd sprawdzania identyfikatorów zbiorczych zostaje widoczny w oknie: wynik zadania `ksef_zbiorcze`
     pokazuje ostrzeżenie, a nie znika po cichu. Sprawdzenie jest osobnym zadaniem po pobraniu."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     ostrzezenia: list[str] = []
@@ -476,7 +476,7 @@ def test_zbiorcze_zlecone_po_raporcie_i_odswiezeniu_listy(qtbot, watek_gotowy, m
     wątek ma jedną kolejkę, więc wcześniejsze zlecenie opóźniałoby odczyt listy o wszystkie zapytania o identyfikatory.
     Sekwencja jest dokładna, więc test pada też wtedy, gdy zlecenia nie ma wcale."""
     cfg, watek = watek_gotowy
-    ekran = EkranFakturyZakupu(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranFakturyZakupu(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     zdarzenia: list[str] = []
 
