@@ -538,9 +538,7 @@ def pobierz_fakture_sprzedazy(
 ) -> WierszFaktury | None:
     """Jedna faktura sprzedaży po id z tym samym rozgałęzieniem na KPiR i księgi co `pobierz_faktury_sprzedazy`.
     `None`, gdy faktury nie ma. Czyta tylko tę fakturę, więc karta faktury nie liczy braków całego roku."""
-    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return uslugi_ksiegi_dokumenty.wiersz_z_brakami_w_ksiegach(cfg, conn, faktura_id)
-    return uslugi_faktury.wiersz_z_brakami(cfg, conn, faktura_id)
+    return uslugi_sprzedaz.wiersz_faktury(cfg, conn, faktura_id)
 
 
 def pobierz_sprzedaz_miesiaca(

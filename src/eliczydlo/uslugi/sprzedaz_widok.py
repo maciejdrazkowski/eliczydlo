@@ -12,6 +12,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from typing import Literal
 
 from eliczydlo.bank import rozrachunki
@@ -237,8 +238,9 @@ def _faktury_z_zal15(conn: sqlite3.Connection) -> set[int]:
     return {int(w[0]) for w in conn.execute("SELECT DISTINCT faktura_id FROM pozycja_faktury_sprzedazy WHERE zalacznik_15 = 1")}
 
 
-def _wiersz_po_id(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> WierszFaktury | None:
-    """Ten sam wiersz co lista Faktur sprzedaży: tor księgowy wybiera konfiguracja, jak w `polecenia.pobierz_fakture_sprzedazy`."""
+def wiersz_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> WierszFaktury | None:
+    """Jedna faktura sprzedaży z brakami, ten sam wiersz co lista roku. Tor księgowy (KPiR albo księgi spółki) wybiera
+    tutaj konfiguracja, a nie adapter okna, bo adapter nie może rozgałęziać toru."""
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ksiegi_dokumenty.wiersz_z_brakami_w_ksiegach(cfg, conn, faktura_id)
     return uslugi_faktury.wiersz_z_brakami(cfg, conn, faktura_id)
@@ -340,7 +342,13 @@ def sprzedaz_miesiaca(
 
 
 def _pozycje(conn: sqlite3.Connection, faktura_id: int) -> tuple[tuple[PozycjaPanelu, ...], str | None]:
-    """Pozycje z XML. Gdy XML nie daje się odtworzyć (brak pliku, plik nieczytelny), wynik to pusta krotka i powód."""
+    """Pozycje z XML. Gdy XML nie daje się odtworzyć (brak ścieżki, brak pliku, plik nieczytelny), wynik to pusta
+    krotka i powód. Brak pliku sprawdza się przed odtworzeniem, bo `odtworz` rzuca tu zwykły `ValueError`."""
+    wiersz = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is None or not wiersz[0]:
+        return (), "faktura nie ma zapisanej ścieżki pliku XML"
+    if not Path(wiersz[0]).is_file():
+        return (), f"plik XML faktury nie istnieje: {wiersz[0]}"
     try:
         dane = faktury_odtworz.odtworz_z_bazy(conn, faktura_id)
     except (BladProgramuError, OSError) as blad:
@@ -398,7 +406,7 @@ def panel_faktury(
     """Karta jednej faktury: wiersz z brakami (ten sam co lista), termin, reszta, pozycje z XML, zapłaty, historia,
     załącznik 15, termin dosyłki, ostatnia próba KSeF, odbiorcy, wezwanie i klucze czynności.
     `None`, gdy faktury nie ma. Nic nie zapisuje."""
-    w = _wiersz_po_id(cfg, conn, faktura_id)
+    w = wiersz_faktury(cfg, conn, faktura_id)
     if w is None:
         return None
     zal = next(
