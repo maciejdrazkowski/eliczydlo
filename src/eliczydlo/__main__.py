@@ -16047,7 +16047,10 @@ def _polecenie_kpir_eksportuj_ksiega(args: argparse.Namespace) -> int:
         sciezka = uslugi_kpir.eksportuj_ksiege(cfg, conn, args.rok)
     finally:
         conn.close()
-    print(f"Eksport KPiR {args.rok}: {sciezka}")
+    if sciezka is None:
+        print(f"Brak wpisów w księdze za rok {args.rok}, plik nie powstał")
+    else:
+        print(f"Eksport KPiR {args.rok}: {sciezka}")
     return 0
 
 

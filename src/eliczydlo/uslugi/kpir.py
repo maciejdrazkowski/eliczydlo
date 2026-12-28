@@ -2920,8 +2920,12 @@ def ustaw_wynagrodzenie_natura(
     return kwota_dec == 0
 
 
-def eksportuj_ksiege(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
-    """CSV księgi KPiR za `rok` (`kpir-{rok}.csv`): okno, strona i CLI dostają ten sam plik."""
+def eksportuj_ksiege(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path | None:
+    """CSV księgi KPiR za `rok` (`kpir-{rok}.csv`): okno, strona i CLI dostają ten sam plik.
+
+    `None`, gdy za `rok` nie ma wpisu w księdze: sam nagłówek nie jest księgą, więc pliku nie ma."""
+    if conn.execute("SELECT 1 FROM kpir_wpis WHERE rok = ? LIMIT 1", (rok,)).fetchone() is None:
+        return None
     return kpir_eksport.eksportuj_kpir(conn, rok, cfg.sciezka("eksport") / f"kpir-{rok}.csv")
 
 
