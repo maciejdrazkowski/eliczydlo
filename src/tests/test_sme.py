@@ -1913,3 +1913,20 @@ def test_skrzynka_w_styczniu_pokazuje_cztery_kwartale_roku_poprzedniego_z_wagami
     ]
     assert [p.termin for p in informacje] == [date(2026, 4, 30), date(2026, 7, 31), date(2026, 10, 31), date(2027, 1, 31)]
     assert [p.waga for p in informacje] == ["Wysoki", "Wysoki", "Wysoki", "Średni"]
+
+
+def test_skrzynka_przekroczenie_z_terminem_w_grudniu_zostaje_w_styczniu(cfg, conn):
+    """Obrót 2026: 60 000,00 euro (10.03) i 40 000,01 euro (1.12), razem 100 000,01 euro. Przekroczenie 1.12.2026
+    (wtorek). 15 dni roboczych po tym dniu: 2.12 (1), 3.12 (2), 4.12 (3), 7.12 (4), 8.12 (5), 9.12 (6), 10.12 (7),
+    11.12 (8), 14.12 (9), 15.12 (10), 16.12 (11), 17.12 (12), 18.12 (13), 21.12 (14), 22.12 (15). Termin 22.12.2026
+    ma rok 2026, więc stary filtr po roku terminu tę pozycję ucinał."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-10", netto="60000.00", kraj="DE", waluta="EUR")
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-12-01", netto="40000.01", kraj="DE", waluta="EUR")
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2027, date(2027, 1, 10))
+
+    przekroczenia = [p for p in pozycje if p.identyfikator == "sme-przekroczenie:2026"]
+    assert len(przekroczenia) == 1
+    assert przekroczenia[0].termin == date(2026, 12, 22)
+    assert przekroczenia[0].waga == "Wysoki"
