@@ -582,6 +582,10 @@ class WatekZdalny(WatekBazy):
     ) -> Any:
         try:
             return self._wykonaj_na_serwerze(wywolanie, zadanie, wersja_kopii=wersja_kopii, command_id=command_id)
+        except WynikNierozstrzygniety:
+            # Serwer mógł zapis wykonać mimo zerwanej odpowiedzi, więc kopia w oknie jest starsza niż jego dziennik.
+            self._odswiez_po_wyniku_nieznanym()
+            raise
         except OknoError:
             # Serwer nie odpowiedział (stan kopii ustawia `_wykonaj_na_serwerze`), więc jego dziennik się nie zmienił.
             raise
@@ -734,6 +738,23 @@ class WatekZdalny(WatekBazy):
             )
         else:
             self.kopia_odswiezona.emit()
+
+    def _odswiez_po_wyniku_nieznanym(self) -> None:
+        """Świeża kopia po `WynikNierozstrzygniety`. Błąd odświeżenia idzie tylko do logu: wyjątek zapisu
+        ma dojść do ekranu, a stan kopii zostaje z `_wykonaj_na_serwerze`."""
+        try:
+            self._przeladuj_kopie()
+        except Exception as blad:  # noqa: BLE001 — wynik nieznany idzie do ekranu niezależnie od odświeżenia
+            log.warning("zdalny: po wyniku nierozstrzygniętym nie odświeżono kopii: %s", blad)
+            return
+        self._ustaw_stan(
+            replace(
+                self._stan_kopii,
+                nieaktualna=True,
+                przyczyna="wynik zapisu nieznany, serwer może jeszcze pracować",
+            )
+        )
+        self.kopia_odswiezona.emit()
 
     def _odswiez_po_odmowie(self) -> None:
         """Serwer ma nowsze dane niż kopia, na której użytkownik zdecydował:
