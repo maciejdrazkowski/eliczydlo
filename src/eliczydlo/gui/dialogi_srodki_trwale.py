@@ -265,6 +265,8 @@ class ZakupNieSrodekDialog(QDialog):
         self._faktura = QComboBox()
         for id_faktury, opis in faktury:
             self._faktura.addItem(opis, id_faktury)
+        # Bez domyślnego wyboru: decyzję „to nie środek” trzeba świadomie oprzeć na fakturze.
+        self._faktura.setCurrentIndex(-1)
         self._uzasadnienie = QLineEdit()
         self._uzasadnienie.setPlaceholderText("np. materiał zużyty w produkcji, nie wyposażenie")
 
