@@ -45,8 +45,8 @@ def test_zmiana_daty_na_inny_rok_szuka_szkicu_w_roku_nowej_daty(qtbot, pomost_za
     wyslane: list[int] = []
     monkeypatch.setattr(dialog, "_szukaj_szkicu", lambda: wyslane.append(dialog._rok_serii()))
 
+    # Zmiana daty sama zleca szukanie (sygnał pola); ręczne wywołanie handlera dublowałoby zapytanie.
     dialog._data_wystawienia.setDate(QDate(2027, 1, 5))
-    dialog._data_wystawienia_zmieniona(QDate(2027, 1, 5))
 
     assert wyslane == [2027]
 
