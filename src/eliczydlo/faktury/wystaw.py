@@ -477,6 +477,14 @@ def ostrzezenie_waluty_rachunku(conn: sqlite3.Connection, waluta: str) -> str | 
         )
     if waluta_rachunku == waluta:
         return None
+    if waluta_rachunku != "PLN":
+        # Wystawienie odmawia takiego rachunku przed numerem (`faktury.rachunek_w_innej_walucie`), więc ostrzeżenie
+        # nie może zapowiadać wydruku, którego nie będzie.
+        return (
+            f"Domyślny rachunek firmy jest w walucie {waluta_rachunku}, a faktura w walucie {waluta}. "
+            "Wystawienie odmówi, dopóki rachunek domyślny nie będzie w walucie faktury albo w PLN. "
+            "CO ZROBIĆ: ustaw inny rachunek domyślny poleceniem `bank rachunek ustaw-domyslny --id N`."
+        )
     return (
         f"Domyślny rachunek firmy jest w walucie {waluta_rachunku}, a faktura w walucie {waluta}. "
         f"Na wydruku pojawi się rachunek w walucie {waluta_rachunku}."
