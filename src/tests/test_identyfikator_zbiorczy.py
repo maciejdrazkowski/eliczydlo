@@ -239,6 +239,44 @@ def test_blad_api_zostaje_w_wyniku_i_nie_przerywa(conn):
     assert nieopisane == len(numery)
 
 
+def test_zerwanie_polaczenia_zostaje_w_wyniku_i_nie_wychodzi_z_wyjatkiem(conn):
+    numery = _trzy_faktury(conn)
+
+    def zerwanie(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("zerwane", request=request)
+
+    wynik = _uzupelnij(conn, zerwanie)
+
+    assert wynik.sprawdzone == 0
+    assert len(wynik.bledy) == 1
+    assert wynik.bledy[0].startswith("KSEF-1:")
+    nieopisane = conn.execute(
+        "SELECT COUNT(*) FROM faktura_zakupu WHERE zbiorcze_sprawdzono IS NULL"
+    ).fetchone()[0]
+    assert nieopisane == len(numery)
+
+
+def test_404_jednej_faktury_nie_zatrzymuje_sprawdzania_pozostalych(conn):
+    _zasiej(conn, "KSEF-1")
+    _zasiej(conn, "KSEF-2")
+    zdrowe = _api(identyfikatory={}, czlonkowie={}, zapytania=[])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.endswith("/KSEF-1"):
+            return httpx.Response(404, json={"status": 404, "title": "Nie znaleziono"})
+        return zdrowe(request)
+
+    wynik = _uzupelnij(conn, handler)
+
+    assert wynik.sprawdzone == 1
+    assert len(wynik.bledy) == 1
+    assert wynik.bledy[0].startswith("KSEF-1:")
+    sprawdzono = conn.execute(
+        "SELECT zbiorcze_sprawdzono FROM faktura_zakupu WHERE nr_ksef = 'KSEF-2'"
+    ).fetchone()[0]
+    assert sprawdzono == DZIS.isoformat()
+
+
 def test_lista_do_zaplaty_dokleja_tytul_zbiorczy_tylko_do_wspolnego_dostawcy(conn):
     numery = _trzy_faktury(conn)
     _zasiej(conn, "KSEF-INNY", NIP_INNEGO)
