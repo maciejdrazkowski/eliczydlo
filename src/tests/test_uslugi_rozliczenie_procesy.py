@@ -36,6 +36,8 @@ def _zasiej_podmiot(
     status_vat: str = "czynny",
     od: date = date(2026, 7, 1),
     status_vat_w_configu: str | None = None,
+    forma: str = "liniowy",
+    data_rozpoczecia: date = date(2026, 7, 14),
 ):
     (tmp_path / "dane").mkdir()
     dzialalnosc_status = (
@@ -46,7 +48,7 @@ def _zasiej_podmiot(
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
-        f"[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n{dzialalnosc_status}"
+        f"[dzialalnosc]\ndata_rozpoczecia = {data_rozpoczecia.isoformat()}\n{dzialalnosc_status}"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
@@ -65,11 +67,12 @@ def _zasiej_podmiot(
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=od,
-        forma_opodatkowania="liniowy",
+        forma_opodatkowania=forma,
         status_vat=status_vat,
         czestotliwosc_jpk=czestotliwosc_jpk,
         metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
+        **({"wplaty_ryczaltu": "miesieczna"} if forma == "ryczalt" else {}),
         # Nazwa z wykazu urzędów dla kodu 0202: profil ma pierwszeństwo
         # przed wykazem, więc wpis "Urząd Skarbowy Testowy" zmieniłby
         # odbiorcę przelewu, o który pyta test odbiorcy niżej.
@@ -91,6 +94,39 @@ def cfg_conn_kwartalny(tmp_path: Path):
     cfg, conn = _zasiej_podmiot(tmp_path, "kwartalna")
     yield cfg, conn
     conn.close()
+
+def test_ryczaltowiec_widzi_kwoty_w_kroku_4_i_na_wyliczeniach(tmp_path):
+    """Ryczałt JDG, VAT czynny miesięczny, bez DRA. Przychód 1000 zł z punktu 1 w ewidencji w marcu 2026, bez wpłat i faktur.
+    Ręcznie: zaliczka 1000 zł × 17 % = 170,00 zł; składka zdrowotna za przychód do 60 000 zł = 498,35 zł; VAT 0,00 zł;
+    razem 668,35 zł. Przed poprawką krok 4 to „Oczekuje” z „Brak wpisów KPiR”, a karty PIT i składki to myślniki z odmową
+    formy ryczałt, więc asercja statusu kroku 4 pada na starym kodzie."""
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    cfg, conn = _zasiej_podmiot(
+        tmp_path, "miesieczna", forma="ryczalt", od=date(2026, 1, 1), data_rozpoczecia=date(2026, 1, 1)
+    )
+    try:
+        uslugi_ryczalt.dodaj_przychod(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("przychód ryczałtu"),
+            data_uzyskania=date(2026, 3, 10),
+            kwota=Decimal("1000"),
+            punkt="1",
+            numer_dowodu="FV/1",
+            data_wpisu=date(2026, 3, 10),
+            dzisiaj=date(2026, 3, 10),
+        )
+        stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2026-03")
+        wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-03")
+    finally:
+        conn.close()
+
+    (krok_4,) = [krok for krok in stan.kroki if krok.numer == 4]
+    assert krok_4.status == "Zakończone"
+    assert [pozycja.kwota_tekst for pozycja in wyliczenia.pozycje] == ["170,00 zł", "498,35 zł", "0,00 zł"]
+    assert wyliczenia.razem_tekst == "668,35 zł"
+
 
 def _przygotuj_remanent(cfg, conn) -> None:
     from eliczydlo.uslugi import kpir as uslugi_kpir
