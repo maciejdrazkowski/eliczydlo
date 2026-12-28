@@ -159,6 +159,8 @@ _KOLUMNY = ("Data", "Typ", "Liczba pozycji", "Wartość")
 _SZEROKOSC_DATY = 110
 _SZEROKOSC_TYPU = 110
 _SZEROKOSC_LICZBY_POZYCJI = 120
+#: Minimalna szerokość kafla sumy (początkowy / końcowy), w pikselach.
+_SZEROKOSC_KAFLA_MIN = 220
 
 # pełne etykiety („Nazwa towaru",
 #: „Cena jednostkowa") nie mieszczą się w ~290 px, jakie ma panel prawy —
@@ -242,7 +244,7 @@ class EkranRemanenty(QWidget):
         # nagłówki kolumn KPIR). Szerokość zmierzona na zrzucie, nie
         # zgadnięta.
         for ramka in (ramka_poczatkowy, ramka_koncowy):
-            ramka.setMinimumWidth(220)
+            ramka.setMinimumWidth(_SZEROKOSC_KAFLA_MIN)
 
         pasek_kafli = QHBoxLayout()
         pasek_kafli.addWidget(ramka_poczatkowy)

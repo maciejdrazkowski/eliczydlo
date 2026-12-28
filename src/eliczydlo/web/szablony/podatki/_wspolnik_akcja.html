@@ -57,7 +57,8 @@
       </select>
     </label>
     <label>Poprawiony wpis do KRS <input type="date" name="obowiazuje_od" required></label>
-    <label>Poprawione wykreślenie (puste, gdy okres trwa) <input type="date" name="obowiazuje_do"></label>
+    <label>Poprawione wykreślenie z KRS <input type="date" name="obowiazuje_do"></label>
+    <label class="zaznacz"><input type="checkbox" name="okres_trwa" value="1"> Okres trwa: bez wykreślenia z KRS</label>
     <button type="submit">Popraw okres wspólnika</button>
   </form>
   <div id="wynik-wspolnik-popraw" aria-live="polite"></div>

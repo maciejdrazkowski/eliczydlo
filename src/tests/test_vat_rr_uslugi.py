@@ -10,7 +10,7 @@ zwrot idzie w koszt KPiR w miesiącu wystawienia (art. 23 ust. 1 pkt 43 lit. a P
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -71,6 +71,13 @@ def conn(tmp_path):
         )
     yield polaczenie
     polaczenie.close()
+
+
+@pytest.fixture(autouse=True)
+def _zegar_po_zaplatach_2027(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapłaty RR z 2027 r. są z przyszłości dla zegara CI (2026 r.), więc zegar programu stoi po nich.
+    Odmowę zapłaty z przyszłości sprawdza `test_zaplata_z_przyszlosci_odmawia_przed_zapisem`, który ustawia zegar sam."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
 
 
 def _kontekst() -> Kontekst:
@@ -1269,3 +1276,121 @@ def test_wiersze_rr_niosa_date_wplywu_dla_zaplaty_i_korekty(cfg, conn):
 
     wplywy = dict(conn.execute("SELECT dowod_zakupu, data_wplywu FROM rejestr_vat_zakup WHERE dowod_zakupu LIKE 'RR/%'").fetchall())
     assert wplywy == {"RR/2027/0001": "2027-04-15", "RR/2027/0002": "2027-05-05"}
+
+
+def test_zaplata_z_przyszlosci_odmawia_przed_zapisem(cfg, conn, monkeypatch):
+    # Zegar 1.04.2027, przelew z 2.04.2027: odmowa zanim cokolwiek się zapisze. Faktura zostaje bez zapłaty,
+    # a rejestr VAT nie dostaje wiersza, także dla formy przelew z tytułem.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 4, 1, 10, 0, tzinfo=UTC))
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 4, 1), data_wystawienia=date(2027, 4, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="późniejsza niż dziś") as blad:
+        _zaplac(cfg, conn, wynik.id, data_zaplaty=date(2027, 4, 2))
+    assert blad.value.kod == "rejestr_vat.data_zaplaty_przyszla"
+
+    assert conn.execute("SELECT data_zaplaty FROM faktura_rr WHERE id = ?", (wynik.id,)).fetchone()[0] is None
+    assert _rejestr(conn, "RR/2027/0001") == []
+
+
+def test_blad_eksportu_po_zapisie_zostawia_fakture_w_bazie(cfg, conn, monkeypatch):
+    # Eksport odmówił po zatwierdzeniu zapisu: wystawienie kończy się `BazaError`, a faktura zostaje w bazie.
+    from eliczydlo.bledy import BazaError
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+
+    def _zablokowany_plik(*_args, **_kwargs):
+        raise PermissionError("plik zablokowany")
+
+    monkeypatch.setattr(rv_eksport, "eksportuj_wszystko", _zablokowany_plik)
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(BazaError) as blad:
+        _wystaw(cfg, conn, rolnik_id)
+    assert blad.value.kod == "eksport.po_zapisie"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr WHERE numer = 'RR/2027/0001'").fetchone()[0] == 1
+
+
+def test_wycofany_blok_nie_zostawia_w_eksporcie_faktury(cfg, conn, tmp_path):
+    # Druga faktura w bloku, który się wycofuje: eksport idzie dopiero po zatwierdzeniu, więc żaden plik
+    # w `eksport/` nie dostaje jej wiersza, a zatwierdzona pierwsza faktura zostaje tak, jak była zapisana.
+    from eliczydlo.core.transakcja import transakcja
+
+    rolnik_id = _rolnik(conn)
+    _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="100")
+    eksport_dir = cfg.sciezka("eksport")
+    przed = {p.name: p.read_bytes() for p in eksport_dir.iterdir() if p.is_file()}
+
+    with pytest.raises(RuntimeError, match="wycofaj"):
+        with transakcja(conn):
+            _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="200")
+            raise RuntimeError("wycofaj")
+
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 1
+    assert {p.name: p.read_bytes() for p in eksport_dir.iterdir() if p.is_file()} == przed
+
+
+def test_zaplata_po_roku_eksportuje_dziennik_zdarzen_raz(cfg, conn, monkeypatch):
+    # Faktura z 30.12.2026 zapłacona gotówką 5.01.2027 bez odliczenia: zwrot idzie w KPiR grudnia 2026, a zapłata
+    # w 2027. Dwa lata to jeden przebieg eksportu, czyli jeden zapis dziennika zdarzeń, nie dwa.
+    from eliczydlo.core import eksport as core_eksport
+
+    wywolania: list[tuple] = []
+    oryginal = core_eksport.eksportuj_dziennik_zdarzen
+
+    def _licznik(*args, **kwargs):
+        wywolania.append(args)
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(core_eksport, "eksportuj_dziennik_zdarzen", _licznik)
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2026, 12, 30), data_wystawienia=date(2026, 12, 30))
+    wywolania.clear()
+
+    _zaplac(
+        cfg, conn, wynik.id, data_zaplaty=date(2027, 1, 5), forma="gotowka", rachunek=None, tytul_przelewu=None,
+    )
+
+    assert len(wywolania) == 1
+
+
+def test_cena_z_kropka_jako_tysiace_odmawia_a_z_przecinkiem_daje_tysiac_zl(cfg, conn):
+    # „1.000” można czytać jako tysiąc albo jako jeden złoty, więc program odmawia przed numerem. Zapis „1000,00”
+    # przy ilości 2 daje 2000,00 zł netto. Przed poprawką „1.000” przechodziło jako 1 zł i dawało 2,00 zł.
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(NieprawidloweDaneError, match="dwa sposoby"):
+        _wystaw(cfg, conn, rolnik_id, ilosc="2", cena="1.000")
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="2", cena="1000,00")
+    assert wynik.wartosc_netto == Decimal("2000.00")
+
+
+def test_korekta_z_cena_z_kropka_tysiace_odmawia_bez_zmiany_faktury(cfg, conn):
+    # „1.000” może być tysiącem albo jednym złotym, więc korekta odmawia jak wystawienie. Faktura zostaje bez zmiany.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    with pytest.raises(NieprawidloweDaneError, match="dwa sposoby"):
+        _skoryguj(cfg, conn, wynik.id, ilosc="1", cena="1.000")
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr WHERE korygowana_id = ?", (wynik.id,)).fetchone()[0] == 0
+    assert _kpir_koszt(conn, "2027-04") == Decimal("7000.00")
+
+
+def test_kazda_funkcja_zapisu_rr_zwraca_eksport_z_plikami_na_dysku(cfg, conn):
+    # Strażnik listy `eksport` w wyniku: wystaw, zapłać, skoryguj, rozlicz i cofnij oddają pliki, które są już na dysku
+    # po zatwierdzeniu. Pusta lista przeszłaby po cichu, bo żaden inny test RR jej nie czyta.
+    def _sprawdz(eksport):
+        assert eksport
+        assert all(plik.exists() for plik in eksport)
+
+    rolnik_id = _rolnik(conn)
+    wystawiona = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _sprawdz(wystawiona.eksport)
+    zaplacona = _zaplac(cfg, conn, wystawiona.id)
+    _sprawdz(zaplacona.eksport)
+    korekta = _skoryguj(cfg, conn, wystawiona.id, ilosc="1", cena="700")
+    _sprawdz(korekta.eksport)
+    _sprawdz(_rozlicz(cfg, conn, korekta.id, data_przeplywu=date(2027, 5, 12)).eksport)
+
+    druga = _wystaw(cfg, conn, rolnik_id, ilosc="2", cena="100")
+    _sprawdz(druga.eksport)
+    _sprawdz(_zaplac(cfg, conn, druga.id, tytul_przelewu=None).eksport)
+    _sprawdz(vat_rr.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), faktura_rr_id=druga.id).eksport)

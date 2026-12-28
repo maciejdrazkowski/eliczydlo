@@ -76,38 +76,46 @@ def zestawienie_okresu_do_eksportu(
     return zestawienie, eksport_dir / nazwa_pliku_zestawienia(zestawienie)
 
 
-def eksportuj_po_zmianie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> list[Path]:
+def eksportuj_po_zmianie(cfg: Konfiguracja, conn: sqlite3.Connection, *lata: int) -> list[Path]:
     """Eksport deterministyczny do `dane/eksport/`, gotowy do commita w
     gicie. Zwraca listę zapisanych plików (wołający — CLI albo GUI —
     decyduje, jak je pokazać użytkownikowi; ta funkcja nic nie drukuje).
 
+    Księga i rejestr VAT powstają dla każdego roku z `lata`, a dziennik zdarzeń raz na cały przebieg, więc
+    wołający z kilkoma latami nie dostaje dwóch dzienników.
+
     Eksport idzie zwykle po zatwierdzeniu zapisu w bazie, więc odmowa w jego trakcie nie znaczy, że nic nie zapisano.
     Wychodzi jako `BazaError`: strona nie pozwala wtedy ponowić operacji z tego samego formularza
-    (`web.operacje.jednorazowo`), a odmowy sprzed zapisu zostają zwykłymi odmowami."""
+    (`web.operacje.jednorazowo`), a odmowy sprzed zapisu zostają zwykłymi odmowami. Zapis plików pod blokadą
+    albo bez miejsca to `OSError`, więc też idzie tą drogą."""
     try:
-        return _eksportuj_pliki(cfg, conn, rok)
+        return _eksportuj_pliki(cfg, conn, *lata)
     except BazaError:
         raise
-    except (RuntimeError, ValueError) as blad:
+    except (OSError, RuntimeError, ValueError) as blad:
         raise BazaError(
             f"Eksport plików księgi nie powstał: {blad} Zanim powtórzysz operację, sprawdź, czy jest już zapisana.",
             kod="eksport.po_zapisie",
         ) from blad
 
 
-def _eksportuj_pliki(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> list[Path]:
+def _eksportuj_pliki(cfg: Konfiguracja, conn: sqlite3.Connection, *lata: int) -> list[Path]:
     from eliczydlo.core import eksport as core_eksport
     from eliczydlo.rejestr_vat import eksport as rv_eksport
     from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
     eksport_dir = cfg.sciezka("eksport")
+    unikalne = sorted(set(lata))
+    pliki: list[Path] = []
     if prowadzi_ksiegi_handlowe(cfg):
-        pliki = _eksportuj_tor_ksiag_handlowych(conn, eksport_dir, rok)
+        pliki.extend(_eksportuj_tor_ksiag_handlowych(conn, eksport_dir, unikalne))
     else:
         from eliczydlo.kpir import eksport as kpir_eksport
 
-        pliki = kpir_eksport.eksportuj_wszystko(conn, eksport_dir, rok)
-    pliki.extend(rv_eksport.eksportuj_wszystko(conn, eksport_dir, rok))
+        for rok in unikalne:
+            pliki.extend(kpir_eksport.eksportuj_wszystko(conn, eksport_dir, rok))
+    for rok in unikalne:
+        pliki.extend(rv_eksport.eksportuj_wszystko(conn, eksport_dir, rok))
     pliki.append(
         core_eksport.eksportuj_dziennik_zdarzen(conn, eksport_dir / "dziennik-zdarzen.jsonl")
     )
@@ -115,10 +123,10 @@ def _eksportuj_pliki(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> l
 
 
 def _eksportuj_tor_ksiag_handlowych(
-    conn: sqlite3.Connection, eksport_dir: Path, rok: int
+    conn: sqlite3.Connection, eksport_dir: Path, lata: list[int]
 ) -> list[Path]:
     """Dziennik księgowań i zestawienie obrotów i sald każdego okresu
-    obrotowego, który obejmuje choćby jeden dzień roku `rok` — odpowiednik
+    obrotowego, który obejmuje choćby jeden dzień któregoś roku z `lata` — odpowiednik
     `kpir_eksport.eksportuj_wszystko` dla toru ksiąg rachunkowych. Okres
     rozliczeniowy spółki nie musi pokrywać się z rokiem kalendarzowym
     (pierwszy okres wolno połączyć z rokiem następnym), więc dopasowanie
@@ -130,7 +138,7 @@ def _eksportuj_tor_ksiag_handlowych(
 
     pliki: list[Path] = []
     for okres in ksiegi_model.okresy(conn):
-        if not (okres.data_od.year <= rok <= okres.data_do.year):
+        if not any(okres.data_od.year <= rok <= okres.data_do.year for rok in lata):
             continue
         pliki.append(
             _eksportuj_dziennik_okresu(
