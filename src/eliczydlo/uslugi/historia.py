@@ -561,6 +561,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "zgloszenie_zus_zapisane": "Zapisano zgłoszenie ZUS",
     "zlozenie_odnotowane": "Odnotowano złożenie",
     "zlozenie_status_zmieniony": "Zmieniono status złożenia",
+    "zlozenie_potwierdzenie_uzupelnione": "Uzupełniono potwierdzenie złożenia",
     "zmiana_rolnika_rr": "Zmieniono dane rolnika ryczałtowego",
     "zmiana_stawki_amortyzacji_na_rok": "Zmieniono stawkę amortyzacji na rok",
     "znacznik_fep_ustawiony": "Ustawiono znacznik FEP",
