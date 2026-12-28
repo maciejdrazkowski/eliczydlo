@@ -270,6 +270,7 @@ from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.podatki.wspolnik import OkresWspolnika
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
@@ -3923,6 +3924,45 @@ def usun_wplate(
 ) -> str | None:
     """Usunięcie wpłaty: CLI, okno i strona wołają tę samą funkcję. Zwraca zdanie o nkup, jeśli usunięcie je ma."""
     return uslugi_podatki.usun_wplate(cfg, conn, id_wplaty, kontekst=kontekst)
+
+
+def zapisz_zwrot_nadplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    okres: str,
+    data_tekst: str,
+    kwota_tekst: str,
+    sposob: str,
+    kontekst: Kontekst,
+) -> str:
+    """Odnotowanie zwrotu nadpłaty VAT: CLI, okno i strona wołają tę samą funkcję z `uslugi.nadplaty`.
+    Zwraca zdanie po zapisie, to samo na każdym wejściu."""
+    komunikat = uslugi_nadplaty.odnotuj_zwrot_z_napisow(
+        conn,
+        kontekst,
+        rodzaj=rodzaj,
+        okres=okres,
+        data_tekst=data_tekst,
+        kwota_tekst=kwota_tekst,
+        sposob=sposob,
+    )
+    return uslugi_nadplaty.opis_zapisu_zwrotu(rodzaj, okres, sposob, komunikat)
+
+
+def usun_zwrot_nadplaty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_zwrotu: int, kontekst: Kontekst
+) -> str:
+    """Usunięcie odnotowanego zwrotu nadpłaty: CLI, okno i strona wołają tę samą funkcję i dostają to samo zdanie."""
+    return uslugi_nadplaty.usun_zwrot(conn, kontekst, id_zwrotu=id_zwrotu)
+
+
+def lista_zwrotow_nadplat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_nadplaty.ZwrotNadplaty, ...]:
+    """Odnotowane zwroty nadpłat VAT, po dacie: CLI, okno i strona czytają tę samą listę."""
+    return tuple(uslugi_nadplaty.lista_zwrotow(conn))
 
 
 def przeklasyfikuj_zaliczke_na_ryczalt(

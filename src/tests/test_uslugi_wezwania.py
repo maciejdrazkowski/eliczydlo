@@ -6,6 +6,8 @@ wiersz w bazie, plik FA(3) na dysku i wiersze pozycji, żeby
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -16,6 +18,7 @@ import pytest
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import wezwanie as dokument_wezwania
 from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import buduj_fa3, odtworz_z_bazy
@@ -1038,9 +1041,13 @@ def test_wystaw_bez_potwierdzenia_zalozen_odmawia_przed_zapisem(conn, cfg, tmp_p
 
 
 def test_drugie_wystawienie_tego_samego_dnia_nie_nadpisuje_pliku(conn, cfg, tmp_path):
-    """Plik wezwania mógł wyjść do dłużnika, więc drugie
-    wystawienie za tę samą fakturę tego samego dnia odmawia i nie rusza
-    pierwszego dokumentu ani jego wpisu w dzienniku."""
+    """Plik wezwania mógł wyjść do dłużnika, więc drugie wystawienie za tę samą fakturę
+    tego samego dnia zapisuje się obok pierwszego, z przyrostkiem `-2`. Pierwszy dokument
+    i jego wpis w dzienniku zostają bez zmian.
+
+    Przed poprawką drugie wywołanie rzuca `NieprawidloweDaneError` (asercja `_wystaw` bez `pytest.raises`
+    pada na tej odmowie). Po poprawce: `drugi.sciezka` kończy się na `-2.pdf`, bajty pierwszego
+    pliku są te same, a wpisów `wezwanie_wystawiono` jest o jeden więcej."""
     faktura_id = _zasiej_fakture(conn, tmp_path)
     pierwszy = _wystaw(
         cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN,
@@ -1050,11 +1057,40 @@ def test_drugie_wystawienie_tego_samego_dnia_nie_nadpisuje_pliku(conn, cfg, tmp_
     zapis = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono'"
     wpisow = int(conn.execute(zapis).fetchone()[0])
 
-    with pytest.raises(NieprawidloweDaneError, match="nie nadpisuje"):
-        _wystaw(
+    drugi = _wystaw(
+        cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN,
+        kontekst=kontekst_testowy(),
+    )
+
+    assert drugi.sciezka.name.endswith("-2.pdf")
+    assert drugi.sciezka != pierwszy.sciezka
+    assert pierwszy.sciezka.read_bytes() == bajty
+    assert int(conn.execute(zapis).fetchone()[0]) == wpisow + 1
+
+
+def test_drugie_wystawienie_w_tej_samej_transakcji_dostaje_wolna_nazwe(conn, cfg, tmp_path):
+    """Oba wystawienia w jednym `with transakcja(conn)`: pierwszy plik czeka jeszcze w `plik_oczekujacy`
+    i nie ma go na dysku, więc sprawdzenie samego dysku go nie widzi.
+
+    Przed poprawką drugie wystawienie dostaje tę samą ścieżkę, a po zatwierdzeniu bajty drugiego pliku
+    zastępują pierwszy (asercja `pierwszy.sciezka != drugi.sciezka` pada). Po poprawce: dwie ścieżki,
+    druga kończy się `-2.pdf`, a sha256 pierwszego pliku zgadza się z wpisem jego wystawienia."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    with transakcja(conn):
+        pierwszy = _wystaw(
+            cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN,
+            kontekst=kontekst_testowy(),
+        )
+        assert not pierwszy.sciezka.exists()
+        drugi = _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN,
             kontekst=kontekst_testowy(),
         )
 
-    assert pierwszy.sciezka.read_bytes() == bajty
-    assert int(conn.execute(zapis).fetchone()[0]) == wpisow
+    assert pierwszy.sciezka != drugi.sciezka
+    assert drugi.sciezka.name.endswith("-2.pdf")
+    wpisy = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono' ORDER BY id"
+    ).fetchall()
+    sha_pierwszego = json.loads(wpisy[0][0])["sha256_pdf"]
+    assert hashlib.sha256(pierwszy.sciezka.read_bytes()).hexdigest() == sha_pierwszego

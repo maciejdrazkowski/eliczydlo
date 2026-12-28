@@ -213,6 +213,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_wydruk_zaliczki": Wpis("podatki", "3"),
     "przeklasyfikuj_zaliczke_na_ryczalt": Wpis("podatki", "3"),
     "zapisz_wydruk_pit36l": Wpis("podatki", "3"),
+    "zapisz_zwrot_nadplaty": Wpis("podatki", "3"),
+    "usun_zwrot_nadplaty": Wpis("podatki", "3"),
     "zapisz_wydruk_pit36": Wpis("podatki", "3"),
     # Obroty i salda: okno i strona wołają tę samą funkcję co `ksiegi obroty --csv` i `ksiegi ksiega --csv`.
     "zapisz_zestawienie_obrotow_csv": Wpis("ksiegi_obroty_salda", "5"),
