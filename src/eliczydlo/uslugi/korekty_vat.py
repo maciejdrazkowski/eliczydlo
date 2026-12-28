@@ -3050,6 +3050,8 @@ def _korekty_zakupu_na_minus(
 
 
 def _wiersz_zakupu(r: sqlite3.Row, kwoty: dict[str, Decimal]) -> WierszZakupu:
+    """Wiersz zakupu z korektą (K_44 albo K_45). Niesie id faktury zakupu z rejestru, tak jak zwykły wiersz zakupu
+    w `jpk.dane`: bez niego wiersz nie wskazuje, z której faktury pochodzi korekta."""
     return WierszZakupu(
         lp=0,
         nr_dostawcy=r["nr_dostawcy"],
@@ -3066,6 +3068,7 @@ def _wiersz_zakupu(r: sqlite3.Row, kwoty: dict[str, Decimal]) -> WierszZakupu:
         znacznik=znacznik_zakupu(
             nr_ksef=r["nr_ksef"], bfk=bool(r["bfk"]), dokument_zakupu=r["dokument_zakupu"]
         ),
+        faktura_zakupu_id=int(r["faktura_zakupu_id"]),
     )
 
 
