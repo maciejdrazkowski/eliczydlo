@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
-from eliczydlo.podatki.kary_skarbowe import PRZYPADKI_ART_56B
+from eliczydlo.podatki.rejestr_regul import PRZYPADKI_ART_56B
 
 KATALOG_KART = Path(__file__).parent / "karty"
 

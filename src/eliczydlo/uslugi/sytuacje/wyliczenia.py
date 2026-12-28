@@ -410,7 +410,7 @@ def podwyzszona_stawka(
     if stan.vat_na(_dzien_vat(stan, trafienie)) != "czynny":
         return _nieznane("Podwyższona stawka odsetek dotyczy tylko czynnego podatnika VAT.")
     przypadek = parametry.get("przypadek", "")
-    if przypadek not in podatki_kary.PRZYPADKI_ART_56B:
+    if przypadek not in rejestr_regul.PRZYPADKI_ART_56B:
         return _nieznane("Nie wiadomo, który przypadek z art. 56b Ordynacji dotyczy tej sprawy.")
     if przypadek == "korekta":
         odmowa = _odmowa_progow_korekty(trafienie.kwota, odpowiedzi, parametry, termin)
