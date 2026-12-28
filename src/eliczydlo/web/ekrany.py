@@ -287,10 +287,19 @@ def sciezka_ekranu(request: Request, klucz: str, cfg: Konfiguracja) -> str | Non
     return None
 
 
+#: Dane osoby, które stara podstrona czytała z adresu. Strzałka miesiąca ich nie przenosi, bo PESEL nie może
+#: wracać w linkach ani w HTML strony.
+_DANE_OSOBY_Z_ADRESU = frozenset({"dane_pesel"})
+
+
 def _strzalka_miesiaca(request: Request, kon: KontekstEkranu, nowy: str) -> str:
     """Strzałka ‹ albo › wraca na tę samą podstronę (GET, z jej zapytaniem i nowym `okres`), a po zapisie (POST) na ekran."""
     if request.method == "GET":
-        parametry = [(klucz, wartosc) for klucz, wartosc in request.query_params.multi_items() if klucz != "okres"]
+        parametry = [
+            (klucz, wartosc)
+            for klucz, wartosc in request.query_params.multi_items()
+            if klucz not in ("okres", *_DANE_OSOBY_Z_ADRESU)
+        ]
         return f"{request.url.path}?{urlencode([*parametry, ('okres', nowy)])}"
     return f"{kon.sciezka}?{urlencode({'okres': nowy})}"
 
