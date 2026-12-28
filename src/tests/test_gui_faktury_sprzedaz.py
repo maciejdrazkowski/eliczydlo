@@ -1339,6 +1339,79 @@ def test_odpiecie_szkicu_nie_nadpisuje_nabywcy_wpisanego_w_formularzu(qtbot, wat
 
     assert dialog._pole_nazwa.text() == "Nowa sp. z o.o."
     assert dialog._przycisk_odepnij.isHidden() is True
+    # Baner nie traci ostrzeżeń o polach do ponownego wpisania ani o znacznikach „Zał. 15”; zdanie o zastępowaniu znika.
+    baner = dialog._banner_wznowienie.text()
+    assert "Zał. 15" in baner and "GTU i TP" in baner
+    assert "zastępuje fakturę" not in baner
+
+def test_zmiana_nip_nie_rusza_nazwy_wpisanej_recznie(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Czego nie robić: nazwa poprawiona ręcznie przetrwa zmianę NIP-u. Z wykazu znika tylko to, czego człowiek nie ruszył."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    _wykaz_z_nazwa_wedlug_nip(monkeypatch)
+
+    with _klient_zrywajacy_polaczenie() as klient:
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            qtbot.addWidget(dialog)
+        dialog._pole_nip.setText(_NABYWCA_NIP)
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SPRAWDZ_NIP):
+            dialog._przycisk_sprawdz_nip.click()
+        dialog._pole_nazwa.setText("Ręcznie wpisana sp.")
+
+        dialog._pole_nip.setText(_NIP_DRUGI)
+
+    assert dialog._pole_nazwa.text() == "Ręcznie wpisana sp."
+    assert dialog._pole_adres_l1.text() == ""
+    assert "jeszcze niesprawdzony" in dialog._etykieta_weryfikacji.text()
+
+def _szkic_z_nabywca_w_formularzu(qtbot, watek_gotowy, pomost_zadan) -> KreatorFakturyDialog:
+    """Kreator wznowiony ze szkicu dla NIP-u `_NABYWCA_NIP`, z nazwą i adresem szkicu."""
+    cfg, watek = watek_gotowy
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_nazwa = 'Szkic sp. z o.o.', nabywca_nip = ?, "
+        "nabywca_adres = 'ul. Szkicowa 3, 00-003 Szkicowo', tryb_vat = 'zwolniony_113', brutto = '1000.00', "
+        "status = 'robocza' WHERE id = ?",
+        (_NABYWCA_NIP, szkic.id),
+    )
+    conn.commit()
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        qtbot.addWidget(dialog)
+    return dialog
+
+def test_zmiana_nip_przy_wznowionym_szkicu_ostrzega_ze_nabywca_jest_ze_szkicu(qtbot, watek_gotowy, pomost_zadan):
+    """Nazwa i adres nadal pochodzą ze szkicu, a NIP w formularzu jest inny: etykieta ostrzega, pola zostają.
+    Wrócenie NIP-u szkicu zdejmuje ostrzeżenie."""
+    dialog = _szkic_z_nabywca_w_formularzu(qtbot, watek_gotowy, pomost_zadan)
+    ostrzezenie = f"Nazwa i adres pochodzą ze szkicu dla NIP {_NABYWCA_NIP}, sprawdź je"
+
+    dialog._pole_nip.setText(_NIP_DRUGI)
+
+    assert ostrzezenie in dialog._etykieta_weryfikacji.text()
+    assert dialog._pole_nazwa.text() == "Szkic sp. z o.o."
+    assert dialog._pole_adres_l1.text() == "ul. Szkicowa 3"
+
+    dialog._pole_nip.setText(_NABYWCA_NIP)
+
+    assert ostrzezenie not in dialog._etykieta_weryfikacji.text()
+
+def test_sprawdzenie_innego_nip_przy_wznowionym_szkicu_nadal_ostrzega(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Wynik wykazu dla nowego NIP-u wpisuje swoją etykietę, ale nie zdejmuje ostrzeżenia: nazwa dalej jest ze szkicu."""
+    _wykaz_z_nazwa_wedlug_nip(monkeypatch)
+    dialog = _szkic_z_nabywca_w_formularzu(qtbot, watek_gotowy, pomost_zadan)
+    dialog._pole_nip.setText(_NIP_DRUGI)
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SPRAWDZ_NIP):
+        dialog._przycisk_sprawdz_nip.click()
+
+    tekst = dialog._etykieta_weryfikacji.text()
+    assert "Znaleziono: Beta sp. z o.o." in tekst
+    assert f"Nazwa i adres pochodzą ze szkicu dla NIP {_NABYWCA_NIP}, sprawdź je" in tekst
+    assert dialog._pole_nazwa.text() == "Szkic sp. z o.o."
 
 # --- Stan 1 (Ładowanie) na ekranie Faktury sprzedaży ---
 
