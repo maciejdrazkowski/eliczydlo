@@ -987,7 +987,12 @@ def _limit_mzp_36_z_60(
                 )
     dzialalnosc.add(granica)
     z_podstawa.add(granica)
+    # Miesiąc zawieszony w całości nie podlega ubezpieczeniu (art. 36a ust. 2), więc nie zjada limitu 36 z 60 ani nie
+    # wchodzi do okresu 60 miesięcy (art. 18c ust. 11c).
+    dzialalnosc = {m for m in dzialalnosc if not miesiac_zawieszony_caly(conn, f"{m[0]:04d}-{m[1]:02d}")}
     z_podstawa &= dzialalnosc
+    if not z_podstawa:
+        return
 
     # Okresy 60 miesięcy liczy się po miesiącach działalności, od pierwszego miesiąca
     # z podstawą. Po sześćdziesiątym miesiącu następny miesiąc działalności otwiera nowy okres.
