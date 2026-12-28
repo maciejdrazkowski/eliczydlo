@@ -483,7 +483,7 @@ def test_rodzaj_pozycji_bez_rodzaju_wpisany_poleceniem_odblokowuje_pit8ar(jdg, r
 
 
 def test_zmiana_karty_po_zatwierdzeniu_nie_zmienia_zaliczki_pit4(jdg, rejestr_2027):
-    """Uwaga 4 i 8. Lista za luty i marzec 2027 zatwierdzona jako umowa o pracę, potem karta zmieniona na zlecenie.
+    """Lista za luty i marzec 2027 zatwierdzona jako umowa o pracę, potem karta zmieniona na zlecenie.
     Zaliczki PIT-4 z zatwierdzonych list mają zostać takie jak przed zmianą karty: zaliczka jest z pozycji, nie z karty.
     Przed poprawką czytało rodzaj z karty, więc zlecenie wypadało z PIT-4 i zaliczki były pustą mapą."""
     cfg, conn = jdg
@@ -502,7 +502,7 @@ def test_zmiana_karty_po_zatwierdzeniu_nie_zmienia_zaliczki_pit4(jdg, rejestr_20
 
 
 def test_migracja_0343_uzupelnia_tylko_umowy_bez_zmiany_rodzaju(jdg, rejestr_2027):
-    """Uwaga 1. Uzupełnienie z karty to dokładnie ten UPDATE z pliku 0343. Osoba A: rodzaj zmieniony po zatwierdzeniu
+    """Uzupełnienie z karty to dokładnie ten UPDATE z pliku 0343. Osoba A: rodzaj zmieniony po zatwierdzeniu
     (w dzienniku) zostaje NULL. Osoba B: bez zmiany dostaje rodzaj z karty. Test wykonuje tekst SQL z migracji."""
     from pathlib import Path as _Path
 
@@ -534,7 +534,7 @@ def test_migracja_0343_uzupelnia_tylko_umowy_bez_zmiany_rodzaju(jdg, rejestr_202
 
 
 def test_odmowa_bez_rodzaju_w_okresie_nie_dotyczy_wyplat_z_innego_roku(jdg, rejestr_2027):
-    """Uwaga 4. Pozycja bez rodzaju z wypłat 2027 odmawia dla okresu 2027, ale nie dla 2028: IFT za inny okres nie
+    """Pozycja bez rodzaju z wypłat 2027 odmawia dla okresu 2027, ale nie dla 2028: IFT za inny okres nie
     odmawia z powodu cudzej pozycji (`wyplaty_od`/`wyplaty_do` zawężają odmowę)."""
     cfg, conn = jdg
     _stopa(cfg, conn)
@@ -552,7 +552,7 @@ def _ubezpieczony(conn, umowa_id: int) -> int:
 
 
 def test_pozycja_bez_rodzaju_blokuje_tylko_swoj_miesiac_i_rok(jdg, rejestr_2027):
-    """Uwaga 10. Pozycja zatwierdzonej listy za luty 2027 (wypłata 10.03.2027) bez rodzaju blokuje sumy marca 2027
+    """Pozycja zatwierdzonej listy za luty 2027 (wypłata 10.03.2027) bez rodzaju blokuje sumy marca 2027
     i roku 2027, ale nie blokuje kwietnia 2027 ani roku 2028, w których osoba nie ma żadnej wypłaty (sumy 0 zł)."""
     cfg, conn = jdg
     _stopa(cfg, conn)
@@ -575,7 +575,7 @@ def test_pozycja_bez_rodzaju_blokuje_tylko_swoj_miesiac_i_rok(jdg, rejestr_2027)
 
 
 def test_znacznik_fep_wstecz_odmawia_przy_pozycji_bez_rodzaju_w_okresie(jdg, rejestr_2027):
-    """Uwaga 23. Pozycja bez rodzaju za marzec 2027 blokuje wpis FEP od lutego 2027, bo nie wiadomo, czy to umowa
+    """Pozycja bez rodzaju za marzec 2027 blokuje wpis FEP od lutego 2027, bo nie wiadomo, czy to umowa
     o pracę. Od kwietnia 2027 nie ma takiej pozycji w okresie. Gdy rodzaj jest wpisany, lista marca jest na liście FEP."""
     cfg, conn = jdg
     _stopa(cfg, conn)
