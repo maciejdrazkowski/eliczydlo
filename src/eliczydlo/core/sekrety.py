@@ -267,11 +267,15 @@ def _haslo_p12(cfg: Konfiguracja, srodowisko: str) -> tuple[bytes | None, str | 
     haslo = sekcja.get(f"haslo_p12_{srodowisko}")
     if not haslo:
         return None, None
-    ostrzezenie = (
-        f"hasło do ksef-{srodowisko}.p12 leży w {plik} jawnym tekstem. "
-        "Zaszyfruj je poleceniem `eliczydlo sekrety zaszyfruj-haslo-p12` "
-        "i usuń jawny wpis."
-    )
+    if srodowisko == "demo":
+        # Na demo nie ma rady o szyfrowaniu: wpis jawny jest jedyną drogą, a zaszyfrowany byłby nieczytelny.
+        ostrzezenie = f"hasoło do ksef-{srodowisko}.p12 leży w {plik} jawnym tekstem."
+    else:
+        ostrzezenie = (
+            f"hasoło do ksef-{srodowisko}.p12 leży w {plik} jawnym tekstem. "
+            "Zaszyfruj je poleceniem `eliczydlo sekrety zaszyfruj-haslo-p12` "
+            "i usuń jawny wpis."
+        )
     return str(haslo).encode("utf-8"), ostrzezenie
 
 
