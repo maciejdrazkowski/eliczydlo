@@ -471,7 +471,7 @@ def _pozycje_rozliczenia_wstecz(
 # --- źródło 2: miesiące gotowe do zamknięcia, a niezamknięte ---------------
 
 
-def _miesiace_z_dekretami(conn: sqlite3.Connection, okres_id: int) -> tuple[str, ...]:
+def _miesiace_z_dekretami(conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy) -> tuple[str, ...]:
     """Miesiące 'RRRR-MM', w których okres obrotowy ma choć jeden dekret
     — liczone po dacie OPERACJI, tak samo jak `rozliczenie
     ._dekrety_miesiaca`. Miesiąc bez dekretu nie jest kandydatem do
@@ -481,7 +481,7 @@ def _miesiace_z_dekretami(conn: sqlite3.Connection, okres_id: int) -> tuple[str,
         sorted(
             {
                 str(w["data_operacji"])[:7]
-                for w in uslugi_ksiegi.dekrety_okresu(conn, okres_id)
+                for w in uslugi_ksiegi.daty_dekretow(conn, okres.id, okres.data_od, okres.data_do)
             }
         )
     )
@@ -511,7 +511,7 @@ def _pozycje_domkniec_spolki(
         (miesiac, okres_obrotowy)
         for okres_obrotowy in ksiegi_model.okresy(conn)
         if okres_obrotowy.status == "otwarty"
-        for miesiac in _miesiace_z_dekretami(conn, okres_obrotowy.id)
+        for miesiac in _miesiace_z_dekretami(conn, okres_obrotowy)
     ]
     pozycje: list[PozycjaSkrzynki] = []
     widziane: set[str] = set()

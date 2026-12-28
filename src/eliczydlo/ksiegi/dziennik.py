@@ -841,3 +841,18 @@ def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> list[sqlite3.Row]
         "WHERE d.okres_id = ? ORDER BY d.data_zaksiegowania, d.numer",
         (okres_id,),
     ).fetchall()
+
+
+def daty_dekretow(
+    conn: sqlite3.Connection, okres_id: int, data_od: date, data_do: date
+) -> list[sqlite3.Row]:
+    """Dekrety okresu o dacie OPERACJI z przedziału [data_od, data_do], w kolejności dziennika, bez numeru z
+    dziennika. `nr_w_dzienniku` to podzapytanie po całym okresie na każdy wiersz, a wołający (miesiące,
+    pulpit, skrzynka) czytają tylko `numer`, `status`, `data_operacji` i `opis`."""
+    _ustaw_row_factory(conn)
+    return conn.execute(
+        "SELECT d.numer, d.status, d.data_operacji, d.opis FROM dekret AS d "
+        "WHERE d.okres_id = ? AND d.data_operacji BETWEEN ? AND ? "
+        "ORDER BY d.data_zaksiegowania, d.numer",
+        (okres_id, data_od.isoformat(), data_do.isoformat()),
+    ).fetchall()

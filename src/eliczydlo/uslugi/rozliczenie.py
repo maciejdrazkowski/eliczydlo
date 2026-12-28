@@ -638,11 +638,7 @@ def _dekrety_miesiaca(
     mówi, do którego miesiąca zdarzenie gospodarcze należy. Dekret
     zaksięgowany z opóźnieniem nadal jest zdarzeniem swojego miesiąca."""
     pierwszy, ostatni = _granice_miesiaca(okres)
-    return [
-        w
-        for w in uslugi_ksiegi.dekrety_okresu(conn, okres_obrotowy.id)
-        if pierwszy.isoformat() <= str(w["data_operacji"]) <= ostatni.isoformat()
-    ]
+    return uslugi_ksiegi.daty_dekretow(conn, okres_obrotowy.id, pierwszy, ostatni)
 
 
 def _opis_bez_wykonania(faktura: ksef_widok.WierszFakturyZakupu) -> str:
