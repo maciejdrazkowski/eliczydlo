@@ -331,3 +331,31 @@ def test_odmowa_wezwania_zwalnia_token_i_poprawione_pola_wykonuja_sie_tym_samym_
     assert odp.status_code == 200
     assert "Zapisano" in odp.text
     assert liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono") == przed + 1
+
+
+@pokrywa_mutacje("wystaw_wezwanie_do_zaplaty")
+def test_drugie_wezwanie_tego_samego_dnia_mowi_o_wczesniejszych_na_stronie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, tmp_path
+):
+    """Drugie wezwanie za tę samą fakturę tego samego dnia (inny token) zapisuje się jako `-2.pdf` i mówi
+    o wcześniejszym wezwaniu tym samym zdaniem co okno i CLI (`WynikWezwania.zdanie_o_wczesniejszych`).
+    Przed poprawką strona pokazuje tylko „Zapisano …”, więc asercja na zdaniu pada."""
+    faktura_id = _zasiej_nieoplacona(ustawienia, baza_ksiegowa, tmp_path)
+    sciezka = f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw"
+    pola = {
+        "zalozenia": "tak",
+        "na_dzien": NA_DZIEN,
+        "rekompensata": "tak",
+        "kurs": "4,2322",
+        "tabela": "103/A/NBP/2026",
+        "data_kursu": "2026-05-29",
+        "termin_dni": "7",
+    }
+    pierwsze = _post(klient, csrf_sesji, sciezka, token=TOKEN, **pola)
+    assert pierwsze.status_code == 200
+    assert "wcześniejsze wezwania" not in pierwsze.text
+
+    drugie = _post(klient, csrf_sesji, sciezka, token=TOKEN + "2", **pola)
+    assert drugie.status_code == 200
+    assert "-2.pdf" in drugie.text
+    assert "Za tę fakturę z tego dnia są już wcześniejsze wezwania (1); ich pliki zostają bez zmian." in drugie.text

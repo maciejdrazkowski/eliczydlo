@@ -427,11 +427,23 @@ def _generuj(conn, ids: list[int], handler):
         return zbiorcze.generuj(CFG, conn, faktury_zakupu_ids=ids, http=http)
 
 
-def _api_generowania(zadane: list[dict], zapytania: list[str], *, odpowiedz: httpx.Response | None = None):
-    """Odgrywa `POST /collective-identifiers`: zapisuje ciało żądania i zwraca nowy identyfikator."""
+def _api_generowania(
+    zadane: list[dict],
+    zapytania: list[str],
+    *,
+    odpowiedz: httpx.Response | None = None,
+    odczyt: httpx.Response | None = None,
+):
+    """Odgrywa KSeF przy generowaniu. `GET /collective-identifiers/ksef/{nr}` zwraca pustą listę (KSeF jeszcze nic
+    nie zna), a `POST /collective-identifiers` zapisuje ciało żądania i zwraca nowy identyfikator. `odpowiedz`
+    zastępuje tylko odpowiedź na POST, `odczyt` tylko odpowiedź na GET."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         zapytania.append(f"{request.method} {request.url.path}")
+        if request.method == "GET":
+            if odczyt is not None:
+                return odczyt
+            return httpx.Response(200, json={"collectiveIdentifiers": []})
         if odpowiedz is not None:
             return odpowiedz
         zadane.extend(json.loads(request.content)["invoices"])
@@ -450,8 +462,9 @@ def test_generuje_identyfikator_dla_trzech_faktur_i_zapisuje_czlonkow(conn, bez_
     assert wynik.identyfikator == INNY_IDENTYFIKATOR
     assert wynik.nr_ksef == tuple(numery)
     assert [f["ksefNumber"] for f in zadane] == numery
-    # Jedno wywołanie API na cały zestaw; `payment` nie idzie, bo kwoty nie są wiążące dla tego kroku.
-    assert zapytania == ["POST /collective-identifiers"]
+    # Przed POST-em jeden odczyt, czy KSeF nie zna już identyfikatora; potem jedno POST na cały zestaw.
+    # `payment` nie idzie, bo kwoty nie są wiążące dla tego kroku.
+    assert zapytania == ["GET /collective-identifiers/ksef/KSEF-1", "POST /collective-identifiers"]
     assert all("payment" not in f for f in zadane)
     czlonkowie = conn.execute(
         "SELECT identyfikator, nr_ksef FROM ksef_identyfikator_zbiorczy ORDER BY nr_ksef"
@@ -531,6 +544,93 @@ def test_blad_api_nie_zostawia_wiersza_ani_wpisu_w_dzienniku(conn, bez_logowania
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_identyfikator_zbiorczy_wygenerowany'"
     ).fetchone()[0]
     assert wpisy == 0
+
+
+def test_po_przerwaniu_generowania_drugie_przejmuje_identyfikator_z_ksef(conn, bez_logowania, monkeypatch):
+    """Pierwszy bieg: KSeF przyjmuje POST, ale zapis do bazy pada. Drugi bieg widzi w KSeF identyfikator obejmujący
+    dokładnie te faktury i zapisuje go bez kolejnego POST. Liczy się jeden POST na `/collective-identifiers`
+    na cały ciąg obu biegów i członkowie w bazie. Przed poprawką drugi bieg wysyła POST i tworzy nowy
+    identyfikator, więc asercja o braku POST pada."""
+    numery = _trzy_faktury(conn)
+    ids = _id_faktur(conn)
+    zapytania: list[str] = []
+    wyslany: list[bool] = [False]
+    zapis_oryginalny = zbiorcze.dziennik.zapisz
+
+    def zapis_pada(*_args, **_kwargs):
+        raise RuntimeError("przerwanie po wysłaniu do KSeF")
+
+    def ksef(request: httpx.Request) -> httpx.Response:
+        zapytania.append(f"{request.method} {request.url.path}")
+        if request.method == "POST" and request.url.path == "/collective-identifiers":
+            wyslany[0] = True
+            return httpx.Response(201, json={"collectiveIdentifierNumber": INNY_IDENTYFIKATOR})
+        if request.method == "GET":
+            # KSeF zna identyfikator dopiero po udanym POST-cie.
+            ids_ksef = [INNY_IDENTYFIKATOR] if wyslany[0] else []
+            return httpx.Response(
+                200, json={"collectiveIdentifiers": [{"collectiveIdentifierNumber": i} for i in ids_ksef]}
+            )
+        return httpx.Response(
+            200,
+            json={
+                "invoices": [
+                    {"collectiveIdentifierNumber": INNY_IDENTYFIKATOR, "ksefNumber": nr} for nr in numery
+                ]
+            },
+        )
+
+    monkeypatch.setattr(zbiorcze.dziennik, "zapisz", zapis_pada)
+    with pytest.raises(RuntimeError):
+        _generuj(conn, ids, ksef)
+    monkeypatch.setattr(zbiorcze.dziennik, "zapisz", zapis_oryginalny)
+    assert zapytania.count("POST /collective-identifiers") == 1
+    assert conn.execute("SELECT COUNT(*) FROM ksef_identyfikator_zbiorczy").fetchone()[0] == 0
+
+    zapytania.clear()
+    wynik = _generuj(conn, ids, ksef)
+
+    assert wynik.identyfikator == INNY_IDENTYFIKATOR
+    assert wynik.nr_ksef == tuple(numery)
+    assert "POST /collective-identifiers" not in zapytania
+    czlonkowie = conn.execute(
+        "SELECT nr_ksef FROM ksef_identyfikator_zbiorczy WHERE identyfikator = ? ORDER BY nr_ksef",
+        (INNY_IDENTYFIKATOR,),
+    ).fetchall()
+    assert [w[0] for w in czlonkowie] == sorted(numery)
+
+
+def test_404_odczytu_przed_generowaniem_nie_blokuje_wyslania(conn, bez_logowania):
+    """KSeF odpowiada 404 na odczyt identyfikatorów dla faktury, której jeszcze żaden identyfikator nie obejmuje.
+    To nie jest błąd generowania: program idzie dalej i wysyła zestaw, a identyfikator zapisuje się z członkami.
+    Przed poprawką 404 z odczytu rzucał `KsefError` i nie dochodziło do POST, więc asercja o zapisanym identyfikatorze padała."""
+    numery = _trzy_faktury(conn)
+    zadane: list[dict] = []
+    zapytania: list[str] = []
+    nieznana = httpx.Response(404, json={"status": 404, "title": "Nie znaleziono"})
+
+    wynik = _generuj(conn, _id_faktur(conn), _api_generowania(zadane, zapytania, odczyt=nieznana))
+
+    assert wynik.identyfikator == INNY_IDENTYFIKATOR
+    assert zapytania == ["GET /collective-identifiers/ksef/KSEF-1", "POST /collective-identifiers"]
+    assert [f["ksefNumber"] for f in zadane] == numery
+
+
+def test_odczyt_bez_jsonu_odmawia_zdaniem_przed_wyslaniem(conn, bez_logowania):
+    """Odpowiedź 200 bez treści JSON oznacza, że nie wiadomo, czy zestaw ma już identyfikator. Drugi POST mógłby
+    dać drugi identyfikator dla tych samych faktur, więc program odmawia po polsku, bez śladu stosu i bez POST.
+    Przed poprawką `json.JSONDecodeError` wylatywał z `generuj` i nie było kodu odmowy, więc asercja pada."""
+    _trzy_faktury(conn)
+    zapytania: list[str] = []
+    pusta = httpx.Response(200, content=b"")
+
+    with pytest.raises(KsefError) as blad:
+        _generuj(conn, _id_faktur(conn), _api_generowania([], zapytania, odczyt=pusta))
+
+    assert blad.value.kod == "ksef.zbiorcze_sprawdzenie"
+    assert "nic nie wysłano" in str(blad.value)
+    assert "POST /collective-identifiers" not in zapytania
+    assert conn.execute("SELECT COUNT(*) FROM ksef_identyfikator_zbiorczy").fetchone()[0] == 0
 
 
 def _zasiej_spoza_ksef(conn, numer: str, data: str = "2027-03-01") -> str:
@@ -686,3 +786,40 @@ def test_odmowa_uwierzytelnienia_wraca_w_bledach_a_nie_wyjatkiem(conn, cfg, kont
     assert fragment in wynik.bledy[0]
     assert wynik.sprawdzone == 0
 
+
+
+@pytest.mark.parametrize("wariant", ["nadzbior", "podzbior"])
+def test_identyfikator_o_innym_zestawie_nie_zostaje_przejety(conn, bez_logowania, wariant):
+    """KSeF zna identyfikator dla pierwszej z naszych faktur, ale obejmuje on inny zestaw: z obcą fakturą albo bez
+    jednej z naszych. Przejęcie go zapisałoby cudze faktury pod tym identyfikatorem, więc program wysyła POST i zapisuje
+    nowy identyfikator. Przed poprawką (porównanie zestawu pominięte) drugi bieg przejmuje stary, bez POST-u, i asercja
+    o nowym identyfikatorze oraz o POST-cie pada."""
+    numery = _trzy_faktury(conn)
+    czlonkowie_w_ksef = [*numery, "KSEF-OBCA"] if wariant == "nadzbior" else numery[:2]
+    zapytania: list[str] = []
+
+    def ksef(request: httpx.Request) -> httpx.Response:
+        zapytania.append(f"{request.method} {request.url.path}")
+        if request.method == "GET":
+            return httpx.Response(
+                200, json={"collectiveIdentifiers": [{"collectiveIdentifierNumber": IDENTYFIKATOR}]}
+            )
+        if request.url.path == "/collective-identifiers/invoices":
+            return httpx.Response(
+                200,
+                json={
+                    "invoices": [
+                        {"collectiveIdentifierNumber": IDENTYFIKATOR, "ksefNumber": nr} for nr in czlonkowie_w_ksef
+                    ]
+                },
+            )
+        return httpx.Response(201, json={"collectiveIdentifierNumber": INNY_IDENTYFIKATOR})
+
+    wynik = _generuj(conn, _id_faktur(conn), ksef)
+
+    assert wynik.identyfikator == INNY_IDENTYFIKATOR
+    assert zapytania.count("POST /collective-identifiers") == 1
+    czlonkowie = conn.execute(
+        "SELECT identyfikator FROM ksef_identyfikator_zbiorczy WHERE nr_ksef = ?", (numery[0],)
+    ).fetchall()
+    assert [w[0] for w in czlonkowie] == [INNY_IDENTYFIKATOR]
