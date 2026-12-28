@@ -416,6 +416,39 @@ def test_wniosek_zleca_adapter_nazwanie_i_gasi_przycisk_do_odpowiedzi(
     assert ekran._przycisk_wniosek.isEnabled()
 
 
+def test_wniosek_z_numerem_referencyjnym_dokancza_bez_nazwy(
+    qtbot, watek_gotowy, pomost_zadan, tmp_path, monkeypatch, zapadka_okien_bledu
+):
+    """Przerwany wniosek: pole nazwy puste, numer referencyjny wpisany. Adapter dostaje numer i pustą nazwę,
+    a walidacja nazwy nie odmawia. Oczekiwane: `referencja="REF-1"`, `nazwa=""`, żadnego ostrzeżenia o nazwie.
+    Dziś: pusta nazwa odmawia przed dialogiem i adapter nie zostaje wywołany.
+
+    MUTACJA-DOWOD: przywrócenie `sprawdz_nazwe_wlasna` przed gałęzią referencji — odmowa zamiast zlecenia.
+    """
+    cfg, watek = watek_gotowy
+    ekran = EkranUstawienia(cfg, watek, _stan(entity_id="WNIOSEK-REFERENCJA"))
+    qtbot.addWidget(ekran)
+    ekran._referencja_wniosku.setText("REF-1")
+
+    monkeypatch.setattr(ekran_ustawien, "potwierdz_nieodwracalne", lambda *a, **k: True)
+    zlecenia: list[dict[str, object]] = []
+
+    def _atrapa(*args, **kwargs):
+        zlecenia.append(kwargs)
+        return _wynik_wniosku(tmp_path)
+
+    monkeypatch.setattr(polecenia, "wniosek_certyfikat_ksef", _atrapa)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_ustawien._POL_WNIOSEK_CERTYFIKAT, timeout=5000):
+        ekran._wniosek_clicked()
+    qtbot.wait(50)
+
+    assert len(zlecenia) == 1
+    assert zlecenia[0].get("referencja") == "REF-1"
+    assert zlecenia[0].get("nazwa") == ""
+    assert [w.metoda for w in zapadka_okien_bledu.statyczne if w.metoda == "warning"] == []
+
+
 def test_wniosek_wynik_zwraca_przycisk_i_pokazuje_metadane_bez_sekretow(
     qtbot, watek_gotowy, pomost_zadan, tmp_path, monkeypatch, zapadka_okien_bledu
 ):

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import json
 import re
 from datetime import date
 from decimal import Decimal
@@ -484,6 +485,7 @@ def _wniosek(
     typ="authentication",
     srodowisko="test",
     nazwa="licencja-test-1",
+    referencja="",
     potwierdzenie=FRAZA_WNIOSKU,
     token=TOKEN,
 ):
@@ -495,6 +497,7 @@ def _wniosek(
             "typ": typ,
             "srodowisko": srodowisko,
             "nazwa": nazwa,
+            "referencja": referencja,
             "potwierdzenie": potwierdzenie,
         },
     )
@@ -553,3 +556,28 @@ def test_wniosek_zle_dane_to_400_bez_zadania(klient, konto, csrf_sesji, ustawien
     assert odp.status_code == 400
     (ile,) = wiersze(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE token_operacji = ?", (TOKEN + "zle",))[0]
     assert ile == 0
+
+
+def test_wniosek_bez_referencji_nie_niesie_klucza_referencja(klient, konto, csrf_sesji, ustawienia):
+    """Nowy wniosek idzie z nazwą i bez klucza `referencja`: parametry są dokładnie {srodowisko, typ, nazwa}."""
+    assert _wniosek(klient, csrf_sesji).status_code == 200
+    (parametry,) = wiersze(
+        ustawienia, "SELECT parametry FROM kolejka_zadan WHERE token_operacji = ?", (TOKEN,)
+    )[0]
+    assert json.loads(parametry) == {"srodowisko": "test", "typ": "authentication", "nazwa": "licencja-test-1"}
+
+
+@pokrywa_mutacje("wniosek_certyfikat_ksef")
+def test_wniosek_z_referencja_dokancza_bez_nazwy(klient, konto, csrf_sesji, ustawienia):
+    """Przerwany wniosek: pusta nazwa nie odmawia, a zadanie niesie numer referencyjny zamiast nazwy.
+
+    Oczekiwane: parametry dokładnie {srodowisko, typ, referencja}, bez klucza `nazwa` (kolejka odrzuca pusty napis).
+    MUTACJA-DOWOD: powrót do walidacji nazwy przy pustym polu nazwy daje 400 i brak zadania.
+    """
+    odp = _wniosek(klient, csrf_sesji, nazwa="", referencja="20261231-CR-1")
+    assert odp.status_code == 200
+    assert "ksef_wniosek_certyfikat" in odp.text and "oczekuje" in odp.text
+    (parametry,) = wiersze(
+        ustawienia, "SELECT parametry FROM kolejka_zadan WHERE token_operacji = ?", (TOKEN,)
+    )[0]
+    assert json.loads(parametry) == {"srodowisko": "test", "typ": "authentication", "referencja": "20261231-CR-1"}
