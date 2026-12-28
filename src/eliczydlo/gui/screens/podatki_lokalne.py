@@ -68,9 +68,11 @@ class EkranPodatkiLokalne(QWidget):
         self._przycisk_zapisz.setProperty("rola", "glowny")
         self._przycisk_odswiez = QPushButton("Odśwież")
 
-        self._numer_wpisu = QSpinBox()
-        self._numer_wpisu.setRange(1, 2_000_000_000)
-        self._przycisk_usun = QPushButton("Usuń wpis o numerze")
+        # Wpisy wybranego roku, z numerem jako danymi pozycji: nie da się usunąć wpisu, którego nie widać na liście.
+        self._decyzje: dict[int, uslugi_podatki_lokalne.Decyzja] = {}
+        self._wybor_wpisu = QComboBox()
+        self._przycisk_usun = QPushButton("Usuń wybrany wpis")
+        self._przycisk_usun.setEnabled(False)
 
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
@@ -92,8 +94,8 @@ class EkranPodatkiLokalne(QWidget):
         uklad.addWidget(QLabel("Raty, jedna na wiersz (termin;kwota):"))
         uklad.addWidget(self._raty)
         uklad.addWidget(self._przycisk_zapisz)
-        uklad.addWidget(QLabel("Usuń błędnie wpisany wpis (usuwa też raty z terminów, ślad zostaje w dzienniku). Numer z listy poniżej:"))
-        uklad.addWidget(self._numer_wpisu)
+        uklad.addWidget(QLabel("Usuń błędnie wpisany wpis (usuwa też raty z terminów, ślad zostaje w dzienniku). Wybierz wpis z listy:"))
+        uklad.addWidget(self._wybor_wpisu)
         uklad.addWidget(self._przycisk_usun)
         uklad.addWidget(QLabel("Wpisane za wybrany rok:"))
         uklad.addWidget(self._wynik)
@@ -142,11 +144,16 @@ class EkranPodatkiLokalne(QWidget):
         )
 
     def _usun(self) -> None:
-        numer = self._numer_wpisu.value()
+        numer = self._wybor_wpisu.currentData()
+        if numer is None:
+            return
+        decyzja = self._decyzje[numer]
         odpowiedz = QMessageBox.question(
             self,
             "Usunięcie wpisu",
-            f"Usunąć wpis podatku lokalnego nr {numer} razem z ratami? Terminy rat znikają, a ślad zostaje w dzienniku.",
+            f"Usunąć wpis nr {numer}: {uslugi_podatki_lokalne.PODATKI[decyzja.podatek]}, "
+            f"{uslugi_podatki_lokalne.DOKUMENTY[decyzja.dokument]}, rok {decyzja.rok}, rat: {len(decyzja.raty)}? "
+            "Terminy tych rat znikną, a ślad zostaje w dzienniku.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
@@ -176,6 +183,15 @@ class EkranPodatkiLokalne(QWidget):
             self.odswiez_stan()
 
     def _pokaz_stan(self, decyzje: tuple[uslugi_podatki_lokalne.Decyzja, ...]) -> None:
+        self._decyzje = {decyzja.id: decyzja for decyzja in decyzje}
+        self._wybor_wpisu.clear()
+        for decyzja in decyzje:
+            self._wybor_wpisu.addItem(
+                f"nr {decyzja.id}: {uslugi_podatki_lokalne.PODATKI[decyzja.podatek]}, "
+                f"{uslugi_podatki_lokalne.DOKUMENTY[decyzja.dokument]}, rok {decyzja.rok}",
+                userData=decyzja.id,
+            )
+        self._przycisk_usun.setEnabled(bool(decyzje))
         if not decyzje:
             self._wynik.setPlainText(f"Za {self._rok.value()} r. nie ma wpisanej decyzji ani deklaracji.")
             return
@@ -196,6 +212,9 @@ class EkranPodatkiLokalne(QWidget):
         pokaz_blad_domenowy(self, wyjatek)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
+        self._decyzje = {}
+        self._wybor_wpisu.clear()
+        self._przycisk_usun.setEnabled(False)
         self._raty.clear()
         self._korekta.setChecked(False)
         self._wynik.setPlainText("")
