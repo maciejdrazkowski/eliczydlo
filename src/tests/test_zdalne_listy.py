@@ -334,6 +334,9 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_propozycje_faktury",
         "pobierz_stan_kopii",
         "pobierz_diagnostyke",
+        # Sprzedaż miesiąca i karta faktury czytają termin płatności i stan prób z XML i bazy na serwerze.
+        "pobierz_sprzedaz_miesiaca",
+        "pobierz_panel_faktury",
         "pobierz_opis_srodowiska",
         "pobierz_dane_firmy",
         # Stan i wykaz przekształcenia oraz zestawienie ryczałtu od dochodów spółek czytają
