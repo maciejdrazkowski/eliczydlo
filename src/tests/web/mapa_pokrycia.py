@@ -650,6 +650,8 @@ BEZ_STRONY: dict[str, str] = {
     "zapisz_daty_interpretacji": "trasa w F23",
     "zaloz_podmiot": "strona nie zakłada podmiotów; centrum pokazuje procedurę `podmiot zaloz`, okno startu zakłada przez adapter",
     "dodaj_regule_konta": "regułę zapisuje przyjęcie paczki, a listę obsługuje CLI",
+    "zapisz_odpowiedz_sytuacji": "strona nie ma jeszcze ekranu sytuacji; zapis idzie przez `sytuacje odpowiedz`",
+    "zapisz_decyzje_sytuacji": "strona nie ma jeszcze ekranu sytuacji; zapis idzie przez `sytuacje wybierz|odloz|nie-dotyczy|zakoncz`",
     "usun_regule_konta": "regułę zapisuje przyjęcie paczki, a listę obsługuje CLI",
 }
 
