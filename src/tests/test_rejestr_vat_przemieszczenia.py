@@ -1404,12 +1404,12 @@ def _zloz_recznie(conn, rodzaj: str, okres: str) -> None:
     conn.commit()
 
 
-def test_anulowanie_wysylki_z_marca_przy_zlozonym_vat_ue_mowi_o_korekcie_vat_ue_nie_jpk(cfg_i_baza, monkeypatch):
+def test_anulowanie_wysylki_z_marca_przy_zlozonym_vat_ue_mowi_o_korekcie_vat_ue_nie_jpk(cfg_i_baza, vat_ue_zlozony):
     """JPK za marzec jest też złożony, a komunikat i tak mówi tylko o VAT-UE: wysyłka call-off idzie do grupy 4
     VAT-UE, a nie do ewidencji JPK."""
     cfg, conn = cfg_i_baza
     _zloz_recznie(conn, "JPK_V7M", "2027-03")
-    monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, okres: okres == "2027-03")
+    vat_ue_zlozony(("pozycja",), okres_zlozony="2027-03")
     _wysylka(cfg, conn, data_wysylki="2027-03-10", data_wprowadzenia="2027-03-10")
 
     komunikat = uslugi_rejestr_vat.anuluj_call_off(conn, kontekst=_kontekst(), call_off_id=1, powod="zły nabywca")
@@ -2586,9 +2586,9 @@ def test_ustanie_wylaczenia_za_miesiac_ze_zlozonym_jpk_i_vat_ue_mowi_o_korekcie(
     assert "art. 101" in komunikat
 
 
-def test_zapis_call_off_za_miesiac_ze_zlozonym_vat_ue_niesie_uwage_o_grupie_4(cfg_i_baza, monkeypatch):
+def test_zapis_call_off_za_miesiac_ze_zlozonym_vat_ue_niesie_uwage_o_grupie_4(cfg_i_baza, vat_ue_zlozony):
     cfg, conn = cfg_i_baza
-    monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, okres: okres == "2027-03")
+    vat_ue_zlozony(("pozycja",), okres_zlozony="2027-03")
 
     id_wysylki, uwaga = uslugi_rejestr_vat.zapisz_call_off(
         cfg,
@@ -2638,8 +2638,8 @@ def vat_ue_zlozony(monkeypatch):
     """Informacja VAT-UE za 2027-10 złożona i z pozycjami call-off do odnotowania. Podmienia odczyt listy, bo jej prawdziwy
     odczyt wymaga zapisanej informacji z rejestrem VAT-UE, a ta droga nie jest przedmiotem testu."""
 
-    def ustaw(pozycje: tuple[object, ...]) -> None:
-        monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, okres: okres == "2027-10")
+    def ustaw(pozycje: tuple[object, ...], okres_zlozony: str = "2027-10") -> None:
+        monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, okres: okres == okres_zlozony)
         monkeypatch.setattr(
             uslugi_vat_ue,
             "lista_call_off",

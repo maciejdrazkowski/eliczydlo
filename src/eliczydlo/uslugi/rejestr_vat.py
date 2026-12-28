@@ -1056,9 +1056,9 @@ def _rozepnij_zaplaty(
             (faktura_zakupu_id, faktura_zakupu_id),
         ).fetchall()
         zdanie_innych = f" Ten sam przelew rozdzielono też na: {', '.join(r[0] for r in inne)}." if inne else ""
-        pozycje = ", ".join(str(p) for p in rozdzielone)
+        ids_pozycji = ", ".join(str(p) for p in rozdzielone)
         raise NieprawidloweDaneError(
-            f"Dostawa jest opłacona rozdzielonym przelewem (pozycje wyciągu id {pozycje}).{zdanie_innych} "
+            f"Dostawa jest opłacona rozdzielonym przelewem (pozycje wyciągu id {ids_pozycji}).{zdanie_innych} "
             "Nic nie wycofano: przydział zostałby przy wycofanej fakturze. Cofnięcie rozdziału "
             "`bank cofnij-rozdzial-zakupu --pozycja ID` zdejmuje przydziały wszystkich faktur z tego przelewu, więc po nim "
             "trzeba rozdzielić przelew ponownie na pozostałe faktury (`bank rozdziel-zakupu --pozycja ID`).",
