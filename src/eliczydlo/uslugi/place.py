@@ -8528,7 +8528,8 @@ def przywroc_nkup_po_usunieciu_wplaty(
     opłacone w terminie (art. 15 ust. 4h CIT). Wołane w transakcji usunięcia wpłaty, po jej skasowaniu. Kwota
     i okres jak przy pierwszym ujęciu: te same listy i ta sama data ujęcia. Gdy warunki nie są spełnione, nic się
     nie zapisuje, a zdanie mówi, co zrobić. Okres obrotowy zamknięty: nkup nie wchodzi, a zdanie mówi o korekcie
-    poza programem. Złożony CIT-8 za rok przy otwartym okresie: nkup wchodzi, a zdanie mówi o korekcie CIT-8.
+    poza programem. Złożony CIT-8 za rok: ewidencja różnic jest zamknięta, więc nkup nie wchodzi i nic się nie zapisuje
+    (ani różnica, ani wiersz `nkup_dra`); zdanie mówi o korekcie CIT-8 poza programem. Usunięcie wpłaty zostaje.
     Zwraca zdanie do komunikatu albo `None`, gdy nie ma czego przywracać."""
     if wplata.rodzaj != podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA or not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return None
@@ -8551,11 +8552,12 @@ def przywroc_nkup_po_usunieciu_wplaty(
     try:
         listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
         kwota = _skladki_platnika_listy(conn, listy)
-        okres_obrotowy, _ = _okres_nkup_listy(conn, listy)
+        # Odmawia, gdy okresu obrotowego nie ma albo jest zamknięty pieczęcią.
+        _okres_nkup_listy(conn, listy)
     except NieprawidloweDaneError as blad:
         return f"Nkup za DRA {okres} nie został ujęty: {blad}"
-    rok = okres_obrotowy.data_od.year
-    cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
+    # Po złożonym CIT-8 za rok ta sama usługa zapisu odmawia: jej komunikat (z korektą CIT-8 poza programem) idzie
+    # do zdania, a w bazie nie zostaje ani różnica, ani wiązanie z DRA.
     try:
         with transakcja(conn):
             roznica_id = _ujmij_nkup_skladek(
@@ -8563,13 +8565,10 @@ def przywroc_nkup_po_usunieciu_wplaty(
             )
     except NieprawidloweDaneError as blad:
         return f"Nkup za DRA {okres} nie został ujęty: {blad}"
-    zdanie = (
+    return (
         f"Nkup nr {roznica_id} za DRA {okres} ujęty po usunięciu wpłaty #{wplata.id}: składki "
         f"{formatuj_kwote(kwota)} zł nie są opłacone w terminie {termin:%d.%m.%Y}."
     )
-    if cit8:
-        zdanie += f" Za {rok} złożono CIT-8, więc potrzebna jest korekta CIT-8 za {rok} poza programem."
-    return zdanie
 
 
 def dodaj_nkup_reczny(
