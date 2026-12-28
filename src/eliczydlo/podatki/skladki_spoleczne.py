@@ -1473,7 +1473,11 @@ def _wymagaj_koniec_zgodny_z_okresem(conn: sqlite3.Connection, wlasciciel: int, 
     najnowszy = max(obowiazujace, key=lambda o: o.obowiazuje_od)
     if najnowszy.obowiazuje_do is not None and najnowszy.obowiazuje_do > data_zakonczenia:
         raise PodatkiError(
-            "Koniec okresu ubezpieczenia i data zakończenia działalności są różne: popraw jedną z nich.",
+            f"Koniec okresu ubezpieczenia i data zakończenia działalności są różne: okres nr {najnowszy.id} "
+            f"kończy się {najnowszy.obowiazuje_do.strftime('%d.%m.%Y')}, a działalność kończy się "
+            f"{data_zakonczenia.strftime('%d.%m.%Y')}. Popraw jedną z nich: koniec okresu poleceniem "
+            f"`podatki okres-zamknij --okres {najnowszy.id} --do {data_zakonczenia.isoformat()}`, "
+            "a datę zakończenia działalności w config.toml w [dzialalnosc] data_zakonczenia.",
             kod="podatki.koniec_tytulu_rozjazd",
         )
 
