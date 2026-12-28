@@ -1288,7 +1288,7 @@ def test_kwartalna_zaliczka_i_vat_szacuja_sie_z_konca_kwartalu(tmp_path, conn, m
     }
     monkeypatch.setattr(
         uslugi_rozliczenie,
-        "platnosci_miesiaca",
+        "zobowiazania_miesiaca",
         lambda cfg_, conn_, okres, *, dzisiaj: _PlatnosciFalszywe(pozycje=pozycje.get(okres, ())),
     )
     monkeypatch.setattr(

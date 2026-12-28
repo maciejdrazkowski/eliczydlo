@@ -601,7 +601,7 @@ def _wplaty_miesiaca(
     z terminem albo bez terminu do „bez kwoty”, z własnym powodem. Inne wyjątki nie są
     łapane, więc błąd programu leci w górę."""
     try:
-        platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        platnosci = uslugi_rozliczenie.zobowiazania_miesiaca(
             cfg, conn, okres, dzisiaj=na_dzien
         )
     except PodatkiError as blad:

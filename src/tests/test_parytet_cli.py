@@ -431,6 +431,12 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.rozliczenie", "platnosci_miesiaca"): (
         "krok płatności procesu miesięcznego; CLI daje `rozliczenie status`"
     ),
+    ("eliczydlo.uslugi.rozliczenie", "bramka_miesiaca"): (
+        "bramka miesiąca: problemy i statusy kroków 5 i 7 bez kwot; CLI daje `rozliczenie status`"
+    ),
+    ("eliczydlo.uslugi.rozliczenie", "zobowiazania_miesiaca"): (
+        "zobowiązania okresu bez blokady wysyłki, dla przelewu i prognozy; CLI daje `rozliczenie status`"
+    ),
     ("eliczydlo.uslugi.rozliczenie", "podsumowanie_zamkniecia"): (
         "podsumowanie przed domknięciem; CLI daje `rozliczenie status`"
     ),

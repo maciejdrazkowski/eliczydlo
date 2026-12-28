@@ -364,7 +364,7 @@ def dane_podsumowania(
     # Krok 6 (podatki i składki z terminami i rachunkami). Awaria wyliczeń
     # NIE gasi podsumowania — kwoty księgi są niezależne od stawek.
     try:
-        platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        platnosci = uslugi_rozliczenie.zobowiazania_miesiaca(
             cfg, conn, okres, dzisiaj=dzisiaj
         )
         zobowiazania = platnosci.pozycje
@@ -441,7 +441,7 @@ def dane_podsumowania(
     porownania_zobowiazan: tuple[Porownanie, ...] = ()
     if not pierwszy_miesiac:
         try:
-            platnosci_poprzednie = uslugi_rozliczenie.platnosci_miesiaca(
+            platnosci_poprzednie = uslugi_rozliczenie.zobowiazania_miesiaca(
                 cfg, conn, poprzedni, dzisiaj=dzisiaj
             )
             porownania_zobowiazan = _porownania_zobowiazan(

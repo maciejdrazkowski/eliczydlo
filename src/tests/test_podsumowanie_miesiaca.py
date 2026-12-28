@@ -1871,7 +1871,7 @@ def _awaria_platnosci(monkeypatch: pytest.MonkeyPatch, *, okres: str) -> None:
             raise RuntimeError("awaria wyliczeń testowa")
         return prawdziwa(cfg, conn, miesiac, dzisiaj=dzisiaj)
 
-    monkeypatch.setattr(uslugi_rozliczenie, "platnosci_miesiaca", _platnosci)
+    monkeypatch.setattr(uslugi_rozliczenie, "zobowiazania_miesiaca", _platnosci)
 
 
 def test_awaria_wyliczen_biezacego_miesiaca_zostawia_ksiege_i_uwage(cfg_conn, monkeypatch):

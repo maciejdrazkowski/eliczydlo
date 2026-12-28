@@ -384,12 +384,12 @@ def _pozycje_rozliczenia(
     kategorii `Do decyzji`, nie do `Zablokowane`."""
     if uslugi_zaleglosci.okres_po_koncu(okres, uslugi_zaleglosci.koniec_podmiotu(cfg, conn)):
         return ()
-    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
-    if stan.poza_zakresem_ksiegi:
+    bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, okres)
+    if bramka.poza_zakresem_ksiegi:
         return ()
 
     pozycje: list[PozycjaSkrzynki] = []
-    for problem in stan.problemy:
+    for problem in bramka.problemy:
         if problem.kod in _KODY_POKRYTE_INDZIEJ:
             continue
         blokuje = problem.blokuje_zamkniecie or problem.blokuje_wysylke
@@ -519,10 +519,10 @@ def _pozycje_domkniec_spolki(
         if miesiac in widziane or miesiac >= okres_biezacy or uslugi_zaleglosci.okres_po_koncu(miesiac, koniec):
             continue
         widziane.add(miesiac)
-        stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, miesiac)
-        if stan.poza_zakresem_ksiegi or not stan.mozna_zamknac:
+        bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, miesiac)
+        if bramka.poza_zakresem_ksiegi or not bramka.mozna_zamknac:
             continue
-        if any(k.numer == 7 and k.status == "Zakończone" for k in stan.kroki):
+        if bramka.krok7.status == "Zakończone":
             continue
         pozycje.append(
             PozycjaSkrzynki(
@@ -653,8 +653,8 @@ def _pozycje_zamkniec(
             continue
         if wiersz.okres not in miesiace_z_wpisami:
             continue
-        stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, wiersz.okres)
-        if stan.poza_zakresem_ksiegi or not stan.mozna_zamknac:
+        bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, wiersz.okres)
+        if bramka.poza_zakresem_ksiegi or not bramka.mozna_zamknac:
             continue
         pozycje.append(
             PozycjaSkrzynki(
