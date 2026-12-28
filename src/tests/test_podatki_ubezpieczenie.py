@@ -14,6 +14,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.podatki import pit37, wplaty
 from eliczydlo.podatki import ubezpieczenie as ub
+from eliczydlo.zlozenia import model as zlozenia_model
 
 #: Dzień, od którego liczy się „trwa” (koniec w tym dniu lub później to jeszcze trwanie). Stały, bez zegara.
 DZIS = date(2026, 12, 22)
@@ -1363,3 +1364,104 @@ def test_wakacje_przy_nieistniejacym_okresie_zachowuja_kod_ulga(tmp_path, conn):
             podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
         )
     assert blad.value.kod == "podatki.ulga"
+
+
+def test_podstawa_etatu_za_zlozona_dra_wymaga_potwierdzenia(tmp_path, conn):
+    """Właściciel z okresem od 1.01.2026 bez końca i złożoną DRA za marzec 2027. Podstawa z etatu od 2027-03 bez
+    końca zmienia składkę za ten miesiąc, więc bez potwierdzenia odmawia i nie zapisuje wiersza. Z potwierdzeniem
+    zapisuje jeden wiersz. Ręcznie: 2027-03 należy do okna od 2027-03 bez końca, więc DRA za ten miesiąc jest objęta."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None)
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    zlozenia_model.zapisz(
+        conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2027-03", zlozono="2027-04-20 10:00"
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_podstawe_etatu(
+            conn, ubezpieczony_id=uid, miesiac_od="2027-03", miesiac_do=None, kwota=Decimal("4806.00")
+        )
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2027-03" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM podstawa_etatu").fetchone()[0] == 0
+
+    ub.zapisz_podstawe_etatu(
+        conn,
+        ubezpieczony_id=uid,
+        miesiac_od="2027-03",
+        miesiac_do=None,
+        kwota=Decimal("4806.00"),
+        potwierdzam_korekte_dra=True,
+    )
+    assert conn.execute("SELECT COUNT(*) FROM podstawa_etatu").fetchone()[0] == 1
+
+
+def test_ulga_wakacje_za_zlozona_dra_wymaga_potwierdzenia(tmp_path, conn):
+    """Okres 05 10 z pełnymi składkami od 1.01.2026 bez końca i złożona DRA za marzec 2027. Wakacje składkowe za
+    marzec 2027 zmieniają składkę tego miesiąca, więc bez potwierdzenia odmawia i nie trafia do ulga_skladkowa.
+    Z potwierdzeniem zapisuje się jeden wiersz. Ręcznie: 1.03.2027 do 31.03.2027 to pełny marzec (31 dni)."""
+    _wlasciciel_z_okresem(
+        conn, od=date(2026, 1, 1), do=None, zakres=("zdrowotne", "emerytalne", "rentowe")
+    )
+    oid = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    zlozenia_model.zapisz(
+        conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2027-03", zlozono="2027-04-20 10:00"
+    )
+    wpis = dict(
+        okres_ubezpieczenia_id=oid,
+        rodzaj="wakacje_skladkowe",
+        obowiazuje_od=date(2027, 3, 1),
+        obowiazuje_do=date(2027, 3, 31),
+        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(conn, **wpis)
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+    ulga_id = ub.zapisz_ulge(conn, **wpis, potwierdzam_korekte_dra=True)
+    assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
+
+
+def test_nowe_okno_podstawy_zamykajace_stare_odmawia_przy_rozliczonym_miesiacu(tmp_path, conn):
+    """Okno otwarte od 2025-01 (bez podstawy wpisanej osobno), wpłata za sierpień 2026, nowe okno 2026-01 do 2026-03
+    bez potwierdzenia. Nowe okno zamyka stare na 2025-12, więc miesiące od 2026-01 zmieniają się: w tym sierpień 2026
+    z wpłatą. Odmowa, a stare okno zostaje bez końca. Ręcznie: sierpień 2026 wypada w zakresie od 2026-01 do końca."""
+    _wlasciciel_z_okresem(conn, od=date(2025, 1, 1), do=None, podstawa_er_z_etatu="4806.00")
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_podstawe_etatu(
+            conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do="2026-03", kwota=Decimal("5000.00")
+        )
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-08" in str(blad.value)
+    okna = ub.lista_podstaw_etatu(conn, uid)
+    assert [(w.miesiac_od, w.miesiac_do) for w in okna] == [("2025-01", None)]
+
+
+def test_nowe_okno_zamkniete_przed_rozliczonym_miesiacem_przechodzi(tmp_path, conn):
+    """Bez otwartego okna, wpłata za sierpień 2026, nowe okno 2026-01 do 2026-03 bez potwierdzenia. Sierpień leży
+    poza nowym oknem i nic go nie zmienia, więc zapis przechodzi. Ręcznie: 2026-08 > 2026-03, zakres nie obejmuje."""
+    _wlasciciel_z_okresem(conn, od=date(2025, 1, 1), do=None)
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("1000.00"),
+    )
+
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do="2026-03", kwota=Decimal("4806.00")
+    )
+    okna = ub.lista_podstaw_etatu(conn, uid)
+    assert [(w.miesiac_od, w.miesiac_do) for w in okna] == [("2026-01", "2026-03")]
