@@ -658,4 +658,5 @@ BEZ_STRONY: dict[str, str] = {
 ZASTAPIONE_NA_STRONIE: dict[str, str] = {
     "zarejestruj_zalacznik_roczny": "zarejestruj_zalacznik_roczny_z_bajtow",
     "importuj_csv_wyciagu": "importuj_csv_wyciagu_z_bajtow",
+    "importuj_mt940_wyciagu": "importuj_mt940_z_bajtow",
 }

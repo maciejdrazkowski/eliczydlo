@@ -669,7 +669,7 @@ def test_upload_csv_ten_sam_token_i_ten_sam_plik_to_powtorka(klient, csrf_sesji,
     assert [k.name for k in _wyciagi(ustawienia)] == ["wyciag.csv"]
 
 
-@pokrywa_mutacje("importuj_mt940_z_bajtow", "importuj_mt940_wyciagu")
+@pokrywa_mutacje("importuj_mt940_z_bajtow")
 def test_upload_mt940_importuje_pozycje_zapisuje_kopie_i_eksport(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     tresc = FIXTURE_20.read_bytes()
     odp = _wgraj(klient, csrf_sesji, "wyciag wrzesien.sta", tresc)
