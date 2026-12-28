@@ -213,6 +213,9 @@ def test_po_jednym_stornie_zamkniety_miesiac_przyjmuje_jeden_raport_z_tego_dnia(
         _zapisz(cfg, conn, brutto="500,00")
 
     assert blad.value.kod == "rejestr_vat.raport_kasy_zamkniety"
+    # Drugi raport z dnia, także na inną stawkę, nie wejdzie w programie: idzie do korekty JPK poza programem.
+    assert "Jedno storno przyjmuje jeden raport zastępujący z tego dnia" in str(blad.value)
+    assert "także na inną stawkę, dopisz w korekcie JPK poza programem" in str(blad.value)
     # Oryginał, storno i pierwszy raport zastępujący, bez drugiego.
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy WHERE data_raportu = ?", _DATA) == 3
 
