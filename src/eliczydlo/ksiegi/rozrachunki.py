@@ -446,8 +446,32 @@ _TABELE_PODMIOTU_FAKTURY: dict[str, tuple[str, str]] = {
 }
 
 
+def korzen_sprzedazy_sql(kolumna: str) -> str:
+    """Wyrażenie SQL: korzeń faktury sprzedaży z kolumny `kolumna`. Korekta (FK) należy do faktury, którą koryguje,
+    więc rozrachunek i wpłaty jednej należności stoją na jednym korzeniu (Y02-18). Korekt korekt program odmawia,
+    więc jeden poziom wystarcza."""
+    return (
+        f"COALESCE((SELECT f.koryguje_fakture_id FROM faktura_sprzedazy AS f WHERE f.id = {kolumna}), {kolumna})"
+    )
+
+
+#: Korzeń faktury dokumentu (`dok`): sprzedaży wg `korzen_sprzedazy_sql`, zakupu bez zmian.
+KORZEN_DOKUMENTU_SQL = (
+    "(CASE WHEN dok.encja_typ = 'faktura_sprzedazy' THEN " + korzen_sprzedazy_sql("dok.encja_id") + " ELSE dok.encja_id END)"
+)
+
+
+def korzen_faktury_sprzedazy(conn: sqlite3.Connection, faktura_id: int) -> int:
+    """Korzeń faktury sprzedaży: faktura pierwotna dla korekty, a sama faktura dla pozostałych."""
+    wiersz = conn.execute("SELECT koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        return faktura_id
+    return int(wiersz[0])
+
+
 def _faktura_zapisu(conn: sqlite3.Connection, zapis_id: int) -> tuple[str, int] | None:
-    """(rodzaj, id) faktury, której dekret stoi za tym zapisem, albo `None`, gdy dekret faktury nie ma."""
+    """(rodzaj, id) faktury, której dekret stoi za tym zapisem, albo `None`, gdy dekret faktury nie ma. Dla sprzedaży
+    id to korzeń: korekta i jej faktura pierwotna to jedna należność (Y02-18)."""
     wiersz = conn.execute(
         """
         SELECT dok.encja_typ, dok.encja_id
@@ -460,7 +484,10 @@ def _faktura_zapisu(conn: sqlite3.Connection, zapis_id: int) -> tuple[str, int] 
     ).fetchone()
     if wiersz is None or str(wiersz[0]) not in _TABELE_PODMIOTU_FAKTURY:
         return None
-    return str(wiersz[0]), int(wiersz[1])
+    rodzaj, id_faktury = str(wiersz[0]), int(wiersz[1])
+    if rodzaj == "faktura_sprzedazy":
+        id_faktury = korzen_faktury_sprzedazy(conn, id_faktury)
+    return rodzaj, id_faktury
 
 
 def _klucz_podmiotu_zapisu(conn: sqlite3.Connection, zapis_id: int) -> str | None:
@@ -705,9 +732,11 @@ def _limit_pozycji_wyciagu(
         "SELECT faktura_sprzedazy_id, kwota_grosze FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?",
         (pozycja_id,),
     ).fetchall()
-    przypisane: set[tuple[str, int]] = {("faktura_sprzedazy", int(p[0])) for p in przydzialy}
+    przypisane: set[tuple[str, int]] = {
+        ("faktura_sprzedazy", korzen_faktury_sprzedazy(conn, int(p[0]))) for p in przydzialy
+    }
     if wiersz[1] is not None:
-        przypisane.add(("faktura_sprzedazy", int(wiersz[1])))
+        przypisane.add(("faktura_sprzedazy", korzen_faktury_sprzedazy(conn, int(wiersz[1]))))
     if wiersz[2] is not None:
         przypisane.add(("faktura_zakupu", int(wiersz[2])))
     if przypisane and faktura not in przypisane:
@@ -734,14 +763,15 @@ def _limit_pozycji_wyciagu(
                 kod="ksiegi.pozycja_uzyta_gdzie_indziej",
             )
         return None
-    przydzial = next(
-        (int(p[1]) for p in przydzialy if faktura == ("faktura_sprzedazy", int(p[0]))), None
-    )
-    if przydzial is not None and faktura is not None:
+    # Przydziały na fakturę o tym samym korzeniu (korekta i jej faktura pierwotna) to jedna należność, więc się sumują.
+    przydzialy_na_fakture = [
+        int(p[1]) for p in przydzialy if faktura == ("faktura_sprzedazy", korzen_faktury_sprzedazy(conn, int(p[0])))
+    ]
+    if przydzialy_na_fakture and faktura is not None:
         uzyte = rozliczone_z_pozycji(
             conn, pozycja_id=pozycja_id, encja_typ=faktura[0], faktura_id=faktura[1]
         )
-        return przydzial - roznica_g, uzyte
+        return sum(przydzialy_na_fakture) - roznica_g, uzyte
     uzyte = int(
         conn.execute(
             "SELECT COALESCE(SUM(kwota_grosze), 0) FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?",
@@ -1341,9 +1371,11 @@ def rozliczone_z_pozycji(
 ) -> int:
     """Grosze, które rozliczenia rozrachunków tej faktury zdjęły z pozycji wyciągu: ręcznie z `wyciag_pozycja_id`
     albo wcześniejszym domknięciem. Domknięcie księguje tylko resztę przydziału, więc tę kwotę od przydziału odejmuje.
+    Dla sprzedaży liczy się po korzeniu: rozliczenie korekty zdejmuje z pozycji także kwotę faktury pierwotnej (Y02-18).
     `pomin_zapis_id` wyłącza rozliczenia własnego zapisu wpłaty, która jest już przypisana do tej faktury węzłem domknięcia."""
+    korzen = korzen_faktury_sprzedazy(conn, faktura_id) if encja_typ == "faktura_sprzedazy" else faktura_id
     wiersz = conn.execute(
-        """
+        f"""
         SELECT COALESCE(SUM(rr.kwota_grosze), 0)
           FROM rozliczenie_rozrachunku AS rr
           JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id
@@ -1351,10 +1383,10 @@ def rozliczone_z_pozycji(
           JOIN dekret AS d ON d.id = z.dekret_id
           JOIN dokument AS dok ON dok.id = d.dokument_id
          WHERE rr.wyciag_pozycja_id = ?
-           AND dok.encja_typ = ? AND dok.encja_id = ?
+           AND dok.encja_typ = ? AND {KORZEN_DOKUMENTU_SQL} = ?
            AND (? IS NULL OR rr.zapis_id <> ?)
-        """,
-        (pozycja_id, encja_typ, faktura_id, pomin_zapis_id, pomin_zapis_id),
+        """,  # noqa: S608 — stały fragment SQL, wartości idą przez parametry
+        (pozycja_id, encja_typ, korzen, pomin_zapis_id, pomin_zapis_id),
     ).fetchone()
     return int(wiersz[0])
 
@@ -1429,7 +1461,7 @@ def pozycje_wyciagu_bez_rozliczenia(
     sql = f"""
         SELECT * FROM (
         SELECT w.id AS id, w.data_waluty AS data_waluty, w.kwota AS kwota, w.opis AS opis,
-               w.faktura_sprzedazy_id AS faktura_sprzedazy_id,
+               {korzen_sprzedazy_sql('w.faktura_sprzedazy_id')} AS faktura_sprzedazy_id,
                w.faktura_zakupu_id AS faktura_zakupu_id,
                w.pewnosc_dopasowania AS pewnosc_dopasowania
           FROM wyciag_pozycja AS w
@@ -1462,26 +1494,32 @@ def pozycje_wyciagu_bez_rozliczenia(
            )
         UNION ALL
         SELECT w.id, w.data_waluty,
-               printf('%d.%02d', p.kwota_grosze / 100, p.kwota_grosze % 100),
-               w.opis, p.faktura_sprzedazy_id, NULL, w.pewnosc_dopasowania
-          FROM wyciag_pozycja_przypisanie AS p
-          JOIN wyciag_pozycja AS w ON w.id = p.pozycja_id
+               printf('%d.%02d', g.kwota_grosze / 100, g.kwota_grosze % 100),
+               w.opis, g.korzen, NULL, w.pewnosc_dopasowania
+          FROM (
+                SELECT p.pozycja_id AS pozycja_id,
+                       {korzen_sprzedazy_sql('p.faktura_sprzedazy_id')} AS korzen,
+                       SUM(p.kwota_grosze) AS kwota_grosze
+                  FROM wyciag_pozycja_przypisanie AS p
+                 GROUP BY p.pozycja_id, {korzen_sprzedazy_sql('p.faktura_sprzedazy_id')}
+          ) AS g
+          JOIN wyciag_pozycja AS w ON w.id = g.pozycja_id
          WHERE NOT EXISTS (
                 SELECT 1 FROM zaliczka_ruch_wyciagu AS z
                   JOIN dekret AS dz ON dz.id = z.dekret_id
                  WHERE z.pozycja_id = w.id
                    AND dz.status = 'zatwierdzony' AND dz.storno_do_dekretu_id IS NULL
            )
-           AND p.kwota_grosze > COALESCE((
+           AND g.kwota_grosze > COALESCE((
                 SELECT SUM(rr.kwota_grosze)
                   FROM rozliczenie_rozrachunku AS rr
                   JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id
                   JOIN zapis AS z ON z.id = r.zapis_id
                   JOIN dekret AS d ON d.id = z.dekret_id
                   JOIN dokument AS dok ON dok.id = d.dokument_id
-                 WHERE rr.wyciag_pozycja_id = p.pozycja_id
+                 WHERE rr.wyciag_pozycja_id = g.pozycja_id
                    AND dok.encja_typ = 'faktura_sprzedazy'
-                   AND dok.encja_id = p.faktura_sprzedazy_id
+                   AND {KORZEN_DOKUMENTU_SQL} = g.korzen
            ), 0)
         ) AS s
          WHERE (? IS NULL OR s.data_waluty >= ?)

@@ -3264,10 +3264,14 @@ def _rozrachunek_faktury(
     conn: sqlite3.Connection, *, encja_typ: str, faktura_id: int
 ) -> tuple[int, str] | None:
     """(identyfikator rozrachunku, numer konta) dla czynnego dekretu tej
-    faktury — albo `None`, gdy faktury nikt jeszcze nie zadekretował."""
+    faktury — albo `None`, gdy faktury nikt jeszcze nie zadekretował. Dla sprzedaży szuka po korzeniu, więc
+    rozrachunek korekty (FK) znajduje się przez fakturę pierwotną (Y02-18)."""
     conn.row_factory = sqlite3.Row
+    korzen = (
+        ksiegi_rozrachunki.korzen_faktury_sprzedazy(conn, faktura_id) if encja_typ == "faktura_sprzedazy" else faktura_id
+    )
     wiersz = conn.execute(
-        """
+        f"""
         SELECT r.id AS rozrachunek_id, z.konto_numer AS konto_numer
           FROM dokument AS dok
           JOIN dekret AS d
@@ -3276,11 +3280,11 @@ def _rozrachunek_faktury(
            AND d.status = 'zatwierdzony'
           JOIN zapis AS z ON z.dekret_id = d.id
           JOIN rozrachunek AS r ON r.zapis_id = z.id
-         WHERE dok.encja_typ = ? AND dok.encja_id = ?
+         WHERE dok.encja_typ = ? AND {ksiegi_rozrachunki.KORZEN_DOKUMENTU_SQL} = ?
          ORDER BY r.id DESC
          LIMIT 1
-        """,
-        (encja_typ, faktura_id),
+        """,  # noqa: S608 — stały fragment SQL, wartości idą przez parametry
+        (encja_typ, korzen),
     ).fetchone()
     if wiersz is None:
         return None
@@ -3310,8 +3314,9 @@ def _dekret_wplaty_obcy(
     i nie jest już przypisany do pozycji wyciągu. Taka pozycja nie dostaje drugiego dekretu: najpierw storno.
     Faktura, która nadal jest przypisana do pozycji (przydział rozdzielonej wpłaty), nie jest obca."""
     conn.row_factory = sqlite3.Row
+    # Przypisanie do faktury sprzedaży liczy się po korzeniu: przypisana korekta chroni wpłatę tej samej należności.
     wiersz: sqlite3.Row | None = conn.execute(
-        """
+        f"""
         SELECT l.dekret_id, l.typ, l.faktura_id
           FROM wyciag_pozycja_dekret_wplaty AS l
           JOIN dekret AS d ON d.id = l.dekret_id
@@ -3320,7 +3325,7 @@ def _dekret_wplaty_obcy(
            AND NOT EXISTS (
                 SELECT 1 FROM wyciag_pozycja_przypisanie AS a
                  WHERE a.pozycja_id = l.pozycja_id AND l.typ = 'sprzedaz'
-                   AND a.faktura_sprzedazy_id = l.faktura_id
+                   AND {ksiegi_rozrachunki.korzen_sprzedazy_sql('a.faktura_sprzedazy_id')} = l.faktura_id
            )
            AND NOT EXISTS (
                 SELECT 1 FROM wyciag_pozycja_przypisanie_zakup AS a
@@ -3330,24 +3335,27 @@ def _dekret_wplaty_obcy(
            AND NOT EXISTS (
                 SELECT 1 FROM wyciag_pozycja AS w
                  WHERE w.id = l.pozycja_id
-                   AND ((l.typ = 'sprzedaz' AND w.faktura_sprzedazy_id = l.faktura_id)
+                   AND ((l.typ = 'sprzedaz'
+                         AND {ksiegi_rozrachunki.korzen_sprzedazy_sql('w.faktura_sprzedazy_id')} = l.faktura_id)
                         OR (l.typ = 'zakup' AND w.faktura_zakupu_id = l.faktura_id))
            )
          ORDER BY l.id
          LIMIT 1
-        """,
+        """,  # noqa: S608 — stały fragment SQL, wartości idą przez parametry
         (pozycja_id, typ, faktura_id),
     ).fetchone()
     return wiersz
 
 
 def _kwota_przydzialu(conn: sqlite3.Connection, *, pozycja_id: int, faktura_id: int) -> int | None:
-    """Kwota przydziału rozdzielonej wpłaty na tę fakturę w groszach, albo `None`, gdy pozycja nie ma takiego przydziału."""
+    """Suma przydziałów rozdzielonej wpłaty na fakturę o korzeniu `faktura_id`, w groszach (korekta i jej faktura
+    pierwotna to jedna należność, Y02-18), albo `None`, gdy pozycja nie ma takiego przydziału."""
     wiersz = conn.execute(
-        "SELECT kwota_grosze FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ? AND faktura_sprzedazy_id = ?",
+        f"SELECT COUNT(*), COALESCE(SUM(p.kwota_grosze), 0) FROM wyciag_pozycja_przypisanie AS p "
+        f"WHERE p.pozycja_id = ? AND {ksiegi_rozrachunki.korzen_sprzedazy_sql('p.faktura_sprzedazy_id')} = ?",  # noqa: S608 — stały fragment SQL
         (pozycja_id, faktura_id),
     ).fetchone()
-    return None if wiersz is None else int(wiersz[0])
+    return int(wiersz[1]) if int(wiersz[0]) else None
 
 
 def _dekret_czynny(conn: sqlite3.Connection, dekret_id: int) -> bool:
