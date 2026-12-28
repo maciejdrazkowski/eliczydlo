@@ -349,8 +349,9 @@ def komunikat_kosztu(
     `brutto` (złote) decyduje o progu 15 000 zł. `koszt` (złote) to część faktury, która wchodzi do KPiR: netto
     plus VAT nieodliczony. Wyłączenia i nieustalone liczą się z tej części, proporcjonalnie do zapłaty:
     zapłata razy `koszt` przez `brutto_kosztu`, czyli brutto w złotych po tym samym kursie co koszt i zapłaty
-    (domyślnie `brutto`; różni się od niego tylko przy walucie obcej). Łączny udział nie przekracza `koszt`: płatności
-    liczą się od najwcześniejszej, a każda dostaje tylko resztę kosztu. `koszt` równy `None` oznacza, że program
+    (domyślnie `brutto`; różni się od niego tylko przy walucie obcej). Łączny udział nie przekracza `koszt`. Płatności
+    idą od najwcześniejszej. Zgodne zapłaty i pewne wyłączenia zabierają koszt pierwsze, a płatność o nieustalonym
+    statusie dostawcy dostaje tylko resztę. `koszt` równy `None` oznacza, że program
     nie wie, jaki to koszt, więc nie podaje kwot. `koszt` równy zero (np. reprezentacja) nie ma czego zmniejszyć,
     więc nie daje wyłączeń, a ostrzeżenia z art. 117ba OP zostają.
 
@@ -393,30 +394,31 @@ def komunikat_kosztu(
     nieustalone: dict[tuple[int, int], Decimal] = {}
     bez_daty_zlecenia: dict[tuple[int, int], Decimal] = {}
     bez_skutku = Decimal(0)
-    # Koszt jest jeden: każdy udział bierze z tego, co zostało, a zapłaty idą od najwcześniejszej, więc suma wyłączeń
-    # nie przekracza kosztu faktury, a kolejność listy nie przesuwa go między miesiącami.
+    # Koszt jest jeden. Płatności idą od najwcześniejszej i biorą udział z tego, co zostało. Zgodne i pewne
+    # wyłączenia idą pierwsze, niepewne (status dostawcy nieznany) dopiero z reszty. Suma wyłączeń nie przekracza kosztu,
+    # a zapłata opłacona prawidłowo nie zostawia kosztu następnej.
     pozostaly = koszt if koszt else Decimal(0)
     ostrzezenia: list[str] = []
     nieustalone_kwoty: list[Platnosc] = []
+    #: (miesiąc, udział przed przycięciem, czy wyłączenie); zgodna zapłata ma `False` i tylko zjada koszt.
+    pewne: list[tuple[tuple[int, int], Decimal, bool]] = []
+    niepewne: list[tuple[tuple[int, int], Decimal]] = []
     for p in sorted(platnosci, key=lambda zapl: zapl.data):
         if p.kwota is None:
             nieustalone_kwoty.append(p)
             continue
+        udzial = _udzial_kosztu(p.kwota, koszt, brutto_kosztu) if koszt else Decimal(0)
         if p.bez_rachunku:
-            if koszt:
-                udzial = min(_udzial_kosztu(p.kwota, koszt, brutto_kosztu), pozostaly)
-                pozostaly -= udzial
-                if udzial:
-                    wylaczone[(p.data.year, p.data.month)] = (
-                        wylaczone.get((p.data.year, p.data.month), Decimal(0)) + udzial
-                    )
+            pewne.append(((p.data.year, p.data.month), udzial, True))
             continue
         if p.w_wykazie or p.zaplata_mpp:
+            pewne.append(((p.data.year, p.data.month), udzial, False))
             continue
         # Dostawca nieczynny i MPP nie mają skutku niezależnie od rachunku, więc rozstrzyga się je przed brakiem dnia
         # zlecenia: wtedy nie ma czego pytać o wykaz.
         if p.dostawca_czynny is False:
             bez_skutku += p.kwota
+            pewne.append(((p.data.year, p.data.month), udzial, False))
             continue
         if p.zlecenie is None:
             bez_daty_zlecenia[(p.data.year, p.data.month)] = (
@@ -425,27 +427,38 @@ def komunikat_kosztu(
             continue
         start = p.zlecenie_pierwszej or p.zlecenie
         zaw_nr_w_terminie = p.zaw_nr is not None and start <= p.zaw_nr <= koniec_terminu_zaw(start)
-        if not zaw_nr_w_terminie:
-            warunek = (
-                ""
-                if p.dostawca_czynny
-                else "Jeżeli dostawca był czynnym podatnikiem VAT w dniu zlecenia przelewu (sprawdź go w wykazie na ten dzień): "
-            )
-            dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, start))
-            ostrzezenia.append(
-                f"{warunek}Zapłata {formatuj_kwote(p.kwota)} zł ze zlecenia z {p.zlecenie.isoformat()} na "
-                "rachunek spoza wykazu MF bez ZAW-NR złożonego przy pierwszej zapłacie na ten rachunek w ciągu "
-                f"{dni_zaw} dni od zlecenia przelewu: odpowiedzialność solidarna za podatek dostawcy "
-                "(art. 117ba § 1 Ordynacji podatkowej)."
-            )
-            if przed_zmiana and koszt:
-                udzial = min(_udzial_kosztu(p.kwota, koszt, brutto_kosztu), pozostaly)
-                pozostaly -= udzial
-                zbior = wylaczone if p.dostawca_czynny else nieustalone
-                if udzial:
-                    zbior[(p.zlecenie.year, p.zlecenie.month)] = zbior.get(
-                        (p.zlecenie.year, p.zlecenie.month), Decimal(0)
-                    ) + udzial
+        klucz = (p.zlecenie.year, p.zlecenie.month)
+        if zaw_nr_w_terminie:
+            pewne.append((klucz, udzial, False))
+            continue
+        warunek = (
+            ""
+            if p.dostawca_czynny
+            else "Jeżeli dostawca był czynnym podatnikiem VAT w dniu zlecenia przelewu (sprawdź go w wykazie na ten dzień): "
+        )
+        dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, start))
+        ostrzezenia.append(
+            f"{warunek}Zapłata {formatuj_kwote(p.kwota)} zł ze zlecenia z {p.zlecenie.isoformat()} na "
+            "rachunek spoza wykazu MF bez ZAW-NR złożonego przy pierwszej zapłacie na ten rachunek w ciągu "
+            f"{dni_zaw} dni od zlecenia przelewu: odpowiedzialność solidarna za podatek dostawcy "
+            "(art. 117ba § 1 Ordynacji podatkowej)."
+        )
+        if przed_zmiana:
+            if p.dostawca_czynny:
+                pewne.append((klucz, udzial, True))
+            else:
+                niepewne.append((klucz, udzial))
+
+    for klucz, udzial, wylaczenie in pewne:
+        przyznany = min(udzial, pozostaly)
+        pozostaly -= przyznany
+        if wylaczenie and przyznany:
+            wylaczone[klucz] = wylaczone.get(klucz, Decimal(0)) + przyznany
+    for klucz, udzial in niepewne:
+        przyznany = min(udzial, pozostaly)
+        pozostaly -= przyznany
+        if przyznany:
+            nieustalone[klucz] = nieustalone.get(klucz, Decimal(0)) + przyznany
 
     wylaczenia = tuple(
         (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(wylaczone.items())
