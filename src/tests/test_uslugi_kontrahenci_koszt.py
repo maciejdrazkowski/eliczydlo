@@ -159,6 +159,7 @@ def test_mieszana_zaplata_z_wyciagu_wyklucza_tylko_czesc_spoza_wykazu(conn):
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_WYKAZ, "2026-12-15")
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "12000.00", "2026-12-15", _RACHUNEK_WYKAZ, "h1")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "8000.00", "2026-12-15", _RACHUNEK_SPOZA, "h2")
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
@@ -172,6 +173,7 @@ def test_przydzial_rozdzialu_jest_zaplata_w_komunikacie_kosztu(conn):
     wyłącza 18 000 zł w 12.2026, a przydział z MPP już nie wyłącza."""
     faktura_id = _zasiej_fakture(conn, "18000.00", "2026-12-15", "FZ/R1")
     _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "18000.00", "2026-12-15", _RACHUNEK_SPOZA, "hPR1")
     pozycja = conn.execute("SELECT id FROM wyciag_pozycja WHERE hash_pozycji = 'hPR1'").fetchone()[0]
     conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = NULL WHERE id = ?", (pozycja,))
@@ -198,6 +200,7 @@ def test_zaw_nr_zapisany_przywraca_koszt_zaplaty_spoza_wykazu(conn):
     z 13.02.2027 (3 dni od zlecenia przelewu) koszt wraca."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/2")
     _zasiej_status_vat(conn, "2027-02-10")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2027-02-10", 0)
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2027-02-10", _RACHUNEK_SPOZA, "h3")
 
     przed = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
@@ -219,6 +222,7 @@ def test_faktura_2027_zaplata_spoza_wykazu_nie_wyklucza_kosztu(conn):
     """Faktura 4.01.2027 na 20 000 zł, przelew na rachunek spoza wykazu:
     koszt zostaje, jest tylko ostrzeżenie z art. 117ba OP."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2027-01-04", "FZ/3")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2027-01-05", 0)
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2027-01-05", _RACHUNEK_SPOZA, "h4")
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
@@ -232,6 +236,7 @@ def test_zaplata_mpp_z_wyciagu_nie_wyklucza_kosztu(conn):
     wyklucza 18 000 zł w 12.2026. Pozycja wyciągu oznaczona jako MPP (kolumna `zaplata_mpp`) nie wyklucza."""
     faktura_id = _zasiej_fakture(conn, "18000.00", "2026-12-15", "FZ/6")
     _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "18000.00", "2026-12-15", _RACHUNEK_SPOZA, "h6")
 
     bez_mpp = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
@@ -503,6 +508,7 @@ def test_zaw_nr_poza_terminem_od_pierwszej_zaplaty_nie_przywraca_kosztu(conn):
     obowiązuje, więc 20 000 zł wypada z kosztów w 10.2026."""
     faktura_a = _zasiej_fakture(conn, "20000.00", "2026-09-01", "FZ/A")
     _zasiej_status_vat(conn, "2026-10-10")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-10-10", 0)
     _zasiej_zaplate_z_wyciagu(conn, faktura_a, "20000.00", "2026-10-10", _RACHUNEK_SPOZA, "h-a")
     uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
         conn,
@@ -586,6 +592,7 @@ def test_koszt_zaksiegowanej_faktury_bierze_kwote_z_kpir(conn):
     Zapłata 10 000 zł spoza wykazu w 12.2026. Komunikat liczy koszt z KPiR, a nie z netto, więc wyłączenie to 8 536,59 zł."""
     faktura = _zasiej_fakture_z_vat(conn, "20000.00", "4600.00", "24600.00", "2026-12-15", "FZ/K9")
     _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     _zasiej_zaplate_z_wyciagu(conn, faktura, "10000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-k9")
     conn.execute(
         "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol12_zakup_towarow, zrodlo_typ, zrodlo_id) "
@@ -656,6 +663,7 @@ def test_faktura_w_euro_liczy_prog_i_koszt_w_zlotych_po_kursie_nbp(conn):
     conn.commit()
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_rachunek_wlasny(conn, _RACHUNEK_WLASNY_EUR, "EUR")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     _zasiej_zaplate_z_wyciagu(
         conn, faktura_id, "5000.00", "2026-12-15", _RACHUNEK_SPOZA, "h9", rachunek_wlasny=_RACHUNEK_WLASNY_EUR
     )
@@ -674,6 +682,7 @@ def test_faktura_w_euro_zaplacona_z_rachunku_pln_liczy_koszt_z_czesci_faktury_po
     _przelicz_na_euro(conn, faktura_id, "4.2000")
     conn.commit()
     _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     pozycja_id = _zasiej_zaplate_z_wyciagu(
         conn, faktura_id, "21300.00", "2026-12-15", _RACHUNEK_SPOZA, "h40", rachunek_wlasny=_RACHUNEK_WLASNY_PLN
     )
@@ -727,6 +736,8 @@ def test_faktura_w_euro_zaplata_z_rachunku_pln_bez_wiersza_nie_blokuje_oceny_res
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_status_vat(conn, "2026-12-16")
     _zasiej_rachunek_wlasny(conn, _RACHUNEK_WLASNY_EUR, "EUR")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-16", 0)
     _zasiej_zaplate_z_wyciagu(
         conn, faktura_id, "16900.00", "2026-12-15", _RACHUNEK_SPOZA, "h43a", rachunek_wlasny=_RACHUNEK_WLASNY_PLN
     )
@@ -767,6 +778,7 @@ def test_zaplata_bez_daty_zlecenia_dostaje_date_po_dopasowaniu_i_wylacza_koszt(c
     zlecenia na 15.12.2026 (status VAT czynny tego dnia, rachunek poza wykazem) koszt wypada w 12.2026 o 20 000 zł."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/50")
     _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     pozycja_id = _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h50")
     conn.execute("UPDATE wyciag_pozycja SET data_zlecenia = NULL WHERE id = ?", (pozycja_id,))
     conn.commit()
@@ -816,6 +828,7 @@ def test_import_uslug_i_zwolniony_dostawca_nie_wykluczaja_kosztu(conn):
     zagraniczna = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/91")
     conn.execute("UPDATE faktura_zakupu SET kraj_dostawcy = 'IE' WHERE id = ?", (zagraniczna,))
     krajowa = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/92")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     _zasiej_zaplate_z_wyciagu(conn, zagraniczna, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h91")
     _zasiej_zaplate_z_wyciagu(conn, krajowa, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h92")
 
@@ -909,6 +922,7 @@ def test_wykaz_z_dnia_waluty_nie_zastepuje_dnia_zlecenia(conn):
     tego dnia. Rachunek spoza wykazu na dzień zlecenia, więc przy czynnym dostawcy 20 000 zł wypada w 12.2026."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/21")
     _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_WYKAZ, "2026-12-15", 0)
     _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_WYKAZ, "2026-12-16")
     _zasiej_zaplate_z_wyciagu(
         conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_WYKAZ, "h21", data_zlecenia="2026-12-15"
@@ -952,6 +966,7 @@ def test_wylaczenie_kosztu_liczy_sie_w_miesiacu_zlecenia_a_nie_waluty(conn):
     przelew, czyli 12.2026. Od daty waluty (01.2027) program wyliczyłby błędny miesiąc."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/60")
     _zasiej_status_vat(conn, "2026-12-31")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-31", 0)
     _zasiej_zaplate_z_wyciagu(
         conn, faktura_id, "20000.00", "2027-01-04", _RACHUNEK_SPOZA, "h60", data_zlecenia="2026-12-31"
     )
@@ -1021,6 +1036,7 @@ def test_komunikat_kosztu_faktury_w_euro_wylacza_koszt_w_zlotych(conn):
     w walucie faktury; 16 000,00 zł wypada z kosztów w 12.2026."""
     faktura = _faktura_w_euro(conn, "FZ/EUR-2", "4,0000")
     _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     pozycja = _zasiej_zaplate_z_wyciagu(conn, faktura, "16000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-eur-2")
     _zasiej_roznice_kursowa(conn, pozycja, faktura, "4000.00")
 
@@ -1095,6 +1111,7 @@ def test_zaw_nr_liczy_sie_od_dnia_zlecenia_nie_od_daty_waluty(conn):
     faktura = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/Z2")
     _zasiej_status_vat(conn, "2026-12-31")
     _zasiej_status_vat(conn, "2027-01-04")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-31", 0)
     _zaplata_z_dniem_zlecenia(conn, faktura, "2027-01-04", "2026-12-31", "h-z2")
     uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
         conn,
@@ -1435,7 +1452,8 @@ def test_odmowne_sprawdzenie_z_dnia_zaplaty_nie_potwierdza_rachunku(conn):
 
 def test_pozytywne_sprawdzenie_z_dnia_wczesniejszego_nie_potwierdza_zaplaty(conn):
     """Faktura 15.12.2026 na 20 000 zł. Rachunek był w wykazie 14.12.2026, a zapłata 15.12.2026 poszła na niego.
-    Potwierdzenie z innego dnia nie wystarcza: koszt 20 000 zł wypada w 12.2026."""
+    Potwierdzenie z innego dnia nie wystarcza: na 15.12.2026 rachunek jest niesprawdzony. Program nie wyłącza kosztu
+    i nie ostrzega, tylko wpisuje zapłatę do `niesprawdzone` z sugestią sprawdzenia rachunku na ten dzień."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/W2")
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_SPOZA, "2026-12-14")
@@ -1443,7 +1461,36 @@ def test_pozytywne_sprawdzenie_z_dnia_wczesniejszego_nie_potwierdza_zaplaty(conn
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
-    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()
+    assert wynik.niesprawdzone == ((2026, 12, Decimal("20000.00")),)
+
+
+def test_brak_sprawdzenia_na_dzien_zlecenia_nie_wyklucza_i_nie_ostrzega(conn):
+    """Faktura 10.12.2026 na 24 600 zł. Rachunek spoza wykazu był sprawdzony pozytywnie w poniedziałek 14.12.2026,
+    ale przelew 24 600 zł zlecono we wtorek 15.12.2026 i na ten dzień nikt rachunku nie sprawdził. Program nie wie,
+    czy rachunek był w wykazie, więc nie wyłącza kosztu i nie ostrzega. Komunikat wskazuje sprawdzenie na 15.12.2026
+    i skutki, gdyby rachunku tego dnia nie było w wykazie: termin ZAW-NR do 22.12.2026, odpowiedzialność z art. 117ba OP
+    i 24600,00 zł do wyłączenia w 12.2026 (ręcznie: 24 600 x 24 600 / 24 600 = 24 600)."""
+    faktura_id = _zasiej_fakture(conn, "24600.00", "2026-12-10", "FZ/C305")
+    _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_SPOZA, "2026-12-14")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "24600.00", "2026-12-15", _RACHUNEK_SPOZA, "h-c305")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()
+    assert wynik.niesprawdzone == ((2026, 12, Decimal("24600.00")),)
+    assert "spoza wykazu MF" not in wynik.tekst
+    assert (
+        "kontrahenci sprawdz-rachunek --nip 1111111111 --rachunek 10203040506070809010111213 --data 2026-12-15"
+        in wynik.tekst
+    )
+    assert "2026-12-22" in wynik.tekst
+    assert "art. 117ba" in wynik.tekst
+    assert "24600,00 zł" in wynik.tekst
+    assert "Koszt nie wymaga korekty" not in wynik.tekst
 
 
 @pytest.mark.parametrize("przypadek", ["dostawca_nieczynny", "odwrotne_obciazenie", "dostawca_zagraniczny"])
@@ -1470,6 +1517,7 @@ def test_pierwsza_zaplata_dla_zaw_nr_pomija_zaplate_bez_skutku(conn, przypadek):
     )
     _zasiej_status_vat(conn, "2026-12-15")
     _zasiej_zaplate_z_wyciagu(conn, fa, "20000.00", "2026-12-10", _RACHUNEK_SPOZA, "h-n2-a")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     _zasiej_zaplate_z_wyciagu(conn, fb, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-n2-b")
     uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
         conn,
@@ -1489,6 +1537,7 @@ def test_zaw_nr_innego_rachunku_nie_przywraca_kosztu(conn):
     więc nie liczy się do tej zapłaty: koszt 20 000 zł wypada w 12.2026."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/W3")
     _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-w3")
     uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
         conn,
@@ -1509,6 +1558,7 @@ def test_zaw_nr_sprzed_zaplaty_nie_zastepuje_pozniejszego_poza_terminem(conn):
     koszt 20 000 zł wypada w 02.2027."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/W4")
     _zasiej_status_vat(conn, "2027-02-10")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2027-02-10", 0)
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2027-02-10", _RACHUNEK_SPOZA, "h-w4")
     for data_zlozenia in (date(2027, 1, 5), date(2027, 2, 20)):
         uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
@@ -1531,6 +1581,7 @@ def test_zaw_nr_liczy_sie_od_zlecenia_przelewu_a_nie_od_daty_waluty(conn):
     (waluta 16.12 też jest w 12.2026). Przed poprawką termin liczył się od waluty i koszt się przywracał."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/31")
     _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     _zasiej_zaplate_z_wyciagu(
         conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h31", data_zlecenia="2026-12-15"
     )
@@ -1571,10 +1622,11 @@ def test_zaw_nr_zlozony_w_dniu_zlecenia_przed_waluta_obejmuje_zaplate(conn):
 
 
 def test_komunikaty_o_statusie_vat_i_wykazie_podaja_date_zlecenia_a_nie_waluty(conn):
-    """Faktura 10.12.2026 na 20 000 zł, zlecenie 15.12.2026, waluta 16.12.2026, bez wpisu statusu VAT ani wykazu.
+    """Faktura 10.12.2026 na 20 000 zł, zlecenie 15.12.2026, waluta 16.12.2026, bez wpisu statusu VAT, a wykaz odmówił rachunku na dzień zlecenia.
     Status VAT i wykaz ocenia się na dzień zlecenia, więc komunikat ma wskazywać 15.12.2026 (ostrzeżenie i „Nie ustalono”),
     a nie datę waluty 16.12.2026, której program nie ocenia."""
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/70")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-15", 0)
     _zasiej_zaplate_z_wyciagu(
         conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h70", data_zlecenia="2026-12-15"
     )
@@ -1631,6 +1683,7 @@ def test_zaw_nr_w_terminie_da_sie_usunac_i_koszt_wraca_do_wylaczenia(conn):
     # a w dzienniku zostaje dawny wpis. Dla terminu jeszcze trwającego bez ZAW-NR program nie wyłącza, tylko ostrzega.
     faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/Z22")
     _zasiej_status_vat(conn, "2026-12-10")
+    _zasiej_sprawdzenie_rachunku(conn, _RACHUNEK_SPOZA, "2026-12-10", 0)
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-10", _RACHUNEK_SPOZA, "h-z22")
     uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
         conn,

@@ -181,6 +181,7 @@ def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie(conn, zlozenie, w_terminie):
     """Faktura z 2026 na 20 000 zł, zapłata zlecona 10.12.2026 na rachunek spoza wykazu (dostawca czynny). ZAW-NR
     17.12 to 7 dni od zlecenia: przywraca koszt i nie ma ostrzeżenia. ZAW-NR 18.12 to 8 dni: koszt 20 000 zł wypada
     w 12.2026 i jest ostrzeżenie (art. 22p ust. 4 pkt 1 PIT i art. 117ba § 3 pkt 2 OP w brzmieniu do 31.12.2026).
+    Wykaz 10.12 odmówił rachunku (przypisany = 0), więc brak potwierdzenia jest jawny, a nie brakiem wiersza.
     Wartości liczone ręcznie: 10.12 + 7 dni = 17.12, 10.12 + 8 dni = 18.12."""
     faktura_id = conn.execute(
         """
@@ -215,6 +216,11 @@ def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie(conn, zlozenie, w_terminie):
                 'h-zaw-nr-1', ?, ?, 'pewne', '2026-12-10')
         """,
         (_RACHUNEK_WLASNY_PLN, _RACHUNEK_SPOZA, faktura_id),
+    )
+    conn.execute(
+        "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, przypisany, "
+        "request_id) VALUES (?, ?, ?, '2026-12-10', 0, 'MF-TEST-ZAW-NR-ODMOWA')",
+        (_NIP_DOSTAWCY, _RACHUNEK_SPOZA, _RACHUNEK_SPOZA),
     )
     conn.execute(
         "INSERT INTO zawiadomienie_zaw_nr (nip, rachunek_znormalizowany, data_zlozenia) VALUES (?, ?, ?)",

@@ -78,6 +78,16 @@ def _zasiej_zaplate(conn, faktura: int, kwota: str, dzien: str, rachunek_wlasny:
     conn.commit()
 
 
+def _zasiej_odmowe_wykazu(conn, dzien: str) -> None:
+    """Wykaz tego dnia odmówił przypisania rachunku spoza wykazu (`przypisany` 0). Odmowa to sprawdzenie, a nie brak wiersza."""
+    conn.execute(
+        "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, przypisany, "
+        "request_id) VALUES (?, ?, ?, ?, 0, 'MF-TEST-W-ODMOWA')",
+        (_NIP_DOSTAWCY, _RACHUNEK_SPOZA, _RACHUNEK_SPOZA, dzien),
+    )
+    conn.commit()
+
+
 def _gotowka(conn, faktura: int, kwota: str, dzien: str = "2026-12-16") -> None:
     uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
         conn,
@@ -254,6 +264,7 @@ def test_zaplata_calosc_z_rachunku_pln_po_kursie_4_30_poza_wykazem_zmniejsza_kos
     kontrahenci_cache.zapisz_status_na_dzien(
         conn, nip=_NIP_DOSTAWCY, dzien=date(2026, 12, 15), status_vat="Czynny", request_id="MF-TEST-N1-D"
     )
+    _zasiej_odmowe_wykazu(conn, "2026-12-15")
     _zaplata_z_rachunku_pln(conn, faktura, kwota="17200.00", kwota_waluty="4000.00", dzien="2026-12-15", hash_="h-n1-d")
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
@@ -282,6 +293,7 @@ def test_komunikat_kosztu_liczy_zaplate_eur_po_kursie_faktury_w_zlotych(conn):
     kontrahenci_cache.zapisz_status_na_dzien(
         conn, nip=_NIP_DOSTAWCY, dzien=date(2026, 12, 15), status_vat="Czynny", request_id="MF-TEST-0004"
     )
+    _zasiej_odmowe_wykazu(conn, "2026-12-15")
     _zasiej_zaplate(conn, faktura, "1000.00", "2026-12-15", _RACHUNEK_EUR, "h-w4")
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
