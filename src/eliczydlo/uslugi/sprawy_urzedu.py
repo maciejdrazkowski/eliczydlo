@@ -350,10 +350,9 @@ def _pelnomocnictwa(conn: sqlite3.Connection, dzisiaj: date) -> list[_Pozycja]:
             and (p.data_odwolania is None or dzisiaj < p.data_odwolania)
         )
         # Odwołanie z datą przyszłą kończy pełnomocnictwo tego dnia, więc to ono jest terminem.
+        termin: date | None = p.data_do
         if p.data_odwolania is not None:
             termin = p.data_odwolania
-        else:
-            termin = p.data_do
         klucze: list[str] = []
         if p.uniewazniono is None and p.data_odwolania is None:
             klucze.append("odwolaj")
